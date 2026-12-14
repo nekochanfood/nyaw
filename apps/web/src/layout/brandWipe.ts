@@ -6,10 +6,11 @@
 */
 
 /** 帯の動き。assets/animations/logo-full/build.mjs の SWEEP のフレーム（introLogo.test.ts が確かめる） */
-export const SWEEP = { from: 64, to: 174 };
+export const SWEEP = { from: 64, to: 174, fps: 60 };
+export const SWEEP_MS = ((SWEEP.to - SWEEP.from) * 1000) / SWEEP.fps;
 
 /** CSS の cubic-bezier(0.85, 0, 0.15, 1)。Lottie の帯の緩急（build.mjs の CIRC_IN_OUT）と同じ */
-function circInOut(t: number) {
+export function circInOut(t: number) {
   const at = (u: number, a: number, b: number) =>
     3 * (1 - u) ** 2 * u * a + 3 * (1 - u) * u ** 2 * b + u ** 3;
   let [lo, hi] = [0, 1];

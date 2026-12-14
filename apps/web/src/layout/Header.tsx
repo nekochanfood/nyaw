@@ -85,17 +85,21 @@ export function Header() {
   }, [loaded]);
 
   return (
-    <header ref={ref} className="frame-x sticky top-0 z-(--layer-header) h-(--frame-top)">
+    <header
+      ref={ref}
+      className="frame-x @container sticky top-0 z-(--layer-header) h-(--frame-top)"
+    >
       {/*
         上辺の帯（styles.css の --frame-top）に載せる。面は持たず、帯の色がそのまま見える。
-        md 以上では、左右を本文のカードの角丸の分（--frame-radius-base）空ける。倍率を掛けた --frame-radius は、
+        横向きのスマートフォンなど、画面が md 以上でも帯の幅が足りないときはメニューに収める。
+        リンクが並ぶときは、左右を本文のカードの角丸の分（--frame-radius-base）空ける。倍率を掛けた --frame-radius は、
         40px のボタンの中の余白も加わって空きすぎるので使わない。ロゴは自分の左の余白で本文の端にそろえる。
-        メニューのボタンを出す幅（md 未満）では、左右の余白を置かない
+        メニューのボタンを出す幅では、左右の余白を置かない
       */}
-      <div className="flex h-full w-full items-center justify-between gap-2 md:px-(--frame-radius-base)">
+      <div className="flex h-full w-full items-center justify-between gap-2 md:@2xl:px-(--frame-radius-base)">
         <div data-header-side="left" className="flex items-center gap-2">
           {/* 狭い画面のメニューのボタン。ロゴの左隣に置く */}
-          <div data-header-item className="md:hidden">
+          <div data-header-item className="md:@2xl:hidden">
             <MobileMenu open={menuOpen} setOpen={setMenuOpen} />
           </div>
           <Link
@@ -106,9 +110,9 @@ export function Header() {
             aria-label={t("home")}
             // ロゴの画像をドラッグ不可にしても、リンクごとドラッグできるので、リンクも止める
             draggable={false}
-            // 左の余白は、ヘッダーの余白と足して本文の端（--content-pad-x）になる幅。右は、md 以上で隣のリンクの文字までが
+            // 左の余白は、ヘッダーの余白と足して本文の端（--content-pad-x）になる幅。右は、隣のリンクの文字までが
             // 左と同じ 32px になる幅（px-1 の 4px + mr-1 の 4px + gap-2 の 8px + リンクの余白の 16px）
-            className="mr-1 flex h-10 select-none items-center rounded-lg px-1 md:pl-[calc(var(--content-pad-x)-var(--frame-radius-base))]"
+            className="mr-1 flex h-10 select-none items-center rounded-lg px-1 md:@2xl:pl-[calc(var(--content-pad-x)-var(--frame-radius-base))]"
             onMouseEnter={(e) => wiggle(e.currentTarget.querySelector("[data-logo]"))}
           >
             {/* 揺らすのはロゴの絵だけ。余白込みの箱を回すと、回転の中心がずれる */}
@@ -116,7 +120,7 @@ export function Header() {
               <Logo kind="mini" className="h-8 w-auto" />
             </span>
           </Link>
-          <nav className="relative hidden items-center gap-1 md:flex">
+          <nav className="relative hidden items-center gap-1 md:@2xl:flex">
             {items.map((item) => (
               // key は言語で変わらないリンク先にする（文言にすると、言語を替えたときに作り直される）
               <ButtonLink
@@ -136,8 +140,8 @@ export function Header() {
           </nav>
         </div>
         <div data-header-side="right" data-menu-hide className="flex items-center gap-1">
-          {/* GitHub への入口は、狭い画面（md 未満）ではフルスクリーンメニューの項目に任せる */}
-          <div data-header-item className="hidden md:block">
+          {/* GitHub への入口は、幅が足りないときはフルスクリーンメニューの項目に任せる */}
+          <div data-header-item className="hidden md:@2xl:block">
             <Tooltip label={t("github")}>
               <ButtonAnchor
                 href={REPO_URL}

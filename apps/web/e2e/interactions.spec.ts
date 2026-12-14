@@ -3,6 +3,10 @@ import { expect, test } from "@playwright/test";
 import { gotoStill, waitForShown, watchErrors } from "./helpers";
 
 test("テーマの切り替えを保存し、読み込み直しても保つ", async ({ page }) => {
+  // フォントの配信は fonts.spec.ts で確かめる。ここではテーマの保存だけを検査する
+  await page.route("https://use.typekit.net/*.js", (route) =>
+    route.fulfill({ contentType: "application/javascript", body: "" }),
+  );
   const assertNoErrors = watchErrors(page);
   await gotoStill(page, "/en");
   const html = page.locator("html");
@@ -113,12 +117,130 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
   // イントロを通しで待つ。描画の遅い環境（ヘッドレスの WebKit）では、並列で流すと標準の期限を超える
   await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  // フェードの途中で、空を含むページ全体が縦に動かないことを確かめる
+  const entrance = await page.evaluateHandle(() => {
+    const offsets: number[] = [];
+    const bubbles = document.querySelector("[data-card] > .bubbles")!;
+    const logo = document.querySelector<HTMLElement>("[data-landing-logo]")!;
+    const state = { parallel: false, escaped: false, repainted: false };
+    const observer = new MutationObserver(() => {
+      const sky = document.querySelector<HTMLElement>(".download-sky");
+      if (!sky && bubbles.hasAttribute("data-bubbles-out")) {
+        const opacity = Number(logo.style.opacity);
+        const moving = bubbles.querySelector(".bubble")!.getAnimations().length > 0;
+        if (moving && opacity > 0 && opacity < 1) state.parallel = true;
+        return;
+      }
+      const el = document.querySelector<HTMLElement>('[data-page="/download"]');
+      if (!el || !(Number(el.style.opacity) > 0 && Number(el.style.opacity) < 1)) return;
+      const transform = getComputedStyle(el).transform;
+      offsets.push(transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42);
+      if (sky?.hasAttribute("data-reveal")) state.repainted = true;
+    });
+    observer.observe(logo, { attributeFilter: ["style"] });
+    bubbles.addEventListener("transitionend", (event) => {
+      if (
+        (event as TransitionEvent).propertyName === "transform" &&
+        !document.querySelector(".download-sky")
+      )
+        state.escaped = true;
+    });
+    observer.observe(document.querySelector("[data-page]")!, {
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+    return { offsets, state, observer };
+  });
   // フッターのリンクはどの幅でも出る
   await page.getByRole("contentinfo").getByRole("link", { name: "Download" }).click();
   await expect(page).toHaveURL(/\/en\/download$/);
+  await waitForShown(page, "/download");
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  const { offsets, state } = await entrance.evaluate(({ offsets, state, observer }) => {
+    observer.disconnect();
+    return { offsets, state };
+  });
+  expect(state.parallel).toBe(true);
+  expect(state.escaped).toBe(true);
+  expect(state.repainted).toBe(false);
+  await expect(page.locator(".download-sky")).toHaveCSS("mask-image", "none");
+  await expect(page.locator("[data-card] > .bubbles")).toHaveCount(0);
+  expect(offsets.length).toBeGreaterThan(0);
+  expect(Math.max(...offsets.map(Math.abs))).toBeLessThan(0.01);
+  await expect(page.locator("[data-arrive]").last()).toHaveCSS("opacity", "1");
+  await expect(page.locator("[data-building]").last()).toHaveCSS(
+    "transform",
+    "matrix(1, 0, 0, 1, 0, 0)",
+  );
   assertNoErrors();
 });
+
+test("ダウンロードへの退出中に選んだサポートページに留まる", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.route("**/_serverFn/**", (route) =>
+    route.fulfill({ json: { result: { os: "windows", releases: null } } }),
+  );
+  await page.goto("/en", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
+  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  const logo = await page.locator("[data-landing-logo]").elementHandle();
+  const footer = page.getByRole("contentinfo");
+  await footer.getByRole("link", { name: "Download" }).dispatchEvent("click");
+  await expect(page.locator(".bubbles[data-bubbles-out]")).toBeAttached();
+  await footer.getByRole("link", { name: "Support" }).dispatchEvent("click");
+  await waitForShown(page, "/support");
+
+  // ロゴの退出が終わり、先に押したリンクの処理が再開できるところまで待つ
+  await expect.poll(() => logo.evaluate((el) => el.style.opacity)).toBe("0");
+  await page.evaluate(
+    () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
+  );
+  await expect(page).toHaveURL(/\/en\/support$/);
+  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+});
+
+for (const duringExit of [false, true]) {
+  test(`ダウンロードへの${duringExit ? "退出中" : "読み込み中"}に言語を替えるとトップを復元する`, async ({
+    page,
+    isMobile,
+  }) => {
+    test.skip(isMobile, "言語メニューの操作はデスクトップで確かめる");
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    let releaseRequest!: () => void;
+    const response = new Promise<void>((resolve) => {
+      releaseRequest = resolve;
+    });
+    if (duringExit) releaseRequest();
+    await page.route("**/_serverFn/**", async (route) => {
+      await response;
+      await route.fulfill({ json: { result: { os: "windows", releases: null } } });
+    });
+
+    await page.goto("/en", { waitUntil: "domcontentloaded" });
+    await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
+    await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+    const bottom = page.locator("[data-landing-bottom]");
+    const logo = page.locator("[data-landing-logo]");
+    const bubbles = page.locator("[data-card] > .bubbles");
+    await page
+      .getByRole("contentinfo")
+      .getByRole("link", { name: "Download" })
+      .dispatchEvent("click");
+    try {
+      if (duringExit) await expect(bubbles).toHaveAttribute("data-bubbles-out", "");
+      else await expect(bottom).toHaveCSS("opacity", "0");
+      await page.getByRole("button", { name: "Change language" }).dispatchEvent("click");
+      await page.getByRole("menuitemradio", { name: "日本語" }).dispatchEvent("click");
+      await expect(page).toHaveURL(/\/ja$/);
+    } finally {
+      releaseRequest();
+    }
+    await expect(bottom).toHaveCSS("opacity", "1");
+    await expect(logo).toHaveCSS("opacity", "1");
+    await expect(bubbles).not.toHaveAttribute("data-bubbles-out");
+    await expect(page).toHaveURL(/\/ja$/);
+  });
+}
 
 // 開発サーバーでは動くのに、ビルドしたサイトでは時間が 0 に近くなって一瞬で切り替わる、という不具合を拾う
 test("動きがあるときは、メニューが途中の濃さを経て出入りする", async ({ page, isMobile }) => {

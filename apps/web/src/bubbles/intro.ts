@@ -27,7 +27,11 @@ export function enterBubbles() {
   const root = document.documentElement;
   root.dataset.bubblesIn = "";
   if (!("brandWiping" in root.dataset)) root.dataset.brandIn = "";
-  // 丸に掛かる動きはイントロのトランジションだけ（常時の回転は層に掛ける）
+  return waitForBubbles();
+}
+
+/** 丸ごとの出入りだけを待つ。層全体の常時回転は待たない。 */
+export function waitForBubbles() {
   const moving = [...document.querySelectorAll(".bubble")].flatMap((el) => el.getAnimations());
   return Promise.allSettled(moving.map((animation) => animation.finished));
 }

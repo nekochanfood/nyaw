@@ -4,7 +4,7 @@
 @import "./tokens.css";
 /* 書体と、言語ごとの文字組み */
 @import "./typography.css";
-/* ランディングページの背景の丸 */
+/* ブランドのカードの背景の丸 */
 @import "./bubbles/bubbles.css";
 
 /* ダークは、保存したテーマか、保存していなければ OS の設定で決まる（src/theme.ts） */
@@ -79,11 +79,22 @@
   --frame-line: var(--neutral-border-subtle);
   /* ランディングページのイントロの地の、はじめの色（外枠と同じ）とブランドの色（塗り替えに使う） */
   --std-card: var(--frame);
+}
+
+/* 本番ビルドで light-dark() が変数に展開されても、各要素の配色で解決する */
+:root,
+[data-brand] {
   --brand-card: light-dark(#eff1f5, #303446);
+}
+[data-brand="light"] {
+  color-scheme: light;
+}
+[data-brand="dark"] {
+  color-scheme: dark;
 }
 
 /*
-  ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる（ブランディングページであるランディングページの本文のカードなど）。
+  ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる（ランディングとダウンロードの本文のカードなど）。
   帯は Crust。ランディングページでは、ロゴのイントロの
   斜めの帯が動き出すのと同時に、カードの地の色だけが外枠と同じ色から、中央から広がる丸でブランドの色へ塗り替わる（下の
   .brand-wipe）。丸は塗り替わった丸の内側にだけ見えるので、中身の色ははじめからこのテーマにしてある
@@ -127,7 +138,8 @@
     var(--std-card) calc(var(--wipe) * 100%)
   );
 }
-.brand-mask {
+.brand-mask,
+.download-sky[data-reveal] {
   mask-image: radial-gradient(
     circle farthest-corner at 50% 50%,
     #000 calc(var(--wipe) * 100%),
@@ -372,28 +384,16 @@
 /*
   帯の内側の上端に掛けるグラデーション（About ページ）。スクロールしていない間は消し、スクロールした分だけ出す
   （ランディングページから移るとき、パネルはカードと同じく上端に接した所から動き出すので、そこを溶かさない）。
-  スクロールに合わせた動きを使えないブラウザーでは出さない
+  スクロール位置に応じた不透明度は ScrollFade が設定する
 */
 .scroll-fade {
   opacity: 0;
   /* 帯の色から透明へ。直線で変えると両端に境目が見えるので、不透明度を緩急のカーブ（ease-in-out の正弦）に沿って変える */
   background: linear-gradient(to bottom, var(--fade-stops));
 }
-@supports (animation-timeline: scroll()) {
-  .scroll-fade {
-    animation: scroll-fade linear both;
-    animation-timeline: scroll(root);
-    animation-range: 0 48px;
-  }
-}
-@keyframes scroll-fade {
-  to {
-    opacity: 1;
-  }
-}
 
 /*
-  ランディングページ以外は、本文の箱が地を持たず、ページ全体の地（帯と同じ色）がそのまま見えるので、帯の左右と下の辺は見えない。About ページの画面の端まで広げた
+  本文の箱が地を持たないページは、ページ全体の地（帯と同じ色）がそのまま見えるので、帯の左右と下の辺は見えない。About ページの画面の端まで広げた
   特徴のカルーセルを左右の帯が隠さないよう、帯は上辺（ヘッダーの下）だけにする。角は丸めない。上辺は、
   スクロールで上へ抜ける本文をヘッダーの後ろで隠す
 */

@@ -1,15 +1,56 @@
 import { Menu } from "@base-ui/react/menu";
 import { Tooltip as BaseTooltip } from "@base-ui/react/tooltip";
-import { type ReactElement, type ReactNode, useState } from "react";
+import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
+import { animate } from "animejs";
+import { type ReactElement, type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
-import { DROPDOWN_PRESENCE, TOOLTIP_PRESENCE, usePopupPresence } from "@/ui/usePopupPresence";
+import { duration } from "@/motion/duration";
+import { reducedMotion } from "@/motion/reducedMotion";
+import {
+  DROPDOWN_PRESENCE,
+  type Presence,
+  TOOLTIP_PRESENCE,
+  usePopupPresence,
+} from "@/ui/usePopupPresence";
 import { cx, panelClass, POPUP_INSET } from "@/ui/variants";
+
+export function MenuCaret({ open, className }: { open: boolean; className?: string }) {
+  const caretRef = useRef<HTMLSpanElement>(null);
+  const mounted = useRef(false);
+
+  useLayoutEffect(() => {
+    const el = caretRef.current;
+    if (!el) return;
+    if (!mounted.current || reducedMotion()) {
+      mounted.current = true;
+      el.style.transform = open ? "rotate(180deg)" : "";
+      return;
+    }
+    const anim = animate(el, {
+      rotate: open ? 180 : 0,
+      duration: duration("normal"),
+      ease: "out(3)",
+    });
+    return () => {
+      anim.cancel();
+    };
+  }, [open]);
+
+  return (
+    <span ref={caretRef} className={cx("inline-flex shrink-0", className)}>
+      <CaretDown aria-hidden weight="bold" />
+    </span>
+  );
+}
 
 type PopupProps = {
   /** Root に渡している open。出入りのアニメーションに使う */
   open: boolean;
   /** トリガーに対する横方向の揃え（既定は右端） */
   align?: "start" | "center" | "end";
+  /** Portal の外にある本文と同じブランドの配色にする */
+  brandScheme?: "light" | "dark";
+  presence?: Presence;
   className?: string;
   children: ReactNode;
 };
@@ -18,11 +59,19 @@ type PopupProps = {
  * Menu.Root の中に置く。Portal から Popup までと、出入りのアニメーションをまとめたもの。
  * トリガーの下に、指定した端（既定は右端）をそろえて開く
  */
-export function MenuPopup({ open, align = "end", className, children }: PopupProps) {
-  const ref = usePopupPresence<HTMLDivElement>(open, DROPDOWN_PRESENCE);
+export function MenuPopup({
+  open,
+  align = "end",
+  brandScheme,
+  presence = DROPDOWN_PRESENCE,
+  className,
+  children,
+}: PopupProps) {
+  const ref = usePopupPresence<HTMLDivElement>(open, presence);
   return (
     <Menu.Portal>
       <Menu.Positioner
+        data-brand={brandScheme}
         className="z-(--layer-popup)"
         side="bottom"
         align={align}

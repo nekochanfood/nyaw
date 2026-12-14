@@ -3,7 +3,7 @@
     "title": "SteamVR と OpenXR のための VR オーバーレイ",
     "description": "ヘッドセットを着けたまま、ウィンドウをミラーリングして、通知の確認やメディアの操作を行います。",
     "download_title": "ダウンロード",
-    "download_description": "Windows PC に nyaw をインストールして、SteamVR か OpenXR ランタイムと一緒に起動します。",
+    "download_description": "nyaw を Windows か Linux にインストールして、SteamVR か OpenXR ランタイムと一緒に起動します。",
     "not_found_title": "ページが見つかりません",
     "about_title": "概要",
     "about_description": "ミラーリングした画面から手首の通知まで、nyaw が VR に持ち込むものの一覧です。",
@@ -63,6 +63,17 @@
     "title_product": "プロダクト",
     "title_resources": "リソース",
     "copyright": "© 2026 nekochanfood"
+  },
+  "download": {
+    "title": "Dive into freedom.",
+    "download_for": "Download for {os}",
+    "archive": "アーカイブ",
+    "no_packages": "配布ファイルはありません",
+    "no_packages_for": "このリリースには {os} 向けの配布ファイルがありません",
+    "unavailable": "リリース情報を取得できませんでした",
+    "github_download": "GitHub からダウンロード",
+    "install_guide": "インストール手順",
+    "all_releases": "すべてのリリース"
   },
   "docs": {
     "toc": "目次",
