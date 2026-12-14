@@ -686,14 +686,20 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
   await expect(lines.first()).toHaveCSS("stroke-dashoffset", "0px");
   await expect(lines.first()).toHaveCSS("stroke-linecap", "round");
 
-  // 本文の末尾が画面に入れば、下のフッターを送りきる前に、最後の見出しまで塗る
-  const left = await page.evaluate(() => {
-    const body = document.querySelector("#nd-page .prose")!.getBoundingClientRect();
-    window.scrollTo(0, scrollY + body.bottom - innerHeight + 1);
-    return document.documentElement.scrollHeight - innerHeight - scrollY;
-  });
-  expect(left).toBeGreaterThan(200);
-  await expect(current).toHaveText("Design documents");
+  // 本文の末尾が画面に入れば、下のフッターを送りきる前に、最後の見出しまで塗る。Adobe Fonts の書体などが
+  // 遅れて届くと本文の高さが変わり、末尾が画面の下へ出ることがあるので、末尾を測り直して送り直しながら待つ
+  const scrollToBodyEnd = () =>
+    page.evaluate(() => {
+      const body = document.querySelector("#nd-page .prose")!.getBoundingClientRect();
+      window.scrollTo(0, scrollY + body.bottom - innerHeight + 1);
+      return document.documentElement.scrollHeight - innerHeight - scrollY;
+    });
+  await expect
+    .poll(async () => ({
+      footerLeft: (await scrollToBodyEnd()) > 200,
+      current: await current.textContent(),
+    }))
+    .toEqual({ footerLeft: true, current: "Design documents" });
   await expect(lit).toHaveCount(7);
   assertNoErrors();
 });
