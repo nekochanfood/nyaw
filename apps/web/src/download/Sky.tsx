@@ -27,7 +27,7 @@ function Moon() {
 }
 
 const clouds = [
-  [9, 48, 16],
+  [12, 48, 16],
   [32, 23, 10],
   [51, 60, 13],
   [68, 30, 8],
@@ -50,7 +50,10 @@ function useSkySlide(nightly: boolean) {
       panels.forEach((panel, i) => {
         const pos = 1 - ((state.step - i + 3) % 2);
         panel.style.transform = `translateX(${pos * 100}%)`;
-        orbs[i].style.transform = `translateY(${pos * 100}%)`;
+        // 上端に届く前に消し、次の天体は下から長めの距離をかけて現す。
+        const entering = pos >= 0;
+        orbs[i].style.transform = `translateY(${pos * (entering ? 160 : 60)}%)`;
+        orbs[i].style.opacity = String(Math.max(0, 1 - Math.abs(pos) * (entering ? 1.25 : 4)));
       });
     };
     const target = Number(nightly);
@@ -66,8 +69,8 @@ function useSkySlide(nightly: boolean) {
     }
     const slide = animate(state, {
       step: target + 2 * Math.ceil((state.step - target) / 2),
-      duration: 600,
-      ease: "inOut(3)",
+      duration: 1000,
+      ease: "inOutCirc",
       onUpdate: draw,
       onComplete: finish,
     });
@@ -89,40 +92,49 @@ export function Sky({ nightly, seed }: { nightly: boolean; seed: number }) {
   const ref = useSkySlide(nightly);
   // loader の種から同じ並びを復元し、描き直しても形を変えない。
   const random = utils.createSeededRandom(seed);
+  const cloudShapes = clouds.map(([x, y, w]) => {
+    const left = random(18, 26);
+    const right = random(18, 26);
+    const top = random(30, 36);
+    const height = top * 2;
+    // 左右の円の最下点を同じ高さに置き、両方の中心まで底辺を延ばす。
+    return (
+      <svg
+        key={x}
+        viewBox={`0 0 120 ${height}`}
+        fill={cloudColors[random(0, cloudColors.length - 1)]}
+        style={{ left: x + "%", top: y + "%", width: w * random(0.8, 1.14, 2) + "%" }}
+      >
+        <rect x={left} y={height - 18} width={120 - left - right} height="18" />
+        <circle cx={left} cy={height - left} r={left} />
+        <circle cx={random(54, 66)} cy={top} r={top} />
+        <circle cx={120 - right} cy={height - right} r={right} />
+      </svg>
+    );
+  });
+  const stars = Array.from({ length: 42 }, (_, i) => (
+    <i
+      key={i}
+      style={{
+        left: 4 + (i % 14) * 6.7 + random(-2, 2) + "%",
+        top: 14 + Math.floor(i / 14) * 31 + random(-8, 8) + "%",
+        backgroundColor: starColors[random(0, starColors.length - 1)],
+        scale: random(0.65, 1.4, 2),
+      }}
+    />
+  ));
   return (
     <div className="download-sky" ref={ref} aria-hidden>
-      <div className="sky-panel day" data-brand="light">
+      <div className="sky-panel day">
         <div className="clouds">
-          {clouds.map(([x, y, w]) => (
-            <svg
-              key={x}
-              viewBox="0 0 120 62"
-              fill={cloudColors[random(0, cloudColors.length - 1)]}
-              style={{ left: x + "%", top: y + "%", width: w * random(0.8, 1.14, 2) + "%" }}
-            >
-              <rect x="20" y="29" width="81" height="31" rx="15.5" />
-              <circle cx="19" cy="42" r="18" />
-              <circle cx="38" cy="34" r="21" />
-              <circle cx="65" cy="29" r={random(24, 29)} />
-              <circle cx="92" cy="38" r="20" />
-              <circle cx="103" cy="45" r="15" />
-            </svg>
-          ))}
+          <div>{cloudShapes}</div>
+          <div>{cloudShapes}</div>
         </div>
       </div>
-      <div className="sky-panel night" data-brand="dark">
+      <div className="sky-panel night">
         <div className="stars">
-          {Array.from({ length: 42 }, (_, i) => (
-            <i
-              key={i}
-              style={{
-                left: 4 + (i % 14) * 6.7 + random(-2, 2) + "%",
-                top: 14 + Math.floor(i / 14) * 31 + random(-8, 8) + "%",
-                backgroundColor: starColors[random(0, starColors.length - 1)],
-                scale: random(0.65, 1.4, 2),
-              }}
-            />
-          ))}
+          <div>{stars}</div>
+          <div>{stars}</div>
         </div>
       </div>
       <div className="orbit">

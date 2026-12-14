@@ -5,18 +5,22 @@ import { type Duration, duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
- * 出入りの動き。`axis` 方向に `offset` px ずれた位置からフェードしながら戻る。時間はトークンの名前。
+ * 出入りの動き。`axis` 方向に `offset` px ずれた位置からフェードしながら戻る。時間はトークンの名前か ms。
  * 退場は、既定ではすぐに始まり、後半で加速する（`in(3)`。小さなポップアップ向け）。画面を広く覆うものは、
  * `exitEase` と `exitDelay`（ms）で、中身が消えてから下の面がゆっくり見えてくるように変える
  */
 export type Presence = {
   axis: "x" | "y";
   offset: number;
-  enter: Duration;
-  exit: Duration;
+  enter: Duration | number;
+  exit: Duration | number;
+  enterEase?: string;
   exitEase?: string;
   exitDelay?: number;
 };
+
+const milliseconds = (time: Duration | number) =>
+  typeof time === "number" ? time : duration(time);
 
 export type Side = "top" | "bottom" | "left" | "right";
 
@@ -49,7 +53,15 @@ function holdPopup(el: Element) {
  * `presence` はモジュールの定数を渡す。
  */
 export function usePopupPresence<T extends HTMLElement>(open: boolean, presence: Presence) {
-  const { axis, offset, enter, exit, exitEase = "in(3)", exitDelay = 0 } = presence;
+  const {
+    axis,
+    offset,
+    enter,
+    exit,
+    enterEase = "out(3)",
+    exitEase = "in(3)",
+    exitDelay = 0,
+  } = presence;
   const elRef = useRef<T | null>(null);
   const release = useRef<(() => void) | null>(null);
   const justMounted = useRef(false);
@@ -64,11 +76,11 @@ export function usePopupPresence<T extends HTMLElement>(open: boolean, presence:
       animate(el, {
         opacity: [0, 1],
         [axis]: [offset, 0],
-        duration: duration(enter),
-        ease: "out(3)",
+        duration: milliseconds(enter),
+        ease: enterEase,
       });
     },
-    [axis, offset, enter],
+    [axis, offset, enter, enterEase],
   );
 
   useLayoutEffect(() => {
@@ -86,15 +98,15 @@ export function usePopupPresence<T extends HTMLElement>(open: boolean, presence:
     const anim = animate(el, {
       opacity: open ? 1 : 0,
       [axis]: open ? 0 : offset,
-      duration: duration(open ? enter : exit),
+      duration: milliseconds(open ? enter : exit),
       delay: open ? 0 : exitDelay,
-      ease: open ? "out(3)" : exitEase,
+      ease: open ? enterEase : exitEase,
       onComplete: done,
     });
     return () => {
       anim.cancel();
     };
-  }, [open, axis, offset, enter, exit, exitEase, exitDelay]);
+  }, [open, axis, offset, enter, exit, enterEase, exitEase, exitDelay]);
 
   return ref;
 }

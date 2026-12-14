@@ -4,18 +4,18 @@ import { useId, useLayoutEffect, useRef } from "react";
 import { pageVisible } from "@/layout/IntroLogo";
 import { reducedMotion } from "@/motion/reducedMotion";
 
-// 左端、幅、高さ、窓の列数。横幅 1200 の街を奥と手前に一周ずつ描く。
+// 左端、幅、高さ。横幅 1200 の街を奥と手前に一周ずつ描く。
 const near = [
-  [0, 86, 198, 3],
-  [97, 130, 105, 4],
-  [239, 77, 158, 2],
-  [325, 120, 213, 4],
-  [455, 155, 131, 5],
-  [622, 89, 156, 2],
-  [722, 116, 83, 4],
-  [850, 95, 144, 3],
-  [957, 125, 212, 4],
-  [1094, 95, 115, 2],
+  [0, 86, 198],
+  [97, 130, 105],
+  [239, 77, 158],
+  [325, 120, 213],
+  [455, 155, 131],
+  [622, 89, 156],
+  [722, 116, 83],
+  [850, 95, 144],
+  [957, 125, 212],
+  [1094, 95, 115],
 ];
 const far = [
   [0, 143, 122],
@@ -33,30 +33,23 @@ const far = [
   [1145, 55, 153],
 ];
 
-function Block({
-  width,
-  height,
-  columns,
-  index,
-}: {
-  width: number;
-  height: number;
-  columns: number;
-  index: number;
-}) {
-  const step = (width - 12) / columns;
-  const pitch = index % 3 === 1 ? 33 : 37;
-  const pane = Math.min(step * 0.58, 22);
+function Block({ width, height, index }: { width: number; height: number; index: number }) {
+  const pane = 17;
+  const pitch = 30;
+  const columns = Math.floor((width - 4) / pitch);
+  const rows = Math.floor((height - 4) / pitch);
+  const left = (width - (columns - 1) * pitch - pane) / 2;
+  const top = (height - (rows - 1) * pitch - pane) / 2;
   return (
     <>
       <rect width={width} height={height + 50} rx={index % 3 === 1 ? 16 : 10} />
-      {Array.from({ length: Math.ceil(height / pitch) * columns }, (_, n) => (
+      {Array.from({ length: rows * columns }, (_, n) => (
         <rect
           key={n}
-          x={6 + step * ((n % columns) + 0.5) - pane / 2}
-          y={19 + pitch * Math.floor(n / columns)}
+          x={left + pitch * (n % columns)}
+          y={top + pitch * Math.floor(n / columns)}
           width={pane}
-          height={pitch * 0.53}
+          height={pane}
           rx="3"
           className={(n * 13 + index * 7 + n * n) % 17 < 6 ? "window lit" : "window"}
         />
@@ -71,13 +64,13 @@ export function City() {
     <div aria-hidden className="city">
       {[far, near].map((row, layer) => (
         <div key={layer} className="streets">
-          <svg viewBox="0 0 2400 260" preserveAspectRatio="none">
+          <svg viewBox="0 0 2400 260">
             <g id={id + layer} className={layer ? "city-near" : "city-far"}>
-              {row.map(([x, width, height, columns], i) => (
+              {row.map(([x, width, height], i) => (
                 <g key={x} transform={`translate(${x} ${260 - height})`}>
                   <g data-building={x} className={`block-${i % 3}`}>
-                    {columns ? (
-                      <Block width={width} height={height} columns={columns} index={i} />
+                    {layer ? (
+                      <Block width={width} height={height} index={i} />
                     ) : (
                       <rect width={width} height={height + 50} rx="10" />
                     )}
@@ -85,7 +78,8 @@ export function City() {
                 </g>
               ))}
             </g>
-            <use href={"#" + id + layer} x="1200" />
+            {/* 横に流れる間に右端に入る次の街は、左端の建物と一緒に出さず最後に上げる。 */}
+            <use href={"#" + id + layer} x="1200" data-building="1200" />
           </svg>
         </div>
       ))}
@@ -118,34 +112,39 @@ export function useCityIntro() {
           autoplay: false,
           y: [34, 0],
           opacity: [0, 1],
-          duration: 570,
+          duration: 1000,
           delay: stagger(85, { start: 110 }),
-          ease: "out(3)",
+          ease: "outCirc",
+        });
+        // 横に流れる親と、切り替えで動く天体の transform から登場の動きを分ける。
+        const entrance = { autoplay: false, opacity: [0, 1], duration: 1000, ease: "outCirc" };
+        const clouds = animate(el.querySelectorAll(".clouds > div"), {
+          ...entrance,
+          x: ["14%", "0%"],
+        });
+        const orbit = animate(el.querySelector(".orbit")!, {
+          ...entrance,
+          y: ["55%", "0%"],
         });
         void pageVisible(el).then(() => {
           if (!el.isConnected || rise.cancelled || reducedMotion()) return;
+          clouds.play();
+          orbit.play();
           rise.play();
           content.play();
         });
-        el.querySelectorAll(".clouds, .stars").forEach((sky, i) => {
-          animate(sky, {
-            x: ["0%", i ? "-1.8%" : "-4%"],
-            duration: i ? 28000 : 19000,
-            ease: "inOutSine",
-            alternate: true,
-            loop: true,
-            frameRate: 24,
-          });
-        });
-        el.querySelectorAll(".streets").forEach((layer, i) => {
-          animate(layer, {
+        // 同じ並びを 2 周分描き、1 周進んだところで先頭に戻す。
+        const scroll = (target: Element, duration: number) =>
+          animate(target, {
             x: ["0%", "-50%"],
             ease: "linear",
             loop: true,
-            duration: i ? 84000 : 155000,
+            duration,
             frameRate: 30,
           });
-        });
+        el.querySelectorAll(".streets").forEach((layer, i) => scroll(layer, i ? 84000 : 155000));
+        scroll(el.querySelector(".clouds")!, 225000);
+        scroll(el.querySelector(".stars")!, 470000);
       });
     }
     return () => {

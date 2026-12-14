@@ -1,12 +1,10 @@
 import { Menu } from "@base-ui/react/menu";
-import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
 import { Check } from "@phosphor-icons/react/dist/csr/Check";
 import { Desktop } from "@phosphor-icons/react/dist/csr/Desktop";
 import { GameController } from "@phosphor-icons/react/dist/csr/GameController";
 import { Goggles } from "@phosphor-icons/react/dist/csr/Goggles";
 import { Hand } from "@phosphor-icons/react/dist/csr/Hand";
-import { animate } from "animejs";
-import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
+import { type ReactNode, useState } from "react";
 
 import {
   DEVICE_VALUES,
@@ -24,10 +22,8 @@ import {
   WM_VALUES,
 } from "@/docs/docEnv";
 import { useT } from "@/i18n/index";
-import { duration } from "@/motion/duration";
-import { reducedMotion } from "@/motion/reducedMotion";
 import { OS_LOGOS } from "@/ui/osLogos";
-import { MenuPopup } from "@/ui/Popup";
+import { MenuCaret, MenuPopup } from "@/ui/Popup";
 import { cx, menuItemClass } from "@/ui/variants";
 
 function OsGlyph({ os, className }: { os: DocOs; className?: string }) {
@@ -65,27 +61,7 @@ function EnvChip<K extends EnvAxis>({
   osOnly?: DocOs;
 }) {
   const [open, setOpen] = useState(false);
-  const caretRef = useRef<HTMLSpanElement>(null);
-  const mounted = useRef(false);
   const current = options.find((opt) => opt.value === value) ?? options[0]!;
-
-  useLayoutEffect(() => {
-    const el = caretRef.current;
-    if (!el) return;
-    if (!mounted.current || reducedMotion()) {
-      mounted.current = true;
-      el.style.transform = open ? "rotate(180deg)" : "";
-      return;
-    }
-    const anim = animate(el, {
-      rotate: open ? 180 : 0,
-      duration: duration("normal"),
-      ease: "out(3)",
-    });
-    return () => {
-      anim.cancel();
-    };
-  }, [open]);
 
   return (
     <div data-env-os={osOnly} className="inline-flex">
@@ -103,9 +79,7 @@ function EnvChip<K extends EnvAxis>({
         >
           <span className="inline-flex shrink-0 text-neutral-text-low">{icon}</span>
           <span>{current.short}</span>
-          <span ref={caretRef} className="inline-flex shrink-0 text-neutral-text-low">
-            <CaretDown aria-hidden size={12} weight="bold" />
-          </span>
+          <MenuCaret open={open} className="text-xs text-neutral-text-low" />
         </Menu.Trigger>
         <MenuPopup open={open} align="start" className="min-w-52">
           <Menu.RadioGroup

@@ -3,17 +3,17 @@ import { useLayoutEffect, useRef } from "react";
 
 import { reducedMotion } from "@/motion/reducedMotion";
 
-// 横位置、縦位置、直径（ボタンの幅に対する割合）
+// 中心の横位置と縦位置、直径。上下に繰り返す境目にも間隔を空ける。
 const dots = [
-  [-7, 40, 19],
-  [16, 78, 12],
-  [26, 10, 6],
-  [39, 55, 14],
-  [51, 1, 19],
-  [65, 75, 8],
-  [76, 35, 10],
-  [88, 72, 18],
-  [94, 8, 12],
+  [2, 55, 19],
+  [18, 90, 12],
+  [27, 20, 7],
+  [39, 65, 14],
+  [55, 19, 19],
+  [66, 77, 9],
+  [77, 41, 11],
+  [91, 94, 18],
+  [98, 34, 9],
 ];
 
 export function ButtonBubbles() {
@@ -42,8 +42,8 @@ export function ButtonBubbles() {
       flow.play();
       ramp = animate(speed, {
         value: hover ? 1 : 0,
-        duration: burst ? 500 : hover ? 340 : 460,
-        ease: burst ? "out(2)" : "inOutSine",
+        duration: burst ? 500 : 1000,
+        ease: burst ? "outCirc" : "inOutCirc",
         onUpdate: () => {
           flow.speed = Math.max(0.001, speed.value);
         },
@@ -70,8 +70,8 @@ export function ButtonBubbles() {
       press?.cancel();
       press = animate(button, {
         scale: [
-          { to: 0.955, duration: 95, ease: "out(2)" },
-          { to: 1, duration: 360, ease: "outBack(1.6)" },
+          { to: 0.955, duration: 95, ease: "outCirc" },
+          { to: 1, duration: 500, ease: "outCirc" },
         ],
       });
     };
@@ -101,15 +101,15 @@ export function ButtonBubbles() {
     <span
       ref={ref}
       aria-hidden
-      className="pointer-events-none absolute inset-x-0 -top-full -z-10 h-[300%] opacity-[.09]"
+      className="pointer-events-none absolute inset-x-0 -top-full -z-10 h-[300%]"
     >
       {[0, 1, 2].map((i) => (
-        <span className="relative block h-1/3" key={i}>
+        <span className="relative block h-1/3 [container-type:size]" key={i}>
           {dots.map(([x, y, d]) => (
             <span
               key={x}
-              className="absolute aspect-square rounded-full bg-current"
-              style={{ left: x + "%", top: y + "%", width: d + "%" }}
+              className="download-dot absolute aspect-square -translate-1/2 rounded-full [corner-shape:round]"
+              style={{ left: x + "%", top: y + "%", width: `min(${d}cqw, ${d * 2.7}cqh)` }}
             />
           ))}
         </span>

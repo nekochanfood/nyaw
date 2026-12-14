@@ -45,7 +45,7 @@ for (const motion of ["no-preference", "reduce"] as const) {
     await expect(page.locator(".download")).toHaveCSS("color-scheme", "light");
     await expect(page.getByRole("heading", { name: "Dive into freedom." })).toBeVisible();
     await expect(page.locator(".sun")).toBeInViewport();
-    await expect(page.locator(".day")).toHaveCSS("background-color", "rgb(239, 241, 245)");
+    await expect(page.locator(".download-sky")).toHaveCSS("background-color", "rgb(239, 241, 245)");
     await page.emulateMedia({ colorScheme: "light", reducedMotion: motion });
     const banner = page.getByRole("banner");
     const headerColor = await banner.evaluate((el) => getComputedStyle(el).color);
@@ -64,17 +64,20 @@ for (const motion of ["no-preference", "reduce"] as const) {
     const windows = page.getByRole("link", { name: /Download for Windows/ });
     await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
     await expect(windows).toContainText(stable.tag);
-    await expect(windows).toContainText("for Windows");
+    await expect(windows).toContainText("Download for Windows");
     await expect(windows.locator("time")).toHaveCount(0);
     const button = group.getByRole("button", { name: "Nightly" });
     await button.click();
     await expect(button).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByRole("heading", { name: "Wanna try something new?" })).toBeVisible();
+    await expect(page.locator("h1 [data-letter]").last()).toHaveCSS("opacity", "1");
     await expect.poll(offset).toBeLessThan(1);
     await expect(windows).toHaveAttribute("href", "/nightly-setup.exe");
     await expect(windows).toContainText(nightly.tag);
     await expect(page.locator(".download")).toHaveCSS("color-scheme", "dark");
+    await expect(page.locator(".celestial").last()).toHaveCSS("opacity", "1");
     await expect(page.locator("[data-moon]")).toBeVisible();
-    await expect(page.locator(".night")).toHaveCSS("background-color", "rgb(48, 52, 70)");
+    await expect(page.locator(".download-sky")).toHaveCSS("background-color", "rgb(48, 52, 70)");
     await expect
       .poll(() =>
         page
@@ -90,9 +93,18 @@ for (const motion of ["no-preference", "reduce"] as const) {
       "href",
       nightly.url,
     );
-    await page.getByRole("button", { name: "Linux", exact: true }).click();
+    const linux = page.getByRole("button", { name: "Linux", exact: true });
+    const direction = () =>
+      linux
+        .locator("span")
+        .last()
+        .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+    await linux.click();
+    await expect.poll(direction).toBeCloseTo(-1);
     await expect(page.getByRole("menu")).toHaveCSS("background-color", "rgb(48, 52, 70)");
     await expect(page.getByRole("menuitem").first()).toHaveAttribute("href", "/nightly.AppImage");
+    await page.keyboard.press("Escape");
+    await expect.poll(direction).toBeCloseTo(1);
   });
 }
 
@@ -148,6 +160,33 @@ test("途中で動きを減らす設定にしても、街並みと操作欄は�
   await expect(page.locator("[data-arrive]").first()).toHaveCSS("opacity", "1");
 });
 
+test("画面幅によらず窓は正方形で、広い建物ほど列が増える", async ({ page }) => {
+  await openDownload(page, "windows");
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 720],
+  ]) {
+    await page.setViewportSize({ width, height });
+    const buildings = await page.locator(".city-near [data-building]").evaluateAll((blocks) =>
+      blocks.map((block) => {
+        const windows = Array.from(block.querySelectorAll(".window"), (w) =>
+          w.getBoundingClientRect(),
+        );
+        return {
+          width: block.getBoundingClientRect().width,
+          columns: new Set(windows.map((w) => w.left)).size,
+          // Firefox では矩形の端を 1/60 px 単位で丸める。
+          square: windows.every((w) => Math.abs(w.width - w.height) < 0.05),
+        };
+      }),
+    );
+    const sorted = buildings.sort((a, b) => a.width - b.width);
+    expect(sorted.every((b) => b.square)).toBe(true);
+    expect(sorted[0].columns).toBeLessThan(sorted.at(-1)!.columns);
+    expect(sorted.every((b, i) => !i || b.columns >= sorted[i - 1].columns)).toBe(true);
+  }
+});
+
 test("奥より手前の街が速く流れ、ボタンを押すと丸が上がる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await openDownload(page, "windows");
@@ -174,6 +213,7 @@ test("安定版の Linux でディストリビューション別に配布物を�
   await page.emulateMedia({ colorScheme: "dark" });
   await openDownload(page, "linux");
   const linux = page.getByRole("button", { name: /Download for Linux/ });
+  await expect(linux).toContainText("Download for Linux");
   await expect(linux).toContainText(stable.tag);
   await linux.press("Enter");
   await expect(page.getByRole("menu")).toHaveCSS("background-color", "rgb(239, 241, 245)");
