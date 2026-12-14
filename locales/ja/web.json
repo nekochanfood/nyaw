@@ -66,6 +66,10 @@
   },
   "download": {
     "title": "Dive into freedom.",
+    "nightly_title": "Wanna try something new?",
+    "channel": "リリースの種類",
+    "stable": "安定版",
+    "nightly": "ナイトリー",
     "changelog": "変更履歴",
     "download_for": "Download for {os}",
     "archive": "アーカイブ",

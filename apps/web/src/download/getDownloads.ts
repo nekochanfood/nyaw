@@ -21,7 +21,7 @@ const FETCH_TIMEOUT_MS = 5_000;
  */
 async function fetchReleases(): Promise<Releases | null> {
   // キャッシュの鍵は URL にする。中身は API の応答ではなく、選んだ結果（小さい）を置く
-  const key = new Request(`${API_URL}&picked`);
+  const key = new Request(`${API_URL}&picked=v2`);
   const cache = await caches.open("github");
   const hit = await cache.match(key);
   if (hit) return hit.json();

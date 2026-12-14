@@ -81,13 +81,22 @@
   fill: light-dark(#7c7f93, #737994);
 }
 .city-far .block-0 {
-  fill: light-dark(color-mix(in oklab, #9ca0b0, #eff1f5 55%), color-mix(in oklab, #737994, #303446 55%));
+  fill: light-dark(
+    color-mix(in oklab, #9ca0b0, #eff1f5 55%),
+    color-mix(in oklab, #737994, #303446 55%)
+  );
 }
 .city-far .block-1 {
-  fill: light-dark(color-mix(in oklab, #9ca0b0, #eff1f5 45%), color-mix(in oklab, #737994, #303446 45%));
+  fill: light-dark(
+    color-mix(in oklab, #9ca0b0, #eff1f5 45%),
+    color-mix(in oklab, #737994, #303446 45%)
+  );
 }
 .city-far .block-2 {
-  fill: light-dark(color-mix(in oklab, #9ca0b0, #eff1f5 65%), color-mix(in oklab, #737994, #303446 65%));
+  fill: light-dark(
+    color-mix(in oklab, #9ca0b0, #eff1f5 65%),
+    color-mix(in oklab, #737994, #303446 65%)
+  );
 }
 .city-near .window {
   fill: light-dark(#5c5f77, #303446);

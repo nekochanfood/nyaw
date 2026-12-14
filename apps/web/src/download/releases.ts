@@ -46,13 +46,14 @@ const toRelease = (r: GitHubRelease | undefined): Release | null =>
     : null;
 
 /**
- * 安定版（プレリリースを除く）の最新のリリース。
+ * 安定版（プレリリースを除く）とナイトリー（プレリリースを含む）の、それぞれ最新のリリース。
  * アプリの更新確認（crates/updater の `newest`）と同じ規則で選ぶ
  */
 export function pickReleases(list: GitHubRelease[]) {
   const published = list.filter((r) => !r.draft && r.published_at);
   return {
     stable: toRelease(newest(published.filter((r) => !r.prerelease))),
+    nightly: toRelease(newest(published)),
   };
 }
 

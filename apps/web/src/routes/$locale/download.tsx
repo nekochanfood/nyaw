@@ -1,9 +1,13 @@
+import { Sun } from "@phosphor-icons/react/dist/csr/Sun";
+import { MoonStars } from "@phosphor-icons/react/dist/csr/MoonStars";
+import { ToggleGroup } from "@base-ui/react/toggle-group";
+import { Toggle } from "@base-ui/react/toggle";
 import { Menu } from "@base-ui/react/menu";
 import { ArrowSquareOut } from "@phosphor-icons/react/dist/csr/ArrowSquareOut";
 import { BookOpen } from "@phosphor-icons/react/dist/csr/BookOpen";
 import { GithubLogo } from "@phosphor-icons/react/dist/csr/GithubLogo";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { animate, stagger } from "animejs";
+import { animate, spring, stagger } from "animejs";
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { getDownloads } from "@/download/getDownloads";
@@ -38,6 +42,71 @@ export const Route = createFileRoute("/$locale/download")({
 
 const linkClass =
   "download-link inline-flex min-h-11 items-center justify-center gap-2 rounded-full px-4 text-sm font-bold";
+
+const channels = [
+  { value: "stable", Icon: Sun },
+  { value: "nightly", Icon: MoonStars },
+] as const;
+type Channel = (typeof channels)[number]["value"];
+
+/** 一つだけを選ぶ切り替え。選んでいるものを押しても外さない。選択を示す丸い地は、選んだ項目へ滑って移る。波紋は出さない */
+function ChannelSwitch({
+  value,
+  onChange,
+}: {
+  value: Channel;
+  onChange: (value: Channel) => void;
+}) {
+  const t = useT("download");
+  const offset = value === "stable" ? 0 : 100;
+  const [initialOffset] = useState(offset);
+  const previousOffset = useRef(offset);
+  const indicator = useRef<HTMLSpanElement>(null);
+  useLayoutEffect(() => {
+    const el = indicator.current;
+    if (!el || previousOffset.current === offset) return;
+    previousOffset.current = offset;
+    if (reducedMotion()) {
+      el.style.transform = `translateX(${offset}%)`;
+      return;
+    }
+    const animation = animate(el, {
+      translateX: `${offset}%`,
+      ease: spring({ stiffness: 1200, damping: 55 }),
+    });
+    return () => {
+      animation.cancel();
+    };
+  }, [offset]);
+
+  return (
+    <ToggleGroup
+      data-no-ripple
+      aria-label={t("channel")}
+      value={[value]}
+      onValueChange={([v]) => v && onChange(v as Channel)}
+      className="channel-switch relative inline-grid shrink-0 auto-cols-fr grid-flow-col rounded-full bg-control-on-background p-1"
+    >
+      {/* 項目の幅はすべて同じなので、自分の幅の整数倍だけずらせば選んだ項目に重なる */}
+      <span
+        ref={indicator}
+        style={{ transform: `translateX(${initialOffset}%)` }}
+        aria-hidden
+        className="absolute inset-y-1 left-1 w-[calc(50%-0.25rem)] rounded-full bg-card"
+      />
+      {channels.map(({ value, Icon }) => (
+        <Toggle
+          key={value}
+          value={value}
+          className="relative inline-flex h-9 cursor-pointer items-center justify-center gap-1 rounded-full px-2 text-xs font-bold whitespace-nowrap hover:bg-neutral-text/5 @xs:text-sm @sm:gap-1.5 @sm:px-3 @max-xs:[&>svg]:hidden"
+        >
+          <Icon aria-hidden weight="fill" className="size-4" />
+          {t(value)}
+        </Toggle>
+      ))}
+    </ToggleGroup>
+  );
+}
 
 function External({ href, children }: { href: string; children: ReactNode }) {
   return (
@@ -180,13 +249,15 @@ function ReleaseDetails({ release, os }: { release: Release; os: Os }) {
   );
 }
 
-function DownloadTitle() {
+function DownloadTitle({ nightly }: { nightly: boolean }) {
   const t = useT("download");
-  const title = t("title");
+  const title = t(nightly ? "nightly_title" : "title");
   const ref = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     const el = ref.current;
-    if (!el || reducedMotion()) return;
+    if (!el) return;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    if (motion.matches) return;
     const slide = animate(el.querySelectorAll("[data-letter]"), {
       autoplay: false,
       y: ["100%", "0%"],
@@ -195,11 +266,23 @@ function DownloadTitle() {
       delay: stagger(100),
       ease: "outCirc",
     });
+    let reverted = false;
+    const revert = () => {
+      if (reverted) return;
+      reverted = true;
+      slide.revert();
+    };
+    const onMotionChange = (event: MediaQueryListEvent) => {
+      if (event.matches) revert();
+    };
+    motion.addEventListener("change", onMotionChange);
     void pageVisible(el).then(() => {
-      if (el.isConnected && !slide.cancelled) slide.play();
+      if (motion.matches) revert();
+      else if (el.isConnected && !reverted) slide.play();
     });
     return () => {
-      slide.revert();
+      motion.removeEventListener("change", onMotionChange);
+      revert();
     };
   }, [title]);
 
@@ -232,14 +315,16 @@ function Download() {
   const { os, releases, skySeed } = Route.useLoaderData();
   const t = useT("download");
   const locale = useLocale();
-  const release = releases?.stable;
+  const [selected, setSelected] = useState<Channel>();
+  const channel = selected ?? (releases?.stable || !releases?.nightly ? "stable" : "nightly");
+  const release = releases?.[channel];
   const ref = useCityIntro();
   return (
     <div className="download" ref={ref}>
       <Sky seed={skySeed} />
       <div className="download-main">
         <div data-arrive>
-          <DownloadTitle />
+          <DownloadTitle nightly={channel === "nightly"} />
           <div className="download-guides mt-4 flex flex-wrap justify-center gap-2">
             <Link
               to="/$locale/docs/$"
@@ -256,11 +341,16 @@ function Download() {
           data-arrive
           className="download-options @container flex w-full min-w-0 max-w-96 flex-col items-center gap-3"
         >
+          {releases?.nightly && <ChannelSwitch value={channel} onChange={setSelected} />}
           {release ? (
             <ReleaseDetails os={os} release={release} />
           ) : (
             <>
-              <a href={RELEASES_URL} data-no-ripple className={cx(primaryClass, "flex-row! items-center! font-bold")}>
+              <a
+                href={RELEASES_URL}
+                data-no-ripple
+                className={cx(primaryClass, "flex-row! items-center! font-bold")}
+              >
                 <ButtonBubbles />
                 <GithubLogo aria-hidden weight="fill" className="size-7" />
                 {t("github_download")}
