@@ -75,6 +75,7 @@
     "platform": "for {os}",
     "archive": "Archive",
     "no_packages": "No downloads for this release",
+    "no_packages_for": "No downloads for {os} in this release",
     "unavailable": "Couldn’t load release information",
     "github_download": "Download from GitHub",
     "install_guide": "Installation guide",

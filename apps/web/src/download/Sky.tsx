@@ -2,7 +2,6 @@ import { animate, utils } from "animejs";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { moonPhase } from "@/download/moon";
-import { reducedMotion } from "@/motion/reducedMotion";
 
 function Moon() {
   const [phase, setPhase] = useState<ReturnType<typeof moonPhase>>();
@@ -60,7 +59,8 @@ function useSkySlide(nightly: boolean) {
       state.step = target;
       draw();
     };
-    if (reducedMotion()) {
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    if (motion.matches) {
       finish();
       return;
     }
@@ -71,7 +71,14 @@ function useSkySlide(nightly: boolean) {
       onUpdate: draw,
       onComplete: finish,
     });
+    const stopIfReduced = () => {
+      if (!motion.matches) return;
+      slide.cancel();
+      finish();
+    };
+    motion.addEventListener("change", stopIfReduced);
     return () => {
+      motion.removeEventListener("change", stopIfReduced);
       slide.cancel();
     };
   }, [nightly]);

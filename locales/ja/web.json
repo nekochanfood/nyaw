@@ -75,6 +75,7 @@
     "platform": "for {os}",
     "archive": "アーカイブ",
     "no_packages": "配布ファイルはありません",
+    "no_packages_for": "このリリースには {os} 向けの配布ファイルがありません",
     "unavailable": "リリース情報を取得できませんでした",
     "github_download": "GitHub からダウンロード",
     "install_guide": "インストール手順",

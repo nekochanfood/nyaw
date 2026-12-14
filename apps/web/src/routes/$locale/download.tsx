@@ -246,7 +246,12 @@ function ReleaseDetails({ release, os, nightly }: { release: Release; os: Os; ni
       )}
       <div className="flex w-full flex-wrap items-center justify-between gap-2">
         <External href={release.url}>{t("changelog")}</External>
-        {linuxFirst ? windows : linux}
+        {(linuxFirst ? windows : linux) ||
+          ((windows || linux) && (
+            <p className="text-sm">
+              {t("no_packages_for", { os: linuxFirst ? "Windows" : "Linux" })}
+            </p>
+          ))}
       </div>
     </>
   );

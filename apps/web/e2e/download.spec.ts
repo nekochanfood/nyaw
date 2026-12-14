@@ -96,6 +96,47 @@ for (const motion of ["no-preference", "reduce"] as const) {
   });
 }
 
+test("空が動いている途中で動きを減らすと、夜の位置で止まる", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await openDownload(page, "windows");
+  await page.getByRole("button", { name: "Nightly" }).click();
+  await page.waitForFunction(() => {
+    const el = document.querySelector<HTMLElement>(".sky-panel.night")!;
+    const offset = Number.parseFloat(el.style.transform.replace("translateX(", ""));
+    return offset > 0 && offset < 100;
+  });
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  const night = page.locator(".sky-panel.night");
+  const moon = page.locator(".celestial").last();
+  await expect
+    .poll(() => night.evaluate((el) => el.style.transform), { timeout: 400 })
+    .toBe("translateX(0%)");
+  await expect(moon).toHaveCSS("transform", "matrix(1, 0, 0, 1, 0, 0)");
+});
+
+for (const available of ["Windows", "Linux"] as const) {
+  const missing = available === "Windows" ? "Linux" : "Windows";
+  test(`${missing} の配布物だけがないとき、案内を表示する`, async ({ page }) => {
+    const release = {
+      ...stable,
+      assets: stable.assets.filter(
+        (asset) => asset.name.endsWith(".exe") === (available === "Windows"),
+      ),
+    };
+    await openDownload(page, available === "Windows" ? "linux" : "windows", {
+      stable: release,
+      nightly,
+    });
+    await expect(page.getByText(`No downloads for ${missing} in this release`)).toBeVisible();
+    await expect(
+      page.getByRole(available === "Windows" ? "link" : "button", {
+        name: `Download for ${available} ${release.tag}`,
+      }),
+    ).toBeVisible();
+    await expect(page.getByText("No downloads for this release", { exact: true })).toHaveCount(0);
+  });
+}
+
 test("途中で動きを減らす設定にしても、街並みと操作欄は表示する", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/en/support", { waitUntil: "domcontentloaded" });
