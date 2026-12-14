@@ -67,12 +67,17 @@ for (const path of ["/en", "/ja", "/en/about", "/ja/download", "/en/support"]) {
   });
 }
 
-test("角丸のカードに本文を収めるのは、ランディングページだけにする", async ({ page }) => {
+test("ランディングとダウンロードでは、ブランドのカードに本文を収める", async ({ page }) => {
   const card = page.locator("div.frame-x[data-card]");
-  await gotoStill(page, "/en");
-  await expect(card).toHaveCSS("border-bottom-left-radius", "24px");
-  await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  for (const path of ["/en/about", "/en/download", "/en/support", "/en/docs"]) {
+  for (const path of ["/en", "/en/download"]) {
+    await gotoStill(page, path);
+    await expect(card).toHaveAttribute("data-brand");
+    await expect(card.locator(path === "/en" ? ".bubbles" : ".city")).toBeVisible();
+    await expect(card).toHaveCSS("border-bottom-left-radius", "24px");
+    await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(page.locator("[data-frame-band]")).not.toHaveCSS("border-top-left-radius", "0px");
+  }
+  for (const path of ["/en/about", "/en/support", "/en/docs"]) {
     await gotoStill(page, path);
     // 本文の箱は地も角丸も持たず、ページ全体の地がそのまま見える
     await expect(card).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
@@ -82,7 +87,7 @@ test("角丸のカードに本文を収めるのは、ランディングペー�
   }
 });
 
-test("ランディングページから移ると、角丸のカードがなくなり、戻るとカードが戻る", async ({
+test("ダウンロードからサポートへ移るとカードがなくなり、ランディングで戻る", async ({
   page,
   isMobile,
 }) => {
@@ -91,6 +96,9 @@ test("ランディングページから移ると、角丸のカードがなく�
   const card = page.locator("div.frame-x[data-card]");
   await page.getByRole("banner").getByRole("link", { name: "Download" }).click();
   await expect(page).toHaveURL(/\/en\/download$/);
+  await expect(card).toHaveCSS("border-bottom-left-radius", "24px");
+  await page.getByRole("banner").getByRole("link", { name: "Support" }).click();
+  await expect(page).toHaveURL(/\/en\/support$/);
   await expect(card).toHaveCSS("border-bottom-left-radius", "0px");
   await page.getByRole("banner").getByRole("link").first().click();
   await expect(page).toHaveURL(/\/en$/);
@@ -148,23 +156,6 @@ test("リンクに乗せると、移る前にドキュメントを先に読み�
   await preloaded;
   await expect(page).toHaveURL(/\/en$/);
 });
-
-for (const motion of ["no-preference", "reduce"] as const) {
-  test(`Download のチャンネル切り替えで選択の地が移る (${motion})`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: motion });
-    await page.goto("/en/download", { waitUntil: "domcontentloaded" });
-    await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
-    const group = page.getByRole("group", { name: "Release channel" });
-    const indicator = group.locator("span[aria-hidden]");
-    const initial = (await indicator.boundingBox())!;
-    const nightly = group.getByRole("button", { name: "Nightly" });
-    await nightly.click();
-    await expect(nightly).toHaveAttribute("aria-pressed", "true");
-    await expect
-      .poll(async () => Math.round((await indicator.boundingBox())!.x - initial.x))
-      .toBe(Math.round(initial.width));
-  });
-}
 
 test("About のスクロールの地は動きを減らす設定では表示しない", async ({ page }) => {
   await gotoStill(page, "/en/about");

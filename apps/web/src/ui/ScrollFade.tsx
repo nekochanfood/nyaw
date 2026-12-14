@@ -1,7 +1,7 @@
 import { useEffect, useRef } from "react";
 
 /**
- * 帯と同じ色の地のページ（機能、ダウンロード）で、スクロールした中身が帯の内側の上端で急に切れないよう、帯の色へ
+ * 帯と同じ色の地のページで、スクロールした中身が帯の内側の上端で急に切れないよう、帯の色へ
  * 溶かす（styles.css の .scroll-fade）。帯は上辺だけになる（[data-frame-band]）ので、画面の幅いっぱいに掛ける
  */
 export function ScrollFade() {

@@ -65,17 +65,22 @@
     "copyright": "© 2026 nekochanfood"
   },
   "download": {
-    "lead": "Windows 版か Linux 版の nyaw をダウンロードします。安定版に入る前の機能を試す場合は、ナイトリーを選びます。",
+    "title": "Download",
+    "heading": "いつもの PC を、VR の中へ。",
     "channel": "リリースの種類",
     "stable": "安定版",
     "nightly": "ナイトリー",
-    "released": "{date}公開",
     "changelog": "変更履歴",
-    "nightly_note": "ナイトリーはプレリリース版を含みます。新しい機能を早く使えますが、不具合が残っている場合があります。",
+    "nightly_note": "不安定な場合があります",
     "download_for": "{os} 版をダウンロード",
-    "no_package": "{os} 向けの配布物は、このリリースにはありません。",
-    "unavailable": "リリースの情報を取得できませんでした。GitHub Releases からダウンロードしてください。",
-    "install_guide": "インストールの手順",
+    "other_os": "{os} 版",
+    "other_platforms": "その他の OS",
+    "linux_nightly": "Linux 版（ナイトリー）",
+    "no_package": "{os} 版はありません",
+    "no_packages": "配布ファイルはありません",
+    "unavailable": "リリース情報を取得できませんでした",
+    "github_download": "GitHub からダウンロード",
+    "install_guide": "インストール手順",
     "all_releases": "すべてのリリース"
   },
   "docs": {

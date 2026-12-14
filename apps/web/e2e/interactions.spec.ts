@@ -116,7 +116,13 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
   // フッターのリンクはどの幅でも出る
   await page.getByRole("contentinfo").getByRole("link", { name: "Download" }).click();
   await expect(page).toHaveURL(/\/en\/download$/);
+  await waitForShown(page, "/download");
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  await expect(page.locator("[data-arrive]").last()).toHaveCSS("opacity", "1");
+  await expect(page.locator("[data-building]").last()).toHaveCSS(
+    "transform",
+    "matrix(1, 0, 0, 1, 0, 0)",
+  );
   assertNoErrors();
 });
 

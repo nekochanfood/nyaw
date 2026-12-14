@@ -20,8 +20,11 @@ export function SiteLayout({ children }: { children: ReactNode }) {
     select: (s) => s.matches.some((m) => m.routeId === "/$locale/docs/$" && m.status === "success"),
   });
   const Main = docsPage ? "div" : "main";
-  // ブランディングページ（ランディングページ）だけ、角丸のカードに本文を収め、ブランドのテーマを当てて、後ろに丸を出す
   const landing = useBubblesPage();
+  const download = useRouterState({
+    select: (s) => s.matches.some((m) => m.routeId === "/$locale/download"),
+  });
+  const branded = landing || download;
   // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -39,20 +42,20 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       {/*
         本文を載せる箱。幅は frame-x が決め（高さから 3:2 を作れるときは 3:2、幅が足りないときは画面の幅いっぱい）、
         高さは帯の内側の高さを下限にして、中身が収まらないときは縦に伸びる。
-        角丸のカードにするのはランディングページだけで、ほかのページは地を持たない平らな箱にする（ページ全体の地がそのまま見え、角も帯も見えない）。
-        ランディングページでは、下端だけを丸め、その先の帯の色にフッターが続く。上端の角は、画面に固定した
+        ブランドのカードは下端だけを丸め、その先の帯の色にフッターが続く。上端の角は、画面に固定した
         帯（__root）が丸める。clip は hidden と違いスクロールの箱を作らないので、中の sticky が効いたまま角で切り取れる。
         角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする。平らな箱は、横は切らない（About ページの特徴のカルーセルを
         画面の左右の端まで広げる）
       */}
       <div
         data-card
-        data-flat={landing ? undefined : ""}
-        data-brand={landing ? "" : undefined}
+        data-flat={branded ? undefined : ""}
+        data-brand={branded ? "" : undefined}
         className={cx(
           "frame-x relative isolate flex min-h-(--frame-height) flex-col",
-          landing
-            ? "brand-wipe overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]"
+          landing && "brand-wipe",
+          branded
+            ? "overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]"
             : "overflow-y-clip",
         )}
       >
