@@ -10,6 +10,8 @@ type PopupProps = {
   open: boolean;
   /** トリガーに対する横方向の揃え（既定は右端） */
   align?: "start" | "center" | "end";
+  /** Portal の外にある本文と同じブランドの配色にする */
+  brandScheme?: "light" | "dark";
   className?: string;
   children: ReactNode;
 };
@@ -18,11 +20,12 @@ type PopupProps = {
  * Menu.Root の中に置く。Portal から Popup までと、出入りのアニメーションをまとめたもの。
  * トリガーの下に、指定した端（既定は右端）をそろえて開く
  */
-export function MenuPopup({ open, align = "end", className, children }: PopupProps) {
+export function MenuPopup({ open, align = "end", brandScheme, className, children }: PopupProps) {
   const ref = usePopupPresence<HTMLDivElement>(open, DROPDOWN_PRESENCE);
   return (
     <Menu.Portal>
       <Menu.Positioner
+        data-brand={brandScheme}
         className="z-(--layer-popup)"
         side="bottom"
         align={align}

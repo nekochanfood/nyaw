@@ -1,77 +1,20 @@
 import { animate, createScope, stagger } from "animejs";
-import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useId, useLayoutEffect, useRef } from "react";
 
-import { moonPhase } from "@/download/moon";
 import { pageVisible } from "@/layout/IntroLogo";
 import { reducedMotion } from "@/motion/reducedMotion";
 
-function Moon() {
-  const [phase, setPhase] = useState(() => moonPhase(Date.now()));
-  useEffect(() => {
-    const id = setInterval(() => setPhase(moonPhase(Date.now())), 3_600_000);
-    return () => clearInterval(id);
-  }, []);
-  // 明暗の境界は半円を横に縮めた楕円。上弦までは右側を、下弦の後は左側を細くする。
-  const k = 1 - 2 * phase.illuminated;
-  return (
-    <svg viewBox="-50 -50 100 100" className="size-full" data-moon="">
-      <circle r="50" fill="#515777" />
-      <path
-        transform={phase.waxing ? undefined : "scale(-1 1)"}
-        fill="#fff0bd"
-        d={`M0 -50 A50 50 0 0 1 0 50 A${50 * Math.abs(k)} 50 0 0 ${k < 0 ? 1 : 0} 0 -50`}
-      />
-    </svg>
-  );
-}
-
-export function Sky({ nightly }: { nightly: boolean }) {
-  return (
-    <div className="download-sky" aria-hidden>
-      <div className="orb">{nightly && <Moon />}</div>
-      <div className="clouds">
-        {[
-          [8, 43, 14],
-          [34, 12, 8],
-          [57, 61, 11],
-          [74, 69, 12],
-          [92, 18, 5],
-        ].map(([left, top, width]) => (
-          <svg
-            key={left}
-            viewBox="0 0 160 50"
-            style={{ left: left + "%", top: top + "%", width: width + "%" }}
-          >
-            <path
-              fill="currentColor"
-              d="M15 50a15 15 0 0 1 0-30h11a23 23 0 0 1 37-8 33 33 0 0 1 58 10h22a14 14 0 0 1 0 28Z"
-            />
-          </svg>
-        ))}
-      </div>
-      <div className="stars">
-        {Array.from({ length: 39 }, (_, i) => (
-          <i
-            key={i}
-            style={{ left: ((i * 37) % 97) * 0.94 + 4 + "%", top: ((i * i * 29) % 89) + 5 + "%" }}
-          />
-        ))}
-      </div>
-    </div>
-  );
-}
-
 // 左端、幅、高さ、窓の列数。横幅 1200 の街を奥と手前に一周ずつ描く。
 const near = [
-  [0, 86, 183, 3],
-  [97, 130, 97, 3],
-  [239, 77, 143, 3],
-  [325, 120, 192, 4],
-  [455, 155, 121, 5],
+  [0, 86, 198, 3],
+  [97, 130, 105, 4],
+  [239, 77, 158, 2],
+  [325, 120, 213, 4],
+  [455, 155, 131, 5],
   [622, 89, 156, 2],
   [722, 116, 83, 4],
   [850, 95, 144, 3],
-  [957, 125, 186, 4],
+  [957, 125, 212, 4],
   [1094, 95, 115, 2],
 ];
 const far = [
@@ -101,34 +44,20 @@ function Block({
   columns: number;
   index: number;
 }) {
-  const step = (width - 20) / columns;
-  const pitch = index % 3 === 1 ? 22 : 26;
+  const step = (width - 12) / columns;
+  const pitch = index % 3 === 1 ? 33 : 37;
+  const pane = Math.min(step * 0.58, 22);
   return (
     <>
-      {index % 4 === 0 && (
-        <>
-          <rect x={width * 0.2} y="-12" width={width * 0.48} height="17" rx="4" />
-          <rect x={width * 0.52} y="-33" width="5" height="28" rx="2.5" />
-        </>
-      )}
-      {index % 4 === 1 && <rect x={width * 0.62} y="-9" width={width * 0.23} height="12" rx="3" />}
-      {index === 2 && (
-        <>
-          <path d="M18 1v-14h5V1zm18 0v-14h5V1z" />
-          <rect x="12" y="-32" width="35" height="23" rx="6" />
-        </>
-      )}
-      {index === 7 && <rect x="27" y="-30" width={width - 54} height="20" rx="5" />}
-      {index % 4 === 3 && <rect x="15" y="-14" width={width - 30} height="21" rx="6" />}
       <rect width={width} height={height + 50} rx={index % 3 === 1 ? 16 : 10} />
       {Array.from({ length: Math.ceil(height / pitch) * columns }, (_, n) => (
         <rect
           key={n}
-          x={10 + step * (n % columns) + 4}
-          y={15 + pitch * Math.floor(n / columns)}
-          width={step - 8}
-          height={pitch - 10}
-          rx="3.5"
+          x={6 + step * ((n % columns) + 0.5) - pane / 2}
+          y={19 + pitch * Math.floor(n / columns)}
+          width={pane}
+          height={pitch * 0.53}
+          rx="3"
           className={(n * 13 + index * 7 + n * n) % 17 < 6 ? "window lit" : "window"}
         />
       ))}
@@ -143,7 +72,7 @@ export function City() {
       {[far, near].map((row, layer) => (
         <div key={layer} className="streets">
           <svg viewBox="0 0 2400 260" preserveAspectRatio="none">
-            <g id={id + layer}>
+            <g id={id + layer} className={layer ? "city-near" : "city-far"}>
               {row.map(([x, width, height, columns], i) => (
                 <g key={x} transform={`translate(${x} ${260 - height})`}>
                   <g data-building={x} className={`block-${i % 3}`}>
@@ -198,14 +127,22 @@ export function useCityIntro() {
           rise.play();
           content.play();
         });
+        el.querySelectorAll(".clouds, .stars").forEach((sky, i) => {
+          animate(sky, {
+            x: ["0%", i ? "-1.8%" : "-4%"],
+            duration: i ? 28000 : 19000,
+            ease: "inOutSine",
+            alternate: true,
+            loop: true,
+            frameRate: 24,
+          });
+        });
         el.querySelectorAll(".streets").forEach((layer, i) => {
           animate(layer, {
             x: ["0%", "-50%"],
             ease: "linear",
             loop: true,
             duration: i ? 84000 : 155000,
-            delay: 1800,
-            loopDelay: 0,
             frameRate: 30,
           });
         });

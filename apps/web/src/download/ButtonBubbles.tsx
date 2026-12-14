@@ -30,41 +30,59 @@ export function ButtonBubbles() {
       ease: "linear",
     });
     let hover = false;
-    let boost: ReturnType<typeof animate> | undefined;
+    const speed = { value: 0 };
+    let ramp: ReturnType<typeof animate> | undefined;
+    let press: ReturnType<typeof animate> | undefined;
+    let boosting = false;
+    const glide = (burst = false) => {
+      ramp?.cancel();
+      boosting = burst;
+      if (burst) speed.value = 9;
+      flow.speed = Math.max(0.001, speed.value);
+      flow.play();
+      ramp = animate(speed, {
+        value: hover ? 1 : 0,
+        duration: burst ? 500 : hover ? 340 : 460,
+        ease: burst ? "out(2)" : "inOutSine",
+        onUpdate: () => {
+          flow.speed = Math.max(0.001, speed.value);
+        },
+        onComplete: () => {
+          boosting = false;
+          if (hover !== Boolean(speed.value)) glide();
+          else if (!hover) flow.pause();
+        },
+      });
+    };
     const enter = (event: PointerEvent) => {
       if (event.pointerType === "touch" || reducedMotion()) return;
       hover = true;
-      flow.play();
+      if (!boosting) glide();
     };
     const leave = () => {
+      if (!hover) return;
       hover = false;
-      if (!boost) flow.pause();
+      if (!boosting) glide();
     };
     const burst = () => {
       if (reducedMotion()) return;
-      boost?.cancel();
-      flow.play();
-      const motion = { rate: 9 };
-      boost = animate(motion, {
-        rate: 1,
-        duration: 500,
-        ease: "out(2)",
-        onUpdate: () => {
-          flow.speed = motion.rate;
-        },
-        onComplete: () => {
-          boost = undefined;
-          flow.speed = 1;
-          if (!hover) flow.pause();
-        },
+      glide(true);
+      press?.cancel();
+      press = animate(button, {
+        scale: [
+          { to: 0.955, duration: 95, ease: "out(2)" },
+          { to: 1, duration: 360, ease: "outBack(1.6)" },
+        ],
       });
     };
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     const stop = () => {
-      boost?.cancel();
-      boost = undefined;
-      flow.speed = 1;
-      leave();
+      hover = false;
+      boosting = false;
+      ramp?.cancel();
+      press?.revert();
+      speed.value = 0;
+      flow.pause();
     };
     media.addEventListener("change", stop);
     button.addEventListener("pointerenter", enter);
@@ -75,7 +93,7 @@ export function ButtonBubbles() {
       button.removeEventListener("pointerenter", enter);
       button.removeEventListener("pointerleave", leave);
       button.removeEventListener("click", burst);
-      boost?.cancel();
+      stop();
       flow.cancel();
     };
   }, []);

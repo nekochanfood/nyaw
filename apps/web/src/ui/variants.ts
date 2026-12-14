@@ -109,7 +109,7 @@ export const textIconClass = "-mt-1.5 self-baseline translate-y-[calc(50%-0.37em
  * アイコンは 256 の枠に余白を持つので、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で決める
  */
 export const decorIconClass = "block h-6 w-auto text-neutral-text-low md:h-8";
-/** About ページの説明（特徴、信条の段落）の見出しと文章 */
+/** 概要ページの段落の見出しと文章。ダウンロードページも同じ見出しを使う */
 export const sectionHeadingClass =
   "text-3xl leading-tight font-bold tracking-tight md:text-4xl xl:text-5xl";
 export const sectionBodyClass =

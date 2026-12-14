@@ -79,7 +79,18 @@
   --frame-line: var(--neutral-border-subtle);
   /* ランディングページのイントロの地の、はじめの色（外枠と同じ）とブランドの色（塗り替えに使う） */
   --std-card: var(--frame);
+}
+
+/* 本番ビルドで light-dark() が変数に展開されても、各要素の配色で解決する */
+:root,
+[data-brand] {
   --brand-card: light-dark(#eff1f5, #303446);
+}
+[data-brand="light"] {
+  color-scheme: light;
+}
+[data-brand="dark"] {
+  color-scheme: dark;
 }
 
 /*
