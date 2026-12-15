@@ -80,7 +80,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
         >
           <div
             data-menu-panel
-            className={`pointer-events-auto absolute ${CORNER_POSITION["top-left"]} overflow-hidden bg-[#282828] text-[#eeeeee] [color-scheme:dark] [corner-shape:round]`}
+            className={`pointer-events-auto absolute ${CORNER_POSITION["top-left"]} overflow-hidden bg-[#282828] text-[#eeeeee] on-outer [corner-shape:round]`}
           >
             {/* 閉じた姿のボタン（ハンバーガー）。面の中心に置く */}
             <span
