@@ -1,12 +1,13 @@
 import { animate, spring, stagger } from "animejs";
 
-import { cornerNotches, menuNotchPath, NOTCH_FILLET, NOTCH_GAP } from "@/layout/CornerNotch";
+import { cornerNotches, NOTCH_FILLET, NOTCH_GAP, notchPath } from "@/layout/CornerNotch";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
- * メニューの開閉。左上のボタン（閉じた姿はボタンと同じ大きさの円）が、同じ左上の角を保ったまま広がってメニューの面になり、
- * 閉じるときは、ばねでボタンの大きさまで縮む。面が動く間、本文のカードの左上の凹み（CornerNotch）は、面の今の大きさを
- * 空き（NOTCH_GAP）を空けて囲む形に毎フレーム計算し直す（menuNotchPath）。中身は、少しぼかした姿から遅れて澄んで現れる。
+ * メニューの開閉。左上のボタン（閉じた姿はボタンと同じ大きさの円で、本文のカードの角へ押し込んでいる）が、同じ左上の角を保ったまま
+ * 広がってメニューの面になる。面は本文のカードを押しのけず、カードの上に前へ出る（影を持つ）。そのため、開くときはボタンの凹み
+ * （CornerNotch）が角へ引っ込み、閉じるときは、面がボタンの大きさに近づいてから、凹みが角から戻る。閉じるときの面は、ばねでボタンの
+ * 大きさまで縮む。中身は、少しぼかした姿から遅れて澄んで現れる。
  * 面（data-menu-panel）は閉じた姿の大きさを CSS で持ち、中身の箱（data-menu-content）の大きさが開いた姿の大きさになる
  */
 export const OPEN_MS = 560;
@@ -16,10 +17,14 @@ export const OPEN_MS = 560;
 */
 const closeSpring = (bounce: number) => spring({ bounce, duration: 260 });
 const CLOSE_BOUNCE = 0.3;
-/** ボタンの大きさで勢いを受け止めるとき、面が左上の角へ押される距離（px）と、その時間 */
+/** ボタンの大きさで勢いを受け止めるとき、面と凹みが左上の角へ押される距離（px）と、その時間 */
 const KICK = 6;
 const KICK_IN_MS = 150;
 const KICK_OUT_MS = 450;
+/** 凹みが引っ込む時間、閉じるときに戻り始めるまでの待ちと、戻る時間（ms） */
+const PUSH_OUT_MS = 220;
+const PUSH_BACK_DELAY = 130;
+const PUSH_BACK_MS = 360;
 export const CLOSE_MS = Math.ceil(closeSpring(CLOSE_BOUNCE).settlingDuration);
 const ITEM_BLUR = 8;
 const ITEM_DELAY = 120;
@@ -45,8 +50,9 @@ export function menuMotion(popup: HTMLElement) {
   // 閉じた姿はボタンの円。開いた姿の高さは、窓に収まるまでにする
   const closed = panel.offsetWidth;
   const radius = closed / 2;
-  // w、h: 広がり具合（0 で閉じた姿、1 で開いた姿）、kick: 左上の角へ押された距離（px）
-  const size = { w: 0, h: 0, kick: 0 };
+  // w、h: 広がり具合（0 で閉じた姿、1 で開いた姿）、kick: 左上の角へ押された距離（px）、
+  // push: 本文のカードへの押し込み（凹み）の大きさ（1 でボタンの凹み、0 で押し込まない）
+  const size = { w: 0, h: 0, kick: 0, push: 1 };
   let anim: ReturnType<typeof animate> | undefined;
   let itemAnim: ReturnType<typeof animate> | undefined;
   let iconAnim: ReturnType<typeof animate> | undefined;
@@ -66,26 +72,22 @@ export function menuMotion(popup: HTMLElement) {
     panel.style.height = `${h}px`;
     const kick = size.kick;
     panel.style.transform = kick ? `translate(${-kick}px, ${-kick}px)` : "";
-    const closedNow = size.w === 0 && size.h === 0 && kick === 0;
-    // 窓の辺に接する 2 つの角の半径は、ボタンの円（凹みの半径）から、広がるにつれて NOTCH_FILLET（縦横 1:1 の 1/4 円）へ寄せる
+    const closedNow = size.w === 0 && size.h === 0 && kick === 0 && size.push === 1;
+    // 面が前に出ている間は、ボタンの凹みを引っ込める（本文のカードを押しのけない）。影は、前に出るにつれて濃くなる
     const open = Math.min(Math.max((size.w + size.h) / 2, 0), 1);
-    const rc = lerp(radius + NOTCH_GAP, NOTCH_FILLET, Math.min(open * 3, 1));
+    panel.style.boxShadow = open
+      ? `0 ${12 * open}px ${36 * open}px rgba(0,0,0,${0.32 * open}), 0 2px ${8 * open}px rgba(0,0,0,${0.22 * open})`
+      : "";
+    // 凹みは、角で左辺と上辺に接する円が、角から大きくなる形（push が 1 でボタンの凹み）
+    const notchRadius = (radius + NOTCH_GAP) * size.push;
+    const center = notchRadius - kick * size.push;
+    const fillet = NOTCH_FILLET * Math.min(Math.max(center / (radius + NOTCH_GAP), 0), 1);
     for (const { notch, path } of notches) {
       if (closedNow) {
         path.setAttribute("d", path.dataset.final!);
         continue;
       }
-      path.setAttribute(
-        "d",
-        menuNotchPath(
-          w + 2 * NOTCH_GAP,
-          h + 2 * NOTCH_GAP,
-          radius + NOTCH_GAP,
-          rc,
-          NOTCH_FILLET,
-          kick,
-        ),
-      );
+      path.setAttribute("d", notchPath(center, notchRadius, fillet));
       notch.style.opacity = "1";
     }
   };
@@ -103,6 +105,7 @@ export function menuMotion(popup: HTMLElement) {
     if (reducedMotion()) {
       size.w = size.h = to;
       size.kick = 0;
+      size.push = 1 - to;
       for (const item of items) item.style.opacity = String(to);
       icon.style.opacity = String(1 - to);
       return done();
@@ -117,6 +120,13 @@ export function menuMotion(popup: HTMLElement) {
           { to: 0, duration: KICK_OUT_MS, ease: closeSpring(0.4) },
         ],
       }),
+      // 開くときは、凹みがすぐ角へ引っ込む。閉じるときは、面がボタンの大きさに近づいてから、凹みが角から戻る
+      push: open
+        ? { to: 0, duration: PUSH_OUT_MS, ease: "out(3)" }
+        : [
+            { to: 0, duration: PUSH_BACK_DELAY },
+            { to: 1, duration: PUSH_BACK_MS, ease: "outBack(1.4)" },
+          ],
       duration: open ? OPEN_MS : CLOSE_MS,
       onUpdate: draw,
       onComplete: done,
@@ -160,6 +170,7 @@ export function menuMotion(popup: HTMLElement) {
       if (trigger) trigger.style.opacity = "";
       for (const { notch } of notches) delete notch.dataset.held;
       size.w = size.h = size.kick = 0;
+      size.push = 1;
       draw();
     },
   };
