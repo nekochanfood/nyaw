@@ -20,7 +20,9 @@ export const CORNER_POSITION: Record<NotchCorner, string> = {
  */
 const BOX: Record<NotchCorner, string> = {
   "top-left": "fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter)",
-  "bottom-right": "sticky bottom-(--frame-gutter) h-0",
+  // 横だけ切る。角の外へ離れた登場前の姿（cornerMotion の SHIFT）が右へはみ出すと、狭い画面で横のスクロールができる幅になり、
+  // 画面に固定した外枠の右が画面の外へ出て角丸が見えなくなる
+  "bottom-right": "sticky bottom-(--frame-gutter) h-0 overflow-x-clip",
 };
 
 type Props = Omit<ComponentProps<"div">, "ref"> & {

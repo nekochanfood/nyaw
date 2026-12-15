@@ -55,12 +55,13 @@ export function ScrollTop() {
       >
         <span
           ref={label}
+          data-label
           aria-hidden
           className="shrink-0 pr-1 pl-5 text-sm font-semibold whitespace-nowrap"
         >
           {t("top")}
         </span>
-        <span className="grid size-12 shrink-0 place-items-center md:size-14">
+        <span data-icon className="grid size-12 shrink-0 place-items-center md:size-14">
           <ArrowUp weight="bold" className="size-5 md:size-6" />
         </span>
       </button>
