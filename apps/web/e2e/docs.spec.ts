@@ -191,12 +191,13 @@ test("ドキュメントの中で移るときは、サーバーに問い合わ�
 });
 
 test("言語を替えると、同じページの訳を出す", async ({ page, isMobile }) => {
-  test.skip(isMobile, "言語メニューの操作はデスクトップで確かめる");
+  test.skip(isMobile, "デスクトップのサイドバーに訳が出ることも確かめる");
   const assertNoErrors = watchErrors(page);
   await gotoStill(page, "/en/docs/installation");
-  await page.getByRole("button", { name: "Change language" }).click();
-  await page.getByRole("menuitemradio", { name: "日本語" }).click();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "日本語" }).click();
   await expect(page).toHaveURL(/\/ja\/docs\/installation$/);
+  await page.keyboard.press("Escape");
   await expect(title(page)).toHaveText("インストール");
   await expect(
     page.locator("#docs-sidebar").getByRole("link", { name: "nyaw について" }),

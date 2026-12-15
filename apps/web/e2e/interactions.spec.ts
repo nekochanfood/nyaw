@@ -2,21 +2,19 @@ import { expect, test } from "@playwright/test";
 
 import { gotoStill, waitForShown, watchErrors } from "./helpers";
 
-test("言語メニューで言語を替え、cookie に残し、メニューは閉じる", async ({
+test("メニューで言語を替え、cookie に残し、メニューは開いたままにする", async ({
   page,
   context,
-  isMobile,
 }) => {
-  test.skip(isMobile, "言語メニューの操作はデスクトップで確かめる");
   await gotoStill(page, "/en/about?ref=release%2Fnotes&source=docs#details");
-  await page.getByRole("button", { name: "Change language" }).click();
-  const menu = page.getByRole("menu");
-  await expect(menu).toBeVisible();
-  await page.getByRole("menuitemradio", { name: "日本語" }).click();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const dialog = page.getByRole("dialog");
+  const japanese = dialog.getByRole("button", { name: "日本語" });
+  await japanese.click();
   await expect(page).toHaveURL(/\/ja\/about\?ref=release%2Fnotes&source=docs#details$/);
   await expect(page.locator("html")).toHaveAttribute("lang", "ja");
-  // 退場の動きのために引き止めたポップアップが、終わったあとに外れる
-  await expect(menu).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await expect(japanese).toHaveAttribute("aria-pressed", "true");
   const cookie = (await context.cookies()).find((c) => c.name === "locale");
   expect(cookie?.value).toBe("ja");
 });
@@ -175,8 +173,8 @@ for (const duringExit of [false, true]) {
     try {
       if (duringExit) await expect(bubbles).toHaveAttribute("data-bubbles-out", "");
       else await expect(bottom).toHaveCSS("opacity", "0");
-      await page.getByRole("button", { name: "Change language" }).dispatchEvent("click");
-      await page.getByRole("menuitemradio", { name: "日本語" }).dispatchEvent("click");
+      await page.getByRole("button", { name: "Open menu" }).dispatchEvent("click");
+      await page.getByRole("dialog").getByRole("button", { name: "日本語" }).dispatchEvent("click");
       await expect(page).toHaveURL(/\/ja$/);
     } finally {
       releaseRequest();
@@ -189,11 +187,10 @@ for (const duringExit of [false, true]) {
 }
 
 // 開発サーバーでは動くのに、ビルドしたサイトでは時間が 0 に近くなって一瞬で切り替わる、という不具合を拾う
-test("動きがあるときは、メニューが途中の濃さを経て出入りする", async ({ page, isMobile }) => {
+test("動きがあるときは、メニューのベールが途中の濃さを経て出入りする", async ({ page }) => {
   await page.goto("/en/about");
   await expect(page.locator("#loading-screen")).toBeHidden();
-  // 狭い画面は全画面のメニュー、広い画面は言語のドロップダウンで確かめる
-  const role = isMobile ? "dialog" : "menu";
+  const veil = "[data-menu-veil]";
   // 操作（ポインターを押す、キー）の時刻と、そのあとに出入りする要素へ書かれた不透明度を記録する
   await page.evaluate((selector) => {
     const fade = { start: 0, writes: [] as { t: number; opacity: number }[] };
@@ -202,7 +199,6 @@ test("動きがあるときは、メニューが途中の濃さを経て出入�
       fade.start = performance.now();
       fade.writes.length = 0;
     };
-    // メニューはクリックの前の pointerdown で開く
     document.addEventListener("pointerdown", begin, true);
     document.addEventListener("keydown", begin, true);
     new MutationObserver((records) => {
@@ -211,7 +207,7 @@ test("動きがあるときは、メニューが途中の濃さを経て出入�
         fade.writes.push({ t: performance.now(), opacity: Number(target.style.opacity || 1) });
       }
     }).observe(document.body, { subtree: true, attributes: true, attributeFilter: ["style"] });
-  }, `[role=${role}]`);
+  }, veil);
   // 途中の濃さが書かれたか、最後の書き込みが操作の 100ms 後より遅ければ、フェードしたとみなす。描画が止まる負荷の高い
   // 環境では途中の値が飛ばされることがあるが、そのとき書き込みは遅れるだけなので、一瞬で切り替わる不具合とは区別できる
   const faded = () =>
@@ -226,26 +222,22 @@ test("動きがあるときは、メニューが途中の濃さを経て出入�
       );
     });
 
-  await page.getByRole("button", { name: isMobile ? "Open menu" : "Change language" }).click();
+  await page.getByRole("button", { name: "Open menu" }).click();
   await expect.poll(faded).toBe(true);
   // 入場が終わってから、退場も確かめる（Escape で記録が始め直される）
-  await expect(page.getByRole(role)).toHaveCSS("opacity", "1");
+  await expect(page.locator(veil)).toHaveCSS("opacity", "1");
   await page.keyboard.press("Escape");
   await expect.poll(faded).toBe(true);
-  await expect(page.getByRole(role)).toHaveCount(0);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("動きがあるときに言語を替えても、メニューのリンクは見える", async ({ page, isMobile }) => {
-  test.skip(isMobile, "言語のボタンはフッターにあり、狭い画面ではメニューの中にある");
+test("動きがあるときに言語を替えても、メニューのリンクは見える", async ({ page }) => {
   await page.goto("/en");
-  await page.getByRole("button", { name: "Change language" }).click();
-  await page.getByRole("menuitemradio", { name: "日本語" }).click();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "日本語" }).click();
   await expect(page).toHaveURL(/\/ja$/);
-  await page.getByRole("button", { name: "メニューを開く" }).click();
-  await expect(page.getByRole("dialog").getByRole("link", { name: "概要" })).toHaveCSS(
-    "opacity",
-    "1",
-  );
+  await expect(dialog.getByRole("link", { name: "概要" })).toHaveCSS("opacity", "1");
 });
 
 // About ページのパネルは、画面の大きさによらず同じ比率でロゴを映し、はまった後は丸を回さない（描き直し続けない）
