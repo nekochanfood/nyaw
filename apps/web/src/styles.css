@@ -215,10 +215,10 @@
   --corner-scale: 1;
 
   /*
-    ページ全体を囲む帯（外枠）。上辺の帯はヘッダー（h-16）の高さ、ほかの三辺は --frame-gutter の太さにする。
+    ページ全体を囲む帯（外枠）。四辺とも --frame-gutter の太さにする。左上の角だけ、メニューのボタンの形にえぐる（CornerNotch）。
   */
   --frame-gutter: 8px;
-  --frame-top: 4rem;
+  --frame-top: var(--frame-gutter);
   /* 本文の左右の余白（containerClass）。sm 以上で広げる */
   --content-pad-x: 1.25rem;
   /* 帯の内側の高さ。ツールバーの出し入れで変わらない svh で測る */

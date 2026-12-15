@@ -2,11 +2,12 @@ import { animate, stagger } from "animejs";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { reducedMotion } from "@/motion/reducedMotion";
+import { NOTCH_BUTTON, NOTCH_CENTER } from "@/layout/CornerNotch";
 import { useLoadingDone } from "@/layout/Loading";
 import { MobileMenu } from "@/layout/MobileMenu";
 
 /**
- * 上辺の帯（styles.css の --frame-top）に載せる、メニューのボタンだけのヘッダー。面は持たず、帯の色がそのまま見える。
+ * メニューのボタンだけのヘッダー。本文のカードの左上の角をえぐった所（CornerNotch）の中心にボタンを置く。
  * ページへのリンク、GitHub、言語、テーマはすべてメニューに入れる
  */
 export function Header() {
@@ -35,11 +36,15 @@ export function Header() {
   }, [loaded]);
 
   return (
-    <header
-      ref={ref}
-      className="frame-x sticky top-0 z-(--layer-header) flex h-(--frame-top) items-center"
-    >
-      <div data-header-item>
+    <header ref={ref} className="frame-x sticky top-0 z-(--layer-header) h-(--frame-top)">
+      <div
+        data-header-item
+        className="absolute"
+        style={{
+          left: NOTCH_CENTER - NOTCH_BUTTON / 2,
+          top: `calc(var(--frame-top) + ${NOTCH_CENTER - NOTCH_BUTTON / 2}px)`,
+        }}
+      >
         <MobileMenu open={menuOpen} setOpen={setMenuOpen} />
       </div>
     </header>

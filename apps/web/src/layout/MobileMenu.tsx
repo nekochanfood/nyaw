@@ -4,11 +4,12 @@ import { List } from "@phosphor-icons/react/dist/csr/List";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 import { Link } from "@tanstack/react-router";
 import { animate, stagger } from "animejs";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 
 import { locales, nativeNames } from "@/i18n/config";
 import { useLocale, useT } from "@/i18n/index";
 import { useChangeLocale } from "@/layout/LanguageMenu";
+import { NOTCH_BUTTON, NOTCH_CENTER } from "@/layout/CornerNotch";
 import { Logo } from "@/layout/Logo";
 import { ThemeToggle } from "@/layout/ThemeToggle";
 import { REPO_URL } from "@/links";
@@ -36,22 +37,6 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
   const locale = useLocale();
   const changeLocale = useChangeLocale();
   const items = useNavItems();
-  const iconRef = useRef<HTMLSpanElement>(null);
-  const iconWas = useRef(open);
-  // ハンバーガーと X を切り替えるたびに、新しいアイコンが少し行き過ぎながら回って入る
-  useEffect(() => {
-    if (iconWas.current === open) return;
-    iconWas.current = open;
-    if (!iconRef.current || reducedMotion()) return;
-    const anim = animate(iconRef.current, {
-      rotate: [-90, 0],
-      duration: duration("normal"),
-      ease: "outBack(1.7)",
-    });
-    return () => {
-      anim.cancel();
-    };
-  }, [open]);
   const presence = usePopupPresence<HTMLDivElement>(open, PRESENCE);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const justMounted = useRef(false);
@@ -96,21 +81,24 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
   const close = () => setOpen(false);
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger
-        aria-label={open ? t("close_menu") : t("open_menu")}
-        className={buttonClass({ variant: "onFrame" })}
-      >
-        <span ref={iconRef} className="inline-flex">
-          {open ? <X size={20} weight="bold" /> : <List size={20} weight="bold" />}
-        </span>
+      <Dialog.Trigger aria-label={t("open_menu")} className={buttonClass({ variant: "onFrame" })}>
+        <List size={20} weight="bold" />
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Popup
           ref={ref}
           // タップやクリックで開いたときに、最初のリンクにフォーカスの枠を出さない。キーボードのときだけ中へ移す
           initialFocus={(type) => type === "keyboard"}
-          className="frame-x fixed inset-x-0 top-(--frame-top) bottom-0 z-(--layer-menu) flex flex-col gap-2 overflow-y-auto bg-frame px-5 pt-4 pb-8 outline-none"
+          className="frame-x fixed inset-x-0 top-(--frame-top) bottom-0 z-(--layer-menu) flex flex-col gap-2 overflow-y-auto bg-frame px-5 pt-20 pb-8 outline-none"
         >
+          {/* ボタンは面の下になるので、同じ位置に閉じるボタンを置く */}
+          <Dialog.Close
+            aria-label={t("close_menu")}
+            className={buttonClass({ variant: "onFrame", className: "absolute" })}
+            style={{ left: NOTCH_CENTER - NOTCH_BUTTON / 2, top: NOTCH_CENTER - NOTCH_BUTTON / 2 }}
+          >
+            <X size={20} weight="bold" />
+          </Dialog.Close>
           <Dialog.Title className="sr-only">{t("open_menu")}</Dialog.Title>
           <Link
             data-menu-item
@@ -157,7 +145,11 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
                 lang={l}
                 aria-pressed={l === locale}
                 onClick={() => changeLocale(l)}
-                className={buttonClass({ variant: "onFrame" }) + (l === locale ? " font-bold" : "")}
+                className={buttonClass({
+                  variant: "onFrame",
+                  size: "md",
+                  className: l === locale ? "bg-neutral-text/8" : "",
+                })}
               >
                 {nativeNames[l]}
               </button>
