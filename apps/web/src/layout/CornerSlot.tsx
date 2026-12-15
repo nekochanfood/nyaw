@@ -15,6 +15,20 @@ export const CORNER_POSITION: Record<NotchCorner, string> = {
 };
 
 /**
+ * ホバーで伸びるボタンを包む箱の幅。ボタンの大きさに、伸びた分（--extend。cornerMotion が書く）を足す。大きさの変化の軸は、角の側の円の中心
+ */
+export const STRETCH_SLOT: Record<NotchCorner, { className: string; transformOrigin: string }> = {
+  "top-left": {
+    className: "w-[calc(var(--notch-button)+var(--extend,0px))]",
+    transformOrigin: "calc(var(--notch-button) / 2) 50%",
+  },
+  "bottom-right": {
+    className: "w-[calc(var(--notch-button)+var(--extend,0px))]",
+    transformOrigin: "calc(100% - var(--notch-button) / 2) 50%",
+  },
+};
+
+/**
  * 角の箱。左上は、画面に固定した本文の窓（外枠 __root と同じ箱）にする。右下は、本文のカードの直後に置いた高さ 0 の箱を、
  * 窓の下端に張り付かせる（sticky）。ページの末尾では、カードの下端で止まり、カードと一緒に上がる
  */

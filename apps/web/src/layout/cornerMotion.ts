@@ -39,14 +39,12 @@ type SetOptions = {
  * `slot` は、動かすボタンを包む要素（CornerSlot）。`corner` の凹み（CornerNotch）の曲線を、ボタンに合わせて更新する。
  * 作った時点では隠れた状態にする。出ている間は、ボタンに乗せると少し大きくなり、押している間は少し小さくなる。
  * メニューが広がっている間（凹みに data-held が付く間）は、凹みを描かない（メニューが描く）。
- * `label` を渡すと、ホバー（とキーボードのフォーカス）で、ボタンが角と反対側へ伸びてラベルを見せる。凹みも同じ長さの長い形になる。
+画面に出ている間、ボタンの中に `[data-corner-label]` があると、ホバー（とキーボードのフォーカス）で、ボタンが角と反対側へ伸びてラベルを見せる。凹みも同じ長さの長い形になる。
  * 伸びる長さはラベルの幅で、スロットの幅は CSS の変数 --extend（styles の calc）で受ける。大きさの変化の軸は、角の側の円の中心にする
  */
-export function cornerMotion(
-  corner: NotchCorner,
-  slot: HTMLElement,
-  { label }: { label?: HTMLElement } = {},
-) {
+export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
+  // ホバーで見せるラベル（ボタンの中にある）。なければ伸びない
+  const label = slot.querySelector<HTMLElement>("[data-corner-label]");
   // 角から外へ離れる向き（左上の角は上へ、右下の角は下へ）
   const outward = corner === "top-left" ? -1 : 1;
   const notches = cornerNotches(corner);
@@ -98,8 +96,10 @@ export function cornerMotion(
   let hovering = false;
   let focused = false;
   let pressing = false;
+  const held = () => notches.some(({ notch }) => notch.dataset.held !== undefined);
   const stretchTo = () => {
-    if (!label) return;
+    // メニューが広がっている間は、ボタンの形を変えない（閉じたとき、面はこの形に戻る）。閉じてから合わせる
+    if (!label || held()) return;
     const to = hovering || focused ? 1 : 0;
     if (to === 1) extra = label.offsetWidth;
     expandAnim?.cancel();
@@ -170,8 +170,14 @@ export function cornerMotion(
   };
   slot.addEventListener("focusin", focusIn);
   slot.addEventListener("focusout", focusOut);
-  // メニューが閉じて凹みが戻ったら、今の大きさに合わせて描き直す
-  const release = new MutationObserver(draw);
+  // メニューが閉じて凹みが戻ったら、今の大きさに合わせて描き直し、ポインターの位置に合わせて伸び縮みさせる
+  const release = new MutationObserver(() => {
+    if (!held()) {
+      hovering = slot.matches(":hover");
+      stretchTo();
+    }
+    draw();
+  });
   for (const { notch } of notches) release.observe(notch, { attributeFilter: ["data-held"] });
   const dispose = () => {
     for (const remove of off) remove();

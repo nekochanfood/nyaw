@@ -49,8 +49,8 @@ export function notchPath(center: number, radius: number, fillet: number, extend
 }
 
 /** 凹みの曲線だけ（左辺に着く点から上辺に着く点まで）の path。曲線をたどって点を取るために使う。窓に届かないときは空の文字列 */
-export function notchCurve(center: number, radius: number, fillet: number): string {
-  const d = notchPath(center, radius, fillet);
+export function notchCurve(center: number, radius: number, fillet: number, extend = 0): string {
+  const d = notchPath(center, radius, fillet, extend);
   return d && `M${d.slice(d.indexOf("L0 ") + 1, d.lastIndexOf(" L"))}`;
 }
 

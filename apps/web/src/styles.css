@@ -1045,3 +1045,11 @@ html.lenis body {
 code.shiki:not(.not-fumadocs-code *) span {
   color: light-dark(var(--shiki-light), var(--shiki-dark));
 }
+
+/*
+  角のボタンのラベル（ホバーで伸びたときに見せる）。英語は小文字が多く、大文字の高さで中央にそろえても、字の塊が下に見えるので、
+  1px だけ上げる（日本語は字の枠が上下の中央にそろうので、そのまま）
+*/
+[data-corner-label]:lang(en) {
+  translate: 0 -1px;
+}

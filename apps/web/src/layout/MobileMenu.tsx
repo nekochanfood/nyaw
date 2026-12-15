@@ -61,9 +61,23 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
       <Dialog.Trigger
         data-menu-trigger
         aria-label={t("open_menu")}
-        className={buttonClass({ variant: "fixed", size: "iconXl" })}
+        className={buttonClass({
+          variant: "fixed",
+          size: "none",
+          className: "flex h-12 w-full items-center justify-start overflow-hidden md:h-14",
+        })}
       >
-        <List weight="bold" className="size-5 md:size-6" />
+        <span className="grid size-12 shrink-0 place-items-center md:size-14">
+          <List weight="bold" className="size-5 md:size-6" />
+        </span>
+        {/* ホバーで伸びたときに見せる（cornerMotion） */}
+        <span
+          data-corner-label
+          aria-hidden
+          className="shrink-0 pr-5 pl-1 text-sm font-semibold whitespace-nowrap"
+        >
+          {t("menu")}
+        </span>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Popup
@@ -76,12 +90,15 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
             data-menu-panel
             className={`pointer-events-auto absolute ${CORNER_POSITION["top-left"]} overflow-hidden bg-[#282828] text-[#eeeeee] [color-scheme:dark] [corner-shape:round]`}
           >
+            {/* 閉じた姿のボタンのアイコン。面の左上に置く（ボタンが伸びていても、ラベルは面に出さない） */}
             <span
               aria-hidden
               data-menu-icon
-              className="pointer-events-none absolute top-1/2 left-1/2 flex size-(--notch-button) -translate-x-1/2 -translate-y-1/2 items-center justify-center"
+              className="pointer-events-none absolute top-0 left-0 flex h-(--notch-button) items-center"
             >
-              <List weight="bold" className="size-5 md:size-6" />
+              <span className="grid size-(--notch-button) shrink-0 place-items-center">
+                <List weight="bold" className="size-5 md:size-6" />
+              </span>
             </span>
             <div
               data-menu-content

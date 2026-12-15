@@ -15,10 +15,16 @@ import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { currentTheme } from "@/theme";
 
-const LoadingContext = createContext({ done: false, intro: true });
+const LoadingContext = createContext({ done: false, intro: true, settled: false });
 
 /** 読み込み画面が消え始めたか。ページの最初の動きは、これが true になってから始める */
 export const useLoadingDone = () => useContext(LoadingContext).done;
+
+/**
+ * 読み込み画面が、画面全体から本文のカードの形へ縮み終えて消えたか（イントロのないページでは、done と同時）。
+ * 角のボタンの登場は、本文の枠（外枠とカード）が収まってから始める
+ */
+export const useLoadingSettled = () => useContext(LoadingContext).settled;
 
 /** イントロのロゴを再生中で、これからランディングページの置き場所へ渡すか（その間、置き場所は空けておく） */
 export const useIntroPending = () => useContext(LoadingContext).intro;
@@ -40,6 +46,7 @@ const SLOT_LIMIT_MS = 5000;
 export function LoadingProvider({ children }: { children: ReactNode }) {
   const [done, setDone] = useState(false);
   const [intro, setIntro] = useState(true);
+  const [settled, setSettled] = useState(false);
   useEffect(() => {
     const screen = document.getElementById("loading-screen");
     let cancelled = false;
@@ -50,6 +57,7 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
         enterBubbles();
         setIntro(false);
         setDone(true);
+        setSettled(true);
         return;
       }
       const release = () => {
@@ -66,6 +74,7 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
         setIntro(false);
         release();
         setDone(true);
+        setSettled(true);
         fading = animate(screen, {
           opacity: 0,
           duration: reducedMotion() ? 0 : duration("normal"),
@@ -133,6 +142,7 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       hide();
       cover.remove();
       setIntro(false);
+      setSettled(true);
     };
 
     const start = () => void run();
@@ -147,7 +157,9 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       fading?.cancel();
     };
   }, []);
-  return <LoadingContext.Provider value={{ done, intro }}>{children}</LoadingContext.Provider>;
+  return (
+    <LoadingContext.Provider value={{ done, intro, settled }}>{children}</LoadingContext.Provider>
+  );
 }
 
 /** 画面を count 回更新するまで待つ */

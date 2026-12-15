@@ -1,8 +1,8 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { CornerSlot } from "@/layout/CornerSlot";
+import { CornerSlot, STRETCH_SLOT } from "@/layout/CornerSlot";
 import { cornerMotion } from "@/layout/cornerMotion";
-import { useLoadingDone } from "@/layout/Loading";
+import { useLoadingSettled } from "@/layout/Loading";
 import { MobileMenu } from "@/layout/MobileMenu";
 import { reducedMotion } from "@/motion/reducedMotion";
 
@@ -12,10 +12,10 @@ import { reducedMotion } from "@/motion/reducedMotion";
  */
 export function Header() {
   const slot = useRef<HTMLDivElement>(null);
-  const loaded = useLoadingDone();
+  const loaded = useLoadingSettled();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // 読み込み画面が消えたら、ページのフェードイン（PageTransition）に少し遅れて、ボタンが現れる（cornerMotion）。
+  // 読み込み画面が消えて、本文の枠が収まったら（ランディングページでは、画面がカードの形へ縮み終えてから）、ボタンが現れる（cornerMotion）。
   // 登場が終わったら、動きの前にボタンを隠す CSS（styles.css の .motion）を外す
   useLayoutEffect(() => {
     if (!loaded || !slot.current || reducedMotion()) return;
@@ -31,7 +31,13 @@ export function Header() {
 
   return (
     <header className="h-(--frame-top)">
-      <CornerSlot corner="top-left" slotRef={slot} data-header-item>
+      <CornerSlot
+        corner="top-left"
+        slotRef={slot}
+        data-header-item
+        className={STRETCH_SLOT["top-left"].className}
+        style={{ transformOrigin: STRETCH_SLOT["top-left"].transformOrigin }}
+      >
         <MobileMenu open={menuOpen} setOpen={setMenuOpen} />
       </CornerSlot>
     </header>
