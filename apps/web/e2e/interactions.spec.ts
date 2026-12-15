@@ -235,15 +235,14 @@ test("動きがあるときは、メニューが途中の濃さを経て出入�
   await expect(page.getByRole(role)).toHaveCount(0);
 });
 
-test("動きがあるときに言語を替えても、ヘッダーのリンクは見えたまま", async ({ page, isMobile }) => {
-  test.skip(isMobile, "ナビゲーションのリンクはデスクトップの幅だけに出る");
+test("動きがあるときに言語を替えても、メニューのリンクは見える", async ({ page, isMobile }) => {
+  test.skip(isMobile, "言語のボタンはフッターにあり、狭い画面ではメニューの中にある");
   await page.goto("/en");
-  const about = page.getByRole("banner").getByRole("link", { name: "About" });
-  await expect(about).toHaveCSS("opacity", "1");
   await page.getByRole("button", { name: "Change language" }).click();
   await page.getByRole("menuitemradio", { name: "日本語" }).click();
   await expect(page).toHaveURL(/\/ja$/);
-  await expect(page.getByRole("banner").getByRole("link", { name: "概要" })).toHaveCSS(
+  await page.getByRole("button", { name: "メニューを開く" }).click();
+  await expect(page.getByRole("dialog").getByRole("link", { name: "概要" })).toHaveCSS(
     "opacity",
     "1",
   );
