@@ -21,11 +21,13 @@ import { reducedMotion } from "@/motion/reducedMotion";
  * 面（data-menu-panel）は左上をボタンの左上に合わせて置き、中身の箱（data-menu-content）の大きさが開いた姿の大きさになる
  */
 export const OPEN_MS = 560;
-const TRAVEL_MS = 380;
+/** 開くときの動き全体の曲線（行き過ぎない。大きさ、中心の移動、凹みの復元はすべてこの 1 つの進み具合から決める） */
+const OPEN_EASE = "cubicBezier(0.16, 1, 0.3, 1)";
+/** 開くとき、中心が着く進み具合（大きさより先に着く） */
+const TRAVEL_END = 0.7;
 const closeSpring = (bounce = 0.3) => spring({ bounce, duration: 260 });
 export const CLOSE_MS = Math.ceil(closeSpring().settlingDuration);
-/** 凹みが本来の形へ戻る時間、閉じるときに凹みが戻り始めるまでの待ちと、戻る時間（ms） */
-const HEAL_MS = 420;
+/** 閉じるときに凹みが戻り始めるまでの待ちと、戻る時間（ms） */
 /** 凹みの曲線をたどる点の数 */
 const CURVE_POINTS = 48;
 const PUSH_BACK_DELAY = 130;
@@ -39,6 +41,7 @@ const ICON_DELAY = 140;
 
 const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 const clamp01 = (t: number) => Math.min(Math.max(t, 0), 1);
+const easeOut = (t: number) => 1 - (1 - t) ** 3;
 
 export function menuMotion(popup: HTMLElement) {
   const panel = popup.querySelector<HTMLElement>("[data-menu-panel]")!;
@@ -54,10 +57,12 @@ export function menuMotion(popup: HTMLElement) {
   for (const { notch } of notches) notch.dataset.held = "";
   const closed = trigger.offsetWidth;
   const radius = closed / 2;
-  // w、h: 大きさの広がり具合（0 でボタンの円、1 で開いた姿）、travel: 中心の動き（0 でボタンの中心、1 で開いた姿の中心）、
-  // push: 本文のカードへの押し込み（凹み）の大きさ（1 でボタンの凹み、0 で押し込まない）、
-  // heal: 凹みが本来の角の形へ戻った度合い（0 でボタンの凹み、1 で戻りきった）
-  const state = { w: 0, h: 0, travel: 0, push: 1, heal: 0 };
+  // p: 開き具合（0 でボタンの円、1 で開いた姿。閉じるときのばねの行き過ぎで負になる）。大きさ、中心の移動、凹みの復元は、
+  // すべてこの 1 つの進み具合から決める（曲線も長さも 1 つなので、終わりがそろう）。
+  // push: 閉じるときの、本文のカードへの押し込み（凹み）の大きさ（1 でボタンの凹み、0 で押し込まない）
+  const state = { p: 0, push: 1 };
+  // 開いている間は、凹みを p に合わせて本来の角の形へ戻す
+  let healing = false;
   const band = document.querySelector<HTMLElement>("[data-frame-band]");
   const corner = band ? parseFloat(getComputedStyle(band).borderTopLeftRadius) || 0 : 0;
   let healFrom: number[][] | null = null;
@@ -98,16 +103,17 @@ export function menuMotion(popup: HTMLElement) {
     const width = content.offsetWidth;
     const height = Math.min(content.offsetHeight, popup.clientHeight - 2 * NOTCH_GAP);
     // 縮みすぎ（ばねの行き過ぎ）は、縦横を同じ px だけにする（縦に潰れた形にしない）
-    const dip =
-      (Math.min(state.w, 0) * (width - closed) + Math.min(state.h, 0) * (height - closed)) / 2;
-    const w = lerp(closed, width, Math.max(state.w, 0)) + dip;
-    const h = lerp(closed, height, Math.max(state.h, 0)) + dip;
+    const dip = (Math.min(state.p, 0) * (width - closed + height - closed)) / 2;
+    const w = lerp(closed, width, Math.max(state.p, 0)) + dip;
+    const h = lerp(closed, height, Math.max(state.p, 0)) + dip;
+    // 中心は大きさより先に着く。閉じるときの行き過ぎでは、ボタンの位置より左上へずれる
+    const travel = state.p < 0 ? state.p * 0.6 : easeOut(clamp01(state.p / TRAVEL_END));
     // 面の中心を、ボタンの中心から開いた姿の中心へ動かす。左上は、窓の角から空き NOTCH_GAP の所が元の位置
-    const cx = lerp(NOTCH_GAP + radius, NOTCH_GAP + width / 2, state.travel);
-    const cy = lerp(NOTCH_GAP + radius, NOTCH_GAP + height / 2, state.travel);
+    const cx = lerp(NOTCH_GAP + radius, NOTCH_GAP + width / 2, travel);
+    const cy = lerp(NOTCH_GAP + radius, NOTCH_GAP + height / 2, travel);
     const tx = cx - w / 2 - NOTCH_GAP;
     const ty = cy - h / 2 - NOTCH_GAP;
-    const grown = clamp01((state.w + state.h) / 2);
+    const grown = clamp01(state.p);
     panel.style.width = `${w}px`;
     panel.style.height = `${h}px`;
     // 角の丸みは、丸いかたまり（短い辺の半分）から、開いた姿の丸み（ボタンの半径）へ変わる
@@ -125,8 +131,7 @@ export function menuMotion(popup: HTMLElement) {
     const notchRadius = full * state.push;
     const center = notchRadius - kick * state.push;
     const fillet = NOTCH_FILLET * clamp01(center / full);
-    const closedNow =
-      state.w === 0 && state.h === 0 && state.travel === 0 && state.push === 1 && state.heal === 0;
+    const closedNow = state.p === 0 && state.push === 1 && !healing;
     for (const { notch, path } of notches) {
       if (closedNow) {
         path.setAttribute("d", path.dataset.final!);
@@ -134,8 +139,8 @@ export function menuMotion(popup: HTMLElement) {
       }
       path.setAttribute(
         "d",
-        healFrom && state.heal > 0
-          ? healPath(healFrom, state.heal)
+        healing && healFrom
+          ? healPath(healFrom, clamp01(state.p))
           : notchPath(center, notchRadius, fillet),
       );
       notch.style.opacity = "1";
@@ -153,9 +158,9 @@ export function menuMotion(popup: HTMLElement) {
       if (open) panel.style.overflowY = "auto";
     };
     if (reducedMotion()) {
-      state.w = state.h = state.travel = to;
+      state.p = to;
       state.push = 1;
-      state.heal = to;
+      healing = open;
       for (const item of items) item.style.opacity = String(to);
       icon.style.opacity = String(1 - to);
       return done();
@@ -166,19 +171,15 @@ export function menuMotion(popup: HTMLElement) {
       const full = radius + NOTCH_GAP;
       const r = full * state.push;
       healFrom = sampleCurve(notchCurve(r, r, NOTCH_FILLET * state.push));
-      if (!healFrom) state.heal = 1;
+      healing = !!healFrom;
     } else {
       state.push = 0;
-      state.heal = 0;
+      healing = false;
       healFrom = null;
     }
     anim = animate(state, {
-      w: { to, ease: open ? "outBack(0.9)" : closeSpring() },
-      h: { to, ease: open ? "outBack(0.7)" : closeSpring() },
-      // 中心は大きさより先に着く。閉じるときは、行き過ぎでボタンの位置より左上へずれて戻る
-      travel: open ? { to, ease: "outCubic", duration: TRAVEL_MS } : { to, ease: closeSpring(0.4) },
-      // 開くときは、凹みは本来の角の形へ滑らかに戻る。閉じるときは、面がボタンの円に近づいてから、凹みが角から戻る
-      ...(open && healFrom && { heal: { to: 1, duration: HEAL_MS, ease: "outCubic" } }),
+      p: { to, ease: open ? OPEN_EASE : closeSpring() },
+      // 閉じるときは、面がボタンの円に近づいてから、凹みが角から押し込まれるように戻る
       push: open
         ? 1
         : [
@@ -219,9 +220,9 @@ export function menuMotion(popup: HTMLElement) {
       anim?.cancel();
       itemAnim?.cancel();
       iconAnim?.cancel();
-      state.w = state.h = state.travel = 0;
+      state.p = 0;
       state.push = 1;
-      state.heal = 0;
+      healing = false;
       icon.style.opacity = "";
       trigger.style.opacity = "";
       draw();
