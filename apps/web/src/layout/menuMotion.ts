@@ -16,6 +16,10 @@ export const OPEN_MS = 560;
 */
 const closeSpring = (bounce: number) => spring({ bounce, duration: 260 });
 const CLOSE_BOUNCE = { w: 0.25, h: 0.35 };
+/** ボタンの大きさで勢いを受け止めるとき、面が左上の角へ押される距離（px。左辺と上辺の空き NOTCH_GAP を超えない）と、その時間 */
+const KICK = 6;
+const KICK_IN_MS = 150;
+const KICK_OUT_MS = 450;
 export const CLOSE_MS = Math.ceil(
   Math.max(
     closeSpring(CLOSE_BOUNCE.w).settlingDuration,
@@ -32,13 +36,17 @@ export function menuMotion(popup: HTMLElement) {
   const panel = popup.querySelector<HTMLElement>("[data-menu-panel]")!;
   const content = panel.firstElementChild as HTMLElement;
   const items = [...panel.querySelectorAll<HTMLElement>("[data-menu-item]")];
+  // 閉じた姿のボタンの絵（ハンバーガー）。開いている間は隠れ、縮む間に回りながら戻る
+  const icon = panel.querySelector<HTMLElement>("[data-menu-icon]")!;
   const notches = cornerNotches("top-left");
   // 閉じた姿はボタンの円。開いた姿の高さは、窓に収まるまでにする
   const closed = panel.offsetWidth;
   const radius = closed / 2;
-  const size = { w: 0, h: 0 };
+  // w、h: 広がり具合（0 で閉じた姿、1 で開いた姿）、kick: 左上の角へ押された距離（px）
+  const size = { w: 0, h: 0, kick: 0 };
   let anim: ReturnType<typeof animate> | undefined;
   let itemAnim: ReturnType<typeof animate> | undefined;
+  let iconAnim: ReturnType<typeof animate> | undefined;
 
   const target = () => ({
     w: content.offsetWidth,
@@ -51,7 +59,9 @@ export function menuMotion(popup: HTMLElement) {
     const h = lerp(closed, to.h, size.h);
     panel.style.width = `${w}px`;
     panel.style.height = `${h}px`;
-    const closedNow = size.w === 0 && size.h === 0;
+    const kick = size.kick;
+    panel.style.transform = kick ? `translate(${-kick}px, ${-kick}px)` : "";
+    const closedNow = size.w === 0 && size.h === 0 && kick === 0;
     for (const { notch, path } of notches) {
       if (closedNow) {
         path.setAttribute("d", path.dataset.final!);
@@ -59,7 +69,7 @@ export function menuMotion(popup: HTMLElement) {
       }
       path.setAttribute(
         "d",
-        menuNotchPath(w + 2 * NOTCH_GAP, h + 2 * NOTCH_GAP, radius + NOTCH_GAP),
+        menuNotchPath(w + 2 * NOTCH_GAP - kick, h + 2 * NOTCH_GAP - kick, radius + NOTCH_GAP),
       );
       notch.style.opacity = "1";
     }
@@ -68,6 +78,7 @@ export function menuMotion(popup: HTMLElement) {
   const set = (open: boolean) => {
     anim?.cancel();
     itemAnim?.cancel();
+    iconAnim?.cancel();
     const to = open ? 1 : 0;
     panel.style.overflowY = "hidden";
     const done = () => {
@@ -76,16 +87,34 @@ export function menuMotion(popup: HTMLElement) {
     };
     if (reducedMotion()) {
       size.w = size.h = to;
+      size.kick = 0;
       for (const item of items) item.style.opacity = String(to);
+      icon.style.opacity = String(1 - to);
       return done();
     }
     anim = animate(size, {
       w: { to, ease: open ? "outBack(0.9)" : closeSpring(CLOSE_BOUNCE.w) },
       h: { to, ease: open ? "outBack(0.7)" : closeSpring(CLOSE_BOUNCE.h) },
+      // 閉じて勢いを受け止めるとき、左上の角へ少し押され、ばねで戻る
+      kick: open
+        ? 0
+        : [
+            { to: KICK, duration: KICK_IN_MS, ease: "out(3)" },
+            { to: 0, duration: KICK_OUT_MS, ease: closeSpring(0.4) },
+          ],
       duration: open ? OPEN_MS : CLOSE_MS,
       onUpdate: draw,
       onComplete: done,
     });
+    iconAnim = open
+      ? animate(icon, { opacity: 0, duration: 120, ease: "out(2)" })
+      : animate(icon, {
+          opacity: [0, 1],
+          rotate: [-90, 0],
+          duration: 300,
+          delay: 80,
+          ease: "outBack(1.7)",
+        });
     itemAnim = animate(items, {
       opacity: to,
       filter: open ? "blur(0px)" : `blur(${ITEM_BLUR}px)`,
@@ -112,7 +141,10 @@ export function menuMotion(popup: HTMLElement) {
     cancel() {
       anim?.cancel();
       itemAnim?.cancel();
-      size.w = size.h = 0;
+      iconAnim?.cancel();
+      icon.style.opacity = "";
+      icon.style.transform = "";
+      size.w = size.h = size.kick = 0;
       draw();
     },
   };

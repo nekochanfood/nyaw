@@ -75,6 +75,13 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
             data-menu-panel
             className={`pointer-events-auto absolute ${CORNER_POSITION["top-left"]} size-(--notch-button) overflow-hidden rounded-[calc(var(--notch-button)/2)] bg-[#282828] text-[#eeeeee] [color-scheme:dark] [corner-shape:round]`}
           >
+            <span
+              aria-hidden
+              data-menu-icon
+              className="pointer-events-none absolute top-0 left-0 flex size-(--notch-button) items-center justify-center"
+            >
+              <List weight="bold" className="size-5 md:size-6" />
+            </span>
             <div className="w-[min(20rem,calc(100vw-2*var(--frame-gutter)-1rem))] pb-2">
               <Dialog.Title className="sr-only">{t("open_menu")}</Dialog.Title>
               <nav className="flex flex-col px-2 pt-2">
