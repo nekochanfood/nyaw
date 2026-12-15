@@ -4,7 +4,14 @@ import { watchErrors } from "./helpers";
 
 test("ページのハイドレーションが再生より遅れても、イントロのロゴは置き場所へ移る", async ({
   page,
+  browserName,
 }) => {
+  // ヘッダーがなくなって、ルートのハイドレーションの後に残る仕事が減った。Firefox は同じタスクの中でページまで
+  // ハイドレーションしきるので、MessagePort を止めても遅らせられない（Chromium と WebKit は遅らせられる）
+  test.skip(
+    browserName === "firefox",
+    "Firefox では、ページのハイドレーションを遅らせる状況を作れない",
+  );
   const assertNoErrors = watchErrors(page);
   // React は処理の続きを MessagePort で予約する。ルートのハイドレーションが終わった時点でこれを止めて、
   // 後回しにされるページ（置き場所のある Suspense の中）のハイドレーションを遅らせる
