@@ -81,7 +81,7 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
       if (!el || !(Number(el.style.opacity) > 0 && Number(el.style.opacity) < 1)) return;
       const transform = getComputedStyle(el).transform;
       offsets.push(transform === "none" ? 0 : new DOMMatrixReadOnly(transform).m42);
-      if (sky?.hasAttribute("data-reveal")) state.repainted = true;
+      if (sky?.hasAttribute("data-tint")) state.repainted = true;
     });
     observer.observe(logo, { attributeFilter: ["style"] });
     bubbles.addEventListener("transitionend", (event) => {

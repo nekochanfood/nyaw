@@ -90,7 +90,7 @@ test("直接開くとカードが白からブランドの色へ切り替わり�
   const sky = page.locator(".download-sky");
   await page.waitForFunction((selector) => {
     const sky = document.querySelector<HTMLElement>(".download-sky");
-    if (!sky || sky.hasAttribute("data-reveal") || !sky.style.transition) return false;
+    if (!sky || sky.hasAttribute("data-tint") || !sky.style.transition) return false;
     const [first, second, third] = document.querySelectorAll<HTMLElement>(selector);
     return (
       Number(first.style.opacity) > Number(second.style.opacity) &&
