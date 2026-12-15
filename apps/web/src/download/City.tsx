@@ -177,10 +177,25 @@ export function useCityIntro() {
         anim.currentTime = next < 0 ? next + duration * Math.ceil(-next / duration) : next;
       }
     };
-    let drag: { id: number; x: number; moved: boolean; group: Group } | null = null;
+    let drag: { id: number; x: number; t: number; v: number; moved: boolean; group: Group } | null =
+      null;
+    // 放したあとは、放す直前の速さ（px/ms）から指数で減速して止まる。
+    let glide = 0;
+    const startGlide = (group: Group, v: number) => {
+      let last = performance.now();
+      const tick = (now: number) => {
+        const dt = Math.min(now - last, 50);
+        last = now;
+        pan(group, v * dt);
+        v *= Math.exp(-dt / 325);
+        glide = Math.abs(v) > 0.02 ? requestAnimationFrame(tick) : 0;
+      };
+      glide = requestAnimationFrame(tick);
+    };
     const down = (e: PointerEvent) => {
       if ((e.target as Element).closest("a,button,input,select,summary,[role=menuitem]")) return;
-      drag = { id: e.pointerId, x: e.clientX, moved: false, group: groupAt(e.clientY) };
+      cancelAnimationFrame(glide);
+      drag = { id: e.pointerId, x: e.clientX, t: e.timeStamp, v: 0, moved: false, group: groupAt(e.clientY) };
     };
     const move = (e: PointerEvent) => {
       if (!drag || drag.id !== e.pointerId) return;
@@ -190,10 +205,17 @@ export function useCityIntro() {
         el.setPointerCapture(e.pointerId);
         el.style.userSelect = "none";
       }
-      pan(drag.group, e.clientX - drag.x);
+      const dx = e.clientX - drag.x;
+      pan(drag.group, dx);
+      // 直近の速さに寄せて測る（止まってから放したときは慣性を付けない）
+      drag.v = 0.6 * (dx / Math.max(1, e.timeStamp - drag.t)) + 0.4 * drag.v;
       drag.x = e.clientX;
+      drag.t = e.timeStamp;
     };
     const up = () => {
+      if (drag?.moved && !reducedMotion() && performance.now() - drag.t < 100 && Math.abs(drag.v) > 0.05) {
+        startGlide(drag.group, drag.v);
+      }
       drag = null;
       el.style.userSelect = "";
     };
@@ -211,6 +233,7 @@ export function useCityIntro() {
       el.removeEventListener("pointerup", up);
       el.removeEventListener("pointercancel", up);
       el.removeEventListener("wheel", wheel);
+      cancelAnimationFrame(glide);
       media.removeEventListener("change", stop);
       stop();
     };
