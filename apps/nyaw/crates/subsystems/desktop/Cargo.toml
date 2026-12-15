@@ -35,7 +35,7 @@ wayland-protocols-misc = { version = "0.3", features = ["client"] }
 # コンポジタの配列名（Wayland）を、仮想キーボードの配列の名前とバリアントに対応付ける。
 keyboard.workspace = true
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "screencast", "remote_desktop"] }
-pollster = "0.4"
+pollster = "1.0"
 # portal の入力の送信（src/linux/eis.rs）。
 reis = "0.7"
 pipewire = { version = "0.10", features = ["v0_3_65"] }
