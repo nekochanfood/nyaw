@@ -59,6 +59,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
+        data-menu-trigger
         aria-label={t("open_menu")}
         className={buttonClass({ variant: "fixed", size: "iconXl" })}
       >

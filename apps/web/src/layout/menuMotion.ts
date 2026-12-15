@@ -41,6 +41,9 @@ export function menuMotion(popup: HTMLElement) {
   const items = [...panel.querySelectorAll<HTMLElement>("[data-menu-item]")];
   // 閉じた姿のボタンの絵（ハンバーガー）。開いている間は隠れ、縮む間に現れて戻る
   const icon = panel.querySelector<HTMLElement>("[data-menu-icon]")!;
+  // 面は縮む間にボタンより小さくなったり、左上へ押されたりして、下のボタン（Trigger）がのぞくので、面が残る間はボタンを隠す
+  const trigger = document.querySelector<HTMLElement>("[data-menu-trigger]");
+  if (trigger) trigger.style.opacity = "0";
   const notches = cornerNotches("top-left");
   // 閉じた姿はボタンの円。開いた姿の高さは、窓に収まるまでにする
   const closed = panel.offsetWidth;
@@ -145,6 +148,7 @@ export function menuMotion(popup: HTMLElement) {
       itemAnim?.cancel();
       iconAnim?.cancel();
       icon.style.opacity = "";
+      if (trigger) trigger.style.opacity = "";
       size.w = size.h = size.kick = 0;
       draw();
     },
