@@ -25,7 +25,7 @@ const TRAVEL_MS = 380;
 const closeSpring = (bounce = 0.3) => spring({ bounce, duration: 260 });
 export const CLOSE_MS = Math.ceil(closeSpring().settlingDuration);
 /** 凹みが本来の形へ戻る時間、閉じるときに凹みが戻り始めるまでの待ちと、戻る時間（ms） */
-const HEAL_MS = 500;
+const HEAL_MS = 250;
 /** 凹みの曲線をたどる点の数 */
 const CURVE_POINTS = 48;
 const PUSH_BACK_DELAY = 130;
