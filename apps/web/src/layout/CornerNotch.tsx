@@ -1,15 +1,15 @@
 /**
  * 本文のカードの左上の角を、メニューのボタンの形にえぐる。えぐった所は帯の色で塗り、カードの縁がボタンの周りを
  * 空き（GAP）を空けて囲み、両端はなめらかに左辺と上辺へつながる。
- * 形は、ボタンの円（半径 R）を左上の角から (C, C) に置き、左辺と上辺のそれぞれと、円に外から接する半径 FILLET の円弧で
- * つなぐ（C = R * √2。左辺と上辺の中間を通る対角線について対称）。ボタンはこの円の中心に置く（Header）
+ * 形は、ボタンの円（半径 R）を左辺と上辺に接する (R, R) に置き、左辺と上辺のそれぞれと、円に外から接する半径 FILLET の円弧で
+ * つなぐ（左辺と上辺の中間を通る対角線について対称）。ボタンはこの円の中心に置く（Header）
  */
 export const NOTCH_BUTTON = 40;
 const GAP = 4;
-const FILLET = 16;
+const FILLET = 12;
 const R = NOTCH_BUTTON / 2 + GAP;
 /** 円の中心の、カードの角からの距離（px） */
-export const NOTCH_CENTER = Math.round(R * Math.SQRT2);
+export const NOTCH_CENTER = R;
 
 // 左辺に接する円弧の中心 Q = (FILLET, Y)。円の中心 C との距離が R + FILLET になる Y を解く
 const Y = NOTCH_CENTER + Math.sqrt((R + FILLET) ** 2 - (NOTCH_CENTER - FILLET) ** 2);
