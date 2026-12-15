@@ -23,10 +23,7 @@ export function ScrollFade() {
   }, []);
 
   return (
-    <div
-      aria-hidden
-      className="pointer-events-none sticky top-(--frame-top) z-10 h-0 w-full"
-    >
+    <div aria-hidden className="pointer-events-none sticky top-(--frame-top) z-10 h-0 w-full">
       <div ref={fade} className="scroll-fade h-16 md:h-24" />
     </div>
   );
