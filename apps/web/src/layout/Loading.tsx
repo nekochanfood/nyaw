@@ -188,20 +188,20 @@ function waitIntroSlot(cancelled: () => boolean) {
 }
 
 /*
-  CSS を読み込む前から描けるよう、読み込み画面の見た目はここに直接書く。色は styles.css の役割（--card など）が
-  読み込まれていればそれを、まだなら標準のテーマの値を直接使う。
-  ダークは保存したテーマか OS の設定で決まる。スピナーの指定は直下の SVG に限る（読み込み画面に置くイントロの SVG に
-  当てると、回転してしまう）。
+  CSS を読み込む前から描けるよう、読み込み画面の見た目はここに直接書く。読み込み画面は外枠と同じく、テーマに左右されない。
+  地は外枠の黒（#000000）、スピナーの輪の地はそれより一段明るい色（メニューのボタンと同じ #282828）にして、アクセントの色だけは
+  styles.css の役割（--accent）があればそれを、まだなら標準のテーマの値を直接使う（ダークは保存したテーマか OS の設定で決まる）。
+  ランディングページでは、塗り替え（styles.css の .brand-wipe）の塗り替える前の色も黒にする。
+  スピナーの指定は直下の SVG に限る（読み込み画面に置くイントロの SVG に当てると、回転してしまう）。
 */
 const STYLE = `
-#loading-screen{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background-color:var(--card,oklch(0.9551 0 0))}
-#loading-screen>svg circle{stroke:var(--neutral-border-subtle,oklch(0.8853 0 0))}
+#loading-screen{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background-color:#000000}
+#loading-screen.brand-wipe{--std-card:#000000}
+#loading-screen>svg circle{stroke:#282828}
 #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.5558 0.1622 252.19))}
 #loading-screen>svg{animation:loading-spin .8s linear infinite}
 @keyframes loading-spin{to{transform:rotate(360deg)}}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #loading-screen{background-color:var(--card,oklch(0.285 0 0))}:root:not([data-theme=light]) #loading-screen>svg circle{stroke:var(--neutral-border-subtle,oklch(0.3743 0 0))}:root:not([data-theme=light]) #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.6884 0.1693 251.4))}}
-:root[data-theme=dark] #loading-screen{background-color:var(--card,oklch(0.285 0 0))}
-:root[data-theme=dark] #loading-screen>svg circle{stroke:var(--neutral-border-subtle,oklch(0.3743 0 0))}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.6884 0.1693 251.4))}}
 :root[data-theme=dark] #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.6884 0.1693 251.4))}
 @media (prefers-reduced-motion:reduce){#loading-screen>svg{animation-duration:2.4s}}
 #loading-screen .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
@@ -209,8 +209,8 @@ const STYLE = `
 
 /** アクセスした直後に、ページの上に重ねる読み込み画面。ランディングページでは、読み込みを終えると中央でフルロゴのイントロを再生する */
 export function LoadingScreen() {
-  // ランディングページでは、地の色もカードと同じ塗り替えをする（styles.css の .brand-wipe）。
-  // ほかのページは、本文のカードと同じ標準の色
+  // ランディングページでは、黒からブランドの色への塗り替えをする（styles.css の .brand-wipe）。
+  // ほかのページは、黒のまま
   const landing = useBubblesPage();
   return (
     <>
