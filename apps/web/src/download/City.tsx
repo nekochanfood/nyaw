@@ -110,7 +110,12 @@ export function useCityIntro() {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     const scope = createScope({ root: el });
     const stop = () => scope.revert();
-    media.addEventListener("change", stop);
+    let rebuild = () => {};
+    const onChange = () => {
+      stop();
+      rebuild();
+    };
+    media.addEventListener("change", onChange);
     if (!reducedMotion()) {
       const buildings = Array.from(el.querySelectorAll("[data-building]")).sort(
         (a, b) => Number(a.getAttribute("data-building")) - Number(b.getAttribute("data-building")),
@@ -144,7 +149,9 @@ export function useCityIntro() {
     type Scroll = { anim: ReturnType<typeof animate>; duration: number; speed: number };
     const scrolls: Scroll[] = [];
     // 動きを減らす設定では流さず、操作でも動かさない（作ると transform が残り、静止した街の描画が変わる）。
-    if (!reducedMotion())
+    const build = () => {
+      scrolls.length = 0;
+      if (reducedMotion()) return;
       scope.add(() => {
         const scroll = (target: Element, duration: number, speed: number) =>
           scrolls.push({
@@ -164,11 +171,12 @@ export function useCityIntro() {
         scroll(el.querySelector(".clouds")!, 225000, 0.4);
         scroll(el.querySelector(".stars")!, 470000, 0.2);
       });
+    };
+    build();
+    rebuild = build; // 通常設定に戻ったときも操作できるよう作り直す
     type Group = Scroll[];
-    const sky: Group = scrolls.slice(2);
-    const town: Group = scrolls.slice(0, 2);
     const city = el.querySelector(".city")!;
-    const groupAt = (y: number) => (y >= city.getBoundingClientRect().top ? town : sky);
+    const groupAt = (y: number) => (y >= city.getBoundingClientRect().top ? scrolls.slice(0, 2) : scrolls.slice(2));
     const pan = (group: Group, dx: number) => {
       if (reducedMotion()) return;
       for (const { anim, duration, speed } of group) {
@@ -251,7 +259,7 @@ export function useCityIntro() {
       el.removeEventListener("pointercancel", up);
       el.removeEventListener("wheel", wheel);
       cancelAnimationFrame(glide);
-      media.removeEventListener("change", stop);
+      media.removeEventListener("change", onChange);
       stop();
     };
   }, []);
