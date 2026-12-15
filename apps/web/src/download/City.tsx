@@ -176,8 +176,9 @@ export function useCityIntro() {
     rebuild = build; // 通常設定に戻ったときも操作できるよう作り直す
     type Group = Scroll[];
     const city = el.querySelector(".city")!;
-    const groupAt = (y: number) =>
-      y >= city.getBoundingClientRect().top ? scrolls.slice(0, 2) : scrolls.slice(2);
+    const inTown = (y: number) => y >= city.getBoundingClientRect().top;
+    // 作り直しのあとでも使えるよう、つかんだ時点では街か空かだけを覚え、動かすときに取り出す。
+    const groupOf = (town: boolean) => (town ? scrolls.slice(0, 2) : scrolls.slice(2));
     const pan = (group: Group, dx: number) => {
       if (reducedMotion()) return;
       for (const { anim, duration, speed } of group) {
@@ -188,8 +189,14 @@ export function useCityIntro() {
         anim.currentTime = next < 0 ? next + duration * Math.ceil(-next / duration) : next;
       }
     };
-    let drag: { id: number; x: number; t: number; v: number; moved: boolean; group: Group } | null =
-      null;
+    let drag: {
+      id: number;
+      x: number;
+      t: number;
+      v: number;
+      moved: boolean;
+      town: boolean;
+    } | null = null;
     // 放したあとは、放す直前の速さ（px/ms）から指数で減速して止まる。
     let glide = 0;
     const startGlide = (group: Group, v: number) => {
@@ -213,7 +220,7 @@ export function useCityIntro() {
         t: e.timeStamp,
         v: 0,
         moved: false,
-        group: groupAt(e.clientY),
+        town: inTown(e.clientY),
       };
     };
     const up = () => {
@@ -223,7 +230,7 @@ export function useCityIntro() {
         performance.now() - drag.t < 100 &&
         Math.abs(drag.v) > 0.05
       ) {
-        startGlide(drag.group, drag.v);
+        startGlide(groupOf(drag.town), drag.v);
       }
       drag = null;
       el.style.userSelect = "";
@@ -239,14 +246,14 @@ export function useCityIntro() {
         el.style.userSelect = "none";
       }
       const dx = e.clientX - drag.x;
-      pan(drag.group, dx);
+      pan(groupOf(drag.town), dx);
       // 直近の速さに寄せて測る（止まってから放したときは慣性を付けない）
       drag.v = 0.6 * (dx / Math.max(1, e.timeStamp - drag.t)) + 0.4 * drag.v;
       drag.x = e.clientX;
       drag.t = e.timeStamp;
     };
     const wheel = (e: WheelEvent) => {
-      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) pan(groupAt(e.clientY), -e.deltaX);
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) pan(groupOf(inTown(e.clientY)), -e.deltaX);
     };
     el.addEventListener("pointerdown", down);
     el.addEventListener("pointermove", move);
