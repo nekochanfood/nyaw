@@ -35,7 +35,6 @@ test("ダウンロードページは安定版の配布物を表示する", async
   await expect(heading.locator("[data-letter]").first()).toHaveCSS("font-family", /droog/);
   await expect(heading.locator("[data-letter]").first()).toHaveCSS("font-weight", "900");
   await expect(page.locator(".download-sky")).toHaveCSS("background-color", "rgb(239, 241, 245)");
-  await expect(page.locator(".download-sky")).toHaveCSS("mask-image", "none");
   const windows = page.getByRole("link", { name: /Download for Windows/ });
   await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
   await expect(windows).toContainText(stable.tag);
@@ -85,21 +84,20 @@ test("安定版がないときは GitHub に案内する", async ({ page }) => {
   await expect(page.getByRole("main").getByText("No downloads for this release")).toBeVisible();
 });
 
-test("直接開くと空が広がり、雲が一つずつ現れる", async ({ page }) => {
+test("直接開くとカードが白からブランドの色へ切り替わり、雲が一つずつ現れる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/en/download", { waitUntil: "domcontentloaded" });
   const sky = page.locator(".download-sky");
   await page.waitForFunction((selector) => {
     const sky = document.querySelector<HTMLElement>(".download-sky");
-    if (!sky || !(Number(sky.style.getPropertyValue("--wipe")) > 0)) return false;
-    if (getComputedStyle(sky).maskImage === "none") return false;
+    if (!sky || sky.hasAttribute("data-reveal") || !sky.style.transition) return false;
     const [first, second, third] = document.querySelectorAll<HTMLElement>(selector);
     return (
       Number(first.style.opacity) > Number(second.style.opacity) &&
       Number(second.style.opacity) > Number(third.style.opacity)
     );
   }, ".clouds svg");
-  await expect(sky).toHaveCSS("mask-image", "none");
+  await expect(sky).toHaveCSS("background-color", "rgb(239, 241, 245)");
   await expect(page.locator("[data-card] > .bubbles")).toHaveCount(0);
 });
 
