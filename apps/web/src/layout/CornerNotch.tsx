@@ -11,6 +11,7 @@ const SMALL = 48;
 const LARGE = 56;
 const GAP = 8;
 const FILLET = 12;
+const OVERDRAW = 40;
 const f = (n: number) => n.toFixed(2);
 
 function shape(button: number) {
@@ -23,17 +24,15 @@ function shape(button: number) {
   };
   const [x1, y1] = touch(FILLET, y);
   const [x2, y2] = touch(y, FILLET);
-  // 1px はみ出して描き、帯との継ぎ目を出さない
+  // 左と上の外側へ OVERDRAW だけはみ出して描く。登場で行き過ぎて右下へずれても、角に隙間が出ない（外側は黒い外枠）
   const path =
-    `M-1 -1 L-1 ${f(y)} L0 ${f(y)} A${FILLET} ${FILLET} 0 0 1 ${f(x1)} ${f(y1)} ` +
-    `A${r} ${r} 0 0 0 ${f(x2)} ${f(y2)} A${FILLET} ${FILLET} 0 0 1 ${f(y)} 0 L${f(y)} -1 Z`;
-  // 円の中心から形の一番遠い所（左辺と上辺の端）までの距離。登場の円（Header）がここまで広がれば、形が全部出る
-  const reach = Math.ceil(Math.hypot(r, y - r)) + 2;
-  return { path, size: Math.ceil(y) + 1, r, reach };
+    `M${-OVERDRAW} ${-OVERDRAW} L${-OVERDRAW} ${f(y)} L0 ${f(y)} A${FILLET} ${FILLET} 0 0 1 ${f(x1)} ${f(y1)} ` +
+    `A${r} ${r} 0 0 0 ${f(x2)} ${f(y2)} A${FILLET} ${FILLET} 0 0 1 ${f(y)} 0 L${f(y)} ${-OVERDRAW} Z`;
+  return { path, size: Math.ceil(y) + 1, r };
 }
 
 function Notch({ button, className }: { button: number; className: string }) {
-  const { path, size, r, reach } = shape(button);
+  const { path, size, r } = shape(button);
   return (
     <svg
       aria-hidden
@@ -41,9 +40,8 @@ function Notch({ button, className }: { button: number; className: string }) {
       height={size}
       viewBox={`0 0 ${size} ${size}`}
       data-notch
-      data-center={r}
-      data-ring={r}
-      data-reach={reach}
+      // ボタンの中心（円の中心）を軸に、ボタンと一体で動く（Header）
+      style={{ transformOrigin: `${r}px ${r}px` }}
       className={`absolute top-0 left-0 overflow-visible fill-outer ${className}`}
     >
       <path d={path} />

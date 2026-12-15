@@ -384,16 +384,13 @@
 
 /*
   動く要素は、動きが始まるまで隠しておく（src/motion/stage.ts の motionScript が付ける .motion の間だけ）。
-  ページ全体は不透明度、ヘッダーのボタンは大きさ、左上の角の凹みは見える円を 0 にしておく。動きは anime.js が元に戻して終える
+  ページ全体は不透明度、ヘッダーのボタンと左上の角の凹みは、左上へ離れた小さい姿にしておく（layout/Header.tsx の ENTER_SHIFT、ENTER_SCALE と合わせる）。動きは anime.js が元に戻して終える
 */
 .motion [data-page] {
   opacity: 0;
 }
-.motion:not([data-header-ready]) [data-header-item] {
-  transform: scale(0);
-}
-.motion:not([data-header-ready]) [data-notch] {
-  clip-path: circle(0);
+.motion:not([data-header-ready]) :is([data-header-item], [data-notch]) {
+  transform: translate(-100px, -100px) scale(0.2);
 }
 /*
   ランディングページのボタンと、その後ろのグラデーション。About ページの下の見出しとボタン。出るたびに動くので、ヘッダーの

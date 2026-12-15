@@ -5,6 +5,10 @@ import { reducedMotion } from "@/motion/reducedMotion";
 import { useLoadingDone } from "@/layout/Loading";
 import { MobileMenu } from "@/layout/MobileMenu";
 
+/** 登場の始めの位置（左上へ離れる距離。px）と大きさ。styles.css の .motion の隠し方と合わせる */
+const ENTER_SHIFT = 100;
+const ENTER_SCALE = 0.2;
+
 /**
  * メニューのボタンだけのヘッダー。本文のカードの左上の角をえぐった所（CornerNotch）の中心にボタンを置く。
  * ページへのリンク、GitHub、言語、テーマはすべてメニューに入れる
@@ -14,39 +18,34 @@ export function Header() {
   const loaded = useLoadingDone();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // 読み込み画面が消えたら、ページのフェードイン（PageTransition）に少し遅れて、ボタンが中心から大きくなって現れる
-  // （少し行き過ぎて弾む）。左上の角の凹み（CornerNotch）は、ボタンがカードにめり込むように、ボタンの中心から円形に広がる。
-  // 凹みの形そのものは縮めない。広がる円の半径は、凹みの輪をボタンと同じ比率で縮めた値から始め、円が輪に届いたあと、
-  // 左辺と上辺へ伸びる部分を出しながら、形の端まで届く
+  // 読み込み画面が消えたら、ページのフェードイン（PageTransition）に少し遅れて、ボタンが小さい姿で左上から右下へ
+  // 動きながら大きくなり、本文のカードにめり込むように現れる（少し行き過ぎて、戻る）。左上の角の凹み（CornerNotch）は、
+  // ボタンと同じ中心を軸に、同じ動きで一体として入ってくる。凹みの形は変えない
   useLayoutEffect(() => {
     const el = ref.current;
     if (!loaded || !el || reducedMotion()) return;
-    const buttons = [...el.querySelectorAll<HTMLElement>("[data-header-item]")];
-    const notches = [...document.querySelectorAll<SVGElement>("[data-notch]")].map((notch) => {
-      const [center, ring, reach] = ["center", "ring", "reach"].map((key) =>
-        Number(notch.dataset[key]),
-      );
-      return { notch, center, ring, reach };
-    });
+    const targets = [
+      ...el.querySelectorAll<HTMLElement>("[data-header-item]"),
+      ...document.querySelectorAll<SVGElement>("[data-notch]"),
+    ];
     // 登場が終わったら、動きの前に隠す CSS（styles.css の .motion）を外し、置いた値を戻す
     const ready = () => {
       document.documentElement.dataset.headerReady = "";
-      for (const button of buttons) button.style.transform = "";
-      for (const { notch } of notches) notch.style.clipPath = "";
+      for (const target of targets) target.style.transform = "";
     };
-    const size = { scale: 0 };
-    const anim = animate(size, {
-      scale: 1,
-      duration: 700,
+    const progress = { value: 0 };
+    const anim = animate(progress, {
+      value: 1,
+      duration: 800,
       delay: 300,
-      ease: "outBack(1.4)",
+      ease: "outBack(1.2)",
       onUpdate: () => {
-        const s = size.scale;
-        for (const button of buttons) button.style.transform = `scale(${s})`;
-        for (const { notch, center, ring, reach } of notches) {
-          // 輪の半径（ボタンの半径 + 空き）をボタンと同じ比率で縮めた円は、いつもボタンを内側に含む
-          const radius = ring * s + (reach - ring) * Math.min(s, 1) ** 2;
-          notch.style.clipPath = `circle(${radius}px at ${center}px ${center}px)`;
+        const p = progress.value;
+        // 位置は行き過ぎない（行き過ぎると、凹みが角からずれて、カードの縁に隙間が出る）。大きさだけが少し行き過ぎる
+        const shift = -ENTER_SHIFT * (1 - Math.min(p, 1));
+        const scale = ENTER_SCALE + (1 - ENTER_SCALE) * p;
+        for (const target of targets) {
+          target.style.transform = `translate(${shift}px, ${shift}px) scale(${scale})`;
         }
       },
       onComplete: ready,
