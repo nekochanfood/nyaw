@@ -8,8 +8,8 @@
  * 登場の動き（Header）では、形そのものは動かさず、ボタンの今の位置と大きさから `notchPath` で曲線を毎フレーム計算し直す
  */
 /** ボタンの大きさ（px）。styles.css の --notch-button と合わせる */
-export const NOTCH_SMALL = 48;
-export const NOTCH_LARGE = 56;
+const NOTCH_SMALL = 48;
+const NOTCH_LARGE = 56;
 export const NOTCH_GAP = 8;
 export const NOTCH_FILLET = 12;
 const OVERDRAW = 40;

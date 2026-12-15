@@ -6,7 +6,7 @@ import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
  * ダッシュボードを開き、モニターのボタンでデスクトップを映す動き（About ページの特徴のカルーセル）。アプリを動かして撮った
- * 動画（apps/web/studio/about.toml の desktop。public/about/desktop-<テーマ>.webm）で、地の色はカードと同じ。
+ * 動画（apps/web/studio/about.toml の desktop。public/about/desktop-light.webm）で、地の色はカードと同じ。
  *
  * ふだんは静止画（動画の最後のコマと同じ絵）を見せる。カルーセルで選ばれるたびに、動画を始めから流し、流れ始めたら
  * 静止画をフェードアウトさせ、流し終えたら静止画に差し替える（同じ絵なので、差し替えは見えない）。再生の途中でカルーセルが動いたら、

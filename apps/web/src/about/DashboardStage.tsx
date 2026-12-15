@@ -152,7 +152,7 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
   const latest = useRef(scene);
   const redraw = useRef(() => {});
-  // テーマを替えたら、バーの絵を替えて描き直す
+  // 言語を替えたら、バーの絵を替えて描き直す
   useLayoutEffect(() => {
     latest.current = scene;
     redraw.current();

@@ -5,7 +5,7 @@ import { duration } from "@/motion/duration";
 
 /**
  * 映した画面から選んだ画像や文字をパネルの外へドラッグして VR ゲームへ送る動き（About ページの特徴のカルーセル）。
- * 中央の 4:5 領域に被写体を収めた 16:9 動画（apps/web/studio/forward/ の about。public/about/forward-<テーマ>.webm）を
+ * 中央の 4:5 領域に被写体を収めた 16:9 動画（apps/web/studio/forward/ の about。public/about/forward-light.webm）を
  * object-cover で枠いっぱいに敷くため、4:5・1:1・16:9〜2:1 のどの比率でも左右端が切れても被写体が中央に収まる。
  *
  * ふだんは静止画（ポスター）を見せる。カルーセルで選ばれて画面内にある間だけ、静止画をフェードアウトさせて動画を始めから

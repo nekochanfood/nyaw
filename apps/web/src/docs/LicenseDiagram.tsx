@@ -1,6 +1,6 @@
 import type { Locale } from "@/i18n/config";
 
-// 言語ごとの画像（license-<言語>-<テーマ>.svg）。license-diagram/build.mjs が言語の一覧から生成する
+// 言語ごとの画像（license-<言語>-light.svg）。license-diagram/build.mjs が言語の一覧から生成する
 const images = import.meta.glob<string>("../../license-diagram/images/license-*-*.svg", {
   eager: true,
   query: "?url",

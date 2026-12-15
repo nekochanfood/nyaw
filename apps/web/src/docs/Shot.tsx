@@ -2,7 +2,7 @@ import { MarkLayer, type Marks, markMetrics, type Rect, type Ring } from "@/docs
 import { cx } from "@/ui/variants";
 
 /** 絵を出す */
-export function ThemedImage({
+export function ShotImage({
   name,
   alt,
   width,
@@ -85,7 +85,7 @@ export function Shot({
             }
           }
         >
-          <ThemedImage name={name} alt={alt} width={width} height={height} />
+          <ShotImage name={name} alt={alt} width={width} height={height} />
         </div>
         {(marks || ring || rect) && (
           <MarkLayer

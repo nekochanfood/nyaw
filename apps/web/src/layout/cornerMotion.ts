@@ -18,7 +18,7 @@ import { reducedMotion } from "@/motion/reducedMotion";
  */
 /** 出る前の位置（角から外へ離れる距離。px）と大きさ */
 export const SHIFT = 100;
-export const SCALE = 0.2;
+const SCALE = 0.2;
 const IN_MS = 700;
 const OUT_MS = 450;
 /** ボタンに乗せたとき（ホバー）と押している間の大きさ。凹みも一緒に大きさを変える */

@@ -37,7 +37,7 @@ import {
 
 /**
  * 特徴。アイコンは段落の飾りのアイコン（decorIconClass）と同じく、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で
- * 決める。絵（art）は枠の中央に置き、選ばれているか（active）で動きを変えられる。枠の地はダークでは黒にする（文字盤やバーの地がカードの色と同じで、紛れるので）
+ * 決める。絵（art）は枠の中央に置き、選ばれているか（active）で動きを変えられる
  */
 type Slide = { icon: ReactNode; art?: (active: boolean) => ReactNode; title: string; body: string };
 

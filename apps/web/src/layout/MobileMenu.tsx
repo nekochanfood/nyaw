@@ -15,7 +15,7 @@ import { buttonClass } from "@/ui/variants";
 import { useNavItems } from "@/layout/nav";
 
 /**
- * サイト全体のメニュー。左上のボタンが広がって面になり（menuMotion）、ホーム、ページの一覧、GitHub、言語、テーマが入る。
+ * サイト全体のメニュー。左上のボタンが広がって面になり（menuMotion）、ホーム、ページの一覧、GitHub、言語が入る。
  * 面の色はボタンと同じで、開く前の姿はボタンそのもの（同じ位置と大きさ）。閉じるのは、外を押す、Esc、リンクを選ぶとき。
  * 開閉の状態はヘッダーが持つ
  */

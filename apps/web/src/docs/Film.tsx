@@ -6,8 +6,8 @@ import { useT } from "@/i18n/index";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
- * ドキュメント本文に載せる動画（`public/features/<名前>-<テーマ>.webm` と静止画の `<名前>-<テーマ>.webp`）。
- * カードで包まず角丸を継承してそのまま配置し、サイトのテーマに合うほうを無音で自動ループ再生する。
+ * ドキュメント本文に載せる動画（`public/features/<名前>-light.webm` と静止画の `<名前>-light.webp`）。
+ * カードで包まず角丸を継承してそのまま配置し、無音で自動ループ再生する。
  * 右下にアイコンのみの丸い再生／一時停止ボタンを置く。動きを減らす設定では一時停止（静止画）から始め、ボタンで再生できる
  */
 export function Film({

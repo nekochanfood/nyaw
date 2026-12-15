@@ -214,7 +214,7 @@ test("メニューから、ドキュメントを開ける", async ({ page }) => 
   assertNoErrors();
 });
 
-test("色はサイトのテーマに従う", async ({ page }) => {
+test("色は標準の役割の色になる", async ({ page }) => {
   await gotoStill(page, "/en/docs/e2e-components");
   const colours = () =>
     page.evaluate(() => {

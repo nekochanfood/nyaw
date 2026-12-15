@@ -8,7 +8,7 @@ import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
  * メニューのボタンだけのヘッダー。本文のカードの左上の角をえぐった所（CornerNotch）にボタンを置く。
- * ページへのリンク、GitHub、言語、テーマはすべてメニューに入れる。箱は、窓の上の外枠の分の高さだけを取る
+ * ページへのリンク、GitHub、言語はすべてメニューに入れる。箱は、窓の上の外枠の分の高さだけを取る
  */
 export function Header() {
   const slot = useRef<HTMLDivElement>(null);

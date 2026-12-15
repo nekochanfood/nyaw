@@ -20,7 +20,7 @@ import { reducedMotion } from "@/motion/reducedMotion";
  * 行き過ぎで面が左上へずれるとき、凹みも一緒にずれる。ばねが落ち着くまでの間（CLOSE_MS）は、面を残す。
  * 面（data-menu-panel）は左上をボタンの左上に合わせて置き、中身の箱（data-menu-content）の大きさが開いた姿の大きさになる
  */
-export const OPEN_MS = 560;
+const OPEN_MS = 560;
 const TRAVEL_MS = 380;
 const closeSpring = (bounce = 0.3) => spring({ bounce, duration: 260 });
 export const CLOSE_MS = Math.ceil(closeSpring().settlingDuration);

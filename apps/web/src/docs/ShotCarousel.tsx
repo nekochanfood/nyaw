@@ -2,7 +2,7 @@ import { CaretLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
 import { CaretRight } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useEffect, useRef, useState } from "react";
 
-import { ThemedImage } from "@/docs/Shot";
+import { ShotImage } from "@/docs/Shot";
 import { useT } from "@/i18n/index";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { cx } from "@/ui/variants";
@@ -99,7 +99,7 @@ export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
             className="flex w-full shrink-0 snap-center snap-always items-center justify-center"
           >
             <div style={{ width: `${(slide.width / widest) * 100}%` }}>
-              <ThemedImage {...slide} />
+              <ShotImage {...slide} />
             </div>
           </div>
         ))}

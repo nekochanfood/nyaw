@@ -155,8 +155,6 @@ export function adoptIntroLogo(logo: IntroLogo) {
  * - `pending` の間（最初に開いたときで、読み込み画面のイントロがこれから渡される）は、静止画も出さずに場所だけを取っておく。
  * - 別のページから移ってきたとき（置いた時点で `pending` でない）は、自分でイントロを読み込み、ページが見え始めたら再生する。
  *   読み込む間は場所だけを取っておき、動きを減らす設定のときと、読み込めないときは静止画を出す。
- * - 受け取ったあとでテーマを切り替えたら、色が合わないので、新しいテーマのイントロを再生し終えた状態（完成形）で読み込んで
- *   差し替える。部品を押せるのはそのまま保つ。読み込む間は静止画を出す
  */
 export function IntroLogoSlot({ pending }: { pending: boolean }) {
   const box = useRef<HTMLDivElement>(null);

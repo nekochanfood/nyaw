@@ -4,7 +4,7 @@ import { useLocale } from "@/i18n/index";
 
 /*
   About ページの舞台。アプリを動かして撮ったダッシュボードの場面（apps/web/studio/about.toml の hero。
-  public/scene/<テーマ>-<言語>/mirroring/）から、バーの絵と、バーとパネルの姿勢を読む。バーが出る動きと
+  public/scene/light-<言語>/mirroring/）から、バーの絵と、バーとパネルの姿勢を読む。バーが出る動きと
   ナビゲーションバーが開く動きは、同じく撮った移り変わりの絵（hero-motion。motion/）から読む。パネルには、アプリの
   ミラーリングの画面の代わりにランディングページを映す。長さは mm（アプリはメートル。CSS3DRenderer では
   1 単位が 1px として描かれるので、パネルの画素と近い大きさの単位にして、ぼやけないようにする）

@@ -57,7 +57,6 @@
   display: block;
 }
 
-/* <use> の複製にはテーマ切り替え時の transition 無効化が届かない。街は画面全体のクロスフェードに任せる。 */
 /* Catppuccin Latte の overlay と subtext。奥の街は背景の base へ寄せる。 */
 .city-near .block-0 {
   fill: #8c8fa1;
