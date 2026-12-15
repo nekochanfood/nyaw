@@ -170,6 +170,7 @@ export function useCityIntro() {
     const city = el.querySelector(".city")!;
     const groupAt = (y: number) => (y >= city.getBoundingClientRect().top ? town : sky);
     const pan = (group: Group, dx: number) => {
+      if (reducedMotion()) return;
       for (const { anim, duration, speed } of group) {
         const target = anim.targets[0] as HTMLElement;
         const period = target.offsetWidth / 2;
