@@ -71,7 +71,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
         <div
           aria-hidden
           data-menu-veil
-          className="pointer-events-none fixed inset-0 z-(--layer-menu) bg-[rgb(0_0_0/0.45)]"
+          className="pointer-events-none fixed inset-0 z-(--layer-menu) bg-[rgb(0_0_0/0.25)]"
         />
         <Dialog.Popup
           ref={ref}
