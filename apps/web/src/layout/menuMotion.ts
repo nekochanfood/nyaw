@@ -16,7 +16,7 @@ export const OPEN_MS = 560;
 */
 const closeSpring = (bounce: number) => spring({ bounce, duration: 260 });
 const CLOSE_BOUNCE = 0.3;
-/** ボタンの大きさで勢いを受け止めるとき、面が左上の角へ押される距離（px。左辺と上辺の空き NOTCH_GAP を超えない）と、その時間 */
+/** ボタンの大きさで勢いを受け止めるとき、面が左上の角へ押される距離（px）と、その時間 */
 const KICK = 6;
 const KICK_IN_MS = 150;
 const KICK_OUT_MS = 450;
@@ -75,7 +75,14 @@ export function menuMotion(popup: HTMLElement) {
       }
       path.setAttribute(
         "d",
-        menuNotchPath(w + 2 * NOTCH_GAP - kick, h + 2 * NOTCH_GAP - kick, radius + NOTCH_GAP, rc),
+        menuNotchPath(
+          w + 2 * NOTCH_GAP,
+          h + 2 * NOTCH_GAP,
+          radius + NOTCH_GAP,
+          rc,
+          NOTCH_FILLET,
+          kick,
+        ),
       );
       notch.style.opacity = "1";
     }

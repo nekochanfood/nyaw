@@ -40,10 +40,11 @@ export function notchPath(center: number, radius: number, fillet: number): strin
 }
 
 /**
- * 幅 w、高さ h の角丸の四角（左辺と上辺に接する）を囲む凹みの曲線。メニューが開いて広がったときの形。
- * 右下の角の半径は r、左下と右上の角（窓の左辺と上辺に接する角）の半径は rc。この 2 つの角の円弧が窓の辺に接する所を、
- * 半径 fillet の円弧でなめらかにつなぐ（円の形と同じ作り）。
- * w = h = 2r で rc = r のときは `notchPath(r, r, fillet)` の円と同じ形になる。rc = fillet のときは、つなぐ円弧が
+ * 幅 w、高さ h の角丸の四角を囲む凹みの曲線。メニューが開いて広がったときの形。
+ * 四角は、窓の角から左上へ `shift` だけずれた所に置く（`shift` が 0 なら、左辺と上辺に接する）。
+ * 右下の角の半径は r、左下と右上の角の半径は rc。この 2 つの角の円弧と窓の左辺（上辺）を、半径 fillet の円弧でなめらかにつなぐ
+ * （円の形と同じ作り）。
+ * w = h = 2r で rc = r、shift = 0 のときは `notchPath(r, r, fillet)` の円と同じ形になる。rc = fillet のときは、つなぐ円弧が
  * 縦（横）の辺に直接つながる 1/4 円になる（縦横 1:1 の、膨らみのない角）
  */
 export function menuNotchPath(
@@ -52,20 +53,26 @@ export function menuNotchPath(
   r: number,
   rc: number,
   fillet = NOTCH_FILLET,
+  shift = 0,
 ): string {
   r = Math.min(r, w / 2, h / 2);
   rc = Math.min(rc, w / 2, h / 2);
   if (r <= 0 || rc <= 0) return "";
-  // 左辺（上辺）に接する円弧の中心と、四角の角の円弧の中心との距離が rc + fillet になる所を解く
-  const k = 2 * Math.sqrt(rc * fillet);
-  const t = rc / (rc + fillet);
-  const yq = h - rc + k;
-  const xq = w - rc + k;
-  const t1 = [rc + (fillet - rc) * t, h - rc + k * t];
-  const t2 = [w - rc + k * t, rc + (fillet - rc) * t];
+  // 四角の辺。左辺と上辺は窓の外へ shift だけ出る
+  const left = -shift;
+  const top = -shift;
+  const right = w - shift;
+  const bottom = h - shift;
+  const reach = rc + fillet;
+  // 左辺（上辺）に接する半径 fillet の円弧の中心が、四角の角の円弧の中心から rc + fillet だけ離れる所を解く
+  const yq = bottom - rc + Math.sqrt(reach * reach - (fillet - left - rc) ** 2);
+  const xq = right - rc + Math.sqrt(reach * reach - (fillet - top - rc) ** 2);
+  const t = rc / reach;
+  const t1 = [left + rc + (fillet - left - rc) * t, bottom - rc + (yq - bottom + rc) * t];
+  const t2 = [right - rc + (xq - right + rc) * t, top + rc + (fillet - top - rc) * t];
   return (
     `M${-OVERDRAW} ${-OVERDRAW} L${-OVERDRAW} ${f(yq)} L0 ${f(yq)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(t1[0])} ${f(t1[1])} ` +
-    `A${f(rc)} ${f(rc)} 0 0 0 ${f(rc)} ${f(h)} L${f(w - r)} ${f(h)} A${f(r)} ${f(r)} 0 0 0 ${f(w)} ${f(h - r)} L${f(w)} ${f(rc)} ` +
+    `A${f(rc)} ${f(rc)} 0 0 0 ${f(left + rc)} ${f(bottom)} L${f(right - r)} ${f(bottom)} A${f(r)} ${f(r)} 0 0 0 ${f(right)} ${f(bottom - r)} L${f(right)} ${f(top + rc)} ` +
     `A${f(rc)} ${f(rc)} 0 0 0 ${f(t2[0])} ${f(t2[1])} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(xq)} 0 L${f(xq)} ${-OVERDRAW} Z`
   );
 }
