@@ -808,13 +808,16 @@ impl<B: VrBackend> Kernel<B> {
     }
 
     /// 前の段階 `prev` から、距離で次の段階を決める。境目の前後で行き来しないよう、下げる側は閾値を縮める。
-    /// レーザーが指している（操作しようとしている）パネルとツールチップ、はまる所の見本、角の線、最高の精細さを頼まれた
+    /// レーザーが指している（操作しようとしている）パネルとカーソル（長押しのリングの進みを毎フレーム描く）・ツールチップ、はまる所の見本、角の線、最高の精細さを頼まれた
     /// パネル（[`PanelCommand::FullDetail`]）は、距離によらず LOD0。
     fn lod_for(&self, id: PanelId, prev: Option<u8>) -> u8 {
         if self.overlay.pointed(id)
             || self.full_detail.contains(&id)
             || self.panel(id).pointer.is_some_and(|(_, part)| {
-                matches!(part, Pointer::Tooltip | Pointer::Dock | Pointer::Corner)
+                matches!(
+                    part,
+                    Pointer::Cursor | Pointer::Tooltip | Pointer::Dock | Pointer::Corner
+                )
             })
         {
             return 0;
@@ -1846,6 +1849,17 @@ mod tests {
         k.subsystems.backend.frame.controllers.clear();
         k.tick();
         assert_eq!(k.panel_lod(p), 3);
+    }
+
+    /// 長押しのリングはカーソルのパネルに描く。距離で間引くとリングの進みが数フレームに 1 回しか更新されないので、遠くても LOD0。
+    #[test]
+    fn cursor_keeps_full_resolution_when_far_from_the_head() {
+        let (mut k, p) = lod_kernel();
+        k.apply(p, PanelCommand::Pointer(vr::Hand::Right, Pointer::Cursor));
+        k.subsystems.backend.frame.hmd.position = vr::Vec3::Z * 100.0;
+        k.tick();
+        assert_eq!(k.panel_lod(p), 0);
+        assert!(k.panel_frame_due(p));
     }
 
     #[test]
