@@ -26,11 +26,13 @@ export function Header() {
     const el = ref.current;
     if (!loaded || !el || reducedMotion()) return;
     const buttons = [...el.querySelectorAll<HTMLElement>("[data-header-item]")];
-    const notches = [...document.querySelectorAll<SVGElement>("[data-notch]")].map((notch) => ({
-      notch,
-      path: notch.querySelector("path")!,
-      button: Number(notch.dataset.button),
-    }));
+    const notches = [...document.querySelectorAll<SVGElement>('[data-notch="top-left"]')].map(
+      (notch) => ({
+        notch,
+        path: notch.querySelector("path")!,
+        button: Number(notch.dataset.button),
+      }),
+    );
     // 登場が終わったら、動きの前に隠す CSS（styles.css の .motion）を外し、置いた値を戻す
     const ready = () => {
       document.documentElement.dataset.headerReady = "";

@@ -392,7 +392,7 @@
 .motion:not([data-header-ready]) [data-header-item] {
   transform: translate(-100px, -100px) scale(0.2);
 }
-.motion:not([data-header-ready]) [data-notch] {
+.motion:not([data-header-ready]) [data-notch="top-left"] {
   opacity: 0;
 }
 /*

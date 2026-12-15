@@ -1,5 +1,5 @@
 /**
- * 本文のカードの左上の角を、メニューのボタンの形にえぐる。えぐった所は黒い外枠の色で塗り、カードの縁がボタンの周りを
+ * 本文のカードの左上の角（右下の角は、ページの先頭へ戻るボタン。ScrollTop）を、ボタンの形にえぐる。えぐった所は黒い外枠の色で塗り、カードの縁がボタンの周りを
  * 空き（GAP）を空けて囲み、両端はなめらかに左辺と上辺へつながる。
  * 形は、ボタンの円（半径 R = ボタンの半径 + GAP）を左辺と上辺に接する (R, R) に置き、左辺と上辺のそれぞれと、円に外から接する
  * 半径 FILLET の円弧でつなぐ（左辺と上辺の中間を通る対角線について対称）。ボタンはこの円の中心に置く（Header）。
@@ -39,7 +39,23 @@ export function notchPath(center: number, radius: number, fillet: number) {
   );
 }
 
-function Notch({ button, className }: { button: number; className: string }) {
+export type NotchCorner = "top-left" | "bottom-right";
+
+/** 右下の凹みは、左上の形を上下左右に反転して使う（凹みの箱の中心を軸に反転するので、箱を右下の角に置けばよい） */
+const CORNER_CLASS: Record<NotchCorner, string> = {
+  "top-left": "top-0 left-0",
+  "bottom-right": "right-0 bottom-0 -scale-100",
+};
+
+function Notch({
+  button,
+  corner,
+  className,
+}: {
+  button: number;
+  corner: NotchCorner;
+  className: string;
+}) {
   const r = button / 2 + NOTCH_GAP;
   const path = notchPath(r, r, NOTCH_FILLET);
   const size = 100;
@@ -49,21 +65,22 @@ function Notch({ button, className }: { button: number; className: string }) {
       width={size}
       height={size}
       viewBox={`0 0 ${size} ${size}`}
-      data-notch
+      data-notch={corner}
       data-button={button}
-      className={`absolute top-0 left-0 overflow-visible fill-outer ${className}`}
+      className={`absolute overflow-visible fill-outer ${CORNER_CLASS[corner]} ${className}`}
+      // 右下の凹みは、ボタンが出るまで見せない（ScrollTop）
+      style={corner === "bottom-right" ? { opacity: 0 } : undefined}
     >
       <path d={path} data-final={path} />
     </svg>
   );
 }
 
-/** 本文の窓（帯の内側）の左上に置く。親は位置の基準にする */
-export function CornerNotch() {
+export function CornerNotch({ corner = "top-left" }: { corner?: NotchCorner }) {
   return (
     <>
-      <Notch button={NOTCH_SMALL} className="md:hidden" />
-      <Notch button={NOTCH_LARGE} className="max-md:hidden" />
+      <Notch button={NOTCH_SMALL} corner={corner} className="md:hidden" />
+      <Notch button={NOTCH_LARGE} corner={corner} className="max-md:hidden" />
     </>
   );
 }

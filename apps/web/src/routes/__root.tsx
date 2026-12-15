@@ -79,6 +79,7 @@ function Shell({ children }: { children: ReactNode }) {
               className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter) z-(--layer-frame) rounded-(--frame-radius) shadow-[0_0_0_100vmax_var(--outer)]"
             >
               <CornerNotch />
+              <CornerNotch corner="bottom-right" />
             </div>
           </div>
         </LoadingProvider>
