@@ -178,7 +178,7 @@ export function menuMotion(popup: HTMLElement) {
       // 中心は大きさより先に着く。閉じるときは、行き過ぎでボタンの位置より左上へずれて戻る
       travel: open ? { to, ease: "outCubic", duration: TRAVEL_MS } : { to, ease: closeSpring(0.4) },
       // 開くときは、凹みは本来の角の形へ滑らかに戻る。閉じるときは、面がボタンの円に近づいてから、凹みが角から戻る
-      ...(open && healFrom && { heal: { to: 1, duration: HEAL_MS, ease: "outCirc" } }),
+      ...(open && healFrom && { heal: { to: 1, duration: HEAL_MS, ease: "inOutCirc" } }),
       push: open
         ? 1
         : [
