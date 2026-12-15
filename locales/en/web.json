@@ -20,9 +20,8 @@
     "theme": "Toggle theme",
     "language": "Change language",
     "open_menu": "Open menu",
-    "close_menu": "Close menu",
     "top": "Back to top",
-    "home": "nyaw home"
+    "home": "Home"
   },
   "landing": {
     "heading": "Building the \"new standard\".",

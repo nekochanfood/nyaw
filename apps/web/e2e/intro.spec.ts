@@ -55,7 +55,8 @@ test("別のページからランディングページへ移ったときは、�
   await page.goto("/en/docs", { waitUntil: "domcontentloaded" });
   await page.locator("html[data-hydrated][data-header-ready]").waitFor({ state: "attached" });
   const root = page.locator("html");
-  await page.getByRole("banner").getByRole("link", { name: "nyaw home" }).click();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/en\/?$/);
   // 再生の始めから、地の色はブランドの色で、塗り替えは進めない
   await expect(root).toHaveAttribute("data-brand-in", "");
