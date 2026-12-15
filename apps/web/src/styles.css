@@ -43,8 +43,13 @@
   */
   --card: light-dark(oklch(0.9551 0 0), oklch(0.285 0 0));
   /*
-    ページを囲む帯（外枠）。ヘッダー、フッター、狭い画面のメニューの面もこの色にする。ライトは白、ダークは
-    アプリの background
+    ページを囲む外枠と、フッター、メニューの面。テーマにかかわらず黒で固定する。この上に文字を置く所は、
+    color-scheme: dark で置く（フッターとメニュー）
+  */
+  --outer: #000000;
+  /*
+    標準のページの地（本文のカードの色）。ブランドのページは、本文のカードを --card（ブランドの色）にする。
+    ライトは白、ダークはアプリの background
   */
   --frame: light-dark(oklch(1 0 0), oklch(0.1776 0 0));
   /* 本文の文字。塗りのボタンの面にも使う */
@@ -77,8 +82,8 @@
   /* 帯の上の控えめな文字（フッター）、帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧） */
   --frame-text-low: var(--neutral-text-low);
   --frame-line: var(--neutral-border-subtle);
-  /* ランディングページのイントロの地の、はじめの色（外枠と同じ）とブランドの色（塗り替えに使う） */
-  --std-card: var(--frame);
+  /* ランディングページのイントロの地の、はじめの色（外枠と同じ黒）とブランドの色（塗り替えに使う） */
+  --std-card: var(--outer);
 }
 
 /* 本番ビルドで light-dark() が変数に展開されても、各要素の配色で解決する */
@@ -161,6 +166,7 @@
   --color-*: initial;
   --color-card: var(--card);
   --color-frame: var(--frame);
+  --color-outer: var(--outer);
   --color-frame-line: var(--frame-line);
   --color-neutral-text: var(--neutral-text);
   --color-neutral-text-low: var(--neutral-text-low);
@@ -314,7 +320,7 @@
   }
 
   html {
-    background: var(--frame);
+    background: var(--outer);
     -webkit-tap-highlight-color: transparent;
     text-size-adjust: 100%;
     -webkit-font-smoothing: antialiased;
@@ -375,11 +381,13 @@
 
 /*
   動く要素は、動きが始まるまで隠しておく（src/motion/stage.ts の motionScript が付ける .motion の間だけ）。
-  ページ全体と、ヘッダーの項目。動きは anime.js が不透明度を 1 にして終える
+  ページ全体は不透明度、ヘッダーのボタンと左上の角の凹みは大きさを 0 にしておく。動きは anime.js が元に戻して終える
 */
-.motion [data-page],
-.motion:not([data-header-ready]) [data-header-item] {
+.motion [data-page] {
   opacity: 0;
+}
+.motion:not([data-header-ready]) :is([data-header-item], [data-notch]) {
+  transform: scale(0);
 }
 /*
   ランディングページのボタンと、その後ろのグラデーション。About ページの下の見出しとボタン。出るたびに動くので、ヘッダーの
@@ -398,18 +406,6 @@
   opacity: 0;
   /* 帯の色から透明へ。直線で変えると両端に境目が見えるので、不透明度を緩急のカーブ（ease-in-out の正弦）に沿って変える */
   background: linear-gradient(to bottom, var(--fade-stops));
-}
-
-/*
-  本文の箱が地を持たないページは、ページ全体の地（帯と同じ色）がそのまま見えるので、帯の左右と下の辺は見えない。About ページの画面の端まで広げた
-  特徴のカルーセルを左右の帯が隠さないよう、帯は上辺（ヘッダーの下）だけにする。角は丸めない。上辺は、
-  スクロールで上へ抜ける本文をヘッダーの後ろで隠す
-*/
-:root:has([data-card][data-flat]) [data-frame-band] {
-  width: auto;
-  margin-inline: 0;
-  bottom: -100vmax;
-  border-radius: 0;
 }
 
 /*

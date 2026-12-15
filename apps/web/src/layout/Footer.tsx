@@ -88,7 +88,7 @@ export function Footer() {
   const locale = useLocale();
   return (
     // 帯の色の上に置くので、控えめな文字は帯向けの色にする
-    <footer className="w-full py-(--content-pad-x) [--neutral-text-low:var(--frame-text-low)] md:frame-x">
+    <footer className="w-full py-(--content-pad-x) text-neutral-text [color-scheme:dark] [--neutral-text-low:var(--frame-text-low)] md:frame-x">
       <div className={cx(containerClass, "flex flex-col gap-12")}>
         <div className="flex justify-between gap-10">
           <div className="flex flex-wrap gap-x-12 gap-y-8">

@@ -38,7 +38,10 @@ function Notch({ button, className }: { button: number; className: string }) {
       width={size}
       height={size}
       viewBox={`0 0 ${size} ${size}`}
-      className={`absolute top-0 left-0 overflow-visible fill-frame ${className}`}
+      data-notch
+      // ボタンの中心（円の中心）を軸に、ボタンの大きさに連動して広がる（Header）
+      style={{ transformOrigin: `${button / 2 + GAP}px ${button / 2 + GAP}px` }}
+      className={`absolute top-0 left-0 overflow-visible fill-outer ${className}`}
     >
       <path d={path} />
     </svg>

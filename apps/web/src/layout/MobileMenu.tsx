@@ -100,7 +100,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
         aria-label={t("open_menu")}
-        className={buttonClass({ variant: "card", size: "iconXl" })}
+        className={buttonClass({ variant: "fixed", size: "iconXl" })}
       >
         <List weight="bold" className="size-5 md:size-6" />
       </Dialog.Trigger>
@@ -109,13 +109,13 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
           ref={ref}
           // タップやクリックで開いたときに、最初のリンクにフォーカスの枠を出さない。キーボードのときだけ中へ移す
           initialFocus={(type) => type === "keyboard"}
-          className="frame-x fixed inset-x-0 top-(--frame-top) bottom-0 z-(--layer-menu) flex flex-col gap-2 overflow-y-auto bg-frame px-5 pt-24 pb-8 outline-none"
+          className="frame-x fixed inset-x-0 top-(--frame-top) bottom-0 z-(--layer-menu) flex flex-col gap-2 overflow-y-auto bg-outer text-neutral-text [color-scheme:dark] px-5 pt-24 pb-8 outline-none"
         >
           {/* ボタンは面の下になるので、同じ位置に同じボタンを置く。閉じ始めたらすぐ、ハンバーガーに替えて回す */}
           <Dialog.Close
             aria-label={open ? t("close_menu") : t("open_menu")}
             className={buttonClass({
-              variant: "card",
+              variant: "fixed",
               size: "iconXl",
               className:
                 "absolute top-[calc(var(--notch-center)-var(--notch-button)/2)] left-[calc(var(--notch-center)-var(--notch-button)/2)]",

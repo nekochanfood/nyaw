@@ -327,7 +327,7 @@ export function Highlights() {
     <section
       aria-labelledby="highlights"
       aria-roledescription="carousel"
-      className="ml-[calc(50%-50vw)] w-screen overflow-x-clip px-[calc(50vw-50%)]"
+      className="-mx-(--corner-margin-x) overflow-x-clip px-(--corner-margin-x)"
     >
       <div className="flex items-end justify-between gap-6">
         <h2 id="highlights" className={sectionHeadingClass}>
@@ -339,14 +339,14 @@ export function Highlights() {
       </div>
       <div className="relative mt-10 md:mt-14">
         {/*
-          並びは列の幅で止め、はみ出した分は画面の左右の端まで見せる。押せる所も端まで広がる。列は画面の中央にあるので、
-          列の幅（%）と画面の幅（vw）の差の半分だけ左右に広げる。スライドは押せるが、ボタンの波紋は出さない。絵は飾りで、
+          並びは列の幅で止め、はみ出した分は画面の左右の端まで見せる。押せる所も端まで広がる。列の左右の余白（--corner-margin-x）の分だけ
+          左右に広げ、本文のカードの端まで届かせる。スライドは押せるが、ボタンの波紋は出さない。絵は飾りで、
           中身は下の説明が読み上げるので、並びは読み上げない
         */}
         <div
           aria-hidden
           data-no-ripple
-          className="highlights-fade ml-[calc(50%-50vw)] w-screen overflow-hidden px-[calc(50vw-50%)]"
+          className="highlights-fade -mx-(--corner-margin-x) overflow-hidden px-(--corner-margin-x)"
         >
           <div ref={viewport}>
             <ul className={`flex touch-pan-y ${gapOffset}`}>

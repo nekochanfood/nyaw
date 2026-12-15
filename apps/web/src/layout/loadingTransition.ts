@@ -92,7 +92,7 @@ export function shapeTo(screen: HTMLElement, card: Element, k: number) {
         width: `${radius}px`,
         height: `${radius}px`,
         transformOrigin: origin,
-        background: `radial-gradient(circle at ${center}, transparent ${radius - 0.5}px, var(--frame) ${radius}px)`,
+        background: `radial-gradient(circle at ${center}, transparent ${radius - 0.5}px, var(--outer) ${radius}px)`,
       });
       screen.append(corner);
     }

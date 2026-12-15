@@ -32,6 +32,8 @@ export const BUTTON_VARIANTS = {
    * 少し混ぜる
    */
   card: `bg-card hover:bg-[color-mix(in_oklab,var(--card),var(--neutral-text)_8%)] ${FADE}`,
+  /** 黒い外枠の上に置く、テーマに左右されない黒に近いボタン（メニューのボタン。外枠の黒より少し明るくして、輪郭を見せる）。白いアイコンで、ホバーで少し明るくする */
+  fixed: `bg-[#1f1f1f] text-[#ffffff] hover:bg-[#333333] ${FADE}`,
   /** 文字だけのリンク。ホバーで本文色になる */
   text: `${quietTextClass} ${FADE}`,
 } as const;

@@ -1,4 +1,4 @@
-import { animate, stagger } from "animejs";
+import { animate } from "animejs";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -14,18 +14,29 @@ export function Header() {
   const loaded = useLoadingDone();
   const [menuOpen, setMenuOpen] = useState(false);
 
-  // 読み込み画面が消えたら、ページのフェードイン（PageTransition）に少し遅れて、ボタンが上から降りてくる
+  // 読み込み画面が消えたら、ページのフェードイン（PageTransition）に少し遅れて、ボタンが中心から大きくなって現れる
+  // （少し行き過ぎて弾む）。左上の角の凹み（CornerNotch）は、ボタンの中心を軸に、ボタンの大きさに連動して広がる
+  // （弾まず、元の大きさで止まる）
   useLayoutEffect(() => {
     const el = ref.current;
     if (!loaded || !el || reducedMotion()) return;
-    // 登場が終わったら、ボタンを隠す CSS（styles.css の .motion）を外す
-    const ready = () => (document.documentElement.dataset.headerReady = "");
-    const anim = animate(el.querySelectorAll("[data-header-item]"), {
-      opacity: [0, 1],
-      y: [-32, 0],
-      duration: 800,
-      delay: stagger(50, { start: 300 }),
-      ease: "out(3)",
+    const buttons = [...el.querySelectorAll<HTMLElement>("[data-header-item]")];
+    const notches = [...document.querySelectorAll<SVGElement>("[data-notch]")];
+    // 登場が終わったら、動きの前に隠す CSS（styles.css の .motion）を外し、置いた大きさを戻す
+    const ready = () => {
+      document.documentElement.dataset.headerReady = "";
+      for (const target of [...buttons, ...notches]) target.style.transform = "";
+    };
+    const size = { scale: 0 };
+    const anim = animate(size, {
+      scale: 1,
+      duration: 700,
+      delay: 300,
+      ease: "outBack(1.4)",
+      onUpdate: () => {
+        for (const button of buttons) button.style.transform = `scale(${size.scale})`;
+        for (const notch of notches) notch.style.transform = `scale(${Math.min(size.scale, 1)})`;
+      },
       onComplete: ready,
     });
     return () => {
