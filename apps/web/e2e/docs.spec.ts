@@ -825,12 +825,20 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   for (const first of [title, tocTitle]) {
     expect(Math.abs(first!.y - card!.y - 40)).toBeLessThanOrEqual(2);
   }
-  // 左の目次の 1 行目は、左右の余白と同じ高さから始まる
-  expect(Math.abs(sidebarText!.y - card!.y - 32)).toBeLessThanOrEqual(2);
+  // 左の目次の 1 行目は、左右の余白と同じ高さから、角の凹みの深さだけ下がって始まる
+  const notch = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.height = "var(--notch-depth)";
+    document.body.append(probe);
+    const depth = probe.getBoundingClientRect().height;
+    probe.remove();
+    return depth;
+  });
+  expect(Math.abs(sidebarText!.y - card!.y - 32 - notch)).toBeLessThanOrEqual(2);
   // 見出しの一覧が本文の上の帯になる幅では、帯の下を 2.5rem 空ける
   await page.setViewportSize({ width: 1024, height: 800 });
   for (const [selector, top] of [
-    ["#docs-sidebar .fd-page-tree-item-name", 32],
+    ["#docs-sidebar .fd-page-tree-item-name", 32 + notch],
     ["#nd-page [data-docs-title]", 56 + 40],
   ] as const) {
     await expect
