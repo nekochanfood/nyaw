@@ -110,7 +110,12 @@ export function useCityIntro() {
     const media = matchMedia("(prefers-reduced-motion: reduce)");
     const scope = createScope({ root: el });
     const stop = () => scope.revert();
-    media.addEventListener("change", stop);
+    let rebuild = () => {};
+    const onChange = () => {
+      stop();
+      rebuild();
+    };
+    media.addEventListener("change", onChange);
     if (!reducedMotion()) {
       const buildings = Array.from(el.querySelectorAll("[data-building]")).sort(
         (a, b) => Number(a.getAttribute("data-building")) - Number(b.getAttribute("data-building")),
@@ -136,22 +141,133 @@ export function useCityIntro() {
           rise.play();
           content.play();
         });
-        // 同じ並びを 2 周分描き、1 周進んだところで先頭に戻す。
-        const scroll = (target: Element, duration: number) =>
-          animate(target, {
-            x: ["0%", "-50%"],
-            ease: "linear",
-            loop: true,
-            duration,
-            frameRate: 30,
-          });
-        el.querySelectorAll(".streets").forEach((layer, i) => scroll(layer, i ? 84000 : 155000));
-        scroll(el.querySelector(".clouds")!, 225000);
-        scroll(el.querySelector(".stars")!, 470000);
       });
     }
+    // 同じ並びを 2 周分描き、1 周進んだところで先頭に戻す。動きを減らす設定では自動では流さず、操作のときだけ動かす。
+    // 横のスワイプ・ドラッグ・横スクロールは、この流れの時刻を進め戻しして動かす（折り返しは流れが受け持つので、並びの外は見えない）。
+    // 上（空）と下（街）は別々に動かす。つかんだ場所が街より上なら空、街の中なら街。
+    type Scroll = { anim: ReturnType<typeof animate>; duration: number; speed: number };
+    const scrolls: Scroll[] = [];
+    // 動きを減らす設定では流さず、操作でも動かさない（作ると transform が残り、静止した街の描画が変わる）。
+    const build = () => {
+      scrolls.length = 0;
+      if (reducedMotion()) return;
+      scope.add(() => {
+        const scroll = (target: Element, duration: number, speed: number) =>
+          scrolls.push({
+            anim: animate(target, {
+              x: ["0%", "-50%"],
+              ease: "linear",
+              loop: true,
+              duration,
+              frameRate: 30,
+            }),
+            duration,
+            speed,
+          });
+        const streets = el.querySelectorAll(".streets");
+        scroll(streets[0], 155000, 0.6);
+        scroll(streets[1], 84000, 1);
+        scroll(el.querySelector(".clouds")!, 225000, 0.4);
+        scroll(el.querySelector(".stars")!, 470000, 0.2);
+      });
+    };
+    build();
+    rebuild = build; // 通常設定に戻ったときも操作できるよう作り直す
+    type Group = Scroll[];
+    const city = el.querySelector(".city")!;
+    const inTown = (y: number) => y >= city.getBoundingClientRect().top;
+    // 作り直しのあとでも使えるよう、つかんだ時点では街か空かだけを覚え、動かすときに取り出す。
+    const groupOf = (town: boolean) => (town ? scrolls.slice(0, 2) : scrolls.slice(2));
+    const pan = (group: Group, dx: number) => {
+      if (reducedMotion()) return;
+      for (const { anim, duration, speed } of group) {
+        const target = anim.targets[0] as HTMLElement;
+        const period = target.offsetWidth / 2;
+        if (!period) continue;
+        const next = anim.currentTime - (dx * speed * duration) / period;
+        anim.currentTime = next < 0 ? next + duration * Math.ceil(-next / duration) : next;
+      }
+    };
+    let drag: {
+      id: number;
+      x: number;
+      t: number;
+      v: number;
+      moved: boolean;
+      town: boolean;
+    } | null = null;
+    // 放したあとは、放す直前の速さ（px/ms）から指数で減速して止まる。
+    let glide = 0;
+    const startGlide = (group: Group, v: number) => {
+      let last = performance.now();
+      const tick = (now: number) => {
+        if (reducedMotion()) return void (glide = 0);
+        const dt = Math.min(now - last, 50);
+        last = now;
+        pan(group, v * dt);
+        v *= Math.exp(-dt / 325);
+        glide = Math.abs(v) > 0.02 ? requestAnimationFrame(tick) : 0;
+      };
+      glide = requestAnimationFrame(tick);
+    };
+    const down = (e: PointerEvent) => {
+      if ((e.target as Element).closest("a,button,input,select,summary,[role=menuitem]")) return;
+      cancelAnimationFrame(glide);
+      drag = {
+        id: e.pointerId,
+        x: e.clientX,
+        t: e.timeStamp,
+        v: 0,
+        moved: false,
+        town: inTown(e.clientY),
+      };
+    };
+    const up = () => {
+      if (
+        drag?.moved &&
+        !reducedMotion() &&
+        performance.now() - drag.t < 100 &&
+        Math.abs(drag.v) > 0.05
+      ) {
+        startGlide(groupOf(drag.town), drag.v);
+      }
+      drag = null;
+      el.style.userSelect = "";
+    };
+    const move = (e: PointerEvent) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      // 離したボタンを見逃したとき（ウィンドウの外で離したなど）は、ドラッグを終える。
+      if (e.pointerType === "mouse" && !e.buttons) return up();
+      if (!drag.moved) {
+        if (Math.abs(e.clientX - drag.x) < 6) return;
+        drag.moved = true;
+        el.setPointerCapture(e.pointerId);
+        el.style.userSelect = "none";
+      }
+      const dx = e.clientX - drag.x;
+      pan(groupOf(drag.town), dx);
+      // 直近の速さに寄せて測る（止まってから放したときは慣性を付けない）
+      drag.v = 0.6 * (dx / Math.max(1, e.timeStamp - drag.t)) + 0.4 * drag.v;
+      drag.x = e.clientX;
+      drag.t = e.timeStamp;
+    };
+    const wheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) pan(groupOf(inTown(e.clientY)), -e.deltaX);
+    };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    el.addEventListener("wheel", wheel, { passive: true });
     return () => {
-      media.removeEventListener("change", stop);
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      el.removeEventListener("wheel", wheel);
+      cancelAnimationFrame(glide);
+      media.removeEventListener("change", onChange);
       stop();
     };
   }, []);
