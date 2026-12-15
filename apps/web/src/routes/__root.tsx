@@ -58,7 +58,8 @@ function Shell({ children }: { children: ReactNode }) {
         {/* Base UI のポップアップを前面に出すため、ページの重なり順を分ける */}
         <LoadingScreen />
         <LoadingProvider>
-          <div className="isolate">
+          {/* 横のはみ出しは画面の幅で切る（角のボタンの登場前の姿が右へはみ出すと、狭い画面で横にスクロールできてしまい、画面に固定した外枠の右が画面の外へ出る）。切るだけで、スクロールの箱は作らない */}
+          <div className="isolate overflow-x-clip">
             {children}
             {/*
               画面の四辺を帯で覆い、内側の角を丸める。スクロールしても動かない。角のボタン（CornerSlot）は、ページと同じ重なりの中で、これより前に出す。

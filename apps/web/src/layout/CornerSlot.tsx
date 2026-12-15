@@ -28,9 +28,9 @@ export const STRETCH_SLOT = {
  */
 const BOX: Record<NotchCorner, string> = {
   "top-left": "fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter)",
-  // 横だけ切る。角の外へ離れた登場前の姿（cornerMotion の SHIFT）が右へはみ出すと、狭い画面で横のスクロールができる幅になり、
-  // 画面に固定した外枠の右が画面の外へ出て角丸が見えなくなる
-  "bottom-right": "sticky bottom-(--frame-gutter) h-0 overflow-x-clip",
+  // 角の外へ離れた登場前の姿（cornerMotion の SHIFT）は、この箱の外（外枠の上）へも出る。横のはみ出しは、ページ全体を囲む箱
+  // （__root の isolate）が画面の幅で切る。ここで切ると、箱（本文の幅）の端でボタンが見切れる
+  "bottom-right": "sticky bottom-(--frame-gutter) h-0",
 };
 
 type Props = Omit<ComponentProps<"div">, "ref"> & {
