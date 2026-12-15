@@ -7,11 +7,6 @@
 /* ブランドのカードの背景の丸 */
 @import "./bubbles/bubbles.css";
 
-/* ライトだけをサポートする */
-:root {
-  color-scheme: light;
-}
-
 /*
   色は、アプリのデザイントークン（apps/nyaw/crates/design/tokens.json）のライトを標準にする。
   ブランドのテーマ（Catppuccin Latte）はオプトインで、`data-brand` を付けた要素の中にだけ
@@ -66,6 +61,87 @@
   --frame-line: var(--neutral-border-subtle);
   /* ランディングページのイントロの地の、はじめの色（外枠と同じ黒）とブランドの色（塗り替えに使う） */
   --std-card: var(--outer);
+  /* ライトだけをサポートする */
+  color-scheme: light;
+  /* ブランドのカードの色 */
+  --brand-card: #eff1f5;
+
+  /*
+    スーパーエリプスは同じ半径だと通常の角丸より角が立って見えるので、対応するブラウザでだけ半径を広げる。
+    トークンの角丸（rounded-sm〜xl）はこの倍率を掛けた値になる。
+  */
+  --corner-scale: 1;
+
+  /*
+    ページ全体を囲む帯（外枠）。四辺とも --frame-gutter の太さにする。左上の角だけ、メニューのボタンの形にえぐる（CornerNotch）。
+  */
+  --frame-gutter: 8px;
+  --frame-top: var(--frame-gutter);
+  /* 本文の左右の余白（containerClass）。sm 以上で広げる */
+  --content-pad-x: 1.25rem;
+  /* 帯の内側の高さ。ツールバーの出し入れで変わらない svh で測る */
+  --frame-height: calc(100svh - var(--frame-top) - var(--frame-gutter));
+  /*
+    帯の内側の幅は、高さから 3:2 を作ったときの幅（帯の内側の高さの 1.5 倍。frame-x）までにする。画面の幅が足りない
+    （高さはよくても、横幅が足りない）ときは、3:2 を解いて画面の幅いっぱいにする。足りるかは、画面の幅だけで見る
+    （大きな画面でも、幅を上限では切らない）。--frame-room は、足りた分（負なら足りない）
+  */
+  --frame-room: calc(100vw - 2 * var(--frame-gutter) - var(--frame-height) * 1.5);
+  /*
+    カードの角に置くボタンの余白。下は本文の余白（--content-pad-x）の 1.5 倍。右は、3:2 になる（--frame-room が 0 以上）ときは
+    下のさらに 1.5 倍にして、横と縦を 3:2 にする。解いたときは、下と同じにする。符号で切り替えるために、差を大きく掛けて
+    1 倍から 1.5 倍の間に収める
+  */
+  --corner-margin-y: calc(var(--content-pad-x) * 1.5);
+  --corner-margin-x: clamp(
+    var(--corner-margin-y),
+    calc(var(--corner-margin-y) + 1000 * var(--frame-room)),
+    calc(var(--corner-margin-y) * 1.5)
+  );
+  /*
+    帯の内側の角丸（通常の角丸。corner-shape: round）。メニューの面（ボタンの半径 = --notch-button の半分の角丸）を、帯の内側から
+    --notch-center の余白だけ内側に置くので、その外側の同心の半径（ボタンの半径 + 余白）にして、メニューと本文の角をそろえる
+  */
+  --frame-radius-base: var(--notch-center);
+  /* 左上の角に置くメニューのボタンの大きさ（ui/variants の iconXl）と、角からその中心までの距離（CornerNotch） */
+  --notch-button: 3rem;
+  /* 角の凹みがカードの左辺と上辺に沿って届く長さ（CornerNotch）。この範囲には本文の部品を置かない */
+  --notch-depth: 4.5rem;
+  --notch-center: calc(var(--notch-button) / 2 + 8px);
+  --frame-radius: var(--frame-radius-base);
+  /* ページ内リンクの飛び先がヘッダーに隠れないようにする（lenis もこの値を読む） */
+  scroll-padding-top: var(--frame-top);
+
+  /*
+    重なり順。ページ（__root の isolate の中）では、本文 < 帯 < ヘッダー < 最前面（スキップリンク）。ページの外（body の直下）に出すものは、ページの上に
+    狭い画面のメニュー < ポップアップ < 遷移の進み具合の線の順で重ねる。読み込み画面は CSS を読む前から描くので、自分で最前面に置く
+  */
+  --layer-frame: 3;
+  --layer-header: 4;
+  --layer-top: 5;
+  --layer-menu: 1;
+  --layer-popup: 2;
+  --layer-progress: 3;
+
+  /*
+    ページの地（帯の色）から透明へ溶かすグラデーションの色の並び。直線で変えると両端に境目が見えるので、不透明度を
+    緩急のカーブ（ease-in-out の正弦）に沿って変える。向きは使う側が決める（.scroll-fade、ドキュメントの本文の上下端）
+  */
+  --fade-stops:
+    var(--frame) 0%, color-mix(in oklab, var(--frame) 98.7%, transparent) 6.67%,
+    color-mix(in oklab, var(--frame) 95.1%, transparent) 13.33%,
+    color-mix(in oklab, var(--frame) 89.6%, transparent) 20%,
+    color-mix(in oklab, var(--frame) 82.5%, transparent) 26.67%,
+    color-mix(in oklab, var(--frame) 74.1%, transparent) 33.33%,
+    color-mix(in oklab, var(--frame) 64.8%, transparent) 40%,
+    color-mix(in oklab, var(--frame) 55%, transparent) 46.67%,
+    color-mix(in oklab, var(--frame) 45%, transparent) 53.33%,
+    color-mix(in oklab, var(--frame) 35.2%, transparent) 60%,
+    color-mix(in oklab, var(--frame) 25.9%, transparent) 66.67%,
+    color-mix(in oklab, var(--frame) 17.5%, transparent) 73.33%,
+    color-mix(in oklab, var(--frame) 10.4%, transparent) 80%,
+    color-mix(in oklab, var(--frame) 4.9%, transparent) 86.67%,
+    color-mix(in oklab, var(--frame) 1.3%, transparent) 93.33%, transparent 100%;
 }
 
 /*
@@ -87,9 +163,6 @@
 }
 
 /* ブランドのカードの色 */
-:root {
-  --brand-card: #eff1f5;
-}
 
 /*
   ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる（ランディングとダウンロードの本文のカードなど）。
@@ -210,85 +283,6 @@
   --color-fd-diff-add-symbol: var(--success);
   --color-fd-diff-remove: color-mix(in oklab, var(--danger) 15%, transparent);
   --color-fd-diff-remove-symbol: var(--danger);
-}
-
-:root {
-  /*
-    スーパーエリプスは同じ半径だと通常の角丸より角が立って見えるので、対応するブラウザでだけ半径を広げる。
-    トークンの角丸（rounded-sm〜xl）はこの倍率を掛けた値になる。
-  */
-  --corner-scale: 1;
-
-  /*
-    ページ全体を囲む帯（外枠）。四辺とも --frame-gutter の太さにする。左上の角だけ、メニューのボタンの形にえぐる（CornerNotch）。
-  */
-  --frame-gutter: 8px;
-  --frame-top: var(--frame-gutter);
-  /* 本文の左右の余白（containerClass）。sm 以上で広げる */
-  --content-pad-x: 1.25rem;
-  /* 帯の内側の高さ。ツールバーの出し入れで変わらない svh で測る */
-  --frame-height: calc(100svh - var(--frame-top) - var(--frame-gutter));
-  /*
-    帯の内側の幅は、高さから 3:2 を作ったときの幅（帯の内側の高さの 1.5 倍。frame-x）までにする。画面の幅が足りない
-    （高さはよくても、横幅が足りない）ときは、3:2 を解いて画面の幅いっぱいにする。足りるかは、画面の幅だけで見る
-    （大きな画面でも、幅を上限では切らない）。--frame-room は、足りた分（負なら足りない）
-  */
-  --frame-room: calc(100vw - 2 * var(--frame-gutter) - var(--frame-height) * 1.5);
-  /*
-    カードの角に置くボタンの余白。下は本文の余白（--content-pad-x）の 1.5 倍。右は、3:2 になる（--frame-room が 0 以上）ときは
-    下のさらに 1.5 倍にして、横と縦を 3:2 にする。解いたときは、下と同じにする。符号で切り替えるために、差を大きく掛けて
-    1 倍から 1.5 倍の間に収める
-  */
-  --corner-margin-y: calc(var(--content-pad-x) * 1.5);
-  --corner-margin-x: clamp(
-    var(--corner-margin-y),
-    calc(var(--corner-margin-y) + 1000 * var(--frame-room)),
-    calc(var(--corner-margin-y) * 1.5)
-  );
-  /*
-    帯の内側の角丸（通常の角丸。corner-shape: round）。メニューの面（ボタンの半径 = --notch-button の半分の角丸）を、帯の内側から
-    --notch-center の余白だけ内側に置くので、その外側の同心の半径（ボタンの半径 + 余白）にして、メニューと本文の角をそろえる
-  */
-  --frame-radius-base: var(--notch-center);
-  /* 左上の角に置くメニューのボタンの大きさ（ui/variants の iconXl）と、角からその中心までの距離（CornerNotch） */
-  --notch-button: 3rem;
-  /* 角の凹みがカードの左辺と上辺に沿って届く長さ（CornerNotch）。この範囲には本文の部品を置かない */
-  --notch-depth: 4.5rem;
-  --notch-center: calc(var(--notch-button) / 2 + 8px);
-  --frame-radius: var(--frame-radius-base);
-  /* ページ内リンクの飛び先がヘッダーに隠れないようにする（lenis もこの値を読む） */
-  scroll-padding-top: var(--frame-top);
-
-  /*
-    重なり順。ページ（__root の isolate の中）では、本文 < 帯 < ヘッダー < 最前面（スキップリンク）。ページの外（body の直下）に出すものは、ページの上に
-    狭い画面のメニュー < ポップアップ < 遷移の進み具合の線の順で重ねる。読み込み画面は CSS を読む前から描くので、自分で最前面に置く
-  */
-  --layer-frame: 3;
-  --layer-header: 4;
-  --layer-top: 5;
-  --layer-menu: 1;
-  --layer-popup: 2;
-  --layer-progress: 3;
-
-  /*
-    ページの地（帯の色）から透明へ溶かすグラデーションの色の並び。直線で変えると両端に境目が見えるので、不透明度を
-    緩急のカーブ（ease-in-out の正弦）に沿って変える。向きは使う側が決める（.scroll-fade、ドキュメントの本文の上下端）
-  */
-  --fade-stops:
-    var(--frame) 0%, color-mix(in oklab, var(--frame) 98.7%, transparent) 6.67%,
-    color-mix(in oklab, var(--frame) 95.1%, transparent) 13.33%,
-    color-mix(in oklab, var(--frame) 89.6%, transparent) 20%,
-    color-mix(in oklab, var(--frame) 82.5%, transparent) 26.67%,
-    color-mix(in oklab, var(--frame) 74.1%, transparent) 33.33%,
-    color-mix(in oklab, var(--frame) 64.8%, transparent) 40%,
-    color-mix(in oklab, var(--frame) 55%, transparent) 46.67%,
-    color-mix(in oklab, var(--frame) 45%, transparent) 53.33%,
-    color-mix(in oklab, var(--frame) 35.2%, transparent) 60%,
-    color-mix(in oklab, var(--frame) 25.9%, transparent) 66.67%,
-    color-mix(in oklab, var(--frame) 17.5%, transparent) 73.33%,
-    color-mix(in oklab, var(--frame) 10.4%, transparent) 80%,
-    color-mix(in oklab, var(--frame) 4.9%, transparent) 86.67%,
-    color-mix(in oklab, var(--frame) 1.3%, transparent) 93.33%, transparent 100%;
 }
 
 @media (min-width: 48rem) {

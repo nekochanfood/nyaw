@@ -147,39 +147,33 @@ export function menuMotion(popup: HTMLElement) {
     }
   };
 
-  const set = (open: boolean) => {
-    anim?.cancel();
-    itemAnim?.cancel();
-    iconAnim?.cancel();
-    veilAnim?.cancel();
-    const to = open ? 1 : 0;
-    panel.style.overflowY = "hidden";
-    const done = () => {
-      draw();
-      if (open) panel.style.overflowY = "auto";
-    };
-    if (reducedMotion()) {
-      state.w = state.h = state.travel = to;
-      state.push = 1;
-      state.heal = to;
-      for (const item of items) item.style.opacity = String(to);
-      icon.style.opacity = String(1 - to);
-      veil.style.opacity = String(to);
-      return done();
-    }
-    // 閉じるときは、凹みを押し込まれていない形から始める
-    if (open) {
-      // ボタンの凹み（今の形）の曲線をたどって、本来の形へ戻し始める
-      const full = radius + NOTCH_GAP;
-      const r = full * state.push;
-      healFrom = sampleCurve(notchCurve(r, r, NOTCH_FILLET * state.push));
-      if (!healFrom) state.heal = 1;
-    } else {
+  /** 動きを減らす設定では、動かさずに最後の姿にする */
+  const jump = (to: number) => {
+    state.w = state.h = state.travel = to;
+    state.push = 1;
+    state.heal = to;
+    for (const item of items) item.style.opacity = String(to);
+    icon.style.opacity = String(1 - to);
+    veil.style.opacity = String(to);
+  };
+
+  /** 凹みの戻しの始まりを決める。開くときは、ボタンの凹み（今の形）の曲線をたどって本来の形へ戻し始める。閉じるときは、押し込まれていない形から始める */
+  const prepareNotch = (open: boolean) => {
+    if (!open) {
       state.push = 0;
       state.heal = 0;
       healFrom = null;
+      return;
     }
-    anim = animate(state, {
+    const full = radius + NOTCH_GAP;
+    const r = full * state.push;
+    healFrom = sampleCurve(notchCurve(r, r, NOTCH_FILLET * state.push));
+    if (!healFrom) state.heal = 1;
+  };
+
+  /** 面（大きさ、中心、凹み）の動き */
+  const animateSurface = (open: boolean, to: number, onComplete: () => void) =>
+    animate(state, {
       w: { to, ease: open ? "outBack(0.9)" : closeSpring() },
       h: { to, ease: open ? "outBack(0.7)" : closeSpring() },
       // 中心は大きさより先に着く。閉じるときは、行き過ぎでボタンの位置より左上へずれて戻る
@@ -194,8 +188,11 @@ export function menuMotion(popup: HTMLElement) {
           ],
       duration: open ? OPEN_MS : CLOSE_MS,
       onUpdate: draw,
-      onComplete: done,
+      onComplete,
     });
+
+  /** ベール、アイコン、中身の出入り */
+  const animateDetails = (open: boolean, to: number) => {
     veilAnim = animate(veil, {
       opacity: to,
       duration: open ? VEIL_IN_MS : VEIL_OUT_MS,
@@ -214,6 +211,26 @@ export function menuMotion(popup: HTMLElement) {
         if (open) for (const item of items) item.style.filter = "";
       },
     });
+  };
+
+  const set = (open: boolean) => {
+    anim?.cancel();
+    itemAnim?.cancel();
+    iconAnim?.cancel();
+    veilAnim?.cancel();
+    const to = open ? 1 : 0;
+    panel.style.overflowY = "hidden";
+    const done = () => {
+      draw();
+      if (open) panel.style.overflowY = "auto";
+    };
+    if (reducedMotion()) {
+      jump(to);
+      return done();
+    }
+    prepareNotch(open);
+    anim = animateSurface(open, to, done);
+    animateDetails(open, to);
   };
 
   // 開く前の姿（ボタンと同じ円。中身は見えない）

@@ -31,8 +31,6 @@
 .clouds svg {
   position: absolute;
   translate: -50% -50%;
-}
-.clouds svg {
   fill: #dce0e8;
 }
 
