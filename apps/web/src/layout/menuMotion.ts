@@ -5,7 +5,7 @@ import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
  * メニューの開閉。左上のボタン（閉じた姿はボタンと同じ大きさの円で、本文のカードの角へ押し込んでいる）が、同じ左上の角を保ったまま
- * 広がってメニューの面になる。面は本文のカードを押しのけず、カードの上に前へ出る（影を持つ）。そのため、開くときはボタンの凹み
+ * 広がってメニューの面になる（面は窓の中央に開き、ボタンの中心から中央へ動きながら、中心から上下左右へ広がる）。面は本文のカードを押しのけず、カードの上に前へ出る（影を持つ）。そのため、開くときはボタンの凹み
  * （CornerNotch）が角へ引っ込み、閉じるときは、面がボタンの大きさに近づいてから、凹みが角から戻る。閉じるときの面は、ばねでボタンの
  * 大きさまで縮む。中身は、少しぼかした姿から遅れて澄んで現れる。
  * 面（data-menu-panel）は閉じた姿の大きさを CSS で持ち、中身の箱（data-menu-content）の大きさが開いた姿の大きさになる
@@ -71,7 +71,11 @@ export function menuMotion(popup: HTMLElement) {
     panel.style.width = `${w}px`;
     panel.style.height = `${h}px`;
     const kick = size.kick;
-    panel.style.transform = kick ? `translate(${-kick}px, ${-kick}px)` : "";
+    // 面の中心は、ボタンの中心から窓の中央へ、広がると一緒に動く（面は窓の中央に開く）。広がる間は、中心から上下左右へ広がって見える
+    const travel = Math.min(Math.max((size.w + size.h) / 2, 0), 1);
+    const cx = lerp(NOTCH_GAP + closed / 2, popup.clientWidth / 2, travel);
+    const cy = lerp(NOTCH_GAP + closed / 2, popup.clientHeight / 2, travel);
+    panel.style.transform = `translate(${cx - w / 2 - NOTCH_GAP - kick}px, ${cy - h / 2 - NOTCH_GAP - kick}px)`;
     const closedNow = size.w === 0 && size.h === 0 && kick === 0 && size.push === 1;
     // 面が前に出ている間は、ボタンの凹みを引っ込める（本文のカードを押しのけない）。影は、前に出るにつれて濃くなる
     const open = Math.min(Math.max((size.w + size.h) / 2, 0), 1);
