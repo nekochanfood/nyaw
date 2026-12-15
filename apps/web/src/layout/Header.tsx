@@ -18,9 +18,14 @@ export function Header() {
   // 読み込み画面が消えて、本文の枠が収まったら（ランディングページでは、画面がカードの形へ縮み終えてから）、ボタンが現れる（cornerMotion）。
   // 登場が終わったら、動きの前にボタンを隠す CSS（styles.css の .motion）を外す
   useLayoutEffect(() => {
-    if (!loaded || !slot.current || reducedMotion()) return;
+    if (!loaded || !slot.current) return;
     const root = document.documentElement;
     const ready = () => (root.dataset.headerReady = "");
+    // 動きを減らす設定では登場させず、動きの前にボタンを隠す CSS だけ外す（読み込み中に設定が変わったときも、隠れたまま残さない）
+    if (reducedMotion()) {
+      ready();
+      return;
+    }
     const motion = cornerMotion("top-left", slot.current);
     motion.set(true, { delay: 300, onShown: ready });
     return () => {

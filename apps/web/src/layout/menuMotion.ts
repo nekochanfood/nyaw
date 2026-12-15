@@ -152,7 +152,10 @@ export function menuMotion(popup: HTMLElement) {
     state.w = state.h = state.travel = to;
     state.push = 1;
     state.heal = to;
-    for (const item of items) item.style.opacity = String(to);
+    for (const item of items) {
+      item.style.opacity = String(to);
+      item.style.filter = to ? "" : `blur(${ITEM_BLUR}px)`;
+    }
     icon.style.opacity = String(1 - to);
     veil.style.opacity = String(to);
   };
@@ -239,12 +242,16 @@ export function menuMotion(popup: HTMLElement) {
     item.style.filter = `blur(${ITEM_BLUR}px)`;
   }
   draw();
+  // 画面の大きさ（向き）が変わったら、面の高さを今の窓に収め直す
+  const resize = new ResizeObserver(draw);
+  resize.observe(popup);
 
   return {
     open: () => set(true),
     close: () => set(false),
     /** 動きを止める。面が残るのは閉じ終わるまでで、凹みはボタンの形に戻る */
     cancel() {
+      resize.disconnect();
       anim?.cancel();
       itemAnim?.cancel();
       iconAnim?.cancel();

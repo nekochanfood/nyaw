@@ -104,7 +104,7 @@
   */
   --frame-radius-base: var(--notch-center);
   /* 左上の角に置くメニューのボタンの大きさ（ui/variants の iconXl）と、角からその中心までの距離（CornerNotch） */
-  --notch-button: 3rem;
+  --notch-button: 48px;
   /* 角の凹みがカードの左辺と上辺に沿って届く長さ（CornerNotch）。この範囲には本文の部品を置かない */
   --notch-depth: 4.5rem;
   --notch-center: calc(var(--notch-button) / 2 + 8px);
@@ -287,7 +287,7 @@
 
 @media (min-width: 48rem) {
   :root {
-    --notch-button: 3.5rem;
+    --notch-button: 56px;
     --notch-depth: 5rem;
   }
 }
