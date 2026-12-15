@@ -4,7 +4,7 @@ import { List } from "@phosphor-icons/react/dist/csr/List";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 import { Link } from "@tanstack/react-router";
 import { animate, stagger } from "animejs";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 
 import { locales, nativeNames } from "@/i18n/config";
 import { useLocale, useT } from "@/i18n/index";
@@ -29,15 +29,13 @@ const spinOnMount = (el: HTMLElement | null) => {
 };
 
 /*
-  出入りの動きは website_V3 の pomacentrus（FullScreenMenu）と同じ。
-  開くときは、面が 300ms でフェードインし、250ms 遅れて項目が 128px 下から 50ms ずつ遅らせて入る。
-  閉じるときは、項目が 300ms で下へ沈みながら消え（最後の項目から順に 50ms ずつ遅らせる）、全部消えてから面が 300ms で薄れる。
+  出入りの動きは website_V3 の pomacentrus（FullScreenMenu）の項目の動きと同じ。面は帯と同じ色で覆うだけにして、薄れさせない。
+  開くときは、項目が 128px 下から 50ms ずつ遅らせて入る。
+  閉じるときは、項目が 300ms で下へ沈みながら消え（最後の項目から順に 50ms ずつ遅らせる）、全部消えたら面を外す。
   GSAP の power2 は anime.js の 3 乗（out(3)）に当たる
 */
-const PANEL_MS = 300;
 const ITEM_SHIFT = 128;
 const ITEM_STAGGER = 50;
-const ITEM_START = 250;
 const ITEM_ENTER = { duration: 1000, ease: "cubicBezier(0.16, 1, 0.3, 1)" };
 const ITEM_EXIT = { duration: 300, ease: "in(3)" };
 
@@ -50,22 +48,13 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
   const locale = useLocale();
   const changeLocale = useChangeLocale();
   const items = useNavItems();
-  const iconRef = useRef<HTMLSpanElement>(null);
-  const wasOpen = useRef(open);
-  // 閉じたときに、ハンバーガーが回って戻る（X は開くたびに作り直されるので、作られたときに回す）
-  useEffect(() => {
-    if (wasOpen.current && !open && iconRef.current) spin(iconRef.current);
-    wasOpen.current = open;
-  }, [open]);
-  // 項目は、ロゴ、ページ、GitHub、言語とテーマの行の順。面は、すべての項目が消えてから薄れる
+  // 項目は、ロゴ、ページ、GitHub、言語とテーマの行の順。面は、すべての項目が消えてから外す
   const itemCount = items.length + 3;
   const presence = usePopupPresence<HTMLDivElement>(open, {
     axis: "y",
     offset: 0,
-    enter: PANEL_MS,
-    exit: PANEL_MS,
-    enterEase: "out(3)",
-    exitEase: "inOut(3)",
+    enter: 0,
+    exit: 0,
     exitDelay: ITEM_EXIT.duration + ITEM_STAGGER * (itemCount - 1),
   });
   const popupRef = useRef<HTMLDivElement | null>(null);
@@ -82,7 +71,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
         opacity: [0, 1],
         y: [ITEM_SHIFT, 0],
         ...ITEM_ENTER,
-        delay: stagger(ITEM_STAGGER, { start: ITEM_START }),
+        delay: stagger(ITEM_STAGGER),
       });
     },
     [presence],
@@ -113,9 +102,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
         aria-label={t("open_menu")}
         className={buttonClass({ variant: "card", size: "iconXl" })}
       >
-        <span ref={iconRef} className="inline-flex">
-          <List weight="bold" className="size-5 md:size-6" />
-        </span>
+        <List weight="bold" className="size-5 md:size-6" />
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Popup
@@ -124,9 +111,9 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
           initialFocus={(type) => type === "keyboard"}
           className="frame-x fixed inset-x-0 top-(--frame-top) bottom-0 z-(--layer-menu) flex flex-col gap-2 overflow-y-auto bg-frame px-5 pt-24 pb-8 outline-none"
         >
-          {/* ボタンは面の下になるので、同じ位置に閉じるボタンを置く */}
+          {/* ボタンは面の下になるので、同じ位置に同じボタンを置く。閉じ始めたらすぐ、ハンバーガーに替えて回す */}
           <Dialog.Close
-            aria-label={t("close_menu")}
+            aria-label={open ? t("close_menu") : t("open_menu")}
             className={buttonClass({
               variant: "card",
               size: "iconXl",
@@ -134,8 +121,12 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
                 "absolute top-[calc(var(--notch-center)-var(--notch-button)/2)] left-[calc(var(--notch-center)-var(--notch-button)/2)]",
             })}
           >
-            <span ref={spinOnMount} className="inline-flex">
-              <X weight="bold" className="size-5 md:size-6" />
+            <span key={open ? "x" : "list"} ref={spinOnMount} className="inline-flex">
+              {open ? (
+                <X weight="bold" className="size-5 md:size-6" />
+              ) : (
+                <List weight="bold" className="size-5 md:size-6" />
+              )}
             </span>
           </Dialog.Close>
           <Dialog.Title className="sr-only">{t("open_menu")}</Dialog.Title>
