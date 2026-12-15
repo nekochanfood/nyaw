@@ -176,7 +176,8 @@ export function useCityIntro() {
     rebuild = build; // 通常設定に戻ったときも操作できるよう作り直す
     type Group = Scroll[];
     const city = el.querySelector(".city")!;
-    const groupAt = (y: number) => (y >= city.getBoundingClientRect().top ? scrolls.slice(0, 2) : scrolls.slice(2));
+    const groupAt = (y: number) =>
+      y >= city.getBoundingClientRect().top ? scrolls.slice(0, 2) : scrolls.slice(2);
     const pan = (group: Group, dx: number) => {
       if (reducedMotion()) return;
       for (const { anim, duration, speed } of group) {
