@@ -166,7 +166,7 @@ const SlideItem = memo(function SlideItem({
         aria-label={slide.title}
         onClick={() => onPick(index)}
         className={cx(
-          "relative flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity dark:bg-[black] duration-(--duration-slow)",
+          "relative flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity duration-(--duration-slow)",
           imageSize,
           // 選んでいないスライドは薄くして目立たせない
           !active && "cursor-pointer opacity-40 hover:opacity-60",

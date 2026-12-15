@@ -2,7 +2,6 @@ import { animate, utils } from "animejs";
 import { useEffect, useRef } from "react";
 
 import { duration } from "@/motion/duration";
-import { useTheme } from "@/theme";
 
 /**
  * 映した画面から選んだ画像や文字をパネルの外へドラッグして VR ゲームへ送る動き（About ページの特徴のカルーセル）。
@@ -13,7 +12,6 @@ import { useTheme } from "@/theme";
  * ループ再生する。選ばれなくなるか画面外へ出たら再生を止め、静止画をフェードで戻す。動きを減らす設定では静止画のまま
  */
 export function ForwardFilm({ active }: { active: boolean }) {
-  const theme = useTheme();
   const rootRef = useRef<HTMLDivElement>(null);
   const videoRef = useRef<HTMLVideoElement>(null);
   const stillRef = useRef<HTMLImageElement>(null);
@@ -97,16 +95,15 @@ export function ForwardFilm({ active }: { active: boolean }) {
       motion?.removeEventListener("change", syncPlayback);
       stop(motion?.matches);
     };
-  }, [active, theme]);
+  }, [active]);
 
-  if (!theme) return null;
   const media = "pointer-events-none absolute inset-0 size-full rounded-[inherit] object-cover";
   return (
-    <div ref={rootRef} key={theme} aria-hidden className="absolute inset-0 rounded-[inherit]">
+    <div ref={rootRef} aria-hidden className="absolute inset-0 rounded-[inherit]">
       <video
         ref={videoRef}
-        src={`/about/forward-${theme}.webm`}
-        poster={`/about/forward-${theme}.webp`}
+        src={`/about/forward-light.webm`}
+        poster={`/about/forward-light.webp`}
         muted
         loop
         playsInline
@@ -115,7 +112,7 @@ export function ForwardFilm({ active }: { active: boolean }) {
         disableRemotePlayback
         className={media}
       />
-      <img ref={stillRef} src={`/about/forward-${theme}.webp`} alt="" className={media} />
+      <img ref={stillRef} src={`/about/forward-light.webp`} alt="" className={media} />
     </div>
   );
 }

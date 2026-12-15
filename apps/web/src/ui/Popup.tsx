@@ -49,7 +49,7 @@ type PopupProps = {
   /** トリガーに対する横方向の揃え（既定は右端） */
   align?: "start" | "center" | "end";
   /** Portal の外にある本文と同じブランドの配色にする */
-  brandScheme?: "light" | "dark";
+  branded?: boolean;
   presence?: Presence;
   className?: string;
   children: ReactNode;
@@ -62,7 +62,7 @@ type PopupProps = {
 export function MenuPopup({
   open,
   align = "end",
-  brandScheme,
+  branded,
   presence = DROPDOWN_PRESENCE,
   className,
   children,
@@ -71,7 +71,7 @@ export function MenuPopup({
   return (
     <Menu.Portal>
       <Menu.Positioner
-        data-brand={brandScheme}
+        data-brand={branded ? "" : undefined}
         className="z-(--layer-popup)"
         side="bottom"
         align={align}

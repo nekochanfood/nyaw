@@ -147,7 +147,6 @@ export function useCityIntro() {
           });
         el.querySelectorAll(".streets").forEach((layer, i) => scroll(layer, i ? 84000 : 155000));
         scroll(el.querySelector(".clouds")!, 225000);
-        scroll(el.querySelector(".stars")!, 470000);
       });
     }
     return () => {

@@ -15,51 +15,23 @@
   overflow: clip;
   z-index: -1;
 }
-.clouds,
-.stars {
+.clouds {
   grid-area: 1 / 1;
   position: relative;
   min-height: clamp(5rem, 13cqw, 23svh);
   display: flex;
   width: 200%;
 }
-.clouds > div,
-.stars > div {
+.clouds > div {
   position: relative;
   width: 50%;
 }
-.clouds svg,
-.stars i {
+.clouds svg {
   position: absolute;
   translate: -50% -50%;
 }
-/* 昼は雲だけ、夜は星だけ。サイトのテーマの light-dark() で、見えない側を透明にする */
 .clouds svg {
-  fill: light-dark(#dce0e8, transparent);
-}
-.stars i {
-  width: clamp(2px, 0.36cqw, 6px);
-  aspect-ratio: 1;
-  border-radius: 50%;
-  background-color: light-dark(transparent, var(--star));
-}
-.stars i:nth-child(4n) {
-  width: clamp(8px, 1.25cqw, 24px);
-  clip-path: polygon(50% 0, 62% 36%, 100% 50%, 62% 64%, 50% 100%, 38% 64%, 0 50%, 38% 36%);
-}
-.stars i:nth-child(12n) {
-  clip-path: polygon(
-    50% 0,
-    64% 34%,
-    100% 38%,
-    72% 62%,
-    80% 100%,
-    50% 80%,
-    20% 100%,
-    28% 62%,
-    0 38%,
-    36% 34%
-  );
+  fill: #dce0e8;
 }
 
 .city {
@@ -84,42 +56,33 @@
 }
 
 /* <use> の複製にはテーマ切り替え時の transition 無効化が届かない。街は画面全体のクロスフェードに任せる。 */
-/* Catppuccin Latte（明）と Frappe（暗）の overlay と subtext。奥の街は背景の base へ寄せる。 */
+/* Catppuccin Latte の overlay と subtext。奥の街は背景の base へ寄せる。 */
 .city-near .block-0 {
-  fill: light-dark(#8c8fa1, #838ba7);
+  fill: #8c8fa1;
 }
 .city-near .block-1 {
-  fill: light-dark(#9ca0b0, #949cbb);
+  fill: #9ca0b0;
 }
 .city-near .block-2 {
-  fill: light-dark(#7c7f93, #737994);
+  fill: #7c7f93;
 }
 .city-far .block-0 {
-  fill: light-dark(
-    color-mix(in oklab, #9ca0b0, #eff1f5 55%),
-    color-mix(in oklab, #737994, #303446 55%)
-  );
+  fill: color-mix(in oklab, #9ca0b0, #eff1f5 55%);
 }
 .city-far .block-1 {
-  fill: light-dark(
-    color-mix(in oklab, #9ca0b0, #eff1f5 45%),
-    color-mix(in oklab, #737994, #303446 45%)
-  );
+  fill: color-mix(in oklab, #9ca0b0, #eff1f5 45%);
 }
 .city-far .block-2 {
-  fill: light-dark(
-    color-mix(in oklab, #9ca0b0, #eff1f5 65%),
-    color-mix(in oklab, #737994, #303446 65%)
-  );
+  fill: color-mix(in oklab, #9ca0b0, #eff1f5 65%);
 }
 .city-near .window {
-  fill: light-dark(#5c5f77, #303446);
+  fill: #5c5f77;
 }
 .city-near .window.lit {
-  fill: light-dark(#6c6f85, #e5c890);
+  fill: #6c6f85;
 }
 .download-action {
-  border: clamp(3px, 1cqw, 5px) solid light-dark(#7c7f93, #a5adce);
+  border: clamp(3px, 1cqw, 5px) solid #7c7f93;
 }
 .download-action,
 .download-link {
@@ -204,8 +167,7 @@
   }
 }
 @container (max-width:45rem) {
-  .clouds,
-  .stars {
+  .clouds {
     min-height: clamp(4.25rem, 19cqw, 7rem);
   }
   .clouds svg {
@@ -246,8 +208,7 @@
   }
 }
 @media (max-height: 37rem) {
-  .clouds,
-  .stars {
+  .clouds {
     min-height: 3.25rem;
   }
   .download-main {

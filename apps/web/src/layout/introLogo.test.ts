@@ -1,6 +1,5 @@
 import { describe, expect, it } from "vitest";
 
-import dark from "@assets/animations/logo-full/logo-full-dark.json";
 import light from "@assets/animations/logo-full/logo-full-light.json";
 import { SWEEP } from "@/layout/brandWipe";
 
@@ -9,10 +8,8 @@ interface Layer {
   masksProperties?: unknown[];
 }
 
-describe.each([
-  ["light", light],
-  ["dark", dark],
-])("イントロのロゴ（%s）", (_, data) => {
+describe("イントロのロゴ", () => {
+  const data = light;
   // 背景の丸のイントロは、斜めの帯が動き出すフレームで始める
   it("帯が動き出すフレームは SWEEP.from と同じ", () => {
     const json = JSON.stringify(data);

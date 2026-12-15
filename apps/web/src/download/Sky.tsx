@@ -1,8 +1,7 @@
 import { animate, utils } from "animejs";
-import { type CSSProperties, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 
 import { pageVisible } from "@/layout/IntroLogo";
-import { useTheme } from "@/theme";
 
 const clouds = [
   [12, 48, 16],
@@ -11,20 +10,18 @@ const clouds = [
   [68, 30, 8],
   [90, 70, 10],
 ];
-const starsPerRow = 14;
 
-// 昼（ライト）は雲、夜（ダーク）は星。見えない側は CSS の light-dark() で透明にする。
+// 昼の空（雲）。
 export function Sky({ seed }: { seed: number }) {
   const ref = useRef<HTMLDivElement>(null);
-  const theme = useTheme();
   useLayoutEffect(() => {
     const el = ref.current;
     const media = matchMedia("(prefers-reduced-motion: reduce)");
-    if (!el || !theme || media.matches) return;
+    if (!el || media.matches) return;
 
-    const items = Array.from(
-      el.querySelectorAll(theme === "dark" ? ".stars i" : ".clouds svg"),
-    ).filter((item) => item.getClientRects().length);
+    const items = Array.from(el.querySelectorAll(".clouds svg")).filter(
+      (item) => item.getClientRects().length,
+    );
     const count = items.length / 2;
     // 2 周分の順番をそろえ、個数にかかわらず最後の 1 個を 560ms 後に出す。
     const interval = 560 / Math.max(1, count - 1);
@@ -45,7 +42,7 @@ export function Sky({ seed }: { seed: number }) {
       media.removeEventListener("change", stop);
       stop();
     };
-  }, [theme]);
+  }, []);
 
   // loader の種から同じ並びを復元し、描き直しても形を変えない。
   const random = utils.createSeededRandom(seed);
@@ -68,28 +65,11 @@ export function Sky({ seed }: { seed: number }) {
       </svg>
     );
   });
-  const stars = Array.from({ length: 3 * starsPerRow }, (_, i) => (
-    <i
-      key={i}
-      style={
-        {
-          left: 4 + (i % starsPerRow) * 6.7 + random(-2, 2) + "%",
-          top: 14 + Math.floor(i / starsPerRow) * 31 + random(-8, 8) + "%",
-          "--star": random(0, 1) ? "#ffdf95" : "#fff",
-          scale: random(0.65, 1.4, 2),
-        } as CSSProperties
-      }
-    />
-  ));
   return (
     <div ref={ref} className="download-weather" aria-hidden>
       <div className="clouds">
         <div>{cloudShapes}</div>
         <div>{cloudShapes}</div>
-      </div>
-      <div className="stars">
-        <div>{stars}</div>
-        <div>{stars}</div>
       </div>
     </div>
   );

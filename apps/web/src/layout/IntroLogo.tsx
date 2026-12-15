@@ -4,7 +4,6 @@ import { enterBubbles } from "@/bubbles/intro";
 import { finishBrand, SWEEP, sweepBrand } from "@/layout/brandWipe";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
-import { currentTheme, type Theme, useTheme } from "@/theme";
 import { cx } from "@/ui/variants";
 
 /*
@@ -28,7 +27,6 @@ export const introLogoClass = "relative aspect-[352.49/150.19] w-[min(34rem,72vw
 export interface IntroLogo {
   /** ロゴの外形の大きさの箱（introLogoClass）。合成の余白の分は、中で外側へはみ出す */
   node: HTMLDivElement;
-  theme: Theme;
   /**
    * イントロの区間を再生する。再生し終えたら、耳やしっぽを押すと、その部品がぴくっとするようになる
    * （押せる範囲と反応の区間は、Lottie の中にある。assets/animations/logo-full/README.md を参照）
@@ -39,13 +37,11 @@ export interface IntroLogo {
   destroy: () => void;
 }
 
-/** テーマに合ったイントロを読み込み、最初のフレームで止めた状態で返す */
-export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
+/** イントロを読み込み、最初のフレームで止めた状態で返す */
+export async function loadIntroLogo(): Promise<IntroLogo> {
   const [{ default: lottie }, { default: animationData }] = await Promise.all([
     import("lottie-web/build/player/lottie_svg"),
-    theme === "dark"
-      ? import("@assets/animations/logo-full/logo-full-dark.json")
-      : import("@assets/animations/logo-full/logo-full-light.json"),
+    import("@assets/animations/logo-full/logo-full-light.json"),
   ]);
   const node = document.createElement("div");
   node.className = introLogoClass;
@@ -87,7 +83,6 @@ export async function loadIntroLogo(theme: Theme): Promise<IntroLogo> {
   node.style.willChange = "transform";
   return {
     node,
-    theme,
     play: (onSweep) =>
       new Promise((resolve) => {
         let swept = false;
@@ -172,7 +167,6 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
   // サーバーと、最初に開いたときのハイドレーションでは pending が true なので、どちらでも false になり食い違わない
   const [selfPlay] = useState(() => !pending && !reducedMotion());
   const [failed, setFailed] = useState(false);
-  const theme = useTheme();
 
   // 入れ物のイントロを logo に替える。箱の大きさは置き場所が決めるので、ロゴの中身だけを置き場所の箱いっぱいに広げる
   const adopt = useCallback((logo: IntroLogo) => {
@@ -195,7 +189,7 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
     let cancelled = false;
     let destroyed = false;
     if (selfPlay) {
-      loadIntroLogo(currentTheme()).then(
+      loadIntroLogo().then(
         async (logo) => {
           if (cancelled) return logo.destroy();
           adopt(logo);
@@ -226,24 +220,7 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
     };
   }, [selfPlay, adopt]);
 
-  // テーマを切り替えたら、新しいテーマのイントロを完成形で読み込んで差し替える
-  useEffect(() => {
-    if (!adopted || theme === null || theme === adopted.theme) return;
-    let cancelled = false;
-    loadIntroLogo(theme).then(
-      (logo) => {
-        if (cancelled) return logo.destroy();
-        logo.finish();
-        adopt(logo);
-      },
-      () => {},
-    );
-    return () => {
-      cancelled = true;
-    };
-  }, [theme, adopted, adopt]);
-
-  const showIntro = adopted !== null && (theme === null || theme === adopted.theme);
+  const showIntro = adopted !== null;
   const waiting = pending || (selfPlay && !failed && !adopted);
   return (
     <div ref={box} className={introLogoClass}>
@@ -253,11 +230,8 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
       >
         <Logo className="h-full w-full" />
       </div>
-      {/*
-        イントロの入れ物。隠すのは、受け取ったあとでテーマが合わなくなったときだけにする。受け取る前から隠していると、
-        受け取ってから React が描き直すまでの 1 フレームほど、ロゴが消えてちらつく
-      */}
-      <div ref={host} className={cx("absolute inset-0", adopted && !showIntro && "invisible")} />
+      {/* イントロの入れ物 */}
+      <div ref={host} className="absolute inset-0" />
     </div>
   );
 }

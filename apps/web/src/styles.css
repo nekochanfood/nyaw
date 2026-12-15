@@ -7,43 +7,25 @@
 /* ブランドのカードの背景の丸 */
 @import "./bubbles/bubbles.css";
 
-/* ダークは、保存したテーマか、保存していなければ OS の設定で決まる（src/theme.ts） */
-@custom-variant dark {
-  &:where([data-theme="dark"], [data-theme="dark"] *) {
-    @slot;
-  }
-  @media (prefers-color-scheme: dark) {
-    &:where(:root:not([data-theme="light"]), :root:not([data-theme="light"]) *) {
-      @slot;
-    }
-  }
-}
-
-/* 色の light-dark() は color-scheme に従う。保存したテーマで OS の設定を上書きする */
+/* ライトだけをサポートする */
 :root {
-  color-scheme: light dark;
-}
-:root[data-theme="light"] {
   color-scheme: light;
-}
-:root[data-theme="dark"] {
-  color-scheme: dark;
 }
 
 /*
-  色は、アプリのデザイントークン（apps/nyaw/crates/design/tokens.json）のライトとダークを標準にする。
-  ブランドのテーマ（Catppuccin。ライトは Latte、ダークはロゴと同じ Frappé）はオプトインで、`data-brand` を付けた要素の中にだけ
-  重ねる（付けるのはブランディングページだけ）。同じ変数をテーマごとに定義し、ページの役割（カード、帯、本文の文字など）はテーマを知らない。
+  色は、アプリのデザイントークン（apps/nyaw/crates/design/tokens.json）のライトを標準にする。
+  ブランドのテーマ（Catppuccin Latte）はオプトインで、`data-brand` を付けた要素の中にだけ
+  重ねる（付けるのはブランディングページだけ）。ページの役割（カード、帯、本文の文字など）は変数で決め、テーマを知らない。
   アクセントは、選択範囲、フォーカスの枠など小さな面積に置く。遷移の進み具合の線は --progress にする
 */
 :root {
   /*
     本文のカード、ポップアップの面。ライトはアプリの background（neutral-3）で、白い外枠より少し暗い
-    （枠との比 1.14）。ダークはアプリの card
+    （枠との比 1.14）
   */
-  --card: light-dark(oklch(0.9551 0 0), oklch(0.285 0 0));
+  --card: oklch(0.9551 0 0);
   /*
-    ページを囲む外枠と、フッター、メニューの面。テーマにかかわらず黒で固定する。この上に文字を置く所は、
+    ページを囲む外枠と、フッター、メニューの面。黒で固定する。この上に文字を置く所は、
     color-scheme: dark で置く（フッターとメニュー）
   */
   --outer: #000000;
@@ -51,34 +33,34 @@
     標準のページの地（本文のカードの色）。ブランドのページは、本文のカードを --card（ブランドの色）にする。
     ライトは白、ダークはアプリの background
   */
-  --frame: light-dark(oklch(1 0 0), oklch(0.1776 0 0));
+  --frame: oklch(1 0 0);
   /* 本文の文字。塗りのボタンの面にも使う */
-  --neutral-text: light-dark(oklch(0.2435 0 0), oklch(0.9491 0 0));
+  --neutral-text: oklch(0.2435 0 0);
   /* 控えめな文字 */
-  --neutral-text-low: light-dark(oklch(0.4997 0 0), oklch(0.78 0 0));
+  --neutral-text-low: oklch(0.4997 0 0);
   /* 細い区切り線、ポップアップの枠、読み込み画面の輪の地 */
-  --neutral-border-subtle: light-dark(oklch(0.8853 0 0), oklch(0.3743 0 0));
+  --neutral-border-subtle: oklch(0.8853 0 0);
   /* ランディングページの背景の丸 */
-  --neutral-border: light-dark(oklch(0.6434 0 0), oklch(0.5382 0 0));
+  --neutral-border: oklch(0.6434 0 0);
   /* カードの上の項目をホバー・選択したときの面 */
-  --control-on-background: light-dark(oklch(0.9067 0 0), oklch(0.3132 0 0));
+  --control-on-background: oklch(0.9067 0 0);
   /* ポップアップの影 */
-  --popup-shadow: light-dark(rgb(0 0 0 / 0.2), rgb(0 0 0 / 0.6));
+  --popup-shadow: rgb(0 0 0 / 0.2);
   /* ツールチップの面と文字 */
   --tooltip: oklch(0 0 0);
   --on-tooltip: oklch(1 0 0);
   /* ドキュメントの目次とコードの面（帯とカードの中間） */
-  --panel: light-dark(oklch(0.9821 0 0), oklch(0.252 0 0));
+  --panel: oklch(0.9821 0 0);
   /* 目次の点と輪のまだ進んでいない部分 */
-  --dim: light-dark(oklch(0.7921 0 0), oklch(0.4285 0 0));
+  --dim: oklch(0.7921 0 0);
   /* アクセント（選択範囲、フォーカスの枠）と、遷移・目次の進み具合の線 */
-  --accent: light-dark(oklch(0.5558 0.1622 252.19), oklch(0.6884 0.1693 251.4));
+  --accent: oklch(0.5558 0.1622 252.19);
   --progress: var(--accent);
   /* 注意書き（Callout）の色。info は進み具合と同じ。アプリの色にない黄、緑、橙は Catppuccin の値 */
-  --danger: light-dark(oklch(0.557 0.1974 25.17), oklch(0.7804 0.1281 22.14));
-  --warning: light-dark(#df8e1d, #e5c890);
-  --success: light-dark(#40a02b, #a6d189);
-  --idea: light-dark(#fe640b, #ef9f76);
+  --danger: oklch(0.557 0.1974 25.17);
+  --warning: #df8e1d;
+  --success: #40a02b;
+  --idea: #fe640b;
   /* 帯の上の控えめな文字（フッター）、帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧） */
   --frame-text-low: var(--neutral-text-low);
   --frame-line: var(--neutral-border-subtle);
@@ -86,16 +68,9 @@
   --std-card: var(--outer);
 }
 
-/* 本番ビルドで light-dark() が変数に展開されても、各要素の配色で解決する */
-:root,
-[data-brand] {
-  --brand-card: light-dark(#eff1f5, #303446);
-}
-[data-brand="light"] {
-  color-scheme: light;
-}
-[data-brand="dark"] {
-  color-scheme: dark;
+/* ブランドのカードの色 */
+:root {
+  --brand-card: #eff1f5;
 }
 
 /*
@@ -108,20 +83,20 @@
   /* 文字の色は継承するので、body の標準の色のままにならないように、ここで置き直す */
   color: var(--neutral-text);
   --card: var(--brand-card);
-  --frame: light-dark(#dce0e8, #232634);
-  --neutral-text: light-dark(#4c4f69, #c6d0f5);
-  --neutral-text-low: light-dark(#6c6f85, #a5adce);
-  --neutral-border-subtle: light-dark(#ccd0da, #414559);
-  --neutral-border: light-dark(#9ca0b0, #737994);
-  --control-on-background: light-dark(#ccd0da, #414559);
-  --popup-shadow: light-dark(rgb(76 79 105 / 0.25), rgb(35 38 52 / 0.7));
-  --tooltip: light-dark(#4c4f69, #c6d0f5);
-  --on-tooltip: light-dark(#eff1f5, #303446);
-  --panel: light-dark(#e6e9ef, #292c3c);
-  --dim: light-dark(#acb0be, #626880);
-  --accent: light-dark(#7287fd, #babbf1);
-  --progress: light-dark(#1e66f5, #8caaee);
-  --danger: light-dark(#d20f39, #e78284);
+  --frame: #dce0e8;
+  --neutral-text: #4c4f69;
+  --neutral-text-low: #6c6f85;
+  --neutral-border-subtle: #ccd0da;
+  --neutral-border: #9ca0b0;
+  --control-on-background: #ccd0da;
+  --popup-shadow: rgb(76 79 105 / 0.25);
+  --tooltip: #4c4f69;
+  --on-tooltip: #eff1f5;
+  --panel: #e6e9ef;
+  --dim: #acb0be;
+  --accent: #7287fd;
+  --progress: #1e66f5;
+  --danger: #d20f39;
   --frame-text-low: var(--neutral-text-low);
   --frame-line: var(--neutral-border-subtle);
 }
@@ -361,22 +336,6 @@
     outline: 2px solid var(--accent);
     outline-offset: 2px;
   }
-}
-
-/*
-  テーマの切り替え（src/theme.ts の setTheme）。切り替える瞬間だけ全要素のトランジションを止め、
-  見た目は画面全体のクロスフェードで変える
-*/
-:root[data-theme-switching],
-:root[data-theme-switching] *,
-:root[data-theme-switching] *::before,
-:root[data-theme-switching] *::after {
-  transition: none !important;
-}
-::view-transition-old(root),
-::view-transition-new(root) {
-  animation-duration: 300ms;
-  animation-timing-function: ease;
 }
 
 /*
@@ -1040,10 +999,10 @@ html.lenis body {
 #nd-page :is(h1, h2, h3, h4, h5, h6)[id] {
   scroll-margin-top: calc(var(--fd-toc-popover-height, 0px) + 1rem);
 }
-/* コードの色は、サイトのテーマ（color-scheme）で選ぶ。fumadocs-ui の指定は .dark クラスを前提にする */
+/* コードの色は、ライトの色に固定する。fumadocs-ui の指定は .dark クラスを前提にする */
 .shiki:not(.not-fumadocs-codeblock *) code span,
 code.shiki:not(.not-fumadocs-code *) span {
-  color: light-dark(var(--shiki-light), var(--shiki-dark));
+  color: var(--shiki-light);
 }
 
 /*

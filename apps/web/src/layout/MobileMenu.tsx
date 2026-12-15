@@ -9,7 +9,6 @@ import { useLocale, useT } from "@/i18n/index";
 import { CORNER_POSITION } from "@/layout/CornerSlot";
 import { useChangeLocale } from "@/layout/LanguageMenu";
 import { CLOSE_MS, menuMotion } from "@/layout/menuMotion";
-import { ThemeToggle } from "@/layout/ThemeToggle";
 import { REPO_URL } from "@/links";
 import { usePopupPresence } from "@/ui/usePopupPresence";
 import { buttonClass } from "@/ui/variants";
@@ -134,7 +133,6 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
                 data-menu-item
                 className="mx-2 mt-2 flex flex-wrap items-center gap-2 border-t border-[#ffffff1a] px-2 pt-3 pb-1"
               >
-                <ThemeToggle />
                 {locales.map((l) => (
                   <button
                     key={l}

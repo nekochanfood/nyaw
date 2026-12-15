@@ -1,7 +1,6 @@
 import { useLayoutEffect, useState } from "react";
 
 import { useLocale } from "@/i18n/index";
-import { type Theme, useTheme } from "@/theme";
 
 /*
   About ページの舞台。アプリを動かして撮ったダッシュボードの場面（apps/web/studio/about.toml の hero。
@@ -136,30 +135,28 @@ function strip(sheet: Sheet | undefined, quad: Quad): Strip | undefined {
 export const PANEL_RADIUS_MM = 24;
 export const PANEL_SHADOW_MM = 16;
 
-/** テーマと言語に合う舞台。読み込むまでは initial（なければ null） */
+/** 言語に合う舞台。読み込むまでは initial（なければ null） */
 export function useScene(initial: Scene | null = null) {
-  const theme = useTheme();
   const locale = useLocale();
   const [scene, setScene] = useState(initial);
   useLayoutEffect(() => {
-    if (!theme) return;
     let cancelled = false;
-    loadScene(theme, locale).then(
+    loadScene(locale).then(
       (next) => !cancelled && setScene(next),
       () => {},
     );
     return () => {
       cancelled = true;
     };
-  }, [theme, locale]);
+  }, [locale]);
   return scene;
 }
 
 const cache = new Map<string, Promise<Scene>>();
 
-/** テーマと言語に合う舞台を読み込む。バーとナビゲーションバーの絵は、描けるところまで読んでおく */
-export function loadScene(theme: Theme, locale: string) {
-  const dir = `/scene/${theme}-${locale}/mirroring`;
+/** 言語に合う舞台を読み込む。バーとナビゲーションバーの絵は、描けるところまで読んでおく */
+export function loadScene(locale: string) {
+  const dir = `/scene/light-${locale}/mirroring`;
   let scene = cache.get(dir);
   if (!scene) {
     const [bar, nav] = ["dashboard", "nav-bar"].map((role) => {
@@ -170,7 +167,7 @@ export function loadScene(theme: Theme, locale: string) {
     // 移り変わりの絵は無くてもよい（動かさずに出す）
     const [barStrip, navStrip] = ["dashboard", "nav-bar"].map((role) => {
       const image = new Image();
-      image.src = `/scene/${theme}-${locale}/motion/${role}.webp`;
+      image.src = `/scene/light-${locale}/motion/${role}.webp`;
       return image.decode().then(
         () => ({ src: image.src, width: image.naturalWidth, height: image.naturalHeight }),
         () => undefined,

@@ -18,7 +18,6 @@ import { introLogoClass } from "@/layout/IntroLogo";
 import { Logo } from "@/layout/Logo";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
-import { useTheme } from "@/theme";
 import { cx } from "@/ui/variants";
 
 /** カメラから見る中心までの距離（mm）。平行投影なので見え方は変わらず、舞台がカメラの前に収まればよい */
@@ -358,10 +357,8 @@ function aim(camera: OrthographicCamera, { panel, bar }: Scene, width: number, h
 function LandingFace({ handoff }: { handoff: Handoff | null }) {
   const face = useRef<HTMLDivElement>(null);
   const box = useRef<HTMLDivElement>(null);
-  const theme = useTheme();
   const live = handoff?.logo ?? null;
-  // テーマを切り替えたら、移したロゴの色は合わないので、静止画にする
-  const showLive = live !== null && theme === live.theme;
+  const showLive = live !== null;
   useResetOnLeave(face);
   useLayoutEffect(() => {
     if (handoff) resume(face.current!, handoff);

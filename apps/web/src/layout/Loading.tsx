@@ -13,7 +13,6 @@ import { createGhosts } from "@/layout/introGhosts";
 import { shapeTo, slide } from "@/layout/loadingTransition";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
-import { currentTheme } from "@/theme";
 
 const LoadingContext = createContext({ done: false, intro: true, settled: false });
 
@@ -89,7 +88,7 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       if (reducedMotion() || !document.querySelector("[data-intro-static]")) return plain();
       let logo: IntroLogo;
       try {
-        logo = await loadIntroLogo(currentTheme());
+        logo = await loadIntroLogo();
       } catch {
         return plain();
       }
@@ -188,9 +187,9 @@ function waitIntroSlot(cancelled: () => boolean) {
 }
 
 /*
-  CSS を読み込む前から描けるよう、読み込み画面の見た目はここに直接書く。読み込み画面は外枠と同じく、テーマに左右されない。
+  CSS を読み込む前から描けるよう、読み込み画面の見た目はここに直接書く。読み込み画面は外枠と同じく、黒で固定する。
   地は外枠の黒（#000000）、スピナーの輪の地はそれより一段明るい色（メニューのボタンと同じ #282828）にして、アクセントの色だけは
-  styles.css の役割（--accent）があればそれを、まだなら標準のテーマの値を直接使う（ダークは保存したテーマか OS の設定で決まる）。
+  styles.css の役割（--accent）があればそれを、まだなら標準の値を直接使う。
   ランディングページでは、塗り替え（styles.css の .brand-wipe）の塗り替える前の色も黒にする。
   スピナーの指定は直下の SVG に限る（読み込み画面に置くイントロの SVG に当てると、回転してしまう）。
 */
@@ -201,8 +200,6 @@ const STYLE = `
 #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.5558 0.1622 252.19))}
 #loading-screen>svg{animation:loading-spin .8s linear infinite}
 @keyframes loading-spin{to{transform:rotate(360deg)}}
-@media (prefers-color-scheme:dark){:root:not([data-theme=light]) #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.6884 0.1693 251.4))}}
-:root[data-theme=dark] #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.6884 0.1693 251.4))}
 @media (prefers-reduced-motion:reduce){#loading-screen>svg{animation-duration:2.4s}}
 #loading-screen .sr-only{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap}
 `;

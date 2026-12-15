@@ -232,27 +232,16 @@ test("色はサイトのテーマに従う", async ({ page }) => {
   expect(light.callout).not.toBe("rgba(0, 0, 0, 0)");
   // 本文の色は標準のライトの neutral-text
   expect(light.text).toBe("oklch(0.2435 0 0)");
-  await page.getByRole("button", { name: "Toggle theme" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  const dark = await colours();
-  // 本文の色は標準のダークの neutral-text。コードと Callout の色も切り替わる
-  expect(dark.text).toBe("oklch(0.9491 0 0)");
-  expect(dark.code).not.toBe(light.code);
-  expect(dark.callout).not.toBe(light.callout);
 });
 
-test("検証用ページの図は、テーマに合う 1 枚を表示する", async ({ page }) => {
+test("検証用ページの図を表示する", async ({ page }) => {
   const assertNoErrors = watchErrors(page);
   await gotoStill(page, "/en/docs/e2e-components");
-  // 表示しないほうの画像は、役割では見つからない
   const diagram = article(page).getByRole("img", { name: /Diagram of the licences/ });
   await expect(diagram).toHaveCount(1);
   const loaded = () => diagram.evaluate((el: HTMLImageElement) => el.naturalWidth);
   await expect(diagram).toHaveAttribute("src", /license-en-light/);
   await diagram.scrollIntoViewIfNeeded();
-  await expect.poll(loaded).toBe(840);
-  await page.getByRole("button", { name: "Toggle theme" }).click();
-  await expect(diagram).toHaveAttribute("src", /license-en-dark/);
   await expect.poll(loaded).toBe(840);
   assertNoErrors();
 });
@@ -552,8 +541,6 @@ test("左の目次は、カードの色の面を持つ角丸のパネルにす�
     item: parseFloat(getComputedStyle(nav.querySelector("a")!).borderTopLeftRadius),
   }));
   expect(radii.panel).toBeCloseTo(radii.item + 8, 0);
-  await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
-  await expect(list).toHaveCSS("background-color", "oklch(0.285 0 0)");
   // 最後の項目から下端までの余白は、項目から左右の端までと同じにする
   const inset = await list.evaluate((nav) => {
     const box = nav.getBoundingClientRect();

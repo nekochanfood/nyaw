@@ -2,24 +2,6 @@ import { expect, test } from "@playwright/test";
 
 import { gotoStill, waitForShown, watchErrors } from "./helpers";
 
-test("テーマの切り替えを保存し、読み込み直しても保つ", async ({ page }) => {
-  // フォントの配信は fonts.spec.ts で確かめる。ここではテーマの保存だけを検査する
-  await page.route("https://use.typekit.net/*.js", (route) =>
-    route.fulfill({ contentType: "application/javascript", body: "" }),
-  );
-  const assertNoErrors = watchErrors(page);
-  await gotoStill(page, "/en");
-  const html = page.locator("html");
-  await page.getByRole("button", { name: "Toggle theme" }).click();
-  await expect(html).toHaveAttribute("data-theme", "dark");
-  // 切り替える瞬間だけ付く、トランジションを止める印は残らない
-  await expect(html).not.toHaveAttribute("data-theme-switching");
-  expect(await page.evaluate(() => localStorage.getItem("nyaw-theme"))).toBe("dark");
-  await page.reload();
-  await expect(html).toHaveAttribute("data-theme", "dark");
-  assertNoErrors();
-});
-
 test("言語メニューで言語を替え、cookie に残し、メニューは閉じる", async ({
   page,
   context,

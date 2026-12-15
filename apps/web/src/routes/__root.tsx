@@ -2,7 +2,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts, useParams } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 
-import iconDark from "@assets/logos/Logo_Mini_Dark.svg?url";
 import iconLight from "@assets/logos/Logo_Mini_Light.svg?url";
 import { bubbleTurnScript } from "@/bubbles/intro";
 import { defaultLocale, isLocale } from "@/i18n/config";
@@ -10,7 +9,6 @@ import { adobeFontsScripts } from "@/fonts";
 import appCss from "@/styles.css?url";
 import { envScript } from "@/docs/docEnv";
 import { motionScript } from "@/motion/stage";
-import { themeScript } from "@/theme";
 import { useRipple } from "@/ui/ripple";
 import { LoadingProvider, LoadingScreen } from "@/layout/Loading";
 import { NotFound } from "@/layout/NotFound";
@@ -24,13 +22,7 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      {
-        rel: "icon",
-        href: iconLight,
-        type: "image/svg+xml",
-        media: "(prefers-color-scheme: light)",
-      },
-      { rel: "icon", href: iconDark, type: "image/svg+xml", media: "(prefers-color-scheme: dark)" },
+      { rel: "icon", href: iconLight, type: "image/svg+xml" },
     ],
     scripts: adobeFontsScripts(import.meta.env.VITE_ADOBE_FONTS_KIT_ID),
   }),
@@ -51,13 +43,13 @@ function Shell({ children }: { children: ReactNode }) {
     document.documentElement.dataset.hydrated = "";
   }, []);
   return (
-    // data-theme は描画の前に themeScript が付けるので、サーバーの HTML と食い違う
+    // クラスや data 属性は描画の前にスクリプトが付けるので、サーバーの HTML と食い違う
     <html lang={isLocale(locale) ? locale : defaultLocale} suppressHydrationWarning>
       <head>
-        {/* oxlint-disable-next-line react/no-danger -- 保存したテーマなどを描画の前に反映する。中身は固定の文字列 */}
+        {/* oxlint-disable-next-line react/no-danger -- 環境などを描画の前に反映する。中身は固定の文字列 */}
         <script
           dangerouslySetInnerHTML={{
-            __html: [themeScript, envScript, motionScript, bubbleTurnScript].join(";"),
+            __html: [envScript, motionScript, bubbleTurnScript].join(";"),
           }}
         />
         <HeadContent />

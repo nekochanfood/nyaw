@@ -85,30 +85,23 @@ test("安定版がないときは GitHub に案内する", async ({ page }) => {
   await expect(page.getByRole("main").getByText("No downloads for this release")).toBeVisible();
 });
 
-for (const colorScheme of ["light", "dark"] as const) {
-  test(`直接開くと空が広がり、${colorScheme === "light" ? "雲" : "星"}が一つずつ現れる`, async ({
-    page,
-  }) => {
-    await page.emulateMedia({ colorScheme, reducedMotion: "no-preference" });
-    await page.goto("/en/download", { waitUntil: "domcontentloaded" });
-    const sky = page.locator(".download-sky");
-    await page.waitForFunction(
-      (selector) => {
-        const sky = document.querySelector<HTMLElement>(".download-sky");
-        if (!sky || !(Number(sky.style.getPropertyValue("--wipe")) > 0)) return false;
-        if (getComputedStyle(sky).maskImage === "none") return false;
-        const [first, second, third] = document.querySelectorAll<HTMLElement>(selector);
-        return (
-          Number(first.style.opacity) > Number(second.style.opacity) &&
-          Number(second.style.opacity) > Number(third.style.opacity)
-        );
-      },
-      colorScheme === "light" ? ".clouds svg" : ".stars i",
+test("直接開くと空が広がり、雲が一つずつ現れる", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/en/download", { waitUntil: "domcontentloaded" });
+  const sky = page.locator(".download-sky");
+  await page.waitForFunction((selector) => {
+    const sky = document.querySelector<HTMLElement>(".download-sky");
+    if (!sky || !(Number(sky.style.getPropertyValue("--wipe")) > 0)) return false;
+    if (getComputedStyle(sky).maskImage === "none") return false;
+    const [first, second, third] = document.querySelectorAll<HTMLElement>(selector);
+    return (
+      Number(first.style.opacity) > Number(second.style.opacity) &&
+      Number(second.style.opacity) > Number(third.style.opacity)
     );
-    await expect(sky).toHaveCSS("mask-image", "none");
-    await expect(page.locator("[data-card] > .bubbles")).toHaveCount(0);
-  });
-}
+  }, ".clouds svg");
+  await expect(sky).toHaveCSS("mask-image", "none");
+  await expect(page.locator("[data-card] > .bubbles")).toHaveCount(0);
+});
 
 test("見出しの途中で動きを減らすと、すべての文字が静止表示に戻る", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
@@ -131,33 +124,10 @@ test("見出しの途中で動きを減らすと、すべての文字が静止�
     .toBe(true);
 });
 
-test("ダウンロードページはサイトのテーマに従い、ダークでは雲の代わりに星を表示する", async ({
-  page,
-}) => {
-  await page.emulateMedia({ colorScheme: "dark" });
+test("ダウンロードページは、ブランドのライトの空に雲を表示する", async ({ page }) => {
   await openDownload(page, "windows");
-  await expect(page.locator(".download-sky")).toHaveCSS("background-color", "rgb(48, 52, 70)");
-  await expect(page.locator(".stars i").first()).not.toHaveCSS(
-    "background-color",
-    "rgba(0, 0, 0, 0)",
-  );
-  const stars = await page.locator(".stars > div:first-child i").evaluateAll((items) =>
-    items.map((item) => {
-      const { backgroundColor, clipPath } = getComputedStyle(item);
-      return { backgroundColor, clipPath };
-    }),
-  );
-  expect(
-    stars.every(({ backgroundColor }) =>
-      ["rgb(255, 223, 149)", "rgb(255, 255, 255)"].includes(backgroundColor),
-    ),
-  ).toBe(true);
-  // 丸と四芒星、五芒星だけを使う。
-  const vertices = stars.map(({ clipPath }) =>
-    clipPath === "none" ? 0 : clipPath.split(",").length,
-  );
-  expect(new Set(vertices)).toEqual(new Set([0, 8, 10]));
-  await expect(page.locator(".clouds svg").first()).toHaveCSS("fill", "rgba(0, 0, 0, 0)");
+  await expect(page.locator(".download-sky")).toHaveCSS("background-color", "rgb(239, 241, 245)");
+  await expect(page.locator(".clouds svg").first()).toHaveCSS("fill", "rgb(220, 224, 232)");
 });
 
 for (const available of ["Windows", "Linux"] as const) {
@@ -250,9 +220,7 @@ test("安定版の Linux でディストリビューション別に配布物を�
   await expect(windows.locator("svg")).toHaveCount(2);
   await linux.press("Enter");
   await expect(page.getByRole("menu")).toHaveCSS("background-color", "rgb(239, 241, 245)");
-  await page.emulateMedia({ colorScheme: "dark" });
-  await expect(page.getByRole("menu")).toHaveCSS("background-color", "rgb(48, 52, 70)");
-  await expect(page.getByRole("menu")).toHaveCSS("color", "rgb(198, 208, 245)");
+  await expect(page.getByRole("menu")).toHaveCSS("color", "rgb(76, 79, 105)");
   const formats = page.getByRole("menuitem");
   await expect(formats).toHaveText([
     "AppImage",
