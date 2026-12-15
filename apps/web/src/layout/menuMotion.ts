@@ -29,6 +29,9 @@ export const CLOSE_MS = Math.ceil(
 const ITEM_BLUR = 8;
 const ITEM_DELAY = 120;
 const ITEM_STAGGER = 28;
+/** 閉じるとき、中身は縮む前にぼかさず素早く消し、アイコンは面が小さくなってから現れる（重ならないように） */
+const ITEM_FADE_MS = 90;
+const ICON_DELAY = 140;
 
 const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 
@@ -110,14 +113,14 @@ export function menuMotion(popup: HTMLElement) {
       ? animate(icon, { opacity: 0, duration: 120, ease: "out(2)" })
       : animate(icon, {
           opacity: [0, 1],
-          duration: 200,
-          delay: 80,
+          duration: 160,
+          delay: ICON_DELAY,
           ease: "out(2)",
         });
     itemAnim = animate(items, {
       opacity: to,
-      filter: open ? "blur(0px)" : `blur(${ITEM_BLUR}px)`,
-      duration: open ? 360 : 140,
+      ...(open && { filter: "blur(0px)" }),
+      duration: open ? 360 : ITEM_FADE_MS,
       ease: "out(2)",
       delay: open ? stagger(ITEM_STAGGER, { start: ITEM_DELAY }) : 0,
       onComplete: () => {
