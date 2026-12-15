@@ -12,19 +12,15 @@ import { useChangeLocale } from "@/layout/LanguageMenu";
 import { Logo } from "@/layout/Logo";
 import { ThemeToggle } from "@/layout/ThemeToggle";
 import { REPO_URL } from "@/links";
-import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
-import { slideFrom, usePopupPresence } from "@/ui/usePopupPresence";
+import { usePopupPresence } from "@/ui/usePopupPresence";
 import { buttonClass } from "@/ui/variants";
 import { useNavItems } from "@/layout/nav";
-
-/** メニューの開閉で、項目が動く距離（px） */
-const MENU_ITEM_SHIFT = 24;
 
 /** ハンバーガーと X が入れ替わるたびに、新しいアイコンが少し行き過ぎながら回って入る */
 function spin(el: HTMLElement) {
   if (reducedMotion()) return;
-  animate(el, { rotate: [-90, 0], duration: duration("normal"), ease: "outBack(1.7)" });
+  animate(el, { rotate: [-90, 0], duration: 250, ease: "outBack(1.7)" });
 }
 
 /** 作られたときに回す ref（関数を固定して、描き直しで回し直さない） */
@@ -32,11 +28,18 @@ const spinOnMount = (el: HTMLElement | null) => {
   if (el) spin(el);
 };
 
-/**
- * 面の出入り。面は帯と同じ色で動きが見えないので、ずらさずに薄れるだけにする。閉じるときは、項目が消え始めてから面を薄れさせ、下の本文のカードが
- * ゆっくり見えてくるようにする（既定の in(3) では、最後の一瞬で消えたように見える）
- */
-const PRESENCE = { ...slideFrom("bottom", 0, "slow", "slow"), exitEase: "out(2)", exitDelay: 120 };
+/*
+  出入りの動きは website_V3 の pomacentrus（FullScreenMenu）と同じ。
+  開くときは、面が 300ms でフェードインし、250ms 遅れて項目が 128px 下から 50ms ずつ遅らせて入る。
+  閉じるときは、項目が 300ms で下へ沈みながら消え（最後の項目から順に 50ms ずつ遅らせる）、全部消えてから面が 300ms で薄れる。
+  GSAP の power2 は anime.js の 3 乗（out(3)）に当たる
+*/
+const PANEL_MS = 300;
+const ITEM_SHIFT = 128;
+const ITEM_STAGGER = 50;
+const ITEM_START = 250;
+const ITEM_ENTER = { duration: 1000, ease: "cubicBezier(0.16, 1, 0.3, 1)" };
+const ITEM_EXIT = { duration: 300, ease: "in(3)" };
 
 /**
  * サイト全体のメニュー。ヘッダーの下から画面の下端までを帯と同じ色で覆い、本文のカードを隠して、帯の上にロゴ、
@@ -54,7 +57,17 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
     if (wasOpen.current && !open && iconRef.current) spin(iconRef.current);
     wasOpen.current = open;
   }, [open]);
-  const presence = usePopupPresence<HTMLDivElement>(open, PRESENCE);
+  // 項目は、ロゴ、ページ、GitHub、言語とテーマの行の順。面は、すべての項目が消えてから薄れる
+  const itemCount = items.length + 3;
+  const presence = usePopupPresence<HTMLDivElement>(open, {
+    axis: "y",
+    offset: 0,
+    enter: PANEL_MS,
+    exit: PANEL_MS,
+    enterEase: "out(3)",
+    exitEase: "inOut(3)",
+    exitDelay: ITEM_EXIT.duration + ITEM_STAGGER * (itemCount - 1),
+  });
   const popupRef = useRef<HTMLDivElement | null>(null);
   const justMounted = useRef(false);
   // 開いたときに、項目が上から順に入る
@@ -67,16 +80,15 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
       if (reducedMotion()) return;
       animate(el.querySelectorAll("[data-menu-item]"), {
         opacity: [0, 1],
-        y: [MENU_ITEM_SHIFT, 0],
-        duration: 500,
-        delay: stagger(60, { start: 80 }),
-        ease: "out(4)",
+        y: [ITEM_SHIFT, 0],
+        ...ITEM_ENTER,
+        delay: stagger(ITEM_STAGGER, { start: ITEM_START }),
       });
     },
     [presence],
   );
   /*
-    閉じるときは、項目が下から順に沈みながら消え、少し遅れて面が薄れる（PRESENCE）。
+    閉じるときは、項目が下から順に沈みながら消え、全部消えてから面が薄れる。
     閉じている途中で開き直したときは戻す
   */
   useLayoutEffect(() => {
@@ -86,10 +98,9 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
     if (!el || (open && mounted) || reducedMotion()) return;
     const anim = animate(el.querySelectorAll("[data-menu-item]"), {
       opacity: open ? 1 : 0,
-      y: open ? 0 : MENU_ITEM_SHIFT,
-      duration: duration("normal"),
-      delay: stagger(40, { reversed: !open }),
-      ease: open ? "out(3)" : "in(2)",
+      y: open ? 0 : ITEM_SHIFT,
+      ...(open ? ITEM_ENTER : ITEM_EXIT),
+      delay: stagger(ITEM_STAGGER, { from: open ? "first" : "last" }),
     });
     return () => {
       anim.cancel();
