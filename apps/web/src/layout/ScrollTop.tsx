@@ -41,10 +41,10 @@ export function ScrollTop() {
     <CornerSlot
       corner="bottom-right"
       slotRef={slot}
-      className={STRETCH_SLOT["bottom-right"].className}
+      className={STRETCH_SLOT.className}
       style={{
         visibility: "hidden",
-        transformOrigin: STRETCH_SLOT["bottom-right"].transformOrigin,
+        transformOrigin: STRETCH_SLOT.transformOrigin,
       }}
     >
       <button

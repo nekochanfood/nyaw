@@ -61,25 +61,18 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
       <Dialog.Trigger
         data-menu-trigger
         aria-label={t("open_menu")}
-        className={buttonClass({
-          variant: "fixed",
-          size: "none",
-          className: "flex h-12 w-full items-center justify-start overflow-hidden md:h-14",
-        })}
+        className={buttonClass({ variant: "fixed", size: "iconXl" })}
       >
-        <span className="grid size-12 shrink-0 place-items-center md:size-14">
-          <List weight="bold" className="size-5 md:size-6" />
-        </span>
-        {/* ホバーで伸びたときに見せる（cornerMotion） */}
-        <span
-          data-corner-label
-          aria-hidden
-          className="shrink-0 pr-5 pl-1 text-sm font-semibold whitespace-nowrap"
-        >
-          {t("menu")}
-        </span>
+        <List weight="bold" className="size-5 md:size-6" />
       </Dialog.Trigger>
       <Dialog.Portal>
+        {/* 画面全体にかけるベール。メニューに目が向くよう、背後を暗くする（menuMotion が出し入れする）。操作は通す。
+            メニューの箱は transform を持ち、中の fixed は箱が基準になるので、箱の外に置く */}
+        <div
+          aria-hidden
+          data-menu-veil
+          className="pointer-events-none fixed inset-0 z-(--layer-menu) bg-[rgb(0_0_0/0.45)]"
+        />
         <Dialog.Popup
           ref={ref}
           // タップやクリックで開いたときに、最初のリンクにフォーカスの枠を出さない。キーボードのときだけ中へ移す
@@ -90,15 +83,13 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
             data-menu-panel
             className={`pointer-events-auto absolute ${CORNER_POSITION["top-left"]} overflow-hidden bg-[#282828] text-[#eeeeee] [color-scheme:dark] [corner-shape:round]`}
           >
-            {/* 閉じた姿のボタンのアイコン。面の左上に置く（ボタンが伸びていても、ラベルは面に出さない） */}
+            {/* 閉じた姿のボタン（ハンバーガー）。面の中心に置く */}
             <span
               aria-hidden
               data-menu-icon
-              className="pointer-events-none absolute top-0 left-0 flex h-(--notch-button) items-center"
+              className="pointer-events-none absolute top-1/2 left-1/2 flex size-(--notch-button) -translate-x-1/2 -translate-y-1/2 items-center justify-center"
             >
-              <span className="grid size-(--notch-button) shrink-0 place-items-center">
-                <List weight="bold" className="size-5 md:size-6" />
-              </span>
+              <List weight="bold" className="size-5 md:size-6" />
             </span>
             <div
               data-menu-content

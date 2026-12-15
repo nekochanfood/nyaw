@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
-import { CornerSlot, STRETCH_SLOT } from "@/layout/CornerSlot";
+import { CornerSlot } from "@/layout/CornerSlot";
 import { cornerMotion } from "@/layout/cornerMotion";
 import { useLoadingSettled } from "@/layout/Loading";
 import { MobileMenu } from "@/layout/MobileMenu";
@@ -31,13 +31,7 @@ export function Header() {
 
   return (
     <header className="h-(--frame-top)">
-      <CornerSlot
-        corner="top-left"
-        slotRef={slot}
-        data-header-item
-        className={STRETCH_SLOT["top-left"].className}
-        style={{ transformOrigin: STRETCH_SLOT["top-left"].transformOrigin }}
-      >
+      <CornerSlot corner="top-left" slotRef={slot} data-header-item>
         <MobileMenu open={menuOpen} setOpen={setMenuOpen} />
       </CornerSlot>
     </header>
