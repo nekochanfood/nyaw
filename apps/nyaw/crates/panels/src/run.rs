@@ -400,7 +400,9 @@ pub fn run_shell(
                         redraw |= asked && visible;
                         // ビューの `cx.notify()` や `refresh` は、ウィンドウを「描き直しが必要」にする。それを見て描く
                         // （タイマーや非同期の結果で更新したビューが、`ui::notify` を呼ばなくても反映される）。
-                        redraw |= visible && window.is_dirty();
+                        // GPUI が自身のフレーム（`request_animation_frame` のコールバック）で描いた絵は、そのフレームで
+                        // 「描き直しが必要」が消えるため、読み戻されていなければ描き直して届ける（`take_unread`）。
+                        redraw |= visible && (window.is_dirty() || take_unread(window));
                         if visible
                             && (transitioning
                                 || cx

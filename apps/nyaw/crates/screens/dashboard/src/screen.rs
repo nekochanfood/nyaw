@@ -26,7 +26,8 @@ pub(crate) fn screen_spec(
 
 impl Screen {
     /// いまの表示のうち、時間だけで変わるもの。前回と同じなら描き直しても同じ絵になる（毎秒の再描画の判定）。
-    /// 時計は分、通知は経過時間の文字列、再生中は再生位置の秒、ランチャーはソース到着待ちの間だけ毎秒。
+    /// 時計は分、通知は経過時間の文字列、再生中は再生位置の秒（一時停止中も、外部のシークで変わる）、ランチャーはソース
+    /// 到着待ちの間だけ毎秒。
     fn time_key(&self, cx: &App) -> (i64, u64, Option<u64>, Option<i64>) {
         use std::hash::{Hash, Hasher};
         let now = i18n::now();
@@ -42,9 +43,7 @@ impl Screen {
             }
         }
         let position = match self.page {
-            Page::NowPlaying => (control.media.as_ref())
-                .filter(|m| m.playing)
-                .map(|m| m.position_now().as_secs()),
+            Page::NowPlaying => (control.media.as_ref()).map(|m| m.position_now().as_secs()),
             _ => None,
         };
         let waiting =
@@ -60,7 +59,10 @@ impl Screen {
     ) -> Self {
         // 1 秒ごとに、時間で変わる表示（時計・通知の経過時間・再生位置・ソース到着待ち）が前回と違うときだけ再描画する。
         cx.spawn(async move |this, cx| {
-            let mut last = None;
+            // 最初の待機の前に、いまの表示を覚える（最初の 1 秒で分が変わっても描き直す）。
+            let Ok(mut last) = this.update(cx, |s, cx| Some(s.time_key(cx))) else {
+                return;
+            };
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let tick = |s: &mut Self, cx: &mut Context<Self>| {

@@ -133,7 +133,9 @@ fn scenario(remote: &Sender<ui::Remote>) {
             println!("redraw_idle:   notify -> panel {id}: {n} draws");
         }
     }
-    assert!(drew >= 1, "a notified view is redrawn");
+    // 通知したダッシュボード（パネル 0）が描き直されること（ほかのパネルの描画で通らないよう、そのパネルの数で見る）。
+    let bar = after.get(&0).map_or(0, |v| v.0) - before.get(&0).map_or(0, |v| v.0);
+    assert!(bar >= 1, "a notified view is redrawn");
     // 同じ通知を、描き直しの要求つき（`ui::notify` 相当）でも。
     for label in ["ui::notify-like", "cx.notify() again"] {
         std::thread::sleep(SETTLE);
@@ -159,6 +161,7 @@ fn scenario(remote: &Sender<ui::Remote>) {
         let after = snapshot(remote);
         let n = after.get(&0).map_or(0, |v| v.0) - before.get(&0).map_or(0, |v| v.0);
         println!("redraw_idle: {label} -> panel 0: {n} draws within 1.5s");
+        assert!(n >= 1, "{label}: a notified view is redrawn");
     }
     let steps: [(&str, Option<Page>); 6] = [
         ("bar only", None),
