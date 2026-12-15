@@ -74,12 +74,12 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
         >
           <div
             data-menu-panel
-            className={`pointer-events-auto absolute ${CORNER_POSITION["top-left"]} size-(--notch-button) overflow-hidden rounded-[calc(var(--notch-button)/2)] bg-[#282828] text-[#eeeeee] [color-scheme:dark] [corner-shape:round]`}
+            className={`pointer-events-auto absolute ${CORNER_POSITION["top-left"]} overflow-hidden bg-[#282828] text-[#eeeeee] [color-scheme:dark] [corner-shape:round]`}
           >
             <span
               aria-hidden
               data-menu-icon
-              className="pointer-events-none absolute top-0 left-0 flex size-(--notch-button) items-center justify-center"
+              className="pointer-events-none absolute top-1/2 left-1/2 flex size-(--notch-button) -translate-x-1/2 -translate-y-1/2 items-center justify-center"
             >
               <List weight="bold" className="size-5 md:size-6" />
             </span>
