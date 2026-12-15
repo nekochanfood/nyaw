@@ -610,9 +610,9 @@ test("左の目次のパネルは、押し上げられても上の角を丸く�
   await page.setViewportSize({ width: 1440, height: 700 });
   await gotoStill(page, "/en/docs/building");
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  // パネルはヘッダーの下へ押し上げられ、上の角を描く部品はヘッダーのすぐ下に留まる
+  // パネルは帯の下へ押し上げられ、上の角を描く部品は帯のすぐ下（8px）に留まる
   await expect.poll(async () => (await boxOf(page, "#docs-sidebar nav")).y).toBeLessThan(64);
-  expect(Math.round((await boxOf(page, "[data-panel-cap]")).y)).toBe(64);
+  expect(Math.round((await boxOf(page, "[data-panel-cap]")).y)).toBe(8);
 });
 
 test("本文の上下端は、スクロールした中身をページの地へ溶かす", async ({ page }) => {
@@ -660,7 +660,7 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
       [id, top] as const,
     );
   // 2 つめの見出しが読む位置を過ぎたら、そこまでの 2 つを塗り、間の線を引ききる
-  await scrollToHeading("packages-for-linux", 100);
+  await scrollToHeading("packages-for-linux", 40);
   await expect(current).toHaveText("Packages for Linux");
   await expect(lit).toHaveCount(2);
   // 読んでいる見出しの点は、左の目次の開いているページの点と同じく、大きくしない（直径 10px）
