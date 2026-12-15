@@ -1,16 +1,27 @@
-import { animate, stagger } from "animejs";
+import { animate, spring, stagger } from "animejs";
 
 import { cornerNotches, menuNotchPath, NOTCH_GAP } from "@/layout/CornerNotch";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
  * メニューの開閉。左上のボタン（閉じた姿はボタンと同じ大きさの円）が、同じ左上の角を保ったまま広がってメニューの面になり、
- * 閉じるときは、ボタンの大きさまで縮む。面が動く間、本文のカードの左上の凹み（CornerNotch）は、面の今の大きさを
+ * 閉じるときは、ばねでボタンの大きさまで縮む。面が動く間、本文のカードの左上の凹み（CornerNotch）は、面の今の大きさを
  * 空き（NOTCH_GAP）を空けて囲む形に毎フレーム計算し直す（menuNotchPath）。中身は、少しぼかした姿から遅れて澄んで現れる。
  * 面（data-menu-panel）は閉じた姿の大きさを CSS で持ち、中身の箱（その最初の子）の大きさが開いた姿の大きさになる
  */
 export const OPEN_MS = 560;
-export const CLOSE_MS = 340;
+/*
+  閉じるときは、ばね（Material の motion physics と同じく、勢いを持って縮み、ボタンの大きさで受け止められて、行き過ぎてから戻る）。
+  高さのほうが少し大きく行き過ぎる。ばねが落ち着くまでの間（CLOSE_MS）は、面を残す
+*/
+const closeSpring = (bounce: number) => spring({ bounce, duration: 260 });
+const CLOSE_BOUNCE = { w: 0.25, h: 0.35 };
+export const CLOSE_MS = Math.ceil(
+  Math.max(
+    closeSpring(CLOSE_BOUNCE.w).settlingDuration,
+    closeSpring(CLOSE_BOUNCE.h).settlingDuration,
+  ),
+);
 const ITEM_BLUR = 8;
 const ITEM_DELAY = 120;
 const ITEM_STAGGER = 28;
@@ -69,8 +80,8 @@ export function menuMotion(popup: HTMLElement) {
       return done();
     }
     anim = animate(size, {
-      w: { to, ease: open ? "outBack(0.9)" : "inOutCubic" },
-      h: { to, ease: open ? "outBack(0.7)" : "inOutCubic" },
+      w: { to, ease: open ? "outBack(0.9)" : closeSpring(CLOSE_BOUNCE.w) },
+      h: { to, ease: open ? "outBack(0.7)" : closeSpring(CLOSE_BOUNCE.h) },
       duration: open ? OPEN_MS : CLOSE_MS,
       onUpdate: draw,
       onComplete: done,
