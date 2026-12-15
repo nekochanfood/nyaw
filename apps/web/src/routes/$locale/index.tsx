@@ -106,7 +106,10 @@ function Landing() {
         下の領域がロゴの下に収まらないときは、上下の行がそろって伸び、カードが縦に伸びる（ロゴには食い込まない。
         後ろのグラデーションも、ロゴには重ならない）
       */}
-      <div className="relative z-10 row-start-2 flex items-center justify-center p-(--content-pad-x)">
+      <div
+        data-landing-logo
+        className="relative z-10 row-start-2 flex items-center justify-center p-(--content-pad-x)"
+      >
         <IntroLogoSlot pending={pending} />
       </div>
       <div

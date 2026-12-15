@@ -5,6 +5,11 @@ use super::*;
 use gpui::{AnyView, Context, Modifiers, Render, TestAppContext, VisualTestContext, Window};
 use std::fs;
 
+/// テスト用の同梱プラグイン（`BUNDLED`）の ID。
+const BUNDLED_SAMPLE: &str = "net.chanfoo.nyaw.bundled-sample";
+/// 再生中の画面の例（`apps/nyaw/plugins/examples/now-playing`）の ID。
+const NOW_PLAYING_EXAMPLE: &str = "net.chanfoo.nyaw.example.now-playing";
+
 /// テスト用のプラグインのフォルダー（`name` ごとに別。前回の中身は消す）。
 fn plugin_dir(name: &str, id: &str, code: &str) -> PathBuf {
     let dir = std::env::temp_dir()
@@ -993,7 +998,12 @@ fn a_broken_pin_file_is_an_error() {
 fn bundled_plugins_can_be_switched_off(cx: &mut TestAppContext) {
     let path = std::env::temp_dir().join(format!("nyaw-bundled-{}.toml", std::process::id()));
     let _ = fs::remove_file(&path);
-    let summary = |cx: &mut App| list(cx).into_iter().find(|p| p.key == NOW_PLAYING).unwrap();
+    let summary = |cx: &mut App| {
+        list(cx)
+            .into_iter()
+            .find(|p| p.key == BUNDLED_SAMPLE)
+            .unwrap()
+    };
     cx.update(|cx| {
         cx.set_global(Plugins {
             off: SavedList::stored_in(ListStore::File(path.clone())),
@@ -1001,28 +1011,28 @@ fn bundled_plugins_can_be_switched_off(cx: &mut TestAppContext) {
         });
         load_bundled(cx);
         assert!(!summary(cx).disabled, "最初から動かす");
-        set_bundled(NOW_PLAYING, false, cx);
+        set_bundled(BUNDLED_SAMPLE, false, cx);
         assert!(summary(cx).disabled);
         assert_eq!(summary(cx).page, None, "止めたらすぐ止める");
         assert!(
-            !bar(cx).iter().any(|p| p.key == NOW_PLAYING),
+            !bar(cx).iter().any(|p| p.key == BUNDLED_SAMPLE),
             "止めたものはバーに出さない"
         );
     });
     cx.run_until_parked();
-    assert_eq!(read_list(ListKind::Off, &path).unwrap(), [NOW_PLAYING]);
+    assert_eq!(read_list(ListKind::Off, &path).unwrap(), [BUNDLED_SAMPLE]);
     // 起動し直したときも、止めたままにする。
     cx.update(|cx| {
         cx.set_global(Plugins {
             off: SavedList {
-                ids: vec![NOW_PLAYING.to_string()],
+                ids: vec![BUNDLED_SAMPLE.to_string()],
                 ..SavedList::stored_in(ListStore::File(path.clone()))
             },
             ..Plugins::default()
         });
         load_bundled(cx);
         assert!(summary(cx).disabled);
-        set_bundled(NOW_PLAYING, true, cx);
+        set_bundled(BUNDLED_SAMPLE, true, cx);
         assert!(!summary(cx).disabled);
         assert!(summary(cx).page.is_some(), "動かしたらすぐ読み込み直す");
     });
@@ -1049,7 +1059,7 @@ fn an_unreadable_bundled_list_keeps_bundled_plugins_off(cx: &mut TestAppContext)
     assert!(matches!(broken.store, ListStore::Broken(_)));
     let ids = broken.ids.clone();
     assert_eq!(ids, bundled_ids(), "同梱のものをすべて止める");
-    assert!(ids.iter().any(|id| id == NOW_PLAYING));
+    assert!(ids.iter().any(|id| id == BUNDLED_SAMPLE));
     cx.update(|cx| {
         cx.set_global(Plugins {
             off: broken,
@@ -1060,8 +1070,12 @@ fn an_unreadable_bundled_list_keeps_bundled_plugins_off(cx: &mut TestAppContext)
             list(cx).iter().all(|p| p.disabled),
             "どれを止めたか分からないので、動かさない"
         );
-        set_bundled(NOW_PLAYING, true, cx);
-        assert!(list(cx).iter().any(|p| p.key == NOW_PLAYING && !p.disabled));
+        set_bundled(BUNDLED_SAMPLE, true, cx);
+        assert!(
+            list(cx)
+                .iter()
+                .any(|p| p.key == BUNDLED_SAMPLE && !p.disabled)
+        );
     });
     cx.run_until_parked();
     assert_eq!(
@@ -1075,7 +1089,7 @@ fn an_unreadable_bundled_list_keeps_bundled_plugins_off(cx: &mut TestAppContext)
 /// 止めたまま起動した同梱のプラグインも、起動のときに読んだ値を覚える。動かし直したとき、残した値を渡して書ける。
 #[gpui::test]
 fn a_bundled_plugin_started_off_keeps_its_stored_values(cx: &mut TestAppContext) {
-    let id = NOW_PLAYING;
+    let id = BUNDLED_SAMPLE;
     let data = std::env::temp_dir().join(format!("nyaw-bundled-data-{}", std::process::id()));
     let _ = fs::remove_dir_all(&data);
     fs::create_dir_all(&data).unwrap();
@@ -1089,7 +1103,7 @@ fn a_bundled_plugin_started_off_keeps_its_stored_values(cx: &mut TestAppContext)
             },
             ..Plugins::default()
         });
-        let mut changes = bundled(Some(&bundled_dir("now-playing")));
+        let mut changes = bundled(Some(&bundled_dir("sample")));
         for change in &mut changes {
             if let Change::Read { disk, .. } = change {
                 *disk = Some((id.to_string(), Ok(values.clone())));
@@ -1148,8 +1162,8 @@ fn reloading_or_toggling_keeps_the_list_order(cx: &mut TestAppContext) {
         reload(&key(1), cx);
         load_now(&dirs[1], Source::Installed, cx);
         assert_eq!(order(cx), before, "読み直しても並びを変えない");
-        set_bundled(NOW_PLAYING, false, cx);
-        set_bundled(NOW_PLAYING, true, cx);
+        set_bundled(BUNDLED_SAMPLE, false, cx);
+        set_bundled(BUNDLED_SAMPLE, true, cx);
         assert_eq!(
             order(cx),
             before,
@@ -1395,14 +1409,14 @@ end }
 fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
     let dir = plugin_dir(
         "impostor",
-        NOW_PLAYING,
+        BUNDLED_SAMPLE,
         "nyaw.page { title = 'x', render = function() return nyaw.ui.text('x') end }",
     );
     cx.update(|cx| {
         load_bundled(cx);
         // 同梱のプラグインは、どれも止まらずに動き、ページを持つ。
         let all = list(cx);
-        assert!(all.iter().any(|p| p.key == NOW_PLAYING));
+        assert!(all.iter().any(|p| p.key == BUNDLED_SAMPLE));
         for bundled in &all {
             assert_eq!(bundled.source, Source::Bundled);
             assert_eq!(
@@ -1430,11 +1444,11 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
                 .global::<Plugins>()
                 .list
                 .iter()
-                .find(|p| p.key() == NOW_PLAYING);
+                .find(|p| p.key() == BUNDLED_SAMPLE);
             p.map(|p| (p.generation, p.error.clone())).unwrap()
         };
         let before = bundled(cx).0;
-        reload(NOW_PLAYING, cx);
+        reload(BUNDLED_SAMPLE, cx);
         reload_bundled(cx);
         let (after, error) = bundled(cx);
         assert_ne!(after, before);
@@ -1443,14 +1457,18 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 同梱の再生中の画面は、ページ全体に広げる背景の画像をページ（`card_panel`）の角に合わせて丸める。丸めないと、
+/// 再生中の画面の例（`examples/now-playing`）は、ページ全体に広げる背景の画像をページ（`card_panel`）の角に合わせて丸める。丸めないと、
 /// 画像の四角い角がパネルの角丸からはみ出す。
 #[gpui::test]
 fn the_now_playing_backdrop_follows_the_page_corners(cx: &mut TestAppContext) {
     cx.update(|cx| {
         cx.default_global::<ui::PanelControl>().media = Some(playing(true));
-        load_bundled(cx);
-        let (node, _, _) = render(NOW_PLAYING, &bundled_dir("now-playing"), cx).unwrap();
+        let dir = Path::new(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../plugins/examples/now-playing"
+        ));
+        load_now(dir, Source::Dev, cx);
+        let (node, _, _) = render(NOW_PLAYING_EXAMPLE, dir, cx).unwrap();
         let Node::Layers { children, .. } = node else {
             panic!("{node:?}")
         };

@@ -100,7 +100,8 @@ html:not(.motion) [data-loading-bubbles] {
     2.25 秒かける。回る時刻が丸ごとに違うので、カードの外では重なることがあるが、カードの中では重ならない（時間や
     順番の間隔を変えたら確かめ直す）
   */
-  .motion:not([data-bubbles-in]) .bubble {
+  .motion:not([data-bubbles-in]) .bubble,
+  .motion [data-bubbles-out] .bubble {
     rotate: calc(var(--bubble-turn, 1) * -90deg);
     transform: translate(
       calc(var(--from-x) * 300 * var(--u)),
@@ -111,6 +112,11 @@ html:not(.motion) [data-loading-bubbles] {
     transition:
       transform 1.6s cubic-bezier(0.85, 0, 0.15, 1) calc(var(--order) * 50ms),
       rotate 2.25s cubic-bezier(0, 0.55, 0.45, 1) calc(var(--order) * 50ms);
+  }
+  /* ダウンロードへはイントロの逆を倍速で。全部の丸が一斉に、回らずに外へ動く。 */
+  .motion [data-bubbles-out] .bubble {
+    rotate: none;
+    transition: transform 800ms cubic-bezier(0.85, 0, 0.15, 1) 325ms;
   }
 }
 /*

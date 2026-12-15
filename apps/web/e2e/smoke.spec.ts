@@ -67,53 +67,57 @@ for (const path of ["/en", "/ja", "/en/about", "/ja/download", "/en/support"]) {
   });
 }
 
-test("角丸のカードに本文を収めるのは、ランディングページだけにする", async ({ page }) => {
+test("どのページも本文を角丸のカードで囲み、ブランドのページだけブランドのカードにする", async ({
+  page,
+}) => {
   const card = page.locator("div.frame-x[data-card]");
-  await gotoStill(page, "/en");
-  await expect(card).toHaveCSS("border-bottom-left-radius", "24px");
-  await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  for (const path of ["/en/about", "/en/download", "/en/support", "/en/docs"]) {
+  for (const path of ["/en", "/en/download"]) {
     await gotoStill(page, path);
-    // 本文の箱は地も角丸も持たず、ページ全体の地がそのまま見える
-    await expect(card).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-    await expect(card).toHaveCSS("border-bottom-left-radius", "0px");
-    // 画面に固定した帯も、角丸の枠ではなく上辺の覆いだけにする
-    await expect(page.locator("[data-frame-band]")).toHaveCSS("border-top-left-radius", "0px");
+    await expect(card).toHaveAttribute("data-brand");
+    await expect(card.locator(path === "/en" ? ".bubbles" : ".city")).toBeVisible();
+    await expect(card).not.toHaveCSS("border-bottom-left-radius", "0px");
+    await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  }
+  for (const path of ["/en/about", "/en/support", "/en/docs"]) {
+    await gotoStill(page, path);
+    await expect(card).not.toHaveAttribute("data-brand");
+    await expect(card).not.toHaveCSS("border-bottom-left-radius", "0px");
+    // 標準のページのカードは、白い地
+    await expect(card).toHaveCSS("background-color", "oklch(1 0 0)");
   }
 });
 
-test("ランディングページから移ると、角丸のカードがなくなり、戻るとカードが戻る", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "狭い画面のヘッダーのリンクはメニューの中にある");
+test("メニューから、ダウンロード、サポート、ホームへ移る", async ({ page }) => {
   await gotoStill(page, "/en");
-  const card = page.locator("div.frame-x[data-card]");
-  await page.getByRole("banner").getByRole("link", { name: "Download" }).click();
-  await expect(page).toHaveURL(/\/en\/download$/);
-  await expect(card).toHaveCSS("border-bottom-left-radius", "0px");
-  await page.getByRole("banner").getByRole("link").first().click();
-  await expect(page).toHaveURL(/\/en$/);
-  await expect(card).toHaveCSS("border-bottom-left-radius", "24px");
+  for (const [name, url] of [
+    ["Download", /\/en\/download$/],
+    ["Support", /\/en\/support$/],
+    ["Home", /\/en$/],
+  ] as const) {
+    await page.getByRole("button", { name: "Open menu" }).click();
+    await page.getByRole("dialog").getByRole("link", { name }).click();
+    await expect(page).toHaveURL(url);
+  }
 });
 
-test("どのページも、帯の内側は高さから作る 3:2 になり、幅が足りなければ画面の幅いっぱいになる", async ({
+test("どのページも、カードは高さから作る 3:2 になり、幅が足りなければ画面の幅いっぱいになる", async ({
   page,
   isMobile,
 }) => {
   test.skip(isMobile, "狭い画面では、どのページも画面の幅いっぱいになる");
-  const width = () => page.getByRole("banner").evaluate((el) => el.clientWidth);
+  const width = () => page.locator("div.frame-x[data-card]").evaluate((el) => el.clientWidth);
   for (const path of ["/en", "/en/about", "/en/docs"]) {
-    // 内側の高さは、画面の高さから、上の帯（4rem）と下の帯（12px）を除いた値
+    // 内側の高さは、画面の高さから、上の帯（4rem）と下の帯（8px）を除いた値
     await page.setViewportSize({ width: 1200, height: 900 });
     await gotoStill(page, path);
-    // 3:2 の幅（824 × 1.5 = 1236）が、画面の幅から左右の帯（12px ずつ）を除いた幅（1176）に足りない
-    expect(await width(), path).toBe(1176);
+    // 3:2 の幅（884 × 1.5 = 1326）が、画面の幅から左右の帯（8px ずつ）を除いた幅（1184）に足りない。
+    // gotoStill は load を待たないので、組み終わる前に一度だけ測らず、幅がそろうまで待つ
+    await expect.poll(width, path).toBe(1184);
     // 画面の幅が足りれば 3:2。大きな画面でも、幅を上限では切らない
     await page.setViewportSize({ width: 1600, height: 900 });
-    await expect.poll(width, path).toBe(1236);
+    await expect.poll(width, path).toBe(1326);
     await page.setViewportSize({ width: 2560, height: 1000 });
-    await expect.poll(width, path).toBe(1386);
+    await expect.poll(width, path).toBe(1476);
   }
 });
 
@@ -140,11 +144,27 @@ test("robots.txt と sitemap.xml を返す", async ({ request, baseURL }) => {
 });
 
 test("リンクに乗せると、移る前にドキュメントを先に読み込む", async ({ page, isMobile }) => {
-  test.skip(!!isMobile, "ヘッダーのリンクは、狭い画面では出ない");
+  test.skip(!!isMobile, "メニューのリンクに乗せる操作はデスクトップで確かめる");
   await gotoStill(page, "/en");
+  await page.getByRole("button", { name: "Open menu" }).click();
   // 目次を返すサーバー関数（getDocsPage）の応答
   const preloaded = page.waitForResponse((r) => r.url().includes("/_serverFn/") && r.ok());
-  await page.locator("header nav").getByRole("link", { name: "Docs" }).hover();
+  await page
+    .getByRole("dialog")
+    .getByRole("navigation")
+    .getByRole("link", { name: "Docs" })
+    .hover();
   await preloaded;
   await expect(page).toHaveURL(/\/en$/);
+});
+
+test("About のスクロールの地は動きを減らす設定では表示しない", async ({ page }) => {
+  await gotoStill(page, "/en/about");
+  const fade = page.locator(".scroll-fade");
+  await page.evaluate(() => window.scrollTo({ top: 100, behavior: "instant" }));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(48);
+  await expect(fade).toHaveCSS("opacity", "0");
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await expect(fade).toHaveCSS("opacity", "1");
+  await expect(fade).toHaveCSS("animation-name", "none");
 });

@@ -246,9 +246,7 @@ impl Screen {
         // 動いていてページのあるプラグイン。無ければ見出しごと出さない。
         l.plugins = plugins::list(cx)
             .into_iter()
-            // 再生中の画面は、バーの再生中のボタンから開く。
             .filter(|p| p.page.is_some() && p.error.is_none() && !p.disabled)
-            .filter(|p| p.key != plugins::NOW_PLAYING)
             .collect();
         let plugin_tiles: Vec<_> = (l.plugins.iter())
             .enumerate()

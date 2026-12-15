@@ -3,11 +3,10 @@ import { useEffect, useRef } from "react";
 
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
-import { useTheme } from "@/theme";
 
 /**
  * ダッシュボードを開き、モニターのボタンでデスクトップを映す動き（About ページの特徴のカルーセル）。アプリを動かして撮った
- * 動画（apps/web/studio/about.toml の desktop。public/about/desktop-<テーマ>.webm）で、地の色はカードと同じ。
+ * 動画（apps/web/studio/about.toml の desktop。public/about/desktop-light.webm）で、地の色はカードと同じ。
  *
  * ふだんは静止画（動画の最後のコマと同じ絵）を見せる。カルーセルで選ばれるたびに、動画を始めから流し、流れ始めたら
  * 静止画をフェードアウトさせ、流し終えたら静止画に差し替える（同じ絵なので、差し替えは見えない）。再生の途中でカルーセルが動いたら、
@@ -15,7 +14,6 @@ import { useTheme } from "@/theme";
  * 動きを減らす設定では静止画のまま。親いっぱいに広がり、縦横比を保って中央に収まる
  */
 export function DesktopFilm({ active }: { active: boolean }) {
-  const theme = useTheme();
   const videoRef = useRef<HTMLVideoElement>(null);
   const stillRef = useRef<HTMLImageElement>(null);
   /** 再生の途中で離れたときに、静止画を戻すフェード */
@@ -50,14 +48,13 @@ export function DesktopFilm({ active }: { active: boolean }) {
       video.pause();
       back.current = animate(still, { opacity: 1, duration: duration("normal"), ease: "out(2)" });
     };
-  }, [active, theme]);
-  if (!theme) return null;
+  }, [active]);
   const media = "pointer-events-none absolute inset-0 size-full rounded-[inherit] object-contain";
   return (
-    <div key={theme} aria-hidden className="absolute inset-0 rounded-[inherit]">
+    <div aria-hidden className="absolute inset-0 rounded-[inherit]">
       <video
         ref={videoRef}
-        src={`/about/desktop-${theme}.webm`}
+        src={`/about/desktop-light.webm`}
         muted
         playsInline
         preload="auto"
@@ -65,7 +62,7 @@ export function DesktopFilm({ active }: { active: boolean }) {
         disableRemotePlayback
         className={media}
       />
-      <img ref={stillRef} src={`/about/desktop-${theme}.webp`} alt="" className={media} />
+      <img ref={stillRef} src={`/about/desktop-light.webp`} alt="" className={media} />
     </div>
   );
 }

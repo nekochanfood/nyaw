@@ -1,8 +1,7 @@
 import { useLocale } from "@/i18n/index";
-import { useTheme } from "@/theme";
 
 /**
- * アプリを動かして撮った wrist の文字盤（apps/web/studio/about.toml の wrist。public/wrist/<テーマ>-<言語>/）
+ * アプリを動かして撮った wrist の文字盤（apps/web/studio/about.toml の wrist。public/wrist/light-<言語>/）
  * の枚数。デザイン、時刻、パーソナルカラーは 1 枚ずつ違う
  */
 const COUNT = 18;
@@ -76,12 +75,10 @@ export const CELLS = (() => {
 /**
  * wrist の文字盤を水玉のように並べた絵（About ページの特徴のカルーセル）。行ごとに半分ずらし、行の間を詰めて、どの隣とも同じ
  * 隙間にする（六角形の並び）。文字盤は行ごとに 45° と -45° に交互に傾ける。大きさは 3 行が枠の高さに収まるように決め
- * （枠を container にして cqh で測る）、真ん中の行と列を枠の上下左右の中央に置く。テーマと言語はサイトのものに合わせる
+ * （枠を container にして cqh で測る）、真ん中の行と列を枠の上下左右の中央に置く。言語はサイトのものに合わせる
  */
 export function WristDots() {
-  const theme = useTheme();
   const locale = useLocale();
-  if (!theme) return null;
   // 直径を 1 とした高さ: 行の間（ROWS - 1 回）、最後の行の直径、上下の余白
   const size = 100 / (((ROWS - 1) * (1 + GAP) * Math.sqrt(3)) / 2 + 1 + 2 * GAP);
   const pitch = size * (1 + GAP);
@@ -96,7 +93,7 @@ export function WristDots() {
         return (
           <img
             key={i}
-            src={`/wrist/${theme}-${locale}/${n}.webp`}
+            src={`/wrist/light-${locale}/${n}.webp`}
             alt=""
             draggable={false}
             className="absolute max-w-none"

@@ -13,7 +13,7 @@ pixels.workspace = true
 # OpenVR の C API。ビルド時に cmake と C++ コンパイラで openvr_api を静的リンクする。
 openvr_bindings = { version = "2.1.1", optional = true }
 # OpenXR。ローダーは cmake でビルドして静的リンクする（DLL の同梱が不要になる）。
-openxr = { version = "0.22", default-features = false, features = ["static"], optional = true }
+openxr = { version = "0.23", default-features = false, features = ["static"], optional = true }
 # OpenXR / OpenVR のスワップチェーン・共有テクスチャへ画像を書き込むための Vulkan
 ash = { version = "0.38", optional = true }
 # SteamVR の vrclient を実行時にロードする。

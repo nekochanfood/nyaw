@@ -1,0 +1,5 @@
+id = "net.chanfoo.nyaw.example.now-playing"
+name = "Now Playing (example)"
+version = "1.0.0"
+api = 1
+permissions = ["media"]

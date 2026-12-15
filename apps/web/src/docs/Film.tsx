@@ -4,11 +4,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { useT } from "@/i18n/index";
 import { reducedMotion } from "@/motion/reducedMotion";
-import { useTheme } from "@/theme";
 
 /**
- * ドキュメント本文に載せる動画（`public/features/<名前>-<テーマ>.webm` と静止画の `<名前>-<テーマ>.webp`）。
- * カードで包まず角丸を継承してそのまま配置し、サイトのテーマに合うほうを無音で自動ループ再生する。
+ * ドキュメント本文に載せる動画（`public/features/<名前>-light.webm` と静止画の `<名前>-light.webp`）。
+ * カードで包まず角丸を継承してそのまま配置し、無音で自動ループ再生する。
  * 右下にアイコンのみの丸い再生／一時停止ボタンを置く。動きを減らす設定では一時停止（静止画）から始め、ボタンで再生できる
  */
 export function Film({
@@ -23,7 +22,6 @@ export function Film({
   height: number;
 }) {
   const t = useT("docs");
-  const theme = useTheme();
   const videoRef = useRef<HTMLVideoElement>(null);
   const pausedRef = useRef<boolean | null>(null);
   const [pausedByUser, setPausedByUser] = useState<boolean | null>(null);
@@ -81,7 +79,7 @@ export function Film({
       video.removeEventListener("pause", onPause);
       video.pause();
     };
-  }, [theme, pausedByUser]);
+  }, [pausedByUser]);
 
   const toggle = () => {
     const video = videoRef.current;
@@ -105,51 +103,33 @@ export function Film({
         className="relative mx-auto w-full overflow-hidden rounded-(--radius-xl)"
         style={{ maxWidth: width, aspectRatio: `${width} / ${height}` }}
       >
-        {theme ? (
-          <>
-            <video
-              key={theme}
-              ref={videoRef}
-              src={`/features/${name}-${theme}.webm`}
-              poster={`/features/${name}-${theme}.webp`}
-              aria-label={alt}
-              width={width}
-              height={height}
-              muted
-              loop
-              playsInline
-              preload="metadata"
-              disablePictureInPicture
-              disableRemotePlayback
-              className={mediaClass}
-            />
-            <button
-              type="button"
-              onClick={toggle}
-              aria-label={playing ? t("film_pause") : t("film_play")}
-              className="absolute right-3 bottom-3 grid size-9 cursor-pointer place-items-center rounded-full border border-neutral-border-subtle bg-card text-neutral-text shadow-sm transition-colors hover:bg-control-on-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
-            >
-              {playing ? (
-                <Pause weight="fill" className="size-4" aria-hidden />
-              ) : (
-                <Play weight="fill" className="-translate-x-[0.5px] size-4" aria-hidden />
-              )}
-            </button>
-          </>
-        ) : (
-          (["light", "dark"] as const).map((t) => (
-            <img
-              key={t}
-              src={`/features/${name}-${t}.webp`}
-              alt={alt}
-              width={width}
-              height={height}
-              loading="lazy"
-              decoding="async"
-              className={`${mediaClass} ${t === "light" ? "dark:hidden" : "hidden dark:block"}`}
-            />
-          ))
-        )}
+        <video
+          ref={videoRef}
+          src={`/features/${name}-light.webm`}
+          poster={`/features/${name}-light.webp`}
+          aria-label={alt}
+          width={width}
+          height={height}
+          muted
+          loop
+          playsInline
+          preload="metadata"
+          disablePictureInPicture
+          disableRemotePlayback
+          className={mediaClass}
+        />
+        <button
+          type="button"
+          onClick={toggle}
+          aria-label={playing ? t("film_pause") : t("film_play")}
+          className="absolute right-3 bottom-3 grid size-9 cursor-pointer place-items-center rounded-full border border-neutral-border-subtle bg-card text-neutral-text shadow-sm transition-colors hover:bg-control-on-background focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent"
+        >
+          {playing ? (
+            <Pause weight="fill" className="size-4" aria-hidden />
+          ) : (
+            <Play weight="fill" className="-translate-x-[0.5px] size-4" aria-hidden />
+          )}
+        </button>
       </div>
     </figure>
   );

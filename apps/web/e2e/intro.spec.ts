@@ -4,7 +4,14 @@ import { watchErrors } from "./helpers";
 
 test("ページのハイドレーションが再生より遅れても、イントロのロゴは置き場所へ移る", async ({
   page,
+  browserName,
 }) => {
+  // ヘッダーがなくなって、ルートのハイドレーションの後に残る仕事が減った。Firefox は同じタスクの中でページまで
+  // ハイドレーションしきるので、MessagePort を止めても遅らせられない（Chromium と WebKit は遅らせられる）
+  test.skip(
+    browserName === "firefox",
+    "Firefox では、ページのハイドレーションを遅らせる状況を作れない",
+  );
   const assertNoErrors = watchErrors(page);
   // React は処理の続きを MessagePort で予約する。ルートのハイドレーションが終わった時点でこれを止めて、
   // 後回しにされるページ（置き場所のある Suspense の中）のハイドレーションを遅らせる
@@ -55,7 +62,8 @@ test("別のページからランディングページへ移ったときは、�
   await page.goto("/en/docs", { waitUntil: "domcontentloaded" });
   await page.locator("html[data-hydrated][data-header-ready]").waitFor({ state: "attached" });
   const root = page.locator("html");
-  await page.getByRole("banner").getByRole("link", { name: "nyaw home" }).click();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/en\/?$/);
   // 再生の始めから、地の色はブランドの色で、塗り替えは進めない
   await expect(root).toHaveAttribute("data-brand-in", "");

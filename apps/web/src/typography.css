@@ -22,6 +22,12 @@
   --font-mono: "0xProto", ui-monospace, monospace;
 }
 
+@utility font-droog {
+  font-family: "droog", sans-serif;
+  font-weight: 900;
+  font-style: normal;
+}
+
 @layer base {
   /*
     --font-sans は本文の書体。先頭は Adobe Fonts のヘルベチカ LT Pro（言語で共通。キットは VITE_ADOBE_FONTS_KIT_ID で渡し、

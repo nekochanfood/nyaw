@@ -49,7 +49,7 @@ describe("toScene", () => {
   });
 
   it("移り変わりの絵のコマ数は、縦に並んだパネルの縦横比の絵の数", () => {
-    const quads = capture("dark-en");
+    const quads = capture("light-ja");
     const strips = {
       bar: { src: "b.webp", width: 2048, height: 236 * 31 },
       nav: { src: "n.webp", width: 1056, height: 236 * 15 },
@@ -61,7 +61,7 @@ describe("toScene", () => {
   });
 
   it("書き出したどの見た目にも、バーとナビゲーションバーとパネルがある", () => {
-    for (const look of ["light-en", "light-ja", "dark-en", "dark-ja"]) {
+    for (const look of ["light-en", "light-ja"]) {
       expect(() => toScene(capture(look), files)).not.toThrow();
     }
   });

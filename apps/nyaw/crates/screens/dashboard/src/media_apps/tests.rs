@@ -1,6 +1,7 @@
 use super::*;
 use crate::test_util::*;
 use gpui::AnyView;
+use std::path::Path;
 
 /// ページをウィンドウに出すための入れ物。
 struct Host(AnyView);
@@ -11,7 +12,14 @@ impl Render for Host {
     }
 }
 
-/// 同梱の再生中のプラグインのページを、ウィンドウの一覧 `windows` で開く（パネル 2）。
+/// 再生中の画面の例のプラグイン（`apps/nyaw/plugins/examples/now-playing`）。`nyaw.media` から、ダッシュボードが入れた
+/// [`MediaWindows`] でアプリのウィンドウを探して開く。
+const EXAMPLE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../plugins/examples/now-playing"
+);
+
+/// 再生中の画面の例のプラグインのページを、ウィンドウの一覧 `windows` で開く（パネル 2）。
 fn open(
     cx: &mut TestAppContext,
     media: media::NowPlaying,
@@ -19,15 +27,15 @@ fn open(
 ) -> &mut VisualTestContext {
     let (_, cx) = cx.add_window_view(move |window, cx| {
         cx.default_global::<PanelControl>().media = Some(Arc::new(media));
-        plugins::load_bundled(cx);
+        plugins::load_now(Path::new(EXAMPLE), plugins::Source::Dev, cx);
         plugins::set_media_apps(
             MediaWindows::new(WeakEntity::new_invalid(), 1).with_sources(windows),
             cx,
         );
         let spec = plugins::page_spec(
             1,
-            plugins::NOW_PLAYING.into(),
-            plugins::bundled_dir("now-playing"),
+            "net.chanfoo.nyaw.example.now-playing".into(),
+            EXAMPLE.into(),
             "Now playing".into(),
             |_, _| {},
         );
