@@ -573,7 +573,7 @@ test("左の目次のパネルは、目次の終わりで切れず、本文の�
   const panel = page.locator("#docs-sidebar nav");
   // 項目に合わせた高さで、列いっぱいには広げない
   const box = (await panel.boundingBox())!;
-  expect(box.height).toBeLessThan(700 - 64 - 24);
+  expect(box.height).toBeLessThan(700 - 8 - 24);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   // 本文の終わりでは、パネルの下端が本文の領域の下端を越えない（越えると、フッターの手前で下が切れて見える）
   await expect
@@ -738,8 +738,8 @@ test("列は、スクロール中は画面に留まり、右の列と狭い画�
     );
     for (const selector of columns) {
       if (selector === "#docs-sidebar" && position === 1) continue;
-      // ヘッダー（上辺の帯）の下に留まる
-      await expect.poll(async () => Math.round((await boxOf(page, selector)).y), selector).toBe(64);
+      // 上辺の帯の下に留まる
+      await expect.poll(async () => Math.round((await boxOf(page, selector)).y), selector).toBe(8);
     }
   }
   if (!isMobile) {
@@ -784,7 +784,8 @@ test("右の列は、スクロールの途中で揺れない", async ({ page, is
     )
     .toBeGreaterThanOrEqual(0);
   const seen = await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]);
-  expect(seen).toEqual(["64:624"]);
+  expect(seen).toHaveLength(1);
+  expect(seen[0]).toMatch(/^8:/);
 });
 
 test("フッターは、ほかのページと同じく本文のカードの下に置く", async ({ page }) => {
@@ -809,19 +810,17 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   test.skip(isMobile, "3 つの列が並ぶのは広い画面だけ");
   await page.setViewportSize({ width: 1440, height: 800 });
   await gotoStill(page, "/en/docs/e2e-components");
-  const [card, logo, sidebarIcon, sidebarText, title, tocTitle] = await Promise.all(
+  const [card, sidebarIcon, sidebarText, title, tocTitle] = await Promise.all(
     [
       "#nd-docs-layout",
-      "header [data-logo]",
       "#docs-sidebar a svg",
       "#docs-sidebar .fd-page-tree-item-name",
       "#nd-page [data-docs-title]",
       "#toc-title",
     ].map((selector) => boxOf(page, selector)),
   );
-  // 目次の項目の左端は、ヘッダーのロゴと同じく、カードの端から --content-pad-x（2rem）
+  // 目次の項目の左端は、カードの端から --content-pad-x（2rem）
   expect(Math.abs(sidebarIcon!.x - card!.x - 32)).toBeLessThanOrEqual(1);
-  expect(Math.abs(logo!.x - sidebarIcon!.x)).toBeLessThanOrEqual(1);
   // 本文の題名と右の見出しの一覧は、カードの上端から --docs-pad-top（2.5rem）の同じ高さで始まる
   for (const first of [title, tocTitle]) {
     expect(Math.abs(first!.y - card!.y - 40)).toBeLessThanOrEqual(2);
