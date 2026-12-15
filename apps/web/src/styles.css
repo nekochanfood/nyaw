@@ -246,14 +246,17 @@
     calc(var(--corner-margin-y) + 1000 * var(--frame-room)),
     calc(var(--corner-margin-y) * 1.5)
   );
-  /* 帯の内側の角丸。--frame-radius-base は倍率を掛ける前の値で、通常の角丸（corner-shape: round）に使う */
-  --frame-radius-base: 24px;
+  /*
+    帯の内側の角丸（通常の角丸。corner-shape: round）。メニューの面（ボタンの半径 = --notch-button の半分の角丸）を、帯の内側から
+    --notch-center の余白だけ内側に置くので、その外側の同心の半径（ボタンの半径 + 余白）にして、メニューと本文の角をそろえる
+  */
+  --frame-radius-base: var(--notch-center);
   /* 左上の角に置くメニューのボタンの大きさ（ui/variants の iconXl）と、角からその中心までの距離（CornerNotch） */
   --notch-button: 3rem;
   /* 角の凹みがカードの左辺と上辺に沿って届く長さ（CornerNotch）。この範囲には本文の部品を置かない */
   --notch-depth: 4.5rem;
   --notch-center: calc(var(--notch-button) / 2 + 8px);
-  --frame-radius: calc(var(--frame-radius-base) * var(--corner-scale));
+  --frame-radius: var(--frame-radius-base);
   /* ページ内リンクの飛び先がヘッダーに隠れないようにする（lenis もこの値を読む） */
   scroll-padding-top: var(--frame-top);
 
@@ -305,12 +308,6 @@
 @media (min-width: 40rem) {
   :root {
     --content-pad-x: 2rem;
-  }
-}
-
-@media (min-width: 64rem) {
-  :root {
-    --frame-gutter: 12px;
   }
 }
 
