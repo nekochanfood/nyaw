@@ -136,13 +136,16 @@
     var(--std-card) calc(var(--wipe) * 100%)
   );
 }
-.brand-mask,
-.download-sky[data-reveal] {
+.brand-mask {
   mask-image: radial-gradient(
     circle farthest-corner at 50% 50%,
     #000 calc(var(--wipe) * 100%),
     transparent calc(var(--wipe) * 100%)
   );
+}
+/* ダウンロードのカードは、ブランドの色へ切り替える前は白（標準のページの地。layout/PageTransition.tsx が data-reveal を外して切り替える） */
+.download-sky[data-reveal] {
+  background-color: oklch(1 0 0);
 }
 /* 塗り替えを終えたら、全部ブランドの色。動きを減らす設定（.motion がない）では、塗り替えずにはじめから */
 :root[data-brand-in] .brand-wipe,
