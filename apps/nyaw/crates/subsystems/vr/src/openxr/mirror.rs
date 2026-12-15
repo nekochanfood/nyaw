@@ -6,6 +6,7 @@ use std::mem::MaybeUninit;
 use std::os::unix::fs::{FileExt, FileTypeExt, MetadataExt};
 use std::os::unix::net::{SocketAddr, UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::time::{Duration, Instant};
 
 use rustix::net::{RecvAncillaryBuffer, RecvAncillaryMessage, RecvFlags, recvmsg, sockopt};
@@ -70,6 +71,8 @@ impl Drop for Listener {
 pub(super) struct Source {
     enabled: bool,
     retry: Option<Instant>,
+    /// 待受の作成はファイルを読み書きするため、背景のスレッドで行い結果をここで受け取る。
+    binding: Option<Receiver<io::Result<Listener>>>,
     listener: Option<Listener>,
     peer: Option<UnixStream>,
 }
@@ -88,28 +91,64 @@ impl Source {
         if !self.enabled || self.listener.is_some() {
             return;
         }
-        let now = Instant::now();
-        if self.retry.is_some_and(|retry| now < retry) {
-            return;
+        if self.binding.is_none() {
+            if self.retry.is_some_and(|retry| Instant::now() < retry) {
+                return;
+            }
+            let app = os::app();
+            self.bind_in_background(move || {
+                let runtime = std::env::var_os("XDG_RUNTIME_DIR").ok_or_else(|| {
+                    io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR is unset")
+                })?;
+                Listener::bind(Path::new(&runtime), app)
+            });
         }
-        let result = std::env::var_os("XDG_RUNTIME_DIR")
-            .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "XDG_RUNTIME_DIR is unset"))
-            .and_then(|runtime| Listener::bind(Path::new(&runtime), os::app()));
+        self.take_listener();
+    }
+
+    /// 作成を待つ間は待受なしでフレームを進める。
+    fn bind_in_background(&mut self, bind: impl FnOnce() -> io::Result<Listener> + Send + 'static) {
+        let (reply, binding) = mpsc::channel();
+        match std::thread::Builder::new()
+            .name("openxr-qr-bind".into())
+            .spawn(move || {
+                // 受け取る側がなければ、待受はここで破棄されて名前も解放される。
+                let _ = reply.send(bind());
+            }) {
+            Ok(_) => self.binding = Some(binding),
+            Err(error) => self.failed(error),
+        }
+    }
+
+    fn take_listener(&mut self) {
+        let Some(binding) = &self.binding else {
+            return;
+        };
+        let result = match binding.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Ok(result) => result,
+            Err(TryRecvError::Disconnected) => {
+                Err(io::Error::other("the OpenXR capture socket thread stopped"))
+            }
+        };
+        self.binding = None;
         match result {
             Ok(listener) => {
                 self.listener = Some(listener);
                 self.retry = None;
             }
-            Err(error) => {
-                if self.retry.is_none() {
-                    logger::warn!(
-                        "could not bind the OpenXR capture socket; will retry",
-                        error = error
-                    );
-                }
-                self.retry = Some(now + Duration::from_secs(1));
-            }
+            Err(error) => self.failed(error),
         }
+    }
+
+    fn failed(&mut self, error: io::Error) {
+        if self.retry.is_none() {
+            logger::warn!(
+                "could not bind the OpenXR capture socket; will retry",
+                error = error
+            );
+        }
+        self.retry = Some(Instant::now() + Duration::from_secs(1));
     }
 
     pub(super) fn poll(&mut self) {
@@ -295,6 +334,46 @@ mod tests {
         assert!(!source.ready());
         drop(source);
         assert!(!path.exists());
+        fs::remove_dir_all(runtime).unwrap();
+    }
+
+    #[test]
+    fn binds_off_the_frame_loop_and_retries_after_a_failure() {
+        use std::os::unix::fs::DirBuilderExt;
+
+        fn settle(source: &mut Source) {
+            let start = Instant::now();
+            while source.binding.is_some() {
+                assert!(start.elapsed() < Duration::from_secs(5));
+                source.take_listener();
+                std::thread::sleep(Duration::from_millis(1));
+            }
+        }
+
+        let mut source = Source {
+            enabled: true,
+            ..Source::default()
+        };
+        source.bind_in_background(|| Err(io::Error::other("unavailable")));
+        settle(&mut source);
+        assert!(source.listener.is_none());
+        assert!(source.retry.is_some());
+        // 再試行の時刻までは作り直さない。
+        source.ensure_listener();
+        assert!(source.binding.is_none());
+
+        let runtime = std::env::temp_dir().join(format!("xr-qr-bg-{}", std::process::id()));
+        fs::DirBuilder::new().mode(0o700).create(&runtime).unwrap();
+        let app = os::AppInfo {
+            id: "capture-bg-test",
+            ..os::AppInfo::UNNAMED
+        };
+        let dir = runtime.clone();
+        source.bind_in_background(move || Listener::bind(&dir, app));
+        settle(&mut source);
+        assert!(source.listener.is_some());
+        assert!(source.retry.is_none());
+        drop(source);
         fs::remove_dir_all(runtime).unwrap();
     }
 
