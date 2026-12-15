@@ -3,11 +3,10 @@
  * 空き（GAP）を空けて囲み、両端はなめらかに左辺と上辺へつながる。
  * 形は、ボタンの円（半径 R = ボタンの半径 + GAP）を左辺と上辺に接する (R, R) に置き、左辺と上辺のそれぞれと、円に外から接する
  * 半径 FILLET の円弧でつなぐ（左辺と上辺の中間を通る対角線について対称）。ボタンはこの円の中心に置く（Header）。
- * ボタンの大きさは ui/variants の iconXl（md 未満は 48px、md 以上は 56px）で、styles.css の --notch-button が持つ。
- * 形はこの大きさごとに描き、md の幅で切り替える。
+ * 初期表示は styles.css の --notch-button と同じ大きさで描く。描画後は CornerSlot がボタンの実寸に合わせる。
  * 登場の動き（Header）では、形そのものは動かさず、ボタンの今の位置と大きさから `notchPath` で曲線を毎フレーム計算し直す
  */
-/** ボタンの大きさ（px）。styles.css の --notch-button と合わせる */
+/** 初期表示のボタンの大きさ（px）。styles.css の --notch-button と合わせる */
 const NOTCH_SMALL = 48;
 const NOTCH_LARGE = 56;
 export const NOTCH_GAP = 8;
@@ -59,7 +58,9 @@ export function cornerNotches(corner: NotchCorner) {
   return [...document.querySelectorAll<SVGElement>(`[data-notch="${corner}"]`)].map((notch) => ({
     notch,
     path: notch.querySelector("path")!,
-    button: Number(notch.dataset.button),
+    get button() {
+      return Number(notch.dataset.button);
+    },
   }));
 }
 

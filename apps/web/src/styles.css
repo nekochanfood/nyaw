@@ -388,6 +388,27 @@
   background: linear-gradient(to bottom, var(--fade-stops));
 }
 
+/* About のカルーセルだけ、カードから画面の端まで広げる。列の位置は変えない */
+[data-card-about] {
+  --highlights-inset: calc(
+    var(--corner-margin-x) + var(--frame-gutter) + max(0px, var(--frame-room) / 2)
+  );
+}
+
+/* About では外枠の影を上下の帯と角だけに残す。左右は外枠の色を地に、スライドを重ねる */
+:has(> [data-card-about]) > [data-frame-band] {
+  clip-path: polygon(
+    -100vw calc(-1 * var(--frame-top)),
+    calc(100% + 100vw) calc(-1 * var(--frame-top)),
+    calc(100% + 100vw) var(--frame-radius),
+    -100vw var(--frame-radius),
+    -100vw calc(100% - var(--frame-radius)),
+    calc(100% + 100vw) calc(100% - var(--frame-radius)),
+    calc(100% + 100vw) calc(100% + var(--frame-gutter)),
+    -100vw calc(100% + var(--frame-gutter))
+  );
+}
+
 /*
   特徴のカルーセル（About ページ、about/Highlights.tsx）。画面の左右の端まで見せるスライドを、端から
   --corner-margin-x の幅で地の色へ溶かす。不透明度は .scroll-fade と同じく緩急のカーブ（ease-in-out の正弦）で変える

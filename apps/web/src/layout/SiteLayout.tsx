@@ -25,6 +25,9 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const download = useRouterState({
     select: (s) => s.matches.some((m) => m.routeId === "/$locale/download"),
   });
+  const about = useRouterState({
+    select: (s) => s.matches.some((m) => m.routeId === "/$locale/about"),
+  });
   const branded = landing || download;
   // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
   useEffect(() => {
@@ -50,12 +53,14 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       */}
       <div
         data-card
+        data-card-about={about ? "" : undefined}
         data-brand={branded ? "" : undefined}
         className={cx(
           "frame-x relative isolate flex min-h-(--frame-height) flex-col",
           landing && "brand-wipe",
           download && "download-sky",
-          "overflow-clip rounded-b-(--frame-radius-base) [corner-shape:round]",
+          about ? "overflow-y-clip" : "overflow-clip",
+          "rounded-b-(--frame-radius-base) [corner-shape:round]",
           branded ? "bg-card" : "bg-frame",
         )}
       >

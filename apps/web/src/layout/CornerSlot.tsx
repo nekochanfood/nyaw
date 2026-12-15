@@ -1,6 +1,12 @@
-import type { ComponentProps, ReactNode, Ref } from "react";
+import { type ComponentProps, type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
 
-import { CornerNotch, type NotchCorner } from "@/layout/CornerNotch";
+import {
+  CornerNotch,
+  NOTCH_FILLET,
+  NOTCH_GAP,
+  type NotchCorner,
+  notchPath,
+} from "@/layout/CornerNotch";
 import { cx } from "@/ui/variants";
 
 /**
@@ -45,8 +51,37 @@ type Props = Omit<ComponentProps<"div">, "ref"> & {
  * 凹みはボタンの下に重ね、ボタンの位置と大きさに合わせて描き直される（cornerMotion）
  */
 export function CornerSlot({ corner, slotRef, className, children, ...rest }: Props) {
+  const box = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const el = box.current;
+    const button = el?.querySelector("button");
+    if (!el || !button) return;
+    const notches = el.querySelectorAll<SVGSVGElement>("[data-notch]");
+    let previous = 0;
+    const update = () => {
+      // 高さはラベルが伸びても変わらず、transform を含まない
+      const diameter = parseFloat(getComputedStyle(button).height);
+      if (!(diameter > 0) || diameter === previous) return;
+      previous = diameter;
+      const r = diameter / 2 + NOTCH_GAP;
+      el.style.setProperty("--notch-button", `${diameter}px`);
+      el.style.setProperty("--notch-center", `${r}px`);
+      const final = notchPath(r, r, NOTCH_FILLET);
+      for (const notch of notches) {
+        if (Number(notch.dataset.button) === diameter) continue;
+        const path = notch.querySelector("path")!;
+        path.dataset.final = final;
+        if (notch.dataset.held === undefined) path.setAttribute("d", final);
+        notch.dataset.button = String(diameter);
+      }
+    };
+    update();
+    const resize = new ResizeObserver(update);
+    resize.observe(button, { box: "border-box" });
+    return () => resize.disconnect();
+  }, []);
   return (
-    <div className={cx("frame-x pointer-events-none z-(--layer-header)", BOX[corner])}>
+    <div ref={box} className={cx("frame-x pointer-events-none z-(--layer-header)", BOX[corner])}>
       <CornerNotch corner={corner} />
       <div
         ref={slotRef}

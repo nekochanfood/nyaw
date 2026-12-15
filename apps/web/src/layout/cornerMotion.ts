@@ -168,14 +168,15 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
   };
   slot.addEventListener("focusin", focusIn);
   slot.addEventListener("focusout", focusOut);
-  // メニューが閉じて凹みが戻ったら、今の大きさに合わせて描き直す
-  const release = new MutationObserver(draw);
-  for (const { notch } of notches) release.observe(notch, { attributeFilter: ["data-held"] });
+  // メニューが凹みを返したときやボタンの実寸が変わったときは、描き直す
+  const redraw = new MutationObserver(draw);
+  for (const { notch } of notches)
+    redraw.observe(notch, { attributeFilter: ["data-held", "data-button"] });
   const dispose = () => {
     for (const remove of off) remove();
     slot.removeEventListener("focusin", focusIn);
     slot.removeEventListener("focusout", focusOut);
-    release.disconnect();
+    redraw.disconnect();
     touchAnim?.cancel();
     expandAnim?.cancel();
   };
