@@ -8,6 +8,7 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 
 import { locales, nativeNames } from "@/i18n/config";
 import { useLocale, useT } from "@/i18n/index";
+import { CORNER_POSITION } from "@/layout/CornerSlot";
 import { useChangeLocale } from "@/layout/LanguageMenu";
 import { Logo } from "@/layout/Logo";
 import { ThemeToggle } from "@/layout/ThemeToggle";
@@ -117,8 +118,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
             className={buttonClass({
               variant: "fixed",
               size: "iconXl",
-              className:
-                "absolute top-[calc(var(--notch-center)-var(--notch-button)/2)] left-[calc(var(--notch-center)-var(--notch-button)/2)]",
+              className: `absolute ${CORNER_POSITION["top-left"]}`,
             })}
           >
             <span key={open ? "x" : "list"} ref={spinOnMount} className="inline-flex">

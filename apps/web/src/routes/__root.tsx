@@ -12,7 +12,6 @@ import { envScript } from "@/docs/docEnv";
 import { motionScript } from "@/motion/stage";
 import { themeScript } from "@/theme";
 import { useRipple } from "@/ui/ripple";
-import { CornerNotch } from "@/layout/CornerNotch";
 import { LoadingProvider, LoadingScreen } from "@/layout/Loading";
 import { NotFound } from "@/layout/NotFound";
 import { SiteLayout } from "@/layout/SiteLayout";
@@ -70,17 +69,14 @@ function Shell({ children }: { children: ReactNode }) {
           <div className="isolate">
             {children}
             {/*
-              画面の四辺を帯で覆い、内側の角を丸める。スクロールしても動かない。左上の角はメニューのボタンの形にえぐり、ボタン（ヘッダー）が載るので、
-              ページと同じ重なりの中に置き、ヘッダーをこの上に出す（styles.css の --layer-*）
+              画面の四辺を帯で覆い、内側の角を丸める。スクロールしても動かない。角のボタン（CornerSlot）は、ページと同じ重なりの中で、これより前に出す。
+              この上に出す（styles.css の --layer-*）
             */}
             <div
               aria-hidden
               data-frame-band
               className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter) z-(--layer-frame) rounded-(--frame-radius) shadow-[0_0_0_100vmax_var(--outer)]"
-            >
-              <CornerNotch />
-              <CornerNotch corner="bottom-right" />
-            </div>
+            />
           </div>
         </LoadingProvider>
         <Scripts />

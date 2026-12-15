@@ -40,7 +40,6 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       </a>
       {/* メニューのボタンは、本文のカードの左上の角をえぐった所に置く */}
       <Header />
-      <ScrollTop />
       {/*
         本文を載せる箱。幅は frame-x が決め（高さから 3:2 を作れるときは 3:2、幅が足りないときは画面の幅いっぱい）、
         高さは帯の内側の高さを下限にして、中身が収まらないときは縦に伸びる。
@@ -65,6 +64,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
           <PageTransition>{children}</PageTransition>
         </Main>
       </div>
+      {/* ページの先頭へ戻るボタンは、カードの直後に置く（カードの下端で止まる） */}
+      <ScrollTop />
       <Footer />
     </TooltipProvider>
   );

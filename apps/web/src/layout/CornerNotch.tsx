@@ -21,7 +21,7 @@ const f = (n: number) => n.toFixed(2);
  * `fillet` に 0 を渡すとその形になるので、呼び出し側は center に合わせて fillet を 0 から増やせば、形が途切れずに変わる。
  * 円が窓に届いていないときは空の文字列
  */
-export function notchPath(center: number, radius: number, fillet: number) {
+export function notchPath(center: number, radius: number, fillet: number): string {
   const k = radius + fillet;
   const gap = center - fillet;
   if (radius <= 0 || k * k <= gap * gap) return "";
@@ -30,8 +30,8 @@ export function notchPath(center: number, radius: number, fillet: number) {
   // 円と円弧の接点（左辺側）と、対角線について対称な上辺側
   const x1 = center + ((fillet - center) * radius) / k;
   const y1 = center + ((y - center) * radius) / k;
-  // 接点が入れ替わるほど円が角に近いときは、つなぐ円弧を使わない
-  if (x1 >= y1) return notchPath(center, radius, 0);
+  // 接点が入れ替わるほど円が角に近いときは、つなぐ円弧を使わない（円が左辺と上辺を切る形も作れないときは、何も描かない）
+  if (x1 >= y1) return fillet > 0 ? notchPath(center, radius, 0) : "";
   // 左と上の外側へ OVERDRAW だけはみ出して描く。外側は黒い外枠なので、はみ出しても見えず、窓の縁に隙間を出さない
   return (
     `M${-OVERDRAW} ${-OVERDRAW} L${-OVERDRAW} ${f(y)} L0 ${f(y)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(x1)} ${f(y1)} ` +
