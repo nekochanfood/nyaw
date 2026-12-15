@@ -242,6 +242,9 @@
   );
   /* 帯の内側の角丸。--frame-radius-base は倍率を掛ける前の値で、通常の角丸（corner-shape: round）に使う */
   --frame-radius-base: 24px;
+  /* 左上の角に置くメニューのボタンの大きさ（ui/variants の iconXl）と、角からその中心までの距離（CornerNotch） */
+  --notch-button: 3rem;
+  --notch-center: calc(var(--notch-button) / 2 + 8px);
   --frame-radius: calc(var(--frame-radius-base) * var(--corner-scale));
   /* ページ内リンクの飛び先がヘッダーに隠れないようにする（lenis もこの値を読む） */
   scroll-padding-top: var(--frame-top);
@@ -276,6 +279,12 @@
     color-mix(in oklab, var(--frame) 10.4%, transparent) 80%,
     color-mix(in oklab, var(--frame) 4.9%, transparent) 86.67%,
     color-mix(in oklab, var(--frame) 1.3%, transparent) 93.33%, transparent 100%;
+}
+
+@media (min-width: 48rem) {
+  :root {
+    --notch-button: 3.5rem;
+  }
 }
 
 @supports (corner-shape: superellipse(1.4)) {

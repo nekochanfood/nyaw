@@ -2,7 +2,6 @@ import { animate, stagger } from "animejs";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { reducedMotion } from "@/motion/reducedMotion";
-import { NOTCH_BUTTON, NOTCH_CENTER } from "@/layout/CornerNotch";
 import { useLoadingDone } from "@/layout/Loading";
 import { MobileMenu } from "@/layout/MobileMenu";
 
@@ -39,11 +38,7 @@ export function Header() {
     <header ref={ref} className="frame-x sticky top-0 z-(--layer-header) h-(--frame-top)">
       <div
         data-header-item
-        className="absolute"
-        style={{
-          left: NOTCH_CENTER - NOTCH_BUTTON / 2,
-          top: `calc(var(--frame-top) + ${NOTCH_CENTER - NOTCH_BUTTON / 2}px)`,
-        }}
+        className="absolute top-[calc(var(--frame-top)+var(--notch-center)-var(--notch-button)/2)] left-[calc(var(--notch-center)-var(--notch-button)/2)]"
       >
         <MobileMenu open={menuOpen} setOpen={setMenuOpen} />
       </div>

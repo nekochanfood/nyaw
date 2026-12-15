@@ -9,7 +9,6 @@ import { useCallback, useLayoutEffect, useRef } from "react";
 import { locales, nativeNames } from "@/i18n/config";
 import { useLocale, useT } from "@/i18n/index";
 import { useChangeLocale } from "@/layout/LanguageMenu";
-import { NOTCH_BUTTON, NOTCH_CENTER } from "@/layout/CornerNotch";
 import { Logo } from "@/layout/Logo";
 import { ThemeToggle } from "@/layout/ThemeToggle";
 import { REPO_URL } from "@/links";
@@ -81,23 +80,30 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
   const close = () => setOpen(false);
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger aria-label={t("open_menu")} className={buttonClass({ variant: "onFrame" })}>
-        <List size={20} weight="bold" />
+      <Dialog.Trigger
+        aria-label={t("open_menu")}
+        className={buttonClass({ variant: "card", size: "iconXl" })}
+      >
+        <List weight="bold" className="size-5 md:size-6" />
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Popup
           ref={ref}
           // タップやクリックで開いたときに、最初のリンクにフォーカスの枠を出さない。キーボードのときだけ中へ移す
           initialFocus={(type) => type === "keyboard"}
-          className="frame-x fixed inset-x-0 top-(--frame-top) bottom-0 z-(--layer-menu) flex flex-col gap-2 overflow-y-auto bg-frame px-5 pt-20 pb-8 outline-none"
+          className="frame-x fixed inset-x-0 top-(--frame-top) bottom-0 z-(--layer-menu) flex flex-col gap-2 overflow-y-auto bg-frame px-5 pt-24 pb-8 outline-none"
         >
           {/* ボタンは面の下になるので、同じ位置に閉じるボタンを置く */}
           <Dialog.Close
             aria-label={t("close_menu")}
-            className={buttonClass({ variant: "onFrame", className: "absolute" })}
-            style={{ left: NOTCH_CENTER - NOTCH_BUTTON / 2, top: NOTCH_CENTER - NOTCH_BUTTON / 2 }}
+            className={buttonClass({
+              variant: "card",
+              size: "iconXl",
+              className:
+                "absolute top-[calc(var(--notch-center)-var(--notch-button)/2)] left-[calc(var(--notch-center)-var(--notch-button)/2)]",
+            })}
           >
-            <X size={20} weight="bold" />
+            <X weight="bold" className="size-5 md:size-6" />
           </Dialog.Close>
           <Dialog.Title className="sr-only">{t("open_menu")}</Dialog.Title>
           <Link
@@ -146,7 +152,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
                 aria-pressed={l === locale}
                 onClick={() => changeLocale(l)}
                 className={buttonClass({
-                  variant: "onFrame",
+                  variant: "card",
                   size: "md",
                   className: l === locale ? "bg-neutral-text/8" : "",
                 })}
