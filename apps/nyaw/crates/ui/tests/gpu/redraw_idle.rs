@@ -94,7 +94,7 @@ fn scenario(remote: &Sender<ui::Remote>) {
     std::thread::sleep(Duration::from_secs(3));
     let mut known = snapshot(remote);
     let mut names: BTreeMap<PanelId, String> = BTreeMap::new();
-    for (&id, _) in &known {
+    for &id in known.keys() {
         names.insert(id, "(startup)".into());
     }
     // イベントでは描かれること: ビューの `cx.notify()`（`ui::notify` なし）で、すぐ描き直される。
