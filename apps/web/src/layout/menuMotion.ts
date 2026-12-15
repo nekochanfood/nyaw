@@ -36,7 +36,7 @@ export function menuMotion(popup: HTMLElement) {
   const panel = popup.querySelector<HTMLElement>("[data-menu-panel]")!;
   const content = panel.querySelector<HTMLElement>("[data-menu-content]")!;
   const items = [...panel.querySelectorAll<HTMLElement>("[data-menu-item]")];
-  // 閉じた姿のボタンの絵（ハンバーガー）。開いている間は隠れ、縮む間に回りながら戻る
+  // 閉じた姿のボタンの絵（ハンバーガー）。開いている間は隠れ、縮む間に現れて戻る
   const icon = panel.querySelector<HTMLElement>("[data-menu-icon]")!;
   const notches = cornerNotches("top-left");
   // 閉じた姿はボタンの円。開いた姿の高さは、窓に収まるまでにする
@@ -110,10 +110,9 @@ export function menuMotion(popup: HTMLElement) {
       ? animate(icon, { opacity: 0, duration: 120, ease: "out(2)" })
       : animate(icon, {
           opacity: [0, 1],
-          rotate: [-90, 0],
-          duration: 300,
+          duration: 200,
           delay: 80,
-          ease: "outBack(1.7)",
+          ease: "out(2)",
         });
     itemAnim = animate(items, {
       opacity: to,
@@ -143,7 +142,6 @@ export function menuMotion(popup: HTMLElement) {
       itemAnim?.cancel();
       iconAnim?.cancel();
       icon.style.opacity = "";
-      icon.style.transform = "";
       size.w = size.h = size.kick = 0;
       draw();
     },
