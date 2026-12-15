@@ -40,24 +40,33 @@ export function notchPath(center: number, radius: number, fillet: number): strin
 }
 
 /**
- * 幅 w、高さ h、角の半径 r の角丸の四角（左辺と上辺に接する）を囲む凹みの曲線。メニューが開いて広がったときの形。
- * 四角の左下と右上の角の円弧が、窓の左辺と上辺に接する所を、半径 fillet の円弧でなめらかにつなぐ（円の形と同じ作り）。
- * w = h = 2r のときは `notchPath(r, r, fillet)` の円と同じ形になる
+ * 幅 w、高さ h の角丸の四角（左辺と上辺に接する）を囲む凹みの曲線。メニューが開いて広がったときの形。
+ * 右下の角の半径は r、左下と右上の角（窓の左辺と上辺に接する角）の半径は rc。この 2 つの角の円弧が窓の辺に接する所を、
+ * 半径 fillet の円弧でなめらかにつなぐ（円の形と同じ作り）。
+ * w = h = 2r で rc = r のときは `notchPath(r, r, fillet)` の円と同じ形になる。rc = fillet のときは、つなぐ円弧が
+ * 縦（横）の辺に直接つながる 1/4 円になる（縦横 1:1 の、膨らみのない角）
  */
-export function menuNotchPath(w: number, h: number, r: number, fillet = NOTCH_FILLET): string {
+export function menuNotchPath(
+  w: number,
+  h: number,
+  r: number,
+  rc: number,
+  fillet = NOTCH_FILLET,
+): string {
   r = Math.min(r, w / 2, h / 2);
-  if (r <= 0) return "";
-  // 左辺（上辺）に接する円弧の中心と、四角の角の円弧の中心との距離が r + fillet になる所を解く
-  const k = 2 * Math.sqrt(r * fillet);
-  const t = r / (r + fillet);
-  const yq = h - r + k;
-  const xq = w - r + k;
-  const t1 = [r + (fillet - r) * t, h - r + k * t];
-  const t2 = [w - r + k * t, r + (fillet - r) * t];
+  rc = Math.min(rc, w / 2, h / 2);
+  if (r <= 0 || rc <= 0) return "";
+  // 左辺（上辺）に接する円弧の中心と、四角の角の円弧の中心との距離が rc + fillet になる所を解く
+  const k = 2 * Math.sqrt(rc * fillet);
+  const t = rc / (rc + fillet);
+  const yq = h - rc + k;
+  const xq = w - rc + k;
+  const t1 = [rc + (fillet - rc) * t, h - rc + k * t];
+  const t2 = [w - rc + k * t, rc + (fillet - rc) * t];
   return (
     `M${-OVERDRAW} ${-OVERDRAW} L${-OVERDRAW} ${f(yq)} L0 ${f(yq)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(t1[0])} ${f(t1[1])} ` +
-    `A${f(r)} ${f(r)} 0 0 0 ${f(r)} ${f(h)} L${f(w - r)} ${f(h)} A${f(r)} ${f(r)} 0 0 0 ${f(w)} ${f(h - r)} L${f(w)} ${f(r)} ` +
-    `A${f(r)} ${f(r)} 0 0 0 ${f(t2[0])} ${f(t2[1])} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(xq)} 0 L${f(xq)} ${-OVERDRAW} Z`
+    `A${f(rc)} ${f(rc)} 0 0 0 ${f(rc)} ${f(h)} L${f(w - r)} ${f(h)} A${f(r)} ${f(r)} 0 0 0 ${f(w)} ${f(h - r)} L${f(w)} ${f(rc)} ` +
+    `A${f(rc)} ${f(rc)} 0 0 0 ${f(t2[0])} ${f(t2[1])} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(xq)} 0 L${f(xq)} ${-OVERDRAW} Z`
   );
 }
 

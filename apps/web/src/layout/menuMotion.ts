@@ -1,6 +1,6 @@
 import { animate, spring, stagger } from "animejs";
 
-import { cornerNotches, menuNotchPath, NOTCH_GAP } from "@/layout/CornerNotch";
+import { cornerNotches, menuNotchPath, NOTCH_FILLET, NOTCH_GAP } from "@/layout/CornerNotch";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
@@ -12,20 +12,15 @@ import { reducedMotion } from "@/motion/reducedMotion";
 export const OPEN_MS = 560;
 /*
   閉じるときは、ばね（Material の motion physics と同じく、勢いを持って縮み、ボタンの大きさで受け止められて、行き過ぎてから戻る）。
-  高さのほうが少し大きく行き過ぎる。ばねが落ち着くまでの間（CLOSE_MS）は、面を残す
+  幅と高さは同じばねで縮め、行き過ぎた分は縦横で同じ長さにする（縦に潰れた形にしない）。ばねが落ち着くまでの間（CLOSE_MS）は、面を残す
 */
 const closeSpring = (bounce: number) => spring({ bounce, duration: 260 });
-const CLOSE_BOUNCE = { w: 0.25, h: 0.35 };
+const CLOSE_BOUNCE = 0.3;
 /** ボタンの大きさで勢いを受け止めるとき、面が左上の角へ押される距離（px。左辺と上辺の空き NOTCH_GAP を超えない）と、その時間 */
 const KICK = 6;
 const KICK_IN_MS = 150;
 const KICK_OUT_MS = 450;
-export const CLOSE_MS = Math.ceil(
-  Math.max(
-    closeSpring(CLOSE_BOUNCE.w).settlingDuration,
-    closeSpring(CLOSE_BOUNCE.h).settlingDuration,
-  ),
-);
+export const CLOSE_MS = Math.ceil(closeSpring(CLOSE_BOUNCE).settlingDuration);
 const ITEM_BLUR = 8;
 const ITEM_DELAY = 120;
 const ITEM_STAGGER = 28;
@@ -61,13 +56,18 @@ export function menuMotion(popup: HTMLElement) {
 
   const draw = () => {
     const to = target();
-    const w = lerp(closed, to.w, size.w);
-    const h = lerp(closed, to.h, size.h);
+    // 縮みすぎ（ばねの行き過ぎ）は、縦横を同じ px だけにする（縦に潰れた形にしない）
+    const dip = (Math.min(size.w, 0) * (to.w - closed) + Math.min(size.h, 0) * (to.h - closed)) / 2;
+    const w = lerp(closed, to.w, Math.max(size.w, 0)) + dip;
+    const h = lerp(closed, to.h, Math.max(size.h, 0)) + dip;
     panel.style.width = `${w}px`;
     panel.style.height = `${h}px`;
     const kick = size.kick;
     panel.style.transform = kick ? `translate(${-kick}px, ${-kick}px)` : "";
     const closedNow = size.w === 0 && size.h === 0 && kick === 0;
+    // 窓の辺に接する 2 つの角の半径は、ボタンの円（凹みの半径）から、広がるにつれて NOTCH_FILLET（縦横 1:1 の 1/4 円）へ寄せる
+    const open = Math.min(Math.max((size.w + size.h) / 2, 0), 1);
+    const rc = lerp(radius + NOTCH_GAP, NOTCH_FILLET, Math.min(open * 3, 1));
     for (const { notch, path } of notches) {
       if (closedNow) {
         path.setAttribute("d", path.dataset.final!);
@@ -75,7 +75,7 @@ export function menuMotion(popup: HTMLElement) {
       }
       path.setAttribute(
         "d",
-        menuNotchPath(w + 2 * NOTCH_GAP - kick, h + 2 * NOTCH_GAP - kick, radius + NOTCH_GAP),
+        menuNotchPath(w + 2 * NOTCH_GAP - kick, h + 2 * NOTCH_GAP - kick, radius + NOTCH_GAP, rc),
       );
       notch.style.opacity = "1";
     }
@@ -99,8 +99,8 @@ export function menuMotion(popup: HTMLElement) {
       return done();
     }
     anim = animate(size, {
-      w: { to, ease: open ? "outBack(0.9)" : closeSpring(CLOSE_BOUNCE.w) },
-      h: { to, ease: open ? "outBack(0.7)" : closeSpring(CLOSE_BOUNCE.h) },
+      w: { to, ease: open ? "outBack(0.9)" : closeSpring(CLOSE_BOUNCE) },
+      h: { to, ease: open ? "outBack(0.7)" : closeSpring(CLOSE_BOUNCE) },
       // 閉じて勢いを受け止めるとき、左上の角へ少し押され、ばねで戻る
       ...(!open && {
         kick: [
