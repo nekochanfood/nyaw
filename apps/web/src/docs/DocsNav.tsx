@@ -278,7 +278,7 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
     <>
       <div
         id="docs-sidebar"
-        className="sticky top-(--fd-docs-row-1) z-20 flex justify-end self-start p-(--docs-panel-gap) [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]"
+        className="sticky top-(--fd-docs-row-1) z-20 flex justify-end self-start p-(--docs-panel-gap) pt-[calc(var(--docs-panel-gap)+var(--notch-depth))] [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]"
       >
         {/*
         目次は、本文から独立した角丸のパネルにする。パネルは列の端から --docs-panel-gap だけ内側に置くので、
@@ -291,7 +291,7 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
         <nav
           aria-label={t("pages")}
           data-own-scroll
-          className="max-h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1)-2*var(--docs-panel-gap))] w-full self-start overflow-y-auto overscroll-contain rounded-[calc(var(--radius-md)+0.5rem)] bg-card px-[calc(var(--content-pad-x)-0.75rem-var(--docs-panel-gap))] pt-[calc(var(--content-pad-x)-0.5rem-var(--docs-panel-gap))] pb-[calc(var(--content-pad-x)-0.75rem-var(--docs-panel-gap))]"
+          className="max-h-[calc(var(--fd-docs-height)-var(--fd-docs-row-1)-var(--notch-depth)-2*var(--docs-panel-gap))] w-full self-start overflow-y-auto overscroll-contain rounded-[calc(var(--radius-md)+0.5rem)] bg-card px-[calc(var(--content-pad-x)-0.75rem-var(--docs-panel-gap))] pt-[calc(var(--content-pad-x)-0.5rem-var(--docs-panel-gap))] pb-[calc(var(--content-pad-x)-0.75rem-var(--docs-panel-gap))]"
         >
           <PageList nodes={nodes} url={url} />
         </nav>
@@ -307,6 +307,8 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
         data-panel-cap
         className="pointer-events-none sticky top-(--fd-docs-row-1) z-20 self-start overflow-hidden px-(--docs-panel-gap) [grid-area:sidebar] max-md:hidden"
       >
+        {/* 角の凹みの分の空き。押し上げられたパネルの中身が、この空きに見えないように地で覆う */}
+        <div className="pointer-events-auto mx-[calc(-1*var(--docs-panel-gap))] h-(--notch-depth) bg-frame" />
         {/* すき間に隠れた項目は押せないようにする */}
         <div className="pointer-events-auto h-(--docs-panel-gap)" />
         <div className="h-[calc(var(--radius-md)+0.5rem)] rounded-t-[calc(var(--radius-md)+0.5rem)] shadow-[0_0_0_2rem_var(--frame)]" />

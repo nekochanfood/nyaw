@@ -250,6 +250,8 @@
   --frame-radius-base: 24px;
   /* 左上の角に置くメニューのボタンの大きさ（ui/variants の iconXl）と、角からその中心までの距離（CornerNotch） */
   --notch-button: 3rem;
+  /* 角の凹みがカードの左辺と上辺に沿って届く長さ（CornerNotch）。この範囲には本文の部品を置かない */
+  --notch-depth: 4.5rem;
   --notch-center: calc(var(--notch-button) / 2 + 8px);
   --frame-radius: calc(var(--frame-radius-base) * var(--corner-scale));
   /* ページ内リンクの飛び先がヘッダーに隠れないようにする（lenis もこの値を読む） */
@@ -290,6 +292,7 @@
 @media (min-width: 48rem) {
   :root {
     --notch-button: 3.5rem;
+    --notch-depth: 5rem;
   }
 }
 
