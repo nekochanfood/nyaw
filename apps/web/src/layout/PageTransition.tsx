@@ -55,9 +55,8 @@ async function leaveLanding(el: HTMLElement) {
   const bubbles = card.querySelector<HTMLElement>(".bubbles");
   if (bubbles) bubbles.dataset.bubblesOut = "";
   const exit = animate(el.querySelectorAll("[data-landing-logo]"), {
-    opacity: { to: 0, ease: "linear" },
+    opacity: { to: 0, ease: "inOutSine" },
     y: -36,
-    scale: 0.9,
     duration: 1400,
     ease: "out(2)",
   });

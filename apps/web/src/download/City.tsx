@@ -136,21 +136,81 @@ export function useCityIntro() {
           rise.play();
           content.play();
         });
-        // 同じ並びを 2 周分描き、1 周進んだところで先頭に戻す。
-        const scroll = (target: Element, duration: number) =>
-          animate(target, {
+      });
+    }
+    // 同じ並びを 2 周分描き、1 周進んだところで先頭に戻す。動きを減らす設定では自動では流さず、操作のときだけ動かす。
+    // 横のスワイプ・ドラッグ・横スクロールは、この流れの時刻を進め戻しして動かす（折り返しは流れが受け持つので、並びの外は見えない）。
+    // 上（空）と下（街）は別々に動かす。つかんだ場所が街より上なら空、街の中なら街。
+    type Scroll = { anim: ReturnType<typeof animate>; duration: number; speed: number };
+    const scrolls: Scroll[] = [];
+    scope.add(() => {
+      const scroll = (target: Element, duration: number, speed: number) =>
+        scrolls.push({
+          anim: animate(target, {
             x: ["0%", "-50%"],
             ease: "linear",
             loop: true,
             duration,
             frameRate: 30,
-          });
-        el.querySelectorAll(".streets").forEach((layer, i) => scroll(layer, i ? 84000 : 155000));
-        scroll(el.querySelector(".clouds")!, 225000);
-        scroll(el.querySelector(".stars")!, 470000);
-      });
-    }
+            autoplay: !reducedMotion(),
+          }),
+          duration,
+          speed,
+        });
+      const streets = el.querySelectorAll(".streets");
+      scroll(streets[0], 155000, 0.6);
+      scroll(streets[1], 84000, 1);
+      scroll(el.querySelector(".clouds")!, 225000, 0.4);
+      scroll(el.querySelector(".stars")!, 470000, 0.2);
+    });
+    type Group = Scroll[];
+    const sky: Group = scrolls.slice(2);
+    const town: Group = scrolls.slice(0, 2);
+    const city = el.querySelector(".city")!;
+    const groupAt = (y: number) => (y >= city.getBoundingClientRect().top ? town : sky);
+    const pan = (group: Group, dx: number) => {
+      for (const { anim, duration, speed } of group) {
+        const target = anim.targets[0] as HTMLElement;
+        const period = target.offsetWidth / 2;
+        if (!period) continue;
+        const next = anim.currentTime - (dx * speed * duration) / period;
+        anim.currentTime = next < 0 ? next + duration * Math.ceil(-next / duration) : next;
+      }
+    };
+    let drag: { id: number; x: number; moved: boolean; group: Group } | null = null;
+    const down = (e: PointerEvent) => {
+      if ((e.target as Element).closest("a,button,input,select,summary,[role=menuitem]")) return;
+      drag = { id: e.pointerId, x: e.clientX, moved: false, group: groupAt(e.clientY) };
+    };
+    const move = (e: PointerEvent) => {
+      if (!drag || drag.id !== e.pointerId) return;
+      if (!drag.moved) {
+        if (Math.abs(e.clientX - drag.x) < 6) return;
+        drag.moved = true;
+        el.setPointerCapture(e.pointerId);
+        el.style.userSelect = "none";
+      }
+      pan(drag.group, e.clientX - drag.x);
+      drag.x = e.clientX;
+    };
+    const up = () => {
+      drag = null;
+      el.style.userSelect = "";
+    };
+    const wheel = (e: WheelEvent) => {
+      if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) pan(groupAt(e.clientY), -e.deltaX);
+    };
+    el.addEventListener("pointerdown", down);
+    el.addEventListener("pointermove", move);
+    el.addEventListener("pointerup", up);
+    el.addEventListener("pointercancel", up);
+    el.addEventListener("wheel", wheel, { passive: true });
     return () => {
+      el.removeEventListener("pointerdown", down);
+      el.removeEventListener("pointermove", move);
+      el.removeEventListener("pointerup", up);
+      el.removeEventListener("pointercancel", up);
+      el.removeEventListener("wheel", wheel);
       media.removeEventListener("change", stop);
       stop();
     };
