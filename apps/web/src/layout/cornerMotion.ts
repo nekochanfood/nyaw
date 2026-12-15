@@ -142,9 +142,13 @@ export function cornerMotion(
       touch();
       stretchTo();
     }),
-    on("pointerdown", () => {
+    on("pointerdown", (e) => {
       pressing = true;
       touch();
+      // 押している間はボタンが縮んで、縁を押したときは指（ポインター）がボタンの外に出てしまい、離した先がボタンでなくなって
+      // クリックにならない。ポインターをボタンに捕まえて、離したときもボタンが受け取るようにする（タッチは最初から捕まる）
+      if (e.pointerType !== "touch")
+        (e.target as Element).closest("button")?.setPointerCapture(e.pointerId);
     }),
     on("pointerup", () => {
       pressing = false;
