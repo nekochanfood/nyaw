@@ -1,6 +1,12 @@
 import { animate } from "animejs";
 
-import { NOTCH_FILLET, NOTCH_GAP, type NotchCorner, notchPath } from "@/layout/CornerNotch";
+import {
+  cornerNotches,
+  NOTCH_FILLET,
+  NOTCH_GAP,
+  type NotchCorner,
+  notchPath,
+} from "@/layout/CornerNotch";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
@@ -30,13 +36,7 @@ type SetOptions = {
 export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
   // 角から外へ離れる向き（左上の角は上へ、右下の角は下へ）
   const outward = corner === "top-left" ? -1 : 1;
-  const notches = [...document.querySelectorAll<SVGElement>(`[data-notch="${corner}"]`)].map(
-    (notch) => ({
-      notch,
-      path: notch.querySelector("path")!,
-      button: Number(notch.dataset.button),
-    }),
-  );
+  const notches = cornerNotches(corner);
   // move: 位置（0 で外、1 で定位置）、scale: 大きさ（0 で SCALE、1 で元の大きさ）
   const state = { move: 0, scale: 0 };
   let anim: ReturnType<typeof animate> | undefined;

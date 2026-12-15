@@ -39,6 +39,37 @@ export function notchPath(center: number, radius: number, fillet: number): strin
   );
 }
 
+/**
+ * 幅 w、高さ h、角の半径 r の角丸の四角（左辺と上辺に接する）を囲む凹みの曲線。メニューが開いて広がったときの形。
+ * 四角の左下と右上の角の円弧が、窓の左辺と上辺に接する所を、半径 fillet の円弧でなめらかにつなぐ（円の形と同じ作り）。
+ * w = h = 2r のときは `notchPath(r, r, fillet)` の円と同じ形になる
+ */
+export function menuNotchPath(w: number, h: number, r: number, fillet = NOTCH_FILLET): string {
+  r = Math.min(r, w / 2, h / 2);
+  if (r <= 0) return "";
+  // 左辺（上辺）に接する円弧の中心と、四角の角の円弧の中心との距離が r + fillet になる所を解く
+  const k = 2 * Math.sqrt(r * fillet);
+  const t = r / (r + fillet);
+  const yq = h - r + k;
+  const xq = w - r + k;
+  const t1 = [r + (fillet - r) * t, h - r + k * t];
+  const t2 = [w - r + k * t, r + (fillet - r) * t];
+  return (
+    `M${-OVERDRAW} ${-OVERDRAW} L${-OVERDRAW} ${f(yq)} L0 ${f(yq)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(t1[0])} ${f(t1[1])} ` +
+    `A${f(r)} ${f(r)} 0 0 0 ${f(r)} ${f(h)} L${f(w - r)} ${f(h)} A${f(r)} ${f(r)} 0 0 0 ${f(w)} ${f(h - r)} L${f(w)} ${f(r)} ` +
+    `A${f(r)} ${f(r)} 0 0 0 ${f(t2[0])} ${f(t2[1])} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(xq)} 0 L${f(xq)} ${-OVERDRAW} Z`
+  );
+}
+
+/** 角の凹み（md 未満と md 以上の 2 つ）の曲線と、描いたボタンの大きさ */
+export function cornerNotches(corner: NotchCorner) {
+  return [...document.querySelectorAll<SVGElement>(`[data-notch="${corner}"]`)].map((notch) => ({
+    notch,
+    path: notch.querySelector("path")!,
+    button: Number(notch.dataset.button),
+  }));
+}
+
 export type NotchCorner = "top-left" | "bottom-right";
 
 /** 右下の凹みは、左上の形を上下左右に反転して使う（凹みの箱の中心を軸に反転するので、箱を右下の角に置けばよい） */

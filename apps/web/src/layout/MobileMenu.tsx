@@ -3,7 +3,7 @@ import { GithubLogo } from "@phosphor-icons/react/dist/csr/GithubLogo";
 import { List } from "@phosphor-icons/react/dist/csr/List";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 import { Link } from "@tanstack/react-router";
-import { animate, stagger } from "animejs";
+import { animate } from "animejs";
 import { useCallback, useLayoutEffect, useRef } from "react";
 
 import { locales, nativeNames } from "@/i18n/config";
@@ -11,6 +11,7 @@ import { useLocale, useT } from "@/i18n/index";
 import { CORNER_POSITION } from "@/layout/CornerSlot";
 import { useChangeLocale } from "@/layout/LanguageMenu";
 import { Logo } from "@/layout/Logo";
+import { CLOSE_MS, menuMotion } from "@/layout/menuMotion";
 import { ThemeToggle } from "@/layout/ThemeToggle";
 import { REPO_URL } from "@/links";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -29,74 +30,47 @@ const spinOnMount = (el: HTMLElement | null) => {
   if (el) spin(el);
 };
 
-/*
-  出入りの動きは website_V3 の pomacentrus（FullScreenMenu）の項目の動きと同じ。面は帯と同じ色で覆うだけにして、薄れさせない。
-  開くときは、項目が 128px 下から 50ms ずつ遅らせて入る。
-  閉じるときは、項目が 300ms で下へ沈みながら消え（最後の項目から順に 50ms ずつ遅らせる）、全部消えたら面を外す。
-  GSAP の power2 は anime.js の 3 乗（out(3)）に当たる
-*/
-const ITEM_SHIFT = 128;
-const ITEM_STAGGER = 50;
-const ITEM_ENTER = { duration: 1000, ease: "cubicBezier(0.16, 1, 0.3, 1)" };
-const ITEM_EXIT = { duration: 300, ease: "in(3)" };
-
 /**
- * サイト全体のメニュー。ヘッダーの下から画面の下端までを帯と同じ色で覆い、本文のカードを隠して、帯の上にロゴ、
- * ページの一覧、GitHub、言語、テーマを並べる。開閉の状態はヘッダーが持つ
+ * サイト全体のメニュー。左上のボタンが広がって面になり（menuMotion）、ロゴ、ページの一覧、GitHub、言語、テーマが入る。
+ * 面の色はボタンと同じで、開く前の姿はボタンそのもの（同じ位置と大きさ）。左上のボタンは面の中にもあり、閉じるボタンになる。
+ * 開閉の状態はヘッダーが持つ
  */
 export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
   const t = useT("nav");
   const locale = useLocale();
   const changeLocale = useChangeLocale();
   const items = useNavItems();
-  // 項目は、ロゴ、ページ、GitHub、言語とテーマの行の順。面は、すべての項目が消えてから外す
-  const itemCount = items.length + 3;
+  // 面は、閉じる動きが終わってから外す
   const presence = usePopupPresence<HTMLDivElement>(open, {
     axis: "y",
     offset: 0,
     enter: 0,
     exit: 0,
-    exitDelay: ITEM_EXIT.duration + ITEM_STAGGER * (itemCount - 1),
+    exitDelay: CLOSE_MS,
   });
-  const popupRef = useRef<HTMLDivElement | null>(null);
-  const justMounted = useRef(false);
-  // 開いたときに、項目が上から順に入る
+  const motion = useRef<ReturnType<typeof menuMotion> | null>(null);
+  const openNow = useRef(open);
+  useLayoutEffect(() => {
+    openNow.current = open;
+  });
+  // 面は開くたびに挿入される。挿入されたら、ボタンの姿から広げ始める
   const ref = useCallback(
     (el: HTMLDivElement | null) => {
       presence(el);
-      popupRef.current = el;
-      if (!el) return;
-      justMounted.current = true;
-      if (reducedMotion()) return;
-      animate(el.querySelectorAll("[data-menu-item]"), {
-        opacity: [0, 1],
-        y: [ITEM_SHIFT, 0],
-        ...ITEM_ENTER,
-        delay: stagger(ITEM_STAGGER),
-      });
+      motion.current?.cancel();
+      motion.current = el ? menuMotion(el) : null;
+      if (openNow.current) motion.current?.open();
     },
     [presence],
   );
-  /*
-    閉じるときは、項目が下から順に沈みながら消え、全部消えてから面が薄れる。
-    閉じている途中で開き直したときは戻す
-  */
+  // 閉じると縮む。閉じている途中で開き直したときは、その姿から広がる
   useLayoutEffect(() => {
-    const el = popupRef.current;
-    const mounted = justMounted.current;
-    justMounted.current = false;
-    if (!el || (open && mounted) || reducedMotion()) return;
-    const anim = animate(el.querySelectorAll("[data-menu-item]"), {
-      opacity: open ? 1 : 0,
-      y: open ? 0 : ITEM_SHIFT,
-      ...(open ? ITEM_ENTER : ITEM_EXIT),
-      delay: stagger(ITEM_STAGGER, { from: open ? "first" : "last" }),
-    });
-    return () => {
-      anim.cancel();
-    };
+    if (open) motion.current?.open();
+    else motion.current?.close();
   }, [open]);
   const close = () => setOpen(false);
+  const rowClass =
+    "flex items-center gap-3 rounded-xl px-3 py-2.5 text-lg font-semibold transition-colors hover:bg-[#303030]";
   return (
     <Dialog.Root open={open} onOpenChange={setOpen}>
       <Dialog.Trigger
@@ -110,80 +84,92 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
           ref={ref}
           // タップやクリックで開いたときに、最初のリンクにフォーカスの枠を出さない。キーボードのときだけ中へ移す
           initialFocus={(type) => type === "keyboard"}
-          className="frame-x fixed inset-x-0 top-(--frame-top) bottom-0 z-(--layer-menu) flex flex-col gap-2 overflow-y-auto bg-outer text-neutral-text [color-scheme:dark] px-5 pt-24 pb-8 outline-none"
+          className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter) z-(--layer-menu) outline-none"
         >
-          {/* ボタンは面の下になるので、同じ位置に同じボタンを置く。閉じ始めたらすぐ、ハンバーガーに替えて回す */}
-          <Dialog.Close
-            aria-label={open ? t("close_menu") : t("open_menu")}
-            className={buttonClass({
-              variant: "fixed",
-              size: "iconXl",
-              className: `absolute ${CORNER_POSITION["top-left"]}`,
-            })}
+          <div
+            data-menu-panel
+            className={`pointer-events-auto absolute ${CORNER_POSITION["top-left"]} size-(--notch-button) overflow-hidden rounded-[calc(var(--notch-button)/2)] bg-[#282828] text-[#eeeeee] [color-scheme:dark] [corner-shape:round]`}
           >
-            <span key={open ? "x" : "list"} ref={spinOnMount} className="inline-flex">
-              {open ? (
-                <X weight="bold" className="size-5 md:size-6" />
-              ) : (
-                <List weight="bold" className="size-5 md:size-6" />
-              )}
-            </span>
-          </Dialog.Close>
-          <Dialog.Title className="sr-only">{t("open_menu")}</Dialog.Title>
-          <Link
-            data-menu-item
-            to="/$locale"
-            params={{ locale }}
-            aria-label={t("home")}
-            draggable={false}
-            onClick={close}
-            className="mb-2 flex h-10 select-none items-center self-start"
-          >
-            <Logo kind="mini" className="h-8 w-auto" />
-          </Link>
-          <nav className="flex flex-col">
-            {items.map((item) => (
-              <Link
-                key={item.to}
+            <div className="w-[min(20rem,calc(100vw-2*var(--frame-gutter)-1rem))] pb-2">
+              <div className="flex h-(--notch-button) items-center gap-1 pr-3">
+                {/* ボタンは面の下になるので、同じ位置に同じボタンを置く。閉じ始めたらすぐ、ハンバーガーに替えて回す */}
+                <Dialog.Close
+                  aria-label={open ? t("close_menu") : t("open_menu")}
+                  className={buttonClass({
+                    variant: "fixed",
+                    size: "iconXl",
+                    className: "shrink-0",
+                  })}
+                >
+                  <span key={open ? "x" : "list"} ref={spinOnMount} className="inline-flex">
+                    {open ? (
+                      <X weight="bold" className="size-5 md:size-6" />
+                    ) : (
+                      <List weight="bold" className="size-5 md:size-6" />
+                    )}
+                  </span>
+                </Dialog.Close>
+                <Dialog.Title className="sr-only">{t("open_menu")}</Dialog.Title>
+                <Link
+                  data-menu-item
+                  to="/$locale"
+                  params={{ locale }}
+                  aria-label={t("home")}
+                  draggable={false}
+                  onClick={close}
+                  className="flex h-10 select-none items-center px-2"
+                >
+                  <Logo kind="mini" className="h-7 w-auto" />
+                </Link>
+              </div>
+              <nav className="flex flex-col px-2">
+                {items.map((item) => (
+                  <Link
+                    key={item.to}
+                    data-menu-item
+                    to={item.to}
+                    params={item.params}
+                    hash={item.hash}
+                    onClick={close}
+                    className={rowClass}
+                  >
+                    {item.label}
+                  </Link>
+                ))}
+                <a
+                  data-menu-item
+                  href={REPO_URL}
+                  target="_blank"
+                  rel="noopener"
+                  className={rowClass}
+                >
+                  <GithubLogo size={22} />
+                  {t("github")}
+                </a>
+              </nav>
+              <div
                 data-menu-item
-                to={item.to}
-                params={item.params}
-                hash={item.hash}
-                onClick={close}
-                className="border-b border-frame-line py-4 text-3xl font-bold"
+                className="mx-2 mt-2 flex flex-wrap items-center gap-2 border-t border-[#ffffff1a] px-2 pt-3 pb-1"
               >
-                {item.label}
-              </Link>
-            ))}
-            <a
-              data-menu-item
-              href={REPO_URL}
-              target="_blank"
-              rel="noopener"
-              className="flex items-center gap-3 py-4 text-3xl font-bold"
-            >
-              <GithubLogo size={28} />
-              {t("github")}
-            </a>
-          </nav>
-          <div data-menu-item className="mt-4 flex flex-wrap items-center gap-2">
-            <ThemeToggle />
-            {locales.map((l) => (
-              <button
-                key={l}
-                type="button"
-                lang={l}
-                aria-pressed={l === locale}
-                onClick={() => changeLocale(l)}
-                className={buttonClass({
-                  variant: "card",
-                  size: "md",
-                  className: l === locale ? "bg-neutral-text/8" : "",
-                })}
-              >
-                {nativeNames[l]}
-              </button>
-            ))}
+                <ThemeToggle />
+                {locales.map((l) => (
+                  <button
+                    key={l}
+                    type="button"
+                    lang={l}
+                    aria-pressed={l === locale}
+                    onClick={() => changeLocale(l)}
+                    className={buttonClass({
+                      variant: "card",
+                      size: "md",
+                      className: l === locale ? "bg-neutral-text/8" : "",
+                    })}
+                  >
+                    {nativeNames[l]}
+                  </button>
+                ))}
+              </div>
+            </div>
           </div>
         </Dialog.Popup>
       </Dialog.Portal>
