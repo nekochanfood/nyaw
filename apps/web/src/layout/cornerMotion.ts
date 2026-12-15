@@ -21,6 +21,9 @@ export const SHIFT = 100;
 export const SCALE = 0.2;
 const IN_MS = 700;
 const OUT_MS = 450;
+/** ボタンに乗せたとき（ホバー）と押している間の大きさ。凹みも一緒に大きさを変える */
+const HOVER_SCALE = 1.08;
+const PRESS_SCALE = 0.92;
 
 type SetOptions = {
   /** 動き出すまでの待ち（ms） */
@@ -31,28 +34,31 @@ type SetOptions = {
 
 /**
  * `slot` は、動かすボタンを包む要素（CornerSlot）。`corner` の凹み（CornerNotch）の曲線を、ボタンに合わせて更新する。
- * 作った時点では隠れた状態にする
+ * 作った時点では隠れた状態にする。出ている間は、ボタンに乗せると少し大きくなり、押している間は少し小さくなる。
+ * メニューが広がっている間（凹みに data-held が付く間）は、凹みを描かない（メニューが描く）
  */
 export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
   // 角から外へ離れる向き（左上の角は上へ、右下の角は下へ）
   const outward = corner === "top-left" ? -1 : 1;
   const notches = cornerNotches(corner);
   // move: 位置（0 で外、1 で定位置）、scale: 大きさ（0 で SCALE、1 で元の大きさ）
-  const state = { move: 0, scale: 0 };
+  // touch: ホバーと押下による倍率
+  const state = { move: 0, scale: 0, touch: 1 };
   let anim: ReturnType<typeof animate> | undefined;
   let shown = false;
 
   const draw = () => {
     const { move, scale } = state;
     const away = SHIFT * (1 - move);
-    const size = SCALE + (1 - SCALE) * scale;
+    const size = (SCALE + (1 - SCALE) * scale) * state.touch;
     const hidden = move <= 0 && scale <= 0;
-    const settled = move === 1 && scale === 1;
+    const settled = move === 1 && scale === 1 && state.touch === 1;
     slot.style.visibility = hidden ? "hidden" : "";
     slot.style.transform = settled
       ? ""
       : `translate(${outward * away}px, ${outward * away}px) scale(${size})`;
     for (const { notch, path, button } of notches) {
+      if (notch.dataset.held !== undefined) continue;
       notch.style.opacity = hidden ? "0" : "1";
       if (hidden) continue;
       if (settled) {
@@ -69,6 +75,56 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
     }
   };
   draw();
+
+  // ホバーと押下。押している間が優先。動きを減らす設定では大きさを変えない
+  let touchAnim: ReturnType<typeof animate> | undefined;
+  let hovering = false;
+  let pressing = false;
+  const touch = () => {
+    if (reducedMotion()) return;
+    touchAnim?.cancel();
+    touchAnim = animate(state, {
+      touch: pressing ? PRESS_SCALE : hovering ? HOVER_SCALE : 1,
+      duration: pressing ? 120 : 400,
+      ease: pressing ? "out(3)" : "outBack(2)",
+      onUpdate: draw,
+      onComplete: draw,
+    });
+  };
+  const on = (type: string, fn: (e: PointerEvent) => void) => {
+    slot.addEventListener(type, fn as EventListener);
+    return () => slot.removeEventListener(type, fn as EventListener);
+  };
+  const off = [
+    on("pointerenter", (e) => {
+      hovering = e.pointerType === "mouse";
+      touch();
+    }),
+    on("pointerleave", () => {
+      hovering = pressing = false;
+      touch();
+    }),
+    on("pointerdown", () => {
+      pressing = true;
+      touch();
+    }),
+    on("pointerup", () => {
+      pressing = false;
+      touch();
+    }),
+    on("pointercancel", () => {
+      pressing = false;
+      touch();
+    }),
+  ];
+  // メニューが閉じて凹みが戻ったら、今の大きさに合わせて描き直す
+  const release = new MutationObserver(draw);
+  for (const { notch } of notches) release.observe(notch, { attributeFilter: ["data-held"] });
+  const dispose = () => {
+    for (const remove of off) remove();
+    release.disconnect();
+    touchAnim?.cancel();
+  };
 
   return {
     /** 出す（true）か、しまう（false）。すでにその状態なら何もしない */
@@ -98,6 +154,8 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
     /** 動きを止めて、出した状態（定位置）に置く */
     settle() {
       anim?.cancel();
+      dispose();
+      state.touch = 1;
       shown = true;
       state.move = state.scale = 1;
       draw();
@@ -105,6 +163,7 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
     /** 動きを止める */
     cancel() {
       anim?.cancel();
+      dispose();
     },
   };
 }

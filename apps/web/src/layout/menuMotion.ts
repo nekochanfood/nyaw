@@ -40,6 +40,8 @@ export function menuMotion(popup: HTMLElement) {
   const trigger = document.querySelector<HTMLElement>("[data-menu-trigger]");
   if (trigger) trigger.style.opacity = "0";
   const notches = cornerNotches("top-left");
+  // 凹みはメニューが描く（左上のボタンの動き cornerMotion は、この間は描かない）
+  for (const { notch } of notches) notch.dataset.held = "";
   // 閉じた姿はボタンの円。開いた姿の高さは、窓に収まるまでにする
   const closed = panel.offsetWidth;
   const radius = closed / 2;
@@ -156,6 +158,7 @@ export function menuMotion(popup: HTMLElement) {
       iconAnim?.cancel();
       icon.style.opacity = "";
       if (trigger) trigger.style.opacity = "";
+      for (const { notch } of notches) delete notch.dataset.held;
       size.w = size.h = size.kick = 0;
       draw();
     },
