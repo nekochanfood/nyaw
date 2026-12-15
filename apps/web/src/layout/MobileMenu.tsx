@@ -4,7 +4,7 @@ import { List } from "@phosphor-icons/react/dist/csr/List";
 import { X } from "@phosphor-icons/react/dist/csr/X";
 import { Link } from "@tanstack/react-router";
 import { animate, stagger } from "animejs";
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
 import { locales, nativeNames } from "@/i18n/config";
 import { useLocale, useT } from "@/i18n/index";
@@ -21,6 +21,17 @@ import { useNavItems } from "@/layout/nav";
 /** メニューの開閉で、項目が動く距離（px） */
 const MENU_ITEM_SHIFT = 24;
 
+/** ハンバーガーと X が入れ替わるたびに、新しいアイコンが少し行き過ぎながら回って入る */
+function spin(el: HTMLElement) {
+  if (reducedMotion()) return;
+  animate(el, { rotate: [-90, 0], duration: duration("normal"), ease: "outBack(1.7)" });
+}
+
+/** 作られたときに回す ref（関数を固定して、描き直しで回し直さない） */
+const spinOnMount = (el: HTMLElement | null) => {
+  if (el) spin(el);
+};
+
 /**
  * 面の出入り。面は帯と同じ色で動きが見えないので、ずらさずに薄れるだけにする。閉じるときは、項目が消え始めてから面を薄れさせ、下の本文のカードが
  * ゆっくり見えてくるようにする（既定の in(3) では、最後の一瞬で消えたように見える）
@@ -36,6 +47,13 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
   const locale = useLocale();
   const changeLocale = useChangeLocale();
   const items = useNavItems();
+  const iconRef = useRef<HTMLSpanElement>(null);
+  const wasOpen = useRef(open);
+  // 閉じたときに、ハンバーガーが回って戻る（X は開くたびに作り直されるので、作られたときに回す）
+  useEffect(() => {
+    if (wasOpen.current && !open && iconRef.current) spin(iconRef.current);
+    wasOpen.current = open;
+  }, [open]);
   const presence = usePopupPresence<HTMLDivElement>(open, PRESENCE);
   const popupRef = useRef<HTMLDivElement | null>(null);
   const justMounted = useRef(false);
@@ -84,7 +102,9 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
         aria-label={t("open_menu")}
         className={buttonClass({ variant: "card", size: "iconXl" })}
       >
-        <List weight="bold" className="size-5 md:size-6" />
+        <span ref={iconRef} className="inline-flex">
+          <List weight="bold" className="size-5 md:size-6" />
+        </span>
       </Dialog.Trigger>
       <Dialog.Portal>
         <Dialog.Popup
@@ -103,7 +123,9 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
                 "absolute top-[calc(var(--notch-center)-var(--notch-button)/2)] left-[calc(var(--notch-center)-var(--notch-button)/2)]",
             })}
           >
-            <X weight="bold" className="size-5 md:size-6" />
+            <span ref={spinOnMount} className="inline-flex">
+              <X weight="bold" className="size-5 md:size-6" />
+            </span>
           </Dialog.Close>
           <Dialog.Title className="sr-only">{t("open_menu")}</Dialog.Title>
           <Link
