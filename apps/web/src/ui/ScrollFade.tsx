@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 
 /**
- * 帯と同じ色の地のページで、スクロールした中身が帯の内側の上端で急に切れないよう、帯の色へ
- * 溶かす（styles.css の .scroll-fade）。帯は上辺だけになる（[data-frame-band]）ので、画面の幅いっぱいに掛ける
+ * 標準のページで、スクロールした中身が帯の内側の上端で急に切れないよう、地の色へ
+ * 溶かす（styles.css の .scroll-fade）。本文のカードの幅に収める（About のカードは横を切らないので、画面の幅にしない）
  */
 export function ScrollFade() {
   const fade = useRef<HTMLDivElement>(null);
@@ -23,10 +23,7 @@ export function ScrollFade() {
   }, []);
 
   return (
-    <div
-      aria-hidden
-      className="pointer-events-none sticky top-(--frame-top) z-10 ml-[calc(50%-50vw)] h-0 w-screen"
-    >
+    <div aria-hidden className="pointer-events-none sticky top-(--frame-top) z-10 h-0 w-full">
       <div ref={fade} className="scroll-fade h-16 md:h-24" />
     </div>
   );

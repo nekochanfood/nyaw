@@ -1,6 +1,6 @@
 import { useLocale, useT } from "@/i18n/index";
 
-/** ヘッダーとモバイルのメニューに並べるページ */
+/** メニューに並べるページ */
 export function useNavItems() {
   const t = useT("nav");
   const locale = useLocale();

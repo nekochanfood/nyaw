@@ -66,7 +66,7 @@ describe("localeRedirect", () => {
     for (const path of [
       "/en",
       "/ja/download",
-      "/scene/dark-en/x.png",
+      "/scene/light-en/x.png",
       "/_serverFn/abc",
       "/@vite/client",
     ]) {

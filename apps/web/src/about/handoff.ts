@@ -3,7 +3,6 @@ import { animate, eases } from "animejs";
 import { keepBubbles } from "@/bubbles/intro";
 import { loadScene, type Scene } from "@/about/scene";
 import { type IntroLogo, takeIntroLogo } from "@/layout/IntroLogo";
-import { currentTheme } from "@/theme";
 
 /*
   ランディングページから About ページへ移るときの受け渡し。ランディングページの本文のカード（ロゴと丸）を、About ページで
@@ -58,7 +57,7 @@ export async function handOffLanding(locale: string) {
   const bottom = document.querySelector<HTMLElement>("[data-landing-bottom]");
   const card = document.querySelector<HTMLElement>("[data-card]");
   const [scene] = await Promise.all([
-    loadScene(currentTheme(), locale).catch(() => null),
+    loadScene(locale).catch(() => null),
     bottom && animate(bottom, { opacity: 0, y: 32, duration: OUT_MS, ease }),
   ]);
   if (!card || !scene) return;

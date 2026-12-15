@@ -2,7 +2,7 @@ import { CaretLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
 import { CaretRight } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { useEffect, useRef, useState } from "react";
 
-import { ThemedImage } from "@/docs/Shot";
+import { ShotImage } from "@/docs/Shot";
 import { useT } from "@/i18n/index";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { cx } from "@/ui/variants";
@@ -19,9 +19,8 @@ const CARET =
  * 前後のボタンは端でもう一方の端へ回る。名前の帯は折り返さず、幅に収まるときは中央に並べ、収まらないときは横へ動かせて、
  * 選んだ名前を中央へ寄せる。
  * 絵は、いちばん幅のある絵を枠いっぱいにした縮尺でそろえて見せる（種類によらず、実物の大きさの違いがそのまま見える）
- * `raised` は `Shot` と同じ（ダークテーマでもカードを黒にしない）
  */
-export function ShotCarousel({ slides, raised }: { slides: readonly Slide[]; raised?: boolean }) {
+export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
   const t = useT("docs");
   const track = useRef<HTMLDivElement>(null);
   const strip = useRef<HTMLDivElement>(null);
@@ -82,10 +81,7 @@ export function ShotCarousel({ slides, raised }: { slides: readonly Slide[]; rai
   };
 
   return (
-    <figure
-      aria-roledescription="carousel"
-      className={cx("my-6 rounded-(--radius-xl) bg-card p-4", !raised && "dark:bg-[black]")}
-    >
+    <figure aria-roledescription="carousel" className={"my-6 rounded-(--radius-xl) bg-card p-4"}>
       <div
         ref={track}
         // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- 横に動かせる領域は、キーボードでも矢印キーで動かせるようにフォーカスを受ける
@@ -103,7 +99,7 @@ export function ShotCarousel({ slides, raised }: { slides: readonly Slide[]; rai
             className="flex w-full shrink-0 snap-center snap-always items-center justify-center"
           >
             <div style={{ width: `${(slide.width / widest) * 100}%` }}>
-              <ThemedImage {...slide} />
+              <ShotImage {...slide} />
             </div>
           </div>
         ))}

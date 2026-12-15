@@ -1,11 +1,10 @@
 import { useLayoutEffect, useState } from "react";
 
 import { useLocale } from "@/i18n/index";
-import { type Theme, useTheme } from "@/theme";
 
 /*
   About ページの舞台。アプリを動かして撮ったダッシュボードの場面（apps/web/studio/about.toml の hero。
-  public/scene/<テーマ>-<言語>/mirroring/）から、バーの絵と、バーとパネルの姿勢を読む。バーが出る動きと
+  public/scene/light-<言語>/mirroring/）から、バーの絵と、バーとパネルの姿勢を読む。バーが出る動きと
   ナビゲーションバーが開く動きは、同じく撮った移り変わりの絵（hero-motion。motion/）から読む。パネルには、アプリの
   ミラーリングの画面の代わりにランディングページを映す。長さは mm（アプリはメートル。CSS3DRenderer では
   1 単位が 1px として描かれるので、パネルの画素と近い大きさの単位にして、ぼやけないようにする）
@@ -136,30 +135,28 @@ function strip(sheet: Sheet | undefined, quad: Quad): Strip | undefined {
 export const PANEL_RADIUS_MM = 24;
 export const PANEL_SHADOW_MM = 16;
 
-/** テーマと言語に合う舞台。読み込むまでは initial（なければ null） */
+/** 言語に合う舞台。読み込むまでは initial（なければ null） */
 export function useScene(initial: Scene | null = null) {
-  const theme = useTheme();
   const locale = useLocale();
   const [scene, setScene] = useState(initial);
   useLayoutEffect(() => {
-    if (!theme) return;
     let cancelled = false;
-    loadScene(theme, locale).then(
+    loadScene(locale).then(
       (next) => !cancelled && setScene(next),
       () => {},
     );
     return () => {
       cancelled = true;
     };
-  }, [theme, locale]);
+  }, [locale]);
   return scene;
 }
 
 const cache = new Map<string, Promise<Scene>>();
 
-/** テーマと言語に合う舞台を読み込む。バーとナビゲーションバーの絵は、描けるところまで読んでおく */
-export function loadScene(theme: Theme, locale: string) {
-  const dir = `/scene/${theme}-${locale}/mirroring`;
+/** 言語に合う舞台を読み込む。バーとナビゲーションバーの絵は、描けるところまで読んでおく */
+export function loadScene(locale: string) {
+  const dir = `/scene/light-${locale}/mirroring`;
   let scene = cache.get(dir);
   if (!scene) {
     const [bar, nav] = ["dashboard", "nav-bar"].map((role) => {
@@ -170,7 +167,7 @@ export function loadScene(theme: Theme, locale: string) {
     // 移り変わりの絵は無くてもよい（動かさずに出す）
     const [barStrip, navStrip] = ["dashboard", "nav-bar"].map((role) => {
       const image = new Image();
-      image.src = `/scene/${theme}-${locale}/motion/${role}.webp`;
+      image.src = `/scene/light-${locale}/motion/${role}.webp`;
       return image.decode().then(
         () => ({ src: image.src, width: image.naturalWidth, height: image.naturalHeight }),
         () => undefined,

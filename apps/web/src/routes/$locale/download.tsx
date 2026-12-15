@@ -16,7 +16,6 @@ import { translate, useLocale, useT } from "@/i18n/index";
 import { pageVisible } from "@/layout/IntroLogo";
 import { RELEASES_URL } from "@/links";
 import { pageTitle, seo } from "@/seo";
-import { useTheme } from "@/theme";
 import { OS_LOGOS } from "@/ui/osLogos";
 import { MenuCaret, MenuPopup } from "@/ui/Popup";
 import { cx, menuItemClass, sectionHeadingClass } from "@/ui/variants";
@@ -113,7 +112,6 @@ function LinuxDownload({
 }) {
   const t = useT("download");
   const [open, setOpen] = useState(false);
-  const theme = useTheme();
   return (
     <Menu.Root open={open} onOpenChange={setOpen} modal={false}>
       <Menu.Trigger
@@ -138,7 +136,7 @@ function LinuxDownload({
       <MenuPopup
         open={open}
         align="center"
-        brandScheme={theme ?? undefined}
+        branded
         className="linux-menu max-h-(--available-height) min-w-56 scroll-py-2 overflow-y-auto overscroll-contain"
       >
         {packages.map(({ name, asset, distro }) => (

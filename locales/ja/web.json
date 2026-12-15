@@ -17,11 +17,10 @@
     "support": "サポート",
     "github": "GitHub",
     "skip": "本文へ移動",
-    "theme": "テーマを切り替え",
     "language": "言語を変更",
     "open_menu": "メニューを開く",
-    "close_menu": "メニューを閉じる",
-    "home": "nyaw のホーム"
+    "top": "トップへ戻る",
+    "home": "ホーム"
   },
   "landing": {
     "heading": "「あたりまえ」を再定義する。",

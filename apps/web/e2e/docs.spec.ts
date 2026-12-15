@@ -191,12 +191,13 @@ test("ドキュメントの中で移るときは、サーバーに問い合わ�
 });
 
 test("言語を替えると、同じページの訳を出す", async ({ page, isMobile }) => {
-  test.skip(isMobile, "言語メニューの操作はデスクトップで確かめる");
+  test.skip(isMobile, "デスクトップのサイドバーに訳が出ることも確かめる");
   const assertNoErrors = watchErrors(page);
   await gotoStill(page, "/en/docs/installation");
-  await page.getByRole("button", { name: "Change language" }).click();
-  await page.getByRole("menuitemradio", { name: "日本語" }).click();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "日本語" }).click();
   await expect(page).toHaveURL(/\/ja\/docs\/installation$/);
+  await page.keyboard.press("Escape");
   await expect(title(page)).toHaveText("インストール");
   await expect(
     page.locator("#docs-sidebar").getByRole("link", { name: "nyaw について" }),
@@ -204,21 +205,17 @@ test("言語を替えると、同じページの訳を出す", async ({ page, is
   assertNoErrors();
 });
 
-test("ヘッダーかメニューから、ドキュメントを開ける", async ({ page, isMobile }) => {
+test("メニューから、ドキュメントを開ける", async ({ page }) => {
   const assertNoErrors = watchErrors(page);
   await gotoStill(page, "/en");
-  if (isMobile) {
-    await page.getByRole("button", { name: "Open menu" }).click();
-    await page.getByRole("dialog").getByRole("link", { name: "Docs" }).click();
-  } else {
-    await page.getByRole("banner").getByRole("link", { name: "Docs" }).click();
-  }
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Docs" }).click();
   await expect(page).toHaveURL(/\/en\/docs$/);
   await expect(title(page)).toHaveText("About nyaw");
   assertNoErrors();
 });
 
-test("色はサイトのテーマに従う", async ({ page }) => {
+test("色は標準の役割の色になる", async ({ page }) => {
   await gotoStill(page, "/en/docs/e2e-components");
   const colours = () =>
     page.evaluate(() => {
@@ -236,27 +233,16 @@ test("色はサイトのテーマに従う", async ({ page }) => {
   expect(light.callout).not.toBe("rgba(0, 0, 0, 0)");
   // 本文の色は標準のライトの neutral-text
   expect(light.text).toBe("oklch(0.2435 0 0)");
-  await page.getByRole("button", { name: "Toggle theme" }).click();
-  await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
-  const dark = await colours();
-  // 本文の色は標準のダークの neutral-text。コードと Callout の色も切り替わる
-  expect(dark.text).toBe("oklch(0.9491 0 0)");
-  expect(dark.code).not.toBe(light.code);
-  expect(dark.callout).not.toBe(light.callout);
 });
 
-test("検証用ページの図は、テーマに合う 1 枚を表示する", async ({ page }) => {
+test("検証用ページの図を表示する", async ({ page }) => {
   const assertNoErrors = watchErrors(page);
   await gotoStill(page, "/en/docs/e2e-components");
-  // 表示しないほうの画像は、役割では見つからない
   const diagram = article(page).getByRole("img", { name: /Diagram of the licences/ });
   await expect(diagram).toHaveCount(1);
   const loaded = () => diagram.evaluate((el: HTMLImageElement) => el.naturalWidth);
   await expect(diagram).toHaveAttribute("src", /license-en-light/);
   await diagram.scrollIntoViewIfNeeded();
-  await expect.poll(loaded).toBe(840);
-  await page.getByRole("button", { name: "Toggle theme" }).click();
-  await expect(diagram).toHaveAttribute("src", /license-en-dark/);
   await expect.poll(loaded).toBe(840);
   assertNoErrors();
 });
@@ -556,8 +542,6 @@ test("左の目次は、カードの色の面を持つ角丸のパネルにす�
     item: parseFloat(getComputedStyle(nav.querySelector("a")!).borderTopLeftRadius),
   }));
   expect(radii.panel).toBeCloseTo(radii.item + 8, 0);
-  await page.evaluate(() => (document.documentElement.dataset.theme = "dark"));
-  await expect(list).toHaveCSS("background-color", "oklch(0.285 0 0)");
   // 最後の項目から下端までの余白は、項目から左右の端までと同じにする
   const inset = await list.evaluate((nav) => {
     const box = nav.getBoundingClientRect();
@@ -589,7 +573,7 @@ test("左の目次のパネルは、目次の終わりで切れず、本文の�
   const panel = page.locator("#docs-sidebar nav");
   // 項目に合わせた高さで、列いっぱいには広げない
   const box = (await panel.boundingBox())!;
-  expect(box.height).toBeLessThan(700 - 64 - 24);
+  expect(box.height).toBeLessThan(700 - 8 - 24);
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   // 本文の終わりでは、パネルの下端が本文の領域の下端を越えない（越えると、フッターの手前で下が切れて見える）
   await expect
@@ -626,9 +610,9 @@ test("左の目次のパネルは、押し上げられても上の角を丸く�
   await page.setViewportSize({ width: 1440, height: 700 });
   await gotoStill(page, "/en/docs/building");
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
-  // パネルはヘッダーの下へ押し上げられ、上の角を描く部品はヘッダーのすぐ下に留まる
+  // パネルは帯の下へ押し上げられ、上の角を描く部品は帯のすぐ下（8px）に留まる
   await expect.poll(async () => (await boxOf(page, "#docs-sidebar nav")).y).toBeLessThan(64);
-  expect(Math.round((await boxOf(page, "[data-panel-cap]")).y)).toBe(64);
+  expect(Math.round((await boxOf(page, "[data-panel-cap]")).y)).toBe(8);
 });
 
 test("本文の上下端は、スクロールした中身をページの地へ溶かす", async ({ page }) => {
@@ -676,7 +660,7 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
       [id, top] as const,
     );
   // 2 つめの見出しが読む位置を過ぎたら、そこまでの 2 つを塗り、間の線を引ききる
-  await scrollToHeading("packages-for-linux", 100);
+  await scrollToHeading("packages-for-linux", 40);
   await expect(current).toHaveText("Packages for Linux");
   await expect(lit).toHaveCount(2);
   // 読んでいる見出しの点は、左の目次の開いているページの点と同じく、大きくしない（直径 10px）
@@ -754,8 +738,8 @@ test("列は、スクロール中は画面に留まり、右の列と狭い画�
     );
     for (const selector of columns) {
       if (selector === "#docs-sidebar" && position === 1) continue;
-      // ヘッダー（上辺の帯）の下に留まる
-      await expect.poll(async () => Math.round((await boxOf(page, selector)).y), selector).toBe(64);
+      // 上辺の帯の下に留まる
+      await expect.poll(async () => Math.round((await boxOf(page, selector)).y), selector).toBe(8);
     }
   }
   if (!isMobile) {
@@ -800,7 +784,13 @@ test("右の列は、スクロールの途中で揺れない", async ({ page, is
     )
     .toBeGreaterThanOrEqual(0);
   const seen = await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]);
-  expect(seen).toEqual(["64:624"]);
+  expect(seen).toHaveLength(1);
+  // 上下の帯の間をほぼ満たす（700px の画面で、上下の帯 8px ずつを引いた高さに近い）
+  expect(seen[0]).toMatch(/^8:/);
+  const height = Number(seen[0].split(":")[1]);
+  expect(height).toBeGreaterThan(700 - 2 * 8 - 80);
+  // 下端は下の帯（8px）を越えない
+  expect(8 + height).toBeLessThanOrEqual(700 - 8);
 });
 
 test("フッターは、ほかのページと同じく本文のカードの下に置く", async ({ page }) => {
@@ -825,29 +815,35 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   test.skip(isMobile, "3 つの列が並ぶのは広い画面だけ");
   await page.setViewportSize({ width: 1440, height: 800 });
   await gotoStill(page, "/en/docs/e2e-components");
-  const [card, logo, sidebarIcon, sidebarText, title, tocTitle] = await Promise.all(
+  const [card, sidebarIcon, sidebarText, title, tocTitle] = await Promise.all(
     [
       "#nd-docs-layout",
-      "header [data-logo]",
       "#docs-sidebar a svg",
       "#docs-sidebar .fd-page-tree-item-name",
       "#nd-page [data-docs-title]",
       "#toc-title",
     ].map((selector) => boxOf(page, selector)),
   );
-  // 目次の項目の左端は、ヘッダーのロゴと同じく、カードの端から --content-pad-x（2rem）
+  // 目次の項目の左端は、カードの端から --content-pad-x（2rem）
   expect(Math.abs(sidebarIcon!.x - card!.x - 32)).toBeLessThanOrEqual(1);
-  expect(Math.abs(logo!.x - sidebarIcon!.x)).toBeLessThanOrEqual(1);
   // 本文の題名と右の見出しの一覧は、カードの上端から --docs-pad-top（2.5rem）の同じ高さで始まる
   for (const first of [title, tocTitle]) {
     expect(Math.abs(first!.y - card!.y - 40)).toBeLessThanOrEqual(2);
   }
-  // 左の目次の 1 行目は、左右の余白と同じ高さから始まる
-  expect(Math.abs(sidebarText!.y - card!.y - 32)).toBeLessThanOrEqual(2);
+  // 左の目次の 1 行目は、左右の余白と同じ高さから、角の凹みの深さだけ下がって始まる
+  const notch = await page.evaluate(() => {
+    const probe = document.createElement("div");
+    probe.style.height = "var(--notch-depth)";
+    document.body.append(probe);
+    const depth = probe.getBoundingClientRect().height;
+    probe.remove();
+    return depth;
+  });
+  expect(Math.abs(sidebarText!.y - card!.y - 32 - notch)).toBeLessThanOrEqual(2);
   // 見出しの一覧が本文の上の帯になる幅では、帯の下を 2.5rem 空ける
   await page.setViewportSize({ width: 1024, height: 800 });
   for (const [selector, top] of [
-    ["#docs-sidebar .fd-page-tree-item-name", 32],
+    ["#docs-sidebar .fd-page-tree-item-name", 32 + notch],
     ["#nd-page [data-docs-title]", 56 + 40],
   ] as const) {
     await expect

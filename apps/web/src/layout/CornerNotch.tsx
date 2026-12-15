@@ -1,0 +1,116 @@
+/**
+ * 本文のカードの左上の角（右下の角は、ページの先頭へ戻るボタン。ScrollTop）を、ボタンの形にえぐる。えぐった所は黒い外枠の色で塗り、カードの縁がボタンの周りを
+ * 空き（GAP）を空けて囲み、両端はなめらかに左辺と上辺へつながる。
+ * 形は、ボタンの円（半径 R = ボタンの半径 + GAP）を左辺と上辺に接する (R, R) に置き、左辺と上辺のそれぞれと、円に外から接する
+ * 半径 FILLET の円弧でつなぐ（左辺と上辺の中間を通る対角線について対称）。ボタンはこの円の中心に置く（Header）。
+ * 初期表示は styles.css の --notch-button と同じ大きさで描く。描画後は CornerSlot がボタンの実寸に合わせる。
+ * 登場の動き（Header）では、形そのものは動かさず、ボタンの今の位置と大きさから `notchPath` で曲線を毎フレーム計算し直す
+ */
+/** 初期表示のボタンの大きさ（px）。styles.css の --notch-button と合わせる */
+const NOTCH_SMALL = 48;
+const NOTCH_LARGE = 56;
+export const NOTCH_GAP = 8;
+export const NOTCH_FILLET = 12;
+const OVERDRAW = 40;
+const f = (n: number) => n.toFixed(2);
+
+/**
+ * 円（中心が左辺と上辺から対角線上に `center` の所、半径 `radius`）を囲む凹みの曲線。`fillet` は左辺と上辺へつなぐ円弧の半径。
+ * 円が角から離れているとき（center が 0 に近い、または負）は、つなぐ円弧が作れないので、円が左辺と上辺を切る形になる。
+ * `fillet` に 0 を渡すとその形になるので、呼び出し側は center に合わせて fillet を 0 から増やせば、形が途切れずに変わる。
+ * `extend` が正のときは、円を上辺に沿って `extend` だけ引き伸ばした角丸の長い形（円と同じ半径の半円を両端に持つ）にする（ホバーで伸びるボタンの凹み）。
+ * 円が窓に届いていないときは空の文字列
+ */
+export function notchPath(center: number, radius: number, fillet: number, extend = 0): string {
+  const k = radius + fillet;
+  const gap = center - fillet;
+  if (radius <= 0 || k * k <= gap * gap) return "";
+  // 左辺に接する円弧の中心 Q = (fillet, y)。円の中心との距離が radius + fillet になる y を解く
+  const y = center + Math.sqrt(k * k - gap * gap);
+  // 円と円弧の接点（左辺側）と、対角線について対称な上辺側
+  const x1 = center + ((fillet - center) * radius) / k;
+  const y1 = center + ((y - center) * radius) / k;
+  // 接点が入れ替わるほど円が角に近いときは、つなぐ円弧を使わない（円が左辺と上辺を切る形も作れないときは、何も描かない）
+  if (x1 >= y1) return fillet > 0 ? notchPath(center, radius, 0, extend) : "";
+  if (extend > 0) {
+    // 左の半円の下端から、右の半円の下端まで直線でつなぐ。右側は、上辺へつなぐ円弧も extend だけ右へずれる
+    return (
+      `M${-OVERDRAW} ${-OVERDRAW} L${-OVERDRAW} ${f(y)} L0 ${f(y)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(x1)} ${f(y1)} ` +
+      `A${f(radius)} ${f(radius)} 0 0 0 ${f(center)} ${f(center + radius)} L${f(center + extend)} ${f(center + radius)} ` +
+      `A${f(radius)} ${f(radius)} 0 0 0 ${f(extend + y1)} ${f(x1)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(extend + y)} 0 L${f(extend + y)} ${-OVERDRAW} Z`
+    );
+  }
+  // 左と上の外側へ OVERDRAW だけはみ出して描く。外側は黒い外枠なので、はみ出しても見えず、窓の縁に隙間を出さない
+  return (
+    `M${-OVERDRAW} ${-OVERDRAW} L${-OVERDRAW} ${f(y)} L0 ${f(y)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(x1)} ${f(y1)} ` +
+    `A${f(radius)} ${f(radius)} 0 0 0 ${f(y1)} ${f(x1)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(y)} 0 L${f(y)} ${-OVERDRAW} Z`
+  );
+}
+
+/** 凹みの曲線だけ（左辺に着く点から上辺に着く点まで）の path。曲線をたどって点を取るために使う。窓に届かないときは空の文字列 */
+export function notchCurve(center: number, radius: number, fillet: number, extend = 0): string {
+  const d = notchPath(center, radius, fillet, extend);
+  return d && `M${d.slice(d.indexOf("L0 ") + 1, d.lastIndexOf(" L"))}`;
+}
+
+/** 角の凹み（md 未満と md 以上の 2 つ）の曲線と、描いたボタンの大きさ */
+export function cornerNotches(corner: NotchCorner) {
+  return [...document.querySelectorAll<SVGElement>(`[data-notch="${corner}"]`)].map((notch) => ({
+    notch,
+    path: notch.querySelector("path")!,
+    get button() {
+      return Number(notch.dataset.button);
+    },
+  }));
+}
+
+export type NotchCorner = "top-left" | "bottom-right";
+
+/** 右下の凹みは、左上の形を上下左右に反転して使う（凹みの箱の中心を軸に反転するので、箱を右下の角に置けばよい） */
+const CORNER_CLASS: Record<NotchCorner, string> = {
+  "top-left": "top-0 left-0",
+  "bottom-right": "right-0 bottom-0 -scale-100",
+};
+
+function Notch({
+  button,
+  corner,
+  className,
+}: {
+  button: number;
+  corner: NotchCorner;
+  className: string;
+}) {
+  const r = button / 2 + NOTCH_GAP;
+  const path = notchPath(r, r, NOTCH_FILLET);
+  const size = 100;
+  return (
+    <svg
+      aria-hidden
+      width={size}
+      height={size}
+      viewBox={`0 0 ${size} ${size}`}
+      data-notch={corner}
+      data-button={button}
+      className={`absolute overflow-visible fill-outer ${CORNER_CLASS[corner]} ${className}`}
+      // 右下の凹みは、ボタンが出るまで見せない（ScrollTop）。カードの外へのはみ出しは縁のすき間を消す分（2px）だけにして、
+      // 下に続くフッターの要素を覆わない（反転しているので、はみ出す側は左と上に指定する）
+      style={
+        corner === "bottom-right"
+          ? { opacity: 0, clipPath: "inset(-2px -1000px -1000px -2px)" }
+          : undefined
+      }
+    >
+      <path d={path} data-final={path} />
+    </svg>
+  );
+}
+
+export function CornerNotch({ corner = "top-left" }: { corner?: NotchCorner }) {
+  return (
+    <>
+      <Notch button={NOTCH_SMALL} corner={corner} className="md:hidden" />
+      <Notch button={NOTCH_LARGE} corner={corner} className="max-md:hidden" />
+    </>
+  );
+}

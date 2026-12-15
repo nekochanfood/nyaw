@@ -169,7 +169,6 @@ export function useCityIntro() {
         scroll(streets[0], 155000, 0.6);
         scroll(streets[1], 84000, 1);
         scroll(el.querySelector(".clouds")!, 225000, 0.4);
-        scroll(el.querySelector(".stars")!, 470000, 0.2);
       });
     };
     build();

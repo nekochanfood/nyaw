@@ -6,11 +6,12 @@ import { useLocale, useT } from "@/i18n/index";
 import { Footer } from "@/layout/Footer";
 import { Header } from "@/layout/Header";
 import { PageTransition } from "@/layout/PageTransition";
+import { ScrollTop } from "@/layout/ScrollTop";
 import { useSmoothScroll } from "@/motion/useSmoothScroll";
 import { TooltipProvider } from "@/ui/Popup";
 import { cx } from "@/ui/variants";
 
-/** ヘッダー、本文のカード、フッターを並べる、ページ共通の枠 */
+/** メニューのボタン、本文のカード、フッターを並べる、ページ共通の枠 */
 export function SiteLayout({ children }: { children: ReactNode }) {
   const t = useT("nav");
   const locale = useLocale();
@@ -23,6 +24,9 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const landing = useBubblesPage();
   const download = useRouterState({
     select: (s) => s.matches.some((m) => m.routeId === "/$locale/download"),
+  });
+  const about = useRouterState({
+    select: (s) => s.matches.some((m) => m.routeId === "/$locale/about"),
   });
   const branded = landing || download;
   // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
@@ -37,27 +41,27 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       >
         {t("skip")}
       </a>
-      {/* ヘッダーは上辺の帯に載せる。本文のカードの外に置き、フッターと同じく帯の色の上に並ぶ */}
+      {/* メニューのボタンは、本文のカードの左上の角をえぐった所に置く */}
       <Header />
       {/*
         本文を載せる箱。幅は frame-x が決め（高さから 3:2 を作れるときは 3:2、幅が足りないときは画面の幅いっぱい）、
         高さは帯の内側の高さを下限にして、中身が収まらないときは縦に伸びる。
-        ブランドのカードは下端だけを丸め、その先の帯の色にフッターが続く。上端の角は、画面に固定した
-        帯（__root）が丸める。clip は hidden と違いスクロールの箱を作らないので、中の sticky が効いたまま角で切り取れる。
-        角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする。平らな箱は、横は切らない（About ページの特徴のカルーセルを
-        画面の左右の端まで広げる）
+        どのページも、この箱（角丸のカード）で囲む。ブランドのページは --card、標準のページは --frame を地にする。
+        下端だけを丸め、その先の黒い外枠にフッターが続く。上端の角は、画面に固定した
+        外枠（__root）が丸める。clip は hidden と違いスクロールの箱を作らないので、中の sticky が効いたまま角で切り取れる。
+        角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする
       */}
       <div
         data-card
-        data-flat={branded ? undefined : ""}
+        data-card-about={about ? "" : undefined}
         data-brand={branded ? "" : undefined}
         className={cx(
           "frame-x relative isolate flex min-h-(--frame-height) flex-col",
           landing && "brand-wipe",
           download && "download-sky",
-          branded
-            ? "overflow-clip rounded-b-(--frame-radius-base) bg-card [corner-shape:round]"
-            : "overflow-y-clip",
+          about ? "overflow-y-clip" : "overflow-clip",
+          "rounded-b-(--frame-radius-base) [corner-shape:round]",
+          branded ? "bg-card" : "bg-frame",
         )}
       >
         {landing && <Bubbles />}
@@ -65,6 +69,8 @@ export function SiteLayout({ children }: { children: ReactNode }) {
           <PageTransition>{children}</PageTransition>
         </Main>
       </div>
+      {/* ページの先頭へ戻るボタンは、カードの直後に置く（カードの下端で止まる） */}
+      <ScrollTop />
       <Footer />
     </TooltipProvider>
   );

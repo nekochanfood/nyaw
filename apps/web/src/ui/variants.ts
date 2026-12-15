@@ -32,6 +32,8 @@ export const BUTTON_VARIANTS = {
    * 少し混ぜる
    */
   card: `bg-card hover:bg-[color-mix(in_oklab,var(--card),var(--neutral-text)_8%)] ${FADE}`,
+  /** 黒い外枠の上に置く、テーマに左右されない黒に近いボタン（メニューのボタン。外枠の黒より少し明るくして、輪郭を見せる）。白いアイコンで、ホバーで少し明るくする */
+  fixed: `bg-[#282828] text-[#eeeeee] hover:bg-[#303030] ${FADE}`,
   /** 文字だけのリンク。ホバーで本文色になる */
   text: `${quietTextClass} ${FADE}`,
 } as const;
@@ -42,7 +44,7 @@ export const BUTTON_SIZES = {
   /** 20px のアイコン */
   icon: "size-10 inline-flex items-center justify-center",
   /** xl と同じ高さの正方形のアイコンボタン。アイコンは md 未満で 20px、md 以上で 24px */
-  iconXl: "size-12 md:size-14 inline-flex items-center justify-center",
+  iconXl: "size-[48px] md:size-[56px] inline-flex items-center justify-center",
   /** 文字のボタン（md、xl）のラベルは太字にする */
   md: "h-10 px-4 text-sm font-bold inline-flex items-center gap-2",
   /** ランディングページの主役のボタン。md 未満は 1 段小さい（狭い画面で、2 つを横に並べるため） */

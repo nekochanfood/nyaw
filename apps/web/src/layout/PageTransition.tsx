@@ -7,7 +7,7 @@ import { waitForBubbles } from "@/bubbles/intro";
 import { isDocsPath } from "@/docs/path";
 import { handOffLanding } from "@/about/handoff";
 import { isLocale } from "@/i18n/config";
-import { circInOut, SWEEP_MS } from "@/layout/brandWipe";
+import { SWEEP_MS } from "@/layout/brandWipe";
 import { useLoadingDone } from "@/layout/Loading";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { waitSettled } from "@/motion/stage";
@@ -185,13 +185,20 @@ export function PageTransition({ children }: { children: ReactNode }) {
       finishProgress.current();
       return;
     }
-    // ランディングから移るときはカードの色を保ち、空の塗り替えを省く。
-    const sky = key === "/download" && from !== "/" ? el.closest<HTMLElement>("[data-card]") : null;
-    if (sky) sky.dataset.reveal = "";
-    const clearMask = () => {
-      if (!sky) return;
-      delete sky.dataset.reveal;
-      sky.style.removeProperty("--wipe");
+    // カードの色は、ダウンロードへ入るときは白からブランドの色へ、ダウンロードから出るときはブランドの色から白へ切り替える。
+    // ランディングとの間は、カードの色が同じなので切り替えない。
+    const tint =
+      key === "/download" && from !== "/"
+        ? "white"
+        : from === "/download" && key !== "/"
+          ? "brand"
+          : null;
+    const card = tint ? el.closest<HTMLElement>("[data-card]") : null;
+    if (card) card.dataset.tint = tint!;
+    const clearTint = () => {
+      if (!card) return;
+      delete card.dataset.tint;
+      card.style.removeProperty("transition");
     };
     el.style.opacity = "0";
     const abort = new AbortController();
@@ -201,12 +208,16 @@ export function PageTransition({ children }: { children: ReactNode }) {
     motion.addEventListener("change", finish);
     void waitSettled(router, abort.signal).then(() => {
       finishProgress.current();
-      anim = createTimeline({ autoplay: false, onComplete: clearMask });
-      if (sky) {
-        // ランディングのロゴと同じ時間と緩急で、カードの中央から空を広げる。
-        anim.add(sky, { "--wipe": [0, 1], duration: SWEEP_MS, ease: circInOut }, 0);
+      anim = createTimeline({ autoplay: false, onComplete: clearTint });
+      if (card) {
+        // 入るときは、ランディングのロゴと同じ時間と緩急（circInOut と同じ曲線）で切り替える。出るときは、次のページの出入りと同じ時間で
+        card.style.transition =
+          tint === "white"
+            ? `background-color ${SWEEP_MS}ms cubic-bezier(0.85, 0, 0.15, 1)`
+            : `background-color ${FADE_MS}ms ease-out`;
+        delete card.dataset.tint;
       }
-      // 空が広がり始めたところで街と本文を入れる。ページ全体は縦に動かさない。
+      // 色が切り替わり始めたところで街と本文を入れる。ページ全体は縦に動かさない。
       anim.add(
         el,
         {
@@ -215,7 +226,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
           duration: FADE_MS,
           ease: "out(2)",
         },
-        sky ? SWEEP_MS * 0.5 : 0,
+        tint === "white" ? SWEEP_MS * 0.5 : 0,
       );
       if (motion.matches) anim.complete();
       else anim.play();
@@ -224,7 +235,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
       motion.removeEventListener("change", finish);
       abort.abort();
       anim?.cancel();
-      clearMask();
+      clearTint();
     };
   }, [key, loaded, router]);
 

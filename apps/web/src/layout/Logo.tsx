@@ -7,25 +7,25 @@ import { cx } from "@/ui/variants";
 const SOURCES = { full: [fullLight, fullDark], mini: [miniLight, miniDark] } as const;
 
 /**
- * テーマに合わせたロゴ。どちらも描画しておき、表示を CSS で切り替える（サーバーではテーマが分からない）。
+ * ロゴ。
  * `mini` は名前のない小さなロゴ。
  */
-export function Logo({ kind = "full", className }: { kind?: "full" | "mini"; className?: string }) {
-  const [light, dark] = SOURCES[kind];
+export function Logo({
+  kind = "full",
+  onOuter,
+  className,
+}: {
+  kind?: "full" | "mini";
+  /** 外枠の黒の上に置く（暗い面の上で見える色のロゴにする） */
+  onOuter?: boolean;
+  className?: string;
+}) {
   return (
-    <>
-      <img
-        src={light}
-        alt="nyaw"
-        draggable={false}
-        className={cx("select-none dark:hidden", className)}
-      />
-      <img
-        src={dark}
-        alt="nyaw"
-        draggable={false}
-        className={cx("hidden select-none dark:block", className)}
-      />
-    </>
+    <img
+      src={SOURCES[kind][onOuter ? 1 : 0]}
+      alt="nyaw"
+      draggable={false}
+      className={cx("select-none", className)}
+    />
   );
 }

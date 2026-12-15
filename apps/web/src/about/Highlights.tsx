@@ -37,7 +37,7 @@ import {
 
 /**
  * 特徴。アイコンは段落の飾りのアイコン（decorIconClass）と同じく、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で
- * 決める。絵（art）は枠の中央に置き、選ばれているか（active）で動きを変えられる。枠の地はダークでは黒にする（文字盤やバーの地がカードの色と同じで、紛れるので）
+ * 決める。絵（art）は枠の中央に置き、選ばれているか（active）で動きを変えられる
  */
 type Slide = { icon: ReactNode; art?: (active: boolean) => ReactNode; title: string; body: string };
 
@@ -166,7 +166,7 @@ const SlideItem = memo(function SlideItem({
         aria-label={slide.title}
         onClick={() => onPick(index)}
         className={cx(
-          "relative flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity dark:bg-[black] duration-(--duration-slow)",
+          "relative flex w-full items-center justify-center rounded-(--radius-xl) bg-card text-neutral-text transition-opacity duration-(--duration-slow)",
           imageSize,
           // 選んでいないスライドは薄くして目立たせない
           !active && "cursor-pointer opacity-40 hover:opacity-60",
@@ -327,7 +327,7 @@ export function Highlights() {
     <section
       aria-labelledby="highlights"
       aria-roledescription="carousel"
-      className="ml-[calc(50%-50vw)] w-screen overflow-x-clip px-[calc(50vw-50%)]"
+      className="-mx-(--highlights-inset) overflow-x-clip px-(--highlights-inset)"
     >
       <div className="flex items-end justify-between gap-6">
         <h2 id="highlights" className={sectionHeadingClass}>
@@ -339,14 +339,14 @@ export function Highlights() {
       </div>
       <div className="relative mt-10 md:mt-14">
         {/*
-          並びは列の幅で止め、はみ出した分は画面の左右の端まで見せる。押せる所も端まで広がる。列は画面の中央にあるので、
-          列の幅（%）と画面の幅（vw）の差の半分だけ左右に広げる。スライドは押せるが、ボタンの波紋は出さない。絵は飾りで、
+          並びは列の幅で止め、はみ出した分は画面の左右の端まで見せる。押せる所も端まで広がる。列から画面の端までの余白（--highlights-inset）の分だけ
+          左右に広げる。スライドは押せるが、ボタンの波紋は出さない。絵は飾りで、
           中身は下の説明が読み上げるので、並びは読み上げない
         */}
         <div
           aria-hidden
           data-no-ripple
-          className="highlights-fade ml-[calc(50%-50vw)] w-screen overflow-hidden px-[calc(50vw-50%)]"
+          className="highlights-fade -mx-(--highlights-inset) overflow-hidden px-(--highlights-inset)"
         >
           <div ref={viewport}>
             <ul className={`flex touch-pan-y ${gapOffset}`}>

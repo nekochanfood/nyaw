@@ -17,11 +17,10 @@
     "support": "Support",
     "github": "GitHub",
     "skip": "Skip to content",
-    "theme": "Toggle theme",
     "language": "Change language",
     "open_menu": "Open menu",
-    "close_menu": "Close menu",
-    "home": "nyaw home"
+    "top": "Back to top",
+    "home": "Home"
   },
   "landing": {
     "heading": "Building the \"new standard\".",

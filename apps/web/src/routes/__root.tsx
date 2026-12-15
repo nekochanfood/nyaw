@@ -2,7 +2,6 @@
 import { createRootRoute, HeadContent, Outlet, Scripts, useParams } from "@tanstack/react-router";
 import { type ReactNode, useEffect } from "react";
 
-import iconDark from "@assets/logos/Logo_Mini_Dark.svg?url";
 import iconLight from "@assets/logos/Logo_Mini_Light.svg?url";
 import { bubbleTurnScript } from "@/bubbles/intro";
 import { defaultLocale, isLocale } from "@/i18n/config";
@@ -10,7 +9,6 @@ import { adobeFontsScripts } from "@/fonts";
 import appCss from "@/styles.css?url";
 import { envScript } from "@/docs/docEnv";
 import { motionScript } from "@/motion/stage";
-import { themeScript } from "@/theme";
 import { useRipple } from "@/ui/ripple";
 import { LoadingProvider, LoadingScreen } from "@/layout/Loading";
 import { NotFound } from "@/layout/NotFound";
@@ -24,13 +22,7 @@ export const Route = createRootRoute({
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      {
-        rel: "icon",
-        href: iconLight,
-        type: "image/svg+xml",
-        media: "(prefers-color-scheme: light)",
-      },
-      { rel: "icon", href: iconDark, type: "image/svg+xml", media: "(prefers-color-scheme: dark)" },
+      { rel: "icon", href: iconLight, type: "image/svg+xml" },
     ],
     scripts: adobeFontsScripts(import.meta.env.VITE_ADOBE_FONTS_KIT_ID),
   }),
@@ -51,13 +43,13 @@ function Shell({ children }: { children: ReactNode }) {
     document.documentElement.dataset.hydrated = "";
   }, []);
   return (
-    // data-theme は描画の前に themeScript が付けるので、サーバーの HTML と食い違う
+    // クラスや data 属性は描画の前にスクリプトが付けるので、サーバーの HTML と食い違う
     <html lang={isLocale(locale) ? locale : defaultLocale} suppressHydrationWarning>
       <head>
-        {/* oxlint-disable-next-line react/no-danger -- 保存したテーマなどを描画の前に反映する。中身は固定の文字列 */}
+        {/* oxlint-disable-next-line react/no-danger -- 環境などを描画の前に反映する。中身は固定の文字列 */}
         <script
           dangerouslySetInnerHTML={{
-            __html: [themeScript, envScript, motionScript, bubbleTurnScript].join(";"),
+            __html: [envScript, motionScript, bubbleTurnScript].join(";"),
           }}
         />
         <HeadContent />
@@ -66,16 +58,17 @@ function Shell({ children }: { children: ReactNode }) {
         {/* Base UI のポップアップを前面に出すため、ページの重なり順を分ける */}
         <LoadingScreen />
         <LoadingProvider>
-          <div className="isolate">
+          {/* 横のはみ出しは画面の幅で切る（角のボタンの登場前の姿が右へはみ出すと、狭い画面で横にスクロールできてしまい、画面に固定した外枠の右が画面の外へ出る）。切るだけで、スクロールの箱は作らない */}
+          <div className="isolate overflow-x-clip">
             {children}
             {/*
-              画面の四辺を帯で覆い、内側の角を丸める。スクロールしても動かない。上辺の帯にはヘッダーが載るので、
-              ページと同じ重なりの中に置き、ヘッダーをこの上に出す（styles.css の --layer-*）
+              画面の四辺を帯で覆い、内側の角を丸める。スクロールしても動かない。角のボタン（CornerSlot）は、ページと同じ重なりの中で、これより前に出す。
+              この上に出す（styles.css の --layer-*）
             */}
             <div
               aria-hidden
               data-frame-band
-              className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter) z-(--layer-frame) rounded-(--frame-radius) shadow-[0_0_0_100vmax_var(--frame)]"
+              className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter) z-(--layer-frame) rounded-(--frame-radius) [corner-shape:round] shadow-[0_0_0_100vmax_var(--outer)]"
             />
           </div>
         </LoadingProvider>
