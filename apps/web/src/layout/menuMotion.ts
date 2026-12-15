@@ -21,11 +21,11 @@ import { reducedMotion } from "@/motion/reducedMotion";
  * 面（data-menu-panel）は左上をボタンの左上に合わせて置き、中身の箱（data-menu-content）の大きさが開いた姿の大きさになる
  */
 /** 中心が着くまでの時間。大きさ（OPEN_MS）より先に着くよう、OPEN_MS の 7 割弱にする */
-const TRAVEL_MS = 270;
+export const TRAVEL_MS = 270;
 const closeSpring = (bounce = 0.3) => spring({ bounce, duration: 260 });
 export const CLOSE_MS = Math.ceil(closeSpring().settlingDuration);
 /** 開くときの長さは、閉じるときの見た目の長さ（ばねの動きが見えなくなるまで。約 400ms）にそろえる。CLOSE_MS は尾の細かい揺れまで含む */
-const OPEN_MS = 400;
+export const OPEN_MS = 400;
 /** 凹みが本来の形へ戻る時間、閉じるときに凹みが戻り始めるまでの待ちと、戻る時間（ms） */
 const HEAL_MS = 200;
 /** 凹みの曲線をたどる点の数 */
