@@ -143,26 +143,27 @@ export function useCityIntro() {
     // 上（空）と下（街）は別々に動かす。つかんだ場所が街より上なら空、街の中なら街。
     type Scroll = { anim: ReturnType<typeof animate>; duration: number; speed: number };
     const scrolls: Scroll[] = [];
-    scope.add(() => {
-      const scroll = (target: Element, duration: number, speed: number) =>
-        scrolls.push({
-          anim: animate(target, {
-            x: ["0%", "-50%"],
-            ease: "linear",
-            loop: true,
+    // 動きを減らす設定では流さず、操作でも動かさない（作ると transform が残り、静止した街の描画が変わる）。
+    if (!reducedMotion())
+      scope.add(() => {
+        const scroll = (target: Element, duration: number, speed: number) =>
+          scrolls.push({
+            anim: animate(target, {
+              x: ["0%", "-50%"],
+              ease: "linear",
+              loop: true,
+              duration,
+              frameRate: 30,
+            }),
             duration,
-            frameRate: 30,
-            autoplay: !reducedMotion(),
-          }),
-          duration,
-          speed,
-        });
-      const streets = el.querySelectorAll(".streets");
-      scroll(streets[0], 155000, 0.6);
-      scroll(streets[1], 84000, 1);
-      scroll(el.querySelector(".clouds")!, 225000, 0.4);
-      scroll(el.querySelector(".stars")!, 470000, 0.2);
-    });
+            speed,
+          });
+        const streets = el.querySelectorAll(".streets");
+        scroll(streets[0], 155000, 0.6);
+        scroll(streets[1], 84000, 1);
+        scroll(el.querySelector(".clouds")!, 225000, 0.4);
+        scroll(el.querySelector(".stars")!, 470000, 0.2);
+      });
     type Group = Scroll[];
     const sky: Group = scrolls.slice(2);
     const town: Group = scrolls.slice(0, 2);
@@ -184,6 +185,7 @@ export function useCityIntro() {
     const startGlide = (group: Group, v: number) => {
       let last = performance.now();
       const tick = (now: number) => {
+        if (reducedMotion()) return void (glide = 0);
         const dt = Math.min(now - last, 50);
         last = now;
         pan(group, v * dt);
@@ -195,10 +197,31 @@ export function useCityIntro() {
     const down = (e: PointerEvent) => {
       if ((e.target as Element).closest("a,button,input,select,summary,[role=menuitem]")) return;
       cancelAnimationFrame(glide);
-      drag = { id: e.pointerId, x: e.clientX, t: e.timeStamp, v: 0, moved: false, group: groupAt(e.clientY) };
+      drag = {
+        id: e.pointerId,
+        x: e.clientX,
+        t: e.timeStamp,
+        v: 0,
+        moved: false,
+        group: groupAt(e.clientY),
+      };
+    };
+    const up = () => {
+      if (
+        drag?.moved &&
+        !reducedMotion() &&
+        performance.now() - drag.t < 100 &&
+        Math.abs(drag.v) > 0.05
+      ) {
+        startGlide(drag.group, drag.v);
+      }
+      drag = null;
+      el.style.userSelect = "";
     };
     const move = (e: PointerEvent) => {
       if (!drag || drag.id !== e.pointerId) return;
+      // 離したボタンを見逃したとき（ウィンドウの外で離したなど）は、ドラッグを終える。
+      if (e.pointerType === "mouse" && !e.buttons) return up();
       if (!drag.moved) {
         if (Math.abs(e.clientX - drag.x) < 6) return;
         drag.moved = true;
@@ -211,13 +234,6 @@ export function useCityIntro() {
       drag.v = 0.6 * (dx / Math.max(1, e.timeStamp - drag.t)) + 0.4 * drag.v;
       drag.x = e.clientX;
       drag.t = e.timeStamp;
-    };
-    const up = () => {
-      if (drag?.moved && !reducedMotion() && performance.now() - drag.t < 100 && Math.abs(drag.v) > 0.05) {
-        startGlide(drag.group, drag.v);
-      }
-      drag = null;
-      el.style.userSelect = "";
     };
     const wheel = (e: WheelEvent) => {
       if (Math.abs(e.deltaX) > Math.abs(e.deltaY)) pan(groupAt(e.clientY), -e.deltaX);
