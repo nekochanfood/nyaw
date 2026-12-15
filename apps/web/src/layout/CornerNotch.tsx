@@ -83,8 +83,11 @@ function Notch({
       data-notch={corner}
       data-button={button}
       className={`absolute overflow-visible fill-outer ${CORNER_CLASS[corner]} ${className}`}
-      // 右下の凹みは、ボタンが出るまで見せない（ScrollTop）
-      style={corner === "bottom-right" ? { opacity: 0 } : undefined}
+      // 右下の凹みは、ボタンが出るまで見せない（ScrollTop）。カードの外へのはみ出しは縁のすき間を消す分（2px）だけにして、
+      // 下に続くフッターの要素を覆わない（反転しているので、はみ出す側は左と上に指定する）
+      style={
+        corner === "bottom-right" ? { opacity: 0, clipPath: "inset(-2px 0 0 -2px)" } : undefined
+      }
     >
       <path d={path} data-final={path} />
     </svg>
