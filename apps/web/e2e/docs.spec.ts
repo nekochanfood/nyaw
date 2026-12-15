@@ -785,7 +785,9 @@ test("右の列は、スクロールの途中で揺れない", async ({ page, is
     .toBeGreaterThanOrEqual(0);
   const seen = await page.evaluate(() => [...(window as unknown as { seen: Set<string> }).seen]);
   expect(seen).toHaveLength(1);
+  // 上下の帯の間をほぼ満たす（700px の画面で、上下の帯 8px ずつを引いた高さに近い）
   expect(seen[0]).toMatch(/^8:/);
+  expect(Number(seen[0].split(":")[1])).toBeGreaterThan(700 - 2 * 8 - 80);
 });
 
 test("フッターは、ほかのページと同じく本文のカードの下に置く", async ({ page }) => {
