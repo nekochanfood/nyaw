@@ -19,10 +19,13 @@ const SHOW_AT = 0.5;
 export function ScrollTop() {
   const t = useT("nav");
   const slot = useRef<HTMLDivElement>(null);
+  const label = useRef<HTMLSpanElement>(null);
 
   useEffect(() => {
     if (!slot.current) return;
-    const motion = cornerMotion("bottom-right", slot.current);
+    const motion = cornerMotion("bottom-right", slot.current, {
+      label: label.current ?? undefined,
+    });
     const check = () => motion.set(window.scrollY > window.innerHeight * SHOW_AT);
     check();
     window.addEventListener("scroll", check, { passive: true });
@@ -33,14 +36,33 @@ export function ScrollTop() {
   }, []);
 
   return (
-    <CornerSlot corner="bottom-right" slotRef={slot} style={{ visibility: "hidden" }}>
+    <CornerSlot
+      corner="bottom-right"
+      slotRef={slot}
+      // 幅はボタンの大きさに、伸びた分（--extend。cornerMotion）を足す。大きさの変化の軸は、角の側の円の中心
+      className="w-[calc(var(--notch-button)+var(--extend,0px))]"
+      style={{ visibility: "hidden", transformOrigin: "calc(100% - var(--notch-button) / 2) 50%" }}
+    >
       <button
         type="button"
         aria-label={t("top")}
         onClick={() => scrollToTop(TOP_MS)}
-        className={buttonClass({ variant: "fixed", size: "iconXl" })}
+        className={buttonClass({
+          variant: "fixed",
+          size: "none",
+          className: "flex h-12 w-full items-center justify-end overflow-hidden md:h-14",
+        })}
       >
-        <ArrowUp weight="bold" className="size-5 md:size-6" />
+        <span
+          ref={label}
+          aria-hidden
+          className="shrink-0 pr-1 pl-5 text-sm font-semibold whitespace-nowrap"
+        >
+          {t("top")}
+        </span>
+        <span className="grid size-12 shrink-0 place-items-center md:size-14">
+          <ArrowUp weight="bold" className="size-5 md:size-6" />
+        </span>
       </button>
     </CornerSlot>
   );

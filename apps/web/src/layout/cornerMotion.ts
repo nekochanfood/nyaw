@@ -24,6 +24,9 @@ const OUT_MS = 450;
 /** ボタンに乗せたとき（ホバー）と押している間の大きさ。凹みも一緒に大きさを変える */
 const HOVER_SCALE = 1.08;
 const PRESS_SCALE = 0.92;
+/** ラベルを見せて伸びる時間と、戻る時間（ms） */
+const STRETCH_MS = 360;
+const STRETCH_BACK_MS = 260;
 
 type SetOptions = {
   /** 動き出すまでの待ち（ms） */
@@ -35,15 +38,23 @@ type SetOptions = {
 /**
  * `slot` は、動かすボタンを包む要素（CornerSlot）。`corner` の凹み（CornerNotch）の曲線を、ボタンに合わせて更新する。
  * 作った時点では隠れた状態にする。出ている間は、ボタンに乗せると少し大きくなり、押している間は少し小さくなる。
- * メニューが広がっている間（凹みに data-held が付く間）は、凹みを描かない（メニューが描く）
+ * メニューが広がっている間（凹みに data-held が付く間）は、凹みを描かない（メニューが描く）。
+ * `label` を渡すと、ホバー（とキーボードのフォーカス）で、ボタンが角と反対側へ伸びてラベルを見せる。凹みも同じ長さの長い形になる。
+ * 伸びる長さはラベルの幅で、スロットの幅は CSS の変数 --extend（styles の calc）で受ける。大きさの変化の軸は、角の側の円の中心にする
  */
-export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
+export function cornerMotion(
+  corner: NotchCorner,
+  slot: HTMLElement,
+  { label }: { label?: HTMLElement } = {},
+) {
   // 角から外へ離れる向き（左上の角は上へ、右下の角は下へ）
   const outward = corner === "top-left" ? -1 : 1;
   const notches = cornerNotches(corner);
   // move: 位置（0 で外、1 で定位置）、scale: 大きさ（0 で SCALE、1 で元の大きさ）
   // touch: ホバーと押下による倍率
-  const state = { move: 0, scale: 0, touch: 1 };
+  const state = { move: 0, scale: 0, touch: 1, expand: 0 };
+  // 伸び切ったときに足す長さ（px）。伸び始めるたびにラベルの幅を測る
+  let extra = 0;
   let anim: ReturnType<typeof animate> | undefined;
   let shown = false;
 
@@ -52,7 +63,12 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
     const away = SHIFT * (1 - move);
     const size = (SCALE + (1 - SCALE) * scale) * state.touch;
     const hidden = move <= 0 && scale <= 0;
-    const settled = move === 1 && scale === 1 && state.touch === 1;
+    const settled = move === 1 && scale === 1 && state.touch === 1 && state.expand === 0;
+    const stretch = extra * state.expand;
+    if (label) {
+      slot.style.setProperty("--extend", `${stretch}px`);
+      label.style.opacity = String(Math.min(Math.max((state.expand - 0.3) / 0.7, 0), 1));
+    }
     slot.style.visibility = hidden ? "hidden" : "";
     slot.style.transform = settled
       ? ""
@@ -71,15 +87,35 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
       const radius = (button / 2) * size + NOTCH_GAP;
       // 角に近づくほど、左辺と上辺へつなぐ円弧を大きくする（定位置で NOTCH_FILLET）
       const fillet = NOTCH_FILLET * Math.min(Math.max(center / rest, 0), 1);
-      path.setAttribute("d", notchPath(center, radius, fillet));
+      path.setAttribute("d", notchPath(center, radius, fillet, stretch * size));
     }
   };
   draw();
 
   // ホバーと押下。押している間が優先。動きを減らす設定では大きさを変えない
   let touchAnim: ReturnType<typeof animate> | undefined;
+  let expandAnim: ReturnType<typeof animate> | undefined;
   let hovering = false;
+  let focused = false;
   let pressing = false;
+  const stretchTo = () => {
+    if (!label) return;
+    const to = hovering || focused ? 1 : 0;
+    if (to === 1) extra = label.offsetWidth;
+    expandAnim?.cancel();
+    if (reducedMotion()) {
+      state.expand = to;
+      draw();
+      return;
+    }
+    expandAnim = animate(state, {
+      expand: to,
+      duration: to ? STRETCH_MS : STRETCH_BACK_MS,
+      ease: "outCubic",
+      onUpdate: draw,
+      onComplete: draw,
+    });
+  };
   const touch = () => {
     if (reducedMotion()) return;
     touchAnim?.cancel();
@@ -99,10 +135,12 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
     on("pointerenter", (e) => {
       hovering = e.pointerType === "mouse";
       touch();
+      stretchTo();
     }),
     on("pointerleave", () => {
       hovering = pressing = false;
       touch();
+      stretchTo();
     }),
     on("pointerdown", () => {
       pressing = true;
@@ -117,13 +155,27 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
       touch();
     }),
   ];
+  // キーボードのフォーカスでも、ホバーと同じく伸ばす
+  const focusIn = (e: FocusEvent) => {
+    focused = (e.target as Element).matches(":focus-visible");
+    stretchTo();
+  };
+  const focusOut = () => {
+    focused = false;
+    stretchTo();
+  };
+  slot.addEventListener("focusin", focusIn);
+  slot.addEventListener("focusout", focusOut);
   // メニューが閉じて凹みが戻ったら、今の大きさに合わせて描き直す
   const release = new MutationObserver(draw);
   for (const { notch } of notches) release.observe(notch, { attributeFilter: ["data-held"] });
   const dispose = () => {
     for (const remove of off) remove();
+    slot.removeEventListener("focusin", focusIn);
+    slot.removeEventListener("focusout", focusOut);
     release.disconnect();
     touchAnim?.cancel();
+    expandAnim?.cancel();
   };
 
   return {
@@ -156,6 +208,7 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
       anim?.cancel();
       dispose();
       state.touch = 1;
+      state.expand = 0;
       shown = true;
       state.move = state.scale = 1;
       draw();
