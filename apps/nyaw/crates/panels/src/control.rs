@@ -10,12 +10,9 @@ pub struct PanelState {
     /// 表示中は毎フレーム再描画する。連続アニメーションを行うビューが設定する。
     pub live: bool,
     /// 次フレームで 1 回再描画する。タイマー等で自発的に更新するビューが設定し、フレームループが消費する。
-    /// アイドル時の推測再描画（[`IDLE_REDRAW`]）を待たず、変更時にのみ再描画できる。
+    /// フレームループは、描く理由（入力・状態や設定や共有の状態の変化・ビューの `cx.notify()`・部品の動き）があるときだけ
+    /// 描く。時間の経過では描かないので、時計のように時間で変わる表示は、ビューが自分で頼む。
     pub redraw: bool,
-    /// アイドル時の推測再描画（[`IDLE_REDRAW`]）をしない。表示が変わるときは必ず自分で再描画を頼む（`redraw`）ビューが
-    /// 設定する（見ていない間の腕時計のように、変わらない絵を描き直して読み戻す手間を省く）。入力、状態や設定の変化、
-    /// 部品の動きでは、これまでどおり再描画する。ほかのパネルの状態の変化では再描画しない。
-    pub still: bool,
     /// このパネルをレーザーで指している手の一覧。フレームループが [`sync_panel`] で毎フレーム更新する（変更時の再描画は不要）。
     /// コントローラ入力のフィルタ条件として使用（[`PanelControl::controllers`] の絞り込み）。
     pub pointing: Vec<Hand>,
@@ -34,8 +31,9 @@ pub struct PanelState {
     /// `drawn` を超えれば、その後に描いた絵が届いている。描画の完了を待つテストが読む。
     pub drawn: u64,
     pub received: u64,
-    /// 最後の再描画時点の全体設定（[`PanelControl::settings`] と、アプリの設定の版 `app_revision`）。変更があれば再描画する。
-    seen: (Settings, u64),
+    /// 最後の再描画時点の全体設定（[`PanelControl::settings`] と、アプリの設定の版 `app_revision`、フレームループが書く
+    /// 共有の状態の版 `data_revision`）。変更があれば再描画する。
+    seen: (Settings, u64, u64),
     /// アプリの指定（[`Shell::dims`]）で暗くしている（カーネルに送った [`PanelCommand::Dim`]）。
     dimmed: bool,
     /// アプリの指定（[`Shell::keeps_awake`]）で、消さずに表示している（[`PanelCommand::StayAwake`]）。
@@ -59,6 +57,9 @@ pub struct PanelControl {
     pub settings: Settings,
     /// アプリの設定が変わるたびに増える値（[`Shell::sync_settings`]）。
     app_revision: u64,
+    /// フレームループが書く共有の状態のうち、ビューが監視せずに読むもの（再生中のメディアの表示・通知の一覧・画面の写し取りの
+    /// 可否・OS のキーボード）が変わるたびに増える値。変わったら全パネルをすぐ描き直す（アイドルの推測再描画に頼らない）。
+    data_revision: u64,
     /// ビューがキューイングする全体設定の変更要求（パネル非依存）。フレームループが [`sync_settings`] で反映する。
     pub setting_changes: Vec<Setting>,
     /// ビューがキューイングするシステムへの要求（メディア・OS の通知の操作。パネル非依存）。フレームループが
@@ -287,11 +288,16 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     ctl.hmd = kernel.hmd();
     ctl.controllers = kernel.controllers().to_vec();
     ctl.batteries = kernel.batteries().to_vec();
-    ctl.media = kernel.now_playing();
-    ctl.notifications = kernel.notifications();
+    let media = kernel.now_playing();
+    let notifications = kernel.notifications();
+    if !same_media(&ctl.media, &media) || *ctl.notifications != *notifications {
+        ctl.data_revision += 1;
+    }
+    ctl.media = media;
+    ctl.notifications = notifications;
     ctl.fov = kernel.fov();
     ctl.game_drops.extend(kernel.take_game_drops());
-    let seen = (ctl.settings, ctl.app_revision);
+    let seen = (ctl.settings, ctl.app_revision, ctl.data_revision);
     // ドラッグの表示のパネルは、手の文字が変わったら描き直す。
     let mut carried = false;
     if let Some((hand, kernel::Pointer::Drag)) = kernel.panel(panel).pointer {
@@ -357,6 +363,31 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     true
 }
 
+/// 再生中のメディアの表示が同じか。再生位置（`position`・`at`）は比べない（再生中の画面が毎秒自分で見る）。
+fn same_media(
+    a: &Option<std::sync::Arc<kernel::subsystems::media::NowPlaying>>,
+    b: &Option<std::sync::Arc<kernel::subsystems::media::NowPlaying>>,
+) -> bool {
+    match (a, b) {
+        (None, None) => true,
+        (Some(a), Some(b)) => {
+            std::sync::Arc::ptr_eq(a, b)
+                || (a.title == b.title
+                    && a.artist == b.artist
+                    && a.album == b.album
+                    && a.playing == b.playing
+                    && a.duration == b.duration
+                    && a.app == b.app
+                    && a.art == b.art
+                    && a.backdrop == b.backdrop
+                    && a.light == b.light
+                    && a.controls == b.controls
+                    && a.sessions == b.sessions)
+        }
+        _ => false,
+    }
+}
+
 /// `before` から `after` への変化に、他のパネルにも表示されうる状態が含まれるか。描画解像度・レーザーが指しているか・
 /// ドックの一行・角の線・スピーカーはそのパネル固有の状態で、他のパネルは描き直さなくてよい。
 pub(crate) fn shared_change(before: &PanelStatus, after: &PanelStatus) -> bool {
@@ -381,13 +412,17 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
         kernel.request(r);
     }
     if ctl.os_keyboard_wanted {
-        ctl.os_keyboard = kernel.os_keyboard();
+        let os_keyboard = kernel.os_keyboard();
+        ctl.data_revision += u64::from(ctl.os_keyboard != os_keyboard);
+        ctl.os_keyboard = os_keyboard;
     }
     kernel.set_frame_gesture(ctl.frame_gesture);
     ctl.framing = kernel.framing().map(|f| f.size);
     ctl.capture_pending = kernel.capture_pending();
     ctl.captures.extend(kernel.take_captures());
-    ctl.capture_available = kernel.capture_available();
+    let capture_available = kernel.capture_available();
+    ctl.data_revision += u64::from(ctl.capture_available != capture_available);
+    ctl.capture_available = capture_available;
     let settings = kernel.settings();
     let changed = ctl.settings != settings;
     ctl.settings = settings;

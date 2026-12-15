@@ -25,18 +25,47 @@ pub(crate) fn screen_spec(
 }
 
 impl Screen {
+    /// いまの表示のうち、時間だけで変わるもの。前回と同じなら描き直しても同じ絵になる（毎秒の再描画の判定）。
+    /// 時計は分、通知は経過時間の文字列、再生中は再生位置の秒、ランチャーはソース到着待ちの間だけ毎秒。
+    fn time_key(&self, cx: &App) -> (i64, u64, Option<u64>, Option<i64>) {
+        use std::hash::{Hash, Hasher};
+        let now = i18n::now();
+        let mut stamps = std::collections::hash_map::DefaultHasher::new();
+        let control = cx.global::<PanelControl>();
+        if !matches!(self.page, Page::Launcher | Page::NowPlaying) {
+            for n in control
+                .notifications
+                .iter()
+                .filter(|n| !self.dismissed.contains(&n.id))
+            {
+                quick_settings::stamp(cx, n.arrived, now).hash(&mut stamps);
+            }
+        }
+        let position = match self.page {
+            Page::NowPlaying => (control.media.as_ref())
+                .filter(|m| m.playing)
+                .map(|m| m.position_now().as_secs()),
+            _ => None,
+        };
+        let waiting =
+            (self.page == Page::Launcher && self.pending.is_some()).then(|| now.timestamp());
+        (now.timestamp() / 60, stamps.finish(), position, waiting)
+    }
+
     pub(crate) fn new(
         panel: PanelId,
         page: Page,
         dashboard: WeakEntity<Dashboard>,
         cx: &mut Context<Self>,
     ) -> Self {
-        // 時計・電池・再生位置は 1 秒間隔で再描画する。ランチャーはソース到着待ちの間のみ。
+        // 1 秒ごとに、時間で変わる表示（時計・通知の経過時間・再生位置・ソース到着待ち）が前回と違うときだけ再描画する。
         cx.spawn(async move |this, cx| {
+            let mut last = None;
             loop {
                 cx.background_executor().timer(Duration::from_secs(1)).await;
                 let tick = |s: &mut Self, cx: &mut Context<Self>| {
-                    if s.page != Page::Launcher || s.pending.is_some() {
+                    let key = s.time_key(cx);
+                    if last.replace(key).is_some_and(|k| k != key) {
                         ui::notify(panel, cx);
                     }
                 };
