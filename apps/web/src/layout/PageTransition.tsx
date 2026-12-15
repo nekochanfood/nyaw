@@ -53,11 +53,13 @@ function progress(line: HTMLElement | null, bar: HTMLElement | null) {
 async function leaveLanding(el: HTMLElement) {
   const card = el.closest<HTMLElement>("[data-card]")!;
   const bubbles = card.querySelector<HTMLElement>(".bubbles");
+  // 回り込みの途中でも角度が跳ばないよう、今の角度を保ったまま外へ出す（退場は回らない）
+  const held = [...(bubbles?.querySelectorAll<HTMLElement>(".bubble") ?? [])];
+  for (const b of held) b.style.rotate = getComputedStyle(b).rotate;
   if (bubbles) bubbles.dataset.bubblesOut = "";
   const exit = animate(el.querySelectorAll("[data-landing-logo]"), {
-    opacity: { to: 0, ease: "linear" },
+    opacity: { to: 0, ease: "inOutSine" },
     y: -36,
-    scale: 0.9,
     duration: 1400,
     ease: "out(2)",
   });
@@ -69,6 +71,7 @@ async function leaveLanding(el: HTMLElement) {
   return () => {
     exit.revert();
     bubbles?.removeAttribute("data-bubbles-out");
+    for (const b of held) b.style.removeProperty("rotate");
   };
 }
 

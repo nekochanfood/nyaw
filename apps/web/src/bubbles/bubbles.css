@@ -113,12 +113,10 @@ html:not(.motion) [data-loading-bubbles] {
       transform 1.6s cubic-bezier(0.85, 0, 0.15, 1) calc(var(--order) * 50ms),
       rotate 2.25s cubic-bezier(0, 0.55, 0.45, 1) calc(var(--order) * 50ms);
   }
-  /* ダウンロードへはイントロの逆を倍速で。外側から回り始め、回転と移動の終了をそろえる。 */
+  /* ダウンロードへはイントロの逆を倍速で。全部の丸が一斉に、回らずに外へ動く。 */
   .motion [data-bubbles-out] .bubble {
-    --delay: calc((var(--last-order) - var(--order)) * 25ms);
-    transition:
-      transform 800ms cubic-bezier(0.85, 0, 0.15, 1) calc(var(--delay) + 325ms),
-      rotate 1125ms cubic-bezier(0.55, 0, 1, 0.45) var(--delay);
+    rotate: none;
+    transition: transform 800ms cubic-bezier(0.85, 0, 0.15, 1) 325ms;
   }
 }
 /*
