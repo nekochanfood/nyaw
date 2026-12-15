@@ -39,6 +39,12 @@ export function notchPath(center: number, radius: number, fillet: number): strin
   );
 }
 
+/** 凹みの曲線だけ（左辺に着く点から上辺に着く点まで）の path。曲線をたどって点を取るために使う。窓に届かないときは空の文字列 */
+export function notchCurve(center: number, radius: number, fillet: number): string {
+  const d = notchPath(center, radius, fillet);
+  return d && `M${d.slice(d.indexOf("L0 ") + 1, d.lastIndexOf(" L"))}`;
+}
+
 /** 角の凹み（md 未満と md 以上の 2 つ）の曲線と、描いたボタンの大きさ */
 export function cornerNotches(corner: NotchCorner) {
   return [...document.querySelectorAll<SVGElement>(`[data-notch="${corner}"]`)].map((notch) => ({

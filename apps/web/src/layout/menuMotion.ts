@@ -1,14 +1,21 @@
 import { animate, spring, stagger } from "animejs";
 
-import { cornerNotches, NOTCH_FILLET, NOTCH_GAP, notchPath } from "@/layout/CornerNotch";
+import {
+  cornerNotches,
+  NOTCH_FILLET,
+  NOTCH_GAP,
+  notchCurve,
+  notchPath,
+} from "@/layout/CornerNotch";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
  * メニューの開閉。左上のボタンが、メニューの面へ形を変える。ボタンの円は、メニューが現れる位置の中央へ動きながら、大きくなって
  * 角丸の四角になる。動く中心は大きさより先に着き、途中は丸いかたまりが中央へ向かいながら広がる（四辺のどれも角に張り付かない）。
  * 中身は開いた姿の位置に置いたまま、面がその上を動いて見せる（面の動きと逆向きに動かす）。少しぼかした姿から遅れて澄んで現れる。
- * 面は本文のカードを押しのけず、カードの上に前へ出る（影を持つ）。ボタンが前に出たら、押し込んでいた凹み（CornerNotch）は形を保った
- * まま、すぐ薄れて消える（縮めない）。閉じるときは、面がボタンの円に近づいてから、凹みが角から押し込まれるように戻る。
+ * 面は本文のカードを押しのけず、カードの上に前へ出る（影を持つ）。ボタンが前に出たら、押し込んでいた凹み（CornerNotch）は、
+ * 縮めも薄れさせもせず、曲線の各点を窓の本来の角の丸み（外枠の内側の角）の点へ向かって毎フレーム計算し直して、滑らかに本来の形へ戻す。
+ * 閉じるときは、面がボタンの円に近づいてから、凹みが角から押し込まれるように戻る。
  * 閉じるときは、ばね（Material の motion physics と同じく、勢いを持って縮み、ボタンで受け止められて、行き過ぎてから戻る）。
  * 行き過ぎで面が左上へずれるとき、凹みも一緒にずれる。ばねが落ち着くまでの間（CLOSE_MS）は、面を残す。
  * 面（data-menu-panel）は左上をボタンの左上に合わせて置き、中身の箱（data-menu-content）の大きさが開いた姿の大きさになる
@@ -17,8 +24,10 @@ export const OPEN_MS = 560;
 const TRAVEL_MS = 380;
 const closeSpring = (bounce = 0.3) => spring({ bounce, duration: 260 });
 export const CLOSE_MS = Math.ceil(closeSpring().settlingDuration);
-/** 凹みが消える時間、閉じるときに戻り始めるまでの待ちと、戻る時間（ms） */
-const PUSH_OUT_MS = 150;
+/** 凹みが本来の形へ戻る時間、閉じるときに凹みが戻り始めるまでの待ちと、戻る時間（ms） */
+const HEAL_MS = 420;
+/** 凹みの曲線をたどる点の数 */
+const CURVE_POINTS = 48;
 const PUSH_BACK_DELAY = 130;
 const PUSH_BACK_MS = 360;
 const ITEM_BLUR = 8;
@@ -46,11 +55,44 @@ export function menuMotion(popup: HTMLElement) {
   const closed = trigger.offsetWidth;
   const radius = closed / 2;
   // w、h: 大きさの広がり具合（0 でボタンの円、1 で開いた姿）、travel: 中心の動き（0 でボタンの中心、1 で開いた姿の中心）、
-  // push: 本文のカードへの押し込み（凹み）の大きさ（1 でボタンの凹み、0 で押し込まない）、fade: 凹みの濃さ（1 で見える）
-  const state = { w: 0, h: 0, travel: 0, push: 1, fade: 1 };
+  // push: 本文のカードへの押し込み（凹み）の大きさ（1 でボタンの凹み、0 で押し込まない）、
+  // heal: 凹みが本来の角の形へ戻った度合い（0 でボタンの凹み、1 で戻りきった）
+  const state = { w: 0, h: 0, travel: 0, push: 1, heal: 0 };
+  const band = document.querySelector<HTMLElement>("[data-frame-band]");
+  const corner = band ? parseFloat(getComputedStyle(band).borderTopLeftRadius) || 0 : 0;
+  let healFrom: number[][] | null = null;
   let anim: ReturnType<typeof animate> | undefined;
   let itemAnim: ReturnType<typeof animate> | undefined;
   let iconAnim: ReturnType<typeof animate> | undefined;
+
+  // 凹みの曲線の点を、窓の本来の角（半径 corner の 1/4 円）の同じ割合の点へ、heal だけ寄せる
+  const healPath = (from: number[][], heal: number) => {
+    if (heal >= 1) return "";
+    const to = from.map((_, i) => {
+      const phi = (i / CURVE_POINTS) * (Math.PI / 2);
+      return [corner * (1 - Math.cos(phi)), corner * (1 - Math.sin(phi))];
+    });
+    const points = from.map(([x, y], i) => [lerp(x, to[i][0], heal), lerp(y, to[i][1], heal)]);
+    const far = 40;
+    return (
+      `M${-far} ${-far} L${-far} ${points[0][1].toFixed(2)} ` +
+      points.map(([x, y]) => `L${x.toFixed(2)} ${y.toFixed(2)}`).join(" ") +
+      ` L${points[CURVE_POINTS][0].toFixed(2)} ${-far} Z`
+    );
+  };
+  const sampleCurve = (curve: string) => {
+    if (!curve || !notches[0]) return null;
+    const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+    path.setAttribute("d", curve);
+    notches[0].notch.appendChild(path);
+    const length = path.getTotalLength();
+    const points = Array.from({ length: CURVE_POINTS + 1 }, (_, i) => {
+      const p = path.getPointAtLength((length * i) / CURVE_POINTS);
+      return [p.x, p.y];
+    });
+    path.remove();
+    return points;
+  };
 
   const draw = () => {
     const width = content.offsetWidth;
@@ -84,14 +126,19 @@ export function menuMotion(popup: HTMLElement) {
     const center = notchRadius - kick * state.push;
     const fillet = NOTCH_FILLET * clamp01(center / full);
     const closedNow =
-      state.w === 0 && state.h === 0 && state.travel === 0 && state.push === 1 && state.fade === 1;
+      state.w === 0 && state.h === 0 && state.travel === 0 && state.push === 1 && state.heal === 0;
     for (const { notch, path } of notches) {
       if (closedNow) {
         path.setAttribute("d", path.dataset.final!);
         continue;
       }
-      path.setAttribute("d", notchPath(center, notchRadius, fillet));
-      notch.style.opacity = String(state.fade);
+      path.setAttribute(
+        "d",
+        healFrom && state.heal > 0
+          ? healPath(healFrom, state.heal)
+          : notchPath(center, notchRadius, fillet),
+      );
+      notch.style.opacity = "1";
     }
   };
 
@@ -108,23 +155,30 @@ export function menuMotion(popup: HTMLElement) {
     if (reducedMotion()) {
       state.w = state.h = state.travel = to;
       state.push = 1;
-      state.fade = 1 - to;
+      state.heal = to;
       for (const item of items) item.style.opacity = String(to);
       icon.style.opacity = String(1 - to);
       return done();
     }
     // 閉じるときは、凹みを押し込まれていない形から始める
-    if (!open) {
+    if (open) {
+      // ボタンの凹み（今の形）の曲線をたどって、本来の形へ戻し始める
+      const full = radius + NOTCH_GAP;
+      const r = full * state.push;
+      healFrom = sampleCurve(notchCurve(r, r, NOTCH_FILLET * state.push));
+      if (!healFrom) state.heal = 1;
+    } else {
       state.push = 0;
-      state.fade = 1;
+      state.heal = 0;
+      healFrom = null;
     }
     anim = animate(state, {
       w: { to, ease: open ? "outBack(0.9)" : closeSpring() },
       h: { to, ease: open ? "outBack(0.7)" : closeSpring() },
       // 中心は大きさより先に着く。閉じるときは、行き過ぎでボタンの位置より左上へずれて戻る
       travel: open ? { to, ease: "outCubic", duration: TRAVEL_MS } : { to, ease: closeSpring(0.4) },
-      // 開くときは、凹みは形を保ったまま薄れて消える。閉じるときは、面がボタンの円に近づいてから、凹みが角から戻る
-      ...(open && { fade: { to: 0, duration: PUSH_OUT_MS, ease: "out(2)" } }),
+      // 開くときは、凹みは本来の角の形へ滑らかに戻る。閉じるときは、面がボタンの円に近づいてから、凹みが角から戻る
+      ...(open && healFrom && { heal: { to: 1, duration: HEAL_MS, ease: "outCubic" } }),
       push: open
         ? 1
         : [
@@ -166,7 +220,8 @@ export function menuMotion(popup: HTMLElement) {
       itemAnim?.cancel();
       iconAnim?.cancel();
       state.w = state.h = state.travel = 0;
-      state.push = state.fade = 1;
+      state.push = 1;
+      state.heal = 0;
       icon.style.opacity = "";
       trigger.style.opacity = "";
       draw();
