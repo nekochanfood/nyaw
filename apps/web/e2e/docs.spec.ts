@@ -787,7 +787,10 @@ test("右の列は、スクロールの途中で揺れない", async ({ page, is
   expect(seen).toHaveLength(1);
   // 上下の帯の間をほぼ満たす（700px の画面で、上下の帯 8px ずつを引いた高さに近い）
   expect(seen[0]).toMatch(/^8:/);
-  expect(Number(seen[0].split(":")[1])).toBeGreaterThan(700 - 2 * 8 - 80);
+  const height = Number(seen[0].split(":")[1]);
+  expect(height).toBeGreaterThan(700 - 2 * 8 - 80);
+  // 下端は下の帯（8px）を越えない
+  expect(8 + height).toBeLessThanOrEqual(700 - 8);
 });
 
 test("フッターは、ほかのページと同じく本文のカードの下に置く", async ({ page }) => {
