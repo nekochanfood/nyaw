@@ -7,7 +7,7 @@ import { reducedMotion } from "@/motion/reducedMotion";
  * メニューの開閉。左上のボタン（閉じた姿はボタンと同じ大きさの円）が、同じ左上の角を保ったまま広がってメニューの面になり、
  * 閉じるときは、ばねでボタンの大きさまで縮む。面が動く間、本文のカードの左上の凹み（CornerNotch）は、面の今の大きさを
  * 空き（NOTCH_GAP）を空けて囲む形に毎フレーム計算し直す（menuNotchPath）。中身は、少しぼかした姿から遅れて澄んで現れる。
- * 面（data-menu-panel）は閉じた姿の大きさを CSS で持ち、中身の箱（その最初の子）の大きさが開いた姿の大きさになる
+ * 面（data-menu-panel）は閉じた姿の大きさを CSS で持ち、中身の箱（data-menu-content）の大きさが開いた姿の大きさになる
  */
 export const OPEN_MS = 560;
 /*
@@ -34,7 +34,7 @@ const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 
 export function menuMotion(popup: HTMLElement) {
   const panel = popup.querySelector<HTMLElement>("[data-menu-panel]")!;
-  const content = panel.firstElementChild as HTMLElement;
+  const content = panel.querySelector<HTMLElement>("[data-menu-content]")!;
   const items = [...panel.querySelectorAll<HTMLElement>("[data-menu-item]")];
   // 閉じた姿のボタンの絵（ハンバーガー）。開いている間は隠れ、縮む間に回りながら戻る
   const icon = panel.querySelector<HTMLElement>("[data-menu-icon]")!;
@@ -96,12 +96,12 @@ export function menuMotion(popup: HTMLElement) {
       w: { to, ease: open ? "outBack(0.9)" : closeSpring(CLOSE_BOUNCE.w) },
       h: { to, ease: open ? "outBack(0.7)" : closeSpring(CLOSE_BOUNCE.h) },
       // 閉じて勢いを受け止めるとき、左上の角へ少し押され、ばねで戻る
-      kick: open
-        ? 0
-        : [
-            { to: KICK, duration: KICK_IN_MS, ease: "out(3)" },
-            { to: 0, duration: KICK_OUT_MS, ease: closeSpring(0.4) },
-          ],
+      ...(!open && {
+        kick: [
+          { to: KICK, duration: KICK_IN_MS, ease: "out(3)" },
+          { to: 0, duration: KICK_OUT_MS, ease: closeSpring(0.4) },
+        ],
+      }),
       duration: open ? OPEN_MS : CLOSE_MS,
       onUpdate: draw,
       onComplete: done,

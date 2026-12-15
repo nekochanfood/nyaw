@@ -82,7 +82,10 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
             >
               <List weight="bold" className="size-5 md:size-6" />
             </span>
-            <div className="w-[min(20rem,calc(100vw-2*var(--frame-gutter)-1rem))] pb-2">
+            <div
+              data-menu-content
+              className="w-[min(20rem,calc(100vw-2*var(--frame-gutter)-1rem))] pb-2"
+            >
               <Dialog.Title className="sr-only">{t("open_menu")}</Dialog.Title>
               <nav className="flex flex-col px-2 pt-2">
                 <Link

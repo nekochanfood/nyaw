@@ -49,6 +49,19 @@ test("狭い画面のメニューからページへ移り、メニューは閉�
   await expect(dialog).toHaveCount(0);
 });
 
+test("メニューのボタンを押すと、面がボタンの大きさから中身の大きさまで広がる", async ({ page }) => {
+  await gotoStill(page, "/en");
+  const trigger = page.getByRole("button", { name: "Open menu" });
+  const button = await trigger.boundingBox();
+  await trigger.click();
+  const panel = page.locator("[data-menu-panel]");
+  await expect(panel.getByRole("link", { name: "Support" })).toBeVisible();
+  await expect
+    .poll(async () => (await panel.boundingBox())?.width ?? 0)
+    .toBeGreaterThan(button!.width * 3);
+  await expect.poll(async () => (await panel.boundingBox())?.height ?? 0).toBeGreaterThan(200);
+});
+
 test("メニューと、フッターから、サポートのページへ移る", async ({ page }) => {
   await gotoStill(page, "/en");
   await page.getByRole("button", { name: "Open menu" }).click();
