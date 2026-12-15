@@ -204,15 +204,11 @@ test("言語を替えると、同じページの訳を出す", async ({ page, is
   assertNoErrors();
 });
 
-test("ヘッダーかメニューから、ドキュメントを開ける", async ({ page, isMobile }) => {
+test("メニューから、ドキュメントを開ける", async ({ page }) => {
   const assertNoErrors = watchErrors(page);
   await gotoStill(page, "/en");
-  if (isMobile) {
-    await page.getByRole("button", { name: "Open menu" }).click();
-    await page.getByRole("dialog").getByRole("link", { name: "Docs" }).click();
-  } else {
-    await page.getByRole("banner").getByRole("link", { name: "Docs" }).click();
-  }
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Docs" }).click();
   await expect(page).toHaveURL(/\/en\/docs$/);
   await expect(title(page)).toHaveText("About nyaw");
   assertNoErrors();

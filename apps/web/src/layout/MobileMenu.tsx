@@ -6,7 +6,11 @@ import { Link } from "@tanstack/react-router";
 import { animate, stagger } from "animejs";
 import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
 
-import { useT } from "@/i18n/index";
+import { locales, nativeNames } from "@/i18n/config";
+import { useLocale, useT } from "@/i18n/index";
+import { useChangeLocale } from "@/layout/LanguageMenu";
+import { Logo } from "@/layout/Logo";
+import { ThemeToggle } from "@/layout/ThemeToggle";
 import { REPO_URL } from "@/links";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -14,22 +18,23 @@ import { slideFrom, usePopupPresence } from "@/ui/usePopupPresence";
 import { buttonClass } from "@/ui/variants";
 import { useNavItems } from "@/layout/nav";
 
-/** メニューの開閉で、項目が動く距離（px）。ヘッダーの項目（Header）とメニューの項目で同じにする */
-export const MENU_ITEM_SHIFT = 24;
+/** メニューの開閉で、項目が動く距離（px） */
+const MENU_ITEM_SHIFT = 24;
 
 /**
- * 面の出入り。面は帯と同じ色で動きが見えないので、ずらさずに薄れるだけにする（ずらすと、中の項目の動く量が
- * ヘッダーの項目とずれる）。閉じるときは、項目が消え始めてから面を薄れさせ、下の本文のカードが
+ * 面の出入り。面は帯と同じ色で動きが見えないので、ずらさずに薄れるだけにする。閉じるときは、項目が消え始めてから面を薄れさせ、下の本文のカードが
  * ゆっくり見えてくるようにする（既定の in(3) では、最後の一瞬で消えたように見える）
  */
 const PRESENCE = { ...slideFrom("bottom", 0, "slow", "slow"), exitEase: "out(2)", exitDelay: 120 };
 
 /**
- * 狭い画面のメニュー。ヘッダーの下から画面の下端までを帯と同じ色で覆い、本文のカードを隠して、帯の上にページの一覧を
- * 大きく並べる。開閉の状態はヘッダーが持ち、開いている間はロゴと右のボタンを引っ込める（Header）
+ * サイト全体のメニュー。ヘッダーの下から画面の下端までを帯と同じ色で覆い、本文のカードを隠して、帯の上にロゴ、
+ * ページの一覧、GitHub、言語、テーマを並べる。開閉の状態はヘッダーが持つ
  */
 export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
   const t = useT("nav");
+  const locale = useLocale();
+  const changeLocale = useChangeLocale();
   const items = useNavItems();
   const iconRef = useRef<HTMLSpanElement>(null);
   const iconWas = useRef(open);
@@ -107,6 +112,17 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
           className="frame-x fixed inset-x-0 top-(--frame-top) bottom-0 z-(--layer-menu) flex flex-col gap-2 overflow-y-auto bg-frame px-5 pt-4 pb-8 outline-none"
         >
           <Dialog.Title className="sr-only">{t("open_menu")}</Dialog.Title>
+          <Link
+            data-menu-item
+            to="/$locale"
+            params={{ locale }}
+            aria-label={t("home")}
+            draggable={false}
+            onClick={close}
+            className="mb-2 flex h-10 select-none items-center self-start"
+          >
+            <Logo kind="mini" className="h-8 w-auto" />
+          </Link>
           <nav className="flex flex-col">
             {items.map((item) => (
               <Link
@@ -132,6 +148,21 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
               {t("github")}
             </a>
           </nav>
+          <div data-menu-item className="mt-4 flex flex-wrap items-center gap-2">
+            <ThemeToggle />
+            {locales.map((l) => (
+              <button
+                key={l}
+                type="button"
+                lang={l}
+                aria-pressed={l === locale}
+                onClick={() => changeLocale(l)}
+                className={buttonClass({ variant: "onFrame" }) + (l === locale ? " font-bold" : "")}
+              >
+                {nativeNames[l]}
+              </button>
+            ))}
+          </div>
         </Dialog.Popup>
       </Dialog.Portal>
     </Dialog.Root>

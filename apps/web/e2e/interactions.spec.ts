@@ -49,64 +49,15 @@ test("狭い画面のメニューからページへ移り、メニューは閉�
   await expect(dialog).toHaveCount(0);
 });
 
-test("ヘッダーかメニューと、フッターから、サポートのページへ移る", async ({ page, isMobile }) => {
+test("メニューと、フッターから、サポートのページへ移る", async ({ page }) => {
   await gotoStill(page, "/en");
-  if (isMobile) await page.getByRole("button", { name: "Open menu" }).click();
-  const nav = isMobile ? page.getByRole("dialog") : page.getByRole("banner");
-  await nav.getByRole("link", { name: "Support" }).click();
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await page.getByRole("dialog").getByRole("link", { name: "Support" }).click();
   await expect(page).toHaveURL(/\/en\/support$/);
   await waitForShown(page, "/support");
   await gotoStill(page, "/en");
   await page.getByRole("contentinfo").getByRole("link", { name: "Support" }).click();
   await expect(page).toHaveURL(/\/en\/support$/);
-});
-
-test("ヘッダーは、開いているページと、その上位のページのリンクに点を出す", async ({
-  page,
-  isMobile,
-}) => {
-  test.skip(isMobile, "ナビゲーションのリンクはデスクトップの幅だけに出る");
-  const nav = page.getByRole("banner").getByRole("navigation");
-  // 点が中央の下にあるリンクの名前。点が消えているときは null
-  const dotted = () =>
-    nav.evaluate((el) => {
-      const dot = el.querySelector("[data-nav-dot][data-visible]")?.getBoundingClientRect();
-      if (!dot) return null;
-      const center = (r: DOMRect) => r.left + r.width / 2;
-      return [...el.querySelectorAll("a")].find(
-        (a) => Math.abs(center(a.getBoundingClientRect()) - center(dot)) < 1,
-      )?.textContent;
-    });
-  await gotoStill(page, "/en");
-  await expect.poll(dotted).toBe(null);
-  await nav.getByRole("link", { name: "Download" }).click();
-  await expect.poll(dotted).toBe("Download");
-  await waitForShown(page, "/download");
-  // ドキュメントの配下のページ
-  await gotoStill(page, "/en/docs/installation");
-  await expect.poll(dotted).toBe("Docs");
-});
-
-test("動きがあるときは、ヘッダーの点が伸びて次のリンクへ移る", async ({ page, isMobile }) => {
-  test.skip(isMobile, "ナビゲーションのリンクはデスクトップの幅だけに出る");
-  await page.goto("/en/about");
-  await expect(page.locator("#loading-screen")).toBeHidden();
-  const nav = page.getByRole("banner").getByRole("navigation");
-  const dot = nav.locator("[data-nav-dot]");
-  await expect(dot).toHaveCSS("opacity", "1");
-  // 点の幅の最大値を、要素の属性に残す
-  await dot.evaluate((el) => {
-    new MutationObserver(() => {
-      const width = parseFloat((el as HTMLElement).style.width);
-      if (width > Number(el.getAttribute("data-max") ?? 0)) el.setAttribute("data-max", `${width}`);
-    }).observe(el, { attributeFilter: ["style"] });
-  });
-  await nav.getByRole("link", { name: "Support" }).click();
-  // 点はページが出ていってから動くので、伸びたことを先に待つ
-  const max = async () => Number(await dot.getAttribute("data-max"));
-  await expect.poll(max).toBeGreaterThan(8);
-  await expect(dot).toHaveCSS("width", "4px");
-  expect(await max()).toBeLessThanOrEqual(24.1);
 });
 
 test("動きがあるときも、読み込み画面、ページの入れ替えの順に進み、最後はページが見える", async ({
