@@ -27,11 +27,13 @@ function shape(button: number) {
   const path =
     `M-1 -1 L-1 ${f(y)} L0 ${f(y)} A${FILLET} ${FILLET} 0 0 1 ${f(x1)} ${f(y1)} ` +
     `A${r} ${r} 0 0 0 ${f(x2)} ${f(y2)} A${FILLET} ${FILLET} 0 0 1 ${f(y)} 0 L${f(y)} -1 Z`;
-  return { path, size: Math.ceil(y) + 1 };
+  // 円の中心から形の一番遠い所（左辺と上辺の端）までの距離。登場の円（Header）がここまで広がれば、形が全部出る
+  const reach = Math.ceil(Math.hypot(r, y - r)) + 2;
+  return { path, size: Math.ceil(y) + 1, r, reach };
 }
 
 function Notch({ button, className }: { button: number; className: string }) {
-  const { path, size } = shape(button);
+  const { path, size, r, reach } = shape(button);
   return (
     <svg
       aria-hidden
@@ -39,8 +41,9 @@ function Notch({ button, className }: { button: number; className: string }) {
       height={size}
       viewBox={`0 0 ${size} ${size}`}
       data-notch
-      // ボタンの中心（円の中心）を軸に、ボタンの大きさに連動して広がる（Header）
-      style={{ transformOrigin: `${button / 2 + GAP}px ${button / 2 + GAP}px` }}
+      data-center={r}
+      data-ring={r}
+      data-reach={reach}
       className={`absolute top-0 left-0 overflow-visible fill-outer ${className}`}
     >
       <path d={path} />

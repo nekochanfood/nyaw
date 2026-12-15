@@ -15,17 +15,24 @@ export function Header() {
   const [menuOpen, setMenuOpen] = useState(false);
 
   // 読み込み画面が消えたら、ページのフェードイン（PageTransition）に少し遅れて、ボタンが中心から大きくなって現れる
-  // （少し行き過ぎて弾む）。左上の角の凹み（CornerNotch）は、ボタンの中心を軸に、ボタンの大きさに連動して広がる
-  // （弾まず、元の大きさで止まる）
+  // （少し行き過ぎて弾む）。左上の角の凹み（CornerNotch）は、ボタンがカードにめり込むように、ボタンの中心から円形に広がる。
+  // 凹みの形そのものは縮めない。広がる円の半径は、凹みの輪をボタンと同じ比率で縮めた値から始め、円が輪に届いたあと、
+  // 左辺と上辺へ伸びる部分を出しながら、形の端まで届く
   useLayoutEffect(() => {
     const el = ref.current;
     if (!loaded || !el || reducedMotion()) return;
     const buttons = [...el.querySelectorAll<HTMLElement>("[data-header-item]")];
-    const notches = [...document.querySelectorAll<SVGElement>("[data-notch]")];
-    // 登場が終わったら、動きの前に隠す CSS（styles.css の .motion）を外し、置いた大きさを戻す
+    const notches = [...document.querySelectorAll<SVGElement>("[data-notch]")].map((notch) => {
+      const [center, ring, reach] = ["center", "ring", "reach"].map((key) =>
+        Number(notch.dataset[key]),
+      );
+      return { notch, center, ring, reach };
+    });
+    // 登場が終わったら、動きの前に隠す CSS（styles.css の .motion）を外し、置いた値を戻す
     const ready = () => {
       document.documentElement.dataset.headerReady = "";
-      for (const target of [...buttons, ...notches]) target.style.transform = "";
+      for (const button of buttons) button.style.transform = "";
+      for (const { notch } of notches) notch.style.clipPath = "";
     };
     const size = { scale: 0 };
     const anim = animate(size, {
@@ -34,8 +41,13 @@ export function Header() {
       delay: 300,
       ease: "outBack(1.4)",
       onUpdate: () => {
-        for (const button of buttons) button.style.transform = `scale(${size.scale})`;
-        for (const notch of notches) notch.style.transform = `scale(${Math.min(size.scale, 1)})`;
+        const s = size.scale;
+        for (const button of buttons) button.style.transform = `scale(${s})`;
+        for (const { notch, center, ring, reach } of notches) {
+          // 輪の半径（ボタンの半径 + 空き）をボタンと同じ比率で縮めた円は、いつもボタンを内側に含む
+          const radius = ring * s + (reach - ring) * Math.min(s, 1) ** 2;
+          notch.style.clipPath = `circle(${radius}px at ${center}px ${center}px)`;
+        }
       },
       onComplete: ready,
     });
