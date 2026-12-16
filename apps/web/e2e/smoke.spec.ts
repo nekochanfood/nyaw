@@ -124,6 +124,7 @@ test("どのページも、カードは高さから作る 3:2 になり、幅が
 test("head に SEO と OGP のタグがある", async ({ page, baseURL }) => {
   await gotoStill(page, "/ja/download");
   await expect(page).toHaveTitle("ダウンロード / nyaw");
+  await expect(page.locator('meta[name="theme-color"]')).toHaveAttribute("content", "#000000");
   await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
     "href",
     `${baseURL}/ja/download`,
