@@ -1,4 +1,4 @@
-//! X11 のアプリが追加で開く、親のあるウィンドウの扱いを、nyaw の中のコンポジタと xwayland-satellite で確かめる。
+//! X11 のアプリが追加で開く、親のあるウィンドウの扱いを、内蔵コンポジタと xwayland-satellite で確かめる。
 //! xwayland-satellite が無ければ何もしない。
 #![cfg(target_os = "linux")]
 

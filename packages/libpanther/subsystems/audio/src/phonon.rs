@@ -474,7 +474,7 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
                 .map(|d| d.subsec_nanos())
                 .unwrap_or(0);
             let dir = std::env::temp_dir().join(format!(
-                "nyaw-fake-phonon-{}-{variant}-{nanos}-{attempt}",
+                "test-fake-phonon-{}-{variant}-{nanos}-{attempt}",
                 std::process::id()
             ));
             match std::fs::create_dir(&dir) {

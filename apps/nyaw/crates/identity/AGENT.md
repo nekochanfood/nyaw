@@ -20,4 +20,6 @@ NYAW;  // nyaw の識別情報
 
 - 利用者の設定、ログ、データの保存先
 - SteamVR のアプリの登録、自動起動、コントローラのバインド
+- 導入済みの GNOME Shell の拡張機能（ID と D-Bus の名前）
+- 利用者向けの文書に載せた環境変数の名前（`NYAW_CAPTURE` など）
 - 更新の対象（リリースのアセット名とビルド番号の注釈。`installer/` と `.github/workflows/release.yml` も同じ名前を使う）

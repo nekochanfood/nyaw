@@ -65,9 +65,9 @@ for app in "$@"; do
             sed "s/^/export /; s/=\(.*\)/='\1'/")
         sleep 10
         # テストの間だけ目印を置く（host_ime.sh は、目印のある間だけデスクトップの入力を確かめる）。
-        touch /tmp/nyaw-ime-running
+        touch /tmp/test-ime-running
         (unset WAYLAND_DISPLAY DISPLAY XAUTHORITY; eval "$session"; sh -c "$test")
-        rm -f /tmp/nyaw-ime-running
+        rm -f /tmp/test-ime-running
     else
         pkill -x fcitx5; pkill -x mozc_server
         sleep 1

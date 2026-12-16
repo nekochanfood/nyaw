@@ -1,4 +1,4 @@
-//! nyaw の中のコンポジタに依存するアプリを、nyaw が終了する前に終了させることを、実際のプロセスで確かめる。ランチャー
+//! 内蔵コンポジタに依存するアプリを、このプロセスが終了する前に終了させることを、実際のプロセスで確かめる。ランチャー
 //! と同じ起動（`desktop::launch`）で、このテストのバイナリを Wayland のクライアントとして子プロセスで動かす。一覧、閉じる
 //! 要求、ダイアログを出して閉じないアプリ、強制終了、終了時の後始末（ウィンドウの無いプロセスを含む）、終了のシグナル。
 //! ホストの表示サーバーは要らない。コンポジタはプロセスに 1 つで、環境変数も書き換えるので、テストは 1 つだけにする。
@@ -26,8 +26,8 @@ const SIDE: i32 = 64;
 const SLEEP: &str = "3601.25";
 
 #[test]
-fn apps_are_closed_before_nyaw_quits() {
-    let data = std::env::temp_dir().join(format!("nyaw-quit-{}", std::process::id()));
+fn apps_are_closed_before_the_process_quits() {
+    let data = std::env::temp_dir().join(format!("test-quit-{}", std::process::id()));
     fs::create_dir_all(data.join("applications")).unwrap();
     let exe = std::env::current_exe().unwrap();
     let entry = |id: &str, exec: String| {
@@ -163,7 +163,7 @@ struct Client {
 
 /// 子プロセスで動かすクライアント（[`MODE`] が無ければ何もしない）。
 #[test]
-#[ignore = "apps_are_closed_before_nyaw_quits が子プロセスで実行する"]
+#[ignore = "apps_are_closed_before_the_process_quits が子プロセスで実行する"]
 fn client() {
     let Ok(mode) = std::env::var(MODE) else {
         return;
@@ -214,7 +214,7 @@ fn client() {
 
 fn buffer(shm: &wl_shm::WlShm, qh: &QueueHandle<Client>) -> wl_buffer::WlBuffer {
     let size = SIDE * SIDE * 4;
-    let fd = rustix::fs::memfd_create("nyaw-quit", rustix::fs::MemfdFlags::CLOEXEC).unwrap();
+    let fd = rustix::fs::memfd_create("test-quit", rustix::fs::MemfdFlags::CLOEXEC).unwrap();
     rustix::fs::ftruncate(&fd, size as u64).unwrap();
     let pool = shm.create_pool(fd.as_fd(), size, qh, ());
     pool.create_buffer(0, SIDE, SIDE, SIDE * 4, wl_shm::Format::Argb8888, qh, ())

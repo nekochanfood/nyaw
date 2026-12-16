@@ -203,7 +203,7 @@ pub enum Setting {
     CursorScale(f32),
     /// ダッシュボード表示中にゲームへの入力をブロックするか（`overlay.block_input`）。
     BlockInput(bool),
-    /// ダッシュボード表示中の背景の暗さ（`overlay.veil_opacity`）。0 で暗くせず、1 で真っ黒になる。範囲に収め、刻みに丸める。
+    /// 背景の暗幕（[`overlay::Overlay::set_veil`]）の濃さ（`overlay.veil_opacity`）。0 で暗くせず、1 で真っ黒になる。範囲に収め、刻みに丸める。
     /// 表示中に変更した場合も即座に反映される。
     VeilOpacity(f32),
     /// 腕時計を見ているとみなす角度（度。`overlay.gaze_angle_deg`）。頭の正面から時計までの角度がこれより小さいと、
@@ -244,7 +244,7 @@ pub struct Settings {
     /// カーソルの大きさの倍率（等倍 = 1）。
     pub cursor_scale: f32,
     pub block_input: bool,
-    /// ダッシュボード表示中の背景の暗さ（黒の不透明度、0〜1）。
+    /// 背景の暗幕の濃さ（黒の不透明度、0〜1）。
     pub veil_opacity: f32,
     /// 腕時計を見ているとみなす角度（度）。
     pub gaze_angle_deg: f32,
@@ -370,7 +370,7 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     pending_os_input: Vec<os_keyboard::PendingKey>,
     /// 最後の tick の電池（[`Kernel::batteries`]）。
     batteries: Vec<vr::Battery>,
-    /// 破棄するときに、nyaw の中のコンポジタで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
+    /// 破棄するときに、内蔵コンポジタで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
     stop_embedded_on_drop: bool,
 }
 
@@ -1952,7 +1952,7 @@ mod tests {
     /// 設定は起動時の設定ファイルへ書き戻し、アプリのテーブルは残す。
     #[test]
     fn settings_persist_to_config_path_and_keep_app_tables() {
-        let path = std::env::temp_dir().join(format!("nyaw-kernel-{}.toml", std::process::id()));
+        let path = std::env::temp_dir().join(format!("test-kernel-{}.toml", std::process::id()));
         std::fs::write(&path, "[design]\ntheme = \"light\"\n").unwrap();
         let (mut k, _) = kernel();
         assert_eq!(k.config_path(), None);

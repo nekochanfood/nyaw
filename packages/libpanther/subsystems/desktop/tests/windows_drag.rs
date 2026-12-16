@@ -44,10 +44,10 @@ use windows::{
 
 const EM_SETSEL: u32 = 0x00b1;
 const EM_POSFROMCHAR: u32 = 0x00d6;
-const TEXT: &str = "nyawdrag";
+const TEXT: &str = "testdrag";
 /// ドラッグするファイル。
 fn file() -> PathBuf {
-    std::env::temp_dir().join("nyaw-dropped.txt")
+    std::env::temp_dir().join("test-dropped.txt")
 }
 
 unsafe extern "system" fn procedure(
@@ -101,7 +101,7 @@ unsafe fn open(
     unsafe {
         let window = CreateWindowExW(
             WS_EX_TOPMOST | style,
-            w!("nyaw.drag.e2e"),
+            w!("test.drag.e2e"),
             title,
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             x,
@@ -208,9 +208,9 @@ struct Windows {
 unsafe fn text_windows(target_x: i32) -> ([HWND; 2], POINT, POINT) {
     let none = WINDOW_EX_STYLE(0);
     unsafe {
-        let (from, source) = open(none, w!("nyaw drag source"), w!("nyawdrag"), 100, 400);
+        let (from, source) = open(none, w!("test drag source"), w!("testdrag"), 100, 400);
         // 入力は、プロセスのいちばん大きいウィンドウに届くので、移動先を大きくする。
-        let (_, target) = open(none, w!("nyaw drag target"), w!(""), target_x, 480);
+        let (_, target) = open(none, w!("test drag target"), w!(""), target_x, 480);
         let _ = SetForegroundWindow(from);
         let _ = SetFocus(Some(source));
         SendMessageW(
@@ -241,11 +241,11 @@ unsafe fn file_windows() -> ([HWND; 2], POINT, POINT) {
     std::fs::write(file(), "dropped").unwrap();
     unsafe {
         let none = WINDOW_EX_STYLE(0);
-        let (from, edit) = open(none, w!("nyaw drag files"), w!(""), 100, 300);
+        let (from, edit) = open(none, w!("test drag files"), w!(""), 100, 300);
         // 入力欄は隠して、ウィンドウ自身がマウスを受ける。
         let _ = ShowWindow(edit, SW_HIDE);
         SetWindowLongW(from, GWL_USERDATA, 1);
-        let (_, target) = open(WS_EX_ACCEPTFILES, w!("nyaw drop files"), w!(""), 500, 480);
+        let (_, target) = open(WS_EX_ACCEPTFILES, w!("test drop files"), w!(""), 500, 480);
         let mut at = POINT { x: 60, y: 40 };
         let _ = ClientToScreen(from, &mut at);
         let mut inside = POINT { x: 60, y: 40 };
@@ -269,7 +269,7 @@ fn host() {
         LoadLibraryW(w!("Msftedit.dll")).unwrap();
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
-            lpszClassName: w!("nyaw.drag.e2e"),
+            lpszClassName: w!("test.drag.e2e"),
             ..Default::default()
         };
         assert_ne!(RegisterClassW(&class), 0);
@@ -524,8 +524,8 @@ fn set_clipboard_text(text: &str) {
 #[ignore = "opens real windows and drives the real mouse and keyboard"]
 fn case3_window_to_window_then_text_and_a_drop_into_a_game() {
     let (host, windows) = windows("text");
-    let from = Stream::start(source("nyaw drag source")).unwrap();
-    let onto = Stream::start(source("nyaw drag target")).unwrap();
+    let from = Stream::start(source("test drag source")).unwrap();
+    let onto = Stream::start(source("test drag target")).unwrap();
     wait("the source stream", || from.poll()?.frame);
     wait("the target stream", || onto.poll()?.frame);
     let pause = || thread::sleep(Duration::from_millis(200));
@@ -609,7 +609,7 @@ fn case3_window_to_window_then_text_and_a_drop_into_a_game() {
 fn case2_screen_to_screen_case4_window_to_screen_case5_screen_to_game() {
     let (host, windows) = windows("text");
     let screen = stream(screen());
-    let window = stream(source("nyaw drag source"));
+    let window = stream(source("test drag source"));
     let [from, to] = windows.screen;
 
     println!("case2: a screen to the same screen");
@@ -655,10 +655,10 @@ fn case2_screen_to_screen_case4_window_to_screen_case5_screen_to_game() {
 #[ignore = "opens real windows and drives the real mouse and keyboard"]
 fn case5_and_case6_files_into_a_game_that_takes_wm_dropfiles() {
     let (host, windows) = windows("files");
-    let window = stream(source("nyaw drag files"));
+    let window = stream(source("test drag files"));
     let screen = stream(screen());
     let expected = file().to_string_lossy().into_owned();
-    let name = "nyaw-dropped.txt";
+    let name = "test-dropped.txt";
     assert!(expected.ends_with(name));
 
     for (label, from, at) in [

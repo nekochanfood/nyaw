@@ -1249,7 +1249,7 @@ impl WgpuRenderer {
 }
 
 /// PANTHER: pipelines and bind group layouts already built on a device, by the parameters they were built with.
-/// Creating them parses and compiles the shaders (~18 ms per renderer), and nyaw opens a headless renderer per panel.
+/// Creating them parses and compiles the shaders (~18 ms per renderer), and Panther opens a headless renderer per panel.
 type SharedPipelines = Vec<(
     (wgpu::TextureFormat, wgpu::CompositeAlphaMode, u32, bool, bool),
     std::sync::Weak<wgpu::Device>,

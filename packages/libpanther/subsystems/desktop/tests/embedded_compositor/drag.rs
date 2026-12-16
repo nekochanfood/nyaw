@@ -403,10 +403,10 @@ fn open(
 
 /// 取得元で押して、移動先の上へ運んで離すと、移動先に文字が届く。運んでいる間は、選択した文字とドラッグの絵が読める。
 pub fn between_windows(display: &str) {
-    let source = open(display, "nyaw-drag-source", Some("nyaw-drag-parent"), true);
-    let target = open(display, "nyaw-drag-target", None, false);
-    let from = Stream::start(window("nyaw-drag-parent")).unwrap();
-    let onto = Stream::start(window("nyaw-drag-target")).unwrap();
+    let source = open(display, "test-drag-source", Some("test-drag-parent"), true);
+    let target = open(display, "test-drag-target", None, false);
+    let from = Stream::start(window("test-drag-parent")).unwrap();
+    let onto = Stream::start(window("test-drag-target")).unwrap();
     wait("the source frame", Duration::from_secs(5), rgb(&from));
     wait("the target frame", Duration::from_secs(5), rgb(&onto));
     let has = |events: &Arc<Mutex<Vec<String>>>, event: &str| {
@@ -486,6 +486,6 @@ pub fn between_windows(display: &str) {
 
     // 親が閉じて、子が単独の取得元になっても、子の選択が読める。
     from.close().unwrap();
-    let child = Stream::start(window("nyaw-drag-source")).unwrap();
+    let child = Stream::start(window("test-drag-source")).unwrap();
     check_selection(&child, "sélection");
 }

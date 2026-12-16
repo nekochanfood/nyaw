@@ -126,7 +126,7 @@ fn rejects_reverse_and_unlisted_screen_dependencies() {
 /// GPUI の版と `[patch]` は、両方のワークスペースの Cargo.toml に書く必要がある（`[patch]` は、ビルドを始めた
 /// ワークスペースのものだけが使われる）。ずれると、Panther を CI と違う GPUI でビルドすることになる。
 #[test]
-fn gpui_is_the_same_as_in_libpanther() {
+fn gpui_is_the_same_as_in_panther() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let gpui = |manifest: &Path| -> Vec<String> {
         let manifest = std::fs::read_to_string(manifest).expect("Cargo.toml is readable");

@@ -1,4 +1,4 @@
-//! コンポジタに依存して動くアプリのプロセス。起動したものを記録し、nyaw が終了する前に終了させる。
+//! コンポジタに依存して動くアプリのプロセス。起動したものを記録し、このプロセスが終了する前に終了させる。
 //!
 //! 対象は、ウィンドウを出しているクライアントと、[`spawn`] で起動したプロセスグループのうち表示先がこのコンポジタの
 //! ままのプロセスである。ウィンドウの無いアプリ（起動の途中、常駐）は後者で拾う。自分で新しいセッションを作る常駐
@@ -258,7 +258,7 @@ impl<'a> LaunchScan<'a> {
 }
 
 /// アプリを自分のプロセスグループで起動し、終了させる対象として記録する。`label` は [`launched`] で返す名前。
-/// 別のグループにするので、nyaw の端末の Ctrl+C はアプリに届かず、nyaw が順に終了させられる。
+/// 別のグループにするので、起動元の端末の Ctrl+C はアプリに届かず、このプロセスが順に終了させられる。
 pub fn spawn(command: &mut Command, label: &str) -> std::io::Result<()> {
     let mut child = command.process_group(0).spawn()?;
     let pid = child.id();
@@ -395,7 +395,7 @@ fn process(pid: u32) -> Option<Pid> {
         .flatten()
 }
 
-/// nyaw が終了する前に、コンポジタに依存するアプリを終了させ、続けて xwayland-satellite を止める。アプリは、まず全
+/// このプロセスが終了する前に、コンポジタに依存するアプリを終了させ、続けて xwayland-satellite を止める。アプリは、まず全
 /// ウィンドウを閉じるよう頼んで `close_wait` まで待ち、残ったプロセスには SIGTERM を送って `term_wait` まで待つ。
 /// 強制終了はしない。呼び出し元のスレッドを止める。
 pub fn shutdown(close_wait: Duration, term_wait: Duration) {

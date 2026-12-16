@@ -39,4 +39,8 @@ cargo test --workspace
 
 crates.io には公開していないため、パスか git の依存として指定する。描画に改変版の GPUI を使うので、`Cargo.toml` の `[patch]` と同じ指定を、利用する側のワークスペースにも書く必要がある。`[patch]` は、ビルドを始めたワークスペースのものだけが使われる。
 
-名前の一部（Linux のソケット名、GNOME Shell の拡張機能の ID、`NYAW_` で始まる環境変数など）には nyaw の名前が残っている。
+## 名前
+
+文章の中では Panther と書く。ディレクトリ名、D-Bus の名前、クリップボードの形式名などの ID は `libpanther` とし、環境変数、定数、関数などの変数名には `lib` を付けず `PANTHER_` や `panther` とする。
+
+OS に渡す名前（保存先、D-Bus、GNOME Shell の拡張機能の ID など）と、動作中に読む環境変数の接頭辞は、アプリが起動の最初に `os::set_app` で渡す識別情報から作る（[`os`](subsystems/os/AGENT.md)）。ビルドとテストに使う環境変数の接頭辞は `PANTHER_` である。

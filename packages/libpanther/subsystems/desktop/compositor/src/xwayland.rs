@@ -6,7 +6,7 @@ use super::*;
 
 /// xwayland-satellite が動いている間だけ真。
 pub(super) static XWAYLAND_RUNNING: AtomicBool = AtomicBool::new(false);
-/// nyaw が終了するために xwayland-satellite を止めている（終了を異常として記録しない）。
+/// このプロセスが終了するために xwayland-satellite を止めている（終了を異常として記録しない）。
 pub(super) static STOPPING: AtomicBool = AtomicBool::new(false);
 /// satellite の登録と稼働フラグの更新を同一の同期域で行う（旧 reaper が新しい satellite の表示を消さないため）。
 static SATELLITE_LOCK: Mutex<()> = Mutex::new(());
@@ -42,7 +42,7 @@ pub(super) fn start_xwayland(socket: &str) -> Option<String> {
         .env("WAYLAND_DISPLAY", socket)
         .env_remove("DISPLAY")
         .stdin(std::process::Stdio::null())
-        // nyaw の端末の Ctrl+C で、アプリより先に終了しないようにする。
+        // 起動元の端末の Ctrl+C で、アプリより先に終了しないようにする。
         .process_group(0)
         .spawn();
     match spawned {

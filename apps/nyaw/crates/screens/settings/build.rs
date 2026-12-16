@@ -13,7 +13,7 @@ use std::{
 use serde_json::Value;
 
 /// Panther のクレートか。改変版の GPUI（`vendor/`）は外部の依存として一覧に載せる。
-fn is_libpanther(package: &Value) -> bool {
+fn is_panther(package: &Value) -> bool {
     let manifest = package["manifest_path"].as_str().unwrap();
     let manifest = manifest.replace('\\', "/");
     manifest
@@ -74,7 +74,7 @@ fn main() {
 
     let rows: BTreeSet<(String, String, String, String)> = seen
         .into_iter()
-        .filter(|id| !members.contains(id) && !is_libpanther(packages[id]))
+        .filter(|id| !members.contains(id) && !is_panther(packages[id]))
         .map(|id| {
             let p = packages[id];
             let s = |k: &str| p[k].as_str().unwrap_or_default().to_string();

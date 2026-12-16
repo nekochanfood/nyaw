@@ -16,7 +16,7 @@ fn animation_reaches_steamvr() {
         connect_exact(Runtime::OpenVr).expect("failed to connect to SteamVR"),
     );
     let mut ov = Overlay::new();
-    let key = format!("nyaw.test.animation.{}", std::process::id());
+    let key = format!("test.animation.{}", std::process::id());
     let panel = ov
         .add_panel(
             vr.backend.as_mut(),

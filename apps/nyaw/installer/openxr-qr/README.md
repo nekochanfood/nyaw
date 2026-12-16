@@ -52,7 +52,7 @@ cargo test -p kernel capture
 
 <!-- coderabbit-ai-generated-section:v1:01eec4377b00fab942b22386401a18add8a804dcd57bd4415161e706c5cd4aeb -->
 
-実動作のテストでは、主アプリに `XR_API_LAYER_PATH`（上の `target/openxr-qr` の絶対パス）、`XR_ENABLE_API_LAYERS=XR_APILAYER_NYAW_qr`、`OPENXR_QR_SOCKET="$XDG_RUNTIME_DIR/app-dev-qr-v1.sock"` を指定して起動します。テストはアプリ識別子 `app` で待ち受けるので、主アプリとテストで同じ `XDG_RUNTIME_DIR` を使います。左目の中央半分に文字列 `nyaw-openxr` の QR コード全体を余白込みで描き、nyaw を終了した状態で別の端末から次を実行します。テスト側には API Layer 用の環境変数を設定しません。
+実動作のテストでは、主アプリに `XR_API_LAYER_PATH`（上の `target/openxr-qr` の絶対パス）、`XR_ENABLE_API_LAYERS=XR_APILAYER_NYAW_qr`、`OPENXR_QR_SOCKET="$XDG_RUNTIME_DIR/app-dev-qr-v1.sock"` を指定して起動します。テストはアプリ識別子 `app` で待ち受けるので、主アプリとテストで同じ `XDG_RUNTIME_DIR` を使います。左目の中央半分に文字列 `openxr-capture` の QR コード全体を余白込みで描き、nyaw を終了した状態で別の端末から次を実行します。テスト側には API Layer 用の環境変数を設定しません。
 
 <!-- /coderabbit-ai-generated:v1 -->
 

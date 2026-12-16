@@ -1,5 +1,5 @@
 //! KWin（KDE Plasma の Wayland）。ウィンドウの一覧と前面化は、KWin の D-Bus（`org.kde.KWin` の `/Scripting`）で
-//! スクリプトを注入して頼む。スクリプトは KWin の中で動き、一覧を `callDBus` で nyaw の D-Bus オブジェクトへ送り返す。
+//! スクリプトを注入して頼む。スクリプトは KWin の中で動き、一覧を `callDBus` で、このプロセスの D-Bus オブジェクトへ送り返す。
 //! キーは org_kde_kwin_fake_input で送る（portal と違い、許可の確認画面が出ない。KWin 6.8 で確かめた）。
 
 use std::{

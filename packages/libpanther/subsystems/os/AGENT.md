@@ -26,6 +26,8 @@ OS 固有の条件付きコンパイル（`#[cfg(windows)]` 等）は、その�
 | ランタイムの画面、エミュレーターの題名、テスト通知の送信元 | `name` |
 | SteamVR のアプリキー | `key`（開発版は `.dev` を付ける） |
 | HTTP の User-Agent | `<id>/<version>` |
+| D-Bus で名乗る名前、GNOME Shell の拡張機能の ID | `bus`（拡張機能の ID には `id` も使う） |
+| 動作中に読む環境変数の接頭辞（`<ID>_CAPTURE` など） | `id` を大文字にし、`-` を `_` に替えたもの |
 
 アプリは起動の最初（ロガーと設定の読み込みより前）に `set_app` で一度だけ指定する。指定せずに参照すると `AppInfo::UNNAMED`（識別子は `app`）に確定し、その後の `set_app` はパニックする。指定前の値を使用した処理と、指定後の処理とで、保存先などが食い違うためである。テストは指定せずに `UNNAMED` で動作する。識別情報はプロセスに 1 つのため、引数で受け渡さずグローバルに保持する。
 
@@ -36,6 +38,7 @@ nyaw の値は `identity` クレート（[`../../../../apps/nyaw/crates/identity
 ```rust
 set_app(info);              // アプリの識別情報の指定（起動の最初に一度だけ）
 app();                      // アプリの識別情報の取得
+env(name);                  // アプリの接頭辞を付けた環境変数の取得
 config_dir();               // 設定保存先ディレクトリの取得
 log_dir();                  // ログ保存先ディレクトリの取得
 data_dir();                 // ユーザーデータ保存先ディレクトリの取得
@@ -79,4 +82,4 @@ subdirs(dir);               // 直下のディレクトリ
 
 キーボード（`keyboard`）の Linux 側は、システムの設定が示すキー配列の検出（`keyboard::detect_layout`）だけを持つ。配列は `XKB_DEFAULT_LAYOUT` > `setxkbmap -query` > `localectl status` の順に探索する。OS への入力送信（Windows の `SendInput` に相当）には表示サーバーとの接続が要るため、Linux では `desktop` が `Host` を実装し、接続、配列の選択、送信を担う（[`../desktop/AGENT.md`](../desktop/AGENT.md)）。OS の API を直接使う監視役（`Watcher::new`）は Windows にだけある。
 
-Linux には、XKB の配列（テキスト）の読み取りと加工（`keyboard::xkb`。文字から keysym、配列での文字のキーと段、文字の無いキーへの文字の追加、段を押すキー列）もある。表示サーバーへの接続を持たない純粋な処理で、OS キーボードの送信（`desktop`）と、nyaw の中のコンポジタ（`desktop/compositor`）が共有する。
+Linux には、XKB の配列（テキスト）の読み取りと加工（`keyboard::xkb`。文字から keysym、配列での文字のキーと段、文字の無いキーへの文字の追加、段を押すキー列）もある。表示サーバーへの接続を持たない純粋な処理で、OS キーボードの送信（`desktop`）と、内蔵コンポジタ（`desktop/compositor`）が共有する。

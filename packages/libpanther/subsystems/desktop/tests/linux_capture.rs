@@ -636,7 +636,7 @@ fn portal_waits_for_permission_then_streams_points_and_types() {
         window,
         x11rb::protocol::xproto::AtomEnum::WM_NAME,
         x11rb::protocol::xproto::AtomEnum::STRING,
-        b"nyaw keyboard test",
+        b"test keyboard test",
     )
     .unwrap();
     conn.map_window(window).unwrap();

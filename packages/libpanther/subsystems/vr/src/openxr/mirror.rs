@@ -385,7 +385,7 @@ mod tests {
     }
 
     #[test]
-    #[ignore = "API Layer を有効にし、中央に nyaw-openxr の QR コードを描画する"]
+    #[ignore = "API Layer を有効にし、中央に openxr-capture の QR コードを描画する"]
     fn reads_openxr_qr() {
         use crate::{Eye, VrBackend};
         let mut backend = super::super::OpenXrBackend::new(false).unwrap();
@@ -412,7 +412,7 @@ mod tests {
                 prepared
                     .detect_grids()
                     .iter()
-                    .any(|grid| grid.decode().is_ok_and(|(_, s)| s == "nyaw-openxr"))
+                    .any(|grid| grid.decode().is_ok_and(|(_, s)| s == "openxr-capture"))
             );
         }
     }

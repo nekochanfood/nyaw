@@ -129,7 +129,7 @@ pub struct Config {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LoggerTable {
-    /// ログレベル（`trace` / `debug` / `info` / `warn` / `error`）。環境変数 `NYAW_LOG` があればそちらを優先する。解釈は呼び出し側。
+    /// ログレベル（`trace` / `debug` / `info` / `warn` / `error`）。解釈は呼び出し側。
     pub level: Option<String>,
 }
 
@@ -887,7 +887,7 @@ key = 1
 
     #[test]
     fn save_keeps_other_keys_and_round_trips() {
-        let dir = std::env::temp_dir().join(format!("nyaw-config-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("test-config-{}", std::process::id()));
         let path = dir.join("nested").join("config.toml");
         let read = || parse(&fs::read_to_string(&path).unwrap()).unwrap();
         // ファイルもディレクトリも無くても作る。
@@ -935,7 +935,7 @@ bold_text = true
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = loop {
             let n = NEXT.fetch_add(1, Ordering::SeqCst);
-            let dir = std::env::temp_dir().join(format!("nyaw-{name}-{}-{n}", std::process::id()));
+            let dir = std::env::temp_dir().join(format!("test-{name}-{}-{n}", std::process::id()));
             match fs::create_dir(&dir) {
                 Ok(()) => break dir,
                 Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {}
@@ -1189,7 +1189,7 @@ bold_text = true
         let set = unsafe {
             libc::setxattr(
                 c_path.as_ptr().cast(),
-                c"user.nyaw_test".as_ptr(),
+                c"user.test".as_ptr(),
                 b"keep".as_ptr().cast(),
                 4,
                 0,
@@ -1222,7 +1222,7 @@ bold_text = true
         let got = unsafe {
             libc::getxattr(
                 c_path.as_ptr().cast(),
-                c"user.nyaw_test".as_ptr(),
+                c"user.test".as_ptr(),
                 value.as_mut_ptr().cast(),
                 value.len(),
             )

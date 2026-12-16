@@ -1,5 +1,5 @@
 //! VR のゲームへの転送を、ゲームを模した受け手（linux_drag/vrchat.py、linux_drag/resonite.py）で確かめる。
-//! 送り手は nyaw の中のコンポジタのアプリなので、ホストの画面の配信は要らず、どのデスクトップでも同じケースを
+//! 送り手は内蔵コンポジタのアプリなので、ホストの画面の配信は要らず、どのデスクトップでも同じケースを
 //! 実行できる。`vr_games.sh x11|sway|hyprland` でデスクトップを画面の無いモードで起動して、`vr_games.sh session` で
 //! 実行中のデスクトップ（GNOME、KDE Plasma など）の中で実行する。
 //!
@@ -21,7 +21,7 @@ use std::{
 use desktop::{SourceKind, Sources, Stream, Touch, TouchPhase};
 
 /// 落とすファイルの中身。
-const CONTENT: &str = "nyaw dropped this file";
+const CONTENT: &str = "test dropped this file";
 
 #[track_caller]
 fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
@@ -41,7 +41,7 @@ fn dir(name: &str) -> PathBuf {
 
     for attempt in 0..100 {
         let dir = std::env::temp_dir().join(format!(
-            "nyaw-vr-games-{name}-{}-{attempt}",
+            "test-vr-games-{name}-{}-{attempt}",
             std::process::id()
         ));
         match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
@@ -85,7 +85,7 @@ fn game(name: &str, backend: &str, dir: &std::path::Path) -> App {
     let game = App {
         child: Command::new("python3")
             .arg(script(name))
-            .arg(format!("nyaw-{name}"))
+            .arg(format!("test-{name}"))
             .arg(&log)
             .env("GDK_BACKEND", backend)
             .spawn()
@@ -100,7 +100,7 @@ fn game(name: &str, backend: &str, dir: &std::path::Path) -> App {
     game
 }
 
-/// nyaw の中のコンポジタで動く送り手（app.py の `role`）。`path` は送るファイルか、送る中身を書く先。
+/// 内蔵コンポジタで動く送り手（app.py の `role`）。`path` は送るファイルか、送る中身を書く先。
 fn sender(role: &str, title: &str, path: &std::path::Path) -> (App, Stream) {
     let app = App {
         child: Command::new("python3")
@@ -113,7 +113,7 @@ fn sender(role: &str, title: &str, path: &std::path::Path) -> (App, Stream) {
             .unwrap(),
         log: path.to_owned(),
     };
-    let source = wait("the nyaw window", || {
+    let source = wait("the embedded window", || {
         let pending = Sources::refresh().unwrap();
         wait("sources", || pending.poll())
             .unwrap()
@@ -178,7 +178,7 @@ fn vrchat_input_field_receives_the_text() {
     // 配列に無い文字（日本語、絵文字）、記号、URL を含める。
     const TEXT: &str = "こんにちは VRChat! ab語😀 https://example.test/?q=1&r=2";
     let dir = dir("vrchat");
-    let (_app, stream) = sender("source", "nyaw-sender", &dir.join("unused.txt"));
+    let (_app, stream) = sender("source", "test-sender", &dir.join("unused.txt"));
     each_backend(|backend| {
         let game = game("vrchat.py", backend, &dir);
         stream.type_into(game.pid(), TEXT);
@@ -197,7 +197,7 @@ fn vrchat_input_field_receives_the_text() {
 #[ignore = "needs a desktop session (vr_games.sh)"]
 fn the_vr_keyboard_types_into_the_focused_app() {
     // 大文字（Shift の段）、記号、配列に無い文字（日本語、絵文字）を含める。
-    const TEXT: &str = "Hi nyaw! 42 語😀 ok";
+    const TEXT: &str = "Hi test! 42 語😀 ok";
     let dir = dir("keyboard");
     let keyboard = desktop::os_keyboard();
     each_backend(|backend| {
@@ -205,7 +205,7 @@ fn the_vr_keyboard_types_into_the_focused_app() {
         let _ = std::fs::remove_file(&log);
         let mut command = Command::new("python3");
         command
-            .args([&script("app.py"), "target", "nyaw-keyboard", "0", "0"])
+            .args([&script("app.py"), "target", "test-keyboard", "0", "0"])
             .arg(&log)
             .env("GDK_BACKEND", backend)
             // GTK の入力メソッドを使わない（XSETTINGS の無い環境では、GTK は動いていない ibus へつなごうとして、
@@ -250,14 +250,14 @@ fn the_vr_keyboard_types_into_the_focused_app() {
 #[ignore = "needs a desktop session (vr_games.sh)"]
 fn resonite_imports_a_dropped_file() {
     let dir = dir("resonite-file");
-    let file = dir.join("nyaw-dropped.txt");
+    let file = dir.join("test-dropped.txt");
     std::fs::write(&file, CONTENT).unwrap();
     let expected = format!(
-        "import nyaw-dropped.txt {} {}",
+        "import test-dropped.txt {} {}",
         CONTENT.len(),
         sha256(&file)
     );
-    let (_app, stream) = sender("source", "nyaw-file", &file);
+    let (_app, stream) = sender("source", "test-file", &file);
     each_backend(|backend| {
         let game = game("resonite.py", backend, &dir);
         drag_into(&stream, &game);
@@ -270,10 +270,10 @@ fn resonite_imports_a_dropped_file() {
 #[test]
 #[ignore = "needs a desktop session (vr_games.sh)"]
 fn resonite_imports_a_dropped_image() {
-    // ブラウザーの画像のように、ファイルの無い中身だけのドラッグ。nyaw がファイルに書き出してから渡す。
+    // ブラウザーの画像のように、ファイルの無い中身だけのドラッグ。`desktop` がファイルに書き出してから渡す。
     let dir = dir("resonite-image");
     let png = dir.join("offered.png");
-    let (_app, stream) = sender("image", "nyaw-image", &png);
+    let (_app, stream) = sender("image", "test-image", &png);
     wait("the offered image", || png.exists().then_some(()));
     let digest = sha256(&png);
     each_backend(|backend| {

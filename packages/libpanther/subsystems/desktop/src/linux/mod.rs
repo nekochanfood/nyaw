@@ -38,7 +38,7 @@ pub(super) const CAPABILITIES: Capabilities = Capabilities {
     monitor_capture: false,
     hover: true,
     minimize: false,
-    // 映すウィンドウは nyaw の中のコンポジタのものだけなので、閉じる・大きさを変えるを頼める。
+    // 映すウィンドウは内蔵コンポジタのものだけなので、閉じる・大きさを変えるを頼める。
     close: true,
     resize: true,
     successor: false,
@@ -85,17 +85,17 @@ pub(super) fn keyboard() -> keyboard::Keyboard {
     keyboard::Keyboard::new()
 }
 
-/// nyaw の中のコンポジタのウィンドウ（[`crate::embedded_windows`]）。
+/// 内蔵コンポジタのウィンドウ（[`crate::embedded_windows`]）。
 pub(super) fn embedded_windows() -> Vec<Source> {
     embedded::sources()
 }
 
-/// nyaw の中のコンポジタのウィンドウの一覧が変わった回数（[`crate::embedded_windows_changed`]）。
+/// 内蔵コンポジタのウィンドウの一覧が変わった回数（[`crate::embedded_windows_changed`]）。
 pub(super) fn embedded_windows_changed() -> u64 {
     embedded::generation()
 }
 
-/// 画面と、nyaw の中のコンポジタのウィンドウ。表示サーバーが無くても、ウィンドウがあれば一覧を返す。
+/// 画面と、内蔵コンポジタのウィンドウ。表示サーバーが無くても、ウィンドウがあれば一覧を返す。
 pub(super) fn sources() -> Result<Vec<Source>, Error> {
     let screens = backend().and_then(|backend| match backend {
         Backend::X11 => x11::sources(),
@@ -117,7 +117,7 @@ pub(super) fn open(
     wake: Wake,
     import: Option<ImportFormats>,
 ) -> Result<Box<dyn Session>, Error> {
-    // Linux のウィンドウは、nyaw の中のコンポジタのものだけである。
+    // Linux のウィンドウは、内蔵コンポジタのものだけである。
     if source.kind == super::SourceKind::Window {
         return Ok(Box::new(embedded::Capture::new(source, wake)?));
     }
@@ -139,7 +139,7 @@ pub(super) fn open(
     })
 }
 
-/// nyaw の中のウィンドウからドラッグした `data` を、ホストの画面 `onto` の位置（0〜1）へ落とす。
+/// 内蔵コンポジタのウィンドウからドラッグした `data` を、ホストの画面 `onto` の位置（0〜1）へ落とす。
 fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) -> Result<(), Error> {
     match backend()? {
         Backend::X11 => {
@@ -191,7 +191,7 @@ fn drop_on_x11_at(at: (i32, i32), types: &[&str], data: &[u8]) -> Option<Result<
     Some(xdnd::drop_data(&conn, root, target, Some(at), types, data))
 }
 
-/// nyaw の中のウィンドウからドラッグしたファイルを、プロセス `pid` のウィンドウへ落とす。X11（Xwayland を含む）の
+/// 内蔵コンポジタのウィンドウからドラッグしたファイルを、プロセス `pid` のウィンドウへ落とす。X11（Xwayland を含む）の
 /// ウィンドウには XDND で、Wayland のウィンドウには sway の上でホストのドラッグとして渡す。
 fn drop_on_window(pid: u32, uris: &[String]) -> Result<(), Error> {
     let x11 = text::drop_uris(pid, uris);
@@ -350,7 +350,7 @@ trait Inject {
     fn press(&mut self, button: Button, down: bool) -> Result<(), Error>;
     /// ホイールのノッチ数（上・右が正）。
     fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error>;
-    /// ホストの画面への操作（既定）。nyaw の中のウィンドウへの操作は偽にする（[`focus`]）。
+    /// ホストの画面への操作（既定）。内蔵コンポジタのウィンドウへの操作は偽にする（[`focus`]）。
     fn host(&self) -> bool {
         true
     }

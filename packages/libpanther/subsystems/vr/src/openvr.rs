@@ -1040,7 +1040,7 @@ fn profile(controller_type: &str) -> &'static str {
         "knuckles" => "valve/index_controller",
         "oculus_touch" => "oculus/touch_controller",
         "vive_controller" => "htc/vive_controller",
-        // OpenXR に無いので nyaw の名前（入力層の `FRAME_PROFILE`）。
+        // OpenXR に無いので独自の名前（入力層の `FRAME_PROFILE`）。
         "frame_controller" => "valve/frame_controller",
         _ => "khr/simple_controller",
     }

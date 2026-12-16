@@ -7,8 +7,8 @@ use logger::{Level, Logger, Record};
 
 #[test]
 fn logger_writes_logfmt_lines_through_file_sink() {
-    let dir = std::env::temp_dir().join(format!("nyaw-file-log-{}", std::process::id()));
-    let path = dir.join("nyaw.log");
+    let dir = std::env::temp_dir().join(format!("test-file-log-{}", std::process::id()));
+    let path = dir.join("test.log");
     let _ = fs::remove_dir_all(&dir);
 
     let logger = Logger::new(Level::Info).sink(FileSink::create(&path).unwrap());

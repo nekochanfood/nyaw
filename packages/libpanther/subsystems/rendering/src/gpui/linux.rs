@@ -85,7 +85,7 @@ fn cosmic_text_system() -> Arc<CosmicTextSystem> {
 }
 
 /// GPUI のシステム UI 書体（`.SystemUIFont`。書体を指定しない文字に適用される）として、fontconfig が選ぶデスクトップの
-/// sans-serif を返す。Windows の Segoe UI に相当する。gpui_linux は Zed が同梱する IBM Plex Sans を指定するが、nyaw はこれを同梱しない。
+/// sans-serif を返す。Windows の Segoe UI に相当する。gpui_linux は Zed が同梱する IBM Plex Sans を指定するが、このクレートはこれを同梱しない。
 fn system_ui_font() -> String {
     std::process::Command::new("fc-match")
         .args(["--format=%{family[0]}", "sans-serif"])
@@ -98,7 +98,7 @@ fn system_ui_font() -> String {
         .unwrap_or_else(|| "DejaVu Sans".into())
 }
 
-/// `command` を起動し、別のスレッドで終了を待つ。待たなければ、終了した子プロセスが nyaw の終了まで残る。
+/// `command` を起動し、別のスレッドで終了を待つ。待たなければ、終了した子プロセスがこのプロセスの終了まで残る。
 fn spawn_reaped(
     mut command: std::process::Command,
 ) -> std::io::Result<std::thread::JoinHandle<std::io::Result<std::process::ExitStatus>>> {
@@ -305,7 +305,7 @@ impl Platform for OffscreenPlatform {
     }
 }
 
-/// OS のポインタがオフスクリーンのウィンドウ上に存在することはない（nyaw は入力を `Window::dispatch_event` で直接配送する）。
+/// OS のポインタがオフスクリーンのウィンドウ上に存在することはない（入力は `Window::dispatch_event` で直接配送する）。
 /// 座標は vendor/gpui が `MouseExited` の受信時に設定する位置と同じ。
 const NO_POINTER: Point<Pixels> = Point {
     x: px(-1.0e6),
@@ -428,7 +428,7 @@ impl OffscreenWindow {
         appearance: WindowAppearance,
     ) -> anyhow::Result<Self> {
         // ponytail: 背景の指定は生成後に `set_background_appearance` で渡されるため、描画先は常に透明（事前乗算アルファ）で生成する。
-        // 不透明のウィンドウでは、要素に覆われていない部分が黒ではなく透明になる（nyaw のパネルはすべて透明）。
+        // 不透明のウィンドウでは、要素に覆われていない部分が黒ではなく透明になる（VR のパネルはすべて透明）。
         let renderer = WgpuHeadlessRenderer::new_transparent()?;
         let atlas = renderer.sprite_atlas();
         Ok(Self {
@@ -619,7 +619,7 @@ impl PlatformWindow for OffscreenWindow {
         false
     }
 
-    // 読み戻す描画は nyaw のフレームループが `Window::draw` と `render_to_image` で行う。フレームの要求は GPUI 自身の
+    // 読み戻す描画はフレームループが `Window::draw` と `render_to_image` で行う。フレームの要求は GPUI 自身の
     // 描画とアニメーションに用いる（[`Frames`]）。入力は直接配送されるため、プラットフォームからの入力と状態変化の通知は発生しない。
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         *self.frames.callback.borrow_mut() = Some(callback);
@@ -704,7 +704,7 @@ mod tests {
     fn spawned_processes_are_waited_for() {
         let waited = spawn_reaped(std::process::Command::new("true")).unwrap();
         assert!(waited.join().unwrap().unwrap().success());
-        assert!(spawn_reaped(std::process::Command::new("/nonexistent-nyaw")).is_err());
+        assert!(spawn_reaped(std::process::Command::new("/nonexistent-test")).is_err());
     }
 
     /// GPUI のフレームは、表示中（フレームループが直近に描画した）かつフレームループが描画していないウィンドウにのみ呼び出す。

@@ -369,8 +369,8 @@ impl Notifications {
         let _ = self.requests.send(Request::Activate(id, action));
     }
 
-    /// OS に通知を出す（デバッグのテスト用。待たない）。Windows は PowerShell の名前で出す（nyaw は通知を出すための
-    /// アプリの ID を登録していない）。Linux は nyaw の名前で出す。届いた通知は、ほかのアプリのものと同じく一覧に入る。
+    /// OS に通知を出す（デバッグのテスト用。待たない）。Windows は PowerShell の名前で出す（通知を出すための
+    /// アプリの ID を登録していない）。Linux はアプリの名前で出す。届いた通知は、ほかのアプリのものと同じく一覧に入る。
     pub fn send(&self, toast: Outgoing) {
         let _ = self.requests.send(Request::Send(toast));
     }

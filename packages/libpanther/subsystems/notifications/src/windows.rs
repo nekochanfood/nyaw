@@ -191,8 +191,8 @@ impl Backend for Listener {
     }
 }
 
-/// テスト用の通知送信元名（PowerShell。全 Windows に登録済み。nyaw は通知送信用 ID を登録していない）。
-// ponytail: デバッグ・テスト専用。nyaw から本番の通知を送信する場合はインストーラーでショートカットに AppUserModelId を付与する。
+/// テスト用の通知送信元名（PowerShell。全 Windows に登録済み。アプリの通知送信用 ID は登録していない）。
+// ponytail: デバッグ・テスト専用。アプリから本番の通知を送信する場合はインストーラーでショートカットに AppUserModelId を付与する。
 const TEST_SENDER: &str =
     r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe";
 
@@ -500,7 +500,7 @@ mod tests {
     fn a_click_reaches_the_apps_activator() {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let clsid = GUID::new().unwrap();
-        let app = format!("nyaw.test.{clsid:?}");
+        let app = format!("test.{clsid:?}");
         let got: Got = Arc::default();
         let factory: IClassFactory = Factory(got.clone()).into();
         let cookie = unsafe {
@@ -581,7 +581,7 @@ mod tests {
         let before = listener.read().unwrap().len();
         // テスト用の通知送信経路（`show`）で送信する。文字列が XML エスケープで破損しないこと（& < >）も確認する。
         show(&super::super::Outgoing {
-            title: "nyaw & <probe>".into(),
+            title: "test & <probe>".into(),
             body: "probe".into(),
             url: "https://example.com/".into(),
             buttons: vec![("Site".into(), "https://example.com/a?b=1&c=2".into())],
@@ -591,7 +591,7 @@ mod tests {
         let raws = listener.read().unwrap();
         assert!(raws.len() > before, "{} -> {}", before, raws.len());
         let raw = raws.iter().max_by_key(|r| r.id).unwrap();
-        assert_eq!(raw.texts, ["nyaw & <probe>", "probe"]);
+        assert_eq!(raw.texts, ["test & <probe>", "probe"]);
         let (launch, actions) = parse(&db::payload(raw.id).unwrap(), false);
         assert_eq!(launch, Plan::Url("https://example.com/".into()));
         assert_eq!(

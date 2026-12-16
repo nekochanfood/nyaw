@@ -406,7 +406,7 @@ mod tests {
     /// 様子で変わるので、ここでは確かめない。
     #[test]
     fn serves_http_and_receives_osc() {
-        let (server, rx) = serve_on("nyaw-test", vec!["/a/b".into()], false).unwrap();
+        let (server, rx) = serve_on("libpanther-test", vec!["/a/b".into()], false).unwrap();
         let osc_port = server.osc_port();
         assert!(server.name().ends_with(&format!("-{osc_port}")));
         let packet = crate::osc::encode("/a/b", &[Arg::Int(7)]).unwrap();
@@ -444,7 +444,7 @@ mod tests {
     #[test]
     #[ignore = "uses the real network (mDNS)"]
     fn mdns_finds_and_sends_to_own_server() {
-        let (server, rx) = serve("nyaw-mdns-test", vec!["/ping".into()]).unwrap();
+        let (server, rx) = serve("test-mdns-test", vec!["/ping".into()]).unwrap();
         let name = server.name().to_string();
         let start = std::time::Instant::now();
         while !services().contains(&name) {

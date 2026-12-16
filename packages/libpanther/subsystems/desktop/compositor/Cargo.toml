@@ -4,7 +4,7 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
-# nyaw の中で動く Wayland コンポジタ。`desktop` の内部部品で、`desktop` 以外のクレートは依存しない。
+# このプロセスの中で動く Wayland コンポジタ。`desktop` の内部部品で、`desktop` 以外のクレートは依存しない。
 # 表示サーバーの種類によらず、起動したアプリのウィンドウを画面に出さずに配信の取得元にする。Linux だけで動く。
 
 [dependencies]

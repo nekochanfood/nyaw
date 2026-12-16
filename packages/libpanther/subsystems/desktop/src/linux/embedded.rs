@@ -1,4 +1,4 @@
-//! nyaw の中のコンポジタ（`compositor` クレート）を、`desktop` の取得元と配信のセッションとして使う。コンポジタの
+//! 内蔵コンポジタ（`compositor` クレート）を、`desktop` の取得元と配信のセッションとして使う。コンポジタの
 //! 型を `desktop` の型（[`Frame`]、[`Icon`] など）に変換し、左右の手の接点をマウス 1 台の操作にまとめる（[`Pointer`]）。
 //! アプリのアイコンのように `desktop` が持つ情報も、ここで補う。
 
@@ -182,7 +182,7 @@ pub(crate) fn terminate_app(id: &str, force: bool) {
     compositor::terminate(&processes, force);
 }
 
-/// nyaw が終了する前に、アプリが閉じるのを待つ時間と、SIGTERM の後に終了を待つ時間。
+/// このプロセスが終了する前に、アプリが閉じるのを待つ時間と、SIGTERM の後に終了を待つ時間。
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
 const TERM_WAIT: Duration = Duration::from_secs(3);
 
@@ -322,7 +322,7 @@ impl Session for Capture {
         )
     }
 
-    // アプリのドラッグは nyaw の中だけのもので、ゲームのウィンドウへは持ち出せない。中身を読んで取り消し、XDND で渡す。
+    // アプリのドラッグは内蔵コンポジタの中だけのもので、ゲームのウィンドウへは持ち出せない。中身を読んで取り消し、XDND で渡す。
     fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
         // 離すとドラッグが終わるので、先に読む。
         let link = super::text::dragged_link();

@@ -2,7 +2,7 @@
 //! 受け渡しの組み合わせを表す。画面の無い X サーバーか sway が要るので、`linux_drag.sh x11|sway` で実行する。
 //!
 //! - ディスプレイ: ホストの画面（X11 か sway の出力）の配信。
-//! - アプリ: nyaw の中のコンポジタで動くアプリの配信。
+//! - アプリ: 内蔵コンポジタで動くアプリの配信。
 //! - ゲーム: 受け手のプロセス（`drop_into` と `type_into` の宛先）。sway では Wayland と Xwayland の両方。
 #![cfg(target_os = "linux")]
 
@@ -15,7 +15,7 @@ use std::{
 
 use desktop::{Source, SourceKind, Sources, Stream, Touch, TouchPhase};
 
-const FILE: &str = "nyaw-dropped.txt";
+const FILE: &str = "test-dropped.txt";
 
 fn sway() -> bool {
     std::env::var_os("SWAYSOCK").is_some()
@@ -45,7 +45,7 @@ fn dir() -> PathBuf {
         // 共有の /tmp で他の利用者が作ったディレクトリは使わない。
         for attempt in 0..100 {
             let dir = std::env::temp_dir()
-                .join(format!("nyaw-linux-drag-{}-{attempt}", std::process::id()));
+                .join(format!("test-linux-drag-{}-{attempt}", std::process::id()));
             match std::fs::DirBuilder::new().mode(0o700).create(&dir) {
                 Ok(()) => {
                     std::fs::write(dir.join(FILE), "dropped").unwrap();
@@ -89,7 +89,7 @@ impl App {
     }
 }
 
-/// `backend`（GDK_BACKEND）で動く GTK のアプリ。`nyaw` なら nyaw の中のコンポジタで動かす。
+/// `backend`（GDK_BACKEND）で動く GTK のアプリ。`embedded` なら内蔵コンポジタで動かす。
 fn app(role: &str, backend: &str, title: &str, (x, y): (i32, i32)) -> App {
     let dir = dir();
     let log = dir.join(format!("{title}.log"));
@@ -106,7 +106,7 @@ fn app(role: &str, backend: &str, title: &str, (x, y): (i32, i32)) -> App {
         // GTK の入力メソッドを使わない（XSETTINGS の無い環境では、GTK は動いていない ibus へつなごうとして、
         // キーを入力欄へ渡さない）。
         .env("GTK_IM_MODULE", "gtk-im-context-simple");
-    if backend == "nyaw" {
+    if backend == "embedded" {
         command
             .env("WAYLAND_DISPLAY", desktop::embedded_display().unwrap())
             .env("GDK_BACKEND", "wayland")
@@ -175,9 +175,9 @@ impl Desk {
     /// `backend` の受け手を置く場所。タイトルは、sway の設定の規則（linux_drag.sh）と対応する。
     fn target(&self, backend: &str) -> (App, Place) {
         let (title, place) = match (sway(), backend) {
-            (true, "wayland") => ("nyaw-far", (1, (40, 100))),
-            (true, _) => ("nyaw-x11", (0, (390, 280))),
-            (false, _) => ("nyaw-x11", (0, (700, 100))),
+            (true, "wayland") => ("test-far", (1, (40, 100))),
+            (true, _) => ("test-x11", (0, (390, 280))),
+            (false, _) => ("test-x11", (0, (700, 100))),
         };
         (app("target", backend, title, place.1), place)
     }
@@ -188,7 +188,7 @@ impl Desk {
 
     /// `role` の送り手（`source` はファイル、`link` はブラウザーのリンク）。
     fn source_of(&self, role: &str) -> App {
-        let source = app(role, backends()[0], "nyaw-source", SOURCE);
+        let source = app(role, backends()[0], "test-source", SOURCE);
         thread::sleep(Duration::from_secs(1));
         source
     }
@@ -208,9 +208,9 @@ fn sources() -> Vec<Source> {
     wait("sources", || pending.poll()).unwrap()
 }
 
-/// nyaw の中のコンポジタのウィンドウの配信。
+/// 内蔵コンポジタのウィンドウの配信。
 fn window(title: &str) -> Stream {
-    let source = wait("the nyaw window", || {
+    let source = wait("the embedded window", || {
         sources()
             .into_iter()
             .find(|s| s.kind == SourceKind::Window && s.name == title)
@@ -309,7 +309,7 @@ fn case1_input_recovers_after_the_drag_source_disappears() {
 fn case2_apps_on_the_same_screen() {
     let desk = Desk::new();
     let at = if sway() { (390, 280) } else { (700, 100) };
-    let target = app("target", backends()[0], "nyaw-near", at);
+    let target = app("target", backends()[0], "test-near", at);
     let _source = desk.source();
     start_drag(&desk.screens[0], desk.center(SOURCE));
     carry(&desk.screens[0], &desk.screens[0], desk.center(at));
@@ -319,9 +319,9 @@ fn case2_apps_on_the_same_screen() {
 #[test]
 #[ignore = "needs a headless display (linux_drag.sh)"]
 fn case3_app_to_app() {
-    let _source = app("source", "nyaw", "nyaw-source", (0, 0));
-    let target = app("target", "nyaw", "nyaw-inner", (0, 0));
-    let (from, onto) = (window("nyaw-source"), window("nyaw-inner"));
+    let _source = app("source", "embedded", "test-source", (0, 0));
+    let target = app("target", "embedded", "test-inner", (0, 0));
+    let (from, onto) = (window("test-source"), window("test-inner"));
     start_drag(&from, (0.5, 0.5));
     carry(&from, &onto, (0.5, 0.5));
     target.dropped();
@@ -331,8 +331,8 @@ fn case3_app_to_app() {
 #[ignore = "needs a headless display (linux_drag.sh)"]
 fn case4_app_to_screen() {
     let desk = Desk::new();
-    let _source = app("source", "nyaw", "nyaw-source", (0, 0));
-    let from = window("nyaw-source");
+    let _source = app("source", "embedded", "test-source", (0, 0));
+    let from = window("test-source");
     for backend in backends() {
         println!("onto a {backend} window");
         let (target, (screen, at)) = desk.target(backend);
@@ -366,8 +366,8 @@ fn case5_screen_to_game() {
 #[ignore = "needs a headless display (linux_drag.sh)"]
 fn case6_app_to_game() {
     let desk = Desk::new();
-    let _source = app("source", "nyaw", "nyaw-source", (0, 0));
-    let from = window("nyaw-source");
+    let _source = app("source", "embedded", "test-source", (0, 0));
+    let from = window("test-source");
     for backend in backends() {
         println!("into a {backend} game");
         let (game, _) = desk.target(backend);
@@ -441,8 +441,8 @@ fn a_link_from_the_screen_is_typed_into_a_game() {
 #[ignore = "needs a headless display (linux_drag.sh)"]
 fn a_link_from_an_app_is_typed_into_a_game() {
     let desk = Desk::new();
-    let _source = app("link", "nyaw", "nyaw-source", (0, 0));
-    let from = window("nyaw-source");
+    let _source = app("link", "embedded", "test-source", (0, 0));
+    let from = window("test-source");
     let (game, _) = desk.target("x11");
     thread::sleep(Duration::from_secs(1));
     start_drag(&from, (0.5, 0.5));

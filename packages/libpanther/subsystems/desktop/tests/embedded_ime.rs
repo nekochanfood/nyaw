@@ -1,4 +1,4 @@
-//! ホストの fcitx5 が nyaw の中のアプリの IME として働くことを、各言語のキーボードと IME の実際の使い方で確かめる
+//! ホストの fcitx5 が内蔵コンポジタのアプリの IME として働くことを、各言語のキーボードと IME の実際の使い方で確かめる
 //! スモークテスト。読みを打ち、変換し、文節や候補を選び直して確定する流れを繰り返し、アプリに入った文字列を比べる。
 //!
 //! fcitx5（`PANTHER_SMOKE_IME` の入力メソッドを入れたもの）を動かし、`XKB_DEFAULT_LAYOUT` をその言語の配列にして実行
@@ -469,7 +469,7 @@ fn input_methods_are_used_as_on_the_desktop() {
     let id = std::env::var("PANTHER_SMOKE_APP").unwrap_or_else(|_| "foot".into());
     let keyboard = desktop::os_keyboard();
     let toggle = steps(language.toggle);
-    let marker = std::env::temp_dir().join(format!("nyaw-ime-{}", std::process::id()));
+    let marker = std::env::temp_dir().join(format!("test-ime-{}", std::process::id()));
     let mut failures = Vec::new();
     let id = id.as_str();
     let app = desktop::installed_app(id).unwrap_or_else(|| panic!("{id} is installed"));

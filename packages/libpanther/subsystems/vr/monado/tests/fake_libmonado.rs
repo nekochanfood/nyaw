@@ -16,7 +16,7 @@ const FAKE: &str = r#"
 #include <stdatomic.h>
 
 static const unsigned int client_ids[3] = {11, 22, 33};
-static const char *client_names[3] = {"VRChat", "nyaw", "wayvr"};
+static const char *client_names[3] = {"VRChat", "test", "wayvr"};
 static const int client_overlay[3] = {0, 1, 1};
 static _Atomic unsigned int primary_id = 11;
 static _Atomic unsigned int focused_id = 11;
@@ -226,7 +226,7 @@ fn fake_library() -> PathBuf {
 
 /// `source` の偽の libmonado をビルドして、そのパスを返す。ファイル名は `tag` で区別する。
 fn build_fake(tag: &str, source: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("nyaw-fake-monado-{}-{tag}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("test-fake-monado-{}-{tag}", std::process::id()));
     // 既存のディレクトリを流用しない（予測できる一時パスに他者のファイルを置かせないため）。
     match std::fs::remove_dir_all(&dir) {
         Ok(()) => {}
@@ -414,13 +414,13 @@ fn the_connection_talks_to_the_fake_libmonado() {
     assert_eq!(devices[4].battery, None);
 
     // 主アプリとフォーカスの切り替え。
-    assert!(conn.set_primary_by_name("nyaw"));
+    assert!(conn.set_primary_by_name("test"));
     assert!(!conn.set_primary_by_name("missing"));
     assert!(conn.set_focused_by_name("wayvr"));
     let clients = conn.clients().expect("clients after switching");
     assert!(clients[1].primary && !clients[0].primary);
     assert!(clients[2].focused && !clients[0].focused);
-    assert_eq!(conn.primary(), Primary::Named("nyaw".into()));
+    assert_eq!(conn.primary(), Primary::Named("test".into()));
 
     // 位置の基準と原点。
     assert!(conn.recenter());
@@ -494,7 +494,7 @@ fn the_connection_talks_to_the_fake_libmonado() {
 
     // 主アプリが入れ替わったら、古い側を解除して新しい側へ設定し直す。
     assert!(conn.set_client_primary(22));
-    assert_eq!(conn.primary(), Primary::Named("nyaw".into()));
+    assert_eq!(conn.primary(), Primary::Named("test".into()));
     assert_eq!(fake_mask(&fake, 11), 1);
     assert_eq!(fake_mask(&fake, 22), 4);
 
@@ -659,8 +659,8 @@ fn an_old_libmonado_without_the_new_symbols_is_read_partly_and_writes_fail() {
     // 書き込み系の記号が無いので、どれも行わない。
     assert!(!conn.set_client_primary(1));
     assert!(!conn.set_client_focused(1));
-    assert!(!conn.set_primary_by_name("nyaw"));
-    assert!(!conn.set_focused_by_name("nyaw"));
+    assert!(!conn.set_primary_by_name("test"));
+    assert!(!conn.set_focused_by_name("test"));
     assert!(!conn.recenter());
     assert_eq!(conn.reference_space_offset(ReferenceSpace::Local), None);
     assert!(!conn.set_reference_space_offset(ReferenceSpace::Local, Pose::default()));
@@ -696,8 +696,8 @@ fn a_failing_libmonado_answers_no_client_device_or_origin() {
     assert_eq!(conn.devices(), None);
     assert_eq!(conn.tracking_origins(), None);
     assert_eq!(conn.primary(), Primary::Unknown);
-    assert!(!conn.set_primary_by_name("nyaw"));
-    assert!(!conn.set_focused_by_name("nyaw"));
+    assert!(!conn.set_primary_by_name("test"));
+    assert!(!conn.set_focused_by_name("test"));
 }
 
 /// Linux 用: 共有ライブラリをビルドする。
@@ -767,7 +767,7 @@ fn wait_failed_updates(library: &libloading::Library, at_least: i32) {
 fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
     use openxr_scene::{Clients, PrimaryProbe};
 
-    let dir = std::env::temp_dir().join(format!("nyaw-fake-monado-watch-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("test-fake-monado-watch-{}", std::process::id()));
     // 既存のディレクトリを流用しない（予測できる一時パスに他者のファイルを置かせないため）。
     match std::fs::remove_dir_all(&dir) {
         Ok(()) => {}

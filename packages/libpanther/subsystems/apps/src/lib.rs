@@ -1,5 +1,5 @@
 //! インストール済みアプリの解決と、Windows での起動。アプリ ID から名前・実行ファイル名・アイコンを引く。
-//! Linux では起動しない（nyaw の中のコンポジタへの接続設定とプロセス管理は `desktop` が持つ）ため、
+//! Linux では起動しない（内蔵コンポジタへの接続設定とプロセス管理は `desktop` が持つ）ため、
 //! 起動に必要な項目の取得（[`desktop_entry`]）だけをここに置く。
 
 #[cfg(target_os = "linux")]
@@ -165,7 +165,7 @@ pub fn themed_icon(value: &str) -> Option<Icon> {
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）を起動する（アプリの起動完了は待たない）。Windows のみ。
-/// Linux では nyaw の中のコンポジタへの接続設定が必要なため、`desktop` が起動する。
+/// Linux では内蔵コンポジタへの接続設定が必要なため、`desktop` が起動する。
 #[cfg(windows)]
 pub fn launch(id: &str) -> Result<(), Error> {
     windows::launch(id)

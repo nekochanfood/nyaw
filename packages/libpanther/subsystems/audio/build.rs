@@ -1,5 +1,5 @@
 //! Steam Audio（Windows は phonon.dll、Linux は libphonon.so）を実行ファイルの配置先（`target/<profile>`）にコピーする。
-//! `cargo build` のみで HRTF で再生可能になり、インストーラ（`installer/nyaw.iss`）もここから同梱する。SDK は版ごとに一度だけ
+//! `cargo build` のみで HRTF で再生可能になり、アプリのインストーラーもここから同梱する。SDK は版ごとに一度だけ
 //! ダウンロードして `%LOCALAPPDATA%\steamaudio-sdk\steamaudio-<版>`（Linux は `$XDG_DATA_HOME/steamaudio-sdk/steamaudio-<版>`）に保持する
 //! （target・worktree ごとにはダウンロードしない）。
 //! ダウンロード不可でもビルドは停止しない（実行時はパンニングにフォールバックする）。`PANTHER_SKIP_PHONON` があれば何も行わない（CI の clippy・テスト）。

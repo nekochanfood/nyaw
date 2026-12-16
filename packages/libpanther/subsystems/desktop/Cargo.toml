@@ -45,7 +45,7 @@ rustix = { version = "1", features = ["fs", "mm", "event", "param", "time"] }
 libc = "0.2"
 # ホストのデスクトップのコンポジタごとの違い（ウィンドウの位置、前面化、許可なしのキー）。
 wm.workspace = true
-# nyaw の中の Wayland コンポジタ（compositor/）。`desktop` の内部部品で、起動したアプリのウィンドウを画面に出さずに
+# 内蔵の Wayland コンポジタ（compositor/）。`desktop` の内部部品で、起動したアプリのウィンドウを画面に出さずに
 # 配信の取得元にする（src/linux/embedded.rs が `desktop` の取得元と配信のセッションに変換する）。
 compositor.workspace = true
 
@@ -76,7 +76,7 @@ windows = { version = "0.61.3", features = ["Win32_System_LibraryLoader", "Win32
 
 # wlroots の取り込みと入力注入を、テスト内の最小限のコンポジタ（tests/wlr_protocol.rs）で検証する。
 [target.'cfg(target_os = "linux")'.dev-dependencies]
-# nyaw の中のコンポジタのテスト（tests/embedded_*.rs）が、配列とクリップボードを使う。
+# 内蔵コンポジタのテスト（tests/embedded_*.rs）が、配列とクリップボードを使う。
 xkbcommon = { version = "0.9", default-features = false }
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 wayland-server = "0.31"

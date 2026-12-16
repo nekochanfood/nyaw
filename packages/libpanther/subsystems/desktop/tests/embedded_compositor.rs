@@ -1,4 +1,4 @@
-//! nyaw の中のコンポジタ（`desktop::embedded_display`）に、テスト内の Wayland クライアントを接続して確かめる。
+//! 内蔵コンポジタ（`desktop::embedded_display`）に、テスト内の Wayland クライアントを接続して確かめる。
 //! ウィンドウが取得元の一覧に出ること、配信の画像、ポインタとキーが届くこと、配信が取り込むまで次の描画を待たせること、
 //! ウィンドウを閉じると配信が終わること。ホストの表示サーバーは要らない。
 #![cfg(target_os = "linux")]
@@ -920,9 +920,9 @@ fn an_app_window_is_streamed_and_operated() {
         display,
         "同じコンポジタを使う"
     );
-    let app = open_window(&display, "nyaw-embedded-test");
-    let source = window("nyaw-embedded-test");
-    assert_eq!(source.name, "nyaw-embedded-test window");
+    let app = open_window(&display, "test-embedded-test");
+    let source = window("test-embedded-test");
+    assert_eq!(source.name, "test-embedded-test window");
 
     // 画像: ウィンドウの範囲の画素が RGBA で届く。
     let stream = Stream::start(source.clone()).unwrap();
@@ -1031,7 +1031,7 @@ fn an_app_window_is_streamed_and_operated() {
         ["a", "é", "A", "日", "本", "語", "😀", "a", "é", "1"]
     );
 
-    // IME: nyaw がつないだ IME（fcitx5 など）は、文字入力欄を有効にしたアプリのキーを受け取り、変換した文字列と
+    // IME: このプロセスがつないだ IME（fcitx5 など）は、文字入力欄を有効にしたアプリのキーを受け取り、変換した文字列と
     // 変換候補の窓をアプリに出す。
     let seen = app.events().len();
     let ime = InputMethod::connect();
@@ -1110,10 +1110,10 @@ fn an_app_window_is_streamed_and_operated() {
         Duration::from_secs(5),
         || stream.popups().is_empty().then_some(()),
     );
-    // nyaw の仮想キーボードの文字列（OS と配列が違うときなど）は、IME を介さずに確定した文字列として届く。
+    // VR の仮想キーボードの文字列（OS と配列が違うときなど）は、IME を介さずに確定した文字列として届く。
     keyboard.send(id, Output::Text("é😀".into())).unwrap();
     wait(
-        "the text from nyaw",
+        "the text from test",
         Duration::from_secs(5),
         app_saw("text-input commit é😀"),
     );
@@ -1199,7 +1199,7 @@ fn an_app_window_is_streamed_and_operated() {
     assert!(
         !sources()
             .iter()
-            .any(|s| s.app.as_deref() == Some("nyaw-embedded-test")),
+            .any(|s| s.app.as_deref() == Some("test-embedded-test")),
         "閉じたウィンドウは一覧に出ない"
     );
     wait("the focus to leave", Duration::from_secs(5), || {
@@ -1212,7 +1212,7 @@ fn an_app_window_is_streamed_and_operated() {
 
 /// サブメニューの重なりと、子面だけの描画を、実際の Wayland 接続で確認する。
 fn nested_popups_are_streamed_and_operated(display: &str) {
-    const ID: &str = "nyaw-nested-popup-test";
+    const ID: &str = "test-nested-popup-test";
     const PARENT: [u8; 3] = [10, 20, 30];
     const CHILD: [u8; 3] = [40, 50, 60];
     const PIXELS: [[u8; 3]; 2] = [[70, 80, 90], [100, 110, 120]];

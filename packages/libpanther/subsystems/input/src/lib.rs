@@ -104,7 +104,7 @@ const PROFILES: &[Profile] = &[
         shortcut: &["trackpad/click"],
         scroll: Some(("trackpad/x", "trackpad/y")),
     },
-    // Steam Frame（SteamVR の `frame_controller`）。OpenXR にプロファイルが無いので nyaw の名前。割り当ては、SteamVR が
+    // Steam Frame（SteamVR の `frame_controller`）。OpenXR にプロファイルが無いので独自の名前。割り当ては、SteamVR が
     // Touch の割り当てを Frame へ移すときと同じ（左の X → 十字キーの下、左の Y → 十字キーの上）。
     Profile {
         id: FRAME_PROFILE,
@@ -116,12 +116,12 @@ const PROFILES: &[Profile] = &[
     },
 ];
 
-/// Steam Frame のプロファイル（OpenXR に無いので nyaw の名前）。
+/// Steam Frame のプロファイル（OpenXR に無いので独自の名前）。
 pub const FRAME_PROFILE: &str = "valve/frame_controller";
 
 /// 骨格だけの手のプロファイル（OpenXR の XR_EXT_hand_interaction に揃える）。
 pub const HAND_PROFILE: &str = "ext/hand_interaction_ext";
-/// 骨格だけの手の、親指と小指のつまみの強さ（手のひらを顔に向けていなければ 0）。OpenXR に無いので nyaw の名前。
+/// 骨格だけの手の、親指と小指のつまみの強さ（手のひらを顔に向けていなければ 0）。OpenXR に無いので独自の名前。
 const LITTLE_PINCH_INPUT: &str = "virtual/little_pinch";
 /// 手のひらの向きによらない、親指と小指のつまみの強さ（[`HandMetrics::little`]。判定の確認用）。
 const LITTLE_RAW_INPUT: &str = "virtual/little_raw";

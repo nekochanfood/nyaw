@@ -1,4 +1,4 @@
-//! ホストのクリップボード（テキスト）。nyaw の中のコンポジタのクリップボードと結ぶ（`compositor.rs`）。
+//! ホストのクリップボード（テキスト）。内蔵コンポジタのクリップボードと結ぶ（`compositor.rs`）。
 //! X11 と、data-control のある Wayland（KDE Plasma、wlroots 系）で使える。data-control の無い Wayland（GNOME など）
 //! では、Xwayland の X11 のクリップボードを使う。
 
