@@ -28,6 +28,24 @@ pub(crate) fn anchor(prev: Anchor, eye: Vec3, hand: Vec3, point: Vec3, up: Vec3)
     }
 }
 
+/// 空間の長方形（面の法線 +Z が表）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Area {
+    /// 中心と向き。
+    pub pose: Pose,
+    /// 幅と高さ（m）。
+    pub size: Vec2,
+}
+
+impl Area {
+    /// 四隅（表から見て、左上、右上、右下、左下）。
+    pub fn corners(&self) -> [Vec3; 4] {
+        let (w, h) = (self.size.x / 2.0, self.size.y / 2.0);
+        [(-w, h), (w, h), (w, -h), (-w, -h)]
+            .map(|(x, y)| self.pose.transform_point(Vec3::new(x, y, 0.0)))
+    }
+}
+
 /// `from` から `to` へ経過 `dt` 秒分（[`SMOOTH`]）だけ補間する。十分近ければ `to` にスナップ。
 pub(crate) fn approach(from: Pose, to: Pose, dt: f32) -> Pose {
     if from.position.distance(to.position) < SNAP
@@ -57,7 +75,7 @@ pub(crate) fn face_margin(p: &Panel) -> f32 {
 }
 
 /// `at` に配置し表面（+Z）を `eye` に向け、上（+Y）を `up` に近づけた回転。`up` と視線が平行なら `None`。
-pub(crate) fn facing(at: Vec3, eye: Vec3, up: Vec3) -> Option<Quat> {
+pub fn facing(at: Vec3, eye: Vec3, up: Vec3) -> Option<Quat> {
     let z = (eye - at).try_normalize()?;
     let x = up.cross(z).try_normalize()?;
     Some(Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z)))

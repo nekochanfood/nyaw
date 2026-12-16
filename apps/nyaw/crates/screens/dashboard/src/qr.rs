@@ -103,7 +103,7 @@ impl Dashboard {
                     Some(scan) if d.qr.round == round && scan.guide.is_none() => {
                         scan.guide = Some(panel);
                         d.qr.view = Some((panel, view));
-                        cx.default_global::<PanelControl>().frame_gesture = true;
+                        cx.default_global::<ui::FrameGesture>().on = true;
                     }
                     // 開く前にやめていれば、すぐ閉じる。
                     _ => d.qr.closing.push(panel),
@@ -141,12 +141,15 @@ impl Dashboard {
             && let Some(guide) = scan.guide
         {
             self.qr.reading = Some(guide);
+            let center = cx.default_global::<ui::FrameGesture>().center;
+            let center = center.unwrap_or_default();
             commands(
                 guide,
                 [
                     PanelCommand::LazyFollow(Some(qr_follow())),
-                    PanelCommand::PlayAtFrame {
+                    PanelCommand::PlayAtPoint {
                         sound: Sound::Wav(SHUTTER_SOUND),
+                        position: center,
                         pitch: 1.0,
                         volume: 1.0,
                     },
@@ -207,7 +210,10 @@ impl Dashboard {
     /// `PanelControl` が変わり、この監視がまた呼ばれる）。
     fn sound_frame(&mut self, cx: &mut App) {
         let ctl = cx.global::<PanelControl>();
-        let (size, captured) = (ctl.framing, ctl.capture_pending || !ctl.captures.is_empty());
+        let captured = ctl.capture_pending || !ctl.captures.is_empty();
+        let frame = cx.default_global::<ui::FrameGesture>();
+        let size = frame.area.map(|a| a.size);
+        let center = frame.center.unwrap_or_default();
         let Some(scan) = &mut self.qr.scan else {
             return;
         };
@@ -221,8 +227,9 @@ impl Dashboard {
                 let t = size.map_or(0.0, |s| {
                     (s.length() - STRETCH_MIN) / (STRETCH_MAX - STRETCH_MIN)
                 });
-                Some(PanelCommand::PlayAtFrame {
+                Some(PanelCommand::PlayAtPoint {
                     sound: Sound::Wav(ui::TICK_SOUND),
+                    position: center,
                     // スライダーと同じく、真ん中が等速で、両端で半オクターブずつ。
                     pitch: (t.clamp(0.0, 1.0) - 0.5).exp2(),
                     volume: ui::TICK_VOLUME,
@@ -242,9 +249,8 @@ impl Dashboard {
     /// 読み取りを終える: 枠を出させず、残った写し取りを捨てる。ガイドのパネルを返す（閉じるかどうかは呼び出し側）。
     fn end_scan(&mut self, cx: &mut App) -> Option<PanelId> {
         // やめた後に届いた写し取り（ダッシュボードを開いたのと同じフレームに放した枠など）は読まずに捨てる。
-        let ctl = cx.default_global::<PanelControl>();
-        ctl.frame_gesture = false;
-        ctl.captures.clear();
+        cx.default_global::<ui::FrameGesture>().on = false;
+        cx.default_global::<PanelControl>().captures.clear();
         self.qr.scan.take().and_then(|scan| scan.guide)
     }
 

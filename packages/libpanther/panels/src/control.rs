@@ -69,11 +69,8 @@ pub struct PanelControl {
     /// `os_keyboard_wanted` が設定された後、フレームループが [`sync_settings`] でカーネルから転写する。
     pub os_keyboard: kernel::subsystems::os::keyboard::Settings,
     pub os_keyboard_wanted: bool,
-    /// 両手のグリップで枠を出す（QR コードリーダーが読んでいる間。画面が書く）と、放して写し取った結果（フレーム
-    /// ループが書き、QR コードリーダーが読んで空にする）、このランタイムで写し取れるか（フレームループが書く）。
-    pub frame_gesture: bool,
-    /// 今出している枠の大きさ（m。出していなければ `None`。フレームループが書き、音に使う）。
-    pub framing: Option<kernel::Vec2>,
+    /// 空間の長方形の写し取り（[`kernel::overlay::Snapshot`]）の途中か、写し取った結果（読む側が空にする）、このランタイムで
+    /// 写し取れるか。フレームループが書く。
     pub capture_pending: bool,
     pub captures: Vec<kernel::Capture>,
     pub capture_available: bool,
@@ -416,8 +413,6 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
         ctl.data_revision += u64::from(ctl.os_keyboard != os_keyboard);
         ctl.os_keyboard = os_keyboard;
     }
-    kernel.set_frame_gesture(ctl.frame_gesture);
-    ctl.framing = kernel.framing().map(|f| f.size);
     ctl.capture_pending = kernel.capture_pending();
     ctl.captures.extend(kernel.take_captures());
     let capture_available = kernel.capture_available();
@@ -431,6 +426,7 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
         cx.default_global::<PanelControl>().app_revision += 1;
     }
     kernel.set_style(shell(cx).style());
+    shell(cx).sync_gestures(kernel.gestures_mut(), cx);
     kernel.set_reduced_motion(shell(cx).reduced_motion(cx));
     changed || app_changed
 }

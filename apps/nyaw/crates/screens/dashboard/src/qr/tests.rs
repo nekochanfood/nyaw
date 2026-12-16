@@ -267,7 +267,7 @@ fn capture(cx: &mut VisualTestContext, capture: Capture) {
 }
 
 fn gesture(cx: &mut VisualTestContext) -> bool {
-    cx.update(|_, cx| cx.global::<PanelControl>().frame_gesture)
+    cx.update(|_, cx| cx.global::<ui::FrameGesture>().on)
 }
 
 /// 開いたパネルのビュー（フレームループの代わりに持ち続ける。持たないと、パネルの中身を変えられない）。
@@ -649,9 +649,22 @@ fn reopening_the_dashboard_while_decoding_drops_the_result(cx: &mut TestAppConte
     assert_eq!(cx.update(|_, cx| bar.read(cx).qr.result), None);
 }
 
+/// 枠の中心。
+const CENTER: kernel::vr::Vec3 = kernel::vr::Vec3::new(0.1, 1.2, -0.5);
+
 /// 枠の大きさを書き戻す（フレームループの代わり）。
 fn set_framing(cx: &mut VisualTestContext, size: Option<Vec2>) {
-    cx.update(|_, cx| cx.update_global::<PanelControl, _>(|c, _| c.framing = size));
+    let area = size.map(|size| kernel::overlay::Area {
+        pose: kernel::Pose::new(CENTER, Default::default()),
+        size,
+    });
+    cx.update(|_, cx| {
+        let frame = cx.default_global::<ui::FrameGesture>();
+        frame.area = area;
+        frame.center = area.map(|a| a.pose.position).or(frame.center);
+        // フレームループは、同じフレームで `PanelControl` も書く（画面はこちらを監視する）。
+        cx.default_global::<PanelControl>();
+    });
     cx.run_until_parked();
 }
 
@@ -670,7 +683,14 @@ fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
     set_framing(cx, Some(Vec2::new(0.12, 0.1)));
     assert!(take_commands(cx, 2).is_empty());
     let pitch = |commands: Vec<PanelCommand>| match commands.as_slice() {
-        [PanelCommand::PlayAtFrame { pitch, .. }] => *pitch,
+        [
+            PanelCommand::PlayAtPoint {
+                pitch, position, ..
+            },
+        ] => {
+            assert_eq!(*position, CENTER);
+            *pitch
+        }
         other => panic!("{other:?}"),
     };
     set_framing(cx, Some(Vec2::new(0.2, 0.2)));
@@ -680,10 +700,8 @@ fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
     assert!(high > low, "{low} {high}");
     // 放して写し取ると、両手の間からシャッター音を鳴らす。
     cx.update(|_, cx| {
-        cx.update_global::<PanelControl, _>(|c, _| {
-            c.framing = None;
-            c.capture_pending = true;
-        });
+        cx.default_global::<ui::FrameGesture>().area = None;
+        cx.default_global::<PanelControl>().capture_pending = true;
     });
     assert_eq!(
         take_commands(cx, 2),
@@ -691,8 +709,9 @@ fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
             PanelCommand::LazyFollow(Some(
                 LazyFollow::new(DISTANCE).at_height(HEIGHT).facing_head()
             )),
-            PanelCommand::PlayAtFrame {
+            PanelCommand::PlayAtPoint {
                 sound: Sound::Wav(SHUTTER_SOUND),
+                position: CENTER,
                 pitch: 1.0,
                 volume: 1.0
             }

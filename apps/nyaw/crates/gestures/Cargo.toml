@@ -1,0 +1,14 @@
+[package]
+name = "gestures"
+version.workspace = true
+edition.workspace = true
+license = "MPL-2.0"
+
+# nyaw ならではの、空間での操作。オーバーレイ層に差し込む（kernel::overlay::Gesture）。
+[dependencies]
+design.workspace = true
+kernel.workspace = true
+logger.workspace = true
+
+[dev-dependencies]
+kernel = { workspace = true, features = ["test-support"] }
