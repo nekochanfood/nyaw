@@ -30,6 +30,8 @@ pub(super) struct Duplication {
     output: Option<Output>,
     /// 出力が失効した時刻と、次に開き直しを試す時刻。
     lost: Option<(Instant, Instant)>,
+    /// 出力が失効してから、開き直した出力の画像をまだ返していない。
+    stale: bool,
 }
 
 struct Output {
@@ -85,6 +87,7 @@ impl Duplication {
                         monitor,
                         output: Some(output),
                         lost: None,
+                        stale: false,
                     });
                 }
                 Err(e)
@@ -128,18 +131,20 @@ impl Duplication {
         let mut frame = result?;
         if let Some(frame) = &mut frame {
             rotate(frame, unsafe { output.GetDesc() }.Rotation);
+            self.stale = false;
         }
         Ok(frame)
     }
 
-    /// 失効した出力を開き直せていない（最後に届いた画像が今の画面と違う可能性がある）。
+    /// 出力が失効してから、開き直した出力の画像をまだ返していない（最後に届いた画像が今の画面と違う可能性がある）。
     pub(super) fn lost(&self) -> bool {
-        self.output.is_none()
+        self.stale
     }
 
     /// 表示モードの変更や保護されたデスクトップへの切り替えで失効した出力を解放し、同じモニターを探し直す。
     fn lose(&mut self) -> Result<Option<Frame>, Error> {
         self.output = None;
+        self.stale = true;
         let now = Instant::now();
         self.lost = Some((now, now));
         self.reopen()

@@ -1083,10 +1083,13 @@ impl Session for Capture {
         if self.minimized() {
             return Ok(());
         }
-        // 出力を開き直している間は、古い画像の上で押した場所が今の画面のどこに当たるか分からないため、新しい押下を送らない。
-        // 押している途中の移動と離す操作は送り、押したままにしない。
-        if touch.phase == TouchPhase::Down && self.stale() {
-            return Ok(());
+        // 出力を開き直して新しい画像が届くまでは、古い画像の上の位置が今の画面のどこに当たるか分からない。
+        // 新しい押下と移動は送らず、押している途中なら離した場所に落とさないよう、移動せずにドラッグを取り消して離す。
+        if self.stale() {
+            return match touch.phase {
+                TouchPhase::Up | TouchPhase::Cancel => self.mouse.cancel_drag(touch.id),
+                _ => Ok(()),
+            };
         }
         if std::mem::take(&mut self.away) && self.source.kind == SourceKind::Window {
             raise(HWND(self.source.target as _));
