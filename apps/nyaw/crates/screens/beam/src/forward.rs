@@ -1,20 +1,21 @@
 //! ドラッグの表示。GPUI のドラッグ中は空のコンテナで、GPUI がプレビューをマウス位置（= 中心）に重ねて描く。配信の
-//! ドラッグを面の外へ運んでいる間（`ui::PanelControl::forwarding`）は、指先に選択部分の複製を出す。ゲームへ送るものを
+//! ドラッグを面の外へ運んでいる間（`ui::Dragged`）は、指先に選択部分の複製を出す。ゲームへ送るものを
 //! 持っていれば、パネルの中央に文字（項目なら絵）を白で出し、その後ろに黒いやわらかい影を敷く。文字は 1 行で、
 //! 収まらなければ省略する。下に「離して転送」のラベルを添える。表示は取得元の面の外でだけ出し、出入りはフェードする
-//! （フェードアウトの間は、カーネルが表示の幅を保つ）。
+//! （フェードアウトの間は、`gestures::GameDrag` が表示の幅を保つ）。
 
 use std::sync::Arc;
 use std::time::Instant;
 
 use design::animation::{Animation, Motion};
 use design::{Theme, font_size, radius, spacing};
+use gestures::{DropTarget, Forwarding};
 use gpui::{
     BoxShadow, Context, Div, RenderImage, SharedString, Window, div, hsla, img, point, prelude::*,
     px, rgba,
 };
 use kernel::desktop::Icon;
-use kernel::{DropTarget, Forwarding, Hand, PanelId};
+use kernel::{Hand, PanelId};
 
 use crate::DRAG_PX;
 
@@ -244,9 +245,7 @@ impl DragLayer {
 impl Render for DragLayer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // 取得元の面の中（取り消す場所）では出さない。
-        let wanted = cx
-            .try_global::<ui::PanelControl>()
-            .and_then(|c| c.forwarding.get(&self.hand))
+        let wanted = ui::Dragged::by(self.hand, cx)
             .filter(|f| f.target != DropTarget::Cancel)
             .cloned();
         let animated = design::drive::animated(cx);
@@ -264,7 +263,7 @@ impl Render for DragLayer {
             self.window_copy(&forwarding, self.vis, &theme)
         } else {
             // 拡張が足りず送れない環境でも、表示は変えない。離した後に、ダイアログで案内する（`ui::game_drop`）。
-            // カーネルが、ゲームを特定できなくても送るものとして扱うので、この表示になる。
+            // ゲームを特定できなくても送るものとして扱うので（`gestures::GameDrag::set_blocked`）、この表示になる。
             let label = i18n::t(cx, "mirroring.forward.send");
             self.game_card(&forwarding, self.vis, label)
         }

@@ -82,10 +82,6 @@ pub struct PanelControl {
     pub hold: HashMap<Hand, f32>,
     /// 長押しを待たずに押下する要素を指している手。入力の配送（[`dispatch_input`]）が書き、[`sync_press`] が読む。
     pub immediate: std::collections::HashSet<(PanelId, Hand)>,
-    /// 手ごとの、ゲームへドラッグしている文字（[`Kernel::forwarding`]）。ドラッグの表示のパネルが描画する。
-    pub forwarding: HashMap<Hand, kernel::Forwarding>,
-    /// 運んだ中身をゲームへ送った配信パネル。フレームループが [`sync_panel`] で書き込み、[`Shell::game_dropped`] へ渡して空にする。
-    pub game_drops: Vec<PanelId>,
     /// 手ごとのツールチップ文字列（ポイント先の要素が [`requests::tooltip::Tooltips`] に設定した内容）と、
     /// カーソルに対する表示位置（上下）。フレームループが [`sync_tooltips`] で書き込み、ツールチップパネルが描画する。
     pub tooltip: HashMap<Hand, gpui::SharedString>,
@@ -273,13 +269,6 @@ pub fn settings(cx: &App) -> Settings {
 pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut App) -> bool {
     sync_settings(kernel, cx);
     sync_docking(kernel, cx);
-    // 拡張が動いているかの確認は、配信の中身を運んでいる間だけ行う（確認は別スレッドで、D-Bus を待つ）。
-    let forwarding = kernel.forward_active();
-    let blocked = forwarding && shell(cx).game_blocked(cx);
-    kernel.set_game_blocked(blocked);
-    // 初めての確認が終わるまでは、離した操作を保持する（確認を始めるのは `game_blocked` なので、その後に問う）。
-    let checking = forwarding && shell(cx).game_checking(cx);
-    kernel.set_game_checking(checking);
     let ctl = cx.default_global::<PanelControl>();
     ctl.hands = kernel.hands().to_vec();
     ctl.hmd = kernel.hmd();
@@ -293,30 +282,7 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     ctl.media = media;
     ctl.notifications = notifications;
     ctl.fov = kernel.fov();
-    ctl.game_drops.extend(kernel.take_game_drops());
     let seen = (ctl.settings, ctl.app_revision, ctl.data_revision);
-    // ドラッグの表示のパネルは、手の文字が変わったら描き直す。
-    let mut carried = false;
-    if let Some((hand, kernel::Pointer::Drag)) = kernel.panel(panel).pointer {
-        let now = kernel.forwarding(hand);
-        // 絵の画素全体を毎回比べない（同じ Arc なら同じ内容として扱う）。
-        carried = match (ctl.forwarding.get(&hand), &now) {
-            (Some(a), Some(b)) => {
-                !(a.target == b.target
-                    && a.text == b.text
-                    && match (&a.image, &b.image) {
-                        (None, None) => true,
-                        (Some(x), Some(y)) => std::sync::Arc::ptr_eq(x, y) || x == y,
-                        _ => false,
-                    })
-            }
-            (a, b) => a.is_some() != b.is_some(),
-        };
-        match now {
-            Some(forwarding) => ctl.forwarding.insert(hand, forwarding),
-            None => ctl.forwarding.remove(&hand),
-        };
-    }
     let shell = shell(cx);
     // レーザーなどの表示専用のパネルは暗くしない。
     let dim = shell.dims(panel, cx) && kernel.panel(panel).pointer.is_none();
@@ -343,11 +309,11 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
         lifted: p.lifted(),
     };
     let status = kernel.status(panel);
-    if ctl.status == status && ctl.seen == seen && !carried {
+    if ctl.status == status && ctl.seen == seen {
         return false;
     }
     let before = std::mem::replace(&mut ctl.status, status);
-    let shared = ctl.seen != seen || carried || shared_change(&before, &ctl.status);
+    let shared = ctl.seen != seen || shared_change(&before, &ctl.status);
     ctl.seen = seen;
     let after = ctl.status.clone();
     shell.panel_changed(panel, &before, &after, cx);
@@ -426,6 +392,7 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     }
     kernel.set_style(shell(cx).style());
     shell(cx).sync_gestures(kernel.gestures_mut(), cx);
+    shell(cx).sync_stream_gestures(kernel.stream_gestures_mut(), cx);
     kernel.set_reduced_motion(shell(cx).reduced_motion(cx));
     changed || app_changed
 }

@@ -1,5 +1,6 @@
 //! nyaw の [`Shell`]: フレームループに、nyaw の書体、テーマと言語、ナビゲーションバー、効果音、仮想キーボード、案内を差し込む。
 
+use kernel::StreamGestures;
 use kernel::overlay::{Area, Gestures, Style};
 use preferences::ThemeMode;
 
@@ -37,6 +38,28 @@ impl DockHints {
     pub fn of(ghost: PanelId, cx: &App) -> Option<gestures::DockHint> {
         let hints = &cx.try_global::<Self>()?.0;
         hints.iter().find(|h| h.0 == ghost).map(|h| h.1)
+    }
+}
+
+/// 配信から運んでいるもの（[`gestures::GameDrag`]）。フレームループが、変わったときだけ書く。
+#[derive(Default)]
+pub struct Dragged {
+    /// 左手と右手が運んでいるもの。
+    carried: [Option<gestures::Forwarding>; 2],
+    /// 中身をゲームへ送った配信パネル。案内を出すか決めるまで残す。
+    drops: Vec<PanelId>,
+}
+
+impl gpui::Global for Dragged {}
+
+impl Dragged {
+    /// `hand` が指先で運んでいるもの。
+    pub fn by(hand: Hand, cx: &App) -> Option<&gestures::Forwarding> {
+        let [left, right] = &cx.try_global::<Self>()?.carried;
+        match hand {
+            Hand::Left => left.as_ref(),
+            Hand::Right => right.as_ref(),
+        }
     }
 }
 
@@ -103,6 +126,23 @@ impl Shell for Nyaw {
             for &(ghost, _) in before.iter().chain(hints) {
                 redraw(ghost, cx);
             }
+        }
+    }
+
+    fn sync_stream_gestures(&self, gestures: &mut StreamGestures, cx: &mut App) {
+        let drag = gestures.get::<gestures::GameDrag>();
+        // 拡張が動いているかの確認は、配信の中身を運んでいる間だけ行う（確認は別スレッドで、D-Bus を待つ）。
+        drag.set_blocked(drag.active() && agent::missing(cx).is_some());
+        // 初めての確認が終わるまでは、離した操作を保持する（確認を始めるのは `missing` なので、その後に問う）。
+        drag.set_checking(drag.active() && agent::checking(cx));
+        let carried = [Hand::Left, Hand::Right].map(|hand| drag.carried(hand));
+        let drops = drag.take_drops();
+        // 変わったときだけ書く（書くたびに、表示が描き直す）。
+        let before = cx.try_global::<Dragged>();
+        if !drops.is_empty() || before.map_or(&[None, None], |d| &d.carried) != &carried {
+            let dragged = cx.default_global::<Dragged>();
+            dragged.carried = carried;
+            dragged.drops.extend(drops);
         }
     }
 
@@ -187,16 +227,17 @@ impl Shell for Nyaw {
         }
     }
 
-    fn game_blocked(&self, cx: &mut App) -> bool {
-        agent::missing(cx).is_some()
-    }
-
-    fn game_checking(&self, cx: &mut App) -> bool {
-        agent::checking(cx)
-    }
-
-    fn game_dropped(&self, source: PanelId, window: &Window, cx: &mut App) {
-        game_drop::dropped(source, window, cx);
+    fn after_sync(&self, _: PanelId, window: &mut Window, cx: &mut App) {
+        // 読むだけなら、書き換えとして知らせない。
+        if cx
+            .try_global::<Dragged>()
+            .is_none_or(|d| d.drops.is_empty())
+        {
+            return;
+        }
+        for source in std::mem::take(&mut cx.global_mut::<Dragged>().drops) {
+            game_drop::dropped(source, window, cx);
+        }
     }
 
     fn after_input(&self, panel: PanelId, window: &mut Window, cx: &mut App) {

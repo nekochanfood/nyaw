@@ -42,7 +42,7 @@ Windows 環境では Windows Graphics Capture (WGC) および Synthetic Pointer 
 
 ## 配信で選択した内容のドラッグ
 
-配信を押したまま面の外へ運ぶ操作（[`../../kernel/AGENT.md`](../../kernel/AGENT.md)）のために、選択の読み取り、別の取得元への操作、ゲームへの入力とドロップを持つ。読み取りと入力は `text.rs` の `TextHost` が別スレッドで行う（実装は `windows/text.rs` と `linux/text.rs`）。
+配信を押したまま面の外へ運ぶ操作（アプリが [`StreamGesture`](../../kernel/AGENT.md) として差し込む）のために、選択の読み取り、別の取得元への操作、ゲームへの入力とドロップを持つ。読み取りと入力は `text.rs` の `TextHost` が別スレッドで行う（実装は `windows/text.rs` と `linux/text.rs`）。
 
 - **読む時点（Windows）**: `Stream::selection` は押した直後に呼ぶ。アプリはドラッグを始めると UI Automation の問い合わせに応答しないことがあり、実機のテスト（RichEdit）ではドラッグを終えるまで返らなかった。
 - **選択の読み取り（Windows）**: 入力フォーカスのある要素（か親）の TextPattern から、選択した文字と矩形を読む。押した点が矩形の外なら、その選択は返さない。文字が無ければ、押した点の項目（一覧の行、画像、リンク）を使う。見た目は矩形の範囲を画面から写し取る（640×360 画素まで）。ブラウザー（Chromium は 1 回、Firefox は数回かかる）は、問い合わせた後で要素と値を作るので、見つからなければ 150ms ごとに最大 4 回読み直す。

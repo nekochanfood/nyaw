@@ -11,7 +11,9 @@ pub mod config;
 mod desktop_panels;
 mod os_keyboard;
 pub use audio_panels::AudioStatus;
-pub use desktop_panels::{DesktopStats, DropTarget, Forwarding};
+pub use desktop_panels::{
+    DesktopStats, StreamGesture, StreamGestures, StreamInput, Streams, touch,
+};
 pub use subsystems::{self, Subsystems};
 pub use subsystems::{apps, audio, desktop, rendering, vr, wm};
 
@@ -336,13 +338,8 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     /// パネルごとの LOD（[`Self::panel_lod`]）。tick ごとに前の値から決める。
     lods: Vec<u8>,
     desktop_panels: std::collections::HashMap<PanelId, desktop_panels::DesktopPanel>,
-    /// 文字のドラッグの表示を出している手の、表示の幅（m）と、表示をやめた時刻（`desktop_panels::forward`）。やめた後も、
-    /// フェードアウトのあいだは幅を保つ。
-    forward_shown: [desktop_panels::CarryHold; 2],
-    /// 送り先のゲームを特定できない（[`Kernel::set_game_blocked`]）。
-    game_blocked: bool,
-    /// 送り先のゲームを特定できるかを確認している（[`Kernel::set_game_checking`]）。
-    game_checking: bool,
+    /// 配信に差し込まれた操作。
+    stream_gestures: StreamGestures,
     /// 音声を再生・設定したパネルのスピーカー。
     speakers: std::collections::HashMap<PanelId, audio_panels::SpeakerConfig>,
     /// パネルごとの、次に使う点の音のスピーカー（[`PanelCommand::PlayAt`]）。
@@ -564,9 +561,7 @@ impl<B: VrBackend> Kernel<B> {
             frame: 0,
             lods: Vec::new(),
             desktop_panels: Default::default(),
-            forward_shown: [None; 2],
-            game_blocked: false,
-            game_checking: false,
+            stream_gestures: StreamGestures::default(),
             speakers: Default::default(),
             point_slots: Default::default(),
             close_sounds: Default::default(),
