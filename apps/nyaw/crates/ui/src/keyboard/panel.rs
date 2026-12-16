@@ -1,6 +1,6 @@
 //! 召喚したキーボードのパネル（地にキーと閉じるボタンを載せる）と、その大きさ・置き方。設定の見本（[`preview`]）も
 //! 同じ地に描く。
-use super::{InputRouting, KeyboardView, keyboard_kind, view::KEY_UNIT};
+use super::{InputRouting, KeyboardMode, KeyboardView, keyboard_kind, view::KEY_UNIT};
 use gpui::{App, AppContext, Context, Window, prelude::*};
 use kernel::{PanelCommand, PanelId, Vec2, subsystems::keyboard::KeyboardType};
 
@@ -103,10 +103,11 @@ pub(super) struct KeyboardPanel {
 }
 
 impl KeyboardPanel {
-    /// パネル `panel` に、`target` へ打つキーボードを、種類 `kind`・幅 `width`（1u）・設定のサイズ `scale` で載せる。
+    /// パネル `panel` に、`target` へ打つ（相手の種類は `mode`）キーボードを、種類 `kind`・幅 `width`（1u）・設定のサイズ `scale` で載せる。
     pub(super) fn new(
         panel: PanelId,
         target: PanelId,
+        mode: KeyboardMode,
         kind: KeyboardType,
         width: f32,
         scale: f32,
@@ -121,6 +122,9 @@ impl KeyboardPanel {
                 let mut keyboard = KeyboardView::new(panel, cx);
                 keyboard.target = target;
                 keyboard.show_settings = false;
+                if mode == KeyboardMode::Transient {
+                    keyboard.use_own_layouts(cx);
+                }
                 keyboard
             }),
         }

@@ -18,6 +18,8 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 
 `sync` が `true` を返したとき（初回の読み込み、または値の変化）、`ui::sync_settings` はテーマと言語の GPUI グローバルを更新する。
 
+キーボードの一覧（`Keyboards`）は長さが決まらず、`Preferences` と `Preference` を `Copy` のまま保てないため、`State` が別に持つ。画面は `keyboards` で読み、`edit_keyboards` で変える。変更はすぐに反映し、保存と再描画は次の `sync` が行う。
+
 型が合わないテーブルは、警告を記録したうえで、そのテーブルだけを既定値にする。ほかのテーブルとカーネルの設定は、ファイルの値のまま読み込む。
 
 `i18n.language` が未設定で、設定ファイルを使う起動の場合は、OS の表示言語（`os::ui_language`）を採用し、未対応の言語では翻訳の元の言語（`"en"`）とする。この値は、利用者が言語を選ぶまで書き戻さない。
@@ -34,6 +36,8 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[keyboard]` | `enter_stretch` | 浮動小数点数 (`0.0`〜`1.0`)<br>`Preference::EnterStretch` | `0.0` | 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。0.25 刻み）。右端に並ぶキー（Backspace・右 Shift・右 Ctrl）も同じだけ伸び、その右のキーはずれる。長方形の Enter（ANSI）では効かない。 |
 | `[keyboard]` | `key_sound` | 真偽値<br>`Preference::KeySound` | `true` | キー押下時の打鍵音の有効化。 |
 | `[keyboard]` | `key_sound_volume` | 浮動小数点数 (`0.0`〜`1.0`)<br>`Preference::KeySoundVolume` | `1.0` | 打鍵音の音量（0.1 刻み）。 |
+| `[keyboard]` | `list` | `{ language, form, … }` の配列<br>`edit_keyboards` | 未設定 (空) | nyaw の入力欄に出すキーボードの一覧。1 項目は言語（`ja`、`zh-Hans`）と種類（`form`）の組で、`form = "xkb"` は配列（`layout` / `variant`）を持つ。未設定なら、初めて使うときに OS の配列と画面の言語から作る。読み取れない項目（新しい版の種類など）は使わず、書き戻すときに残す。 |
+| `[keyboard]` | `selected` | 整数<br>`edit_keyboards` | `0` | 選んでいるキーボードの、`list` の中の位置。 |
 | `[ui]` | `tooltips` | 真偽値<br>`Preference::Tooltips` | `true` | UI 要素に対するツールチップ表示の有効化。 |
 | `[ui]` | `tap_sound` | 真偽値<br>`Preference::TapSound` | `true` | ボタン押下時の効果音の有効化。 |
 | `[ui]` | `hover_sound` | 真偽値<br>`Preference::HoverSound` | `true` | ボタンにホバーした際の効果音の有効化。 |
@@ -69,6 +73,8 @@ Tables;           // このクレートが読むテーブルの定義
 State;            // 現在の値と反映待ちの変更（GPUI のグローバル）
 get(cx);          // 現在の値の取得
 set(change, cx);  // 変更のキューイング
+keyboards(cx);    // キーボードの一覧の取得
+edit_keyboards(cx, edit); // キーボードの一覧の変更
 sync(app, store, cx); // 読み込み、反映、保存の依頼（ui::sync_settings が呼ぶ）
 ```
 

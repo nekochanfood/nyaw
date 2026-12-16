@@ -1,5 +1,5 @@
 use super::{
-    InputRouting, KeyboardInput,
+    InputRouting, KeyboardInput, catalog,
     keycap::{Swaps, key_legend},
     send_key,
     sound::{jittered_pitch, key_sound},
@@ -24,7 +24,7 @@ pub(super) const KEY_UNIT: f32 = 64.;
 
 /// 配列を構築するデータベース（アプリ全体で共有する [`keyboard::shared`]）。単体テストでは、利用者の設定ディレクトリに
 /// 書き込まないよう、同梱のデータを直接読む。
-fn database() -> &'static Result<Database, String> {
+pub(super) fn database() -> &'static Result<Database, String> {
     #[cfg(not(test))]
     {
         keyboard::shared()
@@ -80,6 +80,21 @@ impl KeyAppearance {
     }
 }
 
+/// キーボードの配列の決め方。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LayoutSource {
+    /// OS の配列に従う（OS キーボード）。
+    System,
+    /// nyaw のキーボードの一覧（[`super::keyboards`]）で選んでいるものにする（nyaw の入力欄）。左の Super の所が地球儀のキーに
+    /// なり、一覧を出す。
+    Own,
+    /// 選んだ配列のまま変えない。
+    Fixed,
+}
+
+/// nyaw のキーボードで、地球儀のキーにするキー（左の Super）。
+const GLOBE_KEY: &str = "LWIN";
+
 /// 任意の画面に配置可能なキーボード。配列は共有データベースからバックグラウンドスレッドで構築し、入力先の決定は UI に委ねる。
 pub struct KeyboardView {
     /// このキーボードが配置されているパネル（キー音の再生先）。
@@ -97,13 +112,15 @@ pub struct KeyboardView {
     pub kind: KeyboardType,
     /// 最後に参照した全体設定の種類（変更時のみ [`Self::kind`] に反映する）。
     seen_kind: KeyboardType,
-    pub automatic: bool,
+    pub source: LayoutSource,
     pub loading: bool,
     pub error: Option<String>,
     settings: Settings,
     requested: Layout,
     generation: u64,
     picker: bool,
+    /// 地球儀のキーで出す、nyaw のキーボードの一覧を開いている。
+    list_open: bool,
     repeating: Option<(u16, KeyboardInput, u64, Option<usize>)>,
     repeat_id: u64,
     /// キーごとの刻印の字の入れ替えの動き（キー名ごと）。
@@ -190,13 +207,14 @@ impl KeyboardView {
             layouts: Vec::new(),
             kind,
             seen_kind: kind,
-            automatic: true,
+            source: LayoutSource::System,
             loading: true,
             error: None,
             settings: Settings::default(),
             requested: Layout::default(),
             generation: 0,
             picker: false,
+            list_open: false,
             repeating: None,
             repeat_id: 0,
             swaps: HashMap::new(),
@@ -224,7 +242,7 @@ impl KeyboardView {
         Self {
             preview: true,
             show_settings: false,
-            automatic: false,
+            source: LayoutSource::Fixed,
             loading: false,
             requested: keyboard.layout.clone(),
             keyboard: Some(keyboard),
@@ -244,14 +262,25 @@ impl KeyboardView {
         self.loading = true;
         self.error = None;
         let generation = self.generation;
+        let own = self.source == LayoutSource::Own;
         cx.spawn(async move |this, cx| {
             let result = cx
                 .background_executor()
                 .spawn(async move {
-                    database()
-                        .as_ref()
-                        .map_err(Clone::clone)
-                        .and_then(|db| db.keyboard(&layout))
+                    let db = database().as_ref().map_err(Clone::clone)?;
+                    db.keyboard(&layout).or_else(|error| {
+                        if !own {
+                            return Err(error);
+                        }
+                        // 一覧の項目が使えなくても、地球儀のキーでほかの項目を選べるように、US 配列を出す。
+                        logger::warn!(
+                            "cannot load the keyboard, showing US instead",
+                            layout = layout.name,
+                            variant = layout.variant,
+                            error = error,
+                        );
+                        db.keyboard(&Layout::new("us", ""))
+                    })
                 })
                 .await;
             let _ = this.update(cx, |this, cx| this.loaded(generation, result, cx));
@@ -277,11 +306,13 @@ impl KeyboardView {
         }
         match result {
             Ok(mut keyboard) => {
-                if self.automatic {
+                if self.source == LayoutSource::System {
                     keyboard.sync_locks(self.settings.caps_lock, self.settings.num_lock);
                 }
                 // 前の配列の刻印から動き出さない（押すと新しい配列の字が出るので、その字をすぐに見せる）。
                 self.swaps.clear();
+                // 長押ししているキーが、前の配列の字を打ち続けないようにする。
+                self.let_go();
                 self.keyboard = Some(keyboard);
             }
             Err(error) => self.error = Some(error),
@@ -289,13 +320,45 @@ impl KeyboardView {
         crate::notify(self.panel, cx);
     }
 
+    /// nyaw のキーボードの一覧で選んでいる配列にする（[`LayoutSource::Own`]）。
+    pub(super) fn use_own_layouts(&mut self, cx: &mut Context<Self>) {
+        self.source = LayoutSource::Own;
+        self.follow_own(cx);
+    }
+
+    /// 一覧で選んでいる配列が変わっていたら、それを読み込む（変わっていれば `true`）。
+    fn follow_own(&mut self, cx: &mut Context<Self>) -> bool {
+        let keyboards = catalog::keyboards(cx);
+        let Some(layout) = keyboards.current().map(catalog::layout) else {
+            return false;
+        };
+        let changed =
+            (&layout.name, &layout.variant) != (&self.requested.name, &self.requested.variant);
+        if changed {
+            self.select_layout(layout, cx);
+        }
+        changed
+    }
+
+    /// キー `code` が地球儀のキーか。
+    fn is_globe(&self, code: u16) -> bool {
+        self.source == LayoutSource::Own
+            && self
+                .keyboard
+                .as_ref()
+                .is_some_and(|k| k.code(GLOBE_KEY) == Some(code))
+    }
+
     pub fn poll(&mut self, cx: &mut Context<Self>) -> bool {
+        if self.source == LayoutSource::Own {
+            return self.follow_own(cx);
+        }
         let settings = system_keyboard(cx);
         if self.settings == settings {
             return false;
         }
         self.settings = settings;
-        if self.automatic {
+        if self.source == LayoutSource::System {
             self.follow_system(cx);
             if let Some(keyboard) = &mut self.keyboard {
                 keyboard.sync_locks(self.settings.caps_lock, self.settings.num_lock);
@@ -344,12 +407,12 @@ impl KeyboardView {
 
     /// 配列が読み込み済みでキー入力を受け付け可能。プレビューは送出先がないため、OS 配列が未取得でも押下可能。
     fn ready(&self) -> bool {
-        let unmatched = self.automatic && self.settings.layout.is_none();
+        let unmatched = self.source == LayoutSource::System && self.settings.layout.is_none();
         !self.loading && self.error.is_none() && (self.preview || !unmatched)
     }
 
     pub fn press(&mut self, code: u16, cx: &mut App) -> Option<KeyboardInput> {
-        if !self.ready() {
+        if !self.ready() || self.is_globe(code) {
             return None;
         }
         if let Some(keyboard) = &mut self.keyboard
@@ -414,7 +477,12 @@ impl KeyboardView {
         at: kernel::Vec2,
         cx: &mut Context<Self>,
     ) {
-        let toggle = self.keyboard.as_ref().is_some_and(|k| k.is_toggle(code));
+        let globe = self.is_globe(code);
+        if globe {
+            self.list_open = !self.list_open;
+        }
+        // 地球儀のキーも、文字を打たずに状態だけを変える。
+        let toggle = globe || self.keyboard.as_ref().is_some_and(|k| k.is_toggle(code));
         let ready = self.ready();
         let input = self.press(code, cx);
         // Ctrl・Shift 等のトグルキーは文字を生成しない（状態変更のみ）が、押下フィードバックとして音を再生する。
@@ -498,14 +566,19 @@ impl KeyboardView {
             }
             // 押していたキーが新しい種類にないと解放が届かない（そのキーのセルが消える）ため、手ごとの押下と
             // キーリピートもここで解く。
-            for pointer in &mut self.pointers {
-                pointer.press = None;
-            }
-            self.repeating = None;
+            self.let_go();
             // 種類を変えると押している状態を解くので、前の種類の刻印から動き出さない（大きさの同じキーでも、解いた後の
             // 字をすぐに見せる）。
             self.swaps.clear();
         }
+    }
+
+    /// 手ごとの押下とキーリピートを解く。
+    fn let_go(&mut self) {
+        for pointer in &mut self.pointers {
+            pointer.press = None;
+        }
+        self.repeating = None;
     }
 
     /// 設定の操作の列: OS の配列に従う、配列を選ぶ、種類、押している状態を解く。
@@ -528,10 +601,12 @@ impl KeyboardView {
                     i18n::t(cx, "keyboard.follow"),
                     Variant::Default,
                 )
-                .selected(self.automatic)
+                .selected(self.source == LayoutSource::System)
                 .on_click(cx.listener(|this, _, _, cx| {
-                    this.automatic = !this.automatic;
-                    if this.automatic {
+                    if this.source == LayoutSource::System {
+                        this.source = LayoutSource::Fixed;
+                    } else {
+                        this.source = LayoutSource::System;
                         this.follow_system(cx);
                     }
                     cx.notify();
@@ -595,7 +670,7 @@ impl KeyboardView {
                             components::button(&theme, id, label, Variant::Default)
                                 .w_full()
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    this.automatic = false;
+                                    this.source = LayoutSource::Fixed;
                                     this.picker = false;
                                     this.select_layout(layout.clone(), cx);
                                     cx.notify();
@@ -607,6 +682,77 @@ impl KeyboardView {
         )
         .h(px(248.))
         .w_full()
+    }
+
+    /// 地球儀のキーの上に浮かべる、nyaw のキーボードの一覧。選ぶとそのキーボードに切り替えて閉じる。
+    fn own_list(
+        &self,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::Div> {
+        if self.source != LayoutSource::Own {
+            return None;
+        }
+        let looks = self.looks(cx);
+        let keys = self.keyboard.as_ref()?.keycaps(looks.kind, looks.stretch);
+        let globe = keys.iter().find(|key| key.name == GLOBE_KEY)?;
+        let (left, top, width, height) = key_rect(globe, looks.unit, looks.gap_and_radius().0);
+        let keyboards = catalog::keyboards(cx);
+        let items: Vec<_> = keyboards
+            .list()
+            .iter()
+            .enumerate()
+            .map(|(i, keyboard)| {
+                let form = div()
+                    .flex_none()
+                    .text_size(px(font_size::SM))
+                    .text_color(rgba(theme.neutral_text_low))
+                    .child(catalog::form_name(keyboard));
+                // 選んでいるキーボードの印。ほかの行も、言語の名前の位置を揃える。
+                let selected = i == keyboards.selected();
+                let check = div()
+                    .w(px(font_size::MD))
+                    .children(selected.then(|| design::icon(&design::icons::CHECK)))
+                    .text_size(px(font_size::MD));
+                components::menu_item_with(
+                    theme,
+                    format!("keyboard-list-{i}"),
+                    check,
+                    catalog::language_name(&keyboard.language),
+                )
+                .child(form)
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    catalog::edit_keyboards(cx, |k| k.select(i));
+                    this.list_open = false;
+                    this.follow_own(cx);
+                    cx.notify();
+                }))
+            })
+            .collect();
+        let dismiss = cx.listener(|this, _, _, cx| {
+            this.list_open = false;
+            cx.notify();
+        });
+        let list = components::dropdown_popover(
+            theme,
+            window,
+            cx,
+            "keyboard-list",
+            self.list_open,
+            true,
+            items,
+            dismiss,
+        );
+        Some(
+            div()
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(width))
+                .h(px(height))
+                .child(list),
+        )
     }
 
     /// キーを並べた面（横にはみ出せばスクロールする）。配列を読み込む前は無い。
@@ -762,8 +908,11 @@ impl KeyboardView {
             .iter()
             .map(|key| {
                 let (left, top, width, height) = key_rect(key, unit, gap);
-                let legend =
-                    key_legend(keyboard, key, width, height, k, &theme, window, &mut motion);
+                let legend = if self.is_globe(key.code) {
+                    globe_legend(&theme, k)
+                } else {
+                    key_legend(keyboard, key, width, height, k, &theme, window, &mut motion)
+                };
                 // キーの中に置いていたときと同じ字の既定（`shaped_button` の地）で描く。
                 div()
                     .absolute()
@@ -954,7 +1103,8 @@ impl Render for KeyFill {
         let selected = view
             .keyboard
             .as_ref()
-            .is_some_and(|k| k.is_on(code) || k.latch(code) != Latch::Off);
+            .is_some_and(|k| k.is_on(code) || k.latch(code) != Latch::Off)
+            || (view.list_open && view.is_globe(code));
         self.drawn = (hovered, pressed);
         let theme = self.spec.theme;
         components::shaped_button(
@@ -969,6 +1119,22 @@ impl Render for KeyFill {
         .size_full()
         .into_any_element()
     }
+}
+
+/// 地球儀のキーの刻印。ほかのアイコンの刻印と同じ濃さで、キーの中央に描く（縮尺 `k`）。
+fn globe_legend(theme: &Theme, k: f32) -> gpui::AnyElement {
+    div()
+        .debug_selector(|| "legend-globe".into())
+        .size_full()
+        .flex()
+        .items_center()
+        .justify_center()
+        .child(
+            design::icon(&design::icons::GLOBE)
+                .size(px(font_size::LG * k))
+                .color(rgba(theme.neutral_text_low)),
+        )
+        .into_any_element()
 }
 
 /// [`hover_tracker`] を描く子のビュー。
@@ -1095,7 +1261,7 @@ fn hover_tracker(view: gpui::WeakEntity<KeyboardView>) -> gpui::AnyElement {
 }
 
 impl Render for KeyboardView {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.follow_kind(cx);
         let theme = Theme::current(cx);
         let mut root = div().flex().flex_col().gap(px(spacing::SM));
@@ -1140,11 +1306,15 @@ impl Render for KeyboardView {
                     .child(error),
             );
         }
-        if self.show_settings && self.automatic && self.settings.layout.is_none() {
+        if self.show_settings
+            && self.source == LayoutSource::System
+            && self.settings.layout.is_none()
+        {
             root = root.child(div().child(i18n::t(cx, "keyboard.unmatched")));
         }
         if let Some(keys) = self.keys(&theme, cx) {
-            root = root.child(keys);
+            let list = self.own_list(&theme, window, cx);
+            root = root.child(div().relative().child(keys).children(list));
         }
         root.text_color(rgba(theme.neutral_text))
             .when(self.show_settings, |root| {
@@ -1183,13 +1353,14 @@ mod tests {
             layouts: db.layouts.clone(),
             kind,
             seen_kind: KeyboardType::default(),
-            automatic: false,
+            source: LayoutSource::Fixed,
             loading: false,
             error: None,
             settings: Settings::default(),
             requested: layout,
             generation: 0,
             picker: false,
+            list_open: false,
             repeating: None,
             repeat_id: 0,
             swaps: HashMap::new(),
@@ -1376,7 +1547,7 @@ mod tests {
             unit,
             show_settings: false,
             // OS 配列が未取得でも押下可能。
-            automatic: true,
+            source: LayoutSource::System,
             ..ready(&db, "jp", KeyboardType::Full)
         });
         let sent = Rc::new(Cell::new(0));
@@ -2496,6 +2667,15 @@ mod tests {
         cx.executor().advance_clock(Duration::from_millis(100));
         cx.run_until_parked();
         assert_eq!(sent.get(), 3, "the new hold should repeat");
+        // 長押しのまま配列が替わると、前の配列の字を打ち続けない。
+        view.update(cx, |view, cx| {
+            view.loading = true;
+            let dvorak = db.keyboard(&Layout::new("us", "dvorak"));
+            view.loaded(view.generation, dvorak, cx);
+        });
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+        assert_eq!(sent.get(), 3, "switching the layout ends the hold");
         cx.simulate_mouse_up(
             at + gpui::point(px(100.), px(0.)),
             gpui::MouseButton::Left,

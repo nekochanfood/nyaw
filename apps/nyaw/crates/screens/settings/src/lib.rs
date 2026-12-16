@@ -1,6 +1,6 @@
 //! Layer 5 画面: 設定画面。GNOME 設定風のツートーン構成で、左サイドバー（背景色 `sidebar`）にカテゴリ一覧、
 //! 右側（背景色 `background`）に選択カテゴリの設定を表示する。内容はカテゴリ・詳細画面ごとにファイル分割する
-//! （[`general`] / [`appearance`] / [`input`] / [`display`] / [`pointer`] / [`keyboard`] / [`update`] / [`plugins`] / [`about`]）。
+//! （[`general`] / [`appearance`] / [`input`] / [`display`] / [`pointer`] / [`keyboard`] / [`keyboards`] / [`update`] / [`plugins`] / [`about`]）。
 //! 本ファイルは画面の骨格（サイドバー・ナビゲーションスタック・遷移アニメーション）と共通部品（選択行・詳細画面遷移行）のみを持つ。
 
 use design::components::{self, Variant};
@@ -20,6 +20,7 @@ mod display;
 mod general;
 mod input;
 mod keyboard;
+pub mod keyboards;
 mod plugins;
 mod pointer;
 mod update;
@@ -106,6 +107,12 @@ pub enum Page {
     Pointer,
     /// 入力 → キーボード。
     Keyboard,
+    /// 入力 → キーボードの一覧。
+    Keyboards,
+    /// キーボードの一覧 → 足すキーボードの言語。
+    AddKeyboard,
+    /// 足すキーボードの言語 → その言語のキーボード。
+    AddKeyboardForm,
     /// 一般 → アップデート。
     Update,
     /// 一般 → GNOME 拡張（GNOME の Wayland のセッションだけ）。
@@ -136,6 +143,17 @@ impl Page {
                 "settings-keyboard",
                 &design::icons::KEYBOARD,
                 "settings.category.keyboard",
+            ),
+            Self::Keyboards => (
+                "settings-keyboards",
+                &design::icons::GLOBE,
+                "settings.category.keyboards",
+            ),
+            // 追加の 2 画面は一覧から開く。種類の画面の見出しは、選んだ言語の名前にする（[`Settings::page_of`]）。
+            Self::AddKeyboard | Self::AddKeyboardForm => (
+                "keyboard-add",
+                &design::icons::PLUS,
+                "settings.keyboards.add",
             ),
             Self::Update => (
                 "settings-update",
@@ -197,6 +215,10 @@ pub struct Settings {
     pub open: Option<&'static str>,
     /// 操作のメニュー（「…」）を開いているプラグインの ID（プラグインの詳細画面）。
     pub plugin_menu: Option<String>,
+    /// 操作のメニュー（「…」）を開いている、キーボードの一覧の行。
+    pub keyboard_menu: Option<usize>,
+    /// キーボードを足す画面の状態。
+    pub adding: keyboards::Adding,
     /// スクロールハンドル（スクロールバー用）: カテゴリ本体、詳細画面（プッシュごとに先頭にリセット）、ライセンス一覧。
     /// スタック遷移中は 2 画面を同時に描画するため、カテゴリと詳細画面でハンドルを分離する。
     scroll: ScrollHandle,
@@ -267,6 +289,7 @@ impl Settings {
         self.pages.push(page);
         self.open = None;
         self.plugin_menu = None;
+        self.keyboard_menu = None;
     }
 
     /// クリックで詳細画面 `page` をスタックに積む行（右端に `>` アイコン）。
@@ -274,6 +297,9 @@ impl Settings {
         let (id, glyph, key) = page.row();
         components::list_item(theme, id, glyph, i18n::t(cx, key)).on_click(cx.listener(
             move |this, _, _, cx| {
+                if page == Page::Keyboards {
+                    keyboards::redraw_when_loaded(cx);
+                }
                 this.push(page);
                 cx.notify();
             },
@@ -373,6 +399,9 @@ impl Settings {
             Page::Watch => appearance::watch(self, window, cx),
             Page::Pointer => pointer::page(self, theme, window, cx),
             Page::Keyboard => keyboard::page(self, theme, window, cx),
+            Page::Keyboards => keyboards::page(self, theme, window, cx),
+            Page::AddKeyboard => keyboards::languages_page(self, theme, cx),
+            Page::AddKeyboardForm => keyboards::forms_page(self, theme, cx),
             Page::Update => update::page(self, theme, window, cx),
             Page::Agent => agent::page(self, theme, window, cx),
             Page::Plugins => plugins::page(self, theme, window, cx),
@@ -490,6 +519,7 @@ impl Settings {
                     this.category = category;
                     this.open = None;
                     this.plugin_menu = None;
+                    this.keyboard_menu = None;
                     this.appearance = Default::default();
                     this.watch.open = false;
                     this.pages.clear();
@@ -538,6 +568,7 @@ impl Settings {
                 s.pages.pop();
                 s.open = None;
                 s.plugin_menu = None;
+                s.keyboard_menu = None;
                 cx.notify();
             })
         };
@@ -608,16 +639,26 @@ impl Settings {
                     this.pages.pop();
                     this.open = None;
                     this.plugin_menu = None;
+                    this.keyboard_menu = None;
                     cx.notify();
                 }));
-                (p.row().2, Some(back.into_any_element()))
+                let title = match p {
+                    Page::AddKeyboardForm => self.adding.title(),
+                    p => i18n::t(cx, p.row().2),
+                };
+                (title, Some(back.into_any_element()))
             }
-            None => (category.row().2, None),
+            None => (i18n::t(cx, category.row().2), None),
         };
-        let licenses = page == Some(Page::Licenses);
+        // 数百行の一覧は、画面ではなく一覧の中でスクロールする（[`keyboards::long_list`]）。
+        let own_scroll = match page {
+            Some(Page::Licenses) => Some("settings-licenses"),
+            Some(Page::AddKeyboard) => Some("settings-add-keyboard"),
+            _ => None,
+        };
         let content = div()
-            .id(if licenses {
-                "settings-licenses"
+            .id(if let Some(id) = own_scroll {
+                id
             } else if leaving {
                 "settings-leaving"
             } else {
@@ -630,13 +671,13 @@ impl Settings {
             .p(px(spacing::MD))
             .pb(px(spacing::XL))
             .overflow_y_scroll()
-            .child(heading(i18n::t(cx, title), back))
+            .child(heading(title, back))
             .children(match page {
                 Some(p) => self.sub_page(&theme, p, window, cx),
                 None => self.category_page(&theme, category, window, cx),
             });
         let frame = div().relative().size_full();
-        if licenses || leaving {
+        if own_scroll.is_some() || leaving {
             return frame.child(content);
         }
         let scroll = if page.is_some() {

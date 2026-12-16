@@ -32,8 +32,14 @@ include!(concat!(env!("OUT_DIR"), "/data.rs"));
 /// プロセスで共有する配列データベース（最初の呼び出しで読み込む）。読み込みは XKB の数百ファイルのディスク I/O を伴い、
 /// キーボードの初回表示時に始めるとディスク負荷が高い間はキーのないカードが数秒間表示されるため、起動時に [`preload`] で始めておく。
 pub fn shared() -> &'static Result<Database, String> {
-    static DATABASE: OnceLock<Result<Database, String>> = OnceLock::new();
     DATABASE.get_or_init(|| Database::load().map_err(|e| e.to_string()))
+}
+
+static DATABASE: OnceLock<Result<Database, String>> = OnceLock::new();
+
+/// 読み込み終えた [`shared`]。読み込みを待たないので、UI スレッドから呼べる。読み込む前と、読み込みに失敗したときは `None`。
+pub fn loaded() -> Option<&'static Database> {
+    DATABASE.get()?.as_ref().ok()
 }
 
 /// [`shared`] の読み込みを別スレッドで始める（UI の起動時に呼ぶ）。
@@ -87,6 +93,8 @@ pub struct Layout {
     pub name: String,
     pub variant: String,
     pub description: String,
+    /// この配列で書く言語（XKB の一覧の ISO 639-3 のコード。主な言語が先頭）。[`Layout::new`] で作ったものは空。
+    pub languages: Vec<String>,
 }
 
 impl Layout {
@@ -95,6 +103,7 @@ impl Layout {
             name: name.into(),
             variant: variant.into(),
             description: format!("{name} ({variant})"),
+            languages: Vec::new(),
         }
     }
 
@@ -216,10 +225,17 @@ impl Database {
                 name: entry.name.clone(),
                 variant: String::new(),
                 description: entry.description.unwrap_or_else(|| entry.name.clone()),
+                languages: entry.languages.clone(),
             });
             layouts.extend(entry.variants.into_iter().map(|variant| {
                 Layout {
                     name: entry.name.clone(),
+                    // 言語を書いていない変種は、元の配列と同じ言語で使う。
+                    languages: if variant.languages.is_empty() {
+                        entry.languages.clone()
+                    } else {
+                        variant.languages
+                    },
                     description: variant
                         .description
                         .unwrap_or_else(|| format!("{} ({})", entry.name, variant.name)),

@@ -2,9 +2,10 @@
 //! リポジトリリンク（`setting-source`、ブラウザで開く）。ライセンス一覧は情報画面の上にスタックする。
 
 use design::components;
-use design::{Theme, font_size, radius, spacing};
-use gpui::{Context, Div, div, prelude::*, px, rgba, uniform_list};
+use design::{Theme, font_size, spacing};
+use gpui::{App, Context, Div, Window, div, prelude::*, px, rgba};
 
+use crate::keyboards::{list_row, long_list};
 use crate::{Page, Settings};
 
 // 依存ライセンステーブル `LICENSES`: `(名前, バージョン, ライセンス, URL)`。build.rs がビルド時に生成する。
@@ -63,13 +64,12 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> V
 /// ライセンス一覧: 依存ごとに 1 行を表示し、クリックでリポジトリをブラウザで開く。数百行に及ぶため
 /// `uniform_list` による仮想化で可視行のみを生成する（行の高さは均一。先頭行の区切り線のみ透明にして高さを維持）。
 pub(crate) fn licenses(s: &Settings, theme: &Theme) -> Vec<Div> {
-    let last = LICENSES.len() - 1;
-    let rows = uniform_list("licenses", LICENSES.len(), move |range, _, cx| {
+    let rows = |range: std::ops::Range<usize>, _: &mut Window, cx: &mut App| {
         let theme = Theme::current(cx);
         range
             .map(|i| {
                 let (name, version, license, url) = LICENSES[i];
-                let mut row = components::menu_item(
+                let row = components::menu_item(
                     &theme,
                     format!("license-{name}-{version}"),
                     &design::icons::PACKAGE,
@@ -85,33 +85,11 @@ pub(crate) fn licenses(s: &Settings, theme: &Theme) -> Vec<Div> {
                 )
                 .child(external_icon(&theme))
                 .on_click(move |_, window, cx| design::link::open(url, window, cx));
-                if i == 0 {
-                    row = row.rounded_t(px(radius::LG));
-                }
-                if i == last {
-                    row = row.rounded_b(px(radius::LG));
-                }
-                let line = if i == 0 {
-                    0
-                } else {
-                    theme.neutral_border_subtle
-                };
-                div().border_t_1().border_color(rgba(line)).child(row)
+                list_row(&theme, i, LICENSES.len(), row)
             })
             .collect()
-    });
-    let bars = s.licenses_scroll.0.borrow().base_handle.clone();
-    vec![
-        div().flex_1().min_h_0().child(
-            components::card(theme)
-                .relative()
-                .size_full()
-                .child(rows.track_scroll(&s.licenses_scroll).size_full())
-                .child(
-                    components::scrollbars(theme, "licenses-bars", &bars).corner_radius(radius::LG),
-                ),
-        ),
-    ]
+    };
+    vec![long_list(theme, &s.licenses_scroll, LICENSES.len(), rows)]
 }
 
 /// 外部リンク（ブラウザで開く）行の右端に表示するアイコン。
