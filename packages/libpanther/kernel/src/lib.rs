@@ -136,9 +136,10 @@ pub enum PanelCommand {
         pitch: f32,
         volume: f32,
     },
-    /// 両手で作った枠の中心から一度だけ鳴らす。
-    PlayAtFrame {
+    /// 空間の点 `position` から一度だけ鳴らす。
+    PlayAtPoint {
         sound: audio::Sound,
+        position: vr::Vec3,
         pitch: f32,
         volume: f32,
     },
@@ -324,10 +325,10 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     /// テストがモックを直接操作するために公開している。本番コードはメソッド経由で使用する。
     pub subsystems: Subsystems<B>,
     overlay: Overlay,
-    /// 両手のグリップの枠の中を写し取った結果（[`Self::take_captures`]）。
+    /// 写し取った結果（[`Self::take_captures`]）。
     captures: Vec<Capture>,
     readback: Option<std::sync::mpsc::Receiver<Capture>>,
-    pending_capture: Option<(overlay::Framed, bool)>,
+    pending_capture: Option<(overlay::Area, bool)>,
     timing: TickTiming,
     pointer_mode: PointerMode,
     /// テーマの変更を書き戻す設定ファイル。`boot` のみが設定する（テスト用のカーネルは実ファイルに触れない）。
@@ -882,8 +883,11 @@ impl<B: VrBackend> Kernel<B> {
             frame.controllers.iter().filter(|c| c.double_press).count() as u32;
         self.hand_shortcut.update(held(true), polled);
         self.batteries.clone_from(&frame.batteries);
+        let (available, busy) = (self.capture_available(), self.capture_pending());
+        let snapshot = self.overlay.snapshot_mut();
+        (snapshot.available, snapshot.busy) = (available, busy);
         let mut events = self.overlay.tick_frame(&mut self.subsystems.backend, frame);
-        self.capture_frames();
+        self.step_capture();
         self.route_desktop(&mut events);
         self.update_audio();
         // 段階が変わるとパネルの描き直し・描画先とランタイムのテクスチャの作り直しが走るので、境目で行き来させない。
@@ -941,32 +945,19 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.backend.max_overlays()
     }
 
-    /// 両手のグリップで枠を出せるようにする（QR コードリーダー）。枠の中を写し取れないときは、
-    /// 両手の操作を取られないように枠を出さない。
-    pub fn set_frame_gesture(&mut self, on: bool) {
-        let on = on && self.capture_available();
-        if !on {
-            self.subsystems.backend.hide_for_capture(false);
-            self.readback = None;
-            self.pending_capture = None;
-            self.subsystems.backend.prepare_mirror(false);
-        }
-        self.overlay.set_frame_gesture(on);
+    /// アプリが差し込む操作（[`overlay::Gesture`]）。
+    pub fn gestures_mut(&mut self) -> &mut overlay::Gestures {
+        self.overlay.gestures_mut()
     }
 
-    /// 枠の中を写し取れるか。
+    /// 空間の長方形の中を写し取れるか（[`overlay::Snapshot`]）。
     pub fn capture_available(&self) -> bool {
         // OpenXR は撮影のたびに接続を読み出し側へ渡す。再接続を待つ間も
-        // set_frame_gesture(true) が読み出し中の結果を捨てないようにする。
+        // 読み出し中の結果を捨てないようにする。
         self.readback.is_some() || self.subsystems.backend.can_mirror()
     }
 
-    /// 今出している両手のグリップの枠（出していなければ `None`）。
-    pub fn framing(&self) -> Option<overlay::Framed> {
-        self.overlay.framing()
-    }
-
-    /// 前回から、両手のグリップの枠を放して写し取った結果（古い順）。
+    /// 前回から、写し取った結果（古い順）。
     pub fn take_captures(&mut self) -> Vec<Capture> {
         std::mem::take(&mut self.captures)
     }
@@ -975,16 +966,18 @@ impl<B: VrBackend> Kernel<B> {
         self.pending_capture.is_some() || self.readback.is_some()
     }
 
-    // 枠を出した時点でミラーの更新を始める。放したら UI を隠して合成の更新を待ち、
-    // 確定した空間上の枠を読み出し時の頭の姿勢で投影する。写し取りの途中は新しい枠を出させない（読み出しを待つ間に
-    // 決めた枠の結果は返せないので、利用者に枠を出させて黙って捨てない）。
-    fn capture_frames(&mut self) {
-        self.step_capture();
-        self.overlay.pause_framing(self.capture_pending());
-    }
-
+    // 操作の依頼（[`overlay::Snapshot`]）に従って写し取る。`prepare` の間にミラーの更新を始める。長方形が決まったら、
+    // UI を隠して合成の更新を待ち、その長方形を読み出し時の頭の姿勢で投影する。
     fn step_capture(&mut self) {
-        let released = self.overlay.take_framed().pop();
+        let snapshot = self.overlay.snapshot_mut();
+        let (prepare, released) = (snapshot.prepare, snapshot.area.take());
+        if !snapshot.wanted {
+            self.subsystems.backend.hide_for_capture(false);
+            self.readback = None;
+            self.pending_capture = None;
+            self.subsystems.backend.prepare_mirror(false);
+            return;
+        }
         if let Some(rx) = &self.readback {
             use std::sync::mpsc::TryRecvError;
             match rx.try_recv() {
@@ -1000,25 +993,25 @@ impl<B: VrBackend> Kernel<B> {
         if self.pending_capture.is_none() {
             self.subsystems
                 .backend
-                .prepare_mirror(self.overlay.framing().is_some() || released.is_some());
+                .prepare_mirror(prepare || released.is_some());
             if released.is_some() {
                 self.subsystems.backend.hide_for_capture(true);
             }
-            self.pending_capture = released.map(|frame| (frame, false));
+            self.pending_capture = released.map(|area| (area, false));
             return;
         }
         if let Some((_, ready @ false)) = &mut self.pending_capture {
             *ready = true;
             return;
         }
-        if let Some((framed, _)) = self.pending_capture.take() {
+        if let Some((area, _)) = self.pending_capture.take() {
             let backend = &mut self.subsystems.backend;
-            let read = capture::begin(backend, self.overlay.hmd(), &framed.corners());
+            let read = capture::begin(backend, self.overlay.hmd(), &area.corners());
             // GPU へのコピー指示後は読み出しを待たずにスピナーを含む UI を戻す。
             backend.hide_for_capture(false);
             match read {
                 Ok(rx) => {
-                    self.overlay.flash_frame();
+                    self.overlay.snapshot_mut().taken = true;
                     self.readback = Some(rx);
                 }
                 Err(error) => self.captures.push(error),
@@ -1260,15 +1253,12 @@ impl<B: VrBackend> Kernel<B> {
                 pitch,
                 volume,
             } => self.play_audio_at(panel, sound, at, pitch, volume),
-            PanelCommand::PlayAtFrame {
+            PanelCommand::PlayAtPoint {
                 sound,
+                position,
                 pitch,
                 volume,
-            } => {
-                if let Some(pose) = self.overlay.frame_pose() {
-                    self.play_audio_world(panel, sound, pose.position, pitch, volume);
-                }
-            }
+            } => self.play_audio_world(panel, sound, position, pitch, volume),
             PanelCommand::CloseSound(sound) => {
                 self.close_sounds.insert(panel, sound);
             }
@@ -1327,13 +1317,14 @@ mod tests {
         let (mut k, _) = kernel();
         let (tx, rx) = std::sync::mpsc::channel();
         k.readback = Some(rx);
-        k.set_frame_gesture(true);
+        k.overlay.snapshot_mut().wanted = true;
         assert!(k.capture_pending());
         tx.send(Capture::Unavailable).unwrap();
         k.step_capture();
         assert_eq!(k.take_captures(), vec![Capture::Unavailable]);
         k.readback = Some(std::sync::mpsc::channel().1);
-        k.set_frame_gesture(false);
+        k.overlay.snapshot_mut().wanted = false;
+        k.step_capture();
         assert!(!k.capture_pending());
     }
 

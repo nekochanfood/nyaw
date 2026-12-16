@@ -10,7 +10,7 @@ use std::time::Instant;
 use animation::{Animation, Transition};
 pub use animation::{Curve, Ease};
 pub use metrics::PanelMetrics;
-use subsystems::{Frame, Subsystems, desktop::Cursor, rendering::Surface, vr};
+use subsystems::{Subsystems, desktop::Cursor, rendering::Surface, vr};
 
 use vr::{Device, Hand, HandSkeleton, Mat3, OverlayId, Pose, Quat, Vec2, Vec3, VrBackend, VrError};
 
@@ -21,8 +21,8 @@ pub use subsystems::ControllerState;
 mod corner;
 mod family;
 mod frame;
-mod framing;
 mod geometry;
+mod gesture;
 mod hand;
 mod layers;
 mod magnet;
@@ -39,13 +39,13 @@ pub use corner::ResizeLimits;
 use corner::*;
 use family::*;
 use frame::*;
-use framing::FrameView;
-pub use framing::Framed;
-pub use geometry::anchored;
 use geometry::*;
+pub use geometry::{Area, anchored, facing};
+pub use gesture::{Gesture, Gestures, Snapshot};
 pub use magnet::{DOCK_HINT_PX, DockHint};
 use magnet::{Ghost, Magnet};
 use pointers::*;
+pub use subsystems::Frame;
 
 #[cfg(test)]
 mod test_util;
@@ -278,6 +278,8 @@ const GHOST_SORT: u32 = 1;
 const WORLD_SORT: u32 = 2;
 /// パネルの順位が届かない大きさにする。
 const LASER_SORT: u32 = 10_000;
+/// アプリが差し込む操作の目印（[`Gesture::place`]）の描画順。パネルより手前、レーザーより奥。
+pub const GESTURE_SORT: u32 = LASER_SORT - 1;
 const DRAG_SORT: u32 = LASER_SORT + 1;
 const CURSOR_SORT: u32 = LASER_SORT + 2;
 const TOOLTIP_SORT: u32 = LASER_SORT + 3;
@@ -586,13 +588,12 @@ pub struct Overlay {
     landed: Vec<PanelId>,
     /// 角を掴んで大きさを変えているパネルの、中身の代わりに出す板（[`Overlay::place_stand_ins`]）。
     stand_ins: HashMap<PanelId, StandIn>,
-    /// 両手のグリップで枠を出せるか（[`Overlay::set_frame_gesture`]）、出している枠、放して決まった枠
-    /// （[`Overlay::take_framed`]）、枠の線の表示。写し取りの途中は新しい枠を出さない（[`Overlay::pause_framing`]）。
-    frame_gesture: bool,
-    frame_paused: bool,
-    framing: Option<Framed>,
-    framed: Vec<Framed>,
-    frame_view: Option<FrameView>,
+    /// アプリが差し込んだ操作、写し取りの依頼、この tick に両手の操作を止めているか（[`Overlay::hold_hands`]）と、
+    /// 止めたときに離れたパネルへ送るイベント。
+    gestures: Gestures,
+    snapshot: Snapshot,
+    hands_held: bool,
+    left: Vec<UiEvent>,
 }
 
 /// 空間全体の暗転幕（[`Overlay::set_veil`]）。

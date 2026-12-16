@@ -1,8 +1,14 @@
 //! 両手のグリップで出す枠。両手を何も無い所で握ると、両手のあいだに枠が出て、手に合わせて位置と大きさが変わる。
-//! どちらかを放すと、そのときの枠を [`Overlay::take_framed`] で渡す（QR コードリーダーが枠の中を写し取るため）。
+//! どちらかを放すと、そのときの枠の中を写し取るよう、カーネルに依頼する（[`kernel::overlay::Snapshot`]。QR コードリーダーが使う）。
 //! 枠を出している間、その両手はレーザーもパネルの操作もしない。
 
-use super::*;
+use std::time::Instant;
+
+use design::animation::{Motion, Transition, reduced};
+use kernel::overlay::{Area, Frame, GESTURE_SORT, Gesture, Overlay, facing};
+use kernel::rendering::Surface;
+use kernel::vr::{Quat, Vec3};
+use kernel::{Hand, Pose, Vec2, VrBackend};
 
 /// 枠の辺の長さの下限（m。両手が近すぎても、枠が潰れないように）。
 const FRAME_MIN: f32 = 0.05;
@@ -11,43 +17,22 @@ const FRAME_MIN: f32 = 0.05;
 const FRAME_LINE_M: f32 = 0.0075;
 const FRAME_PX_PER_M: f32 = 2400.0;
 const FRAME_MAX_PX: u32 = 2048;
-/// 枠の描画順（パネルより手前、レーザーより奥）。
-const FRAME_SORT: u32 = LASER_SORT - 1;
-
-/// 両手のあいだの枠（頭へ向けた面と、その大きさ）。
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct Framed {
-    /// 枠の中心と向き（面の法線 +Z が頭の方を向く）。
-    pub pose: Pose,
-    /// 幅と高さ（m）。
-    pub size: Vec2,
+/// 両手の位置 `a`、`b` を向かい合う角とし、頭 `eye` へ向けた枠。
+fn between(a: Vec3, b: Vec3, eye: Vec3, up: Vec3) -> Area {
+    let center = (a + b) / 2.0;
+    let orientation = facing(center, eye, up).unwrap_or(Quat::IDENTITY);
+    let pose = Pose::new(center, orientation);
+    let local = pose.inverse().transform_point(a);
+    let size = Vec2::new(
+        (local.x.abs() * 2.0).max(FRAME_MIN),
+        (local.y.abs() * 2.0).max(FRAME_MIN),
+    );
+    Area { pose, size }
 }
 
-impl Framed {
-    /// 両手の位置 `a`、`b` を向かい合う角とし、頭 `eye` へ向けた枠。
-    pub fn between(a: Vec3, b: Vec3, eye: Vec3, up: Vec3) -> Self {
-        let center = (a + b) / 2.0;
-        let orientation = facing(center, eye, up).unwrap_or(Quat::IDENTITY);
-        let pose = Pose::new(center, orientation);
-        let local = pose.inverse().transform_point(a);
-        let size = Vec2::new(
-            (local.x.abs() * 2.0).max(FRAME_MIN),
-            (local.y.abs() * 2.0).max(FRAME_MIN),
-        );
-        Self { pose, size }
-    }
-
-    /// 枠の四隅（左上、右上、右下、左下。頭から見て）。
-    pub fn corners(&self) -> [Vec3; 4] {
-        let (w, h) = (self.size.x / 2.0, self.size.y / 2.0);
-        [(-w, h), (w, h), (w, -h), (-w, -h)]
-            .map(|(x, y)| self.pose.transform_point(Vec3::new(x, y, 0.0)))
-    }
-}
-
-/// 枠の表示（オーバーレイ層が CPU で描く線の絵と、最後に送った絵の画素数と線の太さ）。
+/// 枠の表示（CPU で描く線の絵と、最後に送った絵の画素数と線の太さ）。
 #[derive(Debug)]
-pub(crate) struct FrameView {
+struct FrameView {
     surface: Surface,
     height: f32,
     /// 最後に送った絵の画素数と線の太さ（px）。
@@ -55,38 +40,45 @@ pub(crate) struct FrameView {
     /// 出具合（枠を出すと 1 へ、消すと 0 へフェードする）。
     shown: Transition,
     /// 最後に置いた枠。消えきるまで、この形のまま薄くする。
-    shape: Framed,
+    shape: Area,
     /// 今出している枠を、少しでも見える不透明度で送ったか（フェードインは 0 から始まるので、作った tick にはまだ
     /// 見えていない）。見せる前に放した枠は写し取らない。
     seen: bool,
     flash: bool,
 }
 
-impl Overlay {
-    /// 両手のグリップで枠を出せるようにする（既定は出せない）。出せなくしたら、出している枠は渡さずに消す。
-    pub fn set_frame_gesture(&mut self, on: bool) {
-        self.frame_gesture = on;
+/// 両手のグリップで枠を出す操作。既定では出せない（[`Self::set_enabled`]）。
+#[derive(Debug, Default)]
+pub struct TwoHandFrame {
+    enabled: bool,
+    framing: Option<Area>,
+    view: Option<FrameView>,
+}
+
+impl TwoHandFrame {
+    /// 枠を出せるようにする。出せなくしたら、出している枠は写し取らずに消し、写し取りの途中なら捨てる。
+    pub fn set_enabled(&mut self, on: bool) {
+        self.enabled = on;
         if !on {
             self.framing = None;
         }
     }
 
-    /// 新しい枠を出させない（写し取りの途中。放した枠の読み出しを待つ間に次の枠を決めても、その結果は返せないため）。
-    /// 出している枠はそのまま動かし、放せば渡す。
-    pub fn pause_framing(&mut self, paused: bool) {
-        self.frame_paused = paused;
+    /// 今出している枠。
+    pub fn framing(&self) -> Option<Area> {
+        self.framing
     }
 
-    /// 放した直後のシャッター音にも、最後に描いた枠の位置を使う。
-    pub fn frame_pose(&self) -> Option<Pose> {
-        self.frame_view.as_ref().map(|view| view.shape.pose)
+    /// 最後に見せた枠の中心。放した直後のシャッター音も、ここから鳴らす。
+    pub fn center(&self) -> Option<Vec3> {
+        self.view.as_ref().map(|view| view.shape.pose.position)
     }
 
-    /// ミラーのコピー後にだけ、確定した枠を白く光らせる。
-    pub fn flash_frame(&mut self) {
-        if !animation::reduced()
+    /// 写し取った枠を白く光らせる。
+    fn flash(&mut self) {
+        if !reduced()
             && self.framing.is_none()
-            && let Some(view) = &mut self.frame_view
+            && let Some(view) = &mut self.view
         {
             view.flash = true;
             view.sent = None;
@@ -94,30 +86,15 @@ impl Overlay {
         }
     }
 
-    /// 今出している枠。
-    pub fn framing(&self) -> Option<Framed> {
-        self.framing
-    }
-
-    /// 前回から、手を放して決まった枠（古い順）。
-    pub fn take_framed(&mut self) -> Vec<Framed> {
-        std::mem::take(&mut self.framed)
-    }
-
-    /// 枠を出している間か（両手ともレーザーもパネルの操作もしない）。
-    pub(crate) fn framing_hands(&self) -> bool {
-        self.framing.is_some()
-    }
-
-    /// 両手の入力から枠を出す・動かす・決める（手ごとの入力より先に呼ぶ）。
-    pub(crate) fn update_framing(&mut self, frame: &Frame, out: &mut Vec<UiEvent>) {
+    /// 両手の入力から枠を出す・動かす・決める。決まったら、写し取る枠を返す。
+    fn update(&mut self, overlay: &mut Overlay, frame: &Frame) -> Option<Area> {
         let find = |hand| frame.controllers.iter().find(|c| c.hand == hand);
         let (Some(left), Some(right)) = (find(Hand::Left), find(Hand::Right)) else {
-            // 手を見失ったら、枠は渡さずに消す。
+            // 手を見失ったら、写し取らずに消す。
             self.framing = None;
-            return;
+            return None;
         };
-        let shape = Framed::between(
+        let shape = between(
             left.aim.position,
             right.aim.position,
             frame.hmd.position,
@@ -126,66 +103,74 @@ impl Overlay {
         if let Some(shown) = self.framing {
             if left.grab && right.grab {
                 self.framing = Some(shape);
-            } else {
-                // どちらかを放した: 最後に見せた枠（前の tick の形）で決める。放す間に手が動いても、利用者が見た範囲の
-                // 外は写し取らない。握ったままの手は、放すまで新しく掴まない（grab_held のまま）。枠の線を出せなかった
-                // か、フェードインで見える不透明度になる前に放したなら、見えない範囲を写し取らないよう渡さない。
-                if self.frame_view.as_ref().is_some_and(|v| v.seen) {
-                    self.framed.push(shown);
-                }
-                self.framing = None;
+                return None;
             }
-            return;
+            // どちらかを放した: 最後に見せた枠（前の tick の形）で決める。放す間に手が動いても、利用者が見た範囲の
+            // 外は写し取らない。握ったままの手は、放すまで新しく掴まない。枠の線を出せなかったか、フェードインで
+            // 見える不透明度になる前に放したなら、見えない範囲を写し取らない。
+            self.framing = None;
+            return self.view.as_ref().is_some_and(|v| v.seen).then_some(shown);
         }
-        if !self.frame_gesture || self.frame_paused || !(left.grab && right.grab) {
-            return;
+        if overlay.snapshot_mut().busy || !(left.grab && right.grab) {
+            return None;
         }
-        // 両手とも、パネルを掴んでいない・角で大きさを変えていないときだけ（ほかの操作と重ねない）。今 tick に握り始めた
-        // 手が無ければ（片手でパネルを掴んだまま、もう片手を握ったなど）、出さない。
-        let state = |hand| self.hands.get(&hand);
-        // トリガーを押してパネルを操作している手（押下をキャプチャしている手）も、離すまで出さない。
-        let free = |hand| {
-            state(hand).is_none_or(|st| st.dragging.is_none() && st.stretch.is_none() && !st.select)
-        };
-        let fresh = |hand| !state(hand).is_some_and(|st| st.grab_held);
-        if !(free(Hand::Left) && free(Hand::Right) && (fresh(Hand::Left) || fresh(Hand::Right))) {
-            return;
+        // 両手とも、パネルを操作していないときだけ（ほかの操作と重ねない）。今 tick に握り始めた手が無ければ
+        // （片手でパネルを掴んだまま、もう片手を握ったなど）、出さない。
+        let both = [Hand::Left, Hand::Right];
+        if !both.iter().all(|&h| overlay.hand_free(h))
+            || both.iter().all(|&h| overlay.was_gripping(h))
+        {
+            return None;
         }
         self.framing = Some(shape);
         // 前の枠の消えかけの表示を使い回すときも、この枠はまだ見せていない。
-        if let Some(view) = &mut self.frame_view {
+        if let Some(view) = &mut self.view {
             view.seen = false;
             if view.flash {
                 view.flash = false;
                 view.sent = None;
             }
         }
-        // 指していたパネルからは離れる。
-        for hand in [Hand::Left, Hand::Right] {
-            if let Some(st) = self.hands.get_mut(&hand)
-                && let Some(panel) = st.hover.take()
-            {
-                out.push(UiEvent {
-                    panel,
-                    hand,
-                    event: PointerEvent::Leave,
-                });
-            }
+        None
+    }
+}
+
+impl Gesture for TwoHandFrame {
+    fn input(&mut self, overlay: &mut Overlay, frame: &Frame) {
+        // 写し取れないランタイムでは、両手の操作を取らないように枠を出さない。
+        let on = self.enabled && overlay.snapshot_mut().available;
+        let area = if on {
+            self.update(overlay, frame)
+        } else {
+            self.framing = None;
+            None
+        };
+        if self.framing.is_some() {
+            overlay.hold_hands();
+        }
+        let snapshot = overlay.snapshot_mut();
+        snapshot.wanted = on;
+        snapshot.prepare = self.framing.is_some();
+        if area.is_some() {
+            snapshot.area = area;
         }
     }
 
     /// 枠の線を置く。出すときはフェードインし、消すときは最後の形のままフェードアウトしてから隠す。
-    pub(crate) fn place_frame(&mut self, vr: &mut dyn VrBackend, now: Instant) {
+    fn place(&mut self, overlay: &mut Overlay, vr: &mut dyn VrBackend, now: Instant) {
+        if std::mem::take(&mut overlay.snapshot_mut().taken) {
+            self.flash();
+        }
         if let Some(shape) = self.framing
-            && self.frame_view.is_none()
+            && self.view.is_none()
         {
-            let key = format!("{}.frame", subsystems::os::app().id);
+            let key = format!("{}.frame", kernel::subsystems::os::app().id);
             match Surface::new(vr, &key, shape.size.x, shape.pose) {
                 Ok(mut surface) => {
                     // パネルより手前、レーザーより奥に描く（描画順で重ねるランタイムでも、パネルに隠れない）。
-                    surface.set_sort(vr, FRAME_SORT);
+                    surface.set_sort(vr, GESTURE_SORT);
                     surface.set_height(vr, shape.size.y);
-                    self.frame_view = Some(FrameView {
+                    self.view = Some(FrameView {
                         surface,
                         height: shape.size.y,
                         sent: None,
@@ -201,15 +186,15 @@ impl Overlay {
                 }
             }
         }
-        let Some(view) = &mut self.frame_view else {
+        let Some(view) = &mut self.view else {
             return;
         };
         let (to, motion) = if self.framing.is_some() {
-            (1.0, self.style.enter)
+            (1.0, Motion::Enter)
         } else {
-            (0.0, self.style.exit)
+            (0.0, Motion::Exit)
         };
-        view.shown.go(to, motion, now, !animation::reduced());
+        view.shown.go(to, motion, now, !reduced());
         if let Some(shape) = self.framing {
             view.shape = shape;
         }

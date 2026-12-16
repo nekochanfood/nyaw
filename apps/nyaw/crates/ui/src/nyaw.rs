@@ -1,6 +1,6 @@
 //! nyaw の [`Shell`]: フレームループに、nyaw の書体、テーマと言語、ナビゲーションバー、効果音、仮想キーボード、案内を差し込む。
 
-use kernel::overlay::Style;
+use kernel::overlay::{Area, Gestures, Style};
 use preferences::ThemeMode;
 
 use super::*;
@@ -13,6 +13,18 @@ pub(crate) const UNDOCK_SOUND: &[u8] = include_bytes!("../assets/dock/undock.wav
 /// パネルを掴む・放す音（QR コードリーダーの枠を出す・放す音にも使う）。
 pub const HOLD_SOUND: &[u8] = include_bytes!("../assets/grab/hold.wav");
 pub const RELEASE_SOUND: &[u8] = include_bytes!("../assets/grab/release.wav");
+
+/// 両手のグリップで出す枠（[`gestures::TwoHandFrame`]）と画面の間の状態。
+#[derive(Default)]
+pub struct FrameGesture {
+    /// 枠を出せるようにする（QR コードリーダーが読んでいる間。画面が書く）。
+    pub on: bool,
+    /// 今出している枠（出していなければ `None`）と、最後に見せた枠の中心。フレームループが書き、音に使う。
+    pub area: Option<Area>,
+    pub center: Option<kernel::vr::Vec3>,
+}
+
+impl gpui::Global for FrameGesture {}
 
 /// nyaw の動作。
 pub struct Nyaw;
@@ -62,6 +74,13 @@ impl Shell for Nyaw {
 
     fn style(&self) -> Style {
         style()
+    }
+
+    fn sync_gestures(&self, gestures: &mut Gestures, cx: &mut App) {
+        let frame = gestures.get::<gestures::TwoHandFrame>();
+        let state = cx.default_global::<FrameGesture>();
+        frame.set_enabled(state.on);
+        (state.area, state.center) = (frame.framing(), frame.center());
     }
 
     fn reduced_motion(&self, cx: &App) -> bool {

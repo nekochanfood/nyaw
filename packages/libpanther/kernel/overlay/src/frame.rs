@@ -285,8 +285,10 @@ impl Overlay {
         for h in self.hands.values_mut() {
             h.ray = None;
         }
-        // 両手のグリップの枠は、手ごとの入力より先に決める（出している間、その両手は操作しない）。
-        self.update_framing(&frame, &mut events);
+        // 差し込まれた操作は、手ごとの入力より先に決める（両手を使う間、その手ではパネルを操作しない）。
+        self.hands_held = false;
+        self.each_gesture(|g, overlay| g.input(overlay, &frame));
+        events.append(&mut self.left);
         for c in &frame.controllers {
             self.update_hand(c, &frame, &mut events);
             if let Some((id, ..)) = self.hands[&c.hand].dragging
@@ -366,7 +368,7 @@ impl Overlay {
         self.place_ghosts(vr, now);
         self.place_stand_ins(vr, now);
         self.place_corners(vr, now);
-        self.place_frame(vr, now);
+        self.each_gesture(|g, overlay| g.place(overlay, vr, now));
         self.follow_roots();
         for &id in &self.present {
             // ポータルの対象でないもののうち、ナビゲーションバーとポップオーバーは、持ち主の見た目の動きに合わせる。

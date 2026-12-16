@@ -35,16 +35,16 @@ impl Overlay {
         };
         let release = self.pointer_release().to_radians();
         let scale = self.scale();
-        let framing = self.framing_hands();
+        let hands_held = self.hands_held;
         let st = self.hands.entry(c.hand).or_default();
-        // 両手のグリップの枠を出している間は、レーザーもパネルの操作もしない（握りと押下の状態だけ追う）。
-        if framing {
+        // 差し込まれた操作が両手を使っている間は、レーザーもパネルの操作もしない（握りと押下の状態だけ追う）。
+        if hands_held {
             st.grab_held = c.grab;
             st.pressed = c.select;
             st.menu = c.menu;
             st.drawn = None;
-            // 枠の間に引いたトリガーは、離すまでパネルへ送らない（枠を閉じたあと、引き直さずに押下にならないように）。
-            // 枠の間に離したら、抑えも解く。
+            // その間に引いたトリガーは、離すまでパネルへ送らない（操作を終えたあと、引き直さずに押下にならないように）。
+            // その間に離したら、抑えも解く。
             st.swallow = c.select;
             return;
         }

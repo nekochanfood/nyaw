@@ -35,6 +35,12 @@ pub trait Shell: 'static {
         kernel::overlay::Style::default()
     }
 
+    /// アプリの操作（[`kernel::overlay::Gesture`]）と画面の間で、状態を受け渡す。操作は `gestures.get::<G>()` で差し込まれる。
+    /// 毎フレーム、パネルごとに呼ぶ。
+    fn sync_gestures(&self, gestures: &mut kernel::overlay::Gestures, cx: &mut App) {
+        let _ = (gestures, cx);
+    }
+
     /// 画面の動きを止めるか（全体設定）。真の間、カーネルは全パネルのイン・アウトなどの動きをやめる。
     fn reduced_motion(&self, cx: &App) -> bool {
         let _ = cx;

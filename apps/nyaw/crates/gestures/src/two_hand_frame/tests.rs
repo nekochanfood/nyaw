@@ -1,5 +1,32 @@
 use super::*;
-use crate::test_util::*;
+use kernel::Subsystems;
+use kernel::vr::{RawController, mock::MockBackend};
+
+/// 正面 1m にパネルが 1 枚あり、枠を出せる状態。
+fn setup() -> (Subsystems<MockBackend>, Overlay) {
+    let mut vr = Subsystems::with_backend(MockBackend::default());
+    let mut ov = Overlay::new();
+    let pose = Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY);
+    ov.add_panel(&mut vr.backend, "main", pose, Vec2::ONE, (100, 100))
+        .unwrap();
+    ov.snapshot_mut().available = true;
+    frame(&mut ov).set_enabled(true);
+    (vr, ov)
+}
+
+fn frame(ov: &mut Overlay) -> &mut TwoHandFrame {
+    ov.gestures_mut().get()
+}
+
+/// 写し取る依頼（受け取ると空になる）。
+fn requested(ov: &mut Overlay) -> Option<Area> {
+    ov.snapshot_mut().area.take()
+}
+
+/// 枠の線のオーバーレイの番号。
+fn overlay_id(ov: &mut Overlay) -> usize {
+    frame(ov).view.as_ref().unwrap().surface.id().0 as usize
+}
 
 /// 両手のコントローラを置く（`grip` は左右の握り）。手は下へ向け、パネル（正面）を指さない。右手を正面へ向けるときは
 /// `aim_right` を真にする。
@@ -39,12 +66,11 @@ fn hands(vr: &mut Subsystems<MockBackend>, left: Vec3, right: Vec3, grip: (f32, 
 #[test]
 fn both_grips_frame_and_release_delivers_it() {
     let (mut vr, mut ov) = setup();
-    ov.set_frame_gesture(true);
     // 両手とも下を向けて（パネルを指さずに）握る。
     let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
     hands(&mut vr, l, r, (1.0, 1.0));
     ov.tick(&mut vr);
-    let shape = ov.framing().expect("a frame");
+    let shape = frame(&mut ov).framing().expect("a frame");
     // フェードインが進んで、枠が見えるまで待つ。
     std::thread::sleep(std::time::Duration::from_millis(5));
     assert!((shape.size.x - 0.4).abs() < 0.05, "{shape:?}");
@@ -52,15 +78,15 @@ fn both_grips_frame_and_release_delivers_it() {
     // 手を広げると枠も広がる。
     hands(&mut vr, l - Vec3::X * 0.1, r + Vec3::X * 0.1, (1.0, 1.0));
     ov.tick(&mut vr);
-    let shown = ov.framing().unwrap();
+    let shown = frame(&mut ov).framing().unwrap();
     assert!(shown.size.x > shape.size.x + 0.1);
-    assert!(ov.take_framed().is_empty());
+    assert!(requested(&mut ov).is_none());
     // 手を動かしながら片手を放しても、最後に見せた枠で決まる（見ていない範囲を写し取らない）。
     let (l, r) = (l + Vec3::Z * 0.1, r + Vec3::Z * 0.1);
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
-    assert!(ov.framing().is_none());
-    assert_eq!(ov.take_framed(), [shown]);
+    assert!(frame(&mut ov).framing().is_none());
+    assert_eq!(requested(&mut ov), Some(shown));
     // 握ったままの手で、すぐにパネルを掴まない。
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
@@ -71,55 +97,52 @@ fn both_grips_frame_and_release_delivers_it() {
 #[test]
 fn a_frame_released_before_it_shows_is_not_delivered() {
     let (mut vr, mut ov) = setup();
-    ov.set_frame_gesture(true);
     let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
     hands(&mut vr, l, r, (1.0, 1.0));
     ov.tick(&mut vr);
-    let id = ov.frame_view.as_ref().unwrap().surface.id().0 as usize;
+    let id = overlay_id(&mut ov);
     assert_eq!(vr.backend.overlays[id].alpha, 0.0, "starts invisible");
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
-    assert!(ov.framing().is_none());
-    assert!(ov.take_framed().is_empty());
+    assert!(frame(&mut ov).framing().is_none());
+    assert!(requested(&mut ov).is_none());
 }
 
-/// 写し取りの途中（[`Overlay::pause_framing`]）は、両手を握っても新しい枠を出さない。出している枠は、放せば渡す。
+/// 写し取りの途中（[`Snapshot::busy`]）は、両手を握っても新しい枠を出さない。出している枠は、放せば渡す。
 #[test]
 fn paused_framing_starts_no_new_frame() {
     let (mut vr, mut ov) = setup();
-    ov.set_frame_gesture(true);
     let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
     hands(&mut vr, l, r, (1.0, 1.0));
     ov.tick(&mut vr);
-    assert!(ov.framing().is_some());
+    assert!(frame(&mut ov).framing().is_some());
     // 出している枠は止めない。
-    ov.pause_framing(true);
+    ov.snapshot_mut().busy = true;
     std::thread::sleep(std::time::Duration::from_millis(5));
     hands(&mut vr, l, r, (1.0, 1.0));
     ov.tick(&mut vr);
-    let shown = ov.framing().expect("the frame keeps going");
+    let shown = frame(&mut ov).framing().expect("the frame keeps going");
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
-    assert_eq!(ov.take_framed(), [shown]);
+    assert_eq!(requested(&mut ov), Some(shown));
     // 放した後は、握り直しても出さない。
     hands(&mut vr, l, r, (0.0, 0.0));
     ov.tick(&mut vr);
     hands(&mut vr, l, r, (1.0, 1.0));
     ov.tick(&mut vr);
-    assert!(ov.framing().is_none());
+    assert!(frame(&mut ov).framing().is_none());
     // 写し取りを終えたら、握り直せば出る。
-    ov.pause_framing(false);
+    ov.snapshot_mut().busy = false;
     hands(&mut vr, l, r, (0.0, 0.0));
     ov.tick(&mut vr);
     hands(&mut vr, l, r, (1.0, 1.0));
     ov.tick(&mut vr);
-    assert!(ov.framing().is_some());
+    assert!(frame(&mut ov).framing().is_some());
 }
 
 #[test]
 fn losing_a_hand_discards_the_frame() {
     let (mut vr, mut ov) = setup();
-    ov.set_frame_gesture(true);
     hands(
         &mut vr,
         Vec3::new(-0.2, -0.1, -0.5),
@@ -127,18 +150,17 @@ fn losing_a_hand_discards_the_frame() {
         (1.0, 1.0),
     );
     ov.tick(&mut vr);
-    assert!(ov.framing().is_some());
+    assert!(frame(&mut ov).framing().is_some());
 
     vr.backend.frame.controllers.pop();
     ov.tick(&mut vr);
-    assert!(ov.framing().is_none());
-    assert!(ov.take_framed().is_empty());
+    assert!(frame(&mut ov).framing().is_none());
+    assert!(requested(&mut ov).is_none());
 }
 
 #[test]
 fn frame_surface_is_in_front_of_panels_and_uses_physical_size() {
     let (mut vr, mut ov) = setup();
-    ov.set_frame_gesture(true);
     for (half_width, half_height) in [(0.2, 0.1), (1.0, 0.25)] {
         hands(
             &mut vr,
@@ -147,9 +169,8 @@ fn frame_surface_is_in_front_of_panels_and_uses_physical_size() {
             (1.0, 1.0),
         );
         ov.tick(&mut vr);
-        let shape = ov.framing().unwrap();
-        let view = ov.frame_view.as_ref().unwrap();
-        let frame = &vr.backend.overlays[view.surface.id().0 as usize];
+        let shape = frame(&mut ov).framing().unwrap();
+        let frame = &vr.backend.overlays[overlay_id(&mut ov)];
         assert!(frame.visible);
         assert!(frame.sort > vr.backend.overlays[0].sort);
         assert_eq!(frame.width_m, shape.size.x);
@@ -167,8 +188,9 @@ fn frame_surface_is_in_front_of_panels_and_uses_physical_size() {
 
 /// 枠を出せるようにしていなければ、両手を握っても出ない。
 #[test]
-fn the_gesture_is_off_by_default() {
+fn the_gesture_is_off_unless_enabled() {
     let (mut vr, mut ov) = setup();
+    frame(&mut ov).set_enabled(false);
     hands(
         &mut vr,
         Vec3::new(-0.2, 1.2, -0.5),
@@ -176,14 +198,13 @@ fn the_gesture_is_off_by_default() {
         (1.0, 1.0),
     );
     ov.tick(&mut vr);
-    assert!(ov.framing().is_none());
+    assert!(frame(&mut ov).framing().is_none());
 }
 
 /// 片手でパネルを掴んでいる間に、もう片手を握っても枠は出さない（ほかの操作と重ねない）。
 #[test]
 fn a_grabbed_panel_blocks_the_frame() {
     let (mut vr, mut ov) = setup();
-    ov.set_frame_gesture(true);
     // 右手でパネル（正面 1m）を指して握る。
     hands_aimed(
         &mut vr,
@@ -202,7 +223,7 @@ fn a_grabbed_panel_blocks_the_frame() {
         true,
     );
     ov.tick(&mut vr);
-    assert!(ov.framing().is_none());
+    assert!(frame(&mut ov).framing().is_none());
 }
 
 /// 枠の線は四隅だけで、辺の中ほどと内側は透明。角は丸めるので、隅の一番外の画素も透明。
@@ -270,7 +291,6 @@ fn the_frame_skips_only_untouched_pixels() {
 #[test]
 fn the_frame_redraws_when_the_line_changes() {
     let (mut vr, mut ov) = setup();
-    ov.set_frame_gesture(true);
     let mut previous = None;
     let mut same_size_redrawn = 0;
     for i in 0..24 {
@@ -282,9 +302,8 @@ fn the_frame_redraws_when_the_line_changes() {
             (1.0, 1.0),
         );
         ov.tick(&mut vr);
-        let (px, line) = raster(ov.framing().unwrap().size);
-        let view = ov.frame_view.as_ref().unwrap();
-        let texture = vr.backend.overlays[view.surface.id().0 as usize]
+        let (px, line) = raster(frame(&mut ov).framing().unwrap().size);
+        let texture = vr.backend.overlays[overlay_id(&mut ov)]
             .texture
             .as_ref()
             .unwrap();
@@ -302,7 +321,6 @@ fn the_frame_redraws_when_the_line_changes() {
 #[test]
 fn the_frame_is_drawn_finely_with_a_steady_line() {
     let (mut vr, mut ov) = setup();
-    ov.set_frame_gesture(true);
     hands(
         &mut vr,
         Vec3::new(-0.15, -0.1, -0.5),
@@ -310,8 +328,7 @@ fn the_frame_is_drawn_finely_with_a_steady_line() {
         (1.0, 1.0),
     );
     ov.tick(&mut vr);
-    let view = ov.frame_view.as_ref().unwrap();
-    let texture = vr.backend.overlays[view.surface.id().0 as usize]
+    let texture = vr.backend.overlays[overlay_id(&mut ov)]
         .texture
         .as_ref()
         .unwrap();
@@ -356,15 +373,14 @@ fn flash_covers_the_frame_exactly() {
 #[test]
 fn the_frame_fades_in_and_out() {
     let (mut vr, mut ov) = setup();
-    ov.set_frame_gesture(true);
     let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
     hands(&mut vr, l, r, (1.0, 1.0));
     ov.tick(&mut vr);
-    let id = ov.frame_view.as_ref().unwrap().surface.id().0 as usize;
+    let id = overlay_id(&mut ov);
     assert!(vr.backend.overlays[id].visible);
     assert!(vr.backend.overlays[id].alpha < 1.0, "fades in");
     std::thread::sleep(std::time::Duration::from_millis(
-        STYLE.enter.duration_ms() + 50,
+        Motion::Enter.duration_ms() + 50,
     ));
     ov.tick(&mut vr);
     assert_eq!(vr.backend.overlays[id].alpha, 1.0);
@@ -372,17 +388,40 @@ fn the_frame_fades_in_and_out() {
     // 放すと、すぐには消さず、同じ所で薄くなっていく。
     hands(&mut vr, l, r, (1.0, 0.0));
     ov.tick(&mut vr);
-    assert!(ov.framing().is_none());
+    assert!(frame(&mut ov).framing().is_none());
     std::thread::sleep(std::time::Duration::from_millis(
-        STYLE.exit.duration_ms() / 2,
+        Motion::Exit.duration_ms() / 2,
     ));
     ov.tick(&mut vr);
     let o = &vr.backend.overlays[id];
     assert!(o.visible && o.alpha > 0.0 && o.alpha < 1.0, "{o:?}");
     assert_eq!(o.pose, shown);
     std::thread::sleep(std::time::Duration::from_millis(
-        STYLE.exit.duration_ms() + 50,
+        Motion::Exit.duration_ms() + 50,
     ));
     ov.tick(&mut vr);
     assert!(!vr.backend.overlays[id].visible);
+}
+
+/// 写し取れないランタイムでは、両手を握っても枠を出さず、パネルの操作も止めない。写し取ったら、決めた枠を光らせる。
+#[test]
+fn the_frame_follows_the_snapshot_state() {
+    let (mut vr, mut ov) = setup();
+    let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
+    ov.snapshot_mut().available = false;
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    assert!(frame(&mut ov).framing().is_none() && !ov.snapshot_mut().wanted);
+    ov.snapshot_mut().available = true;
+    hands(&mut vr, l, r, (0.0, 0.0));
+    ov.tick(&mut vr);
+    hands(&mut vr, l, r, (1.0, 1.0));
+    ov.tick(&mut vr);
+    assert!(ov.snapshot_mut().wanted && ov.snapshot_mut().prepare);
+    hands(&mut vr, l, r, (0.0, 0.0));
+    ov.tick(&mut vr);
+    assert!(!ov.snapshot_mut().prepare);
+    ov.snapshot_mut().taken = true;
+    ov.tick(&mut vr);
+    assert!(frame(&mut ov).view.as_ref().unwrap().flash && !ov.snapshot_mut().taken);
 }

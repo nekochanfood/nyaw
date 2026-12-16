@@ -51,7 +51,8 @@ fn layer(name: &str, libpanther: Option<&str>) -> Option<u8> {
     }
     Some(match name {
         "languages" | "lottie" => 0,
-        "ui" | "design" | "i18n" | "guide" | "identity" | "preferences" | "plugins" => 4,
+        "ui" | "design" | "gestures" | "i18n" | "guide" | "identity" | "preferences"
+        | "plugins" => 4,
         "testing" | "wrist" | "toast" | "dashboard" | "settings" | "setup" | "beam" | "updater" => {
             5
         }

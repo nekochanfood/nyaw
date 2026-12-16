@@ -3,6 +3,7 @@ members = [
     "crates/app_shell",
     "crates/design",
     "crates/dev/*",
+    "crates/gestures",
     "crates/guide",
     "crates/i18n",
     "crates/identity",
@@ -60,6 +61,7 @@ beam = { path = "crates/screens/beam" }
 updater = { path = "crates/updater" }
 preferences = { path = "crates/preferences" }
 identity = { path = "crates/identity" }
+gestures = { path = "crates/gestures" }
 guide = { path = "crates/guide" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 

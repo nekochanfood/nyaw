@@ -2231,6 +2231,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "gestures"
+version = "2026.0.6-dev.0"
+dependencies = [
+ "design",
+ "kernel",
+ "logger",
+]
+
+[[package]]
 name = "gethostname"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7063,6 +7072,7 @@ dependencies = [
  "beam",
  "dashboard",
  "design",
+ "gestures",
  "gpui",
  "gpui_platform",
  "guide",
