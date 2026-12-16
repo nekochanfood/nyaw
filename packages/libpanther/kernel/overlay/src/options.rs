@@ -14,7 +14,7 @@ impl Overlay {
     }
 
     /// 動きを止める（全体設定 `design.reduce_motion`）。全パネルのイン・アウトやグライド、暗転の幕のフェード、マグネットの
-    /// 行き過ぎる動きとはまる所の見本のフェードをやめ、動いている途中のものは最終状態にする。パネルごとの [`Self::set_animated`] とは独立で、解除すると各パネルの `animated` に戻る。
+    /// 行き過ぎる動きをやめ、動いている途中のものは最終状態にする。パネルごとの [`Self::set_animated`] とは独立で、解除すると各パネルの `animated` に戻る。
     pub fn set_reduced_motion(&mut self, vr: &mut dyn VrBackend, on: bool) {
         // 長さを `animation` から受け取る動きも止める（フレームループのスレッドの値。どちらから設定しても同じ）。
         animation::set_reduced(on);
@@ -106,6 +106,11 @@ impl Overlay {
         self.reshade(vr);
     }
 
+    /// 動きを止めているか（[`Self::set_reduced_motion`]）。
+    pub fn reduced_motion(&self) -> bool {
+        self.reduced_motion
+    }
+
     /// 現在の UI の明るさ（未設定なら 1）。
     pub fn brightness(&self) -> f32 {
         self.brightness.unwrap_or(1.0)
@@ -126,9 +131,7 @@ impl Overlay {
                 continue;
             }
             p.shade = shade;
-            if !self.present_ghost(vr, id) {
-                Self::present(vr, &mut self.panels[id], false);
-            }
+            Self::present(vr, p, false);
         }
     }
 

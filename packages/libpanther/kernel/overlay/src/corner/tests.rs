@@ -302,8 +302,8 @@ fn the_corner_line_fades_in_at_the_pointed_corner() {
             .truncate()
             .abs_diff_eq(Vec2::new(-face.x, face.y), 1e-4)
     );
-    // ナビゲーションバーと重なっても前に出ないよう、はまる所の見本と同じだけ奥に置き、描画順もパネルの下にする。
-    assert!((o.pose.position.z - (-1.0 - GHOST_SINK)).abs() < 1e-5);
+    // ナビゲーションバーと重なっても前に出ないよう、少し奥に置き、描画順もパネルの下にする。
+    assert!((o.pose.position.z - (-1.0 - LINE_SINK)).abs() < 1e-5);
     assert!(o.sort < vr.backend.overlays[0].sort);
     // 右下の線を半回転させて左上に置く。
     let roll = o.pose.orientation * Vec3::X;

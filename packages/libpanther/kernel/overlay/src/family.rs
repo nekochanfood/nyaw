@@ -159,14 +159,14 @@ impl Overlay {
     /// 親子の姿勢を同期する。グラブ中の子は carry なら親を子に合わせ、そうでなければ親との相対位置を再計算する。
     /// その後、非グラブの子を親（浅い順）に合わせる。親がグラブされてもデバイス追従で動いても子はここで追従する。
     // ponytail: 親のリサイズでは子の相対位置を変えない（子はそのサイズのまま）。
-    /// 磁石で引いている子（`pulled`。[`Magnet`]）は親を連れず、親との位置関係も変更しない。
+    /// 操作が置き場所を決めている子（`steered`。[`Steer`]）は親を連れず、親との位置関係も変更しない。
     pub(crate) fn settle_family(
         &mut self,
         vr: &mut dyn VrBackend,
         dragged: &[PanelId],
-        pulled: &[PanelId],
+        steered: &[PanelId],
     ) {
-        for &id in dragged.iter().filter(|id| !pulled.contains(id)) {
+        for &id in dragged.iter().filter(|id| !steered.contains(id)) {
             let mut cur = id;
             while let Some(Parent {
                 panel, carry, slot, ..
@@ -336,7 +336,7 @@ impl Overlay {
             let eye = self.hmd.position;
             // ドック子（ダッシュボードにはめた画面）のバーは頭からの距離でサイズ変更しない（1m 先でのサイズ固定。
             // ダッシュボードと一体の部品として画面との比率を維持する）。掴んだまま吸い付いた画面も、離すのを待たずにはめた扱い。
-            let docked = o.parent.is_some_and(|q| q.docked) || self.stuck(owner);
+            let docked = o.parent.is_some_and(|q| q.docked) || self.steered_to_dock(owner);
             let leaving = o.hidden || o.closed;
             let p = &mut self.panels[id];
             let size = if leaving {

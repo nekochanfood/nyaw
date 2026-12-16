@@ -186,7 +186,7 @@ pub fn undock(panel: PanelId, cx: &mut App) {
 }
 
 /// `owner` の上端をドックとして登録する（`tilt` 分の角度で起こして立てる。[`dock`] で使用）。
-/// ドック対応画面（[`PanelSpec::dockable`]）は掴んで引き抜き、近づけて離すと装着される（オーバーレイ層のマグネット）。
+/// 掴んで着脱する動きは、アプリが差し込む（[`kernel::overlay::Gesture`]）。
 pub fn offer_dock(owner: PanelId, tilt: f32, cx: &mut App) {
     cx.default_global::<PanelControl>().dock = Some((owner, tilt));
     command(owner, PanelCommand::DockSlot(Some(tilt)), cx);
@@ -386,12 +386,11 @@ fn same_media(
 }
 
 /// `before` から `after` への変化に、他のパネルにも表示されうる状態が含まれるか。描画解像度・レーザーが指しているか・
-/// ドックの一行・角の線・スピーカーはそのパネル固有の状態で、他のパネルは描き直さなくてよい。
+/// 角の線・スピーカーはそのパネル固有の状態で、他のパネルは描き直さなくてよい。
 pub(crate) fn shared_change(before: &PanelStatus, after: &PanelStatus) -> bool {
     PanelStatus {
         lod: after.lod,
         pointed: after.pointed,
-        dock_hint: after.dock_hint,
         corner_held: after.corner_held,
         audio: after.audio,
         ..before.clone()

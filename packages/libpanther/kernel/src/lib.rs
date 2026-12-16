@@ -24,8 +24,8 @@ pub use config::{
     DominantHand, LodQuality, PointerMode, SCALE_STEP, UI_SCALE_MAX, UI_SCALE_MIN,
 };
 pub use overlay::{
-    self, Anchor, Carry, DockHint, LazyFollow, Overlay, Panel, PanelId, Parent, Pointer,
-    PointerEvent, ResizeLimits, UiEvent,
+    self, Anchor, Carry, LazyFollow, Overlay, Panel, PanelId, Parent, Pointer, PointerEvent,
+    ResizeLimits, UiEvent,
 };
 pub use subsystems::ControllerState;
 pub use vr::{Device, Fov, Hand, Pose, Runtime, Vec2, VrBackend, VrError};
@@ -313,8 +313,6 @@ pub struct PanelStatus {
     pub desktop_stats: Option<DesktopStats>,
     /// このパネルのスピーカー。
     pub audio: AudioStatus,
-    /// ドッキングスロットの見本（[`Pointer::Dock`]）の場合、その手で掴んでいる画面に表示する一行（`Overlay::dock_hint`）。
-    pub dock_hint: Option<DockHint>,
     /// 角の線（[`Pointer::Corner`]）の場合、その手で角を掴んで大きさを変えている途中か（`Overlay::corner_held`）。
     pub corner_held: bool,
 }
@@ -814,7 +812,7 @@ impl<B: VrBackend> Kernel<B> {
     }
 
     /// 前の段階 `prev` から、距離で次の段階を決める。境目の前後で行き来しないよう、下げる側は閾値を縮める。
-    /// レーザーが指している（操作しようとしている）パネルとカーソル（長押しのリングの進みを毎フレーム描く）・ツールチップ、はまる所の見本、角の線、最高の精細さを頼まれた
+    /// レーザーが指している（操作しようとしている）パネルとカーソル（長押しのリングの進みを毎フレーム描く）・ツールチップ、操作の目印、角の線、最高の精細さを頼まれた
     /// パネル（[`PanelCommand::FullDetail`]）は、距離によらず LOD0。
     fn lod_for(&self, id: PanelId, prev: Option<u8>) -> u8 {
         if self.overlay.pointed(id)
@@ -822,7 +820,7 @@ impl<B: VrBackend> Kernel<B> {
             || self.panel(id).pointer.is_some_and(|(_, part)| {
                 matches!(
                     part,
-                    Pointer::Cursor | Pointer::Tooltip | Pointer::Dock | Pointer::Corner
+                    Pointer::Cursor | Pointer::Tooltip | Pointer::Mark | Pointer::Corner
                 )
             })
         {
@@ -1296,10 +1294,6 @@ impl<B: VrBackend> Kernel<B> {
             desktop: self.desktop_panels.get(&panel).map(|p| p.status.clone()),
             desktop_stats: self.desktop_panels.get(&panel).and_then(|p| p.stats),
             audio: self.audio_status(panel),
-            dock_hint: p
-                .pointer
-                .filter(|&(_, part)| part == Pointer::Dock)
-                .and_then(|(hand, _)| self.overlay.dock_hint(hand)),
             corner_held: p.pointer.is_some_and(|(hand, part)| {
                 part == Pointer::Corner && self.overlay.corner_held(hand)
             }),
@@ -1832,11 +1826,11 @@ mod tests {
         assert_eq!(k.panel_lod(p), 3);
     }
 
-    /// はまる所の見本の帯の文字が、距離で粗くならない。
+    /// 操作の目印に描いた文字が、距離で粗くならない。
     #[test]
-    fn dock_ghost_keeps_full_resolution_when_far_from_the_head() {
+    fn gesture_mark_keeps_full_resolution_when_far_from_the_head() {
         let (mut k, p) = lod_kernel();
-        k.apply(p, PanelCommand::Pointer(vr::Hand::Right, Pointer::Dock));
+        k.apply(p, PanelCommand::Pointer(vr::Hand::Right, Pointer::Mark));
         k.subsystems.backend.frame.hmd.position = vr::Vec3::Z * 100.0;
         k.tick();
         assert_eq!(k.panel_lod(p), 0);

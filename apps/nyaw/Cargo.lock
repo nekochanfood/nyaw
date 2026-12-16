@@ -630,6 +630,7 @@ name = "beam"
 version = "2026.0.6-dev.0"
 dependencies = [
  "design",
+ "gestures",
  "gpui",
  "i18n",
  "kernel",

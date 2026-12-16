@@ -52,9 +52,7 @@ impl Overlay {
         assert_rgba_len(width, height, rgba.len());
         self.set_streamed(panel, false);
         // RGBA の送信は失敗を返さない（バックエンドがログに記録する）。
-        let _ = self.submit_with(vr, panel, width, height, |surface| {
-            surface.store(width, height, rgba)
-        });
+        let _ = self.submit_with(vr, panel, |surface| surface.store(width, height, rgba));
     }
 
     /// [`Self::submit`] の、画素を複製せずに受け取る版（画面の配信）。
@@ -68,7 +66,7 @@ impl Overlay {
     ) {
         assert_rgba_len(width, height, rgba.len());
         self.set_streamed(panel, true);
-        let _ = self.submit_with(vr, panel, width, height, |surface| {
+        let _ = self.submit_with(vr, panel, |surface| {
             surface.store_owned(width, height, rgba)
         });
     }
@@ -81,11 +79,10 @@ impl Overlay {
         panel: PanelId,
         image: Arc<vr::ExternalImage>,
     ) -> Result<(), VrError> {
-        let (width, height) = (image.width(), image.height());
         // 明るさは送る絵に合わせる（配信の絵を除外する設定）ので、送る前に配信の絵とみなす。取り込めなければ戻す。
         let was = self.panels[panel].streamed;
         self.set_streamed(panel, true);
-        let sent = self.submit_with(vr, panel, width, height, |s| s.store_external(image));
+        let sent = self.submit_with(vr, panel, |s| s.store_external(image));
         if sent.is_err() {
             // 送る前に掛けた明るさ（ミラーリングの絵とみなした倍率）を、前の絵の倍率に戻して出し直す。
             self.set_streamed(panel, was);
@@ -107,8 +104,6 @@ impl Overlay {
         &mut self,
         vr: &mut dyn VrBackend,
         panel: PanelId,
-        width: u32,
-        height: u32,
         store: impl FnOnce(&mut Surface),
     ) -> Result<(), VrError> {
         let p = &mut self.panels[panel];
@@ -136,7 +131,6 @@ impl Overlay {
         if sent.is_ok() && self.panels[panel].awaiting.is_some() {
             self.reveal(vr, panel);
         }
-        self.ghost_drawn(vr, panel, width, height);
         sent
     }
 
@@ -249,10 +243,10 @@ impl Overlay {
             .filter_map(|h| h.dragging)
             .map(|d| d.0)
             .collect();
-        // 子を掴んで親を連れていくときは、親も手に従う。磁石を効かせて掴んでいる画面は親を連れていかない。
-        let pulled = self.pulled();
+        // 子を掴んで親を連れていくときは、親も手に従う。操作が置き場所を決めているパネルは親を連れていかない。
+        let steered = self.steered();
         for d in dragged.clone() {
-            if pulled.contains(&d) {
+            if steered.contains(&d) {
                 continue;
             }
             dragged.extend(carried(&self.panels, d));
@@ -315,10 +309,12 @@ impl Overlay {
         for id in std::mem::take(&mut self.dismissed) {
             self.close(vr, id);
         }
-        self.settle_family(vr, &dragged, &pulled);
+        self.settle_family(vr, &dragged, &steered);
         self.glide(&dragged, now);
-        // 離した画面の吸い付く動きは次の tick から（この tick はまだ掴んでいた扱いで、動きを止めてしまう）。
-        self.land(vr);
+        // 離したパネルを操作が動かすのは次の tick から（この tick はまだ掴んでいた扱いで、動きを止めてしまう）。
+        for (hand, id) in std::mem::take(&mut self.released) {
+            self.each_gesture(|g, overlay| g.released(overlay, vr, hand, id));
+        }
         let mut parents = std::collections::HashSet::new();
         for &id in &self.present {
             let p = &self.panels[id];
@@ -365,7 +361,6 @@ impl Overlay {
         self.place_nav_bars(vr, now);
         self.place_layers(vr, &dragged);
         self.place_pointers(vr);
-        self.place_ghosts(vr, now);
         self.place_stand_ins(vr, now);
         self.place_corners(vr, now);
         self.each_gesture(|g, overlay| g.place(overlay, vr, now));

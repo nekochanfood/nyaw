@@ -567,8 +567,12 @@ impl Overlay {
             Pointer::Cursor => CURSOR_SORT,
             Pointer::Drag => DRAG_SORT,
             Pointer::Tooltip => TOOLTIP_SORT + tooltip_step(hand),
-            Pointer::Dock | Pointer::Corner => GHOST_SORT,
+            Pointer::Mark | Pointer::Corner => MARK_SORT,
         };
+        // 目印は、操作が見せるまで出さない。
+        if part == Pointer::Mark {
+            p.opacity = 0.0;
+        }
         p.surface.set_sort(vr, sort);
         // レーザーは長さ（幅）のみ変更、太さ（高さ）は生成時のまま。
         if part == Pointer::Laser {

@@ -34,7 +34,6 @@ impl Overlay {
             self.pointer_smoothing()
         };
         let release = self.pointer_release().to_radians();
-        let scale = self.scale();
         let hands_held = self.hands_held;
         let st = self.hands.entry(c.hand).or_default();
         // 差し込まれた操作が両手を使っている間は、レーザーもパネルの操作もしない（握りと押下の状態だけ追う）。
@@ -175,24 +174,6 @@ impl Overlay {
                     facing(at, frame.hmd.position, frame.hmd.panel_up())
                         .unwrap_or(reference.orientation),
                 ) * pivot;
-                // はめられる画面は、はまる所との間に磁石が効く（引っこ抜く・吸い付く）。はめる場所は掴んだ後に出入りする
-                // （掴んだままダッシュボードを開閉する）ので、消えたら磁石を外し、磁石が無い間は毎 tick 作り直す。
-                if st.magnet.is_some_and(|m| {
-                    let o = &self.panels[m.owner()];
-                    o.closed || o.hidden
-                }) {
-                    st.magnet = None;
-                }
-                if st.direct && st.magnet.is_none() {
-                    st.magnet = Magnet::grab(&self.panels, &self.present, self.dock_slot, id);
-                }
-                let slot = st
-                    .magnet
-                    .map(|m| m.slot(&self.panels, &self.present, scale, id));
-                // はまる所に付いている画面は、大きさを変えている間は手が離れても抜かない。
-                // 掴んだ点も毎 tick 画面の今の位置に合わせ直すので、抜けるまでの距離は大きさを変え終えた時点から測る
-                // （トリガーを離した直後には抜けない）。
-                let hold = resizing && st.magnet.is_some_and(|m| m.stuck);
                 let animated = !self.reduced_motion;
                 // 親の面に吸い付く子は、面の近くでは面に沿って動かす。大きさを変えている間は変えない。
                 let parent = self.panels[id].parent.filter(|q| q.surface && !resizing);
@@ -233,31 +214,27 @@ impl Overlay {
                     st.drawn = Some(aim.orientation);
                     return;
                 }
+                // 差し込まれた操作が置き場所を決めなければ、手に付いて動く。
+                let direct = st.direct;
+                let steer = self.steer(Drag {
+                    hand: c.hand,
+                    panel: id,
+                    direct,
+                    started: false,
+                    resizing,
+                    target,
+                    dt: self.dt,
+                });
+                let st = self.hands.entry(c.hand).or_default();
                 let p = &mut self.panels[id];
-                let (pose, flipped) = match (st.magnet.as_mut(), slot) {
-                    (Some(m), Some(slot)) => m.follow(
-                        p.pose,
-                        slot,
-                        if hold { slot } else { target },
-                        self.dt,
-                        animated.then_some(self.style.dock),
-                    ),
-                    _ => (approach(p.pose, target, self.dt), None),
+                p.pose = match steer {
+                    Some(steer) => steer.pose,
+                    None => approach(p.pose, target, self.dt),
                 };
-                p.pose = pose;
-                if hold {
-                    let offset = aim
-                        .inverse()
-                        .transform_point((pose * pivot.inverse()).position);
+                if steer.is_some_and(|s| s.regrip) {
+                    let held = (p.pose * pivot.inverse()).position;
+                    let offset = aim.inverse().transform_point(held);
                     st.dragging = Some((id, offset, new_len, pivot, resize));
-                }
-                if let Some(stuck) = flipped {
-                    self.dock_snaps.push((id, stuck));
-                }
-                if let (Some(false), Some(m)) = (flipped, st.magnet)
-                    && magnet::unplug(p, m.owner())
-                {
-                    self.dock_changes.push((id, false));
                 }
                 // 取り付け先から届く範囲の外へは出さない。
                 if let (Some(reach), Some((device, _))) = (p.reach, &p.attached)
@@ -278,10 +255,8 @@ impl Overlay {
             st.dragging = None;
             st.scaling = None;
             st.surface = None;
-            // はまる所に付けたまま離したら、はめる（はまっていれば戻す）。この tick の終わりに（Overlay::land）。
-            if st.magnet.take().is_some_and(|m| m.stuck) {
-                self.landed.push(id);
-            }
+            st.steer = None;
+            self.released.push((c.hand, id));
             // 取り付け中なら、離した位置を新しいオフセットにする。
             for q in std::iter::once(id).chain(carried(&self.panels, id)) {
                 let p = &mut self.panels[q];
@@ -460,12 +435,19 @@ impl Overlay {
             st.dragging = Some((id, offset, t, pivot, resize));
             st.surface = None;
             st.before = (self.panels[id].size, self.panels[id].grab_anchor);
-            // はめられる画面そのものを掴んだら、磁石で引っこ抜く・はめる（バーを掴めばダッシュボードごと動く）。
             st.direct = id == grabbed;
-            st.magnet =
-                Magnet::grab(&self.panels, &self.present, self.dock_slot, id).filter(|_| st.direct);
+            let direct = st.direct;
             st.hover = None;
             st.select = false;
+            self.steer(Drag {
+                hand: c.hand,
+                panel: id,
+                direct,
+                started: true,
+                resizing: false,
+                target: self.panels[id].pose,
+                dt: self.dt,
+            });
             return;
         }
         if blocked(id) || swallow {

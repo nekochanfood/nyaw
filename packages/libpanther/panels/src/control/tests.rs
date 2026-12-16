@@ -4,7 +4,8 @@ use std::{cell::RefCell, rc::Rc};
 
 use super::*;
 use crate::test_util::*;
-use kernel::vr::{Quat, RawController, Vec3, mock::MockBackend};
+use kernel::overlay::{Drag, Gesture, Overlay, Steer};
+use kernel::vr::{Quat, RawController, Vec3, VrBackend, mock::MockBackend};
 
 #[derive(Default)]
 struct Log {
@@ -93,13 +94,33 @@ fn hand(kernel: &mut Kernel<MockBackend>, to: Vec3, grab: bool) {
     }
 }
 
-/// ドック中の画面を手で引き抜き、再び近づけて離すとドック状態の記録（[`docked`]）が追従する。掴んだまま抜けた・
-/// 吸い付いたときはアプリに知らせ、[`dock`] で装着したときと、離したときは知らせない。
+/// はまっている画面を掴むと外し、離すとはめる操作。
+#[derive(Debug, Default)]
+struct DockByHand;
+
+impl Gesture for DockByHand {
+    fn drag(&mut self, overlay: &mut Overlay, drag: &Drag) -> Option<Steer> {
+        if overlay.in_dock(drag.panel) {
+            overlay.undock(drag.panel);
+            overlay.snap_dock(drag.panel, false);
+        }
+        None
+    }
+
+    fn released(&mut self, ov: &mut Overlay, vr: &mut dyn VrBackend, _: Hand, panel: PanelId) {
+        ov.snap_dock(panel, true);
+        ov.dock(vr, panel);
+    }
+}
+
+/// アプリの操作がドックの画面を着脱すると、ドック状態の記録（[`docked`]）が追従し、操作が知らせた着脱をアプリに知らせる。
+/// [`dock`] で装着したときは知らせない。
 #[gpui::test]
-fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut TestAppContext) {
+fn docking_by_a_gesture_updates_docked(cx: &mut TestAppContext) {
     let recorder = Recorder::default();
     cx.update(|cx| set_shell(recorder.clone(), cx));
     let mut kernel = Kernel::with_backend(MockBackend::default(), Default::default());
+    kernel.gestures_mut().get::<DockByHand>();
     let at = |y: f32| Pose::new(Vec3::new(0.0, y, -1.0), Quat::IDENTITY);
     let bar = kernel
         .add_panel("bar", at(-0.3), Vec2::new(1.0, 0.1), (1000, 100))
@@ -133,24 +154,12 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
     assert_eq!(sync(&mut kernel, cx), (Some(screen), none()));
     kernel.tick();
     let slot = kernel.panel(screen).pose.position;
-    let away = slot + Vec3::X * 0.5;
     hand(&mut kernel, slot, true);
-    hand(&mut kernel, away, true);
     assert_eq!(kernel.panel(screen).parent, None);
     assert_eq!(sync(&mut kernel, cx), (None, snapped(false)));
-    // 掴んだまま吸い付けると知らせ、そのまま引き抜き直すとまた知らせる（記録は離すまで変わらない）。
-    hand(&mut kernel, slot, true);
-    assert_eq!(sync(&mut kernel, cx), (None, snapped(true)));
-    hand(&mut kernel, away, true);
-    assert_eq!(sync(&mut kernel, cx), (None, snapped(false)));
-    hand(&mut kernel, away, false);
-    assert_eq!(sync(&mut kernel, cx), (None, none()));
-    hand(&mut kernel, away, true);
-    hand(&mut kernel, slot, true);
-    assert_eq!(sync(&mut kernel, cx), (None, snapped(true)));
     hand(&mut kernel, slot, false);
     assert_eq!(kernel.panel(screen).parent.map(|p| p.panel), Some(bar));
-    assert_eq!(sync(&mut kernel, cx), (Some(screen), none()));
+    assert_eq!(sync(&mut kernel, cx), (Some(screen), snapped(true)));
 }
 
 /// パネルの状態が変わると前後の状態をアプリに知らせ、アプリの設定が変わると全パネルを描き直す。
