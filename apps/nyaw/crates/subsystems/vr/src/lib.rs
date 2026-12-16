@@ -621,7 +621,7 @@ pub trait VrBackend {
     fn eye_view(&self, _eye: Eye) -> Option<EyeView> {
         None
     }
-    /// 合成の絵（[`Self::mirror`]）を読めるか。OpenVR（Windows）だけが読める。
+    /// 片目の絵を [`Self::begin_mirror`] で読めるか。
     fn can_mirror(&self) -> bool {
         false
     }

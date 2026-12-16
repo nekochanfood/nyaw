@@ -936,8 +936,8 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.backend.max_overlays()
     }
 
-    /// 両手のグリップで枠を出せるようにする（QR コードリーダー）。枠の中を写し取れないランタイム（novr、OpenXR、
-    /// Linux の OpenVR）では出さない（使えない枠に両手の操作を取られないため）。
+    /// 両手のグリップで枠を出せるようにする（QR コードリーダー）。枠の中を写し取れないときは、
+    /// 両手の操作を取られないように枠を出さない。
     pub fn set_frame_gesture(&mut self, on: bool) {
         let on = on && self.capture_available();
         if !on {
@@ -949,9 +949,11 @@ impl<B: VrBackend> Kernel<B> {
         self.overlay.set_frame_gesture(on);
     }
 
-    /// 枠の中を写し取れるか（ランタイムが合成の絵を読めるか）。
+    /// 枠の中を写し取れるか。
     pub fn capture_available(&self) -> bool {
-        self.subsystems.backend.can_mirror()
+        // OpenXR は撮影のたびに接続を読み出し側へ渡す。再接続を待つ間も
+        // set_frame_gesture(true) が読み出し中の結果を捨てないようにする。
+        self.readback.is_some() || self.subsystems.backend.can_mirror()
     }
 
     /// 今出している両手のグリップの枠（出していなければ `None`）。
@@ -1314,6 +1316,21 @@ impl<B: VrBackend> Kernel<B> {
 mod tests {
     use super::*;
     use vr::mock::MockBackend;
+
+    #[test]
+    fn capture_survives_reconnecting_until_explicit_cancel() {
+        let (mut k, _) = kernel();
+        let (tx, rx) = std::sync::mpsc::channel();
+        k.readback = Some(rx);
+        k.set_frame_gesture(true);
+        assert!(k.capture_pending());
+        tx.send(Capture::Unavailable).unwrap();
+        k.step_capture();
+        assert_eq!(k.take_captures(), vec![Capture::Unavailable]);
+        k.readback = Some(std::sync::mpsc::channel().1);
+        k.set_frame_gesture(false);
+        assert!(!k.capture_pending());
+    }
 
     fn kernel() -> (Kernel<MockBackend>, PanelId) {
         let mut k = Kernel::with_backend(MockBackend::default(), Config::default());

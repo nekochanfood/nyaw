@@ -67,7 +67,9 @@ OpenVR 環境における操作は、SteamVR Input システム（`openvr/action
 
 ### 合成の絵の読み出し（`mirror`）
 
-`VrBackend::mirror(eye, region)` は、ランタイムが最後に合成した片目の絵（ほかのアプリも含む）のうち、範囲 `region`（幅と高さに対する割合）を RGBA で返す。QR コードリーダーの写し取りに使う。読めるかは `can_mirror` が返し、OpenVR の Windows だけが読める（`openvr/mirror.rs`）。初めて読むときに、SteamVR が使う GPU（`GetDXGIOutputInfo`。分からなければ既定の GPU）に自分の D3D11 のデバイスを作る。`GetMirrorTextureD3D11` で受け取った共有の絵の範囲だけを読み出し用のテクスチャへ写して CPU で読み、`ReleaseMirrorTextureD3D11` で必ず返す。Linux の SteamVR は OpenGL の口（`GetMirrorTextureGL`）しかないため、読めないことを返す。`eye_view(eye)` は `GetEyeToHeadTransform` と `GetProjectionRaw`（上下の符号を上が正にそろえる）から作る。実機で確かめる無視したテスト `reads_the_composed_image` がある（SteamVR と HMD が要る）。
+Linux の OpenXR は [明示 API Layer](../../../installer/openxr-qr/README.md) を主アプリが使っている間、`openxr/mirror.rs` で左目の投影画像を読む。`eye_view` は VIEW 空間の `xrLocateViews` から求め、`begin_mirror` は範囲を送って受信を別スレッドへ渡す。待受（`$XDG_RUNTIME_DIR` のソケット）の作成もファイルを扱うため別スレッドで行い、失敗したら 1 秒後に作り直す。接続は撮影ごとに張り直す。他のアプリの絵は含まない。
+
+`VrBackend::mirror(eye, region)` は、ランタイムが最後に合成した片目の絵（ほかのアプリも含む）のうち、範囲 `region`（幅と高さに対する割合）を RGBA で返す。QR コードリーダーの写し取りに使う。読めるかは `can_mirror` が返し、合成画像を読めるのは Windows の OpenVR（`openvr/mirror.rs`）。初めて読むときに、SteamVR が使う GPU（`GetDXGIOutputInfo`。分からなければ既定の GPU）に自分の D3D11 のデバイスを作る。`GetMirrorTextureD3D11` で受け取った共有の絵の範囲だけを読み出し用のテクスチャへ写して CPU で読み、`ReleaseMirrorTextureD3D11` で必ず返す。Linux の SteamVR は OpenGL の口（`GetMirrorTextureGL`）しかないため、読めないことを返す。`eye_view(eye)` は `GetEyeToHeadTransform` と `GetProjectionRaw`（上下の符号を上が正にそろえる）から作る。実機で確かめる無視したテスト `reads_the_composed_image` がある（SteamVR と HMD が要る）。
 
 ## HUD セーフエリアの算出（HUD のセーフエリア）
 
