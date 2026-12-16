@@ -1114,6 +1114,14 @@ impl Session for Capture {
         if touch.phase == TouchPhase::Up && self.mouse.pressed_by != Some(touch.id) {
             return Ok(());
         }
+        // 行き先のモニターを DXGI で開き直していて新しい画像が届いていなければ、映っている位置が今の画面のどこに当たるか
+        // 分からない。移動は送らず、離したら移動せずにドラッグを取り消す。
+        if onto.kind == SourceKind::Screen && dxgi::stale(HMONITOR(onto.target as _)) {
+            return match touch.phase {
+                TouchPhase::Up | TouchPhase::Cancel => self.mouse.cancel_drag(touch.id),
+                _ => Ok(()),
+            };
+        }
         let Ok(bounds) = bounds_of(onto) else {
             return if touch.phase == TouchPhase::Up {
                 self.release_at_press(touch)

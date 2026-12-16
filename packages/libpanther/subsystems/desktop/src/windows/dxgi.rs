@@ -13,9 +13,22 @@ use ::windows::Win32::{
     },
 };
 use std::{
-    sync::atomic::{AtomicBool, Ordering},
+    sync::{
+        Mutex,
+        atomic::{AtomicBool, Ordering},
+    },
     time::{Duration, Instant},
 };
+
+/// 出力が失効して、開き直した出力の画像をまだ返していないモニター。別の配信からこのモニターへドラッグするときに確かめる。
+/// 切り離した前のワーカーと新しい配信が同じモニターを同時に持つことがあるので、配信ごとに 1 つずつ入れる。
+static STALE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
+
+/// `monitor` を DXGI で映している配信が、失効した出力を開き直して最初の画像を返すまでの間にある。
+pub(super) fn stale(monitor: HMONITOR) -> bool {
+    let key = monitor.0 as usize;
+    STALE.lock().is_ok_and(|stale| stale.contains(&key))
+}
 
 /// 出力を開けない間に、開き直しを試す間隔。
 const RETRY: Duration = Duration::from_millis(100);
@@ -131,7 +144,7 @@ impl Duplication {
         let mut frame = result?;
         if let Some(frame) = &mut frame {
             rotate(frame, unsafe { output.GetDesc() }.Rotation);
-            self.stale = false;
+            self.set_stale(false);
         }
         Ok(frame)
     }
@@ -141,10 +154,26 @@ impl Duplication {
         self.stale
     }
 
+    fn set_stale(&mut self, stale: bool) {
+        if self.stale == stale {
+            return;
+        }
+        self.stale = stale;
+        let key = self.monitor.0 as usize;
+        let Ok(mut list) = STALE.lock() else {
+            return;
+        };
+        if stale {
+            list.push(key);
+        } else if let Some(i) = list.iter().position(|&k| k == key) {
+            list.swap_remove(i);
+        }
+    }
+
     /// 表示モードの変更や保護されたデスクトップへの切り替えで失効した出力を解放し、同じモニターを探し直す。
     fn lose(&mut self) -> Result<Option<Frame>, Error> {
         self.output = None;
-        self.stale = true;
+        self.set_stale(true);
         let now = Instant::now();
         self.lost = Some((now, now));
         self.reopen()
@@ -167,6 +196,12 @@ impl Duplication {
             Err(e) => return Err(e.into()),
         }
         Ok(None)
+    }
+}
+
+impl Drop for Duplication {
+    fn drop(&mut self) {
+        self.set_stale(false);
     }
 }
 
