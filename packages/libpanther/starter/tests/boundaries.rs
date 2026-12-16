@@ -1,5 +1,5 @@
-//! libpanther のクレートの境界を検査する。ライセンスは MIT OR Apache-2.0 に揃え、依存はこのワークスペースの中に閉じる。
-//! アプリのクレートに依存すると、libpanther を使うほかのアプリにも、そのライセンスの条件が及ぶ。
+//! Panther のクレートの境界を検査する。ライセンスは MIT OR Apache-2.0 に揃え、依存はこのワークスペースの中に閉じる。
+//! アプリのクレートに依存すると、Panther を使うほかのアプリにも、そのライセンスの条件が及ぶ。
 // cargo metadata を実行し、Cargo.toml を読むため、OS の機能の制限（clippy.toml）を外す。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
@@ -38,7 +38,7 @@ fn every_crate_is_permissive_and_depends_only_on_this_workspace() {
             if let Some(path) = dep["path"].as_str() {
                 assert!(
                     Path::new(path).starts_with(root),
-                    "{name}: libpanther の外に依存している: {path}"
+                    "{name}: Panther の外に依存している: {path}"
                 );
             }
         }
@@ -100,7 +100,7 @@ fn allowed(from: &str, to: &str) -> bool {
                 | ("apps", "os")
                 | ("desktop", "wm")
                 | ("desktop", "os" | "keyboard" | "compositor" | "apps")
-                | ("compositor" | "keyboard" | "update" | "net", "os")
+                | ("compositor" | "keyboard" | "update" | "net" | "wm", "os")
                 | ("media" | "notifications", "desktop" | "os" | "apps")
         ),
         4 => true,

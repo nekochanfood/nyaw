@@ -114,10 +114,10 @@ pub(crate) struct Binaural(Handle);
 // SAFETY: Phonon と同じ。
 unsafe impl Send for Binaural {}
 
-/// ライブラリの検索名。`NYAW_PHONON` 環境変数でパスを指定可能。未設定時は OS の既定の検索順序に従う（Windows は実行ファイルと同一ディレクトリが最優先）。
+/// ライブラリの検索名。`PANTHER_PHONON` 環境変数でパスを指定可能。未設定時は OS の既定の検索順序に従う（Windows は実行ファイルと同一ディレクトリが最優先）。
 /// Linux の `dlopen` は実行ファイルのディレクトリを探索しないため、そこに同梱したライブラリがあればそのパスを指定する。
 fn library_name() -> std::ffi::OsString {
-    if let Some(path) = std::env::var_os("NYAW_PHONON") {
+    if let Some(path) = std::env::var_os("PANTHER_PHONON") {
         return path;
     }
     let name = format!(

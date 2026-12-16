@@ -20,7 +20,7 @@ const MAX_INSTANCE_BUFFER_SIZE: u64 = 256 * 1024 * 1024;
 
 const INSTANCE_TEXTURE_TEXEL_SIZE: u64 = 16;
 
-/// NYAW: the record decoders shared by both transports (word strides are checked in the tests).
+/// PANTHER: the record decoders shared by both transports (word strides are checked in the tests).
 #[cfg(test)]
 const RECORD_SHADERS: &str = include_str!("shaders_records.wgsl");
 
@@ -107,7 +107,7 @@ struct GammaParams {
 #[repr(C)]
 struct PathSprite {
     bounds: Bounds<ScaledPixels>,
-    /// NYAW: 1 for paths; a group's opacity when its image is blended.
+    /// PANTHER: 1 for paths; a group's opacity when its image is blended.
     opacity: f32,
 }
 
@@ -227,7 +227,7 @@ struct WgpuResources {
     path_intermediate_view: Option<wgpu::TextureView>,
     path_msaa_texture: Option<wgpu::Texture>,
     path_msaa_view: Option<wgpu::TextureView>,
-    /// NYAW: one transparent target per level of nested groups (the size of the path textures).
+    /// PANTHER: one transparent target per level of nested groups (the size of the path textures).
     group_targets: Vec<(wgpu::Texture, wgpu::TextureView)>,
 }
 
@@ -1248,7 +1248,7 @@ impl WgpuRenderer {
     }
 }
 
-/// NYAW: pipelines and bind group layouts already built on a device, by the parameters they were built with.
+/// PANTHER: pipelines and bind group layouts already built on a device, by the parameters they were built with.
 /// Creating them parses and compiles the shaders (~18 ms per renderer), and nyaw opens a headless renderer per panel.
 type SharedPipelines = Vec<(
     (wgpu::TextureFormat, wgpu::CompositeAlphaMode, u32, bool, bool),
@@ -1259,7 +1259,7 @@ type SharedPipelines = Vec<(
 static SHARED_PIPELINES: parking_lot::Mutex<SharedPipelines> = parking_lot::Mutex::new(Vec::new());
 
 impl WgpuRendererCore {
-    /// NYAW: [`Self::create_bind_group_layouts`] and [`Self::create_pipelines`], reusing what an earlier renderer
+    /// PANTHER: [`Self::create_bind_group_layouts`] and [`Self::create_pipelines`], reusing what an earlier renderer
     /// built on the same device with the same parameters. Entries of dropped (lost) devices are discarded.
     fn shared_pipelines(
         device: &Arc<wgpu::Device>,
@@ -1590,7 +1590,7 @@ impl WgpuRendererCore {
         Ok(submission)
     }
 
-    /// NYAW: encodes `scene` into `target_view`, drawing each group into the target one level down first.
+    /// PANTHER: encodes `scene` into `target_view`, drawing each group into the target one level down first.
     fn encode_scene(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
@@ -1711,7 +1711,7 @@ impl WgpuRendererCore {
         Ok(())
     }
 
-    /// NYAW: the transparent target of group depth `depth`, as large as the frame.
+    /// PANTHER: the transparent target of group depth `depth`, as large as the frame.
     fn group_target(&mut self, depth: usize) -> Result<wgpu::TextureView> {
         let format = self.target_format;
         let resources = &mut self.resources;
@@ -1792,7 +1792,7 @@ impl WgpuRendererCore {
 
     fn prepare_texture_bind_groups(&mut self, scene: &Scene) {
         let mut texture_ids = SmallVec::<[AtlasTextureId; 8]>::new();
-        // NYAW: the sprites of groups use the atlas too.
+        // PANTHER: the sprites of groups use the atlas too.
         let mut scenes = vec![scene];
         while let Some(scene) = scenes.pop() {
             scenes.extend(scene.groups.iter().map(|group| &*group.scene));
@@ -2432,13 +2432,13 @@ pub struct WgpuHeadlessRenderer {
     core: WgpuRendererCore,
     render_target: Option<HeadlessRenderTarget>,
     observed_error_generation: u64,
-    /// NYAW: clear to transparent and blend premultiplied ([`Self::new_transparent`]).
+    /// PANTHER: clear to transparent and blend premultiplied ([`Self::new_transparent`]).
     transparent: bool,
-    /// NYAW: the asynchronous readback ([`Self::render_and_read_back`]).
+    /// PANTHER: the asynchronous readback ([`Self::render_and_read_back`]).
     readback: Option<Readback>,
 }
 
-/// NYAW: two readback buffers, the slot whose copy was submitted and not yet read, and whether an image of this size has
+/// PANTHER: two readback buffers, the slot whose copy was submitted and not yet read, and whether an image of this size has
 /// been returned.
 #[cfg(all(
     not(target_family = "wasm"),
@@ -2453,7 +2453,7 @@ struct Readback {
     delivered: bool,
 }
 
-/// NYAW: the error of [`WgpuHeadlessRenderer::render_and_read_back`] when it has no image to return yet. The readback it
+/// PANTHER: the error of [`WgpuHeadlessRenderer::render_and_read_back`] when it has no image to return yet. The readback it
 /// queued is returned by the next call. The image last returned is still the newest one, so it is not copied and returned
 /// again.
 #[cfg(all(
@@ -2498,7 +2498,7 @@ impl WgpuHeadlessRenderer {
         Self::with_transparency(false)
     }
 
-    /// NYAW: a renderer for a transparent window: it clears to transparent black and returns
+    /// PANTHER: a renderer for a transparent window: it clears to transparent black and returns
     /// premultiplied-alpha pixels (as the Windows renderer does for `WindowBackgroundAppearance::Transparent`).
     pub fn new_transparent() -> anyhow::Result<Self> {
         Self::with_transparency(true)
@@ -2531,7 +2531,7 @@ impl WgpuHeadlessRenderer {
         })
     }
 
-    /// NYAW: renders `scene` and queues its readback without waiting for the GPU. Returns the readback queued by the
+    /// PANTHER: renders `scene` and queues its readback without waiting for the GPU. Returns the readback queued by the
     /// previous call, or [`ReadbackPending`] if that one has been collected. The image rendered now is returned by the next
     /// call, or by [`Self::collect_readback`]. Only the first call for a size waits and returns its own image.
     pub fn render_and_read_back(
@@ -2576,7 +2576,7 @@ impl WgpuHeadlessRenderer {
         Ok(image)
     }
 
-    /// NYAW: receives the readback queued by the last [`Self::render_and_read_back`] without rendering.
+    /// PANTHER: receives the readback queued by the last [`Self::render_and_read_back`] without rendering.
     /// Fails if none is pending.
     pub fn collect_readback(&mut self) -> anyhow::Result<image::RgbaImage> {
         let pending = self
@@ -2787,7 +2787,7 @@ impl WgpuHeadlessRenderer {
             .ok_or_else(|| anyhow::anyhow!("Headless render target was not created"))?
             .view
             .clone();
-        // NYAW: a transparent renderer clears to transparent and blends premultiplied.
+        // PANTHER: a transparent renderer clears to transparent and blends premultiplied.
         let clear = if self.transparent {
             wgpu::Color::TRANSPARENT
         } else {
@@ -3187,7 +3187,7 @@ mod tests {
             .expect("shader should validate");
     }
 
-    /// NYAW: the word strides of `shaders_records.wgsl` (both transports decode records word by word).
+    /// PANTHER: the word strides of `shaders_records.wgsl` (both transports decode records word by word).
     #[test]
     fn record_sizes_match_shader_word_strides() {
         let words = |name: &str| -> usize {
@@ -3215,7 +3215,7 @@ mod tests {
         );
     }
 
-    /// NYAW: the words `load_quad` reads, in order (`shaders_records.wgsl`).
+    /// PANTHER: the words `load_quad` reads, in order (`shaders_records.wgsl`).
     #[test]
     fn quad_layout_matches_record_decoder() {
         let quad = Quad {
@@ -3372,7 +3372,7 @@ mod tests {
         );
     }
 
-    // ---- NYAW: the vendor/gpui scene extensions, rendered on the real GPU ----
+    // ---- PANTHER: the vendor/gpui scene extensions, rendered on the real GPU ----
 
     #[cfg(target_os = "linux")]
     const CLEAR: [u8; 4] = [0, 0, 0, 0];

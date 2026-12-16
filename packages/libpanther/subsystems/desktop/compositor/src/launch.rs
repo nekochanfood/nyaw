@@ -71,7 +71,7 @@ mod tests {
     fn handle(x11: Option<&str>, fcitx: bool, xim: Option<&str>) -> Handle {
         let (commands, _receiver) = crate::channel::channel();
         Handle {
-            socket: "wayland-nyaw".into(),
+            socket: "wayland-test".into(),
             x11: x11.map(str::to_owned),
             fcitx,
             xim: xim.map(str::to_owned),
@@ -114,7 +114,7 @@ mod tests {
         let command = configured(&handle(None, false, None), false);
         assert_eq!(
             env(&command, "WAYLAND_DISPLAY"),
-            Some(Some(OsStr::new("wayland-nyaw")))
+            Some(Some(OsStr::new("wayland-test")))
         );
         assert_eq!(
             env(&command, "GDK_BACKEND"),

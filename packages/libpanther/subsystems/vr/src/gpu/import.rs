@@ -1097,7 +1097,7 @@ mod tests {
 
     /// CI の lavapipe では共有メモリの取り込みが揃うはずであり、検証せずに通ることを失敗にする。
     fn strict() -> bool {
-        std::env::var_os("NYAW_REQUIRE_GPU_IMPORT").is_some()
+        std::env::var_os("PANTHER_REQUIRE_GPU_IMPORT").is_some()
     }
 
     fn gpu() -> Gpu {

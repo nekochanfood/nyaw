@@ -640,7 +640,7 @@ impl TextLayout {
     ) -> LayoutId {
         let text_style = window.text_style();
         let font_size = text_style.font_size.to_pixels(window.rem_size());
-        // NYAW: `font_size` stays the design size (shaping scales it); the line box follows the drawn size.
+        // PANTHER: `font_size` stays the design size (shaping scales it); the line box follows the drawn size.
         let line_height = window.pixel_snap(
             text_style
                 .line_height
@@ -657,7 +657,7 @@ impl TextLayout {
         window.request_measured_layout(Default::default(), {
             let element_state = self.clone();
 
-            // NYAW: this runs after the element's style scope has ended, so the opt-out is carried in here.
+            // PANTHER: this runs after the element's style scope has ended, so the opt-out is carried in here.
             move |known_dimensions, available_space, window, cx| crate::with_text_exact(exact, || {
                 let wrap_width = if text_style.white_space == WhiteSpace::Normal {
                     known_dimensions.width.or(match available_space.width {

@@ -50,15 +50,15 @@ pub struct Scene {
     pub subpixel_sprites: Vec<SubpixelSprite>,
     pub polychrome_sprites: Vec<PolychromeSprite>,
     pub surfaces: Vec<PaintSurface>,
-    /// NYAW: subtrees blended as one image. See [`Self::push_group`].
+    /// PANTHER: subtrees blended as one image. See [`Self::push_group`].
     pub groups: Vec<SceneGroup>,
-    /// NYAW: while a group is open (`self` collects it), the scene it goes into and its opacity.
+    /// PANTHER: while a group is open (`self` collects it), the scene it goes into and its opacity.
     outer: Option<Box<(Scene, f32)>>,
-    /// NYAW: the box around everything drawn so far (the area a group is blended over).
+    /// PANTHER: the box around everything drawn so far (the area a group is blended over).
     drawn: Option<Bounds<ScaledPixels>>,
 }
 
-/// NYAW: primitives drawn into a transparent image of their own, which is then blended once with
+/// PANTHER: primitives drawn into a transparent image of their own, which is then blended once with
 /// `opacity` (CSS `opacity`). Without it each primitive is faded alone and shows through the ones above.
 pub struct SceneGroup {
     /// Draw order in the scene the group is part of.
@@ -90,7 +90,7 @@ impl Scene {
         self.drawn = None;
     }
 
-    /// NYAW: everything inserted until [`Self::pop_group`] becomes one [`SceneGroup`].
+    /// PANTHER: everything inserted until [`Self::pop_group`] becomes one [`SceneGroup`].
     pub fn push_group(&mut self, opacity: f32) {
         // The operations stay with the scene being painted, so replay ranges keep their indices.
         let mut paint_operations = std::mem::take(&mut self.paint_operations);
@@ -105,7 +105,7 @@ impl Scene {
         self.outer = Some(Box::new((outer, opacity)));
     }
 
-    /// NYAW: closes the group opened by [`Self::push_group`].
+    /// PANTHER: closes the group opened by [`Self::push_group`].
     pub fn pop_group(&mut self) {
         let Some(outer) = self.outer.take() else {
             debug_assert!(false, "pop_group without push_group");
@@ -137,7 +137,7 @@ impl Scene {
         });
     }
 
-    /// NYAW: whether primitives are going into a group.
+    /// PANTHER: whether primitives are going into a group.
     pub fn in_group(&self) -> bool {
         self.outer.is_some()
     }
@@ -180,7 +180,7 @@ impl Scene {
         }
 
         let order = self.next_order(clipped_bounds);
-        // NYAW: a drop shadow's blur is drawn up to three radii outside its bounds.
+        // PANTHER: a drop shadow's blur is drawn up to three radii outside its bounds.
         self.include(match &primitive {
             Primitive::Shadow(shadow) if shadow.inset == 0 => primitive
                 .bounds()
@@ -329,7 +329,7 @@ pub enum Primitive {
 
 #[expect(missing_docs)]
 impl Primitive {
-    /// NYAW: where it is drawn (a transformed primitive's bounding box), so overlapping draws keep their order.
+    /// PANTHER: where it is drawn (a transformed primitive's bounding box), so overlapping draws keep their order.
     pub fn bounds(&self) -> Bounds<ScaledPixels> {
         match self {
             Primitive::Shadow(shadow) => shadow.transformation.transform_bounds(shadow.bounds),
@@ -603,7 +603,7 @@ pub enum PrimitiveBatch {
         range: Range<usize>,
     },
     Surfaces(Range<usize>),
-    /// NYAW: index into [`Scene::groups`].
+    /// PANTHER: index into [`Scene::groups`].
     Group(usize),
 }
 
@@ -654,9 +654,9 @@ pub struct Quad {
     pub border_color: Hsla,
     pub corner_radii: Corners<ScaledPixels>,
     pub border_widths: Edges<ScaledPixels>,
-    /// NYAW: superellipse exponent `n = 2^k` of the rounded corners (CSS `superellipse(k)`). 2 (or 0, the default) is a circular corner.
+    /// PANTHER: superellipse exponent `n = 2^k` of the rounded corners (CSS `superellipse(k)`). 2 (or 0, the default) is a circular corner.
     pub corner_exponent: f32,
-    /// NYAW: where the quad is drawn (`bounds` and the corners are before it). See [`crate::Window::with_rotation`].
+    /// PANTHER: where the quad is drawn (`bounds` and the corners are before it). See [`crate::Window::with_rotation`].
     pub transformation: TransformationMatrix,
 }
 
@@ -699,9 +699,9 @@ pub struct Shadow {
     pub element_corner_radii: Corners<ScaledPixels>,
     /// 0 = drop shadow (rendered outside the element), 1 = inset shadow (rendered inside).
     pub inset: u32,
-    /// NYAW: superellipse exponent `2^k` of the corners (0 or 2 = circular); also keeps the struct 8-byte aligned.
+    /// PANTHER: superellipse exponent `2^k` of the corners (0 or 2 = circular); also keeps the struct 8-byte aligned.
     pub corner_exponent: f32,
-    /// NYAW: where the shadow is drawn (the bounds are before it). See [`crate::Window::with_rotation`].
+    /// PANTHER: where the shadow is drawn (the bounds are before it). See [`crate::Window::with_rotation`].
     pub transformation: TransformationMatrix,
 }
 
@@ -806,7 +806,7 @@ impl TransformationMatrix {
         }
     }
 
-    /// NYAW: the axis-aligned box around `bounds` once transformed.
+    /// PANTHER: the axis-aligned box around `bounds` once transformed.
     pub fn transform_bounds(&self, bounds: Bounds<ScaledPixels>) -> Bounds<ScaledPixels> {
         if *self == Self::unit() {
             return bounds;
@@ -823,7 +823,7 @@ impl TransformationMatrix {
         Bounds::from_corners(min, max)
     }
 
-    /// NYAW: [`Self::apply`] in scaled pixels.
+    /// PANTHER: [`Self::apply`] in scaled pixels.
     pub fn apply_scaled(&self, point: Point<ScaledPixels>) -> Point<ScaledPixels> {
         let p = self.apply(Point::new(Pixels(point.x.0), Pixels(point.y.0)));
         Point::new(ScaledPixels(p.x.0), ScaledPixels(p.y.0))
@@ -1066,7 +1066,7 @@ where
 }
 
 impl Path<ScaledPixels> {
-    /// NYAW: the path moved by `transformation` (the vertices, and the bounds to the box around them).
+    /// PANTHER: the path moved by `transformation` (the vertices, and the bounds to the box around them).
     pub fn transform(mut self, transformation: &TransformationMatrix) -> Self {
         if *transformation == TransformationMatrix::unit() {
             return self;

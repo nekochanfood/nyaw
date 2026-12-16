@@ -52,18 +52,18 @@ enum Backend {
     Portal,
 }
 
-/// `NYAW_CAPTURE=portal` で portal を指定したか（KDE と GNOME でも、コンポジタ自身の取り込みを使わない）。
+/// 環境変数 `CAPTURE`（接頭辞は [`os::env`]）の `portal` で portal を指定したか（KDE と GNOME でも、コンポジタ自身の取り込みを使わない）。
 fn forced_portal() -> bool {
-    std::env::var("NYAW_CAPTURE").as_deref() == Ok("portal")
+    os::env("CAPTURE").as_deref() == Some("portal")
 }
 
-/// 環境変数 `NYAW_CAPTURE`（`x11` / `wlr` / `portal`）で選ぶ。指定が無ければ、Wayland で wlr-screencopy を
+/// 環境変数 `CAPTURE`（`x11` / `wlr` / `portal`。接頭辞は [`os::env`]）で選ぶ。指定が無ければ、Wayland で wlr-screencopy を
 /// 提供していれば wlroots、提供していなければ portal、Wayland でなければ X11 を使う。
 fn backend() -> Result<Backend, Error> {
-    match std::env::var("NYAW_CAPTURE").as_deref() {
-        Ok("x11") => return Ok(Backend::X11),
-        Ok("wlr") => return Ok(Backend::Wlr),
-        Ok("portal") => return Ok(Backend::Portal),
+    match os::env("CAPTURE").as_deref() {
+        Some("x11") => return Ok(Backend::X11),
+        Some("wlr") => return Ok(Backend::Wlr),
+        Some("portal") => return Ok(Backend::Portal),
         _ => {}
     }
     let set = |key| std::env::var_os(key).is_some_and(|v| !v.is_empty());
@@ -124,7 +124,7 @@ pub(super) fn open(
     Ok(match backend()? {
         Backend::X11 => Box::new(x11::Capture::new(source, wake, import)?),
         Backend::Wlr => Box::new(wlr::Capture::new(source, wake, import)?),
-        // `NYAW_CAPTURE=portal` の指定は、その方式を必ず使う。
+        // 環境変数での portal の指定は、その方式を必ず使う。
         Backend::Portal if forced_portal() => Box::new(portal::Capture::new(source, wake, import)?),
         // コンポジタ自身の取り込み（KDE と GNOME）が使えれば、確認画面を出さずに配信する。使えなければ portal を使う。
         Backend::Portal => match native::Capture::new(&source, wake.clone(), import.clone()) {

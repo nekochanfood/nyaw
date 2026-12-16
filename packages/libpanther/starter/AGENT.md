@@ -4,7 +4,7 @@
 
 ## 責務
 
-libpanther のクレートだけで作る最小の VR アプリである。VR アプリを作るときの出発点と、libpanther だけでアプリを作れることの検査を兼ねる。nyaw の配布物には含まれない。ライセンスは `MIT OR Apache-2.0` とする。
+Panther のクレートだけで作る最小の VR アプリである。VR アプリを作るときの出発点と、Panther だけでアプリを作れることの検査を兼ねる。nyaw の配布物には含まれない。ライセンスは `MIT OR Apache-2.0` とする。
 
 ## アプリが用意するもの
 
@@ -27,4 +27,4 @@ cargo run -p starter -- --novr    # デスクトップのエミュレーター�
 ## テスト手法
 
 - **画面の操作 (`tests/app.rs`)**: [`testkit`](../testkit/AGENT.md) のキットでボタンを操作する。
-- **クレートの境界 (`tests/boundaries.rs`)**: libpanther の全クレートが `MIT OR Apache-2.0` であること、パスの依存（開発用を含む）が libpanther の外に出ないこと、依存が上の層から下の層に向かうことを検査する。CI の `cargo test` で実行される。
+- **クレートの境界 (`tests/boundaries.rs`)**: Panther の全クレートが `MIT OR Apache-2.0` であること、パスの依存（開発用を含む）が Panther の外に出ないこと、依存が上の層から下の層に向かうことを検査する。CI の `cargo test` で実行される。

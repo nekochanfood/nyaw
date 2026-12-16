@@ -1,7 +1,7 @@
 //! Prepares real runtimes (Monado / SteamVR) for E2E tests. The equivalent of Playwright's
 //! `npx playwright install` ([`install`]) and `webServer` ([`Launched`] returned by [`launch`]).
 //!
-//! ランタイムの準備は現在 Windows 向け。保存先は環境変数 `NYAW_RUNTIMES_PATH`（未指定時はアプリのデータ保存先の
+//! ランタイムの準備は現在 Windows 向け。保存先は環境変数 `PANTHER_RUNTIMES_PATH`（未指定時はアプリのデータ保存先の
 //! `runtimes`）。testkit はこのディレクトリ内のみを管理する。
 //! - SteamVR is managed by Steam, so testkit neither installs nor removes it (it only locates it and gives guidance).
 //! - Only one real runtime can run on a machine, so tests run one at a time (like Playwright's `workers: 1`).
@@ -100,7 +100,7 @@ pub fn root() -> PathBuf {
             .filter(|v| !v.is_empty())
             .map(PathBuf::from)
     };
-    if let Some(p) = env("NYAW_RUNTIMES_PATH") {
+    if let Some(p) = env("PANTHER_RUNTIMES_PATH") {
         return p;
     }
     kernel::subsystems::os::data_dir()
@@ -111,10 +111,10 @@ pub fn root() -> PathBuf {
 // --- Install --------------------------------------------------------------------------------
 
 /// Artifacts of Monado's GitLab CI `windows` job. The whole set is in `install/`.
-/// Defaults to the latest successful one on main. `NYAW_MONADO_JOB=<job id>` pins it to `jobs/<id>/artifacts`.
+/// Defaults to the latest successful one on main. `PANTHER_MONADO_JOB=<job id>` pins it to `jobs/<id>/artifacts`.
 fn monado_windows_artifact() -> String {
     let base = "https://gitlab.freedesktop.org/api/v4/projects/2685/jobs";
-    match std::env::var("NYAW_MONADO_JOB")
+    match std::env::var("PANTHER_MONADO_JOB")
         .ok()
         .filter(|v| !v.is_empty())
     {

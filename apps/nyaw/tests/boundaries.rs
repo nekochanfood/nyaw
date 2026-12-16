@@ -1,5 +1,5 @@
-//! nyaw のクレートの境界を検査する。ライセンス、クレート間の依存の方向、libpanther と揃える GPUI の指定が対象。
-//! libpanther の中の境界は、`packages/libpanther/starter/tests/boundaries.rs` が検査する。
+//! nyaw のクレートの境界を検査する。ライセンス、クレート間の依存の方向、Panther と揃える GPUI の指定が対象。
+//! Panther の中の境界は、`packages/libpanther/starter/tests/boundaries.rs` が検査する。
 // cargo metadata を実行し、Cargo.toml を読むため、OS の機能の制限（clippy.toml）を外す。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
@@ -26,8 +26,8 @@ fn text(v: &Value) -> &str {
     v.as_str().unwrap_or_default()
 }
 
-/// ワークスペースのルートから見た libpanther の場所。
-const LIBPANTHER: &str = "../../packages/libpanther/";
+/// ワークスペースのルートから見た Panther の場所。
+const PANTHER: &str = "../../packages/libpanther/";
 
 #[test]
 fn every_crate_is_mpl() {
@@ -37,9 +37,9 @@ fn every_crate_is_mpl() {
     }
 }
 
-/// クレートの層。上の層から下の層にだけ依存できる。libpanther のクレートの層は、その置き場所で決まる。
-fn layer(name: &str, libpanther: Option<&str>) -> Option<u8> {
-    if let Some(dir) = libpanther {
+/// クレートの層。上の層から下の層にだけ依存できる。Panther のクレートの層は、その置き場所で決まる。
+fn layer(name: &str, panther: Option<&str>) -> Option<u8> {
+    if let Some(dir) = panther {
         return Some(match dir.split('/').next()? {
             "foundation" => 0,
             "subsystems" => 1,
@@ -62,13 +62,13 @@ fn layer(name: &str, libpanther: Option<&str>) -> Option<u8> {
     })
 }
 
-/// `libpanther` は、`to` が libpanther のクレートのとき、その中での場所。
-fn allowed(from: &str, to: &str, libpanther: Option<&str>) -> bool {
+/// `panther` は、`to` が Panther のクレートのとき、その中での場所。
+fn allowed(from: &str, to: &str, panther: Option<&str>) -> bool {
     // 親のクレートだけが使う内部のクレート
     if matches!(to, "overlay" | "compositor" | "monado" | "openxr_scene") {
         return false;
     }
-    let (Some(a), Some(b)) = (layer(from, None), layer(to, libpanther)) else {
+    let (Some(a), Some(b)) = (layer(from, None), layer(to, panther)) else {
         return false;
     };
     if a != b {
@@ -101,9 +101,9 @@ fn runtime_dependencies_follow_layers() {
                 continue;
             };
             let path = path.replace('\\', "/");
-            let libpanther = path.split_once("/packages/libpanther/").map(|(_, dir)| dir);
+            let panther = path.split_once("/packages/libpanther/").map(|(_, dir)| dir);
             assert!(
-                allowed(name, target, libpanther),
+                allowed(name, target, panther),
                 "許可されない依存: {name} -> {target}"
             );
         }
@@ -124,7 +124,7 @@ fn rejects_reverse_and_unlisted_screen_dependencies() {
 }
 
 /// GPUI の版と `[patch]` は、両方のワークスペースの Cargo.toml に書く必要がある（`[patch]` は、ビルドを始めた
-/// ワークスペースのものだけが使われる）。ずれると、libpanther を CI と違う GPUI でビルドすることになる。
+/// ワークスペースのものだけが使われる）。ずれると、Panther を CI と違う GPUI でビルドすることになる。
 #[test]
 fn gpui_is_the_same_as_in_libpanther() {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -133,11 +133,11 @@ fn gpui_is_the_same_as_in_libpanther() {
         manifest
             .lines()
             .filter(|l| l.starts_with("gpui"))
-            .map(|l| l.replace(LIBPANTHER, ""))
+            .map(|l| l.replace(PANTHER, ""))
             .collect()
     };
     let ours = gpui(&root.join("Cargo.toml"));
     assert!(ours.iter().any(|l| l.contains("rev = ")), "{ours:?}");
     assert!(ours.iter().any(|l| l.contains("vendor/")), "{ours:?}");
-    assert_eq!(ours, gpui(&root.join(LIBPANTHER).join("Cargo.toml")));
+    assert_eq!(ours, gpui(&root.join(PANTHER).join("Cargo.toml")));
 }

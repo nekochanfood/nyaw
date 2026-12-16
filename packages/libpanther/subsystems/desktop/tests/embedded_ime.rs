@@ -1,11 +1,11 @@
 //! ホストの fcitx5 が nyaw の中のアプリの IME として働くことを、各言語のキーボードと IME の実際の使い方で確かめる
 //! スモークテスト。読みを打ち、変換し、文節や候補を選び直して確定する流れを繰り返し、アプリに入った文字列を比べる。
 //!
-//! fcitx5（`NYAW_SMOKE_IME` の入力メソッドを入れたもの）を動かし、`XKB_DEFAULT_LAYOUT` をその言語の配列にして実行
+//! fcitx5（`PANTHER_SMOKE_IME` の入力メソッドを入れたもの）を動かし、`XKB_DEFAULT_LAYOUT` をその言語の配列にして実行
 //! する（`LANGUAGES`）。IME は選んだ候補を学習して次からの順を変えるので、学習したデータを消してから、1 回の実行で
-//! 1 つのアプリ（`NYAW_SMOKE_APP`、既定は foot）を確かめる。端末（foot）では打ったコマンドの出力を、エディター
-//! （GTK、Qt、Firefox）ではコピーした文字列（ホストの表示サーバーが要る）を確かめる。`NYAW_SMOKE_SCENARIOS`
-//! （名前の一部、カンマ区切り）で場合を絞れ、`NYAW_SMOKE_SHOTS` のディレクトリには、変換中のアプリと変換候補の窓の
+//! 1 つのアプリ（`PANTHER_SMOKE_APP`、既定は foot）を確かめる。端末（foot）では打ったコマンドの出力を、エディター
+//! （GTK、Qt、Firefox）ではコピーした文字列（ホストの表示サーバーが要る）を確かめる。`PANTHER_SMOKE_SCENARIOS`
+//! （名前の一部、カンマ区切り）で場合を絞れ、`PANTHER_SMOKE_SHOTS` のディレクトリには、変換中のアプリと変換候補の窓の
 //! 画像を残す。Firefox は強制終了が続くと起動時に確認画面を出すので、`MOZ_DISABLE_AUTO_SAFE_MODE=1` を付ける。
 //! `cargo test -p desktop --test embedded_ime -- --ignored --nocapture`
 #![cfg(target_os = "linux")]
@@ -363,9 +363,9 @@ fn keys_are_written_as_characters_and_names() {
     );
 }
 
-/// `NYAW_SMOKE_SHOTS` のディレクトリがあれば、画像を PNG で残す（目で確かめるため）。
+/// `PANTHER_SMOKE_SHOTS` のディレクトリがあれば、画像を PNG で残す（目で確かめるため）。
 fn shot(name: &str, width: u32, height: u32, rgba: &[u8]) {
-    let Some(dir) = std::env::var_os("NYAW_SMOKE_SHOTS") else {
+    let Some(dir) = std::env::var_os("PANTHER_SMOKE_SHOTS") else {
         return;
     };
     let path = std::path::Path::new(&dir).join(format!("{}.png", name.replace(['/', ' '], "_")));
@@ -444,8 +444,8 @@ fn read_back(
 #[test]
 #[ignore = "starts real apps with fcitx5"]
 fn input_methods_are_used_as_on_the_desktop() {
-    let Ok(im) = std::env::var("NYAW_SMOKE_IME") else {
-        eprintln!("skip: NYAW_SMOKE_IME is not set");
+    let Ok(im) = std::env::var("PANTHER_SMOKE_IME") else {
+        eprintln!("skip: PANTHER_SMOKE_IME is not set");
         return;
     };
     let language = LANGUAGES
@@ -457,7 +457,7 @@ fn input_methods_are_used_as_on_the_desktop() {
         Ok(language.layout),
         "run with the keyboard of the language"
     );
-    let only: Vec<String> = std::env::var("NYAW_SMOKE_SCENARIOS")
+    let only: Vec<String> = std::env::var("PANTHER_SMOKE_SCENARIOS")
         .map(|s| s.split(',').map(str::to_owned).collect())
         .unwrap_or_default();
     let scenarios: Vec<&Scenario> = language
@@ -466,7 +466,7 @@ fn input_methods_are_used_as_on_the_desktop() {
         .filter(|s| only.is_empty() || only.iter().any(|o| s.name.contains(o.as_str())))
         .collect();
     let host = host_clipboard().is_some();
-    let id = std::env::var("NYAW_SMOKE_APP").unwrap_or_else(|_| "foot".into());
+    let id = std::env::var("PANTHER_SMOKE_APP").unwrap_or_else(|_| "foot".into());
     let keyboard = desktop::os_keyboard();
     let toggle = steps(language.toggle);
     let marker = std::env::temp_dir().join(format!("nyaw-ime-{}", std::process::id()));

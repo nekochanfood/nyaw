@@ -29,7 +29,7 @@ finish() {
 case "${1-}" in
 x11)
   # ウィンドウマネージャーの無い X サーバーなので、ゲームは X11 のウィンドウだけにする。
-  env -u WAYLAND_DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE NYAW_GAME_BACKENDS=x11 \
+  env -u WAYLAND_DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE PANTHER_GAME_BACKENDS=x11 \
     timeout 600 xvfb-run -a -s "-screen 0 1280x800x24" "${run[@]}"
   ;;
 sway)
@@ -41,7 +41,7 @@ sway)
 output HEADLESS-1 resolution 1280x800 position 0 0
 exec bash $work/test.sh
 CONFIG
-  env -u DISPLAY -u WAYLAND_DISPLAY -u NYAW_CAPTURE \
+  env -u DISPLAY -u WAYLAND_DISPLAY -u APP_CAPTURE \
     WLR_BACKENDS=headless WLR_LIBINPUT_NO_DEVICES=1 WLR_RENDERER=pixman \
     timeout 600 sway -c "$work/config" >"$work/desktop.log" 2>&1 || true
   finish

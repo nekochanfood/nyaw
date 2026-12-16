@@ -21,6 +21,11 @@ pub fn set_app(info: AppInfo) {
     );
 }
 
+/// アプリが読む環境変数 `name`（接頭辞は [`AppInfo::env_name`]）の値。設定されていなければ `None`。UTF-8 でない部分は置換文字にする。
+pub fn env(name: &str) -> Option<String> {
+    std::env::var_os(app().env_name(name)).map(|v| v.to_string_lossy().into_owned())
+}
+
 /// アプリの識別情報。指定していなければ [`AppInfo::UNNAMED`] とし、以降は変更できない。
 pub fn app() -> AppInfo {
     *APP.get_or_init(|| AppInfo::UNNAMED)

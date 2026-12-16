@@ -29,13 +29,13 @@ use crate::{Rect, Window};
 /// スクリプトの応答を待つ上限。
 const WAIT: Duration = Duration::from_secs(2);
 /// スクリプトが一覧を送り返す先。
-const REPLY_PATH: &str = "/io/github/nekochanfood/Nyaw/KWinReply";
-const REPLY_INTERFACE: &str = "io.github.nekochanfood.Nyaw.KWinReply";
+const REPLY_PATH: &str = "/libpanther/KWinReply";
+const REPLY_INTERFACE: &str = "libpanther.KWinReply";
 
 /// 一時ファイルの名前に付ける連番。呼び出しごとに別名にする。
 static NEXT: AtomicU32 = AtomicU32::new(0);
 
-/// KWin に登録するスクリプトの名前は、用途ごとにプロセスによらず固定にする（`nyaw-<用途>`）。解除できなかったものを、
+/// KWin に登録するスクリプトの名前は、用途ごとにプロセスによらず固定にする（`<アプリの識別子>-<用途>`）。解除できなかったものを、
 /// 次の呼び出しが（別のプロセスのものも）名前で解除できるようにするためである。同じ名前は同時に登録できないので、
 /// 呼び出しは直列にする。
 static BUSY: Mutex<()> = Mutex::new(());
@@ -56,7 +56,7 @@ fn replies() -> &'static Replies {
 /// スクリプトの送り先のオブジェクト。
 struct Receiver;
 
-#[zbus::interface(name = "io.github.nekochanfood.Nyaw.KWinReply")]
+#[zbus::interface(name = "libpanther.KWinReply")]
 impl Receiver {
     fn windows(&self, call: String, json: String) {
         let replies = replies();
@@ -190,7 +190,11 @@ fn inject(bus: &Connection, script: &str, what: &str, n: u32, deadline: Option<I
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
-    let path = dir.join(format!("nyaw-kwin-{what}-{}-{n}.js", std::process::id()));
+    let path = dir.join(format!(
+        "{}-kwin-{what}-{}-{n}.js",
+        os::app().id,
+        std::process::id()
+    ));
     let written = std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -210,7 +214,7 @@ fn inject(bus: &Connection, script: &str, what: &str, n: u32, deadline: Option<I
 }
 
 fn script_name(what: &str) -> String {
-    format!("nyaw-{what}")
+    format!("{}-{what}", os::app().id)
 }
 
 fn scripting<B>(
@@ -637,7 +641,7 @@ mod tests {
     #[test]
     fn the_windows_script_replies_to_the_caller_with_the_visible_windows() {
         let s = windows_script(":1.42", "7-3");
-        assert!(s.contains(r#"callDBus(":1.42", "/io/github/nekochanfood/Nyaw/KWinReply""#));
+        assert!(s.contains(r#"callDBus(":1.42", "/libpanther/KWinReply""#));
         assert!(s.contains(r#""Windows", "7-3""#));
         assert!(s.contains("w.minimized"));
         assert!(s.contains("workspace.stackingOrder"));

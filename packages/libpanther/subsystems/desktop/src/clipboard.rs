@@ -32,7 +32,7 @@ fn write(me: u64, text: &str) -> Result<(), Error> {
     let _paste = crate::linux::hold_paste();
     let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
     if RELEASED.load(Ordering::SeqCst) {
-        return Err(Error("nyaw is quitting".into()));
+        return Err(Error("the app is quitting".into()));
     }
     if LATEST.load(Ordering::SeqCst) != me {
         return Err(Error("a newer copy replaced this one".into()));

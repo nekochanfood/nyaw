@@ -71,7 +71,7 @@ pub(crate) fn page(
             |h| format!("{h:+.2} m"),
             Preference::DashboardHeight,
         ),
-        dim_slider(theme, cx, now.dashboard_dim),
+        dim_slider(theme, cx, now.veil_opacity),
     ];
     // 通知アンカー: HUD 通知の表示位置（上下左右の端および四隅）。
     let anchor = s.select(
@@ -191,7 +191,7 @@ fn dim_slider(theme: &Theme, cx: &mut App, now: f32) -> components::Button {
         move |at, _, cx| {
             let to = (at / step).round() * step;
             if (to - now).abs() > step / 2.0 {
-                ui::set(Setting::DashboardDim(to), cx)
+                ui::set(Setting::VeilOpacity(to), cx)
             }
         },
     );

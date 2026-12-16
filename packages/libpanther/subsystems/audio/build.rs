@@ -2,7 +2,7 @@
 //! `cargo build` のみで HRTF で再生可能になり、インストーラ（`installer/nyaw.iss`）もここから同梱する。SDK は版ごとに一度だけ
 //! ダウンロードして `%LOCALAPPDATA%\steamaudio-sdk\steamaudio-<版>`（Linux は `$XDG_DATA_HOME/steamaudio-sdk/steamaudio-<版>`）に保持する
 //! （target・worktree ごとにはダウンロードしない）。
-//! ダウンロード不可でもビルドは停止しない（実行時はパンニングにフォールバックする）。`NYAW_SKIP_PHONON` があれば何も行わない（CI の clippy・テスト）。
+//! ダウンロード不可でもビルドは停止しない（実行時はパンニングにフォールバックする）。`PANTHER_SKIP_PHONON` があれば何も行わない（CI の clippy・テスト）。
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -23,12 +23,12 @@ fn files(os: &str) -> Option<[(&'static str, &'static str); 2]> {
 
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:rerun-if-env-changed=NYAW_SKIP_PHONON");
+    println!("cargo:rerun-if-env-changed=PANTHER_SKIP_PHONON");
     let os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let Some(files) = files(&os) else {
         return;
     };
-    if env::var_os("NYAW_SKIP_PHONON").is_some() {
+    if env::var_os("PANTHER_SKIP_PHONON").is_some() {
         return;
     }
     // OUT_DIR は target/<profile>/build/audio-<hash>/out（Rust 1.100 からは build/audio/<hash>/out）。build の親が実行ファイルの置き場

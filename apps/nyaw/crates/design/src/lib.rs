@@ -5,7 +5,7 @@
 //! 2. **Utilities**（[`Theme`]）: 役割（Radix Colors に倣い、`accent` → `blue` のようなスケールの別名、`accent-solid` のような段の用途名、`panel` のようなテーマで変わる名前）→ 色。部品は役割のみを参照する。
 //!    役割の組のコントラスト比は build.rs が検証するため、スケールを変更しても可読性を確保できない組み合わせは作成できない。
 //!
-//! アニメーション（[`animation`]）: 出現・消滅・移動の 3 種の [`animation::Motion`] と、値を時間で遷移させる [`animation::Animation`]。値を動かす仕組みは libpanther の `animation` クレート。
+//! アニメーション（[`animation`]）: 出現・消滅・移動の 3 種の [`animation::Motion`] と、値を時間で遷移させる [`animation::Animation`]。値を動かす仕組みは Panther の `animation` クレート。
 //! 3. **Components**（[`components`]）: ボタン・スイッチ・スライダー。
 //!
 //! アイコンは Phosphor を [`icon`] モジュールで path として描画する（使用するもののみをビルドに含める）。

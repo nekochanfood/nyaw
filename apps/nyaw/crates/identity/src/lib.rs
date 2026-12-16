@@ -9,6 +9,7 @@ pub const NYAW: AppInfo = AppInfo {
     name: "nyaw",
     id: "nyaw",
     key: "nekochanfood.nyaw",
+    bus: "io.github.nekochanfood.Nyaw",
     version: env!("CARGO_PKG_VERSION"),
     repository: Some(env!("CARGO_PKG_REPOSITORY")),
 };
@@ -22,6 +23,8 @@ mod tests {
     fn the_identity_matches_released_builds() {
         assert_eq!((NYAW.name, NYAW.id), ("nyaw", "nyaw"));
         assert_eq!(NYAW.key, "nekochanfood.nyaw");
+        assert_eq!(NYAW.bus, "io.github.nekochanfood.Nyaw");
+        assert_eq!(NYAW.env_name("CAPTURE"), "NYAW_CAPTURE");
         assert_eq!(
             NYAW.repository,
             Some("https://github.com/nekochanfood/nyaw")

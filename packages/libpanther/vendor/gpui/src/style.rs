@@ -177,7 +177,7 @@ pub struct GridTemplate {
 static DEFAULT_CORNER_SUPERELLIPSE: std::sync::atomic::AtomicU32 =
     std::sync::atomic::AtomicU32::new(0x3f80_0000); // 1.0f32
 
-/// NYAW: sets the corner shape every rounded element gets unless it sets `corner_superellipse`
+/// PANTHER: sets the corner shape every rounded element gets unless it sets `corner_superellipse`
 /// (CSS `superellipse(k)`; 1 = circular, the initial value). The design crate calls this once at startup.
 pub fn set_default_corner_superellipse(k: f32) {
     DEFAULT_CORNER_SUPERELLIPSE.store(k.to_bits(), std::sync::atomic::Ordering::Relaxed);
@@ -187,7 +187,7 @@ fn default_corner_superellipse() -> f32 {
     f32::from_bits(DEFAULT_CORNER_SUPERELLIPSE.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-// NYAW: accessibility text settings. Sizes and weights written in code are always the design values; the text
+// PANTHER: accessibility text settings. Sizes and weights written in code are always the design values; the text
 // system applies these where glyphs are shaped and fonts are resolved, so no caller can forget them.
 // Per thread, not per process: GPUI lays out and paints on the one thread that runs the app, and tests
 // (one thread each) stay independent of each other.
@@ -198,7 +198,7 @@ thread_local! {
     static TEXT_EXACT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// NYAW: sets the factor every text is drawn at: the text system multiplies each font size it shapes (and
+/// PANTHER: sets the factor every text is drawn at: the text system multiplies each font size it shapes (and
 /// [`TextStyle::line_height_in_pixels`] each line height) by it, unless the text is [`Styled::text_exact`].
 /// Non-finite or non-positive values mean 1. Call it on the thread that runs the app, then redraw the windows.
 pub fn set_text_scale(scale: f32) {
@@ -210,18 +210,18 @@ pub fn set_text_scale(scale: f32) {
     TEXT_SCALE.set(scale);
 }
 
-/// NYAW: makes the text system draw every text lighter than bold in bold, unless the text is
+/// PANTHER: makes the text system draw every text lighter than bold in bold, unless the text is
 /// [`Styled::text_exact`]. Call it on the thread that runs the app, then redraw the windows.
 pub fn set_bold_text(bold: bool) {
     BOLD_TEXT.set(bold);
 }
 
-/// NYAW: the values last given to [`set_text_scale`] and [`set_bold_text`].
+/// PANTHER: the values last given to [`set_text_scale`] and [`set_bold_text`].
 pub fn text_settings() -> (f32, bool) {
     (TEXT_SCALE.get(), BOLD_TEXT.get())
 }
 
-/// NYAW: the factor texts are drawn at here ([`set_text_scale`]; 1 inside a [`Styled::text_exact`] subtree).
+/// PANTHER: the factor texts are drawn at here ([`set_text_scale`]; 1 inside a [`Styled::text_exact`] subtree).
 /// Text itself needs nothing; things sized to go with text (icons, hand-computed line boxes) multiply by it.
 pub fn text_scale() -> f32 {
     if TEXT_EXACT.get() {
@@ -231,7 +231,7 @@ pub fn text_scale() -> f32 {
     }
 }
 
-/// NYAW: the weight a text of `weight` is drawn in here ([`set_bold_text`]).
+/// PANTHER: the weight a text of `weight` is drawn in here ([`set_bold_text`]).
 pub fn adjusted_weight(weight: FontWeight) -> FontWeight {
     if BOLD_TEXT.get() && !TEXT_EXACT.get() && weight.0 < FontWeight::BOLD.0 {
         FontWeight::BOLD
@@ -240,12 +240,12 @@ pub fn adjusted_weight(weight: FontWeight) -> FontWeight {
     }
 }
 
-/// NYAW: the size a text of design size `size` is shaped at here.
+/// PANTHER: the size a text of design size `size` is shaped at here.
 pub(crate) fn drawn_font_size(size: Pixels) -> Pixels {
     size * text_scale()
 }
 
-/// NYAW: runs `f` with the global text scale and bold turned off (`exact`) or back on, as a
+/// PANTHER: runs `f` with the global text scale and bold turned off (`exact`) or back on, as a
 /// [`Styled::text_exact`] subtree does. `Window::with_text_style` and the text element call it; code that shapes
 /// text for such a subtree outside its layout or paint (a deferred measurement) wraps the shaping in it.
 pub fn with_text_exact<R>(exact: bool, f: impl FnOnce() -> R) -> R {
@@ -277,7 +277,7 @@ pub struct Style {
     pub scrollbar_width: AbsoluteLength,
     /// Whether both x and y axis should be scrollable at the same time.
     pub allow_concurrent_scroll: bool,
-    /// NYAW: whether the contents are also clipped to this element's rounded corners (CSS `overflow: hidden` with
+    /// PANTHER: whether the contents are also clipped to this element's rounded corners (CSS `overflow: hidden` with
     /// `border-radius`). Only takes effect together with a hidden overflow.
     pub clip_rounded: bool,
     /// Whether scrolling should be restricted to the input gesture's axis.
@@ -376,7 +376,7 @@ pub struct Style {
     #[refineable]
     pub corner_radii: Corners<AbsoluteLength>,
 
-    /// NYAW: CSS `superellipse(k)` strength of the rounded corners (default [`set_default_corner_superellipse`]). 1 is a circular corner, 2 a squircle, 0 a bevel, larger is squarer.
+    /// PANTHER: CSS `superellipse(k)` strength of the rounded corners (default [`set_default_corner_superellipse`]). 1 is a circular corner, 2 a squircle, 0 a bevel, larger is squarer.
     pub corner_superellipse: f32,
 
     /// Box shadow of the element
@@ -392,7 +392,7 @@ pub struct Style {
     /// The opacity of this element
     pub opacity: Option<f32>,
 
-    /// NYAW: apply `opacity` to the element and its children as one image, like CSS, instead of fading
+    /// PANTHER: apply `opacity` to the element and its children as one image, like CSS, instead of fading
     /// each primitive alone.
     pub opacity_group: bool,
 
@@ -576,7 +576,7 @@ pub struct TextStyle {
     /// The number of lines to display before truncating the text
     pub line_clamp: Option<usize>,
 
-    /// NYAW: draw the size and weight exactly as given, opting out of the global text scale and bold
+    /// PANTHER: draw the size and weight exactly as given, opting out of the global text scale and bold
     /// ([`set_text_scale`] / [`set_bold_text`]). For text that is part of a drawing (a clock dial).
     pub exact: bool,
 }
@@ -606,7 +606,7 @@ impl Default for TextStyle {
 }
 
 impl TextStyle {
-    /// NYAW: the factor the text of this style is drawn at (the global text scale; 1 if `exact`).
+    /// PANTHER: the factor the text of this style is drawn at (the global text scale; 1 if `exact`).
     pub fn drawn_scale(&self) -> f32 {
         if self.exact { 1.0 } else { TEXT_SCALE.get() }
     }
@@ -656,7 +656,7 @@ impl TextStyle {
     }
 
     /// Returns the rounded line height in pixels.
-    /// NYAW: as drawn, so it follows the global text scale like the glyphs do (unless `exact`).
+    /// PANTHER: as drawn, so it follows the global text scale like the glyphs do (unless `exact`).
     pub fn line_height_in_pixels(&self, rem_size: Pixels) -> Pixels {
         (self.line_height.to_pixels(self.font_size, rem_size) * self.drawn_scale()).round()
     }

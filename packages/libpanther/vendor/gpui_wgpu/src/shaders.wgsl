@@ -111,7 +111,7 @@ struct Corners {
     bottom_left: f32,
 }
 
-// NYAW: the content mask is a clip rect plus an optional rounded rect (all-zero radii = none).
+// PANTHER: the content mask is a clip rect plus an optional rounded rect (all-zero radii = none).
 struct ContentMask {
     bounds: Bounds,
     round: Bounds,
@@ -215,7 +215,7 @@ fn distance_from_clip_rect_transformed(unit_vertex: vec2<f32>, bounds: Bounds, c
     return distance_from_clip_rect_impl(transformed, clip_bounds);
 }
 
-// NYAW: whether a primitive is drawn somewhere else than its bounds (`Window::with_rotation`).
+// PANTHER: whether a primitive is drawn somewhere else than its bounds (`Window::with_rotation`).
 fn is_transformed(t: TransformationMatrix) -> bool {
     return any(t.rotation_scale[0] != vec2<f32>(1.0, 0.0)) || any(t.rotation_scale[1] != vec2<f32>(0.0, 1.0))
         || any(t.translation != vec2<f32>(0.0));
@@ -347,7 +347,7 @@ fn erf(v: vec2<f32>) -> vec2<f32> {
 
 fn blur_along_x(x: f32, y: f32, sigma: f32, corner: f32, half_size: vec2<f32>, n: f32) -> f32 {
   let delta = min(half_size.y - corner - abs(y), 0.0);
-  // NYAW: the corner arc is a superellipse when n is set (<= 0 or 2 = circular).
+  // PANTHER: the corner arc is a superellipse when n is set (<= 0 or 2 = circular).
   var arc = sqrt(max(0.0, corner * corner - delta * delta));
   if (n > 0.0 && n != 2.0 && corner > 0.0) {
       arc = corner * pow(max(0.0, 1.0 - pow(abs(delta) / corner, n)), 1.0 / n);
@@ -383,7 +383,7 @@ fn quad_sdf(point: vec2<f32>, bounds: Bounds, corner_radii: Corners) -> f32 {
     return quad_sdf_n(point, bounds, corner_radii, 0.0);
 }
 
-// NYAW: approximate signed distance to a superellipse corner |x/r|^n + |y/r|^n = 1
+// PANTHER: approximate signed distance to a superellipse corner |x/r|^n + |y/r|^n = 1
 // (first-order: (F - 1) / |grad F|). `p` is the point relative to the corner's center, both >= 0.
 fn superellipse_sdf(p: vec2<f32>, radii: vec2<f32>, n: f32) -> f32 {
     let r = max(radii, vec2<f32>(1e-4));
@@ -393,7 +393,7 @@ fn superellipse_sdf(p: vec2<f32>, radii: vec2<f32>, n: f32) -> f32 {
     return (f - 1.0) / max(length(grad), 1e-6);
 }
 
-// NYAW: `n` is the superellipse exponent 2^k of the corners (<= 0 or 2 = circular).
+// PANTHER: `n` is the superellipse exponent 2^k of the corners (<= 0 or 2 = circular).
 fn quad_sdf_n(point: vec2<f32>, bounds: Bounds, corner_radii: Corners, n: f32) -> f32 {
     let half_size = bounds.size / 2.0;
     let center = bounds.origin + half_size;
@@ -408,7 +408,7 @@ fn quad_sdf_n(point: vec2<f32>, bounds: Bounds, corner_radii: Corners, n: f32) -
     return quad_sdf_impl(corner_center_to_point, corner_radius);
 }
 
-// NYAW: coverage (0..1) of the rounded part of a content mask at a pixel (window space).
+// PANTHER: coverage (0..1) of the rounded part of a content mask at a pixel (window space).
 fn round_clip(point: vec2<f32>, mask: ContentMask) -> f32 {
     if (mask.radii.top_left == 0.0 && mask.radii.top_right == 0.0 &&
         mask.radii.bottom_right == 0.0 && mask.radii.bottom_left == 0.0) {
@@ -442,7 +442,7 @@ fn blend_color(color: vec4<f32>, alpha_factor: f32) -> vec4<f32> {
     return vec4<f32>(color.rgb * multiplier, alpha);
 }
 
-// NYAW: scales a color already returned by `blend_color` by a coverage (premultiplied: every channel).
+// PANTHER: scales a color already returned by `blend_color` by a coverage (premultiplied: every channel).
 fn apply_coverage(color: vec4<f32>, coverage: f32) -> vec4<f32> {
     let multiplier = select(1.0, coverage, globals.premultiplied_alpha != 0u);
     return vec4<f32>(color.rgb * multiplier, color.a * coverage);
@@ -579,9 +579,9 @@ struct Quad {
     border_color: Hsla,
     corner_radii: Corners,
     border_widths: Edges,
-    // NYAW: superellipse exponent 2^k of the corners (0 or 2 = circular).
+    // PANTHER: superellipse exponent 2^k of the corners (0 or 2 = circular).
     corner_exponent: f32,
-    // NYAW: where the quad is drawn (`bounds` and the corners are before it).
+    // PANTHER: where the quad is drawn (`bounds` and the corners are before it).
     transformation: TransformationMatrix,
 }
 
@@ -594,7 +594,7 @@ struct QuadVarying {
     @location(3) @interpolate(flat) background_solid: vec4<f32>,
     @location(4) @interpolate(flat) background_color0: vec4<f32>,
     @location(5) @interpolate(flat) background_color1: vec4<f32>,
-    // NYAW: the position before the quad's transformation; its shape is measured there.
+    // PANTHER: the position before the quad's transformation; its shape is measured there.
     @location(6) local: vec2<f32>,
 }
 
@@ -603,7 +603,7 @@ fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
     let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
     let quad = load_quad(instance_id);
 
-    // NYAW: a transformed quad's edges are not on pixel boundaries: draw a pixel beyond them for the antialiasing.
+    // PANTHER: a transformed quad's edges are not on pixel boundaries: draw a pixel beyond them for the antialiasing.
     var geometry = quad.bounds;
     if (is_transformed(quad.transformation)) {
         geometry.origin -= vec2<f32>(1.0);
@@ -637,7 +637,7 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
     }
 
     let quad = load_quad(input.quad_id);
-    // NYAW: the rounded part of the content mask is in window space.
+    // PANTHER: the rounded part of the content mask is in window space.
     return apply_coverage(quad_color(input, quad), round_clip(input.position.xy, quad.content_mask));
 }
 
@@ -729,7 +729,7 @@ fn quad_color(input: QuadVarying, quad: Quad) -> vec4<f32> {
     // Signed distance of the point to the outside edge of the quad's border. It
     // is positive outside this edge, and negative inside.
     var outer_sdf = quad_sdf_impl(corner_center_to_point, corner_radius);
-    // NYAW: n = 0 (unset) and n = 2 are circular corners.
+    // PANTHER: n = 0 (unset) and n = 2 are circular corners.
     let superellipse = quad.corner_exponent > 0.0 && quad.corner_exponent != 2.0 && corner_radius > 0.0;
     if (superellipse && is_near_rounded_corner) {
         outer_sdf = superellipse_sdf(corner_center_to_point, vec2<f32>(corner_radius), quad.corner_exponent);
@@ -1042,9 +1042,9 @@ struct Shadow {
     element_corner_radii: Corners,
     // 0 = drop shadow, 1 = inset shadow.
     inset: u32,
-    // NYAW: superellipse exponent 2^k of the corners (0 or 2 = circular).
+    // PANTHER: superellipse exponent 2^k of the corners (0 or 2 = circular).
     corner_exponent: f32,
-    // NYAW: where the shadow is drawn (the bounds are before it).
+    // PANTHER: where the shadow is drawn (the bounds are before it).
     transformation: TransformationMatrix,
 }
 
@@ -1054,7 +1054,7 @@ struct ShadowVarying {
     @location(1) @interpolate(flat) shadow_id: u32,
     //TODO: use `clip_distance` once Naga supports it
     @location(3) clip_distances: vec4<f32>,
-    // NYAW: the position before the shadow's transformation (as for quads).
+    // PANTHER: the position before the shadow's transformation (as for quads).
     @location(4) local: vec2<f32>,
 }
 
@@ -1200,7 +1200,7 @@ fn fs_path_rasterization(input: PathRasterizationVarying) -> @location(0) vec4<f
 
 struct PathSprite {
     bounds: Bounds,
-    // NYAW: 1 for paths; a group's opacity when its image is blended.
+    // PANTHER: 1 for paths; a group's opacity when its image is blended.
     opacity: f32,
 }
 
@@ -1321,7 +1321,7 @@ struct MonoSpriteVarying {
     @location(0) tile_position: vec2<f32>,
     @location(1) @interpolate(flat) color: vec4<f32>,
     @location(3) clip_distances: vec4<f32>,
-    // NYAW: to read the rounded part of the content mask.
+    // PANTHER: to read the rounded part of the content mask.
     @location(4) @interpolate(flat) sprite_id: u32,
 }
 

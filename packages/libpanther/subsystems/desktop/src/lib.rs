@@ -807,14 +807,18 @@ pub(crate) fn drop_folder() -> Option<std::path::PathBuf> {
     drop_folder_in(&base, &NEXT)
 }
 
-/// `base` の下の `nyaw-drop-v2` に、未使用の番号のフォルダーを排他的に作る。
-/// 旧ビルドは同名の `nyaw-drop` を初回の書き出しで丸ごと消すため、ルート名を分ける
+/// 書き出し用フォルダーの親の名前。旧ビルドは `<識別子>-drop` を初回の書き出しで丸ごと消すため、名前を分ける
 /// （戻した旧ビルドや並行して動く旧ビルドに、新しいビルドのパスを消させない）。
+pub(crate) fn drop_root_name() -> String {
+    format!("{}-drop-v2", os::app().id)
+}
+
+/// `base` の下の [`drop_root_name`] に、未使用の番号のフォルダーを排他的に作る。
 fn drop_folder_in(
     base: &std::path::Path,
     next: &std::sync::atomic::AtomicU32,
 ) -> Option<std::path::PathBuf> {
-    let root = base.join("nyaw-drop-v2");
+    let root = base.join(drop_root_name());
     ensure_drop_root(&root)?;
     loop {
         let folder = root.join(next.fetch_add(1, Ordering::Relaxed).to_string());
@@ -1833,7 +1837,7 @@ mod tests {
     #[test]
     fn sweeping_drop_folders_keeps_only_the_recent_numbered_ones() {
         let root =
-            std::env::temp_dir().join(format!("nyaw-drop-sweep-test-{}", std::process::id()));
+            std::env::temp_dir().join(format!("desktop-drop-sweep-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&root);
         std::fs::create_dir_all(&root).unwrap();
         for n in 0..40 {
@@ -1859,10 +1863,12 @@ mod tests {
 
     #[test]
     fn drop_folders_are_never_reused_across_restarts() {
-        let base =
-            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-reuse", std::process::id()));
+        let base = std::env::temp_dir().join(format!(
+            "desktop-drop-alloc-test-{}-reuse",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&base);
-        let previous = base.join("nyaw-drop-v2").join("0");
+        let previous = base.join(drop_root_name()).join("0");
         std::fs::create_dir_all(&previous).unwrap();
         std::fs::write(previous.join("image.png"), b"previous").unwrap();
         let next = std::sync::atomic::AtomicU32::new(0);
@@ -1882,11 +1888,13 @@ mod tests {
 
     #[test]
     fn drop_folder_refuses_a_root_that_is_a_file() {
-        let base =
-            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-file", std::process::id()));
+        let base = std::env::temp_dir().join(format!(
+            "desktop-drop-alloc-test-{}-file",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
-        std::fs::write(base.join("nyaw-drop-v2"), b"not a directory").unwrap();
+        std::fs::write(base.join(drop_root_name()), b"not a directory").unwrap();
         let next = std::sync::atomic::AtomicU32::new(0);
         assert_eq!(drop_folder_in(&base, &next), None);
         let _ = std::fs::remove_dir_all(&base);
@@ -1895,12 +1903,14 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn drop_folder_refuses_a_symlinked_root() {
-        let base =
-            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-link", std::process::id()));
+        let base = std::env::temp_dir().join(format!(
+            "desktop-drop-alloc-test-{}-link",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&base);
         let target = base.join("elsewhere");
         std::fs::create_dir_all(&target).unwrap();
-        std::os::unix::fs::symlink(&target, base.join("nyaw-drop-v2")).unwrap();
+        std::os::unix::fs::symlink(&target, base.join(drop_root_name())).unwrap();
         let next = std::sync::atomic::AtomicU32::new(0);
         assert_eq!(drop_folder_in(&base, &next), None);
         let _ = std::fs::remove_dir_all(&base);
@@ -1910,8 +1920,10 @@ mod tests {
     #[test]
     fn drop_folders_are_private_to_the_user() {
         use std::os::unix::fs::MetadataExt as _;
-        let base =
-            std::env::temp_dir().join(format!("nyaw-drop-alloc-test-{}-mode", std::process::id()));
+        let base = std::env::temp_dir().join(format!(
+            "desktop-drop-alloc-test-{}-mode",
+            std::process::id()
+        ));
         let _ = std::fs::remove_dir_all(&base);
         std::fs::create_dir_all(&base).unwrap();
         let next = std::sync::atomic::AtomicU32::new(0);

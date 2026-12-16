@@ -20,7 +20,7 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 
 /// 子プロセスのクライアントの動き。`closes` は閉じる要求で終わる。`unsaved` はダイアログを出して閉じない。
 /// `stubborn` はそのうえ SIGTERM も無視する。
-const MODE: &str = "NYAW_QUIT_CLIENT";
+const MODE: &str = "PANTHER_QUIT_CLIENT";
 const SIDE: i32 = 64;
 /// ウィンドウの無いアプリの代わり。ほかのプロセスと見分けられる秒数にする。
 const SLEEP: &str = "3601.25";

@@ -55,15 +55,15 @@ pub(crate) struct DirectXRenderer {
     /// meaning we lost all the allocated gpu textures and scene resources.
     skip_draws: bool,
 
-    /// NYAW: how many groups deep the drawing is (0 = the render target itself).
+    /// PANTHER: how many groups deep the drawing is (0 = the render target itself).
     group_depth: usize,
 
-    /// NYAW: 非同期リードバック（[`Self::render_to_image`]）。
+    /// PANTHER: 非同期リードバック（[`Self::render_to_image`]）。
     #[cfg(any(test, feature = "test-support"))]
     readback: Option<Readback>,
 }
 
-/// NYAW: リードバック用のステージングテクスチャ 2 枚、コピー発行済みで未読のスロット番号、およびこの大きさの画像を返したか。
+/// PANTHER: リードバック用のステージングテクスチャ 2 枚、コピー発行済みで未読のスロット番号、およびこの大きさの画像を返したか。
 #[cfg(any(test, feature = "test-support"))]
 struct Readback {
     staging: [ID3D11Texture2D; 2],
@@ -73,7 +73,7 @@ struct Readback {
     delivered: bool,
 }
 
-/// NYAW: `render_to_image` に返す画像がまだないことを示すエラー。発行したリードバックは次の呼び出しで返る。
+/// PANTHER: `render_to_image` に返す画像がまだないことを示すエラー。発行したリードバックは次の呼び出しで返る。
 /// 直前に返した画像が最新のままなので、複製して返し直さない。
 #[cfg(any(test, feature = "test-support"))]
 #[derive(Debug)]
@@ -91,11 +91,11 @@ impl std::error::Error for ReadbackPending {}
 
 #[cfg(any(test, feature = "test-support"))]
 thread_local! {
-    /// NYAW: 次の `render_to_image` で描画をスキップし、発行済みリードバックの回収のみ行う（[`collect_readback`]）。
+    /// PANTHER: 次の `render_to_image` で描画をスキップし、発行済みリードバックの回収のみ行う（[`collect_readback`]）。
     static COLLECT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
-/// NYAW: `f`（`Window::render_to_image` を呼ぶ）の実行中、再描画を行わず前回発行済みのリードバックを回収する。
+/// PANTHER: `f`（`Window::render_to_image` を呼ぶ）の実行中、再描画を行わず前回発行済みのリードバックを回収する。
 /// 発行済みリードバックが存在しない場合はエラーを返す。通常の `render_to_image` は GPU の完了を待機せず、
 /// 前回の呼び出しで発行したリードバックの画像を返す。それを回収済みなら [`ReadbackPending`] を返す
 /// （GPU が高負荷の場合、完了待機が数 ms〜十数 ms に達し呼び出し側のフレーム落ちを招くため）。
@@ -131,14 +131,14 @@ struct DirectXResources {
     path_intermediate_msaa_texture: ID3D11Texture2D,
     path_intermediate_msaa_view: Option<ID3D11RenderTargetView>,
 
-    /// NYAW: one transparent target per level of nested groups, created when first needed.
+    /// PANTHER: one transparent target per level of nested groups, created when first needed.
     group_targets: Vec<GroupTarget>,
 
     // Cached viewport
     viewport: D3D11_VIEWPORT,
 }
 
-/// NYAW: where a [`SceneGroup`] is drawn before it is blended into the target below it.
+/// PANTHER: where a [`SceneGroup`] is drawn before it is blended into the target below it.
 struct GroupTarget {
     view: Option<ID3D11RenderTargetView>,
     srv: Option<ID3D11ShaderResourceView>,
@@ -326,7 +326,7 @@ impl DirectXRenderer {
 
     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
         let disable_direct_composition = self.direct_composition.is_none();
-        // NYAW: リードバック用テクスチャは喪失デバイスに属するため破棄する。
+        // PANTHER: リードバック用テクスチャは喪失デバイスに属するため破棄する。
         #[cfg(any(test, feature = "test-support"))]
         {
             self.readback = None;
@@ -428,7 +428,7 @@ impl DirectXRenderer {
         self.draw_scene(scene)
     }
 
-    /// Encode every primitive batch of `scene` into the current target (NYAW: also of its groups).
+    /// Encode every primitive batch of `scene` into the current target (PANTHER: also of its groups).
     fn draw_scene(&mut self, scene: &Scene) -> Result<()> {
         self.upload_scene_buffers(scene)?;
 
@@ -486,7 +486,7 @@ impl DirectXRenderer {
         Ok(())
     }
 
-    /// NYAW: draw `group` into the transparent target one level down.
+    /// PANTHER: draw `group` into the transparent target one level down.
     fn draw_group(&mut self, group: &SceneGroup) -> Result<()> {
         let devices = self.devices.as_ref().context("devices missing")?;
         let resources = self.resources.as_mut().context("resources missing")?;
@@ -522,7 +522,7 @@ impl DirectXRenderer {
         result
     }
 
-    /// NYAW: blend the image [`Self::draw_group`] made into the current target.
+    /// PANTHER: blend the image [`Self::draw_group`] made into the current target.
     fn draw_group_image(&mut self, group: &SceneGroup) -> Result<()> {
         let devices = self.devices.as_ref().context("devices missing")?;
         let resources = self.resources.as_ref().context("resources missing")?;
@@ -542,7 +542,7 @@ impl DirectXRenderer {
         )
     }
 
-    /// NYAW: make the target of the current group depth the render target.
+    /// PANTHER: make the target of the current group depth the render target.
     fn bind_target(&self) -> Result<()> {
         let devices = self.devices.as_ref().context("devices missing")?;
         let resources = self.resources.as_ref().context("resources missing")?;
@@ -576,7 +576,7 @@ impl DirectXRenderer {
             !self.skip_draws,
             "render_to_image unavailable while recovering from a lost device"
         );
-        // NYAW: 前回発行済みのリードバックを回収するのみ（再描画しない）。
+        // PANTHER: 前回発行済みのリードバックを回収するのみ（再描画しない）。
         if COLLECT.with(|c| c.get()) {
             let rb = self.readback.as_mut().context("no readback pending")?;
             let slot = rb.pending.take().context("no readback pending")?;
@@ -596,7 +596,7 @@ impl DirectXRenderer {
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe { render_target.GetDesc(&mut desc) };
         let (width, height) = (desc.Width, desc.Height);
-        // NYAW: ステージングテクスチャはサイズが変わるまで再利用する（従来は毎回生成していた）。
+        // PANTHER: ステージングテクスチャはサイズが変わるまで再利用する（従来は毎回生成していた）。
         if self
             .readback
             .as_ref()
@@ -635,7 +635,7 @@ impl DirectXRenderer {
             // コピーコマンドを即座に GPU へ送出し、次回の回収時に完了済みとなるようにする。
             context.Flush();
         }
-        // NYAW: 待機せず、前回発行済みのリードバックを返す。回収済みなら、いま発行した分が次に返る。
+        // PANTHER: 待機せず、前回発行済みのリードバックを返す。回収済みなら、いま発行した分が次に返る。
         if let Some(prev) = rb.pending.replace(slot) {
             return self.map_readback(prev);
         }
@@ -651,7 +651,7 @@ impl DirectXRenderer {
         Ok(img)
     }
 
-    /// NYAW: ステージングテクスチャ `slot` を CPU にマップし、BGRA → RGBA 変換を行う（コピー完了まで待機）。
+    /// PANTHER: ステージングテクスチャ `slot` を CPU にマップし、BGRA → RGBA 変換を行う（コピー完了まで待機）。
     #[cfg(any(test, feature = "test-support"))]
     fn map_readback(&self, slot: usize) -> Result<image::RgbaImage> {
         let context = &self.devices.as_ref().context("devices missing")?.device_context;
@@ -870,7 +870,7 @@ impl DirectXRenderer {
             );
         }
 
-        // Restore the render target (NYAW: of the group being drawn, if any)
+        // Restore the render target (PANTHER: of the group being drawn, if any)
         self.bind_target()
     }
 
@@ -1484,7 +1484,7 @@ struct PathRasterizationSprite {
 #[repr(C)]
 struct PathSprite {
     bounds: Bounds<ScaledPixels>,
-    /// NYAW: 1 for paths; a group's opacity when its image is blended.
+    /// PANTHER: 1 for paths; a group's opacity when its image is blended.
     opacity: f32,
 }
 

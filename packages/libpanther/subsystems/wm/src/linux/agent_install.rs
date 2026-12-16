@@ -1,8 +1,8 @@
 //! GNOME Shell のエージェント（`agents/gnome` の拡張）の導入。
 //!
-//! 拡張のファイルは nyaw のバイナリに埋め込み、利用者の拡張のディレクトリ（`$XDG_DATA_HOME/gnome-shell/extensions/`）へ
+//! 拡張のファイルはアプリのバイナリに埋め込み、利用者の拡張のディレクトリ（`$XDG_DATA_HOME/gnome-shell/extensions/`）へ
 //! 置く。root が要らないので、AppImage と tar.gz でも、パッケージ（deb、rpm、pkg.tar.zst）でも同じ手順になる。
-//! 埋め込むので、nyaw と拡張の版は食い違わない。
+//! 埋め込むので、アプリと拡張の版は食い違わない。名前はアプリの識別情報から作り、アプリごとに別の拡張になる。
 //!
 //! 起動中の GNOME Shell は、後から置いた拡張を見つけない（再ログインで読み込まれる）。置いた後は、
 //! `org.gnome.shell` の `enabled-extensions` に名前を足し、次のログインで有効になるようにする。
@@ -10,32 +10,60 @@
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::LazyLock,
     time::Duration,
 };
 
 use super::{desktop_is, gnome, run_timed, wayland};
 use crate::agent::{Enabled, State};
 
-/// 拡張の名前（`agents/gnome/metadata.json` の `uuid`。拡張のディレクトリの名前でもある）。
-pub(crate) const UUID: &str = "nyaw-agent@nekochanfood.github.io";
+/// 拡張の名前（`metadata.json` の `uuid`。拡張のディレクトリの名前でもある）。D-Bus の名前から最後の要素を除き、
+/// ドメインの順に戻したものを `@` の後に付ける（`io.github.<所有者>.<アプリ>` は `<所有者>.github.io`）。
+fn uuid_of(app: &os::AppInfo) -> String {
+    let domain: Vec<_> = app.bus.rsplit('.').skip(1).collect();
+    format!("{}-agent@{}", app.id, domain.join("."))
+}
 
-/// 拡張のファイル。導入先の `<UUID>/` の直下に置く（拡張は `interface.xml` を自分のディレクトリから読む）。
-const FILES: [(&str, &str); 3] = [
-    (
-        "extension.js",
-        include_str!("../../agents/gnome/extension.js"),
-    ),
-    (
-        "metadata.json",
-        include_str!("../../agents/gnome/metadata.json"),
-    ),
-    ("interface.xml", include_str!("../../agents/interface.xml")),
-];
+fn uuid() -> &'static str {
+    static UUID: LazyLock<String> = LazyLock::new(|| uuid_of(&os::app()));
+    &UUID
+}
+
+/// 拡張のファイル。導入先の `<uuid>/` の直下に置く（拡張は `interface.xml` を自分のディレクトリから読む）。
+static FILES: LazyLock<[(&str, String); 3]> = LazyLock::new(|| files_of(&os::app()));
+
+fn files_of(app: &os::AppInfo) -> [(&'static str, String); 3] {
+    let named = |template: &str| template.replace("@BUS@", app.bus);
+    let mut metadata: serde_json::Value =
+        serde_json::from_str(include_str!("../../agents/gnome/metadata.json"))
+            .expect("the embedded metadata is valid JSON");
+    metadata["uuid"] = uuid_of(app).into();
+    metadata["name"] = format!("{} agent", app.name).into();
+    metadata["description"] = format!(
+        "Lets {} (VR overlay) find, focus and read windows on GNOME Shell.",
+        app.name
+    )
+    .into();
+    if let Some(url) = app.repository {
+        metadata["url"] = url.into();
+    }
+    [
+        (
+            "extension.js",
+            named(include_str!("../../agents/gnome/extension.js")),
+        ),
+        ("metadata.json", format!("{metadata:#}\n")),
+        (
+            "interface.xml",
+            named(include_str!("../../agents/interface.xml")),
+        ),
+    ]
+}
 
 /// `gsettings` の応答を待つ上限。
 const WAIT: Duration = Duration::from_secs(5);
 
-/// 置いてある拡張のファイルが、この nyaw のものと同じか。
+/// 置いてある拡張のファイルが、このアプリのものと同じか。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Files {
     Missing,
@@ -51,7 +79,7 @@ pub(crate) fn state() -> State {
     if !applicable() {
         return State::NotApplicable;
     }
-    let files = extensions_dir().map_or(Files::Missing, |dir| files_in(&dir.join(UUID)));
+    let files = extensions_dir().map_or(Files::Missing, |dir| files_in(&dir.join(uuid())));
     let running = gnome::running();
     // 設定の確認（`gsettings` の起動）は、動いていない拡張に限る。
     let enabled = if files == Files::Current && !running {
@@ -83,7 +111,7 @@ pub(crate) fn install() -> io::Result<Enabled> {
         ));
     }
     let dir = extensions_dir().ok_or_else(|| io::Error::other("no home directory"))?;
-    write_files(&dir.join(UUID))?;
+    write_files(&dir.join(uuid()))?;
     Ok(enable(&Gsettings))
 }
 
@@ -130,7 +158,7 @@ fn write_files(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
     // 置き換えたファイルと、そのバックアップ（元から無ければ `None`）。
     let mut replaced: Vec<(PathBuf, Option<PathBuf>)> = Vec::new();
-    for (name, content) in FILES {
+    for (name, content) in FILES.iter() {
         let path = dir.join(name);
         if fs::read(&path).is_ok_and(|b| b == content.as_bytes()) {
             continue;
@@ -174,7 +202,7 @@ fn backup(path: &Path) -> io::Result<Option<PathBuf>> {
     let name = path
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let backup = path.with_file_name(format!(".{name}.nyaw-bak"));
+    let backup = path.with_file_name(format!(".{name}.agent-bak"));
     let _ = fs::remove_file(&backup);
     fs::hard_link(path, &backup)
         .or_else(|_| fs::copy(path, &backup).map(drop))
@@ -189,7 +217,7 @@ fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
     let name = path
         .file_name()
         .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
-    let temp = path.with_file_name(format!(".{name}.nyaw-tmp"));
+    let temp = path.with_file_name(format!(".{name}.agent-tmp"));
     fs::write(&temp, content)?;
     fs::rename(&temp, path).inspect_err(|_| {
         let _ = fs::remove_file(&temp);
@@ -238,7 +266,7 @@ fn is_enabled(settings: &impl Settings) -> Option<bool> {
     }
     let enabled = read_list(settings, "enabled-extensions")?;
     let disabled = read_list(settings, "disabled-extensions")?;
-    Some(enabled.iter().any(|n| n == UUID) && !disabled.iter().any(|n| n == UUID))
+    Some(enabled.iter().any(|n| n == uuid()) && !disabled.iter().any(|n| n == uuid()))
 }
 
 /// 一覧の `key` に、名前が入るか（`present`）、外れるように書く。すでにそうなっていれば書かない。
@@ -249,20 +277,20 @@ fn settle(settings: &impl Settings, key: &str, present: bool) -> bool {
         let Some(mut list) = read_list(settings, key) else {
             return false;
         };
-        if list.iter().any(|n| n == UUID) == present {
+        if list.iter().any(|n| n == uuid()) == present {
             return true;
         }
         if present {
-            list.push(UUID.to_owned());
+            list.push(uuid().to_owned());
         } else {
-            list.retain(|n| n != UUID);
+            list.retain(|n| n != uuid());
         }
         if !settings.set(key, &format_list(&list)) {
             return false;
         }
     }
     // 最後に書いた結果を確かめる。
-    read_list(settings, key).is_some_and(|l| l.iter().any(|n| n == UUID) == present)
+    read_list(settings, key).is_some_and(|l| l.iter().any(|n| n == uuid()) == present)
 }
 
 fn enable(settings: &impl Settings) -> Enabled {
@@ -364,10 +392,28 @@ mod tests {
 
     use super::*;
 
+    /// 識別情報を指定しないアプリ（[`os::AppInfo::UNNAMED`]）の拡張の名前。
+    const UUID: &str = "app-agent@app";
+
     #[test]
-    fn the_embedded_extension_is_the_one_the_contract_names() {
-        let metadata = FILES.iter().find(|(n, _)| *n == "metadata.json").unwrap().1;
-        assert!(metadata.contains(&format!(r#""uuid": "{UUID}""#)));
+    fn the_embedded_extension_is_named_after_the_app() {
+        assert_eq!(uuid(), UUID);
+        let app = os::AppInfo {
+            name: "My \"VR\"",
+            id: "my-app",
+            bus: "io.github.owner.MyApp",
+            repository: Some("https://example.com/my-app"),
+            ..os::AppInfo::UNNAMED
+        };
+        let [(_, extension), (_, metadata), (_, interface)] = files_of(&app);
+        let metadata: serde_json::Value = serde_json::from_str(&metadata).unwrap();
+        assert_eq!(metadata["uuid"], "my-app-agent@owner.github.io");
+        assert_eq!(metadata["name"], "My \"VR\" agent");
+        assert_eq!(metadata["url"], "https://example.com/my-app");
+        assert!(metadata["shell-version"].is_array());
+        assert!(extension.contains("const NAME = 'io.github.owner.MyApp.Agent';"));
+        assert!(interface.contains(r#"<interface name="io.github.owner.MyApp.Agent1">"#));
+        assert!(!extension.contains("@BUS@") && !interface.contains("@BUS@"));
         let names: Vec<_> = FILES.iter().map(|(n, _)| *n).collect();
         // 拡張は、ディレクトリの直下の extension.js と metadata.json で読み込まれ、interface.xml を自分で読む。
         assert_eq!(names, ["extension.js", "metadata.json", "interface.xml"]);
@@ -395,7 +441,7 @@ mod tests {
 
     fn temp_dir(name: &str) -> PathBuf {
         use std::os::unix::fs::DirBuilderExt;
-        let dir = std::env::temp_dir().join(format!("nyaw-agent-{name}-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("wm-agent-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         fs::DirBuilder::new().mode(0o700).create(&dir).unwrap();
         dir
@@ -408,8 +454,8 @@ mod tests {
         assert_eq!(files_in(&dir), Files::Missing);
         write_files(&dir).unwrap();
         assert_eq!(files_in(&dir), Files::Current);
-        for (name, content) in FILES {
-            assert_eq!(fs::read_to_string(dir.join(name)).unwrap(), content);
+        for (name, content) in FILES.iter() {
+            assert_eq!(&fs::read_to_string(dir.join(name)).unwrap(), content);
         }
         // 同じなら書き直さない（更新時刻が変わらない）。
         let before = fs::metadata(dir.join("extension.js"))
@@ -433,7 +479,7 @@ mod tests {
         let leftovers: Vec<_> = fs::read_dir(&dir)
             .unwrap()
             .filter_map(Result::ok)
-            .filter(|e| e.file_name().to_string_lossy().ends_with(".nyaw-tmp"))
+            .filter(|e| e.file_name().to_string_lossy().ends_with(".agent-tmp"))
             .collect();
         assert!(leftovers.is_empty());
         fs::remove_dir_all(root).unwrap();
@@ -681,7 +727,7 @@ mod tests {
         let left: Vec<_> = fs::read_dir(&dir)
             .unwrap()
             .filter_map(|e| e.ok()?.file_name().into_string().ok())
-            .filter(|n| n.ends_with(".nyaw-bak"))
+            .filter(|n| n.ends_with(".agent-bak"))
             .collect();
         assert!(left.is_empty(), "{left:?}");
         fs::remove_dir_all(root).unwrap();

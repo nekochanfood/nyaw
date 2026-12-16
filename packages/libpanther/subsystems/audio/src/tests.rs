@@ -428,7 +428,7 @@ fn stopping_while_loading_never_sounds() {
     }
 }
 
-/// 実際の Steam Audio（`NYAW_PHONON` または OS 既定パスの phonon）を用いて、HRTF により右側から聞こえることを検証する。
+/// 実際の Steam Audio（`PANTHER_PHONON` または OS 既定パスの phonon）を用いて、HRTF により右側から聞こえることを検証する。
 /// `cargo test -p audio -- --ignored steam_audio`
 #[test]
 #[ignore]
@@ -449,7 +449,7 @@ fn steam_audio_spatializes_with_hrtf() {
 }
 
 /// 既定の出力デバイスで実際に再生し、コールバックにより再生が完了するまで待機する（音声が出力される）。
-/// `cargo test -p audio -- --ignored output_device`（Steam Audio 使用時は `NYAW_PHONON` または実行ファイル同一ディレクトリに phonon を配置）
+/// `cargo test -p audio -- --ignored output_device`（Steam Audio 使用時は `PANTHER_PHONON` または実行ファイル同一ディレクトリに phonon を配置）
 #[test]
 #[ignore]
 fn output_device_plays_to_the_end() {

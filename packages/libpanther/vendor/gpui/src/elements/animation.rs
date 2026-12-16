@@ -268,7 +268,7 @@ impl<E: IntoElement + 'static> Element for SpringAnimationElement<E> {
         cx: &mut App,
     ) -> (crate::LayoutId, Self::RequestLayoutState) {
         window.with_element_state(global_id.unwrap(), |state, window| {
-            // NYAW: the executor's clock (the same as `Instant::now` outside tests), so tests can advance springs.
+            // PANTHER: the executor's clock (the same as `Instant::now` outside tests), so tests can advance springs.
             // With the real clock, a frame drawn within microseconds leaves the position unchanged in f32.
             let now = cx.background_executor().now();
             let initial = self.initial.unwrap_or(self.target);

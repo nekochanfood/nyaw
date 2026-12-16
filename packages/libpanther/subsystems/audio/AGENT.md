@@ -22,7 +22,7 @@ OS への音声出力（cpal）、WAV オーディオファイルの読み込み
 立体化処理には Steam Audio SDK のバイノーラル HRTF を使用する。
 
 - **動的リンクとフォールバック**: 実行時に動的ライブラリ（Windows 環境では `phonon.dll`、Linux 環境では `libphonon.so`）を検索・ロードする。Linux の `dlopen` は実行ファイルのディレクトリを探索しないため、実行ファイルと同じディレクトリにあるライブラリを優先して指定する。ライブラリが見つからない場合は、自動的に左右の等パワーパンニング（`Spatializer::Panning`）へフォールバックして動作を継続する。
-- **SDK の自動取得**: `build.rs` がビルド時に指定バージョンの SDK を自動ダウンロードし、ライブラリを出力ディレクトリへ自動配置する。SDK は版ごとに一度だけ取得し、Windows では `%LOCALAPPDATA%\steamaudio-sdk`、Linux では `$XDG_DATA_HOME/steamaudio-sdk` に保持する（Linux の展開には unzip を使用する）。環境変数 `NYAW_SKIP_PHONON` を指定することで、CI 環境などでのダウンロードをスキップできる。CI の Clippy とワークスペースのテストはこの指定でダウンロードを省き、Steam Audio を読み込むテスト（`cargo test -p audio -- --ignored steam_audio`）だけを指定を外して実行する。
+- **SDK の自動取得**: `build.rs` がビルド時に指定バージョンの SDK を自動ダウンロードし、ライブラリを出力ディレクトリへ自動配置する。SDK は版ごとに一度だけ取得し、Windows では `%LOCALAPPDATA%\steamaudio-sdk`、Linux では `$XDG_DATA_HOME/steamaudio-sdk` に保持する（Linux の展開には unzip を使用する）。環境変数 `PANTHER_SKIP_PHONON` を指定することで、CI 環境などでのダウンロードをスキップできる。CI の Clippy とワークスペースのテストはこの指定でダウンロードを省き、Steam Audio を読み込むテスト（`cargo test -p audio -- --ignored steam_audio`）だけを指定を外して実行する。
 - **ミキシング性能の最適化**: 256 サンプル単位でミキシングを行う。オーディオコールバック内でのメモリ確保を防ぐため、事前に 64 系統（32 音声 × 左右）の HRTF 状態を事前確保している。
 
 ## 主な公開 API
@@ -47,5 +47,5 @@ OutputInfo;          // 開いている出力デバイス（名前・サンプ�
 ## テスト手法
 
 - **オフライン波形検証 (`cargo test -p audio -p kernel --lib`)**: `Engine::offline` を使用してデバイスを開かずにミキシングを実行し、左右チャンネルの出力波形と音量バランスを検証する。
-- **実機再生テスト (`cargo test -p audio -- --ignored steam_audio`)**: 実際に音声を出力して Steam Audio の HRTF 処理を検査する（環境変数 `NYAW_PHONON` で DLL を指定可能）。出力デバイスの確認は `output_device` を名前で指定して実行する。
+- **実機再生テスト (`cargo test -p audio -- --ignored steam_audio`)**: 実際に音声を出力して Steam Audio の HRTF 処理を検査する（環境変数 `PANTHER_PHONON` で DLL を指定可能）。出力デバイスの確認は `output_device` を名前で指定して実行する。
 - **偽の phonon の検証 (`cargo test -p audio --lib -- --ignored fake_phonon`)**: C で書いた偽の phonon をビルドして `Phonon` ラッパー（`src/phonon.rs` のテスト）を通し、設定の受け渡し、`apply` のバッファ配線、解放の順序、作成失敗時の後始末、記号の欠落を確かめる。HRTF の音響結果は検証せず、そちらは実 SDK の `steam_audio_spatializes_with_hrtf` が担当する。C コンパイラが要るため既定では無効にし、CI の Linux の `test` ジョブとカバレッジの計測で実行する。偽物のパスを `FAKE_PHONON_<VARIANT>`（`NORMAL`、`FAIL_CONTEXT`、`FAIL_HRTF`、`FAIL_BINAURAL`、`OMIT_APPLY`）で指定することもできる。

@@ -569,7 +569,7 @@ fn wlroots_streams_and_points_through_screencopy_and_a_virtual_pointer() {
     // SAFETY: このファイルのテストはこれだけで、取り込みのスレッドはこの後に起動する。
     unsafe {
         std::env::set_var("WAYLAND_DISPLAY", &compositor.name);
-        std::env::remove_var("NYAW_CAPTURE");
+        std::env::remove_var("APP_CAPTURE");
         // 配列データの展開先を、利用者の設定の保存先から分ける。
         std::env::set_var("XDG_CONFIG_HOME", env!("CARGO_TARGET_TMPDIR"));
     }

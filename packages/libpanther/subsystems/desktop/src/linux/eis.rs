@@ -263,7 +263,7 @@ fn send<T: ei::Interface>(
 /// 接続が終わるまでイベントを受け取り、装置の状態を `shared` に反映する。戻り値は終わった理由。
 fn receive(context: &ei::Context, shared: &Shared) -> String {
     let (connection, events) =
-        match context.handshake_blocking("nyaw", ei::handshake::ContextType::Sender) {
+        match context.handshake_blocking(os::app().name, ei::handshake::ContextType::Sender) {
             Ok(started) => started,
             Err(e) => return e.to_string(),
         };

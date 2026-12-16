@@ -1,6 +1,6 @@
 //! 実際の Wayland コンポジタ（wlroots 系、niri など）での取り込み・ポインタ・OS キーボードの検証。
-//! 利用者のデスクトップを操作しないよう、`NYAW_TEST_WAYLAND` に指定したコンポジタ（入れ子で起動したものなど）だけを使う。
-//! `NYAW_TEST_WAYLAND=wayland-2 cargo test -p desktop --test wayland_compositor -- --ignored`
+//! 利用者のデスクトップを操作しないよう、`PANTHER_TEST_WAYLAND` に指定したコンポジタ（入れ子で起動したものなど）だけを使う。
+//! `PANTHER_TEST_WAYLAND=wayland-2 cargo test -p desktop --test wayland_compositor -- --ignored`
 #![cfg(target_os = "linux")]
 
 use std::{
@@ -378,15 +378,15 @@ fn until<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> 
 }
 
 #[test]
-#[ignore = "needs a Wayland compositor given in NYAW_TEST_WAYLAND (a nested niri or sway)"]
+#[ignore = "needs a Wayland compositor given in PANTHER_TEST_WAYLAND (a nested niri or sway)"]
 fn a_wayland_compositor_streams_points_and_types() {
-    let Ok(display) = std::env::var("NYAW_TEST_WAYLAND") else {
-        panic!("set NYAW_TEST_WAYLAND to the socket of a compositor to test");
+    let Ok(display) = std::env::var("PANTHER_TEST_WAYLAND") else {
+        panic!("set PANTHER_TEST_WAYLAND to the socket of a compositor to test");
     };
     // SAFETY: 取り込みのスレッドを起動する前に一度だけ書き換える。
     unsafe {
         std::env::set_var("WAYLAND_DISPLAY", &display);
-        std::env::remove_var("NYAW_CAPTURE");
+        std::env::remove_var("APP_CAPTURE");
     }
     let pending = Sources::refresh().unwrap();
     let screens = until("the screens", Duration::from_secs(5), || pending.poll()).unwrap();
@@ -433,7 +433,7 @@ fn a_wayland_compositor_streams_points_and_types() {
             let i = y as usize * stride + x as usize * 4;
             [bytes[i + 2], bytes[i + 1], bytes[i]]
         };
-        if let Some(path) = std::env::var_os("NYAW_TEST_DUMP") {
+        if let Some(path) = std::env::var_os("PANTHER_TEST_DUMP") {
             let mut ppm = format!("P6 {} {} 255\n", frame.width, frame.height).into_bytes();
             for y in 0..frame.height {
                 for x in 0..frame.width {
@@ -529,7 +529,7 @@ fn a_wayland_compositor_streams_points_and_types() {
         );
     }
     // カーソル: 後継の ext-image-copy-capture では、画像とホットスポット、指した位置が届く。wlr-screencopy では届かず、
-    // パネルには nyaw のポインタを表示する。NYAW_TEST_CURSOR=1 なら届くことを必須にする。
+    // パネルには nyaw のポインタを表示する。PANTHER_TEST_CURSOR=1 なら届くことを必須にする。
     let last = ((at.x * w).round() as i32, (at.y * h).round() as i32);
     let deadline = Instant::now() + Duration::from_secs(2);
     let cursor = loop {
@@ -554,7 +554,7 @@ fn a_wayland_compositor_streams_points_and_types() {
         }
         None => {
             assert!(
-                std::env::var_os("NYAW_TEST_CURSOR").is_none(),
+                std::env::var_os("PANTHER_TEST_CURSOR").is_none(),
                 "no cursor image arrived"
             );
             eprintln!("no cursor image: the panel shows nyaw's pointer");

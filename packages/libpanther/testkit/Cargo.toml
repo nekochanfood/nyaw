@@ -12,7 +12,7 @@ gpui = { workspace = true, features = ["test-support"] }
 # 下位の型は kernel の再エクスポート（kernel::vr / kernel::subsystems::input）経由で参照する
 kernel = { workspace = true, features = ["novr", "openvr", "openxr", "test-support"] }
 panels.workspace = true
-# NYAW_E2E_WATCH shows rendering during tests in an OS window (watch.rs)
+# PANTHER_E2E_WATCH shows rendering during tests in an OS window (watch.rs)
 minifb = "0.29.0"
 logger.workspace = true
 # One in-process process snapshot instead of spawning tasklist/taskkill per name (cleanup polls fast)

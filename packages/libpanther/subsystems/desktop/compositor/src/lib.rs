@@ -474,15 +474,15 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         .map_err(|e| err(&e))?;
 
     let mut seat_state = SeatState::new();
-    let mut seat = seat_state.new_wl_seat(&dh, "nyaw");
+    let mut seat = seat_state.new_wl_seat(&dh, os::app().id);
     let pointer = seat.add_pointer();
     let keyboard = add_keyboard(&mut seat, host)?;
     let output = Output::new(
-        "nyaw".into(),
+        os::app().id.into(),
         PhysicalProperties {
             size: (0, 0).into(),
             subpixel: Subpixel::Unknown,
-            make: "nyaw".into(),
+            make: os::app().name.into(),
             model: "VR".into(),
         },
     );
@@ -1560,7 +1560,7 @@ mod tests {
         let client_process = Process::from_peer(client.id(), Arc::new(fd));
         let (tx, _rx) = channel::channel::<Command>();
         let handle = Arc::new(Handle {
-            socket: "nyaw-test-retired".into(),
+            socket: "compositor-test-retired".into(),
             x11: None,
             fcitx: false,
             xim: None,

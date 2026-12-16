@@ -1,7 +1,3 @@
 {
-  "uuid": "nyaw-agent@nekochanfood.github.io",
-  "name": "nyaw agent",
-  "description": "Lets nyaw (VR overlay) find, focus and read windows on GNOME Shell.",
-  "shell-version": ["45", "46", "47", "48", "49", "50", "51"],
-  "url": "https://github.com/nekochanfood/nyaw"
+  "shell-version": ["45", "46", "47", "48", "49", "50", "51"]
 }

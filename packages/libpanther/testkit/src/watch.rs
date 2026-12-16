@@ -1,8 +1,8 @@
-//! A window for watching E2E tests. When the environment variable `NYAW_E2E_WATCH` is set, shows the panels the kit draws every frame
+//! A window for watching E2E tests. When the environment variable `PANTHER_E2E_WATCH` is set, shows the panels the kit draws every frame
 //! in one OS window per panel. The value is the display time per frame (ms; 100 if not a number).
 //!
 //! ```text
-//! NYAW_E2E_WATCH=300 cargo test -p testkit --test scenarios -- testing:: --test-threads=1
+//! PANTHER_E2E_WATCH=300 cargo test -p testkit --test scenarios -- testing:: --test-threads=1
 //! ```
 //!
 //! What you see is the image painted by [`crate::raster`] (rectangles only; no text).
@@ -20,7 +20,7 @@ pub(crate) struct Watch {
 
 impl Watch {
     pub(crate) fn from_env() -> Option<Self> {
-        let v = std::env::var("NYAW_E2E_WATCH").ok()?;
+        let v = std::env::var("PANTHER_E2E_WATCH").ok()?;
         Some(Self {
             delay: Duration::from_millis(v.parse().unwrap_or(100)),
             windows: Vec::new(),

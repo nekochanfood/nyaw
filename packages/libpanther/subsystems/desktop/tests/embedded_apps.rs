@@ -1,6 +1,6 @@
 //! 実際のアプリを nyaw の中のコンポジタで起動し、利用の流れどおりに使えることを確かめるスモークテスト。
 //! アプリが導入された Linux で `cargo test -p desktop --test embedded_apps -- --ignored --test-threads=1` を実行する。
-//! 対象のアプリは `NYAW_SMOKE_APPS`（`.desktop` のファイル名をカンマで区切る）で変えられる。導入されていないアプリは
+//! 対象のアプリは `PANTHER_SMOKE_APPS`（`.desktop` のファイル名をカンマで区切る）で変えられる。導入されていないアプリは
 //! 飛ばす。ホストの表示サーバーは要らないが、あれば（Xvfb、ヘッドレスの sway など）ホストとのクリップボードの共有も
 //! 確かめる（xclip か wl-clipboard が要る）。端末に打つ文字列を確かめるので、UTF-8 のロケール（`LANG=C.UTF-8` など）で
 //! 実行する。
@@ -40,7 +40,7 @@ const EDITORS: [&str; 5] = [
 
 /// 導入されている対象のアプリ。
 fn apps() -> Vec<InstalledApp> {
-    std::env::var("NYAW_SMOKE_APPS")
+    std::env::var("PANTHER_SMOKE_APPS")
         .unwrap_or_else(|_| APPS.into())
         .split(',')
         .filter_map(|id| {
@@ -63,10 +63,10 @@ fn colors(rgba: &[u8]) -> usize {
         .len()
 }
 
-/// `stream` の次の画像を `NYAW_SMOKE_SHOTS` のディレクトリに残す（指定が無ければ何もしない）。失敗した時点の画面を
+/// `stream` の次の画像を `PANTHER_SMOKE_SHOTS` のディレクトリに残す（指定が無ければ何もしない）。失敗した時点の画面を
 /// 見るのに使う。
 fn save_frame(stream: &Stream, name: &str) {
-    let Some(dir) = std::env::var_os("NYAW_SMOKE_SHOTS") else {
+    let Some(dir) = std::env::var_os("PANTHER_SMOKE_SHOTS") else {
         return;
     };
     let frame = (0..100).find_map(|_| {
@@ -214,7 +214,7 @@ fn real_apps_can_be_used_side_by_side() {
 #[test]
 #[ignore = "starts real apps"]
 fn many_launches_and_kills_do_not_break_the_compositor() {
-    let count: usize = std::env::var("NYAW_SMOKE_COUNT")
+    let count: usize = std::env::var("PANTHER_SMOKE_COUNT")
         .ok()
         .and_then(|c| c.parse().ok())
         .unwrap_or(30);

@@ -130,7 +130,7 @@ enum Role {
 }
 
 fn force_wlr() -> bool {
-    std::env::var("NYAW_SCREENCOPY").as_deref() == Ok("wlr")
+    os::env("SCREENCOPY").as_deref() == Some("wlr")
 }
 
 fn pixel_format(format: wl_shm::Format) -> Option<PixelFormat> {
@@ -539,7 +539,7 @@ impl Dispatch<wl_registry::WlRegistry, ()> for State {
                 "zwlr_virtual_pointer_manager_v1" => {
                     state.pointers = Some(registry.bind(name, version.min(2), qh, ()));
                 }
-                // NYAW_SCREENCOPY=wlr なら後継を使わない（wlr-screencopy の検証用）。
+                // 環境変数 `SCREENCOPY`（接頭辞は `os::env`）が `wlr` なら後継を使わない（wlr-screencopy の検証用）。
                 "ext_image_copy_capture_manager_v1" if !force_wlr() => {
                     state.ext.copier = Some(registry.bind(name, 1, qh, ()));
                 }

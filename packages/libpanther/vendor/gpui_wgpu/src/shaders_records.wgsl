@@ -1,4 +1,4 @@
-// NYAW: record decoders shared by both instance transports (`shaders_storage.wgsl` and `shaders_webgl.wgsl`).
+// PANTHER: record decoders shared by both instance transports (`shaders_storage.wgsl` and `shaders_webgl.wgsl`).
 // The scene primitives of vendor/gpui are tightly packed 32-bit words (`repr(C)`, 4-byte aligned), which WGSL
 // struct layout (vec2 / mat2x2 aligned to 8 bytes) cannot express, so every record is read word by word in
 // declaration order. Each transport provides `InstanceCursor`, `instance_cursor` and `read_word`.

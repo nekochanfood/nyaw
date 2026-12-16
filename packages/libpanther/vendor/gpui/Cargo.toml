@@ -1,5 +1,5 @@
 # Zed の crates/gpui（rev 26363aab）を複製し、ワークスペース継承を具体的な依存指定に展開したもの。
-# 変更点（NYAW: で標識）:
+# 変更点（PANTHER: で標識）:
 # - `ContentMask` に角丸クリッピング（`round`・`radii`）を追加。`Styled::clip_rounded()` により、
 #   角丸 overflow: hidden の要素が内容を角丸で切り抜く（シェーダーで 1px 単位のマスク処理。vendor/gpui_windows/src/shaders.hlsl）。
 #   パス（Path）は角丸クリッピングの対象外（矩形のまま）。
@@ -9,7 +9,7 @@
 #   実時間を読むと、テストが時計を進めても経過時間が実行の速さで決まり、直後のフレームでは位置が変わらずに失敗した。
 # - 要素と子を 1 枚の画像にしてから不透明度を掛ける `Styled::opacity_group()`（CSS の `opacity` と同じ）を追加。
 #   `Scene::push_group` が集めた描画を、vendor/gpui_windows と vendor/gpui_wgpu が別の透明な描画先に描いて合成する。
-# Zed を更新する際は、新リビジョンを複製し直して NYAW: の箇所を再適用する。
+# Zed を更新する際は、新リビジョンを複製し直して PANTHER: の箇所を再適用する。
 [package]
 name = "gpui"
 version = "0.2.2"
@@ -472,7 +472,7 @@ features = [
     "Win32_System_WindowsProgramming",
 ]
 
-# NYAW: テストが使う依存（上流の dev-dependencies のうち、このクレートのテストに必要なもの）
+# PANTHER: テストが使う依存（上流の dev-dependencies のうち、このクレートのテストに必要なもの）
 [dev-dependencies.util_macros]
 git = "https://github.com/zed-industries/zed"
 rev = "26363aabdb31a0c016728634202e1ad5067033aa"

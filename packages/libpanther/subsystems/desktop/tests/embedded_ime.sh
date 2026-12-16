@@ -3,11 +3,11 @@
 # 使い方: embedded_ime.sh <入力メソッド> <配列> [アプリ...]（既定のアプリは foot）
 #   例: embedded_ime.sh mozc jp foot org.gnome.TextEditor featherpad firefox
 # アプリごとに、IME が学習したデータを消し、fcitx5 をその入力メソッドだけにして始め直してから実行する。
-# 結果は /tmp/ime-<入力メソッド>-<アプリ>.log に残す。NYAW_SMOKE_SCENARIOS と NYAW_SMOKE_SHOTS はそのまま渡す。
+# 結果は /tmp/ime-<入力メソッド>-<アプリ>.log に残す。PANTHER_SMOKE_SCENARIOS と PANTHER_SMOKE_SHOTS はそのまま渡す。
 # エディターで確かめるには、ホストの表示サーバー（DISPLAY か WAYLAND_DISPLAY）が要る。
 #
 # デスクトップ環境が起動した fcitx5 で確かめるときは、デスクトップのセッションを止めるコマンドと始めるコマンドを
-# NYAW_IME_STOP と NYAW_IME_START に渡す（例: 自動ログインのディスプレイマネージャーを止めて始める）。セッションを
+# PANTHER_IME_STOP と PANTHER_IME_START に渡す（例: 自動ログインのディスプレイマネージャーを止めて始める）。セッションを
 # 止めてから学習したデータを消し、始め直したセッションの fcitx5 から、表示サーバーと D-Bus の環境変数を引き継ぐ。
 set -u
 im=$1
@@ -46,14 +46,14 @@ stop_apps() {
 for app in "$@"; do
     log=/tmp/ime-$im-$app.log
     test="cd '$here' && cargo test -p desktop --test embedded_ime -- --ignored --nocapture > '$log' 2>&1; echo \$? > '$log.status'"
-    export LANG=C.UTF-8 NYAW_SMOKE_IME="$im" NYAW_SMOKE_APP="$app" XKB_DEFAULT_LAYOUT="$layout" MOZ_DISABLE_AUTO_SAFE_MODE=1
+    export LANG=C.UTF-8 PANTHER_SMOKE_IME="$im" PANTHER_SMOKE_APP="$app" XKB_DEFAULT_LAYOUT="$layout" MOZ_DISABLE_AUTO_SAFE_MODE=1
     stop_apps
-    if [ -n "${NYAW_IME_START:-}" ]; then
-        sh -c "$NYAW_IME_STOP"
+    if [ -n "${PANTHER_IME_START:-}" ]; then
+        sh -c "$PANTHER_IME_STOP"
         while pgrep -x fcitx5 >/dev/null; do sleep 1; done
         pkill -x mozc_server
         reset
-        sh -c "$NYAW_IME_START"
+        sh -c "$PANTHER_IME_START"
         # セッションの fcitx5 が起動するまで待ち、その環境変数（表示サーバーと D-Bus）を引き継ぐ。
         pid=
         for _ in $(seq 120); do

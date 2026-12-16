@@ -20,7 +20,7 @@ pub(crate) struct Panels<V: 'static> {
     bridges: HashMap<(PanelId, Hand), PointerBridge>,
     /// Each panel's last rasterized frame.
     frames: HashMap<PanelId, Option<raster::Cached>>,
-    /// If `Some`, shows each panel's rendering in a window (`NYAW_E2E_WATCH`).
+    /// If `Some`, shows each panel's rendering in a window (`PANTHER_E2E_WATCH`).
     pub(crate) watch: Option<Watch>,
 }
 

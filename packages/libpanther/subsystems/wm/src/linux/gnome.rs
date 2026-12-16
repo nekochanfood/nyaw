@@ -11,9 +11,11 @@ use zbus::{
 
 use crate::{Rect, Window};
 
-const NAME: &str = "io.github.nekochanfood.Nyaw.Agent";
-const PATH: &str = "/io/github/nekochanfood/Nyaw/Agent";
-const INTERFACE: &str = "io.github.nekochanfood.Nyaw.Agent1";
+/// エージェントが名乗る名前。オブジェクトのパスは、この `.` を `/` に替えたもの（`agents/gnome/extension.js`）。
+fn agent_name() -> String {
+    format!("{}.Agent", os::app().bus)
+}
+
 /// GNOME Shell 自身の名前。
 const SHELL: &str = "org.gnome.Shell";
 /// この版の契約。版が違うエージェントは使わない（メソッドの型が違う可能性がある）。
@@ -56,13 +58,14 @@ where
     B: zbus::export::serde::ser::Serialize + zbus::zvariant::DynamicType,
 {
     let bus = bus().ok_or_else(|| zbus::Error::Failure("no session bus".into()))?;
+    let name = agent_name();
     // 持ち主を確かめた一意名へ送る。名前のまま送ると、確かめた後に持ち主が替わった場合に、別の接続へ届く。
-    let destination = trusted(&owner(bus, NAME)?, &owner(bus, SHELL)?)
+    let destination = trusted(&owner(bus, &name)?, &owner(bus, SHELL)?)
         .ok_or_else(|| zbus::Error::Failure("the agent is not owned by GNOME Shell".into()))?;
     bus.call_method(
         Some(destination.as_str()),
-        PATH,
-        Some(INTERFACE),
+        format!("/{}", name.replace('.', "/")),
+        Some(format!("{name}1")),
         method,
         body,
     )
@@ -259,7 +262,7 @@ mod tests {
     #[test]
     fn the_contract_has_the_methods_called_here() {
         let xml = include_str!("../../agents/interface.xml");
-        assert!(xml.contains(&format!(r#"<interface name="{INTERFACE}">"#)));
+        assert!(xml.contains(r#"<interface name="@BUS@.Agent1">"#));
         // ここで送る値と受け取る値の型（入力、出力の順）。
         let methods = [
             ("Describe", "", "usas"),
@@ -295,8 +298,9 @@ mod tests {
             );
         }
         let extension = include_str!("../../agents/gnome/extension.js");
-        assert!(extension.contains(&format!("const NAME = '{NAME}';")));
-        assert!(extension.contains(&format!("const PATH = '{PATH}';")));
+        assert!(extension.contains("const NAME = '@BUS@.Agent';"));
+        assert!(extension.contains("const PATH = `/${NAME.replaceAll('.', '/')}`;"));
+        assert_eq!(agent_name(), "app.Unnamed.Agent");
         assert!(extension.contains(&format!("const VERSION = {VERSION};")));
     }
 }

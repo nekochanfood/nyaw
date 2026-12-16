@@ -192,7 +192,7 @@ fn on_screen(area: RECT, point: POINT) -> (f32, f32) {
 }
 
 /// ウィンドウを持つ子プロセスにする指定（`text`、`two`（移動先を 2 つ目の画面に置く）、`files`）。
-const HOST: &str = "NYAW_DRAG_HOST";
+const HOST: &str = "PANTHER_DRAG_HOST";
 
 struct Windows {
     /// 入力欄（取得元, 移動先）。

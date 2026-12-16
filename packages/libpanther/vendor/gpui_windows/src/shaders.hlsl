@@ -34,7 +34,7 @@ struct Corners {
     float bottom_left;
 };
 
-// NYAW: the content mask is a clip rect plus an optional rounded rect (all-zero radii = none).
+// PANTHER: the content mask is a clip rect plus an optional rounded rect (all-zero radii = none).
 struct ContentMask {
     Bounds bounds;
     Bounds round;
@@ -133,7 +133,7 @@ float4 distance_from_clip_rect_transformed(float2 unit_vertex, Bounds bounds, Bo
     return distance_from_clip_rect_impl(transformed, clip_bounds);
 }
 
-// NYAW: whether a primitive is drawn somewhere else than its bounds (`Window::with_rotation`).
+// PANTHER: whether a primitive is drawn somewhere else than its bounds (`Window::with_rotation`).
 bool is_transformed(TransformationMatrix t) {
     return any(t.rotation_scale[0] != float2(1.0, 0.0)) || any(t.rotation_scale[1] != float2(0.0, 1.0))
         || any(t.translation != float2(0.0, 0.0));
@@ -251,7 +251,7 @@ float2 erf(float2 x) {
 
 float blur_along_x(float x, float y, float sigma, float corner, float2 half_size, float n) {
     float delta = min(half_size.y - corner - abs(y), 0.);
-    // NYAW: the corner arc is a superellipse when n is set (<= 0 or 2 = circular).
+    // PANTHER: the corner arc is a superellipse when n is set (<= 0 or 2 = circular).
     float arc = sqrt(max(0., corner * corner - delta * delta));
     if (n > 0. && n != 2. && corner > 0.) {
         arc = corner * pow(max(0., 1. - pow(abs(delta) / corner, n)), 1. / n);
@@ -323,7 +323,7 @@ float quad_sdf_impl(float2 corner_center_to_point, float corner_radius) {
     }
 }
 
-// NYAW: approximate signed distance to a superellipse corner |x/r|^n + |y/r|^n = 1
+// PANTHER: approximate signed distance to a superellipse corner |x/r|^n + |y/r|^n = 1
 // (first-order: (F - 1) / |grad F|). `p` is the point relative to the corner's center, both >= 0.
 float superellipse_sdf(float2 p, float2 radii, float n) {
     float2 a = max(p, 1e-4) / max(radii, 1e-4);
@@ -332,7 +332,7 @@ float superellipse_sdf(float2 p, float2 radii, float n) {
     return (f - 1.0) / max(length(grad), 1e-6);
 }
 
-// NYAW: `n` is the superellipse exponent 2^k of the corners (<= 0 or 2 = circular).
+// PANTHER: `n` is the superellipse exponent 2^k of the corners (<= 0 or 2 = circular).
 float quad_sdf_n(float2 pt, Bounds bounds, Corners corner_radii, float n) {
     float2 half_size = bounds.size / 2.;
     float2 center = bounds.origin + half_size;
@@ -351,7 +351,7 @@ float quad_sdf(float2 pt, Bounds bounds, Corners corner_radii) {
     return quad_sdf_n(pt, bounds, corner_radii, 0.0);
 }
 
-// NYAW: coverage (0..1) of the rounded part of a content mask at a pixel.
+// PANTHER: coverage (0..1) of the rounded part of a content mask at a pixel.
 float round_clip(float2 pt, ContentMask mask) {
     if (mask.radii.top_left == 0.0 && mask.radii.top_right == 0.0 &&
         mask.radii.bottom_right == 0.0 && mask.radii.bottom_left == 0.0) {
@@ -557,7 +557,7 @@ struct Quad {
     TransformationMatrix transformation;
 };
 
-// NYAW: `local` is the position before the quad's transformation; its shape is measured there.
+// PANTHER: `local` is the position before the quad's transformation; its shape is measured there.
 struct QuadVertexOutput {
     nointerpolation uint quad_id: TEXCOORD0;
     float2 local: TEXCOORD1;
@@ -695,7 +695,7 @@ float4 quad_fragment_impl(QuadFragmentInput input) {
 
     // Signed distance of the point to the outside edge of the quad's border
     float outer_sdf = quad_sdf_impl(corner_center_to_point, corner_radius);
-    // NYAW: n = 0 (unset) and n = 2 are circular corners.
+    // PANTHER: n = 0 (unset) and n = 2 are circular corners.
     bool superellipse = quad.corner_exponent > 0.0 && quad.corner_exponent != 2.0 && corner_radius > 0.0;
     if (superellipse && is_near_rounded_corner) {
         outer_sdf = superellipse_sdf(corner_center_to_point, float2(corner_radius, corner_radius), quad.corner_exponent);
@@ -940,7 +940,7 @@ struct Shadow {
     TransformationMatrix transformation;
 };
 
-// NYAW: `local` is the position before the shadow's transformation (as for quads).
+// PANTHER: `local` is the position before the shadow's transformation (as for quads).
 struct ShadowVertexOutput {
     nointerpolation uint shadow_id: TEXCOORD0;
     float2 local: TEXCOORD1;
@@ -1111,7 +1111,7 @@ float4 path_rasterization_fragment(PathFragmentInput input): SV_Target {
 
 struct PathSprite {
     Bounds bounds;
-    // NYAW: 1 for paths; a group's opacity when its image is blended.
+    // PANTHER: 1 for paths; a group's opacity when its image is blended.
     float opacity;
 };
 

@@ -1,7 +1,7 @@
 //! 実際のアプリのウィンドウの扱い（メニュー、ダイアログ、最小化、閉じる、大きさ）を、nyaw の中のコンポジタで確かめる
 //! スモークテスト。アプリが導入された Linux で
 //! `cargo test -p desktop --test embedded_windows -- --ignored --test-threads=1` を実行する。導入されていないアプリは
-//! 飛ばす。`NYAW_SMOKE_SHOTS` のディレクトリには、確かめた時点の画像を残す。
+//! 飛ばす。`PANTHER_SMOKE_SHOTS` のディレクトリには、確かめた時点の画像を残す。
 #![cfg(target_os = "linux")]
 
 mod common;
@@ -22,9 +22,9 @@ fn tap(stream: &Stream, x: f32, y: f32) {
     }
 }
 
-/// 画像を `NYAW_SMOKE_SHOTS` に残す（指定が無ければ何もしない）。
+/// 画像を `PANTHER_SMOKE_SHOTS` に残す（指定が無ければ何もしない）。
 fn shot(name: &str, w: u32, h: u32, rgba: &[u8]) {
-    let Some(dir) = std::env::var_os("NYAW_SMOKE_SHOTS") else {
+    let Some(dir) = std::env::var_os("PANTHER_SMOKE_SHOTS") else {
         return;
     };
     let path = std::path::Path::new(&dir).join(format!("{name}.png"));
@@ -244,17 +244,17 @@ fn closing_an_app_with_unsaved_changes_asks_first() {
 
 /// VR での使い方をなぞっても、アプリのウィンドウが閉じない（落ちない）。パネルが見えない間の一時停止、バーにしまって
 /// 配信を止める、始め直す、ポインタを動かしてスクロールする、右クリックのメニューを出す（項目は押さない）。
-/// 対象は `NYAW_SMOKE_APP`（既定は spotify-launcher。Spotify は X11 で動き、右クリックで落ちていた）。
-/// `NYAW_SMOKE_SIMPLE` を指定すると、一時停止と停止を飛ばして、すぐ右クリックする。
+/// 対象は `PANTHER_SMOKE_APP`（既定は spotify-launcher。Spotify は X11 で動き、右クリックで落ちていた）。
+/// `PANTHER_SMOKE_SIMPLE` を指定すると、一時停止と停止を飛ばして、すぐ右クリックする。
 #[test]
 #[ignore = "starts real apps"]
 fn an_app_survives_vr_use() {
-    let id = std::env::var("NYAW_SMOKE_APP").unwrap_or_else(|_| "spotify-launcher".into());
+    let id = std::env::var("PANTHER_SMOKE_APP").unwrap_or_else(|_| "spotify-launcher".into());
     let Some(app) = desktop::installed_app(&id) else {
         eprintln!("skip {id}: not installed");
         return;
     };
-    let simple = std::env::var_os("NYAW_SMOKE_SIMPLE").is_some();
+    let simple = std::env::var_os("PANTHER_SMOKE_SIMPLE").is_some();
     let source = launch(&app, &windows());
     eprintln!("window: {:?} {:?}", source.name, source.app);
     let mut stream = Some(Stream::start(source.clone()).unwrap());
