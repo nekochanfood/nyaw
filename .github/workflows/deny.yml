@@ -57,4 +57,4 @@ jobs:
           echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/$name.tar.gz" | sha256sum --check --quiet
           tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
-      - run: cargo-deny --locked check --config ../../deny.toml advisories licenses sources
+      - run: cargo-deny --locked --config ../../deny.toml check advisories licenses sources

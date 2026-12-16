@@ -1,5 +1,5 @@
 # 依存の脆弱性、ライセンス、取得元の検査（cargo-deny。CI は .github/workflows/deny.yml）。
-# apps/nyaw/ と packages/libpanther/ で `cargo deny check --config ../../deny.toml advisories licenses sources` を実行する。
+# apps/nyaw/ と packages/libpanther/ で `cargo deny --config ../../deny.toml check advisories licenses sources` を実行する。
 
 [graph]
 all-features = true
