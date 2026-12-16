@@ -76,7 +76,7 @@ nyaw は、libpanther のクレートをパスの依存として使う。逆向�
 | 4 | [`crates/design`](crates/design/AGENT.md) | デザインシステム（トークン、共通コンポーネント、テーマ管理）。 |
 | 4 | [`libpanther/profiler`](../../packages/libpanther/profiler/AGENT.md) | 計測時のみ動作する軽量プロファイラ。 |
 | 4 | [`crates/i18n`](crates/i18n/AGENT.md) | 画面表示文字列の多言語対応。 |
-| 4 | [`crates/gestures`](crates/gestures/AGENT.md) | nyaw ならではの、空間での操作（両手のグリップで出す枠、画面を掴んで着脱する磁石）。オーバーレイ層に差し込む。 |
+| 4 | [`crates/gestures`](crates/gestures/AGENT.md) | nyaw ならではの、空間での操作（両手のグリップで出す枠、画面を掴んで着脱する磁石、手との間のポータル）。オーバーレイ層に差し込む。 |
 | 4 | [`crates/guide`](crates/guide/AGENT.md) | コントローラの操作ガイド（レンダリング画像の操作部分を円で囲み、テールで説明と結ぶ）。 |
 | 4 | [`crates/identity`](crates/identity/AGENT.md) | nyaw の識別情報（名前、保存先、SteamVR のアプリキー、更新の取得元）。 |
 | 4 | [`crates/preferences`](crates/preferences/AGENT.md) | カーネルが解釈しない nyaw の設定（画面の見た目と動作）の定義、読み込み、保存。 |

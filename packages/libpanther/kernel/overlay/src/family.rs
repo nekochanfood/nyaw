@@ -60,22 +60,21 @@ impl Overlay {
         } else {
             self.style.shift
         };
-        // 手からダッシュボードへは、ポータルで移る（移動はしない）。
+        // 手からはめるときは、移る間の見せ方を操作に任せられる（[`Gesture::jumped`]）。
         let from_hand = q.parent.is_none()
             && q.attached
                 .as_ref()
                 .is_some_and(|(d, _)| matches!(d, Device::Controller(_)));
-        let portal = to_slot && !was_slot && from_hand && !held;
-        // 手から移るとき（ポータル）は、現れ始める瞬間に鳴らさせる（[`Self::step_portals`]）。
+        let jump = to_slot && !was_slot && from_hand && !held;
         let snap = announce
             && to_slot
             && q.parent.is_none()
-            && !portal
+            && !jump
             && !held
             && !q.hidden
             && q.surface.has_texture();
         let to = match (was_slot, to_slot) {
-            _ if portal => None,
+            _ if jump => None,
             _ if held => None,
             (true, false) if parent.is_none() && !q.hidden => Some((
                 Some(q.pose * Pose::new(Vec3::Z * UNDOCK_PULL, Quat::IDENTITY)),
@@ -111,12 +110,10 @@ impl Overlay {
         if snap {
             self.dock_snaps.push((id, true));
         }
-        if portal {
-            self.start_portal(id);
-            // 演出が無ければ現れ始めを待たず、すぐ装着音を鳴らさせる（[`Self::step_portals`]）。
-            if !self.portals.contains_key(&id) {
-                self.dock_snaps.push((id, true));
-            }
+        // 見せ方を引き受けた操作は、着いたように見えるときに自分で知らせる（[`Self::snap_dock`]）。
+        if jump && !self.jump(id) {
+            self.glide_to(id, None, self.style.dock);
+            self.dock_snaps.push((id, true));
         }
         self.cover(vr, id);
     }
@@ -324,7 +321,7 @@ impl Overlay {
             };
             let pointed = self.pointed(id) || self.panels[id].stay_awake;
             let o = &self.panels[owner];
-            let (opacity, dim) = (o.opacity * o.portal_bar, o.dim);
+            let (opacity, dim) = (o.opacity * o.view.map_or(1.0, |v| v.bar), o.dim);
             let up = o.pose.orientation * Vec3::Y;
             // キャプチャ中のパネルはシャドウマージンなし。マージンありとして内側に配置するとバーが描画に食い込む（face_margin）。
             // 角を掴んで大きさを変えている間は、代わりの板の下端に付ける。

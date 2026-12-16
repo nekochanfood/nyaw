@@ -18,8 +18,6 @@ pub(crate) const STYLE: Style = Style {
     morph: Curve::new(300, Ease::InOutCubic),
     fade: Curve::new(1000, Ease::InOutCubic),
     dock: Curve::new(300, Ease::OutBack),
-    portal_out: Curve::new(250, Ease::InBack),
-    portal_in: Curve::new(250, Ease::OutBack),
     dim: 0.45,
     stand_in: 0.6,
 };

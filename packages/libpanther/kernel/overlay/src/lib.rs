@@ -41,7 +41,7 @@ use family::*;
 use frame::*;
 use geometry::*;
 pub use geometry::{Area, anchored, approach, facing};
-pub use gesture::{Drag, Gesture, Gestures, Mark, Snapshot, Steer};
+pub use gesture::{Drag, Gesture, Gestures, Mark, Snapshot, Steer, View};
 use pointers::*;
 pub use subsystems::Frame;
 
@@ -168,11 +168,8 @@ pub struct Panel {
     /// 空間を移った（[`Overlay::set_space`]）ときの大きさの変化を、移動に合わせて見せるための表示の倍率（1 = 実寸）。
     /// 実寸（`size`）はすぐ切り替わるが、見た目はこれで元の大きさから移っていく。
     zoom: f32,
-    /// ポータル（[`Overlay::start_portal`]）中の見せ方（置く姿勢と、そこからのずれ）。`None` なら実際の姿勢のまま。
-    portal_view: Option<(Option<Pose>, Vec3)>,
-    /// ポータル中の不透明度の倍率と、ナビゲーションバーに掛ける倍率（バーは現れる側だけ出す）。
-    portal_alpha: f32,
-    portal_bar: f32,
+    /// 操作が決めた見せ方（[`Overlay::set_view`]）。`None` なら実際の姿勢のまま。
+    pub view: Option<View>,
     /// ナビバーの大きさを固定している度合い（1 = 基準サイズ固定、0 = 距離に比例）。次に置くときに合わせ直すなら `None`。
     pinned: Option<Transition>,
     /// ナビバーの覚醒度（1 = 表示中、0 = フェードアウト完了。不透明度に乗算）と遷移先。
@@ -361,6 +358,21 @@ impl Panel {
         self.size - Vec2::splat(2.0 * face_margin(self))
     }
 
+    /// 見えている: 動きを付け、絵があり、隠れていない。
+    pub fn shows_motion(&self) -> bool {
+        self.animates() && self.surface.has_texture() && !self.hidden
+    }
+
+    /// 今見せている姿勢（[`Overlay::set_view`]）。
+    pub fn shown_pose(&self) -> Pose {
+        self.view.and_then(|v| v.pose).unwrap_or(self.pose)
+    }
+
+    /// 実寸に対する、今見せている大きさの倍率。
+    pub fn zoom(&self) -> f32 {
+        self.zoom
+    }
+
     /// いる空間の縮尺（[`Overlay::attach_to_hand`] で手の中にある間のほかは 1）。
     pub fn space(&self) -> f32 {
         self.space
@@ -501,20 +513,6 @@ struct Glide {
     last: Instant,
 }
 
-/// ポータル: 手とダッシュボードの切り替えで、元の所で下へ抜けながら消え（[`Style::portal_out`]）、
-/// 新しい所へ一瞬で移って下から現れる（[`Style::portal_in`]）。移動の途中は見せない。
-#[derive(Debug)]
-struct Portal {
-    /// 始めた時の姿勢（消える側はここで見せる）。
-    from: Pose,
-    /// 消える側の間の表示倍率（元の大きさのまま見せる）。
-    zoom: f32,
-    /// 消える側のずれの大きさ（m）。
-    slide: f32,
-    elapsed: f32,
-    last: Instant,
-}
-
 #[derive(Debug, Default)]
 pub struct Overlay {
     /// 見た目を決める値（[`Overlay::set_style`]）。
@@ -562,8 +560,6 @@ pub struct Overlay {
     animations: HashMap<PanelId, (Animation, Instant)>,
     /// 空間を移ったパネルの表示倍率のトランジション（[`Panel::zoom`]。始めの倍率・進行・時計）。
     zooms: HashMap<PanelId, (f32, Animation, Instant)>,
-    /// ポータル中のパネル（[`Overlay::start_portal`]）。
-    portals: HashMap<PanelId, Portal>,
     /// 今 tick で外側プレスにより閉じる子パネル。
     dismissed: Vec<PanelId>,
     /// 親パネルの暗転アニメーション。
@@ -586,7 +582,6 @@ pub struct Overlay {
     /// アンドック（`false`）・ドック（`true`）されたパネル（[`Overlay::take_dock_changes`] で取得）。
     dock_changes: Vec<(PanelId, bool)>,
     /// 掴んだまま、はまる所から抜けた（`false`）・吸い付いた（`true`）パネル（[`Overlay::take_dock_snaps`] で取得）。
-    /// 手から移したパネルが、ダッシュボードの上に現れ始めたときも `true` で入る（[`Overlay::step_portals`]）。
     /// 見えている独立したパネルを、掴まずにはめたときも `true` で入る（[`Overlay::set_parent`]）。
     dock_snaps: Vec<(PanelId, bool)>,
     /// この tick に離したパネルと、その手（[`Gesture::released`]）。
