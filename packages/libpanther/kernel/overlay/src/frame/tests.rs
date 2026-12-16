@@ -210,14 +210,14 @@ fn dimming_fades_in_and_out_like_the_panels() {
         ov.animate(&mut vr.backend, now);
     };
     step(&mut ov, &mut vr, 0.1);
-    assert!(0.0 < dim(&ov) && dim(&ov) < DIM, "{}", dim(&ov));
+    assert!(0.0 < dim(&ov) && dim(&ov) < STYLE.dim, "{}", dim(&ov));
     step(&mut ov, &mut vr, 0.1);
-    assert_eq!(dim(&ov), DIM);
+    assert_eq!(dim(&ov), STYLE.dim);
     assert!(ov.dims.is_empty());
     ov.close(&mut vr.backend, 1);
     ov.tick(&mut vr);
     step(&mut ov, &mut vr, 0.075);
-    assert!(0.0 < dim(&ov) && dim(&ov) < DIM);
+    assert!(0.0 < dim(&ov) && dim(&ov) < STYLE.dim);
     step(&mut ov, &mut vr, 0.075);
     assert_eq!(dim(&ov), 0.0);
 }

@@ -47,13 +47,12 @@ pub(crate) fn smoothing(dt: f32) -> f32 {
     1.0 - (1.0 - SMOOTH).powf(dt / TICK_MIN)
 }
 
-/// パネル面の縁とクアッドの縁の間隔（m。シャドウマージン）。
-// ponytail: キャプチャ中は全面描画でマージンなし。マージンなしのケースが他にも出たらパネルにフラグを持たせる。
+/// パネル面の縁とクアッドの縁の間隔（m。[`PanelMetrics::margin`]）。キャプチャ中は全面に描画するため 0。
 pub(crate) fn face_margin(p: &Panel) -> f32 {
     if p.capture {
         0.0
     } else {
-        PANEL_MARGIN * p.size.y / p.resolution.1 as f32
+        p.margin * p.size.y / p.resolution.1 as f32
     }
 }
 

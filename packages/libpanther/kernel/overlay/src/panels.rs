@@ -39,6 +39,7 @@ impl Overlay {
             pose,
             size,
             resolution,
+            margin: self.style.panel.margin,
             attached: None,
             locked: false,
             resizable: true,
@@ -159,7 +160,7 @@ impl Overlay {
         vr: &mut dyn VrBackend,
         id: PanelId,
         space: f32,
-        motion: Motion,
+        motion: Curve,
     ) {
         let p = &mut self.panels[id];
         let ratio = space / p.space;
@@ -216,7 +217,7 @@ impl Overlay {
     // ponytail: 委譲不可（OpenXR）の場合は tick の姿勢を送るため 1 フレーム遅延する。
     pub fn attach(&mut self, vr: &mut dyn VrBackend, id: PanelId, device: Device, offset: Pose) {
         if self.panels[id].parent.is_none() {
-            self.set_space(vr, id, 1.0, Motion::Move);
+            self.set_space(vr, id, 1.0, self.style.shift);
         }
         self.follow_device(id, device, offset);
     }
@@ -236,7 +237,7 @@ impl Overlay {
         let p = &self.panels[id];
         let moved = p.parent.is_none()
             && (p.space != HAND_SCALE || p.attached.as_ref().is_none_or(|(d, _)| *d != device));
-        self.set_space(vr, id, HAND_SCALE, Motion::Move);
+        self.set_space(vr, id, HAND_SCALE, self.style.shift);
         let p = &self.panels[id];
         // 表面（+Z）をコントローラ天面（+Y）へ、上（+Y）を前方（-Z）へ向けてから上を天面側へ起こす。
         let lay = Quat::from_rotation_x(HAND_TILT - std::f32::consts::FRAC_PI_2);
@@ -249,8 +250,8 @@ impl Overlay {
         }
     }
 
-    /// `id` とその子を、元の姿勢・大きさのまま下へ抜けながら消し（[`Motion::PortalOut`]）、新しい所（今の状態が示す
-    /// 姿勢・大きさ）に一瞬で移って下から現れさせる（[`Motion::PortalIn`]）。手とダッシュボードの切り替えに使う。
+    /// `id` とその子を、元の姿勢・大きさのまま下へ抜けながら消し（[`Style::portal_out`]）、新しい所（今の状態が示す
+    /// 姿勢・大きさ）に一瞬で移って下から現れさせる（[`Style::portal_in`]）。手とダッシュボードの切り替えに使う。
     /// 状態は先に切り替えておく。大きさを移すために [`Self::set_space`] が始めた動きと位置の移動は、これが引き取る。
     /// 見えていないパネルは、その場で切り替える。
     pub(crate) fn start_portal(&mut self, id: PanelId) {
@@ -290,8 +291,11 @@ impl Overlay {
     /// 実際の姿勢で下から上がりながら（行き過ぎてから収まる）。掴まれたり隠れたりしたら、その場で終える。
     pub(crate) fn step_portals(&mut self, vr: &mut dyn VrBackend, now: Instant) {
         // 消える側の長さを 1 とした進行度（現れる側は 1〜2）。
-        let progress =
-            |elapsed: f32| Motion::PortalOut.progress(std::time::Duration::from_secs_f32(elapsed));
+        let progress = |elapsed: f32| {
+            self.style
+                .portal_out
+                .progress(std::time::Duration::from_secs_f32(elapsed))
+        };
         let ids: Vec<PanelId> = self.portals.keys().copied().collect();
         for id in ids {
             let held = self.grabbed(id);
@@ -315,16 +319,16 @@ impl Overlay {
                 (p.portal_view, p.portal_alpha, p.portal_bar, p.zoom) = (None, 1.0, 1.0, 1.0);
             } else if t < 1.0 {
                 let u = t;
-                let shift = Motion::PortalOut.ease(u) * g.slide;
+                let shift = self.style.portal_out.ease(u) * g.slide;
                 p.portal_view = Some((Some(g.from), g.from.orientation * Vec3::NEG_Y * shift));
-                p.portal_alpha = 1.0 - Motion::Move.ease(u);
+                p.portal_alpha = 1.0 - self.style.shift.ease(u);
                 p.portal_bar = 0.0;
                 p.zoom = g.zoom;
             } else {
                 let u = t - 1.0;
-                let rise = (1.0 - Motion::PortalIn.ease(u)) * p.size.y * PORTAL_SLIDE;
+                let rise = (1.0 - self.style.portal_in.ease(u)) * p.size.y * PORTAL_SLIDE;
                 p.portal_view = Some((None, p.pose.orientation * Vec3::NEG_Y * rise));
-                p.portal_alpha = Motion::Move.ease(u);
+                p.portal_alpha = self.style.shift.ease(u);
                 p.portal_bar = p.portal_alpha;
                 p.zoom = 1.0;
             }
@@ -346,9 +350,9 @@ impl Overlay {
         if ratio > 1.0 && !held {
             let eye = self.hmd.position;
             let to = Pose::new(eye + (p.pose.position - eye) * ratio, p.pose.orientation);
-            self.glide_to(id, Some(to), Motion::Move);
+            self.glide_to(id, Some(to), self.style.shift);
         }
-        self.set_space(vr, id, 1.0, Motion::Move);
+        self.set_space(vr, id, 1.0, self.style.shift);
     }
 
     /// `id` を `owner` のナビバーにする。以降は毎 tick 持ち主の下端左右中央にバーの上端左右中央を
@@ -380,7 +384,7 @@ impl Overlay {
     pub fn set_lazy_follow(&mut self, id: PanelId, follow: Option<LazyFollow>) {
         // 出ているパネルを付いてこさせるときは、最初に頭の正面へ置き直す動きを滑らかにする。
         if follow.is_some() {
-            self.glide_to(id, None, Motion::Move);
+            self.glide_to(id, None, self.style.shift);
         }
         self.panels[id].lazy_follow = follow;
     }
@@ -631,7 +635,10 @@ impl Overlay {
         } else if p.animates() && p.surface.has_texture() && p.opacity > 0.0 {
             self.animations.insert(
                 id,
-                (Animation::new(p.opacity, 0.0, Motion::Exit), Instant::now()),
+                (
+                    Animation::new(p.opacity, 0.0, self.style.exit),
+                    Instant::now(),
+                ),
             );
         } else {
             self.animations.remove(&id);
@@ -664,7 +671,7 @@ impl Overlay {
             Glide {
                 from: p.pose,
                 to: Some(p.pose * Pose::new(Vec3::NEG_Z * SLOT_RETREAT, Quat::IDENTITY)),
-                tween: Animation::new(0.0, 1.0, Motion::Exit),
+                tween: Animation::new(0.0, 1.0, self.style.exit),
                 last: Instant::now(),
             },
         );
@@ -721,7 +728,11 @@ impl Overlay {
             self.animations.remove(&id);
             p.awaiting = p.reveal_started;
         } else if p.animates() && p.surface.has_texture() {
-            let motion = if hidden { Motion::Exit } else { Motion::Enter };
+            let motion = if hidden {
+                self.style.exit
+            } else {
+                self.style.enter
+            };
             self.animations
                 .insert(id, (Animation::new(p.opacity, to, motion), Instant::now()));
         } else {

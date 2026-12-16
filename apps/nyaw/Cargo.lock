@@ -146,7 +146,6 @@ name = "animation"
 version = "0.1.0"
 dependencies = [
  "animato",
- "serde_json",
 ]
 
 [[package]]
@@ -6427,7 +6426,6 @@ dependencies = [
  "i18n",
  "kernel",
  "logger",
- "metrics",
  "plugins",
  "png 0.18.1",
  "preferences",

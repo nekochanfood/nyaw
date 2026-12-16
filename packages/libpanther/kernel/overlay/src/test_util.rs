@@ -3,6 +3,34 @@
 use super::*;
 pub(crate) use vr::{Quat, RawController, mock::MockBackend};
 
+/// テストの見た目。余白があり、動きごとに長さが違い、行き過ぎる動きを含む。
+pub(crate) const STYLE: Style = Style {
+    panel: PanelMetrics {
+        margin: 24.0,
+        radius: 24.0,
+        frame_pad: 18.0,
+        corner_handle: 240,
+    },
+    enter: Curve::new(200, Ease::OutCubic),
+    exit: Curve::new(200, Ease::InCubic),
+    restore: Curve::new(150, Ease::OutCubic),
+    shift: Curve::new(200, Ease::InOutCubic),
+    morph: Curve::new(300, Ease::InOutCubic),
+    fade: Curve::new(1000, Ease::InOutCubic),
+    dock: Curve::new(300, Ease::OutBack),
+    portal_out: Curve::new(250, Ease::InBack),
+    portal_in: Curve::new(250, Ease::OutBack),
+    dim: 0.45,
+    stand_in: 0.6,
+};
+
+/// 見た目が [`STYLE`] のオーバーレイ。
+pub(crate) fn overlay() -> Overlay {
+    let mut ov = Overlay::new();
+    ov.set_style(STYLE);
+    ov
+}
+
 pub(crate) fn advance(ov: &mut Overlay, vr: &mut Subsystems<MockBackend>, seconds: f32) {
     let now = Instant::now();
     for (_, last) in ov.animations.values_mut() {
@@ -16,7 +44,7 @@ pub(crate) fn advance(ov: &mut Overlay, vr: &mut Subsystems<MockBackend>, second
 
 pub(crate) fn setup() -> (Subsystems<MockBackend>, Overlay) {
     let mut vr = Subsystems::with_backend(MockBackend::default());
-    let mut ov = Overlay::new();
+    let mut ov = overlay();
     let pose = Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY);
     ov.add_panel(
         &mut vr.backend,

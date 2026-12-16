@@ -20,7 +20,7 @@ const READ_WAIT: Duration = Duration::from_secs(1);
 const GAME_WAIT: Duration = Duration::from_secs(5);
 /// 運んでいるものの表示の（幅, 距離）と、表示をやめた時刻。
 pub(crate) type CarryHold = Option<(Carry, Option<Instant>)>;
-/// 表示をやめてから幅を保つ時間（ms）。表示のフェードアウト（`Motion::Exit`）より長くする。
+/// 表示をやめてから幅を保つ時間（ms）。表示のフェードアウトより長くする。
 const FADE_OUT_MS: u64 = 400;
 /// 指先に出す表示の、頭から 1m 先での幅（m）。頭からの距離に比例して大きくする（ナビゲーションバーと同じ）。
 const CARD_WIDTH: f32 = 0.375;

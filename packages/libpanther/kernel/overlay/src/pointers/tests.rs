@@ -475,7 +475,7 @@ fn hidden_laser_fades_out_stays_on_its_panel_and_comes_back() {
         let o = &vr.backend.overlays;
         [laser, cursor].map(|id| (o[id].visible, o[id].alpha))
     };
-    let fade = |motion: Motion| {
+    let fade = |motion: Curve| {
         std::thread::sleep(std::time::Duration::from_millis(motion.duration_ms() + 20));
     };
     let trigger = [("trigger/value", 1.0)];
@@ -489,7 +489,7 @@ fn hidden_laser_fades_out_stays_on_its_panel_and_comes_back() {
         "消え始めはまだ見える: {:?}",
         drawn(&vr)
     );
-    fade(Motion::Exit);
+    fade(STYLE.exit);
     let held = [("trigger/value", 1.0), ("squeeze/value", 1.0)];
     let events = tick(&mut vr, &mut ov, aside, &held);
     let [(laser_visible, _), cursor_drawn] = drawn(&vr);
@@ -508,7 +508,7 @@ fn hidden_laser_fades_out_stays_on_its_panel_and_comes_back() {
     );
     let events = tick(&mut vr, &mut ov, aside, &[]);
     assert!(events.iter().any(|e| e.panel == other));
-    fade(Motion::Return);
+    fade(STYLE.restore);
     tick(&mut vr, &mut ov, aside, &[]);
     assert_eq!(drawn(&vr), [(true, 1.0), (true, 1.0)]);
 

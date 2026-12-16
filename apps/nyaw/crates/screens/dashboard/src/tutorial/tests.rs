@@ -111,6 +111,7 @@ fn the_docked_coach_is_where_the_overlay_puts_it() {
     for (distance, height) in SETTINGS {
         let mut vr = Subsystems::with_backend(MockBackend::default());
         let mut ov = Overlay::new();
+        ov.set_style(ui::style());
         let bar = ov
             .add_panel(
                 &mut vr.backend,

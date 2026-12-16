@@ -14,7 +14,7 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 
 1. **Constants（トークン層）**:
    - 12 段階の用途別カラースケール（`scale::{light, dark}::GRAY_1..12`、`BLUE_*`、`RED_*`、白黒）。
-   - 余白（`spacing`）、角丸（`radius`）、文字寸法（`font_size`）、字間（`letter_spacing`）、アニメーション時間（`duration_ms`。定義は `animation` クレート）などの基本定数。
+   - 余白（`spacing`）、角丸（`radius`）、文字寸法（`font_size`）、字間（`letter_spacing`）、アニメーション時間（`duration_ms`。定義は `durations.json`。ウェブサイトのトークンの生成も読む）などの基本定数。
 2. **Utilities（テーマ層）**:
    - 役割に応じたセマンティックカラー（`Theme`）。
    - パネル地（`background`）、カード背景（`card`）、ボタン既定色（`control`）、スライダー空き領域（`groove`）、アクセント塗り（`accent_solid`）など。
@@ -101,6 +101,6 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 
 ## 動きを減らす設定
 
-設定 `reduce_motion`（`drive::set_reduced`）は `animation` クレートのスレッド単位の値になり、動きの長さを `animation` から受け取るもの（`Animation`、`Transition`、`Pair`、`Motion::progress`、`animation::progress`）は、部品が何も知らなくても止まる。`keep_drawing_decor` は描き直しを頼まない。`drive::animated(cx)` は、`Motion` があり設定が無効のときだけ真を返す（`animated` 引数を持つ API に渡す。部品は `cx.has_global::<Motion>()` で直接判定しない。再描画の要求の窓口としての `Motion` の参照は除く）。長さを定数で持って自分で割らない。
+設定 `reduce_motion`（`drive::set_reduced`）は libpanther の `animation` クレートのスレッド単位の値になり、動きの長さを `animation` モジュールから受け取るもの（`Animation`、`Transition`、`Pair`、`Motion::progress`、`animation::progress`）は、部品が何も知らなくても止まる。`keep_drawing_decor` は描き直しを頼まない。`drive::animated(cx)` は、`Motion` があり設定が無効のときだけ真を返す（`animated` 引数を持つ API に渡す。部品は `cx.has_global::<Motion>()` で直接判定しない。再描画の要求の窓口としての `Motion` の参照は除く）。長さを定数で持って自分で割らない。
 
 ロゴ（Lottie）とイントロは、設定が有効なら再生せず、完成した状態を表示する（再生の途中で有効にした場合も、その場で完成した状態へ移り、押したときの反応も始めない）。波紋（ボタン、ガイドのタップ、セットアップの丸、案内の光の輪）は、設定が有効なら出さない。

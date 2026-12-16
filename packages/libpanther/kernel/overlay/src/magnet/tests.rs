@@ -220,7 +220,7 @@ fn the_nav_bar_switches_scaling_as_the_held_screen_catches_and_pops_out() {
 }
 
 /// ダッシュボードから呼び出してはめる（バーやナビゲーションバーのボタン。[`Overlay::set_parent`]）ときも、手ではめるときと
-/// 同じく、はまる所を少し行き過ぎてから収まる（[`Motion::Pop`]）。
+/// 同じく、はまる所を少し行き過ぎてから収まる（[`Style::dock`]）。
 #[test]
 fn docking_from_the_dashboard_overshoots_and_settles() {
     let (mut vr, mut ov) = docked(false);
@@ -443,9 +443,9 @@ fn the_ghost_frames_the_slot_without_moving_and_waits_for_its_picture() {
     ov.tick(&mut vr);
     assert!(vr.backend.overlays[ghost].visible);
     // 地の縁より少し外まで、帯の分だけ上に伸び、Z ファイティングしないよう少し奥にある。
-    let margin = PANEL_MARGIN * 0.3 / 300.0;
+    let margin = STYLE.panel.margin * 0.3 / 300.0;
     let rect = Vec2::new(0.4, 0.3) - Vec2::splat(2.0 * margin)
-        + Vec2::splat(2.0 * BRACKET_PAD_PX / 1000.0);
+        + Vec2::splat(2.0 * STYLE.panel.frame_pad / 1000.0);
     let band = DOCK_HINT_PX as f32 / 1000.0;
     let at = slot.position + Vec3::Y * band / 2.0 - Vec3::Z * GHOST_SINK;
     let res = (
@@ -465,7 +465,7 @@ fn the_ghost_frames_the_slot_without_moving_and_waits_for_its_picture() {
     ] {
         pull_to(&mut vr, &mut ov, slot.position + to);
         std::thread::sleep(std::time::Duration::from_millis(
-            Motion::Enter.duration_ms() + 50,
+            STYLE.enter.duration_ms() + 50,
         ));
         ov.tick(&mut vr);
         let o = &vr.backend.overlays[ghost];
@@ -491,7 +491,7 @@ fn the_ghost_frames_the_slot_without_moving_and_waits_for_its_picture() {
     // 離すと薄れて消える。
     release(&mut vr, &mut ov, slot.position + Vec3::new(0.15, -0.2, 0.1));
     std::thread::sleep(std::time::Duration::from_millis(
-        Motion::Exit.duration_ms() + 50,
+        STYLE.exit.duration_ms() + 50,
     ));
     ov.tick(&mut vr);
     assert!(!vr.backend.overlays[ghost].visible);
@@ -506,13 +506,13 @@ fn regrabbing_shows_the_ghost_again_without_a_new_picture() {
     controller(&mut vr, aim_at(slot), GRAB);
     ov.tick(&mut vr);
     draw_ghost(&mut vr, &mut ov, ghost);
-    let wait = |m: Motion| {
+    let wait = |m: Curve| {
         std::thread::sleep(std::time::Duration::from_millis(m.duration_ms() + 50));
     };
     // `faded` が真なら、離して見本が消えきってから掴み直す。偽なら、消えかけている間に素早く掴み直す。
     for faded in [false, true, false] {
         ov.tick(&mut vr);
-        wait(Motion::Enter);
+        wait(STYLE.enter);
         ov.tick(&mut vr);
         let o = &vr.backend.overlays[ghost];
         assert!(
@@ -523,7 +523,7 @@ fn regrabbing_shows_the_ghost_again_without_a_new_picture() {
         controller(&mut vr, aim_at(slot), &[]);
         ov.tick(&mut vr);
         if faded {
-            wait(Motion::Exit);
+            wait(STYLE.exit);
             ov.tick(&mut vr);
             assert!(!vr.backend.overlays[ghost].visible);
         }

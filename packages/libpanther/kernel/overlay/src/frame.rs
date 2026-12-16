@@ -130,7 +130,7 @@ impl Overlay {
             // 初回の GPU 転送が終わってから時計を始める。
             self.animations.insert(
                 panel,
-                (Animation::new(0.0, 1.0, Motion::Enter), Instant::now()),
+                (Animation::new(0.0, 1.0, self.style.enter), Instant::now()),
             );
         }
         if sent.is_ok() && self.panels[panel].awaiting.is_some() {
@@ -145,7 +145,7 @@ impl Overlay {
         let p = &mut self.panels[id];
         p.awaiting = None;
         if p.animates() {
-            let tween = Animation::new(0.0, 1.0, Motion::Enter);
+            let tween = Animation::new(0.0, 1.0, self.style.enter);
             self.animations.insert(id, (tween, Instant::now()));
         } else {
             p.opacity = 1.0;
@@ -334,7 +334,7 @@ impl Overlay {
                 continue;
             }
             let parent = parents.contains(&p.nav_bar_of.unwrap_or(id)) || p.dimmed;
-            let to = if parent { DIM } else { 0.0 };
+            let to = if parent { self.style.dim } else { 0.0 };
             // ナビゲーションバーの暗さは持ち主を写す（place_nav_bars）。
             if p.dim_to == to || p.nav_bar_of.is_some() {
                 continue;
@@ -346,9 +346,9 @@ impl Overlay {
                     p.dim,
                     to,
                     if parent {
-                        Motion::Enter
+                        self.style.enter
                     } else {
-                        Motion::Return
+                        self.style.restore
                     },
                 );
                 self.dims.insert(id, (tween, now));
@@ -429,7 +429,11 @@ impl Overlay {
                     Err(e) => logger::warn!("暗転の幕を作れない", error = ?e),
                 }
             }
-            let motion = if on { Motion::Enter } else { Motion::Exit };
+            let motion = if on {
+                self.style.enter
+            } else {
+                self.style.exit
+            };
             v.fade = Some((Animation::new(v.opacity, to, motion), now));
         }
         // 動きを止めているときは、フェードせずに遷移先の濃さにする（途中で止めた場合も、その場で終わらせる）。

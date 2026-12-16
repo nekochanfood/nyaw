@@ -364,7 +364,7 @@ fn the_frame_fades_in_and_out() {
     assert!(vr.backend.overlays[id].visible);
     assert!(vr.backend.overlays[id].alpha < 1.0, "fades in");
     std::thread::sleep(std::time::Duration::from_millis(
-        Motion::Enter.duration_ms() + 50,
+        STYLE.enter.duration_ms() + 50,
     ));
     ov.tick(&mut vr);
     assert_eq!(vr.backend.overlays[id].alpha, 1.0);
@@ -374,14 +374,14 @@ fn the_frame_fades_in_and_out() {
     ov.tick(&mut vr);
     assert!(ov.framing().is_none());
     std::thread::sleep(std::time::Duration::from_millis(
-        Motion::Exit.duration_ms() / 2,
+        STYLE.exit.duration_ms() / 2,
     ));
     ov.tick(&mut vr);
     let o = &vr.backend.overlays[id];
     assert!(o.visible && o.alpha > 0.0 && o.alpha < 1.0, "{o:?}");
     assert_eq!(o.pose, shown);
     std::thread::sleep(std::time::Duration::from_millis(
-        Motion::Exit.duration_ms() + 50,
+        STYLE.exit.duration_ms() + 50,
     ));
     ov.tick(&mut vr);
     assert!(!vr.backend.overlays[id].visible);
