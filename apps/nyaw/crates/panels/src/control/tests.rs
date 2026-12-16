@@ -261,3 +261,39 @@ fn docked_panel_stays_docked_while_the_owner_is_hidden(cx: &mut TestAppContext) 
         assert_eq!(docked_panel(cx), None);
     });
 }
+
+fn media(
+    title: &str,
+    position: u64,
+) -> Option<std::sync::Arc<kernel::subsystems::media::NowPlaying>> {
+    use kernel::subsystems::media::{App, Controls, NowPlaying};
+    Some(std::sync::Arc::new(NowPlaying {
+        title: title.into(),
+        artist: String::new(),
+        album: String::new(),
+        playing: true,
+        position: std::time::Duration::from_secs(position),
+        duration: None,
+        at: std::time::Instant::now(),
+        app: App {
+            id: "a".into(),
+            name: "a".into(),
+            icon: None,
+            exe: None,
+        },
+        art: None,
+        backdrop: None,
+        light: None,
+        controls: Controls::default(),
+        sessions: 1,
+    }))
+}
+
+/// 再生中のメディアは、表示が変わったときだけ「変わった」とみなす（再生位置が進むだけでは全パネルを描き直さない）。
+#[test]
+fn media_changes_ignore_the_playback_position() {
+    assert!(same_media(&None, &None));
+    assert!(!same_media(&None, &media("a", 0)));
+    assert!(same_media(&media("a", 0), &media("a", 30)));
+    assert!(!same_media(&media("a", 0), &media("b", 0)));
+}

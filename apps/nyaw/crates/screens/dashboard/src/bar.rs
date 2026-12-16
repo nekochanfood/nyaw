@@ -66,7 +66,7 @@ impl Dashboard {
         debug: Summon,
         cx: &mut Context<Self>,
     ) -> Self {
-        tick_every_second(panel, cx);
+        tick_every_minute(panel, cx);
         cx.observe_global::<PanelControl>(Self::close_on_outside_press)
             .detach();
         cx.observe_global::<PanelControl>(Self::follow_placement)
@@ -181,7 +181,8 @@ impl Dashboard {
             prev_sep: false,
             overflow_menu: None,
             scroll: ScrollHandle::new(),
-            enter: Entering::new(cfg!(test)),
+            // 静止している間は描き直されない（出たままのバーを、次に描いたときに出し直さない）。隠した後の出し直しは `hidden` が担う。
+            enter: Entering::new(cfg!(test)).without_idle_replay(),
             center_asked: cx
                 .try_global::<ui::notification::Center>()
                 .map_or(0, |c| c.asked),

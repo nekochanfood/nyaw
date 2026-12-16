@@ -78,6 +78,21 @@ pub fn read_back(window: &mut Window) -> gpui::Result<Option<Frame>> {
     }
 }
 
+/// GPUI が自身のフレームでウィンドウを描き、その絵をまだ読み戻していないか（取り出すと未読でなくなる）。フレームの
+/// コールバックで更新したビューは、そのフレームの描画で `Window::is_dirty` が消えるため、これを見て描き直して読み戻す。
+/// Linux の描画ホストだけが、読み戻さずに GPUI のフレームを描く（Windows では常に `false`）。
+pub fn take_unread(window: &Window) -> bool {
+    #[cfg(target_os = "linux")]
+    {
+        linux::take_unread(window.window_handle().window_id())
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = window;
+        false
+    }
+}
+
 /// 前の [`read_back`] でキューイングした読み戻しを、再描画せずに受け取る。キューイングされていなければ `None`。
 pub fn collect(window: &mut Window) -> Option<Frame> {
     #[cfg(windows)]

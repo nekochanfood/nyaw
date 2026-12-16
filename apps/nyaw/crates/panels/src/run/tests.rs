@@ -105,7 +105,10 @@ fn a_state_change_does_not_hurry_a_panel_whose_readback_keeps_failing(cx: &mut T
     assert_eq!((slots.drawn[1], slots.idle[1]), kept);
     assert!(kept.1 >= IDLE_REDRAW);
     // ふつうのパネルは、次のフレームで描き直す。
-    assert_eq!(slots.drawn[2], Some(at.checked_sub(IDLE_MAX).unwrap_or(at)));
+    assert_eq!(
+        slots.drawn[2],
+        Some(at.checked_sub(RETRY_MAX).unwrap_or(at))
+    );
     assert_eq!(slots.idle[2], Duration::ZERO);
 }
 

@@ -77,12 +77,20 @@ pub(crate) fn fixed_clock(width: gpui::Pixels) -> Div {
         .child(i18n::now().format("%H:%M").to_string())
 }
 
-/// 1 秒間隔で再描画する（時計・電池・ソース一覧の到着確認用）。ビューが破棄されると停止する。
-pub(crate) fn tick_every_second<V: 'static>(panel: PanelId, cx: &mut Context<V>) {
+/// 時計の分が変わったときだけ再描画する（1 秒ごとに見て、変わらなければ描き直さない）。ビューが破棄されると停止する。
+pub(crate) fn tick_every_minute<V: 'static>(panel: PanelId, cx: &mut Context<V>) {
     cx.spawn(async move |this, cx| {
+        let mut minute = i18n::now().timestamp() / 60;
         loop {
             cx.background_executor().timer(Duration::from_secs(1)).await;
-            if this.update(cx, |_, cx| ui::notify(panel, cx)).is_err() {
+            let now = i18n::now().timestamp() / 60;
+            let changed = std::mem::replace(&mut minute, now) != now;
+            let tick = |_: &mut V, cx: &mut Context<V>| {
+                if changed {
+                    ui::notify(panel, cx);
+                }
+            };
+            if this.update(cx, tick).is_err() {
                 return;
             }
         }

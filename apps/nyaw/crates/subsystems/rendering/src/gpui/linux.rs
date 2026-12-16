@@ -2,6 +2,7 @@
 //! `WgpuHeadlessRenderer`）に描画する。Linux の GPUI は Wayland / X11 のウィンドウに `render_to_image` を実装しておらず、
 //! 非表示のウィンドウも生成できない。そのため、ヘッドレスの Linux プラットフォームをラップし、ウィンドウの生成のみを差し替える。
 use std::cell::{Cell, RefCell};
+use std::collections::HashSet;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::rc::{Rc, Weak};
@@ -15,8 +16,8 @@ use gpui::{
     PlatformHeadlessRenderer, PlatformInput, PlatformInputHandler, PlatformKeyboardLayout,
     PlatformKeyboardMapper, PlatformTextSystem, PlatformWindow, Point, PromptButton, PromptLevel,
     RequestFrameOptions, Scene, Size, Task, ThermalState, WindowAppearance,
-    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowParams, WindowVisibility,
-    px,
+    WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowId, WindowParams,
+    WindowVisibility, px,
 };
 use gpui_wgpu::{CosmicTextSystem, WgpuHeadlessRenderer};
 
@@ -25,6 +26,15 @@ thread_local! {
     static RENDER_SCALE: Cell<Option<f32>> = const { Cell::new(None) };
     /// 次の `render_to_image` で描画せず、発行済みの読み戻しを回収するか（[`collect_readback`]）。
     static COLLECT: Cell<bool> = const { Cell::new(false) };
+    /// GPUI が自身のフレーム（[`Frames`]）で描き、まだ読み戻していないウィンドウ（[`take_unread`]）。
+    static UNREAD: RefCell<HashSet<WindowId>> = RefCell::new(HashSet::new());
+}
+
+/// GPUI が自身のフレームでウィンドウを描き、その絵をまだ読み戻していないか（取り出すと未読でなくなる）。フレームの
+/// コールバック（`request_animation_frame`）で `cx.notify()` したビューは、そのフレームの描画で「描き直しが必要」が
+/// 消えるため、フレームループは `Window::is_dirty` では気づけない。これを見て描き直し、読み戻す。
+pub fn take_unread(id: WindowId) -> bool {
+    UNREAD.with_borrow_mut(|unread| unread.remove(&id))
 }
 
 /// `f`（`Window::resize` を呼び出す）の実行中の resize で、ウィンドウの描画スケールを `scale` に設定する（Windows の
@@ -107,10 +117,11 @@ impl Default for OffscreenPlatform {
 impl Platform for OffscreenPlatform {
     fn open_window(
         &self,
-        _handle: AnyWindowHandle,
+        handle: AnyWindowHandle,
         params: WindowParams,
     ) -> anyhow::Result<Box<dyn PlatformWindow>> {
         Ok(Box::new(OffscreenWindow::new(
+            handle.window_id(),
             params,
             self.inner.foreground_executor(),
             self.inner.background_executor(),
@@ -314,7 +325,8 @@ type FrameCallback = Box<dyn FnMut(RequestFrameOptions)>;
 /// フレームの要求から GPUI のフレームを呼び出すまでの間隔。その間にフレームループが描画すれば、その描画が要求を満たす。
 const FRAME_DELAY: Duration = Duration::from_millis(100);
 /// フレームループがこの時間を超えて描画していないウィンドウは非表示（カリング中）とみなし、GPUI にも描画させない。
-/// フレームループは表示中のパネルを少なくとも 1 秒（`IDLE_MAX`）ごとに描画する。
+/// フレームループは、描く理由があるときだけ描く。静止しているパネルは描かれないので、この間描かれていないウィンドウは、
+/// GPUI のフレームの対象にしない（ビューの通知は、フレームループが検知して描く）。
 const CULLED: Duration = Duration::from_secs(2);
 /// フレームループが描画を続けているウィンドウでも、要求からこの時間が経過したらフレームを呼び出し、蓄積した次のフレームの
 /// コールバックを実行させる。
@@ -326,6 +338,8 @@ struct Frames {
     pending: Cell<Option<Instant>>,
     /// フレームループが最後に描画した（読み戻しを発行した）時刻。
     rendered: Cell<Option<Instant>>,
+    /// GPUI のフレームを呼び出している最中か（その間の描画は読み戻されない）。
+    in_frame: Cell<bool>,
     foreground: ForegroundExecutor,
     background: BackgroundExecutor,
 }
@@ -371,10 +385,12 @@ impl Frames {
                 frames.pending.set(None);
                 let callback = frames.callback.borrow_mut().take();
                 if let Some(mut callback) = callback {
+                    frames.in_frame.set(true);
                     callback(RequestFrameOptions {
                         signal_source: FrameRequestSource::LocalSchedule,
                         ..Default::default()
                     });
+                    frames.in_frame.set(false);
                     frames.callback.borrow_mut().get_or_insert(callback);
                 }
             })
@@ -393,6 +409,7 @@ struct OffscreenState {
 
 /// 表示サーバー上に生成しないウィンドウ。レイアウト・入力・描画は通常のウィンドウと同様に処理し、描画結果は `render_to_image` で読み戻す。
 struct OffscreenWindow {
+    id: WindowId,
     state: Rc<RefCell<OffscreenState>>,
     appearance: WindowAppearance,
     atlas: Arc<dyn PlatformAtlas>,
@@ -404,6 +421,7 @@ struct OffscreenWindow {
 
 impl OffscreenWindow {
     fn new(
+        id: WindowId,
         params: WindowParams,
         executor: ForegroundExecutor,
         background: BackgroundExecutor,
@@ -414,6 +432,7 @@ impl OffscreenWindow {
         let renderer = WgpuHeadlessRenderer::new_transparent()?;
         let atlas = renderer.sprite_atlas();
         Ok(Self {
+            id,
             state: Rc::new(RefCell::new(OffscreenState {
                 bounds: params.bounds,
                 scale_factor: 1.0,
@@ -429,6 +448,7 @@ impl OffscreenWindow {
                 callback: RefCell::new(None),
                 pending: Cell::new(None),
                 rendered: Cell::new(None),
+                in_frame: Cell::new(false),
                 foreground: executor.clone(),
                 background,
             }),
@@ -442,6 +462,7 @@ impl Drop for OffscreenWindow {
         // 遅延させた通知を、閉じたウィンドウに対して呼び出さないようにする。
         self.on_resize.borrow_mut().take();
         self.frames.callback.borrow_mut().take();
+        UNREAD.with_borrow_mut(|unread| unread.remove(&self.id));
     }
 }
 
@@ -472,6 +493,14 @@ fn device_size(size: Size<Pixels>, scale: f32) -> Size<DevicePixels> {
 }
 
 impl PlatformWindow for OffscreenWindow {
+    /// `Window::draw` の始めに呼ばれる。GPUI のフレームの中の描画は読み戻されないため、未読として残す（[`take_unread`]）。
+    fn prepare_frame(&self) -> bool {
+        if self.frames.in_frame.get() {
+            UNREAD.with_borrow_mut(|unread| unread.insert(self.id));
+        }
+        false
+    }
+
     fn bounds(&self) -> Bounds<Pixels> {
         self.state.borrow().bounds
     }
@@ -661,6 +690,7 @@ impl PlatformWindow for OffscreenWindow {
         }
         let size = device_size(state.bounds.size, state.scale_factor);
         self.frames.rendered.set(Some(Instant::now()));
+        UNREAD.with_borrow_mut(|unread| unread.remove(&self.id));
         state.renderer.render_and_read_back(scene, size)
     }
 }

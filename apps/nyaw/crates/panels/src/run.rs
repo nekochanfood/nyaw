@@ -7,8 +7,12 @@ use std::collections::HashSet;
 
 /// ホバーのみの入力で再描画する間隔の下限（約 40Hz）。
 const HOVER_REDRAW: Duration = Duration::from_millis(25);
-/// 再描画しても画像が変わらないパネルの再描画間隔の上限（時計の分の切り替わりはこの遅延で視認可能）。
-const IDLE_MAX: Duration = Duration::from_secs(1);
+/// 描く理由（入力・状態や設定の変化・共有の状態の変化・ビューの通知・部品の動き）がないパネルは描き直さない。
+/// その再描画間隔（[`Slots::idle`]）。
+const IDLE_NEVER: Duration = Duration::MAX;
+/// 読み戻しに失敗し続けるパネルの再描画間隔の上限（絵が届くまで再試行する）。他のパネルの描き直しを頼むときに、前回の
+/// 描画をこれだけ古いことにする長さでもある。
+const RETRY_MAX: Duration = Duration::from_secs(1);
 
 /// ウィンドウごとのツールチップ要求（[`Tooltips`]）を、パネルを指している手に振り分け、
 /// 手ごとの向き（[`Kernel::tooltip_anchor`]）とともに [`PanelControl`] へ書き込む。変更があれば `true` を返す（ツールチップを再描画する）。
@@ -325,14 +329,9 @@ pub fn run_shell(
                     // 遠距離（LOD1 以上）のパネルはフレームを間引いて描画する。
                     let due = kernel.panel_frame_due(panel);
                     // 配信中のパネルは GPUI で描画せず描画時刻が進まないため、1 枚の枠を毎フレーム消費させない。
-                    let still = cx.update(|cx| {
-                        cx.try_global::<PanelControl>()
-                            .and_then(|c| c.panels.get(&panel))
-                            .is_some_and(|s| s.still)
-                    });
-                    // 読み戻しの失敗が続くパネルは、静止したパネルでも絵が届くまでふだんの間隔で描き直す。
-                    let idle_ready = (!still || failing.contains(&panel))
-                        && visible
+                    // 間隔が来たパネル（読み戻しに失敗し続けるパネルの再試行と、他のパネルの状態が変わったときの描き直し）。
+                    // 1 フレームに 1 枚まで。
+                    let idle_ready = visible
                         && !kernel.desktop_showing(panel)
                         && due
                         && slots.drawn[panel].is_some_and(|t| t.elapsed() >= slots.idle[panel]);
@@ -342,7 +341,6 @@ pub fn run_shell(
                     let mut changed = false;
                     let mut asked = false;
                     let mut others = false;
-                    let mut collected = false;
                     // 返った絵が何枚目に描き始めた絵か。
                     let mut from = None;
                     // 発行した読み戻しを受け取れなかったか。
@@ -400,6 +398,11 @@ pub fn run_shell(
                                 .get_mut(&panel)
                                 .is_some_and(|s| std::mem::take(&mut s.redraw));
                         redraw |= asked && visible;
+                        // ビューの `cx.notify()` や `refresh` は、ウィンドウを「描き直しが必要」にする。それを見て描く
+                        // （タイマーや非同期の結果で更新したビューが、`ui::notify` を呼ばなくても反映される）。
+                        // GPUI が自身のフレーム（`request_animation_frame` のコールバック）で描いた絵は、そのフレームで
+                        // 「描き直しが必要」が消えるため、読み戻されていなければ描き直して届ける（`take_unread`）。
+                        redraw |= visible && (window.is_dirty() || take_unread(window));
                         if visible
                             && (transitioning
                                 || cx
@@ -512,7 +515,6 @@ pub fn run_shell(
                             let frame = collect(window);
                             from = pending.remove(&panel);
                             stages.render += t.elapsed();
-                            collected = true;
                             // 発行した読み戻しを受け取れなかった（GPU の待機や写しの失敗）。失敗として描き直す。
                             lost = frame.is_none() && from.is_some();
                             frame.map(|f| Ok(Some(f)))
@@ -569,17 +571,11 @@ pub fn run_shell(
                             let same = f
                                 .as_ref()
                                 .is_none_or(|f| slots.last[panel].as_ref() == Some(f));
-                            // 要求による描画は推測間隔を短縮しない（自発的に再描画を要求するビューは推測描画が不要）。
-                            // 描画したフレームの画像は前回の読み戻し（1 フレーム遅れ）のため、変化の判定は受け取ったフレームで行う。
-                            slots.idle[panel] = if idle_due && same && !changed {
-                                // 他パネルの状態変化で 0 にリセットした間隔は、倍にしても 0 のまま毎フレーム再描画して
-                                // 1 枚の枠を占有し続け、後続パネルが描画されなくなる。下限から再度延伸する。
-                                (slots.idle[panel] * 2).clamp(IDLE_REDRAW, IDLE_MAX)
-                            } else if !changed && (asked || (collected && same)) {
-                                slots.idle[panel]
-                            } else {
-                                IDLE_REDRAW
-                            };
+                            // 次に描くのは、描く理由があったときだけ。読み戻しの失敗が続くパネルは、絵が届くまで間隔を置いて
+                            // 描き直す（`retry`）。
+                            if !failing.contains(&panel) {
+                                slots.idle[panel] = IDLE_NEVER;
+                            }
                             // 出し直した後の絵は、前と同じでも待機を解くために送る。
                             if let Some(f) = f.filter(|_| !same || kernel.panel_awaiting(panel)) {
                                 let t = Instant::now();
@@ -677,7 +673,7 @@ pub fn run_shell(
     });
 }
 
-/// 読み戻しに失敗した `panel` を描き直す。最初の失敗は次のフレームで、続く失敗は少なくとも `IDLE_REDRAW` の間隔で。
+/// 読み戻しに失敗した `panel` を描き直す。最初の失敗は次のフレームで、続く失敗は `IDLE_REDRAW` から `RETRY_MAX` の間隔で。
 fn retry(
     failing: &mut HashSet<PanelId>,
     drawn: &mut [Option<Instant>],
@@ -688,7 +684,7 @@ fn retry(
         drawn[panel] = None;
     } else {
         drawn[panel] = Some(Instant::now());
-        idle[panel] = idle[panel].max(IDLE_REDRAW);
+        idle[panel] = idle[panel].clamp(IDLE_REDRAW, RETRY_MAX);
     }
 }
 
@@ -706,7 +702,7 @@ fn redraw_others(
             && !failing.contains(&p)
             && let Some(t) = &mut drawn[p]
         {
-            *t = t.checked_sub(IDLE_MAX).unwrap_or(*t);
+            *t = t.checked_sub(RETRY_MAX).unwrap_or(*t);
             idle[p] = Duration::ZERO;
         }
     }
@@ -735,7 +731,8 @@ pub(crate) struct Slots {
     pub(crate) drawn: Vec<Option<Instant>>,
     /// 読み戻しを捨てた最後の出し直しの時刻。
     reveal_started: Vec<Option<Instant>>,
-    /// 入力も変化もない場合に再描画する間隔。描画しても変化がなければ IDLE_MAX まで延伸する。
+    /// 描く理由がなくても再描画する間隔。ふだんは `IDLE_NEVER`（描かない）。読み戻しの失敗が続くパネルの再試行と、他のパネルの
+    /// 状態が変わったときの描き直し（0）だけが、この間隔で 1 フレームに 1 枚描く。
     idle: Vec<Duration>,
     /// 前フレームで表示されていたか（遮蔽・視野外だったパネルは表示された瞬間に再描画する）。
     seen: Vec<bool>,
@@ -756,7 +753,7 @@ impl Slots {
         self.last.resize_with(n, || None);
         self.drawn.resize(n, None);
         self.reveal_started.resize(n, None);
-        self.idle.resize(n, IDLE_REDRAW);
+        self.idle.resize(n, IDLE_NEVER);
         self.seen.resize(n, false);
     }
 

@@ -3,7 +3,9 @@
 //!
 //! アプリは [`Shell`] を実装し、[`run_shell`] にカーネル、最初のパネル（[`PanelSpec`]）と一緒に渡す。
 
-pub use kernel::rendering::gpui::{Frame, capture, collect, read_back, set_render_lod};
+pub use kernel::rendering::gpui::{
+    Frame, capture, collect, read_back, set_render_lod, take_unread,
+};
 mod control;
 mod drag;
 mod panel_window;

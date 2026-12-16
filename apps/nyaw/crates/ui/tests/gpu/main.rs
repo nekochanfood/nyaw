@@ -30,6 +30,7 @@ mod nav_swipe;
 mod novr_cursor;
 mod novr_keys;
 mod panel_lod;
+mod redraw_idle;
 mod rotation;
 mod round_clip;
 mod settings_hover;
@@ -61,7 +62,12 @@ type Case = (&'static str, fn() -> ExitCode);
 
 /// 名前をそのまま指定したときだけ実行するケース（レビュー用の記録など、検証ではないもの）。`keyboard` のような
 /// 部分一致の絞り込みや、絞り込みなしでは選ばない
-const EXACT: &[&str] = &["keyboard_hands", "keyboard_shots", "settings_hover"];
+const EXACT: &[&str] = &[
+    "keyboard_hands",
+    "keyboard_shots",
+    "settings_hover",
+    "redraw_idle",
+];
 
 const CASES: &[Case] = &[
     ("a11y", || report(a11y::main)),
@@ -87,6 +93,7 @@ const CASES: &[Case] = &[
     ("novr_cursor", || report(novr_cursor::main)),
     ("novr_keys", || report(novr_keys::main)),
     ("panel_lod", || report(panel_lod::main)),
+    ("redraw_idle", || report(redraw_idle::main)),
     ("rotation", || report(rotation::main)),
     ("round_clip", || report(round_clip::main)),
     ("settings_hover", || report(settings_hover::main)),
