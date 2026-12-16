@@ -34,7 +34,7 @@ fn first_frame_is_empty() {
 
 /// 静止画の SVG を、合成と同じ余白（build.mjs の MARGIN）を付けて描く。
 fn still(svg: &[u8], width: u32, height: u32) -> resvg::tiny_skia::Pixmap {
-    let tree = resvg::usvg::Tree::from_data(svg, &Default::default(), &resvg::usvg::fontdb::Database::new()).unwrap();
+    let tree = resvg::usvg::Tree::from_data(svg, &Default::default(), &Default::default()).unwrap();
     let mut pixmap = resvg::tiny_skia::Pixmap::new(width, height).unwrap();
     let k = width as f32 / 401.;
     let ts = resvg::tiny_skia::Transform::from_scale(k, k).pre_translate(24., 24.);
