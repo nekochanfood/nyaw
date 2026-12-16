@@ -1239,7 +1239,7 @@ pub struct Window {
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
-    /// NYAW: the transformation (scaled pixels) applied to what is painted now. See [`Window::with_rotation`].
+    /// PANTHER: the transformation (scaled pixels) applied to what is painted now. See [`Window::with_rotation`].
     pub(crate) element_transformation: TransformationMatrix,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
@@ -2228,7 +2228,7 @@ pub struct DispatchEventResult {
 
 /// Indicates which region of the window is visible. Content falling outside of this mask will not be
 /// rendered. The visible region is a rectangle (`bounds`), optionally further cut to a rounded rectangle
-/// (`round` with `radii`; NYAW: added, the renderer anti-aliases the rounded edge per pixel).
+/// (`round` with `radii`; PANTHER: added, the renderer anti-aliases the rounded edge per pixel).
 #[derive(Copy, Clone, Debug, Default, PartialEq)]
 #[repr(C)]
 pub struct ContentMask<P: Clone + Debug + Default + PartialEq> {
@@ -2238,7 +2238,7 @@ pub struct ContentMask<P: Clone + Debug + Default + PartialEq> {
     pub round: Bounds<P>,
     /// The corner radii of `round`. All zero means no rounded clip.
     pub radii: Corners<P>,
-    /// Superellipse exponent `2^k` of `round`'s corners (NYAW; 0 or 2 = circular).
+    /// Superellipse exponent `2^k` of `round`'s corners (PANTHER; 0 or 2 = circular).
     pub exponent: f32,
 }
 
@@ -2426,7 +2426,7 @@ impl Window {
         }
     }
 
-    /// NYAW: whether something asked for a redraw since the last draw ([`Window::refresh`] or a notified view).
+    /// PANTHER: whether something asked for a redraw since the last draw ([`Window::refresh`] or a notified view).
     /// The frame loop skips drawing a hover-only frame that changed nothing.
     pub fn is_dirty(&self) -> bool {
         self.invalidator.is_dirty()
@@ -4169,7 +4169,7 @@ impl Window {
     {
         self.invalidator.debug_assert_paint_or_prepaint();
         if let Some(style) = style {
-            // NYAW: a `text_exact` subtree opts out of the global text scale and bold while it is laid out and painted.
+            // PANTHER: a `text_exact` subtree opts out of the global text scale and bold while it is laid out and painted.
             let exact = style.exact;
             self.text_style_stack.push(style);
             let result = match exact {
@@ -4288,7 +4288,7 @@ impl Window {
         result
     }
 
-    /// NYAW: applies an element's opacity while painting it. With `group`, what `f` paints keeps its own
+    /// PANTHER: applies an element's opacity while painting it. With `group`, what `f` paints keeps its own
     /// alpha and the whole is blended with `opacity` ([`crate::Scene::push_group`]).
     pub(crate) fn with_style_opacity<R>(
         &mut self,
@@ -4307,7 +4307,7 @@ impl Window {
         }
     }
 
-    /// NYAW: paint everything in `f` rotated clockwise by `angle` around `center` (window pixels), on top of
+    /// PANTHER: paint everything in `f` rotated clockwise by `angle` around `center` (window pixels), on top of
     /// any outer rotation. Quads, shadows, paths, text and SVGs are rotated; underlines, strikethroughs and
     /// images are not. Content masks stay in window space (a mask set inside `f` is not rotated), and hit
     /// testing still uses the unrotated bounds.
@@ -4957,7 +4957,7 @@ impl Window {
             (quantized_origin.y.fract() * SUBPIXEL_VARIANTS_Y as f32) as u8,
         );
         let integer_origin = quantized_origin.map(|c| ScaledPixels(c.trunc()));
-        // Subpixel antialiasing assumes upright glyphs (NYAW: and an opaque target, which a group is not).
+        // Subpixel antialiasing assumes upright glyphs (PANTHER: and an opaque target, which a group is not).
         let subpixel_rendering = self.should_use_subpixel_rendering(font_id, font_size)
             && self.element_transformation == TransformationMatrix::unit()
             && !self.next_frame.scene.in_group();
@@ -5470,13 +5470,13 @@ impl Window {
         self.rendered_entity_stack.last().copied().unwrap()
     }
 
-    /// NYAW: the view being rendered or painted, or `None` outside a draw. Unlike [`Window::current_view`],
+    /// PANTHER: the view being rendered or painted, or `None` outside a draw. Unlike [`Window::current_view`],
     /// callable from anywhere (a frame loop asks which view requested the next frame).
     pub fn rendering_view(&self) -> Option<EntityId> {
         self.rendered_entity_stack.last().copied()
     }
 
-    /// NYAW: render `view` (and its ancestors) again on the next draw, reusing every other cached view.
+    /// PANTHER: render `view` (and its ancestors) again on the next draw, reusing every other cached view.
     /// Unlike [`App::notify`], observers of `view` are not called: nothing about it changed, it only
     /// asked for the next frame (an animation driven by the frame loop).
     pub fn redraw_view(&self, view: EntityId) {
@@ -7908,7 +7908,7 @@ pub struct PaintQuad {
     pub border_color: Hsla,
     /// The style of the quad's borders.
     pub border_style: BorderStyle,
-    /// NYAW: CSS `superellipse(k)` strength of the rounded corners (1 = circular).
+    /// PANTHER: CSS `superellipse(k)` strength of the rounded corners (1 = circular).
     pub superellipse: f32,
 }
 
@@ -9540,7 +9540,7 @@ mod tests {
             let scale = window.scale_factor();
             let original_mask = window.content_mask();
             let original_opacity = window.element_opacity();
-            // NYAW: `ContentMask` has more fields here.
+            // PANTHER: `ContentMask` has more fields here.
             let mask = ContentMask::from_bounds(Bounds::from_corners(
                 point(px(4.), px(10.)),
                 point(px(16.), px(12.)),
@@ -9687,7 +9687,7 @@ mod tests {
             canvas(
                 |_, _, _| {},
                 move |_, _, window, _| {
-                    // NYAW: `ContentMask` has more fields here.
+                    // PANTHER: `ContentMask` has more fields here.
                     window.content_mask_stack.push(ContentMask::from_bounds(Bounds::from_corners(
                         point(px(-1000.), px(-1000.)),
                         point(px(1000.), px(1000.)),
@@ -9712,7 +9712,7 @@ mod tests {
         }
     }
 
-    // NYAW: a group keeps its primitives' own alpha; without one each primitive is faded.
+    // PANTHER: a group keeps its primitives' own alpha; without one each primitive is faded.
     #[gpui::test]
     fn test_opacity_group_fades_the_group_not_its_primitives(cx: &mut TestAppContext) {
         test_underline_paint_at_scales(cx, |window| {

@@ -33,11 +33,11 @@ use crate::*;
 use gpui::*;
 
 thread_local! {
-    /// NYAW: 次回の `resize` で適用する描画スケール（[`with_render_scale`]）。
+    /// PANTHER: 次回の `resize` で適用する描画スケール（[`with_render_scale`]）。
     static RENDER_SCALE: Cell<Option<f32>> = const { Cell::new(None) };
 }
 
-/// NYAW: `f`（`Window::resize` を呼ぶ）の実行中の resize で、ウィンドウの描画スケールを `scale` に設定する（DPI 偽装ではなくパネル LOD を変更する）。
+/// PANTHER: `f`（`Window::resize` を呼ぶ）の実行中の resize で、ウィンドウの描画スケールを `scale` に設定する（DPI 偽装ではなくパネル LOD を変更する）。
 /// 論理サイズは維持したまま描画解像度のみが変更される。反映は resize と同様に非同期（WM_SIZE 受信時）。
 pub fn with_render_scale<R>(scale: f32, f: impl FnOnce() -> R) -> R {
     RENDER_SCALE.with(|s| s.set(Some(scale)));
@@ -504,7 +504,7 @@ impl WindowsWindow {
         );
 
         let (mut dwexstyle, dwstyle) = if params.kind == WindowKind::PopUp {
-            // NYAW: WS_OVERLAPPED (0) はモニターの作業領域に制約され、非表示パネルもクリッピングされる。
+            // PANTHER: WS_OVERLAPPED (0) はモニターの作業領域に制約され、非表示パネルもクリッピングされる。
             (WS_EX_TOOLWINDOW | WS_EX_TOPMOST, WS_POPUP)
         } else {
             let mut dwstyle = WS_SYSMENU;
@@ -675,7 +675,7 @@ impl PlatformWindow for WindowsWindow {
     }
 
     fn resize(&mut self, size: Size<Pixels>) {
-        // NYAW: 描画スケールを上書きする（[`with_render_scale`]）。後続の WM_SIZE がこのスケールで論理サイズと描画ターゲットを更新する。
+        // PANTHER: 描画スケールを上書きする（[`with_render_scale`]）。後続の WM_SIZE がこのスケールで論理サイズと描画ターゲットを更新する。
         if let Some(scale) = RENDER_SCALE.with(|s| s.get()) {
             self.state.scale_factor.set(scale);
             self.state.direct_manipulation.set_scale_factor(scale);
@@ -695,7 +695,7 @@ impl PlatformWindow for WindowsWindow {
                         bounds.origin.y.0,
                         rect.right - rect.left,
                         rect.bottom - rect.top,
-                        // NYAW: サイズ変更のみ行い、前面化やフォーカス奪取を行わない。
+                        // PANTHER: サイズ変更のみ行い、前面化やフォーカス奪取を行わない。
                         // 起動後に追加されたパネルの非表示ウィンドウがアクティブ化し、novr エミュレーターがキー入力を喪失していた。
                         SWP_NOMOVE | SWP_NOACTIVATE | SWP_NOZORDER,
                     )
@@ -1452,7 +1452,7 @@ enum WindowOpenState {
 
 const WINDOW_CLASS_NAME: PCWSTR = w!("Zed::Window");
 
-/// NYAW: `hwnd` が GPUI ウィンドウかをウィンドウクラス名で判定する。
+/// PANTHER: `hwnd` が GPUI ウィンドウかをウィンドウクラス名で判定する。
 pub(crate) fn is_gpui_window(hwnd: HWND) -> bool {
     let mut class_name = [0u16; 32];
     let length = unsafe { GetClassNameW(hwnd, &mut class_name) } as usize;

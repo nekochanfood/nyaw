@@ -1010,14 +1010,14 @@ x"
     }
 
     /// 実機のセッションで、ゲームのウィンドウへ文字が貼り付けられるかを確かめる。
-    /// `NYAW_TEXT_TARGET=x11|wayland` で受け手の種類を選び、`tests/linux_drag.sh gnome|hyprland`
+    /// `PANTHER_TEXT_TARGET=x11|wayland` で受け手の種類を選び、`tests/linux_drag.sh gnome|hyprland`
     /// から実行する。GNOME では X11 の受け手だけを確かめる（Wayland の受け手への送信は未対応）。
     #[test]
     #[ignore = "manual: needs a real GNOME or Hyprland session"]
     fn manual_text_forward_to_a_game_window() {
         use std::{process::Command, time::Instant};
 
-        let target = std::env::var("NYAW_TEXT_TARGET").unwrap_or_else(|_| "x11".to_owned());
+        let target = std::env::var("PANTHER_TEXT_TARGET").unwrap_or_else(|_| "x11".to_owned());
         let backend = if target == "wayland" {
             "wayland"
         } else {

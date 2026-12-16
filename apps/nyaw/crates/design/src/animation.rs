@@ -1,4 +1,4 @@
-//! nyaw の動き。用途ごとの長さと緩急（[`Motion`]）を定める。値を動かす仕組みは libpanther の `animation` が持つ。
+//! nyaw の動き。用途ごとの長さと緩急（[`Motion`]）を定める。値を動かす仕組みは Panther の `animation` が持つ。
 //! 長さは `duration_ms`（durations.json 由来）、緩急は用途ごとに固定。
 
 use std::time::Duration;

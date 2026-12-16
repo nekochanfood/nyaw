@@ -70,9 +70,9 @@ else:
     window.connect("drag-data-received", lambda w, c, x, y, data, i, t: put("got " + " ".join(data.get_uris())))
     window.connect("key-press-event", lambda w, event: put("key " + event.string))
     window.connect("map-event", lambda w, event: put("ready"))
-    # NYAW_FOCUS_SELF があれば、表示したときに自分へフォーカスを移す（ウィンドウマネージャーの無い X サーバーでは、
+    # PANTHER_FOCUS_SELF があれば、表示したときに自分へフォーカスを移す（ウィンドウマネージャーの無い X サーバーでは、
     # 利用者がフォーカスを移す手段が無い）。
-    if os.environ.get("NYAW_FOCUS_SELF"):
+    if os.environ.get("PANTHER_FOCUS_SELF"):
         window.connect("map-event", lambda w, event: w.get_window().focus(Gdk.CURRENT_TIME))
 
 # ウィンドウマネージャーの無い X11 では、アプリが指定した位置に出る。sway では設定の規則が位置を決める。

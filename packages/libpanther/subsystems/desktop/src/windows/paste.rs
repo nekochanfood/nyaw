@@ -157,7 +157,7 @@ fn borrow_and_paste(
     Borrowed::restore(pending)?;
     let excluded = excluded_formats()?;
     let excluded_ids: Vec<u32> = excluded.iter().map(|(format, _)| *format).collect();
-    let format = registered(::windows::core::w!("nyaw.ClipboardBorrow"))?;
+    let format = registered(::windows::core::w!("libpanther.ClipboardBorrow"))?;
     // SAFETY: 新しい借用の識別子を作るだけ。
     let token = unsafe { CoCreateGuid() }
         .map_err(clipboard_error)?
@@ -316,7 +316,7 @@ fn owner() -> Option<HWND> {
                     unsafe {
                         let created = (|| {
                             let instance = GetModuleHandleW(None)?.into();
-                            let class = ::windows::core::w!("nyaw.ClipboardOwner");
+                            let class = ::windows::core::w!("libpanther.ClipboardOwner");
                             RegisterClassW(&WNDCLASSW {
                                 lpfnWndProc: Some(render),
                                 hInstance: instance,
@@ -720,7 +720,7 @@ mod tests {
             Some("same text")
         );
         assert!(read(8).is_none());
-        let marker = registered(::windows::core::w!("nyaw.ClipboardBorrow")).unwrap();
+        let marker = registered(::windows::core::w!("libpanther.ClipboardBorrow")).unwrap();
         paste(std::process::id(), "borrowed", || {
             let token = read(marker).unwrap();
             let _open = open(None)?;

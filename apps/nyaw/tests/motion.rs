@@ -1,4 +1,4 @@
-//! 動きの責務の検査を、nyaw のクレートに対して行う。検査の本体は libpanther の `animation` と共有する。
+//! 動きの責務の検査を、nyaw のクレートに対して行う。検査の本体は Panther の `animation` と共有する。
 // テストがソースファイルを読むため、ファイル操作の制限（clippy.toml）を外す。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 

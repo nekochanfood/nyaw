@@ -680,16 +680,16 @@ fn dashboard_dimming_applies_while_dragging(cx: &mut TestAppContext) {
         ["setting-dashboard-height", "setting-dashboard-dim"].map(|s| kit.bounds(s));
     assert!(height.bottom() <= dim.top());
     assert_eq!(height.size, dim.size, "equal rows");
-    assert_eq!(kit.kernel.settings().dashboard_dim, kernel::overlay::VEIL);
+    assert_eq!(kit.kernel.settings().veil_opacity, kernel::overlay::VEIL);
 
     grab_to(&mut kit, DIM_SLIDER.0, DIM_SLIDER.1, 0.0);
-    assert_eq!(kit.kernel.settings().dashboard_dim, 0.0, "while dragging");
+    assert_eq!(kit.kernel.settings().veil_opacity, 0.0, "while dragging");
     kit.release(Action::Select).step();
     grab_to(&mut kit, DIM_SLIDER.0, DIM_SLIDER.1, 0.72);
     kit.release(Action::Select).step();
     let s = kit.kernel.settings();
     let p = kit.app(|cx| preferences::get(cx));
-    assert!((s.dashboard_dim - 0.7).abs() < 1e-5, "{}", s.dashboard_dim);
+    assert!((s.veil_opacity - 0.7).abs() < 1e-5, "{}", s.veil_opacity);
     assert_eq!(
         p.dashboard_distance,
         preferences::DASHBOARD_DISTANCE,

@@ -8,7 +8,7 @@
 //! - VR のキーボード: フォーカスのあるデスクトップのアプリへ、確認画面を出さずに打つ。
 //!
 //! ゲームは Proton で動く Xwayland のウィンドウ（`x11`）と、Wayland のウィンドウ（`wayland`）の両方を試す。
-//! `NYAW_GAME_BACKENDS`（`x11,wayland` など）で絞れる。
+//! `PANTHER_GAME_BACKENDS`（`x11,wayland` など）で絞れる。
 #![cfg(target_os = "linux")]
 
 use std::{
@@ -127,7 +127,7 @@ fn sender(role: &str, title: &str, path: &std::path::Path) -> (App, Stream) {
 }
 
 fn backends() -> Vec<String> {
-    std::env::var("NYAW_GAME_BACKENDS")
+    std::env::var("PANTHER_GAME_BACKENDS")
         .unwrap_or_else(|_| "x11,wayland".into())
         .split(',')
         .map(str::to_owned)
@@ -213,7 +213,7 @@ fn the_vr_keyboard_types_into_the_focused_app() {
             .env("GTK_IM_MODULE", "gtk-im-context-simple");
         // ウィンドウマネージャーの無い X11 では、利用者がフォーカスを移す手段が無いので、アプリが自分で移す。
         if wm::backend().is_none() {
-            command.env("NYAW_FOCUS_SELF", "1");
+            command.env("PANTHER_FOCUS_SELF", "1");
         }
         let app = App {
             child: command.spawn().unwrap(),

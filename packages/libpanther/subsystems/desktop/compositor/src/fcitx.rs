@@ -45,7 +45,7 @@ pub(super) fn connect_fcitx(
         &(display,),
     ) {
         logger::info!(
-            "fcitx5 does not serve X11 apps in nyaw",
+            "fcitx5 does not serve X11 apps in the embedded compositor",
             error = error.to_string()
         );
         return Ok(None);
@@ -85,6 +85,6 @@ fn xim_server(display: &str) -> Option<String> {
         }
         thread::sleep(Duration::from_millis(50));
     }
-    logger::info!("fcitx5 opened no XIM for X11 apps in nyaw");
+    logger::info!("fcitx5 opened no XIM for X11 apps in the embedded compositor");
     None
 }

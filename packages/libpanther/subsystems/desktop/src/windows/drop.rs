@@ -664,14 +664,14 @@ mod tests {
         assert_eq!(file.file_name().unwrap(), "picture.png");
         let root = PathBuf::from(std::env::var_os("LOCALAPPDATA").unwrap())
             .join(os::app().id)
-            .join("nyaw-drop-v2");
+            .join(crate::drop_root_name());
         assert!(file.starts_with(root));
         assert_eq!(std::fs::read(file).unwrap(), b"png");
     }
 
     #[test]
     fn virtual_file_names_cannot_join_outside_the_drop_folder() {
-        let folder = Path::new(r"C:\nyaw-drop-v2\drop");
+        let folder = Path::new(r"C:\app-drop-v2\drop");
         let name = virtual_file_name(Path::new(r"D:\images\picture.png")).unwrap();
         assert_eq!(folder.join(name).parent(), Some(folder));
         assert!(virtual_file_name(Path::new(r"images\D:picture.png")).is_none());

@@ -1,6 +1,6 @@
 //! Linux の実機の取り込みと入力注入（表示サーバーが要る。`cargo test -p desktop --test linux_capture -- --ignored --test-threads=1`）。
 //! X11 は rootful の Xwayland を別に起動して検証する（デスクトップに小さなウィンドウが一時的に開く）。
-//! `NYAW_X11_SERVER=xvfb` を付けると、Xwayland の代わりに Xvfb を使い、デスクトップを要らなくする。
+//! `PANTHER_X11_SERVER=xvfb` を付けると、Xwayland の代わりに Xvfb を使い、デスクトップを要らなくする。
 //! portal は確認画面で画面の共有を許可する操作が要る（復元のトークンが保存されていれば出ない）。
 #![cfg(target_os = "linux")]
 
@@ -67,11 +67,11 @@ fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
 }
 
 /// 検証用の X サーバー。既定ではデスクトップに小さなウィンドウを開く rootful の Xwayland で、
-/// `NYAW_X11_SERVER=xvfb` なら表示を持たない Xvfb（CI 用）。
+/// `PANTHER_X11_SERVER=xvfb` なら表示を持たない Xvfb（CI 用）。
 struct Server(Child);
 impl Server {
     fn start(display: &str) -> Self {
-        let xvfb = std::env::var("NYAW_X11_SERVER").is_ok_and(|v| v == "xvfb");
+        let xvfb = std::env::var("PANTHER_X11_SERVER").is_ok_and(|v| v == "xvfb");
         let mut command = if xvfb {
             let mut c = Command::new("Xvfb");
             c.args([
@@ -111,7 +111,7 @@ fn x11_captures_the_screen_and_clicks_through_xtest() {
     // SAFETY: このテストは単独で実行する（--test-threads=1）。
     unsafe {
         std::env::set_var("DISPLAY", display);
-        std::env::set_var("NYAW_CAPTURE", "x11");
+        std::env::set_var("APP_CAPTURE", "x11");
     }
     let root = conn.setup().roots[screen].root;
     let window = conn.generate_id().unwrap();
@@ -258,7 +258,7 @@ fn x11_captures_the_screen_and_clicks_through_xtest() {
 #[ignore = "needs a Wayland session with xdg-desktop-portal, and may ask for permission"]
 fn portal_streams_a_screen() {
     // SAFETY: このテストは単独で実行する（--test-threads=1）。
-    unsafe { std::env::set_var("NYAW_CAPTURE", "portal") };
+    unsafe { std::env::set_var("APP_CAPTURE", "portal") };
     let screens = sources();
     assert!(!screens.is_empty());
     for import in [
@@ -375,7 +375,7 @@ fn x11_types_keys_and_text_into_the_focused_window() {
     // SAFETY: このテストは単独で実行する（--test-threads=1）。
     unsafe {
         std::env::set_var("DISPLAY", display);
-        std::env::set_var("NYAW_CAPTURE", "x11");
+        std::env::set_var("APP_CAPTURE", "x11");
     }
     let root = conn.setup().roots[screen].root;
     let window = conn.generate_id().unwrap();
@@ -449,7 +449,7 @@ fn x11_types_into_the_window_of_a_process() {
     // SAFETY: このテストは単独で実行する（--test-threads=1）。
     unsafe {
         std::env::set_var("DISPLAY", display);
-        std::env::set_var("NYAW_CAPTURE", "x11");
+        std::env::set_var("APP_CAPTURE", "x11");
     }
     let root = conn.setup().roots[screen].root;
     let window = conn.generate_id().unwrap();
@@ -501,7 +501,7 @@ fn x11_types_into_the_window_of_a_process() {
         .unwrap()
         .atom;
     let property = conn
-        .intern_atom(false, b"NYAW_PASTE")
+        .intern_atom(false, b"PANTHER_PASTE")
         .unwrap()
         .reply()
         .unwrap()
@@ -565,10 +565,10 @@ fn portal_waits_for_permission_then_streams_points_and_types() {
     use os::keyboard::{Output, chord};
     use x11rb::wrapper::ConnectionExt as _;
     // SAFETY: このテストは単独で実行する（--test-threads=1）。
-    unsafe { std::env::set_var("NYAW_CAPTURE", "portal") };
+    unsafe { std::env::set_var("APP_CAPTURE", "portal") };
     let token = os::data_dir().unwrap().join("screencast-token");
-    // NYAW_KEEP_CHOICE を指定すると、保存した選択を残して確認画面を出さない（許可待ちの確認を省く）。
-    let ask = std::env::var_os("NYAW_KEEP_CHOICE").is_none();
+    // PANTHER_KEEP_CHOICE を指定すると、保存した選択を残して確認画面を出さない（許可待ちの確認を省く）。
+    let ask = std::env::var_os("PANTHER_KEEP_CHOICE").is_none();
     if ask {
         let _ = std::fs::remove_file(&token);
     }
@@ -707,10 +707,10 @@ fn portal_waits_for_permission_then_streams_points_and_types() {
 fn portal_trace_keys_right_after_permission() {
     use os::keyboard::{Output, chord};
     // SAFETY: このテストは単独で実行する（--test-threads=1）。
-    unsafe { std::env::set_var("NYAW_CAPTURE", "portal") };
+    unsafe { std::env::set_var("APP_CAPTURE", "portal") };
     let start = Instant::now();
     let t = || start.elapsed().as_millis();
-    if std::env::var_os("NYAW_KEEP_CHOICE").is_none() {
+    if std::env::var_os("PANTHER_KEEP_CHOICE").is_none() {
         let _ = std::fs::remove_file(os::data_dir().unwrap().join("screencast-token"));
     }
     let screens = sources();

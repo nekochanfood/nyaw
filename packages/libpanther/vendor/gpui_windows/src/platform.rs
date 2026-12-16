@@ -508,7 +508,7 @@ fn translate_accelerator(msg: &MSG) -> Option<()> {
     if msg.message != WM_KEYDOWN && msg.message != WM_SYSKEYDOWN {
         return None;
     }
-    // NYAW: 同一スレッド上の非 GPUI ウィンドウ（novr エミュレーター）は WM_GPUI_KEYDOWN を処理できず、
+    // PANTHER: 同一スレッド上の非 GPUI ウィンドウ（novr エミュレーター）は WM_GPUI_KEYDOWN を処理できず、
     // DefWindowProc の戻り値 0 が「処理済み」と判定されて WM_KEYDOWN がディスパッチされなかった。GPUI ウィンドウにのみ問い合わせる。
     if !is_gpui_window(msg.hwnd) {
         return None;
@@ -1649,7 +1649,7 @@ fn apps_use_light_theme() -> bool {
         .unwrap_or(true)
 }
 
-/// NYAW: exe に埋め込まれたアイコンからテーマに応じて選択する（ID 1 = ライト用、ID 2 = ダーク用。ルートの build.rs で埋め込み）。
+/// PANTHER: exe に埋め込まれたアイコンからテーマに応じて選択する（ID 1 = ライト用、ID 2 = ダーク用。ルートの build.rs で埋め込み）。
 /// ダーク用が存在しない場合は ID 1 にフォールバックする。ウィンドウ作成時に一度だけ決定する。
 fn load_icon() -> Result<HICON> {
     let module = unsafe { GetModuleHandleW(None).context("unable to get module handle")? };

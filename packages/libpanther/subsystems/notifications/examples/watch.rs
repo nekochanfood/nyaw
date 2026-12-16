@@ -106,9 +106,9 @@ fn print(list: &[std::sync::Arc<Notification>]) {
 }
 
 fn test_notification() -> Outgoing {
-    let repository = "https://github.com/nekochanfood/nyaw";
+    let repository = env!("CARGO_PKG_REPOSITORY");
     Outgoing {
-        title: "nyaw test notification".into(),
+        title: "Panther test notification".into(),
         body: "Sent by the watch example. <not a tag> & done".into(),
         url: repository.into(),
         buttons: vec![("Releases".into(), format!("{repository}/releases"))],

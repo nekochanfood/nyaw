@@ -55,11 +55,11 @@ fn arboard() -> Option<std::sync::MutexGuard<'static, arboard::Clipboard>> {
         .map(|c| c.lock().unwrap())
 }
 
-/// `NYAW_SMOKE_CLIPBOARD` に指定した、ホストのクリップボードを読み書きするコマンド。`<コマンド> read` は
+/// `PANTHER_SMOKE_CLIPBOARD` に指定した、ホストのクリップボードを読み書きするコマンド。`<コマンド> read` は
 /// テキストを標準出力に書き、`<コマンド> write <テキスト>` はテキストを置いて、置いたままにする（終わらなくてよい）。
 /// ホストの Wayland のアプリとして読み書きしたいとき（GNOME など data-control の無いデスクトップ）に使う。
 fn custom_tool() -> Option<String> {
-    std::env::var("NYAW_SMOKE_CLIPBOARD").ok()
+    std::env::var("PANTHER_SMOKE_CLIPBOARD").ok()
 }
 
 /// ホストのクリップボードのテキスト（ホストの表示サーバーが無ければ `None`）。読めなければ空にする。

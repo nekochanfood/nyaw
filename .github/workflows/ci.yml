@@ -29,7 +29,7 @@ env:
   CARGO_INCREMENTAL: "0"
   # Clippy とワークスペースのテストは空間音響（phonon）を使用しないため、Steam Audio SDK（約180MB）のダウンロードを抑止する。
   # Steam Audio を読み込むテストは、test ジョブの専用のステップで指定を外して実行する
-  NYAW_SKIP_PHONON: "1"
+  PANTHER_SKIP_PHONON: "1"
 
 # Rust のバージョンは各ワークフローの dtolnay/rust-toolchain で固定する（prepare-release.yml と release.yml も同じ値にする）。
 # rust-cache のキーには Rust のバージョンが含まれる。stable を指定すると、
@@ -224,8 +224,8 @@ jobs:
       - name: Test Steam Audio
         if: ${{ !cancelled() && matrix.workspace == 'packages/libpanther' }}
         env:
-          NYAW_PHONON: ${{ format(runner.os == 'Windows' && '{0}\packages\libpanther\target\debug\phonon.dll' || '{0}/packages/libpanther/target/debug/libphonon.so', github.workspace) }}
-        run: env -u NYAW_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
+          PANTHER_PHONON: ${{ format(runner.os == 'Windows' && '{0}\packages\libpanther\target\debug\phonon.dll' || '{0}/packages/libpanther/target/debug/libphonon.so', github.workspace) }}
+        run: env -u PANTHER_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
         shell: bash
       # 偽の phonon を C でビルドして Phonon ラッパーを通す検証（Linux のみ）。`--ignored` のため上のテストでは実行されない
       - name: Test fake phonon
@@ -239,7 +239,7 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         env:
           # 共有メモリの取り込みを lavapipe で実際に検証するよう失敗にする（検証せずに通ることを防ぐ）
-          NYAW_REQUIRE_GPU_IMPORT: "1"
+          PANTHER_REQUIRE_GPU_IMPORT: "1"
         run: |
           cargo test --locked -p vr --lib -- --ignored import
           cargo test --locked -p vr --lib -- --ignored gpu::tests
@@ -272,7 +272,7 @@ jobs:
       - name: Test X11 capture
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         env:
-          NYAW_X11_SERVER: xvfb
+          PANTHER_X11_SERVER: xvfb
         run: cargo test --locked -p desktop --test linux_capture -- --ignored --test-threads=1 x11_
         shell: bash
       # 配信しながらのドラッグ＆ドロップの受け渡しを、本物の GTK のアプリで確かめる（Linux のみ。組み合わせはテストの

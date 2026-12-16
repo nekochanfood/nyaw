@@ -18,9 +18,9 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 どちらに置くかは、次の基準で決める。
 
 - **nyaw**: 動き、見た目、機能のうち、nyaw ならではのもの。
-- **libpanther**: 汎用で、nyaw ならではの部分を含まないもの。仕組みが汎用でも、動きの長さや寸法のようにデザインを決める値は nyaw に置く。
+- **Panther**: 汎用で、nyaw ならではの部分を含まないもの。仕組みが汎用でも、動きの長さや寸法のようにデザインを決める値は nyaw に置く。
 
-nyaw は、libpanther のクレートをパスの依存として使う。逆向きの依存はない。改変版の GPUI（`libpanther/vendor/`）の指定は `[patch]` で行う。`[patch]` は、ビルドを始めたワークスペースのものだけが使われるため、両方の `Cargo.toml` に同じ内容を書く。ずれていないことは `tests/boundaries.rs` が検査する。
+nyaw は、Panther のクレートをパスの依存として使う。逆向きの依存はない。改変版の GPUI（`libpanther/vendor/`）の指定は `[patch]` で行う。`[patch]` は、ビルドを始めたワークスペースのものだけが使われるため、両方の `Cargo.toml` に同じ内容を書く。ずれていないことは `tests/boundaries.rs` が検査する。
 
 ## アーキテクチャの階層構造
 
@@ -92,7 +92,7 @@ nyaw は、libpanther のクレートをパスの依存として使う。逆向�
 | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:23f39358ad0758d09c0b65c3919e5091928960da6d83f701927f1cbdec1289c5 -->  6 | [`crates/app_shell`](crates/app_shell/AGENT.md) | 常駐パネルと画面の生成・開閉を調停する。 |
 | 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 <!-- /coderabbit-ai-generated:v1 --> |
 
-| 6 | [`libpanther/starter`](../../packages/libpanther/starter/AGENT.md) | libpanther のクレートだけで作る最小の VR アプリ。libpanther のクレートの境界の検査を持つ。 |
+| 6 | [`libpanther/starter`](../../packages/libpanther/starter/AGENT.md) | Panther のクレートだけで作る最小の VR アプリ。Panther のクレートの境界の検査を持つ。 |
 | 7 | [`libpanther/testkit`](../../packages/libpanther/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
 | 7 | [`crates/dev/studio`](crates/dev/studio/AGENT.md) | nyaw を起動して台本のとおりに操作し、ウェブサイトなどに載せる UI の絵と動画を撮る（開発専用）。 |
@@ -115,7 +115,7 @@ nyaw は、libpanther のクレートをパスの依存として使う。逆向�
 
 <!-- coderabbit-ai-generated-section:v1:509047235509123a196ad98b49fd192f0c99f2ac6c08c984fa4b59dbfb28d9c2 -->
 
-依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。本番の依存と所属の層は、nyaw のクレートは `tests/boundaries.rs`、libpanther のクレートは `libpanther/starter/tests/boundaries.rs` で検査する。
+依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。本番の依存と所属の層は、nyaw のクレートは `tests/boundaries.rs`、Panther のクレートは `libpanther/starter/tests/boundaries.rs` で検査する。
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -128,8 +128,8 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 - **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
-- **寸法と動きの値**: パネルの寸法と、動きの長さと緩急は nyaw の見た目を決めるため、`design` が持つ。libpanther は、値の型と、値に沿って動かす仕組みだけを持つ。`overlay` はパネルの移動や余白の計算にも同じ値を使うため、`ui` が `overlay::Style` にまとめ、`Shell::style` で渡す。
-- **ライセンスの境界**: libpanther のクレート（`MIT OR Apache-2.0`）は、nyaw のクレート（`MPL-2.0`）に依存してはならない（開発用の依存も同様）。依存すると、libpanther を利用する側にも MPL の条件が及ぶ。新しいクレートは、どちらに置くかを決める。ライセンスは、それぞれのワークスペースの指定を継承する（`license.workspace = true`）。ライセンスと、libpanther の依存が外に出ないことは、上記の 2 つの検査が確かめる。
+- **寸法と動きの値**: パネルの寸法と、動きの長さと緩急は nyaw の見た目を決めるため、`design` が持つ。Panther は、値の型と、値に沿って動かす仕組みだけを持つ。`overlay` はパネルの移動や余白の計算にも同じ値を使うため、`ui` が `overlay::Style` にまとめ、`Shell::style` で渡す。
+- **ライセンスの境界**: Panther のクレート（`MIT OR Apache-2.0`）は、nyaw のクレート（`MPL-2.0`）に依存してはならない（開発用の依存も同様）。依存すると、Panther を利用する側にも MPL の条件が及ぶ。新しいクレートは、どちらに置くかを決める。ライセンスは、それぞれのワークスペースの指定を継承する（`license.workspace = true`）。ライセンスと、Panther の依存が外に出ないことは、上記の 2 つの検査が確かめる。
 
 ### OS 機能の禁止の仕組み
 
@@ -295,7 +295,7 @@ panels::run_shell
 
 - **ワークスペース全体のテスト実行**: `apps/nyaw/` と `packages/libpanther/` のそれぞれで `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。`cargo clippy` と `cargo test` は Windows と Linux の両方で実行する。OS ごとの実装はその OS でしかコンパイルされないためである。
 - **vendor のテスト**: 改変版の GPUI のテストは、[`packages/libpanther/README.md`](../../packages/libpanther/README.md) の「vendor のテスト」を参照する。
-- **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Linux の `monado` の `fake_libmonado`（C コンパイラが必要で、背景スレッドの検証は Linux のみ）と `audio` の `fake_phonon`、Linux の `vr` の `gpu` の取り込みと転送（DMA-BUF の取り込みは lavapipe に拡張が無くスキップされる）と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`NYAW_X11_SERVER=xvfb`）、`desktop` のドラッグ＆ドロップのテスト（Linux は `tests/linux_drag.sh` を Xvfb と画面の無い sway で、Windows は `tests/windows_drag.rs`）、`ui/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
+- **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Linux の `monado` の `fake_libmonado`（C コンパイラが必要で、背景スレッドの検証は Linux のみ）と `audio` の `fake_phonon`、Linux の `vr` の `gpu` の取り込みと転送（DMA-BUF の取り込みは lavapipe に拡張が無くスキップされる）と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`PANTHER_X11_SERVER=xvfb`）、`desktop` のドラッグ＆ドロップのテスト（Linux は `tests/linux_drag.sh` を Xvfb と画面の無い sway で、Windows は `tests/windows_drag.rs`）、`ui/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
   - 実際の VR ランタイムを起動する: `scenarios/tests/runtimes.rs`、`kernel/overlay/tests/animation_runtime.rs`
   - 実際の描画先（GPU）を使う: `ui/tests/gpu` のうち CI で実行しないケース（`site`（描画の倍率を変えられるのは Windows だけで、Linux ではスキップする）、`stress`、`anim_cost`、両手で指したときの仮想キーボードの描画を測る `keyboard_hands`、設定画面のホバーの描画を測る `settings_hover`、Windows でしか動かない `guide` と `novr_keys`）
   - 対話中のデスクトップ、表示サーバー、OS の状態を使う: `desktop` の `tests/windows_capture.rs`、`tests/linux_capture.rs` の portal のテスト、`tests/wayland_compositor.rs` の `#[ignore]` のテストと起動のテスト、`scenarios` の `desktop_stream`、`os` のキーボード、`notifications` の実機検証

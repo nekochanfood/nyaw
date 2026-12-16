@@ -641,7 +641,7 @@ mod tests {
     /// 指定とこの検査が要る。
     #[test]
     fn built_with_optimization() {
-        assert_ne!(env!("NYAW_OPT_LEVEL"), "0");
+        assert_ne!(env!("PANTHER_OPT_LEVEL"), "0");
     }
 
     /// 不透明な画像を行ごとにまとめて並べ替える経路でも、左右と上下のはみ出しを切り落とし、画素の順を保つ。

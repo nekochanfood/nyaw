@@ -14,6 +14,7 @@ const APP: AppInfo = AppInfo {
     name: "starter",
     id: "starter",
     key: "example.starter",
+    bus: "example.Starter",
     version: env!("CARGO_PKG_VERSION"),
     repository: None,
 };

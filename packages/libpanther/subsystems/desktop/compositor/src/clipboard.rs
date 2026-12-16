@@ -80,12 +80,12 @@ mod tests {
         assert_eq!(read(), "");
     }
 
-    /// xvfb-run -a env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET NYAW_TEST_CLIPBOARD_XVFB=1 cargo test -p compositor --lib
+    /// xvfb-run -a env -u WAYLAND_DISPLAY -u WAYLAND_SOCKET PANTHER_TEST_CLIPBOARD_XVFB=1 cargo test -p compositor --lib
     /// -- --ignored a_delayed_copy_does_not_replace_the_newer_host_selection
     #[test]
     #[ignore = "writes to an isolated Xvfb clipboard"]
     fn a_delayed_copy_does_not_replace_the_newer_host_selection() {
-        assert!(std::env::var_os("NYAW_TEST_CLIPBOARD_XVFB").is_some());
+        assert!(std::env::var_os("PANTHER_TEST_CLIPBOARD_XVFB").is_some());
         // Wayland が残っていると Xvfb ではなく実デスクトップのクリップボードを上書きする。
         assert!(
             std::env::var_os("WAYLAND_DISPLAY").is_none()

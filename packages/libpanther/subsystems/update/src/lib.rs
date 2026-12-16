@@ -124,8 +124,8 @@ pub fn parse_releases(json: &[u8], package: Package) -> Result<Vec<Release>, Str
         .collect())
 }
 
-/// 更新の検証用に、リリース一覧の URL を差し替える環境変数。ループバックの URL だけを受け付ける。
-const URL_OVERRIDE: &str = "NYAW_UPDATE_URL";
+/// 更新の検証用に、リリース一覧の URL を差し替える環境変数（接頭辞は [`os::env`]）。ループバックの URL だけを受け付ける。
+const URL_OVERRIDE: &str = "UPDATE_URL";
 
 /// `http://127.0.0.1:<ポート>/...` の形式の URL。それ以外のホストは、差し替え先として使わない。
 fn loopback(url: String) -> Option<String> {
@@ -153,10 +153,10 @@ impl Feed {
 }
 
 /// リリース一覧を返す GitHub API の URL。リポジトリは、配布物の更新情報（[`UpdateInfo`]）があればその値、
-/// なければアプリの識別情報の `repository` とする。どちらもなければ `None`。環境変数 `NYAW_UPDATE_URL` にループバックの
+/// なければアプリの識別情報の `repository` とする。どちらもなければ `None`。環境変数 [`URL_OVERRIDE`] にループバックの
 /// URL があれば、その値を返す。
 fn releases_url() -> Option<String> {
-    if let Some(url) = std::env::var(URL_OVERRIDE).ok().and_then(loopback) {
+    if let Some(url) = os::env(URL_OVERRIDE).and_then(loopback) {
         return Some(url);
     }
     #[cfg(target_os = "linux")]

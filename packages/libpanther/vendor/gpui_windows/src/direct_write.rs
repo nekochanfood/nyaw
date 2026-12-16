@@ -395,7 +395,7 @@ impl DirectWriteState {
         Ok(())
     }
 
-    // NYAW: `collection` is the collection the font itself came from. A fallback family is looked up there first (the
+    // PANTHER: `collection` is the collection the font itself came from. A fallback family is looked up there first (the
     // fonts the app registered from memory live in a custom collection), then in the system collection, and the mapping
     // names the collection it was found in. Upstream only searched the system collection, so a fallback to a font the
     // app registered (nyaw's built-in Japanese font behind a plugin's UI font) never applied.
@@ -1556,7 +1556,7 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
             // so create a new font from it and cache it accordingly. The usual culprit here seems to be Segoe UI Symbol
             .map_or_else(
                 || {
-                    // NYAW: フォールバックで選択されたフェイスを名前で再検索せず、そのまま登録する。
+                    // PANTHER: フォールバックで選択されたフェイスを名前で再検索せず、そのまま登録する。
                     // ファミリー名・ウェイトで再検索すると別ファイルのフェイスが返る場合があり（可変フォントの埋め込みや
                     // システムフォールバック等）、グリフ ID の不一致により日本語が誤った字形で描画されていた。
                     // フェイスを直接保持するため、キー（フェイスのアドレス）が他のフェイスと衝突することもない。

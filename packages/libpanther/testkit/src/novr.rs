@@ -1,7 +1,7 @@
 //! E2E for the novr runtime. Goes through the emulator ([`Emulator`]) as production novr does: it holds all layers (emulator -> input ->
 //! overlay -> UI -> GPUI) as a whole, panel rendering is sent to the emulator as a texture,
 //! and input comes from the emulator's mouse (right-hand controller), buttons and sticks. The image the user sees is
-//! the emulator screen ([`NoVrKit::screenshot`]). No window is shown (the screen can be viewed with `NYAW_E2E_WATCH`).
+//! the emulator screen ([`NoVrKit::screenshot`]). No window is shown (the screen can be viewed with `PANTHER_E2E_WATCH`).
 
 use gpui::{Bounds, Context, Pixels, Render, TestAppContext, VisualTestContext, Window};
 use kernel::vr::novr::{Button, Emulator};
@@ -23,7 +23,7 @@ pub struct NoVrKit<'a, V: 'static> {
     /// May be inspected directly (e.g. to check panel state). The emulator is `kernel.subsystems.backend`.
     pub kernel: Kernel<Emulator>,
     pub panel: PanelId,
-    /// Shows the emulator screen (`NYAW_E2E_WATCH`).
+    /// Shows the emulator screen (`PANTHER_E2E_WATCH`).
     watch: Option<Watch>,
 }
 

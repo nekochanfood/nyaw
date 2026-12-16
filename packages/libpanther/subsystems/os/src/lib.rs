@@ -4,7 +4,7 @@
 use std::{fs, io, path::Path};
 
 mod app;
-pub use app::{AppInfo, app, set_app};
+pub use app::{AppInfo, app, env, set_app};
 pub mod keyboard;
 #[cfg(windows)]
 mod windows;

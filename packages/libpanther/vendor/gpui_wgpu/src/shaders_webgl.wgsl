@@ -45,5 +45,5 @@ fn read_word(cursor: ptr<function, InstanceCursor>) -> u32 {
     return (*cursor).texel[word_index % 4u];
 }
 
-// NYAW: the record decoders (`read_*` / `load_*`) are in `shaders_records.wgsl`, shared with the storage transport.
+// PANTHER: the record decoders (`read_*` / `load_*`) are in `shaders_records.wgsl`, shared with the storage transport.
 // ponytail: the hand-unrolled WebGL quad decoder was dropped for the shared cursor one; restore it if WebGL quads get slow.

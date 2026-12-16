@@ -1,14 +1,14 @@
 <!--
-  nyaw とコンポジタの中で動くエージェントのあいだの契約。エージェント（GNOME Shell の拡張など）が
-  セッションバスで io.github.nekochanfood.Nyaw.Agent を名乗り、このインターフェースを公開する。
-  nyaw（libpanther/subsystems/wm）はこれを呼ぶだけで、判断は nyaw 側で行う。エージェントはコンポジタの
-  内部の API との変換だけを書く。
+  アプリと、コンポジタの中で動くエージェントのあいだの契約。エージェント（GNOME Shell の拡張など）が
+  セッションバスで @BUS@.Agent を名乗り、このインターフェースを公開する。
+  アプリ（wm クレート）はこれを呼ぶだけで、判断はアプリ側で行う。エージェントはコンポジタの
+  内部の API との変換だけを書く。@BUS@ は、導入するときにアプリの識別情報（AppInfo::bus）に置き換わる。
 
   機能を足すときは、メソッドを足して Describe の capabilities に名前を足す。既存のメソッドの型は変えない
-  （変えるときは版を上げる）。持たない機能は capabilities に載せず、nyaw は今までの手段に戻る。
+  （変えるときは版を上げる）。持たない機能は capabilities に載せず、アプリはほかの手段を使う。
 -->
 <node>
-  <interface name="io.github.nekochanfood.Nyaw.Agent1">
+  <interface name="@BUS@.Agent1">
     <!--
       version: 契約の版（このファイルは 1）。
       compositor: エージェントが動くコンポジタの名前と版（"gnome-shell 51.1" など。記録用）。

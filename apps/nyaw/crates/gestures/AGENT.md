@@ -4,9 +4,9 @@
 
 ## 責務
 
-nyaw ならではの、空間での操作を実装する。操作は libpanther の `kernel::overlay::Gesture` か、配信への入力に割り込む `kernel::StreamGesture` を実装した型で、`ui` の `Shell::sync_gestures` と `Shell::sync_stream_gestures` が差し込み、画面との間で状態を受け渡す。GPUI には依存しない。
+nyaw ならではの、空間での操作を実装する。操作は Panther の `kernel::overlay::Gesture` か、配信への入力に割り込む `kernel::StreamGesture` を実装した型で、`ui` の `Shell::sync_gestures` と `Shell::sync_stream_gestures` が差し込み、画面との間で状態を受け渡す。GPUI には依存しない。
 
-どのアプリでも使う操作（指す、掴む、大きさを変える）は libpanther のオーバーレイ層が持つ。
+どのアプリでも使う操作（指す、掴む、大きさを変える）は Panther のオーバーレイ層が持つ。
 
 ## 両手のグリップの枠（TwoHandFrame）
 

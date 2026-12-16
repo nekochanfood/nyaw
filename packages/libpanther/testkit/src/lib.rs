@@ -27,7 +27,7 @@
 //! The kits run the same frame functions as production (`panels`). They use whatever [`panels::Shell`] is plugged into the
 //! app, so plug in yours (`panels::set_shell`) before creating a kit; without one, every behaviour is the default.
 //!
-//! Setting the environment variable `NYAW_E2E_WATCH` (display time per frame, in ms) lets you watch the panels in a window during tests.
+//! Setting the environment variable `PANTHER_E2E_WATCH` (display time per frame, in ms) lets you watch the panels in a window during tests.
 //!
 //! For tests on real runtimes (Monado / SteamVR), use [`runtimes`] (install wizard, launch, and cleanup).
 

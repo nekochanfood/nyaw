@@ -38,7 +38,7 @@ x11rb::atom_manager! {
         TIMESTAMP,
         UTF8_STRING,
         TEXT,
-        NYAW_TARGETS,
+        PANTHER_TARGETS,
     }
 }
 
@@ -220,7 +220,7 @@ fn convert_inner(
         requestor,
         atoms.XdndSelection,
         target(atoms),
-        atoms.NYAW_TARGETS,
+        atoms.PANTHER_TARGETS,
         x11rb::CURRENT_TIME,
     )?;
     conn.flush()?;

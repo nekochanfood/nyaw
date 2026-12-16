@@ -7887,6 +7887,7 @@ dependencies = [
  "async-io",
  "futures-lite",
  "logger",
+ "os",
  "rustix",
  "serde_json",
  "wayland-client",

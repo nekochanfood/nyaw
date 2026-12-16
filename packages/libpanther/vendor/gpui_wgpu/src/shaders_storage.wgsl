@@ -2,7 +2,7 @@
 // with storage buffer support; `shaders_webgl.wgsl` is the WebGL2 counterpart that
 // decodes the same records from a texture instead.
 //
-// NYAW: the buffer is read as raw 32-bit words and decoded by `shaders_records.wgsl`,
+// PANTHER: the buffer is read as raw 32-bit words and decoded by `shaders_records.wgsl`,
 // because the packed scene records of vendor/gpui do not match WGSL struct layout.
 // The binding starts at the batch's first instance, so word indices start at 0.
 

@@ -205,7 +205,7 @@ pub enum Setting {
     BlockInput(bool),
     /// ダッシュボード表示中の背景の暗さ（`overlay.veil_opacity`）。0 で暗くせず、1 で真っ黒になる。範囲に収め、刻みに丸める。
     /// 表示中に変更した場合も即座に反映される。
-    DashboardDim(f32),
+    VeilOpacity(f32),
     /// 腕時計を見ているとみなす角度（度。`overlay.gaze_angle_deg`）。頭の正面から時計までの角度がこれより小さいと、
     /// 見ている（[`PanelStatus::gazed`]）。範囲に収め、刻みに丸める。
     GazeAngle(f32),
@@ -245,7 +245,7 @@ pub struct Settings {
     pub cursor_scale: f32,
     pub block_input: bool,
     /// ダッシュボード表示中の背景の暗さ（黒の不透明度、0〜1）。
-    pub dashboard_dim: f32,
+    pub veil_opacity: f32,
     /// 腕時計を見ているとみなす角度（度）。
     pub gaze_angle_deg: f32,
     /// UI の明るさ（1 = そのまま）。
@@ -272,7 +272,7 @@ impl Default for Settings {
             laser_length: Default::default(),
             cursor_scale: 1.0,
             block_input: true,
-            dashboard_dim: overlay::VEIL,
+            veil_opacity: overlay::VEIL,
             gaze_angle_deg: overlay::GAZE_ANGLE_DEG,
             brightness: 1.0,
             dominant_hand: Default::default(),
@@ -626,7 +626,7 @@ impl<B: VrBackend> Kernel<B> {
             laser_length: self.overlay.laser_length(),
             cursor_scale: self.overlay.cursor_scale(),
             block_input: self.overlay.block_input(),
-            dashboard_dim: self.overlay.veil_opacity(),
+            veil_opacity: self.overlay.veil_opacity(),
             gaze_angle_deg: self.overlay.gaze_angle(),
             brightness: self.overlay.brightness(),
             dominant_hand: self.config.kernel.dominant_hand,
@@ -741,7 +741,7 @@ impl<B: VrBackend> Kernel<B> {
                 self.config.overlay.block_input = Some(b);
                 ("overlay", "block_input", config::value(b))
             }
-            Setting::DashboardDim(d) => {
+            Setting::VeilOpacity(d) => {
                 let d = config::snap(d, 0.0, 1.0, SCALE_STEP, overlay::VEIL);
                 self.overlay.set_veil_opacity(d);
                 self.config.overlay.veil_opacity = Some(d);
@@ -1651,23 +1651,23 @@ mod tests {
     }
 
     #[test]
-    fn dashboard_dim_drives_the_veil_and_stays_in_range() {
+    fn veil_opacity_stays_in_range() {
         let (mut k, _) = lod_kernel();
         let (s, d) = (k.settings(), Settings::default());
         assert_eq!(
-            (s.dashboard_dim, d.dashboard_dim),
+            (s.veil_opacity, d.veil_opacity),
             (overlay::VEIL, overlay::VEIL)
         );
-        k.set(Setting::DashboardDim(0.26));
-        assert!((k.settings().dashboard_dim - 0.3).abs() < 1e-6);
-        assert_eq!(k.overlay.veil_opacity(), k.settings().dashboard_dim);
+        k.set(Setting::VeilOpacity(0.26));
+        assert!((k.settings().veil_opacity - 0.3).abs() < 1e-6);
+        assert_eq!(k.overlay.veil_opacity(), k.settings().veil_opacity);
         assert_eq!(
             k.config.overlay.veil_opacity,
-            Some(k.settings().dashboard_dim)
+            Some(k.settings().veil_opacity)
         );
         for (given, kept) in [(9.0, 1.0), (-1.0, 0.0), (f32::NAN, overlay::VEIL)] {
-            k.set(Setting::DashboardDim(given));
-            assert_eq!(k.settings().dashboard_dim, kept, "{given}");
+            k.set(Setting::VeilOpacity(given));
+            assert_eq!(k.settings().veil_opacity, kept, "{given}");
         }
         let mut config = Config::default();
         config.overlay.veil_opacity = Some(-3.0);

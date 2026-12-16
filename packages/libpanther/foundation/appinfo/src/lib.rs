@@ -10,10 +10,13 @@ pub struct AppInfo {
     /// ランタイムの画面、エミュレーターの題名、通知の送信元などに表示する名前。制御文字は使えない。
     pub name: &'static str,
     /// 保存先のディレクトリ、実行ファイル名、アセット名の接頭辞、オーバーレイのキー、アクションセット名に使う識別子。
-    /// 英小文字、数字、ハイフン、アンダースコアに限る。
+    /// 英小文字、数字、ハイフン、アンダースコアの 64 文字まで。アプリごとに異なる値にする。
     pub id: &'static str,
     /// ランタイムに登録する一意なキー（逆ドメイン形式。SteamVR のアプリキー）。
     pub key: &'static str,
+    /// D-Bus で名乗る名前の接頭辞（逆ドメイン形式。`io.github.<所有者>.<アプリ>`）。GNOME Shell の拡張の名前もここから作る。
+    /// 128 文字まで。アプリごとに異なる値にする。
+    pub bus: &'static str,
     /// HTTP の User-Agent に使うバージョン。
     pub version: &'static str,
     /// 更新を取得する GitHub のリポジトリの URL（Cargo.toml の `repository` の形式）。`None` では、配布物の
@@ -27,6 +30,7 @@ impl AppInfo {
         name: "app",
         id: "app",
         key: "app.unnamed",
+        bus: "app.Unnamed",
         version: "0.0.0",
         repository: None,
     };
@@ -46,14 +50,29 @@ impl AppInfo {
         format!("{}/{}", self.id, self.version)
     }
 
+    /// アプリが読む環境変数 `name` の名前（識別子を大文字にした接頭辞を付ける。`app` の `CAPTURE` は `APP_CAPTURE`）。
+    pub fn env_name(&self, name: &str) -> String {
+        format!("{}_{name}", self.id.to_ascii_uppercase().replace('-', "_"))
+    }
+
     /// 保存先やランタイム登録に使える形か（空でないことと、使える文字だけであること）。
     pub fn is_valid(&self) -> bool {
         let id = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || "-_".contains(c);
         let key = |c: char| c.is_ascii_alphanumeric() || "-_.".contains(c);
+        // D-Bus のインターフェース名の要素。
+        let element = |e: &str| {
+            e.starts_with(|c: char| c.is_ascii_alphabetic() || c == '_')
+                && e.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        };
         !self.id.is_empty()
             && self.id.chars().all(id)
             && !self.key.is_empty()
             && self.key.chars().all(key)
+            && self.bus.contains('.')
+            && self.bus.split('.').all(element)
+            // この値から作るファイル名と D-Bus の名前を、どちらも上限の 255 文字に収める。
+            && self.id.len() <= 64
+            && self.bus.len() <= 128
             && !self.name.is_empty()
             && !self.name.chars().any(char::is_control)
     }
@@ -73,6 +92,14 @@ mod tests {
         for key in ["", "a b", "a\"b"] {
             assert!(!AppInfo { key, ..ok }.is_valid(), "{key:?}");
         }
+        for bus in ["", "app", "a..b", ".a.b", "a.1b", "a.b-c", "a.b'"] {
+            assert!(!AppInfo { bus, ..ok }.is_valid(), "{bus:?}");
+        }
+        for (id, bus, valid) in [(64, 128, true), (65, 128, false), (64, 129, false)] {
+            let (id, bus) = ("a".repeat(id).leak(), "b".repeat(bus - 2).leak());
+            let bus = format!("a.{bus}").leak();
+            assert_eq!(AppInfo { id, bus, ..ok }.is_valid(), valid);
+        }
         assert!(!AppInfo { name: "a\nb", ..ok }.is_valid());
         assert!(
             AppInfo {
@@ -86,6 +113,15 @@ mod tests {
     #[test]
     fn user_agent_names_the_app_and_version() {
         assert_eq!(AppInfo::UNNAMED.user_agent(), "app/0.0.0");
+    }
+
+    #[test]
+    fn environment_variables_are_prefixed_with_the_app() {
+        let app = AppInfo {
+            id: "my-app",
+            ..AppInfo::UNNAMED
+        };
+        assert_eq!(app.env_name("CAPTURE"), "MY_APP_CAPTURE");
     }
 
     #[test]

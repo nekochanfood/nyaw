@@ -1,5 +1,5 @@
 //! GPU で描いて dmabuf で画面を渡すアプリの映像が、実用的なフレームレートで届くことを確かめる。描画ノードと
-//! `vkgears` が要る（別のアプリは `NYAW_TEST_GPU_APP` で指定する）。
+//! `vkgears` が要る（別のアプリは `PANTHER_TEST_GPU_APP` で指定する）。
 #![cfg(target_os = "linux")]
 
 use std::{
@@ -21,7 +21,7 @@ const SECONDS: u32 = 3;
 #[test]
 #[ignore = "needs a GPU and starts a real app"]
 fn a_gpu_app_streams_at_a_usable_frame_rate() {
-    let name = std::env::var("NYAW_TEST_GPU_APP").unwrap_or_else(|_| "vkgears".into());
+    let name = std::env::var("PANTHER_TEST_GPU_APP").unwrap_or_else(|_| "vkgears".into());
     let handle = compositor::shared(HOST).unwrap();
     let mut command = Command::new(&name);
     handle.configure_app(&mut command);

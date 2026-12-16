@@ -8,9 +8,11 @@ license.workspace = true
 # KWin はスクリプトの注入と fake_input、GNOME は Shell の拡張（agents/gnome）に頼む。
 [target.'cfg(target_os = "linux")'.dependencies]
 logger.workspace = true
+# 拡張と D-Bus の名前に使うアプリの識別情報。
+os.workspace = true
 async-io = "2"
 futures-lite = "2"
-# sway と Hyprland の IPC の応答、KWin のスクリプトが返す一覧の読み取り。
+# sway と Hyprland の IPC の応答、KWin のスクリプトが返す一覧の読み取り。GNOME の拡張の metadata.json の作成。
 serde_json = "1"
 # KWin のスクリプトの読み込みと応答の受け取り、GNOME のエージェントの呼び出し。media・notifications と同じ版。
 zbus = { version = "5", default-features = false, features = ["async-io", "blocking-api"] }

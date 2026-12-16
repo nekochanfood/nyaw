@@ -42,7 +42,7 @@ check false false apps/nyaw/AGENT.md apps/nyaw/crates/design/GUIDELINES.md apps/
 check true false apps/nyaw/AGENT.md apps/nyaw/src/main.rs
 # ビルドが読む Markdown は検査する
 check true false packages/libpanther/vendor/gpui/README.md
-check true false packages/libpanther/subsystems/keyboard/data/README.nyaw.md
+check true false packages/libpanther/subsystems/keyboard/data/README.panther.md
 check false false ""
 [ "$failed" = 0 ] && echo "ok"
 exit "$failed"

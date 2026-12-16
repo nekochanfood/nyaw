@@ -532,7 +532,7 @@ pub trait Styled: Sized {
         self
     }
 
-    /// NYAW: draws the text of this element exactly as given, opting out of the global text scale and bold
+    /// PANTHER: draws the text of this element exactly as given, opting out of the global text scale and bold
     /// (`gpui::set_text_scale` / `gpui::set_bold_text`). For text that is part of a drawing.
     ///
     /// This value cascades to its child elements.
@@ -751,19 +751,19 @@ pub trait Styled: Sized {
         self
     }
 
-    /// Also clips the contents (with a hidden overflow) to this element's rounded corners. NYAW: added.
+    /// Also clips the contents (with a hidden overflow) to this element's rounded corners. PANTHER: added.
     fn clip_rounded(mut self) -> Self {
         self.style().clip_rounded = Some(true);
         self
     }
 
-    /// Sets the corner shape to CSS `superellipse(k)`: 1 circular (default), 2 squircle, 0 bevel, <0 notch, larger squarer. NYAW: added.
+    /// Sets the corner shape to CSS `superellipse(k)`: 1 circular (default), 2 squircle, 0 bevel, <0 notch, larger squarer. PANTHER: added.
     fn corner_superellipse(mut self, k: f32) -> Self {
         self.style().corner_superellipse = Some(k);
         self
     }
 
-    /// Opts this element out of the global superellipse corners: plain circular arcs (`corner_superellipse(1.0)`). NYAW: added.
+    /// Opts this element out of the global superellipse corners: plain circular arcs (`corner_superellipse(1.0)`). PANTHER: added.
     fn circular_corners(self) -> Self {
         self.corner_superellipse(1.0)
     }
@@ -775,7 +775,7 @@ pub trait Styled: Sized {
     }
 
     /// Draws this element and its children as one image and fades that by [`Self::opacity`], so they do not
-    /// show through each other. NYAW: added.
+    /// show through each other. PANTHER: added.
     fn opacity_group(mut self) -> Self {
         self.style().opacity_group = Some(true);
         self

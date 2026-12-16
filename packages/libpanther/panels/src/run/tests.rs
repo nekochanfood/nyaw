@@ -41,7 +41,7 @@ fn hiding_a_hovered_panel_clears_its_tooltip(cx: &mut TestAppContext) {
     cx.update(|window, cx| {
         let windows = [(panel, window.window_handle().window_id())];
         requests::tooltip::hover_tooltip(
-            "dashboard-qr",
+            "read-qr",
             "Read QR".into(),
             owner.clone().into_any().downgrade(),
             true,

@@ -1,4 +1,4 @@
-# libpanther
+# Panther
 
 VR アプリを作るための、再利用できる基盤。独立した Cargo ワークスペースで、[nyaw](../../apps/nyaw) はこの上に作られている。
 

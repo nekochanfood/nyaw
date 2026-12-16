@@ -1,5 +1,6 @@
-// nyaw の GNOME Shell のエージェント。契約（../interface.xml。導入時に同じディレクトリへ写す）を
-// セッションバスで公開し、Mutter の内部の API との変換だけを行う。判断は nyaw 側で行う。
+// GNOME Shell のエージェント。契約（../interface.xml。導入時に同じディレクトリへ写す）を
+// セッションバスで公開し、Mutter の内部の API との変換だけを行う。判断はアプリ側で行う。
+// @BUS@ は、導入するときにアプリの識別情報（AppInfo::bus）に置き換わる。
 import Clutter from 'gi://Clutter';
 import Gio from 'gi://Gio';
 import GLib from 'gi://GLib';
@@ -8,8 +9,8 @@ import * as Config from 'resource:///org/gnome/shell/misc/config.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 
-const NAME = 'io.github.nekochanfood.Nyaw.Agent';
-const PATH = '/io/github/nekochanfood/Nyaw/Agent';
+const NAME = '@BUS@.Agent';
+const PATH = `/${NAME.replaceAll('.', '/')}`;
 const VERSION = 1;
 
 // サンドボックス（Flatpak）の中のアプリには応じない。サンドボックスの外の同じ利用者のプロセスは、
@@ -171,7 +172,7 @@ function wrap(name, result) {
     return new GLib.Variant(signature, method.out_args.length === 1 ? [result] : result);
 }
 
-export default class NyawAgent extends Extension {
+export default class AgentExtension extends Extension {
     enable() {
         const [, xml] = GLib.file_get_contents(GLib.build_filenamev([this.path, 'interface.xml']));
         info = Gio.DBusNodeInfo.new_for_xml(new TextDecoder().decode(xml)).interfaces[0];

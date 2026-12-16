@@ -123,7 +123,7 @@ fn paste_wayland(text: &str, send: impl FnOnce() -> SendResult) -> Result<(), Er
     let saved = save()?;
     static NEXT_LOAN: AtomicUsize = AtomicUsize::new(0);
     let marker = format!(
-        "application/x-nyaw-clipboard-loan-{}-{}",
+        "application/x-libpanther-clipboard-loan-{}-{}",
         std::process::id(),
         NEXT_LOAN.fetch_add(1, Ordering::Relaxed)
     );
@@ -244,7 +244,7 @@ fn clipboard_png(limit: usize) -> Result<Option<Vec<u8>>, Error> {
     let clipboard = atom(b"CLIPBOARD")?;
     let png = atom(b"image/png")?;
     let incr = atom(b"INCR")?;
-    let property = atom(b"NYAW_PASTE_PNG")?;
+    let property = atom(b"PANTHER_PASTE_PNG")?;
     let requestor = conn.generate_id().map_err(clipboard_error)?;
     conn.create_window(
         0,
@@ -702,7 +702,7 @@ mod tests {
 
     #[test]
     fn a_clipboard_loan_is_distinct_from_other_private_copies_and_query_failures() {
-        let marker = "application/x-nyaw-clipboard-loan-1-2";
+        let marker = "application/x-libpanther-clipboard-loan-1-2";
         let mimes = |formats: &[&str]| Ok(formats.iter().map(|mime| (*mime).to_owned()).collect());
         assert!(owns_loan(mimes(&[HINT_MIME, marker]), marker).unwrap());
         assert!(!owns_loan(mimes(&[HINT_MIME]), marker).unwrap());

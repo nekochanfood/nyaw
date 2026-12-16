@@ -1,6 +1,6 @@
 // --- subpixel sprites --- //
 
-// NYAW: a subpixel sprite has the same packed layout as a monochrome sprite, so it is decoded by
+// PANTHER: a subpixel sprite has the same packed layout as a monochrome sprite, so it is decoded by
 // `load_mono_sprite` (`shaders_records.wgsl`) from the storage words (`b_words`).
 
 struct SubpixelSpriteOutput {
@@ -8,7 +8,7 @@ struct SubpixelSpriteOutput {
     @location(0) tile_position: vec2<f32>,
     @location(1) @interpolate(flat) color: vec4<f32>,
     @location(3) clip_distances: vec4<f32>,
-    // NYAW: to read the rounded part of the content mask.
+    // PANTHER: to read the rounded part of the content mask.
     @location(4) @interpolate(flat) sprite_id: u32,
 }
 

@@ -348,7 +348,7 @@ impl Roam {
                 &surface,
                 output.as_ref(),
                 shell::Layer::Overlay,
-                "nyaw-drag".into(),
+                format!("{}-drag", os::app().id),
                 &qh,
                 (),
             );
@@ -359,7 +359,7 @@ impl Roam {
             // layer-shell が無ければ、出力の全画面のウィンドウにして、wm に前面へ出してもらう。
             let window = xdg.get_xdg_surface(&surface, &qh, ());
             let toplevel = window.get_toplevel(&qh, ());
-            toplevel.set_title("nyaw-drag".into());
+            toplevel.set_title(format!("{}-drag", os::app().id));
             toplevel.set_fullscreen(output.as_ref());
             Cover::Toplevel(window, toplevel)
         } else {
@@ -377,7 +377,7 @@ impl Roam {
                 size => size,
             };
             let size = w as usize * h as usize * 4;
-            let fd = rustix::fs::memfd_create(c"nyaw-drag", rustix::fs::MemfdFlags::CLOEXEC)
+            let fd = rustix::fs::memfd_create(c"drag-cover", rustix::fs::MemfdFlags::CLOEXEC)
                 .and_then(|fd| rustix::fs::ftruncate(&fd, size as u64).map(|()| fd))
                 .map_err(|e| Error(e.to_string()))?;
             let shm = self.state.shm.clone().ok_or_else(missing)?;

@@ -107,7 +107,7 @@ pub struct Emulator {
     headless: bool,
     /// ウィンドウを表示するが、入力はウィンドウから読み取らない（[`Emulator::scripted_window`]）。
     scripted: bool,
-    /// GPU で合成してよいか（設定の `gpu.emulator`。`false` または環境変数 `NYAW_EMULATOR_CPU` が存在すれば CPU）。
+    /// GPU で合成してよいか（設定の `gpu.emulator`。`false` または環境変数 `EMULATOR_CPU`（接頭辞は [`os::env`]）が存在すれば CPU）。
     allow_gpu: bool,
     size: (u32, u32),
     /// 合成した画像（0RGB）。
@@ -307,7 +307,7 @@ impl Emulator {
                     // 指す位置は合成の中にリングで描くので、OS のカーソルは隠す。
                     w.set_cursor_visibility(false);
                     w.set_input_callback(Box::new(KeyLatch(self.x_tapped.clone())));
-                    if self.allow_gpu && std::env::var_os("NYAW_EMULATOR_CPU").is_none() {
+                    if self.allow_gpu && os::env("EMULATOR_CPU").is_none() {
                         match Gpu::new(&w, self.size) {
                             Ok(gpu) => {
                                 logger::info!("emulator compositing on GPU");
