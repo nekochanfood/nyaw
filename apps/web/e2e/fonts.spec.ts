@@ -11,9 +11,9 @@ const loadedFamilies = (page: import("@playwright/test").Page) =>
   );
 
 for (const [path, family] of [
-  ["/en", "helvetica-lt-pro"],
+  ["/en", "din-2014-rounded-variable"],
   ["/en/download", "droog"],
-  ["/ja", "hiragino-kaku-gothic-pron"],
+  ["/ja", "fot-udmarugo-large-pr6n"],
 ] as const) {
   test(`${path} で ${family} を読み込む`, async ({ page }) => {
     // ページ全体の load は待たず、キットの応答と対象の書体の読み込みをそれぞれ確かめる

@@ -579,6 +579,7 @@ html.lenis body {
   font-size: 1.625rem;
   line-height: 1.25;
   font-weight: 700;
+  font-variation-settings: "wght" 700;
   letter-spacing: -0.025em;
   text-wrap: balance;
   color: var(--neutral-text);
@@ -655,6 +656,7 @@ html.lenis body {
   font-size: 1.25rem;
   line-height: 1.35;
   font-weight: 700;
+  font-variation-settings: "wght" 700;
   letter-spacing: -0.02em;
   text-wrap: balance;
   color: var(--neutral-text);
@@ -670,6 +672,7 @@ html.lenis body {
   font-size: 1rem;
   line-height: 1.4;
   font-weight: 700;
+  font-variation-settings: "wght" 700;
   letter-spacing: -0.015em;
   text-wrap: balance;
   color: var(--neutral-text);
@@ -683,6 +686,7 @@ html.lenis body {
   font-size: 0.9375rem;
   line-height: 1.45;
   font-weight: 700;
+  font-variation-settings: "wght" 700;
   text-wrap: balance;
   color: var(--neutral-text);
 }
@@ -721,11 +725,13 @@ html.lenis body {
 }
 #nd-page .prose strong {
   font-weight: 700;
+  font-variation-settings: "wght" 700;
   color: var(--neutral-text);
 }
 #nd-page .prose :not(h1, h2, h3, h4, h5, h6) > a:not([class]) {
   color: var(--neutral-text);
   font-weight: 600;
+  font-variation-settings: "wght" 600;
   text-decoration-line: underline;
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.22em;
@@ -749,6 +755,7 @@ html.lenis body {
   color: var(--neutral-text);
   font-size: 0.86em;
   font-weight: 400;
+  font-variation-settings: "wght" 400;
 }
 #nd-page .prose pre {
   font-size: 0.8125rem;
@@ -808,6 +815,7 @@ html.lenis body {
   background-color: color-mix(in oklab, var(--accent) 18%, var(--frame));
   color: var(--neutral-text);
   font-weight: 700;
+  font-variation-settings: "wght" 700;
 }
 
 /*
@@ -987,11 +995,13 @@ html.lenis body {
 }
 .docs-step-body strong {
   font-weight: 700;
+  font-variation-settings: "wght" 700;
   color: var(--neutral-text);
 }
 .docs-step-body a {
   color: var(--neutral-text);
   font-weight: 600;
+  font-variation-settings: "wght" 600;
   text-decoration-line: underline;
   text-decoration-thickness: 1.5px;
   text-underline-offset: 0.22em;
