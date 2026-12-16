@@ -34,6 +34,7 @@ Rust 側では、テーブルごとに構造体（`config::OverlayTable` など�
 | `[vr]` | `emulator_gpu` | 真偽値 | `true` | novr のエミュレーターの合成に GPU を使うかどうか。`false` にすると CPU で合成する。画面からは変更しない。 |
 | `[input.hand]` | `pinch_mm` など | `subsystems::input::HandTuning`<br>`Setting::Hand` | 各既定値 | コントローラを持たない手の判定しきい値とレーザーの揺れ抑制。書いたキーだけが変わる。 |
 | `[desktop]` | `frame_rate` | 整数 (`1`〜`240` FPS)<br>`Setting::MirrorFrameRate` | `60` | 画面・ウィンドウミラーリングのキャプチャ上限フレームレート。 |
+| `[desktop]` | `monitor_capture` | `"wgc"` / `"dxgi"`<br>`Setting::MonitorCapture` | `"wgc"` | Windows のモニターの取り込み方式。変更時はモニターの配信だけを再開する。 |
 | `[overlay]` | `ui_scale` | 浮動小数点数 (`0.7`〜`1.5`)<br>`Setting::UiScale` | `1.0` | 全パネルの空間寸法の倍率（[アクセシビリティ設定](#アクセシビリティ設定)）。 |
 | `[overlay]` | `brightness` | 浮動小数点数 (`0.2`〜`1.0`)<br>`Setting::Brightness` | `1.0` | UI の明るさ（[アクセシビリティ設定](#アクセシビリティ設定)）。 |
 | `[overlay]` | `pointer_smoothing` | 浮動小数点数 (`0.0`〜`0.998`)<br>`Setting::PointerSmoothing` | `0.998` | コントローラレーザーの手振れ補正係数。 |

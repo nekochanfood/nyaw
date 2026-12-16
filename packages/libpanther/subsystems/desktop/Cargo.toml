@@ -8,6 +8,7 @@ license.workspace = true
 test-support = ["apps/test-support"]
 
 [dependencies]
+serde = { version = "1", features = ["derive"] }
 # 表示サーバーの画像をランタイムの GPU へ直接渡す型。
 pixels.workspace = true
 os.workspace = true

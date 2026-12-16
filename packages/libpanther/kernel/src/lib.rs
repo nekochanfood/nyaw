@@ -188,6 +188,8 @@ pub enum Setting {
     // `[desktop]`
     /// ミラーリングの取得の上限 FPS（`desktop.frame_rate`。1〜240 に収める）。配信中のミラーもこの FPS でかけ直す。
     MirrorFrameRate(u32),
+    /// Windows のモニターの取り込み方式。配信中のモニターにも反映する。
+    MonitorCapture(desktop::MonitorCapture),
     // `[overlay]`
     /// UI スケール: パネルの VR 上の大きさの倍率（`overlay.ui_scale`。範囲に収め、刻みに丸める）。開いているパネルもその場で変わる。
     UiScale(f32),
@@ -232,6 +234,7 @@ pub struct Settings {
     pub hand: subsystems::input::HandTuning,
     // `[desktop]`
     pub mirror_frame_rate: u32,
+    pub monitor_capture: desktop::MonitorCapture,
     // `[overlay]`
     /// UI スケール（パネルの大きさの倍率。等倍 = 1）。
     pub ui_scale: f32,
@@ -262,6 +265,7 @@ impl Default for Settings {
             auto_launch: None,
             hand: Default::default(),
             mirror_frame_rate: desktop::DEFAULT_FRAME_RATE,
+            monitor_capture: desktop::MonitorCapture::default(),
             ui_scale: 1.0,
             pointer_smoothing: Default::default(),
             pointer_release_deg: Default::default(),
@@ -615,6 +619,7 @@ impl<B: VrBackend> Kernel<B> {
             auto_launch: self.subsystems.backend.auto_launch(),
             hand: self.subsystems.hand,
             mirror_frame_rate: self.mirror_frame_rate(),
+            monitor_capture: self.config.desktop.monitor_capture,
             ui_scale: self.overlay.scale(),
             pointer_smoothing: self.overlay.pointer_smoothing(),
             pointer_release_deg: self.overlay.pointer_release(),
@@ -688,8 +693,18 @@ impl<B: VrBackend> Kernel<B> {
                 self.config.desktop.frame_rate = Some(f);
                 let f = self.mirror_frame_rate();
                 self.config.desktop.frame_rate = Some(f);
-                self.restart_desktops(f);
+                self.restart_desktops(None);
                 ("desktop", "frame_rate", config::value(f))
+            }
+            Setting::MonitorCapture(method) => {
+                if self.config.desktop.monitor_capture == method {
+                    return;
+                }
+                self.config.desktop.monitor_capture = method;
+                if desktop::capabilities().monitor_capture {
+                    self.restart_desktops(Some(desktop::SourceKind::Screen));
+                }
+                ("desktop", "monitor_capture", config::value(method))
             }
             Setting::UiScale(s) => {
                 let s = config::clamp_scale(s, UI_SCALE_MIN, UI_SCALE_MAX);
@@ -1942,11 +1957,14 @@ mod tests {
         let (mut k, _) = kernel();
         assert_eq!(k.config_path(), None);
         k.config_store = Some(config::Store::new(path.clone()));
+        assert_eq!(k.settings().monitor_capture, desktop::MonitorCapture::Wgc);
+        k.set(Setting::MonitorCapture(desktop::MonitorCapture::Dxgi));
         k.set(Setting::LodQuality(LodQuality::High));
         assert!(k.config_store().unwrap().flush());
         let saved = config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
         let _ = std::fs::remove_file(&path);
         assert_eq!(saved.kernel.lod_quality, LodQuality::High);
+        assert_eq!(saved.desktop.monitor_capture, desktop::MonitorCapture::Dxgi);
         assert_eq!(saved.app["design"]["theme"].as_str(), Some("light"));
     }
 

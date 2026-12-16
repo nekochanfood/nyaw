@@ -186,7 +186,7 @@ Press the minimise button (`−`) to put the panel away on the bar without stopp
   For windows inside the built-in compositor, grab any corner of the panel to resize both its size and resolution (not available when mirroring a monitor).
 </Env>
 
-### Frame rate settings
+### Mirroring settings
 
 Open **Settings → Display → Frame rate** to change the mirroring frame rate limit.
 
@@ -197,6 +197,10 @@ Open **Settings → Display → Frame rate** to change the mirroring frame rate 
   height={768}
   rect={[350, 544, 644, 66, 16]}
 />
+
+<Env os="windows">
+  In **Settings → Display → Monitor capture method**, choose WGC (default) or DXGI. The change applies immediately to all monitors you’re mirroring. Individual windows always use WGC. With WGC, Windows outlines a monitor being captured with a yellow border; with DXGI, no border appears.
+</Env>
 
 ## Forwarding to a game
 

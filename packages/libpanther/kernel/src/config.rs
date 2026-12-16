@@ -162,6 +162,8 @@ pub struct InputTable {
 pub struct DesktopTable {
     /// 取得の上限 FPS（1〜240）。省略で `desktop::DEFAULT_FRAME_RATE`。画面での切り替えはここへ書き戻される。
     pub frame_rate: Option<u32>,
+    /// Windows のモニターの取り込み方式。
+    pub monitor_capture: subsystems::desktop::MonitorCapture,
 }
 
 /// `[overlay]`: パネルの大きさ、レーザーとカーソル、空間の暗転。

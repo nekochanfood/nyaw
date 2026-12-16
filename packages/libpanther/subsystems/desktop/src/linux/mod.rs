@@ -35,6 +35,7 @@ use super::{
 };
 
 pub(super) const CAPABILITIES: Capabilities = Capabilities {
+    monitor_capture: false,
     hover: true,
     minimize: false,
     // 映すウィンドウは nyaw の中のコンポジタのものだけなので、閉じる・大きさを変えるを頼める。

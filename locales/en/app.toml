@@ -421,6 +421,7 @@ key_sound = "Key sounds"
 key_sound_volume = "Key sound volume"
 
 [settings.mirroring]
+monitor_capture = "Monitor capture method"
 frame_rate = "Frame rate"
 
 [settings.graphics]

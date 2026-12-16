@@ -421,6 +421,7 @@ key_sound = "打鍵音"
 key_sound_volume = "打鍵音の音量"
 
 [settings.mirroring]
+monitor_capture = "モニターのキャプチャー方式"
 frame_rate = "フレームレート"
 
 [settings.graphics]

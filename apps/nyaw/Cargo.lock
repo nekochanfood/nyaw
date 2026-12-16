@@ -1576,6 +1576,7 @@ dependencies = [
  "pollster 1.0.3",
  "reis",
  "rustix",
+ "serde",
  "wayland-client",
  "wayland-protocols",
  "wayland-protocols-misc",
