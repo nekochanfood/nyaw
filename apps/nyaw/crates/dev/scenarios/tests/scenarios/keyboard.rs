@@ -92,6 +92,7 @@ on_every_runtime!(
 fn xkb(language: &str, layout: &str, variant: &str) -> LanguageKeyboard {
     LanguageKeyboard {
         language: language.into(),
+        engine: None,
         form: KeyboardForm::Xkb {
             layout: layout.into(),
             variant: variant.into(),
@@ -161,6 +162,131 @@ fn a_keyboard_that_cannot_load_leaves_the_globe_key(cx: &mut gpui::TestAppContex
     assert_eq!(kit.panel(0).read(|view| view.text.clone()), "so");
 }
 
+/// 変換するキーボードでは、打った字がエンジンへ渡り、変換中の文字列を出し、候補欄で選んだものが入力欄に入る。候補欄は、
+/// 広げると続きの候補を読む。
+#[gpui::test]
+fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppContext) {
+    use kernel::subsystems::ime::{Command, Engine, Event, Ime, Segment, State, Update};
+    keyboard::shared().as_ref().unwrap();
+    let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
+    let (ime, commands, events) = Ime::fixed();
+    kit.kernel.set_ime(ime);
+    kit.app(|cx| {
+        let mozc = LanguageKeyboard {
+            engine: Some("mozc".into()),
+            ..xkb("ja", "us", "")
+        };
+        preferences::edit_keyboards(cx, |k| *k = k.clone().with([mozc]));
+    });
+    let engine = Engine {
+        id: "mozc".into(),
+        name: "Mozc".into(),
+        language: "ja".into(),
+    };
+    events.send(Event::Engines(vec![engine])).unwrap();
+    kit.click("keyboard-test-field").step().step();
+    kit.panel(1).step();
+    let begun = commands.try_iter().find_map(|c| match c {
+        Command::Begin { session, engine } => Some((session, engine)),
+        _ => None,
+    });
+    let (session, engine) = begun.unwrap();
+    assert_eq!(engine, "mozc");
+
+    kit.click("key-AC08").step();
+    assert!(matches!(commands.try_iter().last(), Some(Command::Key(k)) if k.keysym == 0x6b));
+    let state = |count: usize, more| State {
+        preedit: vec![Segment {
+            text: "かんじ".into(),
+            focused: true,
+        }],
+        candidates: (0..count).map(|i| format!("漢字{i}")).collect(),
+        selected: Some(0),
+        more,
+    };
+    let answer = |commit: &str, state| {
+        let commit = commit.into();
+        let update = Update {
+            session,
+            // これまでの依頼の結果をすべて返したことにする。
+            serial: Some(u64::MAX),
+            commit,
+            state,
+            ..Update::default()
+        };
+        events.send(Event::Update(update)).unwrap();
+    };
+    answer("", state(9, true));
+    kit.step().step();
+    assert_eq!(kit.panel(0).read(|view| view.text.clone()), "");
+    let key = kit.panel(1).try_bounds("key-AC08").unwrap();
+    let first = kit.try_bounds("candidate-0").unwrap();
+    assert!(first.bottom() < key.top(), "候補はキーの上に出す");
+
+    // 広げると、続きを 1 度だけ頼む。
+    kit.click("candidates-toggle").settle();
+    let asked: Vec<_> = commands.try_iter().collect();
+    assert_eq!(asked, [Command::More]);
+    answer("", state(60, false));
+    kit.step().settle();
+    let later = kit.try_bounds("candidate-30").unwrap();
+    assert!(later.top() > first.bottom());
+    kit.click("candidate-30").step();
+    let asked: Vec<_> = commands.try_iter().collect();
+    assert!(matches!(asked[..], [Command::Select { index: 30, .. }]));
+    answer("漢字30", State::default());
+    kit.step().step();
+    assert_eq!(kit.panel(0).read(|view| view.text.clone()), "漢字30");
+    // 候補が無くなれば、欄は閉じてキーを押せる。
+    kit.panel(1).settle();
+    assert!(kit.try_bounds("candidates-toggle").is_none());
+    kit.click("key-AC08").step();
+    assert!(matches!(commands.try_iter().last(), Some(Command::Key(_))));
+}
+
+/// 実際の変換エンジンで、キーを押してから入力欄に入るまでを通す。
+#[gpui::test]
+#[ignore = "needs the mozc engine (fcitx5-mozc on Linux)"]
+fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
+    use kernel::subsystems::ime::Ime;
+    keyboard::shared().as_ref().unwrap();
+    let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
+    kit.kernel.set_ime(Ime::start());
+    kit.app(|cx| {
+        let mozc = LanguageKeyboard {
+            engine: Some("mozc".into()),
+            ..xkb("ja", "us", "")
+        };
+        preferences::edit_keyboards(cx, |k| *k = k.clone().with([mozc]));
+    });
+    kit.click("keyboard-test-field").step().step();
+    // エンジンは別のスレッドとプロセスで動くので、実時間で待つ。
+    fn wait(kit: &mut testkit::VrKit<'_, KeyboardTest>, done: &str, candidates: bool) {
+        for _ in 0..500 {
+            kit.step();
+            let typed = kit.panel(0).read(|view| view.text.clone());
+            let shown = kit.panel(1).try_bounds("candidate-0").is_some();
+            if typed == done && shown == candidates {
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let typed = kit.panel(0).read(|view| view.text.clone());
+        panic!("expected {done:?}, got {typed:?}");
+    }
+    // nihongo
+    for key in ["AB06", "AD08", "AC06", "AD09", "AB06", "AC05", "AD09"] {
+        kit.panel(1).step().click(format!("key-{key}").leak());
+    }
+    wait(&mut kit, "", true);
+    kit.panel(1).click("key-SPCE").step();
+    kit.click("key-RTRN");
+    wait(&mut kit, "日本語", false);
+    // 変換していないときの Enter は、改行になる。
+    kit.panel(1).click("key-RTRN");
+    wait(&mut kit, "日本語\n", false);
+}
+
 /// 設定の一覧で、言語を検索して選び、その言語のキーボードを足す。足したものは「…」のメニューで並べ替えて外せる。
 #[gpui::test]
 fn settings_adds_moves_and_removes_keyboards(cx: &mut gpui::TestAppContext) {
@@ -186,8 +312,8 @@ fn settings_adds_moves_and_removes_keyboards(cx: &mut gpui::TestAppContext) {
     }
     kit.panel(0).settle();
     kit.click("language-ja").settle();
-    let japanese = ui::keyboard::languages().iter().find(|l| l.code == "ja");
-    let mut forms = japanese.unwrap().keyboards.iter();
+    let forms = kit.app(|cx| ui::keyboard::language_keyboards("ja", cx));
+    let mut forms = forms.iter();
     let i = forms.position(|k| *k == xkb("ja", "jp", "")).unwrap();
     kit.click(format!("keyboard-form-{i}").leak()).settle();
     assert_eq!(list(&mut kit), [xkb("en", "us", ""), xkb("ja", "jp", "")]);

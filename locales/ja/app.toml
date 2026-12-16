@@ -161,6 +161,8 @@ loading = "キーボードを読み込み中…"
 unmatched = "キーボード配列を自動判別できませんでした。一覧から配列を手動で選択します。"
 toggle_hint = "Shift は次の1文字に適用され、2回押すと Caps Lock（固定）になります。その他の修飾キーは有効にして組み合わせます。"
 os_button = "OS キーボード"
+candidates_more = "候補を広げる"
+candidates_less = "候補を閉じる"
 
 [plugins]
 pin = "ダッシュボードのバーに固定"

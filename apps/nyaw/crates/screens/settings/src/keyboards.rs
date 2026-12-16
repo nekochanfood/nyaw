@@ -9,7 +9,10 @@ use gpui::{
     rgba, uniform_list,
 };
 use preferences::LanguageKeyboard;
-use ui::keyboard::{LanguageEntry, edit_keyboards, form_name, language_name, languages};
+use ui::keyboard::{
+    LanguageEntry, edit_keyboards, field_text, form_name, language_keyboards, language_name,
+    languages,
+};
 
 use crate::{Page, Settings};
 
@@ -171,7 +174,7 @@ fn row(
                         .truncate()
                         .text_size(px(font_size::SM))
                         .text_color(rgba(theme.neutral_text_low))
-                        .child(form_name(keyboard)),
+                        .child(form_name(keyboard, cx)),
                 ),
         )
         .children(menu)
@@ -213,16 +216,14 @@ pub(crate) fn languages_page(s: &Settings, theme: &Theme, cx: &mut Context<Setti
 
 /// 選んだ言語のキーボードを選ぶ画面。選ぶと一覧に足して、一覧の画面へ戻る。足してあるものは選べない。
 pub(crate) fn forms_page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
-    let language = languages().iter().find(|l| l.code == s.adding.language);
     let added = ui::keyboard::keyboards(cx);
-    let rows: Vec<_> = language
-        .iter()
-        .flat_map(|l| &l.keyboards)
+    let rows: Vec<_> = language_keyboards(&s.adding.language, cx)
+        .into_iter()
         .enumerate()
         .map(|(i, keyboard)| {
-            let taken = added.list().contains(keyboard);
+            let taken = added.list().contains(&keyboard);
             let id = format!("keyboard-form-{i}");
-            let row = components::select_option(theme, id, form_name(keyboard), taken)
+            let row = components::select_option(theme, id, form_name(&keyboard, cx), taken)
                 .rounded(px(0.0))
                 .px(px(spacing::LG));
             row.when(!taken, |row| {
@@ -240,7 +241,11 @@ pub(crate) fn forms_page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>
 /// 言語の検索欄。
 fn search(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> impl IntoElement + use<> {
     let focus = s.adding.focus.get_or_init(|| cx.focus_handle()).clone();
-    let empty = s.adding.query.is_empty();
+    let text = field_text(
+        &s.adding.query,
+        i18n::t(cx, "settings.keyboards.search"),
+        Some(&focus),
+    );
     div()
         .id("keyboard-search")
         .debug_selector(|| "keyboard-search".into())
@@ -273,17 +278,7 @@ fn search(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> impl IntoE
             cx.notify();
         }))
         .child(design::icon(&design::icons::MAGNIFYING_GLASS).size(px(font_size::LG)))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .when(empty, |d| d.text_color(rgba(theme.neutral_text_low)))
-                .child(match empty {
-                    true => i18n::t(cx, "settings.keyboards.search"),
-                    false => s.adding.query.clone().into(),
-                }),
-        )
+        .child(text)
 }
 
 /// 数百行の一覧のカード。見える行だけを組み、カードの中でスクロールする。

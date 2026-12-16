@@ -560,18 +560,11 @@ impl Screen {
                 ui::notify(this.panel, cx);
             }))
             .child(design::icon(&icons::MAGNIFYING_GLASS).size(px(font_size::LG)))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .when(empty, |d| d.text_color(rgba(theme.neutral_text_low)))
-                    .child(if empty {
-                        i18n::t(cx, "dashboard.search_apps")
-                    } else {
-                        self.query.clone().into()
-                    }),
-            )
+            .child(ui::keyboard::field_text(
+                &self.query,
+                i18n::t(cx, "dashboard.search_apps"),
+                Some(&self.search),
+            ))
             .when(!empty, |d| {
                 d.child(
                     components::icon_button(

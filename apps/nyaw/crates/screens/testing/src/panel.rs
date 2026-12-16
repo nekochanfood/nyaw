@@ -548,13 +548,11 @@ impl Render for Testing {
                 }
                 cx.notify();
             }))
-            .child(if self.text.is_empty() {
-                div()
-                    .text_color(rgba(theme.neutral_text_low))
-                    .child(i18n::t(cx, "testing.type_hint"))
-            } else {
-                div().child(self.text.clone())
-            });
+            .child(ui::keyboard::field_text(
+                &self.text,
+                i18n::t(cx, "testing.type_hint"),
+                self.focus.as_ref(),
+            ));
 
         let scrolled = format!("{:.1}", self.scrolled);
         let rows: Vec<SharedString> = (0..LIST_ROWS)

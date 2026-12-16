@@ -109,6 +109,10 @@ impl Shell for Nyaw {
         true
     }
 
+    fn ime_event(&self, event: kernel::subsystems::ime::Event, cx: &mut App) {
+        keyboard::ime::event(event, cx);
+    }
+
     fn style(&self) -> Style {
         style()
     }

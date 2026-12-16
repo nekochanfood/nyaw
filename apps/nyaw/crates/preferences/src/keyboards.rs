@@ -7,11 +7,14 @@ use serde::{Deserialize, Serialize};
 
 use crate::{State, Write};
 
-/// 一覧の 1 項目。言語とキーボードの種類の組。
+/// 一覧の 1 項目。言語とキーボードの種類、変換エンジンの組。
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct LanguageKeyboard {
     /// 言語のコード（`ja`、`en`、`zh-Hans`）。
     pub language: String,
+    /// 文字を変換するエンジンの ID（`subsystems::ime::Engine::id`。OS ごとに異なる）。変換しないキーボードでは `None`。
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engine: Option<String>,
     #[serde(flatten)]
     pub form: KeyboardForm,
 }

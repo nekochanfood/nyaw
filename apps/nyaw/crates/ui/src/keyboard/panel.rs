@@ -1,14 +1,15 @@
 //! 召喚したキーボードのパネル（地にキーと閉じるボタンを載せる）と、その大きさ・置き方。設定の見本（[`preview`]）も
 //! 同じ地に描く。
-use super::{InputRouting, KeyboardMode, KeyboardView, keyboard_kind, view::KEY_UNIT};
-use gpui::{App, AppContext, Context, Window, prelude::*};
+use super::{InputRouting, KeyboardMode, KeyboardView, ime, keyboard_kind, view::KEY_UNIT};
+use design::components::{self, Variant};
+use gpui::{App, AppContext, Context, ScrollHandle, Window, div, point, prelude::*, px, rgba};
 use kernel::{PanelCommand, PanelId, Vec2, subsystems::keyboard::KeyboardType};
 
 /// F キーの段の右端（F12 の右端。1u）。ここからメインのキーの右端まで（1u と右端を伸ばした分）に閉じるボタンを置く。
 const FUNCTION_ROW_END_U: f32 = 14.;
 
 /// 閉じるボタン。F12 の右、右端の列（1u と右端を伸ばした分 `stretch`）に、キーと同じ形で置く。キー 1u は `unit`（px）、
-/// `inset` はキーの並びの左上の親の中での位置（px）。押す・ホバーの振る舞いと `id` は呼び出し側が付ける
+/// `(left, top)` はキーの並びの左上の、親の中での位置（px）。押す・ホバーの振る舞いと `id` は呼び出し側が付ける
 /// （ui の AGENT.md の「閉じるボタン」「色」）。
 fn close_key(
     theme: &design::Theme,
@@ -17,7 +18,7 @@ fn close_key(
     gap: f32,
     radius: f32,
     unit: f32,
-    inset: f32,
+    (left, top): (f32, f32),
 ) -> design::components::ShapedButton {
     let (width, height) = ((1. + stretch) * unit - gap, unit - gap);
     let k = unit / KEY_UNIT;
@@ -37,8 +38,8 @@ fn close_key(
             .size(gpui::px(design::font_size::LG * k)),
     )
     .absolute()
-    .left(gpui::px(inset + FUNCTION_ROW_END_U * unit + gap / 2.))
-    .top(gpui::px(inset + gap / 2.))
+    .left(gpui::px(left + FUNCTION_ROW_END_U * unit + gap / 2.))
+    .top(gpui::px(top + gap / 2.))
     .w(gpui::px(width))
     .h(gpui::px(height))
 }
@@ -48,12 +49,32 @@ const PADDING: f32 = design::spacing::LG;
 /// パネルの縁からキーの並びまで（px）。パネルの影の余白と地の内側の余白。
 pub(super) const INSET: f32 = design::components::PANEL_MARGIN + PADDING;
 
-/// 種類（`kind`）で幅 `width`（1u。右端を伸ばせば `kind.width()` より広い）のキーがちょうど収まるパネル解像度。
-pub(super) fn panel_resolution(kind: KeyboardType, width: f32) -> (u32, u32) {
+/// 候補欄（キーの並びの上の 1 行）の高さと、キーの並びとの間隔（px）。
+const CANDIDATES: f32 = components::BUTTON_HEIGHT;
+const CANDIDATES_GAP: f32 = design::spacing::SM;
+
+/// 相手 `mode` のキーボードが、キーの並びの上に候補欄のために取る高さ（px）。候補のあるときだけ取ると、打つたびにキーが動く。
+/// そのため、変換するキーボードが一覧にある間は常に取る。変換するものが無ければ取らない。
+pub(super) fn candidate_space(mode: KeyboardMode, cx: &mut App) -> f32 {
+    let converts = mode == KeyboardMode::Transient
+        && super::keyboards(cx)
+            .list()
+            .iter()
+            .any(|k| k.engine.is_some());
+    if converts {
+        CANDIDATES + CANDIDATES_GAP
+    } else {
+        0.
+    }
+}
+
+/// 種類（`kind`）で幅 `width`（1u。右端を伸ばせば `kind.width()` より広い）のキーと、その上の高さ `above`（px。
+/// [`candidate_space`]）がちょうど収まるパネル解像度。
+pub(super) fn panel_resolution(kind: KeyboardType, width: f32, above: f32) -> (u32, u32) {
     let inset = 2. * INSET;
     (
         (width * KEY_UNIT + inset).ceil() as u32,
-        (kind.height() * KEY_UNIT + inset).ceil() as u32,
+        (kind.height() * KEY_UNIT + above + inset).ceil() as u32,
     )
 }
 
@@ -72,8 +93,8 @@ pub(super) const SIZE_SCALE: f32 = 3.75;
 /// 幅によらず統一する。
 /// 等倍は、既定で最も幅広いフルサイズで、ホームポジションに向けた手首を外側へ [`WRIST_TILT`] 傾けると遠い方のキー端に届く
 /// サイズの [`SIZE_SCALE`] 倍。
-pub(super) fn panel_size(kind: KeyboardType, width: f32, scale: f32) -> Vec2 {
-    let (w, h) = panel_resolution(kind, width);
+pub(super) fn panel_size(kind: KeyboardType, width: f32, above: f32, scale: f32) -> Vec2 {
+    let (w, h) = panel_resolution(kind, width, above);
     let full = KeyboardType::Full.width();
     let far = HOME_U.max(full - HOME_U) * KEY_UNIT;
     Vec2::new(w as f32, h as f32) * (scale * SIZE_SCALE * HAND_DISTANCE * WRIST_TILT.tan() / far)
@@ -99,7 +120,24 @@ pub(super) struct KeyboardPanel {
     kind: KeyboardType,
     width: f32,
     scale: f32,
+    mode: KeyboardMode,
+    /// 候補欄のために取っている高さ（[`candidate_space`]）。
+    above: f32,
     pub(super) keyboard: gpui::Entity<KeyboardView>,
+    candidates: Candidates,
+}
+
+/// 候補欄の表示の状態。
+#[derive(Default)]
+struct Candidates {
+    /// 候補をキーの並びの上まで広げて出している。
+    expanded: bool,
+    row: ScrollHandle,
+    grid: ScrollHandle,
+    /// 最後に描いた候補と、選んでいた位置。変わったときにスクロールの位置を合わせる。
+    seen: (Vec<String>, Option<usize>),
+    /// 続きを頼んだときの候補の数。同じ続きを何度も頼まない。
+    asked: usize,
 }
 
 impl KeyboardPanel {
@@ -114,6 +152,9 @@ impl KeyboardPanel {
         cx: &mut App,
     ) -> Self {
         Self {
+            mode,
+            above: candidate_space(mode, cx),
+            candidates: Candidates::default(),
             panel,
             kind,
             width,
@@ -154,15 +195,16 @@ impl Render for KeyboardPanel {
         // なら、手で変えた大きさ（高さ）を残す。ホームポジションは空間で動かさない（打っている手の下からキーが逃げない）。
         let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
         let width = self.keyboard.read(cx).width_for(kind, cx);
-        if (kind, width, scale) != (self.kind, self.width, self.scale) {
-            let standard = (kind, scale) != (self.kind, self.scale);
-            let to = panel_resolution(kind, width);
-            (self.kind, self.width, self.scale) = (kind, width, scale);
+        let above = candidate_space(self.mode, cx);
+        if (kind, width, scale, above) != (self.kind, self.width, self.scale, self.above) {
+            let standard = (kind, scale, above) != (self.kind, self.scale, self.above);
+            let to = panel_resolution(kind, width, above);
+            (self.kind, self.width, self.scale, self.above) = (kind, width, scale, above);
             let resize = PanelCommand::Resize(to.0, to.1);
             // 中心を基準に大きさが変わってずれたホームポジションを、元の所へ戻す。
             let anchor = PanelCommand::MoveGrabAnchorAcross(home_offset(to));
             if standard {
-                let height = PanelCommand::FitHeight(panel_size(kind, width, scale).y);
+                let height = PanelCommand::FitHeight(panel_size(kind, width, above, scale).y);
                 crate::commands(panel, [resize, height, anchor], cx);
             } else {
                 crate::commands(panel, [resize, anchor], cx);
@@ -176,7 +218,7 @@ impl Render for KeyboardPanel {
             key.gap,
             key.corner_radius,
             KEY_UNIT,
-            PADDING,
+            (PADDING, PADDING + self.above),
         )
         .tooltip(i18n::t(cx, "common.close"))
         // ホバーと押下で赤くし、X を赤の上で読める色にする（閉じる操作の印）。
@@ -192,9 +234,103 @@ impl Render for KeyboardPanel {
             .bg(gpui::rgba(theme.key_deck))
             .flex()
             .flex_col()
-            .gap(gpui::px(design::spacing::SM))
+            .gap(gpui::px(CANDIDATES_GAP))
             .p(gpui::px(PADDING));
-        card.child(self.keyboard.clone()).child(close)
+        let row = (self.above > 0.).then(|| div().flex_none().h(px(CANDIDATES)));
+        let candidates = row.is_some().then(|| self.candidates(&theme, cx));
+        card.children(row)
+            .child(self.keyboard.clone())
+            .child(close)
+            .children(candidates)
+    }
+}
+
+impl KeyboardPanel {
+    /// 候補欄。1 行に並べ、右端のボタンでキーの並びの上まで広げる。広げている間は、キーを押せない。
+    fn candidates(&mut self, theme: &design::Theme, cx: &mut Context<Self>) -> gpui::Div {
+        let state = ime::state(cx).cloned().unwrap_or_default();
+        let bar = &mut self.candidates;
+        let seen = (&bar.seen.0, bar.seen.1);
+        if seen != (&state.candidates, state.selected) {
+            // 続きを読み足したのではなく、候補が入れ替わった。
+            if !state.candidates.starts_with(&bar.seen.0) {
+                bar.row.set_offset(point(px(0.), px(0.)));
+                bar.grid.set_offset(point(px(0.), px(0.)));
+                bar.asked = 0;
+            }
+            if let Some(i) = state.selected {
+                bar.row.scroll_to_item(i);
+            }
+            bar.seen = (state.candidates.clone(), state.selected);
+        }
+        bar.expanded &= !state.candidates.is_empty();
+        let expanded = bar.expanded;
+        if expanded && state.more && bar.asked < state.candidates.len() {
+            // 下の端から 1 画面の内側まで来たら、続きを読む。
+            let below = bar.grid.max_offset().y + bar.grid.offset().y;
+            if below < bar.grid.bounds().size.height.max(px(1.)) {
+                bar.asked = state.candidates.len();
+                ime::more(cx);
+            }
+        }
+        let items = state.candidates.iter().enumerate().map(|(i, text)| {
+            let id = format!("candidate-{i}");
+            // 選んでいる候補は、キーと同じ色で地から浮かせる。
+            let variant = match state.selected == Some(i) {
+                true => Variant::Key,
+                false => Variant::Ghost,
+            };
+            components::content_button(theme, id, variant)
+                .flex_none()
+                .max_w_full()
+                .min_w(px(components::BUTTON_HEIGHT))
+                .child(div().min_w_0().truncate().child(text.clone()))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    this.candidates.expanded = false;
+                    ime::select(i, cx);
+                    cx.notify();
+                }))
+        });
+        let list = div().id("keyboard-candidates").flex().flex_1().min_w_0();
+        let list = if expanded {
+            list.h_full()
+                .flex_wrap()
+                .content_start()
+                .overflow_y_scroll()
+                .track_scroll(&self.candidates.grid)
+        } else {
+            list.overflow_x_scroll().track_scroll(&self.candidates.row)
+        };
+        let (glyph, label) = match expanded {
+            true => (&design::icons::CARET_UP, "keyboard.candidates_less"),
+            false => (&design::icons::CARET_DOWN, "keyboard.candidates_more"),
+        };
+        let toggle = components::icon_button(
+            theme,
+            "candidates-toggle",
+            glyph,
+            i18n::t(cx, label),
+            Variant::Ghost,
+        )
+        .flex_none()
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.candidates.expanded ^= true;
+            cx.notify();
+        }));
+        let filled = !state.candidates.is_empty();
+        div()
+            .absolute()
+            .top(px(PADDING))
+            .left(px(PADDING))
+            .right(px(PADDING))
+            .flex()
+            .gap(px(design::spacing::SM))
+            .map(|d| match expanded {
+                true => d.bottom(px(PADDING)).bg(rgba(theme.key_deck)).occlude(),
+                false => d.h(px(CANDIDATES)),
+            })
+            .child(list.children(items))
+            .children(filled.then_some(toggle))
     }
 }
 
@@ -228,7 +364,7 @@ pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement 
                 appearance.gap * k,
                 appearance.corner_radius * k,
                 unit,
-                0.,
+                (0., 0.),
             )
             .inert();
             let card = design::components::card(&theme)

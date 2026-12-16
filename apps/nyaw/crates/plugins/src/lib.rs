@@ -2012,7 +2012,7 @@ impl tree::Handler for Inert {
     fn focus(&self, _: &str) -> Option<gpui::FocusHandle> {
         None
     }
-    fn edit(&self, _: &gpui::FocusHandle, _: &mut gpui::Window, _: &mut App) {}
+    fn edit(&self, _: &gpui::FocusHandle, _: bool, _: &mut gpui::Window, _: &mut App) {}
 }
 
 /// プラグイン `key` の VM で `call` を呼び、戻り値を `parse` で描画木にする（[`render`] と [`face`]）。`dir` があれば、

@@ -1,8 +1,5 @@
 //! キーボードは対象パネルにのみ入力を送信する。GPUI / OS への転送は対象パネルが登録する。
-use gpui::{
-    App, AppContext, FocusHandle, KeyDownEvent, KeyUpEvent, Keystroke, Modifiers, PlatformInput,
-    Window,
-};
+use gpui::{App, FocusHandle, Keystroke, Modifiers, Window};
 use kernel::{
     PanelCommand, PanelId,
     subsystems::{
@@ -13,15 +10,22 @@ use kernel::{
 use std::{collections::HashMap, rc::Rc};
 
 mod catalog;
+pub(crate) mod ime;
 mod keycap;
 mod legend;
 mod panel;
 mod sound;
 mod swap;
 mod view;
-pub use catalog::{LanguageEntry, edit_keyboards, form_name, keyboards, language_name, languages};
+pub use catalog::{
+    LanguageEntry, edit_keyboards, form_name, keyboards, language_keyboards, language_name,
+    languages,
+};
+pub use ime::{FieldText, field_text};
 pub use panel::preview;
-use panel::{KeyboardPanel, grab_anchor, home_offset, panel_resolution, panel_size};
+use panel::{
+    KeyboardPanel, candidate_space, grab_anchor, home_offset, panel_resolution, panel_size,
+};
 pub use view::{KeyAppearance, KeyboardView, LayoutSource};
 
 /// グローバル設定のキーボード種類（設定がなければ既定値）。
@@ -88,38 +92,35 @@ pub fn unregister_input(panel: PanelId, cx: &mut App) {
     }
 }
 
-/// GPUI パネルの入力欄選択時の標準処理。入力先のフォーカスを保持してキーボードを起動する。
+/// GPUI パネルの入力欄選択時の標準処理。入力先のフォーカスを保持してキーボードを起動する。欄の文字は [`field_text`] で出す
+/// （変換中の文字列も出る）。
 pub fn focus_input(panel: PanelId, focus: &FocusHandle, window: &mut Window, cx: &mut App) {
+    focus_field(panel, focus, false, window, cx);
+}
+
+/// パスワードなど、伏せて出す入力欄の [`focus_input`]。打った字を変換エンジンに渡さない。
+pub fn focus_secret_input(panel: PanelId, focus: &FocusHandle, window: &mut Window, cx: &mut App) {
+    focus_field(panel, focus, true, window, cx);
+}
+
+fn focus_field(
+    panel: PanelId,
+    focus: &FocusHandle,
+    secret: bool,
+    window: &mut Window,
+    cx: &mut App,
+) {
     window.focus(focus, cx);
-    let (handle, focus) = (window.window_handle(), focus.clone());
-    register_input(
+    let field = ime::Field {
         panel,
-        move |input, cx| {
-            if input.stroke.composing {
-                return Ok(());
-            }
-            cx.update_window(handle, |_, window, cx| {
-                if window.focused(cx).as_ref() != Some(&focus) {
-                    return Err("Input field no longer has focus".into());
-                }
-                let key = gpui_key(&input.stroke);
-                window.dispatch_event(
-                    PlatformInput::KeyDown(KeyDownEvent {
-                        keystroke: key.clone(),
-                        is_held: false,
-                        prefer_character_input: !input.stroke.shortcut(),
-                    }),
-                    cx,
-                );
-                window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke: key }), cx);
-                window.refresh();
-                Ok(())
-            })
-            .map_err(|e| e.to_string())?
-        },
-        cx,
-    );
+        window: window.window_handle(),
+        focus: focus.clone(),
+        secret,
+    };
+    let receiver = field.clone();
+    register_input(panel, move |input, cx| ime::press(&receiver, input, cx), cx);
     show_keyboard(panel, KeyboardMode::Transient, cx);
+    ime::focus(field, cx);
 }
 
 /// OS 操作パネル（`panel`）の仮想キーボードをトグルする（表示時に `true`）。
@@ -209,6 +210,7 @@ fn redraw_nav_bar(target: PanelId, cx: &mut App) {
 }
 
 pub fn dismiss_keyboard(cx: &mut App) {
+    ime::finish(cx);
     let session = cx.default_global::<InputRouting>().active.take();
     if let Some(session) = session {
         redraw_nav_bar(session.target, cx);
@@ -243,9 +245,10 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
     // 幅は配列を読み込むまで分からない（6 角形の Enter なら右端を伸ばす）ので、標準の幅で出し、読み込めたら合わせる。
     let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
     let width = kind.width();
+    let above = candidate_space(mode, cx);
     let (resolution, size) = (
-        panel_resolution(kind, width),
-        panel_size(kind, width, scale),
+        panel_resolution(kind, width, above),
+        panel_size(kind, width, above, scale),
     );
     let spec = crate::PanelSpec::spawn(target, move |panel, _, cx| {
         let current = cx.default_global::<InputRouting>().active.as_mut();
@@ -349,6 +352,7 @@ pub fn panel_closed(panel: PanelId, cx: &mut App) {
     routing.receivers.remove(&panel);
     if let Some(session) = routing.active.filter(|s| s.panel == Some(panel)) {
         routing.active = None;
+        ime::finish(cx);
         redraw_nav_bar(session.target, cx);
     } else if routing.active.is_some_and(|s| s.target == panel) {
         dismiss_keyboard(cx);
@@ -678,7 +682,7 @@ mod tests {
             // 種類を選んでいなければテンキーレス。
             assert_eq!(
                 spec.resolution(),
-                panel_resolution(KeyboardType::Tenkeyless, 18.5)
+                panel_resolution(KeyboardType::Tenkeyless, 18.5, 0.)
             );
             opened = Some((spec.base_size(), spec.resolution()));
             crate::PanelRoot::new(spec.build(1, window, cx))
@@ -719,11 +723,11 @@ mod tests {
             cx.run_until_parked();
             let width = kind.width();
             let (to, size) = (
-                panel_resolution(kind, width),
-                panel_size(kind, width, scale),
+                panel_resolution(kind, width, 0.),
+                panel_size(kind, width, 0., scale),
             );
             assert!(
-                size.abs_diff_eq(panel_size(kind, width, 1.) * scale, 1e-6),
+                size.abs_diff_eq(panel_size(kind, width, 0., 1.) * scale, 1e-6),
                 "{size}"
             );
             let commands = cx.update(|_, cx| {
@@ -762,7 +766,7 @@ mod tests {
     ) -> (&'a mut gpui::VisualTestContext, (u32, u32)) {
         let db = kernel::subsystems::keyboard::Database::bundled().unwrap();
         let keyboard = db.keyboard(&Layout::new(layout, "")).unwrap();
-        let resolution = panel_resolution(kind, keyboard.width(kind, stretch));
+        let resolution = panel_resolution(kind, keyboard.width(kind, stretch), 0.);
         let (_, cx) = cx.add_window_view(|window, cx| {
             let current = &mut cx.default_global::<preferences::State>().current;
             (current.keyboard, current.enter_stretch) = (kind, stretch);
@@ -986,7 +990,7 @@ mod tests {
             });
             cx.run_until_parked();
             let commands = take(cx);
-            let to = panel_resolution(KeyboardType::Full, wide);
+            let to = panel_resolution(KeyboardType::Full, wide, 0.);
             if layout == "jp" {
                 // 幅だけが変わったので、標準の高さへは戻さない（手で変えた大きさを残す）。
                 assert_eq!(
@@ -1006,7 +1010,7 @@ mod tests {
                     kernel::vr::Vec3::new(0.3, 1.1, -0.7),
                     kernel::vr::Quat::from_rotation_y(0.4),
                 );
-                let size = panel_size(KeyboardType::Full, 23., 1.) * 1.3;
+                let size = panel_size(KeyboardType::Full, 23., 0., 1.) * 1.3;
                 let id = kernel.add_panel("keyboard", pose, size, from).unwrap();
                 kernel.apply(
                     id,
@@ -1056,7 +1060,7 @@ mod tests {
             .into_iter()
             .map(|k| k.name)
             .collect();
-        let resolution = panel_resolution(KeyboardType::Tenkeyless, 18.5);
+        let resolution = panel_resolution(KeyboardType::Tenkeyless, 18.5, 0.);
         let (_, cx) = cx.add_window_view(|window, cx| {
             show_keyboard(0, KeyboardMode::Persistent, cx);
             let spec = cx

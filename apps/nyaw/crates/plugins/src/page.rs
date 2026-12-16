@@ -75,8 +75,12 @@ impl tree::Handler for Invoke {
         self.3.borrow().get(id).cloned()
     }
 
-    fn edit(&self, focus: &FocusHandle, window: &mut Window, cx: &mut App) {
-        ui::keyboard::focus_input(self.2, focus, window, cx);
+    fn edit(&self, focus: &FocusHandle, secret: bool, window: &mut Window, cx: &mut App) {
+        let open = match secret {
+            true => ui::keyboard::focus_secret_input,
+            false => ui::keyboard::focus_input,
+        };
+        open(self.2, focus, window, cx);
     }
 }
 

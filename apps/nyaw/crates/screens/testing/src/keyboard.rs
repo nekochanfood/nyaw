@@ -70,11 +70,14 @@ impl Render for KeyboardTest {
                 }
                 cx.notify();
             }))
-            .child(if self.text.is_empty() {
-                i18n::t(cx, "testing.keyboard.type_hint")
-            } else {
-                self.text.clone().into()
-            });
+            .child(
+                ui::keyboard::field_text(
+                    &self.text,
+                    i18n::t(cx, "testing.keyboard.type_hint"),
+                    Some(&self.focus),
+                )
+                .wrap(),
+            );
         components::card_panel(&theme)
             .flex()
             .flex_col()

@@ -161,6 +161,8 @@ loading = "Loading keyboard…"
 unmatched = "Couldn't detect the keyboard layout. Choose one from the list."
 toggle_hint = "Shift applies to the next character; press it twice for Caps Lock. Turn on other modifier keys to combine them."
 os_button = "OS keyboard"
+candidates_more = "Show more candidates"
+candidates_less = "Show fewer candidates"
 
 [plugins]
 pin = "Pin to the dashboard bar"

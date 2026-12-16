@@ -346,10 +346,10 @@ fn icon_names_are_sorted_and_unique() {
 /// 伏せた入力欄は、値の文字数だけの `•` を出し、値そのものは出さない。
 #[test]
 fn secret_inputs_show_dots() {
-    assert_eq!(shown_text("pw", None, true), "••");
-    assert_eq!(shown_text("パス", None, true), "••");
-    assert_eq!(shown_text("pw", None, false), "pw");
-    assert_eq!(shown_text("", Some("Password".into()), true), "Password");
+    assert_eq!(shown_text("pw", true), "••");
+    assert_eq!(shown_text("パス", true), "••");
+    assert_eq!(shown_text("pw", false), "pw");
+    assert_eq!(shown_text("", true), "");
 }
 
 /// 広げた画像は、縦横比の違う画像でも箱と同じ大きさで描く。画像の縦横比のまま箱より高く描くと、はみ出した下の角が
