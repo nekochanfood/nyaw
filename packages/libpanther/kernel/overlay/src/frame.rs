@@ -166,7 +166,7 @@ impl Overlay {
         } else {
             p.surface.try_present(
                 vr,
-                p.opacity * p.awake * (1.0 - p.stand_in) * p.portal_alpha,
+                p.opacity * p.awake * (1.0 - p.stand_in) * p.view.map_or(1.0, |v| v.opacity),
                 // 暗転（子が開いている間など）と UI の明るさを重ねる。どちらも色を黒へ寄せるだけで、透明度は変えない。
                 1.0 - (1.0 - p.dim) * p.shade,
                 upload,
@@ -356,8 +356,8 @@ impl Overlay {
                 Self::present(vr, p, false);
             }
         }
-        // バーはポータルの進み具合（`portal_bar`）に従うので、先に進める（後だと 1 フレーム遅れ、始まりの 1 フレームだけバーが現れる）。
-        self.step_portals(vr, now);
+        // バーは持ち主の見せ方（`View::bar`）に従うので、先に決めさせる（後だと 1 フレーム遅れる）。
+        self.each_gesture(|g, overlay| g.view(overlay, vr, now));
         self.place_nav_bars(vr, now);
         self.place_layers(vr, &dragged);
         self.place_pointers(vr);
@@ -366,23 +366,22 @@ impl Overlay {
         self.each_gesture(|g, overlay| g.place(overlay, vr, now));
         self.follow_roots();
         for &id in &self.present {
-            // ポータルの対象でないもののうち、ナビゲーションバーとポップオーバーは、持ち主の見た目の動きに合わせる。
-            // 消える側は持ち主が元いた姿勢から、現れる側は実際の姿勢から、同じだけずらす（先に新しい所へ移らない）。
+            // 見せ方（View）が決まっていないもののうち、ナビゲーションバーとポップオーバーは、持ち主の見せ方に合わせて
+            // 同じだけずらす。
             let q = &self.panels[id];
             let owner = q
                 .nav_bar_of
                 .or(q.parent.filter(Parent::popover).map(|p| p.panel));
-            let inherited = owner
-                .and_then(|o| self.panels[o].portal_view)
-                .map(|(from, shift)| {
-                    let pose = from
-                        .filter(|_| q.nav_bar_of.is_none())
-                        .map(|f| f * q.offset);
-                    (pose, shift)
-                });
+            let inherited = owner.and_then(|o| self.panels[o].view).map(|view| {
+                let pose = view
+                    .pose
+                    .filter(|_| q.nav_bar_of.is_none())
+                    .map(|f| f * q.offset);
+                (pose, view.shift)
+            });
             let p = &mut self.panels[id];
-            match p.portal_view.or(inherited) {
-                // ポータル中は、ランタイムの追従に任せず見せる姿勢を置く。
+            match p.view.map(|v| (v.pose, v.shift)).or(inherited) {
+                // 見せ方を変えている間は、ランタイムの追従に任せず、見せる姿勢に置く。
                 Some((pose, shift)) => {
                     let mut pose = pose.unwrap_or(p.pose);
                     pose.position += shift;

@@ -95,6 +95,7 @@ impl Shell for Nyaw {
         let state = cx.default_global::<FrameGesture>();
         frame.set_enabled(state.on);
         (state.area, state.center) = (frame.framing(), frame.center());
+        gestures.get::<gestures::HandPortal>();
         let hints = gestures.get::<gestures::DockMagnet>().hints();
         let before = &mut cx.default_global::<DockHints>().0;
         if before != hints {
@@ -217,8 +218,6 @@ pub fn style() -> Style {
         fade: Motion::Fade.curve(),
         // どちらも少し行き過ぎてから収まる
         dock: Motion::Pop.curve(),
-        portal_out: Motion::PortalOut.curve(),
-        portal_in: Motion::PortalIn.curve(),
         // 子に注目させつつ、親も読める程度に抑える
         dim: 0.45,
         stand_in: 0.6,

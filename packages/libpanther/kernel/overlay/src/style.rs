@@ -20,9 +20,6 @@ pub struct Style {
     pub fade: Curve,
     /// ドックへの着脱。
     pub dock: Curve,
-    /// ポータルで消える側と現れる側。
-    pub portal_out: Curve,
-    pub portal_in: Curve,
     /// 子が開いている間の親の暗さ（黒との混合率）。
     pub dim: f32,
     /// 角を掴んで大きさを変えている間、中身の代わりに出す黒い板の不透明度。
@@ -41,8 +38,6 @@ impl Default for Style {
             morph: curve,
             fade: curve,
             dock: curve,
-            portal_out: curve,
-            portal_in: curve,
             dim: 0.5,
             stand_in: 0.5,
         }

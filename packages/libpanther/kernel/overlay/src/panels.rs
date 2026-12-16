@@ -11,9 +11,6 @@ const HAND_GAP: f32 = 0.03;
 /// パネル同士の大きさの比は変わらず、手の中で変えた大きさは外へ出ても比率のまま残る。
 // ponytail: 目分量（ダッシュボードの画面（幅 1.024m）が手の中で約 0.41m になる）。大きすぎる・小さすぎればこの値で調整。
 pub(crate) const HAND_SCALE: f32 = 0.4;
-/// ポータルで消える・現れるときに下へずれる大きさ（パネルの高さに対する割合）。
-// ponytail: 目分量。
-const PORTAL_SLIDE: f32 = 0.15;
 /// ハンドアタッチパネルをコントローラ面から手前（天面側）へ起こす角度。手首を完全に起こさなくても表面が見える。
 const HAND_TILT: f32 = std::f32::consts::FRAC_PI_4;
 
@@ -68,9 +65,7 @@ impl Overlay {
             nav_bar_size: size,
             space: 1.0,
             zoom: 1.0,
-            portal_view: None,
-            portal_alpha: 1.0,
-            portal_bar: 1.0,
+            view: None,
             pinned: None,
             awake: 1.0,
             wake: Transition::rest(1.0),
@@ -195,17 +190,7 @@ impl Overlay {
                 }
             }
         }
-        let kids: Vec<PanelId> = self
-            .present
-            .iter()
-            .copied()
-            .filter(|&c| {
-                self.panels[c]
-                    .parent
-                    .is_some_and(|q| q.panel == id && !q.popover())
-            })
-            .collect();
-        for c in kids {
+        for c in self.children(id) {
             self.set_space(vr, c, space, motion);
         }
     }
@@ -244,95 +229,8 @@ impl Overlay {
         let reach = p.size.y / 2.0 - face_margin(p) + HAND_GAP;
         let offset = Pose::new(lay * Vec3::Y * reach, lay);
         self.follow_device(id, device, offset);
-        // 手へは、元の所で消えて手に現れる（ポータル）。他の手から持ち替えるときも同じ。
         if moved {
-            self.start_portal(id);
-        }
-    }
-
-    /// `id` とその子を、元の姿勢・大きさのまま下へ抜けながら消し（[`Style::portal_out`]）、新しい所（今の状態が示す
-    /// 姿勢・大きさ）に一瞬で移って下から現れさせる（[`Style::portal_in`]）。手とダッシュボードの切り替えに使う。
-    /// 状態は先に切り替えておく。大きさを移すために [`Self::set_space`] が始めた動きと位置の移動は、これが引き取る。
-    /// 見えていないパネルは、その場で切り替える。
-    pub(crate) fn start_portal(&mut self, id: PanelId) {
-        let p = &self.panels[id];
-        if p.animates() && p.surface.has_texture() && !p.hidden {
-            let from = p.portal_view.and_then(|v| v.0).unwrap_or(p.pose);
-            let (zoom, slide) = (p.zoom, p.displayed_size().y * PORTAL_SLIDE);
-            self.glides.remove(&id);
-            self.zooms.remove(&id);
-            self.portals.insert(
-                id,
-                Portal {
-                    from,
-                    zoom,
-                    slide,
-                    elapsed: 0.0,
-                    last: Instant::now(),
-                },
-            );
-        }
-        let kids: Vec<PanelId> = self
-            .present
-            .iter()
-            .copied()
-            .filter(|&c| {
-                self.panels[c]
-                    .parent
-                    .is_some_and(|q| q.panel == id && !q.popover())
-            })
-            .collect();
-        for c in kids {
-            self.start_portal(c);
-        }
-    }
-
-    /// ポータル（[`Self::start_portal`]）を進める。消える側は元の姿勢で下へ抜けながら（不透明度は in-out）、現れる側は
-    /// 実際の姿勢で下から上がりながら（行き過ぎてから収まる）。掴まれたり隠れたりしたら、その場で終える。
-    pub(crate) fn step_portals(&mut self, vr: &mut dyn VrBackend, now: Instant) {
-        // 消える側の長さを 1 とした進行度（現れる側は 1〜2）。
-        let progress = |elapsed: f32| {
-            self.style
-                .portal_out
-                .progress(std::time::Duration::from_secs_f32(elapsed))
-        };
-        let ids: Vec<PanelId> = self.portals.keys().copied().collect();
-        for id in ids {
-            let held = self.grabbed(id);
-            let g = self.portals.get_mut(&id).expect("listed above");
-            let before = progress(g.elapsed);
-            g.elapsed += now.saturating_duration_since(g.last).as_secs_f32();
-            g.last = now;
-            let t = progress(g.elapsed);
-            let p = &mut self.panels[id];
-            // ダッシュボードの上に現れ始める瞬間に、装着音を鳴らさせる（手から装着したときは、クリックでは鳴らさない）。
-            if before < 1.0
-                && t >= 1.0
-                && p.parent.is_some_and(|q| q.slot.is_some())
-                && !(held || p.closed || p.hidden)
-            {
-                self.dock_snaps.push((id, true));
-            }
-            let over = t >= 2.0;
-            if over || held || p.closed || p.hidden {
-                self.portals.remove(&id);
-                (p.portal_view, p.portal_alpha, p.portal_bar, p.zoom) = (None, 1.0, 1.0, 1.0);
-            } else if t < 1.0 {
-                let u = t;
-                let shift = self.style.portal_out.ease(u) * g.slide;
-                p.portal_view = Some((Some(g.from), g.from.orientation * Vec3::NEG_Y * shift));
-                p.portal_alpha = 1.0 - self.style.shift.ease(u);
-                p.portal_bar = 0.0;
-                p.zoom = g.zoom;
-            } else {
-                let u = t - 1.0;
-                let rise = (1.0 - self.style.portal_in.ease(u)) * p.size.y * PORTAL_SLIDE;
-                p.portal_view = Some((None, p.pose.orientation * Vec3::NEG_Y * rise));
-                p.portal_alpha = self.style.shift.ease(u);
-                p.portal_bar = p.portal_alpha;
-                p.zoom = 1.0;
-            }
-            Self::present(vr, p, false);
+            self.jump(id);
         }
     }
 

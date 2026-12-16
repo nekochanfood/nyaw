@@ -28,6 +28,18 @@ pub trait Gesture: Any + std::fmt::Debug {
         let _ = (overlay, vr, hand, panel);
     }
 
+    /// `panel` が、手かはめる場所へ一瞬で移った（手へ持った、手からはめた）。状態は切り替わっていて、姿勢は次に置くまで
+    /// 元のまま。移る間の見せ方（[`Overlay::set_view`]）を引き受けたら `true`。
+    fn jumped(&mut self, overlay: &mut Overlay, panel: PanelId) -> bool {
+        let _ = (overlay, panel);
+        false
+    }
+
+    /// パネルの位置が決まり、ナビゲーションバーを置く前。パネルの見せ方（[`Overlay::set_view`]）を変える。
+    fn view(&mut self, overlay: &mut Overlay, vr: &mut dyn VrBackend, now: Instant) {
+        let _ = (overlay, vr, now);
+    }
+
     /// パネルを置いた後。操作の目印（[`Surface`] か [`Pointer::Mark`] のパネル）を置く。
     fn place(&mut self, overlay: &mut Overlay, vr: &mut dyn VrBackend, now: Instant) {
         let _ = (overlay, vr, now);
@@ -70,19 +82,36 @@ pub struct Mark {
     pub opacity: f32,
 }
 
-/// 差し込まれた操作（差し込んだ順に呼ぶ）。
+/// 実際の姿勢と大きさを変えずに、パネルの見せ方だけを変える値（[`Overlay::set_view`]）。子のポップオーバーと
+/// ナビゲーションバーも同じだけずれる。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct View {
+    /// 見せる姿勢。`None` なら実際の姿勢。
+    pub pose: Option<Pose>,
+    /// 見せる姿勢からのずれ（m）。
+    pub shift: Vec3,
+    /// 表示の倍率（1 = 実寸）。
+    pub zoom: f32,
+    /// 不透明度の倍率と、ナビゲーションバーの不透明度の倍率。
+    pub opacity: f32,
+    pub bar: f32,
+}
+
+/// 差し込まれた操作（差し込んだ順に呼ぶ）。呼んでいる間の操作は `None` にする。
 #[derive(Debug, Default)]
-pub struct Gestures(Vec<Box<dyn Gesture>>);
+pub struct Gestures(Vec<Option<Box<dyn Gesture>>>);
 
 impl Gestures {
     /// 操作 `G`。まだなければ差し込む。
     pub fn get<G: Gesture + Default>(&mut self) -> &mut G {
-        let found = (self.0.iter()).position(|g| (&**g as &dyn Any).is::<G>());
+        let is = |g: &dyn Gesture| (g as &dyn Any).is::<G>();
+        let found = (self.0.iter()).position(|g| g.as_deref().is_some_and(is));
         let i = found.unwrap_or_else(|| {
-            self.0.push(Box::new(G::default()));
+            self.0.push(Some(Box::new(G::default())));
             self.0.len() - 1
         });
-        (&mut *self.0[i] as &mut dyn Any)
+        let gesture = self.0[i].as_deref_mut().expect("直前に確かめた");
+        (gesture as &mut dyn Any)
             .downcast_mut()
             .expect("直前に型を確かめた")
     }
@@ -185,6 +214,34 @@ impl Overlay {
         }
     }
 
+    /// `id` の見せ方を変える（`None` で実際の姿勢と大きさに戻す）。
+    pub fn set_view(&mut self, vr: &mut dyn VrBackend, id: PanelId, view: Option<View>) {
+        let p = &mut self.panels[id];
+        p.view = view;
+        p.zoom = view.map_or(1.0, |v| v.zoom);
+        Self::present(vr, p, false);
+    }
+
+    /// `id` の、始まっている移動と大きさの変化を打ち切る（[`Self::set_view`] で見せ方を引き受けるとき）。
+    pub fn stop_moving(&mut self, id: PanelId) {
+        self.glides.remove(&id);
+        self.zooms.remove(&id);
+    }
+
+    /// `id` と一緒に動く子（ポップオーバーを除く）。
+    pub fn children(&self, id: PanelId) -> Vec<PanelId> {
+        (self.present.iter().copied())
+            .filter(|&c| (self.panels[c].parent).is_some_and(|q| q.panel == id && !q.popover()))
+            .collect()
+    }
+
+    /// `id` が一瞬で移ったことを操作に知らせる。見せ方を引き受けた操作があれば `true`。
+    pub(crate) fn jump(&mut self, id: PanelId) -> bool {
+        let mut taken = false;
+        self.each_gesture(|g, overlay| taken = taken || g.jumped(overlay, id));
+        taken
+    }
+
     /// 掴んでいるパネルの置き場所を操作に決めさせる。最初に決めた操作に従う。
     pub(crate) fn steer(&mut self, drag: Drag) -> Option<Steer> {
         let mut steer = None;
@@ -214,11 +271,13 @@ impl Overlay {
     }
 
     pub(crate) fn each_gesture(&mut self, mut f: impl FnMut(&mut dyn Gesture, &mut Self)) {
-        let mut gestures = std::mem::take(&mut self.gestures);
-        for g in &mut gestures.0 {
-            f(&mut **g, self);
+        // 操作が呼んだ処理から、ほかの操作を呼べるよう、1 つずつ取り出す。
+        for i in 0..self.gestures.0.len() {
+            if let Some(mut g) = self.gestures.0[i].take() {
+                f(&mut *g, self);
+                self.gestures.0[i] = Some(g);
+            }
         }
-        self.gestures = gestures;
     }
 }
 
