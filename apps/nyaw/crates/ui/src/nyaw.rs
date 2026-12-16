@@ -26,6 +26,20 @@ pub struct FrameGesture {
 
 impl gpui::Global for FrameGesture {}
 
+/// はまる所の見本のパネルと、それに出す一行（[`gestures::DockMagnet::hints`]）。フレームループが書く。
+#[derive(Default)]
+pub struct DockHints(Vec<(PanelId, gestures::DockHint)>);
+
+impl gpui::Global for DockHints {}
+
+impl DockHints {
+    /// 見本 `ghost` に出す一行。
+    pub fn of(ghost: PanelId, cx: &App) -> Option<gestures::DockHint> {
+        let hints = &cx.try_global::<Self>()?.0;
+        hints.iter().find(|h| h.0 == ghost).map(|h| h.1)
+    }
+}
+
 /// nyaw の動作。
 pub struct Nyaw;
 
@@ -81,6 +95,14 @@ impl Shell for Nyaw {
         let state = cx.default_global::<FrameGesture>();
         frame.set_enabled(state.on);
         (state.area, state.center) = (frame.framing(), frame.center());
+        let hints = gestures.get::<gestures::DockMagnet>().hints();
+        let before = &mut cx.default_global::<DockHints>().0;
+        if before != hints {
+            let before = std::mem::replace(before, hints.to_vec());
+            for &(ghost, _) in before.iter().chain(hints) {
+                redraw(ghost, cx);
+            }
+        }
     }
 
     fn reduced_motion(&self, cx: &App) -> bool {

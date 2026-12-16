@@ -3,8 +3,10 @@
 //! 掴んでいる間は解像度を変えず（画面に描き直させない）、中身を半透明の黒い板（代わりの板）へフェードで切り替えて板だけを
 //! 伸び縮みさせる。離したときに解像度を変え、新しい大きさの絵が届いたら中身へフェードで戻す。
 
-use super::magnet::GHOST_SINK;
 use super::*;
+
+/// 角の線を、パネルの面からどれだけ奥に置くか（m）。同じ面に置くと Z ファイティングする。
+pub(crate) const LINE_SINK: f32 = 0.01;
 
 /// 角とみなす範囲: パネル面の角から内側へこの幅（px）と、その外側の影の余白。
 // ponytail: 固定の幅。掴みにくい・誤って掴むならここで調整する。
@@ -314,12 +316,12 @@ impl Overlay {
                 let size = self.stretched(target).unwrap_or(t.size) * k;
                 let shift = self.stretch_shift(target) * k;
                 // 線の窓の中心をパネル面の角（丸める前の角）に合わせ、窓 1px をパネル 1px にする。
-                // ナビゲーションバーと重なっても前に出ないよう、はまる所の見本と同じだけ奥に置く（描画順もパネルの下）。
+                // ナビゲーションバーと重なっても前に出ないよう、操作の目印と同じ帯で少し奥に置く（描画順もパネルの下）。
                 let face = size / 2.0 - Vec2::splat(face_margin(t) * k);
                 let roll = corner.y.atan2(corner.x) + std::f32::consts::FRAC_PI_4;
                 let pose = t.pose
                     * Pose::new(
-                        (face * corner + shift).extend(-GHOST_SINK),
+                        (face * corner + shift).extend(-LINE_SINK),
                         Quat::from_rotation_z(roll),
                     );
                 let width =

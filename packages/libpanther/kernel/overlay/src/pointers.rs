@@ -47,10 +47,10 @@ impl Overlay {
         }
         for &id in &self.present {
             let p = &self.panels[id];
-            // ドックゴーストと角の線はレーザーではなくパネルに付随する（place_ghosts・place_corners）。
+            // 操作の目印と角の線は、レーザーではなくパネルに付随する（Gesture::place・place_corners）。
             let Some((hand, part)) = p
                 .pointer
-                .filter(|&(_, part)| !p.closed && !matches!(part, Pointer::Dock | Pointer::Corner))
+                .filter(|&(_, part)| !p.closed && !matches!(part, Pointer::Mark | Pointer::Corner))
             else {
                 continue;
             };

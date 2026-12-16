@@ -1,16 +1,16 @@
-//! ドッキングスロットのゴースト表示（[`Pointer::Dock`]）。ドッキング可能なパネルを掴んでいる間、スロットにパネル背景より少し大きい角枠（[`crate::bracket`]）とヒントテキストを描く。
+//! ドッキングスロットのゴースト表示（[`Pointer::Mark`]）。ドッキング可能なパネルを掴んでいる間、スロットにパネル背景より少し大きい角枠（[`crate::bracket`]）とヒントテキストを描く。
 //! ドッキング成立時は強調色、解除時は無彩色で状態を視覚的に区別する。
-//! 描画のみを担い、配置・寸法・フェード制御はオーバーレイ層が行う（再描画はヒントテキスト変更時のみ）。
+//! 描画のみを担い、配置・寸法・フェードは `gestures::DockMagnet` が決める（再描画はヒントテキスト変更時のみ）。
 
 use design::{Theme, font_size, icons, radius, spacing};
+use gestures::{DOCK_HINT_PX, DockHint};
 use gpui::{Context, Window, div, prelude::*, px, rgba};
-use kernel::overlay::DOCK_HINT_PX;
-use kernel::{DockHint, Hand, PanelId, Pointer, Pose, Vec2};
+use kernel::{Hand, PanelId, Pointer, Pose, Vec2};
 use ui::PanelSpec;
 
 use crate::bracket::{self, Corner};
 
-/// ウィンドウの初期サイズ（px）。掴んだパネルに合わせてオーバーレイ層が変更する。
+/// ウィンドウの初期サイズ（px）。掴んだパネルに合わせて `gestures::DockMagnet` が変更する。
 const GHOST_PX: (u32, u32) = (400, 300 + DOCK_HINT_PX);
 
 /// `hand` のドッキングゴーストの起動仕様。
@@ -20,7 +20,7 @@ pub fn spec(hand: Hand) -> PanelSpec {
         hint: DockHint::Attach,
     })
     .sized(Vec2::splat(0.4), GHOST_PX)
-    .pointer(hand, Pointer::Dock)
+    .pointer(hand, Pointer::Mark)
 }
 
 /// 上部にヒントテキスト帯（Pull / Release / Attach）、下部に角枠のみのスロット表示（中央は透過）。
@@ -32,11 +32,7 @@ pub struct DockGhost {
 
 impl Render for DockGhost {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if let Some(hint) = cx
-            .try_global::<ui::PanelControl>()
-            .and_then(|c| c.panels.get(&self.panel))
-            .and_then(|s| s.status.dock_hint)
-        {
+        if let Some(hint) = ui::DockHints::of(self.panel, cx) {
             self.hint = hint;
         }
         let theme = Theme::current(cx);

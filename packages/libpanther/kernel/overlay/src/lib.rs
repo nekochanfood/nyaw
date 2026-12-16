@@ -19,13 +19,13 @@ pub use lazy_follow::LazyFollow;
 pub use subsystems::ControllerState;
 
 mod corner;
+mod dock;
 mod family;
 mod frame;
 mod geometry;
 mod gesture;
 mod hand;
 mod layers;
-mod magnet;
 mod options;
 mod panels;
 mod pointers;
@@ -40,10 +40,8 @@ use corner::*;
 use family::*;
 use frame::*;
 use geometry::*;
-pub use geometry::{Area, anchored, facing};
-pub use gesture::{Gesture, Gestures, Snapshot};
-pub use magnet::{DOCK_HINT_PX, DockHint};
-use magnet::{Ghost, Magnet};
+pub use geometry::{Area, anchored, approach, facing};
+pub use gesture::{Drag, Gesture, Gestures, Mark, Snapshot, Steer};
 use pointers::*;
 pub use subsystems::Frame;
 
@@ -205,7 +203,7 @@ pub struct Panel {
     follow: Option<(Device, Pose)>,
     /// 頭の向きに緩やかに追従する（[`Overlay::set_lazy_follow`]）。取り付けより優先する。
     pub lazy_follow: Option<LazyFollow>,
-    /// ドックスロット（[`Overlay::set_dock_slot`]）からグラブで引き抜き・接近ではめ込み可能（[`Overlay::set_dockable`]）。
+    /// はめる場所（[`Overlay::set_dock_slot`]）に出入りできる（[`Overlay::set_dockable`]）。
     pub dockable: bool,
 }
 
@@ -235,9 +233,8 @@ pub enum Pointer {
     /// ツールチップ。カーソルの子で、同一点・同一縮尺（頭から 1m 先での基準サイズ）でカーソルより手前に描画する。
     /// 中心がカーソル位置で、上下どちらに描くかは [`Overlay::tooltip_anchor`] を参照して上位層が決定する。
     Tooltip,
-    /// ドックスロットのヒント表示。ドッカブルパネルのグラブ中、スロット位置にパネルと同サイズで配置する
-    /// （上端に [`DOCK_HINT_PX`] の帯を加えた解像度をオーバーレイ層が決定）。パネルより奥に描画。内容は [`Overlay::dock_hint`]。
-    Dock,
+    /// アプリが差し込んだ操作（[`Gesture`]）の目印。操作が置き場所と見せ方を決める（[`Overlay::show_mark`]）。パネルより奥に描画。
+    Mark,
     /// 角を囲む線。角で大きさを変えられるパネル（[`Overlay::set_corner_resize`]）の角を指している間と、掴んで大きさを
     /// 変えている間、その角に置く。窓の中心がパネル面の角に来て、窓 1px がパネル 1px になる（[`PanelMetrics::corner_handle`]）。
     /// 右下の角の線を描けば、ほかの角には回して置く。
@@ -270,11 +267,11 @@ const CURSOR_LIFT: f32 = LIFT_STEP * 2.0;
 /// 1mm は 10m 先でも 24bit 深度バッファで約 8 段の差がある。
 // ponytail: 固定値。実機でちらつくなら拡大する。
 const LIFT_STEP: f32 = 0.001;
-/// 描画順の帯。最奥が空間全体の暗転幕（[`Overlay::set_veil`]）、次にドックヒント（[`Pointer::Dock`]。グラブ中のパネルと
+/// 描画順の帯。最奥が空間全体の暗転幕（[`Overlay::set_veil`]）、次に操作の目印（[`Pointer::Mark`]。グラブ中のパネルと
 /// そのナビバーが常に上に重なる）、[`WORLD_SORT`] からパネル、最も手前がレーザーまわり。パネルどうしの順位は
 /// [`Overlay::place_layers`] が毎 tick 決める。どのパネルも描画順を直に指定しない。
 const VEIL_SORT: u32 = 0;
-const GHOST_SORT: u32 = 1;
+const MARK_SORT: u32 = 1;
 const WORLD_SORT: u32 = 2;
 /// パネルの順位が届かない大きさにする。
 const LASER_SORT: u32 = 10_000;
@@ -357,6 +354,16 @@ impl Panel {
     /// 重なる下のパネルより手前にするために、要望の位置から手前へずらした量（m）。
     pub fn lifted(&self) -> f32 {
         self.lift
+    }
+
+    /// 影の余白を除いた面の大きさ（m）。
+    pub fn face_size(&self) -> Vec2 {
+        self.size - Vec2::splat(2.0 * face_margin(self))
+    }
+
+    /// いる空間の縮尺（[`Overlay::attach_to_hand`] で手の中にある間のほかは 1）。
+    pub fn space(&self) -> f32 {
+        self.space
     }
 
     /// アニメーション反映後の表示サイズ。中心の位置・姿勢は不変。
@@ -443,7 +450,7 @@ struct HandState {
     /// グラブ移動中のパネル・手基準の位置・レーザー沿い距離・基準から見たパネル姿勢・リサイズ可否。
     /// 基準（頭方向へ手で移動する対象）は通常パネル自体（`Pose::IDENTITY`）。[`grab_target`] が決定する。
     dragging: Option<(PanelId, Vec3, f32, Pose, bool)>,
-    /// 指したパネルそのものを掴んでいる（バーや子を掴んで持ち主・親が動くのではない）。[`Self::magnet`] を作る条件。
+    /// 指したパネルそのものを掴んでいる（バーや子を掴んで持ち主・親が動くのではない）。[`Drag::direct`]。
     direct: bool,
     /// グラブ開始時のサイズとグラブ基準（グラブ取り消し時の復帰用。[`Overlay::set_locked`]）。
     before: (Vec2, Option<Pose>),
@@ -472,13 +479,11 @@ struct HandState {
     press: Option<(Vec2, Vec3)>,
     /// ツールチップの配置方向（毎 tick 更新）。
     anchor: Anchor,
-    /// グラブ中画面のドック引き抜き・はめ込み磁石（ドッカブルパネル自体のグラブ中のみ有効）。
-    magnet: Option<Magnet>,
+    /// 差し込まれた操作が決めた、掴んでいるパネルの置き場所（[`Gesture::drag`]）。
+    steer: Option<Steer>,
     /// 掴んでいる子が親の面に吸い付いている（[`Parent::surface`]）。吸い付いた時点の、親から見た手の奥行きと
     /// レーザー沿いの距離。
     surface: Option<(f32, f32)>,
-    /// この手のドックヒント（[`Pointer::Dock`]）の表示進行度。
-    ghost: Ghost,
     /// 指している角（パネルと角の向き。[`corner_at`]）。毎 tick 更新する。
     corner: Option<(PanelId, Vec2)>,
     /// 角を掴んで大きさを変えている途中。
@@ -584,8 +589,8 @@ pub struct Overlay {
     /// 手から移したパネルが、ダッシュボードの上に現れ始めたときも `true` で入る（[`Overlay::step_portals`]）。
     /// 見えている独立したパネルを、掴まずにはめたときも `true` で入る（[`Overlay::set_parent`]）。
     dock_snaps: Vec<(PanelId, bool)>,
-    /// ドックスロットに接触した状態でリリースされたパネル（今 tick 終了時にドック・再ドックする）。
-    landed: Vec<PanelId>,
+    /// この tick に離したパネルと、その手（[`Gesture::released`]）。
+    released: Vec<(Hand, PanelId)>,
     /// 角を掴んで大きさを変えているパネルの、中身の代わりに出す板（[`Overlay::place_stand_ins`]）。
     stand_ins: HashMap<PanelId, StandIn>,
     /// アプリが差し込んだ操作、写し取りの依頼、この tick に両手の操作を止めているか（[`Overlay::hold_hands`]）と、

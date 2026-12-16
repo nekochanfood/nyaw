@@ -4,11 +4,7 @@ use kernel::vr::{RawController, mock::MockBackend};
 
 /// 正面 1m にパネルが 1 枚あり、枠を出せる状態。
 fn setup() -> (Subsystems<MockBackend>, Overlay) {
-    let mut vr = Subsystems::with_backend(MockBackend::default());
-    let mut ov = Overlay::new();
-    let pose = Pose::new(Vec3::new(0.0, 0.0, -1.0), Quat::IDENTITY);
-    ov.add_panel(&mut vr.backend, "main", pose, Vec2::ONE, (100, 100))
-        .unwrap();
+    let (vr, mut ov) = crate::test_util::setup();
     ov.snapshot_mut().available = true;
     frame(&mut ov).set_enabled(true);
     (vr, ov)

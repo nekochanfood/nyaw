@@ -47,7 +47,7 @@ impl Area {
 }
 
 /// `from` から `to` へ経過 `dt` 秒分（[`SMOOTH`]）だけ補間する。十分近ければ `to` にスナップ。
-pub(crate) fn approach(from: Pose, to: Pose, dt: f32) -> Pose {
+pub fn approach(from: Pose, to: Pose, dt: f32) -> Pose {
     if from.position.distance(to.position) < SNAP
         && from.orientation.angle_between(to.orientation) < SNAP
     {
