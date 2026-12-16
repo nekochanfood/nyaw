@@ -1,3 +1,4 @@
+-- SPDX-License-Identifier: MIT
 -- nyaw のプラグインの API（版 1）の型。luau-lsp に `--definitions=@nyaw=<このファイル>` で渡す。
 -- 実装は crates/plugins。API を変えたら、この定義も変える（crates/plugins のテストが名前の漏れを検査する）。
 
