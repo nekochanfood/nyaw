@@ -364,7 +364,9 @@ impl<B: VrBackend> Kernel<B> {
             .iter()
             .filter_map(|(&id, p)| {
                 let source = p.source.as_ref()?;
-                let retry = kind.is_some() && matches!(p.status, Status::Failed(_));
+                // 失敗したパネルも開き直す。FPS の変更（`kind` が `None`）では、閉じたウィンドウを開き直さないようモニターに限る。
+                let retry = matches!(p.status, Status::Failed(_))
+                    && (kind.is_some() || source.kind == desktop::SourceKind::Screen);
                 (kind.is_none_or(|k| k == source.kind) && (p.stream.is_some() || retry))
                     .then(|| (id, source.clone()))
             })
