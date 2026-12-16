@@ -15,6 +15,9 @@ Install the Rust toolchain (Cargo 1.95 or later), Git, CMake, and a C++ compiler
   - [Rust](https://www.rust-lang.org/) (`rustup`)
   - Visual Studio Build Tools ("Desktop development with C++" workload)
   - CMake
+  - [Git for Windows](https://gitforwindows.org/)
+
+  If the "C++ ATL" component of Visual Studio 2022 is installed, `cargo build` also builds the Japanese conversion engine (Mozc). This takes 10 to 20 minutes the first time, and the result is kept in `%LOCALAPPDATA%\panther-mozc`. If the engine can't be built, nyaw still runs, but without Japanese conversion. Set `$env:PANTHER_SKIP_MOZC = "1"` to skip it.
 </Env>
 
 <Env os="linux">

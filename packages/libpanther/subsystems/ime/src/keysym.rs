@@ -18,3 +18,13 @@ pub fn of_char(c: char) -> u32 {
         c => c | 0x0100_0000,
     }
 }
+
+/// [`of_char`] の逆。文字のキーでなければ `None`。
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn to_char(keysym: u32) -> Option<char> {
+    match keysym {
+        0x20..=0x7e | 0xa0..=0xff => char::from_u32(keysym),
+        0x0100_0100..=0x0110_ffff => char::from_u32(keysym & 0x00ff_ffff),
+        _ => None,
+    }
+}

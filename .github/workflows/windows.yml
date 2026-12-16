@@ -11,6 +11,8 @@ on:
       - apps/nyaw/Cargo.lock
       - packages/libpanther/vendor/**
       - packages/libpanther/subsystems/audio/**
+      - packages/libpanther/subsystems/ime/**
+      - .github/workflows/mozc.yml
       - packages/libpanther/subsystems/update/**
       - apps/nyaw/crates/updater/**
       - apps/nyaw/src/**
@@ -25,10 +27,17 @@ permissions:
 
 env:
   CARGO_INCREMENTAL: "0"
+  # 変換エンジン（mozc）は、mozc.yml がビルドしたものを使う
+  PANTHER_SKIP_MOZC: "1"
 
 jobs:
+  mozc:
+    if: ${{ !github.event.pull_request.draft }}
+    uses: ./.github/workflows/mozc.yml
+
   # ジョブの ID は rust-cache のキーに含まれる。release.yml と揃えて、main が保存したビルドキャッシュを使う
   installer:
+    needs: mozc
     if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
     # 停止した場合に、既定の 6 時間を待たずに失敗にする（以下の各ジョブも同じ）
@@ -56,6 +65,15 @@ jobs:
       - run: |
           cargo fetch --locked
           cargo build --release
+      - uses: actions/download-artifact@v8
+        with:
+          name: panther-mozc
+          path: apps/nyaw/target/release
+      # 配布する変換エンジンで、変換と学習ができることを確かめる
+      - run: cargo test -p ime -- --ignored --test-threads=1
+        working-directory: packages/libpanther
+        env:
+          CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nyaw/target/release/ime-test
       # Inno Setup コンパイラ（iscc）の環境確認とセットアップ
       - run: command -v iscc || choco install innosetup -y --no-progress
       - run: iscc installer/nyaw.iss

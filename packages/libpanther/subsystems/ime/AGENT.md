@@ -9,7 +9,7 @@
 | OS | 変換エンジン | 実装 |
 | --- | --- | --- |
 | Linux | 利用者がインストールした fcitx5 と、その変換エンジン（mozc、拼音、注音、ハングルなど） | `src/linux.rs` |
-| Windows | 未対応（エンジンの一覧は空） | - |
+| Windows | 同梱の mozc（`panther-mozc.exe`、日本語のみ） | `src/windows.rs`、`mozc/` |
 
 ## API の使い方
 
@@ -39,7 +39,25 @@
 - **候補の選択**: mozc は候補を選んでも変換中のままにするため、文節が 1 つなら続けて Enter を送って確定する。文節が複数なら、残りの文節を選べるように変換中のままにする。
 - **終了**: fcitx5 には、辞書を書き出せるように SIGTERM を送って 2 秒まで待つ。アプリが落ちたときは、カーネルが両方のプロセスを終了させる（`PR_SET_PDEATHSIG`）。
 
+## Windows（mozc）
+
+- **別のプロセス**: mozc は C++ のライブラリで、Bazel でしかビルドできない。変換部分だけの実行ファイル `panther-mozc.exe` にして子プロセスで動かし、標準入出力で話す。OS の IME の仕組み（TSF）は使わないため、ほかのアプリのフォーカスや入力には影響しない。
+- **通信**: mozc の `commands.proto` の `Input` を送り、`Output` を受け取る。どちらも先頭に 4 バイトの長さ（リトルエンディアン）が付く。使う項目が少ないため、protobuf は `src/windows.rs` で自分で読み書きする。
+- **学習**: アプリの設定の保存先の `ime/mozc` に置く。利用者がインストールした Google 日本語入力や Mozc とは共有しない。
+- **入力の開始**: `Begin` のたびに mozc のセッションを作り直す。前の入力欄の文脈と、無変換キーなどで替えた文字の種類を残さないためである。
+- **候補の選択**: 対象の文節までを確定する。後ろに文節が残れば、続けて変換できる。候補に番号を表示しないため、数字のキーで選ぶ機能は切る。
+- **終了**: 標準入力を閉じると、mozc は学習した内容を書き出して終了する。アプリが落ちたときも標準入力が閉じるため、プロセスは残らない。
+- **ビルド**: 手元では `cargo build` が、CI では `.github/workflows/mozc.yml` が、`mozc/build.sh` でソースからビルドする。
+  - 手元（`build.rs`）では、初回だけ 10〜20 分かかる。結果は `mozc/` の内容ごとに `%LOCALAPPDATA%\panther-mozc` に保持し、どのワークツリーからも使う。Visual Studio 2022 の C++ と ATL、Git for Windows が要る。Bazel と Python はスクリプトが取得する。
+  - ビルドできなければ警告を出して `cargo build` を続ける。その場合、エンジンの一覧が空になる。
+  - `PANTHER_SKIP_MOZC=1` を指定すると、`cargo build` ではビルドしない。CI では必ず指定する。
+  - CI は結果をキャッシュし、インストーラーに含める。
+  - mozc の版を上げるときは、`mozc/build.sh` の版とコミットを変える。
+- **ライセンス**: mozc、辞書、静的にリンクしたライブラリの使用許諾を `panther-mozc-THIRDPARTY.html` として添付する。
+
 ## テスト
 
 - `cargo test -p ime` は、偽のエンジンでワーカーの動作（打鍵の順序、落ちたときの扱い）を検証する。
-- `cargo test -p ime -- --ignored --test-threads=1` は、実際の fcitx5 で変換する。Linux で、`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul` が要る。設定は一時フォルダーに置くが、mozc の学習はデスクトップと共有する。
+- `cargo test -p ime -- --ignored --test-threads=1` は、実際のエンジンで変換する。
+  - Windows では、`panther-mozc.exe` をテストの実行ファイルの親のどれか（`target/debug` など）に置く。`windows.yml` でも実行する。
+  - Linux では、`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul` が要る。設定は一時フォルダーに置くが、mozc の学習はデスクトップと共有する。

@@ -52,7 +52,7 @@
 - **CodeQL**: Rust の解析は時間がかかるため、`main` への push と定期実行で行い、PR では行わない。
 - **CodeRabbit**: PR ごとに自動でレビューし、ブロックする指摘がなく、解決すべきスレッドも残らなければ承認する（`.coderabbit.yaml`。ドラフトは対象外）。ワークフローまたは `.coderabbit.yaml` を変える PR は承認しない。`main` のルールセットは、承認者を指定しない承認 1 件を必須とする。通常は CodeRabbit が自動で承認するため、指摘と未解決のスレッドを解消して承認を得てからマージする。ワークフローまたは `.coderabbit.yaml` を変える PR だけは、人が確かめたうえで、リポジトリの管理者が bypass でマージする。各 `AGENT.md` と `locales/GUIDELINES.md` をレビューの基準に読ませるため、規約を変えたらそこに書く。
 - **`main` への push による `release.yml`**: `apps/nyaw/`・`assets/`・`release.yml` の変更だけで実行する。Markdown の扱いは変更の判定と同じで、規則は `release.yml` の `paths` にも書く。
-- **Windows の配布物**: 配布物の構成や依存に関わる PR は `windows.yml` が、公開用のビルドは `release.yml` がインストーラーを作成し、`apps/nyaw/installer/smoke.ps1` で導入と起動を確認する。
+- **Windows の配布物**: 配布物の構成や依存に関わる PR は `windows.yml` が、公開用のビルドは `release.yml` がインストーラーを作成し、`apps/nyaw/installer/smoke.ps1` で導入と起動を確認する。同梱する変換エンジン（mozc）は、`.github/workflows/mozc.yml` がソースからビルドする。数十分かかるため、結果をキャッシュし、`packages/libpanther/subsystems/ime/mozc/` を変えたときだけビルドし直す。
 - **公開の条件**: `release.yml` は、公開するコミットで `ci.yml` のテストが成功した場合に限り公開する。失敗した場合は、原因を直すか失敗したジョブを再実行する。
 - **リリース**: バージョン（CalVer）、タグ、GitHub Releases はアプリ専用とする（アプリの更新確認が参照する）。ウェブサイトだけの PR は `skip-changelog` ラベル（トリアージが付ける）で、リリースノートから除外する（`.github/release.yml`）。
 - **ビルド番号**: アプリのビルド番号はリポジトリ全体のコミット数のため、他のパッケージのコミットでも増える（大小比較には影響しない）。

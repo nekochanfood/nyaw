@@ -1,7 +1,8 @@
 //! 文字の変換（IME）。アプリの中の入力欄に打った字を変換エンジンへ渡し、変換中の文字列と候補、確定した文字列を返す。
 //! OS の IME やほかのアプリの入力には関わらない。
 //!
-//! 変換エンジンは OS ごとに異なる（[`Backend`] の実装）。Linux では、このアプリ専用に起動した fcitx5 を使う。
+//! 変換エンジンは OS ごとに異なる（[`Backend`] の実装）。Linux では、このアプリ専用に起動した fcitx5 を使う。Windows では、
+//! 同梱の mozc を使う。
 //! エンジンとのやり取りはワーカースレッドが行い、呼び出し側は [`Command`] を送り、[`Event`] を後で受け取る。
 
 use std::{
@@ -14,6 +15,8 @@ use std::{
 pub mod keysym;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(windows)]
+mod windows;
 
 /// 変換エンジン（日本語の mozc、中国語の拼音など）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -211,7 +214,12 @@ fn backend(dir: PathBuf) -> Result<Box<dyn Backend>> {
     Ok(Box::new(linux::Fcitx::start(&dir)?))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn backend(dir: PathBuf) -> Result<Box<dyn Backend>> {
+    Ok(Box::new(windows::Mozc::start(&dir)?))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn backend(_: PathBuf) -> Result<Box<dyn Backend>> {
     Err("no input method engine for this system".into())
 }

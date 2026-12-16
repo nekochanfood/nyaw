@@ -1,0 +1,21 @@
+# mozc のソースの src/panther/ に置いて、mozc の Bazel のビルドで作る（build.sh）。
+load("//:build_defs.bzl", "mozc_cc_binary")
+
+mozc_cc_binary(
+    name = "panther-mozc",
+    srcs = ["main.cc"],
+    linkopts = [
+        "shell32.lib",
+        # DLL は System32 からだけ読む。
+        "/DEPENDENTLOADFLAG:0x800",
+    ],
+    deps = [
+        "//base:file_util",
+        "//base:init_mozc",
+        "//base:system_util",
+        "//base/win32:wide_char",
+        "//engine:engine_factory",
+        "//protocol:commands_cc_proto",
+        "//session:session_handler",
+    ],
+)

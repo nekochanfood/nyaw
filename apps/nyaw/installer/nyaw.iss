@@ -49,6 +49,9 @@ Source: "..\target\release\nyaw.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Steam Audio。`cargo build` で packages/libpanther/subsystems/audio/build.rs が配置する。存在しなければ（ダウンロード失敗時）ここでエラーになる
 Source: "..\target\release\phonon.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\steamaudio-THIRDPARTY.md"; DestDir: "{app}"; Flags: ignoreversion
+; 日本語の変換エンジン。.github/workflows/mozc.yml（手元では packages/libpanther/subsystems/ime/mozc/build.sh）が配置する。存在しなければここでエラーになる
+Source: "..\target\release\panther-mozc.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\target\release\panther-mozc-THIRDPARTY.html"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE-MPL"
 Source: "..\..\..\LICENSE-BRAND"; DestDir: "{app}"
 Source: "..\..\..\packages\libpanther\LICENSE-MIT"; DestDir: "{app}"
