@@ -17,6 +17,7 @@ test-support = ["vr/test-support", "desktop/test-support", "keyboard/test-suppor
 apps.workspace = true
 diagnostics.workspace = true
 keyboard.workspace = true
+ime.workspace = true
 os.workspace = true
 vr.workspace = true
 input.workspace = true

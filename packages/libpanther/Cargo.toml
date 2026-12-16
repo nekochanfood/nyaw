@@ -14,6 +14,7 @@ members = [
     "subsystems/desktop",
     "subsystems/desktop/compositor",
     "subsystems/diagnostics",
+    "subsystems/ime",
     "subsystems/input",
     "subsystems/keyboard",
     "subsystems/media",
@@ -70,6 +71,7 @@ subsystems = { path = "subsystems", default-features = false }
 vr = { path = "subsystems/vr", default-features = false }
 openxr_scene = { path = "subsystems/vr/openxr_scene" }
 monado = { path = "subsystems/vr/monado" }
+ime = { path = "subsystems/ime" }
 input = { path = "subsystems/input" }
 overlay = { path = "kernel/overlay" }
 panels = { path = "panels" }

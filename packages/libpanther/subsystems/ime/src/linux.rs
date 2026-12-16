@@ -1,0 +1,520 @@
+//! Linux: fcitx5 と D-Bus で話す。デスクトップの fcitx5 には接続しない。接続すると、変換エンジンの選択と変換中の状態を
+//! ほかのアプリと共有してしまい、デスクトップ側の入力が変わるためである。このアプリ専用の D-Bus（`dbus-daemon`）と
+//! fcitx5 を起動し、設定と辞書も専用の場所に置く。
+
+use std::{
+    io::{BufRead, BufReader},
+    os::unix::process::CommandExt,
+    path::Path,
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+use zbus::{
+    Message,
+    blocking::{Connection, MessageIterator, connection::Builder, fdo::DBusProxy},
+    export::serde::Serialize,
+    message::Type,
+    zvariant::{DynamicType, OwnedObjectPath, OwnedValue},
+};
+
+use super::{Backend, Engine, Key, Outcome, Result, Segment, State, keysym};
+
+const SERVICE: &str = "org.fcitx.Fcitx5";
+const CONTROLLER: (&str, &str) = ("/controller", "org.fcitx.Fcitx.Controller1");
+const METHODS: (&str, &str) = (
+    "/org/freedesktop/portal/inputmethod",
+    "org.fcitx.Fcitx.InputMethod1",
+);
+const CONTEXT: &str = "org.fcitx.Fcitx.InputContext1";
+/// fcitx5 が応答するまで待つ上限。変換エンジンを初めて使うときの、辞書の読み込みも含む。
+const CALL_TIMEOUT: Duration = Duration::from_secs(5);
+/// fcitx5 が起動するまで待つ上限。
+const START_TIMEOUT: Duration = Duration::from_secs(30);
+/// 終了を頼んでから、強制的に終了させるまでの時間。fcitx5 は終了するときに辞書を書き出す。
+const STOP_TIMEOUT: Duration = Duration::from_secs(2);
+
+/// fcitx5 に伝える、このアプリができること（fcitx の `CapabilityFlag`）。変換中の文字列（書式付き）と候補を自分で表示し、
+/// 打鍵の結果を打鍵の返答の中で受け取る。
+const CAPABILITIES: u64 = 1 << 1 | 1 << 4 | 1 << 37 | 1 << 39;
+/// 変換の対象になっている文節の書式（fcitx の `TextFormatFlag::HighLight`）。
+const HIGHLIGHT: i32 = 1 << 4;
+
+/// 使わないアドオン。表示とほかのアプリの入力の受け付けは要らない。`cloudpinyin` は、打った字を外部のサーバーへ送る。
+/// 変換エンジンは利用者が入れたものを使うので、使うものではなく使わないものを並べる。
+const DISABLED: &str = "classicui,clipboard,cloudpinyin,fcitx4frontend,ibusfrontend,imselector,\
+kimpanel,notificationitem,notifications,virtualkeyboard,wayland,waylandim,xcb,xim";
+
+/// fcitx5 のキー操作（Ctrl+Space での切り替えなど）を無くす設定。エンジンは、このアプリが選ぶ。
+const CONFIG: &str = "[Hotkey]
+TriggerKeys=
+AltTriggerKeys=
+EnumerateForwardKeys=
+EnumerateBackwardKeys=
+EnumerateGroupForwardKeys=
+EnumerateGroupBackwardKeys=
+ActivateKeys=
+DeactivateKeys=
+TogglePreedit=
+";
+
+type Text = Vec<(String, i32)>;
+/// `UpdateClientSideUI`: 変換中の文字列とカーソル、上下の補足、候補（番号と文字列）、選んでいる候補、並べる向き、
+/// 前と次のページの有無。
+type Panel = (
+    Text,
+    i32,
+    Text,
+    Text,
+    Vec<(String, String)>,
+    i32,
+    i32,
+    bool,
+    bool,
+);
+
+/// 起動したプロセス。ドロップすると終了させる。
+struct Process(Child);
+
+impl Process {
+    /// `command` を起動する。このアプリが落ちたときは、カーネルが終了させる。
+    fn spawn(command: &mut Command) -> std::io::Result<Self> {
+        // SAFETY: fork した子で exec の前に、非同期シグナル安全な prctl だけを呼ぶ。
+        unsafe {
+            command.pre_exec(
+                || match libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) {
+                    0 => Ok(()),
+                    _ => Err(std::io::Error::last_os_error()),
+                },
+            )
+        };
+        command.stdin(Stdio::null()).stderr(Stdio::null());
+        command.spawn().map(Self)
+    }
+
+    fn running(&mut self) -> bool {
+        matches!(self.0.try_wait(), Ok(None))
+    }
+}
+
+impl Drop for Process {
+    fn drop(&mut self) {
+        if !self.running() {
+            return;
+        }
+        // SAFETY: まだ wait していない自分の子なので、PID は再利用されていない。
+        unsafe { libc::kill(self.0.id() as libc::pid_t, libc::SIGTERM) };
+        let deadline = Instant::now() + STOP_TIMEOUT;
+        while self.running() {
+            if Instant::now() > deadline {
+                let _ = self.0.kill();
+                let _ = self.0.wait();
+                return;
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+pub(crate) struct Fcitx {
+    bus: Connection,
+    messages: MessageIterator,
+    context: OwnedObjectPath,
+    /// 使っているエンジン。選べなかったときは空で、打鍵をどれも使わない。
+    engine: String,
+    preedit: Text,
+    panel: Panel,
+    /// 最後の呼び出しの間に `panel` が届いた。
+    panel_changed: bool,
+    /// 読み込んだページの候補（候補が無くても 1 ページある）と、fcitx5 が今見せているページ。
+    pages: Vec<Vec<String>>,
+    page: usize,
+    /// 読み込んだ最後のページの後に、まだ候補がある。
+    more: bool,
+    // 宣言の順にドロップする。fcitx5 は、D-Bus より先に終了させる。
+    _fcitx: Process,
+    _daemon: Process,
+}
+
+impl Fcitx {
+    /// 設定と辞書を `dir` に置く fcitx5 を起動する。
+    pub(crate) fn start(dir: &Path) -> Result<Self> {
+        let config = dir.join("fcitx5/config");
+        os::write_file(&config.join("config"), CONFIG)?;
+        let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
+        let runtime = runtime.unwrap_or_else(|| "/tmp".into());
+        let mut daemon = Process::spawn(
+            Command::new("dbus-daemon")
+                .args(["--session", "--nofork", "--nopidfile", "--print-address=1"])
+                .arg(format!(
+                    "--address=unix:tmpdir={}",
+                    runtime.to_string_lossy()
+                ))
+                .stdout(Stdio::piped()),
+        )
+        .map_err(|e| format!("dbus-daemon: {e}"))?;
+        let mut address = String::new();
+        let stdout = daemon.0.stdout.take().ok_or("dbus-daemon has no output")?;
+        BufReader::new(stdout).read_line(&mut address)?;
+        let address = address.trim();
+        let mut fcitx = Process::spawn(
+            Command::new("fcitx5")
+                .args(["-D", "--keep", "--disable", DISABLED])
+                .env("DBUS_SESSION_BUS_ADDRESS", address)
+                .env("FCITX_CONFIG_HOME", &config)
+                .env("FCITX_DATA_HOME", dir.join("fcitx5/data"))
+                .env_remove("DISPLAY")
+                .env_remove("WAYLAND_DISPLAY")
+                .stdout(Stdio::null()),
+        )
+        .map_err(|e| format!("fcitx5: {e}"))?;
+        let bus = Builder::address(address)?
+            .method_timeout(CALL_TIMEOUT)
+            // 受け取り手が待っていない間に届くシグナルで、受信が止まらないようにする。
+            .max_queued(1024)
+            .build()?;
+        let names = DBusProxy::new(&bus)?;
+        let deadline = Instant::now() + START_TIMEOUT;
+        while !names.name_has_owner(SERVICE.try_into()?)? {
+            if !fcitx.running() || Instant::now() > deadline {
+                return Err("fcitx5 did not start".into());
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        let messages = MessageIterator::from(&bus);
+        let program = [("program", os::app().id), ("display", os::app().id)];
+        let reply = bus.call_method(
+            Some(SERVICE),
+            METHODS.0,
+            Some(METHODS.1),
+            "CreateInputContext",
+            &(&program[..],),
+        )?;
+        let (context, _): (OwnedObjectPath, Vec<u8>) = reply.body().deserialize()?;
+        let mut this = Self {
+            bus,
+            messages,
+            context,
+            engine: String::new(),
+            preedit: Text::new(),
+            panel: Panel::default(),
+            panel_changed: false,
+            pages: vec![Vec::new()],
+            page: 0,
+            more: false,
+            _fcitx: fcitx,
+            _daemon: daemon,
+        };
+        this.call("SetCapability", &(CAPABILITIES,))?;
+        this.call("FocusIn", &())?;
+        Ok(this)
+    }
+
+    fn control<B: Serialize + DynamicType>(&mut self, method: &str, body: &B) -> Result<Message> {
+        let (path, interface) = CONTROLLER;
+        let reply = self
+            .bus
+            .call_method(Some(SERVICE), path, Some(interface), method, body)?;
+        // 届いたメッセージはキューにもたまり、あふれると受信が止まるので、この返答まで取り出す。
+        let serial = reply.header().reply_serial();
+        loop {
+            let message = self.messages.next().ok_or("the bus closed")??;
+            let header = message.header();
+            match header.message_type() {
+                Type::Signal => self.signal(&message, &mut String::new())?,
+                Type::MethodReturn if header.reply_serial() == serial => return Ok(reply),
+                _ => {}
+            }
+        }
+    }
+
+    /// 入力コンテキストのメソッドを呼び、その結果がすべて届くまで待つ。確定した文字列と、fcitx5 が打鍵を使ったかを返す。
+    ///
+    /// 候補の表示は、メソッドの返答の後にシグナルで届く。fcitx5 は、表示の更新を次の呼び出しより先に処理するため、何もしない
+    /// メソッドをもう一度呼び、その返答までに届いたメッセージを受信した順に処理すれば、結果が揃う。
+    fn call<B: Serialize + DynamicType>(
+        &mut self,
+        method: &str,
+        body: &B,
+    ) -> Result<(String, bool)> {
+        let reply =
+            self.bus
+                .call_method(Some(SERVICE), &self.context, Some(CONTEXT), method, body)?;
+        let (path, interface) = METHODS;
+        let last = self
+            .bus
+            .call_method(Some(SERVICE), path, Some(interface), "Version", &())?;
+        let (reply, last) = (reply.header().reply_serial(), last.header().reply_serial());
+        self.panel_changed = false;
+        let (mut commit, mut used) = (String::new(), false);
+        loop {
+            let message = self.messages.next().ok_or("the bus closed")??;
+            let header = message.header();
+            match header.message_type() {
+                Type::Signal => self.signal(&message, &mut commit)?,
+                Type::MethodReturn if header.reply_serial() == last => break,
+                Type::MethodReturn
+                    if header.reply_serial() == reply && method == "ProcessKeyEventBatch" =>
+                {
+                    let (events, consumed): (Vec<(u32, OwnedValue)>, bool) =
+                        message.body().deserialize()?;
+                    used = consumed;
+                    for (kind, value) in events {
+                        match kind {
+                            0 => commit.push_str(&String::try_from(value)?),
+                            1 => self.preedit = <(Text, i32)>::try_from(value)?.0,
+                            // 打ったキーをエンジンがアプリへ渡し直した。使わなかった打鍵として扱う。
+                            2 => used = false,
+                            _ => {}
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        Ok((commit, used))
+    }
+
+    fn signal(&mut self, message: &Message, commit: &mut String) -> Result<()> {
+        let header = message.header();
+        if header.path().map(|p| p.as_str()) != Some(self.context.as_str()) {
+            return Ok(());
+        }
+        let body = message.body();
+        match header.member().map(|m| m.as_str()) {
+            Some("CommitString") => commit.push_str(&body.deserialize::<String>()?),
+            Some("UpdateFormattedPreedit") => self.preedit = body.deserialize::<(Text, i32)>()?.0,
+            Some("UpdateClientSideUI") => {
+                self.panel = body.deserialize()?;
+                self.panel_changed = true;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    /// 届いている表示を、新しい候補の一覧の 1 ページ目にする。
+    fn restart_pages(&mut self) {
+        self.pages = vec![candidates(&self.panel)];
+        self.page = 0;
+        self.more = self.panel.8;
+    }
+
+    /// 打鍵 `key` の後に届いた表示を、候補の一覧に反映する。選んでいる候補が前後のページへ移っただけなら、読み込んだページを
+    /// 残す。そうでなければ、新しい候補の一覧として読みなおす。
+    fn follow_page(&mut self, key: Key) {
+        let shown = candidates(&self.panel);
+        let known = self.pages.iter().position(|page| *page == shown);
+        let forward = matches!(
+            key.keysym,
+            keysym::SPACE | keysym::DOWN | keysym::TAB | keysym::PAGE_DOWN
+        );
+        if let Some(page) = known.filter(|_| !shown.is_empty()) {
+            self.page = page;
+        } else if forward && self.panel.7 && self.page + 1 == self.pages.len() {
+            self.pages.push(shown);
+            self.page += 1;
+            self.more = self.panel.8;
+        } else {
+            self.restart_pages();
+        }
+    }
+
+    /// `page` 番目のページを fcitx5 に表示させる。
+    fn turn(&mut self, page: usize) -> Result<()> {
+        while self.page != page {
+            let forward = self.page < page;
+            self.call(if forward { "NextPage" } else { "PrevPage" }, &())?;
+            if !self.panel_changed {
+                return Err("the candidate page did not change".into());
+            }
+            self.page = if forward {
+                self.page + 1
+            } else {
+                self.page - 1
+            };
+        }
+        Ok(())
+    }
+
+    fn state(&self) -> State {
+        // 変換中の文字列を、入力欄ではなく候補の窓に出すエンジンもある。
+        let preedit = if self.preedit.is_empty() {
+            &self.panel.0
+        } else {
+            &self.preedit
+        };
+        let before: usize = self.pages[..self.page].iter().map(Vec::len).sum();
+        State {
+            preedit: preedit
+                .iter()
+                .filter(|(text, _)| !text.is_empty())
+                .map(|(text, format)| Segment {
+                    text: text.clone(),
+                    focused: format & HIGHLIGHT != 0,
+                })
+                .collect(),
+            candidates: self.pages.concat(),
+            // 候補が無いときも、位置は 0 で届く。
+            selected: usize::try_from(self.panel.5)
+                .ok()
+                .filter(|&i| i < self.pages[self.page].len())
+                .map(|i| before + i),
+            more: self.more,
+        }
+    }
+
+    fn press(&mut self, key: Key) -> Result<(String, bool)> {
+        let state = u32::from(key.shift)
+            | u32::from(key.control) << 2
+            | u32::from(key.alt) << 3
+            | u32::from(key.super_key) << 6;
+        // キーコードは 0 にする。渡すと、fcitx5 が自分の配列で文字に直すことがある。
+        self.call(
+            "ProcessKeyEventBatch",
+            &(key.keysym, 0u32, state, false, 0u32),
+        )
+    }
+}
+
+/// 候補の文字列。番号（`1.`）は、押して選ぶので使わない。
+fn candidates(panel: &Panel) -> Vec<String> {
+    panel.4.iter().map(|(_, t)| t.trim().to_owned()).collect()
+}
+
+/// fcitx の言語（`zh_CN`）を、画面で使う言語のコードにする。言語を決めていないエンジンは `None`。
+fn language(code: &str) -> Option<String> {
+    Some(match code {
+        "zh_CN" | "zh_SG" | "zh" => "zh-Hans".into(),
+        "zh_TW" | "zh_HK" | "zh_MO" => "zh-Hant".into(),
+        _ => {
+            let language = code.split(['_', '-', '@', '.']).next()?;
+            let known = !language.is_empty() && language.chars().all(|c| c.is_ascii_lowercase());
+            known.then(|| language.to_owned())?
+        }
+    })
+}
+
+impl Backend for Fcitx {
+    fn engines(&mut self) -> Result<Vec<Engine>> {
+        type Entry = (String, String, String, String, String, String, bool);
+        let reply = self.control("AvailableInputMethods", &())?;
+        let entries: Vec<Entry> = reply.body().deserialize()?;
+        Ok(entries
+            .into_iter()
+            // `keyboard-*` は配列だけの項目で、変換しない。
+            .filter(|(id, ..)| !id.starts_with("keyboard-"))
+            .filter_map(|(id, name, native, _, _, code, _)| {
+                Some(Engine {
+                    id,
+                    name: if native.is_empty() { name } else { native },
+                    language: language(&code)?,
+                })
+            })
+            .collect())
+    }
+
+    fn begin(&mut self, engine: &str) -> Result<()> {
+        if self.engine != engine {
+            let group = self.control("CurrentInputMethodGroup", &())?;
+            let group: String = group.body().deserialize()?;
+            let items = [("keyboard-us", ""), (engine, "")];
+            self.control("SetInputMethodGroupInfo", &(group, "us", &items[..]))?;
+            self.control("SetCurrentIM", &(engine,))?;
+            let current = self.control("CurrentInputMethod", &())?;
+            let current: String = current.body().deserialize()?;
+            self.engine = if current == engine {
+                current
+            } else {
+                logger::warn!("the input method engine is missing", engine = engine);
+                String::new()
+            };
+        }
+        self.end()
+    }
+
+    fn key(&mut self, key: Key) -> Result<Outcome> {
+        if self.engine.is_empty() {
+            return Ok(Outcome::default());
+        }
+        let (commit, used) = self.press(key)?;
+        if self.panel_changed {
+            self.follow_page(key);
+        }
+        Ok(Outcome {
+            commit,
+            used,
+            state: self.state(),
+        })
+    }
+
+    fn select(&mut self, index: usize) -> Result<Outcome> {
+        let (mut page, mut at) = (0, index);
+        while let Some(candidates) = self.pages.get(page)
+            && at >= candidates.len()
+        {
+            at -= candidates.len();
+            page += 1;
+        }
+        let mut commit = String::new();
+        // 画面が古い一覧を見せている間に選ばれた、今は無い候補は選ばない。
+        if page < self.pages.len() {
+            self.turn(page)?;
+            commit = self.call("SelectCandidate", &(at as i32,))?.0;
+            // mozc は、候補を選んでも変換中のままにする。文節が 1 つなら、ほかに選ぶものは無いので確定する。
+            if self.engine == "mozc" && commit.is_empty() && self.state().preedit.len() == 1 {
+                let enter = Key {
+                    keysym: keysym::RETURN,
+                    ..Key::default()
+                };
+                commit = self.press(enter)?.0;
+            }
+            self.restart_pages();
+        }
+        Ok(Outcome {
+            commit,
+            used: true,
+            state: self.state(),
+        })
+    }
+
+    fn more(&mut self) -> Result<Outcome> {
+        if self.more {
+            let (page, selected) = (self.page, self.panel.5);
+            self.turn(self.pages.len() - 1)?;
+            self.call("NextPage", &())?;
+            if self.panel_changed {
+                self.pages.push(candidates(&self.panel));
+                self.page += 1;
+            }
+            self.more = self.panel_changed && self.panel.8;
+            // mozc は、ページを送ると、選んでいる候補もそのページの先頭に変える。読む前に選んでいた候補へ戻す。
+            self.turn(page)?;
+            if self.engine == "mozc" {
+                for _ in self.panel.5..selected {
+                    self.press(Key {
+                        keysym: keysym::DOWN,
+                        ..Key::default()
+                    })?;
+                }
+            }
+        }
+        Ok(Outcome {
+            commit: String::new(),
+            used: true,
+            state: self.state(),
+        })
+    }
+
+    fn end(&mut self) -> Result<()> {
+        self.call("Reset", &())?;
+        self.preedit.clear();
+        self.panel = Panel::default();
+        self.restart_pages();
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests;

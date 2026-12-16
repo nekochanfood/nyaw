@@ -173,6 +173,8 @@ pub enum Request {
     SendNotification(subsystems::notifications::Outgoing),
     /// 通知をアクションなしで消去する（OS の通知センターから削除する。`Notifications::remove`）。
     RemoveNotification(u32),
+    /// 入力欄に打った文字を変換する。結果は [`Kernel::take_ime_events`] で受け取る。
+    Ime(subsystems::ime::Command),
 }
 
 /// アプリ全体の設定の変更（[`Kernel::set`]）。パネルを問わず効き、`PointerMode` と `AutoLaunch` 以外は設定ファイルへ書き戻される
@@ -1060,6 +1062,19 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.media = Some(media);
     }
 
+    /// 変換の結果（[`Request::Ime`] への返答。届いた順）。受け取ると空になる。
+    pub fn take_ime_events(&mut self) -> Vec<subsystems::ime::Event> {
+        self.subsystems
+            .ime
+            .as_ref()
+            .map_or_else(Vec::new, |ime| ime.take_events())
+    }
+
+    /// 文字の変換を差し替える（`boot` は OS の変換エンジンを使う。E2E・見本用は `Ime::fixed`）。
+    pub fn set_ime(&mut self, ime: subsystems::ime::Ime) {
+        self.subsystems.ime = Some(ime);
+    }
+
     /// 両目に映る範囲（ランタイムが教えてくれなければ `None`）。頭に付けて視野の端に出すもの（HUD）は、
     /// これを [`vr::Fov::safe`] に通した範囲に置く。
     pub fn fov(&self) -> Option<vr::Fov> {
@@ -1116,7 +1131,7 @@ impl<B: VrBackend> Kernel<B> {
             .submit(&mut self.subsystems.backend, panel, width, height, rgba)
     }
 
-    /// システムへの要求を処理する（[`Request`]）。メディアと通知の操作は各ワーカーへ送信するだけで待機しない。
+    /// システムへの要求を処理する（[`Request`]）。どの要求も各ワーカーへ送信するだけで待機しない。
     pub fn request(&mut self, request: Request) {
         match request {
             Request::Media(command) => {
@@ -1137,6 +1152,11 @@ impl<B: VrBackend> Kernel<B> {
             Request::RemoveNotification(id) => {
                 if let Some(n) = &self.subsystems.notifications {
                     n.remove(id);
+                }
+            }
+            Request::Ime(command) => {
+                if let Some(ime) = &self.subsystems.ime {
+                    ime.send(command);
                 }
             }
         }

@@ -4,8 +4,8 @@
 //! 新しい環境への対応は各サブシステム内に閉じ、上位層で環境ごとに分岐しない。
 
 pub use {
-    apps, audio, desktop, diagnostics, input, keyboard, media, net, notifications, os, rendering,
-    update, vr, wm,
+    apps, audio, desktop, diagnostics, ime, input, keyboard, media, net, notifications, os,
+    rendering, update, vr, wm,
 };
 
 use std::collections::HashMap;
@@ -79,6 +79,8 @@ pub struct Subsystems<B: VrBackend = Box<dyn VrBackend>> {
     pub media: Option<media::Media>,
     /// OS の通知の監視。`start_workers` でのみ起動する。
     pub notifications: Option<notifications::Notifications>,
+    /// 入力欄に打った文字の変換。`start_workers` でのみ起動する。
+    pub ime: Option<ime::Ime>,
 }
 
 /// 手の入力の元（[`Subsystems::poll`]）。
@@ -109,15 +111,17 @@ impl<B: VrBackend> Subsystems<B> {
             audio: audio::Engine::offline(48_000, false),
             media: None,
             notifications: None,
+            ime: None,
         }
     }
 
-    /// 音声・メディア監視・OS 通知監視のワーカーを起動する。本番の起動時のみ呼ぶ
+    /// 音声・メディア監視・OS 通知監視・文字の変換のワーカーを起動する。本番の起動時のみ呼ぶ
     /// （テスト用のカーネルは OS に触れないよう、呼ばない）。
     pub fn start_workers(&mut self) {
         self.audio = audio::Engine::open();
         self.media = Some(media::Media::start());
         self.notifications = Some(notifications::Notifications::start());
+        self.ime = Some(ime::Ime::start());
     }
 
     /// 待機・生入力の取得・機種別変換・押下のヒステリシスを一括処理する。

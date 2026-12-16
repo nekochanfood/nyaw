@@ -1,0 +1,210 @@
+use super::*;
+
+#[test]
+fn fcitx_languages_become_the_codes_of_the_screens() {
+    for (code, expected) in [
+        ("ja", Some("ja")),
+        ("zh_CN", Some("zh-Hans")),
+        ("zh_HK", Some("zh-Hant")),
+        ("pt_BR", Some("pt")),
+        ("", None),
+        ("*", None),
+    ] {
+        assert_eq!(language(code).as_deref(), expected, "{code}");
+    }
+}
+
+/// テストの間だけ使うフォルダー。fcitx5 より先に宣言する（後にドロップされ、fcitx5 が終了してから消える）。
+struct Dir(std::path::PathBuf);
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn start(name: &str) -> (Dir, Fcitx) {
+    let name = format!("ime-test-{}-{name}", std::process::id());
+    let dir = Dir(std::env::temp_dir().join(name));
+    let fcitx = Fcitx::start(&dir.0).unwrap();
+    (dir, fcitx)
+}
+
+/// 専用の fcitx5 で `engine` を使う。実際の fcitx5 とエンジンが要るので、ふだんは実行しない。
+fn fcitx(name: &str, engine: &str) -> (Dir, Fcitx) {
+    let (dir, mut fcitx) = start(name);
+    fcitx.begin(engine).unwrap();
+    assert_eq!(fcitx.engine, engine);
+    (dir, fcitx)
+}
+
+fn tap(fcitx: &mut Fcitx, keysym: u32) -> Outcome {
+    let key = Key {
+        keysym,
+        ..Key::default()
+    };
+    fcitx.key(key).unwrap()
+}
+
+fn write(fcitx: &mut Fcitx, text: &str) -> Outcome {
+    let outcomes = text.chars().map(|c| tap(fcitx, keysym::of_char(c)));
+    outcomes.last().unwrap()
+}
+
+/// 入力を始める前に候補を選ばれても止まらず、一覧を何度調べても、受信のキューがあふれて応答が止まることはない。
+#[test]
+#[ignore = "needs fcitx5"]
+fn a_fresh_engine_survives_stale_picks_and_repeated_listing() {
+    let (_dir, mut f) = start("fresh");
+    assert_eq!(f.select(0).unwrap().state, State::default());
+    for _ in 0..1100 {
+        f.engines().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "needs fcitx5 with mozc"]
+fn mozc_converts_and_pages_through_the_candidates() {
+    let (_dir, mut f) = fcitx("mozc", "mozc");
+    assert!(f.engines().unwrap().iter().any(|e| e.language == "ja"));
+    assert_eq!(write(&mut f, "nihongo").state.text(), "にほんご");
+    assert_eq!(tap(&mut f, keysym::SPACE).state.text(), "日本語");
+    let done = tap(&mut f, keysym::RETURN);
+    assert_eq!((done.commit.as_str(), done.used), ("日本語", true));
+    assert_eq!(done.state, State::default());
+    // 変換していないときの Enter は、入力欄が使う。
+    assert!(!tap(&mut f, keysym::RETURN).used);
+
+    // Space で次のページの候補へ進んでも、前のページの候補は一覧に残り、選べる。
+    write(&mut f, "kanji");
+    let first = tap(&mut f, keysym::SPACE);
+    let first = match first.state.candidates.is_empty() {
+        true => tap(&mut f, keysym::SPACE).state,
+        false => first.state,
+    };
+    let page = first.candidates.len();
+    let mut state = first.clone();
+    for _ in 0..page * 2 {
+        let before = state.selected.unwrap();
+        state = tap(&mut f, keysym::SPACE).state;
+        assert_eq!(state.selected, Some(before + 1));
+        assert_eq!(state.candidates[..page], first.candidates);
+    }
+    for _ in 0..page {
+        let before = state.selected.unwrap();
+        state = tap(&mut f, keysym::UP).state;
+        assert_eq!(state.selected, Some(before - 1));
+    }
+    let chosen = f.select(0).unwrap();
+    assert!(first.candidates[0].starts_with(&chosen.commit) && !chosen.commit.is_empty());
+
+    // 候補を最後まで読み足し、初めのページの候補と、後のページの候補を選ぶ。
+    for wanted in [2, 11] {
+        write(&mut f, "kanji");
+        tap(&mut f, keysym::SPACE);
+        let mut state = tap(&mut f, keysym::SPACE).state;
+        assert!(state.more && state.selected.is_some(), "{state:?}");
+        // 読み足しても、選んでいる候補と変換中の文字列は変わらない。
+        let chosen = (state.selected, state.text());
+        while state.more {
+            let before = state.candidates.len();
+            state = f.more().unwrap().state;
+            assert!(state.candidates.len() > before);
+            assert_eq!((state.selected, state.text()), chosen);
+        }
+        assert!(state.candidates.len() > 20, "{state:?}");
+        let word = state.candidates[wanted].clone();
+        let chosen = f.select(wanted).unwrap();
+        // 候補には `[半角]` のような注記が付くことがある。
+        assert!(
+            !chosen.commit.is_empty() && word.starts_with(&chosen.commit),
+            "{word} {chosen:?}"
+        );
+        assert_eq!(chosen.state, State::default());
+    }
+
+    // まだ選んでいない予測の候補も、選ぶと確定する。
+    let typed = write(&mut f, "arigatou").state;
+    assert!(
+        typed.selected.is_none() && !typed.candidates.is_empty(),
+        "{typed:?}"
+    );
+    while f.more {
+        f.more().unwrap();
+        assert_eq!(f.state().text(), "ありがとう");
+    }
+    let chosen = f.select(0).unwrap();
+    assert!(!chosen.commit.is_empty(), "{chosen:?}");
+    assert_eq!(chosen.state, State::default());
+
+    // 入力を終えると、変換中の文字列は残らない。
+    write(&mut f, "ab");
+    f.end().unwrap();
+    assert_eq!(write(&mut f, "ka").state.text(), "か");
+    // Ctrl+Space は fcitx5 の切り替えにならない。
+    tap(&mut f, keysym::ESCAPE);
+    f.key(Key {
+        keysym: keysym::SPACE,
+        control: true,
+        ..Key::default()
+    })
+    .unwrap();
+    assert_eq!(write(&mut f, "ki").state.text(), "き");
+}
+
+#[test]
+#[ignore = "needs fcitx5 with pinyin, chewing, hangul and mozc"]
+fn the_other_engines_convert_and_unknown_ones_pass_the_keys() {
+    let (_dir, mut f) = fcitx("others", "pinyin");
+    let typed = write(&mut f, "nihao").state;
+    assert!(typed.candidates.iter().any(|c| c == "你好"), "{typed:?}");
+    assert_eq!(f.select(0).unwrap().commit, "你好");
+
+    f.begin("hangul").unwrap();
+    assert_eq!(write(&mut f, "gks").state.text(), "한");
+    // 確定と、使わなかった打鍵が一緒に届く。
+    let done = tap(&mut f, keysym::RETURN);
+    assert_eq!((done.commit.as_str(), done.used), ("한", false));
+
+    f.begin("chewing").unwrap();
+    assert!(write(&mut f, "su3").state.text().contains('你'));
+
+    f.begin("no-such-engine").unwrap();
+    assert!(!tap(&mut f, keysym::of_char('a')).used);
+    f.begin("mozc").unwrap();
+    assert_eq!(write(&mut f, "a").state.text(), "あ");
+}
+
+/// 打鍵を続けても、候補が前の打鍵のものとずれない。
+#[test]
+#[ignore = "needs fcitx5 with mozc"]
+fn results_belong_to_their_key() {
+    let (_dir, mut f) = fcitx("order", "mozc");
+    let start = Instant::now();
+    for round in 0..40 {
+        for (key, shown) in [('k', "ｋ"), ('a', "か"), ('n', "かｎ"), ('a', "かな")] {
+            let state = tap(&mut f, keysym::of_char(key)).state;
+            assert_eq!(state.text(), shown, "round {round}");
+        }
+        let state = tap(&mut f, keysym::SPACE).state;
+        assert!(state.preedit.iter().any(|s| s.focused), "round {round}");
+        tap(&mut f, keysym::ESCAPE);
+        tap(&mut f, keysym::ESCAPE);
+        let empty = f.end().map(|()| f.state()).unwrap();
+        assert_eq!(empty, State::default());
+    }
+    println!("{:?} per key", start.elapsed() / (40 * 7));
+}
+
+/// fcitx5 が落ちると、呼び出しは `Err` になって戻る。
+#[test]
+#[ignore = "needs fcitx5 with mozc"]
+fn a_dead_fcitx_is_reported() {
+    let (_dir, mut f) = fcitx("dead", "mozc");
+    write(&mut f, "a");
+    f._fcitx.0.kill().unwrap();
+    f._fcitx.0.wait().unwrap();
+    let start = Instant::now();
+    assert!(f.key(Key::default()).is_err());
+    assert!(start.elapsed() < CALL_TIMEOUT + Duration::from_secs(1));
+}
