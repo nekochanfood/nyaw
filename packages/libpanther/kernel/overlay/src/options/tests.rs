@@ -239,7 +239,7 @@ fn brightness_stacks_on_the_dim_of_a_parent() {
     ov.set_dimmed(0, true);
     ov.tick(&mut vr);
     ov.set_brightness(&mut vr.backend, 0.5);
-    assert!((vr.backend.overlays[0].tint - (1.0 - DIM) * 0.5).abs() < 1e-6);
+    assert!((vr.backend.overlays[0].tint - (1.0 - STYLE.dim) * 0.5).abs() < 1e-6);
 }
 
 /// ランタイムが明るさを乗算できなければ、画素を暗くして送る。

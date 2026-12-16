@@ -7,8 +7,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use std::time::Instant;
 
-use animation::{Animation, Motion, Transition};
-use metrics::{BRACKET_PAD_PX, PANEL_MARGIN};
+use animation::{Animation, Transition};
+pub use animation::{Curve, Ease};
+pub use metrics::PanelMetrics;
 use subsystems::{Frame, Subsystems, desktop::Cursor, rendering::Surface, vr};
 
 use vr::{Device, Hand, HandSkeleton, Mat3, OverlayId, Pose, Quat, Vec2, Vec3, VrBackend, VrError};
@@ -29,7 +30,9 @@ mod options;
 mod panels;
 mod pointers;
 mod status;
+mod style;
 mod surface;
+pub use style::Style;
 pub use surface::SURFACE_LIFT;
 
 pub use corner::ResizeLimits;
@@ -99,6 +102,8 @@ pub struct Panel {
     pub size: Vec2,
     /// クアッドに貼る UI サーフェスのピクセル数。
     pub resolution: (u32, u32),
+    /// パネル面をクアッドの縁から離す幅（px。[`PanelMetrics::margin`]）。
+    margin: f32,
     /// 取り付け先デバイスとデバイスから見たパネルの相対姿勢。
     pub attached: Option<(Device, Pose)>,
     /// グラブで移動不可。取り付け先がなければ空間に固定される。
@@ -234,7 +239,7 @@ pub enum Pointer {
     /// （上端に [`DOCK_HINT_PX`] の帯を加えた解像度をオーバーレイ層が決定）。パネルより奥に描画。内容は [`Overlay::dock_hint`]。
     Dock,
     /// 角を囲む線。角で大きさを変えられるパネル（[`Overlay::set_corner_resize`]）の角を指している間と、掴んで大きさを
-    /// 変えている間、その角に置く。窓の中心がパネル面の角に来て、窓 1px がパネル 1px になる（[`metrics::CORNER_HANDLE_PX`]）。
+    /// 変えている間、その角に置く。窓の中心がパネル面の角に来て、窓 1px がパネル 1px になる（[`PanelMetrics::corner_handle`]）。
     /// 右下の角の線を描けば、ほかの角には回して置く。
     Corner,
 }
@@ -280,9 +285,6 @@ const TOOLTIP_SORT: u32 = LASER_SORT + 3;
 /// 目標との差が [`SNAP`] 未満なら目標にスナップする。
 const SMOOTH: f32 = 0.3;
 const SNAP: f32 = 1e-5;
-/// 子が開いている間の親の暗転度（黒との混合率）。子に注目させつつ読める程度に抑える。
-/// 暗転の遷移時間は子のフェードイン（0.2 秒）・アウト（0.15 秒）と同一。
-const DIM: f32 = 0.45;
 /// 空間全体の暗転（[`Overlay::set_veil`]）の濃さ（黒の不透明度）の既定値。周囲がうっすら見える程度にする。
 /// [`Overlay::set_veil_opacity`] で変更できる。
 pub const VEIL: f32 = 0.5;
@@ -492,8 +494,8 @@ struct Glide {
     last: Instant,
 }
 
-/// ポータル: 手とダッシュボードの切り替えで、元の所で下へ抜けながら消え（[`Motion::PortalOut`]）、
-/// 新しい所へ一瞬で移って下から現れる（[`Motion::PortalIn`]）。移動の途中は見せない。
+/// ポータル: 手とダッシュボードの切り替えで、元の所で下へ抜けながら消え（[`Style::portal_out`]）、
+/// 新しい所へ一瞬で移って下から現れる（[`Style::portal_in`]）。移動の途中は見せない。
 #[derive(Debug)]
 struct Portal {
     /// 始めた時の姿勢（消える側はここで見せる）。
@@ -508,6 +510,8 @@ struct Portal {
 
 #[derive(Debug, Default)]
 pub struct Overlay {
+    /// 見た目を決める値（[`Overlay::set_style`]）。
+    style: Style,
     /// 最後に手前へ出した順番（`layers::raise`）。
     raises: u64,
     // shortcut: 閉じた ID の記録は終了まで残す。メモリが問題になれば世代付き ID に移行する。

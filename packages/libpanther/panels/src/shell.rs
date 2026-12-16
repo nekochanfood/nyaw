@@ -30,6 +30,11 @@ pub trait Shell: 'static {
         false
     }
 
+    /// パネルの動きと寸法。カーネルは、パネルの出入りや移動にこの値を使う。寸法は、アプリが描くパネルに合わせる。
+    fn style(&self) -> kernel::overlay::Style {
+        kernel::overlay::Style::default()
+    }
+
     /// 画面の動きを止めるか（全体設定）。真の間、カーネルは全パネルのイン・アウトなどの動きをやめる。
     fn reduced_motion(&self, cx: &App) -> bool {
         let _ = cx;

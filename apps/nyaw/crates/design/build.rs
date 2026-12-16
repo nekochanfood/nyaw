@@ -26,6 +26,7 @@ const THEMES: [&str; 2] = ["light", "dark"];
 fn main() {
     twemoji();
     icons::generate(Path::new(&env::var("OUT_DIR").unwrap()));
+    durations();
     println!("cargo:rerun-if-changed=tokens.json");
     let src = fs::read_to_string("tokens.json").expect("tokens.json の読み込みに失敗");
     let root: Value = serde_json::from_str(&src).expect("tokens.json の JSON パースに失敗");
@@ -236,6 +237,30 @@ fn main() {
 
     fs::write(
         Path::new(&env::var("OUT_DIR").unwrap()).join("tokens.rs"),
+        out,
+    )
+    .unwrap();
+}
+
+/// 動きの長さを durations.json（唯一の情報源）の `duration-ms` から生成する。
+fn durations() {
+    println!("cargo:rerun-if-changed=durations.json");
+    let root: Value =
+        serde_json::from_str(&fs::read_to_string("durations.json").expect("durations.json"))
+            .expect("durations.json の JSON パースに失敗");
+    let mut out = String::from("pub mod duration_ms {\n");
+    for (name, v) in obj(&root, "duration-ms") {
+        writeln!(
+            out,
+            "    pub const {}: u64 = {};",
+            konst(name),
+            v.as_u64().unwrap()
+        )
+        .unwrap();
+    }
+    out += "}\n";
+    fs::write(
+        Path::new(&env::var("OUT_DIR").unwrap()).join("duration_ms.rs"),
         out,
     )
     .unwrap();

@@ -47,7 +47,7 @@ impl Overlay {
             return;
         }
         let at = parent.map(|p| self.panels[p.panel].pose);
-        // ドック・アンドック時は可視ならトランジションで移動する。どちらも少し行き過ぎてから収まり（[`Motion::Pop`]）、
+        // ドック・アンドック時は可視ならトランジションで移動する。どちらも少し行き過ぎてから収まり（[`Style::dock`]）、
         // アンドック時は離脱を示すため手前へ飛び出す。グラブ中は手に追従するため移動しない。
         let held = self.grabbed(id);
         let q = &self.panels[id];
@@ -55,7 +55,11 @@ impl Overlay {
             q.parent.is_some_and(|p| p.slot.is_some()),
             parent.is_some_and(|p| p.slot.is_some()),
         );
-        let motion = if to_slot { Motion::Pop } else { Motion::Move };
+        let motion = if to_slot {
+            self.style.dock
+        } else {
+            self.style.shift
+        };
         // 手からダッシュボードへは、ポータルで移る（移動はしない）。
         let from_hand = q.parent.is_none()
             && q.attached
@@ -75,9 +79,9 @@ impl Overlay {
             _ if held => None,
             (true, false) if parent.is_none() && !q.hidden => Some((
                 Some(q.pose * Pose::new(Vec3::Z * UNDOCK_PULL, Quat::IDENTITY)),
-                Motion::Pop,
+                self.style.dock,
             )),
-            (false, true) => Some((None, Motion::Pop)),
+            (false, true) => Some((None, self.style.dock)),
             _ => None,
         };
         if let Some((to, motion)) = to {
@@ -142,7 +146,7 @@ impl Overlay {
         let p = &mut self.panels[id];
         // 子の面の画素数。ランタイムは幅と画素の縦横比で描くので、比は変えずに範囲へ収める。
         let res = Vec2::new(p.resolution.0 as f32, p.resolution.1 as f32);
-        let margin = if p.capture { 0.0 } else { PANEL_MARGIN };
+        let margin = if p.capture { 0.0 } else { p.margin };
         let inner = (res - Vec2::splat(2.0 * margin)).max(Vec2::ONE);
         let size = res * (face * Vec2::new(w, h) / inner).min_element();
         (p.offset, p.pose, p.lift) = (offset, pose, 0.0);
@@ -250,19 +254,19 @@ impl Overlay {
         slot_offset_in(&self.panels, &self.present, self.scale(), id, parent, tilt)
     }
 
-    /// 子 `id` の親から見た姿勢を `offset`（等倍のつもりの値）に変え、今の位置から滑らかに移す（[`Motion::Move`]）。
+    /// 子 `id` の親から見た姿勢を `offset`（等倍のつもりの値）に変え、今の位置から滑らかに移す（[`Style::shift`]）。
     /// 親の無いパネルには何もしない。
     pub fn set_offset(&mut self, id: PanelId, offset: Pose) {
         if self.panels[id].parent.is_none() {
             return;
         }
-        self.glide_to(id, None, Motion::Move);
+        self.glide_to(id, None, self.style.shift);
         let scaled = Pose::new(offset.position * self.scale(), offset.orientation);
         self.panels[id].offset = scaled;
     }
 
     /// `id` を現在位置から `to`（`None` なら毎 tick 算出のドック位置）へ `motion` で移動する（[`Glide`]）。非表示ならその場で移動。
-    pub(crate) fn glide_to(&mut self, id: PanelId, to: Option<Pose>, motion: Motion) {
+    pub(crate) fn glide_to(&mut self, id: PanelId, to: Option<Pose>, motion: Curve) {
         let q = &mut self.panels[id];
         if q.animates() && q.surface.has_texture() && !q.hidden {
             let tween = Animation::new(0.0, 1.0, motion);
@@ -294,7 +298,7 @@ impl Overlay {
                 .advance(now.saturating_duration_since(g.last).as_secs_f32());
             g.last = now;
             let to = g.to.unwrap_or(p.pose);
-            // オーバーシュートする動き（[`Motion::Pop`]）でも向きはオーバーシュートさせない。
+            // オーバーシュートする動き（[`Style::dock`]）でも向きはオーバーシュートさせない。
             p.pose = Pose::new(
                 g.from.position.lerp(to.position, t),
                 g.from.orientation.slerp(to.orientation, t.clamp(0.0, 1.0)),
@@ -303,13 +307,13 @@ impl Overlay {
         });
     }
 
-    /// ナビバーを持ち主の下端へ配置する。持ち主面の下端（シャドウマージン [`PANEL_MARGIN`] の内側）の左右中央を
+    /// ナビバーを持ち主の下端へ配置する。持ち主面の下端（影の余白 [`PanelMetrics::margin`] の内側）の左右中央を
     /// アンカーに、バーの上端の左右中央を合わせる。頭から同じ見かけサイズになるようアンカーまでの距離に比例して拡大する
-    /// （固定した持ち主のバーは 1m 先でのサイズ固定。切り替えは [`Motion::Morph`] で移す）。
+    /// （固定した持ち主のバーは 1m 先でのサイズ固定。切り替えは [`Style::morph`] で移す）。
     /// 持ち主の出入りアニメーション（75%〜100%）で縮んだ下端にも追従する。
-    /// 持ち主もバーも非ポイント状態で [`NAV_BAR_LINGER`] 経過するとフェードアウトし（[`Motion::Fade`]）、完了後に
+    /// 持ち主もバーも非ポイント状態で [`NAV_BAR_LINGER`] 経過するとフェードアウトし（[`Style::fade`]）、完了後に
     /// ランタイムのオーバーレイを解放する（[`Surface::park`]。パネル・ビュー・最終画像は保持）。
-    /// ポイントされたら再生成して出現する（[`Motion::Enter`]）。
+    /// ポイントされたら再生成して出現する（[`Style::enter`]）。
     pub(crate) fn place_nav_bars(&mut self, vr: &mut dyn VrBackend, now: Instant) {
         for &id in &self.present {
             let Some(owner) = self.panels[id]
@@ -345,7 +349,7 @@ impl Overlay {
                 let to = if docked { 1.0 } else { 0.0 };
                 let animated = p.animates() && p.surface.has_texture();
                 let pinned = p.pinned.get_or_insert(Transition::rest(to));
-                pinned.go(to, Motion::Morph, now, animated);
+                pinned.go(to, self.style.morph, now, animated);
                 let k = pinned.at(now).0;
                 let far = anchor.distance(eye);
                 p.nav_bar_size * (far + (1.0 - far) * k)
@@ -359,7 +363,11 @@ impl Overlay {
             let asleep = now.saturating_duration_since(p.pointed_at) >= NAV_BAR_LINGER;
             let to = if asleep { 0.0 } else { 1.0 };
             let woke = p.wake.target() != to && !asleep;
-            let motion = if asleep { Motion::Fade } else { Motion::Enter };
+            let motion = if asleep {
+                self.style.fade
+            } else {
+                self.style.enter
+            };
             p.wake.go(to, motion, now, p.animates());
             let (awake, _) = p.wake.at(now);
             // 出入りと暗転度は持ち主と同期（バーは close されても持ち主が消えきるまで残存する）。

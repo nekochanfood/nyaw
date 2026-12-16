@@ -19,7 +19,7 @@ fn nav_bar_hangs_under_its_owner_at_a_constant_apparent_size() {
         ov.tick(&mut vr);
         let p = ov.panel(bar);
         // 頭（原点）から見て持ち主面の下端（シャドウマージン内側）の左右中央にバーの上端の左右中央が合う。
-        let anchor = Vec3::new(0.0, -0.5 + PANEL_MARGIN / 100.0, z);
+        let anchor = Vec3::new(0.0, -0.5 + STYLE.panel.margin / 100.0, z);
         let top = p.pose.position + Vec3::Y * p.size.y / 2.0 - Vec3::Z * HUD_LIFT;
         assert!(
             top.normalize().abs_diff_eq(anchor.normalize(), 1e-5),
@@ -625,7 +625,7 @@ fn hiding_a_parent_hides_its_children_and_stops_input_until_shown() {
 fn hiding_a_dialog_restores_its_parents_brightness() {
     let (mut vr, mut ov) = with_child(true);
     ov.tick(&mut vr);
-    assert_eq!(ov.panel(0).dim_to, DIM);
+    assert_eq!(ov.panel(0).dim_to, STYLE.dim);
     ov.set_hidden(&mut vr.backend, 1, true);
     ov.tick(&mut vr);
     assert_eq!(ov.panel(0).dim_to, 0.0);
@@ -845,7 +845,7 @@ fn a_dimmed_panel_darkens_without_a_child_and_still_takes_input() {
     let (mut vr, mut ov) = setup();
     ov.set_dimmed(0, true);
     ov.tick(&mut vr);
-    assert_eq!(ov.panel(0).dim_to, DIM);
+    assert_eq!(ov.panel(0).dim_to, STYLE.dim);
     controller(&mut vr, at(0.0, 0.0, 0.0), &[("trigger/value", 1.0)]);
     assert!(ov.tick(&mut vr).iter().any(|e| e.panel == 0));
     ov.set_dimmed(0, false);
@@ -962,7 +962,7 @@ fn a_captured_drag_reports_the_other_captured_panel_it_points_at() {
 fn over_child_fits_its_face_into_the_area_without_stretching() {
     let (mut vr, mut ov) = with_child(false);
     ov.set_panel_capture(0, true);
-    let margin = PANEL_MARGIN as u32;
+    let margin = STYLE.panel.margin as u32;
     ov.set_content_resolution(1, (100 + 2 * margin, 100 + 2 * margin));
     lay_over(&mut vr, &mut ov, 1, [0.0, 0.0, 0.5, 0.25]);
     let child = ov.panel(1);

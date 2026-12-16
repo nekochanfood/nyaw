@@ -5,13 +5,11 @@
 
 use super::magnet::GHOST_SINK;
 use super::*;
-use metrics::{CORNER_HANDLE_PX, PANEL_RADIUS};
 
 /// 角とみなす範囲: パネル面の角から内側へこの幅（px）と、その外側の影の余白。
 // ponytail: 固定の幅。掴みにくい・誤って掴むならここで調整する。
 const ZONE_PX: f32 = 64.0;
-/// 代わりの板の不透明度と、板の絵の画素数（パネルの画素数に対する割合。板は無地なので粗くてよい）。
-const STAND_IN_ALPHA: f32 = 0.6;
+/// 代わりの板の絵の画素数（パネルの画素数に対する割合。板は無地なので粗くてよい）。
 const STAND_IN_SCALE: f32 = 0.25;
 /// 離した後、新しい大きさの絵を待つ上限（秒）。絵が届かなくても（隠れている間など）、これを過ぎたら中身へ戻す。
 const STAND_IN_WAIT: f32 = 1.0;
@@ -241,9 +239,9 @@ impl Overlay {
             let on = !p.closed && (stretch.is_some() || si.waiting.is_some());
             // 中身が消えて板が出る・中身が戻る。
             let (to, motion) = if on {
-                (1.0, Motion::Exit)
+                (1.0, self.style.exit)
             } else {
-                (0.0, Motion::Enter)
+                (0.0, self.style.enter)
             };
             si.shown.go(to, motion, now, p.animates());
             let shown = si.shown.at(now).0;
@@ -267,7 +265,11 @@ impl Overlay {
             }
             let upload = si.sent != Some(px);
             if upload {
-                let rgba = rounded_rect(px, PANEL_RADIUS * STAND_IN_SCALE, STAND_IN_ALPHA);
+                let rgba = rounded_rect(
+                    px,
+                    self.style.panel.radius * STAND_IN_SCALE,
+                    self.style.stand_in,
+                );
                 si.surface.store(px.0, px.1, &rgba);
                 si.sent = Some(px);
             }
@@ -295,9 +297,9 @@ impl Overlay {
                 h.line.at = target;
             }
             let (to, motion) = if target.is_some() {
-                (1.0, Motion::Enter)
+                (1.0, self.style.enter)
             } else {
-                (0.0, Motion::Exit)
+                (0.0, self.style.exit)
             };
             h.line.shown.go(to, motion, now, !animation::reduced());
             let alpha = h.line.shown.at(now).0;
@@ -320,7 +322,8 @@ impl Overlay {
                         (face * corner + shift).extend(-GHOST_SINK),
                         Quat::from_rotation_z(roll),
                     );
-                let width = CORNER_HANDLE_PX as f32 * t.size.x / t.resolution.0 as f32 * k;
+                let width =
+                    self.style.panel.corner_handle as f32 * t.size.x / t.resolution.0 as f32 * k;
                 (pose, width)
             });
             let p = &mut self.panels[id];

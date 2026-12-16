@@ -9,12 +9,12 @@ const LIMITS: ResizeLimits = ResizeLimits {
     keep_aspect: false,
 };
 /// パネル面の縁とクアッドの縁の間隔（m。1m あたり 1000px）。
-const MARGIN: f32 = metrics::PANEL_MARGIN / 1000.0;
+const MARGIN: f32 = STYLE.panel.margin / 1000.0;
 
 /// 1m × 0.5m（1000 × 500px、1m あたり 1000px）のパネルを正面 1m に置き、角で大きさを変えられるようにする。
 fn resizable() -> (Subsystems<MockBackend>, Overlay) {
     let mut vr = Subsystems::with_backend(MockBackend::default());
-    let mut ov = Overlay::new();
+    let mut ov = overlay();
     ov.add_panel(
         &mut vr.backend,
         "main",
@@ -60,7 +60,7 @@ fn stand_in(vr: &Subsystems<MockBackend>) -> Option<&MockOverlay> {
         .find(|o| o.key.starts_with("app.stand-in") && !o.destroyed)
 }
 
-fn wait(motion: Motion) {
+fn wait(motion: Curve) {
     std::thread::sleep(std::time::Duration::from_millis(motion.duration_ms() + 50));
 }
 
@@ -196,7 +196,7 @@ fn the_content_fades_to_a_stand_in_until_it_is_redrawn_at_the_new_size() {
     controller(&mut vr, aim(0.45, -0.2), &GRAB);
     ov.tick(&mut vr);
     assert!(stand_in(&vr).is_some_and(|o| o.visible));
-    wait(Motion::Exit);
+    wait(STYLE.exit);
     controller(&mut vr, aim(0.55, -0.2), &GRAB);
     settle(&mut vr, &mut ov);
     assert!(content(&vr) < 1e-6, "{}", content(&vr));
@@ -211,13 +211,13 @@ fn the_content_fades_to_a_stand_in_until_it_is_redrawn_at_the_new_size() {
     controller(&mut vr, aim(0.55, -0.2), &[]);
     ov.tick(&mut vr);
     assert_eq!(ov.panel(0).resolution, (1200, 500));
-    wait(Motion::Enter);
+    wait(STYLE.enter);
     ov.tick(&mut vr);
     assert!(content(&vr) < 1e-6);
     // 届いたら中身へ戻り、板は捨てる。
     draw(&mut vr, &mut ov);
     ov.tick(&mut vr);
-    wait(Motion::Enter);
+    wait(STYLE.enter);
     ov.tick(&mut vr);
     assert_eq!(content(&vr), 1.0);
     assert!((vr.backend.overlays[0].width_m - 1.2).abs() < 1e-4);
@@ -230,7 +230,7 @@ fn the_content_comes_back_even_if_no_new_picture_arrives() {
     drag(&mut vr, &mut ov, (0.45, -0.2), (0.55, -0.2));
     std::thread::sleep(std::time::Duration::from_secs_f32(STAND_IN_WAIT + 0.05));
     ov.tick(&mut vr);
-    wait(Motion::Enter);
+    wait(STYLE.enter);
     ov.tick(&mut vr);
     assert!(stand_in(&vr).is_none());
     assert!((vr.backend.overlays[0].alpha - 1.0).abs() < 1e-6);
@@ -277,7 +277,7 @@ fn the_corner_line_fades_in_at_the_pointed_corner() {
             "corner",
             Pose::IDENTITY,
             Vec2::splat(0.1),
-            (CORNER_HANDLE_PX, CORNER_HANDLE_PX),
+            (STYLE.panel.corner_handle, STYLE.panel.corner_handle),
         )
         .unwrap();
     ov.set_pointer(&mut vr.backend, line, Hand::Right, Pointer::Corner);
@@ -290,11 +290,11 @@ fn the_corner_line_fades_in_at_the_pointed_corner() {
     ov.tick(&mut vr);
     let o = &vr.backend.overlays[line];
     assert!(o.visible && o.alpha < 1.0, "{}", o.alpha);
-    wait(Motion::Enter);
+    wait(STYLE.enter);
     ov.tick(&mut vr);
     let o = &vr.backend.overlays[line];
     assert!((o.alpha - 1.0).abs() < 1e-6);
-    assert!((o.width_m - CORNER_HANDLE_PX as f32 / 1000.0).abs() < 1e-5);
+    assert!((o.width_m - STYLE.panel.corner_handle as f32 / 1000.0).abs() < 1e-5);
     let face = Vec2::new(0.5, 0.25) - Vec2::splat(MARGIN);
     assert!(
         o.pose
@@ -327,7 +327,7 @@ fn the_corner_line_fades_in_at_the_pointed_corner() {
     ov.tick(&mut vr);
     assert!(!ov.corner_held(Hand::Right));
     assert!(vr.backend.overlays[line].visible);
-    wait(Motion::Exit);
+    wait(STYLE.exit);
     ov.tick(&mut vr);
     assert!(!vr.backend.overlays[line].visible);
 }

@@ -44,11 +44,11 @@ nyaw は、libpanther のクレートをパスの依存として使う。逆向�
 | 層 | クレート | 概要 |
 |---|---|---|
 | 0 | [`libpanther/foundation/logger`](../../packages/libpanther/foundation/logger/AGENT.md) | logfmt 形式に対応した横断的構造化ロガー。 |
-| 0 | [`libpanther/foundation/animation`](../../packages/libpanther/foundation/animation/AGENT.md) | アニメーション計算と遷移状態の管理。GPUI や UI 部品には依存しない。 |
+| 0 | [`libpanther/foundation/animation`](../../packages/libpanther/foundation/animation/AGENT.md) | アニメーションの計算と遷移の状態の管理。長さや緩急の値は持たない。GPUI や UI 部品には依存しない。 |
 | 0 | [`libpanther/foundation/appinfo`](../../packages/libpanther/foundation/appinfo/AGENT.md) | アプリの識別情報の定義（名前、識別子、登録キー、バージョン、取得元）。保持は `os` が行う。 |
 | 0 | [`crates/languages`](crates/languages/AGENT.md) | 対応する言語（コードと自称名）。一覧はルートの `locales/languages.json` から生成する。 |
 | 0 | [`crates/lottie`](crates/lottie/AGENT.md) | Lottie の再生（指定フレームの描画、押した位置の部品の判定、区間の名前）。GPUI には依存しない。 |
-| 0 | `libpanther/foundation/metrics` | オーバーレイ層とデザイン層が共有するパネルの寸法。 |
+| 0 | `libpanther/foundation/metrics` | オーバーレイ層とデザイン層が共有する、パネルの寸法の型。値は `design` が持つ。 |
 | 0 | [`libpanther/foundation/pixels`](../../packages/libpanther/foundation/pixels/AGENT.md) | 画面を取り込む側と VR ランタイムが受け渡す、画素の並びと画像の型。 |
 | 1 | [`libpanther/subsystems`](../../packages/libpanther/subsystems/AGENT.md) | 各サブシステムの再エクスポートと、VR ランタイムの入力から共通フレーム情報を作る処理。 |
 | 1 | [`libpanther/subsystems/apps`](../../packages/libpanther/subsystems/apps/AGENT.md) | インストール済みアプリの解決（名前・実行ファイル名・アイコン）と Windows での起動。Linux の起動は `desktop` が行う。 |
@@ -127,7 +127,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 - **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
-- **寸法と動きの分離**: `metrics` および `animation` クレートは GPUI に依存しないため、`overlay` がパネルのアニメーションや余白計算に参照できる。`design` は UI 層以上のみで利用する。
+- **寸法と動きの値**: パネルの寸法と、動きの長さと緩急は nyaw の見た目を決めるため、`design` が持つ。libpanther は、値の型と、値に沿って動かす仕組みだけを持つ。`overlay` はパネルの移動や余白の計算にも同じ値を使うため、`ui` が `overlay::Style` にまとめ、`Shell::style` で渡す。
 - **ライセンスの境界**: libpanther のクレート（`MIT OR Apache-2.0`）は、nyaw のクレート（`MPL-2.0`）に依存してはならない（開発用の依存も同様）。依存すると、libpanther を利用する側にも MPL の条件が及ぶ。新しいクレートは、どちらに置くかを決める。ライセンスは、それぞれのワークスペースの指定を継承する（`license.workspace = true`）。ライセンスと、libpanther の依存が外に出ないことは、上記の 2 つの検査が確かめる。
 
 ### OS 機能の禁止の仕組み

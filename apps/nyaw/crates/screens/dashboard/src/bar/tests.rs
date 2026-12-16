@@ -26,6 +26,7 @@ fn docked_at(distance: f32, height: f32) -> Vec3 {
     use kernel::vr::mock::MockBackend;
     let mut vr = Subsystems::with_backend(MockBackend::default());
     let mut ov = Overlay::new();
+    ov.set_style(ui::style());
     let bar = ov
         .add_panel(
             &mut vr.backend,

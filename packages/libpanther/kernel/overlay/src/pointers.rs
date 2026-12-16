@@ -31,9 +31,9 @@ impl Overlay {
         for h in self.hands.values_mut() {
             // レーザーを隠す・戻すはフェードする。
             let (to, motion) = if h.hide_laser {
-                (0.0, Motion::Exit)
+                (0.0, self.style.exit)
             } else {
-                (1.0, Motion::Return)
+                (1.0, self.style.restore)
             };
             h.laser_fade
                 .get_or_insert(Transition::rest(1.0))

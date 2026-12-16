@@ -155,13 +155,13 @@ fn paint(camera: &Camera, layer: &Layer, out: &mut [f32]) {
     }
 }
 
-/// 代わりに写す画像の角の半径（m）。アプリのパネルの角は、パネルの画素数で `PANEL_RADIUS`（px）なので、
+/// 代わりに写す画像の角の半径（m）。アプリのパネルの角は、パネルの画素数で `design::radius::XL`（px）なので、
 /// 密度（1m あたりの画素数）が違うパネル（ミラーリングした画面など）でも、角を囲む線と同心になるようにする。
 /// 代わりの画像の絵は元のパネルの高さのまま写すので、元の絵の高さとの比で密度が分かる。
 fn radius(panel: &Panel) -> f32 {
     match (panel.height(), panel.texture.as_deref()) {
         (Some(height), Some(texture)) if height > 0.0 && texture.height > 0 => {
-            metrics::PANEL_RADIUS * height / texture.height as f32
+            design::radius::XL * height / texture.height as f32
         }
         _ => RADIUS,
     }
@@ -504,7 +504,7 @@ mod tests {
 
     #[test]
     fn the_corner_radius_follows_the_panel_density() {
-        // 1m あたり 1000 画素なら、PANEL_RADIUS（px）がそのまま m になり、密度が倍なら半分になる
+        // 1m あたり 1000 画素なら、radius::XL（px）がそのまま m になり、密度が倍なら半分になる
         let sparse = panel(1.0, -1.0, Image::new(1000, 1000));
         let dense = panel(1.0, -1.0, Image::new(2000, 2000));
         assert!((radius(&sparse) - 0.024).abs() < 1e-6);

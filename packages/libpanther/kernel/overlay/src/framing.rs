@@ -205,9 +205,9 @@ impl Overlay {
             return;
         };
         let (to, motion) = if self.framing.is_some() {
-            (1.0, Motion::Enter)
+            (1.0, self.style.enter)
         } else {
-            (0.0, Motion::Exit)
+            (0.0, self.style.exit)
         };
         view.shown.go(to, motion, now, !animation::reduced());
         if let Some(shape) = self.framing {

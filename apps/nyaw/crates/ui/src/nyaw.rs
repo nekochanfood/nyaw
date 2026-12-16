@@ -1,5 +1,6 @@
 //! nyaw の [`Shell`]: フレームループに、nyaw の書体、テーマと言語、ナビゲーションバー、効果音、仮想キーボード、案内を差し込む。
 
+use kernel::overlay::Style;
 use preferences::ThemeMode;
 
 use super::*;
@@ -57,6 +58,10 @@ impl Shell for Nyaw {
         design::Theme::set_accent(accent.unwrap_or_default(), cx);
         i18n::set_current(cx, preferences.language);
         true
+    }
+
+    fn style(&self) -> Style {
+        style()
     }
 
     fn reduced_motion(&self, cx: &App) -> bool {
@@ -155,6 +160,27 @@ impl Shell for Nyaw {
     fn after_input(&self, panel: PanelId, window: &mut Window, cx: &mut App) {
         cue::flush(panel, window, cx);
         link::flush(panel, window, cx);
+    }
+}
+
+/// nyaw のパネルの動きと寸法。
+pub fn style() -> Style {
+    use design::animation::Motion;
+    Style {
+        panel: design::PANEL,
+        enter: Motion::Enter.curve(),
+        exit: Motion::Exit.curve(),
+        restore: Motion::Return.curve(),
+        shift: Motion::Move.curve(),
+        morph: Motion::Morph.curve(),
+        fade: Motion::Fade.curve(),
+        // どちらも少し行き過ぎてから収まる
+        dock: Motion::Pop.curve(),
+        portal_out: Motion::PortalOut.curve(),
+        portal_in: Motion::PortalIn.curve(),
+        // 子に注目させつつ、親も読める程度に抑える
+        dim: 0.45,
+        stand_in: 0.6,
     }
 }
 

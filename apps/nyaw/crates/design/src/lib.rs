@@ -5,7 +5,7 @@
 //! 2. **Utilities**（[`Theme`]）: 役割（Radix Colors に倣い、`accent` → `blue` のようなスケールの別名、`accent-solid` のような段の用途名、`panel` のようなテーマで変わる名前）→ 色。部品は役割のみを参照する。
 //!    役割の組のコントラスト比は build.rs が検証するため、スケールを変更しても可読性を確保できない組み合わせは作成できない。
 //!
-//! アニメーション（[`animation`]）: 出現・消滅・移動の 3 種の [`animation::Motion`] と、値を時間で遷移させる [`animation::Animation`]。実体は `animation` クレート。
+//! アニメーション（[`animation`]）: 出現・消滅・移動の 3 種の [`animation::Motion`] と、値を時間で遷移させる [`animation::Animation`]。値を動かす仕組みは libpanther の `animation` クレート。
 //! 3. **Components**（[`components`]）: ボタン・スイッチ・スライダー。
 //!
 //! アイコンは Phosphor を [`icon`] モジュールで path として描画する（使用するもののみをビルドに含める）。
@@ -15,7 +15,7 @@
 
 include!(concat!(env!("OUT_DIR"), "/tokens.rs"));
 
-pub use ::animation;
+pub mod animation;
 pub use animation::duration_ms;
 mod accent;
 pub use accent::{Accent, Fill, fill, fill_on};
@@ -62,10 +62,24 @@ pub use lottie::{IntroStatus, IntroWatch, SWEEP_FRAME, intro_logo};
 #[cfg(feature = "gpui")]
 include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 
-pub use metrics::{
-    BRACKET_LINE_PX, BRACKET_PAD_PX, CORNER_HANDLE_PX, PANEL_MARGIN, PANEL_SHADOW_BLUR,
+/// パネルの影のぼかし（ガウスの σ）。オフセットなしで四方へ広がる影により、重なったパネル間の境界を示す。
+pub const PANEL_SHADOW_BLUR: f32 = 8.0;
+/// パネル背景をウィンドウ端から離す幅。影はパネルのテクスチャ内に描画するため、この範囲に収める。
+/// GPUI は影を σ の 3 倍まで描画するため、同値にして影が途切れないようにする。
+pub const PANEL_MARGIN: f32 = 3.0 * PANEL_SHADOW_BLUR;
+/// 角枠（beam の `bracket`。はまる所の見本などが使う、角丸矩形の隅だけを囲む線）の太さ（px）。
+pub const BRACKET_LINE_PX: f32 = 6.0;
+/// パネル面から角枠の外側までの幅（px）。面と線の間に、線の太さの 2 倍の隙間を空ける。
+pub const BRACKET_PAD_PX: f32 = 3.0 * BRACKET_LINE_PX;
+/// 角を囲む線の窓の一辺（px。[`metrics::PanelMetrics::corner_handle`]）。
+pub const CORNER_HANDLE_PX: u32 = 240;
+/// オーバーレイ層が配置に使う、パネルの寸法。
+pub const PANEL: metrics::PanelMetrics = metrics::PanelMetrics {
+    margin: PANEL_MARGIN,
+    radius: radius::XL,
+    frame_pad: BRACKET_PAD_PX,
+    corner_handle: CORNER_HANDLE_PX,
 };
-const _: () = assert!(radius::XL == metrics::PANEL_RADIUS);
 
 /// ライトかダークか。`Theme::of(mode)` で役割の色を引く。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]

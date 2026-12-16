@@ -240,7 +240,7 @@ impl Overlay {
                         slot,
                         if hold { slot } else { target },
                         self.dt,
-                        animated,
+                        animated.then_some(self.style.dock),
                     ),
                     _ => (approach(p.pose, target, self.dt), None),
                 };

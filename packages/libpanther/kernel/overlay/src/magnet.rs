@@ -49,8 +49,8 @@ pub(crate) struct Magnet {
     tilt: f32,
     /// はまる所に付いている（はまっていた画面を掴んだ・近づけて吸い付いた）。抜けるまで、はまる所から動かない。
     pub(crate) stuck: bool,
-    /// 抜けた・吸い付いたときの動き（始めた姿勢・経過秒）。終わるまで、置きたい所へ [`Motion::Pop`] で向かう。
-    jump: Option<(Pose, f32)>,
+    /// 抜けた・吸い付いたときの動き（始めた姿勢、経過秒、長さと緩急）。終わるまで、置きたい所へ向かう。
+    jump: Option<(Pose, f32, Curve)>,
 }
 
 /// 手ごとの見本の出具合。置き場所が分かるよう、出入りのフェードのほかは動かさない。
@@ -133,15 +133,15 @@ impl Magnet {
 
     /// 手が置きたい所 `target` と、はまる所 `slot` から、この tick の画面の姿勢（今は `cur`）。
     /// はまる所に付いている間ははまる所から動かず、抜けると手へ飛び出す。外れている間は近づくほどはまる所へ引き寄せ、
-    /// 吸い付くとはまる所へ飛び込む。どちらも少し行き過ぎてから収まる（[`Motion::Pop`]）。抜けた・吸い付いたら `Some(stuck)`。
-    /// `animated` が偽なら、行き過ぎる動きを付けずに、その場で `want` へ移る。
+    /// 吸い付くとはまる所へ飛び込む。どちらも少し行き過ぎてから収まる（[`Style::dock`]）。抜けた・吸い付いたら `Some(stuck)`。
+    /// `jump` はそのときの動き。`None` なら動きを付けずに、その場で `want` へ移る。
     pub(crate) fn follow(
         &mut self,
         cur: Pose,
         slot: Pose,
         target: Pose,
         dt: f32,
-        animated: bool,
+        jump: Option<Curve>,
     ) -> (Pose, Option<bool>) {
         let x = target.position.distance(slot.position);
         let flipped = match self.stuck {
@@ -151,7 +151,7 @@ impl Magnet {
         };
         if let Some(stuck) = flipped {
             self.stuck = stuck;
-            self.jump = animated.then_some((cur, 0.0));
+            self.jump = jump.map(|curve| (cur, 0.0, curve));
         }
         let want = if self.stuck {
             slot
@@ -163,21 +163,21 @@ impl Magnet {
             )
         };
         let pose = match &mut self.jump {
-            Some((from, t)) => {
+            Some((from, t, curve)) => {
                 *t += dt;
-                let p = Motion::Pop.progress(std::time::Duration::from_secs_f32(*t));
+                let p = curve.progress(std::time::Duration::from_secs_f32(*t));
                 if p >= 1.0 {
                     self.jump = None;
                     want
                 } else {
-                    let e = Motion::Pop.ease(p);
+                    let e = curve.ease(p);
                     Pose::new(
                         from.position.lerp(want.position, e),
                         from.orientation.slerp(want.orientation, e.clamp(0.0, 1.0)),
                     )
                 }
             }
-            None if self.stuck || !animated => want,
+            None if self.stuck || jump.is_none() => want,
             None => approach(cur, want, dt),
         };
         (pose, flipped)
@@ -344,7 +344,7 @@ impl Overlay {
                 let face = size - Vec2::splat(2.0 * face_margin(target) / target.space);
                 let density =
                     (target.resolution.0 as f32 / size.x).min(GHOST_MAX_PX / face.max_element());
-                let rect = face + Vec2::splat(2.0 * BRACKET_PAD_PX / density);
+                let rect = face + Vec2::splat(2.0 * self.style.panel.frame_pad / density);
                 let res = (
                     (rect.x * density).round().max(1.0) as u32,
                     (rect.y * density).round().max(1.0) as u32 + DOCK_HINT_PX,
@@ -365,9 +365,9 @@ impl Overlay {
             let p = &mut self.panels[id];
             // [`Ghost::ready`] になるまでは出さない（絵が届くのは、UI 層が窓の大きさを合わせて描き直した後）。
             let (to, motion) = if held.is_some() && h.ghost.ready && h.ghost.near {
-                (1.0, Motion::Enter)
+                (1.0, self.style.enter)
             } else {
-                (0.0, Motion::Exit)
+                (0.0, self.style.exit)
             };
             h.ghost.shown.go(to, motion, now, animated);
             let alpha = h.ghost.shown.at(now).0;

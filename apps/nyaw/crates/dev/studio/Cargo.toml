@@ -18,7 +18,7 @@ app = [
     "dep:app_shell",
     "dep:beam",
     "dep:dashboard",
-    "dep:design",
+    "design/gpui",
     "dep:desktop",
     "dep:gpui",
     "dep:gpui_windows",
@@ -35,8 +35,8 @@ app = [
 
 [dependencies]
 glam.workspace = true
-# パネルの角の半径（PANEL_RADIUS）
-metrics.workspace = true
+# パネルの角の半径（radius::XL）。画面を使わないときは、値だけを使う
+design = { path = "../../design", default-features = false }
 png = "0.18"
 serde = { version = "1", features = ["derive"] }
 toml = "0.9"
@@ -44,7 +44,6 @@ toml = "0.9"
 app_shell = { workspace = true, optional = true }
 beam = { workspace = true, optional = true }
 dashboard = { workspace = true, optional = true, features = ["test-support"] }
-design = { workspace = true, optional = true }
 # 撮る PC のモニターの代わりに 1 台だけを並べる（show_one_screen）
 desktop = { workspace = true, optional = true, features = ["test-support"] }
 gpui = { workspace = true, optional = true }

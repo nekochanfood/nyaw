@@ -15,4 +15,4 @@ shared='\.gitattributes$|\.github/workflows/changes\.yml$'
 echo "nyaw=$(match "^(apps/nyaw/|packages/|clippy\.toml$|\.cargo/|apps/web/studio/|assets/|locales/|\.github/workflows/ci\.yml$|\.github/scripts/(vendor-tests|linux-deps)\.sh$|$shared)")"
 # ウェブサイトはアプリのデザイントークンとフォントも読む。翻訳（locales/）は両方が読み、文書（docs/）はウェブサイトが読む。
 # プラグインの文言は、ウェブサイトの用語の辞書のテストが読む
-echo "web=$(match "^(apps/web/|assets/|locales/|docs/|apps/nyaw/plugins/.+/locales/|apps/nyaw/crates/design/tokens\.json$|packages/libpanther/foundation/animation/durations\.json$|apps/nyaw/crates/design/fonts/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/workflows/web\.yml$|$shared)")"
+echo "web=$(match "^(apps/web/|assets/|locales/|docs/|apps/nyaw/plugins/.+/locales/|apps/nyaw/crates/design/(tokens|durations)\.json$|apps/nyaw/crates/design/fonts/|(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$|\.github/workflows/web\.yml$|$shared)")"
