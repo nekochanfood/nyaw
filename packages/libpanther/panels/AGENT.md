@@ -19,6 +19,7 @@ GPUI の非表示（オフスクリーン）ウィンドウを用いてパネル
 
 | `sync_settings` | 毎フレーム、パネルごと。`kernel` が解釈しない設定の反映。`true` を返すと全パネルを描き直す。 |
 | `sync_gestures` | 毎フレーム、パネルごと。アプリが差し込んだ操作（`kernel::overlay::Gesture`）と画面の間で、状態を受け渡す。 |
+| `sync_stream_gestures` | `sync_gestures` と同じとき。配信への入力に割り込む操作（`kernel::StreamGesture`）と画面の間で、状態を受け渡す。 |
 | `style` | 毎フレーム、パネルごと。パネルの動きの長さと緩急、余白や角丸の寸法（`kernel::overlay::Style`）を返す。 |
 | `tooltips_shown` | ツールチップを手に振り分けるとき。 |
 | `redraws_all` | パネルの描画を判断するとき。`true` の間は表示中の全パネルを毎フレーム描き直す（キャッシュしたビューも組み直す）。 |
@@ -28,6 +29,7 @@ GPUI の非表示（オフスクリーン）ウィンドウを用いてパネル
 | `dims`、`keeps_awake` | パネルの同期。値が変わると、カーネルに暗転とバーの表示の維持を送る。 |
 | `panel_changed` | パネルの状態か全体設定が変わったとき。 |
 | `dock_snapped` | 画面がドックに付いた、または離れたとき（アプリの操作が知らせたときと、見えている独立した画面か手に持った画面をボタンやメニューではめたとき）。 |
+| `after_sync` | 毎フレーム、パネルごと。状態を書き戻した後、描く前に呼ぶ。ウィンドウが要る処理に使う。 |
 | `before_input`、`after_input` | 入力を配送する前後。部品の依頼（[`requests`](../requests/AGENT.md)）はここで取り出す。 |
 
 フレームループを使わずに `sync_panel`、`dispatch_input`、`PanelRoot` などを呼ぶ場合は、先に `set_shell` で差し込む。差し込まなければ、すべて既定の動作になる。

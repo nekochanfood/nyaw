@@ -586,6 +586,7 @@ pub fn window_presence(pid: u32) -> Option<bool> {
 }
 
 /// 離した後の候補全体を、キャッシュを使わずに照会する。
+#[derive(Debug)]
 pub struct WindowQuery {
     #[cfg(target_os = "linux")]
     candidates: Vec<u32>,

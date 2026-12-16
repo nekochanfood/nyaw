@@ -41,6 +41,11 @@ pub trait Shell: 'static {
         let _ = (gestures, cx);
     }
 
+    /// 配信に差し込む操作（[`kernel::StreamGesture`]）と画面の間で、状態を受け渡す。[`Shell::sync_gestures`] と同じときに呼ぶ。
+    fn sync_stream_gestures(&self, gestures: &mut kernel::StreamGestures, cx: &mut App) {
+        let _ = (gestures, cx);
+    }
+
     /// 画面の動きを止めるか（全体設定）。真の間、カーネルは全パネルのイン・アウトなどの動きをやめる。
     fn reduced_motion(&self, cx: &App) -> bool {
         let _ = cx;
@@ -116,21 +121,9 @@ pub trait Shell: 'static {
         let _ = (panel, input, cx);
     }
 
-    /// 配信で運んだ中身を送るゲームを、特定できないか（[`Kernel::set_game_blocked`]）。配信を押している間、毎フレーム呼ぶ。
-    fn game_blocked(&self, cx: &mut App) -> bool {
-        let _ = cx;
-        false
-    }
-
-    /// [`Shell::game_blocked`] を確認している最中か（[`Kernel::set_game_checking`]）。配信を押している間、毎フレーム呼ぶ。
-    fn game_checking(&self, cx: &mut App) -> bool {
-        let _ = cx;
-        false
-    }
-
-    /// 配信で運んだ中身を、ゲームへ送った（送れずに離した場合を含む）。`source` は、運び始めた配信のパネル。`window` は、パネルの寸法を測るために使う。
-    fn game_dropped(&self, source: PanelId, window: &Window, cx: &mut App) {
-        let _ = (source, window, cx);
+    /// `panel` の状態を書き戻した後、描く前に毎フレーム呼ぶ。
+    fn after_sync(&self, panel: PanelId, window: &mut Window, cx: &mut App) {
+        let _ = (panel, window, cx);
     }
 
     /// `panel` に入力を配送した直後に呼ぶ。部品が登録した依頼（`requests`）を取り出す。

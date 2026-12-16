@@ -66,7 +66,9 @@ pub fn specs() -> Vec<PanelSpec> {
                 PanelSpec::root(Pose::IDENTITY, move |_, _, _| Cursor { hand })
                     .sized(Vec2::splat(CURSOR_M), CURSOR_PX)
                     .pointer(hand, Pointer::Cursor),
-                PanelSpec::root(Pose::IDENTITY, move |panel, _, _| {
+                PanelSpec::root(Pose::IDENTITY, move |panel, _, cx| {
+                    cx.observe_global::<ui::Dragged>(|_, cx| cx.notify())
+                        .detach();
                     DragLayer::new(hand, panel)
                 })
                 .sized(Vec2::splat(0.4), DRAG_PX)

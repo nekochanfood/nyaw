@@ -372,11 +372,7 @@ pub fn run_shell(
                             slots.drawn[panel] = None;
                             redraw = true;
                         }
-                        let dropped =
-                            std::mem::take(&mut cx.default_global::<PanelControl>().game_drops);
-                        for source in dropped {
-                            self::shell(cx).game_dropped(source, window, cx);
-                        }
+                        self::shell(cx).after_sync(panel, window, cx);
                         // パネル固有の状態（`control::shared_change`）の変更のたびに他パネルまで再描画させない。
                         let status = kernel.status(panel);
                         others = changed
