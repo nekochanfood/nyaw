@@ -11,7 +11,7 @@ kernel.workspace = true
 languages.workspace = true
 logger.workspace = true
 serde = { version = "1", features = ["derive"] }
-toml = "0.9"
+toml = "1.1"
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

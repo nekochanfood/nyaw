@@ -13,7 +13,7 @@ logger.workspace = true
 profiler.workspace = true
 requests.workspace = true
 # アプリの設定のテーブル（Shell::sync_settings）
-toml = "0.9"
+toml = "1.1"
 
 [dev-dependencies]
 kernel = { workspace = true, features = ["novr", "test-support"] }

@@ -8,7 +8,7 @@ license = "MPL-2.0"
 [dependencies]
 panels.workspace = true
 preferences.workspace = true
-toml = "0.9"
+toml = "1.1"
 # 描画は kernel::rendering が担当する。入力注入とテストには test-support フィーチャーを使用する。
 gpui = { workspace = true, features = ["test-support"] }
 gpui_platform = { workspace = true, features = ["test-support"] }
