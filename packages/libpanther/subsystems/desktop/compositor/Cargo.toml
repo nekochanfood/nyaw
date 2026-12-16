@@ -17,7 +17,7 @@ smithay = { version = "0.7", default-features = false, features = ["wayland_fron
 # コンポジタのクリップボードとホストのクリップボード（X11、data-control のある Wayland）を結ぶ（src/clipboard.rs）。
 arboard = { version = "3.7", default-features = false, features = ["wayland-data-control"] }
 # X11 のアプリ向けの XIM のサーバー名を、xwayland-satellite の X ディスプレイから引く。
-x11rb = "0.13"
+x11rb = "0.14"
 # コピーされたテキストの読み取りに期限を付ける（poll）。起動したアプリを終了させる（シグナル）。
 libc = "0.2"
 rustix = { version = "1", features = ["event", "process"] }

@@ -26,7 +26,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 wl-clipboard-rs = "0.9"
 # ドラッグされた HTML の画像 URL を属性値として読む（src/linux/text.rs）。
 html-escape = "0.2"
-x11rb = { version = "0.13", features = ["shm", "randr", "xfixes", "xtest", "damage"] }
+x11rb = { version = "0.14", features = ["shm", "randr", "xfixes", "xtest", "damage"] }
 wayland-client = "0.31"
 wayland-protocols = { version = "0.32", features = ["client", "unstable", "staging"] }
 wayland-protocols-wlr = { version = "0.3", features = ["client"] }
