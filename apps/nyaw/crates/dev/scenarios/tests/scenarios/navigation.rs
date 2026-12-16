@@ -160,6 +160,18 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
         .click("setting-mirror-fps")
         .click("setting-fps-30");
     assert_eq!(kit.kernel.settings().mirror_frame_rate, 30);
+    if kernel::desktop::capabilities().monitor_capture {
+        use kernel::desktop::MonitorCapture;
+        assert_eq!(kit.kernel.settings().monitor_capture, MonitorCapture::Wgc);
+        kit.click("setting-monitor-capture")
+            .click("setting-monitor-dxgi");
+        assert_eq!(kit.kernel.settings().monitor_capture, MonitorCapture::Dxgi);
+        assert_eq!(kit.read(|v| v.open), None);
+        kit.click("setting-monitor-capture")
+            .click("setting-monitor-wgc");
+        assert_eq!(kit.kernel.settings().monitor_capture, MonitorCapture::Wgc);
+        assert_eq!(kit.kernel.settings().mirror_frame_rate, 30);
+    }
     kit.click("settings-input")
         .click("settings-keyboard")
         .click("setting-keyboard")

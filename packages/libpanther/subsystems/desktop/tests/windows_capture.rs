@@ -1,7 +1,7 @@
 //! 実デスクトップを使用するため、`--ignored` を明示的に指定した場合にのみ実行される。
 #![cfg(windows)]
 
-use desktop::{Source, SourceKind, Sources, Status, Stream, Touch, TouchPhase};
+use desktop::{MonitorCapture, Source, SourceKind, Sources, Status, Stream, Touch, TouchPhase};
 use std::{
     sync::{Mutex, mpsc},
     thread,
@@ -9,11 +9,11 @@ use std::{
 };
 use windows::{
     Win32::{
-        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, SIZE, WPARAM},
+        Foundation::{COLORREF, HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM},
         Graphics::Gdi::*,
+        System::SystemServices::MK_LBUTTON,
         UI::{
             HiDpi::{DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2, SetThreadDpiAwarenessContext},
-            Input::Pointer::GetPointerTouchInfo,
             WindowsAndMessaging::*,
         },
     },
@@ -24,9 +24,41 @@ static TOUCHES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static TARGETS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 static NATIVE_INPUT: Mutex<()> = Mutex::new(());
 
-#[test]
-#[ignore = "captures the real desktop with WGC; run explicitly on an interactive Windows desktop"]
-fn wgc_screen_produces_frames() {
+// ウィンドウのテストはどちらの設定でも WGC のままであることを確かめる。
+macro_rules! capture_tests {
+    ($($case:ident),+ $(,)?) => {
+        mod wgc {
+            $(
+                #[test]
+                #[ignore = "uses the interactive Windows desktop and mouse"]
+                fn $case() { super::run(super::$case, desktop::MonitorCapture::Wgc); }
+            )+
+        }
+        mod dxgi {
+            $(
+                #[test]
+                #[ignore = "uses the interactive Windows desktop and mouse"]
+                fn $case() { super::run(super::$case, desktop::MonitorCapture::Dxgi); }
+            )+
+        }
+    };
+}
+
+capture_tests!(
+    screen_produces_frames,
+    captures_each_monitor_and_updates_pixels,
+    window_resize_native_mouse_and_source_close,
+    occluded_window_activation_and_rejected_touch_do_not_stop_capture,
+    context_menu_is_captured_apart_from_the_window_and_takes_clicks,
+    popup_arrives_with_its_own_alpha_and_nothing_behind_it,
+);
+
+fn run(case: fn(MonitorCapture), method: MonitorCapture) {
+    let _guard = NATIVE_INPUT.lock().unwrap_or_else(|e| e.into_inner());
+    case(method);
+}
+
+fn screen_produces_frames(method: MonitorCapture) {
     let sources = Sources::refresh().unwrap();
     let mut list = None;
     until(|| {
@@ -39,7 +71,8 @@ fn wgc_screen_produces_frames() {
         .into_iter()
         .find(|s| s.kind == SourceKind::Screen)
         .unwrap();
-    let stream = Stream::start(source).unwrap();
+    let stream =
+        Stream::start_with_capture(source, desktop::DEFAULT_FRAME_RATE, None, method).unwrap();
     let mut frame = None;
     until(|| {
         if let Some(update) = stream.poll() {
@@ -60,19 +93,99 @@ fn wgc_screen_produces_frames() {
     );
 }
 
+fn captures_each_monitor_and_updates_pixels(method: MonitorCapture) {
+    unsafe extern "system" fn collect(
+        _: HMONITOR,
+        _: HDC,
+        rect: *mut RECT,
+        data: LPARAM,
+    ) -> windows::core::BOOL {
+        unsafe { (*(data.0 as *mut Vec<RECT>)).push(*rect) };
+        true.into()
+    }
+    let mut monitors = Vec::<RECT>::new();
+    unsafe {
+        SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+        EnumDisplayMonitors(
+            None,
+            None,
+            Some(collect),
+            LPARAM(&mut monitors as *mut _ as isize),
+        )
+        .ok()
+        .unwrap();
+    }
+    let sources = Sources::refresh().unwrap();
+    let mut list = None;
+    until(|| {
+        list = sources.poll();
+        list.is_some()
+    });
+    let screens: Vec<_> = list
+        .unwrap()
+        .unwrap()
+        .into_iter()
+        .filter(|s| s.kind == SourceKind::Screen)
+        .collect();
+    assert!(!screens.is_empty());
+    assert_eq!(screens.len(), monitors.len());
+    // 一覧と同じ列挙順で、対象モニターだけに小さな色見本を表示する。
+    for (screen, rect) in screens.into_iter().zip(monitors) {
+        let window = TestWindow(Some(unsafe {
+            CreateWindowExW(
+                WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_LAYERED | WS_EX_NOACTIVATE,
+                w!("STATIC"),
+                w!(""),
+                WS_POPUP | WS_VISIBLE,
+                rect.left + 100,
+                rect.top + 100,
+                64,
+                64,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap()
+        }));
+        let stream =
+            Stream::start_with_capture(screen, desktop::DEFAULT_FRAME_RATE, None, method).unwrap();
+        for (color, channel) in [(0xffff0000, 0), (0xff0000ff, 2)] {
+            unsafe { paint_layered(window.0.unwrap(), 64, 64, &[color; 64 * 64]) };
+            until(|| {
+                let Some(update) = stream.poll() else {
+                    return false;
+                };
+                assert!(
+                    !matches!(update.status, Status::Failed(_) | Status::Closed),
+                    "{:?}",
+                    update.status
+                );
+                let Some(frame) = update.frame else {
+                    return false;
+                };
+                assert_eq!(frame.width, (rect.right - rect.left) as u32);
+                assert_eq!(frame.height, (rect.bottom - rect.top) as u32);
+                let i = (132 * frame.width as usize + 132) * 4;
+                let pixel = &frame.rgba().unwrap()[i..i + 4];
+                pixel[3] == 255 && pixel[channel] > 128 && pixel[2 - channel] < 100
+            });
+        }
+    }
+}
+
 unsafe extern "system" fn procedure(
     hwnd: HWND,
     message: u32,
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    if matches!(message, WM_POINTERDOWN | WM_POINTERUPDATE | WM_POINTERUP) {
-        let mut info = Default::default();
-        if unsafe { GetPointerTouchInfo((wparam.0 & 0xffff) as u32, &mut info) }.is_ok() {
-            TOUCHES.lock().unwrap().push(message);
-            TARGETS.lock().unwrap().push(hwnd.0 as isize);
-        }
-        return LRESULT(0);
+    // Windows の配信は SendInput でマウスを動かす。押す前の移動をドラッグと数えない。
+    if matches!(message, WM_LBUTTONDOWN | WM_LBUTTONUP)
+        || (message == WM_MOUSEMOVE && wparam.0 & MK_LBUTTON.0 as usize != 0)
+    {
+        TOUCHES.lock().unwrap().push(message);
+        TARGETS.lock().unwrap().push(hwnd.0 as isize);
     }
     unsafe { DefWindowProcW(hwnd, message, wparam, lparam) }
 }
@@ -123,10 +236,7 @@ fn until(mut check: impl FnMut() -> bool) {
     }
 }
 
-#[test]
-#[ignore = "opens a real window, captures WGC frames and injects OS touch; run on an interactive Windows desktop"]
-fn wgc_window_resize_native_touch_and_source_close() {
-    let _guard = NATIVE_INPUT.lock().unwrap();
+fn window_resize_native_mouse_and_source_close(method: MonitorCapture) {
     TOUCHES.lock().unwrap().clear();
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -136,7 +246,8 @@ fn wgc_window_resize_native_touch_and_source_close() {
             hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
             ..Default::default()
         };
-        assert_ne!(RegisterClassW(&class), 0);
+        static REGISTER: std::sync::Once = std::sync::Once::new();
+        REGISTER.call_once(|| assert_ne!(RegisterClassW(&class), 0));
     }
     let mut window = TestWindow(Some(unsafe {
         CreateWindowExW(
@@ -168,7 +279,8 @@ fn wgc_window_resize_native_touch_and_source_close() {
         .into_iter()
         .find(|s| s.kind == SourceKind::Window && s.name == "nyaw desktop capture E2E")
         .expect("test window in source list");
-    let stream = Stream::start(source).unwrap();
+    let stream =
+        Stream::start_with_capture(source, desktop::DEFAULT_FRAME_RATE, None, method).unwrap();
     let mut first = None;
     until(|| {
         if let Some(update) = stream.poll() {
@@ -212,7 +324,7 @@ fn wgc_window_resize_native_touch_and_source_close() {
             y: 0.5,
         })
         .unwrap();
-    until(|| TOUCHES.lock().unwrap().contains(&WM_POINTERDOWN));
+    until(|| TOUCHES.lock().unwrap().contains(&WM_LBUTTONDOWN));
     stream
         .touch(Touch {
             id: 0,
@@ -221,7 +333,7 @@ fn wgc_window_resize_native_touch_and_source_close() {
             y: 0.55,
         })
         .unwrap();
-    until(|| TOUCHES.lock().unwrap().contains(&WM_POINTERUPDATE));
+    until(|| TOUCHES.lock().unwrap().contains(&WM_MOUSEMOVE));
     stream
         .touch(Touch {
             id: 0,
@@ -230,7 +342,7 @@ fn wgc_window_resize_native_touch_and_source_close() {
             y: 0.55,
         })
         .unwrap();
-    until(|| TOUCHES.lock().unwrap().contains(&WM_POINTERUP));
+    until(|| TOUCHES.lock().unwrap().contains(&WM_LBUTTONUP));
     unsafe {
         DestroyWindow(window.0.take().unwrap()).unwrap();
     }
@@ -242,10 +354,7 @@ fn wgc_window_resize_native_touch_and_source_close() {
     });
 }
 
-#[test]
-#[ignore = "uses isolated native windows, WGC and OS touch to verify activation and occlusion"]
-fn occluded_window_activation_and_rejected_touch_do_not_stop_capture() {
-    let _guard = NATIVE_INPUT.lock().unwrap();
+fn occluded_window_activation_and_rejected_touch_do_not_stop_capture(method: MonitorCapture) {
     TOUCHES.lock().unwrap().clear();
     TARGETS.lock().unwrap().clear();
     unsafe {
@@ -256,7 +365,8 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture() {
             hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
             ..Default::default()
         };
-        assert_ne!(RegisterClassW(&class), 0);
+        static REGISTER: std::sync::Once = std::sync::Once::new();
+        REGISTER.call_once(|| assert_ne!(RegisterClassW(&class), 0));
     }
     let create = |title, ex_style| {
         TestWindow(Some(unsafe {
@@ -283,7 +393,8 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture() {
     );
     let hwnd = source_window.0.unwrap();
     let source = window_source("nyaw desktop visibility source");
-    let stream = Stream::start(source).unwrap();
+    let stream =
+        Stream::start_with_capture(source, desktop::DEFAULT_FRAME_RATE, None, method).unwrap();
     let poll_frame = || {
         stream.poll().is_some_and(|u| {
             assert!(
@@ -311,7 +422,7 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture() {
     stream.touch(down).unwrap();
     until(|| {
         poll_frame();
-        TOUCHES.lock().unwrap().contains(&WM_POINTERDOWN)
+        TOUCHES.lock().unwrap().contains(&WM_LBUTTONDOWN)
     });
     assert!(
         TARGETS
@@ -326,7 +437,7 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture() {
             ..down
         })
         .unwrap();
-    until(|| TOUCHES.lock().unwrap().contains(&WM_POINTERUP));
+    until(|| TOUCHES.lock().unwrap().contains(&WM_LBUTTONUP));
     TOUCHES.lock().unwrap().clear();
     TARGETS.lock().unwrap().clear();
     unsafe {
@@ -371,7 +482,7 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture() {
         DestroyWindow(cover.0.take().unwrap()).unwrap();
     }
     stream.touch(down).unwrap();
-    until(|| TOUCHES.lock().unwrap().contains(&WM_POINTERDOWN));
+    until(|| TOUCHES.lock().unwrap().contains(&WM_LBUTTONDOWN));
     assert!(
         TARGETS
             .lock()
@@ -385,7 +496,7 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture() {
             ..down
         })
         .unwrap();
-    until(|| TOUCHES.lock().unwrap().contains(&WM_POINTERUP));
+    until(|| TOUCHES.lock().unwrap().contains(&WM_LBUTTONUP));
     unsafe {
         DestroyWindow(source_window.0.take().unwrap()).unwrap();
     }
@@ -399,10 +510,7 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture() {
 
 /// 取得元のウィンドウから開いたメニュー（別のウィンドウ）を、ウィンドウの外へはみ出した所も含めて取り込み、
 /// メニューの項目を押すとその項目が選ばれる。
-#[test]
-#[ignore = "opens a real window and its menu, captures the menu and clicks an item; run on an interactive Windows desktop"]
-fn context_menu_is_captured_apart_from_the_window_and_takes_clicks() {
-    let _guard = NATIVE_INPUT.lock().unwrap();
+fn context_menu_is_captured_apart_from_the_window_and_takes_clicks(method: MonitorCapture) {
     let (go, wait) = mpsc::channel::<()>();
     let (opened, ready) = mpsc::channel::<()>();
     let (chosen_tx, chosen) = mpsc::channel();
@@ -415,7 +523,8 @@ fn context_menu_is_captured_apart_from_the_window_and_takes_clicks() {
             hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
             ..Default::default()
         };
-        assert_ne!(RegisterClassW(&class), 0);
+        static REGISTER: std::sync::Once = std::sync::Once::new();
+        REGISTER.call_once(|| assert_ne!(RegisterClassW(&class), 0));
         let window = TestWindow(Some(
             CreateWindowExW(
                 WS_EX_TOPMOST,
@@ -435,7 +544,7 @@ fn context_menu_is_captured_apart_from_the_window_and_takes_clicks() {
         ));
         let hwnd = window.0.unwrap();
         opened.send(()).unwrap();
-        while wait.try_recv().is_err() {
+        while matches!(wait.try_recv(), Err(mpsc::TryRecvError::Empty)) {
             let mut message = MSG::default();
             while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
                 let _ = TranslateMessage(&message);
@@ -455,7 +564,8 @@ fn context_menu_is_captured_apart_from_the_window_and_takes_clicks() {
     });
     ready.recv_timeout(Duration::from_secs(15)).unwrap();
     let source = window_source("nyaw desktop menu E2E");
-    let stream = Stream::start(source).unwrap();
+    let stream =
+        Stream::start_with_capture(source, desktop::DEFAULT_FRAME_RATE, None, method).unwrap();
     until(|| {
         stream.poll().is_some_and(|u| {
             assert!(!matches!(u.status, Status::Failed(_)), "{:?}", u.status);
@@ -463,6 +573,19 @@ fn context_menu_is_captured_apart_from_the_window_and_takes_clicks() {
         })
     });
     assert!(stream.popups().is_empty());
+    // 最初のクリックによる前面化でメニューが閉じないよう、取得元をクリックしてから開く。
+    TOUCHES.lock().unwrap().clear();
+    for phase in [TouchPhase::Down, TouchPhase::Up] {
+        stream
+            .touch(Touch {
+                id: 0,
+                phase,
+                x: 0.5,
+                y: 0.5,
+            })
+            .unwrap();
+    }
+    until(|| TOUCHES.lock().unwrap().contains(&WM_LBUTTONUP));
     go.send(()).unwrap();
     let mut popup = None;
     until(|| {
@@ -503,10 +626,7 @@ fn context_menu_is_captured_apart_from_the_window_and_takes_clicks() {
 
 /// メニューの画像はメニューのウィンドウだけから取る。透明な所（Chrome などのメニューが周りに持つ余白）には後ろのウィンドウが
 /// 写らず、メニューの透明度がそのまま（事前乗算アルファで）届く。
-#[test]
-#[ignore = "opens real windows and captures a translucent popup with WGC; run on an interactive Windows desktop"]
-fn popup_arrives_with_its_own_alpha_and_nothing_behind_it() {
-    let _guard = NATIVE_INPUT.lock().unwrap();
+fn popup_arrives_with_its_own_alpha_and_nothing_behind_it(method: MonitorCapture) {
     const WIDTH: i32 = 200;
     const HEIGHT: i32 = 100;
     let (window, popup) = unsafe {
@@ -517,7 +637,8 @@ fn popup_arrives_with_its_own_alpha_and_nothing_behind_it() {
             hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
             ..Default::default()
         };
-        assert_ne!(RegisterClassW(&class), 0);
+        static REGISTER: std::sync::Once = std::sync::Once::new();
+        REGISTER.call_once(|| assert_ne!(RegisterClassW(&class), 0));
         let create = |ex_style, title, style, x, y, width, height| {
             TestWindow(Some(
                 CreateWindowExW(
@@ -569,7 +690,8 @@ fn popup_arrives_with_its_own_alpha_and_nothing_behind_it() {
         (window, popup)
     };
     let source = window_source("nyaw desktop alpha E2E");
-    let stream = Stream::start(source).unwrap();
+    let stream =
+        Stream::start_with_capture(source, desktop::DEFAULT_FRAME_RATE, None, method).unwrap();
     let mut found = None;
     until(|| {
         stream.poll();

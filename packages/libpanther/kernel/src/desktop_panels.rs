@@ -9,7 +9,7 @@ use subsystems::input::ClickButton;
 
 pub(super) struct DesktopPanel {
     stream: Option<Stream>,
-    /// 配信対象（[`Kernel::start_desktop`] で開始した場合のみ。FPS 変更時に再起動する）。
+    /// 配信対象（[`Kernel::start_desktop`] で開始した場合のみ。設定変更時に再起動する）。
     source: Option<desktop::Source>,
     pub status: Status,
     contacts: [Option<Vec2>; 2],
@@ -318,10 +318,11 @@ impl<B: VrBackend> Kernel<B> {
     ) {
         if let Some(source) = source {
             let window = source.kind == desktop::SourceKind::Window;
-            match Stream::start_with(
+            match Stream::start_with_capture(
                 source.clone(),
                 frame_rate,
                 self.subsystems.backend.import_formats(),
+                self.config.desktop.monitor_capture,
             )
             .and_then(|stream| self.set_desktop_stream(panel, stream))
             {
@@ -355,19 +356,33 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// 配信中のミラーを `frame_rate` で再起動する（ウィンドウの前面化は行わない）。
-    pub(super) fn restart_desktops(&mut self, frame_rate: u32) {
+    /// 設定を変えた種類の配信だけを再起動する（ウィンドウの前面化は行わない）。
+    pub(super) fn restart_desktops(&mut self, kind: Option<desktop::SourceKind>) {
+        let frame_rate = self.mirror_frame_rate();
         let running: Vec<_> = self
             .desktop_panels
             .iter()
-            .filter(|(_, p)| p.stream.is_some())
-            .filter_map(|(&id, p)| Some((id, p.source.clone()?)))
+            .filter_map(|(&id, p)| {
+                let source = p.source.as_ref()?;
+                let retry = kind.is_some() && matches!(p.status, Status::Failed(_));
+                (kind.is_none_or(|k| k == source.kind) && (p.stream.is_some() || retry))
+                    .then(|| (id, source.clone()))
+            })
             .collect();
         for (panel, source) in running {
-            match Stream::start_with(
+            // DXGI は同じ出力を同時に二度開けない。FPS 変更時も先に前のセッションを閉じる。
+            if source.kind == desktop::SourceKind::Screen
+                && self.config.desktop.monitor_capture == desktop::MonitorCapture::Dxgi
+                && desktop::capabilities().monitor_capture
+                && let Some(p) = self.desktop_panels.get_mut(&panel)
+            {
+                p.stream = None;
+            }
+            match Stream::start_with_capture(
                 source.clone(),
                 frame_rate,
                 self.subsystems.backend.import_formats(),
+                self.config.desktop.monitor_capture,
             )
             .and_then(|stream| self.set_desktop_stream(panel, stream))
             {
@@ -831,6 +846,65 @@ mod tests {
         });
         kernel.tick();
         (kernel, panel, control)
+    }
+
+    #[test]
+    fn changing_monitor_capture_keeps_the_window_stream() {
+        let (mut kernel, panel, control) = window_setup();
+        kernel.desktop_panels.get_mut(&panel).unwrap().source = Some(mock::with_target(
+            mock::source("Editor", desktop::SourceKind::Window),
+            7,
+        ));
+        kernel.set(Setting::MonitorCapture(desktop::MonitorCapture::Dxgi));
+        frame(&control, 8, 4);
+        kernel.tick();
+        assert_eq!(kernel.mirrored_window(panel), Some(7));
+        assert_eq!(kernel.desktop_panels[&panel].frame_size, Some((8, 4)));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    #[ignore = "switches a running mirror on the interactive Windows desktop"]
+    fn switch_running_monitor_capture() {
+        use desktop::MonitorCapture::{Dxgi, Wgc};
+        let sources = desktop::Sources::refresh().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(15);
+        let screen = loop {
+            if let Some(list) = sources.poll() {
+                break list
+                    .unwrap()
+                    .into_iter()
+                    .find(|s| s.kind == desktop::SourceKind::Screen)
+                    .unwrap();
+            }
+            assert!(Instant::now() < deadline);
+            std::thread::sleep(Duration::from_millis(10));
+        };
+        let (mut kernel, panel, _) = setup();
+        kernel.start_desktop(panel, Some(screen), 60);
+        let wait = |kernel: &mut Kernel<MockBackend>| {
+            assert_eq!(kernel.desktop_panels[&panel].status, Status::Starting);
+            let deadline = Instant::now() + Duration::from_secs(15);
+            while !kernel.desktop_streaming(panel) {
+                kernel.poll_desktop();
+                let status = &kernel.desktop_panels[&panel].status;
+                assert!(
+                    matches!(status, Status::Starting | Status::Streaming)
+                        && Instant::now() < deadline,
+                    "{status:?}"
+                );
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+        wait(&mut kernel);
+        for setting in [
+            Setting::MonitorCapture(Dxgi),
+            Setting::MirrorFrameRate(30),
+            Setting::MonitorCapture(Wgc),
+        ] {
+            kernel.set(setting);
+            wait(&mut kernel);
+        }
     }
 
     fn frame(control: &mock::Controller, width: u32, height: u32) {

@@ -1,10 +1,13 @@
-//! 表示（`settings-display`）: ダッシュボード配置・背景の暗さ・通知アンカー位置・距離 LOD 品質・ミラーリング上限 FPS。
+//! 表示（`settings-display`）: ダッシュボード配置・背景の暗さ・通知アンカー位置・距離 LOD 品質・ミラーリング方式・上限 FPS。
 //! いずれも 1〜2 行の設定のため詳細画面には分離せず、見出し付きグループで並べる。
 
 use design::Theme;
 use design::components;
 use gpui::{App, Context, Div, SharedString, Window};
-use kernel::{LodQuality, Setting};
+use kernel::{
+    LodQuality, Setting,
+    desktop::{self, MonitorCapture},
+};
 use preferences::{NotificationAnchor, Preference};
 
 use crate::{ROW_SLIDER_PX, Settings};
@@ -141,6 +144,23 @@ pub(crate) fn page(
             .to_vec(),
         Setting::MirrorFrameRate,
     );
+    let mut mirroring = vec![mirror];
+    if desktop::capabilities().monitor_capture {
+        mirroring.push(s.select(
+            theme,
+            window,
+            cx,
+            "setting-monitor-capture",
+            &design::icons::MONITOR,
+            i18n::t(cx, "settings.mirroring.monitor_capture"),
+            now.monitor_capture,
+            vec![
+                ("setting-monitor-wgc", "WGC".into(), MonitorCapture::Wgc),
+                ("setting-monitor-dxgi", "DXGI".into(), MonitorCapture::Dxgi),
+            ],
+            Setting::MonitorCapture,
+        ));
+    }
     let group = |key: &str, rows: Vec<components::Button>| {
         components::group(theme, i18n::t(cx, key), components::list(theme, rows))
     };
@@ -148,7 +168,7 @@ pub(crate) fn page(
         group("settings.category.dashboard", dashboard.into()),
         group("settings.category.notifications", vec![anchor]),
         group("settings.category.graphics", vec![lod]),
-        group("settings.category.mirroring", vec![mirror]),
+        group("settings.category.mirroring", mirroring),
     ]
 }
 

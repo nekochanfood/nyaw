@@ -15,6 +15,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::process::ExitCode;
 use std::time::{Duration, Instant};
 
+use kernel::desktop::{self, MonitorCapture};
 use kernel::vr::{Device, OverlayId, Pose, Quat, Runtime, Vec3, VrBackend};
 use testing::{BUTTON_ACTIVE_BG, Testing, TestingTransparent};
 use testkit::Driver;
@@ -71,7 +72,10 @@ fn main() -> ExitCode {
             external_image_reaches_runtime(vr.as_mut());
             mark("external");
             if std::env::var_os("NYAW_E2E_DESKTOP").is_some() {
-                desktop_reaches_runtime(vr.as_mut(), wayland.as_deref());
+                desktop_reaches_runtime(vr.as_mut(), wayland.as_deref(), MonitorCapture::default());
+                if desktop::capabilities().monitor_capture {
+                    desktop_reaches_runtime(vr.as_mut(), None, MonitorCapture::Dxgi);
+                }
                 mark("desktop");
             }
             fov_is_reported(vr.as_mut());
@@ -227,7 +231,11 @@ fn external_image_reaches_runtime(vr: &mut dyn VrBackend) {
 
 /// The desktop of this session (NYAW_E2E_DESKTOP=1): stream the first screen with the runtime's import formats
 /// (DMA-BUF through the portal on Wayland), and show its frames on the runtime for a second.
-fn desktop_reaches_runtime(vr: &mut dyn VrBackend, wayland: Option<&std::ffi::OsStr>) {
+fn desktop_reaches_runtime(
+    vr: &mut dyn VrBackend,
+    wayland: Option<&std::ffi::OsStr>,
+    method: MonitorCapture,
+) {
     use kernel::desktop::{Pixels, Sources, Status, Stream};
     // SAFETY: no other thread reads the environment yet (the capture threads start below).
     if let Some(display) = wayland {
@@ -248,7 +256,10 @@ fn desktop_reaches_runtime(vr: &mut dyn VrBackend, wayland: Option<&std::ffi::Os
         .import_formats()
         .filter(|_| std::env::var("NYAW_E2E_DESKTOP").as_deref() != Ok("rgba"));
     eprintln!("  desktop: {} with {import:?}", screen.name);
-    let stream = Stream::start_with(screen, 60, import).expect("start streaming");
+    if desktop::capabilities().monitor_capture {
+        eprintln!("  monitor capture: {method:?}");
+    }
+    let stream = Stream::start_with_capture(screen, 60, import, method).expect("start streaming");
     let _moving = animate();
     let id = vr
         .create_overlay("nyaw.e2e.desktop", 1.0)

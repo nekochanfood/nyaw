@@ -15,9 +15,20 @@ use std::{
 pub const DEFAULT_FRAME_RATE: u32 = 60;
 pub const MAX_FRAME_RATE: u32 = 240;
 
+/// Windows のモニターの取り込み方式。ウィンドウと他の OS の取り込みには影響しない。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum MonitorCapture {
+    #[default]
+    Wgc,
+    Dxgi,
+}
+
 /// 配信バックエンドが提供する操作。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Capabilities {
+    /// モニターの取り込み方式を選べる。
+    pub monitor_capture: bool,
     pub hover: bool,
     pub minimize: bool,
     /// 映しているウィンドウを閉じるようアプリに頼める（[`Stream::close`]）。
@@ -1154,6 +1165,18 @@ impl Stream {
         frame_rate: u32,
         import: Option<ImportFormats>,
     ) -> Result<Self, Error> {
+        Self::start_with_capture(source, frame_rate, import, MonitorCapture::default())
+    }
+
+    /// [`Self::start_with`] と同じく配信を始め、Windows のモニターに限り `capture` を使う。
+    pub fn start_with_capture(
+        source: Source,
+        frame_rate: u32,
+        import: Option<ImportFormats>,
+        capture: MonitorCapture,
+    ) -> Result<Self, Error> {
+        #[cfg(not(windows))]
+        let _ = capture;
         #[cfg(target_os = "linux")]
         {
             let window = (source.kind == SourceKind::Window && source.concrete())
@@ -1167,7 +1190,7 @@ impl Stream {
             stream.source = Some(source);
             Ok(stream)
         }
-        // ponytail: Windows は WGC の画像を CPU へ読み戻す。共有テクスチャで渡すなら import を使う。
+        // ponytail: Windows は画像を CPU へ読み戻す。共有テクスチャで渡すなら import を使う。
         #[cfg(windows)]
         {
             let _ = import;
@@ -1175,7 +1198,7 @@ impl Stream {
                 .then_some(source.target as usize as u64);
             let opened = source.clone();
             let mut stream = Self::spawn(frame_rate, move |_, wake| {
-                windows::Capture::new(opened, wake)
+                windows::Capture::new(opened, wake, capture)
             })?;
             stream.window = window;
             stream.source = Some(source);

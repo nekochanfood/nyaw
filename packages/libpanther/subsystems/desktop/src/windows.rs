@@ -1,14 +1,16 @@
 mod drop;
+mod dxgi;
 mod paste;
 pub(crate) use paste::hold as hold_paste;
 pub(super) mod text;
 
 use super::{
-    Button, Capabilities, Cursor, Error, Frame, Icon, Pixels, Popup, Session, Source, SourceKind,
-    Touch, TouchPhase, Wake,
+    Button, Capabilities, Cursor, Error, Frame, Icon, MonitorCapture, Pixels, Popup, Session,
+    Source, SourceKind, Touch, TouchPhase, Wake,
 };
 
 pub(super) const CAPABILITIES: Capabilities = Capabilities {
+    monitor_capture: true,
     hover: true,
     minimize: true,
     // Windows のバックエンドは、ウィンドウを閉じる操作を持たない。デスクトップのアプリのウィンドウは、利用者が
@@ -34,10 +36,10 @@ use ::windows::{
         },
         Foundation::{CloseHandle, HMODULE, HWND, LPARAM, POINT, RECT, WPARAM},
         Graphics::{
-            Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_WARP},
+            Direct3D::{D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP},
             Direct3D11::*,
             Dwm::{DWMWA_CLOAKED, DWMWA_EXTENDED_FRAME_BOUNDS, DwmGetWindowAttribute},
-            Dxgi::IDXGIDevice,
+            Dxgi::{IDXGIAdapter, IDXGIDevice},
             Gdi::*,
         },
         System::{
@@ -489,11 +491,102 @@ impl Drop for Apartment {
 struct Gpu {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
-    direct: IDirect3DDevice,
+}
+
+impl Gpu {
+    fn new(adapter: Option<&IDXGIAdapter>) -> Result<Self, Error> {
+        let (mut device, mut context) = (None, None);
+        let create = |driver, device: &mut _, context: &mut _| unsafe {
+            D3D11CreateDevice(
+                adapter,
+                driver,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(device),
+                None,
+                Some(context),
+            )
+        };
+        if adapter.is_some() {
+            create(D3D_DRIVER_TYPE_UNKNOWN, &mut device, &mut context)?;
+        } else {
+            create(D3D_DRIVER_TYPE_HARDWARE, &mut device, &mut context)
+                .or_else(|_| create(D3D_DRIVER_TYPE_WARP, &mut device, &mut context))?;
+        }
+        let device: ID3D11Device =
+            device.ok_or_else(|| Error(super::failure::D3D_DEVICE.into()))?;
+        let context = context.ok_or_else(|| Error(super::failure::D3D_CONTEXT.into()))?;
+        Ok(Self { device, context })
+    }
+
+    /// GPU の画像を読み戻す。WGC は表示領域と透明度を保ち、DXGI は出力全体を不透明にする。
+    fn read(
+        &self,
+        texture: &ID3D11Texture2D,
+        staging: &mut Option<ID3D11Texture2D>,
+        content: Option<SizeInt32>,
+    ) -> Result<Option<Frame>, Error> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe {
+            texture.GetDesc(&mut desc);
+        }
+        let (width, height) = content.map_or((desc.Width, desc.Height), |size| {
+            (size.Width as u32, size.Height as u32)
+        });
+        if width > desc.Width || height > desc.Height {
+            return Ok(None);
+        }
+        if let Some(current) = staging.as_ref() {
+            let mut previous = D3D11_TEXTURE2D_DESC::default();
+            unsafe {
+                current.GetDesc(&mut previous);
+            }
+            if previous.Width != desc.Width || previous.Height != desc.Height {
+                *staging = None;
+            }
+        }
+        if staging.is_none() {
+            desc.Usage = D3D11_USAGE_STAGING;
+            desc.BindFlags = 0;
+            desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
+            desc.MiscFlags = 0;
+            unsafe {
+                self.device.CreateTexture2D(&desc, None, Some(staging))?;
+            }
+        }
+        let staging = staging
+            .as_ref()
+            .ok_or_else(|| Error(super::failure::D3D_STAGING.into()))?;
+        unsafe {
+            self.context.CopyResource(staging, texture);
+            let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
+            self.context
+                .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
+            let bytes = (mapped.RowPitch as usize).checked_mul(height as usize);
+            let result = if mapped.pData.is_null()
+                || bytes.is_none_or(|n| n > 256 * 1024 * 1024 || n > isize::MAX as usize)
+            {
+                Err(Error(super::failure::INVALID_TEXTURE.into()))
+            } else {
+                let data = std::slice::from_raw_parts(mapped.pData as *const u8, bytes.unwrap());
+                let stride = mapped.RowPitch as usize;
+                if content.is_some() {
+                    Frame::from_bgra(width, height, stride, data)
+                } else {
+                    Frame::from_pixels(width, height, stride, data, pixels::PixelFormat::Bgrx)
+                }
+            };
+            self.context.Unmap(staging, 0);
+            result.map(Some)
+        }
+    }
 }
 
 /// 1 つの取り込み対象（取得元か、その手前のメニュー）の WGC セッションと、届いた画像の読み出し。
 struct Grab {
+    direct: IDirect3DDevice,
     session: GraphicsCaptureSession,
     pool: Direct3D11CaptureFramePool,
     _item: GraphicsCaptureItem,
@@ -513,10 +606,46 @@ struct Menu {
     image: Option<Icon>,
 }
 
+enum Backend {
+    Wgc {
+        grab: Grab,
+        gpu: Gpu,
+        closed: Arc<AtomicBool>,
+    },
+    Dxgi(dxgi::Duplication),
+}
+
+impl Backend {
+    fn wgc(source: &Source, wake: Wake) -> Result<Self, Error> {
+        if !GraphicsCaptureSession::IsSupported()? {
+            return Err(Error(super::failure::UNSUPPORTED.into()));
+        }
+        let interop: IGraphicsCaptureItemInterop =
+            factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
+        let item: GraphicsCaptureItem = unsafe {
+            match source.kind {
+                SourceKind::Window => interop.CreateForWindow(HWND(source.target as _))?,
+                SourceKind::Screen => interop.CreateForMonitor(HMONITOR(source.target as _))?,
+            }
+        };
+        let size = item.Size()?;
+        if size.Width <= 0 || size.Height <= 0 {
+            return Err(Error(super::failure::NO_PIXELS.into()));
+        }
+        let gpu = Gpu::new(None)?;
+        let closed = Arc::new(AtomicBool::new(false));
+        let signal = closed.clone();
+        item.Closed(&TypedEventHandler::new(move |_, _| {
+            signal.store(true, Ordering::Release);
+            Ok(())
+        }))?;
+        let grab = Grab::open(&gpu, item, size, Some(wake))?;
+        Ok(Self::Wgc { grab, gpu, closed })
+    }
+}
+
 pub(super) struct Capture {
-    grab: Grab,
-    gpu: Gpu,
-    closed: Arc<AtomicBool>,
+    backend: Backend,
     source: Source,
     mouse: MouseDevice,
     /// 押したまま別の取得元の上へ操作した（戻ったら、このウィンドウを前に出し直す）。
@@ -529,7 +658,7 @@ pub(super) struct Capture {
 }
 
 impl Capture {
-    pub fn new(source: Source, wake: Wake) -> Result<Self, Error> {
+    pub fn new(source: Source, wake: Wake, method: MonitorCapture) -> Result<Self, Error> {
         // WinRT の静的キャッシュと MTA のライフタイムを一致させ、全セッション停止後の再開時にも参照を有効に保つ
         static MTA: OnceLock<Result<(), Error>> = OnceLock::new();
         MTA.get_or_init(|| {
@@ -542,7 +671,7 @@ impl Capture {
             RoInitialize(RO_INIT_MULTITHREADED)?;
         }
         let apartment = Apartment;
-        // WGC とポインタ入力の双方をデバイスピクセルで処理し、異なる DPI のモニター間でも座標を統一する
+        // 取り込みとポインタ入力の双方をデバイスピクセルで処理し、異なる DPI のモニター間でも座標を統一する
         unsafe {
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
@@ -562,59 +691,14 @@ impl Capture {
                 return Err(Error(super::failure::WINDOW_HIDDEN.into()));
             }
         }
-        if !GraphicsCaptureSession::IsSupported()? {
-            return Err(Error(super::failure::UNSUPPORTED.into()));
-        }
-        let interop: IGraphicsCaptureItemInterop =
-            factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>()?;
-        let item: GraphicsCaptureItem = unsafe {
-            match source.kind {
-                SourceKind::Window => interop.CreateForWindow(HWND(source.target as _))?,
-                SourceKind::Screen => interop.CreateForMonitor(HMONITOR(source.target as _))?,
+        let backend = match (source.kind, method) {
+            (SourceKind::Screen, MonitorCapture::Dxgi) => {
+                Backend::Dxgi(dxgi::Duplication::open(HMONITOR(source.target as _))?)
             }
+            _ => Backend::wgc(&source, wake)?,
         };
-        let size = item.Size()?;
-        if size.Width <= 0 || size.Height <= 0 {
-            return Err(Error(super::failure::NO_PIXELS.into()));
-        }
-        let (mut device, mut context) = (None, None);
-        let create = |driver, device: &mut _, context: &mut _| unsafe {
-            D3D11CreateDevice(
-                None,
-                driver,
-                HMODULE::default(),
-                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                None,
-                D3D11_SDK_VERSION,
-                Some(device),
-                None,
-                Some(context),
-            )
-        };
-        create(D3D_DRIVER_TYPE_HARDWARE, &mut device, &mut context)
-            .or_else(|_| create(D3D_DRIVER_TYPE_WARP, &mut device, &mut context))?;
-        let device: ID3D11Device =
-            device.ok_or_else(|| Error(super::failure::D3D_DEVICE.into()))?;
-        let context = context.ok_or_else(|| Error(super::failure::D3D_CONTEXT.into()))?;
-        let dxgi: IDXGIDevice = device.cast()?;
-        let direct: IDirect3DDevice =
-            unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
-        let closed = Arc::new(AtomicBool::new(false));
-        let signal = closed.clone();
-        item.Closed(&TypedEventHandler::new(move |_, _| {
-            signal.store(true, Ordering::Release);
-            Ok(())
-        }))?;
-        let gpu = Gpu {
-            device,
-            context,
-            direct,
-        };
-        let grab = Grab::open(&gpu, item, size, Some(wake))?;
         Ok(Self {
-            grab,
-            gpu,
-            closed,
+            backend,
             source,
             mouse: MouseDevice::default(),
             away: false,
@@ -683,8 +767,11 @@ impl Grab {
         size: SizeInt32,
         wake: Option<Wake>,
     ) -> Result<Self, Error> {
+        let dxgi: IDXGIDevice = gpu.device.cast()?;
+        let direct: IDirect3DDevice =
+            unsafe { CreateDirect3D11DeviceFromDXGIDevice(&dxgi)? }.cast()?;
         let pool = Direct3D11CaptureFramePool::CreateFreeThreaded(
-            &gpu.direct,
+            &direct,
             DirectXPixelFormat::B8G8R8A8UIntNormalized,
             2,
             size,
@@ -707,6 +794,7 @@ impl Grab {
         let _ = session.SetIsCursorCaptureEnabled(false);
         session.StartCapture()?;
         Ok(Self {
+            direct,
             session,
             pool,
             _item: item,
@@ -768,58 +856,7 @@ impl Grab {
             }
             let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
             let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
-            let mut desc = D3D11_TEXTURE2D_DESC::default();
-            unsafe {
-                texture.GetDesc(&mut desc);
-            }
-            let (width, height) = (size.Width as u32, size.Height as u32);
-            if width > desc.Width || height > desc.Height {
-                return Ok(None);
-            }
-            if let Some(staging) = &self.staging {
-                let mut previous = D3D11_TEXTURE2D_DESC::default();
-                unsafe {
-                    staging.GetDesc(&mut previous);
-                }
-                if previous.Width != desc.Width || previous.Height != desc.Height {
-                    self.staging = None;
-                }
-            }
-            if self.staging.is_none() {
-                desc.Usage = D3D11_USAGE_STAGING;
-                desc.BindFlags = 0;
-                desc.CPUAccessFlags = D3D11_CPU_ACCESS_READ.0 as u32;
-                desc.MiscFlags = 0;
-                unsafe {
-                    gpu.device
-                        .CreateTexture2D(&desc, None, Some(&mut self.staging))?;
-                }
-            }
-            let staging = self
-                .staging
-                .as_ref()
-                .ok_or_else(|| Error(super::failure::D3D_STAGING.into()))?;
-            unsafe {
-                gpu.context.CopyResource(staging, &texture);
-                let mut mapped = D3D11_MAPPED_SUBRESOURCE::default();
-                gpu.context
-                    .Map(staging, 0, D3D11_MAP_READ, 0, Some(&mut mapped))?;
-                let bytes = (mapped.RowPitch as usize).checked_mul(height as usize);
-                let result = if mapped.pData.is_null()
-                    || bytes.is_none_or(|n| n > 256 * 1024 * 1024 || n > isize::MAX as usize)
-                {
-                    Err(Error(super::failure::INVALID_TEXTURE.into()))
-                } else {
-                    Frame::from_bgra(
-                        width,
-                        height,
-                        mapped.RowPitch as usize,
-                        std::slice::from_raw_parts(mapped.pData as *const u8, bytes.unwrap()),
-                    )
-                };
-                gpu.context.Unmap(staging, 0);
-                result.map(Some)
-            }
+            gpu.read(&texture, &mut self.staging, Some(size))
         })();
         frame.Close()?;
         drop(frame);
@@ -832,7 +869,7 @@ impl Grab {
         // リサイズ中のフレームは破棄し、フレーム参照を解放してからプールを再生成する
         if self.staging.is_none() {
             self.pool.Recreate(
-                &gpu.direct,
+                &self.direct,
                 DirectXPixelFormat::B8G8R8A8UIntNormalized,
                 2,
                 self.size,
@@ -924,7 +961,7 @@ impl Session for Capture {
     }
 
     fn closed(&self) -> bool {
-        self.closed.load(Ordering::Acquire)
+        matches!(&self.backend, Backend::Wgc { closed, .. } if closed.load(Ordering::Acquire))
             || (self.source.kind == SourceKind::Window
                 && (!unsafe { IsWindow(Some(HWND(self.source.target as _))) }.as_bool()
                     || !unsafe { IsWindowVisible(HWND(self.source.target as _)) }.as_bool()
@@ -962,6 +999,9 @@ impl Session for Capture {
             self.menus.clear();
             return Vec::new();
         };
+        let Backend::Wgc { gpu, .. } = &self.backend else {
+            return Vec::new();
+        };
         let mut above = Above {
             target,
             process: 0,
@@ -984,12 +1024,12 @@ impl Session for Capture {
                 Some(i) => old.swap_remove(i),
                 None => Menu {
                     hwnd,
-                    grab: Grab::window(&self.gpu, hwnd).ok(),
+                    grab: Grab::window(gpu, hwnd).ok(),
                     image: None,
                 },
             };
             // 読み出せなかったメニューは最後の画像のままにし、取得元の配信は止めない（閉じる途中のメニューは失敗しうる）。
-            if let Some(Ok(Some(frame))) = menu.grab.as_mut().map(|g| g.read(&self.gpu))
+            if let Some(Ok(Some(frame))) = menu.grab.as_mut().map(|g| g.read(gpu))
                 && let Pixels::Rgba(rgba) = frame.pixels
             {
                 menu.image = Some(Icon {
@@ -1016,12 +1056,17 @@ impl Session for Capture {
     }
 
     fn skip(&mut self) -> Result<(), Error> {
-        self.grab.held = self.grab.latest()?;
+        if let Backend::Wgc { grab, .. } = &mut self.backend {
+            grab.held = grab.latest()?;
+        }
         Ok(())
     }
 
     fn frame(&mut self) -> Result<Option<Frame>, Error> {
-        self.grab.read(&self.gpu)
+        match &mut self.backend {
+            Backend::Wgc { grab, gpu, .. } => grab.read(gpu),
+            Backend::Dxgi(duplication) => duplication.read(),
+        }
     }
 
     fn touch(&mut self, touch: Touch) -> Result<(), Error> {
