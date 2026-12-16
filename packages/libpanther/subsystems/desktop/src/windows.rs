@@ -692,9 +692,10 @@ impl Capture {
             }
         }
         let backend = match (source.kind, method) {
-            (SourceKind::Screen, MonitorCapture::Dxgi) => {
-                Backend::Dxgi(dxgi::Duplication::open(HMONITOR(source.target as _))?)
-            }
+            (SourceKind::Screen, MonitorCapture::Dxgi) => Backend::Dxgi(dxgi::Duplication::open(
+                HMONITOR(source.target as _),
+                &wake.stop,
+            )?),
             _ => Backend::wgc(&source, wake)?,
         };
         Ok(Self {

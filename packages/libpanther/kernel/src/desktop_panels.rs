@@ -391,7 +391,20 @@ impl<B: VrBackend> Kernel<B> {
                         p.source = Some(source);
                     }
                 }
-                Err(error) => logger::warn!("desktop restart failed", panel = panel, error = error),
+                Err(error) => {
+                    logger::warn!("desktop restart failed", panel = panel, error = error);
+                    // 前の配信を先に閉じていた場合（DXGI）は、取得元を残したまま失敗にする。設定を変えると再試行できる。
+                    if let Some(p) = self.desktop_panels.get_mut(&panel)
+                        && p.stream.is_none()
+                    {
+                        p.status = Status::Failed(error);
+                        p.stats = None;
+                        p.contacts = [None; 2];
+                        p.hovered = [None; 2];
+                        self.stream_gestures.interrupted(panel);
+                        self.overlay.set_panel_capture(panel, false);
+                    }
+                }
             }
         }
     }

@@ -1,23 +1,167 @@
 //! Desktop Duplication API によるモニターの取り込み。
 use super::{Error, Frame, Gpu, HMONITOR, ID3D11Texture2D, Interface, Pixels};
-use ::windows::Win32::Graphics::Dxgi::{
-    Common::{
-        DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_ROTATE90, DXGI_MODE_ROTATION_ROTATE180,
-        DXGI_MODE_ROTATION_ROTATE270,
+use ::windows::Win32::{
+    Foundation::{E_ACCESSDENIED, E_INVALIDARG},
+    Graphics::Dxgi::{
+        Common::{
+            DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_ROTATE90, DXGI_MODE_ROTATION_ROTATE180,
+            DXGI_MODE_ROTATION_ROTATE270,
+        },
+        CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE,
+        DXGI_ERROR_NOT_FOUND, DXGI_ERROR_SESSION_DISCONNECTED, DXGI_ERROR_WAIT_TIMEOUT,
+        DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1, IDXGIOutput1, IDXGIOutputDuplication,
     },
-    CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_FOUND, DXGI_ERROR_WAIT_TIMEOUT,
-    DXGI_OUTDUPL_FRAME_INFO, IDXGIFactory1, IDXGIOutput1, IDXGIOutputDuplication,
 };
+use std::{
+    sync::atomic::{AtomicBool, Ordering},
+    time::{Duration, Instant},
+};
+
+/// 出力を開けない間に、開き直しを試す間隔。
+const RETRY: Duration = Duration::from_millis(100);
+/// 開始時に、同じ出力を閉じている途中の配信（モニターの入れ替えや FPS の変更で止めた前の配信）の解放を待つ上限。
+const RELEASE_TIMEOUT: Duration = Duration::from_secs(2);
+/// 失効した出力を開き直せない状態（表示構成の切り替え途中など）を待つ上限。外されたモニターは待ち続けない。
+const LOST_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) struct Duplication {
     monitor: HMONITOR,
-    output: Option<IDXGIOutputDuplication>,
+    /// 失効した出力を開き直せていない間は `None`。
+    output: Option<Output>,
+    /// 出力が失効した時刻と、次に開き直しを試す時刻。
+    lost: Option<(Instant, Instant)>,
+}
+
+struct Output {
+    duplication: IDXGIOutputDuplication,
     gpu: Gpu,
     staging: Option<ID3D11Texture2D>,
 }
 
+enum OpenError {
+    /// 同じモニターがデスクトップに接続されていない。
+    Detached,
+    Os(::windows::core::Error),
+    Other(Error),
+}
+
+impl OpenError {
+    /// ロック画面や UAC の確認画面（保護されたデスクトップ）、リモート接続の切り替えで開けない。デスクトップに戻れば開ける。
+    fn protected(&self) -> bool {
+        matches!(self, Self::Os(e) if e.code() == E_ACCESSDENIED || e.code() == DXGI_ERROR_SESSION_DISCONNECTED)
+    }
+
+    /// 同じ出力をまだ別の配信が開いている（`E_INVALIDARG`）か、複製の数が上限に達している。
+    fn busy(&self) -> bool {
+        matches!(self, Self::Os(e) if e.code() == E_INVALIDARG || e.code() == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
+    }
+}
+
+impl From<::windows::core::Error> for OpenError {
+    fn from(error: ::windows::core::Error) -> Self {
+        Self::Os(error)
+    }
+}
+
+impl From<OpenError> for Error {
+    fn from(error: OpenError) -> Self {
+        match error {
+            OpenError::Detached => Error("DXGI monitor is no longer attached".into()),
+            OpenError::Os(error) => error.into(),
+            OpenError::Other(error) => error,
+        }
+    }
+}
+
 impl Duplication {
-    pub(super) fn open(monitor: HMONITOR) -> Result<Self, Error> {
+    /// 保護されたデスクトップの間と、前の配信が同じ出力を解放するまで（[`RELEASE_TIMEOUT`] まで）は、`stop` を確かめながら
+    /// 開き直す。
+    pub(super) fn open(monitor: HMONITOR, stop: &AtomicBool) -> Result<Self, Error> {
+        let started = Instant::now();
+        loop {
+            match Output::open(monitor) {
+                Ok(output) => {
+                    return Ok(Self {
+                        monitor,
+                        output: Some(output),
+                        lost: None,
+                    });
+                }
+                Err(e)
+                    if (e.protected() || e.busy() && started.elapsed() < RELEASE_TIMEOUT)
+                        && !stop.load(Ordering::Acquire) =>
+                {
+                    std::thread::sleep(RETRY);
+                }
+                Err(e) => return Err(e.into()),
+            }
+        }
+    }
+
+    pub(super) fn read(&mut self) -> Result<Option<Frame>, Error> {
+        let Some(current) = &mut self.output else {
+            return self.reopen();
+        };
+        let output = &current.duplication;
+        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
+        let mut resource = None;
+        // 入力や停止を待たせない。更新がない間もワーカーが定期的に呼ぶ。
+        match unsafe { output.AcquireNextFrame(0, &mut info, &mut resource) } {
+            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
+            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => return self.lose(),
+            result => result?,
+        }
+        // 読み戻しに失敗した場合も、取得に成功したフレームは必ず返す。
+        let result = (|| {
+            if info.LastPresentTime == 0 && current.staging.is_some() {
+                return Ok(None); // カーソルだけの更新
+            }
+            let resource =
+                resource.ok_or_else(|| Error(super::super::failure::INVALID_TEXTURE.into()))?;
+            let texture = resource.cast()?;
+            current.gpu.read(&texture, &mut current.staging, None)
+        })();
+        match unsafe { output.ReleaseFrame() } {
+            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => return self.lose(),
+            result => result?,
+        }
+        let mut frame = result?;
+        if let Some(frame) = &mut frame {
+            rotate(frame, unsafe { output.GetDesc() }.Rotation);
+        }
+        Ok(frame)
+    }
+
+    /// 表示モードの変更や保護されたデスクトップへの切り替えで失効した出力を解放し、同じモニターを探し直す。
+    fn lose(&mut self) -> Result<Option<Frame>, Error> {
+        self.output = None;
+        let now = Instant::now();
+        self.lost = Some((now, now));
+        self.reopen()
+    }
+
+    /// 開き直せない間は画像を返さずに戻り、ワーカーが停止要求を確かめられるようにする。
+    fn reopen(&mut self) -> Result<Option<Frame>, Error> {
+        let now = Instant::now();
+        let (since, next) = self.lost.get_or_insert((now, now));
+        if now < *next {
+            return Ok(None);
+        }
+        match Output::open(self.monitor) {
+            Ok(output) => {
+                self.output = Some(output);
+                self.lost = None;
+            }
+            Err(e) if e.protected() => *next = now + RETRY,
+            Err(_) if now.duration_since(*since) < LOST_TIMEOUT => *next = now + RETRY,
+            Err(e) => return Err(e.into()),
+        }
+        Ok(None)
+    }
+}
+
+impl Output {
+    fn open(monitor: HMONITOR) -> Result<Self, OpenError> {
         // 出力を持つアダプター上で装置を作る。既定の GPU に接続されていないモニターも対象にする。
         let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1()? };
         for i in 0.. {
@@ -34,56 +178,17 @@ impl Duplication {
                 if !desc.AttachedToDesktop.as_bool() || desc.Monitor != monitor {
                     continue;
                 }
-                let gpu = Gpu::new(Some(&adapter))?;
+                let gpu = Gpu::new(Some(&adapter)).map_err(OpenError::Other)?;
                 let output: IDXGIOutput1 = output.cast()?;
-                let output = unsafe { output.DuplicateOutput(&gpu.device)? };
+                let duplication = unsafe { output.DuplicateOutput(&gpu.device)? };
                 return Ok(Self {
-                    monitor,
-                    output: Some(output),
+                    duplication,
                     gpu,
                     staging: None,
                 });
             }
         }
-        Err(Error("DXGI monitor is no longer attached".into()))
-    }
-
-    pub(super) fn read(&mut self) -> Result<Option<Frame>, Error> {
-        let output = self.output.as_ref().unwrap();
-        let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
-        let mut resource = None;
-        // 入力や停止を待たせない。更新がない間もワーカーが定期的に呼ぶ。
-        match unsafe { output.AcquireNextFrame(0, &mut info, &mut resource) } {
-            Err(e) if e.code() == DXGI_ERROR_WAIT_TIMEOUT => return Ok(None),
-            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => return self.reopen(),
-            result => result?,
-        }
-        // 読み戻しに失敗した場合も、取得に成功したフレームは必ず返す。
-        let result = (|| {
-            if info.LastPresentTime == 0 && self.staging.is_some() {
-                return Ok(None); // カーソルだけの更新
-            }
-            let resource =
-                resource.ok_or_else(|| Error(super::super::failure::INVALID_TEXTURE.into()))?;
-            let texture = resource.cast()?;
-            self.gpu.read(&texture, &mut self.staging, None)
-        })();
-        match unsafe { output.ReleaseFrame() } {
-            Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => return self.reopen(),
-            result => result?,
-        }
-        let mut frame = result?;
-        if let Some(frame) = &mut frame {
-            rotate(frame, unsafe { output.GetDesc() }.Rotation);
-        }
-        Ok(frame)
-    }
-
-    fn reopen(&mut self) -> Result<Option<Frame>, Error> {
-        // 表示モード変更などで失効した出力を解放してから、同じモニターを探し直す。
-        self.output = None;
-        *self = Self::open(self.monitor)?;
-        Ok(None)
+        Err(OpenError::Detached)
     }
 }
 
