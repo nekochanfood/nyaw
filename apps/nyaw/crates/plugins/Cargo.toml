@@ -8,7 +8,7 @@ repository.workspace = true
 # Luau で書いたプラグインの読み込み、実行、画面の組み立て。
 [dependencies]
 # nyaw.base64（obs-websocket の認証などに使う）
-base64 = "0.22"
+base64 = "0.23"
 design.workspace = true
 gpui.workspace = true
 i18n.workspace = true
