@@ -720,7 +720,7 @@ fn buttons_use_their_evdev_codes() {
 }
 
 fn token_file(name: &str) -> std::path::PathBuf {
-    let path = std::env::temp_dir().join(format!("nyaw-portal-{name}-{}", std::process::id()));
+    let path = std::env::temp_dir().join(format!("test-portal-{name}-{}", std::process::id()));
     let _ = std::fs::remove_file(&path);
     path
 }

@@ -14,7 +14,7 @@ impl XdgShellHandler for State {
         surface.with_pending_state(|state| {
             state.size = Some(DEFAULT_SIZE.into());
             state.states.set(xdg_toplevel::State::Maximized);
-            // 装飾は nyaw のナビゲーションバーが担う（[`XdgDecorationHandler`]）。
+            // 装飾はパネルのナビゲーションバーが担う（[`XdgDecorationHandler`]）。
             state.decoration_mode = Some(DecorationMode::ServerSide);
         });
         // 出力に入ったことは、最初のバッファが付くまで伝えない（[`CompositorHandler::commit`]）。最初のコミットの前に
@@ -69,7 +69,7 @@ impl XdgShellHandler for State {
         self.refresh_metadata(surface.wl_surface());
     }
 
-    /// 最小化は nyaw が担う。配信に伝え（[`Session::minimized`]）、上位層がパネルをしまう。ダイアログの最小化は、
+    /// 最小化はこのプロセスが担う。配信に伝え（[`Session::minimized`]）、上位層がパネルをしまう。ダイアログの最小化は、
     /// 重ねて映している親の最小化にする。
     fn minimize_request(&mut self, surface: ToplevelSurface) {
         let Some(id) = self.managed_by_surface(surface.wl_surface()) else {
@@ -273,9 +273,9 @@ fn set_role_parent(toplevel: &ToplevelSurface, parent: Option<WlSurface>) {
     });
 }
 
-/// 装飾（タイトルバーと、閉じる・最小化のボタン）は nyaw のナビゲーションバーが担うので、アプリには描かせない
+/// 装飾（タイトルバーと、閉じる・最小化のボタン）はパネルのナビゲーションバーが担うので、アプリには描かせない
 /// （xdg-decoration のサーバー側）。対応していないアプリ（GTK 4 など）は、これまでどおり自分で描く。そのボタンの
-/// 閉じる・最小化も、nyaw のパネルに反映する（[`XdgShellHandler::minimize_request`]）。
+/// 閉じる・最小化も、VR のパネルに反映する（[`XdgShellHandler::minimize_request`]）。
 impl XdgDecorationHandler for State {
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {
         server_side(&toplevel);

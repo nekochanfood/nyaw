@@ -46,7 +46,7 @@ pub fn create_rotated(path: impl AsRef<Path>) -> io::Result<File> {
     File::create(path)
 }
 
-/// 前回ログの退避先パス: `logs/nyaw.log` → `logs/nyaw-prev.log`（拡張子なしの場合は `nyaw-prev`）。
+/// 前回ログの退避先パス: `logs/app.log` → `logs/app-prev.log`（拡張子なしの場合は `app-prev`）。
 pub fn prev_log_path(path: &Path) -> PathBuf {
     let mut name = path.file_stem().unwrap_or_default().to_os_string();
     name.push("-prev");
@@ -82,18 +82,18 @@ mod tests {
     fn prev_log_path_inserts_suffix_before_extension() {
         let dir = Path::new("logs");
         assert_eq!(
-            prev_log_path(&dir.join("nyaw.log")),
-            dir.join("nyaw-prev.log")
+            prev_log_path(&dir.join("test.log")),
+            dir.join("test-prev.log")
         );
-        assert_eq!(prev_log_path(&dir.join("nyaw")), dir.join("nyaw-prev"));
+        assert_eq!(prev_log_path(&dir.join("test")), dir.join("test-prev"));
     }
 
     #[test]
     fn file_sink_keeps_one_previous_generation() {
         use crate::Sink;
-        let dir = std::env::temp_dir().join(format!("nyaw-os-test-{}", std::process::id()));
-        let path = dir.join("a").join("nyaw.log");
-        let prev = dir.join("a").join("nyaw-prev.log");
+        let dir = std::env::temp_dir().join(format!("test-os-test-{}", std::process::id()));
+        let path = dir.join("a").join("test.log");
+        let prev = dir.join("a").join("test-prev.log");
         let _ = fs::remove_dir_all(&dir);
 
         // 1 回目: 親ディレクトリごと作成する。退避対象は存在しない
@@ -119,7 +119,7 @@ mod tests {
 
     #[test]
     fn create_rotated_keeps_previous_dump() {
-        let dir = std::env::temp_dir().join(format!("nyaw-os-rotate-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("test-os-rotate-{}", std::process::id()));
         let path = dir.join("profile.csv");
         let _ = fs::remove_dir_all(&dir);
 

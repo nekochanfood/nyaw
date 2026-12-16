@@ -1,9 +1,9 @@
-//! 横断: logfmt 形式の構造化ロガー。nyaw の全クレートはログをこのクレート経由で出力する（`println!` / `eprintln!` は使用しない）。
+//! 横断: logfmt 形式の構造化ロガー。全クレートはログをこのクレート経由で出力する（`println!` / `eprintln!` は使用しない）。
 //!
 //! ```
 //! let runtime = "NoVr";
 //! logger::info!("runtime selected", runtime = runtime, fallback = true);
-//! // ts=2026-10-13T09:00:00.123Z level=info target=nyaw msg="runtime selected" runtime=NoVr fallback=true
+//! // ts=2026-10-13T09:00:00.123Z level=info target=app msg="runtime selected" runtime=NoVr fallback=true
 //! ```
 //!
 //! 出力先（[`Sink`]）の構成はブートローダー（`main`）のみが行う。ファイル出力と世代ローテーションは [`FileSink`] が担い、保存先は呼び出し側が指定する。
@@ -563,7 +563,7 @@ mod tests {
             ("eq", "a=b".into()),
             ("quote", "say \"hi\"".into()),
             ("newline", "a\nb\tc".into()),
-            ("backslash", r"C:\nyaw".into()),
+            ("backslash", r"C:\test".into()),
             ("ja", "draw_failed".into()),
             ("ctrl", "\u{1}".into()),
         ];
@@ -571,7 +571,7 @@ mod tests {
         let tail = line.split_once("msg=m ").unwrap().1;
         assert_eq!(
             tail,
-            r#"plain=abc empty="" eq="a=b" quote="say \"hi\"" newline="a\nb\tc" backslash="C:\\nyaw" ja=draw_failed ctrl="\u{0001}""#
+            r#"plain=abc empty="" eq="a=b" quote="say \"hi\"" newline="a\nb\tc" backslash="C:\\test" ja=draw_failed ctrl="\u{0001}""#
         );
     }
 

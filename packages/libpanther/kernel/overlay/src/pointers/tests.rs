@@ -70,7 +70,7 @@ fn os_cursor_replaces_the_cursor_at_its_hotspot() {
         image,
         hotspot: (0, 0),
     });
-    // OS カーソルを持たない手（左）が指す場合、nyaw カーソルのまま。
+    // OS カーソルを持たない手（左）が指す場合、通常のカーソルのまま。
     ov.set_os_cursor(0, Some((Hand::Left, image.clone())));
     controller(&mut vr, Pose::IDENTITY, &[]);
     ov.tick(&mut vr);

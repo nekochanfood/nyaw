@@ -149,7 +149,7 @@ fn detect_layout(backend: Option<Backend>) -> Option<(String, String)> {
     }
 }
 
-/// OS キーボードとして報告する配列（nyaw の中のコンポジタも、この配列でキーコードを解釈する）。
+/// OS キーボードとして報告する配列（内蔵コンポジタも、この配列でキーコードを解釈する）。
 pub(super) fn system_layout() -> Option<(String, String)> {
     detect_layout(super::backend().ok())
 }
@@ -218,7 +218,7 @@ impl os::keyboard::Host for Keyboard {
             layout,
             ..Settings::default()
         };
-        // nyaw の中のウィンドウにフォーカスがあれば、そこが入力先になる（ホストの表示サーバーには接続しない）。
+        // 内蔵コンポジタのウィンドウにフォーカスがあれば、そこが入力先になる（ホストの表示サーバーには接続しない）。
         if let Some(window) = super::focus::target() {
             return Settings {
                 foreground: window,
@@ -226,7 +226,7 @@ impl os::keyboard::Host for Keyboard {
             };
         }
         // portal はセッションを開くと確認画面を出し、答えるまで戻らない。ここ（監視のスレッド）で開くと、その間は
-        // nyaw の中のウィンドウへの入力も止まるので、OS へ最初に送るとき（`send`）まで開かない。
+        // 内蔵コンポジタのウィンドウへの入力も止まるので、OS へ最初に送るとき（`send`）まで開かない。
         if matches!(self.backend(), Ok(Backend::Portal))
             && self.link.open.is_none()
             && self.link.failed.is_none()

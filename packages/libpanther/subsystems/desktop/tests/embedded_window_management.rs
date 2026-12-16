@@ -1,4 +1,4 @@
-//! nyaw の中のコンポジタ（`desktop::embedded_display`）が、アプリのウィンドウを管理することを、テスト内の Wayland
+//! 内蔵コンポジタ（`desktop::embedded_display`）が、アプリのウィンドウを管理することを、テスト内の Wayland
 //! クライアントで確かめる。装飾をサーバー側にすること、配信からの大きさの変更、文字入力欄の検知、ダイアログを親の配信に
 //! 重ねて映して入力を届けること、ポインタの固定と相対移動、
 //! アプリの最小化の要求と戻し方、閉じる要求。ホストの表示サーバーは要らない。
@@ -36,7 +36,7 @@ use wayland_protocols::{
     },
 };
 
-const APP_ID: &str = "nyaw-window-management-test";
+const APP_ID: &str = "test-window-management-test";
 /// 共有メモリの大きさ（親のウィンドウの画像 2048×2048 まで）。
 const POOL: usize = 2048 * 2048 * 4 + DIALOG.0 as usize * DIALOG.1 as usize * 4;
 /// ダイアログの大きさと色。
@@ -665,7 +665,7 @@ fn windows_are_managed_like_a_desktop() {
     let display = desktop::embedded_display().unwrap();
     let changed = desktop::embedded_windows_changed();
     let app = open_window(&display);
-    // 装飾: アプリが自分で描きたいと頼んでも、nyaw のナビゲーションバーが担うので、サーバー側にする。新しいウィンドウは
+    // 装飾: アプリが自分で描きたいと頼んでも、パネルのナビゲーションバーが担うので、サーバー側にする。新しいウィンドウは
     // 既定の大きさで最大化する。
     app.saw(0, "decoration ServerSide");
     app.saw(0, "configure main 1280 800 true");
@@ -907,7 +907,7 @@ fn windows_are_managed_like_a_desktop() {
     app.saw(seen, "locked");
     unlock();
 
-    // 最小化: アプリが頼むと配信が最小化を伝えて止まる（nyaw がパネルをしまう）。配信を始め直すと、アプリに
+    // 最小化: アプリが頼むと配信が最小化を伝えて止まる（上位層がパネルをしまう）。配信を始め直すと、アプリに
     // configure を送り直して戻す（Qt は、送り直すまで描画を止める）。
     app.ask(Ask::Minimize);
     wait("the minimized status", Duration::from_secs(5), || {

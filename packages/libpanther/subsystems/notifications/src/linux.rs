@@ -146,7 +146,7 @@ impl Linux {
         let own = self.bus.unique_name().map(|n| n.to_string());
         while let Ok(mut event) = self.events.try_recv() {
             if let Event::Post { sender, post, .. } = &mut event {
-                // URL を開くボタンは、nyaw が送信したテスト通知にだけ認める。
+                // URL を開くボタンは、このプロセスが送信したテスト通知にだけ認める。
                 if own.as_deref() != Some(sender.as_str()) {
                     post.content.urls.clear();
                 }

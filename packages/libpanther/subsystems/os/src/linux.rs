@@ -52,7 +52,7 @@ pub fn launch_path() -> io::Result<PathBuf> {
     Ok(appimage_of(&exe).unwrap_or(exe))
 }
 
-/// 実行中の nyaw を収める AppImage ファイル。AppImage から起動していなければ `None`。
+/// 実行中のアプリを収める AppImage ファイル。AppImage から起動していなければ `None`。
 pub fn running_appimage() -> Option<PathBuf> {
     appimage_of(&std::env::current_exe().ok()?)
 }
@@ -224,15 +224,15 @@ mod tests {
 
     #[test]
     fn an_appimage_is_launched_by_its_own_file() {
-        let appimage = Some(PathBuf::from("/home/u/nyaw.AppImage"));
-        let appdir = Some(PathBuf::from("/tmp/.mount_nyawXXXX"));
-        let inside = Path::new("/tmp/.mount_nyawXXXX/usr/bin/nyaw");
+        let appimage = Some(PathBuf::from("/home/u/test.AppImage"));
+        let appdir = Some(PathBuf::from("/tmp/.mount_testXXXX"));
+        let inside = Path::new("/tmp/.mount_testXXXX/usr/bin/test");
         assert_eq!(
             containing_appimage(inside, appimage.clone(), appdir.clone()),
             appimage
         );
         assert_eq!(
-            containing_appimage(Path::new("/usr/bin/nyaw"), appimage.clone(), appdir.clone()),
+            containing_appimage(Path::new("/usr/bin/test"), appimage.clone(), appdir.clone()),
             None,
             "別の AppImage から起動された場合は、引き継いだ環境変数を使わない"
         );

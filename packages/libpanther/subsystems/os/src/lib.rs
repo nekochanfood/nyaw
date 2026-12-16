@@ -64,7 +64,7 @@ fn replace(path: &Path, contents: &[u8], private: bool) -> io::Result<()> {
     if let Some(dir) = path.parent() {
         fs::create_dir_all(dir)?;
     }
-    // 一時ファイルはプロセスごとに分ける（同じファイルを置き換えるほかの nyaw と、書きかけを混ぜないため）。
+    // 一時ファイルはプロセスごとに分ける（同じファイルを置き換えるほかのプロセスと、書きかけを混ぜないため）。
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(format!(".{}.tmp", std::process::id()));
     let tmp = std::path::PathBuf::from(tmp);
@@ -119,7 +119,7 @@ pub fn locked<T>(lock: &Path, f: impl FnOnce() -> io::Result<T>) -> io::Result<T
 /// 動いている間だけ持つロック（[`hold_instance`]）。捨てると放す。
 pub struct Instance(#[allow(dead_code)] fs::File);
 
-/// ロックのファイル `lock` を、ほかのプロセスが持っていなければ持つ（同じ利用者の nyaw が 1 つだけ動くようにする）。
+/// ロックのファイル `lock` を、ほかのプロセスが持っていなければ持つ（同じ利用者のアプリが 1 つだけ動くようにする）。
 /// ほかのプロセスが持っていれば `Ok(None)`。プロセスが終わると OS が放すので、落ちても残らない。
 pub fn hold_instance(lock: &Path) -> io::Result<Option<Instance>> {
     if let Some(dir) = lock.parent() {
@@ -357,8 +357,7 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_fifo_is_refused_without_waiting() {
-        let path =
-            std::env::temp_dir().join(format!("nyaw-os-fifo-{}.nyawplugin", std::process::id()));
+        let path = std::env::temp_dir().join(format!("test-os-fifo-{}.plugin", std::process::id()));
         let _ = std::fs::remove_file(&path);
         let c = std::ffi::CString::new(path.to_str().unwrap()).unwrap();
         assert_eq!(unsafe { libc::mkfifo(c.as_ptr(), 0o600) }, 0);
@@ -374,7 +373,7 @@ mod tests {
     /// ロックを持てるのは 1 つだけで、放せばまた持てる。
     #[test]
     fn only_one_holds_the_instance_lock() {
-        let lock = std::env::temp_dir().join(format!("nyaw-os-lock-{}", std::process::id()));
+        let lock = std::env::temp_dir().join(format!("test-os-lock-{}", std::process::id()));
         let first = super::hold_instance(&lock).unwrap();
         assert!(first.is_some());
         assert!(super::hold_instance(&lock).unwrap().is_none());

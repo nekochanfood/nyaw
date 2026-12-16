@@ -349,7 +349,7 @@ fn open_window(display: &str) -> Arc<Mutex<Seen>> {
             .unwrap()
             .get_xdg_surface(&surface, &qh, ());
         let toplevel = xdg.get_toplevel(&qh, ());
-        toplevel.set_title("nyaw test".into());
+        toplevel.set_title("Panther test".into());
         // 全画面にして、ウィンドウ内の位置が出力上の位置と一致するようにする。
         toplevel.set_fullscreen(None);
         surface.commit();
@@ -529,7 +529,7 @@ fn a_wayland_compositor_streams_points_and_types() {
         );
     }
     // カーソル: 後継の ext-image-copy-capture では、画像とホットスポット、指した位置が届く。wlr-screencopy では届かず、
-    // パネルには nyaw のポインタを表示する。PANTHER_TEST_CURSOR=1 なら届くことを必須にする。
+    // パネルには VR のポインタを表示する。PANTHER_TEST_CURSOR=1 なら届くことを必須にする。
     let last = ((at.x * w).round() as i32, (at.y * h).round() as i32);
     let deadline = Instant::now() + Duration::from_secs(2);
     let cursor = loop {
@@ -557,7 +557,7 @@ fn a_wayland_compositor_streams_points_and_types() {
                 std::env::var_os("PANTHER_TEST_CURSOR").is_none(),
                 "no cursor image arrived"
             );
-            eprintln!("no cursor image: the panel shows nyaw's pointer");
+            eprintln!("no cursor image: the panel shows the VR pointer");
         }
     }
     let before = seen.lock().unwrap().pointer;

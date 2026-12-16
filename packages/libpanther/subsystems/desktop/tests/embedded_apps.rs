@@ -1,4 +1,4 @@
-//! 実際のアプリを nyaw の中のコンポジタで起動し、利用の流れどおりに使えることを確かめるスモークテスト。
+//! 実際のアプリを内蔵コンポジタで起動し、利用の流れどおりに使えることを確かめるスモークテスト。
 //! アプリが導入された Linux で `cargo test -p desktop --test embedded_apps -- --ignored --test-threads=1` を実行する。
 //! 対象のアプリは `PANTHER_SMOKE_APPS`（`.desktop` のファイル名をカンマで区切る）で変えられる。導入されていないアプリは
 //! 飛ばす。ホストの表示サーバーは要らないが、あれば（Xvfb、ヘッドレスの sway など）ホストとのクリップボードの共有も
@@ -27,7 +27,7 @@ const APPS: &str = "foot,org.gnome.Calculator,org.gnome.TextEditor,org.xfce.mous
 const GPU_APPS: [&str; 1] = ["blender"];
 
 /// 打つ文字列。US 配列に無い文字（é）、日本語、絵文字（4 バイト）を含む。
-const TEXT: &str = "nyaw é日本語😀";
+const TEXT: &str = "test é日本語😀";
 
 /// 文字を入力する欄があり、全選択（Ctrl+A）とコピー（Ctrl+C）で打った文字列を取り出せるアプリ。
 const EDITORS: [&str; 5] = [
@@ -144,7 +144,7 @@ fn real_apps_can_be_used_side_by_side() {
     }
     // 打った文字列（日本語と絵文字を含む）がそのまま届く。端末では打ったコマンドの出力を、エディターではコピーした
     // 文字列（ホストのクリップボードがあるとき）を確かめる。
-    let marker = std::env::temp_dir().join(format!("nyaw-smoke-{}", std::process::id()));
+    let marker = std::env::temp_dir().join(format!("test-smoke-{}", std::process::id()));
     let _ = std::fs::remove_file(&marker);
     let host = host_clipboard().is_some();
     // エディターは前回の内容を後から読み込むことがあるので、今回打った文字列が末尾にあることを確かめる。
@@ -264,7 +264,7 @@ fn many_launches_and_kills_do_not_break_the_compositor() {
 }
 
 /// 起動中のブラウザーをもう一度起動すると、デスクトップと同じく、起動中のブラウザーが新しいウィンドウを開く。
-/// そのウィンドウも nyaw の中に出て、どちらのウィンドウも配信できる。
+/// そのウィンドウも内蔵コンポジタの中に出て、どちらのウィンドウも配信できる。
 #[test]
 #[ignore = "starts real apps"]
 fn launching_a_running_browser_opens_another_window() {
@@ -298,7 +298,7 @@ fn launching_a_running_browser_opens_another_window() {
 const TERMINALS: [&str; 2] = ["foot", "org.kde.konsole"];
 const CLIPBOARD_EDITORS: [&str; 2] = ["org.gnome.TextEditor", "org.kde.kate"];
 
-/// nyaw の中の端末とエディターを開く。起動中のものは、もう一度起動しても新しいウィンドウを開かないことがあるので、
+/// 内蔵コンポジタの端末とエディターを開く。起動中のものは、もう一度起動しても新しいウィンドウを開かないことがあるので、
 /// 先に終わらせる。
 fn open_clipboard_apps(keyboard: &os::keyboard::Watcher) -> (String, Stream, String, Stream) {
     let pick = |ids: &[&str]| {
@@ -349,7 +349,7 @@ fn copy_in_editor(keyboard: &os::keyboard::Watcher, editor: &Stream, text: &str)
 
 /// 端末に貼り付けた文字列を、コマンドの出力で確かめる。
 fn paste_into_terminal(keyboard: &os::keyboard::Watcher, terminal: &Stream, expected: &str) {
-    let marker = std::env::temp_dir().join(format!("nyaw-clipboard-{}", std::process::id()));
+    let marker = std::env::temp_dir().join(format!("test-clipboard-{}", std::process::id()));
     let _ = std::fs::remove_file(&marker);
     type_into(keyboard, terminal, "echo '", &[]);
     press(keyboard, terminal, &[CTRL, SHIFT], KEY_V);
@@ -377,7 +377,7 @@ fn paste_into_terminal(keyboard: &os::keyboard::Watcher, terminal: &Stream, expe
     let _ = std::fs::remove_file(&marker);
 }
 
-/// nyaw の中のアプリとホストの間で、両方向にコピーと貼り付けができる。Wayland のアプリ（端末とエディター）と、
+/// 内蔵コンポジタのアプリとホストの間で、両方向にコピーと貼り付けができる。Wayland のアプリ（端末とエディター）と、
 /// 導入されていれば X11 のアプリ（xterm の X ディスプレイにつないだ xclip）で確かめる。
 #[test]
 #[ignore = "starts real apps"]
@@ -389,11 +389,11 @@ fn the_clipboard_is_shared_with_the_host() {
     let keyboard = desktop::os_keyboard();
     let (terminal_id, terminal, editor_id, editor) = open_clipboard_apps(&keyboard);
 
-    // ホストでコピーした文字列を、nyaw の中の端末に貼り付ける。
+    // ホストでコピーした文字列を、内蔵コンポジタの端末に貼り付ける。
     set_host_clipboard("ホストから é😀");
     paste_into_terminal(&keyboard, &terminal, "ホストから é😀");
 
-    // nyaw の中のエディターでコピーした文字列が、ホストのクリップボードに入る。
+    // 内蔵コンポジタのエディターでコピーした文字列が、ホストのクリップボードに入る。
     copy_in_editor(&keyboard, &editor, "エディターから é😀");
     let mut seen = None;
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -402,7 +402,7 @@ fn the_clipboard_is_shared_with_the_host() {
         thread::sleep(Duration::from_millis(100));
         seen = host_clipboard();
     }
-    // nyaw の中のほかのアプリにも貼り付けられる。
+    // 内蔵コンポジタのほかのアプリにも貼り付けられる。
     paste_into_terminal(&keyboard, &terminal, "エディターから é😀");
 
     // X11 のアプリ（xwayland-satellite 経由）も、同じクリップボードを読み書きする。
@@ -469,19 +469,19 @@ fn the_clipboard_is_shared_with_the_host() {
     }
 }
 
-/// ホストの表示サーバーが無いときも、nyaw の中のアプリどうしでコピーと貼り付けができる（ホストへは置かず、
+/// ホストの表示サーバーが無いときも、内蔵コンポジタのアプリどうしでコピーと貼り付けができる（ホストへは置かず、
 /// コンポジタの中で受け渡す）。`WAYLAND_DISPLAY` と `DISPLAY` を外して実行する。
 #[test]
 #[ignore = "starts real apps"]
-fn the_clipboard_works_inside_nyaw_without_a_host() {
+fn the_clipboard_works_inside_the_compositor_without_a_host() {
     if host_clipboard().is_some() {
         eprintln!("skip: run without WAYLAND_DISPLAY and DISPLAY");
         return;
     }
     let keyboard = desktop::os_keyboard();
     let (terminal_id, terminal, editor_id, editor) = open_clipboard_apps(&keyboard);
-    copy_in_editor(&keyboard, &editor, "nyaw の中で é😀");
-    paste_into_terminal(&keyboard, &terminal, "nyaw の中で é😀");
+    copy_in_editor(&keyboard, &editor, "test の中で é😀");
+    paste_into_terminal(&keyboard, &terminal, "test の中で é😀");
     for id in [terminal_id, editor_id] {
         kill(&id);
     }

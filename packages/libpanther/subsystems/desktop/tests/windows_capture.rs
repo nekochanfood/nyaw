@@ -242,7 +242,7 @@ fn window_resize_native_mouse_and_source_close(method: MonitorCapture) {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
-            lpszClassName: w!("nyaw.desktop.e2e"),
+            lpszClassName: w!("test.desktop.e2e"),
             hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
             ..Default::default()
         };
@@ -252,8 +252,8 @@ fn window_resize_native_mouse_and_source_close(method: MonitorCapture) {
     let mut window = TestWindow(Some(unsafe {
         CreateWindowExW(
             WS_EX_TOPMOST,
-            w!("nyaw.desktop.e2e"),
-            w!("nyaw desktop capture E2E"),
+            w!("test.desktop.e2e"),
+            w!("test desktop capture E2E"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             100,
             100,
@@ -277,7 +277,7 @@ fn window_resize_native_mouse_and_source_close(method: MonitorCapture) {
     assert!(sources.iter().any(|s| s.kind == SourceKind::Screen));
     let source = sources
         .into_iter()
-        .find(|s| s.kind == SourceKind::Window && s.name == "nyaw desktop capture E2E")
+        .find(|s| s.kind == SourceKind::Window && s.name == "test desktop capture E2E")
         .expect("test window in source list");
     let stream =
         Stream::start_with_capture(source, desktop::DEFAULT_FRAME_RATE, None, method).unwrap();
@@ -361,7 +361,7 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture(method: Mon
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
-            lpszClassName: w!("nyaw.desktop.visibility.e2e"),
+            lpszClassName: w!("test.desktop.visibility.e2e"),
             hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
             ..Default::default()
         };
@@ -372,7 +372,7 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture(method: Mon
         TestWindow(Some(unsafe {
             CreateWindowExW(
                 ex_style,
-                w!("nyaw.desktop.visibility.e2e"),
+                w!("test.desktop.visibility.e2e"),
                 title,
                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                 100,
@@ -388,11 +388,11 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture(method: Mon
         }))
     };
     let mut source_window = create(
-        w!("nyaw desktop visibility source"),
+        w!("test desktop visibility source"),
         WINDOW_EX_STYLE::default(),
     );
     let hwnd = source_window.0.unwrap();
-    let source = window_source("nyaw desktop visibility source");
+    let source = window_source("test desktop visibility source");
     let stream =
         Stream::start_with_capture(source, desktop::DEFAULT_FRAME_RATE, None, method).unwrap();
     let poll_frame = || {
@@ -407,7 +407,7 @@ fn occluded_window_activation_and_rejected_touch_do_not_stop_capture(method: Mon
     };
     until(poll_frame);
     let mut cover = create(
-        w!("nyaw desktop visibility cover"),
+        w!("test desktop visibility cover"),
         WINDOW_EX_STYLE::default(),
     );
     unsafe {
@@ -519,7 +519,7 @@ fn context_menu_is_captured_apart_from_the_window_and_takes_clicks(method: Monit
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
-            lpszClassName: w!("nyaw.desktop.menu.e2e"),
+            lpszClassName: w!("test.desktop.menu.e2e"),
             hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
             ..Default::default()
         };
@@ -528,8 +528,8 @@ fn context_menu_is_captured_apart_from_the_window_and_takes_clicks(method: Monit
         let window = TestWindow(Some(
             CreateWindowExW(
                 WS_EX_TOPMOST,
-                w!("nyaw.desktop.menu.e2e"),
-                w!("nyaw desktop menu E2E"),
+                w!("test.desktop.menu.e2e"),
+                w!("test desktop menu E2E"),
                 WS_OVERLAPPEDWINDOW | WS_VISIBLE,
                 100,
                 100,
@@ -563,7 +563,7 @@ fn context_menu_is_captured_apart_from_the_window_and_takes_clicks(method: Monit
         drop(window);
     });
     ready.recv_timeout(Duration::from_secs(15)).unwrap();
-    let source = window_source("nyaw desktop menu E2E");
+    let source = window_source("test desktop menu E2E");
     let stream =
         Stream::start_with_capture(source, desktop::DEFAULT_FRAME_RATE, None, method).unwrap();
     until(|| {
@@ -633,7 +633,7 @@ fn popup_arrives_with_its_own_alpha_and_nothing_behind_it(method: MonitorCapture
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         let class = WNDCLASSW {
             lpfnWndProc: Some(procedure),
-            lpszClassName: w!("nyaw.desktop.alpha.e2e"),
+            lpszClassName: w!("test.desktop.alpha.e2e"),
             hbrBackground: HBRUSH(GetStockObject(WHITE_BRUSH).0),
             ..Default::default()
         };
@@ -643,7 +643,7 @@ fn popup_arrives_with_its_own_alpha_and_nothing_behind_it(method: MonitorCapture
             TestWindow(Some(
                 CreateWindowExW(
                     ex_style,
-                    w!("nyaw.desktop.alpha.e2e"),
+                    w!("test.desktop.alpha.e2e"),
                     title,
                     style,
                     x,
@@ -660,7 +660,7 @@ fn popup_arrives_with_its_own_alpha_and_nothing_behind_it(method: MonitorCapture
         };
         let window = create(
             WS_EX_TOPMOST,
-            w!("nyaw desktop alpha E2E"),
+            w!("test desktop alpha E2E"),
             WS_OVERLAPPEDWINDOW | WS_VISIBLE,
             100,
             100,
@@ -689,7 +689,7 @@ fn popup_arrives_with_its_own_alpha_and_nothing_behind_it(method: MonitorCapture
         paint_layered(popup.0.unwrap(), WIDTH, HEIGHT, &pixels);
         (window, popup)
     };
-    let source = window_source("nyaw desktop alpha E2E");
+    let source = window_source("test desktop alpha E2E");
     let stream =
         Stream::start_with_capture(source, desktop::DEFAULT_FRAME_RATE, None, method).unwrap();
     let mut found = None;

@@ -379,12 +379,12 @@ fn the_playing_player_is_shown_and_kept_after_it_pauses() {
 #[test]
 fn app_details_belong_to_the_requested_id() {
     let bus = Bus::start();
-    let _a = Fake::start(&bus, "alpha", Model::new("Nyaw Test Alpha", "Playing"));
-    let _b = Fake::start(&bus, "beta", Model::new("Nyaw Test Beta", "Paused"));
+    let _a = Fake::start(&bus, "alpha", Model::new("Test Alpha", "Playing"));
+    let _b = Fake::start(&bus, "beta", Model::new("Test Beta", "Paused"));
     let mut session = bus.session();
-    assert_eq!(session.read(None).unwrap().app_id, "Nyaw Test Alpha");
-    assert_eq!(session.app("Nyaw Test Beta").0, "Nyaw Test Beta");
-    assert_eq!(session.app("Nyaw Test Alpha").0, "Nyaw Test Alpha");
+    assert_eq!(session.read(None).unwrap().app_id, "Test Alpha");
+    assert_eq!(session.app("Test Beta").0, "Test Beta");
+    assert_eq!(session.app("Test Alpha").0, "Test Alpha");
 }
 
 #[test]
@@ -445,7 +445,7 @@ fn a_player_that_does_not_answer_is_skipped() {
 #[test]
 fn the_worker_shows_the_player_and_forwards_commands() {
     let bus = Bus::start();
-    let art = std::env::temp_dir().join(format!("nyaw art {}.png", std::process::id()));
+    let art = std::env::temp_dir().join(format!("test art {}.png", std::process::id()));
     image::RgbaImage::from_pixel(8, 6, image::Rgba([200, 100, 50, 255]))
         .save(&art)
         .unwrap();
@@ -542,7 +542,7 @@ fn art_is_read_only_from_files_and_https() {
         None,
         "通常のファイルだけを読む"
     );
-    assert_eq!(read_art_file("file:///nonexistent-nyaw"), None);
+    assert_eq!(read_art_file("file:///nonexistent-test"), None);
     assert_eq!(read_art_file("http://127.0.0.1:9/a.png"), None);
     assert_eq!(read_art_file(""), None);
     assert!(

@@ -1596,7 +1596,7 @@ mod tests {
     /// 存在しないアプリの起動は、OS のダイアログを出さずにエラーを返す。
     #[test]
     fn launching_an_unknown_app_fails_quietly() {
-        assert!(crate::launch("nyaw.test.no-such-app").is_err());
+        assert!(crate::launch("test.no-such-app").is_err());
     }
 
     /// 実機検証: 電卓を ID で引き、MTA のスレッド（通知のワーカーと同じ）から起動する。起動した電卓は手で閉じる。

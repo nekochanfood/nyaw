@@ -157,7 +157,7 @@ impl GlobalDispatch<wl_seat::WlSeat, ()> for State {
         _: &(),
         init: &mut DataInit<'_, Self>,
     ) {
-        // キーボードのあるホスト（nyaw はコンポジタの配列を読む。キーボードの無い席では、配列の名前を OS の設定から
+        // キーボードのあるホスト（`desktop` はコンポジタの配列を読む。キーボードの無い席では、配列の名前を OS の設定から
         // 求める）。
         init.init(resource, ())
             .capabilities(wl_seat::Capability::Pointer | wl_seat::Capability::Keyboard);
@@ -495,7 +495,7 @@ struct Compositor {
 
 impl Compositor {
     fn start() -> Option<Self> {
-        let socket = ListeningSocket::bind_auto("nyaw-wlr-test", 0..32)
+        let socket = ListeningSocket::bind_auto("test-wlr-test", 0..32)
             .inspect_err(|e| eprintln!("cannot open a Wayland socket: {e}"))
             .ok()?;
         let name = socket.socket_name()?.to_string_lossy().into_owned();

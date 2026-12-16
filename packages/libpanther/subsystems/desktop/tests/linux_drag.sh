@@ -38,10 +38,10 @@ output HEADLESS-2 resolution 800x600 position 800 0
 focus_follows_mouse no
 default_border none
 default_floating_border none
-for_window [title="^nyaw-source\$"] floating enable, move absolute position 40 100
-for_window [title="^nyaw-far\$"] floating enable, move absolute position 840 100
-for_window [title="^nyaw-near\$"] floating enable, move absolute position 390 280
-for_window [title="^nyaw-x11\$"] floating enable, move absolute position 390 280
+for_window [title="^test-source\$"] floating enable, move absolute position 40 100
+for_window [title="^test-far\$"] floating enable, move absolute position 840 100
+for_window [title="^test-near\$"] floating enable, move absolute position 390 280
+for_window [title="^test-x11\$"] floating enable, move absolute position 390 280
 exec bash $work/test.sh
 CONFIG
   env -u DISPLAY -u WAYLAND_DISPLAY -u APP_CAPTURE \
@@ -72,8 +72,8 @@ SCRIPT
   cat >"$work/hyprland.lua" <<CONFIG
 hl.monitor({ output = "WAYLAND-1", mode = "1280x800", position = "0x0", scale = 1 })
 hl.config({ general = { border_size = 0 }, input = { follow_mouse = 0 } })
-hl.window_rule({ name = "source", match = { title = "^nyaw-source$" }, float = true, move = "40 100" })
-hl.window_rule({ name = "x11", match = { title = "^nyaw-x11$" }, float = true, move = "700 100" })
+hl.window_rule({ name = "source", match = { title = "^test-source$" }, float = true, move = "40 100" })
+hl.window_rule({ name = "x11", match = { title = "^test-x11$" }, float = true, move = "700 100" })
 hl.on("hyprland.start", function()
     hl.exec_cmd("bash $work/test.sh")
 end)

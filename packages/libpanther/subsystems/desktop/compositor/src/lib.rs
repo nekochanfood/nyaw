@@ -1,8 +1,8 @@
-//! nyaw の中で動く Wayland コンポジタ。ランチャーから起動したアプリはここへ接続し、ウィンドウを画面に出さずに
+//! このプロセスの中で動く Wayland コンポジタ。ランチャーから起動したアプリはここへ接続し、ウィンドウを画面に出さずに
 //! 配信の取得元にする（`desktop` が [`Capture`] を配信のセッションとして包む）。画像は配信が取り込むたびにアプリへ次の描画を許し（フレーム
 //! コールバック）、ポインタとキーは seat から直接送る。表示サーバー（X11、Wayland）の種類によらず動く。
 //!
-//! コンポジタはプロセスに 1 つで、最初に使うときに専用のスレッドで始める。nyaw は終了する前に、接続しているアプリを
+//! コンポジタはプロセスに 1 つで、最初に使うときに専用のスレッドで始める。このプロセスは終了する前に、接続しているアプリを
 //! 終了させる（[`shutdown`]）。
 
 #![cfg(target_os = "linux")]
@@ -277,7 +277,7 @@ pub struct Handle {
 }
 
 /// 始まっているコンポジタ。始めるのに失敗したときは入れず、次に使うときにもう一度始める（一時的な失敗、たとえば
-/// `XDG_RUNTIME_DIR` がまだ使えない場合に、nyaw を再起動するまで使えなくならないようにする）。
+/// `XDG_RUNTIME_DIR` がまだ使えない場合に、プロセスを再起動するまで使えなくならないようにする）。
 /// イベントループが死んだら取り除き、次に使うときに作り直す（プロセスの再起動を待たない）。
 static HANDLE: Mutex<Option<Arc<Handle>>> = Mutex::new(None);
 /// 始めている間だけ持つ（コンポジタを 2 つ始めない）。始まっているかの確認（[`running`]）は、これを待たない。
@@ -498,7 +498,7 @@ fn setup(shared: Arc<Shared>, host: Host) -> Result<Setup, String> {
         Some((0, 0).into()),
     );
     output.set_preferred(mode);
-    // IME の入力を受け取り、キーを送れるので、nyaw がつないだ IME（[`connect_input_method`]）だけに見せる。
+    // IME の入力を受け取り、キーを送れるので、このプロセスがつないだ IME（[`connect_input_method`]）だけに見せる。
     let ime = |client: &Client| client.get_data::<ClientState>().is_some_and(|c| c.ime);
 
     let state = State {
@@ -847,7 +847,7 @@ impl State {
     }
 
     /// アプリがコピーしたテキストを読んでホストに置き、以後の貼り付けをホストから読むようにする。テキストの無い
-    /// コピー（画像など）はホストへ渡さず、nyaw の中のアプリの間でだけ貼り付けられる。
+    /// コピー（画像など）はホストへ渡さず、内蔵コンポジタのアプリの間でだけ貼り付けられる。
     fn copy_to_host(&self, n: u64) {
         let Ok((mut reader, writer)) = std::io::pipe() else {
             return;
@@ -1456,7 +1456,7 @@ impl OutputHandler for State {}
 struct ClientState {
     pidfd: Option<Arc<OwnedFd>>,
     compositor: CompositorClientState,
-    /// nyaw がつないだ IME。input-method と仮想キーボードを使える。
+    /// このプロセスがつないだ IME。input-method と仮想キーボードを使える。
     ime: bool,
 }
 

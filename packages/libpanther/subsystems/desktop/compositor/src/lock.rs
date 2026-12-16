@@ -21,7 +21,7 @@ impl State {
     }
 
     /// 面が固定か閉じ込めを頼んでいれば、有効にする。固定を有効にしたら `true`。`at` は面の中のポインタの位置で、
-    /// 範囲を指定した要求は、位置が範囲に入るまで有効にしない。閉じ込めは、nyaw のポインタがウィンドウの外へ出ないので、
+    /// 範囲を指定した要求は、位置が範囲に入るまで有効にしない。閉じ込めは、VR のポインタがウィンドウの外へ出ないので、
     /// 追加の処理は要らない。
     pub(super) fn activate_constraint(
         &self,
@@ -49,7 +49,7 @@ impl PointerConstraintsHandler for State {
         }
     }
 
-    /// nyaw のポインタの位置はアプリが指定できない。
+    /// VR のポインタの位置はアプリが指定できない。
     fn cursor_position_hint(
         &mut self,
         _surface: &WlSurface,

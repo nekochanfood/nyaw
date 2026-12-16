@@ -45,6 +45,32 @@ fn every_crate_is_permissive_and_depends_only_on_this_workspace() {
     }
 }
 
+/// ほかのアプリが使っても困らないよう、コードに nyaw の名前を書かない。リポジトリの場所（URL と `apps/nyaw`）は除く。
+/// 文書（Markdown）は、nyaw にある実装やテストを案内するため、対象にしない。
+#[test]
+fn the_code_does_not_name_nyaw() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+    let out = Command::new("git")
+        .args(["grep", "-inI", "nyaw", "--", ".", ":!*.md", ":!*.lock"])
+        .arg(":!starter/tests/boundaries.rs")
+        .current_dir(root)
+        .output()
+        .expect("cannot run git grep");
+    // 1 は「見つからない」。それより大きければ失敗
+    assert!(out.status.code().is_some_and(|c| c <= 1), "{out:?}");
+    let named: Vec<_> = String::from_utf8_lossy(&out.stdout)
+        .lines()
+        .filter(|line| {
+            let rest = line.replace("github.com/nekochanfood/nyaw", "");
+            rest.replace("apps/nyaw", "")
+                .to_lowercase()
+                .contains("nyaw")
+        })
+        .map(str::to_owned)
+        .collect();
+    assert!(named.is_empty(), "{}", named.join("\n"));
+}
+
 /// クレートの層。上の層から下の層にだけ依存できる。
 fn layer(name: &str) -> Option<u8> {
     Some(match name {

@@ -479,7 +479,7 @@ impl Overlay {
     }
 
     /// `id` を手 `hand` でポイント中、その手のカーソルを OS カーソル `cursor`（パネルと同縮尺、ホットスポットをヒット点に）に
-    /// 差し替える（もう片方の手は nyaw のカーソルのまま）。`None` で復帰。
+    /// 差し替える（もう片方の手は通常のカーソルのまま）。`None` で復帰。
     pub fn set_os_cursor(&mut self, id: PanelId, cursor: Option<(Hand, Arc<Cursor>)>) {
         self.panels[id].os_cursor = cursor;
     }

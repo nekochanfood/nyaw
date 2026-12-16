@@ -836,7 +836,7 @@ mod tests {
     #[test]
     fn each_partial_file_gets_its_own_name_even_when_one_is_already_there() {
         let dir =
-            std::env::temp_dir().join(format!("nyaw-keyboard-partial-{}", std::process::id()));
+            std::env::temp_dir().join(format!("test-keyboard-partial-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let path = dir.join("rules");
         // 同じ PID の別のプロセスが書きかけているファイルの代わり。
@@ -976,7 +976,7 @@ mod tests {
         builder.append_path(&root.join("data"));
         let result = compile(&builder.build(), &Layout::new("broken", ""), "pc105");
         let error = result.expect_err("missing include must not produce a usable partial keymap");
-        assert!(error.contains("nyaw-missing-layout"), "{error}");
+        assert!(error.contains("test-missing-layout"), "{error}");
     }
 
     #[test]

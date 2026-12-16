@@ -35,7 +35,7 @@ const FOREGROUND_WAIT: Duration = Duration::from_secs(1);
 /// 気付かない。60ms で、VRChat（Proton）の入力欄に貼り付くことを確かめた。
 const KEY_HOLD: Duration = Duration::from_millis(60);
 
-/// 選択している文字。nyaw の中のコンポジタのウィンドウは、そのウィンドウの選択を読み、ホストの画面は画面の選択を
+/// 選択している文字。内蔵コンポジタのウィンドウは、そのウィンドウの選択を読み、ホストの画面は画面の選択を
 /// 読む。押した所が選択の中かは分からず、ホストの選択はアプリが解除しても残ることがある。
 pub(crate) fn selected(source: &Source) -> Selection {
     if source.kind == SourceKind::Screen {
@@ -55,7 +55,7 @@ pub(crate) fn selected(source: &Source) -> Selection {
     }
 }
 
-/// nyaw の中のコンポジタで、ドラッグ中のアプリが指先に出している絵。
+/// 内蔵コンポジタで、ドラッグ中のアプリが指先に出している絵。
 pub(crate) fn drag_image() -> Option<Icon> {
     compositor::drag_icon().map(|i| Icon {
         width: i.width,
@@ -80,7 +80,7 @@ fn is_item(mime: &str) -> bool {
     mime == URI_LIST || mime == MOZ_URL || file_name(mime).is_some() || mime.starts_with("image/")
 }
 
-/// ドラッグ中の中身がファイルや画像か。nyaw の中のウィンドウはコンポジタに、X11 の画面は XdndSelection に聞く。
+/// ドラッグ中の中身がファイルや画像か。内蔵コンポジタのウィンドウはコンポジタに、X11 の画面は XdndSelection に聞く。
 pub(crate) fn drag_is_item(source: &Source) -> bool {
     if source.kind == SourceKind::Window {
         return compositor::drag_types().iter().any(|t| is_item(t));
@@ -261,7 +261,7 @@ pub(crate) fn dragged_data() -> Option<(&'static [&'static str], Vec<u8>)> {
     Some((&TEXT_SEND[..], bytes))
 }
 
-/// nyaw の中のコンポジタで、ドラッグ中のアプリが運んでいるリンクの URL。ドラッグの間に呼ぶ。
+/// 内蔵コンポジタで、ドラッグ中のアプリが運んでいるリンクの URL。ドラッグの間に呼ぶ。
 pub(crate) fn dragged_link() -> Option<String> {
     link_of(&compositor::drag_types(), compositor::read_drag)
 }
@@ -327,7 +327,7 @@ pub(super) fn uri_list(uris: &[String]) -> Vec<u8> {
         .into_bytes()
 }
 
-/// nyaw の中のコンポジタで、ドラッグ中の中身を、渡せる URI にする。ドラッグの間に呼ぶ。
+/// 内蔵コンポジタで、ドラッグ中の中身を、渡せる URI にする。ドラッグの間に呼ぶ。
 pub(crate) fn dragged_uris() -> Vec<String> {
     uris_of(&compositor::drag_types(), compositor::read_drag)
 }
@@ -581,7 +581,7 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     let moved = wm::focus(pid, FOREGROUND_WAIT);
     if moved {
         thread::sleep(Duration::from_millis(100));
-        // ホスト側へフォーカスを移したら、nyaw の中のコンポジタ側のフォーカス調停も外す。
+        // ホスト側へフォーカスを移したら、内蔵コンポジタ側のフォーカス調停も外す。
         super::focus::host_pressed();
     }
     let Ok(Some((conn, root, window))) = x11 else {
@@ -941,7 +941,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn write_new_never_follows_an_existing_entry() {
-        let dir = std::env::temp_dir().join(format!("nyaw-write-new-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("test-write-new-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let target = dir.join("target.txt");
@@ -1025,7 +1025,7 @@ x"
         };
         // 受け手のログは、自分だけが入れるディレクトリに置く (共有 /tmp でのすり替えを防ぐ)。
         let dir = std::env::temp_dir().join(format!(
-            "nyaw-text-forward-{backend}-{}",
+            "test-text-forward-{backend}-{}",
             std::process::id()
         ));
         {
@@ -1047,7 +1047,7 @@ x"
         let log = dir.join("game.log");
         let mut game = Command::new("python3")
             .env("GDK_BACKEND", backend)
-            .args(["app.py", "target", "nyaw-game", "100", "100"])
+            .args(["app.py", "target", "test-game", "100", "100"])
             .arg(&log)
             .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/linux_drag"))
             .spawn()

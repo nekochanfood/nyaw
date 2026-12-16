@@ -229,7 +229,7 @@ mod tests {
             /// `bytes` バイトを読んだら終わる `xterm`。ウィンドウが出るのを待つ。
             fn open(bytes: usize, tag: &str) -> Option<Self> {
                 let out = std::env::temp_dir()
-                    .join(format!("nyaw-live-typing-{}-{tag}", std::process::id()));
+                    .join(format!("test-live-typing-{}-{tag}", std::process::id()));
                 let _ = std::fs::remove_file(&out);
                 let child = Command::new("xterm")
                     .args(["-geometry", "60x6"])

@@ -962,7 +962,7 @@ mod tests {
             blocked: IO_BLOCK_INPUTS,
             ..client(id, name, primary)
         };
-        let clients = vec![blocked(11, "VRChat", true), client(22, "nyaw", false)];
+        let clients = vec![blocked(11, "VRChat", true), client(22, "test", false)];
         // 起動前に立っていたビットは、対象が無くても残存として扱う。
         assert_eq!(leftover_candidate(&clients, None, false), Some(11));
         // 現行要求でこの接続が設定したビットは残存ではない。
@@ -973,7 +973,7 @@ mod tests {
         assert_eq!(leftover_candidate(&clients, Some(22), true), Some(11));
         // 主アプリでないクライアントのビットや、遮断の無い主アプリは対象にしない。
         assert_eq!(
-            leftover_candidate(&[blocked(22, "nyaw", false)], None, false),
+            leftover_candidate(&[blocked(22, "test", false)], None, false),
             None
         );
         assert_eq!(
@@ -1010,7 +1010,7 @@ mod tests {
 
     #[test]
     fn a_client_is_picked_only_when_the_name_matches_one_client() {
-        let clients = vec![client(11, "VRChat", true), client(22, "nyaw", false)];
+        let clients = vec![client(11, "VRChat", true), client(22, "test", false)];
         assert_eq!(find_client(&clients, "VRChat.exe"), Some(11));
         assert_eq!(find_client(&clients, "vrchat"), Some(11));
         assert_eq!(find_client(&clients, "missing"), None);

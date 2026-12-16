@@ -1,4 +1,4 @@
-//! 実際のアプリのウィンドウの扱い（メニュー、ダイアログ、最小化、閉じる、大きさ）を、nyaw の中のコンポジタで確かめる
+//! 実際のアプリのウィンドウの扱い（メニュー、ダイアログ、最小化、閉じる、大きさ）を、内蔵コンポジタで確かめる
 //! スモークテスト。アプリが導入された Linux で
 //! `cargo test -p desktop --test embedded_windows -- --ignored --test-threads=1` を実行する。導入されていないアプリは
 //! 飛ばす。`PANTHER_SMOKE_SHOTS` のディレクトリには、確かめた時点の画像を残す。
@@ -54,7 +54,7 @@ fn no_popups(stream: &Stream, what: &str) {
 #[ignore = "starts real apps"]
 fn menus_open_every_time() {
     for (id, menu) in [
-        // メニューバーの最初のメニュー（「File」）。タイトルバーは nyaw が担うので、ウィンドウの上端にある。
+        // メニューバーの最初のメニュー（「File」）。タイトルバーはパネルのナビゲーションバーが担うので、ウィンドウの上端にある。
         ("cmake-gui", (0.016, 0.0175)),
         ("org.kde.kate", (0.016, 0.0175)),
     ] {
@@ -144,8 +144,8 @@ fn dialogs_show_over_their_window() {
     kill(id);
 }
 
-/// デスクトップで動いているアプリは「nyaw の外で動いている」に入り、nyaw の中で起動したものだけなら入らない
-/// （ランチャーはデスクトップで動いているアプリを押せなくする）。xterm をホストの表示サーバーと nyaw の中で起動して
+/// デスクトップで動いているアプリは「内蔵コンポジタの外で動いている」に入り、内蔵コンポジタで起動したものだけなら入らない
+/// （ランチャーはデスクトップで動いているアプリを押せなくする）。xterm をホストの表示サーバーと内蔵コンポジタで起動して
 /// 確かめる。ホストの表示サーバーが要る。
 #[test]
 #[ignore = "starts real apps"]
@@ -168,9 +168,12 @@ fn apps_running_on_the_desktop_are_found() {
     );
     let outside =
         |app: &desktop::InstalledApp| desktop::apps_running_outside(std::slice::from_ref(app));
-    // nyaw の中で起動したものは数えない。
+    // 内蔵コンポジタで起動したものは数えない。
     let source = launch(&app, &windows());
-    assert!(outside(&app).is_empty(), "the xterm in nyaw is not outside");
+    assert!(
+        outside(&app).is_empty(),
+        "the xterm in the compositor is not outside"
+    );
     // ホストで起動したものは数える。
     let mut host = Command::new("xterm")
         .env_remove("WAYLAND_DISPLAY")

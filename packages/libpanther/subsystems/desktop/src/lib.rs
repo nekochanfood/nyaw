@@ -73,7 +73,7 @@ pub struct Source {
     pub icon: Option<Icon>,
     /// ウィンドウのアプリの実行ファイル名（"Spotify.exe" など。Windows のみ。再生中メディアのアプリと照合する）。
     pub app: Option<String>,
-    /// アプリの本体のウィンドウに付属する、独立して操作するウィンドウ（Linux の nyaw の中のコンポジタ）。
+    /// アプリの本体のウィンドウに付属する、独立して操作するウィンドウ（Linux の内蔵コンポジタ）。
     pub floating: bool,
     target: isize,
 }
@@ -108,7 +108,7 @@ impl Source {
         self.concrete() && self.kind == other.kind && self.target == other.target
     }
 
-    /// nyaw の中のアプリ `id`（[`EmbeddedApp::id`]）のウィンドウか。app_id の無いウィンドウは、ウィンドウごとの識別子で照合する。
+    /// 内蔵コンポジタのアプリ `id`（[`EmbeddedApp::id`]）のウィンドウか。app_id の無いウィンドウは、ウィンドウごとの識別子で照合する。
     pub fn belongs_to(&self, id: &str) -> bool {
         self.kind == SourceKind::Window
             && match &self.app {
@@ -648,7 +648,7 @@ impl WindowQuery {
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）を起動する（アプリの起動完了は待たない）。どのスレッドからでも呼び出せる。
-/// Linux では、アプリを nyaw の中のコンポジタへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
+/// Linux では、アプリを内蔵コンポジタへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
 pub fn launch(id: &str) -> Result<(), Error> {
     #[cfg(windows)]
     return apps::launch(id).map_err(|e| Error(e.0));
@@ -663,8 +663,8 @@ pub fn launch(id: &str) -> Result<(), Error> {
     }
 }
 
-/// `apps` のうち、nyaw の外（デスクトップ）ですでに動いているアプリの ID。Linux では、すでに動いているアプリを
-/// nyaw から起動すると、新しいウィンドウがデスクトップ側に開く（ブラウザー、Kate など）。プロセスを調べるので、
+/// `apps` のうち、内蔵コンポジタの外（デスクトップ）ですでに動いているアプリの ID。Linux では、すでに動いているアプリを
+/// このプロセスから起動すると、新しいウィンドウがデスクトップ側に開く（ブラウザー、Kate など）。プロセスを調べるので、
 /// フレームループでは呼び出さない。他の OS では空（デスクトップのウィンドウをそのまま映す）。
 pub fn apps_running_outside(apps: &[InstalledApp]) -> std::collections::HashSet<String> {
     #[cfg(target_os = "linux")]
@@ -676,7 +676,7 @@ pub fn apps_running_outside(apps: &[InstalledApp]) -> std::collections::HashSet<
     }
 }
 
-/// nyaw が起動したアプリのウィンドウ（Linux の nyaw の中のコンポジタのもの。ダイアログは含まない）。取得元の一覧
+/// このプロセスが起動したアプリのウィンドウ（Linux の内蔵コンポジタのもの。ダイアログは含まない）。取得元の一覧
 /// （[`Sources::refresh`]）と違い、画面を調べないので速い。他の OS では空。
 pub fn embedded_windows() -> Vec<Source> {
     #[cfg(target_os = "linux")]
@@ -685,7 +685,7 @@ pub fn embedded_windows() -> Vec<Source> {
     Vec::new()
 }
 
-/// [`embedded_windows`] を持つ OS か（nyaw の中でアプリのウィンドウを動かせる OS。今は Linux）。持たない OS では、
+/// [`embedded_windows`] を持つ OS か（内蔵コンポジタでアプリのウィンドウを動かせる OS。今は Linux）。持たない OS では、
 /// ウィンドウの出入りを見張る必要がない。
 pub fn embedded_windows_supported() -> bool {
     cfg!(target_os = "linux")
@@ -699,21 +699,21 @@ pub fn embedded_windows_changed() -> u64 {
     0
 }
 
-/// nyaw の中のコンポジタのソケットの名前（アプリの `WAYLAND_DISPLAY` に渡す値）。始まっていなければ始める。
+/// 内蔵コンポジタのソケットの名前（アプリの `WAYLAND_DISPLAY` に渡す値）。始まっていなければ始める。
 /// [`launch`] で起動したアプリはここへ接続し、そのウィンドウは取得元の一覧に [`SourceKind::Window`] で出る。
 #[cfg(target_os = "linux")]
 pub fn embedded_display() -> Result<String, Error> {
     Ok(linux::embedded::shared()?.socket().to_owned())
 }
 
-/// nyaw の中のコンポジタに IME をつなぐ接続。この接続のクライアントだけが、input-method-v2 と仮想キーボードを
+/// 内蔵コンポジタに IME をつなぐ接続。この接続のクライアントだけが、input-method-v2 と仮想キーボードを
 /// 使える。ホストで動いている fcitx5 は、コンポジタが始まるときに自動でつなぐ。
 #[cfg(target_os = "linux")]
 pub fn embedded_input_method() -> Result<std::os::unix::net::UnixStream, Error> {
     linux::embedded::connect_input_method()
 }
 
-/// nyaw の中のコンポジタで、ウィンドウを出しているアプリ。nyaw に画面の出力を頼るので、nyaw が終了する前に終了
+/// 内蔵コンポジタで、ウィンドウを出しているアプリ。このプロセスに画面の出力を頼るので、終了する前に終了
 /// させる。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddedApp {
@@ -750,7 +750,7 @@ pub fn terminate_embedded_app(id: &str, force: bool) {
     let _ = (id, force);
 }
 
-/// nyaw が終了する前に、コンポジタに依存するアプリを終了させる。閉じるよう頼み、残ったプロセスには SIGTERM を送る
+/// このプロセスが終了する前に、コンポジタに依存するアプリを終了させる。閉じるよう頼み、残ったプロセスには SIGTERM を送る
 /// （強制終了はしない）。アプリが終了するまで最大 8 秒、呼び出し元のスレッドを止める。依存するアプリが無ければ
 /// すぐ戻る。
 pub fn shutdown_embedded_apps() {
@@ -1130,8 +1130,8 @@ pub struct Stream {
     size_limits: Arc<Mutex<Option<SizeLimits>>>,
     /// ウィンドウを映しているとき、そのウィンドウ（OS のウィンドウ識別子）。画面や特定できないものは `None`。
     window: Option<u64>,
-    /// ウィンドウの標準の幅（画素）。これより狭いウィンドウは、パネルも同じ割合で狭くする（Linux の nyaw の中の
-    /// コンポジタ。ほかは `None`）。
+    /// ウィンドウの標準の幅（画素）。これより狭いウィンドウは、パネルも同じ割合で狭くする（Linux の内蔵コンポジタ。
+    /// ほかは `None`）。
     standard_width: Option<u32>,
     /// 取得元（[`Self::start_with`] で開いたもの）。
     source: Option<Source>,
@@ -1523,12 +1523,12 @@ impl Stream {
         selection
     }
 
-    /// ドラッグ中のアプリが指先に出している絵（Linux の nyaw の中のコンポジタだけが分かる）。待たない。
+    /// ドラッグ中のアプリが指先に出している絵（Linux の内蔵コンポジタだけが分かる）。待たない。
     pub fn drag_image(&self) -> Option<Icon> {
         self.text.drag_image(self.source.as_ref()?)
     }
 
-    /// アプリがドラッグしている中身が、文字ではなくファイルや画像か。nyaw から起動した Linux のアプリだけが分かる
+    /// アプリがドラッグしている中身が、文字ではなくファイルや画像か。このプロセスから起動した Linux のアプリだけが分かる
     /// （Windows は押した時点の [`Selection::item`] で分かる）。
     pub fn dragging_item(&self) -> bool {
         self.source
@@ -1537,7 +1537,7 @@ impl Stream {
     }
 
     /// この取得元で押した接点を、`onto` の取得元の上の位置 `touch` で動かす・離す。ウィンドウをまたぐドラッグ
-    /// ＆ドロップは、アプリと OS（Linux の nyaw の中のウィンドウはコンポジタ）がそのまま行う。
+    /// ＆ドロップは、アプリと OS（Linux の内蔵コンポジタのウィンドウはコンポジタ）がそのまま行う。
     pub fn drag_to(&self, touch: Touch, onto: &Stream) -> Result<(), Error> {
         match &onto.source {
             Some(source) => self.send(Input::Over(touch.validated()?, source.clone())),
@@ -1584,7 +1584,7 @@ impl Stream {
         self.standard_width
     }
 
-    /// 映しているウィンドウの大きさの範囲（分かる場合だけ。Linux の nyaw の中のコンポジタ）。
+    /// 映しているウィンドウの大きさの範囲（分かる場合だけ。Linux の内蔵コンポジタ）。
     pub fn size_limits(&self) -> Option<SizeLimits> {
         *self.size_limits.lock().ok()?
     }

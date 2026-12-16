@@ -297,7 +297,7 @@ impl WgpuContext {
     ) -> Self {
         let errors = DeviceErrorState::install(&device);
 
-        // nyaw: the selected adapter is reported by the diagnostics crate at info level.
+        // PANTHER: the selected adapter is reported by the diagnostics crate at info level.
         log::debug!(
             "Selected GPU adapter: {:?} ({:?})",
             adapter.get_info().name,

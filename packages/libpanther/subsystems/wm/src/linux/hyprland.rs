@@ -206,7 +206,7 @@ mod tests {
 
     #[test]
     fn the_newest_instance_with_a_socket_is_found() {
-        let dir = std::env::temp_dir().join(format!("nyaw-hyprland-test-{}", std::process::id()));
+        let dir = std::env::temp_dir().join(format!("test-hyprland-test-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         let at = |seconds| std::time::UNIX_EPOCH + Duration::from_secs(seconds);
         let instance = |name: &str, seconds: u64, socket: bool| {

@@ -401,7 +401,7 @@ pub fn download(release: &Release, dir: &Path, progress: &AtomicU64) -> Result<P
 }
 
 /// インストーラーに渡す引数: ウィザードもメッセージも表示せずにインストールし（ユーザー単位のため UAC も不要）、`pid` のプロセス
-/// （このアプリ）の終了を待ってからファイルを入れ替え、完了後 `relaunch`（`--novr` など）で再起動する（`installer/nyaw.iss`）。
+/// （このアプリ）の終了を待ってからファイルを入れ替え、完了後 `relaunch`（`--novr` など）で再起動する（アプリのインストーラーが行う）。
 /// インストーラーは引数を空白で結合して再渡しするため、空白・引用符を含むものは除外する。
 pub fn installer_args(pid: u32, relaunch: impl IntoIterator<Item = String>) -> Vec<String> {
     let flags = ["/VERYSILENT", "/SUPPRESSMSGBOXES", "/NORESTART", "/SP-"];
@@ -425,7 +425,7 @@ fn installer_log(path: &Path) -> PathBuf {
 }
 
 /// Windows のインストーラーに渡す引数。終了確認で更新を中止した場合の理由が実際の更新でも
-/// ログに残るよう、`/LOG` でインストーラーの隣を指定する（`installer/nyaw.iss`）。
+/// ログに残るよう、`/LOG` でインストーラーの隣を指定する。
 fn setup_args(path: &Path, pid: u32, relaunch: impl IntoIterator<Item = String>) -> Vec<String> {
     let mut args = installer_args(pid, relaunch);
     args.push(format!("/LOG={}", installer_log(path).display()));

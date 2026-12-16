@@ -152,7 +152,7 @@ mod tests {
 
     #[test]
     fn manifest_launches_this_exe_on_openvr() {
-        let exe = Path::new(r#"C:\Users\ねこ\Programs\nyaw\nyaw.exe"#);
+        let exe = Path::new(r#"C:\Users\ねこ\Programs\test\test.exe"#);
         let json: serde_json::Value = serde_json::from_str(&manifest(exe)).unwrap();
         let app = &json["applications"][0];
         assert_eq!(app["app_key"], app_key());

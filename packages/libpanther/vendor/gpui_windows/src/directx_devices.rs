@@ -50,7 +50,7 @@ impl DirectXDevices {
             get_dxgi_factory(debug_layer_available).context("Creating DXGI factory")?;
         let (adapter, device, device_context, feature_level) =
             get_adapter(&dxgi_factory, debug_layer_available).context("Getting DXGI adapter")?;
-        // nyaw: the GPU and feature level are reported by the diagnostics crate at info level.
+        // PANTHER: the GPU and feature level are reported by the diagnostics crate at info level.
         match feature_level {
             D3D_FEATURE_LEVEL_11_1 => {
                 log::debug!("Created device with Direct3D 11.1 feature level.")

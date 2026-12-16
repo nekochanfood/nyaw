@@ -82,7 +82,7 @@ pub(super) enum Key {
 
 #[derive(Debug)]
 pub(super) struct Record {
-    /// nyaw が割り当てる ID。
+    /// 一覧が割り当てる ID。
     pub(super) id: u32,
     pub(super) key: Key,
     pub(super) revision: u32,
@@ -255,7 +255,7 @@ mod tests {
         }
     }
 
-    /// 一覧の (nyaw の ID, 版, 見出し)。
+    /// 一覧の (割り当てた ID, 版, 見出し)。
     fn list(store: &Store) -> Vec<(u32, u32, &str)> {
         store
             .records()

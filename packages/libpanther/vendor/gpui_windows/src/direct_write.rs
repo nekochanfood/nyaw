@@ -398,7 +398,7 @@ impl DirectWriteState {
     // PANTHER: `collection` is the collection the font itself came from. A fallback family is looked up there first (the
     // fonts the app registered from memory live in a custom collection), then in the system collection, and the mapping
     // names the collection it was found in. Upstream only searched the system collection, so a fallback to a font the
-    // app registered (nyaw's built-in Japanese font behind a plugin's UI font) never applied.
+    // app registered (its built-in Japanese font behind a plugin's UI font) never applied.
     fn generate_font_fallbacks(
         fallbacks: &FontFallbacks,
         factory: &IDWriteFactory5,

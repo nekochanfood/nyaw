@@ -680,7 +680,7 @@ fn icons_come_from_files_and_embedded_images() {
     let mut backend = bus.backend();
     let _server = server(&bus, "Plasma", &Calls::default());
     let app = bus.connection();
-    let file = std::env::temp_dir().join(format!("nyaw notify {}.png", std::process::id()));
+    let file = std::env::temp_dir().join(format!("test notify {}.png", std::process::id()));
     image::RgbaImage::from_pixel(8, 8, image::Rgba([1, 2, 3, 255]))
         .save(&file)
         .unwrap();
