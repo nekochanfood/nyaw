@@ -4,7 +4,7 @@
 
 Luau で書いたプラグインを読み込み、メインスレッドで動かし、プラグインのページを描く。計画と経緯は Issue #447。
 
-nyaw 固有の画面の部品（`design`、`ui`）を使うため、ライセンスは MPL-2.0 とする。
+nyaw 固有の画面の部品（`design`、`ui`）を使うため、ライセンスは MPL-2.0 とする。プラグインの作者が複製する型定義（`nyaw.d.luau`）と例（`examples`）は MIT とする（[`apps/nyaw/plugins/README.md`](../../plugins/README.md)）。
 
 ## プラグインの形
 
