@@ -1105,7 +1105,7 @@ dependencies = [
  "os",
  "rustix",
  "smithay",
- "x11rb 0.13.2",
+ "x11rb 0.14.0",
  "zbus 5.19.0",
 ]
 
@@ -1573,7 +1573,7 @@ dependencies = [
  "windows-core 0.61.2",
  "wl-clipboard-rs",
  "wm",
- "x11rb 0.13.2",
+ "x11rb 0.14.0",
 ]
 
 [[package]]
