@@ -9,9 +9,9 @@ on:
       - .github/workflows/windows.yml
       - apps/nyaw/installer/**
       - apps/nyaw/Cargo.lock
-      - apps/nyaw/vendor/**
-      - apps/nyaw/crates/subsystems/audio/**
-      - apps/nyaw/crates/subsystems/update/**
+      - packages/libpanther/vendor/**
+      - packages/libpanther/subsystems/audio/**
+      - packages/libpanther/subsystems/update/**
       - apps/nyaw/crates/updater/**
       - apps/nyaw/src/**
   workflow_dispatch:

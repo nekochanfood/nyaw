@@ -43,7 +43,7 @@ jobs:
       # shellcheck はランナーに含まれる。vendor/ は上流のソースを取り込んだもので、対象にしない
       - name: Run shellcheck
         if: ${{ !cancelled() }}
-        run: git ls-files -z '*.sh' ':!apps/nyaw/vendor' | xargs -0 shellcheck
+        run: git ls-files -z '*.sh' ':!packages/libpanther/vendor' | xargs -0 shellcheck
       # ワークフロー内のスクリプトは、書き方の指摘を除いて shellcheck で確かめる
       - name: Run actionlint
         if: ${{ !cancelled() }}

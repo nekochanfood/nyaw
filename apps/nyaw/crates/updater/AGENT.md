@@ -4,7 +4,7 @@
 
 アプリケーションの自動更新機能を提供する。GitHub Releases を定期的に確認し、現在の実行バイナリよりも新しいビルドを検出した際にユーザーへ通知する。ダウンロードおよび更新の適用は、ユーザーが明示的に承認した場合にのみ実行される。
 
-本クレートが持つのは、更新の状態（GPUI のグローバル `Updater`）、チャンネルに応じた推奨リリースの選択（`newest`）、および画面からの操作（確認・インストール）だけである。リリース一覧の取得、インストーラーのダウンロードと検証、インストーラーの起動は [`crates/subsystems/update`](../subsystems/update/AGENT.md) が行い、本クレートは OS の API（通信・ファイル・プロセス）を直接使わない。
+本クレートが持つのは、更新の状態（GPUI のグローバル `Updater`）、チャンネルに応じた推奨リリースの選択（`newest`）、および画面からの操作（確認・インストール）だけである。リリース一覧の取得、インストーラーのダウンロードと検証、インストーラーの起動は [`libpanther/subsystems/update`](../../../../packages/libpanther/subsystems/update/AGENT.md) が行い、本クレートは OS の API（通信・ファイル・プロセス）を直接使わない。
 
 ## バージョン表記とビルド番号による新旧判定
 
@@ -30,7 +30,7 @@
 更新は、`update` サブシステムが示す実行中のビルドの取得元（`Feed::installed`）から、同じ配布形式のアセットを適用する。配布物から起動していないビルド（Linux の `cargo build` の成果物など）には取得元がなく、`check_now` は「このビルドはリリースの配布物から導入されていない」旨のエラーを設定する。テストは取得元を差し替えるため、どの OS でも同じ手順を検証できる。
 
 1. **リリースの確認 (`check_now`)**:
-   - バックグラウンドスレッドで GitHub API（`GET /repos/<owner>/<repo>/releases?per_page=100`）の全ページを取得する（ページングとクォータの扱いは [`crates/subsystems/update`](../subsystems/update/AGENT.md)）。
+   - バックグラウンドスレッドで GitHub API（`GET /repos/<owner>/<repo>/releases?per_page=100`）の全ページを取得する（ページングとクォータの扱いは [`libpanther/subsystems/update`](../../../../packages/libpanther/subsystems/update/AGENT.md)）。
    - ダッシュボード起動時、以降 6 時間ごと、および設定画面の「今すぐ確認」押下時に実行される（リリースビルドのみ）。
 2. **更新の通知**:
    - 新しいビルドが検出された場合、ダッシュボードの操作バー上に更新ボタン（`dashboard-update`）を表示し、設定画面のアップデート詳細ページにリリースノート（Markdown）と更新ボタンを表示する。
@@ -39,7 +39,7 @@
    - ファイルサイズと SHA-256 チェックサムを GitHub 提供のメタデータと照合し、不整合があれば処理を中断する。
 4. **適用と再起動（`update::run_installer`）**:
    - 別スレッドで適用する（`Step::Applying`）。Linux のパッケージは認証とインストールの完了を待つため、画面にはデスクトップでの認証が必要になる場合があることを表示する。
-   - 成功したらアプリケーション本体を終了する。再起動の方法は配布形式ごとに異なる（[`crates/subsystems/update/AGENT.md`](../subsystems/update/AGENT.md)）。
+   - 成功したらアプリケーション本体を終了する。再起動の方法は配布形式ごとに異なる（[`libpanther/subsystems/update/AGENT.md`](../../../../packages/libpanther/subsystems/update/AGENT.md)）。
    - インストーラーを起動する直前に、対象ビルドをダウンロード先の `update-attempt` へ記録する。インストーラーが終了確認で中止してもアプリは終了するが、次回起動時に現在のビルドが対象以上であれば削除して成功として扱い、未満であれば完了しなかった旨を確認後のエラーとして示し、更新を再試行できる状態を保つ（対象のリリースが一覧から消えていれば記録も消す）。記録と起動、失敗時の記録削除は背景スレッドで行い、記録できない場合は起動しない（記録がなければ完了しなかったことを検出できないため）。起動に失敗した場合は記録を消す。
 
 画面を起動せずに同じ手順を実行する `update_headless` は、起動オプション `--update` が使う。
@@ -59,5 +59,5 @@ Feed; Release; Installer; start_installer; // update サブシステムの再エ
 
 ## テスト手法
 
-- **単体テスト (`src/tests.rs`)**: チャンネルとビルド番号による推奨リリースの選択、および確認からインストール・終了までの状態遷移を検査する。通信先は `update` サブシステムのループバックの「GitHub」（`update::fake`）を使う。リリースのパース、ダウンロードの検証、インストーラーの引数は [`crates/subsystems/update`](../subsystems/update/AGENT.md) のテストが扱う。
+- **単体テスト (`src/tests.rs`)**: チャンネルとビルド番号による推奨リリースの選択、および確認からインストール・終了までの状態遷移を検査する。通信先は `update` サブシステムのループバックの「GitHub」（`update::fake`）を使う。リリースのパース、ダウンロードの検証、インストーラーの引数は [`libpanther/subsystems/update`](../../../../packages/libpanther/subsystems/update/AGENT.md) のテストが扱う。
 - **E2E シナリオテスト (`crates/dev/scenarios/tests/scenarios/update.rs`)**: 設定画面上における更新確認からダウンロード、およびインストーラー呼び出し直前までの遷移を検証する。

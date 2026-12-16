@@ -1,0 +1,138 @@
+//! libpanther のクレートの境界を検査する。ライセンスは MIT OR Apache-2.0 に揃え、依存はこのワークスペースの中に閉じる。
+//! アプリのクレートに依存すると、libpanther を使うほかのアプリにも、そのライセンスの条件が及ぶ。
+// cargo metadata を実行し、Cargo.toml を読むため、OS の機能の制限（clippy.toml）を外す。
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+use std::path::Path;
+use std::process::Command;
+
+use serde_json::Value;
+
+fn metadata() -> Value {
+    let out = Command::new(env!("CARGO"))
+        .args(["metadata", "--no-deps", "--format-version", "1"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .expect("cannot run cargo metadata");
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    serde_json::from_slice(&out.stdout).expect("metadata is JSON")
+}
+
+fn text(v: &Value) -> &str {
+    v.as_str().unwrap_or_default()
+}
+
+#[test]
+fn every_crate_is_permissive_and_depends_only_on_this_workspace() {
+    let metadata = metadata();
+    let root = Path::new(text(&metadata["workspace_root"]));
+    for package in metadata["packages"].as_array().expect("packages") {
+        let name = text(&package["name"]);
+        assert_eq!(text(&package["license"]), "MIT OR Apache-2.0", "{name}");
+        // 開発用の依存も含めて検査する
+        for dep in package["dependencies"].as_array().expect("dependencies") {
+            if let Some(path) = dep["path"].as_str() {
+                assert!(
+                    Path::new(path).starts_with(root),
+                    "{name}: libpanther の外に依存している: {path}"
+                );
+            }
+        }
+    }
+}
+
+/// クレートの層。上の層から下の層にだけ依存できる。
+fn layer(name: &str) -> Option<u8> {
+    Some(match name {
+        "animation" | "appinfo" | "logger" | "metrics" | "pixels" => 0,
+        "subsystems" | "os" | "vr" | "openxr_scene" | "monado" | "input" | "rendering"
+        | "audio" | "keyboard" | "desktop" | "compositor" | "media" | "notifications"
+        | "update" | "diagnostics" | "apps" | "wm" | "net" => 1,
+        "overlay" => 2,
+        "kernel" => 3,
+        "panels" | "requests" | "profiler" => 4,
+        "starter" => 6,
+        "testkit" => 7,
+        _ => return None,
+    })
+}
+
+fn allowed(from: &str, to: &str) -> bool {
+    let (Some(a), Some(b)) = (layer(from), layer(to)) else {
+        return false;
+    };
+    match to {
+        "overlay" => return from == "kernel",
+        "compositor" => return from == "desktop",
+        "monado" => return from == "vr",
+        "openxr_scene" => return matches!(from, "vr" | "monado"),
+        _ => {}
+    }
+    if a != b {
+        return a > b;
+    }
+    match a {
+        1 => matches!(
+            (from, to),
+            (
+                "subsystems",
+                "os" | "vr"
+                    | "input"
+                    | "rendering"
+                    | "audio"
+                    | "keyboard"
+                    | "desktop"
+                    | "media"
+                    | "notifications"
+                    | "update"
+                    | "diagnostics"
+                    | "apps"
+                    | "wm"
+                    | "net"
+            ) | ("diagnostics", "os" | "vr" | "input" | "update" | "audio")
+                | ("vr", "os" | "openxr_scene" | "monado")
+                | ("monado", "openxr_scene")
+                | ("input" | "rendering", "vr")
+                | ("apps", "os")
+                | ("desktop", "wm")
+                | ("desktop", "os" | "keyboard" | "compositor" | "apps")
+                | ("compositor" | "keyboard" | "update" | "net", "os")
+                | ("media" | "notifications", "desktop" | "os" | "apps")
+        ),
+        4 => true,
+        _ => false,
+    }
+}
+
+#[test]
+fn runtime_dependencies_follow_layers() {
+    let metadata = metadata();
+    for package in metadata["packages"].as_array().expect("packages") {
+        let name = text(&package["name"]);
+        assert!(layer(name).is_some(), "{name}: クレートの層を定義する");
+        for dep in package["dependencies"].as_array().expect("dependencies") {
+            let target = text(&dep["name"]);
+            if dep["kind"].is_null() && dep["path"].is_string() {
+                assert!(
+                    allowed(name, target),
+                    "許可されない依存: {name} -> {target}"
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn rejects_reverse_and_internal_dependencies() {
+    assert!(allowed("diagnostics", "vr"));
+    assert!(allowed("diagnostics", "update"));
+    assert!(!allowed("vr", "diagnostics"));
+    assert!(!allowed("kernel", "panels"));
+    assert!(!allowed("kernel", "compositor"));
+    assert!(!allowed("panels", "overlay"));
+    assert!(!allowed("new_crate", "kernel"));
+}

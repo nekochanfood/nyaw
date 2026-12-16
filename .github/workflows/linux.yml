@@ -20,9 +20,9 @@ on:
       - .github/workflows/linux.yml
       - apps/nyaw/installer/**
       - apps/nyaw/Cargo.lock
-      - apps/nyaw/vendor/**
-      - apps/nyaw/crates/subsystems/audio/**
-      - apps/nyaw/crates/subsystems/update/**
+      - packages/libpanther/vendor/**
+      - packages/libpanther/subsystems/audio/**
+      - packages/libpanther/subsystems/update/**
       - apps/nyaw/crates/updater/**
       - apps/nyaw/src/**
   workflow_dispatch:
@@ -167,7 +167,7 @@ jobs:
           persist-credentials: false
           sparse-checkout: |
             apps/nyaw/installer
-            apps/nyaw/crates/subsystems/update/src/linux
+            packages/libpanther/subsystems/update/src/linux
       - uses: actions/download-artifact@v8
         with:
           name: linux-packages-${{ matrix.distro }}${{ inputs.version && format('-{0}', inputs.version) }}

@@ -34,7 +34,7 @@ fn saved(path: &std::path::Path) -> Tables {
 /// テーブルの名前は、値を受け取って動作を変えるワークスペースのクレートの名前にする。カーネルのテーブルとは重ならない。
 #[test]
 fn every_table_is_a_crate_table() {
-    let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     let table = |v: serde_json::Value| match v {
         serde_json::Value::Object(o) => o,
         other => panic!("テーブル: {other}"),
@@ -44,9 +44,13 @@ fn every_table_is_a_crate_table() {
     assert!(!top.is_empty());
     for (name, value) in top {
         assert!(value.is_object(), "{name}: 値はテーブルの構造体に入れる");
-        let is_crate = ["", "subsystems", "kernel", "screens", "foundation"]
-            .iter()
-            .any(|dir| crates.join(dir).join(&name).join("Cargo.toml").is_file());
+        let is_crate = [
+            "crates",
+            "crates/screens",
+            "../../packages/libpanther/subsystems",
+        ]
+        .iter()
+        .any(|dir| root.join(dir).join(&name).join("Cargo.toml").is_file());
         assert!(is_crate, "{name}: テーブルの名前はクレートの名前にする");
         assert!(
             !kernel.contains_key(&name),

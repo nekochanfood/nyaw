@@ -8,7 +8,7 @@ import { canvas, textWidth, wrap } from "./svg.mjs";
 import { loadTokens, theme } from "./theme.mjs";
 
 // ---- 内容 ----
-// 内容は LICENSE-* と、各クレートの Cargo.toml の license に合わせる。翻訳する文面は locales/<言語>/license-diagram.json に置き、
+// 内容は LICENSE.md と、各クレートの Cargo.toml の license に合わせる。翻訳する文面は locales/<言語>/license-diagram.json に置き、
 // `msg` はそのキーを指定して引く。ライセンス名やクレート名のように翻訳しないものは、ここに直接書く。
 
 const sections = (msg, more) => [

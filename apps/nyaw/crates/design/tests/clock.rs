@@ -9,7 +9,7 @@ use std::{fs, path::Path};
 fn design_reads_the_clock_only_through_drive() {
     let design = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut found = Vec::new();
-    for src in ["src", "../requests/src"] {
+    for src in ["src", "../../../../packages/libpanther/requests/src"] {
         scan(&design.join(src), &mut found);
     }
     assert!(

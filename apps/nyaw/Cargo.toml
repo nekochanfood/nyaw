@@ -2,97 +2,57 @@
 members = [
     "crates/app_shell",
     "crates/design",
+    "crates/dev/*",
     "crates/guide",
     "crates/i18n",
     "crates/identity",
-    "crates/kernel",
-    "crates/kernel/overlay",
-    "crates/panels",
+    "crates/languages",
+    "crates/lottie",
     "crates/plugins",
     "crates/preferences",
-    "crates/profiler",
-    "crates/requests",
-    "crates/starter",
+    "crates/screens/*",
     "crates/ui",
     "crates/updater",
-    "crates/subsystems",
-    "crates/foundation/*",
-    "crates/screens/*",
-    "crates/dev/*",
-    "crates/subsystems/apps",
-    "crates/subsystems/diagnostics",
-    "crates/subsystems/os",
-    "crates/subsystems/vr",
-    "crates/subsystems/vr/openxr_scene",
-    "crates/subsystems/vr/monado",
-    "crates/subsystems/input",
-    "crates/subsystems/rendering",
-    "crates/subsystems/keyboard",
-    "crates/subsystems/desktop",
-    "crates/subsystems/desktop/compositor",
-    "crates/subsystems/wm",
-    "crates/subsystems/audio",
-    "crates/subsystems/media",
-    "crates/subsystems/notifications",
-    "crates/subsystems/update",
-    "crates/subsystems/net",
 ]
-# vendor/ は改変した zed クレートのコピー（個別の Cargo.toml を参照）。ワークスペースには含めない
-exclude = ["vendor"]
 
 [workspace.package]
 version = "2026.0.6-dev.0"
 edition = "2024"
-license = "MIT OR Apache-2.0"
+license = "MPL-2.0"
 repository = "https://github.com/nekochanfood/nyaw"
 
 [workspace.dependencies]
 glam = "0.34"
 log = "0.4"
+# 版は packages/libpanther/Cargo.toml と揃える（tests/boundaries.rs が検査する）。
 # crates.io 版 (0.2.2) は Window::dispatch_event の戻り値型が非公開で外部から入力を注入できないため git 版に固定
 gpui = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 gpui_windows = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
 app_shell = { path = "crates/app_shell" }
-animation = { path = "crates/foundation/animation" }
-appinfo = { path = "crates/foundation/appinfo" }
-metrics = { path = "crates/foundation/metrics" }
-pixels = { path = "crates/foundation/pixels" }
-requests = { path = "crates/requests" }
-lottie = { path = "crates/foundation/lottie" }
-logger = { path = "crates/foundation/logger" }
-apps = { path = "crates/subsystems/apps" }
-os = { path = "crates/subsystems/os" }
-rendering = { path = "crates/subsystems/rendering" }
-keyboard = { path = "crates/subsystems/keyboard" }
-desktop = { path = "crates/subsystems/desktop" }
-diagnostics = { path = "crates/subsystems/diagnostics" }
-compositor = { path = "crates/subsystems/desktop/compositor" }
-wm = { path = "crates/subsystems/wm" }
-audio = { path = "crates/subsystems/audio" }
-media = { path = "crates/subsystems/media" }
-notifications = { path = "crates/subsystems/notifications" }
-update = { path = "crates/subsystems/update" }
-net = { path = "crates/subsystems/net" }
-kernel = { path = "crates/kernel", default-features = false }
-subsystems = { path = "crates/subsystems", default-features = false }
-vr = { path = "crates/subsystems/vr", default-features = false }
-openxr_scene = { path = "crates/subsystems/vr/openxr_scene" }
-monado = { path = "crates/subsystems/vr/monado" }
-input = { path = "crates/subsystems/input" }
-overlay = { path = "crates/kernel/overlay" }
-panels = { path = "crates/panels" }
+animation = { path = "../../packages/libpanther/foundation/animation" }
+appinfo = { path = "../../packages/libpanther/foundation/appinfo" }
+metrics = { path = "../../packages/libpanther/foundation/metrics" }
+requests = { path = "../../packages/libpanther/requests" }
+lottie = { path = "crates/lottie" }
+logger = { path = "../../packages/libpanther/foundation/logger" }
+desktop = { path = "../../packages/libpanther/subsystems/desktop" }
+diagnostics = { path = "../../packages/libpanther/subsystems/diagnostics" }
+update = { path = "../../packages/libpanther/subsystems/update" }
+kernel = { path = "../../packages/libpanther/kernel", default-features = false }
+vr = { path = "../../packages/libpanther/subsystems/vr", default-features = false }
+panels = { path = "../../packages/libpanther/panels" }
 plugins = { path = "crates/plugins" }
 ui = { path = "crates/ui" }
 design = { path = "crates/design" }
 i18n = { path = "crates/i18n" }
-languages = { path = "crates/foundation/languages" }
-profiler = { path = "crates/profiler" }
+languages = { path = "crates/languages" }
+profiler = { path = "../../packages/libpanther/profiler" }
 testing = { path = "crates/screens/testing" }
 settings = { path = "crates/screens/settings" }
 wrist = { path = "crates/screens/wrist" }
-testkit = { path = "crates/dev/testkit" }
+testkit = { path = "../../packages/libpanther/testkit" }
 toast = { path = "crates/screens/toast" }
 setup = { path = "crates/screens/setup" }
 dashboard = { path = "crates/screens/dashboard" }
@@ -107,7 +67,7 @@ chrono = { version = "0.4", default-features = false, features = ["clock"] }
 name = "nyaw"
 version.workspace = true
 edition.workspace = true
-# MPL-2.0 のクレートは license を個別に指定する。対象の範囲はリポジトリルートの LICENSE-MPL に記載する
+# 対象の範囲は LICENSE に記載する
 license = "MPL-2.0"
 
 [dependencies]
@@ -126,28 +86,12 @@ settings.workspace = true
 beam.workspace = true
 updater.workspace = true
 
+[dev-dependencies]
+# クレートの境界の検査が cargo metadata の出力を読む（tests/boundaries.rs）
+serde_json = "1"
+
 [target.'cfg(windows)'.build-dependencies]
 winresource = "0.1"
-
-# testkit の CPU ラスタライザは毎フレーム全画素を描画するため、デバッグビルドでも最適化する
-[profile.dev.package.testkit]
-opt-level = 2
-
-# novr エミュレーターは毎フレーム全画素を CPU で合成するため、デバッグビルドでも最適化する
-[profile.dev.package.vr]
-opt-level = 2
-
-# デスクトップ配信は毎フレーム全画素を CPU で並べ替えるため、デバッグビルドでも最適化する
-[profile.dev.package.desktop]
-opt-level = 2
-
-# nyaw の中のコンポジタはアプリの画像を CPU で重ねるため、デバッグビルドでも最適化する
-[profile.dev.package.compositor]
-opt-level = 2
-
-# プロファイラは計測を担うため、自身の描画が計測結果に影響しないよう最適化する
-[profile.dev.package.profiler]
-opt-level = 2
 
 # gpui（Windows）はデバッグアサーション有効時、ウィンドウ生成のたびに HLSL を最適化なしで実行時コンパイルする
 # （1 枚あたり約 180ms 停止し、描画も低速なシェーダーとなる）。ビルド時にコンパイル済みのシェーダーを使用させる。
@@ -155,13 +99,13 @@ opt-level = 2
 debug-assertions = false
 
 # 外部依存（gpui 等）は未最適化だと描画が著しく遅く、プロファイラウィンドウの描画だけで 1 フレーム 50ms を超えフレーム落ちが発生する。
-# 自前クレートはデバッグの容易さを保つため最適化しない。
+# libpanther のクレートも、このワークスペースの外にあるため対象になる。nyaw のクレートは、デバッグの容易さを保つため最適化しない。
 [profile.dev.package."*"]
 opt-level = 2
 
-# Windows の GPUI のリードバックを GPU の完了待ちなしで行うようにする（vendor/gpui_windows/Cargo.toml）
+# Windows の GPUI のリードバックを GPU の完了待ちなしで行うようにする（packages/libpanther/vendor/gpui_windows/Cargo.toml）
 [patch."https://github.com/zed-industries/zed"]
-gpui_windows = { path = "vendor/gpui_windows" }
-gpui = { path = "vendor/gpui" }
-# Linux のパネル描画（wgpu）。シェーダーを vendor/gpui で拡張したシーン構造体に合わせてある（vendor/gpui_wgpu/Cargo.toml）
-gpui_wgpu = { path = "vendor/gpui_wgpu" }
+gpui_windows = { path = "../../packages/libpanther/vendor/gpui_windows" }
+gpui = { path = "../../packages/libpanther/vendor/gpui" }
+# Linux のパネル描画（wgpu）。シェーダーを vendor/gpui で拡張したシーン構造体に合わせてある（packages/libpanther/vendor/gpui_wgpu/Cargo.toml）
+gpui_wgpu = { path = "../../packages/libpanther/vendor/gpui_wgpu" }

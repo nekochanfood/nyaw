@@ -8,12 +8,15 @@
 |---|---|---|
 | `apps/nyaw/` | VR オーバーレイアプリ（Cargo ワークスペース） | [`apps/nyaw/AGENT.md`](apps/nyaw/AGENT.md) |
 | `apps/web/` | ウェブサイト（TanStack Start、Cloudflare Workers） | [`apps/web/AGENT.md`](apps/web/AGENT.md) |
+| `packages/libpanther/` | VR アプリを作るための、再利用できる基盤（Cargo ワークスペース）。`apps/nyaw/` が使う | [`packages/libpanther/README.md`](packages/libpanther/README.md) |
 | `assets/` | ロゴとアイコン（パッケージ間で共有する） | — |
 | `locales/` | アプリとウェブサイトの翻訳。言語の一覧（`languages.json`）と、言語ごとの文言 | [`locales/GUIDELINES.md`](locales/GUIDELINES.md) |
 | `docs/` | 利用者と開発者向けの文書（MDX。言語ごとのディレクトリ） | [`docs/GUIDELINES.md`](docs/GUIDELINES.md) |
 | `.github/` | CI、リリース、Issue テンプレート | — |
 
-パッケージは `apps/` に置き、固有の話題はそのパッケージの中に閉じる。
+利用者に届けるものは `apps/` に、ほかのプロジェクトでも使える基盤は `packages/` に置く。固有の話題は、それぞれのディレクトリの中に閉じる。
+
+ライセンスは、アプリとパッケージごとに定め、全文をそれぞれのディレクトリの直下に置く。ルートの [`LICENSE.md`](LICENSE.md) はその一覧である。`packages/` から `apps/` には依存しない。依存すると、基盤を利用する側にもアプリのライセンス（MPL-2.0）の条件が及ぶ。
 
 ## 文書の配置
 
@@ -24,7 +27,7 @@
 ## 共有する資産
 
 - **ロゴとアイコン**: ルートの `assets/` を正本とする。
-- **デザイントークンとフォント**: アプリの `apps/nyaw/crates/design/`（`tokens.json`、`fonts/`）を正本とする。アニメーションの時間は `apps/nyaw/crates/foundation/animation/durations.json` を正本とする。
+- **デザイントークンとフォント**: アプリの `apps/nyaw/crates/design/`（`tokens.json`、`fonts/`）を正本とする。アニメーションの時間は `packages/libpanther/foundation/animation/durations.json` を正本とする。
 - 他のパッケージは複製をコミットせず、直接参照するか、ビルド時に生成する。
 
 ## pnpm と Cargo
@@ -32,17 +35,18 @@
 パッケージ管理には pnpm を使う。版はルート `package.json` の `packageManager` で固定する。
 
 - **依存の取得**: `pnpm-workspace.yaml` の `cargo.enabled` により、`pnpm install` は Cargo の依存も取得する。pnpm の実験的な機能であり、設定や書き出す配置は pnpm の更新で変わる可能性がある（[pnpm.io/cargo](https://pnpm.io/cargo)）。
-- **ビルド**: コンパイルは cargo が行う。cargo は `.cargo/config.toml` をカレントディレクトリから探すため、`apps/nyaw/` で実行する。
-- **生成物**: `pnpm install` は取得したソースを `apps/nyaw/.pnpm/` に置き（コミットしない）、`apps/nyaw/.cargo/config.toml` の `pnpm-managed cargo sources` の区間から読み込ませる。この区間は pnpm が管理するため手で編集しない。`.pnpm/` がなければ（`pnpm install` をしていない CI など）、cargo は通常どおりレジストリから取得する。この読み込みの指定には Cargo 1.95 以降が必要である。
-- **ロックファイル**: クレートは `Cargo.lock`、npm パッケージは `pnpm-lock.yaml` に記録する。
-- **vendor の除外**: `packages` の `!**/vendor/**` を外すと、pnpm は `apps/nyaw/vendor/` のクレートを独立したプロジェクトとみなし、`Cargo.lock` と `.cargo/` を書き込む。公式ドキュメントにない挙動のため、pnpm を更新したら確かめる。
+- **ビルド**: コンパイルは cargo が行う。Cargo ワークスペースは `apps/nyaw/` と `packages/libpanther/` の 2 つで、cargo はそれぞれのディレクトリで実行する。cargo は `.cargo/config.toml` をカレントディレクトリから上へ順に探して合わせるため、共通の設定はルートの `.cargo/config.toml` に置く。`clippy.toml` と `deny.toml` も、ルートのものを両方で使う。
+- **生成物**: `pnpm install` は取得したソースを各ワークスペースの `.pnpm/` に置き（コミットしない）、各ワークスペースの `.cargo/config.toml` の `pnpm-managed cargo sources` の区間から読み込ませる。この区間は pnpm が管理するため手で編集しない。`.pnpm/` がなければ（`pnpm install` をしていない CI など）、cargo は通常どおりレジストリから取得する。この読み込みの指定には Cargo 1.95 以降が必要である。
+- **ロックファイル**: クレートは各ワークスペースの `Cargo.lock`、npm パッケージは `pnpm-lock.yaml` に記録する。
+- **vendor の除外**: `packages` の `!**/vendor/**` を外すと、pnpm は `packages/libpanther/vendor/` のクレートを独立したプロジェクトとみなし、`Cargo.lock` と `.cargo/` を書き込む。公式ドキュメントにない挙動のため、pnpm を更新したら確かめる。
 
 ## CI とリリース
 
 - **名前**: アプリ専用とウェブサイト専用のワークフロー名は、`nyaw`・`web` で始める。画面では「ワークフロー名 / ジョブ名」と並ぶため、ジョブ名には対象を繰り返さない。
 - **変更の判定**: `changes.yml`が変更されたファイルから対象を判定し、`ci.yml`（アプリ）と `web.yml`（ウェブサイト。Cargo の依存は取得しない）は関係するジョブだけを実行する。対象外のジョブは「スキップ」になる。検査するのは、ドラフトでない PR の更新と `main` への push で、作業ブランチへの push では実行しない。Markdown は文書として判定から除く。ただし、ビルドが読む `vendor/` と `data/` の中は対象にする。判定の規則は `.github/scripts/changes.sh` にあり、変えたら `bash .github/scripts/changes.test.sh` で確かめる。パッケージやそれが読むファイルを増やしたら、規則にも足す（足し忘れると検査されない）。
 - **ワークフローとスクリプトの検査**: `lint.yml` は、`.github/` かシェルスクリプトの変更で、actionlint、shellcheck、`.github/scripts/*.test.sh` を実行する。actionlint が誤りでないものを指摘する場合は、`.github/actionlint.yaml` に理由を添えて除外する。
-- **依存の監査**: `deny.yml` が cargo-deny で、依存の脆弱性、ライセンス、取得元を検査する（設定は `apps/nyaw/deny.toml`）。依存を変える PR と `main` への push に加え、公表される脆弱性は変化するため毎週実行する。指摘を除外する場合は、理由を設定に記載する。cargo と GitHub Actions の更新の PR は Dependabot（`.github/dependabot.yml`）が毎週作成する。npm の依存は、pnpm が cargo の依存も解決する構成のため対象にできず、手で更新する。
+- **依存の監査**: `deny.yml` が cargo-deny で、依存の脆弱性、ライセンス、取得元を検査する（設定は `deny.toml`）。依存を変える PR と `main` への push に加え、公表される脆弱性は変化するため毎週実行する。指摘を除外する場合は、理由を設定に記載する。cargo と GitHub Actions の更新の PR は Dependabot（`.github/dependabot.yml`）が毎週作成する。npm の依存は、pnpm が cargo の依存も解決する構成のため対象にできず、手で更新する。
+- **2 つのワークスペース**: `ci.yml` の clippy と test、`deny.yml`、`coverage.yml` は、`apps/nyaw/` と `packages/libpanther/` のそれぞれで実行する。Dependabot は両方の `Cargo.lock` を 1 つの PR で更新する。
 - **キャッシュ**: `ci.yml` のビルドキャッシュは、`main` に加えて、依存を変える PR でも保存する（ほかのワークフローは `main` だけ）。`cache-cleanup.yml` が毎日、新しい版があるキャッシュと閉じた PR のキャッシュを削除する。10GB を超える分は課金されるため、リポジトリの上限は予算に合わせて 65GB にしている（リポジトリの設定）。
 - **カバレッジ**: アプリは `coverage.yml` が毎日の定期実行で計測し、ウェブサイトは `web.yml` の単体テストが計測する。どちらも実行の概要に結果を載せる。下限は設けない。アプリの集計は、検証用の画面の `testing` と、テストの支援コードの `testkit`、`scenarios` を対象にしない。
 - **CodeQL**: Rust の解析は時間がかかるため、`main` への push と定期実行で行い、PR では行わない。

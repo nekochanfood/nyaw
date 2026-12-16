@@ -4,7 +4,8 @@
 version: 2
 updates:
   - package-ecosystem: cargo
-    directory: /apps/nyaw
+    # 同じ依存の版が 2 つの Cargo.lock でずれないよう、1 つの PR で更新する
+    directories: [/apps/nyaw, /packages/libpanther]
     schedule:
       interval: weekly
     commit-message:

@@ -14,11 +14,14 @@ check() { # <期待する nyaw> <期待する web> <変更ファイル>...
 check false true apps/web/src/routes/index.tsx
 check false true apps/web/package.json pnpm-lock.yaml pnpm-workspace.yaml package.json
 check true false apps/nyaw/crates/ui/src/lib.rs
+check true false packages/libpanther/kernel/src/lib.rs
+check true false clippy.toml
+check true false .cargo/config.toml
 check true false apps/nyaw/Cargo.lock .github/workflows/ci.yml
 # 撮影の台本はアプリのテスト（studio）が調べ、書き出したものはウェブサイトが読む
 check true true apps/web/studio/about.toml
 check true true apps/nyaw/crates/design/tokens.json
-check true true apps/nyaw/crates/foundation/animation/durations.json
+check true true packages/libpanther/foundation/animation/durations.json
 check true true apps/nyaw/crates/design/fonts/0xProto-Regular.ttf
 check true true assets/logos/Logo_Full_Dark.svg
 check true true locales/ja/web.json locales/languages.json
@@ -38,8 +41,8 @@ check false false README.md AGENT.md .github/workflows/release.yml
 check false false apps/nyaw/AGENT.md apps/nyaw/crates/design/GUIDELINES.md apps/web/AGENT.md assets/renders/acknowledgements.md
 check true false apps/nyaw/AGENT.md apps/nyaw/src/main.rs
 # ビルドが読む Markdown は検査する
-check true false apps/nyaw/vendor/gpui/README.md
-check true false apps/nyaw/crates/subsystems/keyboard/data/README.nyaw.md
+check true false packages/libpanther/vendor/gpui/README.md
+check true false packages/libpanther/subsystems/keyboard/data/README.nyaw.md
 check false false ""
 [ "$failed" = 0 ] && echo "ok"
 exit "$failed"

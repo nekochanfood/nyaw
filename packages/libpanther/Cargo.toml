@@ -1,0 +1,115 @@
+[workspace]
+resolver = "3"
+members = [
+    "foundation/*",
+    "kernel",
+    "kernel/overlay",
+    "panels",
+    "profiler",
+    "requests",
+    "starter",
+    "subsystems",
+    "subsystems/apps",
+    "subsystems/audio",
+    "subsystems/desktop",
+    "subsystems/desktop/compositor",
+    "subsystems/diagnostics",
+    "subsystems/input",
+    "subsystems/keyboard",
+    "subsystems/media",
+    "subsystems/net",
+    "subsystems/notifications",
+    "subsystems/os",
+    "subsystems/rendering",
+    "subsystems/update",
+    "subsystems/vr",
+    "subsystems/vr/monado",
+    "subsystems/vr/openxr_scene",
+    "subsystems/wm",
+    "testkit",
+]
+# vendor/ は改変した zed クレートのコピー（個別の Cargo.toml を参照）。ワークスペースには含めない
+exclude = ["vendor"]
+
+[workspace.package]
+# 利用するアプリのバージョンとは別に管理する
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/nekochanfood/nyaw"
+
+[workspace.dependencies]
+glam = "0.34"
+log = "0.4"
+# crates.io 版 (0.2.2) は Window::dispatch_event の戻り値型が非公開で外部から入力を注入できないため git 版に固定
+gpui = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
+gpui_platform = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
+gpui_windows = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
+gpui_wgpu = { git = "https://github.com/zed-industries/zed", rev = "26363aabdb31a0c016728634202e1ad5067033aa" }
+animation = { path = "foundation/animation" }
+appinfo = { path = "foundation/appinfo" }
+metrics = { path = "foundation/metrics" }
+pixels = { path = "foundation/pixels" }
+requests = { path = "requests" }
+logger = { path = "foundation/logger" }
+apps = { path = "subsystems/apps" }
+os = { path = "subsystems/os" }
+rendering = { path = "subsystems/rendering" }
+keyboard = { path = "subsystems/keyboard" }
+desktop = { path = "subsystems/desktop" }
+diagnostics = { path = "subsystems/diagnostics" }
+compositor = { path = "subsystems/desktop/compositor" }
+wm = { path = "subsystems/wm" }
+audio = { path = "subsystems/audio" }
+media = { path = "subsystems/media" }
+notifications = { path = "subsystems/notifications" }
+update = { path = "subsystems/update" }
+net = { path = "subsystems/net" }
+kernel = { path = "kernel", default-features = false }
+subsystems = { path = "subsystems", default-features = false }
+vr = { path = "subsystems/vr", default-features = false }
+openxr_scene = { path = "subsystems/vr/openxr_scene" }
+monado = { path = "subsystems/vr/monado" }
+input = { path = "subsystems/input" }
+overlay = { path = "kernel/overlay" }
+panels = { path = "panels" }
+profiler = { path = "profiler" }
+testkit = { path = "testkit" }
+chrono = { version = "0.4", default-features = false, features = ["clock"] }
+
+# testkit の CPU ラスタライザは毎フレーム全画素を描画するため、デバッグビルドでも最適化する
+[profile.dev.package.testkit]
+opt-level = 2
+
+# novr エミュレーターは毎フレーム全画素を CPU で合成するため、デバッグビルドでも最適化する
+[profile.dev.package.vr]
+opt-level = 2
+
+# デスクトップ配信は毎フレーム全画素を CPU で並べ替えるため、デバッグビルドでも最適化する
+[profile.dev.package.desktop]
+opt-level = 2
+
+# コンポジタはアプリの画像を CPU で重ねるため、デバッグビルドでも最適化する
+[profile.dev.package.compositor]
+opt-level = 2
+
+# プロファイラは計測を担うため、自身の描画が計測結果に影響しないよう最適化する
+[profile.dev.package.profiler]
+opt-level = 2
+
+# gpui（Windows）はデバッグアサーション有効時、ウィンドウ生成のたびに HLSL を最適化なしで実行時コンパイルする
+# （1 枚あたり約 180ms 停止し、描画も低速なシェーダーとなる）。ビルド時にコンパイル済みのシェーダーを使用させる。
+[profile.dev.package.gpui_windows]
+debug-assertions = false
+
+# 外部依存（gpui 等）は未最適化だと描画が著しく遅く、プロファイラウィンドウの描画だけで 1 フレーム 50ms を超えフレーム落ちが発生する。
+# 自前クレートはデバッグの容易さを保つため最適化しない。
+[profile.dev.package."*"]
+opt-level = 2
+
+# Windows の GPUI のリードバックを GPU の完了待ちなしで行うようにする（vendor/gpui_windows/Cargo.toml）
+[patch."https://github.com/zed-industries/zed"]
+gpui_windows = { path = "vendor/gpui_windows" }
+gpui = { path = "vendor/gpui" }
+# Linux のパネル描画（wgpu）。シェーダーを vendor/gpui で拡張したシーン構造体に合わせてある（vendor/gpui_wgpu/Cargo.toml）
+gpui_wgpu = { path = "vendor/gpui_wgpu" }

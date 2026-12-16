@@ -5,7 +5,7 @@
 set -euo pipefail
 
 # 規模に数えないファイル（生成物と、取り込んだ上流のソース）
-generated='(^|/)(Cargo\.lock|pnpm-lock\.yaml|routeTree\.gen\.ts)$|^apps/nyaw/vendor/'
+generated='(^|/)(Cargo\.lock|pnpm-lock\.yaml|routeTree\.gen\.ts)$|^packages/libpanther/vendor/'
 
 case "${1:-}" in
   pr)
@@ -13,8 +13,8 @@ case "${1:-}" in
     paths=$(cut -f1 <<< "$input")
     has() { grep -qE "$1" <<< "$paths"; }
     nyaw=false web=false
-    # assets/ と locales/ は両方が使い、docs/ はウェブサイトが使う
-    if has '^(apps/nyaw|assets|locales)/'; then nyaw=true; echo "app: nyaw"; fi
+    # packages/ はアプリが使う。assets/ と locales/ は両方が使い、docs/ はウェブサイトが使う
+    if has '^(apps/nyaw|packages|assets|locales)/'; then nyaw=true; echo "app: nyaw"; fi
     if has '^(apps/web|assets|locales|docs)/'; then web=true; echo "app: web"; fi
     if ! $nyaw && ! $web; then echo "repo"; fi
     # アプリのリリースノートから除く（.github/release.yml）
