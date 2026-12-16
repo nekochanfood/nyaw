@@ -21,7 +21,7 @@ pub use catalog::{
     LanguageEntry, edit_keyboards, form_name, keyboards, language_keyboards, language_name,
     languages,
 };
-pub use ime::{FieldText, field_text};
+pub use ime::{FieldText, can_convert, field_text, forget_failed, forget_learned};
 pub use panel::preview;
 use panel::{
     KeyboardPanel, candidate_space, grab_anchor, home_offset, panel_resolution, panel_size,

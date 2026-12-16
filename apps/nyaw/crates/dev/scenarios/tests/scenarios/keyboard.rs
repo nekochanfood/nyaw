@@ -285,6 +285,13 @@ fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
     // 変換していないときの Enter は、改行になる。
     kit.panel(1).click("key-RTRN");
     wait(&mut kit, "日本語\n", false);
+    // 学習した内容を消しても、打ちかけの字は残り、同じ欄で変換を続けられる。
+    kit.panel(1).step().click("key-AC01");
+    wait(&mut kit, "日本語\n", true);
+    kit.app(ui::keyboard::forget_learned);
+    wait(&mut kit, "日本語\nあ", false);
+    kit.panel(1).step().click("key-AC01");
+    wait(&mut kit, "日本語\nあ", true);
 }
 
 /// 設定の一覧で、言語を検索して選び、その言語のキーボードを足す。足したものは「…」のメニューで並べ替えて外せる。
@@ -325,4 +332,43 @@ fn settings_adds_moves_and_removes_keyboards(cx: &mut gpui::TestAppContext) {
     kit.click("keyboard-menu-0").settle();
     kit.click("keyboard-remove-0").settle();
     assert_eq!(list(&mut kit), [xkb("en", "us", "")]);
+}
+
+/// 変換エンジンがあるときだけ、学習した内容を消す操作を出す。確認で進むまでは消さない。
+#[gpui::test]
+fn settings_clears_the_learned_words_after_a_confirmation(cx: &mut gpui::TestAppContext) {
+    use kernel::subsystems::ime::{Command, Engine, Event, Ime};
+    keyboard::shared().as_ref().unwrap();
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    let (ime, commands, events) = Ime::fixed();
+    kit.kernel.set_ime(ime);
+    kit.click("settings-input")
+        .click("settings-keyboards")
+        .settle();
+    assert!(kit.try_bounds("keyboard-forget").is_none());
+    let engine = Engine {
+        id: "mozc".into(),
+        name: "Mozc".into(),
+        language: "ja".into(),
+    };
+    events.send(Event::Engines(vec![engine])).unwrap();
+    kit.step().settle();
+    // 確認のダイアログは、開くたびに新しいパネルになる。
+    for (dialog, button, forgotten) in [(1, "confirm-cancel", false), (2, "confirm-ok", true)] {
+        let _ = commands.try_iter().count();
+        kit.panel(0).click("keyboard-forget").step();
+        let early = commands.try_iter().any(|c| c == Command::Forget);
+        assert!(!early, "確かめる前に消さない");
+        kit.panel(dialog).click(button).step();
+        let asked = commands.try_iter().any(|c| c == Command::Forget);
+        assert_eq!(asked, forgotten, "{button}");
+    }
+    // 消せなければ、押しなおせるボタンの下で知らせる。
+    kit.panel(0).settle();
+    assert!(kit.try_bounds("keyboard-forget-failed").is_none());
+    events.send(Event::ForgetFailed).unwrap();
+    kit.step().settle();
+    let failed = kit.try_bounds("keyboard-forget-failed").unwrap();
+    let retry = kit.try_bounds("keyboard-forget").unwrap();
+    assert!(failed.top() >= retry.bottom());
 }

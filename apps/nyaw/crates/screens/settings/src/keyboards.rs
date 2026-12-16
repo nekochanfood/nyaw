@@ -10,11 +10,11 @@ use gpui::{
 };
 use preferences::LanguageKeyboard;
 use ui::keyboard::{
-    LanguageEntry, edit_keyboards, field_text, form_name, language_keyboards, language_name,
-    languages,
+    LanguageEntry, can_convert, edit_keyboards, field_text, forget_failed, forget_learned,
+    form_name, language_keyboards, language_name, languages,
 };
 
-use crate::{Page, Settings};
+use crate::{Page, Settings, confirm::Confirm};
 
 /// 追加の画面の状態。
 #[derive(Default)]
@@ -81,11 +81,47 @@ pub(crate) fn page(
         this.push(Page::AddKeyboard);
         cx.notify();
     }));
-    vec![
+    let forget = can_convert(cx).then(|| {
+        // 画面を移らない操作なので、`list_item` の「>」は付けない。
+        let forget = components::menu_item(
+            theme,
+            "keyboard-forget",
+            &design::icons::TRASH,
+            i18n::t(cx, "settings.keyboards.forget"),
+        )
+        .rounded(px(0.0))
+        .px(px(spacing::LG))
+        .on_click(cx.listener(|this, _, window, cx| confirm_forget(this.panel, window, cx)));
+        let failed = forget_failed(cx).then(|| {
+            div()
+                .debug_selector(|| "keyboard-forget-failed".into())
+                .px(px(spacing::LG))
+                .pb(px(spacing::MD))
+                .text_color(rgba(theme.danger_text))
+                .child(i18n::t(cx, "settings.keyboards.forget_failed"))
+        });
+        components::list(theme, [forget]).children(failed)
+    });
+    let mut page = vec![
         intro,
         components::card(theme).flex().flex_col().children(rows),
         components::list(theme, [add]),
-    ]
+    ];
+    page.extend(forget);
+    page
+}
+
+/// 学習した内容を消す前に確かめる（元に戻せない）。
+fn confirm_forget(panel: kernel::PanelId, window: &mut Window, cx: &mut gpui::App) {
+    let confirm = Confirm {
+        icon: &design::icons::TRASH,
+        title: i18n::t(cx, "settings.keyboards.forget_title"),
+        body: i18n::t(cx, "settings.keyboards.forget_body"),
+        ok: i18n::t(cx, "settings.keyboards.forget_ok"),
+        variant: Variant::Danger,
+        action: std::rc::Rc::new(forget_learned),
+    };
+    confirm.open(panel, window, cx);
 }
 
 /// 一覧の `i` 番目（全部で `count` 個）の行。

@@ -87,10 +87,13 @@ fn key(keysym: u32, serial: u64) -> Command {
 #[test]
 fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
     let (started, starts) = mpsc::channel();
-    let ime = Ime::spawn(move || {
-        started.send(()).unwrap();
-        Ok(Box::new(Fake(String::new())))
-    });
+    let ime = Ime::spawn(
+        move || {
+            started.send(()).unwrap();
+            Ok(Box::new(Fake(String::new())))
+        },
+        || Ok(()),
+    );
     let begin = |session| Command::Begin {
         session,
         engine: "fake".into(),
@@ -124,7 +127,7 @@ fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
 /// 一覧を調べている間にエンジンが落ちても、変換中の字は確定する。
 #[test]
 fn a_crash_while_listing_keeps_the_typed_text() {
-    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))));
+    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), || Ok(()));
     ime.send(Command::Begin {
         session: 1,
         engine: "fake".into(),
@@ -172,7 +175,7 @@ fn dropping_waits_for_the_engine_to_stop() {
         }
     }
     let (stopped, stops) = mpsc::channel();
-    let ime = Ime::spawn(move || Ok(Box::new(Slow(stopped.clone()))));
+    let ime = Ime::spawn(move || Ok(Box::new(Slow(stopped.clone()))), || Ok(()));
     ime.send(Command::List);
     drop(ime);
     assert_eq!(stops.try_recv(), Ok(()));
@@ -181,7 +184,7 @@ fn dropping_waits_for_the_engine_to_stop() {
 /// エンジンを起動できなければ一覧は空になり、打鍵は使わずに返す。
 #[test]
 fn without_an_engine_every_key_comes_back() {
-    let ime = Ime::spawn(|| Err("missing".into()));
+    let ime = Ime::spawn(|| Err("missing".into()), || Ok(()));
     ime.send(Command::List);
     let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(engines, Event::Engines(vec![]));
@@ -211,4 +214,63 @@ fn characters_map_to_keysyms() {
     assert_eq!(keysym::of_char('a'), 0x61);
     assert_eq!(keysym::of_char('é'), 0xe9);
     assert_eq!(keysym::of_char('あ'), 0x0100_3042);
+}
+
+/// 学習の内容は、エンジンが終了してから消す。打ちかけの字は確定し、次の入力でエンジンを起動し直す。
+#[test]
+fn forgetting_stops_the_engine_first() {
+    struct Dropped(Fake, Sender<&'static str>);
+    impl Backend for Dropped {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            self.0.engines()
+        }
+        fn begin(&mut self, engine: &str) -> Result<()> {
+            self.0.begin(engine)
+        }
+        fn key(&mut self, key: Key) -> Result<Outcome> {
+            self.0.key(key)
+        }
+        fn select(&mut self, index: usize) -> Result<Outcome> {
+            self.0.select(index)
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            self.0.more()
+        }
+        fn end(&mut self) -> Result<()> {
+            self.0.end()
+        }
+    }
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            let _ = self.1.send("stop");
+        }
+    }
+    let (log, logged) = mpsc::channel();
+    let forgot = log.clone();
+    let ime = Ime::spawn(
+        move || {
+            log.send("start").unwrap();
+            Ok(Box::new(Dropped(Fake(String::new()), log.clone())))
+        },
+        move || Ok(forgot.send("forget")?),
+    );
+    let begin = |session| Command::Begin {
+        session,
+        engine: "fake".into(),
+    };
+    for command in [begin(1), key(0x61, 1), Command::Forget, begin(2)] {
+        ime.send(command);
+    }
+    let u = updates(&ime, 4);
+    assert_eq!(
+        (u[2].commit.as_str(), &u[2].state),
+        ("a", &State::default())
+    );
+    let order: Vec<_> = logged.try_iter().collect();
+    assert_eq!(order, ["start", "stop", "forget", "start"]);
+
+    let ime = Ime::spawn(|| Err("missing".into()), || Err("denied".into()));
+    ime.send(Command::Forget);
+    let failed = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(failed, Event::ForgetFailed);
 }

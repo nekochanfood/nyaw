@@ -61,6 +61,9 @@ pub enum Command {
     More,
     /// 入力を終え、変換中の文字列を捨てる。以後の打鍵は、次の [`Command::Begin`] まで変換しない。
     End,
+    /// エンジンを終了し、このアプリに保存した学習の内容を消す。変換中の文字列は確定する。以後の打鍵は、次の
+    /// [`Command::Begin`] まで変換しない。
+    Forget,
 }
 
 /// 変換中の文字列の一部。
@@ -108,6 +111,8 @@ pub enum Event {
     /// 使えるエンジン。エンジンを起動できなければ空になる。
     Engines(Vec<Engine>),
     Update(Update),
+    /// [`Command::Forget`] で、学習の内容を消せなかった。
+    ForgetFailed,
 }
 
 /// 1 回の呼び出しの結果（[`Update`] のうち、エンジンが決めるもの）。
@@ -162,21 +167,25 @@ impl Drop for Ime {
 impl Ime {
     /// ワーカーを起動する。エンジンは、必要になるまで起動しない。
     pub fn start() -> Self {
-        Self::spawn(|| {
-            backend(
-                os::config_dir()
-                    .ok_or("no configuration directory")?
-                    .join("ime"),
-            )
-        })
+        let dir = || Some(os::config_dir()?.join("ime"));
+        Self::spawn(
+            move || backend(dir().ok_or("no configuration directory")?),
+            move || match dir().map(std::fs::remove_dir_all) {
+                Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
+                _ => Ok(()),
+            },
+        )
     }
 
-    fn spawn(start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static) -> Self {
+    fn spawn(
+        start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static,
+        forget: impl FnMut() -> Result<()> + Send + 'static,
+    ) -> Self {
         let (commands, received) = mpsc::channel();
         let (sender, events) = mpsc::channel();
         let worker = thread::Builder::new()
             .name("ime".into())
-            .spawn(move || run(start, received, sender));
+            .spawn(move || run(start, forget, received, sender));
         Self {
             commands,
             events,
@@ -227,6 +236,7 @@ fn backend(_: PathBuf) -> Result<Box<dyn Backend>> {
 /// ワーカーの本体。[`Ime`] がドロップされるまで、依頼を順に処理する。
 fn run(
     mut start: impl FnMut() -> Result<Box<dyn Backend>>,
+    mut forget: impl FnMut() -> Result<()>,
     commands: Receiver<Command>,
     events: Sender<Event>,
 ) {
@@ -278,6 +288,18 @@ fn run(
                 backend
                     .as_mut()
                     .map(|b| b.end().map(|()| Outcome::default()))
+            }
+            (backend, Command::Forget) => {
+                // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。
+                *backend = None;
+                if let Err(e) = forget() {
+                    logger::warn!("cannot delete the learned words", error = e);
+                    let _ = events.send(Event::ForgetFailed);
+                }
+                Some(Ok(Outcome {
+                    commit: shown.text(),
+                    ..Outcome::default()
+                }))
             }
             (Some(b), Command::Key(key)) if session.is_some() => Some(b.key(key)),
             (Some(b), Command::Select { index, .. }) if session.is_some() => Some(b.select(index)),

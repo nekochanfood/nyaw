@@ -43,6 +43,7 @@ struct Composer {
     state: State,
     /// 終えた入力のうち、まだ結果の届いていない依頼があるもの。
     leaving: Vec<Leaving>,
+    forget_failed: bool,
 }
 impl gpui::Global for Composer {}
 
@@ -77,6 +78,28 @@ pub(super) fn engines(cx: &mut App) -> Option<Rc<[Engine]>> {
         send(Command::List, cx);
     }
     engines
+}
+
+/// 使える変換エンジンがある。
+pub fn can_convert(cx: &mut App) -> bool {
+    engines(cx).is_some_and(|engines| !engines.is_empty())
+}
+
+/// 変換エンジンが学習した内容を消す。打っている入力欄があれば、確定してから変換を始め直す。
+pub fn forget_learned(cx: &mut App) {
+    let composer = cx.default_global::<Composer>();
+    composer.forget_failed = false;
+    let field = composer.field.clone();
+    finish(cx);
+    send(Command::Forget, cx);
+    if let Some(field) = field {
+        focus(field, cx);
+    }
+}
+
+/// 前の [`forget_learned`] で、学習した内容を消せなかった。
+pub fn forget_failed(cx: &App) -> bool {
+    cx.try_global::<Composer>().is_some_and(|c| c.forget_failed)
 }
 
 /// 変換の状態（候補欄が読む）。
@@ -231,6 +254,11 @@ pub(crate) fn event(event: Event, cx: &mut App) {
         Event::Engines(engines) => {
             cx.default_global::<Composer>().engines = Some(engines.into());
             // 一覧を出している画面（設定、地球儀の一覧）を描き直す。
+            cx.refresh_windows();
+            return;
+        }
+        Event::ForgetFailed => {
+            cx.default_global::<Composer>().forget_failed = true;
             cx.refresh_windows();
             return;
         }

@@ -59,7 +59,7 @@ fn scenario<D: Driver<Settings>>(
     step(kit);
     assert!(summary(kit).disabled, "the dialog alone enables nothing");
     on(kit, 1);
-    kit.click("plugins-ok");
+    kit.click("confirm-ok");
     step(kit);
     step(kit);
     assert!(closed(kit, 1));
@@ -101,7 +101,7 @@ fn scenario<D: Driver<Settings>>(
     step(kit);
     assert!(dir.exists(), "nothing is deleted before the answer");
     on(kit, 2);
-    kit.click("plugins-ok");
+    kit.click("confirm-ok");
     step(kit);
     step(kit);
     assert!(closed(kit, 2));

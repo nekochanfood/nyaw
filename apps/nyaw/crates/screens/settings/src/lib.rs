@@ -16,6 +16,7 @@ use ui::prefs::Change;
 mod about;
 mod agent;
 mod appearance;
+mod confirm;
 mod display;
 mod general;
 mod input;
