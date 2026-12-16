@@ -709,6 +709,11 @@ impl Capture {
         })
     }
 
+    /// DXGI の出力を開き直していて、映している画像が今の画面と違う可能性がある。
+    fn stale(&self) -> bool {
+        matches!(&self.backend, Backend::Dxgi(duplication) if duplication.lost())
+    }
+
     fn bounds(&self) -> Result<RECT, Error> {
         bounds_of(&self.source)
     }
@@ -1078,6 +1083,11 @@ impl Session for Capture {
         if self.minimized() {
             return Ok(());
         }
+        // 出力を開き直している間は、古い画像の上で押した場所が今の画面のどこに当たるか分からないため、新しい押下を送らない。
+        // 押している途中の移動と離す操作は送り、押したままにしない。
+        if touch.phase == TouchPhase::Down && self.stale() {
+            return Ok(());
+        }
         if std::mem::take(&mut self.away) && self.source.kind == SourceKind::Window {
             raise(HWND(self.source.target as _));
         }
@@ -1176,6 +1186,9 @@ impl Session for Capture {
     }
 
     fn scroll(&mut self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {
+        if self.stale() {
+            return Ok(());
+        }
         let point = if self.source.kind == SourceKind::Window {
             let Some(point) = self.activate_target(Touch {
                 id: 0,

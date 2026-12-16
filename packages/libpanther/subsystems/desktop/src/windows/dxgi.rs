@@ -132,6 +132,11 @@ impl Duplication {
         Ok(frame)
     }
 
+    /// 失効した出力を開き直せていない（最後に届いた画像が今の画面と違う可能性がある）。
+    pub(super) fn lost(&self) -> bool {
+        self.output.is_none()
+    }
+
     /// 表示モードの変更や保護されたデスクトップへの切り替えで失効した出力を解放し、同じモニターを探し直す。
     fn lose(&mut self) -> Result<Option<Frame>, Error> {
         self.output = None;
