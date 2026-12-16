@@ -11,13 +11,14 @@ check() { # <pr|issue> <期待するラベル（, 区切り）> <入力>
   fi
 }
 check pr "app: nyaw,size: XS" 'apps/nyaw/src/main.rs\t9'
+check pr "app: nyaw,size: XS" 'packages/libpanther/kernel/src/lib.rs\t9'
 check pr "app: web,skip-changelog,size: S" 'apps/web/src/router.tsx\t10\npackage.json\t2'
 check pr "app: nyaw,app: web,size: M" 'apps/nyaw/src/main.rs\t40\napps/web/src/router.tsx\t10'
 check pr "app: nyaw,app: web,size: XS" 'assets/logos/Logo_Full_Dark.svg\t2'
 check pr "app: nyaw,app: web,size: XS" 'locales/ja/app.toml	2'
 check pr "app: web,skip-changelog,size: XS" 'docs/en/index.mdx	2'
 check pr "repo,size: L" '.github/workflows/ci.yml\t250'
-check pr "app: nyaw,size: XS" 'apps/nyaw/Cargo.lock\t5000\napps/nyaw/vendor/gpui/src/app.rs\t900\napps/nyaw/Cargo.toml\t1'
+check pr "app: nyaw,size: XS" 'apps/nyaw/Cargo.lock\t5000\npackages/libpanther/vendor/gpui/src/app.rs\t900\napps/nyaw/Cargo.toml\t1'
 check pr "app: nyaw,size: XL" 'apps/nyaw/src/main.rs\t1000'
 # 除外の指定の「.」は、任意の 1 文字ではなく「.」だけに一致する
 check pr "app: nyaw,size: M" 'apps/nyaw/CargoXlock	100'

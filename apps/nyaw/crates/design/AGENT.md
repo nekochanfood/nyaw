@@ -69,7 +69,7 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 
 ## アニメーションの描き直し
 
-部品は GPUI の次フレームの通知を直接使わず、`drive` で描き直しを頼む。描き直し（`drive`）、効果音（`cue`）、リンク（`link`）、画像の解放（`images`）、ツールチップの依頼は [`requests`](../requests/AGENT.md) クレートが定義し、本クレートは再エクスポートする（`design::drive` など）。描き直しの頻度の選び方は [`requests`](../requests/AGENT.md#描き直しの依頼) を参照する。
+部品は GPUI の次フレームの通知を直接使わず、`drive` で描き直しを頼む。描き直し（`drive`）、効果音（`cue`）、リンク（`link`）、画像の解放（`images`）、ツールチップの依頼は [`requests`](../../../../packages/libpanther/requests/AGENT.md) クレートが定義し、本クレートは再エクスポートする（`design::drive` など）。描き直しの頻度の選び方は [`requests`](../../../../packages/libpanther/requests/AGENT.md#描き直しの依頼) を参照する。
 
 ## パーソナルカラー機能
 

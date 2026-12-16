@@ -1,21 +1,21 @@
 name: nyaw Dependencies
 
-# 依存の脆弱性、ライセンス、取得元を検査する（cargo-deny。設定は apps/nyaw/deny.toml）。
+# 依存の脆弱性、ライセンス、取得元を検査する（cargo-deny。設定は deny.toml）。
 # 脆弱性は依存を変えなくても公表されるため、毎週も実行する
 on:
   push:
     branches: [main]
     paths:
       - .github/workflows/deny.yml
-      - apps/nyaw/Cargo.lock
-      - apps/nyaw/**/Cargo.toml
-      - apps/nyaw/deny.toml
+      - '**/Cargo.lock'
+      - '**/Cargo.toml'
+      - deny.toml
   pull_request:
     paths:
       - .github/workflows/deny.yml
-      - apps/nyaw/Cargo.lock
-      - apps/nyaw/**/Cargo.toml
-      - apps/nyaw/deny.toml
+      - '**/Cargo.lock'
+      - '**/Cargo.toml'
+      - deny.toml
   schedule:
     - cron: "43 3 * * 1"
   workflow_dispatch:
@@ -35,9 +35,13 @@ jobs:
   deny:
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        workspace: [apps/nyaw, packages/libpanther]
     defaults:
       run:
-        working-directory: apps/nyaw
+        working-directory: ${{ matrix.workspace }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -53,4 +57,4 @@ jobs:
           echo "$CARGO_DENY_SHA256  $RUNNER_TEMP/$name.tar.gz" | sha256sum --check --quiet
           tar -xzf "$RUNNER_TEMP/$name.tar.gz" -C "$RUNNER_TEMP"
           echo "$RUNNER_TEMP/$name" >> "$GITHUB_PATH"
-      - run: cargo-deny --locked check advisories licenses sources
+      - run: cargo-deny --locked check --config ../../deny.toml advisories licenses sources

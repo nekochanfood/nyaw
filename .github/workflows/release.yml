@@ -21,11 +21,13 @@ on:
     # 後ろに書いた指定が優先される
     paths:
       - apps/nyaw/**
+      - packages/**
+      - .cargo/**
       - assets/**
       - locales/**
       - "!**/*.md"
-      - apps/nyaw/vendor/**
-      - apps/nyaw/**/data/**
+      - packages/libpanther/vendor/**
+      - packages/**/data/**
       - .github/workflows/release.yml
       - .github/workflows/linux.yml
   # チャネル名を指定して実行するとプレリリースを発行する。空欄の場合は配布物のビルド・アーティファクト保存のみを行う

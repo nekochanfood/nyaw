@@ -22,11 +22,14 @@ export function tokensCss({ radius, "duration-ms": durations }) {
   ].join("\n");
 }
 
-const sources = ["design/tokens.json", "foundation/animation/durations.json"];
+const sources = [
+  "apps/nyaw/crates/design/tokens.json",
+  "packages/libpanther/foundation/animation/durations.json",
+];
 
 export function readTokens() {
   const read = (path) =>
-    JSON.parse(readFileSync(new URL(`../../nyaw/crates/${path}`, import.meta.url), "utf8"));
+    JSON.parse(readFileSync(new URL(`../../../${path}`, import.meta.url), "utf8"));
   return Object.assign({}, ...sources.map(read));
 }
 

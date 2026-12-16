@@ -42,7 +42,8 @@ env:
 #    （32,767 文字）を超過する。Cargo は引数ファイル（@file）で回避するが、sccache が展開して os error 206 で異常終了する。
 # 4. コンパイル単位ごとに保存するため、GitHub Actions のキャッシュ容量（超過分は課金）を圧迫する。
 
-# cargo は .cargo/config.toml をカレントディレクトリから探すため、アプリのディレクトリで実行する
+# cargo は .cargo/config.toml をカレントディレクトリから探すため、ワークスペースのディレクトリで実行する。
+# clippy と test は、アプリ（apps/nyaw）と基盤（packages/libpanther）のワークスペースごとに実行する
 defaults:
   run:
     working-directory: apps/nyaw
@@ -69,6 +70,8 @@ jobs:
           components: rustfmt
         # コードフォーマットの検証
       - run: cargo fmt --all --check
+      - run: cargo fmt --all --check
+        working-directory: packages/libpanther
 
   # プラグインの型の検査（apps/nyaw/plugins の examples と tests と bundled の .luau を nyaw.d.luau の型で検査する）。
   # 公式の luau-analyze は型定義のファイルを読めないので、型定義を読める luau-lsp の analyze を使う
@@ -102,7 +105,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        workspace: [apps/nyaw, packages/libpanther]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.workspace }}
     steps:
       - uses: actions/checkout@v7
         with:
@@ -118,7 +125,9 @@ jobs:
       - run: rustup toolchain uninstall stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/nyaw
+          workspaces: ${{ matrix.workspace }}
+          # もう片方のワークスペースのキャッシュを復元しないよう、キーを分ける
+          key: ${{ matrix.workspace == 'apps/nyaw' && 'nyaw' || 'libpanther' }}
           # PR でも保存する（キーが完全一致した場合は保存されないため、依存を変える PR だけが保存する）。
           # 閉じた PR と古い版のキャッシュは cache-cleanup.yml が削除する
           save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
@@ -172,7 +181,11 @@ jobs:
       fail-fast: false
       matrix:
         os: [windows-latest, ubuntu-latest]
+        workspace: [apps/nyaw, packages/libpanther]
     runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        working-directory: ${{ matrix.workspace }}
     env:
       # テストバイナリごとのデバッグシンボル生成とリンク負荷を抑制するため無効化（パニック箇所の行番号は保持される）
       CARGO_PROFILE_DEV_DEBUG: 0
@@ -190,7 +203,9 @@ jobs:
       - run: rustup toolchain uninstall stable
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/nyaw
+          workspaces: ${{ matrix.workspace }}
+          # もう片方のワークスペースのキャッシュを復元しないよう、キーを分ける
+          key: ${{ matrix.workspace == 'apps/nyaw' && 'nyaw' || 'libpanther' }}
           # キャッシュキーのプレフィックス（不完全なビルド成果物とのキー衝突を防止）
           prefix-key: v1-rust
           # 途中キャンセルやテスト失敗時の不完全な target は保存しない（rust-cache は成功したジョブだけ保存する）
@@ -201,39 +216,46 @@ jobs:
           echo '[profile.dev.package.gpui]' >> .cargo/config.toml
           echo 'opt-level = 0' >> .cargo/config.toml
         shell: bash
+        # 両方のワークスペースに適用される設定（リポジトリのルート）に足す
+        working-directory: .
       - run: cargo test --locked --workspace --no-fail-fast
       # 実際の Steam Audio で空間音響を確かめる。SDK の取得に失敗すると build.rs は警告だけを出すため、テストが失敗する。
       # 上のテストが失敗しても実行する
       - name: Test Steam Audio
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.workspace == 'packages/libpanther' }}
         env:
-          NYAW_PHONON: ${{ format(runner.os == 'Windows' && '{0}\apps\nyaw\target\debug\phonon.dll' || '{0}/apps/nyaw/target/debug/libphonon.so', github.workspace) }}
+          NYAW_PHONON: ${{ format(runner.os == 'Windows' && '{0}\packages\libpanther\target\debug\phonon.dll' || '{0}/packages/libpanther/target/debug/libphonon.so', github.workspace) }}
         run: env -u NYAW_SKIP_PHONON cargo test --locked -p audio -- --ignored steam_audio
         shell: bash
       # 偽の phonon を C でビルドして Phonon ラッパーを通す検証（Linux のみ）。`--ignored` のため上のテストでは実行されない
       - name: Test fake phonon
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         run: cargo test --locked -p audio --lib -- --ignored fake_phonon
         shell: bash
-      # 実際の描画を、lavapipe（上の mesa-vulkan-drivers）で確かめる（Linux のみ）。画面の配信の画像（共有メモリと
-      # DMA-BUF）の取り込みと転送、パネルの描画（ui/tests/gpu のうち、表示サーバーなしで通るケース）。
+      # 画面の配信の画像（共有メモリと DMA-BUF）の取り込みと転送を、lavapipe（上の mesa-vulkan-drivers）で確かめる（Linux のみ）。
       # DMA-BUF の取り込みは lavapipe に VK_EXT_image_drm_format_modifier が無くスキップされる（実 GPU が要る）。
-      # guide と novr_keys は Windows 専用のため含めない。上のテストが失敗しても実行する
-      - name: Test GPU rendering
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+      # 上のテストが失敗しても実行する
+      - name: Test GPU import
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         env:
-          # ui の GPU テストのうち同時に実行できるケース（tests/gpu/main.rs の PARALLEL）を、ランナーのコア数まで同時に実行する
-          NYAW_GPU_JOBS: 4
           # 共有メモリの取り込みを lavapipe で実際に検証するよう失敗にする（検証せずに通ることを防ぐ）
           NYAW_REQUIRE_GPU_IMPORT: "1"
         run: |
           cargo test --locked -p vr --lib -- --ignored import
           cargo test --locked -p vr --lib -- --ignored gpu::tests
-          cargo test --locked -p ui --test gpu -- --ignored a11y dashboard_fade dashboard_plugin dashboard_real dock_magnet emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod rotation round_clip setup_intro stroke_caps superellipse test_panels tutorial
+        shell: bash
+      # パネルの描画（ui/tests/gpu のうち、表示サーバーなしで通るケース）を、lavapipe で確かめる（Linux のみ）。
+      # guide と novr_keys は Windows 専用のため含めない。上のテストが失敗しても実行する
+      - name: Test GPU rendering
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'apps/nyaw' }}
+        env:
+          # ui の GPU テストのうち同時に実行できるケース（tests/gpu/main.rs の PARALLEL）を、ランナーのコア数まで同時に実行する
+          NYAW_GPU_JOBS: 4
+        run: cargo test --locked -p ui --test gpu -- --ignored a11y dashboard_fade dashboard_plugin dashboard_real dock_magnet emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod rotation round_clip setup_intro stroke_caps superellipse test_panels tutorial
         shell: bash
       # GPU の描画のテストが失敗したら、撮った画像（target/tmp の BMP）を残し、どのフレームがどう描かれたかを見られるようにする
       - name: Upload GPU test images
-        if: ${{ failure() && runner.os == 'Linux' }}
+        if: ${{ failure() && runner.os == 'Linux' && matrix.workspace == 'apps/nyaw' }}
         uses: actions/upload-artifact@v7
         with:
           name: gpu-test-images
@@ -242,13 +264,13 @@ jobs:
           retention-days: 7
       # novr の GPU 描画（minifb のウィンドウが要る）を、Xvfb と lavapipe で確かめる（Linux のみ）。上のテストが失敗しても実行する
       - name: Test novr GPU
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         run: xvfb-run -a cargo test --locked -p vr --lib -- --ignored hidden_panel
         shell: bash
       # X11 の画面の取り込みと XTest の入力注入を、Xvfb（表示を持たない X サーバー）で確かめる（Linux のみ）。
       # 上のテストが失敗しても実行する
       - name: Test X11 capture
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         env:
           NYAW_X11_SERVER: xvfb
         run: cargo test --locked -p desktop --test linux_capture -- --ignored --test-threads=1 x11_
@@ -256,39 +278,39 @@ jobs:
       # 配信しながらのドラッグ＆ドロップの受け渡しを、本物の GTK のアプリで確かめる（Linux のみ。組み合わせはテストの
       # 名前を参照）。X11 は Xvfb、Wayland は画面の無い sway（出力 2 つ）で実行する。上のテストが失敗しても実行する
       - name: Test drag and drop (X11)
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         timeout-minutes: 15
-        run: bash crates/subsystems/desktop/tests/linux_drag.sh x11
+        run: bash subsystems/desktop/tests/linux_drag.sh x11
         shell: bash
       - name: Test drag and drop (Wayland)
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         timeout-minutes: 15
-        run: bash crates/subsystems/desktop/tests/linux_drag.sh sway
+        run: bash subsystems/desktop/tests/linux_drag.sh sway
         shell: bash
       # 同じ受け渡しを、本物のウィンドウと実際のマウス、キーで確かめる（Windows のみ。ランナーの画面は 1 つなので、
       # 画面をまたぐ組み合わせは含まない）。上のテストが失敗しても実行する
       - name: Test drag and drop (Windows)
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.workspace == 'packages/libpanther' }}
         timeout-minutes: 10
         run: cargo test --locked -p desktop --test windows_drag -- --ignored --test-threads=1 --nocapture --skip case1_screen_a
       # 偽の libmonado を C でビルドして FFI を通す検証（Linux のみ）。`--ignored` のため上のテストでは実行されない
       - name: Test fake libmonado
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         run: cargo test --locked -p monado --test fake_libmonado -- --ignored
         shell: bash
       # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
-      # 含まれないため個別に実行する（apps/nyaw/AGENT.md の「vendor のテスト」）。上のテストが失敗しても実行する
+      # 含まれないため個別に実行する（packages/libpanther/README.md の「vendor のテスト」）。上のテストが失敗しても実行する
       - name: Test vendor/gpui
-        if: ${{ !cancelled() }}
+        if: ${{ !cancelled() && matrix.workspace == 'packages/libpanther' }}
         timeout-minutes: 30
         run: bash ../../.github/scripts/vendor-tests.sh gpui
         shell: bash
       - name: Test vendor/gpui_wgpu
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         timeout-minutes: 20
         run: bash ../../.github/scripts/vendor-tests.sh gpui_wgpu
       - name: Test vendor/gpui_windows
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.workspace == 'packages/libpanther' }}
         timeout-minutes: 20
         run: bash ../../.github/scripts/vendor-tests.sh gpui_windows
         shell: bash

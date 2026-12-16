@@ -4,7 +4,7 @@
 set -euo pipefail
 format=$1
 dist=$(cd "$2" && pwd)
-scripts=$(cd "$(dirname "$0")/../crates/subsystems/update/src/linux" && pwd)
+scripts=$(cd "$(dirname "$0")/../../../packages/libpanther/subsystems/update/src/linux" && pwd)
 sudo=$(command -v sudo || true)
 work=$(mktemp -d)
 

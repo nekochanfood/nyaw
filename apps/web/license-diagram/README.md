@@ -41,4 +41,4 @@ node license-diagram/review.mjs   # http://localhost:4174/ で確認する
 - 翻訳しない語: ライセンス名とクレート名は `build.mjs` に直接書いてある。
 - 文字: アプリの書体（Gen Interface JP）にない文字があると、生成が失敗する。
 
-ライセンスの内容や対象を変えたら、`build.mjs` の内容と文面を、`LICENSE-*` と各クレートの `Cargo.toml` の `license` に合わせて直す。ライセンスのページの本文と、図の代替テキストも確認する。
+ライセンスの内容や対象を変えたら、`build.mjs` の内容と文面を、`LICENSE.md` と各クレートの `Cargo.toml` の `license` に合わせて直す。ライセンスのページの本文と、図の代替テキストも確認する。

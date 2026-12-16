@@ -24,7 +24,7 @@ contents:
       mode: 0755
   - src: ./libphonon.so
     dst: /usr/lib/nyaw/libphonon.so
-  # アプリの更新は、実行ファイルの隣の update-info で配布形式と取得先を判別する（crates/subsystems/update の UpdateInfo）
+  # アプリの更新は、実行ファイルの隣の update-info で配布形式と取得先を判別する（libpanther/subsystems/update の UpdateInfo）
   - src: ./update-info
     dst: /usr/lib/nyaw/update-info
   - src: /usr/lib/nyaw/nyaw

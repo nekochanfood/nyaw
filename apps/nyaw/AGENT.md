@@ -4,6 +4,24 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 
 この文書はアプリ（`apps/nyaw/`）を対象とする。パスとコマンドは、このディレクトリを起点とする。リポジトリ全体の構成と共有の規約はルートの [`AGENT.md`](../../AGENT.md) を参照する。
 
+`libpanther/` で始まるパスは、基盤のワークスペース [`packages/libpanther/`](../../packages/libpanther/README.md) の中の場所を指す。設計の全体は両方にまたがるため、この文書にまとめて記載する。
+
+## ディレクトリとライセンス
+
+アプリは 2 つの Cargo ワークスペースに分かれる。
+
+| 場所 | 内容 | ライセンス |
+|---|---|---|
+| `apps/nyaw/`（このディレクトリ） | nyaw の画面、デザイン、設定、プラグインの実行環境。 | [MPL-2.0](LICENSE) |
+| [`packages/libpanther/`](../../packages/libpanther/README.md) | VR アプリを作るための、再利用できる基盤。nyaw の画面と識別情報を含まない。 | MIT OR Apache-2.0 |
+
+どちらに置くかは、次の基準で決める。
+
+- **nyaw**: 動き、見た目、機能のうち、nyaw ならではのもの。
+- **libpanther**: 汎用で、nyaw ならではの部分を含まないもの。仕組みが汎用でも、動きの長さや寸法のようにデザインを決める値は nyaw に置く。
+
+nyaw は、libpanther のクレートをパスの依存として使う。逆向きの依存はない。改変版の GPUI（`libpanther/vendor/`）の指定は `[patch]` で行う。`[patch]` は、ビルドを始めたワークスペースのものだけが使われるため、両方の `Cargo.toml` に同じ内容を書く。ずれていないことは `tests/boundaries.rs` が検査する。
+
 ## アーキテクチャの階層構造
 
 システムは下位から上位へ向かう 8 つの層で構成される。すべてのクレートはいずれかの層に属する。新しいクレートを追加する場合も、所属する層を決定したうえで本目次へ追加する。
@@ -25,38 +43,38 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 
 | 層 | クレート | 概要 |
 |---|---|---|
-| 0 | [`crates/foundation/logger`](crates/foundation/logger/AGENT.md) | logfmt 形式に対応した横断的構造化ロガー。 |
-| 0 | [`crates/foundation/animation`](crates/foundation/animation/AGENT.md) | アニメーション計算と遷移状態の管理。GPUI や UI 部品には依存しない。 |
-| 0 | [`crates/foundation/appinfo`](crates/foundation/appinfo/AGENT.md) | アプリの識別情報の定義（名前、識別子、登録キー、バージョン、取得元）。保持は `os` が行う。 |
-| 0 | [`crates/foundation/lottie`](crates/foundation/lottie/AGENT.md) | Lottie の再生（指定フレームの描画、押した位置の部品の判定、区間の名前）。GPUI には依存しない。 |
-| 0 | [`crates/foundation/languages`](crates/foundation/languages/AGENT.md) | 対応する言語（コードと自称名）。一覧はルートの `locales/languages.json` から生成する。 |
-| 0 | `crates/foundation/metrics` | オーバーレイ層とデザイン層が共有するパネルの寸法。 |
-| 0 | [`crates/foundation/pixels`](crates/foundation/pixels/AGENT.md) | 画面を取り込む側と VR ランタイムが受け渡す、画素の並びと画像の型。 |
-| 1 | [`crates/subsystems`](crates/subsystems/AGENT.md) | 各サブシステムの再エクスポートと、VR ランタイムの入力から共通フレーム情報を作る処理。 |
-| 1 | [`crates/subsystems/apps`](crates/subsystems/apps/AGENT.md) | インストール済みアプリの解決（名前・実行ファイル名・アイコン）と Windows での起動。Linux の起動は `desktop` が行う。 |
-| 1 | [`crates/subsystems/os`](crates/subsystems/os/AGENT.md) | データ保存先パス、ランタイム検出、高精度タイマーなどの OS 差異の吸収。 |
-| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:53d1f9f6f18853fe4c5fcf7954c8b928c89477ade78083c13c26cf92dfe856af -->  1 | [`crates/subsystems/vr`](crates/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
-| 1 | [`crates/subsystems/vr/openxr_scene`](crates/subsystems/vr/openxr_scene/AGENT.md) | OpenXR の主アプリ候補を探す内部部品。 |
-| 1 | [`crates/subsystems/vr/monado`](crates/subsystems/vr/monado/AGENT.md) | Monado 系ランタイム固有の処理。 <!-- /coderabbit-ai-generated:v1 --> |
+| 0 | [`libpanther/foundation/logger`](../../packages/libpanther/foundation/logger/AGENT.md) | logfmt 形式に対応した横断的構造化ロガー。 |
+| 0 | [`libpanther/foundation/animation`](../../packages/libpanther/foundation/animation/AGENT.md) | アニメーション計算と遷移状態の管理。GPUI や UI 部品には依存しない。 |
+| 0 | [`libpanther/foundation/appinfo`](../../packages/libpanther/foundation/appinfo/AGENT.md) | アプリの識別情報の定義（名前、識別子、登録キー、バージョン、取得元）。保持は `os` が行う。 |
+| 0 | [`crates/languages`](crates/languages/AGENT.md) | 対応する言語（コードと自称名）。一覧はルートの `locales/languages.json` から生成する。 |
+| 0 | [`crates/lottie`](crates/lottie/AGENT.md) | Lottie の再生（指定フレームの描画、押した位置の部品の判定、区間の名前）。GPUI には依存しない。 |
+| 0 | `libpanther/foundation/metrics` | オーバーレイ層とデザイン層が共有するパネルの寸法。 |
+| 0 | [`libpanther/foundation/pixels`](../../packages/libpanther/foundation/pixels/AGENT.md) | 画面を取り込む側と VR ランタイムが受け渡す、画素の並びと画像の型。 |
+| 1 | [`libpanther/subsystems`](../../packages/libpanther/subsystems/AGENT.md) | 各サブシステムの再エクスポートと、VR ランタイムの入力から共通フレーム情報を作る処理。 |
+| 1 | [`libpanther/subsystems/apps`](../../packages/libpanther/subsystems/apps/AGENT.md) | インストール済みアプリの解決（名前・実行ファイル名・アイコン）と Windows での起動。Linux の起動は `desktop` が行う。 |
+| 1 | [`libpanther/subsystems/os`](../../packages/libpanther/subsystems/os/AGENT.md) | データ保存先パス、ランタイム検出、高精度タイマーなどの OS 差異の吸収。 |
+| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:53d1f9f6f18853fe4c5fcf7954c8b928c89477ade78083c13c26cf92dfe856af -->  1 | [`libpanther/subsystems/vr`](../../packages/libpanther/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
+| 1 | [`libpanther/subsystems/vr/openxr_scene`](../../packages/libpanther/subsystems/vr/openxr_scene/AGENT.md) | OpenXR の主アプリ候補を探す内部部品。 |
+| 1 | [`libpanther/subsystems/vr/monado`](../../packages/libpanther/subsystems/vr/monado/AGENT.md) | Monado 系ランタイム固有の処理。 <!-- /coderabbit-ai-generated:v1 --> |
 
-| 1 | [`crates/subsystems/input`](crates/subsystems/input/AGENT.md) | コントローラの機種別入力マッピングと骨格ハンドトラッキングの処理。 |
-| 1 | [`crates/subsystems/rendering`](crates/subsystems/rendering/AGENT.md) | GPUI のオフスクリーン描画、ピクセル読み戻し、VR ランタイムへの転送。 |
-| 1 | [`crates/subsystems/audio`](crates/subsystems/audio/AGENT.md) | 音声出力および Steam Audio による空間音響処理。 |
-| 1 | [`crates/subsystems/keyboard`](crates/subsystems/keyboard/AGENT.md) | 仮想キーボードのレイアウト定義、文字入力、修飾キー状態の管理。 |
-| 1 | [`crates/subsystems/desktop`](crates/subsystems/desktop/AGENT.md) | 画面・ウィンドウのキャプチャ、画像取得、OS 側への入力注入。 |
-| 1 | [`crates/subsystems/desktop/compositor`](crates/subsystems/desktop/compositor/AGENT.md) | `desktop` の内部部品。Linux で nyaw の中のアプリのウィンドウを配信する Wayland コンポジタ（`desktop` だけが依存する）。 |
-| 1 | [`crates/subsystems/media`](crates/subsystems/media/AGENT.md) | システム内で再生中のメディア情報の取得と再生制御。 |
-| 1 | [`crates/subsystems/notifications`](crates/subsystems/notifications/AGENT.md) | OS 通知の取得と、通知クリック時の対象アプリ起動連携。 |
-| 1 | [`crates/subsystems/update`](crates/subsystems/update/AGENT.md) | リリース一覧の取得、インストーラーのダウンロードと検証、インストーラーの起動。 |
-| 1 | [`crates/subsystems/net`](crates/subsystems/net/AGENT.md) | プラグインの通信（HTTP(S)）。本文の大きさ、時間、リダイレクトの上限。 |
-| 1 | [`crates/subsystems/diagnostics`](crates/subsystems/diagnostics/AGENT.md) | 起動時の診断情報（版、配布形式、OS、CPU、GPU、ランタイム、デバイス）の収集とログ出力。 |
-| 2 | [`crates/kernel/overlay`](crates/kernel/overlay/AGENT.md) | パネル配置、アタッチ処理、光線交差判定、掴み移動、親子関係、暗転演出の制御（`kernel` の内部部品。`kernel` だけが依存する）。 |
-| 3 | [`crates/kernel`](crates/kernel/AGENT.md) | 設定管理、毎フレームの更新サイクル、パネル操作を統合する中核。 |
-| 4 | [`crates/panels`](crates/panels/AGENT.md) | パネルの基盤。GPUI のオフスクリーンウィンドウによる描画、ポインタイベント変換、フレームループ。 |
+| 1 | [`libpanther/subsystems/input`](../../packages/libpanther/subsystems/input/AGENT.md) | コントローラの機種別入力マッピングと骨格ハンドトラッキングの処理。 |
+| 1 | [`libpanther/subsystems/rendering`](../../packages/libpanther/subsystems/rendering/AGENT.md) | GPUI のオフスクリーン描画、ピクセル読み戻し、VR ランタイムへの転送。 |
+| 1 | [`libpanther/subsystems/audio`](../../packages/libpanther/subsystems/audio/AGENT.md) | 音声出力および Steam Audio による空間音響処理。 |
+| 1 | [`libpanther/subsystems/keyboard`](../../packages/libpanther/subsystems/keyboard/AGENT.md) | 仮想キーボードのレイアウト定義、文字入力、修飾キー状態の管理。 |
+| 1 | [`libpanther/subsystems/desktop`](../../packages/libpanther/subsystems/desktop/AGENT.md) | 画面・ウィンドウのキャプチャ、画像取得、OS 側への入力注入。 |
+| 1 | [`libpanther/subsystems/desktop/compositor`](../../packages/libpanther/subsystems/desktop/compositor/AGENT.md) | `desktop` の内部部品。Linux で nyaw の中のアプリのウィンドウを配信する Wayland コンポジタ（`desktop` だけが依存する）。 |
+| 1 | [`libpanther/subsystems/media`](../../packages/libpanther/subsystems/media/AGENT.md) | システム内で再生中のメディア情報の取得と再生制御。 |
+| 1 | [`libpanther/subsystems/notifications`](../../packages/libpanther/subsystems/notifications/AGENT.md) | OS 通知の取得と、通知クリック時の対象アプリ起動連携。 |
+| 1 | [`libpanther/subsystems/update`](../../packages/libpanther/subsystems/update/AGENT.md) | リリース一覧の取得、インストーラーのダウンロードと検証、インストーラーの起動。 |
+| 1 | [`libpanther/subsystems/net`](../../packages/libpanther/subsystems/net/AGENT.md) | プラグインの通信（HTTP(S)）。本文の大きさ、時間、リダイレクトの上限。 |
+| 1 | [`libpanther/subsystems/diagnostics`](../../packages/libpanther/subsystems/diagnostics/AGENT.md) | 起動時の診断情報（版、配布形式、OS、CPU、GPU、ランタイム、デバイス）の収集とログ出力。 |
+| 2 | [`libpanther/kernel/overlay`](../../packages/libpanther/kernel/overlay/AGENT.md) | パネル配置、アタッチ処理、光線交差判定、掴み移動、親子関係、暗転演出の制御（`kernel` の内部部品。`kernel` だけが依存する）。 |
+| 3 | [`libpanther/kernel`](../../packages/libpanther/kernel/AGENT.md) | 設定管理、毎フレームの更新サイクル、パネル操作を統合する中核。 |
+| 4 | [`libpanther/panels`](../../packages/libpanther/panels/AGENT.md) | パネルの基盤。GPUI のオフスクリーンウィンドウによる描画、ポインタイベント変換、フレームループ。 |
 | 4 | [`crates/ui`](crates/ui/AGENT.md) | nyaw の画面で共有する部品と、パネルの基盤に差し込む nyaw の動作。 |
-| 4 | [`crates/requests`](crates/requests/AGENT.md) | 部品からフレームループへの依頼（描き直し、効果音、ツールチップ、リンク、画像の解放）。 |
+| 4 | [`libpanther/requests`](../../packages/libpanther/requests/AGENT.md) | 部品からフレームループへの依頼（描き直し、効果音、ツールチップ、リンク、画像の解放）。 |
 | 4 | [`crates/design`](crates/design/AGENT.md) | デザインシステム（トークン、共通コンポーネント、テーマ管理）。 |
-| 4 | [`crates/profiler`](crates/profiler/AGENT.md) | 計測時のみ動作する軽量プロファイラ。 |
+| 4 | [`libpanther/profiler`](../../packages/libpanther/profiler/AGENT.md) | 計測時のみ動作する軽量プロファイラ。 |
 | 4 | [`crates/i18n`](crates/i18n/AGENT.md) | 画面表示文字列の多言語対応。 |
 | 4 | [`crates/guide`](crates/guide/AGENT.md) | コントローラの操作ガイド（レンダリング画像の操作部分を円で囲み、テールで説明と結ぶ）。 |
 | 4 | [`crates/identity`](crates/identity/AGENT.md) | nyaw の識別情報（名前、保存先、SteamVR のアプリキー、更新の取得元）。 |
@@ -73,8 +91,8 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 | <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:23f39358ad0758d09c0b65c3919e5091928960da6d83f701927f1cbdec1289c5 -->  6 | [`crates/app_shell`](crates/app_shell/AGENT.md) | 常駐パネルと画面の生成・開閉を調停する。 |
 | 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 <!-- /coderabbit-ai-generated:v1 --> |
 
-| 6 | [`crates/starter`](crates/starter/AGENT.md) | MIT のクレートだけで作る最小の VR アプリ。ライセンスの境界の検査を持つ。 |
-| 7 | [`crates/dev/testkit`](crates/dev/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
+| 6 | [`libpanther/starter`](../../packages/libpanther/starter/AGENT.md) | libpanther のクレートだけで作る最小の VR アプリ。libpanther のクレートの境界の検査を持つ。 |
+| 7 | [`libpanther/testkit`](../../packages/libpanther/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
 | 7 | [`crates/dev/studio`](crates/dev/studio/AGENT.md) | nyaw を起動して台本のとおりに操作し、ウェブサイトなどに載せる UI の絵と動画を撮る（開発専用）。 |
 
@@ -83,7 +101,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 本リポジトリでは、情報の重複と散逸を防ぐためにドキュメントの記載範囲を厳密に分離する。
 
 - **ルート `AGENT.md` の役割**: システム全体の目次、アーキテクチャ境界、層間の依存関係、共通の設計思想および規約のみを記載する。特定のクレート単体に閉じた話題はここに含めない。
-- **クレート別 `AGENT.md` の役割**: 各クレートの責務、公開 API、内部設計、テスト手順は `crates/<クレート名>/AGENT.md`（サブシステムは `crates/subsystems/<名前>/AGENT.md`、入れ子のクレートはそのディレクトリ）に記載する。他のクレートの仕様を複製せず、`../kernel/AGENT.md` のように相対リンクで参照する。
+- **クレート別 `AGENT.md` の役割**: 各クレートの責務、公開 API、内部設計、テスト手順は `crates/<クレート名>/AGENT.md` か `libpanther/<クレート名>/AGENT.md`（サブシステムは `libpanther/subsystems/<名前>/AGENT.md`、入れ子のクレートはそのディレクトリ）に記載する。他のクレートの仕様を複製せず、`../kernel/AGENT.md` のように相対リンクで参照する。
 - **構成の統一**: 各クレートの `AGENT.md` は、冒頭に「層」と「責務」を明記し、続いて「主な公開 API」、その後に設計思想や固有の仕様を記述する構成とする。
 
 ## 依存関係とフィーチャー設計
@@ -96,7 +114,7 @@ nyaw は、GPUI で GUI を描画する VR オーバーレイシステムであ�
 
 <!-- coderabbit-ai-generated-section:v1:509047235509123a196ad98b49fd192f0c99f2ac6c08c984fa4b59dbfb28d9c2 -->
 
-依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。本番のワークスペース内依存と所属の一覧は `crates/starter/tests/architecture_boundary.rs` で検査する。テスト用依存のライセンスは別の検査で確認する。
+依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。本番の依存と所属の層は、nyaw のクレートは `tests/boundaries.rs`、libpanther のクレートは `libpanther/starter/tests/boundaries.rs` で検査する。
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -110,13 +128,13 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
 - **寸法と動きの分離**: `metrics` および `animation` クレートは GPUI に依存しないため、`overlay` がパネルのアニメーションや余白計算に参照できる。`design` は UI 層以上のみで利用する。
-- **ライセンスの境界**: `MIT OR Apache-2.0` のクレートは、`MPL-2.0` のクレート（`nyaw`・`ui`・`design`・画面など）に依存してはならない（開発用の依存も同様）。依存すると、そのクレートを利用する側にも MPL の条件が及ぶ。新しいクレートは、どちらのライセンスにするかを決めて `Cargo.toml` の `license` に記載する。この境界は `starter` のテスト（`tests/license_boundary.rs`）が検査する。
+- **ライセンスの境界**: libpanther のクレート（`MIT OR Apache-2.0`）は、nyaw のクレート（`MPL-2.0`）に依存してはならない（開発用の依存も同様）。依存すると、libpanther を利用する側にも MPL の条件が及ぶ。新しいクレートは、どちらに置くかを決める。ライセンスは、それぞれのワークスペースの指定を継承する（`license.workspace = true`）。ライセンスと、libpanther の依存が外に出ないことは、上記の 2 つの検査が確かめる。
 
 ### OS 機能の禁止の仕組み
 
-ルートの `clippy.toml` は、標準ライブラリのプロセス・ファイル・通信の API（`std::process::Command`、`std::fs::*`、`std::net::*`）と、`ureq`・gpui の OS 機能（`App::open_url` など）の使用を禁止する。CI の `cargo clippy --workspace --all-targets -- -D warnings` が違反を検出する。上位層は `windows` クレートに依存していないため、その API を呼ぶコードはコンパイルできない。
+リポジトリのルートの `clippy.toml` は、標準ライブラリのプロセス・ファイル・通信の API（`std::process::Command`、`std::fs::*`、`std::net::*`）と、`ureq`・gpui の OS 機能（`App::open_url` など）の使用を禁止する。CI の `cargo clippy --workspace --all-targets -- -D warnings` が違反を検出する。上位層は `windows` クレートに依存していないため、その API を呼ぶコードはコンパイルできない。
 
-- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `crates/kernel`・`crates/foundation/logger`・`crates/subsystems`・`crates/dev/testkit`・`crates/dev/scenarios`・`crates/dev/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`crates/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
+- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `libpanther/kernel`・`libpanther/foundation/logger`・`libpanther/subsystems`・`libpanther/testkit`・`crates/dev/scenarios`・`crates/dev/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`libpanther/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
 - **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`ui/tests/gpu` の画像出力など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
 
 ### フィーチャーによる依存の制御
@@ -129,7 +147,7 @@ VR ランタイムや重い依存関係（wgpu、minifb、OpenVR、OpenXR）は 
 
 ## アプリの識別情報
 
-MIT OR Apache-2.0 のクレート（Subsystems、オーバーレイ層、カーネルなど）は、別のアプリでも利用できるように、アプリの名前、保存先、ランタイムへの登録、更新の取得元をコードに固定しない。`os::AppInfo` から作成し、値はアプリが起動の最初に指定する（[`crates/subsystems/os/AGENT.md`](crates/subsystems/os/AGENT.md)）。nyaw の値は `identity` クレートが持ち、ブートが指定する。
+MIT OR Apache-2.0 のクレート（Subsystems、オーバーレイ層、カーネルなど）は、別のアプリでも利用できるように、アプリの名前、保存先、ランタイムへの登録、更新の取得元をコードに固定しない。`os::AppInfo` から作成し、値はアプリが起動の最初に指定する（[`../../packages/libpanther/subsystems/os/AGENT.md`](../../packages/libpanther/subsystems/os/AGENT.md)）。nyaw の値は `identity` クレートが持ち、ブートが指定する。
 
 ## ログ設計
 
@@ -142,7 +160,7 @@ MIT OR Apache-2.0 のクレート（Subsystems、オーバーレイ層、カー�
 - **出力フォーマット**: 1 行 1 件の logfmt 形式を採用する。先頭は `ts=... level=... target=... msg=...` で固定し、以降に任意のキー・値フィールドを記述順で続ける。キー名は snake_case とし、`target` には `module_path!()` を記録する。
 - **出力先とログ退避**: 出力先は標準エラー出力（`logger::StderrSink`）とローカルログファイル（`logger::FileSink`、Windows 環境では `%LOCALAPPDATA%\nyaw\logs\nyaw.log`、Linux 環境では `$XDG_STATE_HOME/nyaw/logs/nyaw.log`）の 2 系統とする。起動時に前回のログを `nyaw-prev.log` に 1 世代のみ退避し、新規にファイルを作成する。
 - **ログレベルの制御**: 環境変数 `NYAW_LOG`（`trace` / `debug` / `info` / `warn` / `error`、既定値は `info`）で動的に制御する。初期化完了前のログは標準エラー出力へ `info` レベル以上で出力される。外部ライブラリ（GPUI など）のログも同ロガーへ転送し、パニック時もフックを通じて `error` として記録する。
-- **起動時の環境情報**: 版、配布形式（ソース実行か、どの配布物か）、OS、カーネル、ウィンドウマネージャ、CPU、GPU、グラフィックス API、ランタイム、デバイス、コントローラは [`diagnostics`](crates/subsystems/diagnostics/AGENT.md) が集めて 1 つの塊として出力する。版やランタイム選択だけを散らして記録しない。
+- **起動時の環境情報**: 版、配布形式（ソース実行か、どの配布物か）、OS、カーネル、ウィンドウマネージャ、CPU、GPU、グラフィックス API、ランタイム、デバイス、コントローラは [`diagnostics`](../../packages/libpanther/subsystems/diagnostics/AGENT.md) が集めて 1 つの塊として出力する。版やランタイム選択だけを散らして記録しない。
 
 ## ランタイムの設計思想
 
@@ -156,9 +174,9 @@ nyaw において、novr（ウィンドウ型エミュレーター）、SteamVR 
 
 nyaw は Windows と Linux で動作する。OS の差異は Subsystems 層で吸収し、UI 層以上のコードは OS によって処理を分岐させない。
 
-- **保存先・ランタイム検出・タイマーなど**: `crates/subsystems/os` が OS ごとのバックエンドを持つ（[`crates/subsystems/os/AGENT.md`](crates/subsystems/os/AGENT.md)）。
-- **パネルの描画**: Windows では GPUI 標準の非表示ウィンドウ（Direct3D）、Linux では表示サーバーに接続しないオフスクリーンのウィンドウ（wgpu）で描画する。差異は `crates/subsystems/rendering` が吸収する（[`crates/subsystems/rendering/AGENT.md`](crates/subsystems/rendering/AGENT.md)）。
-- **OS との連携機能**: 画面の配信と入力注入、および OS へのキー入力の送信は、Windows と Linux の両方で実装している（`desktop`。Linux は X11・wlroots・xdg-desktop-portal を使い分ける。詳細は [`crates/subsystems/desktop/AGENT.md`](crates/subsystems/desktop/AGENT.md)）。再生中のメディアの取得と操作（`media`。Windows は GSMTC、Linux は MPRIS）、OS 通知の取得（`notifications`。Linux は D-Bus の監視。押下と削除の対応範囲は通知サーバーによる。[`crates/subsystems/notifications/AGENT.md`](crates/subsystems/notifications/AGENT.md)）、アプリ ID からの名前とアイコンの解決（`desktop`）も、Windows と Linux の両方で実装している。アプリの一覧と起動、個別のウィンドウの配信（`desktop`）も両方で実装している。ただし Linux のウィンドウは、nyaw の中の Wayland コンポジタで起動したアプリのものに限る（デスクトップのアプリのウィンドウは扱わない）。
+- **保存先・ランタイム検出・タイマーなど**: `libpanther/subsystems/os` が OS ごとのバックエンドを持つ（[`../../packages/libpanther/subsystems/os/AGENT.md`](../../packages/libpanther/subsystems/os/AGENT.md)）。
+- **パネルの描画**: Windows では GPUI 標準の非表示ウィンドウ（Direct3D）、Linux では表示サーバーに接続しないオフスクリーンのウィンドウ（wgpu）で描画する。差異は `libpanther/subsystems/rendering` が吸収する（[`../../packages/libpanther/subsystems/rendering/AGENT.md`](../../packages/libpanther/subsystems/rendering/AGENT.md)）。
+- **OS との連携機能**: 画面の配信と入力注入、および OS へのキー入力の送信は、Windows と Linux の両方で実装している（`desktop`。Linux は X11・wlroots・xdg-desktop-portal を使い分ける。詳細は [`../../packages/libpanther/subsystems/desktop/AGENT.md`](../../packages/libpanther/subsystems/desktop/AGENT.md)）。再生中のメディアの取得と操作（`media`。Windows は GSMTC、Linux は MPRIS）、OS 通知の取得（`notifications`。Linux は D-Bus の監視。押下と削除の対応範囲は通知サーバーによる。[`../../packages/libpanther/subsystems/notifications/AGENT.md`](../../packages/libpanther/subsystems/notifications/AGENT.md)）、アプリ ID からの名前とアイコンの解決（`desktop`）も、Windows と Linux の両方で実装している。アプリの一覧と起動、個別のウィンドウの配信（`desktop`）も両方で実装している。ただし Linux のウィンドウは、nyaw の中の Wayland コンポジタで起動したアプリのものに限る（デスクトップのアプリのウィンドウは扱わない）。
 
 ## フレームサイクルの処理手順
 
@@ -191,7 +209,7 @@ panels::run_shell
 
 ## 画面の分離と制御
 
-パネルの基盤（`crates/panels`）と、nyaw の画面で共有する部品（`crates/ui`）は、特定の画面の個別仕様を知らない。基盤は nyaw の見た目、素材、画面も参照せず、`ui` が実装する `Shell` を通して呼び出す。各画面は独立したクレート（`crates/screens/dashboard`、`crates/screens/wrist` など）として実装され、実行時に `PanelSpec` の集合として渡される。
+パネルの基盤（`libpanther/panels`）と、nyaw の画面で共有する部品（`crates/ui`）は、特定の画面の個別仕様を知らない。基盤は nyaw の見た目、素材、画面も参照せず、`ui` が実装する `Shell` を通して呼び出す。各画面は独立したクレート（`crates/screens/dashboard`、`crates/screens/wrist` など）として実装され、実行時に `PanelSpec` の集合として渡される。
 
 <!-- coderabbit-ai-generated:v1 -->
 
@@ -235,8 +253,8 @@ panels::run_shell
 
 - **語彙定義**: 入力およびプロファイルに関する識別子は OpenXR の仕様に準拠する（例: プロファイル名 `"valve/index_controller"`、入力名 `"trigger/value"`）。OpenVR バックエンド側でこれらの語彙への相互変換を行う。
 - **3 次元座標系**: トラッキング空間はメートル単位の右手系（前方 -Z、上 +Y、右 +X）とする。パネル表面はローカル座標系で +Z 方向を正面とし、パネル内の 2 次元ピクセル座標は左上を原点とする。
-- **ハードウェア対応の追加**: 新しい VR コントローラへの対応は `crates/subsystems/input` の `PROFILES` 定義に追加することで行う。上位層で機種名を直接判定してはならない。
-- **ランタイムの追加**: 新規ランタイムの対応は `crates/subsystems/vr` 内に `VrBackend` の実装を追加し、`connect` 関数へ登録する。
+- **ハードウェア対応の追加**: 新しい VR コントローラへの対応は `libpanther/subsystems/input` の `PROFILES` 定義に追加することで行う。上位層で機種名を直接判定してはならない。
+- **ランタイムの追加**: 新規ランタイムの対応は `libpanther/subsystems/vr` 内に `VrBackend` の実装を追加し、`connect` 関数へ登録する。
 
 ### バージョン管理とリリース手順
 
@@ -257,8 +275,8 @@ panels::run_shell
 - **同梱するライブラリ**: Steam Audio（`libphonon.so`）だけを実行ファイルの隣に置く。Vulkan のローダーとドライバ、EGL、ALSA、PipeWire は、実行する環境の設定やプラグインと組み合わせて動作するため同梱しない。他の共有ライブラリも実行する環境のものを使い、パッケージは依存関係として宣言する。依存関係には、リンクの一覧に現れない、実行時に読み込むライブラリ（Vulkan のローダー、EGL、エミュレーターのウィンドウが使う X11 と Wayland のライブラリ）も含める。
 - **配置**: パッケージは `/usr/lib/nyaw/` に実行ファイル、Steam Audio、更新情報を置き、`/usr/bin/nyaw` をシンボリックリンクにする。
 - **AppImage**: AppRun は実行ファイルへのシンボリックリンクとする。`LD_LIBRARY_PATH` などを設定すると、nyaw が起動する子プロセスにも引き継がれる。ランタイムは静的リンクの type2-runtime であり、実行する環境に libfuse2 は不要だが、マウントには FUSE が必要である。
-- **起動用のパス**: AppImage の実行ファイルはマウント先にあるため、アプリのパスを外部に登録する処理は `os::launch_path` を使う（[`crates/subsystems/os/AGENT.md`](crates/subsystems/os/AGENT.md)）。
-- **更新情報**: AppImage は、ランタイムの `.upd_info` セクションに AppImage の仕様の更新情報（`gh-releases-zsync`）を書き込み、差分更新の索引（`.zsync`）をリリースに添付する。他の形式は、同じ書式の `update-info` ファイルを実行ファイルの隣に置く。対象のリリースの範囲は、正式版では `latest`、プレリリース版では `latest-all` とする。更新の仕組みは [`crates/subsystems/update/AGENT.md`](crates/subsystems/update/AGENT.md) を参照する。
+- **起動用のパス**: AppImage の実行ファイルはマウント先にあるため、アプリのパスを外部に登録する処理は `os::launch_path` を使う（[`../../packages/libpanther/subsystems/os/AGENT.md`](../../packages/libpanther/subsystems/os/AGENT.md)）。
+- **更新情報**: AppImage は、ランタイムの `.upd_info` セクションに AppImage の仕様の更新情報（`gh-releases-zsync`）を書き込み、差分更新の索引（`.zsync`）をリリースに添付する。他の形式は、同じ書式の `update-info` ファイルを実行ファイルの隣に置く。対象のリリースの範囲は、正式版では `latest`、プレリリース版では `latest-all` とする。更新の仕組みは [`../../packages/libpanther/subsystems/update/AGENT.md`](../../packages/libpanther/subsystems/update/AGENT.md) を参照する。
 - **ファイル名**: アセット名はアプリの更新が配布形式の判別に使う。名前を変える場合は、`update` クレートの `Package` も合わせて変える。
 - **外部の道具**: type2-runtime と nfpm は、版と SHA-256 を `installer/linux.sh` で固定する。
 - **確認**: 配布物の構成、依存、音声、更新の処理を変更する PR では `linux.yml` が実行される。`installer/smoke.sh` が各形式を Ubuntu、Debian、Fedora、Arch Linux に導入し、VR ランタイムがない場合の終了、仮想ディスプレイ上でのエミュレーターの動作（panic とエラーのログがないこと、GPU での合成の開始）、Steam Audio の読み込みを確認する。パッケージは、更新で使うインストールのスクリプトで導入する。
@@ -274,8 +292,8 @@ panels::run_shell
 
 テストスイートは単体テスト、UI 検証、E2E シナリオテストに分類される。なお、重い E2E テストはローカル環境で実行し、CI ジョブには含めない。
 
-- **ワークスペース全体のテスト実行**: `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。`cargo clippy` と `cargo test` は Windows と Linux の両方で実行する。OS ごとの実装はその OS でしかコンパイルされないためである。
-- **vendor のテスト**: `vendor/` はワークスペースに含まれないため、CI の `test` ジョブが `.github/scripts/vendor-tests.sh <クレート名>` で個別に実行する。対象は、両方の OS では `vendor/gpui`、Linux では `vendor/gpui_wgpu`、Windows では `vendor/gpui_windows` であり、いずれも直列（`--test-threads=1`）で実行する。`vendor/gpui` のテストが読み込む上流の素材は複製せず、スクリプトが cargo の取得先から一時的に配置する。Zed を更新する際は、`vendor/gpui` の開発用の依存の版も合わせる。
+- **ワークスペース全体のテスト実行**: `apps/nyaw/` と `packages/libpanther/` のそれぞれで `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。`cargo clippy` と `cargo test` は Windows と Linux の両方で実行する。OS ごとの実装はその OS でしかコンパイルされないためである。
+- **vendor のテスト**: 改変版の GPUI のテストは、[`packages/libpanther/README.md`](../../packages/libpanther/README.md) の「vendor のテスト」を参照する。
 - **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Linux の `monado` の `fake_libmonado`（C コンパイラが必要で、背景スレッドの検証は Linux のみ）と `audio` の `fake_phonon`、Linux の `vr` の `gpu` の取り込みと転送（DMA-BUF の取り込みは lavapipe に拡張が無くスキップされる）と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`NYAW_X11_SERVER=xvfb`）、`desktop` のドラッグ＆ドロップのテスト（Linux は `tests/linux_drag.sh` を Xvfb と画面の無い sway で、Windows は `tests/windows_drag.rs`）、`ui/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
   - 実際の VR ランタイムを起動する: `scenarios/tests/runtimes.rs`、`kernel/overlay/tests/animation_runtime.rs`
   - 実際の描画先（GPU）を使う: `ui/tests/gpu` のうち CI で実行しないケース（`site`（描画の倍率を変えられるのは Windows だけで、Linux ではスキップする）、`stress`、`anim_cost`、両手で指したときの仮想キーボードの描画を測る `keyboard_hands`、設定画面のホバーの描画を測る `settings_hover`、Windows でしか動かない `guide` と `novr_keys`）

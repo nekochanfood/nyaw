@@ -4,7 +4,7 @@
 
 ## 責務
 
-nyaw の画面を [`testkit`](../testkit/AGENT.md) のキットで操作する E2E シナリオテストと、nyaw として実ランタイムを導入するコマンドを持つ。開発専用であり、本番バイナリには含まれない。nyaw の画面と設定を参照するため、ライセンスは MPL-2.0 とする。
+nyaw の画面を [`testkit`](../../../../../packages/libpanther/testkit/AGENT.md) のキットで操作する E2E シナリオテストと、nyaw として実ランタイムを導入するコマンドを持つ。開発専用であり、本番バイナリには含まれない。nyaw の画面と設定を参照するため、ライセンスは MPL-2.0 とする。
 
 ## 主な公開 API
 
@@ -26,4 +26,4 @@ scenarios::desktop(cx, vr, build);  // nyaw の動作を差し込んだ DesktopK
 
 - **実行コマンド**: `cargo test -p scenarios --test runtimes -- --ignored [monado|steamvr]`
 - **画面の配信の検証 (`NYAW_E2E_DESKTOP`)**: `1` を指定すると、ランタイムが取り込める形式でこのセッションの画面を配信し（Wayland では portal 経由の DMA-BUF）、フレームをランタイムへ送って読み戻す。XWayland の帯を塗り替え続けて画面を動かし、1 フレームの送信時間を出力する。`rgba` を指定すると、比較のため RGBA で送る。SteamVR は Wayland なしで起動するため、この検証の間だけ `WAYLAND_DISPLAY` を戻す。
-- **環境構築ツール (`cargo runtimes`)**: テストに必要なランタイムの取得・インストールを行うヘルパーコマンド（保存先はアプリのデータ保存先の `runtimes`。nyaw の識別情報を指定するため、Windows では `%LOCALAPPDATA%\nyaw\runtimes`。本体は [`testkit::cli`](../testkit/AGENT.md)）。
+- **環境構築ツール (`cargo runtimes`)**: テストに必要なランタイムの取得・インストールを行うヘルパーコマンド（保存先はアプリのデータ保存先の `runtimes`。nyaw の識別情報を指定するため、Windows では `%LOCALAPPDATA%\nyaw\runtimes`。本体は [`testkit::cli`](../../../../../packages/libpanther/testkit/AGENT.md)）。

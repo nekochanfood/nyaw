@@ -1,0 +1,8 @@
+# apps/nyaw と packages/libpanther に共通の設定。cargo はカレントディレクトリから上へ順に設定を探して合わせる。
+[env]
+# openvr_bindings が同梱する OpenVR の CMakeLists.txt は cmake_minimum_required が古いため、CMake 4 で構成に失敗する
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"
+
+# MSVC の link.exe より高速。テストバイナリが多いため、リンク時間がビルド全体の大きな割合を占める
+[target.x86_64-pc-windows-msvc]
+linker = "rust-lld.exe"

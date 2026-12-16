@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# ワークスペースに含まれない apps/nyaw/vendor/ のクレートのテストを実行する。
+# ワークスペースに含まれない packages/libpanther/vendor/ のクレートのテストを実行する。
 # 引数: <クレート名（gpui / gpui_windows / gpui_wgpu）> [cargo test に追加する引数...]
 set -euo pipefail
 crate=$1
 shift
-app=$(cd "$(dirname "$0")/../../apps/nyaw" && pwd)
-cd "$app/vendor/$crate"
-# 依存の版をアプリに揃えるため、ワークスペースの Cargo.lock を起点にする
+root=$(cd "$(dirname "$0")/../../packages/libpanther" && pwd)
+cd "$root/vendor/$crate"
+# 依存の版を揃えるため、ワークスペースの Cargo.lock を起点にする
 patch='patch."https://github.com/zed-industries/zed".gpui.path="../gpui"'
 options=(--features test-support)
 if [ "$crate" = gpui ]; then
@@ -15,12 +15,12 @@ if [ "$crate" = gpui ]; then
 else
   options+=(--config "$patch")
 fi
-export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$app/target/vendor-tests}
+export CARGO_TARGET_DIR=${CARGO_TARGET_DIR:-$root/target/vendor-tests}
 placed=()
 cleanup() {
-  rm -f "$app/vendor/$crate/Cargo.lock" ${placed[@]+"${placed[@]}"}
-  rmdir "$app/vendor/gpui/examples/image" "$app/vendor/gpui/examples" \
-    "$app/assets/fonts/ibm-plex-sans" "$app/assets/fonts/lilex" "$app/assets/fonts" "$app/assets" 2> /dev/null || true
+  rm -f "$root/vendor/$crate/Cargo.lock" ${placed[@]+"${placed[@]}"}
+  rmdir "$root/vendor/gpui/examples/image" "$root/vendor/gpui/examples" \
+    "$root/assets/fonts/ibm-plex-sans" "$root/assets/fonts/lilex" "$root/assets/fonts" "$root/assets" 2> /dev/null || true
 }
 trap cleanup EXIT
 cp ../../Cargo.lock .
@@ -43,9 +43,9 @@ if [ "$crate" = gpui ]; then
     placed+=("$2")
   }
   place crates/gpui/examples/image/exif-orientation-rotate-180.jpg \
-    "$app/vendor/gpui/examples/image/exif-orientation-rotate-180.jpg"
+    "$root/vendor/gpui/examples/image/exif-orientation-rotate-180.jpg"
   for font in ibm-plex-sans/IBMPlexSans-Regular.ttf lilex/Lilex-Regular.ttf; do
-    place "assets/fonts/$font" "$app/assets/fonts/$font"
+    place "assets/fonts/$font" "$root/assets/fonts/$font"
   done
 fi
 

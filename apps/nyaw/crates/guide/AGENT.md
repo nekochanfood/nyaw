@@ -24,7 +24,7 @@ face(model, hand); framing(model, hand, w, h); double_tap(t); entrance(t); // �
 Model, Controller, Control;             // 入力層（input）の再エクスポート
 ```
 
-機種の判定（ランタイムが報告したレンダーモデル名 → 割り当て → Quest Touch Plus の順）と、操作ごとの部品（`Controller::parts`）は入力層が持つ（[`input`](../subsystems/input/AGENT.md)）。この crate は機種名を判定しない。
+機種の判定（ランタイムが報告したレンダーモデル名 → 割り当て → Quest Touch Plus の順）と、操作ごとの部品（`Controller::parts`）は入力層が持つ（[`input`](../../../../packages/libpanther/subsystems/input/AGENT.md)）。この crate は機種名を判定しない。
 
 ## 画像と表
 

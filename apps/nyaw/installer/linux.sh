@@ -5,7 +5,7 @@
 # zsyncmake（zsync）、readelf。同梱の方針と更新情報は AGENT.md の「Linux の配布」。
 # 出力は target/installer/ の次のファイル:
 #   nyaw-<バージョン>-x86_64.AppImage、同 .AppImage.zsync、同 .tar.gz、同 .rpm、同 .pkg.tar.zst、nyaw-<バージョン>-amd64.deb
-# ファイル名は、アプリの更新が配布形式の判別に使う（crates/subsystems/update の Package）
+# ファイル名は、アプリの更新が配布形式の判別に使う（libpanther/subsystems/update の Package）
 set -euo pipefail
 umask 022
 
@@ -73,7 +73,8 @@ install -Dm755 "$target/release/nyaw" "$files/nyaw"
 # Steam Audio は audio の build.rs が実行ファイルの隣に配置し、実行時も隣から読み込む。ない場合はここで失敗する
 install -m644 -t "$files" \
   "$target/release/libphonon.so" "$target/release/steamaudio-THIRDPARTY.md" \
-  "$root"/LICENSE-{MPL,BRAND,MIT,APACHE} "$installer/nyaw.desktop" "$installer/nyaw-plugin.xml"
+  "$root/LICENSE-BRAND" "$root"/packages/libpanther/LICENSE-{MIT,APACHE} "$installer/nyaw.desktop" "$installer/nyaw-plugin.xml"
+install -m644 "$app/LICENSE" "$files/LICENSE-MPL"
 # アイコンは Logo_Mini_Light.svg の clipPath を、切り抜き済みのパスに置き換えたもの。KDE などのアイコンを描く
 # Qt SVG は clipPath に対応しないので、元のロゴのままでは背景の丸がロゴの外へはみ出す
 # ponytail: 一度だけ手で変換した。ロゴを変えたら作り直す。頻繁に変わるなら、パッケージングの時に生成する
@@ -88,7 +89,7 @@ channel=latest
 if [[ $version == *-* ]]; then
   channel=latest-all
 fi
-# package_info <アセット名のパターン>: AppImage 以外の形式に同梱する更新情報（crates/subsystems/update の UpdateInfo）
+# package_info <アセット名のパターン>: AppImage 以外の形式に同梱する更新情報（libpanther/subsystems/update の UpdateInfo）
 package_info() {
   echo "gh-releases|${repository%/*}|${repository#*/}|$channel|$1"
 }

@@ -21,7 +21,7 @@ reviews:
     - "!**/Cargo.lock"
     - "!pnpm-lock.yaml"
     - "!**/routeTree.gen.ts"
-    - "!apps/nyaw/vendor/**"
+    - "!packages/libpanther/vendor/**"
     - "!apps/nyaw/.pnpm/**"
   auto_review:
     enabled: true
