@@ -694,6 +694,25 @@ fn run(
             }
             _ => None,
         };
+        // 学習の消去や設定の変更で入力を終える前に、エンジンが後から返した結果を受け取る（`End` と同じ）。そこで確定した
+        // 文字列は、変換中の文字列より先に届ける。
+        let mut late = String::new();
+        if ends
+            && session.is_some()
+            && let Some(b) = backend.as_mut()
+        {
+            match b.poll() {
+                Ok(Some(polled)) => {
+                    late = polled.commit;
+                    shown = polled.state;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    logger::warn!("the input method engine stopped", error = e);
+                    failed |= discard(&mut backend, &mut kept);
+                }
+            }
+        }
         let outcome = match (&mut backend, command) {
             (Some(b), None) => match b.poll().transpose() {
                 None => continue,
@@ -865,6 +884,10 @@ fn run(
                 }
             }
             None => Outcome::default(),
+        };
+        let outcome = Outcome {
+            commit: late + &outcome.commit,
+            ..outcome
         };
         shown = outcome.state.clone();
         if let Some(session) = session {

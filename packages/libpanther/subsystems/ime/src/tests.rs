@@ -196,6 +196,61 @@ fn late_changes_arrive_without_a_command() {
     assert!(ime.events.recv_timeout(Duration::from_millis(200)).is_err());
 }
 
+/// 学習の消去や設定の変更で入力を終えるときも、エンジンが後から確定した字を届ける。
+#[test]
+fn late_commits_arrive_before_forgetting_or_editing() {
+    /// 打った字を、後から確定するエンジン。
+    struct Commits(Fake);
+    impl Backend for Commits {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            self.0.engines()
+        }
+        fn begin(&mut self, engine: &str) -> Result<()> {
+            self.0.begin(engine)
+        }
+        fn key(&mut self, key: Key) -> Result<Outcome> {
+            self.0.key(key)
+        }
+        fn select(&mut self, index: usize) -> Result<Outcome> {
+            self.0.select(index)
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            self.0.more()
+        }
+        fn poll(&mut self) -> Result<Option<Outcome>> {
+            let changed = self.0.0 == "a";
+            self.0.0.clear();
+            Ok(changed.then(|| self.0.outcome("あ", true)))
+        }
+        fn end(&mut self) -> Result<()> {
+            self.0.end()
+        }
+    }
+    for last in [
+        Command::Forget,
+        Command::Edit {
+            engine: "fake".into(),
+            edit: Edit::Forget,
+        },
+    ] {
+        let ime = Ime::spawn(
+            || Ok(Box::new(Commits(Fake(String::new())))),
+            |_, _, _| Ok(()),
+        );
+        for command in [begin(1), key(0x61, 1), last] {
+            ime.send(command);
+        }
+        // 後から変えた結果を、待つ間に受け取っていても、終える前に受け取っても、確定した字は 1 度だけ届く。
+        let mut commit = String::new();
+        while let Ok(event) = ime.events.recv_timeout(Duration::from_millis(500)) {
+            if let Event::Update(u) = event {
+                commit += &u.commit;
+            }
+        }
+        assert_eq!(commit, "あ");
+    }
+}
+
 /// 一覧を調べている間にエンジンが落ちても、変換中の字は確定する。
 #[test]
 fn a_crash_while_listing_keeps_the_typed_text() {
