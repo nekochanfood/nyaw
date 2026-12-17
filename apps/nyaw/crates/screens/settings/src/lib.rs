@@ -568,6 +568,7 @@ impl Settings {
 
     /// 本体（[`Part`]）の中身。
     fn body(&mut self, _: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
+        engine::settle_added(self, cx);
         let theme = Theme::current(cx);
         // ナビゲーションスタック: 最下層がカテゴリ本体（`None`）、その上に詳細画面を積むと右からスライドインする。
         let this = cx.entity();

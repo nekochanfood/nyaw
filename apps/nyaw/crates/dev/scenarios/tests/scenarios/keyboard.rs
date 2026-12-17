@@ -486,16 +486,14 @@ fn settings_clears_the_learned_words_after_a_confirmation(cx: &mut gpui::TestApp
 }
 
 /// 変換エンジンの設定の画面で、好みを変え、単語を登録して削除し、学習した内容を消せる。
-#[gpui::test]
-fn settings_of_an_engine_change_options_words_and_learning(cx: &mut gpui::TestAppContext) {
+fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(kit: &mut K) {
     use kernel::subsystems::ime::{
         Choice, Command, Dictionary, Edit, Engine, Event, Ime, Learning, OFF, ON, Reading, Word,
     };
     use settings::Page;
     keyboard::shared().as_ref().unwrap();
-    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
     let (ime, commands, events) = Ime::fixed();
-    kit.kernel.set_ime(ime);
+    kit.set_ime(ime);
     kit.app(|cx| {
         preferences::edit_keyboards(cx, |k| {
             let converted = LanguageKeyboard {
@@ -548,14 +546,12 @@ fn settings_of_an_engine_change_options_words_and_learning(cx: &mut gpui::TestAp
         learning: Learning::Own,
         failed: false,
     };
-    let mut answer =
-        |kit: &mut testkit::VrKit<'_, Settings>,
-         change: &dyn Fn(&mut kernel::subsystems::ime::Settings)| {
-            change(&mut now);
-            events.send(Event::Settings(now.clone())).unwrap();
-            kit.step().settle();
-        };
-    let edited = |kit: &mut testkit::VrKit<'_, Settings>| {
+    let mut answer = |kit: &mut K, change: &dyn Fn(&mut kernel::subsystems::ime::Settings)| {
+        change(&mut now);
+        events.send(Event::Settings(now.clone())).unwrap();
+        kit.step().settle();
+    };
+    let edited = |kit: &mut K| {
         kit.step();
         let edits = commands.try_iter().filter_map(|c| match c {
             Command::Edit { engine, edit } => Some((engine, edit)),
@@ -569,31 +565,34 @@ fn settings_of_an_engine_change_options_words_and_learning(cx: &mut gpui::TestAp
         id: id.into(),
         value: value.into(),
     };
-    answer(&mut kit, &|_| {});
+    answer(&mut *kit, &|_| {});
     kit.click("engine-option-full_shape");
-    assert_eq!(edited(&mut kit), [set("full_shape", ON)]);
-    answer(&mut kit, &|s| s.options[0].value = ON.into());
+    assert_eq!(edited(&mut *kit), [set("full_shape", ON)]);
+    answer(&mut *kit, &|s| s.options[0].value = ON.into());
     kit.click("engine-option-full_shape");
-    assert_eq!(edited(&mut kit), [set("full_shape", OFF)]);
+    assert_eq!(edited(&mut *kit), [set("full_shape", OFF)]);
     kit.click("engine-option-Order").settle();
     kit.click("engine-option-Order-1").settle();
-    assert_eq!(edited(&mut kit), [set("Order", "b")]);
+    assert_eq!(edited(&mut *kit), [set("Order", "b")]);
 
     // 単語と読みを打ち、種類を選んで登録する。揃うまでは登録できない。
     kit.click("engine-words").settle();
     let pages = [Page::Keyboards, Page::Engine, Page::EngineWords];
     assert_eq!(kit.read(|s| s.pages.clone()), pages);
     kit.click("engine-word-add");
-    assert_eq!(edited(&mut kit), []);
+    assert_eq!(edited(&mut *kit), []);
     kit.click("engine-word-text").step().step();
-    kit.panel(1).step().click("key-AC01");
+    kit.select_panel(1).step().click("key-AC01");
     // 別の欄を押すと、キーボードは新しいパネルで開き直す。
-    kit.panel(0).click("engine-word-reading").step().step();
+    kit.select_panel(0)
+        .click("engine-word-reading")
+        .step()
+        .step();
     let keyboard = kit.find("key-AB03").unwrap();
     for key in ["key-AB03", "key-AB05"] {
-        kit.panel(keyboard).step().click(key);
+        kit.select_panel(keyboard).step().click(key);
     }
-    kit.panel(0).settle();
+    kit.select_panel(0).settle();
     kit.click("engine-word-kind").settle();
     kit.click("engine-word-kind-1").settle();
     kit.click("engine-word-add");
@@ -602,29 +601,29 @@ fn settings_of_an_engine_change_options_words_and_learning(cx: &mut gpui::TestAp
         reading: "cb".into(),
         kind: "place".into(),
     };
-    assert_eq!(edited(&mut kit), [Edit::Add(word.clone())]);
+    assert_eq!(edited(&mut *kit), [Edit::Add(word.clone())]);
     assert!(kit.try_bounds("engine-word-0").is_none());
     let added = word.clone();
-    answer(&mut kit, &|s| {
+    answer(&mut *kit, &|s| {
         s.dictionary.as_mut().unwrap().words = vec![added.clone()];
     });
     kit.click("engine-word-remove-0");
-    assert_eq!(edited(&mut kit), [Edit::Remove(word)]);
+    assert_eq!(edited(&mut *kit), [Edit::Remove(word)]);
     // 保存できなければ知らせる。
     assert!(kit.try_bounds("engine-failed").is_none());
-    answer(&mut kit, &|s| s.failed = true);
+    answer(&mut *kit, &|s| s.failed = true);
     assert!(kit.try_bounds("engine-failed").is_some());
     kit.click("settings-back").settle();
 
     // 学習した内容は、確かめてから消す。
     kit.click("engine-forget").step();
-    assert_eq!(edited(&mut kit), []);
+    assert_eq!(edited(&mut *kit), []);
     let confirm = kit.find("confirm-ok").unwrap();
-    kit.panel(confirm).click("confirm-ok").step();
-    assert_eq!(edited(&mut kit), [Edit::Forget]);
+    kit.select_panel(confirm).click("confirm-ok").step();
+    assert_eq!(edited(&mut *kit), [Edit::Forget]);
     // デスクトップと共有するエンジンでは、消す操作の代わりに説明を出す。
-    kit.panel(0).settle();
-    answer(&mut kit, &|s| {
+    kit.select_panel(0).settle();
+    answer(&mut *kit, &|s| {
         s.learning = Learning::Shared;
         s.dictionary = None;
     });
@@ -632,3 +631,8 @@ fn settings_of_an_engine_change_options_words_and_learning(cx: &mut gpui::TestAp
     assert!(kit.try_bounds("engine-words").is_none());
     assert!(kit.try_bounds("engine-shared").is_some());
 }
+on_every_runtime!(
+    settings_of_an_engine_change_options_words_and_learning,
+    |_, _| Settings::new(0),
+    ui::install
+);

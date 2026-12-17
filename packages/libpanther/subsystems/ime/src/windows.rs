@@ -107,20 +107,20 @@ pub(crate) fn dictionary(engine: &str) -> Option<(&'static str, Dictionary)> {
 }
 
 pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
-    match learned(dir, Some(engine)).is_empty() {
-        true => Learning::Unknown,
-        false => Learning::Own,
+    match learned(dir, Some(engine)).is_ok_and(|learned| !learned.is_empty()) {
+        true => Learning::Own,
+        false => Learning::Unknown,
     }
 }
 
 /// `engine`（`None` ならすべてのエンジン）が学習した内容の置き場。`dir` は設定の保存先。
-pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Vec<PathBuf> {
+pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Result<Vec<PathBuf>> {
     let learned = match engine {
         None => &[mozc::ENGINE, panther::PROFILE][..],
         Some(mozc::ENGINE) => &[mozc::ENGINE],
         Some(engine) => panther::engine(engine).map_or(&[][..], |e| e.learned),
     };
-    learned.iter().map(|path| dir.join(path)).collect()
+    Ok(learned.iter().map(|path| dir.join(path)).collect())
 }
 
 /// 同梱のエンジン。実行ファイルごとに 1 つのプロセスを使う。

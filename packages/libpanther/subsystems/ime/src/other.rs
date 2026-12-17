@@ -19,6 +19,6 @@ pub(crate) fn learning(_: &Path, _: &str) -> Learning {
     Learning::Unknown
 }
 
-pub(crate) fn learned(_: &Path, _: Option<&str>) -> Vec<PathBuf> {
-    Vec::new()
+pub(crate) fn learned(_: &Path, _: Option<&str>) -> Result<Vec<PathBuf>> {
+    Ok(Vec::new())
 }

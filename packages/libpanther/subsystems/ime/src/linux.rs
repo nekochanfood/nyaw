@@ -27,7 +27,7 @@ use zbus::{
 
 use super::{
     Backend, Choice, Dictionary, Engine, Interrupted, Key, Learning, OFF, ON, Outcome, Reading,
-    Result, Segment, Settings, State, Store, keysym,
+    Result, Segment, Settings, State, Store, Word, keysym,
 };
 
 const SERVICE: &str = "org.fcitx.Fcitx5";
@@ -339,7 +339,7 @@ pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
     if SHARED.contains(&engine) {
         Learning::Shared
     } else if ["kkc", "pinyin", "rime", "shuangpin", "skk"].contains(&engine)
-        || learned(dir, Some(engine)).iter().any(|path| path.exists())
+        || learned(dir, Some(engine)).is_ok_and(|learned| learned.iter().any(|p| p.exists()))
     {
         Learning::Own
     } else {
@@ -348,18 +348,27 @@ pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
 }
 
 /// `engine`（`None` ならすべてのエンジン）が学習した内容の置き場。`dir` は設定の保存先。
-pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Vec<PathBuf> {
+/// 置き場を調べられなければ `Err`（消し残しを、消せたことにしない）。
+pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Result<Vec<PathBuf>> {
     let data = dir.join(DATA);
-    match engine {
+    Ok(match engine {
         None => vec![data],
         Some("shuangpin") => vec![data.join("pinyin")],
         // 入力方式ごとの辞書（`build`）は、作り直すのに時間がかかるので残す。
         Some("rime") => {
-            let files = std::fs::read_dir(data.join("rime"));
-            let paths = files.into_iter().flatten().flatten().map(|e| e.path());
+            let files = match std::fs::read_dir(data.join("rime")) {
+                Ok(files) => files,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+                Err(e) => return Err(e.into()),
+            };
+            let mut paths = Vec::new();
+            for file in files {
+                let path = file?.path();
+                if path.extension().is_some_and(|e| e == "userdb") || path.ends_with("sync") {
+                    paths.push(path);
+                }
+            }
             paths
-                .filter(|p| p.extension().is_some_and(|e| e == "userdb") || p.ends_with("sync"))
-                .collect()
         }
         // 表形式のエンジン（五筆など）は、`table` にエンジンごとのファイルを置く。
         Some(engine) => vec![
@@ -367,7 +376,7 @@ pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Vec<PathBuf> {
             data.join(format!("table/{engine}.history")),
             data.join(format!("table/{engine}.user.dict")),
         ],
-    }
+    })
 }
 
 /// 設定の項目: ID、型、名前、既定値、補足（選べる値など）。
@@ -447,6 +456,23 @@ pub(crate) struct Fcitx {
     _daemon: Process,
 }
 
+/// fcitx5 の拼音の辞書（`customphrase`）の 1 行。書けない単語は `None`。
+fn custom_phrase(word: &Word) -> Option<String> {
+    // fcitx5 は引用符を外した後、`#` で始まる字を動的な句として読み、`#` を外して `$` の変数を展開する。そのため、`#` で
+    // 始まる単語は `#` をもう 1 つ付けて、外された後に元の字が残るようにする。`$` も含むときは変数として読まれるので、書かない。
+    let text = match word.text.starts_with('#') {
+        true if word.text.contains('$') => {
+            logger::warn!("a word starting with # and containing $ cannot be written for fcitx5");
+            return None;
+        }
+        true => format!("#{}", word.text),
+        false => word.text.clone(),
+    };
+    // 先頭の字で特別な意味になることがあるので、いつも引用符で囲む。
+    let text = text.replace('\\', "\\\\").replace('"', "\\\"");
+    Some(format!("{},1=\"{text}\"\n", word.reading))
+}
+
 impl Fcitx {
     /// 設定と辞書を `dir` に置く fcitx5 を起動する。`stop` が立つと、起動や応答を待っている途中でも fcitx5 を終了させ、
     /// 待っている呼び出しを `Err` で戻す。
@@ -455,11 +481,7 @@ impl Fcitx {
         os::write_file(&config.join("config"), CONFIG)?;
         let phrases = Store::load_or_default(dir);
         let phrases = phrases.words("pinyin").iter();
-        // 先頭の字で特別な意味になることがあるので、いつも引用符で囲む。
-        let phrases = phrases.map(|w| {
-            let text = w.text.replace('\\', "\\\\").replace('"', "\\\"");
-            format!("{},1=\"{text}\"\n", w.reading)
-        });
+        let phrases = phrases.filter_map(custom_phrase);
         os::replace_private_file(
             &dir.join(DATA).join("pinyin/customphrase"),
             phrases.collect::<String>(),

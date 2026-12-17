@@ -29,6 +29,8 @@ pub trait Driver<V> {
     fn select_panel(&mut self, panel: PanelId) -> &mut Self; // 以降の操作と読み取りの対象のパネル（アプリが開いたキーボードなど）
     fn try_bounds(&mut self, selector: &str) -> Option<Bounds<Pixels>>; // 描かれていなければ None
     fn set_ime(&mut self, ime: Ime); // 文字の変換の差し替え（`Kernel::set_ime`。実エンジンなど）
+    fn find(&mut self, selector: &'static str) -> Option<PanelId>; // 要素を表示している、開いたパネル
+    fn settle(&mut self) -> &mut Self; // `SETTLE_FRAMES` フレーム進める（既定の実装。VrKit の固有の `settle` とは別）
 }
 ```
 

@@ -12,8 +12,8 @@ use gpui::{
     App, Context, Div, FocusHandle, SharedString, UniformListScrollHandle, Window, div, prelude::*,
     px, rgba,
 };
-use kernel::subsystems::ime::{Choice, Dictionary, Edit, Engine, Learning, OFF, ON, Reading};
-use ui::keyboard::{edit_engine, engine_settings};
+use kernel::subsystems::ime::{Choice, Dictionary, Edit, Engine, Learning, OFF, ON, Reading, Word};
+use ui::keyboard::{composing, edit_engine, engine_settings, engine_settings_settled};
 
 use crate::{Page, Settings, confirm::Confirm, keyboards};
 
@@ -28,7 +28,16 @@ pub struct Opened {
     reading: Field,
     /// 単語の種類（[`Dictionary::kinds`] の位置）。
     kind: usize,
+    /// 登録を頼んで、結果を待っている単語。
+    adding: Option<Adding>,
     scroll: UniformListScrollHandle,
+}
+
+/// 登録を頼んだ単語と、そのときの欄の文字列。
+struct Adding {
+    word: Word,
+    text: String,
+    reading: String,
 }
 
 #[derive(Default)]
@@ -48,6 +57,27 @@ impl Settings {
         self.push(Page::Engine);
         cx.notify();
     }
+}
+
+/// 登録を頼んだ単語の結果が届いていれば、登録できたときだけ欄を空にする。登録できなかったときは、打ち直さずに
+/// 登録し直せるように残す。待つ間に欄を打ち直していれば、新しく打った方は消さない。
+pub(crate) fn settle_added(s: &mut Settings, cx: &App) {
+    let Some(adding) = &s.engine.adding else {
+        return;
+    };
+    if !engine_settings_settled(cx) {
+        return;
+    }
+    let added = engine_settings(&s.engine.id, cx).is_some_and(|settings| {
+        let words = settings.dictionary.as_ref().map(|d| &d.words);
+        !settings.failed && words.is_some_and(|words| words.contains(&adding.word))
+    });
+    let unchanged = s.engine.text.value == adding.text && s.engine.reading.value == adding.reading;
+    if added && unchanged {
+        s.engine.text.value.clear();
+        s.engine.reading.value.clear();
+    }
+    s.engine.adding = None;
 }
 
 /// エンジンの `kind`（項目、値、単語の種類）の翻訳。翻訳が無いもの（Linux で利用者が入れたエンジンなど）は `name` のまま出す。
@@ -357,14 +387,19 @@ fn form(
         i18n::t(cx, "settings.engine.add_word"),
         Variant::Primary,
     );
+    // 変換中の文字列は、確定して欄に入るまで単語に含まれない。登録を待っている間も、もう一度は押せない。
+    let waiting = composing(cx) || s.engine.adding.is_some();
     let add = match word {
-        None => add.disabled(),
-        Some(word) => add.on_click(cx.listener(move |this, _, _, cx| {
+        Some(word) if !waiting => add.on_click(cx.listener(move |this, _, _, cx| {
             edit_engine(this.engine.id.clone(), Edit::Add(word.clone()), cx);
-            this.engine.text.value.clear();
-            this.engine.reading.value.clear();
+            this.engine.adding = Some(Adding {
+                word: word.clone(),
+                text: this.engine.text.value.clone(),
+                reading: this.engine.reading.value.clone(),
+            });
             cx.notify();
         })),
+        _ => add.disabled(),
     };
     components::card(theme)
         .p(px(spacing::LG))

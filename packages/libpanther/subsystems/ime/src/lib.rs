@@ -215,17 +215,20 @@ trait Backend {
     }
 }
 
-/// `engine` の設定のうち、エンジンを動かさずに分かるものと `options` をまとめる。
+/// `engine` の設定のうち、エンジンを動かさずに分かるものと `options` をまとめる。保存した設定のファイルが読めなければ、
+/// 登録した単語が無いように見せず、`failed` にする。
 fn describe(dir: &Path, engine: &str, options: Vec<Choice>) -> Settings {
+    let store = Store::load(dir)
+        .inspect_err(|e| logger::warn!("cannot read the input method settings", error = e));
     Settings {
         engine: engine.into(),
         options,
         dictionary: platform::dictionary(engine).map(|(key, dictionary)| Dictionary {
-            words: Store::load_or_default(dir).words(key).to_vec(),
+            words: store.as_ref().map_or(&[][..], |s| s.words(key)).to_vec(),
             ..dictionary
         }),
         learning: platform::learning(dir, engine),
-        failed: false,
+        failed: store.is_err(),
     }
 }
 
@@ -243,7 +246,7 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
             Store::add(dir, key, word.ok_or("the word cannot be registered")?)
         }
         (Edit::Forget, engine) => {
-            for learned in platform::learned(dir, engine) {
+            for learned in platform::learned(dir, engine)? {
                 let removed = match learned.is_dir() {
                     true => std::fs::remove_dir_all(learned),
                     false => std::fs::remove_file(learned),
@@ -620,8 +623,16 @@ fn run(
                 stopped.map(Err)
             }
             (backend, Some(Command::Edit { engine, edit })) => {
+                // 変換中の文字列は確定するので、エンジンにも残さない（好みを変えられなかったときも）。
+                let mut stopped = false;
                 let edited = match (&edit, &mut *backend) {
-                    (Edit::Set { id, value }, Some(b)) => b.set(&engine, id, value),
+                    (Edit::Set { id, value }, Some(b)) => match b.end() {
+                        Ok(()) => b.set(&engine, id, value),
+                        Err(e) => {
+                            stopped = true;
+                            Err(e)
+                        }
+                    },
                     (Edit::Set { .. }, None) => Err("no engine".into()),
                     _ => {
                         // エンジンは終了するときに学習した内容を書き出すので、終了してから変える。
@@ -630,6 +641,9 @@ fn run(
                     }
                 }
                 .inspect_err(|e| logger::warn!("cannot change the engine settings", error = e));
+                if stopped {
+                    *backend = None;
+                }
                 if backend.is_none() {
                     *backend = start();
                 }

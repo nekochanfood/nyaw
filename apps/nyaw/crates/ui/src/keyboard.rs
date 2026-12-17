@@ -22,8 +22,8 @@ pub use catalog::{
     languages, used_engines,
 };
 pub use ime::{
-    FieldText, can_convert, edit_engine, engine_settings, field_text, forget_failed,
-    forget_learned, open_engine_settings, recheck_engines,
+    FieldText, can_convert, composing, edit_engine, engine_settings, engine_settings_settled,
+    field_text, forget_failed, forget_learned, open_engine_settings, recheck_engines,
 };
 pub use panel::preview;
 use panel::{

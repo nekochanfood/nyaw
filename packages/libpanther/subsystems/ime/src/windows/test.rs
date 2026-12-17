@@ -189,7 +189,12 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     }
     assert_eq!(typed(&mut e, engine, "shi").candidates[0], before[8]);
     drop(e);
-    assert!(learned(&dir.0, Some(engine)).iter().all(|l| l.exists()));
+    assert!(
+        learned(&dir.0, Some(engine))
+            .unwrap()
+            .iter()
+            .all(|l| l.exists())
+    );
     change(&dir.0, Some(engine), &Edit::Forget).unwrap();
     let mut e = start();
     assert_eq!(typed(&mut e, engine, "shi").candidates[..9], before[..9]);
