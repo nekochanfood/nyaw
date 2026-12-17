@@ -24,8 +24,15 @@ impl Drop for Dir {
 }
 
 fn start(name: &str) -> (Dir, Fcitx) {
-    let name = format!("ime-test-{}-{name}", std::process::id());
-    let dir = Dir(std::env::temp_dir().join(name));
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("ime-test-{}-{nanos}-{name}", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    // 共有の一時フォルダーに、ほかの利用者が先に置いたもの（リンクなど）を使わないよう、新しく作れたときだけ使う。
+    std::fs::create_dir(&path).unwrap();
+    let dir = Dir(path);
     let fcitx = Fcitx::start(&dir.0).unwrap();
     (dir, fcitx)
 }
