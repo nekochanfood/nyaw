@@ -461,10 +461,13 @@ fn an_engine_that_exited_restarts_on_begin() {
         }
     }
     let (started, starts) = mpsc::channel();
-    let ime = Ime::spawn(move || {
-        started.send(()).unwrap();
-        Ok(Box::new(Exited))
-    });
+    let ime = Ime::spawn(
+        move || {
+            started.send(()).unwrap();
+            Ok(Box::new(Exited))
+        },
+        || Ok(()),
+    );
     for _ in 0..2 {
         ime.send(Command::List);
         let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
