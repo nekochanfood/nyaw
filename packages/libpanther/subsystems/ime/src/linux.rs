@@ -946,15 +946,15 @@ impl Fcitx {
             (&self.preedit, self.cursor)
         };
         let before: usize = self.pages[..self.page].iter().map(Vec::len).sum();
+        let preedit: Vec<_> = preedit
+            .iter()
+            .filter(|(text, _)| !text.is_empty())
+            .map(|(text, format)| Segment {
+                text: text.clone(),
+                focused: format & HIGHLIGHT != 0,
+            })
+            .collect();
         State {
-            preedit: preedit
-                .iter()
-                .filter(|(text, _)| !text.is_empty())
-                .map(|(text, format)| Segment {
-                    text: text.clone(),
-                    focused: format & HIGHLIGHT != 0,
-                })
-                .collect(),
             candidates: self.pages.concat(),
             // 候補が無いときも、位置は 0 で届く。
             selected: usize::try_from(self.panel.5)
@@ -962,8 +962,10 @@ impl Fcitx {
                 .filter(|&i| i < self.pages[self.page].len())
                 .map(|i| before + i),
             more: self.more,
-            // 空の部分は除くので、位置は変わらない。
-            cursor: usize::try_from(cursor).ok(),
+            // 空の部分は除くので、位置は変わらない。変換中の文字列が無ければ、位置も返さない（既定の状態と同じにし、
+            // 変換していない間にエンジンを問い合わせ続けない）。
+            cursor: usize::try_from(cursor).ok().filter(|_| !preedit.is_empty()),
+            preedit,
             listing: !self.pages[self.page].is_empty(),
         }
     }
