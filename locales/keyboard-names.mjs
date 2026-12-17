@@ -3,7 +3,7 @@
 // 版は、同梱の配列データ（packages/libpanther/subsystems/keyboard/data）と同じにする。
 // 出力: locales/<言語>/keyboard-names.toml（言語の一覧は locales/languages.json。翻訳の元の言語には作らない）。表示言語を
 // 足したら作り直す。訳の無い名前は、アプリが英語のまま出す。
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [src, version] = process.argv.slice(2);
@@ -49,13 +49,19 @@ const candidates = (code) => {
   return [code.replace("-", "_"), rest && `${language}_${script[rest] ?? rest}`, language].filter(Boolean);
 };
 
+// 作らない言語の表は消す。前に作った表が残っていると、アプリはそちらを英語より先に使ってしまう。
+const drop = (code) => rmSync(new URL(`${code}/keyboard-names.toml`, here), { force: true });
 for (const { code } of list.languages) {
-  if (code === list.source) continue;
+  if (code === list.source) {
+    drop(code);
+    continue;
+  }
   const po = candidates(code)
     .map((name) => join(src, "po", `${name}.po`))
     .find(existsSync);
   if (!po) {
     console.warn(`${code}: xkeyboard-config has no translation; the app shows the layouts in English`);
+    drop(code);
     continue;
   }
   const lines = [...translations(po)]

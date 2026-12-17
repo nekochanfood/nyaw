@@ -2,7 +2,7 @@
 // 使い方: node locales/language-names.mjs <展開した cldr-localenames-full のディレクトリ> <CLDR の版>
 // 出力: locales/<言語>/language-names.toml（言語の一覧は locales/languages.json）。表示言語を足したら作り直す。
 // 言語ごとに、CLDR にある名前をすべて書く。無い名前は、アプリが英語の名前で出す。
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 const [src, version] = process.argv.slice(2);
@@ -14,6 +14,8 @@ for (const l of ui) {
   const file = join(src, "main", l, "languages.json");
   if (!existsSync(file)) {
     console.warn(`${l}: CLDR has no language names; the app shows them in English`);
+    // 前に作った表が残っていると、アプリはそちらを英語より先に使ってしまう。
+    rmSync(new URL(`${l}/language-names.toml`, here), { force: true });
     continue;
   }
   const names = JSON.parse(readFileSync(file, "utf8")).main[l].localeDisplayNames.languages;
