@@ -73,6 +73,42 @@ fn parse(lang: Lang) -> Table {
     out
 }
 
+/// 言語の名前の表（`table` と、その中の名前 → 訳）。初回参照時に埋め込みの TOML をパースする。
+fn names(lang: Lang) -> &'static HashMap<(&'static str, String), &'static str> {
+    static NAMED: OnceLock<Vec<HashMap<(&'static str, String), &'static str>>> = OnceLock::new();
+    &NAMED.get_or_init(|| {
+        Lang::ALL
+            .into_iter()
+            .map(|lang| {
+                let mut out = HashMap::new();
+                for (table, source) in NAMES[lang.index()] {
+                    let root: toml::Table = source.parse().unwrap_or_else(|e| {
+                        panic!(
+                            "locales/{}/{table} names are not valid TOML: {e}",
+                            lang.code()
+                        )
+                    });
+                    for (key, value) in root {
+                        let toml::Value::String(name) = value else {
+                            panic!("{table}.{key}: a name must be a string");
+                        };
+                        out.insert((*table, key), &*Box::leak(name.into_boxed_str()));
+                    }
+                }
+                out
+            })
+            .collect()
+    })[lang.index()]
+}
+
+/// 名前の表 `table`（`language`: 言語のコード → 言語の名前、`keyboard`: XKB の配列の説明 → 訳）での、`lang` の名前。
+/// 訳が無ければ `None`。名前の表は `locales/` の生成スクリプトが作り、言語によって訳の数が違う（キーを揃えない）ので、
+/// 文言の表（[`get`]）とは分けている。
+pub fn name(lang: Lang, table: &str, key: &str) -> Option<&'static str> {
+    let table = ["language", "keyboard"].into_iter().find(|t| *t == table)?;
+    names(lang).get(&(table, key.to_owned())).copied()
+}
+
 /// `lang` での `key` の文言。定義表に存在しなければ `None`。
 pub fn get(lang: Lang, key: &str) -> Option<&'static str> {
     table(lang).get(key).copied()

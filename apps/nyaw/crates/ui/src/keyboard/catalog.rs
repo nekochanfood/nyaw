@@ -48,7 +48,7 @@ pub fn language_name(code: &str, cx: &App) -> SharedString {
 
 /// 言語のコードの、表示言語 `lang` での名前。
 fn translated(code: &str, lang: i18n::Lang) -> Option<SharedString> {
-    i18n::get(lang, &format!("language.{code}")).map(SharedString::new_static)
+    i18n::name(lang, "language", code).map(SharedString::new_static)
 }
 
 /// 言語のコードの、ISO 639 の英語の名前。
@@ -217,7 +217,7 @@ fn xkb(language: &str, layout: &Layout) -> LanguageKeyboard {
 
 /// キーボードの種類の名前（一覧の 2 行目）。XKB の配列の名前と、変換するなら変換エンジンの名前。
 pub fn form_name(keyboard: &LanguageKeyboard, cx: &mut App) -> SharedString {
-    let layout = layout_name(keyboard);
+    let layout = layout_name(keyboard, i18n::current(cx));
     let Some(id) = &keyboard.engine else {
         return layout;
     };
@@ -227,8 +227,8 @@ pub fn form_name(keyboard: &LanguageKeyboard, cx: &mut App) -> SharedString {
     format!("{layout} · {engine}").into()
 }
 
-/// XKB の配列の、XKB の一覧での名前。
-fn layout_name(keyboard: &LanguageKeyboard) -> SharedString {
+/// XKB の配列の、`lang` での名前。XKB の一覧での名前（英語）を、xkeyboard-config に訳があれば訳す。
+fn layout_name(keyboard: &LanguageKeyboard, lang: i18n::Lang) -> SharedString {
     let KeyboardForm::Xkb { layout, variant } = &keyboard.form;
     let known = database().and_then(|db| {
         db.layouts
@@ -236,7 +236,10 @@ fn layout_name(keyboard: &LanguageKeyboard) -> SharedString {
             .find(|l| l.name == *layout && l.variant == *variant)
     });
     match known {
-        Some(layout) => layout.description.clone().into(),
+        Some(layout) => i18n::name(lang, "keyboard", &layout.description).map_or_else(
+            || layout.description.clone().into(),
+            SharedString::new_static,
+        ),
         None if variant.is_empty() => layout.clone().into(),
         None => format!("{layout} / {variant}").into(),
     }
@@ -329,7 +332,25 @@ mod tests {
     use super::*;
 
     fn named(k: &LanguageKeyboard) -> (String, String) {
-        (language_autonym(&k.language).into(), layout_name(k).into())
+        (
+            language_autonym(&k.language).into(),
+            layout_name(k, i18n::Lang::SOURCE).into(),
+        )
+    }
+
+    #[test]
+    fn layouts_are_named_in_the_display_language_when_translated() {
+        let ja = &languages()
+            .iter()
+            .find(|l| l.code == "ja")
+            .unwrap()
+            .keyboards;
+        let names: Vec<_> = ja.iter().map(|k| layout_name(k, i18n::Lang::JA)).collect();
+        assert!(names.contains(&"日本語".into()) && names.contains(&"日本語 (かな)".into()));
+        assert!(
+            ja.iter()
+                .any(|k| layout_name(k, i18n::Lang::SOURCE) == "Japanese")
+        );
     }
 
     #[test]

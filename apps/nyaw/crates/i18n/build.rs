@@ -1,4 +1,5 @@
-//! 言語ごとの定義表（locales/<言語>/ の app.toml、testing.toml、language-names.toml）を、言語の一覧（locales/languages.json）の順にバイナリへ埋め込む。
+//! 言語ごとの定義表（locales/<言語>/ の app.toml と testing.toml）と、あれば名前の表（language-names.toml と
+//! keyboard-names.toml）を、言語の一覧（locales/languages.json）の順にバイナリへ埋め込む。
 // ビルド時にファイルを読み書きするため、OS の機能の制限（clippy.toml）を外す（アプリには含まれない）。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
@@ -15,7 +16,7 @@ fn main() {
     for language in root["languages"].as_array().expect("languages がない") {
         let code = language["code"].as_str().expect("code がない");
         out += "    &[\n";
-        for name in ["app.toml", "testing.toml", "language-names.toml"] {
+        for name in ["app.toml", "testing.toml"] {
             let file = locales.join(code).join(name);
             println!("cargo:rerun-if-changed={}", file.display());
             let file =
@@ -26,6 +27,29 @@ fn main() {
                 file.display().to_string()
             )
             .unwrap();
+        }
+        out += "    ],\n";
+    }
+    out += "];\n";
+    // 名前の表は、言語によって無いことがある（無い名前は翻訳の元の言語の名前にする）。
+    out += "static NAMES: &[&[(&str, &str)]] = &[\n";
+    for language in root["languages"].as_array().unwrap() {
+        let code = language["code"].as_str().unwrap();
+        out += "    &[\n";
+        for (table, name) in [
+            ("language", "language-names.toml"),
+            ("keyboard", "keyboard-names.toml"),
+        ] {
+            let file = locales.join(code).join(name);
+            println!("cargo:rerun-if-changed={}", file.display());
+            if let Ok(file) = fs::canonicalize(&file) {
+                writeln!(
+                    out,
+                    "        ({table:?}, include_str!({:?})),",
+                    file.display().to_string()
+                )
+                .unwrap();
+            }
         }
         out += "    ],\n";
     }
