@@ -43,6 +43,8 @@ struct Composer {
     state: State,
     /// 終えた入力のうち、まだ結果の届いていない依頼があるもの。
     leaving: Vec<Leaving>,
+    /// 閉じる画面の欄へ入れるもののうち、その画面を描き直している最中で入れられなかったもの。[`closed_in`] で入れる。
+    closed: Vec<Leaving>,
 }
 impl gpui::Global for Composer {}
 
@@ -306,14 +308,55 @@ pub(super) fn closing(panel: PanelId, cx: &mut App) {
         .partition(|l| l.field.panel == panel);
     composer.leaving = rest;
     for leaving in closing {
-        let text = leaving.state.text();
-        if !text.is_empty() {
-            let _ = insert(&leaving.field, text, cx);
+        // 画面を閉じたことは、その画面を描き直している最中にも分かる。そのときはウィンドウを借りられないので、同じ描き直しの
+        // 中で閉じる前に [`closed_in`] で入れる。
+        let mut waiting = Some(leaving);
+        let _ = cx.update_window(waiting.as_ref().unwrap().field.window, |_, window, cx| {
+            deliver(waiting.take().unwrap(), window, cx)
+        });
+        if let Some(leaving) = waiting {
+            cx.global_mut::<Composer>().closed.push(leaving);
         }
-        for stroke in leaving.after {
-            if !stroke.composing {
-                let _ = dispatch_to(&leaving.field, gpui_key(&stroke), !stroke.shortcut(), cx);
-            }
+    }
+}
+
+/// 画面 `panel` を描き直す途中で、閉じる画面の欄へまだ入れていないものを、ウィンドウ `window` で入れる。
+pub(super) fn closed_in(panel: PanelId, window: &mut Window, cx: &mut App) {
+    let Some(composer) = cx.try_global::<Composer>() else {
+        return;
+    };
+    if composer.closed.iter().all(|l| l.field.panel != panel) {
+        return;
+    }
+    let composer = cx.global_mut::<Composer>();
+    let (closed, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut composer.closed)
+        .into_iter()
+        .partition(|l| l.field.panel == panel);
+    composer.closed = rest;
+    for leaving in closed {
+        deliver(leaving, window, cx);
+    }
+}
+
+/// 閉じる画面の欄へ、終えた入力の今の文字列と、後に打った打鍵を入れる。
+fn deliver(leaving: Leaving, window: &mut Window, cx: &mut App) {
+    let text = leaving.state.text();
+    if !text.is_empty() {
+        let key = Keystroke {
+            key_char: Some(text),
+            ..Keystroke::default()
+        };
+        let _ = dispatch_in(&leaving.field, key, true, window, cx);
+    }
+    for stroke in leaving.after {
+        if !stroke.composing {
+            let _ = dispatch_in(
+                &leaving.field,
+                gpui_key(&stroke),
+                !stroke.shortcut(),
+                window,
+                cx,
+            );
         }
     }
 }
@@ -394,25 +437,36 @@ const GONE: &str = "Input field no longer exists";
 /// フォーカスがほかの欄にあっても、入力欄 `field` でキー `key` を押す。欄が画面から消えていれば押さない。
 fn dispatch_to(field: &Field, key: Keystroke, character: bool, cx: &mut App) -> Result<(), String> {
     cx.update_window(field.window, |_, window, cx| {
-        // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。フォーカスを移すと描き直すことになるので、
-        // 移してから、打鍵の配送と同じ描き直した画面で欄を探す。
-        let now = window.focused(cx);
-        window.focus(&field.focus, cx);
-        let rendered = field.focus.is_rendered(window, cx);
-        if rendered {
-            dispatch(key, character, window, cx);
-        }
-        match now {
-            Some(now) if now != field.focus => window.focus(&now, cx),
-            None if !rendered => window.blur(cx),
-            _ => {}
-        }
-        match rendered {
-            true => Ok(()),
-            false => Err(GONE.to_string()),
-        }
+        dispatch_in(field, key, character, window, cx)
     })
     .map_err(|e| e.to_string())?
+}
+
+/// [`dispatch_to`] を、入力欄 `field` のあるウィンドウ `window` で行う。
+fn dispatch_in(
+    field: &Field,
+    key: Keystroke,
+    character: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(), String> {
+    // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。フォーカスを移すと描き直すことになるので、
+    // 移してから、打鍵の配送と同じ描き直した画面で欄を探す。
+    let now = window.focused(cx);
+    window.focus(&field.focus, cx);
+    let rendered = field.focus.is_rendered(window, cx);
+    if rendered {
+        dispatch(key, character, window, cx);
+    }
+    match now {
+        Some(now) if now != field.focus => window.focus(&now, cx),
+        None if !rendered => window.blur(cx),
+        _ => {}
+    }
+    match rendered {
+        true => Ok(()),
+        false => Err(GONE.to_string()),
+    }
 }
 
 fn dispatch(keystroke: Keystroke, character: bool, window: &mut Window, cx: &mut App) {
