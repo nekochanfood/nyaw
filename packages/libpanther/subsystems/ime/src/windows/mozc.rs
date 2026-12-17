@@ -137,13 +137,20 @@ impl Mozc {
             .inspect_err(|e| logger::warn!("cannot read the input method settings", error = e))
             .ok();
         let profile = dir.join(ENGINE);
-        // 辞書を書けなくても、変換は使えるようにする（登録した単語が無いだけ）。設定の画面には失敗を知らせる。
-        let dictionary = os::replace_private_file(
-            &profile.join(DICTIONARY),
-            storage(store.as_ref().map_or(&[][..], |s| s.words(ENGINE))),
-        )
-        .inspect_err(|e| logger::warn!("cannot write the dictionary for mozc", error = e))
-        .is_ok();
+        // 辞書を書けなくても、変換は使えるようにする（登録した単語が無いだけ）。設定の画面には失敗を知らせる。前の辞書は
+        // 消す（消した単語を候補に出さない）。前の辞書も消せなければ、起動しない。
+        let path = profile.join(DICTIONARY);
+        let words = store.as_ref().map_or(&[][..], |s| s.words(ENGINE));
+        let dictionary = match os::replace_private_file(&path, storage(words)) {
+            Ok(()) => true,
+            Err(e) => {
+                logger::warn!("cannot write the dictionary for mozc", error = e);
+                match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                    _ => false,
+                }
+            }
+        };
         let mut this = Self {
             program: Program::start(program, &profile, stop)?,
             dictionary,
