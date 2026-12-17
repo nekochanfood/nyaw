@@ -348,6 +348,12 @@ pub fn pointer_selected(panel: Option<PanelId>, cx: &mut App) {
     }
 }
 
+/// 画面 `panel` を描き直す途中で、状態を取り込んだ後に呼ぶ。閉じる画面の欄へまだ入れていない入力を入れる（閉じたことが
+/// 描き直しの途中で分かると、[`panel_closed`] の時点ではそのウィンドウを借りられない）。
+pub fn after_sync(panel: PanelId, window: &mut Window, cx: &mut App) {
+    ime::closed_in(panel, window, cx);
+}
+
 pub fn panel_closed(panel: PanelId, cx: &mut App) {
     if !cx.has_global::<InputRouting>() {
         return;
