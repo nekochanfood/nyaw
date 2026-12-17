@@ -1,5 +1,5 @@
 //! キーボードの言語（入力 → キーボード（`settings-keyboard`）から開く `settings-keyboards`）: nyaw の入力欄に出すキーボード。1 項目は言語と
-//! キーボードの種類の組で、1 行目に言語、2 行目に種類を出す。行の「…」のメニューで並べ替えと削除をする。追加は、言語を選ぶ
+//! キーボードの種類の組で、1 行目に言語、2 行目に種類を出す。行の「…」のメニューで並べ替えと削除をし、変換するキーボードなら変換エンジンの設定を開く。追加は、言語を選ぶ
 //! 画面（[`Page::AddKeyboard`]）と、その言語のキーボードを選ぶ画面（[`Page::AddKeyboardForm`]）の順に進む。
 
 use design::components::{self, Button, Variant};
@@ -10,9 +10,9 @@ use gpui::{
 };
 use preferences::LanguageKeyboard;
 use ui::keyboard::{
-    LanguageEntry, can_convert, edit_keyboards, field_text, forget_failed, forget_learned,
-    form_name, language_autonym, language_keyboards, language_name, languages_by_name,
-    used_engines,
+    LanguageEntry, can_convert, edit_keyboards, engine_of, field_text, forget_failed,
+    forget_learned, form_name, language_autonym, language_keyboards, language_name,
+    languages_by_name,
 };
 
 use crate::{Page, Settings, confirm::Confirm};
@@ -82,24 +82,6 @@ pub(crate) fn page(
         this.push(Page::AddKeyboard);
         cx.notify();
     }));
-    // 足してあるキーボードの変換エンジンの設定。
-    let engines: Vec<_> = used_engines(cx)
-        .into_iter()
-        .enumerate()
-        .map(|(i, engine)| {
-            let label = i18n::tf(
-                cx,
-                "settings.keyboards.engine",
-                &[
-                    ("language", &language_name(&engine.language, cx)),
-                    ("engine", &engine.name),
-                ],
-            );
-            let id = format!("keyboard-engine-{i}");
-            components::list_item(theme, id, &design::icons::TRANSLATE, label)
-                .on_click(cx.listener(move |this, _, _, cx| this.open_engine(engine.clone(), cx)))
-        })
-        .collect();
     let forget = can_convert(cx).then(|| {
         // 画面を移らない操作なので、`list_item` の「>」は付けない。
         let forget = components::menu_item(
@@ -126,9 +108,6 @@ pub(crate) fn page(
         components::card(theme).flex().flex_col().children(rows),
         components::list(theme, [add]),
     ];
-    if !engines.is_empty() {
-        page.push(components::list(theme, engines));
-    }
     page.extend(forget);
     page
 }
@@ -189,7 +168,18 @@ fn row(
             |k, i| k.remove(i),
         )
     });
-    let items: Vec<_> = [up, down, remove].into_iter().flatten().collect();
+    // 変換するキーボードは、そのエンジンの設定（好みの項目、ユーザー辞書、学習内容）を開ける。
+    let engine = engine_of(keyboard, cx).map(|engine| {
+        let id = format!("keyboard-engine-{i}");
+        let label = i18n::t(cx, "settings.keyboards.engine");
+        components::menu_item(theme, id, &design::icons::TRANSLATE, label).on_click(cx.listener(
+            move |this: &mut Settings, _, _, cx| {
+                this.keyboard_menu = None;
+                this.open_engine(engine.clone(), cx);
+            },
+        ))
+    });
+    let items: Vec<_> = [engine, up, down, remove].into_iter().flatten().collect();
     let menu = (!items.is_empty()).then(|| {
         let id = format!("keyboard-menu-{i}");
         let open = s.keyboard_menu == Some(i);
