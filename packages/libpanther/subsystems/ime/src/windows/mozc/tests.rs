@@ -66,7 +66,7 @@ fn an_output_becomes_an_outcome() {
 
 /// 一時フォルダーに学習する mozc。
 fn mozc(dir: &Dir) -> Mozc {
-    let mut mozc = Mozc::start(&program(PROGRAM), &dir.0).unwrap();
+    let mut mozc = Mozc::start(&program(PROGRAM), &dir.0, Arc::default()).unwrap();
     mozc.begin(ENGINE).unwrap();
     mozc
 }

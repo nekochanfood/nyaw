@@ -9,7 +9,9 @@ pub(super) struct Dir(pub(super) PathBuf);
 impl Dir {
     pub(super) fn new(name: &str) -> Self {
         let name = format!("変換 ime-{}-{name}", std::process::id());
-        Self(std::env::temp_dir().join(name))
+        let dir = Self(std::env::temp_dir().join(name));
+        let _ = std::fs::remove_dir_all(&dir.0);
+        dir
     }
 }
 
@@ -34,7 +36,7 @@ fn a_huge_reply_is_an_error() {
 #[test]
 fn only_the_bundled_engines_are_listed() {
     let dir = Dir::new("list");
-    let mut engines = Engines::at(&dir.0, &dir.0);
+    let mut engines = Engines::at(&dir.0, &dir.0, Arc::default());
     assert!(engines.engines().unwrap().is_empty());
     std::fs::create_dir_all(&dir.0).unwrap();
     std::fs::write(dir.0.join(mozc::PROGRAM), "").unwrap();
@@ -50,7 +52,7 @@ fn only_the_bundled_engines_are_listed() {
 fn every_engine_converts_and_the_input_moves_between_them() {
     let dir = Dir::new("engines");
     let mozc = program(mozc::PROGRAM);
-    let mut e = Engines::at(mozc.parent().unwrap(), &dir.0);
+    let mut e = Engines::at(mozc.parent().unwrap(), &dir.0, Arc::default());
     assert_eq!(e.engines().unwrap().len(), 1 + panther::ENGINES.len());
     for _ in 0..2 {
         for (engine, typed, shown) in [

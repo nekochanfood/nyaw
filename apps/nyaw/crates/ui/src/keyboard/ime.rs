@@ -80,6 +80,15 @@ pub(super) fn engines(cx: &mut App) -> Option<Rc<[Engine]>> {
     engines
 }
 
+/// エンジンの一覧が空なら、次に [`engines`] を呼んだときに調べなおす。起動が一時的に失敗しただけのこともあるので、一覧を
+/// 出す画面を開くときに呼ぶ（描くたびには呼ばない。エンジンが無い環境で調べ続けないため）。
+pub fn recheck_engines(cx: &mut App) {
+    let composer = cx.default_global::<Composer>();
+    if composer.engines.as_ref().is_some_and(|e| e.is_empty()) {
+        composer.asked = false;
+    }
+}
+
 /// 使える変換エンジンがある。
 pub fn can_convert(cx: &mut App) -> bool {
     engines(cx).is_some_and(|engines| !engines.is_empty())
@@ -143,6 +152,15 @@ pub(super) fn follow(cx: &mut App) {
         let session = composer.session;
         send(Command::Begin { session, engine }, cx);
     }
+}
+
+/// キーボードの項目を替えた。エンジンが同じ項目へ替えても、変換中の文字列を確定してから入力を始めなおす。別の配列で打った字が、
+/// 前の変換に加わらないようにする。
+pub(super) fn switched(cx: &mut App) {
+    let field = cx.default_global::<Composer>().field.clone();
+    finish(cx);
+    cx.default_global::<Composer>().field = field;
+    follow(cx);
 }
 
 /// 入力を終える。変換中の文字列は、打っていた入力欄へそのまま入れる（欄が無くなっていれば捨てる）。結果を待っている打鍵が
@@ -231,16 +249,24 @@ fn keysym_of(stroke: &Stroke) -> Option<u32> {
     }
 }
 
-/// 候補を選ぶ。結果を待っている依頼があれば、見えている一覧は古く、同じ位置に別の候補が来ることがあるので、選ばない。
-pub(super) fn select(index: usize, cx: &mut App) {
+/// 候補を選ぶ。`candidate` は、押したボタンが表示していた候補。結果を待っている依頼があるか、今の一覧の同じ位置が別の候補なら、
+/// 見えていた一覧は古いので選ばない。ワーカーも、届いた時点の一覧で同じように確かめる。
+pub(super) fn select(index: usize, candidate: String, cx: &mut App) {
     let composer = cx.default_global::<Composer>();
-    if !composer.pending.is_empty() {
+    if !composer.pending.is_empty() || composer.state.candidates.get(index) != Some(&candidate) {
         return;
     }
     composer.serial += 1;
     let serial = composer.serial;
     composer.pending.push_back((serial, None));
-    send(Command::Select { index, serial }, cx);
+    send(
+        Command::Select {
+            index,
+            candidate,
+            serial,
+        },
+        cx,
+    );
 }
 
 /// 候補の続きを読む。
@@ -257,8 +283,9 @@ pub(crate) fn event(event: Event, cx: &mut App) {
             cx.refresh_windows();
             return;
         }
-        Event::ForgetFailed => {
-            cx.default_global::<Composer>().forget_failed = true;
+        // 後に送った消去の結果で上書きする。前の消去の失敗が後から届いても、次の成功で表示が消える。
+        Event::Forgot { failed } => {
+            cx.default_global::<Composer>().forget_failed = failed;
             cx.refresh_windows();
             return;
         }

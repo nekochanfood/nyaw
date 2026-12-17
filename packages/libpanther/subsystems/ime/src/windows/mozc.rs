@@ -1,7 +1,10 @@
 //! 日本語の変換エンジン `panther-mozc.exe`（`mozc/`）。1 往復は、mozc の protobuf のメッセージ `Input` を送り、`Output` を
 //! 受け取る。使う項目が少ないので、protobuf は自分で読み書きする（[`put`] と [`Fields`]）。
 
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use super::Program;
 use crate::{Backend, Engine, Key, Outcome, Result, Segment, State, keysym};
@@ -25,7 +28,7 @@ const UNDO: u64 = 9;
 const ON: u64 = 2;
 
 pub(super) struct Mozc {
-    program: Program,
+    pub(super) program: Program,
     /// 始めている入力。
     session: Option<u64>,
     state: State,
@@ -35,9 +38,9 @@ pub(super) struct Mozc {
 
 impl Mozc {
     /// `program` の mozc を起動し、学習した内容を `dir` に置く。
-    pub(super) fn start(program: &Path, dir: &Path) -> Result<Self> {
+    pub(super) fn start(program: &Path, dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
         let mut this = Self {
-            program: Program::start(program, &dir.join(ENGINE))?,
+            program: Program::start(program, &dir.join(ENGINE), stop)?,
             session: None,
             state: State::default(),
             ids: Vec::new(),

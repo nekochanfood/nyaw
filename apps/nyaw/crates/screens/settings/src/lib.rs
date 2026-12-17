@@ -300,6 +300,8 @@ impl Settings {
             move |this, _, _, cx| {
                 if page == Page::Keyboards {
                     keyboards::redraw_when_loaded(cx);
+                    // 前に調べたときにエンジンを起動できなかったなら、調べなおす。
+                    ui::keyboard::recheck_engines(cx);
                 }
                 this.push(page);
                 cx.notify();

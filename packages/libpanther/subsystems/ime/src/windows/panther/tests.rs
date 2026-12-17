@@ -25,7 +25,7 @@ fn a_reply_becomes_an_outcome() {
 }
 
 fn panther(dir: &Dir, engine: &str) -> Panther {
-    let mut panther = Panther::start(&program(PROGRAM), &dir.0).unwrap();
+    let mut panther = Panther::start(&program(PROGRAM), &dir.0, Arc::default()).unwrap();
     panther.begin(engine).unwrap();
     panther
 }

@@ -7,6 +7,7 @@ use std::{
     os::unix::process::CommandExt,
     path::Path,
     process::{Child, Command, Stdio},
+    sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
@@ -19,7 +20,7 @@ use zbus::{
     zvariant::{DynamicType, OwnedObjectPath, OwnedValue},
 };
 
-use super::{Backend, Engine, Key, Outcome, Result, Segment, State, keysym};
+use super::{Backend, Engine, Interrupted, Key, Outcome, Result, Segment, State, keysym};
 
 const SERVICE: &str = "org.fcitx.Fcitx5";
 const CONTROLLER: (&str, &str) = ("/controller", "org.fcitx.Fcitx.Controller1");
@@ -144,6 +145,8 @@ impl Fcitx {
         os::write_file(&config.join("config"), CONFIG)?;
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
         let runtime = runtime.unwrap_or_else(|| "/tmp".into());
+        // アドレスの読み取りも含めて、起動を待つ上限にする。
+        let deadline = Instant::now() + START_TIMEOUT;
         let mut daemon = Process::spawn(
             Command::new("dbus-daemon")
                 .args(["--session", "--nofork", "--nopidfile", "--print-address=1"])
@@ -154,9 +157,19 @@ impl Fcitx {
                 .stdout(Stdio::piped()),
         )
         .map_err(|e| format!("dbus-daemon: {e}"))?;
-        let mut address = String::new();
         let stdout = daemon.0.stdout.take().ok_or("dbus-daemon has no output")?;
-        BufReader::new(stdout).read_line(&mut address)?;
+        // アドレスを出さずに止まった dbus-daemon を待ち続けないよう、別のスレッドで読む。終了させれば、読み取りも終わる。
+        let (sender, lines) = mpsc::channel();
+        thread::Builder::new()
+            .name("ime-dbus".into())
+            .spawn(move || {
+                let mut address = String::new();
+                let read = BufReader::new(stdout).read_line(&mut address);
+                let _ = sender.send(read.map(|_| address));
+            })?;
+        let address = lines
+            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+            .map_err(|_| "dbus-daemon did not print its address")??;
         let address = address.trim();
         let mut fcitx = Process::spawn(
             Command::new("fcitx5")
@@ -175,7 +188,6 @@ impl Fcitx {
             .max_queued(1024)
             .build()?;
         let names = DBusProxy::new(&bus)?;
-        let deadline = Instant::now() + START_TIMEOUT;
         while !names.name_has_owner(SERVICE.try_into()?)? {
             if !fcitx.running() || Instant::now() > deadline {
                 return Err("fcitx5 did not start".into());
@@ -242,9 +254,26 @@ impl Fcitx {
             self.bus
                 .call_method(Some(SERVICE), &self.context, Some(CONTEXT), method, body)?;
         let (path, interface) = METHODS;
-        let last = self
+        let last = match self
             .bus
-            .call_method(Some(SERVICE), path, Some(interface), "Version", &())?;
+            .call_method(Some(SERVICE), path, Some(interface), "Version", &())
+        {
+            Ok(last) => last,
+            // 打鍵の返答は届いている。表示は揃わないが、確定した文字列と打鍵を使ったかは返す。
+            Err(e) if method == "ProcessKeyEventBatch" => {
+                logger::warn!("fcitx5 stopped after answering a key", error = e);
+                let mut commit = String::new();
+                let (used, preedit) = key_reply(&reply, &mut commit)?;
+                let preedit = preedit.map(|text| text.into_iter().map(|(t, _)| t).collect());
+                return Err(Interrupted {
+                    commit,
+                    used,
+                    preedit,
+                }
+                .into());
+            }
+            Err(e) => return Err(e.into()),
+        };
         let (reply, last) = (reply.header().reply_serial(), last.header().reply_serial());
         self.panel_changed = false;
         let (mut commit, mut used) = (String::new(), false);
@@ -257,17 +286,10 @@ impl Fcitx {
                 Type::MethodReturn
                     if header.reply_serial() == reply && method == "ProcessKeyEventBatch" =>
                 {
-                    let (events, consumed): (Vec<(u32, OwnedValue)>, bool) =
-                        message.body().deserialize()?;
+                    let (consumed, preedit) = key_reply(&message, &mut commit)?;
                     used = consumed;
-                    for (kind, value) in events {
-                        match kind {
-                            0 => commit.push_str(&String::try_from(value)?),
-                            1 => self.preedit = <(Text, i32)>::try_from(value)?.0,
-                            // 打ったキーをエンジンがアプリへ渡し直した。使わなかった打鍵として扱う。
-                            2 => used = false,
-                            _ => {}
-                        }
+                    if let Some(preedit) = preedit {
+                        self.preedit = preedit;
                     }
                 }
                 _ => {}
@@ -376,6 +398,23 @@ impl Fcitx {
             &(key.keysym, 0u32, state, false, 0u32),
         )
     }
+}
+
+/// `ProcessKeyEventBatch` の返答を読む。確定した文字列を `commit` に足し、打鍵を使ったかと、返答に含まれていた
+/// 変換中の文字列を返す。
+fn key_reply(message: &Message, commit: &mut String) -> Result<(bool, Option<Text>)> {
+    let (events, mut used): (Vec<(u32, OwnedValue)>, bool) = message.body().deserialize()?;
+    let mut preedit = None;
+    for (kind, value) in events {
+        match kind {
+            0 => commit.push_str(&String::try_from(value)?),
+            1 => preedit = Some(<(Text, i32)>::try_from(value)?.0),
+            // 打ったキーをエンジンがアプリへ渡し直した。使わなかった打鍵として扱う。
+            2 => used = false,
+            _ => {}
+        }
+    }
+    Ok((used, preedit))
 }
 
 /// 候補の文字列。番号（`1.`）は、押して選ぶので使わない。
@@ -489,14 +528,21 @@ impl Backend for Fcitx {
                 self.page += 1;
             }
             self.more = self.panel_changed && self.panel.8;
-            // mozc は、ページを送ると、選んでいる候補もそのページの先頭に変える。読む前に選んでいた候補へ戻す。
+            // ページを送ると、選んでいる候補をそのページの先頭に変えるエンジンがある（mozc、拼音）。読む前に選んでいた
+            // 候補へ、エンジンの選択も戻す。mozc は自分のキー（↓）で、ほかは fcitx5 の候補を移すキー（Tab）で動かす。
             self.turn(page)?;
-            if self.engine == "mozc" {
-                for _ in self.panel.5..selected {
-                    self.press(Key {
-                        keysym: keysym::DOWN,
-                        ..Key::default()
-                    })?;
+            let next = match self.engine.as_str() {
+                "mozc" => keysym::DOWN,
+                _ => keysym::TAB,
+            };
+            while self.panel.5 < selected {
+                let before = self.panel.5;
+                self.press(Key {
+                    keysym: next,
+                    ..Key::default()
+                })?;
+                if self.panel.5 <= before {
+                    break;
                 }
             }
         }

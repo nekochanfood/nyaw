@@ -275,6 +275,7 @@ impl KeyboardPanel {
         }
         let items = state.candidates.iter().enumerate().map(|(i, text)| {
             let id = format!("candidate-{i}");
+            let candidate = text.clone();
             // 選んでいる候補は、キーと同じ色で地から浮かせる。
             let variant = match state.selected == Some(i) {
                 true => Variant::Key,
@@ -287,7 +288,7 @@ impl KeyboardPanel {
                 .child(div().min_w_0().truncate().child(text.clone()))
                 .on_click(cx.listener(move |this, _, _, cx| {
                     this.candidates.expanded = false;
-                    ime::select(i, cx);
+                    ime::select(i, candidate.clone(), cx);
                     cx.notify();
                 }))
         });

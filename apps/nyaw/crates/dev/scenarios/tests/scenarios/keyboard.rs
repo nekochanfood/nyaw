@@ -408,9 +408,13 @@ fn settings_clears_the_learned_words_after_a_confirmation(cx: &mut gpui::TestApp
     // 消せなければ、押しなおせるボタンの下で知らせる。
     kit.panel(0).settle();
     assert!(kit.try_bounds("keyboard-forget-failed").is_none());
-    events.send(Event::ForgetFailed).unwrap();
+    events.send(Event::Forgot { failed: true }).unwrap();
     kit.step().settle();
     let failed = kit.try_bounds("keyboard-forget-failed").unwrap();
     let retry = kit.try_bounds("keyboard-forget").unwrap();
     assert!(failed.top() >= retry.bottom());
+    // 後の消去が成功すれば、知らせを消す。
+    events.send(Event::Forgot { failed: false }).unwrap();
+    kit.step().settle();
+    assert!(kit.try_bounds("keyboard-forget-failed").is_none());
 }

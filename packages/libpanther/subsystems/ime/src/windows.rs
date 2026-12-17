@@ -8,7 +8,11 @@ use std::{
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc::{self, Receiver},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -24,6 +28,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 /// 終了を頼んでから、強制的に終了させるまでの時間。エンジンは終了するときに学習した内容を書き出す。
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
+/// 応答を待つ間に、[`Program::stop`] を見る間隔。
+const POLL: Duration = Duration::from_millis(20);
 /// 応答の大きさの上限。候補は多くても数百なので、これより大きければ壊れている。
 const MAX_OUTPUT: u32 = 16 << 20;
 
@@ -41,6 +47,7 @@ pub(crate) struct Engines {
     programs: PathBuf,
     /// 学習した内容の保存先。
     dir: PathBuf,
+    stop: Arc<AtomicBool>,
     mozc: Option<mozc::Mozc>,
     panther: Option<panther::Panther>,
     /// 始めている入力のエンジン。
@@ -54,16 +61,18 @@ enum Process {
 }
 
 impl Engines {
-    pub(crate) fn new(dir: &Path) -> Result<Self> {
+    /// 学習した内容を `dir` に置く。`stop` が立つと、応答を待っている途中でも `Err` を返す。
+    pub(crate) fn new(dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
         let program = std::env::current_exe()?;
         let programs = program.parent().ok_or("no program directory")?;
-        Ok(Self::at(programs, dir))
+        Ok(Self::at(programs, dir, stop))
     }
 
-    fn at(programs: &Path, dir: &Path) -> Self {
+    fn at(programs: &Path, dir: &Path, stop: Arc<AtomicBool>) -> Self {
         Self {
             programs: programs.into(),
             dir: dir.into(),
+            stop,
             mozc: None,
             panther: None,
             current: None,
@@ -80,6 +89,18 @@ impl Engines {
     /// 始めている入力のエンジンを呼ぶ。始めていなければ、何も変換しない。
     fn call(&mut self, call: impl FnOnce(&mut dyn Backend) -> Result<Outcome>) -> Result<Outcome> {
         self.current().map_or_else(|| Ok(Outcome::default()), call)
+    }
+}
+
+impl Drop for Engines {
+    fn drop(&mut self) {
+        // 終了を待つのは 1 つずつなので、先に両方へ終了を頼む。
+        if let Some(mozc) = &mut self.mozc {
+            mozc.program.stdin = None;
+        }
+        if let Some(panther) = &mut self.panther {
+            panther.program.stdin = None;
+        }
     }
 }
 
@@ -100,13 +121,17 @@ impl Backend for Engines {
         self.current = if engine == mozc::ENGINE {
             if self.mozc.is_none() {
                 let program = self.programs.join(mozc::PROGRAM);
-                self.mozc = Some(mozc::Mozc::start(&program, &self.dir)?);
+                self.mozc = Some(mozc::Mozc::start(&program, &self.dir, self.stop.clone())?);
             }
             Some(Process::Mozc)
         } else if panther::ENGINES.iter().any(|(id, ..)| *id == engine) {
             if self.panther.is_none() {
                 let program = self.programs.join(panther::PROGRAM);
-                self.panther = Some(panther::Panther::start(&program, &self.dir)?);
+                self.panther = Some(panther::Panther::start(
+                    &program,
+                    &self.dir,
+                    self.stop.clone(),
+                )?);
             }
             Some(Process::Panther)
         } else {
@@ -143,11 +168,13 @@ struct Program {
     outputs: Receiver<Vec<u8>>,
     /// 次の応答を待つ時間の上限。
     timeout: Duration,
+    /// [`crate::Ime`] をドロップした。応答を待つのをやめ、すぐに終了へ移る（辞書を書き出す時間を残す）。
+    stop: Arc<AtomicBool>,
 }
 
 impl Program {
     /// `program` を起動し、学習した内容を `profile` に置かせる。
-    fn start(program: &Path, profile: &Path) -> Result<Self> {
+    fn start(program: &Path, profile: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         std::fs::create_dir_all(profile)?;
         let mut child = Command::new(program)
@@ -166,6 +193,7 @@ impl Program {
             stdin,
             outputs,
             timeout: START_TIMEOUT,
+            stop,
         };
         let mut stdout = stdout.ok_or("the engine has no output")?;
         // パイプの読み取りには時間の上限を付けられないので、別のスレッドで読む。エンジンが終了すると、このスレッドも終わる。
@@ -188,9 +216,25 @@ impl Program {
         let stdin = self.stdin.as_mut().ok_or("the engine is stopped")?;
         stdin.write_all(&framed)?;
         stdin.flush()?;
-        let output = self.outputs.recv_timeout(self.timeout)?;
+        let output = self.answer()?;
         self.timeout = CALL_TIMEOUT;
         Ok(output)
+    }
+
+    /// 応答を待つ。[`Program::stop`] が立てば、待つのをやめる。
+    fn answer(&self) -> Result<Vec<u8>> {
+        let deadline = Instant::now() + self.timeout;
+        loop {
+            if self.stop.load(Ordering::Relaxed) {
+                return Err("the input method is stopping".into());
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.outputs.recv_timeout(left.min(POLL)) {
+                Ok(output) => return Ok(output),
+                Err(RecvTimeoutError::Timeout) if !left.is_zero() => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
 }
 

@@ -17,9 +17,9 @@ Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパ�
   - CMake
   - [Git for Windows](https://gitforwindows.org/)
 
-  日本語の変換エンジン（Mozc）は、Visual Studio 2022 の「C++ ATL」コンポーネントがあると、`cargo build` の中でビルドされます。初回だけ 10〜20 分かかり、結果は `%LOCALAPPDATA%\panther-mozc` に保存されます。ビルドできない場合も nyaw は動きますが、日本語に変換できません。`$env:PANTHER_SKIP_MOZC = "1"` を指定すると、ビルドを省けます。
+  日本語の変換エンジン（Mozc）は、Visual Studio 2022の「C++ ATL」コンポーネントがあると、`cargo build` の中でビルドされます。初回だけ10〜20分かかり、結果は `%LOCALAPPDATA%\panther-mozc` に保存されます。ビルドできない場合も nyaw は動きますが、日本語に変換できません。`$env:PANTHER_SKIP_MOZC = "1"` を指定すると、ビルドを省けます。
 
-  中国語と韓国語の変換エンジン（Rime と libhangul）も `cargo build` の中で作られます。初回だけ部品をダウンロードし、1 分ほどで終わります。`$env:PANTHER_SKIP_IME = "1"` で省けます。
+  中国語と韓国語の変換エンジン（Rime と libhangul）も `cargo build` の中で作られます。初回だけ部品をダウンロードし、1分ほどで終わります。`$env:PANTHER_SKIP_IME = "1"` で省けます。
 </Env>
 
 <Env os="linux">

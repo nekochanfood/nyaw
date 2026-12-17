@@ -1,6 +1,9 @@
 //! 中国語の Rime と韓国語の libhangul を載せた `panther-ime.exe`（`engines/main.cc`。通信の形式もそこに書いてある）。
 
-use std::path::Path;
+use std::{
+    path::Path,
+    sync::{Arc, atomic::AtomicBool},
+};
 
 use super::Program;
 use crate::{Backend, Engine, Key, Outcome, Result, Segment, State};
@@ -17,13 +20,13 @@ pub(super) const ENGINES: [(&str, &str, &str); 4] = [
 ];
 
 pub(super) struct Panther {
-    program: Program,
+    pub(super) program: Program,
 }
 
 impl Panther {
     /// 起動し、学習した内容を `dir` に置く。
-    pub(super) fn start(program: &Path, dir: &Path) -> Result<Self> {
-        let program = Program::start(program, &dir.join("panther"))?;
+    pub(super) fn start(program: &Path, dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
+        let program = Program::start(program, &dir.join("panther"), stop)?;
         Ok(Self { program })
     }
 
