@@ -626,9 +626,11 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     answer(&mut *kit, &|s| s.options[0].value = ON.into());
     kit.click("engine-option-full_shape");
     assert_eq!(edited(&mut *kit), [set("full_shape", OFF)]);
+    answer(&mut *kit, &|s| s.options[0].value = OFF.into());
     kit.click("engine-option-Order").settle();
     kit.click("engine-option-Order-1").settle();
     assert_eq!(edited(&mut *kit), [set("Order", "b")]);
+    answer(&mut *kit, &|s| s.options[1].value = "b".into());
 
     // 単語と読みを打ち、種類を選んで登録する。揃うまでは登録できない。
     kit.click("engine-words").settle();
@@ -667,6 +669,10 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     answer(&mut *kit, &|s| {
         s.dictionary.as_mut().unwrap().words = vec![added.clone()];
     });
+    assert!(kit.try_bounds("engine-word-0").is_some());
+    // 登録できたら、単語と読みの欄を空にする（空なので、もう一度は登録できない）。
+    kit.click("engine-word-add");
+    assert_eq!(edited(&mut *kit), []);
     kit.click("engine-word-remove-0");
     assert_eq!(edited(&mut *kit), [Edit::Remove(word)]);
     // 保存できなければ知らせる。

@@ -13,7 +13,7 @@ use gpui::{
     px, rgba,
 };
 use kernel::subsystems::ime::{Choice, Dictionary, Edit, Engine, Learning, OFF, ON, Reading, Word};
-use ui::keyboard::{composing, edit_engine, engine_settings, engine_settings_settled};
+use ui::keyboard::{composing, edit_engine, engine_answer, engine_settings, keep_engine_answer};
 
 use crate::{Page, Settings, confirm::Confirm, keyboards};
 
@@ -33,9 +33,10 @@ pub struct Opened {
     scroll: UniformListScrollHandle,
 }
 
-/// 登録を頼んだ単語と、そのときの欄の文字列。
+/// 登録を頼んだ単語と、その変更の番号（[`edit_engine`]）、そのときの欄の文字列。
 struct Adding {
     word: Word,
+    edit: u64,
     text: String,
     reading: String,
 }
@@ -60,20 +61,19 @@ impl Settings {
 }
 
 /// 登録を頼んだ単語の結果が届いていれば、登録できたときだけ欄を空にする。登録できなかったときは、打ち直さずに
-/// 登録し直せるように残す。待つ間に欄を打ち直していれば、新しく打った方は消さない。
+/// 登録し直せるように残す。待つ間に欄を打ち直していれば、新しく打った方は消さない。成否は、その登録への結果で決める
+/// （待つ間に頼んだ削除などの結果では決めない）。
 pub(crate) fn settle_added(s: &mut Settings, cx: &App) {
     let Some(adding) = &s.engine.adding else {
         return;
     };
-    if !engine_settings_settled(cx) {
+    let Some(settings) = engine_answer(adding.edit, cx) else {
         return;
-    }
+    };
     // 保存できた後にエンジンを起動し直せなかったときは、単語の一覧が届かないが、登録はできている。
-    let added = engine_settings(&s.engine.id, cx).is_some_and(|settings| {
-        let words = settings.dictionary.as_ref().map(|d| &d.words);
-        !settings.failed
-            && (settings.unavailable || words.is_some_and(|words| words.contains(&adding.word)))
-    });
+    let words = settings.dictionary.as_ref().map(|d| &d.words);
+    let added = !settings.failed
+        && (settings.unavailable || words.is_some_and(|words| words.contains(&adding.word)));
     let unchanged = s.engine.text.value == adding.text && s.engine.reading.value == adding.reading;
     if added && unchanged {
         s.engine.text.value.clear();
@@ -403,9 +403,11 @@ fn form(
     let waiting = composing(cx) || s.engine.adding.is_some();
     let add = match word {
         Some(word) if !waiting => add.on_click(cx.listener(move |this, _, _, cx| {
-            edit_engine(this.engine.id.clone(), Edit::Add(word.clone()), cx);
+            let edit = edit_engine(this.engine.id.clone(), Edit::Add(word.clone()), cx);
+            keep_engine_answer(edit, cx);
             this.engine.adding = Some(Adding {
                 word: word.clone(),
+                edit,
                 text: this.engine.text.value.clone(),
                 reading: this.engine.reading.value.clone(),
             });

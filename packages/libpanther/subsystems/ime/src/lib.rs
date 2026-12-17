@@ -278,16 +278,24 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
             let learned = platform::learned(dir, engine)?;
             // エンジンが自分でもロックを取る保存先（Windows の同梱のエンジン）は、アプリが落ちた後もエンジンが学習を書き出して
             // いることがある。書き出し終えるまで、どれも消さない。ロックのファイルは残す（開いたまま消すと、フォルダーを
-            // 消せない）。
-            let mut saving = Vec::new();
+            // 消せない）。1 つのエンジンの学習だけを消すときは、学習がその保存先の中にあるので、学習を含むフォルダーも調べる。
+            let mut saving: Vec<(PathBuf, File)> = Vec::new();
             for path in &learned {
-                let engine_lock = path.join(ENGINE_LOCK);
-                if path.is_dir() && engine_lock.try_exists()? {
-                    saving.push((path, lock_file(&engine_lock)?));
+                for at in path
+                    .ancestors()
+                    .take_while(|at| at.starts_with(dir) && *at != dir)
+                {
+                    let engine_lock = at.join(ENGINE_LOCK);
+                    if !saving.iter().any(|(held, _)| held == at)
+                        && at.is_dir()
+                        && engine_lock.try_exists()?
+                    {
+                        saving.push((at.to_path_buf(), lock_file(&engine_lock)?));
+                    }
                 }
             }
             for learned in &learned {
-                if saving.iter().any(|(path, _)| *path == learned) {
+                if saving.iter().any(|(path, _)| path == learned) {
                     for inner in std::fs::read_dir(learned)? {
                         let inner = inner?.path();
                         if inner.file_name() != Some(ENGINE_LOCK.as_ref()) {
@@ -694,6 +702,25 @@ fn run(
             }
             _ => None,
         };
+        // 学習の消去や設定の変更で入力を終える前に、エンジンが後から返した結果を受け取る（`End` と同じ）。そこで確定した
+        // 文字列は、変換中の文字列より先に届ける。
+        let mut late = String::new();
+        if ends
+            && session.is_some()
+            && let Some(b) = backend.as_mut()
+        {
+            match b.poll() {
+                Ok(Some(polled)) => {
+                    late = polled.commit;
+                    shown = polled.state;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    logger::warn!("the input method engine stopped", error = e);
+                    failed |= discard(&mut backend, &mut kept);
+                }
+            }
+        }
         let outcome = match (&mut backend, command) {
             (Some(b), None) => match b.poll().transpose() {
                 None => continue,
@@ -865,6 +892,10 @@ fn run(
                 }
             }
             None => Outcome::default(),
+        };
+        let outcome = Outcome {
+            commit: late + &outcome.commit,
+            ..outcome
         };
         shown = outcome.state.clone();
         if let Some(session) = session {
