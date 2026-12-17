@@ -7,7 +7,11 @@ use std::{
     os::unix::process::CommandExt,
     path::Path,
     process::{Child, Command, Stdio},
-    sync::mpsc,
+    sync::{
+        Arc, Mutex, MutexGuard, PoisonError,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, RecvTimeoutError, Sender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -35,6 +39,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 /// 終了を頼んでから、強制的に終了させるまでの時間。fcitx5 は終了するときに辞書を書き出す。
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
+/// 起動を待つ間と、応答を待つ呼び出しの間に、[`Ime`](super::Ime) のドロップ（`stop`）を見る間隔。
+const STOP_POLL: Duration = Duration::from_millis(20);
 
 /// fcitx5 に伝える、このアプリができること（fcitx の `CapabilityFlag`）。変換中の文字列（書式付き）と候補を自分で表示し、
 /// 打鍵の結果を打鍵の返答の中で受け取る。
@@ -75,8 +81,8 @@ type Panel = (
     bool,
 );
 
-/// 起動したプロセス。ドロップすると終了させる。
-struct Process(Child);
+/// 起動したプロセス。ドロップすると終了させる。終了を頼むスレッド（[`watch`]）と共有する。
+struct Process(Arc<Mutex<Child>>);
 
 impl Process {
     /// `command` を起動する。このアプリが落ちたときは、カーネルが終了させる。
@@ -91,31 +97,72 @@ impl Process {
             )
         };
         command.stdin(Stdio::null()).stderr(Stdio::null());
-        command.spawn().map(Self)
+        command
+            .spawn()
+            .map(|child| Self(Arc::new(Mutex::new(child))))
     }
 
-    fn running(&mut self) -> bool {
-        matches!(self.0.try_wait(), Ok(None))
+    fn child(&self) -> MutexGuard<'_, Child> {
+        lock(&self.0)
     }
+
+    fn running(&self) -> bool {
+        matches!(self.child().try_wait(), Ok(None))
+    }
+}
+
+fn lock(child: &Mutex<Child>) -> MutexGuard<'_, Child> {
+    child.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// まだ終了していなければ、終了を頼む（SIGTERM）。終了していれば `false`。
+fn terminate(child: &mut Child) -> bool {
+    if !matches!(child.try_wait(), Ok(None)) {
+        return false;
+    }
+    // SAFETY: ロックの中で、終了をまだ回収していない（`try_wait` が `None` を返した）自分の子を指すので、PID は再利用されて
+    // いない。
+    unsafe { libc::kill(child.id() as libc::pid_t, libc::SIGTERM) };
+    true
 }
 
 impl Drop for Process {
     fn drop(&mut self) {
-        if !self.running() {
+        if !terminate(&mut self.child()) {
             return;
         }
-        // SAFETY: まだ wait していない自分の子なので、PID は再利用されていない。
-        unsafe { libc::kill(self.0.id() as libc::pid_t, libc::SIGTERM) };
         let deadline = Instant::now() + STOP_TIMEOUT;
         while self.running() {
             if Instant::now() > deadline {
-                let _ = self.0.kill();
-                let _ = self.0.wait();
+                let mut child = self.child();
+                let _ = child.kill();
+                let _ = child.wait();
                 return;
             }
             thread::sleep(Duration::from_millis(10));
         }
     }
+}
+
+/// `stop` が立ったら、応答を待っている途中でも fcitx5 に終了を頼む。fcitx5 は辞書を書き出して終了し、待っていた呼び出しは
+/// D-Bus（`dbus-daemon`）からエラーで返るので、ワーカーは [`CALL_TIMEOUT`] を待たずに終了へ進める。返した送信側を
+/// ドロップすると（[`Fcitx`] をドロップすると）、見るのをやめる。
+fn watch(fcitx: &Process, stop: Arc<AtomicBool>) -> std::io::Result<Sender<()>> {
+    let child = Arc::downgrade(&fcitx.0);
+    let (alive, dropped) = mpsc::channel::<()>();
+    thread::Builder::new()
+        .name("ime-stop".into())
+        .spawn(move || {
+            while let Err(RecvTimeoutError::Timeout) = dropped.recv_timeout(STOP_POLL) {
+                if stop.load(Ordering::Relaxed) {
+                    if let Some(child) = child.upgrade() {
+                        terminate(&mut lock(&child));
+                    }
+                    return;
+                }
+            }
+        })?;
+    Ok(alive)
 }
 
 pub(crate) struct Fcitx {
@@ -133,21 +180,35 @@ pub(crate) struct Fcitx {
     page: usize,
     /// 読み込んだ最後のページの後に、まだ候補がある。
     more: bool,
+    /// ドロップすると、[`watch`] のスレッドが終わる。
+    _watch: Sender<()>,
     // 宣言の順にドロップする。fcitx5 は、D-Bus より先に終了させる。
     _fcitx: Process,
     _daemon: Process,
 }
 
 impl Fcitx {
-    /// 設定と辞書を `dir` に置く fcitx5 を起動する。
-    pub(crate) fn start(dir: &Path) -> Result<Self> {
+    /// 設定と辞書を `dir` に置く fcitx5 を起動する。`stop` が立つと、起動や応答を待っている途中でも fcitx5 を終了させ、
+    /// 待っている呼び出しを `Err` で戻す。
+    pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
         let config = dir.join("fcitx5/config");
         os::write_file(&config.join("config"), CONFIG)?;
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
         let runtime = runtime.unwrap_or_else(|| "/tmp".into());
         // アドレスの読み取りも含めて、起動を待つ上限にする。
         let deadline = Instant::now() + START_TIMEOUT;
-        let mut daemon = Process::spawn(
+        // 期限を過ぎたかドロップされたら、起動に失敗したことにする（ドロップで子を終了させる）。呼び出し 1 つは
+        // CALL_TIMEOUT で区切られ、ドロップされれば `watch` が fcitx5 を終了させて戻す。
+        let late = || {
+            if stop.load(Ordering::Relaxed) {
+                Err("the input method is stopping")
+            } else if Instant::now() > deadline {
+                Err("fcitx5 did not start in time")
+            } else {
+                Ok(())
+            }
+        };
+        let daemon = Process::spawn(
             Command::new("dbus-daemon")
                 .args(["--session", "--nofork", "--nopidfile", "--print-address=1"])
                 .arg(format!(
@@ -157,7 +218,8 @@ impl Fcitx {
                 .stdout(Stdio::piped()),
         )
         .map_err(|e| format!("dbus-daemon: {e}"))?;
-        let stdout = daemon.0.stdout.take().ok_or("dbus-daemon has no output")?;
+        let stdout = daemon.child().stdout.take();
+        let stdout = stdout.ok_or("dbus-daemon has no output")?;
         // アドレスを出さずに止まった dbus-daemon を待ち続けないよう、別のスレッドで読む。終了させれば、読み取りも終わる。
         let (sender, lines) = mpsc::channel();
         thread::Builder::new()
@@ -167,11 +229,17 @@ impl Fcitx {
                 let read = BufReader::new(stdout).read_line(&mut address);
                 let _ = sender.send(read.map(|_| address));
             })?;
-        let address = lines
-            .recv_timeout(deadline.saturating_duration_since(Instant::now()))
-            .map_err(|_| "dbus-daemon did not print its address")??;
+        let address = loop {
+            match lines.recv_timeout(STOP_POLL) {
+                Ok(read) => break read?,
+                Err(RecvTimeoutError::Timeout) => late()?,
+                Err(RecvTimeoutError::Disconnected) => {
+                    return Err("dbus-daemon did not print its address".into());
+                }
+            }
+        };
         let address = address.trim();
-        let mut fcitx = Process::spawn(
+        let fcitx = Process::spawn(
             Command::new("fcitx5")
                 .args(["-D", "--keep", "--disable", DISABLED])
                 .env("DBUS_SESSION_BUS_ADDRESS", address)
@@ -182,16 +250,12 @@ impl Fcitx {
                 .stdout(Stdio::null()),
         )
         .map_err(|e| format!("fcitx5: {e}"))?;
+        let watching = watch(&fcitx, stop.clone())?;
         let bus = Builder::address(address)?
             .method_timeout(CALL_TIMEOUT)
             // 受け取り手が待っていない間に届くシグナルで、受信が止まらないようにする。
             .max_queued(1024)
             .build()?;
-        // 期限を過ぎていたら、起動に失敗したことにする（ドロップで子を終了させる）。呼び出し 1 つは CALL_TIMEOUT で区切られる。
-        let late = || match Instant::now() > deadline {
-            true => Err("fcitx5 did not start in time"),
-            false => Ok(()),
-        };
         let names = DBusProxy::new(&bus)?;
         while !names.name_has_owner(SERVICE.try_into()?)? {
             if !fcitx.running() {
@@ -223,6 +287,7 @@ impl Fcitx {
             pages: vec![Vec::new()],
             page: 0,
             more: false,
+            _watch: watching,
             _fcitx: fcitx,
             _daemon: daemon,
         };
