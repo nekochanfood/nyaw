@@ -635,6 +635,16 @@ impl FocusHandle {
         self.id.contains(other.id, window)
     }
 
+    /// Obtains whether an element tracking this handle was in the most recently rendered frame.
+    /// Key events sent to a handle that was not rendered go to the root instead. PANTHER: added.
+    pub fn is_rendered(&self, window: &Window) -> bool {
+        window
+            .rendered_frame
+            .dispatch_tree
+            .focusable_node_id(self.id)
+            .is_some()
+    }
+
     /// Dispatch an action on the element that rendered this focus handle
     pub fn dispatch_action(&self, action: &dyn Action, window: &mut Window, cx: &mut App) {
         if let Some(node_id) = window

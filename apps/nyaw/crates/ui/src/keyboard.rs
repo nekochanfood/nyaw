@@ -272,8 +272,8 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
     .pointer_mode(kernel::PointerMode::Mouse)
     // 起動時の手元のタイピング位置に、対象パネル（ダッシュボードにドックした画面も含む）と同じ向きで、
     // ホームポジションを対象の中心の左右に合わせて表示する。親子関係は作らない（対象を移動しても追従しない）。
-    .typing(home_offset(resolution) * size.x)
-    .grab_anchor(grab_anchor(resolution, size.x));
+    .typing(home_offset(kind, resolution, above).x * size.x)
+    .grab_anchor(grab_anchor(kind, resolution, above, size.x));
     cx.default_global::<crate::PanelControl>().spawns.push(spec);
 }
 
@@ -607,7 +607,10 @@ mod tests {
             assert!(local.y < -0.2 && local.z < -0.4, "{local}");
             // ホームポジションが対象の中心の左右に来る（頭の正面ではなく）。
             let home = pose.transform_point(
-                kernel::vr::Vec3::X * home_offset(spec.resolution()) * spec.base_size().x,
+                // 種類を選んでいなければテンキーレスで、変換するキーボードが無いので候補欄は無い。
+                kernel::vr::Vec3::X
+                    * home_offset(KeyboardType::Tenkeyless, spec.resolution(), 0.).x
+                    * spec.base_size().x,
             );
             let target_x = kernel.panel(target).pose.position.x;
             assert!((home.x - target_x).abs() < 1e-4, "{home}");
@@ -703,7 +706,12 @@ mod tests {
             .unwrap();
         kernel.apply(
             id,
-            PanelCommand::GrabAnchor(Some(grab_anchor(resolution, size.x))),
+            PanelCommand::GrabAnchor(Some(grab_anchor(
+                KeyboardType::Tenkeyless,
+                resolution,
+                0.,
+                size.x,
+            ))),
         );
         let home = |kernel: &kernel::Kernel<kernel::vr::mock::MockBackend>| {
             let panel = kernel.panel(id);
@@ -745,7 +753,7 @@ mod tests {
                 [
                     PanelCommand::Resize(to.0, to.1),
                     PanelCommand::FitHeight(size.y),
-                    PanelCommand::MoveGrabAnchorAcross(home_offset(to)),
+                    PanelCommand::MoveGrabAnchorAcross(home_offset(kind, to, 0.)),
                 ]
             );
             for command in commands {
@@ -754,6 +762,58 @@ mod tests {
             assert!(kernel.panel(id).size.abs_diff_eq(size, 1e-5), "{kind:?}");
             assert!(home(&kernel).abs_diff_eq(fixed, 1e-5), "{kind:?} {scale}");
             assert_eq!(kernel.panel(id).pose.orientation, pose.orientation);
+        }
+    }
+
+    /// 候補欄を出し入れしても（開いた後にエンジンの一覧が読めて、変換するキーボードが加わったときなど）、パネルの高さが
+    /// 変わるだけで、キーの並びは空間で動かない。掴む点も、キーの並びの同じ点のまま。
+    #[test]
+    fn adding_or_removing_the_candidate_bar_keeps_the_keys_in_place() {
+        type Kernel = kernel::Kernel<kernel::vr::mock::MockBackend>;
+        let kind = KeyboardType::Tenkeyless;
+        let width = kind.width();
+        for (from_above, to_above) in [(0., 40.), (40., 0.)] {
+            let mut kernel = Kernel::with_backend(Default::default(), kernel::Config::default());
+            let pose = kernel::Pose::new(
+                kernel::vr::Vec3::new(0.3, 1.1, -0.7),
+                kernel::vr::Quat::from_rotation_y(0.4) * kernel::vr::Quat::from_rotation_x(-0.5),
+            );
+            let from = panel_resolution(kind, width, from_above);
+            let size = panel_size(kind, width, from_above, 1.);
+            let id = kernel.add_panel("keyboard", pose, size, from).unwrap();
+            kernel.apply(
+                id,
+                PanelCommand::GrabAnchor(Some(grab_anchor(kind, from, from_above, size.x))),
+            );
+            // キーの並びの左上の角の、空間の位置。キーの並びはパネルの上の縁から余白と候補欄の分だけ下にある。
+            let corner = |kernel: &Kernel, resolution: (u32, u32), above: f32| {
+                let panel = kernel.panel(id);
+                let m_per_px = panel.size.x / resolution.0 as f32;
+                panel.pose.transform_point(kernel::vr::Vec3::new(
+                    (INSET - resolution.0 as f32 / 2.) * m_per_px,
+                    (resolution.1 as f32 / 2. - INSET - above) * m_per_px,
+                    0.,
+                ))
+            };
+            let home = |kernel: &Kernel| {
+                let panel = kernel.panel(id);
+                (panel.pose * panel.grab_anchor.unwrap()).position
+            };
+            let (corner_before, home_before) = (corner(&kernel, from, from_above), home(&kernel));
+            let to = panel_resolution(kind, width, to_above);
+            for command in [
+                PanelCommand::Resize(to.0, to.1),
+                PanelCommand::FitHeight(panel_size(kind, width, to_above, 1.).y),
+                PanelCommand::MoveGrabAnchorAcross(home_offset(kind, to, to_above)),
+            ] {
+                kernel.apply(id, command);
+            }
+            let after = corner(&kernel, to, to_above);
+            assert!(
+                after.abs_diff_eq(corner_before, 1e-5),
+                "{after} {corner_before}"
+            );
+            assert!(home(&kernel).abs_diff_eq(home_before, 1e-5), "{from_above}");
         }
     }
 
@@ -997,7 +1057,7 @@ mod tests {
                     commands,
                     [
                         PanelCommand::Resize(to.0, to.1),
-                        PanelCommand::MoveGrabAnchorAcross(home_offset(to)),
+                        PanelCommand::MoveGrabAnchorAcross(home_offset(KeyboardType::Full, to, 0.)),
                     ],
                     "{layout}"
                 );
@@ -1014,7 +1074,12 @@ mod tests {
                 let id = kernel.add_panel("keyboard", pose, size, from).unwrap();
                 kernel.apply(
                     id,
-                    PanelCommand::GrabAnchor(Some(grab_anchor(from, size.x))),
+                    PanelCommand::GrabAnchor(Some(grab_anchor(
+                        KeyboardType::Full,
+                        from,
+                        0.,
+                        size.x,
+                    ))),
                 );
                 let home = |kernel: &kernel::Kernel<kernel::vr::mock::MockBackend>| {
                     let panel = kernel.panel(id);
