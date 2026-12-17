@@ -259,8 +259,26 @@ impl Engines {
         (self.mozc, self.panther, self.current) = (None, None, None);
     }
 
-    /// `process` だけを終了させる（次に使うときに起動し直す）。
+    /// `process` だけを終了させる（次に使うときに起動し直す）。終了を待つ間に止めるよう頼まれたら（[`crate::Ime`] の
+    /// ドロップ）、もう一方のプロセスにもすぐ終了を頼む。待つのを 1 つずつにすると、Ime の待つ 3 秒を超える。
     fn stop_one(&mut self, process: Process) {
+        let program = match process {
+            Process::Mozc => self.mozc.as_mut().map(|m| &mut m.program),
+            Process::Panther => self.panther.as_mut().map(|p| &mut p.program),
+        };
+        if let Some(program) = program {
+            program.stdin = None;
+            let deadline = *program
+                .deadline
+                .get_or_insert_with(|| Instant::now() + STOP_TIMEOUT);
+            while program.alive() && Instant::now() < deadline && !self.stop.load(Ordering::Relaxed)
+            {
+                thread::sleep(Duration::from_millis(10));
+            }
+        }
+        if self.stop.load(Ordering::Relaxed) {
+            self.ask_to_stop();
+        }
         match process {
             Process::Mozc => self.mozc = None,
             Process::Panther => self.panther = None,
