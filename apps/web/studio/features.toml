@@ -322,6 +322,7 @@ steps = [
   { panel = { role = "screen", out = "features/settings-pointer-{theme}.webp", size = 1024 } },
 ]
 
+# 設定: 入力 → キーボード → 外観。キーボードの設定は外観と言語の入り口で、図にするのは外観（先頭の行）
 [[shot]]
 name = "keyboard-settings"
 each_look = true
@@ -338,7 +339,6 @@ steps = [
     0.406,
   ] } },
   { wait = 800 },
-  # 入力 → キーボードは、外観と言語の入り口。図にするのは外観（先頭の行）
   { click = { on = "screen", at = [
     0.44,
     0.172,
