@@ -225,6 +225,13 @@ fn late_commits_arrive_before_forgetting_or_editing() {
         fn end(&mut self) -> Result<()> {
             self.0.end()
         }
+        fn settings(&mut self, engine: &str) -> Result<Settings> {
+            Ok(Settings {
+                engine: engine.into(),
+                learning: Learning::Own,
+                ..Settings::default()
+            })
+        }
     }
     for last in [
         Command::Forget,
@@ -639,6 +646,10 @@ fn settings_are_changed_and_reported() {
                     value: self.1.clone(),
                     values: Vec::new(),
                 }],
+                learning: match engine {
+                    "fake" => Learning::Own,
+                    _ => Learning::Unknown,
+                },
                 ..Settings::default()
             })
         }
@@ -714,6 +725,15 @@ fn settings_are_changed_and_reported() {
         assert_eq!(settings(), (OFF.into(), failed));
         updates(&ime, 1);
     }
+    // エンジンが学習すると示さない ID（ない ID など）は、置き場が名前で決まっても消したことにしない。
+    ime.send(begin(5));
+    updates(&ime, 1);
+    ime.send(Command::Edit {
+        engine: "none".into(),
+        edit: Edit::Forget,
+    });
+    assert_eq!(settings(), (OFF.into(), true));
+    updates(&ime, 1);
     let order: Vec<_> = logged.try_iter().collect();
     assert_eq!(order, ["start", "Some(\"fake\") Forget", "start", "start"]);
 
