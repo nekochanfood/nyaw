@@ -52,6 +52,8 @@ Source: "..\target\release\steamaudio-THIRDPARTY.md"; DestDir: "{app}"; Flags: i
 ; 日本語の変換エンジン。.github/workflows/mozc.yml（手元では packages/libpanther/subsystems/ime/mozc/build.sh）が配置する。存在しなければここでエラーになる
 Source: "..\target\release\panther-mozc.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\target\release\panther-mozc-THIRDPARTY.html"; DestDir: "{app}"; Flags: ignoreversion
+; 中国語と韓国語の変換エンジン。`cargo build` で packages/libpanther/subsystems/ime/build.rs が配置する。存在しなければここでエラーになる
+Source: "..\target\release\panther-ime\*"; DestDir: "{app}\panther-ime"; Flags: ignoreversion recursesubdirs
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE-MPL"
 Source: "..\..\..\LICENSE-BRAND"; DestDir: "{app}"
 Source: "..\..\..\packages\libpanther\LICENSE-MIT"; DestDir: "{app}"

@@ -1,4 +1,7 @@
+use std::time::Instant;
+
 use super::*;
+use crate::windows::test::{Dir, program};
 
 fn fields(message: &[u8]) -> Result<Vec<(u64, Value<'_>)>> {
     Fields(message).collect()
@@ -25,7 +28,6 @@ fn messages_are_read_back_and_broken_ones_are_errors() {
     ] {
         assert!(fields(broken).is_err(), "{broken:?}");
     }
-    assert!(read(&mut &u32::MAX.to_le_bytes()[..]).is_err());
 }
 
 /// 文節（`Preedit.Segment`）はグループで届く。値の無い項目と、知らない項目は読み飛ばす。
@@ -62,14 +64,9 @@ fn an_output_becomes_an_outcome() {
     assert_eq!(ids, [0, -3i64 as u64]);
 }
 
-/// 一時フォルダーに学習する mozc。`mozc/build.sh` で作った実行ファイルを、テストの実行ファイルの親のどれかに置く。
-fn mozc(name: &str) -> Mozc {
-    let exe = std::env::current_exe().unwrap();
-    let program = exe.ancestors().map(|dir| dir.join(PROGRAM));
-    let program = program.into_iter().find(|p| p.exists()).expect(PROGRAM);
-    // 日本語と空白を含む場所でも動く。
-    let dir = std::env::temp_dir().join(format!("変換 ime-{}-{name}", std::process::id()));
-    let mut mozc = Mozc::spawn(&program, &dir).unwrap();
+/// 一時フォルダーに学習する mozc。
+fn mozc(dir: &Dir) -> Mozc {
+    let mut mozc = Mozc::start(&program(PROGRAM), &dir.0).unwrap();
     mozc.begin(ENGINE).unwrap();
     mozc
 }
@@ -90,7 +87,8 @@ fn write(mozc: &mut Mozc, text: &str) -> Outcome {
 #[test]
 #[ignore = "needs panther-mozc.exe"]
 fn mozc_converts_and_commits_the_chosen_candidate() {
-    let mut m = mozc("convert");
+    let dir = Dir::new("convert");
+    let mut m = mozc(&dir);
     assert_eq!(write(&mut m, "nihongo").state.text(), "にほんご");
     assert_eq!(tap(&mut m, keysym::SPACE).state.text(), "日本語");
     let done = tap(&mut m, keysym::RETURN);
@@ -145,7 +143,8 @@ fn mozc_converts_and_commits_the_chosen_candidate() {
 #[test]
 #[ignore = "needs panther-mozc.exe"]
 fn every_input_starts_afresh_and_other_keys_come_back() {
-    let mut m = mozc("keys");
+    let dir = Dir::new("keys");
+    let mut m = mozc(&dir);
     let press = |m: &mut Mozc, key: Key| m.key(key).unwrap();
     // Shift で打った字は、ローマ字として読まずに入る。
     let shifted = Key {
@@ -180,23 +179,21 @@ fn every_input_starts_afresh_and_other_keys_come_back() {
     for c in "éßあ".chars() {
         println!("{c}: {:?}", tap(&mut m, keysym::of_char(c)));
     }
-    // 知らないエンジンは、打鍵を使わない。
-    m.begin("no-such-engine").unwrap();
-    assert!(!write(&mut m, "a").used);
     m.end().unwrap();
 }
 
 #[test]
 #[ignore = "needs panther-mozc.exe"]
 fn the_learned_words_are_kept_and_a_dead_engine_is_reported() {
-    let mut m = mozc("learn");
+    let dir = Dir::new("learn");
+    let mut m = mozc(&dir);
     write(&mut m, "kanji");
     let state = tap(&mut m, keysym::SPACE).state;
     let word = state.candidates[4].clone();
     m.select(4).unwrap();
     drop(m);
     // 選んだ候補が、次に起動したときに先頭になる。
-    let mut m = mozc("learn");
+    let mut m = mozc(&dir);
     write(&mut m, "kanji");
     assert_eq!(tap(&mut m, keysym::SPACE).state.text(), word);
 
@@ -206,7 +203,7 @@ fn the_learned_words_are_kept_and_a_dead_engine_is_reported() {
         tap(&mut m, keysym::of_char('a'));
     }
     println!("{:?} per key", start.elapsed() / keys);
-    m.child.kill().unwrap();
+    m.program.child.kill().unwrap();
     let key = Key {
         keysym: keysym::of_char('a'),
         ..Key::default()

@@ -2,7 +2,7 @@
 //! OS の IME やほかのアプリの入力には関わらない。
 //!
 //! 変換エンジンは OS ごとに異なる（[`Backend`] の実装）。Linux では、このアプリ専用に起動した fcitx5 を使う。Windows では、
-//! 同梱の mozc を使う。
+//! 同梱の mozc（日本語）、Rime（中国語）、libhangul（韓国語）を使う。
 //! エンジンとのやり取りはワーカースレッドが行い、呼び出し側は [`Command`] を送り、[`Event`] を後で受け取る。
 
 use std::{
@@ -232,7 +232,7 @@ fn backend(dir: PathBuf) -> Result<Box<dyn Backend>> {
 
 #[cfg(windows)]
 fn backend(dir: PathBuf) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(windows::Mozc::start(&dir)?))
+    Ok(Box::new(windows::Engines::new(&dir)?))
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
