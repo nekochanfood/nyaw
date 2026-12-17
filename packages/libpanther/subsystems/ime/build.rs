@@ -77,8 +77,7 @@ mod windows {
                 .find(|p| p.file_name().is_some_and(|n| n == "build"))
                 .and_then(Path::parent)
                 .ok_or("OUT_DIR is not under target/<profile>/build")?;
-            let target = bin.parent().ok_or("no target directory")?;
-            let built = built(target, sources, name, files, build)?;
+            let built = built(sources, name, files, build)?;
             // build.build-dir を分けると、OUT_DIR は中間ファイルの側にあり、実行ファイルの置き場が分からない
             if env::var_os("CARGO_BUILD_BUILD_DIR").is_some() {
                 return Err(format!(
@@ -107,7 +106,6 @@ mod windows {
 
     /// 作った変換エンジンのあるディレクトリ。まだ無ければ作る。
     fn built(
-        target: &Path,
         sources: &str,
         name: &str,
         files: &[&str],
@@ -131,8 +129,9 @@ mod windows {
         if built.exists() {
             fs::remove_dir_all(&built)?;
         }
-        // 中間ファイルは数 GB になることがあるので、target に置き、成功したら消す。失敗したときは残し、次に続きから始める。
-        let work = target.join(sources);
+        // 中間ファイルは数 GB になることがあるので、成功したら消す。失敗したときは残し、次に続きから始める。丸ごと消すので、
+        // このスクリプトだけが使う所に置く（target の中だと、別の `--target-dir` の出力と重なることがある）。
+        let work = store.join("work");
         let out = work.join("out");
         fs::create_dir_all(&out)?;
         build(&work, &out)?;
