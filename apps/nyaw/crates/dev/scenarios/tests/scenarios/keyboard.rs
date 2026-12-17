@@ -294,8 +294,11 @@ fn settle_candidates(kit: &mut impl Driver<KeyboardTest>) {
 fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
     use kernel::subsystems::ime::Ime;
     keyboard::shared().as_ref().unwrap();
+    // 学習した内容を消すので、利用者の保存先は使わない。試験の終わりに消すよう、`kit` より先に宣言する（後にドロップ
+    // され、エンジンが終了してから消える）。
+    let learned = Learned::new();
     let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
-    kit.kernel.set_ime(Ime::start());
+    kit.kernel.set_ime(Ime::start_in(learned.0.clone()));
     kit.app(|cx| {
         let mozc = LanguageKeyboard {
             engine: Some("mozc".into()),
@@ -324,11 +327,35 @@ fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
     wait(&mut kit, "日本語\nあ", true, STARTING);
 }
 
+/// 実際の変換エンジンが学習と設定（登録した単語など）を置く、この試験だけが使う新しいフォルダー。ドロップすると消す。
+/// 利用者やほかの実行の学習と辞書を変えず、並べて走る試験とも保存先のロック（`ime/lock`）を取り合わない。
+struct Learned(std::path::PathBuf);
+
+impl Learned {
+    fn new() -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let name = format!("ime-scenario-{}-{nanos}", std::process::id());
+        let learned = Self(std::env::temp_dir().join(name));
+        std::fs::create_dir(&learned.0).unwrap();
+        learned
+    }
+}
+
+impl Drop for Learned {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 /// 中国語と韓国語の実際の変換エンジンでも、同じ操作で変換できる。キーも候補も押すだけなので、どのランタイムでも通す。
 fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTest>) {
     use kernel::subsystems::ime::{self, Ime};
     keyboard::shared().as_ref().unwrap();
-    kit.set_ime(Ime::start());
+    let learned = Learned::new();
+    kit.set_ime(Ime::start_in(learned.0.clone()));
     let pinyin = if cfg!(windows) {
         "rime:pinyin_simp"
     } else {
@@ -342,16 +369,12 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
         });
         preferences::edit_keyboards(cx, |k| *k = k.clone().with(list));
     });
-    // 前に実行したときに登録した単語が残っていれば消す。
+    // 学習の保存先は新しいので、前に実行したときに登録した単語は無い。
     let word = ime::Word {
         text: "猫罐头".into(),
         reading: "nihao".into(),
         ..Default::default()
     };
-    kit.app(|cx| {
-        ui::keyboard::edit_engine(pinyin.into(), ime::Edit::Remove(word.clone()), cx);
-    });
-    kit.step();
     kit.click("keyboard-test-field").step().step();
     // nihao。候補を押して確定する。
     for key in ["AB06", "AD08", "AC06", "AC01", "AD09"] {
@@ -408,6 +431,9 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
         "{words:?}"
     );
     assert!(!settings.failed && !settings.options.is_empty());
+    // 学習の保存先を消す前に、エンジンを終了させる（`kit` は、この関数より後にドロップされる）。
+    kit.set_ime(Ime::fixed().0);
+    drop(learned);
 }
 on_every_runtime!(
     #[ignore = "needs the Pinyin and Hangul engines (fcitx5-chinese-addons and fcitx5-hangul on Linux)"]

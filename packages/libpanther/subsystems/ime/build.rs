@@ -54,7 +54,7 @@ mod windows {
     pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
     /// `sources` から `build`（作業ディレクトリと出力先を受け取る）で作った変換エンジン `name` を、配置先の `to` に置く。
-    /// `files` は、作ったものに必ずあるファイル。欠けていれば作り直す。
+    /// `files` は、作ったものに必ずあるファイル。これか、作ったときにあったファイルのどれかが欠けていれば作り直す。
     pub fn place(
         skip: &str,
         sources: &str,
@@ -114,7 +114,13 @@ mod windows {
         let store =
             PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?).join(name);
         let built = store.join(format!("{:016x}", source_hash(sources)?));
-        let complete = || files.iter().all(|file| built.join(file).is_file());
+        // 作ったときのファイルの一覧。必ずあるファイルだけでは、辞書の一部などが消えても気づかないので、すべて確かめる。
+        let manifest = built.with_extension("files");
+        let complete = || {
+            files.iter().all(|file| built.join(file).is_file())
+                && fs::read_to_string(&manifest)
+                    .is_ok_and(|listed| listed.lines().all(|file| built.join(file).is_file()))
+        };
         if complete() {
             return Ok(built);
         }
@@ -126,6 +132,7 @@ mod windows {
             return Ok(built);
         }
         // 一部が消えたものは作り直す
+        let _ = fs::remove_file(&manifest);
         if built.exists() {
             fs::remove_dir_all(&built)?;
         }
@@ -139,6 +146,10 @@ mod windows {
         let partial = built.with_extension("partial");
         copy(&out, &partial)?;
         fs::rename(&partial, &built)?;
+        // 一覧は最後に書く。書く前に止まれば、次のビルドで作り直す。
+        let mut listed = Vec::new();
+        list(&built, Path::new(""), &mut listed)?;
+        fs::write(&manifest, listed.join("\n"))?;
         if let Err(e) = fs::remove_dir_all(&work) {
             println!("cargo:warning=cannot delete {}: {e}", work.display());
         }
@@ -166,6 +177,20 @@ mod windows {
             println!("cargo:rerun-if-changed={}", to.display());
         }
         Ok(newest)
+    }
+
+    /// `dir` の下のファイルを、`dir` からの相対パスで `files` に足す。
+    fn list(dir: &Path, relative: &Path, files: &mut Vec<String>) -> Result<()> {
+        for entry in fs::read_dir(dir.join(relative))? {
+            let entry = entry?;
+            let path = relative.join(entry.file_name());
+            if entry.file_type()?.is_dir() {
+                list(dir, &path, files)?;
+            } else {
+                files.push(path.to_str().ok_or("the path is not UTF-8")?.into());
+            }
+        }
+        Ok(())
     }
 
     /// ディレクトリの内容のハッシュ（FNV-1a）。Rust の版が変わっても同じ値になるよう、標準ライブラリのものは使わない。

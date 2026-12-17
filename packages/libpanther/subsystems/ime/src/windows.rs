@@ -4,6 +4,7 @@
 //! 日本語は mozc（[`mozc`]）、中国語と韓国語は Rime と libhangul（[`panther`]）を使う。どちらも使うときまで起動しない。
 
 use std::{
+    fs::File,
     io::{Read, Write},
     os::windows::process::CommandExt,
     path::{Path, PathBuf},
@@ -44,8 +45,15 @@ fn engine(id: &str, name: &str, language: &str) -> Engine {
     }
 }
 
-pub(crate) fn backend(dir: &Path, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(Engines::new(dir, stop.clone())?))
+/// `lock` は、学習した内容の保存先のロック（`crate::lock`）。mozc は保存先に自分のロックを取るので、渡さない。
+pub(crate) fn backend(dir: &Path, stop: &Arc<AtomicBool>, _: &File) -> Result<Box<dyn Backend>> {
+    let mut engines = Engines::new(dir, stop.clone())?;
+    // エンジンを同梱していないビルドは、起動しなかったことにする（呼び出し側がロックをすぐ外す。一覧を返しただけで持ち
+    // 続けると、同じ保存先を使うほかのプロセスが、変換も学習の消去もできない）。
+    if engines.engines()?.is_empty() {
+        return Err("no input method engine is bundled".into());
+    }
+    Ok(Box::new(engines))
 }
 
 /// 好みの項目（[`Choice`]）の定義。
@@ -201,7 +209,21 @@ impl Engines {
 
     /// 始めている入力のエンジンを呼ぶ。始めていなければ、何も変換しない。
     fn call(&mut self, call: impl FnOnce(&mut dyn Backend) -> Result<Outcome>) -> Result<Outcome> {
-        self.current().map_or_else(|| Ok(Outcome::default()), call)
+        let result = self.current().map_or_else(|| Ok(Outcome::default()), call);
+        self.checked(result)
+    }
+
+    /// 始めている入力のエンジンが `Err` を返したら、そのプロセスだけを終了する（次に使うときに起動し直す）。ほかの
+    /// プロセスは、使い続ける（[`Backend::recovers`]）。
+    fn checked<T>(&mut self, result: Result<T>) -> Result<T> {
+        if result.is_err() {
+            match self.current.take() {
+                Some(Process::Mozc) => self.mozc = None,
+                Some(Process::Panther) => self.panther = None,
+                None => {}
+            }
+        }
+        result
     }
 }
 
@@ -248,15 +270,25 @@ impl Backend for Engines {
         if self.panther.as_mut().is_some_and(|p| !p.program.alive()) {
             self.panther = None;
         }
-        self.end()?;
-        self.current = if engine == mozc::ENGINE {
-            if self.mozc.is_none() {
+        // 前のエンジンを終えられなくても（そのプロセスは終了する）、次のエンジンは始める。
+        if let Err(e) = self.end() {
+            logger::warn!("the input method engine stopped", error = e);
+        }
+        let process = if engine == mozc::ENGINE {
+            Process::Mozc
+        } else if panther::engine(engine).is_some() {
+            Process::Panther
+        } else {
+            logger::warn!("the input method engine is missing", engine = engine);
+            return Ok(());
+        };
+        // 起動できなければ、そのプロセスは無いまま（次の `begin` で起動し直す）。ほかのプロセスはそのまま使える。
+        match process {
+            Process::Mozc if self.mozc.is_none() => {
                 let program = self.programs.join(mozc::PROGRAM);
                 self.mozc = Some(mozc::Mozc::start(&program, &self.dir, self.stop.clone())?);
             }
-            Some(Process::Mozc)
-        } else if panther::engine(engine).is_some() {
-            if self.panther.is_none() {
+            Process::Panther if self.panther.is_none() => {
                 let program = self.programs.join(panther::PROGRAM);
                 self.panther = Some(panther::Panther::start(
                     &program,
@@ -264,12 +296,11 @@ impl Backend for Engines {
                     self.stop.clone(),
                 )?);
             }
-            Some(Process::Panther)
-        } else {
-            logger::warn!("the input method engine is missing", engine = engine);
-            None
-        };
-        self.current().map_or(Ok(()), |b| b.begin(engine))
+            _ => {}
+        }
+        self.current = Some(process);
+        let begun = self.current().map_or(Ok(()), |b| b.begin(engine));
+        self.checked(begun)
     }
 
     fn key(&mut self, key: Key) -> Result<Outcome> {
@@ -286,6 +317,7 @@ impl Backend for Engines {
 
     fn end(&mut self) -> Result<()> {
         let ended = self.current().map_or(Ok(()), |b| b.end());
+        let ended = self.checked(ended);
         self.current = None;
         ended
     }
@@ -311,6 +343,10 @@ impl Backend for Engines {
         Store::set(&self.dir, engine, id, value)?;
         self.stop();
         Ok(())
+    }
+
+    fn recovers(&mut self) -> bool {
+        true
     }
 }
 

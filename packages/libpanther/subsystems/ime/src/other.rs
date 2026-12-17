@@ -1,13 +1,14 @@
 //! 変換エンジンが無い OS。
 
 use std::{
+    fs::File,
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
 };
 
 use crate::{Backend, Dictionary, Learning, Result, Word};
 
-pub(crate) fn backend(_: &Path, _: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
+pub(crate) fn backend(_: &Path, _: &Arc<AtomicBool>, _: &File) -> Result<Box<dyn Backend>> {
     Err("no input method engine for this system".into())
 }
 

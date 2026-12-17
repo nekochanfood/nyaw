@@ -83,7 +83,7 @@ fn start_with(name: &str, stop: Arc<AtomicBool>) -> (Dir, Fcitx) {
     // 共有の一時フォルダーに、ほかの利用者が先に置いたもの（リンクなど）を使わないよう、新しく作れたときだけ使う。
     std::fs::create_dir(&path).unwrap();
     let dir = Dir(path);
-    let fcitx = Fcitx::start(&dir.0, stop).unwrap();
+    let fcitx = Fcitx::start(&dir.0, stop, None).unwrap();
     (dir, fcitx)
 }
 
@@ -394,7 +394,7 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     for engine in ["mozc", "hangul"] {
         assert!(change(&dir.0, Some(engine), &Edit::Add(word.clone())).is_err());
     }
-    let restart = || Fcitx::start(&dir.0, Arc::default()).unwrap();
+    let restart = || Fcitx::start(&dir.0, Arc::default(), None).unwrap();
     let typed = |f: &mut Fcitx, engine: &str, text: &str| {
         f.begin(engine).unwrap();
         write(f, text).state
@@ -446,6 +446,38 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
             println!("  {} = {} ({}) {:?}", o.id, o.value, o.name, o.values);
             assert!(o.values.is_empty() || o.values.iter().any(|(id, _)| *id == o.value));
         }
+    }
+}
+
+/// アプリが落ちて学習のロックのファイルを閉じても、ファイルを渡した子（fcitx5）が終わるまでは、ほかのプロセスは
+/// ロックを取れない。
+#[test]
+fn a_shared_lock_lasts_until_the_child_ends() {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("ime-test-{}-{nanos}-shared-lock", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    std::fs::create_dir(&path).unwrap();
+    let dir = Dir(path);
+    let file = crate::lock(&dir.0).unwrap();
+    let mut command = Command::new("sleep");
+    command.arg("60");
+    share(&mut command, &file);
+    let child = Process::spawn(&mut command, None, STOP_TIMEOUT).unwrap();
+    drop(file);
+    assert!(crate::lock(&dir.0).is_err());
+    {
+        let mut child = child.child();
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    // 並べて走るほかの試験が子を起動すると、exec までの間だけファイルを持つことがあるので、少し待つ。
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while crate::lock(&dir.0).is_err() {
+        assert!(Instant::now() < deadline, "the lock outlived the child");
+        thread::sleep(Duration::from_millis(5));
     }
 }
 

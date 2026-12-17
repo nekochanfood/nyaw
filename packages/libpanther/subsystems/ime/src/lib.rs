@@ -8,7 +8,7 @@
 use std::{
     fmt,
     fs::{File, OpenOptions, TryLockError},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -84,7 +84,13 @@ pub enum Command {
     /// 続きの候補を読み足す（[`State::more`]）。
     More,
     /// 入力を終え、変換中の文字列を捨てる。以後の打鍵は、次の [`Command::Begin`] まで変換しない。
-    End,
+    ///
+    /// 終える前に、エンジンが後から変えた結果（[`Update::serial`] の無いもの）があれば、それを届けてから、`serial` を
+    /// 付けた [`Update::ended`] を届ける。呼び出し側は、それを受け取ってから変換中の文字列を入力欄へ入れれば、後から
+    /// 届いた結果を失わない。`serial` は [`Key::serial`] と共通の番号。
+    End {
+        serial: u64,
+    },
     /// エンジンを終了し、このアプリに保存した学習の内容を、すべてのエンジンについて消す。変換中の文字列は確定する。以後の
     /// 打鍵は、次の [`Command::Begin`] まで変換しない。
     Forget,
@@ -138,6 +144,9 @@ pub struct Update {
     /// エンジンが使わなかった打鍵の [`Key::serial`]。`commit` を入れた後に、呼び出し側が処理する。
     pub unused: Option<u64>,
     pub state: State,
+    /// [`Command::End`] への応答。このセッションの結果は、これより後には届かない。`state` は使わない（前に届いた
+    /// 状態のまま）。
+    pub ended: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -183,7 +192,8 @@ impl fmt::Display for Interrupted {
 impl std::error::Error for Interrupted {}
 
 /// エンジンとのやり取り。どの呼び出しもワーカースレッドから行い、結果が出るまで戻らない。`Err` はエンジンを続けて使えない
-/// 異常（落ちた、応答しない）を表し、呼び出し側は実装を破棄して、次に必要になったときに起動し直す。
+/// 異常（落ちた、応答しない）を表し、呼び出し側は実装を破棄して（[`Backend::recovers`] を除く）、次に必要になったときに
+/// 起動し直す。
 trait Backend {
     /// エンジンがまだ動いている。終了していれば、ワーカーは次の `Begin` で起動し直す。
     fn alive(&mut self) -> bool {
@@ -212,6 +222,15 @@ trait Backend {
     /// ことを表す（エンジンは続けて使う）。
     fn set(&mut self, engine: &str, id: &str, value: &str) -> Result<()> {
         Err(format!("{engine} cannot set {id} to {value}").into())
+    }
+    /// `Err` を返した後も使える。いくつかのエンジンを別々のプロセスで動かす実装は、異常のあったプロセスだけを捨て、ほかの
+    /// エンジンを使い続ける（次に使うときに、捨てたものを起動し直す）。
+    fn recovers(&mut self) -> bool {
+        false
+    }
+    /// エンジンを終了し（学習した内容を書き出し終えるまで待つ）、持っていた [`lock`] を返す。
+    fn release(self: Box<Self>) -> Option<File> {
+        None
     }
 }
 
@@ -303,15 +322,30 @@ impl Drop for Ime {
 impl Ime {
     /// ワーカーを起動する。エンジンは、必要になるまで起動しない。
     pub fn start() -> Self {
+        Self::start_at(os::config_dir().map(|d| d.join("ime")))
+    }
+
+    /// [`Ime::start`] と同じだが、学習した内容と設定を利用者の設定の保存先ではなく `dir` に置く。試験で、利用者の学習や
+    /// 辞書を使ったり変えたりしないようにする。
+    pub fn start_in(dir: PathBuf) -> Self {
+        Self::start_at(Some(dir))
+    }
+
+    fn start_at(dir: Option<PathBuf>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
-        let dir = || Some(os::config_dir()?.join("ime"));
+        let started = dir.clone();
         Self::spawn_with(
             stop,
-            move || locked(&dir().ok_or("no configuration directory")?, &stopping),
-            move |engine, edit| {
-                let dir = dir().ok_or("no configuration directory")?;
-                change_alone(&dir, engine, edit)
+            move || {
+                locked(
+                    started.as_deref().ok_or("no configuration directory")?,
+                    &stopping,
+                )
+            },
+            move |engine, edit, held| {
+                let dir = dir.as_deref().ok_or("no configuration directory")?;
+                change_alone(dir, engine, edit, held)
             },
         )
     }
@@ -319,7 +353,7 @@ impl Ime {
     #[cfg(test)]
     fn spawn(
         start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static,
-        change: impl FnMut(Option<&str>, &Edit) -> Result<()> + Send + 'static,
+        change: impl FnMut(Option<&str>, &Edit, Option<File>) -> Result<()> + Send + 'static,
     ) -> Self {
         Self::spawn_with(Arc::new(AtomicBool::new(false)), start, change)
     }
@@ -328,7 +362,7 @@ impl Ime {
     fn spawn_with(
         stop: Arc<AtomicBool>,
         start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static,
-        change: impl FnMut(Option<&str>, &Edit) -> Result<()> + Send + 'static,
+        change: impl FnMut(Option<&str>, &Edit, Option<File>) -> Result<()> + Send + 'static,
     ) -> Self {
         let (commands, received) = mpsc::channel();
         let (sender, events) = mpsc::channel();
@@ -351,6 +385,7 @@ impl Ime {
     }
 
     /// エンジンを使わず、`Sender` に送った [`Event`] をそのまま返す（E2E・見本用）。依頼は `Receiver` に届く。
+    /// [`Command::End`] には、[`Update::ended`] をすぐに返す。
     pub fn fixed() -> (Self, Receiver<Command>, Sender<Event>) {
         let (commands, received) = mpsc::channel();
         let (sender, events) = mpsc::channel();
@@ -368,13 +403,23 @@ impl Ime {
     /// 依頼をワーカーへ送る（待たない）。ワーカーが動いていなければ、エンジンが無いときと同じ結果をすぐ返す。
     pub fn send(&self, command: Command) {
         let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
-        match &command {
-            Command::Begin { session: id, .. } => *session = Some(*id),
-            Command::End => *session = None,
-            _ => {}
-        }
-        let Err(mpsc::SendError(command)) = self.commands.send(command) else {
-            return;
+        let ended = match &command {
+            Command::Begin { session: id, .. } => session.replace(*id),
+            Command::End { .. } => session.take(),
+            _ => None,
+        };
+        let end = match &command {
+            Command::End { serial } => Some(*serial),
+            _ => None,
+        };
+        // 見本（[`Ime::fixed`]）にはワーカーが無いので、入力を終えたことは自分で返す。
+        let command = match self.commands.send(command) {
+            Ok(()) if self.worker.is_some() => return,
+            Ok(()) => match end {
+                Some(serial) => Command::End { serial },
+                None => return,
+            },
+            Err(mpsc::SendError(command)) => command,
         };
         let event = match &command {
             Command::List => Event::Engines(Vec::new()),
@@ -393,7 +438,18 @@ impl Ime {
                     ..Update::default()
                 })
             }
-            Command::Begin { .. } | Command::More | Command::End => return,
+            Command::End { serial } => {
+                let Some(session) = ended else {
+                    return;
+                };
+                Event::Update(Update {
+                    session,
+                    serial: Some(*serial),
+                    ended: true,
+                    ..Update::default()
+                })
+            }
+            Command::Begin { .. } | Command::More => return,
         };
         let _ = self.fallback.send(event);
     }
@@ -416,7 +472,7 @@ fn ask(backend: &mut Option<Box<dyn Backend>>, engine: &str) -> (Settings, Optio
 /// [`lock`] を取ってから、エンジンを起動する。取れなければ（ほかのプロセスが使っていれば）起動しない。
 fn locked(dir: &Path, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
     let lock = lock(dir)?;
-    let backend = platform::backend(dir, stop)?;
+    let backend = platform::backend(dir, stop, &lock)?;
     Ok(Box::new(Locked {
         backend,
         _lock: lock,
@@ -439,7 +495,8 @@ const LOCK: &str = "lock";
 ///
 /// 同じ利用者がアプリを 2 つ起動すると、エンジンも 2 つ起動し、後から終了した方が、先に終了した方の書き出した内容を
 /// 上書きする。そのため、後から起動した方は `Err` を返し、エンジンを起動しない（変換せずに入力する）。ロックは OS が
-/// プロセスごとに管理するので、アプリが落ちたときも残らない。
+/// 管理するので、アプリが落ちたときも残らない。アプリが落ちた後もエンジンは学習を書き出すので、エンジンが終わるまでは
+/// エンジンもロックを持つ（Linux では fcitx5 がこのファイルを引き継ぎ、Windows では mozc が保存先に自分のロックを取る）。
 fn lock(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
     let file = OpenOptions::new()
@@ -458,13 +515,19 @@ fn lock(dir: &Path) -> Result<File> {
 
 /// [`change`] を、ほかのプロセスがエンジンを使っていないときだけ行う（[`lock`]）。使っている途中で変えると、そのエンジンが
 /// 終了するときに書き出す内容で上書きされるためである。使っていれば、変えずに `Err` を返す。
-fn change_alone(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
+///
+/// `held` は、終了したエンジンが持っていたロック。外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスが
+/// エンジンを使い、消すように頼んだ後に覚えた内容まで消すことがあるためである。
+fn change_alone(dir: &Path, engine: Option<&str>, edit: &Edit, held: Option<File>) -> Result<()> {
     // まだ何も無ければ、消すものも無い（ロックのためにフォルダーを作らない）。調べられなかった（親を読めないなど）
     // ときは、消せたことにしない。
-    if matches!(edit, Edit::Forget) && !dir.try_exists()? {
+    if held.is_none() && matches!(edit, Edit::Forget) && !dir.try_exists()? {
         return Ok(());
     }
-    let _lock = lock(dir)?;
+    let _lock = match held {
+        Some(lock) => lock,
+        None => lock(dir)?,
+    };
     change(dir, engine, edit)
 }
 
@@ -506,12 +569,29 @@ impl Backend for Locked {
     fn set(&mut self, engine: &str, id: &str, value: &str) -> Result<()> {
         self.backend.set(engine, id, value)
     }
+    fn recovers(&mut self) -> bool {
+        self.backend.recovers()
+    }
+    fn release(self: Box<Self>) -> Option<File> {
+        let Self { backend, _lock } = *self;
+        drop(backend);
+        Some(_lock)
+    }
+}
+
+/// `Err` を返したエンジンを捨てる。ほかのエンジンを使い続けられる実装（[`Backend::recovers`]）は残す。捨てたら `true`。
+fn discard(backend: &mut Option<Box<dyn Backend>>) -> bool {
+    if backend.as_mut().is_some_and(|b| b.recovers()) {
+        return false;
+    }
+    *backend = None;
+    true
 }
 
 /// ワーカーの本体。[`Ime`] がドロップされるまで、依頼を順に処理する。
 fn run(
     mut start: impl FnMut() -> Result<Box<dyn Backend>>,
-    mut change: impl FnMut(Option<&str>, &Edit) -> Result<()>,
+    mut change: impl FnMut(Option<&str>, &Edit, Option<File>) -> Result<()>,
     commands: Receiver<Command>,
     events: Sender<Event>,
     stop: &AtomicBool,
@@ -601,16 +681,45 @@ fn run(
                     .as_mut()
                     .map(|b| b.begin(&engine).map(|()| Outcome::default()))
             }
-            (backend, Some(Command::End)) => {
-                session = None;
-                backend
-                    .as_mut()
-                    .map(|b| b.end().map(|()| Outcome::default()))
+            (backend, Some(Command::End { serial })) => {
+                let Some(ended) = session.take() else {
+                    continue;
+                };
+                // エンジンが後から変えた結果を先に届けてから終える。
+                let polled = match backend.as_mut().map(|b| b.poll()) {
+                    Some(Ok(polled)) => polled,
+                    Some(Err(e)) => {
+                        logger::warn!("the input method engine stopped", error = e);
+                        failed |= discard(backend);
+                        None
+                    }
+                    None => None,
+                };
+                if let Some(outcome) = polled {
+                    let _ = events.send(Event::Update(Update {
+                        session: ended,
+                        commit: outcome.commit,
+                        state: outcome.state,
+                        ..Update::default()
+                    }));
+                }
+                if let Some(Err(e)) = backend.as_mut().map(|b| b.end()) {
+                    logger::warn!("the input method engine stopped", error = e);
+                    failed |= discard(backend);
+                }
+                shown = State::default();
+                let _ = events.send(Event::Update(Update {
+                    session: ended,
+                    serial: Some(serial),
+                    ended: true,
+                    ..Update::default()
+                }));
+                continue;
             }
             (backend, Some(Command::Forget)) => {
-                // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。
-                *backend = None;
-                let forgot = change(None, &Edit::Forget)
+                // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。ロックは外さずに引き継ぐ。
+                let held = backend.take().and_then(Backend::release);
+                let forgot = change(None, &Edit::Forget, held)
                     .inspect_err(|e| logger::warn!("cannot delete the learned words", error = e));
                 let _ = events.send(Event::Forgot {
                     failed: forgot.is_err(),
@@ -641,14 +750,15 @@ fn run(
                     },
                     (Edit::Set { .. }, None) => Err("no engine".into()),
                     _ => {
-                        // エンジンは終了するときに学習した内容を書き出すので、終了してから変える。
-                        *backend = None;
-                        change(Some(&engine), &edit)
+                        // エンジンは終了するときに学習した内容を書き出すので、終了してから変える。ロックは
+                        // 外さずに引き継ぐ。
+                        let held = backend.take().and_then(Backend::release);
+                        change(Some(&engine), &edit, held)
                     }
                 }
                 .inspect_err(|e| logger::warn!("cannot change the engine settings", error = e));
                 if stopped {
-                    *backend = None;
+                    discard(backend);
                 }
                 if backend.is_none() {
                     *backend = start();
@@ -688,8 +798,7 @@ fn run(
             Some(Ok(outcome)) => outcome,
             Some(Err(e)) => {
                 logger::warn!("the input method engine stopped", error = e);
-                backend = None;
-                failed = true;
+                failed |= discard(&mut backend);
                 // 打鍵の結果を受け取った後に止まったなら、その結果は使う。
                 if let Some(partial) = e.downcast_ref::<Interrupted>() {
                     let preedit = partial.preedit.clone().unwrap_or_else(|| shown.text());
@@ -716,6 +825,7 @@ fn run(
                 serial,
                 unused: serial.filter(|_| typed && !outcome.used),
                 state: outcome.state,
+                ended: false,
             }));
         }
         if ends {
