@@ -606,16 +606,25 @@ fn settings_are_changed_and_reported() {
     assert_eq!(updates(&ime, 1)[0].commit, "a");
     ime.send(set("what"));
     assert_eq!(settings(), (ON.into(), true));
-    updates(&ime, 1);
-    // 変えられなかったときも、確定した字をエンジンに残さない（Enter で、もう一度確定しない）。
+    // 設定を変えた後の打鍵は、次に入力を始めるまで変換しない（結果も届かない）。
     ime.send(key(0x62, 2));
-    updates(&ime, 1);
+    ime.send(Command::Settings {
+        engine: "fake".into(),
+    });
+    assert_eq!(settings(), (ON.into(), false));
+    // 変えられなかったときも、打ちかけの字は確定する。
+    ime.send(begin(2));
+    ime.send(key(0x62, 3));
+    updates(&ime, 2);
     ime.send(set("what"));
     assert_eq!(settings(), (ON.into(), true));
     assert_eq!(updates(&ime, 1)[0].commit, "b");
-    ime.send(key(keysym::RETURN, 3));
-    assert_eq!(updates(&ime, 1)[0].commit, "");
-    for (change, failed) in [(Edit::Forget, false), (Edit::Remove(Word::default()), true)] {
+    for (session, (change, failed)) in [
+        (3, (Edit::Forget, false)),
+        (4, (Edit::Remove(Word::default()), true)),
+    ] {
+        ime.send(begin(session));
+        updates(&ime, 1);
         ime.send(edit(change));
         // 起動し直したエンジンの設定が届く。
         assert_eq!(settings(), (OFF.into(), failed));

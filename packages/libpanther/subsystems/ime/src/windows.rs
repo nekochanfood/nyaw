@@ -75,6 +75,16 @@ impl Preference {
         }
     }
 
+    /// `engine` の今の値。設定を読めなければ（`store` が `None`）既定値にするが、学習を止めていたかもしれないので、
+    /// 学習はしない。
+    fn current<'a>(&self, store: Option<&'a Store>, engine: &str) -> &'a str {
+        match store {
+            Some(store) => self.value(store, engine),
+            None if (engine, self.id) == (mozc::ENGINE, mozc::LEARNING) => "off",
+            None => self.default,
+        }
+    }
+
     /// `engine` の、保存してある値（無いか、選べない値なら既定値）。
     fn value<'a>(&self, store: &'a Store, engine: &str) -> &'a str {
         let saved = store.option(engine, self.id).filter(|v| self.accepts(v));
@@ -104,6 +114,10 @@ pub(crate) fn dictionary(engine: &str) -> Option<(&'static str, Dictionary)> {
         words: Vec::new(),
     };
     Some((key, dictionary))
+}
+
+pub(crate) fn learned_together(_: &str) -> bool {
+    false
 }
 
 pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
@@ -193,6 +207,13 @@ impl Engines {
 
 impl Drop for Engines {
     fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+impl Engines {
+    /// 動いているプロセスを終了させる。
+    fn stop(&mut self) {
         // 終了を待つのは 1 つずつなので、先に両方へ終了を頼み、同じ期限で待つ（両方で Ime の待つ 3 秒に収める）。
         let deadline = Instant::now() + STOP_TIMEOUT;
         let programs = [
@@ -203,6 +224,7 @@ impl Drop for Engines {
             program.stdin = None;
             program.deadline = Some(deadline);
         }
+        (self.mozc, self.panther, self.current) = (None, None, None);
     }
 }
 
@@ -269,12 +291,12 @@ impl Backend for Engines {
     }
 
     fn settings(&mut self, engine: &str) -> Result<Settings> {
-        let store = Store::load_or_default(&self.dir);
+        let store = Store::load(&self.dir).ok();
         let named = |(id, name): &(&str, &str)| ((*id).to_owned(), (*name).to_owned());
         let options = preferences(engine).iter().map(|p| Choice {
             id: p.id.into(),
             name: p.name.into(),
-            value: p.value(&store, engine).into(),
+            value: p.current(store.as_ref(), engine).into(),
             values: p.values.iter().map(named).collect(),
         });
         Ok(crate::describe(&self.dir, engine, options.collect()))
@@ -287,7 +309,7 @@ impl Backend for Engines {
             return Err(format!("{engine} cannot set {id} to {value}").into());
         }
         Store::set(&self.dir, engine, id, value)?;
-        (self.mozc, self.panther, self.current) = (None, None, None);
+        self.stop();
         Ok(())
     }
 }

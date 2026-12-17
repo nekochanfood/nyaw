@@ -127,18 +127,22 @@ pub(crate) fn page(
     }
     match settings.learning {
         Learning::Own => {
+            let body = match settings.learned_together {
+                true => "settings.engine.forget_body_together",
+                false => "settings.engine.forget_body",
+            };
             let forget = components::menu_item(
                 theme,
                 "engine-forget",
                 &design::icons::TRASH,
                 i18n::t(cx, "settings.engine.forget"),
             )
-            .on_click(cx.listener(|this, _, window, cx| {
+            .on_click(cx.listener(move |this, _, window, cx| {
                 let engine = this.engine.id.clone();
                 let confirm = Confirm {
                     icon: &design::icons::TRASH,
                     title: i18n::t(cx, "settings.engine.forget_title"),
-                    body: i18n::t(cx, "settings.engine.forget_body"),
+                    body: i18n::t(cx, body),
                     ok: i18n::t(cx, "settings.keyboards.forget_ok"),
                     variant: Variant::Danger,
                     action: std::rc::Rc::new(move |cx| {

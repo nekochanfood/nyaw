@@ -329,9 +329,14 @@ pub(crate) fn dictionary(engine: &str) -> Option<(&'static str, Dictionary)> {
         kinds: Vec::new(),
         words: Vec::new(),
     };
-    ["pinyin", "shuangpin"]
-        .contains(&engine)
-        .then_some(("pinyin", dictionary))
+    PINYIN.contains(&engine).then_some(("pinyin", dictionary))
+}
+
+/// 辞書と学習した内容を共有するエンジン。
+const PINYIN: [&str; 2] = ["pinyin", "shuangpin"];
+
+pub(crate) fn learned_together(engine: &str) -> bool {
+    PINYIN.contains(&engine)
 }
 
 pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
@@ -444,6 +449,10 @@ pub(crate) struct Fcitx {
     panel: Panel,
     /// 最後の呼び出しの間に `panel` が届いた。
     panel_changed: bool,
+    /// 設定などを調べる呼び出しの間に届いた、確定した文字列と、表示の変化。まだ返していないので、次の呼び出しで返す。
+    late: String,
+    late_changed: bool,
+    late_panel: bool,
     /// 読み込んだページの候補（候補が無くても 1 ページある）と、fcitx5 が今見せているページ。
     pages: Vec<Vec<String>>,
     page: usize,
@@ -602,6 +611,9 @@ impl Fcitx {
             preedit: Text::new(),
             panel: Panel::default(),
             panel_changed: false,
+            late: String::new(),
+            late_changed: false,
+            late_panel: false,
             pages: vec![Vec::new()],
             page: 0,
             more: false,
@@ -625,17 +637,33 @@ impl Fcitx {
         let reply = self
             .bus
             .call_method(Some(SERVICE), path, Some(interface), method, body)?;
-        // 届いたメッセージはキューにもたまり、あふれると受信が止まるので、この返答まで取り出す。
+        // 届いたメッセージはキューにもたまり、あふれると受信が止まるので、この返答まで取り出す。その間に届いた変化は、
+        // 捨てずに次の呼び出しで返す。
         let serial = reply.header().reply_serial();
-        loop {
-            let message = self.messages.next().ok_or("the bus closed")??;
+        let before = self.state();
+        let panel_changed = std::mem::replace(&mut self.panel_changed, false);
+        let mut late = std::mem::take(&mut self.late);
+        let received = loop {
+            let message = match self.messages.next().ok_or("the bus closed") {
+                Ok(Ok(message)) => message,
+                Ok(Err(e)) => break Err(e.into()),
+                Err(e) => break Err(e.into()),
+            };
             let header = message.header();
             match header.message_type() {
-                Type::Signal => self.signal(&message, &mut String::new())?,
-                Type::MethodReturn if header.reply_serial() == serial => return Ok(reply),
+                Type::Signal => {
+                    if let Err(e) = self.signal(&message, &mut late) {
+                        break Err(e);
+                    }
+                }
+                Type::MethodReturn if header.reply_serial() == serial => break Ok(reply),
                 _ => {}
             }
-        }
+        };
+        self.late = late;
+        self.late_changed |= self.state() != before;
+        self.late_panel |= std::mem::replace(&mut self.panel_changed, panel_changed);
+        received
     }
 
     /// 入力コンテキストのメソッドを呼び、その結果がすべて届くまで待つ。確定した文字列と、fcitx5 が打鍵を使ったかを返す。
@@ -672,8 +700,10 @@ impl Fcitx {
             Err(e) => return Err(e.into()),
         };
         let (reply, last) = (reply.header().reply_serial(), last.header().reply_serial());
-        self.panel_changed = false;
-        let (mut commit, mut used) = (String::new(), false);
+        // 前の呼び出しの間に届いて、まだ返していない変化も、この呼び出しの結果にする。
+        self.late_changed = false;
+        self.panel_changed = std::mem::take(&mut self.late_panel);
+        let (mut commit, mut used) = (std::mem::take(&mut self.late), false);
         loop {
             let message = self.messages.next().ok_or("the bus closed")??;
             let header = message.header();
@@ -952,17 +982,20 @@ impl Backend for Fcitx {
 
     fn poll(&mut self) -> Result<Option<Outcome>> {
         let before = self.state();
+        let held = self.late_changed;
         // 同じ設定を渡す呼び出しは何も変えないので、その返答までに届いていたシグナルだけを受け取れる。
         let (commit, _) = self.call("SetCapability", &(CAPABILITIES,))?;
         if self.panel_changed {
             self.follow_page(Key::default());
         }
         let state = self.state();
-        Ok((!commit.is_empty() || state != before).then_some(Outcome {
-            commit,
-            used: true,
-            state,
-        }))
+        Ok(
+            (!commit.is_empty() || held || state != before).then_some(Outcome {
+                commit,
+                used: true,
+                state,
+            }),
+        )
     }
 
     fn end(&mut self) -> Result<()> {

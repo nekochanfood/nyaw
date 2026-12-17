@@ -31,6 +31,10 @@ fn words_keep_their_text_in_the_fcitx_dictionary() {
     // 書けない単語は、登録するときに断る。
     assert!(!writable("pinyin", &word("#$猫")));
     assert!(writable("pinyin", &word("#猫")));
+    // 双拼の学習を消すと、拼音の学習も消える。
+    assert!(
+        learned_together("shuangpin") && learned_together("pinyin") && !learned_together("rime")
+    );
 }
 
 /// テストの間だけ使うフォルダー。fcitx5 より先に宣言する（後にドロップされ、fcitx5 が終了してから消える）。

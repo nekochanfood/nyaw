@@ -15,6 +15,10 @@ pub(crate) fn dictionary(_: &str) -> Option<(&'static str, Dictionary)> {
     None
 }
 
+pub(crate) fn learned_together(_: &str) -> bool {
+    false
+}
+
 pub(crate) fn learning(_: &Path, _: &str) -> Learning {
     Learning::Unknown
 }

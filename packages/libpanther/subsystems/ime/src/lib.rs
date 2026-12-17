@@ -228,6 +228,7 @@ fn describe(dir: &Path, engine: &str, options: Vec<Choice>) -> Settings {
             ..dictionary
         }),
         learning: platform::learning(dir, engine),
+        learned_together: platform::learned_together(engine),
         failed: store.is_err(),
     }
 }
@@ -559,6 +560,8 @@ fn run(
             backend = start();
         }
         let typed = matches!(command, Some(Command::Key(_)));
+        // 学習の消去と設定の変更も、入力を終える（確定した字を届けてから）。
+        let ends = matches!(command, Some(Command::Forget | Command::Edit { .. }));
         let serial = match &command {
             Some(Command::Key(Key { serial, .. }) | Command::Select { serial, .. }) => {
                 Some(*serial)
@@ -713,6 +716,9 @@ fn run(
                 unused: serial.filter(|_| typed && !outcome.used),
                 state: outcome.state,
             }));
+        }
+        if ends {
+            session = None;
         }
     }
 }

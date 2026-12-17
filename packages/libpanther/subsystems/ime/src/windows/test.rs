@@ -211,3 +211,16 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     let state = typed(&mut start(), "mozc", "nekochan ");
     assert!(!state.candidates.contains(&words[0].2.text), "{state:?}");
 }
+
+/// 設定を読めないときは、学習を止めていたかもしれないので、Mozc に学習させない。
+#[test]
+fn unreadable_settings_turn_the_learning_off() {
+    let dir = Dir::new("unreadable");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    std::fs::write(dir.0.join("settings.json"), "{").unwrap();
+    let mut engines = Engines::at(&dir.0, &dir.0, Arc::default());
+    let settings = engines.settings(mozc::ENGINE).unwrap();
+    let learning = settings.options.iter().find(|o| o.id == mozc::LEARNING);
+    let learning = learning.map(|o| o.value.as_str());
+    assert_eq!((learning, settings.failed), (Some("off"), true));
+}

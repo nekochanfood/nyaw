@@ -364,7 +364,7 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
     wait(kit, "你好한글\n", false, RUNNING);
 
     // 登録した単語は、次の変換で候補に出る。
-    let edit = ime::Edit::Add(word);
+    let edit = ime::Edit::Add(word.clone());
     kit.app(|cx| {
         ui::keyboard::edit_engine(pinyin.into(), edit, cx);
         preferences::edit_keyboards(cx, |k| k.select(0));
@@ -389,7 +389,14 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
         kit.app(|cx| ui::keyboard::engine_settings(pinyin, cx).cloned())
     });
     let settings = settings.expect("the settings did not arrive");
-    assert_eq!(settings.dictionary.unwrap().words.len(), 1);
+    // 前から辞書にある単語は消さないので、数ではなく、登録した単語があるかを確かめる。
+    let words = settings.dictionary.unwrap().words;
+    assert!(
+        words
+            .iter()
+            .any(|w| (&w.text, &w.reading) == (&word.text, &word.reading)),
+        "{words:?}"
+    );
     assert!(!settings.failed && !settings.options.is_empty());
 }
 on_every_runtime!(
@@ -544,6 +551,7 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
             words: Vec::new(),
         }),
         learning: Learning::Own,
+        learned_together: false,
         failed: false,
     };
     let mut answer = |kit: &mut K, change: &dyn Fn(&mut kernel::subsystems::ime::Settings)| {
