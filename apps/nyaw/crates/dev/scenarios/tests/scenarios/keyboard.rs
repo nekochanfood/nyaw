@@ -252,7 +252,7 @@ const RUNNING: std::time::Duration = std::time::Duration::from_secs(5);
 /// 入力欄の値が `done` になり、候補の有無が `candidates` になるまで、`within` まで待つ。エンジンは別のスレッドとプロセスで
 /// 動くので、実時間で待つ。
 fn wait(
-    kit: &mut testkit::VrKit<'_, KeyboardTest>,
+    kit: &mut impl Driver<KeyboardTest>,
     done: &str,
     candidates: bool,
     within: std::time::Duration,
@@ -260,14 +260,14 @@ fn wait(
     let deadline = std::time::Instant::now() + within;
     while std::time::Instant::now() < deadline {
         kit.step();
-        let typed = kit.panel(0).read(|view| view.text.clone());
-        let shown = kit.panel(1).try_bounds("candidate-0").is_some();
+        let typed = kit.select_panel(0).read(|view| view.text.clone());
+        let shown = kit.select_panel(1).try_bounds("candidate-0").is_some();
         if typed == done && shown == candidates {
             return;
         }
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
-    let typed = kit.panel(0).read(|view| view.text.clone());
+    let typed = kit.select_panel(0).read(|view| view.text.clone());
     panic!("expected {done:?}, got {typed:?}");
 }
 
@@ -307,14 +307,11 @@ fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
     wait(&mut kit, "日本語\nあ", true, STARTING);
 }
 
-/// 中国語と韓国語の実際の変換エンジンでも、同じ操作で変換できる。
-#[gpui::test]
-#[ignore = "needs the Pinyin and Hangul engines (fcitx5-chinese-addons and fcitx5-hangul on Linux)"]
-fn the_real_engines_of_other_languages_convert(cx: &mut gpui::TestAppContext) {
+/// 中国語と韓国語の実際の変換エンジンでも、同じ操作で変換できる。キーも候補も押すだけなので、どのランタイムでも通す。
+fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTest>) {
     use kernel::subsystems::ime::Ime;
     keyboard::shared().as_ref().unwrap();
-    let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
-    kit.kernel.set_ime(Ime::start());
+    kit.set_ime(Ime::start());
     let pinyin = if cfg!(windows) {
         "rime:pinyin_simp"
     } else {
@@ -331,22 +328,40 @@ fn the_real_engines_of_other_languages_convert(cx: &mut gpui::TestAppContext) {
     kit.click("keyboard-test-field").step().step();
     // nihao。候補を押して確定する。
     for key in ["AB06", "AD08", "AC06", "AC01", "AD09"] {
-        kit.panel(1).step().click(format!("key-{key}").leak());
+        kit.select_panel(1)
+            .step()
+            .click(format!("key-{key}").leak());
     }
-    wait(&mut kit, "", true, STARTING);
-    kit.panel(1).settle().click("candidate-0");
-    wait(&mut kit, "你好", false, RUNNING);
+    wait(kit, "", true, STARTING);
+    // 候補欄が出そろうのを待ってから押す。
+    kit.select_panel(1);
+    for _ in 0..CANDIDATES_SETTLE {
+        kit.step();
+    }
+    kit.click("candidate-0");
+    wait(kit, "你好", false, RUNNING);
 
     // 地球儀の一覧で韓国語に替えて、gksrmf。確定と改行が、1 回の Enter の結果として届く。
     kit.app(|cx| preferences::edit_keyboards(cx, |k| k.select(1)));
     kit.step().step();
     for key in ["AC05", "AC08", "AC02", "AD04", "AB07", "AC04"] {
-        kit.panel(1).step().click(format!("key-{key}").leak());
+        kit.select_panel(1)
+            .step()
+            .click(format!("key-{key}").leak());
     }
-    wait(&mut kit, "你好한", false, STARTING);
-    kit.panel(1).click("key-RTRN");
-    wait(&mut kit, "你好한글\n", false, RUNNING);
+    wait(kit, "你好한", false, STARTING);
+    kit.select_panel(1).click("key-RTRN");
+    wait(kit, "你好한글\n", false, RUNNING);
 }
+on_every_runtime!(
+    #[ignore = "needs the Pinyin and Hangul engines (fcitx5-chinese-addons and fcitx5-hangul on Linux)"]
+    the_real_engines_of_other_languages_convert,
+    |_, cx| KeyboardTest::new(0, cx),
+    ui::install
+);
+
+/// 候補欄が出てから、候補を押せる所に落ち着くまで進めるフレーム数。
+const CANDIDATES_SETTLE: usize = 60;
 
 /// 設定の一覧で、言語を検索して選び、その言語のキーボードを足す。足したものは「…」のメニューで並べ替えて外せる。
 #[gpui::test]

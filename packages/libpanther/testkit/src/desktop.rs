@@ -6,6 +6,7 @@ use gpui::{
     AnyWindowHandle, AppContext, Bounds, Context, Entity, Modifiers, MouseButton, Pixels, Point,
     Render, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, Window,
 };
+use kernel::subsystems::ime::Ime;
 use kernel::vr::VrBackend;
 use kernel::{Kernel, PanelId};
 use panels::{PanelControl, PanelRoot, PanelSpec};
@@ -238,5 +239,21 @@ impl<V: Render> Driver<V> for DesktopKit<'_, V> {
 
     fn app<R>(&mut self, f: impl FnOnce(&mut gpui::App) -> R) -> R {
         self.cx.update(|_, cx| f(cx))
+    }
+
+    fn step(&mut self) -> &mut Self {
+        DesktopKit::step(self)
+    }
+
+    fn select_panel(&mut self, panel: PanelId) -> &mut Self {
+        DesktopKit::select_panel(self, panel)
+    }
+
+    fn try_bounds(&mut self, selector: &'static str) -> Option<Bounds<Pixels>> {
+        self.visual().debug_bounds(selector)
+    }
+
+    fn set_ime(&mut self, ime: Ime) {
+        self.kernel.set_ime(ime);
     }
 }
