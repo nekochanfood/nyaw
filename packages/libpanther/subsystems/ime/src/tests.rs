@@ -475,3 +475,46 @@ fn dropping_skips_the_queued_requests() {
     assert!(started.elapsed() < STOP_TIMEOUT);
     assert!(keys.try_iter().count() < 100);
 }
+
+/// 入力の開始の前に終了していたエンジンは、その開始で起動し直す。一覧では起動し直さない。
+#[test]
+fn an_engine_that_exited_restarts_on_begin() {
+    struct Exited;
+    impl Backend for Exited {
+        fn alive(&mut self) -> bool {
+            false
+        }
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            Ok(vec![])
+        }
+        fn begin(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn key(&mut self, _: Key) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn select(&mut self, _: usize) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn end(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+    let (started, starts) = mpsc::channel();
+    let ime = Ime::spawn(move || {
+        started.send(()).unwrap();
+        Ok(Box::new(Exited))
+    });
+    for _ in 0..2 {
+        ime.send(Command::List);
+        let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+        assert_eq!(engines, Event::Engines(vec![]));
+    }
+    assert_eq!(starts.try_iter().count(), 1);
+    ime.send(begin(1));
+    updates(&ime, 1);
+    assert_eq!(starts.try_iter().count(), 1);
+}

@@ -68,7 +68,18 @@ impl Mozc {
     /// 実行ファイルの隣の mozc を起動し、学習した内容を `dir` に置く。
     /// `stop` が立つと、応答を待っている途中でも `Err` を返す。
     pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
-        let program = std::env::current_exe()?.with_file_name(PROGRAM);
+        let exe = std::env::current_exe()?;
+        let mut program = exe.with_file_name(PROGRAM);
+        // 試験の実行ファイルは target/<profile>/deps にあり、build.rs は target/<profile> に置く。配布版では探さない
+        let deps = exe
+            .parent()
+            .filter(|d| d.file_name().is_some_and(|n| n == "deps"));
+        if let Some(bin) = deps
+            .and_then(Path::parent)
+            .filter(|_| cfg!(debug_assertions) && !program.exists())
+        {
+            program = bin.join(PROGRAM);
+        }
         Self::spawn(&program, &dir.join(ENGINE), stop)
     }
 
@@ -125,10 +136,14 @@ impl Mozc {
         message.extend_from_slice(body);
         let mut framed = u32::try_from(message.len())?.to_le_bytes().to_vec();
         framed.extend_from_slice(&message);
+        // 停止を頼まれたら、次の依頼を送らない（標準入力を閉じて終了させる）
+        self.stopping()?;
         let stdin = self.stdin.as_mut().ok_or("mozc is stopped")?;
         stdin.write_all(&framed)?;
         stdin.flush()?;
         let output = self.answer()?;
+        // 応答を受け取る間に頼まれたときも、成功にしない
+        self.stopping()?;
         self.timeout = CALL_TIMEOUT;
         for field in Fields(&output) {
             if let (11, Value::Number(code @ 1..)) = field? {
@@ -138,13 +153,19 @@ impl Mozc {
         Ok(output)
     }
 
+    /// [`Mozc::stop`] が立っていれば `Err`。
+    fn stopping(&self) -> Result<()> {
+        match self.stop.load(Ordering::Relaxed) {
+            true => Err("the input method is stopping".into()),
+            false => Ok(()),
+        }
+    }
+
     /// 応答を待つ。[`Mozc::stop`] が立てば、待つのをやめる。
     fn answer(&self) -> Result<Vec<u8>> {
         let deadline = Instant::now() + self.timeout;
         loop {
-            if self.stop.load(Ordering::Relaxed) {
-                return Err("the input method is stopping".into());
-            }
+            self.stopping()?;
             let left = deadline.saturating_duration_since(Instant::now());
             match self.outputs.recv_timeout(left.min(POLL)) {
                 Ok(output) => return Ok(output),
@@ -196,7 +217,15 @@ impl Drop for Mozc {
 }
 
 impl Backend for Mozc {
+    fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
     fn engines(&mut self) -> Result<Vec<Engine>> {
+        // 終了したエンジンを一覧に出さない。ワーカーは一覧を空にし、次の `Begin` まで起動し直さない
+        if !self.alive() {
+            return Err("mozc has exited".into());
+        }
         Ok(vec![Engine {
             id: ENGINE.into(),
             name: "Mozc".into(),
