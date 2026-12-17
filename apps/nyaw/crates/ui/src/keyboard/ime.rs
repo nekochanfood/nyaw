@@ -8,7 +8,7 @@ use gpui::{
 use kernel::{
     PanelId, Request,
     subsystems::{
-        ime::{Command, Engine, Event, Key, State, Update, keysym},
+        ime::{Command, Edit, Engine, Event, Key, Settings, State, Update, keysym},
         keyboard::Stroke,
     },
 };
@@ -44,6 +44,8 @@ struct Composer {
     /// 終えた入力のうち、まだ結果の届いていない依頼があるもの。
     leaving: Vec<Leaving>,
     forget_failed: bool,
+    /// 設定の画面を開いている変換エンジンの設定（最後に届いたもの）。
+    settings: Option<Settings>,
 }
 impl gpui::Global for Composer {}
 
@@ -94,16 +96,37 @@ pub fn can_convert(cx: &mut App) -> bool {
     engines(cx).is_some_and(|engines| !engines.is_empty())
 }
 
-/// 変換エンジンが学習した内容を消す。打っている入力欄があれば、確定してから変換を始め直す。
+/// 変換エンジンが学習した内容を消す。
 pub fn forget_learned(cx: &mut App) {
-    let composer = cx.default_global::<Composer>();
-    composer.forget_failed = false;
-    let field = composer.field.clone();
+    cx.default_global::<Composer>().forget_failed = false;
+    restart_with(Command::Forget, cx);
+}
+
+/// エンジンを使うのをやめさせる依頼 `command` を送る。打っている入力欄があれば、確定してから変換を始め直す。
+fn restart_with(command: Command, cx: &mut App) {
+    let field = cx.default_global::<Composer>().field.clone();
     finish(cx);
-    send(Command::Forget, cx);
+    send(command, cx);
     if let Some(field) = field {
         focus(field, cx);
     }
+}
+
+/// 変換エンジン `engine` の設定を調べ始める。届くまで、[`engine_settings`] は `None` を返す。
+pub fn open_engine_settings(engine: String, cx: &mut App) {
+    cx.default_global::<Composer>().settings = None;
+    send(Command::Settings { engine }, cx);
+}
+
+/// 変換エンジン `engine` の、最後に届いた設定。
+pub fn engine_settings<'a>(engine: &str, cx: &'a App) -> Option<&'a Settings> {
+    let settings = cx.try_global::<Composer>()?.settings.as_ref();
+    settings.filter(|s| s.engine == engine)
+}
+
+/// 変換エンジン `engine` の設定を変える。変えた後の設定が届くと、[`engine_settings`] に反映する。
+pub fn edit_engine(engine: String, edit: Edit, cx: &mut App) {
+    restart_with(Command::Edit { engine, edit }, cx);
 }
 
 /// 前の [`forget_learned`] で、学習した内容を消せなかった。
@@ -287,6 +310,11 @@ pub(crate) fn event(event: Event, cx: &mut App) {
         // 後に送った消去の結果で上書きする。前の消去の失敗が後から届いても、次の成功で表示が消える。
         Event::Forgot { failed } => {
             cx.default_global::<Composer>().forget_failed = failed;
+            cx.refresh_windows();
+            return;
+        }
+        Event::Settings(settings) => {
+            cx.default_global::<Composer>().settings = Some(settings);
             cx.refresh_windows();
             return;
         }

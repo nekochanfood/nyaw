@@ -299,7 +299,7 @@ fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
 #[gpui::test]
 #[ignore = "needs the Pinyin and Hangul engines (fcitx5-chinese-addons and fcitx5-hangul on Linux)"]
 fn the_real_engines_of_other_languages_convert(cx: &mut gpui::TestAppContext) {
-    use kernel::subsystems::ime::Ime;
+    use kernel::subsystems::ime::{self, Ime};
     keyboard::shared().as_ref().unwrap();
     let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
     kit.kernel.set_ime(Ime::start());
@@ -316,6 +316,16 @@ fn the_real_engines_of_other_languages_convert(cx: &mut gpui::TestAppContext) {
         });
         preferences::edit_keyboards(cx, |k| *k = k.clone().with(list));
     });
+    // 前に実行したときに登録した単語が残っていれば消す。
+    let word = ime::Word {
+        text: "猫罐头".into(),
+        reading: "nihao".into(),
+        ..Default::default()
+    };
+    kit.app(|cx| {
+        ui::keyboard::edit_engine(pinyin.into(), ime::Edit::Remove(word.clone()), cx);
+    });
+    kit.step();
     kit.click("keyboard-test-field").step().step();
     // nihao。候補を押して確定する。
     for key in ["AB06", "AD08", "AC06", "AC01", "AD09"] {
@@ -334,6 +344,29 @@ fn the_real_engines_of_other_languages_convert(cx: &mut gpui::TestAppContext) {
     wait(&mut kit, "你好한", false);
     kit.panel(1).click("key-RTRN");
     wait(&mut kit, "你好한글\n", false);
+
+    // 登録した単語は、次の変換で候補に出る。
+    let edit = ime::Edit::Add(word);
+    kit.app(|cx| {
+        ui::keyboard::edit_engine(pinyin.into(), edit, cx);
+        preferences::edit_keyboards(cx, |k| k.select(0));
+    });
+    kit.step().step();
+    for key in ["AB06", "AD08", "AC06", "AC01", "AD09"] {
+        kit.panel(1).step().click(format!("key-{key}").leak());
+    }
+    wait(&mut kit, "你好한글\n", true);
+    kit.panel(1).settle().click("candidate-0");
+    wait(&mut kit, "你好한글\n猫罐头", false);
+    kit.app(|cx| ui::keyboard::open_engine_settings(pinyin.into(), cx));
+    let settings = (0..200).find_map(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        kit.step();
+        kit.app(|cx| ui::keyboard::engine_settings(pinyin, cx).cloned())
+    });
+    let settings = settings.expect("the settings did not arrive");
+    assert_eq!(settings.dictionary.unwrap().words.len(), 1);
+    assert!(!settings.failed && !settings.options.is_empty());
 }
 
 /// 設定の一覧で、言語を検索して選び、その言語のキーボードを足す。足したものは「…」のメニューで並べ替えて外せる。
@@ -417,4 +450,152 @@ fn settings_clears_the_learned_words_after_a_confirmation(cx: &mut gpui::TestApp
     events.send(Event::Forgot { failed: false }).unwrap();
     kit.step().settle();
     assert!(kit.try_bounds("keyboard-forget-failed").is_none());
+}
+
+/// 変換エンジンの設定の画面で、好みを変え、単語を登録して削除し、学習した内容を消せる。
+#[gpui::test]
+fn settings_of_an_engine_change_options_words_and_learning(cx: &mut gpui::TestAppContext) {
+    use kernel::subsystems::ime::{
+        Choice, Command, Dictionary, Edit, Engine, Event, Ime, Learning, OFF, ON, Reading, Word,
+    };
+    use settings::Page;
+    keyboard::shared().as_ref().unwrap();
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    let (ime, commands, events) = Ime::fixed();
+    kit.kernel.set_ime(ime);
+    kit.app(|cx| {
+        preferences::edit_keyboards(cx, |k| {
+            let converted = LanguageKeyboard {
+                engine: Some("cat".into()),
+                ..xkb("zh-Hans", "cn", "")
+            };
+            *k = k.clone().with([xkb("en", "us", ""), converted]);
+        });
+    });
+    kit.click("settings-input")
+        .click("settings-keyboards")
+        .settle();
+    assert!(kit.try_bounds("keyboard-engine-0").is_none());
+    let engine = |id: &str| Engine {
+        id: id.into(),
+        name: "Cat".into(),
+        language: "zh-Hans".into(),
+    };
+    let listed = vec![engine("dog"), engine("cat")];
+    events.send(Event::Engines(listed)).unwrap();
+    kit.step().settle();
+    // 足してあるキーボードのエンジンだけが並ぶ。
+    assert!(kit.try_bounds("keyboard-engine-1").is_none());
+    kit.click("keyboard-engine-0").settle();
+    let asked = Command::Settings {
+        engine: "cat".into(),
+    };
+    assert!(commands.try_iter().any(|c| c == asked));
+    let mut now = kernel::subsystems::ime::Settings {
+        engine: "cat".into(),
+        options: vec![
+            Choice {
+                id: "full_shape".into(),
+                name: "Wide".into(),
+                value: OFF.into(),
+                values: Vec::new(),
+            },
+            Choice {
+                id: "Order".into(),
+                name: "Order".into(),
+                value: "a".into(),
+                values: vec![("a".into(), "A".into()), ("b".into(), "B".into())],
+            },
+        ],
+        dictionary: Some(Dictionary {
+            reading: Reading::Letters,
+            kinds: vec!["noun".into(), "place".into()],
+            words: Vec::new(),
+        }),
+        learning: Learning::Own,
+        failed: false,
+    };
+    let mut answer =
+        |kit: &mut testkit::VrKit<'_, Settings>,
+         change: &dyn Fn(&mut kernel::subsystems::ime::Settings)| {
+            change(&mut now);
+            events.send(Event::Settings(now.clone())).unwrap();
+            kit.step().settle();
+        };
+    let edited = |kit: &mut testkit::VrKit<'_, Settings>| {
+        kit.step();
+        let edits = commands.try_iter().filter_map(|c| match c {
+            Command::Edit { engine, edit } => Some((engine, edit)),
+            _ => None,
+        });
+        let edits: Vec<_> = edits.collect();
+        assert!(edits.iter().all(|(engine, _)| engine == "cat"));
+        edits.into_iter().map(|(_, edit)| edit).collect::<Vec<_>>()
+    };
+    let set = |id: &str, value: &str| Edit::Set {
+        id: id.into(),
+        value: value.into(),
+    };
+    answer(&mut kit, &|_| {});
+    kit.click("engine-option-full_shape");
+    assert_eq!(edited(&mut kit), [set("full_shape", ON)]);
+    answer(&mut kit, &|s| s.options[0].value = ON.into());
+    kit.click("engine-option-full_shape");
+    assert_eq!(edited(&mut kit), [set("full_shape", OFF)]);
+    kit.click("engine-option-Order").settle();
+    kit.click("engine-option-Order-1").settle();
+    assert_eq!(edited(&mut kit), [set("Order", "b")]);
+
+    // 単語と読みを打ち、種類を選んで登録する。揃うまでは登録できない。
+    kit.click("engine-words").settle();
+    let pages = [Page::Keyboards, Page::Engine, Page::EngineWords];
+    assert_eq!(kit.read(|s| s.pages.clone()), pages);
+    kit.click("engine-word-add");
+    assert_eq!(edited(&mut kit), []);
+    kit.click("engine-word-text").step().step();
+    kit.panel(1).step().click("key-AC01");
+    // 別の欄を押すと、キーボードは新しいパネルで開き直す。
+    kit.panel(0).click("engine-word-reading").step().step();
+    let keyboard = kit.find("key-AB03").unwrap();
+    for key in ["key-AB03", "key-AB05"] {
+        kit.panel(keyboard).step().click(key);
+    }
+    kit.panel(0).settle();
+    kit.click("engine-word-kind").settle();
+    kit.click("engine-word-kind-1").settle();
+    kit.click("engine-word-add");
+    let word = Word {
+        text: "a".into(),
+        reading: "cb".into(),
+        kind: "place".into(),
+    };
+    assert_eq!(edited(&mut kit), [Edit::Add(word.clone())]);
+    assert!(kit.try_bounds("engine-word-0").is_none());
+    let added = word.clone();
+    answer(&mut kit, &|s| {
+        s.dictionary.as_mut().unwrap().words = vec![added.clone()];
+    });
+    kit.click("engine-word-remove-0");
+    assert_eq!(edited(&mut kit), [Edit::Remove(word)]);
+    // 保存できなければ知らせる。
+    assert!(kit.try_bounds("engine-failed").is_none());
+    answer(&mut kit, &|s| s.failed = true);
+    assert!(kit.try_bounds("engine-failed").is_some());
+    kit.click("settings-back").settle();
+
+    // 学習した内容は、確かめてから消す。
+    kit.click("engine-forget").step();
+    assert_eq!(edited(&mut kit), []);
+    let confirm = kit.find("confirm-ok").unwrap();
+    kit.panel(confirm).click("confirm-ok").step();
+    assert_eq!(edited(&mut kit), [Edit::Forget]);
+    // デスクトップと共有するエンジンでは、消す操作の代わりに説明を出す。
+    kit.panel(0).settle();
+    answer(&mut kit, &|s| {
+        s.learning = Learning::Shared;
+        s.dictionary = None;
+    });
+    assert!(kit.try_bounds("engine-forget").is_none());
+    assert!(kit.try_bounds("engine-words").is_none());
+    assert!(kit.try_bounds("engine-shared").is_some());
 }

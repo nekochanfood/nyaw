@@ -437,6 +437,70 @@ forget_title = "Clear learned words?"
 forget_body = "This deletes the words and choices that nyaw learned from your conversions. You can't undo this. On Linux, words learned by some engines, such as Mozc and Anthy, stay because your desktop shares them."
 forget_ok = "Clear"
 forget_failed = "Couldn't clear the learned words. Try again."
+# The row that opens the settings of a conversion engine.
+engine = "Conversion settings: {engine} ({language})"
+
+# Settings of each conversion engine (IME).
+[settings.engine]
+words = "User dictionary"
+words_count = "User dictionary ({count} words)"
+word = "Word"
+reading_kana = "Reading (hiragana)"
+reading_letters = "Reading (the letters you type)"
+reading_zhuyin = "Reading (zhuyin, or the keys you type)"
+word_kind = "Part of speech"
+add_word = "Add"
+no_words = "You haven't added any words."
+forget = "Clear this engine's learned words"
+forget_title = "Clear the learned words?"
+forget_body = "This deletes the record of the words you converted and the candidates you picked. It can't be undone. Your dictionary and settings stay."
+shared = "This engine shares its dictionary and learned words with the other apps on your desktop. Change them with the engine's own settings tool."
+empty = "This engine has no settings you can change in nyaw."
+failed = "Couldn't change the setting. Try again."
+
+# The keys are the engine's option IDs. An option that isn't listed keeps the name the engine gives it.
+[settings.engine.option]
+punctuation = "Punctuation"
+symbols = "Brackets and middle dot"
+space = "Space"
+learning = "Learning"
+suggest-history = "Suggest from history"
+suggest-dictionary = "Suggest from the dictionary"
+realtime = "Convert while typing"
+emoji = "Convert to emoji"
+fuzzy = "Fuzzy pinyin (zh and z, en and eng, ...)"
+full_shape = "Full-width letters and symbols"
+ascii_punct = "Western punctuation"
+charset = "Character set"
+simplification = "Simplified characters"
+extended_charset = "Include rare characters"
+layout = "Layout"
+
+[settings.engine.value.space]
+auto = "Match the input mode"
+full = "Full width"
+half = "Half width"
+
+[settings.engine.value.learning]
+on = "Learn"
+read-only = "Use what was learned, add nothing"
+off = "Don't use"
+
+# The keys are the IDs of the subsystem.
+[settings.engine.kind]
+noun = "Noun"
+proper-noun = "Proper noun"
+person = "Person's name"
+family-name = "Family name"
+first-name = "Given name"
+organization = "Organization"
+place = "Place"
+noun-suru = "Noun (takes suru)"
+noun-na = "Adjectival noun (takes na)"
+symbol = "Symbol"
+emoticon = "Emoticon"
+abbreviation = "Abbreviation"
+suppression = "Suppressed (never suggested)"
 
 [settings.mirroring]
 monitor_capture = "Monitor capture method"

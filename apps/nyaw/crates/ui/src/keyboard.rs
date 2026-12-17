@@ -19,9 +19,12 @@ mod swap;
 mod view;
 pub use catalog::{
     LanguageEntry, edit_keyboards, form_name, keyboards, language_keyboards, language_name,
-    languages,
+    languages, used_engines,
 };
-pub use ime::{FieldText, can_convert, field_text, forget_failed, forget_learned, recheck_engines};
+pub use ime::{
+    FieldText, can_convert, edit_engine, engine_settings, field_text, forget_failed,
+    forget_learned, open_engine_settings, recheck_engines,
+};
 pub use panel::preview;
 use panel::{
     KeyboardPanel, candidate_space, grab_anchor, home_offset, panel_resolution, panel_size,

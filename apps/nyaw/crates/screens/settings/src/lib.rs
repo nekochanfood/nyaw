@@ -18,6 +18,7 @@ mod agent;
 mod appearance;
 mod confirm;
 mod display;
+pub mod engine;
 mod general;
 mod input;
 mod keyboard;
@@ -114,6 +115,10 @@ pub enum Page {
     AddKeyboard,
     /// 足すキーボードの言語 → その言語のキーボード。
     AddKeyboardForm,
+    /// キーボードの一覧 → 変換エンジンの設定。
+    Engine,
+    /// 変換エンジンの設定 → ユーザー辞書。
+    EngineWords,
     /// 一般 → アップデート。
     Update,
     /// 一般 → GNOME 拡張（GNOME の Wayland のセッションだけ）。
@@ -155,6 +160,12 @@ impl Page {
                 "keyboard-add",
                 &design::icons::PLUS,
                 "settings.keyboards.add",
+            ),
+            // エンジンの画面の見出しは、エンジンの名前にする（[`Settings::page_of`]）。
+            Self::Engine | Self::EngineWords => (
+                "engine-words",
+                &design::icons::BOOK_BOOKMARK,
+                "settings.engine.words",
             ),
             Self::Update => (
                 "settings-update",
@@ -220,6 +231,8 @@ pub struct Settings {
     pub keyboard_menu: Option<usize>,
     /// キーボードを足す画面の状態。
     pub adding: keyboards::Adding,
+    /// 設定を開いている変換エンジン。
+    pub engine: engine::Opened,
     /// スクロールハンドル（スクロールバー用）: カテゴリ本体、詳細画面（プッシュごとに先頭にリセット）、ライセンス一覧。
     /// スタック遷移中は 2 画面を同時に描画するため、カテゴリと詳細画面でハンドルを分離する。
     scroll: ScrollHandle,
@@ -405,6 +418,8 @@ impl Settings {
             Page::Keyboards => keyboards::page(self, theme, window, cx),
             Page::AddKeyboard => keyboards::languages_page(self, theme, cx),
             Page::AddKeyboardForm => keyboards::forms_page(self, theme, cx),
+            Page::Engine => engine::page(self, theme, window, cx),
+            Page::EngineWords => engine::words_page(self, theme, window, cx),
             Page::Update => update::page(self, theme, window, cx),
             Page::Agent => agent::page(self, theme, window, cx),
             Page::Plugins => plugins::page(self, theme, window, cx),
@@ -647,6 +662,7 @@ impl Settings {
                 }));
                 let title = match p {
                     Page::AddKeyboardForm => self.adding.title(),
+                    Page::Engine => self.engine.name.clone(),
                     p => i18n::t(cx, p.row().2),
                 };
                 (title, Some(back.into_any_element()))
@@ -657,6 +673,7 @@ impl Settings {
         let own_scroll = match page {
             Some(Page::Licenses) => Some("settings-licenses"),
             Some(Page::AddKeyboard) => Some("settings-add-keyboard"),
+            Some(Page::EngineWords) => Some("settings-engine-words"),
             _ => None,
         };
         let content = div()

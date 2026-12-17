@@ -1,0 +1,378 @@
+//! 変換エンジンの設定（キーボードの一覧から、エンジンごとに開く詳細画面）。項目は、エンジンから届いたもの
+//! （[`kernel::subsystems::ime::Settings`]）を並べる。エンジンを足しても、画面は変えなくてよい。
+//!
+//! - `page`: 好みの設定、ユーザー辞書（`words_page`）への行、学習した内容の消去。
+//! - `words_page`: 単語を登録する欄と、登録した単語の一覧。
+
+use std::cell::OnceCell;
+
+use design::components::{self, Variant};
+use design::{Theme, font_size, spacing};
+use gpui::{
+    App, Context, Div, FocusHandle, SharedString, UniformListScrollHandle, Window, div, prelude::*,
+    px, rgba,
+};
+use kernel::subsystems::ime::{Choice, Dictionary, Edit, Engine, Learning, OFF, ON, Reading};
+use ui::keyboard::{edit_engine, engine_settings};
+
+use crate::{Page, Settings, confirm::Confirm, keyboards};
+
+/// 開いているエンジンと、登録する単語の欄の状態。
+#[derive(Default)]
+pub struct Opened {
+    pub id: String,
+    pub name: SharedString,
+    /// 選択肢を開いている行。
+    menu: Option<SharedString>,
+    text: Field,
+    reading: Field,
+    /// 単語の種類（[`Dictionary::kinds`] の位置）。
+    kind: usize,
+    scroll: UniformListScrollHandle,
+}
+
+#[derive(Default)]
+struct Field {
+    value: String,
+    focus: OnceCell<FocusHandle>,
+}
+
+impl Settings {
+    pub(crate) fn open_engine(&mut self, engine: Engine, cx: &mut Context<Self>) {
+        ui::keyboard::open_engine_settings(engine.id.clone(), cx);
+        self.engine = Opened {
+            id: engine.id,
+            name: engine.name.into(),
+            ..Opened::default()
+        };
+        self.push(Page::Engine);
+        cx.notify();
+    }
+}
+
+/// エンジンの `kind`（項目、値、単語の種類）の翻訳。翻訳が無いもの（Linux で利用者が入れたエンジンなど）は `name` のまま出す。
+fn named(kind: &str, id: &str, name: &str, cx: &App) -> SharedString {
+    let text = i18n::get(i18n::current(cx), &format!("settings.engine.{kind}.{id}"));
+    text.map_or_else(|| name.to_owned().into(), SharedString::new_static)
+}
+
+/// 前の変更を反映できなかったことの知らせ。
+fn failure(theme: &Theme, cx: &App) -> Div {
+    components::card(theme)
+        .debug_selector(|| "engine-failed".into())
+        .p(px(spacing::LG))
+        .text_color(rgba(theme.danger_text))
+        .child(i18n::t(cx, "settings.engine.failed"))
+}
+
+pub(crate) fn page(
+    s: &Settings,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Vec<Div> {
+    let Some(settings) = engine_settings(&s.engine.id, cx).cloned() else {
+        let spinner = components::spinner(theme, font_size::LG);
+        return vec![div().flex().justify_center().child(spinner)];
+    };
+    let mut page = Vec::new();
+    if settings.failed {
+        page.push(failure(theme, cx));
+    }
+    let options = settings.options.iter();
+    let options: Vec<_> = options.map(|o| option(s, theme, o, window, cx)).collect();
+    if !options.is_empty() {
+        page.push(components::list(theme, options));
+    }
+    if let Some(dictionary) = &settings.dictionary {
+        let count = dictionary.words.len();
+        let label = i18n::tf(cx, "settings.engine.words_count", &[("count", &count)]);
+        let words =
+            components::list_item(theme, "engine-words", &design::icons::BOOK_BOOKMARK, label)
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.push(Page::EngineWords);
+                    cx.notify();
+                }));
+        page.push(components::list(theme, [words]));
+    }
+    match settings.learning {
+        Learning::Own => {
+            let forget = components::menu_item(
+                theme,
+                "engine-forget",
+                &design::icons::TRASH,
+                i18n::t(cx, "settings.engine.forget"),
+            )
+            .on_click(cx.listener(|this, _, window, cx| {
+                let engine = this.engine.id.clone();
+                let confirm = Confirm {
+                    icon: &design::icons::TRASH,
+                    title: i18n::t(cx, "settings.engine.forget_title"),
+                    body: i18n::t(cx, "settings.engine.forget_body"),
+                    ok: i18n::t(cx, "settings.keyboards.forget_ok"),
+                    variant: Variant::Danger,
+                    action: std::rc::Rc::new(move |cx| {
+                        edit_engine(engine.clone(), Edit::Forget, cx)
+                    }),
+                };
+                confirm.open(this.panel, window, cx);
+            }));
+            page.push(components::list(theme, [forget]));
+        }
+        Learning::Shared => page.push(note(theme, "engine-shared", "settings.engine.shared", cx)),
+        Learning::Unknown => {}
+    }
+    if page.is_empty() {
+        page.push(note(theme, "engine-empty", "settings.engine.empty", cx));
+    }
+    page
+}
+
+fn note(theme: &Theme, id: &'static str, key: &str, cx: &App) -> Div {
+    components::card(theme)
+        .debug_selector(|| id.into())
+        .p(px(spacing::LG))
+        .text_color(rgba(theme.neutral_text_low))
+        .child(i18n::t(cx, key))
+}
+
+/// 好みの項目 `choice` の行。
+fn option(
+    s: &Settings,
+    theme: &Theme,
+    choice: &Choice,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> components::Button {
+    let id = format!("engine-option-{}", choice.id);
+    let label = named("option", &choice.id, &choice.name, cx);
+    let glyph = &design::icons::SLIDERS_HORIZONTAL;
+    let set = |row: components::Button, value: &str, cx: &mut Context<Settings>| {
+        let edit = Edit::Set {
+            id: choice.id.clone(),
+            value: value.into(),
+        };
+        row.on_click(cx.listener(move |this, _, _, cx| {
+            edit_engine(this.engine.id.clone(), edit.clone(), cx);
+            this.engine.menu = None;
+            cx.notify();
+        }))
+    };
+    if choice.values.is_empty() {
+        let on = choice.value == ON;
+        let to = if on { OFF } else { ON };
+        return set(components::switch_item(theme, id, glyph, label, on), to, cx);
+    }
+    let name = |(value, name): &(String, String), cx: &App| {
+        named(&format!("value.{}", choice.id), value, name, cx)
+    };
+    let now = choice.values.iter().find(|(v, _)| *v == choice.value);
+    let now = now.map_or_else(|| choice.value.clone().into(), |v| name(v, cx));
+    let items = choice.values.iter().enumerate().map(|(i, value)| {
+        let chosen = value.0 == choice.value;
+        let id = format!("{id}-{i}");
+        let row = components::select_option(theme, id, name(value, cx), chosen);
+        set(row, &value.0, cx)
+    });
+    let items: Vec<_> = items.collect();
+    select(s, theme, id.into(), label, now, items, window, cx)
+}
+
+/// 選択肢 `items` を開く行。
+#[allow(clippy::too_many_arguments)]
+fn select(
+    s: &Settings,
+    theme: &Theme,
+    id: SharedString,
+    label: SharedString,
+    now: SharedString,
+    items: Vec<components::Button>,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> components::Button {
+    let open = s.engine.menu.as_ref() == Some(&id);
+    let dismiss = cx.listener(|this: &mut Settings, _, _, cx| {
+        this.engine.menu = None;
+        cx.notify();
+    });
+    let popover = components::menu_popover(theme, window, cx, id.clone(), open, items, dismiss);
+    let glyph = &design::icons::SLIDERS_HORIZONTAL;
+    components::select(theme, id.clone(), glyph, label, now)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.engine.menu = Some(id.clone());
+            cx.notify();
+        }))
+        .child(popover)
+}
+
+/// ユーザー辞書の画面。
+pub(crate) fn words_page(
+    s: &Settings,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Vec<Div> {
+    let Some(settings) = engine_settings(&s.engine.id, cx).cloned() else {
+        return Vec::new();
+    };
+    let failed = settings.failed.then(|| failure(theme, cx));
+    let Some(dictionary) = settings.dictionary else {
+        return failed.into_iter().collect();
+    };
+    let form = form(s, theme, &dictionary, window, cx);
+    let count = dictionary.words.len();
+    let list = match count {
+        0 => note(theme, "engine-no-words", "settings.engine.no_words", cx),
+        _ => keyboards::long_list(
+            theme,
+            &s.engine.scroll,
+            count,
+            cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+                let theme = Theme::current(cx);
+                range.map(|i| word(&theme, &dictionary, i, cx)).collect()
+            }),
+        ),
+    };
+    failed.into_iter().chain([form, list]).collect()
+}
+
+/// 登録した `i` 番目の単語の行。新しいものを上に出す。
+fn word(theme: &Theme, dictionary: &Dictionary, i: usize, cx: &mut Context<Settings>) -> Div {
+    let word = &dictionary.words[dictionary.words.len() - 1 - i];
+    let mut detail = word.reading.clone();
+    if !word.kind.is_empty() {
+        detail = format!("{detail} · {}", named("kind", &word.kind, &word.kind, cx));
+    }
+    let removed = word.clone();
+    let remove = components::icon_button(
+        theme,
+        format!("engine-word-remove-{i}"),
+        &design::icons::TRASH,
+        i18n::t(cx, "settings.keyboards.remove"),
+        Variant::Ghost,
+    )
+    .on_click(cx.listener(move |this, _, _, cx| {
+        let edit = Edit::Remove(removed.clone());
+        edit_engine(this.engine.id.clone(), edit, cx);
+    }));
+    let line = if i == 0 {
+        0
+    } else {
+        theme.neutral_border_subtle
+    };
+    div()
+        .debug_selector(move || format!("engine-word-{i}"))
+        .w_full()
+        .h(px(components::BUTTON_HEIGHT + spacing::SM * 2.0))
+        .flex()
+        .items_center()
+        .gap(px(spacing::MD))
+        .px(px(spacing::LG))
+        .border_t_1()
+        .border_color(rgba(line))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .child(div().truncate().child(word.text.clone()))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(font_size::SM))
+                        .text_color(rgba(theme.neutral_text_low))
+                        .child(detail),
+                ),
+        )
+        .child(remove)
+}
+
+/// 単語を登録する欄。登録できない間は、ボタンを押せない。
+fn form(
+    s: &Settings,
+    theme: &Theme,
+    dictionary: &Dictionary,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Div {
+    let reading = match dictionary.reading {
+        Reading::Kana => "settings.engine.reading_kana",
+        Reading::Letters => "settings.engine.reading_letters",
+        Reading::Zhuyin => "settings.engine.reading_zhuyin",
+    };
+    let field = |id: &'static str,
+                 key: &str,
+                 field: &Field,
+                 edit: fn(&mut Settings) -> &mut String,
+                 cx: &mut Context<Settings>| {
+        let focus = field.focus.get_or_init(|| cx.focus_handle());
+        keyboards::text_field(
+            id,
+            None,
+            &field.value,
+            i18n::t(cx, key),
+            focus,
+            theme,
+            edit,
+            cx,
+        )
+    };
+    let text = field(
+        "engine-word-text",
+        "settings.engine.word",
+        &s.engine.text,
+        |s| &mut s.engine.text.value,
+        cx,
+    );
+    let reading = field(
+        "engine-word-reading",
+        reading,
+        &s.engine.reading,
+        |s| &mut s.engine.reading.value,
+        cx,
+    );
+    let kind = dictionary.kinds.get(s.engine.kind).cloned();
+    let kinds = kind.clone().map(|kind| {
+        let now = named("kind", &kind, &kind, cx);
+        let items = dictionary.kinds.iter().enumerate().map(|(i, kind)| {
+            let name = named("kind", kind, kind, cx);
+            let id = format!("engine-word-kind-{i}");
+            components::select_option(theme, id, name, i == s.engine.kind).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.engine.kind = i;
+                    this.engine.menu = None;
+                    cx.notify();
+                },
+            ))
+        });
+        let items = items.collect();
+        let label = i18n::t(cx, "settings.engine.word_kind");
+        let id = "engine-word-kind".into();
+        select(s, theme, id, label, now, items, window, cx)
+    });
+    let kind = kind.unwrap_or_default();
+    let word = dictionary.word(&s.engine.text.value, &s.engine.reading.value, &kind);
+    let add = components::button(
+        theme,
+        "engine-word-add",
+        i18n::t(cx, "settings.engine.add_word"),
+        Variant::Primary,
+    );
+    let add = match word {
+        None => add.disabled(),
+        Some(word) => add.on_click(cx.listener(move |this, _, _, cx| {
+            edit_engine(this.engine.id.clone(), Edit::Add(word.clone()), cx);
+            this.engine.text.value.clear();
+            this.engine.reading.value.clear();
+            cx.notify();
+        })),
+    };
+    components::card(theme)
+        .p(px(spacing::LG))
+        .flex()
+        .flex_col()
+        .gap(px(spacing::MD))
+        .child(text)
+        .child(reading)
+        .children(kinds)
+        .child(div().flex().justify_end().child(add))
+}

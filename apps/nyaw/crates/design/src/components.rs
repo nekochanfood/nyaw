@@ -1197,7 +1197,7 @@ pub fn nav_bar(
 /// 選択中の行は `.selected(true)`（押下色を維持）。高さはボタンと同一。
 pub fn list_item(
     theme: &Theme,
-    id: &'static str,
+    id: impl Into<SharedString>,
     glyph: &'static crate::Icon,
     label: impl Into<SharedString>,
 ) -> Button {
@@ -1472,13 +1472,14 @@ const MENU_ITEM_PADDING: f32 = spacing::MD;
 /// [`select_popover`] を `.child` で付与して選択肢を開く（行の右下に右端を揃えて浮遊）。
 pub fn select(
     theme: &Theme,
-    id: &'static str,
+    id: impl Into<SharedString>,
     glyph: &'static crate::Icon,
     label: impl Into<SharedString>,
     value: impl Into<SharedString>,
 ) -> Button {
     // 右の要素が独自のパディングを持つため、行の右パディングは詰める。
-    let mut b = inert(menu_item(theme, id, glyph, label)).pr(px(spacing::SM));
+    let id: SharedString = id.into();
+    let mut b = inert(menu_item(theme, id.clone(), glyph, label)).pr(px(spacing::SM));
     let pick_h = BUTTON_HEIGHT - spacing::SM * 2.0;
     let mut pick = base_button(theme, format!("{id}-pick").into(), Variant::Default);
     (pick.rest, pick.hover, pick.active) = (theme.card, theme.control_hover, theme.control_active);
@@ -1513,12 +1514,13 @@ fn inert(mut b: Button) -> Button {
 /// スイッチが埋もれないよう、行はホバー色を出さない）。押下時の処理は呼び出し側が `on_click` で付与する。
 pub fn switch_item(
     theme: &Theme,
-    id: &'static str,
+    id: impl Into<SharedString>,
     glyph: &'static crate::Icon,
     label: impl Into<SharedString>,
     on: bool,
 ) -> Button {
-    let mut b = inert(menu_item(theme, id, glyph, label));
+    let id: SharedString = id.into();
+    let mut b = inert(menu_item(theme, id.clone(), glyph, label));
     b.base = b
         .base
         .child(switch_display(theme, format!("{id}-switch"), on));
