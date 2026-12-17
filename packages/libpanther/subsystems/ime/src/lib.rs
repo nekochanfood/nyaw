@@ -215,17 +215,21 @@ trait Backend {
     }
 }
 
-/// `engine` の設定のうち、エンジンを動かさずに分かるものと `options` をまとめる。
+/// `engine` の設定のうち、エンジンを動かさずに分かるものと `options` をまとめる。保存した設定のファイルが読めなければ、
+/// 登録した単語が無いように見せず、`failed` にする。
 fn describe(dir: &Path, engine: &str, options: Vec<Choice>) -> Settings {
+    let store = Store::load(dir)
+        .inspect_err(|e| logger::warn!("cannot read the input method settings", error = e));
     Settings {
         engine: engine.into(),
         options,
         dictionary: platform::dictionary(engine).map(|(key, dictionary)| Dictionary {
-            words: Store::load_or_default(dir).words(key).to_vec(),
+            words: store.as_ref().map_or(&[][..], |s| s.words(key)).to_vec(),
             ..dictionary
         }),
         learning: platform::learning(dir, engine),
-        failed: false,
+        learned_together: platform::learned_together(engine),
+        failed: store.is_err(),
     }
 }
 
@@ -240,10 +244,12 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
                 return Store::remove(dir, key, word);
             }
             let word = dictionary.word(&word.text, &word.reading, &word.kind);
+            // エンジンの辞書に書けない単語は、登録できたように見せない（失敗を画面に知らせる）。
+            let word = word.filter(|w| platform::writable(key, w));
             Store::add(dir, key, word.ok_or("the word cannot be registered")?)
         }
         (Edit::Forget, engine) => {
-            for learned in platform::learned(dir, engine) {
+            for learned in platform::learned(dir, engine)? {
                 let removed = match learned.is_dir() {
                     true => std::fs::remove_dir_all(learned),
                     false => std::fs::remove_file(learned),
@@ -453,8 +459,9 @@ fn lock(dir: &Path) -> Result<File> {
 /// [`change`] を、ほかのプロセスがエンジンを使っていないときだけ行う（[`lock`]）。使っている途中で変えると、そのエンジンが
 /// 終了するときに書き出す内容で上書きされるためである。使っていれば、変えずに `Err` を返す。
 fn change_alone(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
-    // まだ何も無ければ、消すものも無い（ロックのためにフォルダーを作らない）。
-    if matches!(edit, Edit::Forget) && !dir.exists() {
+    // まだ何も無ければ、消すものも無い（ロックのためにフォルダーを作らない）。調べられなかった（親を読めないなど）
+    // ときは、消せたことにしない。
+    if matches!(edit, Edit::Forget) && !dir.try_exists()? {
         return Ok(());
     }
     let _lock = lock(dir)?;
@@ -554,6 +561,8 @@ fn run(
             backend = start();
         }
         let typed = matches!(command, Some(Command::Key(_)));
+        // 学習の消去と設定の変更も、入力を終える（確定した字を届けてから）。
+        let ends = matches!(command, Some(Command::Forget | Command::Edit { .. }));
         let serial = match &command {
             Some(Command::Key(Key { serial, .. }) | Command::Select { serial, .. }) => {
                 Some(*serial)
@@ -620,8 +629,16 @@ fn run(
                 stopped.map(Err)
             }
             (backend, Some(Command::Edit { engine, edit })) => {
+                // 変換中の文字列は確定するので、エンジンにも残さない（好みを変えられなかったときも）。
+                let mut stopped = false;
                 let edited = match (&edit, &mut *backend) {
-                    (Edit::Set { id, value }, Some(b)) => b.set(&engine, id, value),
+                    (Edit::Set { id, value }, Some(b)) => match b.end() {
+                        Ok(()) => b.set(&engine, id, value),
+                        Err(e) => {
+                            stopped = true;
+                            Err(e)
+                        }
+                    },
                     (Edit::Set { .. }, None) => Err("no engine".into()),
                     _ => {
                         // エンジンは終了するときに学習した内容を書き出すので、終了してから変える。
@@ -630,6 +647,9 @@ fn run(
                     }
                 }
                 .inspect_err(|e| logger::warn!("cannot change the engine settings", error = e));
+                if stopped {
+                    *backend = None;
+                }
                 if backend.is_none() {
                     *backend = start();
                 }
@@ -697,6 +717,9 @@ fn run(
                 unused: serial.filter(|_| typed && !outcome.used),
                 state: outcome.state,
             }));
+        }
+        if ends {
+            session = None;
         }
     }
 }

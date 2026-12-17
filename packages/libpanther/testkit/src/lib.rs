@@ -82,7 +82,19 @@ pub trait Driver<V> {
     fn try_bounds(&mut self, selector: &'static str) -> Option<Bounds<Pixels>>;
     /// Replaces text conversion (`Kernel::set_ime`), such as with the OS's real engines.
     fn set_ime(&mut self, ime: Ime);
+    /// The open panel that shows `selector` (for panels the app opened itself, whose ids the test doesn't know).
+    fn find(&mut self, selector: &'static str) -> Option<PanelId>;
+    /// Steps enough frames for animations and asynchronous redraws to finish.
+    fn settle(&mut self) -> &mut Self {
+        for _ in 0..SETTLE_FRAMES {
+            self.step();
+        }
+        self
+    }
 }
+
+/// The frames [`Driver::settle`] steps.
+pub const SETTLE_FRAMES: usize = 60;
 
 /// Creates tests that run a basic-operation scenario `scenario(&mut impl Driver<V>)` with the kit of every runtime.
 /// The tests are named `scenario::novr` / `scenario::vr`. `setup` (`fn(&mut App)`) runs before each kit is created, to

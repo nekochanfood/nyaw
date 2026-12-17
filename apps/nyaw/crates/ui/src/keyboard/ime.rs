@@ -46,6 +46,8 @@ struct Composer {
     forget_failed: bool,
     /// 設定の画面を開いている変換エンジンの設定（最後に届いたもの）。
     settings: Option<Settings>,
+    /// 送った設定の問い合わせと変更のうち、結果がまだ届いていないものの数。
+    settings_waiting: usize,
 }
 impl gpui::Global for Composer {}
 
@@ -116,6 +118,7 @@ fn restart_with(command: Command, cx: &mut App) {
 pub fn open_engine_settings(engine: String, cx: &mut App) {
     cx.default_global::<Composer>().settings = None;
     send(Command::Settings { engine }, cx);
+    cx.default_global::<Composer>().settings_waiting += 1;
 }
 
 /// 変換エンジン `engine` の、最後に届いた設定。
@@ -127,6 +130,26 @@ pub fn engine_settings<'a>(engine: &str, cx: &'a App) -> Option<&'a Settings> {
 /// 変換エンジン `engine` の設定を変える。変えた後の設定が届くと、[`engine_settings`] に反映する。
 pub fn edit_engine(engine: String, edit: Edit, cx: &mut App) {
     restart_with(Command::Edit { engine, edit }, cx);
+    cx.default_global::<Composer>().settings_waiting += 1;
+}
+
+/// 送った設定の問い合わせと変更の結果が、すべて届いた（[`engine_settings`] が最後の変更を反映している）。
+pub fn engine_settings_settled(cx: &App) -> bool {
+    cx.try_global::<Composer>()
+        .is_none_or(|c| c.settings_waiting == 0)
+}
+
+/// 入力欄の文字列がまだ決まっていない（変換中の文字列か、結果を待っている打鍵がある）。
+pub fn composing(cx: &App) -> bool {
+    cx.try_global::<Composer>().is_some_and(|c| {
+        !c.state.preedit.is_empty() || !c.pending.is_empty() || !c.leaving.is_empty()
+    })
+}
+
+/// 送った打鍵か候補の選択の結果を、まだ待っている（待っている間は、候補を押しても選ばない）。
+pub fn awaiting(cx: &App) -> bool {
+    cx.try_global::<Composer>()
+        .is_some_and(|c| !c.pending.is_empty())
 }
 
 /// 前の [`forget_learned`] で、学習した内容を消せなかった。
@@ -314,7 +337,9 @@ pub(crate) fn event(event: Event, cx: &mut App) {
             return;
         }
         Event::Settings(settings) => {
-            cx.default_global::<Composer>().settings = Some(settings);
+            let composer = cx.default_global::<Composer>();
+            composer.settings = Some(settings);
+            composer.settings_waiting = composer.settings_waiting.saturating_sub(1);
             cx.refresh_windows();
             return;
         }
@@ -390,7 +415,7 @@ fn type_stroke(field: &Field, stroke: &Stroke, cx: &mut App) -> Result<(), Strin
         if window.focused(cx).as_ref() != Some(&field.focus) {
             return Err("Input field no longer has focus".into());
         }
-        if !field.focus.is_rendered(window) {
+        if !field.focus.is_rendered(window, cx) {
             return Err(GONE.into());
         }
         dispatch(gpui_key(stroke), !stroke.shortcut(), window, cx);
@@ -414,17 +439,23 @@ const GONE: &str = "Input field no longer exists";
 /// フォーカスがほかの欄にあっても、入力欄 `field` でキー `key` を押す。欄が画面から消えていれば押さない。
 fn dispatch_to(field: &Field, key: Keystroke, character: bool, cx: &mut App) -> Result<(), String> {
     cx.update_window(field.window, |_, window, cx| {
-        if !field.focus.is_rendered(window) {
-            return Err(GONE.to_string());
-        }
-        // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。
+        // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。フォーカスを移すと描き直すことになるので、
+        // 移してから、打鍵の配送と同じ描き直した画面で欄を探す。
         let now = window.focused(cx);
         window.focus(&field.focus, cx);
-        dispatch(key, character, window, cx);
-        if let Some(now) = now.filter(|f| *f != field.focus) {
-            window.focus(&now, cx);
+        let rendered = field.focus.is_rendered(window, cx);
+        if rendered {
+            dispatch(key, character, window, cx);
         }
-        Ok(())
+        match now {
+            Some(now) if now != field.focus => window.focus(&now, cx),
+            None if !rendered => window.blur(cx),
+            _ => {}
+        }
+        match rendered {
+            true => Ok(()),
+            false => Err(GONE.to_string()),
+        }
     })
     .map_err(|e| e.to_string())?
 }

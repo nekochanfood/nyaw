@@ -21,6 +21,9 @@ mod input {
     pub const SEND_COMMAND: u64 = 5;
     pub const SET_CONFIG: u64 = 7;
 }
+/// 学習するかの好み。
+pub(super) const LEARNING: &str = "learning";
+
 /// 好みの項目。`TAGS` の同じ位置が `Config` の項目の番号で、`values` の順が mozc の列挙の番号になる。
 pub(super) const PREFERENCES: [Preference; 8] = [
     Preference {
@@ -56,7 +59,7 @@ pub(super) const PREFERENCES: [Preference; 8] = [
         default: "auto",
     },
     Preference {
-        id: "learning",
+        id: LEARNING,
         name: "Learning",
         values: &[
             ("on", "Learn"),
@@ -128,9 +131,14 @@ pub(super) struct Mozc {
 impl Mozc {
     /// `program` の mozc を起動し、`dir` に保存した設定を渡す。学習した内容も `dir` に置く。
     pub(super) fn start(program: &Path, dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
-        let store = Store::load_or_default(dir);
+        let store = Store::load(dir)
+            .inspect_err(|e| logger::warn!("cannot read the input method settings", error = e))
+            .ok();
         let profile = dir.join(ENGINE);
-        os::replace_private_file(&profile.join(DICTIONARY), storage(store.words(ENGINE)))?;
+        os::replace_private_file(
+            &profile.join(DICTIONARY),
+            storage(store.as_ref().map_or(&[][..], |s| s.words(ENGINE))),
+        )?;
         let mut this = Self {
             program: Program::start(program, &profile, stop)?,
             session: None,
@@ -141,7 +149,7 @@ impl Mozc {
         let mut config = Vec::new();
         put(&mut config, 52, 0);
         for (preference, tag) in PREFERENCES.iter().zip(TAGS) {
-            let value = preference.value(&store, ENGINE);
+            let value = preference.current(store.as_ref(), ENGINE);
             let at = preference.values.iter().position(|(id, _)| *id == value);
             put(
                 &mut config,

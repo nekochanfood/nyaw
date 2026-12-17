@@ -635,9 +635,13 @@ impl FocusHandle {
         self.id.contains(other.id, window)
     }
 
-    /// Obtains whether an element tracking this handle was in the most recently rendered frame.
+    /// Obtains whether an element tracking this handle is in the frame that key events are dispatched against: the
+    /// most recently rendered one, drawn again first when something changed since, as key dispatch does.
     /// Key events sent to a handle that was not rendered go to the root instead. PANTHER: added.
-    pub fn is_rendered(&self, window: &Window) -> bool {
+    pub fn is_rendered(&self, window: &mut Window, cx: &mut App) -> bool {
+        if window.invalidator.is_dirty() {
+            window.draw(cx).clear(cx);
+        }
         window
             .rendered_frame
             .dispatch_tree

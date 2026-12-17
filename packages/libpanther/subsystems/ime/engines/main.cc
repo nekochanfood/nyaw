@@ -113,12 +113,21 @@ class Rime : public Engine {
     if (session_ == 0 || !api_->select_schema(session_, name.c_str())) {
       return false;
     }
-    // 知らない入力方式でも、選べたことになる。
+    // 知らない入力方式や、ビルドした設定が無い入力方式でも、選べたことになる。設定を開き、入力方式の ID を読めたときだけ使える
+    // ことにする。
+    RimeConfig config = {nullptr};
+    if (!api_->schema_open(name.c_str(), &config)) {
+      return false;
+    }
+    const char* id = api_->config_get_cstring(&config, "schema/schema_id");
+    bool ready = id != nullptr && name == id;
+    api_->config_close(&config);
     RIME_STRUCT(RimeStatus, status);
-    bool ready = false;
     if (api_->get_status(session_, &status)) {
-      ready = name == status.schema_id && !status.is_disabled;
+      ready = ready && name == status.schema_id && !status.is_disabled;
       api_->free_status(&status);
+    } else {
+      ready = false;
     }
     for (const Option& option : options) {
       api_->set_option(session_, option.name.c_str(), option.on);
@@ -262,18 +271,20 @@ class Hangul : public Engine {
       return Result(std::move(outcome));
     }
     const bool shortcut = (modifiers & (kControl | kAlt | kSuper)) != 0;
+    // ショートカットは候補を操作せず、候補を閉じて音節を確定してから、入力欄が使う。
     if (list_ != nullptr) {
       const int count = hanja_list_get_size(list_);
-      if (keysym == kUp || keysym == kDown) {
+      if (!shortcut && (keysym == kUp || keysym == kDown)) {
         selected_ = (selected_ + (keysym == kDown ? 1 : count - 1)) % count;
         outcome.used = true;
         return Result(std::move(outcome));
       }
-      if (keysym == kReturn) {
+      if (!shortcut && keysym == kReturn) {
         return Select(selected_);
       }
       CloseList();
-      if (keysym == kEscape || keysym == kHanja || keysym == kF9) {
+      if (!shortcut &&
+          (keysym == kEscape || keysym == kHanja || keysym == kF9)) {
         outcome.used = true;
         return Result(std::move(outcome));
       }
