@@ -269,10 +269,10 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
             Store::add(dir, key, word.ok_or("the word cannot be registered")?)
         }
         (Edit::Forget, engine) => {
-            // 画面が消せると示したエンジンだけ。ほかの ID では、学習でないものを消し得る。学習するかを選べる表形式の
-            // エンジン（Linux の五筆など）は、まだ学習した内容が無くても画面が消せると示す（エンジンに尋ねて分かる）。
-            // 置き場が名前で決まるエンジンは、置き場に何も無ければ、消すものも無い（`learning` が `Own` でないのは、
-            // 置き場に何も無いとき）。置き場を持たない ID と共有するエンジンは断る。
+            // 画面が消せると示したエンジンだけ（ワーカーがエンジンに尋ねて確かめる）。ほかの ID では、学習でないものを
+            // 消し得る。学習するかを選べる表形式のエンジン（Linux の五筆など）は、まだ学習した内容が無くても画面が消せると
+            // 示す（エンジンに尋ねて分かる）。置き場が名前で決まるエンジンは、置き場に何も無ければ、消すものも無い
+            // （`learning` が `Own` でないのは、置き場に何も無いとき）。置き場を持たない ID と共有するエンジンは断る。
             if let Some(engine) = engine {
                 let own = match platform::learning(dir, engine) {
                     Learning::Own => true,
@@ -831,6 +831,10 @@ fn run(
             (backend, Some(Command::Edit { engine, edit })) => {
                 // 変換中の文字列は確定するので、エンジンにも残さない（好みを変えられなかったときも）。
                 let mut stopped = false;
+                // 学習は、画面が消せると示したのと同じ区分（エンジンに尋ねた学習の置き場）で消すかを決める。置き場が
+                // 名前で決まるエンジンでは、ない ID も、置き場に何も無いだけに見えるためである。
+                let learns = matches!(edit, Edit::Forget)
+                    && ask(backend, &engine).0.learning == Learning::Own;
                 let edited = match (&edit, &mut *backend) {
                     (Edit::Set { id, value }, Some(b)) => match b.end() {
                         Ok(()) => b.set(&engine, id, value),
@@ -840,6 +844,9 @@ fn run(
                         }
                     },
                     (Edit::Set { .. }, None) => Err("no engine".into()),
+                    (Edit::Forget, _) if !learns => {
+                        Err(format!("{engine:?} has no learning of its own").into())
+                    }
                     _ => {
                         // エンジンは終了するときに学習した内容を書き出すので、終了してから変える。ロックは
                         // 外さずに引き継ぐ。
