@@ -355,11 +355,19 @@ const LOCK: &str = "lock";
 /// エンジンもロックを持つ（Linux では fcitx5 の子の番のプロセスがこのファイルを持ち、Windows では mozc が保存先に自分のロックを取る）。
 fn lock(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
+    lock_file(&dir.join(LOCK))
+}
+
+/// エンジンが保存先に自分で取るロックの、ファイルの名前（Windows の mozc。`mozc/main.cc`）。
+const ENGINE_LOCK: &str = "engine.lock";
+
+/// ロックのファイル `path` を開き（無ければ作り）、待たずにロックする。ほかが持っていれば `Err`。
+fn lock_file(path: &Path) -> Result<File> {
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join(LOCK))?;
+        .open(path)?;
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => {
@@ -369,8 +377,9 @@ fn lock(dir: &Path) -> Result<File> {
     }
 }
 
-/// `dir` の学習した内容を消す。ほかのプロセスがエンジンを使っていれば（[`lock`]）、消さずに `Err` を返す。使っている
-/// 途中で消すと、そのエンジンが終了するときに書き出す内容が残るためである。ロックのファイルは残す。
+/// `dir` の学習した内容を消す。ほかのプロセスがエンジンを使っていれば（[`lock`]。エンジンが自分で取るロック
+/// [`ENGINE_LOCK`] も）、消さずに `Err` を返す。使っている途中で消すと、そのエンジンが終了するときに書き出す内容が残る
+/// ためである。ロックのファイルは残す。
 ///
 /// `held` は、終了したエンジンが持っていたロック。外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスが
 /// エンジンを使い、消すように頼んだ後に覚えた内容まで消すことがあるためである。
@@ -383,17 +392,39 @@ fn forget(dir: &Path, held: Option<File>) -> Result<()> {
         Some(lock) => lock,
         None => lock(dir)?,
     };
-    for entry in std::fs::read_dir(dir)? {
-        let entry = entry?;
+    let entries = std::fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
+    // エンジンが自分でもロックを取る保存先（Windows の mozc）は、アプリが落ちた後もエンジンが学習を書き出していることが
+    // ある。書き出し終えるまで、どれも消さない。ロックのファイルは残す（開いたまま消すと、フォルダーを消せない）。
+    let mut engines = Vec::new();
+    for entry in &entries {
+        let engine = entry.path().join(ENGINE_LOCK);
+        if entry.file_type()?.is_dir() && engine.try_exists()? {
+            engines.push((entry.path(), lock_file(&engine)?));
+        }
+    }
+    for entry in entries {
         if entry.file_name() == LOCK {
             continue;
         }
-        match entry.file_type()?.is_dir() {
-            true => std::fs::remove_dir_all(entry.path())?,
-            false => std::fs::remove_file(entry.path())?,
+        if engines.iter().any(|(path, _)| *path == entry.path()) {
+            for inner in std::fs::read_dir(entry.path())? {
+                let inner = inner?;
+                if inner.file_name() != ENGINE_LOCK {
+                    remove(&inner)?;
+                }
+            }
+            continue;
         }
+        remove(&entry)?;
     }
     Ok(())
+}
+
+fn remove(entry: &std::fs::DirEntry) -> std::io::Result<()> {
+    match entry.file_type()?.is_dir() {
+        true => std::fs::remove_dir_all(entry.path()),
+        false => std::fs::remove_file(entry.path()),
+    }
 }
 
 /// [`lock`] を持ったエンジン。ドロップすると、エンジンが終了して学習した内容を書き出してから、ロックを外す。

@@ -548,6 +548,27 @@ fn forgetting_waits_for_the_other_process() {
     assert!(!dir.exists());
 }
 
+/// アプリが落ちた後も学習を書き出しているエンジン（Windows の mozc は、保存先に自分でロックを取る）がいれば、消さない。
+/// 書き出し終えたら、エンジンのロックのファイルを残して消す。
+#[test]
+fn forgetting_waits_for_the_engine_that_is_saving() {
+    let dir = fresh_dir("saving");
+    std::fs::create_dir_all(dir.join("mozc/sub")).unwrap();
+    std::fs::write(dir.join("mozc/user.db"), "words").unwrap();
+    std::fs::write(dir.join("mozc/sub/more.db"), "words").unwrap();
+    let saving = lock_file(&dir.join("mozc").join(ENGINE_LOCK)).unwrap();
+    assert!(forget(&dir, None).is_err());
+    assert!(dir.join("mozc/user.db").exists());
+    drop(saving);
+    forget(&dir, None).unwrap();
+    let left: Vec<_> = std::fs::read_dir(dir.join("mozc"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [ENGINE_LOCK]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 消すときは、終了したエンジンのロックを外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスがエンジンを使い、
 /// 消すように頼んだ後に覚えた内容まで消すことがある。
 #[test]
