@@ -129,9 +129,16 @@ pub fn build(work: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 配布物を `work` にダウンロードし、展開したディレクトリを返す。前に展開していれば、それを使う。
+/// 配布物を `work` にダウンロードし、展開したディレクトリを返す。前に展開していれば、それを使う。版を上げたら取り直すよう、
+/// URL と SHA-256 ごとに分けて置く（失敗した作業ディレクトリを続きから使うときも、前の版を使わない）。
 fn fetch(work: &Path, name: &str, url: &str, sha256: Option<&str>) -> Result<PathBuf> {
-    let (file, dir) = (work.join(name), work.join(format!("{name}.d")));
+    let key = format!("{url} {}", sha256.unwrap_or_default())
+        .bytes()
+        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
+            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+        });
+    let name = format!("{key:016x}-{name}");
+    let (file, dir) = (work.join(&name), work.join(format!("{name}.d")));
     if dir.exists() {
         return Ok(dir);
     }
