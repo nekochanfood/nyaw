@@ -247,39 +247,87 @@ fn a_stop_ends_fcitx_even_while_waiting() {
 }
 
 fn sleeper() -> Process {
-    Process::spawn(Command::new("sleep").arg("60")).unwrap()
+    Process::spawn(Command::new("sleep").arg("60"), None).unwrap()
 }
 
-/// 止めて、応答しない fcitx5 の代わりにする。止まったプロセスは SIGTERM を処理しない。
+/// 止めて、応答しない fcitx5 の代わりにする。止まったプロセスは SIGTERM を処理しない。止まったことを、終了を回収せずに
+/// 確かめてから戻る。
 fn freeze(process: &Process) {
-    // SAFETY: まだ終了を回収していない自分の子なので、PID は再利用されていない。
-    unsafe { libc::kill(process.child().id() as libc::pid_t, libc::SIGSTOP) };
+    let child = process.child();
+    let pid = child.id() as libc::pid_t;
+    // SAFETY: ロックの中で、まだ終了を回収していない自分の子を指すので、PID は再利用されていない。
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
+    // SAFETY: `siginfo_t` は、すべて 0 でも正しい値である。
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    // SAFETY: `info` は自分の持つ値で、`waitid` が書き込む。`WNOWAIT` なので、子の状態は回収しない。
+    let waited = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WSTOPPED | libc::WNOWAIT,
+        )
+    };
+    assert_eq!(waited, 0);
+    assert_eq!(info.si_code, libc::CLD_STOPPED);
 }
 
-fn ends_within(process: &Process, limit: Duration) -> bool {
-    let start = Instant::now();
-    while process.running() {
-        if start.elapsed() > limit {
+/// `deadline` までに終了したか。終了を確かめた時点でも、期限のうちでなければならない。
+fn ends_by(process: &Process, deadline: Instant) -> bool {
+    loop {
+        if !process.running() {
+            return Instant::now() <= deadline;
+        }
+        if Instant::now() > deadline {
             return false;
         }
         thread::sleep(Duration::from_millis(10));
     }
-    true
 }
 
-/// SIGTERM を処理しない fcitx5 も、止めてから STOP_TIMEOUT のうちに終わる。D-Bus はワーカーのドロップに任せる。
+fn killed(process: &Process) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    let status = process.child().wait().unwrap();
+    status.signal() == Some(libc::SIGKILL)
+}
+
+/// 起動を終えた [`Start`]。
+fn started() -> Arc<Start> {
+    let start = Start::new(Instant::now());
+    assert!(start.finish());
+    start
+}
+
+/// SIGTERM を処理しない fcitx5 も、止めてから STOP_TIMEOUT のうちに強制的に終わらせ、続けて D-Bus も終わらせる。
 #[test]
 fn a_stop_ends_fcitx_that_does_not_answer_in_time() {
     let (daemon, fcitx) = (sleeper(), sleeper());
     freeze(&fcitx);
     let stop = Arc::new(AtomicBool::new(false));
-    let started = Arc::new(AtomicBool::new(true));
-    let _watching = watch(&daemon, &fcitx, stop.clone(), Instant::now(), started).unwrap();
+    let _watching = watch(&daemon, &fcitx, stop.clone(), started()).unwrap();
     thread::sleep(STOP_POLL * 5);
     assert!(fcitx.running());
     stop.store(true, Ordering::Relaxed);
-    assert!(ends_within(&fcitx, STOP_TIMEOUT + Duration::from_secs(1)));
-    assert!(daemon.running());
+    let deadline = Instant::now() + STOP_TIMEOUT + STOP_POLL * 5;
+    assert!(ends_by(&fcitx, deadline));
+    assert!(killed(&fcitx));
+    assert!(ends_by(&daemon, deadline + BUS_STOP_TIMEOUT));
+}
+
+/// 認証の途中などで応答しない D-Bus も、止めれば fcitx5 と合わせて `Ime` の待つ 3 秒のうちに終わらせる。
+#[test]
+fn a_stop_ends_a_bus_that_does_not_answer_in_time() {
+    let (daemon, fcitx) = (sleeper(), sleeper());
+    freeze(&fcitx);
+    freeze(&daemon);
+    let stop = Arc::new(AtomicBool::new(false));
+    let start = Start::new(Instant::now() + START_TIMEOUT);
+    let _watching = watch(&daemon, &fcitx, stop.clone(), start).unwrap();
+    stop.store(true, Ordering::Relaxed);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    assert!(ends_by(&fcitx, deadline));
+    assert!(ends_by(&daemon, deadline));
+    assert!(killed(&daemon));
 }
 
 /// 起動の期限を過ぎたら、応答を待っている途中でも、fcitx5 と D-Bus をすぐに終わらせる。
@@ -287,13 +335,15 @@ fn a_stop_ends_fcitx_that_does_not_answer_in_time() {
 fn a_late_start_ends_fcitx_and_the_bus_at_the_deadline() {
     let (daemon, fcitx) = (sleeper(), sleeper());
     freeze(&fcitx);
-    let deadline = Instant::now() + Duration::from_millis(200);
+    let start = Start::new(Instant::now() + Duration::from_millis(200));
     let stop = Arc::new(AtomicBool::new(false));
-    let started = Arc::new(AtomicBool::new(false));
-    let _watching = watch(&daemon, &fcitx, stop, deadline, started).unwrap();
-    assert!(ends_within(&fcitx, Duration::from_secs(1)));
-    assert!(Instant::now() > deadline);
-    assert!(ends_within(&daemon, Duration::from_millis(500)));
+    let _watching = watch(&daemon, &fcitx, stop, start.clone()).unwrap();
+    let deadline = start.deadline + Duration::from_millis(500);
+    assert!(ends_by(&fcitx, deadline));
+    assert!(Instant::now() > start.deadline);
+    assert!(ends_by(&daemon, deadline));
+    // 見張りのスレッドが先に期限切れを決めたら、ワーカーは起動を終えたことにできない。
+    assert!(!start.finish());
 }
 
 /// 起動を終えた後は、起動の期限を過ぎても終わらせない。
@@ -301,10 +351,23 @@ fn a_late_start_ends_fcitx_and_the_bus_at_the_deadline() {
 fn a_started_fcitx_outlives_the_start_deadline() {
     let (daemon, fcitx) = (sleeper(), sleeper());
     let stop = Arc::new(AtomicBool::new(false));
-    let started = Arc::new(AtomicBool::new(true));
-    let _watching = watch(&daemon, &fcitx, stop, Instant::now(), started).unwrap();
+    let _watching = watch(&daemon, &fcitx, stop, started()).unwrap();
     thread::sleep(STOP_POLL * 10);
     assert!(daemon.running() && fcitx.running());
+}
+
+/// 起動の期限で失敗したら、ドロップは辞書を書き出す猶予を待たずに強制的に終了させる。
+#[test]
+fn a_late_start_does_not_wait_for_the_processes() {
+    let start = Start::new(Instant::now());
+    let process = Process::spawn(Command::new("sleep").arg("60"), Some(start.clone())).unwrap();
+    freeze(&process);
+    assert!(start.expire());
+    let child = Arc::downgrade(&process.child);
+    let begin = Instant::now();
+    drop(process);
+    assert!(begin.elapsed() < STOP_TIMEOUT / 2);
+    assert!(child.upgrade().is_none());
 }
 
 /// 応答しない fcitx5 を待っている呼び出しも、止めれば STOP_TIMEOUT のうちに戻る。
@@ -314,12 +377,20 @@ fn a_stop_ends_a_call_that_fcitx_does_not_answer() {
     let stop = Arc::new(AtomicBool::new(false));
     let (_dir, mut f) = start_with("frozen", stop.clone());
     freeze(&f._fcitx);
-    let start = Instant::now();
+    let stopped = Arc::new(Mutex::new(None));
+    let set = stopped.clone();
     thread::spawn(move || {
         thread::sleep(Duration::from_millis(200));
+        *set.lock().unwrap() = Some(Instant::now());
         stop.store(true, Ordering::Relaxed);
     });
     assert!(f.engines().is_err());
-    assert!(start.elapsed() < STOP_TIMEOUT + Duration::from_secs(1));
-    assert!(!f._fcitx.running());
+    // 止める前には戻らない（止めた fcitx5 は応答しない）。
+    let stopped = stopped.lock().unwrap().expect("returned before the stop");
+    let deadline = stopped + STOP_TIMEOUT + STOP_POLL * 5;
+    assert!(Instant::now() <= deadline);
+    // 呼び出しが戻った後も、同じ期限のうちに fcitx5 が終わる。止めた fcitx5 は SIGTERM を処理しないので、終わらせたのは
+    // 見張りのスレッドの強制終了である。
+    assert!(ends_by(&f._fcitx, deadline));
+    assert!(killed(&f._fcitx));
 }
