@@ -404,6 +404,7 @@ fn a_stop_ends_a_call_that_fcitx_does_not_answer() {
 /// fcitx5 の STOP_TIMEOUT と合わせて、`Ime` の待つ 3 秒に収まる。
 #[test]
 fn a_dropped_bus_that_does_not_answer_ends_in_its_own_time() {
+    use std::os::unix::process::ExitStatusExt;
     let daemon = Process::spawn(
         Command::new("sleep").arg("60"),
         Some(started()),
@@ -411,9 +412,14 @@ fn a_dropped_bus_that_does_not_answer_ends_in_its_own_time() {
     )
     .unwrap();
     freeze(&daemon);
-    let child = Arc::downgrade(&daemon.child);
+    let child = daemon.child.clone();
     let begin = Instant::now();
     drop(daemon);
     assert!(begin.elapsed() < BUS_STOP_TIMEOUT + STOP_POLL * 5);
-    assert!(child.upgrade().is_none());
+    // 終了を回収してから戻る。SIGTERM を処理しないので、SIGKILL で終わっている。
+    let status = lock(&child).try_wait().unwrap();
+    assert_eq!(
+        status.and_then(|status| status.signal()),
+        Some(libc::SIGKILL)
+    );
 }
