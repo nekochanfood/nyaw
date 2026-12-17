@@ -287,8 +287,10 @@ impl KeyboardPanel {
                 .min_w(px(components::BUTTON_HEIGHT))
                 .child(div().min_w_0().truncate().child(text.clone()))
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.candidates.expanded = false;
-                    ime::select(i, candidate.clone(), cx);
+                    // 結果を待っている間は選べないので、開いた一覧を残す。
+                    if ime::select(i, candidate.clone(), cx) {
+                        this.candidates.expanded = false;
+                    }
                     cx.notify();
                 }))
         });

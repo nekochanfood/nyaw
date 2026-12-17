@@ -27,18 +27,23 @@ fetch() {
         mv "$3.partial" "$3"
     fi
 }
+# 取得したものは SHA-256 ごとに分けて置く。失敗した作業ディレクトリを続きから使うときも、版を上げていれば取り直す。
+bazelisk_sha=19ec714cfaae7bffbf9379c4f19cf7f7b22fce7f2573950f6815cb0da977e398
+python_sha=0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8
+bazelisk=$work/bazelisk-$bazelisk_sha.exe
+python=$work/python-$python_sha
 fetch https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-windows-amd64.exe \
-    19ec714cfaae7bffbf9379c4f19cf7f7b22fce7f2573950f6815cb0da977e398 "$work/bazelisk.exe"
+    "$bazelisk_sha" "$bazelisk"
 fetch https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg \
-    0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8 "$work/python.zip"
+    "$python_sha" "$python.zip"
 # Git for Windows には unzip が無いので、Windows に付いている tar（zip も読める）で展開する。
-if [ ! -d "$work/python" ]; then
-    rm -rf "$work/python.partial"
-    mkdir -p "$work/python.partial"
-    "$(cygpath -u "${SYSTEMROOT:-C:/Windows}")/System32/tar.exe" -xf "$(cygpath -m "$work/python.zip")" -C "$(cygpath -m "$work/python.partial")"
-    mv "$work/python.partial" "$work/python"
+if [ ! -d "$python" ]; then
+    rm -rf "$python.partial"
+    mkdir -p "$python.partial"
+    "$(cygpath -u "${SYSTEMROOT:-C:/Windows}")/System32/tar.exe" -xf "$(cygpath -m "$python.zip")" -C "$(cygpath -m "$python.partial")"
+    mv "$python.partial" "$python"
 fi
-PATH=$work/python/tools:$PATH
+PATH=$python/tools:$PATH
 BAZELISK_HOME=$(cygpath -m "$work/bh")
 BAZEL_SH=$(cygpath -m /usr/bin/bash.exe)
 # Bazel は指定がなければ最新の Visual Studio を使う。新しい版が並んで入っていても、確かめた 2022 を使わせる
@@ -63,7 +68,7 @@ python build_tools/update_deps.py --noqt --nowix --noninja --nondk
 # SessionHandler は mozc の外のパッケージに公開されていないため、公開範囲の検査を外す。
 # MSYS_NO_PATHCONV: Git Bash が //panther をパスとして書き換えないようにする。
 # --batch: 常駐するサーバーを残さない。残ると、作業ディレクトリを消せない。
-MSYS_NO_PATHCONV=1 "$work/bazelisk.exe" --batch --output_user_root="$(cygpath -m "$work/b")" build //panther:panther-mozc \
+MSYS_NO_PATHCONV=1 "$bazelisk" --batch --output_user_root="$(cygpath -m "$work/b")" build //panther:panther-mozc \
     --config release_build --features=static_link_msvcrt --check_visibility=false
 cp -f bazel-bin/panther/panther-mozc.exe "$out/"
 # Bazel の出力は読み取り専用なので、次に上書きできるようにする。

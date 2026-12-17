@@ -55,8 +55,9 @@ fn place() -> Result<(), Box<dyn Error>> {
             if built.exists() {
                 fs::remove_dir_all(&built)?;
             }
-            let target = bin.parent().ok_or("no target directory")?;
-            build(&target.join("mozc"), &built)?;
+            // 作業先は、このスクリプトだけが使う所にする（成功したら丸ごと消すので、target の中だと、別の
+            // `--target-dir` の出力と重なることがある）。
+            build(&store.join("work"), &built)?;
         }
     }
     // build.build-dir を分けると、OUT_DIR は中間ファイルの側にあり、実行ファイルの置き場が分からない

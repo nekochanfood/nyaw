@@ -726,10 +726,14 @@ impl KeyboardView {
                     catalog::edit_keyboards(cx, |k| k.select(i));
                     this.list_open = false;
                     this.follow_own(cx);
-                    // 別の項目に替えたら、同じエンジンでも変換中の文字列を確定する。選びなおしただけなら続ける。
+                    // 別の項目に替えたら、同じエンジンでも変換中の文字列を確定し、長押ししているキーを離す（同じ配列なら
+                    // 読み込み直さないので、ここで離す）。選びなおしただけなら続ける。
                     match selected {
                         true => ime::follow(cx),
-                        false => ime::switched(cx),
+                        false => {
+                            this.let_go();
+                            ime::switched(cx);
+                        }
                     }
                     cx.notify();
                 }))

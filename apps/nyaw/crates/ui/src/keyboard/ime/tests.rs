@@ -73,7 +73,7 @@ fn focus_on(form: &gpui::Entity<Form>, i: usize, secret: bool, cx: &mut VisualTe
 
 /// US 配列のキーの文字 `text` を打ち、エンジンへ送られた依頼を返す。
 fn tap(text: &str, cx: &mut VisualTestContext) -> Vec<Command> {
-    let db = kernel::subsystems::keyboard::shared().as_ref().unwrap();
+    let db = crate::keyboard::view::database().as_ref().unwrap();
     let mut keys = db.keyboard(&Layout::new("us", "")).unwrap();
     let name = match text {
         "a" => "AC01",
