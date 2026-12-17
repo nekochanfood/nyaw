@@ -44,7 +44,7 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 | `cue.rs` / `link.rs` | 部品の依頼を受けて、効果音を再生し、リンクの確認を表示する。 |
 | `keyboard.rs` | 仮想キーボード: 入力の送り先（`InputRouting`）、キーボードの召喚と片付け。 |
 | `keyboard/catalog.rs` | nyaw のキーボードの一覧（言語とキーボードの種類の組）に足せるもの、その名前、初めの一覧。 |
-| `keyboard/ime.rs` | nyaw の入力欄での文字の変換（`subsystems::ime` とのやり取り）と、入力欄の文字の表示（`FieldText`）。 |
+| `keyboard/ime.rs` | nyaw の入力欄での文字の変換（`subsystems::ime` とのやり取り）と、入力欄の文字の表示（`FieldText`。変換の前の字、変換の対象の文節、候補の一覧を開いている間を背景と下線で分け、変換中の字の中にカーソルを描く）。 |
 | `keyboard/panel.rs` | 召喚したキーボードのパネル（`KeyboardPanel`）と閉じるボタン、パネルの大きさと置き方、設定の見本（`preview`）。 |
 | `keyboard/view.rs` | キーを並べて押させるビュー（`KeyboardView`）: 配列の読み込みと OS への追従、押下・リピート、設定の操作。 |
 | `keyboard/keycap.rs` / `keyboard/legend.rs` / `keyboard/swap.rs` | キー 1 つの刻印の描画 / 刻印の置き方（描画から切り離した計算） / 刻印の字の入れ替えの動き。 |

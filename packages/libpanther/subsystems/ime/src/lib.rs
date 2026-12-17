@@ -123,6 +123,11 @@ pub struct State {
     pub selected: Option<usize>,
     /// [`Command::More`] で読み足せる候補がある。
     pub more: bool,
+    /// 変換中の文字列（[`State::text`]）の中の、カーソルの位置（バイト単位）。エンジンが知らせなければ `None`。
+    pub cursor: Option<usize>,
+    /// エンジンが候補の一覧を開いている。mozc は、変換しただけでは開かず、もう一度スペースを押すと開く。ほかのエンジンでは、
+    /// 候補があるあいだ開いている。
+    pub listing: bool,
 }
 
 impl State {

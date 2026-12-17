@@ -534,6 +534,8 @@ pub(crate) struct Fcitx {
     /// 使っているエンジン。選べなかったときは空で、打鍵をどれも使わない。
     engine: String,
     preedit: Text,
+    /// `preedit` の中のカーソルの位置（バイト単位）。無ければ負。
+    cursor: i32,
     panel: Panel,
     /// 最後の呼び出しの間に `panel` が届いた。
     panel_changed: bool,
@@ -702,6 +704,7 @@ impl Fcitx {
             context,
             engine: String::new(),
             preedit: Text::new(),
+            cursor: -1,
             panel: Panel::default(),
             panel_changed: false,
             late: String::new(),
@@ -782,7 +785,7 @@ impl Fcitx {
                 logger::warn!("fcitx5 stopped after answering a key", error = e);
                 let mut commit = String::new();
                 let (used, preedit) = key_reply(&reply, &mut commit)?;
-                let preedit = preedit.map(|text| text.into_iter().map(|(t, _)| t).collect());
+                let preedit = preedit.map(|(text, _)| text.into_iter().map(|(t, _)| t).collect());
                 return Err(Interrupted {
                     commit,
                     used,
@@ -809,7 +812,7 @@ impl Fcitx {
                     let (consumed, preedit) = key_reply(&message, &mut commit)?;
                     used = consumed;
                     if let Some(preedit) = preedit {
-                        self.preedit = preedit;
+                        (self.preedit, self.cursor) = preedit;
                     }
                 }
                 _ => {}
@@ -826,7 +829,9 @@ impl Fcitx {
         let body = message.body();
         match header.member().map(|m| m.as_str()) {
             Some("CommitString") => commit.push_str(&body.deserialize::<String>()?),
-            Some("UpdateFormattedPreedit") => self.preedit = body.deserialize::<(Text, i32)>()?.0,
+            Some("UpdateFormattedPreedit") => {
+                (self.preedit, self.cursor) = body.deserialize::<(Text, i32)>()?;
+            }
             Some("UpdateClientSideUI") => {
                 self.panel = body.deserialize()?;
                 self.panel_changed = true;
@@ -896,10 +901,10 @@ impl Fcitx {
 
     fn state(&self) -> State {
         // 変換中の文字列を、入力欄ではなく候補の窓に出すエンジンもある。
-        let preedit = if self.preedit.is_empty() {
-            &self.panel.0
+        let (preedit, cursor) = if self.preedit.is_empty() {
+            (&self.panel.0, self.panel.1)
         } else {
-            &self.preedit
+            (&self.preedit, self.cursor)
         };
         let before: usize = self.pages[..self.page].iter().map(Vec::len).sum();
         State {
@@ -918,6 +923,9 @@ impl Fcitx {
                 .filter(|&i| i < self.pages[self.page].len())
                 .map(|i| before + i),
             more: self.more,
+            // 空の部分は除くので、位置は変わらない。
+            cursor: usize::try_from(cursor).ok(),
+            listing: !self.pages[self.page].is_empty(),
         }
     }
 
@@ -935,14 +943,14 @@ impl Fcitx {
 }
 
 /// `ProcessKeyEventBatch` の返答を読む。確定した文字列を `commit` に足し、打鍵を使ったかと、返答に含まれていた
-/// 変換中の文字列を返す。
-fn key_reply(message: &Message, commit: &mut String) -> Result<(bool, Option<Text>)> {
+/// 変換中の文字列とカーソルの位置を返す。
+fn key_reply(message: &Message, commit: &mut String) -> Result<(bool, Option<(Text, i32)>)> {
     let (events, mut used): (Vec<(u32, OwnedValue)>, bool) = message.body().deserialize()?;
     let mut preedit = None;
     for (kind, value) in events {
         match kind {
             0 => commit.push_str(&String::try_from(value)?),
-            1 => preedit = Some(<(Text, i32)>::try_from(value)?.0),
+            1 => preedit = Some(<(Text, i32)>::try_from(value)?),
             // 打ったキーをエンジンがアプリへ渡し直した。使わなかった打鍵として扱う。
             2 => used = false,
             _ => {}
@@ -1121,6 +1129,7 @@ impl Backend for Fcitx {
     fn end(&mut self) -> Result<()> {
         self.call("Reset", &())?;
         self.preedit.clear();
+        self.cursor = -1;
         self.panel = Panel::default();
         self.restart_pages();
         Ok(())

@@ -160,8 +160,8 @@ pub fn forget_failed(cx: &App) -> bool {
     cx.try_global::<Composer>().is_some_and(|c| c.forget_failed)
 }
 
-/// 変換の状態（候補欄が読む）。
-pub(super) fn state(cx: &App) -> Option<&State> {
+/// 変換の状態（候補欄と、変換を確かめる試験が読む）。
+pub fn state(cx: &App) -> Option<&State> {
     cx.try_global::<Composer>().map(|c| &c.state)
 }
 
@@ -600,7 +600,52 @@ fn dispatch(keystroke: Keystroke, character: bool, window: &mut Window, cx: &mut
     window.refresh();
 }
 
-/// 入力欄の文字。値の後ろに変換中の文字列を下線付きで続け、変換の対象の文節は下線を太くする。どちらも無ければ案内を薄く出す。
+/// 変換中の文字列 `state` を `text` の後ろに続け、文節ごとの見た目を返す。
+///
+/// - 変換する前の字（どの文節も変換の対象でないとき）: 薄い背景と細い下線。
+/// - 変換した後の、対象でない文節: 細い下線だけ。
+/// - 変換の対象の文節: アクセントの色の背景と太い下線。エンジンが候補の一覧を開いている間（[`State::listing`]）は、
+///   背景を濃くする。
+fn preedit_highlights(
+    theme: &design::Theme,
+    text: &mut String,
+    state: Option<&State>,
+) -> Vec<(std::ops::Range<usize>, HighlightStyle)> {
+    let Some(state) = state else {
+        return Vec::new();
+    };
+    let converting = state.preedit.iter().any(|s| s.focused);
+    let mut highlights = Vec::new();
+    for segment in &state.preedit {
+        let start = text.len();
+        text.push_str(&segment.text);
+        let (thickness, line, background) = match (segment.focused, converting) {
+            (true, _) => {
+                let background = match state.listing {
+                    true => theme.accent_bg_active,
+                    false => theme.accent_bg,
+                };
+                (3., theme.accent_solid, Some(background))
+            }
+            (false, true) => (1., theme.neutral_text, None),
+            (false, false) => (1., theme.neutral_text, Some(theme.neutral_bg_active)),
+        };
+        let style = HighlightStyle {
+            underline: Some(UnderlineStyle {
+                thickness: px(thickness),
+                color: Some(rgba(line).into()),
+                wavy: false,
+            }),
+            background_color: background.map(|b| rgba(b).into()),
+            ..HighlightStyle::default()
+        };
+        highlights.push((start..text.len(), style));
+    }
+    highlights
+}
+
+/// 入力欄の文字。値の後ろに変換中の文字列を続け、変換の前と後、変換の対象の文節、候補を選んでいる間を、背景と下線で
+/// 見分けられるようにする（[`preedit_highlights`]）。変換中は、その中のカーソルも描く。どちらも無ければ案内を薄く出す。
 /// 1 行に収め、あふれた分は省略する（[`FieldText::wrap`] で折り返す）。
 #[derive(IntoElement)]
 pub struct FieldText {
@@ -664,29 +709,42 @@ impl RenderOnce for FieldText {
             field.is_some() && field == self.focus.as_ref()
         });
         let mut text = self.value.to_string();
-        let mut highlights = Vec::new();
-        for segment in composing.iter().flat_map(|c| &c.state.preedit) {
-            let start = text.len();
-            text.push_str(&segment.text);
-            let underline = UnderlineStyle {
-                thickness: px(if segment.focused { 3. } else { 1. }),
-                color: Some(rgba(theme.neutral_text).into()),
-                wavy: false,
-            };
-            let style = HighlightStyle {
-                underline: Some(underline),
-                ..HighlightStyle::default()
-            };
-            highlights.push((start..text.len(), style));
-        }
+        let state = composing.map(|c| &c.state);
+        let preedit = state.map_or(&[][..], |s| &s.preedit[..]);
+        let highlights = preedit_highlights(&theme, &mut text, state);
+        // 変換中の字の中のカーソル。エンジンが位置を知らせなければ、変換中の字の終わりに置く。文節を変換している間は、
+        // カーソルが字の途中にある（その前だけを変換している）ときだけ描く。
+        let converting = preedit.iter().any(|s| s.focused);
+        let caret = state.filter(|_| !preedit.is_empty()).and_then(|s| {
+            let (start, len) = (self.value.len(), text.len() - self.value.len());
+            let at = s.cursor.unwrap_or(len).min(len);
+            (!converting || at < len).then_some(start + at)
+        });
         let empty = text.is_empty();
         let text = if empty { self.hint } else { text.into() };
+        let styled = gpui::StyledText::new(text).with_highlights(highlights);
+        let layout = styled.layout().clone();
+        let color = rgba(theme.accent_solid);
         div()
             .flex_1()
             .min_w_0()
+            .relative()
             .when(!self.wrap, |d| d.truncate())
             .when(empty, |d| d.text_color(rgba(theme.neutral_text_low)))
-            .child(gpui::StyledText::new(text).with_highlights(highlights))
+            .child(styled)
+            .children(caret.map(|at| {
+                gpui::canvas(
+                    |_, _, _| {},
+                    move |_, _, window, _| {
+                        if let Some(origin) = layout.position_for_index(at) {
+                            let size = gpui::size(px(2.), layout.line_height());
+                            window.paint_quad(gpui::fill(gpui::Bounds::new(origin, size), color));
+                        }
+                    },
+                )
+                .absolute()
+                .size_full()
+            }))
     }
 }
 

@@ -341,9 +341,16 @@ fn outcome(output: &[u8]) -> Result<(Outcome, Vec<u64>)> {
             // Result.value
             (4, Value::Bytes(result)) => outcome.commit = text(result, 2)?,
             (5, Value::Bytes(preedit)) => {
+                // カーソルの位置は文字数で届くので、文字列がそろってからバイト単位に直す。
+                let mut cursor = None;
                 for field in Fields(preedit) {
-                    let (2, Value::Bytes(segment)) = field? else {
-                        continue;
+                    let segment = match field? {
+                        (1, Value::Number(at)) => {
+                            cursor = usize::try_from(at).ok();
+                            continue;
+                        }
+                        (2, Value::Bytes(segment)) => segment,
+                        _ => continue,
                     };
                     let mut focused = false;
                     for field in Fields(segment) {
@@ -356,6 +363,9 @@ fn outcome(output: &[u8]) -> Result<(Outcome, Vec<u64>)> {
                         focused,
                     });
                 }
+                let text = outcome.state.text();
+                outcome.state.cursor =
+                    cursor.map(|at| text.char_indices().nth(at).map_or(text.len(), |(i, _)| i));
             }
             // Callback.session_command。確定の取り消し（UNDO）は、確定した字をアプリが消せるときの依頼なので、応じない。
             (18, Value::Bytes(callback)) => {
@@ -367,6 +377,8 @@ fn outcome(output: &[u8]) -> Result<(Outcome, Vec<u64>)> {
                     }
                 }
             }
+            // Output.candidates（候補の窓）。届いたら、一覧を開いている。
+            (6, Value::Bytes(_)) => outcome.state.listing = true,
             // 候補の窓（candidate_window）は 1 ページ分なので、すべての候補（all_candidate_words）を使う。
             (14, Value::Bytes(list)) => {
                 for field in Fields(list) {

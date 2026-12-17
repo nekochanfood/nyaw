@@ -159,6 +159,14 @@ Use **…** in the list to reorder or remove keyboards. At least one keyboard is
 
 Keyboards named with a conversion engine, such as "Japanese · Mozc", convert what you type in nyaw text fields. Candidates appear in a row above the keys. Press the button at the right end to see the rest.
 
+The text field shows the text being converted like this:
+
+- Text not converted yet: a gray background and a thin underline, with a line at the cursor.
+- The segment being converted: a colored background and a thick underline. The background gets darker while the candidate list is open.
+- Other segments: a thin underline only.
+
+What the keys do depends on the engine. For example, in Mozc, Space converts and moves to the next candidate each time you press it. ← and → move between segments, and Shift with ← or → shortens or lengthens the segment. The Han/Zen key of the Japanese layout switches between hiragana and direct input. F6 to F10 change the text to hiragana, katakana, or Latin letters, and Esc cancels the conversion. In Rime, moving the cursor back with ← converts only the pinyin before the cursor. Number keys also pick candidates.
+
 On Windows, nyaw includes the conversion engines below. They run separately from the IME set up in Windows, so they don't use that IME's dictionary or history.
 
 | Language | Conversion engine |
@@ -178,7 +186,7 @@ When two copies of nyaw are running, only the one that started converting first 
 
 ### Set up a conversion engine
 
-**Settings** → **Input** → **Keyboard** → **Languages** lists the engine of each keyboard you added as **Conversion settings**. Choose one to open its settings. What you can change depends on the engine.
+In **Settings** → **Input** → **Keyboard** → **Languages**, open the **…** menu of a keyboard that converts and choose **Conversion settings** to open the settings of its engine. What you can change depends on the engine.
 
 | Conversion engine | Options | User dictionary | Clear learned words |
 | --- | --- | --- | --- |

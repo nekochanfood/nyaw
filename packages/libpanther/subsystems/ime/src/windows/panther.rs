@@ -229,6 +229,8 @@ fn outcome(reply: &[u8]) -> Result<Outcome> {
         candidates,
         selected,
         more,
+        cursor,
+        listing,
     } = &mut outcome.state;
     for line in str::from_utf8(reply)?.lines() {
         let (name, value) = line.split_once(' ').ok_or("a broken reply")?;
@@ -242,10 +244,12 @@ fn outcome(reply: &[u8]) -> Result<Outcome> {
             "candidate" => candidates.push(value.into()),
             "selected" => *selected = Some(value.parse()?),
             "more" => *more = true,
+            "cursor" => *cursor = Some(value.parse()?),
             _ => return Err(format!("an unknown reply: {name}").into()),
         }
     }
     *selected = selected.filter(|&i| i < candidates.len());
+    *listing = !candidates.is_empty();
     Ok(outcome)
 }
 

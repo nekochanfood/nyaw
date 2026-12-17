@@ -10,7 +10,8 @@
 //   more                   続きの候補を読み足す
 //   end                    変換中の文字列を捨てる
 // 結果は「名前、空白、値」の行の並び。変換中の文字列と候補の行は、順に並べる。
-//   used 1 / commit <文字列> / text <文字列> / focused <文字列> / candidate <文字列> / selected <位置> / more 1
+//   used 1 / commit <文字列> / text <文字列> / focused <文字列> / cursor <バイト単位の位置> / candidate <文字列> /
+//   selected <位置> / more 1
 //
 // 標準入力が閉じたら、学習した内容を保存して終わる。
 // 使い方: <実行ファイル> <学習した内容の保存先>（辞書と rime.dll は、実行ファイルと同じ場所に置く）
@@ -66,6 +67,8 @@ struct Outcome {
   bool used = false;
   std::string commit;
   std::vector<Segment> preedit;
+  // preedit の中のカーソルの位置（バイト単位）。無ければ負。
+  int cursor = -1;
   std::vector<std::string> candidates;
   int selected = -1;
   bool more = false;
@@ -202,6 +205,8 @@ class Rime : public Engine {
       outcome.preedit = {{text.substr(0, start)},
                          {text.substr(start, end - start), true},
                          {text.substr(end)}};
+      outcome.cursor =
+          static_cast<int>(std::min<size_t>(composition.cursor_pos, text.size()));
     }
     const RimeMenu& menu = context.menu;
     if (menu.num_candidates > 0) {
@@ -474,6 +479,9 @@ std::string Serialize(const Outcome& outcome) {
   Line(&reply, "commit", outcome.commit);
   for (const Segment& segment : outcome.preedit) {
     Line(&reply, segment.focused ? "focused" : "text", segment.text);
+  }
+  if (outcome.cursor >= 0) {
+    Line(&reply, "cursor", std::to_string(outcome.cursor));
   }
   for (const std::string& candidate : outcome.candidates) {
     Line(&reply, "candidate", candidate);
