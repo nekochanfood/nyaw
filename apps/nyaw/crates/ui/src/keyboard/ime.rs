@@ -163,6 +163,12 @@ pub fn engine_answer(edit: u64, cx: &App) -> Option<&Settings> {
     answer.as_ref().filter(|_| *kept == edit)
 }
 
+/// 番号 `edit` の変更（[`edit_engine`]）の結果が届いた。結果は頼んだ順に届く。
+pub fn engine_answered(edit: u64, cx: &App) -> bool {
+    cx.try_global::<Composer>()
+        .is_none_or(|c| c.settings_answered >= edit)
+}
+
 /// 送った設定の問い合わせと変更の結果が、すべて届いた（[`engine_settings`] が最後の変更を反映している）。
 pub fn engine_settings_settled(cx: &App) -> bool {
     cx.try_global::<Composer>()

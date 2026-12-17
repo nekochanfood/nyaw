@@ -14,8 +14,7 @@ use gpui::{
 };
 use kernel::subsystems::ime::{Choice, Dictionary, Edit, Engine, Learning, OFF, ON, Reading, Word};
 use ui::keyboard::{
-    composing, edit_engine, engine_answer, engine_settings, engine_settings_settled,
-    keep_engine_answer,
+    composing, edit_engine, engine_answer, engine_answered, engine_settings, keep_engine_answer,
 };
 
 use crate::{Page, Settings, confirm::Confirm, keyboards};
@@ -27,10 +26,10 @@ pub struct Opened {
     pub name: SharedString,
     /// 選択肢を開いている行。
     menu: Option<SharedString>,
-    /// 変えるように頼んだ好みの値（項目の ID ごと）。結果がすべて届くまでは、画面はこの値を見せ、次の操作もこの値から
-    /// 決める（結果を待つ間にスイッチを 2 回押しても、同じ値を 2 回送らない）。届いた後は、届いた設定の値を使う（変え
-    /// られなかったときは元の値に戻る）。
-    sent: HashMap<String, String>,
+    /// 変えるように頼んだ好みの値と、その変更の番号（項目の ID ごと）。その変更の結果が届くまでは、画面はこの値を見せ、
+    /// 次の操作もこの値から決める（結果を待つ間にスイッチを 2 回押しても、同じ値を 2 回送らない）。届いた後は、届いた
+    /// 設定の値を使う（変えられなかったときは元の値に戻る。後でほかの変更を待つ間も、この値には戻らない）。
+    sent: HashMap<String, (u64, String)>,
     text: Field,
     reading: Field,
     /// 単語の種類（[`Dictionary::kinds`] の位置）。
@@ -203,23 +202,19 @@ fn option(
     let id = format!("engine-option-{}", choice.id);
     let label = named("option", &choice.id, &choice.name, cx);
     let glyph = &design::icons::SLIDERS_HORIZONTAL;
-    let now = match engine_settings_settled(cx) {
-        true => None,
-        false => s.engine.sent.get(&choice.id),
-    };
-    let now = now.unwrap_or(&choice.value);
+    // 結果を待っている間は、最後に頼んだ値を示す（続けて押すと、その値から変える）。結果が届いた値は使わない。
+    let sent = s.engine.sent.get(&choice.id);
+    let sent = sent.filter(|(edit, _)| !engine_answered(*edit, cx));
+    let now = sent.map_or(&choice.value, |(_, value)| value);
     let set = |row: components::Button, value: &str, cx: &mut Context<Settings>| {
         let (id, value) = (choice.id.clone(), value.to_owned());
         row.on_click(cx.listener(move |this, _, _, cx| {
-            if engine_settings_settled(cx) {
-                this.engine.sent.clear();
-            }
-            this.engine.sent.insert(id.clone(), value.clone());
             let edit = Edit::Set {
                 id: id.clone(),
                 value: value.clone(),
             };
-            edit_engine(this.engine.id.clone(), edit, cx);
+            let edit = edit_engine(this.engine.id.clone(), edit, cx);
+            this.engine.sent.insert(id.clone(), (edit, value.clone()));
             this.engine.menu = None;
             cx.notify();
         }))
