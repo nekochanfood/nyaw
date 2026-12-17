@@ -187,13 +187,20 @@ impl Fcitx {
             // 受け取り手が待っていない間に届くシグナルで、受信が止まらないようにする。
             .max_queued(1024)
             .build()?;
+        // 期限を過ぎていたら、起動に失敗したことにする（ドロップで子を終了させる）。呼び出し 1 つは CALL_TIMEOUT で区切られる。
+        let late = || match Instant::now() > deadline {
+            true => Err("fcitx5 did not start in time"),
+            false => Ok(()),
+        };
         let names = DBusProxy::new(&bus)?;
         while !names.name_has_owner(SERVICE.try_into()?)? {
-            if !fcitx.running() || Instant::now() > deadline {
+            if !fcitx.running() {
                 return Err("fcitx5 did not start".into());
             }
+            late()?;
             thread::sleep(Duration::from_millis(10));
         }
+        late()?;
         let messages = MessageIterator::from(&bus);
         let program = [("program", os::app().id), ("display", os::app().id)];
         let reply = bus.call_method(
@@ -204,6 +211,7 @@ impl Fcitx {
             &(&program[..],),
         )?;
         let (context, _): (OwnedObjectPath, Vec<u8>) = reply.body().deserialize()?;
+        late()?;
         let mut this = Self {
             bus,
             messages,
@@ -219,7 +227,9 @@ impl Fcitx {
             _daemon: daemon,
         };
         this.call("SetCapability", &(CAPABILITIES,))?;
+        late()?;
         this.call("FocusIn", &())?;
+        late()?;
         Ok(this)
     }
 
