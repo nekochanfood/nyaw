@@ -37,6 +37,29 @@ fn words_keep_their_text_in_the_fcitx_dictionary() {
     );
 }
 
+#[test]
+fn only_engine_names_choose_what_forgetting_removes() {
+    let dir = Path::new("/nyaw");
+    let data = dir.join(DATA);
+    // 保存先の外や、ほかのエンジンの置き場を指す名前は断る（何も消さない）。
+    for engine in ["", "..", "../..", "a/b", "/etc", "table", "pinyin/../.."] {
+        assert!(learned(dir, Some(engine)).is_err(), "{engine:?}");
+        assert_eq!(learning(dir, engine), Learning::Unknown, "{engine:?}");
+    }
+    assert_eq!(
+        learned(dir, Some("wbx")).unwrap(),
+        [
+            data.join("wbx"),
+            data.join("table/wbx.history"),
+            data.join("table/wbx.user.dict"),
+        ]
+    );
+    assert_eq!(
+        learned(dir, Some("shuangpin")).unwrap(),
+        [data.join("pinyin")]
+    );
+}
+
 /// テストの間だけ使うフォルダー。fcitx5 より先に宣言する（後にドロップされ、fcitx5 が終了してから消える）。
 struct Dir(std::path::PathBuf);
 

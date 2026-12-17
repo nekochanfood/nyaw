@@ -375,6 +375,16 @@ pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Result<Vec<PathBuf>> 
             }
             paths
         }
+        // 名前は呼び出し側が選ぶので、保存先の外や、ほかのエンジンの置き場（`table` など）を指す名前は断る。
+        Some(engine)
+            if engine.is_empty()
+                || engine == "table"
+                || !engine
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+        {
+            return Err(format!("{engine:?} is not an engine that learns").into());
+        }
         // 表形式のエンジン（五筆など）は、`table` にエンジンごとのファイルを置く。
         Some(engine) => vec![
             data.join(engine),
