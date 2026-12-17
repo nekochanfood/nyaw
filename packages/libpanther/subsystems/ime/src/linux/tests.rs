@@ -159,6 +159,15 @@ fn the_other_engines_convert_and_unknown_ones_pass_the_keys() {
     let typed = write(&mut f, "nihao").state;
     assert!(typed.candidates.iter().any(|c| c == "你好"), "{typed:?}");
     assert_eq!(f.select(0).unwrap().commit, "你好");
+    // 2 番目の候補を選んでから読み足しても、選んでいる候補は変わらない（拼音はページを送ると先頭を選ぶ）。
+    let typed = write(&mut f, "shi").state;
+    assert!(typed.more, "{typed:?}");
+    let chosen = tap(&mut f, keysym::TAB).state;
+    assert_eq!(chosen.selected, Some(1), "{chosen:?}");
+    let more = f.more().unwrap().state;
+    assert!(more.candidates.len() > chosen.candidates.len(), "{more:?}");
+    assert_eq!(more.selected, Some(1), "{more:?}");
+    assert_eq!(f.select(1).unwrap().commit, chosen.candidates[1]);
 
     f.begin("hangul").unwrap();
     assert_eq!(write(&mut f, "gks").state.text(), "한");

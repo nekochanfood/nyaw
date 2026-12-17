@@ -9,7 +9,11 @@ use std::{
     os::windows::process::CommandExt,
     path::Path,
     process::{Child, ChildStdin, Command, Stdio},
-    sync::mpsc::{self, Receiver},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, RecvTimeoutError},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -25,6 +29,8 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 /// 終了を頼んでから、強制的に終了させるまでの時間。mozc は終了するときに学習した内容を書き出す。
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
+/// 応答を待つ間に、[`Mozc::stop`] を見る間隔。
+const POLL: Duration = Duration::from_millis(20);
 /// 応答の大きさの上限。候補は多くても数百なので、これより大きければ壊れている。
 const MAX_OUTPUT: u32 = 16 << 20;
 
@@ -51,6 +57,8 @@ pub(crate) struct Mozc {
     session: Option<u64>,
     /// 次の応答を待つ時間の上限。
     timeout: Duration,
+    /// [`crate::Ime`] をドロップした。応答を待つのをやめ、すぐに終了へ移る（辞書を書き出す時間を残す）。
+    stop: Arc<AtomicBool>,
     state: State,
     /// [`State::candidates`] の、mozc での番号。
     ids: Vec<u64>,
@@ -58,12 +66,13 @@ pub(crate) struct Mozc {
 
 impl Mozc {
     /// 実行ファイルの隣の mozc を起動し、学習した内容を `dir` に置く。
-    pub(crate) fn start(dir: &Path) -> Result<Self> {
+    /// `stop` が立つと、応答を待っている途中でも `Err` を返す。
+    pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
         let program = std::env::current_exe()?.with_file_name(PROGRAM);
-        Self::spawn(&program, &dir.join(ENGINE))
+        Self::spawn(&program, &dir.join(ENGINE), stop)
     }
 
-    fn spawn(program: &Path, profile: &Path) -> Result<Self> {
+    fn spawn(program: &Path, profile: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         std::fs::create_dir_all(profile)?;
         let mut child = Command::new(program)
@@ -83,6 +92,7 @@ impl Mozc {
             outputs,
             session: None,
             timeout: START_TIMEOUT,
+            stop,
             state: State::default(),
             ids: Vec::new(),
         };
@@ -118,7 +128,7 @@ impl Mozc {
         let stdin = self.stdin.as_mut().ok_or("mozc is stopped")?;
         stdin.write_all(&framed)?;
         stdin.flush()?;
-        let output = self.outputs.recv_timeout(self.timeout)?;
+        let output = self.answer()?;
         self.timeout = CALL_TIMEOUT;
         for field in Fields(&output) {
             if let (11, Value::Number(code @ 1..)) = field? {
@@ -126,6 +136,22 @@ impl Mozc {
             }
         }
         Ok(output)
+    }
+
+    /// 応答を待つ。[`Mozc::stop`] が立てば、待つのをやめる。
+    fn answer(&self) -> Result<Vec<u8>> {
+        let deadline = Instant::now() + self.timeout;
+        loop {
+            if self.stop.load(Ordering::Relaxed) {
+                return Err("the input method is stopping".into());
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.outputs.recv_timeout(left.min(POLL)) {
+                Ok(output) => return Ok(output),
+                Err(RecvTimeoutError::Timeout) if !left.is_zero() => {}
+                Err(e) => return Err(e.into()),
+            }
+        }
     }
 
     /// `call` の応答を、変換の結果として読む。
