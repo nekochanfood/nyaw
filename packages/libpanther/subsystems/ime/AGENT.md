@@ -71,5 +71,5 @@
 - `cargo test -p ime` は、偽のエンジンでワーカーの動作（打鍵の順序、落ちたときの扱い）を検証する。
 - `cargo test -p ime -- --ignored --test-threads=1` は、実際のエンジンで変換する。
   - Windows では、`panther-mozc.exe` をテストの実行ファイルの親のどれか（`target/debug` など）に置く。`windows.yml` でも実行する。学習はテストごとの一時フォルダーに置き、テストの後に消す。
-  - Linux では、`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul` が要る。設定は一時フォルダーに置くが、mozc などの学習はデスクトップと共有する。学習の影響を避けるには、`HOME` と `XDG_CONFIG_HOME`、`XDG_DATA_HOME` を一時フォルダーにして実行する（`XDG_CONFIG_HOME` などが設定されていると、`HOME` だけを変えてもデスクトップの学習を使うエンジンがある）。
+  - Linux では、`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul` が要る。設定は一時フォルダーに置くが、mozc などの学習はデスクトップと共有する。学習の影響を避けるには、`HOME` と `XDG_CONFIG_HOME`、`XDG_DATA_HOME` を一時フォルダーにして実行する（`XDG_CONFIG_HOME` などが設定されていると、`HOME` だけを変えてもデスクトップの学習を使うエンジンがある）。rustup と cargo は `HOME` から探すので、変える前の場所を `RUSTUP_HOME` と `CARGO_HOME` に渡す（例: `RUSTUP_HOME=~/.rustup CARGO_HOME=~/.cargo HOME=$tmp XDG_CONFIG_HOME=$tmp/.config XDG_DATA_HOME=$tmp/.local/share cargo test ...`。`~` は `HOME` を変える前に展開される）。
   - `engines_of_many_languages_convert` は、入っているエンジンだけを確かめる。対象には、上のほかに `fcitx5-rime`、`fcitx5-table-extra`、`fcitx5-table-other`、`fcitx5-anthy`、`fcitx5-kkc`、`fcitx5-skk`、`fcitx5-unikey`、`fcitx5-m17n`、`fcitx5-sayura`、Meltype がある。
