@@ -41,6 +41,13 @@ struct Adding {
     reading: String,
 }
 
+impl Opened {
+    /// 辞書の欄に打った単語と読み。
+    pub fn typed(&self) -> (&str, &str) {
+        (&self.text.value, &self.reading.value)
+    }
+}
+
 #[derive(Default)]
 struct Field {
     value: String,
