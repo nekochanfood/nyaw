@@ -154,7 +154,7 @@ pub(crate) fn page(
                     ok: i18n::t(cx, "settings.keyboards.forget_ok"),
                     variant: Variant::Danger,
                     action: std::rc::Rc::new(move |cx| {
-                        edit_engine(engine.clone(), Edit::Forget, cx)
+                        edit_engine(engine.clone(), Edit::Forget, cx);
                     }),
                 };
                 confirm.open(this.panel, window, cx);
