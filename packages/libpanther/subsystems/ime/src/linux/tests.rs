@@ -245,3 +245,81 @@ fn a_stop_ends_fcitx_even_while_waiting() {
     }
     assert!(f.end().is_err());
 }
+
+fn sleeper() -> Process {
+    Process::spawn(Command::new("sleep").arg("60")).unwrap()
+}
+
+/// 止めて、応答しない fcitx5 の代わりにする。止まったプロセスは SIGTERM を処理しない。
+fn freeze(process: &Process) {
+    // SAFETY: まだ終了を回収していない自分の子なので、PID は再利用されていない。
+    unsafe { libc::kill(process.child().id() as libc::pid_t, libc::SIGSTOP) };
+}
+
+fn ends_within(process: &Process, limit: Duration) -> bool {
+    let start = Instant::now();
+    while process.running() {
+        if start.elapsed() > limit {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+    true
+}
+
+/// SIGTERM を処理しない fcitx5 も、止めてから STOP_TIMEOUT のうちに終わる。D-Bus はワーカーのドロップに任せる。
+#[test]
+fn a_stop_ends_fcitx_that_does_not_answer_in_time() {
+    let (daemon, fcitx) = (sleeper(), sleeper());
+    freeze(&fcitx);
+    let stop = Arc::new(AtomicBool::new(false));
+    let started = Arc::new(AtomicBool::new(true));
+    let _watching = watch(&daemon, &fcitx, stop.clone(), Instant::now(), started).unwrap();
+    thread::sleep(STOP_POLL * 5);
+    assert!(fcitx.running());
+    stop.store(true, Ordering::Relaxed);
+    assert!(ends_within(&fcitx, STOP_TIMEOUT + Duration::from_secs(1)));
+    assert!(daemon.running());
+}
+
+/// 起動の期限を過ぎたら、応答を待っている途中でも、fcitx5 と D-Bus をすぐに終わらせる。
+#[test]
+fn a_late_start_ends_fcitx_and_the_bus_at_the_deadline() {
+    let (daemon, fcitx) = (sleeper(), sleeper());
+    freeze(&fcitx);
+    let deadline = Instant::now() + Duration::from_millis(200);
+    let stop = Arc::new(AtomicBool::new(false));
+    let started = Arc::new(AtomicBool::new(false));
+    let _watching = watch(&daemon, &fcitx, stop, deadline, started).unwrap();
+    assert!(ends_within(&fcitx, Duration::from_secs(1)));
+    assert!(Instant::now() > deadline);
+    assert!(ends_within(&daemon, Duration::from_millis(500)));
+}
+
+/// 起動を終えた後は、起動の期限を過ぎても終わらせない。
+#[test]
+fn a_started_fcitx_outlives_the_start_deadline() {
+    let (daemon, fcitx) = (sleeper(), sleeper());
+    let stop = Arc::new(AtomicBool::new(false));
+    let started = Arc::new(AtomicBool::new(true));
+    let _watching = watch(&daemon, &fcitx, stop, Instant::now(), started).unwrap();
+    thread::sleep(STOP_POLL * 10);
+    assert!(daemon.running() && fcitx.running());
+}
+
+/// 応答しない fcitx5 を待っている呼び出しも、止めれば STOP_TIMEOUT のうちに戻る。
+#[test]
+#[ignore = "needs fcitx5"]
+fn a_stop_ends_a_call_that_fcitx_does_not_answer() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (_dir, mut f) = start_with("frozen", stop.clone());
+    freeze(&f._fcitx);
+    let start = Instant::now();
+    thread::spawn(move || {
+        thread::sleep(Duration::from_millis(200));
+        stop.store(true, Ordering::Relaxed);
+    });
+    assert!(f.engines().is_err());
+    assert!(start.elapsed() < STOP_TIMEOUT + Duration::from_secs(1));
+    assert!(!f._fcitx.running());
+}
