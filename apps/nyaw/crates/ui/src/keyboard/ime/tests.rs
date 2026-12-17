@@ -415,3 +415,45 @@ fn switching_to_another_keyboard_with_the_same_engine_commits(cx: &mut TestAppCo
         "{sent:?}"
     );
 }
+
+fn lists(cx: &mut VisualTestContext) -> usize {
+    cx.update(|_, cx| {
+        let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+        let lists = requests
+            .iter()
+            .filter(|r| matches!(r, Request::Ime(Command::List)))
+            .count();
+        requests.clear();
+        lists
+    })
+}
+
+/// エンジンの一覧が空なら、一覧を出す画面を開いたときに調べなおす。描くたびには調べない。
+#[gpui::test]
+fn an_empty_engine_list_is_checked_again(cx: &mut TestAppContext) {
+    let (_form, cx) = open(cx);
+    lists(cx);
+    cx.update(|_, cx| engines(cx));
+    assert_eq!(lists(cx), 1);
+    cx.cx.update(|cx| event(Event::Engines(Vec::new()), cx));
+    cx.update(|_, cx| engines(cx));
+    assert_eq!(lists(cx), 0, "描くたびには調べない");
+    cx.update(|_, cx| {
+        recheck_engines(cx);
+        engines(cx);
+        engines(cx);
+    });
+    assert_eq!(lists(cx), 1);
+    let engine = Engine {
+        id: "mozc".into(),
+        name: "Mozc".into(),
+        language: "ja".into(),
+    };
+    cx.cx.update(|cx| event(Event::Engines(vec![engine]), cx));
+    cx.update(|_, cx| {
+        assert!(can_convert(cx));
+        recheck_engines(cx);
+        engines(cx);
+    });
+    assert_eq!(lists(cx), 0, "エンジンがあれば調べなおさない");
+}

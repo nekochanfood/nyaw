@@ -120,8 +120,10 @@ pub enum Event {
     /// 使えるエンジン。エンジンを起動できなければ空になる。
     Engines(Vec<Engine>),
     Update(Update),
-    /// [`Command::Forget`] で、学習の内容を消せなかった。
-    ForgetFailed,
+    /// [`Command::Forget`] を処理した。`failed` なら、学習の内容を消せなかった。消せたときも届くので、前の失敗の表示を消せる。
+    Forgot {
+        failed: bool,
+    },
 }
 
 /// 1 回の呼び出しの結果（[`Update`] のうち、エンジンが決めるもの）。
@@ -275,7 +277,7 @@ impl Ime {
         };
         let event = match &command {
             Command::List => Event::Engines(Vec::new()),
-            Command::Forget => Event::ForgetFailed,
+            Command::Forget => Event::Forgot { failed: true },
             Command::Key(Key { serial, .. }) | Command::Select { serial, .. } => {
                 let Some(session) = *session else {
                     return;
@@ -385,10 +387,11 @@ fn run(
             (backend, Command::Forget) => {
                 // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。
                 *backend = None;
-                if let Err(e) = forget() {
-                    logger::warn!("cannot delete the learned words", error = e);
-                    let _ = events.send(Event::ForgetFailed);
-                }
+                let forgot = forget()
+                    .inspect_err(|e| logger::warn!("cannot delete the learned words", error = e));
+                let _ = events.send(Event::Forgot {
+                    failed: forgot.is_err(),
+                });
                 Some(Ok(Outcome {
                     commit: shown.text(),
                     ..Outcome::default()

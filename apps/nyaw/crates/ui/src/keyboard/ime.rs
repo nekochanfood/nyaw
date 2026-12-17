@@ -80,6 +80,15 @@ pub(super) fn engines(cx: &mut App) -> Option<Rc<[Engine]>> {
     engines
 }
 
+/// エンジンの一覧が空なら、次に [`engines`] を呼んだときに調べなおす。起動が一時的に失敗しただけのこともあるので、一覧を
+/// 出す画面を開くときに呼ぶ（描くたびには呼ばない。エンジンが無い環境で調べ続けないため）。
+pub fn recheck_engines(cx: &mut App) {
+    let composer = cx.default_global::<Composer>();
+    if composer.engines.as_ref().is_some_and(|e| e.is_empty()) {
+        composer.asked = false;
+    }
+}
+
 /// 使える変換エンジンがある。
 pub fn can_convert(cx: &mut App) -> bool {
     engines(cx).is_some_and(|engines| !engines.is_empty())
@@ -274,8 +283,9 @@ pub(crate) fn event(event: Event, cx: &mut App) {
             cx.refresh_windows();
             return;
         }
-        Event::ForgetFailed => {
-            cx.default_global::<Composer>().forget_failed = true;
+        // 後に送った消去の結果で上書きする。前の消去の失敗が後から届いても、次の成功で表示が消える。
+        Event::Forgot { failed } => {
+            cx.default_global::<Composer>().forget_failed = failed;
             cx.refresh_windows();
             return;
         }

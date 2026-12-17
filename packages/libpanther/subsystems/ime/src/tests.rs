@@ -272,18 +272,22 @@ fn forgetting_stops_the_engine_first() {
     for command in [begin(1), key(0x61, 1), Command::Forget, begin(2)] {
         ime.send(command);
     }
-    let u = updates(&ime, 4);
-    assert_eq!(
-        (u[2].commit.as_str(), &u[2].state),
-        ("a", &State::default())
-    );
+    let events: Vec<_> = (0..5)
+        .map(|_| ime.events.recv_timeout(Duration::from_secs(5)).unwrap())
+        .collect();
+    // 消せたことも知らせる。前に失敗した表示を、後の成功で消せるようにする。
+    assert_eq!(events[2], Event::Forgot { failed: false }, "{events:?}");
+    let Event::Update(u) = &events[3] else {
+        panic!("{events:?}")
+    };
+    assert_eq!((u.commit.as_str(), &u.state), ("a", &State::default()));
     let order: Vec<_> = logged.try_iter().collect();
     assert_eq!(order, ["start", "stop", "forget", "start"]);
 
     let ime = Ime::spawn(|| Err("missing".into()), || Err("denied".into()));
     ime.send(Command::Forget);
     let failed = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
-    assert_eq!(failed, Event::ForgetFailed);
+    assert_eq!(failed, Event::Forgot { failed: true });
 }
 
 fn begin(session: u64) -> Command {
