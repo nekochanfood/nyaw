@@ -274,12 +274,24 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
             // 置き場が名前で決まるエンジンは、置き場に何も無ければ、消すものも無い（`learning` が `Own` でないのは、
             // 置き場に何も無いとき）。置き場を持たない ID と共有するエンジンは断る。
             if let Some(engine) = engine {
-                match platform::learning(dir, engine) {
-                    Learning::Own => {}
-                    Learning::Unknown if !platform::learned(dir, Some(engine))?.is_empty() => {
-                        return Ok(());
+                let own = match platform::learning(dir, engine) {
+                    Learning::Own => true,
+                    Learning::Unknown => {
+                        // `learning` は、調べられない置き場も何も無いとみなす。調べられなければ、消せたことにしない。
+                        let learned = platform::learned(dir, Some(engine))?;
+                        let mut left = false;
+                        for path in &learned {
+                            left |= path.try_exists()?;
+                        }
+                        if !learned.is_empty() && !left {
+                            return Ok(());
+                        }
+                        left
                     }
-                    _ => return Err(format!("{engine:?} has no learning of its own").into()),
+                    _ => false,
+                };
+                if !own {
+                    return Err(format!("{engine:?} has no learning of its own").into());
                 }
             }
             let learned = platform::learned(dir, engine)?;
