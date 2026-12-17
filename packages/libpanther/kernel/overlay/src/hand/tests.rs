@@ -749,7 +749,7 @@ fn moving_the_grab_anchor_while_held_keeps_the_panel_in_place() {
     assert!(ov.grabbed(0));
     settle(&mut vr, &mut ov);
     let before = ov.panel(0).pose.position;
-    ov.move_grab_anchor_across(0, -0.1);
+    ov.move_grab_anchor_across(0, Vec2::new(-0.1, 0.0));
     let moved = ov.panel(0).pose.position;
     assert!(!moved.abs_diff_eq(before, 1e-3), "{moved} {before}");
     settle(&mut vr, &mut ov);
@@ -764,11 +764,30 @@ fn moving_the_grab_anchor_across_keeps_its_orientation() {
     let turn = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
     ov.set_grab_anchor(0, Some(Pose::new(Vec3::X * 0.1, turn)));
     let before = ov.panel(0).pose.orientation;
-    ov.move_grab_anchor_across(0, -0.25);
+    ov.move_grab_anchor_across(0, Vec2::new(-0.25, 0.0));
     let anchor = ov.panel(0).grab_anchor.unwrap();
     assert!(anchor.orientation.abs_diff_eq(turn, 1e-5), "{anchor:?}");
     let after = ov.panel(0).pose.orientation;
     assert!(after.abs_diff_eq(before, 1e-5), "{after} {before}");
+}
+
+/// 大きさに対する割合の基準は縦にも付く（候補欄を足してキー列が下へ寄っても、キー列の同じ点を指す）。今の基準のあった
+/// 所に新しい基準が来る。
+#[test]
+fn moving_the_grab_anchor_across_reaches_up_and_down() {
+    let (_vr, mut ov) = setup();
+    ov.set_grab_anchor(0, Some(Pose::new(Vec3::X * 0.1, Quat::IDENTITY)));
+    let fixed = ov.panel(0).pose * ov.panel(0).grab_anchor.unwrap();
+    ov.move_grab_anchor_across(0, Vec2::new(0.2, -0.25));
+    let size = ov.panel(0).size;
+    let anchor = ov.panel(0).grab_anchor.unwrap();
+    let expected = Vec3::new(0.2 * size.x, -0.25 * size.y, 0.0);
+    assert!(anchor.position.abs_diff_eq(expected, 1e-6), "{anchor:?}");
+    let now = ov.panel(0).pose * anchor;
+    assert!(
+        now.position.abs_diff_eq(fixed.position, 1e-5),
+        "{now:?} {fixed:?}"
+    );
 }
 
 /// 親に付いたパネルを掴んでいる間に基準を付け替えても、パネルは動かない（手の持つ基準もそのまま）。
@@ -798,7 +817,7 @@ fn moving_the_grab_anchor_of_a_held_child_keeps_it_in_place() {
     settle(&mut vr, &mut ov);
     assert!(ov.grabbed(child));
     let before = ov.panel(child).pose.position;
-    ov.move_grab_anchor_across(child, -0.25);
+    ov.move_grab_anchor_across(child, Vec2::new(-0.25, 0.0));
     settle(&mut vr, &mut ov);
     let now = ov.panel(child).pose.position;
     assert!(now.abs_diff_eq(before, 1e-3), "{now} {before}");
