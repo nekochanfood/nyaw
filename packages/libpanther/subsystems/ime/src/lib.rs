@@ -6,8 +6,13 @@
 //! エンジンとのやり取りはワーカースレッドが行い、呼び出し側は [`Command`] を送り、[`Event`] を後で受け取る。
 
 use std::{
+    fmt,
     path::PathBuf,
-    sync::mpsc::{self, Receiver, Sender},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
+        mpsc::{self, Receiver, Sender},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -53,8 +58,12 @@ pub enum Command {
     },
     Key(Key),
     /// [`State::candidates`] の、位置 `index` の候補を選ぶ。`serial` は [`Key::serial`] と共通の番号。
+    ///
+    /// `candidate` には、選んだときに表示していた候補の文字列を渡す。先に送った打鍵で一覧が変わり、その位置の候補が
+    /// 違っていれば、選ばずに今の状態を返す。古い一覧から選んだ位置で、別の候補を確定しないためである。
     Select {
         index: usize,
+        candidate: String,
         serial: u64,
     },
     /// 続きの候補を読み足す（[`State::more`]）。
@@ -126,6 +135,23 @@ struct Outcome {
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
 
+/// 打鍵の結果は受け取ったが、その後でエンジンが応答しなくなった（[`Backend::key`] の `Err`）。受け取った分は返す。
+#[derive(Debug)]
+struct Interrupted {
+    commit: String,
+    used: bool,
+    /// 打鍵の結果に含まれていた、変換中の文字列。含まれていなければ `None`（前の表示のまま）。
+    preedit: Option<String>,
+}
+
+impl fmt::Display for Interrupted {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("the engine stopped after answering the key")
+    }
+}
+
+impl std::error::Error for Interrupted {}
+
 /// エンジンとのやり取り。どの呼び出しもワーカースレッドから行い、結果が出るまで戻らない。`Err` はエンジンを続けて使えない
 /// 異常（落ちた、応答しない）を表し、呼び出し側は実装を破棄して、次に必要になったときに起動し直す。
 trait Backend {
@@ -147,11 +173,18 @@ pub struct Ime {
     commands: Sender<Command>,
     events: Receiver<Event>,
     worker: Option<thread::JoinHandle<()>>,
+    /// ドロップした。ワーカーは、残っている依頼を処理せずにエンジンを終了する。
+    stop: Arc<AtomicBool>,
+    /// ワーカーに届かなかった依頼に、エンジンが無いときと同じ結果を返すための送信側。
+    fallback: Sender<Event>,
+    /// 始めている入力（[`Command::Begin`]）。ワーカーに届かなかった依頼の結果に付ける。
+    session: Mutex<Option<u64>>,
 }
 
 impl Drop for Ime {
     fn drop(&mut self) {
-        // 送信側が無くなると、ワーカーは届いている依頼を処理してから終わる。
+        // 未処理の依頼よりも、エンジンの終了（辞書の書き出し）を先にする。
+        self.stop.store(true, Ordering::Relaxed);
         self.commands = mpsc::channel().0;
         let deadline = Instant::now() + STOP_TIMEOUT;
         while self.worker.as_ref().is_some_and(|w| !w.is_finished()) {
@@ -167,9 +200,12 @@ impl Drop for Ime {
 impl Ime {
     /// ワーカーを起動する。エンジンは、必要になるまで起動しない。
     pub fn start() -> Self {
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
         let dir = || Some(os::config_dir()?.join("ime"));
-        Self::spawn(
-            move || backend(dir().ok_or("no configuration directory")?),
+        Self::spawn_with(
+            stop,
+            move || backend(dir().ok_or("no configuration directory")?, &stopping),
             move || match dir().map(std::fs::remove_dir_all) {
                 Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
                 _ => Ok(()),
@@ -177,21 +213,37 @@ impl Ime {
         )
     }
 
+    #[cfg(test)]
     fn spawn(
+        start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static,
+        forget: impl FnMut() -> Result<()> + Send + 'static,
+    ) -> Self {
+        Self::spawn_with(Arc::new(AtomicBool::new(false)), start, forget)
+    }
+
+    /// `stop` は、ドロップしたときに立てる。エンジンに渡すと、応答を待っている途中でも終了に移れる。
+    fn spawn_with(
+        stop: Arc<AtomicBool>,
         start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static,
         forget: impl FnMut() -> Result<()> + Send + 'static,
     ) -> Self {
         let (commands, received) = mpsc::channel();
         let (sender, events) = mpsc::channel();
+        let fallback = sender.clone();
+        let stopping = stop.clone();
+        // 起動できなければ、受信側ごと捨てられ、依頼は `send` がその場で返す。
         let worker = thread::Builder::new()
             .name("ime".into())
-            .spawn(move || run(start, forget, received, sender));
+            .spawn(move || run(start, forget, received, sender, &stopping));
         Self {
             commands,
             events,
             worker: worker
                 .inspect_err(|e| logger::warn!("cannot start the input method worker", error = e))
                 .ok(),
+            stop,
+            fallback,
+            session: Mutex::new(None),
         }
     }
 
@@ -203,13 +255,41 @@ impl Ime {
             commands,
             events,
             worker: None,
+            stop: Arc::new(AtomicBool::new(false)),
+            fallback: sender.clone(),
+            session: Mutex::new(None),
         };
         (ime, received, sender)
     }
 
-    /// 依頼をワーカーへ送る（待たない）。
+    /// 依頼をワーカーへ送る（待たない）。ワーカーが動いていなければ、エンジンが無いときと同じ結果をすぐ返す。
     pub fn send(&self, command: Command) {
-        let _ = self.commands.send(command);
+        let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
+        match &command {
+            Command::Begin { session: id, .. } => *session = Some(*id),
+            Command::End => *session = None,
+            _ => {}
+        }
+        let Err(mpsc::SendError(command)) = self.commands.send(command) else {
+            return;
+        };
+        let event = match &command {
+            Command::List => Event::Engines(Vec::new()),
+            Command::Forget => Event::ForgetFailed,
+            Command::Key(Key { serial, .. }) | Command::Select { serial, .. } => {
+                let Some(session) = *session else {
+                    return;
+                };
+                Event::Update(Update {
+                    session,
+                    serial: Some(*serial),
+                    unused: matches!(command, Command::Key(_)).then_some(*serial),
+                    ..Update::default()
+                })
+            }
+            Command::Begin { .. } | Command::More | Command::End => return,
+        };
+        let _ = self.fallback.send(event);
     }
 
     /// 前の呼び出しの後に届いた結果。
@@ -219,17 +299,17 @@ impl Ime {
 }
 
 #[cfg(target_os = "linux")]
-fn backend(dir: PathBuf) -> Result<Box<dyn Backend>> {
+fn backend(dir: PathBuf, _: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
     Ok(Box::new(linux::Fcitx::start(&dir)?))
 }
 
 #[cfg(windows)]
-fn backend(dir: PathBuf) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(windows::Mozc::start(&dir)?))
+fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
+    Ok(Box::new(windows::Mozc::start(&dir, stop.clone())?))
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-fn backend(_: PathBuf) -> Result<Box<dyn Backend>> {
+fn backend(_: PathBuf, _: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
     Err("no input method engine for this system".into())
 }
 
@@ -239,14 +319,27 @@ fn run(
     mut forget: impl FnMut() -> Result<()>,
     commands: Receiver<Command>,
     events: Sender<Event>,
+    stop: &AtomicBool,
 ) {
     let mut backend: Option<Box<dyn Backend>> = None;
     // 始めている入力と、最後に返した状態。
     let mut session: Option<u64> = None;
     let mut shown = State::default();
+    // 使っていたエンジンが落ちた。次の `Begin` まで起動し直さない。
+    let mut failed = false;
     for command in commands {
-        // エンジンを起動するのは、一覧と入力の開始だけにする。落ちたエンジンを打鍵のたびに起動し直さない。
-        if backend.is_none() && matches!(command, Command::List | Command::Begin { .. }) {
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        // エンジンを起動するのは、一覧と入力の開始だけにする。落ちたエンジンを打鍵のたびに起動し直さない。一覧は、
+        // 落ちた後には起動し直さない（起動を待つ間、後の打鍵の結果が遅れる）。
+        let starts = match command {
+            Command::Begin { .. } => true,
+            Command::List => !failed,
+            _ => false,
+        };
+        if backend.is_none() && starts {
+            failed = false;
             backend = start()
                 .inspect_err(|e| logger::info!("input method engines are unavailable", error = e))
                 .ok();
@@ -302,7 +395,22 @@ fn run(
                 }))
             }
             (Some(b), Command::Key(key)) if session.is_some() => Some(b.key(key)),
-            (Some(b), Command::Select { index, .. }) if session.is_some() => Some(b.select(index)),
+            (
+                Some(b),
+                Command::Select {
+                    index, candidate, ..
+                },
+            ) if session.is_some() => {
+                // 表示していた一覧と違えば選ばない。今の状態を返し、呼び出し側に一覧を描き直させる。
+                if shown.candidates.get(index) == Some(&candidate) {
+                    Some(b.select(index))
+                } else {
+                    Some(Ok(Outcome {
+                        state: shown.clone(),
+                        ..Outcome::default()
+                    }))
+                }
+            }
             (Some(b), Command::More) if session.is_some() => Some(b.more()),
             _ => None,
         };
@@ -311,10 +419,22 @@ fn run(
             Some(Err(e)) => {
                 logger::warn!("the input method engine stopped", error = e);
                 backend = None;
-                // 打った字を失わないよう、変換中の文字列はそのまま確定する。
-                Outcome {
-                    commit: std::mem::take(&mut shown).text(),
-                    ..Outcome::default()
+                failed = true;
+                // 打鍵の結果を受け取った後に止まったなら、その結果は使う。
+                if let Some(partial) = e.downcast_ref::<Interrupted>() {
+                    let preedit = partial.preedit.clone().unwrap_or_else(|| shown.text());
+                    shown = State::default();
+                    Outcome {
+                        commit: format!("{}{preedit}", partial.commit),
+                        used: partial.used,
+                        ..Outcome::default()
+                    }
+                } else {
+                    // 打った字を失わないよう、変換中の文字列はそのまま確定する。
+                    Outcome {
+                        commit: std::mem::take(&mut shown).text(),
+                        ..Outcome::default()
+                    }
                 }
             }
             None => Outcome::default(),
