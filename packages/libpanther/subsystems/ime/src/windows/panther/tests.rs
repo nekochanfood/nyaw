@@ -108,6 +108,11 @@ fn rime_converts_chinese() {
 
     p.begin("rime:cangjie5").unwrap();
     assert_eq!(write(&mut p, "onf ").commit, "你");
+
+    // 設定の無い入力方式は、始められない。始められなくても、ほかの入力方式は使える。
+    assert!(p.begin("rime:nothing").is_err());
+    p.begin("rime:pinyin_simp").unwrap();
+    assert_eq!(write(&mut p, "wo").state.text(), "wo");
 }
 
 #[test]
@@ -158,6 +163,19 @@ fn hangul_composes_syllables_and_converts_them_to_hanja() {
     let closed = tap(&mut p, keysym::ESCAPE);
     assert_eq!((closed.used, closed.state.text()), (true, "한".into()));
     assert!(closed.state.candidates.is_empty());
+    // ショートカットは候補を操作せず、音節を確定してから入力欄が使う。
+    tap(&mut p, 0xff34);
+    let enter = Key {
+        keysym: keysym::RETURN,
+        control: true,
+        ..Key::default()
+    };
+    let enter = p.key(enter).unwrap();
+    assert_eq!(
+        (enter.commit.as_str(), enter.used, enter.state),
+        ("한", false, State::default())
+    );
+    write(&mut p, "gks");
     tap(&mut p, 0xff34);
     let han = state.candidates.iter().position(|c| c == "韓").unwrap();
     let chosen = p.select(han).unwrap();
