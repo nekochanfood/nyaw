@@ -401,13 +401,7 @@ pub struct Placed {
 
 /// 全角/半角のキーの刻印。今のモードの字を主字として中央に、もう一方を、ほかのキーの併記する字と同じく中央の下に置く。直接入力は
 /// `A`。モードを切り替えると 2 つの字が上下に入れ替わり、[`super::swap`] がその間を動かす。
-pub fn input_mode(
-    mode: Mode,
-    width: f32,
-    height: f32,
-    k: f32,
-    measure: &mut Measure,
-) -> Vec<Placed> {
+fn input_mode(mode: Mode, width: f32, height: f32, k: f32, measure: &mut Measure) -> Vec<Placed> {
     let (script, direct) = (mode.script.to_string(), "A".to_owned());
     let (now, other) = match mode.direct {
         true => (direct, script),
@@ -458,11 +452,12 @@ impl Placed {
 }
 
 /// キー `key`（見た目の大きさ `width`×`height`、縮尺 `k`）に置く刻印のすべて。描画（`keycap::key_legend`）はこのとおりに
-/// 置き、配置の検証もこれを確かめる。アイコン・角の名前・下の中央の名前・字（[`arrange`]）・固定の点を返す
-/// （置き方は ui の AGENT.md の「キートップの刻印」）。
+/// 置き、配置の検証もこれを確かめる。アイコン・角の名前・下の中央の名前・字（[`arrange`]）・固定の点を返す。全角/半角の
+/// キーには、入力モード `mode` があればその字を返す（置き方は ui の AGENT.md の「キートップの刻印」）。
 pub fn decorate(
     keyboard: &Keyboard,
     key: &Keycap,
+    mode: Option<Mode>,
     width: f32,
     height: f32,
     k: f32,
@@ -481,7 +476,12 @@ pub fn decorate(
             mark: Mark::Text { glyph, on },
         }
     };
-    let mut marks = if let Some(icon) = keyboard.icon(code) {
+    let icon = keyboard.icon(code);
+    // 全角/半角のキーは、入力モードが分かればその字を出す（[`input_mode`]）。
+    if let Some(mode) = mode.filter(|_| icon == Some(KeyIcon::ZenkakuHankaku)) {
+        return input_mode(mode, width, height, k, measure);
+    }
+    let mut marks = if let Some(icon) = icon {
         let (size, inset) = (ICON_SIZE * k, ICON_INSET * k);
         vec![Placed {
             mark: Mark::Icon { icon, on },

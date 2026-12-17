@@ -20,7 +20,7 @@ pub(super) struct Swaps<'a> {
     pub moving: bool,
 }
 
-/// キーの刻印（`width`×`height` のキー、縮尺 `k`）。全角/半角のキーには、入力モード `mode` があればその字を出す。[`legend::decorate`] の計画のとおりに置き、字の入れ替えは
+/// キーの刻印（`width`×`height` のキー、縮尺 `k`、入力モード `mode`）。[`legend::decorate`] の計画のとおりに置き、字の入れ替えは
 /// [`swap`] で動かす（置き方は ui の AGENT.md の「キートップの刻印」）。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn key_legend(
@@ -46,12 +46,7 @@ pub(super) fn key_legend(
             design::font::width(text.to_string(), size, weight, window)
         }))
     };
-    let mut marks = legend::decorate(keyboard, key, width, height, k, &mut measure);
-    let switches =
-        |m: &Placed| matches!(&m.mark, Mark::Icon { icon, .. } if *icon == KeyIcon::ZenkakuHankaku);
-    if let Some(mode) = mode.filter(|_| marks.iter().any(switches)) {
-        marks = legend::input_mode(mode, width, height, k, &mut measure);
-    }
+    let marks = legend::decorate(keyboard, key, mode, width, height, k, &mut measure);
     let mut content = div().absolute().inset_0();
     for placed in &marks {
         match &placed.mark {
