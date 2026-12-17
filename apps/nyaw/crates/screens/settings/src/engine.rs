@@ -68,9 +68,11 @@ pub(crate) fn settle_added(s: &mut Settings, cx: &App) {
     if !engine_settings_settled(cx) {
         return;
     }
+    // 保存できた後にエンジンを起動し直せなかったときは、単語の一覧が届かないが、登録はできている。
     let added = engine_settings(&s.engine.id, cx).is_some_and(|settings| {
         let words = settings.dictionary.as_ref().map(|d| &d.words);
-        !settings.failed && words.is_some_and(|words| words.contains(&adding.word))
+        !settings.failed
+            && (settings.unavailable || words.is_some_and(|words| words.contains(&adding.word)))
     });
     let unchanged = s.engine.text.value == adding.text && s.engine.reading.value == adding.reading;
     if added && unchanged {
@@ -86,13 +88,22 @@ fn named(kind: &str, id: &str, name: &str, cx: &App) -> SharedString {
     text.map_or_else(|| name.to_owned().into(), SharedString::new_static)
 }
 
-/// 前の変更を反映できなかったことの知らせ。
-fn failure(theme: &Theme, cx: &App) -> Div {
-    components::card(theme)
-        .debug_selector(|| "engine-failed".into())
-        .p(px(spacing::LG))
-        .text_color(rgba(theme.danger_text))
-        .child(i18n::t(cx, "settings.engine.failed"))
+/// 前の変更を反映できなかったか、エンジンを起動できなかったことの知らせ。どちらも無ければ空。
+fn failures(settings: &kernel::subsystems::ime::Settings, theme: &Theme, cx: &App) -> Vec<Div> {
+    let card = |selector: &'static str, key| {
+        components::card(theme)
+            .debug_selector(move || selector.into())
+            .p(px(spacing::LG))
+            .text_color(rgba(theme.danger_text))
+            .child(i18n::t(cx, key))
+    };
+    let failed = settings
+        .failed
+        .then(|| card("engine-failed", "settings.engine.failed"));
+    let unavailable = settings
+        .unavailable
+        .then(|| card("engine-unavailable", "settings.engine.unavailable"));
+    failed.into_iter().chain(unavailable).collect()
 }
 
 pub(crate) fn page(
@@ -105,10 +116,7 @@ pub(crate) fn page(
         let spinner = components::spinner(theme, font_size::LG);
         return vec![div().flex().justify_center().child(spinner)];
     };
-    let mut page = Vec::new();
-    if settings.failed {
-        page.push(failure(theme, cx));
-    }
+    let mut page = failures(&settings, theme, cx);
     let options = settings.options.iter();
     let options: Vec<_> = options.map(|o| option(s, theme, o, window, cx)).collect();
     if !options.is_empty() {
@@ -249,9 +257,9 @@ pub(crate) fn words_page(
     let Some(settings) = engine_settings(&s.engine.id, cx).cloned() else {
         return Vec::new();
     };
-    let failed = settings.failed.then(|| failure(theme, cx));
+    let failed = failures(&settings, theme, cx);
     let Some(dictionary) = settings.dictionary else {
-        return failed.into_iter().collect();
+        return failed;
     };
     let form = form(s, theme, &dictionary, window, cx);
     let count = dictionary.words.len();

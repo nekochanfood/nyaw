@@ -458,6 +458,7 @@ forget_body_together = "This deletes the record of the words you converted and t
 shared = "This engine shares its dictionary and learned words with the other apps on your desktop. Change them with the engine's own settings tool."
 empty = "This engine has no settings you can change in nyaw."
 failed = "Couldn't change the setting. If another copy of nyaw is running, close it and try again."
+unavailable = "Couldn't start the conversion engine, so its current settings can't be shown. If another copy of nyaw is running, close it and open this page again."
 
 # The keys are the engine's option IDs. An option that isn't listed keeps the name the engine gives it.
 [settings.engine.option]

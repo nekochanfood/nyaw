@@ -667,7 +667,36 @@ fn settings_are_changed_and_reported() {
     let Event::Settings(s) = ime.events.recv_timeout(Duration::from_secs(5)).unwrap() else {
         panic!("not settings")
     };
-    assert!(s.failed && s.engine == "fake");
+    assert!(s.failed && s.unavailable && s.engine == "fake");
+
+    // 変更を保存できた後に、エンジンを起動し直せなかったときは、変更の失敗とは分けて知らせる。
+    let started = Arc::new(AtomicBool::new(false));
+    let ime = Ime::spawn(
+        move || match started.swap(true, Ordering::Relaxed) {
+            false => Ok(Box::new(Tuned(Fake(String::new()), OFF.into()))),
+            true => Err("locked by another process".into()),
+        },
+        |_, edit, _| match edit {
+            Edit::Remove(_) => Err("denied".into()),
+            _ => Ok(()),
+        },
+    );
+    let next = || match ime.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+        Event::Settings(s) => (s.failed, s.unavailable),
+        e => panic!("{e:?}"),
+    };
+    let edit = |edit| Command::Edit {
+        engine: "fake".into(),
+        edit,
+    };
+    ime.send(Command::Settings {
+        engine: "fake".into(),
+    });
+    assert_eq!(next(), (false, false));
+    ime.send(edit(Edit::Add(Word::default())));
+    assert_eq!(next(), (false, true));
+    ime.send(edit(Edit::Remove(Word::default())));
+    assert_eq!(next(), (true, true));
 }
 
 /// 学習した内容を使うプロセスは 1 つだけで、エンジンが終了してから次のプロセスが使える。

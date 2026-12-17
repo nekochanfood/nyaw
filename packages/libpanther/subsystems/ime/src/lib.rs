@@ -249,6 +249,7 @@ fn describe(dir: &Path, engine: &str, options: Vec<Choice>) -> Settings {
         learning: platform::learning(dir, engine),
         learned_together: platform::learned_together(engine),
         failed: store.is_err(),
+        unavailable: false,
     }
 }
 
@@ -430,9 +431,12 @@ impl Ime {
         let event = match &command {
             Command::List => Event::Engines(Vec::new()),
             Command::Forget => Event::Forgot { failed: true },
-            Command::Settings { engine } | Command::Edit { engine, .. } => {
-                Event::Settings(unavailable(engine))
-            }
+            Command::Settings { engine } => Event::Settings(unavailable(engine)),
+            // ワーカーに届かなかった変更は、反映できなかった。
+            Command::Edit { engine, .. } => Event::Settings(Settings {
+                failed: true,
+                ..unavailable(engine)
+            }),
             Command::Key(Key { serial, .. }) | Command::Select { serial, .. } => {
                 let Some(session) = *session else {
                     return;
@@ -489,7 +493,7 @@ fn locked(dir: &Path, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
 fn unavailable(engine: &str) -> Settings {
     Settings {
         engine: engine.into(),
-        failed: true,
+        unavailable: true,
         ..Settings::default()
     }
 }
@@ -769,6 +773,8 @@ fn run(
                 if backend.is_none() {
                     *backend = start();
                 }
+                // 変更の成否と、その後にエンジンを起動し直せたか（`unavailable`）は分けて返す。保存や消去は、
+                // 起動し直せなくても済んでいる。
                 let (mut settings, stopped) = ask(backend, &engine);
                 settings.failed |= edited.is_err();
                 let _ = events.send(Event::Settings(settings));

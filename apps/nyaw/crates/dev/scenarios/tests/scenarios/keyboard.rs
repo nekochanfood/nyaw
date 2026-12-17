@@ -589,6 +589,7 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
         learning: Learning::Own,
         learned_together: false,
         failed: false,
+        unavailable: false,
     };
     let mut answer = |kit: &mut K, change: &dyn Fn(&mut kernel::subsystems::ime::Settings)| {
         change(&mut now);
@@ -657,6 +658,10 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     assert!(kit.try_bounds("engine-failed").is_none());
     answer(&mut *kit, &|s| s.failed = true);
     assert!(kit.try_bounds("engine-failed").is_some());
+    // エンジンを起動し直せなかったことは、保存の失敗とは分けて知らせる。
+    answer(&mut *kit, &|s| (s.failed, s.unavailable) = (false, true));
+    assert!(kit.try_bounds("engine-failed").is_none());
+    assert!(kit.try_bounds("engine-unavailable").is_some());
     kit.click("settings-back").settle();
 
     // 学習した内容は、確かめてから消す。

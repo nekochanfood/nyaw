@@ -121,6 +121,7 @@ fn engine_settings() -> kernel::subsystems::ime::Settings {
         learning: Learning::Own,
         learned_together: false,
         failed: false,
+        unavailable: false,
     }
 }
 
