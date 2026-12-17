@@ -263,8 +263,10 @@ fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
         .unwrap()
         .as_nanos();
     let name = format!("ime-scenario-{}-{nanos}", std::process::id());
-    let learned = Learned(std::env::temp_dir().join(name));
-    std::fs::create_dir(&learned.0).unwrap();
+    // 作れたときだけ片付けを任せる（先にあったフォルダーは、この試験のものではない）。
+    let path = std::env::temp_dir().join(name);
+    std::fs::create_dir(&path).unwrap();
+    let learned = Learned(path);
     let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
     kit.kernel.set_ime(Ime::start_in(learned.0.clone()));
     kit.app(|cx| {

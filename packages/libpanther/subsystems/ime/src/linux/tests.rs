@@ -1,4 +1,5 @@
 use super::*;
+use std::io::Read;
 
 #[test]
 fn fcitx_languages_become_the_codes_of_the_screens() {
@@ -336,14 +337,7 @@ fn a_stop_ends_fcitx_even_while_waiting() {
 /// ロックを取れない。
 #[test]
 fn a_shared_lock_lasts_until_the_child_ends() {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let name = format!("ime-test-{}-{nanos}-shared-lock", std::process::id());
-    let path = std::env::temp_dir().join(name);
-    std::fs::create_dir(&path).unwrap();
-    let dir = Dir(path);
+    let dir = lock_dir("shared-lock");
     let file = crate::lock(&dir.0).unwrap();
     let mut command = Command::new("sleep");
     command.arg("60");
@@ -362,6 +356,57 @@ fn a_shared_lock_lasts_until_the_child_ends() {
         assert!(Instant::now() < deadline, "the lock outlived the child");
         thread::sleep(Duration::from_millis(5));
     }
+}
+
+/// 試験ごとの、学習のロックを置くディレクトリ。
+fn lock_dir(name: &str) -> Dir {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("ime-test-{}-{nanos}-{name}", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    std::fs::create_dir(&path).unwrap();
+    Dir(path)
+}
+
+/// 子（fcitx5）が起動して残ったプロセス（mozc_server）は、ロックを持たない。子が終われば、ほかのプロセスがロックを取れる。
+#[test]
+fn a_shared_lock_does_not_pass_to_what_the_child_starts() {
+    let dir = lock_dir("left-behind");
+    let file = crate::lock(&dir.0).unwrap();
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "sleep 60 >/dev/null 2>&1 & echo $!"])
+        .stdout(Stdio::piped());
+    share(&mut command, &file);
+    let child = Process::spawn(&mut command, None, STOP_TIMEOUT).unwrap();
+    drop(file);
+    let mut left = String::new();
+    {
+        let mut child = child.child();
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut left)
+            .unwrap();
+        child.wait().unwrap();
+    }
+    let left: libc::pid_t = left.trim().parse().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let freed = loop {
+        if crate::lock(&dir.0).is_ok() {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    // SAFETY: 残した sleep を終わらせるだけ。sh の子なので、終了は init が回収する。
+    unsafe { libc::kill(left, libc::SIGKILL) };
+    assert!(freed, "a process the child started kept the lock");
 }
 
 fn sleeper() -> Process {
