@@ -1,7 +1,10 @@
 //! Windows の変換エンジン（`panther-mozc.exe`）を、実行ファイルの配置先（`target/<profile>`）に置く。`cargo build` だけで
 //! 日本語に変換できるようになる。mozc のソースからのビルドは 20 分ほどかかるため、`mozc/` の内容ごとに 1 度だけ行い、
 //! `%LOCALAPPDATA%\panther-mozc` に保持する（target・worktree ごとにはビルドしない）。
-//! ビルドできなくても `cargo build` は停止しない（変換エンジンの一覧が空になる）。`PANTHER_SKIP_MOZC` があれば何も行わない（CI）。
+//! ビルドや配置ができなくても `cargo build` は停止しない（前に置いた変換エンジンがあればそれを使い、無ければ一覧が空になる）。
+//! 置けなかったとき（実行中で上書きできないなど）は、次の `cargo build` で置き直す。`PANTHER_SKIP_MOZC` があれば何も行わない（CI）。
+//! 中間ファイルを分ける `build.build-dir`（`CARGO_BUILD_BUILD_DIR`）では置き場が分からないため、配置しない。
+//! その場合は `%LOCALAPPDATA%\panther-mozc\<ハッシュ>` の中身を、手で実行ファイルの隣に置く。
 
 use std::{
     env,
@@ -23,7 +26,8 @@ fn main() {
     }
     if let Err(e) = place() {
         println!(
-            "cargo:warning=the Japanese input engine (mozc) was not built ({e}); Japanese conversion is unavailable. \
+            "cargo:warning=the Japanese input engine (mozc) was not built or placed ({e}). An older panther-mozc.exe \
+             next to the executable is still used; without one, Japanese conversion is unavailable. \
              Retry with `cargo clean -p ime`, or set PANTHER_SKIP_MOZC=1 to stop trying"
         );
     }
@@ -40,26 +44,47 @@ fn place() -> Result<(), Box<dyn Error>> {
     let store = PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?)
         .join("panther-mozc");
     let built = store.join(format!("{:016x}", source_hash()?));
-    if !built.exists() {
+    let complete = |dir: &Path| FILES.iter().all(|file| dir.join(file).is_file());
+    if !complete(&built) {
         fs::create_dir_all(&store)?;
         // ほかの target のビルドが同時に始めたら、終わるのを待ってその結果を使う
         let lock = fs::File::create(store.join("lock"))?;
         lock.lock()?;
-        if !built.exists() {
+        if !complete(&built) {
+            // 一部が消えたものは作り直す
+            if built.exists() {
+                fs::remove_dir_all(&built)?;
+            }
             let target = bin.parent().ok_or("no target directory")?;
             build(&target.join("mozc"), &built)?;
         }
     }
+    // build.build-dir を分けると、OUT_DIR は中間ファイルの側にあり、実行ファイルの置き場が分からない
+    if env::var_os("CARGO_BUILD_BUILD_DIR").is_some() {
+        return Err(format!(
+            "build.build-dir is not supported; copy the files in {} next to the executable",
+            built.display()
+        )
+        .into());
+    }
+    // 置き終えたときだけ作る。置けなければ（実行中で上書きできないなど）無いままなので、次のビルドで置き直す
+    let placed = out.join("placed");
+    let _ = fs::remove_file(&placed);
+    println!("cargo:rerun-if-changed={}", placed.display());
+    let mut newest = std::time::SystemTime::UNIX_EPOCH;
     for file in FILES {
         let (from, to) = (built.join(file), bin.join(file));
-        let modified = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
+        let modified = fs::metadata(&from).and_then(|m| m.modified())?;
+        newest = newest.max(modified);
         // 実行中のアプリが起動している変換エンジンは上書きできない。同じものならコピーしない（コピーは更新日時を保つ）
-        if modified(&from) != modified(&to) {
+        if fs::metadata(&to).and_then(|m| m.modified()).ok() != Some(modified) {
             fs::copy(&from, &to).map_err(|e| format!("{}: {e}", to.display()))?;
         }
         // 削除されたら再コピーする
         println!("cargo:rerun-if-changed={}", to.display());
     }
+    // cargo は、ビルドスクリプトの実行より新しいファイルを変更とみなす。毎回実行し直さないよう、置いたものの日時にする
+    fs::File::create(&placed)?.set_modified(newest)?;
     Ok(())
 }
 

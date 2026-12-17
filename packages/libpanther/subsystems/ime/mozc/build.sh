@@ -13,7 +13,8 @@ work=$(cd "$1" && pwd)
 out=$(cd "$2" && pwd)
 
 vswhere="$(cygpath -u "$(printenv 'ProgramFiles(x86)')")/Microsoft Visual Studio/Installer/vswhere.exe"
-if [ -z "$("$vswhere" -products '*' -version '[17,18)' -requires Microsoft.VisualStudio.Component.VC.ATL -property installationPath)" ]; then
+vs=$("$vswhere" -products '*' -version '[17,18)' -requires Microsoft.VisualStudio.Component.VC.ATL -property installationPath | tr -d '\r' | head -n 1)
+if [ -z "$vs" ]; then
     echo "Visual Studio 2022 with C++ and ATL is required" >&2
     exit 1
 fi
@@ -40,8 +41,14 @@ fi
 PATH=$work/python/tools:$PATH
 BAZELISK_HOME=$(cygpath -m "$work/bh")
 BAZEL_SH=$(cygpath -m /usr/bin/bash.exe)
-export PATH BAZELISK_HOME BAZEL_SH
+# Bazel は指定がなければ最新の Visual Studio を使う。新しい版が並んで入っていても、確かめた 2022 を使わせる
+BAZEL_VC=$(cygpath -m "$vs")/VC
+export PATH BAZELISK_HOME BAZEL_SH BAZEL_VC
 
+# 版を上げたときは、前の版の取得したものを使わずに取り直す
+if [ -d "$work/mozc" ] && [ "$(git -C "$work/mozc" rev-parse HEAD 2>/dev/null)" != "$commit" ]; then
+    rm -rf "$work/mozc"
+fi
 [ -d "$work/mozc" ] || git clone --depth 1 --branch "$version" https://github.com/google/mozc.git "$work/mozc"
 if [ "$(git -C "$work/mozc" rev-parse HEAD)" != "$commit" ]; then
     echo "$work/mozc is not $version ($commit)" >&2

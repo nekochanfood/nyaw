@@ -53,7 +53,8 @@
 - **終了**: 標準入力を閉じると、mozc は学習した内容を書き出して終了する。アプリが落ちたときも標準入力が閉じるため、プロセスは残らない。
 - **ビルド**: 手元では `cargo build` が、CI では `.github/workflows/mozc.yml` が、`mozc/build.sh` でソースからビルドする。
   - 手元（`build.rs`）では、初回だけ 10〜20 分かかる。結果は `mozc/` の内容ごとに `%LOCALAPPDATA%\panther-mozc` に保持し、どのワークツリーからも使う。Visual Studio 2022 の C++ と ATL、Git for Windows が要る。Bazel と Python はスクリプトが取得する。
-  - ビルドできなければ警告を出して `cargo build` を続ける。その場合、エンジンの一覧が空になる。
+  - ビルドや配置ができなければ警告を出して `cargo build` を続ける。実行ファイルの隣に前に置いた `panther-mozc.exe` があればそれを使い、無ければエンジンの一覧が空になる。置けなかったとき（実行中で上書きできないなど）は、次の `cargo build` で置き直す。
+  - `build.build-dir`（`CARGO_BUILD_BUILD_DIR`）で中間ファイルを分けると、置き場が分からないため配置しない。`%LOCALAPPDATA%\panther-mozc\<ハッシュ>` の中身を、手で実行ファイルの隣に置く。
   - `PANTHER_SKIP_MOZC=1` を指定すると、`cargo build` ではビルドしない。CI では必ず指定する。
   - CI は結果をキャッシュし、インストーラーに含める。
   - mozc の版を上げるときは、`mozc/build.sh` の版とコミットを変える。
