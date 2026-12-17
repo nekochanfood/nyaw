@@ -524,3 +524,26 @@ fn only_one_process_uses_the_learned_words() {
     drop(lock(&dir).unwrap());
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// 学習した内容は、ほかのプロセスが使っていなければ消す。使っていれば消さない。
+#[test]
+fn forgetting_waits_for_the_other_process() {
+    let dir = std::env::temp_dir().join(format!("ime-forget-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("mozc")).unwrap();
+    std::fs::write(dir.join("mozc/user.db"), "words").unwrap();
+    std::fs::write(dir.join("other"), "words").unwrap();
+    let other = lock(&dir).unwrap();
+    assert!(forget(&dir).is_err());
+    assert!(dir.join("mozc/user.db").exists());
+    drop(other);
+    forget(&dir).unwrap();
+    let left: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [LOCK]);
+    // 無いフォルダーは、消せたことにする
+    std::fs::remove_dir_all(&dir).unwrap();
+    forget(&dir).unwrap();
+    assert!(!dir.exists());
+}

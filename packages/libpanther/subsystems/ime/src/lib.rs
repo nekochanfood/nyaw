@@ -213,10 +213,7 @@ impl Ime {
         Self::spawn_with(
             stop,
             move || backend(dir().ok_or("no configuration directory")?, &stopping),
-            move || match dir().map(std::fs::remove_dir_all) {
-                Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-                _ => Ok(()),
-            },
+            move || forget(&dir().ok_or("no configuration directory")?),
         )
     }
 
@@ -352,6 +349,26 @@ fn lock(dir: &Path) -> Result<File> {
         }
         Err(TryLockError::Error(e)) => Err(e.into()),
     }
+}
+
+/// `dir` の学習した内容を消す。ほかのプロセスがエンジンを使っていれば（[`lock`]）、消さずに `Err` を返す。使っている
+/// 途中で消すと、そのエンジンが終了するときに書き出す内容が残るためである。ロックのファイルは残す。
+fn forget(dir: &Path) -> Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    let _lock = lock(dir)?;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name() == LOCK {
+            continue;
+        }
+        match entry.file_type()?.is_dir() {
+            true => std::fs::remove_dir_all(entry.path())?,
+            false => std::fs::remove_file(entry.path())?,
+        }
+    }
+    Ok(())
 }
 
 /// [`lock`] を持ったエンジン。ドロップすると、エンジンが終了して学習した内容を書き出してから、ロックを外す。

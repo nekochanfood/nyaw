@@ -436,7 +436,7 @@ forget = "変換の学習内容を消去"
 forget_title = "変換の学習内容を消去しますか？"
 forget_body = "変換した単語や選んだ候補の記録を、nyaw から消します。元に戻せません。Linux の Mozc の学習内容は、デスクトップと共有しているため消えません。"
 forget_ok = "消去"
-forget_failed = "学習内容を消去できませんでした。もう一度お試しください。"
+forget_failed = "学習内容を消去できませんでした。ほかに nyaw を起動しているときは、閉じてからもう一度お試しください。"
 
 [settings.mirroring]
 monitor_capture = "モニターのキャプチャー方式"
