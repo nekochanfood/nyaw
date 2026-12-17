@@ -770,6 +770,7 @@ impl KeyboardView {
         let keyboard = self.keyboard.as_ref()?;
         let Looks {
             theme: _,
+            mode: _,
             kind,
             stretch,
             unit,
@@ -879,6 +880,9 @@ impl KeyboardView {
     fn looks(&self, cx: &App) -> Looks {
         Looks {
             theme: Theme::current(cx),
+            mode: (self.source == LayoutSource::Own)
+                .then(|| super::ime::mode(cx))
+                .flatten(),
             kind: self.kind,
             stretch: preferences::get(cx).enter_stretch,
             unit: self.unit,
@@ -897,6 +901,7 @@ impl KeyboardView {
         };
         let Looks {
             theme,
+            mode,
             kind,
             stretch,
             unit,
@@ -920,7 +925,17 @@ impl KeyboardView {
                 let legend = if self.is_globe(key.code) {
                     globe_legend(&theme, k)
                 } else {
-                    key_legend(keyboard, key, width, height, k, &theme, window, &mut motion)
+                    key_legend(
+                        keyboard,
+                        key,
+                        mode,
+                        width,
+                        height,
+                        k,
+                        &theme,
+                        window,
+                        &mut motion,
+                    )
                 };
                 // キーの中に置いていたときと同じ字の既定（`shaped_button` の地）で描く。
                 div()
@@ -1017,6 +1032,8 @@ fn key_rect(key: &keyboard::Keycap, unit: f32, gap: f32) -> (f32, f32, f32, f32)
 #[derive(Clone, Copy, PartialEq)]
 struct Looks {
     theme: Theme,
+    /// 全角/半角のキーに出す入力モード。
+    mode: Option<kernel::subsystems::ime::Mode>,
     kind: KeyboardType,
     stretch: f32,
     unit: f32,

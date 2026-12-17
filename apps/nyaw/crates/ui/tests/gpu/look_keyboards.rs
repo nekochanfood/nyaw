@@ -7,8 +7,8 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 use design::Mode;
 use gpui::{AppContext, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point, px};
 use kernel::subsystems::ime::{
-    Choice, Command, Dictionary, Engine, Event, Learning, OFF, ON, Reading, Segment, State, Update,
-    Word,
+    Choice, Command, Dictionary, Engine, Event, Learning, Mode as InputMode, OFF, ON, Reading,
+    Segment, State, Update, Word,
 };
 use preferences::{KeyboardForm, LanguageKeyboard};
 use settings::{Category, Page, Settings};
@@ -72,6 +72,12 @@ fn convert(window: gpui::AnyWindowHandle, state: State, cx: &mut gpui::App) {
         state,
         ..Update::default()
     };
+    // 候補のある間はひらがな、無い間は直接入力の刻印を撮る。
+    let mode = InputMode {
+        script: 'あ',
+        direct: update.state.candidates.is_empty(),
+    };
+    ui::Nyaw.ime_event(Event::Mode(Some(mode)), cx);
     ui::Nyaw.ime_event(Event::Update(update), cx);
     cx.refresh_windows();
 }

@@ -1,6 +1,9 @@
 //! キーの刻印の配置。描画から切り離した純粋な計算で、はみ出し・重なりを全配列で検証できるようにする。
 //! 置き方は ui の AGENT.md の「キートップの刻印」を参照。
-use kernel::subsystems::keyboard::{KeyIcon, Keyboard, Keycap, Latch, Legend};
+use kernel::subsystems::{
+    ime::Mode,
+    keyboard::{KeyIcon, Keyboard, Keycap, Latch, Legend},
+};
 
 /// 刻印の主字の大きさ（キー実寸 [`super::view::KEY_UNIT`] 基準の px）。
 pub const MAIN_SIZE: f32 = design::font_size::MD;
@@ -396,6 +399,56 @@ pub struct Placed {
     pub height: f32,
 }
 
+/// 全角/半角のキーの刻印。左に今のモードの字を主字として、右下にもう一方を補助の字として置く。直接入力は `A`。モードを
+/// 切り替えると 2 つの字が入れ替わり、[`super::swap`] がその間を動かす。
+pub fn input_mode(
+    mode: Mode,
+    width: f32,
+    height: f32,
+    k: f32,
+    measure: &mut Measure,
+) -> Vec<Placed> {
+    let (script, direct) = (mode.script.to_string(), "A".to_owned());
+    let (now, other) = match mode.direct {
+        true => (direct, script),
+        false => (script, direct),
+    };
+    // 変換して半角の英字を入れるモードは、直接入力と同じ字になる。2 つ並べても見分けられないので、今のモードだけを出す。
+    let other = Some(other).filter(|other| *other != now);
+    let x = if other.is_some() { 0.4 } else { 0.5 };
+    let placed = [
+        Some((Role::Main, now, MAIN_SIZE, true, (x, 0.5))),
+        other.map(|text| (Role::Shift, text, SUB_SIZE, false, (0.76, 0.66))),
+    ];
+    let placed = placed.into_iter().flatten();
+    placed
+        .map(|(role, text, size, bold, (x, y))| {
+            let size = size * k;
+            let w = measure(&text, size, bold);
+            let (left, top) = (width * x - w / 2., height * y - size / 2.);
+            Placed {
+                mark: Mark::Text {
+                    glyph: Glyph {
+                        role,
+                        text,
+                        size,
+                        bold,
+                        left,
+                        top,
+                        width: w,
+                        caret: false,
+                    },
+                    on: false,
+                },
+                left,
+                top,
+                width: w,
+                height: size,
+            }
+        })
+        .collect()
+}
+
 #[cfg(test)]
 impl Placed {
     pub fn right(&self) -> f32 {
@@ -568,6 +621,36 @@ mod tests {
             main: main.into(),
             ..Legend::default()
         }
+    }
+
+    /// 入力モードの 2 つの字は、どのモードでもキーに収まって重ならず、今のモードだけが太字で、切り替えると場所が入れ替わる。
+    #[test]
+    fn the_input_mode_swaps_its_two_letters() {
+        let marks = |script, direct| {
+            input_mode(Mode { script, direct }, 60., 60., 1., &mut |_, size, _| {
+                size
+            })
+        };
+        let text = |placed: &Placed| match &placed.mark {
+            Mark::Text { glyph, .. } => (glyph.text.clone(), glyph.bold),
+            mark => panic!("{mark:?}"),
+        };
+        for script in ['あ', 'ア', 'ｱ', 'Ａ'] {
+            let (kana, direct) = (marks(script, false), marks(script, true));
+            let name = script.to_string();
+            assert_eq!(
+                kana.iter().map(text).collect::<Vec<_>>(),
+                [(name.clone(), true), ("A".into(), false)]
+            );
+            assert_eq!(
+                direct.iter().map(text).collect::<Vec<_>>(),
+                [("A".into(), true), (name, false)]
+            );
+            assert!(kana[0].left >= 0. && kana[0].right() <= kana[1].left);
+            assert!(kana[1].right() <= 60. && kana[1].top + kana[1].height <= 60.);
+        }
+        // 半角の英字を変換するモードは、直接入力と字が同じなので 1 つだけ出す。
+        assert_eq!(marks('A', false).len(), 1);
     }
 
     #[test]

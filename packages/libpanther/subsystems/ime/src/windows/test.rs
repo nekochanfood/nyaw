@@ -84,6 +84,38 @@ fn every_engine_converts_and_the_input_moves_between_them() {
 }
 
 /// `engine` で `typed` を打った後の状態。
+/// 半角/全角やカタカナのキーで替えた入力モードが分かる。入力を始めなおすとひらがなに戻り、モードの無いエンジンでは無い。
+#[test]
+#[ignore = "needs panther-mozc.exe and panther-ime.exe"]
+fn the_input_mode_follows_the_keys() {
+    let dir = Dir::new("mode");
+    let mozc = program(mozc::PROGRAM);
+    let mut e = Engines::at(mozc.parent().unwrap(), &dir.0, Arc::default());
+    let mode = |script, direct| Some(Mode { script, direct });
+    e.begin("mozc").unwrap();
+    assert_eq!(e.mode(), mode('あ', false));
+    for (keysym, after) in [
+        (0xff2a, mode('あ', true)),
+        (0xff2a, mode('あ', false)),
+        (0xff26, mode('ア', false)),
+        (0xff2a, mode('ア', true)),
+        (0xff2a, mode('ア', false)),
+        (0xff25, mode('あ', false)),
+        (0xff30, mode('A', false)),
+    ] {
+        let key = Key {
+            keysym,
+            ..Key::default()
+        };
+        assert!(e.key(key).unwrap().used);
+        assert_eq!(e.mode(), after, "{keysym:x}");
+    }
+    e.begin("hangul").unwrap();
+    assert_eq!(e.mode(), None);
+    e.begin("mozc").unwrap();
+    assert_eq!(e.mode(), mode('あ', false));
+}
+
 fn typed(e: &mut Engines, engine: &str, typed: &str) -> crate::State {
     e.begin(engine).unwrap();
     let mut state = Default::default();

@@ -7,7 +7,7 @@ use std::{
 };
 
 use super::{Preference, Program, switch};
-use crate::{Backend, Engine, Key, ON, Outcome, Result, Segment, State, Store, Word, keysym};
+use crate::{Backend, Engine, Key, Mode, ON, Outcome, Result, Segment, State, Store, Word, keysym};
 
 /// 実行ファイルの名前。アプリの実行ファイルの隣に置く（手元では `build.rs`、リリースでは CI がビルドする）。
 pub(super) const PROGRAM: &str = "panther-mozc.exe";
@@ -128,6 +128,7 @@ pub(super) struct Mozc {
     state: State,
     /// [`State::candidates`] の、mozc での番号。
     ids: Vec<u64>,
+    mode: Option<Mode>,
 }
 
 impl Mozc {
@@ -157,6 +158,7 @@ impl Mozc {
             session: None,
             state: State::default(),
             ids: Vec::new(),
+            mode: None,
         };
         // 候補に番号を付けて見せないので、数字のキーで候補を選ぶ機能は切る（`Config.selection_shortcut`）。
         let mut config = Vec::new();
@@ -199,6 +201,7 @@ impl Mozc {
         let (outcome, ids) = outcome(&output)?;
         self.state = outcome.state.clone();
         self.ids = ids;
+        self.mode = mode(&output)?.or(self.mode);
         Ok(outcome)
     }
 
@@ -262,6 +265,10 @@ impl Backend for Mozc {
         let mut body = Vec::new();
         put_bytes(&mut body, 4, &command);
         self.convert(input::SEND_COMMAND, &body)
+    }
+
+    fn mode(&self) -> Option<Mode> {
+        self.mode
     }
 
     /// mozc は候補を一度にすべて返すので、続きは無い。
@@ -341,6 +348,38 @@ fn special(keysym: u32) -> Option<u64> {
         0xff26 => 67,                                       // カタカナ
         _ => return None,
     })
+}
+
+/// `Output.status` から、入力モードを読む。
+fn mode(output: &[u8]) -> Result<Option<Mode>> {
+    let mut found = None;
+    for field in Fields(output) {
+        let (13, Value::Bytes(status)) = field? else {
+            continue;
+        };
+        let (mut active, mut mode) = (0, 0);
+        for field in Fields(status) {
+            match field? {
+                (1, Value::Number(value)) => active = value,
+                (2, Value::Number(value)) => mode = value,
+                _ => {}
+            }
+        }
+        // mozc の `CompositionMode`。直接入力の間も、戻ったときの種類が入っている。
+        let script = match mode {
+            1 => 'あ',
+            2 => 'ア',
+            3 => 'A',
+            4 => 'Ａ',
+            5 => 'ｱ',
+            _ => continue,
+        };
+        found = Some(Mode {
+            script,
+            direct: active == 0,
+        });
+    }
+    Ok(found)
 }
 
 /// `Output` から、変換の結果と、候補の番号を読む。

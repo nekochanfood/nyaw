@@ -137,6 +137,15 @@ impl State {
     }
 }
 
+/// 日本語の変換エンジンの入力モード。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mode {
+    /// 変換するときに入る文字の種類を表す字（`あ`、`ア`、`ｱ`、`A`、`Ａ`）。直接入力の間は、戻ったときの種類。
+    pub script: char,
+    /// 打った字を変換せずにそのまま入れる（半角/全角キーで切り替える）。
+    pub direct: bool,
+}
+
 /// 依頼を 1 つ処理した結果。変換中は、依頼が無くてもエンジンが後から変えた結果（打った後に進む変換など）が届く。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Update {
@@ -159,6 +168,9 @@ pub enum Event {
     /// 使えるエンジン。エンジンを起動できなければ空になる。
     Engines(Vec<Engine>),
     Update(Update),
+    /// 始めている入力のモードが変わった。モードの無いエンジンに替えたか、エンジンが止まれば `None`。入力を始めなおしても、
+    /// 前と同じなら届かない。
+    Mode(Option<Mode>),
     /// [`Command::Forget`] を処理した。`failed` なら、学習の内容を消せなかった。消せたときも届くので、前の失敗の表示を消せる。
     Forgot {
         failed: bool,
@@ -216,6 +228,10 @@ trait Backend {
     }
     /// 変換中の文字列を捨てる。
     fn end(&mut self) -> Result<()>;
+    /// 始めている入力のモード。モードの無いエンジンでは `None`。
+    fn mode(&self) -> Option<Mode> {
+        None
+    }
     /// `engine` の設定。
     fn settings(&mut self, engine: &str) -> Result<Settings> {
         Ok(Settings {
@@ -636,6 +652,9 @@ impl Backend for Locked {
     fn end(&mut self) -> Result<()> {
         self.backend.end()
     }
+    fn mode(&self) -> Option<Mode> {
+        self.backend.mode()
+    }
     fn settings(&mut self, engine: &str) -> Result<Settings> {
         self.backend.settings(engine)
     }
@@ -673,6 +692,8 @@ fn run(
     // 始めている入力と、最後に返した状態。
     let mut session: Option<u64> = None;
     let mut shown = State::default();
+    // 最後に知らせた入力モード。
+    let mut mode: Option<Mode> = None;
     // 使っていたエンジンが落ちた。次の `Begin` まで起動し直さない。
     let mut failed = false;
     // 落ちたエンジンが持っていたロック（[`stop_engine`]）。エンジンを起動し直すか、学習を消すまで持つ。
@@ -930,6 +951,11 @@ fn run(
         };
         shown = outcome.state.clone();
         if let Some(session) = session {
+            // 結果より先に知らせ、結果を受け取った時点で、その打鍵の後のモードが分かるようにする。
+            let now = backend.as_ref().and_then(|b| b.mode());
+            if std::mem::replace(&mut mode, now) != now {
+                let _ = events.send(Event::Mode(now));
+            }
             let _ = events.send(Event::Update(Update {
                 session,
                 commit: outcome.commit,

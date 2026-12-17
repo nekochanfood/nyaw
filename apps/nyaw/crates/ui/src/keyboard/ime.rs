@@ -8,7 +8,7 @@ use gpui::{
 use kernel::{
     PanelId, Request,
     subsystems::{
-        ime::{Command, Edit, Engine, Event, Key, Settings, State, Update, keysym},
+        ime::{Command, Edit, Engine, Event, Key, Mode, Settings, State, Update, keysym},
         keyboard::Stroke,
     },
 };
@@ -44,6 +44,8 @@ struct Composer {
     /// エンジンに渡して、まだ結果の届いていない打鍵と候補の選択。
     pending: Pending,
     state: State,
+    /// 入力モード。使っているエンジンにモードが無ければ `None`。
+    mode: Option<Mode>,
     /// 終えた入力のうち、まだ結果の届いていない依頼があるもの。
     leaving: Vec<Leaving>,
     forget_failed: bool,
@@ -201,6 +203,12 @@ pub fn candidates(cx: &App) -> Vec<String> {
 /// 変換の状態（候補欄と、変換を確かめる試験が読む）。
 pub fn state(cx: &App) -> Option<&State> {
     cx.try_global::<Composer>().map(|c| &c.state)
+}
+
+/// 今の入力のモード（全角/半角のキーの刻印に出す）。変換しないキーボードと、モードの無いエンジンでは `None`。
+pub(super) fn mode(cx: &App) -> Option<Mode> {
+    let composer = cx.try_global::<Composer>()?;
+    composer.engine.as_ref().and(composer.mode)
 }
 
 /// 入力欄 `field` を選んだ。変換中の欄を選びなおしたときは、変換を続ける（結果を待っている打鍵があるときも）。
@@ -416,6 +424,11 @@ pub(crate) fn event(event: Event, cx: &mut App) {
                 *answer = Some(settings.clone());
             }
             composer.settings.insert(settings.engine.clone(), settings);
+            cx.refresh_windows();
+            return;
+        }
+        Event::Mode(mode) => {
+            cx.default_global::<Composer>().mode = mode;
             cx.refresh_windows();
             return;
         }
