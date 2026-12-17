@@ -4,6 +4,7 @@
 // 依頼（語は空白で区切る）:
 //   begin <エンジン> [<項目>=<0 か 1>...]
 //                          変換中の文字列を捨て、エンジン（`rime:<入力方式>` か `hangul:<配列>`）に切り替える。項目は Rime の `switches`
+//                          切り替えられたら結果は used 1（rime.dll を読み込めない、入力方式が無いなどで始められなければ空）
 //   key <keysym> <修飾>    打鍵。修飾は Shift 1、Ctrl 2、Alt 4、Super 8 の和
 //   select <位置>          候補を選ぶ
 //   more                   続きの候補を読み足す
@@ -376,7 +377,7 @@ class Engines {
         options.push_back(
             {word.substr(0, equals), word.substr(equals + 1) == "1"});
       }
-      Begin(id, options);
+      outcome->used = Begin(id, options);
       return true;
     }
     int value = 0;
@@ -408,7 +409,8 @@ class Engines {
   }
 
  private:
-  void Begin(const std::string& id, const std::vector<Option>& options) {
+  // 始められたら true。
+  bool Begin(const std::string& id, const std::vector<Option>& options) {
     End();
     const size_t colon = id.find(':');
     const std::string kind = id.substr(0, colon);
@@ -430,6 +432,7 @@ class Engines {
         (*engine)->Begin(name, options)) {
       current_ = engine->get();
     }
+    return current_ != nullptr;
   }
 
   void End() {

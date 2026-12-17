@@ -185,8 +185,12 @@ impl Backend for Panther {
     }
 
     fn begin(&mut self, engine: &str) -> Result<()> {
-        let engine = self::engine(engine).ok_or("an unknown engine")?;
-        self.call(&begin(engine, &self.store)).map(drop)
+        let found = self::engine(engine).ok_or("an unknown engine")?;
+        // 始められなかった（rime.dll を読み込めない、入力方式が無いなど）ときは、打鍵をそのまま入れずに知らせる
+        match self.call(&begin(found, &self.store))?.used {
+            true => Ok(()),
+            false => Err(format!("cannot begin {engine}").into()),
+        }
     }
 
     fn key(&mut self, key: Key) -> Result<Outcome> {
