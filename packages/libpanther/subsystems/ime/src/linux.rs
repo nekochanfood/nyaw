@@ -6,7 +6,10 @@ use std::{
     collections::HashMap,
     fs::File,
     io::{BufRead, BufReader},
-    os::{fd::AsRawFd, unix::process::CommandExt},
+    os::{
+        fd::{AsRawFd, RawFd},
+        unix::process::CommandExt,
+    },
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -208,16 +211,71 @@ impl Process {
     }
 }
 
-/// `command` で起動する子にも `file` を開いたまま渡す（exec で閉じない）。子が終了するまで、ファイルのロックは外れない。
+/// `command` で起動する子が終了するまで、`file` を開いたまま持つ番のプロセスを、子の子として残す。子が終了するまで、
+/// ファイルのロックは外れない。
+///
+/// 子自身には渡さない。渡すと、子の起動したプロセスにも引き継がれ（fcitx5 は、デスクトップと共有する mozc_server を
+/// 起動することがある）、子が終了してもロックが外れない。番のプロセスは、ほかのファイルをすべて閉じ、子が終了すると
+/// （`PR_SET_PDEATHSIG`）終了する。
 fn share(command: &mut Command, file: &File) {
     let fd = file.as_raw_fd();
-    // SAFETY: fork した子で exec の前に、非同期シグナル安全な fcntl だけを呼ぶ。
+    // SAFETY: fork した子で exec の前に、非同期シグナル安全な関数（getpid、fork）だけを呼ぶ。`keep` も同じ。
     unsafe {
-        command.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
-            -1 => Err(std::io::Error::last_os_error()),
-            _ => Ok(()),
+        command.pre_exec(move || {
+            let parent = libc::getpid();
+            match libc::fork() {
+                -1 => Err(std::io::Error::last_os_error()),
+                0 => keep(fd, parent),
+                _ => Ok(()),
+            }
         })
     };
+}
+
+/// 番のプロセス: `fd` のほかのファイルを閉じ、親（`parent`）が終了するまで待って終了する。
+///
+/// # Safety
+///
+/// [`share`] が fork した番のプロセスで呼ぶ。非同期シグナル安全な関数とシステムコールだけを呼ぶ。
+unsafe fn keep(fd: RawFd, parent: libc::pid_t) -> ! {
+    unsafe {
+        // 開いたままにすると、ほかのファイルも親の代わりに持ち続ける（exec の失敗を伝える管を閉じず、起動が終わらないなど）。
+        close_except(fd);
+        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 || libc::getppid() != parent {
+            libc::_exit(0);
+        }
+        loop {
+            libc::pause();
+        }
+    }
+}
+
+/// `fd` のほかのファイルをすべて閉じる。`close_range`（Linux 5.9 以降）が無ければ、開ける数の上限まで 1 つずつ閉じる。
+///
+/// # Safety
+///
+/// ほかのスレッドの無い、fork した子で呼ぶ。
+unsafe fn close_except(fd: RawFd) {
+    let fd = fd as libc::c_uint;
+    // SAFETY: 引数は数だけで、メモリを渡さない。
+    let range = |first: libc::c_uint, last: libc::c_uint| unsafe {
+        first > last || libc::syscall(libc::SYS_close_range, first, last, 0 as libc::c_uint) == 0
+    };
+    if (fd == 0 || range(0, fd - 1))
+        && (fd == libc::c_uint::MAX || range(fd + 1, libc::c_uint::MAX))
+    {
+        return;
+    }
+    // SAFETY: `rlimit` は、すべて 0 でも正しい値で、`getrlimit` が書き込む。
+    let mut limit: libc::rlimit = unsafe { std::mem::zeroed() };
+    let max = match unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } {
+        0 => limit.rlim_cur.min(1 << 20) as libc::c_uint,
+        _ => 1024,
+    };
+    for other in (0..max).filter(|&other| other != fd) {
+        // SAFETY: 閉じるだけで、閉じたファイルは使わない。
+        unsafe { libc::close(other as libc::c_int) };
+    }
 }
 
 fn lock(child: &Mutex<Child>) -> MutexGuard<'_, Child> {
@@ -522,8 +580,9 @@ impl Fcitx {
     /// 設定と辞書を `dir` に置く fcitx5 を起動する。`stop` が立つと、起動や応答を待っている途中でも fcitx5 を終了させ、
     /// 待っている呼び出しを `Err` で戻す。
     ///
-    /// `lock` は fcitx5 にも持たせる（[`crate::lock`] のロックは、開いたファイルを閉じるまで外れない）。このアプリが落ちると
-    /// fcitx5 は終了を頼まれて学習を書き出すので、書き出し終えて終了するまで、次に起動したアプリにロックを取らせない。
+    /// `lock` は、fcitx5 が終了するまで番のプロセスにも持たせる（[`share`]。[`crate::lock`] のロックは、開いたファイルを
+    /// 閉じるまで外れない）。このアプリが落ちると fcitx5 は終了を頼まれて学習を書き出すので、書き出し終えて終了するまで、
+    /// 次に起動したアプリにロックを取らせない。
     pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>, lock: Option<&File>) -> Result<Self> {
         let config = dir.join("fcitx5/config");
         os::write_file(&config.join("config"), CONFIG)?;

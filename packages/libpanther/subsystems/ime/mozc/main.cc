@@ -1,7 +1,7 @@
 // mozc の変換エンジン（SessionHandler）を、標準入出力で操作するための実行ファイル。
 //
 // 1 往復は「mozc.commands.Input を受け取り、mozc.commands.Output を返す」で、どちらも先頭に 4 バイトの長さ
-// （リトルエンディアン）を付ける。標準入力が閉じたら学習を保存して終わる。
+// （リトルエンディアン）を付ける。標準入力が閉じたら（話せなくなったときも）学習を保存して終わる。
 // 使い方: <実行ファイル> <学習と設定の保存先>
 //
 // OS に導入された Mozc とは、サーバーも保存先も共有しない（mozc_server の IPC を使わず、保存先を必ず受け取る）。
@@ -119,25 +119,30 @@ int main(int argc, char** argv) {
 
   uint32_t size = 0;
   std::string request;
+  // 話せなくなっても（アプリが落ちて答えを書けないときを含む）、それまでに学習した内容は保存してから終わる。
+  int status = 0;
   while (Read(&size, sizeof(size))) {
     if (size > kMaxRequest) {
       std::fprintf(stderr, "request is too large\n");
-      return 1;
+      status = 1;
+      break;
     }
     request.resize(size);
     mozc::commands::Command command;
     if (!Read(request.data(), size) ||
         !command.mutable_input()->ParseFromString(request)) {
       std::fprintf(stderr, "broken request\n");
-      return 1;
+      status = 1;
+      break;
     }
     handler.EvalCommand(&command);
     if (!Write(command.output().SerializeAsString())) {
-      return 1;
+      status = 1;
+      break;
     }
   }
   mozc::commands::Command sync;
   sync.mutable_input()->set_type(mozc::commands::Input::SYNC_DATA);
   handler.EvalCommand(&sync);
-  return 0;
+  return status;
 }

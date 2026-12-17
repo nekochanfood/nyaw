@@ -778,6 +778,91 @@ fn unreadable_settings_are_reported() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// アプリが落ちた後も学習を書き出しているエンジン（Windows の mozc は、保存先に自分でロックを取る）がいれば、消さない。
+/// 書き出し終えたら、エンジンのロックのファイルを残して消す。
+#[test]
+fn forgetting_waits_for_the_engine_that_is_saving() {
+    let dir = fresh_dir("saving");
+    let learned = platform::learned(&dir, None).unwrap();
+    let saved = &learned[0];
+    std::fs::create_dir_all(saved.join("sub")).unwrap();
+    std::fs::write(saved.join("user.db"), "words").unwrap();
+    std::fs::write(saved.join("sub/more.db"), "words").unwrap();
+    let saving = lock_file(&saved.join(ENGINE_LOCK)).unwrap();
+    assert!(change_alone(&dir, None, &Edit::Forget, None).is_err());
+    assert!(saved.join("user.db").exists());
+    drop(saving);
+    change_alone(&dir, None, &Edit::Forget, None).unwrap();
+    let left: Vec<_> = std::fs::read_dir(saved)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [ENGINE_LOCK]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 入力を終えるときにエンジンが止まっても、そのロックは外さずに持ち、続けて消すときに引き継ぐ。外すと、その間に
+/// ほかのプロセスが同じ学習を使って書き出し、その内容まで消すことがある。
+#[test]
+fn a_stopped_engine_keeps_its_lock_until_forgetting() {
+    /// 後から変えた結果を受け取ろうとすると止まるエンジン。
+    struct Breaks;
+    impl Backend for Breaks {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            Ok(Vec::new())
+        }
+        fn begin(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn key(&mut self, _: Key) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn select(&mut self, _: usize) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn poll(&mut self) -> Result<Option<Outcome>> {
+            Err("crashed".into())
+        }
+        fn end(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    let dir = fresh_dir("stopped");
+    let (log, logged) = mpsc::channel();
+    let (started, forgotten) = (dir.clone(), dir.clone());
+    let ime = Ime::spawn(
+        move || {
+            Ok(Box::new(Locked {
+                backend: Box::new(Breaks),
+                _lock: lock(&started)?,
+            }))
+        },
+        move |engine, edit, held| {
+            log.send(held.is_some())?;
+            change_alone(&forgotten, engine, edit, held)
+        },
+    );
+    ime.send(begin(1));
+    updates(&ime, 1);
+    ime.send(Command::End { serial: 0 });
+    assert!(updates(&ime, 1)[0].ended);
+    // エンジンは止まったが、ロックは持ったまま
+    assert!(lock(&dir).is_err());
+    ime.send(Command::Forget);
+    let forgot = (0..2)
+        .map(|_| ime.events.recv_timeout(Duration::from_secs(5)).unwrap())
+        .find(|e| matches!(e, Event::Forgot { .. }));
+    assert_eq!(forgot, Some(Event::Forgot { failed: false }));
+    assert_eq!(logged.try_iter().collect::<Vec<_>>(), [true]);
+    drop(ime);
+    drop(lock(&dir).unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 消すときは、終了したエンジンのロックを外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスがエンジンを使い、
 /// 消すように頼んだ後に覚えた内容まで消すことがある。
 #[test]

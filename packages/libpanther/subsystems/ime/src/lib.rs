@@ -275,12 +275,28 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
             {
                 return Err(format!("{engine:?} has no learning of its own").into());
             }
-            for learned in platform::learned(dir, engine)? {
-                let removed = match learned.is_dir() {
-                    true => std::fs::remove_dir_all(learned),
-                    false => std::fs::remove_file(learned),
-                };
-                match removed {
+            let learned = platform::learned(dir, engine)?;
+            // エンジンが自分でもロックを取る保存先（Windows の mozc）は、アプリが落ちた後もエンジンが学習を書き出して
+            // いることがある。書き出し終えるまで、どれも消さない。ロックのファイルは残す（開いたまま消すと、フォルダーを
+            // 消せない）。
+            let mut saving = Vec::new();
+            for path in &learned {
+                let engine_lock = path.join(ENGINE_LOCK);
+                if path.is_dir() && engine_lock.try_exists()? {
+                    saving.push((path, lock_file(&engine_lock)?));
+                }
+            }
+            for learned in &learned {
+                if saving.iter().any(|(path, _)| *path == learned) {
+                    for inner in std::fs::read_dir(learned)? {
+                        let inner = inner?.path();
+                        if inner.file_name() != Some(ENGINE_LOCK.as_ref()) {
+                            remove(&inner)?;
+                        }
+                    }
+                    continue;
+                }
+                match remove(learned) {
                     Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
                     _ => {}
                 }
@@ -506,14 +522,22 @@ const LOCK: &str = "lock";
 /// 同じ利用者がアプリを 2 つ起動すると、エンジンも 2 つ起動し、後から終了した方が、先に終了した方の書き出した内容を
 /// 上書きする。そのため、後から起動した方は `Err` を返し、エンジンを起動しない（変換せずに入力する）。ロックは OS が
 /// 管理するので、アプリが落ちたときも残らない。アプリが落ちた後もエンジンは学習を書き出すので、エンジンが終わるまでは
-/// エンジンもロックを持つ（Linux では fcitx5 がこのファイルを引き継ぎ、Windows では mozc が保存先に自分のロックを取る）。
+/// エンジンもロックを持つ（Linux では fcitx5 の子の番のプロセスがこのファイルを持ち、Windows では mozc が保存先に自分のロックを取る）。
 fn lock(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
+    lock_file(&dir.join(LOCK))
+}
+
+/// エンジンが保存先に自分で取るロックの、ファイルの名前（Windows の mozc。`mozc/main.cc`）。
+const ENGINE_LOCK: &str = "engine.lock";
+
+/// ロックのファイル `path` を開き（無ければ作り）、待たずにロックする。ほかが持っていれば `Err`。
+fn lock_file(path: &Path) -> Result<File> {
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join(LOCK))?;
+        .open(path)?;
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => {
@@ -539,6 +563,13 @@ fn change_alone(dir: &Path, engine: Option<&str>, edit: &Edit, held: Option<File
         None => lock(dir)?,
     };
     change(dir, engine, edit)
+}
+
+fn remove(path: &Path) -> std::io::Result<()> {
+    match path.is_dir() {
+        true => std::fs::remove_dir_all(path),
+        false => std::fs::remove_file(path),
+    }
 }
 
 /// [`lock`] を持ったエンジン。ドロップすると、エンジンが終了して学習した内容を書き出してから、ロックを外す。
@@ -590,11 +621,11 @@ impl Backend for Locked {
 }
 
 /// `Err` を返したエンジンを捨てる。ほかのエンジンを使い続けられる実装（[`Backend::recovers`]）は残す。捨てたら `true`。
-fn discard(backend: &mut Option<Box<dyn Backend>>) -> bool {
+fn discard(backend: &mut Option<Box<dyn Backend>>, kept: &mut Option<File>) -> bool {
     if backend.as_mut().is_some_and(|b| b.recovers()) {
         return false;
     }
-    *backend = None;
+    stop_engine(backend, kept);
     true
 }
 
@@ -612,6 +643,8 @@ fn run(
     let mut shown = State::default();
     // 使っていたエンジンが落ちた。次の `Begin` まで起動し直さない。
     let mut failed = false;
+    // 落ちたエンジンが持っていたロック（[`stop_engine`]）。エンジンを起動し直すか、学習を消すまで持つ。
+    let mut kept: Option<File> = None;
     loop {
         // 変換中だけ、依頼を待つ間にも、エンジンが後から変えた結果を受け取る。
         let received = match session.is_some() && shown != State::default() {
@@ -639,7 +672,7 @@ fn run(
             && backend.as_mut().is_some_and(|b| !b.alive())
         {
             logger::info!("the input method engine has exited");
-            backend = None;
+            stop_engine(&mut backend, &mut kept);
         }
         let mut start = || {
             start()
@@ -648,6 +681,8 @@ fn run(
         };
         if backend.is_none() && starts {
             failed = false;
+            // 起動するエンジンが、自分でロックを取り直す。
+            drop(kept.take());
             backend = start();
         }
         let typed = matches!(command, Some(Command::Key(_)));
@@ -700,7 +735,7 @@ fn run(
                     Some(Ok(polled)) => polled,
                     Some(Err(e)) => {
                         logger::warn!("the input method engine stopped", error = e);
-                        failed |= discard(backend);
+                        failed |= discard(backend, &mut kept);
                         None
                     }
                     None => None,
@@ -715,7 +750,7 @@ fn run(
                 }
                 if let Some(Err(e)) = backend.as_mut().map(|b| b.end()) {
                     logger::warn!("the input method engine stopped", error = e);
-                    failed |= discard(backend);
+                    failed |= discard(backend, &mut kept);
                 }
                 shown = State::default();
                 let _ = events.send(Event::Update(Update {
@@ -728,7 +763,7 @@ fn run(
             }
             (backend, Some(Command::Forget)) => {
                 // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。ロックは外さずに引き継ぐ。
-                let held = backend.take().and_then(Backend::release);
+                let held = backend.take().and_then(Backend::release).or(kept.take());
                 let forgot = change(None, &Edit::Forget, held)
                     .inspect_err(|e| logger::warn!("cannot delete the learned words", error = e));
                 let _ = events.send(Event::Forgot {
@@ -762,15 +797,17 @@ fn run(
                     _ => {
                         // エンジンは終了するときに学習した内容を書き出すので、終了してから変える。ロックは
                         // 外さずに引き継ぐ。
-                        let held = backend.take().and_then(Backend::release);
+                        let held = backend.take().and_then(Backend::release).or(kept.take());
                         change(Some(&engine), &edit, held)
                     }
                 }
                 .inspect_err(|e| logger::warn!("cannot change the engine settings", error = e));
                 if stopped {
-                    discard(backend);
+                    discard(backend, &mut kept);
                 }
                 if backend.is_none() {
+                    // 起動するエンジンが、自分でロックを取り直す。
+                    drop(kept.take());
                     *backend = start();
                 }
                 // 変更の成否と、その後にエンジンを起動し直せたか（`unavailable`）は分けて返す。保存や消去は、
@@ -810,7 +847,7 @@ fn run(
             Some(Ok(outcome)) => outcome,
             Some(Err(e)) => {
                 logger::warn!("the input method engine stopped", error = e);
-                failed |= discard(&mut backend);
+                failed |= discard(&mut backend, &mut kept);
                 // 打鍵の結果を受け取った後に止まったなら、その結果は使う。
                 if let Some(partial) = e.downcast_ref::<Interrupted>() {
                     let preedit = partial.preedit.clone().unwrap_or_else(|| shown.text());
@@ -843,6 +880,15 @@ fn run(
         if ends {
             session = None;
         }
+    }
+}
+
+/// 止まったエンジンを終了させ、持っていたロックは `kept` に残す（[`Backend::release`]）。外すと、次にエンジンを起動し直す
+/// か学習を消すまでの間に、ほかのプロセスが同じ学習を使って書き出すことがあり、その後で消すと、そのプロセスが覚えた
+/// 内容まで消すためである。
+fn stop_engine(backend: &mut Option<Box<dyn Backend>>, kept: &mut Option<File>) {
+    if let Some(engine) = backend.take() {
+        *kept = engine.release();
     }
 }
 
