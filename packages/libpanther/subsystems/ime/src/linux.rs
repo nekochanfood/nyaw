@@ -3,8 +3,9 @@
 //! fcitx5 を起動し、設定と辞書も専用の場所に置く。
 
 use std::{
+    fs::File,
     io::{BufRead, BufReader},
-    os::unix::process::CommandExt,
+    os::{fd::AsRawFd, unix::process::CommandExt},
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
@@ -175,6 +176,18 @@ impl Process {
     }
 }
 
+/// `command` で起動する子にも `file` を開いたまま渡す（exec で閉じない）。子が終了するまで、ファイルのロックは外れない。
+fn share(command: &mut Command, file: &File) {
+    let fd = file.as_raw_fd();
+    // SAFETY: fork した子で exec の前に、非同期シグナル安全な fcntl だけを呼ぶ。
+    unsafe {
+        command.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        })
+    };
+}
+
 fn lock(child: &Mutex<Child>) -> MutexGuard<'_, Child> {
     child.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -311,7 +324,10 @@ pub(crate) struct Fcitx {
 impl Fcitx {
     /// 設定と辞書を `dir` に置く fcitx5 を起動する。`stop` が立つと、起動や応答を待っている途中でも fcitx5 を終了させ、
     /// 待っている呼び出しを `Err` で戻す。
-    pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
+    ///
+    /// `lock` は fcitx5 にも持たせる（[`crate::lock`] のロックは、開いたファイルを閉じるまで外れない）。このアプリが落ちると
+    /// fcitx5 は終了を頼まれて学習を書き出すので、書き出し終えて終了するまで、次に起動したアプリにロックを取らせない。
+    pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>, lock: Option<&File>) -> Result<Self> {
         let config = dir.join("fcitx5/config");
         os::write_file(&config.join("config"), CONFIG)?;
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
@@ -362,19 +378,20 @@ impl Fcitx {
             }
         };
         let address = address.trim();
-        let fcitx = Process::spawn(
-            Command::new("fcitx5")
-                .args(["-D", "--keep", "--disable", DISABLED])
-                .env("DBUS_SESSION_BUS_ADDRESS", address)
-                .env("FCITX_CONFIG_HOME", &config)
-                .env("FCITX_DATA_HOME", dir.join("fcitx5/data"))
-                .env_remove("DISPLAY")
-                .env_remove("WAYLAND_DISPLAY")
-                .stdout(Stdio::null()),
-            Some(start.clone()),
-            STOP_TIMEOUT,
-        )
-        .map_err(|e| format!("fcitx5: {e}"))?;
+        let mut command = Command::new("fcitx5");
+        command
+            .args(["-D", "--keep", "--disable", DISABLED])
+            .env("DBUS_SESSION_BUS_ADDRESS", address)
+            .env("FCITX_CONFIG_HOME", &config)
+            .env("FCITX_DATA_HOME", dir.join("fcitx5/data"))
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .stdout(Stdio::null());
+        if let Some(lock) = lock {
+            share(&mut command, lock);
+        }
+        let fcitx = Process::spawn(&mut command, Some(start.clone()), STOP_TIMEOUT)
+            .map_err(|e| format!("fcitx5: {e}"))?;
         let watching = watch(&daemon, &fcitx, stop.clone(), start.clone())?;
         // `watch` が子を終了させて呼び出しが戻ったときは、呼び出しのエラーではなく、その理由を返す。
         type Error = Box<dyn std::error::Error + Send + Sync>;

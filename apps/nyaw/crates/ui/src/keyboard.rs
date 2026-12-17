@@ -350,6 +350,7 @@ pub fn panel_closed(panel: PanelId, cx: &mut App) {
     if !cx.has_global::<InputRouting>() {
         return;
     }
+    ime::closing(panel, cx);
     let routing = cx.global_mut::<InputRouting>();
     routing.receivers.remove(&panel);
     if let Some(session) = routing.active.filter(|s| s.panel == Some(panel)) {

@@ -276,9 +276,24 @@ fn wait(
 #[ignore = "needs the mozc engine (fcitx5-mozc on Linux)"]
 fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
     use kernel::subsystems::ime::Ime;
+    /// 学習の保存先。試験の終わりに消すよう、`kit` より先に宣言する（後にドロップされ、エンジンが終了してから消える）。
+    struct Learned(std::path::PathBuf);
+    impl Drop for Learned {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
     keyboard::shared().as_ref().unwrap();
+    // 学習した内容を消すので、利用者の保存先ではなく、この試験だけが使う新しいフォルダーに置く。
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("ime-scenario-{}-{nanos}", std::process::id());
+    let learned = Learned(std::env::temp_dir().join(name));
+    std::fs::create_dir(&learned.0).unwrap();
     let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
-    kit.kernel.set_ime(Ime::start());
+    kit.kernel.set_ime(Ime::start_in(learned.0.clone()));
     kit.app(|cx| {
         let mozc = LanguageKeyboard {
             engine: Some("mozc".into()),

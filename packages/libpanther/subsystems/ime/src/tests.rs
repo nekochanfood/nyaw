@@ -105,7 +105,7 @@ fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
             started.send(()).unwrap();
             Ok(Box::new(Fake(String::new())))
         },
-        || Ok(()),
+        |_| Ok(()),
     );
     let begin = |session| Command::Begin {
         session,
@@ -168,7 +168,7 @@ fn late_changes_arrive_without_a_command() {
             self.0.end()
         }
     }
-    let ime = Ime::spawn(|| Ok(Box::new(Live(Fake(String::new())))), || Ok(()));
+    let ime = Ime::spawn(|| Ok(Box::new(Live(Fake(String::new())))), |_| Ok(()));
     ime.send(Command::Begin {
         session: 1,
         engine: "fake".into(),
@@ -178,12 +178,27 @@ fn late_changes_arrive_without_a_command() {
     assert_eq!((u[1].state.text().as_str(), u[1].serial), ("a", Some(7)));
     let late = (u[2].state.text(), u[2].serial, u[2].unused);
     assert_eq!(late, ("A".into(), None, None));
+
+    // 入力を終えるときは、後から変えた結果を届けてから、終えたことを知らせる。
+    let ime = Ime::spawn(|| Ok(Box::new(Live(Fake(String::new())))), |_| Ok(()));
+    ime.send(Command::Begin {
+        session: 2,
+        engine: "fake".into(),
+    });
+    ime.send(key(0x61, 7));
+    ime.send(Command::End { serial: 8 });
+    let u = updates(&ime, 4);
+    assert_eq!((u[1].state.text().as_str(), u[1].serial), ("a", Some(7)));
+    assert_eq!((u[2].state.text().as_str(), u[2].ended), ("A", false));
+    let ended = (u[3].session, u[3].serial, u[3].ended);
+    assert_eq!(ended, (2, Some(8), true));
+    assert!(ime.events.recv_timeout(Duration::from_millis(200)).is_err());
 }
 
 /// 一覧を調べている間にエンジンが落ちても、変換中の字は確定する。
 #[test]
 fn a_crash_while_listing_keeps_the_typed_text() {
-    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), || Ok(()));
+    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), |_| Ok(()));
     ime.send(Command::Begin {
         session: 1,
         engine: "fake".into(),
@@ -231,7 +246,7 @@ fn dropping_waits_for_the_engine_to_stop() {
         }
     }
     let (stopped, stops) = mpsc::channel();
-    let ime = Ime::spawn(move || Ok(Box::new(Slow(stopped.clone()))), || Ok(()));
+    let ime = Ime::spawn(move || Ok(Box::new(Slow(stopped.clone()))), |_| Ok(()));
     ime.send(Command::List);
     ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
     drop(ime);
@@ -241,7 +256,7 @@ fn dropping_waits_for_the_engine_to_stop() {
 /// エンジンを起動できなければ一覧は空になり、打鍵は使わずに返す。
 #[test]
 fn without_an_engine_every_key_comes_back() {
-    let ime = Ime::spawn(|| Err("missing".into()), || Ok(()));
+    let ime = Ime::spawn(|| Err("missing".into()), |_| Ok(()));
     ime.send(Command::List);
     let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(engines, Event::Engines(vec![]));
@@ -259,9 +274,14 @@ fn without_an_engine_every_key_comes_back() {
     });
     let chosen = &updates(&ime, 1)[0];
     assert_eq!((chosen.serial, chosen.unused), (Some(2), None));
-    // 入力を終えた後の依頼には、何も返さない。
-    ime.send(Command::End);
-    ime.send(key(0x61, 2));
+    // 入力を終えたことは返し、その後の依頼には、何も返さない。
+    ime.send(Command::End { serial: 3 });
+    let ended = &updates(&ime, 1)[0];
+    assert_eq!(
+        (ended.session, ended.serial, ended.ended),
+        (1, Some(3), true)
+    );
+    ime.send(key(0x61, 4));
     ime.send(Command::List);
     let next = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(next, Event::Engines(vec![]));
@@ -310,7 +330,7 @@ fn forgetting_stops_the_engine_first() {
             log.send("start").unwrap();
             Ok(Box::new(Dropped(Fake(String::new()), log.clone())))
         },
-        move || Ok(forgot.send("forget")?),
+        move |_| Ok(forgot.send("forget")?),
     );
     for command in [begin(1), key(0x61, 1), Command::Forget, begin(2)] {
         ime.send(command);
@@ -327,7 +347,7 @@ fn forgetting_stops_the_engine_first() {
     let order: Vec<_> = logged.try_iter().collect();
     assert_eq!(order, ["start", "stop", "forget", "start"]);
 
-    let ime = Ime::spawn(|| Err("missing".into()), || Err("denied".into()));
+    let ime = Ime::spawn(|| Err("missing".into()), |_| Err("denied".into()));
     ime.send(Command::Forget);
     let failed = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(failed, Event::Forgot { failed: true });
@@ -343,7 +363,7 @@ fn begin(session: u64) -> Command {
 /// 候補は、表示していた一覧と同じ位置に同じ候補があるときだけ選ぶ。
 #[test]
 fn a_pick_from_a_stale_list_is_ignored() {
-    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), || Ok(()));
+    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), |_| Ok(()));
     for command in [begin(1), key(0x61, 1), key(0x62, 2)] {
         ime.send(command);
     }
@@ -372,7 +392,7 @@ fn a_pick_from_a_stale_list_is_ignored() {
 /// 打鍵の結果を受け取った後でエンジンが止まったときは、受け取った結果を使い、変換中の文字列を足して確定する。
 #[test]
 fn a_crash_after_the_answer_keeps_the_answer() {
-    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), || Ok(()));
+    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), |_| Ok(()));
     for command in [begin(1), key(0x61, 1), key(0x3f, 2)] {
         ime.send(command);
     }
@@ -392,7 +412,7 @@ fn listing_after_a_crash_does_not_restart_the_engine() {
             started.send(()).unwrap();
             Ok(Box::new(Fake(String::new())))
         },
-        || Ok(()),
+        |_| Ok(()),
     );
     for command in [begin(1), key(0x21, 1)] {
         ime.send(command);
@@ -413,7 +433,7 @@ fn listing_after_a_crash_does_not_restart_the_engine() {
 /// ワーカーが動いていなければ、依頼はその場で、エンジンが無いときと同じ結果になる。
 #[test]
 fn requests_to_a_stopped_worker_still_come_back() {
-    let ime = Ime::spawn(|| panic!("the worker stopped"), || Ok(()));
+    let ime = Ime::spawn(|| panic!("the worker stopped"), |_| Ok(()));
     ime.send(begin(1));
     while !ime.worker.as_ref().is_none_or(|w| w.is_finished()) {
         thread::sleep(Duration::from_millis(5));
@@ -433,9 +453,15 @@ fn requests_to_a_stopped_worker_still_come_back() {
         (1, Some(1), Some(1))
     );
     assert_eq!((u[1].serial, u[1].unused), (Some(2), None));
-    ime.send(Command::End);
-    ime.send(key(0x61, 3));
-    assert!(ime.take_events().is_empty());
+    ime.send(Command::End { serial: 3 });
+    ime.send(key(0x61, 4));
+    let ended = Update {
+        session: 1,
+        serial: Some(3),
+        ended: true,
+        ..Update::default()
+    };
+    assert_eq!(ime.take_events(), [Event::Update(ended)]);
 }
 
 /// ドロップは、残っている依頼よりもエンジンの終了を先にする。
@@ -465,7 +491,7 @@ fn dropping_skips_the_queued_requests() {
         }
     }
     let (typed, keys) = mpsc::channel();
-    let ime = Ime::spawn(move || Ok(Box::new(Busy(typed.clone()))), || Ok(()));
+    let ime = Ime::spawn(move || Ok(Box::new(Busy(typed.clone()))), |_| Ok(()));
     ime.send(begin(1));
     for serial in 0..100 {
         ime.send(key(0x61, serial));
@@ -509,7 +535,7 @@ fn an_engine_that_exited_restarts_on_begin() {
             started.send(()).unwrap();
             Ok(Box::new(Exited))
         },
-        || Ok(()),
+        |_| Ok(()),
     );
     for _ in 0..2 {
         ime.send(Command::List);
@@ -553,7 +579,7 @@ fn only_one_process_uses_the_learned_words() {
         }
     }
 
-    let dir = std::env::temp_dir().join(format!("ime-lock-{}", std::process::id()));
+    let dir = fresh_dir("lock");
     let held = Arc::new(AtomicBool::new(false));
     let engine = Locked {
         backend: Box::new(Probe(dir.clone(), held.clone())),
@@ -571,15 +597,15 @@ fn only_one_process_uses_the_learned_words() {
 /// 学習した内容は、ほかのプロセスが使っていなければ消す。使っていれば消さない。
 #[test]
 fn forgetting_waits_for_the_other_process() {
-    let dir = std::env::temp_dir().join(format!("ime-forget-{}", std::process::id()));
-    std::fs::create_dir_all(dir.join("mozc")).unwrap();
+    let dir = fresh_dir("forget");
+    std::fs::create_dir(dir.join("mozc")).unwrap();
     std::fs::write(dir.join("mozc/user.db"), "words").unwrap();
     std::fs::write(dir.join("other"), "words").unwrap();
     let other = lock(&dir).unwrap();
-    assert!(forget(&dir).is_err());
+    assert!(forget(&dir, None).is_err());
     assert!(dir.join("mozc/user.db").exists());
     drop(other);
-    forget(&dir).unwrap();
+    forget(&dir, None).unwrap();
     let left: Vec<_> = std::fs::read_dir(&dir)
         .unwrap()
         .map(|e| e.unwrap().file_name())
@@ -587,6 +613,72 @@ fn forgetting_waits_for_the_other_process() {
     assert_eq!(left, [LOCK]);
     // 無いフォルダーは、消せたことにする
     std::fs::remove_dir_all(&dir).unwrap();
-    forget(&dir).unwrap();
+    forget(&dir, None).unwrap();
     assert!(!dir.exists());
+}
+
+/// 消すときは、終了したエンジンのロックを外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスがエンジンを使い、
+/// 消すように頼んだ後に覚えた内容まで消すことがある。
+#[test]
+fn forgetting_keeps_the_engine_lock() {
+    let dir = fresh_dir("handover");
+    std::fs::write(dir.join("words"), "words").unwrap();
+    let (log, logged) = mpsc::channel();
+    let (started, forgotten) = (dir.clone(), dir.clone());
+    let ime = Ime::spawn(
+        move || {
+            Ok(Box::new(Locked {
+                backend: Box::new(Fake(String::new())),
+                _lock: lock(&started)?,
+            }))
+        },
+        move |held| {
+            // ロックを持ったまま、ほかのプロセスに取られずに消す
+            log.send((held.is_some(), lock(&forgotten).is_err()))?;
+            forget(&forgotten, held)
+        },
+    );
+    for command in [begin(1), Command::Forget] {
+        ime.send(command);
+    }
+    let forgot = (0..3)
+        .map(|_| ime.events.recv_timeout(Duration::from_secs(5)).unwrap())
+        .find(|e| matches!(e, Event::Forgot { .. }));
+    assert_eq!(forgot, Some(Event::Forgot { failed: false }));
+    assert_eq!(logged.try_iter().collect::<Vec<_>>(), [(true, true)]);
+    assert!(!dir.join("words").exists());
+    // 消し終えたら、ロックを外す
+    drop(lock(&dir).unwrap());
+    drop(ime);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 試験の間だけ使う、新しく作ったフォルダー。共有の一時フォルダーに前から残っていたもの（PID の再利用など）は使わない。
+fn fresh_dir(name: &str) -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("ime-{name}-{}-{nanos}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    std::fs::create_dir(&dir).unwrap();
+    dir
+}
+
+/// 見本のワーカーは、入力を終えたことをすぐに返す。ほかの依頼には何も返さない。
+#[test]
+fn the_fixed_engine_answers_the_end() {
+    let (ime, commands, _events) = Ime::fixed();
+    ime.send(begin(5));
+    ime.send(key(0x61, 1));
+    assert!(ime.take_events().is_empty());
+    ime.send(Command::End { serial: 2 });
+    let ended = Update {
+        session: 5,
+        serial: Some(2),
+        ended: true,
+        ..Update::default()
+    };
+    assert_eq!(ime.take_events(), [Event::Update(ended)]);
+    assert_eq!(commands.try_iter().count(), 3);
 }
