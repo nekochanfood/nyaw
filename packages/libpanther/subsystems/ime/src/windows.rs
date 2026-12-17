@@ -100,7 +100,21 @@ impl Engines {
 
     /// 始めている入力のエンジンを呼ぶ。始めていなければ、何も変換しない。
     fn call(&mut self, call: impl FnOnce(&mut dyn Backend) -> Result<Outcome>) -> Result<Outcome> {
-        self.current().map_or_else(|| Ok(Outcome::default()), call)
+        let result = self.current().map_or_else(|| Ok(Outcome::default()), call);
+        self.checked(result)
+    }
+
+    /// 始めている入力のエンジンが `Err` を返したら、そのプロセスだけを終了する（次に使うときに起動し直す）。ほかの
+    /// プロセスは、使い続ける（[`Backend::recovers`]）。
+    fn checked<T>(&mut self, result: Result<T>) -> Result<T> {
+        if result.is_err() {
+            match self.current.take() {
+                Some(Process::Mozc) => self.mozc = None,
+                Some(Process::Panther) => self.panther = None,
+                None => {}
+            }
+        }
+        result
     }
 }
 
@@ -139,15 +153,25 @@ impl Backend for Engines {
         if self.panther.as_mut().is_some_and(|p| !p.program.alive()) {
             self.panther = None;
         }
-        self.end()?;
-        self.current = if engine == mozc::ENGINE {
-            if self.mozc.is_none() {
+        // 前のエンジンを終えられなくても（そのプロセスは終了する）、次のエンジンは始める。
+        if let Err(e) = self.end() {
+            logger::warn!("the input method engine stopped", error = e);
+        }
+        let process = if engine == mozc::ENGINE {
+            Process::Mozc
+        } else if panther::ENGINES.iter().any(|(id, ..)| *id == engine) {
+            Process::Panther
+        } else {
+            logger::warn!("the input method engine is missing", engine = engine);
+            return Ok(());
+        };
+        // 起動できなければ、そのプロセスは無いまま（次の `begin` で起動し直す）。ほかのプロセスはそのまま使える。
+        match process {
+            Process::Mozc if self.mozc.is_none() => {
                 let program = self.programs.join(mozc::PROGRAM);
                 self.mozc = Some(mozc::Mozc::start(&program, &self.dir, self.stop.clone())?);
             }
-            Some(Process::Mozc)
-        } else if panther::ENGINES.iter().any(|(id, ..)| *id == engine) {
-            if self.panther.is_none() {
+            Process::Panther if self.panther.is_none() => {
                 let program = self.programs.join(panther::PROGRAM);
                 self.panther = Some(panther::Panther::start(
                     &program,
@@ -155,12 +179,11 @@ impl Backend for Engines {
                     self.stop.clone(),
                 )?);
             }
-            Some(Process::Panther)
-        } else {
-            logger::warn!("the input method engine is missing", engine = engine);
-            None
-        };
-        self.current().map_or(Ok(()), |b| b.begin(engine))
+            _ => {}
+        }
+        self.current = Some(process);
+        let begun = self.current().map_or(Ok(()), |b| b.begin(engine));
+        self.checked(begun)
     }
 
     fn key(&mut self, key: Key) -> Result<Outcome> {
@@ -177,8 +200,13 @@ impl Backend for Engines {
 
     fn end(&mut self) -> Result<()> {
         let ended = self.current().map_or(Ok(()), |b| b.end());
+        let ended = self.checked(ended);
         self.current = None;
         ended
+    }
+
+    fn recovers(&mut self) -> bool {
+        true
     }
 }
 

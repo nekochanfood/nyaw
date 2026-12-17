@@ -165,7 +165,8 @@ impl fmt::Display for Interrupted {
 impl std::error::Error for Interrupted {}
 
 /// エンジンとのやり取り。どの呼び出しもワーカースレッドから行い、結果が出るまで戻らない。`Err` はエンジンを続けて使えない
-/// 異常（落ちた、応答しない）を表し、呼び出し側は実装を破棄して、次に必要になったときに起動し直す。
+/// 異常（落ちた、応答しない）を表し、呼び出し側は実装を破棄して（[`Backend::recovers`] を除く）、次に必要になったときに
+/// 起動し直す。
 trait Backend {
     /// エンジンがまだ動いている。終了していれば、ワーカーは次の `Begin` で起動し直す。
     fn alive(&mut self) -> bool {
@@ -183,6 +184,11 @@ trait Backend {
     }
     /// 変換中の文字列を捨てる。
     fn end(&mut self) -> Result<()>;
+    /// `Err` を返した後も使える。いくつかのエンジンを別々のプロセスで動かす実装は、異常のあったプロセスだけを捨て、ほかの
+    /// エンジンを使い続ける（次に使うときに、捨てたものを起動し直す）。
+    fn recovers(&mut self) -> bool {
+        false
+    }
     /// エンジンを終了し（学習した内容を書き出し終えるまで待つ）、持っていた [`lock`] を返す。
     fn release(self: Box<Self>) -> Option<File> {
         None
@@ -369,8 +375,13 @@ fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
 
 #[cfg(windows)]
 fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
+    let mut backend = Box::new(windows::Engines::new(&dir, stop.clone())?);
+    // エンジンを同梱していないビルドは、ロックを取らない（一覧を返しただけで持ち続けると、同じ保存先を使うほかのプロセスが
+    // 変換も学習の消去もできない）。
+    if backend.engines()?.is_empty() {
+        return Err("no input method engine is bundled".into());
+    }
     let lock = lock(&dir)?;
-    let backend = Box::new(windows::Engines::new(&dir, stop.clone())?);
     Ok(Box::new(Locked {
         backend,
         _lock: lock,
@@ -466,11 +477,23 @@ impl Backend for Locked {
     fn end(&mut self) -> Result<()> {
         self.backend.end()
     }
+    fn recovers(&mut self) -> bool {
+        self.backend.recovers()
+    }
     fn release(self: Box<Self>) -> Option<File> {
         let Self { backend, _lock } = *self;
         drop(backend);
         Some(_lock)
     }
+}
+
+/// `Err` を返したエンジンを捨てる。ほかのエンジンを使い続けられる実装（[`Backend::recovers`]）は残す。捨てたら `true`。
+fn discard(backend: &mut Option<Box<dyn Backend>>) -> bool {
+    if backend.as_mut().is_some_and(|b| b.recovers()) {
+        return false;
+    }
+    *backend = None;
+    true
 }
 
 /// ワーカーの本体。[`Ime`] がドロップされるまで、依頼を順に処理する。
@@ -569,8 +592,7 @@ fn run(
                     Some(Ok(polled)) => polled,
                     Some(Err(e)) => {
                         logger::warn!("the input method engine stopped", error = e);
-                        *backend = None;
-                        failed = true;
+                        failed |= discard(backend);
                         None
                     }
                     None => None,
@@ -585,8 +607,7 @@ fn run(
                 }
                 if let Some(Err(e)) = backend.as_mut().map(|b| b.end()) {
                     logger::warn!("the input method engine stopped", error = e);
-                    *backend = None;
-                    failed = true;
+                    failed |= discard(backend);
                 }
                 shown = State::default();
                 let _ = events.send(Event::Update(Update {
@@ -634,8 +655,7 @@ fn run(
             Some(Ok(outcome)) => outcome,
             Some(Err(e)) => {
                 logger::warn!("the input method engine stopped", error = e);
-                backend = None;
-                failed = true;
+                failed |= discard(&mut backend);
                 // 打鍵の結果を受け取った後に止まったなら、その結果は使う。
                 if let Some(partial) = e.downcast_ref::<Interrupted>() {
                     let preedit = partial.preedit.clone().unwrap_or_else(|| shown.text());
