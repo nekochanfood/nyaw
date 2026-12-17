@@ -463,6 +463,77 @@ fn closing_the_panel_between_draws_delivers_what_was_waiting(cx: &mut TestAppCon
     closing_the_panel_delivers(false, cx);
 }
 
+/// 変換中に結果を待ったまま画面が閉じても、見えていた文字列は失わない。入力は閉じるときに終わるので、終えたときに待っていた
+/// 打鍵も、閉じた画面の欄へ入れる。後から届く結果は捨てる。
+fn closing_the_panel_while_converting_delivers(during_draw: bool, cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    answer(
+        cx,
+        Update {
+            state: composing("あ"),
+            ..Update::default()
+        },
+    );
+    let [.., Command::Key(p)] = tap("p", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    assert_eq!(values(&form, cx), ["", ""]);
+    match during_draw {
+        true => cx.update(|window, cx| {
+            crate::keyboard::panel_closed(0, cx);
+            crate::keyboard::after_sync(0, window, cx);
+        }),
+        false => cx.cx.update(|cx| crate::keyboard::panel_closed(0, cx)),
+    }
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ", ""]);
+    let late = Update {
+        session,
+        serial: Some(p.serial),
+        commit: "亜".into(),
+        ..Update::default()
+    };
+    cx.cx.update(|cx| event(Event::Update(late), cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ", ""]);
+}
+
+#[gpui::test]
+fn closing_the_panel_while_drawing_it_delivers_what_was_converting(cx: &mut TestAppContext) {
+    closing_the_panel_while_converting_delivers(true, cx);
+}
+
+#[gpui::test]
+fn closing_the_panel_between_draws_delivers_what_was_converting(cx: &mut TestAppContext) {
+    closing_the_panel_while_converting_delivers(false, cx);
+}
+
+/// 結果を待っていなくても、閉じる画面の欄で変換中の文字列は、ウィンドウが無くなる前に入れる。
+#[gpui::test]
+fn closing_the_panel_delivers_what_was_composed(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    answer(
+        cx,
+        Update {
+            state: composing("あ"),
+            ..Update::default()
+        },
+    );
+    let window = cx.update(|window, _| window.window_handle());
+    cx.cx.update(|cx| {
+        crate::keyboard::panel_closed(0, cx);
+        let _ = cx.update_window(window, |_, window, _| window.remove_window());
+    });
+    cx.cx.run_until_parked();
+    let value = cx.cx.update(|cx| form.read(cx).fields[0].1.clone());
+    assert_eq!(value, "あ");
+}
+
 /// 伏せる欄に打った字は、エンジンに渡さない。
 #[gpui::test]
 fn secret_fields_never_reach_the_engine(cx: &mut TestAppContext) {

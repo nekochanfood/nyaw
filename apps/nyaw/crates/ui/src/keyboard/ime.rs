@@ -175,6 +175,12 @@ pub(super) fn switched(cx: &mut App) {
 /// 入力を終える。変換中の文字列は、打っていた入力欄へそのまま入れる（欄が無くなっていれば捨てる）。結果を待っている打鍵が
 /// あれば、届いてから入れる（[`Leaving`]）。
 pub(super) fn finish(cx: &mut App) {
+    end(false, cx);
+}
+
+/// 入力を終える。`closing` なら、入力欄の画面が閉じるところなので、変換中の文字列を後から入れずに、終えた入力
+/// （[`Leaving`]）として残す（[`closing`] がすぐに入れる）。
+fn end(closing: bool, cx: &mut App) {
     let Some(composer) = cx.try_global::<Composer>() else {
         return;
     };
@@ -196,8 +202,11 @@ pub(super) fn finish(cx: &mut App) {
         // 変換中の文字列が無く候補だけが出ているときも、エンジンは後から確定することがある（ワーカーは、状態が空でない
         // 間は結果を受け取り続ける）。
         let waiting = !pending.is_empty() || state != State::default();
-        if waiting {
-            pending.push_back((serial, None));
+        let kept = waiting || (closing && !text.is_empty());
+        if kept {
+            if waiting {
+                pending.push_back((serial, None));
+            }
             composer.leaving.push(Leaving {
                 session: composer.session,
                 field: field.clone(),
@@ -215,6 +224,8 @@ pub(super) fn finish(cx: &mut App) {
             cx.defer(move |cx| {
                 let _ = cx.update_window(window, |_, window, _| window.refresh());
             });
+        }
+        if kept {
             return;
         }
     }
@@ -351,8 +362,12 @@ pub(crate) fn event(event: Event, cx: &mut App) {
 /// 画面 `panel` が閉じる。その画面の欄で結果を待っている入力は、待たずに今の文字列を入れ、後に打った打鍵も押す（閉じた後では
 /// 入れられないので、閉じる前に打った Enter などを失わないようにする）。後から届く結果は捨てる。
 pub(super) fn closing(panel: PanelId, cx: &mut App) {
-    if !cx.has_global::<Composer>() {
+    let Some(composer) = cx.try_global::<Composer>() else {
         return;
+    };
+    // 閉じる画面の欄で打っている入力は、ここで終える。後から入れるのでは、欄が無くなっている。
+    if composer.field.as_ref().is_some_and(|f| f.panel == panel) {
+        end(true, cx);
     }
     let composer = cx.global_mut::<Composer>();
     let (closing, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut composer.leaving)
@@ -366,7 +381,10 @@ pub(super) fn closing(panel: PanelId, cx: &mut App) {
         let _ = cx.update_window(waiting.as_ref().unwrap().field.window, |_, window, cx| {
             deliver(waiting.take().unwrap(), window, cx)
         });
-        if let Some(leaving) = waiting {
+        // 借りられないのが、ウィンドウがもう無いからなら、描き直しも来ないので残さない。
+        if let Some(leaving) = waiting
+            && cx.windows().contains(&leaving.field.window)
+        {
             cx.global_mut::<Composer>().closed.push(leaving);
         }
     }
