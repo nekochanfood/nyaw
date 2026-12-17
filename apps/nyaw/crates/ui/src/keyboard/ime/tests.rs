@@ -10,11 +10,14 @@ use preferences::{KeyboardForm, LanguageKeyboard};
 struct Form {
     fields: [(FocusHandle, String); 2],
     secret: Option<bool>,
+    /// 画面から取り除いた欄。
+    removed: Option<usize>,
 }
 
 impl Render for Form {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        div().size_full().children([0, 1].map(|i| {
+        let shown = [0, 1].into_iter().filter(|i| Some(*i) != self.removed);
+        div().size_full().children(shown.map(|i| {
             let (focus, value) = &self.fields[i];
             div()
                 .track_focus(focus)
@@ -55,6 +58,7 @@ fn open(cx: &mut TestAppContext) -> (gpui::Entity<Form>, &mut VisualTestContext)
     let (form, cx) = cx.add_window_view(|_, cx| Form {
         fields: [0, 1].map(|_| (cx.focus_handle(), String::new())),
         secret: None,
+        removed: None,
     });
     cx.run_until_parked();
     (form, cx)
@@ -414,4 +418,49 @@ fn switching_to_another_keyboard_with_the_same_engine_commits(cx: &mut TestAppCo
         matches!(sent[..], [Command::End, Command::Begin { .. }]),
         "{sent:?}"
     );
+}
+
+/// 画面から取り除いた入力欄の結果は、どこにも入れない。描かれていない欄へ送ると、打鍵がウィンドウのルートに届くため。
+#[gpui::test]
+fn results_for_a_removed_field_go_nowhere(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    let remove = |i, cx: &mut VisualTestContext| {
+        form.update(cx, |form, cx| {
+            form.removed = i;
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    let commit = Update {
+        commit: "亜".into(),
+        ..Update::default()
+    };
+    // 打っている欄
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    remove(Some(0), cx);
+    answer(cx, commit.clone());
+    assert_eq!(values(&form, cx), ["", ""]);
+    let error = cx.update(|_, cx| cx.global::<crate::keyboard::InputRouting>().error.clone());
+    assert_eq!(error.as_deref(), Some(GONE));
+    // 離れた欄
+    remove(None, cx);
+    focus_on(&form, 0, false, cx);
+    let [.., Command::Key(a)] = tap("a", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    focus_on(&form, 1, false, cx);
+    remove(Some(0), cx);
+    let update = Update {
+        session,
+        serial: Some(a.serial),
+        ..commit
+    };
+    cx.cx.update(|cx| event(Event::Update(update), cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["", ""]);
+    let focused =
+        cx.update(|window, cx| window.focused(cx) == Some(form.read(cx).fields[1].0.clone()));
+    assert!(focused);
 }
