@@ -643,6 +643,14 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     kit.select_panel(0).settle();
     kit.click("engine-word-kind").settle();
     kit.click("engine-word-kind-1").settle();
+    // 単語と読みの欄に打った文字列。
+    let typed = |kit: &mut K| {
+        kit.read(|s| {
+            let (text, reading) = s.engine.typed();
+            format!("{text}/{reading}")
+        })
+    };
+    assert_eq!(typed(&mut *kit), "a/cb");
     kit.click("engine-word-add");
     let word = Word {
         text: "a".into(),
@@ -657,6 +665,7 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     });
     assert!(kit.try_bounds("engine-word-0").is_some());
     // 登録できたら、単語と読みの欄を空にする（空なので、もう一度は登録できない）。
+    assert_eq!(typed(&mut *kit), "/");
     kit.click("engine-word-add");
     assert_eq!(edited(&mut *kit), []);
     kit.click("engine-word-remove-0");
