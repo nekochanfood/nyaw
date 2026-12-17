@@ -124,6 +124,49 @@ fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
     assert_eq!(starts.try_iter().count(), 2);
 }
 
+/// 変換中は、依頼が無くても、エンジンが後から変えた結果が届く。
+#[test]
+fn late_changes_arrive_without_a_command() {
+    struct Live(Fake);
+    impl Backend for Live {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            self.0.engines()
+        }
+        fn begin(&mut self, engine: &str) -> Result<()> {
+            self.0.begin(engine)
+        }
+        fn key(&mut self, key: Key) -> Result<Outcome> {
+            self.0.key(key)
+        }
+        fn select(&mut self, index: usize) -> Result<Outcome> {
+            self.0.select(index)
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            self.0.more()
+        }
+        fn poll(&mut self) -> Result<Option<Outcome>> {
+            let changed = self.0.0 == "a";
+            if changed {
+                self.0.0 = "A".into();
+            }
+            Ok(changed.then(|| self.0.outcome("", true)))
+        }
+        fn end(&mut self) -> Result<()> {
+            self.0.end()
+        }
+    }
+    let ime = Ime::spawn(|| Ok(Box::new(Live(Fake(String::new())))), || Ok(()));
+    ime.send(Command::Begin {
+        session: 1,
+        engine: "fake".into(),
+    });
+    ime.send(key(0x61, 7));
+    let u = updates(&ime, 3);
+    assert_eq!((u[1].state.text().as_str(), u[1].serial), ("a", Some(7)));
+    let late = (u[2].state.text(), u[2].serial, u[2].unused);
+    assert_eq!(late, ("A".into(), None, None));
+}
+
 /// 一覧を調べている間にエンジンが落ちても、変換中の字は確定する。
 #[test]
 fn a_crash_while_listing_keeps_the_typed_text() {

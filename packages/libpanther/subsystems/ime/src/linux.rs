@@ -507,6 +507,21 @@ impl Backend for Fcitx {
         })
     }
 
+    fn poll(&mut self) -> Result<Option<Outcome>> {
+        let before = self.state();
+        // 同じ設定を渡す呼び出しは何も変えないので、その返答までに届いていたシグナルだけを受け取れる。
+        let (commit, _) = self.call("SetCapability", &(CAPABILITIES,))?;
+        if self.panel_changed {
+            self.follow_page(Key::default());
+        }
+        let state = self.state();
+        Ok((!commit.is_empty() || state != before).then_some(Outcome {
+            commit,
+            used: true,
+            state,
+        }))
+    }
+
     fn end(&mut self) -> Result<()> {
         self.call("Reset", &())?;
         self.preedit.clear();

@@ -208,3 +208,89 @@ fn a_dead_fcitx_is_reported() {
     assert!(f.key(Key::default()).is_err());
     assert!(start.elapsed() < CALL_TIMEOUT + Duration::from_secs(1));
 }
+
+/// どの言語のエンジンでも、打って、候補か変換の結果を確定できる。入っていないエンジンは飛ばす。
+#[test]
+#[ignore = "needs fcitx5 and engines of several languages"]
+fn engines_of_many_languages_convert() {
+    /// 打つ字、確定するキー（0 なら候補を選ぶ）、確定する文字列。
+    const CASES: [(&str, &str, u32, &str); 23] = [
+        ("pinyin", "nihao", 0, "你好"),
+        ("shuangpin", "nihk", 0, "你好"),
+        ("rime", "nihao", 0, "你好"),
+        ("wbx", "wqvb", 0, "你好"),
+        ("wubi98", "wqvb", 0, "你好"),
+        ("cangjie5", "onf", 0, "你"),
+        ("array30", "a", 0, "一"),
+        ("boshiamy", "a", 0, "對"),
+        ("jyutping-table", "nei", keysym::SPACE, "㛅"),
+        ("chewing", "su3cl3", keysym::RETURN, "你好"),
+        ("hangul", "gksrmf", keysym::RETURN, "한글"),
+        ("mozc", "nihongo ", keysym::RETURN, "日本語"),
+        ("anthy", "nihongo  ", 0, "日本語"),
+        ("kkc", "nihongo ", keysym::RETURN, "日本語"),
+        // 変換した後の Enter は、改行としても使う。
+        ("skk", "Nihongo ", 0x006a, "日本語"),
+        ("unikey", "vieejt", keysym::RETURN, "việt"),
+        ("m17n_vi_telex", "vieetj", keysym::RETURN, "việt"),
+        ("m17n_hi_itrans", "namaste", keysym::RETURN, "नमस्ते"),
+        ("m17n_ta_phonetic", "vaNakkam", keysym::RETURN, "வணக்கம்"),
+        ("sayura", "ka", keysym::RETURN, "කා"),
+        (
+            "meltype",
+            "kyouhagoogledekensaku",
+            keysym::RETURN,
+            "今日はgoogleで検索",
+        ),
+        ("meltype", "nihongo ", 0, "日本語"),
+        ("meltype", "hello", keysym::RETURN, "hello"),
+    ];
+    let (_dir, mut f) = start("many");
+    let installed = f.engines().unwrap();
+    for (engine, typed, key, expected) in CASES {
+        if !installed.iter().any(|e| e.id == engine) {
+            println!("{engine}: not installed");
+            continue;
+        }
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut commit = String::new();
+        // Rime は、初めて使うときに辞書を作り終えるまで、打鍵を使わない。
+        while {
+            f.begin(engine).unwrap();
+            !tap(&mut f, keysym::of_char(typed.chars().next().unwrap())).used
+        } {
+            assert!(Instant::now() < deadline, "{engine} does not use the keys");
+            thread::sleep(Duration::from_millis(200));
+        }
+        f.begin(engine).unwrap();
+        for c in typed.chars() {
+            commit += &tap(&mut f, keysym::of_char(c)).commit;
+        }
+        // Meltype は、打った後も変換を進める。
+        let found = |f: &Fcitx| {
+            f.state()
+                .candidates
+                .iter()
+                .position(|c| c.starts_with(expected))
+        };
+        while !(commit.clone() + &f.state().text()).contains(expected) && found(&f).is_none() {
+            assert!(
+                Instant::now() < deadline,
+                "{engine}: {commit:?} {:?}",
+                f.state()
+            );
+            thread::sleep(Duration::from_millis(50));
+            commit += &f.poll().unwrap().unwrap_or_default().commit;
+        }
+        if key == 0 {
+            let at = found(&f).unwrap_or_else(|| panic!("{engine}: {:?}", f.state()));
+            commit += &f.select(at).unwrap().commit;
+        }
+        // 候補を選んでも、確定しないエンジンもある。
+        if !f.state().preedit.is_empty() {
+            commit += &tap(&mut f, if key == 0 { keysym::RETURN } else { key }).commit;
+        }
+        assert_eq!(commit, expected, "{engine}");
+        println!("{engine}: {commit}");
+    }
+}

@@ -7,7 +7,7 @@
 
 use std::{
     path::PathBuf,
-    sync::mpsc::{self, Receiver, Sender},
+    sync::mpsc::{self, Receiver, RecvTimeoutError, Sender},
     thread,
     time::{Duration, Instant},
 };
@@ -92,7 +92,7 @@ impl State {
     }
 }
 
-/// 依頼を 1 つ処理した結果。
+/// 依頼を 1 つ処理した結果。変換中は、依頼が無くてもエンジンが後から変えた結果（打った後に進む変換など）が届く。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Update {
     /// [`Command::Begin`] の番号。入力欄を移った後に届いた古い結果を捨てるのに使う。
@@ -135,9 +135,16 @@ trait Backend {
     fn key(&mut self, key: Key) -> Result<Outcome>;
     fn select(&mut self, index: usize) -> Result<Outcome>;
     fn more(&mut self) -> Result<Outcome>;
+    /// 前の呼び出しの後に、エンジンが自分で変えた結果。変わっていなければ `None`。
+    fn poll(&mut self) -> Result<Option<Outcome>> {
+        Ok(None)
+    }
     /// 変換中の文字列を捨てる。
     fn end(&mut self) -> Result<()>;
 }
+
+/// 変換中に [`Backend::poll`] を呼ぶ間隔。
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// エンジンが終了するのを待つ時間の上限。
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
@@ -244,20 +251,37 @@ fn run(
     // 始めている入力と、最後に返した状態。
     let mut session: Option<u64> = None;
     let mut shown = State::default();
-    for command in commands {
+    loop {
+        // 変換中だけ、依頼を待つ間にも、エンジンが後から変えた結果を受け取る。
+        let received = match session.is_some() && shown != State::default() {
+            true => commands.recv_timeout(POLL_INTERVAL),
+            false => commands.recv().map_err(RecvTimeoutError::from),
+        };
+        let command = match received {
+            Ok(command) => Some(command),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
         // エンジンを起動するのは、一覧と入力の開始だけにする。落ちたエンジンを打鍵のたびに起動し直さない。
-        if backend.is_none() && matches!(command, Command::List | Command::Begin { .. }) {
+        if backend.is_none() && matches!(command, Some(Command::List | Command::Begin { .. })) {
             backend = start()
                 .inspect_err(|e| logger::info!("input method engines are unavailable", error = e))
                 .ok();
         }
-        let typed = matches!(command, Command::Key(_));
+        let typed = matches!(command, Some(Command::Key(_)));
         let serial = match &command {
-            Command::Key(Key { serial, .. }) | Command::Select { serial, .. } => Some(*serial),
+            Some(Command::Key(Key { serial, .. }) | Command::Select { serial, .. }) => {
+                Some(*serial)
+            }
             _ => None,
         };
         let outcome = match (&mut backend, command) {
-            (backend, Command::List) => {
+            (Some(b), None) => match b.poll().transpose() {
+                None => continue,
+                polled => polled,
+            },
+            (None, None) => None,
+            (backend, Some(Command::List)) => {
                 let listed = backend.as_mut().map(|b| b.engines()).transpose();
                 let (engines, failed) = match listed {
                     Ok(engines) => (engines.unwrap_or_default(), None),
@@ -272,10 +296,10 @@ fn run(
             }
             (
                 backend,
-                Command::Begin {
+                Some(Command::Begin {
                     session: id,
                     engine,
-                },
+                }),
             ) => {
                 session = Some(id);
                 shown = State::default();
@@ -283,13 +307,13 @@ fn run(
                     .as_mut()
                     .map(|b| b.begin(&engine).map(|()| Outcome::default()))
             }
-            (backend, Command::End) => {
+            (backend, Some(Command::End)) => {
                 session = None;
                 backend
                     .as_mut()
                     .map(|b| b.end().map(|()| Outcome::default()))
             }
-            (backend, Command::Forget) => {
+            (backend, Some(Command::Forget)) => {
                 // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。
                 *backend = None;
                 if let Err(e) = forget() {
@@ -301,9 +325,11 @@ fn run(
                     ..Outcome::default()
                 }))
             }
-            (Some(b), Command::Key(key)) if session.is_some() => Some(b.key(key)),
-            (Some(b), Command::Select { index, .. }) if session.is_some() => Some(b.select(index)),
-            (Some(b), Command::More) if session.is_some() => Some(b.more()),
+            (Some(b), Some(Command::Key(key))) if session.is_some() => Some(b.key(key)),
+            (Some(b), Some(Command::Select { index, .. })) if session.is_some() => {
+                Some(b.select(index))
+            }
+            (Some(b), Some(Command::More)) if session.is_some() => Some(b.more()),
             _ => None,
         };
         let outcome = match outcome {

@@ -161,11 +161,11 @@ Keyboards named with a conversion engine, such as "Japanese · Mozc", convert wh
 
 On Windows, nyaw includes a Japanese conversion engine. It runs separately from the IME set up in Windows, so it doesn't use that IME's dictionary or history.
 
-On Linux, install [fcitx5](https://fcitx-im.org/) and the engine for your language, such as `fcitx5-mozc`, and the keyboards become available to add. nyaw starts its own fcitx5, so the input method on your desktop isn't affected.
+On Linux, install [fcitx5](https://fcitx-im.org/) and an engine for your language, such as `fcitx5-mozc` for Japanese, `fcitx5-chinese-addons` or `fcitx5-rime` for Chinese, or `fcitx5-hangul` for Korean, and the keyboards become available to add. nyaw starts its own fcitx5, so the input method on your desktop isn't affected. The first time you use Rime, it doesn't convert until its dictionary is ready.
 
 Password fields don't convert text.
 
-nyaw remembers the words and choices from your conversions to improve later ones. To delete them, go to **Settings** → **Input** → **Keyboard languages** and choose **Clear learned words**. Words learned by Mozc on Linux stay, because your desktop shares them.
+nyaw remembers the words and choices from your conversions to improve later ones. To delete them, go to **Settings** → **Input** → **Keyboard languages** and choose **Clear learned words**. On Linux, words learned by some engines, such as Mozc and Anthy, stay because your desktop shares them.
 
 ## Settings
 
