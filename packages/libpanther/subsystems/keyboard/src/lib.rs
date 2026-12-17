@@ -314,6 +314,7 @@ impl Database {
             compose_state: self.compose.create_state(),
             system_locks: (false, false),
             script,
+            letters: "",
         })
     }
 
@@ -404,9 +405,16 @@ pub struct Keyboard {
     compose_state: kbvm::xkb::compose::State,
     system_locks: (bool, bool),
     script: Option<legend::ScriptTable>,
+    letters: &'static str,
 }
 
 impl Keyboard {
+    /// 打った字を受け取る変換エンジンが、その字から読む字母（`<打つ字>=<字母>` を空白で区切る）。配列が併記する
+    /// 文字体系の代わりに併記する。空なら、配列のものを併記する。
+    pub fn set_letters(&mut self, letters: &'static str) {
+        self.letters = letters;
+    }
+
     /// OS のロック（Caps Lock・Num Lock）が変わったとき、そのロックだけを OS に合わせる。
     pub fn sync_locks(&mut self, caps: bool, num: bool) {
         // 合わせるのは、OS で値が変わったロックだけ。OS の別の設定（配列や別のロック）が変わっただけで、仮想
@@ -600,7 +608,7 @@ impl Keyboard {
                 format!("Dot {}", name.trim_start_matches("braille_dot_"))
             }
             name => legend::glyph(sym).unwrap_or_else(|| {
-                // 見えない字（ゼロ幅の結合子・空白など。`af` の `TLDE` は U+200D）は刻印しない。
+                // 見えない字のうち、略号の無いもの（ふつうの空白など）は刻印しない。
                 if sym.char().is_some_and(|c| !c.is_control()) {
                     return String::new();
                 }

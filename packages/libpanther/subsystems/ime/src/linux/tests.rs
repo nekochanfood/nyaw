@@ -248,6 +248,80 @@ fn the_other_engines_convert_and_unknown_ones_pass_the_keys() {
 }
 
 /// 打鍵を続けても、候補が前の打鍵のものとずれない。
+#[test]
+fn the_registered_inputs_are_read_from_the_profile() {
+    let profile = "[Groups/0]
+# Group Name
+Name=Default
+# Layout
+Default Layout=jp
+# Default Input Method
+DefaultIM=mozc
+
+[Groups/0/Items/0]
+# Name
+Name=keyboard-us-intl
+# Layout
+Layout=
+
+[Groups/0/Items/1]
+Name=mozc
+# Layout
+# Layout=
+
+[Groups/1]
+Name=Other
+Default Layout=us
+
+[Groups/1/Items/0]
+Name=hangul
+Layout=kr
+
+[Groups/1/Items/1]
+Name=keyboard-us-intl
+Layout=
+
+[GroupOrder]
+0=Default
+1=Other
+";
+    let item = |engine: Option<&str>, layout: &str, variant: &str| Registered {
+        engine: engine.map(Into::into),
+        layout: (layout.into(), variant.into()),
+    };
+    assert_eq!(
+        read_profile(profile),
+        [
+            item(None, "us", "intl"),
+            item(Some("mozc"), "jp", ""),
+            item(Some("hangul"), "kr", ""),
+        ]
+    );
+    assert_eq!(read_profile("broken"), []);
+}
+
+/// キーに併記する字母の表が、エンジンが実際に受け取る字母と一致する。倉頡は、変換中の字が英字のままなので確かめられない。
+#[test]
+#[ignore = "needs fcitx5 with hangul and chewing"]
+fn the_letters_match_the_engines() {
+    let (_dir, mut f) = start("letters");
+    let listed = f.engines().unwrap();
+    for id in ["hangul", "chewing"] {
+        let engine = listed.iter().find(|e| e.id == id).expect(id);
+        for letter in engine.letters.split(' ') {
+            let (key, letter) = letter.split_once('=').unwrap();
+            // 声調は、音節の後にだけ入る。
+            if "ˇˋˊ˙".contains(letter) {
+                continue;
+            }
+            f.begin(id).unwrap();
+            let typed = write(&mut f, key);
+            let typed = typed.commit + &typed.state.text();
+            assert!(typed.contains(letter), "{id} {key}: {typed}");
+        }
+    }
+}
+
 /// 変換の対象の先頭は候補の窓の位置なので、字の入る位置にはしない。
 #[test]
 fn the_start_of_the_target_is_not_the_caret() {

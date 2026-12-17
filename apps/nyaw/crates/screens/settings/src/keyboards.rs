@@ -12,7 +12,7 @@ use preferences::LanguageKeyboard;
 use ui::keyboard::{
     LanguageEntry, can_convert, edit_keyboards, engine_of, field_text, forget_failed,
     forget_learned, form_name, language_autonym, language_keyboards, language_name,
-    languages_by_name,
+    languages_by_name, registered_keyboards,
 };
 
 use crate::{Page, Settings, confirm::Confirm};
@@ -24,6 +24,8 @@ pub struct Adding {
     pub language: String,
     /// 言語の検索欄の文字列。
     query: String,
+    /// デスクトップの入力メソッド（Linux の fcitx5）に登録されている項目。推奨言語に並べる。
+    pub registered: Vec<kernel::subsystems::ime::Registered>,
     focus: std::cell::OnceCell<gpui::FocusHandle>,
     scroll: UniformListScrollHandle,
 }
@@ -57,20 +59,18 @@ pub(crate) fn page(
     window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> Vec<Div> {
-    let low = rgba(theme.neutral_text_low);
-    let intro = components::card(theme)
-        .p(px(spacing::LG))
-        .text_color(low)
-        .child(i18n::t(cx, "settings.keyboards.intro"));
     let keyboards = ui::keyboard::keyboards(cx);
     let count = keyboards.list().len();
     let mut rows = Vec::new();
     for (i, keyboard) in keyboards.list().iter().enumerate() {
-        if i > 0 {
-            rows.push(div().h(px(1.0)).bg(rgba(theme.neutral_border_subtle)));
-        }
         rows.push(row(s, theme, (i, count), keyboard, window, cx));
     }
+    let moved = cx.listener(|this: &mut Settings, &(from, to): &(usize, usize), _, cx| {
+        edit_keyboards(cx, |k| k.move_to(from, to));
+        this.keyboard_menu = None;
+        cx.notify();
+    });
+    let rows = components::reorder_list(theme, window, cx, "keyboard-list", rows, moved);
     let add = components::list_item(
         theme,
         "keyboard-add",
@@ -78,7 +78,10 @@ pub(crate) fn page(
         i18n::t(cx, "settings.keyboards.add"),
     )
     .on_click(cx.listener(|this, _, _, cx| {
-        this.adding = Adding::default();
+        this.adding = Adding {
+            registered: kernel::subsystems::ime::registered(),
+            ..Adding::default()
+        };
         this.push(Page::AddKeyboard);
         cx.notify();
     }));
@@ -104,8 +107,7 @@ pub(crate) fn page(
         components::list(theme, [forget]).children(failed)
     });
     let mut page = vec![
-        intro,
-        components::card(theme).flex().flex_col().children(rows),
+        components::card(theme).child(rows),
         components::list(theme, [add]),
     ];
     page.extend(forget);
@@ -149,7 +151,7 @@ fn row(
             "up",
             &design::icons::ARROW_UP,
             i18n::t(cx, "settings.keyboards.move_up"),
-            |k, i| k.swap(i, i - 1),
+            |k, i| k.move_to(i, i - 1),
         )
     });
     let down = (i + 1 < count).then(|| {
@@ -157,7 +159,7 @@ fn row(
             "down",
             &design::icons::ARROW_DOWN,
             i18n::t(cx, "settings.keyboards.move_down"),
-            |k, i| k.swap(i, i + 1),
+            |k, i| k.move_to(i, i + 1),
         )
     });
     let remove = (count > 1).then(|| {
@@ -208,7 +210,9 @@ fn row(
         .flex()
         .items_center()
         .gap(px(spacing::MD))
-        .px(px(spacing::LG))
+        // 右端のボタンの周りの余白を、上下と右で揃える。つまみがあれば、左の余白はつまみが持つ。
+        .when(count == 1, |row| row.pl(px(spacing::LG)))
+        .pr(px(spacing::SM))
         .py(px(spacing::SM))
         .child(
             div()
@@ -232,7 +236,7 @@ fn row(
         .children(menu)
 }
 
-/// 言語を選ぶ画面: 検索欄、推奨言語（表示言語）、すべての言語の一覧。推奨言語は、検索していないときだけ出す。
+/// 言語を選ぶ画面: 検索欄、推奨言語（表示言語と、デスクトップの入力メソッドに登録されているキーボード）、すべての言語の一覧。推奨言語は、検索していないときだけ出す。
 pub(crate) fn languages_page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let named = languages_by_name(cx);
     let display = i18n::current(cx).code();
@@ -260,20 +264,19 @@ pub(crate) fn languages_page(s: &Settings, theme: &Theme, cx: &mut Context<Setti
             .collect()
         }),
     );
-    let label = |text: SharedString| {
-        div()
-            .px(px(spacing::LG))
-            .text_size(px(font_size::SM))
-            .text_color(rgba(theme.neutral_text_low))
-            .child(text)
-    };
     let mut page = vec![div().child(search(s, theme, cx))];
-    if s.adding.query.trim().is_empty() && !recommended.is_empty() {
-        let rows = recommended.into_iter().map(|(language, name)| {
+    let registered = registered_keyboards(&s.adding.registered, cx);
+    if s.adding.query.trim().is_empty() && !(recommended.is_empty() && registered.is_empty()) {
+        let added = ui::keyboard::keyboards(cx);
+        let languages = recommended.into_iter().map(|(language, name)| {
             language_row(theme, "recommended", language, name, cx).rounded(px(radius::LG))
         });
-        let rows: Vec<_> = rows.collect();
-        let title = label(i18n::t(cx, "settings.keyboards.recommended"));
+        let mut rows: Vec<_> = languages.collect();
+        for (i, keyboard) in registered.into_iter().enumerate() {
+            let taken = added.list().contains(&keyboard);
+            rows.push(registered_row(theme, i, keyboard, taken, cx));
+        }
+        let title = label(theme, i18n::t(cx, "settings.keyboards.recommended"));
         page.push(
             div()
                 .flex()
@@ -283,7 +286,7 @@ pub(crate) fn languages_page(s: &Settings, theme: &Theme, cx: &mut Context<Setti
                 .child(components::list(theme, rows)),
         );
     }
-    let title = label(i18n::t(cx, "settings.keyboards.all_languages"));
+    let title = label(theme, i18n::t(cx, "settings.keyboards.all_languages"));
     page.push(
         div()
             .flex_1()
@@ -295,6 +298,37 @@ pub(crate) fn languages_page(s: &Settings, theme: &Theme, cx: &mut Context<Setti
             .child(list),
     );
     page
+}
+
+/// デスクトップの入力メソッドに登録されている、`i` 番目のキーボード `keyboard` の行。言語の名前の右に、配列とエンジンの名前を薄く
+/// 出す。選ぶと、そのまま一覧に足して一覧の画面へ戻る。足してあるもの（`taken`）は選べず、チェックを付ける。
+fn registered_row(
+    theme: &Theme,
+    i: usize,
+    keyboard: LanguageKeyboard,
+    taken: bool,
+    cx: &mut Context<Settings>,
+) -> Button {
+    let form = div()
+        .flex_shrink_0()
+        .max_w(gpui::relative(0.6))
+        .truncate()
+        .text_color(rgba(theme.neutral_text_low))
+        .child(form_name(&keyboard, cx));
+    let name = language_name(&keyboard.language, cx);
+    let id = format!("registered-{i}");
+    let check = taken.then(|| design::icon(&design::icons::CHECK).size(px(font_size::MD)));
+    components::menu_item(theme, id, &design::icons::KEYBOARD, name)
+        .rounded(px(radius::LG))
+        .child(form)
+        .children(check)
+        .when(!taken, |row| {
+            row.on_click(cx.listener(move |this, _, _, cx| {
+                edit_keyboards(cx, |k| k.add(keyboard.clone()));
+                this.pages.pop();
+                cx.notify();
+            }))
+        })
 }
 
 /// 言語の行。表示言語での名前と、違えばその言語での名前（右に薄く）を出す。選ぶと、その言語のキーボードを選ぶ画面へ進む。
@@ -324,13 +358,29 @@ fn language_row(
         }))
 }
 
-/// 選んだ言語のキーボードを選ぶ画面。選ぶと一覧に足して、一覧の画面へ戻る。足してあるものは選べない。
+/// 一覧の見出し。
+fn label(theme: &Theme, text: SharedString) -> Div {
+    div()
+        .px(px(spacing::LG))
+        .text_size(px(font_size::SM))
+        .text_color(rgba(theme.neutral_text_low))
+        .child(text)
+}
+
+/// 選んだ言語のキーボードを選ぶ画面。選ぶと一覧に足して、一覧の画面へ戻る。足してあるものは選べない。IME（変換エンジン）のある
+/// 言語では、IME ありとなしを見出しを付けて分ける。
 pub(crate) fn forms_page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let added = ui::keyboard::keyboards(cx);
-    let rows: Vec<_> = language_keyboards(&s.adding.language, cx)
+    let (mut converts, mut plain) = (Vec::new(), Vec::new());
+    for (i, keyboard) in language_keyboards(&s.adding.language, cx)
         .into_iter()
         .enumerate()
-        .map(|(i, keyboard)| {
+    {
+        let rows = match keyboard.engine {
+            Some(_) => &mut converts,
+            None => &mut plain,
+        };
+        rows.push({
             let taken = added.list().contains(&keyboard);
             let id = format!("keyboard-form-{i}");
             let row = components::select_option(theme, id, form_name(&keyboard, cx), taken)
@@ -343,9 +393,26 @@ pub(crate) fn forms_page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>
                     cx.notify();
                 }))
             })
-        })
-        .collect();
-    vec![components::list(theme, rows)]
+        });
+    }
+    if converts.is_empty() {
+        return vec![components::list(theme, plain)];
+    }
+    let sections = [
+        ("settings.keyboards.with_ime", converts),
+        ("settings.keyboards.without_ime", plain),
+    ];
+    let sections = sections.into_iter().filter(|(_, rows)| !rows.is_empty());
+    let sections = sections.map(|(title, rows)| {
+        div()
+            .debug_selector(move || title.into())
+            .flex()
+            .flex_col()
+            .gap(px(spacing::SM))
+            .child(label(theme, i18n::t(cx, title)))
+            .child(components::list(theme, rows))
+    });
+    sections.collect()
 }
 
 /// 言語の検索欄。

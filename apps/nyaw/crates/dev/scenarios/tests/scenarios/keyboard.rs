@@ -179,6 +179,7 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
         preferences::edit_keyboards(cx, |k| *k = k.clone().with([mozc]));
     });
     let engine = Engine {
+        letters: "",
         id: "mozc".into(),
         name: "Mozc".into(),
         language: "ja".into(),
@@ -192,6 +193,9 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     });
     let (session, engine) = begun.unwrap();
     assert_eq!(engine, "mozc");
+    // 候補の無い間は、候補欄の所に何も出さず、レーザーも素通りさせる。
+    let closed = kit.try_bounds("key-AC08").unwrap();
+    assert!(kit.kernel.panel(1).open_top > 0.);
 
     kit.click("key-AC08").step();
     assert!(matches!(commands.try_iter().last(), Some(Command::Key(k)) if k.keysym == 0x6b));
@@ -224,6 +228,9 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     let key = kit.panel(1).try_bounds("key-AC08").unwrap();
     let first = kit.try_bounds("candidate-0").unwrap();
     assert!(first.bottom() < key.top(), "候補はキーの上に出す");
+    // 候補欄が出ても、キーは動かない。
+    assert_eq!(key, closed);
+    assert_eq!(kit.kernel.panel(1).open_top, 0.);
 
     // 広げると、続きを 1 度だけ頼む。
     kit.click("candidates-toggle").settle();
@@ -242,6 +249,7 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     // 候補が無くなれば、欄は閉じてキーを押せる。
     kit.panel(1).settle();
     assert!(kit.try_bounds("candidates-toggle").is_none());
+    assert!(kit.kernel.panel(1).open_top > 0.);
     kit.click("key-AC08").step();
     assert!(matches!(commands.try_iter().last(), Some(Command::Key(_))));
 }
@@ -515,9 +523,9 @@ mod sentences {
             |role: &str, text: &str| -> &'static str { format!("{role}-TLDE-{text}").leak() };
         for (selector, drawn) in [
             (mark("legend", now), true),
-            (mark("shift", other), true),
+            (mark("script", other), true),
             (mark("legend", other), false),
-            (mark("shift", now), false),
+            (mark("script", now), false),
         ] {
             assert_eq!(kit.try_bounds(selector).is_some(), drawn, "{selector}");
         }
@@ -927,6 +935,121 @@ fn settings_adds_moves_and_removes_keyboards(cx: &mut gpui::TestAppContext) {
     assert_eq!(list(&mut kit), [xkb("en", "us", "")]);
 }
 
+/// つまみを掴んで、一覧の端まで動かすと、離したときに並びが変わる。掴んで元に戻しても変わらない。「…」のボタンの周りの
+/// 余白は、上下と右で等しい。
+fn settings_reorders_the_keyboards_by_dragging<K: Driver<Settings>>(kit: &mut K) {
+    keyboard::shared().as_ref().unwrap();
+    let keyboards = ["us", "jp", "de"].map(|layout| xkb("en", layout, ""));
+    let [us, jp, de] = keyboards.clone();
+    kit.app(|cx| preferences::edit_keyboards(cx, |k| *k = k.clone().with(keyboards)));
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .click("settings-keyboards")
+        .settle();
+    let list = |kit: &mut K| kit.app(|cx| preferences::keyboards(cx).list().to_vec());
+    let (row, menu) = (
+        kit.try_bounds("keyboard-row-1").unwrap(),
+        kit.try_bounds("keyboard-menu-1").unwrap(),
+    );
+    let (top, bottom, right) = (
+        menu.top() - row.top(),
+        row.bottom() - menu.bottom(),
+        row.right() - menu.right(),
+    );
+    assert!((top - bottom).abs() < gpui::px(1.) && (top - right).abs() < gpui::px(1.));
+
+    // 一覧の外まで引っ張ると、端に入る。ほかの行は場所を空けて動くので、動かないものまで引っ張る。
+    kit.drag("keyboard-list-handle-0", "keyboard-add").settle();
+    assert_eq!(list(kit), [jp.clone(), de.clone(), us.clone()]);
+    kit.drag("keyboard-list-handle-1", "settings-back").settle();
+    assert_eq!(list(kit), [de.clone(), jp.clone(), us.clone()]);
+    kit.down("keyboard-list-handle-0").step().up().settle();
+    assert_eq!(list(kit), [de, jp, us]);
+    // 掴んでも、戻るスワイプにはならない。
+    assert_eq!(kit.read(|s| s.pages.len()), 2);
+}
+on_every_runtime!(
+    settings_reorders_the_keyboards_by_dragging,
+    |_, _| Settings::new(0),
+    ui::install
+);
+
+/// デスクトップの入力メソッドに登録してあるキーボードを、推奨言語に並べ、1 回押すだけで足せる。使えないエンジンは出さない。
+#[gpui::test]
+fn settings_offers_the_keyboards_of_the_desktop(cx: &mut gpui::TestAppContext) {
+    use kernel::subsystems::ime::{Engine, Event, Ime, Registered};
+    keyboard::shared().as_ref().unwrap();
+    let mut view = None;
+    let mut kit = scenarios::vr(cx, |_, cx| {
+        view = Some(cx.entity());
+        Settings::new(0)
+    });
+    let view = view.unwrap();
+    let (ime, _commands, events) = Ime::fixed();
+    kit.kernel.set_ime(ime);
+    kit.app(|cx| {
+        preferences::edit_keyboards(cx, |k| *k = k.clone().with([xkb("en", "us", "")]));
+    });
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .click("settings-keyboards")
+        .settle();
+    let engine = Engine {
+        letters: "",
+        id: "mozc".into(),
+        name: "Mozc".into(),
+        language: "ja".into(),
+    };
+    events.send(Event::Engines(vec![engine])).unwrap();
+    kit.step().settle().click("keyboard-add").settle();
+    let item = |engine: Option<&str>, layout: &str| Registered {
+        engine: engine.map(Into::into),
+        layout: (layout.into(), String::new()),
+    };
+    // この PC の fcitx5 の登録によらないように、読んだ結果を差し替える。
+    kit.app(|cx| {
+        view.update(cx, |s, cx| {
+            s.adding.registered = vec![
+                item(None, "us"),
+                item(Some("missing"), "us"),
+                item(Some("mozc"), "jp"),
+            ];
+            cx.notify();
+        })
+    });
+    kit.settle();
+    assert!(kit.try_bounds("recommended-en").is_some());
+    assert!(kit.try_bounds("registered-2").is_none());
+    // 足してあるものは選べない。
+    kit.click("registered-0").settle();
+    assert_eq!(kit.read(|s| s.pages.len()), 3);
+    // 配列を選ぶ画面は、IME ありとなしを分ける。IME の無い言語では分けない。
+    kit.click("recommended-en").settle();
+    assert!(kit.try_bounds("settings.keyboards.with_ime").is_none());
+    kit.click("settings-back").settle();
+    kit.app(|cx| {
+        view.update(cx, |s, cx| {
+            s.adding.language = "ja".into();
+            s.pages.push(settings::Page::AddKeyboardForm);
+            cx.notify();
+        })
+    });
+    kit.settle();
+    let with = kit.try_bounds("settings.keyboards.with_ime").unwrap();
+    let without = kit.try_bounds("settings.keyboards.without_ime").unwrap();
+    let converts = kit.try_bounds("keyboard-form-0").unwrap();
+    assert!(with.bottom() < without.top() && with.contains(&converts.center()));
+    kit.click("settings-back").settle();
+    kit.click("registered-1").settle();
+    let mozc = LanguageKeyboard {
+        engine: Some("mozc".into()),
+        ..xkb("ja", "jp", "")
+    };
+    let list = kit.app(|cx| preferences::keyboards(cx).list().to_vec());
+    assert_eq!(list, [xkb("en", "us", ""), mozc]);
+    assert_eq!(kit.read(|s| s.pages.len()), 2);
+}
+
 /// 変換エンジンがあるときだけ、学習した内容を消す操作を出す。確認で進むまでは消さない。
 #[gpui::test]
 fn settings_clears_the_learned_words_after_a_confirmation(cx: &mut gpui::TestAppContext) {
@@ -941,6 +1064,7 @@ fn settings_clears_the_learned_words_after_a_confirmation(cx: &mut gpui::TestApp
         .settle();
     assert!(kit.try_bounds("keyboard-forget").is_none());
     let engine = Engine {
+        letters: "",
         id: "mozc".into(),
         name: "Mozc".into(),
         language: "ja".into(),
@@ -995,6 +1119,7 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
         .settle();
     assert!(kit.try_bounds("keyboard-engine-0").is_none());
     let engine = |id: &str| Engine {
+        letters: "",
         id: id.into(),
         name: "Cat".into(),
         language: "zh-Hans".into(),

@@ -173,6 +173,7 @@ pub fn main() {
             k.select(1);
         });
         let engine = Engine {
+            letters: "",
             id: "mozc".into(),
             name: "Mozc".into(),
             language: "ja".into(),

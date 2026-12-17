@@ -16,6 +16,11 @@ pub(crate) fn dictionary(_: &str) -> Option<(&'static str, Dictionary)> {
     None
 }
 
+/// fcitx5 は Linux だけで使う。
+pub(crate) fn registered() -> Vec<super::Registered> {
+    Vec::new()
+}
+
 pub(crate) fn learned_together(_: &str) -> bool {
     false
 }

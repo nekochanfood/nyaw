@@ -38,6 +38,7 @@ impl Backend for Fake {
             return Err("crashed".into());
         }
         Ok(vec![Engine {
+            letters: "",
             id: "fake".into(),
             name: "Fake".into(),
             language: "ja".into(),

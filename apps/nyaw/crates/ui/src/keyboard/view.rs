@@ -771,6 +771,7 @@ impl KeyboardView {
         let Looks {
             theme: _,
             mode: _,
+            letters: _,
             kind,
             stretch,
             unit,
@@ -883,6 +884,10 @@ impl KeyboardView {
             mode: (self.source == LayoutSource::Own)
                 .then(|| super::ime::mode(cx))
                 .flatten(),
+            letters: match self.source {
+                LayoutSource::Own => super::ime::letters(cx),
+                _ => "",
+            },
             kind: self.kind,
             stretch: preferences::get(cx).enter_stretch,
             unit: self.unit,
@@ -896,12 +901,16 @@ impl KeyboardView {
         #[cfg(test)]
         STATIC_DRAWS.set(STATIC_DRAWS.get() + 1);
         let looks = self.looks(cx);
+        if let Some(keyboard) = &mut self.keyboard {
+            keyboard.set_letters(looks.letters);
+        }
         let Some(keyboard) = self.keyboard.as_ref() else {
             return gpui::Empty.into_any_element();
         };
         let Looks {
             theme,
             mode,
+            letters: _,
             kind,
             stretch,
             unit,
@@ -1034,6 +1043,8 @@ struct Looks {
     theme: Theme,
     /// 全角/半角のキーに出す入力モード。
     mode: Option<kernel::subsystems::ime::Mode>,
+    /// 変換エンジンがキーから受け取る字母（[`kernel::subsystems::ime::Engine::letters`]）。
+    letters: &'static str,
     kind: KeyboardType,
     stretch: f32,
     unit: f32,

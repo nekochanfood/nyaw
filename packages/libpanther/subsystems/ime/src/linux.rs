@@ -32,7 +32,7 @@ use zbus::{
 
 use super::{
     Backend, Choice, Dictionary, Engine, Interrupted, Key, Learning, Mode, OFF, ON, Outcome,
-    Reading, Result, Segment, Settings, State, Store, Word, keysym,
+    Reading, Registered, Result, Segment, Settings, State, Store, Word, keysym, letters,
 };
 
 const SERVICE: &str = "org.fcitx.Fcitx5";
@@ -1093,17 +1093,104 @@ fn language(code: &str) -> Option<String> {
     })
 }
 
+pub(crate) fn registered() -> Vec<Registered> {
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    let home = set("FCITX_CONFIG_HOME").map(PathBuf::from).or_else(|| {
+        let config = set("XDG_CONFIG_HOME").map(PathBuf::from);
+        let config = config.or_else(|| Some(PathBuf::from(set("HOME")?).join(".config")))?;
+        Some(config.join("fcitx5"))
+    });
+    let profile = home.map(|home| std::fs::read_to_string(home.join("profile")));
+    match profile {
+        Some(Ok(profile)) => read_profile(&profile),
+        _ => Vec::new(),
+    }
+}
+
+/// fcitx5 の `profile` に登録してある項目。グループの順、グループの中の順に並べ、同じものは 1 つにする。
+fn read_profile(profile: &str) -> Vec<Registered> {
+    // 配列は `us`、変種は `us-intl` のように書く。
+    let layout = |name: &str| {
+        let (layout, variant) = name.split_once('-').unwrap_or((name, ""));
+        (layout.to_owned(), variant.to_owned())
+    };
+    let mut found: Vec<Registered> = Vec::new();
+    // グループの標準の配列（`Default Layout`）と、読んでいる項目の `Name` と `Layout`。
+    let (mut standard, mut name, mut own, mut in_item) = ("us", "", "", false);
+    for line in profile.lines().map(str::trim).chain(["["]) {
+        if line.starts_with('[') {
+            // 読んでいた項目が終わった。fcitx5 は、空の値をコメントにして書く（`# Layout=`）。
+            if !name.is_empty() {
+                let own = if own.is_empty() { standard } else { own };
+                let item = match name.strip_prefix("keyboard-") {
+                    Some(keyboard) => Registered {
+                        engine: None,
+                        layout: layout(keyboard),
+                    },
+                    None => Registered {
+                        engine: Some(name.into()),
+                        layout: layout(own),
+                    },
+                };
+                if !found.contains(&item) {
+                    found.push(item);
+                }
+            }
+            (name, own, in_item) = ("", "", line.contains("/Items/"));
+            continue;
+        }
+        match line.split_once('=') {
+            Some(("Default Layout", value)) if !in_item && !value.is_empty() => standard = value,
+            Some(("Name", value)) if in_item => name = value,
+            Some(("Layout", value)) if in_item => own = value,
+            _ => {}
+        }
+    }
+    found
+}
+
+/// エンジン `id` がキーから受け取る字母。`hangul` は、ハングルの今の打ち方のもの。注音は標準の並び（大千式）のもの。
+fn letters(id: &str, hangul: &'static str) -> &'static str {
+    match id {
+        "hangul" => hangul,
+        "chewing" | "zhuyin" => letters::ZHUYIN,
+        _ if id.starts_with("cangjie") || id.starts_with("quick") => letters::CANGJIE,
+        _ => "",
+    }
+}
+
+/// fcitx5-hangul の打ち方（`Keyboard`）の字母。
+fn hangul_letters(keyboard: &str) -> &'static str {
+    match keyboard {
+        "Dubeolsik" => letters::DUBEOLSIK,
+        "Sebeolsik Final" => letters::SEBEOLSIK_FINAL,
+        "Sebeolsik 390" => letters::SEBEOLSIK_390,
+        "Sebeolsik Noshift" => letters::SEBEOLSIK_NOSHIFT,
+        "Sebeolsik Dubeol Layout" => letters::SEBEOLSIK_DUBEOL,
+        "Ahnmatae" => letters::AHNMATAE,
+        _ => "",
+    }
+}
+
 impl Backend for Fcitx {
     fn engines(&mut self) -> Result<Vec<Engine>> {
         type Entry = (String, String, String, String, String, String, bool);
         let reply = self.control("AvailableInputMethods", &())?;
         let entries: Vec<Entry> = reply.body().deserialize()?;
+        // ハングルの打ち方は、fcitx5 の設定で変えられる。
+        let hangul = match entries.iter().any(|(id, ..)| id == "hangul") {
+            true => self.settings("hangul")?.options,
+            false => Vec::new(),
+        };
+        let hangul = hangul.into_iter().find(|o| o.id == "Keyboard");
+        let hangul = hangul.map_or(letters::DUBEOLSIK, |o| hangul_letters(&o.value));
         Ok(entries
             .into_iter()
             // `keyboard-*` は配列だけの項目で、変換しない。
             .filter(|(id, ..)| !id.starts_with("keyboard-"))
             .filter_map(|(id, name, native, _, _, code, _)| {
                 Some(Engine {
+                    letters: letters(&id, hangul),
                     id,
                     name: if native.is_empty() { name } else { native },
                     language: language(&code)?,

@@ -3,7 +3,7 @@
 use super::{ime, system_keyboard};
 use gpui::{App, SharedString};
 use kernel::subsystems::{
-    ime::Engine,
+    ime::{Engine, Registered},
     keyboard::{Database, Layout},
 };
 use preferences::{KeyboardForm, Keyboards, LanguageKeyboard};
@@ -178,6 +178,41 @@ pub fn engine_of(keyboard: &LanguageKeyboard, cx: &mut App) -> Option<Engine> {
     let id = keyboard.engine.as_ref()?;
     let engines = ime::engines(cx).unwrap_or_default();
     engines.iter().find(|e| e.id == *id).cloned()
+}
+
+/// デスクトップの入力メソッドの項目 `registered` に当たるキーボード。使えないエンジンと、知らない配列の項目は除く。
+pub fn registered_keyboards(registered: &[Registered], cx: &mut App) -> Vec<LanguageKeyboard> {
+    let engines = ime::engines(cx).unwrap_or_default();
+    let display = i18n::current(cx).code();
+    let Some(db) = database() else {
+        return Vec::new();
+    };
+    let layout = |name: &str, variant: &str| {
+        let mut layouts = db.layouts.iter();
+        layouts.find(|l| l.name == name && l.variant == variant)
+    };
+    let mut keyboards = Vec::new();
+    for item in registered {
+        let of_item = layout(&item.layout.0, &item.layout.1);
+        let keyboard = match &item.engine {
+            Some(id) => engines.iter().find(|e| e.id == *id).and_then(|engine| {
+                let layout = of_item.or_else(|| layout("us", ""))?;
+                Some(converted_by(engine, &xkb(&engine.language, layout)))
+            }),
+            None => of_item.and_then(|layout| {
+                // いくつもの言語で使う配列は、表示言語のものがあればそれにする。
+                let codes = || layout.languages.iter().map(|l| language_code(layout, l));
+                let code = codes().find(|c| c == display).or_else(|| codes().next())?;
+                Some(xkb(&code, layout))
+            }),
+        };
+        if let Some(keyboard) = keyboard
+            && !keyboards.contains(&keyboard)
+        {
+            keyboards.push(keyboard);
+        }
+    }
+    keyboards
 }
 
 fn converted_by(engine: &Engine, keyboard: &LanguageKeyboard) -> LanguageKeyboard {
@@ -397,6 +432,7 @@ mod tests {
 
         // 変換エンジンのある言語だけ、変換するキーボードにする。
         let engine = |id: &str, language: &str| Engine {
+            letters: "",
             id: id.into(),
             name: id.into(),
             language: language.into(),
@@ -447,6 +483,7 @@ mod tests {
             let plain = language_keyboards("ja", cx);
             assert!(plain.iter().all(|k| k.engine.is_none()));
             let engine = Engine {
+                letters: "",
                 id: "mozc".into(),
                 name: "Mozc".into(),
                 language: "ja".into(),

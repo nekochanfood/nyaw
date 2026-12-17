@@ -130,7 +130,7 @@ pub enum Latch {
     Locked,
 }
 
-/// 刻印しても見えない文字。制御文字と空白と、Unicode の Default_Ignorable_Code_Point（ゼロ幅の結合子、方向の制御、
+/// そのまま刻印しても見えない文字。制御文字と空白と、Unicode の Default_Ignorable_Code_Point（ゼロ幅の結合子、方向の制御、
 /// 異体字セレクタ、モンゴル文字の自由異体字セレクタ・母音分離記号、ソフトハイフンなど）。出さない。
 fn invisible(c: char) -> bool {
     c.is_control()
@@ -155,6 +155,39 @@ fn invisible(c: char) -> bool {
                 | '\u{1D173}'..='\u{1D17A}'
                 | '\u{E0000}'..='\u{E0FFF}'
         )
+}
+
+/// 見えない文字の略号。結合の仕方や向き、改行を変える字で、各国のキーボードや Unicode の符号表と同じ名前で刻印する。
+fn invisible_name(c: char) -> Option<&'static str> {
+    Some(match c {
+        '\u{00A0}' => "NBSP",
+        '\u{00AD}' => "SHY",
+        '\u{034F}' => "CGJ",
+        '\u{061C}' => "ALM",
+        '\u{1680}' => "Space",
+        '\u{180B}' => "FVS1",
+        '\u{180C}' => "FVS2",
+        '\u{180D}' => "FVS3",
+        '\u{180E}' => "MVS",
+        '\u{200B}' => "ZWSP",
+        '\u{200C}' => "ZWNJ",
+        '\u{200D}' => "ZWJ",
+        '\u{200E}' => "LRM",
+        '\u{200F}' => "RLM",
+        '\u{202A}' => "LRE",
+        '\u{202B}' => "RLE",
+        '\u{202C}' => "PDF",
+        '\u{202D}' => "LRO",
+        '\u{202E}' => "RLO",
+        // 正式な略号（NNBSP）は、キー間隔が広いと読める大きさで収まらない。
+        '\u{202F}' => "NNBS",
+        '\u{2060}' => "WJ",
+        '\u{2066}' => "LRI",
+        '\u{2067}' => "RLI",
+        '\u{2068}' => "FSI",
+        '\u{2069}' => "PDI",
+        _ => return None,
+    })
 }
 
 /// デッドキーの刻印（結合する記号の、単独で書ける形）。
@@ -259,7 +292,11 @@ pub(crate) fn glyph(symbol: Keysym) -> Option<String> {
     if let Some(dead) = symbol.name().and_then(dead_glyph) {
         return Some(dead.into());
     }
-    symbol.char().filter(|c| !invisible(*c)).map(String::from)
+    let c = symbol.char()?;
+    match invisible(c) {
+        true => invisible_name(c).map(String::from),
+        false => Some(c.into()),
+    }
 }
 
 /// 大きさだけが違う対（`a` と `A`、`ф` と `Ф`）。`b` の小文字が `a` の対も含める（`ß` の大文字は `SS` だが、`ẞ` の
@@ -362,7 +399,7 @@ impl Keyboard {
         // 併記する配列では、テンキー以外のどのキーにも立てる（無地のスペースキーや、どの水準にも字の無いキーも）。
         let mut legend = Legend {
             main: kana(self.label(code), false),
-            scripted: self.script.is_some(),
+            scripted: self.script.is_some() || !self.letters.is_empty(),
             ..Legend::default()
         };
         // テンキー（Num Lock キーを含む）には併記の配置を立てない。
@@ -517,6 +554,22 @@ impl Keyboard {
         }
         // 併記する文字体系の字は、文字を入力するキーにだけ刻印する。
         if named {
+            return legend;
+        }
+        if !self.letters.is_empty() {
+            // 変換エンジンは Caps Lock を見ないので、Shift だけで字母を決める。
+            let letter = |shift: bool| {
+                let level = ModifierMask(if shift { ModifierMask::SHIFT.0 } else { 0 });
+                let typed = glyphs(&self.lookup, group, level, key)?;
+                let mut letters = self.letters.split(' ').filter_map(|l| {
+                    let rest = l.strip_prefix(typed.as_str())?;
+                    rest.strip_prefix('=').filter(|letter| !letter.is_empty())
+                });
+                letters.next().map(String::from)
+            };
+            let shift = mods.0 & ModifierMask::SHIFT.0 != 0;
+            legend.script = letter(shift);
+            legend.script_shift = letter(!shift).filter(|t| legend.script.as_ref() != Some(t));
             return legend;
         }
         if let Some((plain, shifted)) = self
@@ -762,29 +815,51 @@ mod tests {
     }
 
     #[test]
-    fn keys_whose_own_character_is_invisible_still_show_their_other_levels() {
+    fn the_letters_of_an_engine_are_shown_beside_the_layout() {
+        // 英字の場所が違う配列でも、打つ字に付いて動く。
+        for (layout, variant) in [("us", ""), ("us", "dvorak"), ("kr", "")] {
+            let mut k = keyboard(layout, variant);
+            let plain = legend(&k, "AD01");
+            k.set_letters("q=ㅂ Q=ㅃ '=ㅌ 1=ㅎ");
+            let typed = legend(&k, "AD01");
+            assert_eq!((&typed.main, &typed.shift), (&plain.main, &plain.shift));
+            let letter = if variant == "dvorak" { "ㅌ" } else { "ㅂ" };
+            assert_eq!(typed.script.as_deref(), Some(letter));
+            assert!(typed.scripted && legend(&k, "AE01").script.as_deref() == Some("ㅎ"));
+            assert_eq!(legend(&k, "AC01").script, None);
+        }
+        let mut us = keyboard("us", "");
+        us.set_letters("q=ㅂ Q=ㅃ");
+        assert_eq!(legend(&us, "AD01").script_shift.as_deref(), Some("ㅃ"));
+        us.click(us.code("LFSH").unwrap());
+        let shifted = legend(&us, "AD01");
+        assert_eq!(shifted.script.as_deref(), Some("ㅃ"));
+        assert_eq!(shifted.script_shift.as_deref(), Some("ㅂ"));
+    }
+
+    #[test]
+    fn invisible_characters_are_shown_by_their_abbreviation() {
         let af = keyboard("af", "");
         let tilde = legend(&af, "TLDE");
         assert_eq!(tilde.shift.as_deref(), Some("÷"), "{tilde:?}");
-        // 主の字（U+200D）は見えないので刻印しない。打てば U+200D を入力する。
-        assert!(tilde.main.is_empty(), "{tilde:?}");
-        // `il(biblical)` の `AE07` の AltGr は U+034F（書記素の結合子）。見えないので刻印しない。
+        assert_eq!(tilde.main, "ZWJ", "{tilde:?}");
+        // `il(biblical)` の `AE07` の AltGr は U+034F（書記素の結合子）。
         let biblical = keyboard("il", "biblical");
         let seven = legend(&biblical, "AE07");
-        assert_eq!(seven.alt_gr, None, "{seven:?}");
+        assert_eq!(seven.alt_gr.as_deref(), Some("CGJ"), "{seven:?}");
         // `cn(mon_trad)` の `AE11` の Shift は U+180E（モンゴル文字の母音分離記号）、`AC11` は自由異体字セレクタ。
         let mongolian = keyboard("cn", "mon_trad");
         let minus = legend(&mongolian, "AE11");
-        assert_eq!(minus.shift, None, "{minus:?}");
-        assert!(legend(&mongolian, "AC11").main.is_empty());
+        assert_eq!(minus.shift.as_deref(), Some("MVS"), "{minus:?}");
+        assert_eq!(legend(&mongolian, "AC11").main, "FVS1");
         // `ara` の `AD12` の Shift と AltGr は U+061C（アラビア文字の方向の記号）。
         let mut ara = keyboard("ara", "");
         ara.click(ara.code("LFSH").unwrap());
         let bracket = legend(&ara, "AD12");
-        assert_eq!(bracket.alt_gr, None, "{bracket:?}");
+        assert_eq!(bracket.alt_gr.as_deref(), Some("ALM"), "{bracket:?}");
         // `al(plisi)` の `AE11` の AltGr はソフトハイフン。
         let plisi = keyboard("al", "plisi");
-        assert_eq!(legend(&plisi, "AE11").alt_gr, None);
+        assert_eq!(legend(&plisi, "AE11").alt_gr.as_deref(), Some("SHY"));
         let us = keyboard("us", "");
         assert!(!legend(&us, "TAB").has_extras());
         assert!(!legend(&us, "RTRN").has_extras());

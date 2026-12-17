@@ -117,13 +117,15 @@ impl Keyboards {
         }
     }
 
-    /// `i` 番目と `j` 番目を入れ替える。選んでいる項目は変えない。
-    pub fn swap(&mut self, i: usize, j: usize) {
-        if i.max(j) < self.list.len() {
-            self.list.swap(i, j);
+    /// `from` 番目を `to` 番目へ移し、間の項目を詰める。選んでいる項目は変えない。
+    pub fn move_to(&mut self, from: usize, to: usize) {
+        if from.max(to) < self.list.len() {
+            let moved = self.list.remove(from);
+            self.list.insert(to, moved);
             self.selected = match self.selected {
-                s if s == i => j,
-                s if s == j => i,
+                s if s == from => to,
+                s if from < s && s <= to => s - 1,
+                s if to <= s && s < from => s + 1,
                 s => s,
             };
         }

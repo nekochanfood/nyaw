@@ -144,6 +144,8 @@ pub struct Panel {
     /// レーザーが素通りする（[`Overlay::set_pass_through`]）。ヒット判定をスキップする。面に重ねた子（[`Parent::over`]）も
     /// 素通りする。
     pub pass_through: bool,
+    /// 上端からこの高さ（px）までは何も描いていないので、レーザーが素通りする（[`Overlay::set_open_top`]）。
+    pub open_top: f32,
     /// 中身が入力を受けない（[`Overlay::set_input_blocked`]）。レーザーは指し、掴む・角で大きさを変える操作はできる。
     /// 面に重ねた子（[`Parent::over`]）も同じ。
     pub input_blocked: bool,

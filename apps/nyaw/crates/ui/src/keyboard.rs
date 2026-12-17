@@ -19,7 +19,7 @@ mod swap;
 mod view;
 pub use catalog::{
     LanguageEntry, edit_keyboards, engine_of, form_name, keyboards, language_autonym,
-    language_keyboards, language_name, languages, languages_by_name,
+    language_keyboards, language_name, languages, languages_by_name, registered_keyboards,
 };
 pub use ime::{
     FieldText, awaiting, can_convert, candidates, composing, edit_engine, engine_answer,
@@ -1125,6 +1125,105 @@ mod tests {
                 "{layout}"
             );
         }
+    }
+
+    /// 候補欄は、候補が届くと少しずつ出て、広げるボタンで少しずつキーの並びの上まで広がり、変換が終わると引っ込む。その間、
+    /// キーは動かない。
+    #[gpui::test]
+    fn the_candidate_bar_slides_without_moving_the_keys(cx: &mut TestAppContext) {
+        use kernel::subsystems::ime::{Event, Segment, State, Update};
+        cx.update(|cx| {
+            crate::install(cx);
+            cx.set_global(design::Motion::default());
+            let mozc = preferences::LanguageKeyboard {
+                language: "ja".into(),
+                engine: Some("mozc".into()),
+                form: preferences::KeyboardForm::Xkb {
+                    layout: "us".into(),
+                    variant: String::new(),
+                },
+            };
+            preferences::edit_keyboards(cx, |k| *k = k.clone().with([mozc]));
+        });
+        design::drive::hold();
+        let db = kernel::subsystems::keyboard::Database::bundled().unwrap();
+        let keyboard = db.keyboard(&Layout::new("us", "")).unwrap();
+        let mut size = (0, 0);
+        let mut session = None;
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            focus_input(0, &cx.focus_handle(), window, cx);
+            let control = cx.default_global::<crate::PanelControl>();
+            session = control.requests.drain(..).find_map(|r| match r {
+                kernel::Request::Ime(kernel::subsystems::ime::Command::Begin {
+                    session, ..
+                }) => Some(session),
+                _ => None,
+            });
+            show_keyboard(0, KeyboardMode::Transient, cx);
+            let control = cx.default_global::<crate::PanelControl>();
+            let spec = control.spawns.pop().unwrap();
+            size = spec.resolution();
+            let view = spec.build(1, window, cx);
+            let panel = view.clone().downcast::<KeyboardPanel>().unwrap();
+            let keys = panel.read(cx).keyboard.clone();
+            keys.update(cx, |view, _| {
+                view.keyboard = Some(keyboard);
+                view.loading = false;
+            });
+            crate::PanelRoot::new(view)
+        });
+        cx.simulate_resize(gpui::size(gpui::px(size.0 as f32), gpui::px(size.1 as f32)));
+        let send = |candidates: &[&str], cx: &mut gpui::VisualTestContext| {
+            let preedit = candidates.iter().take(1).map(|text| Segment {
+                text: (*text).into(),
+                focused: true,
+            });
+            let update = Update {
+                session: session.unwrap(),
+                state: State {
+                    preedit: preedit.collect(),
+                    candidates: candidates.iter().map(|c| (*c).into()).collect(),
+                    ..State::default()
+                },
+                ..Update::default()
+            };
+            cx.cx.update(|cx| ime::event(Event::Update(update), cx));
+        };
+        // 時計を `ms` 進めて描き直し、候補欄の高さ（無ければ 0）とキーの並びの位置を返す。
+        let after = |ms: u64, cx: &mut gpui::VisualTestContext| {
+            design::drive::advance(std::time::Duration::from_millis(ms));
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            let bar = cx.debug_bounds("candidate-bar");
+            (
+                bar.map_or(0., |b| f32::from(b.size.height)),
+                cx.debug_bounds("virtual-keyboard").unwrap(),
+            )
+        };
+        let (none, keys) = after(0, cx);
+        assert_eq!(none, 0.);
+        // 出る途中と、出終わり。
+        send(&["漢字", "感じ"], cx);
+        after(0, cx);
+        let (rising, at) = after(40, cx);
+        let (row, _) = after(2000, cx);
+        assert!(0. < rising && rising < row, "{rising} {row}");
+        assert_eq!(at, keys);
+        // 広げる途中と、広げ終わり。
+        let toggle = cx.debug_bounds("candidates-toggle").unwrap().center();
+        cx.simulate_click(toggle, gpui::Modifiers::none());
+        after(0, cx);
+        let (growing, at) = after(40, cx);
+        let (full, _) = after(2000, cx);
+        assert!(row < growing && growing < full, "{row} {growing} {full}");
+        assert_eq!(at, keys);
+        // 変換が終わると、縮みながら引っ込む。
+        send(&[], cx);
+        after(0, cx);
+        let (falling, at) = after(40, cx);
+        assert!(0. < falling && falling < full, "{falling}");
+        assert_eq!(at, keys);
+        assert_eq!(after(2000, cx), (0., keys));
     }
 
     #[gpui::test]

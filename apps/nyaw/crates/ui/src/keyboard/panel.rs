@@ -1,9 +1,15 @@
 //! 召喚したキーボードのパネル（地にキーと閉じるボタンを載せる）と、その大きさ・置き方。設定の見本（[`preview`]）も
 //! 同じ地に描く。
 use super::{InputRouting, KeyboardMode, KeyboardView, ime, keyboard_kind, view::KEY_UNIT};
-use design::components::{self, Variant};
+use design::{
+    animation::{Motion, Transition},
+    components::{self, Variant},
+};
 use gpui::{App, AppContext, Context, ScrollHandle, Window, div, point, prelude::*, px, rgba};
-use kernel::{PanelCommand, PanelId, Vec2, subsystems::keyboard::KeyboardType};
+use kernel::{
+    PanelCommand, PanelId, Vec2,
+    subsystems::{ime::State, keyboard::KeyboardType},
+};
 
 /// F キーの段の右端（F12 の右端。1u）。ここからメインのキーの右端まで（1u と右端を伸ばした分）に閉じるボタンを置く。
 const FUNCTION_ROW_END_U: f32 = 14.;
@@ -53,8 +59,9 @@ pub(super) const INSET: f32 = design::components::PANEL_MARGIN + PADDING;
 const CANDIDATES: f32 = components::BUTTON_HEIGHT;
 const CANDIDATES_GAP: f32 = design::spacing::SM;
 
-/// 相手 `mode` のキーボードが、キーの並びの上に候補欄のために取る高さ（px）。候補のあるときだけ取ると、打つたびにキーが動く。
-/// そのため、変換するキーボードが一覧にある間は常に取る。変換するものが無ければ取らない。
+/// 相手 `mode` のキーボードが、キーの並びの上に候補欄のために空けておく高さ（px）。パネルの大きさは候補の有無で変えず、
+/// 変換するキーボードが一覧にある間はいつも空けておく（打つたびにパネルを作り直さず、キーも動かさない）。候補の無い間は、
+/// 空けた所に何も描かず、レーザーも素通りさせる（[`KeyboardPanel::slide`]）。
 pub(super) fn candidate_space(mode: KeyboardMode, cx: &mut App) -> f32 {
     let converts = mode == KeyboardMode::Transient
         && super::keyboards(cx)
@@ -137,16 +144,38 @@ pub(super) struct KeyboardPanel {
 }
 
 /// 候補欄の表示の状態。
-#[derive(Default)]
 struct Candidates {
     /// 候補をキーの並びの上まで広げて出している。
     expanded: bool,
+    /// 候補欄の出具合（0 = 無い、1 = 出ている）と、広がり具合（0 = 1 行、1 = キーの並びの上まで）。
+    open: Transition,
+    grow: Transition,
+    /// 描く候補。候補が無くなった後も、候補欄が引っ込み終えるまで残す。
+    shown: State,
+    /// レーザーを素通りさせている高さ（[`PanelCommand::OpenTop`]）。
+    passed: f32,
     row: ScrollHandle,
     grid: ScrollHandle,
     /// 最後に描いた候補と、選んでいた位置。変わったときにスクロールの位置を合わせる。
     seen: (Vec<String>, Option<usize>),
     /// 続きを頼んだときの候補の数。同じ続きを何度も頼まない。
     asked: usize,
+}
+
+impl Default for Candidates {
+    fn default() -> Self {
+        Self {
+            expanded: false,
+            open: Transition::rest(0.),
+            grow: Transition::rest(0.),
+            shown: State::default(),
+            passed: 0.,
+            row: ScrollHandle::new(),
+            grid: ScrollHandle::new(),
+            seen: Default::default(),
+            asked: 0,
+        }
+    }
 }
 
 impl KeyboardPanel {
@@ -182,7 +211,7 @@ impl KeyboardPanel {
 }
 
 impl Render for KeyboardPanel {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = design::Theme::current(cx);
         let panel = self.panel;
         // 譲られたら（[`hand_over_os_keyboard`]）打つ先を合わせる。
@@ -221,6 +250,7 @@ impl Render for KeyboardPanel {
                 crate::commands(panel, [resize, anchor], cx);
             }
         }
+        let space = self.slide(window, cx);
         let key = self.keyboard.read(cx).appearance(cx);
         let close = close_key(
             &theme,
@@ -229,7 +259,7 @@ impl Render for KeyboardPanel {
             key.gap,
             key.corner_radius,
             KEY_UNIT,
-            (PADDING, PADDING + self.above),
+            (PADDING, PADDING + space),
         )
         .tooltip(i18n::t(cx, "common.close"))
         // ホバーと押下で赤くし、X を赤の上で読める色にする（閉じる操作の印）。
@@ -245,11 +275,11 @@ impl Render for KeyboardPanel {
             .bg(gpui::rgba(theme.key_deck))
             .flex()
             .flex_col()
-            .gap(gpui::px(CANDIDATES_GAP))
+            // 地の上端だけを動かす。キーの並びの、パネルの中の位置は変わらない。
+            .top(px(design::components::PANEL_MARGIN + self.above - space))
             .p(gpui::px(PADDING));
-        let row = (self.above > 0.).then(|| div().flex_none().h(px(CANDIDATES)));
-        let candidates = row.is_some().then(|| self.candidates(&theme, cx));
-        card.children(row)
+        let candidates = (space > 0.).then(|| self.candidates(space, &theme, cx));
+        card.child(div().flex_none().h(px(space)))
             .child(self.keyboard.clone())
             .child(close)
             .children(candidates)
@@ -257,10 +287,49 @@ impl Render for KeyboardPanel {
 }
 
 impl KeyboardPanel {
-    /// 候補欄。1 行に並べ、右端のボタンでキーの並びの上まで広げる。広げている間は、キーを押せない。
-    fn candidates(&mut self, theme: &design::Theme, cx: &mut Context<Self>) -> gpui::Div {
+    /// 候補欄を、候補が届いたら出し、変換が終わったら引っ込める。キーの並びの上の、今の高さ（px）を返す。
+    fn slide(&mut self, window: &mut Window, cx: &mut Context<Self>) -> f32 {
         let state = ime::state(cx).cloned().unwrap_or_default();
+        let (now, animated) = (design::drive::now(), design::drive::animated(cx));
         let bar = &mut self.candidates;
+        // 変換の途中で候補が一度無くなっても、引っ込めない（打つたびに出入りさせない）。
+        let wanted =
+            !state.candidates.is_empty() || (bar.open.target() > 0. && !state.preedit.is_empty());
+        let open = wanted && self.above > 0.;
+        bar.expanded &= !state.candidates.is_empty();
+        if open || !state.candidates.is_empty() {
+            bar.shown = state;
+        }
+        let go = |t: &mut Transition, on: bool| {
+            let motion = if on { Motion::Enter } else { Motion::Exit };
+            t.go(f32::from(u8::from(on)), motion, now, animated);
+            t.at(now)
+        };
+        let (opened, opening) = go(&mut bar.open, open);
+        let (_, growing) = go(&mut bar.grow, bar.expanded);
+        if opening || growing {
+            design::drive::keep_drawing(window, cx);
+        }
+        let passed = if open { 0. } else { self.above };
+        if self.candidates.passed != passed {
+            self.candidates.passed = passed;
+            crate::command(self.panel, PanelCommand::OpenTop(passed), cx);
+        }
+        self.above * opened
+    }
+
+    /// 候補欄（今の高さは `space`）。1 行に並べ、右端のボタンでキーの並びの上まで広げる。広げている間は、キーを押せない。
+    fn candidates(
+        &mut self,
+        space: f32,
+        theme: &design::Theme,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let full = self.kind.height() * KEY_UNIT + space;
+        let bar = &mut self.candidates;
+        let state = bar.shown.clone();
+        let grow = bar.grow.at(design::drive::now()).0;
+        let open = bar.open.at(design::drive::now()).0;
         let seen = (&bar.seen.0, bar.seen.1);
         if seen != (&state.candidates, state.selected) {
             // 続きを読み足したのではなく、候補が入れ替わった。
@@ -274,8 +343,9 @@ impl KeyboardPanel {
             }
             bar.seen = (state.candidates.clone(), state.selected);
         }
-        bar.expanded &= !state.candidates.is_empty();
         let expanded = bar.expanded;
+        // 閉じるときも、1 行に戻り終えるまでは広げた並びのまま縮める。
+        let grid = expanded || grow > 0.;
         if expanded && state.more && bar.asked < state.candidates.len() {
             // 下の端から 1 画面の内側まで来たら、続きを読む。
             let below = bar.grid.max_offset().y + bar.grid.offset().y;
@@ -306,7 +376,7 @@ impl KeyboardPanel {
                 }))
         });
         let list = div().id("keyboard-candidates").flex().flex_1().min_w_0();
-        let list = if expanded {
+        let list = if grid {
             list.h_full()
                 .flex_wrap()
                 .content_start()
@@ -333,16 +403,20 @@ impl KeyboardPanel {
         }));
         let filled = !state.candidates.is_empty();
         div()
+            .debug_selector(|| "candidate-bar".into())
             .absolute()
             .top(px(PADDING))
             .left(px(PADDING))
             .right(px(PADDING))
             .flex()
             .gap(px(design::spacing::SM))
-            .map(|d| match expanded {
-                true => d.bottom(px(PADDING)).bg(rgba(theme.key_deck)).occlude(),
-                false => d.h(px(CANDIDATES)),
-            })
+            .opacity(open)
+            .overflow_hidden()
+            .h(px({
+                let row = CANDIDATES.min(space);
+                row + (full - row) * grow
+            }))
+            .when(grid, |d| d.bg(rgba(theme.key_deck)).occlude())
             .child(list.children(items))
             .children(filled.then_some(toggle))
     }

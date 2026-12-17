@@ -19,6 +19,7 @@ use std::{
 };
 
 pub mod keysym;
+mod letters;
 mod settings;
 
 #[cfg(target_os = "linux")]
@@ -46,6 +47,24 @@ pub struct Engine {
     pub name: String,
     /// 変換先の言語（`ja`、`zh-Hans`、`ko`）。
     pub language: String,
+    /// キーから受け取る字母（ハングル、注音など）。`<打つ字>=<字母>` を空白で区切って並べる。打った字をそのまま受け取る
+    /// エンジン（ローマ字や拼音）では空。
+    pub letters: &'static str,
+}
+
+/// 利用者がデスクトップの入力メソッドに登録している項目。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Registered {
+    /// 変換エンジン（[`Engine::id`]）。配列だけの項目では `None`。
+    pub engine: Option<String>,
+    /// 使う XKB の配列の名前と変種。
+    pub layout: (String, String),
+}
+
+/// 利用者がデスクトップの fcitx5 に登録しているキーボードと変換エンジン。登録の順に並べる。設定のファイルを読むだけで、変えない。
+/// fcitx5 を使っていないか、読めなければ空。
+pub fn registered() -> Vec<Registered> {
+    platform::registered()
 }
 
 /// エンジンに渡す打鍵。物理キーは含めないので、キーの並びを持たない入力（フリックなど）からも作れる。

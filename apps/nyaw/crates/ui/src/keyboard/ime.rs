@@ -146,6 +146,8 @@ pub fn engine_settings<'a>(engine: &str, cx: &'a App) -> Option<&'a Settings> {
 /// （[`keep_engine_answer`]）。
 pub fn edit_engine(engine: String, edit: Edit, cx: &mut App) -> u64 {
     restart_with(Command::Edit { engine, edit }, cx);
+    // ハングルの打ち方を変えると、キーに併記する字母（[`Engine::letters`]）が変わる。
+    send(Command::List, cx);
     let composer = cx.default_global::<Composer>();
     composer.settings_waiting += 1;
     composer.settings_sent += 1;
@@ -203,6 +205,17 @@ pub fn candidates(cx: &App) -> Vec<String> {
 /// 変換の状態（候補欄と、変換を確かめる試験が読む）。
 pub fn state(cx: &App) -> Option<&State> {
     cx.try_global::<Composer>().map(|c| &c.state)
+}
+
+/// 選んでいるキーボードの変換エンジンが、キーから受け取る字母。エンジンを調べ終えていないか、変換しないなら空。
+pub(super) fn letters(cx: &App) -> &'static str {
+    let keyboards = preferences::keyboards(cx);
+    let id = keyboards.current().and_then(|k| k.engine.as_ref());
+    let engines = cx.try_global::<Composer>().and_then(|c| c.engines.as_ref());
+    let engine = engines
+        .zip(id)
+        .and_then(|(engines, id)| engines.iter().find(|e| e.id == *id));
+    engine.map_or("", |e| e.letters)
 }
 
 /// 今の入力のモード（全角/半角のキーの刻印に出す）。変換しないキーボードと、モードの無いエンジンでは `None`。

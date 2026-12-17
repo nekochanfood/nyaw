@@ -42,6 +42,7 @@ fn engine(id: &str, name: &str, language: &str) -> Engine {
         id: id.into(),
         name: name.into(),
         language: language.into(),
+        letters: "",
     }
 }
 
@@ -122,6 +123,11 @@ pub(crate) fn dictionary(engine: &str) -> Option<(&'static str, Dictionary)> {
         words: Vec::new(),
     };
     Some((key, dictionary))
+}
+
+/// fcitx5 は Linux だけで使う。
+pub(crate) fn registered() -> Vec<super::Registered> {
+    Vec::new()
 }
 
 pub(crate) fn learned_together(_: &str) -> bool {
@@ -296,7 +302,7 @@ impl Backend for Engines {
             engines.push(engine(mozc::ENGINE, "Mozc", "ja"));
         }
         if self.programs.join(panther::PROGRAM).exists() {
-            engines.extend(panther::engines());
+            engines.extend(panther::engines(&Store::load_or_default(&self.dir)));
         }
         Ok(engines)
     }
