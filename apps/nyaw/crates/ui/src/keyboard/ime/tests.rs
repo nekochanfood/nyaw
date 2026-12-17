@@ -272,15 +272,29 @@ fn a_picked_candidate_survives_leaving_the_field(cx: &mut TestAppContext) {
     let (form, cx) = open(cx);
     focus_on(&form, 0, false, cx);
     tap("a", cx);
-    cx.update(|_, cx| select(0, cx));
+    cx.update(|_, cx| select(0, "亜".into(), cx));
     assert_eq!(sent(cx), [], "一覧が古い間は選ばない");
     let shown = Update {
-        state: composing("あ"),
+        state: State {
+            candidates: vec!["亜".into(), "阿".into()],
+            ..composing("あ")
+        },
         ..Update::default()
     };
     answer(cx, shown);
-    cx.update(|_, cx| select(0, cx));
-    let [Command::Select { index: 0, serial }] = sent(cx)[..] else {
+    cx.update(|_, cx| select(0, "阿".into(), cx));
+    assert_eq!(
+        sent(cx),
+        [],
+        "押したボタンの候補が、今の一覧の同じ位置に無ければ選ばない"
+    );
+    cx.update(|_, cx| select(0, "亜".into(), cx));
+    let [
+        Command::Select {
+            index: 0, serial, ..
+        },
+    ] = sent(cx)[..]
+    else {
         panic!("the choice was not sent")
     };
     let session = cx.update(|_, cx| cx.global::<Composer>().session);
@@ -359,4 +373,45 @@ fn a_field_that_turns_secret_stops_reaching_the_engine(cx: &mut TestAppContext) 
     assert_eq!(values(&form, cx), ["あp", ""]);
     turn(false, cx);
     assert!(matches!(tap("a", cx)[..], [.., Command::Key(_)]));
+}
+
+/// 同じエンジンを使う別の項目へ替えると、変換中の文字列を確定し、入力を始めなおす。同じ項目を選びなおしたときは続ける。
+#[gpui::test]
+fn switching_to_another_keyboard_with_the_same_engine_commits(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    let english = LanguageKeyboard {
+        language: "en".into(),
+        ..keyboard(Some("mozc"))
+    };
+    cx.update(|_, cx| preferences::edit_keyboards(cx, |k| k.add(english)));
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    answer(
+        cx,
+        Update {
+            state: composing("あ"),
+            ..Update::default()
+        },
+    );
+    sent(cx);
+    cx.update(|_, cx| follow(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        values(&form, cx),
+        ["", ""],
+        "選びなおしただけなら変換を続ける"
+    );
+    assert_eq!(sent(cx), []);
+    cx.update(|_, cx| {
+        // 最後に足した英語の項目を選ぶ。
+        preferences::edit_keyboards(cx, |k| k.select(usize::MAX));
+        switched(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ", ""]);
+    let sent = sent(cx);
+    assert!(
+        matches!(sent[..], [Command::End, Command::Begin { .. }]),
+        "{sent:?}"
+    );
 }

@@ -726,7 +726,11 @@ impl KeyboardView {
                     catalog::edit_keyboards(cx, |k| k.select(i));
                     this.list_open = false;
                     this.follow_own(cx);
-                    ime::follow(cx);
+                    // 別の項目に替えたら、同じエンジンでも変換中の文字列を確定する。選びなおしただけなら続ける。
+                    match selected {
+                        true => ime::follow(cx),
+                        false => ime::switched(cx),
+                    }
                     cx.notify();
                 }))
             })
