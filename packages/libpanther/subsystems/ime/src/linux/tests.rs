@@ -384,11 +384,15 @@ fn a_stop_ends_a_call_that_fcitx_does_not_answer() {
     freeze(&f._fcitx);
     let stopped = Arc::new(Mutex::new(None));
     let set = stopped.clone();
+    let (calling, called) = std::sync::mpsc::channel();
     thread::spawn(move || {
+        // 呼び出しを始めてから止める。止めた fcitx5 は応答しないので、止めたときには呼び出しは応答を待っている。
+        called.recv().unwrap();
         thread::sleep(Duration::from_millis(200));
         *set.lock().unwrap() = Some(Instant::now());
         stop.store(true, Ordering::Relaxed);
     });
+    calling.send(()).unwrap();
     assert!(f.engines().is_err());
     // 止める前には戻らない（止めた fcitx5 は応答しない）。
     let stopped = stopped.lock().unwrap().expect("returned before the stop");
