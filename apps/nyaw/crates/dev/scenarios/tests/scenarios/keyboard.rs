@@ -338,9 +338,10 @@ impl Learned {
             .unwrap()
             .as_nanos();
         let name = format!("ime-scenario-{}-{nanos}", std::process::id());
-        let learned = Self(std::env::temp_dir().join(name));
-        std::fs::create_dir(&learned.0).unwrap();
-        learned
+        // 作れたときだけ片付けを任せる（先にあったフォルダーは、この試験のものではない）。
+        let path = std::env::temp_dir().join(name);
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
     }
 }
 
