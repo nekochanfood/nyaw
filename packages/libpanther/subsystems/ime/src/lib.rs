@@ -195,19 +195,28 @@ impl Drop for Ime {
 impl Ime {
     /// ワーカーを起動する。エンジンは、必要になるまで起動しない。
     pub fn start() -> Self {
-        Self::spawn(|| {
-            backend(
-                os::config_dir()
-                    .ok_or("no configuration directory")?
-                    .join("ime"),
-            )
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = stop.clone();
+        Self::spawn_with(stop, move || {
+            let dir = os::config_dir()
+                .ok_or("no configuration directory")?
+                .join("ime");
+            backend(dir, &stopping)
         })
     }
 
+    #[cfg(test)]
     fn spawn(start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static) -> Self {
+        Self::spawn_with(Arc::new(AtomicBool::new(false)), start)
+    }
+
+    /// `stop` は、ドロップしたときに立てる。エンジンに渡すと、応答を待っている途中でも終了に移れる。
+    fn spawn_with(
+        stop: Arc<AtomicBool>,
+        start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static,
+    ) -> Self {
         let (commands, received) = mpsc::channel();
         let (sender, events) = mpsc::channel();
-        let stop = Arc::new(AtomicBool::new(false));
         let fallback = sender.clone();
         let stopping = stop.clone();
         // 起動できなければ、受信側ごと捨てられ、依頼は `send` がその場で返す。
@@ -277,17 +286,17 @@ impl Ime {
 }
 
 #[cfg(target_os = "linux")]
-fn backend(dir: PathBuf) -> Result<Box<dyn Backend>> {
+fn backend(dir: PathBuf, _: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
     Ok(Box::new(linux::Fcitx::start(&dir)?))
 }
 
 #[cfg(windows)]
-fn backend(dir: PathBuf) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(windows::Mozc::start(&dir)?))
+fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
+    Ok(Box::new(windows::Mozc::start(&dir, stop.clone())?))
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
-fn backend(_: PathBuf) -> Result<Box<dyn Backend>> {
+fn backend(_: PathBuf, _: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
     Err("no input method engine for this system".into())
 }
 
