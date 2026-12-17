@@ -4,7 +4,7 @@
 //! - `page`: 好みの設定、ユーザー辞書（`words_page`）への行、学習した内容の消去。
 //! - `words_page`: 単語を登録する欄と、登録した単語の一覧。
 
-use std::cell::OnceCell;
+use std::{cell::OnceCell, collections::HashMap};
 
 use design::components::{self, Variant};
 use design::{Theme, font_size, spacing};
@@ -13,7 +13,10 @@ use gpui::{
     px, rgba,
 };
 use kernel::subsystems::ime::{Choice, Dictionary, Edit, Engine, Learning, OFF, ON, Reading, Word};
-use ui::keyboard::{composing, edit_engine, engine_answer, engine_settings, keep_engine_answer};
+use ui::keyboard::{
+    composing, edit_engine, engine_answer, engine_settings, engine_settings_settled,
+    keep_engine_answer,
+};
 
 use crate::{Page, Settings, confirm::Confirm, keyboards};
 
@@ -24,6 +27,10 @@ pub struct Opened {
     pub name: SharedString,
     /// 選択肢を開いている行。
     menu: Option<SharedString>,
+    /// 変えるように頼んだ好みの値（項目の ID ごと）。結果がすべて届くまでは、画面はこの値を見せ、次の操作もこの値から
+    /// 決める（結果を待つ間にスイッチを 2 回押しても、同じ値を 2 回送らない）。届いた後は、届いた設定の値を使う（変え
+    /// られなかったときは元の値に戻る）。
+    sent: HashMap<String, String>,
     text: Field,
     reading: Field,
     /// 単語の種類（[`Dictionary::kinds`] の位置）。
@@ -196,29 +203,40 @@ fn option(
     let id = format!("engine-option-{}", choice.id);
     let label = named("option", &choice.id, &choice.name, cx);
     let glyph = &design::icons::SLIDERS_HORIZONTAL;
+    let now = match engine_settings_settled(cx) {
+        true => None,
+        false => s.engine.sent.get(&choice.id),
+    };
+    let now = now.unwrap_or(&choice.value);
     let set = |row: components::Button, value: &str, cx: &mut Context<Settings>| {
-        let edit = Edit::Set {
-            id: choice.id.clone(),
-            value: value.into(),
-        };
+        let (id, value) = (choice.id.clone(), value.to_owned());
         row.on_click(cx.listener(move |this, _, _, cx| {
-            edit_engine(this.engine.id.clone(), edit.clone(), cx);
+            if engine_settings_settled(cx) {
+                this.engine.sent.clear();
+            }
+            this.engine.sent.insert(id.clone(), value.clone());
+            let edit = Edit::Set {
+                id: id.clone(),
+                value: value.clone(),
+            };
+            edit_engine(this.engine.id.clone(), edit, cx);
             this.engine.menu = None;
             cx.notify();
         }))
     };
     if choice.values.is_empty() {
-        let on = choice.value == ON;
+        let on = now == ON;
         let to = if on { OFF } else { ON };
         return set(components::switch_item(theme, id, glyph, label, on), to, cx);
     }
     let name = |(value, name): &(String, String), cx: &App| {
         named(&format!("value.{}", choice.id), value, name, cx)
     };
-    let now = choice.values.iter().find(|(v, _)| *v == choice.value);
-    let now = now.map_or_else(|| choice.value.clone().into(), |v| name(v, cx));
+    let chosen = now.clone();
+    let now = choice.values.iter().find(|(v, _)| *v == chosen);
+    let now = now.map_or_else(|| chosen.clone().into(), |v| name(v, cx));
     let items = choice.values.iter().enumerate().map(|(i, value)| {
-        let chosen = value.0 == choice.value;
+        let chosen = value.0 == chosen;
         let id = format!("{id}-{i}");
         let row = components::select_option(theme, id, name(value, cx), chosen);
         set(row, &value.0, cx)

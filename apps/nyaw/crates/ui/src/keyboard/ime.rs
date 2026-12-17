@@ -12,7 +12,10 @@ use kernel::{
         keyboard::Stroke,
     },
 };
-use std::{collections::VecDeque, rc::Rc};
+use std::{
+    collections::{HashMap, VecDeque},
+    rc::Rc,
+};
 
 /// キーボードで打っている入力欄。
 #[derive(Clone)]
@@ -44,8 +47,9 @@ struct Composer {
     /// 終えた入力のうち、まだ結果の届いていない依頼があるもの。
     leaving: Vec<Leaving>,
     forget_failed: bool,
-    /// 設定の画面を開いている変換エンジンの設定（最後に届いたもの）。
-    settings: Option<Settings>,
+    /// 設定の画面を開いている変換エンジンの設定（エンジンごとに、最後に届いたもの）。設定の画面が 2 つ開いていても、
+    /// 後に開いた画面の結果が、先の画面のエンジンの結果を消さない。
+    settings: HashMap<String, Settings>,
     /// 送った設定の問い合わせと変更のうち、結果がまだ届いていないものの数。
     settings_waiting: usize,
     /// 送った設定の問い合わせと変更の数と、結果が届いた数。結果は送った順に届く。
@@ -124,7 +128,7 @@ fn restart_with(command: Command, cx: &mut App) {
 
 /// 変換エンジン `engine` の設定を調べ始める。届くまで、[`engine_settings`] は `None` を返す。
 pub fn open_engine_settings(engine: String, cx: &mut App) {
-    cx.default_global::<Composer>().settings = None;
+    cx.default_global::<Composer>().settings.remove(&engine);
     send(Command::Settings { engine }, cx);
     let composer = cx.default_global::<Composer>();
     composer.settings_waiting += 1;
@@ -133,8 +137,7 @@ pub fn open_engine_settings(engine: String, cx: &mut App) {
 
 /// 変換エンジン `engine` の、最後に届いた設定。
 pub fn engine_settings<'a>(engine: &str, cx: &'a App) -> Option<&'a Settings> {
-    let settings = cx.try_global::<Composer>()?.settings.as_ref();
-    settings.filter(|s| s.engine == engine)
+    cx.try_global::<Composer>()?.settings.get(engine)
 }
 
 /// 変換エンジン `engine` の設定を変える。変えた後の設定が届くと、[`engine_settings`] に反映する。この変更の番号を返す
@@ -182,6 +185,11 @@ pub fn awaiting(cx: &App) -> bool {
 /// 前の [`forget_learned`] で、学習した内容を消せなかった。
 pub fn forget_failed(cx: &App) -> bool {
     cx.try_global::<Composer>().is_some_and(|c| c.forget_failed)
+}
+
+/// 候補欄に出している候補。
+pub fn candidates(cx: &App) -> Vec<String> {
+    state(cx).map_or_else(Vec::new, |s| s.candidates.clone())
 }
 
 /// 変換の状態（候補欄が読む）。
@@ -401,7 +409,7 @@ pub(crate) fn event(event: Event, cx: &mut App) {
             {
                 *answer = Some(settings.clone());
             }
-            composer.settings = Some(settings);
+            composer.settings.insert(settings.engine.clone(), settings);
             cx.refresh_windows();
             return;
         }
