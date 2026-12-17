@@ -3,6 +3,7 @@
 //! The UI's rendering result is also sent to the VR mock every frame (rendering uses the CPU rasterizer in [`crate::raster`]).
 
 use gpui::{Bounds, Context, Pixels, Render, TestAppContext, VisualTestContext, Window};
+use kernel::subsystems::ime::Ime;
 use kernel::vr::{
     RawController,
     mock::{MockBackend, MockTexture},
@@ -343,5 +344,21 @@ impl<V: Render> Driver<V> for VrKit<'_, V> {
 
     fn app<R>(&mut self, f: impl FnOnce(&mut gpui::App) -> R) -> R {
         VrKit::app(self, f)
+    }
+
+    fn step(&mut self) -> &mut Self {
+        VrKit::step(self)
+    }
+
+    fn select_panel(&mut self, panel: PanelId) -> &mut Self {
+        self.panel(panel)
+    }
+
+    fn try_bounds(&mut self, selector: &'static str) -> Option<Bounds<Pixels>> {
+        VrKit::try_bounds(self, selector)
+    }
+
+    fn set_ime(&mut self, ime: Ime) {
+        self.kernel.set_ime(ime);
     }
 }

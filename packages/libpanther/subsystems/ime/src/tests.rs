@@ -1,4 +1,5 @@
 use super::*;
+use std::path::PathBuf;
 use std::time::Duration;
 
 /// 打った字をためる偽のエンジン。Enter で確定し、`!` で落ちる。`?` では、打鍵の結果を返した後に落ちる。打った字が
@@ -621,4 +622,73 @@ fn settings_are_changed_and_reported() {
         panic!("not settings")
     };
     assert!(s.failed && s.engine == "fake");
+}
+
+/// 学習した内容を使うプロセスは 1 つだけで、エンジンが終了してから次のプロセスが使える。
+#[test]
+fn only_one_process_uses_the_learned_words() {
+    /// ドロップしたときに、ロックがまだ持たれているかを記録する偽のエンジン。
+    struct Probe(PathBuf, Arc<AtomicBool>);
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            self.1.store(lock(&self.0).is_err(), Ordering::Relaxed);
+        }
+    }
+    impl Backend for Probe {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            Ok(Vec::new())
+        }
+        fn begin(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn key(&mut self, _: Key) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn select(&mut self, _: usize) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn end(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    let dir = std::env::temp_dir().join(format!("ime-lock-{}", std::process::id()));
+    let held = Arc::new(AtomicBool::new(false));
+    let engine = Locked {
+        backend: Box::new(Probe(dir.clone(), held.clone())),
+        _lock: lock(&dir).unwrap(),
+    };
+    // 別のプロセスは、ロックを取れない（同じプロセスでも、開いたファイルごとにロックする）
+    assert!(lock(&dir).is_err());
+    drop(engine);
+    // エンジンが終了するまではロックを持ち、その後で外す
+    assert!(held.load(Ordering::Relaxed));
+    drop(lock(&dir).unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 学習した内容は、ほかのプロセスが使っていなければ消す。使っていれば消さない。
+#[test]
+fn changes_wait_for_the_other_process() {
+    let dir = std::env::temp_dir().join(format!("ime-forget-{}", std::process::id()));
+    let learned = platform::learned(&dir, None);
+    for path in &learned {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "words").unwrap();
+    }
+    std::fs::create_dir_all(&dir).unwrap();
+    let other = lock(&dir).unwrap();
+    assert!(change_alone(&dir, None, &Edit::Forget).is_err());
+    assert!(learned.iter().all(|path| path.exists()));
+    drop(other);
+    change_alone(&dir, None, &Edit::Forget).unwrap();
+    assert!(learned.iter().all(|path| !path.exists()));
+    assert!(dir.join(LOCK).exists());
+    // 無いフォルダーは、消せたことにする
+    std::fs::remove_dir_all(&dir).unwrap();
+    change_alone(&dir, None, &Edit::Forget).unwrap();
+    assert!(!dir.exists());
 }

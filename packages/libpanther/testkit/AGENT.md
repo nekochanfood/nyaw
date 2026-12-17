@@ -25,10 +25,14 @@ pub trait Driver<V> {
     fn read<T>(&mut self, f: impl FnOnce(&V) -> T) -> T;
     fn color_at(&mut self, selector: &str) -> Rgba;
     fn app<R>(&mut self, f: impl FnOnce(&mut App) -> R) -> R; // GPUI のグローバル（`ui::settings` など）の読み書き
+    fn step(&mut self) -> &mut Self; // 1 フレーム進める
+    fn select_panel(&mut self, panel: PanelId) -> &mut Self; // 以降の操作と読み取りの対象のパネル（アプリが開いたキーボードなど）
+    fn try_bounds(&mut self, selector: &str) -> Option<Bounds<Pixels>>; // 描かれていなければ None
+    fn set_ime(&mut self, ime: Ime); // 文字の変換の差し替え（`Kernel::set_ime`。実エンジンなど）
 }
 ```
 
-マクロ `on_every_runtime!(test_fn, view_factory)` を用いることで、同一のテストシナリオを novr および VR の全ランタイムに対して網羅実行できる。3 番目の引数に `fn(&mut App)` を指定すると、キットを作る前に実行する（アプリの動作の差し込み）。
+マクロ `on_every_runtime!(test_fn, view_factory)` を用いることで、同一のテストシナリオを novr および VR の全ランタイムに対して網羅実行できる。3 番目の引数に `fn(&mut App)` を指定すると、キットを作る前に実行する（アプリの動作の差し込み）。シナリオ名の前に書いた属性（通常の実行に無いものが要るシナリオの `#[ignore = "..."]` など）は、両方のテストに付く。
 
 ### ランタイム別テストキット
 

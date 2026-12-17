@@ -41,6 +41,9 @@ pub mod vr_kit;
 mod watch;
 
 pub use desktop::DesktopKit;
+use gpui::{Bounds, Pixels};
+use kernel::PanelId;
+use kernel::subsystems::ime::Ime;
 pub use kernel::subsystems::input::Action;
 pub use kernel::vr::novr::Button;
 pub use kernel::vr::{Device, Hand, Pose, Quat, Vec2, Vec3};
@@ -69,29 +72,42 @@ pub trait Driver<V> {
     fn color_at(&mut self, selector: &'static str) -> u32;
     /// Reads or writes GPUI globals (such as the settings the frame loop copies from the kernel, `ui::settings`).
     fn app<R>(&mut self, f: impl FnOnce(&mut gpui::App) -> R) -> R;
+    /// Steps one frame of the production frame loop (panel operations from the views, rendering, input).
+    fn step(&mut self) -> &mut Self;
+    /// Selects the panel used for subsequent operations and reads (such as a panel the app opened itself, like the
+    /// keyboard, which gets the next PanelId).
+    fn select_panel(&mut self, panel: PanelId) -> &mut Self;
+    /// The bounds on the selected panel (logical pixels) of the element tagged with `debug_selector`, or `None` when it
+    /// is not rendered.
+    fn try_bounds(&mut self, selector: &'static str) -> Option<Bounds<Pixels>>;
+    /// Replaces text conversion (`Kernel::set_ime`), such as with the OS's real engines.
+    fn set_ime(&mut self, ime: Ime);
 }
 
 /// Creates tests that run a basic-operation scenario `scenario(&mut impl Driver<V>)` with the kit of every runtime.
 /// The tests are named `scenario::novr` / `scenario::vr`. `setup` (`fn(&mut App)`) runs before each kit is created, to
-/// plug in the app's behaviour (`panels::set_shell`).
+/// plug in the app's behaviour (`panels::set_shell`). Attributes written before the scenario's name (such as
+/// `#[ignore = "..."]` for a scenario that needs something the usual run doesn't have) go on both tests.
 #[macro_export]
 macro_rules! on_every_runtime {
-    ($scenario:ident, $build:expr) => {
-        $crate::on_every_runtime!($scenario, $build, |_: &mut gpui::App| {});
+    ($(#[$attr:meta])* $scenario:ident, $build:expr) => {
+        $crate::on_every_runtime!($(#[$attr])* $scenario, $build, |_: &mut gpui::App| {});
     };
-    ($scenario:ident, $build:expr, $setup:expr) => {
+    ($(#[$attr:meta])* $scenario:ident, $build:expr, $setup:expr) => {
         mod $scenario {
             // `$build` uses names from the caller's scope (such as the view type), so pull them in
             #[allow(unused_imports)]
             use super::*;
 
             #[gpui::test]
+            $(#[$attr])*
             fn novr(cx: &mut gpui::TestAppContext) {
                 cx.update($setup);
                 super::$scenario(&mut $crate::NoVrKit::new(cx, $build));
             }
 
             #[gpui::test]
+            $(#[$attr])*
             fn vr(cx: &mut gpui::TestAppContext) {
                 cx.update($setup);
                 super::$scenario(&mut $crate::VrKit::new(cx, $build));
