@@ -24,6 +24,10 @@ impl Drop for Dir {
 }
 
 fn start(name: &str) -> (Dir, Fcitx) {
+    start_with(name, Arc::new(AtomicBool::new(false)))
+}
+
+fn start_with(name: &str, stop: Arc<AtomicBool>) -> (Dir, Fcitx) {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -33,7 +37,7 @@ fn start(name: &str) -> (Dir, Fcitx) {
     // 共有の一時フォルダーに、ほかの利用者が先に置いたもの（リンクなど）を使わないよう、新しく作れたときだけ使う。
     std::fs::create_dir(&path).unwrap();
     let dir = Dir(path);
-    let fcitx = Fcitx::start(&dir.0).unwrap();
+    let fcitx = Fcitx::start(&dir.0, stop).unwrap();
     (dir, fcitx)
 }
 
@@ -218,9 +222,26 @@ fn results_belong_to_their_key() {
 fn a_dead_fcitx_is_reported() {
     let (_dir, mut f) = fcitx("dead", "mozc");
     write(&mut f, "a");
-    f._fcitx.0.kill().unwrap();
-    f._fcitx.0.wait().unwrap();
+    let mut child = f._fcitx.child();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    drop(child);
     let start = Instant::now();
     assert!(f.key(Key::default()).is_err());
     assert!(start.elapsed() < CALL_TIMEOUT + Duration::from_secs(1));
+}
+
+/// `Ime` をドロップしたら（`stop` が立ったら）、呼び出しを待っている途中でも fcitx5 は終了し、呼び出しは `Err` で戻る。
+#[test]
+#[ignore = "needs fcitx5"]
+fn a_stop_ends_fcitx_even_while_waiting() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (_dir, mut f) = start_with("stop", stop.clone());
+    stop.store(true, Ordering::Relaxed);
+    let start = Instant::now();
+    while f._fcitx.running() {
+        assert!(start.elapsed() < STOP_TIMEOUT, "fcitx5 is still running");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(f.end().is_err());
 }
