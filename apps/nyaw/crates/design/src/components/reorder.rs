@@ -79,11 +79,13 @@ pub fn reorder_list(
     let state = window.use_keyed_state(id, cx, |_, _| State::default());
     let (now, animated) = (drive::now(), drive::animated(cx));
     let (held, shifts) = state.update(cx, |s, _| {
-        if s.shifts.len() != count || s.order != order {
+        // 掴んでいる間に並びが替わったら掴みを取り消す。離して自分で並べ替えたあとは、`release` が残した着地のずれを
+        // 保つ（0 に戻すと、行が離した所から移った先へ跳ぶ）。
+        if s.shifts.len() != count || (s.order != order && s.grab.is_some()) {
             s.shifts = vec![Transition::rest(0.); count];
             s.grab = None;
-            s.order = order;
         }
+        s.order = order;
         let held = s.grab.map(|grab| (grab.from, s.held(grab, count)));
         let row = f32::from(s.bounds.size.height) / count.max(1) as f32;
         for (i, shift) in s.shifts.iter_mut().enumerate() {
