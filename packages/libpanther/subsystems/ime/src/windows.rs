@@ -167,6 +167,11 @@ impl Backend for Engines {
         if let Err(e) = self.end() {
             logger::warn!("the input method engine stopped", error = e);
         }
+        // 止めるよう頼まれた後は、次のプロセスを起動しない（起動すると、その終了を Ime の待つ時間の後まで待つことになる）。
+        if self.stop.load(Ordering::Relaxed) {
+            self.ask_to_stop();
+            return Err("the input method is stopping".into());
+        }
         let process = if engine == mozc::ENGINE {
             Process::Mozc
         } else if panther::ENGINES.iter().any(|(id, ..)| *id == engine) {
