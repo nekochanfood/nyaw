@@ -269,11 +269,18 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
             Store::add(dir, key, word.ok_or("the word cannot be registered")?)
         }
         (Edit::Forget, engine) => {
-            // 画面が消せると示したエンジンだけ。ほかの ID では、学習でないものを消し得る。
-            if let Some(engine) = engine
-                && platform::learning(dir, engine) != Learning::Own
-            {
-                return Err(format!("{engine:?} has no learning of its own").into());
+            // 画面が消せると示したエンジンだけ。ほかの ID では、学習でないものを消し得る。学習するかを選べる表形式の
+            // エンジン（Linux の五筆など）は、まだ学習した内容が無くても画面が消せると示す（エンジンに尋ねて分かる）。
+            // 置き場が名前で決まるエンジンは、置き場に何も無ければ、消すものも無い（`learning` が `Own` でないのは、
+            // 置き場に何も無いとき）。置き場を持たない ID と共有するエンジンは断る。
+            if let Some(engine) = engine {
+                match platform::learning(dir, engine) {
+                    Learning::Own => {}
+                    Learning::Unknown if !platform::learned(dir, Some(engine))?.is_empty() => {
+                        return Ok(());
+                    }
+                    _ => return Err(format!("{engine:?} has no learning of its own").into()),
+                }
             }
             let learned = platform::learned(dir, engine)?;
             // エンジンが自分でもロックを取る保存先（Windows の同梱のエンジン）は、アプリが落ちた後もエンジンが学習を書き出して

@@ -701,6 +701,20 @@ fn a_dropped_bus_that_does_not_answer_ends_in_its_own_time() {
     );
 }
 
+/// 拼音の辞書を書き出せなくても fcitx5 は起動し、拼音と双拼の設定だけが失敗を示す。
+#[test]
+#[ignore = "needs fcitx5"]
+fn an_unwritable_pinyin_dictionary_fails_only_pinyin() {
+    let dir = fresh("phrases");
+    // 置き換える先がフォルダーだと、辞書を書き出せない。
+    std::fs::create_dir_all(dir.0.join(DATA).join("pinyin/customphrase/x")).unwrap();
+    let mut f = Fcitx::start(&dir.0, Arc::new(AtomicBool::new(false)), None).unwrap();
+    for engine in PINYIN {
+        assert!(f.settings(engine).unwrap().failed, "{engine}");
+    }
+    assert!(!f.settings("hangul").unwrap().failed);
+}
+
 #[test]
 fn forgetting_one_engine_removes_only_its_own_learning() {
     use crate::{Edit, change};
@@ -709,8 +723,12 @@ fn forgetting_one_engine_removes_only_its_own_learning() {
     let data = dir.0.join(DATA);
     // エンジンの名前と同じでも、エンジンの学習でないもの（句読点の設定）は消さない。
     std::fs::create_dir_all(data.join("punctuation")).unwrap();
-    assert!(change(&dir.0, Some("punctuation"), &Edit::Forget).is_err());
+    change(&dir.0, Some("punctuation"), &Edit::Forget).unwrap();
     assert!(data.join("punctuation").exists());
+    // 学習するかを選べる表形式のエンジンは、まだ学習した内容が無くても消せる（何も消さない）。
+    change(&dir.0, Some("wbx"), &Edit::Forget).unwrap();
+    // 置き場を持たない名前は断る。
+    assert!(change(&dir.0, Some("table"), &Edit::Forget).is_err());
     // ほかのアプリと共有する学習は、このアプリからは消さない。
     assert!(change(&dir.0, Some("mozc"), &Edit::Forget).is_err());
     // 表形式のエンジンは、自分のファイルだけを消す。

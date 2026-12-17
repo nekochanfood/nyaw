@@ -528,6 +528,9 @@ fn choices(values: &Fields, types: &[(String, Vec<Field>)], name: &str, path: &s
 pub(crate) struct Fcitx {
     /// 設定の保存先。
     dir: PathBuf,
+    /// 登録した単語を、拼音の辞書に書き出せた。書けなければ、登録や削除が fcitx5 に届いていないので、拼音と双拼の設定を
+    /// `failed` にする。
+    phrases: bool,
     bus: Connection,
     messages: MessageIterator,
     context: OwnedObjectPath,
@@ -589,10 +592,13 @@ impl Fcitx {
         let phrases = Store::load_or_default(dir);
         let phrases = phrases.words("pinyin").iter();
         let phrases = phrases.filter_map(custom_phrase);
-        os::replace_private_file(
+        // 書けなくても、拼音の辞書を使わないエンジンは使えるので起動する。拼音と双拼の設定で知らせる。
+        let phrases = os::replace_private_file(
             &dir.join(DATA).join("pinyin/customphrase"),
             phrases.collect::<String>(),
-        )?;
+        )
+        .inspect_err(|e| logger::warn!("cannot write the pinyin dictionary for fcitx5", error = e))
+        .is_ok();
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
         let runtime = runtime.unwrap_or_else(|| "/tmp".into());
         // アドレスの読み取りも含めて、起動を待つ上限にする。
@@ -697,6 +703,7 @@ impl Fcitx {
         late()?;
         let mut this = Self {
             dir: dir.into(),
+            phrases,
             bus,
             messages,
             context,
@@ -1161,6 +1168,7 @@ impl Backend for Fcitx {
             Err(e) => return Err(e),
         };
         let mut settings = super::describe(&self.dir, engine, options);
+        settings.failed |= !self.phrases && dictionary(engine).is_some();
         // 学習するかを選べる表形式のエンジンは、まだ何も学習していなくても、学習すると分かる。
         if settings.learning == Learning::Unknown
             && settings.options.iter().any(|o| o.id == "Learning")
