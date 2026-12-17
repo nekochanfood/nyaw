@@ -218,11 +218,11 @@ fn keysym_of(stroke: &Stroke) -> Option<u32> {
 }
 
 /// 候補を選ぶ。`candidate` は、押したボタンが表示していた候補。結果を待っている依頼があるか、今の一覧の同じ位置が別の候補なら、
-/// 見えていた一覧は古いので選ばない。ワーカーも、届いた時点の一覧で同じように確かめる。
-pub(super) fn select(index: usize, candidate: String, cx: &mut App) {
+/// 見えていた一覧は古いので選ばない。ワーカーも、届いた時点の一覧で同じように確かめる。選んだかを返す。
+pub(super) fn select(index: usize, candidate: String, cx: &mut App) -> bool {
     let composer = cx.default_global::<Composer>();
     if !composer.pending.is_empty() || composer.state.candidates.get(index) != Some(&candidate) {
-        return;
+        return false;
     }
     composer.serial += 1;
     let serial = composer.serial;
@@ -235,6 +235,7 @@ pub(super) fn select(index: usize, candidate: String, cx: &mut App) {
         },
         cx,
     );
+    true
 }
 
 /// 候補の続きを読む。
