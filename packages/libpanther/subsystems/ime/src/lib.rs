@@ -7,6 +7,7 @@
 
 use std::{
     fmt,
+    fs::{File, OpenOptions, TryLockError},
     path::Path,
     sync::{
         Arc, Mutex,
@@ -301,10 +302,10 @@ impl Ime {
         let dir = || Some(os::config_dir()?.join("ime"));
         Self::spawn_with(
             stop,
-            move || platform::backend(&dir().ok_or("no configuration directory")?, &stopping),
+            move || locked(&dir().ok_or("no configuration directory")?, &stopping),
             move |engine, edit| {
                 let dir = dir().ok_or("no configuration directory")?;
-                change(&dir, engine, edit)
+                change_alone(&dir, engine, edit)
             },
         )
     }
@@ -406,12 +407,97 @@ fn ask(backend: &mut Option<Box<dyn Backend>>, engine: &str) -> (Settings, Optio
     }
 }
 
+/// [`lock`] を取ってから、エンジンを起動する。取れなければ（ほかのプロセスが使っていれば）起動しない。
+fn locked(dir: &Path, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
+    let lock = lock(dir)?;
+    let backend = platform::backend(dir, stop)?;
+    Ok(Box::new(Locked {
+        backend,
+        _lock: lock,
+    }))
+}
+
 /// エンジンに問い合わせられなかったときの、`engine` の設定。
 fn unavailable(engine: &str) -> Settings {
     Settings {
         engine: engine.into(),
         failed: true,
         ..Settings::default()
+    }
+}
+
+/// 学習した内容（`dir`）を使うプロセスを 1 つにするロックの、ファイルの名前。
+const LOCK: &str = "lock";
+
+/// `dir` に置く学習した内容を、このプロセスだけが使えるようにする。返したファイルを閉じるまでロックを持つ。
+///
+/// 同じ利用者がアプリを 2 つ起動すると、エンジンも 2 つ起動し、後から終了した方が、先に終了した方の書き出した内容を
+/// 上書きする。そのため、後から起動した方は `Err` を返し、エンジンを起動しない（変換せずに入力する）。ロックは OS が
+/// プロセスごとに管理するので、アプリが落ちたときも残らない。
+fn lock(dir: &Path) -> Result<File> {
+    std::fs::create_dir_all(dir)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => {
+            Err("another process is using the input method engine".into())
+        }
+        Err(TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
+/// [`change`] を、ほかのプロセスがエンジンを使っていないときだけ行う（[`lock`]）。使っている途中で変えると、そのエンジンが
+/// 終了するときに書き出す内容で上書きされるためである。使っていれば、変えずに `Err` を返す。
+fn change_alone(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
+    // まだ何も無ければ、消すものも無い（ロックのためにフォルダーを作らない）。
+    if matches!(edit, Edit::Forget) && !dir.exists() {
+        return Ok(());
+    }
+    let _lock = lock(dir)?;
+    change(dir, engine, edit)
+}
+
+/// [`lock`] を持ったエンジン。ドロップすると、エンジンが終了して学習した内容を書き出してから、ロックを外す。
+struct Locked {
+    backend: Box<dyn Backend>,
+    /// フィールドは宣言の順にドロップされるので、`backend` より後に置く。
+    _lock: File,
+}
+
+impl Backend for Locked {
+    fn alive(&mut self) -> bool {
+        self.backend.alive()
+    }
+    fn engines(&mut self) -> Result<Vec<Engine>> {
+        self.backend.engines()
+    }
+    fn begin(&mut self, engine: &str) -> Result<()> {
+        self.backend.begin(engine)
+    }
+    fn key(&mut self, key: Key) -> Result<Outcome> {
+        self.backend.key(key)
+    }
+    fn select(&mut self, index: usize) -> Result<Outcome> {
+        self.backend.select(index)
+    }
+    fn more(&mut self) -> Result<Outcome> {
+        self.backend.more()
+    }
+    fn poll(&mut self) -> Result<Option<Outcome>> {
+        self.backend.poll()
+    }
+    fn end(&mut self) -> Result<()> {
+        self.backend.end()
+    }
+    fn settings(&mut self, engine: &str) -> Result<Settings> {
+        self.backend.settings(engine)
+    }
+    fn set(&mut self, engine: &str, id: &str, value: &str) -> Result<()> {
+        self.backend.set(engine, id, value)
     }
 }
 

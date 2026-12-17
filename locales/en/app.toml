@@ -436,7 +436,7 @@ forget = "Clear learned words"
 forget_title = "Clear learned words?"
 forget_body = "This deletes the words and choices that nyaw learned from your conversions. You can't undo this. On Linux, words learned by some engines, such as Mozc and Anthy, stay because your desktop shares them."
 forget_ok = "Clear"
-forget_failed = "Couldn't clear the learned words. Try again."
+forget_failed = "Couldn't clear the learned words. If another copy of nyaw is running, close it and try again."
 # The row that opens the settings of a conversion engine.
 engine = "Conversion settings: {engine} ({language})"
 
@@ -456,7 +456,7 @@ forget_title = "Clear the learned words?"
 forget_body = "This deletes the record of the words you converted and the candidates you picked. It can't be undone. Your dictionary and settings stay."
 shared = "This engine shares its dictionary and learned words with the other apps on your desktop. Change them with the engine's own settings tool."
 empty = "This engine has no settings you can change in nyaw."
-failed = "Couldn't change the setting. Try again."
+failed = "Couldn't change the setting. If another copy of nyaw is running, close it and try again."
 
 # The keys are the engine's option IDs. An option that isn't listed keeps the name the engine gives it.
 [settings.engine.option]

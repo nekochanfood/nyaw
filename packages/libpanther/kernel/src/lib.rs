@@ -76,10 +76,10 @@ pub enum PanelCommand {
     MouseButtons,
     /// 掴んだとき、手で動かして頭へ向ける基準（このパネルから見た姿勢。`Overlay::set_grab_anchor`）。
     GrabAnchor(Option<Pose>),
-    /// 掴む基準を、パネルの今の幅に対する横の位置（中心から右へ、幅に対する割合）へ付け替え、今の基準（無ければ中心）の
-    /// あった所に新しい基準が来るようにパネルを動かす（`Overlay::move_grab_anchor_across`）。中身を組み直して基準の点
+    /// 掴む基準を、パネルの今の大きさに対する位置（中心から右・上へ、幅と高さに対する割合）へ付け替え、今の基準（無ければ
+    /// 中心）のあった所に新しい基準が来るようにパネルを動かす（`Overlay::move_grab_anchor_across`）。中身を組み直して基準の点
     /// （キーボードのホームポジション）が動いたときに使う。手で大きさを変えた後でも、中身の同じ点を指す。
-    MoveGrabAnchorAcross(f32),
+    MoveGrabAnchorAcross(Vec2),
     /// このパネルのイン・アウトアニメーションを有効化・無効化する。
     Animated(bool),
     /// このパネルが出ている間、空間全体を暗くする（`Overlay::set_veil`）。

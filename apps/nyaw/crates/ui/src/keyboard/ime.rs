@@ -390,6 +390,9 @@ fn type_stroke(field: &Field, stroke: &Stroke, cx: &mut App) -> Result<(), Strin
         if window.focused(cx).as_ref() != Some(&field.focus) {
             return Err("Input field no longer has focus".into());
         }
+        if !field.focus.is_rendered(window) {
+            return Err(GONE.into());
+        }
         dispatch(gpui_key(stroke), !stroke.shortcut(), window, cx);
         Ok(())
     })
@@ -405,9 +408,15 @@ fn insert(field: &Field, text: String, cx: &mut App) -> Result<(), String> {
     dispatch_to(field, key, true, cx)
 }
 
-/// フォーカスがほかの欄にあっても、入力欄 `field` でキー `key` を押す。
+/// 入力欄が画面から消えた（プラグインが欄を取り除いたなど）。消えた欄へ送ると、打鍵はウィンドウのルートに届く。
+const GONE: &str = "Input field no longer exists";
+
+/// フォーカスがほかの欄にあっても、入力欄 `field` でキー `key` を押す。欄が画面から消えていれば押さない。
 fn dispatch_to(field: &Field, key: Keystroke, character: bool, cx: &mut App) -> Result<(), String> {
     cx.update_window(field.window, |_, window, cx| {
+        if !field.focus.is_rendered(window) {
+            return Err(GONE.to_string());
+        }
         // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。
         let now = window.focused(cx);
         window.focus(&field.focus, cx);
@@ -415,8 +424,9 @@ fn dispatch_to(field: &Field, key: Keystroke, character: bool, cx: &mut App) -> 
         if let Some(now) = now.filter(|f| *f != field.focus) {
             window.focus(&now, cx);
         }
+        Ok(())
     })
-    .map_err(|e| e.to_string())
+    .map_err(|e| e.to_string())?
 }
 
 fn dispatch(keystroke: Keystroke, character: bool, window: &mut Window, cx: &mut App) {

@@ -4,6 +4,7 @@
 //! the emulator screen ([`NoVrKit::screenshot`]). No window is shown (the screen can be viewed with `PANTHER_E2E_WATCH`).
 
 use gpui::{Bounds, Context, Pixels, Render, TestAppContext, VisualTestContext, Window};
+use kernel::subsystems::ime::Ime;
 use kernel::vr::novr::{Button, Emulator};
 use kernel::{Kernel, PanelId};
 use panels::Frame;
@@ -222,5 +223,21 @@ impl<V: Render> Driver<V> for NoVrKit<'_, V> {
 
     fn app<R>(&mut self, f: impl FnOnce(&mut gpui::App) -> R) -> R {
         NoVrKit::app(self, f)
+    }
+
+    fn step(&mut self) -> &mut Self {
+        NoVrKit::step(self)
+    }
+
+    fn select_panel(&mut self, panel: PanelId) -> &mut Self {
+        NoVrKit::select_panel(self, panel)
+    }
+
+    fn try_bounds(&mut self, selector: &'static str) -> Option<Bounds<Pixels>> {
+        NoVrKit::try_bounds(self, selector)
+    }
+
+    fn set_ime(&mut self, ime: Ime) {
+        self.kernel.set_ime(ime);
     }
 }
