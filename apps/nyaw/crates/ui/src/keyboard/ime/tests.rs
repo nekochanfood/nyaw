@@ -670,3 +670,45 @@ fn late_changes_from_the_engine_survive_leaving_the_field(cx: &mut TestAppContex
     assert_eq!(values(&form, cx), ["A", ""]);
     assert!(cx.update(|_, cx| cx.global::<Composer>().leaving.is_empty()));
 }
+
+/// 変換中の文字列が無く候補だけが出ているときも、エンジンが後から確定した文字列は、元の入力欄へ入る。
+#[gpui::test]
+fn a_late_commit_while_only_candidates_were_shown_reaches_the_field(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    answer(
+        cx,
+        Update {
+            state: State {
+                candidates: vec!["亜".into(), "阿".into()],
+                ..State::default()
+            },
+            ..Update::default()
+        },
+    );
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    sent(cx);
+    focus_on(&form, 1, false, cx);
+    let [Command::End { serial }, ..] = sent(cx)[..] else {
+        panic!("the end was not sent")
+    };
+    for update in [
+        Update {
+            session,
+            commit: "亜".into(),
+            ..Update::default()
+        },
+        Update {
+            session,
+            serial: Some(serial),
+            ended: true,
+            ..Update::default()
+        },
+    ] {
+        cx.cx.update(|cx| event(Event::Update(update), cx));
+        cx.run_until_parked();
+    }
+    assert_eq!(values(&form, cx), ["亜", ""]);
+    assert!(cx.update(|_, cx| cx.global::<Composer>().leaving.is_empty()));
+}

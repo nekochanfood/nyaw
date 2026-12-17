@@ -193,7 +193,9 @@ pub(super) fn finish(cx: &mut App) {
         // エンジンが答えるまで待ち、その前に届いた結果を元の欄へ入れる。
         composer.serial += 1;
         let serial = composer.serial;
-        let waiting = !pending.is_empty() || !text.is_empty();
+        // 変換中の文字列が無く候補だけが出ているときも、エンジンは後から確定することがある（ワーカーは、状態が空でない
+        // 間は結果を受け取り続ける）。
+        let waiting = !pending.is_empty() || state != State::default();
         if waiting {
             pending.push_back((serial, None));
             composer.leaving.push(Leaving {
