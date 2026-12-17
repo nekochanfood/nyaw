@@ -7,7 +7,8 @@
 
 use std::{
     fmt,
-    path::PathBuf,
+    fs::{File, OpenOptions, TryLockError},
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -219,10 +220,7 @@ impl Ime {
         Self::spawn_with(
             stop,
             move || backend(dir().ok_or("no configuration directory")?, &stopping),
-            move || match dir().map(std::fs::remove_dir_all) {
-                Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-                _ => Ok(()),
-            },
+            move || forget(&dir().ok_or("no configuration directory")?),
         )
     }
 
@@ -313,17 +311,105 @@ impl Ime {
 
 #[cfg(target_os = "linux")]
 fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(linux::Fcitx::start(&dir, stop.clone())?))
+    let lock = lock(&dir)?;
+    let backend = Box::new(linux::Fcitx::start(&dir, stop.clone())?);
+    Ok(Box::new(Locked {
+        backend,
+        _lock: lock,
+    }))
 }
 
 #[cfg(windows)]
 fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(windows::Mozc::start(&dir, stop.clone())?))
+    let lock = lock(&dir)?;
+    let backend = Box::new(windows::Mozc::start(&dir, stop.clone())?);
+    Ok(Box::new(Locked {
+        backend,
+        _lock: lock,
+    }))
 }
 
 #[cfg(not(any(target_os = "linux", windows)))]
 fn backend(_: PathBuf, _: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
     Err("no input method engine for this system".into())
+}
+
+/// 学習した内容（`dir`）を使うプロセスを 1 つにするロックの、ファイルの名前。
+const LOCK: &str = "lock";
+
+/// `dir` に置く学習した内容を、このプロセスだけが使えるようにする。返したファイルを閉じるまでロックを持つ。
+///
+/// 同じ利用者が nyaw を 2 つ起動すると、エンジンも 2 つ起動し、後から終了した方が、先に終了した方の書き出した内容を
+/// 上書きする。そのため、後から起動した方は `Err` を返し、エンジンを起動しない（変換せずに入力する）。ロックは OS が
+/// プロセスごとに管理するので、アプリが落ちたときも残らない。
+fn lock(dir: &Path) -> Result<File> {
+    std::fs::create_dir_all(dir)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => {
+            Err("another process is using the input method engine".into())
+        }
+        Err(TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
+/// `dir` の学習した内容を消す。ほかのプロセスがエンジンを使っていれば（[`lock`]）、消さずに `Err` を返す。使っている
+/// 途中で消すと、そのエンジンが終了するときに書き出す内容が残るためである。ロックのファイルは残す。
+fn forget(dir: &Path) -> Result<()> {
+    if !dir.exists() {
+        return Ok(());
+    }
+    let _lock = lock(dir)?;
+    for entry in std::fs::read_dir(dir)? {
+        let entry = entry?;
+        if entry.file_name() == LOCK {
+            continue;
+        }
+        match entry.file_type()?.is_dir() {
+            true => std::fs::remove_dir_all(entry.path())?,
+            false => std::fs::remove_file(entry.path())?,
+        }
+    }
+    Ok(())
+}
+
+/// [`lock`] を持ったエンジン。ドロップすると、エンジンが終了して学習した内容を書き出してから、ロックを外す。
+struct Locked {
+    backend: Box<dyn Backend>,
+    /// フィールドは宣言の順にドロップされるので、`backend` より後に置く。
+    _lock: File,
+}
+
+impl Backend for Locked {
+    fn alive(&mut self) -> bool {
+        self.backend.alive()
+    }
+    fn engines(&mut self) -> Result<Vec<Engine>> {
+        self.backend.engines()
+    }
+    fn begin(&mut self, engine: &str) -> Result<()> {
+        self.backend.begin(engine)
+    }
+    fn key(&mut self, key: Key) -> Result<Outcome> {
+        self.backend.key(key)
+    }
+    fn select(&mut self, index: usize) -> Result<Outcome> {
+        self.backend.select(index)
+    }
+    fn more(&mut self) -> Result<Outcome> {
+        self.backend.more()
+    }
+    fn poll(&mut self) -> Result<Option<Outcome>> {
+        self.backend.poll()
+    }
+    fn end(&mut self) -> Result<()> {
+        self.backend.end()
+    }
 }
 
 /// ワーカーの本体。[`Ime`] がドロップされるまで、依頼を順に処理する。
