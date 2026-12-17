@@ -198,7 +198,15 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
         ("rime:pinyin_simp", "fuzzy", ON),
         ("hangul", "layout", "39"),
     ] {
+        // 好みを変えたエンジンのプロセスだけを終了させ、もう一方のプロセスは使い続ける。
+        let running = |e: &Engines| (e.mozc.is_some(), e.panther.is_some());
+        let (mozc, panther) = running(&e);
         e.set(engine, id, value).unwrap();
+        let kept = match engine {
+            "mozc" => (false, panther),
+            _ => (mozc, false),
+        };
+        assert_eq!(running(&e), kept);
         let options = e.settings(engine).unwrap().options;
         assert!(options.iter().any(|o| o.id == id && o.value == value));
         assert!(e.set(engine, id, "no such value").is_err());

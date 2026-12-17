@@ -713,10 +713,11 @@ fn run(
             return;
         }
         // エンジンを起動するのは、一覧、入力の開始、設定だけにする。落ちたエンジンを打鍵のたびに起動し直さない。一覧は、
-        // 落ちた後には起動し直さない（起動を待つ間、後の打鍵の結果が遅れる）。
+        // 落ちた後には起動し直さない（起動を待つ間、後の打鍵の結果が遅れる）。1 つのエンジンの学習を消すときも、
+        // 消せるか（学習の置き場）をエンジンに尋ねるので、先に起動する。
         let starts = match &command {
             Some(Command::Begin { .. } | Command::Settings { .. }) => true,
-            Some(Command::Edit { edit, .. }) => matches!(edit, Edit::Set { .. }),
+            Some(Command::Edit { edit, .. }) => matches!(edit, Edit::Set { .. } | Edit::Forget),
             Some(Command::List) => !failed,
             _ => false,
         };

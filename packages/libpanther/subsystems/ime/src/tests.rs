@@ -744,6 +744,27 @@ fn settings_are_changed_and_reported() {
     };
     assert!(s.failed && s.unavailable && s.engine == "fake");
 
+    // 初めの依頼が 1 つのエンジンの学習の消去でも、エンジンを起動して学習の置き場を尋ねてから消す。
+    let (log, logged) = mpsc::channel();
+    let starts = log.clone();
+    let ime = Ime::spawn(
+        move || {
+            starts.send("start".to_owned()).unwrap();
+            Ok(Box::new(Tuned(Fake(String::new()), OFF.into())))
+        },
+        move |engine, edit, _| Ok(log.send(format!("{engine:?} {edit:?}"))?),
+    );
+    ime.send(Command::Edit {
+        engine: "fake".into(),
+        edit: Edit::Forget,
+    });
+    let Event::Settings(s) = ime.events.recv_timeout(Duration::from_secs(5)).unwrap() else {
+        panic!("not settings")
+    };
+    assert!(!s.failed && !s.unavailable);
+    let order: Vec<_> = logged.try_iter().collect();
+    assert_eq!(order, ["start", "Some(\"fake\") Forget", "start"]);
+
     // 変更を保存できた後に、エンジンを起動し直せなかったときは、変更の失敗とは分けて知らせる。
     let started = Arc::new(AtomicBool::new(false));
     let ime = Ime::spawn(
