@@ -343,6 +343,76 @@ fn plain_keys_wait_for_the_results_before_them(cx: &mut TestAppContext) {
     assert_eq!(values(&form, cx), ["あbb", ""]);
 }
 
+/// 結果を待つ間に欄からフォーカスが離れたら、打鍵を預からず、直接打つときと同じく断る。
+#[gpui::test]
+fn plain_keys_for_an_unfocused_field_are_refused_while_waiting(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    let [.., Command::Key(a)] = tap("a", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    cx.update(|_, cx| {
+        preferences::edit_keyboards(cx, |k| k.select(1));
+        follow(cx);
+    });
+    // 入力の切り替えを通さずに、フォーカスだけが別の欄へ移る。
+    cx.update(|window, cx| {
+        let other = form.read(cx).fields[1].0.clone();
+        window.focus(&other, cx);
+    });
+    cx.run_until_parked();
+    tap("b", cx);
+    let error = cx.update(|_, cx| cx.global::<crate::keyboard::InputRouting>().error.clone());
+    assert_eq!(error.as_deref(), Some(UNFOCUSED));
+    let update = Update {
+        session,
+        serial: Some(a.serial),
+        state: composing("あ"),
+        ..Update::default()
+    };
+    cx.cx.update(|cx| event(Event::Update(update), cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ", ""]);
+}
+
+/// 結果を待つ間に画面が閉じても、見えていた文字列と、後に打った Enter は失わない。後から届く結果は捨てる。
+#[gpui::test]
+fn closing_the_panel_delivers_what_was_waiting(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    answer(
+        cx,
+        Update {
+            state: composing("あ"),
+            ..Update::default()
+        },
+    );
+    let [.., Command::Key(p)] = tap("p", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    cx.update(|_, cx| {
+        preferences::edit_keyboards(cx, |k| k.select(1));
+        follow(cx);
+    });
+    tap("enter", cx);
+    assert_eq!(values(&form, cx), ["", ""]);
+    cx.update(|_, cx| crate::keyboard::panel_closed(0, cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ⏎", ""]);
+    let late = Update {
+        session,
+        serial: Some(p.serial),
+        commit: "亜".into(),
+        ..Update::default()
+    };
+    cx.cx.update(|cx| event(Event::Update(late), cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ⏎", ""]);
+}
+
 /// 伏せる欄に打った字は、エンジンに渡さない。
 #[gpui::test]
 fn secret_fields_never_reach_the_engine(cx: &mut TestAppContext) {
