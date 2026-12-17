@@ -163,7 +163,7 @@ pub(crate) struct Engines {
     current: Option<Process>,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 enum Process {
     Mozc,
     Panther,
@@ -257,6 +257,17 @@ impl Engines {
     fn stop(&mut self) {
         self.ask_to_stop();
         (self.mozc, self.panther, self.current) = (None, None, None);
+    }
+
+    /// `process` だけを終了させる（次に使うときに起動し直す）。
+    fn stop_one(&mut self, process: Process) {
+        match process {
+            Process::Mozc => self.mozc = None,
+            Process::Panther => self.panther = None,
+        }
+        if self.current == Some(process) {
+            self.current = None;
+        }
     }
 }
 
@@ -353,14 +364,18 @@ impl Backend for Engines {
         Ok(settings)
     }
 
-    /// 好みは、エンジンを起動するときか入力を始めるときに渡す。どちらでも変わるように、動いているプロセスを終了させる。
+    /// 好みは、エンジンを起動するときか入力を始めるときに渡す。どちらでも変わるように、`engine` のプロセスを終了させる。
+    /// ほかのプロセスは使い続ける（終了の期限を超えて、まだ書き出していない学習を失わないように）。
     fn set(&mut self, engine: &str, id: &str, value: &str) -> Result<()> {
         let preference = preferences(engine).iter().find(|p| p.id == id);
         if !preference.is_some_and(|p| p.accepts(value)) {
             return Err(format!("{engine} cannot set {id} to {value}").into());
         }
         Store::set(&self.dir, engine, id, value)?;
-        self.stop();
+        self.stop_one(match engine {
+            mozc::ENGINE => Process::Mozc,
+            _ => Process::Panther,
+        });
         Ok(())
     }
 
