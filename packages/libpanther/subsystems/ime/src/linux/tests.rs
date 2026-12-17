@@ -28,6 +28,9 @@ fn words_keep_their_text_in_the_fcitx_dictionary() {
     assert_eq!(line("#猫").as_deref(), Some("mao,1=\"##猫\"\n"));
     assert_eq!(line("#$猫"), None);
     assert_eq!(line("$猫").as_deref(), Some("mao,1=\"$猫\"\n"));
+    // 書けない単語は、登録するときに断る。
+    assert!(!writable("pinyin", &word("#$猫")));
+    assert!(writable("pinyin", &word("#猫")));
 }
 
 /// テストの間だけ使うフォルダー。fcitx5 より先に宣言する（後にドロップされ、fcitx5 が終了してから消える）。

@@ -19,7 +19,7 @@ use std::{
 
 use super::{
     Backend, Choice, Dictionary, Engine, Key, Learning, OFF, ON, Outcome, Reading, Result,
-    Settings, Store,
+    Settings, Store, Word,
 };
 
 mod mozc;
@@ -111,6 +111,11 @@ pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
         true => Learning::Own,
         false => Learning::Unknown,
     }
+}
+
+/// `word` を、`key` の辞書に書けるか。このエンジンの辞書には、登録できる単語はすべて書ける。
+pub(crate) fn writable(_: &str, _: &Word) -> bool {
+    true
 }
 
 /// `engine`（`None` ならすべてのエンジン）が学習した内容の置き場。`dir` は設定の保存先。

@@ -456,15 +456,21 @@ pub(crate) struct Fcitx {
     _daemon: Process,
 }
 
-/// fcitx5 の拼音の辞書（`customphrase`）の 1 行。書けない単語は `None`。
+/// `word` を、`key` の辞書に書けるか。書けない単語は、登録するときに断る。
+pub(crate) fn writable(key: &str, word: &Word) -> bool {
+    // fcitx5 は引用符を外した後、`#` で始まる字を動的な句として読み、`#` を外して `$` の変数を展開する。`$` を含むと元の字の
+    // まま残せないので、拼音の辞書には書けない。
+    key != "pinyin" || !(word.text.starts_with('#') && word.text.contains('$'))
+}
+
+/// fcitx5 の拼音の辞書（`customphrase`）の 1 行。書けない単語（[`writable`]）は `None`。
 fn custom_phrase(word: &Word) -> Option<String> {
-    // fcitx5 は引用符を外した後、`#` で始まる字を動的な句として読み、`#` を外して `$` の変数を展開する。そのため、`#` で
-    // 始まる単語は `#` をもう 1 つ付けて、外された後に元の字が残るようにする。`$` も含むときは変数として読まれるので、書かない。
+    if !writable("pinyin", word) {
+        logger::warn!("a word starting with # and containing $ cannot be written for fcitx5");
+        return None;
+    }
+    // `#` で始まる単語は `#` をもう 1 つ付けて、fcitx5 に外された後に元の字が残るようにする。
     let text = match word.text.starts_with('#') {
-        true if word.text.contains('$') => {
-            logger::warn!("a word starting with # and containing $ cannot be written for fcitx5");
-            return None;
-        }
         true => format!("#{}", word.text),
         false => word.text.clone(),
     };

@@ -243,6 +243,8 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
                 return Store::remove(dir, key, word);
             }
             let word = dictionary.word(&word.text, &word.reading, &word.kind);
+            // エンジンの辞書に書けない単語は、登録できたように見せない（失敗を画面に知らせる）。
+            let word = word.filter(|w| platform::writable(key, w));
             Store::add(dir, key, word.ok_or("the word cannot be registered")?)
         }
         (Edit::Forget, engine) => {
