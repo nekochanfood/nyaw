@@ -376,9 +376,9 @@ fn plain_keys_for_an_unfocused_field_are_refused_while_waiting(cx: &mut TestAppC
     assert_eq!(values(&form, cx), ["あ", ""]);
 }
 
-/// 結果を待つ間に画面が閉じても、見えていた文字列と、後に打った Enter は失わない。後から届く結果は捨てる。
-#[gpui::test]
-fn closing_the_panel_delivers_what_was_waiting(cx: &mut TestAppContext) {
+/// 結果を待つ間に画面が閉じても、見えていた文字列と、後に打った Enter は失わない。後から届く結果は捨てる。閉じたことが
+/// その画面を描き直す途中で分かったとき（`during_draw`）も、描き直しの外で分かったときも同じ。
+fn closing_the_panel_delivers(during_draw: bool, cx: &mut TestAppContext) {
     let (form, cx) = open(cx);
     focus_on(&form, 0, false, cx);
     tap("a", cx);
@@ -399,7 +399,14 @@ fn closing_the_panel_delivers_what_was_waiting(cx: &mut TestAppContext) {
     });
     tap("enter", cx);
     assert_eq!(values(&form, cx), ["", ""]);
-    cx.update(|_, cx| crate::keyboard::panel_closed(0, cx));
+    match during_draw {
+        // フレームの処理と同じく、画面のウィンドウを借りている間に閉じたことを知り、状態を取り込んだ後に入れる。
+        true => cx.update(|window, cx| {
+            crate::keyboard::panel_closed(0, cx);
+            crate::keyboard::after_sync(0, window, cx);
+        }),
+        false => cx.cx.update(|cx| crate::keyboard::panel_closed(0, cx)),
+    }
     cx.run_until_parked();
     assert_eq!(values(&form, cx), ["あ⏎", ""]);
     let late = Update {
@@ -411,6 +418,16 @@ fn closing_the_panel_delivers_what_was_waiting(cx: &mut TestAppContext) {
     cx.cx.update(|cx| event(Event::Update(late), cx));
     cx.run_until_parked();
     assert_eq!(values(&form, cx), ["あ⏎", ""]);
+}
+
+#[gpui::test]
+fn closing_the_panel_while_drawing_it_delivers_what_was_waiting(cx: &mut TestAppContext) {
+    closing_the_panel_delivers(true, cx);
+}
+
+#[gpui::test]
+fn closing_the_panel_between_draws_delivers_what_was_waiting(cx: &mut TestAppContext) {
+    closing_the_panel_delivers(false, cx);
 }
 
 /// 伏せる欄に打った字は、エンジンに渡さない。
