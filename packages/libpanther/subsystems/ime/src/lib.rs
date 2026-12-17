@@ -322,7 +322,7 @@ impl Ime {
 #[cfg(target_os = "linux")]
 fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
     let lock = lock(&dir)?;
-    let backend = Box::new(linux::Fcitx::start(&dir, stop.clone())?);
+    let backend = Box::new(linux::Fcitx::start(&dir, stop.clone(), Some(&lock))?);
     Ok(Box::new(Locked {
         backend,
         _lock: lock,
@@ -351,7 +351,8 @@ const LOCK: &str = "lock";
 ///
 /// 同じ利用者がアプリを 2 つ起動すると、エンジンも 2 つ起動し、後から終了した方が、先に終了した方の書き出した内容を
 /// 上書きする。そのため、後から起動した方は `Err` を返し、エンジンを起動しない（変換せずに入力する）。ロックは OS が
-/// プロセスごとに管理するので、アプリが落ちたときも残らない。
+/// 管理するので、アプリが落ちたときも残らない。アプリが落ちた後もエンジンは学習を書き出すので、エンジンが終わるまでは
+/// エンジンもロックを持つ（Linux では fcitx5 がこのファイルを引き継ぎ、Windows では mozc が保存先に自分のロックを取る）。
 fn lock(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
     let file = OpenOptions::new()
