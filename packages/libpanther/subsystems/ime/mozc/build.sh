@@ -30,9 +30,17 @@ fetch https://github.com/bazelbuild/bazelisk/releases/download/v1.31.0/bazelisk-
     19ec714cfaae7bffbf9379c4f19cf7f7b22fce7f2573950f6815cb0da977e398 "$work/bazelisk.exe"
 fetch https://api.nuget.org/v3-flatcontainer/python/3.12.10/python.3.12.10.nupkg \
     0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8 "$work/python.zip"
-[ -d "$work/python" ] || unzip -q "$work/python.zip" -d "$work/python"
+# Git for Windows には unzip が無いので、Windows に付いている tar（zip も読める）で展開する。
+if [ ! -d "$work/python" ]; then
+    rm -rf "$work/python.partial"
+    mkdir -p "$work/python.partial"
+    "$(cygpath -u "${SYSTEMROOT:-C:/Windows}")/System32/tar.exe" -xf "$(cygpath -m "$work/python.zip")" -C "$(cygpath -m "$work/python.partial")"
+    mv "$work/python.partial" "$work/python"
+fi
 PATH=$work/python/tools:$PATH
-export PATH BAZELISK_HOME="$(cygpath -m "$work/bh")" BAZEL_SH="$(cygpath -m /usr/bin/bash.exe)"
+BAZELISK_HOME=$(cygpath -m "$work/bh")
+BAZEL_SH=$(cygpath -m /usr/bin/bash.exe)
+export PATH BAZELISK_HOME BAZEL_SH
 
 [ -d "$work/mozc" ] || git clone --depth 1 --branch "$version" https://github.com/google/mozc.git "$work/mozc"
 if [ "$(git -C "$work/mozc" rev-parse HEAD)" != "$commit" ]; then
