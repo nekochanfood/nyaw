@@ -380,7 +380,6 @@ fn run(
                 // 打鍵の結果を受け取った後に止まったなら、その結果は使う。
                 if let Some(partial) = e.downcast_ref::<Interrupted>() {
                     let preedit = partial.preedit.clone().unwrap_or_else(|| shown.text());
-                    shown = State::default();
                     Outcome {
                         commit: format!("{}{preedit}", partial.commit),
                         used: partial.used,
