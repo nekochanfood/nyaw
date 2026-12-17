@@ -346,7 +346,11 @@ impl Backend for Engines {
             value: p.current(store.as_ref(), engine).into(),
             values: p.values.iter().map(named).collect(),
         });
-        Ok(crate::describe(&self.dir, engine, options.collect()))
+        let mut settings = crate::describe(&self.dir, engine, options.collect());
+        // 動いている mozc が、登録した単語を読めていない。
+        settings.failed |=
+            engine == mozc::ENGINE && self.mozc.as_ref().is_some_and(|m| !m.dictionary);
+        Ok(settings)
     }
 
     /// 好みは、エンジンを起動するときか入力を始めるときに渡す。どちらでも変わるように、動いているプロセスを終了させる。
