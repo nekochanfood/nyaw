@@ -36,8 +36,8 @@
   */
   [lang|="en"] {
     --font-sans:
-      "helvetica-lt-pro", "hiragino-kaku-gothic-pron", system-ui, -apple-system, "Segoe UI",
-      Roboto, "Helvetica Neue", Arial, sans-serif;
+      "helvetica-lt-pro", "hiragino-kaku-gothic-pron", system-ui, -apple-system, "Segoe UI", Roboto,
+      "Helvetica Neue", Arial, sans-serif;
     --font-mono: "0xProto", ui-monospace, monospace;
     line-break: auto;
     word-break: normal;
