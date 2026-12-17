@@ -22,8 +22,9 @@ pub use catalog::{
     languages, used_engines,
 };
 pub use ime::{
-    FieldText, can_convert, composing, edit_engine, engine_settings, engine_settings_settled,
-    field_text, forget_failed, forget_learned, open_engine_settings, recheck_engines,
+    FieldText, awaiting, can_convert, composing, edit_engine, engine_settings,
+    engine_settings_settled, field_text, forget_failed, forget_learned, open_engine_settings,
+    recheck_engines,
 };
 pub use panel::preview;
 use panel::{
@@ -769,7 +770,7 @@ mod tests {
     }
 
     /// 候補欄を出し入れしても（開いた後にエンジンの一覧が読めて、変換するキーボードが加わったときなど）、パネルの高さが
-    /// 変わるだけで、キーの並びは空間で動かない。掴む点も、キーの並びの同じ点のまま。
+    /// 変わるだけで、キーの並びは空間で動かない。掴む点も、キーの並びの同じ点のまま。手で変えた大きさも残す。
     #[test]
     fn adding_or_removing_the_candidate_bar_keeps_the_keys_in_place() {
         type Kernel = kernel::Kernel<kernel::vr::mock::MockBackend>;
@@ -782,7 +783,8 @@ mod tests {
                 kernel::vr::Quat::from_rotation_y(0.4) * kernel::vr::Quat::from_rotation_x(-0.5),
             );
             let from = panel_resolution(kind, width, from_above);
-            let size = panel_size(kind, width, from_above, 1.);
+            // 手で標準より大きくしてある。
+            let size = panel_size(kind, width, from_above, 1.) * 1.3;
             let id = kernel.add_panel("keyboard", pose, size, from).unwrap();
             kernel.apply(
                 id,
@@ -803,10 +805,10 @@ mod tests {
                 (panel.pose * panel.grab_anchor.unwrap()).position
             };
             let (corner_before, home_before) = (corner(&kernel, from, from_above), home(&kernel));
+            let width_before = kernel.panel(id).size.x;
             let to = panel_resolution(kind, width, to_above);
             for command in [
                 PanelCommand::Resize(to.0, to.1),
-                PanelCommand::FitHeight(panel_size(kind, width, to_above, 1.).y),
                 PanelCommand::MoveGrabAnchorAcross(home_offset(kind, to, to_above)),
             ] {
                 kernel.apply(id, command);
@@ -817,6 +819,8 @@ mod tests {
                 "{after} {corner_before}"
             );
             assert!(home(&kernel).abs_diff_eq(home_before, 1e-5), "{from_above}");
+            // 1 px あたりの長さ（手で変えた大きさ）は変わらない。
+            assert!((kernel.panel(id).size.x - width_before).abs() < 1e-6);
         }
     }
 

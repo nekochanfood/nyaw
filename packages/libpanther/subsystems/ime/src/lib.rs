@@ -459,8 +459,9 @@ fn lock(dir: &Path) -> Result<File> {
 /// [`change`] を、ほかのプロセスがエンジンを使っていないときだけ行う（[`lock`]）。使っている途中で変えると、そのエンジンが
 /// 終了するときに書き出す内容で上書きされるためである。使っていれば、変えずに `Err` を返す。
 fn change_alone(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
-    // まだ何も無ければ、消すものも無い（ロックのためにフォルダーを作らない）。
-    if matches!(edit, Edit::Forget) && !dir.exists() {
+    // まだ何も無ければ、消すものも無い（ロックのためにフォルダーを作らない）。調べられなかった（親を読めないなど）
+    // ときは、消せたことにしない。
+    if matches!(edit, Edit::Forget) && !dir.try_exists()? {
         return Ok(());
     }
     let _lock = lock(dir)?;

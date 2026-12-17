@@ -240,6 +240,11 @@ pub fn main() {
                     }
                     if name == "expanded" {
                         cx.update(|cx| convert(window, State::default(), cx));
+                        // 次の押す前に描き直させる。直前に描いた木で押す先が決まるので、広げた候補が残っていると、地球儀の
+                        // キーではなく背面の板を押してしまう。
+                        cx.background_executor()
+                            .timer(Duration::from_millis(300))
+                            .await;
                     }
                     out.borrow_mut()
                         .push((format!("{name}-{theme}"), last.expect("captured")));

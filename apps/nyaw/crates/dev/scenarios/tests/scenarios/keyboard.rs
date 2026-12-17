@@ -271,6 +271,23 @@ fn wait(
     panic!("expected {done:?}, got {typed:?}");
 }
 
+/// 送った打鍵の結果がすべて届き（待っている間は、押しても選ばない）、候補欄が出そろうのを待つ。候補欄のパネルを選んで返る。
+fn settle_candidates(kit: &mut impl Driver<KeyboardTest>) {
+    let deadline = std::time::Instant::now() + RUNNING;
+    while kit.app(|cx| ui::keyboard::awaiting(cx)) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the keys got no results"
+        );
+        kit.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    kit.select_panel(1);
+    for _ in 0..CANDIDATES_SETTLE {
+        kit.step();
+    }
+}
+
 /// 実際の変換エンジンで、キーを押してから入力欄に入るまでを通す。
 #[gpui::test]
 #[ignore = "needs the mozc engine (fcitx5-mozc on Linux)"]
@@ -343,11 +360,7 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
             .click(format!("key-{key}").leak());
     }
     wait(kit, "", true, STARTING);
-    // 候補欄が出そろうのを待ってから押す。
-    kit.select_panel(1);
-    for _ in 0..CANDIDATES_SETTLE {
-        kit.step();
-    }
+    settle_candidates(kit);
     kit.click("candidate-0");
     wait(kit, "你好", false, RUNNING);
 
@@ -376,10 +389,7 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
             .click(format!("key-{key}").leak());
     }
     wait(kit, "你好한글\n", true, STARTING);
-    kit.select_panel(1);
-    for _ in 0..CANDIDATES_SETTLE {
-        kit.step();
-    }
+    settle_candidates(kit);
     kit.click("candidate-0");
     wait(kit, "你好한글\n猫罐头", false, RUNNING);
     kit.app(|cx| ui::keyboard::open_engine_settings(pinyin.into(), cx));
