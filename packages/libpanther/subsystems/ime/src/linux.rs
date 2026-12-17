@@ -347,6 +347,9 @@ pub(crate) fn dictionary(engine: &str) -> Option<(&'static str, Dictionary)> {
     PINYIN.contains(&engine).then_some(("pinyin", dictionary))
 }
 
+/// 保存先（[`DATA`]）に、学習した内容だけを置くフォルダーを持つエンジン。
+const OWN_DATA: [&str; 3] = ["kkc", "pinyin", "skk"];
+
 /// 辞書と学習した内容を共有するエンジン。
 const PINYIN: [&str; 2] = ["pinyin", "shuangpin"];
 
@@ -400,9 +403,11 @@ pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Result<Vec<PathBuf>> 
         {
             return Err(format!("{engine:?} is not an engine that learns").into());
         }
-        // 表形式のエンジン（五筆など）は、`table` にエンジンごとのファイルを置く。
+        // 自分の置き場を持つエンジン。
+        Some(engine) if OWN_DATA.contains(&engine) => vec![data.join(engine)],
+        // 表形式のエンジン（五筆など）は、`table` にエンジンごとのファイルを置く。保存先の中のほかのもの（句読点の設定など）は、
+        // エンジンの名前と同じでも消さない。
         Some(engine) => vec![
-            data.join(engine),
             data.join(format!("table/{engine}.history")),
             data.join(format!("table/{engine}.user.dict")),
         ],

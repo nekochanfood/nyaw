@@ -268,6 +268,12 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
             Store::add(dir, key, word.ok_or("the word cannot be registered")?)
         }
         (Edit::Forget, engine) => {
+            // 画面が消せると示したエンジンだけ。ほかの ID では、学習でないものを消し得る。
+            if let Some(engine) = engine
+                && platform::learning(dir, engine) != Learning::Own
+            {
+                return Err(format!("{engine:?} has no learning of its own").into());
+            }
             for learned in platform::learned(dir, engine)? {
                 let removed = match learned.is_dir() {
                     true => std::fs::remove_dir_all(learned),
