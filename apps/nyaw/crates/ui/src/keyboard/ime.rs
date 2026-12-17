@@ -348,17 +348,23 @@ const GONE: &str = "Input field no longer exists";
 /// フォーカスがほかの欄にあっても、入力欄 `field` でキー `key` を押す。欄が画面から消えていれば押さない。
 fn dispatch_to(field: &Field, key: Keystroke, character: bool, cx: &mut App) -> Result<(), String> {
     cx.update_window(field.window, |_, window, cx| {
-        if !field.focus.is_rendered(window, cx) {
-            return Err(GONE.to_string());
-        }
-        // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。
+        // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。フォーカスを移すと描き直すことになるので、
+        // 移してから、打鍵の配送と同じ描き直した画面で欄を探す。
         let now = window.focused(cx);
         window.focus(&field.focus, cx);
-        dispatch(key, character, window, cx);
-        if let Some(now) = now.filter(|f| *f != field.focus) {
-            window.focus(&now, cx);
+        let rendered = field.focus.is_rendered(window, cx);
+        if rendered {
+            dispatch(key, character, window, cx);
         }
-        Ok(())
+        match now {
+            Some(now) if now != field.focus => window.focus(&now, cx),
+            None if !rendered => window.blur(cx),
+            _ => {}
+        }
+        match rendered {
+            true => Ok(()),
+            false => Err(GONE.to_string()),
+        }
     })
     .map_err(|e| e.to_string())?
 }
