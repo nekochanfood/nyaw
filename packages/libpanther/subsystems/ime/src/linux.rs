@@ -9,7 +9,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError, Weak,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU8, Ordering},
         mpsc::{self, RecvTimeoutError, Sender},
     },
     thread,
@@ -39,6 +39,9 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 const START_TIMEOUT: Duration = Duration::from_secs(30);
 /// 終了を頼んでから、強制的に終了させるまでの時間。fcitx5 は終了するときに辞書を書き出す。
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
+/// fcitx5 を終了させた後、D-Bus（`dbus-daemon`）を強制的に終了させるまでの時間。D-Bus は書き出すものを持たない。fcitx5 の
+/// [`STOP_TIMEOUT`] と合わせて、[`Ime`](super::Ime) の待つ 3 秒に収める。
+const BUS_STOP_TIMEOUT: Duration = Duration::from_millis(500);
 /// 起動を待つ間と、応答を待つ呼び出しの間に、[`Ime`](super::Ime) のドロップ（`stop`）と起動の期限を見る間隔。
 const STOP_POLL: Duration = Duration::from_millis(20);
 
@@ -81,12 +84,65 @@ type Panel = (
     bool,
 );
 
+/// 起動の結果。ワーカー（[`Fcitx::start`]）と見張りのスレッド（[`watch`]）のうち、先に決めた方だけが起動中から変える。
+struct Start {
+    state: AtomicU8,
+    deadline: Instant,
+}
+
+impl Start {
+    const STARTING: u8 = 0;
+    const STARTED: u8 = 1;
+    const LATE: u8 = 2;
+
+    fn new(deadline: Instant) -> Arc<Self> {
+        Arc::new(Self {
+            state: AtomicU8::new(Self::STARTING),
+            deadline,
+        })
+    }
+
+    /// 起動を終える前に期限を過ぎたら、起動に失敗したことにして `true` を返す。起動を終えていれば `false`。
+    fn expire(&self) -> bool {
+        if Instant::now() <= self.deadline {
+            return false;
+        }
+        let late = self.state.compare_exchange(
+            Self::STARTING,
+            Self::LATE,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+        matches!(late, Ok(_) | Err(Self::LATE))
+    }
+
+    fn late(&self) -> bool {
+        self.state.load(Ordering::Acquire) == Self::LATE
+    }
+
+    /// 期限を過ぎていなければ、起動を終えたことにして `true` を返す。
+    fn finish(&self) -> bool {
+        let started = self.state.compare_exchange(
+            Self::STARTING,
+            Self::STARTED,
+            Ordering::AcqRel,
+            Ordering::Acquire,
+        );
+        started.is_ok() || self.state.load(Ordering::Acquire) == Self::STARTED
+    }
+}
+
 /// 起動したプロセス。ドロップすると終了させる。終了を頼むスレッド（[`watch`]）と共有する。
-struct Process(Arc<Mutex<Child>>);
+struct Process {
+    child: Arc<Mutex<Child>>,
+    /// 起動の期限を過ぎて失敗したら、終了を頼まずに強制的に終了させる。
+    start: Option<Arc<Start>>,
+}
 
 impl Process {
-    /// `command` を起動する。このアプリが落ちたときは、カーネルが終了させる。
-    fn spawn(command: &mut Command) -> std::io::Result<Self> {
+    /// `command` を起動する。このアプリが落ちたときは、カーネルが終了させる。`start` の期限を過ぎて起動に失敗したら、
+    /// ドロップで待たずに強制的に終了させる。
+    fn spawn(command: &mut Command, start: Option<Arc<Start>>) -> std::io::Result<Self> {
         // SAFETY: fork した子で exec の前に、非同期シグナル安全な prctl だけを呼ぶ。
         unsafe {
             command.pre_exec(
@@ -97,13 +153,14 @@ impl Process {
             )
         };
         command.stdin(Stdio::null()).stderr(Stdio::null());
-        command
-            .spawn()
-            .map(|child| Self(Arc::new(Mutex::new(child))))
+        command.spawn().map(|child| Self {
+            child: Arc::new(Mutex::new(child)),
+            start,
+        })
     }
 
     fn child(&self) -> MutexGuard<'_, Child> {
-        lock(&self.0)
+        lock(&self.child)
     }
 
     fn running(&self) -> bool {
@@ -128,6 +185,15 @@ fn terminate(child: &mut Child) -> bool {
 
 impl Drop for Process {
     fn drop(&mut self) {
+        // 起動の期限を過ぎたら、辞書を書き出す猶予を待たない。
+        if self.start.as_ref().is_some_and(|start| start.late()) {
+            let mut child = self.child();
+            if matches!(child.try_wait(), Ok(None)) {
+                let _ = child.kill();
+                let _ = child.wait();
+            }
+            return;
+        }
         if !terminate(&mut self.child()) {
             return;
         }
@@ -155,9 +221,9 @@ fn kill(child: &Weak<Mutex<Child>>) {
     }
 }
 
-/// 終了を頼み、[`STOP_TIMEOUT`] のうちに終了しなければ強制的に終了させる。fcitx5 が応答していなくても（SIGTERM は fcitx5 の
+/// 終了を頼み、`limit` のうちに終了しなければ強制的に終了させる。fcitx5 が応答していなくても（SIGTERM は fcitx5 の
 /// イベントループで処理される）、この時間で終わる。
-fn stop_within(child: &Weak<Mutex<Child>>) {
+fn stop_within(child: &Weak<Mutex<Child>>, limit: Duration) {
     let Some(strong) = child.upgrade() else {
         return;
     };
@@ -165,7 +231,7 @@ fn stop_within(child: &Weak<Mutex<Child>>) {
         return;
     }
     drop(strong);
-    let deadline = Instant::now() + STOP_TIMEOUT;
+    let deadline = Instant::now() + limit;
     while Instant::now() < deadline {
         thread::sleep(Duration::from_millis(10));
         match child.upgrade() {
@@ -180,28 +246,30 @@ fn stop_within(child: &Weak<Mutex<Child>>) {
 /// 応答を待っている途中でも、待っている呼び出しを戻す。終了した fcitx5 を待っていた呼び出しは D-Bus（`dbus-daemon`）から
 /// エラーで返り、閉じた D-Bus を待っていた呼び出しも戻るので、ワーカーは [`CALL_TIMEOUT`] を待たずに次へ進める。
 ///
-/// - `stop` が立ったら、fcitx5 に終了を頼み、[`STOP_TIMEOUT`] のうちに終わらなければ強制的に終了させる。
-/// - `started` が立つ前に `deadline` を過ぎたら、起動をあきらめて fcitx5 と D-Bus を強制的に終了させる。
+/// - `stop` が立ったら、fcitx5 に終了を頼み、[`STOP_TIMEOUT`] のうちに終わらなければ強制的に終了させる。続けて D-Bus にも
+///   終了を頼み、[`BUS_STOP_TIMEOUT`] のうちに終わらなければ強制的に終了させる。D-Bus との接続（認証を含む）を待っている
+///   呼び出しも、これで戻る。
+/// - 起動を終える前に `start` の期限を過ぎたら、起動をあきらめて fcitx5 と D-Bus を強制的に終了させる。
 ///
 /// 返した送信側をドロップすると（[`Fcitx`] をドロップすると）、見るのをやめる。
 fn watch(
     daemon: &Process,
     fcitx: &Process,
     stop: Arc<AtomicBool>,
-    deadline: Instant,
-    started: Arc<AtomicBool>,
+    start: Arc<Start>,
 ) -> std::io::Result<Sender<()>> {
-    let (daemon, fcitx) = (Arc::downgrade(&daemon.0), Arc::downgrade(&fcitx.0));
+    let (daemon, fcitx) = (Arc::downgrade(&daemon.child), Arc::downgrade(&fcitx.child));
     let (alive, dropped) = mpsc::channel::<()>();
     thread::Builder::new()
         .name("ime-stop".into())
         .spawn(move || {
             while let Err(RecvTimeoutError::Timeout) = dropped.recv_timeout(STOP_POLL) {
                 if stop.load(Ordering::Relaxed) {
-                    stop_within(&fcitx);
+                    stop_within(&fcitx, STOP_TIMEOUT);
+                    stop_within(&daemon, BUS_STOP_TIMEOUT);
                     return;
                 }
-                if !started.load(Ordering::Relaxed) && Instant::now() > deadline {
+                if start.expire() {
                     kill(&fcitx);
                     kill(&daemon);
                     return;
@@ -242,13 +310,13 @@ impl Fcitx {
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
         let runtime = runtime.unwrap_or_else(|| "/tmp".into());
         // アドレスの読み取りも含めて、起動を待つ上限にする。
-        let deadline = Instant::now() + START_TIMEOUT;
-        // 期限を過ぎたかドロップされたら、起動に失敗したことにする（ドロップで子を終了させる）。応答を待っている呼び出しは、
-        // `watch` が子を終了させて期限のうちに戻す。
+        let start = Start::new(Instant::now() + START_TIMEOUT);
+        // 期限を過ぎたかドロップされたら、起動に失敗したことにする（ドロップで子を終了させ、期限を過ぎたときは待たずに強制的に
+        // 終了させる）。応答を待っている呼び出しは、`watch` が子を終了させて期限のうちに戻す。
         let late = || {
             if stop.load(Ordering::Relaxed) {
                 Err("the input method is stopping")
-            } else if Instant::now() > deadline {
+            } else if start.expire() {
                 Err("fcitx5 did not start in time")
             } else {
                 Ok(())
@@ -262,6 +330,7 @@ impl Fcitx {
                     runtime.to_string_lossy()
                 ))
                 .stdout(Stdio::piped()),
+            Some(start.clone()),
         )
         .map_err(|e| format!("dbus-daemon: {e}"))?;
         let stdout = daemon.child().stdout.take();
@@ -294,10 +363,10 @@ impl Fcitx {
                 .env_remove("DISPLAY")
                 .env_remove("WAYLAND_DISPLAY")
                 .stdout(Stdio::null()),
+            Some(start.clone()),
         )
         .map_err(|e| format!("fcitx5: {e}"))?;
-        let started = Arc::new(AtomicBool::new(false));
-        let watching = watch(&daemon, &fcitx, stop.clone(), deadline, started.clone())?;
+        let watching = watch(&daemon, &fcitx, stop.clone(), start.clone())?;
         // `watch` が子を終了させて呼び出しが戻ったときは、呼び出しのエラーではなく、その理由を返す。
         type Error = Box<dyn std::error::Error + Send + Sync>;
         let why = |e: Error| -> Error {
@@ -356,7 +425,10 @@ impl Fcitx {
         late()?;
         this.call("FocusIn", &()).map_err(why)?;
         late()?;
-        started.store(true, Ordering::Relaxed);
+        // 見張りのスレッドが先に期限切れを決めていたら、終了させた fcitx5 を返さない。
+        if !start.finish() {
+            return Err("fcitx5 did not start in time".into());
+        }
         Ok(this)
     }
 
