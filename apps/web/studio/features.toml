@@ -338,5 +338,11 @@ steps = [
     0.406,
   ] } },
   { wait = 800 },
+  # 入力 → キーボードは、外観と言語の入り口。図にするのは外観（先頭の行）
+  { click = { on = "screen", at = [
+    0.44,
+    0.172,
+  ] } },
+  { wait = 800 },
   { panel = { role = "screen", out = "features/settings-keyboard-{theme}.webp", size = 1024 } },
 ]
