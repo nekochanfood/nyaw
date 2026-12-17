@@ -478,3 +478,49 @@ fn an_engine_that_exited_restarts_on_begin() {
     updates(&ime, 1);
     assert_eq!(starts.try_iter().count(), 1);
 }
+
+/// 学習した内容を使うプロセスは 1 つだけで、エンジンが終了してから次のプロセスが使える。
+#[test]
+fn only_one_process_uses_the_learned_words() {
+    /// ドロップしたときに、ロックがまだ持たれているかを記録する偽のエンジン。
+    struct Probe(PathBuf, Arc<AtomicBool>);
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            self.1.store(lock(&self.0).is_err(), Ordering::Relaxed);
+        }
+    }
+    impl Backend for Probe {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            Ok(Vec::new())
+        }
+        fn begin(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn key(&mut self, _: Key) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn select(&mut self, _: usize) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn end(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    let dir = std::env::temp_dir().join(format!("ime-lock-{}", std::process::id()));
+    let held = Arc::new(AtomicBool::new(false));
+    let engine = Locked {
+        backend: Box::new(Probe(dir.clone(), held.clone())),
+        _lock: lock(&dir).unwrap(),
+    };
+    // 別のプロセスは、ロックを取れない（同じプロセスでも、開いたファイルごとにロックする）
+    assert!(lock(&dir).is_err());
+    drop(engine);
+    // エンジンが終了するまではロックを持ち、その後で外す
+    assert!(held.load(Ordering::Relaxed));
+    drop(lock(&dir).unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
