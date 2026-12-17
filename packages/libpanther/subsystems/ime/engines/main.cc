@@ -36,6 +36,9 @@
 namespace {
 
 constexpr uint32_t kMaxRequest = 1 << 16;
+// 前の実行ファイルが学習を書き出し終えるのを待つ時間の上限。呼び出し側が起動を待つ時間（30 秒）より短くする。
+constexpr DWORD kLockWaitMs = 20000;
+constexpr DWORD kLockRetryMs = 100;
 // 一度に返す候補の数。
 constexpr size_t kCandidates = 50;
 
@@ -496,6 +499,36 @@ bool Write(const std::string& bytes) {
          std::fflush(stdout) == 0;
 }
 
+// 保存先 `profile` を、このプロセスだけが使えるようにする（mozc/main.cc と同じ）。ロックはプロセスの終了で OS が外す
+// （学習を書き出した後）。
+//
+// 呼び出し側もロックを持つが、呼び出し側が異常終了すると、その時点で外れる。この実行ファイルは標準入力が閉じてから
+// 学習を書き出すので、次に起動した実行ファイルが書き出しの途中の内容を読んだり、学習の消去と重なったりしないように、
+// 自分でも持つ。前の実行ファイルが終わるまで待ち、待ちきれなければ起動しない。
+bool LockProfile(const std::string& profile) {
+  const HANDLE file = ::CreateFileA(
+      (profile + "\\engine.lock").c_str(), GENERIC_READ | GENERIC_WRITE,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+      OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  for (DWORD waited = 0; waited < kLockWaitMs; waited += kLockRetryMs) {
+    OVERLAPPED at = {};
+    // ハンドルは閉じない（閉じるとロックが外れる）。
+    if (::LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+                     0, 1, 0, &at)) {
+      return true;
+    }
+    if (::GetLastError() != ERROR_LOCK_VIOLATION) {
+      break;
+    }
+    ::Sleep(kLockRetryMs);
+  }
+  ::CloseHandle(file);
+  return false;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -513,6 +546,12 @@ int main(int argc, char** argv) {
                                       static_cast<DWORD>(program.size())));
   program.resize(program.find_last_of('\\'));
 
+  // 保存先は呼び出し側が作るが、無ければ作る。学習を読む（エンジンを作る）前に取る。
+  ::CreateDirectoryA(argv[1], nullptr);
+  if (!LockProfile(argv[1])) {
+    std::fprintf(stderr, "another engine is using the profile directory\n");
+    return 1;
+  }
   Engines engines(program, argv[1]);
   uint32_t size = 0;
   std::string request;
