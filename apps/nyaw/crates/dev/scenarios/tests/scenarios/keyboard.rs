@@ -333,7 +333,16 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
             .click(format!("key-{key}").leak());
     }
     wait(kit, "", true, STARTING);
-    // 候補欄が出そろうのを待ってから押す。
+    // 送った打鍵の結果がすべて届き（待っている間は、押しても選ばない）、候補欄が出そろうのを待ってから押す。
+    let deadline = std::time::Instant::now() + RUNNING;
+    while kit.app(|cx| ui::keyboard::awaiting(cx)) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the keys got no results"
+        );
+        kit.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
     kit.select_panel(1);
     for _ in 0..CANDIDATES_SETTLE {
         kit.step();
