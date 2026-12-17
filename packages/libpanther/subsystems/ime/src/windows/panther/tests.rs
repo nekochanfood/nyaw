@@ -1,4 +1,4 @@
-use std::time::Instant;
+use std::{path::Path, time::Instant};
 
 use super::*;
 use crate::{
@@ -108,6 +108,45 @@ fn rime_converts_chinese() {
 
     p.begin("rime:cangjie5").unwrap();
     assert_eq!(write(&mut p, "onf ").commit, "你");
+
+    // 設定の無い入力方式は、始められない。始められなくても、ほかの入力方式は使える。
+    assert!(p.begin("rime:nothing").is_err());
+    p.begin("rime:pinyin_simp").unwrap();
+    assert_eq!(write(&mut p, "wo").state.text(), "wo");
+}
+
+/// `from` の中身を、`to` へそのまま写す。
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let path = entry.unwrap().path();
+        let target = to.join(path.file_name().unwrap());
+        if path.is_dir() {
+            copy(&path, &target);
+        } else {
+            std::fs::copy(&path, target).unwrap();
+        }
+    }
+}
+
+#[test]
+#[ignore = "needs panther-ime.exe"]
+fn rime_cannot_begin_without_its_bundled_schema() {
+    // 同梱の配置を写し、拼音のスキーマだけを除く。新しいプロセスと空の学習先で比べる。
+    let program = program(PROGRAM);
+    let bundle = Dir::new("rime-bundle");
+    copy(program.parent().unwrap(), &bundle.0);
+    std::fs::remove_file(bundle.0.join("rime/build/pinyin_simp.schema.yaml")).unwrap();
+    let dir = Dir::new("rime-missing");
+    let exe = bundle.0.join(program.file_name().unwrap());
+    let mut p = Panther::start(&exe, &dir.0, Arc::default()).unwrap();
+    assert!(p.begin("rime:pinyin_simp").is_err());
+    // ほかのスキーマは、同じ配置で始められる。
+    p.begin("rime:bopomofo_tw").unwrap();
+    write(&mut p, "su3cl3");
+    assert_eq!(tap(&mut p, keysym::RETURN).commit, "你好");
+    // 学習先や実行ファイルを消す前に、エンジンを終える。
+    drop(p);
 }
 
 #[test]
@@ -158,6 +197,19 @@ fn hangul_composes_syllables_and_converts_them_to_hanja() {
     let closed = tap(&mut p, keysym::ESCAPE);
     assert_eq!((closed.used, closed.state.text()), (true, "한".into()));
     assert!(closed.state.candidates.is_empty());
+    // ショートカットは候補を操作せず、音節を確定してから入力欄が使う。
+    tap(&mut p, 0xff34);
+    let enter = Key {
+        keysym: keysym::RETURN,
+        control: true,
+        ..Key::default()
+    };
+    let enter = p.key(enter).unwrap();
+    assert_eq!(
+        (enter.commit.as_str(), enter.used, enter.state),
+        ("한", false, State::default())
+    );
+    write(&mut p, "gks");
     tap(&mut p, 0xff34);
     let han = state.candidates.iter().position(|c| c == "韓").unwrap();
     let chosen = p.select(han).unwrap();

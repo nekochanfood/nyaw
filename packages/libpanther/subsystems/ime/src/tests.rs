@@ -606,8 +606,25 @@ fn settings_are_changed_and_reported() {
     assert_eq!(updates(&ime, 1)[0].commit, "a");
     ime.send(set("what"));
     assert_eq!(settings(), (ON.into(), true));
-    updates(&ime, 1);
-    for (change, failed) in [(Edit::Forget, false), (Edit::Remove(Word::default()), true)] {
+    // 設定を変えた後の打鍵は、次に入力を始めるまで変換しない（結果も届かない）。
+    ime.send(key(0x62, 2));
+    ime.send(Command::Settings {
+        engine: "fake".into(),
+    });
+    assert_eq!(settings(), (ON.into(), false));
+    // 変えられなかったときも、打ちかけの字は確定する。
+    ime.send(begin(2));
+    ime.send(key(0x62, 3));
+    updates(&ime, 2);
+    ime.send(set("what"));
+    assert_eq!(settings(), (ON.into(), true));
+    assert_eq!(updates(&ime, 1)[0].commit, "b");
+    for (session, (change, failed)) in [
+        (3, (Edit::Forget, false)),
+        (4, (Edit::Remove(Word::default()), true)),
+    ] {
+        ime.send(begin(session));
+        updates(&ime, 1);
         ime.send(edit(change));
         // 起動し直したエンジンの設定が届く。
         assert_eq!(settings(), (OFF.into(), failed));
@@ -674,7 +691,7 @@ fn only_one_process_uses_the_learned_words() {
 #[test]
 fn changes_wait_for_the_other_process() {
     let dir = std::env::temp_dir().join(format!("ime-forget-{}", std::process::id()));
-    let learned = platform::learned(&dir, None);
+    let learned = platform::learned(&dir, None).unwrap();
     for path in &learned {
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, "words").unwrap();
@@ -691,4 +708,15 @@ fn changes_wait_for_the_other_process() {
     std::fs::remove_dir_all(&dir).unwrap();
     change_alone(&dir, None, &Edit::Forget).unwrap();
     assert!(!dir.exists());
+}
+
+/// 保存した設定が読めなければ、登録した単語が無いようには見せず、読めなかったと知らせる。
+#[test]
+fn unreadable_settings_are_reported() {
+    let dir = std::env::temp_dir().join(format!("ime-unreadable-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    assert!(!describe(&dir, "fake", Vec::new()).failed);
+    std::fs::write(dir.join(settings::FILE), "{ broken").unwrap();
+    assert!(describe(&dir, "fake", Vec::new()).failed);
+    std::fs::remove_dir_all(&dir).unwrap();
 }

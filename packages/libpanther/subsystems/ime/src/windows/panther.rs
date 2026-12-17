@@ -143,7 +143,8 @@ fn begin(engine: &Bundled, store: &Store) -> String {
 
 /// Rime の辞書のファイルの中身（字、打つキー、優先度）。
 fn phrases(reading: Reading, store: &Store, engine: &str) -> String {
-    let header = "# Rime table\n# coding: utf-8\n#@/db_type\ttabledb\n".to_owned();
+    // 「# no comment」の後は、# で始まる行も単語として読む。
+    let header = "# Rime table\n# coding: utf-8\n#@/db_type\ttabledb\n# no comment\n".to_owned();
     store.words(engine).iter().fold(header, |text, word| {
         let code = match reading {
             Reading::Zhuyin => zhuyin_keys(&word.reading),

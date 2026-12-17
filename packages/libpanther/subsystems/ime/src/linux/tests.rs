@@ -14,6 +14,52 @@ fn fcitx_languages_become_the_codes_of_the_screens() {
     }
 }
 
+#[test]
+fn words_keep_their_text_in_the_fcitx_dictionary() {
+    let word = |text: &str| Word {
+        text: text.into(),
+        reading: "mao".into(),
+        kind: String::new(),
+    };
+    let line = |text: &str| custom_phrase(&word(text));
+    assert_eq!(line("猫").as_deref(), Some("mao,1=\"猫\"\n"));
+    assert_eq!(line(r#"a"\b"#).as_deref(), Some("mao,1=\"a\\\"\\\\b\"\n"));
+    // fcitx5 が `#` を 1 つ外すので、2 つにする。
+    assert_eq!(line("#猫").as_deref(), Some("mao,1=\"##猫\"\n"));
+    assert_eq!(line("#$猫"), None);
+    assert_eq!(line("$猫").as_deref(), Some("mao,1=\"$猫\"\n"));
+    // 書けない単語は、登録するときに断る。
+    assert!(!writable("pinyin", &word("#$猫")));
+    assert!(writable("pinyin", &word("#猫")));
+    // 双拼の学習を消すと、拼音の学習も消える。
+    assert!(
+        learned_together("shuangpin") && learned_together("pinyin") && !learned_together("rime")
+    );
+}
+
+#[test]
+fn only_engine_names_choose_what_forgetting_removes() {
+    let dir = Path::new("/app");
+    let data = dir.join(DATA);
+    // 保存先の外や、ほかのエンジンの置き場を指す名前は断る（何も消さない）。
+    for engine in ["", "..", "../..", "a/b", "/etc", "table", "pinyin/../.."] {
+        assert!(learned(dir, Some(engine)).is_err(), "{engine:?}");
+        assert_eq!(learning(dir, engine), Learning::Unknown, "{engine:?}");
+    }
+    assert_eq!(
+        learned(dir, Some("wbx")).unwrap(),
+        [
+            data.join("wbx"),
+            data.join("table/wbx.history"),
+            data.join("table/wbx.user.dict"),
+        ]
+    );
+    assert_eq!(
+        learned(dir, Some("shuangpin")).unwrap(),
+        [data.join("pinyin")]
+    );
+}
+
 /// テストの間だけ使うフォルダー。fcitx5 より先に宣言する（後にドロップされ、fcitx5 が終了してから消える）。
 struct Dir(std::path::PathBuf);
 
@@ -379,7 +425,7 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     drop(f);
     for engine in [Some("pinyin"), None] {
         change(&dir.0, engine, &Edit::Forget).unwrap();
-        assert!(learned(&dir.0, engine).iter().all(|p| !p.exists()));
+        assert!(learned(&dir.0, engine).unwrap().iter().all(|p| !p.exists()));
         let mut f = restart();
         shown(&mut f);
         assert_eq!(typed(&mut f, "hangul", "k").text(), "ㄱ");

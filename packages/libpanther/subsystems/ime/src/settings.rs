@@ -17,6 +17,8 @@ pub struct Settings {
     /// 利用者の辞書。単語を登録できないエンジンでは `None`。
     pub dictionary: Option<Dictionary>,
     pub learning: Learning,
+    /// 学習した内容をほかのエンジンと共有していて、[`Edit::Forget`] で、そのエンジンが学習した内容も消える。
+    pub learned_together: bool,
     /// 前の依頼を反映できなかった（保存できない、エンジンを起動できない）。ほかの値は、今の設定のまま。
     pub failed: bool,
 }

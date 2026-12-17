@@ -27,7 +27,7 @@ use zbus::{
 
 use super::{
     Backend, Choice, Dictionary, Engine, Interrupted, Key, Learning, OFF, ON, Outcome, Reading,
-    Result, Segment, Settings, State, Store, keysym,
+    Result, Segment, Settings, State, Store, Word, keysym,
 };
 
 const SERVICE: &str = "org.fcitx.Fcitx5";
@@ -329,9 +329,14 @@ pub(crate) fn dictionary(engine: &str) -> Option<(&'static str, Dictionary)> {
         kinds: Vec::new(),
         words: Vec::new(),
     };
-    ["pinyin", "shuangpin"]
-        .contains(&engine)
-        .then_some(("pinyin", dictionary))
+    PINYIN.contains(&engine).then_some(("pinyin", dictionary))
+}
+
+/// 辞書と学習した内容を共有するエンジン。
+const PINYIN: [&str; 2] = ["pinyin", "shuangpin"];
+
+pub(crate) fn learned_together(engine: &str) -> bool {
+    PINYIN.contains(&engine)
 }
 
 pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
@@ -339,7 +344,7 @@ pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
     if SHARED.contains(&engine) {
         Learning::Shared
     } else if ["kkc", "pinyin", "rime", "shuangpin", "skk"].contains(&engine)
-        || learned(dir, Some(engine)).iter().any(|path| path.exists())
+        || learned(dir, Some(engine)).is_ok_and(|learned| learned.iter().any(|p| p.exists()))
     {
         Learning::Own
     } else {
@@ -348,18 +353,37 @@ pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
 }
 
 /// `engine`（`None` ならすべてのエンジン）が学習した内容の置き場。`dir` は設定の保存先。
-pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Vec<PathBuf> {
+/// 置き場を調べられなければ `Err`（消し残しを、消せたことにしない）。
+pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Result<Vec<PathBuf>> {
     let data = dir.join(DATA);
-    match engine {
+    Ok(match engine {
         None => vec![data],
         Some("shuangpin") => vec![data.join("pinyin")],
         // 入力方式ごとの辞書（`build`）は、作り直すのに時間がかかるので残す。
         Some("rime") => {
-            let files = std::fs::read_dir(data.join("rime"));
-            let paths = files.into_iter().flatten().flatten().map(|e| e.path());
+            let files = match std::fs::read_dir(data.join("rime")) {
+                Ok(files) => files,
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+                Err(e) => return Err(e.into()),
+            };
+            let mut paths = Vec::new();
+            for file in files {
+                let path = file?.path();
+                if path.extension().is_some_and(|e| e == "userdb") || path.ends_with("sync") {
+                    paths.push(path);
+                }
+            }
             paths
-                .filter(|p| p.extension().is_some_and(|e| e == "userdb") || p.ends_with("sync"))
-                .collect()
+        }
+        // 名前は呼び出し側が選ぶので、保存先の外や、ほかのエンジンの置き場（`table` など）を指す名前は断る。
+        Some(engine)
+            if engine.is_empty()
+                || engine == "table"
+                || !engine
+                    .chars()
+                    .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') =>
+        {
+            return Err(format!("{engine:?} is not an engine that learns").into());
         }
         // 表形式のエンジン（五筆など）は、`table` にエンジンごとのファイルを置く。
         Some(engine) => vec![
@@ -367,7 +391,7 @@ pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Vec<PathBuf> {
             data.join(format!("table/{engine}.history")),
             data.join(format!("table/{engine}.user.dict")),
         ],
-    }
+    })
 }
 
 /// 設定の項目: ID、型、名前、既定値、補足（選べる値など）。
@@ -435,6 +459,10 @@ pub(crate) struct Fcitx {
     panel: Panel,
     /// 最後の呼び出しの間に `panel` が届いた。
     panel_changed: bool,
+    /// 設定などを調べる呼び出しの間に届いた、確定した文字列と、表示の変化。まだ返していないので、次の呼び出しで返す。
+    late: String,
+    late_changed: bool,
+    late_panel: bool,
     /// 読み込んだページの候補（候補が無くても 1 ページある）と、fcitx5 が今見せているページ。
     pages: Vec<Vec<String>>,
     page: usize,
@@ -447,6 +475,29 @@ pub(crate) struct Fcitx {
     _daemon: Process,
 }
 
+/// `word` を、`key` の辞書に書けるか。書けない単語は、登録するときに断る。
+pub(crate) fn writable(key: &str, word: &Word) -> bool {
+    // fcitx5 は引用符を外した後、`#` で始まる字を動的な句として読み、`#` を外して `$` の変数を展開する。`$` を含むと元の字の
+    // まま残せないので、拼音の辞書には書けない。
+    key != "pinyin" || !(word.text.starts_with('#') && word.text.contains('$'))
+}
+
+/// fcitx5 の拼音の辞書（`customphrase`）の 1 行。書けない単語（[`writable`]）は `None`。
+fn custom_phrase(word: &Word) -> Option<String> {
+    if !writable("pinyin", word) {
+        logger::warn!("a word starting with # and containing $ cannot be written for fcitx5");
+        return None;
+    }
+    // `#` で始まる単語は `#` をもう 1 つ付けて、fcitx5 に外された後に元の字が残るようにする。
+    let text = match word.text.starts_with('#') {
+        true => format!("#{}", word.text),
+        false => word.text.clone(),
+    };
+    // 先頭の字で特別な意味になることがあるので、いつも引用符で囲む。
+    let text = text.replace('\\', "\\\\").replace('"', "\\\"");
+    Some(format!("{},1=\"{text}\"\n", word.reading))
+}
+
 impl Fcitx {
     /// 設定と辞書を `dir` に置く fcitx5 を起動する。`stop` が立つと、起動や応答を待っている途中でも fcitx5 を終了させ、
     /// 待っている呼び出しを `Err` で戻す。
@@ -455,11 +506,7 @@ impl Fcitx {
         os::write_file(&config.join("config"), CONFIG)?;
         let phrases = Store::load_or_default(dir);
         let phrases = phrases.words("pinyin").iter();
-        // 先頭の字で特別な意味になることがあるので、いつも引用符で囲む。
-        let phrases = phrases.map(|w| {
-            let text = w.text.replace('\\', "\\\\").replace('"', "\\\"");
-            format!("{},1=\"{text}\"\n", w.reading)
-        });
+        let phrases = phrases.filter_map(custom_phrase);
         os::replace_private_file(
             &dir.join(DATA).join("pinyin/customphrase"),
             phrases.collect::<String>(),
@@ -574,6 +621,9 @@ impl Fcitx {
             preedit: Text::new(),
             panel: Panel::default(),
             panel_changed: false,
+            late: String::new(),
+            late_changed: false,
+            late_panel: false,
             pages: vec![Vec::new()],
             page: 0,
             more: false,
@@ -597,17 +647,33 @@ impl Fcitx {
         let reply = self
             .bus
             .call_method(Some(SERVICE), path, Some(interface), method, body)?;
-        // 届いたメッセージはキューにもたまり、あふれると受信が止まるので、この返答まで取り出す。
+        // 届いたメッセージはキューにもたまり、あふれると受信が止まるので、この返答まで取り出す。その間に届いた変化は、
+        // 捨てずに次の呼び出しで返す。
         let serial = reply.header().reply_serial();
-        loop {
-            let message = self.messages.next().ok_or("the bus closed")??;
+        let before = self.state();
+        let panel_changed = std::mem::replace(&mut self.panel_changed, false);
+        let mut late = std::mem::take(&mut self.late);
+        let received = loop {
+            let message = match self.messages.next().ok_or("the bus closed") {
+                Ok(Ok(message)) => message,
+                Ok(Err(e)) => break Err(e.into()),
+                Err(e) => break Err(e.into()),
+            };
             let header = message.header();
             match header.message_type() {
-                Type::Signal => self.signal(&message, &mut String::new())?,
-                Type::MethodReturn if header.reply_serial() == serial => return Ok(reply),
+                Type::Signal => {
+                    if let Err(e) = self.signal(&message, &mut late) {
+                        break Err(e);
+                    }
+                }
+                Type::MethodReturn if header.reply_serial() == serial => break Ok(reply),
                 _ => {}
             }
-        }
+        };
+        self.late = late;
+        self.late_changed |= self.state() != before;
+        self.late_panel |= std::mem::replace(&mut self.panel_changed, panel_changed);
+        received
     }
 
     /// 入力コンテキストのメソッドを呼び、その結果がすべて届くまで待つ。確定した文字列と、fcitx5 が打鍵を使ったかを返す。
@@ -644,8 +710,10 @@ impl Fcitx {
             Err(e) => return Err(e.into()),
         };
         let (reply, last) = (reply.header().reply_serial(), last.header().reply_serial());
-        self.panel_changed = false;
-        let (mut commit, mut used) = (String::new(), false);
+        // 前の呼び出しの間に届いて、まだ返していない変化も、この呼び出しの結果にする。
+        self.late_changed = false;
+        self.panel_changed = std::mem::take(&mut self.late_panel);
+        let (mut commit, mut used) = (std::mem::take(&mut self.late), false);
         loop {
             let message = self.messages.next().ok_or("the bus closed")??;
             let header = message.header();
@@ -924,17 +992,20 @@ impl Backend for Fcitx {
 
     fn poll(&mut self) -> Result<Option<Outcome>> {
         let before = self.state();
+        let held = self.late_changed;
         // 同じ設定を渡す呼び出しは何も変えないので、その返答までに届いていたシグナルだけを受け取れる。
         let (commit, _) = self.call("SetCapability", &(CAPABILITIES,))?;
         if self.panel_changed {
             self.follow_page(Key::default());
         }
         let state = self.state();
-        Ok((!commit.is_empty() || state != before).then_some(Outcome {
-            commit,
-            used: true,
-            state,
-        }))
+        Ok(
+            (!commit.is_empty() || held || state != before).then_some(Outcome {
+                commit,
+                used: true,
+                state,
+            }),
+        )
     }
 
     fn end(&mut self) -> Result<()> {

@@ -189,7 +189,12 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     }
     assert_eq!(typed(&mut e, engine, "shi").candidates[0], before[8]);
     drop(e);
-    assert!(learned(&dir.0, Some(engine)).iter().all(|l| l.exists()));
+    assert!(
+        learned(&dir.0, Some(engine))
+            .unwrap()
+            .iter()
+            .all(|l| l.exists())
+    );
     change(&dir.0, Some(engine), &Edit::Forget).unwrap();
     let mut e = start();
     assert_eq!(typed(&mut e, engine, "shi").candidates[..9], before[..9]);
@@ -205,4 +210,17 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     change(&dir.0, Some("mozc"), &Edit::Remove(words[0].2.clone())).unwrap();
     let state = typed(&mut start(), "mozc", "nekochan ");
     assert!(!state.candidates.contains(&words[0].2.text), "{state:?}");
+}
+
+/// 設定を読めないときは、学習を止めていたかもしれないので、Mozc に学習させない。
+#[test]
+fn unreadable_settings_turn_the_learning_off() {
+    let dir = Dir::new("unreadable");
+    std::fs::create_dir_all(&dir.0).unwrap();
+    std::fs::write(dir.0.join("settings.json"), "{").unwrap();
+    let mut engines = Engines::at(&dir.0, &dir.0, Arc::default());
+    let settings = engines.settings(mozc::ENGINE).unwrap();
+    let learning = settings.options.iter().find(|o| o.id == mozc::LEARNING);
+    let learning = learning.map(|o| o.value.as_str());
+    assert_eq!((learning, settings.failed), (Some("off"), true));
 }
