@@ -974,6 +974,77 @@ on_every_runtime!(
     ui::install
 );
 
+/// 行のつまみ以外の所でも、動かさずに長押しすれば掴める。短く押しただけでは掴まない。行の中の「…」を長押しして掴んだら、
+/// 離してもメニューを開かない。
+fn settings_reorders_the_keyboards_by_holding_a_row<K: Driver<Settings>>(kit: &mut K) {
+    keyboard::shared().as_ref().unwrap();
+    let keyboards = ["us", "jp", "de"].map(|layout| xkb("en", layout, ""));
+    let [us, jp, de] = keyboards.clone();
+    kit.app(|cx| preferences::edit_keyboards(cx, |k| *k = k.clone().with(keyboards)));
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .click("settings-keyboards")
+        .settle();
+    let list = |kit: &mut K| kit.app(|cx| preferences::keyboards(cx).list().to_vec());
+    let hold = |kit: &mut K, selector| {
+        kit.down(selector).step();
+        std::thread::sleep(design::components::REORDER_HOLD + std::time::Duration::from_millis(50));
+        // 本番のフレームループは長押しの時刻に描き直す。テストのキットは時刻で描き直さないので、代わりに描き直す。
+        kit.app(|cx| cx.refresh_windows());
+        kit.step().step();
+    };
+
+    // 短く押して動かしても、掴まない。
+    kit.down("keyboard-row-0")
+        .step()
+        .hover("keyboard-add")
+        .up()
+        .settle();
+    assert_eq!(list(kit), [us.clone(), jp.clone(), de.clone()]);
+    hold(kit, "keyboard-row-0");
+    kit.hover("keyboard-add").up().settle();
+    assert_eq!(list(kit), [jp.clone(), de.clone(), us.clone()]);
+    hold(kit, "keyboard-menu-2");
+    kit.hover("settings-back").up().settle();
+    assert_eq!(list(kit), [us, jp, de]);
+    assert!(
+        kit.try_bounds("keyboard-remove-0").is_none(),
+        "the menu stays closed"
+    );
+    // 長押しで掴んでも、戻るスワイプにはならない。
+    assert_eq!(kit.read(|s| s.pages.len()), 2);
+}
+on_every_runtime!(
+    settings_reorders_the_keyboards_by_holding_a_row,
+    |_, _| Settings::new(0),
+    ui::install
+);
+
+/// タッチ操作でも、つまみは長押しを待たずに掴める（押してすぐ動かすと、スクロールではなく並べ替えになる）。
+#[gpui::test]
+fn touch_grabs_the_keyboard_handle_at_once(cx: &mut gpui::TestAppContext) {
+    keyboard::shared().as_ref().unwrap();
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    kit.kernel
+        .set(kernel::Setting::PointerMode(kernel::PointerMode::Touch));
+    let keyboards = ["us", "jp", "de"].map(|layout| xkb("en", layout, ""));
+    let [us, jp, de] = keyboards.clone();
+    kit.app(|cx| preferences::edit_keyboards(cx, |k| *k = k.clone().with(keyboards)));
+    kit.step();
+    for page in ["settings-input", "settings-keyboard", "settings-keyboards"] {
+        kit.click(page);
+        kit.settle();
+    }
+    kit.hover("keyboard-list-handle-0").step();
+    kit.down("keyboard-list-handle-0").step();
+    kit.hover("keyboard-add").step();
+    kit.up().settle();
+    assert_eq!(
+        kit.app(|cx| preferences::keyboards(cx).list().to_vec()),
+        [jp, de, us]
+    );
+}
+
 /// デスクトップの入力メソッドに登録してあるキーボードを、推奨言語に並べ、1 回押すだけで足せる。使えないエンジンは出さない。
 #[gpui::test]
 fn settings_offers_the_keyboards_of_the_desktop(cx: &mut gpui::TestAppContext) {

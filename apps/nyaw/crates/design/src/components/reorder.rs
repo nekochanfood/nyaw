@@ -1,6 +1,8 @@
-//! 掴んで並べ替える一覧。行の左端のつまみを掴んで上下に動かすと、その行が浮いて付いてきて、ほかの行が滑って場所を空ける。
-//! 離した所に落ち着く。
+//! 掴んで並べ替える一覧。行の左端のつまみを押すか、行のほかの所を動かさずに [`HOLD`] 押し続けると掴む。上下に動かすと、
+//! その行が浮いて付いてきて、ほかの行が滑って場所を空ける。離した所に落ち着く。
 //!
+//! - つまみは掴むことにしか使わないので、タッチ操作でも長押しを待たずに押す（`press::immediate`）。
+//! - 長押しで掴んだら、離しても行の中のボタンを押したことにせず、戻るスワイプも始めない（[`Claimed`]）。
 //! - 掴んだら、ポインタが一覧やパネルの外へ出ても離すまで追従する。VR では掴んだ手の入力だけで追従し、その手がパネルを
 //!   指せなくなったら、動かした所までで離したことにする。
 //! - 並びを変えるのは離したときの 1 回だけ（[`reorder_list`] の `on_move`）。動かしている間は見せるだけにする。
@@ -8,18 +10,31 @@
 //!   （離したときに、古い位置の行を動かさない）。
 
 use gpui::{
-    App, Bounds, Div, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
-    Pixels, SharedString, Window, canvas, deferred, div, prelude::*, px, rgba,
+    App, Bounds, DispatchPhase, Div, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
+    MouseUpEvent, Pixels, Point, SharedString, Window, canvas, deferred, div, prelude::*, px, rgba,
 };
 use requests::InputSource;
+use std::time::{Duration, Instant};
 
 use super::{BUTTON_HEIGHT, panel_shadow};
 use crate::{
     Theme,
     animation::{Motion, Transition},
     cue::{self, Cue},
-    drive, font_size, radius,
+    drive, font_size, press, radius,
 };
+
+/// 行のつまみ以外の所を、動かさずにこれだけ押し続けると掴む（タッチの長押しでマウスの押下になるまでの時間と同じ）。
+pub const HOLD: Duration = Duration::from_millis(400);
+
+/// 長押しで掴んでいる間はこれ以上動いても掴みを続け、これより前に動いたら長押しをやめる（px）。
+const SLOP: f32 = 12.0;
+
+/// 行の中を長押しして掴んでいる（GPUI のグローバル）。押したときに戻るスワイプの候補になっているので、ナビゲーションが
+/// 見て、その押下をスワイプにしない。
+pub(crate) struct Claimed;
+
+impl gpui::Global for Claimed {}
 
 #[derive(Default)]
 struct State {
@@ -30,6 +45,17 @@ struct State {
     shifts: Vec<Transition>,
     /// 前に描いた行の並び（[`reorder_list`] の `order`）。
     order: u64,
+    /// 行のつまみ以外の所を押して、長押しを待っている。
+    pending: Option<Pending>,
+}
+
+#[derive(Clone, Copy)]
+struct Pending {
+    from: usize,
+    hand: Option<u8>,
+    at: Point<Pixels>,
+    /// この時刻まで動かさずに押し続けたら掴む。
+    due: Instant,
 }
 
 #[derive(Clone, Copy)]
@@ -64,7 +90,7 @@ impl State {
 
 /// 行 `rows` を縦に並べ、つまみで並べ替えられるようにする。`on_move(&(from, to))` は、離したときに `from` 番目の行を `to` 番目へ
 /// 移す。`order` は行の並びを表す値（行の中身のハッシュなど）で、変わると掴みを取り消す。行は不透明な背景を持たなくてよい。
-/// 1 行だけなら、つまみを出さない。
+/// 1 行だけなら、つまみを出さず、長押しでも掴まない。
 #[allow(clippy::too_many_arguments)]
 pub fn reorder_list(
     theme: &Theme,
@@ -78,14 +104,35 @@ pub fn reorder_list(
     let count = rows.len();
     let state = window.use_keyed_state(id, cx, |_, _| State::default());
     let (now, animated) = (drive::now(), drive::animated(cx));
-    let (held, shifts) = state.update(cx, |s, _| {
+    let (held, shifts, wait, claimed) = state.update(cx, |s, _| {
         // 掴んでいる間に並びが替わったら掴みを取り消す。離して自分で並べ替えたあとは、`release` が残した着地のずれを
         // 保つ（0 に戻すと、行が離した所から移った先へ跳ぶ）。
-        if s.shifts.len() != count || (s.order != order && s.grab.is_some()) {
+        if s.shifts.len() != count
+            || (s.order != order && (s.grab.is_some() || s.pending.is_some()))
+        {
             s.shifts = vec![Transition::rest(0.); count];
             s.grab = None;
+            s.pending = None;
         }
         s.order = order;
+        // 長押しの時刻が来たら掴む。まだなら、その時刻に描き直す。
+        let mut wait = None;
+        let mut claimed = false;
+        if let Some(p) = s.pending {
+            if now >= p.due {
+                s.pending = None;
+                let y = f32::from(p.at.y);
+                s.grab = Some(Grab {
+                    from: p.from,
+                    hand: p.hand,
+                    start: y,
+                    y,
+                });
+                claimed = true;
+            } else {
+                wait = Some(p.due);
+            }
+        }
         let held = s.grab.map(|grab| (grab.from, s.held(grab, count)));
         let row = f32::from(s.bounds.size.height) / count.max(1) as f32;
         for (i, shift) in s.shifts.iter_mut().enumerate() {
@@ -97,10 +144,19 @@ pub fn reorder_list(
             shift.go(to, Motion::Move, now, animated);
         }
         let shifts: Vec<_> = s.shifts.iter().map(|shift| shift.at(now)).collect();
-        (held, shifts)
+        (held, shifts, wait, claimed)
     });
     if shifts.iter().any(|(_, moving)| *moving) {
         drive::keep_drawing(window, cx);
+    }
+    if let Some(due) = wait {
+        drive::draw_at(due, window, cx);
+    }
+    if claimed {
+        cx.set_global(Claimed);
+        cue::emit(Cue::Grab, window, cx);
+        // 掴んだ行を浮かせて描く。
+        window.refresh();
     }
 
     let watch = {
@@ -114,6 +170,9 @@ pub fn reorder_list(
                     let state = state.clone();
                     let on_move = std::rc::Rc::new(on_move);
                     move |window: &mut Window, cx: &mut App| {
+                        if cx.has_global::<Claimed>() {
+                            cx.remove_global::<Claimed>();
+                        }
                         let moved = state.update(cx, |s, _| {
                             let grab = s.grab.take()?;
                             let (by, to) = s.held(grab, count);
@@ -131,8 +190,21 @@ pub fn reorder_list(
                         window.refresh();
                     }
                 };
+                // 長押しを待っている手が、動かすか離すかパネルを外れたら、待つのをやめる。
+                let waits = |s: &State, cx: &App| s.pending.is_some_and(|p| p.hand == source(cx));
                 let (s, lost) = (state.clone(), release.clone());
                 window.on_mouse_event(move |e: &MouseMoveEvent, _, window, cx| {
+                    if waits(s.read(cx), cx) {
+                        let moved = s.read(cx).pending.is_some_and(|p| {
+                            let d = e.position - p.at;
+                            f32::from(d.x).hypot(f32::from(d.y)) > SLOP
+                        });
+
+                        if moved || e.pressed_button != Some(MouseButton::Left) {
+                            s.update(cx, |s, _| s.pending = None);
+                        }
+                        return;
+                    }
                     if !holds(s.read(cx), cx) {
                         return;
                     }
@@ -149,15 +221,26 @@ pub fn reorder_list(
                 });
                 let (s, exited) = (state.clone(), release.clone());
                 window.on_mouse_event(move |_: &MouseExitEvent, _, window, cx| {
+                    if waits(s.read(cx), cx) {
+                        s.update(cx, |s, _| s.pending = None);
+                    }
                     // ウィンドウの外へ出ただけのマウスは追従し続ける。手は、パネルを失うと離しが届かない。
                     if source(cx).is_some() && holds(s.read(cx), cx) {
                         exited(window, cx);
                     }
                 });
                 let s = state.clone();
-                window.on_mouse_event(move |e: &MouseUpEvent, _, window, cx| {
-                    if e.button == MouseButton::Left && holds(s.read(cx), cx) {
+                window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
+                    if phase != DispatchPhase::Capture || e.button != MouseButton::Left {
+                        return;
+                    }
+                    if waits(s.read(cx), cx) {
+                        s.update(cx, |s, _| s.pending = None);
+                    }
+                    if holds(s.read(cx), cx) {
                         release(window, cx);
+                        // 掴んでいた行の中のボタンを、離したことで押さない。
+                        cx.stop_propagation();
                     }
                 });
             },
@@ -189,6 +272,7 @@ pub fn reorder_list(
                             None => theme.neutral_text_low,
                         })),
                 )
+                .on_mouse_move(|_, _, cx| press::immediate(cx))
                 .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, window, cx| {
                     // 戻るスワイプやスクロールを始めない。
                     cx.stop_propagation();
@@ -222,10 +306,27 @@ pub fn reorder_list(
                 .h(px(1.))
                 .bg(rgba(theme.neutral_border_subtle))
         });
+        let wait = state.clone();
         let row = div()
             .relative()
             .flex()
             .items_center()
+            .when(count > 1, |row| {
+                row.on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, window, cx| {
+                    let hand = source(cx);
+                    wait.update(cx, |s, _| {
+                        if s.grab.is_none() {
+                            s.pending = Some(Pending {
+                                from: i,
+                                hand,
+                                at: e.position,
+                                due: drive::now() + HOLD,
+                            });
+                        }
+                    });
+                    window.refresh();
+                })
+            })
             .children(line)
             .children(handle)
             .child(row.flex_1().min_w_0());

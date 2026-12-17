@@ -347,6 +347,13 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                     {
                         return;
                     }
+                    // 一覧の行を長押しして掴んだ（[`super::reorder::Claimed`]）。その押下はスワイプにしない。
+                    if cx.has_global::<super::reorder::Claimed>() {
+                        if matches!(st.read(cx).gesture, Gesture::Pressed(_)) {
+                            st.update(cx, |s, _| s.gesture = Gesture::Idle);
+                        }
+                        return;
+                    }
                     let x = f32::from(e.position.x);
                     match st.read(cx).gesture {
                         Gesture::Pressed(at) => {
