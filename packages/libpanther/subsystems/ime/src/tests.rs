@@ -638,6 +638,68 @@ fn forgetting_waits_for_the_engine_that_is_saving() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 入力を終えるときにエンジンが止まっても、そのロックは外さずに持ち、続けて消すときに引き継ぐ。外すと、その間に
+/// ほかのプロセスが同じ学習を使って書き出し、その内容まで消すことがある。
+#[test]
+fn a_stopped_engine_keeps_its_lock_until_forgetting() {
+    /// 後から変えた結果を受け取ろうとすると止まるエンジン。
+    struct Breaks;
+    impl Backend for Breaks {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            Ok(Vec::new())
+        }
+        fn begin(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn key(&mut self, _: Key) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn select(&mut self, _: usize) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn poll(&mut self) -> Result<Option<Outcome>> {
+            Err("crashed".into())
+        }
+        fn end(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    let dir = fresh_dir("stopped");
+    let (log, logged) = mpsc::channel();
+    let (started, forgotten) = (dir.clone(), dir.clone());
+    let ime = Ime::spawn(
+        move || {
+            Ok(Box::new(Locked {
+                backend: Box::new(Breaks),
+                _lock: lock(&started)?,
+            }))
+        },
+        move |held| {
+            log.send(held.is_some())?;
+            forget(&forgotten, held)
+        },
+    );
+    ime.send(begin(1));
+    updates(&ime, 1);
+    ime.send(Command::End { serial: 0 });
+    assert!(updates(&ime, 1)[0].ended);
+    // エンジンは止まったが、ロックは持ったまま
+    assert!(lock(&dir).is_err());
+    ime.send(Command::Forget);
+    let forgot = (0..2)
+        .map(|_| ime.events.recv_timeout(Duration::from_secs(5)).unwrap())
+        .find(|e| matches!(e, Event::Forgot { .. }));
+    assert_eq!(forgot, Some(Event::Forgot { failed: false }));
+    assert_eq!(logged.try_iter().collect::<Vec<_>>(), [true]);
+    drop(ime);
+    drop(lock(&dir).unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 消すときは、終了したエンジンのロックを外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスがエンジンを使い、
 /// 消すように頼んだ後に覚えた内容まで消すことがある。
 #[test]

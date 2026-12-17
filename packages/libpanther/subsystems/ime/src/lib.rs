@@ -518,6 +518,8 @@ fn run(
     let mut shown = State::default();
     // 使っていたエンジンが落ちた。次の `Begin` まで起動し直さない。
     let mut failed = false;
+    // 落ちたエンジンが持っていたロック（[`stop_engine`]）。エンジンを起動し直すか、学習を消すまで持つ。
+    let mut kept: Option<File> = None;
     loop {
         // 変換中だけ、依頼を待つ間にも、エンジンが後から変えた結果を受け取る。
         let received = match session.is_some() && shown != State::default() {
@@ -544,10 +546,12 @@ fn run(
             && backend.as_mut().is_some_and(|b| !b.alive())
         {
             logger::info!("the input method engine has exited");
-            backend = None;
+            stop_engine(&mut backend, &mut kept);
         }
         if backend.is_none() && starts {
             failed = false;
+            // 起動するエンジンが、自分でロックを取り直す。
+            drop(kept.take());
             backend = start()
                 .inspect_err(|e| logger::info!("input method engines are unavailable", error = e))
                 .ok();
@@ -600,7 +604,7 @@ fn run(
                     Some(Ok(polled)) => polled,
                     Some(Err(e)) => {
                         logger::warn!("the input method engine stopped", error = e);
-                        *backend = None;
+                        stop_engine(backend, &mut kept);
                         failed = true;
                         None
                     }
@@ -616,7 +620,7 @@ fn run(
                 }
                 if let Some(Err(e)) = backend.as_mut().map(|b| b.end()) {
                     logger::warn!("the input method engine stopped", error = e);
-                    *backend = None;
+                    stop_engine(backend, &mut kept);
                     failed = true;
                 }
                 shown = State::default();
@@ -630,7 +634,7 @@ fn run(
             }
             (backend, Some(Command::Forget)) => {
                 // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。ロックは外さずに引き継ぐ。
-                let held = backend.take().and_then(Backend::release);
+                let held = backend.take().and_then(Backend::release).or(kept.take());
                 let forgot = forget(held)
                     .inspect_err(|e| logger::warn!("cannot delete the learned words", error = e));
                 let _ = events.send(Event::Forgot {
@@ -665,7 +669,7 @@ fn run(
             Some(Ok(outcome)) => outcome,
             Some(Err(e)) => {
                 logger::warn!("the input method engine stopped", error = e);
-                backend = None;
+                stop_engine(&mut backend, &mut kept);
                 failed = true;
                 // 打鍵の結果を受け取った後に止まったなら、その結果は使う。
                 if let Some(partial) = e.downcast_ref::<Interrupted>() {
@@ -696,6 +700,15 @@ fn run(
                 ended: false,
             }));
         }
+    }
+}
+
+/// 止まったエンジンを終了させ、持っていたロックは `kept` に残す（[`Backend::release`]）。外すと、次にエンジンを起動し直す
+/// か学習を消すまでの間に、ほかのプロセスが同じ学習を使って書き出すことがあり、その後で消すと、そのプロセスが覚えた
+/// 内容まで消すためである。
+fn stop_engine(backend: &mut Option<Box<dyn Backend>>, kept: &mut Option<File>) {
+    if let Some(engine) = backend.take() {
+        *kept = engine.release();
     }
 }
 
