@@ -4,8 +4,9 @@
 
 use std::{
     collections::HashMap,
+    fs::File,
     io::{BufRead, BufReader},
-    os::unix::process::CommandExt,
+    os::{fd::AsRawFd, unix::process::CommandExt},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
@@ -207,6 +208,18 @@ impl Process {
     }
 }
 
+/// `command` で起動する子にも `file` を開いたまま渡す（exec で閉じない）。子が終了するまで、ファイルのロックは外れない。
+fn share(command: &mut Command, file: &File) {
+    let fd = file.as_raw_fd();
+    // SAFETY: fork した子で exec の前に、非同期シグナル安全な fcntl だけを呼ぶ。
+    unsafe {
+        command.pre_exec(move || match libc::fcntl(fd, libc::F_SETFD, 0) {
+            -1 => Err(std::io::Error::last_os_error()),
+            _ => Ok(()),
+        })
+    };
+}
+
 fn lock(child: &Mutex<Child>) -> MutexGuard<'_, Child> {
     child.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -318,8 +331,10 @@ fn watch(
     Ok(alive)
 }
 
-pub(crate) fn backend(dir: &Path, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(Fcitx::start(dir, stop.clone())?))
+/// `lock` は、学習した内容の保存先のロック（`crate::lock`）。fcitx5 にも引き継ぎ、アプリが落ちても fcitx5 が学習を書き出し
+/// 終えるまでロックを残す。
+pub(crate) fn backend(dir: &Path, stop: &Arc<AtomicBool>, lock: &File) -> Result<Box<dyn Backend>> {
+    Ok(Box::new(Fcitx::start(dir, stop.clone(), Some(lock))?))
 }
 
 /// 単語を登録できるのは拼音だけ（双拼と共有する）。ほかのエンジンには、共通の登録の方法が無い。
@@ -331,6 +346,9 @@ pub(crate) fn dictionary(engine: &str) -> Option<(&'static str, Dictionary)> {
     };
     PINYIN.contains(&engine).then_some(("pinyin", dictionary))
 }
+
+/// 保存先（[`DATA`]）に、学習した内容だけを置くフォルダーを持つエンジン。
+const OWN_DATA: [&str; 3] = ["kkc", "pinyin", "skk"];
 
 /// 辞書と学習した内容を共有するエンジン。
 const PINYIN: [&str; 2] = ["pinyin", "shuangpin"];
@@ -385,9 +403,11 @@ pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Result<Vec<PathBuf>> 
         {
             return Err(format!("{engine:?} is not an engine that learns").into());
         }
-        // 表形式のエンジン（五筆など）は、`table` にエンジンごとのファイルを置く。
+        // 自分の置き場を持つエンジン。
+        Some(engine) if OWN_DATA.contains(&engine) => vec![data.join(engine)],
+        // 表形式のエンジン（五筆など）は、`table` にエンジンごとのファイルを置く。保存先の中のほかのもの（句読点の設定など）は、
+        // エンジンの名前と同じでも消さない。
         Some(engine) => vec![
-            data.join(engine),
             data.join(format!("table/{engine}.history")),
             data.join(format!("table/{engine}.user.dict")),
         ],
@@ -501,7 +521,10 @@ fn custom_phrase(word: &Word) -> Option<String> {
 impl Fcitx {
     /// 設定と辞書を `dir` に置く fcitx5 を起動する。`stop` が立つと、起動や応答を待っている途中でも fcitx5 を終了させ、
     /// 待っている呼び出しを `Err` で戻す。
-    pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
+    ///
+    /// `lock` は fcitx5 にも持たせる（[`crate::lock`] のロックは、開いたファイルを閉じるまで外れない）。このアプリが落ちると
+    /// fcitx5 は終了を頼まれて学習を書き出すので、書き出し終えて終了するまで、次に起動したアプリにロックを取らせない。
+    pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>, lock: Option<&File>) -> Result<Self> {
         let config = dir.join("fcitx5/config");
         os::write_file(&config.join("config"), CONFIG)?;
         let phrases = Store::load_or_default(dir);
@@ -559,19 +582,20 @@ impl Fcitx {
             }
         };
         let address = address.trim();
-        let fcitx = Process::spawn(
-            Command::new("fcitx5")
-                .args(["-D", "--keep", "--disable", DISABLED])
-                .env("DBUS_SESSION_BUS_ADDRESS", address)
-                .env("FCITX_CONFIG_HOME", &config)
-                .env("FCITX_DATA_HOME", dir.join(DATA))
-                .env_remove("DISPLAY")
-                .env_remove("WAYLAND_DISPLAY")
-                .stdout(Stdio::null()),
-            Some(start.clone()),
-            STOP_TIMEOUT,
-        )
-        .map_err(|e| format!("fcitx5: {e}"))?;
+        let mut command = Command::new("fcitx5");
+        command
+            .args(["-D", "--keep", "--disable", DISABLED])
+            .env("DBUS_SESSION_BUS_ADDRESS", address)
+            .env("FCITX_CONFIG_HOME", &config)
+            .env("FCITX_DATA_HOME", dir.join(DATA))
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .stdout(Stdio::null());
+        if let Some(lock) = lock {
+            share(&mut command, lock);
+        }
+        let fcitx = Process::spawn(&mut command, Some(start.clone()), STOP_TIMEOUT)
+            .map_err(|e| format!("fcitx5: {e}"))?;
         let watching = watch(&daemon, &fcitx, stop.clone(), start.clone())?;
         // `watch` が子を終了させて呼び出しが戻ったときは、呼び出しのエラーではなく、その理由を返す。
         type Error = Box<dyn std::error::Error + Send + Sync>;
@@ -780,11 +804,14 @@ impl Fcitx {
         }
     }
 
-    /// `page` 番目のページを fcitx5 に表示させる。
-    fn turn(&mut self, page: usize) -> Result<()> {
+    /// `page` 番目のページを fcitx5 に表示させる。その間に確定した文字列を返す。
+    fn turn(&mut self, page: usize) -> Result<String> {
+        let mut commit = String::new();
         while self.page != page {
             let forward = self.page < page;
-            self.call(if forward { "NextPage" } else { "PrevPage" }, &())?;
+            commit += &self
+                .call(if forward { "NextPage" } else { "PrevPage" }, &())?
+                .0;
             if !self.panel_changed {
                 return Err("the candidate page did not change".into());
             }
@@ -794,7 +821,18 @@ impl Fcitx {
                 self.page - 1
             };
         }
-        Ok(())
+        Ok(commit)
+    }
+
+    /// 設定などを調べる呼び出しの間に届いて、まだ返していない変化を、候補の一覧に反映する。確定した文字列と、変化があったかを
+    /// 返す。
+    fn take_late(&mut self) -> (String, bool) {
+        let changed = self.late_changed || self.late_panel || !self.late.is_empty();
+        if std::mem::take(&mut self.late_panel) {
+            self.follow_page(Key::default());
+        }
+        self.late_changed = false;
+        (std::mem::take(&mut self.late), changed)
     }
 
     fn state(&self) -> State {
@@ -926,6 +964,15 @@ impl Backend for Fcitx {
     }
 
     fn select(&mut self, index: usize) -> Result<Outcome> {
+        // 呼び出し側が確かめた一覧は、遅れて届いた変化より前のもの。選ばずに今の状態を返し、一覧を描き直させる。
+        let (late, changed) = self.take_late();
+        if changed {
+            return Ok(Outcome {
+                commit: late,
+                used: true,
+                state: self.state(),
+            });
+        }
         let (mut page, mut at) = (0, index);
         while let Some(candidates) = self.pages.get(page)
             && at >= candidates.len()
@@ -936,15 +983,15 @@ impl Backend for Fcitx {
         let mut commit = String::new();
         // 画面が古い一覧を見せている間に選ばれた、今は無い候補は選ばない。
         if page < self.pages.len() {
-            self.turn(page)?;
-            commit = self.call("SelectCandidate", &(at as i32,))?.0;
+            commit = self.turn(page)?;
+            commit += &self.call("SelectCandidate", &(at as i32,))?.0;
             // mozc は、候補を選んでも変換中のままにする。文節が 1 つなら、ほかに選ぶものは無いので確定する。
             if self.engine == "mozc" && commit.is_empty() && self.state().preedit.len() == 1 {
                 let enter = Key {
                     keysym: keysym::RETURN,
                     ..Key::default()
                 };
-                commit = self.press(enter)?.0;
+                commit += &self.press(enter)?.0;
             }
             self.restart_pages();
         }
@@ -956,10 +1003,12 @@ impl Backend for Fcitx {
     }
 
     fn more(&mut self) -> Result<Outcome> {
+        // 遅れて届いた変化は、読み足す前に一覧へ反映する。途中の呼び出しで確定した文字列も、捨てずに返す。
+        let (mut commit, _) = self.take_late();
         if self.more {
             let (page, selected) = (self.page, self.panel.5);
-            self.turn(self.pages.len() - 1)?;
-            self.call("NextPage", &())?;
+            commit += &self.turn(self.pages.len() - 1)?;
+            commit += &self.call("NextPage", &())?.0;
             if self.panel_changed {
                 self.pages.push(candidates(&self.panel));
                 self.page += 1;
@@ -967,24 +1016,26 @@ impl Backend for Fcitx {
             self.more = self.panel_changed && self.panel.8;
             // ページを送ると、選んでいる候補をそのページの先頭に変えるエンジンがある（mozc、拼音）。読む前に選んでいた
             // 候補へ、エンジンの選択も戻す。mozc は自分のキー（↓）で、ほかは fcitx5 の候補を移すキー（Tab）で動かす。
-            self.turn(page)?;
+            commit += &self.turn(page)?;
             let next = match self.engine.as_str() {
                 "mozc" => keysym::DOWN,
                 _ => keysym::TAB,
             };
             while self.panel.5 < selected {
                 let before = self.panel.5;
-                self.press(Key {
-                    keysym: next,
-                    ..Key::default()
-                })?;
+                commit += &self
+                    .press(Key {
+                        keysym: next,
+                        ..Key::default()
+                    })?
+                    .0;
                 if self.panel.5 <= before {
                     break;
                 }
             }
         }
         Ok(Outcome {
-            commit: String::new(),
+            commit,
             used: true,
             state: self.state(),
         })

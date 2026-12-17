@@ -166,9 +166,17 @@ impl Panther {
         for engine in const { &ENGINES } {
             if let (Some(reading), Some(schema)) = (engine.reading, engine.id.strip_prefix("rime:"))
             {
-                // 名前は、入力方式の定義（`engines/*.custom.yaml`）と揃える。
+                // 名前は、入力方式の定義（`engines/*.custom.yaml`）と揃える。書けなくても起動は続ける。その入力方式で
+                // 登録した単語が出ないだけで、ほかの入力方式（韓国語など）や変換そのものは使える。
                 let file = profile.join(format!("rime/words_{schema}.txt"));
-                os::replace_private_file(&file, phrases(reading, &store, engine.id))?;
+                if let Err(e) = os::replace_private_file(&file, phrases(reading, &store, engine.id))
+                {
+                    logger::warn!(
+                        "cannot write the registered words",
+                        error = e,
+                        schema = schema
+                    );
+                }
             }
         }
         let program = Program::start(program, &profile, stop)?;

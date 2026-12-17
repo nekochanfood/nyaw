@@ -49,11 +49,11 @@ fn only_engine_names_choose_what_forgetting_removes() {
     assert_eq!(
         learned(dir, Some("wbx")).unwrap(),
         [
-            data.join("wbx"),
             data.join("table/wbx.history"),
             data.join("table/wbx.user.dict"),
         ]
     );
+    assert_eq!(learned(dir, Some("kkc")).unwrap(), [data.join("kkc")]);
     assert_eq!(
         learned(dir, Some("shuangpin")).unwrap(),
         [data.join("pinyin")]
@@ -73,7 +73,8 @@ fn start(name: &str) -> (Dir, Fcitx) {
     start_with(name, Arc::new(AtomicBool::new(false)))
 }
 
-fn start_with(name: &str, stop: Arc<AtomicBool>) -> (Dir, Fcitx) {
+/// 新しく作ったテスト用のフォルダー。
+fn fresh(name: &str) -> Dir {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -82,8 +83,12 @@ fn start_with(name: &str, stop: Arc<AtomicBool>) -> (Dir, Fcitx) {
     let path = std::env::temp_dir().join(name);
     // 共有の一時フォルダーに、ほかの利用者が先に置いたもの（リンクなど）を使わないよう、新しく作れたときだけ使う。
     std::fs::create_dir(&path).unwrap();
-    let dir = Dir(path);
-    let fcitx = Fcitx::start(&dir.0, stop).unwrap();
+    Dir(path)
+}
+
+fn start_with(name: &str, stop: Arc<AtomicBool>) -> (Dir, Fcitx) {
+    let dir = fresh(name);
+    let fcitx = Fcitx::start(&dir.0, stop, None).unwrap();
     (dir, fcitx)
 }
 
@@ -394,7 +399,7 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     for engine in ["mozc", "hangul"] {
         assert!(change(&dir.0, Some(engine), &Edit::Add(word.clone())).is_err());
     }
-    let restart = || Fcitx::start(&dir.0, Arc::default()).unwrap();
+    let restart = || Fcitx::start(&dir.0, Arc::default(), None).unwrap();
     let typed = |f: &mut Fcitx, engine: &str, text: &str| {
         f.begin(engine).unwrap();
         write(f, text).state
@@ -446,6 +451,31 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
             println!("  {} = {} ({}) {:?}", o.id, o.value, o.name, o.values);
             assert!(o.values.is_empty() || o.values.iter().any(|(id, _)| *id == o.value));
         }
+    }
+}
+
+/// アプリが落ちて学習のロックのファイルを閉じても、ファイルを渡した子（fcitx5）が終わるまでは、ほかのプロセスは
+/// ロックを取れない。
+#[test]
+fn a_shared_lock_lasts_until_the_child_ends() {
+    let dir = fresh("shared-lock");
+    let file = crate::lock(&dir.0).unwrap();
+    let mut command = Command::new("sleep");
+    command.arg("60");
+    share(&mut command, &file);
+    let child = Process::spawn(&mut command, None, STOP_TIMEOUT).unwrap();
+    drop(file);
+    assert!(crate::lock(&dir.0).is_err());
+    {
+        let mut child = child.child();
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    // 並べて走るほかの試験が子を起動すると、exec までの間だけファイルを持つことがあるので、少し待つ。
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while crate::lock(&dir.0).is_err() {
+        assert!(Instant::now() < deadline, "the lock outlived the child");
+        thread::sleep(Duration::from_millis(5));
     }
 }
 
@@ -629,4 +659,25 @@ fn a_dropped_bus_that_does_not_answer_ends_in_its_own_time() {
         status.and_then(|status| status.signal()),
         Some(libc::SIGKILL)
     );
+}
+
+#[test]
+fn forgetting_one_engine_removes_only_its_own_learning() {
+    use crate::{Edit, change};
+
+    let dir = fresh("forget-one");
+    let data = dir.0.join(DATA);
+    // エンジンの名前と同じでも、エンジンの学習でないもの（句読点の設定）は消さない。
+    std::fs::create_dir_all(data.join("punctuation")).unwrap();
+    assert!(change(&dir.0, Some("punctuation"), &Edit::Forget).is_err());
+    assert!(data.join("punctuation").exists());
+    // ほかのアプリと共有する学習は、このアプリからは消さない。
+    assert!(change(&dir.0, Some("mozc"), &Edit::Forget).is_err());
+    // 表形式のエンジンは、自分のファイルだけを消す。
+    std::fs::create_dir_all(data.join("table")).unwrap();
+    std::fs::write(data.join("table/wbx.history"), "").unwrap();
+    std::fs::write(data.join("table/other.history"), "").unwrap();
+    change(&dir.0, Some("wbx"), &Edit::Forget).unwrap();
+    assert!(!data.join("table/wbx.history").exists());
+    assert!(data.join("table/other.history").exists());
 }

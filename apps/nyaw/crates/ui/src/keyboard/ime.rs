@@ -51,7 +51,8 @@ struct Composer {
 }
 impl gpui::Global for Composer {}
 
-/// 結果を待たずに終えた入力。届いた結果を元の入力欄へ入れ、すべて届いたら、変換中の文字列も確定する。
+/// 結果を待たずに終えた入力。届いた結果を元の入力欄へ入れ、すべて届いたら（[`Command::End`] への答えまで）、変換中の
+/// 文字列も確定する。
 struct Leaving {
     session: u64,
     field: Field,
@@ -223,11 +224,16 @@ pub(super) fn finish(cx: &mut App) {
         return;
     };
     let state = std::mem::take(&mut composer.state);
-    let pending = std::mem::take(&mut composer.pending);
+    let mut pending = std::mem::take(&mut composer.pending);
     let text = state.text();
     if composer.engine.take().is_some() {
-        let waiting = !pending.is_empty();
+        // 変換中なら、エンジンが後から変えた結果（打鍵の結果とは別に届く）が、まだ届いていないことがある。入力を終えたと
+        // エンジンが答えるまで待ち、その前に届いた結果を元の欄へ入れる。
+        composer.serial += 1;
+        let serial = composer.serial;
+        let waiting = !pending.is_empty() || !text.is_empty();
         if waiting {
+            pending.push_back((serial, None));
             composer.leaving.push(Leaving {
                 session: composer.session,
                 field: field.clone(),
@@ -238,7 +244,7 @@ pub(super) fn finish(cx: &mut App) {
         }
         // 届いていない結果が、後の入力に混ざらないようにする。
         composer.session += 1;
-        send(Command::End, cx);
+        send(Command::End { serial }, cx);
         if waiting {
             // 変換中の文字列は、欄からいったん消える。
             let window = field.window;
@@ -262,12 +268,23 @@ pub(super) fn press(field: &Field, input: KeyboardInput, cx: &mut App) -> Result
     let composer = cx.default_global::<Composer>();
     let own = composer.field.as_ref().map(|f| &f.focus) == Some(&field.focus);
     if !own || composer.engine.is_none() {
+        let waits = composer
+            .leaving
+            .iter()
+            .any(|l| l.field.focus == field.focus);
+        if !waits {
+            return type_stroke(field, &input.stroke, cx);
+        }
+        // 前の入力の結果を待つ間も、直接打つときと同じく、欄にフォーカスが無ければ受けない。
+        if !has_focus(field, cx)? {
+            return Err(UNFOCUSED.into());
+        }
+        let composer = cx.global_mut::<Composer>();
         let mut leaving = composer.leaving.iter_mut().rev();
         if let Some(l) = leaving.find(|l| l.field.focus == field.focus) {
             l.after.push(input.stroke);
-            return Ok(());
         }
-        return type_stroke(field, &input.stroke, cx);
+        return Ok(());
     }
     let Some(keysym) = keysym_of(&input.stroke) else {
         return Ok(());
@@ -374,11 +391,38 @@ pub(crate) fn event(event: Event, cx: &mut App) {
     let _ = cx.update_window(field.window, |_, window, _| window.refresh());
 }
 
+/// 画面 `panel` が閉じる。その画面の欄で結果を待っている入力は、待たずに今の文字列を入れ、後に打った打鍵も押す（閉じた後では
+/// 入れられないので、閉じる前に打った Enter などを失わないようにする）。後から届く結果は捨てる。
+pub(super) fn closing(panel: PanelId, cx: &mut App) {
+    if !cx.has_global::<Composer>() {
+        return;
+    }
+    let composer = cx.global_mut::<Composer>();
+    let (closing, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut composer.leaving)
+        .into_iter()
+        .partition(|l| l.field.panel == panel);
+    composer.leaving = rest;
+    for leaving in closing {
+        let text = leaving.state.text();
+        if !text.is_empty() {
+            let _ = insert(&leaving.field, text, cx);
+        }
+        for stroke in leaving.after {
+            if !stroke.composing {
+                let _ = dispatch_to(&leaving.field, gpui_key(&stroke), !stroke.shortcut(), cx);
+            }
+        }
+    }
+}
+
 /// 終えた入力（`leaving` の `i` 番目）の結果が届いた。欄が無くなっていれば捨てる。
 fn leaving_event(i: usize, update: Update, cx: &mut App) {
     let leaving = &mut cx.global_mut::<Composer>().leaving;
     let unused = answered(&mut leaving[i].pending, &update);
-    leaving[i].state = update.state;
+    // 入力を終えたという答えは状態を持たないので、前に届いた状態を確定する。
+    if !update.ended {
+        leaving[i].state = update.state;
+    }
     let field = leaving[i].field.clone();
     let (rest, after) = match leaving[i].pending.is_empty() {
         true => {
@@ -406,6 +450,17 @@ fn leaving_event(i: usize, update: Update, cx: &mut App) {
     }
 }
 
+/// 欄にフォーカスが無い（ほかの欄へ移った）ときの理由。
+const UNFOCUSED: &str = "Input field no longer has focus";
+
+/// 入力欄 `field` に、今フォーカスがあるか。
+fn has_focus(field: &Field, cx: &mut App) -> Result<bool, String> {
+    cx.update_window(field.window, |_, window, cx| {
+        window.focused(cx).as_ref() == Some(&field.focus)
+    })
+    .map_err(|e| e.to_string())
+}
+
 /// 打鍵を、入力欄のキーの押下にする。
 fn type_stroke(field: &Field, stroke: &Stroke, cx: &mut App) -> Result<(), String> {
     if stroke.composing {
@@ -413,7 +468,7 @@ fn type_stroke(field: &Field, stroke: &Stroke, cx: &mut App) -> Result<(), Strin
     }
     cx.update_window(field.window, |_, window, cx| {
         if window.focused(cx).as_ref() != Some(&field.focus) {
-            return Err("Input field no longer has focus".into());
+            return Err(UNFOCUSED.into());
         }
         if !field.focus.is_rendered(window, cx) {
             return Err(GONE.into());
