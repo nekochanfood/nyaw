@@ -70,7 +70,13 @@ pub enum Command {
     /// 続きの候補を読み足す（[`State::more`]）。
     More,
     /// 入力を終え、変換中の文字列を捨てる。以後の打鍵は、次の [`Command::Begin`] まで変換しない。
-    End,
+    ///
+    /// 終える前に、エンジンが後から変えた結果（[`Update::serial`] の無いもの）があれば、それを届けてから、`serial` を
+    /// 付けた [`Update::ended`] を届ける。呼び出し側は、それを受け取ってから変換中の文字列を入力欄へ入れれば、後から
+    /// 届いた結果を失わない。`serial` は [`Key::serial`] と共通の番号。
+    End {
+        serial: u64,
+    },
     /// エンジンを終了し、このアプリに保存した学習の内容を消す。変換中の文字列は確定する。以後の打鍵は、次の
     /// [`Command::Begin`] まで変換しない。
     Forget,
@@ -114,6 +120,9 @@ pub struct Update {
     /// エンジンが使わなかった打鍵の [`Key::serial`]。`commit` を入れた後に、呼び出し側が処理する。
     pub unused: Option<u64>,
     pub state: State,
+    /// [`Command::End`] への応答。このセッションの結果は、これより後には届かない。`state` は使わない（前に届いた
+    /// 状態のまま）。
+    pub ended: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -276,6 +285,7 @@ impl Ime {
     }
 
     /// エンジンを使わず、`Sender` に送った [`Event`] をそのまま返す（E2E・見本用）。依頼は `Receiver` に届く。
+    /// [`Command::End`] には、[`Update::ended`] をすぐに返す。
     pub fn fixed() -> (Self, Receiver<Command>, Sender<Event>) {
         let (commands, received) = mpsc::channel();
         let (sender, events) = mpsc::channel();
@@ -293,13 +303,23 @@ impl Ime {
     /// 依頼をワーカーへ送る（待たない）。ワーカーが動いていなければ、エンジンが無いときと同じ結果をすぐ返す。
     pub fn send(&self, command: Command) {
         let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
-        match &command {
-            Command::Begin { session: id, .. } => *session = Some(*id),
-            Command::End => *session = None,
-            _ => {}
-        }
-        let Err(mpsc::SendError(command)) = self.commands.send(command) else {
-            return;
+        let ended = match &command {
+            Command::Begin { session: id, .. } => session.replace(*id),
+            Command::End { .. } => session.take(),
+            _ => None,
+        };
+        let end = match &command {
+            Command::End { serial } => Some(*serial),
+            _ => None,
+        };
+        // 見本（[`Ime::fixed`]）にはワーカーが無いので、入力を終えたことは自分で返す。
+        let command = match self.commands.send(command) {
+            Ok(()) if self.worker.is_some() => return,
+            Ok(()) => match end {
+                Some(serial) => Command::End { serial },
+                None => return,
+            },
+            Err(mpsc::SendError(command)) => command,
         };
         let event = match &command {
             Command::List => Event::Engines(Vec::new()),
@@ -315,7 +335,18 @@ impl Ime {
                     ..Update::default()
                 })
             }
-            Command::Begin { .. } | Command::More | Command::End => return,
+            Command::End { serial } => {
+                let Some(session) = ended else {
+                    return;
+                };
+                Event::Update(Update {
+                    session,
+                    serial: Some(*serial),
+                    ended: true,
+                    ..Update::default()
+                })
+            }
+            Command::Begin { .. } | Command::More => return,
         };
         let _ = self.fallback.send(event);
     }
@@ -529,11 +560,42 @@ fn run(
                     .as_mut()
                     .map(|b| b.begin(&engine).map(|()| Outcome::default()))
             }
-            (backend, Some(Command::End)) => {
-                session = None;
-                backend
-                    .as_mut()
-                    .map(|b| b.end().map(|()| Outcome::default()))
+            (backend, Some(Command::End { serial })) => {
+                let Some(ended) = session.take() else {
+                    continue;
+                };
+                // エンジンが後から変えた結果を先に届けてから終える。
+                let polled = match backend.as_mut().map(|b| b.poll()) {
+                    Some(Ok(polled)) => polled,
+                    Some(Err(e)) => {
+                        logger::warn!("the input method engine stopped", error = e);
+                        *backend = None;
+                        failed = true;
+                        None
+                    }
+                    None => None,
+                };
+                if let Some(outcome) = polled {
+                    let _ = events.send(Event::Update(Update {
+                        session: ended,
+                        commit: outcome.commit,
+                        state: outcome.state,
+                        ..Update::default()
+                    }));
+                }
+                if let Some(Err(e)) = backend.as_mut().map(|b| b.end()) {
+                    logger::warn!("the input method engine stopped", error = e);
+                    *backend = None;
+                    failed = true;
+                }
+                shown = State::default();
+                let _ = events.send(Event::Update(Update {
+                    session: ended,
+                    serial: Some(serial),
+                    ended: true,
+                    ..Update::default()
+                }));
+                continue;
             }
             (backend, Some(Command::Forget)) => {
                 // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。ロックは外さずに引き継ぐ。
@@ -600,6 +662,7 @@ fn run(
                 serial,
                 unused: serial.filter(|_| typed && !outcome.used),
                 state: outcome.state,
+                ended: false,
             }));
         }
     }

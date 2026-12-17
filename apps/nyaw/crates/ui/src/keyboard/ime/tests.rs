@@ -134,6 +134,27 @@ fn composing(text: &str) -> State {
     }
 }
 
+/// 終えた入力のそれぞれに、エンジンが入力を終えたと答える（[`Command::End`] への答え）。
+fn ended(cx: &mut VisualTestContext) {
+    let ends: Vec<_> = cx.update(|_, cx| {
+        let leaving = &cx.global::<Composer>().leaving;
+        leaving
+            .iter()
+            .filter_map(|l| Some((l.session, l.pending.back()?.0)))
+            .collect()
+    });
+    for (session, serial) in ends {
+        let update = Update {
+            session,
+            serial: Some(serial),
+            ended: true,
+            ..Update::default()
+        };
+        cx.cx.update(|cx| event(Event::Update(update), cx));
+    }
+    cx.run_until_parked();
+}
+
 fn values(form: &gpui::Entity<Form>, cx: &mut VisualTestContext) -> [String; 2] {
     cx.update(|_, cx| form.read(cx).fields.clone().map(|f| f.1))
 }
@@ -199,6 +220,12 @@ fn leaving_a_field_commits_what_was_shown(cx: &mut TestAppContext) {
     focus_on(&form, 0, false, cx);
     assert_eq!(values(&form, cx), ["", ""]);
     focus_on(&form, 1, false, cx);
+    assert_eq!(
+        values(&form, cx),
+        ["", ""],
+        "エンジンが入力を終えたと答えるまで待つ"
+    );
+    ended(cx);
     assert_eq!(values(&form, cx), ["あ", ""]);
     let focused =
         cx.update(|window, cx| window.focused(cx) == Some(form.read(cx).fields[1].0.clone()));
@@ -209,6 +236,7 @@ fn leaving_a_field_commits_what_was_shown(cx: &mut TestAppContext) {
         follow(cx);
     });
     cx.run_until_parked();
+    ended(cx);
     assert_eq!(values(&form, cx), ["あ", "あ"]);
     // 変換しないキーボードでは、そのまま入る。
     sent(cx);
@@ -222,8 +250,9 @@ fn leaving_a_field_commits_what_was_shown(cx: &mut TestAppContext) {
     type_a(cx);
     cx.update(|_, cx| super::super::dismiss_keyboard(cx));
     cx.run_until_parked();
+    ended(cx);
     assert_eq!(values(&form, cx), ["あ", "あbあ"]);
-    assert_eq!(sent(cx).last(), Some(&Command::End));
+    assert!(matches!(sent(cx).last(), Some(Command::End { .. })));
 }
 
 /// 打った結果が届く前に欄を移ると、結果は届いてから元の欄に入る。同じ欄を選びなおしても、結果は捨てない。
@@ -259,10 +288,12 @@ fn results_that_arrive_late_go_to_the_field_they_were_typed_in(cx: &mut TestAppC
                 "" => State::default(),
                 _ => composing(shown),
             },
+            ..Update::default()
         };
         cx.cx.update(|cx| event(Event::Update(update), cx));
         cx.run_until_parked();
     }
+    ended(cx);
     assert_eq!(values(&form, cx), ["亜⏎ｂ", ""]);
     let focused =
         cx.update(|window, cx| window.focused(cx) == Some(form.read(cx).fields[1].0.clone()));
@@ -338,6 +369,7 @@ fn plain_keys_wait_for_the_results_before_them(cx: &mut TestAppContext) {
     };
     cx.cx.update(|cx| event(Event::Update(update), cx));
     cx.run_until_parked();
+    ended(cx);
     assert_eq!(values(&form, cx), ["あb", ""]);
     tap("b", cx);
     assert_eq!(values(&form, cx), ["あbb", ""]);
@@ -373,6 +405,7 @@ fn plain_keys_for_an_unfocused_field_are_refused_while_waiting(cx: &mut TestAppC
     };
     cx.cx.update(|cx| event(Event::Update(update), cx));
     cx.run_until_parked();
+    ended(cx);
     assert_eq!(values(&form, cx), ["あ", ""]);
 }
 
@@ -442,8 +475,9 @@ fn a_field_that_turns_secret_stops_reaching_the_engine(cx: &mut TestAppContext) 
     };
     answer(cx, shown);
     turn(true, cx);
-    assert_eq!(sent(cx), [Command::End]);
+    assert!(matches!(sent(cx)[..], [Command::End { .. }]));
     assert_eq!(tap("p", cx), []);
+    ended(cx);
     assert_eq!(values(&form, cx), ["あp", ""]);
     turn(false, cx);
     assert!(matches!(tap("a", cx)[..], [.., Command::Key(_)]));
@@ -482,10 +516,11 @@ fn switching_to_another_keyboard_with_the_same_engine_commits(cx: &mut TestAppCo
         switched(cx);
     });
     cx.run_until_parked();
+    ended(cx);
     assert_eq!(values(&form, cx), ["あ", ""]);
     let sent = sent(cx);
     assert!(
-        matches!(sent[..], [Command::End, Command::Begin { .. }]),
+        matches!(sent[..], [Command::End { .. }, Command::Begin { .. }]),
         "{sent:?}"
     );
 }
@@ -575,4 +610,46 @@ fn results_for_a_removed_field_go_nowhere(cx: &mut TestAppContext) {
     let focused =
         cx.update(|window, cx| window.focused(cx) == Some(form.read(cx).fields[1].0.clone()));
     assert!(focused);
+}
+
+/// 入力欄を移るとき、エンジンが後から変えた結果（打鍵の結果とは別に届く）がまだ届いていなくても、入力を終えたと
+/// 答えるまで待ち、その結果を元の欄に入れる。
+#[gpui::test]
+fn late_changes_from_the_engine_survive_leaving_the_field(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    answer(
+        cx,
+        Update {
+            state: composing("a"),
+            ..Update::default()
+        },
+    );
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    sent(cx);
+    focus_on(&form, 1, false, cx);
+    let [Command::End { serial }, ..] = sent(cx)[..] else {
+        panic!("the end was not sent")
+    };
+    assert_eq!(values(&form, cx), ["", ""]);
+    // エンジンが後から変えた結果は、入力を終えたという答えより先に届く。
+    for update in [
+        Update {
+            session,
+            state: composing("A"),
+            ..Update::default()
+        },
+        Update {
+            session,
+            serial: Some(serial),
+            ended: true,
+            ..Update::default()
+        },
+    ] {
+        cx.cx.update(|cx| event(Event::Update(update), cx));
+        cx.run_until_parked();
+    }
+    assert_eq!(values(&form, cx), ["A", ""]);
+    assert!(cx.update(|_, cx| cx.global::<Composer>().leaving.is_empty()));
 }

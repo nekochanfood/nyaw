@@ -178,6 +178,21 @@ fn late_changes_arrive_without_a_command() {
     assert_eq!((u[1].state.text().as_str(), u[1].serial), ("a", Some(7)));
     let late = (u[2].state.text(), u[2].serial, u[2].unused);
     assert_eq!(late, ("A".into(), None, None));
+
+    // 入力を終えるときは、後から変えた結果を届けてから、終えたことを知らせる。
+    let ime = Ime::spawn(|| Ok(Box::new(Live(Fake(String::new())))), |_| Ok(()));
+    ime.send(Command::Begin {
+        session: 2,
+        engine: "fake".into(),
+    });
+    ime.send(key(0x61, 7));
+    ime.send(Command::End { serial: 8 });
+    let u = updates(&ime, 4);
+    assert_eq!((u[1].state.text().as_str(), u[1].serial), ("a", Some(7)));
+    assert_eq!((u[2].state.text().as_str(), u[2].ended), ("A", false));
+    let ended = (u[3].session, u[3].serial, u[3].ended);
+    assert_eq!(ended, (2, Some(8), true));
+    assert!(ime.events.recv_timeout(Duration::from_millis(200)).is_err());
 }
 
 /// 一覧を調べている間にエンジンが落ちても、変換中の字は確定する。
@@ -259,9 +274,14 @@ fn without_an_engine_every_key_comes_back() {
     });
     let chosen = &updates(&ime, 1)[0];
     assert_eq!((chosen.serial, chosen.unused), (Some(2), None));
-    // 入力を終えた後の依頼には、何も返さない。
-    ime.send(Command::End);
-    ime.send(key(0x61, 2));
+    // 入力を終えたことは返し、その後の依頼には、何も返さない。
+    ime.send(Command::End { serial: 3 });
+    let ended = &updates(&ime, 1)[0];
+    assert_eq!(
+        (ended.session, ended.serial, ended.ended),
+        (1, Some(3), true)
+    );
+    ime.send(key(0x61, 4));
     ime.send(Command::List);
     let next = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(next, Event::Engines(vec![]));
@@ -433,9 +453,15 @@ fn requests_to_a_stopped_worker_still_come_back() {
         (1, Some(1), Some(1))
     );
     assert_eq!((u[1].serial, u[1].unused), (Some(2), None));
-    ime.send(Command::End);
-    ime.send(key(0x61, 3));
-    assert!(ime.take_events().is_empty());
+    ime.send(Command::End { serial: 3 });
+    ime.send(key(0x61, 4));
+    let ended = Update {
+        session: 1,
+        serial: Some(3),
+        ended: true,
+        ..Update::default()
+    };
+    assert_eq!(ime.take_events(), [Event::Update(ended)]);
 }
 
 /// ドロップは、残っている依頼よりもエンジンの終了を先にする。
@@ -637,4 +663,22 @@ fn fresh_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(name);
     std::fs::create_dir(&dir).unwrap();
     dir
+}
+
+/// 見本のワーカーは、入力を終えたことをすぐに返す。ほかの依頼には何も返さない。
+#[test]
+fn the_fixed_engine_answers_the_end() {
+    let (ime, commands, _events) = Ime::fixed();
+    ime.send(begin(5));
+    ime.send(key(0x61, 1));
+    assert!(ime.take_events().is_empty());
+    ime.send(Command::End { serial: 2 });
+    let ended = Update {
+        session: 5,
+        serial: Some(2),
+        ended: true,
+        ..Update::default()
+    };
+    assert_eq!(ime.take_events(), [Event::Update(ended)]);
+    assert_eq!(commands.try_iter().count(), 3);
 }
