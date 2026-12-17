@@ -521,3 +521,72 @@ fn an_engine_that_exited_restarts_on_begin() {
     updates(&ime, 1);
     assert_eq!(starts.try_iter().count(), 1);
 }
+
+/// 学習した内容を使うプロセスは 1 つだけで、エンジンが終了してから次のプロセスが使える。
+#[test]
+fn only_one_process_uses_the_learned_words() {
+    /// ドロップしたときに、ロックがまだ持たれているかを記録する偽のエンジン。
+    struct Probe(PathBuf, Arc<AtomicBool>);
+    impl Drop for Probe {
+        fn drop(&mut self) {
+            self.1.store(lock(&self.0).is_err(), Ordering::Relaxed);
+        }
+    }
+    impl Backend for Probe {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            Ok(Vec::new())
+        }
+        fn begin(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn key(&mut self, _: Key) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn select(&mut self, _: usize) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn end(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    let dir = std::env::temp_dir().join(format!("ime-lock-{}", std::process::id()));
+    let held = Arc::new(AtomicBool::new(false));
+    let engine = Locked {
+        backend: Box::new(Probe(dir.clone(), held.clone())),
+        _lock: lock(&dir).unwrap(),
+    };
+    // 別のプロセスは、ロックを取れない（同じプロセスでも、開いたファイルごとにロックする）
+    assert!(lock(&dir).is_err());
+    drop(engine);
+    // エンジンが終了するまではロックを持ち、その後で外す
+    assert!(held.load(Ordering::Relaxed));
+    drop(lock(&dir).unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 学習した内容は、ほかのプロセスが使っていなければ消す。使っていれば消さない。
+#[test]
+fn forgetting_waits_for_the_other_process() {
+    let dir = std::env::temp_dir().join(format!("ime-forget-{}", std::process::id()));
+    std::fs::create_dir_all(dir.join("mozc")).unwrap();
+    std::fs::write(dir.join("mozc/user.db"), "words").unwrap();
+    std::fs::write(dir.join("other"), "words").unwrap();
+    let other = lock(&dir).unwrap();
+    assert!(forget(&dir).is_err());
+    assert!(dir.join("mozc/user.db").exists());
+    drop(other);
+    forget(&dir).unwrap();
+    let left: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [LOCK]);
+    // 無いフォルダーは、消せたことにする
+    std::fs::remove_dir_all(&dir).unwrap();
+    forget(&dir).unwrap();
+    assert!(!dir.exists());
+}
