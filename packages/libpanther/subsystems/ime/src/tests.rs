@@ -778,7 +778,7 @@ fn unreadable_settings_are_reported() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// アプリが落ちた後も学習を書き出しているエンジン（Windows の mozc は、保存先に自分でロックを取る）がいれば、消さない。
+/// アプリが落ちた後も学習を書き出しているエンジン（Windows の同梱のエンジンは、保存先に自分でロックを取る）がいれば、消さない。
 /// 書き出し終えたら、エンジンのロックのファイルを残して消す。
 #[test]
 fn forgetting_waits_for_the_engine_that_is_saving() {

@@ -276,7 +276,7 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
                 return Err(format!("{engine:?} has no learning of its own").into());
             }
             let learned = platform::learned(dir, engine)?;
-            // エンジンが自分でもロックを取る保存先（Windows の mozc）は、アプリが落ちた後もエンジンが学習を書き出して
+            // エンジンが自分でもロックを取る保存先（Windows の同梱のエンジン）は、アプリが落ちた後もエンジンが学習を書き出して
             // いることがある。書き出し終えるまで、どれも消さない。ロックのファイルは残す（開いたまま消すと、フォルダーを
             // 消せない）。
             let mut saving = Vec::new();
@@ -528,7 +528,7 @@ fn lock(dir: &Path) -> Result<File> {
     lock_file(&dir.join(LOCK))
 }
 
-/// エンジンが保存先に自分で取るロックの、ファイルの名前（Windows の mozc。`mozc/main.cc`）。
+/// エンジンが保存先に自分で取るロックの、ファイルの名前（Windows の同梱のエンジン。`mozc/main.cc` と `engines/main.cc`）。
 const ENGINE_LOCK: &str = "engine.lock";
 
 /// ロックのファイル `path` を開き（無ければ作り）、待たずにロックする。ほかが持っていれば `Err`。
