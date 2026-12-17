@@ -100,18 +100,27 @@ pub(super) fn panel_size(kind: KeyboardType, width: f32, above: f32, scale: f32)
     Vec2::new(w as f32, h as f32) * (scale * SIZE_SCALE * HAND_DISTANCE * WRIST_TILT.tan() / far)
 }
 
-/// パネル幅に対する、中心基準のホームポジション横位置（割合）。キー列はパネル左余白の内側から始まる。
-pub(super) fn home_offset(resolution: (u32, u32)) -> f32 {
-    (INSET + HOME_U * KEY_UNIT) / resolution.0 as f32 - 0.5
+/// パネル（種類 `kind`、解像度 `resolution`、候補欄の高さ `above`）の大きさに対する、中心基準のホームポジションの位置
+/// （割合。右・上が正）。横はホームポジション（キー列はパネル左余白の内側から始まる）、縦はキー列の上下の中心。キー列は
+/// 候補欄の下にあるので、候補欄を出し入れしても空間でキー列が動かないよう、縦もキー列で測る（候補欄が無ければほぼ中心）。
+pub(super) fn home_offset(kind: KeyboardType, resolution: (u32, u32), above: f32) -> Vec2 {
+    Vec2::new(
+        (INSET + HOME_U * KEY_UNIT) / resolution.0 as f32 - 0.5,
+        0.5 - (INSET + above + kind.height() * KEY_UNIT / 2.) / resolution.1 as f32,
+    )
 }
 
 /// グラブするとパネル中心ではなくホームポジションを手で移動して頭へ向ける（ホームポジションを中心に角度が付く）。
-/// 位置は幅 `width_m`（m）のパネルのローカル座標（m）。
-pub(super) fn grab_anchor(resolution: (u32, u32), width_m: f32) -> kernel::Pose {
-    kernel::Pose::new(
-        kernel::vr::Vec3::X * home_offset(resolution) * width_m,
-        kernel::vr::Quat::IDENTITY,
-    )
+/// 位置は幅 `width_m`（m）のパネルのローカル座標（m）。パネルの縦横比は解像度どおり。
+pub(super) fn grab_anchor(
+    kind: KeyboardType,
+    resolution: (u32, u32),
+    above: f32,
+    width_m: f32,
+) -> kernel::Pose {
+    let height_m = width_m * resolution.1 as f32 / resolution.0 as f32;
+    let at = home_offset(kind, resolution, above) * Vec2::new(width_m, height_m);
+    kernel::Pose::new(at.extend(0.), kernel::vr::Quat::IDENTITY)
 }
 
 pub(super) struct KeyboardPanel {
@@ -201,8 +210,9 @@ impl Render for KeyboardPanel {
             let to = panel_resolution(kind, width, above);
             (self.kind, self.width, self.scale, self.above) = (kind, width, scale, above);
             let resize = PanelCommand::Resize(to.0, to.1);
-            // 中心を基準に大きさが変わってずれたホームポジションを、元の所へ戻す。
-            let anchor = PanelCommand::MoveGrabAnchorAcross(home_offset(to));
+            // 中心を基準に大きさが変わってずれたホームポジションを、元の所へ戻す。候補欄を出し入れしても、キー列の縦の
+            // 位置は空間で変わらない。
+            let anchor = PanelCommand::MoveGrabAnchorAcross(home_offset(kind, to, above));
             if standard {
                 let height = PanelCommand::FitHeight(panel_size(kind, width, above, scale).y);
                 crate::commands(panel, [resize, height, anchor], cx);
