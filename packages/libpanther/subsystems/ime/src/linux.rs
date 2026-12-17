@@ -1026,6 +1026,7 @@ fn key_reply(message: &Message, commit: &mut String) -> Result<(bool, Option<(Te
 
 /// 変換中の文字列 `preedit` の中の、次に打つ字の入る位置。fcitx5 は、何も変換していないときは 0 を、変換の対象があるときは
 /// その先頭（候補の窓を出す位置）を送る。どちらも字の入る位置ではないので、分からないことにする。
+/// 何も変換していないときに位置を返すと、[`State`] が空にならず、変換していない間もエンジンを問い合わせ続ける。
 fn caret(preedit: &Text, cursor: i32) -> Option<usize> {
     let cursor = usize::try_from(cursor).ok()?;
     let mut start = 0;
