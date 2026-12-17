@@ -64,7 +64,19 @@ impl Engines {
     /// 学習した内容を `dir` に置く。`stop` が立つと、応答を待っている途中でも `Err` を返す。
     pub(crate) fn new(dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
         let program = std::env::current_exe()?;
-        let programs = program.parent().ok_or("no program directory")?;
+        let mut programs = program.parent().ok_or("no program directory")?;
+        // 試験の実行ファイルは target/<profile>/deps にあり、build.rs は target/<profile> に置く。配布版では探さない
+        let missing = |dir: &Path| {
+            [mozc::PROGRAM, panther::PROGRAM]
+                .iter()
+                .all(|p| !dir.join(p).exists())
+        };
+        if cfg!(debug_assertions)
+            && programs.file_name().is_some_and(|n| n == "deps")
+            && missing(programs)
+        {
+            programs = programs.parent().unwrap_or(programs);
+        }
         Ok(Self::at(programs, dir, stop))
     }
 
@@ -117,6 +129,13 @@ impl Backend for Engines {
     }
 
     fn begin(&mut self, engine: &str) -> Result<()> {
+        // 前の入力の後に終了したプロセスは、ここで起動し直す（使ってから落ちたと分かるのを待たない）。
+        if self.mozc.as_mut().is_some_and(|m| !m.program.alive()) {
+            self.mozc = None;
+        }
+        if self.panther.as_mut().is_some_and(|p| !p.program.alive()) {
+            self.panther = None;
+        }
         self.end()?;
         self.current = if engine == mozc::ENGINE {
             if self.mozc.is_none() {
@@ -209,25 +228,40 @@ impl Program {
         Ok(this)
     }
 
+    /// まだ動いている。
+    fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
     /// 依頼を送り、応答を待つ。
     fn call(&mut self, message: &[u8]) -> Result<Vec<u8>> {
         let mut framed = u32::try_from(message.len())?.to_le_bytes().to_vec();
         framed.extend_from_slice(message);
+        // 停止を頼まれたら、次の依頼を送らない（標準入力を閉じて終了させる）
+        self.stopping()?;
         let stdin = self.stdin.as_mut().ok_or("the engine is stopped")?;
         stdin.write_all(&framed)?;
         stdin.flush()?;
         let output = self.answer()?;
+        // 応答を受け取る間に頼まれたときも、成功にしない
+        self.stopping()?;
         self.timeout = CALL_TIMEOUT;
         Ok(output)
+    }
+
+    /// [`Program::stop`] が立っていれば `Err`。
+    fn stopping(&self) -> Result<()> {
+        match self.stop.load(Ordering::Relaxed) {
+            true => Err("the input method is stopping".into()),
+            false => Ok(()),
+        }
     }
 
     /// 応答を待つ。[`Program::stop`] が立てば、待つのをやめる。
     fn answer(&self) -> Result<Vec<u8>> {
         let deadline = Instant::now() + self.timeout;
         loop {
-            if self.stop.load(Ordering::Relaxed) {
-                return Err("the input method is stopping".into());
-            }
+            self.stopping()?;
             let left = deadline.saturating_duration_since(Instant::now());
             match self.outputs.recv_timeout(left.min(POLL)) {
                 Ok(output) => return Ok(output),

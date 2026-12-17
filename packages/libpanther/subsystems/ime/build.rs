@@ -4,7 +4,10 @@
 //! - `panther-ime/`（中国語と韓国語）: librime と libhangul から作る（`engines/build.rs`。数分）。`PANTHER_SKIP_IME` があれば作らない。
 //!
 //! どちらも、ソースのディレクトリの内容ごとに 1 度だけ作り、`%LOCALAPPDATA%` に保持する（target・worktree ごとには作らない）。
-//! 作れなくても `cargo build` は停止しない（その変換エンジンが一覧に出ない）。
+//! 作れないか置けなくても `cargo build` は停止しない（前に置いたものがあればそれを使い、無ければその変換エンジンが一覧に出ない）。
+//! 置けなかったとき（実行中で上書きできないなど）は、次の `cargo build` で置き直す。
+//! 中間ファイルを分ける `build.build-dir`（`CARGO_BUILD_BUILD_DIR`）では置き場が分からないため、配置しない。
+//! その場合は `%LOCALAPPDATA%` に保持したものを、手で実行ファイルの隣に置く。
 
 #[cfg(windows)]
 #[path = "engines/build.rs"]
@@ -14,12 +17,20 @@ mod engines;
 fn main() {
     use windows::{mozc, place};
     println!("cargo:rerun-if-changed=build.rs");
-    place("PANTHER_SKIP_MOZC", "mozc", "panther-mozc", "", mozc);
+    place(
+        "PANTHER_SKIP_MOZC",
+        "mozc",
+        "panther-mozc",
+        "",
+        &["panther-mozc.exe", "panther-mozc-THIRDPARTY.html"],
+        mozc,
+    );
     place(
         "PANTHER_SKIP_IME",
         "engines",
         "panther-ime",
         "panther-ime",
+        &["panther-ime.exe", "rime.dll", "hanja.txt", "THIRDPARTY.txt"],
         engines::build,
     );
 }
@@ -37,16 +48,19 @@ mod windows {
         fs,
         path::{Path, PathBuf},
         process::{Command, Stdio},
+        time::SystemTime,
     };
 
     pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
     /// `sources` から `build`（作業ディレクトリと出力先を受け取る）で作った変換エンジン `name` を、配置先の `to` に置く。
+    /// `files` は、作ったものに必ずあるファイル。欠けていれば作り直す。
     pub fn place(
         skip: &str,
         sources: &str,
         name: &str,
         to: &str,
+        files: &[&str],
         build: fn(&Path, &Path) -> Result<()>,
     ) {
         println!("cargo:rerun-if-changed={sources}");
@@ -64,11 +78,28 @@ mod windows {
                 .and_then(Path::parent)
                 .ok_or("OUT_DIR is not under target/<profile>/build")?;
             let target = bin.parent().ok_or("no target directory")?;
-            copy(&built(target, sources, name, build)?, &bin.join(to))
+            let built = built(target, sources, name, files, build)?;
+            // build.build-dir を分けると、OUT_DIR は中間ファイルの側にあり、実行ファイルの置き場が分からない
+            if env::var_os("CARGO_BUILD_BUILD_DIR").is_some() {
+                return Err(format!(
+                    "build.build-dir is not supported; copy {} next to the executable",
+                    built.display()
+                )
+                .into());
+            }
+            // 置き終えたときだけ作る。置けなければ（実行中で上書きできないなど）無いままなので、次のビルドで置き直す
+            let placed = out.join(format!("{name}.placed"));
+            let _ = fs::remove_file(&placed);
+            println!("cargo:rerun-if-changed={}", placed.display());
+            let newest = copy(&built, &bin.join(to))?;
+            // cargo は、ビルドスクリプトの実行より新しいファイルを変更とみなす。毎回実行し直さないよう、置いたものの日時にする
+            fs::File::create(&placed)?.set_modified(newest)?;
+            Ok::<_, Box<dyn Error>>(())
         };
         if let Err(e) = placed() {
             println!(
-                "cargo:warning=the input engine {name} was not built ({e}); its languages are unavailable. \
+                "cargo:warning=the input engine {name} was not built or placed ({e}). An older one next to the \
+                 executable is still used; without one, its languages are unavailable. \
                  Retry with `cargo clean -p ime`, or set {skip}=1 to stop trying"
             );
         }
@@ -79,20 +110,26 @@ mod windows {
         target: &Path,
         sources: &str,
         name: &str,
+        files: &[&str],
         build: fn(&Path, &Path) -> Result<()>,
     ) -> Result<PathBuf> {
         let store =
             PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?).join(name);
         let built = store.join(format!("{:016x}", source_hash(sources)?));
-        if built.exists() {
+        let complete = || files.iter().all(|file| built.join(file).is_file());
+        if complete() {
             return Ok(built);
         }
         fs::create_dir_all(&store)?;
         // ほかの target のビルドが同時に始めたら、終わるのを待ってその結果を使う
         let lock = fs::File::create(store.join("lock"))?;
         lock.lock()?;
-        if built.exists() {
+        if complete() {
             return Ok(built);
+        }
+        // 一部が消えたものは作り直す
+        if built.exists() {
+            fs::remove_dir_all(&built)?;
         }
         // 中間ファイルは数 GB になることがあるので、target に置き、成功したら消す。失敗したときは残し、次に続きから始める。
         let work = target.join(sources);
@@ -109,24 +146,27 @@ mod windows {
         Ok(built)
     }
 
-    /// ディレクトリの中身を写す。実行中のアプリが使っているファイルは上書きできないので、同じものは写さない（更新日時は保たれる）。
-    pub fn copy(from: &Path, to: &Path) -> Result<()> {
+    /// ディレクトリの中身を写し、写したものの最も新しい更新日時を返す。実行中のアプリが使っているファイルは上書きできないので、
+    /// 同じものは写さない（更新日時は保たれる）。
+    pub fn copy(from: &Path, to: &Path) -> Result<SystemTime> {
         fs::create_dir_all(to)?;
+        let mut newest = SystemTime::UNIX_EPOCH;
         for entry in fs::read_dir(from)? {
             let (from, to) = (entry?.path(), to);
             let to = to.join(from.file_name().ok_or("no file name")?);
             if from.is_dir() {
-                copy(&from, &to)?;
+                newest = newest.max(copy(&from, &to)?);
                 continue;
             }
-            let modified = |p: &Path| fs::metadata(p).and_then(|m| m.modified()).ok();
-            if modified(&from) != modified(&to) {
+            let modified = fs::metadata(&from).and_then(|m| m.modified())?;
+            newest = newest.max(modified);
+            if fs::metadata(&to).and_then(|m| m.modified()).ok() != Some(modified) {
                 fs::copy(&from, &to).map_err(|e| format!("{}: {e}", to.display()))?;
             }
             // 削除されたら再コピーする
             println!("cargo:rerun-if-changed={}", to.display());
         }
-        Ok(())
+        Ok(newest)
     }
 
     /// ディレクトリの内容のハッシュ（FNV-1a）。Rust の版が変わっても同じ値になるよう、標準ライブラリのものは使わない。
