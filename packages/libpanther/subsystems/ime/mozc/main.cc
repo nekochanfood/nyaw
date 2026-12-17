@@ -35,6 +35,39 @@ namespace {
 // 打鍵と候補の操作だけを受け取るので、これより大きい要求は壊れている。
 constexpr uint32_t kMaxRequest = 1 << 20;
 
+// 前の実行ファイルが学習を書き出し終えるのを待つ時間の上限。呼び出し側が起動を待つ時間（30 秒）より短くする。
+constexpr DWORD kLockWaitMs = 20000;
+constexpr DWORD kLockRetryMs = 100;
+
+// 保存先 `profile` を、このプロセスだけが使えるようにする。ロックはプロセスの終了で OS が外す（学習を書き出した後）。
+//
+// 呼び出し側もロックを持つが、呼び出し側が異常終了すると、その時点で外れる。この実行ファイルは標準入力が閉じてから
+// 学習を書き出すので、次に起動した実行ファイルが書き出しの途中の内容を読んだり、後から上書きしたりしないように、
+// 自分でも持つ。前の実行ファイルが終わるまで待ち、待ちきれなければ起動しない。
+bool LockProfile(const std::wstring& profile) {
+  const HANDLE file = ::CreateFileW(
+      (profile + L"\\engine.lock").c_str(), GENERIC_READ | GENERIC_WRITE,
+      FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+      OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+  if (file == INVALID_HANDLE_VALUE) {
+    return false;
+  }
+  for (DWORD waited = 0; waited < kLockWaitMs; waited += kLockRetryMs) {
+    OVERLAPPED at = {};
+    // ハンドルは閉じない（閉じるとロックが外れる）。
+    if (::LockFileEx(file, LOCKFILE_EXCLUSIVE_LOCK | LOCKFILE_FAIL_IMMEDIATELY,
+                     0, 1, 0, &at)) {
+      return true;
+    }
+    if (::GetLastError() != ERROR_LOCK_VIOLATION) {
+      break;
+    }
+    ::Sleep(kLockRetryMs);
+  }
+  ::CloseHandle(file);
+  return false;
+}
+
 bool Read(void* to, size_t size) {
   return std::fread(to, 1, size, stdin) == size;
 }
@@ -56,7 +89,8 @@ int main(int argc, char** argv) {
     std::fprintf(stderr, "usage: %s <profile directory>\n", argv[0]);
     return 2;
   }
-  const std::string profile = mozc::win32::WideToUtf8(args[1]);
+  const std::wstring wide_profile = args[1];
+  const std::string profile = mozc::win32::WideToUtf8(wide_profile);
   ::LocalFree(args);
   ::_setmode(::_fileno(stdin), _O_BINARY);
   ::_setmode(::_fileno(stdout), _O_BINARY);
@@ -67,6 +101,11 @@ int main(int argc, char** argv) {
   if (!mozc::FileUtil::DirectoryExists(profile).ok() &&
       !mozc::FileUtil::CreateDirectory(profile).ok()) {
     std::fprintf(stderr, "cannot create the profile directory\n");
+    return 1;
+  }
+  // 学習を読む（エンジンを作る）前に取る。
+  if (!LockProfile(wide_profile)) {
+    std::fprintf(stderr, "another engine is using the profile directory\n");
     return 1;
   }
   mozc::SystemUtil::SetUserProfileDirectory(profile);

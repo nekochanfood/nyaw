@@ -216,12 +216,23 @@ pub(super) fn press(field: &Field, input: KeyboardInput, cx: &mut App) -> Result
     let composer = cx.default_global::<Composer>();
     let own = composer.field.as_ref().map(|f| &f.focus) == Some(&field.focus);
     if !own || composer.engine.is_none() {
+        let waits = composer
+            .leaving
+            .iter()
+            .any(|l| l.field.focus == field.focus);
+        if !waits {
+            return type_stroke(field, &input.stroke, cx);
+        }
+        // 前の入力の結果を待つ間も、直接打つときと同じく、欄にフォーカスが無ければ受けない。
+        if !has_focus(field, cx)? {
+            return Err(UNFOCUSED.into());
+        }
+        let composer = cx.global_mut::<Composer>();
         let mut leaving = composer.leaving.iter_mut().rev();
         if let Some(l) = leaving.find(|l| l.field.focus == field.focus) {
             l.after.push(input.stroke);
-            return Ok(());
         }
-        return type_stroke(field, &input.stroke, cx);
+        return Ok(());
     }
     let Some(keysym) = keysym_of(&input.stroke) else {
         return Ok(());
@@ -321,6 +332,30 @@ pub(crate) fn event(event: Event, cx: &mut App) {
     let _ = cx.update_window(field.window, |_, window, _| window.refresh());
 }
 
+/// 画面 `panel` が閉じる。その画面の欄で結果を待っている入力は、待たずに今の文字列を入れ、後に打った打鍵も押す（閉じた後では
+/// 入れられないので、閉じる前に打った Enter などを失わないようにする）。後から届く結果は捨てる。
+pub(super) fn closing(panel: PanelId, cx: &mut App) {
+    if !cx.has_global::<Composer>() {
+        return;
+    }
+    let composer = cx.global_mut::<Composer>();
+    let (closing, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut composer.leaving)
+        .into_iter()
+        .partition(|l| l.field.panel == panel);
+    composer.leaving = rest;
+    for leaving in closing {
+        let text = leaving.state.text();
+        if !text.is_empty() {
+            let _ = insert(&leaving.field, text, cx);
+        }
+        for stroke in leaving.after {
+            if !stroke.composing {
+                let _ = dispatch_to(&leaving.field, gpui_key(&stroke), !stroke.shortcut(), cx);
+            }
+        }
+    }
+}
+
 /// 終えた入力（`leaving` の `i` 番目）の結果が届いた。欄が無くなっていれば捨てる。
 fn leaving_event(i: usize, update: Update, cx: &mut App) {
     let leaving = &mut cx.global_mut::<Composer>().leaving;
@@ -353,6 +388,17 @@ fn leaving_event(i: usize, update: Update, cx: &mut App) {
     }
 }
 
+/// 欄にフォーカスが無い（ほかの欄へ移った）ときの理由。
+const UNFOCUSED: &str = "Input field no longer has focus";
+
+/// 入力欄 `field` に、今フォーカスがあるか。
+fn has_focus(field: &Field, cx: &mut App) -> Result<bool, String> {
+    cx.update_window(field.window, |_, window, cx| {
+        window.focused(cx).as_ref() == Some(&field.focus)
+    })
+    .map_err(|e| e.to_string())
+}
+
 /// 打鍵を、入力欄のキーの押下にする。
 fn type_stroke(field: &Field, stroke: &Stroke, cx: &mut App) -> Result<(), String> {
     if stroke.composing {
@@ -360,7 +406,7 @@ fn type_stroke(field: &Field, stroke: &Stroke, cx: &mut App) -> Result<(), Strin
     }
     cx.update_window(field.window, |_, window, cx| {
         if window.focused(cx).as_ref() != Some(&field.focus) {
-            return Err("Input field no longer has focus".into());
+            return Err(UNFOCUSED.into());
         }
         if !field.focus.is_rendered(window, cx) {
             return Err(GONE.into());
