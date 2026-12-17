@@ -362,7 +362,8 @@ fn run(
             _ => false,
         };
         // 入力の開始の前に終了していたエンジンは、その開始で起動し直す（使ってから落ちたと分かるのを待たない）。
-        if matches!(command, Command::Begin { .. }) && backend.as_mut().is_some_and(|b| !b.alive())
+        if matches!(command, Some(Command::Begin { .. }))
+            && backend.as_mut().is_some_and(|b| !b.alive())
         {
             logger::info!("the input method engine has exited");
             backend = None;
