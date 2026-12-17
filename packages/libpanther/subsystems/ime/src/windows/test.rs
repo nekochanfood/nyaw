@@ -82,3 +82,127 @@ fn every_engine_converts_and_the_input_moves_between_them() {
     drop(e);
     std::fs::remove_dir_all(&dir.0).unwrap();
 }
+
+/// `engine` で `typed` を打った後の状態。
+fn typed(e: &mut Engines, engine: &str, typed: &str) -> crate::State {
+    e.begin(engine).unwrap();
+    let mut state = Default::default();
+    for c in typed.chars() {
+        let key = Key {
+            keysym: keysym::of_char(c),
+            ..Key::default()
+        };
+        state = e.key(key).unwrap().state;
+    }
+    state
+}
+
+/// 登録した単語と好みの設定は変換に反映し、学習した内容を消しても残る。
+#[test]
+#[ignore = "needs panther-mozc.exe and panther-ime.exe"]
+fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
+    use crate::{Edit, Learning, Word, change};
+    let dir = Dir::new("settings");
+    let programs = program(mozc::PROGRAM).parent().unwrap().to_owned();
+    let start = || Engines::at(&programs, &dir.0, Arc::default());
+    let word = |text: &str, reading: &str, kind: &str| Word {
+        text: text.into(),
+        reading: reading.into(),
+        kind: kind.into(),
+    };
+    let words = [
+        (
+            "mozc",
+            "nekochan ",
+            word("猫缶🐈", "ねこちゃん", "proper-noun"),
+        ),
+        ("rime:pinyin_simp", "maomao", word("猫罐头", "maomao", "")),
+        ("rime:bopomofo_tw", "al6al6", word("貓罐頭", "al6al6", "")),
+        ("rime:cangjie5", "qqqq", word("貓罐頭", "QQQQ", "")),
+    ];
+    for (engine, _, word) in &words {
+        change(&dir.0, Some(engine), &Edit::Add(word.clone())).unwrap();
+    }
+    let none = word("가", "가", "");
+    assert!(change(&dir.0, Some("hangul"), &Edit::Add(none)).is_err());
+    let shown = |e: &mut Engines| {
+        for (engine, keys, word) in &words {
+            let state = typed(e, engine, keys);
+            assert!(
+                state.candidates.iter().take(3).any(|c| *c == word.text),
+                "{engine} {state:?}"
+            );
+        }
+    };
+    let mut e = start();
+    shown(&mut e);
+    let settings = e.settings("mozc").unwrap();
+    let dictionary = settings.dictionary.unwrap();
+    assert_eq!(dictionary.words, [words[0].2.clone()]);
+    assert_eq!(dictionary.kinds.len(), 13);
+    assert_eq!(settings.learning, Learning::Own);
+    let hangul = e.settings("hangul").unwrap();
+    assert_eq!(
+        (hangul.dictionary, hangul.learning),
+        (None, Learning::Unknown)
+    );
+
+    // 好みの設定。既定の値と、変えた後の結果。
+    let first = |e: &mut Engines, engine, keys| {
+        let state = typed(e, engine, keys);
+        state.candidates.first().cloned().unwrap_or(state.text())
+    };
+    assert_eq!(typed(&mut e, "mozc", "a,").text(), "あ、");
+    assert_eq!(first(&mut e, "rime:bopomofo_tw", "xu3"), "裡");
+    assert_eq!(typed(&mut e, "hangul", "k").text(), "ㅏ");
+    let fuzzy = |e: &mut Engines| {
+        let found = typed(e, "rime:pinyin_simp", "zongguo").candidates;
+        found.iter().any(|c| c == "中国")
+    };
+    assert!(!fuzzy(&mut e));
+    for (engine, id, value) in [
+        ("mozc", "punctuation", "latin"),
+        ("rime:bopomofo_tw", "charset", "zh_hans"),
+        ("rime:pinyin_simp", "fuzzy", ON),
+        ("hangul", "layout", "39"),
+    ] {
+        e.set(engine, id, value).unwrap();
+        let options = e.settings(engine).unwrap().options;
+        assert!(options.iter().any(|o| o.id == id && o.value == value));
+        assert!(e.set(engine, id, "no such value").is_err());
+    }
+    let changed = |e: &mut Engines| {
+        assert_eq!(typed(e, "mozc", "a,").text(), "あ，");
+        assert_eq!(first(e, "rime:bopomofo_tw", "xu3"), "里");
+        assert_eq!(typed(e, "hangul", "k").text(), "ㄱ");
+        assert!(fuzzy(e));
+    };
+    changed(&mut e);
+
+    // 拼音の候補を何度か選ぶと上に来る。消すと元の順に戻る。
+    let engine = "rime:pinyin_simp";
+    let before = typed(&mut e, engine, "shi").candidates;
+    for _ in 0..3 {
+        let now = typed(&mut e, engine, "shi").candidates;
+        let at = now.iter().position(|c| *c == before[8]).unwrap();
+        e.select(at).unwrap();
+    }
+    assert_eq!(typed(&mut e, engine, "shi").candidates[0], before[8]);
+    drop(e);
+    assert!(learned(&dir.0, Some(engine)).iter().all(|l| l.exists()));
+    change(&dir.0, Some(engine), &Edit::Forget).unwrap();
+    let mut e = start();
+    assert_eq!(typed(&mut e, engine, "shi").candidates[..9], before[..9]);
+    drop(e);
+    change(&dir.0, None, &Edit::Forget).unwrap();
+    let mut e = start();
+    changed(&mut e);
+    // 登録した単語も、選んだ字形に直る。
+    e.set("rime:bopomofo_tw", "charset", "zh_hant_tw").unwrap();
+    shown(&mut e);
+
+    drop(e);
+    change(&dir.0, Some("mozc"), &Edit::Remove(words[0].2.clone())).unwrap();
+    let state = typed(&mut start(), "mozc", "nekochan ");
+    assert!(!state.candidates.contains(&words[0].2.text), "{state:?}");
+}

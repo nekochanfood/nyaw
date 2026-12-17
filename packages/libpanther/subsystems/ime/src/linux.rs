@@ -3,9 +3,10 @@
 //! fcitx5 を起動し、設定と辞書も専用の場所に置く。
 
 use std::{
+    collections::HashMap,
     io::{BufRead, BufReader},
     os::unix::process::CommandExt,
-    path::Path,
+    path::{Path, PathBuf},
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex, MutexGuard, PoisonError,
@@ -21,10 +22,13 @@ use zbus::{
     blocking::{Connection, MessageIterator, connection::Builder, fdo::DBusProxy},
     export::serde::Serialize,
     message::Type,
-    zvariant::{DynamicType, OwnedObjectPath, OwnedValue},
+    zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Value},
 };
 
-use super::{Backend, Engine, Interrupted, Key, Outcome, Result, Segment, State, keysym};
+use super::{
+    Backend, Choice, Dictionary, Engine, Interrupted, Key, Learning, OFF, ON, Outcome, Reading,
+    Result, Segment, Settings, State, Store, keysym,
+};
 
 const SERVICE: &str = "org.fcitx.Fcitx5";
 const CONTROLLER: (&str, &str) = ("/controller", "org.fcitx.Fcitx.Controller1");
@@ -65,6 +69,34 @@ ActivateKeys=
 DeactivateKeys=
 TogglePreedit=
 ";
+
+/// fcitx5 が自分で出す候補の窓や、使わないアドオンの設定。このアプリの表示は変わらないので、好みの項目に出さない。
+const HIDDEN: [&str; 18] = [
+    "BackspaceBehaviorOnPrediction",
+    "Candidate Layout",
+    "CandidateLayout",
+    "CandidateLayoutHint",
+    "CloudPinyinAnimation",
+    "CloudPinyinEnabled",
+    "ExpandMode",
+    "InputState",
+    "Interface",
+    "KeepCloudPinyinPlaceHolder",
+    "ModifySurroundingText",
+    "PreeditCursorPositionAtBeginning",
+    "PreeditMode",
+    "ShowShuangpinMode",
+    "SurroundingText",
+    "SwitchInputMethodBehavior",
+    "UseKeypadAsSelection",
+    "Vertical",
+];
+
+/// 辞書と学習した内容を、ホームフォルダーの決まった場所に置くエンジン。デスクトップのほかのアプリと共有する。
+const SHARED: [&str; 4] = ["anthy", "chewing", "meltype", "mozc"];
+
+/// 設定の保存先からの、fcitx5 のデータの置き場。
+const DATA: &str = "fcitx5/data";
 
 type Text = Vec<(String, i32)>;
 /// `UpdateClientSideUI`: 変換中の文字列とカーソル、上下の補足、候補（番号と文字列）、選んでいる候補、並べる向き、
@@ -165,7 +197,114 @@ fn watch(fcitx: &Process, stop: Arc<AtomicBool>) -> std::io::Result<Sender<()>> 
     Ok(alive)
 }
 
+pub(crate) fn backend(dir: &Path, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
+    Ok(Box::new(Fcitx::start(dir, stop.clone())?))
+}
+
+/// 単語を登録できるのは拼音だけ（双拼と共有する）。ほかのエンジンには、共通の登録の方法が無い。
+pub(crate) fn dictionary(engine: &str) -> Option<(&'static str, Dictionary)> {
+    let dictionary = Dictionary {
+        reading: Reading::Letters,
+        kinds: Vec::new(),
+        words: Vec::new(),
+    };
+    ["pinyin", "shuangpin"]
+        .contains(&engine)
+        .then_some(("pinyin", dictionary))
+}
+
+pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
+    // 学習した内容は、エンジンが終了するまで書かれないことがある。学習すると分かっているものは、まだ無くても消せるようにする。
+    if SHARED.contains(&engine) {
+        Learning::Shared
+    } else if ["kkc", "pinyin", "rime", "shuangpin", "skk"].contains(&engine)
+        || learned(dir, Some(engine)).iter().any(|path| path.exists())
+    {
+        Learning::Own
+    } else {
+        Learning::Unknown
+    }
+}
+
+/// `engine`（`None` ならすべてのエンジン）が学習した内容の置き場。`dir` は設定の保存先。
+pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Vec<PathBuf> {
+    let data = dir.join(DATA);
+    match engine {
+        None => vec![data],
+        Some("shuangpin") => vec![data.join("pinyin")],
+        // 入力方式ごとの辞書（`build`）は、作り直すのに時間がかかるので残す。
+        Some("rime") => {
+            let files = std::fs::read_dir(data.join("rime"));
+            let paths = files.into_iter().flatten().flatten().map(|e| e.path());
+            paths
+                .filter(|p| p.extension().is_some_and(|e| e == "userdb") || p.ends_with("sync"))
+                .collect()
+        }
+        // 表形式のエンジン（五筆など）は、`table` にエンジンごとのファイルを置く。
+        Some(engine) => vec![
+            data.join(engine),
+            data.join(format!("table/{engine}.history")),
+            data.join(format!("table/{engine}.user.dict")),
+        ],
+    }
+}
+
+/// 設定の項目: ID、型、名前、既定値、補足（選べる値など）。
+type Field = (String, String, String, OwnedValue, Fields);
+type Fields = HashMap<String, OwnedValue>;
+
+fn fields(value: &OwnedValue) -> Fields {
+    value
+        .try_clone()
+        .ok()
+        .and_then(|v| v.try_into().ok())
+        .unwrap_or_default()
+}
+
+fn string(value: &OwnedValue) -> Option<String> {
+    Some(value.downcast_ref::<&str>().ok()?.to_owned())
+}
+
+/// `GetConfig` の値 `values` と、その説明の `name` の部分から、オンとオフの項目と、値を選ぶ項目を取り出す。入れ子の設定
+/// （Anthy など）の ID は `/` でつなぐ。
+fn choices(values: &Fields, types: &[(String, Vec<Field>)], name: &str, path: &str) -> Vec<Choice> {
+    let described = types.iter().filter(|(n, _)| n == name);
+    let shown = described
+        .flat_map(|(_, fields)| fields)
+        .filter(|(id, ..)| !HIDDEN.contains(&id.as_str()));
+    shown
+        .flat_map(|(id, kind, label, default, notes)| {
+            let value = values.get(id).unwrap_or(default);
+            if types.iter().any(|(n, _)| n == kind) && kind != name {
+                return choices(&fields(value), types, kind, &format!("{path}{id}/"));
+            }
+            // 選べる値は、0 から始まる番号をキーにして並ぶ。
+            let list = |note| {
+                let list = notes.get(note).map(fields).unwrap_or_default();
+                let items = (0..).map_while(|i: usize| string(list.get(&i.to_string())?));
+                items.collect::<Vec<_>>()
+            };
+            let ids = list("Enum");
+            if kind != "Boolean" && ids.is_empty() {
+                return Vec::new();
+            }
+            let names = list("EnumI18n");
+            let named = ids.into_iter().enumerate();
+            vec![Choice {
+                id: format!("{path}{id}"),
+                name: label.clone(),
+                value: string(value).unwrap_or_default(),
+                values: named
+                    .map(|(i, id)| (id.clone(), names.get(i).cloned().unwrap_or(id)))
+                    .collect(),
+            }]
+        })
+        .collect()
+}
+
 pub(crate) struct Fcitx {
+    /// 設定の保存先。
+    dir: PathBuf,
     bus: Connection,
     messages: MessageIterator,
     context: OwnedObjectPath,
@@ -193,6 +332,17 @@ impl Fcitx {
     pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
         let config = dir.join("fcitx5/config");
         os::write_file(&config.join("config"), CONFIG)?;
+        let phrases = Store::load_or_default(dir);
+        let phrases = phrases.words("pinyin").iter();
+        // 先頭の字で特別な意味になることがあるので、いつも引用符で囲む。
+        let phrases = phrases.map(|w| {
+            let text = w.text.replace('\\', "\\\\").replace('"', "\\\"");
+            format!("{},1=\"{text}\"\n", w.reading)
+        });
+        os::replace_private_file(
+            &dir.join(DATA).join("pinyin/customphrase"),
+            phrases.collect::<String>(),
+        )?;
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
         let runtime = runtime.unwrap_or_else(|| "/tmp".into());
         // アドレスの読み取りも含めて、起動を待つ上限にする。
@@ -244,7 +394,7 @@ impl Fcitx {
                 .args(["-D", "--keep", "--disable", DISABLED])
                 .env("DBUS_SESSION_BUS_ADDRESS", address)
                 .env("FCITX_CONFIG_HOME", &config)
-                .env("FCITX_DATA_HOME", dir.join("fcitx5/data"))
+                .env("FCITX_DATA_HOME", dir.join(DATA))
                 .env_remove("DISPLAY")
                 .env_remove("WAYLAND_DISPLAY")
                 .stdout(Stdio::null()),
@@ -277,6 +427,7 @@ impl Fcitx {
         let (context, _): (OwnedObjectPath, Vec<u8>) = reply.body().deserialize()?;
         late()?;
         let mut this = Self {
+            dir: dir.into(),
             bus,
             messages,
             context,
@@ -650,6 +801,52 @@ impl Backend for Fcitx {
         self.restart_pages();
         Ok(())
     }
+
+    fn settings(&mut self, engine: &str) -> Result<Settings> {
+        let options = match self.control("GetConfig", &(config_uri(engine),)) {
+            Ok(reply) => {
+                let body = reply.body();
+                let (values, types): (OwnedValue, Vec<(String, Vec<Field>)>) =
+                    body.deserialize()?;
+                let root = types.first().map_or("", |(name, _)| name);
+                choices(&fields(&values), &types, root, "")
+            }
+            // 設定の無いエンジンでは、呼び出しがエラーになる。
+            Err(e) if matches!(e.downcast_ref(), Some(zbus::Error::MethodError(..))) => Vec::new(),
+            Err(e) => return Err(e),
+        };
+        let mut settings = super::describe(&self.dir, engine, options);
+        // 学習するかを選べる表形式のエンジンは、まだ何も学習していなくても、学習すると分かる。
+        if settings.learning == Learning::Unknown
+            && settings.options.iter().any(|o| o.id == "Learning")
+        {
+            settings.learning = Learning::Own;
+        }
+        Ok(settings)
+    }
+
+    /// fcitx5 が自分で保存し、次に起動したときも使う。
+    fn set(&mut self, engine: &str, id: &str, value: &str) -> Result<()> {
+        self.end()?;
+        let now = self.settings(engine)?.options;
+        let allowed = now.iter().find(|c| c.id == id).is_some_and(|c| {
+            c.values.iter().any(|(id, _)| id == value)
+                || c.values.is_empty() && [ON, OFF].contains(&value)
+        });
+        if !allowed {
+            return Err(format!("{engine} cannot set {id} to {value}").into());
+        }
+        // 渡さなかった項目は、今の値のままになる。
+        let value = id.rsplit('/').fold(Value::from(value), |value, id| {
+            Value::from(HashMap::from([(id, value)]))
+        });
+        self.control("SetConfig", &(config_uri(engine), value))?;
+        Ok(())
+    }
+}
+
+fn config_uri(engine: &str) -> String {
+    format!("fcitx://config/inputmethod/{engine}")
 }
 
 #[cfg(test)]

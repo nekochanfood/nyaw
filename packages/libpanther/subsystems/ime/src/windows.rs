@@ -17,7 +17,10 @@ use std::{
     time::{Duration, Instant},
 };
 
-use super::{Backend, Engine, Key, Outcome, Result};
+use super::{
+    Backend, Choice, Dictionary, Engine, Key, Learning, OFF, ON, Outcome, Reading, Result,
+    Settings, Store,
+};
 
 mod mozc;
 mod panther;
@@ -39,6 +42,85 @@ fn engine(id: &str, name: &str, language: &str) -> Engine {
         name: name.into(),
         language: language.into(),
     }
+}
+
+pub(crate) fn backend(dir: &Path, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
+    Ok(Box::new(Engines::new(dir, stop.clone())?))
+}
+
+/// 好みの項目（[`Choice`]）の定義。
+struct Preference {
+    id: &'static str,
+    name: &'static str,
+    /// 選べる値の ID と名前。空なら、オンとオフの項目。
+    values: &'static [(&'static str, &'static str)],
+    default: &'static str,
+}
+
+const fn switch(id: &'static str, name: &'static str, on: bool) -> Preference {
+    Preference {
+        id,
+        name,
+        values: &[],
+        default: if on { ON } else { OFF },
+    }
+}
+
+impl Preference {
+    /// `value` は、この項目で選べる値。
+    fn accepts(&self, value: &str) -> bool {
+        match self.values {
+            [] => [ON, OFF].contains(&value),
+            values => values.iter().any(|(id, _)| *id == value),
+        }
+    }
+
+    /// `engine` の、保存してある値（無いか、選べない値なら既定値）。
+    fn value<'a>(&self, store: &'a Store, engine: &str) -> &'a str {
+        let saved = store.option(engine, self.id).filter(|v| self.accepts(v));
+        saved.unwrap_or(self.default)
+    }
+}
+
+fn preferences(engine: &str) -> &'static [Preference] {
+    match engine {
+        mozc::ENGINE => &mozc::PREFERENCES,
+        _ => panther::engine(engine).map_or(&[], |e| e.preferences),
+    }
+}
+
+/// `engine` の辞書（単語は空）と、その保存に使うエンジンの ID。
+pub(crate) fn dictionary(engine: &str) -> Option<(&'static str, Dictionary)> {
+    let (key, reading, kinds) = match engine {
+        mozc::ENGINE => (mozc::ENGINE, Reading::Kana, &mozc::KINDS[..]),
+        _ => {
+            let engine = panther::engine(engine)?;
+            (engine.id, engine.reading?, &[][..])
+        }
+    };
+    let dictionary = Dictionary {
+        reading,
+        kinds: kinds.iter().map(|(_, id)| (*id).into()).collect(),
+        words: Vec::new(),
+    };
+    Some((key, dictionary))
+}
+
+pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
+    match learned(dir, Some(engine)).is_empty() {
+        true => Learning::Unknown,
+        false => Learning::Own,
+    }
+}
+
+/// `engine`（`None` ならすべてのエンジン）が学習した内容の置き場。`dir` は設定の保存先。
+pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Vec<PathBuf> {
+    let learned = match engine {
+        None => &[mozc::ENGINE, panther::PROFILE][..],
+        Some(mozc::ENGINE) => &[mozc::ENGINE],
+        Some(engine) => panther::engine(engine).map_or(&[][..], |e| e.learned),
+    };
+    learned.iter().map(|path| dir.join(path)).collect()
 }
 
 /// 同梱のエンジン。実行ファイルごとに 1 つのプロセスを使う。
@@ -123,7 +205,7 @@ impl Backend for Engines {
             engines.push(engine(mozc::ENGINE, "Mozc", "ja"));
         }
         if self.programs.join(panther::PROGRAM).exists() {
-            engines.extend(panther::ENGINES.map(|(id, name, language)| engine(id, name, language)));
+            engines.extend(panther::engines());
         }
         Ok(engines)
     }
@@ -143,7 +225,7 @@ impl Backend for Engines {
                 self.mozc = Some(mozc::Mozc::start(&program, &self.dir, self.stop.clone())?);
             }
             Some(Process::Mozc)
-        } else if panther::ENGINES.iter().any(|(id, ..)| *id == engine) {
+        } else if panther::engine(engine).is_some() {
             if self.panther.is_none() {
                 let program = self.programs.join(panther::PROGRAM);
                 self.panther = Some(panther::Panther::start(
@@ -176,6 +258,29 @@ impl Backend for Engines {
         let ended = self.current().map_or(Ok(()), |b| b.end());
         self.current = None;
         ended
+    }
+
+    fn settings(&mut self, engine: &str) -> Result<Settings> {
+        let store = Store::load_or_default(&self.dir);
+        let named = |(id, name): &(&str, &str)| ((*id).to_owned(), (*name).to_owned());
+        let options = preferences(engine).iter().map(|p| Choice {
+            id: p.id.into(),
+            name: p.name.into(),
+            value: p.value(&store, engine).into(),
+            values: p.values.iter().map(named).collect(),
+        });
+        Ok(crate::describe(&self.dir, engine, options.collect()))
+    }
+
+    /// 好みは、エンジンを起動するときか入力を始めるときに渡す。どちらでも変わるように、動いているプロセスを終了させる。
+    fn set(&mut self, engine: &str, id: &str, value: &str) -> Result<()> {
+        let preference = preferences(engine).iter().find(|p| p.id == id);
+        if !preference.is_some_and(|p| p.accepts(value)) {
+            return Err(format!("{engine} cannot set {id} to {value}").into());
+        }
+        Store::set(&self.dir, engine, id, value)?;
+        (self.mozc, self.panther, self.current) = (None, None, None);
+        Ok(())
     }
 }
 

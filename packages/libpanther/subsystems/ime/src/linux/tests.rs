@@ -331,3 +331,74 @@ fn a_stop_ends_fcitx_even_while_waiting() {
     }
     assert!(f.end().is_err());
 }
+
+/// 入っているエンジンの好みの項目を変えられ、登録した単語と学習した内容は別々に残る。
+#[test]
+#[ignore = "needs fcitx5 with mozc, chinese-addons and hangul"]
+fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
+    use crate::{Edit, Word, change};
+    let word = Word {
+        text: "猫\"罐\\头".into(),
+        reading: "maomao".into(),
+        kind: String::new(),
+    };
+    let (dir, f) = start("settings");
+    drop(f);
+    change(&dir.0, Some("pinyin"), &Edit::Add(word.clone())).unwrap();
+    for engine in ["mozc", "hangul"] {
+        assert!(change(&dir.0, Some(engine), &Edit::Add(word.clone())).is_err());
+    }
+    let restart = || Fcitx::start(&dir.0, Arc::default()).unwrap();
+    let typed = |f: &mut Fcitx, engine: &str, text: &str| {
+        f.begin(engine).unwrap();
+        write(f, text).state
+    };
+    let shown = |f: &mut Fcitx| {
+        let state = typed(f, "pinyin", "maomao");
+        let found = state.candidates.iter().take(3).any(|c| *c == word.text);
+        assert!(found, "{state:?}");
+    };
+    let mut f = restart();
+    shown(&mut f);
+    let settings = f.settings("pinyin").unwrap();
+    assert_eq!(
+        settings.dictionary.unwrap().words,
+        std::slice::from_ref(&word)
+    );
+    assert_eq!(settings.learning, Learning::Own);
+    assert_eq!(f.settings("mozc").unwrap().learning, Learning::Shared);
+    assert!(f.settings("no-such-engine").unwrap().options.is_empty());
+
+    // 配列を変えると、次の入力から変わる。起動し直しても、学習した内容を消しても残る。
+    assert_eq!(typed(&mut f, "hangul", "k").text(), "ㅏ");
+    f.set("hangul", "Keyboard", "Sebeolsik 390").unwrap();
+    assert!(f.set("hangul", "Keyboard", "no such layout").is_err());
+    assert!(f.set("hangul", "no such option", ON).is_err());
+    assert_eq!(typed(&mut f, "hangul", "k").text(), "ㄱ");
+    f.set("pinyin", "Learning", OFF).unwrap();
+    drop(f);
+    for engine in [Some("pinyin"), None] {
+        change(&dir.0, engine, &Edit::Forget).unwrap();
+        assert!(learned(&dir.0, engine).iter().all(|p| !p.exists()));
+        let mut f = restart();
+        shown(&mut f);
+        assert_eq!(typed(&mut f, "hangul", "k").text(), "ㄱ");
+        let options = f.settings("pinyin").unwrap().options;
+        let learning = options.iter().find(|o| o.id == "Learning").unwrap();
+        assert_eq!(learning.value, OFF);
+    }
+
+    // どのエンジンの項目も読める。一覧は目で確かめる。
+    let mut f = restart();
+    for engine in f.engines().unwrap() {
+        let settings = f.settings(&engine.id).unwrap();
+        println!("{} {:?}", engine.id, settings.learning);
+        if engine.id == "wbx" {
+            assert_eq!(settings.learning, Learning::Own);
+        }
+        for o in settings.options {
+            println!("  {} = {} ({}) {:?}", o.id, o.value, o.name, o.values);
+            assert!(o.values.is_empty() || o.values.iter().any(|(id, _)| *id == o.value));
+        }
+    }
+}

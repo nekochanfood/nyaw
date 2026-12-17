@@ -7,7 +7,7 @@
 
 use std::{
     fmt,
-    path::PathBuf,
+    path::Path,
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -18,10 +18,24 @@ use std::{
 };
 
 pub mod keysym;
+mod settings;
+
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(not(any(target_os = "linux", windows)))]
+mod other;
 #[cfg(windows)]
 mod windows;
+
+#[cfg(target_os = "linux")]
+use linux as platform;
+#[cfg(not(any(target_os = "linux", windows)))]
+use other as platform;
+#[cfg(windows)]
+use windows as platform;
+
+use settings::Store;
+pub use settings::{Choice, Dictionary, Edit, Learning, OFF, ON, Reading, Settings, Word};
 
 /// 変換エンジン（日本語の mozc、中国語の拼音など）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -70,9 +84,19 @@ pub enum Command {
     More,
     /// 入力を終え、変換中の文字列を捨てる。以後の打鍵は、次の [`Command::Begin`] まで変換しない。
     End,
-    /// エンジンを終了し、このアプリに保存した学習の内容を消す。変換中の文字列は確定する。以後の打鍵は、次の
-    /// [`Command::Begin`] まで変換しない。
+    /// エンジンを終了し、このアプリに保存した学習の内容を、すべてのエンジンについて消す。変換中の文字列は確定する。以後の
+    /// 打鍵は、次の [`Command::Begin`] まで変換しない。
     Forget,
+    /// エンジン `engine` の設定を調べる（[`Event::Settings`] を返す）。
+    Settings {
+        engine: String,
+    },
+    /// エンジン `engine` の設定を変える。変えた後の設定が [`Event::Settings`] で届く。変換中の文字列と以後の打鍵の扱いは
+    /// [`Command::Forget`] と同じ。
+    Edit {
+        engine: String,
+        edit: Edit,
+    },
 }
 
 /// 変換中の文字列の一部。
@@ -124,6 +148,8 @@ pub enum Event {
     Forgot {
         failed: bool,
     },
+    /// [`Command::Settings`] か [`Command::Edit`] の結果。
+    Settings(Settings),
 }
 
 /// 1 回の呼び出しの結果（[`Update`] のうち、エンジンが決めるもの）。
@@ -135,7 +161,8 @@ struct Outcome {
     state: State,
 }
 
-type Result<T> = std::result::Result<T, Box<dyn std::error::Error + Send + Sync>>;
+type Error = Box<dyn std::error::Error + Send + Sync>;
+type Result<T> = std::result::Result<T, Error>;
 
 /// 打鍵の結果は受け取ったが、その後でエンジンが応答しなくなった（[`Backend::key`] の `Err`）。受け取った分は返す。
 #[derive(Debug)]
@@ -173,6 +200,62 @@ trait Backend {
     }
     /// 変換中の文字列を捨てる。
     fn end(&mut self) -> Result<()>;
+    /// `engine` の設定。
+    fn settings(&mut self, engine: &str) -> Result<Settings> {
+        Ok(Settings {
+            engine: engine.into(),
+            ..Settings::default()
+        })
+    }
+    /// `engine` の好み `id` を `value` にする。変換中の文字列は捨て、次の `begin` から変わればよい。`Err` は、変えられなかった
+    /// ことを表す（エンジンは続けて使う）。
+    fn set(&mut self, engine: &str, id: &str, value: &str) -> Result<()> {
+        Err(format!("{engine} cannot set {id} to {value}").into())
+    }
+}
+
+/// `engine` の設定のうち、エンジンを動かさずに分かるものと `options` をまとめる。
+fn describe(dir: &Path, engine: &str, options: Vec<Choice>) -> Settings {
+    Settings {
+        engine: engine.into(),
+        options,
+        dictionary: platform::dictionary(engine).map(|(key, dictionary)| Dictionary {
+            words: Store::load_or_default(dir).words(key).to_vec(),
+            ..dictionary
+        }),
+        learning: platform::learning(dir, engine),
+        failed: false,
+    }
+}
+
+/// 設定のファイルと学習した内容を、`dir` の中で変える。エンジンが終了しているときに呼ぶ。`engine` が `None` なら、すべての
+/// エンジンを対象にする（学習の消去だけ）。
+fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
+    match (edit, engine) {
+        (Edit::Add(word) | Edit::Remove(word), Some(engine)) => {
+            let (key, dictionary) =
+                platform::dictionary(engine).ok_or("the engine has no dictionary")?;
+            if let Edit::Remove(word) = edit {
+                return Store::remove(dir, key, word);
+            }
+            let word = dictionary.word(&word.text, &word.reading, &word.kind);
+            Store::add(dir, key, word.ok_or("the word cannot be registered")?)
+        }
+        (Edit::Forget, engine) => {
+            for learned in platform::learned(dir, engine) {
+                let removed = match learned.is_dir() {
+                    true => std::fs::remove_dir_all(learned),
+                    false => std::fs::remove_file(learned),
+                };
+                match removed {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                    _ => {}
+                }
+            }
+            Ok(())
+        }
+        _ => Err("the engine changes this setting itself".into()),
+    }
 }
 
 /// 変換中に [`Backend::poll`] を呼ぶ間隔。
@@ -218,10 +301,10 @@ impl Ime {
         let dir = || Some(os::config_dir()?.join("ime"));
         Self::spawn_with(
             stop,
-            move || backend(dir().ok_or("no configuration directory")?, &stopping),
-            move || match dir().map(std::fs::remove_dir_all) {
-                Some(Err(e)) if e.kind() != std::io::ErrorKind::NotFound => Err(e.into()),
-                _ => Ok(()),
+            move || platform::backend(&dir().ok_or("no configuration directory")?, &stopping),
+            move |engine, edit| {
+                let dir = dir().ok_or("no configuration directory")?;
+                change(&dir, engine, edit)
             },
         )
     }
@@ -229,16 +312,16 @@ impl Ime {
     #[cfg(test)]
     fn spawn(
         start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static,
-        forget: impl FnMut() -> Result<()> + Send + 'static,
+        change: impl FnMut(Option<&str>, &Edit) -> Result<()> + Send + 'static,
     ) -> Self {
-        Self::spawn_with(Arc::new(AtomicBool::new(false)), start, forget)
+        Self::spawn_with(Arc::new(AtomicBool::new(false)), start, change)
     }
 
     /// `stop` は、ドロップしたときに立てる。エンジンに渡すと、応答を待っている途中でも終了に移れる。
     fn spawn_with(
         stop: Arc<AtomicBool>,
         start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static,
-        forget: impl FnMut() -> Result<()> + Send + 'static,
+        change: impl FnMut(Option<&str>, &Edit) -> Result<()> + Send + 'static,
     ) -> Self {
         let (commands, received) = mpsc::channel();
         let (sender, events) = mpsc::channel();
@@ -247,7 +330,7 @@ impl Ime {
         // 起動できなければ、受信側ごと捨てられ、依頼は `send` がその場で返す。
         let worker = thread::Builder::new()
             .name("ime".into())
-            .spawn(move || run(start, forget, received, sender, &stopping));
+            .spawn(move || run(start, change, received, sender, &stopping));
         Self {
             commands,
             events,
@@ -289,6 +372,9 @@ impl Ime {
         let event = match &command {
             Command::List => Event::Engines(Vec::new()),
             Command::Forget => Event::Forgot { failed: true },
+            Command::Settings { engine } | Command::Edit { engine, .. } => {
+                Event::Settings(unavailable(engine))
+            }
             Command::Key(Key { serial, .. }) | Command::Select { serial, .. } => {
                 let Some(session) = *session else {
                     return;
@@ -311,25 +397,28 @@ impl Ime {
     }
 }
 
-#[cfg(target_os = "linux")]
-fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(linux::Fcitx::start(&dir, stop.clone())?))
+/// `engine` の設定を調べる。調べる間にエンジンが止まったら、その理由も返す。
+fn ask(backend: &mut Option<Box<dyn Backend>>, engine: &str) -> (Settings, Option<Error>) {
+    match backend.as_mut().map(|b| b.settings(engine)) {
+        Some(Ok(settings)) => (settings, None),
+        Some(Err(e)) => (unavailable(engine), Some(e)),
+        None => (unavailable(engine), None),
+    }
 }
 
-#[cfg(windows)]
-fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(windows::Engines::new(&dir, stop.clone())?))
-}
-
-#[cfg(not(any(target_os = "linux", windows)))]
-fn backend(_: PathBuf, _: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
-    Err("no input method engine for this system".into())
+/// エンジンに問い合わせられなかったときの、`engine` の設定。
+fn unavailable(engine: &str) -> Settings {
+    Settings {
+        engine: engine.into(),
+        failed: true,
+        ..Settings::default()
+    }
 }
 
 /// ワーカーの本体。[`Ime`] がドロップされるまで、依頼を順に処理する。
 fn run(
     mut start: impl FnMut() -> Result<Box<dyn Backend>>,
-    mut forget: impl FnMut() -> Result<()>,
+    mut change: impl FnMut(Option<&str>, &Edit) -> Result<()>,
     commands: Receiver<Command>,
     events: Sender<Event>,
     stop: &AtomicBool,
@@ -354,10 +443,11 @@ fn run(
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        // エンジンを起動するのは、一覧と入力の開始だけにする。落ちたエンジンを打鍵のたびに起動し直さない。一覧は、
+        // エンジンを起動するのは、一覧、入力の開始、設定だけにする。落ちたエンジンを打鍵のたびに起動し直さない。一覧は、
         // 落ちた後には起動し直さない（起動を待つ間、後の打鍵の結果が遅れる）。
-        let starts = match command {
-            Some(Command::Begin { .. }) => true,
+        let starts = match &command {
+            Some(Command::Begin { .. } | Command::Settings { .. }) => true,
+            Some(Command::Edit { edit, .. }) => matches!(edit, Edit::Set { .. }),
             Some(Command::List) => !failed,
             _ => false,
         };
@@ -368,11 +458,14 @@ fn run(
             logger::info!("the input method engine has exited");
             backend = None;
         }
+        let mut start = || {
+            start()
+                .inspect_err(|e| logger::info!("input method engines are unavailable", error = e))
+                .ok()
+        };
         if backend.is_none() && starts {
             failed = false;
-            backend = start()
-                .inspect_err(|e| logger::info!("input method engines are unavailable", error = e))
-                .ok();
+            backend = start();
         }
         let typed = matches!(command, Some(Command::Key(_)));
         let serial = match &command {
@@ -422,7 +515,7 @@ fn run(
             (backend, Some(Command::Forget)) => {
                 // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。
                 *backend = None;
-                let forgot = forget()
+                let forgot = change(None, &Edit::Forget)
                     .inspect_err(|e| logger::warn!("cannot delete the learned words", error = e));
                 let _ = events.send(Event::Forgot {
                     failed: forgot.is_err(),
@@ -431,6 +524,39 @@ fn run(
                     commit: shown.text(),
                     ..Outcome::default()
                 }))
+            }
+            (backend, Some(Command::Settings { engine })) => {
+                let (settings, stopped) = ask(backend, &engine);
+                let _ = events.send(Event::Settings(settings));
+                if stopped.is_none() {
+                    continue;
+                }
+                stopped.map(Err)
+            }
+            (backend, Some(Command::Edit { engine, edit })) => {
+                let edited = match (&edit, &mut *backend) {
+                    (Edit::Set { id, value }, Some(b)) => b.set(&engine, id, value),
+                    (Edit::Set { .. }, None) => Err("no engine".into()),
+                    _ => {
+                        // エンジンは終了するときに学習した内容を書き出すので、終了してから変える。
+                        *backend = None;
+                        change(Some(&engine), &edit)
+                    }
+                }
+                .inspect_err(|e| logger::warn!("cannot change the engine settings", error = e));
+                if backend.is_none() {
+                    *backend = start();
+                }
+                let (mut settings, stopped) = ask(backend, &engine);
+                settings.failed |= edited.is_err();
+                let _ = events.send(Event::Settings(settings));
+                Some(match stopped {
+                    Some(e) => Err(e),
+                    None => Ok(Outcome {
+                        commit: shown.text(),
+                        ..Outcome::default()
+                    }),
+                })
             }
             (Some(b), Some(Command::Key(key))) if session.is_some() => Some(b.key(key)),
             (

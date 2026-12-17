@@ -2,7 +2,8 @@
 //
 // 1 往復は「依頼を 1 つ受け取り、結果を返す」で、どちらも先頭に 4 バイトの長さ（リトルエンディアン）を付けた UTF-8 の文字列。
 // 依頼（語は空白で区切る）:
-//   begin <エンジン>       変換中の文字列を捨て、エンジン（`rime:<入力方式>` か `hangul`）に切り替える
+//   begin <エンジン> [<項目>=<0 か 1>...]
+//                          変換中の文字列を捨て、エンジン（`rime:<入力方式>` か `hangul:<配列>`）に切り替える。項目は Rime の `switches`
 //   key <keysym> <修飾>    打鍵。修飾は Shift 1、Ctrl 2、Alt 4、Super 8 の和
 //   select <位置>          候補を選ぶ
 //   more                   続きの候補を読み足す
@@ -55,6 +56,11 @@ struct Segment {
   bool focused = false;
 };
 
+struct Option {
+  std::string name;
+  bool on = false;
+};
+
 struct Outcome {
   bool used = false;
   std::string commit;
@@ -67,8 +73,9 @@ struct Outcome {
 class Engine {
  public:
   virtual ~Engine() = default;
-  // `name` はエンジンの中での名前（Rime の入力方式）。使えなければ false。
-  virtual bool Begin(const std::string& name) = 0;
+  // `name` はエンジンの中での名前（Rime の入力方式、libhangul の配列）。使えなければ false。
+  virtual bool Begin(const std::string& name,
+                     const std::vector<Option>& options) = 0;
   virtual Outcome Key(int keysym, int modifiers) = 0;
   virtual Outcome Select(size_t index) = 0;
   virtual Outcome More() = 0;
@@ -98,7 +105,8 @@ class Rime : public Engine {
     api_->finalize();
   }
 
-  bool Begin(const std::string& name) override {
+  bool Begin(const std::string& name,
+             const std::vector<Option>& options) override {
     End();
     session_ = api_->create_session();
     if (session_ == 0 || !api_->select_schema(session_, name.c_str())) {
@@ -110,6 +118,9 @@ class Rime : public Engine {
     if (api_->get_status(session_, &status)) {
       ready = name == status.schema_id && !status.is_disabled;
       api_->free_status(&status);
+    }
+    for (const Option& option : options) {
+      api_->set_option(session_, option.name.c_str(), option.on);
     }
     return ready;
   }
@@ -224,7 +235,7 @@ std::string ToUtf8(const ucschar* text) {
   return utf8;
 }
 
-// 2 ボル式。1 音節ずつ変換し、漢字キーか F9 で、その音節の漢字を候補に出す。
+// 1 音節ずつ変換し、漢字キーか F9 で、その音節の漢字を候補に出す。
 class Hangul : public Engine {
  public:
   explicit Hangul(const std::string& program)
@@ -236,8 +247,11 @@ class Hangul : public Engine {
     hangul_ic_delete(context_);
   }
 
-  bool Begin(const std::string&) override {
+  bool Begin(const std::string& name, const std::vector<Option>&) override {
     End();
+    if (context_ != nullptr && !name.empty()) {
+      hangul_ic_select_keyboard(context_, name.c_str());
+    }
     return context_ != nullptr;
   }
 
@@ -352,7 +366,17 @@ class Engines {
     if (command == "begin") {
       std::string id;
       words >> id;
-      Begin(id);
+      std::vector<Option> options;
+      std::string word;
+      while (words >> word) {
+        const size_t equals = word.find('=');
+        if (equals == std::string::npos) {
+          return false;
+        }
+        options.push_back(
+            {word.substr(0, equals), word.substr(equals + 1) == "1"});
+      }
+      Begin(id, options);
       return true;
     }
     int value = 0;
@@ -384,7 +408,7 @@ class Engines {
   }
 
  private:
-  void Begin(const std::string& id) {
+  void Begin(const std::string& id, const std::vector<Option>& options) {
     End();
     const size_t colon = id.find(':');
     const std::string kind = id.substr(0, colon);
@@ -402,7 +426,8 @@ class Engines {
     }
     const std::string name =
         colon == std::string::npos ? "" : id.substr(colon + 1);
-    if (engine != nullptr && *engine != nullptr && (*engine)->Begin(name)) {
+    if (engine != nullptr && *engine != nullptr &&
+        (*engine)->Begin(name, options)) {
       current_ = engine->get();
     }
   }

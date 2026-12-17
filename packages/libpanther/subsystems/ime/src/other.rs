@@ -1,0 +1,24 @@
+//! 変換エンジンが無い OS。
+
+use std::{
+    path::{Path, PathBuf},
+    sync::{Arc, atomic::AtomicBool},
+};
+
+use crate::{Backend, Dictionary, Learning, Result};
+
+pub(crate) fn backend(_: &Path, _: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
+    Err("no input method engine for this system".into())
+}
+
+pub(crate) fn dictionary(_: &str) -> Option<(&'static str, Dictionary)> {
+    None
+}
+
+pub(crate) fn learning(_: &Path, _: &str) -> Learning {
+    Learning::Unknown
+}
+
+pub(crate) fn learned(_: &Path, _: Option<&str>) -> Vec<PathBuf> {
+    Vec::new()
+}

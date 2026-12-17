@@ -1,0 +1,9 @@
+# 利用者の辞書（words_bopomofo_tw.txt。src/windows/panther.rs が書く）を足す。
+patch:
+  custom_phrase:
+    dictionary: ""
+    user_dict: words_bopomofo_tw
+    db_class: stabledb
+    enable_completion: false
+    enable_sentence: false
+    initial_quality: 99

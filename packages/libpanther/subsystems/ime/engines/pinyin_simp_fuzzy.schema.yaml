@@ -1,0 +1,11 @@
+# 拼音（pinyin_simp）に、あいまい音（zh と z、ch と c、sh と s、en と eng、in と ing の区別をしない）を足した入力方式。
+# 辞書と学習した内容は pinyin_simp と共有する。
+__include: pinyin_simp.schema:/
+__patch:
+  schema/schema_id: pinyin_simp_fuzzy
+  translator/prism: pinyin_simp_fuzzy
+  speller/algebra/+:
+    - derive/^([zcs])h/$1/
+    - derive/^([zcs])([^h])/$1h$2/
+    - derive/([ei])ng$/$1n/
+    - derive/([ei])n$/$1ng/

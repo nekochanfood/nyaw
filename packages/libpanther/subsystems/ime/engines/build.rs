@@ -67,8 +67,12 @@ pub fn build(work: &Path, out: &Path) -> Result<()> {
             }
         }
     }
-    let custom = "default.custom.yaml";
-    fs::copy(sources.join(custom), shared.join(custom))?;
+    for entry in fs::read_dir(sources)? {
+        let path = entry?.path();
+        if path.extension().is_some_and(|e| e == "yaml") {
+            fs::copy(&path, shared.join(path.file_name().ok_or("no file name")?))?;
+        }
+    }
     let deployer = rime.join("bin/rime_deployer.exe");
     fs::copy(rime.join("lib/rime.dll"), rime.join("bin/rime.dll"))?;
     let (user, built) = (work.join("user"), out.join("rime/build"));
@@ -76,7 +80,12 @@ pub fn build(work: &Path, out: &Path) -> Result<()> {
     run(Command::new(deployer)
         .arg("--build")
         .args([&user, &shared, &built]))?;
-    for schema in ["pinyin_simp", "bopomofo_tw", "cangjie5"] {
+    for schema in [
+        "pinyin_simp",
+        "pinyin_simp_fuzzy",
+        "bopomofo_tw",
+        "cangjie5",
+    ] {
         let file = built.join(format!("{schema}.prism.bin"));
         if !file.exists() {
             return Err(format!("{} was not built", file.display()).into());

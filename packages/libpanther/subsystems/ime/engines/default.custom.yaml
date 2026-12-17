@@ -1,6 +1,7 @@
-# 同梱する入力方式（src/windows/engines.rs の ENGINES と揃える）。辞書は、ここに書いたものだけをビルドのときに作る。
+# 同梱する入力方式（src/windows/panther.rs の ENGINES と揃える）。辞書は、ここに書いたものだけをビルドのときに作る。
 patch:
   schema_list:
     - schema: pinyin_simp
+    - schema: pinyin_simp_fuzzy
     - schema: bopomofo_tw
     - schema: cangjie5
