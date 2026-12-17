@@ -404,7 +404,7 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
 }
 
 fn sleeper() -> Process {
-    Process::spawn(Command::new("sleep").arg("60"), None).unwrap()
+    Process::spawn(Command::new("sleep").arg("60"), None, STOP_TIMEOUT).unwrap()
 }
 
 /// 止めて、応答しない fcitx5 の代わりにする。止まったプロセスは SIGTERM を処理しない。止まったことを、終了を回収せずに
@@ -517,7 +517,12 @@ fn a_started_fcitx_outlives_the_start_deadline() {
 #[test]
 fn a_late_start_does_not_wait_for_the_processes() {
     let start = Start::new(Instant::now());
-    let process = Process::spawn(Command::new("sleep").arg("60"), Some(start.clone())).unwrap();
+    let process = Process::spawn(
+        Command::new("sleep").arg("60"),
+        Some(start.clone()),
+        STOP_TIMEOUT,
+    )
+    .unwrap();
     freeze(&process);
     assert!(start.expire());
     let child = Arc::downgrade(&process.child);
@@ -550,4 +555,22 @@ fn a_stop_ends_a_call_that_fcitx_does_not_answer() {
     // 見張りのスレッドの強制終了である。
     assert!(ends_by(&f._fcitx, deadline));
     assert!(killed(&f._fcitx));
+}
+
+/// 見張りのスレッドが止める前にワーカーがドロップしても、応答しない D-Bus を BUS_STOP_TIMEOUT のうちに強制的に終わらせる。
+/// fcitx5 の STOP_TIMEOUT と合わせて、`Ime` の待つ 3 秒に収まる。
+#[test]
+fn a_dropped_bus_that_does_not_answer_ends_in_its_own_time() {
+    let daemon = Process::spawn(
+        Command::new("sleep").arg("60"),
+        Some(started()),
+        BUS_STOP_TIMEOUT,
+    )
+    .unwrap();
+    freeze(&daemon);
+    let child = Arc::downgrade(&daemon.child);
+    let begin = Instant::now();
+    drop(daemon);
+    assert!(begin.elapsed() < BUS_STOP_TIMEOUT + STOP_POLL * 5);
+    assert!(child.upgrade().is_none());
 }

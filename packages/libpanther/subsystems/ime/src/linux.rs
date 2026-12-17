@@ -169,12 +169,18 @@ struct Process {
     child: Arc<Mutex<Child>>,
     /// 起動の期限を過ぎて失敗したら、終了を頼まずに強制的に終了させる。
     start: Option<Arc<Start>>,
+    /// ドロップで終了を頼んでから、強制的に終了させるまでの時間。
+    grace: Duration,
 }
 
 impl Process {
-    /// `command` を起動する。このアプリが落ちたときは、カーネルが終了させる。`start` の期限を過ぎて起動に失敗したら、
-    /// ドロップで待たずに強制的に終了させる。
-    fn spawn(command: &mut Command, start: Option<Arc<Start>>) -> std::io::Result<Self> {
+    /// `command` を起動する。このアプリが落ちたときは、カーネルが終了させる。ドロップでは終了を頼み、`grace` のうちに
+    /// 終わらなければ強制的に終了させる。`start` の期限を過ぎて起動に失敗したら、ドロップで待たずに強制的に終了させる。
+    fn spawn(
+        command: &mut Command,
+        start: Option<Arc<Start>>,
+        grace: Duration,
+    ) -> std::io::Result<Self> {
         // SAFETY: fork した子で exec の前に、非同期シグナル安全な prctl だけを呼ぶ。
         unsafe {
             command.pre_exec(
@@ -188,6 +194,7 @@ impl Process {
         command.spawn().map(|child| Self {
             child: Arc::new(Mutex::new(child)),
             start,
+            grace,
         })
     }
 
@@ -229,7 +236,7 @@ impl Drop for Process {
         if !terminate(&mut self.child()) {
             return;
         }
-        let deadline = Instant::now() + STOP_TIMEOUT;
+        let deadline = Instant::now() + self.grace;
         while self.running() {
             if Instant::now() > deadline {
                 let mut child = self.child();
@@ -481,6 +488,7 @@ impl Fcitx {
                 ))
                 .stdout(Stdio::piped()),
             Some(start.clone()),
+            BUS_STOP_TIMEOUT,
         )
         .map_err(|e| format!("dbus-daemon: {e}"))?;
         let stdout = daemon.child().stdout.take();
@@ -514,6 +522,7 @@ impl Fcitx {
                 .env_remove("WAYLAND_DISPLAY")
                 .stdout(Stdio::null()),
             Some(start.clone()),
+            STOP_TIMEOUT,
         )
         .map_err(|e| format!("fcitx5: {e}"))?;
         let watching = watch(&daemon, &fcitx, stop.clone(), start.clone())?;
