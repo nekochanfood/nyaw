@@ -354,7 +354,8 @@ fn lock(dir: &Path) -> Result<File> {
 /// `dir` の学習した内容を消す。ほかのプロセスがエンジンを使っていれば（[`lock`]）、消さずに `Err` を返す。使っている
 /// 途中で消すと、そのエンジンが終了するときに書き出す内容が残るためである。ロックのファイルは残す。
 fn forget(dir: &Path) -> Result<()> {
-    if !dir.exists() {
+    // 調べられなかった（親を読めないなど）ときは、消せたことにしない。
+    if !dir.try_exists()? {
         return Ok(());
     }
     let _lock = lock(dir)?;
