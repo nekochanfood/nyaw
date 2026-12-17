@@ -344,13 +344,13 @@ impl Overlay {
         self.put_grab_anchor(id, anchor);
     }
 
-    /// [`Self::move_grab_anchor`] と同じく基準を付け替える。基準は、パネルの今の幅に対する割合 `across`
-    /// （中心から右へ）の横位置。手で大きさを変えたパネルでも、中身の同じ点（キーボードのホームポジション）になる。
+    /// [`Self::move_grab_anchor`] と同じく基準を付け替える。基準は、パネルの今の大きさに対する割合 `across`
+    /// （中心から右・上へ）の位置。手で大きさを変えたパネルでも、中身の同じ点（キーボードのホームポジション）になる。
     /// 基準の向きは今の基準のまま（無ければ回転なし）。
-    pub fn move_grab_anchor_across(&mut self, id: PanelId, across: f32) {
+    pub fn move_grab_anchor_across(&mut self, id: PanelId, across: Vec2) {
         let p = &self.panels[id];
         let orientation = p.grab_anchor.map_or(Quat::IDENTITY, |a| a.orientation);
-        let anchor = Pose::new(Vec3::X * (across * p.size.x), orientation);
+        let anchor = Pose::new((across * p.size).extend(0.0), orientation);
         self.put_grab_anchor(id, anchor);
     }
 
