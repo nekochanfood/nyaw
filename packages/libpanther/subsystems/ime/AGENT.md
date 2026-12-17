@@ -18,7 +18,7 @@
 1. `Command::List` を送ると、使えるエンジンが `Event::Engines` で届く。エンジンを起動できなければ空になる。
 2. 入力欄を選んだときに `Command::Begin` を送る。`session` には入力欄を移るたびに新しい番号を付け、届いた `Update::session` が今の番号とも、終えるのを待っている入力（手順 5）の番号とも違う結果は捨てる。
 3. 打鍵を `Command::Key` で送る。`Update::commit` を入力欄へ入れてから、`Update::unused` の番号の打鍵を自分で処理する。この順に処理すれば、打った順が入れ替わらない。1 回の打鍵で両方が届くことがある（ハングルの Enter など）。
-4. `Update::state` を表示する。変換中の文字列は入力欄にはまだ入っていない。変換中は、`serial` の無い `Update` が依頼とは別に届くことがある。Meltype のように、打ち終わった後も変換を進めるエンジンがあるためである。
+4. `Update::state` を表示する。ただし `ended` が真の `Update` の `state` は使わず、それより前に届いた状態を保つ（手順 5 で入力欄へ入れるのは、その状態の文字列）。変換中の文字列は入力欄にはまだ入っていない。変換中は、`serial` の無い `Update` が依頼とは別に届くことがある。Meltype のように、打ち終わった後も変換を進めるエンジンがあるためである。
 5. 入力欄を離れるときに `Command::End` を送る。エンジンは変換中の文字列を捨てるため、残す場合は、呼び出し側が入力欄へ入れる。先に送った打鍵の結果と、エンジンが後から変えた結果は、`End` を送った後にも届く（`Update::serial` で、どの打鍵まで結果が届いたかが分かる）。そのため、元の入力欄とセッションの番号を `Update::ended` が届くまで覚えておき、それまでに届いたそのセッションの `Update` を元の入力欄へ反映する。`ended` が届いたら、そのときの変換中の文字列を元の入力欄へ入れる。`ended` より後には、そのセッションの結果は届かない。
 
 `Command::Forget` は、アプリの設定の保存先にある学習の内容を消す。エンジンを終了してから消すため、続けて変換するには `Begin` を送り直す。終えると `Event::Forgot` が届き、`failed` で消せたかが分かる（消せたときも届くので、前の失敗の表示を消せる）。ほかのプロセスがエンジンを使っていれば（`ime/lock`）、消さずに `failed` を返す。使っている途中で消しても、そのエンジンが終了するときに書き出すためである。Windows の mozc が保存先に自分で取るロック（`engine.lock`）が取れないときも、アプリが落ちた後に書き出している途中なので消さない（`engine.lock` は残す）。自分のエンジンを終了したときは、そのロックを外さずに引き継いで消す（`Backend::release`）。外してから取り直すと、その間にほかのプロセスが覚えた内容まで消すためである。試験では `Ime::start_in` で、利用者のものではない保存先を渡す。Linux には、学習の保存先をエンジン自身が決め、デスクトップと共有するもの（mozc、Anthy、Meltype など）があり、その内容は消さない。
@@ -39,7 +39,7 @@
 ## Linux（fcitx5）
 
 - **専用の fcitx5**: デスクトップの fcitx5 には接続しない。fcitx5 は変換エンジンの選択を入力欄の間で共有するため、接続するとほかのアプリの入力が変わる。専用の `dbus-daemon` と fcitx5 を起動し、その D-Bus だけで話す。`fcitx5` か `dbus-daemon` が無ければ、エンジンの一覧は空になる。
-- **設定と辞書**: アプリの設定の保存先の `ime/fcitx5` に置く（`FCITX_CONFIG_HOME`、`FCITX_DATA_HOME`）。デスクトップの fcitx5 と同じ辞書を使うと、後に終了した方の内容で上書きされるためである。mozc、Anthy、Meltype などは例外で、エンジン自身がホームフォルダーに辞書を持ち、デスクトップと共有する。Rime の設定と辞書は共有しない（`ime/fcitx5/data/rime` に置く）。
+- **設定と辞書**: アプリの設定の保存先の `ime/fcitx5` に置く（`FCITX_CONFIG_HOME`、`FCITX_DATA_HOME`）。デスクトップの fcitx5 と同じ辞書を使うと、後に終了した方の内容で上書きされるためである。mozc、Anthy、Meltype などは例外で、エンジン自身が利用者の場所（ホームフォルダーや `XDG_CONFIG_HOME`。Anthy Unicode は `$XDG_CONFIG_HOME/anthy`）に辞書を持ち、デスクトップと共有する。専用の fcitx5 は `XDG_CONFIG_HOME` などを変えずに引き継ぐ。Rime の設定と辞書は共有しない（`ime/fcitx5/data/rime` に置く）。
 - **アドオン**: 表示と、ほかのアプリの入力を受け付けるものを無効にする。`cloudpinyin` も、打った字を外部のサーバーへ送るため無効にする。
 - **結果の順序**: 候補の表示は、打鍵の返答の後にシグナルで届く。打鍵の後に何もしないメソッドを呼び、その返答までに届いたメッセージを受信した順に処理して、1 回の打鍵の結果を揃える。
 - **候補の選択**: mozc は候補を選んでも変換中のままにするため、文節が 1 つなら続けて Enter を送って確定する。文節が複数なら、残りの文節を選べるように変換中のままにする。候補を読み足すとページを送るため、選んでいる候補をページの先頭に変えるエンジン（mozc、拼音）では、読む前の候補へエンジンの選択も戻す（mozc は ↓、ほかは fcitx5 の候補を移す Tab）。
@@ -71,5 +71,5 @@
 - `cargo test -p ime` は、偽のエンジンでワーカーの動作（打鍵の順序、落ちたときの扱い）を検証する。
 - `cargo test -p ime -- --ignored --test-threads=1` は、実際のエンジンで変換する。
   - Windows では、`panther-mozc.exe` をテストの実行ファイルの親のどれか（`target/debug` など）に置く。`windows.yml` でも実行する。学習はテストごとの一時フォルダーに置き、テストの後に消す。
-  - Linux では、`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul` が要る。設定は一時フォルダーに置くが、mozc などの学習はデスクトップと共有する。学習の影響を避けるには、`HOME` を一時フォルダーにして実行する。
+  - Linux では、`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul` が要る。設定は一時フォルダーに置くが、mozc などの学習はデスクトップと共有する。学習の影響を避けるには、`HOME` と `XDG_CONFIG_HOME`、`XDG_DATA_HOME` を一時フォルダーにして実行する（`XDG_CONFIG_HOME` などが設定されていると、`HOME` だけを変えてもデスクトップの学習を使うエンジンがある）。
   - `engines_of_many_languages_convert` は、入っているエンジンだけを確かめる。対象には、上のほかに `fcitx5-rime`、`fcitx5-table-extra`、`fcitx5-table-other`、`fcitx5-anthy`、`fcitx5-kkc`、`fcitx5-skk`、`fcitx5-unikey`、`fcitx5-m17n`、`fcitx5-sayura`、Meltype がある。
