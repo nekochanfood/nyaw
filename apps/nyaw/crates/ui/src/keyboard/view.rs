@@ -719,7 +719,7 @@ impl KeyboardView {
                     theme,
                     format!("keyboard-list-{i}"),
                     check,
-                    catalog::language_name(&keyboard.language),
+                    catalog::language_name(&keyboard.language, cx),
                 )
                 .child(form)
                 .on_click(cx.listener(move |this, _, _, cx| {

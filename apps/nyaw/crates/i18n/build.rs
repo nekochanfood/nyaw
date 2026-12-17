@@ -1,4 +1,4 @@
-//! 言語ごとの定義表（locales/<言語>/ の app.toml と testing.toml）を、言語の一覧（locales/languages.json）の順にバイナリへ埋め込む。
+//! 言語ごとの定義表（locales/<言語>/ の app.toml、testing.toml、language-names.toml）を、言語の一覧（locales/languages.json）の順にバイナリへ埋め込む。
 // ビルド時にファイルを読み書きするため、OS の機能の制限（clippy.toml）を外す（アプリには含まれない）。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
@@ -15,7 +15,7 @@ fn main() {
     for language in root["languages"].as_array().expect("languages がない") {
         let code = language["code"].as_str().expect("code がない");
         out += "    &[\n";
-        for name in ["app.toml", "testing.toml"] {
+        for name in ["app.toml", "testing.toml", "language-names.toml"] {
             let file = locales.join(code).join(name);
             println!("cargo:rerun-if-changed={}", file.display());
             let file =

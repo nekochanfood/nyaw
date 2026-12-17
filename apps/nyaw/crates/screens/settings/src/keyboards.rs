@@ -1,4 +1,4 @@
-//! キーボードの一覧（入力カテゴリの `settings-keyboards` から開く詳細画面）: nyaw の入力欄に出すキーボード。1 項目は言語と
+//! キーボードの言語（入力 → キーボード（`settings-keyboard`）から開く `settings-keyboards`）: nyaw の入力欄に出すキーボード。1 項目は言語と
 //! キーボードの種類の組で、1 行目に言語、2 行目に種類を出す。行の「…」のメニューで並べ替えと削除をする。追加は、言語を選ぶ
 //! 画面（[`Page::AddKeyboard`]）と、その言語のキーボードを選ぶ画面（[`Page::AddKeyboardForm`]）の順に進む。
 
@@ -11,7 +11,8 @@ use gpui::{
 use preferences::LanguageKeyboard;
 use ui::keyboard::{
     LanguageEntry, can_convert, edit_keyboards, field_text, forget_failed, forget_learned,
-    form_name, language_keyboards, language_name, languages, used_engines,
+    form_name, language_autonym, language_keyboards, language_name, languages_by_name,
+    used_engines,
 };
 
 use crate::{Page, Settings, confirm::Confirm};
@@ -29,8 +30,8 @@ pub struct Adding {
 
 impl Adding {
     /// 選んだ言語の名前（[`Page::AddKeyboardForm`] の見出し）。
-    pub(crate) fn title(&self) -> SharedString {
-        language_name(&self.language)
+    pub(crate) fn title(&self, cx: &gpui::App) -> SharedString {
+        language_name(&self.language, cx)
     }
 }
 
@@ -90,7 +91,7 @@ pub(crate) fn page(
                 cx,
                 "settings.keyboards.engine",
                 &[
-                    ("language", &language_name(&engine.language)),
+                    ("language", &language_name(&engine.language, cx)),
                     ("engine", &engine.name),
                 ],
             );
@@ -225,7 +226,11 @@ fn row(
                 .min_w_0()
                 .flex()
                 .flex_col()
-                .child(div().truncate().child(language_name(&keyboard.language)))
+                .child(
+                    div()
+                        .truncate()
+                        .child(language_name(&keyboard.language, cx)),
+                )
                 .child(
                     div()
                         .truncate()
@@ -237,38 +242,96 @@ fn row(
         .children(menu)
 }
 
-/// 言語を選ぶ画面: 検索欄と言語の一覧。
+/// 言語を選ぶ画面: 検索欄、推奨言語（表示言語）、すべての言語の一覧。推奨言語は、検索していないときだけ出す。
 pub(crate) fn languages_page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
-    let found: Vec<&'static LanguageEntry> = languages()
+    let named = languages_by_name(cx);
+    let display = i18n::current(cx).code();
+    let recommended: Vec<_> = named
         .iter()
-        .filter(|l| l.matches(&s.adding.query))
+        .filter(|(l, _)| l.code == display)
+        .cloned()
         .collect();
+    let found: Vec<(&'static LanguageEntry, SharedString)> = named
+        .into_iter()
+        .filter(|(l, _)| l.matches(&s.adding.query))
+        .collect();
+    let count = found.len();
     let list = long_list(
         theme,
         &s.adding.scroll,
-        found.len(),
+        count,
         cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
             let theme = Theme::current(cx);
-            let count = found.len();
             let rows = found[range.clone()].iter().zip(range);
-            rows.map(|(language, i)| {
-                let row = components::menu_item(
-                    &theme,
-                    format!("language-{}", language.code),
-                    &design::icons::GLOBE,
-                    language.name.clone(),
-                )
-                .on_click(cx.listener(|this, _, _, cx| {
-                    this.adding.language = language.code.clone();
-                    this.push(Page::AddKeyboardForm);
-                    cx.notify();
-                }));
+            rows.map(|((language, name), i)| {
+                let row = language_row(&theme, "language", language, name.clone(), cx);
                 list_row(&theme, i, count, row)
             })
             .collect()
         }),
     );
-    vec![div().child(search(s, theme, cx)), list]
+    let label = |text: SharedString| {
+        div()
+            .px(px(spacing::LG))
+            .text_size(px(font_size::SM))
+            .text_color(rgba(theme.neutral_text_low))
+            .child(text)
+    };
+    let mut page = vec![div().child(search(s, theme, cx))];
+    if s.adding.query.trim().is_empty() && !recommended.is_empty() {
+        let rows = recommended.into_iter().map(|(language, name)| {
+            language_row(theme, "recommended", language, name, cx).rounded(px(radius::LG))
+        });
+        let rows: Vec<_> = rows.collect();
+        let title = label(i18n::t(cx, "settings.keyboards.recommended"));
+        page.push(
+            div()
+                .flex()
+                .flex_col()
+                .gap(px(spacing::SM))
+                .child(title)
+                .child(components::list(theme, rows)),
+        );
+    }
+    let title = label(i18n::t(cx, "settings.keyboards.all_languages"));
+    page.push(
+        div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .flex_col()
+            .gap(px(spacing::SM))
+            .child(title)
+            .child(list),
+    );
+    page
+}
+
+/// 言語の行。表示言語での名前と、違えばその言語での名前（右に薄く）を出す。選ぶと、その言語のキーボードを選ぶ画面へ進む。
+fn language_row(
+    theme: &Theme,
+    group: &str,
+    language: &'static LanguageEntry,
+    name: SharedString,
+    cx: &mut Context<Settings>,
+) -> Button {
+    let autonym = language_autonym(&language.code);
+    let autonym = (autonym != name).then(|| {
+        div()
+            .flex_shrink_0()
+            .max_w(gpui::relative(0.45))
+            .truncate()
+            .text_color(rgba(theme.neutral_text_low))
+            .child(autonym)
+    });
+    let id = format!("{group}-{}", language.code);
+    components::menu_item(theme, id, &design::icons::GLOBE, name)
+        .children(autonym)
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.adding.language = language.code.clone();
+            this.push(Page::AddKeyboardForm);
+            cx.notify();
+        }))
 }
 
 /// 選んだ言語のキーボードを選ぶ画面。選ぶと一覧に足して、一覧の画面へ戻る。足してあるものは選べない。

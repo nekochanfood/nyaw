@@ -1,4 +1,4 @@
-//! 見た目の確認用: nyaw の入力欄のキーボード（候補欄、広げた候補、地球儀の一覧を開いた状態）と、設定のキーボードの一覧、足す言語、
+//! 見た目の確認用: nyaw の入力欄のキーボード（候補欄、広げた候補、地球儀の一覧を開いた状態）と、設定のキーボードの画面、キーボードの一覧、足す言語、
 //! 足すキーボード、変換エンジンの設定、ユーザー辞書の各画面を、ダーク（英語）とライト（日本語）で実 GPU で描画し、`target/tmp/look-keyboards-*.bmp` に書き出す。
 //! 一覧を開くとキーボードの絵が変わることだけを検査する。
 
@@ -159,6 +159,7 @@ pub fn main() {
         .expect("cannot open panel window");
         let mut windows: Vec<(&str, gpui::AnyWindowHandle)> = vec![("keys", keys.into())];
         for (name, page) in [
+            ("hub", Page::Keyboard),
             ("list", Page::Keyboards),
             ("languages", Page::AddKeyboard),
             ("forms", Page::AddKeyboardForm),
@@ -249,14 +250,14 @@ pub fn main() {
         .detach();
     });
     let shots = shots.take();
-    assert_eq!(shots.len(), 18);
+    assert_eq!(shots.len(), 20);
     for (name, frame) in &shots {
         save(frame, &format!("target/tmp/look-keyboards-{name}.bmp"));
     }
     for theme in 0..2 {
         // 1 枚目が、何も開いていないキーボード。後の 3 枚は、候補か一覧を出したもの。
-        let shots = &shots[theme * 9..][..9];
-        for (name, shot) in &shots[6..] {
+        let shots = &shots[theme * 10..][..10];
+        for (name, shot) in &shots[7..] {
             assert!(shots[0].1.rgba != shot.rgba, "{name} changes nothing");
         }
     }

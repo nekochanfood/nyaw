@@ -36,8 +36,31 @@ fn language_code(layout: &Layout, iso639_3: &str) -> String {
         .into()
 }
 
+/// 言語のコードの、表示言語での名前（`locales/<言語>/language-names.toml`）。無ければ英語の名前、それも無ければ
+/// その言語での名前。
+pub fn language_name(code: &str, cx: &App) -> SharedString {
+    let lang = i18n::current(cx);
+    translated(code, lang)
+        .or_else(|| translated(code, i18n::Lang::SOURCE))
+        .or_else(|| english(code).map(SharedString::new_static))
+        .unwrap_or_else(|| language_autonym(code))
+}
+
+/// 言語のコードの、表示言語 `lang` での名前。
+fn translated(code: &str, lang: i18n::Lang) -> Option<SharedString> {
+    i18n::get(lang, &format!("language.{code}")).map(SharedString::new_static)
+}
+
+/// 言語のコードの、ISO 639 の英語の名前。
+fn english(code: &str) -> Option<&'static str> {
+    let iso = code.split('-').next().unwrap_or(code);
+    let language =
+        isolang::Language::from_639_1(iso).or_else(|| isolang::Language::from_639_3(iso));
+    language.map(|l| l.to_name())
+}
+
 /// 言語のコードの、その言語での名前。分からなければ英語の名前、それも無ければコード。
-pub fn language_name(code: &str) -> SharedString {
+pub fn language_autonym(code: &str) -> SharedString {
     match code {
         "zh-Hans" => return "简体中文".into(),
         "zh-Hant" => return "繁體中文".into(),
@@ -52,21 +75,46 @@ pub fn language_name(code: &str) -> SharedString {
 /// 足せるキーボードを、言語ごとにまとめたもの。
 pub struct LanguageEntry {
     pub code: String,
-    pub name: SharedString,
     /// 変換しないキーボード。変換するものは [`language_keyboards`] が足す。
     keyboards: Vec<LanguageKeyboard>,
-    /// 検索に使う文字列（小文字）。言語の名前、英語の名前、コード。
+    /// 検索に使う文字列（[`searchable`]）。どの表示言語での名前、その言語での名前、英語の名前、コード。
     search: String,
 }
 
 impl LanguageEntry {
-    /// 検索の文字列 `query` に合うか（空ならすべて合う）。
+    /// 検索の文字列 `query` に合うか（空ならすべて合う）。表示言語によらず、どの表示言語の名前でも探せる。
     pub fn matches(&self, query: &str) -> bool {
-        self.search.contains(query.trim().to_lowercase().as_str())
+        self.search.contains(searchable(query.trim()).as_str())
     }
 }
 
-/// 足せる言語の一覧（名前の順）。配列のデータベースを読み込み終えるまでは空。
+/// 検索で比べる形。英字は小文字に、ひらがなはカタカナにする（「どいつ」で「ドイツ語」が見つかる）。
+fn searchable(text: &str) -> String {
+    let katakana = |c: char| match c {
+        // ひらがなとカタカナは、同じ順に 0x60 だけ離れて並ぶ。
+        'ぁ'..='ゖ' => char::from_u32(c as u32 + 0x60).unwrap_or(c),
+        _ => c,
+    };
+    text.to_lowercase().chars().map(katakana).collect()
+}
+
+/// 表示言語での名前の順に並べた、足せる言語の一覧。表示言語の名前が無く英語の名前で出すものは、英字で書かない表示言語
+/// では後に置く（かなや漢字の名前の間に英字の名前が混ざらないようにする）。
+pub fn languages_by_name(cx: &App) -> Vec<(&'static LanguageEntry, SharedString)> {
+    let lang = i18n::current(cx);
+    let latin_last = !lang.native_name().is_ascii();
+    let mut named: Vec<_> = languages()
+        .iter()
+        .map(|l| {
+            let untranslated = translated(&l.code, lang).is_none();
+            (l, language_name(&l.code, cx), latin_last && untranslated)
+        })
+        .collect();
+    named.sort_by_cached_key(|(_, name, last)| (*last, name.to_lowercase()));
+    named.into_iter().map(|(l, name, _)| (l, name)).collect()
+}
+
+/// 足せる言語の一覧（コードの順）。配列のデータベースを読み込み終えるまでは空。
 pub fn languages() -> &'static [LanguageEntry] {
     static LANGUAGES: OnceLock<Vec<LanguageEntry>> = OnceLock::new();
     let Some(db) = database() else { return &[] };
@@ -82,25 +130,23 @@ pub fn languages() -> &'static [LanguageEntry] {
                 }
             }
         }
-        let mut languages: Vec<_> = by_code
+        by_code
             .into_iter()
             .map(|(code, keyboards)| {
-                let name = language_name(&code);
-                let iso = code.split('-').next().unwrap_or(&code);
-                let english = isolang::Language::from_639_1(iso)
-                    .or_else(|| isolang::Language::from_639_3(iso))
-                    .map_or("", |l| l.to_name());
-                let search = format!("{name}\n{english}\n{code}").to_lowercase();
+                let english = english(&code).unwrap_or_default();
+                let names = i18n::Lang::ALL
+                    .into_iter()
+                    .filter_map(|l| translated(&code, l));
+                let names: Vec<_> = names.map(|n| n.to_string()).collect();
+                let search = [names.join("\n"), language_autonym(&code).into()];
+                let search = searchable(&format!("{}\n{english}\n{code}", search.join("\n")));
                 LanguageEntry {
                     code,
-                    name,
                     keyboards,
                     search,
                 }
             })
-            .collect();
-        languages.sort_by_cached_key(|l| l.name.to_lowercase());
-        languages
+            .collect()
     })
 }
 
@@ -283,16 +329,22 @@ mod tests {
     use super::*;
 
     fn named(k: &LanguageKeyboard) -> (String, String) {
-        (language_name(&k.language).into(), layout_name(k).into())
+        (language_autonym(&k.language).into(), layout_name(k).into())
     }
 
     #[test]
-    fn every_layout_language_is_offered_under_its_own_name() {
+    fn every_layout_language_is_offered_and_found_by_any_of_its_names() {
         let find = |code: &str| languages().iter().find(|l| l.code == code).unwrap();
         let ja = find("ja");
-        assert_eq!(&*ja.name, "日本語");
         assert!(ja.matches("日本") && ja.matches(" Japan") && ja.matches("JA"));
         assert!(!ja.matches("german") && ja.matches(""));
+        // 表示言語によらず、どの表示言語の名前でも、その言語での名前でも探せる。ひらがなでカタカナの名前も探せる。
+        let de = find("de");
+        assert!(
+            ["ドイツ", "どいつ", "German", "deutsch"]
+                .iter()
+                .all(|q| de.matches(q))
+        );
         let names: Vec<_> = ja
             .keyboards
             .iter()
@@ -301,14 +353,14 @@ mod tests {
             .collect();
         assert!(names.contains(&"Japanese".into()), "{names:?}");
         assert!(names.contains(&"Japanese (Kana)".into()), "{names:?}");
-        assert_eq!(&*find("zh-Hans").name, "简体中文");
-        assert_eq!(&*find("zh-Hant").name, "繁體中文");
+        assert_eq!(&*language_autonym("zh-Hans"), "简体中文");
+        assert!(find("zh-Hant").matches("繁体中国語") && find("zh-Hant").matches("繁體中文"));
         // 1 つの配列を複数の言語で使うなら、どの言語にも出す。
         let shared = database().unwrap().layouts.iter();
         let shared = shared.filter(|l| l.languages.len() > 1).count();
         assert!(shared > 0);
         for l in languages() {
-            assert!(!l.name.is_empty() && !l.keyboards.is_empty(), "{}", l.code);
+            assert!(!l.keyboards.is_empty(), "{}", l.code);
         }
     }
 
@@ -343,6 +395,39 @@ mod tests {
         let first = initial(db, os("us", ""), &engines, "ja");
         let used: Vec<_> = first.iter().map(|k| k.engine.as_deref()).collect();
         assert_eq!(used, [None, Some("mozc")]);
+    }
+
+    /// 一覧は、表示言語での名前の順に並ぶ。日本語では、日本語の名前が無く英語の名前で出すものを、かなや漢字の後に置く。
+    #[gpui::test]
+    fn languages_are_sorted_by_the_name_in_the_display_language(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            let names = |cx: &App| -> Vec<String> {
+                languages_by_name(cx)
+                    .into_iter()
+                    .map(|(_, n)| n.into())
+                    .collect()
+            };
+            let at = |names: &[String], name: &str| names.iter().position(|n| n == name).unwrap();
+            let en = names(cx);
+            assert!(at(&en, "German") < at(&en, "Japanese"));
+            assert!(en.is_sorted_by_key(|n| n.to_lowercase()));
+            i18n::set_current(cx, i18n::Lang::JA);
+            assert_eq!(&*language_name("de", cx), "ドイツ語");
+            let ja = names(cx);
+            assert!(at(&ja, "アイスランド語") < at(&ja, "ドイツ語"));
+            // 日本語の名前が無いものは ISO 639 の英語の名前（英字で始まる）で出し、日本語の名前のあるもの（かなか漢字で
+            // 始まる）の後に置く。
+            let latin = |n: &String| n.starts_with(|c: char| c.is_ascii());
+            let first = ja.iter().position(latin).unwrap();
+            assert!(at(&ja, "日本語") < first);
+            assert!(
+                ja[..first]
+                    .iter()
+                    .all(|n| n.starts_with(|c: char| c >= '\u{3040}'))
+            );
+            assert!(ja[first..].iter().all(latin), "{:?}", &ja[first..]);
+            assert_eq!(ja.len(), en.len());
+        });
     }
 
     /// 変換エンジンは、その言語の標準の配列と US 配列の両方で使える。分かるまでは、変換しないキーボードだけを出す。

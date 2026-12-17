@@ -107,9 +107,11 @@ pub enum Page {
     Watch,
     /// 入力 → ポインタ（カーソルとビーム）。
     Pointer,
-    /// 入力 → キーボード。
+    /// 入力 → キーボード（外観と言語の画面への入り口）。
     Keyboard,
-    /// 入力 → キーボードの一覧。
+    /// キーボード → 外観（種類、大きさ、打鍵音など）。
+    KeyboardLooks,
+    /// キーボード → 言語（nyaw の入力欄で使うキーボードの一覧）。
     Keyboards,
     /// キーボードの一覧 → 足すキーボードの言語。
     AddKeyboard,
@@ -149,6 +151,11 @@ impl Page {
                 "settings-keyboard",
                 &design::icons::KEYBOARD,
                 "settings.category.keyboard",
+            ),
+            Self::KeyboardLooks => (
+                "settings-keyboard-looks",
+                &design::icons::PALETTE,
+                "settings.category.keyboard_looks",
             ),
             Self::Keyboards => (
                 "settings-keyboards",
@@ -414,7 +421,10 @@ impl Settings {
         match page {
             Page::Watch => appearance::watch(self, window, cx),
             Page::Pointer => pointer::page(self, theme, window, cx),
-            Page::Keyboard => keyboard::page(self, theme, window, cx),
+            Page::Keyboard => {
+                vec![self.page_rows(theme, [Page::KeyboardLooks, Page::Keyboards], cx)]
+            }
+            Page::KeyboardLooks => keyboard::page(self, theme, window, cx),
             Page::Keyboards => keyboards::page(self, theme, window, cx),
             Page::AddKeyboard => keyboards::languages_page(self, theme, cx),
             Page::AddKeyboardForm => keyboards::forms_page(self, theme, cx),
@@ -661,7 +671,7 @@ impl Settings {
                     cx.notify();
                 }));
                 let title = match p {
-                    Page::AddKeyboardForm => self.adding.title(),
+                    Page::AddKeyboardForm => self.adding.title(cx),
                     Page::Engine => self.engine.name.clone(),
                     p => i18n::t(cx, p.row().2),
                 };

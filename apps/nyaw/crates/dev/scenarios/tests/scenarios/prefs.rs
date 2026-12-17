@@ -457,9 +457,14 @@ const VOLUME_SLIDER: (&str, &str) = (
 #[gpui::test]
 fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, cx| with_keyboard("us", cx));
-    // The keyboard is a page of the input category.
-    kit.click("settings-input").click("settings-keyboard");
-    assert_eq!(at(&mut kit), (Category::Input, vec![Page::Keyboard]));
+    // The keyboard's looks are a page under the keyboard page of the input category.
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .click("settings-keyboard-looks");
+    assert_eq!(
+        at(&mut kit),
+        (Category::Input, vec![Page::Keyboard, Page::KeyboardLooks])
+    );
     let [preview, kind, size, spacing, sound, volume] = [
         "keyboard-preview",
         "setting-keyboard",
@@ -534,7 +539,10 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
     assert_eq!(key_sounds(&mut kit, "key-AC01"), 1);
     kit.step();
     assert_eq!(kit.kernel.subsystems.backend.overlays.len(), overlays);
-    assert_eq!(at(&mut kit), (Category::Input, vec![Page::Keyboard]));
+    assert_eq!(
+        at(&mut kit),
+        (Category::Input, vec![Page::Keyboard, Page::KeyboardLooks])
+    );
 
     // Key sound off: the same key is silent, and the volume row goes away without moving the rows above.
     kit.click("setting-key-sound");
@@ -598,7 +606,9 @@ fn keyboard_preview_keys_sound_on_a_touch_tap(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, cx| with_keyboard("jp", cx));
     kit.kernel.set(Setting::PointerMode(PointerMode::Touch));
     kit.step();
-    kit.click("settings-input").click("settings-keyboard");
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .click("settings-keyboard-looks");
     assert_eq!(key_sounds(&mut kit, "key-AC01"), 1);
     assert_eq!(
         key_sounds(&mut kit, "key-HENK"),

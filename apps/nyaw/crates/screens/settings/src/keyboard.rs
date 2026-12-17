@@ -1,4 +1,4 @@
-//! キーボード（入力カテゴリの `settings-keyboard` から開く詳細画面）: 上部にプレビュー（入力操作可能・打鍵音あり、テキスト出力なし）、
+//! キーボードの外観（入力 → キーボード（`settings-keyboard`）から開く `settings-keyboard-looks`）: 上部にプレビュー（入力操作可能・打鍵音あり、テキスト出力なし）、
 //! 下部に種類・サイズ・キー間隔・Enter の右側の幅（Enter が 6 角形の配列のときのみ表示）・打鍵音・音量（打鍵音有効時のみ表示）。
 
 use design::Theme;
@@ -197,7 +197,7 @@ mod tests {
             let keys = ui::prefs::keyboard_preview_of(0, keyboard, cx);
             let settings = Settings {
                 category: Category::Input,
-                pages: vec![Page::Keyboard],
+                pages: vec![Page::Keyboard, Page::KeyboardLooks],
                 ..Settings::new(0)
             };
             assert!(settings.keyboard_preview.set(keys).is_ok());
@@ -276,7 +276,7 @@ mod tests {
                 let keys = ui::prefs::keyboard_preview_of(0, keyboard, cx);
                 let settings = Settings {
                     category: Category::Input,
-                    pages: vec![Page::Keyboard],
+                    pages: vec![Page::Keyboard, Page::KeyboardLooks],
                     ..Settings::new(0)
                 };
                 assert!(settings.keyboard_preview.set(keys).is_ok());

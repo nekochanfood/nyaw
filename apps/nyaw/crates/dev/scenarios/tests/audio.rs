@@ -159,7 +159,9 @@ fn preview_key_sound_is_as_loud_as_the_volume_setting(cx: &mut TestAppContext) {
         preferences::set(Preference::HoverSound(false), cx);
     });
     kit.step();
-    kit.click("settings-input").click("settings-keyboard");
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .click("settings-keyboard-looks");
     let heard = |kit: &mut VrKit<'_, Settings>, change: Option<Preference>| {
         if let Some(change) = change {
             kit.app(|cx| preferences::set(change, cx));

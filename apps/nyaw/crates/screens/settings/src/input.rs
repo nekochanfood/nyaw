@@ -1,5 +1,5 @@
 //! 入力（`settings-input`）: 利き手（主操作手）の選択、ダッシュボード表示中のゲーム入力ブロック。
-//! ポインタ、キーボード、キーボードの一覧は詳細画面（`pointer.rs` / `keyboard.rs` / `keyboards.rs`）に分離。
+//! ポインタとキーボードは詳細画面に分離。キーボードは、外観（`keyboard.rs`）と言語（`keyboards.rs`）の画面への入り口にする。
 
 use design::Theme;
 use design::components;
@@ -47,6 +47,6 @@ pub(crate) fn page(
     .on_click(change(Setting::BlockInput(!now.block_input)));
     vec![
         components::list(theme, [hand, block]),
-        s.page_rows(theme, [Page::Pointer, Page::Keyboard, Page::Keyboards], cx),
+        s.page_rows(theme, [Page::Pointer, Page::Keyboard], cx),
     ]
 }

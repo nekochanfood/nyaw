@@ -86,6 +86,14 @@ fn main() {
             (name, version, s("license"), url)
         })
         .collect();
+    // 依存のクレートではないが、アプリに含めるデータ（言語の名前。`locales/language-names.mjs` が作る）。
+    let mut rows = rows;
+    rows.insert((
+        "Unicode CLDR".into(),
+        "49.0.0".into(),
+        "Unicode-3.0".into(),
+        "https://cldr.unicode.org/".into(),
+    ));
 
     let mut code = String::from("pub const LICENSES: &[(&str, &str, &str, &str)] = &[\n");
     for row in rows {

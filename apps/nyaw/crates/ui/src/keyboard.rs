@@ -18,8 +18,8 @@ mod sound;
 mod swap;
 mod view;
 pub use catalog::{
-    LanguageEntry, edit_keyboards, form_name, keyboards, language_keyboards, language_name,
-    languages, used_engines,
+    LanguageEntry, edit_keyboards, form_name, keyboards, language_autonym, language_keyboards,
+    language_name, languages, languages_by_name, used_engines,
 };
 pub use ime::{
     FieldText, can_convert, edit_engine, engine_settings, field_text, forget_failed,
