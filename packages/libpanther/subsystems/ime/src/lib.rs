@@ -305,8 +305,8 @@ impl Ime {
 }
 
 #[cfg(target_os = "linux")]
-fn backend(dir: PathBuf, _: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(linux::Fcitx::start(&dir)?))
+fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
+    Ok(Box::new(linux::Fcitx::start(&dir, stop.clone())?))
 }
 
 #[cfg(windows)]
