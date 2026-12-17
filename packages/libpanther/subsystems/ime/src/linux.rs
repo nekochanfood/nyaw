@@ -804,11 +804,14 @@ impl Fcitx {
         }
     }
 
-    /// `page` 番目のページを fcitx5 に表示させる。
-    fn turn(&mut self, page: usize) -> Result<()> {
+    /// `page` 番目のページを fcitx5 に表示させる。その間に確定した文字列を返す。
+    fn turn(&mut self, page: usize) -> Result<String> {
+        let mut commit = String::new();
         while self.page != page {
             let forward = self.page < page;
-            self.call(if forward { "NextPage" } else { "PrevPage" }, &())?;
+            commit += &self
+                .call(if forward { "NextPage" } else { "PrevPage" }, &())?
+                .0;
             if !self.panel_changed {
                 return Err("the candidate page did not change".into());
             }
@@ -818,7 +821,18 @@ impl Fcitx {
                 self.page - 1
             };
         }
-        Ok(())
+        Ok(commit)
+    }
+
+    /// 設定などを調べる呼び出しの間に届いて、まだ返していない変化を、候補の一覧に反映する。確定した文字列と、変化があったかを
+    /// 返す。
+    fn take_late(&mut self) -> (String, bool) {
+        let changed = self.late_changed || self.late_panel || !self.late.is_empty();
+        if std::mem::take(&mut self.late_panel) {
+            self.follow_page(Key::default());
+        }
+        self.late_changed = false;
+        (std::mem::take(&mut self.late), changed)
     }
 
     fn state(&self) -> State {
@@ -950,6 +964,15 @@ impl Backend for Fcitx {
     }
 
     fn select(&mut self, index: usize) -> Result<Outcome> {
+        // 呼び出し側が確かめた一覧は、遅れて届いた変化より前のもの。選ばずに今の状態を返し、一覧を描き直させる。
+        let (late, changed) = self.take_late();
+        if changed {
+            return Ok(Outcome {
+                commit: late,
+                used: true,
+                state: self.state(),
+            });
+        }
         let (mut page, mut at) = (0, index);
         while let Some(candidates) = self.pages.get(page)
             && at >= candidates.len()
@@ -960,15 +983,15 @@ impl Backend for Fcitx {
         let mut commit = String::new();
         // 画面が古い一覧を見せている間に選ばれた、今は無い候補は選ばない。
         if page < self.pages.len() {
-            self.turn(page)?;
-            commit = self.call("SelectCandidate", &(at as i32,))?.0;
+            commit = self.turn(page)?;
+            commit += &self.call("SelectCandidate", &(at as i32,))?.0;
             // mozc は、候補を選んでも変換中のままにする。文節が 1 つなら、ほかに選ぶものは無いので確定する。
             if self.engine == "mozc" && commit.is_empty() && self.state().preedit.len() == 1 {
                 let enter = Key {
                     keysym: keysym::RETURN,
                     ..Key::default()
                 };
-                commit = self.press(enter)?.0;
+                commit += &self.press(enter)?.0;
             }
             self.restart_pages();
         }
@@ -980,10 +1003,12 @@ impl Backend for Fcitx {
     }
 
     fn more(&mut self) -> Result<Outcome> {
+        // 遅れて届いた変化は、読み足す前に一覧へ反映する。途中の呼び出しで確定した文字列も、捨てずに返す。
+        let (mut commit, _) = self.take_late();
         if self.more {
             let (page, selected) = (self.page, self.panel.5);
-            self.turn(self.pages.len() - 1)?;
-            self.call("NextPage", &())?;
+            commit += &self.turn(self.pages.len() - 1)?;
+            commit += &self.call("NextPage", &())?.0;
             if self.panel_changed {
                 self.pages.push(candidates(&self.panel));
                 self.page += 1;
@@ -991,24 +1016,26 @@ impl Backend for Fcitx {
             self.more = self.panel_changed && self.panel.8;
             // ページを送ると、選んでいる候補をそのページの先頭に変えるエンジンがある（mozc、拼音）。読む前に選んでいた
             // 候補へ、エンジンの選択も戻す。mozc は自分のキー（↓）で、ほかは fcitx5 の候補を移すキー（Tab）で動かす。
-            self.turn(page)?;
+            commit += &self.turn(page)?;
             let next = match self.engine.as_str() {
                 "mozc" => keysym::DOWN,
                 _ => keysym::TAB,
             };
             while self.panel.5 < selected {
                 let before = self.panel.5;
-                self.press(Key {
-                    keysym: next,
-                    ..Key::default()
-                })?;
+                commit += &self
+                    .press(Key {
+                        keysym: next,
+                        ..Key::default()
+                    })?
+                    .0;
                 if self.panel.5 <= before {
                     break;
                 }
             }
         }
         Ok(Outcome {
-            commit: String::new(),
+            commit,
             used: true,
             state: self.state(),
         })
