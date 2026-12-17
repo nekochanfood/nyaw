@@ -106,12 +106,15 @@ impl Engines {
 
 impl Drop for Engines {
     fn drop(&mut self) {
-        // 終了を待つのは 1 つずつなので、先に両方へ終了を頼む。
-        if let Some(mozc) = &mut self.mozc {
-            mozc.program.stdin = None;
-        }
-        if let Some(panther) = &mut self.panther {
-            panther.program.stdin = None;
+        // 終了を待つのは 1 つずつなので、先に両方へ終了を頼み、同じ期限で待つ（両方で Ime の待つ 3 秒に収める）。
+        let deadline = Instant::now() + STOP_TIMEOUT;
+        let programs = [
+            self.mozc.as_mut().map(|m| &mut m.program),
+            self.panther.as_mut().map(|p| &mut p.program),
+        ];
+        for program in programs.into_iter().flatten() {
+            program.stdin = None;
+            program.deadline = Some(deadline);
         }
     }
 }
@@ -189,6 +192,8 @@ struct Program {
     timeout: Duration,
     /// [`crate::Ime`] をドロップした。応答を待つのをやめ、すぐに終了へ移る（辞書を書き出す時間を残す）。
     stop: Arc<AtomicBool>,
+    /// 強制的に終了させる時刻。終了を頼んだ時に決める（無ければ、ドロップしてから [`STOP_TIMEOUT`] 後）。
+    deadline: Option<Instant>,
 }
 
 impl Program {
@@ -213,6 +218,7 @@ impl Program {
             outputs,
             timeout: START_TIMEOUT,
             stop,
+            deadline: None,
         };
         let mut stdout = stdout.ok_or("the engine has no output")?;
         // パイプの読み取りには時間の上限を付けられないので、別のスレッドで読む。エンジンが終了すると、このスレッドも終わる。
@@ -275,7 +281,9 @@ impl Program {
 impl Drop for Program {
     fn drop(&mut self) {
         self.stdin = None;
-        let deadline = Instant::now() + STOP_TIMEOUT;
+        let deadline = *self
+            .deadline
+            .get_or_insert_with(|| Instant::now() + STOP_TIMEOUT);
         while matches!(self.child.try_wait(), Ok(None)) {
             if Instant::now() > deadline {
                 let _ = self.child.kill();

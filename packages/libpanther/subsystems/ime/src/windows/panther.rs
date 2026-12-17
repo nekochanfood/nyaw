@@ -43,7 +43,11 @@ impl Backend for Panther {
     }
 
     fn begin(&mut self, engine: &str) -> Result<()> {
-        self.call(&format!("begin {engine}")).map(drop)
+        // 始められなかった（rime.dll を読み込めない、入力方式が無いなど）ときは、打鍵をそのまま入れずに知らせる
+        match self.call(&format!("begin {engine}"))?.used {
+            true => Ok(()),
+            false => Err(format!("cannot begin {engine}").into()),
+        }
     }
 
     fn key(&mut self, key: Key) -> Result<Outcome> {

@@ -187,7 +187,10 @@ fn the_learned_words_are_kept_and_a_dead_engine_is_reported() {
     let mut p = panther(&dir, engine);
     let learned = write(&mut p, "shi").state.candidates;
     assert!(
-        learned.iter().position(|c| *c == word) < Some(6),
+        learned
+            .iter()
+            .position(|c| *c == word)
+            .is_some_and(|i| i < 6),
         "{word} {learned:?}"
     );
 

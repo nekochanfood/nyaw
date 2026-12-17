@@ -2,7 +2,8 @@
 //
 // 1 往復は「依頼を 1 つ受け取り、結果を返す」で、どちらも先頭に 4 バイトの長さ（リトルエンディアン）を付けた UTF-8 の文字列。
 // 依頼（語は空白で区切る）:
-//   begin <エンジン>       変換中の文字列を捨て、エンジン（`rime:<入力方式>` か `hangul`）に切り替える
+//   begin <エンジン>       変換中の文字列を捨て、エンジン（`rime:<入力方式>` か `hangul`）に切り替える。
+//                          切り替えられたら結果は used 1（rime.dll を読み込めない、入力方式が無いなどで始められなければ空）
 //   key <keysym> <修飾>    打鍵。修飾は Shift 1、Ctrl 2、Alt 4、Super 8 の和
 //   select <位置>          候補を選ぶ
 //   more                   続きの候補を読み足す
@@ -352,7 +353,7 @@ class Engines {
     if (command == "begin") {
       std::string id;
       words >> id;
-      Begin(id);
+      outcome->used = Begin(id);
       return true;
     }
     int value = 0;
@@ -384,7 +385,8 @@ class Engines {
   }
 
  private:
-  void Begin(const std::string& id) {
+  // 始められたら true。
+  bool Begin(const std::string& id) {
     End();
     const size_t colon = id.find(':');
     const std::string kind = id.substr(0, colon);
@@ -405,6 +407,7 @@ class Engines {
     if (engine != nullptr && *engine != nullptr && (*engine)->Begin(name)) {
       current_ = engine->get();
     }
+    return current_ != nullptr;
   }
 
   void End() {
