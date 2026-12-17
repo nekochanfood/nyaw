@@ -2065,7 +2065,7 @@ mod tests {
             let keys = keyboard.keycaps(KeyboardType::Full, 1.);
             let key = keys.iter().find(|k| k.name == name).unwrap();
             let mut measure = |text: &str, size: f32, _| text.chars().count() as f32 * size * 0.6;
-            legend::decorate(keyboard, key, 60., 60., 1., &mut measure)
+            legend::decorate(keyboard, key, None, 60., 60., 1., &mut measure)
                 .into_iter()
                 .filter_map(|p| p.glyph().cloned())
                 .map(|g| (g.text, g.role, g.caret))
@@ -2349,6 +2349,7 @@ mod tests {
                                 let marks = legend::decorate(
                                     &keyboard,
                                     &key,
+                                    None,
                                     width,
                                     height,
                                     1.,
@@ -2475,31 +2476,39 @@ mod tests {
                             .map(|(key, cap)| {
                                 let (width, height) =
                                     (f32::from(cap.size.width), f32::from(cap.size.height));
-                                legend::decorate(keyboard, key, width, height, 1., &mut measure)
-                                    .into_iter()
-                                    .map(|m| {
-                                        let selector = match &m.mark {
-                                            Mark::Icon { .. } => format!(
-                                                "legend-{}-{}",
-                                                key.name,
-                                                keyboard.label(key.code)
-                                            ),
-                                            Mark::Text { glyph, .. } => format!(
-                                                "{}-{}-{}",
-                                                glyph.role.selector(),
-                                                key.name,
-                                                glyph.text
-                                            ),
-                                            Mark::Dot { lit: true } => {
-                                                format!("latch-{}", key.name)
-                                            }
-                                            Mark::Dot { lit: false } => {
-                                                format!("latch-off-{}", key.name)
-                                            }
-                                        };
-                                        (selector, m)
-                                    })
-                                    .collect::<Vec<_>>()
+                                legend::decorate(
+                                    keyboard,
+                                    key,
+                                    None,
+                                    width,
+                                    height,
+                                    1.,
+                                    &mut measure,
+                                )
+                                .into_iter()
+                                .map(|m| {
+                                    let selector = match &m.mark {
+                                        Mark::Icon { .. } => format!(
+                                            "legend-{}-{}",
+                                            key.name,
+                                            keyboard.label(key.code)
+                                        ),
+                                        Mark::Text { glyph, .. } => format!(
+                                            "{}-{}-{}",
+                                            glyph.role.selector(),
+                                            key.name,
+                                            glyph.text
+                                        ),
+                                        Mark::Dot { lit: true } => {
+                                            format!("latch-{}", key.name)
+                                        }
+                                        Mark::Dot { lit: false } => {
+                                            format!("latch-off-{}", key.name)
+                                        }
+                                    };
+                                    (selector, m)
+                                })
+                                .collect::<Vec<_>>()
                             })
                             .collect::<Vec<_>>()
                     });

@@ -680,6 +680,18 @@ fn discard(backend: &mut Option<Box<dyn Backend>>, kept: &mut Option<File>) -> b
     true
 }
 
+/// 今のモードを、前に知らせたものと比べ、変わっていれば [`Event::Mode`] で知らせる。
+fn report_mode(
+    backend: &Option<Box<dyn Backend>>,
+    mode: &mut Option<Mode>,
+    events: &Sender<Event>,
+) {
+    let now = backend.as_ref().and_then(|b| b.mode());
+    if std::mem::replace(mode, now) != now {
+        let _ = events.send(Event::Mode(now));
+    }
+}
+
 /// ワーカーの本体。[`Ime`] がドロップされるまで、依頼を順に処理する。
 fn run(
     mut start: impl FnMut() -> Result<Box<dyn Backend>>,
@@ -767,6 +779,8 @@ fn run(
                 }
             }
         }
+        // このあいだにエンジンを止めて起動し直した（入力を始めていなくても、モードを知らせ直す）。
+        let mut restarted = false;
         let outcome = match (&mut backend, command) {
             (Some(b), None) => match b.poll().transpose() {
                 None => continue,
@@ -826,6 +840,10 @@ fn run(
                     failed |= discard(backend, &mut kept);
                 }
                 shown = State::default();
+                // エンジンが止まったなら、終えたことを知らせる前に、モードが無くなったことを知らせる。
+                if backend.is_none() {
+                    report_mode(backend, &mut mode, &events);
+                }
                 let _ = events.send(Event::Update(Update {
                     session: ended,
                     serial: Some(serial),
@@ -889,6 +907,7 @@ fn run(
                     // 起動するエンジンが、自分でロックを取り直す。
                     drop(kept.take());
                     *backend = start();
+                    restarted = true;
                 }
                 // 変更の成否と、その後にエンジンを起動し直せたか（`unavailable`）は分けて返す。保存や消去は、
                 // 起動し直せなくても済んでいる。
@@ -951,12 +970,12 @@ fn run(
             ..outcome
         };
         shown = outcome.state.clone();
+        // 結果より先に知らせ、結果を受け取った時点で、その打鍵の後のモードが分かるようにする。入力を始めていない
+        // ときも、エンジンが止まるか起動し直したなら知らせる（学習の消去や設定の変更、一覧での異常）。
+        if session.is_some() || backend.is_none() || restarted {
+            report_mode(&backend, &mut mode, &events);
+        }
         if let Some(session) = session {
-            // 結果より先に知らせ、結果を受け取った時点で、その打鍵の後のモードが分かるようにする。
-            let now = backend.as_ref().and_then(|b| b.mode());
-            if std::mem::replace(&mut mode, now) != now {
-                let _ = events.send(Event::Mode(now));
-            }
             let _ = events.send(Event::Update(Update {
                 session,
                 commit: outcome.commit,
