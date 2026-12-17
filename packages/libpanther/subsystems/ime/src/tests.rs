@@ -856,6 +856,31 @@ fn forgetting_waits_for_the_engine_that_is_saving() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 1 つのエンジンの学習だけを消すときも、学習を含むフォルダーにあるエンジンのロック（Windows の同梱のエンジンの
+/// プロファイル）を確かめる。学習の置き場そのものにはロックが無い。
+#[cfg(windows)]
+#[test]
+fn forgetting_one_engine_waits_for_the_engine_that_is_saving() {
+    let dir = fresh_dir("saving-one");
+    let engine = "rime:pinyin_simp";
+    let learned = platform::learned(&dir, Some(engine)).unwrap();
+    let saved = &learned[0];
+    std::fs::create_dir_all(saved).unwrap();
+    std::fs::write(saved.join("data"), "words").unwrap();
+    let profile = saved
+        .ancestors()
+        .find(|at| at.parent() == Some(dir.as_path()))
+        .unwrap();
+    let saving = lock_file(&profile.join(ENGINE_LOCK)).unwrap();
+    assert!(change_alone(&dir, Some(engine), &Edit::Forget, None).is_err());
+    assert!(saved.join("data").exists());
+    drop(saving);
+    change_alone(&dir, Some(engine), &Edit::Forget, None).unwrap();
+    assert!(!saved.exists());
+    assert!(profile.join(ENGINE_LOCK).exists());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 入力を終えるときにエンジンが止まっても、そのロックは外さずに持ち、続けて消すときに引き継ぐ。外すと、その間に
 /// ほかのプロセスが同じ学習を使って書き出し、その内容まで消すことがある。
 #[test]

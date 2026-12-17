@@ -278,16 +278,24 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
             let learned = platform::learned(dir, engine)?;
             // エンジンが自分でもロックを取る保存先（Windows の同梱のエンジン）は、アプリが落ちた後もエンジンが学習を書き出して
             // いることがある。書き出し終えるまで、どれも消さない。ロックのファイルは残す（開いたまま消すと、フォルダーを
-            // 消せない）。
-            let mut saving = Vec::new();
+            // 消せない）。1 つのエンジンの学習だけを消すときは、学習がその保存先の中にあるので、学習を含むフォルダーも調べる。
+            let mut saving: Vec<(PathBuf, File)> = Vec::new();
             for path in &learned {
-                let engine_lock = path.join(ENGINE_LOCK);
-                if path.is_dir() && engine_lock.try_exists()? {
-                    saving.push((path, lock_file(&engine_lock)?));
+                for at in path
+                    .ancestors()
+                    .take_while(|at| at.starts_with(dir) && *at != dir)
+                {
+                    let engine_lock = at.join(ENGINE_LOCK);
+                    if !saving.iter().any(|(held, _)| held == at)
+                        && at.is_dir()
+                        && engine_lock.try_exists()?
+                    {
+                        saving.push((at.to_path_buf(), lock_file(&engine_lock)?));
+                    }
                 }
             }
             for learned in &learned {
-                if saving.iter().any(|(path, _)| *path == learned) {
+                if saving.iter().any(|(path, _)| path == learned) {
                     for inner in std::fs::read_dir(learned)? {
                         let inner = inner?.path();
                         if inner.file_name() != Some(ENGINE_LOCK.as_ref()) {
