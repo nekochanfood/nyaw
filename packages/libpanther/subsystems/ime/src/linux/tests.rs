@@ -39,7 +39,7 @@ fn words_keep_their_text_in_the_fcitx_dictionary() {
 
 #[test]
 fn only_engine_names_choose_what_forgetting_removes() {
-    let dir = Path::new("/nyaw");
+    let dir = Path::new("/app");
     let data = dir.join(DATA);
     // 保存先の外や、ほかのエンジンの置き場を指す名前は断る（何も消さない）。
     for engine in ["", "..", "../..", "a/b", "/etc", "table", "pinyin/../.."] {
