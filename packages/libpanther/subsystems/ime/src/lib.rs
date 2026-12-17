@@ -157,6 +157,10 @@ impl std::error::Error for Interrupted {}
 /// エンジンとのやり取り。どの呼び出しもワーカースレッドから行い、結果が出るまで戻らない。`Err` はエンジンを続けて使えない
 /// 異常（落ちた、応答しない）を表し、呼び出し側は実装を破棄して、次に必要になったときに起動し直す。
 trait Backend {
+    /// エンジンがまだ動いている。終了していれば、ワーカーは次の `Begin` で起動し直す。
+    fn alive(&mut self) -> bool {
+        true
+    }
     fn engines(&mut self) -> Result<Vec<Engine>>;
     /// `engine` に切り替え、変換中の文字列を捨てる。
     fn begin(&mut self, engine: &str) -> Result<()>;
@@ -340,6 +344,12 @@ fn run(
             Command::List => !failed,
             _ => false,
         };
+        // 入力の開始の前に終了していたエンジンは、その開始で起動し直す（使ってから落ちたと分かるのを待たない）。
+        if matches!(command, Command::Begin { .. }) && backend.as_mut().is_some_and(|b| !b.alive())
+        {
+            logger::info!("the input method engine has exited");
+            backend = None;
+        }
         if backend.is_none() && starts {
             failed = false;
             backend = start()
