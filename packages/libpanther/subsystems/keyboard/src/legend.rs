@@ -557,10 +557,25 @@ impl Keyboard {
             return legend;
         }
         if !self.letters.is_empty() {
-            // 変換エンジンは Caps Lock を見ないので、Shift だけで字母を決める。
+            // 変換エンジンは Caps Lock を見ないので、Caps Lock を除いた今の水準（AltGr を含む）で、Shift の有無だけを
+            // 変えて字母を決める。エンジンが受け取るのは打った字なので、刻印の形ではなく入力する字で引き、字を入力
+            // しないデッドキー（`dead_circumflex` の刻印の `^` 等）は引かない。
+            let base = mods.0 & !(ModifierMask::LOCK.0 | ModifierMask::SHIFT.0);
             let letter = |shift: bool| {
-                let level = ModifierMask(if shift { ModifierMask::SHIFT.0 } else { 0 });
-                let typed = glyphs(&self.lookup, group, level, key)?;
+                let level = ModifierMask(base | if shift { ModifierMask::SHIFT.0 } else { 0 });
+                let typed = self
+                    .lookup
+                    .lookup(group, level, key)
+                    .into_iter()
+                    .map(|s| s.keysym())
+                    .map(|k| {
+                        k.name()
+                            .is_none_or(|n| !n.starts_with("dead_"))
+                            .then(|| k.char())
+                            .flatten()
+                    })
+                    .collect::<Option<String>>()
+                    .filter(|t| !t.is_empty())?;
                 let mut letters = self.letters.split(' ').filter_map(|l| {
                     let rest = l.strip_prefix(typed.as_str())?;
                     rest.strip_prefix('=').filter(|letter| !letter.is_empty())
@@ -835,6 +850,19 @@ mod tests {
         let shifted = legend(&us, "AD01");
         assert_eq!(shifted.script.as_deref(), Some("ㅃ"));
         assert_eq!(shifted.script_shift.as_deref(), Some("ㅂ"));
+        // AltGr の水準では、AltGr で打つ字の字母を引く（`us(intl)` の `AD01` は AltGr で `ä`）。
+        let mut intl = keyboard("us", "intl");
+        intl.set_letters("q=ㅂ ä=ㅁ ^=ㅎ 6=ㅇ");
+        assert_eq!(legend(&intl, "AD01").script.as_deref(), Some("ㅂ"));
+        intl.click(intl.code("RALT").unwrap());
+        assert_eq!(legend(&intl, "AD01").script.as_deref(), Some("ㅁ"));
+        intl.click(intl.code("RALT").unwrap());
+        // デッドキー（`AE06` の Shift の `dead_circumflex`）は字を入力しないので、刻印の `^` では引かない。
+        let six = legend(&intl, "AE06");
+        assert_eq!(
+            (six.script.as_deref(), six.script_shift),
+            (Some("ㅇ"), None)
+        );
     }
 
     #[test]

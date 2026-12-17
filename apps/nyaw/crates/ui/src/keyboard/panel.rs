@@ -297,6 +297,11 @@ impl KeyboardPanel {
             !state.candidates.is_empty() || (bar.open.target() > 0. && !state.preedit.is_empty());
         let open = wanted && self.above > 0.;
         bar.expanded &= !state.candidates.is_empty();
+        // 候補が無くなった（確定した）ら、続きを頼んだことを忘れる。描かないうちに確定して、同じ読みの同じ候補がまた
+        // 届いても（`seen` と同じなので入れ替わりとは見ない）、続きを読み足せるようにする。
+        if state.candidates.is_empty() {
+            bar.asked = 0;
+        }
         if open || !state.candidates.is_empty() {
             bar.shown = state;
         }
@@ -310,7 +315,8 @@ impl KeyboardPanel {
         if opening || growing {
             design::drive::keep_drawing(window, cx);
         }
-        let passed = if open { 0. } else { self.above };
+        // 描いていない上の部分（開く途中と閉じる途中も、今の高さから求める）は、レーザーを後ろへ通す。
+        let passed = self.above * (1. - opened);
         if self.candidates.passed != passed {
             self.candidates.passed = passed;
             crate::command(self.panel, PanelCommand::OpenTop(passed), cx);

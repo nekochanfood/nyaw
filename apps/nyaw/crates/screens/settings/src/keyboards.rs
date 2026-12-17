@@ -26,6 +26,8 @@ pub struct Adding {
     query: String,
     /// デスクトップの入力メソッド（Linux の fcitx5）に登録されている項目。推奨言語に並べる。
     pub registered: Vec<kernel::subsystems::ime::Registered>,
+    /// 画面を開いた回数。読み終えた `registered` を、読み始めたときの画面にだけ入れる。
+    load: u64,
     focus: std::cell::OnceCell<gpui::FocusHandle>,
     scroll: UniformListScrollHandle,
 }
@@ -70,7 +72,12 @@ pub(crate) fn page(
         this.keyboard_menu = None;
         cx.notify();
     });
-    let rows = components::reorder_list(theme, window, cx, "keyboard-list", rows, moved);
+    // 掴んでいる間に、行のメニューなどで並びが替わったら、掴みを取り消す。
+    let order = {
+        use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
+        BuildHasherDefault::<DefaultHasher>::default().hash_one(keyboards.list())
+    };
+    let rows = components::reorder_list(theme, window, cx, "keyboard-list", rows, order, moved);
     let add = components::list_item(
         theme,
         "keyboard-add",
@@ -78,11 +85,26 @@ pub(crate) fn page(
         i18n::t(cx, "settings.keyboards.add"),
     )
     .on_click(cx.listener(|this, _, _, cx| {
+        let load = this.adding.load.wrapping_add(1);
         this.adding = Adding {
-            registered: kernel::subsystems::ime::registered(),
+            load,
             ..Adding::default()
         };
         this.push(Page::AddKeyboard);
+        // 登録の一覧は設定のファイルを読むので、画面を先に開き、読み終えてから推奨言語に加える。
+        let read = cx
+            .background_executor()
+            .spawn(async { kernel::subsystems::ime::registered() });
+        cx.spawn(async move |this, cx| {
+            let registered = read.await;
+            let _ = this.update(cx, |this, cx| {
+                if this.adding.load == load {
+                    this.adding.registered = registered;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
         cx.notify();
     }));
     let forget = can_convert(cx).then(|| {
@@ -287,10 +309,11 @@ pub(crate) fn languages_page(s: &Settings, theme: &Theme, cx: &mut Context<Setti
         );
     }
     let title = label(theme, i18n::t(cx, "settings.keyboards.all_languages"));
+    // 推奨言語が多くてパネルの高さを使い切っても、すべての言語の一覧に見出しと数行を残す（外側のスクロールで届く）。
     page.push(
         div()
             .flex_1()
-            .min_h_0()
+            .min_h(px(components::BUTTON_HEIGHT * 4.))
             .flex()
             .flex_col()
             .gap(px(spacing::SM))

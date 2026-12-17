@@ -4,6 +4,8 @@
 //! - 掴んだら、ポインタが一覧やパネルの外へ出ても離すまで追従する。VR では掴んだ手の入力だけで追従し、その手がパネルを
 //!   指せなくなったら、動かした所までで離したことにする。
 //! - 並びを変えるのは離したときの 1 回だけ（[`reorder_list`] の `on_move`）。動かしている間は見せるだけにする。
+//! - 掴んでいる間は、ほかの手の押下では掴み直さない。掴んでいる間に行の並びがほかの操作で替わったら、掴みを取り消す
+//!   （離したときに、古い位置の行を動かさない）。
 
 use gpui::{
     App, Bounds, Div, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent, MouseUpEvent,
@@ -26,6 +28,8 @@ struct State {
     grab: Option<Grab>,
     /// 行ごとの、本来の位置からのずれ（px）。
     shifts: Vec<Transition>,
+    /// 前に描いた行の並び（[`reorder_list`] の `order`）。
+    order: u64,
 }
 
 #[derive(Clone, Copy)]
@@ -59,22 +63,26 @@ impl State {
 }
 
 /// 行 `rows` を縦に並べ、つまみで並べ替えられるようにする。`on_move(&(from, to))` は、離したときに `from` 番目の行を `to` 番目へ
-/// 移す。行は不透明な背景を持たなくてよい。1 行だけなら、つまみを出さない。
+/// 移す。`order` は行の並びを表す値（行の中身のハッシュなど）で、変わると掴みを取り消す。行は不透明な背景を持たなくてよい。
+/// 1 行だけなら、つまみを出さない。
+#[allow(clippy::too_many_arguments)]
 pub fn reorder_list(
     theme: &Theme,
     window: &mut Window,
     cx: &mut App,
     id: &'static str,
     rows: Vec<Div>,
+    order: u64,
     on_move: impl Fn(&(usize, usize), &mut Window, &mut App) + 'static,
 ) -> Div {
     let count = rows.len();
     let state = window.use_keyed_state(id, cx, |_, _| State::default());
     let (now, animated) = (drive::now(), drive::animated(cx));
     let (held, shifts) = state.update(cx, |s, _| {
-        if s.shifts.len() != count {
+        if s.shifts.len() != count || s.order != order {
             s.shifts = vec![Transition::rest(0.); count];
             s.grab = None;
+            s.order = order;
         }
         let held = s.grab.map(|grab| (grab.from, s.held(grab, count)));
         let row = f32::from(s.bounds.size.height) / count.max(1) as f32;
@@ -183,14 +191,22 @@ pub fn reorder_list(
                     // 戻るスワイプやスクロールを始めない。
                     cx.stop_propagation();
                     let (hand, y) = (source(cx), f32::from(e.position.y));
-                    state.update(cx, |s, _| {
+                    // ほかの手が掴んでいる間は掴み直さない（その手が離したときに、動かした行を落ち着かせる）。
+                    let grabbed = state.update(cx, |s, _| {
+                        if s.grab.is_some_and(|g| g.hand != hand) {
+                            return false;
+                        }
                         s.grab = Some(Grab {
                             from: i,
                             hand,
                             start: y,
                             y,
                         });
+                        true
                     });
+                    if !grabbed {
+                        return;
+                    }
                     cue::emit(Cue::Grab, window, cx);
                     window.refresh();
                 })

@@ -8,7 +8,7 @@ use serde::{Deserialize, Serialize};
 use crate::{State, Write};
 
 /// 一覧の 1 項目。言語とキーボードの種類、変換エンジンの組。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LanguageKeyboard {
     /// 言語のコード（`ja`、`en`、`zh-Hans`）。
     pub language: String,
@@ -20,7 +20,7 @@ pub struct LanguageKeyboard {
 }
 
 /// キーボードの種類（`form`）。種類ごとに、キーを決めるのに要るものを持つ。
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "form", rename_all = "snake_case")]
 pub enum KeyboardForm {
     /// XKB の配列の、物理キーボードと同じ並び。
