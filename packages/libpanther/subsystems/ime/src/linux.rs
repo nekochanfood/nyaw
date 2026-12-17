@@ -528,6 +528,9 @@ fn choices(values: &Fields, types: &[(String, Vec<Field>)], name: &str, path: &s
 pub(crate) struct Fcitx {
     /// 設定の保存先。
     dir: PathBuf,
+    /// 登録した単語を、拼音の辞書に書き出せた。書けなければ、登録や削除が fcitx5 に届いていないので、拼音と双拼の設定を
+    /// `failed` にする。
+    phrases: bool,
     bus: Connection,
     messages: MessageIterator,
     context: OwnedObjectPath,
@@ -591,10 +594,13 @@ impl Fcitx {
         let phrases = Store::load_or_default(dir);
         let phrases = phrases.words("pinyin").iter();
         let phrases = phrases.filter_map(custom_phrase);
-        os::replace_private_file(
+        // 書けなくても、拼音の辞書を使わないエンジンは使えるので起動する。拼音と双拼の設定で知らせる。
+        let phrases = os::replace_private_file(
             &dir.join(DATA).join("pinyin/customphrase"),
             phrases.collect::<String>(),
-        )?;
+        )
+        .inspect_err(|e| logger::warn!("cannot write the pinyin dictionary for fcitx5", error = e))
+        .is_ok();
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
         let runtime = runtime.unwrap_or_else(|| "/tmp".into());
         // アドレスの読み取りも含めて、起動を待つ上限にする。
@@ -699,6 +705,7 @@ impl Fcitx {
         late()?;
         let mut this = Self {
             dir: dir.into(),
+            phrases,
             bus,
             messages,
             context,
@@ -783,7 +790,8 @@ impl Fcitx {
             // 打鍵の返答は届いている。表示は揃わないが、確定した文字列と打鍵を使ったかは返す。
             Err(e) if method == "ProcessKeyEventBatch" => {
                 logger::warn!("fcitx5 stopped after answering a key", error = e);
-                let mut commit = String::new();
+                // 前の呼び出しの間に届いて、まだ返していない確定も、打鍵の結果より先に返す。
+                let mut commit = std::mem::take(&mut self.late);
                 let (used, preedit) = key_reply(&reply, &mut commit)?;
                 let preedit = preedit.map(|(text, _)| text.into_iter().map(|(t, _)| t).collect());
                 return Err(Interrupted {
@@ -868,12 +876,11 @@ impl Fcitx {
         }
     }
 
-    /// `page` 番目のページを fcitx5 に表示させる。その間に確定した文字列を返す。
-    fn turn(&mut self, page: usize) -> Result<String> {
-        let mut commit = String::new();
+    /// `page` 番目のページを fcitx5 に表示させる。その間に確定した文字列は `commit` に足す（途中で失敗しても残る）。
+    fn turn(&mut self, page: usize, commit: &mut String) -> Result<()> {
         while self.page != page {
             let forward = self.page < page;
-            commit += &self
+            *commit += &self
                 .call(if forward { "NextPage" } else { "PrevPage" }, &())?
                 .0;
             if !self.panel_changed {
@@ -885,7 +892,7 @@ impl Fcitx {
                 self.page - 1
             };
         }
-        Ok(commit)
+        Ok(())
     }
 
     /// 設定などを調べる呼び出しの間に届いて、まだ返していない変化を、候補の一覧に反映する。確定した文字列と、変化があったかを
@@ -897,6 +904,38 @@ impl Fcitx {
         }
         self.late_changed = false;
         (std::mem::take(&mut self.late), changed)
+    }
+
+    /// 候補の次のページを読み足し、選んでいた候補に戻す。その間に確定した文字列は `commit` に足す。
+    fn read_more(&mut self, commit: &mut String) -> Result<()> {
+        let (page, selected) = (self.page, self.panel.5);
+        self.turn(self.pages.len() - 1, commit)?;
+        *commit += &self.call("NextPage", &())?.0;
+        if self.panel_changed {
+            self.pages.push(candidates(&self.panel));
+            self.page += 1;
+        }
+        self.more = self.panel_changed && self.panel.8;
+        // ページを送ると、選んでいる候補をそのページの先頭に変えるエンジンがある（mozc、拼音）。読む前に選んでいた
+        // 候補へ、エンジンの選択も戻す。mozc は自分のキー（↓）で、ほかは fcitx5 の候補を移すキー（Tab）で動かす。
+        self.turn(page, commit)?;
+        let next = match self.engine.as_str() {
+            "mozc" => keysym::DOWN,
+            _ => keysym::TAB,
+        };
+        while self.panel.5 < selected {
+            let before = self.panel.5;
+            *commit += &self
+                .press(Key {
+                    keysym: next,
+                    ..Key::default()
+                })?
+                .0;
+            if self.panel.5 <= before {
+                break;
+            }
+        }
+        Ok(())
     }
 
     fn state(&self) -> State {
@@ -1050,7 +1089,7 @@ impl Backend for Fcitx {
         let mut commit = String::new();
         // 画面が古い一覧を見せている間に選ばれた、今は無い候補は選ばない。
         if page < self.pages.len() {
-            commit = self.turn(page)?;
+            self.turn(page, &mut commit)?;
             commit += &self.call("SelectCandidate", &(at as i32,))?.0;
             // mozc は、候補を選んでも変換中のままにする。文節が 1 つなら、ほかに選ぶものは無いので確定する。
             if self.engine == "mozc" && commit.is_empty() && self.state().preedit.len() == 1 {
@@ -1072,34 +1111,23 @@ impl Backend for Fcitx {
     fn more(&mut self) -> Result<Outcome> {
         // 遅れて届いた変化は、読み足す前に一覧へ反映する。途中の呼び出しで確定した文字列も、捨てずに返す。
         let (mut commit, _) = self.take_late();
-        if self.more {
-            let (page, selected) = (self.page, self.panel.5);
-            commit += &self.turn(self.pages.len() - 1)?;
-            commit += &self.call("NextPage", &())?.0;
-            if self.panel_changed {
-                self.pages.push(candidates(&self.panel));
-                self.page += 1;
+        if self.more
+            && let Err(e) = self.read_more(&mut commit)
+        {
+            // 途中で止まっても、それまでに確定した文字列は返す。
+            return Err(match e.downcast::<Interrupted>() {
+                Ok(partial) => Interrupted {
+                    commit: commit + &partial.commit,
+                    ..*partial
+                },
+                Err(_) if !commit.is_empty() => Interrupted {
+                    commit,
+                    used: true,
+                    preedit: None,
+                },
+                Err(e) => return Err(e),
             }
-            self.more = self.panel_changed && self.panel.8;
-            // ページを送ると、選んでいる候補をそのページの先頭に変えるエンジンがある（mozc、拼音）。読む前に選んでいた
-            // 候補へ、エンジンの選択も戻す。mozc は自分のキー（↓）で、ほかは fcitx5 の候補を移すキー（Tab）で動かす。
-            commit += &self.turn(page)?;
-            let next = match self.engine.as_str() {
-                "mozc" => keysym::DOWN,
-                _ => keysym::TAB,
-            };
-            while self.panel.5 < selected {
-                let before = self.panel.5;
-                commit += &self
-                    .press(Key {
-                        keysym: next,
-                        ..Key::default()
-                    })?
-                    .0;
-                if self.panel.5 <= before {
-                    break;
-                }
-            }
+            .into());
         }
         Ok(Outcome {
             commit,
@@ -1149,6 +1177,7 @@ impl Backend for Fcitx {
             Err(e) => return Err(e),
         };
         let mut settings = super::describe(&self.dir, engine, options);
+        settings.failed |= !self.phrases && dictionary(engine).is_some();
         // 学習するかを選べる表形式のエンジンは、まだ何も学習していなくても、学習すると分かる。
         if settings.learning == Learning::Unknown
             && settings.options.iter().any(|o| o.id == "Learning")

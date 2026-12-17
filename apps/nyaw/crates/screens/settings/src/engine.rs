@@ -4,7 +4,7 @@
 //! - `page`: 好みの設定、ユーザー辞書（`words_page`）への行、学習した内容の消去。
 //! - `words_page`: 単語を登録する欄と、登録した単語の一覧。
 
-use std::cell::OnceCell;
+use std::{cell::OnceCell, collections::HashMap};
 
 use design::components::{self, Variant};
 use design::{Theme, font_size, spacing};
@@ -13,7 +13,9 @@ use gpui::{
     px, rgba,
 };
 use kernel::subsystems::ime::{Choice, Dictionary, Edit, Engine, Learning, OFF, ON, Reading, Word};
-use ui::keyboard::{composing, edit_engine, engine_settings, engine_settings_settled};
+use ui::keyboard::{
+    composing, edit_engine, engine_answer, engine_answered, engine_settings, keep_engine_answer,
+};
 
 use crate::{Page, Settings, confirm::Confirm, keyboards};
 
@@ -24,6 +26,10 @@ pub struct Opened {
     pub name: SharedString,
     /// 選択肢を開いている行。
     menu: Option<SharedString>,
+    /// 変えるように頼んだ好みの値と、その変更の番号（項目の ID ごと）。その変更の結果が届くまでは、画面はこの値を見せ、
+    /// 次の操作もこの値から決める（結果を待つ間にスイッチを 2 回押しても、同じ値を 2 回送らない）。届いた後は、届いた
+    /// 設定の値を使う（変えられなかったときは元の値に戻る。後でほかの変更を待つ間も、この値には戻らない）。
+    sent: HashMap<String, (u64, String)>,
     text: Field,
     reading: Field,
     /// 単語の種類（[`Dictionary::kinds`] の位置）。
@@ -33,11 +39,19 @@ pub struct Opened {
     scroll: UniformListScrollHandle,
 }
 
-/// 登録を頼んだ単語と、そのときの欄の文字列。
+/// 登録を頼んだ単語と、その変更の番号（[`edit_engine`]）、そのときの欄の文字列。
 struct Adding {
     word: Word,
+    edit: u64,
     text: String,
     reading: String,
+}
+
+impl Opened {
+    /// 辞書の欄に打った単語と読み。
+    pub fn typed(&self) -> (&str, &str) {
+        (&self.text.value, &self.reading.value)
+    }
 }
 
 #[derive(Default)]
@@ -60,20 +74,19 @@ impl Settings {
 }
 
 /// 登録を頼んだ単語の結果が届いていれば、登録できたときだけ欄を空にする。登録できなかったときは、打ち直さずに
-/// 登録し直せるように残す。待つ間に欄を打ち直していれば、新しく打った方は消さない。
+/// 登録し直せるように残す。待つ間に欄を打ち直していれば、新しく打った方は消さない。成否は、その登録への結果で決める
+/// （待つ間に頼んだ削除などの結果では決めない）。
 pub(crate) fn settle_added(s: &mut Settings, cx: &App) {
     let Some(adding) = &s.engine.adding else {
         return;
     };
-    if !engine_settings_settled(cx) {
+    let Some(settings) = engine_answer(adding.edit, cx) else {
         return;
-    }
+    };
     // 保存できた後にエンジンを起動し直せなかったときは、単語の一覧が届かないが、登録はできている。
-    let added = engine_settings(&s.engine.id, cx).is_some_and(|settings| {
-        let words = settings.dictionary.as_ref().map(|d| &d.words);
-        !settings.failed
-            && (settings.unavailable || words.is_some_and(|words| words.contains(&adding.word)))
-    });
+    let words = settings.dictionary.as_ref().map(|d| &d.words);
+    let added = !settings.failed
+        && (settings.unavailable || words.is_some_and(|words| words.contains(&adding.word)));
     let unchanged = s.engine.text.value == adding.text && s.engine.reading.value == adding.reading;
     if added && unchanged {
         s.engine.text.value.clear();
@@ -154,7 +167,7 @@ pub(crate) fn page(
                     ok: i18n::t(cx, "settings.keyboards.forget_ok"),
                     variant: Variant::Danger,
                     action: std::rc::Rc::new(move |cx| {
-                        edit_engine(engine.clone(), Edit::Forget, cx)
+                        edit_engine(engine.clone(), Edit::Forget, cx);
                     }),
                 };
                 confirm.open(this.panel, window, cx);
@@ -189,29 +202,36 @@ fn option(
     let id = format!("engine-option-{}", choice.id);
     let label = named("option", &choice.id, &choice.name, cx);
     let glyph = &design::icons::SLIDERS_HORIZONTAL;
+    // 結果を待っている間は、最後に頼んだ値を示す（続けて押すと、その値から変える）。結果が届いた値は使わない。
+    let sent = s.engine.sent.get(&choice.id);
+    let sent = sent.filter(|(edit, _)| !engine_answered(*edit, cx));
+    let now = sent.map_or(&choice.value, |(_, value)| value);
     let set = |row: components::Button, value: &str, cx: &mut Context<Settings>| {
-        let edit = Edit::Set {
-            id: choice.id.clone(),
-            value: value.into(),
-        };
+        let (id, value) = (choice.id.clone(), value.to_owned());
         row.on_click(cx.listener(move |this, _, _, cx| {
-            edit_engine(this.engine.id.clone(), edit.clone(), cx);
+            let edit = Edit::Set {
+                id: id.clone(),
+                value: value.clone(),
+            };
+            let edit = edit_engine(this.engine.id.clone(), edit, cx);
+            this.engine.sent.insert(id.clone(), (edit, value.clone()));
             this.engine.menu = None;
             cx.notify();
         }))
     };
     if choice.values.is_empty() {
-        let on = choice.value == ON;
+        let on = now == ON;
         let to = if on { OFF } else { ON };
         return set(components::switch_item(theme, id, glyph, label, on), to, cx);
     }
     let name = |(value, name): &(String, String), cx: &App| {
         named(&format!("value.{}", choice.id), value, name, cx)
     };
-    let now = choice.values.iter().find(|(v, _)| *v == choice.value);
-    let now = now.map_or_else(|| choice.value.clone().into(), |v| name(v, cx));
+    let chosen = now.clone();
+    let now = choice.values.iter().find(|(v, _)| *v == chosen);
+    let now = now.map_or_else(|| chosen.clone().into(), |v| name(v, cx));
     let items = choice.values.iter().enumerate().map(|(i, value)| {
-        let chosen = value.0 == choice.value;
+        let chosen = value.0 == chosen;
         let id = format!("{id}-{i}");
         let row = components::select_option(theme, id, name(value, cx), chosen);
         set(row, &value.0, cx)
@@ -403,9 +423,11 @@ fn form(
     let waiting = composing(cx) || s.engine.adding.is_some();
     let add = match word {
         Some(word) if !waiting => add.on_click(cx.listener(move |this, _, _, cx| {
-            edit_engine(this.engine.id.clone(), Edit::Add(word.clone()), cx);
+            let edit = edit_engine(this.engine.id.clone(), Edit::Add(word.clone()), cx);
+            keep_engine_answer(edit, cx);
             this.engine.adding = Some(Adding {
                 word: word.clone(),
+                edit,
                 text: this.engine.text.value.clone(),
                 reading: this.engine.reading.value.clone(),
             });

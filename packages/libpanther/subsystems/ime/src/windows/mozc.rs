@@ -121,6 +121,8 @@ const KEY_ON: u64 = 2;
 
 pub(super) struct Mozc {
     pub(super) program: Program,
+    /// 起動するときに、登録した単語を mozc の辞書に書けた。
+    pub(super) dictionary: bool,
     /// 始めている入力。
     session: Option<u64>,
     state: State,
@@ -135,12 +137,16 @@ impl Mozc {
             .inspect_err(|e| logger::warn!("cannot read the input method settings", error = e))
             .ok();
         let profile = dir.join(ENGINE);
-        os::replace_private_file(
+        // 辞書を書けなくても、変換は使えるようにする（登録した単語が無いだけ）。設定の画面には失敗を知らせる。
+        let dictionary = os::replace_private_file(
             &profile.join(DICTIONARY),
             storage(store.as_ref().map_or(&[][..], |s| s.words(ENGINE))),
-        )?;
+        )
+        .inspect_err(|e| logger::warn!("cannot write the dictionary for mozc", error = e))
+        .is_ok();
         let mut this = Self {
             program: Program::start(program, &profile, stop)?,
+            dictionary,
             session: None,
             state: State::default(),
             ids: Vec::new(),

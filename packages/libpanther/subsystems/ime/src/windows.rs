@@ -213,10 +213,29 @@ impl Engines {
         self.checked(result)
     }
 
+    /// 両方のプロセスに終了を頼む。終了を待つのは 1 つずつなので、同じ期限で待つ（両方で Ime の待つ 3 秒に収める）。
+    /// 期限は最初に頼んだ時に決め、後から延ばさない。
+    fn ask_to_stop(&mut self) {
+        let deadline = Instant::now() + STOP_TIMEOUT;
+        let programs = [
+            self.mozc.as_mut().map(|m| &mut m.program),
+            self.panther.as_mut().map(|p| &mut p.program),
+        ];
+        for program in programs.into_iter().flatten() {
+            program.stdin = None;
+            program.deadline.get_or_insert(deadline);
+        }
+    }
+
     /// 始めている入力のエンジンが `Err` を返したら、そのプロセスだけを終了する（次に使うときに起動し直す）。ほかの
     /// プロセスは、使い続ける（[`Backend::recovers`]）。
     fn checked<T>(&mut self, result: Result<T>) -> Result<T> {
         if result.is_err() {
+            // 止めるよう頼まれて返した `Err` なら、ほかのプロセスも続けて止める。先に両方へ同じ期限を決めておかないと、
+            // 1 つずつ待つ時間が重なり、Ime の待つ時間を超える。
+            if self.stop.load(Ordering::Relaxed) {
+                self.ask_to_stop();
+            }
             match self.current.take() {
                 Some(Process::Mozc) => self.mozc = None,
                 Some(Process::Panther) => self.panther = None,
@@ -236,16 +255,7 @@ impl Drop for Engines {
 impl Engines {
     /// 動いているプロセスを終了させる。
     fn stop(&mut self) {
-        // 終了を待つのは 1 つずつなので、先に両方へ終了を頼み、同じ期限で待つ（両方で Ime の待つ 3 秒に収める）。
-        let deadline = Instant::now() + STOP_TIMEOUT;
-        let programs = [
-            self.mozc.as_mut().map(|m| &mut m.program),
-            self.panther.as_mut().map(|p| &mut p.program),
-        ];
-        for program in programs.into_iter().flatten() {
-            program.stdin = None;
-            program.deadline = Some(deadline);
-        }
+        self.ask_to_stop();
         (self.mozc, self.panther, self.current) = (None, None, None);
     }
 }
@@ -273,6 +283,11 @@ impl Backend for Engines {
         // 前のエンジンを終えられなくても（そのプロセスは終了する）、次のエンジンは始める。
         if let Err(e) = self.end() {
             logger::warn!("the input method engine stopped", error = e);
+        }
+        // 止めるよう頼まれた後は、次のプロセスを起動しない（起動すると、その終了を Ime の待つ時間の後まで待つことになる）。
+        if self.stop.load(Ordering::Relaxed) {
+            self.ask_to_stop();
+            return Err("the input method is stopping".into());
         }
         let process = if engine == mozc::ENGINE {
             Process::Mozc
@@ -331,7 +346,11 @@ impl Backend for Engines {
             value: p.current(store.as_ref(), engine).into(),
             values: p.values.iter().map(named).collect(),
         });
-        Ok(crate::describe(&self.dir, engine, options.collect()))
+        let mut settings = crate::describe(&self.dir, engine, options.collect());
+        // 動いている mozc が、登録した単語を読めていない。
+        settings.failed |=
+            engine == mozc::ENGINE && self.mozc.as_ref().is_some_and(|m| !m.dictionary);
+        Ok(settings)
     }
 
     /// 好みは、エンジンを起動するときか入力を始めるときに渡す。どちらでも変わるように、動いているプロセスを終了させる。

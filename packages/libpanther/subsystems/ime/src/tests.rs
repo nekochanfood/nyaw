@@ -196,6 +196,61 @@ fn late_changes_arrive_without_a_command() {
     assert!(ime.events.recv_timeout(Duration::from_millis(200)).is_err());
 }
 
+/// 学習の消去や設定の変更で入力を終えるときも、エンジンが後から確定した字を届ける。
+#[test]
+fn late_commits_arrive_before_forgetting_or_editing() {
+    /// 打った字を、後から確定するエンジン。
+    struct Commits(Fake);
+    impl Backend for Commits {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            self.0.engines()
+        }
+        fn begin(&mut self, engine: &str) -> Result<()> {
+            self.0.begin(engine)
+        }
+        fn key(&mut self, key: Key) -> Result<Outcome> {
+            self.0.key(key)
+        }
+        fn select(&mut self, index: usize) -> Result<Outcome> {
+            self.0.select(index)
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            self.0.more()
+        }
+        fn poll(&mut self) -> Result<Option<Outcome>> {
+            let changed = self.0.0 == "a";
+            self.0.0.clear();
+            Ok(changed.then(|| self.0.outcome("あ", true)))
+        }
+        fn end(&mut self) -> Result<()> {
+            self.0.end()
+        }
+    }
+    for last in [
+        Command::Forget,
+        Command::Edit {
+            engine: "fake".into(),
+            edit: Edit::Forget,
+        },
+    ] {
+        let ime = Ime::spawn(
+            || Ok(Box::new(Commits(Fake(String::new())))),
+            |_, _, _| Ok(()),
+        );
+        for command in [begin(1), key(0x61, 1), last] {
+            ime.send(command);
+        }
+        // 後から変えた結果を、待つ間に受け取っていても、終える前に受け取っても、確定した字は 1 度だけ届く。
+        let mut commit = String::new();
+        while let Ok(event) = ime.events.recv_timeout(Duration::from_millis(500)) {
+            if let Event::Update(u) = event {
+                commit += &u.commit;
+            }
+        }
+        assert_eq!(commit, "あ");
+    }
+}
+
 /// 一覧を調べている間にエンジンが落ちても、変換中の字は確定する。
 #[test]
 fn a_crash_while_listing_keeps_the_typed_text() {
@@ -778,7 +833,7 @@ fn unreadable_settings_are_reported() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// アプリが落ちた後も学習を書き出しているエンジン（Windows の mozc は、保存先に自分でロックを取る）がいれば、消さない。
+/// アプリが落ちた後も学習を書き出しているエンジン（Windows の同梱のエンジンは、保存先に自分でロックを取る）がいれば、消さない。
 /// 書き出し終えたら、エンジンのロックのファイルを残して消す。
 #[test]
 fn forgetting_waits_for_the_engine_that_is_saving() {
@@ -798,6 +853,31 @@ fn forgetting_waits_for_the_engine_that_is_saving() {
         .map(|e| e.unwrap().file_name())
         .collect();
     assert_eq!(left, [ENGINE_LOCK]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 1 つのエンジンの学習だけを消すときも、学習を含むフォルダーにあるエンジンのロック（Windows の同梱のエンジンの
+/// プロファイル）を確かめる。学習の置き場そのものにはロックが無い。
+#[cfg(windows)]
+#[test]
+fn forgetting_one_engine_waits_for_the_engine_that_is_saving() {
+    let dir = fresh_dir("saving-one");
+    let engine = "rime:pinyin_simp";
+    let learned = platform::learned(&dir, Some(engine)).unwrap();
+    let saved = &learned[0];
+    std::fs::create_dir_all(saved).unwrap();
+    std::fs::write(saved.join("data"), "words").unwrap();
+    let profile = saved
+        .ancestors()
+        .find(|at| at.parent() == Some(dir.as_path()))
+        .unwrap();
+    let saving = lock_file(&profile.join(ENGINE_LOCK)).unwrap();
+    assert!(change_alone(&dir, Some(engine), &Edit::Forget, None).is_err());
+    assert!(saved.join("data").exists());
+    drop(saving);
+    change_alone(&dir, Some(engine), &Edit::Forget, None).unwrap();
+    assert!(!saved.exists());
+    assert!(profile.join(ENGINE_LOCK).exists());
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

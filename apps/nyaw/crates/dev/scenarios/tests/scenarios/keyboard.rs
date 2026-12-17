@@ -416,7 +416,14 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
     }
     wait(kit, "你好한글\n", true, STARTING);
     settle_candidates(kit);
-    kit.click("candidate-0");
+    // 前に確定した候補の学習で、順位が変わることがある。登録した単語を、位置ではなく文字列で探す。
+    let at = kit.app(|cx| {
+        ui::keyboard::candidates(cx)
+            .iter()
+            .position(|c| *c == word.text)
+    });
+    let at = at.expect("the registered word is not a candidate");
+    kit.click(format!("candidate-{at}").leak());
     wait(kit, "你好한글\n猫罐头", false, RUNNING);
     kit.app(|cx| ui::keyboard::open_engine_settings(pinyin.into(), cx));
     let settings = (0..200).find_map(|_| {
@@ -964,9 +971,18 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     answer(&mut *kit, &|s| s.options[0].value = ON.into());
     kit.click("engine-option-full_shape");
     assert_eq!(edited(&mut *kit), [set("full_shape", OFF)]);
+    answer(&mut *kit, &|s| s.options[0].value = OFF.into());
+    // 結果を待つ間にもう一度押すと、頼んだ値から次の値を決める（同じ値を 2 回送らない）。
+    kit.click("engine-option-full_shape");
+    assert_eq!(edited(&mut *kit), [set("full_shape", ON)]);
+    kit.click("engine-option-full_shape");
+    assert_eq!(edited(&mut *kit), [set("full_shape", OFF)]);
+    answer(&mut *kit, &|s| s.options[0].value = ON.into());
+    answer(&mut *kit, &|s| s.options[0].value = OFF.into());
     kit.click("engine-option-Order").settle();
     kit.click("engine-option-Order-1").settle();
     assert_eq!(edited(&mut *kit), [set("Order", "b")]);
+    answer(&mut *kit, &|s| s.options[1].value = "b".into());
 
     // 単語と読みを打ち、種類を選んで登録する。揃うまでは登録できない。
     kit.click("engine-words").settle();
@@ -993,6 +1009,14 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     kit.select_panel(0).settle();
     kit.click("engine-word-kind").settle();
     kit.click("engine-word-kind-1").settle();
+    // 単語と読みの欄に打った文字列。
+    let typed = |kit: &mut K| {
+        kit.read(|s| {
+            let (text, reading) = s.engine.typed();
+            format!("{text}/{reading}")
+        })
+    };
+    assert_eq!(typed(&mut *kit), "a/cb");
     kit.click("engine-word-add");
     let word = Word {
         text: "a".into(),
@@ -1005,16 +1029,27 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     answer(&mut *kit, &|s| {
         s.dictionary.as_mut().unwrap().words = vec![added.clone()];
     });
+    assert!(kit.try_bounds("engine-word-0").is_some());
+    // 登録できたら、単語と読みの欄を空にする（空なので、もう一度は登録できない）。
+    assert_eq!(typed(&mut *kit), "/");
+    kit.click("engine-word-add");
+    assert_eq!(edited(&mut *kit), []);
     kit.click("engine-word-remove-0");
-    assert_eq!(edited(&mut *kit), [Edit::Remove(word)]);
+    assert_eq!(edited(&mut *kit), [Edit::Remove(word.clone())]);
     // 保存できなければ知らせる。
     assert!(kit.try_bounds("engine-failed").is_none());
     answer(&mut *kit, &|s| s.failed = true);
     assert!(kit.try_bounds("engine-failed").is_some());
-    // エンジンを起動し直せなかったことは、保存の失敗とは分けて知らせる。
-    answer(&mut *kit, &|s| (s.failed, s.unavailable) = (false, true));
+    // 削除し直して保存できたが、エンジンを起動し直せなかったことは、保存の失敗とは分けて知らせる。
+    kit.click("engine-word-remove-0");
+    assert_eq!(edited(&mut *kit), [Edit::Remove(word)]);
+    answer(&mut *kit, &|s| {
+        (s.failed, s.unavailable) = (false, true);
+        s.dictionary.as_mut().unwrap().words.clear();
+    });
     assert!(kit.try_bounds("engine-failed").is_none());
     assert!(kit.try_bounds("engine-unavailable").is_some());
+    assert!(kit.try_bounds("engine-word-0").is_none());
     kit.click("settings-back").settle();
 
     // 学習した内容は、確かめてから消す。

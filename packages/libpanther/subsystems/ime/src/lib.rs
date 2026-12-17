@@ -274,25 +274,52 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
             Store::add(dir, key, word.ok_or("the word cannot be registered")?)
         }
         (Edit::Forget, engine) => {
-            // 画面が消せると示したエンジンだけ。ほかの ID では、学習でないものを消し得る。
-            if let Some(engine) = engine
-                && platform::learning(dir, engine) != Learning::Own
-            {
-                return Err(format!("{engine:?} has no learning of its own").into());
+            // 画面が消せると示したエンジンだけ。ほかの ID では、学習でないものを消し得る。学習するかを選べる表形式の
+            // エンジン（Linux の五筆など）は、まだ学習した内容が無くても画面が消せると示す（エンジンに尋ねて分かる）。
+            // 置き場が名前で決まるエンジンは、置き場に何も無ければ、消すものも無い（`learning` が `Own` でないのは、
+            // 置き場に何も無いとき）。置き場を持たない ID と共有するエンジンは断る。
+            if let Some(engine) = engine {
+                let own = match platform::learning(dir, engine) {
+                    Learning::Own => true,
+                    Learning::Unknown => {
+                        // `learning` は、調べられない置き場も何も無いとみなす。調べられなければ、消せたことにしない。
+                        let learned = platform::learned(dir, Some(engine))?;
+                        let mut left = false;
+                        for path in &learned {
+                            left |= path.try_exists()?;
+                        }
+                        if !learned.is_empty() && !left {
+                            return Ok(());
+                        }
+                        left
+                    }
+                    _ => false,
+                };
+                if !own {
+                    return Err(format!("{engine:?} has no learning of its own").into());
+                }
             }
             let learned = platform::learned(dir, engine)?;
-            // エンジンが自分でもロックを取る保存先（Windows の mozc）は、アプリが落ちた後もエンジンが学習を書き出して
+            // エンジンが自分でもロックを取る保存先（Windows の同梱のエンジン）は、アプリが落ちた後もエンジンが学習を書き出して
             // いることがある。書き出し終えるまで、どれも消さない。ロックのファイルは残す（開いたまま消すと、フォルダーを
-            // 消せない）。
-            let mut saving = Vec::new();
+            // 消せない）。1 つのエンジンの学習だけを消すときは、学習がその保存先の中にあるので、学習を含むフォルダーも調べる。
+            let mut saving: Vec<(PathBuf, File)> = Vec::new();
             for path in &learned {
-                let engine_lock = path.join(ENGINE_LOCK);
-                if path.is_dir() && engine_lock.try_exists()? {
-                    saving.push((path, lock_file(&engine_lock)?));
+                for at in path
+                    .ancestors()
+                    .take_while(|at| at.starts_with(dir) && *at != dir)
+                {
+                    let engine_lock = at.join(ENGINE_LOCK);
+                    if !saving.iter().any(|(held, _)| held == at)
+                        && at.is_dir()
+                        && engine_lock.try_exists()?
+                    {
+                        saving.push((at.to_path_buf(), lock_file(&engine_lock)?));
+                    }
                 }
             }
             for learned in &learned {
-                if saving.iter().any(|(path, _)| *path == learned) {
+                if saving.iter().any(|(path, _)| path == learned) {
                     for inner in std::fs::read_dir(learned)? {
                         let inner = inner?.path();
                         if inner.file_name() != Some(ENGINE_LOCK.as_ref()) {
@@ -533,7 +560,7 @@ fn lock(dir: &Path) -> Result<File> {
     lock_file(&dir.join(LOCK))
 }
 
-/// エンジンが保存先に自分で取るロックの、ファイルの名前（Windows の mozc。`mozc/main.cc`）。
+/// エンジンが保存先に自分で取るロックの、ファイルの名前（Windows の同梱のエンジン。`mozc/main.cc` と `engines/main.cc`）。
 const ENGINE_LOCK: &str = "engine.lock";
 
 /// ロックのファイル `path` を開き（無ければ作り）、待たずにロックする。ほかが持っていれば `Err`。
@@ -699,6 +726,25 @@ fn run(
             }
             _ => None,
         };
+        // 学習の消去や設定の変更で入力を終える前に、エンジンが後から返した結果を受け取る（`End` と同じ）。そこで確定した
+        // 文字列は、変換中の文字列より先に届ける。
+        let mut late = String::new();
+        if ends
+            && session.is_some()
+            && let Some(b) = backend.as_mut()
+        {
+            match b.poll() {
+                Ok(Some(polled)) => {
+                    late = polled.commit;
+                    shown = polled.state;
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    logger::warn!("the input method engine stopped", error = e);
+                    failed |= discard(&mut backend, &mut kept);
+                }
+            }
+        }
         let outcome = match (&mut backend, command) {
             (Some(b), None) => match b.poll().transpose() {
                 None => continue,
@@ -870,6 +916,10 @@ fn run(
                 }
             }
             None => Outcome::default(),
+        };
+        let outcome = Outcome {
+            commit: late + &outcome.commit,
+            ..outcome
         };
         shown = outcome.state.clone();
         if let Some(session) = session {
