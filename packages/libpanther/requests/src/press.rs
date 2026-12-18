@@ -23,6 +23,18 @@ pub fn grabbed(cx: &mut App) {
     cx.default_global::<Press>().grabbed = true;
 }
 
+/// 配送中の入力が、タッチの長押しを待ってからマウスの押下になった手のものである（GPUI のグローバル）。フレームループが
+/// 配送の前後で書き換える。部品は、自分でもう一度長押しを待たないために読む。
+#[derive(Default)]
+pub struct Held(pub bool);
+
+impl gpui::Global for Held {}
+
+/// 配送中の入力が、タッチの長押しを待ち終えた手のものか（マウスの入力と、配送の外では偽）。
+pub fn held(cx: &App) -> bool {
+    cx.try_global::<Held>().is_some_and(|h| h.0)
+}
+
 /// 書き込まれた要求を取り出して空にする。
 pub fn take(cx: &mut App) -> Press {
     std::mem::take(cx.default_global::<Press>())

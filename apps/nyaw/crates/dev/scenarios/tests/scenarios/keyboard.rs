@@ -1045,6 +1045,34 @@ fn touch_grabs_the_keyboard_handle_at_once(cx: &mut gpui::TestAppContext) {
     );
 }
 
+/// タッチ操作で行を長押しすると、押下になった時点で掴む（長押しを 2 回待たない。待ち終えてすぐ動かしても並べ替わる）。
+#[gpui::test]
+fn touch_grabs_a_held_keyboard_row_without_waiting_again(cx: &mut gpui::TestAppContext) {
+    keyboard::shared().as_ref().unwrap();
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    kit.kernel
+        .set(kernel::Setting::PointerMode(kernel::PointerMode::Touch));
+    let keyboards = ["us", "jp", "de"].map(|layout| xkb("en", layout, ""));
+    let [us, jp, de] = keyboards.clone();
+    kit.app(|cx| preferences::edit_keyboards(cx, |k| *k = k.clone().with(keyboards)));
+    kit.step();
+    for page in ["settings-input", "settings-keyboard", "settings-keyboards"] {
+        kit.click(page);
+        kit.settle();
+    }
+    kit.hover("keyboard-row-0").step();
+    kit.down("keyboard-row-0").step();
+    std::thread::sleep(ui::LONG_PRESS + std::time::Duration::from_millis(50));
+    // 長押しを待ち終えた次の移動で押下になる。並べ替えの側では、もう待たない。
+    kit.step().step();
+    kit.hover("keyboard-add").step();
+    kit.up().settle();
+    assert_eq!(
+        kit.app(|cx| preferences::keyboards(cx).list().to_vec()),
+        [jp, de, us]
+    );
+}
+
 /// デスクトップの入力メソッドに登録してあるキーボードを、推奨言語に並べ、1 回押すだけで足せる。使えないエンジンは出さない。
 #[gpui::test]
 fn settings_offers_the_keyboards_of_the_desktop(cx: &mut gpui::TestAppContext) {

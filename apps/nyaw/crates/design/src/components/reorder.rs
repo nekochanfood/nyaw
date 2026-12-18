@@ -1,4 +1,5 @@
-//! 掴んで並べ替える一覧。行の左端のつまみを押すか、行のほかの所を動かさずに [`HOLD`] 押し続けると掴む。上下に動かすと、
+//! 掴んで並べ替える一覧。行の左端のつまみを押すか、行のほかの所を動かさずに [`HOLD`] 押し続けると掴む（タッチは長押しを
+//! 待ってから押下になるので、行の押下ですぐ掴む）。上下に動かすと、
 //! その行が浮いて付いてきて、ほかの行が滑って場所を空ける。離した所に落ち着く。
 //!
 //! - つまみは掴むことにしか使わないので、タッチ操作でも長押しを待たずに押す（`press::immediate`）。
@@ -7,7 +8,7 @@
 //!   指せなくなったら、動かした所までで離したことにする。
 //! - 並びを変えるのは離したときの 1 回だけ（[`reorder_list`] の `on_move`）。動かしている間は見せるだけにする。
 //! - 掴んでいる間は、ほかの手の押下では掴み直さない。掴んでいる間に行の並びがほかの操作で替わったら、掴みを取り消す
-//!   （離したときに、古い位置の行を動かさない）。
+//!   （離したときに、古い位置の行を動かさない）。取り消したときも、長押しで止めた戻るスワイプを返す。
 
 use gpui::{
     App, Bounds, DispatchPhase, Div, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
@@ -104,14 +105,15 @@ pub fn reorder_list(
     let count = rows.len();
     let state = window.use_keyed_state(id, cx, |_, _| State::default());
     let (now, animated) = (drive::now(), drive::animated(cx));
-    let (held, shifts, wait, claimed) = state.update(cx, |s, _| {
+    let (held, shifts, wait, claimed, cancelled) = state.update(cx, |s, _| {
         // 掴んでいる間に並びが替わったら掴みを取り消す。離して自分で並べ替えたあとは、`release` が残した着地のずれを
         // 保つ（0 に戻すと、行が離した所から移った先へ跳ぶ）。
+        let mut cancelled = false;
         if s.shifts.len() != count
             || (s.order != order && (s.grab.is_some() || s.pending.is_some()))
         {
             s.shifts = vec![Transition::rest(0.); count];
-            s.grab = None;
+            cancelled = s.grab.take().is_some();
             s.pending = None;
         }
         s.order = order;
@@ -144,8 +146,12 @@ pub fn reorder_list(
             shift.go(to, Motion::Move, now, animated);
         }
         let shifts: Vec<_> = s.shifts.iter().map(|shift| shift.at(now)).collect();
-        (held, shifts, wait, claimed)
+        (held, shifts, wait, claimed, cancelled)
     });
+    // 取り消した掴みは離しが届かないので、ここで戻るスワイプを返す。
+    if cancelled && cx.has_global::<Claimed>() {
+        cx.remove_global::<Claimed>();
+    }
     if shifts.iter().any(|(_, moving)| *moving) {
         drive::keep_drawing(window, cx);
     }
@@ -282,6 +288,8 @@ pub fn reorder_list(
                         if s.grab.is_some_and(|g| g.hand != hand) {
                             return false;
                         }
+                        // ほかの手が行を押して長押しを待っていても、つまみで掴んだらその待ちはやめる。
+                        s.pending = None;
                         s.grab = Some(Grab {
                             from: i,
                             hand,
@@ -314,8 +322,21 @@ pub fn reorder_list(
             .when(count > 1, |row| {
                 row.on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, window, cx| {
                     let hand = source(cx);
-                    wait.update(cx, |s, _| {
-                        if s.grab.is_none() {
+                    // タッチは長押しを待ってから押下になるので、もう待たずに掴む。
+                    let held = press::held(cx);
+                    let grabbed = wait.update(cx, |s, _| {
+                        if s.grab.is_some() {
+                            return false;
+                        }
+                        if held {
+                            let y = f32::from(e.position.y);
+                            s.grab = Some(Grab {
+                                from: i,
+                                hand,
+                                start: y,
+                                y,
+                            });
+                        } else {
                             s.pending = Some(Pending {
                                 from: i,
                                 hand,
@@ -323,7 +344,12 @@ pub fn reorder_list(
                                 due: drive::now() + HOLD,
                             });
                         }
+                        held
                     });
+                    if grabbed {
+                        cx.set_global(Claimed);
+                        cue::emit(Cue::Grab, window, cx);
+                    }
                     window.refresh();
                 })
             })

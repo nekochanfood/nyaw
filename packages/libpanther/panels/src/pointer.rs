@@ -353,8 +353,14 @@ pub fn dispatch_input(
     context.0 = Some(source);
     context.1.insert(window.window_handle().window_id());
     requests::press::take(cx);
+    let held = cx
+        .default_global::<PanelControl>()
+        .held
+        .contains(&(panel, hand));
+    cx.set_global(requests::press::Held(held));
     window.dispatch_event(input, cx);
     cx.default_global::<InputSource>().0 = None;
+    cx.set_global(requests::press::Held(false));
     let press = requests::press::take(cx);
     let ctl = cx.default_global::<PanelControl>();
     if moved {
@@ -378,6 +384,16 @@ pub fn sync_press(bridges: &mut HashMap<(PanelId, Hand), PointerBridge>, cx: &mu
     for (key, bridge) in bridges {
         bridge.immediate = immediate.contains(key);
     }
+}
+
+/// タッチの長押しを待ち終えた手を、変換（[`pump`]）のあと配送の前に写す。本番と testkit で共通。
+pub fn sync_held(bridges: &HashMap<(PanelId, Hand), PointerBridge>, cx: &mut App) {
+    cx.default_global::<PanelControl>().held = bridges
+        .iter()
+        // 長押しを待たない要素（スライダーなど）で押した手は、待ち終えたのではない。
+        .filter(|(_, b)| b.held() && !b.immediate)
+        .map(|(&key, _)| key)
+        .collect();
 }
 
 #[cfg(test)]
