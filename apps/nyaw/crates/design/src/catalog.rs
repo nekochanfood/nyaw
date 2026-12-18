@@ -286,6 +286,7 @@ fn constants_section(t: &Theme) -> Div {
 fn text_section(t: &Theme) -> Div {
     let mut body = div().flex().flex_col().gap(px(spacing::SM));
     for (n, v) in [
+        ("XS", font_size::XS),
         ("SM", font_size::SM),
         ("MD", font_size::MD),
         ("LG", font_size::LG),
