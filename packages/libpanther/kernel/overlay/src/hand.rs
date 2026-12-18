@@ -180,12 +180,13 @@ impl Overlay {
                 };
                 let animated = !self.reduced_motion;
                 // 親の面に吸い付く子は、面の近くでは面に沿って動かす。大きさを変えている間は変えない。
+                // 面の処理はパネルの中心を置くので、グラブ基準の点ではなく、目標の姿勢の中心を渡す。
                 let parent = self.panels[id].parent.filter(|q| q.surface && !resizing);
                 let attached = parent.and_then(|q| {
                     surface::on_surface(
                         &self.panels[q.panel],
                         aim.position,
-                        at,
+                        target.position,
                         new_len,
                         &mut st.surface,
                     )
