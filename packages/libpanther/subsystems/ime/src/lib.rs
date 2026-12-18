@@ -12,7 +12,7 @@ use std::{
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
-        mpsc::{self, Receiver, Sender},
+        mpsc::{self, Receiver, RecvTimeoutError, Sender},
     },
     thread,
     time::{Duration, Instant},
@@ -70,7 +70,13 @@ pub enum Command {
     /// 続きの候補を読み足す（[`State::more`]）。
     More,
     /// 入力を終え、変換中の文字列を捨てる。以後の打鍵は、次の [`Command::Begin`] まで変換しない。
-    End,
+    ///
+    /// 終える前に、エンジンが後から変えた結果（[`Update::serial`] の無いもの）があれば、それを届けてから、`serial` を
+    /// 付けた [`Update::ended`] を届ける。呼び出し側は、それを受け取ってから変換中の文字列を入力欄へ入れれば、後から
+    /// 届いた結果を失わない。`serial` は [`Key::serial`] と共通の番号。
+    End {
+        serial: u64,
+    },
     /// エンジンを終了し、このアプリに保存した学習の内容を消す。変換中の文字列は確定する。以後の打鍵は、次の
     /// [`Command::Begin`] まで変換しない。
     Forget,
@@ -102,7 +108,7 @@ impl State {
     }
 }
 
-/// 依頼を 1 つ処理した結果。
+/// 依頼を 1 つ処理した結果。変換中は、依頼が無くてもエンジンが後から変えた結果（打った後に進む変換など）が届く。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Update {
     /// [`Command::Begin`] の番号。入力欄を移った後に届いた古い結果を捨てるのに使う。
@@ -114,6 +120,9 @@ pub struct Update {
     /// エンジンが使わなかった打鍵の [`Key::serial`]。`commit` を入れた後に、呼び出し側が処理する。
     pub unused: Option<u64>,
     pub state: State,
+    /// [`Command::End`] への応答。このセッションの結果は、これより後には届かない。`state` は使わない（前に届いた
+    /// 状態のまま）。
+    pub ended: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,6 +177,10 @@ trait Backend {
     fn key(&mut self, key: Key) -> Result<Outcome>;
     fn select(&mut self, index: usize) -> Result<Outcome>;
     fn more(&mut self) -> Result<Outcome>;
+    /// 前の呼び出しの後に、エンジンが自分で変えた結果。変わっていなければ `None`。
+    fn poll(&mut self) -> Result<Option<Outcome>> {
+        Ok(None)
+    }
     /// 変換中の文字列を捨てる。
     fn end(&mut self) -> Result<()>;
     /// エンジンを終了し（学習した内容を書き出し終えるまで待つ）、持っていた [`lock`] を返す。
@@ -175,6 +188,9 @@ trait Backend {
         None
     }
 }
+
+/// 変換中に [`Backend::poll`] を呼ぶ間隔。
+const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
 /// エンジンが終了するのを待つ時間の上限。
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
@@ -269,6 +285,7 @@ impl Ime {
     }
 
     /// エンジンを使わず、`Sender` に送った [`Event`] をそのまま返す（E2E・見本用）。依頼は `Receiver` に届く。
+    /// [`Command::End`] には、[`Update::ended`] をすぐに返す。
     pub fn fixed() -> (Self, Receiver<Command>, Sender<Event>) {
         let (commands, received) = mpsc::channel();
         let (sender, events) = mpsc::channel();
@@ -286,13 +303,23 @@ impl Ime {
     /// 依頼をワーカーへ送る（待たない）。ワーカーが動いていなければ、エンジンが無いときと同じ結果をすぐ返す。
     pub fn send(&self, command: Command) {
         let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
-        match &command {
-            Command::Begin { session: id, .. } => *session = Some(*id),
-            Command::End => *session = None,
-            _ => {}
-        }
-        let Err(mpsc::SendError(command)) = self.commands.send(command) else {
-            return;
+        let ended = match &command {
+            Command::Begin { session: id, .. } => session.replace(*id),
+            Command::End { .. } => session.take(),
+            _ => None,
+        };
+        let end = match &command {
+            Command::End { serial } => Some(*serial),
+            _ => None,
+        };
+        // 見本（[`Ime::fixed`]）にはワーカーが無いので、入力を終えたことは自分で返す。
+        let command = match self.commands.send(command) {
+            Ok(()) if self.worker.is_some() => return,
+            Ok(()) => match end {
+                Some(serial) => Command::End { serial },
+                None => return,
+            },
+            Err(mpsc::SendError(command)) => command,
         };
         let event = match &command {
             Command::List => Event::Engines(Vec::new()),
@@ -308,7 +335,18 @@ impl Ime {
                     ..Update::default()
                 })
             }
-            Command::Begin { .. } | Command::More | Command::End => return,
+            Command::End { serial } => {
+                let Some(session) = ended else {
+                    return;
+                };
+                Event::Update(Update {
+                    session,
+                    serial: Some(*serial),
+                    ended: true,
+                    ..Update::default()
+                })
+            }
+            Command::Begin { .. } | Command::More => return,
         };
         let _ = self.fallback.send(event);
     }
@@ -461,6 +499,9 @@ impl Backend for Locked {
     fn more(&mut self) -> Result<Outcome> {
         self.backend.more()
     }
+    fn poll(&mut self) -> Result<Option<Outcome>> {
+        self.backend.poll()
+    }
     fn end(&mut self) -> Result<()> {
         self.backend.end()
     }
@@ -485,36 +526,58 @@ fn run(
     let mut shown = State::default();
     // 使っていたエンジンが落ちた。次の `Begin` まで起動し直さない。
     let mut failed = false;
-    for command in commands {
+    // 落ちたエンジンが持っていたロック（[`stop_engine`]）。エンジンを起動し直すか、学習を消すまで持つ。
+    let mut kept: Option<File> = None;
+    loop {
+        // 変換中だけ、依頼を待つ間にも、エンジンが後から変えた結果を受け取る。
+        let received = match session.is_some() && shown != State::default() {
+            true => commands.recv_timeout(POLL_INTERVAL),
+            false => commands.recv().map_err(RecvTimeoutError::from),
+        };
+        let command = match received {
+            Ok(command) => Some(command),
+            Err(RecvTimeoutError::Timeout) => None,
+            Err(RecvTimeoutError::Disconnected) => return,
+        };
         if stop.load(Ordering::Relaxed) {
-            break;
+            return;
         }
         // エンジンを起動するのは、一覧と入力の開始だけにする。落ちたエンジンを打鍵のたびに起動し直さない。一覧は、
         // 落ちた後には起動し直さない（起動を待つ間、後の打鍵の結果が遅れる）。
         let starts = match command {
-            Command::Begin { .. } => true,
-            Command::List => !failed,
+            Some(Command::Begin { .. }) => true,
+            Some(Command::List) => !failed,
             _ => false,
         };
         // 入力の開始の前に終了していたエンジンは、その開始で起動し直す（使ってから落ちたと分かるのを待たない）。
-        if matches!(command, Command::Begin { .. }) && backend.as_mut().is_some_and(|b| !b.alive())
+        if matches!(command, Some(Command::Begin { .. }))
+            && backend.as_mut().is_some_and(|b| !b.alive())
         {
             logger::info!("the input method engine has exited");
-            backend = None;
+            stop_engine(&mut backend, &mut kept);
         }
         if backend.is_none() && starts {
             failed = false;
+            // 起動するエンジンが、自分でロックを取り直す。
+            drop(kept.take());
             backend = start()
                 .inspect_err(|e| logger::info!("input method engines are unavailable", error = e))
                 .ok();
         }
-        let typed = matches!(command, Command::Key(_));
+        let typed = matches!(command, Some(Command::Key(_)));
         let serial = match &command {
-            Command::Key(Key { serial, .. }) | Command::Select { serial, .. } => Some(*serial),
+            Some(Command::Key(Key { serial, .. }) | Command::Select { serial, .. }) => {
+                Some(*serial)
+            }
             _ => None,
         };
         let outcome = match (&mut backend, command) {
-            (backend, Command::List) => {
+            (Some(b), None) => match b.poll().transpose() {
+                None => continue,
+                polled => polled,
+            },
+            (None, None) => None,
+            (backend, Some(Command::List)) => {
                 let listed = backend.as_mut().map(|b| b.engines()).transpose();
                 let (engines, failed) = match listed {
                     Ok(engines) => (engines.unwrap_or_default(), None),
@@ -529,10 +592,10 @@ fn run(
             }
             (
                 backend,
-                Command::Begin {
+                Some(Command::Begin {
                     session: id,
                     engine,
-                },
+                }),
             ) => {
                 session = Some(id);
                 shown = State::default();
@@ -540,15 +603,46 @@ fn run(
                     .as_mut()
                     .map(|b| b.begin(&engine).map(|()| Outcome::default()))
             }
-            (backend, Command::End) => {
-                session = None;
-                backend
-                    .as_mut()
-                    .map(|b| b.end().map(|()| Outcome::default()))
+            (backend, Some(Command::End { serial })) => {
+                let Some(ended) = session.take() else {
+                    continue;
+                };
+                // エンジンが後から変えた結果を先に届けてから終える。
+                let polled = match backend.as_mut().map(|b| b.poll()) {
+                    Some(Ok(polled)) => polled,
+                    Some(Err(e)) => {
+                        logger::warn!("the input method engine stopped", error = e);
+                        stop_engine(backend, &mut kept);
+                        failed = true;
+                        None
+                    }
+                    None => None,
+                };
+                if let Some(outcome) = polled {
+                    let _ = events.send(Event::Update(Update {
+                        session: ended,
+                        commit: outcome.commit,
+                        state: outcome.state,
+                        ..Update::default()
+                    }));
+                }
+                if let Some(Err(e)) = backend.as_mut().map(|b| b.end()) {
+                    logger::warn!("the input method engine stopped", error = e);
+                    stop_engine(backend, &mut kept);
+                    failed = true;
+                }
+                shown = State::default();
+                let _ = events.send(Event::Update(Update {
+                    session: ended,
+                    serial: Some(serial),
+                    ended: true,
+                    ..Update::default()
+                }));
+                continue;
             }
-            (backend, Command::Forget) => {
+            (backend, Some(Command::Forget)) => {
                 // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。ロックは外さずに引き継ぐ。
-                let held = backend.take().and_then(Backend::release);
+                let held = backend.take().and_then(Backend::release).or(kept.take());
                 let forgot = forget(held)
                     .inspect_err(|e| logger::warn!("cannot delete the learned words", error = e));
                 let _ = events.send(Event::Forgot {
@@ -559,12 +653,12 @@ fn run(
                     ..Outcome::default()
                 }))
             }
-            (Some(b), Command::Key(key)) if session.is_some() => Some(b.key(key)),
+            (Some(b), Some(Command::Key(key))) if session.is_some() => Some(b.key(key)),
             (
                 Some(b),
-                Command::Select {
+                Some(Command::Select {
                     index, candidate, ..
-                },
+                }),
             ) if session.is_some() => {
                 // 表示していた一覧と違えば選ばない。今の状態を返し、呼び出し側に一覧を描き直させる。
                 if shown.candidates.get(index) == Some(&candidate) {
@@ -576,14 +670,14 @@ fn run(
                     }))
                 }
             }
-            (Some(b), Command::More) if session.is_some() => Some(b.more()),
+            (Some(b), Some(Command::More)) if session.is_some() => Some(b.more()),
             _ => None,
         };
         let outcome = match outcome {
             Some(Ok(outcome)) => outcome,
             Some(Err(e)) => {
                 logger::warn!("the input method engine stopped", error = e);
-                backend = None;
+                stop_engine(&mut backend, &mut kept);
                 failed = true;
                 // 打鍵の結果を受け取った後に止まったなら、その結果は使う。
                 if let Some(partial) = e.downcast_ref::<Interrupted>() {
@@ -611,8 +705,18 @@ fn run(
                 serial,
                 unused: serial.filter(|_| typed && !outcome.used),
                 state: outcome.state,
+                ended: false,
             }));
         }
+    }
+}
+
+/// 止まったエンジンを終了させ、持っていたロックは `kept` に残す（[`Backend::release`]）。外すと、次にエンジンを起動し直す
+/// か学習を消すまでの間に、ほかのプロセスが同じ学習を使って書き出すことがあり、その後で消すと、そのプロセスが覚えた
+/// 内容まで消すためである。
+fn stop_engine(backend: &mut Option<Box<dyn Backend>>, kept: &mut Option<File>) {
+    if let Some(engine) = backend.take() {
+        *kept = engine.release();
     }
 }
 

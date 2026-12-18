@@ -434,7 +434,7 @@ remove = "Remove"
 # 変換エンジン（IME）が学習した内容を消す操作と、その確認。
 forget = "Clear learned words"
 forget_title = "Clear learned words?"
-forget_body = "This deletes the words and choices that nyaw learned from your conversions. You can't undo this. Words learned by Mozc and Anthy on Linux stay, because your desktop shares them."
+forget_body = "This deletes the words and choices that nyaw learned from your conversions. You can't undo this. On Linux, words learned by some engines, such as Mozc and Anthy, stay because your desktop shares them."
 forget_ok = "Clear"
 forget_failed = "Couldn't clear the learned words. If another copy of nyaw is running, close it and try again."
 

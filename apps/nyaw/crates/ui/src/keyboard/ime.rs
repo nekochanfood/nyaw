@@ -49,7 +49,8 @@ struct Composer {
 }
 impl gpui::Global for Composer {}
 
-/// 結果を待たずに終えた入力。届いた結果を元の入力欄へ入れ、すべて届いたら、変換中の文字列も確定する。
+/// 結果を待たずに終えた入力。届いた結果を元の入力欄へ入れ、すべて届いたら（[`Command::End`] への答えまで）、変換中の
+/// 文字列も確定する。
 struct Leaving {
     session: u64,
     field: Field,
@@ -185,12 +186,21 @@ fn end(closing: bool, cx: &mut App) {
         return;
     };
     let state = std::mem::take(&mut composer.state);
-    let pending = std::mem::take(&mut composer.pending);
+    let mut pending = std::mem::take(&mut composer.pending);
     let text = state.text();
     if composer.engine.take().is_some() {
-        let waiting = !pending.is_empty();
+        // 変換中なら、エンジンが後から変えた結果（打鍵の結果とは別に届く）が、まだ届いていないことがある。入力を終えたと
+        // エンジンが答えるまで待ち、その前に届いた結果を元の欄へ入れる。
+        composer.serial += 1;
+        let serial = composer.serial;
+        // 変換中の文字列が無く候補だけが出ているときも、エンジンは後から確定することがある（ワーカーは、状態が空でない
+        // 間は結果を受け取り続ける）。
+        let waiting = !pending.is_empty() || state != State::default();
         let kept = waiting || (closing && !text.is_empty());
         if kept {
+            if waiting {
+                pending.push_back((serial, None));
+            }
             composer.leaving.push(Leaving {
                 session: composer.session,
                 field: field.clone(),
@@ -201,7 +211,7 @@ fn end(closing: bool, cx: &mut App) {
         }
         // 届いていない結果が、後の入力に混ざらないようにする。
         composer.session += 1;
-        send(Command::End, cx);
+        send(Command::End { serial }, cx);
         if waiting {
             // 変換中の文字列は、欄からいったん消える。
             let window = field.window;
@@ -419,7 +429,10 @@ fn deliver(leaving: Leaving, window: &mut Window, cx: &mut App) {
 fn leaving_event(i: usize, update: Update, cx: &mut App) {
     let leaving = &mut cx.global_mut::<Composer>().leaving;
     let unused = answered(&mut leaving[i].pending, &update);
-    leaving[i].state = update.state;
+    // 入力を終えたという答えは状態を持たないので、前に届いた状態を確定する。
+    if !update.ended {
+        leaving[i].state = update.state;
+    }
     let field = leaving[i].field.clone();
     let (rest, after) = match leaving[i].pending.is_empty() {
         true => {

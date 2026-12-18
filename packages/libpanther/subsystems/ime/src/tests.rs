@@ -137,6 +137,64 @@ fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
     assert_eq!(starts.try_iter().count(), 2);
 }
 
+/// 変換中は、依頼が無くても、エンジンが後から変えた結果が届く。
+#[test]
+fn late_changes_arrive_without_a_command() {
+    struct Live(Fake);
+    impl Backend for Live {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            self.0.engines()
+        }
+        fn begin(&mut self, engine: &str) -> Result<()> {
+            self.0.begin(engine)
+        }
+        fn key(&mut self, key: Key) -> Result<Outcome> {
+            self.0.key(key)
+        }
+        fn select(&mut self, index: usize) -> Result<Outcome> {
+            self.0.select(index)
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            self.0.more()
+        }
+        fn poll(&mut self) -> Result<Option<Outcome>> {
+            let changed = self.0.0 == "a";
+            if changed {
+                self.0.0 = "A".into();
+            }
+            Ok(changed.then(|| self.0.outcome("", true)))
+        }
+        fn end(&mut self) -> Result<()> {
+            self.0.end()
+        }
+    }
+    let ime = Ime::spawn(|| Ok(Box::new(Live(Fake(String::new())))), |_| Ok(()));
+    ime.send(Command::Begin {
+        session: 1,
+        engine: "fake".into(),
+    });
+    ime.send(key(0x61, 7));
+    let u = updates(&ime, 3);
+    assert_eq!((u[1].state.text().as_str(), u[1].serial), ("a", Some(7)));
+    let late = (u[2].state.text(), u[2].serial, u[2].unused);
+    assert_eq!(late, ("A".into(), None, None));
+
+    // 入力を終えるときは、後から変えた結果を届けてから、終えたことを知らせる。
+    let ime = Ime::spawn(|| Ok(Box::new(Live(Fake(String::new())))), |_| Ok(()));
+    ime.send(Command::Begin {
+        session: 2,
+        engine: "fake".into(),
+    });
+    ime.send(key(0x61, 7));
+    ime.send(Command::End { serial: 8 });
+    let u = updates(&ime, 4);
+    assert_eq!((u[1].state.text().as_str(), u[1].serial), ("a", Some(7)));
+    assert_eq!((u[2].state.text().as_str(), u[2].ended), ("A", false));
+    let ended = (u[3].session, u[3].serial, u[3].ended);
+    assert_eq!(ended, (2, Some(8), true));
+    assert!(ime.events.recv_timeout(Duration::from_millis(200)).is_err());
+}
+
 /// 一覧を調べている間にエンジンが落ちても、変換中の字は確定する。
 #[test]
 fn a_crash_while_listing_keeps_the_typed_text() {
@@ -216,9 +274,14 @@ fn without_an_engine_every_key_comes_back() {
     });
     let chosen = &updates(&ime, 1)[0];
     assert_eq!((chosen.serial, chosen.unused), (Some(2), None));
-    // 入力を終えた後の依頼には、何も返さない。
-    ime.send(Command::End);
-    ime.send(key(0x61, 2));
+    // 入力を終えたことは返し、その後の依頼には、何も返さない。
+    ime.send(Command::End { serial: 3 });
+    let ended = &updates(&ime, 1)[0];
+    assert_eq!(
+        (ended.session, ended.serial, ended.ended),
+        (1, Some(3), true)
+    );
+    ime.send(key(0x61, 4));
     ime.send(Command::List);
     let next = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(next, Event::Engines(vec![]));
@@ -390,9 +453,15 @@ fn requests_to_a_stopped_worker_still_come_back() {
         (1, Some(1), Some(1))
     );
     assert_eq!((u[1].serial, u[1].unused), (Some(2), None));
-    ime.send(Command::End);
-    ime.send(key(0x61, 3));
-    assert!(ime.take_events().is_empty());
+    ime.send(Command::End { serial: 3 });
+    ime.send(key(0x61, 4));
+    let ended = Update {
+        session: 1,
+        serial: Some(3),
+        ended: true,
+        ..Update::default()
+    };
+    assert_eq!(ime.take_events(), [Event::Update(ended)]);
 }
 
 /// ドロップは、残っている依頼よりもエンジンの終了を先にする。
@@ -584,6 +653,68 @@ fn forgetting_waits_for_the_engine_that_is_saving() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// 入力を終えるときにエンジンが止まっても、そのロックは外さずに持ち、続けて消すときに引き継ぐ。外すと、その間に
+/// ほかのプロセスが同じ学習を使って書き出し、その内容まで消すことがある。
+#[test]
+fn a_stopped_engine_keeps_its_lock_until_forgetting() {
+    /// 後から変えた結果を受け取ろうとすると止まるエンジン。
+    struct Breaks;
+    impl Backend for Breaks {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            Ok(Vec::new())
+        }
+        fn begin(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn key(&mut self, _: Key) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn select(&mut self, _: usize) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn poll(&mut self) -> Result<Option<Outcome>> {
+            Err("crashed".into())
+        }
+        fn end(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+
+    let dir = fresh_dir("stopped");
+    let (log, logged) = mpsc::channel();
+    let (started, forgotten) = (dir.clone(), dir.clone());
+    let ime = Ime::spawn(
+        move || {
+            Ok(Box::new(Locked {
+                backend: Box::new(Breaks),
+                _lock: lock(&started)?,
+            }))
+        },
+        move |held| {
+            log.send(held.is_some())?;
+            forget(&forgotten, held)
+        },
+    );
+    ime.send(begin(1));
+    updates(&ime, 1);
+    ime.send(Command::End { serial: 0 });
+    assert!(updates(&ime, 1)[0].ended);
+    // エンジンは止まったが、ロックは持ったまま
+    assert!(lock(&dir).is_err());
+    ime.send(Command::Forget);
+    let forgot = (0..2)
+        .map(|_| ime.events.recv_timeout(Duration::from_secs(5)).unwrap())
+        .find(|e| matches!(e, Event::Forgot { .. }));
+    assert_eq!(forgot, Some(Event::Forgot { failed: false }));
+    assert_eq!(logged.try_iter().collect::<Vec<_>>(), [true]);
+    drop(ime);
+    drop(lock(&dir).unwrap());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// 消すときは、終了したエンジンのロックを外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスがエンジンを使い、
 /// 消すように頼んだ後に覚えた内容まで消すことがある。
 #[test]
@@ -630,4 +761,22 @@ fn fresh_dir(name: &str) -> std::path::PathBuf {
     let dir = std::env::temp_dir().join(name);
     std::fs::create_dir(&dir).unwrap();
     dir
+}
+
+/// 見本のワーカーは、入力を終えたことをすぐに返す。ほかの依頼には何も返さない。
+#[test]
+fn the_fixed_engine_answers_the_end() {
+    let (ime, commands, _events) = Ime::fixed();
+    ime.send(begin(5));
+    ime.send(key(0x61, 1));
+    assert!(ime.take_events().is_empty());
+    ime.send(Command::End { serial: 2 });
+    let ended = Update {
+        session: 5,
+        serial: Some(2),
+        ended: true,
+        ..Update::default()
+    };
+    assert_eq!(ime.take_events(), [Event::Update(ended)]);
+    assert_eq!(commands.try_iter().count(), 3);
 }
