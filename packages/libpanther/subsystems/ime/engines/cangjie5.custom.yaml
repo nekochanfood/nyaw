@@ -1,0 +1,10 @@
+# 利用者の辞書（words_cangjie5.txt。src/windows/panther.rs が書く）を足す。
+patch:
+  "engine/translators/@before 1": table_translator@custom_phrase
+  custom_phrase:
+    dictionary: ""
+    user_dict: words_cangjie5
+    db_class: stabledb
+    enable_completion: false
+    enable_sentence: false
+    initial_quality: 99

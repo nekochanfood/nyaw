@@ -271,6 +271,23 @@ fn wait(
     panic!("expected {done:?}, got {typed:?}");
 }
 
+/// 送った打鍵の結果がすべて届き（待っている間は、押しても選ばない）、候補欄が出そろうのを待つ。候補欄のパネルを選んで返る。
+fn settle_candidates(kit: &mut impl Driver<KeyboardTest>) {
+    let deadline = std::time::Instant::now() + RUNNING;
+    while kit.app(|cx| ui::keyboard::awaiting(cx)) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the keys got no results"
+        );
+        kit.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    kit.select_panel(1);
+    for _ in 0..CANDIDATES_SETTLE {
+        kit.step();
+    }
+}
+
 /// 実際の変換エンジンで、キーを押してから入力欄に入るまでを通す。
 #[gpui::test]
 #[ignore = "needs the mozc engine (fcitx5-mozc on Linux)"]
@@ -310,8 +327,8 @@ fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
     wait(&mut kit, "日本語\nあ", true, STARTING);
 }
 
-/// 実際の変換エンジンが学習を置く、この試験だけが使う新しいフォルダー。ドロップすると消す。利用者の学習を変えず、
-/// 並べて走る試験とも保存先のロック（`ime/lock`）を取り合わない。
+/// 実際の変換エンジンが学習と設定（登録した単語など）を置く、この試験だけが使う新しいフォルダー。ドロップすると消す。
+/// 利用者やほかの実行の学習と辞書を変えず、並べて走る試験とも保存先のロック（`ime/lock`）を取り合わない。
 struct Learned(std::path::PathBuf);
 
 impl Learned {
@@ -336,7 +353,7 @@ impl Drop for Learned {
 
 /// 中国語と韓国語の実際の変換エンジンでも、同じ操作で変換できる。キーも候補も押すだけなので、どのランタイムでも通す。
 fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTest>) {
-    use kernel::subsystems::ime::Ime;
+    use kernel::subsystems::ime::{self, Ime};
     keyboard::shared().as_ref().unwrap();
     let learned = Learned::new();
     kit.set_ime(Ime::start_in(learned.0.clone()));
@@ -353,6 +370,12 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
         });
         preferences::edit_keyboards(cx, |k| *k = k.clone().with(list));
     });
+    // 学習の保存先は新しいので、前に実行したときに登録した単語は無い。
+    let word = ime::Word {
+        text: "猫罐头".into(),
+        reading: "nihao".into(),
+        ..Default::default()
+    };
     kit.click("keyboard-test-field").step().step();
     // nihao。候補を押して確定する。
     for key in ["AB06", "AD08", "AC06", "AC01", "AD09"] {
@@ -361,20 +384,7 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
             .click(format!("key-{key}").leak());
     }
     wait(kit, "", true, STARTING);
-    // 送った打鍵の結果がすべて届き（待っている間は、押しても選ばない）、候補欄が出そろうのを待ってから押す。
-    let deadline = std::time::Instant::now() + RUNNING;
-    while kit.app(|cx| ui::keyboard::awaiting(cx)) {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "the keys got no results"
-        );
-        kit.step();
-        std::thread::sleep(std::time::Duration::from_millis(10));
-    }
-    kit.select_panel(1);
-    for _ in 0..CANDIDATES_SETTLE {
-        kit.step();
-    }
+    settle_candidates(kit);
     kit.click("candidate-0");
     wait(kit, "你好", false, RUNNING);
 
@@ -389,6 +399,46 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
     wait(kit, "你好한", false, STARTING);
     kit.select_panel(1).click("key-RTRN");
     wait(kit, "你好한글\n", false, RUNNING);
+
+    // 登録した単語は、次の変換で候補に出る。
+    let edit = ime::Edit::Add(word.clone());
+    kit.app(|cx| {
+        ui::keyboard::edit_engine(pinyin.into(), edit, cx);
+        preferences::edit_keyboards(cx, |k| k.select(0));
+    });
+    kit.step().step();
+    for key in ["AB06", "AD08", "AC06", "AC01", "AD09"] {
+        kit.select_panel(1)
+            .step()
+            .click(format!("key-{key}").leak());
+    }
+    wait(kit, "你好한글\n", true, STARTING);
+    settle_candidates(kit);
+    // 前に確定した候補の学習で、順位が変わることがある。登録した単語を、位置ではなく文字列で探す。
+    let at = kit.app(|cx| {
+        ui::keyboard::candidates(cx)
+            .iter()
+            .position(|c| *c == word.text)
+    });
+    let at = at.expect("the registered word is not a candidate");
+    kit.click(format!("candidate-{at}").leak());
+    wait(kit, "你好한글\n猫罐头", false, RUNNING);
+    kit.app(|cx| ui::keyboard::open_engine_settings(pinyin.into(), cx));
+    let settings = (0..200).find_map(|_| {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        kit.step();
+        kit.app(|cx| ui::keyboard::engine_settings(pinyin, cx).cloned())
+    });
+    let settings = settings.expect("the settings did not arrive");
+    // 前から辞書にある単語は消さないので、数ではなく、登録した単語があるかを確かめる。
+    let words = settings.dictionary.unwrap().words;
+    assert!(
+        words
+            .iter()
+            .any(|w| (&w.text, &w.reading) == (&word.text, &word.reading)),
+        "{words:?}"
+    );
+    assert!(!settings.failed && !settings.options.is_empty());
     // 学習の保存先を消す前に、エンジンを終了させる（`kit` は、この関数より後にドロップされる）。
     kit.set_ime(Ime::fixed().0);
     drop(learned);
@@ -485,3 +535,189 @@ fn settings_clears_the_learned_words_after_a_confirmation(cx: &mut gpui::TestApp
     kit.step().settle();
     assert!(kit.try_bounds("keyboard-forget-failed").is_none());
 }
+
+/// 変換エンジンの設定の画面で、好みを変え、単語を登録して削除し、学習した内容を消せる。
+fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(kit: &mut K) {
+    use kernel::subsystems::ime::{
+        Choice, Command, Dictionary, Edit, Engine, Event, Ime, Learning, OFF, ON, Reading, Word,
+    };
+    use settings::Page;
+    keyboard::shared().as_ref().unwrap();
+    let (ime, commands, events) = Ime::fixed();
+    kit.set_ime(ime);
+    kit.app(|cx| {
+        preferences::edit_keyboards(cx, |k| {
+            let converted = LanguageKeyboard {
+                engine: Some("cat".into()),
+                ..xkb("zh-Hans", "cn", "")
+            };
+            *k = k.clone().with([xkb("en", "us", ""), converted]);
+        });
+    });
+    kit.click("settings-input")
+        .click("settings-keyboards")
+        .settle();
+    assert!(kit.try_bounds("keyboard-engine-0").is_none());
+    let engine = |id: &str| Engine {
+        id: id.into(),
+        name: "Cat".into(),
+        language: "zh-Hans".into(),
+    };
+    let listed = vec![engine("dog"), engine("cat")];
+    events.send(Event::Engines(listed)).unwrap();
+    kit.step().settle();
+    // 足してあるキーボードのエンジンだけが並ぶ。
+    assert!(kit.try_bounds("keyboard-engine-1").is_none());
+    kit.click("keyboard-engine-0").settle();
+    let asked = Command::Settings {
+        engine: "cat".into(),
+    };
+    assert!(commands.try_iter().any(|c| c == asked));
+    let mut now = kernel::subsystems::ime::Settings {
+        engine: "cat".into(),
+        options: vec![
+            Choice {
+                id: "full_shape".into(),
+                name: "Wide".into(),
+                value: OFF.into(),
+                values: Vec::new(),
+            },
+            Choice {
+                id: "Order".into(),
+                name: "Order".into(),
+                value: "a".into(),
+                values: vec![("a".into(), "A".into()), ("b".into(), "B".into())],
+            },
+        ],
+        dictionary: Some(Dictionary {
+            reading: Reading::Letters,
+            kinds: vec!["noun".into(), "place".into()],
+            words: Vec::new(),
+        }),
+        learning: Learning::Own,
+        learned_together: false,
+        failed: false,
+        unavailable: false,
+    };
+    let mut answer = |kit: &mut K, change: &dyn Fn(&mut kernel::subsystems::ime::Settings)| {
+        change(&mut now);
+        events.send(Event::Settings(now.clone())).unwrap();
+        kit.step().settle();
+    };
+    let edited = |kit: &mut K| {
+        kit.step();
+        let edits = commands.try_iter().filter_map(|c| match c {
+            Command::Edit { engine, edit } => Some((engine, edit)),
+            _ => None,
+        });
+        let edits: Vec<_> = edits.collect();
+        assert!(edits.iter().all(|(engine, _)| engine == "cat"));
+        edits.into_iter().map(|(_, edit)| edit).collect::<Vec<_>>()
+    };
+    let set = |id: &str, value: &str| Edit::Set {
+        id: id.into(),
+        value: value.into(),
+    };
+    answer(&mut *kit, &|_| {});
+    kit.click("engine-option-full_shape");
+    assert_eq!(edited(&mut *kit), [set("full_shape", ON)]);
+    answer(&mut *kit, &|s| s.options[0].value = ON.into());
+    kit.click("engine-option-full_shape");
+    assert_eq!(edited(&mut *kit), [set("full_shape", OFF)]);
+    answer(&mut *kit, &|s| s.options[0].value = OFF.into());
+    // 結果を待つ間にもう一度押すと、頼んだ値から次の値を決める（同じ値を 2 回送らない）。
+    kit.click("engine-option-full_shape");
+    assert_eq!(edited(&mut *kit), [set("full_shape", ON)]);
+    kit.click("engine-option-full_shape");
+    assert_eq!(edited(&mut *kit), [set("full_shape", OFF)]);
+    answer(&mut *kit, &|s| s.options[0].value = ON.into());
+    answer(&mut *kit, &|s| s.options[0].value = OFF.into());
+    kit.click("engine-option-Order").settle();
+    kit.click("engine-option-Order-1").settle();
+    assert_eq!(edited(&mut *kit), [set("Order", "b")]);
+    answer(&mut *kit, &|s| s.options[1].value = "b".into());
+
+    // 単語と読みを打ち、種類を選んで登録する。揃うまでは登録できない。
+    kit.click("engine-words").settle();
+    let pages = [Page::Keyboards, Page::Engine, Page::EngineWords];
+    assert_eq!(kit.read(|s| s.pages.clone()), pages);
+    kit.click("engine-word-add");
+    assert_eq!(edited(&mut *kit), []);
+    kit.click("engine-word-text").step().step();
+    kit.select_panel(1).step().click("key-AC01");
+    // 別の欄を押すと、キーボードは新しいパネルで開き直す。
+    kit.select_panel(0)
+        .click("engine-word-reading")
+        .step()
+        .step();
+    let keyboard = kit.find("key-AB03").unwrap();
+    for key in ["key-AB03", "key-AB05"] {
+        kit.select_panel(keyboard).step().click(key);
+    }
+    kit.select_panel(0).settle();
+    kit.click("engine-word-kind").settle();
+    kit.click("engine-word-kind-1").settle();
+    // 単語と読みの欄に打った文字列。
+    let typed = |kit: &mut K| {
+        kit.read(|s| {
+            let (text, reading) = s.engine.typed();
+            format!("{text}/{reading}")
+        })
+    };
+    assert_eq!(typed(&mut *kit), "a/cb");
+    kit.click("engine-word-add");
+    let word = Word {
+        text: "a".into(),
+        reading: "cb".into(),
+        kind: "place".into(),
+    };
+    assert_eq!(edited(&mut *kit), [Edit::Add(word.clone())]);
+    assert!(kit.try_bounds("engine-word-0").is_none());
+    let added = word.clone();
+    answer(&mut *kit, &|s| {
+        s.dictionary.as_mut().unwrap().words = vec![added.clone()];
+    });
+    assert!(kit.try_bounds("engine-word-0").is_some());
+    // 登録できたら、単語と読みの欄を空にする（空なので、もう一度は登録できない）。
+    assert_eq!(typed(&mut *kit), "/");
+    kit.click("engine-word-add");
+    assert_eq!(edited(&mut *kit), []);
+    kit.click("engine-word-remove-0");
+    assert_eq!(edited(&mut *kit), [Edit::Remove(word.clone())]);
+    // 保存できなければ知らせる。
+    assert!(kit.try_bounds("engine-failed").is_none());
+    answer(&mut *kit, &|s| s.failed = true);
+    assert!(kit.try_bounds("engine-failed").is_some());
+    // 削除し直して保存できたが、エンジンを起動し直せなかったことは、保存の失敗とは分けて知らせる。
+    kit.click("engine-word-remove-0");
+    assert_eq!(edited(&mut *kit), [Edit::Remove(word)]);
+    answer(&mut *kit, &|s| {
+        (s.failed, s.unavailable) = (false, true);
+        s.dictionary.as_mut().unwrap().words.clear();
+    });
+    assert!(kit.try_bounds("engine-failed").is_none());
+    assert!(kit.try_bounds("engine-unavailable").is_some());
+    assert!(kit.try_bounds("engine-word-0").is_none());
+    kit.click("settings-back").settle();
+
+    // 学習した内容は、確かめてから消す。
+    kit.click("engine-forget").step();
+    assert_eq!(edited(&mut *kit), []);
+    let confirm = kit.find("confirm-ok").unwrap();
+    kit.select_panel(confirm).click("confirm-ok").step();
+    assert_eq!(edited(&mut *kit), [Edit::Forget]);
+    // デスクトップと共有するエンジンでは、消す操作の代わりに説明を出す。
+    kit.select_panel(0).settle();
+    answer(&mut *kit, &|s| {
+        s.learning = Learning::Shared;
+        s.dictionary = None;
+    });
+    assert!(kit.try_bounds("engine-forget").is_none());
+    assert!(kit.try_bounds("engine-words").is_none());
+    assert!(kit.try_bounds("engine-shared").is_some());
+}
+on_every_runtime!(
+    settings_of_an_engine_change_options_words_and_learning,
+    |_, _| Settings::new(0),
+    ui::install
+);

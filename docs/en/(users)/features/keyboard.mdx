@@ -166,7 +166,7 @@ On Windows, nyaw includes the conversion engines below. They run separately from
 | Japanese | Mozc |
 | Chinese (Simplified) | Rime Pinyin |
 | Chinese (Traditional) | Rime Bopomofo and Cangjie |
-| Korean | libhangul with the 2-set layout. To convert a syllable to Hanja, type it and press the Hanja key or F9. |
+| Korean | libhangul. It starts with the 2-set layout, and you can switch to others such as 3-set. To convert a syllable to Hanja, type it and press the Hanja key or F9. |
 
 On Linux, install [fcitx5](https://fcitx-im.org/) and an engine for your language, such as `fcitx5-mozc` for Japanese, `fcitx5-chinese-addons` or `fcitx5-rime` for Chinese, or `fcitx5-hangul` for Korean, and the keyboards become available to add. nyaw starts its own fcitx5, so the input method on your desktop isn't affected. The first time you use Rime, it doesn't convert until its dictionary is ready.
 
@@ -175,6 +175,21 @@ Password fields don't convert text.
 nyaw remembers the words and choices from your conversions to improve later ones. To delete them, go to **Settings** → **Input** → **Keyboard languages** and choose **Clear learned words**. On Linux, words learned by some engines, such as Mozc and Anthy, stay because your desktop shares them.
 
 When two copies of nyaw are running, only the one where you first selected a text field or opened the keyboard settings can convert, so they don't overwrite each other's learned words.
+
+### Set up a conversion engine
+
+**Settings** → **Input** → **Keyboard languages** lists the engine of each keyboard you added as **Conversion settings**. Choose one to open its settings. What you can change depends on the engine.
+
+| Conversion engine | Options | User dictionary | Clear learned words |
+| --- | --- | --- | --- |
+| Mozc (Windows) | Punctuation, space width, suggestions, learning, and more | Word, reading, and part of speech | Yes |
+| Rime (Windows) | Fuzzy pinyin, character set, symbol width, and more | Word and reading | Yes |
+| libhangul (Windows) | Keyboard layout | No | Doesn't learn |
+| fcitx5 engines (Linux) | The options the engine provides | Pinyin and Shuangpin only | Only words kept by nyaw |
+
+Your dictionary and options stay when you clear the learned words. On Linux, Pinyin and Shuangpin share their dictionary and learned words, so clearing one clears both.
+
+On Linux, engines such as Mozc and Anthy share their dictionary and learned words with the other apps on your desktop. nyaw can't change them, so use the engine's own settings tool.
 
 ## Settings
 

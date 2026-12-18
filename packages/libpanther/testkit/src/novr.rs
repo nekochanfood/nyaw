@@ -240,4 +240,7 @@ impl<V: Render> Driver<V> for NoVrKit<'_, V> {
     fn set_ime(&mut self, ime: Ime) {
         self.kernel.set_ime(ime);
     }
+    fn find(&mut self, selector: &'static str) -> Option<PanelId> {
+        NoVrKit::find(self, selector)
+    }
 }

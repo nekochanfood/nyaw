@@ -15,6 +15,52 @@ fn fcitx_languages_become_the_codes_of_the_screens() {
     }
 }
 
+#[test]
+fn words_keep_their_text_in_the_fcitx_dictionary() {
+    let word = |text: &str| Word {
+        text: text.into(),
+        reading: "mao".into(),
+        kind: String::new(),
+    };
+    let line = |text: &str| custom_phrase(&word(text));
+    assert_eq!(line("猫").as_deref(), Some("mao,1=\"猫\"\n"));
+    assert_eq!(line(r#"a"\b"#).as_deref(), Some("mao,1=\"a\\\"\\\\b\"\n"));
+    // fcitx5 が `#` を 1 つ外すので、2 つにする。
+    assert_eq!(line("#猫").as_deref(), Some("mao,1=\"##猫\"\n"));
+    assert_eq!(line("#$猫"), None);
+    assert_eq!(line("$猫").as_deref(), Some("mao,1=\"$猫\"\n"));
+    // 書けない単語は、登録するときに断る。
+    assert!(!writable("pinyin", &word("#$猫")));
+    assert!(writable("pinyin", &word("#猫")));
+    // 双拼の学習を消すと、拼音の学習も消える。
+    assert!(
+        learned_together("shuangpin") && learned_together("pinyin") && !learned_together("rime")
+    );
+}
+
+#[test]
+fn only_engine_names_choose_what_forgetting_removes() {
+    let dir = Path::new("/app");
+    let data = dir.join(DATA);
+    // 保存先の外や、ほかのエンジンの置き場を指す名前は断る（何も消さない）。
+    for engine in ["", "..", "../..", "a/b", "/etc", "table", "pinyin/../.."] {
+        assert!(learned(dir, Some(engine)).is_err(), "{engine:?}");
+        assert_eq!(learning(dir, engine), Learning::Unknown, "{engine:?}");
+    }
+    assert_eq!(
+        learned(dir, Some("wbx")).unwrap(),
+        [
+            data.join("table/wbx.history"),
+            data.join("table/wbx.user.dict"),
+        ]
+    );
+    assert_eq!(learned(dir, Some("kkc")).unwrap(), [data.join("kkc")]);
+    assert_eq!(
+        learned(dir, Some("shuangpin")).unwrap(),
+        [data.join("pinyin")]
+    );
+}
+
 /// テストの間だけ使うフォルダー。fcitx5 より先に宣言する（後にドロップされ、fcitx5 が終了してから消える）。
 struct Dir(std::path::PathBuf);
 
@@ -28,7 +74,8 @@ fn start(name: &str) -> (Dir, Fcitx) {
     start_with(name, Arc::new(AtomicBool::new(false)))
 }
 
-fn start_with(name: &str, stop: Arc<AtomicBool>) -> (Dir, Fcitx) {
+/// 新しく作ったテスト用のフォルダー。
+fn fresh(name: &str) -> Dir {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -37,7 +84,11 @@ fn start_with(name: &str, stop: Arc<AtomicBool>) -> (Dir, Fcitx) {
     let path = std::env::temp_dir().join(name);
     // 共有の一時フォルダーに、ほかの利用者が先に置いたもの（リンクなど）を使わないよう、新しく作れたときだけ使う。
     std::fs::create_dir(&path).unwrap();
-    let dir = Dir(path);
+    Dir(path)
+}
+
+fn start_with(name: &str, stop: Arc<AtomicBool>) -> (Dir, Fcitx) {
+    let dir = fresh(name);
     let fcitx = Fcitx::start(&dir.0, stop, None).unwrap();
     (dir, fcitx)
 }
@@ -333,11 +384,84 @@ fn a_stop_ends_fcitx_even_while_waiting() {
     assert!(f.end().is_err());
 }
 
+/// 入っているエンジンの好みの項目を変えられ、登録した単語と学習した内容は別々に残る。
+#[test]
+#[ignore = "needs fcitx5 with mozc, chinese-addons and hangul"]
+fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
+    use crate::{Edit, Word, change};
+    let word = Word {
+        text: "猫\"罐\\头".into(),
+        reading: "maomao".into(),
+        kind: String::new(),
+    };
+    let (dir, f) = start("settings");
+    drop(f);
+    change(&dir.0, Some("pinyin"), &Edit::Add(word.clone())).unwrap();
+    for engine in ["mozc", "hangul"] {
+        assert!(change(&dir.0, Some(engine), &Edit::Add(word.clone())).is_err());
+    }
+    let restart = || Fcitx::start(&dir.0, Arc::default(), None).unwrap();
+    let typed = |f: &mut Fcitx, engine: &str, text: &str| {
+        f.begin(engine).unwrap();
+        write(f, text).state
+    };
+    let shown = |f: &mut Fcitx| {
+        let state = typed(f, "pinyin", "maomao");
+        let found = state.candidates.iter().take(3).any(|c| *c == word.text);
+        assert!(found, "{state:?}");
+    };
+    let mut f = restart();
+    shown(&mut f);
+    let settings = f.settings("pinyin").unwrap();
+    assert_eq!(
+        settings.dictionary.unwrap().words,
+        std::slice::from_ref(&word)
+    );
+    assert_eq!(settings.learning, Learning::Own);
+    assert_eq!(f.settings("mozc").unwrap().learning, Learning::Shared);
+    assert!(f.settings("no-such-engine").unwrap().options.is_empty());
+
+    // 配列を変えると、次の入力から変わる。起動し直しても、fcitx5 が保存できなくても、学習した内容を消しても残る。
+    assert_eq!(typed(&mut f, "hangul", "k").text(), "ㅏ");
+    f.set("hangul", "Keyboard", "Sebeolsik 390").unwrap();
+    assert!(f.set("hangul", "Keyboard", "no such layout").is_err());
+    assert!(f.set("hangul", "no such option", ON).is_err());
+    assert_eq!(typed(&mut f, "hangul", "k").text(), "ㄱ");
+    f.set("pinyin", "Learning", OFF).unwrap();
+    drop(f);
+    // fcitx5 が保存できなかったとき（保存先のファイルが無いのと同じ）も、起動し直すと残る。
+    std::fs::remove_file(dir.0.join("fcitx5/config/conf/hangul.conf")).unwrap();
+    for engine in [Some("pinyin"), None] {
+        change(&dir.0, engine, &Edit::Forget).unwrap();
+        assert!(learned(&dir.0, engine).unwrap().iter().all(|p| !p.exists()));
+        let mut f = restart();
+        shown(&mut f);
+        assert_eq!(typed(&mut f, "hangul", "k").text(), "ㄱ");
+        let options = f.settings("pinyin").unwrap().options;
+        let learning = options.iter().find(|o| o.id == "Learning").unwrap();
+        assert_eq!(learning.value, OFF);
+    }
+
+    // どのエンジンの項目も読める。一覧は目で確かめる。
+    let mut f = restart();
+    for engine in f.engines().unwrap() {
+        let settings = f.settings(&engine.id).unwrap();
+        println!("{} {:?}", engine.id, settings.learning);
+        if engine.id == "wbx" {
+            assert_eq!(settings.learning, Learning::Own);
+        }
+        for o in settings.options {
+            println!("  {} = {} ({}) {:?}", o.id, o.value, o.name, o.values);
+            assert!(o.values.is_empty() || o.values.iter().any(|(id, _)| *id == o.value));
+        }
+    }
+}
+
 /// アプリが落ちて学習のロックのファイルを閉じても、ファイルを渡した子（fcitx5）が終わるまでは、ほかのプロセスは
 /// ロックを取れない。
 #[test]
 fn a_shared_lock_lasts_until_the_child_ends() {
-    let dir = lock_dir("shared-lock");
+    let dir = fresh("shared-lock");
     let file = crate::lock(&dir.0).unwrap();
     let mut command = Command::new("sleep");
     command.arg("60");
@@ -358,22 +482,10 @@ fn a_shared_lock_lasts_until_the_child_ends() {
     }
 }
 
-/// 試験ごとの、学習のロックを置くディレクトリ。
-fn lock_dir(name: &str) -> Dir {
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let name = format!("ime-test-{}-{nanos}-{name}", std::process::id());
-    let path = std::env::temp_dir().join(name);
-    std::fs::create_dir(&path).unwrap();
-    Dir(path)
-}
-
 /// 子（fcitx5）が起動して残ったプロセス（mozc_server）は、ロックを持たない。子が終われば、ほかのプロセスがロックを取れる。
 #[test]
 fn a_shared_lock_does_not_pass_to_what_the_child_starts() {
-    let dir = lock_dir("left-behind");
+    let dir = fresh("left-behind");
     let file = crate::lock(&dir.0).unwrap();
     let mut command = Command::new("sh");
     command
@@ -589,6 +701,45 @@ fn a_dropped_bus_that_does_not_answer_ends_in_its_own_time() {
         status.and_then(|status| status.signal()),
         Some(libc::SIGKILL)
     );
+}
+
+/// 拼音の辞書を書き出せなくても fcitx5 は起動し、拼音と双拼の設定だけが失敗を示す。
+#[test]
+#[ignore = "needs fcitx5"]
+fn an_unwritable_pinyin_dictionary_fails_only_pinyin() {
+    let dir = fresh("phrases");
+    // 置き換える先がフォルダーだと、辞書を書き出せない。
+    std::fs::create_dir_all(dir.0.join(DATA).join("pinyin/customphrase/x")).unwrap();
+    let mut f = Fcitx::start(&dir.0, Arc::new(AtomicBool::new(false)), None).unwrap();
+    for engine in PINYIN {
+        assert!(f.settings(engine).unwrap().failed, "{engine}");
+    }
+    assert!(!f.settings("hangul").unwrap().failed);
+}
+
+#[test]
+fn forgetting_one_engine_removes_only_its_own_learning() {
+    use crate::{Edit, change};
+
+    let dir = fresh("forget-one");
+    let data = dir.0.join(DATA);
+    // エンジンの名前と同じでも、エンジンの学習でないもの（句読点の設定）は消さない。
+    std::fs::create_dir_all(data.join("punctuation")).unwrap();
+    change(&dir.0, Some("punctuation"), &Edit::Forget).unwrap();
+    assert!(data.join("punctuation").exists());
+    // 学習するかを選べる表形式のエンジンは、まだ学習した内容が無くても消せる（何も消さない）。
+    change(&dir.0, Some("wbx"), &Edit::Forget).unwrap();
+    // 置き場を持たない名前は断る。
+    assert!(change(&dir.0, Some("table"), &Edit::Forget).is_err());
+    // ほかのアプリと共有する学習は、このアプリからは消さない。
+    assert!(change(&dir.0, Some("mozc"), &Edit::Forget).is_err());
+    // 表形式のエンジンは、自分のファイルだけを消す。
+    std::fs::create_dir_all(data.join("table")).unwrap();
+    std::fs::write(data.join("table/wbx.history"), "").unwrap();
+    std::fs::write(data.join("table/other.history"), "").unwrap();
+    change(&dir.0, Some("wbx"), &Edit::Forget).unwrap();
+    assert!(!data.join("table/wbx.history").exists());
+    assert!(data.join("table/other.history").exists());
 }
 
 /// 番号 `fd` のファイルを開けるよう、開ける数のソフトの上限を上げる。ハードの上限が足りなければ `false`。

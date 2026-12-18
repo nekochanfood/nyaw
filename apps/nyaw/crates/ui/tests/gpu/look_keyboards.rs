@@ -1,12 +1,15 @@
 //! 見た目の確認用: nyaw の入力欄のキーボード（候補欄、広げた候補、地球儀の一覧を開いた状態）と、設定のキーボードの一覧、足す言語、
-//! 足すキーボードの各画面を、ダーク（英語）とライト（日本語）で実 GPU で描画し、`target/tmp/look-keyboards-*.bmp` に書き出す。
+//! 足すキーボード、変換エンジンの設定、ユーザー辞書の各画面を、ダーク（英語）とライト（日本語）で実 GPU で描画し、`target/tmp/look-keyboards-*.bmp` に書き出す。
 //! 一覧を開くとキーボードの絵が変わることだけを検査する。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use design::Mode;
 use gpui::{AppContext, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point, px};
-use kernel::subsystems::ime::{Command, Engine, Event, Segment, State, Update};
+use kernel::subsystems::ime::{
+    Choice, Command, Dictionary, Engine, Event, Learning, OFF, ON, Reading, Segment, State, Update,
+    Word,
+};
 use preferences::{KeyboardForm, LanguageKeyboard};
 use settings::{Category, Page, Settings};
 use ui::{PanelControl, Shell, capture, keyboard, open_panel_window};
@@ -83,6 +86,45 @@ fn kanji() -> State {
     }
 }
 
+/// 変換エンジンの設定。翻訳のある項目と、エンジンが付けた名前のまま出す項目を混ぜる。
+fn engine_settings() -> kernel::subsystems::ime::Settings {
+    let choice = |id: &str, value: &str, values: &[(&str, &str)]| Choice {
+        id: id.into(),
+        name: id.into(),
+        value: value.into(),
+        values: values
+            .iter()
+            .map(|(v, n)| (v.to_string(), n.to_string()))
+            .collect(),
+    };
+    let word = |text: &str, reading: &str, kind: &str| Word {
+        text: text.into(),
+        reading: reading.into(),
+        kind: kind.into(),
+    };
+    kernel::subsystems::ime::Settings {
+        engine: "mozc".into(),
+        options: vec![
+            choice("punctuation", "ja", &[("ja", "、。"), ("latin", "，．")]),
+            choice("learning", "on", &[("on", "On"), ("off", "Off")]),
+            choice("suggest-history", ON, &[]),
+            choice("Page Size", OFF, &[]),
+        ],
+        dictionary: Some(Dictionary {
+            reading: Reading::Kana,
+            kinds: vec!["noun".into(), "person".into()],
+            words: vec![
+                word("猫缶", "ねこかん", "noun"),
+                word("根古谷", "ねごや", "person"),
+            ],
+        }),
+        learning: Learning::Own,
+        learned_together: false,
+        failed: false,
+        unavailable: false,
+    }
+}
+
 pub fn main() {
     if !crate::common::should_run("look_keyboards") {
         return;
@@ -109,6 +151,7 @@ pub fn main() {
             language: "ja".into(),
         };
         ui::Nyaw.ime_event(Event::Engines(vec![engine]), cx);
+        ui::Nyaw.ime_event(Event::Settings(engine_settings()), cx);
         keyboard::show_keyboard(0, keyboard::KeyboardMode::Transient, cx);
         let spec = cx.default_global::<PanelControl>().spawns.pop().unwrap();
         let keys = open_panel_window(cx, spec.resolution(), |window, cx| {
@@ -121,12 +164,16 @@ pub fn main() {
             ("list", Page::Keyboards),
             ("languages", Page::AddKeyboard),
             ("forms", Page::AddKeyboardForm),
+            ("engine", Page::Engine),
+            ("words", Page::EngineWords),
         ] {
             let window = open_panel_window(cx, settings::PX, move |_, cx| {
                 let view = cx.new(|_| {
                     let mut settings = Settings::new(0);
                     settings.category = Category::Input;
                     settings.adding.language = "ja".into();
+                    settings.engine.id = "mozc".into();
+                    settings.engine.name = "Mozc".into();
                     settings.pages.push(page);
                     settings
                 });
@@ -209,14 +256,14 @@ pub fn main() {
         .detach();
     });
     let shots = shots.take();
-    assert_eq!(shots.len(), 14);
+    assert_eq!(shots.len(), 18);
     for (name, frame) in &shots {
         save(frame, &format!("target/tmp/look-keyboards-{name}.bmp"));
     }
     for theme in 0..2 {
         // 1 枚目が、何も開いていないキーボード。後の 3 枚は、候補か一覧を出したもの。
-        let shots = &shots[theme * 7..][..7];
-        for (name, shot) in &shots[4..] {
+        let shots = &shots[theme * 9..][..9];
+        for (name, shot) in &shots[6..] {
             assert!(shots[0].1.rgba != shot.rgba, "{name} changes nothing");
         }
     }

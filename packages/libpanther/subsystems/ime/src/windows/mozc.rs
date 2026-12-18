@@ -6,8 +6,8 @@ use std::{
     sync::{Arc, atomic::AtomicBool},
 };
 
-use super::Program;
-use crate::{Backend, Engine, Key, Outcome, Result, Segment, State, keysym};
+use super::{Preference, Program, switch};
+use crate::{Backend, Engine, Key, ON, Outcome, Result, Segment, State, Store, Word, keysym};
 
 /// 実行ファイルの名前。アプリの実行ファイルの隣に置く（手元では `build.rs`、リリースでは CI がビルドする）。
 pub(super) const PROGRAM: &str = "panther-mozc.exe";
@@ -21,14 +21,108 @@ mod input {
     pub const SEND_COMMAND: u64 = 5;
     pub const SET_CONFIG: u64 = 7;
 }
+/// 学習するかの好み。
+pub(super) const LEARNING: &str = "learning";
+
+/// 好みの項目。`TAGS` の同じ位置が `Config` の項目の番号で、`values` の順が mozc の列挙の番号になる。
+pub(super) const PREFERENCES: [Preference; 8] = [
+    Preference {
+        id: "punctuation",
+        name: "Punctuation",
+        values: &[
+            ("ja", "、。"),
+            ("latin", "，．"),
+            ("ja-latin", "、．"),
+            ("latin-ja", "，。"),
+        ],
+        default: "ja",
+    },
+    Preference {
+        id: "symbols",
+        name: "Brackets and middle dot",
+        values: &[
+            ("corner-dot", "「」・"),
+            ("square-slash", "［］／"),
+            ("corner-slash", "「」／"),
+            ("square-dot", "［］・"),
+        ],
+        default: "corner-dot",
+    },
+    Preference {
+        id: "space",
+        name: "Space",
+        values: &[
+            ("auto", "Follow the input mode"),
+            ("full", "Full width"),
+            ("half", "Half width"),
+        ],
+        default: "auto",
+    },
+    Preference {
+        id: LEARNING,
+        name: "Learning",
+        values: &[
+            ("on", "Learn"),
+            ("read-only", "Use but do not add"),
+            ("off", "Do not use"),
+        ],
+        default: "on",
+    },
+    switch("suggest-history", "Suggest from history", true),
+    switch("suggest-dictionary", "Suggest from the dictionary", true),
+    switch("realtime", "Convert while typing", true),
+    switch("emoji", "Convert to emoji", false),
+];
+const TAGS: [u64; PREFERENCES.len()] = [45, 46, 47, 50, 100, 101, 102, 89];
+
+/// 単語の種類と、`UserDictionary.PosType` の番号。活用するものは、語幹だけを登録する決まりが分かりにくいので出さない。
+pub(super) const KINDS: [(u64, &str); 13] = [
+    (1, "noun"),
+    (4, "proper-noun"),
+    (5, "person"),
+    (6, "family-name"),
+    (7, "first-name"),
+    (8, "organization"),
+    (9, "place"),
+    (10, "noun-suru"),
+    (11, "noun-na"),
+    (14, "symbol"),
+    (15, "emoticon"),
+    (2, "abbreviation"),
+    (44, "suppression"),
+];
+
+/// 利用者の辞書のファイル。mozc は起動するときに読む。
+const DICTIONARY: &str = "user_dictionary.db";
+
+/// 単語を mozc の `UserDictionaryStorage` にする。
+fn storage(words: &[Word]) -> Vec<u8> {
+    let mut dictionary = Vec::new();
+    put(&mut dictionary, 1, 1);
+    put_bytes(&mut dictionary, 3, b"panther");
+    for word in words {
+        let kind = KINDS.iter().find(|(_, id)| *id == word.kind);
+        let mut entry = Vec::new();
+        put_bytes(&mut entry, 1, word.reading.as_bytes());
+        put_bytes(&mut entry, 2, word.text.as_bytes());
+        put(&mut entry, 5, kind.map_or(1, |(number, _)| *number));
+        put_bytes(&mut dictionary, 4, &entry);
+    }
+    let mut storage = Vec::new();
+    put_bytes(&mut storage, 2, &dictionary);
+    storage
+}
+
 /// `SessionCommand.type`
 const SUBMIT_CANDIDATE: u64 = 7;
 const UNDO: u64 = 9;
 /// `KeyEvent.SpecialKey` の、変換を始めるキー。
-const ON: u64 = 2;
+const KEY_ON: u64 = 2;
 
 pub(super) struct Mozc {
     pub(super) program: Program,
+    /// 起動するときに、登録した単語を mozc の辞書に書けた。
+    pub(super) dictionary: bool,
     /// 始めている入力。
     session: Option<u64>,
     state: State,
@@ -37,10 +131,29 @@ pub(super) struct Mozc {
 }
 
 impl Mozc {
-    /// `program` の mozc を起動し、学習した内容を `dir` に置く。
+    /// `program` の mozc を起動し、`dir` に保存した設定を渡す。学習した内容も `dir` に置く。
     pub(super) fn start(program: &Path, dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
+        let store = Store::load(dir)
+            .inspect_err(|e| logger::warn!("cannot read the input method settings", error = e))
+            .ok();
+        let profile = dir.join(ENGINE);
+        // 辞書を書けなくても、変換は使えるようにする（登録した単語が無いだけ）。設定の画面には失敗を知らせる。前の辞書は
+        // 消す（消した単語を候補に出さない）。前の辞書も消せなければ、起動しない。
+        let path = profile.join(DICTIONARY);
+        let words = store.as_ref().map_or(&[][..], |s| s.words(ENGINE));
+        let dictionary = match os::replace_private_file(&path, storage(words)) {
+            Ok(()) => true,
+            Err(e) => {
+                logger::warn!("cannot write the dictionary for mozc", error = e);
+                match std::fs::remove_file(&path) {
+                    Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e.into()),
+                    _ => false,
+                }
+            }
+        };
         let mut this = Self {
-            program: Program::start(program, &dir.join(ENGINE), stop)?,
+            program: Program::start(program, &profile, stop)?,
+            dictionary,
             session: None,
             state: State::default(),
             ids: Vec::new(),
@@ -48,6 +161,15 @@ impl Mozc {
         // 候補に番号を付けて見せないので、数字のキーで候補を選ぶ機能は切る（`Config.selection_shortcut`）。
         let mut config = Vec::new();
         put(&mut config, 52, 0);
+        for (preference, tag) in PREFERENCES.iter().zip(TAGS) {
+            let value = preference.current(store.as_ref(), ENGINE);
+            let at = preference.values.iter().position(|(id, _)| *id == value);
+            put(
+                &mut config,
+                tag,
+                at.map_or(u64::from(value == ON), |i| i as u64),
+            );
+        }
         let mut body = Vec::new();
         put_bytes(&mut body, 5, &config);
         this.call(input::SET_CONFIG, &body)?;
@@ -115,7 +237,7 @@ impl Backend for Mozc {
         if self.session.is_none() {
             return Err("mozc did not start a session".into());
         }
-        self.special(ON).map(drop)
+        self.special(KEY_ON).map(drop)
     }
 
     fn key(&mut self, key: Key) -> Result<Outcome> {

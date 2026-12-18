@@ -437,6 +437,72 @@ forget_title = "変換の学習内容を消去しますか？"
 forget_body = "変換した単語や選んだ候補の記録を、nyaw から消します。元に戻せません。Linux の Mozc や Anthy などの学習内容は、デスクトップと共有しているため消えません。"
 forget_ok = "消去"
 forget_failed = "学習内容を消去できませんでした。ほかに nyaw を起動しているときは、閉じてからもう一度お試しください。"
+# 変換エンジンごとの設定の画面への行。
+engine = "変換の設定: {engine}（{language}）"
+
+# 変換エンジン（IME）ごとの設定の画面。
+[settings.engine]
+words = "ユーザー辞書"
+words_count = "ユーザー辞書（{count} 語）"
+word = "単語"
+reading_kana = "読み（ひらがな）"
+reading_letters = "読み（打つ英字）"
+reading_zhuyin = "読み（注音符号か、打つキー）"
+word_kind = "品詞"
+add_word = "登録"
+no_words = "登録した単語はありません。"
+forget = "この変換エンジンの学習内容を消去"
+forget_title = "学習内容を消去しますか？"
+forget_body = "変換した単語や選んだ候補の記録を消します。元に戻せません。ユーザー辞書の単語と設定は残ります。"
+forget_body_together = "変換した単語や選んだ候補の記録を消します。この記録は拼音と双拼で共有しているので、両方の記録が消えます。元に戻せません。ユーザー辞書の単語と設定は残ります。"
+shared = "この変換エンジンの辞書と学習内容は、デスクトップのほかのアプリと共有しています。変更するときは、変換エンジンの設定ツールを使ってください。"
+empty = "この変換エンジンには、nyaw で変えられる設定がありません。"
+failed = "設定を変更できませんでした。ほかに nyaw を起動しているときは、閉じてからもう一度お試しください。"
+unavailable = "変換エンジンを起動できないため、今の設定を表示できません。ほかに nyaw を起動しているときは、閉じてからもう一度開いてください。"
+
+# 好みの項目。キーは変換エンジンの項目の ID。ここに無い項目は、変換エンジンが付けた名前のまま出す。
+[settings.engine.option]
+punctuation = "句読点"
+symbols = "かっこと中点"
+space = "スペース"
+learning = "学習"
+suggest-history = "履歴から予測"
+suggest-dictionary = "辞書から予測"
+realtime = "打ちながら変換"
+emoji = "絵文字に変換"
+fuzzy = "あいまい音（zh と z、en と eng など）"
+full_shape = "英数字と記号を全角にする"
+ascii_punct = "句読点を半角にする"
+charset = "字体"
+simplification = "簡体字で出す"
+extended_charset = "あまり使わない漢字も出す"
+layout = "配列"
+
+[settings.engine.value.space]
+auto = "入力モードに合わせる"
+full = "全角"
+half = "半角"
+
+[settings.engine.value.learning]
+on = "学習する"
+read-only = "学習した内容を使うが、増やさない"
+off = "使わない"
+
+# 単語の種類。キーはサブシステムの ID。
+[settings.engine.kind]
+noun = "名詞"
+proper-noun = "固有名詞"
+person = "人名"
+family-name = "姓"
+first-name = "名"
+organization = "組織"
+place = "地名"
+noun-suru = "名詞サ変"
+noun-na = "名詞形動"
+symbol = "記号"
+emoticon = "顔文字"
+abbreviation = "短縮よみ"
+suppression = "抑制単語（候補に出さない）"
 
 [settings.mirroring]
 monitor_capture = "モニターのキャプチャー方式"

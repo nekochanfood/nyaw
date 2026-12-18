@@ -19,10 +19,12 @@ mod swap;
 mod view;
 pub use catalog::{
     LanguageEntry, edit_keyboards, form_name, keyboards, language_keyboards, language_name,
-    languages,
+    languages, used_engines,
 };
 pub use ime::{
-    FieldText, awaiting, can_convert, field_text, forget_failed, forget_learned, recheck_engines,
+    FieldText, awaiting, can_convert, candidates, composing, edit_engine, engine_answer,
+    engine_answered, engine_settings, engine_settings_settled, field_text, forget_failed,
+    forget_learned, keep_engine_answer, open_engine_settings, recheck_engines,
 };
 pub use panel::preview;
 use panel::{

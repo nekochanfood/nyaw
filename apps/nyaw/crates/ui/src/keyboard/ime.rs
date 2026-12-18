@@ -8,11 +8,14 @@ use gpui::{
 use kernel::{
     PanelId, Request,
     subsystems::{
-        ime::{Command, Engine, Event, Key, State, Update, keysym},
+        ime::{Command, Edit, Engine, Event, Key, Settings, State, Update, keysym},
         keyboard::Stroke,
     },
 };
-use std::{collections::VecDeque, rc::Rc};
+use std::{
+    collections::{HashMap, VecDeque},
+    rc::Rc,
+};
 
 /// キーボードで打っている入力欄。
 #[derive(Clone)]
@@ -44,6 +47,16 @@ struct Composer {
     /// 終えた入力のうち、まだ結果の届いていない依頼があるもの。
     leaving: Vec<Leaving>,
     forget_failed: bool,
+    /// 設定の画面を開いている変換エンジンの設定（エンジンごとに、最後に届いたもの）。設定の画面が 2 つ開いていても、
+    /// 後に開いた画面の結果が、先の画面のエンジンの結果を消さない。
+    settings: HashMap<String, Settings>,
+    /// 送った設定の問い合わせと変更のうち、結果がまだ届いていないものの数。
+    settings_waiting: usize,
+    /// 送った設定の問い合わせと変更の数と、結果が届いた数。結果は送った順に届く。
+    settings_sent: u64,
+    settings_answered: u64,
+    /// 結果を残しておく変更の番号（[`edit_engine`] が返す）と、届いた結果。後の変更の結果で上書きされない。
+    kept: Option<(u64, Option<Settings>)>,
     /// 閉じる画面の欄へ入れるもののうち、その画面を描き直している最中で入れられなかったもの。[`closed_in`] で入れる。
     closed: Vec<Leaving>,
 }
@@ -97,16 +110,76 @@ pub fn can_convert(cx: &mut App) -> bool {
     engines(cx).is_some_and(|engines| !engines.is_empty())
 }
 
-/// 変換エンジンが学習した内容を消す。打っている入力欄があれば、確定してから変換を始め直す。
+/// 変換エンジンが学習した内容を消す。
 pub fn forget_learned(cx: &mut App) {
-    let composer = cx.default_global::<Composer>();
-    composer.forget_failed = false;
-    let field = composer.field.clone();
+    cx.default_global::<Composer>().forget_failed = false;
+    restart_with(Command::Forget, cx);
+}
+
+/// エンジンを使うのをやめさせる依頼 `command` を送る。打っている入力欄があれば、確定してから変換を始め直す。
+fn restart_with(command: Command, cx: &mut App) {
+    let field = cx.default_global::<Composer>().field.clone();
     finish(cx);
-    send(Command::Forget, cx);
+    send(command, cx);
     if let Some(field) = field {
         focus(field, cx);
     }
+}
+
+/// 変換エンジン `engine` の設定を調べ始める。届くまで、[`engine_settings`] は `None` を返す。
+pub fn open_engine_settings(engine: String, cx: &mut App) {
+    cx.default_global::<Composer>().settings.remove(&engine);
+    send(Command::Settings { engine }, cx);
+    let composer = cx.default_global::<Composer>();
+    composer.settings_waiting += 1;
+    composer.settings_sent += 1;
+}
+
+/// 変換エンジン `engine` の、最後に届いた設定。
+pub fn engine_settings<'a>(engine: &str, cx: &'a App) -> Option<&'a Settings> {
+    cx.try_global::<Composer>()?.settings.get(engine)
+}
+
+/// 変換エンジン `engine` の設定を変える。変えた後の設定が届くと、[`engine_settings`] に反映する。この変更の番号を返す
+/// （[`keep_engine_answer`]）。
+pub fn edit_engine(engine: String, edit: Edit, cx: &mut App) -> u64 {
+    restart_with(Command::Edit { engine, edit }, cx);
+    let composer = cx.default_global::<Composer>();
+    composer.settings_waiting += 1;
+    composer.settings_sent += 1;
+    composer.settings_sent
+}
+
+/// 番号 `edit` の変更（[`edit_engine`]）の結果を、後の変更の結果とは別に残す。残すのは最後に頼んだ 1 つだけ。
+pub fn keep_engine_answer(edit: u64, cx: &mut App) {
+    let composer = cx.default_global::<Composer>();
+    // 結果が先に届いていることは無い（同じ処理の中で、届いた結果を受け取るより前に頼む）。
+    composer.kept = (edit > composer.settings_answered).then_some((edit, None));
+}
+
+/// [`keep_engine_answer`] で残した、番号 `edit` の変更の結果。まだ届いていなければ `None`。
+pub fn engine_answer(edit: u64, cx: &App) -> Option<&Settings> {
+    let (kept, answer) = cx.try_global::<Composer>()?.kept.as_ref()?;
+    answer.as_ref().filter(|_| *kept == edit)
+}
+
+/// 番号 `edit` の変更（[`edit_engine`]）の結果が届いた。結果は頼んだ順に届く。
+pub fn engine_answered(edit: u64, cx: &App) -> bool {
+    cx.try_global::<Composer>()
+        .is_none_or(|c| c.settings_answered >= edit)
+}
+
+/// 送った設定の問い合わせと変更の結果が、すべて届いた（[`engine_settings`] が最後の変更を反映している）。
+pub fn engine_settings_settled(cx: &App) -> bool {
+    cx.try_global::<Composer>()
+        .is_none_or(|c| c.settings_waiting == 0)
+}
+
+/// 入力欄の文字列がまだ決まっていない（変換中の文字列か、結果を待っている打鍵がある）。
+pub fn composing(cx: &App) -> bool {
+    cx.try_global::<Composer>().is_some_and(|c| {
+        !c.state.preedit.is_empty() || !c.pending.is_empty() || !c.leaving.is_empty()
+    })
 }
 
 /// 送った打鍵か候補の選択の結果を、まだ待っている（待っている間は、候補を押しても選ばない）。
@@ -118,6 +191,11 @@ pub fn awaiting(cx: &App) -> bool {
 /// 前の [`forget_learned`] で、学習した内容を消せなかった。
 pub fn forget_failed(cx: &App) -> bool {
     cx.try_global::<Composer>().is_some_and(|c| c.forget_failed)
+}
+
+/// 候補欄に出している候補。
+pub fn candidates(cx: &App) -> Vec<String> {
+    state(cx).map_or_else(Vec::new, |s| s.candidates.clone())
 }
 
 /// 変換の状態（候補欄が読む）。
@@ -328,6 +406,19 @@ pub(crate) fn event(event: Event, cx: &mut App) {
             cx.refresh_windows();
             return;
         }
+        Event::Settings(settings) => {
+            let composer = cx.default_global::<Composer>();
+            composer.settings_waiting = composer.settings_waiting.saturating_sub(1);
+            composer.settings_answered += 1;
+            if let Some((edit, answer)) = &mut composer.kept
+                && *edit == composer.settings_answered
+            {
+                *answer = Some(settings.clone());
+            }
+            composer.settings.insert(settings.engine.clone(), settings);
+            cx.refresh_windows();
+            return;
+        }
         Event::Update(update) => update,
     };
     let composer = cx.default_global::<Composer>();
@@ -440,7 +531,8 @@ fn leaving_event(i: usize, update: Update, cx: &mut App) {
         leaving[i].state = update.state;
     }
     let field = leaving[i].field.clone();
-    let (rest, after) = match leaving[i].pending.is_empty() {
+    let done = leaving[i].pending.is_empty();
+    let (rest, after) = match done {
         true => {
             let done = leaving.remove(i);
             (done.state.text(), done.after)
@@ -463,6 +555,10 @@ fn leaving_event(i: usize, update: Update, cx: &mut App) {
     }
     for stroke in after {
         press(stroke, cx);
+    }
+    // 入力を終えた欄は、確定した字が無くても描き直す（変換中かどうかで変わる表示がある。辞書の「登録」など）。
+    if done {
+        let _ = cx.update_window(field.window, |_, window, _| window.refresh());
     }
 }
 

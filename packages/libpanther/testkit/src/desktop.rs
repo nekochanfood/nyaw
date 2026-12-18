@@ -256,4 +256,12 @@ impl<V: Render> Driver<V> for DesktopKit<'_, V> {
     fn set_ime(&mut self, ime: Ime) {
         self.kernel.set_ime(ime);
     }
+    fn find(&mut self, selector: &'static str) -> Option<PanelId> {
+        (0..self.windows.len()).find(|&id| {
+            !self.kernel.panel(id).closed
+                && VisualTestContext::from_window(self.windows[id], &self.cx.cx)
+                    .debug_bounds(selector)
+                    .is_some()
+        })
+    }
 }

@@ -11,7 +11,7 @@ use gpui::{
 use preferences::LanguageKeyboard;
 use ui::keyboard::{
     LanguageEntry, can_convert, edit_keyboards, field_text, forget_failed, forget_learned,
-    form_name, language_keyboards, language_name, languages,
+    form_name, language_keyboards, language_name, languages, used_engines,
 };
 
 use crate::{Page, Settings, confirm::Confirm};
@@ -81,6 +81,24 @@ pub(crate) fn page(
         this.push(Page::AddKeyboard);
         cx.notify();
     }));
+    // 足してあるキーボードの変換エンジンの設定。
+    let engines: Vec<_> = used_engines(cx)
+        .into_iter()
+        .enumerate()
+        .map(|(i, engine)| {
+            let label = i18n::tf(
+                cx,
+                "settings.keyboards.engine",
+                &[
+                    ("language", &language_name(&engine.language)),
+                    ("engine", &engine.name),
+                ],
+            );
+            let id = format!("keyboard-engine-{i}");
+            components::list_item(theme, id, &design::icons::TRANSLATE, label)
+                .on_click(cx.listener(move |this, _, _, cx| this.open_engine(engine.clone(), cx)))
+        })
+        .collect();
     let forget = can_convert(cx).then(|| {
         // 画面を移らない操作なので、`list_item` の「>」は付けない。
         let forget = components::menu_item(
@@ -107,6 +125,9 @@ pub(crate) fn page(
         components::card(theme).flex().flex_col().children(rows),
         components::list(theme, [add]),
     ];
+    if !engines.is_empty() {
+        page.push(components::list(theme, engines));
+    }
     page.extend(forget);
     page
 }
@@ -276,15 +297,40 @@ pub(crate) fn forms_page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>
 
 /// 言語の検索欄。
 fn search(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> impl IntoElement + use<> {
-    let focus = s.adding.focus.get_or_init(|| cx.focus_handle()).clone();
-    let text = field_text(
+    let focus = s.adding.focus.get_or_init(|| cx.focus_handle());
+    text_field(
+        "keyboard-search",
+        Some(&design::icons::MAGNIFYING_GLASS),
         &s.adding.query,
         i18n::t(cx, "settings.keyboards.search"),
-        Some(&focus),
-    );
+        focus,
+        theme,
+        |s| {
+            let top = gpui::ScrollStrategy::Top;
+            s.adding.scroll.scroll_to_item(0, top);
+            &mut s.adding.query
+        },
+        cx,
+    )
+}
+
+/// 1 行の入力欄。打った字を `edit` の返す文字列に反映する（打つたびに呼ぶ）。
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn text_field(
+    id: &'static str,
+    glyph: Option<&'static design::Icon>,
+    value: &str,
+    hint: SharedString,
+    focus: &gpui::FocusHandle,
+    theme: &Theme,
+    edit: fn(&mut Settings) -> &mut String,
+    cx: &mut Context<Settings>,
+) -> impl IntoElement + use<> {
+    let text = field_text(value.to_owned(), hint, Some(focus));
+    let focus = focus.clone();
     div()
-        .id("keyboard-search")
-        .debug_selector(|| "keyboard-search".into())
+        .id(id)
+        .debug_selector(|| id.into())
         .track_focus(&focus)
         .h(px(components::BUTTON_HEIGHT))
         .flex()
@@ -296,24 +342,21 @@ fn search(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> impl IntoE
         .on_click(cx.listener(move |this, _, window, cx| {
             ui::keyboard::focus_input(this.panel, &focus, window, cx)
         }))
-        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+        .on_key_down(cx.listener(move |this, event: &KeyDownEvent, _, cx| {
             let key = &event.keystroke;
             if key.modifiers.control || key.modifiers.platform {
                 return;
             }
             match (key.key.as_str(), &key.key_char) {
                 ("backspace", _) => {
-                    this.adding.query.pop();
+                    edit(this).pop();
                 }
                 ("enter" | "tab" | "escape", _) | (_, None) => return,
-                (_, Some(text)) => this.adding.query.push_str(text),
+                (_, Some(text)) => edit(this).push_str(text),
             }
-            this.adding
-                .scroll
-                .scroll_to_item(0, gpui::ScrollStrategy::Top);
             cx.notify();
         }))
-        .child(design::icon(&design::icons::MAGNIFYING_GLASS).size(px(font_size::LG)))
+        .children(glyph.map(|g| design::icon(g).size(px(font_size::LG))))
         .child(text)
 }
 
