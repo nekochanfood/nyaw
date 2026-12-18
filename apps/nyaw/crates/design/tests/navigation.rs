@@ -3,13 +3,15 @@
 
 use design::{
     Theme,
-    components::{navigation, slider},
+    components::{REORDER_HOLD, navigation, reorder_list, slider},
+    drive,
 };
 use gpui::{
     App, Context, Entity, IntoElement, Modifiers, MouseButton, MouseExitEvent, Pixels, Point,
     Render, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase, VisualTestContext, Window,
     div, point, prelude::*, px,
 };
+use requests::InputSource;
 
 #[derive(Default)]
 struct View {
@@ -376,6 +378,111 @@ fn grabbing_the_panel_with_the_swiping_hand_ends_the_swipe(cx: &mut TestAppConte
     cx.simulate_mouse_move(point(px(10.0), at.y), None, Modifiers::none());
     assert_eq!(depth(&view, cx), 1);
     assert_eq!(view.read_with(cx, |v, _| v.taps), 0);
+}
+
+fn from_hand(cx: &mut VisualTestContext, hand: u8) {
+    cx.update(|_, cx| cx.set_global(InputSource(Some(hand), Default::default())));
+}
+
+#[gpui::test]
+fn another_hands_release_does_not_end_the_swipe(cx: &mut TestAppContext) {
+    let (view, cx) = setup(cx, vec![0, 1]);
+    from_hand(cx, 0);
+    let from = left_of(cx, "tap");
+    let mut at = drag_right(cx, from, 6, 20.0);
+    // もう一方の手がパネルを押して離す（外れる）。手 0 のスワイプはそのまま続く。
+    from_hand(cx, 1);
+    let other = point(px(10.0), px(280.0));
+    cx.simulate_mouse_down(other, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_up(other, MouseButton::Left, Modifiers::none());
+    cx.simulate_mouse_down(other, MouseButton::Left, Modifiers::none());
+    cx.simulate_event(MouseExitEvent {
+        position: other,
+        pressed_button: Some(MouseButton::Left),
+        modifiers: Modifiers::none(),
+    });
+    assert!(top_x(cx) > px(100.0), "{:?}", top_x(cx));
+    assert_eq!(depth(&view, cx), 1);
+    from_hand(cx, 0);
+    for _ in 0..6 {
+        at.x += px(20.0);
+        cx.simulate_mouse_move(at, MouseButton::Left, Modifiers::none());
+    }
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    assert_eq!(depth(&view, cx), 0);
+}
+
+/// 2 枚目の画面に並べ替えの一覧（2 行）を置く。
+struct Listed(Vec<u8>);
+
+impl Render for Listed {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let back = cx.entity();
+        navigation(
+            &Theme::DARK,
+            "nav",
+            &self.0,
+            |&n, window, cx| {
+                let rows = (0..2)
+                    .map(|i| {
+                        div()
+                            .id(("row", i as usize))
+                            .debug_selector(move || format!("row-{i}"))
+                            .w_full()
+                            .h(px(40.0))
+                    })
+                    .map(|row| div().w_full().child(row))
+                    .collect();
+                div()
+                    .size_full()
+                    .flex()
+                    .flex_col()
+                    .child(div().debug_selector(|| "tap".into()).w_full().h(px(40.0)))
+                    .when(n > 0, |page| {
+                        page.child(reorder_list(
+                            &Theme::DARK,
+                            window,
+                            cx,
+                            "list",
+                            rows,
+                            |_| 0,
+                            |_, _, _| {},
+                        ))
+                    })
+                    .into_any_element()
+            },
+            move |_, cx| {
+                back.update(cx, |v, cx| {
+                    v.0.pop();
+                    cx.notify()
+                })
+            },
+        )
+    }
+}
+
+#[gpui::test]
+fn a_held_row_leaves_the_swipe_to_the_other_hand(cx: &mut TestAppContext) {
+    drive::hold();
+    let (view, cx) = cx.add_window_view(|_, _| Listed(vec![0, 1]));
+    cx.simulate_resize(gpui::size(px(W), px(300.0)));
+    cx.run_until_parked();
+    cx.update(|w, _| w.refresh());
+    cx.run_until_parked();
+    // 手 0 が行を押したまま動かさずに待って掴む（掴むまでスワイプの候補でもある）。
+    from_hand(cx, 0);
+    let row = cx.debug_bounds("row-1").unwrap().center();
+    cx.simulate_mouse_down(row, MouseButton::Left, Modifiers::none());
+    drive::advance(REORDER_HOLD * 2);
+    cx.update(|w, _| w.refresh());
+    cx.run_until_parked();
+    // もう一方の手で右へ動かすと戻る。
+    from_hand(cx, 1);
+    let from = left_of(cx, "tap");
+    let at = drag_right(cx, from, 12, 20.0);
+    assert!(top_x(cx) > px(200.0), "{:?}", top_x(cx));
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.0.len()), 1);
 }
 
 /// 本番と同じく動き（`Motion`）を有効にして、積んだ直後の動きが終わってからスワイプで戻れる。
