@@ -116,39 +116,79 @@ pub fn inks(marks: &[Placed]) -> Vec<Ink> {
 }
 
 /// `from` から `to` へ `t`（0〜1。イージング済み）だけ進めた字。`t` が 1 なら `to` そのもの。
+///
+/// 動く字どうしがまっすぐ動くと途中で重なるとき（Shift で主字と補助の字が位置を交換する `1` と `!`）は、それぞれの字を
+/// 進む向きを画面の上で時計回りに 90° 回した側へふくらませて動かし、重ならずにすれ違わせる。向きが逆の 2 字は反対側へ
+/// ふくらむ。両端の位置と大きさは変えない。
 pub fn blend(from: &[Ink], to: &[Ink], t: f32) -> Vec<Ink> {
     if t >= 1. {
         return to.to_vec();
     }
     let lerp = |a: f32, b: f32| a + (b - a) * t;
     let mut used = vec![false; from.len()];
-    let mut out: Vec<Ink> = to
+    // 行き先の字ごとの、元の字（相手のない字は `None`）。
+    let sources: Vec<Option<usize>> = to
         .iter()
         .map(|to| {
             let source = from
                 .iter()
                 .enumerate()
                 .position(|(i, f)| !used[i] && f.text == to.text);
-            match source {
-                Some(i) => {
-                    used[i] = true;
-                    let from = &from[i];
-                    Ink {
-                        role: to.role,
-                        text: to.text.clone(),
-                        left: lerp(from.left, to.left),
-                        top: lerp(from.top, to.top),
-                        size: lerp(from.size, to.size),
-                        width: lerp(from.width, to.width),
-                        caret: to.caret,
-                        weight: lerp(from.weight, to.weight),
-                        tone: lerp(from.tone, to.tone),
-                        opacity: lerp(from.opacity, to.opacity),
+            if let Some(i) = source {
+                used[i] = true;
+            }
+            source
+        })
+        .collect();
+    let pairs: Vec<(usize, &Ink, &Ink)> = sources
+        .iter()
+        .enumerate()
+        .filter_map(|(j, source)| Some((j, &from[(*source)?], &to[j])))
+        .collect();
+    let crossing: Vec<usize> = pairs
+        .iter()
+        .filter(|(j, a, b)| {
+            pairs
+                .iter()
+                .any(|(k, c, d)| k != j && meets(&halfway(a, b), &halfway(c, d)))
+        })
+        .map(|(j, ..)| *j)
+        .collect();
+    let mut out: Vec<Ink> = to
+        .iter()
+        .zip(&sources)
+        .enumerate()
+        .map(|(j, (to, source))| match source {
+            Some(i) => {
+                let from = &from[*i];
+                let mut ink = Ink {
+                    role: to.role,
+                    text: to.text.clone(),
+                    left: lerp(from.left, to.left),
+                    top: lerp(from.top, to.top),
+                    size: lerp(from.size, to.size),
+                    width: lerp(from.width, to.width),
+                    caret: to.caret,
+                    weight: lerp(from.weight, to.weight),
+                    tone: lerp(from.tone, to.tone),
+                    opacity: lerp(from.opacity, to.opacity),
+                };
+                if crossing.contains(&j) {
+                    let (dx, dy) = (to.left - from.left, to.top - from.top);
+                    let length = dx.hypot(dy);
+                    if length > 0. {
+                        // 真ん中で、すれ違う相手と重ならないだけ離れる量。
+                        let mid = halfway(from, to);
+                        let bulge =
+                            mid.width.max(mid.size) * 0.75 * (std::f32::consts::PI * t).sin();
+                        ink.left += -dy / length * bulge;
+                        ink.top += dx / length * bulge;
                     }
                 }
-                // 新しく出る字: 縮めて透明な状態から膨らませる。
-                None => to.faded(lerp(VANISH_SCALE, 1.), t),
+                ink
             }
+            // 新しく出る字: 縮めて透明な状態から膨らませる。
+            None => to.faded(lerp(VANISH_SCALE, 1.), t),
         })
         .collect();
     // 消える字: その場で縮めながら透明にする。
@@ -159,6 +199,26 @@ pub fn blend(from: &[Ink], to: &[Ink], t: f32) -> Vec<Ink> {
             .map(|(from, _)| from.faded(lerp(1., VANISH_SCALE), 1. - t)),
     );
     out
+}
+
+/// まっすぐ動かしたときの、真ん中の位置と大きさ。
+fn halfway(from: &Ink, to: &Ink) -> Ink {
+    let mid = |a: f32, b: f32| (a + b) / 2.;
+    Ink {
+        left: mid(from.left, to.left),
+        top: mid(from.top, to.top),
+        size: mid(from.size, to.size),
+        width: mid(from.width, to.width),
+        ..to.clone()
+    }
+}
+
+/// 2 字の矩形（幅 × 大きさ）が重なるか。
+fn meets(a: &Ink, b: &Ink) -> bool {
+    a.left < b.left + b.width
+        && b.left < a.left + a.width
+        && a.top < b.top + b.size
+        && b.top < a.top + a.size
 }
 
 /// 1 つのキーの字の入れ替えの状態。
@@ -272,19 +332,40 @@ mod tests {
         }
     }
 
-    /// 途中では、位置・大きさ・太さ・色がどれも両端の間にある。
+    /// 途中では、大きさ・太さ・色がどれも両端の間にある。位置を交換する 2 字は、重ならずにすれ違う。
     #[test]
     fn halfway_each_glyph_is_between_its_two_places() {
         let mid = blend(&plain(), &shifted(), 0.5);
         assert_eq!(mid.len(), 2, "対応する字どうしが 1 つの字として動く");
         let one = find(&mid, "1");
-        assert_eq!((one.left, one.top, one.size), (23., 28., 16.5));
+        assert_eq!(one.size, 16.5);
         assert_eq!(one.weight, 550.);
         let color = one.color(STRONG, WEAK);
         assert!(color != STRONG && color != WEAK);
         let bang = find(&mid, "!");
-        assert_eq!((bang.left, bang.top, bang.size), (24., 28., 16.5));
+        assert_eq!(bang.size, 16.5);
         assert_eq!(bang.role, Role::Main, "行き先の役割で呼ぶ");
+        // 下へ動く `1` は左へ、上へ動く `!` は右へふくらむ。
+        assert!(bang.left > one.left + one.width, "{one:?} {bang:?}");
+        // まっすぐ動くと重なる、動きの中ほどで重ならない。両端の近くでは、置いた位置と同じくらい離れている。
+        let center = |i: &Ink| (i.left + i.width / 2., i.top + i.size / 2.);
+        let apart = |inks: &[Ink]| {
+            let ((ax, ay), (bx, by)) = (center(find(inks, "1")), center(find(inks, "!")));
+            (ax - bx).hypot(ay - by)
+        };
+        let start = apart(&plain());
+        for t in (1..20).map(|i| i as f32 / 20.) {
+            let inks = blend(&plain(), &shifted(), t);
+            if (0.25..=0.75).contains(&t) {
+                assert!(!meets(find(&inks, "1"), find(&inks, "!")), "{t}: {inks:?}");
+            }
+            assert!(apart(&inks) > start * 0.7, "{t}: {inks:?}");
+        }
+        // すれ違わない字は、まっすぐ動く。
+        let alone = [ink(Role::Main, "a", 20., 16., 22., true)];
+        let moved = [ink(Role::Main, "a", 20., 40., 22., true)];
+        let half = blend(&alone, &moved, 0.5);
+        assert_eq!((half[0].left, half[0].top), (20., 28.));
     }
 
     /// 片方にしかない字（かなの小書き等）は、その場で縮めながら透明にし、または膨らませながら出す。
