@@ -1,0 +1,624 @@
+use super::*;
+use gpui::{Context, TestAppContext, VisualTestContext};
+use kernel::subsystems::{
+    ime::{Segment, Update},
+    keyboard::Layout,
+};
+use preferences::{KeyboardForm, LanguageKeyboard};
+
+/// 2 つの入力欄。Enter は値に `⏎` を足す。
+struct Form {
+    fields: [(FocusHandle, String); 2],
+    secret: Option<bool>,
+    /// 画面から取り除いた欄。
+    removed: Option<usize>,
+}
+
+impl Render for Form {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let shown = [0, 1].into_iter().filter(|i| Some(*i) != self.removed);
+        div().size_full().children(shown.map(|i| {
+            let (focus, value) = &self.fields[i];
+            div()
+                .track_focus(focus)
+                .on_key_down(cx.listener(move |this, e: &KeyDownEvent, _, _| {
+                    let value = &mut this.fields[i].1;
+                    match (e.keystroke.key.as_str(), &e.keystroke.key_char) {
+                        ("enter", _) => value.push('⏎'),
+                        (_, Some(text)) => value.push_str(text),
+                        _ => {}
+                    }
+                }))
+                .child(FieldText {
+                    secret: self.secret,
+                    ..field_text(value, "hint", Some(focus))
+                })
+        }))
+    }
+}
+
+fn keyboard(engine: Option<&str>) -> LanguageKeyboard {
+    LanguageKeyboard {
+        language: "ja".into(),
+        engine: engine.map(Into::into),
+        form: KeyboardForm::Xkb {
+            layout: "us".into(),
+            variant: String::new(),
+        },
+    }
+}
+
+fn open(cx: &mut TestAppContext) -> (gpui::Entity<Form>, &mut VisualTestContext) {
+    cx.update(|cx| {
+        crate::install(cx);
+        preferences::edit_keyboards(cx, |k| {
+            *k = k.clone().with([keyboard(Some("mozc")), keyboard(None)]);
+        });
+    });
+    let (form, cx) = cx.add_window_view(|_, cx| Form {
+        fields: [0, 1].map(|_| (cx.focus_handle(), String::new())),
+        secret: None,
+        removed: None,
+    });
+    cx.run_until_parked();
+    (form, cx)
+}
+
+fn focus_on(form: &gpui::Entity<Form>, i: usize, secret: bool, cx: &mut VisualTestContext) {
+    cx.update(|window, cx| {
+        let focus = form.read(cx).fields[i].0.clone();
+        match secret {
+            true => super::super::focus_secret_input(0, &focus, window, cx),
+            false => super::super::focus_input(0, &focus, window, cx),
+        }
+    });
+    cx.run_until_parked();
+}
+
+/// US 配列のキーの文字 `text` を打ち、エンジンへ送られた依頼を返す。
+fn tap(text: &str, cx: &mut VisualTestContext) -> Vec<Command> {
+    let db = crate::keyboard::view::database().as_ref().unwrap();
+    let mut keys = db.keyboard(&Layout::new("us", "")).unwrap();
+    let name = match text {
+        "a" => "AC01",
+        "b" => "AB05",
+        "p" => "AD10",
+        _ => "RTRN",
+    };
+    let input = KeyboardInput {
+        stroke: keys.click(keys.code(name).unwrap()).unwrap(),
+        layout: keys.layout.clone(),
+    };
+    cx.update(|_, cx| super::super::send_key(0, input, cx));
+    cx.run_until_parked();
+    sent(cx)
+}
+
+fn sent(cx: &mut VisualTestContext) -> Vec<Command> {
+    cx.update(|_, cx| {
+        let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+        let commands = std::mem::take(requests)
+            .into_iter()
+            .filter_map(|r| match r {
+                Request::Ime(Command::List) => None,
+                Request::Ime(command) => Some(command),
+                _ => None,
+            });
+        commands.collect()
+    })
+}
+
+/// 最後の打鍵までの結果を届ける。
+fn answer(cx: &mut VisualTestContext, update: Update) {
+    let (session, serial) = cx.update(|_, cx| {
+        let composer = cx.global::<Composer>();
+        (composer.session, composer.serial)
+    });
+    let update = Update {
+        session,
+        serial: Some(serial),
+        ..update
+    };
+    // フレームループと同じく、画面の更新の外で届ける。
+    cx.cx.update(|cx| event(Event::Update(update), cx));
+    cx.run_until_parked();
+}
+
+fn composing(text: &str) -> State {
+    State {
+        preedit: vec![Segment {
+            text: text.into(),
+            focused: false,
+        }],
+        ..State::default()
+    }
+}
+
+fn values(form: &gpui::Entity<Form>, cx: &mut VisualTestContext) -> [String; 2] {
+    cx.update(|_, cx| form.read(cx).fields.clone().map(|f| f.1))
+}
+
+/// 確定した文字列だけが入力欄に入り、エンジンが使わなかった打鍵は、その後に入力欄へ届く。
+#[gpui::test]
+fn commits_and_unused_keys_reach_the_field_in_order(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    assert!(matches!(&sent(cx)[..], [Command::Begin { engine, .. }] if engine == "mozc"));
+    let keys = tap("a", cx);
+    assert!(matches!(keys[..], [Command::Key(k)] if k.keysym == 0x61));
+    answer(
+        cx,
+        Update {
+            state: composing("あ"),
+            ..Update::default()
+        },
+    );
+    assert_eq!(values(&form, cx), ["", ""]);
+    let [Command::Key(enter)] = tap("\r", cx)[..] else {
+        panic!("Enter was not sent")
+    };
+    // 確定した文字列が `enter` でも、Enter キーにはならない。
+    answer(
+        cx,
+        Update {
+            commit: "enter".into(),
+            unused: Some(enter.serial),
+            ..Update::default()
+        },
+    );
+    assert_eq!(values(&form, cx), ["enter⏎", ""]);
+
+    // 前の入力の結果は捨てる。
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    let stale = Update {
+        session: session - 1,
+        commit: "古".into(),
+        ..Update::default()
+    };
+    cx.cx.update(|cx| event(Event::Update(stale), cx));
+    assert_eq!(values(&form, cx), ["enter⏎", ""]);
+}
+
+/// 欄を移るか、キーボードを替えるか閉じると、変換中の文字列は打っていた欄に入る。
+#[gpui::test]
+fn leaving_a_field_commits_what_was_shown(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    let type_a = |cx: &mut VisualTestContext| {
+        tap("a", cx);
+        answer(
+            cx,
+            Update {
+                state: composing("あ"),
+                ..Update::default()
+            },
+        );
+    };
+    focus_on(&form, 0, false, cx);
+    type_a(cx);
+    // 同じ欄を押しても、変換は続く。
+    focus_on(&form, 0, false, cx);
+    assert_eq!(values(&form, cx), ["", ""]);
+    focus_on(&form, 1, false, cx);
+    assert_eq!(values(&form, cx), ["あ", ""]);
+    let focused =
+        cx.update(|window, cx| window.focused(cx) == Some(form.read(cx).fields[1].0.clone()));
+    assert!(focused, "前の欄へ入れた後も、選んだ欄に居る");
+    type_a(cx);
+    cx.update(|_, cx| {
+        preferences::edit_keyboards(cx, |k| k.select(1));
+        follow(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ", "あ"]);
+    // 変換しないキーボードでは、そのまま入る。
+    sent(cx);
+    assert_eq!(tap("b", cx), []);
+    assert_eq!(values(&form, cx), ["あ", "あb"]);
+
+    cx.update(|_, cx| {
+        preferences::edit_keyboards(cx, |k| k.select(0));
+        follow(cx);
+    });
+    type_a(cx);
+    cx.update(|_, cx| super::super::dismiss_keyboard(cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ", "あbあ"]);
+    assert_eq!(sent(cx).last(), Some(&Command::End));
+}
+
+/// 打った結果が届く前に欄を移ると、結果は届いてから元の欄に入る。同じ欄を選びなおしても、結果は捨てない。
+#[gpui::test]
+fn results_that_arrive_late_go_to_the_field_they_were_typed_in(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    let [.., Command::Key(a)] = tap("a", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    focus_on(&form, 0, false, cx);
+    assert_eq!(sent(cx), [], "変換を始め直さない");
+    let [Command::Key(enter)] = tap("\r", cx)[..] else {
+        panic!("Enter was not sent")
+    };
+    let [Command::Key(b)] = tap("b", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    focus_on(&form, 1, false, cx);
+    for (key, commit, unused, shown) in [
+        (a.serial, "", false, "あ"),
+        (enter.serial, "亜", true, ""),
+        (b.serial, "", false, "ｂ"),
+    ] {
+        assert_eq!(values(&form, cx)[1], "");
+        let update = Update {
+            session,
+            serial: Some(key),
+            commit: commit.into(),
+            unused: unused.then_some(key),
+            state: match shown {
+                "" => State::default(),
+                _ => composing(shown),
+            },
+        };
+        cx.cx.update(|cx| event(Event::Update(update), cx));
+        cx.run_until_parked();
+    }
+    assert_eq!(values(&form, cx), ["亜⏎ｂ", ""]);
+    let focused =
+        cx.update(|window, cx| window.focused(cx) == Some(form.read(cx).fields[1].0.clone()));
+    assert!(focused);
+    assert!(cx.update(|_, cx| cx.global::<Composer>().leaving.is_empty()));
+}
+
+/// 候補を選んだ直後に欄を移ると、選んだ候補が元の欄に入る。打鍵の結果を待つ間は、古い一覧の候補を選べない。
+#[gpui::test]
+fn a_picked_candidate_survives_leaving_the_field(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    cx.update(|_, cx| select(0, "亜".into(), cx));
+    assert_eq!(sent(cx), [], "一覧が古い間は選ばない");
+    let shown = Update {
+        state: State {
+            candidates: vec!["亜".into(), "阿".into()],
+            ..composing("あ")
+        },
+        ..Update::default()
+    };
+    answer(cx, shown);
+    cx.update(|_, cx| select(0, "阿".into(), cx));
+    assert_eq!(
+        sent(cx),
+        [],
+        "押したボタンの候補が、今の一覧の同じ位置に無ければ選ばない"
+    );
+    cx.update(|_, cx| select(0, "亜".into(), cx));
+    let [
+        Command::Select {
+            index: 0, serial, ..
+        },
+    ] = sent(cx)[..]
+    else {
+        panic!("the choice was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    focus_on(&form, 1, false, cx);
+    assert_eq!(values(&form, cx), ["", ""]);
+    let chosen = Update {
+        session,
+        serial: Some(serial),
+        commit: "亜".into(),
+        ..Update::default()
+    };
+    cx.cx.update(|cx| event(Event::Update(chosen), cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["亜", ""]);
+}
+
+/// 結果が届く前に変換しないキーボードへ替えても、打った順に入る。
+#[gpui::test]
+fn plain_keys_wait_for_the_results_before_them(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    let [.., Command::Key(a)] = tap("a", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    cx.update(|_, cx| {
+        preferences::edit_keyboards(cx, |k| k.select(1));
+        follow(cx);
+    });
+    tap("b", cx);
+    assert_eq!(values(&form, cx), ["", ""]);
+    let update = Update {
+        session,
+        serial: Some(a.serial),
+        state: composing("あ"),
+        ..Update::default()
+    };
+    cx.cx.update(|cx| event(Event::Update(update), cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あb", ""]);
+    tap("b", cx);
+    assert_eq!(values(&form, cx), ["あbb", ""]);
+}
+
+/// 結果を待つ間に欄からフォーカスが離れたら、打鍵を預からず、直接打つときと同じく断る。
+#[gpui::test]
+fn plain_keys_for_an_unfocused_field_are_refused_while_waiting(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    let [.., Command::Key(a)] = tap("a", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    cx.update(|_, cx| {
+        preferences::edit_keyboards(cx, |k| k.select(1));
+        follow(cx);
+    });
+    // 入力の切り替えを通さずに、フォーカスだけが別の欄へ移る。
+    cx.update(|window, cx| {
+        let other = form.read(cx).fields[1].0.clone();
+        window.focus(&other, cx);
+    });
+    cx.run_until_parked();
+    tap("b", cx);
+    let error = cx.update(|_, cx| cx.global::<crate::keyboard::InputRouting>().error.clone());
+    assert_eq!(error.as_deref(), Some(UNFOCUSED));
+    let update = Update {
+        session,
+        serial: Some(a.serial),
+        state: composing("あ"),
+        ..Update::default()
+    };
+    cx.cx.update(|cx| event(Event::Update(update), cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ", ""]);
+}
+
+/// 結果を待つ間に画面が閉じても、見えていた文字列と、後に打った Enter は失わない。後から届く結果は捨てる。閉じたことが
+/// その画面を描き直す途中で分かったとき（`during_draw`）も、描き直しの外で分かったときも同じ。
+fn closing_the_panel_delivers(during_draw: bool, cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    answer(
+        cx,
+        Update {
+            state: composing("あ"),
+            ..Update::default()
+        },
+    );
+    let [.., Command::Key(p)] = tap("p", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    cx.update(|_, cx| {
+        preferences::edit_keyboards(cx, |k| k.select(1));
+        follow(cx);
+    });
+    tap("enter", cx);
+    assert_eq!(values(&form, cx), ["", ""]);
+    match during_draw {
+        // フレームの処理と同じく、画面のウィンドウを借りている間に閉じたことを知り、状態を取り込んだ後に入れる。
+        true => cx.update(|window, cx| {
+            crate::keyboard::panel_closed(0, cx);
+            crate::keyboard::after_sync(0, window, cx);
+        }),
+        false => cx.cx.update(|cx| crate::keyboard::panel_closed(0, cx)),
+    }
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ⏎", ""]);
+    let late = Update {
+        session,
+        serial: Some(p.serial),
+        commit: "亜".into(),
+        ..Update::default()
+    };
+    cx.cx.update(|cx| event(Event::Update(late), cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ⏎", ""]);
+}
+
+#[gpui::test]
+fn closing_the_panel_while_drawing_it_delivers_what_was_waiting(cx: &mut TestAppContext) {
+    closing_the_panel_delivers(true, cx);
+}
+
+#[gpui::test]
+fn closing_the_panel_between_draws_delivers_what_was_waiting(cx: &mut TestAppContext) {
+    closing_the_panel_delivers(false, cx);
+}
+
+/// 変換中に結果を待ったまま画面が閉じても、見えていた文字列は失わない。入力は閉じるときに終わるので、終えたときに待っていた
+/// 打鍵も、閉じた画面の欄へ入れる。後から届く結果は捨てる。
+fn closing_the_panel_while_converting_delivers(during_draw: bool, cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    answer(
+        cx,
+        Update {
+            state: composing("あ"),
+            ..Update::default()
+        },
+    );
+    let [.., Command::Key(p)] = tap("p", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    assert_eq!(values(&form, cx), ["", ""]);
+    match during_draw {
+        true => cx.update(|window, cx| {
+            crate::keyboard::panel_closed(0, cx);
+            crate::keyboard::after_sync(0, window, cx);
+        }),
+        false => cx.cx.update(|cx| crate::keyboard::panel_closed(0, cx)),
+    }
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ", ""]);
+    let late = Update {
+        session,
+        serial: Some(p.serial),
+        commit: "亜".into(),
+        ..Update::default()
+    };
+    cx.cx.update(|cx| event(Event::Update(late), cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ", ""]);
+}
+
+#[gpui::test]
+fn closing_the_panel_while_drawing_it_delivers_what_was_converting(cx: &mut TestAppContext) {
+    closing_the_panel_while_converting_delivers(true, cx);
+}
+
+#[gpui::test]
+fn closing_the_panel_between_draws_delivers_what_was_converting(cx: &mut TestAppContext) {
+    closing_the_panel_while_converting_delivers(false, cx);
+}
+
+/// 結果を待っていなくても、閉じる画面の欄で変換中の文字列は、ウィンドウが無くなる前に入れる。
+#[gpui::test]
+fn closing_the_panel_delivers_what_was_composed(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    answer(
+        cx,
+        Update {
+            state: composing("あ"),
+            ..Update::default()
+        },
+    );
+    let window = cx.update(|window, _| window.window_handle());
+    cx.cx.update(|cx| {
+        crate::keyboard::panel_closed(0, cx);
+        let _ = cx.update_window(window, |_, window, _| window.remove_window());
+    });
+    cx.cx.run_until_parked();
+    let value = cx.cx.update(|cx| form.read(cx).fields[0].1.clone());
+    assert_eq!(value, "あ");
+}
+
+/// 伏せる欄に打った字は、エンジンに渡さない。
+#[gpui::test]
+fn secret_fields_never_reach_the_engine(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    focus_on(&form, 0, true, cx);
+    assert_eq!(tap("p", cx), []);
+    assert_eq!(values(&form, cx), ["p", ""]);
+}
+
+/// 打っている途中で欄が伏せる欄に替わったら、欄を選びなおさなくても、その後の字はエンジンに渡さない。
+#[gpui::test]
+fn a_field_that_turns_secret_stops_reaching_the_engine(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    let turn = |secret, cx: &mut VisualTestContext| {
+        form.update(cx, |form, cx| {
+            form.secret = Some(secret);
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    turn(false, cx);
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    let shown = Update {
+        state: composing("あ"),
+        ..Update::default()
+    };
+    answer(cx, shown);
+    turn(true, cx);
+    assert_eq!(sent(cx), [Command::End]);
+    assert_eq!(tap("p", cx), []);
+    assert_eq!(values(&form, cx), ["あp", ""]);
+    turn(false, cx);
+    assert!(matches!(tap("a", cx)[..], [.., Command::Key(_)]));
+}
+
+/// 同じエンジンを使う別の項目へ替えると、変換中の文字列を確定し、入力を始めなおす。同じ項目を選びなおしたときは続ける。
+#[gpui::test]
+fn switching_to_another_keyboard_with_the_same_engine_commits(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    let english = LanguageKeyboard {
+        language: "en".into(),
+        ..keyboard(Some("mozc"))
+    };
+    cx.update(|_, cx| preferences::edit_keyboards(cx, |k| k.add(english)));
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    answer(
+        cx,
+        Update {
+            state: composing("あ"),
+            ..Update::default()
+        },
+    );
+    sent(cx);
+    cx.update(|_, cx| follow(cx));
+    cx.run_until_parked();
+    assert_eq!(
+        values(&form, cx),
+        ["", ""],
+        "選びなおしただけなら変換を続ける"
+    );
+    assert_eq!(sent(cx), []);
+    cx.update(|_, cx| {
+        // 最後に足した英語の項目を選ぶ。
+        preferences::edit_keyboards(cx, |k| k.select(usize::MAX));
+        switched(cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["あ", ""]);
+    let sent = sent(cx);
+    assert!(
+        matches!(sent[..], [Command::End, Command::Begin { .. }]),
+        "{sent:?}"
+    );
+}
+
+/// 画面から取り除いた入力欄の結果は、どこにも入れない。描かれていない欄へ送ると、打鍵がウィンドウのルートに届くため。
+#[gpui::test]
+fn results_for_a_removed_field_go_nowhere(cx: &mut TestAppContext) {
+    let (form, cx) = open(cx);
+    let remove = |i, cx: &mut VisualTestContext| {
+        form.update(cx, |form, cx| {
+            form.removed = i;
+            cx.notify();
+        });
+        cx.run_until_parked();
+    };
+    let commit = Update {
+        commit: "亜".into(),
+        ..Update::default()
+    };
+    // 打っている欄
+    focus_on(&form, 0, false, cx);
+    tap("a", cx);
+    remove(Some(0), cx);
+    answer(cx, commit.clone());
+    assert_eq!(values(&form, cx), ["", ""]);
+    let error = cx.update(|_, cx| cx.global::<crate::keyboard::InputRouting>().error.clone());
+    assert_eq!(error.as_deref(), Some(GONE));
+    // 離れた欄
+    remove(None, cx);
+    focus_on(&form, 0, false, cx);
+    let [.., Command::Key(a)] = tap("a", cx)[..] else {
+        panic!("the key was not sent")
+    };
+    let session = cx.update(|_, cx| cx.global::<Composer>().session);
+    focus_on(&form, 1, false, cx);
+    remove(Some(0), cx);
+    let update = Update {
+        session,
+        serial: Some(a.serial),
+        ..commit
+    };
+    cx.cx.update(|cx| event(Event::Update(update), cx));
+    cx.run_until_parked();
+    assert_eq!(values(&form, cx), ["", ""]);
+    let focused =
+        cx.update(|window, cx| window.focused(cx) == Some(form.read(cx).fields[1].0.clone()));
+    assert!(focused);
+}

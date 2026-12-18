@@ -109,6 +109,10 @@ impl Shell for Nyaw {
         true
     }
 
+    fn ime_event(&self, event: kernel::subsystems::ime::Event, cx: &mut App) {
+        keyboard::ime::event(event, cx);
+    }
+
     fn style(&self) -> Style {
         style()
     }
@@ -227,7 +231,8 @@ impl Shell for Nyaw {
         }
     }
 
-    fn after_sync(&self, _: PanelId, window: &mut Window, cx: &mut App) {
+    fn after_sync(&self, panel: PanelId, window: &mut Window, cx: &mut App) {
+        keyboard::after_sync(panel, window, cx);
         // 読むだけなら、書き換えとして知らせない。
         if cx
             .try_global::<Dragged>()

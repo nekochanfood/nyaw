@@ -1,0 +1,590 @@
+//! nyaw の入力欄での文字の変換。入力欄のキーボードで打ったキーを変換エンジン（`subsystems::ime`）に渡し、確定した文字列を
+//! 入力欄へ入れる。変換中の文字列は入力欄の値の後ろ（[`FieldText`]）、候補はキーボードの候補欄（[`super::panel`]）に出す。
+use super::{KeyboardInput, catalog, gpui_key};
+use gpui::{
+    AnyWindowHandle, App, FocusHandle, HighlightStyle, KeyDownEvent, KeyUpEvent, Keystroke,
+    PlatformInput, SharedString, UnderlineStyle, Window, div, prelude::*, px, rgba,
+};
+use kernel::{
+    PanelId, Request,
+    subsystems::{
+        ime::{Command, Engine, Event, Key, State, Update, keysym},
+        keyboard::Stroke,
+    },
+};
+use std::{collections::VecDeque, rc::Rc};
+
+/// キーボードで打っている入力欄。
+#[derive(Clone)]
+pub(super) struct Field {
+    pub(super) panel: PanelId,
+    pub(super) window: AnyWindowHandle,
+    pub(super) focus: FocusHandle,
+    /// パスワードなどの欄。打った字を変換エンジンに渡さない（候補に出さず、学習もさせない）。
+    pub(super) secret: bool,
+}
+
+/// 結果を待っている依頼の番号と、打鍵ならその入力（候補の選択では `None`）。
+type Pending = VecDeque<(u64, Option<KeyboardInput>)>;
+
+#[derive(Default)]
+struct Composer {
+    /// 使えるエンジン。調べ終えるまでは `None`。
+    engines: Option<Rc<[Engine]>>,
+    asked: bool,
+    field: Option<Field>,
+    /// 今の入力を始めたエンジン。変換しないキーボードでは `None`。
+    engine: Option<String>,
+    /// 入力を始めるたびに増やす番号。違う番号の結果は、前の入力のものなので捨てる。
+    session: u64,
+    serial: u64,
+    /// エンジンに渡して、まだ結果の届いていない打鍵と候補の選択。
+    pending: Pending,
+    state: State,
+    /// 終えた入力のうち、まだ結果の届いていない依頼があるもの。
+    leaving: Vec<Leaving>,
+    /// 閉じる画面の欄へ入れるもののうち、その画面を描き直している最中で入れられなかったもの。[`closed_in`] で入れる。
+    closed: Vec<Leaving>,
+}
+impl gpui::Global for Composer {}
+
+/// 結果を待たずに終えた入力。届いた結果を元の入力欄へ入れ、すべて届いたら、変換中の文字列も確定する。
+struct Leaving {
+    session: u64,
+    field: Field,
+    pending: Pending,
+    state: State,
+    /// 終えた後に、変換せずに同じ欄へ打った打鍵。打った順に入るように、結果が揃ってから押す。
+    after: Vec<Stroke>,
+}
+
+/// 結果 `update` の依頼までを、待っている依頼から除く。使われなかった打鍵があれば返す。
+fn answered(pending: &mut Pending, update: &Update) -> Option<KeyboardInput> {
+    let at = pending.iter().position(|(s, _)| Some(*s) == update.unused);
+    let unused = at.and_then(|i| pending.remove(i)?.1);
+    // 結果は依頼した順に届く。
+    pending.retain(|(s, _)| update.serial.is_none_or(|serial| *s > serial));
+    unused
+}
+
+fn send(command: Command, cx: &mut App) {
+    crate::request(Request::Ime(command), cx);
+}
+
+/// 使えるエンジン。初めて呼んだときに調べ始め、分かるまでは `None`。
+pub(super) fn engines(cx: &mut App) -> Option<Rc<[Engine]>> {
+    let composer = cx.default_global::<Composer>();
+    let engines = composer.engines.clone();
+    if !std::mem::replace(&mut composer.asked, true) {
+        send(Command::List, cx);
+    }
+    engines
+}
+
+/// 変換の状態（候補欄が読む）。
+pub(super) fn state(cx: &App) -> Option<&State> {
+    cx.try_global::<Composer>().map(|c| &c.state)
+}
+
+/// 入力欄 `field` を選んだ。変換中の欄を選びなおしたときは、変換を続ける（結果を待っている打鍵があるときも）。
+pub(super) fn focus(field: Field, cx: &mut App) {
+    let composer = cx.default_global::<Composer>();
+    let key = |f: &Field| (f.focus.clone(), f.secret);
+    let same = composer.field.as_ref().map(key) == Some(key(&field));
+    if same && !(composer.state.preedit.is_empty() && composer.pending.is_empty()) {
+        return;
+    }
+    finish(cx);
+    cx.default_global::<Composer>().field = Some(field);
+    follow(cx);
+}
+
+/// 選んでいるキーボードのエンジンに合わせる。変わっていれば、変換中の文字列を確定してから切り替える。
+pub(super) fn follow(cx: &mut App) {
+    let Some(field) = cx.default_global::<Composer>().field.clone() else {
+        return;
+    };
+    let engine = match field.secret {
+        true => None,
+        false => catalog::keyboards(cx)
+            .current()
+            .and_then(|k| k.engine.clone()),
+    };
+    if cx.default_global::<Composer>().engine == engine {
+        return;
+    }
+    finish(cx);
+    let composer = cx.default_global::<Composer>();
+    composer.field = Some(field);
+    composer.engine = engine.clone();
+    if let Some(engine) = engine {
+        composer.session += 1;
+        let session = composer.session;
+        send(Command::Begin { session, engine }, cx);
+    }
+}
+
+/// キーボードの項目を替えた。エンジンが同じ項目へ替えても、変換中の文字列を確定してから入力を始めなおす。別の配列で打った字が、
+/// 前の変換に加わらないようにする。
+pub(super) fn switched(cx: &mut App) {
+    let field = cx.default_global::<Composer>().field.clone();
+    finish(cx);
+    cx.default_global::<Composer>().field = field;
+    follow(cx);
+}
+
+/// 入力を終える。変換中の文字列は、打っていた入力欄へそのまま入れる（欄が無くなっていれば捨てる）。結果を待っている打鍵が
+/// あれば、届いてから入れる（[`Leaving`]）。
+pub(super) fn finish(cx: &mut App) {
+    end(false, cx);
+}
+
+/// 入力を終える。`closing` なら、入力欄の画面が閉じるところなので、変換中の文字列を後から入れずに、終えた入力
+/// （[`Leaving`]）として残す（[`closing`] がすぐに入れる）。
+fn end(closing: bool, cx: &mut App) {
+    let Some(composer) = cx.try_global::<Composer>() else {
+        return;
+    };
+    if composer.field.is_none() {
+        return;
+    }
+    let composer = cx.global_mut::<Composer>();
+    let Some(field) = composer.field.take() else {
+        return;
+    };
+    let state = std::mem::take(&mut composer.state);
+    let pending = std::mem::take(&mut composer.pending);
+    let text = state.text();
+    if composer.engine.take().is_some() {
+        let waiting = !pending.is_empty();
+        let kept = waiting || (closing && !text.is_empty());
+        if kept {
+            composer.leaving.push(Leaving {
+                session: composer.session,
+                field: field.clone(),
+                pending,
+                state,
+                after: Vec::new(),
+            });
+        }
+        // 届いていない結果が、後の入力に混ざらないようにする。
+        composer.session += 1;
+        send(Command::End, cx);
+        if waiting {
+            // 変換中の文字列は、欄からいったん消える。
+            let window = field.window;
+            cx.defer(move |cx| {
+                let _ = cx.update_window(window, |_, window, _| window.refresh());
+            });
+        }
+        if kept {
+            return;
+        }
+    }
+    if !text.is_empty() {
+        // 呼び出し元がその画面を更新している途中のことがあるので、終わってから入れる。
+        cx.defer(move |cx| {
+            let _ = insert(&field, text, cx);
+        });
+    }
+}
+
+/// 打ったキーを処理する。変換するキーボードならエンジンに渡し（結果は [`event`] に届く）、そうでなければ入力欄へ渡す。
+pub(super) fn press(field: &Field, input: KeyboardInput, cx: &mut App) -> Result<(), String> {
+    follow(cx);
+    let composer = cx.default_global::<Composer>();
+    let own = composer.field.as_ref().map(|f| &f.focus) == Some(&field.focus);
+    if !own || composer.engine.is_none() {
+        let waits = composer
+            .leaving
+            .iter()
+            .any(|l| l.field.focus == field.focus);
+        if !waits {
+            return type_stroke(field, &input.stroke, cx);
+        }
+        // 前の入力の結果を待つ間も、直接打つときと同じく、欄にフォーカスが無ければ受けない。
+        if !has_focus(field, cx)? {
+            return Err(UNFOCUSED.into());
+        }
+        let composer = cx.global_mut::<Composer>();
+        let mut leaving = composer.leaving.iter_mut().rev();
+        if let Some(l) = leaving.find(|l| l.field.focus == field.focus) {
+            l.after.push(input.stroke);
+        }
+        return Ok(());
+    }
+    let Some(keysym) = keysym_of(&input.stroke) else {
+        return Ok(());
+    };
+    composer.serial += 1;
+    let key = Key {
+        keysym,
+        shift: input.stroke.shift,
+        control: input.stroke.control,
+        alt: input.stroke.alt,
+        super_key: input.stroke.super_key,
+        serial: composer.serial,
+    };
+    composer.pending.push_back((key.serial, Some(input)));
+    send(Command::Key(key), cx);
+    Ok(())
+}
+
+/// 打鍵の keysym。文字の出るキーは、打った文字（デッドキーの合成の結果を含む）にする。
+fn keysym_of(stroke: &Stroke) -> Option<u32> {
+    let mut text = stroke.text.chars();
+    match (text.next(), text.next()) {
+        (Some(c), None) if !c.is_control() && !stroke.shortcut() => Some(keysym::of_char(c)),
+        _ => stroke.symbols.first().map(|s| s.0),
+    }
+}
+
+/// 候補を選ぶ。`candidate` は、押したボタンが表示していた候補。結果を待っている依頼があるか、今の一覧の同じ位置が別の候補なら、
+/// 見えていた一覧は古いので選ばない。ワーカーも、届いた時点の一覧で同じように確かめる。選んだかを返す。
+pub(super) fn select(index: usize, candidate: String, cx: &mut App) -> bool {
+    let composer = cx.default_global::<Composer>();
+    if !composer.pending.is_empty() || composer.state.candidates.get(index) != Some(&candidate) {
+        return false;
+    }
+    composer.serial += 1;
+    let serial = composer.serial;
+    composer.pending.push_back((serial, None));
+    send(
+        Command::Select {
+            index,
+            candidate,
+            serial,
+        },
+        cx,
+    );
+    true
+}
+
+/// 候補の続きを読む。
+pub(super) fn more(cx: &mut App) {
+    send(Command::More, cx);
+}
+
+/// 変換エンジンの結果が届いた（[`crate::Nyaw`] が呼ぶ）。
+pub(crate) fn event(event: Event, cx: &mut App) {
+    let update = match event {
+        Event::Engines(engines) => {
+            cx.default_global::<Composer>().engines = Some(engines.into());
+            // 一覧を出している画面（設定、地球儀の一覧）を描き直す。
+            cx.refresh_windows();
+            return;
+        }
+        Event::Update(update) => update,
+    };
+    let composer = cx.default_global::<Composer>();
+    let left = |l: &Leaving| l.session == update.session;
+    if let Some(i) = composer.leaving.iter().position(left) {
+        leaving_event(i, update, cx);
+        return;
+    }
+    if update.session != composer.session || composer.engine.is_none() {
+        return;
+    }
+    let Some(field) = composer.field.clone() else {
+        return;
+    };
+    let unused = answered(&mut composer.pending, &update);
+    composer.state = update.state;
+    let inserted = match update.commit.is_empty() {
+        true => Ok(()),
+        false => insert(&field, update.commit, cx),
+    };
+    let typed = unused.map_or(Ok(()), |input| type_stroke(&field, &input.stroke, cx));
+    let routing = cx.default_global::<super::InputRouting>();
+    routing.error = inserted.and(typed).err();
+    let keyboard = routing.active.and_then(|s| s.panel);
+    for panel in keyboard.into_iter().chain([field.panel]) {
+        crate::redraw(panel, cx);
+    }
+    // 入力欄がキャッシュした子のビューにあっても、変換中の文字列を描き直す。
+    let _ = cx.update_window(field.window, |_, window, _| window.refresh());
+}
+
+/// 画面 `panel` が閉じる。その画面の欄で結果を待っている入力は、待たずに今の文字列を入れ、後に打った打鍵も押す（閉じた後では
+/// 入れられないので、閉じる前に打った Enter などを失わないようにする）。後から届く結果は捨てる。
+pub(super) fn closing(panel: PanelId, cx: &mut App) {
+    let Some(composer) = cx.try_global::<Composer>() else {
+        return;
+    };
+    // 閉じる画面の欄で打っている入力は、ここで終える。後から入れるのでは、欄が無くなっている。
+    if composer.field.as_ref().is_some_and(|f| f.panel == panel) {
+        end(true, cx);
+    }
+    let composer = cx.global_mut::<Composer>();
+    let (closing, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut composer.leaving)
+        .into_iter()
+        .partition(|l| l.field.panel == panel);
+    composer.leaving = rest;
+    for leaving in closing {
+        // 画面を閉じたことは、その画面を描き直している最中にも分かる。そのときはウィンドウを借りられないので、同じ描き直しの
+        // 中で閉じる前に [`closed_in`] で入れる。
+        let mut waiting = Some(leaving);
+        let _ = cx.update_window(waiting.as_ref().unwrap().field.window, |_, window, cx| {
+            deliver(waiting.take().unwrap(), window, cx)
+        });
+        // 借りられないのが、ウィンドウがもう無いからなら、描き直しも来ないので残さない。
+        if let Some(leaving) = waiting
+            && cx.windows().contains(&leaving.field.window)
+        {
+            cx.global_mut::<Composer>().closed.push(leaving);
+        }
+    }
+}
+
+/// 画面 `panel` を描き直す途中で、閉じる画面の欄へまだ入れていないものを、ウィンドウ `window` で入れる。
+pub(super) fn closed_in(panel: PanelId, window: &mut Window, cx: &mut App) {
+    let Some(composer) = cx.try_global::<Composer>() else {
+        return;
+    };
+    if composer.closed.iter().all(|l| l.field.panel != panel) {
+        return;
+    }
+    let composer = cx.global_mut::<Composer>();
+    let (closed, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut composer.closed)
+        .into_iter()
+        .partition(|l| l.field.panel == panel);
+    composer.closed = rest;
+    for leaving in closed {
+        deliver(leaving, window, cx);
+    }
+}
+
+/// 閉じる画面の欄へ、終えた入力の今の文字列と、後に打った打鍵を入れる。
+fn deliver(leaving: Leaving, window: &mut Window, cx: &mut App) {
+    let text = leaving.state.text();
+    if !text.is_empty() {
+        let key = Keystroke {
+            key_char: Some(text),
+            ..Keystroke::default()
+        };
+        let _ = dispatch_in(&leaving.field, key, true, window, cx);
+    }
+    for stroke in leaving.after {
+        if !stroke.composing {
+            let _ = dispatch_in(
+                &leaving.field,
+                gpui_key(&stroke),
+                !stroke.shortcut(),
+                window,
+                cx,
+            );
+        }
+    }
+}
+
+/// 終えた入力（`leaving` の `i` 番目）の結果が届いた。欄が無くなっていれば捨てる。
+fn leaving_event(i: usize, update: Update, cx: &mut App) {
+    let leaving = &mut cx.global_mut::<Composer>().leaving;
+    let unused = answered(&mut leaving[i].pending, &update);
+    leaving[i].state = update.state;
+    let field = leaving[i].field.clone();
+    let (rest, after) = match leaving[i].pending.is_empty() {
+        true => {
+            let done = leaving.remove(i);
+            (done.state.text(), done.after)
+        }
+        false => Default::default(),
+    };
+    let press = |stroke: Stroke, cx: &mut App| {
+        if !stroke.composing {
+            let _ = dispatch_to(&field, gpui_key(&stroke), !stroke.shortcut(), cx);
+        }
+    };
+    if !update.commit.is_empty() {
+        let _ = insert(&field, update.commit, cx);
+    }
+    if let Some(input) = unused {
+        press(input.stroke, cx);
+    }
+    if !rest.is_empty() {
+        let _ = insert(&field, rest, cx);
+    }
+    for stroke in after {
+        press(stroke, cx);
+    }
+}
+
+/// 欄にフォーカスが無い（ほかの欄へ移った）ときの理由。
+const UNFOCUSED: &str = "Input field no longer has focus";
+
+/// 入力欄 `field` に、今フォーカスがあるか。
+fn has_focus(field: &Field, cx: &mut App) -> Result<bool, String> {
+    cx.update_window(field.window, |_, window, cx| {
+        window.focused(cx).as_ref() == Some(&field.focus)
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// 打鍵を、入力欄のキーの押下にする。
+fn type_stroke(field: &Field, stroke: &Stroke, cx: &mut App) -> Result<(), String> {
+    if stroke.composing {
+        return Ok(());
+    }
+    cx.update_window(field.window, |_, window, cx| {
+        if window.focused(cx).as_ref() != Some(&field.focus) {
+            return Err(UNFOCUSED.into());
+        }
+        if !field.focus.is_rendered(window, cx) {
+            return Err(GONE.into());
+        }
+        dispatch(gpui_key(stroke), !stroke.shortcut(), window, cx);
+        Ok(())
+    })
+    .map_err(|e| e.to_string())?
+}
+
+/// 文字列 `text` を入力欄へ入れる。キーの名前は空にする（`enter` と打って確定しても、Enter キーと取り違えない）。
+fn insert(field: &Field, text: String, cx: &mut App) -> Result<(), String> {
+    let key = Keystroke {
+        key_char: Some(text),
+        ..Keystroke::default()
+    };
+    dispatch_to(field, key, true, cx)
+}
+
+/// 入力欄が画面から消えた（プラグインが欄を取り除いたなど）。消えた欄へ送ると、打鍵はウィンドウのルートに届く。
+const GONE: &str = "Input field no longer exists";
+
+/// フォーカスがほかの欄にあっても、入力欄 `field` でキー `key` を押す。欄が画面から消えていれば押さない。
+fn dispatch_to(field: &Field, key: Keystroke, character: bool, cx: &mut App) -> Result<(), String> {
+    cx.update_window(field.window, |_, window, cx| {
+        dispatch_in(field, key, character, window, cx)
+    })
+    .map_err(|e| e.to_string())?
+}
+
+/// [`dispatch_to`] を、入力欄 `field` のあるウィンドウ `window` で行う。
+fn dispatch_in(
+    field: &Field,
+    key: Keystroke,
+    character: bool,
+    window: &mut Window,
+    cx: &mut App,
+) -> Result<(), String> {
+    // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。フォーカスを移すと描き直すことになるので、
+    // 移してから、打鍵の配送と同じ描き直した画面で欄を探す。
+    let now = window.focused(cx);
+    window.focus(&field.focus, cx);
+    let rendered = field.focus.is_rendered(window, cx);
+    if rendered {
+        dispatch(key, character, window, cx);
+    }
+    match now {
+        Some(now) if now != field.focus => window.focus(&now, cx),
+        None if !rendered => window.blur(cx),
+        _ => {}
+    }
+    match rendered {
+        true => Ok(()),
+        false => Err(GONE.to_string()),
+    }
+}
+
+fn dispatch(keystroke: Keystroke, character: bool, window: &mut Window, cx: &mut App) {
+    let down = KeyDownEvent {
+        keystroke: keystroke.clone(),
+        is_held: false,
+        prefer_character_input: character,
+    };
+    window.dispatch_event(PlatformInput::KeyDown(down), cx);
+    window.dispatch_event(PlatformInput::KeyUp(KeyUpEvent { keystroke }), cx);
+    window.refresh();
+}
+
+/// 入力欄の文字。値の後ろに変換中の文字列を下線付きで続け、変換の対象の文節は下線を太くする。どちらも無ければ案内を薄く出す。
+/// 1 行に収め、あふれた分は省略する（[`FieldText::wrap`] で折り返す）。
+#[derive(IntoElement)]
+pub struct FieldText {
+    value: SharedString,
+    hint: SharedString,
+    focus: Option<FocusHandle>,
+    wrap: bool,
+    secret: Option<bool>,
+    theme: Option<design::Theme>,
+}
+
+/// 入力欄 `focus` の値 `value` と、空のときの案内 `hint` を出す（[`FieldText`]）。
+pub fn field_text(
+    value: impl Into<SharedString>,
+    hint: impl Into<SharedString>,
+    focus: Option<&FocusHandle>,
+) -> FieldText {
+    FieldText {
+        value: value.into(),
+        hint: hint.into(),
+        focus: focus.cloned(),
+        wrap: false,
+        secret: None,
+        theme: None,
+    }
+}
+
+impl FieldText {
+    pub fn wrap(mut self) -> Self {
+        self.wrap = true;
+        self
+    }
+
+    /// アプリ全体と違うテーマで描く欄の、そのテーマ。
+    pub fn theme(mut self, theme: &design::Theme) -> Self {
+        self.theme = Some(*theme);
+        self
+    }
+
+    /// 伏せる欄かどうか。打っている間に替わったら、その後の打鍵に反映する（伏せる欄の字は変換エンジンに渡さない）。
+    pub fn secret(mut self, secret: bool) -> Self {
+        self.secret = Some(secret);
+        self
+    }
+}
+
+impl RenderOnce for FieldText {
+    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+        let theme = self.theme.unwrap_or_else(|| design::Theme::current(cx));
+        let current = cx.try_global::<Composer>().and_then(|c| c.field.as_ref());
+        if let Some(secret) = self.secret
+            && current.is_some_and(|f| Some(&f.focus) == self.focus.as_ref() && f.secret != secret)
+        {
+            if let Some(field) = &mut cx.global_mut::<Composer>().field {
+                field.secret = secret;
+            }
+            follow(cx);
+        }
+        let composing = cx.try_global::<Composer>().filter(|c| {
+            let field = c.field.as_ref().map(|f| &f.focus);
+            field.is_some() && field == self.focus.as_ref()
+        });
+        let mut text = self.value.to_string();
+        let mut highlights = Vec::new();
+        for segment in composing.iter().flat_map(|c| &c.state.preedit) {
+            let start = text.len();
+            text.push_str(&segment.text);
+            let underline = UnderlineStyle {
+                thickness: px(if segment.focused { 3. } else { 1. }),
+                color: Some(rgba(theme.neutral_text).into()),
+                wavy: false,
+            };
+            let style = HighlightStyle {
+                underline: Some(underline),
+                ..HighlightStyle::default()
+            };
+            highlights.push((start..text.len(), style));
+        }
+        let empty = text.is_empty();
+        let text = if empty { self.hint } else { text.into() };
+        div()
+            .flex_1()
+            .min_w_0()
+            .when(!self.wrap, |d| d.truncate())
+            .when(empty, |d| d.text_color(rgba(theme.neutral_text_low)))
+            .child(gpui::StyledText::new(text).with_highlights(highlights))
+    }
+}
+
+#[cfg(test)]
+mod tests;

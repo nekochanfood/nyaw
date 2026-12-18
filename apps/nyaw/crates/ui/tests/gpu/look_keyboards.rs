@@ -1,4 +1,4 @@
-//! 見た目の確認用: nyaw の入力欄のキーボード（地球儀のキーと、その一覧を開いた状態）と、設定のキーボードの一覧、足す言語、
+//! 見た目の確認用: nyaw の入力欄のキーボード（候補欄、広げた候補、地球儀の一覧を開いた状態）と、設定のキーボードの一覧、足す言語、
 //! 足すキーボードの各画面を、ダーク（英語）とライト（日本語）で実 GPU で描画し、`target/tmp/look-keyboards-*.bmp` に書き出す。
 //! 一覧を開くとキーボードの絵が変わることだけを検査する。
 
@@ -6,15 +6,17 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use design::Mode;
 use gpui::{AppContext, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point, px};
+use kernel::subsystems::ime::{Command, Engine, Event, Segment, State, Update};
 use preferences::{KeyboardForm, LanguageKeyboard};
 use settings::{Category, Page, Settings};
-use ui::{PanelControl, capture, keyboard, open_panel_window};
+use ui::{PanelControl, Shell, capture, keyboard, open_panel_window};
 
 use crate::look::save;
 
 fn xkb(language: &str, layout: &str) -> LanguageKeyboard {
     LanguageKeyboard {
         language: language.into(),
+        engine: None,
         form: KeyboardForm::Xkb {
             layout: layout.into(),
             variant: String::new(),
@@ -22,10 +24,63 @@ fn xkb(language: &str, layout: &str) -> LanguageKeyboard {
     }
 }
 
+/// パネルの縁からキーの並びと候補欄までと、候補欄の高さ（px）。
+const INSET: f32 = design::components::PANEL_MARGIN + design::spacing::LG;
+const BAR: f32 = design::components::BUTTON_HEIGHT;
+
 /// 地球儀のキー（左の Super）の中心（px）。
 fn globe() -> gpui::Point<gpui::Pixels> {
-    const INSET: f32 = design::components::PANEL_MARGIN + design::spacing::LG;
-    point(px(INSET + 1.9 * 64.), px(INSET + 5.5 * 64.))
+    let top = INSET + BAR + design::spacing::SM;
+    point(px(INSET + 1.9 * 64.), px(top + 5.5 * 64.))
+}
+
+/// 入力欄を選んだことにし、変換エンジンから届いた状態として `state` を出させる。
+fn convert(window: gpui::AnyWindowHandle, state: State, cx: &mut gpui::App) {
+    let requests = cx.update_window(window, |_, window, cx| {
+        let focus = cx.focus_handle();
+        keyboard::focus_input(0, &focus, window, cx);
+        std::mem::take(&mut cx.default_global::<PanelControl>().requests)
+    });
+    let session = requests.unwrap().into_iter().rev().find_map(|r| match r {
+        kernel::Request::Ime(Command::Begin { session, .. }) => Some(session),
+        _ => None,
+    });
+    let update = Update {
+        session: session.expect("the engine did not start"),
+        state,
+        ..Update::default()
+    };
+    ui::Nyaw.ime_event(Event::Update(update), cx);
+    cx.refresh_windows();
+}
+
+fn kanji() -> State {
+    let words = [
+        "漢字",
+        "感じ",
+        "幹事",
+        "監事",
+        "完治",
+        "寛治",
+        "カンジ",
+        "かんじ",
+        "換字",
+        "莞爾",
+        "ｶﾝｼﾞ",
+        "kanji",
+        "ＫＡＮＪＩ",
+        "かんじの長い候補は省略せずに並べる",
+    ];
+    let words = words.iter().cycle().take(90);
+    State {
+        preedit: vec![Segment {
+            text: "漢字".into(),
+            focused: true,
+        }],
+        candidates: words.map(|w| w.to_string()).collect(),
+        selected: Some(1),
+        more: false,
+    }
 }
 
 pub fn main() {
@@ -40,9 +95,20 @@ pub fn main() {
         design::font::install(cx);
         design::corner::install();
         preferences::edit_keyboards(cx, |k| {
-            let list = [xkb("en", "us"), xkb("ja", "jp"), xkb("de", "de")];
+            let mozc = LanguageKeyboard {
+                engine: Some("mozc".into()),
+                ..xkb("ja", "jp")
+            };
+            let list = [xkb("en", "us"), mozc, xkb("de", "de")];
             *k = k.clone().with(list);
+            k.select(1);
         });
+        let engine = Engine {
+            id: "mozc".into(),
+            name: "Mozc".into(),
+            language: "ja".into(),
+        };
+        ui::Nyaw.ime_event(Event::Engines(vec![engine]), cx);
         keyboard::show_keyboard(0, keyboard::KeyboardMode::Transient, cx);
         let spec = cx.default_global::<PanelControl>().spawns.pop().unwrap();
         let keys = open_panel_window(cx, spec.resolution(), |window, cx| {
@@ -69,8 +135,10 @@ pub fn main() {
             .expect("cannot open panel window");
             windows.push((name, window.into()));
         }
-        // 最後に、地球儀のキーを押して一覧を開いたキーボードを撮る。
-        windows.push(("keys-open", keys.into()));
+        // 同じキーボードで、候補のある状態、候補を広げた状態、地球儀の一覧を開いた状態を撮る。
+        for name in ["candidates", "expanded", "keys-open"] {
+            windows.push((name, keys.into()));
+        }
         cx.spawn(async move |cx| {
             for (theme, mode, language) in [
                 ("dark", Mode::Dark, i18n::Lang::EN),
@@ -84,7 +152,12 @@ pub fn main() {
                 for &(name, window) in &windows {
                     let click = |cx: &mut gpui::AsyncApp| {
                         cx.update_window(window, |_, window, cx| {
-                            let (position, button) = (globe(), MouseButton::Left);
+                            let button = MouseButton::Left;
+                            let right = window.viewport_size().width - px(INSET + BAR / 2.);
+                            let position = match name {
+                                "expanded" => point(right, px(INSET + BAR / 2.)),
+                                _ => globe(),
+                            };
                             let down = MouseDownEvent {
                                 position,
                                 button,
@@ -102,8 +175,10 @@ pub fn main() {
                         })
                         .unwrap();
                     };
-                    if name == "keys-open" {
-                        click(cx);
+                    match name {
+                        "candidates" => cx.update(|cx| convert(window, kanji(), cx)),
+                        "expanded" | "keys-open" => click(cx),
+                        _ => {}
                     }
                     let mut last = None;
                     for _ in 0..8 {
@@ -113,9 +188,17 @@ pub fn main() {
                         let frame = cx.update_window(window, |_, window, cx| capture(window, cx));
                         last = frame.expect("window is closed").ok();
                     }
-                    // もう一度押すと、背面の板が受けて閉じる。
-                    if name == "keys-open" {
+                    // もう一度押して元に戻す（一覧は、背面の板が受けて閉じる）。
+                    if matches!(name, "expanded" | "keys-open") {
                         click(cx);
+                    }
+                    if name == "expanded" {
+                        cx.update(|cx| convert(window, State::default(), cx));
+                        // 次の押す前に描き直させる。直前に描いた木で押す先が決まるので、広げた候補が残っていると、地球儀の
+                        // キーではなく背面の板を押してしまう。
+                        cx.background_executor()
+                            .timer(Duration::from_millis(300))
+                            .await;
                     }
                     out.borrow_mut()
                         .push((format!("{name}-{theme}"), last.expect("captured")));
@@ -126,12 +209,15 @@ pub fn main() {
         .detach();
     });
     let shots = shots.take();
-    assert_eq!(shots.len(), 10);
+    assert_eq!(shots.len(), 14);
     for (name, frame) in &shots {
         save(frame, &format!("target/tmp/look-keyboards-{name}.bmp"));
     }
     for theme in 0..2 {
-        let [closed, open] = [theme * 5, theme * 5 + 4].map(|i| &shots[i].1.rgba);
-        assert!(closed != open, "the keyboard list does not open");
+        // 1 枚目が、何も開いていないキーボード。後の 3 枚は、候補か一覧を出したもの。
+        let shots = &shots[theme * 7..][..7];
+        for (name, shot) in &shots[4..] {
+            assert!(shots[0].1.rgba != shot.rgba, "{name} changes nothing");
+        }
     }
 }

@@ -71,7 +71,7 @@ VM はプラグインごとに 1 つ作り、メインスレッドで動かす�
 - **ID**: 操作できる部品（ボタン、スイッチ、スライダー、入力欄、進み具合）は `id` を必須とし、`debug_selector` にも使う（文字の `id` は任意）。
 - **スクロール**: 余白を取るページ（一番外が `ui.layers` でないもの）は、パネルに収まらなければ縦にスクロールする（`PluginPage`）。
 - **配置**: `column` と `row` は揃え方（`align`、`justify`）、広げるか（`fill`）、余白、幅、中で使うテーマ（`theme`。背景の画像の明暗に合わせる）を持てる。`layers` は子を重ね、ページの一番外に置くと、余白を取らずにページ全体に重ねる。大きさは px で 4096 までに収める。
-- **入力欄**: `ui.input` の値はプラグインが持つ（打つたびに新しい値を `on_change` に渡し、プラグインが `value` に入れて描き直す）。フォーカスは `PluginPage` が入力欄の ID ごとに持ち（`Node::input_ids`）、押すと `ui::keyboard::focus_input` で仮想キーボードを出す。打った文字はキーの押下（`KeyDownEvent`）で受け、Backspace で 1 文字消し、Enter で `on_submit` を呼ぶ。値は 1024 バイトまで。`secret` は伏せて出す。文字列は VM で作るので、ハンドラは `call_text` で呼ぶ。文字盤では操作できない（`Inert` はフォーカスを持たない）。
+- **入力欄**: `ui.input` の値はプラグインが持つ（打つたびに新しい値を `on_change` に渡し、プラグインが `value` に入れて描き直す）。フォーカスは `PluginPage` が入力欄の ID ごとに持ち（`Node::input_ids`）、押すと `ui::keyboard::focus_input`（`secret` なら `focus_secret_input`）で仮想キーボードを出す。打った文字はキーの押下（`KeyDownEvent`）で受け、文字の変換で確定した文字列も同じ形で届く。Backspace で 1 文字消し、Enter で `on_submit` を呼ぶ。値は 1024 バイトまで。`secret` は伏せて出す。文字列は VM で作るので、ハンドラは `call_text` で呼ぶ。文字盤では操作できない（`Inert` はフォーカスを持たない）。
 - **画像**: `ui.image` とボタンの `image` は、nyaw が持つ画像だけを名前で出す（`media:art`、`media:backdrop`、`media:app-icon`）。プラグインが任意の画像を出せると、ファイルや URL を読む経路が増えるためである。画像は `media` の権限があるプラグインのページにだけ渡す。
 
 ## 再生中のメディア（`nyaw.media`）

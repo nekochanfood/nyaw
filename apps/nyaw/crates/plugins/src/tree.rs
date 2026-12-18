@@ -746,8 +746,8 @@ pub trait Handler: Clone + 'static {
     fn call_text(&self, f: &Function, text: String, window: &mut Window, cx: &mut App);
     /// 入力欄 `id` のフォーカス（用意していなければ `None`。入力欄は操作できない）。
     fn focus(&self, id: &str) -> Option<FocusHandle>;
-    /// 入力欄を押したとき: フォーカスを移し、仮想キーボードを出す。
-    fn edit(&self, focus: &FocusHandle, window: &mut Window, cx: &mut App);
+    /// 入力欄を押したとき: フォーカスを移し、仮想キーボードを出す。`secret` は伏せて出す欄。
+    fn edit(&self, focus: &FocusHandle, secret: bool, window: &mut Window, cx: &mut App);
 }
 
 /// [`Node`] を GPUI の要素にする。`images` は `ui.image` に出す画像。
@@ -1116,11 +1116,9 @@ fn build(
     }
 }
 
-/// 入力欄に出す文字: 空なら `placeholder`、伏せるなら値の文字数だけの `•`、そうでなければ値。
-fn shown_text(value: &str, placeholder: Option<String>, secret: bool) -> String {
-    if value.is_empty() {
-        placeholder.unwrap_or_default()
-    } else if secret {
+/// 入力欄に出す値。伏せるなら、値の文字数だけの `•` にする。
+fn shown_text(value: &str, secret: bool) -> String {
+    if secret {
         "•".repeat(value.chars().count())
     } else {
         value.to_string()
@@ -1139,8 +1137,14 @@ fn input(
     on_change: Option<Function>,
     on_submit: Option<Function>,
 ) -> AnyElement {
-    let empty = value.is_empty();
-    let shown = shown_text(&value, placeholder, secret);
+    let focus = handler.focus(&id);
+    let shown = ui::keyboard::field_text(
+        shown_text(&value, secret),
+        placeholder.unwrap_or_default(),
+        focus.as_ref(),
+    )
+    .theme(theme)
+    .secret(secret);
     let mut field = div()
         .id(gpui::SharedString::from(id.clone()))
         .debug_selector({
@@ -1153,20 +1157,13 @@ fn input(
         .px(px(spacing::LG))
         .rounded(px(design::radius::FULL))
         .bg(rgba(theme.control))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .truncate()
-                .when(empty, |d| d.text_color(rgba(theme.neutral_text_low)))
-                .child(shown),
-        );
-    if let Some(focus) = handler.focus(&id) {
+        .child(shown);
+    if let Some(focus) = focus {
         let h = handler.clone();
         let target = focus.clone();
         field = field
             .track_focus(&focus)
-            .on_click(move |_, window, cx| h.edit(&target, window, cx));
+            .on_click(move |_, window, cx| h.edit(&target, secret, window, cx));
         let h = handler.clone();
         field = field.on_key_down(move |event: &KeyDownEvent, window, cx| {
             let modifiers = &event.keystroke.modifiers;

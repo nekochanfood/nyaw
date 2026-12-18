@@ -1,5 +1,5 @@
 use super::{
-    InputRouting, KeyboardInput, catalog,
+    InputRouting, KeyboardInput, catalog, ime,
     keycap::{Swaps, key_legend},
     send_key,
     sound::{jittered_pitch, key_sound},
@@ -708,7 +708,7 @@ impl KeyboardView {
                     .flex_none()
                     .text_size(px(font_size::SM))
                     .text_color(rgba(theme.neutral_text_low))
-                    .child(catalog::form_name(keyboard));
+                    .child(catalog::form_name(keyboard, cx));
                 // 選んでいるキーボードの印。ほかの行も、言語の名前の位置を揃える。
                 let selected = i == keyboards.selected();
                 let check = div()
@@ -726,6 +726,15 @@ impl KeyboardView {
                     catalog::edit_keyboards(cx, |k| k.select(i));
                     this.list_open = false;
                     this.follow_own(cx);
+                    // 別の項目に替えたら、同じエンジンでも変換中の文字列を確定し、長押ししているキーを離す（同じ配列なら
+                    // 読み込み直さないので、ここで離す）。選びなおしただけなら続ける。
+                    match selected {
+                        true => ime::follow(cx),
+                        false => {
+                            this.let_go();
+                            ime::switched(cx);
+                        }
+                    }
                     cx.notify();
                 }))
             })

@@ -438,6 +438,7 @@ fn without_a_config_file_the_language_stays_english(cx: &mut TestAppContext) {
 fn xkb(language: &str, layout: &str, variant: &str) -> LanguageKeyboard {
     LanguageKeyboard {
         language: language.into(),
+        engine: None,
         form: KeyboardForm::Xkb {
             layout: layout.into(),
             variant: variant.into(),

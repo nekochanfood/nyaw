@@ -36,7 +36,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[keyboard]` | `enter_stretch` | 浮動小数点数 (`0.0`〜`1.0`)<br>`Preference::EnterStretch` | `0.0` | 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。0.25 刻み）。右端に並ぶキー（Backspace・右 Shift・右 Ctrl）も同じだけ伸び、その右のキーはずれる。長方形の Enter（ANSI）では効かない。 |
 | `[keyboard]` | `key_sound` | 真偽値<br>`Preference::KeySound` | `true` | キー押下時の打鍵音の有効化。 |
 | `[keyboard]` | `key_sound_volume` | 浮動小数点数 (`0.0`〜`1.0`)<br>`Preference::KeySoundVolume` | `1.0` | 打鍵音の音量（0.1 刻み）。 |
-| `[keyboard]` | `list` | `{ language, form, … }` の配列<br>`edit_keyboards` | 未設定 (空) | nyaw の入力欄に出すキーボードの一覧。1 項目は言語（`ja`、`zh-Hans`）と種類（`form`）の組で、`form = "xkb"` は配列（`layout` / `variant`）を持つ。未設定なら、初めて使うときに OS の配列と画面の言語から作る。読み取れない項目（新しい版の種類など）は使わず、書き戻すときに残す。 |
+| `[keyboard]` | `list` | `{ language, form, … }` の配列<br>`edit_keyboards` | 未設定 (空) | nyaw の入力欄に出すキーボードの一覧。1 項目は言語（`ja`、`zh-Hans`）と種類（`form`）の組で、文字を変換するなら変換エンジンの ID（`engine`。OS ごとに異なる）も持つ。`form = "xkb"` は配列（`layout` / `variant`）を持つ。未設定なら、初めて使うときに OS の配列と画面の言語から作る。読み取れない項目（新しい版の種類など）は使わず、書き戻すときに残す。 |
 | `[keyboard]` | `selected` | 整数<br>`edit_keyboards` | `0` | 選んでいるキーボードの、`list` の中の位置。 |
 | `[ui]` | `tooltips` | 真偽値<br>`Preference::Tooltips` | `true` | UI 要素に対するツールチップ表示の有効化。 |
 | `[ui]` | `tap_sound` | 真偽値<br>`Preference::TapSound` | `true` | ボタン押下時の効果音の有効化。 |
