@@ -14,25 +14,22 @@ test("ページのハイドレーションが再生より遅れても、イン�
   );
   const assertNoErrors = watchErrors(page);
   // React は処理の続きを MessagePort で予約する。ルートのハイドレーションが終わった時点でこれを止めて、
-  // 後回しにされるページ（置き場所のある Suspense の中）のハイドレーションを遅らせる
+  // 後回しにされるページ（置き場所のある Suspense の中）のハイドレーションを遅らせる。終わった印（data-hydrated）は
+  // 予約する時点で見る（MutationObserver で知らせを待つと、知らせが届くまでの予約が止まらずに通り、ページまで
+  // ハイドレーションされることがある）
   await page.addInitScript(() => {
     const post = MessagePort.prototype.postMessage;
     const held: (() => void)[] = [];
-    let holding = false;
+    let released = false;
     MessagePort.prototype.postMessage = function (this: MessagePort, ...args: unknown[]) {
       const send = () => Reflect.apply(post, this, args);
-      if (holding) held.push(send);
+      if (!released && document.documentElement && "hydrated" in document.documentElement.dataset)
+        held.push(send);
       else send();
     };
-    const observer = new MutationObserver(() => {
-      if (!("hydrated" in document.documentElement.dataset)) return;
-      observer.disconnect();
-      holding = true;
-    });
-    observer.observe(document, { subtree: true, attributeFilter: ["data-hydrated"] });
     Object.assign(window, {
       releaseScheduler: () => {
-        holding = false;
+        released = true;
         for (const send of held.splice(0)) send();
       },
     });
