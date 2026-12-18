@@ -364,6 +364,15 @@ impl KeyboardPanel {
         let items = state.candidates.iter().enumerate().map(|(i, text)| {
             let id = format!("candidate-{i}");
             let note = state.notes.get(i).filter(|n| !n.is_empty());
+            let note_line = |note: &String| {
+                div()
+                    .max_w_full()
+                    .truncate()
+                    .text_size(px(font_size::XS))
+                    .line_height(px(font_size::XS))
+                    .text_color(rgba(theme.neutral_text_low))
+                    .child(note.clone())
+            };
             let candidate = text.clone();
             // 選んでいる候補は、キーと同じ色で地から浮かせる。
             let variant = match state.selected == Some(i) {
@@ -375,14 +384,15 @@ impl KeyboardPanel {
                 .max_w_full()
                 .min_w(px(components::BUTTON_HEIGHT))
                 // 説明は、字の下に小さく添え、字と一緒に左右の中央へそろえる（横に並べると幅を取る）。字の上には
-                // 説明と同じ高さの空きを置き、説明があっても字は説明の無い候補と同じ高さ（上下の中央）に出す。
+                // 透明にした同じ説明を置き、説明があっても字は説明の無い候補と同じ高さ（上下の中央）に出す（固定の
+                // 高さにすると、文字の倍率を変えたときに説明の行の高さとずれる）。
                 .child(
                     div()
                         .min_w_0()
                         .flex()
                         .flex_col()
                         .items_center()
-                        .when(note.is_some(), |d| d.child(div().h(px(font_size::XS))))
+                        .children(note.map(|note| note_line(note).opacity(0.)))
                         .child(
                             div()
                                 .debug_selector(move || format!("candidate-text-{i}"))
@@ -391,14 +401,7 @@ impl KeyboardPanel {
                                 .child(text.clone()),
                         )
                         .children(note.map(|note| {
-                            div()
-                                .debug_selector(move || format!("candidate-note-{i}"))
-                                .max_w_full()
-                                .truncate()
-                                .text_size(px(font_size::XS))
-                                .line_height(px(font_size::XS))
-                                .text_color(rgba(theme.neutral_text_low))
-                                .child(note.clone())
+                            note_line(note).debug_selector(move || format!("candidate-note-{i}"))
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
