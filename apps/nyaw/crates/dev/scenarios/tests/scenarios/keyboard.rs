@@ -235,16 +235,26 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     assert!(first.contains(&note.center()) && note.center().y > first.center().y);
     assert!((note.center().x - first.center().x).abs() < gpui::px(1.));
     assert!(kit.try_bounds("candidate-note-1").is_none());
-    // 説明があっても、字は説明の無い候補と同じ高さに出る。文字の倍率を変えても変わらない。
-    for scale in [1.0, 1.5, 1.0] {
+    // 説明があっても、字は説明の無い候補と同じ高さに出る（字、上の空き、説明が候補の高さに収まる、文字の倍率が 1.2 くらい
+    // までのとき）。倍率が大きくて収まらないときは、字を上へずらしてでも、説明を候補の中に残す。
+    for scale in [0.8, 1.0, 1.15, 1.5, 1.0] {
         kit.app(|cx| preferences::set(preferences::Preference::TextScale(scale), cx));
         kit.step().step();
-        let with = kit.try_bounds("candidate-text-0").unwrap().center().y;
-        let without = kit.try_bounds("candidate-text-1").unwrap().center().y;
+        let cell = kit.try_bounds("candidate-0").unwrap();
+        let note = kit.try_bounds("candidate-note-0").unwrap();
         assert!(
-            (with - without).abs() < gpui::px(1.),
-            "{scale}: {with:?} {without:?}"
+            note.top() >= cell.top() && note.bottom() <= cell.bottom(),
+            "{scale}: {note:?} {cell:?}"
         );
+        let with = kit.try_bounds("candidate-text-0").unwrap();
+        let without = kit.try_bounds("candidate-text-1").unwrap();
+        assert!(with.top() >= cell.top(), "{scale}: {with:?} {cell:?}");
+        if scale < 1.2 {
+            assert!(
+                (with.center().y - without.center().y).abs() < gpui::px(1.),
+                "{scale}: {with:?} {without:?}"
+            );
+        }
     }
     // 候補欄が出ても、キーは動かない。
     assert_eq!(key, closed);

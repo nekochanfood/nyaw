@@ -6,7 +6,9 @@ use design::{
     components::{self, Variant},
     font_size,
 };
-use gpui::{App, AppContext, Context, ScrollHandle, Window, div, point, prelude::*, px, rgba};
+use gpui::{
+    App, AppContext, Context, ScrollHandle, Window, div, point, prelude::*, px, relative, rgba,
+};
 use kernel::{
     PanelCommand, PanelId, Vec2,
     subsystems::{ime::State, keyboard::KeyboardType},
@@ -385,23 +387,37 @@ impl KeyboardPanel {
                 .min_w(px(components::BUTTON_HEIGHT))
                 // 説明は、字の下に小さく添え、字と一緒に左右の中央へそろえる（横に並べると幅を取る）。字の上には
                 // 透明にした同じ説明を置き、説明があっても字は説明の無い候補と同じ高さ（上下の中央）に出す（固定の
-                // 高さにすると、文字の倍率を変えたときに説明の行の高さとずれる）。
+                // 高さにすると、文字の倍率を変えたときに説明の行の高さとずれる）。文字の倍率が大きくて候補の高さに
+                // 収まらないときは、上の空きだけが縮み、字を上へずらして説明を候補の中に残す。字の行の高さを詰めて
+                // おき、倍率 1.5 でも字と説明が候補の高さに収まるようにする。
                 .child(
                     div()
+                        .h_full()
                         .min_w_0()
                         .flex()
                         .flex_col()
                         .items_center()
-                        .children(note.map(|note| note_line(note).opacity(0.)))
+                        .justify_center()
+                        .children(note.map(|note| {
+                            note_line(note)
+                                .opacity(0.)
+                                .min_h_0()
+                                .flex_shrink(1.)
+                                .overflow_hidden()
+                        }))
                         .child(
                             div()
                                 .debug_selector(move || format!("candidate-text-{i}"))
+                                .flex_none()
+                                .line_height(relative(1.2))
                                 .max_w_full()
                                 .truncate()
                                 .child(text.clone()),
                         )
                         .children(note.map(|note| {
-                            note_line(note).debug_selector(move || format!("candidate-note-{i}"))
+                            note_line(note)
+                                .flex_none()
+                                .debug_selector(move || format!("candidate-note-{i}"))
                         })),
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
