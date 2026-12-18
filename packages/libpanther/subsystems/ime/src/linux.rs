@@ -264,7 +264,8 @@ unsafe fn keep(fd: RawFd, parent: libc::pid_t) -> ! {
     }
 }
 
-/// `fd` のほかのファイルをすべて閉じる。`close_range`（Linux 5.9 以降）が無ければ、開ける数の上限まで 1 つずつ閉じる。
+/// `fd` のほかのファイルをすべて閉じる。`close_range`（Linux 5.9 以降）が無ければ、開いているファイルの一覧
+/// （`/proc/self/fd`）を読んで閉じる。一覧も読めなければ、番号の順に 1 つずつ閉じる。
 ///
 /// # Safety
 ///
@@ -280,16 +281,110 @@ unsafe fn close_except(fd: RawFd) {
     {
         return;
     }
+    // 上限の数は、すでに開いているファイルの番号の上限ではない（上限を下げても、それより大きい番号のファイルは開いたまま）。
+    // SAFETY: 呼び出し元と同じく、fork した子で呼ぶ。
+    if unsafe { close_listed(fd as RawFd) } {
+        return;
+    }
+    // SAFETY: 呼び出し元と同じく、fork した子で呼ぶ。
+    unsafe { close_numbered(fd as RawFd) };
+}
+
+/// `keep` のほかのファイルを、番号の順に 1 つずつ閉じる。番号は、開ける数の上限と、Linux が既定で許す番号の上限
+/// （`fs.nr_open` の既定の 1048576）の大きい方まで試す。上限を下げても、それより大きい番号のファイルは開いたままのためである。
+///
+/// # Safety
+///
+/// ほかのスレッドの無い、fork した子で呼ぶ。
+unsafe fn close_numbered(keep: RawFd) {
+    const NR_OPEN: libc::rlim_t = 1 << 20;
     // SAFETY: `rlimit` は、すべて 0 でも正しい値で、`getrlimit` が書き込む。
     let mut limit: libc::rlimit = unsafe { std::mem::zeroed() };
     let max = match unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } {
-        0 => limit.rlim_cur.min(1 << 20) as libc::c_uint,
-        _ => 1024,
-    };
-    for other in (0..max).filter(|&other| other != fd) {
-        // SAFETY: 閉じるだけで、閉じたファイルは使わない。
-        unsafe { libc::close(other as libc::c_int) };
+        0 => limit.rlim_cur.max(limit.rlim_max).max(NR_OPEN),
+        _ => NR_OPEN,
     }
+    .min(libc::c_int::MAX as libc::rlim_t) as libc::c_int;
+    for other in (0..max).filter(|&other| other != keep) {
+        // SAFETY: 閉じるだけで、閉じたファイルは使わない。
+        unsafe { libc::close(other) };
+    }
+}
+
+/// 開いているファイルの一覧（`/proc/self/fd`）を読み、`keep` のほかのファイルをすべて閉じる。一覧を読めなければ `false`。
+///
+/// # Safety
+///
+/// ほかのスレッドの無い、fork した子で呼ぶ。非同期シグナル安全なシステムコールだけを呼び、メモリを確保しない。
+unsafe fn close_listed(keep: RawFd) -> bool {
+    // SAFETY: 終端の 0 を持つ文字列を渡す。
+    let dir = unsafe {
+        libc::open(
+            c"/proc/self/fd".as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if dir < 0 {
+        return false;
+    }
+    let mut buf = [0u8; 4096];
+    // 読みながら閉じると一覧が変わるので、閉じるものが無くなるまで、初めから読み直す。
+    loop {
+        // SAFETY: 引数は数だけで、メモリを渡さない。
+        if unsafe { libc::lseek(dir, 0, libc::SEEK_SET) } < 0 {
+            // SAFETY: 自分で開いたファイルを閉じる。
+            unsafe { libc::close(dir) };
+            return false;
+        }
+        let mut closed = false;
+        loop {
+            // SAFETY: `buf` の長さまでだけ書き込む。
+            let n =
+                unsafe { libc::syscall(libc::SYS_getdents64, dir, buf.as_mut_ptr(), buf.len()) };
+            if n <= 0 {
+                if n < 0 {
+                    // SAFETY: 自分で開いたファイルを閉じる。
+                    unsafe { libc::close(dir) };
+                    return false;
+                }
+                break;
+            }
+            // `linux_dirent64` は、長さ（16 バイト目から 2 バイト）、種類（18 バイト目）、名前（19 バイト目から、0 で終わる）。
+            let mut at = 0;
+            while at + 19 < n as usize {
+                let len = u16::from_ne_bytes([buf[at + 16], buf[at + 17]]) as usize;
+                // 壊れた長さでは、読むのをやめる（fork した子では panic させない）。
+                if len < 20 || at + len > n as usize {
+                    break;
+                }
+                let name = buf[at + 19..at + len]
+                    .split(|&b| b == 0)
+                    .next()
+                    .unwrap_or(&[]);
+                at += len;
+                let mut other: RawFd = 0;
+                if name.is_empty() || !name.iter().all(u8::is_ascii_digit) {
+                    continue;
+                }
+                for digit in name {
+                    other = other
+                        .saturating_mul(10)
+                        .saturating_add(RawFd::from(digit - b'0'));
+                }
+                if other != keep && other != dir {
+                    // SAFETY: 閉じるだけで、閉じたファイルは使わない。
+                    unsafe { libc::close(other) };
+                    closed = true;
+                }
+            }
+        }
+        if !closed {
+            break;
+        }
+    }
+    // SAFETY: 自分で開いたファイルを閉じる。
+    unsafe { libc::close(dir) };
+    true
 }
 
 fn lock(child: &Mutex<Child>) -> MutexGuard<'_, Child> {

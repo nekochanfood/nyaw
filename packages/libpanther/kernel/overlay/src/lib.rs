@@ -114,6 +114,10 @@ pub struct Panel {
     pub reach: Option<f32>,
     /// グラブ時に手で移動して頭へ向ける基準（パネルローカル姿勢。[`Overlay::set_grab_anchor`]）。`None` ならパネル自体。
     pub grab_anchor: Option<Pose>,
+    /// グラブ移動時に表面を HMD（頭）方向へ向けるか（[`Overlay::set_grab_face_hmd`]。既定は `true`）。
+    /// `false` のときは HMD の方向を考慮せず、掴んでいるコントローラの位置と回転にだけ従う。手に取り付けている間は
+    /// この指定によらず考慮しない（[`Panel::grab_faces_hmd`]）。
+    pub grab_face_hmd: bool,
     /// 閉じ済み。ヒット判定対象外で、PanelId は詰めず欠番のまま残る。
     pub closed: bool,
     /// 非表示（[`Overlay::set_hidden`]）。閉じずにフェードアウトし、ヒット判定・暗転の対象外になる。
@@ -215,6 +219,17 @@ impl Panel {
     /// グラブ可能か（ロックされておらず LazyFollow も無効）。LazyFollow は毎 tick 位置を決定するためグラブ移動は無意味。
     pub fn grabbable(&self) -> bool {
         !self.locked && self.lazy_follow.is_none()
+    }
+
+    /// 今グラブ移動したとき、表面を HMD（頭）方向へ向けるか。[`Panel::grab_face_hmd`] が有効でも、左右の手
+    /// （コントローラ）に取り付けている間は向けず、掴んでいるコントローラの位置と回転にだけ従う。取り付けの状態から
+    /// 毎回決めるので、取り付けた直後の掴みにも反映され、外せばパネルの指定に戻る。
+    pub fn grab_faces_hmd(&self) -> bool {
+        self.grab_face_hmd
+            && !self
+                .attached
+                .as_ref()
+                .is_some_and(|(d, _)| matches!(d, Device::Controller(_)))
     }
 }
 
@@ -461,9 +476,12 @@ struct HandState {
     /// 外側プレスで子を閉じた押下。リリースまで下層パネルへイベントを送らない（親のボタン誤押下を防止）。
     swallow: bool,
     menu: bool,
-    /// グラブ移動中のパネル・手基準の位置・レーザー沿い距離・基準から見たパネル姿勢・リサイズ可否。
-    /// 基準（頭方向へ手で移動する対象）は通常パネル自体（`Pose::IDENTITY`）。[`grab_target`] が決定する。
-    dragging: Option<(PanelId, Vec3, f32, Pose, bool)>,
+    /// グラブ移動中のパネル・手基準の相対姿勢・レーザー沿い距離・基準から見たパネル姿勢・リサイズ可否。
+    /// 基準（手で動かす対象）は通常パネル自体（`Pose::IDENTITY`）。[`grab_target`] が決定する。
+    dragging: Option<(PanelId, Pose, f32, Pose, bool)>,
+    /// `dragging` の手基準の相対姿勢を、頭へ向ける掴み方（[`Panel::grab_faces_hmd`]）で決めたか。掴んでいる途中で
+    /// 掴み方が変わったら、今の姿勢から持ち直す。
+    facing: bool,
     /// 指したパネルそのものを掴んでいる（バーや子を掴んで持ち主・親が動くのではない）。[`Drag::direct`]。
     direct: bool,
     /// グラブ開始時のサイズとグラブ基準（グラブ取り消し時の復帰用。[`Overlay::set_locked`]）。

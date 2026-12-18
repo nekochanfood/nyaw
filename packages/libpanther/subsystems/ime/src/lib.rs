@@ -620,6 +620,8 @@ fn lock_file(path: &Path) -> Result<File> {
 /// [`change`] を、ほかのプロセスがエンジンを使っていないときだけ行う（[`lock`]）。使っている途中で変えると、そのエンジンが
 /// 終了するときに書き出す内容で上書きされるためである。使っていれば、変えずに `Err` を返す。
 ///
+/// 学習を消すとき、保存先そのものがほかの場所へのリンクなら、消さずに `Err` を返す。
+///
 /// `held` は、終了したエンジンが持っていたロック。外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスが
 /// エンジンを使い、消すように頼んだ後に覚えた内容まで消すことがあるためである。
 fn change_alone(dir: &Path, engine: Option<&str>, edit: &Edit, held: Option<File>) -> Result<()> {
@@ -627,6 +629,12 @@ fn change_alone(dir: &Path, engine: Option<&str>, edit: &Edit, held: Option<File
     // ときは、消せたことにしない。
     if held.is_none() && matches!(edit, Edit::Forget) && !dir.try_exists()? {
         return Ok(());
+    }
+    // 保存先そのものがほかの場所へのリンクなら、消さない。リンク先には、学習した内容ではないファイルもあり得るためである。
+    if matches!(edit, Edit::Forget) && std::fs::symlink_metadata(dir)?.file_type().is_symlink() {
+        return Err(
+            "the input method folder is a link to another place, so nothing was removed".into(),
+        );
     }
     let _lock = match held {
         Some(lock) => lock,

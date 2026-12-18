@@ -159,29 +159,41 @@ impl Overlay {
                             * Vec3::Y
                             * (p.size.y / 2.0 - face_margin(p) - bottom);
                         p.pose.position += lift;
-                        offset += aim.orientation.inverse() * lift;
+                        offset.position += aim.orientation.inverse() * lift;
                     }
                 }
                 let new_len = new_len.clamp(GRAB_MIN, GRAB_MAX);
-                let offset = offset + Vec3::NEG_Z * (new_len - len);
+                offset.position += Vec3::NEG_Z * (new_len - len);
+                // 掴んでいる途中で掴み方が変わった（手に取り付けた・外した、指定を変えた）ら、今の姿勢から持ち直す
+                // （掴み始めの相対回転へ跳ねず、跳ねた姿勢が離したときの取り付けオフセットにもならない）。
+                let faces = p.grab_faces_hmd();
+                if faces != st.facing {
+                    st.facing = faces;
+                    offset = aim.inverse() * (p.pose * pivot.inverse());
+                }
                 st.dragging = Some((id, offset, new_len, pivot, resize));
-                // 手に付いて動き、頭の方を向く。頭を傾けてもパネルは傾けない（水平にスナップ）が、
-                // 寝転がっている間は首の傾きに付いてくる（`Pose::panel_up`）。目標へはなめらかに追いつく。
-                let at = aim.transform_point(offset);
-                let reference = p.pose * pivot.inverse();
-                let target = Pose::new(
-                    at,
-                    facing(at, frame.hmd.position, frame.hmd.panel_up())
-                        .unwrap_or(reference.orientation),
-                ) * pivot;
+                // 頭へ向ける掴み方（[`Panel::grab_faces_hmd`]）なら手に付いて動き頭の方を向く（頭を傾けてもパネルは水平にスナップし、
+                // 寝転がっている間は首の傾きに付いてくる）。無効なら HMD を考慮せず掴んでいるコントローラの位置と回転にだけ従う。
+                let at = aim.transform_point(offset.position);
+                let target = if faces {
+                    let reference = p.pose * pivot.inverse();
+                    Pose::new(
+                        at,
+                        facing(at, frame.hmd.position, frame.hmd.panel_up())
+                            .unwrap_or(reference.orientation),
+                    ) * pivot
+                } else {
+                    (aim * offset) * pivot
+                };
                 let animated = !self.reduced_motion;
                 // 親の面に吸い付く子は、面の近くでは面に沿って動かす。大きさを変えている間は変えない。
+                // 面の処理はパネルの中心を置くので、グラブ基準の点ではなく、目標の姿勢の中心を渡す。
                 let parent = self.panels[id].parent.filter(|q| q.surface && !resizing);
                 let attached = parent.and_then(|q| {
                     surface::on_surface(
                         &self.panels[q.panel],
                         aim.position,
-                        at,
+                        target.position,
                         new_len,
                         &mut st.surface,
                     )
@@ -196,7 +208,8 @@ impl Overlay {
                     // 吸い付いた時点で、掴んでいる点を面の上に合わせ直す（手前へ引いた量をここから測る）。
                     if st.surface.is_none() {
                         let len = aim.position.distance(want.position);
-                        let offset = aim.inverse().transform_point(want.position);
+                        // 掴み始め・持ち直しと同じく、グラブ基準の姿勢で持つ（離れた後に基準の回転が足されない）。
+                        let offset = aim.inverse() * (want * pivot.inverse());
                         let depth = self.panels[parent.map_or(id, |q| q.panel)]
                             .pose
                             .inverse()
@@ -232,8 +245,8 @@ impl Overlay {
                     None => approach(p.pose, target, self.dt),
                 };
                 if steer.is_some_and(|s| s.regrip) {
-                    let held = (p.pose * pivot.inverse()).position;
-                    let offset = aim.inverse().transform_point(held);
+                    let held = p.pose * pivot.inverse();
+                    let offset = aim.inverse() * held;
                     st.dragging = Some((id, offset, new_len, pivot, resize));
                 }
                 // 取り付け先から届く範囲の外へは出さない。
@@ -431,8 +444,9 @@ impl Overlay {
             // 大きさを変えるのは、掴んだものそのものを動かすときだけ（ダッシュボードのバーを掴んで上の画面を変えない）。
             let resize = id == grabbed && self.panels[id].resizable;
             let reference = self.panels[id].pose * pivot.inverse();
-            let offset = aim.inverse().transform_point(reference.position);
+            let offset = aim.inverse() * reference;
             st.dragging = Some((id, offset, t, pivot, resize));
+            st.facing = self.panels[id].grab_faces_hmd();
             st.surface = None;
             st.before = (self.panels[id].size, self.panels[id].grab_anchor);
             st.direct = id == grabbed;
@@ -576,8 +590,12 @@ pub(crate) fn grab_target(
     if let Some(anchor) = p.grab_anchor {
         return (root, anchor.inverse());
     }
-    let lean = facing(p.pose.position, frame.hmd.position, frame.hmd.panel_up())
-        .map_or(Quat::IDENTITY, |q| q.inverse() * p.pose.orientation);
+    let lean = if p.grab_faces_hmd() {
+        facing(p.pose.position, frame.hmd.position, frame.hmd.panel_up())
+            .map_or(Quat::IDENTITY, |q| q.inverse() * p.pose.orientation)
+    } else {
+        Quat::IDENTITY
+    };
     (root, Pose::new(Vec3::ZERO, lean))
 }
 
