@@ -77,7 +77,8 @@ pub enum PanelCommand {
     /// 掴んだとき、手で動かして頭へ向ける基準（このパネルから見た姿勢。`Overlay::set_grab_anchor`）。
     GrabAnchor(Option<Pose>),
     /// 掴んで動かすときに表面を HMD（頭）方向へ向けるか（`Overlay::set_grab_face_hmd`。既定は `true`）。
-    /// `false` のときは HMD の方向を考慮せず、掴んでいるコントローラの位置と回転にだけ従う。
+    /// `false` のときは HMD の方向を考慮せず、掴んでいるコントローラの位置と回転にだけ従う。左右の手に取り付けている間は、
+    /// この指定によらず考慮しない。
     GrabFaceHmd(bool),
     /// 掴む基準を、パネルの今の幅に対する横の位置（中心から右へ、幅に対する割合）へ付け替え、今の基準（無ければ中心）の
     /// あった所に新しい基準が来るようにパネルを動かす（`Overlay::move_grab_anchor_across`）。中身を組み直して基準の点

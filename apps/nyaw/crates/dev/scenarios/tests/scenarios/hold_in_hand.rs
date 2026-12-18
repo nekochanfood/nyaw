@@ -189,7 +189,7 @@ fn a_held_panel_follows_only_the_grabbing_controller_until_detached(cx: &mut Tes
     hold_in_left_hand(&mut kit);
     kit.step();
     assert!(
-        !kit.kernel.panel(OWNER).grab_face_hmd,
+        !kit.kernel.panel(OWNER).grab_faces_hmd(),
         "手に装着中は HMD 方向を考慮しない"
     );
 
@@ -254,7 +254,7 @@ fn a_held_panel_follows_only_the_grabbing_controller_until_detached(cx: &mut Tes
     kit.panel(PLACE + 2).click("hand-detach").step().step();
     assert_eq!(kit.kernel.panel(OWNER).attached, None);
     assert!(
-        kit.kernel.panel(OWNER).grab_face_hmd,
+        kit.kernel.panel(OWNER).grab_faces_hmd(),
         "手から外れると HMD 考慮が有効に戻る"
     );
 

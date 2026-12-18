@@ -164,11 +164,18 @@ impl Overlay {
                 }
                 let new_len = new_len.clamp(GRAB_MIN, GRAB_MAX);
                 offset.position += Vec3::NEG_Z * (new_len - len);
+                // 掴んでいる途中で掴み方が変わった（手に取り付けた・外した、指定を変えた）ら、今の姿勢から持ち直す
+                // （掴み始めの相対回転へ跳ねず、跳ねた姿勢が離したときの取り付けオフセットにもならない）。
+                let faces = p.grab_faces_hmd();
+                if faces != st.facing {
+                    st.facing = faces;
+                    offset = aim.inverse() * (p.pose * pivot.inverse());
+                }
                 st.dragging = Some((id, offset, new_len, pivot, resize));
-                // `grab_face_hmd` が有効なら手に付いて動き頭の方を向く（頭を傾けてもパネルは水平にスナップし、
+                // 頭へ向ける掴み方（[`Panel::grab_faces_hmd`]）なら手に付いて動き頭の方を向く（頭を傾けてもパネルは水平にスナップし、
                 // 寝転がっている間は首の傾きに付いてくる）。無効なら HMD を考慮せず掴んでいるコントローラの位置と回転にだけ従う。
                 let at = aim.transform_point(offset.position);
-                let target = if p.grab_face_hmd {
+                let target = if faces {
                     let reference = p.pose * pivot.inverse();
                     Pose::new(
                         at,
@@ -439,6 +446,7 @@ impl Overlay {
             let reference = self.panels[id].pose * pivot.inverse();
             let offset = aim.inverse() * reference;
             st.dragging = Some((id, offset, t, pivot, resize));
+            st.facing = self.panels[id].grab_faces_hmd();
             st.surface = None;
             st.before = (self.panels[id].size, self.panels[id].grab_anchor);
             st.direct = id == grabbed;
@@ -582,7 +590,7 @@ pub(crate) fn grab_target(
     if let Some(anchor) = p.grab_anchor {
         return (root, anchor.inverse());
     }
-    let lean = if p.grab_face_hmd {
+    let lean = if p.grab_faces_hmd() {
         facing(p.pose.position, frame.hmd.position, frame.hmd.panel_up())
             .map_or(Quat::IDENTITY, |q| q.inverse() * p.pose.orientation)
     } else {

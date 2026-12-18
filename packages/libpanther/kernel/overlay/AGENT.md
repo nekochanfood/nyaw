@@ -129,7 +129,7 @@ Overlay::{
     attach_to_hand,    // 手のコントローラへの把持配置
     detach,            // 取り付けの解除
     set_locked,        // 掴み移動のロック
-    set_grab_face_hmd, // 掴み移動中に HMD 方向を考慮するか（既定は true。false のときは掴んでいるコントローラの位置と回転にだけ従う）
+    set_grab_face_hmd, // 掴み移動中に HMD 方向を考慮するか（既定は true。false のときは掴んでいるコントローラの位置と回転にだけ従う。手に取り付けている間は指定によらず考慮しない: Panel::grab_faces_hmd。掴んでいる途中で変わったら今の姿勢から持ち直す）
     set_reach,         // アタッチ追従中の把持可能範囲の制限
     set_parent,        // 親子関係の設定
     set_hidden,        // 不可視化の切り替え
