@@ -62,7 +62,8 @@ struct Composer {
     kept: Option<(u64, Option<Settings>)>,
     /// 閉じる画面の欄へ入れるもののうち、その画面を描き直している最中で入れられなかったもの。[`closed_in`] で入れる。
     closed: Vec<Leaving>,
-    /// 入力欄のカーソルの点滅の起点。フォーカス先・文字列・位置が変わると頭に戻す（打っている間は消えない）。
+    /// 入力欄のカーソルの点滅の起点。フォーカス先・文字列・位置が変わると頭に戻す（打っている間は消えない）。欄を離れたら
+    /// 捨て、戻ったときも頭から点滅させる。
     blink: Option<Blink>,
 }
 impl gpui::Global for Composer {}
@@ -72,6 +73,8 @@ struct Blink {
     text: String,
     at: usize,
     since: Instant,
+    /// 最後にこの欄のカーソルを描いた時刻。点滅の 1 周期より前なら、その間は欄を離れていたので起点を使わない。
+    seen: Instant,
 }
 
 /// 結果を待たずに終えた入力。届いた結果を元の入力欄へ入れ、すべて届いたら（[`Command::End`] への答えまで）、変換中の
@@ -748,12 +751,18 @@ const BLINK_FADE: design::animation::Curve = design::animation::Curve::new(
 /// カーソルの点滅で消灯を保つ時間。
 const BLINK_HOLD_OFF: Duration = Duration::from_millis(300);
 
+/// カーソルの点滅の 1 周期。
+fn blink_period() -> Duration {
+    let fade = Duration::from_millis(BLINK_FADE.duration_ms());
+    BLINK_HOLD_ON + fade + BLINK_HOLD_OFF + fade
+}
+
 /// 起点から `elapsed` 経った時点のカーソルの不透明度（0..=1）と、次の変化までの待ち時間（フェード中は `None`）。
 fn caret_blink(elapsed: Duration) -> (f32, Option<Duration>) {
     let fade = Duration::from_millis(BLINK_FADE.duration_ms());
     let fade_out_end = BLINK_HOLD_ON + fade;
     let hold_off_end = fade_out_end + BLINK_HOLD_OFF;
-    let period = hold_off_end + fade;
+    let period = blink_period();
     let phase = Duration::from_nanos((elapsed.as_nanos() % period.as_nanos()) as u64);
     if phase < BLINK_HOLD_ON {
         (1.0, Some(BLINK_HOLD_ON - phase))
@@ -772,9 +781,31 @@ fn caret_blink(elapsed: Duration) -> (f32, Option<Duration>) {
     }
 }
 
+/// 省略して描いた字 `shown` での、元の字 `text` の位置 `at`。入力中の欄は頭を省いて末尾（打っているところ）を見せる
+/// ので、末尾からの距離で数える。省いた部分にあるときは、頭の省略記号の直後に置く。
+fn shown_caret(text: &str, at: usize, shown: &str) -> usize {
+    if shown == text {
+        return at;
+    }
+    let head = if shown.starts_with(ELLIPSIS) {
+        ELLIPSIS.len_utf8()
+    } else {
+        0
+    };
+    shown
+        .len()
+        .saturating_sub(text.len() - at)
+        .max(head)
+        .min(shown.len())
+}
+
+/// 入力欄からあふれた字を省いたところに出す記号（GPUI の `truncate` と同じ）。
+const ELLIPSIS: char = '…';
+
 /// 入力欄の文字。値の後ろに変換中の文字列を続け、変換の前と後、変換の対象の文節、候補を選んでいる間を、背景と下線で
 /// 見分けられるようにする（[`preedit_highlights`]）。フォーカスのある欄には点滅するカーソルを描く（動きを止める設定では
-/// 点滅せず常に表示する）。どちらも無ければ案内を薄く出す。1 行に収め、あふれた分は省略する（[`FieldText::wrap`] で折り返す）。
+/// 点滅せず常に表示する）。どちらも無ければ案内を薄く出す。1 行に収め、あふれた分は省略する（打っている間は頭を省いて
+/// カーソルのある末尾を見せる。[`FieldText::wrap`] で折り返す）。
 #[derive(IntoElement)]
 pub struct FieldText {
     value: SharedString,
@@ -856,6 +887,16 @@ impl RenderOnce for FieldText {
                 }
             })
             .flatten();
+        // 離れた欄の点滅の起点は捨て、戻ったときに頭から点滅させる（離れた欄が描き直されないときは `seen` で見分ける）。
+        if !active
+            && let Some(focus) = self.focus.as_ref()
+            && cx.has_global::<Composer>()
+        {
+            let composer = cx.global_mut::<Composer>();
+            if composer.blink.as_ref().is_some_and(|b| b.focus == *focus) {
+                composer.blink = None;
+            }
+        }
         let alpha = caret.map_or(0.0, |at| {
             if !design::drive::animated(cx) {
                 return 1.0;
@@ -863,20 +904,26 @@ impl RenderOnce for FieldText {
             let now = design::drive::now();
             let focus = self.focus.as_ref().expect("active caret requires focus");
             let composer = cx.global_mut::<Composer>();
-            let same = composer
-                .blink
-                .as_ref()
-                .is_some_and(|b| b.focus == *focus && b.at == at && b.text == text);
-            let since = if same {
-                composer.blink.as_ref().unwrap().since
-            } else {
-                composer.blink = Some(Blink {
-                    focus: focus.clone(),
-                    text: text.clone(),
-                    at,
-                    since: now,
-                });
-                now
+            let since = match &mut composer.blink {
+                Some(b)
+                    if b.focus == *focus
+                        && b.at == at
+                        && b.text == text
+                        && now.saturating_duration_since(b.seen) <= blink_period() =>
+                {
+                    b.seen = now;
+                    b.since
+                }
+                blink => {
+                    *blink = Some(Blink {
+                        focus: focus.clone(),
+                        text: text.clone(),
+                        at,
+                        since: now,
+                        seen: now,
+                    });
+                    now
+                }
             };
             let (alpha, wait) = caret_blink(now.saturating_duration_since(since));
             match wait {
@@ -886,7 +933,10 @@ impl RenderOnce for FieldText {
             alpha
         });
         let empty = text.is_empty();
-        let text = if empty { self.hint } else { text.into() };
+        // 打っている欄は、あふれたら頭を省いて末尾を見せる（カーソルは末尾からの距離で置く。[`shown_caret`]）。
+        let tail = active && !empty && !self.wrap;
+        let text: SharedString = if empty { self.hint } else { text.into() };
+        let original = text.clone();
         let styled = gpui::StyledText::new(text).with_highlights(highlights);
         let layout = styled.layout().clone();
         let mut color: gpui::Hsla = rgba(theme.accent_solid).into();
@@ -895,13 +945,23 @@ impl RenderOnce for FieldText {
             .flex_1()
             .min_w_0()
             .relative()
-            .when(!self.wrap, |d| d.truncate())
+            .when(!self.wrap && !tail, |d| d.truncate())
+            .when(tail, |d| {
+                d.overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_ellipsis_start()
+            })
             .when(empty, |d| d.text_color(rgba(theme.neutral_text_low)))
             .child(styled)
             .children(caret.filter(|_| alpha > 0.0).map(|at| {
                 gpui::canvas(
                     |_, _, _| {},
                     move |_, _, window, _| {
+                        let at = if empty {
+                            at
+                        } else {
+                            shown_caret(&original, at, &layout.text())
+                        };
                         if let Some(origin) = layout.position_for_index(at) {
                             let size = gpui::size(px(2.), layout.line_height());
                             window.paint_quad(gpui::fill(gpui::Bounds::new(origin, size), color));
