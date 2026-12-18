@@ -741,3 +741,37 @@ fn forgetting_one_engine_removes_only_its_own_learning() {
     assert!(!data.join("table/wbx.history").exists());
     assert!(data.join("table/other.history").exists());
 }
+
+/// `close_range` が無いときに読む一覧（`/proc/self/fd`）からは、開ける数の上限より大きい番号のファイルも閉じる。
+#[test]
+fn listed_files_are_closed_except_the_lock() {
+    // SAFETY: 子は非同期シグナル安全な関数だけを呼び、`_exit` で終わる。
+    unsafe {
+        match libc::fork() {
+            -1 => panic!("{}", std::io::Error::last_os_error()),
+            0 => {
+                let keep = libc::dup2(1, 200);
+                let high = libc::dup2(1, 300);
+                let mut limit = libc::rlimit {
+                    rlim_cur: 128,
+                    rlim_max: 4096,
+                };
+                libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit);
+                limit.rlim_cur = 128;
+                libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+                let ok = keep == 200
+                    && high == 300
+                    && close_listed(keep)
+                    && libc::fcntl(keep, libc::F_GETFD) >= 0
+                    && libc::fcntl(high, libc::F_GETFD) < 0
+                    && libc::fcntl(0, libc::F_GETFD) < 0;
+                libc::_exit(if ok { 0 } else { 1 });
+            }
+            child => {
+                let mut status = 0;
+                assert_eq!(libc::waitpid(child, &mut status, 0), child);
+                assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0);
+            }
+        }
+    }
+}
