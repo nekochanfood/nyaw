@@ -251,7 +251,7 @@ unsafe fn keep(fd: RawFd, parent: libc::pid_t) -> ! {
 }
 
 /// `fd` のほかのファイルをすべて閉じる。`close_range`（Linux 5.9 以降）が無ければ、開いているファイルの一覧
-/// （`/proc/self/fd`）を読んで閉じる。一覧も読めなければ、開ける数の上限まで 1 つずつ閉じる。
+/// （`/proc/self/fd`）を読んで閉じる。一覧も読めなければ、番号の順に 1 つずつ閉じる。
 ///
 /// # Safety
 ///
@@ -272,15 +272,28 @@ unsafe fn close_except(fd: RawFd) {
     if unsafe { close_listed(fd as RawFd) } {
         return;
     }
+    // SAFETY: 呼び出し元と同じく、fork した子で呼ぶ。
+    unsafe { close_numbered(fd as RawFd) };
+}
+
+/// `keep` のほかのファイルを、番号の順に 1 つずつ閉じる。番号は、開ける数の上限と、Linux が既定で許す番号の上限
+/// （`fs.nr_open` の既定の 1048576）の大きい方まで試す。上限を下げても、それより大きい番号のファイルは開いたままのためである。
+///
+/// # Safety
+///
+/// ほかのスレッドの無い、fork した子で呼ぶ。
+unsafe fn close_numbered(keep: RawFd) {
+    const NR_OPEN: libc::rlim_t = 1 << 20;
     // SAFETY: `rlimit` は、すべて 0 でも正しい値で、`getrlimit` が書き込む。
     let mut limit: libc::rlimit = unsafe { std::mem::zeroed() };
     let max = match unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } {
-        0 => limit.rlim_cur.max(limit.rlim_max).min(1 << 20) as libc::c_uint,
-        _ => 1024,
-    };
-    for other in (0..max).filter(|&other| other != fd) {
+        0 => limit.rlim_cur.max(limit.rlim_max).max(NR_OPEN),
+        _ => NR_OPEN,
+    }
+    .min(libc::c_int::MAX as libc::rlim_t) as libc::c_int;
+    for other in (0..max).filter(|&other| other != keep) {
         // SAFETY: 閉じるだけで、閉じたファイルは使わない。
-        unsafe { libc::close(other as libc::c_int) };
+        unsafe { libc::close(other) };
     }
 }
 
