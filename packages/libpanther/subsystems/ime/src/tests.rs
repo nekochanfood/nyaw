@@ -100,10 +100,13 @@ fn key(keysym: u32, serial: u64) -> Command {
 #[test]
 fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
     let (started, starts) = mpsc::channel();
-    let ime = Ime::spawn(move || {
-        started.send(()).unwrap();
-        Ok(Box::new(Fake(String::new())))
-    });
+    let ime = Ime::spawn(
+        move || {
+            started.send(()).unwrap();
+            Ok(Box::new(Fake(String::new())))
+        },
+        |_| Ok(()),
+    );
     let begin = |session| Command::Begin {
         session,
         engine: "fake".into(),
@@ -137,7 +140,7 @@ fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
 /// 一覧を調べている間にエンジンが落ちても、変換中の字は確定する。
 #[test]
 fn a_crash_while_listing_keeps_the_typed_text() {
-    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))));
+    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), |_| Ok(()));
     ime.send(Command::Begin {
         session: 1,
         engine: "fake".into(),
@@ -185,7 +188,7 @@ fn dropping_waits_for_the_engine_to_stop() {
         }
     }
     let (stopped, stops) = mpsc::channel();
-    let ime = Ime::spawn(move || Ok(Box::new(Slow(stopped.clone()))));
+    let ime = Ime::spawn(move || Ok(Box::new(Slow(stopped.clone()))), |_| Ok(()));
     ime.send(Command::List);
     ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
     drop(ime);
@@ -195,7 +198,7 @@ fn dropping_waits_for_the_engine_to_stop() {
 /// エンジンを起動できなければ一覧は空になり、打鍵は使わずに返す。
 #[test]
 fn without_an_engine_every_key_comes_back() {
-    let ime = Ime::spawn(|| Err("missing".into()));
+    let ime = Ime::spawn(|| Err("missing".into()), |_| Ok(()));
     ime.send(Command::List);
     let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
     assert_eq!(engines, Event::Engines(vec![]));
@@ -228,6 +231,65 @@ fn characters_map_to_keysyms() {
     assert_eq!(keysym::of_char('あ'), 0x0100_3042);
 }
 
+/// 学習の内容は、エンジンが終了してから消す。打ちかけの字は確定し、次の入力でエンジンを起動し直す。
+#[test]
+fn forgetting_stops_the_engine_first() {
+    struct Dropped(Fake, Sender<&'static str>);
+    impl Backend for Dropped {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            self.0.engines()
+        }
+        fn begin(&mut self, engine: &str) -> Result<()> {
+            self.0.begin(engine)
+        }
+        fn key(&mut self, key: Key) -> Result<Outcome> {
+            self.0.key(key)
+        }
+        fn select(&mut self, index: usize) -> Result<Outcome> {
+            self.0.select(index)
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            self.0.more()
+        }
+        fn end(&mut self) -> Result<()> {
+            self.0.end()
+        }
+    }
+    impl Drop for Dropped {
+        fn drop(&mut self) {
+            let _ = self.1.send("stop");
+        }
+    }
+    let (log, logged) = mpsc::channel();
+    let forgot = log.clone();
+    let ime = Ime::spawn(
+        move || {
+            log.send("start").unwrap();
+            Ok(Box::new(Dropped(Fake(String::new()), log.clone())))
+        },
+        move |_| Ok(forgot.send("forget")?),
+    );
+    for command in [begin(1), key(0x61, 1), Command::Forget, begin(2)] {
+        ime.send(command);
+    }
+    let events: Vec<_> = (0..5)
+        .map(|_| ime.events.recv_timeout(Duration::from_secs(5)).unwrap())
+        .collect();
+    // 消せたことも知らせる。前に失敗した表示を、後の成功で消せるようにする。
+    assert_eq!(events[2], Event::Forgot { failed: false }, "{events:?}");
+    let Event::Update(u) = &events[3] else {
+        panic!("{events:?}")
+    };
+    assert_eq!((u.commit.as_str(), &u.state), ("a", &State::default()));
+    let order: Vec<_> = logged.try_iter().collect();
+    assert_eq!(order, ["start", "stop", "forget", "start"]);
+
+    let ime = Ime::spawn(|| Err("missing".into()), |_| Err("denied".into()));
+    ime.send(Command::Forget);
+    let failed = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(failed, Event::Forgot { failed: true });
+}
+
 fn begin(session: u64) -> Command {
     Command::Begin {
         session,
@@ -238,7 +300,7 @@ fn begin(session: u64) -> Command {
 /// 候補は、表示していた一覧と同じ位置に同じ候補があるときだけ選ぶ。
 #[test]
 fn a_pick_from_a_stale_list_is_ignored() {
-    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))));
+    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), |_| Ok(()));
     for command in [begin(1), key(0x61, 1), key(0x62, 2)] {
         ime.send(command);
     }
@@ -267,7 +329,7 @@ fn a_pick_from_a_stale_list_is_ignored() {
 /// 打鍵の結果を受け取った後でエンジンが止まったときは、受け取った結果を使い、変換中の文字列を足して確定する。
 #[test]
 fn a_crash_after_the_answer_keeps_the_answer() {
-    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))));
+    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), |_| Ok(()));
     for command in [begin(1), key(0x61, 1), key(0x3f, 2)] {
         ime.send(command);
     }
@@ -282,10 +344,13 @@ fn a_crash_after_the_answer_keeps_the_answer() {
 #[test]
 fn listing_after_a_crash_does_not_restart_the_engine() {
     let (started, starts) = mpsc::channel();
-    let ime = Ime::spawn(move || {
-        started.send(()).unwrap();
-        Ok(Box::new(Fake(String::new())))
-    });
+    let ime = Ime::spawn(
+        move || {
+            started.send(()).unwrap();
+            Ok(Box::new(Fake(String::new())))
+        },
+        |_| Ok(()),
+    );
     for command in [begin(1), key(0x21, 1)] {
         ime.send(command);
     }
@@ -305,7 +370,7 @@ fn listing_after_a_crash_does_not_restart_the_engine() {
 /// ワーカーが動いていなければ、依頼はその場で、エンジンが無いときと同じ結果になる。
 #[test]
 fn requests_to_a_stopped_worker_still_come_back() {
-    let ime = Ime::spawn(|| panic!("the worker stopped"));
+    let ime = Ime::spawn(|| panic!("the worker stopped"), |_| Ok(()));
     ime.send(begin(1));
     while !ime.worker.as_ref().is_none_or(|w| w.is_finished()) {
         thread::sleep(Duration::from_millis(5));
@@ -357,7 +422,7 @@ fn dropping_skips_the_queued_requests() {
         }
     }
     let (typed, keys) = mpsc::channel();
-    let ime = Ime::spawn(move || Ok(Box::new(Busy(typed.clone()))));
+    let ime = Ime::spawn(move || Ok(Box::new(Busy(typed.clone()))), |_| Ok(()));
     ime.send(begin(1));
     for serial in 0..100 {
         ime.send(key(0x61, serial));
@@ -396,10 +461,13 @@ fn an_engine_that_exited_restarts_on_begin() {
         }
     }
     let (started, starts) = mpsc::channel();
-    let ime = Ime::spawn(move || {
-        started.send(()).unwrap();
-        Ok(Box::new(Exited))
-    });
+    let ime = Ime::spawn(
+        move || {
+            started.send(()).unwrap();
+            Ok(Box::new(Exited))
+        },
+        |_| Ok(()),
+    );
     for _ in 0..2 {
         ime.send(Command::List);
         let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
@@ -442,7 +510,7 @@ fn only_one_process_uses_the_learned_words() {
         }
     }
 
-    let dir = std::env::temp_dir().join(format!("ime-lock-{}", std::process::id()));
+    let dir = fresh_dir("lock");
     let held = Arc::new(AtomicBool::new(false));
     let engine = Locked {
         backend: Box::new(Probe(dir.clone(), held.clone())),
@@ -455,4 +523,111 @@ fn only_one_process_uses_the_learned_words() {
     assert!(held.load(Ordering::Relaxed));
     drop(lock(&dir).unwrap());
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 学習した内容は、ほかのプロセスが使っていなければ消す。使っていれば消さない。
+#[test]
+fn forgetting_waits_for_the_other_process() {
+    let dir = fresh_dir("forget");
+    std::fs::create_dir(dir.join("mozc")).unwrap();
+    std::fs::write(dir.join("mozc/user.db"), "words").unwrap();
+    std::fs::write(dir.join("other"), "words").unwrap();
+    let other = lock(&dir).unwrap();
+    assert!(forget(&dir, None).is_err());
+    assert!(dir.join("mozc/user.db").exists());
+    drop(other);
+    forget(&dir, None).unwrap();
+    let left: Vec<_> = std::fs::read_dir(&dir)
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [LOCK]);
+    // 無いフォルダーは、消せたことにする
+    std::fs::remove_dir_all(&dir).unwrap();
+    forget(&dir, None).unwrap();
+    assert!(!dir.exists());
+}
+
+/// 保存先そのものがほかの場所へのリンクなら、リンク先のファイルを消さない。
+#[cfg(unix)]
+#[test]
+fn forgetting_leaves_a_linked_folder() {
+    let target = fresh_dir("linked-target");
+    std::fs::write(target.join("notes"), "not learning").unwrap();
+    let dir = fresh_dir("linked");
+    std::fs::remove_dir(&dir).unwrap();
+    std::os::unix::fs::symlink(&target, &dir).unwrap();
+    assert!(forget(&dir, None).is_err());
+    assert!(target.join("notes").exists());
+    std::fs::remove_file(&dir).unwrap();
+    std::fs::remove_dir_all(&target).unwrap();
+}
+
+/// アプリが落ちた後も学習を書き出しているエンジン（Windows の mozc は、保存先に自分でロックを取る）がいれば、消さない。
+/// 書き出し終えたら、エンジンのロックのファイルを残して消す。
+#[test]
+fn forgetting_waits_for_the_engine_that_is_saving() {
+    let dir = fresh_dir("saving");
+    std::fs::create_dir_all(dir.join("mozc/sub")).unwrap();
+    std::fs::write(dir.join("mozc/user.db"), "words").unwrap();
+    std::fs::write(dir.join("mozc/sub/more.db"), "words").unwrap();
+    let saving = lock_file(&dir.join("mozc").join(ENGINE_LOCK)).unwrap();
+    assert!(forget(&dir, None).is_err());
+    assert!(dir.join("mozc/user.db").exists());
+    drop(saving);
+    forget(&dir, None).unwrap();
+    let left: Vec<_> = std::fs::read_dir(dir.join("mozc"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [ENGINE_LOCK]);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 消すときは、終了したエンジンのロックを外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスがエンジンを使い、
+/// 消すように頼んだ後に覚えた内容まで消すことがある。
+#[test]
+fn forgetting_keeps_the_engine_lock() {
+    let dir = fresh_dir("handover");
+    std::fs::write(dir.join("words"), "words").unwrap();
+    let (log, logged) = mpsc::channel();
+    let (started, forgotten) = (dir.clone(), dir.clone());
+    let ime = Ime::spawn(
+        move || {
+            Ok(Box::new(Locked {
+                backend: Box::new(Fake(String::new())),
+                _lock: lock(&started)?,
+            }))
+        },
+        move |held| {
+            // ロックを持ったまま、ほかのプロセスに取られずに消す
+            log.send((held.is_some(), lock(&forgotten).is_err()))?;
+            forget(&forgotten, held)
+        },
+    );
+    for command in [begin(1), Command::Forget] {
+        ime.send(command);
+    }
+    let forgot = (0..3)
+        .map(|_| ime.events.recv_timeout(Duration::from_secs(5)).unwrap())
+        .find(|e| matches!(e, Event::Forgot { .. }));
+    assert_eq!(forgot, Some(Event::Forgot { failed: false }));
+    assert_eq!(logged.try_iter().collect::<Vec<_>>(), [(true, true)]);
+    assert!(!dir.join("words").exists());
+    // 消し終えたら、ロックを外す
+    drop(lock(&dir).unwrap());
+    drop(ime);
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// 試験の間だけ使う、新しく作ったフォルダー。共有の一時フォルダーに前から残っていたもの（PID の再利用など）は使わない。
+fn fresh_dir(name: &str) -> std::path::PathBuf {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("ime-{name}-{}-{nanos}", std::process::id());
+    let dir = std::env::temp_dir().join(name);
+    std::fs::create_dir(&dir).unwrap();
+    dir
 }

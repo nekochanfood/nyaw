@@ -7,12 +7,11 @@ use std::rc::Rc;
 
 use design::components::{self, Variant};
 use design::{Theme, font_size, spacing};
-use gpui::{App, Context, Div, Render, SharedString, Window, div, prelude::*, px, rgba};
-use kernel::{PanelCommand, PanelId, Vec2};
+use gpui::{App, Context, Div, SharedString, Window, div, prelude::*, px, rgba};
+use kernel::PanelId;
 use plugins::{Source, Summary, Target};
-use ui::{PanelControl, PanelSpec};
 
-use crate::Settings;
+use crate::{Settings, confirm::Confirm};
 
 pub(crate) fn page(
     s: &Settings,
@@ -262,7 +261,7 @@ fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
     // 見せたフォルダーと権限で有効にする（開いている間に替わっていたら、有効にしない）。
     let (key, dir, shown) = (p.key.clone(), p.dir.clone(), p.permissions.clone());
     let confirm = Confirm {
-        panel: PanelId::default(),
+        icon: &design::icons::PUZZLE_PIECE,
         title: i18n::tf(cx, "plugins.enable_title", &[("name", &p.name)]),
         body: body.into(),
         ok: i18n::t(cx, "plugins.enable"),
@@ -278,7 +277,7 @@ fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
             )
         }),
     };
-    open(panel, confirm, window, cx);
+    confirm.open(panel, window, cx);
 }
 
 /// 削除する前に確かめる（元に戻せない）。
@@ -286,7 +285,7 @@ fn confirm_remove(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
     // 見せたフォルダーを消す（開いている間に替わっていたら、消さない）。
     let (key, dir) = (p.key.clone(), p.dir.clone());
     let confirm = Confirm {
-        panel: PanelId::default(),
+        icon: &design::icons::PUZZLE_PIECE,
         title: i18n::tf(cx, "plugins.remove_title", &[("name", &p.name)]),
         body: i18n::t(cx, "plugins.remove_body"),
         ok: i18n::t(cx, "plugins.remove"),
@@ -301,57 +300,5 @@ fn confirm_remove(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
             )
         }),
     };
-    open(panel, confirm, window, cx);
-}
-
-/// 設定画面の子のダイアログとして開く（大きさは文言に合わせる）。
-fn open(panel: PanelId, confirm: Confirm, window: &mut Window, cx: &mut App) {
-    let w = components::DIALOG_WIDTH;
-    let h = components::dialog_height(window, &confirm.title, &confirm.body);
-    let spec = PanelSpec::child(panel, true, move |id, _, _| Confirm {
-        panel: id,
-        ..confirm
-    })
-    .without_nav_bar()
-    .sized(Vec2::new(w as f32 / 1000.0, h as f32 / 1000.0), (w, h));
-    cx.default_global::<PanelControl>().spawns.push(spec);
-}
-
-/// 確かめてから実行するダイアログ。主操作で `action` を実行し、どちらのボタンでも閉じる。
-struct Confirm {
-    panel: PanelId,
-    title: SharedString,
-    body: SharedString,
-    ok: SharedString,
-    variant: Variant,
-    action: Rc<dyn Fn(&mut App)>,
-}
-
-impl Render for Confirm {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::current(cx);
-        let panel = self.panel;
-        let cancel = components::button(
-            &theme,
-            "plugins-cancel",
-            i18n::t(cx, "common.cancel"),
-            Variant::Default,
-        )
-        .on_click(move |_, _, cx| ui::command(panel, PanelCommand::Close, cx));
-        let action = self.action.clone();
-        let ok = components::button(&theme, "plugins-ok", self.ok.clone(), self.variant).on_click(
-            move |_, _, cx| {
-                action(cx);
-                ui::command(panel, PanelCommand::Close, cx);
-            },
-        );
-        components::dialog(
-            &theme,
-            "plugins-confirm",
-            &design::icons::PUZZLE_PIECE,
-            self.title.clone(),
-            self.body.clone(),
-            [cancel, ok],
-        )
-    }
+    confirm.open(panel, window, cx);
 }

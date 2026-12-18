@@ -71,6 +71,9 @@ pub enum Command {
     More,
     /// 入力を終え、変換中の文字列を捨てる。以後の打鍵は、次の [`Command::Begin`] まで変換しない。
     End,
+    /// エンジンを終了し、このアプリに保存した学習の内容を消す。変換中の文字列は確定する。以後の打鍵は、次の
+    /// [`Command::Begin`] まで変換しない。
+    Forget,
 }
 
 /// 変換中の文字列の一部。
@@ -118,6 +121,10 @@ pub enum Event {
     /// 使えるエンジン。エンジンを起動できなければ空になる。
     Engines(Vec<Engine>),
     Update(Update),
+    /// [`Command::Forget`] を処理した。`failed` なら、学習の内容を消せなかった。消せたときも届くので、前の失敗の表示を消せる。
+    Forgot {
+        failed: bool,
+    },
 }
 
 /// 1 回の呼び出しの結果（[`Update`] のうち、エンジンが決めるもの）。
@@ -163,6 +170,10 @@ trait Backend {
     fn more(&mut self) -> Result<Outcome>;
     /// 変換中の文字列を捨てる。
     fn end(&mut self) -> Result<()>;
+    /// エンジンを終了し（学習した内容を書き出し終えるまで待つ）、持っていた [`lock`] を返す。
+    fn release(self: Box<Self>) -> Option<File> {
+        None
+    }
 }
 
 /// エンジンが終了するのを待つ時間の上限。
@@ -200,25 +211,42 @@ impl Drop for Ime {
 impl Ime {
     /// ワーカーを起動する。エンジンは、必要になるまで起動しない。
     pub fn start() -> Self {
+        Self::start_at(os::config_dir().map(|d| d.join("ime")))
+    }
+
+    /// [`Ime::start`] と同じだが、学習した内容を利用者の設定の保存先ではなく `dir` に置く。試験で、利用者の学習を使ったり
+    /// 消したりしないようにする。
+    pub fn start_in(dir: PathBuf) -> Self {
+        Self::start_at(Some(dir))
+    }
+
+    fn start_at(dir: Option<PathBuf>) -> Self {
         let stop = Arc::new(AtomicBool::new(false));
         let stopping = stop.clone();
-        Self::spawn_with(stop, move || {
-            let dir = os::config_dir()
-                .ok_or("no configuration directory")?
-                .join("ime");
-            backend(dir, &stopping)
-        })
+        let started = dir.clone();
+        Self::spawn_with(
+            stop,
+            move || {
+                let dir = started.clone().ok_or("no configuration directory")?;
+                backend(dir, &stopping)
+            },
+            move |held| forget(dir.as_deref().ok_or("no configuration directory")?, held),
+        )
     }
 
     #[cfg(test)]
-    fn spawn(start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static) -> Self {
-        Self::spawn_with(Arc::new(AtomicBool::new(false)), start)
+    fn spawn(
+        start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static,
+        forget: impl FnMut(Option<File>) -> Result<()> + Send + 'static,
+    ) -> Self {
+        Self::spawn_with(Arc::new(AtomicBool::new(false)), start, forget)
     }
 
     /// `stop` は、ドロップしたときに立てる。エンジンに渡すと、応答を待っている途中でも終了に移れる。
     fn spawn_with(
         stop: Arc<AtomicBool>,
         start: impl FnMut() -> Result<Box<dyn Backend>> + Send + 'static,
+        forget: impl FnMut(Option<File>) -> Result<()> + Send + 'static,
     ) -> Self {
         let (commands, received) = mpsc::channel();
         let (sender, events) = mpsc::channel();
@@ -227,7 +255,7 @@ impl Ime {
         // 起動できなければ、受信側ごと捨てられ、依頼は `send` がその場で返す。
         let worker = thread::Builder::new()
             .name("ime".into())
-            .spawn(move || run(start, received, sender, &stopping));
+            .spawn(move || run(start, forget, received, sender, &stopping));
         Self {
             commands,
             events,
@@ -268,6 +296,7 @@ impl Ime {
         };
         let event = match &command {
             Command::List => Event::Engines(Vec::new()),
+            Command::Forget => Event::Forgot { failed: true },
             Command::Key(Key { serial, .. }) | Command::Select { serial, .. } => {
                 let Some(session) = *session else {
                     return;
@@ -326,17 +355,83 @@ const LOCK: &str = "lock";
 /// エンジンもロックを持つ（Linux では fcitx5 の子の番のプロセスがこのファイルを持ち、Windows では mozc が保存先に自分のロックを取る）。
 fn lock(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
+    lock_file(&dir.join(LOCK))
+}
+
+/// エンジンが保存先に自分で取るロックの、ファイルの名前（Windows の mozc。`mozc/main.cc`）。
+const ENGINE_LOCK: &str = "engine.lock";
+
+/// ロックのファイル `path` を開き（無ければ作り）、待たずにロックする。ほかが持っていれば `Err`。
+fn lock_file(path: &Path) -> Result<File> {
     let file = OpenOptions::new()
         .create(true)
         .truncate(false)
         .write(true)
-        .open(dir.join(LOCK))?;
+        .open(path)?;
     match file.try_lock() {
         Ok(()) => Ok(file),
         Err(TryLockError::WouldBlock) => {
             Err("another process is using the input method engine".into())
         }
         Err(TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
+/// `dir` の学習した内容を消す。ほかのプロセスがエンジンを使っていれば（[`lock`]。エンジンが自分で取るロック
+/// [`ENGINE_LOCK`] も）、消さずに `Err` を返す。使っている途中で消すと、そのエンジンが終了するときに書き出す内容が残る
+/// ためである。ロックのファイルは残す。
+///
+/// 保存先そのものがほかの場所へのリンクなら、消さずに `Err` を返す。
+///
+/// `held` は、終了したエンジンが持っていたロック。外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスが
+/// エンジンを使い、消すように頼んだ後に覚えた内容まで消すことがあるためである。
+fn forget(dir: &Path, held: Option<File>) -> Result<()> {
+    // 調べられなかった（親を読めないなど）ときは、消せたことにしない。
+    if held.is_none() && !dir.try_exists()? {
+        return Ok(());
+    }
+    // 保存先そのものがほかの場所へのリンクなら、消さない。リンク先には、学習した内容ではないファイルもあり得るためである。
+    if std::fs::symlink_metadata(dir)?.file_type().is_symlink() {
+        return Err(
+            "the input method folder is a link to another place, so nothing was removed".into(),
+        );
+    }
+    let _lock = match held {
+        Some(lock) => lock,
+        None => lock(dir)?,
+    };
+    let entries = std::fs::read_dir(dir)?.collect::<std::io::Result<Vec<_>>>()?;
+    // エンジンが自分でもロックを取る保存先（Windows の mozc）は、アプリが落ちた後もエンジンが学習を書き出していることが
+    // ある。書き出し終えるまで、どれも消さない。ロックのファイルは残す（開いたまま消すと、フォルダーを消せない）。
+    let mut engines = Vec::new();
+    for entry in &entries {
+        let engine = entry.path().join(ENGINE_LOCK);
+        if entry.file_type()?.is_dir() && engine.try_exists()? {
+            engines.push((entry.path(), lock_file(&engine)?));
+        }
+    }
+    for entry in entries {
+        if entry.file_name() == LOCK {
+            continue;
+        }
+        if engines.iter().any(|(path, _)| *path == entry.path()) {
+            for inner in std::fs::read_dir(entry.path())? {
+                let inner = inner?;
+                if inner.file_name() != ENGINE_LOCK {
+                    remove(&inner)?;
+                }
+            }
+            continue;
+        }
+        remove(&entry)?;
+    }
+    Ok(())
+}
+
+fn remove(entry: &std::fs::DirEntry) -> std::io::Result<()> {
+    match entry.file_type()?.is_dir() {
+        true => std::fs::remove_dir_all(entry.path()),
+        false => std::fs::remove_file(entry.path()),
     }
 }
 
@@ -369,11 +464,17 @@ impl Backend for Locked {
     fn end(&mut self) -> Result<()> {
         self.backend.end()
     }
+    fn release(self: Box<Self>) -> Option<File> {
+        let Self { backend, _lock } = *self;
+        drop(backend);
+        Some(_lock)
+    }
 }
 
 /// ワーカーの本体。[`Ime`] がドロップされるまで、依頼を順に処理する。
 fn run(
     mut start: impl FnMut() -> Result<Box<dyn Backend>>,
+    mut forget: impl FnMut(Option<File>) -> Result<()>,
     commands: Receiver<Command>,
     events: Sender<Event>,
     stop: &AtomicBool,
@@ -444,6 +545,19 @@ fn run(
                 backend
                     .as_mut()
                     .map(|b| b.end().map(|()| Outcome::default()))
+            }
+            (backend, Command::Forget) => {
+                // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。ロックは外さずに引き継ぐ。
+                let held = backend.take().and_then(Backend::release);
+                let forgot = forget(held)
+                    .inspect_err(|e| logger::warn!("cannot delete the learned words", error = e));
+                let _ = events.send(Event::Forgot {
+                    failed: forgot.is_err(),
+                });
+                Some(Ok(Outcome {
+                    commit: shown.text(),
+                    ..Outcome::default()
+                }))
             }
             (Some(b), Command::Key(key)) if session.is_some() => Some(b.key(key)),
             (

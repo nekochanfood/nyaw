@@ -43,6 +43,7 @@ struct Composer {
     state: State,
     /// 終えた入力のうち、まだ結果の届いていない依頼があるもの。
     leaving: Vec<Leaving>,
+    forget_failed: bool,
     /// 閉じる画面の欄へ入れるもののうち、その画面を描き直している最中で入れられなかったもの。[`closed_in`] で入れる。
     closed: Vec<Leaving>,
 }
@@ -79,6 +80,37 @@ pub(super) fn engines(cx: &mut App) -> Option<Rc<[Engine]>> {
         send(Command::List, cx);
     }
     engines
+}
+
+/// エンジンの一覧が空なら、次に [`engines`] を呼んだときに調べなおす。起動が一時的に失敗しただけのこともあるので、一覧を
+/// 出す画面を開くときに呼ぶ（描くたびには呼ばない。エンジンが無い環境で調べ続けないため）。
+pub fn recheck_engines(cx: &mut App) {
+    let composer = cx.default_global::<Composer>();
+    if composer.engines.as_ref().is_some_and(|e| e.is_empty()) {
+        composer.asked = false;
+    }
+}
+
+/// 使える変換エンジンがある。
+pub fn can_convert(cx: &mut App) -> bool {
+    engines(cx).is_some_and(|engines| !engines.is_empty())
+}
+
+/// 変換エンジンが学習した内容を消す。打っている入力欄があれば、確定してから変換を始め直す。
+pub fn forget_learned(cx: &mut App) {
+    let composer = cx.default_global::<Composer>();
+    composer.forget_failed = false;
+    let field = composer.field.clone();
+    finish(cx);
+    send(Command::Forget, cx);
+    if let Some(field) = field {
+        focus(field, cx);
+    }
+}
+
+/// 前の [`forget_learned`] で、学習した内容を消せなかった。
+pub fn forget_failed(cx: &App) -> bool {
+    cx.try_global::<Composer>().is_some_and(|c| c.forget_failed)
 }
 
 /// 変換の状態（候補欄が読む）。
@@ -271,6 +303,12 @@ pub(crate) fn event(event: Event, cx: &mut App) {
         Event::Engines(engines) => {
             cx.default_global::<Composer>().engines = Some(engines.into());
             // 一覧を出している画面（設定、地球儀の一覧）を描き直す。
+            cx.refresh_windows();
+            return;
+        }
+        // 後に送った消去の結果で上書きする。前の消去の失敗が後から届いても、次の成功で表示が消える。
+        Event::Forgot { failed } => {
+            cx.default_global::<Composer>().forget_failed = failed;
             cx.refresh_windows();
             return;
         }
