@@ -206,7 +206,7 @@ impl Store {
         Ok(())
     }
 
-    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
+    #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn set(dir: &Path, engine: &str, id: &str, value: &str) -> Result<()> {
         Self::change(dir, engine, |saved| {
             saved.options.insert(id.into(), value.into());
