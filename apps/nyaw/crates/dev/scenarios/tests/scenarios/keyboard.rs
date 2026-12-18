@@ -244,29 +244,42 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     assert!(matches!(commands.try_iter().last(), Some(Command::Key(_))));
 }
 
+/// エンジンが起動して最初に応答するまで待つ時間。エンジンの起動の上限（30 秒）と、応答を待つ上限（5 秒）を足したもの。
+const STARTING: std::time::Duration = std::time::Duration::from_secs(35);
+/// 起動した後の変換を待つ時間。
+const RUNNING: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// 入力欄の値が `done` になり、候補の有無が `candidates` になるまで、`within` まで待つ。エンジンは別のスレッドとプロセスで
+/// 動くので、実時間で待つ。
+fn wait(
+    kit: &mut impl Driver<KeyboardTest>,
+    done: &str,
+    candidates: bool,
+    within: std::time::Duration,
+) {
+    let deadline = std::time::Instant::now() + within;
+    while std::time::Instant::now() < deadline {
+        kit.step();
+        let typed = kit.select_panel(0).read(|view| view.text.clone());
+        let shown = kit.select_panel(1).try_bounds("candidate-0").is_some();
+        if typed == done && shown == candidates {
+            return;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    let typed = kit.select_panel(0).read(|view| view.text.clone());
+    panic!("expected {done:?}, got {typed:?}");
+}
+
 /// 実際の変換エンジンで、キーを押してから入力欄に入るまでを通す。
 #[gpui::test]
 #[ignore = "needs the mozc engine (fcitx5-mozc on Linux)"]
 fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
     use kernel::subsystems::ime::Ime;
-    /// 学習の保存先。試験の終わりに消すよう、`kit` より先に宣言する（後にドロップされ、エンジンが終了してから消える）。
-    struct Learned(std::path::PathBuf);
-    impl Drop for Learned {
-        fn drop(&mut self) {
-            let _ = std::fs::remove_dir_all(&self.0);
-        }
-    }
     keyboard::shared().as_ref().unwrap();
-    // 学習した内容を消すので、利用者の保存先ではなく、この試験だけが使う新しいフォルダーに置く。
-    let nanos = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .unwrap()
-        .as_nanos();
-    let name = format!("ime-scenario-{}-{nanos}", std::process::id());
-    // 作れたときだけ片付けを任せる（先にあったフォルダーは、この試験のものではない）。
-    let path = std::env::temp_dir().join(name);
-    std::fs::create_dir(&path).unwrap();
-    let learned = Learned(path);
+    // 学習した内容を消すので、利用者の保存先は使わない。試験の終わりに消すよう、`kit` より先に宣言する（後にドロップ
+    // され、エンジンが終了してから消える）。
+    let learned = Learned::new();
     let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
     kit.kernel.set_ime(Ime::start_in(learned.0.clone()));
     kit.app(|cx| {
@@ -277,39 +290,118 @@ fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
         preferences::edit_keyboards(cx, |k| *k = k.clone().with([mozc]));
     });
     kit.click("keyboard-test-field").step().step();
-    // エンジンは別のスレッドとプロセスで動くので、実時間で待つ。
-    fn wait(kit: &mut testkit::VrKit<'_, KeyboardTest>, done: &str, candidates: bool) {
-        for _ in 0..500 {
-            kit.step();
-            let typed = kit.panel(0).read(|view| view.text.clone());
-            let shown = kit.panel(1).try_bounds("candidate-0").is_some();
-            if typed == done && shown == candidates {
-                return;
-            }
-            std::thread::sleep(std::time::Duration::from_millis(10));
-        }
-        let typed = kit.panel(0).read(|view| view.text.clone());
-        panic!("expected {done:?}, got {typed:?}");
-    }
     // nihongo
     for key in ["AB06", "AD08", "AC06", "AD09", "AB06", "AC05", "AD09"] {
         kit.panel(1).step().click(format!("key-{key}").leak());
     }
-    wait(&mut kit, "", true);
+    wait(&mut kit, "", true, STARTING);
     kit.panel(1).click("key-SPCE").step();
     kit.click("key-RTRN");
-    wait(&mut kit, "日本語", false);
+    wait(&mut kit, "日本語", false, RUNNING);
     // 変換していないときの Enter は、改行になる。
     kit.panel(1).click("key-RTRN");
-    wait(&mut kit, "日本語\n", false);
+    wait(&mut kit, "日本語\n", false, RUNNING);
     // 学習した内容を消しても、打ちかけの字は残り、同じ欄で変換を続けられる。
     kit.panel(1).step().click("key-AC01");
-    wait(&mut kit, "日本語\n", true);
+    wait(&mut kit, "日本語\n", true, RUNNING);
     kit.app(ui::keyboard::forget_learned);
-    wait(&mut kit, "日本語\nあ", false);
+    wait(&mut kit, "日本語\nあ", false, RUNNING);
     kit.panel(1).step().click("key-AC01");
-    wait(&mut kit, "日本語\nあ", true);
+    wait(&mut kit, "日本語\nあ", true, STARTING);
 }
+
+/// 実際の変換エンジンが学習を置く、この試験だけが使う新しいフォルダー。ドロップすると消す。利用者の学習を変えず、
+/// 並べて走る試験とも保存先のロック（`ime/lock`）を取り合わない。
+struct Learned(std::path::PathBuf);
+
+impl Learned {
+    fn new() -> Self {
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let name = format!("ime-scenario-{}-{nanos}", std::process::id());
+        // 作れたときだけ片付けを任せる（先にあったフォルダーは、この試験のものではない）。
+        let path = std::env::temp_dir().join(name);
+        std::fs::create_dir(&path).unwrap();
+        Self(path)
+    }
+}
+
+impl Drop for Learned {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 中国語と韓国語の実際の変換エンジンでも、同じ操作で変換できる。キーも候補も押すだけなので、どのランタイムでも通す。
+fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTest>) {
+    use kernel::subsystems::ime::Ime;
+    keyboard::shared().as_ref().unwrap();
+    let learned = Learned::new();
+    kit.set_ime(Ime::start_in(learned.0.clone()));
+    let pinyin = if cfg!(windows) {
+        "rime:pinyin_simp"
+    } else {
+        "pinyin"
+    };
+    let keyboards = [("zh-Hans", "cn", pinyin), ("ko", "kr", "hangul")];
+    kit.app(|cx| {
+        let list = keyboards.map(|(language, layout, engine)| LanguageKeyboard {
+            engine: Some(engine.into()),
+            ..xkb(language, layout, "")
+        });
+        preferences::edit_keyboards(cx, |k| *k = k.clone().with(list));
+    });
+    kit.click("keyboard-test-field").step().step();
+    // nihao。候補を押して確定する。
+    for key in ["AB06", "AD08", "AC06", "AC01", "AD09"] {
+        kit.select_panel(1)
+            .step()
+            .click(format!("key-{key}").leak());
+    }
+    wait(kit, "", true, STARTING);
+    // 送った打鍵の結果がすべて届き（待っている間は、押しても選ばない）、候補欄が出そろうのを待ってから押す。
+    let deadline = std::time::Instant::now() + RUNNING;
+    while kit.app(|cx| ui::keyboard::awaiting(cx)) {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the keys got no results"
+        );
+        kit.step();
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    kit.select_panel(1);
+    for _ in 0..CANDIDATES_SETTLE {
+        kit.step();
+    }
+    kit.click("candidate-0");
+    wait(kit, "你好", false, RUNNING);
+
+    // 地球儀の一覧で韓国語に替えて、gksrmf。確定と改行が、1 回の Enter の結果として届く。
+    kit.app(|cx| preferences::edit_keyboards(cx, |k| k.select(1)));
+    kit.step().step();
+    for key in ["AC05", "AC08", "AC02", "AD04", "AB07", "AC04"] {
+        kit.select_panel(1)
+            .step()
+            .click(format!("key-{key}").leak());
+    }
+    wait(kit, "你好한", false, STARTING);
+    kit.select_panel(1).click("key-RTRN");
+    wait(kit, "你好한글\n", false, RUNNING);
+    // 学習の保存先を消す前に、エンジンを終了させる（`kit` は、この関数より後にドロップされる）。
+    kit.set_ime(Ime::fixed().0);
+    drop(learned);
+}
+on_every_runtime!(
+    #[ignore = "needs the Pinyin and Hangul engines (fcitx5-chinese-addons and fcitx5-hangul on Linux)"]
+    the_real_engines_of_other_languages_convert,
+    |_, cx| KeyboardTest::new(0, cx),
+    ui::install
+);
+
+/// 候補欄が出てから、候補を押せる所に落ち着くまで進めるフレーム数。
+const CANDIDATES_SETTLE: usize = 60;
 
 /// 設定の一覧で、言語を検索して選び、その言語のキーボードを足す。足したものは「…」のメニューで並べ替えて外せる。
 #[gpui::test]

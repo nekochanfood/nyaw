@@ -632,7 +632,7 @@ fn forgetting_leaves_a_linked_folder() {
     std::fs::remove_dir_all(&target).unwrap();
 }
 
-/// アプリが落ちた後も学習を書き出しているエンジン（Windows の mozc は、保存先に自分でロックを取る）がいれば、消さない。
+/// アプリが落ちた後も学習を書き出しているエンジン（Windows の同梱のエンジンは、保存先に自分でロックを取る）がいれば、消さない。
 /// 書き出し終えたら、エンジンのロックのファイルを残して消す。
 #[test]
 fn forgetting_waits_for_the_engine_that_is_saving() {
@@ -779,4 +779,58 @@ fn the_fixed_engine_answers_the_end() {
     };
     assert_eq!(ime.take_events(), [Event::Update(ended)]);
     assert_eq!(commands.try_iter().count(), 3);
+}
+
+/// 別々のプロセスで動くエンジンの 1 つが始められなくても、ほかのエンジンはそのまま使い続ける（起動し直さない）。
+#[test]
+fn a_failure_in_one_engine_keeps_the_others() {
+    struct Engines(Fake);
+    impl Backend for Engines {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            self.0.engines()
+        }
+        fn begin(&mut self, engine: &str) -> Result<()> {
+            match engine {
+                "broken" => Err("cannot begin".into()),
+                _ => self.0.begin(engine),
+            }
+        }
+        fn key(&mut self, key: Key) -> Result<Outcome> {
+            self.0.key(key)
+        }
+        fn select(&mut self, index: usize) -> Result<Outcome> {
+            self.0.select(index)
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            self.0.more()
+        }
+        fn end(&mut self) -> Result<()> {
+            self.0.end()
+        }
+        fn recovers(&mut self) -> bool {
+            true
+        }
+    }
+    let (started, starts) = mpsc::channel();
+    let ime = Ime::spawn(
+        move || {
+            started.send(()).unwrap();
+            Ok(Box::new(Engines(Fake(String::new()))))
+        },
+        |_| Ok(()),
+    );
+    ime.send(begin(1));
+    ime.send(key(0x61, 10));
+    ime.send(Command::Begin {
+        session: 2,
+        engine: "broken".into(),
+    });
+    ime.send(begin(3));
+    ime.send(key(0x62, 11));
+    let u = updates(&ime, 5);
+    assert_eq!(u[1].state.text(), "a");
+    // 始められなかった入力では変換しない。
+    assert_eq!((u[2].session, u[2].state.text().as_str()), (2, ""));
+    assert_eq!((u[4].session, u[4].state.text().as_str()), (3, "b"));
+    assert_eq!(starts.try_iter().count(), 1);
 }

@@ -109,6 +109,12 @@ pub fn forget_learned(cx: &mut App) {
     }
 }
 
+/// 送った打鍵か候補の選択の結果を、まだ待っている（待っている間は、候補を押しても選ばない）。
+pub fn awaiting(cx: &App) -> bool {
+    cx.try_global::<Composer>()
+        .is_some_and(|c| !c.pending.is_empty())
+}
+
 /// 前の [`forget_learned`] で、学習した内容を消せなかった。
 pub fn forget_failed(cx: &App) -> bool {
     cx.try_global::<Composer>().is_some_and(|c| c.forget_failed)

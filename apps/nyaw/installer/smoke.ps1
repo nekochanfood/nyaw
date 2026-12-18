@@ -47,6 +47,8 @@ Invoke-Checked $setup[0].FullName @(
 )
 $files = 'nyaw.exe', 'phonon.dll', 'steamaudio-THIRDPARTY.md',
     'panther-mozc.exe', 'panther-mozc-THIRDPARTY.html',
+    'panther-ime\panther-ime.exe', 'panther-ime\THIRDPARTY.txt', 'panther-ime\hanja.txt',
+    'panther-ime\rime\build\pinyin_simp.table.bin', 'panther-ime\rime\opencc\t2tw.json',
     'LICENSE-MPL', 'LICENSE-BRAND', 'LICENSE-MIT', 'LICENSE-APACHE'
 foreach ($file in $files) {
     if (-not (Test-Path (Join-Path $app $file))) { throw "$file was not installed" }
@@ -58,6 +60,8 @@ $profileDir = Join-Path $work 'mozc'
 $null | & (Join-Path $app 'panther-mozc.exe') $profileDir
 if ($LASTEXITCODE -ne 0) { throw "panther-mozc.exe exited with $LASTEXITCODE" }
 if (-not (Test-Path (Join-Path $profileDir 'segment.db'))) { throw 'panther-mozc.exe did not save its data' }
+$null | & (Join-Path $app 'panther-ime\panther-ime.exe') (Join-Path $work 'panther-ime')
+if ($LASTEXITCODE -ne 0) { throw "panther-ime.exe exited with $LASTEXITCODE" }
 
 # プラグインのパッケージ（.nyawplugin）を nyaw で開く関連付け
 Write-Host '== plugin package association'
