@@ -50,7 +50,8 @@ fn main() {
 
 /// fcitx5 のアドオン `fcitx5-panther.so` を作り、実行ファイルの隣（`target/<profile>`）に置く。fcitx5 の開発ファイル
 /// （pkg-config の `Fcitx5Core` と `Fcitx5Module`）が要る。`PANTHER_SKIP_FCITX` があれば作らない。作れなくても
-/// `cargo build` は停止しない（候補の説明が字と一緒に出る）。配布物には `installer/linux.sh` が入れる。
+/// `cargo build` は停止しない（候補の説明が字と一緒に出る）。候補の説明は fcitx5 5.1.9 からあるので、それより前の版では
+/// 作らない（警告も出さない）。配布物には、作れたときだけ `installer/linux.sh` が入れる。
 #[cfg(not(windows))]
 mod linux {
     use std::{
@@ -76,6 +77,15 @@ mod linux {
             return Err(String::from_utf8_lossy(&flags.stderr).trim().into());
         }
         let flags = String::from_utf8(flags.stdout)?;
+        let at_least = |version: &str| {
+            Command::new("pkg-config")
+                .args([&format!("--atleast-version={version}"), "Fcitx5Core"])
+                .status()
+                .is_ok_and(|s| s.success())
+        };
+        if !at_least("5.1.9") {
+            return Ok(());
+        }
         let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
         let built = out.join("fcitx5-panther.so");
         // fcitx5 5.1 のヘッダーは C++20 を使う。
@@ -91,6 +101,7 @@ mod linux {
                 "-o",
             ])
             .arg(&built)
+            .args(at_least("5.1.20").then_some("-DPANTHER_SPACE_BETWEEN_COMMENT"))
             .args(flags.split_whitespace())
             .status()?;
         if !status.success() {

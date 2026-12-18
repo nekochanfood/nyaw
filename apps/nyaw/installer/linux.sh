@@ -71,11 +71,13 @@ install -m644 "$installer/openxr-qr/nyaw.json" "$layer/nyaw.json"
 files=$work/files
 install -Dm755 "$target/release/nyaw" "$files/nyaw"
 # Steam Audio は audio の build.rs が実行ファイルの隣に配置し、実行時も隣から読み込む。ない場合はここで失敗する
-# fcitx5-panther.so は、nyaw が起動する fcitx5 に読み込ませるアドオン（libpanther/subsystems/ime の build.rs）
 install -m644 -t "$files" \
-  "$target/release/libphonon.so" "$target/release/fcitx5-panther.so" "$target/release/steamaudio-THIRDPARTY.md" \
+  "$target/release/libphonon.so" "$target/release/steamaudio-THIRDPARTY.md" \
   "$root/LICENSE-BRAND" "$root"/packages/libpanther/LICENSE-{MIT,APACHE} "$installer/nyaw.desktop" "$installer/nyaw-plugin.xml"
 install -m644 "$app/LICENSE" "$files/LICENSE-MPL"
+# 候補の字と説明を分けるアドオン（libpanther/subsystems/ime の build.rs）。nyaw が起動する fcitx5 に読み込ませる。
+# 候補の説明は fcitx5 5.1.9 からあるので、ビルドする環境の fcitx5 がそれより古ければ作られず、含めない（説明は字と一緒に出る）
+[ ! -f "$target/release/fcitx5-panther.so" ] || install -m644 -t "$files" "$target/release/fcitx5-panther.so"
 # アイコンは Logo_Mini_Light.svg の clipPath を、切り抜き済みのパスに置き換えたもの。KDE などのアイコンを描く
 # Qt SVG は clipPath に対応しないので、元のロゴのままでは背景の丸がロゴの外へはみ出す
 # ponytail: 一度だけ手で変換した。ロゴを変えたら作り直す。頻繁に変わるなら、パッケージングの時に生成する
@@ -102,7 +104,8 @@ build_appimage() {
   dir=$work/nyaw.AppDir
   install -Dm755 -t "$dir/usr/bin" "$files/nyaw"
   install -Dm644 -t "$dir/usr/lib/nyaw/openxr-qr" "$layer"/*
-  install -m644 -t "$dir/usr/bin" "$files/libphonon.so" "$files/fcitx5-panther.so"
+  install -m644 -t "$dir/usr/bin" "$files/libphonon.so"
+  [ ! -f "$files/fcitx5-panther.so" ] || install -m644 -t "$dir/usr/bin" "$files/fcitx5-panther.so"
   for doc in "${docs[@]}"; do
     install -Dm644 -t "$dir/usr/share/doc/nyaw" "$files/$doc"
   done
@@ -166,6 +169,10 @@ build_package() {
   cp -p "$files"/* "$dir/"
   package_info "nyaw-*-$3" > "$dir/update-info"
   sed "s/@GLIBC@/$glibc/g" "$installer/nfpm.yaml" > "$dir/nfpm.yaml"
+  if [ -f "$dir/fcitx5-panther.so" ]; then
+    # 候補の字と説明を分けるアドオンは、作れたときだけ含める（上の注記を参照）
+    sed -i 's|^contents:$|contents:\n  - src: ./fcitx5-panther.so\n    dst: /usr/lib/nyaw/fcitx5-panther.so|' "$dir/nfpm.yaml"
+  fi
   # nfpm は pacman のパッケージではハイフン以降のプレリリースの表記を除くため、ハイフンを除いて渡す
   # （pacman は 2026.0.4beta.3 を 2026.0.4 より古い版と判定する）
   local package_version=$version

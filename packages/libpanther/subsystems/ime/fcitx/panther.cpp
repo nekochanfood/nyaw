@@ -7,6 +7,10 @@
 // シグナル: パス `/candidates`、インターフェース `panther.Candidates`、名前 `Update`、中身 `a(ssb)`。並びは dbusfrontend が
 // 送る候補と同じ（仮の候補は飛ばす）。dbus モジュールの接続から送るので、同じ更新の候補の表示より後には届かない。
 // 受け取る側は、字・空白・説明をつないだものが、届いた候補の文字列と一致するときだけ分ける。
+//
+// 候補の説明（`CandidateWord::comment`）は fcitx5 5.1.9 からある（それより前の版では作らない。build.rs）。間に空白を
+// 挟むかの指定（`spaceBetweenComment`）は 5.1.20 からで、それより前の dbusfrontend はいつも空白を挟む。build.rs は、
+// 5.1.20 以上なら `PANTHER_SPACE_BETWEEN_COMMENT` を定める。
 
 #include <fcitx-module/dbus/dbus_public.h>
 #include <fcitx-utils/dbus/bus.h>
@@ -60,7 +64,11 @@ private:
                 }
                 words.emplace_back(instance_->outputFilter(ic, word.text()).toString(),
                                    instance_->outputFilter(ic, word.comment()).toString(),
+#ifdef PANTHER_SPACE_BETWEEN_COMMENT
                                    word.spaceBetweenComment());
+#else
+                                   true);
+#endif
             }
         }
         auto message = bus->createSignal("/candidates", "panther.Candidates", "Update");

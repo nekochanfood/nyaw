@@ -55,7 +55,7 @@ Install the Rust toolchain (Cargo 1.95 or later), Git, CMake, and a C++ compiler
     </Tab>
   </Tabs>
 
-  The fcitx5 development files build an addon that shows candidate notes (such as "today's date") apart from the candidate text. Without them the build still succeeds, and notes appear together with the text. Set `PANTHER_SKIP_FCITX=1` to skip the addon.
+  The fcitx5 development files build an addon that shows candidate notes (such as "today's date") apart from the candidate text. Candidate notes exist from fcitx5 5.1.9, so the addon is not built against older versions. Without the files, or with an older fcitx5, the build still succeeds, and notes appear together with the text. Set `PANTHER_SKIP_FCITX=1` to skip the addon.
 </Env>
 
 ## Build and run
