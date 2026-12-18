@@ -238,7 +238,10 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     // 説明があっても、字は説明の無い候補と同じ高さに出る。
     let with = kit.try_bounds("candidate-text-0").unwrap().center().y;
     let without = kit.try_bounds("candidate-text-1").unwrap().center().y;
-    assert!((with - without).abs() < gpui::px(1.), "{with:?} {without:?}");
+    assert!(
+        (with - without).abs() < gpui::px(1.),
+        "{with:?} {without:?}"
+    );
     // 候補欄が出ても、キーは動かない。
     assert_eq!(key, closed);
     assert_eq!(kit.kernel.panel(1).open_top, 0.);
