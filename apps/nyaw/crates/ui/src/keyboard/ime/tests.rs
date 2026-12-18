@@ -890,3 +890,59 @@ fn focused_field_blinks_and_stops_when_dismissed_or_reduced(cx: &mut TestAppCont
     assert!(cx.update(|_, cx| cx.global::<crate::PanelControl>().panels[&0].redraw));
     assert_eq!(draw(cx), None);
 }
+
+/// 頭を省いて描いた字では、カーソルを末尾からの距離で置き、省いた部分にあれば省略記号の直後に置く。
+#[test]
+fn shown_caret_counts_from_the_end_of_truncated_text() {
+    // 省いていなければそのまま。
+    assert_eq!(shown_caret("abc", 1, "abc"), 1);
+    // 頭を省いた字: 末尾、末尾から 2 字目、省いた部分。
+    let text = "きょうはいいてんきですね";
+    let shown = "…てんきですね";
+    assert_eq!(shown_caret(text, text.len(), shown), shown.len());
+    assert_eq!(
+        shown_caret(text, text.len() - "すね".len(), shown),
+        shown.len() - "すね".len()
+    );
+    assert_eq!(shown_caret(text, "きょう".len(), shown), '…'.len_utf8());
+}
+
+/// 欄を離れて戻ると、文字列と位置が同じでも点滅を頭（点灯維持）から始める。離れた欄が描き直されなくても、最後に描いて
+/// から 1 周期以上空いていれば頭に戻す。
+#[gpui::test]
+fn caret_blink_restarts_after_leaving_the_field(cx: &mut TestAppContext) {
+    design::drive::hold();
+    let (form, cx) = open(cx);
+    cx.update(|_, cx| {
+        cx.set_global(design::drive::Motion::driven());
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let now = design::drive::now();
+            cx.global_mut::<design::drive::Motion>().begin_frame(now);
+            cx.global_mut::<design::drive::Motion>()
+                .drawing(window.window_handle().window_id());
+            window.refresh();
+            window.draw(cx).clear(cx);
+            cx.global::<design::drive::Motion>()
+                .animating
+                .get(&window.window_handle().window_id())
+                .copied()
+        })
+    };
+    let fade = Duration::from_millis(BLINK_FADE.duration_ms());
+
+    focus_on(&form, 0, false, cx);
+    let t0 = design::drive::now();
+    assert_eq!(draw(cx), Some(t0 + BLINK_HOLD_ON));
+
+    // 描かれないまま 1 周期を超えて空いた後（欄を離れていた）: 消灯維持の途中ではなく、点灯維持から始める。
+    design::drive::advance(blink_period() * 2 + BLINK_HOLD_ON + fade + Duration::from_millis(10));
+    let t1 = design::drive::now();
+    assert_eq!(draw(cx), Some(t1 + BLINK_HOLD_ON));
+
+    // フォーカスのない状態で描くと、その欄の起点を捨てる。
+    cx.update(|window, cx| window.blur(cx));
+    draw(cx);
+    assert!(cx.update(|_, cx| cx.global::<Composer>().blink.is_none()));
+}
