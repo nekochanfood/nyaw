@@ -62,7 +62,7 @@ pub struct PanelControl {
     data_revision: u64,
     /// ビューがキューイングする全体設定の変更要求（パネル非依存）。フレームループが [`sync_settings`] で反映する。
     pub setting_changes: Vec<Setting>,
-    /// ビューがキューイングするシステムへの要求（メディア・OS の通知の操作。パネル非依存）。フレームループが
+    /// ビューがキューイングするシステムへの要求（メディア・OS の通知の操作、文字の変換。パネル非依存）。フレームループが
     /// [`sync_settings`] でカーネルへ渡す（[`Kernel::request`]）。
     pub requests: Vec<Request>,
     /// OS のフォアグラウンドアプリのキーボード状態（仮想キーボードが参照する）。
@@ -389,6 +389,11 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     let app_changed = shell(cx).sync_settings(kernel.app_config(), kernel.config_store(), cx);
     if app_changed {
         cx.default_global::<PanelControl>().app_revision += 1;
+    }
+    for event in kernel.take_ime_events() {
+        // フレームループはパネルのウィンドウの更新中にここへ来る。結果を入れる先がそのウィンドウのことがあるので、後で渡す。
+        let shell = shell(cx);
+        cx.defer(move |cx| shell.ime_event(event, cx));
     }
     kernel.set_style(shell(cx).style());
     shell(cx).sync_gestures(kernel.gestures_mut(), cx);

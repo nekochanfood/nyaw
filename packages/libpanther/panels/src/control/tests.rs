@@ -68,6 +68,10 @@ impl Shell for Recorder {
         self.push(format!("snapped {panel} {docked}"));
     }
 
+    fn ime_event(&self, event: kernel::subsystems::ime::Event, _: &mut App) {
+        self.push(format!("{event:?}"));
+    }
+
     fn before_input(&self, panel: PanelId, _: &PlatformInput, _: &mut App) {
         self.push(format!("before {panel}"));
     }
@@ -305,4 +309,33 @@ fn media_changes_ignore_the_playback_position() {
     assert!(!same_media(&None, &media("a", 0)));
     assert!(same_media(&media("a", 0), &media("a", 30)));
     assert!(!same_media(&media("a", 0), &media("b", 0)));
+}
+
+/// 画面が頼んだ変換はワーカーへ届き、その結果は届いた順に一度だけアプリへ渡る。
+#[gpui::test]
+fn ime_requests_and_results_pass_between_the_views_and_the_worker(cx: &mut gpui::TestAppContext) {
+    use kernel::subsystems::ime::{Command, Event, Ime, Update};
+    let mut kernel = Kernel::with_backend(MockBackend::default(), kernel::Config::default());
+    let (ime, commands, events) = Ime::fixed();
+    kernel.set_ime(ime);
+    let app = Recorder::default();
+    let sent = cx.update(|cx| {
+        set_shell(app.clone(), cx);
+        request(Request::Ime(Command::List), cx);
+        sync_settings(&mut kernel, cx);
+        assert_eq!(commands.try_iter().collect::<Vec<_>>(), [Command::List]);
+        let sent = [
+            Event::Engines(vec![]),
+            Event::Update(Update {
+                commit: "字".into(),
+                ..Update::default()
+            }),
+        ];
+        sent.iter().for_each(|e| events.send(e.clone()).unwrap());
+        sync_settings(&mut kernel, cx);
+        sync_settings(&mut kernel, cx);
+        assert!(app.take().is_empty(), "ウィンドウの更新中には渡さない");
+        sent
+    });
+    assert_eq!(app.take(), sent.map(|e| format!("{e:?}")));
 }

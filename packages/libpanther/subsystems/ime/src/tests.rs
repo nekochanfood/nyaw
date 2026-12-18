@@ -1,0 +1,369 @@
+use super::*;
+use std::time::Duration;
+
+/// 打った字をためる偽のエンジン。Enter で確定し、`!` で落ちる。`?` では、打鍵の結果を返した後に落ちる。打った字が
+/// 候補になり、選ぶと確定する。
+struct Fake(String);
+
+impl Fake {
+    fn outcome(&self, commit: &str, used: bool) -> Outcome {
+        let segment = Segment {
+            text: self.0.clone(),
+            focused: false,
+        };
+        Outcome {
+            commit: commit.into(),
+            used,
+            state: State {
+                preedit: if self.0.is_empty() {
+                    vec![]
+                } else {
+                    vec![segment]
+                },
+                candidates: if self.0.is_empty() {
+                    vec![]
+                } else {
+                    vec![self.0.to_uppercase()]
+                },
+                ..State::default()
+            },
+        }
+    }
+}
+
+impl Backend for Fake {
+    fn engines(&mut self) -> Result<Vec<Engine>> {
+        if self.0 == "x" {
+            return Err("crashed".into());
+        }
+        Ok(vec![Engine {
+            id: "fake".into(),
+            name: "Fake".into(),
+            language: "ja".into(),
+        }])
+    }
+    fn begin(&mut self, _: &str) -> Result<()> {
+        self.end()
+    }
+    fn key(&mut self, key: Key) -> Result<Outcome> {
+        match key.keysym {
+            0x21 => Err("crashed".into()),
+            0x3f => Err(Interrupted {
+                commit: "?".into(),
+                used: true,
+                preedit: None,
+            }
+            .into()),
+            keysym::RETURN => {
+                let text = std::mem::take(&mut self.0);
+                Ok(self.outcome(&text, !text.is_empty()))
+            }
+            c => {
+                self.0.push(char::from_u32(c).unwrap());
+                Ok(self.outcome("", true))
+            }
+        }
+    }
+    fn select(&mut self, _: usize) -> Result<Outcome> {
+        let text = std::mem::take(&mut self.0).to_uppercase();
+        Ok(self.outcome(&text, true))
+    }
+    fn more(&mut self) -> Result<Outcome> {
+        Ok(self.outcome("", true))
+    }
+    fn end(&mut self) -> Result<()> {
+        self.0.clear();
+        Ok(())
+    }
+}
+
+fn updates(ime: &Ime, n: usize) -> Vec<Update> {
+    (0..n)
+        .map(
+            |_| match ime.events.recv_timeout(Duration::from_secs(5)).unwrap() {
+                Event::Update(u) => u,
+                e => panic!("{e:?}"),
+            },
+        )
+        .collect()
+}
+
+fn key(keysym: u32, serial: u64) -> Command {
+    Command::Key(Key {
+        keysym,
+        serial,
+        ..Key::default()
+    })
+}
+
+/// 使わなかった打鍵は番号で返り、落ちたエンジンは変換中の字を確定して、次の入力の開始で起動し直す。
+#[test]
+fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
+    let (started, starts) = mpsc::channel();
+    let ime = Ime::spawn(move || {
+        started.send(()).unwrap();
+        Ok(Box::new(Fake(String::new())))
+    });
+    let begin = |session| Command::Begin {
+        session,
+        engine: "fake".into(),
+    };
+    for command in [
+        begin(1),
+        key(0x61, 10),
+        key(keysym::RETURN, 11),
+        key(keysym::RETURN, 12),
+        key(0x62, 13),
+        key(0x21, 14),
+        key(0x63, 15),
+        begin(2),
+        key(0x64, 16),
+    ] {
+        ime.send(command);
+    }
+    let u = updates(&ime, 9);
+    let keys = [None, Some(10), Some(11), Some(12), Some(13)];
+    assert_eq!(u.iter().map(|u| u.serial).collect::<Vec<_>>()[..5], keys);
+    assert_eq!((u[1].state.text().as_str(), u[1].unused), ("a", None));
+    assert_eq!((u[2].commit.as_str(), u[2].unused), ("a", None));
+    assert_eq!((u[3].commit.as_str(), u[3].unused), ("", Some(12)));
+    // 落ちた打鍵と、その後の打鍵は、使わなかったものとして返る。
+    assert_eq!((u[5].commit.as_str(), u[5].unused), ("b", Some(14)));
+    assert_eq!((u[6].commit.as_str(), u[6].unused), ("", Some(15)));
+    assert_eq!((u[8].state.text().as_str(), u[8].session), ("d", 2));
+    assert_eq!(starts.try_iter().count(), 2);
+}
+
+/// 一覧を調べている間にエンジンが落ちても、変換中の字は確定する。
+#[test]
+fn a_crash_while_listing_keeps_the_typed_text() {
+    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))));
+    ime.send(Command::Begin {
+        session: 1,
+        engine: "fake".into(),
+    });
+    ime.send(key(0x78, 1));
+    updates(&ime, 2);
+    ime.send(Command::List);
+    let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(engines, Event::Engines(vec![]));
+    let update = &updates(&ime, 1)[0];
+    assert_eq!(
+        (update.commit.as_str(), &update.state),
+        ("x", &State::default())
+    );
+}
+
+/// ドロップは、エンジンが終了するまで待つ。
+#[test]
+fn dropping_waits_for_the_engine_to_stop() {
+    struct Slow(Sender<()>);
+    impl Backend for Slow {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            Ok(vec![])
+        }
+        fn begin(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn key(&mut self, _: Key) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn select(&mut self, _: usize) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn end(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+    impl Drop for Slow {
+        fn drop(&mut self) {
+            thread::sleep(Duration::from_millis(50));
+            let _ = self.0.send(());
+        }
+    }
+    let (stopped, stops) = mpsc::channel();
+    let ime = Ime::spawn(move || Ok(Box::new(Slow(stopped.clone()))));
+    ime.send(Command::List);
+    ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    drop(ime);
+    assert_eq!(stops.try_recv(), Ok(()));
+}
+
+/// エンジンを起動できなければ一覧は空になり、打鍵は使わずに返す。
+#[test]
+fn without_an_engine_every_key_comes_back() {
+    let ime = Ime::spawn(|| Err("missing".into()));
+    ime.send(Command::List);
+    let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(engines, Event::Engines(vec![]));
+    ime.send(Command::Begin {
+        session: 1,
+        engine: "fake".into(),
+    });
+    ime.send(key(0x61, 1));
+    assert_eq!(updates(&ime, 2)[1].unused, Some(1));
+    // 候補の選択は打鍵ではないので、使わなかった打鍵としては返さない。
+    ime.send(Command::Select {
+        index: 0,
+        candidate: String::new(),
+        serial: 2,
+    });
+    let chosen = &updates(&ime, 1)[0];
+    assert_eq!((chosen.serial, chosen.unused), (Some(2), None));
+    // 入力を終えた後の依頼には、何も返さない。
+    ime.send(Command::End);
+    ime.send(key(0x61, 2));
+    ime.send(Command::List);
+    let next = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(next, Event::Engines(vec![]));
+}
+
+#[test]
+fn characters_map_to_keysyms() {
+    assert_eq!(keysym::of_char('a'), 0x61);
+    assert_eq!(keysym::of_char('é'), 0xe9);
+    assert_eq!(keysym::of_char('あ'), 0x0100_3042);
+}
+
+fn begin(session: u64) -> Command {
+    Command::Begin {
+        session,
+        engine: "fake".into(),
+    }
+}
+
+/// 候補は、表示していた一覧と同じ位置に同じ候補があるときだけ選ぶ。
+#[test]
+fn a_pick_from_a_stale_list_is_ignored() {
+    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))));
+    for command in [begin(1), key(0x61, 1), key(0x62, 2)] {
+        ime.send(command);
+    }
+    let shown = updates(&ime, 3);
+    assert_eq!(shown[1].state.candidates, ["A"]);
+    // 「A」を表示していた間に選んだが、先に送った打鍵で一覧は「AB」に変わっている。
+    ime.send(Command::Select {
+        index: 0,
+        candidate: "A".into(),
+        serial: 3,
+    });
+    let stale = &updates(&ime, 1)[0];
+    assert_eq!(
+        (stale.serial, stale.commit.as_str(), stale.unused),
+        (Some(3), "", None)
+    );
+    assert_eq!(stale.state, shown[2].state);
+    ime.send(Command::Select {
+        index: 0,
+        candidate: "AB".into(),
+        serial: 4,
+    });
+    assert_eq!(updates(&ime, 1)[0].commit, "AB");
+}
+
+/// 打鍵の結果を受け取った後でエンジンが止まったときは、受け取った結果を使い、変換中の文字列を足して確定する。
+#[test]
+fn a_crash_after_the_answer_keeps_the_answer() {
+    let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))));
+    for command in [begin(1), key(0x61, 1), key(0x3f, 2)] {
+        ime.send(command);
+    }
+    let u = &updates(&ime, 3)[2];
+    assert_eq!(
+        (u.commit.as_str(), u.unused, &u.state),
+        ("?a", None, &State::default())
+    );
+}
+
+/// 使っていたエンジンが落ちた後の一覧では起動し直さず、次の入力の開始で起動し直す。
+#[test]
+fn listing_after_a_crash_does_not_restart_the_engine() {
+    let (started, starts) = mpsc::channel();
+    let ime = Ime::spawn(move || {
+        started.send(()).unwrap();
+        Ok(Box::new(Fake(String::new())))
+    });
+    for command in [begin(1), key(0x21, 1)] {
+        ime.send(command);
+    }
+    updates(&ime, 2);
+    ime.send(Command::List);
+    let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(engines, Event::Engines(vec![]));
+    assert_eq!(starts.try_iter().count(), 1);
+    ime.send(begin(2));
+    ime.send(Command::List);
+    updates(&ime, 1);
+    let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert!(matches!(engines, Event::Engines(e) if e.len() == 1));
+    assert_eq!(starts.try_iter().count(), 1);
+}
+
+/// ワーカーが動いていなければ、依頼はその場で、エンジンが無いときと同じ結果になる。
+#[test]
+fn requests_to_a_stopped_worker_still_come_back() {
+    let ime = Ime::spawn(|| panic!("the worker stopped"));
+    ime.send(begin(1));
+    while !ime.worker.as_ref().is_none_or(|w| w.is_finished()) {
+        thread::sleep(Duration::from_millis(5));
+    }
+    ime.send(Command::List);
+    let engines = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(engines, Event::Engines(vec![]));
+    ime.send(key(0x61, 1));
+    ime.send(Command::Select {
+        index: 0,
+        candidate: "A".into(),
+        serial: 2,
+    });
+    let u = updates(&ime, 2);
+    assert_eq!(
+        (u[0].session, u[0].serial, u[0].unused),
+        (1, Some(1), Some(1))
+    );
+    assert_eq!((u[1].serial, u[1].unused), (Some(2), None));
+    ime.send(Command::End);
+    ime.send(key(0x61, 3));
+    assert!(ime.take_events().is_empty());
+}
+
+/// ドロップは、残っている依頼よりもエンジンの終了を先にする。
+#[test]
+fn dropping_skips_the_queued_requests() {
+    struct Busy(Sender<u32>);
+    impl Backend for Busy {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            Ok(vec![])
+        }
+        fn begin(&mut self, _: &str) -> Result<()> {
+            Ok(())
+        }
+        fn key(&mut self, key: Key) -> Result<Outcome> {
+            thread::sleep(Duration::from_millis(100));
+            let _ = self.0.send(key.keysym);
+            Ok(Outcome::default())
+        }
+        fn select(&mut self, _: usize) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            Ok(Outcome::default())
+        }
+        fn end(&mut self) -> Result<()> {
+            Ok(())
+        }
+    }
+    let (typed, keys) = mpsc::channel();
+    let ime = Ime::spawn(move || Ok(Box::new(Busy(typed.clone()))));
+    ime.send(begin(1));
+    for serial in 0..100 {
+        ime.send(key(0x61, serial));
+    }
+    let started = Instant::now();
+    drop(ime);
+    assert!(started.elapsed() < STOP_TIMEOUT);
+    assert!(keys.try_iter().count() < 100);
+}

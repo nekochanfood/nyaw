@@ -1,0 +1,429 @@
+use super::*;
+
+#[test]
+fn fcitx_languages_become_the_codes_of_the_screens() {
+    for (code, expected) in [
+        ("ja", Some("ja")),
+        ("zh_CN", Some("zh-Hans")),
+        ("zh_HK", Some("zh-Hant")),
+        ("pt_BR", Some("pt")),
+        ("", None),
+        ("*", None),
+    ] {
+        assert_eq!(language(code).as_deref(), expected, "{code}");
+    }
+}
+
+/// テストの間だけ使うフォルダー。fcitx5 より先に宣言する（後にドロップされ、fcitx5 が終了してから消える）。
+struct Dir(std::path::PathBuf);
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+fn start(name: &str) -> (Dir, Fcitx) {
+    start_with(name, Arc::new(AtomicBool::new(false)))
+}
+
+fn start_with(name: &str, stop: Arc<AtomicBool>) -> (Dir, Fcitx) {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("ime-test-{}-{nanos}-{name}", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    // 共有の一時フォルダーに、ほかの利用者が先に置いたもの（リンクなど）を使わないよう、新しく作れたときだけ使う。
+    std::fs::create_dir(&path).unwrap();
+    let dir = Dir(path);
+    let fcitx = Fcitx::start(&dir.0, stop).unwrap();
+    (dir, fcitx)
+}
+
+/// 専用の fcitx5 で `engine` を使う。実際の fcitx5 とエンジンが要るので、ふだんは実行しない。
+fn fcitx(name: &str, engine: &str) -> (Dir, Fcitx) {
+    let (dir, mut fcitx) = start(name);
+    fcitx.begin(engine).unwrap();
+    assert_eq!(fcitx.engine, engine);
+    (dir, fcitx)
+}
+
+fn tap(fcitx: &mut Fcitx, keysym: u32) -> Outcome {
+    let key = Key {
+        keysym,
+        ..Key::default()
+    };
+    fcitx.key(key).unwrap()
+}
+
+fn write(fcitx: &mut Fcitx, text: &str) -> Outcome {
+    let outcomes = text.chars().map(|c| tap(fcitx, keysym::of_char(c)));
+    outcomes.last().unwrap()
+}
+
+/// 入力を始める前に候補を選ばれても止まらず、一覧を何度調べても、受信のキューがあふれて応答が止まることはない。
+#[test]
+#[ignore = "needs fcitx5"]
+fn a_fresh_engine_survives_stale_picks_and_repeated_listing() {
+    let (_dir, mut f) = start("fresh");
+    assert_eq!(f.select(0).unwrap().state, State::default());
+    for _ in 0..1100 {
+        f.engines().unwrap();
+    }
+}
+
+#[test]
+#[ignore = "needs fcitx5 with mozc"]
+fn mozc_converts_and_pages_through_the_candidates() {
+    let (_dir, mut f) = fcitx("mozc", "mozc");
+    assert!(f.engines().unwrap().iter().any(|e| e.language == "ja"));
+    assert_eq!(write(&mut f, "nihongo").state.text(), "にほんご");
+    assert_eq!(tap(&mut f, keysym::SPACE).state.text(), "日本語");
+    let done = tap(&mut f, keysym::RETURN);
+    assert_eq!((done.commit.as_str(), done.used), ("日本語", true));
+    assert_eq!(done.state, State::default());
+    // 変換していないときの Enter は、入力欄が使う。
+    assert!(!tap(&mut f, keysym::RETURN).used);
+
+    // Space で次のページの候補へ進んでも、前のページの候補は一覧に残り、選べる。
+    write(&mut f, "kanji");
+    let first = tap(&mut f, keysym::SPACE);
+    let first = match first.state.candidates.is_empty() {
+        true => tap(&mut f, keysym::SPACE).state,
+        false => first.state,
+    };
+    let page = first.candidates.len();
+    let mut state = first.clone();
+    for _ in 0..page * 2 {
+        let before = state.selected.unwrap();
+        state = tap(&mut f, keysym::SPACE).state;
+        assert_eq!(state.selected, Some(before + 1));
+        assert_eq!(state.candidates[..page], first.candidates);
+    }
+    for _ in 0..page {
+        let before = state.selected.unwrap();
+        state = tap(&mut f, keysym::UP).state;
+        assert_eq!(state.selected, Some(before - 1));
+    }
+    let chosen = f.select(0).unwrap();
+    assert!(first.candidates[0].starts_with(&chosen.commit) && !chosen.commit.is_empty());
+
+    // 候補を最後まで読み足し、初めのページの候補と、後のページの候補を選ぶ。
+    for wanted in [2, 11] {
+        write(&mut f, "kanji");
+        tap(&mut f, keysym::SPACE);
+        let mut state = tap(&mut f, keysym::SPACE).state;
+        assert!(state.more && state.selected.is_some(), "{state:?}");
+        // 読み足しても、選んでいる候補と変換中の文字列は変わらない。
+        let chosen = (state.selected, state.text());
+        while state.more {
+            let before = state.candidates.len();
+            state = f.more().unwrap().state;
+            assert!(state.candidates.len() > before);
+            assert_eq!((state.selected, state.text()), chosen);
+        }
+        assert!(state.candidates.len() > 20, "{state:?}");
+        let word = state.candidates[wanted].clone();
+        let chosen = f.select(wanted).unwrap();
+        // 候補には `[半角]` のような注記が付くことがある。
+        assert!(
+            !chosen.commit.is_empty() && word.starts_with(&chosen.commit),
+            "{word} {chosen:?}"
+        );
+        assert_eq!(chosen.state, State::default());
+    }
+
+    // まだ選んでいない予測の候補も、選ぶと確定する。
+    let typed = write(&mut f, "arigatou").state;
+    assert!(
+        typed.selected.is_none() && !typed.candidates.is_empty(),
+        "{typed:?}"
+    );
+    while f.more {
+        f.more().unwrap();
+        assert_eq!(f.state().text(), "ありがとう");
+    }
+    let chosen = f.select(0).unwrap();
+    assert!(!chosen.commit.is_empty(), "{chosen:?}");
+    assert_eq!(chosen.state, State::default());
+
+    // 入力を終えると、変換中の文字列は残らない。
+    write(&mut f, "ab");
+    f.end().unwrap();
+    assert_eq!(write(&mut f, "ka").state.text(), "か");
+    // Ctrl+Space は fcitx5 の切り替えにならない。
+    tap(&mut f, keysym::ESCAPE);
+    f.key(Key {
+        keysym: keysym::SPACE,
+        control: true,
+        ..Key::default()
+    })
+    .unwrap();
+    assert_eq!(write(&mut f, "ki").state.text(), "き");
+}
+
+#[test]
+#[ignore = "needs fcitx5 with pinyin, chewing, hangul and mozc"]
+fn the_other_engines_convert_and_unknown_ones_pass_the_keys() {
+    let (_dir, mut f) = fcitx("others", "pinyin");
+    let typed = write(&mut f, "nihao").state;
+    assert!(typed.candidates.iter().any(|c| c == "你好"), "{typed:?}");
+    assert_eq!(f.select(0).unwrap().commit, "你好");
+    // 2 番目の候補を選んでから読み足しても、選んでいる候補は変わらない（拼音はページを送ると先頭を選ぶ）。
+    let typed = write(&mut f, "shi").state;
+    assert!(typed.more, "{typed:?}");
+    let chosen = tap(&mut f, keysym::TAB).state;
+    assert_eq!(chosen.selected, Some(1), "{chosen:?}");
+    let more = f.more().unwrap().state;
+    assert!(more.candidates.len() > chosen.candidates.len(), "{more:?}");
+    assert_eq!(more.selected, Some(1), "{more:?}");
+    assert_eq!(f.select(1).unwrap().commit, chosen.candidates[1]);
+
+    f.begin("hangul").unwrap();
+    assert_eq!(write(&mut f, "gks").state.text(), "한");
+    // 確定と、使わなかった打鍵が一緒に届く。
+    let done = tap(&mut f, keysym::RETURN);
+    assert_eq!((done.commit.as_str(), done.used), ("한", false));
+
+    f.begin("chewing").unwrap();
+    assert!(write(&mut f, "su3").state.text().contains('你'));
+
+    f.begin("no-such-engine").unwrap();
+    assert!(!tap(&mut f, keysym::of_char('a')).used);
+    f.begin("mozc").unwrap();
+    assert_eq!(write(&mut f, "a").state.text(), "あ");
+}
+
+/// 打鍵を続けても、候補が前の打鍵のものとずれない。
+#[test]
+#[ignore = "needs fcitx5 with mozc"]
+fn results_belong_to_their_key() {
+    let (_dir, mut f) = fcitx("order", "mozc");
+    let start = Instant::now();
+    for round in 0..40 {
+        for (key, shown) in [('k', "ｋ"), ('a', "か"), ('n', "かｎ"), ('a', "かな")] {
+            let state = tap(&mut f, keysym::of_char(key)).state;
+            assert_eq!(state.text(), shown, "round {round}");
+        }
+        let state = tap(&mut f, keysym::SPACE).state;
+        assert!(state.preedit.iter().any(|s| s.focused), "round {round}");
+        tap(&mut f, keysym::ESCAPE);
+        tap(&mut f, keysym::ESCAPE);
+        let empty = f.end().map(|()| f.state()).unwrap();
+        assert_eq!(empty, State::default());
+    }
+    println!("{:?} per key", start.elapsed() / (40 * 7));
+}
+
+/// fcitx5 が落ちると、呼び出しは `Err` になって戻る。
+#[test]
+#[ignore = "needs fcitx5 with mozc"]
+fn a_dead_fcitx_is_reported() {
+    let (_dir, mut f) = fcitx("dead", "mozc");
+    write(&mut f, "a");
+    let mut child = f._fcitx.child();
+    child.kill().unwrap();
+    child.wait().unwrap();
+    drop(child);
+    let start = Instant::now();
+    assert!(f.key(Key::default()).is_err());
+    assert!(start.elapsed() < CALL_TIMEOUT + Duration::from_secs(1));
+}
+
+/// `Ime` をドロップしたら（`stop` が立ったら）、呼び出しを待っている途中でも fcitx5 は終了し、呼び出しは `Err` で戻る。
+#[test]
+#[ignore = "needs fcitx5"]
+fn a_stop_ends_fcitx_even_while_waiting() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (_dir, mut f) = start_with("stop", stop.clone());
+    stop.store(true, Ordering::Relaxed);
+    let start = Instant::now();
+    while f._fcitx.running() {
+        assert!(start.elapsed() < STOP_TIMEOUT, "fcitx5 is still running");
+        thread::sleep(Duration::from_millis(10));
+    }
+    assert!(f.end().is_err());
+}
+
+fn sleeper() -> Process {
+    Process::spawn(Command::new("sleep").arg("60"), None, STOP_TIMEOUT).unwrap()
+}
+
+/// 止めて、応答しない fcitx5 の代わりにする。止まったプロセスは SIGTERM を処理しない。止まったことを、終了を回収せずに
+/// 確かめてから戻る。
+fn freeze(process: &Process) {
+    let child = process.child();
+    let pid = child.id() as libc::pid_t;
+    // SAFETY: ロックの中で、まだ終了を回収していない自分の子を指すので、PID は再利用されていない。
+    assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
+    // SAFETY: `siginfo_t` は、すべて 0 でも正しい値である。
+    let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
+    // SAFETY: `info` は自分の持つ値で、`waitid` が書き込む。`WNOWAIT` なので、子の状態は回収しない。
+    let waited = unsafe {
+        libc::waitid(
+            libc::P_PID,
+            pid as libc::id_t,
+            &mut info,
+            libc::WSTOPPED | libc::WNOWAIT,
+        )
+    };
+    assert_eq!(waited, 0);
+    assert_eq!(info.si_code, libc::CLD_STOPPED);
+}
+
+/// `deadline` までに終了したか。終了を確かめた時点でも、期限のうちでなければならない。
+fn ends_by(process: &Process, deadline: Instant) -> bool {
+    loop {
+        if !process.running() {
+            return Instant::now() <= deadline;
+        }
+        if Instant::now() > deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+fn killed(process: &Process) -> bool {
+    use std::os::unix::process::ExitStatusExt;
+    let status = process.child().wait().unwrap();
+    status.signal() == Some(libc::SIGKILL)
+}
+
+/// 起動を終えた [`Start`]。
+fn started() -> Arc<Start> {
+    let start = Start::new(Instant::now());
+    assert!(start.finish());
+    start
+}
+
+/// SIGTERM を処理しない fcitx5 も、止めてから STOP_TIMEOUT のうちに強制的に終わらせ、続けて D-Bus も終わらせる。
+#[test]
+fn a_stop_ends_fcitx_that_does_not_answer_in_time() {
+    let (daemon, fcitx) = (sleeper(), sleeper());
+    freeze(&fcitx);
+    let stop = Arc::new(AtomicBool::new(false));
+    let _watching = watch(&daemon, &fcitx, stop.clone(), started()).unwrap();
+    thread::sleep(STOP_POLL * 5);
+    assert!(fcitx.running());
+    stop.store(true, Ordering::Relaxed);
+    let deadline = Instant::now() + STOP_TIMEOUT + STOP_POLL * 5;
+    assert!(ends_by(&fcitx, deadline));
+    assert!(killed(&fcitx));
+    assert!(ends_by(&daemon, deadline + BUS_STOP_TIMEOUT));
+}
+
+/// 認証の途中などで応答しない D-Bus も、止めれば fcitx5 と合わせて `Ime` の待つ 3 秒のうちに終わらせる。
+#[test]
+fn a_stop_ends_a_bus_that_does_not_answer_in_time() {
+    let (daemon, fcitx) = (sleeper(), sleeper());
+    freeze(&fcitx);
+    freeze(&daemon);
+    let stop = Arc::new(AtomicBool::new(false));
+    let start = Start::new(Instant::now() + START_TIMEOUT);
+    let _watching = watch(&daemon, &fcitx, stop.clone(), start).unwrap();
+    stop.store(true, Ordering::Relaxed);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    assert!(ends_by(&fcitx, deadline));
+    assert!(ends_by(&daemon, deadline));
+    assert!(killed(&daemon));
+}
+
+/// 起動の期限を過ぎたら、応答を待っている途中でも、fcitx5 と D-Bus をすぐに終わらせる。
+#[test]
+fn a_late_start_ends_fcitx_and_the_bus_at_the_deadline() {
+    let (daemon, fcitx) = (sleeper(), sleeper());
+    freeze(&fcitx);
+    let start = Start::new(Instant::now() + Duration::from_millis(200));
+    let stop = Arc::new(AtomicBool::new(false));
+    let _watching = watch(&daemon, &fcitx, stop, start.clone()).unwrap();
+    let deadline = start.deadline + Duration::from_millis(500);
+    assert!(ends_by(&fcitx, deadline));
+    assert!(Instant::now() > start.deadline);
+    assert!(ends_by(&daemon, deadline));
+    // 見張りのスレッドが先に期限切れを決めたら、ワーカーは起動を終えたことにできない。
+    assert!(!start.finish());
+}
+
+/// 起動を終えた後は、起動の期限を過ぎても終わらせない。
+#[test]
+fn a_started_fcitx_outlives_the_start_deadline() {
+    let (daemon, fcitx) = (sleeper(), sleeper());
+    let stop = Arc::new(AtomicBool::new(false));
+    let _watching = watch(&daemon, &fcitx, stop, started()).unwrap();
+    thread::sleep(STOP_POLL * 10);
+    assert!(daemon.running() && fcitx.running());
+}
+
+/// 起動の期限で失敗したら、ドロップは辞書を書き出す猶予を待たずに強制的に終了させる。
+#[test]
+fn a_late_start_does_not_wait_for_the_processes() {
+    let start = Start::new(Instant::now());
+    let process = Process::spawn(
+        Command::new("sleep").arg("60"),
+        Some(start.clone()),
+        STOP_TIMEOUT,
+    )
+    .unwrap();
+    freeze(&process);
+    assert!(start.expire());
+    let child = Arc::downgrade(&process.child);
+    let begin = Instant::now();
+    drop(process);
+    assert!(begin.elapsed() < STOP_TIMEOUT / 2);
+    assert!(child.upgrade().is_none());
+}
+
+/// 応答しない fcitx5 を待っている呼び出しも、止めれば STOP_TIMEOUT のうちに戻る。
+#[test]
+#[ignore = "needs fcitx5"]
+fn a_stop_ends_a_call_that_fcitx_does_not_answer() {
+    let stop = Arc::new(AtomicBool::new(false));
+    let (_dir, mut f) = start_with("frozen", stop.clone());
+    freeze(&f._fcitx);
+    let stopped = Arc::new(Mutex::new(None));
+    let set = stopped.clone();
+    let (calling, called) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        // 呼び出しを始めてから止める。止めた fcitx5 は応答しないので、止めたときには呼び出しは応答を待っている。
+        called.recv().unwrap();
+        thread::sleep(Duration::from_millis(200));
+        *set.lock().unwrap() = Some(Instant::now());
+        stop.store(true, Ordering::Relaxed);
+    });
+    calling.send(()).unwrap();
+    assert!(f.engines().is_err());
+    // 止める前には戻らない（止めた fcitx5 は応答しない）。
+    let stopped = stopped.lock().unwrap().expect("returned before the stop");
+    let deadline = stopped + STOP_TIMEOUT + STOP_POLL * 5;
+    assert!(Instant::now() <= deadline);
+    // 呼び出しが戻った後も、同じ期限のうちに fcitx5 が終わる。止めた fcitx5 は SIGTERM を処理しないので、終わらせたのは
+    // 見張りのスレッドの強制終了である。
+    assert!(ends_by(&f._fcitx, deadline));
+    assert!(killed(&f._fcitx));
+}
+
+/// 見張りのスレッドが止める前にワーカーがドロップしても、応答しない D-Bus を BUS_STOP_TIMEOUT のうちに強制的に終わらせる。
+/// fcitx5 の STOP_TIMEOUT と合わせて、`Ime` の待つ 3 秒に収まる。
+#[test]
+fn a_dropped_bus_that_does_not_answer_ends_in_its_own_time() {
+    use std::os::unix::process::ExitStatusExt;
+    let daemon = Process::spawn(
+        Command::new("sleep").arg("60"),
+        Some(started()),
+        BUS_STOP_TIMEOUT,
+    )
+    .unwrap();
+    freeze(&daemon);
+    let child = daemon.child.clone();
+    let begin = Instant::now();
+    drop(daemon);
+    assert!(begin.elapsed() < BUS_STOP_TIMEOUT + STOP_POLL * 5);
+    // 終了を回収してから戻る。SIGTERM を処理しないので、SIGKILL で終わっている。
+    let status = lock(&child).try_wait().unwrap();
+    assert_eq!(
+        status.and_then(|status| status.signal()),
+        Some(libc::SIGKILL)
+    );
+}

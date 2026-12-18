@@ -105,6 +105,7 @@ Kernel::{
 - `Notification { id, action }`: OS 通知の本文またはボタン押下を対象アプリへ伝達する。
 - `SendNotification`: デバッグ用の OS 通知を発行する。
 - `RemoveNotification(id)`: 指定通知を OS 通知センターおよび内部リストから消去する。
+- `Ime(Command)`: 入力欄に打った文字を変換する。結果は `take_ime_events` で受け取る。
 
 ### パネル状態（PanelStatus）
 

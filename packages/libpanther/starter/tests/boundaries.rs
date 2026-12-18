@@ -77,7 +77,7 @@ fn layer(name: &str) -> Option<u8> {
         "animation" | "appinfo" | "logger" | "metrics" | "pixels" => 0,
         "subsystems" | "os" | "vr" | "openxr_scene" | "monado" | "input" | "rendering"
         | "audio" | "keyboard" | "desktop" | "compositor" | "media" | "notifications"
-        | "update" | "diagnostics" | "apps" | "wm" | "net" => 1,
+        | "update" | "diagnostics" | "apps" | "wm" | "net" | "ime" => 1,
         "overlay" => 2,
         "kernel" => 3,
         "panels" | "requests" | "profiler" => 4,
@@ -119,6 +119,7 @@ fn allowed(from: &str, to: &str) -> bool {
                     | "apps"
                     | "wm"
                     | "net"
+                    | "ime"
             ) | ("diagnostics", "os" | "vr" | "input" | "update" | "audio")
                 | ("vr", "os" | "openxr_scene" | "monado")
                 | ("monado", "openxr_scene")
@@ -126,7 +127,10 @@ fn allowed(from: &str, to: &str) -> bool {
                 | ("apps", "os")
                 | ("desktop", "wm")
                 | ("desktop", "os" | "keyboard" | "compositor" | "apps")
-                | ("compositor" | "keyboard" | "update" | "net" | "wm", "os")
+                | (
+                    "compositor" | "keyboard" | "update" | "net" | "wm" | "ime",
+                    "os"
+                )
                 | ("media" | "notifications", "desktop" | "os" | "apps")
         ),
         4 => true,

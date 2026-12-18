@@ -30,6 +30,12 @@ pub trait Shell: 'static {
         false
     }
 
+    /// 文字の変換の結果が届いた（[`kernel::Request::Ime`] への返答）。届いた順に、どのウィンドウも更新していないときに
+    /// 呼ぶ（入力欄のあるウィンドウを更新できる）。
+    fn ime_event(&self, event: kernel::subsystems::ime::Event, cx: &mut App) {
+        let _ = (event, cx);
+    }
+
     /// パネルの動きと寸法。カーネルは、パネルの出入りや移動にこの値を使う。寸法は、アプリが描くパネルに合わせる。
     fn style(&self) -> kernel::overlay::Style {
         kernel::overlay::Style::default()
