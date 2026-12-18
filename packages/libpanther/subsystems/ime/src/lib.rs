@@ -430,12 +430,20 @@ fn lock_file(path: &Path) -> Result<File> {
 /// [`ENGINE_LOCK`] も）、消さずに `Err` を返す。使っている途中で消すと、そのエンジンが終了するときに書き出す内容が残る
 /// ためである。ロックのファイルは残す。
 ///
+/// 保存先そのものがほかの場所へのリンクなら、消さずに `Err` を返す。
+///
 /// `held` は、終了したエンジンが持っていたロック。外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスが
 /// エンジンを使い、消すように頼んだ後に覚えた内容まで消すことがあるためである。
 fn forget(dir: &Path, held: Option<File>) -> Result<()> {
     // 調べられなかった（親を読めないなど）ときは、消せたことにしない。
     if held.is_none() && !dir.try_exists()? {
         return Ok(());
+    }
+    // 保存先そのものがほかの場所へのリンクなら、消さない。リンク先には、学習した内容ではないファイルもあり得るためである。
+    if std::fs::symlink_metadata(dir)?.file_type().is_symlink() {
+        return Err(
+            "the input method folder is a link to another place, so nothing was removed".into(),
+        );
     }
     let _lock = match held {
         Some(lock) => lock,
