@@ -971,7 +971,15 @@ fn settings_reorders_the_keyboards_by_dragging<K: Driver<Settings>>(kit: &mut K)
     kit.drag("keyboard-list-handle-1", "settings-back").settle();
     assert_eq!(list(kit), [de.clone(), jp.clone(), us.clone()]);
     kit.down("keyboard-list-handle-0").step().up().settle();
-    assert_eq!(list(kit), [de, jp, us]);
+    assert_eq!(list(kit), [de.clone(), jp.clone(), us.clone()]);
+    // 掴んでいる間に（描き直す前に）ほかの操作で並びが替わったら、離しても古い位置の行を動かさない。
+    kit.down("keyboard-list-handle-0")
+        .step()
+        .hover("keyboard-add")
+        .step();
+    kit.app(|cx| preferences::edit_keyboards(cx, |k| k.move_to(1, 0)));
+    kit.up().settle();
+    assert_eq!(list(kit), [jp, de, us]);
     // 掴んでも、戻るスワイプにはならない。
     assert_eq!(kit.read(|s| s.pages.len()), 2);
 }

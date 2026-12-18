@@ -72,10 +72,10 @@ pub(crate) fn page(
         this.keyboard_menu = None;
         cx.notify();
     });
-    // 掴んでいる間に、行のメニューなどで並びが替わったら、掴みを取り消す。
-    let order = {
+    // 掴んでいる間に、行のメニューなどで並びが替わったら、掴みを取り消す（離すときにも確かめる）。
+    let order = |cx: &mut gpui::App| {
         use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
-        BuildHasherDefault::<DefaultHasher>::default().hash_one(keyboards.list())
+        BuildHasherDefault::<DefaultHasher>::default().hash_one(ui::keyboard::keyboards(cx).list())
     };
     let rows = components::reorder_list(theme, window, cx, "keyboard-list", rows, order, moved);
     let add = components::list_item(

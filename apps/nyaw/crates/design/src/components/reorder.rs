@@ -3,16 +3,20 @@
 //! その行が浮いて付いてきて、ほかの行が滑って場所を空ける。離した所に落ち着く。
 //!
 //! - つまみは掴むことにしか使わないので、タッチ操作でも長押しを待たずに押す（`press::immediate`）。
-//! - 長押しで掴んだら、離しても行の中のボタンを押したことにせず、戻るスワイプも始めない（[`Claimed`]）。
+//! - 長押しで掴んだら、離しても行の中のボタンを押したことにせず、掴んだ手の押下では戻るスワイプも始めない（[`Claimed`]）。
+//!   ほかの手の戻るスワイプは止めない。掴んだ手を離せば、一覧が描かれなくなっていても（ほかの手でページを移ったなど）解く。
 //! - 掴んだら、ポインタが一覧やパネルの外へ出ても離すまで追従する。VR では掴んだ手の入力だけで追従し、その手がパネルを
 //!   指せなくなったら、動かした所までで離したことにする。
-//! - 並びを変えるのは離したときの 1 回だけ（[`reorder_list`] の `on_move`）。動かしている間は見せるだけにする。
+//! - 並びを変えるのは離したときの 1 回だけ（[`reorder_list`] の `on_move`）。動かしている間は見せるだけにする。離したときに
+//!   並びが掴んだときと違えば（同じ入力のまとまりの中で、ほかの手が並べ替えたなど）、並びを変えない。
+//! - 離したときは、どの行も今見えている位置から新しい場所へ滑らせる（動いている途中の行も跳ばない）。
 //! - 掴んでいる間は、ほかの手の押下では掴み直さない。掴んでいる間に行の並びがほかの操作で替わったら、掴みを取り消す
 //!   （離したときに、古い位置の行を動かさない）。取り消したときも、長押しで止めた戻るスワイプを返す。
 
 use gpui::{
     App, Bounds, DispatchPhase, Div, MouseButton, MouseDownEvent, MouseExitEvent, MouseMoveEvent,
-    MouseUpEvent, Pixels, Point, SharedString, Window, canvas, deferred, div, prelude::*, px, rgba,
+    MouseUpEvent, Pixels, Point, SharedString, Window, WindowId, canvas, deferred, div, prelude::*,
+    px, rgba,
 };
 use requests::InputSource;
 use std::time::{Duration, Instant};
@@ -31,11 +35,35 @@ pub const HOLD: Duration = Duration::from_millis(400);
 /// 長押しで掴んでいる間はこれ以上動いても掴みを続け、これより前に動いたら長押しをやめる（px）。
 const SLOP: f32 = 12.0;
 
-/// 行の中を長押しして掴んでいる（GPUI のグローバル）。押したときに戻るスワイプの候補になっているので、ナビゲーションが
-/// 見て、その押下をスワイプにしない。
-pub(crate) struct Claimed;
+/// 行の中を長押しして掴んでいる手（ウィンドウと、配送中の入力を送った VR の手。ウィンドウの入力は `None`。GPUI の
+/// グローバル）。押したときに戻るスワイプの候補になっているので、ナビゲーションが見て、その手の押下をスワイプにしない。
+#[derive(Default)]
+pub(crate) struct Claimed(Vec<(WindowId, Option<u8>)>);
 
 impl gpui::Global for Claimed {}
+
+impl Claimed {
+    fn claim(window: &Window, hand: Option<u8>, cx: &mut App) {
+        let key = (window.window_handle().window_id(), hand);
+        let claimed = &mut cx.default_global::<Self>().0;
+        if !claimed.contains(&key) {
+            claimed.push(key);
+        }
+    }
+
+    /// `hand` の掴みを解く（掴んでいなければ何もしない）。
+    pub(crate) fn release(window: WindowId, hand: Option<u8>, cx: &mut App) {
+        if cx.has_global::<Self>() {
+            cx.global_mut::<Self>().0.retain(|&c| c != (window, hand));
+        }
+    }
+
+    /// `hand` が `window` で行を掴んでいる。
+    pub(crate) fn holds(window: WindowId, hand: Option<u8>, cx: &App) -> bool {
+        cx.try_global::<Self>()
+            .is_some_and(|c| c.0.contains(&(window, hand)))
+    }
+}
 
 #[derive(Default)]
 struct State {
@@ -68,10 +96,12 @@ struct Grab {
     /// 掴んだ所と、今のポインタの高さ。
     start: f32,
     y: f32,
+    /// 掴んだときの行の並び（[`reorder_list`] の `order`）。
+    order: u64,
 }
 
 /// 配送中の入力を送った VR の手。
-fn source(cx: &App) -> Option<u8> {
+pub(crate) fn source(cx: &App) -> Option<u8> {
     cx.try_global::<InputSource>().and_then(|s| s.0)
 }
 
@@ -87,10 +117,38 @@ impl State {
         let by = (grab.y - grab.start).clamp(-up, down);
         (by, (grab.from as f32 + by / row).round() as usize)
     }
+
+    /// `from` 番目の行を `by` 動かした所で離し、`to` 番目へ移したときの、新しい並びでの行ごとのずれ。どの行も今見えている
+    /// 位置から動き出す（滑っている途中の行も、新しい場所からのずれに直す。滑り終えていれば 0）。
+    fn landing(
+        &self,
+        from: usize,
+        to: usize,
+        by: f32,
+        count: usize,
+        now: Instant,
+    ) -> Vec<Transition> {
+        let row = f32::from(self.bounds.size.height) / count.max(1) as f32;
+        let mut shifts = vec![Transition::rest(0.); count];
+        for (i, shift) in self.shifts.iter().enumerate().take(count) {
+            let (at, place) = if i == from {
+                (by, to)
+            } else if from < i && i <= to {
+                (shift.at(now).0, i - 1)
+            } else if to <= i && i < from {
+                (shift.at(now).0, i + 1)
+            } else {
+                (shift.at(now).0, i)
+            };
+            shifts[place] = Transition::rest(at + (i as f32 - place as f32) * row);
+        }
+        shifts
+    }
 }
 
 /// 行 `rows` を縦に並べ、つまみで並べ替えられるようにする。`on_move(&(from, to))` は、離したときに `from` 番目の行を `to` 番目へ
-/// 移す。`order` は行の並びを表す値（行の中身のハッシュなど）で、変わると掴みを取り消す。行は不透明な背景を持たなくてよい
+/// 移す。`order` は今の行の並びを表す値（行の中身のハッシュなど）を返し、描くときに変わっていれば掴みを取り消し、離すときに
+/// 掴んだときと違えば並びを変えない。行は不透明な背景を持たなくてよい
 /// （掴んだ行は、カード（[`super::card`]）と同じ色で浮かせる）。
 /// 1 行だけなら、つまみを出さず、長押しでも掴まない。
 #[allow(clippy::too_many_arguments)]
@@ -100,27 +158,29 @@ pub fn reorder_list(
     cx: &mut App,
     id: &'static str,
     rows: Vec<Div>,
-    order: u64,
+    order: impl Fn(&mut App) -> u64 + 'static,
     on_move: impl Fn(&(usize, usize), &mut Window, &mut App) + 'static,
 ) -> Div {
     let count = rows.len();
+    let current = order;
+    let order = current(cx);
     let state = window.use_keyed_state(id, cx, |_, _| State::default());
     let (now, animated) = (drive::now(), drive::animated(cx));
     let (held, shifts, wait, claimed, cancelled) = state.update(cx, |s, _| {
         // 掴んでいる間に並びが替わったら掴みを取り消す。離して自分で並べ替えたあとは、`release` が残した着地のずれを
         // 保つ（0 に戻すと、行が離した所から移った先へ跳ぶ）。
-        let mut cancelled = false;
+        let mut cancelled = None;
         if s.shifts.len() != count
             || (s.order != order && (s.grab.is_some() || s.pending.is_some()))
         {
             s.shifts = vec![Transition::rest(0.); count];
-            cancelled = s.grab.take().is_some();
+            cancelled = s.grab.take().map(|grab| grab.hand);
             s.pending = None;
         }
         s.order = order;
         // 長押しの時刻が来たら掴む。まだなら、その時刻に描き直す。
         let mut wait = None;
-        let mut claimed = false;
+        let mut claimed = None;
         if let Some(p) = s.pending {
             if now >= p.due {
                 s.pending = None;
@@ -130,8 +190,9 @@ pub fn reorder_list(
                     hand: p.hand,
                     start: y,
                     y,
+                    order,
                 });
-                claimed = true;
+                claimed = Some(p.hand);
             } else {
                 wait = Some(p.due);
             }
@@ -150,8 +211,8 @@ pub fn reorder_list(
         (held, shifts, wait, claimed, cancelled)
     });
     // 取り消した掴みは離しが届かないので、ここで戻るスワイプを返す。
-    if cancelled && cx.has_global::<Claimed>() {
-        cx.remove_global::<Claimed>();
+    if let Some(hand) = cancelled {
+        Claimed::release(window.window_handle().window_id(), hand, cx);
     }
     if shifts.iter().any(|(_, moving)| *moving) {
         drive::keep_drawing(window, cx);
@@ -159,8 +220,8 @@ pub fn reorder_list(
     if let Some(due) = wait {
         drive::draw_at(due, window, cx);
     }
-    if claimed {
-        cx.set_global(Claimed);
+    if let Some(hand) = claimed {
+        Claimed::claim(window, hand, cx);
         cue::emit(Cue::Grab, window, cx);
         // 掴んだ行を浮かせて描く。
         window.refresh();
@@ -176,18 +237,17 @@ pub fn reorder_list(
                 let release = {
                     let state = state.clone();
                     let on_move = std::rc::Rc::new(on_move);
+                    let current = std::rc::Rc::new(current);
                     move |window: &mut Window, cx: &mut App| {
-                        if cx.has_global::<Claimed>() {
-                            cx.remove_global::<Claimed>();
-                        }
+                        Claimed::release(window.window_handle().window_id(), source(cx), cx);
+                        let order = current(cx);
+                        let now = drive::now();
                         let moved = state.update(cx, |s, _| {
                             let grab = s.grab.take()?;
                             let (by, to) = s.held(grab, count);
-                            // 並びが替わっても見た目が跳ばないように、離した所から本来の位置へ落ち着かせる。
-                            let row = f32::from(s.bounds.size.height) / count as f32;
-                            let left = by - (to as f32 - grab.from as f32) * row;
-                            s.shifts = vec![Transition::rest(0.); count];
-                            s.shifts[to] = Transition::rest(left);
+                            // 掴んだ後に並びが替わっていたら、古い位置の行を動かさない。
+                            let to = if grab.order == order { to } else { grab.from };
+                            s.shifts = s.landing(grab.from, to, by, count, now);
                             (to != grab.from).then_some((grab.from, to))
                         });
                         cue::emit(Cue::Release, window, cx);
@@ -296,6 +356,7 @@ pub fn reorder_list(
                             hand,
                             start: y,
                             y,
+                            order: s.order,
                         });
                         true
                     });
@@ -342,6 +403,7 @@ pub fn reorder_list(
                                 hand,
                                 start: y,
                                 y,
+                                order: s.order,
                             });
                         } else {
                             s.pending = Some(Pending {
@@ -354,7 +416,7 @@ pub fn reorder_list(
                         held
                     });
                     if grabbed {
-                        cx.set_global(Claimed);
+                        Claimed::claim(window, hand, cx);
                         cue::emit(Cue::Grab, window, cx);
                     }
                     window.refresh();
@@ -402,6 +464,7 @@ mod tests {
                 hand,
                 start,
                 y,
+                order: 0,
             };
             state.held(grab, 3)
         };
@@ -410,5 +473,40 @@ mod tests {
         assert_eq!(held(0, 900.), (200., 2));
         assert_eq!(held(2, -60.), (-60., 1));
         assert_eq!(held(1, -900.), (-100., 0));
+    }
+
+    /// 離したときは、どの行も今見えている位置から新しい場所へ滑る。隣へ滑っている途中の行も跳ばない。
+    #[test]
+    fn rows_land_from_where_they_are_seen() {
+        let now = Instant::now();
+        let mut state = State {
+            bounds: Bounds::new(gpui::point(px(0.), px(0.)), gpui::size(px(100.), px(300.))),
+            shifts: vec![Transition::rest(0.); 3],
+            ..State::default()
+        };
+        // 先頭の行を 60 下げ、2 行目が上へ 40 まで滑ったところで離す。
+        state.shifts[1] = Transition::rest(-40.);
+        let at = |shifts: Vec<Transition>| shifts.iter().map(|s| s.at(now).0).collect::<Vec<_>>();
+        // 新しい並びでは、2 行目が先頭（本来の位置から 60 下に見えている）、掴んだ行が 2 番目（40 上に見えている）。
+        assert_eq!(at(state.landing(0, 1, 60., 3, now)), [60., -40., 0.]);
+        // 並びを変えなかったときは、どの行も見えている所から元の場所へ戻る。
+        assert_eq!(at(state.landing(0, 0, 60., 3, now)), [60., -40., 0.]);
+    }
+
+    /// 掴みは手ごとで、ほかの手の押下は止めない。離した手の掴みだけ解く。
+    #[gpui::test]
+    fn claims_belong_to_the_hand_that_grabbed(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        cx.update(|window, cx| {
+            let id = window.window_handle().window_id();
+            Claimed::claim(window, Some(0), cx);
+            assert!(Claimed::holds(id, Some(0), cx));
+            assert!(!Claimed::holds(id, Some(1), cx));
+            assert!(!Claimed::holds(id, None, cx));
+            Claimed::release(id, Some(1), cx);
+            assert!(Claimed::holds(id, Some(0), cx));
+            Claimed::release(id, Some(0), cx);
+            assert!(!Claimed::holds(id, Some(0), cx));
+        });
     }
 }
