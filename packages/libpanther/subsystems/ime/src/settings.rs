@@ -198,7 +198,11 @@ impl Store {
     fn change(dir: &Path, engine: &str, change: impl FnOnce(&mut Saved)) -> Result<()> {
         let mut store = Self::load(dir)?;
         change(store.0.entry(engine.into()).or_default());
-        os::replace_private_file(&dir.join(FILE), serde_json::to_vec_pretty(&store)?)?;
+        store.save(dir)
+    }
+
+    fn save(&self, dir: &Path) -> Result<()> {
+        os::replace_private_file(&dir.join(FILE), serde_json::to_vec_pretty(self)?)?;
         Ok(())
     }
 
@@ -207,6 +211,32 @@ impl Store {
         Self::change(dir, engine, |saved| {
             saved.options.insert(id.into(), value.into());
         })
+    }
+
+    /// [`Self::set`] と同じだが、同じ設定を共有するほかのエンジン（`together`）にも同じ項目を保存してあれば、それも同じ
+    /// 値にする（起動したときに、別のエンジンの ID で保存した古い値で上書きしない）。共有しない項目は、ほかのエンジンに
+    /// 保存していないので変わらない。
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn set_together(
+        dir: &Path,
+        engine: &str,
+        together: &[&str],
+        id: &str,
+        value: &str,
+    ) -> Result<()> {
+        let mut store = Self::load(dir)?;
+        let saved = store.0.entry(engine.into()).or_default();
+        saved.options.insert(id.into(), value.into());
+        for other in together.iter().filter(|&&other| other != engine) {
+            if let Some(old) = store
+                .0
+                .get_mut(*other)
+                .and_then(|saved| saved.options.get_mut(id))
+            {
+                *old = value.into();
+            }
+        }
+        store.save(dir)
     }
 
     pub(crate) fn add(dir: &Path, engine: &str, word: Word) -> Result<()> {
@@ -271,6 +301,31 @@ mod tests {
         assert_eq!(zhuyin("ㄋㄧˇ ㄏㄠˇ").as_deref(), Some("ㄋㄧˇㄏㄠˇ"));
         assert_eq!(zhuyin_keys("ㄋㄧˇㄏㄠˇ"), "su3cl3");
         assert_eq!(ZHUYIN.0.chars().count(), ZHUYIN.1.chars().count());
+    }
+
+    /// 同じ設定を共有するエンジンに別々に保存した同じ項目は、後から変えた値にそろう（起動したときに古い値へ戻らない）。
+    /// 共有するエンジンに保存していない項目は増やさない。
+    #[test]
+    fn a_shared_preference_keeps_the_latest_value_under_every_engine() {
+        let dir = std::env::temp_dir().join(format!("ime-together-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let together = ["pinyin", "shuangpin"];
+        Store::set_together(&dir, "shuangpin", &together, "Prediction", OFF).unwrap();
+        Store::set_together(&dir, "shuangpin", &together, "ShuangpinProfile", "Ziranma").unwrap();
+        Store::set_together(&dir, "pinyin", &together, "Prediction", ON).unwrap();
+        Store::set_together(&dir, "x", &[], "Prediction", OFF).unwrap();
+        let store = Store::load(&dir).unwrap();
+        assert_eq!(
+            store.options().collect::<Vec<_>>(),
+            [
+                ("pinyin", "Prediction", ON),
+                ("shuangpin", "Prediction", ON),
+                ("shuangpin", "ShuangpinProfile", "Ziranma"),
+                ("x", "Prediction", OFF),
+            ]
+        );
+        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
