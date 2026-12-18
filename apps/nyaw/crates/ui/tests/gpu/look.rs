@@ -128,7 +128,7 @@ pub fn main() {
             screen(Category::Appearance, None, cx),
             screen(Category::Appearance, Some(Page::Watch), cx),
             screen(Category::Input, Some(Page::Pointer), cx),
-            screen(Category::Input, Some(Page::Keyboard), cx),
+            screen(Category::Input, Some(Page::KeyboardLooks), cx),
         );
         // 色作成ダイアログ（編集中の色は、現在のパーソナルカラーと異なる緑）。
         let dialog = open_panel_window(cx, ui::prefs::COLOR_DIALOG_PX, |_, cx| {

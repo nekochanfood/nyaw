@@ -86,6 +86,21 @@ fn main() {
             (name, version, s("license"), url)
         })
         .collect();
+    // 依存のクレートではないが、アプリに含めるデータ（言語の名前とキーボードの配列の名前の訳。`locales/` の
+    // language-names.mjs と keyboard-names.mjs が作る）。
+    let mut rows = rows;
+    rows.insert((
+        "Unicode CLDR".into(),
+        "49.0.0".into(),
+        "Unicode-3.0".into(),
+        "https://cldr.unicode.org/".into(),
+    ));
+    rows.insert((
+        "xkeyboard-config".into(),
+        "2.48".into(),
+        "MIT".into(),
+        "https://gitlab.freedesktop.org/xkeyboard-config/xkeyboard-config".into(),
+    ));
 
     let mut code = String::from("pub const LICENSES: &[(&str, &str, &str, &str)] = &[\n");
     for row in rows {

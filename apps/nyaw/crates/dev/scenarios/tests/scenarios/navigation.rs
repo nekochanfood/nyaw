@@ -174,6 +174,7 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
     }
     kit.click("settings-input")
         .click("settings-keyboard")
+        .click("settings-keyboard-looks")
         .click("setting-keyboard")
         .click("setting-keyboard-compact");
     assert_eq!(

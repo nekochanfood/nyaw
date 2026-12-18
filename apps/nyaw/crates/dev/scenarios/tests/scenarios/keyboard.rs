@@ -465,6 +465,7 @@ fn settings_adds_moves_and_removes_keyboards(cx: &mut gpui::TestAppContext) {
         kit.app(|cx| preferences::keyboards(cx).list().to_vec())
     };
     kit.click("settings-input")
+        .click("settings-keyboard")
         .click("settings-keyboards")
         .settle();
     // 最後の 1 つには、操作のメニューが無い。
@@ -472,18 +473,24 @@ fn settings_adds_moves_and_removes_keyboards(cx: &mut gpui::TestAppContext) {
     assert!(kit.try_bounds("keyboard-menu-0").is_none());
 
     kit.click("keyboard-add").settle();
+    // 表示言語を勧める。検索している間は出さない。
+    assert!(kit.try_bounds("recommended-en").is_some());
     kit.click("keyboard-search").step().step();
     for key in ["key-AC07", "key-AC01", "key-AD10", "key-AC01", "key-AB06"] {
         kit.panel(1).step().click(key);
     }
     kit.panel(0).settle();
+    assert!(kit.try_bounds("recommended-en").is_none());
     kit.click("language-ja").settle();
     let forms = kit.app(|cx| ui::keyboard::language_keyboards("ja", cx));
     let mut forms = forms.iter();
     let i = forms.position(|k| *k == xkb("ja", "jp", "")).unwrap();
     kit.click(format!("keyboard-form-{i}").leak()).settle();
     assert_eq!(list(&mut kit), [xkb("en", "us", ""), xkb("ja", "jp", "")]);
-    assert_eq!(kit.read(|s| s.pages.clone()), [settings::Page::Keyboards]);
+    assert_eq!(
+        kit.read(|s| s.pages.clone()),
+        [settings::Page::Keyboard, settings::Page::Keyboards]
+    );
 
     kit.click("keyboard-menu-1").settle();
     kit.click("keyboard-up-1").settle();
@@ -502,6 +509,7 @@ fn settings_clears_the_learned_words_after_a_confirmation(cx: &mut gpui::TestApp
     let (ime, commands, events) = Ime::fixed();
     kit.kernel.set_ime(ime);
     kit.click("settings-input")
+        .click("settings-keyboard")
         .click("settings-keyboards")
         .settle();
     assert!(kit.try_bounds("keyboard-forget").is_none());
@@ -555,6 +563,7 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
         });
     });
     kit.click("settings-input")
+        .click("settings-keyboard")
         .click("settings-keyboards")
         .settle();
     assert!(kit.try_bounds("keyboard-engine-0").is_none());
@@ -639,7 +648,12 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
 
     // 単語と読みを打ち、種類を選んで登録する。揃うまでは登録できない。
     kit.click("engine-words").settle();
-    let pages = [Page::Keyboards, Page::Engine, Page::EngineWords];
+    let pages = [
+        Page::Keyboard,
+        Page::Keyboards,
+        Page::Engine,
+        Page::EngineWords,
+    ];
     assert_eq!(kit.read(|s| s.pages.clone()), pages);
     kit.click("engine-word-add");
     assert_eq!(edited(&mut *kit), []);
