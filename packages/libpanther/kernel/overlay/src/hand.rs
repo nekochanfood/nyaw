@@ -159,21 +159,25 @@ impl Overlay {
                             * Vec3::Y
                             * (p.size.y / 2.0 - face_margin(p) - bottom);
                         p.pose.position += lift;
-                        offset += aim.orientation.inverse() * lift;
+                        offset.position += aim.orientation.inverse() * lift;
                     }
                 }
                 let new_len = new_len.clamp(GRAB_MIN, GRAB_MAX);
-                let offset = offset + Vec3::NEG_Z * (new_len - len);
+                offset.position += Vec3::NEG_Z * (new_len - len);
                 st.dragging = Some((id, offset, new_len, pivot, resize));
-                // 手に付いて動き、頭の方を向く。頭を傾けてもパネルは傾けない（水平にスナップ）が、
-                // 寝転がっている間は首の傾きに付いてくる（`Pose::panel_up`）。目標へはなめらかに追いつく。
-                let at = aim.transform_point(offset);
-                let reference = p.pose * pivot.inverse();
-                let target = Pose::new(
-                    at,
-                    facing(at, frame.hmd.position, frame.hmd.panel_up())
-                        .unwrap_or(reference.orientation),
-                ) * pivot;
+                // `grab_face_hmd` が有効なら手に付いて動き頭の方を向く（頭を傾けてもパネルは水平にスナップし、
+                // 寝転がっている間は首の傾きに付いてくる）。無効なら HMD を考慮せず掴んでいるコントローラの位置と回転にだけ従う。
+                let at = aim.transform_point(offset.position);
+                let target = if p.grab_face_hmd {
+                    let reference = p.pose * pivot.inverse();
+                    Pose::new(
+                        at,
+                        facing(at, frame.hmd.position, frame.hmd.panel_up())
+                            .unwrap_or(reference.orientation),
+                    ) * pivot
+                } else {
+                    (aim * offset) * pivot
+                };
                 let animated = !self.reduced_motion;
                 // 親の面に吸い付く子は、面の近くでは面に沿って動かす。大きさを変えている間は変えない。
                 let parent = self.panels[id].parent.filter(|q| q.surface && !resizing);
@@ -196,7 +200,7 @@ impl Overlay {
                     // 吸い付いた時点で、掴んでいる点を面の上に合わせ直す（手前へ引いた量をここから測る）。
                     if st.surface.is_none() {
                         let len = aim.position.distance(want.position);
-                        let offset = aim.inverse().transform_point(want.position);
+                        let offset = aim.inverse() * want;
                         let depth = self.panels[parent.map_or(id, |q| q.panel)]
                             .pose
                             .inverse()
@@ -232,8 +236,8 @@ impl Overlay {
                     None => approach(p.pose, target, self.dt),
                 };
                 if steer.is_some_and(|s| s.regrip) {
-                    let held = (p.pose * pivot.inverse()).position;
-                    let offset = aim.inverse().transform_point(held);
+                    let held = p.pose * pivot.inverse();
+                    let offset = aim.inverse() * held;
                     st.dragging = Some((id, offset, new_len, pivot, resize));
                 }
                 // 取り付け先から届く範囲の外へは出さない。
@@ -431,7 +435,7 @@ impl Overlay {
             // 大きさを変えるのは、掴んだものそのものを動かすときだけ（ダッシュボードのバーを掴んで上の画面を変えない）。
             let resize = id == grabbed && self.panels[id].resizable;
             let reference = self.panels[id].pose * pivot.inverse();
-            let offset = aim.inverse().transform_point(reference.position);
+            let offset = aim.inverse() * reference;
             st.dragging = Some((id, offset, t, pivot, resize));
             st.surface = None;
             st.before = (self.panels[id].size, self.panels[id].grab_anchor);
@@ -576,8 +580,12 @@ pub(crate) fn grab_target(
     if let Some(anchor) = p.grab_anchor {
         return (root, anchor.inverse());
     }
-    let lean = facing(p.pose.position, frame.hmd.position, frame.hmd.panel_up())
-        .map_or(Quat::IDENTITY, |q| q.inverse() * p.pose.orientation);
+    let lean = if p.grab_face_hmd {
+        facing(p.pose.position, frame.hmd.position, frame.hmd.panel_up())
+            .map_or(Quat::IDENTITY, |q| q.inverse() * p.pose.orientation)
+    } else {
+        Quat::IDENTITY
+    };
     (root, Pose::new(Vec3::ZERO, lean))
 }
 
