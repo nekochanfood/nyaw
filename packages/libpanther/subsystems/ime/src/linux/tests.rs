@@ -538,3 +538,38 @@ fn listed_files_are_closed_except_the_lock() {
         }
     }
 }
+
+/// 一覧も読めないときに番号の順に閉じても、開ける数の上限（ソフトもハードも）より大きい番号のファイルを閉じる。
+#[test]
+fn numbered_files_above_the_limit_are_closed_except_the_lock() {
+    // SAFETY: 子は非同期シグナル安全な関数だけを呼び、`_exit` で終わる。
+    unsafe {
+        match libc::fork() {
+            -1 => panic!("{}", std::io::Error::last_os_error()),
+            0 => {
+                let keep = libc::dup2(1, 100);
+                let high = libc::dup2(1, 300);
+                let limit = libc::rlimit {
+                    rlim_cur: 128,
+                    rlim_max: 128,
+                };
+                let ok = keep == 100
+                    && high == 300
+                    && libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0
+                    && {
+                        close_numbered(keep);
+                        true
+                    }
+                    && libc::fcntl(keep, libc::F_GETFD) >= 0
+                    && libc::fcntl(high, libc::F_GETFD) < 0
+                    && libc::fcntl(0, libc::F_GETFD) < 0;
+                libc::_exit(if ok { 0 } else { 1 });
+            }
+            child => {
+                let mut status = 0;
+                assert_eq!(libc::waitpid(child, &mut status, 0), child);
+                assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0);
+            }
+        }
+    }
+}
