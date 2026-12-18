@@ -2,10 +2,11 @@
 
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, SyncSender, TryRecvError, TrySendError, sync_channel};
 use std::time::{Duration, Instant};
 
+use tungstenite::handshake::HandshakeError;
 use tungstenite::protocol::WebSocketConfig;
 use tungstenite::stream::MaybeTlsStream;
 use tungstenite::{Message, WebSocket as Socket};
@@ -21,11 +22,6 @@ const POLL: Duration = Duration::from_millis(50);
 /// 渡し先が取りに来るまで、つないだ先からの読み取りを止める。
 const RECEIVED: usize = 8;
 const SENDING: usize = 16;
-
-/// ハンドシェイクの状態（見張りと分け合う）: 途中、終わった、打ち切った。
-const SHAKING: u8 = 0;
-const SHAKEN: u8 = 1;
-const CUT: u8 = 2;
 
 /// 同時に行う名前の解決の数（プロセス全体）。解決は止められないので、待つのをやめた後も終わるまで数え、これを
 /// 超えたら新しくつながない。
@@ -276,32 +272,10 @@ fn open(url: &str, stop: Arc<AtomicBool>) -> Result<Socket<MaybeTlsStream<TcpStr
         }
     }
     let stream = stream.ok_or(last)?;
-    stream
-        .set_read_timeout(Some(left()?))
-        .map_err(|e| e.to_string())?;
-    stream
-        .set_write_timeout(Some(left()?))
-        .map_err(|e| e.to_string())?;
-    // ハンドシェイクは読み取りを何度も待つので、読み取りごとの時間の上限では全体を抑えられない。見張りのスレッドが、
-    // 期限を過ぎるか止められたら、つないだ TCP を閉じてハンドシェイクを終わらせる。
-    // ハンドシェイクの終わりと打ち切りは、共有の状態を 1 回だけ書き換えて決める（先に決めた側だけが効く。終わった後に
-    // 見張りが閉じることはない）。
-    let state = Arc::new(AtomicU8::new(SHAKING));
-    let watch = stream.try_clone().map_err(|e| e.to_string())?;
-    let (shared, stopped) = (state.clone(), stop.clone());
-    std::thread::spawn(move || {
-        while shared.load(Ordering::Acquire) == SHAKING {
-            if Instant::now() >= deadline || stopped.load(Ordering::Relaxed) {
-                let cut =
-                    shared.compare_exchange(SHAKING, CUT, Ordering::AcqRel, Ordering::Acquire);
-                if cut.is_ok() {
-                    let _ = watch.shutdown(std::net::Shutdown::Both);
-                }
-                return;
-            }
-            std::thread::sleep(Duration::from_millis(20));
-        }
-    });
+    // ハンドシェイクは読み取りを何度も待つので、読み取りごとの時間の上限では全体を抑えられない（相手が少しずつ
+    // 送り続けると終わらない）。読み書きを待たない形でハンドシェイクを進め、待つたびに期限と止める印を見る。
+    // 別のスレッドから TCP を閉じて打ち切る形は、Windows で閉じるのが失敗する（WSAENOTCONN）ことがあり、使えない。
+    stream.set_nonblocking(true).map_err(|e| e.to_string())?;
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_BODY))
         .max_frame_size(Some(MAX_BODY));
@@ -310,33 +284,27 @@ fn open(url: &str, stop: Arc<AtomicBool>) -> Result<Socket<MaybeTlsStream<TcpStr
         "{scheme}{}",
         &url[url.find("://").ok_or("not a websocket url")?..]
     );
-    let shaken = tungstenite::client_tls_with_config(normalized, stream, Some(config), None);
-    let finished = state.compare_exchange(SHAKING, SHAKEN, Ordering::AcqRel, Ordering::Acquire);
-    // 見張りが先に打ち切っていたら、ハンドシェイクが終わっていても使わない（閉じられている）。
-    let shaken = match finished {
-        Ok(_) => shaken,
-        Err(_) => {
-            return Err(if stop.load(Ordering::Relaxed) {
-                "stopped".into()
-            } else {
-                "timed out while connecting".into()
-            });
+    let mut shaking = tungstenite::client_tls_with_config(normalized, stream, Some(config), None);
+    let (socket, _) = loop {
+        match shaking {
+            Err(HandshakeError::Interrupted(mid)) => {
+                if stop.load(Ordering::Relaxed) {
+                    return Err("stopped".into());
+                }
+                left()?;
+                std::thread::sleep(Duration::from_millis(10));
+                shaking = mid.handshake();
+            }
+            Err(HandshakeError::Failure(e)) => return Err(e.to_string()),
+            Ok(shaken) => break shaken,
         }
     };
-    let (socket, _) = shaken.map_err(|e| {
-        if stop.load(Ordering::Relaxed) {
-            "stopped".to_string()
-        } else if Instant::now() >= deadline {
-            "timed out while connecting".to_string()
-        } else {
-            e.to_string()
-        }
-    })?;
     let tcp = match socket.get_ref() {
         MaybeTlsStream::Plain(s) => s,
         MaybeTlsStream::Rustls(s) => s.get_ref(),
         _ => return Err("unsupported stream".into()),
     };
+    tcp.set_nonblocking(false).map_err(|e| e.to_string())?;
     tcp.set_read_timeout(Some(POLL))
         .map_err(|e| e.to_string())?;
     tcp.set_write_timeout(Some(CONNECT_TIMEOUT))

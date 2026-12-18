@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { gotoStill, watchErrors } from "./helpers";
+import { gotoStill, waitForFonts, watchErrors } from "./helpers";
 
 const article = (page: Page) => page.locator("#nd-page");
 const title = (page: Page) => article(page).getByRole("heading", { level: 1 });
@@ -13,6 +13,7 @@ async function gotoMoving(page: Page, path: string) {
   await page.goto(path);
   await expect(page.locator("#loading-screen")).toBeHidden();
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  await waitForFonts(page);
 }
 
 /** ページの一覧。広い画面は左の目次、狭い画面は帯のボタンで開くページ一覧 */

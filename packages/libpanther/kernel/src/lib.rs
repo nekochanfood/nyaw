@@ -76,6 +76,10 @@ pub enum PanelCommand {
     MouseButtons,
     /// 掴んだとき、手で動かして頭へ向ける基準（このパネルから見た姿勢。`Overlay::set_grab_anchor`）。
     GrabAnchor(Option<Pose>),
+    /// 掴んで動かすときに表面を HMD（頭）方向へ向けるか（`Overlay::set_grab_face_hmd`。既定は `true`）。
+    /// `false` のときは HMD の方向を考慮せず、掴んでいるコントローラの位置と回転にだけ従う。左右の手に取り付けている間は、
+    /// この指定によらず考慮しない。
+    GrabFaceHmd(bool),
     /// 掴む基準を、パネルの今の大きさに対する位置（中心から右・上へ、幅と高さに対する割合）へ付け替え、今の基準（無ければ
     /// 中心）のあった所に新しい基準が来るようにパネルを動かす（`Overlay::move_grab_anchor_across`）。中身を組み直して基準の点
     /// （キーボードのホームポジション）が動いたときに使う。手で大きさを変えた後でも、中身の同じ点を指す。
@@ -1211,6 +1215,7 @@ impl<B: VrBackend> Kernel<B> {
                 self.mouse_buttons.insert(panel);
             }
             PanelCommand::GrabAnchor(anchor) => self.overlay.set_grab_anchor(panel, anchor),
+            PanelCommand::GrabFaceHmd(face_hmd) => self.overlay.set_grab_face_hmd(panel, face_hmd),
             PanelCommand::MoveGrabAnchorAcross(across) => {
                 self.overlay.move_grab_anchor_across(panel, across)
             }
