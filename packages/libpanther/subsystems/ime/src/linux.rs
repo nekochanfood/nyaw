@@ -1303,7 +1303,13 @@ impl Backend for Fcitx {
             return Err(format!("{engine} cannot set {id} to {value}").into());
         }
         self.configure(engine, id, value)?;
-        Store::set(&self.dir, engine, id, value)
+        // 拼音と双拼は、fcitx5 の中で同じ設定（`pinyin.conf`）を変える。双拼だけの項目は拼音の側に保存していない。
+        let together: &[&str] = if PINYIN.contains(&engine) {
+            &PINYIN
+        } else {
+            &[]
+        };
+        Store::set_together(&self.dir, engine, together, id, value)
     }
 }
 
