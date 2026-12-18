@@ -887,8 +887,9 @@ impl RenderOnce for FieldText {
                 }
             })
             .flatten();
-        // 離れた欄の点滅の起点は捨て、戻ったときに頭から点滅させる（離れた欄が描き直されないときは `seen` で見分ける）。
-        if !active
+        // 離れた欄と、カーソルを描かない間（文節の変換中に末尾へ移ったとき）の点滅の起点は捨て、再び描くときに頭から
+        // 点滅させる（離れた欄が描き直されないときは `seen` で見分ける）。
+        if (!active || caret.is_none())
             && let Some(focus) = self.focus.as_ref()
             && cx.has_global::<Composer>()
         {
@@ -956,14 +957,17 @@ impl RenderOnce for FieldText {
             .children(caret.filter(|_| alpha > 0.0).map(|at| {
                 gpui::canvas(
                     |_, _, _| {},
-                    move |_, _, window, _| {
+                    move |bounds, _, window, _| {
                         let at = if empty {
                             at
                         } else {
                             shown_caret(&original, at, &layout.text())
                         };
-                        if let Some(origin) = layout.position_for_index(at) {
-                            let size = gpui::size(px(2.), layout.line_height());
+                        if let Some(mut origin) = layout.position_for_index(at) {
+                            // 字が欄の幅いっぱいでも、末尾のカーソルが切り取られないよう欄の内側に収める。
+                            let width = px(2.);
+                            origin.x = origin.x.min(bounds.right() - width).max(bounds.left());
+                            let size = gpui::size(width, layout.line_height());
                             window.paint_quad(gpui::fill(gpui::Bounds::new(origin, size), color));
                         }
                     },
