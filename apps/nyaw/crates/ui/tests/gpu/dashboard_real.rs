@@ -280,11 +280,13 @@ fn analyze(frames: &[ui::Frame], fade_frames: &[ui::Frame], colors: (u32, u32, u
             "dashboard_real: frame {i:02} {}x{} ground={n_ground} group={n_group} through_only={n_through_only}",
             f.width, f.height
         );
-        if n_ground < 800 {
+        // 滑り込みの始めは、ボタンの上の端（地だけ）が見えて文字はまだ枠の下にある。
+        // 前景が見えないフレームは、透けているかを判断できないので数えない。
+        if n_ground < 800 || n_group + n_through_only < 10 {
             continue;
         }
         checked += 1;
-        if n_group < 10 || n_through_only > n_group {
+        if n_through_only > n_group {
             failures.push(format!(
                 "frame {i:02}: group={n_group} through_only={n_through_only}"
             ));
