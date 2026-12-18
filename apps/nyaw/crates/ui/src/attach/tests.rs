@@ -29,10 +29,8 @@ fn a_panel_in_hand_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppC
         // HMD に装着されたものは手として扱わない。
         assert_eq!(step(cx, &attach(Some(Device::Hmd))), []);
         let left = Some(Device::Controller(Hand::Left));
-        assert_eq!(
-            step(cx, &attach(left.clone())),
-            [PanelCommand::Lock(true), PanelCommand::GrabFaceHmd(false)]
-        );
+        // 掴み方（HMD 方向を考慮するか）はオーバーレイ層が取り付けから決めるので、ここでは送らない。
+        assert_eq!(step(cx, &attach(left.clone())), [PanelCommand::Lock(true)]);
         assert_eq!(step(cx, &|_| {}), []);
         // ダッシュボード（ドック持ち主 5）が表示されるとグラブ可能になり、非表示で再ロックする。
         assert_eq!(
@@ -40,11 +38,8 @@ fn a_panel_in_hand_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppC
             [PanelCommand::Lock(false)]
         );
         assert_eq!(step(cx, &hidden(true)), [PanelCommand::Lock(true)]);
-        // 手から外れるとロックと HMD 考慮無効化を解除する。
-        assert_eq!(
-            step(cx, &attach(None)),
-            [PanelCommand::Lock(false), PanelCommand::GrabFaceHmd(true)]
-        );
+        // 手から外れるとロックを解除する。
+        assert_eq!(step(cx, &attach(None)), [PanelCommand::Lock(false)]);
         assert_eq!(step(cx, &hidden(false)), []);
     });
 }
@@ -71,13 +66,13 @@ fn a_pinned_panel_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppCo
         assert_eq!(
             step(cx, &|c| c.panels.entry(1).or_default().status.attached =
                 left.clone()),
-            [PanelCommand::GrabFaceHmd(false)]
+            []
         );
         assert_eq!(step(cx, &pin(false)), [], "in hand");
         assert_eq!(
             step(cx, &|c| c.panels.entry(1).or_default().status.attached =
                 None),
-            [lock(false), PanelCommand::GrabFaceHmd(true)]
+            [lock(false)]
         );
     });
 }

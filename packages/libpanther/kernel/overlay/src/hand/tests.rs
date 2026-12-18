@@ -1367,3 +1367,132 @@ fn a_surface_child_with_an_offset_anchor_stays_put_after_sticking() {
     let later = ov.panel(child).pose.position;
     assert!(later.abs_diff_eq(first, 1e-4), "{first} -> {later}");
 }
+
+/// 左右の手（コントローラ）に取り付けている間は、`grab_face_hmd` の指定によらず頭へ向けない。外すとパネルの指定に戻り、
+/// 取り付け中に指定を書き換えることもない（`false` にしたパネルは外しても `false` のまま）。
+#[test]
+fn a_panel_in_a_hand_does_not_face_the_hmd_and_keeps_its_own_setting() {
+    let (mut vr, mut ov) = setup();
+    let offset = Pose::new(Vec3::new(0.0, 0.0, -0.3), Quat::IDENTITY);
+    assert!(ov.panel(0).grab_faces_hmd());
+    ov.attach(&mut vr.backend, 0, Device::Hmd, offset);
+    assert!(
+        ov.panel(0).grab_faces_hmd(),
+        "手以外への取り付けでは変えない"
+    );
+    ov.attach(&mut vr.backend, 0, Device::Controller(Hand::Left), offset);
+    assert!(!ov.panel(0).grab_faces_hmd());
+    assert!(ov.panel(0).grab_face_hmd, "指定は書き換えない");
+    ov.detach(&mut vr.backend, 0);
+    assert!(ov.panel(0).grab_faces_hmd());
+
+    ov.set_grab_face_hmd(0, false);
+    ov.attach(&mut vr.backend, 0, Device::Controller(Hand::Right), offset);
+    assert!(!ov.panel(0).grab_faces_hmd());
+    ov.detach(&mut vr.backend, 0);
+    assert!(!ov.panel(0).grab_faces_hmd(), "外してもパネルの指定のまま");
+}
+
+/// 左右のコントローラを置く（右手の入力だけ `inputs`）。
+fn both_hands(vr: &mut Subsystems<MockBackend>, left: Pose, right: Pose, inputs: &[(&str, f32)]) {
+    vr.backend.frame.controllers = [(Hand::Left, left, &[][..]), (Hand::Right, right, inputs)]
+        .into_iter()
+        .map(|(hand, aim, inputs)| RawController {
+            hand,
+            profile: "valve/index_controller".into(),
+            model: String::new(),
+            aim,
+            inputs: inputs.iter().map(|(n, v)| (n.to_string(), *v)).collect(),
+        })
+        .collect();
+}
+
+/// 手に取り付けたパネルは、取り付けた直後の掴みからコントローラの位置と回転にだけ従う（指定を送り直さなくてよい）。
+#[test]
+fn a_panel_attached_to_a_hand_follows_the_controller_from_the_first_grab() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    let left = Pose::new(Vec3::new(-0.3, 0.0, -0.5), Quat::IDENTITY);
+    let start = Pose::IDENTITY;
+    both_hands(&mut vr, left, start, &[]);
+    ov.tick(&mut vr);
+    ov.attach(
+        &mut vr.backend,
+        0,
+        Device::Controller(Hand::Left),
+        left.inverse() * ov.panel(0).pose,
+    );
+    let initial = ov.panel(0).pose;
+    both_hands(&mut vr, left, start, &[("squeeze/value", 1.0)]);
+    ov.tick(&mut vr);
+
+    vr.backend.frame.hmd = Pose::new(Vec3::new(0.8, 0.5, 0.4), Quat::from_rotation_z(0.6));
+    let moved = Pose::new(
+        Vec3::new(0.1, 0.05, 0.0),
+        Quat::from_rotation_z(0.8) * Quat::from_rotation_x(0.4),
+    );
+    both_hands(&mut vr, left, moved, &[("squeeze/value", 1.0)]);
+    settle(&mut vr, &mut ov);
+
+    let expected = moved * (start.inverse() * initial);
+    let actual = ov.panel(0).pose;
+    assert!(
+        actual.position.abs_diff_eq(expected.position, 1e-4),
+        "{actual:?} {expected:?}"
+    );
+    assert!(
+        actual.orientation.angle_between(expected.orientation) < 1e-3,
+        "{actual:?} {expected:?}"
+    );
+}
+
+/// 頭へ向けて掴んでいる途中で手に取り付けると、掴み始めの相対回転へ跳ねず、今の姿勢のまま持ち直す。そのまま離すと、
+/// 今の姿勢が取り付けオフセットになる。
+#[test]
+fn attaching_mid_grab_keeps_the_panel_where_it_is() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    let left = Pose::new(Vec3::new(-0.3, 0.0, -0.5), Quat::IDENTITY);
+    let start = Pose::IDENTITY;
+    both_hands(&mut vr, left, start, &[("squeeze/value", 1.0)]);
+    ov.tick(&mut vr);
+    // 手をロールさせても、頭へ向けて水平を保つ。
+    let rolled = Pose::new(Vec3::ZERO, Quat::from_rotation_z(0.8));
+    both_hands(&mut vr, left, rolled, &[("squeeze/value", 1.0)]);
+    settle(&mut vr, &mut ov);
+    let level = ov.panel(0).pose;
+    assert!(
+        level.orientation.angle_between(Quat::IDENTITY) < 1e-3,
+        "{level:?}"
+    );
+
+    ov.attach(
+        &mut vr.backend,
+        0,
+        Device::Controller(Hand::Left),
+        Pose::IDENTITY,
+    );
+    settle(&mut vr, &mut ov);
+    let held = ov.panel(0).pose;
+    assert!(
+        held.position.abs_diff_eq(level.position, 1e-4),
+        "{held:?} {level:?}"
+    );
+    assert!(
+        held.orientation.angle_between(level.orientation) < 1e-3,
+        "{held:?} {level:?}"
+    );
+
+    both_hands(&mut vr, left, rolled, &[]);
+    ov.tick(&mut vr);
+    let (_, saved) = ov.panel(0).attached.clone().unwrap();
+    let expected = left.inverse() * level;
+    assert!(
+        saved.position.abs_diff_eq(expected.position, 1e-4),
+        "{saved:?} {expected:?}"
+    );
+    assert!(
+        saved.orientation.angle_between(expected.orientation) < 1e-3,
+        "{saved:?} {expected:?}"
+    );
+}
