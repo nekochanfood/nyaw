@@ -4,9 +4,10 @@
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use design::Mode;
-use gpui::{AppContext, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput};
+use gpui::{AppContext, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput};
 use gpui::{Pixels, Point, point, px};
 use kernel::subsystems::ime::{Engine, Event};
+use kernel::{Hand, Pose, vr};
 use preferences::{KeyboardForm, LanguageKeyboard};
 use ui::{PanelControl, Shell, capture, keyboard, open_panel_window};
 
@@ -20,6 +21,19 @@ const BAR: f32 = design::components::BUTTON_HEIGHT;
 fn at(x: f32, y: f32) -> Point<Pixels> {
     let top = INSET + BAR + design::spacing::SM;
     point(px(INSET + x * 64.), px(top + y * 64.))
+}
+
+/// 右手のコントローラを、正面から左へ `yaw` 度だけ向ける。
+fn aim(yaw: f32, cx: &mut gpui::App) {
+    let raw = vr::RawController {
+        hand: Hand::Right,
+        profile: String::new(),
+        model: String::new(),
+        aim: Pose::new(vr::Vec3::ZERO, vr::Quat::from_rotation_y(yaw.to_radians())),
+        inputs: Vec::new(),
+    };
+    let state = kernel::subsystems::input::map(&raw, None);
+    cx.default_global::<PanelControl>().controllers = vec![state];
 }
 
 pub fn main() {
@@ -60,9 +74,9 @@ pub fn main() {
             cx.new(|_| ui::PanelRoot::new(view))
         })
         .expect("cannot open panel window");
-        // 名前、選ぶ項目、順に押す位置。`flick` は、動かしてから離す前に撮る。
+        // 名前、選ぶ項目、順に押す位置。`flick` は、コントローラを左へ回してから、離す前に撮る。
         let globe = at(0.75, 0.5);
-        let steps = [
+        let mut steps = vec![
             ("kana", 0, vec![]),
             ("flick", 0, vec![at(3.75, 2.875)]),
             ("digits", 0, vec![at(0.75, 4.125)]),
@@ -72,6 +86,10 @@ pub fn main() {
             ("hangul", 1, vec![globe, at(1.7, 5.375)]),
             ("pinyin", 2, vec![]),
         ];
+        // Linux のエンジンは 12 キーの拼音を受け取らない。字母の分からないハングルと同じ、英字の面になる。
+        if !cfg!(windows) {
+            steps.pop();
+        }
         cx.spawn(async move |cx| {
             for (theme, mode, language) in [
                 ("dark", Mode::Dark, i18n::Lang::EN),
@@ -103,17 +121,12 @@ pub fn main() {
                             click_count: 1,
                             ..Default::default()
                         };
+                        cx.update(|cx| aim(0., cx));
                         send(PlatformInput::MouseDown(down), cx);
                         match *name {
                             "flick" => {
-                                let to = position - point(px(40.), px(0.));
-                                let moved = MouseMoveEvent {
-                                    position: to,
-                                    pressed_button: Some(button),
-                                    ..Default::default()
-                                };
-                                send(PlatformInput::MouseMove(moved), cx);
-                                held = Some(to);
+                                cx.update(|cx| aim(20., cx));
+                                held = Some(position);
                             }
                             _ => send(PlatformInput::MouseUp(up(position)), cx),
                         }
@@ -149,7 +162,6 @@ pub fn main() {
         .detach();
     });
     let shots = shots.take();
-    assert_eq!(shots.len(), 16);
     for (name, frame) in &shots {
         save(frame, &format!("target/tmp/look-twelve-key-{name}.bmp"));
     }

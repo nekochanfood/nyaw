@@ -1,5 +1,5 @@
-//! 電話の 12 キーを並べて押させるビュー（[`KeyPad`]）。同じキーを続けて押すか、押したまま上下左右へ動かして（フリック）字を選ぶ。
-//! 英字だけは QWERTY に並べる。並びは Gboard に合わせる。
+//! 電話の 12 キーを並べて押させるビュー（[`KeyPad`]）。同じキーを続けて押すか、向きを付けて押して（フリック）字を選ぶ。
+//! 打つのはトリガーで、向きはトリガーを引いたままコントローラを回して決める。英字だけは QWERTY に並べる。並びは Gboard に合わせる。
 use super::{
     KeyAppearance, KeyboardInput, catalog, ime, send_key,
     sound::{key_sound, play},
@@ -8,8 +8,9 @@ use super::{
 use design::{Theme, components, font_size, icons};
 use gpui::{Context, MouseButton, Pixels, Point, Window, div, prelude::*, px, rgba};
 use kernel::{
-    PanelId,
+    Hand, PanelId,
     subsystems::{ime::keysym, keyboard::Stroke},
+    vr::Vec3,
 };
 use preferences::KeyboardForm;
 use std::time::Duration;
@@ -29,9 +30,9 @@ const ROW_U: f32 = 1.25;
 /// 全体の幅（1u）。
 pub(super) const WIDTH_U: f32 = COLUMN_U * 5.;
 
-/// 押したまま、これより動かすとフリックにする距離（px）。
-// ponytail: レーザーの手ブレで誤らない目安の固定値。打ち分けにくければここを調整する。
-const FLICK: f32 = 26.;
+/// トリガーを引いたときの向きから、コントローラをこれより回すとフリックにする（角度の正弦。約 8 度）。
+// ponytail: 実機で調整していない目安の固定値。打ち分けにくければここを調整する。
+const TURN: f32 = 0.14;
 /// 続けて押すのをやめたとみなし、出ている字に決めるまでの時間。
 const SETTLE: Duration = Duration::from_millis(1000);
 /// 長押しの繰り返し（[`super::KeyboardView`] と同じ）。
@@ -66,8 +67,18 @@ struct Pointer {
     hover: Option<Action>,
     /// マウスの移動を配送している間に、指していると分かったキー（[`tracker`]）。
     seen: Option<Action>,
-    /// 押しているキーと、押した位置、フリックの向き。
-    press: Option<(Action, Point<Pixels>, usize)>,
+    press: Option<Press>,
+}
+
+/// 押しているキー。
+#[derive(Clone, Copy)]
+struct Press {
+    action: Action,
+    /// フリックの向き（[`DIRECTIONS`] の位置）。
+    direction: usize,
+    /// 押したときの、レーザーの向きと頭の上方向。
+    aim: Vec3,
+    up: Vec3,
 }
 
 #[derive(Clone, Copy, Default, PartialEq)]
@@ -297,7 +308,14 @@ impl KeyPad {
         at: Point<Pixels>,
         cx: &mut Context<Self>,
     ) {
-        self.pointers[hand].press = Some((action, at, 0));
+        let control = cx.try_global::<crate::PanelControl>();
+        let controller = control.and_then(|c| c.controllers.iter().find(|c| side(c.hand) == hand));
+        self.pointers[hand].press = Some(Press {
+            action,
+            direction: 0,
+            aim: controller.map_or(Vec3::ZERO, |c| c.aim.forward()),
+            up: control.map_or(Vec3::Y, |c| c.hmd.orientation * Vec3::Y),
+        });
         let sound = match action {
             Action::Key(keysym::BACKSPACE) => key_sound("BKSP"),
             Action::Key(keysym::RETURN) => key_sound("RTRN"),
@@ -345,35 +363,33 @@ impl KeyPad {
         self.repeating = self.repeating.filter(|(owner, _)| *owner != hand);
     }
 
-    /// 手 `hand` が、位置 `at` で離した。
-    fn lift(&mut self, hand: usize, at: Point<Pixels>, cx: &mut Context<Self>) {
-        self.drag(hand, at, cx);
+    /// 手 `hand` が離した。
+    fn lift(&mut self, hand: usize, cx: &mut Context<Self>) {
+        self.steer(cx);
         self.stop_repeat(hand);
-        if let Some((action, _, direction)) = self.pointers[hand].press.take() {
-            if matches!(action, Action::Cell(_)) {
-                self.strike(action, direction, cx);
+        if let Some(press) = self.pointers[hand].press.take() {
+            if matches!(press.action, Action::Cell(_)) {
+                self.strike(press.action, press.direction, cx);
             }
             cx.notify();
         }
     }
 
-    /// 押したまま位置 `at` へ動かした。
-    fn drag(&mut self, hand: usize, at: Point<Pixels>, cx: &mut Context<Self>) {
-        if let Some((Action::Cell(_), from, direction)) = &mut self.pointers[hand].press {
-            let to = flicked(f32::from(at.x - from.x), f32::from(at.y - from.y));
-            if std::mem::replace(direction, to) != to {
-                cx.notify();
+    /// 押しているキーの向きを、コントローラの今の姿勢に合わせる。
+    fn steer(&mut self, cx: &gpui::App) {
+        let control = cx.try_global::<crate::PanelControl>();
+        for c in control.iter().flat_map(|c| &c.controllers) {
+            if let Some(press) = &mut self.pointers[side(c.hand)].press {
+                press.direction = turned(press.aim, c.aim.forward(), press.up);
             }
         }
     }
 
-    /// 手 `hand` がパネルの外へ出た。フリックの途中ならその字を打ち、そうでなければ打たない。
+    /// 手 `hand` がパネルの外へ出たか、パネルを掴んだ。押している間は外へ出ても届く（[`kernel::PanelCommand::Capture`]）ので、
+    /// 押していたキーは打たない。
     fn leave(&mut self, hand: usize, cx: &mut Context<Self>) {
-        let pointer = std::mem::take(&mut self.pointers[hand]);
+        self.pointers[hand] = Pointer::default();
         self.stop_repeat(hand);
-        if let Some((action @ Action::Cell(_), _, direction @ 1..)) = pointer.press {
-            self.strike(action, direction, cx);
-        }
         cx.notify();
     }
 }
@@ -383,15 +399,27 @@ fn dots(count: usize) -> String {
     "ㆍ".repeat(count)
 }
 
-/// 押した位置からの移動 (`x`, `y`) の向き。0 は中央、1 から左、上、右、下（[`Cell::flick`] の順）。
+/// 手 `hand` の [`KeyPad::pointers`] の位置。
+fn side(hand: Hand) -> usize {
+    usize::from(hand == Hand::Right)
+}
+
+/// 中央からのずれ (`x`, `y`)（右と下が正）の向き。0 は中央（ずれが [`TURN`] 未満）、1 から左、上、右、下（[`Cell::flick`] の順）。
 fn flicked(x: f32, y: f32) -> usize {
-    match (x.hypot(y) < FLICK, x.abs() > y.abs()) {
+    match (x.hypot(y) < TURN, x.abs() > y.abs()) {
         (true, _) => 0,
         (_, true) if x < 0. => 1,
         (_, true) => 3,
         (_, false) if y < 0. => 2,
         (_, false) => 4,
     }
+}
+
+/// コントローラを、レーザーの向き `from` から `to` へ回した向き（[`flicked`]）。上下左右は、頭の上方向 `up` から決める。
+fn turned(from: Vec3, to: Vec3, up: Vec3) -> usize {
+    let right = from.cross(up).normalize_or_zero();
+    let up = right.cross(from);
+    flicked(to.dot(right), -to.dot(up))
 }
 
 /// 面 `face` のキーの並び。
@@ -642,9 +670,7 @@ impl KeyPad {
         let KeyAppearance { gap, corner_radius } = self.appearance;
         let pointers = self.pointers.iter();
         let hovered = pointers.clone().any(|p| p.hover == Some(action));
-        let pressed = pointers
-            .filter_map(|p| p.press)
-            .any(|(of, ..)| of == action);
+        let pressed = pointers.filter_map(|p| p.press).any(|p| p.action == action);
         let selected = match action {
             Action::Shift => self.shift != Shift::Off,
             Action::Globe => self.list_open,
@@ -690,16 +716,13 @@ impl KeyPad {
 fn tracker(view: gpui::WeakEntity<KeyPad>) -> impl IntoElement {
     let listen = move |_, _, window: &mut Window, _: &mut gpui::App| {
         let moved = view.clone();
-        window.on_mouse_event(move |e: &gpui::MouseMoveEvent, phase, window, cx| {
+        window.on_mouse_event(move |_: &gpui::MouseMoveEvent, phase, window, cx| {
             let Some(hand) = input_hand(window, cx) else {
                 return;
             };
             let _ = moved.update(cx, |this, cx| match phase {
                 // この後に、指されているキーが `seen` に入る。
-                gpui::DispatchPhase::Capture => {
-                    this.pointers[hand].seen = None;
-                    this.drag(hand, e.position, cx);
-                }
+                gpui::DispatchPhase::Capture => this.pointers[hand].seen = None,
                 gpui::DispatchPhase::Bubble => {
                     let pointer = &mut this.pointers[hand];
                     if pointer.hover != pointer.seen {
@@ -715,7 +738,7 @@ fn tracker(view: gpui::WeakEntity<KeyPad>) -> impl IntoElement {
                 && e.button == MouseButton::Left
                 && let Some(hand) = input_hand(window, cx)
             {
-                let _ = lifted.update(cx, |this, cx| this.lift(hand, e.position, cx));
+                let _ = lifted.update(cx, |this, cx| this.lift(hand, cx));
             }
         });
         let left = view.clone();
@@ -733,6 +756,11 @@ fn tracker(view: gpui::WeakEntity<KeyPad>) -> impl IntoElement {
 impl Render for KeyPad {
     // ponytail: キーは 40 個ほどなので、指すキーが変わるたびに全体を組み直す。重ければ KeyboardView のように層を分ける。
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        self.steer(cx);
+        // 押している間は、コントローラの姿勢を毎フレーム読む。
+        if self.pointers.iter().any(|p| p.press.is_some()) {
+            design::drive::keep_drawing(window, cx);
+        }
         let theme = Theme::current(cx);
         let script = self.script(cx).0;
         let cells = self.cells(script, cx);
@@ -742,11 +770,11 @@ impl Render for KeyPad {
                 Action::Cell(at) => cells.get(at),
                 _ => None,
             };
-            for (action, _, direction) in self.pointers.iter().filter_map(|p| p.press) {
-                if action == slot.action
+            for press in self.pointers.iter().filter_map(|p| p.press) {
+                if press.action == slot.action
                     && let Some(cell) = cell.filter(|c| c.label.is_none())
                 {
-                    petals.extend(self.petals(&slot, cell, direction, &theme));
+                    petals.extend(self.petals(&slot, cell, press.direction, &theme));
                 }
             }
             keys.push(self.slot(&slot, cell, script, &theme, cx));

@@ -1,8 +1,30 @@
 use super::{
     table::{Cell, Face, Script},
+    turned,
     typist::{Act, Typist},
 };
 use kernel::subsystems::ime::{Engine, keysym};
+use kernel::vr::{Quat, Vec3};
+
+/// 向きはコントローラを回した方へ決まる。下を向けて構えても、寝て使っても、頭から見た上下左右で決まる。
+#[test]
+fn turning_the_controller_picks_the_direction() {
+    for head in [0f32, 80.] {
+        let head = Quat::from_rotation_x(head.to_radians());
+        for pitch in [0f32, -45.] {
+            let held = head * Quat::from_rotation_x(pitch.to_radians());
+            let turn = |yaw: f32, pitch: f32| {
+                let by = Quat::from_rotation_y(yaw.to_radians())
+                    * Quat::from_rotation_x(pitch.to_radians());
+                let aim = |q: Quat| q * Vec3::NEG_Z;
+                turned(aim(held), aim(held * by), head * Vec3::Y)
+            };
+            assert_eq!(turn(3., 3.), 0);
+            assert_eq!([turn(15., 0.), turn(0., 15.)], [1, 2]);
+            assert_eq!([turn(-15., 0.), turn(0., -15.)], [3, 4]);
+        }
+    }
+}
 
 /// 打った結果を文字列に反映する（見せているだけの字は、次に打つときに入れる）。
 #[derive(Default)]

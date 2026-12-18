@@ -165,6 +165,8 @@ pub(super) struct KeyboardPanel {
     pub(super) keyboard: gpui::Entity<KeyboardView>,
     /// 一覧で 12 キーの項目を選んでいる間、`keyboard` の代わりに出す。
     pad: gpui::Entity<KeyPad>,
+    /// 押している間、外へ出ても入力を受け取る（[`PanelCommand::Capture`]）ようにしてある。12 キーの間だけ。
+    captures: bool,
     candidates: Candidates,
 }
 
@@ -223,6 +225,7 @@ impl KeyboardPanel {
             width,
             scale,
             pad: cx.new(|_| KeyPad::new(panel, target)),
+            captures: false,
             keyboard: cx.new(|cx| {
                 let mut keyboard = KeyboardView::new(panel, cx);
                 keyboard.target = target;
@@ -265,6 +268,10 @@ impl Render for KeyboardPanel {
             true => pad::WIDTH_U,
             false => self.keyboard.read(cx).width_for(kind, cx),
         };
+        // 12 キーでは、フリックでコントローラを回すとレーザーが外へ出ることがある。
+        if std::mem::replace(&mut self.captures, twelve) != twelve {
+            crate::command(panel, PanelCommand::Capture(twelve), cx);
+        }
         let above = candidate_space(self.mode, cx);
         if (kind, width, scale, above) != (self.kind, self.width, self.scale, self.above) {
             let standard = (kind, scale) != (self.kind, self.scale);

@@ -496,8 +496,10 @@ on_every_runtime!(
 mod twelve_key {
     use super::*;
     use kernel::{
-        Vec2,
+        Pose,
         subsystems::ime::{Command, Event, Ime, State, Update},
+        subsystems::input::Action,
+        vr::{Quat, Vec3},
     };
 
     type Kit<'a> = testkit::VrKit<'a, KeyboardTest>;
@@ -510,28 +512,44 @@ mod twelve_key {
         }
     }
 
-    /// キー `keys` を空白で区切って順に押す。`5<` のように向き（`<` `^` `>` `v`）を付けたキーは、その向きへフリックする。
+    /// キー `keys` を空白で区切って順に押す。`5<` のように向き（`<` `^` `>` `v`）を付けたキーは、トリガーを引いたままコントローラをその向きへ回す。
     fn press(kit: &mut Kit, keys: &str) {
         for key in keys.split(' ') {
             let name = key.trim_end_matches(['<', '^', '>', 'v']);
             let id: &'static str = format!("pad-{name}").leak();
             kit.panel(1).step();
             let (x, y) = match &key[name.len()..] {
-                "<" => (-1., 0.),
-                "^" => (0., -1.),
-                ">" => (1., 0.),
-                "v" => (0., 1.),
+                "<" => (20., 0.),
+                "^" => (0., 20.),
+                ">" => (-20., 0.),
+                "v" => (0., -20.),
                 _ => {
                     kit.click(id);
                     continue;
                 }
             };
-            let from = kit.bounds(id).center();
-            let at = |by: f32| Vec2::new(f32::from(from.x) + x * by, f32::from(from.y) + y * by);
-            kit.down(id).point_at(at(20.)).point_at(at(50.)).up();
+            kit.down(id);
+            turn(kit, x, y);
+            kit.up();
         }
         // 打鍵は、次のフレームでエンジンへ届く。
         kit.step();
+    }
+
+    fn aim(kit: &mut Kit) -> Pose {
+        kit.panel_control(|c| c.controllers[0].aim)
+    }
+
+    /// コントローラを、左へ `yaw` 度、上へ `pitch` 度だけ回す。
+    fn turn(kit: &mut Kit, yaw: f32, pitch: f32) {
+        let Pose {
+            position,
+            orientation,
+        } = aim(kit);
+        let turned = Quat::from_rotation_y(yaw.to_radians())
+            * orientation
+            * Quat::from_rotation_x(pitch.to_radians());
+        kit.move_hand(Pose::new(position, turned)).step();
     }
 
     fn text(kit: &mut Kit) -> String {
@@ -579,6 +597,41 @@ mod twelve_key {
         kit.click("keyboard-list-0").settle();
         kit.panel(1).step().click("close-keyboard").step().step();
         assert!(kit.kernel.panel(1).closed);
+    }
+
+    /// フリックの向きは、コントローラの回転だけで決まる。レーザーがパネルの外へ出ても続き、平行移動とスティックでは
+    /// 決まらない。途中でパネルを掴めば打たない。
+    #[gpui::test]
+    fn only_turning_the_controller_flicks(cx: &mut gpui::TestAppContext) {
+        keyboard::shared().as_ref().unwrap();
+        let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
+        kit.app(|cx| {
+            preferences::edit_keyboards(cx, |k| *k = k.clone().with([pad("ja", None, true)]));
+        });
+        kit.click("keyboard-test-field").step().step();
+        kit.panel(1).step().down("pad-5");
+        turn(&mut kit, 60., 0.);
+        assert!(kit.try_bounds("petal-1").is_some());
+        kit.up();
+        assert_eq!(text(&mut kit), "に");
+        // 戻して離せば、中央の字を打つ。
+        kit.panel(1).step().down("pad-5");
+        turn(&mut kit, 60., 0.);
+        turn(&mut kit, -60., 0.);
+        kit.up();
+        assert_eq!(text(&mut kit), "にな");
+
+        kit.panel(1).step().down("pad-5");
+        let mut moved = aim(&mut kit);
+        moved.position += Vec3::new(0.1, 0., 0.);
+        kit.move_hand(moved).input("thumbstick/x", -1.).step();
+        kit.input("thumbstick/x", 0.).up();
+        assert_eq!(text(&mut kit), "になな");
+
+        kit.panel(1).step().down("pad-5");
+        turn(&mut kit, 20., 0.);
+        kit.press(Action::Grab).release(Action::Grab).up();
+        assert_eq!(text(&mut kit), "になな");
     }
 
     /// 変換するときは、字をエンジンの受け取る打鍵にして送り、打ち直しの途中の状態は見せない。
