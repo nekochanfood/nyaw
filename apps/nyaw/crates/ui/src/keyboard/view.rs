@@ -2,7 +2,7 @@ use super::{
     InputRouting, KeyboardInput, catalog, ime,
     keycap::{Swaps, key_legend},
     send_key,
-    sound::{jittered_pitch, key_sound},
+    sound::{key_sound, play},
     swap, system_keyboard,
 };
 use design::{
@@ -124,6 +124,8 @@ pub struct KeyboardView {
     picker: bool,
     /// 地球儀のキーで出す、nyaw のキーボードの一覧を開いている。
     list_open: bool,
+    /// 最後に見たとき、一覧で 12 キーの項目を選んでいた。
+    twelve: bool,
     repeating: Option<(u16, KeyboardInput, u64, Option<usize>)>,
     repeat_id: u64,
     /// キーごとの刻印の字の入れ替えの動き（キー名ごと）。
@@ -158,7 +160,7 @@ struct Pointer {
 
 /// 今配送している入力の手（左 0・右 1）。フレームループの外の入力（テスト）は右手とみなし、配送の後に GPUI が
 /// 自分で出す移動（どの手の移動でもない）は `None`。
-fn input_hand(window: &Window, cx: &mut App) -> Option<usize> {
+pub(super) fn input_hand(window: &Window, cx: &mut App) -> Option<usize> {
     let source = cx.default_global::<components::InputSource>();
     match source.0 {
         Some(hand) => Some(usize::from(hand.min(1))),
@@ -226,6 +228,7 @@ impl KeyboardView {
             generation: 0,
             picker: false,
             list_open: false,
+            twelve: false,
             repeating: None,
             repeat_id: 0,
             swaps: HashMap::new(),
@@ -342,15 +345,18 @@ impl KeyboardView {
     /// 一覧で選んでいる配列が変わっていたら、それを読み込む（変わっていれば `true`）。
     fn follow_own(&mut self, cx: &mut Context<Self>) -> bool {
         let keyboards = catalog::keyboards(cx);
-        let Some(layout) = keyboards.current().map(catalog::layout) else {
-            return false;
+        // 12 キーの項目（[`super::pad`]）では、前の配列を残しておく。
+        let twelve = keyboards.current().is_some_and(catalog::is_twelve_key);
+        let turned = std::mem::replace(&mut self.twelve, twelve) != twelve;
+        let Some(layout) = keyboards.current().and_then(catalog::layout) else {
+            return turned;
         };
         let changed =
             (&layout.name, &layout.variant) != (&self.requested.name, &self.requested.variant);
         if changed {
             self.select_layout(layout, cx);
         }
-        changed
+        changed || turned
     }
 
     /// キー `code` が地球儀のキーか。
@@ -434,6 +440,7 @@ impl KeyboardView {
             let input = KeyboardInput {
                 stroke,
                 layout: keyboard.layout.clone(),
+                ..KeyboardInput::default()
             };
             if !self.preview {
                 send_key(self.target, input.clone(), cx);
@@ -508,7 +515,7 @@ impl KeyboardView {
         code: u16,
         hand: Option<usize>,
         sound: &'static [u8],
-        at: kernel::Vec2,
+        at: gpui::Point<gpui::Pixels>,
         cx: &mut Context<Self>,
     ) {
         let globe = self.is_globe(code);
@@ -520,16 +527,8 @@ impl KeyboardView {
         let ready = self.ready();
         let input = self.press(code, cx);
         // Ctrl・Shift 等のトグルキーは文字を生成しない（状態変更のみ）が、押下フィードバックとして音を再生する。
-        // 再生有無・音量は全体設定（`key_sound` / `key_sound_volume`）に従う。
-        let preferences = preferences::get(cx);
-        if preferences.key_sound && (input.is_some() || (toggle && ready)) {
-            let play = kernel::PanelCommand::PlayAt {
-                sound: kernel::audio::Sound::Wav(sound),
-                at,
-                pitch: jittered_pitch(),
-                volume: preferences.key_sound_volume,
-            };
-            crate::command(self.panel, play, cx);
+        if input.is_some() || (toggle && ready) {
+            play(self.panel, sound, at, cx);
         }
         cx.notify();
         // プレビューは入力を送出しないため、長押ししてもリピートしない。
@@ -732,60 +731,22 @@ impl KeyboardView {
         let keys = self.keyboard.as_ref()?.keycaps(looks.kind, looks.stretch);
         let globe = keys.iter().find(|key| key.name == GLOBE_KEY)?;
         let (left, top, width, height) = key_rect(globe, looks.unit, looks.gap_and_radius().0);
-        let keyboards = catalog::keyboards(cx);
-        let items: Vec<_> = keyboards
-            .list()
-            .iter()
-            .enumerate()
-            .map(|(i, keyboard)| {
-                let form = div()
-                    .flex_none()
-                    .text_size(px(font_size::SM))
-                    .text_color(rgba(theme.neutral_text_low))
-                    .child(catalog::form_name(keyboard, cx));
-                // 選んでいるキーボードの印。ほかの行も、言語の名前の位置を揃える。
-                let selected = i == keyboards.selected();
-                let check = div()
-                    .w(px(font_size::MD))
-                    .children(selected.then(|| design::icon(&design::icons::CHECK)))
-                    .text_size(px(font_size::MD));
-                components::menu_item_with(
-                    theme,
-                    format!("keyboard-list-{i}"),
-                    check,
-                    catalog::language_name(&keyboard.language, cx),
-                )
-                .child(form)
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    catalog::edit_keyboards(cx, |k| k.select(i));
-                    this.list_open = false;
-                    this.follow_own(cx);
-                    // 別の項目に替えたら、同じエンジンでも変換中の文字列を確定し、長押ししているキーを離す（同じ配列なら
-                    // 読み込み直さないので、ここで離す）。選びなおしただけなら続ける。
-                    match selected {
-                        true => ime::follow(cx),
-                        false => {
-                            this.let_go();
-                            ime::switched(cx);
-                        }
-                    }
-                    cx.notify();
-                }))
-            })
-            .collect();
-        let dismiss = cx.listener(|this, _, _, cx| {
-            this.list_open = false;
-            cx.notify();
-        });
-        let list = components::dropdown_popover(
+        let list = keyboard_list(
             theme,
             window,
             cx,
-            "keyboard-list",
             self.list_open,
             true,
-            items,
-            dismiss,
+            |this, picked, cx| {
+                this.list_open = false;
+                if picked.is_some() {
+                    this.follow_own(cx);
+                }
+                // 同じ配列の別の項目に替えたときは読み込み直さないので、長押ししているキーをここで離す。
+                if picked == Some(true) {
+                    this.let_go();
+                }
+            },
         );
         Some(
             div()
@@ -1083,6 +1044,59 @@ thread_local! {
     static FILL_DRAWS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
+/// 地球儀のキーの上（`up`）か下に浮かべる、nyaw のキーボードの一覧。選ぶとそのキーボードに切り替える。閉じるときに `closed` を
+/// 呼び、選んだなら、別の項目に替わったかを渡す。
+pub(super) fn keyboard_list<V: 'static>(
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut Context<V>,
+    open: bool,
+    up: bool,
+    closed: fn(&mut V, Option<bool>, &mut Context<V>),
+) -> gpui::Div {
+    let keyboards = catalog::keyboards(cx);
+    let items: Vec<_> = keyboards
+        .list()
+        .iter()
+        .enumerate()
+        .map(|(i, keyboard)| {
+            let form = div()
+                .flex_none()
+                .text_size(px(font_size::SM))
+                .text_color(rgba(theme.neutral_text_low))
+                .child(catalog::form_name(keyboard, cx));
+            // 選んでいるキーボードの印。ほかの行も、言語の名前の位置を揃える。
+            let selected = i == keyboards.selected();
+            let check = div()
+                .w(px(font_size::MD))
+                .children(selected.then(|| design::icon(&design::icons::CHECK)))
+                .text_size(px(font_size::MD));
+            components::menu_item_with(
+                theme,
+                format!("keyboard-list-{i}"),
+                check,
+                catalog::language_name(&keyboard.language, cx),
+            )
+            .child(form)
+            .on_click(cx.listener(move |this, _, _, cx| {
+                catalog::edit_keyboards(cx, |k| k.select(i));
+                closed(this, Some(!selected), cx);
+                // 別の項目に替えたら、同じエンジンでも変換中の文字列を確定する。選びなおしただけなら続ける。
+                match selected {
+                    true => ime::follow(cx),
+                    false => ime::switched(cx),
+                }
+                cx.notify();
+            }))
+        })
+        .collect();
+    let dismiss = cx.listener(move |this, _, _, cx| {
+        closed(this, None, cx);
+        cx.notify();
+    });
+    components::dropdown_popover(theme, window, cx, "keyboard-list", open, up, items, dismiss)
+}
+
 /// キーの塗りの位置と大きさ（左・上・幅・高さ。隙間の半分ずつ内側）。
 fn key_rect(key: &keyboard::Keycap, unit: f32, gap: f32) -> (f32, f32, f32, f32) {
     (
@@ -1215,7 +1229,7 @@ impl Render for KeyFill {
 }
 
 /// 地球儀のキーの刻印。ほかのアイコンの刻印と同じ濃さで、キーの中央に描く（縮尺 `k`）。
-fn globe_legend(theme: &Theme, k: f32) -> gpui::AnyElement {
+pub(super) fn globe_legend(theme: &Theme, k: f32) -> gpui::AnyElement {
     div()
         .debug_selector(|| "legend-globe".into())
         .size_full()
@@ -1278,14 +1292,7 @@ fn key_cells(
                         if let Some(hand) = hand {
                             this.hold(hand, Some(code), cx);
                         }
-                        let at = event.position;
-                        this.press_down(
-                            code,
-                            hand,
-                            sound,
-                            kernel::Vec2::new(f32::from(at.x), f32::from(at.y)),
-                            cx,
-                        );
+                        this.press_down(code, hand, sound, event.position, cx);
                     }),
                 )
                 .on_mouse_up(
@@ -1302,7 +1309,7 @@ fn key_cells(
 }
 
 /// 塗りの色（ふだん・ホバー・押下）。字を入れるキー（`character`）以外は一段暗い色にする。
-fn key_colors(theme: &Theme, character: bool) -> [u32; 3] {
+pub(super) fn key_colors(theme: &Theme, character: bool) -> [u32; 3] {
     if character {
         [theme.key, theme.key_hover, theme.key_active]
     } else {
@@ -1457,6 +1464,7 @@ mod tests {
             generation: 0,
             picker: false,
             list_open: false,
+            twelve: false,
             repeating: None,
             repeat_id: 0,
             swaps: HashMap::new(),

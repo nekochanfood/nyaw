@@ -188,7 +188,9 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     kit.click("keyboard-test-field").step().step();
     kit.panel(1).step();
     let begun = commands.try_iter().find_map(|c| match c {
-        Command::Begin { session, engine } => Some((session, engine)),
+        Command::Begin {
+            session, engine, ..
+        } => Some((session, engine)),
         _ => None,
     });
     let (session, engine) = begun.unwrap();
@@ -306,7 +308,9 @@ fn wait(
         std::thread::sleep(std::time::Duration::from_millis(10));
     }
     let typed = kit.select_panel(0).read(|view| view.text.clone());
-    panic!("expected {done:?}, got {typed:?}");
+    let state = kit.app(|cx| ui::keyboard::conversion(cx).cloned().unwrap_or_default());
+    let (shown, candidates) = (state.text(), &state.candidates);
+    panic!("expected {done:?}, got {typed:?} while converting {shown:?} {candidates:?}");
 }
 
 /// 送った打鍵の結果がすべて届き（待っている間は、押しても選ばない）、候補欄が出そろうのを待つ。候補欄のパネルを選んで返る。
@@ -487,6 +491,200 @@ on_every_runtime!(
     |_, cx| KeyboardTest::new(0, cx),
     ui::install
 );
+
+/// 12 キー（[`KeyboardForm::TwelveKey`]）で打つ。
+mod twelve_key {
+    use super::*;
+    use kernel::{
+        Vec2,
+        subsystems::ime::{Command, Event, Ime, State, Update},
+    };
+
+    type Kit<'a> = testkit::VrKit<'a, KeyboardTest>;
+
+    fn pad(language: &str, engine: Option<&str>, flick: bool) -> LanguageKeyboard {
+        LanguageKeyboard {
+            language: language.into(),
+            engine: engine.map(Into::into),
+            form: KeyboardForm::TwelveKey { flick },
+        }
+    }
+
+    /// キー `keys` を空白で区切って順に押す。`5<` のように向き（`<` `^` `>` `v`）を付けたキーは、その向きへフリックする。
+    fn press(kit: &mut Kit, keys: &str) {
+        for key in keys.split(' ') {
+            let name = key.trim_end_matches(['<', '^', '>', 'v']);
+            let id: &'static str = format!("pad-{name}").leak();
+            kit.panel(1).step();
+            let (x, y) = match &key[name.len()..] {
+                "<" => (-1., 0.),
+                "^" => (0., -1.),
+                ">" => (1., 0.),
+                "v" => (0., 1.),
+                _ => {
+                    kit.click(id);
+                    continue;
+                }
+            };
+            let from = kit.bounds(id).center();
+            let at = |by: f32| Vec2::new(f32::from(from.x) + x * by, f32::from(from.y) + y * by);
+            kit.down(id).point_at(at(20.)).point_at(at(50.)).up();
+        }
+        // 打鍵は、次のフレームでエンジンへ届く。
+        kit.step();
+    }
+
+    fn text(kit: &mut Kit) -> String {
+        kit.step();
+        kit.panel(0).read(|view| view.text.clone())
+    }
+
+    /// 変換しない 12 キーで、続けて押す、フリックする、直前の字を変える、面を替える、を打ち、一覧でほかのキーボードに替える。
+    #[gpui::test]
+    fn taps_and_flicks_type_without_an_engine(cx: &mut gpui::TestAppContext) {
+        keyboard::shared().as_ref().unwrap();
+        let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
+        kit.app(|cx| {
+            let list = [
+                pad("ja", None, false),
+                pad("ja", None, true),
+                xkb("en", "us", ""),
+            ];
+            preferences::edit_keyboards(cx, |k| *k = k.clone().with(list));
+        });
+        kit.click("keyboard-test-field").step().step();
+        press(&mut kit, "1 1 1");
+        assert_eq!(text(&mut kit), "う");
+        press(&mut kit, "undo");
+        assert_eq!(text(&mut kit), "い");
+        // → で決めると、同じキーの字を続けて打てる。
+        press(&mut kit, "right 1 5< 6v star");
+        assert_eq!(text(&mut kit), "いあにぼ");
+        press(&mut kit, "backspace latin shift a b digits 1 1 2> main 2");
+        assert_eq!(text(&mut kit), "いあにAb11€か");
+        press(&mut kit, "space enter");
+        assert_eq!(text(&mut kit), "いあにAb11€か \n");
+
+        // フリックだけの 12 キーでは、続けて押しても同じ字を打つ。
+        kit.panel(1).step().click("pad-globe").settle();
+        kit.click("keyboard-list-1").settle();
+        press(&mut kit, "1 1");
+        assert_eq!(text(&mut kit), "いあにAb11€か \nああ");
+        // ほかの配列に替えると、幅も変わる。
+        kit.panel(1).step().click("pad-globe").settle();
+        kit.click("keyboard-list-2").settle();
+        kit.panel(1).step().click("key-AC02");
+        assert_eq!(text(&mut kit), "いあにAb11€か \nああs");
+        kit.panel(1).click("key-LWIN").settle();
+        kit.click("keyboard-list-0").settle();
+        kit.panel(1).step().click("close-keyboard").step().step();
+        assert!(kit.kernel.panel(1).closed);
+    }
+
+    /// 変換するときは、字をエンジンの受け取る打鍵にして送り、打ち直しの途中の状態は見せない。
+    #[gpui::test]
+    fn letters_reach_the_engine_as_its_keys(cx: &mut gpui::TestAppContext) {
+        keyboard::shared().as_ref().unwrap();
+        let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
+        let (ime, commands, events) = Ime::fixed();
+        kit.kernel.set_ime(ime);
+        kit.app(|cx| {
+            let list = [pad("ja", Some("mozc"), false)];
+            preferences::edit_keyboards(cx, |k| *k = k.clone().with(list));
+        });
+        kit.click("keyboard-test-field").step().step();
+        press(&mut kit, "2 2");
+        let sent: Vec<_> = commands.try_iter().collect();
+        let session = sent.iter().find_map(|c| match c {
+            Command::Begin { session, pad, .. } => pad.then_some(*session),
+            _ => None,
+        });
+        let session = session.expect("the engine was not told that a pad types");
+        let keys = sent.iter().filter_map(|c| match c {
+            Command::Key(key) => Some(key),
+            _ => None,
+        });
+        let keys: Vec<_> = keys.collect();
+        let syms: Vec<_> = keys.iter().map(|k| k.keysym).collect();
+        // か、消す、き
+        assert_eq!(syms, [0x6b, 0x61, 0xff08, 0x6b, 0x69]);
+        let mut answer = |n: usize, shown: &str| {
+            let segment = kernel::subsystems::ime::Segment {
+                text: shown.into(),
+                focused: false,
+            };
+            let update = Update {
+                session,
+                serial: Some(keys[n].serial),
+                state: State {
+                    preedit: vec![segment],
+                    ..State::default()
+                },
+                ..Update::default()
+            };
+            events.send(Event::Update(update)).unwrap();
+            kit.step().step();
+            kit.app(|cx| ui::keyboard::conversion(cx).unwrap().text())
+        };
+        assert_eq!(answer(1, "か"), "か");
+        assert_eq!(answer(2, ""), "か");
+        assert_eq!(answer(3, "k"), "か");
+        assert_eq!(answer(4, "き"), "き");
+        // 英字の面では変換しない。
+        press(&mut kit, "latin a");
+        let sent: Vec<_> = commands.try_iter().collect();
+        assert!(
+            matches!(sent[..], [Command::End { .. }]),
+            "the Latin face still converts: {sent:?}"
+        );
+    }
+
+    /// 実際の変換エンジンで、12 キーから日本語、韓国語、中国語の文字列を打ち終える。
+    #[gpui::test]
+    #[ignore = "needs the conversion engines (fcitx5 on Linux)"]
+    fn the_real_engines_convert_what_the_pad_types(cx: &mut gpui::TestAppContext) {
+        keyboard::shared().as_ref().unwrap();
+        let learned = Learned::new();
+        let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
+        kit.kernel.set_ime(Ime::start_in(learned.0.clone()));
+        kit.app(|cx| {
+            let list = [
+                pad("ja", Some("mozc"), false),
+                pad("ko", Some("hangul"), false),
+                pad("zh-Hans", Some("rime:pinyin_simp"), false),
+            ];
+            preferences::edit_keyboards(cx, |k| *k = k.clone().with(list));
+        });
+        kit.click("keyboard-test-field").step().step();
+        // フリックで「にほんご」、続けて押して「とうきょう」。
+        press(&mut kit, "5< 6v 0^ 2v star");
+        wait(&mut kit, "", true, STARTING);
+        press(&mut kit, "space enter");
+        wait(&mut kit, "日本語", false, RUNNING);
+        press(&mut kit, "4 4 4 4 4 1 1 1 2 2 8 8 8 star 1 1 1");
+        wait(&mut kit, "日本語", true, RUNNING);
+        press(&mut kit, "space enter");
+        wait(&mut kit, "日本語東京", false, RUNNING);
+        // 많다。ㅎ は、次の ㄷ を押したときに打つ。
+        kit.app(|cx| preferences::edit_keyboards(cx, |k| k.select(1)));
+        kit.step().step();
+        press(&mut kit, "0 0 1 2 5 8 8 6 1 2");
+        wait(&mut kit, "日本語東京많", false, STARTING);
+        press(&mut kit, "enter");
+        wait(&mut kit, "日本語東京많다\n", false, RUNNING);
+        // ponytail: 拼音を数字で打てるのは、同梱の Rime のある Windows だけ。
+        if cfg!(windows) {
+            kit.app(|cx| preferences::edit_keyboards(cx, |k| k.select(2)));
+            kit.step().step();
+            press(&mut kit, "6 4 4 2 6");
+            wait(&mut kit, "日本語東京많다\n", true, STARTING);
+            settle_candidates(&mut kit);
+            kit.click("candidate-0");
+            wait(&mut kit, "日本語東京많다\n你好", false, RUNNING);
+        }
+        kit.kernel.set_ime(Ime::fixed().0);
+    }
+}
 
 /// 候補欄が出てから、候補を押せる所に落ち着くまで進めるフレーム数。
 const CANDIDATES_SETTLE: usize = 60;

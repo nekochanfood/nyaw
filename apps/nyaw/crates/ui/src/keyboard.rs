@@ -13,6 +13,7 @@ mod catalog;
 pub(crate) mod ime;
 mod keycap;
 mod legend;
+mod pad;
 mod panel;
 mod sound;
 mod swap;
@@ -29,6 +30,7 @@ pub use ime::{
 pub use panel::preview;
 use panel::{
     KeyboardPanel, candidate_space, grab_anchor, home_offset, panel_resolution, panel_size,
+    twelve_keys,
 };
 pub use view::{KeyAppearance, KeyboardView, LayoutSource};
 
@@ -37,10 +39,14 @@ fn keyboard_kind(cx: &App) -> KeyboardType {
     preferences::get(cx).keyboard
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct KeyboardInput {
     pub stroke: Stroke,
     pub layout: Layout,
+    /// 変換エンジンには、打鍵の代わりに、この keysym を順に渡す（`か` を `k` と `a` で打つなど）。空なら打鍵を渡す。
+    pub keys: Vec<u32>,
+    /// 続けて打つ入力がある（字を消して打ち直すときなど）。途中の変換の状態は見せない。
+    pub more: bool,
 }
 type Receiver = Rc<dyn Fn(KeyboardInput, &mut App) -> Result<(), String>>;
 
@@ -248,7 +254,12 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
     redraw_nav_bar(target, cx);
     // 幅は配列を読み込むまで分からない（6 角形の Enter なら右端を伸ばす）ので、標準の幅で出し、読み込めたら合わせる。
     let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
-    let width = kind.width();
+    let width = match twelve_keys(mode, cx) {
+        true => pad::WIDTH_U,
+        false => kind.width(),
+    };
+    // 12 キーは、いつも言語の字の面で始める。
+    ime::set_direct(false, cx);
     let above = candidate_space(mode, cx);
     let (resolution, size) = (
         panel_resolution(kind, width, above),
@@ -452,6 +463,7 @@ mod tests {
                 text: text.into(),
                 ..Stroke::default()
             },
+            ..KeyboardInput::default()
         }
     }
 

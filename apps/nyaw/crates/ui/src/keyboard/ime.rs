@@ -8,7 +8,7 @@ use gpui::{
 use kernel::{
     PanelId, Request,
     subsystems::{
-        ime::{Command, Edit, Engine, Event, Key, Mode, Settings, State, Update, keysym},
+        ime::{Command, Edit, Engine, Event, Key, Mode, Segment, Settings, State, Update, keysym},
         keyboard::Stroke,
     },
 };
@@ -38,6 +38,16 @@ struct Composer {
     field: Option<Field>,
     /// 今の入力を始めたエンジン。変換しないキーボードでは `None`。
     engine: Option<String>,
+    /// 今の入力を、12 キーから打っている（[`Command::Begin`] の `pad`）。
+    pad: bool,
+    /// 12 キーの英字か数字の面で、変換せずに打っている。
+    direct: bool,
+    /// 12 キーで、まだ打たずに見せている字と、決まったときに打つ入力（[`hold`]）。
+    held: Option<(String, Option<KeyboardInput>)>,
+    /// 最後の一続きの入力のうち、状態を見せない打鍵の番号（[`KeyboardInput::more`]）。
+    quiet: std::ops::Range<u64>,
+    /// 打鍵とは別に、変換中の文字列が替わった回数（候補の選択、入力の終わり）。12 キーが、直前に打った字を忘れるのに使う。
+    breaks: u64,
     /// 入力を始めるたびに増やす番号。違う番号の結果は、前の入力のものなので捨てる。
     session: u64,
     serial: u64,
@@ -182,7 +192,10 @@ pub fn engine_settings_settled(cx: &App) -> bool {
 /// 入力欄の文字列がまだ決まっていない（変換中の文字列か、結果を待っている打鍵がある）。
 pub fn composing(cx: &App) -> bool {
     cx.try_global::<Composer>().is_some_and(|c| {
-        !c.state.preedit.is_empty() || !c.pending.is_empty() || !c.leaving.is_empty()
+        !c.state.preedit.is_empty()
+            || !c.pending.is_empty()
+            || !c.leaving.is_empty()
+            || c.held.is_some()
     })
 }
 
@@ -242,23 +255,32 @@ pub(super) fn follow(cx: &mut App) {
     let Some(field) = cx.default_global::<Composer>().field.clone() else {
         return;
     };
-    let engine = match field.secret {
+    let keyboards = catalog::keyboards(cx);
+    let keyboard = keyboards.current();
+    let pad = keyboard.is_some_and(catalog::is_twelve_key);
+    let composer = cx.default_global::<Composer>();
+    let engine = match field.secret || (pad && composer.direct) {
         true => None,
-        false => catalog::keyboards(cx)
-            .current()
-            .and_then(|k| k.engine.clone()),
+        false => keyboard.and_then(|k| k.engine.clone()),
     };
-    if cx.default_global::<Composer>().engine == engine {
+    if (&composer.engine, composer.pad) == (&engine, pad) {
         return;
     }
     finish(cx);
     let composer = cx.default_global::<Composer>();
     composer.field = Some(field);
-    composer.engine = engine.clone();
+    (composer.engine, composer.pad) = (engine.clone(), pad);
     if let Some(engine) = engine {
         composer.session += 1;
         let session = composer.session;
-        send(Command::Begin { session, engine }, cx);
+        send(
+            Command::Begin {
+                session,
+                engine,
+                pad,
+            },
+            cx,
+        );
     }
 }
 
@@ -280,6 +302,8 @@ pub(super) fn finish(cx: &mut App) {
 /// 入力を終える。`closing` なら、入力欄の画面が閉じるところなので、変換中の文字列を後から入れずに、終えた入力
 /// （[`Leaving`]）として残す（[`closing`] がすぐに入れる）。
 fn end(closing: bool, cx: &mut App) {
+    // 見せているだけの字も、打ってから終える。
+    release(cx);
     let Some(composer) = cx.try_global::<Composer>() else {
         return;
     };
@@ -290,6 +314,7 @@ fn end(closing: bool, cx: &mut App) {
     let Some(field) = composer.field.take() else {
         return;
     };
+    composer.breaks += 1;
     let state = std::mem::take(&mut composer.state);
     let mut pending = std::mem::take(&mut composer.pending);
     let text = state.text();
@@ -339,6 +364,12 @@ fn end(closing: bool, cx: &mut App) {
 /// 打ったキーを処理する。変換するキーボードならエンジンに渡し（結果は [`event`] に届く）、そうでなければ入力欄へ渡す。
 pub(super) fn press(field: &Field, input: KeyboardInput, cx: &mut App) -> Result<(), String> {
     follow(cx);
+    release(cx);
+    enter(field, input, cx)
+}
+
+/// [`press`] のうち、始めている入力のまま打つところ。
+fn enter(field: &Field, input: KeyboardInput, cx: &mut App) -> Result<(), String> {
     let composer = cx.default_global::<Composer>();
     let own = composer.field.as_ref().map(|f| &f.focus) == Some(&field.focus);
     if !own || composer.engine.is_none() {
@@ -360,21 +391,112 @@ pub(super) fn press(field: &Field, input: KeyboardInput, cx: &mut App) -> Result
         }
         return Ok(());
     }
-    let Some(keysym) = keysym_of(&input.stroke) else {
-        return Ok(());
+    let keys: Vec<u32> = match input.keys.is_empty() {
+        true => keysym_of(&input.stroke).into_iter().collect(),
+        false => input.keys.clone(),
     };
-    composer.serial += 1;
-    let key = Key {
-        keysym,
-        shift: input.stroke.shift,
-        control: input.stroke.control,
-        alt: input.stroke.alt,
-        super_key: input.stroke.super_key,
-        serial: composer.serial,
+    // 前の入力から続いていなければ、新しい一続きを始める。
+    let first = composer.serial + 1;
+    if composer.quiet.end != first {
+        composer.quiet.start = first;
+    }
+    composer.quiet.end = first + (keys.len() - usize::from(!input.more && !keys.is_empty())) as u64;
+    let shift = |keysym: u32| match input.keys.is_empty() {
+        true => input.stroke.shift,
+        false => char::from_u32(keysym).is_some_and(|c| c.is_ascii_uppercase()),
     };
-    composer.pending.push_back((key.serial, Some(input)));
-    send(Command::Key(key), cx);
+    let last = keys.len().saturating_sub(1);
+    let mut sent = Vec::new();
+    for (i, (keysym, serial)) in keys.into_iter().zip(first..).enumerate() {
+        composer.serial = serial;
+        // エンジンが使わなければ、最後の打鍵の分として、入力を 1 度だけ欄へ渡す。
+        let typed = (i == last).then(|| input.clone());
+        composer.pending.push_back((serial, typed));
+        sent.push(Key {
+            keysym,
+            shift: shift(keysym),
+            control: input.stroke.control,
+            alt: input.stroke.alt,
+            super_key: input.stroke.super_key,
+            serial,
+        });
+    }
+    for key in sent {
+        send(Command::Key(key), cx);
+    }
     Ok(())
+}
+
+/// 12 キーで、まだ打たずに字 `text` を見せる。`input` は、続けて押し終えて字が決まったとき（[`release`]）か、次のキーを
+/// 打つときに打つ入力。`None` なら、見せるだけで打たない。前に見せていた字は、`replace` なら捨て、そうでなければ打つ。
+pub(super) fn hold(text: String, input: Option<KeyboardInput>, replace: bool, cx: &mut App) {
+    if !replace {
+        release(cx);
+    }
+    let composer = cx.default_global::<Composer>();
+    composer.held = (!text.is_empty()).then_some((text, input));
+    redraw_field(cx);
+}
+
+/// [`hold`] で見せている字のうち、打つ入力のあるものだけを打つ。
+pub(super) fn release_letter(cx: &mut App) {
+    let held = cx.try_global::<Composer>().and_then(|c| c.held.as_ref());
+    if held.is_some_and(|(_, input)| input.is_some()) {
+        release(cx);
+    }
+}
+
+/// [`hold`] で見せている字を打つ。打つ入力の無いものは捨てる。
+pub(super) fn release(cx: &mut App) {
+    let Some(composer) = cx.try_global::<Composer>() else {
+        return;
+    };
+    if composer.held.is_none() {
+        return;
+    }
+    let composer = cx.global_mut::<Composer>();
+    let held = composer.held.take().and_then(|(_, input)| input);
+    if let (Some(input), Some(field)) = (held, composer.field.clone()) {
+        let result = enter(&field, input, cx);
+        cx.default_global::<super::InputRouting>().error = result.err();
+    }
+    redraw_field(cx);
+}
+
+fn redraw_field(cx: &mut App) {
+    let field = cx.default_global::<Composer>().field.as_ref();
+    if let Some(window) = field.map(|f| f.window) {
+        let _ = cx.update_window(window, |_, window, _| window.refresh());
+    }
+}
+
+/// 12 キーの面を替えた。`direct` なら、変換せずに打つ。
+pub(super) fn set_direct(direct: bool, cx: &mut App) {
+    cx.default_global::<Composer>().direct = direct;
+    follow(cx);
+}
+
+/// 打っている欄が、伏せる欄（パスワードなど）か。
+pub(super) fn secret(cx: &App) -> bool {
+    let field = cx.try_global::<Composer>().and_then(|c| c.field.as_ref());
+    field.is_some_and(|f| f.secret)
+}
+
+/// 打鍵とは別に、変換中の文字列が替わった回数。
+pub(super) fn breaks(cx: &App) -> u64 {
+    cx.try_global::<Composer>().map_or(0, |c| c.breaks)
+}
+
+/// 変換中の文字列の、カーソルの直前の字。結果を待っている打鍵があるときと、文節を変換しているときは `None`。
+pub(super) fn last_typed(cx: &App) -> Option<char> {
+    let composer = cx.try_global::<Composer>()?;
+    let state = &composer.state;
+    let ready = composer.pending.is_empty() && state.preedit.iter().all(|s| !s.focused);
+    let text = state.text();
+    text.get(..state.cursor.unwrap_or(text.len()))
+        .filter(|_| ready)?
+        .chars()
+        .next_back()
 }
 
 /// 打鍵の keysym。文字の出るキーは、打った文字（デッドキーの合成の結果を含む）にする。
@@ -394,6 +516,7 @@ pub(super) fn select(index: usize, candidate: String, cx: &mut App) -> bool {
         return false;
     }
     composer.serial += 1;
+    composer.breaks += 1;
     let serial = composer.serial;
     composer.pending.push_back((serial, None));
     send(
@@ -460,7 +583,9 @@ pub(crate) fn event(event: Event, cx: &mut App) {
         return;
     };
     let unused = answered(&mut composer.pending, &update);
-    composer.state = update.state;
+    if update.serial.is_none_or(|s| !composer.quiet.contains(&s)) {
+        composer.state = update.state;
+    }
     let inserted = match update.commit.is_empty() {
         true => Ok(()),
         false => insert(&field, update.commit, cx),
@@ -784,7 +909,19 @@ impl RenderOnce for FieldText {
             field.is_some() && field == self.focus.as_ref()
         });
         let mut text = self.value.to_string();
-        let state = composing.map(|c| &c.state);
+        let state = composing.map(|c| {
+            let mut state = c.state.clone();
+            if let Some((held, _)) = &c.held {
+                // まだ打っていない字を、変換中の文字列の後ろに見せる。
+                state.preedit.push(Segment {
+                    text: held.clone(),
+                    focused: false,
+                });
+                state.cursor = None;
+            }
+            state
+        });
+        let state = state.as_ref();
         let preedit = state.map_or(&[][..], |s| &s.preedit[..]);
         let highlights = preedit_highlights(&theme, &mut text, state);
         // 変換中の字の中のカーソル。エンジンが位置を知らせなければ、変換中の字の終わりに置く。文節を変換している間は、

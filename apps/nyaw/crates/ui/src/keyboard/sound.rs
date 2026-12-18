@@ -32,6 +32,26 @@ pub(super) fn jittered_pitch() -> f32 {
     )
 }
 
+/// パネル `panel` の位置 `at` から、キーの音 `sound` を鳴らす。鳴らすかと音量は全体設定（`key_sound` /
+/// `key_sound_volume`）に従う。
+pub(super) fn play(
+    panel: kernel::PanelId,
+    sound: &'static [u8],
+    at: gpui::Point<gpui::Pixels>,
+    cx: &mut gpui::App,
+) {
+    let preferences = preferences::get(cx);
+    if preferences.key_sound {
+        let play = kernel::PanelCommand::PlayAt {
+            sound: kernel::audio::Sound::Wav(sound),
+            at: kernel::Vec2::new(f32::from(at.x), f32::from(at.y)),
+            pitch: jittered_pitch(),
+            volume: preferences.key_sound_volume,
+        };
+        crate::command(panel, play, cx);
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

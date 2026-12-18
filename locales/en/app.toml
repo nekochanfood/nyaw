@@ -163,6 +163,9 @@ toggle_hint = "Shift applies to the next character; press it twice for Caps Lock
 os_button = "OS keyboard"
 candidates_more = "Show more candidates"
 candidates_less = "Show fewer candidates"
+twelve_key = "12-key"
+twelve_key_flick = "12-key (flick only)"
+space = "Space"
 
 [plugins]
 pin = "Pin to the dashboard bar"

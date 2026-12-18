@@ -28,6 +28,7 @@ mod look_keyboards;
 mod look_nav_title;
 mod look_preedit;
 mod look_toast;
+mod look_twelve_key;
 mod nav_swipe;
 mod novr_cursor;
 mod novr_keys;
@@ -93,6 +94,7 @@ const CASES: &[Case] = &[
     ("look_preedit", || report(look_preedit::main)),
     ("look_nav_title", || report(look_nav_title::main)),
     ("look_toast", || report(look_toast::main)),
+    ("look_twelve_key", || report(look_twelve_key::main)),
     ("nav_swipe", || report(nav_swipe::main)),
     ("novr_cursor", || report(novr_cursor::main)),
     ("novr_keys", || report(novr_keys::main)),
@@ -120,6 +122,7 @@ const PARALLEL: &[&str] = &[
     "look_aod",
     "look_keyboards",
     "look_preedit",
+    "look_twelve_key",
     "rotation",
     "round_clip",
     "stroke_caps",

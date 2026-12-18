@@ -1,6 +1,6 @@
 //! nyaw のキーボードの一覧（[`preferences::Keyboards`]）に足せるものと、その呼び方。言語ごとに、その言語で使う XKB の配列と、
 //! それで打った字を変換するエンジンの組を出す。
-use super::{ime, system_keyboard};
+use super::{ime, pad::Script, system_keyboard};
 use gpui::{App, SharedString};
 use kernel::subsystems::{
     ime::{Engine, Registered},
@@ -162,7 +162,8 @@ pub fn language_keyboards(code: &str, cx: &mut App) -> Vec<LanguageKeyboard> {
     let engines = engines.iter().filter(|e| e.language == code);
     let mut keyboards: Vec<LanguageKeyboard> = Vec::new();
     for engine in engines {
-        for form in &forms {
+        let pads = twelve_keys(code, Some(engine));
+        for form in forms.iter().copied().chain(&pads) {
             let keyboard = converted_by(engine, form);
             if !keyboards.contains(&keyboard) {
                 keyboards.push(keyboard);
@@ -170,7 +171,29 @@ pub fn language_keyboards(code: &str, cx: &mut App) -> Vec<LanguageKeyboard> {
         }
     }
     keyboards.extend(entry.keyboards.iter().cloned());
+    keyboards.extend(twelve_keys(code, None));
     keyboards
+}
+
+/// 言語 `code` を変換エンジン `engine` で打つ 12 キー。12 キーで打たない言語とエンジンでは空。
+fn twelve_keys(code: &str, engine: Option<&Engine>) -> Vec<LanguageKeyboard> {
+    // フリックだけで打つものは、続けて押しても字が替わらない。天地人と拼音には、フリックでは打てない字がある。
+    let forms: &[bool] = match Script::of(code, engine) {
+        Some(Script::Kana) => &[false, true],
+        Some(_) => &[false],
+        None => &[],
+    };
+    let keyboards = forms.iter().map(|&flick| LanguageKeyboard {
+        language: code.into(),
+        engine: None,
+        form: KeyboardForm::TwelveKey { flick },
+    });
+    keyboards.collect()
+}
+
+/// 12 キーの項目か。
+pub(super) fn is_twelve_key(keyboard: &LanguageKeyboard) -> bool {
+    matches!(keyboard.form, KeyboardForm::TwelveKey { .. })
 }
 
 /// キーボード `keyboard` の変換エンジン。変換しないキーボードか、エンジンを使えなければ `None`。
@@ -224,8 +247,7 @@ fn converted_by(engine: &Engine, keyboard: &LanguageKeyboard) -> LanguageKeyboar
 
 /// 言語の標準の配列（変種の無いもの）か。
 fn is_standard(keyboard: &LanguageKeyboard) -> bool {
-    let KeyboardForm::Xkb { variant, .. } = &keyboard.form;
-    variant.is_empty()
+    matches!(&keyboard.form, KeyboardForm::Xkb { variant, .. } if variant.is_empty())
 }
 
 fn xkb(language: &str, layout: &Layout) -> LanguageKeyboard {
@@ -239,7 +261,7 @@ fn xkb(language: &str, layout: &Layout) -> LanguageKeyboard {
     }
 }
 
-/// キーボードの種類の名前（一覧の 2 行目）。XKB の配列の名前と、変換するなら変換エンジンの名前。
+/// キーボードの種類の名前（一覧の 2 行目）。配列の名前と、変換するなら変換エンジンの名前。
 pub fn form_name(keyboard: &LanguageKeyboard, cx: &mut App) -> SharedString {
     let layout = layout_name(keyboard, i18n::current(cx));
     let Some(id) = &keyboard.engine else {
@@ -251,9 +273,17 @@ pub fn form_name(keyboard: &LanguageKeyboard, cx: &mut App) -> SharedString {
     format!("{layout} · {engine}").into()
 }
 
-/// XKB の配列の、`lang` での名前。XKB の一覧での名前（英語）を、xkeyboard-config に訳があれば訳す。
+/// 配列の、`lang` での名前。XKB の配列では、XKB の一覧での名前（英語）を、xkeyboard-config に訳があれば訳す。
 fn layout_name(keyboard: &LanguageKeyboard, lang: i18n::Lang) -> SharedString {
-    let KeyboardForm::Xkb { layout, variant } = &keyboard.form;
+    let (layout, variant) = match &keyboard.form {
+        KeyboardForm::Xkb { layout, variant } => (layout, variant),
+        KeyboardForm::TwelveKey { flick: true } => {
+            return i18n::translate(lang, "keyboard.twelve_key_flick");
+        }
+        KeyboardForm::TwelveKey { flick: false } => {
+            return i18n::translate(lang, "keyboard.twelve_key");
+        }
+    };
     let known = database().and_then(|db| {
         db.layouts
             .iter()
@@ -269,10 +299,12 @@ fn layout_name(keyboard: &LanguageKeyboard, lang: i18n::Lang) -> SharedString {
     }
 }
 
-/// 項目 `keyboard` の XKB の配列。
-pub(super) fn layout(keyboard: &LanguageKeyboard) -> Layout {
-    let KeyboardForm::Xkb { layout, variant } = &keyboard.form;
-    Layout::new(layout, variant)
+/// 項目 `keyboard` の XKB の配列。12 キーでは `None`。
+pub(super) fn layout(keyboard: &LanguageKeyboard) -> Option<Layout> {
+    match &keyboard.form {
+        KeyboardForm::Xkb { layout, variant } => Some(Layout::new(layout, variant)),
+        KeyboardForm::TwelveKey { .. } => None,
+    }
 }
 
 /// nyaw のキーボードの一覧。まだ決めていなければ、OS の配列と画面の言語から作る。OS の配列と変換エンジンが
@@ -490,9 +522,17 @@ mod tests {
             };
             ime::event(kernel::subsystems::ime::Event::Engines(vec![engine]), cx);
             let all = language_keyboards("ja", cx);
-            assert_eq!(all[2..], plain);
-            let names: Vec<_> = all[..2].iter().map(|k| form_name(k, cx)).collect();
-            assert_eq!(names, ["Japanese · Mozc", "English (US) · Mozc"]);
+            assert_eq!(all[4..], plain);
+            let names: Vec<_> = all[..4].iter().map(|k| form_name(k, cx)).collect();
+            assert_eq!(
+                names,
+                [
+                    "Japanese · Mozc",
+                    "English (US) · Mozc",
+                    "12-key · Mozc",
+                    "12-key (flick only) · Mozc"
+                ]
+            );
             assert!(
                 language_keyboards("de", cx)
                     .iter()

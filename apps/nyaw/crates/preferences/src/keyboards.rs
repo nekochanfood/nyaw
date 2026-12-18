@@ -29,6 +29,12 @@ pub enum KeyboardForm {
         #[serde(default, skip_serializing_if = "String::is_empty")]
         variant: String,
     },
+    /// 電話の 12 キー。キーに並ぶ字は、言語と変換エンジンで決まる。
+    TwelveKey {
+        /// 同じキーを続けて押しても、次の字に替えない（フリックで選ぶ）。
+        #[serde(default)]
+        flick: bool,
+    },
 }
 
 /// キーボードの一覧と、選んでいる項目。

@@ -163,6 +163,9 @@ toggle_hint = "Shift は次の1文字に適用され、2回押すと Caps Lock�
 os_button = "OS キーボード"
 candidates_more = "候補を広げる"
 candidates_less = "候補を閉じる"
+twelve_key = "12キー"
+twelve_key_flick = "12キー（フリックのみ）"
+space = "空白"
 
 [plugins]
 pin = "ダッシュボードのバーに固定"

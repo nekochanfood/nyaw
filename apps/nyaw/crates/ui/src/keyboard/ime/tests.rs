@@ -88,6 +88,7 @@ fn tap(text: &str, cx: &mut VisualTestContext) -> Vec<Command> {
     let input = KeyboardInput {
         stroke: keys.click(keys.code(name).unwrap()).unwrap(),
         layout: keys.layout.clone(),
+        ..KeyboardInput::default()
     };
     cx.update(|_, cx| super::super::send_key(0, input, cx));
     cx.run_until_parked();
