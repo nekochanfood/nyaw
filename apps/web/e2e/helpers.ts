@@ -19,6 +19,29 @@ export async function gotoStill(page: Page, path: string) {
   // 外部のフォントが応答しなくても、操作可能になるまで待つ
   await page.goto(path, { waitUntil: "domcontentloaded" });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
+  await waitForFonts(page);
+}
+
+/**
+ * Adobe Fonts の書体が当たるまで待つ。当たると文字の幅が変わって並びがずれるので、押してから離すまでの間にずれると、
+ * 押した所と離した所が別の要素になってクリックが届かない（メニューは開いた直後に閉じる）。キットのスクリプトが
+ * 応答しないときは、10 秒で待つのをやめる
+ */
+export async function waitForFonts(page: Page) {
+  await page
+    .waitForFunction(
+      () => {
+        const html = document.documentElement.classList;
+        return (
+          !document.querySelector('script[src*="use.typekit.net"]') ||
+          html.contains("wf-active") ||
+          html.contains("wf-inactive")
+        );
+      },
+      undefined,
+      { timeout: 10_000 },
+    )
+    .catch(() => {});
 }
 
 /**
