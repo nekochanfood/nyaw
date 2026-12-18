@@ -382,7 +382,7 @@ impl KeyboardPanel {
                         .flex()
                         .flex_col()
                         .items_center()
-                        .when(note.is_some(), |d| d.child(div().h(px(font_size::SM))))
+                        .when(note.is_some(), |d| d.child(div().h(px(font_size::XS))))
                         .child(
                             div()
                                 .debug_selector(move || format!("candidate-text-{i}"))
@@ -395,8 +395,8 @@ impl KeyboardPanel {
                                 .debug_selector(move || format!("candidate-note-{i}"))
                                 .max_w_full()
                                 .truncate()
-                                .text_size(px(font_size::SM))
-                                .line_height(px(font_size::SM))
+                                .text_size(px(font_size::XS))
+                                .line_height(px(font_size::XS))
                                 .text_color(rgba(theme.neutral_text_low))
                                 .child(note.clone())
                         })),
