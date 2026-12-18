@@ -1,34 +1,46 @@
 use super::*;
 use std::io::Read;
 
-/// fcitx5 が字に続けて送る説明を、形の分かるエンジンでは分ける。
+/// 候補の字と説明は、アドオンが知らせた字と説明をつなぐと届いた文字列になるときだけ分ける。
 #[test]
-fn notes_are_split_from_the_candidates() {
-    let split = |engine, candidate| note(engine, candidate);
+fn notes_come_from_the_addon_only_when_they_match() {
+    let panel = |shown: &[&str]| {
+        let mut panel = Panel::default();
+        panel.4 = shown
+            .iter()
+            .map(|s| (String::new(), (*s).to_owned()))
+            .collect();
+        panel
+    };
+    let word = |text: &str, note: &str, space| (text.to_owned(), note.to_owned(), space);
     let pair = |text: &str, note: &str| (text.to_owned(), note.to_owned());
+    // 説明の中の角かっこ（mozc の `[全]`）も、字の中の空白も、そのまま分けられる。mozc の包みは外す。
+    let shown = panel(&["ア [[全]カタカナ]", "hello world", "橋\nはし [用例] [人名]"]);
+    let words = [
+        word("ア", "[[全]カタカナ]", true),
+        word("hello world", "", true),
+        word("橋\nはし", "[用例] [人名]", true),
+    ];
     assert_eq!(
-        split("mozc", "令和8年12月18日 [今日の日付]"),
-        pair("令和8年12月18日", "今日の日付")
+        candidates("mozc", &shown, &words),
+        [
+            pair("ア", "[全]カタカナ"),
+            pair("hello world", ""),
+            pair("橋", "用例 人名")
+        ]
     );
+    // 空白を挟まないエンジンもある。ほかのエンジンの説明は、そのまま出す。
+    let shown = panel(&["韓나라 이름 한"]);
     assert_eq!(
-        split("mozc", "ｶﾀｶﾅ [半] [カタカナ]"),
-        pair("ｶﾀｶﾅ", "半 カタカナ")
+        candidates("hangul", &shown, &[word("韓", "나라 이름 한", false)]),
+        [pair("韓", "나라 이름 한")]
     );
-    // 用例は字の後に改行で続く。
+    // アドオンが無いか、知らせが別の更新のものなら、分けずに字として出す。
+    let shown = panel(&["今日 [今日の日付]", "明日"]);
     assert_eq!(
-        split("mozc", "橋\nはし\n川に架ける [用例]"),
-        pair("橋", "用例")
+        candidates("mozc", &shown, &[word("昨日", "", true)]),
+        [pair("今日 [今日の日付]", ""), pair("明日", "")]
     );
-    // 説明の無い候補や、括弧を含む字はそのまま。
-    assert_eq!(split("mozc", "今日"), pair("今日", ""));
-    assert_eq!(split("mozc", "[ ]"), pair("[ ]", ""));
-    assert_eq!(split("mozc", "[付]"), pair("[付]", ""));
-    assert_eq!(
-        split("hangul", "韓 나라 이름 한"),
-        pair("韓", "나라 이름 한")
-    );
-    assert_eq!(split("hangul", "韓"), pair("韓", ""));
-    assert_eq!(split("pinyin", "hello world"), pair("hello world", ""));
 }
 
 #[test]
@@ -206,6 +218,13 @@ fn mozc_converts_and_pages_through_the_candidates() {
             assert_eq!((state.selected, state.text()), chosen);
         }
         assert!(state.candidates.len() > 20, "{state:?}");
+        // 説明は、アドオンから字と分けて受け取る（`[全]` のような角かっこを含む説明も分かれる）。
+        let katakana = state.candidates.iter().zip(&state.notes);
+        let katakana: Vec<_> = katakana.filter(|(_, n)| n.contains("カタカナ")).collect();
+        assert!(
+            !katakana.is_empty() && katakana.iter().all(|(c, _)| !c.contains(['[', ' '])),
+            "{state:?}"
+        );
         let word = state.candidates[wanted].clone();
         let chosen = f.select(wanted).unwrap();
         // 候補には `[半角]` のような注記が付くことがある。

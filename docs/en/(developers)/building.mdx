@@ -30,8 +30,8 @@ Install the Rust toolchain (Cargo 1.95 or later), Git, CMake, and a C++ compiler
       ```bash
       sudo apt update
       sudo apt install -y build-essential cmake pkg-config \
-        libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev \
-        libpipewire-0.3-dev libx11-dev libxkbcommon-dev
+        libasound2-dev libclang-dev libfcitx5core-dev fcitx5-modules-dev \
+        libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev
       ```
 
       <Callout type="info" title="Debian 12 (Bookworm)">
@@ -42,7 +42,7 @@ Install the Rust toolchain (Cargo 1.95 or later), Git, CMake, and a C++ compiler
     <Tab value="Fedora">
       ```bash
       sudo dnf install -y cmake gcc gcc-c++ make pkgconf-pkg-config \
-        alsa-lib-devel clang-devel fontconfig-devel freetype-devel \
+        alsa-lib-devel clang-devel fcitx5-devel fontconfig-devel freetype-devel \
         libX11-devel libxkbcommon-devel pipewire-devel
       ```
     </Tab>
@@ -50,10 +50,12 @@ Install the Rust toolchain (Cargo 1.95 or later), Git, CMake, and a C++ compiler
     <Tab value="Arch Linux">
       ```bash
       sudo pacman -S --needed base-devel cmake \
-        alsa-lib clang fontconfig freetype2 libx11 libxkbcommon pipewire
+        alsa-lib clang fcitx5 fontconfig freetype2 libx11 libxkbcommon pipewire
       ```
     </Tab>
   </Tabs>
+
+  The fcitx5 development files build an addon that shows candidate notes (such as "today's date") apart from the candidate text. Without them the build still succeeds, and notes appear together with the text. Set `PANTHER_SKIP_FCITX=1` to skip the addon.
 </Env>
 
 ## Build and run

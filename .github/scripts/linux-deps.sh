@@ -3,8 +3,10 @@
 # `test` を指定すると、テストの実行に必要なものも用意する。
 set -euo pipefail
 # ランナーに含まれる cmake、C++ コンパイラ、pkg-config は除く。
-# libx11-dev は OpenXR ローダーの cmake 構成、libclang-dev は PipeWire のバインディング生成に使用する
-packages=(libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev)
+# libx11-dev は OpenXR ローダーの cmake 構成、libclang-dev は PipeWire のバインディング生成、libfcitx5core-dev と
+# fcitx5-modules-dev は候補の説明を分ける fcitx5 のアドオン（libpanther/subsystems/ime の build.rs）に使用する
+packages=(libasound2-dev libclang-dev libfcitx5core-dev fcitx5-modules-dev libfontconfig1-dev libfreetype-dev
+  libpipewire-0.3-dev libx11-dev libxkbcommon-dev)
 # mesa-vulkan-drivers は GPU のないランナーで描画テストを動かすソフトウェア実装（lavapipe）。
 # dbus は media のテストが起動する dbus-daemon。GTK の Python、sway、Xwayland、wtype は、ドラッグ＆ドロップのテスト
 # （desktop の tests/linux_drag.sh）が使う

@@ -30,8 +30,8 @@ Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパ�
       ```bash
       sudo apt update
       sudo apt install -y build-essential cmake pkg-config \
-        libasound2-dev libclang-dev libfontconfig1-dev libfreetype-dev \
-        libpipewire-0.3-dev libx11-dev libxkbcommon-dev
+        libasound2-dev libclang-dev libfcitx5core-dev fcitx5-modules-dev \
+        libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev
       ```
 
       <Callout type="info" title="Debian 12（Bookworm）の場合">
@@ -42,7 +42,7 @@ Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパ�
     <Tab value="Fedora">
       ```bash
       sudo dnf install -y cmake gcc gcc-c++ make pkgconf-pkg-config \
-        alsa-lib-devel clang-devel fontconfig-devel freetype-devel \
+        alsa-lib-devel clang-devel fcitx5-devel fontconfig-devel freetype-devel \
         libX11-devel libxkbcommon-devel pipewire-devel
       ```
     </Tab>
@@ -50,10 +50,12 @@ Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパ�
     <Tab value="Arch Linux">
       ```bash
       sudo pacman -S --needed base-devel cmake \
-        alsa-lib clang fontconfig freetype2 libx11 libxkbcommon pipewire
+        alsa-lib clang fcitx5 fontconfig freetype2 libx11 libxkbcommon pipewire
       ```
     </Tab>
   </Tabs>
+
+  fcitx5 の開発ファイルは、変換候補の説明（「今日の日付」など）を候補の字と分けて出すアドオンに使います。無くてもビルドでき、説明は候補の字と一緒に出ます。`PANTHER_SKIP_FCITX=1` を指定すると、アドオンのビルドを省けます。
 </Env>
 
 ## ビルドと起動

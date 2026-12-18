@@ -1,4 +1,5 @@
 //! Windows の変換エンジンを、実行ファイルの配置先（`target/<profile>`）に置く。`cargo build` だけで変換できるようになる。
+//! Linux では、候補の字と説明を分けて知らせる fcitx5 のアドオン（`fcitx/panther.cpp`）を作って置く（[`linux`]）。
 //!
 //! - `panther-mozc.exe`（日本語）: mozc のソースからビルドする（`mozc/build.sh`。10〜20 分）。`PANTHER_SKIP_MOZC` があれば作らない。
 //! - `panther-ime/`（中国語と韓国語）: librime と libhangul から作る（`engines/build.rs`。数分）。`PANTHER_SKIP_IME` があれば作らない。
@@ -38,6 +39,83 @@ fn main() {
 #[cfg(not(windows))]
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
+    if let Err(e) = linux::addon() {
+        println!(
+            "cargo:warning=the fcitx5 addon fcitx5-panther was not built or placed ({e}). Candidate notes are \
+             shown together with their text. Install the fcitx5 development files (Fcitx5Core and Fcitx5Module), \
+             or set PANTHER_SKIP_FCITX=1 to stop trying"
+        );
+    }
+}
+
+/// fcitx5 のアドオン `fcitx5-panther.so` を作り、実行ファイルの隣（`target/<profile>`）に置く。fcitx5 の開発ファイル
+/// （pkg-config の `Fcitx5Core` と `Fcitx5Module`）が要る。`PANTHER_SKIP_FCITX` があれば作らない。作れなくても
+/// `cargo build` は停止しない（候補の説明が字と一緒に出る）。配布物には `installer/linux.sh` が入れる。
+#[cfg(not(windows))]
+mod linux {
+    use std::{
+        env,
+        error::Error,
+        fs,
+        path::{Path, PathBuf},
+        process::Command,
+    };
+
+    pub fn addon() -> Result<(), Box<dyn Error>> {
+        println!("cargo:rerun-if-changed=fcitx");
+        println!("cargo:rerun-if-env-changed=PANTHER_SKIP_FCITX");
+        println!("cargo:rerun-if-env-changed=CXX");
+        let linux = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux");
+        if !linux || env::var_os("PANTHER_SKIP_FCITX").is_some() {
+            return Ok(());
+        }
+        let flags = Command::new("pkg-config")
+            .args(["--cflags", "--libs", "Fcitx5Core", "Fcitx5Module"])
+            .output()?;
+        if !flags.status.success() {
+            return Err(String::from_utf8_lossy(&flags.stderr).trim().into());
+        }
+        let flags = String::from_utf8(flags.stdout)?;
+        let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
+        let built = out.join("fcitx5-panther.so");
+        // fcitx5 5.1 のヘッダーは C++20 を使う。
+        let status = Command::new(env::var_os("CXX").unwrap_or_else(|| "c++".into()))
+            .args([
+                "-std=c++20",
+                "-O2",
+                "-Wall",
+                "-Wextra",
+                "-fPIC",
+                "-shared",
+                "fcitx/panther.cpp",
+                "-o",
+            ])
+            .arg(&built)
+            .args(flags.split_whitespace())
+            .status()?;
+        if !status.success() {
+            return Err(format!("the compiler failed ({status})").into());
+        }
+        // build.build-dir を分けると、OUT_DIR は中間ファイルの側にあり、実行ファイルの置き場が分からない
+        if env::var_os("CARGO_BUILD_BUILD_DIR").is_some() {
+            return Err(format!(
+                "build.build-dir is not supported; copy {} next to the executable",
+                built.display()
+            )
+            .into());
+        }
+        // OUT_DIR は target/<profile>/build/ime-<hash>/out（Rust 1.100 からは build/ime/<hash>/out）。build の親が配置先
+        let bin = out
+            .ancestors()
+            .find(|p| p.file_name().is_some_and(|n| n == "build"))
+            .and_then(Path::parent)
+            .ok_or("OUT_DIR is not under target/<profile>/build")?;
+        // 動いている fcitx5 が読み込んだファイルを書き換えないよう、写してから名前を変える。
+        let partial = bin.join("fcitx5-panther.so.partial");
+        fs::copy(&built, &partial)?;
+        fs::rename(&partial, bin.join("fcitx5-panther.so"))?;
+        Ok(())
+    }
 }
 
 #[cfg(windows)]

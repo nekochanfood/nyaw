@@ -71,8 +71,9 @@ install -m644 "$installer/openxr-qr/nyaw.json" "$layer/nyaw.json"
 files=$work/files
 install -Dm755 "$target/release/nyaw" "$files/nyaw"
 # Steam Audio は audio の build.rs が実行ファイルの隣に配置し、実行時も隣から読み込む。ない場合はここで失敗する
+# fcitx5-panther.so は、nyaw が起動する fcitx5 に読み込ませるアドオン（libpanther/subsystems/ime の build.rs）
 install -m644 -t "$files" \
-  "$target/release/libphonon.so" "$target/release/steamaudio-THIRDPARTY.md" \
+  "$target/release/libphonon.so" "$target/release/fcitx5-panther.so" "$target/release/steamaudio-THIRDPARTY.md" \
   "$root/LICENSE-BRAND" "$root"/packages/libpanther/LICENSE-{MIT,APACHE} "$installer/nyaw.desktop" "$installer/nyaw-plugin.xml"
 install -m644 "$app/LICENSE" "$files/LICENSE-MPL"
 # アイコンは Logo_Mini_Light.svg の clipPath を、切り抜き済みのパスに置き換えたもの。KDE などのアイコンを描く
@@ -101,7 +102,7 @@ build_appimage() {
   dir=$work/nyaw.AppDir
   install -Dm755 -t "$dir/usr/bin" "$files/nyaw"
   install -Dm644 -t "$dir/usr/lib/nyaw/openxr-qr" "$layer"/*
-  install -m644 -t "$dir/usr/bin" "$files/libphonon.so"
+  install -m644 -t "$dir/usr/bin" "$files/libphonon.so" "$files/fcitx5-panther.so"
   for doc in "${docs[@]}"; do
     install -Dm644 -t "$dir/usr/share/doc/nyaw" "$files/$doc"
   done
