@@ -57,18 +57,37 @@ mod linux {
     use std::{
         env,
         error::Error,
-        fs,
+        fs, io,
         path::{Path, PathBuf},
         process::Command,
+        time::SystemTime,
     };
 
     pub fn addon() -> Result<(), Box<dyn Error>> {
         println!("cargo:rerun-if-changed=fcitx");
         println!("cargo:rerun-if-env-changed=PANTHER_SKIP_FCITX");
         println!("cargo:rerun-if-env-changed=CXX");
+        println!("cargo:rerun-if-env-changed=PKG_CONFIG_PATH");
         let linux = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "linux");
-        if !linux || env::var_os("PANTHER_SKIP_FCITX").is_some() {
+        if !linux {
             return Ok(());
+        }
+        let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
+        // 作らなかったときも作れなかったときも、前に置いたものを残さない（残すと配布物に入る）。
+        let placed = bin(&out).map(|bin| bin.join("fcitx5-panther.so"));
+        if let Ok(placed) = &placed {
+            match fs::remove_file(placed) {
+                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                _ => {}
+            }
+        }
+        // 置き終えたときと、作らないと決めたときだけ印を作る。印が無ければ（作れなかったら）、次の `cargo build` で
+        // また試す（開発ファイルを入れた後など）。
+        let done = out.join("fcitx5-panther.done");
+        let _ = fs::remove_file(&done);
+        println!("cargo:rerun-if-changed={}", done.display());
+        if env::var_os("PANTHER_SKIP_FCITX").is_some() {
+            return mark(&done);
         }
         let flags = Command::new("pkg-config")
             .args(["--cflags", "--libs", "Fcitx5Core", "Fcitx5Module"])
@@ -77,6 +96,12 @@ mod linux {
             return Err(String::from_utf8_lossy(&flags.stderr).trim().into());
         }
         let flags = String::from_utf8(flags.stdout)?;
+        // fcitx5 を入れ替えたら作り直す。
+        let dir = Command::new("pkg-config")
+            .args(["--variable=pcfiledir", "Fcitx5Core"])
+            .output()?;
+        let dir = String::from_utf8(dir.stdout)?;
+        println!("cargo:rerun-if-changed={}/Fcitx5Core.pc", dir.trim());
         let at_least = |version: &str| {
             Command::new("pkg-config")
                 .args([&format!("--atleast-version={version}"), "Fcitx5Core"])
@@ -84,9 +109,8 @@ mod linux {
                 .is_ok_and(|s| s.success())
         };
         if !at_least("5.1.9") {
-            return Ok(());
+            return mark(&done);
         }
-        let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
         let built = out.join("fcitx5-panther.so");
         // fcitx5 5.1 のヘッダーは C++20 を使う。
         let status = Command::new(env::var_os("CXX").unwrap_or_else(|| "c++".into()))
@@ -107,13 +131,22 @@ mod linux {
         if !status.success() {
             return Err(format!("the compiler failed ({status})").into());
         }
+        let placed = placed?;
+        // 動いている fcitx5 が読み込んだファイルを書き換えないよう、写してから名前を変える。
+        let partial = placed.with_extension("so.partial");
+        fs::copy(&built, &partial)?;
+        fs::rename(&partial, &placed)?;
+        mark(&done)
+    }
+
+    /// 実行ファイルの置き場（`target/<profile>`）。
+    fn bin(out: &Path) -> Result<PathBuf, Box<dyn Error>> {
         // build.build-dir を分けると、OUT_DIR は中間ファイルの側にあり、実行ファイルの置き場が分からない
         if env::var_os("CARGO_BUILD_BUILD_DIR").is_some() {
-            return Err(format!(
-                "build.build-dir is not supported; copy {} next to the executable",
-                built.display()
-            )
-            .into());
+            return Err(
+                "build.build-dir is not supported; copy fcitx5-panther.so next to the executable"
+                    .into(),
+            );
         }
         // OUT_DIR は target/<profile>/build/ime-<hash>/out（Rust 1.100 からは build/ime/<hash>/out）。build の親が配置先
         let bin = out
@@ -121,10 +154,12 @@ mod linux {
             .find(|p| p.file_name().is_some_and(|n| n == "build"))
             .and_then(Path::parent)
             .ok_or("OUT_DIR is not under target/<profile>/build")?;
-        // 動いている fcitx5 が読み込んだファイルを書き換えないよう、写してから名前を変える。
-        let partial = bin.join("fcitx5-panther.so.partial");
-        fs::copy(&built, &partial)?;
-        fs::rename(&partial, bin.join("fcitx5-panther.so"))?;
+        Ok(bin.into())
+    }
+
+    /// 印 `done` を作る。cargo はビルドスクリプトの実行より新しいファイルを変更とみなすので、毎回実行し直さないよう古い日時にする
+    fn mark(done: &Path) -> Result<(), Box<dyn Error>> {
+        fs::File::create(done)?.set_modified(SystemTime::UNIX_EPOCH)?;
         Ok(())
     }
 }
