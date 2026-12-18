@@ -970,6 +970,12 @@ impl Fcitx {
             (&self.preedit, self.cursor)
         };
         let before: usize = self.pages[..self.page].iter().map(Vec::len).sum();
+        let shown: Vec<_> = self
+            .pages
+            .concat()
+            .iter()
+            .map(|c| note(&self.engine, c))
+            .collect();
         let listing = !self.pages[self.page].is_empty();
         // hangul は、組み立てている音節をいつも強調して送る。変換の対象になるのは、漢字の候補を出している間だけ。
         let converts = self.engine != "hangul" || listing;
@@ -982,7 +988,8 @@ impl Fcitx {
                     focused: converts && format & HIGHLIGHT != 0,
                 })
                 .collect(),
-            candidates: self.pages.concat(),
+            candidates: shown.iter().map(|(text, _)| text.clone()).collect(),
+            notes: shown.into_iter().map(|(_, note)| note).collect(),
             // 候補が無いときも、位置は 0 で届く。
             selected: usize::try_from(self.panel.5)
                 .ok()
@@ -1078,6 +1085,37 @@ fn mode(status: &str, before: Option<Mode>) -> Option<Mode> {
 /// 候補の文字列。番号（`1.`）は、押して選ぶので使わない。
 fn candidates(panel: &Panel) -> Vec<String> {
     panel.4.iter().map(|(_, t)| t.trim().to_owned()).collect()
+}
+
+/// fcitx5 が候補の字に続けて送る説明を分ける（字、説明）。fcitx5 は字と説明をつなげて 1 つの文字列で送るので、説明の
+/// 形が決まっているエンジンだけ分ける。mozc は `字 [説明]`（説明が複数なら `[説明] [説明]`、用例は字の後に改行で続く）、
+/// hangul は `漢字 意味`（漢字の候補に空白は無い）。
+// ponytail: エンジンごとの形を知っているものだけ。ほかのエンジンの説明は、字と一緒に出る。
+fn note(engine: &str, candidate: &str) -> (String, String) {
+    let whole = || (candidate.to_owned(), String::new());
+    match engine {
+        "mozc" => {
+            let (mut body, mut notes) = (candidate, Vec::new());
+            while let Some(rest) = body.strip_suffix(']')
+                && let Some((before, note)) = rest.rsplit_once('[')
+                && !note.contains(['[', ']'])
+                && let Some(before) = before.strip_suffix(' ')
+            {
+                notes.push(note);
+                body = before;
+            }
+            notes.reverse();
+            match body.lines().next() {
+                Some(text) if !text.is_empty() => (text.to_owned(), notes.join(" ")),
+                _ => whole(),
+            }
+        }
+        "hangul" => match candidate.split_once(' ') {
+            Some((text, note)) if !text.is_empty() => (text.to_owned(), note.to_owned()),
+            _ => whole(),
+        },
+        _ => whole(),
+    }
 }
 
 /// fcitx の言語（`zh_CN`）を、画面で使う言語のコードにする。言語を決めていないエンジンは `None`。

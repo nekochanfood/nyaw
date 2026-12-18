@@ -253,6 +253,7 @@ fn outcome(reply: &[u8]) -> Result<Outcome> {
     let State {
         preedit,
         candidates,
+        notes,
         selected,
         more,
         cursor,
@@ -268,6 +269,11 @@ fn outcome(reply: &[u8]) -> Result<Outcome> {
                 focused: name == "focused",
             }),
             "candidate" => candidates.push(value.into()),
+            // 直前の候補の説明。
+            "note" => {
+                notes.resize(candidates.len().saturating_sub(1), String::new());
+                notes.push(value.into());
+            }
             "selected" => *selected = Some(value.parse()?),
             "more" => *more = true,
             "cursor" => *cursor = Some(value.parse()?),

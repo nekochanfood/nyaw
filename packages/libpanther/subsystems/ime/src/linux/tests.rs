@@ -1,6 +1,36 @@
 use super::*;
 use std::io::Read;
 
+/// fcitx5 が字に続けて送る説明を、形の分かるエンジンでは分ける。
+#[test]
+fn notes_are_split_from_the_candidates() {
+    let split = |engine, candidate| note(engine, candidate);
+    let pair = |text: &str, note: &str| (text.to_owned(), note.to_owned());
+    assert_eq!(
+        split("mozc", "令和8年12月18日 [今日の日付]"),
+        pair("令和8年12月18日", "今日の日付")
+    );
+    assert_eq!(
+        split("mozc", "ｶﾀｶﾅ [半] [カタカナ]"),
+        pair("ｶﾀｶﾅ", "半 カタカナ")
+    );
+    // 用例は字の後に改行で続く。
+    assert_eq!(
+        split("mozc", "橋\nはし\n川に架ける [用例]"),
+        pair("橋", "用例")
+    );
+    // 説明の無い候補や、括弧を含む字はそのまま。
+    assert_eq!(split("mozc", "今日"), pair("今日", ""));
+    assert_eq!(split("mozc", "[ ]"), pair("[ ]", ""));
+    assert_eq!(split("mozc", "[付]"), pair("[付]", ""));
+    assert_eq!(
+        split("hangul", "韓 나라 이름 한"),
+        pair("韓", "나라 이름 한")
+    );
+    assert_eq!(split("hangul", "韓"), pair("韓", ""));
+    assert_eq!(split("pinyin", "hello world"), pair("hello world", ""));
+}
+
 #[test]
 fn fcitx_languages_become_the_codes_of_the_screens() {
     for (code, expected) in [

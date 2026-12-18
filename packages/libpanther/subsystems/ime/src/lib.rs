@@ -138,6 +138,9 @@ pub struct Segment {
 pub struct State {
     pub preedit: Vec<Segment>,
     pub candidates: Vec<String>,
+    /// 候補の説明（mozc の「今日の日付」、漢字の意味など）。`candidates` と同じ位置の候補のもので、無い候補は空。
+    /// 説明を出さないエンジンでは、候補より短い（空の）こともある。
+    pub notes: Vec<String>,
     /// 選んでいる候補の位置。予測の候補のように、まだ選んでいなければ `None`。
     pub selected: Option<usize>,
     /// [`Command::More`] で読み足せる候補がある。

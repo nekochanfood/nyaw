@@ -439,14 +439,18 @@ fn outcome(output: &[u8]) -> Result<(Outcome, Vec<u64>)> {
                             outcome.state.selected = usize::try_from(index).ok();
                         }
                         (2, Value::Bytes(candidate)) => {
-                            let mut id = 0;
+                            let (mut id, mut note) = (0, String::new());
                             for field in Fields(candidate) {
-                                if let (1, Value::Number(value)) = field? {
-                                    id = value;
+                                match field? {
+                                    (1, Value::Number(value)) => id = value,
+                                    // annotation.description（「今日の日付」「[全]」など）
+                                    (5, Value::Bytes(annotation)) => note = text(annotation, 3)?,
+                                    _ => {}
                                 }
                             }
                             ids.push(id);
                             outcome.state.candidates.push(text(candidate, 4)?);
+                            outcome.state.notes.push(note);
                         }
                         _ => {}
                     }

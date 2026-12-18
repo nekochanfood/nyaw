@@ -205,6 +205,8 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
             focused: true,
         }],
         candidates: (0..count).map(|i| format!("漢字{i}")).collect(),
+        // 説明は最初の候補にだけ付ける。
+        notes: vec!["今日の日付".into()],
         selected: Some(0),
         more,
         cursor: None,
@@ -228,6 +230,10 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     let key = kit.panel(1).try_bounds("key-AC08").unwrap();
     let first = kit.try_bounds("candidate-0").unwrap();
     assert!(first.bottom() < key.top(), "候補はキーの上に出す");
+    // 説明は、その候補の中の右下に小さく出る。説明の無い候補には出ない。
+    let note = kit.try_bounds("candidate-note-0").unwrap();
+    assert!(first.contains(&note.center()) && note.center().y > first.center().y);
+    assert!(kit.try_bounds("candidate-note-1").is_none());
     // 候補欄が出ても、キーは動かない。
     assert_eq!(key, closed);
     assert_eq!(kit.kernel.panel(1).open_top, 0.);
