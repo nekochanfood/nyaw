@@ -4,7 +4,7 @@ use super::{InputRouting, KeyboardMode, KeyboardView, ime, keyboard_kind, view::
 use design::{
     animation::{Motion, Transition},
     components::{self, Variant},
-    font_size, spacing,
+    font_size,
 };
 use gpui::{App, AppContext, Context, ScrollHandle, Window, div, point, prelude::*, px, rgba};
 use kernel::{
@@ -373,18 +373,25 @@ impl KeyboardPanel {
                 .flex_none()
                 .max_w_full()
                 .min_w(px(components::BUTTON_HEIGHT))
-                .child(div().min_w_0().truncate().child(text.clone()))
-                // 説明は、Gboard と同じく候補の右下に小さく添える。
-                .children(state.notes.get(i).filter(|n| !n.is_empty()).map(|note| {
+                // 説明は、字の下に小さく添え、字と一緒に左右の中央へそろえる（横に並べると幅を取る）。
+                .child(
                     div()
-                        .debug_selector(move || format!("candidate-note-{i}"))
-                        .flex_none()
-                        .self_end()
-                        .ml(px(spacing::XS))
-                        .text_size(px(font_size::SM))
-                        .text_color(rgba(theme.neutral_text_low))
-                        .child(note.clone())
-                }))
+                        .min_w_0()
+                        .flex()
+                        .flex_col()
+                        .items_center()
+                        .child(div().max_w_full().truncate().child(text.clone()))
+                        .children(state.notes.get(i).filter(|n| !n.is_empty()).map(|note| {
+                            div()
+                                .debug_selector(move || format!("candidate-note-{i}"))
+                                .max_w_full()
+                                .truncate()
+                                .text_size(px(font_size::SM))
+                                .line_height(px(font_size::SM))
+                                .text_color(rgba(theme.neutral_text_low))
+                                .child(note.clone())
+                        })),
+                )
                 .on_click(cx.listener(move |this, _, _, cx| {
                     // 結果を待っている間は選べないので、開いた一覧を残す。
                     if ime::select(i, candidate.clone(), cx) {
