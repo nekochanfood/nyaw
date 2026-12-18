@@ -1,4 +1,5 @@
 use super::*;
+use std::io::Read;
 
 #[test]
 fn fcitx_languages_become_the_codes_of_the_screens() {
@@ -37,7 +38,7 @@ fn start_with(name: &str, stop: Arc<AtomicBool>) -> (Dir, Fcitx) {
     // 共有の一時フォルダーに、ほかの利用者が先に置いたもの（リンクなど）を使わないよう、新しく作れたときだけ使う。
     std::fs::create_dir(&path).unwrap();
     let dir = Dir(path);
-    let fcitx = Fcitx::start(&dir.0, stop).unwrap();
+    let fcitx = Fcitx::start(&dir.0, stop, None).unwrap();
     (dir, fcitx)
 }
 
@@ -246,6 +247,82 @@ fn a_stop_ends_fcitx_even_while_waiting() {
     assert!(f.end().is_err());
 }
 
+/// アプリが落ちて学習のロックのファイルを閉じても、ファイルを渡した子（fcitx5）が終わるまでは、ほかのプロセスは
+/// ロックを取れない。
+#[test]
+fn a_shared_lock_lasts_until_the_child_ends() {
+    let dir = lock_dir("shared-lock");
+    let file = crate::lock(&dir.0).unwrap();
+    let mut command = Command::new("sleep");
+    command.arg("60");
+    share(&mut command, &file);
+    let child = Process::spawn(&mut command, None, STOP_TIMEOUT).unwrap();
+    drop(file);
+    assert!(crate::lock(&dir.0).is_err());
+    {
+        let mut child = child.child();
+        child.kill().unwrap();
+        child.wait().unwrap();
+    }
+    // 並べて走るほかの試験が子を起動すると、exec までの間だけファイルを持つことがあるので、少し待つ。
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while crate::lock(&dir.0).is_err() {
+        assert!(Instant::now() < deadline, "the lock outlived the child");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+/// 試験ごとの、学習のロックを置くディレクトリ。
+fn lock_dir(name: &str) -> Dir {
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap()
+        .as_nanos();
+    let name = format!("ime-test-{}-{nanos}-{name}", std::process::id());
+    let path = std::env::temp_dir().join(name);
+    std::fs::create_dir(&path).unwrap();
+    Dir(path)
+}
+
+/// 子（fcitx5）が起動して残ったプロセス（mozc_server）は、ロックを持たない。子が終われば、ほかのプロセスがロックを取れる。
+#[test]
+fn a_shared_lock_does_not_pass_to_what_the_child_starts() {
+    let dir = lock_dir("left-behind");
+    let file = crate::lock(&dir.0).unwrap();
+    let mut command = Command::new("sh");
+    command
+        .args(["-c", "sleep 60 >/dev/null 2>&1 & echo $!"])
+        .stdout(Stdio::piped());
+    share(&mut command, &file);
+    let child = Process::spawn(&mut command, None, STOP_TIMEOUT).unwrap();
+    drop(file);
+    let mut left = String::new();
+    {
+        let mut child = child.child();
+        child
+            .stdout
+            .take()
+            .unwrap()
+            .read_to_string(&mut left)
+            .unwrap();
+        child.wait().unwrap();
+    }
+    let left: libc::pid_t = left.trim().parse().unwrap();
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let freed = loop {
+        if crate::lock(&dir.0).is_ok() {
+            break true;
+        }
+        if Instant::now() >= deadline {
+            break false;
+        }
+        thread::sleep(Duration::from_millis(5));
+    };
+    // SAFETY: 残した sleep を終わらせるだけ。sh の子なので、終了は init が回収する。
+    unsafe { libc::kill(left, libc::SIGKILL) };
+    assert!(freed, "a process the child started kept the lock");
+}
+
 fn sleeper() -> Process {
     Process::spawn(Command::new("sleep").arg("60"), None, STOP_TIMEOUT).unwrap()
 }
@@ -426,4 +503,101 @@ fn a_dropped_bus_that_does_not_answer_ends_in_its_own_time() {
         status.and_then(|status| status.signal()),
         Some(libc::SIGKILL)
     );
+}
+
+/// 番号 `fd` のファイルを開けるよう、開ける数のソフトの上限を上げる。ハードの上限が足りなければ `false`。
+///
+/// # Safety
+///
+/// fork した子で呼ぶ。
+unsafe fn room_for(fd: libc::c_int) -> bool {
+    let need = fd as libc::rlim_t + 1;
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limit` へ書き込むだけである。
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 || limit.rlim_max < need {
+        return false;
+    }
+    limit.rlim_cur = limit.rlim_cur.max(need);
+    // SAFETY: 値を渡すだけである。
+    unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0 }
+}
+
+/// `close_range` が無いときに読む一覧（`/proc/self/fd`）からは、開ける数の上限より大きい番号のファイルも閉じる。
+#[test]
+fn listed_files_are_closed_except_the_lock() {
+    // SAFETY: 子は非同期シグナル安全な関数だけを呼び、`_exit` で終わる。
+    unsafe {
+        match libc::fork() {
+            -1 => panic!("{}", std::io::Error::last_os_error()),
+            0 => {
+                if !room_for(300) {
+                    // ハードの上限が低く、番号 300 のファイルを開けない環境では試さない。
+                    libc::_exit(0);
+                }
+                let keep = libc::dup2(1, 200);
+                let high = libc::dup2(1, 300);
+                let mut limit = libc::rlimit {
+                    rlim_cur: 128,
+                    rlim_max: 4096,
+                };
+                libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit);
+                limit.rlim_cur = 128;
+                libc::setrlimit(libc::RLIMIT_NOFILE, &limit);
+                let ok = keep == 200
+                    && high == 300
+                    && close_listed(keep)
+                    && libc::fcntl(keep, libc::F_GETFD) >= 0
+                    && libc::fcntl(high, libc::F_GETFD) < 0
+                    && libc::fcntl(0, libc::F_GETFD) < 0;
+                libc::_exit(if ok { 0 } else { 1 });
+            }
+            child => {
+                let mut status = 0;
+                assert_eq!(libc::waitpid(child, &mut status, 0), child);
+                assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0);
+            }
+        }
+    }
+}
+
+/// 一覧も読めないときに番号の順に閉じても、開ける数の上限（ソフトもハードも）より大きい番号のファイルを閉じる。
+#[test]
+fn numbered_files_above_the_limit_are_closed_except_the_lock() {
+    // SAFETY: 子は非同期シグナル安全な関数だけを呼び、`_exit` で終わる。
+    unsafe {
+        match libc::fork() {
+            -1 => panic!("{}", std::io::Error::last_os_error()),
+            0 => {
+                if !room_for(300) {
+                    // ハードの上限が低く、番号 300 のファイルを開けない環境では試さない。
+                    libc::_exit(0);
+                }
+                let keep = libc::dup2(1, 100);
+                let high = libc::dup2(1, 300);
+                let limit = libc::rlimit {
+                    rlim_cur: 128,
+                    rlim_max: 128,
+                };
+                let ok = keep == 100
+                    && high == 300
+                    && libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0
+                    && {
+                        close_numbered(keep);
+                        true
+                    }
+                    && libc::fcntl(keep, libc::F_GETFD) >= 0
+                    && libc::fcntl(high, libc::F_GETFD) < 0
+                    && libc::fcntl(0, libc::F_GETFD) < 0;
+                libc::_exit(if ok { 0 } else { 1 });
+            }
+            child => {
+                let mut status = 0;
+                assert_eq!(libc::waitpid(child, &mut status, 0), child);
+                assert!(libc::WIFEXITED(status) && libc::WEXITSTATUS(status) == 0);
+            }
+        }
+    }
 }

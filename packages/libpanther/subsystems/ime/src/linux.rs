@@ -3,8 +3,12 @@
 //! fcitx5 を起動し、設定と辞書も専用の場所に置く。
 
 use std::{
+    fs::File,
     io::{BufRead, BufReader},
-    os::unix::process::CommandExt,
+    os::{
+        fd::{AsRawFd, RawFd},
+        unix::process::CommandExt,
+    },
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
@@ -175,6 +179,168 @@ impl Process {
     }
 }
 
+/// `command` で起動する子が終了するまで、`file` を開いたまま持つ番のプロセスを、子の子として残す。子が終了するまで、
+/// ファイルのロックは外れない。
+///
+/// 子自身には渡さない。渡すと、子の起動したプロセスにも引き継がれ（fcitx5 は、デスクトップと共有する mozc_server を
+/// 起動することがある）、子が終了してもロックが外れない。番のプロセスは、ほかのファイルをすべて閉じ、子が終了すると
+/// （`PR_SET_PDEATHSIG`）終了する。
+fn share(command: &mut Command, file: &File) {
+    let fd = file.as_raw_fd();
+    // SAFETY: fork した子で exec の前に、非同期シグナル安全な関数（getpid、fork）だけを呼ぶ。`keep` も同じ。
+    unsafe {
+        command.pre_exec(move || {
+            let parent = libc::getpid();
+            match libc::fork() {
+                -1 => Err(std::io::Error::last_os_error()),
+                0 => keep(fd, parent),
+                _ => Ok(()),
+            }
+        })
+    };
+}
+
+/// 番のプロセス: `fd` のほかのファイルを閉じ、親（`parent`）が終了するまで待って終了する。
+///
+/// # Safety
+///
+/// [`share`] が fork した番のプロセスで呼ぶ。非同期シグナル安全な関数とシステムコールだけを呼ぶ。
+unsafe fn keep(fd: RawFd, parent: libc::pid_t) -> ! {
+    unsafe {
+        // 開いたままにすると、ほかのファイルも親の代わりに持ち続ける（exec の失敗を伝える管を閉じず、起動が終わらないなど）。
+        close_except(fd);
+        if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL) != 0 || libc::getppid() != parent {
+            libc::_exit(0);
+        }
+        loop {
+            libc::pause();
+        }
+    }
+}
+
+/// `fd` のほかのファイルをすべて閉じる。`close_range`（Linux 5.9 以降）が無ければ、開いているファイルの一覧
+/// （`/proc/self/fd`）を読んで閉じる。一覧も読めなければ、番号の順に 1 つずつ閉じる。
+///
+/// # Safety
+///
+/// ほかのスレッドの無い、fork した子で呼ぶ。
+unsafe fn close_except(fd: RawFd) {
+    let fd = fd as libc::c_uint;
+    // SAFETY: 引数は数だけで、メモリを渡さない。
+    let range = |first: libc::c_uint, last: libc::c_uint| unsafe {
+        first > last || libc::syscall(libc::SYS_close_range, first, last, 0 as libc::c_uint) == 0
+    };
+    if (fd == 0 || range(0, fd - 1))
+        && (fd == libc::c_uint::MAX || range(fd + 1, libc::c_uint::MAX))
+    {
+        return;
+    }
+    // 上限の数は、すでに開いているファイルの番号の上限ではない（上限を下げても、それより大きい番号のファイルは開いたまま）。
+    // SAFETY: 呼び出し元と同じく、fork した子で呼ぶ。
+    if unsafe { close_listed(fd as RawFd) } {
+        return;
+    }
+    // SAFETY: 呼び出し元と同じく、fork した子で呼ぶ。
+    unsafe { close_numbered(fd as RawFd) };
+}
+
+/// `keep` のほかのファイルを、番号の順に 1 つずつ閉じる。番号は、開ける数の上限と、Linux が既定で許す番号の上限
+/// （`fs.nr_open` の既定の 1048576）の大きい方まで試す。上限を下げても、それより大きい番号のファイルは開いたままのためである。
+///
+/// # Safety
+///
+/// ほかのスレッドの無い、fork した子で呼ぶ。
+unsafe fn close_numbered(keep: RawFd) {
+    const NR_OPEN: libc::rlim_t = 1 << 20;
+    // SAFETY: `rlimit` は、すべて 0 でも正しい値で、`getrlimit` が書き込む。
+    let mut limit: libc::rlimit = unsafe { std::mem::zeroed() };
+    let max = match unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } {
+        0 => limit.rlim_cur.max(limit.rlim_max).max(NR_OPEN),
+        _ => NR_OPEN,
+    }
+    .min(libc::c_int::MAX as libc::rlim_t) as libc::c_int;
+    for other in (0..max).filter(|&other| other != keep) {
+        // SAFETY: 閉じるだけで、閉じたファイルは使わない。
+        unsafe { libc::close(other) };
+    }
+}
+
+/// 開いているファイルの一覧（`/proc/self/fd`）を読み、`keep` のほかのファイルをすべて閉じる。一覧を読めなければ `false`。
+///
+/// # Safety
+///
+/// ほかのスレッドの無い、fork した子で呼ぶ。非同期シグナル安全なシステムコールだけを呼び、メモリを確保しない。
+unsafe fn close_listed(keep: RawFd) -> bool {
+    // SAFETY: 終端の 0 を持つ文字列を渡す。
+    let dir = unsafe {
+        libc::open(
+            c"/proc/self/fd".as_ptr(),
+            libc::O_RDONLY | libc::O_DIRECTORY | libc::O_CLOEXEC,
+        )
+    };
+    if dir < 0 {
+        return false;
+    }
+    let mut buf = [0u8; 4096];
+    // 読みながら閉じると一覧が変わるので、閉じるものが無くなるまで、初めから読み直す。
+    loop {
+        // SAFETY: 引数は数だけで、メモリを渡さない。
+        if unsafe { libc::lseek(dir, 0, libc::SEEK_SET) } < 0 {
+            // SAFETY: 自分で開いたファイルを閉じる。
+            unsafe { libc::close(dir) };
+            return false;
+        }
+        let mut closed = false;
+        loop {
+            // SAFETY: `buf` の長さまでだけ書き込む。
+            let n =
+                unsafe { libc::syscall(libc::SYS_getdents64, dir, buf.as_mut_ptr(), buf.len()) };
+            if n <= 0 {
+                if n < 0 {
+                    // SAFETY: 自分で開いたファイルを閉じる。
+                    unsafe { libc::close(dir) };
+                    return false;
+                }
+                break;
+            }
+            // `linux_dirent64` は、長さ（16 バイト目から 2 バイト）、種類（18 バイト目）、名前（19 バイト目から、0 で終わる）。
+            let mut at = 0;
+            while at + 19 < n as usize {
+                let len = u16::from_ne_bytes([buf[at + 16], buf[at + 17]]) as usize;
+                // 壊れた長さでは、読むのをやめる（fork した子では panic させない）。
+                if len < 20 || at + len > n as usize {
+                    break;
+                }
+                let name = buf[at + 19..at + len]
+                    .split(|&b| b == 0)
+                    .next()
+                    .unwrap_or(&[]);
+                at += len;
+                let mut other: RawFd = 0;
+                if name.is_empty() || !name.iter().all(u8::is_ascii_digit) {
+                    continue;
+                }
+                for digit in name {
+                    other = other
+                        .saturating_mul(10)
+                        .saturating_add(RawFd::from(digit - b'0'));
+                }
+                if other != keep && other != dir {
+                    // SAFETY: 閉じるだけで、閉じたファイルは使わない。
+                    unsafe { libc::close(other) };
+                    closed = true;
+                }
+            }
+        }
+        if !closed {
+            break;
+        }
+    }
+    // SAFETY: 自分で開いたファイルを閉じる。
+    unsafe { libc::close(dir) };
+    true
+}
+
 fn lock(child: &Mutex<Child>) -> MutexGuard<'_, Child> {
     child.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -311,7 +477,11 @@ pub(crate) struct Fcitx {
 impl Fcitx {
     /// 設定と辞書を `dir` に置く fcitx5 を起動する。`stop` が立つと、起動や応答を待っている途中でも fcitx5 を終了させ、
     /// 待っている呼び出しを `Err` で戻す。
-    pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
+    ///
+    /// `lock` は、fcitx5 が終了するまで番のプロセスにも持たせる（[`share`]。[`crate::lock`] のロックは、開いたファイルを
+    /// 閉じるまで外れない）。このアプリが落ちると fcitx5 は終了を頼まれて学習を書き出すので、書き出し終えて終了するまで、
+    /// 次に起動したアプリにロックを取らせない。
+    pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>, lock: Option<&File>) -> Result<Self> {
         let config = dir.join("fcitx5/config");
         os::write_file(&config.join("config"), CONFIG)?;
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
@@ -362,19 +532,20 @@ impl Fcitx {
             }
         };
         let address = address.trim();
-        let fcitx = Process::spawn(
-            Command::new("fcitx5")
-                .args(["-D", "--keep", "--disable", DISABLED])
-                .env("DBUS_SESSION_BUS_ADDRESS", address)
-                .env("FCITX_CONFIG_HOME", &config)
-                .env("FCITX_DATA_HOME", dir.join("fcitx5/data"))
-                .env_remove("DISPLAY")
-                .env_remove("WAYLAND_DISPLAY")
-                .stdout(Stdio::null()),
-            Some(start.clone()),
-            STOP_TIMEOUT,
-        )
-        .map_err(|e| format!("fcitx5: {e}"))?;
+        let mut command = Command::new("fcitx5");
+        command
+            .args(["-D", "--keep", "--disable", DISABLED])
+            .env("DBUS_SESSION_BUS_ADDRESS", address)
+            .env("FCITX_CONFIG_HOME", &config)
+            .env("FCITX_DATA_HOME", dir.join("fcitx5/data"))
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .stdout(Stdio::null());
+        if let Some(lock) = lock {
+            share(&mut command, lock);
+        }
+        let fcitx = Process::spawn(&mut command, Some(start.clone()), STOP_TIMEOUT)
+            .map_err(|e| format!("fcitx5: {e}"))?;
         let watching = watch(&daemon, &fcitx, stop.clone(), start.clone())?;
         // `watch` が子を終了させて呼び出しが戻ったときは、呼び出しのエラーではなく、その理由を返す。
         type Error = Box<dyn std::error::Error + Send + Sync>;

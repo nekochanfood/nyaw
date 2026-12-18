@@ -159,9 +159,13 @@ Use **…** in the list to reorder or remove keyboards. At least one keyboard is
 
 Keyboards named with a conversion engine, such as "Japanese · Mozc", convert what you type in nyaw text fields. Candidates appear in a row above the keys. Press the button at the right end to see the rest.
 
+On Windows, nyaw includes a Japanese conversion engine. It runs separately from the IME set up in Windows, so it doesn't use that IME's dictionary or history.
+
 On Linux, install [fcitx5](https://fcitx-im.org/) and the engine for your language, such as `fcitx5-mozc`, and the keyboards become available to add. nyaw starts its own fcitx5, so the input method on your desktop isn't affected.
 
 Password fields don't convert text.
+
+When two copies of nyaw are running, only the one where you first selected a text field or opened the keyboard settings can convert, so they don't overwrite each other's learned words.
 
 ## Settings
 

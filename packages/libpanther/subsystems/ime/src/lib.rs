@@ -1,12 +1,14 @@
 //! 文字の変換（IME）。アプリの中の入力欄に打った字を変換エンジンへ渡し、変換中の文字列と候補、確定した文字列を返す。
 //! OS の IME やほかのアプリの入力には関わらない。
 //!
-//! 変換エンジンは OS ごとに異なる（[`Backend`] の実装）。Linux では、このアプリ専用に起動した fcitx5 を使う。
+//! 変換エンジンは OS ごとに異なる（[`Backend`] の実装）。Linux では、このアプリ専用に起動した fcitx5 を使う。Windows では、
+//! 同梱の mozc を使う。
 //! エンジンとのやり取りはワーカースレッドが行い、呼び出し側は [`Command`] を送り、[`Event`] を後で受け取る。
 
 use std::{
     fmt,
-    path::PathBuf,
+    fs::{File, OpenOptions, TryLockError},
+    path::{Path, PathBuf},
     sync::{
         Arc, Mutex,
         atomic::{AtomicBool, Ordering},
@@ -19,6 +21,8 @@ use std::{
 pub mod keysym;
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(windows)]
+mod windows;
 
 /// 変換エンジン（日本語の mozc、中国語の拼音など）。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -147,6 +151,10 @@ impl std::error::Error for Interrupted {}
 /// エンジンとのやり取り。どの呼び出しもワーカースレッドから行い、結果が出るまで戻らない。`Err` はエンジンを続けて使えない
 /// 異常（落ちた、応答しない）を表し、呼び出し側は実装を破棄して、次に必要になったときに起動し直す。
 trait Backend {
+    /// エンジンがまだ動いている。終了していれば、ワーカーは次の `Begin` で起動し直す。
+    fn alive(&mut self) -> bool {
+        true
+    }
     fn engines(&mut self) -> Result<Vec<Engine>>;
     /// `engine` に切り替え、変換中の文字列を捨てる。
     fn begin(&mut self, engine: &str) -> Result<()>;
@@ -284,12 +292,83 @@ impl Ime {
 
 #[cfg(target_os = "linux")]
 fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
-    Ok(Box::new(linux::Fcitx::start(&dir, stop.clone())?))
+    let lock = lock(&dir)?;
+    let backend = Box::new(linux::Fcitx::start(&dir, stop.clone(), Some(&lock))?);
+    Ok(Box::new(Locked {
+        backend,
+        _lock: lock,
+    }))
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+fn backend(dir: PathBuf, stop: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
+    let lock = lock(&dir)?;
+    let backend = Box::new(windows::Mozc::start(&dir, stop.clone())?);
+    Ok(Box::new(Locked {
+        backend,
+        _lock: lock,
+    }))
+}
+
+#[cfg(not(any(target_os = "linux", windows)))]
 fn backend(_: PathBuf, _: &Arc<AtomicBool>) -> Result<Box<dyn Backend>> {
     Err("no input method engine for this system".into())
+}
+
+/// 学習した内容（`dir`）を使うプロセスを 1 つにするロックの、ファイルの名前。
+const LOCK: &str = "lock";
+
+/// `dir` に置く学習した内容を、このプロセスだけが使えるようにする。返したファイルを閉じるまでロックを持つ。
+///
+/// 同じ利用者がアプリを 2 つ起動すると、エンジンも 2 つ起動し、後から終了した方が、先に終了した方の書き出した内容を
+/// 上書きする。そのため、後から起動した方は `Err` を返し、エンジンを起動しない（変換せずに入力する）。ロックは OS が
+/// 管理するので、アプリが落ちたときも残らない。アプリが落ちた後もエンジンは学習を書き出すので、エンジンが終わるまでは
+/// エンジンもロックを持つ（Linux では fcitx5 の子の番のプロセスがこのファイルを持ち、Windows では mozc が保存先に自分のロックを取る）。
+fn lock(dir: &Path) -> Result<File> {
+    std::fs::create_dir_all(dir)?;
+    let file = OpenOptions::new()
+        .create(true)
+        .truncate(false)
+        .write(true)
+        .open(dir.join(LOCK))?;
+    match file.try_lock() {
+        Ok(()) => Ok(file),
+        Err(TryLockError::WouldBlock) => {
+            Err("another process is using the input method engine".into())
+        }
+        Err(TryLockError::Error(e)) => Err(e.into()),
+    }
+}
+
+/// [`lock`] を持ったエンジン。ドロップすると、エンジンが終了して学習した内容を書き出してから、ロックを外す。
+struct Locked {
+    backend: Box<dyn Backend>,
+    /// フィールドは宣言の順にドロップされるので、`backend` より後に置く。
+    _lock: File,
+}
+
+impl Backend for Locked {
+    fn alive(&mut self) -> bool {
+        self.backend.alive()
+    }
+    fn engines(&mut self) -> Result<Vec<Engine>> {
+        self.backend.engines()
+    }
+    fn begin(&mut self, engine: &str) -> Result<()> {
+        self.backend.begin(engine)
+    }
+    fn key(&mut self, key: Key) -> Result<Outcome> {
+        self.backend.key(key)
+    }
+    fn select(&mut self, index: usize) -> Result<Outcome> {
+        self.backend.select(index)
+    }
+    fn more(&mut self) -> Result<Outcome> {
+        self.backend.more()
+    }
+    fn end(&mut self) -> Result<()> {
+        self.backend.end()
+    }
 }
 
 /// ワーカーの本体。[`Ime`] がドロップされるまで、依頼を順に処理する。
@@ -316,6 +395,12 @@ fn run(
             Command::List => !failed,
             _ => false,
         };
+        // 入力の開始の前に終了していたエンジンは、その開始で起動し直す（使ってから落ちたと分かるのを待たない）。
+        if matches!(command, Command::Begin { .. }) && backend.as_mut().is_some_and(|b| !b.alive())
+        {
+            logger::info!("the input method engine has exited");
+            backend = None;
+        }
         if backend.is_none() && starts {
             failed = false;
             backend = start()

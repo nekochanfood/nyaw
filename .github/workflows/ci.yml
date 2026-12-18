@@ -30,6 +30,8 @@ env:
   # Clippy とワークスペースのテストは空間音響（phonon）を使用しないため、Steam Audio SDK（約180MB）のダウンロードを抑止する。
   # Steam Audio を読み込むテストは、test ジョブの専用のステップで指定を外して実行する
   PANTHER_SKIP_PHONON: "1"
+  # 変換エンジン（mozc）は、mozc.yml がビルドする。`cargo build` の中ではビルドしない
+  PANTHER_SKIP_MOZC: "1"
 
 # Rust のバージョンは各ワークフローの dtolnay/rust-toolchain で固定する（prepare-release.yml と release.yml も同じ値にする）。
 # rust-cache のキーには Rust のバージョンが含まれる。stable を指定すると、

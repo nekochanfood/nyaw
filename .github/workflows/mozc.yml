@@ -1,0 +1,38 @@
+name: Build mozc
+
+# Windows の配布物に含める変換エンジン（panther-mozc.exe）を、ソースからビルドするかキャッシュから取り出し、
+# アーティファクト panther-mozc にする。windows.yml と release.yml から呼び出す
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    # mozc が取得する Clang は、windows-latest の Visual Studio の標準ライブラリに対応していないため、2022 を使う
+    runs-on: windows-2022
+    timeout-minutes: 120
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      # 中身を決めるのは mozc/ のファイルだけなので、変わらなければビルドし直さない（ビルドには数十分かかる）
+      - id: cache
+        uses: actions/cache@v6
+        with:
+          path: mozc-out
+          key: panther-mozc-${{ hashFiles('packages/libpanther/subsystems/ime/mozc/**') }}
+      # 作業ディレクトリは、Windows のパスの長さの上限に収まるよう、短い名前にする
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: sh packages/libpanther/subsystems/ime/mozc/build.sh /c/m mozc-out
+      - uses: actions/upload-artifact@v7
+        with:
+          name: panther-mozc
+          path: mozc-out
+          if-no-files-found: error
+          # すべてのジョブを再実行しても失敗しないようにする
+          overwrite: true

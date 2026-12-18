@@ -46,10 +46,18 @@ Invoke-Checked $setup[0].FullName @(
     "/DIR=`"$app`"", "/LOG=`"$(Join-Path $work 'setup.log')`""
 )
 $files = 'nyaw.exe', 'phonon.dll', 'steamaudio-THIRDPARTY.md',
+    'panther-mozc.exe', 'panther-mozc-THIRDPARTY.html',
     'LICENSE-MPL', 'LICENSE-BRAND', 'LICENSE-MIT', 'LICENSE-APACHE'
 foreach ($file in $files) {
     if (-not (Test-Path (Join-Path $app $file))) { throw "$file was not installed" }
 }
+
+# 変換エンジンは、標準入力が閉じると学習した内容を保存して終了する
+Write-Host '== input method engine'
+$profileDir = Join-Path $work 'mozc'
+$null | & (Join-Path $app 'panther-mozc.exe') $profileDir
+if ($LASTEXITCODE -ne 0) { throw "panther-mozc.exe exited with $LASTEXITCODE" }
+if (-not (Test-Path (Join-Path $profileDir 'segment.db'))) { throw 'panther-mozc.exe did not save its data' }
 
 # プラグインのパッケージ（.nyawplugin）を nyaw で開く関連付け
 Write-Host '== plugin package association'
