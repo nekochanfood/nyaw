@@ -84,6 +84,47 @@ fn every_engine_converts_and_the_input_moves_between_them() {
 }
 
 /// `engine` で `typed` を打った後の状態。
+/// キーに併記する字母の表が、エンジンが実際に受け取る字母と一致する。
+#[test]
+#[ignore = "needs panther-ime.exe"]
+fn the_letters_match_the_engines() {
+    let dir = Dir::new("letters");
+    let exe = program(mozc::PROGRAM);
+    let mut e = Engines::at(exe.parent().unwrap(), &dir.0, Arc::default());
+    let layouts = ["2", "3f", "39", "3s", "32", "ahn"].map(|l| ("hangul", Some(l)));
+    let rime = [("rime:bopomofo_tw", None), ("rime:cangjie5", None)];
+    for (engine, layout) in layouts.into_iter().chain(rime) {
+        if let Some(layout) = layout {
+            e.set(engine, "layout", layout).unwrap();
+        }
+        let listed = e.engines().unwrap();
+        let letters = listed.iter().find(|e| e.id == engine).unwrap().letters;
+        assert!(!letters.is_empty(), "{engine}");
+        for letter in letters.split(' ') {
+            let key = letter.chars().next().unwrap();
+            let letter = &letter[2..];
+            // 声調は、音節の後にだけ入る。
+            let after = if "ˇˋˊ˙".contains(letter) {
+                "a8"
+            } else {
+                ""
+            };
+            e.begin(engine).unwrap();
+            let mut typed = String::new();
+            for c in after.chars().chain([key]) {
+                let o = e.key(Key {
+                    keysym: keysym::of_char(c),
+                    shift: c.is_ascii_uppercase(),
+                    ..Key::default()
+                });
+                let o = o.unwrap();
+                typed = o.commit + &o.state.text();
+            }
+            assert!(typed.contains(letter), "{engine} {layout:?} {key}: {typed}");
+        }
+    }
+}
+
 /// 半角/全角やカタカナのキーで替えた入力モードが分かる。入力を始めなおすとひらがなに戻り、モードの無いエンジンでは無い。
 #[test]
 #[ignore = "needs panther-mozc.exe and panther-ime.exe"]

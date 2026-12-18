@@ -457,9 +457,15 @@ fn editing_the_keyboards_keeps_the_selected_one() {
     let mut k = Keyboards::default().with([en.clone(), ja.clone(), en.clone(), de.clone()]);
     assert_eq!(k.list(), [en.clone(), ja.clone(), de.clone()]);
     k.select(1);
-    k.swap(0, 1);
+    k.move_to(0, 1);
     assert_eq!((k.selected(), k.current()), (0, Some(&ja)));
-    k.swap(0, 3);
+    // 離れた所へ移すと、間の項目が詰まる。
+    k.move_to(2, 0);
+    assert_eq!(k.list(), [de.clone(), ja.clone(), en.clone()]);
+    assert_eq!((k.selected(), k.current()), (1, Some(&ja)));
+    k.move_to(0, 2);
+    assert_eq!((k.selected(), k.current()), (0, Some(&ja)));
+    k.move_to(0, 3);
     assert_eq!(k.list(), [ja.clone(), en.clone(), de.clone()]);
     k.select(2);
     k.remove(1);

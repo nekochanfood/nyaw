@@ -100,6 +100,8 @@ pub enum PanelCommand {
     FullDetail(bool),
     /// レーザーを透過させる（`Overlay::set_pass_through`。視界の端に配置する表示専用のパネル向け）。
     PassThrough(bool),
+    /// 上端からこの高さ（px）まで、レーザーを素通りさせる（`Overlay::set_open_top`。中身の高さだけが変わるパネル向け）。
+    OpenTop(f32),
     /// 中身の入力を止める（`Overlay::set_input_blocked`。レーザーは指し、掴む・角で大きさを変える操作はできる）。
     BlockInput(bool),
     /// 表示・非表示の遷移を不透明度のみで行う（`Overlay::set_fade_only`。アニメーションはパネル自身が描画する）。
@@ -1201,6 +1203,7 @@ impl<B: VrBackend> Kernel<B> {
                 }
             }
             PanelCommand::PassThrough(pass) => self.overlay.set_pass_through(panel, pass),
+            PanelCommand::OpenTop(height) => self.overlay.set_open_top(panel, height),
             PanelCommand::BlockInput(on) => self.overlay.set_input_blocked(panel, on),
             PanelCommand::FadeOnly(fade_only) => self.overlay.set_fade_only(panel, fade_only),
             PanelCommand::DockSlot(tilt) => self.overlay.set_dock_slot(panel, tilt),

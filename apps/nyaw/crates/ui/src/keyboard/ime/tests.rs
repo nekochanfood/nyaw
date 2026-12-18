@@ -642,6 +642,7 @@ fn an_empty_engine_list_is_checked_again(cx: &mut TestAppContext) {
     });
     assert_eq!(lists(cx), 1);
     let engine = Engine {
+        letters: "",
         id: "mozc".into(),
         name: "Mozc".into(),
         language: "ja".into(),

@@ -11,7 +11,7 @@
 //   end                    変換中の文字列を捨てる
 // 結果は「名前、空白、値」の行の並び。変換中の文字列と候補の行は、順に並べる。
 //   used 1 / commit <文字列> / text <文字列> / focused <文字列> / cursor <バイト単位の位置> / candidate <文字列> /
-//   selected <位置> / more 1
+//   note <直前の候補の説明> / selected <位置> / more 1
 //
 // 標準入力が閉じたら、学習した内容を保存して終わる。
 // 使い方: <実行ファイル> <学習した内容の保存先>（辞書と rime.dll は、実行ファイルと同じ場所に置く）
@@ -73,6 +73,8 @@ struct Outcome {
   // preedit の中のカーソルの位置（バイト単位）。無ければ負。
   int cursor = -1;
   std::vector<std::string> candidates;
+  // 候補の説明（Rime の comment、漢字の意味）。candidates と同じ位置。
+  std::vector<std::string> notes;
   int selected = -1;
   bool more = false;
 };
@@ -224,6 +226,9 @@ class Rime : public Engine {
             break;
           }
           outcome.candidates.push_back(candidate.candidate.text);
+          outcome.notes.push_back(candidate.candidate.comment != nullptr
+                                      ? candidate.candidate.comment
+                                      : "");
         }
         api_->candidate_list_end(&candidate);
       }
@@ -359,6 +364,8 @@ class Hangul : public Engine {
     if (list_ != nullptr) {
       for (int i = 0; i < hanja_list_get_size(list_); ++i) {
         outcome.candidates.push_back(hanja_list_get_nth_value(list_, i));
+        const char* comment = hanja_list_get_nth_comment(list_, i);
+        outcome.notes.push_back(comment != nullptr ? comment : "");
       }
       outcome.selected = selected_;
     }
@@ -486,8 +493,11 @@ std::string Serialize(const Outcome& outcome) {
   if (outcome.cursor >= 0) {
     Line(&reply, "cursor", std::to_string(outcome.cursor));
   }
-  for (const std::string& candidate : outcome.candidates) {
-    Line(&reply, "candidate", candidate);
+  for (size_t i = 0; i < outcome.candidates.size(); ++i) {
+    Line(&reply, "candidate", outcome.candidates[i]);
+    if (i < outcome.notes.size()) {
+      Line(&reply, "note", outcome.notes[i]);
+    }
   }
   if (outcome.selected >= 0) {
     Line(&reply, "selected", std::to_string(outcome.selected));

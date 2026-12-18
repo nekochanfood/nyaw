@@ -99,13 +99,21 @@ fn kanji() -> State {
         "ＫＡＮＪＩ",
         "かんじの長い候補は省略せずに並べる",
     ];
-    let words = words.iter().cycle().take(90);
+    let words: Vec<_> = words.iter().cycle().take(90).collect();
+    // 説明（mozc の annotation）は、候補の右下に小さく出る。
+    let note = |w: &str| match w {
+        "ｶﾝｼﾞ" => "半角",
+        "ＫＡＮＪＩ" => "全角",
+        "莞爾" => "にっこり笑う",
+        _ => "",
+    };
     State {
         preedit: vec![Segment {
             text: "漢字".into(),
             focused: true,
         }],
-        candidates: words.map(|w| w.to_string()).collect(),
+        candidates: words.iter().map(|w| w.to_string()).collect(),
+        notes: words.iter().map(|w| note(w).to_owned()).collect(),
         selected: Some(1),
         more: false,
         cursor: None,
@@ -173,6 +181,7 @@ pub fn main() {
             k.select(1);
         });
         let engine = Engine {
+            letters: "",
             id: "mozc".into(),
             name: "Mozc".into(),
             language: "ja".into(),

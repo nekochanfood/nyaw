@@ -79,6 +79,7 @@ impl<V: Render> Panels<V> {
         for (panel, hand, input) in panels::pump(kernel, &mut self.bridges) {
             inputs[panel].push((hand, input));
         }
+        cx.cx.update(|cx| panels::sync_held(&self.bridges, cx));
         for (panel, (window, inputs)) in self.windows.iter().copied().zip(inputs).enumerate() {
             cx.cx
                 .update_window(window, |_, window, cx| {

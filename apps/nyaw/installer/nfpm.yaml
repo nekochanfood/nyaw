@@ -24,6 +24,7 @@ contents:
       mode: 0755
   - src: ./libphonon.so
     dst: /usr/lib/nyaw/libphonon.so
+  # 候補の字と説明を分けるアドオン（fcitx5-panther.so）は、作れたときだけ linux.sh が足す
   # アプリの更新は、実行ファイルの隣の update-info で配布形式と取得先を判別する（libpanther/subsystems/update の UpdateInfo）
   - src: ./update-info
     dst: /usr/lib/nyaw/update-info

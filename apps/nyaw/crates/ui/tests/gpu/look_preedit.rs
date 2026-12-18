@@ -112,6 +112,7 @@ pub fn main() {
             *k = k.clone().with([mozc]);
         });
         let engine = Engine {
+            letters: "",
             id: "mozc".into(),
             name: "Mozc".into(),
             language: "ja".into(),

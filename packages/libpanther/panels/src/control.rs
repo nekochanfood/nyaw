@@ -82,6 +82,9 @@ pub struct PanelControl {
     pub hold: HashMap<Hand, f32>,
     /// 長押しを待たずに押下する要素を指している手。入力の配送（[`dispatch_input`]）が書き、[`sync_press`] が読む。
     pub immediate: std::collections::HashSet<(PanelId, Hand)>,
+    /// タッチの長押しを待ち終えて、マウスの押下になっている手。変換（[`pump`]）のあとに [`sync_held`] が書き、入力の配送
+    /// （[`dispatch_input`]）が [`requests::press::Held`] に写す。
+    pub held: std::collections::HashSet<(PanelId, Hand)>,
     /// 手ごとのツールチップ文字列（ポイント先の要素が [`requests::tooltip::Tooltips`] に設定した内容）と、
     /// カーソルに対する表示位置（上下）。フレームループが [`sync_tooltips`] で書き込み、ツールチップパネルが描画する。
     pub tooltip: HashMap<Hand, gpui::SharedString>,

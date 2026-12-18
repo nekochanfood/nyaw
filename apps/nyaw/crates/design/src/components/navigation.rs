@@ -64,6 +64,8 @@ struct State<P> {
     bounds: Bounds<Pixels>,
     /// 今の動きがスワイプから始まった（指に付いて全幅で動く。フェードしない）。抜けきるか定位置に戻るまで続く。
     swiped: bool,
+    /// スワイプの候補（[`Gesture::Pressed`]）にした押下を送った VR の手（ウィンドウの入力は `None`）。
+    pressed_by: Option<u8>,
 }
 
 impl<P> State<P> {
@@ -196,6 +198,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                 gesture: Gesture::Idle,
                 bounds: Bounds::default(),
                 swiped: false,
+                pressed_by: None,
             }
         });
 
@@ -327,8 +330,16 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                     }
                 });
                 let st = state.clone();
-                window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
+                window.on_mouse_event(move |e: &MouseDownEvent, phase, window, cx| {
                     let now = crate::drive::now();
+                    // 行を掴んだ手の押下は、その手が動く前でもスワイプの候補から外す（ほかの手の押下を候補にできる）。
+                    let window_id = window.window_handle().window_id();
+                    let s = st.read(cx);
+                    if matches!(s.gesture, Gesture::Pressed(_))
+                        && super::reorder::Claimed::holds(window_id, s.pressed_by, cx)
+                    {
+                        st.update(cx, |s, _| s.gesture = Gesture::Idle);
+                    }
                     let s = st.read(cx);
                     if phase == DispatchPhase::Bubble
                         && e.button == MouseButton::Left
@@ -336,7 +347,11 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                         && s.bounds.contains(&e.position)
                         && s.can_swipe(now)
                     {
-                        st.update(cx, |s, _| s.gesture = Gesture::Pressed(e.position));
+                        let hand = super::reorder::source(cx);
+                        st.update(cx, |s, _| {
+                            s.gesture = Gesture::Pressed(e.position);
+                            s.pressed_by = hand;
+                        });
                     }
                 });
                 let st = state.clone();
@@ -345,6 +360,19 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                     if phase != DispatchPhase::Capture
                         || e.pressed_button != Some(MouseButton::Left)
                     {
+                        return;
+                    }
+                    // 一覧の行を長押しして掴んだ（[`super::reorder::Claimed`]）。その手の押下はスワイプにせず、その手の動きも
+                    // 見ない。ほかの手の押下は、そのままスワイプにできる。
+                    let window_id = window.window_handle().window_id();
+                    let s = st.read(cx);
+                    if super::reorder::Claimed::holds(window_id, s.pressed_by, cx) {
+                        if matches!(s.gesture, Gesture::Pressed(_)) {
+                            st.update(cx, |s, _| s.gesture = Gesture::Idle);
+                        }
+                        return;
+                    }
+                    if super::reorder::Claimed::holds(window_id, super::reorder::source(cx), cx) {
                         return;
                     }
                     let x = f32::from(e.position.x);
@@ -413,17 +441,35 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                         }
                     }
                 };
-                let up = release.clone();
+                let (up, st_up, st_exit) = (release.clone(), state.clone(), state.clone());
+                // 行を掴んだ手を離した（パネルを外れた）ら、その掴みも解く。一覧が描かれなくなって（ほかの手でページを
+                // 移ったなど）一覧が離しを受け取れなくても、次の戻るスワイプを止めない。ジェスチャを終えるのは、それを
+                // 始めた手の離し（外れ）だけ（ほかの手で行を掴んだまま、別の手でスワイプしている）。
                 window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture && e.button == MouseButton::Left {
-                        up(window, cx);
+                        let (window_id, hand) = (
+                            window.window_handle().window_id(),
+                            super::reorder::source(cx),
+                        );
+                        super::reorder::Claimed::release(window_id, hand, cx);
+                        if st_up.read(cx).pressed_by == hand {
+                            up(window, cx);
+                        }
                     }
                 });
                 window.on_mouse_event(move |e: &MouseExitEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture
                         && e.pressed_button == Some(MouseButton::Left)
                     {
-                        release(window, cx);
+                        let hand = super::reorder::source(cx);
+                        // マウスはウィンドウの外でも一覧が追い続けるので、外れたのが VR の手のときだけ解く。
+                        if hand.is_some() {
+                            let window_id = window.window_handle().window_id();
+                            super::reorder::Claimed::release(window_id, hand, cx);
+                        }
+                        if st_exit.read(cx).pressed_by == hand {
+                            release(window, cx);
+                        }
                     }
                 });
             },
@@ -498,6 +544,7 @@ mod tests {
             },
             bounds: Bounds::new(Point::default(), gpui::size(px(width), px(100.0))),
             swiped: true,
+            pressed_by: None,
         }
     }
 

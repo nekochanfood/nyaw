@@ -1,6 +1,48 @@
 use super::*;
 use std::io::Read;
 
+/// 候補の字と説明は、アドオンが知らせた字と説明をつなぐと届いた文字列になるときだけ分ける。
+#[test]
+fn notes_come_from_the_addon_only_when_they_match() {
+    let panel = |shown: &[&str]| {
+        let mut panel = Panel::default();
+        panel.4 = shown
+            .iter()
+            .map(|s| (String::new(), (*s).to_owned()))
+            .collect();
+        panel
+    };
+    let word = |text: &str, note: &str, space| (text.to_owned(), note.to_owned(), space);
+    let pair = |text: &str, note: &str| (text.to_owned(), note.to_owned());
+    // 説明の中の角かっこ（mozc の `[全]`）も、字の中の空白も、そのまま分けられる。mozc の包みは外す。
+    let shown = panel(&["ア [[全]カタカナ]", "hello world", "橋\nはし [用例] [人名]"]);
+    let words = [
+        word("ア", "[[全]カタカナ]", true),
+        word("hello world", "", true),
+        word("橋\nはし", "[用例] [人名]", true),
+    ];
+    assert_eq!(
+        candidates("mozc", &shown, &words),
+        [
+            pair("ア", "[全]カタカナ"),
+            pair("hello world", ""),
+            pair("橋", "用例 人名")
+        ]
+    );
+    // 空白を挟まないエンジンもある。ほかのエンジンの説明は、そのまま出す。
+    let shown = panel(&["韓나라 이름 한"]);
+    assert_eq!(
+        candidates("hangul", &shown, &[word("韓", "나라 이름 한", false)]),
+        [pair("韓", "나라 이름 한")]
+    );
+    // アドオンが無いか、知らせが別の更新のものなら、分けずに字として出す。
+    let shown = panel(&["今日 [今日の日付]", "明日"]);
+    assert_eq!(
+        candidates("mozc", &shown, &[word("昨日", "", true)]),
+        [pair("今日 [今日の日付]", ""), pair("明日", "")]
+    );
+}
+
 #[test]
 fn fcitx_languages_become_the_codes_of_the_screens() {
     for (code, expected) in [
@@ -176,6 +218,13 @@ fn mozc_converts_and_pages_through_the_candidates() {
             assert_eq!((state.selected, state.text()), chosen);
         }
         assert!(state.candidates.len() > 20, "{state:?}");
+        // 説明は、アドオンから字と分けて受け取る（`[全]` のような角かっこを含む説明も分かれる）。
+        let katakana = state.candidates.iter().zip(&state.notes);
+        let katakana: Vec<_> = katakana.filter(|(_, n)| n.contains("カタカナ")).collect();
+        assert!(
+            !katakana.is_empty() && katakana.iter().all(|(c, _)| !c.contains(['[', ' '])),
+            "{state:?}"
+        );
         let word = state.candidates[wanted].clone();
         let chosen = f.select(wanted).unwrap();
         // 候補には `[半角]` のような注記が付くことがある。
@@ -248,6 +297,80 @@ fn the_other_engines_convert_and_unknown_ones_pass_the_keys() {
 }
 
 /// 打鍵を続けても、候補が前の打鍵のものとずれない。
+#[test]
+fn the_registered_inputs_are_read_from_the_profile() {
+    let profile = "[Groups/0]
+# Group Name
+Name=Default
+# Layout
+Default Layout=jp
+# Default Input Method
+DefaultIM=mozc
+
+[Groups/0/Items/0]
+# Name
+Name=keyboard-us-intl
+# Layout
+Layout=
+
+[Groups/0/Items/1]
+Name=mozc
+# Layout
+# Layout=
+
+[Groups/1]
+Name=Other
+Default Layout=us
+
+[Groups/1/Items/0]
+Name=hangul
+Layout=kr
+
+[Groups/1/Items/1]
+Name=keyboard-us-intl
+Layout=
+
+[GroupOrder]
+0=Default
+1=Other
+";
+    let item = |engine: Option<&str>, layout: &str, variant: &str| Registered {
+        engine: engine.map(Into::into),
+        layout: (layout.into(), variant.into()),
+    };
+    assert_eq!(
+        read_profile(profile),
+        [
+            item(None, "us", "intl"),
+            item(Some("mozc"), "jp", ""),
+            item(Some("hangul"), "kr", ""),
+        ]
+    );
+    assert_eq!(read_profile("broken"), []);
+}
+
+/// キーに併記する字母の表が、エンジンが実際に受け取る字母と一致する。倉頡は、変換中の字が英字のままなので確かめられない。
+#[test]
+#[ignore = "needs fcitx5 with hangul and chewing"]
+fn the_letters_match_the_engines() {
+    let (_dir, mut f) = start("letters");
+    let listed = f.engines().unwrap();
+    for id in ["hangul", "chewing"] {
+        let engine = listed.iter().find(|e| e.id == id).expect(id);
+        for letter in engine.letters.split(' ') {
+            let (key, letter) = letter.split_once('=').unwrap();
+            // 声調は、音節の後にだけ入る。
+            if "ˇˋˊ˙".contains(letter) {
+                continue;
+            }
+            f.begin(id).unwrap();
+            let typed = write(&mut f, key);
+            let typed = typed.commit + &typed.state.text();
+            assert!(typed.contains(letter), "{id} {key}: {typed}");
+        }
+    }
+}
+
 /// 変換の対象の先頭は候補の窓の位置なので、字の入る位置にはしない。
 #[test]
 fn the_start_of_the_target_is_not_the_caret() {

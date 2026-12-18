@@ -109,6 +109,10 @@ fn mozc_converts_and_commits_the_chosen_candidate() {
     let state = tap(&mut m, keysym::SPACE).state;
     assert!(state.candidates.len() > 20 && !state.more, "{state:?}");
     assert_eq!(state.selected, Some(0));
+    // 説明（全角・半角、環境依存など）は、同じ位置の候補のもの。
+    assert_eq!(state.notes.len(), state.candidates.len());
+    let half = state.candidates.iter().position(|c| c == "ｶﾝｼﾞ").unwrap();
+    assert!(!state.notes[half].is_empty(), "{:?}", state.notes);
     let word = state.candidates[11].clone();
     let chosen = m.select(11).unwrap();
     assert_eq!((chosen.commit, chosen.state), (word, State::default()));

@@ -161,6 +161,22 @@ fn hit_maps_to_top_left_pixels_and_leave() {
     assert_eq!(kinds(&ov.tick(&mut vr)), [PointerEvent::Leave]);
 }
 
+/// 何も描いていない上端の空きは、レーザーが素通りする。
+#[test]
+fn the_open_top_lets_the_laser_through() {
+    let (mut vr, mut ov) = setup();
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(-0.25, 0.25, 0.0), Quat::IDENTITY),
+        &[],
+    );
+    ov.set_open_top(0, 30.0);
+    assert_eq!(kinds(&ov.tick(&mut vr)), []);
+    ov.set_open_top(0, 20.0);
+    let pos = Vec2::new(25.0, 25.0);
+    assert_eq!(kinds(&ov.tick(&mut vr)), [PointerEvent::Move { pos }]);
+}
+
 #[test]
 fn emulated_pointer_is_not_smoothed() {
     let (mut vr, mut ov) = setup();

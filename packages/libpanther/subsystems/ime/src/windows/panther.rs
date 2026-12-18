@@ -7,7 +7,7 @@ use std::{
 
 use super::{Preference, Program, switch};
 use crate::{
-    Backend, Engine, Key, ON, Outcome, Reading, Result, Segment, State, Store,
+    Backend, Engine, Key, ON, Outcome, Reading, Result, Segment, State, Store, letters,
     settings::zhuyin_keys,
 };
 
@@ -116,9 +116,35 @@ pub(super) fn engine(id: &str) -> Option<&'static Bundled> {
     const { &ENGINES }.iter().find(|e| e.id == id)
 }
 
-pub(super) fn engines() -> impl Iterator<Item = Engine> {
+/// 使えるエンジン。ハングルの字母は、`store` に保存した打ち方で決まる。
+pub(super) fn engines(store: &Store) -> impl Iterator<Item = Engine> {
     let listed = const { &ENGINES }.iter();
-    listed.map(|e| super::engine(e.id, e.name, e.language))
+    listed.map(|e| Engine {
+        letters: e.letters(store),
+        ..super::engine(e.id, e.name, e.language)
+    })
+}
+
+impl Bundled {
+    fn letters(&self, store: &Store) -> &'static str {
+        match self.id {
+            "rime:bopomofo_tw" => letters::ZHUYIN,
+            "rime:cangjie5" => letters::CANGJIE,
+            "hangul" => {
+                let layout = self.preferences.iter().find(|p| p.id == LAYOUT);
+                match layout.map_or("", |p| p.value(store, self.id)) {
+                    "2" => letters::DUBEOLSIK,
+                    "3f" => letters::SEBEOLSIK_FINAL,
+                    "39" => letters::SEBEOLSIK_390,
+                    "3s" => letters::SEBEOLSIK_NOSHIFT,
+                    "32" => letters::SEBEOLSIK_DUBEOL,
+                    "ahn" => letters::AHNMATAE,
+                    _ => "",
+                }
+            }
+            _ => "",
+        }
+    }
 }
 
 /// 入力を始める依頼。エンジンの名前の後に、Rime の項目の値を並べる。
@@ -190,7 +216,7 @@ impl Panther {
 
 impl Backend for Panther {
     fn engines(&mut self) -> Result<Vec<Engine>> {
-        Ok(engines().collect())
+        Ok(engines(&self.store).collect())
     }
 
     fn begin(&mut self, engine: &str) -> Result<()> {
@@ -227,6 +253,7 @@ fn outcome(reply: &[u8]) -> Result<Outcome> {
     let State {
         preedit,
         candidates,
+        notes,
         selected,
         more,
         cursor,
@@ -242,6 +269,11 @@ fn outcome(reply: &[u8]) -> Result<Outcome> {
                 focused: name == "focused",
             }),
             "candidate" => candidates.push(value.into()),
+            // 直前の候補の説明。
+            "note" => {
+                notes.resize(candidates.len().saturating_sub(1), String::new());
+                notes.push(value.into());
+            }
             "selected" => *selected = Some(value.parse()?),
             "more" => *more = true,
             "cursor" => *cursor = Some(value.parse()?),

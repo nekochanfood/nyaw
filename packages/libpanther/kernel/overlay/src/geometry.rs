@@ -81,14 +81,15 @@ pub fn facing(at: Vec3, eye: Vec3, up: Vec3) -> Option<Quat> {
     Some(Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z)))
 }
 
-/// レイ（aim の前方）とパネル表面（+Z 側）の交差判定。ヒットピクセルとレイ上の距離を返す。裏面からはヒットしない。
+/// レイ（aim の前方）とパネル表面（+Z 側）の交差判定。ヒットピクセルとレイ上の距離を返す。裏面と、何も描いていない上端の
+/// 空き（[`Panel::open_top`]）にはヒットしない。
 pub(crate) fn hit_test(p: &Panel, aim: &Pose) -> Option<(Vec2, f32)> {
     if aim.forward().dot(p.pose.orientation * Vec3::Z) >= 0.0 {
         return None;
     }
     let (px, t) = plane_hit(p, aim)?;
     let (w, h) = (p.resolution.0 as f32, p.resolution.1 as f32);
-    ((0.0..=w).contains(&px.x) && (0.0..=h).contains(&px.y)).then_some((px, t))
+    ((0.0..=w).contains(&px.x) && (p.open_top..=h).contains(&px.y)).then_some((px, t))
 }
 
 /// レイとパネルを含む平面の交点（パネル外も含む）のピクセル座標とレイ上の距離。レイが面と平行または後方なら `None`。

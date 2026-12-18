@@ -399,46 +399,30 @@ pub struct Placed {
     pub height: f32,
 }
 
-/// 全角/半角のキーの刻印。左に今のモードの字を主字として、右下にもう一方を補助の字として置く。直接入力は `A`。モードを
-/// 切り替えると 2 つの字が入れ替わり、[`super::swap`] がその間を動かす。
+/// 全角/半角のキーの刻印。今のモードの字を主字として中央に、もう一方を、ほかのキーの併記する字と同じく中央の下に置く。直接入力は
+/// `A`。モードを切り替えると 2 つの字が上下に入れ替わり、[`super::swap`] がその間を動かす。
 fn input_mode(mode: Mode, width: f32, height: f32, k: f32, measure: &mut Measure) -> Vec<Placed> {
     let (script, direct) = (mode.script.to_string(), "A".to_owned());
     let (now, other) = match mode.direct {
         true => (direct, script),
         false => (script, direct),
     };
-    // 変換して半角の英字を入れるモードは、直接入力と同じ字になる。2 つ並べても見分けられないので、今のモードだけを出す。
-    let other = Some(other).filter(|other| *other != now);
-    let x = if other.is_some() { 0.4 } else { 0.5 };
-    let placed = [
-        Some((Role::Main, now, MAIN_SIZE, true, (x, 0.5))),
-        other.map(|text| (Role::Shift, text, SUB_SIZE, false, (0.76, 0.66))),
-    ];
-    let placed = placed.into_iter().flatten();
-    placed
-        .map(|(role, text, size, bold, (x, y))| {
-            let size = size * k;
-            let w = measure(&text, size, bold);
-            let (left, top) = (width * x - w / 2., height * y - size / 2.);
-            Placed {
-                mark: Mark::Text {
-                    glyph: Glyph {
-                        role,
-                        text,
-                        size,
-                        bold,
-                        left,
-                        top,
-                        width: w,
-                        caret: false,
-                    },
-                    on: false,
-                },
-                left,
-                top,
-                width: w,
-                height: size,
-            }
+    let legend = Legend {
+        // 変換して半角の英字を入れるモードは、直接入力と同じ字になる。2 つ並べても見分けられないので、今のモードだけを出す。
+        script: Some(other).filter(|other| *other != now),
+        main: now,
+        scripted: true,
+        ..Legend::default()
+    };
+    let glyphs = arrange(&legend, width, height, k, false, measure);
+    glyphs
+        .into_iter()
+        .map(|glyph| Placed {
+            left: glyph.left,
+            top: glyph.top,
+            width: glyph.width,
+            height: glyph.size,
+            mark: Mark::Text { glyph, on: false },
         })
         .collect()
 }
@@ -623,7 +607,7 @@ mod tests {
         }
     }
 
-    /// 入力モードの 2 つの字は、どのモードでもキーに収まって重ならず、今のモードだけが太字で、切り替えると場所が入れ替わる。
+    /// 入力モードの 2 つの字は、どのモードでも中央と中央の下にあってキーに収まり、切り替えると場所が入れ替わる。
     #[test]
     fn the_input_mode_swaps_its_two_letters() {
         let marks = |script, direct| {
@@ -631,23 +615,25 @@ mod tests {
                 size
             })
         };
-        let text = |placed: &Placed| match &placed.mark {
-            Mark::Text { glyph, .. } => (glyph.text.clone(), glyph.bold),
-            mark => panic!("{mark:?}"),
+        // 上から順の、字と太字か。
+        let shown = |marks: &[Placed]| {
+            let mut marks: Vec<_> = marks.iter().collect();
+            marks.sort_by(|a, b| a.top.total_cmp(&b.top));
+            let text = marks.into_iter().map(|placed| match &placed.mark {
+                Mark::Text { glyph, .. } => (glyph.text.clone(), glyph.bold),
+                mark => panic!("{mark:?}"),
+            });
+            text.collect::<Vec<_>>()
         };
         for script in ['あ', 'ア', 'ｱ', 'Ａ'] {
             let (kana, direct) = (marks(script, false), marks(script, true));
             let name = script.to_string();
-            assert_eq!(
-                kana.iter().map(text).collect::<Vec<_>>(),
-                [(name.clone(), true), ("A".into(), false)]
-            );
-            assert_eq!(
-                direct.iter().map(text).collect::<Vec<_>>(),
-                [("A".into(), true), (name, false)]
-            );
-            assert!(kana[0].left >= 0. && kana[0].right() <= kana[1].left);
-            assert!(kana[1].right() <= 60. && kana[1].top + kana[1].height <= 60.);
+            assert_eq!(shown(&kana), [(name.clone(), true), ("A".into(), false)]);
+            assert_eq!(shown(&direct), [("A".into(), true), (name, false)]);
+            for mark in &kana {
+                assert!((mark.left + mark.width / 2. - 30.).abs() < 0.1);
+                assert!(mark.top >= 0. && mark.top + mark.height <= 60.);
+            }
         }
         // 半角の英字を変換するモードは、直接入力と字が同じなので 1 つだけ出す。
         assert_eq!(marks('A', false).len(), 1);

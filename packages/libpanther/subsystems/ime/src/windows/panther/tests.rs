@@ -8,7 +8,7 @@ use crate::{
 
 #[test]
 fn a_reply_becomes_an_outcome() {
-    let reply = "used 1\ncommit 你 好\ntext 你\nfocused hao\ncandidate 好\ncandidate 号\nselected 1\nmore 1\n";
+    let reply = "used 1\ncommit 你 好\ntext 你\nfocused hao\ncandidate 好\ncandidate 号\nnote hào\nselected 1\nmore 1\n";
     let done = outcome(reply.as_bytes()).unwrap();
     assert!(done.used && done.state.more);
     assert_eq!(
@@ -17,6 +17,8 @@ fn a_reply_becomes_an_outcome() {
     );
     assert!(!done.state.preedit[0].focused && done.state.preedit[1].focused);
     assert_eq!(done.state.candidates, ["好", "号"]);
+    // 説明は、直前の候補のもの。説明の無い候補は空。
+    assert_eq!(done.state.notes, ["", "hào"]);
     assert_eq!(done.state.selected, Some(1));
     assert_eq!(outcome(b"").unwrap(), Outcome::default());
     for broken in [&b"used"[..], b"what 1", b"selected x", b"text \xff"] {
@@ -212,6 +214,12 @@ fn hangul_composes_syllables_and_converts_them_to_hanja() {
     write(&mut p, "gks");
     tap(&mut p, 0xff34);
     let han = state.candidates.iter().position(|c| c == "韓").unwrap();
+    // 漢字の候補には、意味と読みの説明が付く。
+    assert!(
+        state.notes[han].contains('한'),
+        "{:?}",
+        state.notes.get(han)
+    );
     let chosen = p.select(han).unwrap();
     assert_eq!(
         (chosen.commit.as_str(), chosen.state),

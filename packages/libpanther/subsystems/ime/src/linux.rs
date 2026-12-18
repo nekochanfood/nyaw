@@ -32,7 +32,7 @@ use zbus::{
 
 use super::{
     Backend, Choice, Dictionary, Engine, Interrupted, Key, Learning, Mode, OFF, ON, Outcome,
-    Reading, Result, Segment, Settings, State, Store, Word, keysym,
+    Reading, Registered, Result, Segment, Settings, State, Store, Word, keysym, letters,
 };
 
 const SERVICE: &str = "org.fcitx.Fcitx5";
@@ -64,6 +64,12 @@ const HIGHLIGHT: i32 = 1 << 4;
 /// 使っているエンジンの様子を [`STATUS`] から知らせる。候補の表示は、今までどおり入力コンテキストに届く。
 const PANEL: &str = "org.kde.impanel";
 const STATUS: (&str, &str) = ("/kimpanel", "org.kde.kimpanel.inputmethod");
+
+/// 候補の字と説明を分けたまま知らせる fcitx5 のアドオン（`fcitx/panther.cpp`）。build.rs が実行ファイルの隣に置く。
+/// fcitx5 は字と説明をつなげて送るので、このアドオンが無ければ、説明は字と一緒に出る。
+const ADDON: &str = "fcitx5-panther";
+/// アドオンが知らせるシグナル（候補ごとに字、説明、間に空白を挟むか）。
+const CANDIDATES: (&str, &str) = ("/candidates", "panther.Candidates");
 
 /// 使わないアドオン。表示とほかのアプリの入力の受け付けは要らない。`cloudpinyin` は、打った字を外部のサーバーへ送る。
 /// 変換エンジンは利用者が入れたものを使うので、使うものではなく使わないものを並べる。
@@ -112,6 +118,8 @@ const SHARED: [&str; 4] = ["anthy", "chewing", "meltype", "mozc"];
 const DATA: &str = "fcitx5/data";
 
 type Text = Vec<(String, i32)>;
+/// アドオンが知らせる候補: 字、説明、間に空白を挟むか。
+type Shown = (String, String, bool);
 /// `UpdateClientSideUI`: 変換中の文字列とカーソル、上下の補足、候補（番号と文字列）、選んでいる候補、並べる向き、
 /// 前と次のページの有無。
 type Panel = (
@@ -642,6 +650,8 @@ pub(crate) struct Fcitx {
     cursor: i32,
     mode: Option<Mode>,
     panel: Panel,
+    /// アドオンが最後に知らせた候補（[`candidates`]）。
+    words: Vec<Shown>,
     /// 最後の呼び出しの間に `panel` が届いた。
     panel_changed: bool,
     /// 設定などを調べる呼び出しの間に届いた、確定した文字列と、表示の変化。まだ返していないので、次の呼び出しで返す。
@@ -649,7 +659,7 @@ pub(crate) struct Fcitx {
     late_changed: bool,
     late_panel: bool,
     /// 読み込んだページの候補（候補が無くても 1 ページある）と、fcitx5 が今見せているページ。
-    pages: Vec<Vec<String>>,
+    pages: Vec<Vec<(String, String)>>,
     page: usize,
     /// 読み込んだ最後のページの後に、まだ候補がある。
     more: bool,
@@ -703,6 +713,10 @@ impl Fcitx {
         )
         .inspect_err(|e| logger::warn!("cannot write the pinyin dictionary for fcitx5", error = e))
         .is_ok();
+        // 書けなくても、説明が字と一緒に出るだけなので起動する。
+        if let Err(e) = place_addon(&dir.join(DATA)) {
+            logger::warn!("cannot place the candidate addon for fcitx5", error = e);
+        }
         let runtime = std::env::var_os("XDG_RUNTIME_DIR").filter(|d| !d.is_empty());
         let runtime = runtime.unwrap_or_else(|| "/tmp".into());
         // アドレスの読み取りも含めて、起動を待つ上限にする。
@@ -802,6 +816,13 @@ impl Fcitx {
             .member("UpdateProperty")?
             .build();
         names.add_match_rule(status).map_err(|e| why(e.into()))?;
+        let words = MatchRule::builder()
+            .msg_type(Type::Signal)
+            .path(CANDIDATES.0)?
+            .interface(CANDIDATES.1)?
+            .member("Update")?
+            .build();
+        names.add_match_rule(words).map_err(|e| why(e.into()))?;
         let messages = MessageIterator::from(&bus);
         let program = [("program", os::app().id), ("display", os::app().id)];
         let reply = bus
@@ -826,6 +847,7 @@ impl Fcitx {
             cursor: -1,
             mode: None,
             panel: Panel::default(),
+            words: Vec::new(),
             panel_changed: false,
             late: String::new(),
             late_changed: false,
@@ -972,6 +994,12 @@ impl Fcitx {
             }
             return Ok(());
         }
+        if header.path().map(|p| p.as_str()) == Some(CANDIDATES.0) {
+            if let Ok(words) = message.body().deserialize() {
+                self.words = words;
+            }
+            return Ok(());
+        }
         if header.path().map(|p| p.as_str()) != Some(self.context.as_str()) {
             return Ok(());
         }
@@ -992,7 +1020,7 @@ impl Fcitx {
 
     /// 届いている表示を、新しい候補の一覧の 1 ページ目にする。
     fn restart_pages(&mut self) {
-        self.pages = vec![candidates(&self.panel)];
+        self.pages = vec![candidates(&self.engine, &self.panel, &self.words)];
         self.page = 0;
         self.more = self.panel.8;
     }
@@ -1000,7 +1028,7 @@ impl Fcitx {
     /// 打鍵 `key` の後に届いた表示を、候補の一覧に反映する。選んでいる候補が前後のページへ移っただけなら、読み込んだページを
     /// 残す。そうでなければ、新しい候補の一覧として読みなおす。
     fn follow_page(&mut self, key: Key) {
-        let shown = candidates(&self.panel);
+        let shown = candidates(&self.engine, &self.panel, &self.words);
         let known = self.pages.iter().position(|page| *page == shown);
         let forward = matches!(
             key.keysym,
@@ -1053,7 +1081,8 @@ impl Fcitx {
         self.turn(self.pages.len() - 1, commit)?;
         *commit += &self.call("NextPage", &())?.0;
         if self.panel_changed {
-            self.pages.push(candidates(&self.panel));
+            self.pages
+                .push(candidates(&self.engine, &self.panel, &self.words));
             self.page += 1;
         }
         self.more = self.panel_changed && self.panel.8;
@@ -1087,6 +1116,7 @@ impl Fcitx {
             (&self.preedit, self.cursor)
         };
         let before: usize = self.pages[..self.page].iter().map(Vec::len).sum();
+        let shown = self.pages.concat();
         let listing = !self.pages[self.page].is_empty();
         // hangul は、組み立てている音節をいつも強調して送る。変換の対象になるのは、漢字の候補を出している間だけ。
         let converts = self.engine != "hangul" || listing;
@@ -1099,7 +1129,8 @@ impl Fcitx {
                     focused: converts && format & HIGHLIGHT != 0,
                 })
                 .collect(),
-            candidates: self.pages.concat(),
+            candidates: shown.iter().map(|(text, _)| text.clone()).collect(),
+            notes: shown.into_iter().map(|(_, note)| note).collect(),
             // 候補が無いときも、位置は 0 で届く。
             selected: usize::try_from(self.panel.5)
                 .ok()
@@ -1192,9 +1223,79 @@ fn mode(status: &str, before: Option<Mode>) -> Option<Mode> {
     })
 }
 
-/// 候補の文字列。番号（`1.`）は、押して選ぶので使わない。
-fn candidates(panel: &Panel) -> Vec<String> {
-    panel.4.iter().map(|(_, t)| t.trim().to_owned()).collect()
+/// 候補の字と説明。番号（`1.`）は、押して選ぶので使わない。fcitx5 は字と説明をつなげて送るので、アドオンが知らせた字と説明を
+/// つなぐと届いた文字列になるときだけ分ける。アドオンが無いか、知らせが別の更新のものなら、分けずに字として出す。
+/// 字の 2 行目からの用例（mozc）は出さない。fcitx5-mozc は mozc の説明を `[説明]` で包んで、複数なら空白でつなぐので、
+/// Windows（mozc から直に受け取る）と同じ説明になるよう、この包みを外す。
+fn candidates(engine: &str, panel: &Panel, words: &[Shown]) -> Vec<(String, String)> {
+    let unwrap = |note: &str| match engine {
+        "mozc" => note
+            .strip_prefix('[')
+            .and_then(|n| n.strip_suffix(']'))
+            .map_or_else(|| note.to_owned(), |n| n.replace("] [", " ")),
+        _ => note.to_owned(),
+    };
+    let first = |text: &str| {
+        text.trim()
+            .lines()
+            .next()
+            .unwrap_or_default()
+            .trim()
+            .to_owned()
+    };
+    panel
+        .4
+        .iter()
+        .enumerate()
+        .map(|(i, (_, shown))| match words.get(i) {
+            Some((text, note, space))
+                if *shown
+                    == match note.is_empty() {
+                        true => text.clone(),
+                        false => [text.as_str(), if *space { " " } else { "" }, note].concat(),
+                    } =>
+            {
+                (first(text), unwrap(note.trim()))
+            }
+            _ => (first(shown), String::new()),
+        })
+        .collect()
+}
+
+/// 候補の字と説明を分けるアドオンを、fcitx5 のデータの置き場 `data` に登録する（アドオンの設定は、ライブラリを絶対パスで
+/// 指す）。アドオンが無ければ、前に登録したものを消す。
+fn place_addon(data: &Path) -> std::io::Result<()> {
+    let conf = data.join("addon").join("panther.conf");
+    let exe = std::env::current_exe()?;
+    let beside = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+    // 試験の実行ファイルは target/<profile>/deps か target/<profile>/build/<crate>/<hash>/out にあり、build.rs は
+    // target/<profile> に置く。配布版では探さない
+    let profile = beside
+        .ancestors()
+        .find(|dir| dir.file_name().is_some_and(|n| n == "deps" || n == "build"))
+        .and_then(Path::parent)
+        .filter(|_| cfg!(debug_assertions));
+    let library = [Some(beside.as_path()), profile]
+        .into_iter()
+        .flatten()
+        .map(|dir| dir.join(format!("{ADDON}.so")))
+        .find(|path| path.is_file());
+    let Some(library) = library else {
+        return match std::fs::remove_file(&conf) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        };
+    };
+    // fcitx5 は `Library` に `.so` を付けて探す。
+    let library = library.with_extension("");
+    os::write_file(
+        &conf,
+        &format!(
+            "[Addon]\nName=panther\nCategory=Module\nLibrary={}\nType=SharedLibrary\nOnDemand=False\n\n\
+             [Addon/Dependencies]\n0=dbus\n",
+            library.display()
+        ),
+    )
 }
 
 /// fcitx の言語（`zh_CN`）を、画面で使う言語のコードにする。言語を決めていないエンジンは `None`。
@@ -1210,17 +1311,104 @@ fn language(code: &str) -> Option<String> {
     })
 }
 
+pub(crate) fn registered() -> Vec<Registered> {
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    let home = set("FCITX_CONFIG_HOME").map(PathBuf::from).or_else(|| {
+        let config = set("XDG_CONFIG_HOME").map(PathBuf::from);
+        let config = config.or_else(|| Some(PathBuf::from(set("HOME")?).join(".config")))?;
+        Some(config.join("fcitx5"))
+    });
+    let profile = home.map(|home| std::fs::read_to_string(home.join("profile")));
+    match profile {
+        Some(Ok(profile)) => read_profile(&profile),
+        _ => Vec::new(),
+    }
+}
+
+/// fcitx5 の `profile` に登録してある項目。グループの順、グループの中の順に並べ、同じものは 1 つにする。
+fn read_profile(profile: &str) -> Vec<Registered> {
+    // 配列は `us`、変種は `us-intl` のように書く。
+    let layout = |name: &str| {
+        let (layout, variant) = name.split_once('-').unwrap_or((name, ""));
+        (layout.to_owned(), variant.to_owned())
+    };
+    let mut found: Vec<Registered> = Vec::new();
+    // グループの標準の配列（`Default Layout`）と、読んでいる項目の `Name` と `Layout`。
+    let (mut standard, mut name, mut own, mut in_item) = ("us", "", "", false);
+    for line in profile.lines().map(str::trim).chain(["["]) {
+        if line.starts_with('[') {
+            // 読んでいた項目が終わった。fcitx5 は、空の値をコメントにして書く（`# Layout=`）。
+            if !name.is_empty() {
+                let own = if own.is_empty() { standard } else { own };
+                let item = match name.strip_prefix("keyboard-") {
+                    Some(keyboard) => Registered {
+                        engine: None,
+                        layout: layout(keyboard),
+                    },
+                    None => Registered {
+                        engine: Some(name.into()),
+                        layout: layout(own),
+                    },
+                };
+                if !found.contains(&item) {
+                    found.push(item);
+                }
+            }
+            (name, own, in_item) = ("", "", line.contains("/Items/"));
+            continue;
+        }
+        match line.split_once('=') {
+            Some(("Default Layout", value)) if !in_item && !value.is_empty() => standard = value,
+            Some(("Name", value)) if in_item => name = value,
+            Some(("Layout", value)) if in_item => own = value,
+            _ => {}
+        }
+    }
+    found
+}
+
+/// エンジン `id` がキーから受け取る字母。`hangul` は、ハングルの今の打ち方のもの。注音は標準の並び（大千式）のもの。
+fn letters(id: &str, hangul: &'static str) -> &'static str {
+    match id {
+        "hangul" => hangul,
+        "chewing" | "zhuyin" => letters::ZHUYIN,
+        _ if id.starts_with("cangjie") || id.starts_with("quick") => letters::CANGJIE,
+        _ => "",
+    }
+}
+
+/// fcitx5-hangul の打ち方（`Keyboard`）の字母。
+fn hangul_letters(keyboard: &str) -> &'static str {
+    match keyboard {
+        "Dubeolsik" => letters::DUBEOLSIK,
+        "Sebeolsik Final" => letters::SEBEOLSIK_FINAL,
+        "Sebeolsik 390" => letters::SEBEOLSIK_390,
+        "Sebeolsik Noshift" => letters::SEBEOLSIK_NOSHIFT,
+        "Sebeolsik Dubeol Layout" => letters::SEBEOLSIK_DUBEOL,
+        "Ahnmatae" => letters::AHNMATAE,
+        _ => "",
+    }
+}
+
 impl Backend for Fcitx {
     fn engines(&mut self) -> Result<Vec<Engine>> {
         type Entry = (String, String, String, String, String, String, bool);
         let reply = self.control("AvailableInputMethods", &())?;
         let entries: Vec<Entry> = reply.body().deserialize()?;
+        // ハングルの打ち方は、fcitx5 の設定で変えられる。
+        let hangul = match entries.iter().any(|(id, ..)| id == "hangul") {
+            true => self.settings("hangul")?.options,
+            false => Vec::new(),
+        };
+        let hangul = hangul.into_iter().find(|o| o.id == "Keyboard");
+        let hangul = hangul.map_or(letters::DUBEOLSIK, |o| hangul_letters(&o.value));
         Ok(entries
             .into_iter()
             // `keyboard-*` は配列だけの項目で、変換しない。
             .filter(|(id, ..)| !id.starts_with("keyboard-"))
             .filter_map(|(id, name, native, _, _, code, _)| {
                 Some(Engine {
+                    letters: letters(&id, hangul),
                     id,
                     name: if native.is_empty() { name } else { native },
                     language: language(&code)?,
