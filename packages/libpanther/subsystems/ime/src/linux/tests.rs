@@ -742,6 +742,26 @@ fn forgetting_one_engine_removes_only_its_own_learning() {
     assert!(data.join("table/other.history").exists());
 }
 
+/// 番号 `fd` のファイルを開けるよう、開ける数のソフトの上限を上げる。ハードの上限が足りなければ `false`。
+///
+/// # Safety
+///
+/// fork した子で呼ぶ。
+unsafe fn room_for(fd: libc::c_int) -> bool {
+    let need = fd as libc::rlim_t + 1;
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limit` へ書き込むだけである。
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 || limit.rlim_max < need {
+        return false;
+    }
+    limit.rlim_cur = limit.rlim_cur.max(need);
+    // SAFETY: 値を渡すだけである。
+    unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) == 0 }
+}
+
 /// `close_range` が無いときに読む一覧（`/proc/self/fd`）からは、開ける数の上限より大きい番号のファイルも閉じる。
 #[test]
 fn listed_files_are_closed_except_the_lock() {
@@ -750,6 +770,10 @@ fn listed_files_are_closed_except_the_lock() {
         match libc::fork() {
             -1 => panic!("{}", std::io::Error::last_os_error()),
             0 => {
+                if !room_for(300) {
+                    // ハードの上限が低く、番号 300 のファイルを開けない環境では試さない。
+                    libc::_exit(0);
+                }
                 let keep = libc::dup2(1, 200);
                 let high = libc::dup2(1, 300);
                 let mut limit = libc::rlimit {
@@ -784,6 +808,10 @@ fn numbered_files_above_the_limit_are_closed_except_the_lock() {
         match libc::fork() {
             -1 => panic!("{}", std::io::Error::last_os_error()),
             0 => {
+                if !room_for(300) {
+                    // ハードの上限が低く、番号 300 のファイルを開けない環境では試さない。
+                    libc::_exit(0);
+                }
                 let keep = libc::dup2(1, 100);
                 let high = libc::dup2(1, 300);
                 let limit = libc::rlimit {
