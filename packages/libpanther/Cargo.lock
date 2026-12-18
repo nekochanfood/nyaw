@@ -3162,6 +3162,7 @@ dependencies = [
  "logger",
  "os",
  "serde",
+ "tempfile",
 ]
 
 [[package]]

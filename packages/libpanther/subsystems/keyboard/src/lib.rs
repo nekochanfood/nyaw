@@ -158,10 +158,15 @@ impl Database {
     /// 別のプロセス（別の PID 名前空間から同じ設定ディレクトリを使う場合）とも同じファイルを共有しないよう、作るときに
     /// 既にあれば別の名前で作り直す。書けなければ、途中まで書いたファイルを消して元のエラーを返す。
     fn write_partial(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
-        let name = path.file_name().unwrap().to_string_lossy();
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
             .map_or(0, |d| d.subsec_nanos());
+        Self::write_partial_at(path, bytes, nanos)
+    }
+
+    /// [`Self::write_partial`] の、名前に入れる時刻 `nanos` を決めた版。
+    fn write_partial_at(path: &Path, bytes: &[u8], nanos: u32) -> io::Result<PathBuf> {
+        let name = path.file_name().unwrap().to_string_lossy();
         for attempt in 0u32.. {
             let partial = path.with_file_name(format!(
                 ".{name}.{}.{nanos}.{attempt}.partial",
@@ -835,18 +840,18 @@ mod tests {
 
     #[test]
     fn each_partial_file_gets_its_own_name_even_when_one_is_already_there() {
-        let dir =
-            std::env::temp_dir().join(format!("test-keyboard-partial-{}", std::process::id()));
-        fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("rules");
-        // 同じ PID の別のプロセスが書きかけているファイルの代わり。
-        let first = Database::write_partial(&path, b"first").unwrap();
-        let second = Database::write_partial(&path, b"second").unwrap();
-        assert_ne!(first, second);
-        assert_eq!(first.parent(), Some(dir.as_path()));
-        assert_eq!(fs::read(&first).unwrap(), b"first");
-        assert_eq!(fs::read(&second).unwrap(), b"second");
-        fs::remove_dir_all(&dir).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("rules");
+        // 同じ PID の別のプロセスが、同じ時刻の最初の名前に書きかけているファイルの代わり。
+        let taken = path.with_file_name(format!(".rules.{}.7.0.partial", std::process::id()));
+        fs::write(&taken, b"theirs").unwrap();
+        let partial = Database::write_partial_at(&path, b"ours", 7).unwrap();
+        assert_eq!(
+            partial,
+            path.with_file_name(format!(".rules.{}.7.1.partial", std::process::id()))
+        );
+        assert_eq!(fs::read(&taken).unwrap(), b"theirs");
+        assert_eq!(fs::read(&partial).unwrap(), b"ours");
     }
 
     #[test]

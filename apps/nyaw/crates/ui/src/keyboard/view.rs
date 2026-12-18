@@ -18,7 +18,10 @@ use kernel::{
         os::keyboard::Settings,
     },
 };
-use std::{collections::HashMap, time::Duration};
+use std::{
+    collections::HashMap,
+    time::{Duration, Instant},
+};
 
 pub(super) const KEY_UNIT: f32 = 64.;
 
@@ -119,7 +122,15 @@ pub struct KeyboardView {
     fills: HashMap<String, gpui::Entity<KeyFill>>,
     /// 刻印の層を前回描いたときの条件。違えばその層をキャッシュから描かない（`None` なら次は必ず描き直す）。
     drawn_looks: Option<Looks>,
+    /// 前回描いたキーのセル（当たり判定）の並び（キーの番号と、面の中の位置と大きさ）。
+    drawn_cells: Vec<(u16, [f32; 4])>,
+    /// セルの並びが変わった描画の前に、パネルが描き始めていた絵の数と、変わった時刻（[`Self::settling`]）。
+    settling: Option<(u64, Instant)>,
 }
+
+/// セルの並びが変わってから、新しい並びの絵が届くのを待って押下を止める長さの上限。読み戻しが失敗し続けても、キーボード
+/// が打てなくなったままにはしない。
+const SETTLE_LIMIT: Duration = Duration::from_secs(1);
 
 /// 片手のレーザーが指しているキーと押しているキー。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -205,6 +216,8 @@ impl KeyboardView {
             layers: None,
             fills: HashMap::new(),
             drawn_looks: None,
+            drawn_cells: Vec::new(),
+            settling: None,
         }
     }
 
@@ -381,6 +394,27 @@ impl KeyboardView {
             self.pointers[hand].press = code;
             self.pointer_changed(cx);
         }
+    }
+
+    /// 見えている絵と当たり判定の並びがまだ違う（新しい押下を受け付けない）。
+    ///
+    /// 当たり判定は描いたときに新しい並びになるが、パネルに出る絵は読み戻しの分だけ後から届く（幅が変わるときは、
+    /// 大きさの合う絵が届くまでさらに待つ）。その間に押すと、見えているキーとは別のキーが押される（JIS の Full で Enter
+    /// の伸ばし方を変えた直後の Home が PgUp になるなど）。新しい並びを描いた後の絵が届けば（[`crate::PanelControl`]
+    /// の `received`）解く。押しているキーを離すのは止めない。
+    fn settling(&mut self, cx: &App) -> bool {
+        let Some((drawn, since)) = self.settling else {
+            return false;
+        };
+        let received = cx
+            .try_global::<crate::PanelControl>()
+            .and_then(|c| c.panels.get(&self.panel))
+            .map_or(u64::MAX, |s| s.received);
+        if received > drawn || since.elapsed() >= SETTLE_LIMIT {
+            self.settling = None;
+            return false;
+        }
+        true
     }
 
     /// キー（`code`）の上かどうかに関わらず、ボタンを離した。その手が押していたキーなら押下を解く。
@@ -790,6 +824,28 @@ impl KeyboardView {
             .iter()
             .flat_map(|key| key_cells(key, unit, cx))
             .collect();
+        // セルの並びが変わったら、この描画の前に描き始めていた絵の数を覚え、その後の絵が届くまで新しい押下を止める
+        // （[`Self::settling`]）。フレームループが絵を数えていない（まだ 1 枚も描いていない）ときは止めない。
+        let placed: Vec<_> = keys
+            .iter()
+            .flat_map(|key| {
+                key.regions()
+                    .into_iter()
+                    .map(move |(x, y, w, h)| (key.code, [x * unit, y * unit, w * unit, h * unit]))
+            })
+            .collect();
+        if placed != self.drawn_cells {
+            if !self.drawn_cells.is_empty()
+                && let Some(drawn) = cx
+                    .try_global::<crate::PanelControl>()
+                    .and_then(|c| c.panels.get(&self.panel))
+                    .map(|s| s.drawn)
+                    .filter(|&d| d > 0)
+            {
+                self.settling = Some((drawn, Instant::now()));
+            }
+            self.drawn_cells = placed;
+        }
         div()
             .absolute()
             .top_0()
@@ -1012,6 +1068,9 @@ fn key_cells(
                 .on_mouse_down(
                     gpui::MouseButton::Left,
                     cx.listener(move |this, event: &gpui::MouseDownEvent, window, cx| {
+                        if this.settling(cx) {
+                            return;
+                        }
                         let hand = input_hand(window, cx);
                         if let Some(hand) = hand {
                             this.hold(hand, Some(code), cx);
@@ -1198,6 +1257,8 @@ mod tests {
             layers: None,
             fills: HashMap::new(),
             drawn_looks: None,
+            drawn_cells: Vec::new(),
+            settling: None,
         }
     }
 
@@ -1610,6 +1671,68 @@ mod tests {
         assert!(cx.debug_bounds("key-KP1").is_none());
         assert_eq!(pressed(cx), None);
         assert!(cx.update(|_, cx| view.read(cx).repeating.is_none()));
+    }
+
+    /// Enter の伸ばし方を変えてキーの並びが動いたら、新しい並びの絵が届くまで新しい押下を受け付けない（まだ見えている
+    /// 前の並びの Home を押して PgUp が送られないように）。押しているキーを離すのは止めない。
+    #[gpui::test]
+    fn presses_wait_for_the_picture_of_a_moved_layout(cx: &mut TestAppContext) {
+        let db = Database::bundled().unwrap();
+        let view = ready(&db, "jp", KeyboardType::Full);
+        let (view, cx) = cx.add_window_view(|_, _| view);
+        cx.update(|_, cx| {
+            crate::keyboard::register_input(0, |_, _| Ok(()), cx);
+            cx.default_global::<preferences::State>()
+                .current
+                .enter_stretch = 1.;
+        });
+        cx.simulate_resize(gpui::size(px(1800.), px(1000.)));
+        cx.run_until_parked();
+        let counts = |drawn: u64, received: u64, cx: &mut gpui::VisualTestContext| {
+            cx.update(|_, cx| {
+                let state = cx
+                    .default_global::<crate::PanelControl>()
+                    .panels
+                    .entry(0)
+                    .or_default();
+                state.drawn = drawn;
+                state.received = received;
+            });
+        };
+        let pressed =
+            |cx: &mut gpui::VisualTestContext| cx.update(|_, cx| view.read(cx).pointers[1].press);
+        let home = cx.debug_bounds("key-HOME").unwrap().center();
+        // 一つ押して離しておく（押しているキーを離すのは並びが動いても届く）。
+        cx.simulate_mouse_move(home, None, gpui::Modifiers::none());
+        cx.simulate_mouse_down(home, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+        let code = pressed(cx);
+        assert!(code.is_some());
+        // フレームループが 5 枚描き、5 枚目まで受け取っている。そこで Enter を伸ばすのをやめると並びが左へ詰まる。
+        counts(5, 5, cx);
+        cx.update(|_, cx| {
+            cx.default_global::<preferences::State>()
+                .current
+                .enter_stretch = 0.;
+        });
+        view.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+        assert_ne!(cx.debug_bounds("key-HOME").unwrap().center(), home);
+        cx.simulate_mouse_up(home, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(pressed(cx), None);
+        // 前の並びの絵が見えている間は、もとの Home の位置（今は別のキー）を押しても押されない。
+        cx.simulate_mouse_down(home, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(pressed(cx), None);
+        cx.simulate_mouse_up(home, gpui::MouseButton::Left, gpui::Modifiers::none());
+        // 新しい並びで描いた絵（6 枚目）が届いたら押せる。
+        counts(6, 6, cx);
+        let moved = cx.debug_bounds("key-HOME").unwrap().center();
+        cx.simulate_mouse_move(moved, None, gpui::Modifiers::none());
+        cx.simulate_mouse_down(moved, gpui::MouseButton::Left, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert_eq!(pressed(cx), code);
     }
 
     /// キーの見た目の外でも、隙間（半分まで）や角丸の外に当たればそのキーが押下される（レーザーの手ブレによる押下失敗を防止する）。
