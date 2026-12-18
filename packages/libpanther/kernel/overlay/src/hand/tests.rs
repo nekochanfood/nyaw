@@ -1358,7 +1358,11 @@ fn a_surface_child_with_an_offset_anchor_stays_put_after_sticking() {
     controller(&mut vr, Pose::IDENTITY, &grab);
     settle(&mut vr, &mut ov);
     let first = ov.panel(child).pose.position;
-    assert!((first.z + 0.985).abs() < 1e-3, "{first}");
+    // 手の正面に中心が来る（グラブ基準の位置だけずれない）。
+    assert!(
+        first.x.abs() < 1e-3 && (first.z + 0.985).abs() < 1e-3,
+        "{first}"
+    );
     settle(&mut vr, &mut ov);
     let later = ov.panel(child).pose.position;
     assert!(later.abs_diff_eq(first, 1e-4), "{first} -> {later}");
