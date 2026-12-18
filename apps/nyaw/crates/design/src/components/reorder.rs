@@ -90,7 +90,8 @@ impl State {
 }
 
 /// 行 `rows` を縦に並べ、つまみで並べ替えられるようにする。`on_move(&(from, to))` は、離したときに `from` 番目の行を `to` 番目へ
-/// 移す。`order` は行の並びを表す値（行の中身のハッシュなど）で、変わると掴みを取り消す。行は不透明な背景を持たなくてよい。
+/// 移す。`order` は行の並びを表す値（行の中身のハッシュなど）で、変わると掴みを取り消す。行は不透明な背景を持たなくてよい
+/// （掴んだ行は、カード（[`super::card`]）と同じ色で浮かせる）。
 /// 1 行だけなら、つまみを出さず、長押しでも掴まない。
 #[allow(clippy::too_many_arguments)]
 pub fn reorder_list(
@@ -305,7 +306,13 @@ pub fn reorder_list(
                     window.refresh();
                 })
         });
-        let line = (i > 0 && held.is_none()).then(|| {
+        // 行の間の線は、掴んでいる間も、動いた先で一番上に来た行を除いて引く。浮いている行には引かない。
+        let slot = match held {
+            Some((from, (_, to))) if from < i && i <= to => i - 1,
+            Some((from, (_, to))) if to <= i && i < from => i + 1,
+            _ => i,
+        };
+        let line = (slot > 0 && grabbed.is_none()).then(|| {
             div()
                 .absolute()
                 .top_0()
@@ -361,7 +368,8 @@ pub fn reorder_list(
             Some((_, (by, _))) => row
                 .top(px(by))
                 .rounded(px(radius::LG))
-                .bg(rgba(theme.control_hover))
+                // 一覧のカードと同じ色のまま、影で浮かせる。
+                .bg(rgba(theme.card))
                 .shadow(panel_shadow())
                 .map(|row| deferred(row).into_any_element()),
             None => row.top(px(shifts[i].0)).into_any_element(),
