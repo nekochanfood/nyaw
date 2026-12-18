@@ -29,6 +29,7 @@ fn a_panel_in_hand_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppC
         // HMD に装着されたものは手として扱わない。
         assert_eq!(step(cx, &attach(Some(Device::Hmd))), []);
         let left = Some(Device::Controller(Hand::Left));
+        // 掴み方（HMD 方向を考慮するか）はオーバーレイ層が取り付けから決めるので、ここでは送らない。
         assert_eq!(step(cx, &attach(left.clone())), [PanelCommand::Lock(true)]);
         assert_eq!(step(cx, &|_| {}), []);
         // ダッシュボード（ドック持ち主 5）が表示されるとグラブ可能になり、非表示で再ロックする。

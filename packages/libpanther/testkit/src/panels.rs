@@ -162,6 +162,7 @@ impl<V: Render> Panels<V> {
         let pose = spec.pose_for(kernel, id);
         let parent = spec.parent();
         let input = spec.input_options();
+        let grab = spec.grab_options();
         let bar = cx.update(|_, cx| spec.nav_bar_spec(id, cx));
         let owner = spec.nav_bar_of();
         let (size, res) = spec.size(kernel);
@@ -173,6 +174,7 @@ impl<V: Render> Panels<V> {
         let view = root.read_with(cx, |root, _| root.view().downcast::<V>().ok());
         let panel = self.add(cx, kernel, pose, Some(size), view);
         input.apply(kernel, panel);
+        grab.apply(kernel, panel);
         if let Some(parent) = parent {
             kernel.apply(panel, kernel::PanelCommand::Parent(Some(parent)));
         }
