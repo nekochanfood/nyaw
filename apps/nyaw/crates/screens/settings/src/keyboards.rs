@@ -1,0 +1,324 @@
+//! キーボードの一覧（入力カテゴリの `settings-keyboards` から開く詳細画面）: nyaw の入力欄に出すキーボード。1 項目は言語と
+//! キーボードの種類の組で、1 行目に言語、2 行目に種類を出す。行の「…」のメニューで並べ替えと削除をする。追加は、言語を選ぶ
+//! 画面（[`Page::AddKeyboard`]）と、その言語のキーボードを選ぶ画面（[`Page::AddKeyboardForm`]）の順に進む。
+
+use design::components::{self, Button, Variant};
+use design::{Theme, font_size, radius, spacing};
+use gpui::{
+    Context, Div, KeyDownEvent, SharedString, UniformListScrollHandle, Window, div, prelude::*, px,
+    rgba, uniform_list,
+};
+use preferences::LanguageKeyboard;
+use ui::keyboard::{LanguageEntry, edit_keyboards, form_name, language_name, languages};
+
+use crate::{Page, Settings};
+
+/// 追加の画面の状態。
+#[derive(Default)]
+pub struct Adding {
+    /// 選んだ言語のコード。
+    pub language: String,
+    /// 言語の検索欄の文字列。
+    query: String,
+    focus: std::cell::OnceCell<gpui::FocusHandle>,
+    scroll: UniformListScrollHandle,
+}
+
+impl Adding {
+    /// 選んだ言語の名前（[`Page::AddKeyboardForm`] の見出し）。
+    pub(crate) fn title(&self) -> SharedString {
+        language_name(&self.language)
+    }
+}
+
+/// 配列のデータベースを読み込み終える前に開いたときは、終わってから描きなおす（言語の一覧と配列の名前が揃う）。
+pub(crate) fn redraw_when_loaded(cx: &mut Context<Settings>) {
+    use kernel::subsystems::keyboard;
+    if keyboard::loaded().is_some() {
+        return;
+    }
+    let load = cx.background_executor().spawn(async {
+        let _ = keyboard::shared();
+    });
+    cx.spawn(async move |this, cx| {
+        load.await;
+        let _ = this.update(cx, |_, cx| cx.notify());
+    })
+    .detach();
+}
+
+pub(crate) fn page(
+    s: &Settings,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Vec<Div> {
+    let low = rgba(theme.neutral_text_low);
+    let intro = components::card(theme)
+        .p(px(spacing::LG))
+        .text_color(low)
+        .child(i18n::t(cx, "settings.keyboards.intro"));
+    let keyboards = ui::keyboard::keyboards(cx);
+    let count = keyboards.list().len();
+    let mut rows = Vec::new();
+    for (i, keyboard) in keyboards.list().iter().enumerate() {
+        if i > 0 {
+            rows.push(div().h(px(1.0)).bg(rgba(theme.neutral_border_subtle)));
+        }
+        rows.push(row(s, theme, (i, count), keyboard, window, cx));
+    }
+    let add = components::list_item(
+        theme,
+        "keyboard-add",
+        &design::icons::PLUS,
+        i18n::t(cx, "settings.keyboards.add"),
+    )
+    .on_click(cx.listener(|this, _, _, cx| {
+        this.adding = Adding::default();
+        this.push(Page::AddKeyboard);
+        cx.notify();
+    }));
+    vec![
+        intro,
+        components::card(theme).flex().flex_col().children(rows),
+        components::list(theme, [add]),
+    ]
+}
+
+/// 一覧の `i` 番目（全部で `count` 個）の行。
+fn row(
+    s: &Settings,
+    theme: &Theme,
+    (i, count): (usize, usize),
+    keyboard: &LanguageKeyboard,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Div {
+    let item =
+        |what: &str, glyph, label: SharedString, edit: fn(&mut preferences::Keyboards, usize)| {
+            components::menu_item(theme, format!("keyboard-{what}-{i}"), glyph, label).on_click(
+                cx.listener(move |this: &mut Settings, _, _, cx| {
+                    edit_keyboards(cx, |k| edit(k, i));
+                    this.keyboard_menu = None;
+                    cx.notify();
+                }),
+            )
+        };
+    let up = (i > 0).then(|| {
+        item(
+            "up",
+            &design::icons::ARROW_UP,
+            i18n::t(cx, "settings.keyboards.move_up"),
+            |k, i| k.swap(i, i - 1),
+        )
+    });
+    let down = (i + 1 < count).then(|| {
+        item(
+            "down",
+            &design::icons::ARROW_DOWN,
+            i18n::t(cx, "settings.keyboards.move_down"),
+            |k, i| k.swap(i, i + 1),
+        )
+    });
+    let remove = (count > 1).then(|| {
+        item(
+            "remove",
+            &design::icons::TRASH,
+            i18n::t(cx, "settings.keyboards.remove"),
+            |k, i| k.remove(i),
+        )
+    });
+    let items: Vec<_> = [up, down, remove].into_iter().flatten().collect();
+    let menu = (!items.is_empty()).then(|| {
+        let id = format!("keyboard-menu-{i}");
+        let open = s.keyboard_menu == Some(i);
+        let dismiss = cx.listener(|this: &mut Settings, _, _, cx| {
+            this.keyboard_menu = None;
+            cx.notify();
+        });
+        let popover = components::menu_popover(theme, window, cx, id.clone(), open, items, dismiss);
+        components::icon_button(
+            theme,
+            id,
+            &design::icons::DOTS_THREE,
+            i18n::t(cx, "settings.keyboards.more"),
+            Variant::Ghost,
+        )
+        .relative()
+        .on_click(cx.listener(move |this, _, _, cx| {
+            this.keyboard_menu = Some(i);
+            cx.notify();
+        }))
+        .child(popover)
+    });
+    div()
+        .debug_selector(move || format!("keyboard-row-{i}"))
+        .min_h(px(components::BUTTON_HEIGHT))
+        .flex()
+        .items_center()
+        .gap(px(spacing::MD))
+        .px(px(spacing::LG))
+        .py(px(spacing::SM))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .flex()
+                .flex_col()
+                .child(div().truncate().child(language_name(&keyboard.language)))
+                .child(
+                    div()
+                        .truncate()
+                        .text_size(px(font_size::SM))
+                        .text_color(rgba(theme.neutral_text_low))
+                        .child(form_name(keyboard)),
+                ),
+        )
+        .children(menu)
+}
+
+/// 言語を選ぶ画面: 検索欄と言語の一覧。
+pub(crate) fn languages_page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
+    let found: Vec<&'static LanguageEntry> = languages()
+        .iter()
+        .filter(|l| l.matches(&s.adding.query))
+        .collect();
+    let list = long_list(
+        theme,
+        &s.adding.scroll,
+        found.len(),
+        cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
+            let theme = Theme::current(cx);
+            let count = found.len();
+            let rows = found[range.clone()].iter().zip(range);
+            rows.map(|(language, i)| {
+                let row = components::menu_item(
+                    &theme,
+                    format!("language-{}", language.code),
+                    &design::icons::GLOBE,
+                    language.name.clone(),
+                )
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.adding.language = language.code.clone();
+                    this.push(Page::AddKeyboardForm);
+                    cx.notify();
+                }));
+                list_row(&theme, i, count, row)
+            })
+            .collect()
+        }),
+    );
+    vec![div().child(search(s, theme, cx)), list]
+}
+
+/// 選んだ言語のキーボードを選ぶ画面。選ぶと一覧に足して、一覧の画面へ戻る。足してあるものは選べない。
+pub(crate) fn forms_page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
+    let language = languages().iter().find(|l| l.code == s.adding.language);
+    let added = ui::keyboard::keyboards(cx);
+    let rows: Vec<_> = language
+        .iter()
+        .flat_map(|l| &l.keyboards)
+        .enumerate()
+        .map(|(i, keyboard)| {
+            let taken = added.list().contains(keyboard);
+            let id = format!("keyboard-form-{i}");
+            let row = components::select_option(theme, id, form_name(keyboard), taken)
+                .rounded(px(0.0))
+                .px(px(spacing::LG));
+            row.when(!taken, |row| {
+                row.on_click(cx.listener(move |this, _, _, cx| {
+                    edit_keyboards(cx, |k| k.add(keyboard.clone()));
+                    this.pages.truncate(this.pages.len().saturating_sub(2));
+                    cx.notify();
+                }))
+            })
+        })
+        .collect();
+    vec![components::list(theme, rows)]
+}
+
+/// 言語の検索欄。
+fn search(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> impl IntoElement + use<> {
+    let focus = s.adding.focus.get_or_init(|| cx.focus_handle()).clone();
+    let empty = s.adding.query.is_empty();
+    div()
+        .id("keyboard-search")
+        .debug_selector(|| "keyboard-search".into())
+        .track_focus(&focus)
+        .h(px(components::BUTTON_HEIGHT))
+        .flex()
+        .items_center()
+        .gap(px(spacing::SM))
+        .px(px(spacing::LG))
+        .rounded(px(radius::FULL))
+        .bg(rgba(theme.control))
+        .on_click(cx.listener(move |this, _, window, cx| {
+            ui::keyboard::focus_input(this.panel, &focus, window, cx)
+        }))
+        .on_key_down(cx.listener(|this, event: &KeyDownEvent, _, cx| {
+            let key = &event.keystroke;
+            if key.modifiers.control || key.modifiers.platform {
+                return;
+            }
+            match (key.key.as_str(), &key.key_char) {
+                ("backspace", _) => {
+                    this.adding.query.pop();
+                }
+                ("enter" | "tab" | "escape", _) | (_, None) => return,
+                (_, Some(text)) => this.adding.query.push_str(text),
+            }
+            this.adding
+                .scroll
+                .scroll_to_item(0, gpui::ScrollStrategy::Top);
+            cx.notify();
+        }))
+        .child(design::icon(&design::icons::MAGNIFYING_GLASS).size(px(font_size::LG)))
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .truncate()
+                .when(empty, |d| d.text_color(rgba(theme.neutral_text_low)))
+                .child(match empty {
+                    true => i18n::t(cx, "settings.keyboards.search"),
+                    false => s.adding.query.clone().into(),
+                }),
+        )
+}
+
+/// 数百行の一覧のカード。見える行だけを組み、カードの中でスクロールする。
+pub(crate) fn long_list(
+    theme: &Theme,
+    scroll: &UniformListScrollHandle,
+    count: usize,
+    rows: impl Fn(std::ops::Range<usize>, &mut Window, &mut gpui::App) -> Vec<Div> + 'static,
+) -> Div {
+    let bars = scroll.0.borrow().base_handle.clone();
+    div().flex_1().min_h_0().child(
+        components::card(theme)
+            .relative()
+            .size_full()
+            .child(
+                uniform_list("long-list", count, rows)
+                    .track_scroll(scroll)
+                    .size_full(),
+            )
+            .child(
+                components::scrollbars(theme, "long-list-bars", &bars).corner_radius(radius::LG),
+            ),
+    )
+}
+
+/// [`long_list`] の `i` 番目（全部で `count` 行）の行。端の行はカードの角丸に合わせ、行の高さを揃えるため、先頭の行にも
+/// 見えない区切り線を付ける。
+pub(crate) fn list_row(theme: &Theme, i: usize, count: usize, row: Button) -> Div {
+    let line = if i == 0 {
+        0
+    } else {
+        theme.neutral_border_subtle
+    };
+    div().border_t_1().border_color(rgba(line)).child(
+        row.when(i == 0, |row| row.rounded_t(px(radius::LG)))
+            .when(i + 1 == count, |row| row.rounded_b(px(radius::LG))),
+    )
+}

@@ -12,15 +12,17 @@ use kernel::{
 };
 use std::{collections::HashMap, rc::Rc};
 
+mod catalog;
 mod keycap;
 mod legend;
 mod panel;
 mod sound;
 mod swap;
 mod view;
+pub use catalog::{LanguageEntry, edit_keyboards, form_name, keyboards, language_name, languages};
 pub use panel::preview;
 use panel::{KeyboardPanel, grab_anchor, home_offset, panel_resolution, panel_size};
-pub use view::{KeyAppearance, KeyboardView};
+pub use view::{KeyAppearance, KeyboardView, LayoutSource};
 
 /// グローバル設定のキーボード種類（設定がなければ既定値）。
 fn keyboard_kind(cx: &App) -> KeyboardType {
@@ -34,9 +36,12 @@ pub struct KeyboardInput {
 }
 type Receiver = Rc<dyn Fn(KeyboardInput, &mut App) -> Result<(), String>>;
 
+/// キーボードを出す相手。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum KeyboardMode {
+    /// nyaw の入力欄。nyaw のキーボードの一覧（[`keyboards`]）の配列にし、地球儀のキーで切り替える。
     Transient,
+    /// OS で選択中のアプリ（OS キーボード）。OS の配列に従う。
     Persistent,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -251,7 +256,7 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
         } else {
             crate::command(panel, PanelCommand::Close, cx);
         }
-        let keyboard = KeyboardPanel::new(panel, target, kind, width, scale, cx);
+        let keyboard = KeyboardPanel::new(panel, target, mode, kind, width, scale, cx);
         if shown {
             cx.default_global::<InputRouting>().view = Some((panel, keyboard.keyboard.downgrade()));
         }
@@ -291,7 +296,8 @@ pub fn keyboard_visible(target: PanelId, cx: &App) -> bool {
 }
 
 /// 出しているキーボードが読み込み終えた配列（[`Keyboard`]）を `read` で読む。キーボードを出していない間と、
-/// 配列を読み込んでいる間、読み込みに失敗した後（表示は前の配列のまま）は `None`。キーボードは US 配列で始まり、OS の配列が分かると読み込みなおす。
+/// 配列を読み込んでいる間、読み込みに失敗した後（表示は前の配列のまま）は `None`。OS キーボードは US 配列で始まり、OS の配列が
+/// 分かると読み込みなおす。
 pub fn shown_keyboard<R>(cx: &App, read: impl FnOnce(&Keyboard) -> R) -> Option<R> {
     let routing = cx.try_global::<InputRouting>()?;
     let panel = routing.active?.panel?;
@@ -771,7 +777,7 @@ mod tests {
             let panel = view.clone().downcast::<KeyboardPanel>().unwrap();
             panel.read(cx).keyboard.clone().update(cx, |view, _| {
                 view.keyboard = Some(keyboard);
-                view.automatic = false;
+                view.source = LayoutSource::Fixed;
                 view.loading = false;
             });
             crate::PanelRoot::new(view)
@@ -1064,7 +1070,7 @@ mod tests {
             let keys = panel.read(cx).keyboard.clone();
             keys.update(cx, |view, _| {
                 view.keyboard = Some(keyboard);
-                view.automatic = false;
+                view.source = LayoutSource::Fixed;
                 view.loading = false;
                 view.error = Some("A long OS status must not displace any keys".into());
             });

@@ -1734,6 +1734,9 @@ fn popover(
         .id("select-popover")
         .occlude()
         .min_w(px(SELECT_POPOVER_MIN_WIDTH))
+        // 項目が多くて窓に収まらなければ、中でスクロールする。
+        .max_h(viewport.height - px(2.0 * PANEL_MARGIN))
+        .overflow_y_scroll()
         .opacity(shown)
         // ダークテーマではカード上に重なると同色で境目が消えるため、影に加えて薄い線で縁取る。
         .border_1()
@@ -1773,7 +1776,9 @@ pub fn menu(theme: &Theme, items: impl IntoIterator<Item = Button>) -> Div {
         .flex_col()
         .p(px(MENU_PADDING))
         .children(items.into_iter().map(|b| {
+            // 項目が多くてカードの中でスクロールするときも、行を縮めない。
             b.h(px(MENU_ITEM_HEIGHT))
+                .flex_shrink_0()
                 .px(px(MENU_ITEM_PADDING))
                 .rounded(px(MENU_RADIUS - MENU_PADDING))
         }))

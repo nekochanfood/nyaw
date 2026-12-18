@@ -1104,9 +1104,8 @@ mod tests {
         assert_eq!(group_name("not a keymap"), None);
         let layouts = [("us", "", "English (US)"), ("jp", "", "Japanese")].map(|(n, v, d)| {
             keyboard::Layout {
-                name: n.into(),
-                variant: v.into(),
                 description: d.into(),
+                ..keyboard::Layout::new(n, v)
             }
         });
         assert_eq!(

@@ -427,7 +427,7 @@ fn with_keyboard(layout: &str, cx: &mut Context<Settings>) -> Settings {
     let settings = Settings::new(0);
     let keys = ui::prefs::new_keyboard_preview(0, cx);
     keys.update(cx, |view, cx| {
-        view.automatic = false;
+        view.source = ui::keyboard::LayoutSource::Fixed;
         view.select_layout(layout, cx);
         view.keyboard = Some(keyboard);
         view.loading = false;

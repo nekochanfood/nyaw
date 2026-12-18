@@ -363,6 +363,7 @@ accessibility = "Accessibility"
 pointer = "Pointer"
 mirroring = "Mirroring"
 keyboard = "Keyboard"
+keyboards = "Keyboard languages"
 graphics = "Graphics"
 dashboard = "Dashboard"
 notifications = "Notifications"
@@ -419,6 +420,15 @@ key_gap = "Key spacing"
 enter_stretch = "Enter width on the right"
 key_sound = "Key sounds"
 key_sound_volume = "Key sound volume"
+
+[settings.keyboards]
+intro = "These keyboards are for text fields in nyaw. Switch between them with the globe key. The OS keyboard follows the keyboard settings of your OS."
+add = "Add keyboard"
+search = "Search languages"
+more = "More actions"
+move_up = "Move up"
+move_down = "Move down"
+remove = "Remove"
 
 [settings.mirroring]
 monitor_capture = "Monitor capture method"

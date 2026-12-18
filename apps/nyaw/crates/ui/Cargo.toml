@@ -18,6 +18,8 @@ design.workspace = true
 gestures.workspace = true
 i18n.workspace = true
 logger.workspace = true
+# 言語のコードから、その言語での名前を引く（キーボードの一覧）。
+isolang = { version = "2.4", features = ["local_names"] }
 
 [dev-dependencies]
 app_shell.workspace = true

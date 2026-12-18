@@ -434,3 +434,81 @@ fn without_a_config_file_the_language_stays_english(cx: &mut TestAppContext) {
         assert_eq!(get(cx).language, Language::EN);
     });
 }
+
+fn xkb(language: &str, layout: &str, variant: &str) -> LanguageKeyboard {
+    LanguageKeyboard {
+        language: language.into(),
+        form: KeyboardForm::Xkb {
+            layout: layout.into(),
+            variant: variant.into(),
+        },
+    }
+}
+
+/// 一覧の編集。選んでいる項目は、ほかの項目を外しても並べ替えても変わらない。
+#[test]
+fn editing_the_keyboards_keeps_the_selected_one() {
+    let [en, ja, de] = [
+        xkb("en", "us", ""),
+        xkb("ja", "jp", ""),
+        xkb("de", "de", ""),
+    ];
+    let mut k = Keyboards::default().with([en.clone(), ja.clone(), en.clone(), de.clone()]);
+    assert_eq!(k.list(), [en.clone(), ja.clone(), de.clone()]);
+    k.select(1);
+    k.swap(0, 1);
+    assert_eq!((k.selected(), k.current()), (0, Some(&ja)));
+    k.swap(0, 3);
+    assert_eq!(k.list(), [ja.clone(), en.clone(), de.clone()]);
+    k.select(2);
+    k.remove(1);
+    assert_eq!((k.selected(), k.current()), (1, Some(&de)));
+    k.remove(1);
+    assert_eq!(k.current(), Some(&ja));
+    k.remove(0);
+    assert_eq!(k.list(), [ja]);
+}
+
+/// 一覧は設定ファイルに保存され、読みなおしても同じになる。知らない種類の項目は、使わないが消えない。
+#[gpui::test]
+fn keyboards_are_saved_and_unknown_forms_survive(cx: &mut TestAppContext) {
+    let path = temp("keyboards").join("config.toml");
+    let text = r#"
+        [keyboard]
+        kind = "compact"
+        selected = 2
+        list = [
+            { language = "en", form = "xkb", layout = "us" },
+            { language = "ja", form = "from_the_future", rows = 4 },
+            { language = "ja", form = "xkb", layout = "jp", variant = "kana" },
+            { language = "fr", form = "xkb", layout = "fr" },
+        ]
+    "#;
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, text).unwrap();
+    let app = kernel::config::parse(text).unwrap().app;
+    let store = config::Store::new(path.clone());
+    cx.update(|cx| {
+        assert!(sync(&app, Some(&store), cx));
+        assert_eq!(get(cx).keyboard, KeyboardType::Compact);
+        let k = keyboards(cx);
+        let known = [
+            xkb("en", "us", ""),
+            xkb("ja", "jp", "kana"),
+            xkb("fr", "fr", ""),
+        ];
+        assert_eq!(k.list(), known);
+        assert_eq!(k.current(), Some(&xkb("ja", "jp", "kana")));
+        edit_keyboards(cx, |k| k.select(1));
+        assert!(!sync(&app, Some(&store), cx), "変わっていない");
+        edit_keyboards(cx, |k| k.add(xkb("de", "de", "")));
+        assert!(sync(&app, Some(&store), cx));
+        assert!(!sync(&app, Some(&store), cx));
+    });
+    drop(store);
+    let saved = saved(&path).keyboard;
+    assert_eq!(saved.list.len(), 5);
+    let again = Keyboards::read(saved.list, saved.selected);
+    assert_eq!(again, cx.update(|cx| keyboards(cx)));
+    assert_eq!(again.unknown[0]["rows"].as_integer(), Some(4));
+}

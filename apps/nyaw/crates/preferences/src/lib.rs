@@ -3,9 +3,11 @@
 //! 画面は [`get`] で現在の値を読み、[`set`] で変更をキューイングする。フレームループ（`ui::sync_settings`）が [`sync`] で
 //! 反映し、設定ファイルへ書き戻す。カーネルが解釈する設定は `kernel::Settings` と `kernel::Setting` が扱う。
 
+mod keyboards;
 mod tables;
 mod values;
 
+pub use keyboards::*;
 pub use tables::*;
 pub use values::*;
 
@@ -357,6 +359,10 @@ pub struct State {
     pub current: Preferences,
     /// 画面がキューイングした変更。フレームループが [`sync`] で反映する。
     pub changes: Vec<Preference>,
+    /// キーボードの一覧。長さが決まらず [`Preferences`] を `Copy` のまま保てないため、分けて持つ。
+    keyboards: Keyboards,
+    /// 一覧を変えて、まだ保存していない。
+    keyboards_changed: bool,
     loaded: bool,
 }
 
@@ -383,6 +389,10 @@ pub fn sync(app: &toml::Table, store: Option<&config::Store>, cx: &mut App) -> b
         state.loaded = true;
         let tables = Tables::read(app);
         let undecided = tables.i18n.language.is_none();
+        if !state.keyboards_changed {
+            let keyboard = &tables.keyboard;
+            state.keyboards = Keyboards::read(keyboard.list.clone(), keyboard.selected);
+        }
         let mut current = Preferences::from_tables(tables);
         // 言語を決めていなければ、OS の表示言語で始める（決めるまで設定ファイルには書かない）。設定ファイルを使う起動に限り、
         // テストは実行環境の言語に左右されないようにする。
@@ -401,7 +411,13 @@ pub fn sync(app: &toml::Table, store: Option<&config::Store>, cx: &mut App) -> b
             }
         }
     }
-    first || state.current != before
+    let keyboards = std::mem::take(&mut state.keyboards_changed);
+    if let Some(store) = store.filter(|_| keyboards) {
+        for (table, key, value) in state.keyboards.writes() {
+            store.write(table, key, value);
+        }
+    }
+    first || keyboards || state.current != before
 }
 
 #[cfg(test)]

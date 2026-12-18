@@ -24,6 +24,7 @@ mod keyboard_hands;
 mod keyboard_shots;
 mod look;
 mod look_aod;
+mod look_keyboards;
 mod look_nav_title;
 mod look_toast;
 mod nav_swipe;
@@ -87,6 +88,7 @@ const CASES: &[Case] = &[
     ("keyboard_shots", || report(keyboard_shots::main)),
     ("look", || report(look::main)),
     ("look_aod", || report(look_aod::main)),
+    ("look_keyboards", || report(look_keyboards::main)),
     ("look_nav_title", || report(look_nav_title::main)),
     ("look_toast", || report(look_toast::main)),
     ("nav_swipe", || report(nav_swipe::main)),
@@ -114,6 +116,7 @@ const PARALLEL: &[&str] = &[
     "gpu_capture",
     "look",
     "look_aod",
+    "look_keyboards",
     "rotation",
     "round_clip",
     "stroke_caps",

@@ -363,6 +363,7 @@ accessibility = "アクセシビリティ"
 pointer = "ポインタ・操作"
 mirroring = "画面ミラーリング"
 keyboard = "キーボード"
+keyboards = "キーボードの言語"
 graphics = "グラフィックス"
 dashboard = "ダッシュボード"
 notifications = "通知"
@@ -419,6 +420,15 @@ key_gap = "キーの間隔"
 enter_stretch = "Enter の右側の幅"
 key_sound = "打鍵音"
 key_sound_volume = "打鍵音の音量"
+
+[settings.keyboards]
+intro = "nyaw の入力欄で使うキーボードです。キーボードの地球儀のキーで切り替えます。OS キーボードは、OS のキーボードの設定に従います。"
+add = "キーボードを追加"
+search = "言語を検索"
+more = "その他の操作"
+move_up = "上へ移動"
+move_down = "下へ移動"
+remove = "削除"
 
 [settings.mirroring]
 monitor_capture = "モニターのキャプチャー方式"
