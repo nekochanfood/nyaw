@@ -50,7 +50,8 @@ pub fn rounded_corners(outline: &[Position], radius: f32) -> Vec<(Position, Posi
     corners
 }
 
-fn rounded_polygon(outline: &[Position], radius: f32) -> Vec<Position> {
+/// 角を丸めた輪郭を、短い線分の並びにする。頂点ごとの点の数は等しく、頂点の順に並ぶ。
+pub fn rounded_polygon(outline: &[Position], radius: f32) -> Vec<Position> {
     let mut polygon = Vec::new();
     for (start, control, end) in rounded_corners(outline, radius) {
         for step in 0..=16 {

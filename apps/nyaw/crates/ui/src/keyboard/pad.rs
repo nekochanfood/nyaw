@@ -30,9 +30,9 @@ const ROW_U: f32 = 1.25;
 /// 全体の幅（1u）。
 pub(super) const WIDTH_U: f32 = COLUMN_U * 5.;
 
-/// トリガーを引いたときの向きから、コントローラをこれより回すとフリックにする（角度の正弦。約 8 度）。
-// ponytail: 実機で調整していない目安の固定値。打ち分けにくければここを調整する。
-const TURN: f32 = 0.14;
+/// トリガーを引いたときの向きから、コントローラをこれより回すとフリックにする（角度の正弦。約 4 度）。
+// ponytail: 固定値。実機で 8 度は大きすぎた。手ブレで誤るか、まだ大きければここを調整する。
+const TURN: f32 = 0.07;
 /// 続けて押すのをやめたとみなし、出ている字に決めるまでの時間。
 const SETTLE: Duration = Duration::from_millis(1000);
 /// 長押しの繰り返し（[`super::KeyboardView`] と同じ）。
@@ -518,8 +518,28 @@ fn latin_slots(put: &mut impl FnMut(&str, Action, (f32, f32), (f32, f32))) {
 
 /// [`Cell::flick`] の順の、中央からの向き（右と下が正）。
 const DIRECTIONS: [(f32, f32); 5] = [(0., 0.), (-1., 0.), (0., -1.), (1., 0.), (0., 1.)];
-/// 押している間に浮かべる字の大きさ（px）。
-const PETAL: f32 = 52.;
+/// フリックで打つ字の吹き出しの大きさと、キーを指す三角の高さ（幅はその 2 倍。px）。
+const BALLOON: f32 = 64.;
+const TAIL: f32 = 10.;
+
+/// 向き `direction` の吹き出しの輪郭。押しているキーの側の辺に、キーの中心 `key` を指す三角を付ける。
+fn balloon_outline(direction: usize, key: (f32, f32), radius: f32) -> Vec<(f32, f32)> {
+    let body = [(0., 0.), (BALLOON, 0.), (BALLOON, BALLOON), (0., BALLOON)];
+    let mut outline = components::rounded_polygon(&body, radius);
+    // 三角を付ける辺。上、右、下、左の順で、角を右回りにたどる。
+    let side = direction % 4;
+    let along = if matches!(side, 0 | 2) { key.0 } else { key.1 };
+    let along = along.clamp(radius + TAIL, BALLOON - radius - TAIL);
+    let tail = [(-TAIL, 0.), (0., TAIL), (TAIL, 0.)].map(|(by, out)| match side {
+        0 => (along + by, -out),
+        1 => (BALLOON + out, along + by),
+        2 => (along - by, BALLOON + out),
+        _ => (-out, along - by),
+    });
+    let after = outline.len() / 4 * (side + 1);
+    outline.splice(after..after, tail);
+    outline
+}
 
 impl KeyPad {
     /// キーに出す字かアイコン。`cell` は、字のキーの中身。
@@ -612,42 +632,41 @@ impl KeyPad {
             .into_any_element()
     }
 
-    /// 押しているキーの周りに、フリックで打つ字を浮かべる。選んでいる字はアクセントの色にする。
-    fn petals(&self, slot: &Slot, cell: &Cell, direction: usize, theme: &Theme) -> Vec<gpui::Div> {
-        let (width, height) = (slot.size.0 * KEY_UNIT, slot.size.1 * KEY_UNIT);
-        let center = (
-            slot.at.0 * KEY_UNIT + width / 2.,
-            slot.at.1 * KEY_UNIT + height / 2.,
+    /// 押しているキーの隣に、回した向き `direction` の字を、キーを指す吹き出しで出す。
+    fn balloon(
+        &self,
+        slot: &Slot,
+        cell: &Cell,
+        direction: usize,
+        theme: &Theme,
+    ) -> Option<impl IntoElement + use<>> {
+        let c = cell.flick[direction].filter(|_| direction > 0)?;
+        let (x, y) = DIRECTIONS[direction];
+        let center = |at: f32, size: f32| (at + size / 2.) * KEY_UNIT;
+        let key = (
+            center(slot.at.0, slot.size.0),
+            center(slot.at.1, slot.size.1),
         );
+        let reach = |size: f32| (size * KEY_UNIT + BALLOON) / 2. + TAIL;
         // 端のキーでも、キーの並びからはみ出さない所に置く。
-        let room = |at: f32, all: f32| (at - PETAL / 2.).clamp(0., all * KEY_UNIT - PETAL);
-        let petal = |i: usize, c: char| {
-            let (x, y) = DIRECTIONS[i];
-            let left = room(center.0 + x * (width + PETAL) / 2., WIDTH_U);
-            let top = room(center.1 + y * (height + PETAL) / 2., TOP_U + 4. * ROW_U);
-            let (fill, ink) = match i == direction {
-                true => (theme.accent_solid, theme.on_accent),
-                false => (theme.card, theme.neutral_text),
-            };
-            div()
-                .debug_selector(move || format!("petal-{i}"))
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .size(px(PETAL))
-                .flex()
-                .items_center()
-                .justify_center()
-                .rounded(px(self.appearance.corner_radius))
-                .bg(rgba(fill))
-                .text_color(rgba(ink))
-                .text_size(px(font_size::LG))
-                .font_weight(gpui::FontWeight::BOLD)
-                .shadow(components::raised_shadow(theme.neutral_border_subtle))
-                .child(c.to_string())
-        };
-        let letters = cell.flick.iter().enumerate().skip(1);
-        letters.filter_map(|(i, c)| Some(petal(i, (*c)?))).collect()
+        let room = |at: f32, all: f32| (at - BALLOON / 2.).clamp(0., all * KEY_UNIT - BALLOON);
+        let left = room(key.0 + x * reach(slot.size.0), WIDTH_U);
+        let top = room(key.1 + y * reach(slot.size.1), TOP_U + 4. * ROW_U);
+        let radius = self.appearance.corner_radius;
+        let outline = balloon_outline(direction, (key.0 - left, key.1 - top), radius);
+        let balloon = components::shaped_button(theme, format!("flick-{direction}"), outline, 0.)
+            .inert()
+            .colors([theme.accent_solid; 3])
+            .content(c.to_string())
+            .absolute()
+            .left(px(left))
+            .top(px(top))
+            .size(px(BALLOON))
+            .rounded(px(radius))
+            .shadow(components::raised_shadow(theme.neutral_border_subtle))
+            .text_color(rgba(theme.on_accent))
+            .text_size(px(font_size::LG));
+        Some(balloon)
     }
 
     /// キーの塗りの大きさ（px。隙間を除く）。
@@ -764,7 +783,7 @@ impl Render for KeyPad {
         let theme = Theme::current(cx);
         let script = self.script(cx).0;
         let cells = self.cells(script, cx);
-        let (mut keys, mut petals) = (Vec::new(), Vec::new());
+        let (mut keys, mut balloons) = (Vec::new(), Vec::new());
         for slot in slots(self.face(script, cx)) {
             let cell = match slot.action {
                 Action::Cell(at) => cells.get(at),
@@ -774,7 +793,7 @@ impl Render for KeyPad {
                 if press.action == slot.action
                     && let Some(cell) = cell.filter(|c| c.label.is_none())
                 {
-                    petals.extend(self.petals(&slot, cell, press.direction, &theme));
+                    balloons.extend(self.balloon(&slot, cell, press.direction, &theme));
                 }
             }
             keys.push(self.slot(&slot, cell, script, &theme, cx));
@@ -801,7 +820,7 @@ impl Render for KeyPad {
             .text_color(rgba(theme.neutral_text))
             .child(tracker(cx.weak_entity()))
             .children(keys)
-            .children(petals)
+            .children(balloons)
             .child(
                 div()
                     .absolute()

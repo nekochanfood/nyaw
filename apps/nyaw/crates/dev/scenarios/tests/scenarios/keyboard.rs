@@ -609,9 +609,15 @@ mod twelve_key {
             preferences::edit_keyboards(cx, |k| *k = k.clone().with([pad("ja", None, true)]));
         });
         kit.click("keyboard-test-field").step().step();
-        kit.panel(1).step().down("pad-5");
+        let shown = |kit: &mut Kit| {
+            let balloons = ["flick-1", "flick-2", "flick-3", "flick-4"];
+            balloons.map(|id| kit.try_bounds(id).is_some())
+        };
+        // 押しただけでは字を出さず、回した向きの字だけを出す。
+        kit.panel(1).step().down("pad-5").step();
+        assert_eq!(shown(&mut kit), [false; 4]);
         turn(&mut kit, 60., 0.);
-        assert!(kit.try_bounds("petal-1").is_some());
+        assert_eq!(shown(&mut kit), [true, false, false, false]);
         kit.up();
         assert_eq!(text(&mut kit), "に");
         // 戻して離せば、中央の字を打つ。

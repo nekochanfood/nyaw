@@ -1,4 +1,5 @@
 use super::{
+    BALLOON, TAIL, balloon_outline,
     table::{Cell, Face, Script},
     turned,
     typist::{Act, Typist},
@@ -19,10 +20,23 @@ fn turning_the_controller_picks_the_direction() {
                 let aim = |q: Quat| q * Vec3::NEG_Z;
                 turned(aim(held), aim(held * by), head * Vec3::Y)
             };
-            assert_eq!(turn(3., 3.), 0);
-            assert_eq!([turn(15., 0.), turn(0., 15.)], [1, 2]);
-            assert_eq!([turn(-15., 0.), turn(0., -15.)], [3, 4]);
+            assert_eq!(turn(2., 2.), 0);
+            assert_eq!([turn(5., 0.), turn(0., 5.)], [1, 2]);
+            assert_eq!([turn(-5., 0.), turn(0., -5.)], [3, 4]);
         }
+    }
+}
+
+/// 吹き出しの三角は、どの向きでも押しているキーの側に出て、キーの中心を指す。
+#[test]
+fn the_tail_points_at_the_pressed_key() {
+    let (middle, near, far) = (BALLOON / 2. + 5., -TAIL, BALLOON + TAIL);
+    let tips = [(far, middle), (middle, far), (near, middle), (middle, near)];
+    for (direction, tip) in (1..).zip(tips) {
+        let outline = balloon_outline(direction, (middle, middle), 8.);
+        let outside = |p: &&(f32, f32)| [p.0, p.1].iter().any(|v| *v < -0.1 || *v > BALLOON + 0.1);
+        let found: Vec<_> = outline.iter().filter(outside).collect();
+        assert_eq!(found, [&tip], "{direction}");
     }
 }
 
