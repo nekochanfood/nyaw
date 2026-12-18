@@ -784,3 +784,109 @@ fn a_late_commit_while_only_candidates_were_shown_reaches_the_field(cx: &mut Tes
     assert_eq!(values(&form, cx), ["亜", ""]);
     assert!(cx.update(|_, cx| cx.global::<Composer>().leaving.is_empty()));
 }
+
+/// カーソルの点滅は「点灯維持 → フェードアウト → 消灯維持 → フェードイン」を周期的に繰り返す。
+#[test]
+fn caret_blink_cycles_between_visible_fade_and_hidden() {
+    let fade = Duration::from_millis(BLINK_FADE.duration_ms());
+    let period = BLINK_HOLD_ON + fade + BLINK_HOLD_OFF + fade;
+
+    assert_eq!(caret_blink(Duration::ZERO), (1.0, Some(BLINK_HOLD_ON)));
+    assert_eq!(
+        caret_blink(Duration::from_millis(200)),
+        (1.0, Some(BLINK_HOLD_ON - Duration::from_millis(200)))
+    );
+
+    let (mid_out, wait) = caret_blink(BLINK_HOLD_ON + fade / 2);
+    assert!((mid_out - 0.5).abs() < 1e-3 && wait.is_none(), "{mid_out}");
+
+    assert_eq!(
+        caret_blink(BLINK_HOLD_ON + fade),
+        (0.0, Some(BLINK_HOLD_OFF))
+    );
+
+    let (mid_in, wait) = caret_blink(BLINK_HOLD_ON + fade + BLINK_HOLD_OFF + fade / 2);
+    assert!((mid_in - 0.5).abs() < 1e-3 && wait.is_none(), "{mid_in}");
+
+    assert_eq!(caret_blink(period), (1.0, Some(BLINK_HOLD_ON)));
+    assert_eq!(
+        caret_blink(period * 3 + Duration::from_millis(100)),
+        (1.0, Some(BLINK_HOLD_ON - Duration::from_millis(100)))
+    );
+}
+
+/// フォーカスのある入力欄はカーソルの点滅を描き直し、文字入力で点滅を頭に戻す。
+/// 動きを減らす設定とフォーカス解除では描き直しを止める。
+#[gpui::test]
+fn focused_field_blinks_and_stops_when_dismissed_or_reduced(cx: &mut TestAppContext) {
+    design::drive::hold();
+    let (form, cx) = open(cx);
+    cx.update(|_, cx| {
+        cx.set_global(design::drive::Motion::driven());
+    });
+    let draw = |cx: &mut VisualTestContext| {
+        cx.update(|window, cx| {
+            let now = design::drive::now();
+            cx.global_mut::<design::drive::Motion>().begin_frame(now);
+            cx.global_mut::<design::drive::Motion>()
+                .drawing(window.window_handle().window_id());
+            window.refresh();
+            window.draw(cx).clear(cx);
+            cx.global::<design::drive::Motion>()
+                .animating
+                .get(&window.window_handle().window_id())
+                .copied()
+        })
+    };
+
+    // フォーカス前: カーソルは描かず、描き直しも頼まない。
+    assert_eq!(draw(cx), None);
+
+    // フォーカス直後（空の入力欄）: 点灯維持の終わり（BLINK_HOLD_ON 後）に描き直しを予約する。
+    focus_on(&form, 0, false, cx);
+    let t0 = design::drive::now();
+    assert_eq!(draw(cx), Some(t0 + BLINK_HOLD_ON));
+
+    // フェードアウトの途中: 装飾の頻度（DECOR_INTERVAL）で描き直す。
+    let fade = Duration::from_millis(BLINK_FADE.duration_ms());
+    design::drive::advance(BLINK_HOLD_ON + fade / 2);
+    let t1 = design::drive::now();
+    assert_eq!(draw(cx), Some(t1 + design::drive::DECOR_INTERVAL));
+
+    // 消灯維持の始まり: 消灯維持の終わり（BLINK_HOLD_OFF 後）まで描き直さない。
+    design::drive::advance(fade - fade / 2);
+    let t2 = design::drive::now();
+    assert_eq!(draw(cx), Some(t2 + BLINK_HOLD_OFF));
+
+    // 文字が変わると点滅が頭（点灯維持）に戻る。
+    form.update(cx, |this, cx| {
+        this.fields[0].1.push('a');
+        cx.notify();
+    });
+    let t3 = design::drive::now();
+    assert_eq!(draw(cx), Some(t3 + BLINK_HOLD_ON));
+
+    // 動きを減らす設定では点滅させず（描き直しを頼まない）、戻すと再開する。
+    cx.update(|_, cx| {
+        design::drive::set_reduced(true, cx);
+    });
+    assert_eq!(draw(cx), None);
+    cx.update(|_, cx| {
+        design::drive::set_reduced(false, cx);
+    });
+    assert!(draw(cx).is_some());
+
+    // キーボードを閉じると点滅の起点が消え、パネルの再描画が要求されて点滅が止まる。
+    cx.update(|_, cx| {
+        cx.default_global::<crate::PanelControl>()
+            .panels
+            .entry(0)
+            .or_default()
+            .redraw = false;
+        super::super::dismiss_keyboard(cx);
+    });
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| cx.global::<Composer>().blink.is_none()));
+    assert!(cx.update(|_, cx| cx.global::<crate::PanelControl>().panels[&0].redraw));
+    assert_eq!(draw(cx), None);
+}

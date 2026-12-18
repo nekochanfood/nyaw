@@ -1,6 +1,6 @@
-//! 見た目の確認用: nyaw の入力欄で変換している字を、変換の前（カーソルが途中にある）、変換した直後、候補の一覧を開いた後、
-//! カーソルを戻して前の部分だけを変換しているところ（Rime）の 4 つの状態で、ダークとライトで実 GPU で描画し、`target/tmp/look-preedit-*.bmp` に
-//! 書き出す。状態ごとに絵が変わることだけを検査する。
+//! 見た目の確認用: nyaw の入力欄で変換していないとき（カーソルだけ）、変換の前（カーソルが途中にある）、変換した直後、
+//! 候補の一覧を開いた後、カーソルを戻して前の部分だけを変換しているところ（Rime）の 5 つの状態で、ダークとライトで実 GPU で
+//! 描画し、`target/tmp/look-preedit-*.bmp` に書き出す。状態ごとに絵が変わることだけを検査する。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -46,6 +46,7 @@ fn segment(text: &str, focused: bool) -> Segment {
 fn states() -> Vec<(&'static str, State)> {
     let typed = "きょうはいいてんきですね";
     vec![
+        ("idle", State::default()),
         (
             "typing",
             State {
@@ -166,11 +167,11 @@ pub fn main() {
         .detach();
     });
     let shots = shots.take();
-    assert_eq!(shots.len(), 8);
+    assert_eq!(shots.len(), 10);
     for (name, frame) in &shots {
         save(frame, &format!("target/tmp/look-preedit-{name}.bmp"));
     }
-    for theme in shots.chunks(4) {
+    for theme in shots.chunks(5) {
         for pair in theme.windows(2) {
             assert!(
                 pair[0].1.rgba != pair[1].1.rgba,

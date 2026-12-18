@@ -15,6 +15,7 @@ use kernel::{
 use std::{
     collections::{HashMap, VecDeque},
     rc::Rc,
+    time::{Duration, Instant},
 };
 
 /// キーボードで打っている入力欄。
@@ -61,8 +62,17 @@ struct Composer {
     kept: Option<(u64, Option<Settings>)>,
     /// 閉じる画面の欄へ入れるもののうち、その画面を描き直している最中で入れられなかったもの。[`closed_in`] で入れる。
     closed: Vec<Leaving>,
+    /// 入力欄のカーソルの点滅の起点。フォーカス先・文字列・位置が変わると頭に戻す（打っている間は消えない）。
+    blink: Option<Blink>,
 }
 impl gpui::Global for Composer {}
+
+struct Blink {
+    focus: FocusHandle,
+    text: String,
+    at: usize,
+    since: Instant,
+}
 
 /// 結果を待たずに終えた入力。届いた結果を元の入力欄へ入れ、すべて届いたら（[`Command::End`] への答えまで）、変換中の
 /// 文字列も確定する。
@@ -290,6 +300,7 @@ fn end(closing: bool, cx: &mut App) {
     let Some(field) = composer.field.take() else {
         return;
     };
+    composer.blink = None;
     let state = std::mem::take(&mut composer.state);
     let mut pending = std::mem::take(&mut composer.pending);
     let text = state.text();
@@ -317,16 +328,15 @@ fn end(closing: bool, cx: &mut App) {
         // 届いていない結果が、後の入力に混ざらないようにする。
         composer.session += 1;
         send(Command::End { serial }, cx);
-        if waiting {
-            // 変換中の文字列は、欄からいったん消える。
-            let window = field.window;
-            cx.defer(move |cx| {
-                let _ = cx.update_window(window, |_, window, _| window.refresh());
-            });
-        }
         if kept {
+            if !closing {
+                refresh_field(&field, cx);
+            }
             return;
         }
+    }
+    if !closing {
+        refresh_field(&field, cx);
     }
     if !text.is_empty() {
         // 呼び出し元がその画面を更新している途中のことがあるので、終わってから入れる。
@@ -334,6 +344,15 @@ fn end(closing: bool, cx: &mut App) {
             let _ = insert(&field, text, cx);
         });
     }
+}
+
+/// 入力を終えた欄を描き直す（カーソルと変換中の文字列を消す）。
+fn refresh_field(field: &Field, cx: &mut App) {
+    crate::redraw(field.panel, cx);
+    let window = field.window;
+    cx.defer(move |cx| {
+        let _ = cx.update_window(window, |_, window, _| window.refresh());
+    });
 }
 
 /// 打ったキーを処理する。変換するキーボードならエンジンに渡し（結果は [`event`] に届く）、そうでなければ入力欄へ渡す。
@@ -719,9 +738,43 @@ fn preedit_highlights(
     highlights
 }
 
+/// カーソルの点滅で点灯を保つ時間。
+const BLINK_HOLD_ON: Duration = Duration::from_millis(450);
+/// カーソルの点滅のフェード（消える・現れるそれぞれ）。
+const BLINK_FADE: design::animation::Curve = design::animation::Curve::new(
+    design::animation::duration_ms::QUICK,
+    design::animation::Ease::InOutCubic,
+);
+/// カーソルの点滅で消灯を保つ時間。
+const BLINK_HOLD_OFF: Duration = Duration::from_millis(300);
+
+/// 起点から `elapsed` 経った時点のカーソルの不透明度（0..=1）と、次の変化までの待ち時間（フェード中は `None`）。
+fn caret_blink(elapsed: Duration) -> (f32, Option<Duration>) {
+    let fade = Duration::from_millis(BLINK_FADE.duration_ms());
+    let fade_out_end = BLINK_HOLD_ON + fade;
+    let hold_off_end = fade_out_end + BLINK_HOLD_OFF;
+    let period = hold_off_end + fade;
+    let phase = Duration::from_nanos((elapsed.as_nanos() % period.as_nanos()) as u64);
+    if phase < BLINK_HOLD_ON {
+        (1.0, Some(BLINK_HOLD_ON - phase))
+    } else if phase < fade_out_end {
+        (
+            1.0 - BLINK_FADE.ease(BLINK_FADE.progress(phase - BLINK_HOLD_ON)),
+            None,
+        )
+    } else if phase < hold_off_end {
+        (0.0, Some(hold_off_end - phase))
+    } else {
+        (
+            BLINK_FADE.ease(BLINK_FADE.progress(phase - hold_off_end)),
+            None,
+        )
+    }
+}
+
 /// 入力欄の文字。値の後ろに変換中の文字列を続け、変換の前と後、変換の対象の文節、候補を選んでいる間を、背景と下線で
-/// 見分けられるようにする（[`preedit_highlights`]）。変換中は、その中のカーソルも描く。どちらも無ければ案内を薄く出す。
-/// 1 行に収め、あふれた分は省略する（[`FieldText::wrap`] で折り返す）。
+/// 見分けられるようにする（[`preedit_highlights`]）。フォーカスのある欄には点滅するカーソルを描く（動きを止める設定では
+/// 点滅せず常に表示する）。どちらも無ければ案内を薄く出す。1 行に収め、あふれた分は省略する（[`FieldText::wrap`] で折り返す）。
 #[derive(IntoElement)]
 pub struct FieldText {
     value: SharedString,
@@ -768,7 +821,7 @@ impl FieldText {
 }
 
 impl RenderOnce for FieldText {
-    fn render(self, _: &mut Window, cx: &mut App) -> impl IntoElement {
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme.unwrap_or_else(|| design::Theme::current(cx));
         let current = cx.try_global::<Composer>().and_then(|c| c.field.as_ref());
         if let Some(secret) = self.secret
@@ -783,23 +836,61 @@ impl RenderOnce for FieldText {
             let field = c.field.as_ref().map(|f| &f.focus);
             field.is_some() && field == self.focus.as_ref()
         });
+        let active =
+            composing.is_some() && self.focus.as_ref().is_some_and(|f| f.is_focused(window));
         let mut text = self.value.to_string();
         let state = composing.map(|c| &c.state);
         let preedit = state.map_or(&[][..], |s| &s.preedit[..]);
         let highlights = preedit_highlights(&theme, &mut text, state);
-        // 変換中の字の中のカーソル。エンジンが位置を知らせなければ、変換中の字の終わりに置く。文節を変換している間は、
-        // カーソルが字の途中にある（その前だけを変換している）ときだけ描く。
+        // 変換中はエンジンが示す位置（無ければ変換中の字の終わり。文節を変換している間は字の途中にあるときだけ）に、
+        // 変換していないときは入力欄の値の終わり（空なら先頭）にカーソルを置く。
         let converting = preedit.iter().any(|s| s.focused);
-        let caret = state.filter(|_| !preedit.is_empty()).and_then(|s| {
-            let (start, len) = (self.value.len(), text.len() - self.value.len());
-            let at = s.cursor.unwrap_or(len).min(len);
-            (!converting || at < len).then_some(start + at)
+        let caret = active
+            .then(|| {
+                if !preedit.is_empty() {
+                    let (start, len) = (self.value.len(), text.len() - self.value.len());
+                    let at = state.and_then(|s| s.cursor).unwrap_or(len).min(len);
+                    (!converting || at < len).then_some(start + at)
+                } else {
+                    Some(text.len())
+                }
+            })
+            .flatten();
+        let alpha = caret.map_or(0.0, |at| {
+            if !design::drive::animated(cx) {
+                return 1.0;
+            }
+            let now = design::drive::now();
+            let focus = self.focus.as_ref().expect("active caret requires focus");
+            let composer = cx.global_mut::<Composer>();
+            let same = composer
+                .blink
+                .as_ref()
+                .is_some_and(|b| b.focus == *focus && b.at == at && b.text == text);
+            let since = if same {
+                composer.blink.as_ref().unwrap().since
+            } else {
+                composer.blink = Some(Blink {
+                    focus: focus.clone(),
+                    text: text.clone(),
+                    at,
+                    since: now,
+                });
+                now
+            };
+            let (alpha, wait) = caret_blink(now.saturating_duration_since(since));
+            match wait {
+                Some(rest) => design::drive::draw_at(now + rest, window, cx),
+                None => design::drive::keep_drawing_decor(window, cx),
+            }
+            alpha
         });
         let empty = text.is_empty();
         let text = if empty { self.hint } else { text.into() };
         let styled = gpui::StyledText::new(text).with_highlights(highlights);
         let layout = styled.layout().clone();
-        let color = rgba(theme.accent_solid);
+        let mut color: gpui::Hsla = rgba(theme.accent_solid).into();
+        color.a *= alpha;
         div()
             .flex_1()
             .min_w_0()
@@ -807,7 +898,7 @@ impl RenderOnce for FieldText {
             .when(!self.wrap, |d| d.truncate())
             .when(empty, |d| d.text_color(rgba(theme.neutral_text_low)))
             .child(styled)
-            .children(caret.map(|at| {
+            .children(caret.filter(|_| alpha > 0.0).map(|at| {
                 gpui::canvas(
                     |_, _, _| {},
                     move |_, _, window, _| {
