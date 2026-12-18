@@ -66,6 +66,8 @@ pub struct PanelSpec {
     mouse_buttons: bool,
     /// グラブ時に手で移動する基準点（[`Self::grab_anchor`]）。
     grab_anchor: Option<Pose>,
+    /// グラブ移動時に表面を HMD（頭）方向へ向けるか（既定は `true`。[`Self::without_grab_face_hmd`] で無効化する）。
+    grab_face_hmd: bool,
     /// 親子関係の設定（[`Self::child`]）。
     parent: Option<kernel::Parent>,
     animated: bool,
@@ -126,6 +128,7 @@ impl PanelSpec {
             pointer_mode: None,
             mouse_buttons: false,
             grab_anchor: None,
+            grab_face_hmd: true,
             parent: None,
             animated: true,
             veil: false,
@@ -348,6 +351,12 @@ impl PanelSpec {
         self
     }
 
+    /// グラブ移動時の HMD 方向考慮を無効化する（掴んでいるコントローラの位置と回転にだけ従う。[`PanelCommand::GrabFaceHmd`]）。
+    pub fn without_grab_face_hmd(mut self) -> Self {
+        self.grab_face_hmd = false;
+        self
+    }
+
     /// グラブによるリサイズを無効化する（固定サイズのパネル）。
     pub fn without_resize(mut self) -> Self {
         self.resizable = false;
@@ -395,6 +404,13 @@ impl PanelSpec {
         InputOptions {
             pointer_mode: self.pointer_mode,
             mouse_buttons: self.mouse_buttons,
+        }
+    }
+
+    /// 掴んで動かすときの向け方。本番と testkit の両方が、パネルを開くときに適用する（[`GrabOptions::apply`]）。
+    pub fn grab_options(&self) -> GrabOptions {
+        GrabOptions {
+            face_hmd: self.grab_face_hmd,
         }
     }
 
@@ -708,6 +724,20 @@ impl InputOptions {
     }
 }
 
+/// [`PanelSpec`] のうち、掴んで動かすときの向け方の指定。
+#[derive(Debug, Clone, Copy)]
+pub struct GrabOptions {
+    face_hmd: bool,
+}
+
+impl GrabOptions {
+    pub fn apply<B: VrBackend>(self, kernel: &mut Kernel<B>, panel: PanelId) {
+        if !self.face_hmd {
+            kernel.apply(panel, PanelCommand::GrabFaceHmd(false));
+        }
+    }
+}
+
 /// カーネルにパネルを作成し、GPUI ウィンドウを起動する。
 /// ランタイムがオーバーレイを作成できない場合（数の上限等）はエラーを出力して `None` を返す。
 pub(crate) fn open_panel(
@@ -774,6 +804,7 @@ pub(crate) fn open_panel(
     if spec.grab_anchor.is_some() {
         kernel.apply(panel, PanelCommand::GrabAnchor(spec.grab_anchor));
     }
+    spec.grab_options().apply(kernel, panel);
     if let Some(parent) = spec.parent {
         kernel.apply(panel, PanelCommand::Parent(Some(parent)));
     }
