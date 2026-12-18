@@ -617,6 +617,21 @@ fn forgetting_waits_for_the_other_process() {
     assert!(!dir.exists());
 }
 
+/// 保存先そのものがほかの場所へのリンクなら、リンク先のファイルを消さない。
+#[cfg(unix)]
+#[test]
+fn forgetting_leaves_a_linked_folder() {
+    let target = fresh_dir("linked-target");
+    std::fs::write(target.join("notes"), "not learning").unwrap();
+    let dir = fresh_dir("linked");
+    std::fs::remove_dir(&dir).unwrap();
+    std::os::unix::fs::symlink(&target, &dir).unwrap();
+    assert!(forget(&dir, None).is_err());
+    assert!(target.join("notes").exists());
+    std::fs::remove_file(&dir).unwrap();
+    std::fs::remove_dir_all(&target).unwrap();
+}
+
 /// アプリが落ちた後も学習を書き出しているエンジン（Windows の mozc は、保存先に自分でロックを取る）がいれば、消さない。
 /// 書き出し終えたら、エンジンのロックのファイルを残して消す。
 #[test]
