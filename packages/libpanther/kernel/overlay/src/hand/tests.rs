@@ -1323,3 +1323,43 @@ fn a_surface_child_does_not_turn_when_pulled_away_without_facing_the_hmd() {
         pulled.orientation
     );
 }
+
+/// 位置を持つグラブ基準の面に吸い付く子は、吸い付いた後に手を止めていれば中心が動かない
+/// （面の処理に渡す点と、吸い付いた時点で保存する持ち方の座標が揃っている）。
+#[test]
+fn a_surface_child_with_an_offset_anchor_stays_put_after_sticking() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    let child = ov
+        .add_panel(
+            &mut vr.backend,
+            "child",
+            Pose::new(Vec3::new(0.0, 0.0, -0.95), Quat::IDENTITY),
+            Vec2::new(0.2, 0.2),
+            (20, 20),
+        )
+        .unwrap();
+    ov.set_parent(
+        &mut vr.backend,
+        child,
+        Some(Parent {
+            panel: 0,
+            docked: true,
+            surface: true,
+            ..Default::default()
+        }),
+    );
+    ov.set_grab_anchor(
+        child,
+        Some(Pose::new(Vec3::new(0.05, 0.0, 0.0), Quat::IDENTITY)),
+    );
+    ov.set_grab_face_hmd(child, false);
+    let grab = [("squeeze/value", 1.0)];
+    controller(&mut vr, Pose::IDENTITY, &grab);
+    settle(&mut vr, &mut ov);
+    let first = ov.panel(child).pose.position;
+    assert!((first.z + 0.985).abs() < 1e-3, "{first}");
+    settle(&mut vr, &mut ov);
+    let later = ov.panel(child).pose.position;
+    assert!(later.abs_diff_eq(first, 1e-4), "{first} -> {later}");
+}
