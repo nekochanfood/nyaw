@@ -1,6 +1,7 @@
 //! エンジンごとの設定: 変換の好み、利用者の辞書、学習した内容。
 //!
-//! 辞書の単語と、エンジン自身が保存しない好みは、`settings.json`（[`Store`]）に保存し、エンジンの起動や入力の開始のときに渡す。
+//! 辞書の単語と、変えた好みは、`settings.json`（[`Store`]）に保存し、エンジンの起動や入力の開始のときに渡す。好みは、
+//! エンジン自身が保存するもの（Linux の fcitx5）も保存する。fcitx5 は保存に失敗しても知らせないので、起動のたびに渡し直す。
 //! エンジンの学習とは別に置くので、学習した内容を消しても残る。
 
 use std::{collections::BTreeMap, path::Path};
@@ -201,7 +202,7 @@ impl Store {
         Ok(())
     }
 
-    #[cfg_attr(not(windows), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     pub(crate) fn set(dir: &Path, engine: &str, id: &str, value: &str) -> Result<()> {
         Self::change(dir, engine, |saved| {
             saved.options.insert(id.into(), value.into());
@@ -223,6 +224,15 @@ impl Store {
     #[cfg_attr(not(windows), allow(dead_code))]
     pub(crate) fn option(&self, engine: &str, id: &str) -> Option<&str> {
         Some(self.0.get(engine)?.options.get(id)?)
+    }
+
+    /// 保存した好みを、エンジン、項目、値の組で返す。
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    pub(crate) fn options(&self) -> impl Iterator<Item = (&str, &str, &str)> {
+        self.0.iter().flat_map(|(engine, saved)| {
+            let options = saved.options.iter();
+            options.map(move |(id, value)| (engine.as_str(), id.as_str(), value.as_str()))
+        })
     }
 
     pub(crate) fn words(&self, engine: &str) -> &[Word] {
@@ -282,6 +292,7 @@ mod tests {
         assert_eq!(store.words("x"), [word("b")]);
         assert_eq!(store.option("x", "wide"), Some(ON));
         assert_eq!(store.option("y", "wide"), None);
+        assert_eq!(store.options().collect::<Vec<_>>(), [("x", "wide", ON)]);
         std::fs::write(dir.join(FILE), "{").unwrap();
         assert!(Store::add(&dir, "x", word("c")).is_err());
         assert_eq!(std::fs::read(dir.join(FILE)).unwrap(), b"{");
