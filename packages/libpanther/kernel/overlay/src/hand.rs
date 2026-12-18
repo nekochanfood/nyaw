@@ -200,7 +200,8 @@ impl Overlay {
                     // 吸い付いた時点で、掴んでいる点を面の上に合わせ直す（手前へ引いた量をここから測る）。
                     if st.surface.is_none() {
                         let len = aim.position.distance(want.position);
-                        let offset = aim.inverse() * want;
+                        // 掴み始め・持ち直しと同じく、グラブ基準の姿勢で持つ（離れた後に基準の回転が足されない）。
+                        let offset = aim.inverse() * (want * pivot.inverse());
                         let depth = self.panels[parent.map_or(id, |q| q.panel)]
                             .pose
                             .inverse()
