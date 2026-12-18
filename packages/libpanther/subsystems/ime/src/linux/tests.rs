@@ -248,6 +248,44 @@ fn the_other_engines_convert_and_unknown_ones_pass_the_keys() {
 }
 
 /// 打鍵を続けても、候補が前の打鍵のものとずれない。
+/// 変換の対象の先頭は候補の窓の位置なので、字の入る位置にはしない。
+#[test]
+fn the_start_of_the_target_is_not_the_caret() {
+    let text = |parts: &[(&str, i32)]| parts.iter().map(|(t, f)| ((*t).into(), *f)).collect();
+    let kana: Text = text(&[("きょう", 8)]);
+    assert_eq!(caret(&kana, 3), Some(3));
+    assert_eq!(caret(&kana, 0), Some(0));
+    let converting: Text = text(&[("今日は", 8), ("良い", 8 | HIGHLIGHT)]);
+    assert_eq!(caret(&converting, 9), None);
+    assert_eq!(caret(&converting, -1), None);
+    assert_eq!(caret(&Text::new(), 0), None);
+}
+
+/// 半角/全角やカタカナのキーで替えた入力モードが、その打鍵の結果と一緒に分かる。モードの無いエンジンに替えると無くなる。
+#[test]
+#[ignore = "needs fcitx5 with mozc and hangul"]
+fn the_input_mode_follows_the_keys() {
+    let (_dir, mut fcitx) = fcitx("mode", "mozc");
+    let mode = |script, direct| Some(Mode { script, direct });
+    // mozc のモードは fcitx5 が保存しないが、前の操作によらないように、ひらがなにしてから始める。
+    tap(&mut fcitx, 0xff25);
+    for (key, after) in [
+        (0xff2a, mode('あ', true)),
+        (0xff2a, mode('あ', false)),
+        (0xff26, mode('ア', false)),
+        (0xff2a, mode('ア', true)),
+        (0xff2a, mode('ア', false)),
+        (0xff25, mode('あ', false)),
+    ] {
+        assert!(tap(&mut fcitx, key).used);
+        assert_eq!(fcitx.mode(), after, "{key:x}");
+    }
+    fcitx.begin("hangul").unwrap();
+    assert_eq!(fcitx.mode(), None);
+    fcitx.begin("mozc").unwrap();
+    assert_eq!(fcitx.mode(), mode('あ', false));
+}
+
 #[test]
 #[ignore = "needs fcitx5 with mozc"]
 fn results_belong_to_their_key() {

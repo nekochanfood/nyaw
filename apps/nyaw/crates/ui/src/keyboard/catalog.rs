@@ -173,22 +173,11 @@ pub fn language_keyboards(code: &str, cx: &mut App) -> Vec<LanguageKeyboard> {
     keyboards
 }
 
-/// 足してあるキーボードの変換エンジン。一覧の順に、1 度ずつ並べる。
-pub fn used_engines(cx: &mut App) -> Vec<Engine> {
+/// キーボード `keyboard` の変換エンジン。変換しないキーボードか、エンジンを使えなければ `None`。
+pub fn engine_of(keyboard: &LanguageKeyboard, cx: &mut App) -> Option<Engine> {
+    let id = keyboard.engine.as_ref()?;
     let engines = ime::engines(cx).unwrap_or_default();
-    let mut used: Vec<Engine> = Vec::new();
-    for id in keyboards(cx)
-        .list()
-        .iter()
-        .filter_map(|k| k.engine.as_ref())
-    {
-        if let Some(engine) = engines.iter().find(|e| e.id == *id)
-            && !used.contains(engine)
-        {
-            used.push(engine.clone());
-        }
-    }
-    used
+    engines.iter().find(|e| e.id == *id).cloned()
 }
 
 fn converted_by(engine: &Engine, keyboard: &LanguageKeyboard) -> LanguageKeyboard {

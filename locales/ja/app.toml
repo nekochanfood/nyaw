@@ -441,7 +441,7 @@ forget_body = "変換した単語や選んだ候補の記録を、nyaw から消
 forget_ok = "消去"
 forget_failed = "学習内容を消去できませんでした。ほかに nyaw を起動しているときは、閉じてからもう一度お試しください。"
 # 変換エンジンごとの設定の画面への行。
-engine = "変換の設定: {engine}（{language}）"
+engine = "変換の設定"
 
 # 変換エンジン（IME）ごとの設定の画面。
 [settings.engine]

@@ -1122,3 +1122,86 @@ fn a_failure_in_one_engine_keeps_the_others() {
     assert_eq!((u[4].session, u[4].state.text().as_str()), (3, "b"));
     assert_eq!(starts.try_iter().count(), 1);
 }
+
+/// エンジンが止まれば、入力を終えるときも、入力を始めていないとき（学習の消去）も、モードが無くなったことが届く。
+/// 止まらなければ、入力を終えても届かない。
+#[test]
+fn the_mode_goes_away_when_the_engine_stops() {
+    const MODE: Mode = Mode {
+        script: 'あ',
+        direct: false,
+    };
+    /// モードを持ち、`fails` が立っていれば、入力を終えるときに落ちる。
+    struct Moded {
+        fake: Fake,
+        fails: bool,
+    }
+    impl Backend for Moded {
+        fn engines(&mut self) -> Result<Vec<Engine>> {
+            self.fake.engines()
+        }
+        fn begin(&mut self, engine: &str) -> Result<()> {
+            self.fake.begin(engine)
+        }
+        fn key(&mut self, key: Key) -> Result<Outcome> {
+            self.fake.key(key)
+        }
+        fn select(&mut self, index: usize) -> Result<Outcome> {
+            self.fake.select(index)
+        }
+        fn more(&mut self) -> Result<Outcome> {
+            self.fake.more()
+        }
+        fn end(&mut self) -> Result<()> {
+            match self.fails {
+                true => Err("crashed".into()),
+                false => self.fake.end(),
+            }
+        }
+        fn mode(&self) -> Option<Mode> {
+            Some(MODE)
+        }
+    }
+    let spawn = |fails| {
+        Ime::spawn(
+            move || {
+                Ok(Box::new(Moded {
+                    fake: Fake(String::new()),
+                    fails,
+                }))
+            },
+            |_, _, _| Ok(()),
+        )
+    };
+    let begin = Command::Begin {
+        session: 1,
+        engine: "fake".into(),
+    };
+    let events = |ime: &Ime, n: usize| -> Vec<Event> {
+        (0..n)
+            .map(|_| ime.events.recv_timeout(Duration::from_secs(5)).unwrap())
+            .collect()
+    };
+    let ended = |e: &Event| matches!(e, Event::Update(u) if u.ended);
+
+    // 入力を終えるときに落ちた。
+    let ime = spawn(true);
+    ime.send(begin.clone());
+    ime.send(Command::End { serial: 1 });
+    let e = events(&ime, 4);
+    assert_eq!(e[0], Event::Mode(Some(MODE)), "{e:?}");
+    assert_eq!(e[2], Event::Mode(None), "{e:?}");
+    assert!(ended(&e[3]), "{e:?}");
+
+    // 落ちずに終えた後、入力を始めていないときに学習を消して、エンジンを止めた。
+    let ime = spawn(false);
+    ime.send(begin);
+    ime.send(Command::End { serial: 1 });
+    ime.send(Command::Forget);
+    let e = events(&ime, 5);
+    assert_eq!(e[0], Event::Mode(Some(MODE)), "{e:?}");
+    assert!(ended(&e[2]), "{e:?}");
+    assert_eq!(e[3], Event::Forgot { failed: false }, "{e:?}");
+    assert_eq!(e[4], Event::Mode(None), "{e:?}");
+    assert!(ime.events.recv_timeout(Duration::from_millis(200)).is_err());
+}

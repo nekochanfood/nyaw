@@ -7,8 +7,8 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 use design::Mode;
 use gpui::{AppContext, MouseButton, MouseDownEvent, MouseUpEvent, PlatformInput, point, px};
 use kernel::subsystems::ime::{
-    Choice, Command, Dictionary, Engine, Event, Learning, OFF, ON, Reading, Segment, State, Update,
-    Word,
+    Choice, Command, Dictionary, Engine, Event, Learning, Mode as InputMode, OFF, ON, Reading,
+    Segment, State, Update, Word,
 };
 use preferences::{KeyboardForm, LanguageKeyboard};
 use settings::{Category, Page, Settings};
@@ -44,15 +44,40 @@ fn convert(window: gpui::AnyWindowHandle, state: State, cx: &mut gpui::App) {
         keyboard::focus_input(0, &focus, window, cx);
         std::mem::take(&mut cx.default_global::<PanelControl>().requests)
     });
-    let session = requests.unwrap().into_iter().rev().find_map(|r| match r {
+    let requests = requests.unwrap();
+    // 前の欄の入力を終える依頼には、エンジンの代わりに終えたと答える。答えるまで、前の欄は後から届く結果を待ち、その間の
+    // 打鍵を後回しにする。
+    thread_local!(static LAST: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) });
+    for request in &requests {
+        if let (kernel::Request::Ime(Command::End { serial }), Some(session)) =
+            (request, LAST.get())
+        {
+            let ended = Update {
+                session,
+                serial: Some(*serial),
+                ended: true,
+                ..Update::default()
+            };
+            ui::Nyaw.ime_event(Event::Update(ended), cx);
+        }
+    }
+    let session = requests.into_iter().rev().find_map(|r| match r {
         kernel::Request::Ime(Command::Begin { session, .. }) => Some(session),
         _ => None,
     });
+    let session = session.expect("the engine did not start");
+    LAST.set(Some(session));
     let update = Update {
-        session: session.expect("the engine did not start"),
+        session,
         state,
         ..Update::default()
     };
+    // 候補のある間はひらがな、無い間は直接入力の刻印を撮る。
+    let mode = InputMode {
+        script: 'あ',
+        direct: update.state.candidates.is_empty(),
+    };
+    ui::Nyaw.ime_event(Event::Mode(Some(mode)), cx);
     ui::Nyaw.ime_event(Event::Update(update), cx);
     cx.refresh_windows();
 }
@@ -83,6 +108,8 @@ fn kanji() -> State {
         candidates: words.map(|w| w.to_string()).collect(),
         selected: Some(1),
         more: false,
+        cursor: None,
+        listing: true,
     }
 }
 

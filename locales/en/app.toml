@@ -441,7 +441,7 @@ forget_body = "This deletes the words and choices that nyaw learned from your co
 forget_ok = "Clear"
 forget_failed = "Couldn't clear the learned words. If another copy of nyaw is running, close it and try again."
 # The row that opens the settings of a conversion engine.
-engine = "Conversion settings: {engine} ({language})"
+engine = "Conversion settings"
 
 # Settings of each conversion engine (IME).
 [settings.engine]

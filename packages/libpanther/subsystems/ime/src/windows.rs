@@ -19,7 +19,7 @@ use std::{
 };
 
 use super::{
-    Backend, Choice, Dictionary, Engine, Key, Learning, OFF, ON, Outcome, Reading, Result,
+    Backend, Choice, Dictionary, Engine, Key, Learning, Mode, OFF, ON, Outcome, Reading, Result,
     Settings, Store, Word,
 };
 
@@ -357,6 +357,13 @@ impl Backend for Engines {
 
     fn more(&mut self) -> Result<Outcome> {
         self.call(|b| b.more())
+    }
+
+    fn mode(&self) -> Option<Mode> {
+        match self.current? {
+            Process::Mozc => self.mozc.as_ref()?.mode(),
+            Process::Panther => None,
+        }
     }
 
     fn end(&mut self) -> Result<()> {

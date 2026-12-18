@@ -770,6 +770,7 @@ impl KeyboardView {
         let keyboard = self.keyboard.as_ref()?;
         let Looks {
             theme: _,
+            mode: _,
             kind,
             stretch,
             unit,
@@ -879,6 +880,9 @@ impl KeyboardView {
     fn looks(&self, cx: &App) -> Looks {
         Looks {
             theme: Theme::current(cx),
+            mode: (self.source == LayoutSource::Own)
+                .then(|| super::ime::mode(cx))
+                .flatten(),
             kind: self.kind,
             stretch: preferences::get(cx).enter_stretch,
             unit: self.unit,
@@ -897,6 +901,7 @@ impl KeyboardView {
         };
         let Looks {
             theme,
+            mode,
             kind,
             stretch,
             unit,
@@ -920,7 +925,17 @@ impl KeyboardView {
                 let legend = if self.is_globe(key.code) {
                     globe_legend(&theme, k)
                 } else {
-                    key_legend(keyboard, key, width, height, k, &theme, window, &mut motion)
+                    key_legend(
+                        keyboard,
+                        key,
+                        mode,
+                        width,
+                        height,
+                        k,
+                        &theme,
+                        window,
+                        &mut motion,
+                    )
                 };
                 // キーの中に置いていたときと同じ字の既定（`shaped_button` の地）で描く。
                 div()
@@ -1017,6 +1032,8 @@ fn key_rect(key: &keyboard::Keycap, unit: f32, gap: f32) -> (f32, f32, f32, f32)
 #[derive(Clone, Copy, PartialEq)]
 struct Looks {
     theme: Theme,
+    /// 全角/半角のキーに出す入力モード。
+    mode: Option<kernel::subsystems::ime::Mode>,
     kind: KeyboardType,
     stretch: f32,
     unit: f32,
@@ -2048,7 +2065,7 @@ mod tests {
             let keys = keyboard.keycaps(KeyboardType::Full, 1.);
             let key = keys.iter().find(|k| k.name == name).unwrap();
             let mut measure = |text: &str, size: f32, _| text.chars().count() as f32 * size * 0.6;
-            legend::decorate(keyboard, key, 60., 60., 1., &mut measure)
+            legend::decorate(keyboard, key, None, 60., 60., 1., &mut measure)
                 .into_iter()
                 .filter_map(|p| p.glyph().cloned())
                 .map(|g| (g.text, g.role, g.caret))
@@ -2332,6 +2349,7 @@ mod tests {
                                 let marks = legend::decorate(
                                     &keyboard,
                                     &key,
+                                    None,
                                     width,
                                     height,
                                     1.,
@@ -2458,31 +2476,39 @@ mod tests {
                             .map(|(key, cap)| {
                                 let (width, height) =
                                     (f32::from(cap.size.width), f32::from(cap.size.height));
-                                legend::decorate(keyboard, key, width, height, 1., &mut measure)
-                                    .into_iter()
-                                    .map(|m| {
-                                        let selector = match &m.mark {
-                                            Mark::Icon { .. } => format!(
-                                                "legend-{}-{}",
-                                                key.name,
-                                                keyboard.label(key.code)
-                                            ),
-                                            Mark::Text { glyph, .. } => format!(
-                                                "{}-{}-{}",
-                                                glyph.role.selector(),
-                                                key.name,
-                                                glyph.text
-                                            ),
-                                            Mark::Dot { lit: true } => {
-                                                format!("latch-{}", key.name)
-                                            }
-                                            Mark::Dot { lit: false } => {
-                                                format!("latch-off-{}", key.name)
-                                            }
-                                        };
-                                        (selector, m)
-                                    })
-                                    .collect::<Vec<_>>()
+                                legend::decorate(
+                                    keyboard,
+                                    key,
+                                    None,
+                                    width,
+                                    height,
+                                    1.,
+                                    &mut measure,
+                                )
+                                .into_iter()
+                                .map(|m| {
+                                    let selector = match &m.mark {
+                                        Mark::Icon { .. } => format!(
+                                            "legend-{}-{}",
+                                            key.name,
+                                            keyboard.label(key.code)
+                                        ),
+                                        Mark::Text { glyph, .. } => format!(
+                                            "{}-{}-{}",
+                                            glyph.role.selector(),
+                                            key.name,
+                                            glyph.text
+                                        ),
+                                        Mark::Dot { lit: true } => {
+                                            format!("latch-{}", key.name)
+                                        }
+                                        Mark::Dot { lit: false } => {
+                                            format!("latch-off-{}", key.name)
+                                        }
+                                    };
+                                    (selector, m)
+                                })
+                                .collect::<Vec<_>>()
                             })
                             .collect::<Vec<_>>()
                     });

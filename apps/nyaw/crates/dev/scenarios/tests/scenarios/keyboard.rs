@@ -203,6 +203,8 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
         candidates: (0..count).map(|i| format!("漢字{i}")).collect(),
         selected: Some(0),
         more,
+        cursor: None,
+        listing: true,
     };
     let answer = |commit: &str, state| {
         let commit = commit.into();
@@ -453,6 +455,431 @@ on_every_runtime!(
 /// 候補欄が出てから、候補を押せる所に落ち着くまで進めるフレーム数。
 const CANDIDATES_SETTLE: usize = 60;
 
+/// 変換エンジンの機能を使い切って、決めた文章を打ち終えるシナリオ。日本語と韓国語は、Windows の同梱エンジンと
+/// Linux の fcitx5 のどちらでも同じ操作で打てる。キーボードのキーと候補欄を
+/// 押すだけで操作し、途中の変換の状態（文節、変換の対象、選んでいる候補、カーソル）も確かめる。
+mod sentences {
+    use super::*;
+    use kernel::subsystems::ime::Ime;
+
+    /// 英小文字と数字、`.` を打つキー（US 配列と日本語配列で同じ位置）。
+    fn key_of(c: char) -> &'static str {
+        const ROWS: [(&str, &str); 4] = [
+            ("1234567890", "AE"),
+            ("qwertyuiop", "AD"),
+            ("asdfghjkl", "AC"),
+            ("zxcvbnm,.", "AB"),
+        ];
+        for (chars, row) in ROWS {
+            if let Some(i) = chars.find(c) {
+                return format!("{row}{:02}", i + 1).leak();
+            }
+        }
+        panic!("no key for {c:?}")
+    }
+
+    /// キー `keys`（`key-` を除いた名前）を順に押し、結果がすべて届くまで待つ。最初の打鍵はエンジンを起動するので、
+    /// `within` に起動の時間を含める。
+    fn press(
+        kit: &mut impl Driver<KeyboardTest>,
+        keys: &[&'static str],
+        within: std::time::Duration,
+    ) {
+        for key in keys {
+            kit.select_panel(1)
+                .step()
+                .click(format!("key-{key}").leak());
+        }
+        let deadline = std::time::Instant::now() + within;
+        while kit.app(|cx| ui::keyboard::awaiting(cx)) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "no results for {keys:?}"
+            );
+            kit.step();
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        kit.step().step();
+    }
+
+    /// 文字列 `text` を、その字のキーで打つ。
+    fn type_text(kit: &mut impl Driver<KeyboardTest>, text: &str, within: std::time::Duration) {
+        let keys: Vec<_> = text.chars().map(key_of).collect();
+        press(kit, &keys, within);
+    }
+
+    /// 全角/半角のキーに、今の入力モードの字 `now` が主字として、もう一方の `other` が補助の字として出ている。
+    fn assert_mode(kit: &mut impl Driver<KeyboardTest>, now: &'static str, other: &'static str) {
+        kit.select_panel(1).settle();
+        let mark =
+            |role: &str, text: &str| -> &'static str { format!("{role}-TLDE-{text}").leak() };
+        for (selector, drawn) in [
+            (mark("legend", now), true),
+            (mark("shift", other), true),
+            (mark("legend", other), false),
+            (mark("shift", now), false),
+        ] {
+            assert_eq!(kit.try_bounds(selector).is_some(), drawn, "{selector}");
+        }
+    }
+
+    /// 変換中の文字列。文節を `|` で区切り、変換の対象の文節を `[]` で囲む。
+    fn shown(kit: &mut impl Driver<KeyboardTest>) -> String {
+        let state = kit.app(|cx| ui::keyboard::conversion(cx).cloned().unwrap_or_default());
+        let segments: Vec<_> = state
+            .preedit
+            .iter()
+            .map(|s| match s.focused {
+                true => format!("[{}]", s.text),
+                false => s.text.clone(),
+            })
+            .collect();
+        segments.join("|")
+    }
+
+    fn state(kit: &mut impl Driver<KeyboardTest>) -> kernel::subsystems::ime::State {
+        kit.app(|cx| ui::keyboard::conversion(cx).cloned().unwrap_or_default())
+    }
+
+    /// 候補欄を広げて、候補 `text` を押す。
+    fn pick(kit: &mut impl Driver<KeyboardTest>, text: &str) {
+        let state = state(kit);
+        // Linux の mozc は、候補の後ろに説明（` [全]` など）を付ける。
+        let same = |c: &String| c.split(' ').next() == Some(text);
+        let i = state.candidates.iter().position(same);
+        let i = i.unwrap_or_else(|| panic!("{text:?} is not in {:?}", state.candidates));
+        settle_candidates(kit);
+        kit.click("candidates-toggle");
+        for _ in 0..CANDIDATES_SETTLE {
+            kit.step();
+        }
+        kit.click(format!("candidate-{i}").leak());
+    }
+
+    /// 入力欄で変換エンジンを使い始める。キーボードは `keyboard` だけにする。
+    fn start(kit: &mut impl Driver<KeyboardTest>, keyboard: LanguageKeyboard) -> Learned {
+        keyboard::shared().as_ref().unwrap();
+        // 学習の保存先は新しいので、前に実行したときの学習で候補の順が変わらない。
+        let learned = Learned::new();
+        kit.set_ime(Ime::start_in(learned.0.clone()));
+        kit.app(|cx| preferences::edit_keyboards(cx, |k| *k = k.clone().with([keyboard])));
+        kit.click("keyboard-test-field").step().step();
+        learned
+    }
+
+    /// 日本語（Mozc、日本語配列）: 「今日は良い天気ですね。nyawでネコと感情。」
+    ///
+    /// 変換前のカーソル移動、文節の伸縮と移動、スペースでの候補送りと ↑ での戻り、半角/全角での直接入力との切り替え、
+    /// F6 から F10 での字種の変換、Esc での変換の取り消し、Backspace、Tab での予測変換、候補欄からの選択を使う。
+    ///
+    /// Linux の mozc は学習をデスクトップと共有するので、前の学習で候補の順が変わり得る。実行するたびに新しい
+    /// `XDG_CONFIG_HOME` を渡し、動いている `mozc_server` は止めておく。
+    fn japanese_sentence_with_every_mozc_operation(kit: &mut impl Driver<KeyboardTest>) {
+        let learned = start(
+            kit,
+            LanguageKeyboard {
+                engine: Some("mozc".into()),
+                ..xkb("ja", "jp", "")
+            },
+        );
+        type_text(kit, "kyouhaiitenkidesune", STARTING);
+        assert_eq!(shown(kit), "きょうはいいてんきですね");
+        assert_mode(kit, "あ", "A");
+        let end = "きょうはいいてんきですね".len();
+        assert_eq!(state(kit).cursor, Some(end));
+        // 変換する前は、← → でカーソルが字の間を動く。
+        press(kit, &["LEFT", "LEFT"], RUNNING);
+        assert_eq!(state(kit).cursor, Some(end - "すね".len()));
+        press(kit, &["RGHT", "RGHT"], RUNNING);
+        assert_eq!(state(kit).cursor, Some(end));
+
+        // スペースで変換すると、先頭の文節が変換の対象になる。Shift と ← → で、対象の文節を縮めて戻す。
+        press(kit, &["SPCE"], RUNNING);
+        assert_eq!(shown(kit), "[今日は]|いい天気ですね");
+        // 変換しただけでは、候補の一覧を開かない（Linux の mozc は、開くまで候補も送らない）。
+        assert_eq!(state(kit).selected, cfg!(windows).then_some(0));
+        assert!(!state(kit).listing);
+        press(kit, &["LFSH", "LEFT"], RUNNING);
+        // 残りの区切り方は、mozc の版で異なる。
+        assert!(shown(kit).starts_with("[今日]|は"), "{}", shown(kit));
+        press(kit, &["LFSH", "RGHT"], RUNNING);
+        assert_eq!(shown(kit), "[今日は]|いい天気ですね");
+        // → で次の文節へ移り、スペースを押すたびに次の候補へ進む。↑ で 1 つ戻る。
+        press(kit, &["RGHT"], RUNNING);
+        assert_eq!(shown(kit), "今日は|[いい天気ですね]");
+        press(kit, &["SPCE"], RUNNING);
+        assert_eq!(shown(kit), "今日は|[良い天気ですね]");
+        assert_eq!(state(kit).selected, Some(1));
+        assert!(state(kit).listing);
+        press(kit, &["SPCE"], RUNNING);
+        assert_eq!(state(kit).selected, Some(2));
+        press(kit, &["UP"], RUNNING);
+        assert_eq!(shown(kit), "今日は|[良い天気ですね]");
+        press(kit, &["RTRN"], RUNNING);
+        wait(kit, "今日は良い天気ですね", false, RUNNING);
+        type_text(kit, ".", RUNNING);
+        assert_eq!(shown(kit), "。");
+        press(kit, &["RTRN"], RUNNING);
+        wait(kit, "今日は良い天気ですね。", false, RUNNING);
+
+        // 半角/全角で直接入力に替えると、打った字が変換されずに入る。もう一度押すと、ひらがなに戻る。
+        press(kit, &["TLDE"], RUNNING);
+        assert_mode(kit, "A", "あ");
+        type_text(kit, "nyaw", RUNNING);
+        wait(kit, "今日は良い天気ですね。nyaw", false, RUNNING);
+        press(kit, &["TLDE"], RUNNING);
+        assert_mode(kit, "あ", "A");
+        type_text(kit, "de", RUNNING);
+        assert_eq!(shown(kit), "で");
+        press(kit, &["RTRN"], RUNNING);
+        wait(kit, "今日は良い天気ですね。nyawで", false, RUNNING);
+
+        // 打ち間違いを Backspace で消し、F6 から F10 で字種を替える。Esc で変換をやめると、ひらがなに戻る。
+        type_text(kit, "nekoo", RUNNING);
+        press(kit, &["BKSP"], RUNNING);
+        assert_eq!(shown(kit), "ねこ");
+        for (key, kind) in [
+            ("FK07", "[ネコ]"),
+            ("FK06", "[ねこ]"),
+            ("FK10", "[neko]"),
+            ("FK09", "[ｎｅｋｏ]"),
+            ("FK07", "[ネコ]"),
+        ] {
+            press(kit, &[key], RUNNING);
+            assert_eq!(shown(kit), kind, "{key}");
+        }
+        press(kit, &["ESC"], RUNNING);
+        assert_eq!(shown(kit), "ねこ");
+        press(kit, &["FK07", "RTRN"], RUNNING);
+        wait(kit, "今日は良い天気ですね。nyawでネコ", false, RUNNING);
+
+        // 変換した字を Esc で 2 回取り消すと、何も入らない。
+        type_text(kit, "aiueo", RUNNING);
+        press(kit, &["SPCE", "ESC", "ESC"], RUNNING);
+        assert_eq!(shown(kit), "");
+        type_text(kit, "to", RUNNING);
+        press(kit, &["RTRN"], RUNNING);
+        // Tab で予測の先頭の候補を選び、もう一度押すと次の候補へ進む。↑ で戻る。
+        type_text(kit, "kanji", RUNNING);
+        press(kit, &["TAB"], RUNNING);
+        assert_eq!(shown(kit), "[感情]");
+        assert_eq!(state(kit).selected, Some(0));
+        press(kit, &["TAB"], RUNNING);
+        assert_eq!(state(kit).selected, Some(1));
+        press(kit, &["UP"], RUNNING);
+        assert_eq!(shown(kit), "[感情]");
+        press(kit, &["RTRN"], RUNNING);
+        wait(
+            kit,
+            "今日は良い天気ですね。nyawでネコと感情",
+            false,
+            RUNNING,
+        );
+        // 候補欄を広げて、句点を選ぶ。
+        type_text(kit, ".", RUNNING);
+        pick(kit, "。");
+        wait(
+            kit,
+            "今日は良い天気ですね。nyawでネコと感情。",
+            false,
+            RUNNING,
+        );
+        kit.set_ime(Ime::fixed().0);
+        drop(learned);
+    }
+    on_every_runtime!(
+        #[ignore = "needs the mozc engine (fcitx5-mozc on Linux)"]
+        japanese_sentence_with_every_mozc_operation,
+        |_, cx| KeyboardTest::new(0, cx),
+        ui::install
+    );
+
+    /// 中国語（Rime の拼音）: 「我们大家好。你好中国」
+    ///
+    /// カーソルを戻して変換する範囲を狭め、前の部分から順に選ぶ、Home での先頭への移動、候補欄からの選択、Page Down と
+    /// Page Up での候補のページ送り、Esc での取り消し、数字キーでの選択、Backspace での拼音の修正を使う。
+    #[cfg(windows)]
+    fn chinese_sentence_with_every_rime_operation(kit: &mut impl Driver<KeyboardTest>) {
+        let learned = start(
+            kit,
+            LanguageKeyboard {
+                engine: Some("rime:pinyin_simp".into()),
+                ..xkb("zh-Hans", "cn", "")
+            },
+        );
+        // ← でカーソルを戻すと、カーソルの前（wo）だけを変換する。選ぶと、残り（men）の変換へ進む。
+        type_text(kit, "women", STARTING);
+        press(kit, &["LEFT"], RUNNING);
+        assert_eq!(shown(kit), "[wo]|men");
+        assert_eq!(state(kit).cursor, Some(2));
+        press(kit, &["SPCE"], RUNNING);
+        assert_eq!(shown(kit), "我|[men]");
+        press(kit, &["SPCE"], RUNNING);
+        wait(kit, "我们", false, RUNNING);
+
+        // Home で先頭へ戻り、→ で da だけを対象にする。候補欄で「大」「家」を選び、残りの hao はスペースで選ぶ。
+        type_text(kit, "dajiahao", RUNNING);
+        press(kit, &["HOME", "RGHT"], RUNNING);
+        assert_eq!(shown(kit), "[da]|jiahao");
+        pick(kit, "大");
+        press(kit, &[], RUNNING);
+        assert_eq!(shown(kit), "大|[jia hao]");
+        pick(kit, "家");
+        press(kit, &[], RUNNING);
+        assert_eq!(shown(kit), "大家|[hao]");
+        press(kit, &["SPCE"], RUNNING);
+        wait(kit, "我们大家好", false, RUNNING);
+        // 句点は、打ったときに確定する。
+        type_text(kit, ".", RUNNING);
+        wait(kit, "我们大家好。", false, RUNNING);
+
+        // Page Down と Page Up で候補のページを送り、Esc で打った字ごとやめる。
+        type_text(kit, "shi", RUNNING);
+        press(kit, &["PGDN"], RUNNING);
+        assert_eq!(state(kit).selected, Some(5));
+        press(kit, &["PGUP"], RUNNING);
+        assert_eq!(state(kit).selected, Some(0));
+        press(kit, &["ESC"], RUNNING);
+        assert_eq!(shown(kit), "");
+        // 数字キーで、その番号の候補を選ぶ。
+        type_text(kit, "nihao1", RUNNING);
+        wait(kit, "我们大家好。你好", false, RUNNING);
+        // 打ち間違えた o を Backspace で消してから選ぶ。
+        type_text(kit, "zhongguoo", RUNNING);
+        press(kit, &["BKSP"], RUNNING);
+        assert_eq!(shown(kit), "[zhong guo]");
+        press(kit, &["SPCE"], RUNNING);
+        wait(kit, "我们大家好。你好中国", false, RUNNING);
+        kit.set_ime(Ime::fixed().0);
+        drop(learned);
+    }
+    #[cfg(windows)]
+    on_every_runtime!(
+        #[ignore = "needs panther-ime.exe"]
+        chinese_sentence_with_every_rime_operation,
+        |_, cx| KeyboardTest::new(0, cx),
+        ui::install
+    );
+
+    /// 中国語（Linux の fcitx5 の拼音）: 「大家好。你好中国」
+    ///
+    /// Home と → で変換する範囲を先頭の字だけにし、候補欄で選んで残りへ進む、Page Down と Page Up での候補のページ送り、
+    /// Tab での候補送り、Esc での取り消し、数字キーでの選択、Backspace での拼音の修正を使う。
+    #[cfg(target_os = "linux")]
+    fn chinese_sentence_with_every_pinyin_operation(kit: &mut impl Driver<KeyboardTest>) {
+        let learned = start(
+            kit,
+            LanguageKeyboard {
+                engine: Some("pinyin".into()),
+                ..xkb("zh-Hans", "cn", "")
+            },
+        );
+        type_text(kit, "dajiahao", STARTING);
+        assert_eq!(shown(kit), "[da jia hao]");
+        press(kit, &["HOME"], RUNNING);
+        assert_eq!(shown(kit), "da jia hao");
+        assert_eq!(state(kit).cursor, Some(0));
+        press(kit, &["RGHT", "RGHT"], RUNNING);
+        assert_eq!(shown(kit), "[da]| jia hao");
+        pick(kit, "大");
+        press(kit, &[], RUNNING);
+        assert_eq!(shown(kit), "[大]|jia hao");
+        press(kit, &["SPCE"], RUNNING);
+        wait(kit, "大家好", false, RUNNING);
+        // 句点は、打ったときに確定する。
+        type_text(kit, ".", RUNNING);
+        wait(kit, "大家好。", false, RUNNING);
+
+        type_text(kit, "shi", RUNNING);
+        let page = state(kit).candidates.len();
+        press(kit, &["PGDN"], RUNNING);
+        assert_eq!(state(kit).selected, Some(page));
+        press(kit, &["PGUP"], RUNNING);
+        assert_eq!(state(kit).selected, Some(0));
+        press(kit, &["TAB", "TAB"], RUNNING);
+        assert_eq!(state(kit).selected, Some(2));
+        press(kit, &["ESC"], RUNNING);
+        assert_eq!(shown(kit), "");
+        type_text(kit, "nihao1", RUNNING);
+        wait(kit, "大家好。你好", false, RUNNING);
+        type_text(kit, "zhongguoo", RUNNING);
+        press(kit, &["BKSP"], RUNNING);
+        assert_eq!(shown(kit), "[zhong guo]");
+        press(kit, &["SPCE"], RUNNING);
+        wait(kit, "大家好。你好中国", false, RUNNING);
+        kit.set_ime(Ime::fixed().0);
+        drop(learned);
+    }
+    #[cfg(target_os = "linux")]
+    on_every_runtime!(
+        #[ignore = "needs fcitx5-chinese-addons"]
+        chinese_sentence_with_every_pinyin_operation,
+        |_, cx| KeyboardTest::new(0, cx),
+        ui::install
+    );
+
+    /// 韓国語（libhangul の 2 ボル式）: 「한글 韓國語」
+    ///
+    /// 字母を音節に組み立てる、Backspace で字母 1 つずつ戻す、次の音節を打つと前の音節が確定する、F9（漢字のキー）で
+    /// 音節を漢字にする、Esc で漢字の候補を閉じる、を使う。
+    fn korean_sentence_with_every_hangul_operation(kit: &mut impl Driver<KeyboardTest>) {
+        let learned = start(
+            kit,
+            LanguageKeyboard {
+                engine: Some("hangul".into()),
+                ..xkb("ko", "kr", "")
+            },
+        );
+        type_text(kit, "gks", STARTING);
+        assert_eq!(shown(kit), "한");
+        press(kit, &["BKSP"], RUNNING);
+        assert_eq!(shown(kit), "하");
+        press(kit, &["BKSP"], RUNNING);
+        assert_eq!(shown(kit), "ㅎ");
+        type_text(kit, "ks", RUNNING);
+        assert_eq!(shown(kit), "한");
+        type_text(kit, "rmf", RUNNING);
+        wait(kit, "한", false, RUNNING);
+        assert_eq!(shown(kit), "글");
+        press(kit, &["SPCE"], RUNNING);
+        wait(kit, "한글 ", false, RUNNING);
+
+        // F9 で、打っている音節の漢字が候補に出る。Esc で閉じると、Windows ではハングルのまま打ち続けられ、Linux では
+        // ハングルのまま確定する。
+        type_text(kit, "gks", RUNNING);
+        press(kit, &["FK09"], RUNNING);
+        assert_eq!(shown(kit), "[한]");
+        press(kit, &["ESC"], RUNNING);
+        if cfg!(windows) {
+            assert_eq!(shown(kit), "한");
+        } else {
+            // エンジンが使わなかった Esc は、試験用の入力欄にはその字のまま入る。
+            wait(kit, "한글 한\u{1b}", false, RUNNING);
+            press(kit, &["BKSP", "BKSP"], RUNNING);
+            wait(kit, "한글 ", false, RUNNING);
+            type_text(kit, "gks", RUNNING);
+        }
+        press(kit, &["FK09"], RUNNING);
+        pick(kit, "韓");
+        wait(kit, "한글 韓", false, RUNNING);
+        for (typed, hanja, done) in [("rnr", "國", "한글 韓國"), ("dj", "語", "한글 韓國語")]
+        {
+            type_text(kit, typed, RUNNING);
+            press(kit, &["FK09"], RUNNING);
+            pick(kit, hanja);
+            wait(kit, done, false, RUNNING);
+        }
+        kit.set_ime(Ime::fixed().0);
+        drop(learned);
+    }
+    on_every_runtime!(
+        #[ignore = "needs the Hangul engine (fcitx5-hangul on Linux)"]
+        korean_sentence_with_every_hangul_operation,
+        |_, cx| KeyboardTest::new(0, cx),
+        ui::install
+    );
+}
+
 /// 設定の一覧で、言語を検索して選び、その言語のキーボードを足す。足したものは「…」のメニューで並べ替えて外せる。
 #[gpui::test]
 fn settings_adds_moves_and_removes_keyboards(cx: &mut gpui::TestAppContext) {
@@ -575,9 +1002,12 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     let listed = vec![engine("dog"), engine("cat")];
     events.send(Event::Engines(listed)).unwrap();
     kit.step().settle();
-    // 足してあるキーボードのエンジンだけが並ぶ。
-    assert!(kit.try_bounds("keyboard-engine-1").is_none());
-    kit.click("keyboard-engine-0").settle();
+    // 変換するキーボードの「…」のメニューにだけ、そのエンジンの設定が並ぶ。
+    kit.click("keyboard-menu-0").settle();
+    assert!(kit.try_bounds("keyboard-engine-0").is_none());
+    kit.click("keyboard-menu-0").settle();
+    kit.click("keyboard-menu-1").settle();
+    kit.click("keyboard-engine-1").settle();
     let asked = Command::Settings {
         engine: "cat".into(),
     };

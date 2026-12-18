@@ -123,6 +123,11 @@ pub struct State {
     pub selected: Option<usize>,
     /// [`Command::More`] で読み足せる候補がある。
     pub more: bool,
+    /// 変換中の文字列（[`State::text`]）の中の、カーソルの位置（バイト単位）。エンジンが知らせなければ `None`。
+    pub cursor: Option<usize>,
+    /// エンジンが候補の一覧を開いている。mozc は、変換しただけでは開かず、もう一度スペースを押すと開く。ほかのエンジンでは、
+    /// 候補があるあいだ開いている。
+    pub listing: bool,
 }
 
 impl State {
@@ -130,6 +135,15 @@ impl State {
     pub fn text(&self) -> String {
         self.preedit.iter().map(|s| s.text.as_str()).collect()
     }
+}
+
+/// 日本語の変換エンジンの入力モード。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Mode {
+    /// 変換するときに入る文字の種類を表す字（`あ`、`ア`、`ｱ`、`A`、`Ａ`）。直接入力の間は、戻ったときの種類。
+    pub script: char,
+    /// 打った字を変換せずにそのまま入れる（半角/全角キーで切り替える）。
+    pub direct: bool,
 }
 
 /// 依頼を 1 つ処理した結果。変換中は、依頼が無くてもエンジンが後から変えた結果（打った後に進む変換など）が届く。
@@ -154,6 +168,9 @@ pub enum Event {
     /// 使えるエンジン。エンジンを起動できなければ空になる。
     Engines(Vec<Engine>),
     Update(Update),
+    /// 始めている入力のモードが変わった。モードの無いエンジンに替えたか、エンジンが止まれば `None`。入力を始めなおしても、
+    /// 前と同じなら届かない。
+    Mode(Option<Mode>),
     /// [`Command::Forget`] を処理した。`failed` なら、学習の内容を消せなかった。消せたときも届くので、前の失敗の表示を消せる。
     Forgot {
         failed: bool,
@@ -211,6 +228,10 @@ trait Backend {
     }
     /// 変換中の文字列を捨てる。
     fn end(&mut self) -> Result<()>;
+    /// 始めている入力のモード。モードの無いエンジンでは `None`。
+    fn mode(&self) -> Option<Mode> {
+        None
+    }
     /// `engine` の設定。
     fn settings(&mut self, engine: &str) -> Result<Settings> {
         Ok(Settings {
@@ -639,6 +660,9 @@ impl Backend for Locked {
     fn end(&mut self) -> Result<()> {
         self.backend.end()
     }
+    fn mode(&self) -> Option<Mode> {
+        self.backend.mode()
+    }
     fn settings(&mut self, engine: &str) -> Result<Settings> {
         self.backend.settings(engine)
     }
@@ -664,6 +688,18 @@ fn discard(backend: &mut Option<Box<dyn Backend>>, kept: &mut Option<File>) -> b
     true
 }
 
+/// 今のモードを、前に知らせたものと比べ、変わっていれば [`Event::Mode`] で知らせる。
+fn report_mode(
+    backend: &Option<Box<dyn Backend>>,
+    mode: &mut Option<Mode>,
+    events: &Sender<Event>,
+) {
+    let now = backend.as_ref().and_then(|b| b.mode());
+    if std::mem::replace(mode, now) != now {
+        let _ = events.send(Event::Mode(now));
+    }
+}
+
 /// ワーカーの本体。[`Ime`] がドロップされるまで、依頼を順に処理する。
 fn run(
     mut start: impl FnMut() -> Result<Box<dyn Backend>>,
@@ -676,6 +712,8 @@ fn run(
     // 始めている入力と、最後に返した状態。
     let mut session: Option<u64> = None;
     let mut shown = State::default();
+    // 最後に知らせた入力モード。
+    let mut mode: Option<Mode> = None;
     // 使っていたエンジンが落ちた。次の `Begin` まで起動し直さない。
     let mut failed = false;
     // 落ちたエンジンが持っていたロック（[`stop_engine`]）。エンジンを起動し直すか、学習を消すまで持つ。
@@ -749,6 +787,8 @@ fn run(
                 }
             }
         }
+        // このあいだにエンジンを止めて起動し直した（入力を始めていなくても、モードを知らせ直す）。
+        let mut restarted = false;
         let outcome = match (&mut backend, command) {
             (Some(b), None) => match b.poll().transpose() {
                 None => continue,
@@ -808,6 +848,10 @@ fn run(
                     failed |= discard(backend, &mut kept);
                 }
                 shown = State::default();
+                // エンジンが止まったなら、終えたことを知らせる前に、モードが無くなったことを知らせる。
+                if backend.is_none() {
+                    report_mode(backend, &mut mode, &events);
+                }
                 let _ = events.send(Event::Update(Update {
                     session: ended,
                     serial: Some(serial),
@@ -871,6 +915,7 @@ fn run(
                     // 起動するエンジンが、自分でロックを取り直す。
                     drop(kept.take());
                     *backend = start();
+                    restarted = true;
                 }
                 // 変更の成否と、その後にエンジンを起動し直せたか（`unavailable`）は分けて返す。保存や消去は、
                 // 起動し直せなくても済んでいる。
@@ -933,6 +978,11 @@ fn run(
             ..outcome
         };
         shown = outcome.state.clone();
+        // 結果より先に知らせ、結果を受け取った時点で、その打鍵の後のモードが分かるようにする。入力を始めていない
+        // ときも、エンジンが止まるか起動し直したなら知らせる（学習の消去や設定の変更、一覧での異常）。
+        if session.is_some() || backend.is_none() || restarted {
+            report_mode(&backend, &mut mode, &events);
+        }
         if let Some(session) = session {
             let _ = events.send(Event::Update(Update {
                 session,

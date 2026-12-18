@@ -22,16 +22,17 @@ use std::{
 };
 
 use zbus::{
-    Message,
+    MatchRule, Message,
     blocking::{Connection, MessageIterator, connection::Builder, fdo::DBusProxy},
     export::serde::Serialize,
+    fdo::RequestNameFlags,
     message::Type,
     zvariant::{DynamicType, OwnedObjectPath, OwnedValue, Value},
 };
 
 use super::{
-    Backend, Choice, Dictionary, Engine, Interrupted, Key, Learning, OFF, ON, Outcome, Reading,
-    Result, Segment, Settings, State, Store, Word, keysym,
+    Backend, Choice, Dictionary, Engine, Interrupted, Key, Learning, Mode, OFF, ON, Outcome,
+    Reading, Result, Segment, Settings, State, Store, Word, keysym,
 };
 
 const SERVICE: &str = "org.fcitx.Fcitx5";
@@ -59,10 +60,15 @@ const CAPABILITIES: u64 = 1 << 1 | 1 << 4 | 1 << 37 | 1 << 39;
 /// 変換の対象になっている文節の書式（fcitx の `TextFormatFlag::HighLight`）。
 const HIGHLIGHT: i32 = 1 << 4;
 
+/// 入力モードを受け取るために、専用の D-Bus の中で名乗る名前。fcitx5 の `kimpanel` は、この名前の持ち主がいるときだけ、
+/// 使っているエンジンの様子を [`STATUS`] から知らせる。候補の表示は、今までどおり入力コンテキストに届く。
+const PANEL: &str = "org.kde.impanel";
+const STATUS: (&str, &str) = ("/kimpanel", "org.kde.kimpanel.inputmethod");
+
 /// 使わないアドオン。表示とほかのアプリの入力の受け付けは要らない。`cloudpinyin` は、打った字を外部のサーバーへ送る。
 /// 変換エンジンは利用者が入れたものを使うので、使うものではなく使わないものを並べる。
 const DISABLED: &str = "classicui,clipboard,cloudpinyin,fcitx4frontend,ibusfrontend,imselector,\
-kimpanel,notificationitem,notifications,virtualkeyboard,wayland,waylandim,xcb,xim";
+notificationitem,notifications,virtualkeyboard,wayland,waylandim,xcb,xim";
 
 /// fcitx5 のキー操作（Ctrl+Space での切り替えなど）を無くす設定。エンジンは、このアプリが選ぶ。
 const CONFIG: &str = "[Hotkey]
@@ -632,6 +638,9 @@ pub(crate) struct Fcitx {
     /// 使っているエンジン。選べなかったときは空で、打鍵をどれも使わない。
     engine: String,
     preedit: Text,
+    /// `preedit` の中のカーソルの位置（バイト単位）。無ければ負。
+    cursor: i32,
+    mode: Option<Mode>,
     panel: Panel,
     /// 最後の呼び出しの間に `panel` が届いた。
     panel_changed: bool,
@@ -783,6 +792,16 @@ impl Fcitx {
             thread::sleep(Duration::from_millis(10));
         }
         late()?;
+        names
+            .request_name(PANEL.try_into()?, RequestNameFlags::DoNotQueue.into())
+            .map_err(|e| why(e.into()))?;
+        let status = MatchRule::builder()
+            .msg_type(Type::Signal)
+            .path(STATUS.0)?
+            .interface(STATUS.1)?
+            .member("UpdateProperty")?
+            .build();
+        names.add_match_rule(status).map_err(|e| why(e.into()))?;
         let messages = MessageIterator::from(&bus);
         let program = [("program", os::app().id), ("display", os::app().id)];
         let reply = bus
@@ -804,6 +823,8 @@ impl Fcitx {
             context,
             engine: String::new(),
             preedit: Text::new(),
+            cursor: -1,
+            mode: None,
             panel: Panel::default(),
             panel_changed: false,
             late: String::new(),
@@ -907,7 +928,7 @@ impl Fcitx {
                 // 前の呼び出しの間に届いて、まだ返していない確定も、打鍵の結果より先に返す。
                 let mut commit = std::mem::take(&mut self.late);
                 let (used, preedit) = key_reply(&reply, &mut commit)?;
-                let preedit = preedit.map(|text| text.into_iter().map(|(t, _)| t).collect());
+                let preedit = preedit.map(|(text, _)| text.into_iter().map(|(t, _)| t).collect());
                 return Err(Interrupted {
                     commit,
                     used,
@@ -934,7 +955,7 @@ impl Fcitx {
                     let (consumed, preedit) = key_reply(&message, &mut commit)?;
                     used = consumed;
                     if let Some(preedit) = preedit {
-                        self.preedit = preedit;
+                        (self.preedit, self.cursor) = preedit;
                     }
                 }
                 _ => {}
@@ -945,13 +966,21 @@ impl Fcitx {
 
     fn signal(&mut self, message: &Message, commit: &mut String) -> Result<()> {
         let header = message.header();
+        if header.path().map(|p| p.as_str()) == Some(STATUS.0) {
+            if let Ok(status) = message.body().deserialize::<String>() {
+                self.mode = mode(&status, self.mode);
+            }
+            return Ok(());
+        }
         if header.path().map(|p| p.as_str()) != Some(self.context.as_str()) {
             return Ok(());
         }
         let body = message.body();
         match header.member().map(|m| m.as_str()) {
             Some("CommitString") => commit.push_str(&body.deserialize::<String>()?),
-            Some("UpdateFormattedPreedit") => self.preedit = body.deserialize::<(Text, i32)>()?.0,
+            Some("UpdateFormattedPreedit") => {
+                (self.preedit, self.cursor) = body.deserialize::<(Text, i32)>()?;
+            }
             Some("UpdateClientSideUI") => {
                 self.panel = body.deserialize()?;
                 self.panel_changed = true;
@@ -1052,19 +1081,22 @@ impl Fcitx {
 
     fn state(&self) -> State {
         // 変換中の文字列を、入力欄ではなく候補の窓に出すエンジンもある。
-        let preedit = if self.preedit.is_empty() {
-            &self.panel.0
+        let (preedit, cursor) = if self.preedit.is_empty() {
+            (&self.panel.0, self.panel.1)
         } else {
-            &self.preedit
+            (&self.preedit, self.cursor)
         };
         let before: usize = self.pages[..self.page].iter().map(Vec::len).sum();
+        let listing = !self.pages[self.page].is_empty();
+        // hangul は、組み立てている音節をいつも強調して送る。変換の対象になるのは、漢字の候補を出している間だけ。
+        let converts = self.engine != "hangul" || listing;
         State {
             preedit: preedit
                 .iter()
                 .filter(|(text, _)| !text.is_empty())
                 .map(|(text, format)| Segment {
                     text: text.clone(),
-                    focused: format & HIGHLIGHT != 0,
+                    focused: converts && format & HIGHLIGHT != 0,
                 })
                 .collect(),
             candidates: self.pages.concat(),
@@ -1074,6 +1106,8 @@ impl Fcitx {
                 .filter(|&i| i < self.pages[self.page].len())
                 .map(|i| before + i),
             more: self.more,
+            cursor: caret(preedit, cursor),
+            listing,
         }
     }
 
@@ -1091,20 +1125,71 @@ impl Fcitx {
 }
 
 /// `ProcessKeyEventBatch` の返答を読む。確定した文字列を `commit` に足し、打鍵を使ったかと、返答に含まれていた
-/// 変換中の文字列を返す。
-fn key_reply(message: &Message, commit: &mut String) -> Result<(bool, Option<Text>)> {
+/// 変換中の文字列とカーソルの位置を返す。
+fn key_reply(message: &Message, commit: &mut String) -> Result<(bool, Option<(Text, i32)>)> {
     let (events, mut used): (Vec<(u32, OwnedValue)>, bool) = message.body().deserialize()?;
     let mut preedit = None;
     for (kind, value) in events {
         match kind {
             0 => commit.push_str(&String::try_from(value)?),
-            1 => preedit = Some(<(Text, i32)>::try_from(value)?.0),
+            1 => preedit = Some(<(Text, i32)>::try_from(value)?),
             // 打ったキーをエンジンがアプリへ渡し直した。使わなかった打鍵として扱う。
             2 => used = false,
             _ => {}
         }
     }
     Ok((used, preedit))
+}
+
+/// 変換中の文字列 `preedit` の中の、次に打つ字の入る位置。fcitx5 は、何も変換していないときは 0 を、変換の対象があるときは
+/// その先頭（候補の窓を出す位置）を送る。どちらも字の入る位置ではないので、分からないことにする。
+/// 何も変換していないときに位置を返すと、[`State`] が空にならず、変換していない間もエンジンを問い合わせ続ける。
+fn caret(preedit: &Text, cursor: i32) -> Option<usize> {
+    let cursor = usize::try_from(cursor).ok()?;
+    let mut start = 0;
+    for (text, format) in preedit {
+        if start == cursor && format & HIGHLIGHT != 0 {
+            return None;
+        }
+        start += text.len();
+    }
+    (start > 0).then_some(cursor)
+}
+
+/// `kimpanel` の `UpdateProperty`（`/Fcitx/im:名前:アイコン:説明:menu,label=字`）から読んだ入力モード。日本語でない
+/// エンジンでは `None`。直接入力の間は戻ったときの種類が届かないので、前（`before`）の種類のままにする。
+fn mode(status: &str, before: Option<Mode>) -> Option<Mode> {
+    let mut parts = status.strip_prefix("/Fcitx/im:")?.split(':');
+    let icon = parts.nth(1)?;
+    // mozc の字はモードによらず「あ」なので、アイコンの名前で見分ける。ほかのエンジンは字がモードを表す。
+    let script = match icon.rsplit_once("fcitx_mozc_").map(|(_, mode)| mode) {
+        Some("hiragana") => 'あ',
+        Some("katakana_full") => 'ア',
+        Some("katakana_half") => 'ｱ',
+        Some("alpha_half") => 'A',
+        Some("alpha_full") => 'Ａ',
+        Some("direct") => {
+            return Some(Mode {
+                script: before.map_or('あ', |m| m.script),
+                direct: true,
+            });
+        }
+        _ => match status.rsplit_once("label=")?.1 {
+            "A" => {
+                return before.map(|mode| Mode {
+                    direct: true,
+                    ..mode
+                });
+            }
+            "あ" => 'あ',
+            "ア" => 'ア',
+            _ => return None,
+        },
+    };
+    Some(Mode {
+        script,
+        direct: false,
+    })
 }
 
 /// 候補の文字列。番号（`1.`）は、押して選ぶので使わない。
@@ -1266,9 +1351,14 @@ impl Backend for Fcitx {
     fn end(&mut self) -> Result<()> {
         self.call("Reset", &())?;
         self.preedit.clear();
+        self.cursor = -1;
         self.panel = Panel::default();
         self.restart_pages();
         Ok(())
+    }
+
+    fn mode(&self) -> Option<Mode> {
+        self.mode
     }
 
     fn settings(&mut self, engine: &str) -> Result<Settings> {
