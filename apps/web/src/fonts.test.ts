@@ -15,13 +15,17 @@ describe("Adobe Fonts", () => {
     // head に足したスクリプトだけを持つ document
     const head: { src: string }[] = [];
     const document = {
-      createElement: () => ({ src: "" }),
+      documentElement: { classList: new Set<string>() },
+      createElement: () => ({ src: "" }) as { src: string; onerror?: () => void },
       querySelector: (selector: string) => head.find((s) => selector === `script[src="${s.src}"]`),
-      head: { appendChild: (s: { src: string }) => head.push(s) },
+      head: { appendChild: (s: { src: string; onerror?: () => void }) => head.push(s) },
     };
     const run = () => new Function("document", script.children)(document);
     run();
     run();
     expect(head.map((s) => s.src)).toEqual(["https://use.typekit.net/abc1234.js"]);
+    // 読み込めなければ、書体を当てられなかった印を付ける
+    (head[0] as { onerror?: () => void }).onerror?.();
+    expect(document.documentElement.classList.has("wf-inactive")).toBe(true);
   });
 });
