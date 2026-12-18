@@ -3,5 +3,7 @@ patch:
   schema_list:
     - schema: pinyin_simp
     - schema: pinyin_simp_fuzzy
+    - schema: pinyin_simp_t9
+    - schema: pinyin_simp_fuzzy_t9
     - schema: bopomofo_tw
     - schema: cangjie5

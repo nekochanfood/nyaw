@@ -1,0 +1,11 @@
+# 拼音（pinyin_simp）を、12 キーの数字（abc は 2、wxyz は 9）で打つ入力方式。読みは候補の説明に出す。
+# 辞書と学習した内容は pinyin_simp と共有する。
+__include: pinyin_simp.schema:/
+__patch:
+  schema/schema_id: pinyin_simp_t9
+  translator/prism: pinyin_simp_t9
+  translator/spelling_hints: 16
+  translator/always_show_comments: true
+  speller/alphabet: "23456789"
+  speller/algebra/+:
+    - xlit/abcdefghijklmnopqrstuvwxyz/22233344455566677778889999/

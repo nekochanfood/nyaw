@@ -67,6 +67,18 @@ pub fn registered() -> Vec<Registered> {
     platform::registered()
 }
 
+/// 拼音のエンジン `engine` が、12 キーの数字（abc は 2、wxyz は 9）をそのまま受け取るか。
+pub fn pad_digits(engine: &str) -> bool {
+    platform::pad_digits(engine)
+}
+
+/// エンジン `engine` に、12 キーから 2 ボル式のキーで打てるか。
+// ponytail: fcitx5-hangul は打ち方を保存した設定で決めるので、利用者が 2 ボル式以外にしている間は使えない。使えるようにするには、
+// 12 キーの間だけ設定を替えて戻す。
+pub fn pad_hangul(engine: &Engine) -> bool {
+    engine.id == "hangul" && (cfg!(windows) || engine.letters == letters::DUBEOLSIK)
+}
+
 /// エンジンに渡す打鍵。物理キーは含めないので、キーの並びを持たない入力（フリックなど）からも作れる。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Key {
@@ -89,6 +101,9 @@ pub enum Command {
     Begin {
         session: u64,
         engine: String,
+        /// 12 キーから打つ。エンジンの好みによらず、12 キーから送る字を受け取る打ち方にする（[`pad_digits`]、
+        /// [`pad_hangul`]）。
+        pad: bool,
     },
     Key(Key),
     /// [`State::candidates`] の、位置 `index` の候補を選ぶ。`serial` は [`Key::serial`] と共通の番号。
@@ -241,6 +256,8 @@ trait Backend {
     fn engines(&mut self) -> Result<Vec<Engine>>;
     /// `engine` に切り替え、変換中の文字列を捨てる。
     fn begin(&mut self, engine: &str) -> Result<()>;
+    /// 次の `begin` から、12 キーから打つか（[`Command::Begin`] の `pad`）。打ち方を変えないエンジンでは何もしない。
+    fn set_pad(&mut self, _: bool) {}
     fn key(&mut self, key: Key) -> Result<Outcome>;
     fn select(&mut self, index: usize) -> Result<Outcome>;
     fn more(&mut self) -> Result<Outcome>;
@@ -667,6 +684,9 @@ impl Backend for Locked {
     fn begin(&mut self, engine: &str) -> Result<()> {
         self.backend.begin(engine)
     }
+    fn set_pad(&mut self, pad: bool) {
+        self.backend.set_pad(pad);
+    }
     fn key(&mut self, key: Key) -> Result<Outcome> {
         self.backend.key(key)
     }
@@ -835,13 +855,15 @@ fn run(
                 Some(Command::Begin {
                     session: id,
                     engine,
+                    pad,
                 }),
             ) => {
                 session = Some(id);
                 shown = State::default();
-                backend
-                    .as_mut()
-                    .map(|b| b.begin(&engine).map(|()| Outcome::default()))
+                backend.as_mut().map(|b| {
+                    b.set_pad(pad);
+                    b.begin(&engine).map(|()| Outcome::default())
+                })
             }
             (backend, Some(Command::End { serial })) => {
                 let Some(ended) = session.take() else {

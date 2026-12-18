@@ -1,0 +1,10 @@
+# あいまい音の拼音（pinyin_simp_fuzzy）を、12 キーの数字で打つ入力方式（pinyin_simp_t9 と同じ変更）。
+__include: pinyin_simp_fuzzy.schema:/
+__patch:
+  schema/schema_id: pinyin_simp_fuzzy_t9
+  translator/prism: pinyin_simp_fuzzy_t9
+  translator/spelling_hints: 16
+  translator/always_show_comments: true
+  speller/alphabet: "23456789"
+  speller/algebra/+:
+    - xlit/abcdefghijklmnopqrstuvwxyz/22233344455566677778889999/

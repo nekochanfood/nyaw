@@ -25,6 +25,10 @@ pub(crate) fn learned_together(_: &str) -> bool {
     false
 }
 
+pub(crate) fn pad_digits(_: &str) -> bool {
+    false
+}
+
 pub(crate) fn learning(_: &Path, _: &str) -> Learning {
     Learning::Unknown
 }

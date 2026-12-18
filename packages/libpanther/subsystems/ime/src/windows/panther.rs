@@ -40,10 +40,13 @@ const LAYOUT: &str = "layout";
 const FULL_SHAPE: Preference = switch("full_shape", "Full-width letters and digits", false);
 const ASCII_PUNCT: Preference = switch("ascii_punct", "Western punctuation", false);
 
+/// 12 キーの数字でも打てる拼音のエンジン。
+pub(super) const PINYIN: &str = "rime:pinyin_simp";
+
 /// 使えるエンジン。Rime の入力方式は、`engines/default.custom.yaml` と揃える。
 pub(super) const ENGINES: [Bundled; 4] = [
     Bundled {
-        id: "rime:pinyin_simp",
+        id: PINYIN,
         name: "拼音 (Rime)",
         language: "zh-Hans",
         preferences: &[
@@ -147,15 +150,16 @@ impl Bundled {
     }
 }
 
-/// 入力を始める依頼。エンジンの名前の後に、Rime の項目の値を並べる。
-fn begin(engine: &Bundled, store: &Store) -> String {
+/// 入力を始める依頼。エンジンの名前の後に、Rime の項目の値を並べる。12 キー（`pad`）の拼音は数字で打つ入力方式に、韓国語は
+/// 2 ボル式にする。
+fn begin(engine: &Bundled, store: &Store, pad: bool) -> String {
     let (mut id, mut options) = (engine.id.to_owned(), String::new());
     for preference in engine.preferences {
         let value = preference.value(store, engine.id);
         match preference.id {
             FUZZY if value == ON => id += "_fuzzy",
             FUZZY => {}
-            LAYOUT => id = format!("{id}:{value}"),
+            LAYOUT => id = format!("{id}:{}", if pad { "2" } else { value }),
             CHARSET => {
                 for (name, _) in preference.values {
                     options += &format!(" {name}={}", u8::from(*name == value));
@@ -163,6 +167,9 @@ fn begin(engine: &Bundled, store: &Store) -> String {
             }
             name => options += &format!(" {name}={}", u8::from(value == ON)),
         }
+    }
+    if pad && engine.id == PINYIN {
+        id += "_t9";
     }
     format!("begin {id}{options}")
 }
@@ -183,6 +190,8 @@ fn phrases(reading: Reading, store: &Store, engine: &str) -> String {
 pub(super) struct Panther {
     pub(super) program: Program,
     store: Store,
+    /// 12 キーから打つ（[`Backend::set_pad`]）。
+    pad: bool,
 }
 
 impl Panther {
@@ -206,7 +215,11 @@ impl Panther {
             }
         }
         let program = Program::start(program, &profile, stop)?;
-        Ok(Self { program, store })
+        Ok(Self {
+            program,
+            store,
+            pad: false,
+        })
     }
 
     fn call(&mut self, request: &str) -> Result<Outcome> {
@@ -219,10 +232,14 @@ impl Backend for Panther {
         Ok(engines(&self.store).collect())
     }
 
+    fn set_pad(&mut self, pad: bool) {
+        self.pad = pad;
+    }
+
     fn begin(&mut self, engine: &str) -> Result<()> {
         let found = self::engine(engine).ok_or("an unknown engine")?;
         // 始められなかった（rime.dll を読み込めない、入力方式が無いなど）ときは、打鍵をそのまま入れずに知らせる
-        match self.call(&begin(found, &self.store))?.used {
+        match self.call(&begin(found, &self.store, self.pad))?.used {
             true => Ok(()),
             false => Err(format!("cannot begin {engine}").into()),
         }

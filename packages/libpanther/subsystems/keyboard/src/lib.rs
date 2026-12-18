@@ -386,6 +386,15 @@ pub struct Stroke {
 }
 
 impl Stroke {
+    /// 物理キーの無い入力（12 キーなど）の打鍵。`keysym` を打ち、`text` が入る。
+    pub fn of_keysym(keysym: u32, text: &str) -> Self {
+        Self {
+            symbols: vec![Keysym(keysym)],
+            text: text.into(),
+            ..Self::default()
+        }
+    }
+
     pub fn shortcut(&self) -> bool {
         self.control || self.alt || self.super_key
     }

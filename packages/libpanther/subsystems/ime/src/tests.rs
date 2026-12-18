@@ -112,6 +112,7 @@ fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
     let begin = |session| Command::Begin {
         session,
         engine: "fake".into(),
+        pad: false,
     };
     for command in [
         begin(1),
@@ -174,6 +175,7 @@ fn late_changes_arrive_without_a_command() {
     ime.send(Command::Begin {
         session: 1,
         engine: "fake".into(),
+        pad: false,
     });
     ime.send(key(0x61, 7));
     let u = updates(&ime, 3);
@@ -186,6 +188,7 @@ fn late_changes_arrive_without_a_command() {
     ime.send(Command::Begin {
         session: 2,
         engine: "fake".into(),
+        pad: false,
     });
     ime.send(key(0x61, 7));
     ime.send(Command::End { serial: 8 });
@@ -266,6 +269,7 @@ fn a_crash_while_listing_keeps_the_typed_text() {
     ime.send(Command::Begin {
         session: 1,
         engine: "fake".into(),
+        pad: false,
     });
     ime.send(key(0x78, 1));
     updates(&ime, 2);
@@ -330,6 +334,7 @@ fn without_an_engine_every_key_comes_back() {
     ime.send(Command::Begin {
         session: 1,
         engine: "fake".into(),
+        pad: false,
     });
     ime.send(key(0x61, 1));
     assert_eq!(updates(&ime, 2)[1].unused, Some(1));
@@ -424,6 +429,7 @@ fn begin(session: u64) -> Command {
     Command::Begin {
         session,
         engine: "fake".into(),
+        pad: false,
     }
 }
 
@@ -1113,6 +1119,7 @@ fn a_failure_in_one_engine_keeps_the_others() {
     ime.send(Command::Begin {
         session: 2,
         engine: "broken".into(),
+        pad: false,
     });
     ime.send(begin(3));
     ime.send(key(0x62, 11));
@@ -1177,6 +1184,7 @@ fn the_mode_goes_away_when_the_engine_stops() {
     let begin = Command::Begin {
         session: 1,
         engine: "fake".into(),
+        pad: false,
     };
     let events = |ime: &Ime, n: usize| -> Vec<Event> {
         (0..n)

@@ -524,6 +524,10 @@ pub(crate) fn learned_together(engine: &str) -> bool {
     PINYIN.contains(&engine)
 }
 
+pub(crate) fn pad_digits(_: &str) -> bool {
+    false
+}
+
 pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
     // 学習した内容は、エンジンが終了するまで書かれないことがある。学習すると分かっているものは、まだ無くても消せるようにする。
     if SHARED.contains(&engine) {

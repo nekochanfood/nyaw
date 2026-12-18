@@ -134,6 +134,10 @@ pub(crate) fn learned_together(_: &str) -> bool {
     false
 }
 
+pub(crate) fn pad_digits(engine: &str) -> bool {
+    engine == panther::PINYIN
+}
+
 pub(crate) fn learning(dir: &Path, engine: &str) -> Learning {
     match learned(dir, Some(engine)).is_ok_and(|learned| !learned.is_empty()) {
         true => Learning::Own,
@@ -167,6 +171,8 @@ pub(crate) struct Engines {
     panther: Option<panther::Panther>,
     /// 始めている入力のエンジン。
     current: Option<Process>,
+    /// 12 キーから打つ（[`Backend::set_pad`]）。
+    pad: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -203,6 +209,7 @@ impl Engines {
             mozc: None,
             panther: None,
             current: None,
+            pad: false,
         }
     }
 
@@ -296,6 +303,10 @@ impl Engines {
 }
 
 impl Backend for Engines {
+    fn set_pad(&mut self, pad: bool) {
+        self.pad = pad;
+    }
+
     fn engines(&mut self) -> Result<Vec<Engine>> {
         let mut engines = Vec::new();
         if self.programs.join(mozc::PROGRAM).exists() {
@@ -349,6 +360,9 @@ impl Backend for Engines {
             _ => {}
         }
         self.current = Some(process);
+        if let Some(panther) = &mut self.panther {
+            panther.set_pad(self.pad);
+        }
         let begun = self.current().map_or(Ok(()), |b| b.begin(engine));
         self.checked(begun)
     }

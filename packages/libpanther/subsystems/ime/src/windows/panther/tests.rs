@@ -230,6 +230,38 @@ fn hangul_composes_syllables_and_converts_them_to_hanja() {
     assert!(tap(&mut p, 0xff34).state.candidates.is_empty());
 }
 
+/// 12 キーでは、拼音を数字で打てる。ハングルは、打ち方の設定によらず 2 ボル式のキーで打てる。
+#[test]
+#[ignore = "needs panther-ime.exe"]
+fn a_twelve_key_pad_types_pinyin_in_digits_and_hangul_in_dubeolsik() {
+    let dir = Dir::new("pad");
+    let mut p = panther(&dir, PINYIN);
+    Store::set(&dir.0, "hangul", LAYOUT, "3f").unwrap();
+    for fuzzy in [ON, crate::OFF] {
+        Store::set(&dir.0, PINYIN, FUZZY, fuzzy).unwrap();
+        p.store = Store::load(&dir.0).unwrap();
+        p.set_pad(true);
+        p.begin(PINYIN).unwrap();
+        let state = write(&mut p, "64426").state;
+        let at = state.candidates.iter().position(|c| c == "你好");
+        assert_eq!(at, Some(0), "{state:?}");
+        assert!(state.notes[0].contains("ni"), "{state:?}");
+        assert_eq!(tap(&mut p, keysym::BACKSPACE).state.text().len(), 5);
+        write(&mut p, "6");
+        assert_eq!(write(&mut p, ",").commit, "你好，");
+    }
+    p.begin("hangul").unwrap();
+    assert_eq!(write(&mut p, "gks").state.text(), "한");
+    // 合わさった母音は、打ったキーの数だけ消せる。
+    p.begin("hangul").unwrap();
+    assert_eq!(write(&mut p, "rhk").state.text(), "과");
+    assert_eq!(tap(&mut p, keysym::BACKSPACE).state.text(), "고");
+    assert_eq!(write(&mut p, "o").state.text(), "괘");
+    p.set_pad(false);
+    p.begin("hangul").unwrap();
+    assert_ne!(write(&mut p, "gks").state.text(), "한");
+}
+
 #[test]
 #[ignore = "needs panther-ime.exe"]
 fn the_learned_words_are_kept_and_a_dead_engine_is_reported() {

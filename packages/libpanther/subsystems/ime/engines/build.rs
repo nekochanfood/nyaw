@@ -83,6 +83,8 @@ pub fn build(work: &Path, out: &Path) -> Result<()> {
     for schema in [
         "pinyin_simp",
         "pinyin_simp_fuzzy",
+        "pinyin_simp_t9",
+        "pinyin_simp_fuzzy_t9",
         "bopomofo_tw",
         "cangjie5",
     ] {
