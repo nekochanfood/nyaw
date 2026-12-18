@@ -421,7 +421,7 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     assert_eq!(f.settings("mozc").unwrap().learning, Learning::Shared);
     assert!(f.settings("no-such-engine").unwrap().options.is_empty());
 
-    // 配列を変えると、次の入力から変わる。起動し直しても、学習した内容を消しても残る。
+    // 配列を変えると、次の入力から変わる。起動し直しても、fcitx5 が保存できなくても、学習した内容を消しても残る。
     assert_eq!(typed(&mut f, "hangul", "k").text(), "ㅏ");
     f.set("hangul", "Keyboard", "Sebeolsik 390").unwrap();
     assert!(f.set("hangul", "Keyboard", "no such layout").is_err());
@@ -429,6 +429,8 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     assert_eq!(typed(&mut f, "hangul", "k").text(), "ㄱ");
     f.set("pinyin", "Learning", OFF).unwrap();
     drop(f);
+    // fcitx5 が保存できなかったとき（保存先のファイルが無いのと同じ）も、起動し直すと残る。
+    std::fs::remove_file(dir.0.join("fcitx5/config/conf/hangul.conf")).unwrap();
     for engine in [Some("pinyin"), None] {
         change(&dir.0, engine, &Edit::Forget).unwrap();
         assert!(learned(&dir.0, engine).unwrap().iter().all(|p| !p.exists()));
