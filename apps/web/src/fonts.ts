@@ -1,7 +1,7 @@
 /**
- * Adobe Fonts のキット（DIN 2014 Rounded、Droog）を読み込むスクリプト。キットの ID は環境変数
+ * Adobe Fonts のキット（Helvetica LT Pro、ヒラギノ角ゴ ProN、Droog）を読み込むスクリプト。キットの ID は環境変数
  * VITE_ADOBE_FONTS_KIT_ID で渡す（ビルド時に埋め込む）。未設定なら読み込まず、typography.css の後ろの書体に落ちる。
- * 日本語の書体は CSS の URL では配信されない（412 になる）ので、JavaScript の埋め込みで読み込む。ページを移るたびに head の
+ * JavaScript の埋め込みで読み込む。ページを移るたびに head の
  * スクリプトがまた実行されるので、キットはすでに読み込んでいれば読み込み直さない（読み直すと、移る途中で書体を読み直して
  * 展開し、動きが止まる）
  */
