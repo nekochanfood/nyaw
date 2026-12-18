@@ -178,3 +178,123 @@ fn a_held_panel_is_adjustable_only_while_the_dashboard_shows(cx: &mut TestAppCon
     kit.release(Action::Select).release(Action::Grab);
     assert_eq!(offset(&kit), moved);
 }
+
+#[gpui::test]
+fn a_held_panel_follows_only_the_grabbing_controller_until_detached(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, cx| {
+        cx.default_global::<ui::PanelControl>().dock = Some((0, 0.0));
+        Testing::new(0)
+    });
+    kit.kernel.set(kernel::Setting::PointerSmoothing(0.0));
+    hold_in_left_hand(&mut kit);
+    kit.step();
+    assert!(
+        !kit.kernel.panel(OWNER).grab_faces_hmd(),
+        "手に装着中は HMD 方向を考慮しない"
+    );
+
+    // 右手で掴んでロール・ピッチ回転させると、HMD 方向を向かずコントローラの回転にだけ従う。
+    let res = kit.kernel.panel(OWNER).resolution;
+    let center = Vec2::new(res.0 as f32, res.1 as f32) / 2.0;
+    kit.panel(OWNER)
+        .move_hand(in_front())
+        .point_at(center)
+        .press(Action::Grab);
+    let start_aim = kit
+        .kernel
+        .controllers()
+        .iter()
+        .find(|c| c.hand == Hand::Right)
+        .unwrap()
+        .aim;
+    let initial_pose = kit.kernel.panel(OWNER).pose;
+
+    let moved_aim = Pose::new(
+        start_aim.position + Vec3::new(0.15, 0.05, -0.05),
+        start_aim.orientation * Quat::from_rotation_z(0.8) * Quat::from_rotation_x(0.35),
+    );
+    kit.move_hand(moved_aim);
+    for _ in 0..60 {
+        kit.step();
+    }
+    let expected = moved_aim * (start_aim.inverse() * initial_pose);
+    let actual = kit.kernel.panel(OWNER).pose;
+    assert!(
+        actual.position.abs_diff_eq(expected.position, 1e-4),
+        "pos: {actual:?} vs {expected:?}"
+    );
+    assert!(
+        actual.orientation.angle_between(expected.orientation) < 1e-3,
+        "rot: {actual:?} vs {expected:?}"
+    );
+    // 掴んだまま HMD を移動させても、HMD 方向を考慮せず姿勢が変わらない。
+    kit.kernel.subsystems.backend.frame.hmd =
+        Pose::new(Vec3::new(0.8, 0.4, 0.3), Quat::from_rotation_y(0.6));
+    for _ in 0..30 {
+        kit.step();
+    }
+    let after_hmd_move = kit.kernel.panel(OWNER).pose;
+    assert!(
+        after_hmd_move.position.abs_diff_eq(expected.position, 1e-4),
+        "HMD 移動で位置が変わらない: {after_hmd_move:?} vs {expected:?}"
+    );
+    assert!(
+        after_hmd_move
+            .orientation
+            .angle_between(expected.orientation)
+            < 1e-3,
+        "HMD 移動で回転が変わらない: {after_hmd_move:?} vs {expected:?}"
+    );
+    kit.kernel.subsystems.backend.frame.hmd = Pose::IDENTITY;
+    kit.release(Action::Grab);
+
+    // 手から外すと HMD 考慮が再び有効になり、掴んでロール回転させても HMD 方向を向いて水平を保つ。
+    kit.panel(BAR).click("nav-more").step();
+    kit.panel(PLACE + 1).hover("nav-place").step();
+    kit.panel(PLACE + 2).click("hand-detach").step().step();
+    assert_eq!(kit.kernel.panel(OWNER).attached, None);
+    assert!(
+        kit.kernel.panel(OWNER).grab_faces_hmd(),
+        "手から外れると HMD 考慮が有効に戻る"
+    );
+
+    kit.panel(OWNER)
+        .move_hand(Pose::IDENTITY)
+        .point_at(center)
+        .press(Action::Grab);
+    let detached_aim = kit
+        .kernel
+        .controllers()
+        .iter()
+        .find(|c| c.hand == Hand::Right)
+        .unwrap()
+        .aim;
+    let rolled = Pose::new(
+        detached_aim.position + Vec3::new(0.2, 0.1, 0.0),
+        detached_aim.orientation * Quat::from_rotation_z(0.9),
+    );
+    kit.move_hand(rolled);
+    for _ in 0..60 {
+        kit.step();
+    }
+    let after = kit.kernel.panel(OWNER).pose;
+    assert!(
+        (after.orientation * Vec3::X).y.abs() < 1e-4,
+        "手以外のコンテキストでは水平に保たれる: {:?}",
+        after.orientation * Vec3::X
+    );
+    // 手から外れた状態では、掴んだまま HMD を動かすと HMD 方向へ追従して回転する。
+    kit.kernel.subsystems.backend.frame.hmd = Pose::new(Vec3::new(1.0, 0.5, 0.0), Quat::IDENTITY);
+    for _ in 0..60 {
+        kit.step();
+    }
+    let after_detached_hmd_move = kit.kernel.panel(OWNER).pose;
+    assert!(
+        after
+            .orientation
+            .angle_between(after_detached_hmd_move.orientation)
+            > 0.2,
+        "手から外れた状態では HMD 移動に追従して回転する: {after:?} -> {after_detached_hmd_move:?}"
+    );
+    kit.release(Action::Grab);
+}

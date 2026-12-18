@@ -43,6 +43,7 @@ impl Overlay {
             corner_resize: None,
             reach: None,
             grab_anchor: None,
+            grab_face_hmd: true,
             closed: false,
             hidden: false,
             hidden_self: false,
@@ -334,6 +335,12 @@ impl Overlay {
     pub fn set_grab_anchor(&mut self, id: PanelId, anchor: Option<Pose>) {
         let scale = self.length_scale(id);
         self.panels[id].grab_anchor = anchor.map(|a| Pose::new(a.position * scale, a.orientation));
+    }
+
+    /// グラブ移動時に表面を HMD（頭）方向へ向けるかを設定する（既定は `true`）。
+    /// `false` にすると HMD の方向を考慮せず、掴んでいるコントローラの位置と回転にだけ従う。
+    pub fn set_grab_face_hmd(&mut self, id: PanelId, face_hmd: bool) {
+        self.panels[id].grab_face_hmd = face_hmd;
     }
 
     /// グラブ基準を `anchor` に変更し、現在の基準（無ければ中心）の位置に新しい基準が来るようパネルを移動する。
