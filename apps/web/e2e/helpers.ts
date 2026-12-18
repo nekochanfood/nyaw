@@ -22,12 +22,17 @@ export async function gotoStill(page: Page, path: string) {
   await waitForFonts(page);
 }
 
+/** キットのスクリプトが応答しなかった。同じワーカーの後のテストでは待たない */
+let fontsUnanswered = false;
+
 /**
  * Adobe Fonts の書体が当たるまで待つ。当たると文字の幅が変わって並びがずれるので、押してから離すまでの間にずれると、
- * 押した所と離した所が別の要素になってクリックが届かない（メニューは開いた直後に閉じる）。キットのスクリプトが
- * 応答しないときは、10 秒で待つのをやめる
+ * 押した所と離した所が別の要素になってクリックが届かない（メニューは開いた直後に閉じる）。スクリプトを読み込めなければ
+ * すぐ `wf-inactive` が付く（src/fonts.ts）。読み込みが終わらないときは 10 秒で待つのをやめ、それからは待たない
+ * （ページを開くたびに待つと、何度も開くテストが期限を超える）
  */
 export async function waitForFonts(page: Page) {
+  if (fontsUnanswered) return;
   await page
     .waitForFunction(
       () => {
@@ -41,7 +46,9 @@ export async function waitForFonts(page: Page) {
       undefined,
       { timeout: 10_000 },
     )
-    .catch(() => {});
+    .catch(() => {
+      fontsUnanswered = true;
+    });
 }
 
 /**
