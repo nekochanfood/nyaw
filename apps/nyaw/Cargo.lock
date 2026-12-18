@@ -200,7 +200,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app_shell"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "dashboard",
  "gpui",
@@ -627,7 +627,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "beam"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "design",
  "gestures",
@@ -1458,7 +1458,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "dashboard"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "chrono",
  "design",
@@ -1538,7 +1538,7 @@ dependencies = [
 
 [[package]]
 name = "design"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "animation",
  "gpui",
@@ -2288,7 +2288,7 @@ dependencies = [
 
 [[package]]
 name = "gestures"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "design",
  "kernel",
@@ -2738,7 +2738,7 @@ dependencies = [
 
 [[package]]
 name = "guide"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -2949,7 +2949,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "chrono",
  "gpui",
@@ -3067,7 +3067,7 @@ dependencies = [
 
 [[package]]
 name = "identity"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "appinfo",
 ]
@@ -3429,7 +3429,7 @@ dependencies = [
 
 [[package]]
 name = "languages"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "serde",
  "serde_json",
@@ -3623,7 +3623,7 @@ dependencies = [
 
 [[package]]
 name = "lottie"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "animato",
  "kurbo",
@@ -4278,7 +4278,7 @@ dependencies = [
 
 [[package]]
 name = "nyaw"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "app_shell",
  "beam",
@@ -5042,7 +5042,7 @@ checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
 name = "plugins"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "base64 0.23.1",
  "design",
@@ -5185,7 +5185,7 @@ dependencies = [
 
 [[package]]
 name = "preferences"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "gpui",
  "kernel",
@@ -5951,7 +5951,7 @@ dependencies = [
 
 [[package]]
 name = "scenarios"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "app_shell",
  "beam",
@@ -6225,7 +6225,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -6240,7 +6240,7 @@ dependencies = [
 
 [[package]]
 name = "setup"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -6564,7 +6564,7 @@ dependencies = [
 
 [[package]]
 name = "studio"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "app_shell",
  "beam",
@@ -6802,7 +6802,7 @@ dependencies = [
 
 [[package]]
 name = "testing"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -6970,7 +6970,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "toast"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "design",
  "gpui",
@@ -7184,7 +7184,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "app_shell",
  "beam",
@@ -7302,7 +7302,7 @@ dependencies = [
 
 [[package]]
 name = "updater"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "gpui",
  "kernel",
@@ -8620,7 +8620,7 @@ dependencies = [
 
 [[package]]
 name = "wrist"
-version = "2026.0.6-beta.2"
+version = "2026.0.6-dev.0"
 dependencies = [
  "chrono",
  "design",
