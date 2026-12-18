@@ -598,8 +598,8 @@ impl Fcitx {
     pub(crate) fn start(dir: &Path, stop: Arc<AtomicBool>, lock: Option<&File>) -> Result<Self> {
         let config = dir.join("fcitx5/config");
         os::write_file(&config.join("config"), CONFIG)?;
-        let phrases = Store::load_or_default(dir);
-        let phrases = phrases.words("pinyin").iter();
+        let store = Store::load_or_default(dir);
+        let phrases = store.words("pinyin").iter();
         let phrases = phrases.filter_map(custom_phrase);
         // 書けなくても、拼音の辞書を使わないエンジンは使えるので起動する。拼音と双拼の設定で知らせる。
         let phrases = os::replace_private_file(
@@ -746,11 +746,33 @@ impl Fcitx {
         late()?;
         this.call("FocusIn", &()).map_err(why)?;
         late()?;
+        // fcitx5 は好みを保存できなかったことを知らせないので、変えた好みは `settings.json` にも保存してあり、起動のたびに
+        // 渡し直す。渡せない好み（外したエンジンのもの）は飛ばす。
+        for (engine, id, value) in store.options() {
+            if let Err(e) = this.configure(engine, id, value) {
+                logger::warn!(
+                    "cannot restore an input method preference",
+                    engine = engine,
+                    id = id,
+                    error = e
+                );
+            }
+            late()?;
+        }
         // 見張りのスレッドが先に期限切れを決めていたら、終了させた fcitx5 を返さない。
         if !start.finish() {
             return Err("fcitx5 did not start in time".into());
         }
         Ok(this)
+    }
+
+    /// `engine` の好み `id`（入れ子の項目は `/` でつなぐ）を `value` にする。渡さなかった項目は、今の値のままになる。
+    fn configure(&mut self, engine: &str, id: &str, value: &str) -> Result<()> {
+        let value = id.rsplit('/').fold(Value::from(value), |value, id| {
+            Value::from(HashMap::from([(id, value)]))
+        });
+        self.control("SetConfig", &(config_uri(engine), value))?;
+        Ok(())
     }
 
     fn control<B: Serialize + DynamicType>(&mut self, method: &str, body: &B) -> Result<Message> {
@@ -1268,7 +1290,8 @@ impl Backend for Fcitx {
         Ok(settings)
     }
 
-    /// fcitx5 が自分で保存し、次に起動したときも使う。
+    /// fcitx5 も自分で保存するが、保存できなくても知らせないので、`settings.json` にも保存し、次に起動したときに渡し直す
+    /// （[`Fcitx::start`]）。`settings.json` に保存できなければ、次に起動したときに戻るかもしれないので `Err` を返す。
     fn set(&mut self, engine: &str, id: &str, value: &str) -> Result<()> {
         self.end()?;
         let now = self.settings(engine)?.options;
@@ -1279,12 +1302,8 @@ impl Backend for Fcitx {
         if !allowed {
             return Err(format!("{engine} cannot set {id} to {value}").into());
         }
-        // 渡さなかった項目は、今の値のままになる。
-        let value = id.rsplit('/').fold(Value::from(value), |value, id| {
-            Value::from(HashMap::from([(id, value)]))
-        });
-        self.control("SetConfig", &(config_uri(engine), value))?;
-        Ok(())
+        self.configure(engine, id, value)?;
+        Store::set(&self.dir, engine, id, value)
     }
 }
 
