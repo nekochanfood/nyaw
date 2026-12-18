@@ -1271,3 +1271,55 @@ fn hand_attached_panel_saves_controller_driven_rotation_on_release() {
             < 1e-4
     );
 }
+
+/// `grab_face_hmd` を無効にした面に吸い付く子は、回転を持つグラブ基準があっても、手を回さずに面から引き離したとき
+/// 基準の回転が足されない（吸い付いた時点の持ち方も、掴み始め・持ち直しと同じくグラブ基準で保存する）。
+#[test]
+fn a_surface_child_does_not_turn_when_pulled_away_without_facing_the_hmd() {
+    let (mut vr, mut ov) = setup();
+    ov.set_pointer_smoothing(0.0);
+    let child = ov
+        .add_panel(
+            &mut vr.backend,
+            "child",
+            Pose::new(Vec3::new(0.0, 0.0, -0.95), Quat::IDENTITY),
+            Vec2::new(0.2, 0.2),
+            (20, 20),
+        )
+        .unwrap();
+    ov.set_parent(
+        &mut vr.backend,
+        child,
+        Some(Parent {
+            panel: 0,
+            docked: true,
+            surface: true,
+            ..Default::default()
+        }),
+    );
+    ov.set_grab_anchor(
+        child,
+        Some(Pose::new(
+            Vec3::ZERO,
+            Quat::from_rotation_z(std::f32::consts::FRAC_PI_2),
+        )),
+    );
+    ov.set_grab_face_hmd(child, false);
+    let grab = [("squeeze/value", 1.0)];
+    let hold = |vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, z: f32| {
+        controller(vr, at(0.0, 0.0, z), &grab);
+        settle(vr, ov);
+        ov.panel(child).pose
+    };
+    let on = hold(&mut vr, &mut ov, 0.0);
+    assert!((on.position.z + 0.985).abs() < 1e-3, "{}", on.position);
+    assert!(on.orientation.angle_between(Quat::IDENTITY) < 1e-3);
+    // 手を回さずに手前へ引いて離す。
+    let pulled = hold(&mut vr, &mut ov, 0.2);
+    assert!(pulled.position.z > -0.9, "{}", pulled.position);
+    assert!(
+        pulled.orientation.angle_between(Quat::IDENTITY) < 1e-3,
+        "{}",
+        pulled.orientation
+    );
+}

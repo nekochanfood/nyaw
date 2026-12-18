@@ -407,6 +407,13 @@ impl PanelSpec {
         }
     }
 
+    /// 掴んで動かすときの向け方。本番と testkit の両方が、パネルを開くときに適用する（[`GrabOptions::apply`]）。
+    pub fn grab_options(&self) -> GrabOptions {
+        GrabOptions {
+            face_hmd: self.grab_face_hmd,
+        }
+    }
+
     /// このパネルの表示・非表示アニメーションを無効化する。
     pub fn without_animation(mut self) -> Self {
         self.animated = false;
@@ -717,6 +724,20 @@ impl InputOptions {
     }
 }
 
+/// [`PanelSpec`] のうち、掴んで動かすときの向け方の指定。
+#[derive(Debug, Clone, Copy)]
+pub struct GrabOptions {
+    face_hmd: bool,
+}
+
+impl GrabOptions {
+    pub fn apply<B: VrBackend>(self, kernel: &mut Kernel<B>, panel: PanelId) {
+        if !self.face_hmd {
+            kernel.apply(panel, PanelCommand::GrabFaceHmd(false));
+        }
+    }
+}
+
 /// カーネルにパネルを作成し、GPUI ウィンドウを起動する。
 /// ランタイムがオーバーレイを作成できない場合（数の上限等）はエラーを出力して `None` を返す。
 pub(crate) fn open_panel(
@@ -783,9 +804,7 @@ pub(crate) fn open_panel(
     if spec.grab_anchor.is_some() {
         kernel.apply(panel, PanelCommand::GrabAnchor(spec.grab_anchor));
     }
-    if !spec.grab_face_hmd {
-        kernel.apply(panel, PanelCommand::GrabFaceHmd(false));
-    }
+    spec.grab_options().apply(kernel, panel);
     if let Some(parent) = spec.parent {
         kernel.apply(panel, PanelCommand::Parent(Some(parent)));
     }
