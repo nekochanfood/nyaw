@@ -29,6 +29,8 @@ pub(crate) struct Held {
     blocked: bool,
     /// 持ち主のナビゲーションバーの入力も止めている。
     bar_blocked: bool,
+    /// 掴み移動時の HMD 方向考慮を無効化している（左右の手にアタッチ中。[`PanelCommand::GrabFaceHmd`]）。
+    free_grab_rotation: bool,
 }
 
 /// `owner` がダッシュボードにアタッチされている（ドックの持ち主の子になっている）か。
@@ -70,10 +72,18 @@ pub(crate) fn hold(owner: PanelId, held: &mut Held, cx: &mut App) {
         locked: (pinned || in_hand) && !shows,
         blocked,
         bar_blocked: blocked && !shows,
+        free_grab_rotation: in_hand,
     };
     let was = std::mem::replace(held, want);
     if want.locked != was.locked {
         command(owner, PanelCommand::Lock(want.locked), cx);
+    }
+    if want.free_grab_rotation != was.free_grab_rotation {
+        command(
+            owner,
+            PanelCommand::GrabFaceHmd(!want.free_grab_rotation),
+            cx,
+        );
     }
     if want.blocked != was.blocked {
         command(owner, PanelCommand::BlockInput(want.blocked), cx);

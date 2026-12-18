@@ -66,6 +66,8 @@ pub struct PanelSpec {
     mouse_buttons: bool,
     /// グラブ時に手で移動する基準点（[`Self::grab_anchor`]）。
     grab_anchor: Option<Pose>,
+    /// グラブ移動時に表面を HMD（頭）方向へ向けるか（既定は `true`。[`Self::without_grab_face_hmd`] で無効化する）。
+    grab_face_hmd: bool,
     /// 親子関係の設定（[`Self::child`]）。
     parent: Option<kernel::Parent>,
     animated: bool,
@@ -126,6 +128,7 @@ impl PanelSpec {
             pointer_mode: None,
             mouse_buttons: false,
             grab_anchor: None,
+            grab_face_hmd: true,
             parent: None,
             animated: true,
             veil: false,
@@ -345,6 +348,12 @@ impl PanelSpec {
     /// グラブ時に、パネル自体ではなく `anchor`（パネルから見た姿勢）を手で移動して頭部へ向ける。パネルはそれに追従する。
     pub fn grab_anchor(mut self, anchor: Pose) -> Self {
         self.grab_anchor = Some(anchor);
+        self
+    }
+
+    /// グラブ移動時の HMD 方向考慮を無効化する（掴んでいるコントローラの位置と回転にだけ従う。[`PanelCommand::GrabFaceHmd`]）。
+    pub fn without_grab_face_hmd(mut self) -> Self {
+        self.grab_face_hmd = false;
         self
     }
 
@@ -773,6 +782,9 @@ pub(crate) fn open_panel(
     spec.input_options().apply(kernel, panel);
     if spec.grab_anchor.is_some() {
         kernel.apply(panel, PanelCommand::GrabAnchor(spec.grab_anchor));
+    }
+    if !spec.grab_face_hmd {
+        kernel.apply(panel, PanelCommand::GrabFaceHmd(false));
     }
     if let Some(parent) = spec.parent {
         kernel.apply(panel, PanelCommand::Parent(Some(parent)));
