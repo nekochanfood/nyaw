@@ -196,6 +196,15 @@ impl Holders {
         release
     }
 
+    /// 押下を送れなかったキー `keys`（ほかの保持者が押していないもの）を、OS で押したままかもしれないキーとして残す。
+    fn uncertain(&mut self, keys: &[u16]) {
+        for &key in keys {
+            if !self.holds(key) && !self.unreleased.contains(&key) {
+                self.unreleased.push(key);
+            }
+        }
+    }
+
     fn holds(&self, key: u16) -> bool {
         self.count.contains_key(&key)
     }
@@ -318,6 +327,9 @@ impl Watcher {
                             last_error = result.as_ref().err().map(|e| e.to_string());
                             if result.is_ok() {
                                 holders.add(id, keys);
+                            } else {
+                                // 一部だけ押せたかもしれない（送り直しも失敗することがある）。離せるまで送り直す。
+                                holders.uncertain(&press);
                             }
                             result.is_ok()
                         };
@@ -570,9 +582,14 @@ mod tests {
         let held = watcher.hold(&[29], 0);
         fail.store(true, Ordering::Release);
         assert!(!held.press());
+        // 一部だけ押せたかもしれないので、離せるようになったら離し直す。
         fail.store(false, Ordering::Release);
+        assert_eq!(
+            sent.recv_timeout(Duration::from_secs(2)).unwrap(),
+            [(29, false)]
+        );
         held.release();
-        assert!(sent.try_recv().is_err(), "押せなかったキーは離さない");
+        assert!(sent.try_recv().is_err(), "保持していないキーは離さない");
         // 破棄するだけでも離す。
         let held = watcher.hold(&[56], 0);
         assert!(held.press());

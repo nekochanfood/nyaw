@@ -770,6 +770,17 @@ impl<B: VrBackend> Kernel<B> {
                         let watcher = self.os_keyboard.get_or_insert_with(desktop::os_keyboard);
                         // ミラーリング中のウィンドウが前面になってから押す（ほかのアプリにキーだけ届かないように）。
                         let target = stream.window().unwrap_or(0);
+                        // レーザーを載せたまま別のアプリが前面になっていても戻せるよう、確かめる前に前面化を頼む
+                        // （ふだんのクリックは押下で前面化するが、修飾キーはその押下より先に押す）。
+                        if target != 0
+                            && let Err(error) = stream.focus()
+                        {
+                            logger::warn!(
+                                "cannot focus desktop source",
+                                panel = event.panel,
+                                error = error
+                            );
+                        }
                         let held = Arc::new(watcher.hold(&self.click_modifiers, target));
                         panel.held[id] = Some(held.clone());
                         let (used, generation) =
