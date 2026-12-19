@@ -107,9 +107,12 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
   const lastReturns = others.length > 0 && buttons.at(-1) !== trigger;
   const notches = cornerNotches(at);
   // 凹みはメニューが描く（角のボタンの動き cornerMotion は、この間は描かない）。閉じ終わる前に同じ角の別のメニューが
-  // 開いたら、凹みは後のメニューに渡す
+  // 開いたら、凹みは後に開いたメニューに渡す
   const id = String(++lastId);
-  for (const { notch } of notches) notch.dataset.held = id;
+  const hold = () => {
+    for (const { notch } of notches) notch.dataset.held = id;
+  };
+  hold();
   const radius = trigger.offsetHeight / 2;
   // 凹みの長さ。開いている間に並びやボタンの幅が変わっても合うよう、そのつど読む
   const extend = () => (notches[0] ? notchExtend(notches[0].notch) : 0);
@@ -314,6 +317,7 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
   };
 
   const set = (open: boolean) => {
+    if (open) hold();
     anim?.cancel();
     itemAnim?.cancel();
     iconAnim?.cancel();

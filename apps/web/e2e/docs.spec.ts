@@ -1101,6 +1101,41 @@ test("メニューが閉じ終わる前にページ一覧を開いても、凹�
     .toBe(true);
 });
 
+test("閉じ終わる前のメニューを、隣の一覧をはさんで開き直しても、凹みは本来の角の形に戻る", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "左上の並びは狭い画面だけに出る");
+  await gotoMoving(page, "/en/docs/building");
+  const buttons = page.locator('[data-corner="top-left"] button');
+  await expect(buttons).toHaveCount(2);
+  await buttons.nth(0).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  // 閉じる動き（0.66 秒）の間に続けて操作するため、ページの中で押す
+  await page.evaluate(async () => {
+    const [menu, pages] = document.querySelectorAll<HTMLElement>('[data-corner="top-left"] button');
+    const wait = () => new Promise((done) => setTimeout(done, 60));
+    const escape = () =>
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    escape();
+    await wait();
+    pages!.click();
+    await wait();
+    escape();
+    await wait();
+    menu!.click();
+  });
+  // 一覧の面が外れ、開き直したメニューだけが残る
+  await expect(page.locator("[data-menu-panel]")).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "Open menu" })).toBeVisible();
+  await expect(page.locator('[data-notch="top-left"] path[data-final]').first()).toHaveAttribute(
+    "d",
+    "",
+  );
+});
+
 test("ドキュメントを離れると、並びのボタンをしまい、凹みもメニューの分だけに戻す", async ({
   page,
   isMobile,
