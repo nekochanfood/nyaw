@@ -47,6 +47,7 @@ pub fn build(work: &Path, out: &Path) -> Result<()> {
                 "ole32.lib",
                 "oleaut32.lib",
                 "advapi32.lib",
+                "bcrypt.lib",
                 "uuid.lib",
                 "runtimeobject.lib",
             ])

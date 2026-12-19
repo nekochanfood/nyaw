@@ -33,26 +33,29 @@ fn the_preedit_is_measured_in_utf16() {
     }
 }
 
-/// 前の入力欄が後から「離れた」「取り消した」と知らせても、今の入力欄には影響しない。
+fn field(present: u32, secret: u32, number: u32, token: u8) -> Vec<u8> {
+    let mut bytes = [present, secret, number].map(u32::to_ne_bytes).concat();
+    bytes.extend([token; TOKEN]);
+    bytes
+}
+
+/// 前の入力欄が後から「離れた」「取り消した」と知らせても、今の入力欄には影響しない。今の入力欄を名乗っても、合言葉が違えば
+/// 影響しない。
 #[test]
 fn only_the_current_field_can_leave_or_cancel() {
     let (events, received) = mpsc::channel();
-    let shared = Shared {
-        events,
-        field: AtomicIsize::new(0),
-        id: AtomicU64::new(0),
-        changing: Mutex::new(()),
-    };
-    let field = |present: u32, secret: u32, number: u32| {
-        [present, secret, number].map(u32::to_ne_bytes).concat()
-    };
-    assert!(shared.receive(5, FIELD, &field(1, 0, 3)));
-    assert!(shared.receive(6, FIELD, &field(1, 1, 1)));
-    assert!(shared.receive(5, CANCELLED, &[]));
-    assert!(shared.receive(5, FIELD, &field(0, 0, 3)));
-    assert!(shared.receive(6, CANCELLED, &[]));
-    assert!(shared.receive(6, FIELD, &field(0, 0, 1)));
+    let shared = Shared::new(events, |_| true);
+    assert!(shared.receive(5, FIELD, &field(1, 0, 3, 1)));
+    assert!(shared.receive(6, FIELD, &field(1, 1, 1, 2)));
+    assert!(shared.receive(5, CANCELLED, &[1; TOKEN]));
+    assert!(shared.receive(5, FIELD, &field(0, 0, 3, 1)));
+    // 今の入力欄を名乗っても、合言葉が違う。
+    assert!(shared.receive(6, CANCELLED, &[1; TOKEN]));
+    assert!(shared.receive(6, FIELD, &field(0, 0, 1, 1)));
+    assert!(shared.receive(6, CANCELLED, &[2; TOKEN]));
+    assert!(shared.receive(6, FIELD, &field(0, 0, 1, 2)));
     assert!(!shared.receive(6, FIELD, &[1, 2]));
+    assert!(!shared.receive(6, FIELD, &field(1, 0, 1, 2)[..20]));
     let target = |id, secret| Event::Field(Some(Field { id, secret }));
     let expected = [
         target(5 << 32 | 3, false),
@@ -61,6 +64,51 @@ fn only_the_current_field_can_leave_or_cancel() {
         Event::Field(None),
     ];
     assert_eq!(received.try_iter().collect::<Vec<_>>(), expected);
+}
+
+/// 前面のアプリのサービスでないウィンドウが入力欄を名乗っても、入れる先にしない（文字列を渡さない）。
+#[test]
+fn fields_not_in_front_are_refused() {
+    let (events, received) = mpsc::channel();
+    let shared = Shared::new(events, |window| window == 5);
+    assert!(!shared.receive(7, FIELD, &field(1, 0, 3, 1)));
+    assert_eq!(shared.field.load(Ordering::Acquire), 0);
+    assert!(shared.receive(5, FIELD, &field(1, 0, 3, 1)));
+    assert!(!shared.receive(7, FIELD, &field(1, 0, 4, 9)));
+    assert_eq!(shared.field.load(Ordering::Acquire), 5);
+    assert_eq!(*shared.changing.lock().unwrap(), [1; TOKEN]);
+    assert_eq!(received.try_iter().count(), 1);
+}
+
+/// 確定は、今の入れる先のサービスが書き終えたと知らせるまで待つ。ほかから届いた知らせでは終えない。
+#[test]
+fn commits_wait_until_the_service_has_written_them() {
+    let (events, _received) = mpsc::channel();
+    let shared = Arc::new(Shared::new(events, |_| true));
+    assert!(shared.receive(5, FIELD, &field(1, 0, 3, 1)));
+    let done = |token: u8, serial: u32| {
+        let mut bytes = vec![token; TOKEN];
+        bytes.extend(serial.to_ne_bytes());
+        bytes
+    };
+    let notifier = shared.clone();
+    let started = Instant::now();
+    let thread = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(50));
+        assert!(notifier.receive(5, DONE, &done(2, 1)));
+        assert!(notifier.receive(6, DONE, &done(1, 1)));
+        thread::sleep(Duration::from_millis(50));
+        assert!(notifier.receive(5, DONE, &done(1, 1)));
+    });
+    shared.wait(5, 1);
+    let waited = started.elapsed();
+    thread.join().unwrap();
+    assert!(waited >= Duration::from_millis(100), "{waited:?}");
+    assert!(waited < COMMIT_WAIT, "{waited:?}");
+    // 知らせが来なければ、上限まで待って戻る。
+    let started = Instant::now();
+    shared.wait(5, 2);
+    assert!(started.elapsed() >= COMMIT_WAIT);
 }
 
 struct App {

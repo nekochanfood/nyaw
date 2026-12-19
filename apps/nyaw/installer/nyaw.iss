@@ -54,15 +54,16 @@ Source: "..\target\release\panther-mozc.exe"; DestDir: "{app}"; Flags: ignorever
 Source: "..\target\release\panther-mozc-THIRDPARTY.html"; DestDir: "{app}"; Flags: ignoreversion
 ; 中国語と韓国語の変換エンジン。`cargo build` で packages/libpanther/subsystems/ime/build.rs が配置する。存在しなければここでエラーになる
 Source: "..\target\release\panther-ime\*"; DestDir: "{app}\panther-ime"; Flags: ignoreversion recursesubdirs
-; ほかのアプリの入力欄で変換するためのテキスト サービス。設定で有効にするまで登録しない。同じく build.rs が配置する
-Source: "..\target\release\panther-tsf\*"; DestDir: "{app}\panther-tsf"; Flags: ignoreversion
+; ほかのアプリの入力欄で変換するためのテキスト サービスは、nyaw.exe に埋め込んである（設定で有効にすると、管理者の許可を得て
+; Program Files に写して登録する）。利用者が書き換えられるインストール先には置かない
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE-MPL"
 Source: "..\..\..\LICENSE-BRAND"; DestDir: "{app}"
 Source: "..\..\..\packages\libpanther\LICENSE-MIT"; DestDir: "{app}"
 Source: "..\..\..\packages\libpanther\LICENSE-APACHE"; DestDir: "{app}"
 
-; 以前の版が配置した GPL のライセンス文。更新先に残さない
+; 以前の版が配置した GPL のライセンス文と、テキスト サービスの DLL（今は nyaw.exe に埋め込む）。更新先に残さない
 [InstallDelete]
+Type: filesandordirs; Name: "{app}\panther-tsf"
 Type: files; Name: "{app}\LICENSE-GPL"
 Type: files; Name: "{app}\LICENSE-EXCEPTION"
 

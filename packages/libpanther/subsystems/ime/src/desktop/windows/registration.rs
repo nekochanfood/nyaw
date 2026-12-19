@@ -1,7 +1,9 @@
 //! テキスト サービスの登録。PC 全体の設定なので、管理者の許可が要る。
 //!
 //! 登録した DLL は、権限の高いアプリのプロセスにも読み込まれる。利用者の権限で書き換えられる所（アプリのインストール先）のものを
-//! 登録すると、ほかのプログラムが差し替えて管理者の権限を得られるので、管理者だけが書ける所に写してから登録する。
+//! 登録すると、ほかのプログラムが差し替えて管理者の権限を得られるので、管理者だけが書ける所に写してから登録する。写すのは
+//! 実行ファイルに埋め込んだ DLL で（`build.rs` の `bundle`）、インストール先のファイルは読まない（管理者の許可を求めてから写す
+//! までの間に、差し替えられないように）。
 
 use std::{
     fs,
@@ -13,7 +15,9 @@ use std::{
 
 use windows::{
     Win32::{
-        Foundation::{CloseHandle, ERROR_FILE_NOT_FOUND, WIN32_ERROR},
+        Foundation::{
+            CloseHandle, ERROR_FILE_NOT_FOUND, WAIT_ABANDONED, WAIT_OBJECT_0, WIN32_ERROR,
+        },
         Storage::FileSystem::{MOVEFILE_DELAY_UNTIL_REBOOT, MoveFileExW},
         System::{
             Com::CoTaskMemFree,
@@ -24,7 +28,9 @@ use windows::{
                 RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY, RegCloseKey,
                 RegCreateKeyExW, RegDeleteKeyExW, RegDeleteKeyValueW, RegGetValueW, RegSetValueExW,
             },
-            Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
+            Threading::{
+                CreateMutexW, GetExitCodeProcess, INFINITE, ReleaseMutex, WaitForSingleObject,
+            },
         },
         UI::{
             Input::KeyboardAndMouse::GetKeyboardLayoutList,
@@ -71,6 +77,26 @@ const READ_VIEWS: [REG_ROUTINE_FLAGS; 2] = [RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WO
 
 /// 登録した取り決めの版（[`PROTOCOL`]）を書く値。
 const VERSION: &str = "Protocol";
+/// 登録を解き始めたときに [`VERSION`] に書く値。解き終えられなかった登録は使わないが、登録しているとみなし（設定のスイッチは
+/// 入ったまま）、利用者が解き直せるようにする。
+const UNREGISTERING: u32 = 0;
+/// 登録したアプリの実行ファイルを書く値。サービスは、この実行ファイルのウィンドウにだけ入力欄を知らせる。
+const HOST: &str = "Host";
+/// 登録と解除を、プロセスをまたいで一度に一つずつ行うためのもの（設定とアンインストーラーが同時に動くことがある）。
+const LOCK: &str = r"Global\PantherImeRegistration";
+
+/// 実行ファイルに埋め込んだ DLL（[`LIBRARIES`] の順）。空なら、DLL を作らずにビルドした（登録できない）。
+const BUNDLED: [&[u8]; 2] = [
+    include_bytes!(env!("PANTHER_TSF_X64")),
+    include_bytes!(env!("PANTHER_TSF_X86")),
+];
+
+fn bundled() -> Option<[&'static [u8]; 2]> {
+    BUNDLED
+        .iter()
+        .all(|bytes| !bytes.is_empty())
+        .then_some(BUNDLED)
+}
 
 const SETTINGS: &str = r"Software\Panther\ImeDesktop";
 const PREVIOUS: &str = "Previous";
@@ -79,20 +105,30 @@ fn class_key() -> String {
     format!(r"Software\Classes\CLSID\{{{CLSID:?}}}")
 }
 
-/// 今の版で登録しているか。登録する DLL がアプリに無ければ `None`。64 ビットと 32 ビットの両方の登録が、アプリに付属する DLL と
-/// 同じ内容のものを指していなければ、登録し直すまで使わない（片方の DLL が消えた、同じ版の DLL を直した）。
+/// 登録しているか。埋め込んだ DLL が無ければ `None`。使える登録（[`usable`]）のほかに、解き終えられなかった登録も、登録して
+/// いるとみなす（利用者が解き直せるように）。
 pub(in super::super) fn registered() -> Option<bool> {
-    let sources = sources()?;
-    let version = read(HKEY_LOCAL_MACHINE, &class_key(), VERSION, RRF_RT_REG_DWORD);
-    let current = version.is_some_and(|v| v == PROTOCOL.to_ne_bytes());
-    let placed = LIBRARIES.iter().zip(READ_VIEWS).all(|((name, _), view)| {
-        // 両方を読めたときだけ比べる（読めないもの同士を、同じ内容とみなさない）。
-        let Ok(bundled) = fs::read(sources.join(name)) else {
-            return false;
-        };
-        library(view).is_some_and(|path| fs::read(path).is_ok_and(|placed| placed == bundled))
+    bundled()?;
+    let unregistering = version() == Some(UNREGISTERING);
+    Some(unregistering || usable())
+}
+
+/// 今の版で登録していて、使えるか。64 ビットと 32 ビットの両方の登録が、埋め込んだ DLL と同じ内容のものを指していなければ、
+/// 登録し直すまで使わない（片方の DLL が消えた、同じ版の DLL を直した）。
+pub(in super::super) fn usable() -> bool {
+    let Some(bundled) = bundled() else {
+        return false;
+    };
+    let placed = bundled.iter().zip(READ_VIEWS).all(|(bytes, view)| {
+        library(view).is_some_and(|path| fs::read(path).is_ok_and(|placed| placed == *bytes))
     });
-    Some(current && placed)
+    version() == Some(PROTOCOL) && placed
+}
+
+/// 登録した取り決めの版。
+fn version() -> Option<u32> {
+    let bytes = read(HKEY_LOCAL_MACHINE, &class_key(), VERSION, RRF_RT_REG_DWORD)?;
+    Some(u32::from_ne_bytes(bytes.try_into().ok()?))
 }
 
 /// 見え方 `view` で登録した DLL。
@@ -107,23 +143,6 @@ fn library(view: REG_ROUTINE_FLAGS) -> Option<PathBuf> {
         .take_while(|unit| *unit != 0)
         .collect();
     Some(String::from_utf16(&units).ok()?.into())
-}
-
-/// アプリに付属する DLL のあるディレクトリ。
-fn sources() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let beside = exe.parent()?;
-    // 試験の実行ファイルは target/<profile>/deps にあり、build.rs は target/<profile> に置く。配布版では探さない。
-    let profile = beside
-        .ancestors()
-        .find(|dir| dir.file_name().is_some_and(|n| n == "deps" || n == "build"))
-        .and_then(Path::parent)
-        .filter(|_| cfg!(debug_assertions));
-    [Some(beside), profile]
-        .into_iter()
-        .flatten()
-        .map(|dir| dir.join("panther-tsf"))
-        .find(|dir| LIBRARIES.iter().all(|(name, _)| dir.join(name).is_file()))
 }
 
 /// 管理者の許可を求めて、このアプリを起動し直し、[`run`] を行わせる。終わるまで待つ。
@@ -155,23 +174,34 @@ pub(in super::super) fn request(on: bool) -> Result<()> {
 
 /// 登録するか、登録を解く。管理者として動いているプロセスで呼ぶ。
 pub(in super::super) fn run(on: bool) -> Result<()> {
+    // ほかのプロセス（アンインストーラーや、もう 1 つの設定の操作）が登録を変えている間は待つ。
+    let lock = unsafe { CreateMutexW(None, false, &HSTRING::from(LOCK)) }?;
+    let waited = unsafe { WaitForSingleObject(lock, INFINITE) };
+    // 前に持っていたプロセスが落ちていても（`WAIT_ABANDONED`）、持てている。
+    if waited != WAIT_OBJECT_0 && waited != WAIT_ABANDONED {
+        let _ = unsafe { CloseHandle(lock) };
+        return Err("cannot wait for another registration to finish".into());
+    }
     let initialized = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
     let result = if on { register() } else { unregister() };
     if initialized.is_ok() {
         unsafe { CoUninitialize() };
     }
+    unsafe {
+        let _ = ReleaseMutex(lock);
+        let _ = CloseHandle(lock);
+    }
     result
 }
 
 fn register() -> Result<()> {
-    let sources = sources().ok_or("the text service is not installed with the app")?;
+    let bundled = bundled().ok_or("the text service was not built with the app")?;
     let place = place()?;
     // 読み込まれている DLL は書き換えられないので、内容ごとに別のディレクトリに置く。
     let mut hash = DefaultHasher::new();
-    for (name, _) in LIBRARIES {
-        fs::read(sources.join(name))?.hash(&mut hash);
-    }
-    let directory = directory(&place, hash.finish(), &sources)?;
+    bundled.hash(&mut hash);
+    let directory = directory(&place, hash.finish(), bundled)?;
+    let host = std::env::current_exe()?;
     // 登録し直す間は、登録していないとみなす（途中で失敗したときに、前の版の印で書き換えかけの登録を使わない）。版は最後に書く。
     let (key, version) = (HSTRING::from(class_key()), HSTRING::from(VERSION));
     let gone = unsafe { RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, &key, &version) };
@@ -186,6 +216,7 @@ fn register() -> Result<()> {
         write(&key, view, "", REG_SZ, &wide(name))?;
         write(&server, view, "", REG_SZ, &wide(&to))?;
         write(&server, view, "ThreadingModel", REG_SZ, &wide("Apartment"))?;
+        write(&key, view, HOST, REG_SZ, &wide(&host))?;
     }
     let description: Vec<u16> = name.encode_utf16().collect();
     let languages = installed();
@@ -229,10 +260,10 @@ fn register() -> Result<()> {
     Ok(())
 }
 
-/// DLL を写すディレクトリ（内容 `hash` ごと）を用意し、`sources` の DLL を写す。読み込まれていて書き換えられない DLL が同じ
-/// 内容なら、今の登録が指しているディレクトリに限ってそのまま使う。ほかに残っているディレクトリは使わない（登録を解いたときの
-/// DLL は、次に Windows を起動したときに消える予約をしてあるので（[`remove_libraries`]）、写し直しても消える）。
-fn directory(place: &Path, hash: u64, sources: &Path) -> Result<PathBuf> {
+/// DLL を写すディレクトリ（内容 `hash` ごと）を用意し、埋め込んだ DLL（`bundled`）を書く。読み込まれていて書き換えられない DLL が
+/// 同じ内容なら、今の登録が指しているディレクトリに限ってそのまま使う。ほかに残っているディレクトリは使わない（登録を解いたときの
+/// DLL は、次に Windows を起動したときに消える予約をしてあるので（[`remove_libraries`]）、書き直しても消える）。
+fn directory(place: &Path, hash: u64, bundled: [&[u8]; 2]) -> Result<PathBuf> {
     let current =
         library(RRF_SUBKEY_WOW6464KEY).and_then(|path| path.parent().map(Path::to_path_buf));
     let mut last = None;
@@ -245,21 +276,24 @@ fn directory(place: &Path, hash: u64, sources: &Path) -> Result<PathBuf> {
             continue;
         }
         fs::create_dir_all(&directory)?;
-        let copied = LIBRARIES.iter().try_for_each(|(library, _)| {
-            let to = directory.join(library);
-            match fs::copy(sources.join(library), &to) {
-                Ok(_) => Ok(()),
-                // 同じ内容のものを、今の登録で読み込んでいるプロセスがある。
-                Err(_)
-                    if current.as_deref() == Some(directory.as_path())
-                        && fs::read(&to).ok() == fs::read(sources.join(library)).ok() =>
-                {
-                    Ok(())
+        let written = LIBRARIES
+            .iter()
+            .zip(bundled)
+            .try_for_each(|((library, _), bytes)| {
+                let to = directory.join(library);
+                match fs::write(&to, bytes) {
+                    Ok(()) => Ok(()),
+                    // 同じ内容のものを、今の登録で読み込んでいるプロセスがある。
+                    Err(_)
+                        if current.as_deref() == Some(directory.as_path())
+                            && fs::read(&to).is_ok_and(|placed| placed == bytes) =>
+                    {
+                        Ok(())
+                    }
+                    Err(e) => Err(e),
                 }
-                Err(e) => Err(e),
-            }
-        });
-        match copied {
+            });
+        match written {
             Ok(()) => return Ok(directory),
             Err(e) => last = Some(e),
         }
@@ -271,6 +305,11 @@ fn unregister() -> Result<()> {
     // 解けなかったものがあっても残りを解き、最後に知らせる（アンインストーラーは終了コードを見る）。既に無いものは解けたとみなす。
     // 解けなかったものがあれば、CLSID の鍵（登録した入力言語を含む）と DLL は残す。次に解くとき（アンインストーラーは CLSID の
     // 鍵があるかで決める）に、解けなかった入力言語も解き直せる。
+    // 解き始めたら、解き終えるまで使わない（途中で失敗したら、残った登録で選び直さない）。解き直せるよう、登録しているとはみなす。
+    if version().is_some() {
+        let marker = UNREGISTERING.to_ne_bytes();
+        write(&class_key(), KEY_WOW64_64KEY, VERSION, REG_DWORD, &marker)?;
+    }
     let mut failed: Option<windows::core::Error> = None;
     let mut check = |result: windows::core::Result<()>| {
         if let Err(e) = result

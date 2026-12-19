@@ -4,6 +4,11 @@
 // 変換も候補の表示もせず、キーも受け取らない。入力欄のあるスレッドごとに読み込まれ、メッセージ専用のウィンドウを 1 つ作って、
 // アプリのウィンドウ（kServer）と WM_COPYDATA でやり取りする。権限の低いプロセスから高いプロセスへは、Windows が送らせない。
 //
+// WM_COPYDATA は送り手を確かめられないので、次のようにして、アプリのほかからの依頼を受けない。
+// - 入力欄を知らせるのは、登録したアプリの実行ファイル（kHost）のウィンドウだけにする（Trusted）。
+// - 知らせるときに、サービスごとに作った合言葉（token_）を渡す。アプリからの依頼は、合言葉と入力欄の番号が今のものと同じときだけ
+//   受け付ける。合言葉は、知らせた先のアプリにしか渡らない。
+//
 // ほかの人のプロセスの中で動くので、受け取ったものは長さを確かめてから使い、例外を外へ出さない。
 //
 // 番号とメッセージの形は ../src/desktop/windows.rs と揃え、変えたら両方の kProtocol を上げる（登録し直すまで使われない）。
@@ -14,6 +19,7 @@
 #define __WRL_CLASSIC_COM_STRICT__
 #include <windows.h>
 
+#include <bcrypt.h>
 #include <initguid.h>
 #include <inputscope.h>
 #include <msctf.h>
@@ -39,18 +45,24 @@ constexpr wchar_t kServer[] = L"PantherImeDesktop";
 constexpr wchar_t kClient[] = L"PantherImeField";
 constexpr wchar_t kSettings[] = L"Software\\Panther\\ImeDesktop";
 constexpr wchar_t kPrevious[] = L"Previous";
+// 登録したアプリの実行ファイル（管理者だけが書ける所に、登録するときに書く）。
+constexpr wchar_t kRegistration[] = L"Software\\Classes\\CLSID\\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}";
+constexpr wchar_t kHost[] = L"Host";
 
-// アプリへ送る WM_COPYDATA の種類。
-constexpr ULONG_PTR kField = 1;      // DWORD[3]: 入力欄があるか、伏せる欄か、番号
-constexpr ULONG_PTR kCancelled = 2;  // 変換中の文字列が、アプリによらず終わった
-// アプリから届く WM_COPYDATA の種類。
+// アプリへ送る WM_COPYDATA の種類。どれも合言葉（kTokenSize バイト）を含む。
+constexpr ULONG_PTR kField = 1;      // DWORD[3]: 入力欄があるか、伏せる欄か、番号、続けて合言葉
+constexpr ULONG_PTR kCancelled = 2;  // 合言葉: 変換中の文字列が、アプリによらず終わった
+constexpr ULONG_PTR kDone = 3;       // 合言葉、DWORD: 確定を書き終えたか、書けなかった（依頼の番号）
+// アプリから届く WM_COPYDATA の種類。kPreedit と kCommit は、初めに Header を持つ。
 constexpr ULONG_PTR kPreedit = 11;  // DWORD[2]: カーソル、区切りの数、DWORD[2] * 数: 長さ、選択中か、続けて文字列
 constexpr ULONG_PTR kCommit = 12;   // 文字列
 constexpr ULONG_PTR kAsk = 13;      // 入力欄を知らせ直す
 
 constexpr UINT kWork = WM_APP + 1;
 constexpr UINT kReport = WM_APP + 2;
+constexpr UINT kFinished = WM_APP + 3;  // WPARAM: 書き終えた確定の依頼の番号
 constexpr UINT kSendTimeout = 300;
+constexpr size_t kTokenSize = 16;
 
 HINSTANCE g_instance = nullptr;
 
@@ -59,19 +71,40 @@ struct Segment {
     DWORD focused;
 };
 
+// アプリからの依頼の初め。
+struct Header {
+    BYTE token[kTokenSize];
+    DWORD field;   // アプリが入れる先とした入力欄の番号（kField で知らせたもの）
+    DWORD serial;  // 依頼の番号（確定を書き終えたら kDone で返す）
+};
+
 struct Work {
-    // 受け取ったときの入力欄（Service::field_）。処理するまでに入力欄が変わっていたら、新しい欄には書かない。
+    // 入れる先の入力欄（アプリが知っている番号）。処理するまでに入力欄が変わっていたら、新しい欄には書かない。
     DWORD field = 0;
+    DWORD serial = 0;
     bool commit = false;
     std::wstring text;
     std::vector<Segment> segments;
     LONG cursor = 0;
 };
 
-bool Parse(const COPYDATASTRUCT& data, Work* work) {
+// 長さの同じ 2 つの合言葉が同じか。どこまで同じかで時間が変わらないように比べる。
+bool Same(const BYTE* a, const BYTE* b) {
+    BYTE differ = 0;
+    for (size_t i = 0; i < kTokenSize; ++i) differ |= a[i] ^ b[i];
+    return !differ;
+}
+
+bool Parse(const COPYDATASTRUCT& data, Header* header, Work* work) {
     const auto* bytes = static_cast<const BYTE*>(data.lpData);
     size_t left = data.cbData;
     if (left > 1 << 20 || (left && !bytes)) return false;
+    if (left < sizeof(Header)) return false;
+    memcpy(header, bytes, sizeof(Header));
+    bytes += sizeof(Header);
+    left -= sizeof(Header);
+    work->field = header->field;
+    work->serial = header->serial;
     if (data.dwData == kPreedit) {
         DWORD head[2];
         if (left < sizeof(head)) return false;
@@ -218,6 +251,24 @@ DWORD Integrity(HANDLE process, DWORD unknown) {
     return *GetSidSubAuthority(sid, *GetSidSubAuthorityCount(sid) - 1);
 }
 
+// `server` が、登録したアプリの実行ファイルのウィンドウか。同じ名前のウィンドウを作ったほかのプログラムに、入力欄と合言葉を渡さない。
+bool Trusted(HWND server) {
+    wchar_t expected[2048];
+    DWORD size = sizeof(expected);
+    if (RegGetValueW(HKEY_LOCAL_MACHINE, kRegistration, kHost, RRF_RT_REG_SZ, nullptr, expected, &size) != ERROR_SUCCESS) {
+        return false;
+    }
+    DWORD id = 0;
+    if (!GetWindowThreadProcessId(server, &id) || !id) return false;
+    const HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, id);
+    if (!process) return false;
+    wchar_t actual[2048];
+    DWORD length = ARRAYSIZE(actual);
+    const bool named = QueryFullProcessImageNameW(process, 0, actual, &length);
+    CloseHandle(process);
+    return named && CompareStringOrdinal(actual, -1, expected, -1, TRUE) == CSTR_EQUAL;
+}
+
 // このプロセスの権限が `server` のアプリより高いか。高ければアプリからの文字列が届かないので、入力欄を知らせない。
 bool Above(HWND server) {
     DWORD id = 0;
@@ -267,6 +318,8 @@ public:
     STDMETHODIMP ActivateEx(ITfThreadMgr* threads, TfClientId client, DWORD flags) override {
         // ログオンの画面など、保護されたデスクトップでは何もしない。
         if (!threads || (flags & TF_TMAE_SECUREMODE) || Isolated()) return S_OK;
+        // 合言葉を作れなければ、何もしない（キーのまま送らせる）。
+        if (!BCRYPT_SUCCESS(BCryptGenRandom(nullptr, token_, sizeof(token_), BCRYPT_USE_SYSTEM_PREFERRED_RNG))) return S_OK;
         threads_ = threads;
         client_ = client;
         ComPtr<ITfSource> source;
@@ -354,7 +407,7 @@ public:
     STDMETHODIMP OnCompositionTerminated(TfEditCookie, ITfComposition*) override {
         composition_.Reset();
         context_.Reset();
-        Send(kCancelled, nullptr, 0);
+        Send(kCancelled, token_, sizeof(token_));
         return S_OK;
     }
 
@@ -391,6 +444,9 @@ private:
                         self->waiting_ = false;
                         self->Report();
                         return 0;
+                    case kFinished:
+                        self->Done(static_cast<DWORD>(wparam));
+                        return 0;
                     case WM_TIMER:
                         self->Watch();
                         return 0;
@@ -411,11 +467,20 @@ private:
         if (data.dwData == kAsk) {
             told_ = false;
             Later();
-            return TRUE;
+            // 知らせ直す予定を立てられなかったら断り、アプリに頼み直させる。
+            return waiting_ ? TRUE : FALSE;
         }
+        Header header;
         Work work;
-        if ((data.dwData != kPreedit && data.dwData != kCommit) || !Parse(data, &work)) return FALSE;
-        work.field = field_;
+        if ((data.dwData != kPreedit && data.dwData != kCommit) || !Parse(data, &header, &work)) return FALSE;
+        if (!Same(header.token, token_)) {
+            // アプリが知っている合言葉が、ほかのものに置き換えられたかもしれない。知らせ直す。
+            told_ = false;
+            Later();
+            return FALSE;
+        }
+        // アプリが見ている入力欄と、今の入力欄が違う（知らせる前にフォーカスが移った）。
+        if (work.field != field_) return FALSE;
         work_.push_back(std::move(work));
         if (PostMessageW(window_, kWork, 0, 0)) return TRUE;
         // 断った依頼は、先に受けた依頼と一緒に処理しない。
@@ -427,10 +492,32 @@ private:
         while (!work_.empty()) {
             const Work work = std::move(work_.front());
             work_.pop_front();
-            if (work.field != field_) continue;
+            if (work.field != field_) {
+                Finished(work);
+                continue;
+            }
+            ComPtr<ITfContext> context = composition_ ? context_ : Focused();
+            // 知らせた後に伏せる欄になっていたら、変換中の文字列も確定した文字列も書かない。
+            if (Accepts(context.Get()) && Secret(context.Get())) {
+                Leave();
+                Finished(work);
+                told_ = false;
+                Later();
+                continue;
+            }
             // 入力欄に書けなかった確定は、キーで打つ。前面がこのスレッドのウィンドウでなければ、別のアプリに届くので打たない。
-            if (!Write(work) && work.commit && Foreground()) Type(work.text);
+            if (!Write(work, context)) {
+                if (work.commit && Foreground()) Type(work.text);
+                Finished(work);
+            }
         }
+    }
+
+    // 確定を書き終えたか、書けなかったか、書かないことにした。アプリは、それまで続けて打たれたキーを待たせている。編集の途中で
+    // アプリへ送らないよう、後で知らせる。
+    void Finished(const Work& work) {
+        if (!work.commit) return;
+        if (!window_ || !PostMessageW(window_, kFinished, work.serial, 0)) Done(work.serial);
     }
 
     bool Session(ITfContext* context, DWORD flags, ITfEditSession* edit) {
@@ -493,16 +580,24 @@ private:
         return secret;
     }
 
-    bool Write(const Work& work) {
-        ComPtr<ITfContext> context = composition_ ? context_ : Focused();
+    // 書くことを頼めたか。頼めたときは、書き終えたときに Finished を呼ぶ。
+    bool Write(const Work& work, const ComPtr<ITfContext>& context) {
         if (!Accepts(context.Get())) return false;
-        if (!composition_ && work.text.empty()) return true;
+        if (!composition_ && work.text.empty()) {
+            Finished(work);
+            return true;
+        }
         ComPtr<Service> self = this;
         // すぐに書けない入力欄では、書けるようになってから書かれる（非同期）。書けたかは書くときに分かるので、書けなかったときの
         // 後始末もそこで行う。ここで偽を返すのは、書くことを頼めなかったときだけにする。
         auto edit = [self, context, work](TfEditCookie cookie) {
-            const HRESULT result = self->Replace(cookie, context.Get(), work);
-            if (FAILED(result)) self->Failed(cookie, work);
+            HRESULT result = E_FAIL;
+            // 待つ間に入力欄が変わっていたら、新しい欄には書かない。
+            if (work.field == self->field_) {
+                result = self->Replace(cookie, context.Get(), work);
+                if (FAILED(result)) self->Failed(cookie, work);
+            }
+            self->Finished(work);
             return result;
         };
         auto session = Make<Edit<decltype(edit)>>(edit);
@@ -527,7 +622,7 @@ private:
             ComPtr<ITfRange> range;
             if (SUCCEEDED(done->GetRange(&range))) range->SetText(cookie, 0, L"", 0);
             done->EndComposition(cookie);
-            if (!work.commit) Send(kCancelled, nullptr, 0);
+            if (!work.commit) Send(kCancelled, token_, sizeof(token_));
         }
         if (work.commit && Foreground()) Type(work.text);
     }
@@ -645,7 +740,7 @@ private:
             return done->EndComposition(cookie);
         };
         Session(context.Get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, Make<Edit<decltype(edit)>>(edit).Get());
-        Send(kCancelled, nullptr, 0);
+        Send(kCancelled, token_, sizeof(token_));
     }
 
     void Later() {
@@ -681,10 +776,28 @@ private:
         // 一度も知らせていない欄を離れたことは、知らせない。
         const bool skip = !told_ && !present && !active_;
         memcpy(last_, field, sizeof(field));
-        told_ = skip || Send(kField, field, sizeof(field));
+        BYTE message[sizeof(field) + kTokenSize];
+        memcpy(message, field, sizeof(field));
+        memcpy(message + sizeof(field), token_, kTokenSize);
+        told_ = skip || Send(kField, message, sizeof(message));
     }
 
-    static HWND Server() { return FindWindowExW(HWND_MESSAGE, nullptr, kServer, nullptr); }
+    // 確定の依頼 `serial` を書き終えた（か書けなかった）と知らせる。
+    void Done(DWORD serial) {
+        BYTE message[kTokenSize + sizeof(DWORD)];
+        memcpy(message, token_, kTokenSize);
+        memcpy(message + kTokenSize, &serial, sizeof(serial));
+        Send(kDone, message, sizeof(message));
+    }
+
+    // 登録したアプリのウィンドウ。同じ名前のほかのウィンドウは使わない。
+    static HWND Server() {
+        HWND window = nullptr;
+        while ((window = FindWindowExW(HWND_MESSAGE, window, kServer, nullptr))) {
+            if (Trusted(window)) return window;
+        }
+        return nullptr;
+    }
 
     bool Send(ULONG_PTR kind, const void* bytes, DWORD size) {
         const HWND server = Server();
@@ -709,6 +822,7 @@ private:
     bool told_ = false;     // last_ をアプリに知らせた
     DWORD field_ = 0;
     DWORD last_[3] = {};
+    BYTE token_[kTokenSize] = {};  // 入力欄を知らせたアプリにだけ渡す合言葉
 };
 
 CoCreatableClass(Service);

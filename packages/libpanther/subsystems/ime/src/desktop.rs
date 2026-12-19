@@ -187,12 +187,18 @@ impl Desktop {
         if let Err(mpsc::SendError(command)) = self.commands.send(command) {
             self.left.store(0, Ordering::Release);
             let failed = match command {
-                Command::Check => Some(Event::Supported(false)),
-                Command::Connect => Some(Event::Connected(false)),
-                _ => None,
+                // 登録を変えられなかったときも、今の登録と、使えないことを返す（設定の表示を戻す）。
+                Command::Check | Command::Register(_) => vec![
+                    Event::Registered(registration::registered()),
+                    Event::Supported(false),
+                ],
+                Command::Connect => vec![Event::Connected(false)],
+                _ => Vec::new(),
             };
-            if let (Some(reply), Some(event)) = (&self.reply, failed) {
-                let _ = reply.send(event);
+            if let Some(reply) = &self.reply {
+                for event in failed {
+                    let _ = reply.send(event);
+                }
             }
         }
     }
@@ -208,9 +214,15 @@ impl Desktop {
     }
 }
 
+/// 今の登録と使えるかを知らせる。調べてから知らせるまでを一度に一つずつ行い（登録を変えたスレッドと、`Command::Check` が同時に
+/// 調べることがある）、後で調べた結果を先に調べた結果で上書きしない。
 fn check(events: &Sender<Event>, supported: impl Fn() -> bool) {
-    let _ = events.send(Event::Registered(registration::registered()));
-    let _ = events.send(Event::Supported(supported()));
+    static CHECKING: Mutex<()> = Mutex::new(());
+    let _checking = CHECKING.lock().unwrap_or_else(|e| e.into_inner());
+    let registered = registration::registered();
+    let supported = supported();
+    let _ = events.send(Event::Registered(registered));
+    let _ = events.send(Event::Supported(supported));
 }
 
 fn work(
@@ -355,11 +367,19 @@ mod tests {
             ..desktop
         };
         desktop.send(Command::Check);
+        desktop.send(Command::Register(true));
         desktop.send(Command::Connect);
         desktop.send(Command::Disconnect);
+        let registered = Event::Registered(registration::registered());
         assert_eq!(
             desktop.events.try_iter().collect::<Vec<_>>(),
-            [Event::Supported(false), Event::Connected(false)]
+            [
+                registered,
+                Event::Supported(false),
+                registered,
+                Event::Supported(false),
+                Event::Connected(false)
+            ]
         );
         assert!(!desktop.busy());
     }
