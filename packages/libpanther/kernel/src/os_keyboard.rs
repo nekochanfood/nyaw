@@ -124,6 +124,14 @@ impl<B: VrBackend> Kernel<B> {
                             logger::warn!("failed to send keys to the OS", error = e);
                         }
                     }
+                    // OS がキーの送信先を教えない（Wayland の portal でキーの送信を断られたなど）ときは、キーと同じく、変換した
+                    // 文字も出さない（OS の部品を通すと、キーの送信の許可によらず入力欄に入れられる）。出していた文字列は消せる。
+                    OsInput::Composed(command) if key.target == 0 && writes(&command) => {
+                        logger::warn!(
+                            "dropped composed text because the OS input target is unavailable",
+                            panel = key.panel
+                        );
+                    }
                     OsInput::Composed(command) => {
                         if let Some(desktop) = desktop {
                             desktop.send(command);
@@ -132,6 +140,15 @@ impl<B: VrBackend> Kernel<B> {
                 }
             }
         }
+    }
+}
+
+/// 入力欄に文字を出す依頼か（変換中の文字列を消すだけの依頼は含めない）。
+fn writes(command: &Command) -> bool {
+    match command {
+        Command::Preedit { segments, .. } => segments.iter().any(|s| !s.text.is_empty()),
+        Command::Commit { .. } => true,
+        _ => false,
     }
 }
 
@@ -377,6 +394,45 @@ mod tests {
         kernel.flush_desktop_ime();
         assert_eq!(*texts.lock().unwrap(), ["猫0", "犬2"]);
         assert!(kernel.pending_desktop_ime.is_empty());
+    }
+
+    /// OS がキーの送信先を教えないとき（キーの送信を断られたなど）は、変換した文字も入力欄に出さない。出していた文字列は消す。
+    #[test]
+    fn composed_text_is_not_written_without_an_os_input_target() {
+        use std::sync::{Arc, atomic::AtomicU64, atomic::AtomicUsize};
+        use subsystems::ime::{Segment, desktop::Desktop};
+        let mut kernel = Kernel::with_backend(vr::mock::MockBackend::default(), Default::default());
+        let panel = kernel
+            .add_panel("os", Pose::IDENTITY, Vec2::ONE, (4, 2))
+            .unwrap();
+        kernel.os_keyboard = Some(Watcher::with_host(FakeOs {
+            foreground: Arc::new(AtomicU64::new(0)),
+            sent: Arc::new(AtomicUsize::new(0)),
+        }));
+        let (desktop, commands, _) = Desktop::fixed();
+        kernel.set_desktop_ime(desktop);
+        let clear = Command::Preedit {
+            segments: Vec::new(),
+            cursor: None,
+        };
+        for command in [
+            Command::Preedit {
+                segments: vec![Segment {
+                    text: "ねこ".into(),
+                    focused: true,
+                }],
+                cursor: None,
+            },
+            Command::Commit {
+                text: "猫".into(),
+                field: 1,
+            },
+            clear.clone(),
+        ] {
+            kernel.apply(panel, PanelCommand::ComposeToOs(command));
+        }
+        assert!(kernel.pending_os_input.is_empty());
+        assert_eq!(commands.try_iter().collect::<Vec<_>>(), [clear]);
     }
 
     /// フォアグラウンドに昇格しないままミラーリング対象ウィンドウが変更された場合、待機中の入力は破棄する（別ウィンドウへの誤入力を防止）。
