@@ -60,7 +60,7 @@ Newly installed plugins remain disabled until enabled in Settings. Switching a p
 />
 
 <Details title="How approvals are stored and reset">
-  - Approvals are saved in nyaw's config directory (`plugins.toml`) keyed by plugin ID, with the folder path, a hash of the plugin's files, and the approved permission list.
+  - Approvals are saved in nyaw's config directory (`plugin-approvals.toml`) keyed by plugin ID, with the folder path, a hash of the plugin's files, and the approved permission list. Approvals from earlier versions (`plugins.toml`, without file hashes) are not carried over, and earlier versions do not use these approvals.
   - Moving a plugin to a different folder, or files that differ from the approved ones, reset it to disabled until approved again (restoring the approved files makes it run again without a new approval). Use `--plugins` while developing to avoid approving every edit.
   - Plugins loaded via `--plugins` during development and bundled plugins run without a confirmation dialog.
 </Details>

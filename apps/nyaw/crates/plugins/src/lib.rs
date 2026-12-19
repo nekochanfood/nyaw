@@ -68,9 +68,14 @@ pub fn installed_dir() -> Option<PathBuf> {
     Some(os::data_dir()?.join("plugins"))
 }
 
-/// どの許可で動かすかを書いたファイル（設定の保存先の `plugins.toml`）。
+/// どの許可で動かすかを書いたファイルの名前（設定の保存先に置く）。中身の指紋と結び付けた許可を、指紋を見ない
+/// 前の版の nyaw が読む `plugins.toml` とは別のファイルに書く。前の版に戻したり、前の版と同時に動かしたりしても、
+/// 前の版はこの許可を使えず（どのプラグインも動かさない）、前の版が書き直してもこの許可は消えない。
+pub const APPROVALS_FILE: &str = "plugin-approvals.toml";
+
+/// どの許可で動かすかを書いたファイル（[`APPROVALS_FILE`]）。
 fn approvals_path() -> Option<PathBuf> {
-    Some(os::config_dir()?.join("plugins.toml"))
+    Some(os::config_dir()?.join(APPROVALS_FILE))
 }
 
 /// 利用者が決めた ID の並び（[`ListKind`]）を保存する先。
@@ -298,7 +303,7 @@ fn reload_bundled(cx: &mut App) {
     }
 }
 
-/// 有効にしたプラグイン（ID → 許可）。`plugins.toml` の `[enabled]`。
+/// 有効にしたプラグイン（ID → 許可）。[`APPROVALS_FILE`] の `[enabled]`。
 type Approvals = BTreeMap<String, Grant>;
 
 /// 1 つのプラグインへの許可。許可したフォルダーにある、許可したときと同じ中身のプラグインだけを動かす。フォルダーを

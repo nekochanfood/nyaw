@@ -440,7 +440,11 @@ fn setup_plugins(script_dir: &Path, list: &[script::SamplePlugin]) {
             table.insert(id, toml::Value::Table(grant));
         }
         root.insert("enabled".into(), toml::Value::Table(table));
-        std::fs::write(config.join("plugins.toml"), toml::to_string(&root).unwrap()).unwrap();
+        std::fs::write(
+            config.join(plugins::APPROVALS_FILE),
+            toml::to_string(&root).unwrap(),
+        )
+        .unwrap();
     }
     if !pinned.is_empty() {
         let mut root = toml::Table::new();
