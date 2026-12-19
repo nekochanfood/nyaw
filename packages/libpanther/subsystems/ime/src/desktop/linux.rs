@@ -5,7 +5,11 @@
 
 use std::{
     path::PathBuf,
-    sync::{Arc, mpsc::Sender},
+    sync::{
+        Arc,
+        atomic::{AtomicU64, Ordering},
+        mpsc::Sender,
+    },
     thread::{self, JoinHandle},
     time::Duration,
 };
@@ -71,6 +75,9 @@ struct Link {
     bus: Connection,
     target: Arc<Target>,
     events: Sender<Event>,
+    /// fcitx5 が終わるたびに増やす。つながったと知らせるのは、尋ね始めたときから変わっていないときだけにする（尋ねている間に
+    /// 終わって、切れたと知らせた後に、つながったと知らせない）。
+    generation: Arc<AtomicU64>,
     watcher: Option<JoinHandle<()>>,
 }
 
@@ -95,19 +102,22 @@ impl Link {
                 .build(),
         )?;
         let target = Arc::new(target);
+        let generation = Arc::new(AtomicU64::new(0));
         let messages = MessageIterator::from(&bus);
         let (watched, at, sender) = (bus.clone(), target.clone(), events.clone());
+        let counted = generation.clone();
         let watcher = thread::Builder::new()
             .name("ime-desktop-signals".into())
             .spawn(move || {
                 for message in messages.map_while(|m| m.ok()) {
-                    receive(&watched, &at, &message, &sender);
+                    receive(&watched, &at, &message, &sender, &counted);
                 }
             })?;
         Ok(Self {
             bus,
             target,
             events,
+            generation,
             watcher: Some(watcher),
         })
     }
@@ -115,7 +125,7 @@ impl Link {
 
 impl Host for Link {
     fn announce(&self) {
-        announce(&self.bus, &self.target, &self.events);
+        announce(&self.bus, &self.target, &self.events, &self.generation);
     }
 
     fn preedit(&self, segments: &[Segment], cursor: Option<usize>) -> Result<()> {
@@ -144,8 +154,11 @@ impl Drop for Link {
     }
 }
 
-fn announce(bus: &Connection, target: &Target, events: &Sender<Event>) {
+fn announce(bus: &Connection, target: &Target, events: &Sender<Event>, generation: &AtomicU64) {
+    let asked = generation.load(Ordering::Acquire);
     match ensure(bus, target) {
+        // 尋ねている間に fcitx5 が終わっていれば、切れたことはもう知らせてある。
+        Ok(()) if generation.load(Ordering::Acquire) != asked => {}
         Ok(()) => {
             let _ = events.send(Event::Connected(true));
         }
@@ -187,7 +200,13 @@ fn field(message: &Message) -> Result<Option<Field>> {
     Ok(present.then_some(Field { id, secret }))
 }
 
-fn receive(bus: &Connection, target: &Arc<Target>, message: &Message, events: &Sender<Event>) {
+fn receive(
+    bus: &Connection,
+    target: &Arc<Target>,
+    message: &Message,
+    events: &Sender<Event>,
+    generation: &Arc<AtomicU64>,
+) {
     let header = message.header();
     if header.message_type() != Type::Signal {
         return;
@@ -206,13 +225,15 @@ fn receive(bus: &Connection, target: &Arc<Target>, message: &Message, events: &S
             let owner = message.body().deserialize::<(String, String, String)>();
             match owner {
                 Ok((_, _, now)) if now.is_empty() => {
+                    generation.fetch_add(1, Ordering::AcqRel);
                     let _ = events.send(Event::Field(None));
                     let _ = events.send(Event::Connected(false));
                 }
                 // fcitx5 が起動し直した。受信を止めないよう、別のスレッドで尋ねる。
                 Ok(_) => {
                     let (bus, target, events) = (bus.clone(), target.clone(), events.clone());
-                    thread::spawn(move || announce(&bus, &target, &events));
+                    let generation = generation.clone();
+                    thread::spawn(move || announce(&bus, &target, &events, &generation));
                 }
                 Err(_) => {}
             }

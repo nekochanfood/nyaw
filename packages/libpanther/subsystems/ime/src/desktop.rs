@@ -141,6 +141,8 @@ pub struct Desktop {
     /// 処理を終えていない依頼の数。
     left: Arc<AtomicUsize>,
     worker: bool,
+    /// ワーカーに渡せなかった依頼の結果を返す先（ワーカーを動かすときだけ）。
+    reply: Option<Sender<Event>>,
 }
 
 impl Desktop {
@@ -155,6 +157,7 @@ impl Desktop {
     ) -> Self {
         let (mut this, commands, events) = Self::fixed();
         let left = this.left.clone();
+        this.reply = Some(events.clone());
         this.worker = std::thread::Builder::new()
             .name("ime-desktop".into())
             .spawn(move || work(commands, &events, &left, supported, open))
@@ -171,17 +174,26 @@ impl Desktop {
             events,
             left: Arc::default(),
             worker: false,
+            reply: None,
         };
         (this, received, sender)
     }
 
-    /// 依頼を送る（待たない）。
+    /// 依頼を送る（待たない）。ワーカーが動いていなければ、結果を待つ依頼には、使えない・つながらないと返す。
     pub fn send(&self, command: Command) {
         if self.worker {
             self.left.fetch_add(1, Ordering::AcqRel);
         }
-        if self.commands.send(command).is_err() {
+        if let Err(mpsc::SendError(command)) = self.commands.send(command) {
             self.left.store(0, Ordering::Release);
+            let failed = match command {
+                Command::Check => Some(Event::Supported(false)),
+                Command::Connect => Some(Event::Connected(false)),
+                _ => None,
+            };
+            if let (Some(reply), Some(event)) = (&self.reply, failed) {
+                let _ = reply.send(event);
+            }
         }
     }
 
@@ -303,5 +315,25 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(*commits.lock().unwrap(), [("猫".to_string(), 7)]);
+    }
+
+    /// ワーカーが止まっていても、結果を待つ依頼には、使えない・つながらないと返す。
+    #[test]
+    fn requests_the_worker_cannot_take_are_answered() {
+        let desktop = Desktop::with_host(|| true, |_| Err("unavailable".into()));
+        // ワーカーは、依頼を受け取れなくなったら終わる。
+        let (stopped, _) = mpsc::channel();
+        let desktop = Desktop {
+            commands: stopped,
+            ..desktop
+        };
+        desktop.send(Command::Check);
+        desktop.send(Command::Connect);
+        desktop.send(Command::Disconnect);
+        assert_eq!(
+            desktop.events.try_iter().collect::<Vec<_>>(),
+            [Event::Supported(false), Event::Connected(false)]
+        );
+        assert!(!desktop.busy());
     }
 }
