@@ -941,6 +941,12 @@ fn fingerprint(files: &[(String, Vec<u8>)]) -> String {
         .collect()
 }
 
+/// プラグインのフォルダーかパッケージ `path` の、今の中身の指紋（許可に記録する値）。撮影用の見本など、許可の
+/// ファイルを外から書くときに使う。
+pub fn content_fingerprint(path: &Path) -> Result<String, String> {
+    read(path).map(|files| fingerprint(&files))
+}
+
 /// `path` のプラグインがパッケージか（拡張子がパッケージのものでも、フォルダーならフォルダーとして扱う）。
 fn packed(path: &Path) -> bool {
     package::is_package(path) && !os::is_dir(path)
@@ -1259,9 +1265,14 @@ pub fn enable(target: Target, permissions: &[String], fingerprint: &str, cx: &mu
         "plugins.enable_unsaved",
         cx,
         move |plugins, manifest| {
-            // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。
-            let same = (plugins.list.iter()).any(|p| p.dir == dir && p.fingerprint == fingerprint)
-                && manifest.permissions == permissions;
+            // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。見張りがまだ読み直して
+            // いなくても、見せた後に中身が替わっていたら（見張りと同じ印 [`stamp`] が違えば）許可しない。
+            // 読み直しを頼んだ後で印が無いときは、ここでは確かめない（読み込むときに指紋を照合して止める）。
+            let same = (plugins.list.iter()).any(|p| {
+                p.dir == dir
+                    && p.fingerprint == fingerprint
+                    && (p.stamp == RELOAD || stamp(&dir).is_ok_and(|now| now == p.stamp))
+            }) && manifest.permissions == permissions;
             if frozen() || !same || !exists(&dir) {
                 return Err(changed());
             }

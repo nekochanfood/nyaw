@@ -589,6 +589,27 @@ fn changed_contents_need_another_approval(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// 見張りが読み直す前に替わった中身も、確定のときに見つけて有効にしない（替わったことを知らせる）。
+#[gpui::test]
+fn contents_changed_before_the_next_scan_are_not_approved(cx: &mut TestAppContext) {
+    let key = "com.example.unscanned";
+    let dir = plugin_dir("unscanned", key, COUNTER);
+    let target = || Target { key, dir: &dir };
+    cx.update(|cx| {
+        load_now(&dir, Source::Installed, cx);
+        fs::write(dir.join("init.luau"), format!("{COUNTER}\n-- changed")).unwrap();
+        enable(target(), &[], cx);
+        assert_eq!(notices(cx)[0].key, "plugins.changed");
+        load_now(&dir, Source::Installed, cx);
+        assert!(list(cx)[0].disabled, "見せた後に替わった中身は有効にしない");
+        enable(target(), &[], cx);
+        assert!(notices(cx).is_empty());
+        load_now(&dir, Source::Installed, cx);
+        assert!(!list(cx)[0].disabled);
+    });
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// 指紋を記録しない版の nyaw が書いた許可では動かさない（何を許可したのか分からないため）。
 #[test]
 fn approvals_without_a_fingerprint_match_nothing() {

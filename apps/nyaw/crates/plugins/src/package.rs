@@ -52,6 +52,10 @@ pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
     if themes.is_empty() && fonts.is_empty() && !code {
         return Err("the package has no init.luau, themes or fonts".into());
     }
+    // 実行するときはソースだけを読み込むので、バイトコードの版で動いている版を置き換えない。
+    if (files.iter()).any(|(p, b)| p == "init.luau" && crate::vm::is_bytecode(b)) {
+        return Err("init.luau must be Luau source, not bytecode".into());
+    }
     let to = match installed(root, &manifest.id) {
         Some(dir) if os::is_dir(&dir) => {
             return Err(format!(

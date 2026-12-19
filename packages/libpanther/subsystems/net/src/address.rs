@@ -66,9 +66,10 @@ fn scope(ip: IpAddr) -> Scope {
 
 /// URL に書いたホスト `host` を解決した `ip` へ、つないでよいか。IP アドレスと `localhost` は、書いた人がその先を
 /// 選んでいるので、どこへでもつなぐ。LAN の中だけで使う名前は、この PC のほかへつなぐ。それ以外の名前は、
-/// インターネットのアドレスにだけつなぐ。
+/// インターネットのアドレスにだけつなぐ。末尾にルートの `.` を付けた名前（`localhost.`）は、付けない名前と同じに扱う。
 pub(crate) fn allowed(host: &str, ip: IpAddr) -> bool {
     let host = host.to_ascii_lowercase();
+    let host = host.strip_suffix('.').unwrap_or(&host);
     let literal = host.trim_start_matches('[').trim_end_matches(']');
     if host == "localhost" || literal.parse::<IpAddr>().is_ok() {
         return true;
@@ -168,6 +169,10 @@ mod tests {
             assert!(check(host, "192.168.1.5"), "{host}");
             assert!(!check(host, "127.0.0.1"), "{host}");
         }
+        // 末尾にルートの `.` を付けた名前も、付けない名前と同じに扱う。
+        assert!(check("localhost.", "127.0.0.1"));
+        assert!(check("obs-pc.local.", "192.168.1.5") && !check("obs-pc.local.", "127.0.0.1"));
+        assert!(!check("example.com.", "127.0.0.1") && check("example.com.", "93.184.215.14"));
         // 末尾が似ているだけの名前と、数字だけの名前。
         assert!(!check("notlocal.example", "192.168.1.5"));
         assert!(!check("2130706433", "127.0.0.1"));

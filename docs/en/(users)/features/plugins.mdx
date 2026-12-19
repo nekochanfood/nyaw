@@ -50,7 +50,7 @@ Each plugin runs in a sandboxed environment without file or process access, and 
 
     <Details title="How opening a package works and update security">
       - nyaw checks the archive structure (`plugin.toml` and `init.luau`) before copying it to the install folder. This check does not verify the publisher or signature, so only open packages from sources you trust.
-      - On first install, and after every update, the plugin stays disabled until you approve it in Settings.
+      - On first install, and whenever an update changes its files from the ones you approved, the plugin stays disabled until you approve it in Settings (the same files as before need no new approval).
       - An existing package with the same ID is replaced even if the filename differs. If a folder shares the same ID, or if `<id>.nyawplugin` is already used by a different plugin, nyaw refuses to overwrite it and shows an error dialog explaining why.
       - If nyaw is already running, the new process copies the package and exits while the running instance picks it up automatically.
     </Details>

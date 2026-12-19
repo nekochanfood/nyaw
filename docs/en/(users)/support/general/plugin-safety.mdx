@@ -28,7 +28,9 @@ Review the permissions the plugin requests and approve them to let it run.
 
 ### When a plugin is updated
 
-When a plugin's files change, for example after an update, it stays disabled until you approve it again.
+An installed plugin stays disabled while its files differ from the ones you approved, until you approve it again. If you restore the approved files or reinstall the same files, no new approval is needed. Plugins loaded with `--plugins` for development are not affected and reload on every edit without asking.
+
+If only a file's contents change while its size and modification time stay the same, the running nyaw may not notice and keeps running the previously approved code. The new contents ask for approval the next time they are loaded.
 
 ### When nyaw runs as administrator
 

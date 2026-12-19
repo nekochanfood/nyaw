@@ -118,6 +118,9 @@ fn bytecode_is_refused() {
         .err()
         .expect("bytecode must not run");
     assert!(err.contains("binary chunk"), "{err}");
+    // インストールの前の検査も、同じものをバイトコードとみなす（ソースは、タブで始まっていてもソース）。
+    assert!(super::is_bytecode(&files[0].1));
+    assert!(!super::is_bytecode(b"\tnyaw.page {}") && !super::is_bytecode(b""));
 }
 
 #[test]
