@@ -73,8 +73,11 @@ pub(super) fn key_legend(
             Mark::Dot { lit } => {
                 // 消灯中の点は、ふだんはキーボードの地の色、反転したキーでは薄い刻印の色。
                 let (background, off) = if toggled {
-                    let off = theme.neutral_text & 0xffff_ff00 | 0x40;
-                    (toggled_color(&original), off)
+                    let background = toggled_color(&original);
+                    (
+                        background,
+                        over(theme.neutral_text & 0xffff_ff00 | 0x40, background),
+                    )
                 } else {
                     (toggled_color(theme), theme.key_deck)
                 };
@@ -165,7 +168,10 @@ fn dot_mark(
     theme: &Theme,
 ) -> gpui::Div {
     let (selector, color) = if lit {
-        (format!("latch-{name}"), latch_dot_color(theme, background))
+        (
+            format!("latch-{name}"),
+            latch_dot_color(theme, background, off),
+        )
     } else {
         (format!("latch-off-{name}"), off)
     };
@@ -213,19 +219,29 @@ fn ink_mark(ink: swap::Ink, color: u32, name: &str) -> gpui::AnyElement {
         .into_any_element()
 }
 
-/// 消灯中の点（キーボードの地の色）と見分けられる、点灯中の点の色とのコントラストの下限。
+/// 不透明な `background` の上に `color`（アルファ付き）を重ねた色。
+fn over(color: u32, background: u32) -> u32 {
+    let alpha = (color & 0xff) as f32 / 255.0;
+    let channel = |shift: u32| {
+        let (c, b) = ((color >> shift) & 0xff, (background >> shift) & 0xff);
+        (c as f32 * alpha + b as f32 * (1.0 - alpha)).round() as u32
+    };
+    channel(24) << 24 | channel(16) << 16 | channel(8) << 8 | 0xff
+}
+
+/// 消灯中の点と見分けられる、点灯中の点の色とのコントラストの下限。
 const DOT_LIT_VS_OFF: f32 = 1.5;
 
 /// 固定の点の色。点は押下中の色のキーに載るため、その色と 3:1（WCAG の図形のコントラスト）以上の差がある色を選ぶ。
-/// 単押し（押下中の色で点は消灯）と見分けられるよう、消灯中の点の色（キーボードの地の色）とも差のある色にする。
+/// 単押し（押下中の色で点は消灯）と見分けられるよう、実際に描く消灯中の点の色（`off`。ふだんはキーボードの地の色、
+/// 反転したキーでは薄い刻印の色を塗りに重ねた色）とも差のある色にする。
 /// アクセントの塗りの色、アクセントの字の色、キーの字の色の順に試す（パーソナルカラーを無彩色にした場合などは、
 /// キーの字の色になる）。どれも見分けにくいとき（テーマを切り替えている途中など）は、押下中の色との差が大きいほうの
 /// 白か黒から灰色を順に試し（17 刻みで試してから、間の灰色も 1 刻みで試す）、両方の差がある色にする。
 /// それも無ければ、その白か黒にする。
-fn latch_dot_color(theme: &Theme, background: u32) -> u32 {
+fn latch_dot_color(theme: &Theme, background: u32, off: u32) -> u32 {
     let visible = |color: u32| {
-        design::contrast(color, background) >= 3.0
-            && design::contrast(color, theme.key_deck) >= DOT_LIT_VS_OFF
+        design::contrast(color, background) >= 3.0 && design::contrast(color, off) >= DOT_LIT_VS_OFF
     };
     [theme.accent_solid, theme.accent_text, theme.neutral_text]
         .into_iter()
@@ -264,7 +280,7 @@ mod tests {
         for mode in [design::Mode::Light, design::Mode::Dark] {
             // 既定のアクセントでは、点はアクセントの色のまま、押下中のキーと見分けられる。
             let theme = Theme::of(mode);
-            let dot = latch_dot_color(&theme, theme.key_active);
+            let dot = latch_dot_color(&theme, theme.key_active, theme.key_deck);
             // 既定のテーマでは、消灯中の点との差を見なくても同じ色になる（既定の見た目は変わらない）。
             let pressed_only = [theme.accent_solid, theme.accent_text, theme.neutral_text]
                 .into_iter()
@@ -282,7 +298,7 @@ mod tests {
                 ..theme
             };
             assert_eq!(
-                latch_dot_color(&grey, grey.key_active),
+                latch_dot_color(&grey, grey.key_active, grey.key_deck),
                 grey.neutral_text,
                 "{mode:?}"
             );
@@ -295,7 +311,7 @@ mod tests {
                 neutral_text: theme.key_active,
                 ..grey
             };
-            let dot = latch_dot_color(&fading, fading.key_active);
+            let dot = latch_dot_color(&fading, fading.key_active, fading.key_deck);
             assert!(dot == 0xffff_ffff || dot == 0x0000_00ff, "{mode:?}");
             assert!(design::contrast(dot, fading.key_active) >= 3.0, "{mode:?}");
             // 消灯中の点と同じ色のアクセント（プラグインのテーマ）では、点灯中の点を次の候補の色にする。
@@ -303,7 +319,7 @@ mod tests {
                 accent_solid: theme.key_deck,
                 ..theme
             };
-            let dot = latch_dot_color(&deck, deck.key_active);
+            let dot = latch_dot_color(&deck, deck.key_active, deck.key_deck);
             assert_ne!(dot, deck.key_deck, "{mode:?}");
             assert!(
                 design::contrast(dot, deck.key_deck) >= DOT_LIT_VS_OFF,
@@ -321,7 +337,7 @@ mod tests {
             neutral_text: 0xeeee_eeff,
             ..theme
         };
-        let dot = latch_dot_color(&pale, pale.key_active);
+        let dot = latch_dot_color(&pale, pale.key_active, pale.key_deck);
         assert!(design::contrast(dot, pale.key_active) >= 3.0, "{dot:08x}");
         assert!(
             design::contrast(dot, pale.key_deck) >= DOT_LIT_VS_OFF,
@@ -337,7 +353,7 @@ mod tests {
             neutral_text: 0x2929_29ff,
             ..theme
         };
-        let dot = latch_dot_color(&narrow, narrow.key_active);
+        let dot = latch_dot_color(&narrow, narrow.key_active, narrow.key_deck);
         assert!(design::contrast(dot, narrow.key_active) >= 3.0, "{dot:08x}");
         assert!(
             design::contrast(dot, narrow.key_deck) >= DOT_LIT_VS_OFF,
@@ -347,14 +363,31 @@ mod tests {
 
     #[test]
     fn the_latch_dot_stays_visible_on_every_toggled_key() {
+        // 無彩色の暗いアクセント（ライトテーマで点灯色が消灯中の点に近くなる）も含めて、反転したキーの点を確かめる。
+        let accents = [
+            design::Accent::DEFAULT,
+            design::Accent::new(0.542, 0.0, 0.0),
+        ];
         for mode in [design::Mode::Light, design::Mode::Dark] {
-            let theme = Theme::of(mode);
-            let background = toggled_color(&theme);
-            let dot = latch_dot_color(&theme, background);
-            assert!(
-                design::contrast(dot, background) >= 3.0,
-                "{mode:?}: {dot:08x}"
-            );
+            for accent in accents {
+                let theme = Theme::with(mode, accent);
+                let background = toggled_color(&theme);
+                let inverted = Theme {
+                    neutral_text: theme.key,
+                    neutral_text_low: theme.key,
+                    ..theme
+                };
+                let off = over(inverted.neutral_text & 0xffff_ff00 | 0x40, background);
+                let dot = latch_dot_color(&inverted, background, off);
+                assert!(
+                    design::contrast(dot, background) >= 3.0,
+                    "{mode:?} {accent:?}: {dot:08x}"
+                );
+                assert!(
+                    design::contrast(dot, off) >= DOT_LIT_VS_OFF,
+                    "{mode:?} {accent:?}: {dot:08x} vs {off:08x}"
+                );
+            }
         }
     }
 }

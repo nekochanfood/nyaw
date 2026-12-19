@@ -5,7 +5,7 @@ pub use gesture::{StreamGesture, StreamGestures, StreamInput, Streams, touch};
 use super::*;
 use desktop::{Button, Pixels, Status, Stream, Touch, TouchPhase};
 use std::{
-    sync::Arc,
+    sync::{Arc, atomic::Ordering},
     time::{Duration, Instant},
 };
 use subsystems::{input::ClickButton, os::keyboard::Held};
@@ -735,6 +735,7 @@ impl<B: VrBackend> Kernel<B> {
                     {
                         logger::warn!("desktop input failed", panel = event.panel, error = error);
                     }
+                    release_held(&mut panel.held[old], stream);
                 }
                 return false;
             }
@@ -762,13 +763,20 @@ impl<B: VrBackend> Kernel<B> {
                     *contact = Some(pos);
                     *hovered = Some(pos);
                     // キーボードで押している修飾キーを、この押下から離すまで OS でも押す（Ctrl+クリックなど）。
+                    // 押せなかったら、この接点の押下から離すまでを送らない（修飾の無いクリックにしない）。
                     if !self.click_modifiers.is_empty() {
                         let watcher = self.os_keyboard.get_or_insert_with(desktop::os_keyboard);
                         let held = Arc::new(watcher.hold(&self.click_modifiers));
                         panel.held[id] = Some(held.clone());
-                        // 失敗した場合は、続く押下も失敗して下で扱う。
-                        let _ = stream.run_in_order(move || held.press());
-                        self.modified_clicks += 1;
+                        let clicks = self.modified_clicks.clone();
+                        // 送れなかった場合は、続く押下も送れずに下で扱う。
+                        let _ = stream.gate(id as u32, move || {
+                            let pressed = held.press();
+                            if pressed {
+                                clicks.fetch_add(1, Ordering::Relaxed);
+                            }
+                            pressed
+                        });
                     }
                     Some((TouchPhase::Down, pos))
                 }
@@ -821,27 +829,40 @@ impl<B: VrBackend> Kernel<B> {
             } else {
                 return false;
             };
-            if let Err(error) = result {
-                logger::warn!("desktop input failed", panel = event.panel, error = error);
-                panel.status = Status::Failed(error);
-                panel.stream = None;
-                panel.contacts = [None; 2];
-                panel.hovered = [None; 2];
-                self.overlay.set_panel_capture(event.panel, false);
+            match result {
+                // 接点が終われば、離す入力のすぐ後で修飾キーを離す（同じ tick の後のスクロールなどに付けない）。
+                Ok(()) if panel.contacts[id].is_none() => release_held(&mut panel.held[id], stream),
+                Ok(()) => {}
+                Err(error) => {
+                    logger::warn!("desktop input failed", panel = event.panel, error = error);
+                    panel.status = Status::Failed(error);
+                    panel.stream = None;
+                    panel.contacts = [None; 2];
+                    panel.hovered = [None; 2];
+                    // 配信のワーカーを通さずに離す（破棄で離す）。
+                    panel.held = [None, None];
+                    self.overlay.set_panel_capture(event.panel, false);
+                }
             }
             false
         });
-        // 接点がなくなれば（離す・取り消し・手の交代）、離す入力の後で修飾キーを離す。
+        // ほかの経路で接点がなくなっていれば（念のため）、修飾キーを離す。
         for panel in self.desktop_panels.values_mut() {
-            for (contact, held) in panel.contacts.iter().zip(&mut panel.held) {
-                if contact.is_none()
-                    && let Some(held) = held.take()
-                    && let Some(stream) = &panel.stream
-                {
-                    let _ = stream.run_in_order(move || drop(held));
+            if let Some(stream) = &panel.stream {
+                for (contact, held) in panel.contacts.iter().zip(&mut panel.held) {
+                    if contact.is_none() {
+                        release_held(held, stream);
+                    }
                 }
             }
         }
+    }
+}
+
+/// 接点の修飾キー `held` を、配信の入力の順序を保って離す（[`Held::release`] で OS へ送り終えるまで次の入力を待たせる）。
+fn release_held(held: &mut Option<Arc<Held>>, stream: &Stream) {
+    if let Some(held) = held.take() {
+        let _ = stream.run_in_order(move || held.release());
     }
 }
 
@@ -1483,6 +1504,58 @@ mod tests {
         kernel.tick();
         assert_eq!(control.run_queued(), 1);
         assert_eq!(next(), [(42, false), (29, false)]);
+    }
+
+    #[test]
+    fn held_modifiers_are_released_right_after_the_contact_ends() {
+        use mock::Queued;
+        use subsystems::os::keyboard::{Host, Output, Settings, Watcher};
+        struct Keys;
+        impl Host for Keys {
+            fn settings(&mut self) -> Settings {
+                Settings::default()
+            }
+            fn send(&mut self, _: Output) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (mut kernel, _, control) = setup();
+        kernel.os_keyboard = Some(Watcher::with_host(Keys));
+        kernel.set_click_modifiers(&[29]);
+        let trigger = |kernel: &mut Kernel<MockBackend>, on: bool, stick: f32| {
+            hand(kernel, 0.0, false);
+            let c = &mut kernel.subsystems.backend.frame.controllers[0];
+            c.profile = "oculus/touch_controller".into();
+            c.inputs = vec![
+                ("trigger/value".into(), if on { 1.0 } else { 0.0 }),
+                ("thumbstick/y".into(), stick),
+            ];
+        };
+        trigger(&mut kernel, false, 0.0);
+        kernel.tick();
+        control.queued();
+        trigger(&mut kernel, true, 0.0);
+        kernel.tick();
+        let pressed = control.queued();
+        assert!(pressed.contains(&Queued::Gate(true)), "{pressed:?}");
+        // 離した tick にスクロールも届いても、修飾キーは離す入力のすぐ後で離す（スクロールに付けない）。
+        trigger(&mut kernel, false, 1.0);
+        kernel.tick();
+        let released = control.queued();
+        let run = released.iter().position(|q| *q == Queued::Run);
+        let up = released.iter().position(|q| {
+            matches!(
+                q,
+                Queued::Touch(TouchPhase::Up) | Queued::Button(TouchPhase::Up)
+            )
+        });
+        assert!(
+            matches!((up, run), (Some(up), Some(run)) if run == up + 1),
+            "{released:?}"
+        );
+        if let Some(scroll) = released.iter().position(|q| *q == Queued::Scroll) {
+            assert!(scroll > run.unwrap(), "{released:?}");
+        }
     }
 
     #[test]

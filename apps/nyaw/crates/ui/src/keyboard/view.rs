@@ -1182,6 +1182,8 @@ struct KeyFill {
     spec: FillSpec,
     /// 前に描いたときの、指している・押しているか。
     drawn: (bool, bool),
+    /// 前に描いたときに、点けていた（反転していた）か。
+    toggled: bool,
 }
 
 impl KeyFill {
@@ -1191,6 +1193,7 @@ impl KeyFill {
             view: view.downgrade(),
             spec,
             drawn: (false, false),
+            toggled: false,
         }
     }
 }
@@ -1208,6 +1211,8 @@ impl Render for KeyFill {
         let toggled = view.keyboard.as_ref().is_some_and(|k| is_toggled(k, code));
         let selected = toggled || (view.list_open && view.is_globe(code));
         self.drawn = (hovered, pressed);
+        // 反転を切り替えるときは、刻印の色と同時に塗りも即座に替える（遷移の途中で塗りと刻印が同じ色にならない）。
+        let switched = std::mem::replace(&mut self.toggled, toggled) != toggled;
         let theme = self.spec.theme;
         components::shaped_button(
             &theme,
@@ -1222,6 +1227,7 @@ impl Render for KeyFill {
         })
         .pointer(hovered, pressed)
         .selected(selected)
+        .instant(switched)
         .size_full()
         .into_any_element()
     }

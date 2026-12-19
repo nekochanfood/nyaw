@@ -392,6 +392,13 @@ impl Stroke {
 }
 
 /// Caps Lock と Num Lock のキーの evdev のキーコード。
+/// 押すたびに状態を切り替えるロックキーの記号（`Caps_Lock`・`Num_Lock`・`ISO_Level3_Lock` など）。押している間だけ効く
+/// 修飾キーとは扱いを分ける。
+fn is_lock(sym: Keysym) -> bool {
+    sym.name()
+        .is_some_and(|name| name.ends_with("_Lock") || name == "Eisu_toggle")
+}
+
 const CAPS_LOCK: u16 = 58;
 const NUM_LOCK: u16 = 69;
 
@@ -531,22 +538,28 @@ impl Keyboard {
     }
 
     /// 押している修飾キー（Caps Lock などのロックキーは除く）。マウスの操作に修飾を付けるときに OS で押す。
+    /// ロックキーかは、キーの位置ではなく今の役割（記号）で見分ける（de(neo) の Caps Lock の位置は AltGr）。
     pub fn held_modifiers(&self) -> Vec<u16> {
         self.held
             .iter()
             .filter(|(key, _)| !self.held_as_caps.contains(key))
             .map(|(key, _)| key.to_evdev() as u16)
             .filter(|&code| {
-                !matches!(code, CAPS_LOCK | NUM_LOCK)
-                    && self.symbols(code).iter().any(|s| s.is_modifier())
+                self.symbols(code)
+                    .iter()
+                    .any(|s| s.is_modifier() && !is_lock(*s))
             })
             .collect()
     }
 
-    /// 押している修飾キーを、キー以外の操作（クリックなど）と組み合わせた。離すときにキー単独のストロークを送らない。
+    /// 押している修飾キー（[`Self::held_modifiers`]）を、キー以外の操作（クリックなど）と組み合わせた。離すときに
+    /// キー単独のストロークを送らない。操作に付けないロックキーは、ふだんどおり離すときに送る。
     pub fn use_held(&mut self) {
-        for (_, used) in &mut self.held {
-            *used = true;
+        let used = self.held_modifiers();
+        for (key, done) in &mut self.held {
+            if used.contains(&(key.to_evdev() as u16)) {
+                *done = true;
+            }
         }
     }
 
@@ -1159,6 +1172,22 @@ mod tests {
         neo.click(right);
         assert!(!neo.is_on(right));
         assert_ne!(neo.components.mods.0 & ModifierMask::LOCK.0, 0);
+    }
+
+    #[test]
+    fn a_modifier_on_the_caps_lock_position_still_modifies_a_click() {
+        // de(neo) の Caps Lock の位置は AltGr（`ISO_Level3_Shift`）。押していればクリックに付ける。
+        let database = Database::bundled().unwrap();
+        let mut neo = database.keyboard(&Layout::new("de", "neo")).unwrap();
+        let caps = neo.code("CAPS").unwrap();
+        neo.click(caps);
+        assert!(neo.is_on(caps));
+        assert_eq!(neo.held_modifiers(), [caps]);
+        // US 配列の Caps Lock はロックキーなので付けない。
+        let mut us = database.keyboard(&Layout::new("us", "")).unwrap();
+        us.click(caps);
+        assert!(us.is_on(caps));
+        assert!(us.held_modifiers().is_empty());
     }
 
     #[test]

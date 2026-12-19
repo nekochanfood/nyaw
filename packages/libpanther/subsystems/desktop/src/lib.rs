@@ -943,7 +943,23 @@ enum Input {
     Resize(u32, u32),
     /// 前後の入力と順序を保って、ワーカーで実行する（[`Stream::run_in_order`]）。
     Run(Box<dyn FnOnce() + Send>),
+    /// 前後の入力と順序を保って確かめ、`false` なら接点 `id` の入力を、その接点が終わるまで捨てる（[`Stream::gate`]）。
+    Gate(u32, Box<dyn FnOnce() -> bool + Send>),
     Frame,
+}
+
+impl Input {
+    /// 接点の入力なら、その接点。運んで離す入力（[`Input::DropInto`]）は、接点を終える入力として返す。
+    fn touch(&self) -> Option<Touch> {
+        match self {
+            Input::Touch(touch) | Input::Button(touch, _) | Input::Over(touch, _) => Some(*touch),
+            Input::DropInto(touch, _) => Some(Touch {
+                phase: TouchPhase::Up,
+                ..*touch
+            }),
+            _ => None,
+        }
+    }
 }
 
 /// OS からのフレーム到着でワーカーを起こす。通知は一つだけ溜め、タッチの入る余地を潰さない。
@@ -1299,6 +1315,8 @@ impl Stream {
                     }
                     let mut next_frame = Instant::now();
                     let mut inputs: Vec<Input> = Vec::new();
+                    // 確かめられなかった接点（[`Input::Gate`]）。終わるまで、その接点の入力を捨てる。
+                    let mut gated: Vec<u32> = Vec::new();
                     let mut minimized = false;
                     let mut shown = None;
                     let mut shown_popups: Arc<[Popup]> = Arc::from([]);
@@ -1353,6 +1371,18 @@ impl Stream {
                             }
                         }
                         for input in inputs.drain(..) {
+                            // 止めた後は、溜まっていた入力も（[`Stream::run_in_order`] の処理も）実行しない。
+                            if stopping.load(Ordering::Acquire) {
+                                break;
+                            }
+                            if let Some(touch) = input.touch()
+                                && gated.contains(&touch.id)
+                            {
+                                if matches!(touch.phase, TouchPhase::Up | TouchPhase::Cancel) {
+                                    gated.retain(|&id| id != touch.id);
+                                }
+                                continue;
+                            }
                             match input {
                                 Input::Touch(touch) => session.touch(touch)?,
                                 Input::Button(touch, button) => session.button(touch, button)?,
@@ -1367,6 +1397,11 @@ impl Stream {
                                 Input::Close => session.close()?,
                                 Input::Resize(width, height) => session.resize(width, height)?,
                                 Input::Run(run) => run(),
+                                Input::Gate(id, check) => {
+                                    if !check() && !gated.contains(&id) {
+                                        gated.push(id);
+                                    }
+                                }
                                 Input::Frame => {}
                             }
                         }
@@ -1503,6 +1538,16 @@ impl Stream {
     /// `run` を、先に送った入力の後、後に送る入力の前にワーカーで実行する。配信が終わっていれば実行せずに破棄する。
     pub fn run_in_order(&self, run: impl FnOnce() + Send + 'static) -> Result<(), Error> {
         self.send(Input::Run(Box::new(run)))
+    }
+
+    /// [`Self::run_in_order`] と同じ順序で `check` を実行し、`false` なら接点 `id` のその後の入力（押下・移動・離す）を、
+    /// その接点が離れるか取り消されるまで送らない（修飾キーを押せなかったクリックを、修飾なしで送らないように）。
+    pub fn gate(
+        &self,
+        id: u32,
+        check: impl FnOnce() -> bool + Send + 'static,
+    ) -> Result<(), Error> {
+        self.send(Input::Gate(id, Box::new(check)))
     }
 
     pub fn scroll(&self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {

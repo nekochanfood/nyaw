@@ -20,9 +20,10 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// 修飾キーを付けて配信を押した回数。
+    /// 修飾キーを付けて配信を押した回数（修飾キーを OS で押せたものだけ）。
     pub fn modified_clicks(&self) -> u64 {
         self.modified_clicks
+            .load(std::sync::atomic::Ordering::Relaxed)
     }
 
     /// ミラーリング中のパネルからの入力は、対象ウィンドウがフォアグラウンドになってから送信する（別アプリへの誤入力を防止）。
