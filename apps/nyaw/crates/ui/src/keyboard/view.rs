@@ -1670,7 +1670,7 @@ mod tests {
         let caps = |cx: &mut gpui::VisualTestContext| {
             view.read_with(cx, |view, _| {
                 let keyboard = view.keyboard.as_ref().unwrap();
-                keyboard.is_on(keyboard.code("CAPS").unwrap())
+                keyboard.latch(keyboard.code("CAPS").unwrap()) == Latch::Locked
             })
         };
         assert!(!caps(cx));
