@@ -109,3 +109,24 @@ test("説明を続けて入れ替えても、まだ見えていない説明は�
   );
   expect(max).toBeLessThan(0.5);
 });
+
+test("移動中に通り過ぎた動画は再生せず、止まったスライドの動画だけを再生する", async ({ page }) => {
+  await openCarousel(page);
+  const desktop = section(page).locator('video[src*="desktop-light"]');
+  await desktop.evaluate((video: HTMLVideoElement) => {
+    video.play = async () => {
+      video.dataset.played = "true";
+    };
+  });
+  await caret(page, "次の特徴").evaluate((button: HTMLButtonElement) => {
+    button.click();
+    setTimeout(() => button.click(), 30);
+  });
+  await expect(section(page).locator("[aria-live] > div:not([aria-hidden]) h3")).toHaveText(
+    "time on your wrist",
+  );
+  await settled(page);
+  await expect(desktop).not.toHaveAttribute("data-played", "true");
+  await caret(page, "前の特徴").click();
+  await expect(desktop).toHaveAttribute("data-played", "true");
+});
