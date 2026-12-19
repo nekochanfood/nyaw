@@ -194,7 +194,7 @@ fn silhouette(key: Key) -> Option<lottie::Pixmap> {
         .as_ref()?;
     let mut mono = anim.render(key.frame as f64, key.width, key.height)?;
     if key.mode == Mode::Light {
-        for pixel in mono.data_mut().chunks_exact_mut(4) {
+        for pixel in mono.data_mut().as_chunks_mut::<4>().0 {
             pixel[..3].fill(0);
         }
     }
