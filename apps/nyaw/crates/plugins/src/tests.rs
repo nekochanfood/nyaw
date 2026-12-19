@@ -74,6 +74,7 @@ fn enable_shown(target: Target, permissions: &[String], shown: &str, cx: &mut Ap
     let current = read(target.dir).ok().map(|files| fingerprint(&files));
     let started = Started {
         revoked: revoked_count(target.dir, cx),
+        before: None,
         on_file: OnFile::Unchecked,
     };
     enable_read(target, permissions, shown, current.as_deref(), started, cx);
@@ -611,6 +612,7 @@ fn an_unreadable_approval_file_does_not_approve(cx: &mut TestAppContext) {
         let current = read(&dir).ok().map(|files| fingerprint(&files));
         let started = Started {
             revoked: revoked_count(&dir, cx),
+            before: None,
             on_file: OnFile::Unreadable("broken".into()),
         };
         enable_read(target(), &[], &shown, current.as_deref(), started, cx);
@@ -942,7 +944,7 @@ fn edits_touch_only_the_folders_they_name() {
     let (_, dropped) = checked.write_to(&mut file);
     assert_eq!(
         dropped,
-        [(1, "com.example.c".to_string())],
+        [(1, "com.example.c".to_string(), newer.clone())],
         "書かなかった有効を知らせる"
     );
     assert_eq!(file.get("com.example.c"), enabled.get("com.example.c"));

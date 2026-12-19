@@ -1290,6 +1290,9 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
     let id = (plugins.list.iter())
         .find(|p| p.dir == dir)
         .and_then(|p| p.manifest.as_ref().map(|m| m.id.clone()));
+    let before = id
+        .as_ref()
+        .and_then(|id| plugins.approvals.get(id).cloned());
     cx.spawn(async move |cx| {
         let (current, on_file) = cx
             .background_executor()
@@ -1304,7 +1307,11 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
                 dir: &dir,
             };
             let current = current.ok();
-            let started = Started { revoked, on_file };
+            let started = Started {
+                revoked,
+                before,
+                on_file,
+            };
             enable_read(
                 target,
                 &permissions,
@@ -1322,6 +1329,9 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
 struct Started {
     /// [`revoked_count`]（読んでいる間に、この nyaw で無効にされたら有効にしない）。
     revoked: u64,
+    /// この nyaw が知っていた、この ID への許可。読んだファイルの許可（[`OnFile::Read`]）と違えば、読み始めるまでの
+    /// 間にほかの nyaw が替えたので、有効にしない。
+    before: Option<Grant>,
     /// 許可のファイルにあった、この ID への許可（[`on_file`]）。
     on_file: OnFile,
 }
@@ -1383,7 +1393,8 @@ fn enable_read(
                 && plugins.revoked.get(&dir).copied().unwrap_or(0) == started.revoked
                 && (plugins.list.iter()).any(|p| p.dir == dir && p.fingerprint == fingerprint)
                 && manifest.permissions == permissions;
-            if frozen() || !same || !exists(&dir) {
+            let moved = matches!(&started.on_file, OnFile::Read(read) if *read != started.before);
+            if frozen() || !same || moved || !exists(&dir) {
                 return Err(changed());
             }
             // 許可のファイルは UTF-8 なので、書けないパスは先に断る（書けない変更が残ると、後の保存がすべて失敗する）。
@@ -1593,22 +1604,24 @@ fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut 
     .detach();
 }
 
-/// 保存で書かなかった有効 `dropped`（変更の番号と ID）を取り消す。今の許可がその変更で与えたものなら外し（同じ中身を
-/// 後で有効にし直して書けた許可は残す）、今の許可で動かせないインストール済みのプラグインは、すぐに止める（[`manage`] で
+/// 保存で書かなかった有効 `dropped`（変更の番号と ID、許可）を取り消す。今の許可がその変更で与えたもののままなら外し
+/// （同じ中身を後で有効にし直して書けた許可や、ほかの nyaw が書いた許可は残す）、今の許可で動かせないインストール済みの
+/// プラグインは、すぐに止める（[`manage`] で
 /// 無効にするのと同じ手順）。許可は次の見張りでファイルから作り直す（書いた時点のファイルは、ほかの保存が後で終わると
 /// 古いので使わない。見張りがもうそのファイルを読んでいても作り直すよう、前に読んだファイルは忘れる）。
 fn withdraw(dropped: Vec<Dropped>, cx: &mut App) {
     let keys: Vec<String> = cx.update_global::<Plugins, _>(|plugins, _| {
         plugins.on_disk = None;
-        for (n, id) in dropped {
-            if plugins.granted_by.get(&id) == Some(&n) {
+        for (n, id, grant) in dropped {
+            if plugins.granted_by.get(&id) == Some(&n) && plugins.approvals.get(&id) == Some(&grant)
+            {
                 plugins.granted_by.remove(&id);
                 plugins.approvals.remove(&id);
             }
         }
         let approvals = &plugins.approvals;
         let keys: Vec<String> = (plugins.list.iter())
-            .filter(|p| p.vm.is_some() && !allowed_by(p, approvals))
+            .filter(|p| (p.vm.is_some() || !p.disabled) && !allowed_by(p, approvals))
             .map(Plugin::key)
             .collect();
         for key in &keys {
@@ -1714,8 +1727,8 @@ type Write = Box<
 /// 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID。
 type Written = (u64, Vec<String>);
 
-/// 条件が合わずに書かなかった有効（[`Edit::GrantIf`]）の、変更の番号と ID。
-type Dropped = (u64, String);
+/// 条件が合わずに書かなかった有効（[`Edit::GrantIf`]）の、変更の番号と ID、許可。
+type Dropped = (u64, String, Grant);
 
 /// 頼んだ時点の変更の番号と、許可を書く処理。
 type Save = (u64, Write);
@@ -1756,7 +1769,7 @@ impl Pending {
     }
 
     /// 読み直したファイル `enabled` に当てて書く（[`Edit::GrantIf`] の条件を確かめる）。条件が合わずに書かなかった
-    /// 有効の、変更の番号と ID も返す。
+    /// 有効の、変更の番号と ID、許可も返す。
     fn write_to(&self, enabled: &mut Approvals) -> (Vec<String>, Vec<Dropped>) {
         let mut dropped = Vec::new();
         let gone = self.apply_with(enabled, Some(&mut dropped));
@@ -1771,7 +1784,7 @@ impl Pending {
         let mut gone: Vec<(String, PathBuf)> = Vec::new();
         for (n, change) in &self.changes {
             match change {
-                Edit::GrantIf(id, _, expected)
+                Edit::GrantIf(id, grant, expected)
                     if writing.is_some() && enabled.get(id) != expected.as_ref() =>
                 {
                     logger::info!(
@@ -1779,7 +1792,7 @@ impl Pending {
                         plugin = id
                     );
                     if let Some(dropped) = writing.as_deref_mut() {
-                        dropped.push((*n, id.clone()));
+                        dropped.push((*n, id.clone(), grant.clone()));
                     }
                 }
                 Edit::Grant(id, grant) | Edit::GrantIf(id, grant, _) => {
@@ -1895,7 +1908,7 @@ impl Plugins {
             // 条件が合わずに書かなかった確定は、書けなかったときも列から外す（読み直したファイルで、もう条件が合わないと
             // 分かったので、次の保存で書いたり、見張りが当て直したりしない）。
             if !dropped.is_empty() {
-                let numbers: Vec<u64> = dropped.iter().map(|(n, _)| *n).collect();
+                let numbers: Vec<u64> = dropped.iter().map(|(n, _, _)| *n).collect();
                 lock(&pending).changes.retain(|(n, _)| !numbers.contains(n));
             }
             if written.is_ok() {
