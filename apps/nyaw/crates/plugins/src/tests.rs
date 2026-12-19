@@ -72,7 +72,8 @@ fn enable(target: Target, permissions: &[String], cx: &mut App) {
 /// 中身の指紋が `shown` だったと見せて有効にする。今の中身は、この場で読む。
 fn enable_shown(target: Target, permissions: &[String], shown: &str, cx: &mut App) {
     let current = read(target.dir).ok().map(|files| fingerprint(&files));
-    enable_read(target, permissions, shown, current.as_deref(), cx);
+    let revoked = revoked_count(target.dir, cx);
+    enable_read(target, permissions, shown, current.as_deref(), revoked, cx);
 }
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
@@ -624,6 +625,31 @@ fn contents_changed_before_the_next_scan_are_not_approved(cx: &mut TestAppContex
         assert!(notices(cx).iter().all(|n| n.key != "plugins.changed"));
         load_now(&dir, Source::Installed, cx);
         assert!(!list(cx)[0].disabled);
+    });
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 有効にする確定が今の中身を読んでいる間に無効にしたら、遅れて終わった確定では有効にしない。
+#[gpui::test]
+fn disabling_while_an_approval_is_reading_wins(cx: &mut TestAppContext) {
+    let key = "com.example.late";
+    let dir = plugin_dir("late", key, COUNTER);
+    let target = || Target { key, dir: &dir };
+    cx.update(|cx| {
+        load_now(&dir, Source::Installed, cx);
+        let shown = list(cx)[0].fingerprint.clone();
+        super::enable(target(), &[], &shown, cx);
+        super::enable(target(), &[], &shown, cx);
+        disable(target(), cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(
+            cx.global::<Plugins>().approvals.is_empty(),
+            "無効にしたものを戻さない"
+        );
+        load_now(&dir, Source::Installed, cx);
+        assert!(list(cx)[0].disabled);
     });
     let _ = fs::remove_dir_all(&dir);
 }

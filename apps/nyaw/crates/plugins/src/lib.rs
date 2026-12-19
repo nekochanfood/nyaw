@@ -451,6 +451,9 @@ pub struct Plugins {
     written: u64,
     /// 削除している途中のフォルダー（終わるまで、ほかの操作を受け付けない）。
     removing: HashSet<PathBuf>,
+    /// フォルダーごとの、無効にしたり消したりした回数。有効にする確定が今の中身を読んでいる間に無効にされたら、
+    /// その確定では有効にしない（遅れて終わった確定で、利用者が無効にしたものを戻さないため）。
+    revoked: HashMap<PathBuf, u64>,
     /// 開いている WebSocket（ID → 開いたプラグインと読み込み、つないでいるもの）。落とすと閉じる。
     sockets: HashMap<u64, (String, u64, net::websocket::WebSocket)>,
     /// 開いている OSCQuery のサーバー（プラグイン → 開いた読み込みと、サーバー）。落とすと止まる。
@@ -1263,6 +1266,7 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
     let permissions = permissions.to_vec();
     let shown = shown.to_string();
     let reading = dir.clone();
+    let revoked = revoked_count(&dir, cx);
     cx.spawn(async move |cx| {
         let current = cx
             .background_executor()
@@ -1273,18 +1277,33 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
                 key: &key,
                 dir: &dir,
             };
-            enable_read(target, &permissions, &shown, current.ok().as_deref(), cx);
+            let current = current.ok();
+            enable_read(
+                target,
+                &permissions,
+                &shown,
+                current.as_deref(),
+                revoked,
+                cx,
+            );
         });
     })
     .detach();
 }
 
-/// [`enable`] の続き。`current` は今の中身の指紋（読めなければ `None`）。
+/// フォルダー `dir` を無効にしたり消したりした回数（[`Plugins::revoked`]）。
+fn revoked_count(dir: &Path, cx: &App) -> u64 {
+    (cx.global::<Plugins>().revoked.get(dir).copied()).unwrap_or(0)
+}
+
+/// [`enable`] の続き。`current` は今の中身の指紋（読めなければ `None`）、`revoked` は読み始めたときの
+/// [`revoked_count`]（読んでいる間に無効にされたら有効にしない）。
 fn enable_read(
     target: Target,
     permissions: &[String],
     shown: &str,
     current: Option<&str>,
+    revoked: u64,
     cx: &mut App,
 ) {
     let permissions = permissions.to_vec();
@@ -1299,6 +1318,7 @@ fn enable_read(
             // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。見張りがまだ読み直して
             // いなくても、見せた後に中身が替わっていたら許可しない。
             let same = unchanged
+                && plugins.revoked.get(&dir).copied().unwrap_or(0) == revoked
                 && (plugins.list.iter()).any(|p| p.dir == dir && p.fingerprint == fingerprint)
                 && manifest.permissions == permissions;
             if frozen() || !same || !exists(&dir) {
@@ -1447,6 +1467,7 @@ pub fn remove(target: Target, cx: &mut App) {
         // 別のプラグインを置かれても、許可を求めずに動かさないため。
         plugins.approvals.retain(|_, grant| grant.dir != dir);
         lock(&plugins.pending).push(Edit::Removed(dir.clone()));
+        *plugins.revoked.entry(dir.clone()).or_default() += 1;
         plugins.removing.insert(dir.clone());
         plugins.prune(&key);
         Ok((key, declared, plugins.save(Some(dir.clone()))))
@@ -1663,6 +1684,7 @@ impl Plugins {
 
     /// ID `id` のフォルダー `dir` への許可を消し、保存を待つ変更に加える。
     fn revoke(&mut self, id: &str, dir: PathBuf) {
+        *self.revoked.entry(dir.clone()).or_default() += 1;
         if self.approvals.get(id).is_some_and(|grant| grant.dir == dir) {
             self.approvals.remove(id);
         }
