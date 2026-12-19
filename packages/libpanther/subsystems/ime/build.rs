@@ -41,17 +41,18 @@ fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     if let Err(e) = linux::addon() {
         println!(
-            "cargo:warning=the fcitx5 addon fcitx5-panther was not built or placed ({e}). Candidate notes are \
-             shown together with their text. Install the fcitx5 development files (Fcitx5Core and Fcitx5Module), \
+            "cargo:warning=the fcitx5 addons were not built or placed ({e}). Candidate notes are shown together \
+             with their text, and other apps' input fields cannot be reached. Install the fcitx5 development files (Fcitx5Core and Fcitx5Module), \
              or set PANTHER_SKIP_FCITX=1 to stop trying"
         );
     }
 }
 
-/// fcitx5 のアドオン `fcitx5-panther.so` を作り、実行ファイルの隣（`target/<profile>`）に置く。fcitx5 の開発ファイル
-/// （pkg-config の `Fcitx5Core` と `Fcitx5Module`）が要る。`PANTHER_SKIP_FCITX` があれば作らない。作れなくても
-/// `cargo build` は停止しない（候補の説明が字と一緒に出る）。候補の説明は fcitx5 5.1.9 からあるので、それより前の版では
-/// 作らない（警告も出さない）。配布物には、作れたときだけ `installer/linux.sh` が入れる。
+/// fcitx5 のアドオンを作り、実行ファイルの隣（`target/<profile>`）に置く。候補の説明を分ける `fcitx5-panther.so` と、
+/// デスクトップの入力欄へ出す `fcitx5-panther-desktop.so` の 2 つである。fcitx5 の開発ファイル（pkg-config の `Fcitx5Core` と
+/// `Fcitx5Module`）が要る。`PANTHER_SKIP_FCITX` があれば作らない。作れなくても `cargo build` は停止しない（候補の説明は字と
+/// 一緒に出て、デスクトップの入力欄へは出せなくなる）。候補の説明は fcitx5 5.1.9 からあるので、それより前の版では
+/// `fcitx5-panther.so` を作らない（警告も出さない）。配布物には、作れたときだけ `installer/linux.sh` が入れる。
 #[cfg(not(windows))]
 mod linux {
     use std::{
@@ -74,11 +75,13 @@ mod linux {
         }
         let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
         // 作らなかったときも作れなかったときも、前に置いたものを残さない（残すと配布物に入る）。
-        let placed = bin(&out).map(|bin| bin.join("fcitx5-panther.so"));
-        if let Ok(placed) = &placed {
-            match fs::remove_file(placed) {
-                Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
-                _ => {}
+        let bin = bin(&out);
+        if let Ok(bin) = &bin {
+            for name in [NOTES, DESKTOP] {
+                match fs::remove_file(bin.join(format!("{name}.so"))) {
+                    Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
+                    _ => {}
+                }
             }
         }
         // 置き終えたときと、作らないと決めたときだけ印を作る。印が無ければ（作れなかったら）、次の `cargo build` で
@@ -108,36 +111,36 @@ mod linux {
                 .status()
                 .is_ok_and(|s| s.success())
         };
-        if !at_least("5.1.9") {
-            return mark(&done);
+        let bin = bin?;
+        let build = |name: &str, source: &str, define: Option<&str>| {
+            let built = out.join(format!("{name}.so"));
+            // fcitx5 5.1 のヘッダーは C++20 を使う。
+            let status = Command::new(env::var_os("CXX").unwrap_or_else(|| "c++".into()))
+                .args(["-std=c++20", "-O2", "-Wall", "-Wextra", "-fPIC", "-shared"])
+                .args([source, "-o"])
+                .arg(&built)
+                .args(define)
+                .args(flags.split_whitespace())
+                .status()?;
+            if !status.success() {
+                return Err(format!("the compiler failed for {source} ({status})").into());
+            }
+            // 動いている fcitx5 が読み込んだファイルを書き換えないよう、写してから名前を変える。
+            let partial = bin.join(format!("{name}.so.partial"));
+            fs::copy(&built, &partial)?;
+            fs::rename(&partial, bin.join(format!("{name}.so")))?;
+            Ok::<_, Box<dyn Error>>(())
+        };
+        build(DESKTOP, "fcitx/desktop.cpp", None)?;
+        if at_least("5.1.9") {
+            let space = at_least("5.1.20").then_some("-DPANTHER_SPACE_BETWEEN_COMMENT");
+            build(NOTES, "fcitx/panther.cpp", space)?;
         }
-        let built = out.join("fcitx5-panther.so");
-        // fcitx5 5.1 のヘッダーは C++20 を使う。
-        let status = Command::new(env::var_os("CXX").unwrap_or_else(|| "c++".into()))
-            .args([
-                "-std=c++20",
-                "-O2",
-                "-Wall",
-                "-Wextra",
-                "-fPIC",
-                "-shared",
-                "fcitx/panther.cpp",
-                "-o",
-            ])
-            .arg(&built)
-            .args(at_least("5.1.20").then_some("-DPANTHER_SPACE_BETWEEN_COMMENT"))
-            .args(flags.split_whitespace())
-            .status()?;
-        if !status.success() {
-            return Err(format!("the compiler failed ({status})").into());
-        }
-        let placed = placed?;
-        // 動いている fcitx5 が読み込んだファイルを書き換えないよう、写してから名前を変える。
-        let partial = placed.with_extension("so.partial");
-        fs::copy(&built, &partial)?;
-        fs::rename(&partial, &placed)?;
         mark(&done)
     }
+
+    const NOTES: &str = "fcitx5-panther";
+    const DESKTOP: &str = "fcitx5-panther-desktop";
 
     /// 実行ファイルの置き場（`target/<profile>`）。
     fn bin(out: &Path) -> Result<PathBuf, Box<dyn Error>> {

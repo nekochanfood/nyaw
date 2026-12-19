@@ -18,6 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub mod desktop;
 pub mod keysym;
 mod letters;
 mod settings;
@@ -210,8 +211,8 @@ struct Outcome {
     state: State,
 }
 
-type Error = Box<dyn std::error::Error + Send + Sync>;
-type Result<T> = std::result::Result<T, Error>;
+pub type Error = Box<dyn std::error::Error + Send + Sync>;
+pub type Result<T> = std::result::Result<T, Error>;
 
 /// 打鍵の結果は受け取ったが、その後でエンジンが応答しなくなった（[`Backend::key`] の `Err`）。受け取った分は返す。
 #[derive(Debug)]

@@ -2,6 +2,7 @@
 //! フォアグラウンドアプリのレイアウト・IME の監視は OS への定期ポーリングのため、使用開始時に起動する。
 use super::*;
 use std::time::{Duration, Instant};
+use subsystems::ime::desktop::Command;
 use subsystems::keyboard::{Layout, Stroke};
 use subsystems::os::keyboard::{Output, Settings, chord};
 
@@ -17,34 +18,39 @@ impl<B: VrBackend> Kernel<B> {
     /// フォアグラウンドでなければウィンドウをフォアグラウンドに昇格させ、[`PENDING_TTL`] 間のみ順序付きで待機させる。送信先もそのウィンドウに固定するため、
     /// 配送までにフォアグラウンドが変わっても誤送信しない。
     pub(super) fn type_to_os(&mut self, panel: PanelId, stroke: Stroke, layout: Layout) {
-        let settings = self.os_keyboard();
-        let Some(output) = os_output(stroke, &layout, &settings) else {
-            return;
-        };
-        let Some(window) = self.mirrored_window(panel) else {
-            let watcher = self.os_keyboard.as_ref().expect("started above");
-            if let Err(e) = watcher.send(settings.foreground, output) {
-                logger::warn!("failed to send keys to the OS", error = e);
-            }
-            return;
-        };
-        if window != settings.foreground && !self.pending_os_input.iter().any(|k| k.panel == panel)
+        if let Some(output) = os_output(stroke, &layout, &self.os_keyboard()) {
+            self.send_to_os(panel, OsInput::Keys(output));
+        }
+    }
+
+    /// 変換した文字を、OS で選択中の入力欄へ出す。[`Self::type_to_os`] と同じ順序と宛先で送る。
+    pub(super) fn compose_to_os(&mut self, panel: PanelId, command: Command) {
+        self.send_to_os(panel, OsInput::Composed(command));
+    }
+
+    fn send_to_os(&mut self, panel: PanelId, input: OsInput) {
+        let foreground = self.os_keyboard().foreground;
+        let mirrored = self.mirrored_window(panel);
+        if mirrored.is_some_and(|window| window != foreground)
+            && !self.pending_os_input.iter().any(|k| k.panel == panel)
         {
             self.focus_desktop(panel);
         }
         if self.pending_os_input.len() < PENDING_MAX {
             self.pending_os_input.push(PendingKey {
                 panel,
-                window,
-                output,
+                mirrored,
+                target: mirrored.unwrap_or(foreground),
+                input,
                 since: Instant::now(),
             });
         }
         self.flush_os_input();
     }
 
-    /// 待機中の入力を、フォアグラウンドになったものから順に送信する。タイムアウトまたはミラーリング解除されたウィンドウ宛てのものは破棄する。
-    /// 同一パネルの入力は順序を保持する（先頭がフォアグラウンド待ちの間は後続も待機する）。
+    /// 待機中の入力を、送れるようになったものから順に送信する。タイムアウトまたはミラーリング解除されたウィンドウ宛てのものは破棄する。
+    /// 同一パネルの入力は順序を保持する（先頭が待つ間は後続も待機する）。キーは、先に送った変換の文字列を出し終えるまで待つ
+    /// （別の経路で届くので、待たないと確定した文字より先に Enter が届くことがある）。
     pub(super) fn flush_os_input(&mut self) {
         if self.pending_os_input.is_empty() {
             return;
@@ -53,30 +59,53 @@ impl<B: VrBackend> Kernel<B> {
         let (now, pending) = (Instant::now(), std::mem::take(&mut self.pending_os_input));
         let mut waiting: Vec<PanelId> = Vec::new();
         for key in pending {
+            let desktop = self.subsystems.desktop_ime.as_ref();
+            let blocked = key.mirrored.is_some_and(|window| window != foreground)
+                || (matches!(key.input, OsInput::Keys(_)) && desktop.is_some_and(|d| d.busy()));
             if now.saturating_duration_since(key.since) > PENDING_TTL
-                || self.mirrored_window(key.panel) != Some(key.window)
+                || self.mirrored_window(key.panel) != key.mirrored
             {
                 logger::warn!(
-                    "dropped OS input for a window that never came to the front",
+                    "dropped OS input that could not be delivered in time",
                     panel = key.panel
                 );
-            } else if waiting.contains(&key.panel) || key.window != foreground {
+            } else if waiting.contains(&key.panel) || blocked {
                 waiting.push(key.panel);
                 self.pending_os_input.push(key);
-            } else if let Some(watcher) = &self.os_keyboard
-                && let Err(e) = watcher.send(key.window, key.output)
-            {
-                logger::warn!("failed to send keys to the OS", error = e);
+            } else {
+                match key.input {
+                    OsInput::Keys(output) => {
+                        if let Some(watcher) = &self.os_keyboard
+                            && let Err(e) = watcher.send(key.target, output)
+                        {
+                            logger::warn!("failed to send keys to the OS", error = e);
+                        }
+                    }
+                    OsInput::Composed(command) => {
+                        if let Some(desktop) = desktop {
+                            desktop.send(command);
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/// ミラーリング中のウィンドウがフォアグラウンドになるのを待機している OS 入力 1 件。
+/// OS へ送る入力。
+enum OsInput {
+    Keys(Output),
+    Composed(Command),
+}
+
+/// 送信を待機している OS 入力 1 件。
 pub(super) struct PendingKey {
     panel: PanelId,
-    window: u64,
-    output: Output,
+    /// パネルがミラーリングしているウィンドウ。フォアグラウンドになるまで待つ。
+    mirrored: Option<u64>,
+    /// 打った時点の送信先のウィンドウ。
+    target: u64,
+    input: OsInput,
     since: Instant,
 }
 
@@ -205,6 +234,68 @@ mod tests {
             "フォアグラウンドなら即時送信する"
         );
         assert_eq!(control.focuses(), 0);
+    }
+
+    /// 確定した文字列を出し終えるまで、後に打ったキーは送らない。
+    #[test]
+    fn keys_wait_until_the_composed_text_is_delivered() {
+        use std::sync::{Arc, Mutex, atomic::AtomicU64, atomic::AtomicUsize, atomic::Ordering};
+        use subsystems::ime::{
+            Result, Segment,
+            desktop::{Desktop, Host},
+        };
+        struct Slow(Arc<Mutex<Vec<String>>>);
+        impl Host for Slow {
+            fn announce(&self) {}
+            fn preedit(&self, _: &[Segment], _: Option<usize>) -> Result<()> {
+                Ok(())
+            }
+            fn commit(&self, text: &str) -> Result<()> {
+                std::thread::sleep(Duration::from_millis(200));
+                self.0.lock().unwrap().push(text.into());
+                Ok(())
+            }
+        }
+        let mut kernel = Kernel::with_backend(vr::mock::MockBackend::default(), Default::default());
+        let panel = kernel
+            .add_panel("os", Pose::IDENTITY, Vec2::ONE, (4, 2))
+            .unwrap();
+        let (texts, sent) = (
+            Arc::new(Mutex::new(Vec::new())),
+            Arc::new(AtomicUsize::new(0)),
+        );
+        kernel.os_keyboard = Some(Watcher::with_host(FakeOs {
+            foreground: Arc::new(AtomicU64::new(9)),
+            sent: sent.clone(),
+        }));
+        while kernel.os_keyboard().foreground != 9 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let shown = texts.clone();
+        kernel.set_desktop_ime(Desktop::with_host(
+            || true,
+            move |_| Ok(Box::new(Slow(shown.clone())) as Box<dyn Host>),
+        ));
+        kernel.request(Request::DesktopIme(Command::Connect));
+        kernel.apply(
+            panel,
+            PanelCommand::ComposeToOs(Command::Commit("猫".into())),
+        );
+        let enter = Stroke {
+            code: 28,
+            ..Stroke::default()
+        };
+        kernel.type_to_os(panel, enter, Layout::new("us", ""));
+        let deadline = Instant::now() + PENDING_TTL;
+        while sent.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "the key was never sent");
+            if texts.lock().unwrap().is_empty() {
+                assert_eq!(kernel.pending_os_input.len(), 1);
+            }
+            kernel.flush_os_input();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(*texts.lock().unwrap(), ["猫"]);
     }
 
     /// フォアグラウンドに昇格しないままミラーリング対象ウィンドウが変更された場合、待機中の入力は破棄する（別ウィンドウへの誤入力を防止）。

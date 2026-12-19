@@ -81,6 +81,8 @@ pub struct Subsystems<B: VrBackend = Box<dyn VrBackend>> {
     pub notifications: Option<notifications::Notifications>,
     /// 入力欄に打った文字の変換。`start_workers` でのみ起動する。
     pub ime: Option<ime::Ime>,
+    /// 変換した文字を出す、ほかのアプリの入力欄。`start_workers` でのみ起動する。
+    pub desktop_ime: Option<ime::desktop::Desktop>,
 }
 
 /// 手の入力の元（[`Subsystems::poll`]）。
@@ -112,6 +114,7 @@ impl<B: VrBackend> Subsystems<B> {
             media: None,
             notifications: None,
             ime: None,
+            desktop_ime: None,
         }
     }
 
@@ -122,6 +125,7 @@ impl<B: VrBackend> Subsystems<B> {
         self.media = Some(media::Media::start());
         self.notifications = Some(notifications::Notifications::start());
         self.ime = Some(ime::Ime::start());
+        self.desktop_ime = Some(ime::desktop::Desktop::start());
     }
 
     /// 待機・生入力の取得・機種別変換・押下のヒステリシスを一括処理する。

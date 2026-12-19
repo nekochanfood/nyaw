@@ -1262,12 +1262,10 @@ fn candidates(engine: &str, panel: &Panel, words: &[Shown]) -> Vec<(String, Stri
         .collect()
 }
 
-/// 候補の字と説明を分けるアドオンを、fcitx5 のデータの置き場 `data` に登録する（アドオンの設定は、ライブラリを絶対パスで
-/// 指す）。アドオンが無ければ、前に登録したものを消す。
-fn place_addon(data: &Path) -> std::io::Result<()> {
-    let conf = data.join("addon").join("panther.conf");
-    let exe = std::env::current_exe()?;
-    let beside = exe.parent().map(Path::to_path_buf).unwrap_or_default();
+/// 実行ファイルの隣に置いたファイル `name`。
+pub(crate) fn beside_exe(name: &str) -> Option<PathBuf> {
+    let exe = std::env::current_exe().ok()?;
+    let beside = exe.parent()?;
     // 試験の実行ファイルは target/<profile>/deps か target/<profile>/build/<crate>/<hash>/out にあり、build.rs は
     // target/<profile> に置く。配布版では探さない
     let profile = beside
@@ -1275,12 +1273,18 @@ fn place_addon(data: &Path) -> std::io::Result<()> {
         .find(|dir| dir.file_name().is_some_and(|n| n == "deps" || n == "build"))
         .and_then(Path::parent)
         .filter(|_| cfg!(debug_assertions));
-    let library = [Some(beside.as_path()), profile]
+    [Some(beside), profile]
         .into_iter()
         .flatten()
-        .map(|dir| dir.join(format!("{ADDON}.so")))
-        .find(|path| path.is_file());
-    let Some(library) = library else {
+        .map(|dir| dir.join(name))
+        .find(|path| path.is_file())
+}
+
+/// 候補の字と説明を分けるアドオンを、fcitx5 のデータの置き場 `data` に登録する（アドオンの設定は、ライブラリを絶対パスで
+/// 指す）。アドオンが無ければ、前に登録したものを消す。
+fn place_addon(data: &Path) -> std::io::Result<()> {
+    let conf = data.join("addon").join("panther.conf");
+    let Some(library) = beside_exe(&format!("{ADDON}.so")) else {
         return match std::fs::remove_file(&conf) {
             Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
             _ => Ok(()),

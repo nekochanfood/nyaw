@@ -1,0 +1,261 @@
+//! 利用者のデスクトップの fcitx5 に、アドオン（`fcitx/desktop.cpp`）を読み込ませて話す。
+//!
+//! アドオンは利用者の fcitx5 のデータの置き場に登録する（管理者権限は要らない）。動いている fcitx5 は、`Refresh` を頼むと
+//! 再起動せずに読み込む。選んでいる入力メソッドと設定は変えない。
+
+use std::{
+    path::PathBuf,
+    sync::{Arc, mpsc::Sender},
+    thread::{self, JoinHandle},
+    time::Duration,
+};
+
+use zbus::{
+    MatchRule, Message,
+    blocking::{Connection, MessageIterator, connection::Builder, fdo::DBusProxy},
+    export::serde::Serialize,
+    message::Type,
+    zvariant::DynamicType,
+};
+
+use super::{Event, Field, Host};
+use crate::{Result, Segment};
+
+const SERVICE: &str = "org.fcitx.Fcitx5";
+const CONTROLLER: (&str, &str) = ("/controller", "org.fcitx.Fcitx.Controller1");
+const ADDON: (&str, &str) = ("/panther/desktop", "panther.Desktop1");
+const LIBRARY: &str = "fcitx5-panther-desktop";
+/// fcitx5 が応答するまで待つ上限。
+const CALL_TIMEOUT: Duration = Duration::from_secs(3);
+
+/// 話す相手と、アドオンの置き場。
+struct Target {
+    /// D-Bus のアドレス。`None` なら、利用者のセッションの D-Bus。
+    bus: Option<String>,
+    /// アドオンのライブラリを写す場所。
+    own: PathBuf,
+    /// fcitx5 のデータの置き場。
+    data: PathBuf,
+}
+
+/// アドオンを作ってあり、利用者の fcitx5 が動いているか。
+pub(super) fn supported() -> bool {
+    library().is_some()
+        && connect(None).is_ok_and(|bus| {
+            DBusProxy::new(&bus)
+                .and_then(|names| Ok(names.name_has_owner(SERVICE.try_into()?)?))
+                .unwrap_or(false)
+        })
+}
+
+fn connect(address: Option<&str>) -> Result<Connection> {
+    let builder = match address {
+        Some(address) => Builder::address(address)?,
+        None => Builder::session()?,
+    };
+    Ok(builder.method_timeout(CALL_TIMEOUT).build()?)
+}
+
+pub(super) fn open(events: Sender<Event>) -> Result<Box<dyn Host>> {
+    let target = Target {
+        bus: None,
+        own: os::data_dir().ok_or("no data directory")?.join("fcitx5"),
+        data: fcitx_data().ok_or("no fcitx5 data directory")?,
+    };
+    Ok(Box::new(Link::open(target, events)?))
+}
+
+/// アドオンとの接続。
+struct Link {
+    bus: Connection,
+    target: Arc<Target>,
+    events: Sender<Event>,
+    watcher: Option<JoinHandle<()>>,
+}
+
+impl Link {
+    fn open(target: Target, events: Sender<Event>) -> Result<Self> {
+        let bus = connect(target.bus.as_deref())?;
+        let names = DBusProxy::new(&bus)?;
+        // アドオンのシグナルと、fcitx5 の起動と終了を受け取る。
+        names.add_match_rule(
+            MatchRule::builder()
+                .msg_type(Type::Signal)
+                .sender(SERVICE)?
+                .interface(ADDON.1)?
+                .build(),
+        )?;
+        names.add_match_rule(
+            MatchRule::builder()
+                .msg_type(Type::Signal)
+                .sender("org.freedesktop.DBus")?
+                .member("NameOwnerChanged")?
+                .arg(0, SERVICE)?
+                .build(),
+        )?;
+        let target = Arc::new(target);
+        let messages = MessageIterator::from(&bus);
+        let (watched, at, sender) = (bus.clone(), target.clone(), events.clone());
+        let watcher = thread::Builder::new()
+            .name("ime-desktop-signals".into())
+            .spawn(move || {
+                for message in messages.map_while(|m| m.ok()) {
+                    receive(&watched, &at, &message, &sender);
+                }
+            })?;
+        Ok(Self {
+            bus,
+            target,
+            events,
+            watcher: Some(watcher),
+        })
+    }
+}
+
+impl Host for Link {
+    fn announce(&self) {
+        announce(&self.bus, &self.target, &self.events);
+    }
+
+    fn preedit(&self, segments: &[Segment], cursor: Option<usize>) -> Result<()> {
+        let segments: Vec<_> = segments.iter().map(|s| (&s.text, s.focused)).collect();
+        let cursor = cursor.and_then(|at| i32::try_from(at).ok()).unwrap_or(-1);
+        call(&self.bus, ADDON, "Preedit", &(segments, cursor))?;
+        Ok(())
+    }
+
+    fn commit(&self, text: &str) -> Result<()> {
+        let reply = call(&self.bus, ADDON, "Commit", &(text,))?;
+        match reply.body().deserialize()? {
+            true => Ok(()),
+            false => Err("no input field has the focus".into()),
+        }
+    }
+}
+
+impl Drop for Link {
+    fn drop(&mut self) {
+        let _ = self.preedit(&[], None);
+        let _ = self.bus.clone().close();
+        if let Some(watcher) = self.watcher.take() {
+            let _ = watcher.join();
+        }
+    }
+}
+
+fn announce(bus: &Connection, target: &Target, events: &Sender<Event>) {
+    match ensure(bus, target) {
+        Ok(field) => {
+            let _ = events.send(Event::Connected(true));
+            let _ = events.send(Event::Field(field));
+        }
+        Err(e) => {
+            logger::warn!("the fcitx5 addon is not available", error = e);
+            let _ = events.send(Event::Connected(false));
+        }
+    }
+}
+
+/// アドオンに今の入力欄を尋ねる。読み込まれていなければ読み込ませる。登録は、読み込まれているときも新しくする（アプリを
+/// 更新した後に fcitx5 が起動し直すと、新しいアドオンになる）。
+fn ensure(bus: &Connection, target: &Target) -> Result<Option<Field>> {
+    let registered = register(target);
+    if let Ok(reply) = call(bus, ADDON, "State", &()) {
+        if let Err(e) = registered {
+            logger::warn!("cannot update the fcitx5 addon", error = e);
+        }
+        return field(&reply);
+    }
+    registered?;
+    call(bus, CONTROLLER, "Refresh", &())?;
+    field(&call(bus, ADDON, "State", &())?)
+}
+
+fn call<B: Serialize + DynamicType>(
+    bus: &Connection,
+    (path, interface): (&str, &str),
+    method: &str,
+    body: &B,
+) -> Result<Message> {
+    Ok(bus.call_method(Some(SERVICE), path, Some(interface), method, body)?)
+}
+
+/// `State` の返答と `Changed` の中身を読む。
+fn field(message: &Message) -> Result<Option<Field>> {
+    let (present, secret, id): (bool, bool, u64) = message.body().deserialize()?;
+    Ok(present.then_some(Field { id, secret }))
+}
+
+fn receive(bus: &Connection, target: &Arc<Target>, message: &Message, events: &Sender<Event>) {
+    let header = message.header();
+    if header.message_type() != Type::Signal {
+        return;
+    }
+    match header.member().map(|m| m.as_str()) {
+        Some("Changed") => match field(message) {
+            Ok(field) => {
+                let _ = events.send(Event::Field(field));
+            }
+            Err(e) => logger::warn!("unreadable signal from the fcitx5 addon", error = e),
+        },
+        Some("Cancelled") => {
+            let _ = events.send(Event::Cancelled);
+        }
+        Some("NameOwnerChanged") => {
+            let owner = message.body().deserialize::<(String, String, String)>();
+            match owner {
+                Ok((_, _, now)) if now.is_empty() => {
+                    let _ = events.send(Event::Field(None));
+                    let _ = events.send(Event::Connected(false));
+                }
+                // fcitx5 が起動し直した。受信を止めないよう、別のスレッドで尋ねる。
+                Ok(_) => {
+                    let (bus, target, events) = (bus.clone(), target.clone(), events.clone());
+                    thread::spawn(move || announce(&bus, &target, &events));
+                }
+                Err(_) => {}
+            }
+        }
+        _ => {}
+    }
+}
+
+/// 配布物かビルドの置き場にあるアドオンのライブラリ。
+fn library() -> Option<PathBuf> {
+    crate::platform::beside_exe(&format!("{LIBRARY}.so"))
+}
+
+/// アドオンを利用者の fcitx5 に登録する。ライブラリは利用者のデータの置き場へ写して、そこを指す。アプリの場所は変わる
+/// ことがあり（AppImage は起動のたびに違う場所に置かれる）、アプリを消しても fcitx5 が読み込みに失敗しないようにする。
+fn register(Target { own, data, .. }: &Target) -> Result<()> {
+    let library = library().ok_or("the fcitx5 addon was not built")?;
+    std::fs::create_dir_all(own)?;
+    let placed = own.join(format!("{LIBRARY}.so"));
+    let built = std::fs::read(library)?;
+    if std::fs::read(&placed).ok().as_ref() != Some(&built) {
+        // fcitx5 が読み込んでいるファイルを書き換えないよう、置き換える。
+        os::replace_file(&placed, built)?;
+    }
+    // fcitx5 は `Library` に `.so` を付けて探す。
+    let conf = format!(
+        "[Addon]\nName={LIBRARY}\nCategory=Module\nLibrary={}\nType=SharedLibrary\n\
+         OnDemand=False\n\n[Addon/Dependencies]\n0=dbus\n",
+        placed.with_extension("").display()
+    );
+    os::write_file(&data.join("addon").join("panther-desktop.conf"), &conf)?;
+    Ok(())
+}
+
+/// 利用者の fcitx5 のデータの置き場。
+fn fcitx_data() -> Option<PathBuf> {
+    let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
+    set("FCITX_DATA_HOME").map(PathBuf::from).or_else(|| {
+        let data = set("XDG_DATA_HOME").map(PathBuf::from);
+        let data = data.or_else(|| Some(PathBuf::from(set("HOME")?).join(".local/share")))?;
+        Some(data.join("fcitx5"))
+    })
+}
+
+#[cfg(test)]
+#[path = "linux/tests.rs"]
+mod tests;

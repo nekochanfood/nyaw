@@ -398,6 +398,10 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
         let shell = shell(cx);
         cx.defer(move |cx| shell.ime_event(event, cx));
     }
+    for event in kernel.take_desktop_ime_events() {
+        let shell = shell(cx);
+        cx.defer(move |cx| shell.desktop_ime_event(event, cx));
+    }
     kernel.set_style(shell(cx).style());
     shell(cx).sync_gestures(kernel.gestures_mut(), cx);
     shell(cx).sync_stream_gestures(kernel.stream_gestures_mut(), cx);

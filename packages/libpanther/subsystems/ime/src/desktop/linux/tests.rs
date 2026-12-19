@@ -1,0 +1,313 @@
+use super::*;
+use std::{
+    io::{BufRead, BufReader},
+    process::{Child, Command, Stdio},
+    sync::mpsc,
+    time::Instant,
+};
+use zbus::zvariant::OwnedObjectPath;
+
+use super::super::{Command as Output, Desktop};
+
+/// fcitx の `CapabilityFlag`（変換中の文字列、伏せる欄、書式付きの変換中の文字列）。
+const PREEDIT: u64 = 1 << 1 | 1 << 4;
+const PASSWORD: u64 = 1 << 3;
+/// fcitx の `TextFormatFlag`（下線、強調）。
+const UNDERLINE: i32 = 1 << 3;
+const HIGHLIGHT: i32 = 1 << 4;
+
+struct Killed(Child);
+
+impl Drop for Killed {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+struct Dir(PathBuf);
+
+impl Drop for Dir {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
+/// 使い捨ての D-Bus と fcitx5。利用者の fcitx5 と設定には触れない。
+struct Session {
+    fcitx: Option<Killed>,
+    address: String,
+    _daemon: Killed,
+    dir: Dir,
+}
+
+impl Session {
+    fn start(name: &str) -> Self {
+        let dir = std::env::temp_dir().join(format!("ime-desktop-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let mut daemon = Command::new("dbus-daemon")
+            .args(["--session", "--nofork", "--print-address"])
+            .stdout(Stdio::piped())
+            .spawn()
+            .expect("dbus-daemon");
+        let mut address = String::new();
+        BufReader::new(daemon.stdout.take().unwrap())
+            .read_line(&mut address)
+            .unwrap();
+        let mut this = Self {
+            fcitx: None,
+            address: address.trim().into(),
+            _daemon: Killed(daemon),
+            dir: Dir(dir),
+        };
+        this.launch();
+        this
+    }
+
+    fn launch(&mut self) {
+        self.fcitx = None;
+        let bus = connect(Some(&self.address)).unwrap();
+        let running = || {
+            DBusProxy::new(&bus)
+                .unwrap()
+                .name_has_owner(SERVICE.try_into().unwrap())
+                .unwrap()
+        };
+        let until = |want: bool| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while running() != want {
+                assert!(Instant::now() < deadline, "fcitx5 running: {}", !want);
+                thread::sleep(Duration::from_millis(10));
+            }
+        };
+        until(false);
+        let fcitx = Command::new("fcitx5")
+            .arg("--disable=wayland,xcb,waylandim,xim,classicui,notificationitem")
+            .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
+            .env("FCITX_CONFIG_HOME", self.dir.0.join("config"))
+            .env("FCITX_DATA_HOME", self.dir.0.join("data"))
+            .env_remove("DISPLAY")
+            .env_remove("WAYLAND_DISPLAY")
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("fcitx5");
+        self.fcitx = Some(Killed(fcitx));
+        until(true);
+    }
+
+    /// つないだ接続。
+    fn desktop(&self) -> Desktop {
+        let (address, dir) = (self.address.clone(), self.dir.0.clone());
+        let open = move |events| {
+            let target = Target {
+                bus: Some(address.clone()),
+                own: dir.join("own"),
+                data: dir.join("data"),
+            };
+            Ok(Box::new(Link::open(target, events)?) as Box<dyn Host>)
+        };
+        let desktop = Desktop::with_host(|| true, open);
+        desktop.send(Output::Connect);
+        wait(&desktop, |e| *e == Event::Connected(true));
+        desktop
+    }
+}
+
+/// 文字を受け取るアプリの役。fcitx5 の入力欄を 1 つ持つ。
+struct App {
+    bus: Connection,
+    field: OwnedObjectPath,
+    shown: mpsc::Receiver<Shown>,
+}
+
+#[derive(Debug, PartialEq)]
+enum Shown {
+    /// 変換中の文字列（字と書式）とカーソル。
+    Preedit(Vec<(String, i32)>, i32),
+    Commit(String),
+}
+
+impl App {
+    fn new(session: &Session) -> Self {
+        let bus = connect(Some(&session.address)).unwrap();
+        let messages = MessageIterator::from(&bus);
+        let (sender, shown) = mpsc::channel();
+        thread::spawn(move || {
+            for message in messages.map_while(|m| m.ok()) {
+                let header = message.header();
+                let body = message.body();
+                let _ = match header.member().map(|m| m.as_str()) {
+                    Some("UpdateFormattedPreedit") => {
+                        let (text, cursor) = body.deserialize().unwrap();
+                        sender.send(Shown::Preedit(text, cursor))
+                    }
+                    Some("CommitString") => sender.send(Shown::Commit(body.deserialize().unwrap())),
+                    _ => Ok(()),
+                };
+            }
+        });
+        let reply = bus
+            .call_method(
+                Some(SERVICE),
+                "/org/freedesktop/portal/inputmethod",
+                Some("org.fcitx.Fcitx.InputMethod1"),
+                "CreateInputContext",
+                &(&[("program", "test")][..],),
+            )
+            .unwrap();
+        let (field, _): (OwnedObjectPath, Vec<u8>) = reply.body().deserialize().unwrap();
+        let app = Self { bus, field, shown };
+        app.call("SetCapability", &(PREEDIT,));
+        app
+    }
+
+    fn call<B: Serialize + DynamicType>(&self, method: &str, body: &B) -> Message {
+        self.bus
+            .call_method(
+                Some(SERVICE),
+                &self.field,
+                Some("org.fcitx.Fcitx.InputContext1"),
+                method,
+                body,
+            )
+            .unwrap()
+    }
+
+    fn next(&self) -> Shown {
+        self.shown.recv_timeout(Duration::from_secs(3)).unwrap()
+    }
+
+    /// 変換中の文字列が消える（消えた後のカーソルの位置は、fcitx5 の決める値なので見ない）。
+    fn cleared(&self) {
+        let next = self.next();
+        assert!(
+            matches!(&next, Shown::Preedit(text, _) if text.is_empty()),
+            "{next:?}"
+        );
+    }
+}
+
+/// 条件に合う結果が届くまで受け取る。
+fn wait(desktop: &Desktop, want: impl Fn(&Event) -> bool) -> Event {
+    let deadline = Instant::now() + Duration::from_secs(8);
+    loop {
+        let left = deadline.saturating_duration_since(Instant::now());
+        let event = desktop.events.recv_timeout(left).expect("no such event");
+        if want(&event) {
+            return event;
+        }
+    }
+}
+
+fn preedit(segments: &[(&str, bool)], cursor: Option<usize>) -> Output {
+    let segment = |&(text, focused): &(&str, bool)| Segment {
+        text: text.into(),
+        focused,
+    };
+    Output::Preedit {
+        segments: segments.iter().map(segment).collect(),
+        cursor,
+    }
+}
+
+/// 変換中の文字列は下線と強調の付いた文字列としてアプリに届き、確定すると消えてから文字が入る。
+#[test]
+#[ignore = "needs fcitx5"]
+fn preedit_and_commit_reach_the_focused_field() {
+    let session = Session::start("commit");
+    let desktop = session.desktop();
+    let app = App::new(&session);
+    app.call("FocusIn", &());
+    let field = wait(&desktop, |e| matches!(e, Event::Field(Some(_))));
+    assert!(matches!(field, Event::Field(Some(f)) if !f.secret));
+
+    desktop.send(preedit(&[("今日は", true), ("晴れ", false)], Some(9)));
+    assert_eq!(
+        app.next(),
+        Shown::Preedit(
+            vec![
+                ("今日は".into(), UNDERLINE | HIGHLIGHT),
+                ("晴れ".into(), UNDERLINE)
+            ],
+            9
+        )
+    );
+    desktop.send(Output::Commit("今日は晴れ".into()));
+    app.cleared();
+    assert_eq!(app.next(), Shown::Commit("今日は晴れ".into()));
+    // 処理し終えると、続けてキーを送れる。
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while desktop.busy() {
+        assert!(Instant::now() < deadline, "still busy");
+        thread::sleep(Duration::from_millis(1));
+    }
+    drop(desktop);
+}
+
+/// 物理キーボードで打つか入力欄を離れると、変換中の文字列は消え、アプリに知らされる。切ったときも残らない。
+#[test]
+#[ignore = "needs fcitx5"]
+fn other_input_and_disconnecting_clear_the_preedit() {
+    let session = Session::start("cancel");
+    let desktop = session.desktop();
+    let app = App::new(&session);
+    app.call("FocusIn", &());
+    wait(&desktop, |e| matches!(e, Event::Field(Some(_))));
+
+    desktop.send(preedit(&[("あ", false)], None));
+    assert!(matches!(app.next(), Shown::Preedit(text, _) if !text.is_empty()));
+    // 物理キーボードの a。利用者の入力メソッドは切り替わっていないので、そのままアプリに返る。
+    let used: bool = app
+        .call("ProcessKeyEvent", &(0x61u32, 38u32, 0u32, false, 0u32))
+        .body()
+        .deserialize()
+        .unwrap();
+    assert!(!used);
+    wait(&desktop, |e| *e == Event::Cancelled);
+    app.cleared();
+
+    desktop.send(preedit(&[("い", false)], None));
+    assert!(matches!(app.next(), Shown::Preedit(text, _) if !text.is_empty()));
+    // 切ると消え、同じワーカーでつなぎ直せる。
+    desktop.send(Output::Disconnect);
+    app.cleared();
+    desktop.send(Output::Connect);
+    wait(&desktop, |e| matches!(e, Event::Field(Some(_))));
+    desktop.send(preedit(&[("う", false)], None));
+    assert!(matches!(app.next(), Shown::Preedit(text, _) if !text.is_empty()));
+    app.call("FocusOut", &());
+    wait(&desktop, |e| *e == Event::Cancelled);
+    wait(&desktop, |e| *e == Event::Field(None));
+}
+
+/// 伏せる欄には変換中の文字列を出さず、伏せる欄だと知らせる。
+#[test]
+#[ignore = "needs fcitx5"]
+fn secret_fields_never_show_the_preedit() {
+    let session = Session::start("secret");
+    let desktop = session.desktop();
+    let app = App::new(&session);
+    app.call("SetCapability", &(PREEDIT | PASSWORD,));
+    app.call("FocusIn", &());
+    wait(&desktop, |e| matches!(e, Event::Field(Some(f)) if f.secret));
+    desktop.send(preedit(&[("ひみつ", false)], None));
+    desktop.send(Output::Commit("x".into()));
+    // 変換中の文字列は届かず、確定した字だけが届く。
+    assert_eq!(app.next(), Shown::Commit("x".into()));
+}
+
+/// fcitx5 が起動し直しても、アドオンは読み込まれたままで、つなぎ直す。
+#[test]
+#[ignore = "needs fcitx5"]
+fn a_restarted_fcitx_is_connected_again() {
+    let mut session = Session::start("restart");
+    let desktop = session.desktop();
+    session.launch();
+    wait(&desktop, |e| *e == Event::Connected(false));
+    wait(&desktop, |e| *e == Event::Connected(true));
+    let app = App::new(&session);
+    app.call("FocusIn", &());
+    wait(&desktop, |e| matches!(e, Event::Field(Some(_))));
+    desktop.send(Output::Commit("猫".into()));
+    assert_eq!(app.next(), Shown::Commit("猫".into()));
+}
