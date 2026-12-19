@@ -16,6 +16,8 @@ import { cx } from "@/ui/variants";
 export const CORNER_POSITION: Record<NotchCorner, string> = {
   "top-left":
     "top-[calc(var(--notch-center)-var(--notch-button)/2)] left-[calc(var(--notch-center)-var(--notch-button)/2)]",
+  "top-right":
+    "top-[calc(var(--notch-center)-var(--notch-button)/2)] right-[calc(var(--notch-center)-var(--notch-button)/2)]",
   "bottom-right":
     "right-[calc(var(--notch-center)-var(--notch-button)/2)] bottom-[calc(var(--notch-center)-var(--notch-button)/2)]",
 };
@@ -28,11 +30,14 @@ export const STRETCH_SLOT = {
   transformOrigin: "calc(100% - var(--notch-button) / 2) 50%",
 };
 
+/** 動くボタンを 1 つ置く角。右上は、ドキュメントの本文の中に置く（DocsBar） */
+type SlotCorner = Exclude<NotchCorner, "top-right">;
+
 /**
  * 角の箱。左上は、画面に固定した本文の窓（外枠 __root と同じ箱）にする。右下は、本文のカードの直後に置いた高さ 0 の箱を、
  * 窓の下端に張り付かせる（sticky）。ページの末尾では、カードの下端で止まり、カードと一緒に上がる
  */
-const BOX: Record<NotchCorner, string> = {
+const BOX: Record<SlotCorner, string> = {
   "top-left": "fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter)",
   // 角の外へ離れた登場前の姿（cornerMotion の SHIFT）は、この箱の外（外枠の上）へも出る。横のはみ出しは、ページ全体を囲む箱
   // （__root の isolate）が画面の幅で切る。ここで切ると、箱（本文の幅）の端でボタンが見切れる
@@ -40,7 +45,7 @@ const BOX: Record<NotchCorner, string> = {
 };
 
 type Props = Omit<ComponentProps<"div">, "ref"> & {
-  corner: NotchCorner;
+  corner: SlotCorner;
   /** ボタンを包む要素。出入りの動き（cornerMotion）が動かす */
   slotRef?: Ref<HTMLDivElement>;
   children: ReactNode;

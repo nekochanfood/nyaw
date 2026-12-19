@@ -1,5 +1,5 @@
 /**
- * 本文のカードの左上の角（右下の角は、ページの先頭へ戻るボタン。ScrollTop）を、ボタンの形にえぐる。えぐった所は黒い外枠の色で塗り、カードの縁がボタンの周りを
+ * 本文のカードの左上の角（右下の角は、ページの先頭へ戻るボタン。ScrollTop。右上の角は、ドキュメントの見出しとページの一覧。DocsBar）を、ボタンの形にえぐる。えぐった所は黒い外枠の色で塗り、カードの縁がボタンの周りを
  * 空き（GAP）を空けて囲み、両端はなめらかに左辺と上辺へつながる。
  * 形は、ボタンの円（半径 R = ボタンの半径 + GAP）を左辺と上辺に接する (R, R) に置き、左辺と上辺のそれぞれと、円に外から接する
  * 半径 FILLET の円弧でつなぐ（左辺と上辺の中間を通る対角線について対称）。ボタンはこの円の中心に置く（Header）。
@@ -64,25 +64,28 @@ export function cornerNotches(corner: NotchCorner) {
   }));
 }
 
-export type NotchCorner = "top-left" | "bottom-right";
+export type NotchCorner = "top-left" | "top-right" | "bottom-right";
 
-/** 右下の凹みは、左上の形を上下左右に反転して使う（凹みの箱の中心を軸に反転するので、箱を右下の角に置けばよい） */
+/** 左上のほかの凹みは、左上の形を反転して使う（凹みの箱の中心を軸に反転するので、箱をその角に置けばよい） */
 const CORNER_CLASS: Record<NotchCorner, string> = {
   "top-left": "top-0 left-0",
+  "top-right": "top-0 right-0 -scale-x-100",
   "bottom-right": "right-0 bottom-0 -scale-100",
 };
 
 function Notch({
   button,
   corner,
+  extend,
   className,
 }: {
   button: number;
   corner: NotchCorner;
+  extend?: number;
   className: string;
 }) {
   const r = button / 2 + NOTCH_GAP;
-  const path = notchPath(r, r, NOTCH_FILLET);
+  const path = notchPath(r, r, NOTCH_FILLET, extend);
   const size = 100;
   return (
     <svg
@@ -106,10 +109,22 @@ function Notch({
   );
 }
 
-export function CornerNotch({ corner = "top-left" }: { corner?: NotchCorner }) {
+/** `smallButtons` は、md 未満で横に並べるボタンの数。凹みを、その分だけ上辺に沿って伸ばす */
+export function CornerNotch({
+  corner = "top-left",
+  smallButtons = 1,
+}: {
+  corner?: NotchCorner;
+  smallButtons?: number;
+}) {
   return (
     <>
-      <Notch button={NOTCH_SMALL} corner={corner} className="md:hidden" />
+      <Notch
+        button={NOTCH_SMALL}
+        corner={corner}
+        extend={(smallButtons - 1) * (NOTCH_SMALL + NOTCH_GAP)}
+        className="md:hidden"
+      />
       <Notch button={NOTCH_LARGE} corner={corner} className="max-md:hidden" />
     </>
   );

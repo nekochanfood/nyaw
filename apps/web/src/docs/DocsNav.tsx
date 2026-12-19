@@ -271,7 +271,7 @@ function LinedCategory(props: CategoryProps) {
   );
 }
 
-/** 本文の左の目次。狭い画面では出さず、本文の上の帯（DocsBar）からページ一覧を開く */
+/** 本文の左の目次。狭い画面では出さず、右上の角のボタン（DocsBar）からページ一覧を開く */
 export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
   const t = useT("docs");
   return (

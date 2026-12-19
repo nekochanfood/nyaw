@@ -16,7 +16,7 @@ async function gotoMoving(page: Page, path: string) {
   await waitForFonts(page);
 }
 
-/** ページの一覧。広い画面は左の目次、狭い画面は帯のボタンで開くページ一覧 */
+/** ページの一覧。広い画面は左の目次、狭い画面は右上の角のボタンで開くページ一覧 */
 async function openPageList(page: Page, isMobile: boolean, button = "Pages") {
   if (!isMobile) return page.locator("#docs-sidebar");
   await page.locator("#docs-bar").getByRole("button", { name: button }).click();
@@ -37,17 +37,17 @@ async function openCategory(list: ReturnType<Page["locator"]>, name: string) {
   await expect(category).toHaveAttribute("aria-expanded", "true");
 }
 
-/** 開いたページ一覧は、スクロールしていても画面の左端に、帯の太さの余白を空けて出て、ヘッダーより手前になる */
+/** 開いたページ一覧は、スクロールしていても画面の右端に、帯の太さの余白を空けて出て、ヘッダーより手前になる */
 async function expectSheetOnTop(page: Page) {
   const sheet = page.getByRole("dialog");
-  const { height } = page.viewportSize()!;
+  const { width, height } = page.viewportSize()!;
   // 横からの入場が終わるまで待つ
   await expect
     .poll(async () => {
       const box = await sheet.boundingBox();
-      return box && [box.y, box.y + box.height, box.x].map(Math.round);
+      return box && [box.y, box.y + box.height, box.x + box.width].map(Math.round);
     })
-    .toEqual([8, height - 8, 8]);
+    .toEqual([8, height - 8, width - 8]);
   // ヘッダーの高さにある点で、いちばん手前の要素が一覧の中にある
   const onTop = await sheet.evaluate((el) => {
     const box = el.getBoundingClientRect();
@@ -724,7 +724,7 @@ test("表の見出しのセルは、本文のセルとも枠線とも違う面�
   expect(head!.fontWeight).toBe("700");
 });
 
-test("列は、スクロール中は画面に留まり、右の列と狭い画面の帯は末尾まで留まる", async ({
+test("列は、スクロール中は画面に留まり、右の列と右上の角のボタンは末尾まで留まる", async ({
   page,
   isMobile,
 }) => {
@@ -841,11 +841,11 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
     return depth;
   });
   expect(Math.abs(sidebarText!.y - card!.y - 32 - notch)).toBeLessThanOrEqual(2);
-  // 見出しの一覧が本文の上の帯になる幅では、帯の下を 2.5rem 空ける
+  // 見出しの一覧が右上の角のボタンになる幅では、角の凹みの下を 1rem 空ける
   await page.setViewportSize({ width: 1024, height: 800 });
   for (const [selector, top] of [
     ["#docs-sidebar .fd-page-tree-item-name", 32 + notch],
-    ["#nd-page [data-docs-title]", 56 + 40],
+    ["#nd-page [data-docs-title]", notch + 16],
   ] as const) {
     await expect
       .poll(async () =>
@@ -931,32 +931,54 @@ test("動きがあるときも、スクロールしてからページ一覧を�
   assertNoErrors();
 });
 
-test("狭い画面の帯のボタンと中の文字は、上下の中央に置く", async ({ page, isMobile }) => {
+test("狭い画面では、ページ一覧と見出しの一覧の丸いボタンを、右上の角に並べる", async ({
+  page,
+  isMobile,
+}) => {
   test.skip(!isMobile, "ページ一覧のボタンは狭い画面だけに出る");
   await gotoStill(page, "/ja/docs/e2e-components");
-  const offsets = await page.locator("#docs-bar button").evaluateAll((buttons) =>
-    buttons.map((button) => {
-      const middle = (box: DOMRect) => box.top + box.height / 2;
-      const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      range.selectNodeContents(walker.nextNode()!);
-      return {
-        button:
-          middle(button.getBoundingClientRect()) -
-          middle(button.closest("#docs-bar")!.getBoundingClientRect()),
-        text: middle(range.getBoundingClientRect()) - middle(button.getBoundingClientRect()),
-      };
-    }),
-  );
-  expect(offsets).toHaveLength(2);
-  for (const offset of offsets) {
-    // 帯の下の 1px の線の分を許す
-    expect(Math.abs(offset.button)).toBeLessThanOrEqual(1);
-    expect(Math.abs(offset.text)).toBeLessThanOrEqual(1);
+  const bar = page.locator("#docs-bar");
+  const pages = (await bar.getByRole("button", { name: "ページ一覧" }).boundingBox())!;
+  const outline = (await bar.getByRole("button", { name: "目次" }).boundingBox())!;
+  const menu = (await page.locator("[data-menu-trigger]").boundingBox())!;
+  const { width } = page.viewportSize()!;
+  // 角のボタンは、左上のメニューと左右対称の位置と大きさにする
+  expect([width - outline.x - outline.width, outline.y, outline.width, outline.height]).toEqual([
+    menu.x,
+    menu.y,
+    menu.width,
+    menu.height,
+  ]);
+  expect([pages.x + pages.width + 8, pages.y, pages.width]).toEqual([
+    outline.x,
+    outline.y,
+    outline.width,
+  ]);
+});
+
+test("前後のページへのカードは、ページの末尾で先頭へ戻るボタンに重ならない", async ({
+  page,
+  isMobile,
+}) => {
+  await gotoStill(page, "/en/docs/building");
+  const next = article(page).getByRole("link", { name: "Overview" }).last();
+  const top = page.getByRole("button", { name: "Back to top" });
+  for (const width of isMobile ? [page.viewportSize()!.width] : [900, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(top).toBeVisible();
+    // ボタンの周りの凹み（8px）も避ける
+    await expect
+      .poll(async () => {
+        const card = (await next.boundingBox())!;
+        const button = (await top.boundingBox())!;
+        return card.y + card.height <= button.y - 8 || card.x + card.width <= button.x - 8;
+      })
+      .toBe(true);
   }
 });
 
-test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile }) => {
+test("fumadocs-ui の半透明の指定は使わない", async ({ page }) => {
   await gotoStill(page, "/en/docs/e2e-components");
   const blurred = await page.evaluate(() =>
     [...document.querySelectorAll("#nd-docs-layout *")]
@@ -964,8 +986,6 @@ test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile
       .map((el) => el.outerHTML.slice(0, 120)),
   );
   expect(blurred).toEqual([]);
-  if (isMobile)
-    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(1 0 0)");
 });
 
 test("狭い画面のページ一覧は、描画の重いぼかしを使わない", async ({ page, isMobile }) => {
@@ -985,20 +1005,18 @@ test("狭い画面のページ一覧は、描画の重いぼかしを使わな�
   expect(effects.filter(Boolean)).toEqual([]);
 });
 
-test("幅の狭い画面では、帯のボタンから見出しの一覧を開き、読んでいる見出しを示す", async ({
+test("幅の狭い画面では、右上の角のボタンから見出しの一覧を開き、読んでいる見出しを示す", async ({
   page,
 }) => {
   const assertNoErrors = watchErrors(page);
   await page.setViewportSize({ width: 900, height: 700 });
   await gotoStill(page, "/ja/docs/e2e-components");
   const trigger = page.locator("[data-outline-trigger]");
-  await expect(trigger).toHaveText("目次");
-  const ringX = async () => (await trigger.locator("svg").first().boundingBox())!.x;
-  const before = await ringX();
+  await expect(trigger).toHaveAccessibleName("目次");
   await trigger.click();
   const outline = page.getByRole("dialog", { name: "目次" });
   await expect(outline.getByRole("listitem")).toHaveCount(7);
-  // 帯の一覧は、点を右に置き、見出しを右にそろえる
+  // この一覧は、点を右に置き、見出しを右にそろえる
   const item = outline.getByRole("listitem").first();
   await expect(item.getByRole("link")).toHaveCSS("text-align", "right");
   const row = (await item.boundingBox())!;
@@ -1009,41 +1027,19 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
   await expect
     .poll(async () => (await outline.boundingBox())!.x)
     .toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
-  // ボタンの名前と輪は、一覧の見出し（いちばん浅い階層）と点に X 座標をそろえる
-  const centre = (box: { x: number; width: number }) => box.x + box.width / 2;
+  // 一覧は、ボタンと周りの凹みの下に出す
+  const button = (await trigger.boundingBox())!;
   await expect
-    .poll(async () => {
-      const ring = (await trigger.locator("svg").boundingBox())!;
-      const label = (await trigger.getByText("目次").boundingBox())!;
-      const text = await item.getByRole("link").evaluate((el) => {
-        return el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
-      });
-      const point = (await item.locator("a[aria-hidden]").boundingBox())!;
-      return Math.max(
-        Math.abs(centre(ring) - centre(point)),
-        Math.abs(label.x + label.width - text),
-      );
-    })
-    .toBeLessThanOrEqual(0.5);
+    .poll(async () => (await outline.boundingBox())!.y)
+    .toBeGreaterThanOrEqual(button.y + button.height + 8);
   await outline.getByRole("link", { name: "ビルドと起動" }).click();
   await expect(page).toHaveURL(/#/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(trigger).toContainText("ビルドと起動");
-  // 前の名前は、押し出したら残さない
-  await expect(trigger).toHaveText("目次: ビルドと起動");
-  // 幅が変わる名前を左端に置き、進み具合の輪はその右に置く
-  const [name, ring] = await Promise.all(
-    [trigger.getByText("ビルドと起動"), trigger.locator("svg")].map(
-      async (part) => (await part.boundingBox())!,
-    ),
-  );
-  expect(ring!.x).toBeGreaterThanOrEqual(name!.x + name!.width);
-  // 帯の右端に置くので、名前の幅が変わっても輪は動かない
-  expect(Math.abs((await ringX()) - before)).toBeLessThanOrEqual(1);
+  await expect(trigger).toHaveAccessibleName("目次 ビルドと起動");
   assertNoErrors();
 });
 
-test("見出しへのリンクは、固定した帯の下に見出しを出す", async ({ page, isMobile }) => {
+test("見出しへのリンクは、角のボタンの下に見出しを出す", async ({ page, isMobile }) => {
   await gotoMoving(page, "/en/docs/e2e-components");
   if (isMobile) await page.locator("[data-outline-trigger]").click();
   const toc = isMobile ? page.getByRole("dialog") : page.locator("#nd-toc");
@@ -1057,10 +1053,10 @@ test("見出しへのリンクは、固定した帯の下に見出しを出す",
   }
   await expect(page).toHaveURL(/#build-and-run$/);
   const heading = article(page).locator("#build-and-run");
-  // 固定した帯（ヘッダー、狭い画面の見出しの帯）の下端
+  // 上端の帯と、狭い画面の角のボタンの下端
   const covered = await page.evaluate(() =>
     Math.max(
-      ...["header", "#docs-bar"].map((selector) => {
+      ...["header", "[data-outline-trigger]"].map((selector) => {
         const box = document.querySelector(selector)?.getBoundingClientRect();
         return box?.height ? box.bottom : 0;
       }),
