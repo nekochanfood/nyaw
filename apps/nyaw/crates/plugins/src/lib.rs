@@ -1569,7 +1569,7 @@ fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut 
         let (written, removed) = cx.background_executor().spawn(async move { write() }).await;
         let (written, gone, dropped) = match written {
             Ok((n, gone, dropped)) => (Ok(n), gone, dropped),
-            Err(e) => (Err(Notice::new(unsaved, e)), Vec::new(), None),
+            Err(e) => (Err(Notice::new(unsaved, e)), Vec::new(), Vec::new()),
         };
         let removed = removed.map(|r| r.map_err(|e| Notice::new("plugins.remove_failed", e)));
         cx.update(|cx| {
@@ -1579,17 +1579,47 @@ fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut 
                 let notice = Notice::new("plugins.enable_gone", gone.join(", "));
                 add_notice(notice, Clears::NextAction, cx);
             }
-            // ほかの nyaw が無効にしたり替えたりしたので書かなかった有効は、この nyaw でも取り消す（書いたファイルから
-            // 許可を作り直し、そのプラグインを止める）。見張りがもうそのファイルを読んでいても作り直すよう、前に読んだ
-            // ファイルは忘れる。
-            if let Some(file) = dropped {
-                cx.global_mut::<Plugins>().on_disk = None;
-                refresh_approvals(file, cx);
+            // ほかの nyaw が無効にしたり替えたりしたので書かなかった有効は、この nyaw でも取り消す。
+            if !dropped.is_empty() {
+                withdraw(dropped, cx);
                 add_notice(changed(), Clears::NextAction, cx);
             }
         });
     })
     .detach();
+}
+
+/// 保存で書かなかった有効 `dropped`（ID と許可）を取り消し、そのプラグインをすぐに止める（[`manage`] で無効にするのと
+/// 同じ手順）。この nyaw がその後でほかの許可に替えていたら、そのままにする。許可は次の見張りでファイルから作り直す
+/// （書いた時点のファイルは、ほかの保存が後で終わると古いので使わない。見張りがもうそのファイルを読んでいても作り直す
+/// よう、前に読んだファイルは忘れる）。
+fn withdraw(dropped: Vec<(String, Grant)>, cx: &mut App) {
+    let keys: Vec<String> = cx.update_global::<Plugins, _>(|plugins, _| {
+        plugins.on_disk = None;
+        let mut keys = Vec::new();
+        for (id, grant) in dropped {
+            if plugins.approvals.get(&id) != Some(&grant) {
+                continue;
+            }
+            plugins.approvals.remove(&id);
+            let ours = |p: &&mut Plugin| {
+                p.source == Source::Installed && p.manifest.as_ref().is_some_and(|m| m.id == id)
+            };
+            let Some(plugin) = plugins.list.iter_mut().find(ours) else {
+                continue;
+            };
+            plugin.vm = None;
+            plugin.disabled = true;
+            let key = plugin.key();
+            plugins.request_reload(&key);
+            plugins.prune(&key);
+            keys.push(key);
+        }
+        keys
+    });
+    for key in keys {
+        notify(&key, cx);
+    }
 }
 
 /// 番号 `upto` までの変更の保存（と削除）の結果を通知に当てる。成功なら、書けた変更の番号の上限が届く。
@@ -1671,8 +1701,8 @@ pub fn notices(cx: &App) -> Vec<Notice> {
 type Write = Box<dyn FnOnce() -> (std::io::Result<Written>, Option<std::io::Result<()>>) + Send>;
 
 /// 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID、条件が合わずに書かなかった有効（[`Edit::GrantIf`]）
-/// があれば書いた許可。
-type Written = (u64, Vec<String>, Option<Approvals>);
+/// の ID と許可。
+type Written = (u64, Vec<String>, Vec<(String, Grant)>);
 
 /// 頼んだ時点の変更の番号と、許可を書く処理。
 type Save = (u64, Write);
@@ -1713,18 +1743,22 @@ impl Pending {
     }
 
     /// 読み直したファイル `enabled` に当てて書く（[`Edit::GrantIf`] の条件を確かめる）。条件が合わずに書かなかった
-    /// 有効があったかも返す。
-    fn write_to(&self, enabled: &mut Approvals) -> (Vec<String>, bool) {
-        let mut dropped = false;
+    /// 有効の ID と許可も返す。
+    fn write_to(&self, enabled: &mut Approvals) -> (Vec<String>, Vec<(String, Grant)>) {
+        let mut dropped = Vec::new();
         let gone = self.apply_with(enabled, Some(&mut dropped));
         (gone, dropped)
     }
 
-    fn apply_with(&self, enabled: &mut Approvals, mut writing: Option<&mut bool>) -> Vec<String> {
+    fn apply_with(
+        &self,
+        enabled: &mut Approvals,
+        mut writing: Option<&mut Vec<(String, Grant)>>,
+    ) -> Vec<String> {
         let mut gone: Vec<(String, PathBuf)> = Vec::new();
         for (_, change) in &self.changes {
             match change {
-                Edit::GrantIf(id, _, expected)
+                Edit::GrantIf(id, grant, expected)
                     if writing.is_some() && enabled.get(id) != expected.as_ref() =>
                 {
                     logger::info!(
@@ -1732,7 +1766,7 @@ impl Pending {
                         plugin = id
                     );
                     if let Some(dropped) = writing.as_deref_mut() {
-                        *dropped = true;
+                        dropped.push((id.clone(), grant.clone()));
                     }
                 }
                 Edit::Grant(id, grant) | Edit::GrantIf(id, grant, _) => {
@@ -1810,7 +1844,7 @@ impl Plugins {
                 Store::Memory => {
                     lock(&pending).forget(&snapshot);
                     return (
-                        Ok((snapshot.n, Vec::new(), None)),
+                        Ok((snapshot.n, Vec::new(), Vec::new())),
                         remove.as_deref().map(remove_entry),
                     );
                 }
@@ -1831,13 +1865,11 @@ impl Plugins {
                 if let Some(dir) = &remove {
                     enabled.retain(|_, grant| grant.dir != *dir);
                 }
-                let text = toml::to_string(&ApprovalFile {
-                    enabled: enabled.clone(),
-                })
-                .map_err(std::io::Error::other)?;
+                let text =
+                    toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
                 os::replace_file(&path, &text)?;
                 removed = remove.as_deref().map(remove_entry);
-                Ok((snapshot.n, gone, dropped.then_some(enabled)))
+                Ok((snapshot.n, gone, dropped))
             });
             if written.is_ok() {
                 lock(&pending).forget(&snapshot);

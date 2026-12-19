@@ -939,7 +939,12 @@ fn edits_touch_only_the_folders_they_name() {
     ));
     checked.push(Edit::GrantIf("com.example.d".into(), grant(&here), None));
     let mut file = enabled.clone();
-    assert!(checked.write_to(&mut file).1, "書かなかったことを知らせる");
+    let (_, dropped) = checked.write_to(&mut file);
+    assert_eq!(
+        dropped,
+        [("com.example.c".to_string(), newer.clone())],
+        "書かなかった有効を知らせる"
+    );
     assert_eq!(file.get("com.example.c"), enabled.get("com.example.c"));
     assert_eq!(file.get("com.example.d"), Some(&grant(&here)));
     let mut view = enabled.clone();
