@@ -242,7 +242,13 @@ test("メニューの面が広がり始めるまでボタンを隠さない", as
     const observer = new MutationObserver(() => {
       if (button.style.opacity !== "0") {
         const panel = document.querySelector<HTMLElement>("[data-menu-panel]");
-        if (panel && panel.offsetWidth > width) grown = true;
+        // 箱は初めから大きいので、切り抜きの中心にあるアイコンで見えている幅を測る
+        const icon = panel?.querySelector("[data-menu-icon]");
+        if (panel && icon) {
+          const rect = icon.getBoundingClientRect();
+          const visibleWidth = rect.left + rect.right - 2 * panel.getBoundingClientRect().left;
+          if (visibleWidth > width + 0.5) grown = true;
+        }
         return;
       }
       observer.disconnect();

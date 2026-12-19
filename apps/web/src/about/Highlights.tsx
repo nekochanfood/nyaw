@@ -151,11 +151,13 @@ const SlideItem = memo(function SlideItem({
   slide,
   index,
   active,
+  play,
   onPick,
 }: {
   slide: Slide;
   index: number;
   active: boolean;
+  play: boolean;
   onPick: (i: number) => void;
 }) {
   return (
@@ -172,7 +174,7 @@ const SlideItem = memo(function SlideItem({
           !active && "cursor-pointer opacity-40 hover:opacity-60",
         )}
       >
-        {slide.art?.(active)}
+        {slide.art?.(play)}
       </button>
     </li>
   );
@@ -200,6 +202,7 @@ export function Highlights() {
     plugins,
   );
   const [selected, setSelected] = useState(0);
+  const [settled, setSettled] = useState<number | null>(0);
   // 抜けていく途中の説明（動きを減らす設定では出さない）と、進んだ向き（次へ 1、前へ -1）
   const [leaving, setLeaving] = useState<number[]>([]);
   const step = useRef<1 | -1>(1);
@@ -207,9 +210,14 @@ export function Highlights() {
   const [edges, setEdges] = useState({ prev: false, next: true });
   useEffect(() => {
     if (!api) return;
+    let pending = false;
+    // ドラッグ中は、指を離すまで選んだスライドが変わらないので、通り過ぎるスライドを止まったことにしない
+    let dragging = false;
     const update = () => {
       const i = api.selectedScrollSnap();
       if (i !== last.current) {
+        pending = !reducedMotion();
+        setSettled(pending ? null : i);
         step.current = i > last.current ? 1 : -1;
         const from = last.current;
         setLeaving((l) =>
@@ -222,10 +230,46 @@ export function Highlights() {
       const next = api.canScrollNext();
       setEdges((e) => (e.prev === prev && e.next === next ? e : { prev, next }));
     };
-    update();
-    api.on("select", update).on("reInit", update);
+    const settle = () => {
+      pending = false;
+      setSettled(api.selectedScrollSnap());
+    };
+    // 完全停止までの微動は長いので、残りがスライド幅の 1% に入ったら再生する。
+    // 等間隔のスナップ位置と進捗だけを使い、移動中に DOM を測らない。
+    const scroll = () => {
+      if (!pending || dragging) return;
+      const snaps = api.scrollSnapList();
+      const distance = Math.abs(api.scrollProgress() - snaps[api.selectedScrollSnap()]);
+      if (distance <= (snaps[1] - snaps[0]) * 0.01) settle();
+    };
+    const press = () => {
+      dragging = true;
+    };
+    const release = () => {
+      dragging = false;
+    };
+    const reset = () => {
+      // 作り直したエンジンは前のドラッグを引き継がない（作り直しでは pointerUp が来ない）
+      dragging = false;
+      update();
+      settle();
+    };
+    reset();
+    api
+      .on("select", update)
+      .on("reInit", reset)
+      .on("settle", settle)
+      .on("scroll", scroll)
+      .on("pointerDown", press)
+      .on("pointerUp", release);
     return () => {
-      api.off("select", update).off("reInit", update);
+      api
+        .off("select", update)
+        .off("reInit", reset)
+        .off("settle", settle)
+        .off("scroll", scroll)
+        .off("pointerDown", press)
+        .off("pointerUp", release);
     };
   }, [api]);
 
@@ -351,7 +395,14 @@ export function Highlights() {
           <div ref={viewport}>
             <ul className={`flex touch-pan-y ${gapOffset}`}>
               {slides.map((slide, i) => (
-                <SlideItem key={i} slide={slide} index={i} active={i === selected} onPick={pick} />
+                <SlideItem
+                  key={i}
+                  slide={slide}
+                  index={i}
+                  active={i === selected}
+                  play={i === selected && i === settled}
+                  onPick={pick}
+                />
               ))}
             </ul>
           </div>

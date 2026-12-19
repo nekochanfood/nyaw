@@ -1127,7 +1127,12 @@ test("ページ一覧をスクロールして閉じても、ボタンの絵は�
       const box = target.getBoundingClientRect();
       return box.top + box.height / 2;
     };
-    return middle(el.querySelector("[data-menu-icon]")!) - middle(el);
+    // 箱の下側で切り取られた分を除き、見えている面の中心と比べる
+    const inset = getComputedStyle(el)
+      .clipPath.split(" round")[0]
+      .match(/[\d.]+px/g);
+    const bottom = inset?.[2] ? parseFloat(inset[2]) : 0;
+    return middle(el.querySelector("[data-menu-icon]")!) - (middle(el) - bottom / 2);
   });
   expect(Math.abs(gap)).toBeLessThan(1);
 });
