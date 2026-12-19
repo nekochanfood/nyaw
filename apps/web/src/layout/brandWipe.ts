@@ -8,6 +8,7 @@
 /** 帯の動き。assets/animations/logo-full/build.mjs の SWEEP のフレーム（introLogo.test.ts が確かめる） */
 export const SWEEP = { from: 64, to: 174, fps: 60 };
 export const WIPE_FROM = 120;
+export const WIPE_TO = WIPE_FROM + (SWEEP.to - SWEEP.from);
 export const SWEEP_MS = ((SWEEP.to - SWEEP.from) * 1000) / SWEEP.fps;
 
 /** CSS の cubic-bezier(0.85, 0, 0.15, 1)。Lottie の帯の緩急（build.mjs の CIRC_IN_OUT）と同じ */
@@ -30,16 +31,14 @@ export function circInOut(t: number) {
 const targets = () =>
   document.querySelectorAll<HTMLElement>("#loading-screen.brand-wipe, #loading-screen .brand-mask");
 
-/** ロゴの再生が `frame` のときの塗り替えを置く。帯が動き終えたら、塗り替えを終える */
+/** ロゴの再生が `frame` のときの塗り替えを置く。ロゴが静止した後も同じ速さで進める */
 export function sweepBrand(frame: number) {
   const root = document.documentElement.dataset;
   // 塗り替えを見せずに、はじめからブランドの色にしているとき（別のページから移ってきたとき）は進めない
-  if (frame < SWEEP.from || ("brandIn" in root && !("brandWiping" in root))) return;
-  // 丸が先に動き始めるとき、enterBubbles が背景を完成色に切り替えないようにする。
+  if (frame < WIPE_FROM || ("brandIn" in root && !("brandWiping" in root))) return;
   root.brandWiping = "";
-  if (frame < WIPE_FROM) return;
-  if (frame >= SWEEP.to) return finishBrand();
-  const e = circInOut((frame - WIPE_FROM) / (SWEEP.to - WIPE_FROM));
+  if (frame >= WIPE_TO) return finishBrand();
+  const e = circInOut((frame - WIPE_FROM) / (WIPE_TO - WIPE_FROM));
   for (const el of targets()) el.style.setProperty("--wipe", String(e));
 }
 

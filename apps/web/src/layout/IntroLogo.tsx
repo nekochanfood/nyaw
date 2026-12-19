@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { enterBubbles } from "@/bubbles/intro";
-import { finishBrand, SWEEP, sweepBrand } from "@/layout/brandWipe";
+import { finishBrand, SWEEP, sweepBrand, WIPE_FROM, WIPE_TO } from "@/layout/brandWipe";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { cx } from "@/ui/variants";
@@ -105,30 +105,38 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
   // 同じ層にロゴの SVG が描かれ、塗り替えのたびに SVG ごと描き直される。Android ではこの描き直しが間に合わず、ロゴが点滅して
   // フレームレートが落ちる。箱ごと動かすので、SVG の層だけが端数の位置にずれることはない。置き場所へ渡すときに外れる（IntroLogoSlot）
   node.style.willChange = "transform";
+  let continuation = 0;
   return {
     node,
     play: (onSweep) =>
       new Promise((resolve) => {
         let swept = false;
         const watch = () => {
-          // 斜めの帯が動き出すフレーム（SWEEP.from）で、背景の丸のイントロを始める。地の色は右耳がぴくっと動いてから塗り替える
-          if (outside.parentNode) {
-            if (anim.currentFrame >= SWEEP.to) clearMask();
-            else silhouette?.goToAndStop(anim.currentFrame, true);
-          }
+          silhouette?.goToAndStop(anim.currentFrame, true);
           sweepBrand(anim.currentFrame);
-          if (swept || anim.currentFrame < SWEEP.from) return;
+          if (swept || anim.currentFrame < WIPE_FROM) return;
           swept = true;
           onSweep?.();
         };
         anim.addEventListener("enterFrame", watch);
         const done = () => {
-          clearMask();
           anim.removeEventListener("enterFrame", watch);
           anim.removeEventListener("complete", done);
-          if ("brandWiping" in document.documentElement.dataset) finishBrand();
-          node.dataset.introReady = "";
-          resolve();
+          // ロゴの最終フレームを保ったまま、残りのワイプを進める。
+          const start = performance.now();
+          const last = anim.currentFrame;
+          const advance = () => {
+            const frame = last + ((performance.now() - start) * SWEEP.fps) / 1000;
+            if (outside.parentNode) sweepBrand(frame);
+            if (outside.parentNode && frame < WIPE_TO) {
+              continuation = requestAnimationFrame(advance);
+              return;
+            }
+            clearMask();
+            node.dataset.introReady = "";
+            resolve();
+          };
+          advance();
         };
         anim.addEventListener("complete", done);
         anim.playSegments(segment(animationData, "intro"), true);
@@ -139,6 +147,7 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
       node.dataset.introReady = "";
     },
     destroy: () => {
+      cancelAnimationFrame(continuation);
       clearMask();
       anim.destroy();
     },
