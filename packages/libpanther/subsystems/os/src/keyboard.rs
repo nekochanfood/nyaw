@@ -32,6 +32,8 @@ pub struct Settings {
     pub caps_lock: bool,
     pub num_lock: bool,
     pub error: Option<String>,
+    /// OS が入力の送信を断った（Wayland の portal で、キーの送信を許されなかった）。
+    pub denied: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
