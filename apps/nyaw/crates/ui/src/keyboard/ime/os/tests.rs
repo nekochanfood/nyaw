@@ -233,6 +233,26 @@ fn commits_go_to_the_field_that_showed_the_preedit(cx: &mut TestAppContext) {
     assert_eq!(committed_to(cx), [1]);
 }
 
+/// 変換中の文字列を出さないまま答えを待つ間に入力欄が移っても、確定した文字列はキーを打った入力欄の番号で送る（移った先の
+/// 入力欄には入れない）。
+#[gpui::test]
+fn commits_without_a_preedit_go_to_the_field_that_was_typed_in(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    cx.update(|cx| {
+        event(Event::Field(None), cx);
+        event(
+            Event::Field(Some(Target {
+                id: 3,
+                secret: false,
+            })),
+            cx,
+        );
+    });
+    answer(cx, "あ", "", true);
+    assert_eq!(committed_to(cx), [1]);
+}
+
 /// 終えた入力の答えを待つ間に打ったキーは、変換が取り消されても送る。
 #[gpui::test]
 fn keys_typed_while_leaving_survive_a_cancel(cx: &mut TestAppContext) {

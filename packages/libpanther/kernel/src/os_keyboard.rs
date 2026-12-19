@@ -73,6 +73,8 @@ impl<B: VrBackend> Kernel<B> {
         let mut waiting: Vec<PanelId> = Vec::new();
         // 先に送るキーを待っている、変換した文字がある。別のパネルのキーも、それを追い越さない。
         let mut composed_waits = false;
+        // 先に送る変換した文字を待っている、キーがある。別のパネルの変換した文字も、それを追い越さない。
+        let mut keys_wait = false;
         for mut key in pending {
             let desktop = self.subsystems.desktop_ime.as_ref();
             let behind = key.mirrored.is_some_and(|window| window != foreground);
@@ -82,7 +84,9 @@ impl<B: VrBackend> Kernel<B> {
             }
             let delivering = match key.input {
                 OsInput::Keys(_) => composed_waits || desktop.is_some_and(|d| d.busy()),
-                OsInput::Composed(_) => self.os_keyboard.as_ref().is_some_and(|w| w.busy()),
+                OsInput::Composed(_) => {
+                    keys_wait || self.os_keyboard.as_ref().is_some_and(|w| w.busy())
+                }
             };
             if behind && now.saturating_duration_since(key.since) > PENDING_TTL
                 || self.mirrored_window(key.panel) != key.mirrored
@@ -93,6 +97,7 @@ impl<B: VrBackend> Kernel<B> {
                 );
             } else if waiting.contains(&key.panel) || behind || delivering {
                 composed_waits |= delivering && matches!(key.input, OsInput::Composed(_));
+                keys_wait |= delivering && matches!(key.input, OsInput::Keys(_));
                 waiting.push(key.panel);
                 self.pending_os_input.push(key);
             } else {
