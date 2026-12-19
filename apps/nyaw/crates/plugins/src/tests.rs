@@ -942,7 +942,7 @@ fn edits_touch_only_the_folders_they_name() {
     let (_, dropped) = checked.write_to(&mut file);
     assert_eq!(
         dropped,
-        [("com.example.c".to_string(), newer.clone())],
+        [(1, "com.example.c".to_string())],
         "書かなかった有効を知らせる"
     );
     assert_eq!(file.get("com.example.c"), enabled.get("com.example.c"));
@@ -988,7 +988,7 @@ fn a_removal_revokes_its_folder_in_either_save_order() {
     assert!(y.save(None).1().0.is_ok());
     assert_eq!(read_approvals(&path).unwrap().len(), 1);
 
-    let (written, removed) = removal();
+    let (written, removed, _) = removal();
     assert!(written.is_ok());
     assert!(matches!(removed, Some(Ok(()))));
     assert!(
@@ -1021,7 +1021,7 @@ fn race_child() {
         ..Plugins::default()
     };
     let save = |plugins: &mut Plugins, remove: Option<PathBuf>| {
-        let (written, removed) = plugins.save(remove).1();
+        let (written, removed, _) = plugins.save(remove).1();
         written.unwrap();
         if let Some(removed) = removed {
             removed.unwrap();

@@ -460,6 +460,9 @@ pub struct Plugins {
     /// 読んでいる間に無効にされたら、その確定では有効にしない（遅れて終わった確定で、利用者が無効にしたものを戻さない
     /// ため）。
     revoked: HashMap<PathBuf, u64>,
+    /// ID ごとの、今の許可をこの nyaw で与えた変更の番号（[`Pending`]）。保存で書かなかった確定を取り消すときに、その
+    /// 確定が与えた許可だけを外す（同じ中身を後で有効にし直して書けた許可は残す）。
+    granted_by: HashMap<String, u64>,
     /// 開いている WebSocket（ID → 開いたプラグインと読み込み、つないでいるもの）。落とすと閉じる。
     sockets: HashMap<u64, (String, u64, net::websocket::WebSocket)>,
     /// 開いている OSCQuery のサーバー（プラグイン → 開いた読み込みと、サーバー）。落とすと止まる。
@@ -1566,10 +1569,11 @@ enum Clears {
 fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut App) {
     let (upto, write) = save;
     cx.spawn(async move |cx| {
-        let (written, removed) = cx.background_executor().spawn(async move { write() }).await;
-        let (written, gone, dropped) = match written {
-            Ok((n, gone, dropped)) => (Ok(n), gone, dropped),
-            Err(e) => (Err(Notice::new(unsaved, e)), Vec::new(), Vec::new()),
+        let (written, removed, dropped) =
+            cx.background_executor().spawn(async move { write() }).await;
+        let (written, gone) = match written {
+            Ok((n, gone)) => (Ok(n), gone),
+            Err(e) => (Err(Notice::new(unsaved, e)), Vec::new()),
         };
         let removed = removed.map(|r| r.map_err(|e| Notice::new("plugins.remove_failed", e)));
         cx.update(|cx| {
@@ -1589,31 +1593,31 @@ fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut 
     .detach();
 }
 
-/// 保存で書かなかった有効 `dropped`（ID と許可）を取り消し、そのプラグインをすぐに止める（[`manage`] で無効にするのと
-/// 同じ手順）。この nyaw がその後でほかの許可に替えていたら、そのままにする。許可は次の見張りでファイルから作り直す
-/// （書いた時点のファイルは、ほかの保存が後で終わると古いので使わない。見張りがもうそのファイルを読んでいても作り直す
-/// よう、前に読んだファイルは忘れる）。
-fn withdraw(dropped: Vec<(String, Grant)>, cx: &mut App) {
+/// 保存で書かなかった有効 `dropped`（変更の番号と ID）を取り消す。今の許可がその変更で与えたものなら外し（同じ中身を
+/// 後で有効にし直して書けた許可は残す）、今の許可で動かせないインストール済みのプラグインは、すぐに止める（[`manage`] で
+/// 無効にするのと同じ手順）。許可は次の見張りでファイルから作り直す（書いた時点のファイルは、ほかの保存が後で終わると
+/// 古いので使わない。見張りがもうそのファイルを読んでいても作り直すよう、前に読んだファイルは忘れる）。
+fn withdraw(dropped: Vec<Dropped>, cx: &mut App) {
     let keys: Vec<String> = cx.update_global::<Plugins, _>(|plugins, _| {
         plugins.on_disk = None;
-        let mut keys = Vec::new();
-        for (id, grant) in dropped {
-            if plugins.approvals.get(&id) != Some(&grant) {
-                continue;
+        for (n, id) in dropped {
+            if plugins.granted_by.get(&id) == Some(&n) {
+                plugins.granted_by.remove(&id);
+                plugins.approvals.remove(&id);
             }
-            plugins.approvals.remove(&id);
-            let ours = |p: &&mut Plugin| {
-                p.source == Source::Installed && p.manifest.as_ref().is_some_and(|m| m.id == id)
-            };
-            let Some(plugin) = plugins.list.iter_mut().find(ours) else {
-                continue;
-            };
-            plugin.vm = None;
-            plugin.disabled = true;
-            let key = plugin.key();
-            plugins.request_reload(&key);
-            plugins.prune(&key);
-            keys.push(key);
+        }
+        let approvals = &plugins.approvals;
+        let keys: Vec<String> = (plugins.list.iter())
+            .filter(|p| p.vm.is_some() && !allowed_by(p, approvals))
+            .map(Plugin::key)
+            .collect();
+        for key in &keys {
+            if let Some(plugin) = plugins.find_mut(key) {
+                plugin.vm = None;
+                plugin.disabled = true;
+            }
+            plugins.request_reload(key);
+            plugins.prune(key);
         }
         keys
     });
@@ -1697,12 +1701,21 @@ pub fn notices(cx: &App) -> Vec<Notice> {
         .unwrap_or_default()
 }
 
-/// 許可を書く処理: [`Written`] と、フォルダーを消した結果（消すように頼んだときだけ）を返す。
-type Write = Box<dyn FnOnce() -> (std::io::Result<Written>, Option<std::io::Result<()>>) + Send>;
+/// 許可を書く処理: [`Written`] と、フォルダーを消した結果（消すように頼んだときだけ）、条件が合わずに書かなかった
+/// 有効（書けなかったときも）を返す。
+type Write = Box<
+    dyn FnOnce() -> (
+            std::io::Result<Written>,
+            Option<std::io::Result<()>>,
+            Vec<Dropped>,
+        ) + Send,
+>;
 
-/// 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID、条件が合わずに書かなかった有効（[`Edit::GrantIf`]）
-/// の ID と許可。
-type Written = (u64, Vec<String>, Vec<(String, Grant)>);
+/// 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID。
+type Written = (u64, Vec<String>);
+
+/// 条件が合わずに書かなかった有効（[`Edit::GrantIf`]）の、変更の番号と ID。
+type Dropped = (u64, String);
 
 /// 頼んだ時点の変更の番号と、許可を書く処理。
 type Save = (u64, Write);
@@ -1743,8 +1756,8 @@ impl Pending {
     }
 
     /// 読み直したファイル `enabled` に当てて書く（[`Edit::GrantIf`] の条件を確かめる）。条件が合わずに書かなかった
-    /// 有効の ID と許可も返す。
-    fn write_to(&self, enabled: &mut Approvals) -> (Vec<String>, Vec<(String, Grant)>) {
+    /// 有効の、変更の番号と ID も返す。
+    fn write_to(&self, enabled: &mut Approvals) -> (Vec<String>, Vec<Dropped>) {
         let mut dropped = Vec::new();
         let gone = self.apply_with(enabled, Some(&mut dropped));
         (gone, dropped)
@@ -1753,12 +1766,12 @@ impl Pending {
     fn apply_with(
         &self,
         enabled: &mut Approvals,
-        mut writing: Option<&mut Vec<(String, Grant)>>,
+        mut writing: Option<&mut Vec<Dropped>>,
     ) -> Vec<String> {
         let mut gone: Vec<(String, PathBuf)> = Vec::new();
-        for (_, change) in &self.changes {
+        for (n, change) in &self.changes {
             match change {
-                Edit::GrantIf(id, grant, expected)
+                Edit::GrantIf(id, _, expected)
                     if writing.is_some() && enabled.get(id) != expected.as_ref() =>
                 {
                     logger::info!(
@@ -1766,7 +1779,7 @@ impl Pending {
                         plugin = id
                     );
                     if let Some(dropped) = writing.as_deref_mut() {
-                        dropped.push((id.clone(), grant.clone()));
+                        dropped.push((*n, id.clone()));
                     }
                 }
                 Edit::Grant(id, grant) | Edit::GrantIf(id, grant, _) => {
@@ -1810,14 +1823,18 @@ impl Plugins {
     /// ID `id` に許可 `grant` を与え、保存を待つ変更に加える。
     fn grant(&mut self, id: &str, grant: Grant) {
         self.approvals.insert(id.to_string(), grant.clone());
-        lock(&self.pending).push(Edit::Grant(id.to_string(), grant));
+        let mut pending = lock(&self.pending);
+        pending.push(Edit::Grant(id.to_string(), grant));
+        self.granted_by.insert(id.to_string(), pending.n);
     }
 
     /// [`Plugins::grant`] と同じだが、保存のときにファイルでのこの ID への許可が `on_file` のままのときだけ書く
     /// （[`Edit::GrantIf`]）。
     fn grant_if(&mut self, id: &str, grant: Grant, on_file: Option<Grant>) {
         self.approvals.insert(id.to_string(), grant.clone());
-        lock(&self.pending).push(Edit::GrantIf(id.to_string(), grant, on_file));
+        let mut pending = lock(&self.pending);
+        pending.push(Edit::GrantIf(id.to_string(), grant, on_file));
+        self.granted_by.insert(id.to_string(), pending.n);
     }
 
     /// ID `id` のフォルダー `dir` への許可を消し、保存を待つ変更に加える。
@@ -1825,6 +1842,7 @@ impl Plugins {
         *self.revoked.entry(dir.clone()).or_default() += 1;
         if self.approvals.get(id).is_some_and(|grant| grant.dir == dir) {
             self.approvals.remove(id);
+            self.granted_by.remove(id);
         }
         lock(&self.pending).push(Edit::Revoke(id.to_string(), dir));
     }
@@ -1844,22 +1862,25 @@ impl Plugins {
                 Store::Memory => {
                     lock(&pending).forget(&snapshot);
                     return (
-                        Ok((snapshot.n, Vec::new(), Vec::new())),
+                        Ok((snapshot.n, Vec::new())),
                         remove.as_deref().map(remove_entry),
+                        Vec::new(),
                     );
                 }
                 Store::Unknown => {
                     let e = std::io::Error::other("the config folder is unknown");
-                    return (Err(e), None);
+                    return (Err(e), None, Vec::new());
                 }
                 Store::File(path) => path,
             };
             // ほかの nyaw が同じファイルを書いていても、その変更を戻さないよう、読み直してから、この nyaw の変更だけを
             // 当てる。読み直してから書くまでは、ほかの nyaw にも書かせない。
             let mut removed = None;
+            let mut dropped = Vec::new();
             let written = os::locked(&path.with_extension("lock"), || {
                 let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
-                let (gone, dropped) = snapshot.write_to(&mut enabled);
+                let (gone, rejected) = snapshot.write_to(&mut enabled);
+                dropped = rejected;
                 // 消すフォルダーへの許可は、ここで必ず消す（取り消しの変更をほかの保存が先に書いた後で、ほかの nyaw が
                 // このフォルダーへの許可を書いていることがある）。
                 if let Some(dir) = &remove {
@@ -1869,12 +1890,18 @@ impl Plugins {
                     toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
                 os::replace_file(&path, &text)?;
                 removed = remove.as_deref().map(remove_entry);
-                Ok((snapshot.n, gone, dropped))
+                Ok((snapshot.n, gone))
             });
+            // 条件が合わずに書かなかった確定は、書けなかったときも列から外す（読み直したファイルで、もう条件が合わないと
+            // 分かったので、次の保存で書いたり、見張りが当て直したりしない）。
+            if !dropped.is_empty() {
+                let numbers: Vec<u64> = dropped.iter().map(|(n, _)| *n).collect();
+                lock(&pending).changes.retain(|(n, _)| !numbers.contains(n));
+            }
             if written.is_ok() {
                 lock(&pending).forget(&snapshot);
             }
-            (written, removed)
+            (written, removed, dropped)
         });
         (upto, write)
     }
