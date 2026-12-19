@@ -10,7 +10,8 @@
 //   バイト単位の位置で、負なら出さない。空の `segments` は、出していた文字列を消す。
 // - `Commit(s text, t field) -> b`: 出していた文字列を消し、`text` を確定した文字列として入れる。`field` は入れる先の
 //   入力欄の番号で、今の入力欄と違えば入れない（確定するまでにフォーカスが別の入力欄へ移ったとき）。
-// - `State() -> (bbt)`: 文字を入れられる入力欄があるか、伏せる欄（パスワードなど）か、その入力欄の番号。
+// - `State() -> (bbt)`: 文字を入れられる入力欄があるか、伏せる欄（パスワードなど）か、その入力欄の番号。番号は、入力欄が
+//   フォーカスを得るたびに新しくなる。
 // - シグナル `Changed(bbt)`: `State` の中身が変わった。
 // - シグナル `Cancelled()`: 出していた文字列を、アプリの依頼によらず消した（物理キーボードで打った、入力欄がリセットされた）。
 //   入力欄を離れたときも出していた文字列は消すが、知らせるのは `Changed` だけにする（アプリは変換を続け、次の入力欄に出し直す）。
@@ -85,10 +86,23 @@ public:
                       cancel();
                   }
               });
-        for (auto type : {EventType::InputContextFocusIn, EventType::InputContextCapabilityChanged}) {
-            watch(type, EventWatcherPhase::PostInputMethod,
-                  [this](fcitx::Event &) { notify(nullptr); });
-        }
+        // フォーカスを得るたびに、入力欄に新しい番号を付ける（同じウィンドウの中で入力欄を移っても、同じ InputContext の
+        // ことがある）。確定は、頼んだときの番号の入力欄にだけ入れる。
+        watch(EventType::InputContextFocusIn, EventWatcherPhase::PostInputMethod,
+              [this](fcitx::Event &event) {
+                  numbered_ = static_cast<fcitx::InputContextEvent &>(event).inputContext()->watch();
+                  number_ = ++numbers_;
+                  notify(nullptr);
+              });
+        // 出している欄が伏せる欄になったら、出していた文字列を消す。
+        watch(EventType::InputContextCapabilityChanged, EventWatcherPhase::PostInputMethod,
+              [this](fcitx::Event &event) {
+                  auto *ic = static_cast<fcitx::InputContextEvent &>(event).inputContext();
+                  if (ic == shown_.get() && secret(ic)) {
+                      clear();
+                  }
+                  notify(nullptr);
+              });
     }
 
 private:
@@ -112,13 +126,13 @@ private:
         return {true, secret(ic), number(ic)};
     }
 
-    /// 入力欄の番号。fcitx5 が入力欄ごとに付ける UUID の先頭から作る。
-    static uint64_t number(fcitx::InputContext *ic) {
-        uint64_t id = 0;
-        for (size_t i = 0; i < sizeof(id); i++) {
-            id = id << 8 | ic->uuid()[i];
+    /// 入力欄の番号。フォーカスを得るたびに新しくする（アドオンを読み込む前からフォーカスのある欄には、初めて尋ねたときに付ける）。
+    uint64_t number(fcitx::InputContext *ic) {
+        if (numbered_.get() != ic) {
+            numbered_ = ic->watch();
+            number_ = ++numbers_;
         }
-        return id;
+        return number_;
     }
 
     void notify(fcitx::InputContext *leaving) {
@@ -220,6 +234,10 @@ private:
     fcitx::TrackableObjectReference<fcitx::InputContext> shown_;
     std::unique_ptr<fcitx::HandlerTableEntry<fcitx::dbus::ServiceWatcherCallback>> owner_;
     Field reported_{false, false, 0};
+    /// 番号を付けた入力欄と、その番号。
+    fcitx::TrackableObjectReference<fcitx::InputContext> numbered_;
+    uint64_t number_ = 0;
+    uint64_t numbers_ = 0;
     std::vector<std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>> watchers_;
 };
 
