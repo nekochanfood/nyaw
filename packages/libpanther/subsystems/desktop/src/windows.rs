@@ -1100,6 +1100,10 @@ impl Session for Capture {
             && self.source.kind == SourceKind::Window
         {
             let Some(point) = self.activate_target(touch)? else {
+                // 権限の高いウィンドウに覆われて前面化できないときも、押下でタスクビューへ抜け出せるようにする。
+                if elevated::blocked() {
+                    elevated::escape();
+                }
                 // 他ウィンドウへの誤入力を防止する。前面化できないクリックのみ破棄し、フレーム配信は継続する
                 return Ok(());
             };
