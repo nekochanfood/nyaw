@@ -20,6 +20,13 @@ const PANEL_POS: Vec3 = Vec3::new(0.0, 0.0, -1.0);
 /// Number of ticks for a grab-move to smoothly catch up (with some margin).
 const DRAG_SETTLE: usize = 60;
 
+/// What counts as "in front of the user" for [`VrKit::check_usable`] (degrees): from the gaze to the panel's center
+/// (about half of a narrow headset's vertical field of view), from the panel's normal to the head, and from the
+/// panel's horizontal axis to the line between the eyes.
+const OFF_GAZE_DEG: f32 = 45.0;
+const TURNED_AWAY_DEG: f32 = 45.0;
+const ROLLED_DEG: f32 = 15.0;
+
 /// A virtual controller. Converts the actions being pressed into raw input appropriate for the model and feeds them to the VR mock.
 struct VirtualController {
     hand: Hand,
@@ -34,12 +41,13 @@ struct VirtualController {
     inputs: Vec<(String, f32)>,
 }
 
-/// Resting position of the hands (slightly below the head, left and right). The laser is aimed from here at the target.
-fn rest_position(hand: Hand) -> Vec3 {
-    match hand {
+/// Resting pose of the hands (slightly below the head, left and right). The laser is aimed from here at the target.
+fn rest(hand: Hand, head: Pose) -> Pose {
+    let at = match hand {
         Hand::Left => Vec3::new(-0.2, -0.3, 0.0),
         Hand::Right => Vec3::new(0.2, -0.3, 0.0),
-    }
+    };
+    head * Pose::new(at, Quat::IDENTITY)
 }
 
 /// Operates through the VR runtime (mock).
@@ -148,6 +156,52 @@ impl<'a, V: Render> VrKit<'a, V> {
         })
     }
 
+    /// Moves the head to `head` (sitting, lying on the back or a side, ...) and steps one frame. The hands come along to
+    /// their resting position as seen from the head.
+    pub fn move_head(&mut self, head: Pose) -> &mut Self {
+        self.kernel.subsystems.backend.frame.hmd = head;
+        for c in &mut self.controllers {
+            c.aim = rest(c.hand, head);
+        }
+        self.step()
+    }
+
+    /// Whether the user can read and operate `panel` from where the head is now, without looking for it: it is shown near
+    /// the center of the view, faces the head, is level as seen from the head, and the current hand's laser reaches its
+    /// center (nothing covers it). `Err` says what is wrong.
+    pub fn check_usable(&mut self, panel: PanelId) -> Result<(), String> {
+        let status = self.kernel.status(panel);
+        if status.closed || status.hidden {
+            return Err("not shown".into());
+        }
+        let (head, p) = (self.kernel.hmd(), self.kernel.panel(panel));
+        let to = p.pose.position - head.position;
+        let deg = |a: Vec3, b: Vec3| a.angle_between(b).to_degrees();
+        for (what, angle, limit) in [
+            ("off the gaze", deg(head.forward(), to), OFF_GAZE_DEG),
+            (
+                "turned away from the head",
+                deg(p.pose.orientation * Vec3::Z, -to),
+                TURNED_AWAY_DEG,
+            ),
+            (
+                "rolled",
+                deg(p.pose.orientation * Vec3::X, head.orientation * Vec3::X),
+                ROLLED_DEG,
+            ),
+        ] {
+            if angle.is_nan() || angle > limit {
+                return Err(format!("{angle:.0}° {what} (up to {limit:.0}°)"));
+            }
+        }
+        let center = p.pose.position;
+        self.aim_at(center);
+        if !self.kernel.status(panel).pointed {
+            return Err("the laser does not reach its center".into());
+        }
+        Ok(())
+    }
+
     /// Aims the laser at a pixel on the panel and steps one frame.
     pub fn point_at(&mut self, px: Vec2) -> &mut Self {
         let target = self.kernel.panel(self.panel).pixel_to_world(px);
@@ -252,7 +306,7 @@ impl<'a, V: Render> VrKit<'a, V> {
     }
 
     fn ctrl(&mut self) -> &mut VirtualController {
-        let hand = self.active;
+        let (hand, head) = (self.active, self.kernel.subsystems.backend.frame.hmd);
         let i = match self.controllers.iter().position(|c| c.hand == hand) {
             Some(i) => i,
             None => {
@@ -260,7 +314,7 @@ impl<'a, V: Render> VrKit<'a, V> {
                     hand,
                     profile: DEFAULT_PROFILE.to_owned(),
                     model: String::new(),
-                    aim: Pose::new(rest_position(hand), Quat::IDENTITY),
+                    aim: rest(hand, head),
                     held: Vec::new(),
                     stick: Vec2::ZERO,
                     inputs: Vec::new(),
