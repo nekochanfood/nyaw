@@ -57,7 +57,7 @@ pub use icon::{Icon, Weight, icon};
 #[cfg(feature = "gpui")]
 pub use logo::{Logo, logo};
 #[cfg(feature = "gpui")]
-pub use lottie::{IntroStatus, IntroWatch, SWEEP_FRAME, intro_logo};
+pub use lottie::{IntroStatus, IntroWatch, RIGHT_EAR_FRAME, intro_logo, intro_wipe};
 
 #[cfg(feature = "gpui")]
 include!(concat!(env!("OUT_DIR"), "/icons.rs"));

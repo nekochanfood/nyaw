@@ -169,7 +169,7 @@
 /*
   ブランドのテーマ。`data-brand` を付けた要素の中だけに当たる（ランディングとダウンロードの本文のカードなど）。
   帯は Crust。ランディングページでは、ロゴのイントロの
-  斜めの帯が動き出すのと同時に、カードの地の色だけが外枠と同じ色から、中央から広がる丸でブランドの色へ塗り替わる（下の
+  右耳がぴくっと動くときに半分進むように、カードの地の色だけが外枠と同じ色から、中央から広がる丸でブランドの色へ塗り替わる（下の
   .brand-wipe）。丸は塗り替わった丸の内側にだけ見えるので、中身の色ははじめからこのテーマにしてある
 */
 [data-brand] {
@@ -210,6 +210,13 @@
     var(--brand-card) calc(var(--wipe) * 100%),
     var(--std-card) calc(var(--wipe) * 100%)
   );
+}
+#loading-screen [role="img"] .brand-mask {
+  --edge: calc(var(--wipe) * hypot(50vw, 50vh));
+  mask-image: radial-gradient(circle, #000 var(--edge), transparent var(--edge));
+}
+#loading-screen [role="img"] .intro-outside {
+  mask-image: radial-gradient(circle, transparent var(--edge), #000 var(--edge));
 }
 .brand-mask {
   mask-image: radial-gradient(

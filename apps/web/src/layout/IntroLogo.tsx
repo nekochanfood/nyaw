@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { enterBubbles } from "@/bubbles/intro";
-import { finishBrand, SWEEP, sweepBrand } from "@/layout/brandWipe";
+import { BUBBLES_FROM, finishBrand, sweepBrand, WIPE_TO } from "@/layout/brandWipe";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { cx } from "@/ui/variants";
@@ -38,10 +38,11 @@ export interface IntroLogo {
 }
 
 /** イントロを読み込み、最初のフレームで止めた状態で返す */
-export async function loadIntroLogo(): Promise<IntroLogo> {
-  const [{ default: lottie }, { default: animationData }] = await Promise.all([
+export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
+  const [{ default: lottie }, { default: animationData }, mono] = await Promise.all([
     import("lottie-web/build/player/lottie_svg"),
     import("@assets/animations/logo-full/logo-full-light.json"),
+    wipe ? import("@assets/animations/logo-full/logo-full-mono.json") : null,
   ]);
   const node = document.createElement("div");
   node.className = introLogoClass;
@@ -67,6 +68,29 @@ export async function loadIntroLogo(): Promise<IntroLogo> {
   // lottie-web は既定で、画面の更新ごとに小数のフレームでも描き直す。Lottie は 60fps なので、90Hz や 120Hz の画面（Android に多い）では
   // 同じ絵を描き直すだけになり、SVG の更新が無駄に増えてフレームレートが落ちる。整数のフレームだけを描く
   anim.setSubframe(false);
+  const outside = stage.cloneNode(false) as HTMLDivElement;
+  const silhouette =
+    mono &&
+    lottie.loadAnimation({
+      container: outside,
+      renderer: "svg",
+      loop: false,
+      autoplay: false,
+      animationData: mono.default,
+    });
+  if (silhouette) {
+    outside.querySelector("svg")?.style.setProperty("transform", "none");
+    node.append(outside);
+    stage.className = "brand-mask";
+    outside.className = "brand-mask intro-outside";
+  }
+  const clearMask = () => {
+    if (!outside.parentNode) return;
+    silhouette?.destroy();
+    outside.remove();
+    stage.className = "";
+    stage.style.removeProperty("--wipe");
+  };
   // 押せる範囲（class が "intro-hit <部品>" の path）を押したら、その部品の反応の区間（"twitch-<部品>"）を再生する。
   // イントロの再生中は受け付けない
   node.addEventListener("click", (e) => {
@@ -87,10 +111,10 @@ export async function loadIntroLogo(): Promise<IntroLogo> {
       new Promise((resolve) => {
         let swept = false;
         const watch = () => {
-          // 斜めの帯が動き出すフレーム（SWEEP.from）で、背景の丸のイントロを始める。地の色の塗り替えは、帯と同じ時間と
-          // 緩急で、フレームごとに進める
+          if (anim.currentFrame >= WIPE_TO) clearMask();
+          else silhouette?.goToAndStop(anim.currentFrame, true);
           sweepBrand(anim.currentFrame);
-          if (swept || anim.currentFrame < SWEEP.from) return;
+          if (swept || anim.currentFrame < BUBBLES_FROM) return;
           swept = true;
           onSweep?.();
         };
@@ -98,7 +122,8 @@ export async function loadIntroLogo(): Promise<IntroLogo> {
         const done = () => {
           anim.removeEventListener("enterFrame", watch);
           anim.removeEventListener("complete", done);
-          if ("brandWiping" in document.documentElement.dataset) finishBrand();
+          if (outside.parentNode) finishBrand();
+          clearMask();
           node.dataset.introReady = "";
           resolve();
         };
@@ -106,10 +131,14 @@ export async function loadIntroLogo(): Promise<IntroLogo> {
         anim.playSegments(segment(animationData, "intro"), true);
       }),
     finish: () => {
+      clearMask();
       anim.goToAndStop(segment(animationData, "intro")[1], true);
       node.dataset.introReady = "";
     },
-    destroy: () => anim.destroy(),
+    destroy: () => {
+      clearMask();
+      anim.destroy();
+    },
   };
 }
 
