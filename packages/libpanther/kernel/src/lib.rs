@@ -376,6 +376,14 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     os_keyboard: Option<os::keyboard::Watcher>,
     /// 配信中のウィンドウが前面化するのを待つ OS への入力（[`os_keyboard::PendingKey`]）。
     pending_os_input: Vec<os_keyboard::PendingKey>,
+    /// [`Kernel::set_click_modifiers`]。
+    click_modifiers: Vec<u16>,
+    /// 修飾キーを付ける配信パネル（[`Kernel::set_click_modifiers`]）。
+    click_target: PanelId,
+    /// [`Kernel::set_click_modifiers`] で修飾キーを変えるたびに増える世代。
+    click_generation: u64,
+    /// 修飾キーを押せたクリックの世代に 1 を足した値（0 は無し。[`Kernel::click_modifiers_used`]）。配信のワーカーが書く。
+    used_click_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// 最後の tick の電池（[`Kernel::batteries`]）。
     batteries: Vec<vr::Battery>,
     /// 破棄するときに、内蔵コンポジタで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
@@ -586,6 +594,10 @@ impl<B: VrBackend> Kernel<B> {
             hand_shortcut: LongPress::default(),
             os_keyboard: None,
             pending_os_input: Vec::new(),
+            click_modifiers: Vec::new(),
+            click_target: 0,
+            click_generation: 0,
+            used_click_generation: Default::default(),
             batteries: Vec::new(),
             stop_embedded_on_drop: false,
         }

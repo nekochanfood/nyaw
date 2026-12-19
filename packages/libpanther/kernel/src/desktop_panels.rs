@@ -4,8 +4,11 @@ pub use gesture::{StreamGesture, StreamGestures, StreamInput, Streams, touch};
 
 use super::*;
 use desktop::{Button, Pixels, Status, Stream, Touch, TouchPhase};
-use std::time::{Duration, Instant};
-use subsystems::input::ClickButton;
+use std::{
+    sync::{Arc, atomic::Ordering},
+    time::{Duration, Instant},
+};
+use subsystems::{input::ClickButton, os::keyboard::Held};
 
 pub(super) struct DesktopPanel {
     stream: Option<Stream>,
@@ -14,6 +17,8 @@ pub(super) struct DesktopPanel {
     pub status: Status,
     contacts: [Option<Vec2>; 2],
     hovered: [Option<Vec2>; 2],
+    /// 接点ごとに OS で押している修飾キー。破棄すると離す。
+    held: [Option<Arc<Held>>; 2],
     /// OS のマウスを操作する手。両手で競合しないよう、もう片方の手の入力は送信しない。既定は利き手で、もう片方の手で
     /// 一度押下するとその手に切り替わる（その押下自体は送信しない）。
     active: Hand,
@@ -260,6 +265,7 @@ impl<B: VrBackend> Kernel<B> {
                 status,
                 contacts: [None; 2],
                 hovered: [None; 2],
+                held: [None, None],
                 active: self.config.kernel.dominant_hand.hand(),
                 original_resolution,
                 meter: Meter::new(Instant::now()),
@@ -598,6 +604,8 @@ impl<B: VrBackend> Kernel<B> {
                 self.stream_gestures.interrupted(id);
                 panel.contacts = [None; 2];
                 panel.hovered = [None; 2];
+                // 接点の修飾キーは、配信のワーカーを通さずに破棄して離す。
+                panel.held = [None, None];
                 self.overlay.set_panel_capture(id, false);
             }
         }
@@ -729,6 +737,7 @@ impl<B: VrBackend> Kernel<B> {
                     {
                         logger::warn!("desktop input failed", panel = event.panel, error = error);
                     }
+                    release_held(&mut panel.held[old], stream);
                 }
                 return false;
             }
@@ -755,6 +764,23 @@ impl<B: VrBackend> Kernel<B> {
                 {
                     *contact = Some(pos);
                     *hovered = Some(pos);
+                    // キーボードで押している修飾キーを、この押下から離すまで OS でも押す（Ctrl+クリックなど）。
+                    // 押せなかったら、この接点の押下から離すまでを送らない（修飾の無いクリックにしない）。
+                    if !self.click_modifiers.is_empty() && self.click_target == event.panel {
+                        let watcher = self.os_keyboard.get_or_insert_with(desktop::os_keyboard);
+                        let held = Arc::new(watcher.hold(&self.click_modifiers));
+                        panel.held[id] = Some(held.clone());
+                        let (used, generation) =
+                            (self.used_click_generation.clone(), self.click_generation);
+                        // 送れなかった場合は、続く押下も送れずに下で扱う。
+                        let _ = stream.gate(id as u32, move || {
+                            let pressed = held.press();
+                            if pressed {
+                                used.fetch_max(generation + 1, Ordering::AcqRel);
+                            }
+                            pressed
+                        });
+                    }
                     Some((TouchPhase::Down, pos))
                 }
                 PointerEvent::Move { pos } if *hovered != Some(pos) => {
@@ -806,16 +832,42 @@ impl<B: VrBackend> Kernel<B> {
             } else {
                 return false;
             };
-            if let Err(error) = result {
-                logger::warn!("desktop input failed", panel = event.panel, error = error);
-                panel.status = Status::Failed(error);
-                panel.stream = None;
-                panel.contacts = [None; 2];
-                panel.hovered = [None; 2];
-                self.overlay.set_panel_capture(event.panel, false);
+            match result {
+                // 接点が終われば、離す入力のすぐ後で修飾キーを離す（同じ tick の後のスクロールなどに付けない）。
+                Ok(()) if panel.contacts[id].is_none() => release_held(&mut panel.held[id], stream),
+                Ok(()) => {}
+                Err(error) => {
+                    logger::warn!("desktop input failed", panel = event.panel, error = error);
+                    panel.status = Status::Failed(error);
+                    panel.stream = None;
+                    panel.contacts = [None; 2];
+                    panel.hovered = [None; 2];
+                    // 配信のワーカーを通さずに離す（破棄で離す）。
+                    panel.held = [None, None];
+                    self.overlay.set_panel_capture(event.panel, false);
+                }
             }
             false
         });
+        // ほかの経路で接点がなくなっていれば（配信が止まった場合など）、修飾キーを離す。
+        for panel in self.desktop_panels.values_mut() {
+            for (contact, held) in panel.contacts.iter().zip(&mut panel.held) {
+                match &panel.stream {
+                    Some(stream) if contact.is_none() => release_held(held, stream),
+                    Some(_) => {}
+                    // 配信のワーカーが無ければ、破棄して離す。
+                    None => *held = None,
+                }
+            }
+        }
+    }
+}
+
+/// 接点の修飾キー `held` を、配信の入力の順序を保って離す（[`Held::release`] で OS へ送り終えるまで次の入力を待たせる）。
+/// 離せなかったら配信を止め、修飾が残ったままの入力を送らない（監視スレッドは離せるまで送り直す）。
+fn release_held(held: &mut Option<Arc<Held>>, stream: &Stream) {
+    if let Some(held) = held.take() {
+        let _ = stream.run_in_order_or_stop(move || held.release());
     }
 }
 
@@ -1419,6 +1471,110 @@ mod tests {
         c.inputs = vec![("thumbstick/y".into(), 1.0)];
         kernel.tick();
         assert_eq!(control.scrolls(), [(0.5, 0.5, 0.0, 1.0)]);
+    }
+
+    #[test]
+    fn held_modifiers_wrap_a_press_on_a_mirrored_stream() {
+        use std::sync::mpsc;
+        use subsystems::os::keyboard::{Host, Output, Settings, Watcher};
+        struct Keys(mpsc::Sender<Vec<(u16, bool)>>);
+        impl Host for Keys {
+            fn settings(&mut self) -> Settings {
+                Settings::default()
+            }
+            fn send(&mut self, output: Output) -> std::io::Result<()> {
+                if let Output::Keys(keys) = output {
+                    let _ = self.0.send(keys.iter().map(|k| (k.code, k.down)).collect());
+                }
+                Ok(())
+            }
+        }
+        let (mut kernel, panel, control) = setup();
+        let (sent, keys) = mpsc::channel();
+        kernel.os_keyboard = Some(Watcher::with_host(Keys(sent)));
+        // ほかのパネルに向けた修飾キーは付けない。
+        kernel.set_click_modifiers(panel + 1, &[29, 42]);
+        hand(&mut kernel, 0.0, false);
+        kernel.tick();
+        hand(&mut kernel, 0.0, true);
+        kernel.tick();
+        assert_eq!(control.run_queued(), 0);
+        hand(&mut kernel, 0.0, false);
+        kernel.tick();
+        control.run_queued();
+        kernel.set_click_modifiers(panel, &[29, 42]);
+        let next = || {
+            keys.recv_timeout(std::time::Duration::from_secs(2))
+                .unwrap()
+        };
+        hand(&mut kernel, 0.0, false);
+        kernel.tick();
+        hand(&mut kernel, 0.0, true);
+        kernel.tick();
+        assert_eq!(control.run_queued(), 1);
+        assert_eq!(next(), [(29, true), (42, true)]);
+        assert!(kernel.click_modifiers_used());
+        // 修飾キーを変えたら、前のクリックはその修飾キーには数えない。
+        kernel.set_click_modifiers(panel, &[29]);
+        assert!(!kernel.click_modifiers_used());
+        kernel.set_click_modifiers(panel, &[29, 42]);
+        assert!(keys.try_recv().is_err(), "押している間は離さない");
+        hand(&mut kernel, 0.0, false);
+        kernel.tick();
+        assert_eq!(control.run_queued(), 1);
+        assert_eq!(next(), [(42, false), (29, false)]);
+    }
+
+    #[test]
+    fn held_modifiers_are_released_right_after_the_contact_ends() {
+        use mock::Queued;
+        use subsystems::os::keyboard::{Host, Output, Settings, Watcher};
+        struct Keys;
+        impl Host for Keys {
+            fn settings(&mut self) -> Settings {
+                Settings::default()
+            }
+            fn send(&mut self, _: Output) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (mut kernel, panel, control) = setup();
+        kernel.os_keyboard = Some(Watcher::with_host(Keys));
+        kernel.set_click_modifiers(panel, &[29]);
+        let trigger = |kernel: &mut Kernel<MockBackend>, on: bool, stick: f32| {
+            hand(kernel, 0.0, false);
+            let c = &mut kernel.subsystems.backend.frame.controllers[0];
+            c.profile = "oculus/touch_controller".into();
+            c.inputs = vec![
+                ("trigger/value".into(), if on { 1.0 } else { 0.0 }),
+                ("thumbstick/y".into(), stick),
+            ];
+        };
+        trigger(&mut kernel, false, 0.0);
+        kernel.tick();
+        control.queued();
+        trigger(&mut kernel, true, 0.0);
+        kernel.tick();
+        let pressed = control.queued();
+        assert!(pressed.contains(&Queued::Gate(true)), "{pressed:?}");
+        // 離した tick にスクロールも届いても、修飾キーは離す入力のすぐ後で離す（スクロールに付けない）。
+        trigger(&mut kernel, false, 1.0);
+        kernel.tick();
+        let released = control.queued();
+        let run = released.iter().position(|q| *q == Queued::Run);
+        let up = released.iter().position(|q| {
+            matches!(
+                q,
+                Queued::Touch(TouchPhase::Up) | Queued::Button(TouchPhase::Up)
+            )
+        });
+        assert!(
+            matches!((up, run), (Some(up), Some(run)) if run == up + 1),
+            "{released:?}"
+        );
+        if let Some(scroll) = released.iter().position(|q| *q == Queued::Scroll) {
+            assert!(scroll > run.unwrap(), "{released:?}");
+        }
     }
 
     #[test]

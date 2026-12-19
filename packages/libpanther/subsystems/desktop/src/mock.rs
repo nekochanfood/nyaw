@@ -127,6 +127,18 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
     )
 }
 
+/// 届いた入力の種類（[`Controller::queued`]）。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Queued {
+    Run,
+    /// 確かめた結果。
+    Gate(bool),
+    Touch(TouchPhase),
+    Button(TouchPhase),
+    Scroll,
+    Other,
+}
+
 impl Controller {
     pub fn publish(&self, update: Update) {
         *self.update.lock().unwrap() = Some(update);
@@ -142,6 +154,34 @@ impl Controller {
     /// 取得元の手前に出ているメニューが変わったことを通知する（[`Stream::popups`]）。
     pub fn set_popups(&self, popups: Vec<Popup>) {
         *self.popups.lock().unwrap() = popups.into();
+    }
+    /// 届いた処理（[`Stream::run_in_order`]・[`Stream::gate`]）を実行し、件数を返す。ほかの入力は捨てる。
+    pub fn run_queued(&self) -> usize {
+        self.queued()
+            .into_iter()
+            .filter(|q| matches!(q, Queued::Run | Queued::Gate(_)))
+            .count()
+    }
+    /// 届いた入力を届いた順に並べる。処理（[`Stream::run_in_order`]・[`Stream::gate`]）はその場で実行する。
+    pub fn queued(&self) -> Vec<Queued> {
+        self.input
+            .try_iter()
+            .map(|input| match input {
+                Input::Run(run) => {
+                    run();
+                    Queued::Run
+                }
+                Input::RunOrStop(run) => {
+                    run();
+                    Queued::Run
+                }
+                Input::Gate(_, check) => Queued::Gate(check()),
+                Input::Touch(touch) => Queued::Touch(touch.phase),
+                Input::Button(touch, _) => Queued::Button(touch.phase),
+                Input::Scroll { .. } => Queued::Scroll,
+                _ => Queued::Other,
+            })
+            .collect()
     }
     pub fn touches(&self) -> Vec<Touch> {
         self.input
