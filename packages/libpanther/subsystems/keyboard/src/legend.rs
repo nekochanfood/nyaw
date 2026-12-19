@@ -1302,6 +1302,12 @@ mod tests {
         assert_eq!(us.latch(num), Latch::Locked);
         us.sync_locks(false, false);
         assert_eq!(us.latch(num), Latch::Off);
+        // 仮想キーボードで切り替えたロックは、OS の値が変わらなくても、合わせ直すと OS に戻る。
+        us.click(caps);
+        us.sync_locks(false, false);
+        assert_eq!(us.latch(caps), Latch::Locked);
+        us.adopt_locks(false, false);
+        assert_eq!(us.latch(caps), Latch::Off);
         let mut jp = keyboard("jp", "");
         let (eisu, shift) = (jp.code("CAPS").unwrap(), jp.code("LFSH").unwrap());
         jp.click(shift);
