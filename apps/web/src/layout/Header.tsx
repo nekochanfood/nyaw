@@ -1,19 +1,27 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { introDelay, ROW_MS } from "@/layout/cornerIntro";
 import { CornerSlot } from "@/layout/CornerSlot";
 import { cornerMotion } from "@/layout/cornerMotion";
+import { useCorner, useMedia } from "@/layout/corners";
 import { useLoadingSettled } from "@/layout/Loading";
 import { MobileMenu } from "@/layout/MobileMenu";
+import { RowButton } from "@/layout/RowButton";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
- * メニューのボタンだけのヘッダー。本文のカードの左上の角をえぐった所（CornerNotch）にボタンを置く。
+ * メニューのボタンのヘッダー。本文のカードの左上の角をえぐった所（CornerNotch）にボタンを置く。ドキュメントの狭い画面では、
+ * その右にページの一覧のボタンを並べる（RowButton）。
  * ページへのリンク、GitHub、言語はすべてメニューに入れる。箱は、窓の上の外枠の分の高さだけを取る
  */
 export function Header() {
   const slot = useRef<HTMLDivElement>(null);
   const loaded = useLoadingSettled();
   const [menuOpen, setMenuOpen] = useState(false);
+  // 並べるボタンを出してよいか。登場では、メニューのボタンが出てから、右上の角より先に出す
+  const [rowReady, setRowReady] = useState(false);
+  const pages = useCorner("pages");
+  const narrow = useMedia("(width < 48rem)");
 
   // 読み込み画面が消えて、本文の枠が収まったら（ランディングページでは、画面がカードの形へ縮み終えてから）、ボタンが現れる（cornerMotion）。
   // 登場が終わったら、動きの前にボタンを隠す CSS（styles.css の .motion）を外す
@@ -24,11 +32,15 @@ export function Header() {
     // 動きを減らす設定では登場させず、動きの前にボタンを隠す CSS だけ外す（読み込み中に設定が変わったときも、隠れたまま残さない）
     if (reducedMotion()) {
       ready();
-      return;
+      const row = setTimeout(() => setRowReady(true));
+      return () => clearTimeout(row);
     }
     const motion = cornerMotion("top-left", slot.current);
-    motion.set(true, { delay: 300, onShown: ready });
+    const delay = introDelay("top-left");
+    motion.set(true, { delay, onShown: ready });
+    const row = setTimeout(() => setRowReady(true), delay + ROW_MS);
     return () => {
+      clearTimeout(row);
       motion.settle();
       ready();
     };
@@ -36,7 +48,12 @@ export function Header() {
 
   return (
     <header className="h-(--frame-top)">
-      <CornerSlot corner="top-left" slotRef={slot} data-header-item>
+      <CornerSlot
+        corner="top-left"
+        slotRef={slot}
+        data-header-item
+        row={<RowButton show={rowReady && narrow && pages !== null}>{pages}</RowButton>}
+      >
         <MobileMenu open={menuOpen} setOpen={setMenuOpen} />
       </CornerSlot>
     </header>

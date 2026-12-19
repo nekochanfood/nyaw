@@ -16,10 +16,10 @@ async function gotoMoving(page: Page, path: string) {
   await waitForFonts(page);
 }
 
-/** ページの一覧。広い画面は左の目次、狭い画面は帯のボタンで開くページ一覧 */
+/** ページの一覧。広い画面は左の目次、狭い画面は左上のメニューの隣のボタンで開くページ一覧 */
 async function openPageList(page: Page, isMobile: boolean, button = "Pages") {
   if (!isMobile) return page.locator("#docs-sidebar");
-  await page.locator("#docs-bar").getByRole("button", { name: button }).click();
+  await page.locator("header").getByRole("button", { name: button }).click();
   const sheet = page.getByRole("dialog");
   await expect(sheet).toBeVisible();
   return sheet;
@@ -37,19 +37,17 @@ async function openCategory(list: ReturnType<Page["locator"]>, name: string) {
   await expect(category).toHaveAttribute("aria-expanded", "true");
 }
 
-/** 開いたページ一覧は、スクロールしていても画面の左端に、帯の太さの余白を空けて出て、ヘッダーより手前になる */
+/** 開いたページ一覧は、スクロールしていても画面の左上の角に、ボタンと同じ余白を空けて出て、ヘッダーより手前になる */
 async function expectSheetOnTop(page: Page) {
-  const sheet = page.getByRole("dialog");
-  const { height } = page.viewportSize()!;
-  // 横からの入場が終わるまで待つ
+  const panel = page.locator("[data-menu-panel]");
+  // ボタンから広がり終わるまで待つ
   await expect
     .poll(async () => {
-      const box = await sheet.boundingBox();
-      return box && [box.y, box.y + box.height, box.x].map(Math.round);
+      const box = await panel.boundingBox();
+      return box && [box.x, box.y, box.width].map(Math.round);
     })
-    .toEqual([8, height - 8, 8]);
-  // ヘッダーの高さにある点で、いちばん手前の要素が一覧の中にある
-  const onTop = await sheet.evaluate((el) => {
+    .toEqual([16, 16, 320]);
+  const onTop = await panel.evaluate((el) => {
     const box = el.getBoundingClientRect();
     return el.contains(document.elementFromPoint(box.left + 32, 32));
   });
@@ -724,14 +722,14 @@ test("表の見出しのセルは、本文のセルとも枠線とも違う面�
   expect(head!.fontWeight).toBe("700");
 });
 
-test("列は、スクロール中は画面に留まり、右の列と狭い画面の帯は末尾まで留まる", async ({
+test("列は、スクロール中は画面に留まり、右の列と右上の角のボタンは末尾まで留まる", async ({
   page,
   isMobile,
 }) => {
   if (!isMobile) await page.setViewportSize({ width: 1440, height: 700 });
   await gotoStill(page, "/en/docs/e2e-components");
   // 左の目次は、パネルが本文の領域の下端で止まる（上へ押し上げられる）ので、末尾では位置を確かめない
-  const columns = isMobile ? ["#docs-bar"] : ["#docs-sidebar", "#nd-toc"];
+  const columns = isMobile ? ["[data-outline-trigger]"] : ["#docs-sidebar", "#nd-toc"];
   for (const position of [0.5, 1]) {
     await page.evaluate(
       (position) => window.scrollTo(0, document.documentElement.scrollHeight * position),
@@ -739,8 +737,10 @@ test("列は、スクロール中は画面に留まり、右の列と狭い画�
     );
     for (const selector of columns) {
       if (selector === "#docs-sidebar" && position === 1) continue;
-      // 上辺の帯の下に留まる
-      await expect.poll(async () => Math.round((await boxOf(page, selector)).y), selector).toBe(8);
+      // 上辺の帯の下に留まる。角のボタンは、さらに凹みの空き（8px）を置く
+      await expect
+        .poll(async () => Math.round((await boxOf(page, selector)).y), selector)
+        .toBe(isMobile ? 16 : 8);
     }
   }
   if (!isMobile) {
@@ -841,11 +841,11 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
     return depth;
   });
   expect(Math.abs(sidebarText!.y - card!.y - 32 - notch)).toBeLessThanOrEqual(2);
-  // 見出しの一覧が本文の上の帯になる幅では、帯の下を 2.5rem 空ける
+  // 見出しの一覧が右上の角のボタンになる幅では、角の凹みの下を 1rem 空ける
   await page.setViewportSize({ width: 1024, height: 800 });
   for (const [selector, top] of [
     ["#docs-sidebar .fd-page-tree-item-name", 32 + notch],
-    ["#nd-page [data-docs-title]", 56 + 40],
+    ["#nd-page [data-docs-title]", notch + 16],
   ] as const) {
     await expect
       .poll(async () =>
@@ -931,32 +931,334 @@ test("動きがあるときも、スクロールしてからページ一覧を�
   assertNoErrors();
 });
 
-test("狭い画面の帯のボタンと中の文字は、上下の中央に置く", async ({ page, isMobile }) => {
+test("狭い画面では、ページ一覧のボタンを左上のメニューの隣に、見出しの一覧のボタンを右上の角に置く", async ({
+  page,
+  isMobile,
+}) => {
   test.skip(!isMobile, "ページ一覧のボタンは狭い画面だけに出る");
   await gotoStill(page, "/ja/docs/e2e-components");
-  const offsets = await page.locator("#docs-bar button").evaluateAll((buttons) =>
-    buttons.map((button) => {
-      const middle = (box: DOMRect) => box.top + box.height / 2;
-      const walker = document.createTreeWalker(button, NodeFilter.SHOW_TEXT);
-      const range = document.createRange();
-      range.selectNodeContents(walker.nextNode()!);
-      return {
-        button:
-          middle(button.getBoundingClientRect()) -
-          middle(button.closest("#docs-bar")!.getBoundingClientRect()),
-        text: middle(range.getBoundingClientRect()) - middle(button.getBoundingClientRect()),
-      };
-    }),
+  const pagesButton = page.locator("header").getByRole("button", { name: "ページ一覧" });
+  const pages = (await pagesButton.boundingBox())!;
+  const outline = (await page.locator("[data-outline-trigger]").boundingBox())!;
+  const menu = (await page.locator("[data-menu-trigger]").boundingBox())!;
+  const { width } = page.viewportSize()!;
+  expect([pages.x, pages.y, pages.width]).toEqual([menu.x + menu.width + 8, menu.y, menu.width]);
+  expect(width - outline.x - outline.width).toBeCloseTo(menu.x, 0);
+  expect([outline.y, outline.height]).toEqual([menu.y, menu.height]);
+  // 2 つの凹み（周りの 8px と、上辺へつなぐ丸み）は重ならない
+  expect(outline.x - pages.x - pages.width).toBeGreaterThan(16);
+});
+
+test("角のボタンは、左上、右上、右下の順に登場する", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "左上の並びと右上の角のボタンは狭い画面に出る");
+  // 各ボタンが見え始めた時刻を記録する。途中の見出しへのリンクで開くと、右下のボタンも登場に加わる
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    const frames: number[] = [];
+    let frame = 0;
+    Object.assign(window, { seen, frames });
+    const targets = {
+      menu: () => document.querySelector("[data-menu-trigger]"),
+      pages: () =>
+        document
+          .querySelector("[data-menu-trigger]")
+          ?.closest("header")
+          ?.querySelectorAll("button")[1],
+      outline: () => document.querySelector("[data-outline-trigger]"),
+      top: () => document.querySelector('[data-corner="bottom-right"] button'),
+    };
+    const look = () => {
+      frame++;
+      const loading = document.querySelector("#loading-screen");
+      const covered = !loading || getComputedStyle(loading).display !== "none";
+      for (const [name, find] of Object.entries(targets)) {
+        const el = find();
+        if (seen.includes(name) || !el || covered) continue;
+        const box = el.getBoundingClientRect();
+        const inside =
+          box.bottom > 24 &&
+          box.top < innerHeight - 24 &&
+          box.right > 24 &&
+          box.left < innerWidth - 24;
+        if (inside && getComputedStyle(el).visibility === "visible") {
+          seen.push(name);
+          frames.push(frame);
+        }
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.goto("/en/docs/building#build-and-run");
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen))
+    .toEqual(["menu", "pages", "outline", "top"]);
+  // 同じコマで一斉に出ていない
+  const frames = await page.evaluate(() => (window as unknown as { frames: number[] }).frames);
+  expect(frames.at(-1)).toBeGreaterThan(frames[0]!);
+});
+
+test("並びのボタンの 1 つをパネルにすると、ほかのボタンは出ていき、閉じると動いて戻る", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "左上の並びは狭い画面だけに出る");
+  const assertNoErrors = watchErrors(page);
+  await gotoMoving(page, "/en/docs/building");
+  const buttons = page.locator('[data-corner="top-left"] button');
+  await expect(buttons).toHaveCount(2);
+  // 並びが降りきって、定位置に着くのを待つ
+  await expect(page.locator('[data-notch="top-left"]').first()).toHaveAttribute(
+    "data-extend",
+    "56",
   );
-  expect(offsets).toHaveLength(2);
-  for (const offset of offsets) {
-    // 帯の下の 1px の線の分を許す
-    expect(Math.abs(offset.button)).toBeLessThanOrEqual(1);
-    expect(Math.abs(offset.text)).toBeLessThanOrEqual(1);
+  for (const [pressed, other] of [
+    [0, 1],
+    [1, 0],
+  ]) {
+    const neighbour = buttons.nth(other);
+    // ポインタが乗ったボタンは大きくなるので、位置は中心で比べる
+    const centre = async () => {
+      const box = (await neighbour.boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    const home = await centre();
+    await buttons.nth(pressed).click();
+    // 画面の上の外まで出ていく
+    await expect
+      .poll(() => neighbour.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(0);
+    // 閉じ始めてから、見え始めるまでの時間（ms）
+    await neighbour.evaluate((el) => {
+      let start = Infinity;
+      Object.assign(window, { returned: undefined });
+      addEventListener("keydown", () => (start = performance.now()), { capture: true, once: true });
+      const look = () => {
+        if (el.getBoundingClientRect().bottom <= 0) return requestAnimationFrame(look);
+        Object.assign(window, { returned: performance.now() - start });
+      };
+      look();
+    });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => neighbour.evaluate((el) => el.style.transform)).toBe("");
+    await expect.poll(centre).toBeCloseTo(home, 0);
+    // いきなり現れず、面が縮んでから戻る。描画が遅い環境でも変わらないよう、途中のコマではなく時間で見る
+    const returned = await page.evaluate(
+      () => (window as unknown as { returned: number }).returned,
+    );
+    expect(returned).toBeGreaterThan(150);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  assertNoErrors();
+});
+
+test("ページ一覧のリンクは、ページ全体を読み込み直さずに移る", async ({ page, isMobile }) => {
+  await gotoMoving(page, "/en/docs/building");
+  await page.evaluate(() => Object.assign(window, { kept: true }));
+  const list = await openPageList(page, isMobile);
+  await list.getByRole("link", { name: "About nyaw" }).click();
+  await expect(page).not.toHaveURL(/building/);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(await page.evaluate(() => "kept" in window)).toBe(true);
+});
+
+test("角の一覧を開いたまま、戻るでページを移ると閉じる", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "角の一覧は狭い画面だけに出る");
+  for (const open of ["pages", "outline"]) {
+    await gotoMoving(page, "/en/docs/building");
+    const list = await openPageList(page, isMobile);
+    await list.getByRole("link", { name: "About nyaw" }).click();
+    await expect(page).not.toHaveURL(/building/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    if (open === "pages") await openPageList(page, isMobile);
+    else await page.locator("[data-outline-trigger]").click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/building/);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   }
 });
 
-test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile }) => {
+test("メニューが閉じ終わる前にページ一覧を開いても、凹みは本来の角の形に戻る", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "左上の並びは狭い画面だけに出る");
+  await gotoMoving(page, "/en/docs/building");
+  const buttons = page.locator('[data-corner="top-left"] button');
+  await expect(buttons).toHaveCount(2);
+  await buttons.nth(0).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await buttons.nth(1).evaluate((el: HTMLElement) => el.click());
+  const curve = page.locator('[data-notch="top-left"] path[data-final]').first();
+  // 前のメニューの面が外れた後も、後のメニューが描いた形のまま
+  await expect(page.locator("[data-menu-panel]")).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "Pages" })).toBeVisible();
+  expect(await buttons.nth(0).evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(0);
+  await expect(curve).toHaveAttribute("d", "");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  // 凹みは、ポインタが乗って大きくなったボタンにも合わせるので、外して比べる
+  await page.mouse.move(200, 600);
+  await expect
+    .poll(() => curve.evaluate((el: SVGElement) => el.getAttribute("d") === el.dataset.final))
+    .toBe(true);
+});
+
+test("ページ一覧をスクロールして閉じても、ボタンの絵は面の中心にある", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "ページ一覧のボタンは狭い画面だけに出る");
+  await page.setViewportSize({ width: 390, height: 400 });
+  await gotoMoving(page, "/en/docs/building");
+  await openPageList(page, isMobile);
+  const panel = page.locator("[data-menu-panel]");
+  await expect(panel).toHaveCSS("overflow-y", "auto");
+  const gap = await panel.evaluate(async (el) => {
+    el.scrollTop = 80;
+    if (el.scrollTop !== 80) throw new Error("not scrollable");
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    await new Promise((done) => setTimeout(done, 100));
+    const middle = (target: Element) => {
+      const box = target.getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    return middle(el.querySelector("[data-menu-icon]")!) - middle(el);
+  });
+  expect(Math.abs(gap)).toBeLessThan(1);
+});
+
+test("メニューを閉じてすぐ開き直しても、凹みは本来の角の形に戻る", async ({ page }) => {
+  await gotoMoving(page, "/en/docs/building");
+  await page.locator("[data-menu-trigger]").click();
+  const curve = page.locator('[data-notch="top-left"] path[data-final]').first();
+  await expect(curve).toHaveAttribute("d", "");
+  // 凹みがまだ押し込まれていない、閉じ始めに開き直す
+  await page.evaluate(async () => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    await new Promise(requestAnimationFrame);
+    document.querySelector<HTMLElement>("[data-menu-trigger]")!.click();
+  });
+  // 開く動きが終わると、面は中をスクロールできるようになる
+  await expect(page.locator("[data-menu-panel]")).toHaveCSS("overflow-y", "auto");
+  await expect(curve).toHaveAttribute("d", "");
+});
+
+test("閉じ終わる前のメニューを、隣の一覧をはさんで開き直しても、凹みは本来の角の形に戻る", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "左上の並びは狭い画面だけに出る");
+  await gotoMoving(page, "/en/docs/building");
+  const buttons = page.locator('[data-corner="top-left"] button');
+  await expect(buttons).toHaveCount(2);
+  await buttons.nth(0).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  // 閉じる動き（0.66 秒）の間に続けて操作するため、ページの中で押す
+  await page.evaluate(async () => {
+    const [menu, pages] = document.querySelectorAll<HTMLElement>('[data-corner="top-left"] button');
+    const wait = () => new Promise((done) => setTimeout(done, 60));
+    const escape = () =>
+      document.activeElement!.dispatchEvent(
+        new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+      );
+    escape();
+    await wait();
+    pages!.click();
+    await wait();
+    escape();
+    await wait();
+    menu!.click();
+  });
+  // 一覧の面が外れ、開き直したメニューだけが残る
+  await expect(page.locator("[data-menu-panel]")).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "Open menu" })).toBeVisible();
+  await expect(page.locator('[data-notch="top-left"] path[data-final]').first()).toHaveAttribute(
+    "d",
+    "",
+  );
+});
+
+test("メニューを開いたまま画面を狭めても、増えたボタンは凹みの外にあり、閉じると定位置に戻る", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await gotoMoving(page, "/en/docs/building");
+  const buttons = page.locator('[data-corner="top-left"] button');
+  await buttons.first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(buttons).toHaveCount(2);
+  const notch = page.locator('[data-notch="top-left"]').first();
+  await expect(notch).toHaveAttribute("data-extend", "56");
+  const pages = buttons.nth(1);
+  expect(await pages.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.mouse.move(200, 600);
+  await expect.poll(() => pages.evaluate((el) => el.getBoundingClientRect().top)).toBe(16);
+  const curve = notch.locator("path[data-final]");
+  await expect
+    .poll(() => curve.evaluate((el: SVGElement) => el.getAttribute("d") === el.dataset.final))
+    .toBe(true);
+});
+
+test("ドキュメントを離れると、並びのボタンをしまい、凹みもメニューの分だけに戻す", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "ページ一覧のボタンは狭い画面だけに出る");
+  const assertNoErrors = watchErrors(page);
+  await gotoMoving(page, "/en/docs/building");
+  const extend = () =>
+    page
+      .locator('[data-notch="top-left"]')
+      .first()
+      .evaluate((notch) => Number((notch as SVGElement).dataset.extend ?? 0));
+  const pages = page.locator("header").getByRole("button", { name: "Pages" });
+  await expect(pages).toBeVisible();
+  await expect.poll(extend).toBe(56);
+  await page.getByRole("contentinfo").getByRole("link", { name: "Support" }).click();
+  await expect(page).toHaveURL(/\/en\/support$/);
+  await expect(pages).toHaveCount(0);
+  await expect(page.locator("[data-outline-trigger]")).toHaveCount(0);
+  expect(await extend()).toBe(0);
+  assertNoErrors();
+});
+
+test("前後のページへのカードは、ページの末尾で先頭へ戻るボタンに重ならない", async ({
+  page,
+  isMobile,
+}) => {
+  await gotoStill(page, "/en/docs/building");
+  const cards = [/^How to report a bug/, /^Overview/].map((name) =>
+    article(page).getByRole("link", { name }).last(),
+  );
+  const top = page.getByRole("button", { name: "Back to top" });
+  for (const width of isMobile ? [page.viewportSize()!.width] : [900, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
+    await expect(top).toBeVisible();
+    // ボタンの周りの凹み（8px）も避ける
+    for (const link of cards) {
+      await expect
+        .poll(async () => {
+          const card = (await link.boundingBox())!;
+          const button = (await top.boundingBox())!;
+          return card.y + card.height <= button.y - 8 || card.x + card.width <= button.x - 8;
+        })
+        .toBe(true);
+    }
+  }
+});
+
+test("fumadocs-ui の半透明の指定は使わない", async ({ page }) => {
   await gotoStill(page, "/en/docs/e2e-components");
   const blurred = await page.evaluate(() =>
     [...document.querySelectorAll("#nd-docs-layout *")]
@@ -964,8 +1266,6 @@ test("fumadocs-ui の半透明の指定は使わない", async ({ page, isMobile
       .map((el) => el.outerHTML.slice(0, 120)),
   );
   expect(blurred).toEqual([]);
-  if (isMobile)
-    await expect(page.locator("#docs-bar")).toHaveCSS("background-color", "oklch(1 0 0)");
 });
 
 test("狭い画面のページ一覧は、描画の重いぼかしを使わない", async ({ page, isMobile }) => {
@@ -985,7 +1285,7 @@ test("狭い画面のページ一覧は、描画の重いぼかしを使わな�
   expect(effects.filter(Boolean)).toEqual([]);
 });
 
-test("幅の狭い画面では、帯のボタンから見出しの一覧を開き、読んでいる見出しを示す", async ({
+test("幅の狭い画面では、右上の角のボタンから見出しの一覧を開き、読んでいる見出しを示す", async ({
   page,
 }) => {
   const assertNoErrors = watchErrors(page);
@@ -993,57 +1293,62 @@ test("幅の狭い画面では、帯のボタンから見出しの一覧を開�
   await gotoStill(page, "/ja/docs/e2e-components");
   const trigger = page.locator("[data-outline-trigger]");
   await expect(trigger).toHaveText("目次");
-  const ringX = async () => (await trigger.locator("svg").first().boundingBox())!.x;
-  const before = await ringX();
   await trigger.click();
   const outline = page.getByRole("dialog", { name: "目次" });
   await expect(outline.getByRole("listitem")).toHaveCount(7);
-  // 帯の一覧は、点を右に置き、見出しを右にそろえる
+  // この一覧は、点を右に置き、見出しを右にそろえる
   const item = outline.getByRole("listitem").first();
   await expect(item.getByRole("link")).toHaveCSS("text-align", "right");
   const row = (await item.boundingBox())!;
   const dot = (await item.locator("a[aria-hidden]").boundingBox())!;
   expect(dot.x).toBeGreaterThan(row.x + row.width / 2);
-  // 左の目次に重ねない
+  // 一覧は、ボタンの右上の角を保ったまま広がり、左の目次に重ならない
+  const panel = page.locator("[data-menu-panel]");
+  const button = (await trigger.boundingBox())!;
   const sidebar = (await page.locator("#docs-sidebar").boundingBox())!;
   await expect
-    .poll(async () => (await outline.boundingBox())!.x)
-    .toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
-  // ボタンの名前と輪は、一覧の見出し（いちばん浅い階層）と点に X 座標をそろえる
-  const centre = (box: { x: number; width: number }) => box.x + box.width / 2;
-  await expect
     .poll(async () => {
-      const ring = (await trigger.locator("svg").boundingBox())!;
-      const label = (await trigger.getByText("目次").boundingBox())!;
-      const text = await item.getByRole("link").evaluate((el) => {
-        return el.getBoundingClientRect().right - parseFloat(getComputedStyle(el).paddingRight);
-      });
-      const point = (await item.locator("a[aria-hidden]").boundingBox())!;
-      return Math.max(
-        Math.abs(centre(ring) - centre(point)),
-        Math.abs(label.x + label.width - text),
-      );
+      const box = (await panel.boundingBox())!;
+      return [box.x + box.width - button.x - button.width, box.y - button.y].map(Math.round);
     })
-    .toBeLessThanOrEqual(0.5);
+    .toEqual([0, 0]);
+  expect((await panel.boundingBox())!.x).toBeGreaterThanOrEqual(sidebar.x + sidebar.width);
   await outline.getByRole("link", { name: "ビルドと起動" }).click();
   await expect(page).toHaveURL(/#/);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await expect(trigger).toContainText("ビルドと起動");
   // 前の名前は、押し出したら残さない
   await expect(trigger).toHaveText("目次: ビルドと起動");
-  // 幅が変わる名前を左端に置き、進み具合の輪はその右に置く
-  const [name, ring] = await Promise.all(
-    [trigger.getByText("ビルドと起動"), trigger.locator("svg")].map(
-      async (part) => (await part.boundingBox())!,
-    ),
-  );
-  expect(ring!.x).toBeGreaterThanOrEqual(name!.x + name!.width);
-  // 帯の右端に置くので、名前の幅が変わっても輪は動かない
-  expect(Math.abs((await ringX()) - before)).toBeLessThanOrEqual(1);
   assertNoErrors();
 });
 
-test("見出しへのリンクは、固定した帯の下に見出しを出す", async ({ page, isMobile }) => {
+test("読んでいる見出しが替わるたびに、ボタンの幅は途中の幅を経て変わる", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoMoving(page, "/ja/docs/building");
+  const trigger = page.locator("[data-outline-trigger]");
+  await expect(trigger).toHaveText("目次");
+  // 2 回目からも動くことを確かめる
+  for (const name of ["必要なツールと依存パッケージ", "ビルドと起動", "開発向けの起動オプション"]) {
+    const between = await trigger.evaluate(async (button, name) => {
+      const heading = [...document.querySelectorAll("#nd-page h2")].find((h) =>
+        h.textContent!.includes(name),
+      )!;
+      const widths: number[] = [];
+      window.scrollTo(0, window.scrollY + heading.getBoundingClientRect().top - 60);
+      const start = performance.now();
+      while (performance.now() - start < 1200) {
+        await new Promise(requestAnimationFrame);
+        widths.push(button.getBoundingClientRect().width);
+      }
+      const ends = [widths[0]!, widths.at(-1)!];
+      return widths.filter((w) => w > Math.min(...ends) + 2 && w < Math.max(...ends) - 2).length;
+    }, name);
+    await expect(trigger).toHaveText(`目次: ${name}`);
+    // 描画が遅い環境では途中のコマが減るので、数は問わない
+    expect(between, name).toBeGreaterThan(0);
+  }
+});
+
+test("見出しへのリンクは、角のボタンの下に見出しを出す", async ({ page, isMobile }) => {
   await gotoMoving(page, "/en/docs/e2e-components");
   if (isMobile) await page.locator("[data-outline-trigger]").click();
   const toc = isMobile ? page.getByRole("dialog") : page.locator("#nd-toc");
@@ -1057,10 +1362,10 @@ test("見出しへのリンクは、固定した帯の下に見出しを出す",
   }
   await expect(page).toHaveURL(/#build-and-run$/);
   const heading = article(page).locator("#build-and-run");
-  // 固定した帯（ヘッダー、狭い画面の見出しの帯）の下端
+  // 上端の帯と、狭い画面の角のボタンの下端
   const covered = await page.evaluate(() =>
     Math.max(
-      ...["header", "#docs-bar"].map((selector) => {
+      ...["header", "[data-outline-trigger]"].map((selector) => {
         const box = document.querySelector(selector)?.getBoundingClientRect();
         return box?.height ? box.bottom : 0;
       }),
