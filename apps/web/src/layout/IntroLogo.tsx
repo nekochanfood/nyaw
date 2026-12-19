@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { enterBubbles } from "@/bubbles/intro";
-import { BUBBLES_FROM, finishBrand, sweepBrand, WIPE_TO } from "@/layout/brandWipe";
+import { BUBBLES_FROM, finishBrand, sweepBrand, WIPE_FROM, WIPE_TO } from "@/layout/brandWipe";
+import { bakedIntro } from "./bakedIntro";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { cx } from "@/ui/variants";
@@ -27,6 +28,7 @@ export const introLogoClass = "relative aspect-[352.49/150.19] w-[min(34rem,72vw
 export interface IntroLogo {
   /** ロゴの外形の大きさの箱（introLogoClass）。合成の余白の分は、中で外側へはみ出す */
   node: HTMLDivElement;
+  readonly playing: boolean;
   /**
    * イントロの区間を再生する。再生し終えたら、耳やしっぽを押すと、その部品がぴくっとするようになる
    * （押せる範囲と反応の区間は、Lottie の中にある。assets/animations/logo-full/README.md を参照）
@@ -79,6 +81,7 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
       animationData: mono.default,
     });
   if (silhouette) {
+    silhouette.setSubframe(false);
     outside.querySelector("svg")?.style.setProperty("transform", "none");
     node.append(outside);
     stage.className = "brand-mask";
@@ -86,9 +89,10 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
   }
   const clearMask = () => {
     if (!outside.parentNode) return;
-    silhouette?.destroy();
+
     outside.remove();
     stage.className = "";
+    stage.style.visibility = "";
     stage.style.removeProperty("--wipe");
   };
   // 押せる範囲（class が "intro-hit <部品>" の path）を押したら、その部品の反応の区間（"twitch-<部品>"）を再生する。
@@ -100,43 +104,65 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
   });
   // lottie-web は SVG に translate3d を付けて、独立した描画の層にする。外側の要素の位置が変わると、この層が端数のピクセル位置で
   // 描き直され、箱の端に古い画素が残る。層を分けず、外側の要素と一緒に描かせる
-  stage.querySelector("svg")?.style.setProperty("transform", "none");
+  const svg = stage.querySelector("svg")!;
+  svg.style.transform = "none";
+  const baked = wipe ? bakedIntro(stage, svg) : undefined;
+  if (wipe) stage.style.visibility = "hidden";
   // 代わりに、ロゴの外形の箱（node）を独立した層にする。層を分けないと、再生中に毎フレーム塗り替わる背景（brandWipe.ts）や丸と
   // 同じ層にロゴの SVG が描かれ、塗り替えのたびに SVG ごと描き直される。Android ではこの描き直しが間に合わず、ロゴが点滅して
   // フレームレートが落ちる。箱ごと動かすので、SVG の層だけが端数の位置にずれることはない。置き場所へ渡すときに外れる（IntroLogoSlot）
   node.style.willChange = "transform";
   return {
     node,
+    get playing() {
+      return !anim.isPaused || !("introReady" in node.dataset);
+    },
     play: (onSweep) =>
       new Promise((resolve) => {
+        // 塗り替え中は単色版を時計にする。カラー版の SVG は見えるコマで連番がない場合だけ進める。
+        const clock = silhouette ?? anim;
         let swept = false;
+        let previous = -1;
         const watch = () => {
-          if (anim.currentFrame >= WIPE_TO) clearMask();
-          else silhouette?.goToAndStop(anim.currentFrame, true);
-          sweepBrand(anim.currentFrame);
-          if (swept || anim.currentFrame < BUBBLES_FROM) return;
+          const frame = clock.currentFrame;
+          if (previous === frame) return;
+          previous = frame;
+          if (silhouette && frame >= WIPE_FROM) {
+            stage.style.visibility = "";
+            if (!baked?.draw(frame)) anim.goToAndStop(frame, true);
+          }
+          if (frame >= WIPE_TO) clearMask();
+          sweepBrand(frame);
+          if (swept || frame < BUBBLES_FROM) return;
           swept = true;
           onSweep?.();
         };
-        anim.addEventListener("enterFrame", watch);
+        clock.addEventListener("enterFrame", watch);
         const done = () => {
-          anim.removeEventListener("enterFrame", watch);
-          anim.removeEventListener("complete", done);
+          clock.removeEventListener("enterFrame", watch);
+          clock.removeEventListener("complete", done);
           if (outside.parentNode) finishBrand();
+          if (silhouette) anim.goToAndStop(clock.currentFrame, true);
+          baked?.close();
           clearMask();
+          silhouette?.destroy();
           node.dataset.introReady = "";
           resolve();
         };
-        anim.addEventListener("complete", done);
-        anim.playSegments(segment(animationData, "intro"), true);
+        clock.addEventListener("complete", done);
+        clock.playSegments(segment(animationData, "intro"), true);
       }),
     finish: () => {
+      baked?.close();
       clearMask();
+      silhouette?.destroy();
       anim.goToAndStop(segment(animationData, "intro")[1], true);
       node.dataset.introReady = "";
     },
     destroy: () => {
+      baked?.close();
       clearMask();
+      silhouette?.destroy();
       anim.destroy();
     },
   };
@@ -167,6 +193,8 @@ let placed: IntroLogo | null = null;
  * 持ち出した側が置き直して片付ける
  */
 export function takeIntroLogo() {
+  // 完成形はパネルの静止画で描く。耳やしっぽが動いている間は DOM ごと引き継ぐ。
+  if (!placed?.playing) return null;
   const logo = placed;
   placed = null;
   return logo;

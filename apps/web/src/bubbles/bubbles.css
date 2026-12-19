@@ -138,3 +138,23 @@ html:not(.motion) [data-loading-bubbles] {
     rotate: 1turn;
   }
 }
+
+/* すべての丸が着地した後は中心からの距離と半径が同じ倍率で変わる。 */
+/* パネルの縦横比が変わっても、丸の配置は固定して層全体にだけ倍率を掛ける。 */
+@supports (scale: calc(1px / 1px)) {
+  [data-scale-bubbles] .bubble-layer {
+    container-type: size;
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    width: 704.98px;
+    height: 300.38px;
+    scale: max(calc(100cqw / 704.98px), calc(100cqh / 300.38px));
+  }
+  @container (orientation: portrait) {
+    [data-scale-bubbles] .bubble-layer {
+      width: 300.38px;
+      height: 704.98px;
+      scale: max(calc(100cqw / 300.38px), calc(100cqh / 704.98px));
+    }
+  }
+}
