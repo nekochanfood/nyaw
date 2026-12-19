@@ -388,6 +388,15 @@ impl KeyboardView {
         true
     }
 
+    /// OS の配列に従う（[`LayoutSource::System`]）。同じ配列なら読み直さないため、ロックの状態もここで OS に合わせる。
+    fn use_system_layout(&mut self, cx: &mut Context<Self>) {
+        self.source = LayoutSource::System;
+        self.follow_system(cx);
+        if let Some(keyboard) = &mut self.keyboard {
+            keyboard.sync_locks(self.settings.caps_lock, self.settings.num_lock);
+        }
+    }
+
     fn follow_system(&mut self, cx: &mut Context<Self>) {
         let layout = self
             .settings
@@ -648,8 +657,7 @@ impl KeyboardView {
                     if this.source == LayoutSource::System {
                         this.source = LayoutSource::Fixed;
                     } else {
-                        this.source = LayoutSource::System;
-                        this.follow_system(cx);
+                        this.use_system_layout(cx);
                     }
                     cx.notify();
                 })),
@@ -785,8 +793,7 @@ impl KeyboardView {
         .on_click(cx.listener(|this, _, _, cx| {
             this.list_open = false;
             if this.source != LayoutSource::System {
-                this.source = LayoutSource::System;
-                this.follow_system(cx);
+                this.use_system_layout(cx);
             }
             cx.notify();
         }))
@@ -1645,6 +1652,34 @@ mod tests {
         let played = press(cx, key, (false, 0.3));
         assert!(played.is_empty(), "オフ時は再生しない: {played:?}");
         assert_eq!(sent.get(), 2, "音を再生しなくてもキー入力は送出される");
+    }
+
+    /// 「OS の設定に合わせる」に戻すと、配列が同じで読み直さなくても、刻印と打つキーのロックを OS に合わせる。
+    #[gpui::test]
+    fn following_the_system_again_syncs_the_locks(cx: &mut TestAppContext) {
+        let db = Database::bundled().unwrap();
+        let (view, cx) = cx.add_window_view(|_, _| KeyboardView {
+            // 選んだ配列に固定している間に、OS で Caps Lock を入れた（`poll` は設定だけを更新する）。
+            settings: Settings {
+                layout: Some(("us".into(), String::new())),
+                caps_lock: true,
+                ..Settings::default()
+            },
+            ..ready(&db, "us", KeyboardType::Full)
+        });
+        let caps = |cx: &mut gpui::VisualTestContext| {
+            view.read_with(cx, |view, _| {
+                let keyboard = view.keyboard.as_ref().unwrap();
+                keyboard.is_on(keyboard.code("CAPS").unwrap())
+            })
+        };
+        assert!(!caps(cx));
+        view.update(cx, |view, cx| view.use_system_layout(cx));
+        assert!(
+            view.read_with(cx, |view, _| !view.loading),
+            "同じ配列は読み直さない"
+        );
+        assert!(caps(cx));
     }
 
     /// キー間隔は全体設定（`key_gap`）の倍率で種類の既定隙間に乗算される（0 でキー同士が接する）。
