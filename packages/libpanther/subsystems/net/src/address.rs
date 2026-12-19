@@ -98,8 +98,20 @@ fn allowed_with(host: &str, ip: IpAddr, mine: impl Fn(IpAddr) -> bool) -> bool {
     match scope(ip) {
         Scope::Loopback => false,
         // 名前からは、LAN 側でもインターネット側でも、この PC のアドレスにはつながない。
-        Scope::Private => local && !mine(ip),
+        // 64:ff9b:1::/48 のうち /96 でない形は、どの IPv4 に変換するかが分からず、この PC か確かめられないので、
+        // 名前からはつながない（IP アドレスで書けばつなぐ）。
+        Scope::Private => local && !opaque_nat64(ip) && !mine(ip),
         Scope::Public => !mine(ip),
+    }
+}
+
+/// `ip` が組織の中で使う NAT64 の範囲（`64:ff9b:1::/48`）にあり、埋め込んだ IPv4 を取り出せない形（/96 以外）か。
+fn opaque_nat64(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V6(v6) => {
+            matches!(v6.segments(), [0x64, 0xff9b, 1, ..]) && embedded_v4(v6).is_none()
+        }
+        IpAddr::V4(_) => false,
     }
 }
 
@@ -214,6 +226,10 @@ mod tests {
         assert!(check("localhost.", "127.0.0.1"));
         assert!(check("obs-pc.local.", "192.168.1.5") && !check("obs-pc.local.", "127.0.0.1"));
         assert!(!check("example.com.", "127.0.0.1") && check("example.com.", "93.184.215.14"));
+        // 組織の中の NAT64 は、/96 の形なら埋め込んだ IPv4 で判断し、それ以外の形は名前からはつながない。
+        assert!(check("obs-pc.local", "64:ff9b:1::c0a8:105"));
+        assert!(!check("obs-pc.local", "64:ff9b:1:c0a8:1:500::"));
+        assert!(check("[64:ff9b:1:c0a8:1:500::]", "64:ff9b:1:c0a8:1:500::"));
         // 末尾が似ているだけの名前と、数字だけの名前。
         assert!(!check("notlocal.example", "192.168.1.5"));
         assert!(!check("2130706433", "127.0.0.1"));

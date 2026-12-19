@@ -1291,7 +1291,7 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
         let (current, on_file) = cx
             .background_executor()
             .spawn(async move {
-                let on_file = id.and_then(|id| on_file(&store, &pending, &id));
+                let on_file = id.map_or(OnFile::Unchecked, |id| on_file(&store, &pending, &id));
                 (read(&reading).map(|files| fingerprint(&files)), on_file)
             })
             .await;
@@ -1319,21 +1319,36 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
 struct Started {
     /// [`revoked_count`]（読んでいる間に、この nyaw で無効にされたら有効にしない）。
     revoked: u64,
-    /// 許可のファイルにあった、この ID への許可（[`on_file`]。`None` なら確かめない）。保存のときにこれと違えば、
-    /// ほかの nyaw がその間に無効にしたり替えたりしたので、この許可は書かない（[`Edit::GrantIf`]）。
-    on_file: Option<Option<Grant>>,
+    /// 許可のファイルにあった、この ID への許可（[`on_file`]）。
+    on_file: OnFile,
 }
 
-/// 許可のファイルにある ID `id` への許可に、この nyaw のまだ書いていない変更を当てたもの。ファイルに保存しないとき
-/// や、読めないときは `None`。この nyaw の保存とは重ならないように読む（変更を書いて列から外す途中を見ない）。
-fn on_file(store: &Store, pending: &Mutex<Pending>, id: &str) -> Option<Option<Grant>> {
+/// 確定を読み始めたときの、許可のファイルでのこの ID への許可。
+#[derive(Debug)]
+enum OnFile {
+    /// ファイルに保存しない（確かめない）。
+    Unchecked,
+    /// 読めた許可。保存のときにこれと違えば、ほかの nyaw がその間に無効にしたり替えたりしたので、この許可は書かない
+    /// （[`Edit::GrantIf`]）。
+    Read(Option<Grant>),
+    /// 読めなかった。確かめられないので、有効にしない（その間にほかの nyaw が無効にしていても分からないため）。
+    Unreadable(String),
+}
+
+/// 許可のファイルにある ID `id` への許可に、この nyaw のまだ書いていない変更を当てたもの。この nyaw の保存とは重ならない
+/// ように読む（変更を書いて列から外す途中を見ない）。ファイルが無ければ、許可は無い。
+fn on_file(store: &Store, pending: &Mutex<Pending>, id: &str) -> OnFile {
     let Store::File(path) = store else {
-        return None;
+        return OnFile::Unchecked;
     };
     let _writing = lock(&WRITING);
-    let mut enabled = read_approvals(path).ok()?;
-    lock(pending).apply(&mut enabled);
-    Some(enabled.remove(id))
+    match read_approvals(path) {
+        Ok(mut enabled) => {
+            lock(pending).apply(&mut enabled);
+            OnFile::Read(enabled.remove(id))
+        }
+        Err(e) => OnFile::Unreadable(e),
+    }
 }
 
 /// フォルダー `dir` を無効にしたり消したりした回数（[`Plugins::revoked`]）。
@@ -1378,8 +1393,9 @@ fn enable_read(
                 permissions,
             };
             match started.on_file {
-                Some(on_file) => plugins.grant_if(&manifest.id, grant, on_file),
-                None => plugins.grant(&manifest.id, grant),
+                OnFile::Read(on_file) => plugins.grant_if(&manifest.id, grant, on_file),
+                OnFile::Unchecked => plugins.grant(&manifest.id, grant),
+                OnFile::Unreadable(e) => return Err(Notice::new("plugins.enable_unchecked", e)),
             }
             Ok(())
         },
@@ -1551,9 +1567,9 @@ fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut 
     let (upto, write) = save;
     cx.spawn(async move |cx| {
         let (written, removed) = cx.background_executor().spawn(async move { write() }).await;
-        let (written, gone) = match written {
-            Ok((n, gone)) => (Ok(n), gone),
-            Err(e) => (Err(Notice::new(unsaved, e)), Vec::new()),
+        let (written, gone, dropped) = match written {
+            Ok((n, gone, dropped)) => (Ok(n), gone, dropped),
+            Err(e) => (Err(Notice::new(unsaved, e)), Vec::new(), None),
         };
         let removed = removed.map(|r| r.map_err(|e| Notice::new("plugins.remove_failed", e)));
         cx.update(|cx| {
@@ -1562,6 +1578,14 @@ fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut 
             if !gone.is_empty() {
                 let notice = Notice::new("plugins.enable_gone", gone.join(", "));
                 add_notice(notice, Clears::NextAction, cx);
+            }
+            // ほかの nyaw が無効にしたり替えたりしたので書かなかった有効は、この nyaw でも取り消す（書いたファイルから
+            // 許可を作り直し、そのプラグインを止める）。見張りがもうそのファイルを読んでいても作り直すよう、前に読んだ
+            // ファイルは忘れる。
+            if let Some(file) = dropped {
+                cx.global_mut::<Plugins>().on_disk = None;
+                refresh_approvals(file, cx);
+                add_notice(changed(), Clears::NextAction, cx);
             }
         });
     })
@@ -1643,12 +1667,12 @@ pub fn notices(cx: &App) -> Vec<Notice> {
         .unwrap_or_default()
 }
 
-/// 許可を書く処理: 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID、フォルダーを消した結果（消すように
-/// 頼んだときだけ）を返す。
+/// 許可を書く処理: [`Written`] と、フォルダーを消した結果（消すように頼んだときだけ）を返す。
 type Write = Box<dyn FnOnce() -> (std::io::Result<Written>, Option<std::io::Result<()>>) + Send>;
 
-/// 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID。
-type Written = (u64, Vec<String>);
+/// 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID、条件が合わずに書かなかった有効（[`Edit::GrantIf`]）
+/// があれば書いた許可。
+type Written = (u64, Vec<String>, Option<Approvals>);
 
 /// 頼んだ時点の変更の番号と、許可を書く処理。
 type Save = (u64, Write);
@@ -1685,25 +1709,31 @@ impl Pending {
     /// 許可 `enabled` に、変えた順に当てる。無くなったフォルダーへの許可は書かない（ほかの nyaw が、このフォルダーを
     /// 確かめた後で消した場合）。書かなかった許可のうち、後の変更で取り消されていないものの ID を返す。
     fn apply(&self, enabled: &mut Approvals) -> Vec<String> {
-        self.apply_with(enabled, false)
+        self.apply_with(enabled, None)
     }
 
-    /// 読み直したファイル `enabled` に当てて書く（[`Edit::GrantIf`] の条件を確かめる）。
-    fn write_to(&self, enabled: &mut Approvals) -> Vec<String> {
-        self.apply_with(enabled, true)
+    /// 読み直したファイル `enabled` に当てて書く（[`Edit::GrantIf`] の条件を確かめる）。条件が合わずに書かなかった
+    /// 有効があったかも返す。
+    fn write_to(&self, enabled: &mut Approvals) -> (Vec<String>, bool) {
+        let mut dropped = false;
+        let gone = self.apply_with(enabled, Some(&mut dropped));
+        (gone, dropped)
     }
 
-    fn apply_with(&self, enabled: &mut Approvals, writing: bool) -> Vec<String> {
+    fn apply_with(&self, enabled: &mut Approvals, mut writing: Option<&mut bool>) -> Vec<String> {
         let mut gone: Vec<(String, PathBuf)> = Vec::new();
         for (_, change) in &self.changes {
             match change {
                 Edit::GrantIf(id, _, expected)
-                    if writing && enabled.get(id) != expected.as_ref() =>
+                    if writing.is_some() && enabled.get(id) != expected.as_ref() =>
                 {
                     logger::info!(
                         "plugin approval dropped (changed by another nyaw)",
                         plugin = id
                     );
+                    if let Some(dropped) = writing.as_deref_mut() {
+                        *dropped = true;
+                    }
                 }
                 Edit::Grant(id, grant) | Edit::GrantIf(id, grant, _) => {
                     gone.retain(|(g, _)| g != id);
@@ -1780,7 +1810,7 @@ impl Plugins {
                 Store::Memory => {
                     lock(&pending).forget(&snapshot);
                     return (
-                        Ok((snapshot.n, Vec::new())),
+                        Ok((snapshot.n, Vec::new(), None)),
                         remove.as_deref().map(remove_entry),
                     );
                 }
@@ -1795,17 +1825,19 @@ impl Plugins {
             let mut removed = None;
             let written = os::locked(&path.with_extension("lock"), || {
                 let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
-                let gone = snapshot.write_to(&mut enabled);
+                let (gone, dropped) = snapshot.write_to(&mut enabled);
                 // 消すフォルダーへの許可は、ここで必ず消す（取り消しの変更をほかの保存が先に書いた後で、ほかの nyaw が
                 // このフォルダーへの許可を書いていることがある）。
                 if let Some(dir) = &remove {
                     enabled.retain(|_, grant| grant.dir != *dir);
                 }
-                let text =
-                    toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
+                let text = toml::to_string(&ApprovalFile {
+                    enabled: enabled.clone(),
+                })
+                .map_err(std::io::Error::other)?;
                 os::replace_file(&path, &text)?;
                 removed = remove.as_deref().map(remove_entry);
-                Ok((snapshot.n, gone))
+                Ok((snapshot.n, gone, dropped.then_some(enabled)))
             });
             if written.is_ok() {
                 lock(&pending).forget(&snapshot);

@@ -74,7 +74,7 @@ fn enable_shown(target: Target, permissions: &[String], shown: &str, cx: &mut Ap
     let current = read(target.dir).ok().map(|files| fingerprint(&files));
     let started = Started {
         revoked: revoked_count(target.dir, cx),
-        on_file: None,
+        on_file: OnFile::Unchecked,
     };
     enable_read(target, permissions, shown, current.as_deref(), started, cx);
 }
@@ -599,6 +599,28 @@ fn changed_contents_need_another_approval(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
+/// 許可のファイルを読めずに確かめられなかった確定では、有効にしない（その間にほかの nyaw が無効にしていても分からない）。
+#[gpui::test]
+fn an_unreadable_approval_file_does_not_approve(cx: &mut TestAppContext) {
+    let key = "com.example.unreadable";
+    let dir = plugin_dir("unreadable", key, COUNTER);
+    let target = || Target { key, dir: &dir };
+    cx.update(|cx| {
+        load_now(&dir, Source::Installed, cx);
+        let shown = list(cx)[0].fingerprint.clone();
+        let current = read(&dir).ok().map(|files| fingerprint(&files));
+        let started = Started {
+            revoked: revoked_count(&dir, cx),
+            on_file: OnFile::Unreadable("broken".into()),
+        };
+        enable_read(target(), &[], &shown, current.as_deref(), started, cx);
+        assert_eq!(notices(cx)[0].key, "plugins.enable_unchecked");
+        load_now(&dir, Source::Installed, cx);
+        assert!(list(cx)[0].disabled);
+    });
+    let _ = fs::remove_dir_all(&dir);
+}
+
 /// 見張りが読み直す前に替わった中身も、確定のときに（ほかのスレッドで今の中身を読んで）見つけ、有効にしない。
 #[gpui::test]
 fn contents_changed_before_the_next_scan_are_not_approved(cx: &mut TestAppContext) {
@@ -917,7 +939,7 @@ fn edits_touch_only_the_folders_they_name() {
     ));
     checked.push(Edit::GrantIf("com.example.d".into(), grant(&here), None));
     let mut file = enabled.clone();
-    checked.write_to(&mut file);
+    assert!(checked.write_to(&mut file).1, "書かなかったことを知らせる");
     assert_eq!(file.get("com.example.c"), enabled.get("com.example.c"));
     assert_eq!(file.get("com.example.d"), Some(&grant(&here)));
     let mut view = enabled.clone();
