@@ -42,11 +42,26 @@ Without a personal domain, use `io.github.<username>.<plugin-name>`.
 
 ## Permissions
 
-APIs that read or control nyaw state are only exposed when declared in `permissions`. Undeclared APIs are `nil`, and unknown permission names fail validation.
+{/* coderabbit-ai-generated:v1 */}
+
+To read or control media, include `media` in `permissions`. Unknown permission names fail validation.
+
+{/* /coderabbit-ai-generated:v1 */}
 
 | Permission | APIs unlocked |
 | --- | --- |
 | `media` | [`nyaw.media`](/en/docs/plugins/api/media), plus `media:*` image sources in [`ui.image`](/en/docs/plugins/api/ui#ui-image) and [`ui.button`](/en/docs/plugins/api/ui#ui-button) |
+
+{/* coderabbit-ai-generated:v1 */}
+
+### Network permissions
+
+- **`connect`**: List HTTP or WebSocket destinations by origin (scheme, host and port). Omit paths and queries. The declared schemes determine whether `nyaw.http` or `nyaw.ws` is available.
+- **`[oscquery]`**: Enables `nyaw.osc` and lets the plugin receive OSC on the local network. List destinations by service name in `send`. A service name can end with a `*` wildcard.
+
+nyaw derives network permissions from these declarations and displays them in the confirmation dialog when an installed plugin is enabled.
+
+{/* /coderabbit-ai-generated:v1 */}
 
 ### Approval flow
 

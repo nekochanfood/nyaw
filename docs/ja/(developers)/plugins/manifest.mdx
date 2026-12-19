@@ -42,11 +42,26 @@ permissions = ["media"]
 
 ## 権限
 
-nyaw の状態を読み取ったり操作したりする API は、`permissions` に宣言したプラグインにだけ提供されます。未宣言の API は `nil`、未知の権限名は検証エラーになります。
+{/* coderabbit-ai-generated:v1 */}
+
+メディアを読み取ったり操作したりするには、`permissions` に `media` を指定します。未知の権限名は検証エラーになります。
+
+{/* /coderabbit-ai-generated:v1 */}
 
 | 権限名 | 許可される API と機能 |
 | --- | --- |
 | `media` | [`nyaw.media`](/ja/docs/plugins/api/media)、および [`ui.image`](/ja/docs/plugins/api/ui#ui-image)・[`ui.button`](/ja/docs/plugins/api/ui#ui-button) の `media:*` 画像ソース |
+
+{/* coderabbit-ai-generated:v1 */}
+
+### 通信の権限
+
+- **`connect`**: HTTP または WebSocket の接続先をオリジン（スキーム・ホスト・ポート）で列挙します。パスやクエリは指定できません。宣言したスキームに応じて `nyaw.http` または `nyaw.ws` が提供されます。
+- **`[oscquery]`**: `nyaw.osc` が提供され、ローカルネットワークで OSC を受信できるようになります。送信先は `send` にサービス名で列挙します。名前の末尾にはワイルドカード `*` を使えます。
+
+通信の権限は `permissions` に手で追加する必要はありません。宣言から追加され、インストールしたプラグインを有効にするときに確認ダイアログに表示されます。
+
+{/* /coderabbit-ai-generated:v1 */}
 
 ### 承認の流れ
 
