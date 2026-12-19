@@ -66,3 +66,61 @@ test("別のページからランディングページへ移ったときは、�
   await expect(root).toHaveAttribute("data-brand-in", "");
   await expect(root).not.toHaveAttribute("data-brand-wiping", "");
 });
+
+test("タッチ端末のワイプ後も耳としっぽを押せる", async ({ page, isMobile, browserName }) => {
+  test.skip(!isMobile || browserName !== "chromium", "WebCodecs 対応のタッチ端末で確認する");
+  await page.addInitScript(() => {
+    new MutationObserver((records, observer) => {
+      if (
+        records.some((record) =>
+          [...record.addedNodes].some(
+            (node) =>
+              node instanceof HTMLCanvasElement && node.closest("#loading-screen [role=img]"),
+          ),
+        )
+      ) {
+        document.documentElement.dataset.sawBakedLogo = "";
+        observer.disconnect();
+      }
+    }).observe(document, { childList: true, subtree: true });
+  });
+  await page.goto("/ja", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20000 });
+  await expect(page.locator("html")).toHaveAttribute("data-saw-baked-logo", "");
+  const logo = page.locator("[data-page] [data-intro-ready]");
+  await expect(logo.locator("canvas")).toHaveCount(0);
+  await expect(logo.locator("svg")).toBeVisible();
+  for (const part of ["earL", "earR", "tail"]) {
+    const changed = await logo.evaluate(async (el, part) => {
+      let moved = false;
+      const observer = new MutationObserver(() => {
+        moved = true;
+      });
+      observer.observe(el, { attributes: true, subtree: true });
+      el.querySelector(".intro-hit." + part)!.dispatchEvent(
+        new MouseEvent("click", { bubbles: true }),
+      );
+      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      observer.disconnect();
+      return moved;
+    }, part);
+    expect(changed).toBe(true);
+  }
+});
+
+test("連番の読み込みが失敗しても SVG でイントロを終える", async ({
+  page,
+  isMobile,
+  browserName,
+}) => {
+  test.skip(!isMobile || browserName !== "chromium", "WebCodecs 対応のタッチ端末で確認する");
+  let intercepted = false;
+  await page.route("**/intro-*.webp", (route) => {
+    intercepted = true;
+    return route.abort();
+  });
+  await page.goto("/ja", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("[data-page] [data-intro-ready] svg")).toBeVisible({ timeout: 20000 });
+  expect(intercepted).toBe(true);
+  await expect(page.locator("[data-intro-ready] canvas")).toHaveCount(0);
+});
