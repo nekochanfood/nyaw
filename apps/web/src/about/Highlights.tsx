@@ -126,7 +126,7 @@ function useSlides(): Slide[] {
 /**
  * スライドの幅（列に対する割合）と、前のスライドとの隙間（左の余白）。隙間の分は並びを左へずらして打ち消し、端のスライドの
  * 絵を列の左右の端にそろえる（gapOffset）。下の説明も同じ組で置き、列の左端に止めたスライドと幅をそろえる。狭い画面では
- * 絵を列の幅いっぱいにし、次のスライドは隙間の先から画面の端までだけ見せる
+ * 絵を列の幅いっぱいにし、次のスライドは隙間の先からカードの端までだけ見せる
  */
 const slideWidth = "w-full pl-4 md:w-[90%] md:pl-8 lg:w-[70%]";
 const gapOffset = "-ml-4 md:-ml-8";
@@ -184,11 +184,11 @@ const SlideItem = memo(function SlideItem({
  * About ページの特徴のカルーセル。見出しの下に、特徴の絵（大きさは imageSize）を横に並べ、選んだものを
  * 列の左端に止める。説明が左にそろうので、最後のスライドも右に空きを出して列の左端に止める（containScroll を切る）。
  * スワイプ、ドラッグ、タッチパッドの横のスワイプは Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、
- * 飛ばさない）。列の外のスライドも画面の左右の端まで見せ、端は地の色へ溶かす（styles.css の .highlights-fade）。選んでいない
+ * 飛ばさない）。列の外のスライドは本文のカードの左右の端まで見せて切り、端はカードの地の色へ溶かす（styles.css の .highlights-fade）。選んでいない
  * スライドは薄くし、押すと選ぶ。アイコン、題名、説明は絵の下の左に 1 組だけ置き、選んだスライドのものに替える。前後のボタンは、
  * キーボードとマウスでは見出しの横に、主にタッチで操作する端末（pointer: coarse）では絵の並びの左右の端に重ねて出す。
  *
- * 全体を画面の幅に広げ、横にはみ出した分を切る（overflow-x: clip）。入れ替えで横へ動く説明や、端に重ねたボタンが画面の
+ * 全体を本文のカードの幅に広げ、横にはみ出した分を切る（overflow-x: clip）。入れ替えで横へ動く説明や、端に重ねたボタンがカードの
  * 右の外へ出ると、ページが横に広がる。Android の Chrome は、body が横を切っていても、その幅まで画面を横に動かせるように
  * して、横のスクロールバーを一瞬出す
  */
@@ -371,7 +371,7 @@ export function Highlights() {
     <section
       aria-labelledby="highlights"
       aria-roledescription="carousel"
-      className="-mx-(--highlights-inset) overflow-x-clip px-(--highlights-inset)"
+      className="-mx-(--corner-margin-x) overflow-x-clip px-(--corner-margin-x)"
     >
       <div className="flex items-end justify-between gap-6">
         <h2 id="highlights" className={sectionHeadingClass}>
@@ -383,14 +383,14 @@ export function Highlights() {
       </div>
       <div className="relative mt-10 md:mt-14">
         {/*
-          並びは列の幅で止め、はみ出した分は画面の左右の端まで見せる。押せる所も端まで広がる。列から画面の端までの余白（--highlights-inset）の分だけ
+          並びは列の幅で止め、はみ出した分はカードの左右の端まで見せる。押せる所も端まで広がる。列からカードの端までの余白（--corner-margin-x）の分だけ
           左右に広げる。スライドは押せるが、ボタンの波紋は出さない。絵は飾りで、
           中身は下の説明が読み上げるので、並びは読み上げない
         */}
         <div
           aria-hidden
           data-no-ripple
-          className="highlights-fade -mx-(--highlights-inset) overflow-hidden px-(--highlights-inset)"
+          className="highlights-fade -mx-(--corner-margin-x) overflow-hidden px-(--corner-margin-x)"
         >
           <div ref={viewport}>
             <ul className={`flex touch-pan-y ${gapOffset}`}>
