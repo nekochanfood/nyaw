@@ -137,6 +137,7 @@ const notchDrop = (notch: SVGElement) =>
 
 /**
  * 今の並びの凹みの形。`scale` は並びの長さの倍率、`stretch` はさらに伸ばす長さ（px）。
+ * `last` を渡すと、降りきっている最後のボタンを、その度合いまで戻した形にする。
  * 角のボタンの動き（cornerMotion）とメニュー（menuMotion）が、円の位置と大きさを変えて描くのに使う
  */
 export function rowNotchPath(
@@ -146,14 +147,17 @@ export function rowNotchPath(
   fillet: number,
   scale = 1,
   stretch = 0,
+  last = 1,
 ) {
-  const drop = notchDrop(notch);
-  const step = (Number(notch.dataset.button) + NOTCH_GAP) * scale;
+  const size = Number(notch.dataset.button) + NOTCH_GAP;
+  const step = size * scale;
+  const back = last !== 1 && notchDrop(notch) === undefined && notchExtend(notch) >= size;
+  const drop = back ? last : notchDrop(notch);
   return notchPath(
     center,
     radius,
     fillet,
-    notchExtend(notch) * scale + stretch,
+    (notchExtend(notch) - (back ? size : 0)) * scale + stretch,
     drop === undefined ? undefined : { step, y: drop * (center + radius) - radius },
   );
 }

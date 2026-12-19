@@ -1,6 +1,7 @@
 import { type ReactNode, useLayoutEffect, useRef, useState } from "react";
 
 import { setNotchExtend } from "@/layout/CornerNotch";
+import { introDelay } from "@/layout/cornerIntro";
 import { CornerSlot, STRETCH_SLOT } from "@/layout/CornerSlot";
 import { cornerMotion } from "@/layout/cornerMotion";
 import { useCorner, useMedia } from "@/layout/corners";
@@ -52,7 +53,7 @@ function Slot({
     };
   }, []);
   useLayoutEffect(() => {
-    motion.current?.set(show, { onHidden });
+    motion.current?.set(show, { delay: show ? introDelay("top-right") : 0, onHidden });
     // oxlint-disable-next-line react-hooks/exhaustive-deps -- 出入りは show が変わったときだけ始める
   }, [show]);
 

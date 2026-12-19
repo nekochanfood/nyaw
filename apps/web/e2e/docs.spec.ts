@@ -949,6 +949,97 @@ test("狭い画面では、ページ一覧のボタンを左上のメニュー�
   expect(outline.x - pages.x - pages.width).toBeGreaterThan(16);
 });
 
+test("角のボタンは、左上、右上、右下の順に登場する", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "左上の並びと右上の角のボタンは狭い画面に出る");
+  // 各ボタンが見え始めた時刻を記録する。途中の見出しへのリンクで開くと、右下のボタンも登場に加わる
+  await page.addInitScript(() => {
+    const seen: string[] = [];
+    Object.assign(window, { seen });
+    const targets = {
+      menu: () => document.querySelector("[data-menu-trigger]"),
+      pages: () =>
+        document
+          .querySelector("[data-menu-trigger]")
+          ?.closest("header")
+          ?.querySelectorAll("button")[1],
+      outline: () => document.querySelector("[data-outline-trigger]"),
+      top: () => document.querySelector('[data-corner="bottom-right"] button'),
+    };
+    const look = () => {
+      const loading = document.querySelector("#loading-screen");
+      const covered = !loading || getComputedStyle(loading).display !== "none";
+      for (const [name, find] of Object.entries(targets)) {
+        const el = find();
+        if (seen.includes(name) || !el || covered) continue;
+        const box = el.getBoundingClientRect();
+        const inside =
+          box.bottom > 24 &&
+          box.top < innerHeight - 24 &&
+          box.right > 24 &&
+          box.left < innerWidth - 24;
+        if (inside && getComputedStyle(el).visibility === "visible") seen.push(name);
+      }
+      requestAnimationFrame(look);
+    };
+    requestAnimationFrame(look);
+  });
+  await page.goto("/en/docs/building#build-and-run");
+  await expect
+    .poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen))
+    .toEqual(["menu", "pages", "outline", "top"]);
+});
+
+test("並びのボタンの 1 つをパネルにすると、ほかのボタンは出ていき、閉じると動いて戻る", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "左上の並びは狭い画面だけに出る");
+  const assertNoErrors = watchErrors(page);
+  await gotoMoving(page, "/en/docs/building");
+  const buttons = page.locator('[data-corner="top-left"] button');
+  await expect(buttons).toHaveCount(2);
+  // 並びが降りきって、定位置に着くのを待つ
+  await expect(page.locator('[data-notch="top-left"]').first()).toHaveAttribute(
+    "data-extend",
+    "56",
+  );
+  for (const [pressed, other] of [
+    [0, 1],
+    [1, 0],
+  ]) {
+    const neighbour = buttons.nth(other);
+    // ポインタが乗ったボタンは大きくなるので、位置は中心で比べる
+    const centre = async () => {
+      const box = (await neighbour.boundingBox())!;
+      return box.y + box.height / 2;
+    };
+    const home = await centre();
+    await buttons.nth(pressed).click();
+    // 画面の上の外まで出ていく
+    await expect
+      .poll(() => neighbour.evaluate((el) => el.getBoundingClientRect().bottom))
+      .toBeLessThanOrEqual(0);
+    await neighbour.evaluate((el) => {
+      const centres: number[] = [];
+      Object.assign(window, { centres });
+      const look = () => {
+        const box = el.getBoundingClientRect();
+        centres.push(box.top + box.height / 2);
+        requestAnimationFrame(look);
+      };
+      look();
+    });
+    await page.keyboard.press("Escape");
+    await expect.poll(() => neighbour.evaluate((el) => el.style.transform)).toBe("");
+    await expect.poll(centre).toBeCloseTo(home, 0);
+    // 途中の位置を通って戻る
+    const centres = await page.evaluate(() => (window as unknown as { centres: number[] }).centres);
+    expect(centres.some((y) => y > centres[0] + 4 && y < home - 4)).toBe(true);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  }
+  assertNoErrors();
+});
+
 test("ドキュメントを離れると、並びのボタンをしまい、凹みもメニューの分だけに戻す", async ({
   page,
   isMobile,
