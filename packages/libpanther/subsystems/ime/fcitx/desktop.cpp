@@ -4,17 +4,21 @@
 // 受け取らない（アプリのキーボードに出る）。利用者が選んでいる入力メソッドは切り替えないので、物理キーボードの入力は
 // 変わらず、アプリが落ちても、使えない入力メソッドが選ばれたまま残ることはない。
 //
-// fcitx5 の D-Bus の接続に、パス `/panther/desktop`、インターフェース `panther.Desktop2` で次を公開する。
+// fcitx5 の D-Bus の接続に、パス `/panther/desktop`、インターフェース `panther.Desktop3` で次を公開する。
 //
-// - `Preedit(a(sb) segments, i cursor) -> b`: 変換中の文字列を出す。`segments` は文節の字と、変換の対象かどうか。`cursor` は
-//   バイト単位の位置で、負なら出さない。空の `segments` は、出していた文字列を消す。
-// - `Commit(s text, t field) -> b`: 出していた文字列を消し、`text` を確定した文字列として入れる。`field` は入れる先の
+// - `Claim() -> s`: アドオンを使う。最初に頼んだ接続だけが使え、その接続が切れるまで、ほかの接続には空の文字列を返す。使える
+//   接続には合言葉を返す（同じ接続が頼み直せば、同じ合言葉）。ほかのメソッドは、使える接続から合言葉を付けて呼んだときだけ働く。
+//   同じ利用者のほかのプログラムが、入力欄に文字を入れたり、入力欄の様子を知ったりしないようにする。
+// - `Preedit(s token, a(sb) segments, i cursor) -> b`: 変換中の文字列を出す。`segments` は文節の字と、変換の対象かどうか。
+//   `cursor` はバイト単位の位置で、負なら出さない。空の `segments` は、出していた文字列を消す。
+// - `Commit(s token, s text, t field) -> b`: 出していた文字列を消し、`text` を確定した文字列として入れる。`field` は入れる先の
 //   入力欄の番号で、今の入力欄と違えば入れない（確定するまでにフォーカスが別の入力欄へ移ったとき）。
-// - `State() -> (bbt)`: 文字を入れられる入力欄があるか、伏せる欄（パスワードなど）か、その入力欄の番号。番号は、入力欄が
+// - `State(s token) -> (bbt)`: 文字を入れられる入力欄があるか、伏せる欄（パスワードなど）か、その入力欄の番号。番号は、入力欄が
 //   フォーカスを得るたびに新しくなる。
-// - シグナル `Changed(bbt)`: `State` の中身が変わった。
+// - シグナル `Changed(bbt)`: `State` の中身が変わった。使っている接続にだけ送る。
 // - シグナル `Cancelled()`: 出していた文字列を、アプリの依頼によらず消した（物理キーボードで打った、入力欄がリセットされた）。
 //   入力欄を離れたときも出していた文字列は消すが、知らせるのは `Changed` だけにする（アプリは変換を続け、次の入力欄に出し直す）。
+//   使っている接続にだけ送る。
 //
 // 返り値の `b` は、入れる先の入力欄があったか（利用者の入力メソッドが変換中の文字列を出している欄には出さない）。伏せる欄には `Preedit` を出さない。
 //
@@ -36,6 +40,8 @@
 #include <fcitx/inputpanel.h>
 #include <fcitx/instance.h>
 #include <fcitx/text.h>
+
+#include <sys/random.h>
 
 #include <chrono>
 #include <cstdint>
@@ -59,7 +65,7 @@ public:
         }
         auto *bus = dbus->call<fcitx::IDBusModule::bus>();
         services_ = std::make_unique<fcitx::dbus::ServiceWatcher>(*bus);
-        bus->addObjectVTable("/panther/desktop", "panther.Desktop2", *this);
+        bus->addObjectVTable("/panther/desktop", "panther.Desktop3", *this);
         using fcitx::EventType;
         using fcitx::EventWatcherPhase;
         // 物理キーボードで打ったら、利用者の入力メソッドが処理する前に、出していた文字列を消す。
@@ -140,8 +146,71 @@ private:
         auto now = field(leaving);
         if (now != reported_) {
             reported_ = now;
-            changed(std::get<0>(now), std::get<1>(now), std::get<2>(now));
+            tell(now);
         }
+    }
+
+    /// 入力欄の様子を、使っている接続にだけ知らせる。
+    void tell(const Field &field) {
+        if (holder_.empty()) {
+            return;
+        }
+        auto message = changedSignal.createSignal();
+        message.setDestination(holder_);
+        message << std::get<0>(field) << std::get<1>(field) << std::get<2>(field);
+        message.send();
+    }
+
+    /// 呼んだのが、使っている接続で、合言葉も同じか。
+    bool allowed(const std::string &token) {
+        auto *message = currentMessage();
+        if (holder_.empty() || !message || message->sender() != holder_ || token.size() != token_.size()) {
+            return false;
+        }
+        // どこまで同じかで時間が変わらないように比べる。
+        unsigned char differ = 0;
+        for (size_t i = 0; i < token.size(); ++i) {
+            differ |= static_cast<unsigned char>(token[i] ^ token_[i]);
+        }
+        return !differ;
+    }
+
+    std::string claim() {
+        auto *message = currentMessage();
+        if (!message) {
+            return {};
+        }
+        auto sender = message->sender();
+        if (!holder_.empty()) {
+            return sender == holder_ ? token_ : std::string();
+        }
+        unsigned char bytes[16];
+        if (getrandom(bytes, sizeof(bytes), 0) != static_cast<ssize_t>(sizeof(bytes))) {
+            return {};
+        }
+        static constexpr char kDigits[] = "0123456789abcdef";
+        std::string token;
+        for (auto byte : bytes) {
+            token += kDigits[byte >> 4];
+            token += kDigits[byte & 15];
+        }
+        holder_ = sender;
+        token_ = token;
+        // 使っている接続が切れたら（アプリが終わるか落ちた）、出していた文字列を消し、ほかの接続が使えるようにする。
+        holding_ = services_->watchService(
+            sender, [this](const std::string &, const std::string &, const std::string &now) {
+                if (now.empty()) {
+                    release();
+                }
+            });
+        return token_;
+    }
+
+    void release() {
+        clear();
+        holder_.clear();
+        token_.clear();
+        holding_.reset();
     }
 
     /// 出していた文字列を消す。
@@ -150,12 +219,15 @@ private:
             show(ic, fcitx::Text());
         }
         shown_.unwatch();
-        owner_.reset();
     }
 
     void cancel() {
         clear();
-        cancelled();
+        if (!holder_.empty()) {
+            auto message = cancelledSignal.createSignal();
+            message.setDestination(holder_);
+            message.send();
+        }
     }
 
     static void show(fcitx::InputContext *ic, const fcitx::Text &text) {
@@ -163,7 +235,10 @@ private:
         ic->updatePreedit();
     }
 
-    bool preedit(const std::vector<Segment> &segments, int32_t cursor) {
+    bool preedit(const std::string &token, const std::vector<Segment> &segments, int32_t cursor) {
+        if (!allowed(token)) {
+            return false;
+        }
         auto *ic = focused();
         if (!ic || secret(ic)) {
             clear();
@@ -193,18 +268,13 @@ private:
         text.setCursor(cursor);
         shown_ = ic->watch();
         show(ic, text);
-        // アプリが落ちたら、出していた文字列を消す。
-        auto sender = currentMessage()->sender();
-        owner_ = services_->watchService(
-            sender, [this](const std::string &, const std::string &, const std::string &now) {
-                if (now.empty()) {
-                    clear();
-                }
-            });
         return true;
     }
 
-    bool commit(const std::string &text, uint64_t field) {
+    bool commit(const std::string &token, const std::string &text, uint64_t field) {
+        if (!allowed(token)) {
+            return false;
+        }
         auto *ic = focused();
         clear();
         // 頼んだ後にフォーカスが移った入力欄には入れない。
@@ -216,9 +286,12 @@ private:
     }
 
     /// 今の入力欄を返し、`Changed` でも知らせる。返事とシグナルの順は決まらないので、アプリはシグナルの方を使う。
-    Field state() {
+    Field state(const std::string &token) {
+        if (!allowed(token)) {
+            return {false, false, 0};
+        }
         reported_ = field(nullptr);
-        changed(std::get<0>(reported_), std::get<1>(reported_), std::get<2>(reported_));
+        tell(reported_);
         return reported_;
     }
 
@@ -227,17 +300,21 @@ private:
         watchers_.emplace_back(instance_->watchEvent(type, phase, std::move(handler)));
     }
 
-    FCITX_OBJECT_VTABLE_METHOD(preedit, "Preedit", "a(sb)i", "b");
-    FCITX_OBJECT_VTABLE_METHOD(commit, "Commit", "st", "b");
-    FCITX_OBJECT_VTABLE_METHOD(state, "State", "", "bbt");
+    FCITX_OBJECT_VTABLE_METHOD(claim, "Claim", "", "s");
+    FCITX_OBJECT_VTABLE_METHOD(preedit, "Preedit", "sa(sb)i", "b");
+    FCITX_OBJECT_VTABLE_METHOD(commit, "Commit", "sst", "b");
+    FCITX_OBJECT_VTABLE_METHOD(state, "State", "s", "bbt");
     FCITX_OBJECT_VTABLE_SIGNAL(changed, "Changed", "bbt");
     FCITX_OBJECT_VTABLE_SIGNAL(cancelled, "Cancelled", "");
 
     fcitx::Instance *instance_;
     std::unique_ptr<fcitx::dbus::ServiceWatcher> services_;
-    /// 変換中の文字列を出している入力欄と、出すよう頼んだアプリの監視。
+    /// 変換中の文字列を出している入力欄。
     fcitx::TrackableObjectReference<fcitx::InputContext> shown_;
-    std::unique_ptr<fcitx::HandlerTableEntry<fcitx::dbus::ServiceWatcherCallback>> owner_;
+    /// アドオンを使っている接続（D-Bus の一意の名前）と合言葉、その接続の監視。
+    std::string holder_;
+    std::string token_;
+    std::unique_ptr<fcitx::HandlerTableEntry<fcitx::dbus::ServiceWatcherCallback>> holding_;
     Field reported_{false, false, 0};
     /// 番号を付けた入力欄と、その番号。
     fcitx::TrackableObjectReference<fcitx::InputContext> numbered_;

@@ -338,3 +338,47 @@ fn a_restarted_fcitx_is_connected_again() {
     desktop.send(commit("猫", field.id));
     assert_eq!(app.next(), Shown::Commit("猫".into()));
 }
+
+/// アドオンは、先に使い始めた接続だけが使える。ほかの接続は、使っている接続が切れるまで使えず、合言葉の無い依頼で入力欄に
+/// 文字を入れられない。
+#[test]
+#[ignore = "needs fcitx5"]
+fn only_the_connection_that_claimed_the_addon_can_use_it() {
+    let session = Session::start("claim");
+    let desktop = session.desktop();
+    let app = App::new(&session);
+    app.call("FocusIn", &());
+    let Event::Field(Some(field)) = wait(&desktop, |e| matches!(e, Event::Field(Some(_)))) else {
+        unreachable!()
+    };
+    let other = connect(Some(&session.address)).unwrap();
+    let claimed: String = call(&other, ADDON, "Claim", &())
+        .unwrap()
+        .body()
+        .deserialize()
+        .unwrap();
+    assert!(claimed.is_empty());
+    for token in ["", "0123456789abcdef0123456789abcdef"] {
+        let reply = call(&other, ADDON, "Commit", &(token, "偽", field.id)).unwrap();
+        assert!(!reply.body().deserialize::<bool>().unwrap());
+    }
+    // 使っていた接続が切れると、ほかの接続が使える。
+    drop(desktop);
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let claimed: String = call(&other, ADDON, "Claim", &())
+            .unwrap()
+            .body()
+            .deserialize()
+            .unwrap();
+        if !claimed.is_empty() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "the addon was never released");
+        thread::sleep(Duration::from_millis(20));
+    }
+    // 偽の確定は、入力欄に届いていない。
+    while let Ok(shown) = app.shown.try_recv() {
+        assert_ne!(shown, Shown::Commit("偽".into()));
+    }
+}
