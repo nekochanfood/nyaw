@@ -18,6 +18,9 @@ struct Link {
     target: Option<Target>,
     /// 変換中の文字列を出している入力欄（[`Target::id`]）。確定した文字列は、この欄にだけ入れる。
     shown: Option<u64>,
+    /// 最後に変換するキーを打ったときの入力欄。変換中の文字列を出さずに確定した文字列は、この欄にだけ入れる（答えを待つ間に
+    /// 移った先の入力欄へは入れない）。
+    typed: Option<u64>,
     /// OS キーボードで nyaw のキーボードを使うので、つないでおく。
     wanted: bool,
 }
@@ -107,6 +110,7 @@ pub(in crate::keyboard) fn press(
     cx: &mut App,
 ) -> Result<(), String> {
     if active(cx) {
+        cx.default_global::<Link>().typed = target(cx).map(|t| t.id);
         attach(panel, cx);
     } else if !leaving(cx) {
         send_key(panel, input, cx);
@@ -132,8 +136,8 @@ pub(super) fn type_input(panel: PanelId, input: KeyboardInput, cx: &mut App) {
         if stroke.composing && !stroke.shortcut() {
             return;
         }
-        if let Some(text) = text(stroke) {
-            commit(panel, text.to_owned(), cx);
+        if let (Some(text), Some(field)) = (text(stroke), target(cx)) {
+            put(panel, text.to_owned(), field.id, cx);
             return;
         }
     }
@@ -154,13 +158,18 @@ fn send_key(panel: PanelId, input: KeyboardInput, cx: &mut App) {
     crate::command(panel, PanelCommand::TypeToOs { stroke, layout }, cx);
 }
 
-/// 確定した文字列を入れる。出していた変換中の文字列は消える。変換中の文字列を出していた入力欄があればそこへ、無ければ今の
-/// 入力欄へ入れる。入れる先がその後フォーカスを失っていたら、部品は入れない。
+/// 変換して確定した文字列を入れる。出していた変換中の文字列は消える。変換中の文字列を出していた入力欄があればそこへ、無ければ
+/// キーを打ったときの入力欄へ入れる（今の入力欄へは入れない。答えを待つ間に移った先は、打った相手とは限らない）。入れる先が
+/// その後フォーカスを失っていたら、部品は入れない。
 pub(super) fn commit(panel: PanelId, text: String, cx: &mut App) {
     let link = cx.default_global::<Link>();
-    let Some(field) = link.shown.take().or(link.target.map(|t| t.id)) else {
-        return;
-    };
+    if let Some(field) = link.shown.take().or(link.typed) {
+        put(panel, text, field, cx);
+    }
+}
+
+/// 文字列 `text` を、入力欄 `field` へ入れるよう頼む。
+fn put(panel: PanelId, text: String, field: u64, cx: &mut App) {
     crate::command(
         panel,
         PanelCommand::ComposeToOs(Output::Commit { text, field }),
