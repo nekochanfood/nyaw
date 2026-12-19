@@ -1118,12 +1118,19 @@ fn texts(files: &[(String, Vec<u8>)]) -> Result<HashMap<String, HashMap<String, 
     Ok(texts)
 }
 
-/// `code` が Luau のバイトコードか（[`Vm::start`] は読み込まない）。バイトコードの先頭は版の番号（今は 0 から 6）で、
-/// ソースの先頭には来ない制御文字なので、先頭のバイトで見分ける。インストールの前に確かめ、読み込めない版で動いている版を
-/// 置き換えないために使う。
+/// `code` が Luau のバイトコードか（[`Vm::start`] は読み込まない）。インストールの前に確かめ、読み込めない版で動いて
+/// いる版を置き換えないために使う。見分け方は、読み込むときに mlua が使う `luaL_isbytecode`（mlua-sys）と同じにする:
+/// 先頭のバイトが版の番号（上限 `BYTECODE_VERSION_MAX`）で、版が 9 以上なら次のバイトが型の情報の版。
 pub(crate) fn is_bytecode(code: &[u8]) -> bool {
-    code.first().is_some_and(|b| *b < b'\t')
+    match code {
+        [version, ..] if *version < b'\t' => true,
+        [version, types, ..] if *version <= BYTECODE_VERSION_MAX => (1..=3).contains(types),
+        _ => false,
+    }
 }
+
+/// mlua-sys がバイトコードとみなす版の番号の上限（`LBC_VERSION_MAX`）。
+const BYTECODE_VERSION_MAX: u8 = 14;
 
 /// 文言のファイル（`locales/<言語>.toml`）を TOML として読む（言語のコードと表）。読めないファイルがあれば理由を返す。
 /// パッケージのインストールは、置き換える前にこれだけを呼ぶ（キーを展開して文言の表は作らない。展開は共通の接頭辞を
