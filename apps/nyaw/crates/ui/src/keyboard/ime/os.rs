@@ -18,9 +18,11 @@ struct Link {
     target: Option<Target>,
     /// 変換中の文字列を出している入力欄（[`Target::id`]）。確定した文字列は、この欄にだけ入れる。
     shown: Option<u64>,
-    /// 最後に変換するキーを打ったときの入力欄。変換中の文字列を出さずに確定した文字列は、この欄にだけ入れる（答えを待つ間に
-    /// 移った先の入力欄へは入れない）。
-    typed: Option<u64>,
+    /// エンジンへ渡した打鍵（番号）と、打ったときの入力欄。変換中の文字列を出さずに確定した文字列は、答えた打鍵の入力欄にだけ
+    /// 入れる（答えを待つ間に移った先の入力欄へは入れない）。
+    typed: VecDeque<(u64, Option<u64>)>,
+    /// 答えが届いた打鍵のうち、最後のものの入力欄。
+    answered: Option<u64>,
     /// OS キーボードで nyaw のキーボードを使うので、つないでおく。
     wanted: bool,
 }
@@ -110,13 +112,44 @@ pub(in crate::keyboard) fn press(
     cx: &mut App,
 ) -> Result<(), String> {
     if active(cx) {
-        cx.default_global::<Link>().typed = target(cx).map(|t| t.id);
         attach(panel, cx);
     } else if !leaving(cx) {
         send_key(panel, input, cx);
         return Ok(());
     }
-    super::press(&Field::os(panel), input, cx)
+    settle(cx);
+    let (field, before) = (target(cx).map(|t| t.id), serial(cx));
+    let pressed = super::press(&Field::os(panel), input, cx);
+    let after = serial(cx);
+    if after != before {
+        cx.default_global::<Link>().typed.push_back((after, field));
+    }
+    pressed
+}
+
+fn serial(cx: &mut App) -> u64 {
+    cx.default_global::<Composer>().serial
+}
+
+/// 答えが届いた打鍵を [`Link::typed`] から除き、最後のものの入力欄を [`Link::answered`] にして返す。答えは、エンジンへ
+/// 渡した依頼（今の入力と、終えた入力）から除いてある。
+fn settle(cx: &mut App) -> Option<u64> {
+    let composer = cx.default_global::<Composer>();
+    let waiting: Vec<u64> = composer
+        .pending
+        .iter()
+        .chain(composer.leaving.iter().flat_map(|l| &l.pending))
+        .map(|(serial, _)| *serial)
+        .collect();
+    let link = cx.default_global::<Link>();
+    let (done, rest) = std::mem::take(&mut link.typed)
+        .into_iter()
+        .partition::<VecDeque<_>, _>(|(serial, _)| !waiting.contains(serial));
+    link.typed = rest;
+    if let Some((_, field)) = done.back() {
+        link.answered = *field;
+    }
+    link.answered
 }
 
 /// 打つ相手を、パネル `panel` の OS キーボードにする。
@@ -159,11 +192,11 @@ fn send_key(panel: PanelId, input: KeyboardInput, cx: &mut App) {
 }
 
 /// 変換して確定した文字列を入れる。出していた変換中の文字列は消える。変換中の文字列を出していた入力欄があればそこへ、無ければ
-/// キーを打ったときの入力欄へ入れる（今の入力欄へは入れない。答えを待つ間に移った先は、打った相手とは限らない）。入れる先が
+/// 答えた打鍵を打ったときの入力欄へ入れる（今の入力欄へは入れない。答えを待つ間に移った先は、打った相手とは限らない）。入れる先が
 /// その後フォーカスを失っていたら、部品は入れない。
 pub(super) fn commit(panel: PanelId, text: String, cx: &mut App) {
-    let link = cx.default_global::<Link>();
-    if let Some(field) = link.shown.take().or(link.typed) {
+    let shown = cx.default_global::<Link>().shown.take();
+    if let Some(field) = shown.or_else(|| settle(cx)) {
         put(panel, text, field, cx);
     }
 }
@@ -227,6 +260,9 @@ fn cancel(cx: &mut App) {
     };
     composer.state = State::default();
     composer.pending.clear();
+    let link = cx.default_global::<Link>();
+    (link.typed, link.answered) = Default::default();
+    let composer = cx.default_global::<Composer>();
     if composer.engine.take().is_some() {
         composer.serial += 1;
         composer.session += 1;

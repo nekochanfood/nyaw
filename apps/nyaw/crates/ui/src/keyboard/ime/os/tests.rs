@@ -253,6 +253,40 @@ fn commits_without_a_preedit_go_to_the_field_that_was_typed_in(cx: &mut TestAppC
     assert_eq!(committed_to(cx), [1]);
 }
 
+/// 答えを待つ間に移った入力欄で次のキーを打っても、先の打鍵の確定は、先の打鍵を打った入力欄の番号で送る。
+#[gpui::test]
+fn each_answer_commits_to_the_field_its_key_was_typed_in(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    let first = cx.update(|cx| cx.global::<Composer>().serial);
+    cx.update(|cx| {
+        event(Event::Field(None), cx);
+        event(
+            Event::Field(Some(Target {
+                id: 3,
+                secret: false,
+            })),
+            cx,
+        );
+    });
+    tap("AC02", cx);
+    // 先の打鍵にだけ答える。
+    cx.update(|cx| {
+        let composer = cx.global::<Composer>();
+        let update = Update {
+            session: composer.session,
+            serial: Some(first),
+            commit: "あ".into(),
+            ..Update::default()
+        };
+        super::super::event(super::super::Event::Update(update), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(committed_to(cx), [1]);
+    answer(cx, "い", "", true);
+    assert_eq!(committed_to(cx), [3]);
+}
+
 /// 終えた入力の答えを待つ間に打ったキーは、変換が取り消されても送る。
 #[gpui::test]
 fn keys_typed_while_leaving_survive_a_cancel(cx: &mut TestAppContext) {
