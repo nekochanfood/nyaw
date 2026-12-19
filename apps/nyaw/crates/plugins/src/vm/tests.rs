@@ -85,6 +85,19 @@ fn the_sandbox_has_no_os_access() {
     assert!(start("local t = os.time() local c = os.clock()").is_ok());
 }
 
+/// バイトコードの `init.luau` は、正しいものでも実行しない（Luau はバイトコードを検証しない）。
+#[test]
+fn bytecode_is_refused() {
+    let code = mlua::chunk::Compiler::new()
+        .compile("nyaw.page { title = 'x', render = function() end }")
+        .unwrap();
+    let files = [("init.luau".to_string(), code)];
+    let err = Vm::start("com.example.test", &files, "en", &[], Default::default())
+        .err()
+        .expect("bytecode must not run");
+    assert!(err.contains("binary chunk"), "{err}");
+}
+
 #[test]
 fn translates_with_the_plugin_locales() {
     let mut files = files(

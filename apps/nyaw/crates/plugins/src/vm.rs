@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use kernel::subsystems::net;
+use mlua::chunk::ChunkMode;
 use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value, VmState};
 
 /// 呼び出し 1 回（描画、ハンドラ、タイマー）の時間の上限。超えたら打ち切ってエラーにする。
@@ -191,7 +192,11 @@ impl Vm {
         vm.prepare(plugin, permissions).map_err(|e| e.to_string())?;
         vm.shared.loading.set(true);
         let loaded = vm.with_budget(LOAD_BUDGET, || {
-            vm.lua.load(code).set_name("@init.luau").exec()
+            // ソースだけを受け付ける。形式を指定しないと、mlua はバイトコードも読み込む。Luau はバイトコードを検証せずに
+            // 実行するので、細工したものでメモリーを壊され、サンドボックスの外に出られる。
+            (vm.lua.load(code).set_mode(ChunkMode::Text))
+                .set_name("@init.luau")
+                .exec()
         });
         vm.shared.loading.set(false);
         loaded.map_err(|e| e.to_string())?;
