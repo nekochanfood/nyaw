@@ -139,11 +139,13 @@ fn take_held() -> Vec<(usize, u64)> {
         .collect()
 }
 
-/// 送れなかった解放を預け直す。その間に別の解放が預けられていれば、そちらを残す。
+/// 送れなかった解放を預け直す。その間に同じボタンの後の押下の解放が預けられていれば、そちらを残す。
 fn restore(releases: &[(usize, u64)]) {
     let mut held = held();
     for &(slot, press) in releases {
-        held[slot].get_or_insert(press);
+        if held[slot].is_none_or(|held| held < press) {
+            held[slot] = Some(press);
+        }
     }
 }
 
@@ -366,7 +368,13 @@ mod tests {
         let second = pressed(MOUSEEVENTF_LEFTDOWN);
         hold(MOUSEEVENTF_LEFTUP, second);
         hold(MOUSEEVENTF_LEFTUP, first);
-        assert_eq!(take_held(), [(0, second)]);
+        let newest = take_held();
+        assert_eq!(newest, [(0, second)]);
+
+        // 送れずに預け直すときも、その間に預けられた古い解放より新しい解放を残す。
+        hold(MOUSEEVENTF_LEFTUP, first);
+        restore(&newest);
+        assert_eq!(take_held(), newest);
     }
 
     #[test]
