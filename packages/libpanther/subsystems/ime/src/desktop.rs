@@ -36,6 +36,9 @@ mod platform {
     }
 }
 
+/// 変換中の文字列を、相手の入力欄に出せるか。出せなければ、呼び出し側が自分の画面に出す。
+pub const SHOWS_PREEDIT: bool = cfg!(target_os = "linux");
+
 /// OS 側の部品との接続。ドロップすると、出していた変換中の文字列を消して切る。
 pub trait Host {
     /// 部品を使えるようにし、つながったかと今の入力欄を [`Event`] で知らせる。

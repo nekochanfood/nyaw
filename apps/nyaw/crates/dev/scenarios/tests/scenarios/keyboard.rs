@@ -354,6 +354,20 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
         };
         events.send(Event::Update(update)).unwrap();
     };
+    // 相手の入力欄に変換中の文字列を出せない OS では、候補が無くても候補欄に出す。
+    let typing = State {
+        preedit: vec![Segment {
+            text: "k".into(),
+            focused: false,
+        }],
+        ..State::default()
+    };
+    answer("", typing);
+    kit.settle();
+    let listed = !desktop::SHOWS_PREEDIT;
+    assert_eq!(kit.try_bounds("candidate-preedit").is_some(), listed);
+    assert_eq!(kit.kernel.panel(1).open_top == 0., listed);
+    outputs.try_iter().for_each(drop);
     let segments = vec![Segment {
         text: "かんじ".into(),
         focused: true,
@@ -371,6 +385,7 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
         cursor: Some("かんじ".len()),
     };
     assert_eq!(outputs.try_iter().collect::<Vec<_>>(), [preedit]);
+    assert_eq!(kit.try_bounds("candidate-preedit").is_some(), listed);
     kit.click("candidate-1").step();
     let picked = commands.try_iter().last();
     assert!(matches!(picked, Some(Command::Select { index: 1, .. })));
@@ -381,6 +396,7 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
         field: 1,
     };
     assert_eq!(outputs.try_iter().collect::<Vec<_>>(), [commit]);
+    assert!(kit.kernel.panel(1).open_top > 0., "確定したら引っ込める");
 
     kit.click("key-GLOBE").settle();
     kit.click("keyboard-list-system").settle();

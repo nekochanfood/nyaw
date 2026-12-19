@@ -783,7 +783,7 @@ fn dispatch(keystroke: Keystroke, character: bool, window: &mut Window, cx: &mut
 /// - 変換した後の、対象でない文節: 細い下線だけ。
 /// - 変換の対象の文節: アクセントの色の背景と太い下線。エンジンが候補の一覧を開いている間（[`State::listing`]）は、
 ///   背景を濃くする。
-fn preedit_highlights(
+pub(super) fn preedit_highlights(
     theme: &design::Theme,
     text: &mut String,
     state: Option<&State>,

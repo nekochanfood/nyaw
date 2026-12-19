@@ -11,7 +11,10 @@ use gpui::{
 };
 use kernel::{
     PanelCommand, PanelId, Vec2,
-    subsystems::{ime::State, keyboard::KeyboardType},
+    subsystems::{
+        ime::{State, desktop::SHOWS_PREEDIT},
+        keyboard::KeyboardType,
+    },
 };
 
 /// 閉じるボタンの左端（地球儀のキーの右端。1u）。ここからメインのキーの右端まで（1u と右端を伸ばした分）に置く。
@@ -302,8 +305,8 @@ impl KeyboardPanel {
         let (now, animated) = (design::drive::now(), design::drive::animated(cx));
         let bar = &mut self.candidates;
         // 変換の途中で候補が一度無くなっても、引っ込めない（打つたびに出入りさせない）。
-        let wanted =
-            !state.candidates.is_empty() || (bar.open.target() > 0. && !state.preedit.is_empty());
+        let kept = bar.open.target() > 0. || shows_preedit(self.mode);
+        let wanted = !state.candidates.is_empty() || (kept && !state.preedit.is_empty());
         let open = wanted && self.above > 0.;
         bar.expanded &= !state.candidates.is_empty();
         // 候補が無くなった（確定した）ら、続きを頼んだことを忘れる。描かないうちに確定して、同じ読みの同じ候補がまた
@@ -461,6 +464,7 @@ impl KeyboardPanel {
             cx.notify();
         }));
         let filled = !state.candidates.is_empty();
+        let preedit = shows_preedit(self.mode).then(|| preedit(theme, &state));
         div()
             .debug_selector(|| "candidate-bar".into())
             .absolute()
@@ -476,9 +480,41 @@ impl KeyboardPanel {
                 row + (full - row) * grow
             }))
             .when(grid, |d| d.bg(rgba(theme.key_deck)).occlude())
+            .children(preedit)
             .child(list.children(items))
             .children(filled.then_some(toggle))
     }
+}
+
+/// 候補欄に、変換中の文字列も出すか（相手の入力欄に出せないとき）。
+fn shows_preedit(mode: KeyboardMode) -> bool {
+    mode == KeyboardMode::Persistent && !SHOWS_PREEDIT
+}
+
+/// 候補の左に出す、変換中の文字列。候補の場所を残すよう半分の幅までにし、あふれたら変換の対象でない文節から省く。
+fn preedit(theme: &design::Theme, state: &State) -> gpui::Div {
+    let mut text = String::new();
+    let highlights = ime::preedit_highlights(theme, &mut text, Some(state));
+    let segments = highlights.into_iter().zip(&state.preedit);
+    div()
+        .debug_selector(|| "candidate-preedit".into())
+        .flex_none()
+        .max_w(relative(0.5))
+        .h(px(CANDIDATES))
+        .flex()
+        .items_center()
+        .overflow_hidden()
+        .whitespace_nowrap()
+        .children(segments.map(|((range, style), segment)| {
+            let highlight = (0..range.len(), style);
+            let text = gpui::StyledText::new(text[range].to_owned());
+            div()
+                .map(|d| match segment.focused {
+                    true => d.flex_none(),
+                    false => d.min_w_0().overflow_hidden().text_ellipsis_start(),
+                })
+                .child(text.with_highlights([highlight]))
+        }))
 }
 
 /// 見本: 召喚したキーボードと同じ地（カードと余白）に `keys`（[`KeyboardView::preview`]）と押せない閉じるボタンを
