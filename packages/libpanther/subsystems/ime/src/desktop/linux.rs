@@ -78,8 +78,13 @@ struct Link {
     /// fcitx5 が終わるたびに増やす。つながったと知らせるのは、尋ね始めたときから変わっていないときだけにする（尋ねている間に
     /// 終わって、切れたと知らせた後に、つながったと知らせない）。
     generation: Arc<AtomicU64>,
+    owner: Owner,
     watcher: Option<JoinHandle<()>>,
 }
+
+/// 今の fcitx5 の D-Bus 上の名前（`:1.23` のような一意の名前）。アドオンのシグナルは、ここから来たものだけ受け取る
+/// （同じバスの別のプロセスが、こちらへ直接送ってきたシグナルで入力欄を偽れないように）。
+type Owner = Arc<Mutex<Option<String>>>;
 
 /// シグナルを受け取るスレッドが持つもの。
 struct Watched {
@@ -87,9 +92,7 @@ struct Watched {
     target: Arc<Target>,
     events: Sender<Event>,
     generation: Arc<AtomicU64>,
-    /// 今の fcitx5 の D-Bus 上の名前（`:1.23` のような一意の名前）。アドオンのシグナルは、ここから来たものだけ受け取る
-    /// （同じバスの別のプロセスが、こちらへ直接送ってきたシグナルで入力欄を偽れないように）。
-    owner: Mutex<Option<String>>,
+    owner: Owner,
 }
 
 impl Link {
@@ -116,13 +119,15 @@ impl Link {
         let generation = Arc::new(AtomicU64::new(0));
         // 持ち主を尋ねる前に受け取り始める（尋ねた後に替わっても、`NameOwnerChanged` で追える）。
         let messages = MessageIterator::from(&bus);
-        let owner = names.get_name_owner(SERVICE.try_into()?).ok();
+        // 尋ねられなくても、つながったと知らせる前（`announce`）にもう一度尋ねる。
+        let owner = Owner::default();
+        learn_owner(&bus, &owner);
         let watched = Watched {
             bus: bus.clone(),
             target: target.clone(),
             events: events.clone(),
             generation: generation.clone(),
-            owner: Mutex::new(owner.map(|name| name.to_string())),
+            owner: owner.clone(),
         };
         let watcher = thread::Builder::new()
             .name("ime-desktop-signals".into())
@@ -136,6 +141,7 @@ impl Link {
             target,
             events,
             generation,
+            owner,
             watcher: Some(watcher),
         })
     }
@@ -143,7 +149,13 @@ impl Link {
 
 impl Host for Link {
     fn announce(&self) {
-        announce(&self.bus, &self.target, &self.events, &self.generation);
+        announce(
+            &self.bus,
+            &self.target,
+            &self.events,
+            &self.generation,
+            &self.owner,
+        );
     }
 
     fn preedit(&self, segments: &[Segment], cursor: Option<usize>) -> Result<()> {
@@ -172,12 +184,20 @@ impl Drop for Link {
     }
 }
 
-fn announce(bus: &Connection, target: &Target, events: &Sender<Event>, generation: &AtomicU64) {
+fn announce(
+    bus: &Connection,
+    target: &Target,
+    events: &Sender<Event>,
+    generation: &AtomicU64,
+    owner: &Owner,
+) {
     let asked = generation.load(Ordering::Acquire);
     match ensure(bus, target) {
         // 尋ねている間に fcitx5 が終わっていれば、切れたことはもう知らせてある。
         Ok(()) if generation.load(Ordering::Acquire) != asked => {}
         Ok(()) => {
+            // 開いたときに持ち主を尋ねられなかったら、ここで埋める（埋めないと、起動し直すまでシグナルを受け取れない）。
+            learn_owner(bus, owner);
             let _ = events.send(Event::Connected(true));
         }
         // 失敗を知らせるのも同じ（終わったことで失敗したなら、切れたことはもう知らせてある）。
@@ -186,6 +206,17 @@ fn announce(bus: &Connection, target: &Target, events: &Sender<Event>, generatio
             logger::warn!("the fcitx5 addon is not available", error = e);
             let _ = events.send(Event::Connected(false));
         }
+    }
+}
+
+/// 今の fcitx5 の一意の名前を尋ねて、`owner` に入れる。尋ねられなければ変えない（替わったときは `NameOwnerChanged` で入る）。
+fn learn_owner(bus: &Connection, owner: &Owner) {
+    let asked = DBusProxy::new(bus).and_then(|names| {
+        let name = names.get_name_owner(SERVICE.try_into()?)?;
+        Ok(name.to_string())
+    });
+    if let Ok(name) = asked {
+        *owner.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
     }
 }
 
@@ -265,8 +296,8 @@ fn receive(watched: &Watched, message: &Message) {
             } else {
                 // fcitx5 が起動し直した。受信を止めないよう、別のスレッドで尋ねる。
                 let (bus, target, events) = (bus.clone(), target.clone(), events.clone());
-                let generation = generation.clone();
-                thread::spawn(move || announce(&bus, &target, &events, &generation));
+                let (generation, owner) = (generation.clone(), owner.clone());
+                thread::spawn(move || announce(&bus, &target, &events, &generation, &owner));
             }
         }
         _ => {}
