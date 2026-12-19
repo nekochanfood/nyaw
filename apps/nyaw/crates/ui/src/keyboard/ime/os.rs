@@ -16,8 +16,8 @@ struct Link {
     connected: bool,
     /// OS で文字を入れる先の入力欄。
     target: Option<Target>,
-    /// 変換中の文字列を出している。
-    shown: bool,
+    /// 変換中の文字列を出している入力欄（[`Target::id`]）。確定した文字列は、この欄にだけ入れる。
+    shown: Option<u64>,
     /// OS キーボードで nyaw のキーボードを使うので、つないでおく。
     wanted: bool,
 }
@@ -154,18 +154,26 @@ fn send_key(panel: PanelId, input: KeyboardInput, cx: &mut App) {
     crate::command(panel, PanelCommand::TypeToOs { stroke, layout }, cx);
 }
 
-/// 確定した文字列を入れる。出していた変換中の文字列は消える。
+/// 確定した文字列を入れる。出していた変換中の文字列は消える。変換中の文字列を出していた入力欄があればそこへ、無ければ今の
+/// 入力欄へ入れる。入れる先がその後フォーカスを失っていたら、部品は入れない。
 pub(super) fn commit(panel: PanelId, text: String, cx: &mut App) {
-    cx.default_global::<Link>().shown = false;
-    crate::command(panel, PanelCommand::ComposeToOs(Output::Commit(text)), cx);
+    let link = cx.default_global::<Link>();
+    let Some(field) = link.shown.take().or(link.target.map(|t| t.id)) else {
+        return;
+    };
+    crate::command(
+        panel,
+        PanelCommand::ComposeToOs(Output::Commit { text, field }),
+        cx,
+    );
 }
 
 /// 変換中の文字列を、`state` のものにする。
 pub(super) fn show(panel: PanelId, state: &State, cx: &mut App) {
     let composing = !state.preedit.is_empty();
     // 入力欄が無ければ、どこにも出ない。
-    let shown = composing && target(cx).is_some();
-    if !std::mem::replace(&mut cx.default_global::<Link>().shown, shown) && !composing {
+    let shown = target(cx).filter(|_| composing).map(|t| t.id);
+    if std::mem::replace(&mut cx.default_global::<Link>().shown, shown).is_none() && !composing {
         return;
     }
     let preedit = Output::Preedit {
@@ -177,17 +185,27 @@ pub(super) fn show(panel: PanelId, state: &State, cx: &mut App) {
 }
 
 /// 閉じるパネルから打っていた入力の、変換中の文字列を確定する。パネルへの操作はもう届かないので、直接頼む。入力欄に出していた
-/// ときだけ入れる（出していなければ、今の入力欄がその相手とは限らない）。
+/// ときだけ、その入力欄に入れる（出していなければ、今の入力欄がその相手とは限らない）。
 pub(super) fn deliver(text: String, cx: &mut App) {
-    if std::mem::take(&mut cx.default_global::<Link>().shown) && !text.is_empty() {
-        request(Output::Commit(text), cx);
+    if let Some(field) = cx.default_global::<Link>().shown.take()
+        && !text.is_empty()
+    {
+        request(Output::Commit { text, field }, cx);
     }
 }
 
-/// 変換を、入力欄に何も入れずにやめる。
+/// 変換を、入力欄に何も入れずにやめる。終えた入力の答えを待つ間に打った、変換しない打鍵は捨てずに送る。
 fn cancel(cx: &mut App) {
     let composer = cx.default_global::<Composer>();
-    composer.leaving.retain(|l| !l.field.is_os());
+    let (gone, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut composer.leaving)
+        .into_iter()
+        .partition(|l| l.field.is_os());
+    composer.leaving = rest;
+    for leaving in gone {
+        for input in leaving.after {
+            type_input(leaving.field.panel, input, cx);
+        }
+    }
     release(cx);
     let composer = cx.default_global::<Composer>();
     let Some(panel) = composer
@@ -225,10 +243,14 @@ pub(crate) fn event(event: Event, cx: &mut App) {
                 cancel(cx);
             }
         }
-        Event::Cancelled if link.shown => cancel(cx),
+        Event::Cancelled if link.shown.is_some() => cancel(cx),
         Event::Cancelled => {}
         Event::Field(target) => {
             link.target = target;
+            // 入力欄を離れると、部品はその欄の変換中の文字列を消す。変換は続け、次の入力欄に出し直す。
+            if target.is_none() {
+                link.shown = None;
+            }
             let composer = cx.default_global::<Composer>();
             let panel = composer
                 .field
