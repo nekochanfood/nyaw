@@ -1213,6 +1213,10 @@ impl Session for Capture {
                 y,
             })?
             else {
+                // 押下と同じく、権限の高いウィンドウに覆われて前面化できないときもタスクビューへ抜け出す。
+                if elevated::blocked() {
+                    elevated::escape();
+                }
                 return Ok(());
             };
             point
