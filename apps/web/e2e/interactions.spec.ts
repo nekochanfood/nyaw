@@ -231,6 +231,33 @@ test("動きがあるときは、メニューのベールが途中の濃さを�
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
+test("メニューの面が広がり始めるまでボタンを隠さない", async ({ page }) => {
+  await page.goto("/en/about");
+  await expect(page.locator("#loading-screen")).toBeHidden();
+  const trigger = page.locator("[data-menu-trigger]");
+  await page.evaluate(() => {
+    const button = document.querySelector<HTMLElement>("[data-menu-trigger]")!;
+    const width = button.offsetWidth;
+    let grown = false;
+    const observer = new MutationObserver(() => {
+      if (button.style.opacity !== "0") {
+        const panel = document.querySelector<HTMLElement>("[data-menu-panel]");
+        if (panel && panel.offsetWidth > width) grown = true;
+        return;
+      }
+      observer.disconnect();
+      button.setAttribute("data-panel-grown", String(grown));
+    });
+    observer.observe(document.body, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+  });
+  await trigger.click();
+  await expect(trigger).toHaveAttribute("data-panel-grown", "true");
+});
+
 test("動きがあるときに言語を替えても、メニューのリンクは見える", async ({ page }) => {
   await page.goto("/en");
   await page.getByRole("button", { name: "Open menu" }).click();
