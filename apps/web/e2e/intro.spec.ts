@@ -92,19 +92,40 @@ test("タッチ端末のワイプ後も耳としっぽを押せる", async ({ pa
   await expect(logo.locator("svg")).toBeVisible();
   for (const part of ["earL", "earR", "tail"]) {
     const changed = await logo.evaluate(async (el, part) => {
-      let moved = false;
-      const observer = new MutationObserver(() => {
-        moved = true;
+      // 前の反応の描き替えが止むまで待ってから押す。止まない動きを、押した反応と取り違えないため
+      await new Promise<void>((resolve) => {
+        let quiet = setTimeout(done, 300);
+        const giveUp = setTimeout(done, 5000);
+        const observer = new MutationObserver(() => {
+          clearTimeout(quiet);
+          quiet = setTimeout(done, 300);
+        });
+        observer.observe(el, { attributes: true, subtree: true });
+        function done() {
+          clearTimeout(quiet);
+          clearTimeout(giveUp);
+          observer.disconnect();
+          resolve();
+        }
       });
-      observer.observe(el, { attributes: true, subtree: true });
-      el.querySelector(".intro-hit." + part)!.dispatchEvent(
-        new MouseEvent("click", { bubbles: true }),
-      );
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-      observer.disconnect();
-      return moved;
+      // 描き替えは Lottie の次の整数フレームで起きる。混んだ CI では 2 回の requestAnimationFrame では届かないことがある
+      return new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => {
+          observer.disconnect();
+          resolve(false);
+        }, 2000);
+        const observer = new MutationObserver(() => {
+          clearTimeout(timer);
+          observer.disconnect();
+          resolve(true);
+        });
+        observer.observe(el, { attributes: true, subtree: true });
+        el.querySelector(".intro-hit." + part)!.dispatchEvent(
+          new MouseEvent("click", { bubbles: true }),
+        );
+      });
     }, part);
-    expect(changed).toBe(true);
+    expect(changed, part).toBe(true);
   }
 });
 

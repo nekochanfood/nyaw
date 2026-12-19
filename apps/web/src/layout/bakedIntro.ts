@@ -4,14 +4,10 @@ import { WIPE_FROM, SWEEP } from "./brandWipe";
 // 連番の時計は Lottie に一本化する。WebP は同じ絵を 1 コマにまとめるので、添字ではなく時刻で引く。
 // 先読みは 4 コマまで。間に合わないときや未対応の環境では、その時刻の SVG をそのまま見せる。
 export function bakedIntro(stage: HTMLElement, svg: SVGSVGElement) {
-  // 原寸の 3 倍で書き出した画像より表示が大きい場合は、ベクターのまま描く。
-  if (
-    !("ImageDecoder" in window) ||
-    !matchMedia("(pointer: coarse)").matches ||
-    window.devicePixelRatio <= 1 ||
-    innerWidth * 0.72 * window.devicePixelRatio > 352.49 * 3
-  )
-    return;
+  // 原寸の 3 倍で書き出した画像より表示が大きい場合は、ベクターのまま描く。再生中に画面を回したときも確かめ直す。
+  const fits = () =>
+    window.devicePixelRatio > 1 && innerWidth * 0.72 * window.devicePixelRatio <= 352.49 * 3;
+  if (!("ImageDecoder" in window) || !matchMedia("(pointer: coarse)").matches || !fits()) return;
   const canvas = document.createElement("canvas");
   const ctx = canvas.getContext("2d");
   if (!ctx) return;
@@ -21,6 +17,8 @@ export function bakedIntro(stage: HTMLElement, svg: SVGSVGElement) {
   let index = 0;
   let decoding = false;
   let last = -1;
+  // 表示中に続きを使えなくなったら、次の draw() まで canvas を残す。呼び出し側がその時刻へ SVG を進めてから外すため。
+  let failed = false;
 
   function close() {
     if (abort.signal.aborted) return;
@@ -32,11 +30,25 @@ export function bakedIntro(stage: HTMLElement, svg: SVGSVGElement) {
     svg.style.display = "";
   }
 
+  function fail() {
+    if (canvas.parentNode) failed = true;
+    else close();
+  }
+
+  addEventListener(
+    "resize",
+    () => {
+      if (!fits()) fail();
+    },
+    { signal: abort.signal },
+  );
+
   async function fill() {
     if (decoding) return;
     decoding = true;
     try {
       while (
+        !failed &&
         decoder &&
         queue.length < 4 &&
         index < (decoder.tracks.selectedTrack?.frameCount ?? 0)
@@ -46,7 +58,7 @@ export function bakedIntro(stage: HTMLElement, svg: SVGSVGElement) {
         else queue.push(image);
       }
     } catch {
-      close();
+      fail();
     } finally {
       decoding = false;
     }
@@ -61,13 +73,17 @@ export function bakedIntro(stage: HTMLElement, svg: SVGSVGElement) {
     await decoder.tracks.ready;
     await fill();
   }
-  void load().catch(close);
+  void load().catch(fail);
 
   return {
     close,
     draw(frame: number) {
       const time = ((frame - WIPE_FROM) * 1e6) / SWEEP.fps;
       if (time < 0 || abort.signal.aborted) return;
+      if (failed) {
+        close();
+        return;
+      }
       while (queue.length && queue[0].timestamp + (queue[0].duration ?? 0) <= time)
         queue.shift()!.close();
       void fill();
