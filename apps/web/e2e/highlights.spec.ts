@@ -76,6 +76,16 @@ test("特徴のカルーセルを動かしている間も、ページは横に�
   expect(sample.width).toBe(width);
 });
 
+test("スライドは本文のカードの外に出ない", async ({ page }) => {
+  await openCarousel(page);
+  // 画面の幅が 3:2 の幅より広いと、カードの左右に外枠が出る。次のスライドは外枠の手前で切れる
+  await page.setViewportSize({ width: 1600, height: 600 });
+  const card = (await page.locator("[data-card]").boundingBox())!;
+  const clip = (await section(page).locator(".highlights-fade").boundingBox())!;
+  expect(clip.x).toBeGreaterThanOrEqual(card.x - 0.5);
+  expect(clip.x + clip.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+});
+
 test("説明を続けて入れ替えても、まだ見えていない説明は出てこない", async ({ page }) => {
   await openCarousel(page);
   // 2 つ目の説明（デスクトップ）が、フレームごとにどれだけ濃く見えたかを記録する

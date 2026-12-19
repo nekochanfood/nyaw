@@ -349,8 +349,7 @@
     color: var(--neutral-text);
     overflow-wrap: anywhere;
     /*
-      画面の幅いっぱいに広げた要素（About ページの特徴のカルーセル。幅は 100vw）が、縦のスクロールバーの分だけはみ出して
-      横にスクロールできるようにならないよう、横は切る（clip はスクロールの箱を作らないので、sticky は効いたまま）
+      画面の幅に広げた要素が、縦のスクロールバーの分だけはみ出して横にスクロールできるようにならないよう、横は切る（clip はスクロールの箱を作らないので、sticky は効いたまま）
     */
     overflow-x: clip;
   }
@@ -397,70 +396,32 @@
   background: linear-gradient(to bottom, var(--fade-stops));
 }
 
-/* About のカルーセルだけ、カードから画面の端まで広げる。列の位置は変えない */
-[data-card-about] {
-  --highlights-inset: calc(
-    var(--corner-margin-x) + var(--frame-gutter) + max(0px, var(--frame-room) / 2)
-  );
-}
-
-/* About では外枠の影を上下の帯と角だけに残す。左右は外枠の色を地に、スライドを重ねる */
-:has(> [data-card-about]) > [data-frame-band] {
-  clip-path: polygon(
-    -100vw calc(-1 * var(--frame-top)),
-    calc(100% + 100vw) calc(-1 * var(--frame-top)),
-    calc(100% + 100vw) var(--frame-radius),
-    -100vw var(--frame-radius),
-    -100vw calc(100% - var(--frame-radius)),
-    calc(100% + 100vw) calc(100% - var(--frame-radius)),
-    calc(100% + 100vw) calc(100% + var(--frame-gutter)),
-    -100vw calc(100% + var(--frame-gutter))
-  );
-}
-
 /*
-  特徴のカルーセル（About ページ、about/Highlights.tsx）。画面の左右の端まで見せるスライドを、端から
-  --corner-margin-x の幅で地の色へ溶かす。不透明度は .scroll-fade と同じく緩急のカーブ（ease-in-out の正弦）で変える
+  特徴のカルーセル（About ページ、about/Highlights.tsx）。本文のカードの端で切るスライドを、端から --corner-margin-x の幅で
+  カードの地の色（--frame）へ溶かす。不透明度は .scroll-fade と同じく緩急のカーブ（ease-in-out の正弦）で変える
 */
 .highlights-fade {
   position: relative;
   isolation: isolate;
 }
 
-/*
-  動く列全体にマスクを合成せず、左右の細い帯だけを重ねる。帯のうちカードの外（画面の端から --edge まで）は外枠の色
-  （--outer）へ、カードに重なる所はカードの地の色（--frame）へ溶かす。2 つの層は同じ不透明度のカーブを帯の端から測り、
-  それぞれの範囲だけに敷く
-*/
+/* 動く列全体にマスクを合成せず、左右の細い帯だけを重ねる */
 .highlights-fade::before,
 .highlights-fade::after {
-  --w: var(--corner-margin-x);
-  --edge: min(var(--w), var(--frame-gutter) + max(0px, var(--frame-room) / 2));
   content: "";
   position: absolute;
   z-index: 1;
   inset-block: 0;
-  width: var(--w);
+  width: var(--corner-margin-x);
   pointer-events: none;
-  background:
-    linear-gradient(
-        to right,
-        var(--outer) 0,
-        color-mix(in oklab, var(--outer) 85.4%, transparent) calc(var(--w) * 0.25),
-        color-mix(in oklab, var(--outer) 50%, transparent) calc(var(--w) * 0.5),
-        color-mix(in oklab, var(--outer) 14.6%, transparent) calc(var(--w) * 0.75),
-        transparent var(--w)
-      )
-      left / var(--edge) 100% no-repeat,
-    linear-gradient(
-        to right,
-        var(--frame) calc(-1 * var(--edge)),
-        color-mix(in oklab, var(--frame) 85.4%, transparent) calc(var(--w) * 0.25 - var(--edge)),
-        color-mix(in oklab, var(--frame) 50%, transparent) calc(var(--w) * 0.5 - var(--edge)),
-        color-mix(in oklab, var(--frame) 14.6%, transparent) calc(var(--w) * 0.75 - var(--edge)),
-        transparent calc(var(--w) - var(--edge))
-      )
-      right / calc(var(--w) - var(--edge)) 100% no-repeat;
+  background: linear-gradient(
+    to right,
+    var(--frame),
+    color-mix(in oklab, var(--frame) 85.4%, transparent) 25%,
+    color-mix(in oklab, var(--frame) 50%, transparent) 50%,
+    color-mix(in oklab, var(--frame) 14.6%, transparent) 75%,
+    transparent
+  );
 }
 
 .highlights-fade::before {
