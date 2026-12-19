@@ -23,7 +23,8 @@ use crate::{Result, Segment};
 
 const SERVICE: &str = "org.fcitx.Fcitx5";
 const CONTROLLER: (&str, &str) = ("/controller", "org.fcitx.Fcitx.Controller1");
-const ADDON: (&str, &str) = ("/panther/desktop", "panther.Desktop1");
+/// インターフェースを変えたら、`fcitx/desktop.cpp` と揃えて番号を上げる（古いアドオンと話さない）。
+const ADDON: (&str, &str) = ("/panther/desktop", "panther.Desktop2");
 const LIBRARY: &str = "fcitx5-panther-desktop";
 /// fcitx5 が応答するまで待つ上限。
 const CALL_TIMEOUT: Duration = Duration::from_secs(3);
@@ -124,11 +125,11 @@ impl Host for Link {
         Ok(())
     }
 
-    fn commit(&self, text: &str) -> Result<()> {
-        let reply = call(&self.bus, ADDON, "Commit", &(text,))?;
+    fn commit(&self, text: &str, field: u64) -> Result<()> {
+        let reply = call(&self.bus, ADDON, "Commit", &(text, field))?;
         match reply.body().deserialize()? {
             true => Ok(()),
-            false => Err("no input field has the focus".into()),
+            false => Err("the input field lost the focus".into()),
         }
     }
 }

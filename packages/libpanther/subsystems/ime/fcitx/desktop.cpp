@@ -4,16 +4,20 @@
 // 受け取らない（アプリのキーボードに出る）。利用者が選んでいる入力メソッドは切り替えないので、物理キーボードの入力は
 // 変わらず、アプリが落ちても、使えない入力メソッドが選ばれたまま残ることはない。
 //
-// fcitx5 の D-Bus の接続に、パス `/panther/desktop`、インターフェース `panther.Desktop1` で次を公開する。
+// fcitx5 の D-Bus の接続に、パス `/panther/desktop`、インターフェース `panther.Desktop2` で次を公開する。
 //
 // - `Preedit(a(sb) segments, i cursor) -> b`: 変換中の文字列を出す。`segments` は文節の字と、変換の対象かどうか。`cursor` は
 //   バイト単位の位置で、負なら出さない。空の `segments` は、出していた文字列を消す。
-// - `Commit(s text) -> b`: 出していた文字列を消し、`text` を確定した文字列として入れる。
+// - `Commit(s text, t field) -> b`: 出していた文字列を消し、`text` を確定した文字列として入れる。`field` は入れる先の
+//   入力欄の番号で、今の入力欄と違えば入れない（確定するまでにフォーカスが別の入力欄へ移ったとき）。
 // - `State() -> (bbt)`: 文字を入れられる入力欄があるか、伏せる欄（パスワードなど）か、その入力欄の番号。
 // - シグナル `Changed(bbt)`: `State` の中身が変わった。
 // - シグナル `Cancelled()`: 出していた文字列を、アプリの依頼によらず消した（物理キーボードで打った、入力欄を離れた）。
 //
 // 返り値の `b` は、入れる先の入力欄があったか。伏せる欄には `Preedit` を出さない。
+//
+// インターフェースを変えたら、名前の番号を上げる。fcitx5 は読み込んだ古いアドオンを再起動するまで使い続けるので、
+// アプリが古いアドオンと話さないようにする。
 
 #include <fcitx-module/dbus/dbus_public.h>
 #include <fcitx-utils/capabilityflags.h>
@@ -52,7 +56,7 @@ public:
         }
         auto *bus = dbus->call<fcitx::IDBusModule::bus>();
         services_ = std::make_unique<fcitx::dbus::ServiceWatcher>(*bus);
-        bus->addObjectVTable("/panther/desktop", "panther.Desktop1", *this);
+        bus->addObjectVTable("/panther/desktop", "panther.Desktop2", *this);
         using fcitx::EventType;
         using fcitx::EventWatcherPhase;
         // 物理キーボードで打ったら、利用者の入力メソッドが処理する前に、出していた文字列を消す。
@@ -103,12 +107,16 @@ private:
         if (!ic || ic == leaving) {
             return {false, false, 0};
         }
-        // 入力欄の番号は、fcitx5 が入力欄ごとに付ける UUID の先頭から作る。
+        return {true, secret(ic), number(ic)};
+    }
+
+    /// 入力欄の番号。fcitx5 が入力欄ごとに付ける UUID の先頭から作る。
+    static uint64_t number(fcitx::InputContext *ic) {
         uint64_t id = 0;
         for (size_t i = 0; i < sizeof(id); i++) {
             id = id << 8 | ic->uuid()[i];
         }
-        return {true, secret(ic), id};
+        return id;
     }
 
     void notify(fcitx::InputContext *leaving) {
@@ -175,10 +183,11 @@ private:
         return true;
     }
 
-    bool commit(const std::string &text) {
+    bool commit(const std::string &text, uint64_t field) {
         auto *ic = focused();
         clear();
-        if (!ic) {
+        // 頼んだ後にフォーカスが移った入力欄には入れない。
+        if (!ic || number(ic) != field) {
             return false;
         }
         ic->commitString(text);
@@ -198,7 +207,7 @@ private:
     }
 
     FCITX_OBJECT_VTABLE_METHOD(preedit, "Preedit", "a(sb)i", "b");
-    FCITX_OBJECT_VTABLE_METHOD(commit, "Commit", "s", "b");
+    FCITX_OBJECT_VTABLE_METHOD(commit, "Commit", "st", "b");
     FCITX_OBJECT_VTABLE_METHOD(state, "State", "", "bbt");
     FCITX_OBJECT_VTABLE_SIGNAL(changed, "Changed", "bbt");
     FCITX_OBJECT_VTABLE_SIGNAL(cancelled, "Cancelled", "");
