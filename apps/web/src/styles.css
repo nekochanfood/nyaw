@@ -396,6 +396,11 @@
   background: linear-gradient(to bottom, var(--fade-stops));
 }
 
+/* 上の帯は左右も覆う。下の帯は下辺と角だけを残す */
+[data-frame-band="bottom"] {
+  clip-path: inset(0 -100vw calc(-1 * var(--frame-gutter)));
+}
+
 /*
   特徴のカルーセル（About ページ、about/Highlights.tsx）。本文のカードの端で切るスライドを、端から --corner-margin-x の幅で
   カードの地の色（--frame）へ溶かす。不透明度は .scroll-fade と同じく緩急のカーブ（ease-in-out の正弦）で変える
