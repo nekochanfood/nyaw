@@ -1,4 +1,4 @@
-# 入力欄を 1 つ出し、中身が変わるたびにファイルへ書くアプリ（tests.rs が 64 ビットと 32 ビットの PowerShell で動かす）。
+# 入力欄を 1 つ出し、中身が変わるたびにファイルへ書くアプリ（tests.rs が動かし、そこへ打つ）。
 param([string]$Kind, [string]$Out)
 Add-Type -AssemblyName System.Windows.Forms
 $form = New-Object Windows.Forms.Form -Property @{ Text = 'panther-field'; Width = 500; Height = 200; TopMost = $true }

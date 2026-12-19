@@ -4,11 +4,7 @@
 //! - `panther-mozc.exe`（日本語）: mozc のソースからビルドする（`mozc/build.sh`。10〜20 分）。`PANTHER_SKIP_MOZC` があれば作らない。
 //! - `panther-ime/`（中国語と韓国語）: librime と libhangul から作る（`engines/build.rs`。数分）。`PANTHER_SKIP_IME` があれば作らない。
 //!
-//! - `panther-tsf/`（ほかのアプリの入力欄への出力）: `tsf/desktop.cpp` から作る（数秒）。`PANTHER_SKIP_TSF` があれば作らない。
-//!   作った DLL は実行ファイルにも埋め込む（[`bundle`]）。PC に登録するときは、埋め込んだものを写す（利用者が書き換えられる
-//!   インストール先の DLL を、管理者の権限で写さない）。
-//!
-//! どれも、ソースのディレクトリの内容ごとに 1 度だけ作り、`%LOCALAPPDATA%` に保持する（target・worktree ごとには作らない）。
+//! どちらも、ソースのディレクトリの内容ごとに 1 度だけ作り、`%LOCALAPPDATA%` に保持する（target・worktree ごとには作らない）。
 //! 作れないか置けなくても `cargo build` は停止しない（前に置いたものがあればそれを使い、無ければその変換エンジンが一覧に出ない）。
 //! 置けなかったとき（実行中で上書きできないなど）は、次の `cargo build` で置き直す。
 //! 中間ファイルを分ける `build.build-dir`（`CARGO_BUILD_BUILD_DIR`）では置き場が分からないため、配置しない。
@@ -17,9 +13,6 @@
 #[cfg(windows)]
 #[path = "engines/build.rs"]
 mod engines;
-#[cfg(windows)]
-#[path = "tsf/build.rs"]
-mod tsf;
 
 #[cfg(windows)]
 fn main() {
@@ -41,47 +34,11 @@ fn main() {
         &["panther-ime.exe", "rime.dll", "hanja.txt", "THIRDPARTY.txt"],
         engines::build,
     );
-    let tsf = place(
-        "PANTHER_SKIP_TSF",
-        "tsf",
-        "panther-tsf",
-        "panther-tsf",
-        &TSF,
-        tsf::build,
-    );
-    bundle(tsf.as_deref());
-}
-
-/// テキスト サービスの DLL（64 ビット、32 ビット）と、実行ファイルに埋め込むときに場所を渡す環境変数。
-const TSF: [&str; 2] = ["panther-tsf-x64.dll", "panther-tsf-x86.dll"];
-const TSF_ENV: [&str; 2] = ["PANTHER_TSF_X64", "PANTHER_TSF_X86"];
-
-/// テキスト サービスの DLL を、`src/desktop/windows/registration.rs` が `include_bytes!` で埋め込めるように、場所を環境変数で
-/// 渡す。作らなかったとき（`PANTHER_SKIP_TSF`、Windows 以外で作るとき）と作れなかったときは、空のファイルを渡す（登録できない）。
-fn bundle(built: Option<&std::path::Path>) {
-    let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
-    if !windows {
-        return;
-    }
-    let out = std::path::PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR is not set"));
-    for (name, variable) in TSF.iter().zip(TSF_ENV) {
-        let path = built
-            .map(|dir| dir.join(name))
-            .filter(|path| path.is_file())
-            .unwrap_or_else(|| {
-                let empty = out.join(format!("{name}.empty"));
-                std::fs::write(&empty, []).expect("cannot write to OUT_DIR");
-                empty
-            });
-        println!("cargo:rustc-env={variable}={}", path.display());
-    }
 }
 
 #[cfg(not(windows))]
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
-    // Windows 向けに、ほかの OS で作る（検査だけのとき）。テキスト サービスは作れないので、空のものを埋め込む。
-    bundle(None);
     if let Err(e) = linux::addon() {
         println!(
             "cargo:warning=the fcitx5 addons were not built or placed ({e}). Candidate notes are shown together \
@@ -224,8 +181,7 @@ mod windows {
     pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
     /// `sources` から `build`（作業ディレクトリと出力先を受け取る）で作った変換エンジン `name` を、配置先の `to` に置く。
-    /// `files` は、作ったものに必ずあるファイル。これか、作ったときにあったファイルのどれかが欠けていれば作り直す。作ったものの
-    /// ディレクトリを返す（作らなかったか作れなければ `None`）。
+    /// `files` は、作ったものに必ずあるファイル。これか、作ったときにあったファイルのどれかが欠けていれば作り直す。
     pub fn place(
         skip: &str,
         sources: &str,
@@ -233,15 +189,14 @@ mod windows {
         to: &str,
         files: &[&str],
         build: fn(&Path, &Path) -> Result<()>,
-    ) -> Option<PathBuf> {
+    ) {
         println!("cargo:rerun-if-changed={sources}");
         println!("cargo:rerun-if-env-changed={skip}");
         let windows = env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
         if !windows || env::var_os(skip).is_some() {
-            return None;
+            return;
         }
-        let mut made = None;
-        let mut placed = || {
+        let placed = || {
             // OUT_DIR は target/<profile>/build/ime-<hash>/out（Rust 1.100 からは build/ime/<hash>/out）。build の親が配置先
             let out = PathBuf::from(env::var_os("OUT_DIR").ok_or("OUT_DIR is not set")?);
             let bin = out
@@ -250,7 +205,6 @@ mod windows {
                 .and_then(Path::parent)
                 .ok_or("OUT_DIR is not under target/<profile>/build")?;
             let built = built(sources, name, files, build)?;
-            made = Some(built.clone());
             // build.build-dir を分けると、OUT_DIR は中間ファイルの側にあり、実行ファイルの置き場が分からない
             if env::var_os("CARGO_BUILD_BUILD_DIR").is_some() {
                 return Err(format!(
@@ -275,7 +229,6 @@ mod windows {
                  Retry with `cargo clean -p ime`, or set {skip}=1 to stop trying"
             );
         }
-        made
     }
 
     /// 作った変換エンジンのあるディレクトリ。まだ無ければ作る。

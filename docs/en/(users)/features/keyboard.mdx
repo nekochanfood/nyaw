@@ -192,16 +192,17 @@ When two copies of nyaw are running, only the one where you first selected a tex
 
 ### Use these keyboards in other apps
 
-The keyboard you open from a mirrored screen follows your PC's keyboard layout. You can choose a nyaw keyboard instead and convert text in other apps' text fields too.
-
-- **Windows**: First turn on **Use nyaw keyboards in other apps** in **Settings → Input → Keyboard**. Approve the administrator prompt that appears on your desktop.
-- **Linux**: Available while fcitx5 is running.
+The keyboard you open from a mirrored screen follows your PC's keyboard layout. On Windows, and on Linux while fcitx5 is running, you can choose a nyaw keyboard instead and convert text in other apps' text fields too.
 
 Press the globe key and pick a nyaw keyboard from the list. The text being converted appears in the app's text field, and candidates appear in a row above the keys. To go back, pick the first item in the list. nyaw remembers your choice the next time it starts.
 
-On Windows, nyaw is selected in place of your Windows IME while this keyboard is open. Your IME comes back when you close it. Some Microsoft Store apps receive the keys as typed, without conversion. Apps running as administrator receive no keys at all.
+On Linux, when you choose a nyaw keyboard, nyaw places an fcitx5 add-on in your home folder. The input method selected on your desktop and its settings stay the same.
 
-On Linux, nyaw places an fcitx5 add-on in your home folder when you choose a nyaw keyboard. The input method selected on your desktop and its settings stay the same.
+On Windows, nyaw doesn't register anything on your PC or ask for administrator permission. It types the converted text into the app the same way keys are typed. Because of that, a few things differ from Linux:
+
+- The text being converted doesn't appear in the app's text field. Candidates appear in a row above the keys.
+- nyaw can't type into apps running as administrator. Windows doesn't allow it.
+- nyaw leaves the IME set up in Windows as it is.
 
 ### Set up a conversion engine
 

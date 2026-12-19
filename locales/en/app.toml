@@ -423,9 +423,6 @@ key_gap = "Key spacing"
 enter_stretch = "Enter width on the right"
 key_sound = "Key sounds"
 key_sound_volume = "Key sound volume"
-# Windows only. When on, text can be converted in other apps' text fields too.
-desktop_ime = "Use nyaw keyboards in other apps"
-desktop_ime_note = "To change this, approve the administrator prompt that appears on your desktop. After turning it on, press the globe key on the OS keyboard and pick a nyaw keyboard."
 
 [settings.keyboards]
 add = "Add keyboard"

@@ -69,12 +69,11 @@ jobs:
         with:
           name: panther-mozc
           path: apps/nyaw/target/release
-      # 配布する変換エンジンで、変換と学習ができることを確かめる。ほかのアプリの入力欄への出力は、ランナーにテキスト サービスを登録して確かめる
+      # 配布する変換エンジンで、変換と学習ができることを確かめる
       - run: cargo test -p ime -- --ignored --test-threads=1
         working-directory: packages/libpanther
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nyaw/target/release/ime-test
-          PANTHER_TEST_TSF: "1"
       # Inno Setup コンパイラ（iscc）の環境確認とセットアップ
       - run: command -v iscc || choco install innosetup -y --no-progress
       - run: iscc installer/nyaw.iss
