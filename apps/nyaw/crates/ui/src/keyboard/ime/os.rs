@@ -188,6 +188,8 @@ pub(super) fn deliver(text: String, cx: &mut App) {
 fn cancel(cx: &mut App) {
     let composer = cx.default_global::<Composer>();
     composer.leaving.retain(|l| !l.field.is_os());
+    release(cx);
+    let composer = cx.default_global::<Composer>();
     let Some(panel) = composer
         .field
         .as_ref()

@@ -281,3 +281,18 @@ fn closing_before_the_connection_disconnects(cx: &mut TestAppContext) {
     cx.update(|cx| event(Event::Connected(true), cx));
     assert_eq!(requests(cx), [Output::Disconnect]);
 }
+
+/// OS の設定に合わせた後、終えた入力の答えを待つ間に変換が取り消されても、つないだままにしない。
+#[gpui::test]
+fn cancelling_while_leaving_disconnects(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    answer(cx, "", "あ", true);
+    cx.update(|cx| {
+        choose(false, cx);
+        applied(cx);
+    });
+    assert!(requests(cx).is_empty(), "確定する前に切らない");
+    cx.update(|cx| event(Event::Cancelled, cx));
+    assert_eq!(requests(cx), [Output::Disconnect]);
+}
