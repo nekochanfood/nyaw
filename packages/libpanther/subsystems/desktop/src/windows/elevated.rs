@@ -56,14 +56,15 @@ pub(super) fn request() {
     let (requested, wake) = &REQUESTS;
     *requested.lock().unwrap_or_else(|error| error.into_inner()) = true;
     wake.notify_one();
-    WORKER.get_or_init(|| {
-        if let Err(error) = std::thread::Builder::new()
+    // 起動できなかったときや、COM を初期化できずに終わったときは、次の依頼で起動し直す。
+    if !RUNNING.swap(true, Ordering::AcqRel)
+        && let Err(error) = std::thread::Builder::new()
             .name("desktop-elevated-escape".into())
             .spawn(work)
-        {
-            logger::warn!("cannot start the Task View worker", error = error);
-        }
-    });
+    {
+        RUNNING.store(false, Ordering::Release);
+        logger::warn!("cannot start the Task View worker", error = error);
+    }
 }
 
 /// 遮断されて届かなかったボタンの解放を預ける。`press` はその解放が対応する押下の番号（[`pressed`]）。次に
@@ -86,7 +87,8 @@ pub(super) fn pressed(down: MOUSE_EVENT_FLAGS) -> u64 {
 
 /// 依頼の有無と、それを知らせる条件変数。
 static REQUESTS: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
-static WORKER: OnceLock<()> = OnceLock::new();
+/// タスクビューを開くスレッドが動いている。
+static RUNNING: AtomicBool = AtomicBool::new(false);
 /// 左・中・右のボタンごとの、預けた解放が対応する押下の番号。
 static HELD: Mutex<[Option<u64>; 3]> = Mutex::new([None; 3]);
 /// 左・中・右のボタンごとの、押下の回数。
@@ -137,6 +139,7 @@ fn work() {
     // SAFETY: このスレッドを MTA に入れる。シェルの COM オブジェクトを作るため。
     if let Err(error) = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) }.ok() {
         logger::warn!("cannot initialize COM for Task View", error = error);
+        RUNNING.store(false, Ordering::Release);
         return;
     }
     let (requested, wake) = &REQUESTS;
@@ -173,6 +176,12 @@ fn release_held() {
     if releases.is_empty() {
         return;
     }
+    if !shell_in_front() {
+        // 待つ間に PC 側で別のアプリが前面になった。Esc がそのアプリの操作を取り消さないよう送らず、次に
+        // タスクビューを開けたときに回す。
+        restore(&releases);
+        return;
+    }
     let size = size_of::<INPUT>() as i32;
     let up = super::escape_key(KEYEVENTF_KEYUP);
     let inputs: Vec<INPUT> = [super::escape_key(KEYBD_EVENT_FLAGS(0)), up]
@@ -202,6 +211,16 @@ fn release_held() {
         restore(&releases[sent.saturating_sub(2)..]);
     }
     reopen();
+}
+
+/// 前面がエクスプローラー（タスクビューやデスクトップ）。調べられなければ `false`。
+fn shell_in_front() -> bool {
+    // SAFETY: 前面のウィンドウのプロセスを調べるだけ。
+    unsafe { super::process_path(GetForegroundWindow()) }.is_some_and(|path| {
+        String::from_utf16_lossy(&path)
+            .to_ascii_lowercase()
+            .ends_with("\\explorer.exe")
+    })
 }
 
 /// 送った Esc でタスクビューが閉じ、権限の高いウィンドウが前面に戻ったら、タスクビューを開き直す。
