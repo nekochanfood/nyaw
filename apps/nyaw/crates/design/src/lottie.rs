@@ -30,13 +30,13 @@ fn source(mode: Mode) -> &'static str {
     }
 }
 
-/// 斜めの帯が動き出すフレーム（`assets/animations/logo-full/build.mjs` の SWEEP.from）。ロゴのイントロに合わせる
-/// 画面の演出（セットアップウィザードの背景の丸）は、ここで始める。
-pub const SWEEP_FRAME: f64 = 64.0;
+/// 左耳が2回動いた後、右耳が動き始めるフレーム。
+pub const WIPE_FRAME: f64 = 120.0;
 
-/// 右耳のピクつきから帯の終わりまで、背景とロゴを一緒に塗り替える。
-pub fn intro_wipe(frame: f64) -> f32 {
-    crate::animation::Motion::Gather.ease(((frame - 120.) / (174. - 120.)).clamp(0., 1.) as f32)
+/// 背景の丸と同じ時間と緩急で塗り替える。
+pub fn intro_wipe(elapsed: Duration) -> f32 {
+    use crate::animation::Motion;
+    Motion::Gather.ease(Motion::Gather.progress(elapsed).min(1.0))
 }
 
 /// イントロのロゴの今の状況。画面が、ほかの演出をロゴに合わせるのに読む（[`IntroLogo::watch`]）。
@@ -561,7 +561,11 @@ mod tests {
     fn wipe_matches_background_on_every_intro_frame() {
         for mode in [Mode::Light, Mode::Dark] {
             let anim = Animation::from_json(source(mode)).unwrap();
-            for frame in 0..=anim.marker("intro").unwrap().end() as i64 {
+            let last = anim.marker("intro").unwrap().end() as i64;
+            let end = WIPE_FRAME
+                + crate::animation::Motion::Gather.duration_ms() as f64 * anim.frame_rate / 1000.;
+            for tick in 0..=end.ceil() as i64 {
+                let frame = tick.min(last);
                 let key = Key {
                     frame,
                     mode,
@@ -570,7 +574,9 @@ mod tests {
                 };
                 let mono = silhouette(key).unwrap();
                 let full = anim.render(frame as f64, key.width, key.height).unwrap();
-                let radius = intro_wipe(frame as f64) * 500.;
+                let elapsed =
+                    Duration::from_secs_f64((tick as f64 - WIPE_FRAME).max(0.) / anim.frame_rate);
+                let radius = intro_wipe(elapsed) * 500.;
                 let mut shown = mono.clone();
                 mask(shown.data_mut(), full.data(), 401, radius);
                 for (i, pixel) in shown.pixels().iter().enumerate() {
@@ -584,7 +590,7 @@ mod tests {
                         assert_eq!([p.red(), p.green(), p.blue()], [c; 3]);
                         p
                     };
-                    assert_eq!(*pixel, expected, "frame {frame} at {x},{y}");
+                    assert_eq!(*pixel, expected, "tick {tick} at {x},{y}");
                 }
             }
         }
@@ -594,16 +600,12 @@ mod tests {
         Animation::from_json(source(Mode::Light)).unwrap()
     }
 
-    /// 画面の演出は、斜めの帯が動き出すフレームで始める（ウェブサイトの introLogo.test.ts と同じ検査）。
     #[test]
-    fn the_sweep_frame_is_where_the_band_starts_moving() {
+    fn wipe_starts_with_right_ear() {
         for mode in [Mode::Light, Mode::Dark] {
-            let json = source(mode);
-            let band = &json[json.find("\"帯 太\"").expect("band")..];
-            let key = "\"p\":{\"a\":1,\"k\":[{\"t\":";
-            let t = &band[band.find(key).expect("keyframes") + key.len()..];
-            let digits: String = t.chars().take_while(char::is_ascii_digit).collect();
-            assert_eq!(digits.parse::<f64>(), Ok(SWEEP_FRAME));
+            let ear = source(mode).split(r#""nm":"earR""#).nth(1).unwrap();
+            assert!(ear.contains(&format!(r#""t":{},"s":[0]"#, WIPE_FRAME)));
+            assert!(ear.contains(&format!(r#""t":{},"s":[16]"#, WIPE_FRAME + 4.)));
         }
     }
 

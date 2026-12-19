@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import light from "@assets/animations/logo-full/logo-full-light.json";
 import mono from "@assets/animations/logo-full/logo-full-mono.json";
 import { enterBubbles } from "@/bubbles/intro";
-import { SWEEP, sweepBrand, WIPE_FROM } from "@/layout/brandWipe";
+import { SWEEP, sweepBrand, WIPE_FROM, WIPE_TO } from "@/layout/brandWipe";
 
 interface Layer {
   nm: string;
@@ -23,7 +23,6 @@ describe("イントロのロゴ", () => {
     ]);
   });
 
-  // 背景の丸のイントロは、斜めの帯が動き出すフレームで始める
   it("帯が動き出すフレームは SWEEP.from と同じ", () => {
     const json = JSON.stringify(data);
     const band = json.slice(json.indexOf('"帯 太"'));
@@ -31,7 +30,7 @@ describe("イントロのロゴ", () => {
     expect(Number(band.match(/"p":\{"a":1,"k":\[\{"t":(\d+)/)?.[1])).toBe(SWEEP.from);
   });
 
-  it("丸が入っても右耳が動くまで背景を切り替えない", async () => {
+  it("右耳で丸とワイプを始め、ロゴの静止後も元の長さで塗り替える", async () => {
     const dataset = {};
     const style = { setProperty: vi.fn(), removeProperty: vi.fn() };
     vi.stubGlobal("document", {
@@ -39,16 +38,20 @@ describe("イントロのロゴ", () => {
       querySelectorAll: (selector: string) => (selector === ".bubble" ? [] : [{ style }]),
     });
     try {
-      sweepBrand(SWEEP.from);
-      await enterBubbles();
       sweepBrand(WIPE_FROM - 1);
       expect(dataset).not.toHaveProperty("brandIn");
       expect(style.setProperty).not.toHaveBeenCalled();
       sweepBrand(WIPE_FROM);
+      await enterBubbles();
+      expect(dataset).toHaveProperty("bubblesIn");
+      expect(dataset).not.toHaveProperty("brandIn");
       expect(Number(style.setProperty.mock.calls[0][1])).toBeCloseTo(0);
-      sweepBrand((WIPE_FROM + SWEEP.to) / 2);
+      sweepBrand((WIPE_FROM + WIPE_TO) / 2);
       expect(Number(style.setProperty.mock.calls[1][1])).toBeCloseTo(0.5);
-      sweepBrand(SWEEP.to);
+      sweepBrand(180);
+      expect(dataset).not.toHaveProperty("brandIn");
+      expect(WIPE_TO - WIPE_FROM).toBe(110);
+      sweepBrand(WIPE_TO);
       expect(dataset).toHaveProperty("brandIn");
     } finally {
       vi.unstubAllGlobals();
