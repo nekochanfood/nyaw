@@ -52,8 +52,15 @@ impl<B: VrBackend> Kernel<B> {
         {
             self.focus_desktop(panel);
         }
-        // 上限は、ミラーしたウィンドウが前に出るのを待つ入力にだけ掛ける（ほかのパネルのキーは、配送を待つ間だけ溜まる）。
-        if mirrored.is_none() || self.pending_os_input.len() < PENDING_MAX {
+        // 上限は、ミラーしたウィンドウが前に出るのを待つ入力にだけ掛け、その数で決める（ほかのパネルのキーは、配送を待つ間だけ
+        // 溜まる。その数で、ミラーの入力を捨てない）。
+        let waiting = || {
+            self.pending_os_input
+                .iter()
+                .filter(|k| k.mirrored.is_some())
+                .count()
+        };
+        if mirrored.is_none() || waiting() < PENDING_MAX {
             self.pending_os_input.push(PendingKey {
                 panel,
                 mirrored,
