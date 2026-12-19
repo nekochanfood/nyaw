@@ -119,7 +119,9 @@ impl Watcher {
                         } else {
                             backend.send(output)
                         };
-                        let mut updated = settings;
+                        // 送った後の状態を取り直してから知らせ、その後で送り終えたことにする（送る間に、OS が送信を断った
+                        // ことが分かることがある。呼び出し側は、送り終えたと見てから状態を読む）。
+                        let mut updated = backend.settings();
                         last_error = result.err().map(|e| e.to_string());
                         updated.error = last_error.clone().or(updated.error);
                         *shared.lock().unwrap() = updated;

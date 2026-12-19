@@ -44,6 +44,13 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
+    /// 利用者が OS へのキーの送信を断ったか（今の状態）。
+    fn denied(&self) -> bool {
+        self.os_keyboard
+            .as_ref()
+            .is_some_and(|w| w.settings().denied)
+    }
+
     /// `foreground` は、入力を作ったときの OS の入力先。
     fn send_to_os(&mut self, panel: PanelId, input: OsInput, foreground: u64) {
         let mirrored = self.mirrored_window(panel);
@@ -80,8 +87,7 @@ impl<B: VrBackend> Kernel<B> {
         if self.pending_os_input.is_empty() {
             return;
         }
-        let settings = self.os_keyboard();
-        let (foreground, denied) = (settings.foreground, settings.denied);
+        let foreground = self.os_keyboard().foreground;
         let (now, pending) = (Instant::now(), std::mem::take(&mut self.pending_os_input));
         let mut waiting: Vec<PanelId> = Vec::new();
         // 先に送るキーを待っている、変換した文字がある。別のパネルのキーも、それを追い越さない。
@@ -127,7 +133,8 @@ impl<B: VrBackend> Kernel<B> {
                     }
                     // 利用者が OS へのキーの送信を許さなかった（Wayland の portal で断った）ときは、変換した文字も出さない（OS の
                     // 部品を通すと、キーの送信の許可によらず入力欄に入れられる）。出していた文字列は消せる。
-                    OsInput::Composed(command) if denied && writes(&command) => {
+                    // 断られたかは、キーを送り終えたのを見た（`delivering` が偽）後に読む（送る間に断られることがある）。
+                    OsInput::Composed(command) if writes(&command) && self.denied() => {
                         logger::warn!(
                             "dropped composed text because sending keys to the OS was not allowed",
                             panel = key.panel
