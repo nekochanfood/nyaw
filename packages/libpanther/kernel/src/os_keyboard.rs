@@ -344,6 +344,8 @@ mod tests {
             kernel.flush_desktop_ime();
             std::thread::sleep(Duration::from_millis(5));
         }
+        // 確定した文字列がループに入る前に届いていても、切断を送る。
+        kernel.flush_desktop_ime();
         assert_eq!(*texts.lock().unwrap(), ["猫0", "犬2"]);
         assert!(kernel.pending_desktop_ime.is_empty());
     }
