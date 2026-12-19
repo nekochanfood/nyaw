@@ -404,18 +404,14 @@
   );
 }
 
-/* About では外枠の影を上下の帯と角だけに残す。左右は外枠の色を地に、スライドを重ねる */
-:has(> [data-card-about]) > [data-frame-band] {
-  clip-path: polygon(
-    -100vw calc(-1 * var(--frame-top)),
-    calc(100% + 100vw) calc(-1 * var(--frame-top)),
-    calc(100% + 100vw) var(--frame-radius),
-    -100vw var(--frame-radius),
-    -100vw calc(100% - var(--frame-radius)),
-    calc(100% + 100vw) calc(100% - var(--frame-radius)),
-    calc(100% + 100vw) calc(100% + var(--frame-gutter)),
-    -100vw calc(100% + var(--frame-gutter))
-  );
+/* 上の帯は左右も覆う。下の帯は下辺と角だけを残す */
+[data-frame-band="bottom"] {
+  clip-path: inset(0 -100vw calc(-1 * var(--frame-gutter)));
+}
+
+/* About では左右にスライドを重ねるため、上の帯も上辺と角だけを残す */
+:has(> [data-card-about]) > [data-frame-band="top"] {
+  clip-path: inset(calc(-1 * var(--frame-top)) -100vw calc(100% - var(--frame-radius)));
 }
 
 /*
