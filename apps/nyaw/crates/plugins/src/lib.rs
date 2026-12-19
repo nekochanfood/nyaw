@@ -456,8 +456,9 @@ pub struct Plugins {
     written: u64,
     /// 削除している途中のフォルダー（終わるまで、ほかの操作を受け付けない）。
     removing: HashSet<PathBuf>,
-    /// フォルダーごとの、無効にしたり消したりした回数。有効にする確定が今の中身を読んでいる間に無効にされたら、
-    /// その確定では有効にしない（遅れて終わった確定で、利用者が無効にしたものを戻さないため）。
+    /// フォルダーごとの、無効にしたり消したりした回数（ほかの nyaw がしたものも含む）。有効にする確定が今の中身を
+    /// 読んでいる間に無効にされたら、その確定では有効にしない（遅れて終わった確定で、利用者が無効にしたものを戻さない
+    /// ため）。
     revoked: HashMap<PathBuf, u64>,
     /// 開いている WebSocket（ID → 開いたプラグインと読み込み、つないでいるもの）。落とすと閉じる。
     sockets: HashMap<u64, (String, u64, net::websocket::WebSocket)>,
@@ -625,6 +626,15 @@ fn refresh_approvals(on_disk: Approvals, cx: &mut App) {
     cx.update_global::<Plugins, _>(|plugins, _| {
         if plugins.on_disk.as_ref() == Some(&on_disk) {
             return;
+        }
+        // ほかの nyaw が無効にしたり消したりした許可も、無効にした回数に数える（読み取り中の確定で戻さないため）。
+        if let Some(before) = &plugins.on_disk {
+            for grant in (before.iter())
+                .filter(|(id, grant)| on_disk.get(*id).is_none_or(|now| now.dir != grant.dir))
+                .map(|(_, grant)| grant)
+            {
+                *plugins.revoked.entry(grant.dir.clone()).or_default() += 1;
+            }
         }
         let mut approvals = on_disk.clone();
         plugins.on_disk = Some(on_disk);
