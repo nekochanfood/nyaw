@@ -399,10 +399,14 @@ impl KeyboardView {
         true
     }
 
-    /// OS の配列に従う（[`LayoutSource::System`]）。
+    /// OS の配列に従う（[`LayoutSource::System`]）。前回の OS の値によらずロックを合わせ、選んだ配列で切り替えていたロックも
+    /// OS に戻す。
     fn use_system_layout(&mut self, cx: &mut Context<Self>) {
         self.source = LayoutSource::System;
         self.follow_system(cx);
+        if let Some(keyboard) = &mut self.keyboard {
+            keyboard.adopt_locks(self.settings.caps_lock, self.settings.num_lock);
+        }
     }
 
     /// 配列とロックキーを、OS のもの（`settings`）に合わせる。同じ配列なら読み直さないため、ロックはここで合わせる。
@@ -1703,6 +1707,14 @@ mod tests {
             view.read_with(cx, |view, _| !view.loading),
             "同じ配列は読み直さない"
         );
+        assert!(caps(cx));
+        // 固定している間に仮想キーボードだけで Caps Lock を外しても、OS の値は変わらないまま戻ると OS に合わせ直す。
+        view.update(cx, |view, cx| {
+            view.source = LayoutSource::Fixed;
+            let keyboard = view.keyboard.as_mut().unwrap();
+            keyboard.click(keyboard.code("CAPS").unwrap());
+            view.use_system_layout(cx);
+        });
         assert!(caps(cx));
     }
 
