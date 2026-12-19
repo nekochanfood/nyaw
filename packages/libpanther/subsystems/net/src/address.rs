@@ -1,0 +1,187 @@
+//! 名前を解決して得たアドレスへ、つないでよいかの判断。インターネットの名前がこの PC や LAN のアドレスを指していたら
+//! つながない。呼び出し側が許すのは名前なので、その名前の持ち主が解決先を変えるだけで、利用者が許していない PC の中や
+//! LAN のサービスに届いてしまうためである（DNS リバインディング）。
+
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+
+use ureq::Error;
+use ureq::config::Config;
+use ureq::http::Uri;
+use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
+use ureq::unversioned::transport::NextTimeout;
+
+/// LAN の中だけで使う名前の末尾。
+const LOCAL_SUFFIXES: &[&str] = &[".local", ".lan", ".internal", ".home.arpa"];
+
+/// アドレスが指す範囲。
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Scope {
+    /// この PC。
+    Loopback,
+    /// LAN などの、インターネットに公開されないネットワーク。
+    Private,
+    Public,
+}
+
+fn scope_v4(ip: Ipv4Addr) -> Scope {
+    let [a, b, ..] = ip.octets();
+    // 0.0.0.0/8 へつなぐと、Linux ではこの PC に届く。
+    if ip.is_loopback() || a == 0 {
+        Scope::Loopback
+    } else if ip.is_private()
+        || ip.is_link_local()
+        || ip.is_multicast()
+        || ip.is_broadcast()
+        // 100.64.0.0/10（通信事業者の NAT と、Tailscale などの VPN）。
+        || (a == 100 && (64..128).contains(&b))
+    {
+        Scope::Private
+    } else {
+        // 198.18.0.0/15 は、プロキシのソフトがどの名前にも仮に割り当てるので、拒まない。
+        Scope::Public
+    }
+}
+
+fn scope(ip: IpAddr) -> Scope {
+    let ip = match ip {
+        IpAddr::V4(ip) => return scope_v4(ip),
+        IpAddr::V6(ip) => ip,
+    };
+    if ip.is_loopback() || ip.is_unspecified() {
+        return Scope::Loopback;
+    }
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return scope_v4(v4);
+    }
+    // 64:ff9b::/96（NAT64）は、末尾の 4 バイトが IPv4 のアドレス。
+    if let [0x64, 0xff9b, 0, 0, 0, 0, high, low] = ip.segments() {
+        return scope_v4(Ipv4Addr::from(u32::from(high) << 16 | u32::from(low)));
+    }
+    if ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_multicast() {
+        Scope::Private
+    } else {
+        Scope::Public
+    }
+}
+
+/// URL に書いたホスト `host` を解決した `ip` へ、つないでよいか。IP アドレスと `localhost` は、書いた人がその先を
+/// 選んでいるので、どこへでもつなぐ。LAN の中だけで使う名前は、この PC のほかへつなぐ。それ以外の名前は、
+/// インターネットのアドレスにだけつなぐ。
+pub(crate) fn allowed(host: &str, ip: IpAddr) -> bool {
+    let host = host.to_ascii_lowercase();
+    let literal = host.trim_start_matches('[').trim_end_matches(']');
+    if host == "localhost" || literal.parse::<IpAddr>().is_ok() {
+        return true;
+    }
+    let local = !host.contains('.') || LOCAL_SUFFIXES.iter().any(|s| host.ends_with(s));
+    match scope(ip) {
+        Scope::Loopback => false,
+        Scope::Private => local,
+        Scope::Public => true,
+    }
+}
+
+/// つながない理由。
+pub(crate) fn refused(host: &str) -> String {
+    format!(
+        "{host:?} resolves to this PC or the local network (use localhost or the IP address to connect there)"
+    )
+}
+
+/// 名前を解決し、[`allowed`] のアドレスだけを返す。ureq はここで返したアドレスへつなぐので、確かめた後に解決先が
+/// 変わっても、確かめていないアドレスへはつながない。
+// shortcut: 環境変数の HTTP プロキシを使うときは、プロキシが名前を解決するので確かめられない。プロキシ越しでも防ぐなら、
+// プロキシを使わない設定にする。
+#[derive(Debug)]
+pub(crate) struct Guard {
+    /// 要求の URL のホスト（プロキシの名前を解決するときは確かめないため）。
+    pub host: String,
+}
+
+impl Resolver for Guard {
+    fn resolve(
+        &self,
+        uri: &Uri,
+        config: &Config,
+        timeout: NextTimeout,
+    ) -> Result<ResolvedSocketAddrs, Error> {
+        let found = DefaultResolver::default().resolve(uri, config, timeout)?;
+        if !(uri.host()).is_some_and(|h| h.eq_ignore_ascii_case(&self.host)) {
+            return Ok(found);
+        }
+        let mut kept = self.empty();
+        for addr in found.iter().filter(|a| allowed(&self.host, a.ip())) {
+            kept.push(*addr);
+        }
+        if kept.is_empty() {
+            return Err(Error::Io(std::io::Error::other(refused(&self.host))));
+        }
+        Ok(kept)
+    }
+}
+
+/// `addrs` のうち、[`allowed`] のもの。1 つも無ければ理由を返す。
+pub(crate) fn filter(host: &str, mut addrs: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, String> {
+    let resolved = !addrs.is_empty();
+    addrs.retain(|a| allowed(host, a.ip()));
+    if resolved && addrs.is_empty() {
+        return Err(refused(host));
+    }
+    Ok(addrs)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_reach_only_the_network_they_belong_to() {
+        let check = |host: &str, ip: &str| allowed(host, ip.parse().unwrap());
+        for ip in [
+            "127.0.0.1",
+            "127.8.8.8",
+            "0.0.0.0",
+            "10.0.0.1",
+            "172.16.0.1",
+            "192.168.1.5",
+            "169.254.169.254",
+            "100.64.0.1",
+            "::1",
+            "::",
+            "::ffff:127.0.0.1",
+            "64:ff9b::7f00:1",
+            "fd00::1",
+            "fe80::1",
+        ] {
+            assert!(!check("example.com", ip), "{ip}");
+            // 数字だけの書き方は IP アドレスとして読まず、名前として扱う。
+            assert!(!check("127.1", ip), "{ip}");
+        }
+        for ip in ["93.184.215.14", "198.18.0.5", "2606:2800:21f::1"] {
+            assert!(check("example.com", ip), "{ip}");
+        }
+        // この PC や LAN を名指ししたもの。
+        assert!(check("localhost", "127.0.0.1") && check("LOCALHOST", "::1"));
+        assert!(check("127.0.0.1", "127.0.0.1") && check("[::1]", "::1"));
+        assert!(check("192.168.1.5", "192.168.1.5"));
+        for host in ["obs-pc", "obs-pc.local", "obs.home.arpa"] {
+            assert!(check(host, "192.168.1.5"), "{host}");
+            assert!(!check(host, "127.0.0.1"), "{host}");
+        }
+        // 末尾が似ているだけの名前と、数字だけの名前。
+        assert!(!check("notlocal.example", "192.168.1.5"));
+        assert!(!check("2130706433", "127.0.0.1"));
+    }
+
+    #[test]
+    fn refused_addresses_are_dropped() {
+        let addrs = |list: &[&str]| -> Vec<SocketAddr> {
+            list.iter().map(|a| a.parse().unwrap()).collect()
+        };
+        let public = addrs(&["93.184.215.14:80"]);
+        let mixed = addrs(&["127.0.0.1:80", "93.184.215.14:80"]);
+        assert_eq!(filter("example.com", mixed), Ok(public));
+        assert!(filter("example.com", addrs(&["127.0.0.1:80"])).is_err());
+        assert_eq!(filter("example.com", Vec::new()), Ok(Vec::new()));
+    }
+}

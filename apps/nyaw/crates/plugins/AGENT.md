@@ -148,7 +148,7 @@ API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義�
 
 プラグインは、`plugin.toml` の `connect` に書いたつなぐ先にだけつなげる（メンテナーの決定）。つなぐ先はオリジン（`https://api.example.com`、`ws://localhost:4455` など）だけを書き、読み込むとオリジンに直して（ホストは小文字、ポートは省けば既定）、`connect:<オリジン>` の権限として `permissions` に加える。こうすると、有効にする確認の画面（つなぐ先を見せる）と、権限が増えたら許可し直す決まりが、ほかの権限と同じに働く。
 
-`nyaw.http.request(spec, callback)` は、`connect` に http か https を書いたプラグインにだけある（`vm.rs` の `http`）。URL のオリジンが `connect` に無ければ、呼んだところでエラーにする。要求は呼び終えてから `send_requests` が別のスレッドで送り（`net::http`）、応答か失敗が来たら、頼んだ読み込みのまま動いていれば `callback` を呼ぶ。同時に 4 つまで。描画（`render`）の中で頼んだ要求は送らない（描くたびに送らないため）。通信の上限（本文 1 MiB、15 秒、リダイレクトをたどらない）は `net` が決める。
+`nyaw.http.request(spec, callback)` は、`connect` に http か https を書いたプラグインにだけある（`vm.rs` の `http`）。URL のオリジンが `connect` に無ければ、呼んだところでエラーにする。`Host` ヘッダーも、許したオリジンのサーバーに別のサイトへの要求として扱わせられるので、エラーにする。要求は呼び終えてから `send_requests` が別のスレッドで送り（`net::http`）、応答か失敗が来たら、頼んだ読み込みのまま動いていれば `callback` を呼ぶ。同時に 4 つまで。描画（`render`）の中で頼んだ要求は送らない（描くたびに送らないため）。通信の上限（本文 1 MiB、15 秒、リダイレクトをたどらない）は `net` が決める。`connect` に書いたインターネットの名前がこの PC や LAN のアドレスを指していたら、`net` がつながずに失敗にする（WebSocket も同じ）。この PC や LAN へつなぐプラグインは、`localhost`、IP アドレス、LAN の中の名前を `connect` に書く。
 
 ## WebSocket（`nyaw.ws`）
 

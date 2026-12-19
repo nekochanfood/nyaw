@@ -448,6 +448,10 @@ impl Vm {
             if let Some(table) = spec.get::<Option<Table>>("headers")? {
                 for pair in table.pairs::<String, String>() {
                     let (name, value) = pair?;
+                    // Host を変えると、許したオリジンのサーバーに、別のサイトへの要求として扱わせられる。
+                    if name.eq_ignore_ascii_case("host") {
+                        return fail("the Host header cannot be set".into());
+                    }
                     if name.len() + value.len() > MAX_HEADER || headers.len() >= MAX_HEADERS {
                         return fail(format!(
                             "at most {MAX_HEADERS} headers of {MAX_HEADER} bytes each"
