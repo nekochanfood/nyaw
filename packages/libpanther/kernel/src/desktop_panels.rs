@@ -766,7 +766,7 @@ impl<B: VrBackend> Kernel<B> {
                     *hovered = Some(pos);
                     // キーボードで押している修飾キーを、この押下から離すまで OS でも押す（Ctrl+クリックなど）。
                     // 押せなかったら、この接点の押下から離すまでを送らない（修飾の無いクリックにしない）。
-                    if !self.click_modifiers.is_empty() {
+                    if !self.click_modifiers.is_empty() && self.click_target == event.panel {
                         let watcher = self.os_keyboard.get_or_insert_with(desktop::os_keyboard);
                         let held = Arc::new(watcher.hold(&self.click_modifiers));
                         panel.held[id] = Some(held.clone());
@@ -1489,10 +1489,20 @@ mod tests {
                 Ok(())
             }
         }
-        let (mut kernel, _, control) = setup();
+        let (mut kernel, panel, control) = setup();
         let (sent, keys) = mpsc::channel();
         kernel.os_keyboard = Some(Watcher::with_host(Keys(sent)));
-        kernel.set_click_modifiers(&[29, 42]);
+        // ほかのパネルに向けた修飾キーは付けない。
+        kernel.set_click_modifiers(panel + 1, &[29, 42]);
+        hand(&mut kernel, 0.0, false);
+        kernel.tick();
+        hand(&mut kernel, 0.0, true);
+        kernel.tick();
+        assert_eq!(control.run_queued(), 0);
+        hand(&mut kernel, 0.0, false);
+        kernel.tick();
+        control.run_queued();
+        kernel.set_click_modifiers(panel, &[29, 42]);
         let next = || {
             keys.recv_timeout(std::time::Duration::from_secs(2))
                 .unwrap()
@@ -1505,9 +1515,9 @@ mod tests {
         assert_eq!(next(), [(29, true), (42, true)]);
         assert!(kernel.click_modifiers_used());
         // 修飾キーを変えたら、前のクリックはその修飾キーには数えない。
-        kernel.set_click_modifiers(&[29]);
+        kernel.set_click_modifiers(panel, &[29]);
         assert!(!kernel.click_modifiers_used());
-        kernel.set_click_modifiers(&[29, 42]);
+        kernel.set_click_modifiers(panel, &[29, 42]);
         assert!(keys.try_recv().is_err(), "押している間は離さない");
         hand(&mut kernel, 0.0, false);
         kernel.tick();
@@ -1528,9 +1538,9 @@ mod tests {
                 Ok(())
             }
         }
-        let (mut kernel, _, control) = setup();
+        let (mut kernel, panel, control) = setup();
         kernel.os_keyboard = Some(Watcher::with_host(Keys));
-        kernel.set_click_modifiers(&[29]);
+        kernel.set_click_modifiers(panel, &[29]);
         let trigger = |kernel: &mut Kernel<MockBackend>, on: bool, stick: f32| {
             hand(kernel, 0.0, false);
             let c = &mut kernel.subsystems.backend.frame.controllers[0];

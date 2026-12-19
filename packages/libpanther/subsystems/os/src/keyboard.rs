@@ -147,15 +147,12 @@ struct Holders {
 }
 
 impl Holders {
-    /// `id` が `keys` を押す。OS でまだ押していないキー（送るべき押下）を返す。離せずに残っているキーは押したままなので
-    /// 送らない。
+    /// `id` が `keys` を押す。ほかの保持者が押していないキー（送るべき押下）を返す。離せずに残っているキーも、OS で
+    /// 押したままかどうか分からない（一部だけ離せたこともある）ため、押し直して確かめる。
     fn to_press(&self, keys: &[u16]) -> Vec<u16> {
         let mut press: Vec<u16> = Vec::new();
         for &key in keys {
-            if self.count.get(&key).is_none_or(|&n| n == 0)
-                && !self.unreleased.contains(&key)
-                && !press.contains(&key)
-            {
+            if self.count.get(&key).is_none_or(|&n| n == 0) && !press.contains(&key) {
                 press.push(key);
             }
         }
@@ -563,11 +560,14 @@ mod tests {
         assert_eq!(sent.try_recv().unwrap(), [(29, true)]);
         fail.store(true, Ordering::Release);
         assert!(!held.release(), "離せなかったことを返す");
-        // 離せないまま次に押す保持者は、押したままの Ctrl を押し直さず、その保持者が離すときに離す。
+        // 離せないまま次に押す保持者は、Ctrl を押し直して確かめ、その保持者が離すときに離す。
         let next = watcher.hold(&[29]);
-        assert!(next.press(), "押したままのキーは送らずに引き継ぐ");
+        assert!(!next.press(), "押し直せなければ失敗する");
         fail.store(false, Ordering::Release);
-        assert!(sent.try_recv().is_err());
+        assert!(next.press());
+        // 押し直す前に、監視スレッドの送り直しで一度離していることもある。
+        let pressed: Vec<_> = sent.try_iter().collect();
+        assert_eq!(pressed.last(), Some(&vec![(29, true)]), "{pressed:?}");
         assert!(next.release());
         assert_eq!(sent.try_recv().unwrap(), [(29, false)]);
         // 次の保持者がいなくても、監視スレッドが送り直す。

@@ -13,10 +13,12 @@ impl<B: VrBackend> Kernel<B> {
             .settings()
     }
 
-    /// 配信を押す間、OS でも押しておく修飾キー（evdev キーコード）。仮想キーボードで押している修飾キーを渡す。
-    pub fn set_click_modifiers(&mut self, keys: &[u16]) {
-        if self.click_modifiers != keys {
+    /// 配信パネル `panel` を押す間、OS でも押しておく修飾キー（evdev キーコード）。仮想キーボードで押している修飾キーと、
+    /// そのキーボードの入力先のパネルを渡す。ほかの配信パネルのクリックには付けない。
+    pub fn set_click_modifiers(&mut self, panel: PanelId, keys: &[u16]) {
+        if self.click_modifiers != keys || self.click_target != panel {
             self.click_modifiers = keys.to_vec();
+            self.click_target = panel;
             self.click_generation += 1;
         }
     }

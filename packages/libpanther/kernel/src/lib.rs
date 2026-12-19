@@ -378,6 +378,8 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     pending_os_input: Vec<os_keyboard::PendingKey>,
     /// [`Kernel::set_click_modifiers`]。
     click_modifiers: Vec<u16>,
+    /// 修飾キーを付ける配信パネル（[`Kernel::set_click_modifiers`]）。
+    click_target: PanelId,
     /// [`Kernel::set_click_modifiers`] で修飾キーを変えるたびに増える世代。
     click_generation: u64,
     /// 修飾キーを押せたクリックの世代に 1 を足した値（0 は無し。[`Kernel::click_modifiers_used`]）。配信のワーカーが書く。
@@ -593,6 +595,7 @@ impl<B: VrBackend> Kernel<B> {
             os_keyboard: None,
             pending_os_input: Vec::new(),
             click_modifiers: Vec::new(),
+            click_target: 0,
             click_generation: 0,
             used_click_generation: Default::default(),
             batteries: Vec::new(),
