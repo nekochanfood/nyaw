@@ -87,7 +87,7 @@ export function CornerSlot({ corner, slotRef, className, row, children, ...rest 
         ref={slotRef}
         data-corner-slot
         {...rest}
-        className={cx("pointer-events-auto absolute z-1", CORNER_POSITION[corner], className)}
+        className={cx("pointer-events-auto absolute", CORNER_POSITION[corner], className)}
       >
         {children}
       </div>

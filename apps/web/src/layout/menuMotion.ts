@@ -7,7 +7,7 @@ import {
   notchCurve,
   notchExtend,
   type NotchCorner,
-  notchPath,
+  rowNotchPath,
 } from "@/layout/CornerNotch";
 import { reducedMotion } from "@/motion/reducedMotion";
 
@@ -187,7 +187,7 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
         "d",
         healFrom && state.heal > 0
           ? healPath(healFrom, state.heal)
-          : notchPath(center, notchRadius, fillet, extend() * clamp01(state.push)),
+          : rowNotchPath(notch, center, notchRadius, fillet, clamp01(state.push)),
       );
       notch.style.opacity = "1";
     }

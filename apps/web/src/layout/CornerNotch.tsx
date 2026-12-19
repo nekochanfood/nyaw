@@ -14,14 +14,66 @@ export const NOTCH_FILLET = 12;
 const OVERDRAW = 40;
 const f = (n: number) => n.toFixed(2);
 
+/** 上辺から降りてくる途中の、並びの最後のボタン。`step` は左隣の円の中心からの横の距離、`y` は円の中心の高さ（上辺が 0） */
+type Drop = { step: number; y: number };
+
+/**
+ * 降りてくるボタンの円の凹み。左隣の円 `prev` とは、2 つの円に下から接する円弧でなめらかにつなぐ。つなぐ円弧は、降りるほど大きくして、
+ * 降りきると平らな直線にする（隣と同じ高さでは、横に長い凹みの下辺と同じ）。`pocket` は、左隣の円を上辺へつなぐ円弧の中心。
+ * 円がまだこの円弧に届いていない間は、離れた凹み（`apart`）にする。上辺から出ていなければ null
+ */
+function dropPath(
+  prev: [number, number],
+  radius: number,
+  fillet: number,
+  pocket: [number, number],
+  { step, y }: Drop,
+): string | { apart: string } | null {
+  if (y <= -radius) return null;
+  const x = prev[0] + step;
+  const down = Math.min(Math.max(y / prev[1], 0), 1);
+  // 上辺の右側へつなぐ
+  const end = fillet * down;
+  const k = radius + end;
+  const reach = Math.sqrt(k * k - (y - end) ** 2);
+  const arc = `A${f(radius)} ${f(radius)} 0 0 0 `;
+  if (Math.hypot(pocket[0] - x, pocket[1] - y) >= radius + fillet)
+    return {
+      apart: `M${f(x - reach)} ${-OVERDRAW} L${f(x - reach)} 0 ${arc}${f(x + reach)} 0 L${f(x + reach)} ${-OVERDRAW} Z`,
+    };
+  const tail =
+    `${arc}${f(x + (reach * radius) / k)} ${f(y + ((end - y) * radius) / k)} ` +
+    `A${f(end)} ${f(end)} 0 0 1 ${f(x + reach)} 0 L${f(x + reach)} ${-OVERDRAW} Z`;
+  // 2 つの円の中心を結ぶ向きと、下向きの法線
+  const d = Math.hypot(step, y - prev[1]);
+  const [ux, uy] = [step / d, (y - prev[1]) / d];
+  const [nx, ny] = [-uy, ux];
+  if (down === 1)
+    return `${arc}${f(prev[0] + nx * radius)} ${f(prev[1] + ny * radius)} L${f(x + nx * radius)} ${f(y + ny * radius)} ${tail}`;
+  const join = fillet / (1 - down);
+  // つなぐ円弧の中心は、どちらの円の中心からも radius + join の所
+  const side = d / 2 / (radius + join);
+  const depth = Math.sqrt(1 - side * side);
+  const point = (cx: number, cy: number, sign: number) =>
+    `${f(cx + (nx * depth + ux * side * sign) * radius)} ${f(cy + (ny * depth + uy * side * sign) * radius)}`;
+  return `${arc}${point(prev[0], prev[1], 1)} A${f(join)} ${f(join)} 0 0 1 ${point(x, y, -1)} ${tail}`;
+}
+
 /**
  * 円（中心が左辺と上辺から対角線上に `center` の所、半径 `radius`）を囲む凹みの曲線。`fillet` は左辺と上辺へつなぐ円弧の半径。
  * 円が角から離れているとき（center が 0 に近い、または負）は、つなぐ円弧が作れないので、円が左辺と上辺を切る形になる。
  * `fillet` に 0 を渡すとその形になるので、呼び出し側は center に合わせて fillet を 0 から増やせば、形が途切れずに変わる。
  * `extend` が正のときは、円を上辺に沿って `extend` だけ引き伸ばした角丸の長い形（円と同じ半径の半円を両端に持つ）にする（ホバーで伸びるボタンの凹み）。
+ * `drop` は、その右に上から降りてくるボタン（dropPath）。
  * 円が窓に届いていないときは空の文字列
  */
-export function notchPath(center: number, radius: number, fillet: number, extend = 0): string {
+export function notchPath(
+  center: number,
+  radius: number,
+  fillet: number,
+  extend = 0,
+  drop?: Drop,
+): string {
   const k = radius + fillet;
   const gap = center - fillet;
   if (radius <= 0 || k * k <= gap * gap) return "";
@@ -31,7 +83,19 @@ export function notchPath(center: number, radius: number, fillet: number, extend
   const x1 = center + ((fillet - center) * radius) / k;
   const y1 = center + ((y - center) * radius) / k;
   // 接点が入れ替わるほど円が角に近いときは、つなぐ円弧を使わない（円が左辺と上辺を切る形も作れないときは、何も描かない）
-  if (x1 >= y1) return fillet > 0 ? notchPath(center, radius, 0, extend) : "";
+  if (x1 >= y1) return fillet > 0 ? notchPath(center, radius, 0, extend, drop) : "";
+  if (drop) {
+    const join = dropPath([extend + center, center], radius, fillet, [extend + y, fillet], drop);
+    if (!join) return notchPath(center, radius, fillet, extend);
+    const open = `M${-OVERDRAW} ${-OVERDRAW} L${-OVERDRAW} ${f(y)} L0 ${f(y)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(x1)} ${f(y1)} `;
+    const line =
+      extend > 0
+        ? `A${f(radius)} ${f(radius)} 0 0 0 ${f(center)} ${f(center + radius)} L${f(center + extend)} ${f(center + radius)} `
+        : "";
+    return typeof join === "string"
+      ? open + line + join
+      : `${notchPath(center, radius, fillet, extend)} ${join.apart}`;
+  }
   if (extend > 0) {
     // 左の半円の下端から、右の半円の下端まで直線でつなぐ。右側は、上辺へつなぐ円弧も extend だけ右へずれる
     return (
@@ -67,18 +131,47 @@ export function cornerNotches(corner: NotchCorner) {
 /** 凹みを上辺に沿って伸ばす長さ（px）。角のボタンが円より横に長いときや、横に並ぶときに伸ばす（setNotchExtend） */
 export const notchExtend = (notch: SVGElement) => Number(notch.dataset.extend ?? 0);
 
-/** 定位置の凹みの形を、ボタンの大きさと伸ばす長さから決め直す。メニューが描いている間（data-held）は、形だけを覚える */
+/** 並びの最後のボタンが降りている度合い（0 で上辺の外、1 で定位置）。降りきったボタンは notchExtend に含める */
+const notchDrop = (notch: SVGElement) =>
+  notch.dataset.drop === undefined ? undefined : Number(notch.dataset.drop);
+
+/**
+ * 今の並びの凹みの形。`scale` は並びの長さの倍率、`stretch` はさらに伸ばす長さ（px）。
+ * 角のボタンの動き（cornerMotion）とメニュー（menuMotion）が、円の位置と大きさを変えて描くのに使う
+ */
+export function rowNotchPath(
+  notch: SVGElement,
+  center: number,
+  radius: number,
+  fillet: number,
+  scale = 1,
+  stretch = 0,
+) {
+  const drop = notchDrop(notch);
+  const step = (Number(notch.dataset.button) + NOTCH_GAP) * scale;
+  return notchPath(
+    center,
+    radius,
+    fillet,
+    notchExtend(notch) * scale + stretch,
+    drop === undefined ? undefined : { step, y: drop * (center + radius) - radius },
+  );
+}
+
+/** 定位置の凹みの形を、ボタンの大きさと並びから決め直す。メニューが描いている間（data-held）は、形だけを覚える */
 export function refreshNotch(notch: SVGElement) {
   const path = notch.querySelector("path")!;
   const r = Number(notch.dataset.button) / 2 + NOTCH_GAP;
-  path.dataset.final = notchPath(r, r, NOTCH_FILLET, notchExtend(notch));
+  path.dataset.final = rowNotchPath(notch, r, r, NOTCH_FILLET);
   if (notch.dataset.held === undefined) path.setAttribute("d", path.dataset.final);
 }
 
-/** 凹みを、上辺に沿って `extend` だけ伸ばす */
-export function setNotchExtend(corner: NotchCorner, extend: number) {
+/** 凹みを、上辺に沿って `extend` だけ伸ばす。`drop` は、その先に降りてくる途中のボタンの度合い */
+export function setNotchExtend(corner: NotchCorner, extend: number, drop?: number) {
   for (const { notch } of cornerNotches(corner)) {
     notch.dataset.extend = String(Math.max(extend, 0));
+    if (drop === undefined) delete notch.dataset.drop;
+    else notch.dataset.drop = String(drop);
     refreshNotch(notch);
   }
 }

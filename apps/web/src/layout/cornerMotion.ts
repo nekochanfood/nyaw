@@ -2,11 +2,10 @@ import { animate } from "animejs";
 
 import {
   cornerNotches,
-  notchExtend,
   NOTCH_FILLET,
   NOTCH_GAP,
   type NotchCorner,
-  notchPath,
+  rowNotchPath,
 } from "@/layout/CornerNotch";
 import { reducedMotion } from "@/motion/reducedMotion";
 
@@ -90,8 +89,8 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
       // 角に近づくほど、左辺と上辺へつなぐ円弧を大きくする（定位置で NOTCH_FILLET）
       const fillet = NOTCH_FILLET * Math.min(Math.max(center / rest, 0), 1);
       // 左上の並びのボタン（RowButton）は、メニューと一緒には大きくならない
-      const row = notchExtend(notch) * (corner === "top-left" ? 1 : size);
-      path.setAttribute("d", notchPath(center, radius, fillet, stretch * size + row));
+      const row = corner === "top-left" ? 1 : size;
+      path.setAttribute("d", rowNotchPath(notch, center, radius, fillet, row, stretch * size));
     }
   };
   draw();
@@ -177,7 +176,9 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
   // メニューが凹みを返したときやボタンの実寸が変わったときは、描き直す
   const redraw = new MutationObserver(draw);
   for (const { notch } of notches)
-    redraw.observe(notch, { attributeFilter: ["data-held", "data-button", "data-extend"] });
+    redraw.observe(notch, {
+      attributeFilter: ["data-held", "data-button", "data-extend", "data-drop"],
+    });
   const dispose = () => {
     for (const remove of off) remove();
     slot.removeEventListener("focusin", focusIn);
