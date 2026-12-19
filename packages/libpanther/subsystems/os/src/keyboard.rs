@@ -53,11 +53,13 @@ enum Command {
         target: u64,
         output: Output,
     },
-    /// 修飾キーを押したままにする（[`Held::press`]）。入力先を問わず送る（修飾キーの状態は OS 全体で 1 つのため）。
-    /// `cancelled` が立っていれば押さない。押せたかを `done` に返す。
+    /// 修飾キーを押したままにする（[`Held::press`]）。修飾キーの状態は OS 全体で 1 つのため、入力先を指定せずに送る。
+    /// ただし `target`（0 以外）が入力先になるまで [`FOREGROUND_WAIT`] まで待ち、ならなければ押さない（別のアプリに
+    /// キーだけが届かないように）。`cancelled` が立っていれば押さない。押せたかを `done` に返す。
     Hold {
         id: u64,
         keys: Vec<u16>,
+        target: u64,
         cancelled: Arc<AtomicBool>,
         done: mpsc::Sender<bool>,
     },
@@ -71,6 +73,10 @@ enum Command {
 
 /// 押下・解放の完了を待つ上限。監視スレッドが詰まっていても、配信のワーカーを止め続けない。
 const HOLD_WAIT: Duration = Duration::from_millis(200);
+/// 修飾キーを押す前に、対象のウィンドウが入力先になるのを待つ上限（前面化の要求は非同期のため）。
+const FOREGROUND_WAIT: Duration = Duration::from_millis(200);
+/// 入力先になるのを待つ間に確かめる間隔。
+const FOREGROUND_POLL: Duration = Duration::from_millis(10);
 
 /// 修飾キーを押したままにする間（[`Watcher::hold`]）。[`Self::press`] で押し、[`Self::release`] か破棄で離す。
 /// 同じキーをほかの [`Held`] も押していれば、最後の保持者が離すまで OS では離さない。
@@ -78,25 +84,29 @@ pub struct Held {
     commands: mpsc::Sender<Command>,
     id: u64,
     keys: Vec<u16>,
+    /// 押す前に入力先であることを確かめるウィンドウ（0 は確かめない）。
+    target: u64,
     released: AtomicBool,
 }
 
 impl Held {
-    /// 押して、OS への送信を待つ（直後のマウス入力に修飾が付くように）。送れなかったか、監視スレッドが詰まって
-    /// [`HOLD_WAIT`] 内に終わらなければ `false`（そのときは遅れて押さないよう取り消し、押してしまっていれば離す）。
+    /// 押して、OS への送信を待つ（直後のマウス入力に修飾が付くように）。対象のウィンドウが [`FOREGROUND_WAIT`] 内に
+    /// 入力先にならなかったか、送れなかったか、監視スレッドが詰まって終わらなければ `false`（そのときは遅れて押さない
+    /// よう取り消し、押してしまっていれば離す）。
     pub fn press(&self) -> bool {
         let (done, result) = mpsc::channel();
         let cancelled = Arc::new(AtomicBool::new(false));
         let command = Command::Hold {
             id: self.id,
             keys: self.keys.clone(),
+            target: self.target,
             cancelled: cancelled.clone(),
             done,
         };
         if self.commands.send(command).is_err() {
             return false;
         }
-        match result.recv_timeout(HOLD_WAIT) {
+        match result.recv_timeout(FOREGROUND_WAIT + HOLD_WAIT) {
             Ok(pressed) => pressed,
             Err(_) => {
                 cancelled.store(true, Ordering::Release);
@@ -282,10 +292,16 @@ impl Watcher {
                     Ok(Command::Hold {
                         id,
                         keys,
+                        target,
                         cancelled,
                         done,
                     }) => {
+                        let foreground = target == 0
+                            || wait_for_foreground(backend.as_mut(), target, &cancelled);
                         let pressed = if cancelled.load(Ordering::Acquire) {
+                            false
+                        } else if !foreground {
+                            last_error = Some("modifier keys target is not in front".into());
                             false
                         } else {
                             let press = holders.to_press(&keys);
@@ -334,13 +350,15 @@ impl Watcher {
         self.state.lock().unwrap().clone()
     }
 
-    /// 修飾キー `keys`（evdev キーコード）を押したままにするための [`Held`]。
-    pub fn hold(&self, keys: &[u16]) -> Held {
+    /// 修飾キー `keys`（evdev キーコード）を押したままにするための [`Held`]。`target`（0 以外）は、押す前に入力先で
+    /// あることを確かめるウィンドウ（[`Settings::foreground`] と同じ識別子。ミラーリング中のウィンドウ）。
+    pub fn hold(&self, keys: &[u16], target: u64) -> Held {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         Held {
             commands: self.commands.clone(),
             id: NEXT.fetch_add(1, Ordering::Relaxed),
             keys: keys.to_vec(),
+            target,
             released: AtomicBool::new(false),
         }
     }
@@ -349,6 +367,20 @@ impl Watcher {
         self.commands
             .send(Command::Send { target, output })
             .map_err(|_| io::Error::other("keyboard worker stopped"))
+    }
+}
+
+/// ウィンドウ `target` が入力先になるまで、[`FOREGROUND_WAIT`] まで待つ。取り消されたら待たない。
+fn wait_for_foreground(host: &mut dyn Host, target: u64, cancelled: &AtomicBool) -> bool {
+    let deadline = std::time::Instant::now() + FOREGROUND_WAIT;
+    loop {
+        if host.settings().foreground == target {
+            return true;
+        }
+        if cancelled.load(Ordering::Acquire) || std::time::Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(FOREGROUND_POLL);
     }
 }
 
@@ -505,7 +537,7 @@ mod tests {
     #[test]
     fn a_shared_modifier_is_released_only_by_its_last_holder() {
         let (watcher, sent, _) = keys_watcher();
-        let (left, right) = (watcher.hold(&[29]), watcher.hold(&[29, 42]));
+        let (left, right) = (watcher.hold(&[29], 0), watcher.hold(&[29, 42], 0));
         assert!(left.press());
         assert_eq!(sent.try_recv().unwrap(), [(29, true)]);
         assert!(right.press());
@@ -535,14 +567,14 @@ mod tests {
     #[test]
     fn a_rejected_press_reports_failure_and_holds_nothing() {
         let (watcher, sent, fail) = keys_watcher();
-        let held = watcher.hold(&[29]);
+        let held = watcher.hold(&[29], 0);
         fail.store(true, Ordering::Release);
         assert!(!held.press());
         fail.store(false, Ordering::Release);
         held.release();
         assert!(sent.try_recv().is_err(), "押せなかったキーは離さない");
         // 破棄するだけでも離す。
-        let held = watcher.hold(&[56]);
+        let held = watcher.hold(&[56], 0);
         assert!(held.press());
         assert_eq!(sent.try_recv().unwrap(), [(56, true)]);
         drop(held);
@@ -555,13 +587,13 @@ mod tests {
     #[test]
     fn a_rejected_release_is_sent_again_until_it_succeeds() {
         let (watcher, sent, fail) = keys_watcher();
-        let held = watcher.hold(&[29]);
+        let held = watcher.hold(&[29], 0);
         assert!(held.press());
         assert_eq!(sent.try_recv().unwrap(), [(29, true)]);
         fail.store(true, Ordering::Release);
         assert!(!held.release(), "離せなかったことを返す");
         // 離せないまま次に押す保持者は、Ctrl を押し直して確かめ、その保持者が離すときに離す。
-        let next = watcher.hold(&[29]);
+        let next = watcher.hold(&[29], 0);
         assert!(!next.press(), "押し直せなければ失敗する");
         fail.store(false, Ordering::Release);
         assert!(next.press());
@@ -571,7 +603,7 @@ mod tests {
         assert!(next.release());
         assert_eq!(sent.try_recv().unwrap(), [(29, false)]);
         // 次の保持者がいなくても、監視スレッドが送り直す。
-        let held = watcher.hold(&[42]);
+        let held = watcher.hold(&[42], 0);
         assert!(held.press());
         assert_eq!(sent.try_recv().unwrap(), [(42, true)]);
         fail.store(true, Ordering::Release);
@@ -581,6 +613,28 @@ mod tests {
             sent.recv_timeout(Duration::from_secs(2)).unwrap(),
             [(42, false)]
         );
+    }
+
+    #[test]
+    fn modifiers_wait_for_their_window_to_come_to_the_front() {
+        let (watcher, sent, _) = keys_watcher();
+        // 入力先（7）のウィンドウ向けなら押す。
+        let held = watcher.hold(&[29], 7);
+        assert!(held.press());
+        assert_eq!(sent.try_recv().unwrap(), [(29, true)]);
+        assert!(held.release());
+        sent.try_recv().unwrap();
+        // 別のウィンドウ（8）が入力先にならないまま待ちきれば、押さずに失敗する。
+        let started = Instant::now();
+        let held = watcher.hold(&[29], 8);
+        assert!(!held.press());
+        assert!(started.elapsed() >= FOREGROUND_WAIT);
+        assert!(
+            sent.try_recv().is_err(),
+            "前面でないウィンドウにはキーを送らない"
+        );
+        assert!(held.release());
+        assert!(sent.try_recv().is_err());
     }
 
     #[test]
@@ -602,6 +656,7 @@ mod tests {
             .send(Command::Hold {
                 id: 99,
                 keys: vec![29],
+                target: 0,
                 cancelled: Arc::new(AtomicBool::new(true)),
                 done,
             })

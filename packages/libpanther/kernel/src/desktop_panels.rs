@@ -768,7 +768,9 @@ impl<B: VrBackend> Kernel<B> {
                     // 押せなかったら、この接点の押下から離すまでを送らない（修飾の無いクリックにしない）。
                     if !self.click_modifiers.is_empty() && self.click_target == event.panel {
                         let watcher = self.os_keyboard.get_or_insert_with(desktop::os_keyboard);
-                        let held = Arc::new(watcher.hold(&self.click_modifiers));
+                        // ミラーリング中のウィンドウが前面になってから押す（ほかのアプリにキーだけ届かないように）。
+                        let target = stream.window().unwrap_or(0);
+                        let held = Arc::new(watcher.hold(&self.click_modifiers, target));
                         panel.held[id] = Some(held.clone());
                         let (used, generation) =
                             (self.used_click_generation.clone(), self.click_generation);
@@ -1523,6 +1525,49 @@ mod tests {
         kernel.tick();
         assert_eq!(control.run_queued(), 1);
         assert_eq!(next(), [(42, false), (29, false)]);
+    }
+
+    #[test]
+    fn a_modified_click_waits_for_the_mirrored_window_to_come_to_the_front() {
+        use mock::Queued;
+        use std::sync::atomic::AtomicU64;
+        use subsystems::os::keyboard::{Host, Output, Settings, Watcher};
+        struct Front(Arc<AtomicU64>);
+        impl Host for Front {
+            fn settings(&mut self) -> Settings {
+                Settings {
+                    foreground: self.0.load(Ordering::Relaxed),
+                    ..Settings::default()
+                }
+            }
+            fn send(&mut self, _: Output) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let (mut kernel, panel, control) = window_setup();
+        let front = Arc::new(AtomicU64::new(9));
+        kernel.os_keyboard = Some(Watcher::with_host(Front(front.clone())));
+        kernel.set_click_modifiers(panel, &[29]);
+        let click = |kernel: &mut Kernel<MockBackend>| {
+            hand(kernel, 0.0, false);
+            kernel.tick();
+            control.queued();
+            hand(kernel, 0.0, true);
+            kernel.tick();
+            let pressed = control.queued();
+            hand(kernel, 0.0, false);
+            kernel.tick();
+            control.queued();
+            pressed
+        };
+        // 配信しているウィンドウ（7）が前面にならなければ、修飾キーを押さず、そのクリックも送らない。
+        let pressed = click(&mut kernel);
+        assert!(pressed.contains(&Queued::Gate(false)), "{pressed:?}");
+        assert!(!kernel.click_modifiers_used());
+        front.store(7, Ordering::Relaxed);
+        let pressed = click(&mut kernel);
+        assert!(pressed.contains(&Queued::Gate(true)), "{pressed:?}");
+        assert!(kernel.click_modifiers_used());
     }
 
     #[test]
