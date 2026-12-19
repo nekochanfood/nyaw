@@ -8,10 +8,10 @@
 /** 帯の動き。assets/animations/logo-full/build.mjs の SWEEP のフレーム（introLogo.test.ts が確かめる） */
 export const SWEEP = { from: 64, to: 174, fps: 60 };
 export const RIGHT_EAR_FRAME = 120;
-export const WIPE_FROM = RIGHT_EAR_FRAME - (SWEEP.to - SWEEP.from) / 2;
+export const WIPE_FROM = RIGHT_EAR_FRAME - SWEEP.fps / 2;
 // bubbles.css の transform（1.6秒）。先頭の丸の移動の中間を右耳に合わせる。
 export const BUBBLES_FROM = RIGHT_EAR_FRAME - (1.6 * SWEEP.fps) / 2;
-export const WIPE_TO = WIPE_FROM + (SWEEP.to - SWEEP.from);
+export const WIPE_TO = RIGHT_EAR_FRAME + SWEEP.fps / 2;
 export const SWEEP_MS = ((SWEEP.to - SWEEP.from) * 1000) / SWEEP.fps;
 
 /** CSS の cubic-bezier(0.85, 0, 0.15, 1)。Lottie の帯の緩急（build.mjs の CIRC_IN_OUT）と同じ */
@@ -38,8 +38,10 @@ const targets = () =>
 export function sweepBrand(frame: number) {
   const root = document.documentElement.dataset;
   // 塗り替えを見せずに、はじめからブランドの色にしているとき（別のページから移ってきたとき）は進めない
-  if (frame < WIPE_FROM || ("brandIn" in root && !("brandWiping" in root))) return;
+  if (frame < BUBBLES_FROM || ("brandIn" in root && !("brandWiping" in root))) return;
+  // 先に入る丸が背景を完成色に切り替えないよう、ワイプを予約する。
   root.brandWiping = "";
+  if (frame < WIPE_FROM) return;
   if (frame >= WIPE_TO) return finishBrand();
   const e = circInOut((frame - WIPE_FROM) / (WIPE_TO - WIPE_FROM));
   for (const el of targets()) el.style.setProperty("--wipe", String(e));

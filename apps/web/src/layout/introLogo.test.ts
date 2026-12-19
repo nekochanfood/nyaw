@@ -45,13 +45,14 @@ describe("イントロのロゴ", () => {
       querySelectorAll: (selector: string) => (selector === ".bubble" ? [] : [{ style }]),
     });
     try {
+      sweepBrand(BUBBLES_FROM);
+      await enterBubbles();
       sweepBrand(WIPE_FROM - 1);
       expect(dataset).not.toHaveProperty("brandIn");
       expect(style.setProperty).not.toHaveBeenCalled();
       sweepBrand(WIPE_FROM);
-      expect(BUBBLES_FROM).toBeGreaterThan(WIPE_FROM);
+      expect(BUBBLES_FROM).toBeLessThan(WIPE_FROM);
       expect(BUBBLES_FROM + 0.8 * SWEEP.fps).toBe(RIGHT_EAR_FRAME);
-      await enterBubbles();
       expect(dataset).toHaveProperty("bubblesIn");
       expect(dataset).not.toHaveProperty("brandIn");
       expect(Number(style.setProperty.mock.calls[0][1])).toBeCloseTo(0);
@@ -59,7 +60,7 @@ describe("イントロのロゴ", () => {
       expect(Number(style.setProperty.mock.calls[1][1])).toBeCloseTo(0.5);
       sweepBrand(WIPE_TO - 1);
       expect(dataset).not.toHaveProperty("brandIn");
-      expect(WIPE_TO - WIPE_FROM).toBe(110);
+      expect(WIPE_TO - WIPE_FROM).toBe(SWEEP.fps);
       sweepBrand(WIPE_TO);
       expect(dataset).toHaveProperty("brandIn");
     } finally {
