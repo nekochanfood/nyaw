@@ -22,7 +22,7 @@ const DRAG_SETTLE: usize = 60;
 
 /// What counts as "in front of the user" for [`VrKit::check_usable`] (degrees): from the gaze to the panel's center
 /// (about half of a narrow headset's vertical field of view), from the panel's normal to the head, and from the
-/// panel's horizontal axis to the line between the eyes.
+/// panel's horizontal axis, as seen on the view plane, to the line between the eyes.
 const OFF_GAZE_DEG: f32 = 45.0;
 const TURNED_AWAY_DEG: f32 = 45.0;
 const ROLLED_DEG: f32 = 15.0;
@@ -177,6 +177,8 @@ impl<'a, V: Render> VrKit<'a, V> {
         let (head, p) = (self.kernel.hmd(), self.kernel.panel(panel));
         let to = p.pose.position - head.position;
         let deg = |a: Vec3, b: Vec3| a.angle_between(b).to_degrees();
+        // The panel's horizontal axis as seen on the view plane, so that a panel turned sideways is not taken for rolled.
+        let across = head.orientation.inverse() * (p.pose.orientation * Vec3::X);
         for (what, angle, limit) in [
             ("off the gaze", deg(head.forward(), to), OFF_GAZE_DEG),
             (
@@ -186,7 +188,7 @@ impl<'a, V: Render> VrKit<'a, V> {
             ),
             (
                 "rolled",
-                deg(p.pose.orientation * Vec3::X, head.orientation * Vec3::X),
+                across.y.atan2(across.x).to_degrees().abs(),
                 ROLLED_DEG,
             ),
         ] {
@@ -196,7 +198,8 @@ impl<'a, V: Render> VrKit<'a, V> {
         }
         let center = p.pose.position;
         self.aim_at(center);
-        if !self.kernel.status(panel).pointed {
+        // Not `status().pointed`, which is also true while the laser is on a popover over the panel.
+        if !self.kernel.pointing_hands(panel).contains(&self.active) {
             return Err("the laser does not reach its center".into());
         }
         Ok(())
