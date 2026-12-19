@@ -1254,11 +1254,42 @@ fn changed() -> Notice {
     Notice::new("plugins.changed", "")
 }
 
-/// インストールしたプラグインを、見せた権限 `permissions` を許可して有効にし、次の見張りで読み直す。`fingerprint` は
-/// 見せたときの中身の指紋（[`Summary::fingerprint`]）で、今の中身と違えば有効にしない。
-pub fn enable(target: Target, permissions: &[String], fingerprint: &str, cx: &mut App) {
+/// インストールしたプラグインを、見せた権限 `permissions` を許可して有効にし、次の見張りで読み直す。`shown` は
+/// 見せたときの中身の指紋（[`Summary::fingerprint`]）で、今の中身と違えば有効にしない。今の中身は、読むのに時間が
+/// かかるのでほかのスレッドで読み、読み終えてから有効にする。
+pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App) {
+    let key = target.key.to_string();
+    let dir = target.dir.to_path_buf();
     let permissions = permissions.to_vec();
-    let fingerprint = fingerprint.to_string();
+    let shown = shown.to_string();
+    let reading = dir.clone();
+    cx.spawn(async move |cx| {
+        let current = cx
+            .background_executor()
+            .spawn(async move { read(&reading).map(|files| fingerprint(&files)) })
+            .await;
+        cx.update(|cx| {
+            let target = Target {
+                key: &key,
+                dir: &dir,
+            };
+            enable_read(target, &permissions, &shown, current.ok().as_deref(), cx);
+        });
+    })
+    .detach();
+}
+
+/// [`enable`] の続き。`current` は今の中身の指紋（読めなければ `None`）。
+fn enable_read(
+    target: Target,
+    permissions: &[String],
+    shown: &str,
+    current: Option<&str>,
+    cx: &mut App,
+) {
+    let permissions = permissions.to_vec();
+    let fingerprint = shown.to_string();
+    let unchanged = current == Some(shown);
     let dir = target.dir.to_path_buf();
     manage(
         target,
@@ -1266,13 +1297,10 @@ pub fn enable(target: Target, permissions: &[String], fingerprint: &str, cx: &mu
         cx,
         move |plugins, manifest| {
             // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。見張りがまだ読み直して
-            // いなくても、見せた後に中身が替わっていたら（見張りと同じ印 [`stamp`] が違えば）許可しない。
-            // 読み直しを頼んだ後で印が無いときは、ここでは確かめない（読み込むときに指紋を照合して止める）。
-            let same = (plugins.list.iter()).any(|p| {
-                p.dir == dir
-                    && p.fingerprint == fingerprint
-                    && (p.stamp == RELOAD || stamp(&dir).is_ok_and(|now| now == p.stamp))
-            }) && manifest.permissions == permissions;
+            // いなくても、見せた後に中身が替わっていたら許可しない。
+            let same = unchanged
+                && (plugins.list.iter()).any(|p| p.dir == dir && p.fingerprint == fingerprint)
+                && manifest.permissions == permissions;
             if frozen() || !same || !exists(&dir) {
                 return Err(changed());
             }

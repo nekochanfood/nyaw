@@ -60,13 +60,19 @@ fn open<'a>(cx: &'a mut TestAppContext, dir: &Path, key: &str) -> &'a mut Visual
     cx
 }
 
-/// 一覧で見せている今の中身を、[`super::enable`] で有効にする。
+/// 一覧で見せている今の中身を有効にする（[`super::enable`] がほかのスレッドで読む今の中身を、ここで読んで渡す）。
 fn enable(target: Target, permissions: &[String], cx: &mut App) {
     let shown = (list(cx).into_iter())
         .find(|p| p.dir == target.dir)
         .map(|p| p.fingerprint)
         .unwrap_or_default();
-    super::enable(target, permissions, &shown, cx);
+    enable_shown(target, permissions, &shown, cx);
+}
+
+/// 中身の指紋が `shown` だったと見せて有効にする。今の中身は、この場で読む。
+fn enable_shown(target: Target, permissions: &[String], shown: &str, cx: &mut App) {
+    let current = read(target.dir).ok().map(|files| fingerprint(&files));
+    enable_read(target, permissions, shown, current.as_deref(), cx);
 }
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
@@ -578,7 +584,7 @@ fn changed_contents_need_another_approval(cx: &mut TestAppContext) {
         load_now(&dir, Source::Installed, cx);
         assert!(list(cx)[0].disabled, "替わった中身は動かさない");
         assert_eq!(list(cx)[0].page, None);
-        super::enable(target(), &[], &shown, cx);
+        enable_shown(target(), &[], &shown, cx);
         assert_eq!(notices(cx)[0].key, "plugins.changed");
         load_now(&dir, Source::Installed, cx);
         assert!(list(cx)[0].disabled, "見せた中身と違えば有効にしない");
@@ -589,21 +595,33 @@ fn changed_contents_need_another_approval(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 見張りが読み直す前に替わった中身も、確定のときに見つけて有効にしない（替わったことを知らせる）。
+/// 見張りが読み直す前に替わった中身も、確定のときに（ほかのスレッドで今の中身を読んで）見つけ、有効にしない。
 #[gpui::test]
 fn contents_changed_before_the_next_scan_are_not_approved(cx: &mut TestAppContext) {
     let key = "com.example.unscanned";
     let dir = plugin_dir("unscanned", key, COUNTER);
     let target = || Target { key, dir: &dir };
+    let shown = cx.update(|cx| {
+        load_now(&dir, Source::Installed, cx);
+        list(cx)[0].fingerprint.clone()
+    });
+    fs::write(dir.join("init.luau"), format!("{COUNTER}\n-- changed")).unwrap();
+    cx.update(|cx| super::enable(target(), &[], &shown, cx));
+    cx.run_until_parked();
     cx.update(|cx| {
-        load_now(&dir, Source::Installed, cx);
-        fs::write(dir.join("init.luau"), format!("{COUNTER}\n-- changed")).unwrap();
-        enable(target(), &[], cx);
         assert_eq!(notices(cx)[0].key, "plugins.changed");
+        assert!(
+            cx.global::<Plugins>().approvals.is_empty(),
+            "見せた後に替わった中身は有効にしない"
+        );
         load_now(&dir, Source::Installed, cx);
-        assert!(list(cx)[0].disabled, "見せた後に替わった中身は有効にしない");
-        enable(target(), &[], cx);
-        assert!(notices(cx).is_empty());
+        assert!(list(cx)[0].disabled);
+    });
+    let shown = cx.update(|cx| list(cx)[0].fingerprint.clone());
+    cx.update(|cx| super::enable(target(), &[], &shown, cx));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(notices(cx).iter().all(|n| n.key != "plugins.changed"));
         load_now(&dir, Source::Installed, cx);
         assert!(!list(cx)[0].disabled);
     });
