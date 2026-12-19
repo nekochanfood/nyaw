@@ -16,7 +16,7 @@
 // - シグナル `Cancelled()`: 出していた文字列を、アプリの依頼によらず消した（物理キーボードで打った、入力欄がリセットされた）。
 //   入力欄を離れたときも出していた文字列は消すが、知らせるのは `Changed` だけにする（アプリは変換を続け、次の入力欄に出し直す）。
 //
-// 返り値の `b` は、入れる先の入力欄があったか。伏せる欄には `Preedit` を出さない。
+// 返り値の `b` は、入れる先の入力欄があったか（利用者の入力メソッドが変換中の文字列を出している欄には出さない）。伏せる欄には `Preedit` を出さない。
 //
 // インターフェースを変えたら、名前の番号を上げる。fcitx5 は読み込んだ古いアドオンを再起動するまで使い続けるので、
 // アプリが古いアドオンと話さないようにする。
@@ -37,6 +37,7 @@
 #include <fcitx/instance.h>
 #include <fcitx/text.h>
 
+#include <chrono>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -170,6 +171,10 @@ private:
         }
         if (shown_.get() != ic) {
             clear();
+            // 利用者の入力メソッドが変換中の文字列を出していれば、上書きしない（消すと元に戻せない）。
+            if (!ic->inputPanel().clientPreedit().toString().empty()) {
+                return false;
+            }
         }
         fcitx::Text text;
         for (const auto &segment : segments) {
@@ -237,7 +242,8 @@ private:
     /// 番号を付けた入力欄と、その番号。
     fcitx::TrackableObjectReference<fcitx::InputContext> numbered_;
     uint64_t number_ = 0;
-    uint64_t numbers_ = 0;
+    // fcitx5 を起動し直すと、番号は別の値から始まる（前の fcitx5 宛ての確定を、新しい入力欄に入れない）。
+    uint64_t numbers_ = static_cast<uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
     std::vector<std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>> watchers_;
 };
 
