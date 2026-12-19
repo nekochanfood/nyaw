@@ -362,6 +362,8 @@ fn composed_text_and_os_fields_pass_between_the_views_and_the_worker(
         set_shell(app.clone(), cx);
         request(Request::DesktopIme(Command::Connect), cx);
         sync_settings(&mut kernel, cx);
+        // 同じフレームのパネルの操作より後に、次の tick で送る。
+        kernel.tick();
         assert_eq!(commands.try_iter().collect::<Vec<_>>(), [Command::Connect]);
         events.send(event).unwrap();
         sync_settings(&mut kernel, cx);
