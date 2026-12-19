@@ -42,13 +42,14 @@ fn scope_v4(ip: Ipv4Addr) -> Scope {
     }
 }
 
-/// IPv6 のアドレスに埋め込んだ IPv4 のアドレス（`::ffff:a.b.c.d` と、NAT64 の `64:ff9b::/96` の末尾の 4 バイト）。
+/// IPv6 のアドレスに埋め込んだ IPv4 のアドレス（`::ffff:a.b.c.d` と、NAT64 の `64:ff9b::/96` と `64:ff9b:1::/96`
+/// の末尾の 4 バイト）。
 fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     if let Some(v4) = ip.to_ipv4_mapped() {
         return Some(v4);
     }
     match ip.segments() {
-        [0x64, 0xff9b, 0, 0, 0, 0, high, low] => {
+        [0x64, 0xff9b, 0 | 1, 0, 0, 0, high, low] => {
             Some(Ipv4Addr::from(u32::from(high) << 16 | u32::from(low)))
         }
         _ => None,
@@ -65,6 +66,11 @@ fn scope(ip: IpAddr) -> Scope {
     }
     if let Some(v4) = embedded_v4(ip) {
         return scope_v4(v4);
+    }
+    // 64:ff9b:1::/48 は、組織の中で使う NAT64 の範囲で、/96 以外の長さでも IPv4 を埋め込める（どこへ変換するかを
+    // 外から決められない）ので、LAN として扱う。
+    if let [0x64, 0xff9b, 1, ..] = ip.segments() {
+        return Scope::Private;
     }
     if ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_multicast() {
         Scope::Private
@@ -183,6 +189,9 @@ mod tests {
             "::",
             "::ffff:127.0.0.1",
             "64:ff9b::7f00:1",
+            "64:ff9b:1::c0a8:105",
+            "64:ff9b::c0a8:105",
+            "64:ff9b:1:c0a8:105::",
             "fd00::1",
             "fe80::1",
         ] {
