@@ -5,6 +5,7 @@
 | ファイル | 内容 |
 | --- | --- |
 | `logo-full-light.json`, `logo-full-dark.json` | 生成された Lottie。アプリやサイトはこれを読む |
+| `logo-full-mono.json` | 背景のワイプの外側に使う白い文字・耳・しっぽの塗り。ライトテーマのアプリでは黒に変えて描く |
 | `build.mjs` | JSON を生成するスクリプト（依存なし） |
 | `review.html`, `review.mjs` | レビュー用のページと、それを配信するサーバー |
 | `export.html`, `export.mjs` | MP4 と WebP に書き出すページとスクリプト |

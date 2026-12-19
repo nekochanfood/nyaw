@@ -209,6 +209,13 @@
     var(--std-card) calc(var(--wipe) * 100%)
   );
 }
+#loading-screen [role="img"] .brand-mask {
+  --edge: calc(var(--wipe) * hypot(50vw, 50vh));
+  mask-image: radial-gradient(circle, #000 var(--edge), transparent var(--edge));
+}
+#loading-screen [role="img"] .intro-outside {
+  mask-image: radial-gradient(circle, transparent var(--edge), #000 var(--edge));
+}
 .brand-mask {
   mask-image: radial-gradient(
     circle farthest-corner at 50% 50%,
