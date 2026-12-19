@@ -383,6 +383,8 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
     kit.click("keyboard-list-system").settle();
     assert!(!kit.app(|cx| preferences::get(cx)).os_own_keyboards);
     assert_eq!(kit.kernel.panel(1).open_top, 0.);
+    let left: Vec<_> = outputs.try_iter().collect();
+    assert_eq!(left, [desktop::Command::Disconnect]);
 }
 
 /// エンジンが起動して最初に応答するまで待つ時間。エンジンの起動の上限（30 秒）と、応答を待つ上限（5 秒）を足したもの。

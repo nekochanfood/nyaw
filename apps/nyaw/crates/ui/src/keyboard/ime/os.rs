@@ -18,6 +18,8 @@ struct Link {
     target: Option<Target>,
     /// 変換中の文字列を出している。
     shown: bool,
+    /// OS キーボードで nyaw のキーボードを使うので、つないでおく。
+    wanted: bool,
 }
 impl gpui::Global for Link {}
 
@@ -49,20 +51,52 @@ fn request(command: Output, cx: &mut App) {
 /// OS キーボードを出した。使えるかを調べ、前に nyaw のキーボードを選んでいればつなぐ。
 pub(in crate::keyboard) fn opened(cx: &mut App) {
     request(Output::Check, cx);
-    if preferences::get(cx).os_own_keyboards && !active(cx) {
+    if preferences::get(cx).os_own_keyboards {
+        connect(cx);
+    }
+}
+
+fn connect(cx: &mut App) {
+    let link = cx.default_global::<Link>();
+    link.wanted = true;
+    if !link.connected {
         request(Output::Connect, cx);
     }
+}
+
+/// OS キーボードを閉じたか、OS の設定に合わせることにした。OS 側の部品を放す（Windows では、つないでいる間は利用者の IME の代わりに
+/// 選択しているので、元に戻す）。
+pub(in crate::keyboard) fn closed(cx: &mut App) {
+    cx.default_global::<Link>().wanted = false;
+    release(cx);
+}
+
+/// 終えた入力を出し終えていれば、[`closed`] の後で切る。
+pub(super) fn release(cx: &mut App) {
+    let link = cx.default_global::<Link>();
+    if link.wanted || !link.connected || leaving(cx) {
+        return;
+    }
+    let link = cx.default_global::<Link>();
+    (link.connected, link.target) = (false, None);
+    request(Output::Disconnect, cx);
+}
+
+/// OS の入力欄で終えた入力の、エンジンの答えを待っている。
+fn leaving(cx: &App) -> bool {
+    cx.try_global::<Composer>()
+        .is_some_and(|c| c.leaving.iter().any(|l| l.field.is_os()))
 }
 
 /// OS キーボードの配列を、nyaw のキーボードの一覧（`own`）か OS の設定に合わせる。初めて nyaw のキーボードを選んだときに、
 /// OS 側の部品を置く。
 pub(in crate::keyboard) fn choose(own: bool, cx: &mut App) {
-    if !own {
-        finish(cx);
-    }
     preferences::set(Preference::OsOwnKeyboards(own), cx);
-    if own && !active(cx) {
-        request(Output::Connect, cx);
+    if own {
+        connect(cx);
+    } else {
+        finish(cx);
+        closed(cx);
     }
 }
 
@@ -72,11 +106,12 @@ pub(in crate::keyboard) fn press(
     input: KeyboardInput,
     cx: &mut App,
 ) -> Result<(), String> {
-    if !active(cx) {
+    if active(cx) {
+        attach(panel, cx);
+    } else if !leaving(cx) {
         send_key(panel, input, cx);
         return Ok(());
     }
-    attach(panel, cx);
     super::press(&Field::os(panel), input, cx)
 }
 
@@ -93,16 +128,25 @@ fn attach(panel: PanelId, cx: &mut App) {
 /// ショートカットは、キーのまま送る。
 pub(super) fn type_input(panel: PanelId, input: KeyboardInput, cx: &mut App) {
     let stroke = &input.stroke;
-    if target(cx).is_some() && !stroke.shortcut() {
-        if stroke.composing {
+    if target(cx).is_some() {
+        if stroke.composing && !stroke.shortcut() {
             return;
         }
-        if !stroke.text.is_empty() && !stroke.text.chars().any(char::is_control) {
-            commit(panel, stroke.text.clone(), cx);
+        if let Some(text) = text(stroke) {
+            commit(panel, text.to_owned(), cx);
             return;
         }
     }
     send_key(panel, input, cx);
+}
+
+/// 打鍵で入る文字。文字の出ないキーとショートカットでは `None`。
+pub(super) fn text(stroke: &Stroke) -> Option<&str> {
+    let typed = !stroke.shortcut()
+        && !stroke.composing
+        && !stroke.text.is_empty()
+        && !stroke.text.chars().any(char::is_control);
+    typed.then_some(stroke.text.as_str())
 }
 
 fn send_key(panel: PanelId, input: KeyboardInput, cx: &mut App) {
@@ -118,8 +162,10 @@ pub(super) fn commit(panel: PanelId, text: String, cx: &mut App) {
 
 /// 変換中の文字列を、`state` のものにする。
 pub(super) fn show(panel: PanelId, state: &State, cx: &mut App) {
-    let shown = !state.preedit.is_empty();
-    if !std::mem::replace(&mut cx.default_global::<Link>().shown, shown) && !shown {
+    let composing = !state.preedit.is_empty();
+    // 入力欄が無ければ、どこにも出ない。
+    let shown = composing && target(cx).is_some();
+    if !std::mem::replace(&mut cx.default_global::<Link>().shown, shown) && !composing {
         return;
     }
     let preedit = Output::Preedit {
@@ -169,7 +215,10 @@ pub(crate) fn event(event: Event, cx: &mut App) {
         Event::Supported(supported) => link.supported = supported,
         Event::Connected(connected) => {
             link.connected = connected;
-            if !connected {
+            if connected {
+                // つながる前に閉じていた。
+                release(cx);
+            } else {
                 link.target = None;
                 cancel(cx);
             }

@@ -565,7 +565,10 @@ pub(super) fn closing(panel: PanelId, cx: &mut App) {
     composer.leaving = rest;
     for leaving in closing {
         let Place::Window(window, _) = leaving.field.place else {
-            os::deliver(leaving.state.text(), cx);
+            // 打つ相手のパネルが無くなるので、後に打ったもののうち入れられるのは文字だけである。
+            let after = leaving.after.iter().map(|i| &i.stroke);
+            let typed = after.filter_map(os::text).collect::<String>();
+            os::deliver(leaving.state.text() + &typed, cx);
             continue;
         };
         // 画面を閉じたことは、その画面を描き直している最中にも分かる。そのときはウィンドウを借りられないので、同じ描き直しの
@@ -581,6 +584,7 @@ pub(super) fn closing(panel: PanelId, cx: &mut App) {
             cx.global_mut::<Composer>().closed.push(leaving);
         }
     }
+    os::release(cx);
 }
 
 /// 画面 `panel` を描き直す途中で、閉じる画面の欄へまだ入れていないものを、ウィンドウ `window` で入れる。
@@ -664,6 +668,7 @@ fn leaving_event(i: usize, update: Update, cx: &mut App) {
     // 入力を終えた欄は、確定した字が無くても描き直す（変換中かどうかで変わる表示がある。辞書の「登録」など）。
     if done {
         field.refresh(cx);
+        os::release(cx);
     }
 }
 

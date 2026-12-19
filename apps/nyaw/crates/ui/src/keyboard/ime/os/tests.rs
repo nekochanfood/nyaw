@@ -25,6 +25,8 @@ fn open(cx: &mut TestAppContext) {
         choose(true, cx);
         applied(cx);
         toggle_os_keyboard(0, cx);
+        // パネルを作るときに呼ばれる。
+        opened(cx);
         event(Event::Connected(true), cx);
         event(FIELD, cx);
     });
@@ -187,6 +189,14 @@ fn closing_the_keyboard_commits_the_preedit(cx: &mut TestAppContext) {
     answer(cx, "", "あ", true);
     outputs(cx);
     cx.update(dismiss_keyboard);
+    assert!(requests(cx).is_empty(), "確定する前に切らない");
+    ended(cx);
+    assert_eq!(outputs(cx), ["+あ"]);
+    assert_eq!(requests(cx), [Output::Disconnect]);
+}
+
+/// 終えた入力に、エンジンが終えたと答える。
+fn ended(cx: &mut TestAppContext) {
     let (session, serial) = cx.update(|cx| {
         let leaving = &cx.global::<Composer>().leaving[0];
         (leaving.session, leaving.pending.back().unwrap().0)
@@ -198,23 +208,43 @@ fn closing_the_keyboard_commits_the_preedit(cx: &mut TestAppContext) {
         ..Update::default()
     };
     cx.update(|cx| super::super::event(super::super::Event::Update(update), cx));
-    assert_eq!(outputs(cx), ["+あ"]);
+}
+
+/// OS 側の部品への依頼。
+fn requests(cx: &mut TestAppContext) -> Vec<Output> {
+    cx.update(|cx| {
+        let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+        let requests = std::mem::take(requests).into_iter();
+        let desktop = requests.filter_map(|r| match r {
+            Request::DesktopIme(command) => Some(command),
+            _ => None,
+        });
+        desktop.collect()
+    })
+}
+
+/// OS の設定に合わせることにすると、変換中の文字列を確定してから、その後に打ったキーを送り、部品を切る。
+#[gpui::test]
+fn leaving_the_own_keyboards_keeps_the_order(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    answer(cx, "", "あ", true);
+    outputs(cx);
+    cx.update(|cx| {
+        choose(false, cx);
+        applied(cx);
+    });
+    tap("RTRN", cx);
+    assert!(outputs(cx).is_empty(), "確定する前に Enter を送らない");
+    assert!(requests(cx).is_empty(), "確定する前に切らない");
+    ended(cx);
+    assert_eq!(outputs(cx), ["+あ", "key 28"]);
+    assert_eq!(requests(cx), [Output::Disconnect]);
 }
 
 /// 選ぶまでは、調べるだけでつながない。OS の設定に合わせている間は、キーのまま送る。
 #[gpui::test]
 fn nothing_is_connected_until_chosen(cx: &mut TestAppContext) {
-    let requests = |cx: &mut TestAppContext| {
-        cx.update(|cx| {
-            let requests = &mut cx.default_global::<crate::PanelControl>().requests;
-            let requests = std::mem::take(requests).into_iter();
-            let desktop = requests.filter_map(|r| match r {
-                Request::DesktopIme(command) => Some(command),
-                _ => None,
-            });
-            desktop.collect::<Vec<_>>()
-        })
-    };
     cx.update(|cx| {
         crate::install(cx);
         toggle_os_keyboard(0, cx);
@@ -237,4 +267,17 @@ fn nothing_is_connected_until_chosen(cx: &mut TestAppContext) {
     outputs(cx);
     tap("AC01", cx);
     assert_eq!(outputs(cx), ["key 30"]);
+}
+
+/// つながる前に OS キーボードを閉じても、つないだままにしない。
+#[gpui::test]
+fn closing_before_the_connection_disconnects(cx: &mut TestAppContext) {
+    open(cx);
+    cx.update(|cx| {
+        cx.default_global::<Link>().connected = false;
+        closed(cx);
+    });
+    assert!(requests(cx).is_empty());
+    cx.update(|cx| event(Event::Connected(true), cx));
+    assert_eq!(requests(cx), [Output::Disconnect]);
 }

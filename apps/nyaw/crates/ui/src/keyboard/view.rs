@@ -395,14 +395,15 @@ impl KeyboardView {
         self.settings = settings;
         if self.source == LayoutSource::System {
             self.follow_system(cx);
-            if let Some(keyboard) = &mut self.keyboard {
-                keyboard.sync_locks(self.settings.caps_lock, self.settings.num_lock);
-            }
         }
         true
     }
 
+    /// 配列とロックキーを、OS のもの（`settings`）に合わせる。
     fn follow_system(&mut self, cx: &mut Context<Self>) {
+        if let Some(keyboard) = &mut self.keyboard {
+            keyboard.sync_locks(self.settings.caps_lock, self.settings.num_lock);
+        }
         let layout = self
             .settings
             .layout

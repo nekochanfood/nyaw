@@ -210,6 +210,7 @@ pub fn dismiss_keyboard(cx: &mut App) {
     {
         crate::command(panel, PanelCommand::Close, cx);
     }
+    ime::os::closed(cx);
 }
 
 pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
