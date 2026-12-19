@@ -247,7 +247,7 @@ mod tests {
                     (f32::from(keys.size.height) - kind.height() * unit).abs() < 1.0,
                     "{at}: {keys:?}"
                 );
-                // 押せない閉じるボタンも、召喚したキーボードと同じく F キーの段の F12 の右（1u）にある。
+                // 押せない閉じるボタンも、召喚したキーボードと同じく F キーの段の、地球儀のキーの右（1u）にある。
                 let close = cx
                     .debug_bounds("keyboard-preview-close")
                     .expect("keyboard-preview-close");

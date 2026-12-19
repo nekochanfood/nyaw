@@ -174,11 +174,11 @@ pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType, stretch: f32) -> Vec<Key
         add(name, x, y + 4., 1.25, 1.);
     }
     add("RCTL", 13.75, y + 4., right - 13.75, 1.);
-    // F キーの段。どの種類も Esc と F1〜F12 を間を空けずに並べ、メインのキーの右端の 1u（伸ばした分も含む）に
-    // パネルのボタン（閉じる）を置く。13 キーでは 2u 余るので、余りの 1u は Esc を伸ばして埋める（Esc は 2u）。
-    add("ESC", 0., 0., 2., 1.);
+    // F キーの段。どの種類も Esc と F1〜F12 を間を空けずに並べる（F1 は数字の 1 の真上）。余る右端の 2u（伸ばした分も
+    // 含む）には、キーボードを操作するボタン（キーボードの一覧、閉じる）を UI が置く。
+    add("ESC", 0., 0., 1., 1.);
     for i in 1..=12 {
-        add(&format!("FK{i:02}"), i as f32 + 1., 0., 1., 1.);
+        add(&format!("FK{i:02}"), i as f32, 0., 1., 1.);
     }
     // メインのキー・矢印と上の 9 キー・テンキーの塊の間は 0.5u 空ける。段は数字の段（`y`）に揃える。
     if kind != KeyboardType::Compact {

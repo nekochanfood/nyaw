@@ -137,7 +137,7 @@ pub fn main() -> ExitCode {
                 save(m.overlays[1].texture.as_ref().unwrap(), "keyboard-test.bmp");
                 let keyboard = &m.overlays[2];
                 let texture = keyboard.texture.as_ref().unwrap();
-                // 既定の種類はテンキーレス。閉じるボタンは F キー段の右（F12 の右）に置くため、キーの上に追加の段がない。
+                // 既定の種類はテンキーレス。閉じるボタンは F キー段の右（地球儀のキーの右）に置くため、キーの上に追加の段がない。
                 assert_eq!((texture.width, texture.height), (1264, 464));
                 save(texture, "keyboard.bmp");
                 (keyboard.pose, keyboard.width_m)
@@ -184,7 +184,7 @@ pub fn main() -> ExitCode {
                 "keyboard-pressed.bmp",
             );
             hand.set("trigger/value", 0.);
-            // 閉じるボタン（F12 の右）は、ホバーで赤くなる。X を避けた、ボタンの左寄りの画素で見る。
+            // 閉じるボタン（地球儀のキーの右）は、ホバーで赤くなる。X を避けた、ボタンの左寄りの画素で見る。
             let close = pose.transform_point(kernel::vr::Vec3::new(
                 (968. / 1264. - 0.5) * width_m,
                 (0.5 - 72. / 464.) * 464. / 1264. * width_m,

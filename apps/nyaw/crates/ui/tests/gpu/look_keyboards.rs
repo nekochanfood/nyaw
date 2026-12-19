@@ -31,10 +31,10 @@ fn xkb(language: &str, layout: &str) -> LanguageKeyboard {
 const INSET: f32 = design::components::PANEL_MARGIN + design::spacing::LG;
 const BAR: f32 = design::components::BUTTON_HEIGHT;
 
-/// 地球儀のキー（左の Super）の中心（px）。
+/// 地球儀のキー（F12 の右）の中心（px）。
 fn globe() -> gpui::Point<gpui::Pixels> {
     let top = INSET + BAR + design::spacing::SM;
-    point(px(INSET + 1.9 * 64.), px(top + 5.5 * 64.))
+    point(px(INSET + 13.5 * 64.), px(top + 0.5 * 64.))
 }
 
 /// 入力欄を選んだことにし、変換エンジンから届いた状態として `state` を出させる。

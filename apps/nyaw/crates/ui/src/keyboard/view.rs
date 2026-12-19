@@ -14,7 +14,7 @@ use gpui::{App, Context, Window, div, prelude::*, px, rgba, uniform_list};
 use kernel::{
     PanelId,
     subsystems::{
-        keyboard::{self, Database, Keyboard, KeyboardType, Latch, Layout},
+        keyboard::{self, Database, KeyShape, Keyboard, KeyboardType, Keycap, Latch, Layout},
         os::keyboard::Settings,
     },
 };
@@ -88,15 +88,32 @@ impl KeyAppearance {
 pub enum LayoutSource {
     /// OS の配列に従う（OS キーボード）。
     System,
-    /// nyaw のキーボードの一覧（[`super::keyboards`]）で選んでいるものにする（nyaw の入力欄）。左の Super の所が地球儀のキーに
-    /// なり、一覧を出す。
+    /// nyaw のキーボードの一覧（[`super::keyboards`]）で選んでいるものにする（nyaw の入力欄）。
     Own,
     /// 選んだ配列のまま変えない。
     Fixed,
 }
 
-/// nyaw のキーボードで、地球儀のキーにするキー（左の Super）。
-const GLOBE_KEY: &str = "LWIN";
+/// 地球儀のキーの名前と番号。配列には無いキーなので、どの配列のキーとも重ならない番号にする。
+const GLOBE_KEY: &str = "GLOBE";
+const GLOBE_CODE: u16 = u16::MAX;
+/// 地球儀のキーの左端（F12 の右端。1u）。
+pub(super) const GLOBE_U: f32 = 13.;
+
+/// 描くキーの並び。配列のキーと、F12 と閉じるボタンの間の地球儀のキー。
+fn keycaps(keyboard: &Keyboard, kind: KeyboardType, stretch: f32) -> Vec<Keycap> {
+    let mut keys = keyboard.keycaps(kind, stretch);
+    keys.push(Keycap {
+        name: GLOBE_KEY.into(),
+        code: GLOBE_CODE,
+        x: GLOBE_U,
+        y: 0.,
+        width: 1.,
+        height: 1.,
+        shape: KeyShape::Rectangle,
+    });
+    keys
+}
 
 /// 任意の画面に配置可能なキーボード。配列は共有データベースからバックグラウンドスレッドで構築し、入力先の決定は UI に委ねる。
 pub struct KeyboardView {
@@ -122,7 +139,7 @@ pub struct KeyboardView {
     requested: Layout,
     generation: u64,
     picker: bool,
-    /// 地球儀のキーで出す、nyaw のキーボードの一覧を開いている。
+    /// 地球儀のキーで出す、キーボードの一覧を開いている。
     list_open: bool,
     repeating: Option<(u16, KeyboardInput, u64, Option<usize>)>,
     repeat_id: u64,
@@ -353,15 +370,6 @@ impl KeyboardView {
         changed
     }
 
-    /// キー `code` が地球儀のキーか。
-    fn is_globe(&self, code: u16) -> bool {
-        self.source == LayoutSource::Own
-            && self
-                .keyboard
-                .as_ref()
-                .is_some_and(|k| k.code(GLOBE_KEY) == Some(code))
-    }
-
     pub fn poll(&mut self, cx: &mut Context<Self>) -> bool {
         if self.source == LayoutSource::Own {
             return self.follow_own(cx);
@@ -425,7 +433,7 @@ impl KeyboardView {
     }
 
     pub fn press(&mut self, code: u16, cx: &mut App) -> Option<KeyboardInput> {
-        if !self.ready() || self.is_globe(code) {
+        if !self.ready() || code == GLOBE_CODE {
             return None;
         }
         if let Some(keyboard) = &mut self.keyboard
@@ -511,8 +519,8 @@ impl KeyboardView {
         at: kernel::Vec2,
         cx: &mut Context<Self>,
     ) {
-        let globe = self.is_globe(code);
-        if globe {
+        let globe = code == GLOBE_CODE;
+        if globe && !self.preview {
             self.list_open = !self.list_open;
         }
         // 地球儀のキーも、文字を打たずに状態だけを変える。
@@ -718,22 +726,76 @@ impl KeyboardView {
         .w_full()
     }
 
-    /// 地球儀のキーの上に浮かべる、nyaw のキーボードの一覧。選ぶとそのキーボードに切り替えて閉じる。
-    fn own_list(
+    /// 地球儀のキーの下に浮かべる、キーボードの一覧。選ぶとそのキーボードに切り替えて閉じる。nyaw の入力欄では nyaw の
+    /// キーボードを、OS キーボードでは OS の設定に合わせる項目を出す。
+    fn list(
         &self,
         theme: &Theme,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<gpui::Div> {
-        if self.source != LayoutSource::Own {
-            return None;
-        }
         let looks = self.looks(cx);
-        let keys = self.keyboard.as_ref()?.keycaps(looks.kind, looks.stretch);
-        let globe = keys.iter().find(|key| key.name == GLOBE_KEY)?;
+        let keys = keycaps(self.keyboard.as_ref()?, looks.kind, looks.stretch);
+        let globe = keys.iter().find(|key| key.code == GLOBE_CODE)?;
         let (left, top, width, height) = key_rect(globe, looks.unit, looks.gap_and_radius().0);
+        let items = match self.source {
+            LayoutSource::Own => self.own_items(theme, cx),
+            _ => vec![self.system_item(theme, cx)],
+        };
+        let dismiss = cx.listener(|this, _, _, cx| {
+            this.list_open = false;
+            cx.notify();
+        });
+        let list = components::menu_popover(
+            theme,
+            window,
+            cx,
+            "keyboard-list",
+            self.list_open,
+            items,
+            dismiss,
+        );
+        Some(
+            div()
+                .absolute()
+                .left(px(left))
+                .top(px(top))
+                .w(px(width))
+                .h(px(height))
+                .child(list),
+        )
+    }
+
+    /// 一覧の項目の頭の印。選んでいなくても、名前の位置を揃えるために場所を取る。
+    fn check(selected: bool) -> gpui::Div {
+        div()
+            .w(px(font_size::MD))
+            .children(selected.then(|| design::icon(&design::icons::CHECK)))
+            .text_size(px(font_size::MD))
+    }
+
+    /// OS の設定に合わせる項目（[`LayoutSource::System`]）。
+    fn system_item(&self, theme: &Theme, cx: &mut Context<Self>) -> components::Button {
+        components::menu_item_with(
+            theme,
+            "keyboard-list-system",
+            Self::check(self.source == LayoutSource::System),
+            i18n::t(cx, "keyboard.follow"),
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            this.list_open = false;
+            if this.source != LayoutSource::System {
+                this.source = LayoutSource::System;
+                this.follow_system(cx);
+            }
+            cx.notify();
+        }))
+    }
+
+    /// nyaw のキーボードの項目。
+    fn own_items(&self, theme: &Theme, cx: &mut Context<Self>) -> Vec<components::Button> {
         let keyboards = catalog::keyboards(cx);
-        let items: Vec<_> = keyboards
+        keyboards
             .list()
             .iter()
             .enumerate()
@@ -743,16 +805,11 @@ impl KeyboardView {
                     .text_size(px(font_size::SM))
                     .text_color(rgba(theme.neutral_text_low))
                     .child(catalog::form_name(keyboard, cx));
-                // 選んでいるキーボードの印。ほかの行も、言語の名前の位置を揃える。
                 let selected = i == keyboards.selected();
-                let check = div()
-                    .w(px(font_size::MD))
-                    .children(selected.then(|| design::icon(&design::icons::CHECK)))
-                    .text_size(px(font_size::MD));
                 components::menu_item_with(
                     theme,
                     format!("keyboard-list-{i}"),
-                    check,
+                    Self::check(selected),
                     catalog::language_name(&keyboard.language, cx),
                 )
                 .child(form)
@@ -772,30 +829,7 @@ impl KeyboardView {
                     cx.notify();
                 }))
             })
-            .collect();
-        let dismiss = cx.listener(|this, _, _, cx| {
-            this.list_open = false;
-            cx.notify();
-        });
-        let list = components::dropdown_popover(
-            theme,
-            window,
-            cx,
-            "keyboard-list",
-            self.list_open,
-            true,
-            items,
-            dismiss,
-        );
-        Some(
-            div()
-                .absolute()
-                .left(px(left))
-                .top(px(top))
-                .w(px(width))
-                .h(px(height))
-                .child(list),
-        )
+            .collect()
     }
 
     /// キーを並べた面（横にはみ出せばスクロールする）。配列を読み込む前は無い。
@@ -836,7 +870,7 @@ impl KeyboardView {
         // 毎フレーム組み直す（描き直しの依頼はビューごと）。形と色の条件が変わったキーは、そのフレームはキャッシュを
         // 使わずに描き、次のフレームも組み直させる（キャッシュには前の中身が残るため）。
         let view = cx.entity();
-        let keycaps = keyboard.keycaps(kind, stretch);
+        let keycaps = keycaps(keyboard, kind, stretch);
         let mut entities = std::mem::take(&mut self.fills);
         entities.retain(|name, _| keycaps.iter().any(|key| key.name == *name));
         let mut fills = Vec::with_capacity(keycaps.len());
@@ -952,7 +986,7 @@ impl KeyboardView {
         } = looks;
         let k = unit / KEY_UNIT;
         let (gap, _) = looks.gap_and_radius();
-        let keys = keyboard.keycaps(kind, stretch);
+        let keys = keycaps(keyboard, kind, stretch);
         let mut swaps = std::mem::take(&mut self.swaps);
         swaps.retain(|name, _| keys.iter().any(|key| key.name == *name));
         let mut motion = Swaps {
@@ -965,7 +999,7 @@ impl KeyboardView {
             .iter()
             .map(|key| {
                 let (left, top, width, height) = key_rect(key, unit, gap);
-                let legend = if self.is_globe(key.code) {
+                let legend = if key.code == GLOBE_CODE {
                     globe_legend(&theme, k)
                 } else {
                     key_legend(
@@ -1197,7 +1231,7 @@ impl Render for KeyFill {
             .keyboard
             .as_ref()
             .is_some_and(|k| k.is_on(code) || k.latch(code) != Latch::Off)
-            || (view.list_open && view.is_globe(code));
+            || (view.list_open && code == GLOBE_CODE);
         self.drawn = (hovered, pressed);
         let theme = self.spec.theme;
         components::shaped_button(
@@ -1217,7 +1251,7 @@ impl Render for KeyFill {
 /// 地球儀のキーの刻印。ほかのアイコンの刻印と同じ濃さで、キーの中央に描く（縮尺 `k`）。
 fn globe_legend(theme: &Theme, k: f32) -> gpui::AnyElement {
     div()
-        .debug_selector(|| "legend-globe".into())
+        .debug_selector(|| "globe-icon".into())
         .size_full()
         .flex()
         .items_center()
@@ -1409,7 +1443,7 @@ impl Render for KeyboardView {
             root = root.child(div().child(i18n::t(cx, "keyboard.unmatched")));
         }
         if let Some(keys) = self.keys(&theme, cx) {
-            let list = self.own_list(&theme, window, cx);
+            let list = self.list(&theme, window, cx);
             root = root.child(div().relative().child(keys).children(list));
         }
         root.text_color(rgba(theme.neutral_text))

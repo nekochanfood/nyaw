@@ -909,8 +909,8 @@ mod tests {
         assert_ne!(again, first);
     }
 
-    /// どの種類も Esc と F1〜F12 を詰めて並べ（13 キーで 2u 余るので Esc を 2u に伸ばす）、F12 の右の 1u（右端を伸ばせば
-    /// その分広い）に、キーの形の閉じるボタンを置く。キーの上に段は設けず、F キーの段の下に隙間なく数字の段が続く。
+    /// どの種類も Esc と F1〜F12 を 1u ずつ詰めて並べ（F1 は数字の 1 の真上）、余った 2u（右端を伸ばせばその分広い）に、
+    /// キーの形の地球儀のキーと閉じるボタンを置く。キーの上に段は設けず、F キーの段の下に隙間なく数字の段が続く。
     /// 閉じるボタンの右端はメインのキーの右端（Backspace の右端）に揃い、右端を伸ばすと一緒に伸びる。
     #[gpui::test]
     fn the_function_row_is_packed_and_closes_from_its_right_end(cx: &mut TestAppContext) {
@@ -923,16 +923,23 @@ mod tests {
                 let keys = cx.debug_bounds("virtual-keyboard").unwrap();
                 assert_eq!(f32::from(keys.origin.y), inset, "{at}");
                 let gap = KeyAppearance::for_type(kind).gap;
-                let [esc, f1, f12, digit, backspace] =
-                    ["key-ESC", "key-FK01", "key-FK12", "key-AE01", "key-BKSP"]
-                        .map(|s| cx.debug_bounds(s).unwrap());
-                assert_eq!(f32::from(esc.size.width), 2. * view::KEY_UNIT - gap, "{at}");
+                let [esc, f1, f12, globe, digit, backspace] = [
+                    "key-ESC",
+                    "key-FK01",
+                    "key-FK12",
+                    "key-GLOBE",
+                    "key-AE01",
+                    "key-BKSP",
+                ]
+                .map(|s| cx.debug_bounds(s).unwrap());
+                assert_eq!(f32::from(esc.size.width), view::KEY_UNIT - gap, "{at}");
+                assert_eq!(f1.left(), digit.left(), "{at}");
                 assert!(
                     (f32::from(f1.origin.x - esc.right()) - gap).abs() < 0.01,
                     "{at}"
                 );
                 assert!(
-                    (f32::from(f12.right() - keys.origin.x) - (14. * view::KEY_UNIT - gap / 2.))
+                    (f32::from(f12.right() - keys.origin.x) - (13. * view::KEY_UNIT - gap / 2.))
                         .abs()
                         < 0.01,
                     "{at}"
@@ -941,12 +948,14 @@ mod tests {
                     (f32::from(digit.origin.y - f1.bottom()) - gap).abs() < 0.01,
                     "{at}"
                 );
-                // 閉じるボタンはキーと同じ隙間で F12 の右に並び、右端は Backspace の右端（伸ばせば一緒に伸びる）に揃う。
+                // 地球儀のキーと閉じるボタンはキーと同じ隙間で F12 の右に並び、閉じるボタンの右端は Backspace の右端（伸ばせば一緒に伸びる）に揃う。
                 let close = cx.debug_bounds("close-keyboard").unwrap();
-                assert!(
-                    (f32::from(close.left() - f12.right()) - gap).abs() < 0.01,
-                    "{at}"
-                );
+                for (left, right) in [(f12, globe), (globe, close)] {
+                    assert!(
+                        (f32::from(right.left() - left.right()) - gap).abs() < 0.01,
+                        "{at}"
+                    );
+                }
                 assert!(
                     (f32::from(close.right() - backspace.right())).abs() < 0.01,
                     "{at}"
@@ -1279,7 +1288,7 @@ mod tests {
                 "{name}"
             );
         }
-        // 閉じるボタンはキーの並びの中（F12 の右）に収まり、どのキーにも重ならない。
+        // 閉じるボタンはキーの並びの中（地球儀のキーの右）に収まり、どのキーにも重ならない。
         let close = cx.debug_bounds("close-keyboard").unwrap();
         assert!(close.top_right().x <= keys.right() && close.origin.y >= keys.origin.y);
         for name in &names {

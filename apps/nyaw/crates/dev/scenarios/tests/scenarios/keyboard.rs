@@ -100,8 +100,8 @@ fn xkb(language: &str, layout: &str, variant: &str) -> LanguageKeyboard {
     }
 }
 
-/// nyaw の入力欄のキーボードは、nyaw のキーボードの一覧の配列で打ち、地球儀のキーで切り替える。OS キーボードの左の Super は
-/// 地球儀にならない。
+/// nyaw の入力欄のキーボードは、nyaw のキーボードの一覧の配列で打ち、地球儀のキーで切り替える。OS キーボードの一覧には、
+/// OS の設定に合わせる項目だけを出す。左の Super は、どちらでも Super のまま。
 #[gpui::test]
 fn the_globe_key_switches_between_the_registered_keyboards(cx: &mut gpui::TestAppContext) {
     keyboard::shared().as_ref().unwrap();
@@ -115,15 +115,15 @@ fn the_globe_key_switches_between_the_registered_keyboards(cx: &mut gpui::TestAp
     });
     kit.click("keyboard-test-field").step().step();
     kit.panel(1).step();
-    assert!(kit.try_bounds("legend-globe").is_some());
+    assert!(kit.try_bounds("globe-icon").is_some());
     kit.click("key-AC02");
     assert_eq!(kit.panel(0).read(|view| view.text.clone()), "s");
 
-    kit.panel(1).click("key-LWIN").settle();
+    kit.panel(1).click("key-GLOBE").settle();
     // 一覧を開いている間は、外側を押しても打たずに閉じる。
     kit.click("key-AC02").settle();
     assert!(kit.try_bounds("keyboard-list-1").is_none());
-    kit.click("key-LWIN").settle();
+    kit.click("key-GLOBE").settle();
     kit.click("keyboard-list-1").settle();
     assert_eq!(kit.app(|cx| preferences::keyboards(cx).selected()), 1);
     kit.panel(1).click("key-AC02");
@@ -137,8 +137,10 @@ fn the_globe_key_switches_between_the_registered_keyboards(cx: &mut gpui::TestAp
 
     kit.panel(0).click("keyboard-os-toggle").step().step();
     kit.panel(3).step();
-    assert!(kit.try_bounds("key-LWIN").is_some());
-    assert!(kit.try_bounds("legend-globe").is_none());
+    assert!(kit.try_bounds("corner-LWIN-Super").is_some());
+    kit.click("key-GLOBE").settle();
+    assert!(kit.try_bounds("keyboard-list-system").is_some());
+    assert!(kit.try_bounds("keyboard-list-0").is_none());
 }
 
 /// 選んでいる項目の配列を読み込めなくても、US 配列で打て、地球儀のキーでほかの項目に切り替えられる。
@@ -156,7 +158,7 @@ fn a_keyboard_that_cannot_load_leaves_the_globe_key(cx: &mut gpui::TestAppContex
     kit.click("keyboard-test-field").step().step();
     kit.panel(1).step().click("key-AC02");
     assert_eq!(kit.panel(0).read(|view| view.text.clone()), "s");
-    kit.panel(1).click("key-LWIN").settle();
+    kit.panel(1).click("key-GLOBE").settle();
     kit.click("keyboard-list-1").settle();
     kit.panel(1).click("key-AC02");
     assert_eq!(kit.panel(0).read(|view| view.text.clone()), "so");

@@ -38,12 +38,12 @@ fn ansi_iso_jis_rows_sizes_and_clusters_match_the_fixtures() {
                     x += width;
                 }
             }
-            // F キーの段は組の間を空けずに並び、Esc は 2u（F12 の右端は 14u、その右の 1u はパネルのボタン）。
+            // F キーの段は組の間を空けずに並び、どのキーも 1u（F12 の右端は 13u、その右の 2u はパネルのボタン）。
             let find = |name: &str| caps.iter().find(|k| k.name == name).unwrap();
             let (escape, f1, f12) = (find("ESC"), find("FK01"), find("FK12"));
-            assert_eq!((escape.x, escape.y, escape.width), (0., 0., 2.));
-            assert_eq!((f1.x, f1.y), (2., 0.));
-            assert_eq!((f12.x + f12.width, f12.y), (14., 0.));
+            assert_eq!((escape.x, escape.y, escape.width), (0., 0., 1.));
+            assert_eq!((f1.x, f1.y), (1., 0.));
+            assert_eq!((f12.x + f12.width, f12.y), (13., 0.));
             if kind != KeyboardType::Compact {
                 let (print, up) = (find("PRSC"), find("UP"));
                 assert_eq!((print.x, print.y), (15.5, 0.));
