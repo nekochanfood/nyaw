@@ -258,8 +258,9 @@ fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
         i18n::tf(cx, "plugins.permissions", &[("list", &names.join(", "))])
     };
     let body = format!("{}\n\n{permissions}", i18n::t(cx, "plugins.enable_body"));
-    // 見せたフォルダーと権限で有効にする（開いている間に替わっていたら、有効にしない）。
+    // 見せたフォルダーと権限と中身で有効にする（開いている間に替わっていたら、有効にしない）。
     let (key, dir, shown) = (p.key.clone(), p.dir.clone(), p.permissions.clone());
+    let fingerprint = p.fingerprint.clone();
     let confirm = Confirm {
         icon: &design::icons::PUZZLE_PIECE,
         title: i18n::tf(cx, "plugins.enable_title", &[("name", &p.name)]),
@@ -273,6 +274,7 @@ fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
                     dir: &dir,
                 },
                 &shown,
+                &fingerprint,
                 cx,
             )
         }),

@@ -266,6 +266,8 @@ fn bundled(only: Option<&Path>) -> Vec<Change> {
             dir,
             source: Source::Bundled,
             stamp: 0,
+            // 同梱のものは許可を求めないので、指紋は使わない。
+            fingerprint: String::new(),
             files: Ok((files.iter())
                 .map(|(path, bytes)| (path.to_string(), bytes.to_vec()))
                 .collect()),
@@ -297,11 +299,14 @@ fn reload_bundled(cx: &mut App) {
 /// 有効にしたプラグイン（ID → 許可）。`plugins.toml` の `[enabled]`。
 type Approvals = BTreeMap<String, Grant>;
 
-/// 1 つのプラグインへの許可。許可したフォルダーのプラグインにだけ効く。フォルダーを記録するのは、宣言を読めなく
-/// なったプラグインを（起動し直した後でも）削除するときに、その許可を消すためでもある。
+/// 1 つのプラグインへの許可。許可したフォルダーにある、許可したときと同じ中身のプラグインだけを動かす。フォルダーを
+/// 記録するのは、宣言を読めなくなったプラグインを（起動し直した後でも）削除するときに、その許可を消すためでもある。
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Grant {
     dir: PathBuf,
+    /// 許可した中身の指紋（[`fingerprint`]）。指紋を記録しない版の nyaw が書いた許可では空で、どの中身にも合わない。
+    #[serde(default)]
+    fingerprint: String,
     #[serde(default)]
     permissions: Vec<String>,
 }
@@ -342,6 +347,8 @@ pub struct Plugin {
     vm: Option<Vm>,
     error: Option<String>,
     stamp: u64,
+    /// 読んだ中身の指紋（[`fingerprint`]）。
+    fingerprint: String,
     generation: u64,
     /// ほかのプラグインが使っていたので読み込まなかった ID（そのプラグインが消えたら読み直す）。
     wanted: Option<String>,
@@ -387,6 +394,8 @@ pub struct Summary {
     /// 宣言を読めたときの版と、使う権限。
     pub version: Option<String>,
     pub permissions: Vec<String>,
+    /// 中身の指紋（[`enable`] に渡す）。
+    pub fingerprint: String,
     /// 利用者が有効にしていないので動かしていない（[`enable`]）。
     pub disabled: bool,
     /// ページの題名（ページを登録していなければ `None`）。
@@ -652,6 +661,7 @@ pub fn list(cx: &App) -> Vec<Summary> {
                 .as_ref()
                 .map(|m| m.permissions.clone())
                 .unwrap_or_default(),
+            fingerprint: p.fingerprint.clone(),
             disabled: p.disabled,
             name: p.manifest.as_ref().map_or_else(
                 || {
@@ -814,6 +824,8 @@ enum Change {
         dir: PathBuf,
         source: Source,
         stamp: u64,
+        /// `files` の指紋（[`fingerprint`]。大きなファイルでは時間がかかるので、読んだスレッドで求める）。
+        fingerprint: String,
         files: Result<Vec<(String, Vec<u8>)>, String>,
         /// 別のスレッドで読んだ、`plugin.toml` の ID の残した値（[`storage::read_for`]。書く先が無ければ `None`）。
         disk: Option<(String, Result<storage::Values, String>)>,
@@ -900,11 +912,26 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
             dir,
             source,
             stamp,
+            fingerprint: files.as_deref().map(fingerprint).unwrap_or_default(),
             files,
             disk: None,
         });
     }
     changes
+}
+
+/// プラグインの中身（相対パスとファイルの中身）の指紋（SHA-256 の 16 進）。有効にしたときの中身から替わっていないかを
+/// 見る。パスと中身の境目をずらした別の中身が同じ指紋にならないよう、それぞれの長さも含める。
+fn fingerprint(files: &[(String, Vec<u8>)]) -> String {
+    use sha2::Digest;
+    let mut hasher = sha2::Sha256::new();
+    for part in (files.iter()).flat_map(|(path, bytes)| [path.as_bytes(), bytes.as_slice()]) {
+        hasher.update((part.len() as u64).to_le_bytes());
+        hasher.update(part);
+    }
+    (hasher.finalize().iter())
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// `path` のプラグインがパッケージか（拡張子がパッケージのものでも、フォルダーならフォルダーとして扱う）。
@@ -979,6 +1006,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                     dir,
                     source,
                     stamp,
+                    fingerprint,
                     files,
                     disk,
                 } => {
@@ -1010,6 +1038,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                         dir,
                         source,
                         stamp,
+                        fingerprint,
                         files,
                         &taken,
                         &plugins.approvals,
@@ -1070,13 +1099,14 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
 }
 
 /// 読んだファイルからプラグインを作る。失敗しても一覧に残し、理由を出す。`taken` は読み込み済みの ID。
-/// インストールしたプラグインは、宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。同梱のプラグインは、
+/// インストールしたプラグインは、同じ中身に宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。同梱のプラグインは、
 /// 利用者が止めたもの（`off`）を除いて動かす。
 #[allow(clippy::too_many_arguments)]
 fn load(
     dir: PathBuf,
     source: Source,
     stamp: u64,
+    fingerprint: String,
     files: Result<Vec<(String, Vec<u8>)>, String>,
     taken: &[String],
     approvals: &Approvals,
@@ -1091,6 +1121,7 @@ fn load(
         vm: None,
         error: None,
         stamp,
+        fingerprint,
         generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
         wanted: None,
         disabled: false,
@@ -1114,7 +1145,9 @@ fn load(
             ));
         }
         plugin.manifest = Some(manifest.clone());
-        if source == Source::Installed && !approved(&manifest, &plugin.dir, approvals) {
+        if source == Source::Installed
+            && !approved(&manifest, &plugin.dir, &plugin.fingerprint, approvals)
+        {
             return Ok(None);
         }
         if source == Source::Bundled && off.contains(&manifest.id) {
@@ -1165,11 +1198,12 @@ fn load(
     plugin
 }
 
-/// フォルダー `dir` のプラグインを有効にしてあり、宣言した権限をすべて許可しているか（版を上げて権限を増やしたら、
-/// もう一度有効にしてもらう。別のフォルダーに置いた同じ ID のプラグインにも、もう一度求める）。
-fn approved(manifest: &Manifest, dir: &Path, approvals: &Approvals) -> bool {
+/// フォルダー `dir` の、中身の指紋が `fingerprint` のプラグインを有効にしてあり、宣言した権限をすべて許可しているか
+/// （中身が替わったら、もう一度有効にしてもらう。別のフォルダーに置いた同じ ID のプラグインにも、もう一度求める）。
+fn approved(manifest: &Manifest, dir: &Path, fingerprint: &str, approvals: &Approvals) -> bool {
     approvals.get(&manifest.id).is_some_and(|grant| {
         grant.dir == dir
+            && grant.fingerprint == fingerprint
             && manifest
                 .permissions
                 .iter()
@@ -1205,9 +1239,11 @@ fn changed() -> Notice {
     Notice::new("plugins.changed", "")
 }
 
-/// インストールしたプラグインを、見せた権限 `permissions` を許可して有効にし、次の見張りで読み直す。
-pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
+/// インストールしたプラグインを、見せた権限 `permissions` を許可して有効にし、次の見張りで読み直す。`fingerprint` は
+/// 見せたときの中身の指紋（[`Summary::fingerprint`]）で、今の中身と違えば有効にしない。
+pub fn enable(target: Target, permissions: &[String], fingerprint: &str, cx: &mut App) {
     let permissions = permissions.to_vec();
+    let fingerprint = fingerprint.to_string();
     let dir = target.dir.to_path_buf();
     manage(
         target,
@@ -1215,14 +1251,22 @@ pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
         cx,
         move |plugins, manifest| {
             // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。
-            if manifest.permissions != permissions || !exists(&dir) {
+            let same = (plugins.list.iter())
+                .any(|p| p.dir == dir && p.fingerprint == fingerprint)
+                && manifest.permissions == permissions;
+            if !same || !exists(&dir) {
                 return Err(changed());
             }
             // 許可のファイルは UTF-8 なので、書けないパスは先に断る（書けない変更が残ると、後の保存がすべて失敗する）。
             if dir.to_str().is_none() {
                 return Err(Notice::new("plugins.unsupported_path", dir.display()));
             }
-            plugins.grant(&manifest.id, Grant { dir, permissions });
+            let grant = Grant {
+                dir,
+                fingerprint,
+                permissions,
+            };
+            plugins.grant(&manifest.id, grant);
             Ok(())
         },
     );
@@ -2146,7 +2190,7 @@ fn may_connect(plugin: &Plugin, plugins: &Plugins) -> bool {
 /// [`may_connect`] の、許可 `approvals` で調べる形。
 fn allowed_by(plugin: &Plugin, approvals: &Approvals) -> bool {
     plugin.source != Source::Installed
-        || (plugin.manifest.as_ref()).is_some_and(|m| approved(m, &plugin.dir, approvals))
+        || (plugin.manifest.as_ref()).is_some_and(|m| approved(m, &plugin.dir, &plugin.fingerprint, approvals))
 }
 
 /// プラグイン `key` が頼んだ WebSocket を開き、送信と閉じる頼みを渡す。知らせ（つながった、受け取った、閉じた）は、
@@ -2698,6 +2742,7 @@ pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
         dir: dir.to_path_buf(),
         source,
         stamp,
+        fingerprint: files.as_deref().map(fingerprint).unwrap_or_default(),
         files,
         disk: None,
     }];

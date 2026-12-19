@@ -60,6 +60,15 @@ fn open<'a>(cx: &'a mut TestAppContext, dir: &Path, key: &str) -> &'a mut Visual
     cx
 }
 
+/// 一覧で見せている今の中身を、[`super::enable`] で有効にする。
+fn enable(target: Target, permissions: &[String], cx: &mut App) {
+    let shown = (list(cx).into_iter())
+        .find(|p| p.dir == target.dir)
+        .map(|p| p.fingerprint)
+        .unwrap_or_default();
+    super::enable(target, permissions, &shown, cx);
+}
+
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
     let at = cx.debug_bounds(selector).unwrap().center();
     cx.simulate_click(at, Modifiers::none());
@@ -78,6 +87,7 @@ fn a_page_renders_and_handles_presses(cx: &mut TestAppContext) {
         "押すと描き直す: {error:?}"
     );
     let summary = cx.update(|_, cx| list(cx));
+    let files = os::read_tree(&dir, SIZE_LIMIT).unwrap();
     assert_eq!(
         summary,
         [Summary {
@@ -87,6 +97,7 @@ fn a_page_renders_and_handles_presses(cx: &mut TestAppContext) {
             name: "Test".into(),
             version: Some("1.0.0".into()),
             permissions: Vec::new(),
+            fingerprint: fingerprint(&files),
             disabled: false,
             page: Some("Counter".into()),
             icon: Some("plus".into()),
@@ -330,6 +341,7 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
             dir: dir.clone(),
             source: Source::Dev,
             stamp: 7,
+            fingerprint: String::new(),
             files: Err("denied".into()),
             disk: None,
         };
@@ -347,6 +359,7 @@ fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
                 dir: dir.clone(),
                 source: Source::Dev,
                 stamp: 7,
+                fingerprint: String::new(),
                 files,
                 disk: None,
             }],
@@ -438,6 +451,7 @@ fn a_reload_requested_during_a_scan_is_kept(cx: &mut TestAppContext) {
         dir: dir.to_path_buf(),
         source: Source::Dev,
         stamp: 5,
+        fingerprint: String::new(),
         files: os::read_tree(dir, SIZE_LIMIT).map_err(|e| e.to_string()),
         disk: None,
     };
@@ -469,14 +483,68 @@ fn new_permissions_need_another_approval() {
     let dir = Path::new("plugins/p");
     let grant = Grant {
         dir: dir.into(),
+        fingerprint: String::new(),
         permissions: Vec::new(),
     };
     let approvals = Approvals::from([("com.example.p".to_string(), grant)]);
-    assert!(approved(&manifest, dir, &approvals));
-    assert!(!approved(&manifest, Path::new("plugins/other"), &approvals));
+    assert!(approved(&manifest, dir, "", &approvals));
+    assert!(!approved(&manifest, dir, "other", &approvals));
+    assert!(!approved(
+        &manifest,
+        Path::new("plugins/other"),
+        "",
+        &approvals
+    ));
     manifest.permissions.push("network".into());
-    assert!(!approved(&manifest, dir, &approvals));
-    assert!(!approved(&manifest, dir, &Approvals::new()));
+    assert!(!approved(&manifest, dir, "", &approvals));
+    assert!(!approved(&manifest, dir, "", &Approvals::new()));
+}
+
+/// 権限を変えずに中身だけを替えた版は、もう一度有効にするまで動かさない。確かめている間に替わった中身も有効にしない。
+#[gpui::test]
+fn changed_contents_need_another_approval(cx: &mut TestAppContext) {
+    let key = "com.example.contents";
+    let dir = plugin_dir("contents", key, COUNTER);
+    let target = || Target { key, dir: &dir };
+    cx.update(|cx| {
+        load_now(&dir, Source::Installed, cx);
+        let shown = list(cx)[0].fingerprint.clone();
+        enable(target(), &[], cx);
+        load_now(&dir, Source::Installed, cx);
+        assert!(!list(cx)[0].disabled);
+        fs::write(dir.join("init.luau"), format!("{COUNTER}\n-- changed")).unwrap();
+        load_now(&dir, Source::Installed, cx);
+        assert!(list(cx)[0].disabled, "替わった中身は動かさない");
+        assert_eq!(list(cx)[0].page, None);
+        super::enable(target(), &[], &shown, cx);
+        assert_eq!(notices(cx)[0].key, "plugins.changed");
+        load_now(&dir, Source::Installed, cx);
+        assert!(list(cx)[0].disabled, "見せた中身と違えば有効にしない");
+        enable(target(), &[], cx);
+        load_now(&dir, Source::Installed, cx);
+        assert!(!list(cx)[0].disabled);
+    });
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 指紋を記録しない版の nyaw が書いた許可では動かさない（何を許可したのか分からないため）。
+#[test]
+fn approvals_without_a_fingerprint_match_nothing() {
+    let file: ApprovalFile =
+        toml::from_str("[enabled.\"com.example.old\"]\ndir = \"plugins/old\"\npermissions = []\n")
+            .unwrap();
+    let manifest = Manifest::parse(
+        "id = \"com.example.old\"\nname = \"P\"\nversion = \"1\"\napi = 1\n",
+        false,
+    )
+    .unwrap();
+    let print = fingerprint(&[("init.luau".into(), b"x".to_vec())]);
+    assert!(!approved(
+        &manifest,
+        Path::new("plugins/old"),
+        &print,
+        &file.enabled
+    ));
 }
 
 /// 宣言が壊れたまま起動し直しても、削除するとそのフォルダーへの許可を消す（許可にフォルダーを記録してある）。起動時に
@@ -487,11 +555,13 @@ fn removing_an_unreadable_plugin_after_a_restart_revokes_its_grant(cx: &mut Test
     fs::write(dir.join("plugin.toml"), "broken").unwrap();
     let grant = || Grant {
         dir: dir.clone(),
+        fingerprint: String::new(),
         permissions: Vec::new(),
     };
     let path = dir.parent().unwrap().join("restart-approvals.toml");
     let kept = Grant {
         dir: dir.with_file_name("kept"),
+        fingerprint: String::new(),
         permissions: Vec::new(),
     };
     let file = ApprovalFile {
@@ -603,6 +673,7 @@ fn approvals_are_saved_and_read_back(cx: &mut TestAppContext) {
     // ほかの nyaw が、このプラグインを無効にし、別のプラグインを有効にした。
     let grant = Grant {
         dir: "elsewhere".into(),
+        fingerprint: String::new(),
         permissions: Vec::new(),
     };
     let other = Approvals::from([("com.example.other".to_string(), grant)]);
@@ -686,6 +757,7 @@ fn edits_touch_only_the_folders_they_name() {
     let here = plugin_dir("edits", "com.example.edits", COUNTER);
     let grant = |dir: &Path| Grant {
         dir: dir.into(),
+        fingerprint: String::new(),
         permissions: Vec::new(),
     };
     let mut enabled = Approvals::from([("com.example.a".to_string(), grant(Path::new("other")))]);
@@ -720,6 +792,7 @@ fn a_removal_revokes_its_folder_in_either_save_order() {
     let store = Store::File(path.clone());
     let grant = Grant {
         dir: dir.clone(),
+        fingerprint: String::new(),
         permissions: Vec::new(),
     };
     let mut x = Plugins {
@@ -780,6 +853,7 @@ fn race_child() {
     };
     let grant = || Grant {
         dir: dir.clone(),
+        fingerprint: String::new(),
         permissions: Vec::new(),
     };
     match var("NYAW_RACE_ROLE").as_str() {
@@ -875,10 +949,13 @@ fn another_instances_changes_are_picked_up(cx: &mut TestAppContext) {
     let dir = plugin_dir("refresh", "com.example.refresh", COUNTER);
     let grant = |dir: &Path| Grant {
         dir: dir.into(),
+        fingerprint: String::new(),
         permissions: Vec::new(),
     };
     cx.update(|cx| {
-        let approvals = Approvals::from([("com.example.refresh".to_string(), grant(&dir))]);
+        let mut allowed = grant(&dir);
+        allowed.fingerprint = fingerprint(&os::read_tree(&dir, SIZE_LIMIT).unwrap());
+        let approvals = Approvals::from([("com.example.refresh".to_string(), allowed)]);
         cx.set_global(Plugins {
             on_disk: Some(approvals.clone()),
             approvals,
