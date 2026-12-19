@@ -249,6 +249,8 @@ export function Highlights() {
       dragging = false;
     };
     const reset = () => {
+      // 作り直したエンジンは前のドラッグを引き継がない（作り直しでは pointerUp が来ない）
+      dragging = false;
       update();
       settle();
     };
