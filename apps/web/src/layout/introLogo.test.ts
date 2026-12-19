@@ -3,7 +3,14 @@ import { describe, expect, it, vi } from "vitest";
 import light from "@assets/animations/logo-full/logo-full-light.json";
 import mono from "@assets/animations/logo-full/logo-full-mono.json";
 import { enterBubbles } from "@/bubbles/intro";
-import { SWEEP, sweepBrand, WIPE_FROM, WIPE_TO } from "@/layout/brandWipe";
+import {
+  BUBBLES_FROM,
+  RIGHT_EAR_FRAME,
+  SWEEP,
+  sweepBrand,
+  WIPE_FROM,
+  WIPE_TO,
+} from "@/layout/brandWipe";
 
 interface Layer {
   nm: string;
@@ -30,7 +37,7 @@ describe("イントロのロゴ", () => {
     expect(Number(band.match(/"p":\{"a":1,"k":\[\{"t":(\d+)/)?.[1])).toBe(SWEEP.from);
   });
 
-  it("右耳で丸とワイプを始め、ロゴの静止後も元の長さで塗り替える", async () => {
+  it("右耳の動きでワイプと先頭の丸の移動が半分進む", async () => {
     const dataset = {};
     const style = { setProperty: vi.fn(), removeProperty: vi.fn() };
     vi.stubGlobal("document", {
@@ -42,13 +49,15 @@ describe("イントロのロゴ", () => {
       expect(dataset).not.toHaveProperty("brandIn");
       expect(style.setProperty).not.toHaveBeenCalled();
       sweepBrand(WIPE_FROM);
+      expect(BUBBLES_FROM).toBeGreaterThan(WIPE_FROM);
+      expect(BUBBLES_FROM + 0.8 * SWEEP.fps).toBe(RIGHT_EAR_FRAME);
       await enterBubbles();
       expect(dataset).toHaveProperty("bubblesIn");
       expect(dataset).not.toHaveProperty("brandIn");
       expect(Number(style.setProperty.mock.calls[0][1])).toBeCloseTo(0);
-      sweepBrand((WIPE_FROM + WIPE_TO) / 2);
+      sweepBrand(RIGHT_EAR_FRAME);
       expect(Number(style.setProperty.mock.calls[1][1])).toBeCloseTo(0.5);
-      sweepBrand(180);
+      sweepBrand(WIPE_TO - 1);
       expect(dataset).not.toHaveProperty("brandIn");
       expect(WIPE_TO - WIPE_FROM).toBe(110);
       sweepBrand(WIPE_TO);
@@ -58,10 +67,10 @@ describe("イントロのロゴ", () => {
     }
   });
 
-  it("右耳の最初のピクつきでワイプを始める", () => {
+  it("右耳の最初のピクつきが基準フレームと一致する", () => {
     const ear = JSON.stringify(data.assets.find((a) => a.id === "back")).split('"nm":"earR"')[1];
-    expect(ear).toContain('"t":' + WIPE_FROM + ',"s":[0]');
-    expect(ear).toContain('"t":' + (WIPE_FROM + 4) + ',"s":[16]');
+    expect(ear).toContain('"t":' + RIGHT_EAR_FRAME + ',"s":[0]');
+    expect(ear).toContain('"t":' + (RIGHT_EAR_FRAME + 4) + ',"s":[16]');
   });
 
   it("帯が動き終えるフレームは SWEEP.to と同じ", () => {
