@@ -1491,8 +1491,10 @@ impl Drop for MouseDevice {
     fn drop(&mut self) {
         if let Some(button) = self.button {
             let up = Self::flags(button).1;
+            // 終わった配信の後片付けなので、遮断されていてもタスクビューは開かない。開くと、利用者が操作を
+            // 移した次の配信のフォーカスを後から奪い、すべてのウィンドウを最小化することもある。
             for attempt in 0..3 {
-                match Self::release(up) {
+                match Self::button(up) {
                     Ok(()) => break,
                     Err(error) => {
                         logger::warn!("cannot release the desktop mouse button", error = error)
