@@ -19,6 +19,7 @@ use std::{
 };
 
 pub(crate) mod os;
+pub use os::{check_desktop, desktop_registered, register_desktop};
 
 /// キーボードで打っている入力欄。
 #[derive(Clone)]

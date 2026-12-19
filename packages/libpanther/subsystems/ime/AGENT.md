@@ -124,7 +124,9 @@ Rime の入力方式を足すだけなら、`engines/default.custom.yaml`、`eng
 
 ## ほかのアプリの入力欄への出力（`src/desktop.rs`）
 
-変換した文字を、OS で選択中のアプリの入力欄に出す。変換はこのクレートのエンジンが行い、候補はアプリのキーボードに出すので、OS 側に置く部品は、変換中の文字列の表示と、確定した文字列の入力だけをする。今は Linux（fcitx5）だけが対応する。
+変換した文字を、OS で選択中のアプリの入力欄に出す。変換はこのクレートのエンジンが行い、候補はアプリのキーボードに出すので、OS 側に置く部品は、変換中の文字列の表示と、確定した文字列の入力だけをする。Linux では fcitx5 のアドオン、Windows ではテキスト サービスを使う。
+
+### Linux
 
 - **アドオン**: `fcitx/desktop.cpp`（build.rs が `fcitx5-panther-desktop.so` を実行ファイルの隣に置く）を、利用者のデスクトップの fcitx5 に読み込ませる。D-Bus のパス `/panther/desktop` で話す。メソッドとシグナルは、ソースの先頭に書いてある。
 - **入力メソッドにはしない**: 入力メソッドとして登録すると、打つたびに利用者の選択を切り替えて戻すことになり、アプリが落ちると、使えない入力メソッドが選ばれたまま残る。アドオンはフォーカスのある入力欄に直接出すので、利用者の選択と設定を変えない。
@@ -136,6 +138,16 @@ Rime の入力方式を足すだけなら、`engines/default.custom.yaml`、`eng
 - **信頼の範囲**: 同じ利用者のセッションの D-Bus に接続できるプロセスは、このアドオンを呼んで入力欄に文字を入れられる。
 - **使えない環境**: Flatpak の fcitx5 は、ホームフォルダーのライブラリを読み込めないことがある（確かめていない）。
 
+### Windows
+
+- **テキスト サービス**: `tsf/desktop.cpp`（build.rs が `panther-tsf/` に 64 ビットと 32 ビットの DLL を置く）を PC に登録し、つないでいる間だけ利用者のキーボードの代わりに選択する。入力欄のあるプロセスに読み込まれ、TSF で変換中の文字列と確定した文字列を書く。変換も候補の表示もせず、キーも受け取らない。
+- **登録**: `Command::Register` で登録し、解く。PC 全体の設定なので、管理者の許可を求めて、アプリを `--register-ime on`（`off`）で起動し直す。アプリは `main` の初めに `run_registration` を呼ぶ。登録した DLL は権限の高いアプリにも読み込まれるため、利用者が書き換えられるインストール先のものは登録せず、`%ProgramFiles%\<アプリの名前>\ime\` に写して登録する。
+- **選択**: 選ぶのは接続している間だけで、切ると前のキーボードに戻す。前のキーボードは `HKCU\Software\Panther\ImeDesktop` にも残し、アプリが落ちたときはサービスの側で戻す。新しく起動したアプリは利用者の既定のキーボードで始まるので、入力欄が無い間に前面のウィンドウが変わるたびに選び直す。入力欄がある間に選び直すと変換が打ち切られるので、しない。
+- **登録の直後**: 登録がほかのプロセスに届くまで 10 秒ほどかかることがある。その間の選択は無視されるので、届くまで選び直す。
+- **やり取り**: メッセージ専用のウィンドウどうしで WM_COPYDATA を送る。番号と形は `windows.rs` と `desktop.cpp` の両方にあり、変えたら両方の版（`PROTOCOL`）を上げる。版の違う登録は使わず、`Registered(Some(false))` になる。
+- **キーとの順序**: サービスは受け取ったものを投稿メッセージで処理する。投稿メッセージはキー入力より先に処理されるので、確定した文字列の後に送った Enter が先に届くことはない。
+- **届かない入力欄**: ストアのアプリなどの隔離されたプロセス、アプリより権限の高いプロセス、IME を使わないパスワードの欄では、入力欄を知らせない。打ったキーがそのまま届く。
+
 ## テスト
 
 - `cargo test -p ime` は、偽のエンジンでワーカーの動作（打鍵の順序、落ちたときの扱い）を検証する。
@@ -143,4 +155,5 @@ Rime の入力方式を足すだけなら、`engines/default.custom.yaml`、`eng
   - Windows では、`panther-mozc.exe` と `panther-ime/` をテストの実行ファイルの親のどれか（`target/debug` など）に置く。`cargo build` が作れば、そこにある。`windows.yml` でも実行する。学習はテストごとの一時フォルダーに置き、テストの後に消す。
   - Linux では、`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul` が要る。設定は一時フォルダーに置くが、mozc などの学習はデスクトップと共有する。学習の影響を避けるには、`HOME` と `XDG_CONFIG_HOME`、`XDG_DATA_HOME` を一時フォルダーにして実行する（`XDG_CONFIG_HOME` などが設定されていると、`HOME` だけを変えてもデスクトップの学習を使うエンジンがある）。rustup と cargo は `HOME` から探すので、変える前の場所を `RUSTUP_HOME` と `CARGO_HOME` に渡す（例: `RUSTUP_HOME=~/.rustup CARGO_HOME=~/.cargo HOME=$tmp XDG_CONFIG_HOME=$tmp/.config XDG_DATA_HOME=$tmp/.local/share cargo test ...`。`~` は `HOME` を変える前に展開される）。
   - `engines_of_many_languages_convert` は、入っているエンジンだけを確かめる。対象には、上のほかに `fcitx5-rime`、`fcitx5-table-extra`、`fcitx5-table-other`、`fcitx5-anthy`、`fcitx5-kkc`、`fcitx5-skk`、`fcitx5-unikey`、`fcitx5-m17n`、`fcitx5-sayura`、Meltype がある。
-  - `cargo test -p ime desktop:: -- --ignored` は、使い捨ての D-Bus と fcitx5 にアドオンを読み込ませ、入力欄を持つアプリの役をして、届いた文字列を確かめる。利用者の fcitx5 と設定には触れない。
+  - `the_text_service_writes_into_other_apps` は、テキスト サービスを PC に登録し、別のプロセスの入力欄（64 ビットと 32 ビット）に出す。PC の設定を変えるので、`PANTHER_TEST_TSF` を設定した使い捨ての環境（CI、Windows Sandbox）で、管理者として実行する。
+  - Linux の `cargo test -p ime desktop:: -- --ignored` は、使い捨ての D-Bus と fcitx5 にアドオンを読み込ませ、入力欄を持つアプリの役をして、届いた文字列を確かめる。利用者の fcitx5 と設定には触れない。

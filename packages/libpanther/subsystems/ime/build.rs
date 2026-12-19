@@ -4,7 +4,9 @@
 //! - `panther-mozc.exe`（日本語）: mozc のソースからビルドする（`mozc/build.sh`。10〜20 分）。`PANTHER_SKIP_MOZC` があれば作らない。
 //! - `panther-ime/`（中国語と韓国語）: librime と libhangul から作る（`engines/build.rs`。数分）。`PANTHER_SKIP_IME` があれば作らない。
 //!
-//! どちらも、ソースのディレクトリの内容ごとに 1 度だけ作り、`%LOCALAPPDATA%` に保持する（target・worktree ごとには作らない）。
+//! - `panther-tsf/`（ほかのアプリの入力欄への出力）: `tsf/desktop.cpp` から作る（数秒）。`PANTHER_SKIP_TSF` があれば作らない。
+//!
+//! どれも、ソースのディレクトリの内容ごとに 1 度だけ作り、`%LOCALAPPDATA%` に保持する（target・worktree ごとには作らない）。
 //! 作れないか置けなくても `cargo build` は停止しない（前に置いたものがあればそれを使い、無ければその変換エンジンが一覧に出ない）。
 //! 置けなかったとき（実行中で上書きできないなど）は、次の `cargo build` で置き直す。
 //! 中間ファイルを分ける `build.build-dir`（`CARGO_BUILD_BUILD_DIR`）では置き場が分からないため、配置しない。
@@ -13,6 +15,9 @@
 #[cfg(windows)]
 #[path = "engines/build.rs"]
 mod engines;
+#[cfg(windows)]
+#[path = "tsf/build.rs"]
+mod tsf;
 
 #[cfg(windows)]
 fn main() {
@@ -33,6 +38,14 @@ fn main() {
         "panther-ime",
         &["panther-ime.exe", "rime.dll", "hanja.txt", "THIRDPARTY.txt"],
         engines::build,
+    );
+    place(
+        "PANTHER_SKIP_TSF",
+        "tsf",
+        "panther-tsf",
+        "panther-tsf",
+        &["panther-tsf-x64.dll", "panther-tsf-x86.dll"],
+        tsf::build,
     );
 }
 

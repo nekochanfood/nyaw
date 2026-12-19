@@ -54,6 +54,8 @@ Source: "..\target\release\panther-mozc.exe"; DestDir: "{app}"; Flags: ignorever
 Source: "..\target\release\panther-mozc-THIRDPARTY.html"; DestDir: "{app}"; Flags: ignoreversion
 ; 中国語と韓国語の変換エンジン。`cargo build` で packages/libpanther/subsystems/ime/build.rs が配置する。存在しなければここでエラーになる
 Source: "..\target\release\panther-ime\*"; DestDir: "{app}\panther-ime"; Flags: ignoreversion recursesubdirs
+; ほかのアプリの入力欄で変換するためのテキスト サービス。設定で有効にするまで登録しない。同じく build.rs が配置する
+Source: "..\target\release\panther-tsf\*"; DestDir: "{app}\panther-tsf"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; DestName: "LICENSE-MPL"
 Source: "..\..\..\LICENSE-BRAND"; DestDir: "{app}"
 Source: "..\..\..\packages\libpanther\LICENSE-MIT"; DestDir: "{app}"
@@ -126,11 +128,25 @@ begin
   Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
 end;
 
+// 設定で登録したテキスト サービスは PC 全体のものなので、ファイルを消す前に、管理者の許可を求めて登録を解く。
+// 許可されなければ残る（nyaw が動いていない間は選択されない）。CLSID は packages/libpanther/subsystems/ime/src/desktop/windows.rs と同じ
+procedure UnregisterTextService;
+var
+  Code: Integer;
+begin
+  if not RegKeyExists(HKLM64, 'Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}') then
+    Exit;
+  if not ShellExec('runas', ExpandConstant('{app}\nyaw.exe'), '--register-ime off', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Log('The text service is still registered.');
+end;
+
 // プラグインのパッケージ（.nyawplugin）の関連付けの既定値は、nyaw の値のままのときだけ消す
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 var
   Value: String;
 begin
+  if CurUninstallStep = usUninstall then
+    UnregisterTextService;
   if CurUninstallStep <> usPostUninstall then
     Exit;
   if RegQueryStringValue(HKA, 'Software\Classes\.nyawplugin', '', Value) and (Value = 'nyaw.plugin') then
