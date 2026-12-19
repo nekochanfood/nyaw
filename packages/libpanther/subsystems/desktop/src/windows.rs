@@ -1,5 +1,6 @@
 mod drop;
 mod dxgi;
+mod elevated;
 mod paste;
 pub(crate) use paste::hold as hold_paste;
 pub(super) mod text;
@@ -1099,6 +1100,10 @@ impl Session for Capture {
             && self.source.kind == SourceKind::Window
         {
             let Some(point) = self.activate_target(touch)? else {
+                // 権限の高いウィンドウに覆われて前面化できないときも、押下でタスクビューへ抜け出せるようにする。
+                if elevated::held_back() {
+                    elevated::request();
+                }
                 // 他ウィンドウへの誤入力を防止する。前面化できないクリックのみ破棄し、フレーム配信は継続する
                 return Ok(());
             };
@@ -1208,6 +1213,10 @@ impl Session for Capture {
                 y,
             })?
             else {
+                // 押下と同じく、権限の高いウィンドウに覆われて前面化できないときもタスクビューへ抜け出す。
+                if elevated::held_back() {
+                    elevated::request();
+                }
                 return Ok(());
             };
             point
@@ -1304,6 +1313,8 @@ struct MouseDevice {
     /// 受理した押下の位置と、その点にあった最上位ウィンドウ。
     pressed_at: Option<(POINT, HWND)>,
     button: Option<Button>,
+    /// 受理した押下の番号（[`elevated::pressed`]）。預けた解放が、後の押下を離さないよう見分ける。
+    press: u64,
     /// 1 ノッチ未満のホイール量の蓄積値（縦, 横）。
     wheel: [f32; 2],
 }
@@ -1380,14 +1391,26 @@ impl MouseDevice {
                 Self::move_to(point)?;
             }
             TouchPhase::Down if self.pressed_by.is_none() => {
+                // 預けた解放の送信と直列にし、押下を送ってから番号を記録するまでに古い解放が送られないようにする。
+                let _sending = elevated::sending();
+                if elevated::held_back() {
+                    elevated::request();
+                    return Ok(());
+                }
                 let window = window_at(point);
                 Self::move_to(point)?;
-                Self::button(Self::flags(button).0)?;
+                let down = Self::flags(button).0;
+                Self::button(down)?;
+                self.press = elevated::pressed(down);
                 self.pressed_by = Some(id);
                 self.pressed_at = Some((point, window));
                 self.button = Some(button);
             }
             TouchPhase::Up | TouchPhase::Cancel if self.pressed_by == Some(id) => {
+                if elevated::blocked() {
+                    self.hold_release();
+                    return Ok(());
+                }
                 if phase == TouchPhase::Up
                     && let Err(error) = Self::move_to(point)
                 {
@@ -1405,21 +1428,31 @@ impl MouseDevice {
         Ok(())
     }
 
+    /// 遮断されている間に離す。移動も解放も届かないので、解放を預けてタスクビューを開かせ、開けたら Esc でドラッグを
+    /// 取り消して離させる。この配信の次の押下は待たずに受け付ける。
+    fn hold_release(&mut self) {
+        elevated::hold(
+            Self::flags(self.button.unwrap_or(Button::Left)).1,
+            self.press,
+        );
+        elevated::request();
+        self.pressed_by = None;
+        self.pressed_at = None;
+        self.button = None;
+    }
+
     /// Esc を先に送り、OS のドラッグを取り消してからボタンを離す。
     fn cancel_drag(&mut self, id: u32) -> Result<(), Error> {
         if self.pressed_by != Some(id) {
             return Ok(());
         }
-        let key = |flags| INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: VK_ESCAPE,
-                    dwFlags: flags,
-                    ..Default::default()
-                },
-            },
-        };
+        if elevated::blocked() {
+            // 今送る Esc は捨てられる。解放を預け、タスクビューを開けたら Esc と解放をまとめて送る。この後に遮断が
+            // 解けても、Esc を送らない通常の解放には切り替えない。
+            self.hold_release();
+            return Ok(());
+        }
+        let key = escape_key;
         let size = size_of::<INPUT>() as i32;
         let up = key(KEYEVENTF_KEYUP);
         // SAFETY: 有効な INPUT 配列と構造体の大きさを渡す。
@@ -1442,6 +1475,10 @@ impl MouseDevice {
     }
 
     fn scroll(&mut self, point: POINT, dx: f32, dy: f32) -> Result<(), Error> {
+        if elevated::held_back() {
+            elevated::request();
+            return Ok(());
+        }
         Self::move_to(point)?;
         for (i, flag, delta) in [(0, MOUSEEVENTF_WHEEL, dy), (1, MOUSEEVENTF_HWHEEL, dx)] {
             let amount = wheel_notches(&mut self.wheel[i], delta);
@@ -1471,6 +1508,13 @@ impl Drop for MouseDevice {
     fn drop(&mut self) {
         if let Some(button) = self.button {
             let up = Self::flags(button).1;
+            if elevated::blocked() {
+                // 終わった配信の後片付けなので、タスクビューは開かない。開くと、利用者が操作を移した次の配信の
+                // フォーカスを奪い、すべてのウィンドウを最小化することもある。今送っても捨てられるので、解放を預けて
+                // 次にタスクビューを開いたときに送らせる。
+                elevated::hold(up, self.press);
+                return;
+            }
             for attempt in 0..3 {
                 match Self::button(up) {
                     Ok(()) => break,
@@ -1483,6 +1527,20 @@ impl Drop for MouseDevice {
                 }
             }
         }
+    }
+}
+
+/// Esc キーの押下（`flags` が 0）または解放（`KEYEVENTF_KEYUP`）。
+fn escape_key(flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_ESCAPE,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
     }
 }
 
