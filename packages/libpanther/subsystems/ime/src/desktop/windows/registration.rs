@@ -27,6 +27,7 @@ use windows::{
             Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
         },
         UI::{
+            Input::KeyboardAndMouse::GetKeyboardLayoutList,
             Shell::{
                 FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, SEE_MASK_NOCLOSEPROCESS, SHELLEXECUTEINFOW,
                 SHGetKnownFolderPath, ShellExecuteExW,
@@ -44,8 +45,13 @@ use windows::{
 
 use super::*;
 
-/// 登録する言語（日本語）。選択するときは今の言語を問わないので、どの言語の文字を入れるときも、この 1 つを使う。
+/// 必ず登録する言語（日本語）。登録するときに PC に入っている入力言語にも登録し（[`languages`]）、選択するときは今の入力言語の
+/// ものを選ぶ。入力言語が違うプロファイルの選択は、入力言語が切り替わるまで保留されるためである。今の入力言語に登録して
+/// いなければ（登録した後に入力言語を足した）、この言語のものを選ぶ。
 pub(super) const LANGUAGE: u16 = 0x0411;
+
+/// 登録した入力言語を書く値。
+const LANGUAGES: &str = "Languages";
 
 const CATEGORIES: [GUID; 5] = [
     GUID_TFCAT_TIP_KEYBOARD,
@@ -173,24 +179,36 @@ fn register() -> Result<()> {
         write(&server, view, "ThreadingModel", REG_SZ, &wide("Apartment"))?;
     }
     let description: Vec<u16> = name.encode_utf16().collect();
+    let languages = installed();
     unsafe {
-        profiles()?.RegisterProfile(
-            &CLSID,
-            LANGUAGE,
-            &PROFILE,
-            &description,
-            &[],
-            0,
-            HKL::default(),
-            0,
-            false,
-            0,
-        )?;
+        let profiles = profiles()?;
+        for &language in &languages {
+            profiles.RegisterProfile(
+                &CLSID,
+                language,
+                &PROFILE,
+                &description,
+                &[],
+                0,
+                HKL::default(),
+                0,
+                false,
+                0,
+            )?;
+        }
         let categories = categories()?;
         for category in &CATEGORIES {
             categories.RegisterCategory(&CLSID, category, &CLSID)?;
         }
     }
+    let listed: Vec<u8> = languages.iter().flat_map(|l| l.to_ne_bytes()).collect();
+    write(
+        &class_key(),
+        KEY_WOW64_64KEY,
+        LANGUAGES,
+        REG_BINARY,
+        &listed,
+    )?;
     // 版は最後に書く。途中で失敗すれば、登録していないとみなす。
     let version = PROTOCOL.to_ne_bytes();
     write(&class_key(), KEY_WOW64_64KEY, VERSION, REG_DWORD, &version)?;
@@ -248,7 +266,10 @@ fn unregister() -> Result<()> {
         for category in &CATEGORIES {
             check(categories.UnregisterCategory(&CLSID, category, &CLSID));
         }
-        check(profiles()?.UnregisterProfile(&CLSID, LANGUAGE, &PROFILE, 0));
+        let profiles = profiles()?;
+        for language in languages() {
+            check(profiles.UnregisterProfile(&CLSID, language, &PROFILE, 0));
+        }
     }
     for (_, view) in LIBRARIES {
         for key in [format!(r"{}\InprocServer32", class_key()), class_key()] {
@@ -270,6 +291,42 @@ fn unregister() -> Result<()> {
         Some(e) => Err(e.into()),
         None => Ok(()),
     }
+}
+
+/// PC に入っている入力言語と [`LANGUAGE`]。
+fn installed() -> Vec<u16> {
+    let count = unsafe { GetKeyboardLayoutList(None) }.max(0) as usize;
+    let mut layouts = vec![HKL::default(); count];
+    let count = unsafe { GetKeyboardLayoutList(Some(&mut layouts)) }.max(0) as usize;
+    let mut languages: Vec<u16> = layouts[..count.min(layouts.len())]
+        .iter()
+        .map(|layout| (layout.0 as usize & 0xffff) as u16)
+        .chain([LANGUAGE])
+        .collect();
+    languages.sort_unstable();
+    languages.dedup();
+    languages
+}
+
+/// 登録した入力言語（[`LANGUAGE`] を含む）。
+pub(super) fn languages() -> Vec<u16> {
+    let listed = read(
+        HKEY_LOCAL_MACHINE,
+        &class_key(),
+        LANGUAGES,
+        RRF_RT_REG_BINARY,
+    );
+    let mut languages: Vec<u16> = listed
+        .unwrap_or_default()
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|l| u16::from_ne_bytes(*l))
+        .chain([LANGUAGE])
+        .collect();
+    languages.sort_unstable();
+    languages.dedup();
+    languages
 }
 
 /// DLL を写す先。`%ProgramFiles%` は利用者が環境変数で変えられるので、Windows に尋ねる。

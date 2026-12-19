@@ -447,6 +447,8 @@ extern "system" fn procedure(
 struct Selected {
     profiles: ITfInputProcessorProfileMgr,
     previous: TF_INPUTPROCESSORPROFILE,
+    /// 選ぶプロファイルの入力言語。今の入力言語に登録していればそれ、無ければ [`registration::LANGUAGE`]。
+    language: u16,
 }
 
 impl Selected {
@@ -459,7 +461,14 @@ impl Selected {
         }
         // 選択したまま終わったときに、サービスの側で戻せるように残す。
         registration::remember(Some(&previous))?;
-        let this = Self { profiles, previous };
+        let language = Some(previous.langid)
+            .filter(|l| registration::languages().contains(l))
+            .unwrap_or(registration::LANGUAGE);
+        let this = Self {
+            profiles,
+            previous,
+            language,
+        };
         let deadline = Instant::now() + SELECT_LIMIT;
         loop {
             let selected = this.select();
@@ -479,7 +488,7 @@ impl Selected {
         Ok(unsafe {
             self.profiles.ActivateProfile(
                 TF_PROFILETYPE_INPUTPROCESSOR,
-                registration::LANGUAGE,
+                self.language,
                 &CLSID,
                 &PROFILE,
                 HKL::default(),
@@ -512,7 +521,7 @@ impl Drop for Selected {
         let _ = unsafe {
             self.profiles.DeactivateProfile(
                 TF_PROFILETYPE_INPUTPROCESSOR,
-                registration::LANGUAGE,
+                self.language,
                 &CLSID,
                 &PROFILE,
                 HKL::default(),

@@ -478,9 +478,32 @@ private:
         if (!Accepts(context.Get())) return false;
         if (!composition_ && work.text.empty()) return true;
         ComPtr<Service> self = this;
-        auto edit = [self, context, work](TfEditCookie cookie) { return self->Replace(cookie, context.Get(), work); };
-        // すぐに書けない入力欄では、書けるようになってから書かれる。
-        return Session(context.Get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, Make<Edit<decltype(edit)>>(edit).Get());
+        // すぐに書けない入力欄では、書けるようになってから書かれる（非同期）。書けたかは書くときに分かるので、書けなかったときの
+        // 後始末もそこで行う。ここで偽を返すのは、書くことを頼めなかったときだけにする。
+        auto edit = [self, context, work](TfEditCookie cookie) {
+            const HRESULT result = self->Replace(cookie, context.Get(), work);
+            if (FAILED(result)) self->Failed(cookie, work);
+            return result;
+        };
+        auto session = Make<Edit<decltype(edit)>>(edit);
+        HRESULT result = E_FAIL;
+        return session &&
+               SUCCEEDED(context->RequestEditSession(client_, session.Get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &result));
+    }
+
+    // 書けなかった。始めた変換は、字を消してから終え、後の書き込みに残さない。確定だった字は、前面がこのスレッドのウィンドウの
+    // ときだけキーで打つ（書けなかったので、二重には入らない）。
+    void Failed(TfEditCookie cookie, const Work& work) {
+        if (composition_) {
+            ComPtr<ITfComposition> done;
+            done.Swap(composition_);
+            context_.Reset();
+            ComPtr<ITfRange> range;
+            if (SUCCEEDED(done->GetRange(&range))) range->SetText(cookie, 0, L"", 0);
+            done->EndComposition(cookie);
+            if (!work.commit) Send(kCancelled, nullptr, 0);
+        }
+        if (work.commit && Foreground()) Type(work.text);
     }
 
     HRESULT Replace(TfEditCookie cookie, ITfContext* context, const Work& work) {
@@ -543,12 +566,13 @@ private:
         return part;
     }
 
-    // TSF で書けない入力欄（伏せる欄など）へは、キーの入力として入れる。
+    // 前面のウィンドウが、このスレッドのものか（キーで打つと、そのウィンドウに届く）。
     static bool Foreground() {
         const HWND window = GetForegroundWindow();
         return window && GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId();
     }
 
+    // TSF で書けない入力欄（伏せる欄など）へは、キーの入力として入れる。
     static void Type(const std::wstring& text) {
         std::vector<INPUT> inputs;
         for (const wchar_t unit : text) {
