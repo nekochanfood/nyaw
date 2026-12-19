@@ -631,17 +631,13 @@ fn refresh_approvals(on_disk: Approvals, cx: &mut App) {
             return;
         }
         // ほかの nyaw が無効にしたり消したりした許可も、無効にした回数に数える（読み取り中の確定で戻さないため）。
-        // まだ書いていないこの nyaw の確定（[`Edit::GrantIf`]）も、その ID については書かない（後の無効を優先する）。
         if let Some(before) = &plugins.on_disk {
-            let revoked: Vec<(&String, &Grant)> = (before.iter())
+            for grant in (before.iter())
                 .filter(|(id, grant)| on_disk.get(*id).is_none_or(|now| now.dir != grant.dir))
-                .collect();
-            for (_, grant) in &revoked {
+                .map(|(_, grant)| grant)
+            {
                 *plugins.revoked.entry(grant.dir.clone()).or_default() += 1;
             }
-            lock(&plugins.pending).changes.retain(|(_, change)| {
-                !matches!(change, Edit::GrantIf(id, ..) if revoked.iter().any(|(r, _)| *r == id))
-            });
         }
         let mut approvals = on_disk.clone();
         plugins.on_disk = Some(on_disk);
