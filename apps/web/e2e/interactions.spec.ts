@@ -188,8 +188,8 @@ for (const duringExit of [false, true]) {
 
 // 開発サーバーでは動くのに、ビルドしたサイトでは時間が 0 に近くなって一瞬で切り替わる、という不具合を拾う
 test("動きがあるときは、メニューのベールが途中の濃さを経て出入りする", async ({ page }) => {
-  await page.goto("/en/about");
-  await expect(page.locator("#loading-screen")).toBeHidden();
+  await page.goto("/en/about", { waitUntil: "domcontentloaded" });
+  await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
   const veil = "[data-menu-veil]";
   // 操作（ポインターを押す、キー）の時刻と、そのあとに出入りする要素へ書かれた不透明度を記録する
   await page.evaluate((selector) => {
@@ -232,8 +232,8 @@ test("動きがあるときは、メニューのベールが途中の濃さを�
 });
 
 test("メニューの面が広がり始めるまでボタンを隠さない", async ({ page }) => {
-  await page.goto("/en/about");
-  await expect(page.locator("#loading-screen")).toBeHidden();
+  await page.goto("/en/about", { waitUntil: "domcontentloaded" });
+  await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
   const trigger = page.locator("[data-menu-trigger]");
   await page.evaluate(() => {
     const button = document.querySelector<HTMLElement>("[data-menu-trigger]")!;
@@ -259,7 +259,8 @@ test("メニューの面が広がり始めるまでボタンを隠さない", as
 });
 
 test("動きがあるときに言語を替えても、メニューのリンクは見える", async ({ page }) => {
-  await page.goto("/en");
+  await page.goto("/en", { waitUntil: "domcontentloaded" });
+  await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
   await page.getByRole("button", { name: "Open menu" }).click();
   const dialog = page.getByRole("dialog");
   await dialog.getByRole("button", { name: "日本語" }).click();
