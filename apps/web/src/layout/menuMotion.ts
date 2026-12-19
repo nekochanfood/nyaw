@@ -184,7 +184,8 @@ export function menuMotion(
   });
   let bounds = measure();
   let opening = false;
-  const draw = () => {
+  /** 面、ハンバーガーのアイコン、中身を置き、面のずれ（tx、ty）を返す */
+  const drawSurface = () => {
     const { width, height, closedW, closedH, scroll } = bounds;
     const radius = closedH / 2;
     const closedX = index * (closedH + NOTCH_GAP);
@@ -220,6 +221,25 @@ export function menuMotion(
     // 中身は開いた姿の位置に置いたまま、面がその上を動く
     const shift = right ? tx + boxW - width : -tx;
     content.style.transform = shift || ty ? `translate(${shift}px, ${-ty}px)` : "";
+    return { tx, ty };
+  };
+
+  /** 戻しの途中の凹み。押し込まれる前に開き直すと、たどる曲線がなく（healFrom が null）、はじめから戻りきっている */
+  const healed = () => (healFrom ? healPath(healFrom, state.heal) : "");
+
+  /** 閉じた姿のまま止まっているか */
+  const isClosed = () =>
+    state.others === 1 &&
+    state.w === 0 &&
+    state.h === 0 &&
+    state.travel === 0 &&
+    state.push === 1 &&
+    state.heal === 0;
+
+  /** 凹みと、並びのほかのボタンを描く。面のずれ（tx、ty）は、受け止めるときに凹みも一緒にずらすのに使う */
+  const drawNotches = ({ tx, ty }: { tx: number; ty: number }) => {
+    const { closedH } = bounds;
+    const radius = closedH / 2;
     // 凹みは、角で左辺と上辺に接する円が、角から大きくなる形（push が 1 でボタンの凹み）。行き過ぎで面が左上へずれたら、一緒にずれる
     const full = radius + NOTCH_GAP;
     const kick = Math.max(0, -(tx + ty) / 2);
@@ -227,15 +247,11 @@ export function menuMotion(
     const center = notchRadius - kick * state.push;
     const fillet = NOTCH_FILLET * clamp01(center / full);
     const inRow = buttons();
+    // 最後のボタンが戻る間は、凹みもそのボタンと一緒に降ろす
+    const lower = inRow.at(-1) === trigger ? 1 : Math.max(state.others, 0);
     // 並びのボタンも、凹みを持っているメニューだけが動かす
     if (!notches[0] || notches[0].notch.dataset.held === id) drawOthers(inRow, closedH);
-    const closedNow =
-      state.others === 1 &&
-      state.w === 0 &&
-      state.h === 0 &&
-      state.travel === 0 &&
-      state.push === 1 &&
-      state.heal === 0;
+    const closedNow = isClosed();
     // Android Chrome で面の初描画が遅れても空白にならないよう、広がり始めた次のフレームでボタンを隠す
     if (!closedNow && hideFrame === undefined) {
       hideFrame = requestAnimationFrame(() => {
@@ -251,25 +267,15 @@ export function menuMotion(
       }
       path.setAttribute(
         "d",
-        // 押し込まれる前に開き直すと、たどる曲線がなく（healFrom が null）、はじめから戻りきっている
         state.heal > 0
-          ? healFrom
-            ? healPath(healFrom, state.heal)
-            : ""
-          : rowNotchPath(
-              notch,
-              center,
-              notchRadius,
-              fillet,
-              clamp01(state.push),
-              0,
-              // 最後のボタンが戻る間は、凹みもそのボタンと一緒に降ろす
-              inRow.at(-1) === trigger ? 1 : Math.max(state.others, 0),
-            ),
+          ? healed()
+          : rowNotchPath(notch, center, notchRadius, fillet, clamp01(state.push), 0, lower),
       );
       notch.style.opacity = "1";
     }
   };
+
+  const draw = () => drawNotches(drawSurface());
 
   /** 動きを減らす設定では、動かさずに最後の姿にする */
   const jump = (to: number) => {
@@ -381,6 +387,11 @@ export function menuMotion(
   const resize = new ResizeObserver(() => {
     bounds = measure();
     draw();
+    // 高さを書くとスクロール量が狭まることがあるので、書いた後の値でアイコンを置き直す（サイズ変更時だけ読む）
+    if (panel.scrollTop !== bounds.scroll) {
+      bounds.scroll = panel.scrollTop;
+      draw();
+    }
   });
   resize.observe(popup);
   resize.observe(content);

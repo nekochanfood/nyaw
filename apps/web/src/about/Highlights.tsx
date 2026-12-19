@@ -211,6 +211,8 @@ export function Highlights() {
   useEffect(() => {
     if (!api) return;
     let pending = false;
+    // ドラッグ中は、指を離すまで選んだスライドが変わらないので、通り過ぎるスライドを止まったことにしない
+    let dragging = false;
     const update = () => {
       const i = api.selectedScrollSnap();
       if (i !== last.current) {
@@ -235,19 +237,37 @@ export function Highlights() {
     // 完全停止までの微動は長いので、残りがスライド幅の 1% に入ったら再生する。
     // 等間隔のスナップ位置と進捗だけを使い、移動中に DOM を測らない。
     const scroll = () => {
-      if (!pending) return;
+      if (!pending || dragging) return;
       const snaps = api.scrollSnapList();
       const distance = Math.abs(api.scrollProgress() - snaps[api.selectedScrollSnap()]);
       if (distance <= (snaps[1] - snaps[0]) * 0.01) settle();
+    };
+    const press = () => {
+      dragging = true;
+    };
+    const release = () => {
+      dragging = false;
     };
     const reset = () => {
       update();
       settle();
     };
     reset();
-    api.on("select", update).on("reInit", reset).on("settle", settle).on("scroll", scroll);
+    api
+      .on("select", update)
+      .on("reInit", reset)
+      .on("settle", settle)
+      .on("scroll", scroll)
+      .on("pointerDown", press)
+      .on("pointerUp", release);
     return () => {
-      api.off("select", update).off("reInit", reset).off("settle", settle).off("scroll", scroll);
+      api
+        .off("select", update)
+        .off("reInit", reset)
+        .off("settle", settle)
+        .off("scroll", scroll)
+        .off("pointerDown", press)
+        .off("pointerUp", release);
     };
   }, [api]);
 
