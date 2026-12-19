@@ -4,7 +4,7 @@
 //! 判定する。`Win+Tab` の送信も捨てられるため、エクスプローラーにタスクビューを開かせてフォーカスを移す。
 use std::{
     sync::{
-        Condvar, Mutex, OnceLock,
+        Condvar, Mutex, MutexGuard, OnceLock,
         atomic::{AtomicBool, AtomicU64, Ordering},
     },
     time::{Duration, Instant},
@@ -23,7 +23,8 @@ use windows::{
         UI::{
             Input::KeyboardAndMouse::{
                 INPUT, INPUT_0, INPUT_MOUSE, KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, MOUSE_EVENT_FLAGS,
-                MOUSEEVENTF_MOVE, MOUSEINPUT, SendInput,
+                MOUSEEVENTF_LEFTUP, MOUSEEVENTF_MIDDLEDOWN, MOUSEEVENTF_MIDDLEUP, MOUSEEVENTF_MOVE,
+                MOUSEEVENTF_RIGHTDOWN, MOUSEEVENTF_RIGHTUP, MOUSEINPUT, SendInput,
             },
             Shell::IShellDispatch5,
             WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId},
@@ -65,11 +66,11 @@ pub(super) fn request() {
     });
 }
 
-/// 遮断されて届かなかったボタンの解放を預ける。次にタスクビューを開けたとき、Esc でドラッグを取り消してから送る。
-/// それより後に押下があれば、そちらの押下と解放に任せて送らない（後の配信の押下を途中で離さないため）。
-pub(super) fn hold(release: MOUSE_EVENT_FLAGS) {
-    let pressed = PRESSES.load(Ordering::Acquire);
-    *HELD.lock().unwrap_or_else(|error| error.into_inner()) = Some((release.0, pressed));
+/// 遮断されて届かなかったボタンの解放を預ける。`press` はその解放が対応する押下の番号（[`pressed`]）。次に
+/// タスクビューを開けたとき、Esc でドラッグを取り消してから送る。同じボタンがその後にもう一度押されていれば、
+/// そちらの押下と解放に任せて送らない（後の配信の押下を途中で離さないため）。ボタンごとに預かる。
+pub(super) fn hold(release: MOUSE_EVENT_FLAGS, press: u64) {
+    held()[slot(release)] = Some(press);
 }
 
 /// 入力を送らずに捨てる間。遮断されているか、タスクビューを開いている最中。開きかけのタスクビューに押下を送ると
@@ -78,26 +79,58 @@ pub(super) fn held_back() -> bool {
     ESCAPING.load(Ordering::Acquire) || blocked()
 }
 
-/// ボタンを押した。預けた解放は、これより前のものになる。
-pub(super) fn pressed() {
-    PRESSES.fetch_add(1, Ordering::AcqRel);
+/// ボタンを押した。その押下の番号を返す。同じボタンの預けた解放は、これより前のものになる。
+pub(super) fn pressed(down: MOUSE_EVENT_FLAGS) -> u64 {
+    PRESSES[slot(down)].fetch_add(1, Ordering::AcqRel) + 1
 }
 
 /// 依頼の有無と、それを知らせる条件変数。
 static REQUESTS: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 static WORKER: OnceLock<()> = OnceLock::new();
-/// 預けた解放（`MOUSE_EVENT_FLAGS` の値）と、預けたときの押下の回数。
-static HELD: Mutex<Option<(u32, u64)>> = Mutex::new(None);
-static PRESSES: AtomicU64 = AtomicU64::new(0);
+/// 左・中・右のボタンごとの、預けた解放が対応する押下の番号。
+static HELD: Mutex<[Option<u64>; 3]> = Mutex::new([None; 3]);
+/// 左・中・右のボタンごとの、押下の回数。
+static PRESSES: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 static ESCAPING: AtomicBool = AtomicBool::new(false);
+/// [`HELD`] と [`PRESSES`] の並びに合わせた、ボタンを離す入力。
+const RELEASES: [MOUSE_EVENT_FLAGS; 3] = [
+    MOUSEEVENTF_LEFTUP,
+    MOUSEEVENTF_MIDDLEUP,
+    MOUSEEVENTF_RIGHTUP,
+];
 
-/// 預けた解放のうち、まだ送ってよいもの。取り出すと預かりは空になる。
-fn take_held() -> Option<MOUSE_EVENT_FLAGS> {
-    let (release, pressed) = HELD
-        .lock()
-        .unwrap_or_else(|error| error.into_inner())
-        .take()?;
-    (pressed == PRESSES.load(Ordering::Acquire)).then_some(MOUSE_EVENT_FLAGS(release))
+fn held() -> MutexGuard<'static, [Option<u64>; 3]> {
+    HELD.lock().unwrap_or_else(|error| error.into_inner())
+}
+
+/// ボタンを押す・離す入力が、どのボタンのものか。
+fn slot(flag: MOUSE_EVENT_FLAGS) -> usize {
+    if flag == MOUSEEVENTF_MIDDLEDOWN || flag == MOUSEEVENTF_MIDDLEUP {
+        1
+    } else if flag == MOUSEEVENTF_RIGHTDOWN || flag == MOUSEEVENTF_RIGHTUP {
+        2
+    } else {
+        0
+    }
+}
+
+/// 預けた解放のうち、まだ送ってよいもの。取り出したボタンの預かりは空になり、送れなければ [`restore`] で戻す。
+fn take_held() -> Vec<(usize, u64)> {
+    let mut held = held();
+    (0..held.len())
+        .filter_map(|slot| {
+            let press = held[slot].take()?;
+            (press == PRESSES[slot].load(Ordering::Acquire)).then_some((slot, press))
+        })
+        .collect()
+}
+
+/// 送れなかった解放を預け直す。その間に別の解放が預けられていれば、そちらを残す。
+fn restore(releases: &[(usize, u64)]) {
+    let mut held = held();
+    for &(slot, press) in releases {
+        held[slot].get_or_insert(press);
+    }
 }
 
 fn work() {
@@ -117,16 +150,17 @@ fn work() {
             }
             *pending = false;
         }
-        // 前の依頼で開いたタスクビューが前面にあれば、もう届く。
-        if !blocked() {
-            continue;
-        }
-        logger::info!("input is blocked by an elevated window; opening Task View");
         ESCAPING.store(true, Ordering::Release);
-        match open_task_view() {
-            Ok(()) => release_held(),
-            // 預けた解放は残し、次に開けたときに送る。
-            Err(error) => logger::warn!("cannot open Task View", error = error),
+        if blocked() {
+            logger::info!("input is blocked by an elevated window; opening Task View");
+            match open_task_view() {
+                Ok(()) => release_held(),
+                // 預けた解放は残し、次に開けたときに送る。
+                Err(error) => logger::warn!("cannot open Task View", error = error),
+            }
+        } else {
+            // 前の依頼で開いたタスクビューが前面にあり、もう届く。その後に預けられた解放をここで送る。
+            release_held();
         }
         ESCAPING.store(false, Ordering::Release);
     }
@@ -135,25 +169,37 @@ fn work() {
 /// 預けた解放を送る。離す位置へは移動できずドロップ先を保証できないので、Esc でドラッグを取り消してから離す。
 /// Esc と解放は 1 回の `SendInput` で送り、タスクビューが Esc で閉じる前にどちらも届くようにする。
 fn release_held() {
-    let Some(release) = take_held() else {
+    let releases = take_held();
+    if releases.is_empty() {
         return;
-    };
-    let inputs = [
-        super::escape_key(KEYBD_EVENT_FLAGS(0)),
-        super::escape_key(KEYEVENTF_KEYUP),
-        INPUT {
+    }
+    let size = size_of::<INPUT>() as i32;
+    let up = super::escape_key(KEYEVENTF_KEYUP);
+    let inputs: Vec<INPUT> = [super::escape_key(KEYBD_EVENT_FLAGS(0)), up]
+        .into_iter()
+        .chain(releases.iter().map(|&(slot, _)| INPUT {
             r#type: INPUT_MOUSE,
             Anonymous: INPUT_0 {
                 mi: MOUSEINPUT {
-                    dwFlags: release,
+                    dwFlags: RELEASES[slot],
                     ..Default::default()
                 },
             },
-        },
-    ];
+        }))
+        .collect();
     // SAFETY: 有効な INPUT 配列と構造体の大きさを渡す。
-    if unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) } != inputs.len() as u32 {
-        logger::warn!("desktop drag cancellation was rejected by Windows");
+    let sent = unsafe { SendInput(&inputs, size) } as usize;
+    if sent < inputs.len() {
+        logger::warn!(
+            "desktop drag cancellation was rejected by Windows",
+            sent = sent
+        );
+        if sent == 1 {
+            // SAFETY: 挿入された Esc の押下に対応する解放を再送する。
+            let _ = unsafe { SendInput(&[up], size) };
+        }
+        // 届かなかった解放は預け直し、次にタスクビューを開けたときに送る。
+        restore(&releases[sent.saturating_sub(2)..]);
     }
     reopen();
 }
@@ -249,16 +295,32 @@ fn integrity(pid: u32) -> Option<u32> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTUP;
+    use windows::Win32::UI::Input::KeyboardAndMouse::MOUSEEVENTF_LEFTDOWN;
 
     #[test]
-    fn drops_a_held_release_after_a_newer_press() {
-        hold(MOUSEEVENTF_LEFTUP);
-        assert_eq!(take_held(), Some(MOUSEEVENTF_LEFTUP));
-        assert_eq!(take_held(), None, "a held release is sent once");
-        hold(MOUSEEVENTF_LEFTUP);
-        pressed();
-        assert_eq!(take_held(), None, "the newer press is released on its own");
+    fn keeps_held_releases_per_button() {
+        let left = pressed(MOUSEEVENTF_LEFTDOWN);
+        hold(MOUSEEVENTF_LEFTUP, left);
+        assert_eq!(take_held(), [(0, left)]);
+        assert_eq!(take_held(), [], "a held release is sent once");
+
+        // 同じボタンが後で押されていれば、古い解放は送らない。預けるのが後でも同じ。
+        let old = pressed(MOUSEEVENTF_LEFTDOWN);
+        let newer = pressed(MOUSEEVENTF_LEFTDOWN);
+        hold(MOUSEEVENTF_LEFTUP, old);
+        assert_eq!(take_held(), [], "the newer press is released on its own");
+
+        // 別のボタンの押下では消えず、上書きもされない。
+        let right = pressed(MOUSEEVENTF_RIGHTDOWN);
+        hold(MOUSEEVENTF_RIGHTUP, right);
+        hold(MOUSEEVENTF_LEFTUP, newer);
+        pressed(MOUSEEVENTF_MIDDLEDOWN);
+        let releases = take_held();
+        assert_eq!(releases, [(0, newer), (2, right)]);
+
+        // 送れなかった解放は預け直す。
+        restore(&releases);
+        assert_eq!(take_held(), releases);
     }
 
     #[test]

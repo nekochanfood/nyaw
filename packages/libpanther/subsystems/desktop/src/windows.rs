@@ -1313,6 +1313,8 @@ struct MouseDevice {
     /// 受理した押下の位置と、その点にあった最上位ウィンドウ。
     pressed_at: Option<(POINT, HWND)>,
     button: Option<Button>,
+    /// 受理した押下の番号（[`elevated::pressed`]）。預けた解放が、後の押下を離さないよう見分ける。
+    press: u64,
     /// 1 ノッチ未満のホイール量の蓄積値（縦, 横）。
     wheel: [f32; 2],
 }
@@ -1395,29 +1397,26 @@ impl MouseDevice {
                 }
                 let window = window_at(point);
                 Self::move_to(point)?;
-                Self::button(Self::flags(button).0)?;
-                elevated::pressed();
+                let down = Self::flags(button).0;
+                Self::button(down)?;
+                self.press = elevated::pressed(down);
                 self.pressed_by = Some(id);
                 self.pressed_at = Some((point, window));
                 self.button = Some(button);
             }
             TouchPhase::Up | TouchPhase::Cancel if self.pressed_by == Some(id) => {
-                let up = Self::flags(self.button.unwrap_or(Button::Left)).1;
                 if elevated::blocked() {
-                    // 遮断されている間は移動も解放も届かない。解放を預けてタスクビューを開かせ、開けたら Esc で
-                    // ドラッグを取り消して離す。この配信の次の押下は待たずに受け付ける。
-                    elevated::hold(up);
-                    elevated::request();
-                } else {
-                    if phase == TouchPhase::Up
-                        && let Err(error) = Self::move_to(point)
-                    {
-                        // 別の場所で落とさないよう、移動せずにドラッグを取り消す。
-                        let _ = self.cancel_drag(id);
-                        return Err(error);
-                    }
-                    Self::button(up)?;
+                    self.hold_release();
+                    return Ok(());
                 }
+                if phase == TouchPhase::Up
+                    && let Err(error) = Self::move_to(point)
+                {
+                    // 別の場所で落とさないよう、移動せずにドラッグを取り消す。
+                    let _ = self.cancel_drag(id);
+                    return Err(error);
+                }
+                Self::button(Self::flags(self.button.unwrap_or(Button::Left)).1)?;
                 self.pressed_by = None;
                 self.pressed_at = None;
                 self.button = None;
@@ -1427,14 +1426,29 @@ impl MouseDevice {
         Ok(())
     }
 
+    /// 遮断されている間に離す。移動も解放も届かないので、解放を預けてタスクビューを開かせ、開けたら Esc でドラッグを
+    /// 取り消して離させる。この配信の次の押下は待たずに受け付ける。
+    fn hold_release(&mut self) {
+        elevated::hold(
+            Self::flags(self.button.unwrap_or(Button::Left)).1,
+            self.press,
+        );
+        elevated::request();
+        self.pressed_by = None;
+        self.pressed_at = None;
+        self.button = None;
+    }
+
     /// Esc を先に送り、OS のドラッグを取り消してからボタンを離す。
     fn cancel_drag(&mut self, id: u32) -> Result<(), Error> {
         if self.pressed_by != Some(id) {
             return Ok(());
         }
         if elevated::blocked() {
-            // 今送る Esc は捨てられる。解放を預け、タスクビューを開けたら Esc と解放をまとめて送る。
-            return self.send(id, TouchPhase::Cancel, POINT::default(), Button::Left);
+            // 今送る Esc は捨てられる。解放を預け、タスクビューを開けたら Esc と解放をまとめて送る。この後に遮断が
+            // 解けても、Esc を送らない通常の解放には切り替えない。
+            self.hold_release();
+            return Ok(());
         }
         let key = escape_key;
         let size = size_of::<INPUT>() as i32;
@@ -1496,7 +1510,7 @@ impl Drop for MouseDevice {
                 // 終わった配信の後片付けなので、タスクビューは開かない。開くと、利用者が操作を移した次の配信の
                 // フォーカスを奪い、すべてのウィンドウを最小化することもある。今送っても捨てられるので、解放を預けて
                 // 次にタスクビューを開いたときに送らせる。
-                elevated::hold(up);
+                elevated::hold(up, self.press);
                 return;
             }
             for attempt in 0..3 {
