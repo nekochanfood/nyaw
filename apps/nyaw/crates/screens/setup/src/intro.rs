@@ -3,7 +3,7 @@
 //!
 //! 1. ロゴのイントロを画面の中央で再生する。ほかの要素は隠し、操作も受け付けない。
 //! 2. 右耳が動くときに先頭の丸が移動の中間に来るように、背景の丸のイントロを始める。
-//!    同時に、地の色が通常のテーマのカードの色から、中央から広がる丸でブランド化されたテーマの色へ、丸と同じ時間と緩急で
+//!    右耳が動く0.5秒前から、地の色が通常のテーマのカードの色から、中央から広がる丸でブランド化されたテーマの色へ、丸と同じ緩急で1秒かけて
 //!    塗り替わる（サイトの `apps/web/src/styles.css` の `.brand-wipe`。`wipe.rs`）。丸は、ブランドの色になった側にだけ見える。
 //! 3. 丸が全部入ったら（ロゴの再生はそれより先に終わる）、ロゴを置き場所へ移しながら、ほかの要素を浮かび上がらせる。
 //!
@@ -49,7 +49,7 @@ pub struct Intro {
     fallback: Option<Instant>,
 }
 
-/// ロゴを始めてから、丸とワイプを始めるまで。
+/// ロゴを始めてから、丸を始めるまで。
 fn sweep() -> Duration {
     Duration::from_secs_f64(RIGHT_EAR_FRAME / LOGO_FRAME_RATE)
         - Duration::from_millis(Motion::Gather.duration_ms()) / 2
@@ -68,7 +68,13 @@ impl Intro {
             .or_else(|| status.started.map(|at| at + sweep()));
         // 塗り替えを見せるのは最初のイントロだけ。ほかの画面から戻ったときは、はじめからブランドの色にする
         let brand = if animated && !self.shown {
-            bubbles
+            self.fallback
+                .or_else(|| {
+                    status.started.map(|at| {
+                        at + Duration::from_secs_f64(RIGHT_EAR_FRAME / LOGO_FRAME_RATE)
+                            - Duration::from_millis(500)
+                    })
+                })
                 .and_then(|at| now.checked_duration_since(at))
                 .map_or(0.0, design::intro_wipe)
         } else {
@@ -173,12 +179,13 @@ mod tests {
         let sweep_at = t0 + Duration::from_millis(1200);
         assert_eq!(intro.stage(t0, true).bubbles, Some(sweep_at));
         assert_eq!(
-            intro.stage(sweep_at - Duration::from_millis(1), true).brand,
+            intro.stage(t0 + Duration::from_millis(1500), true).brand,
             0.0
         );
         let mid = intro.stage(t0 + Duration::from_secs(2), true).brand;
         assert!((mid - 0.5).abs() < 0.001);
-        let end = sweep_at + Duration::from_millis(1600);
+        let end = t0 + Duration::from_millis(2500);
+        assert!(intro.stage(t0 + Duration::from_millis(2400), true).brand < 1.0);
         assert_eq!(intro.stage(end, true).brand, 1.0);
         // 動きのないときは、はじめからブランド化されたテーマ
         assert_eq!(Intro::default().stage(t0, false).brand, 1.0);
