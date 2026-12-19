@@ -80,7 +80,8 @@ impl<B: VrBackend> Kernel<B> {
         if self.pending_os_input.is_empty() {
             return;
         }
-        let foreground = self.os_keyboard().foreground;
+        let settings = self.os_keyboard();
+        let (foreground, denied) = (settings.foreground, settings.denied);
         let (now, pending) = (Instant::now(), std::mem::take(&mut self.pending_os_input));
         let mut waiting: Vec<PanelId> = Vec::new();
         // 先に送るキーを待っている、変換した文字がある。別のパネルのキーも、それを追い越さない。
@@ -124,11 +125,11 @@ impl<B: VrBackend> Kernel<B> {
                             logger::warn!("failed to send keys to the OS", error = e);
                         }
                     }
-                    // OS がキーの送信先を教えない（Wayland の portal でキーの送信を断られたなど）ときは、キーと同じく、変換した
-                    // 文字も出さない（OS の部品を通すと、キーの送信の許可によらず入力欄に入れられる）。出していた文字列は消せる。
-                    OsInput::Composed(command) if key.target == 0 && writes(&command) => {
+                    // 利用者が OS へのキーの送信を許さなかった（Wayland の portal で断った）ときは、変換した文字も出さない（OS の
+                    // 部品を通すと、キーの送信の許可によらず入力欄に入れられる）。出していた文字列は消せる。
+                    OsInput::Composed(command) if denied && writes(&command) => {
                         logger::warn!(
-                            "dropped composed text because the OS input target is unavailable",
+                            "dropped composed text because sending keys to the OS was not allowed",
                             panel = key.panel
                         );
                     }
@@ -396,19 +397,30 @@ mod tests {
         assert!(kernel.pending_desktop_ime.is_empty());
     }
 
-    /// OS がキーの送信先を教えないとき（キーの送信を断られたなど）は、変換した文字も入力欄に出さない。出していた文字列は消す。
+    /// 利用者が OS へのキーの送信を許さなかったときは、変換した文字も入力欄に出さない。出していた文字列は消す。
     #[test]
-    fn composed_text_is_not_written_without_an_os_input_target() {
-        use std::sync::{Arc, atomic::AtomicU64, atomic::AtomicUsize};
+    fn composed_text_is_not_written_when_sending_keys_was_denied() {
         use subsystems::ime::{Segment, desktop::Desktop};
+        struct Denied;
+        impl subsystems::os::keyboard::Host for Denied {
+            fn settings(&mut self) -> Settings {
+                Settings {
+                    denied: true,
+                    ..Settings::default()
+                }
+            }
+            fn send(&mut self, _: Output) -> std::io::Result<()> {
+                Err(std::io::Error::other("denied"))
+            }
+        }
         let mut kernel = Kernel::with_backend(vr::mock::MockBackend::default(), Default::default());
         let panel = kernel
             .add_panel("os", Pose::IDENTITY, Vec2::ONE, (4, 2))
             .unwrap();
-        kernel.os_keyboard = Some(Watcher::with_host(FakeOs {
-            foreground: Arc::new(AtomicU64::new(0)),
-            sent: Arc::new(AtomicUsize::new(0)),
-        }));
+        kernel.os_keyboard = Some(Watcher::with_host(Denied));
+        while !kernel.os_keyboard().denied {
+            std::thread::sleep(Duration::from_millis(1));
+        }
         let (desktop, commands, _) = Desktop::fixed();
         kernel.set_desktop_ime(desktop);
         let clear = Command::Preedit {
