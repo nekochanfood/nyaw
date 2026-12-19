@@ -41,6 +41,7 @@ fn only_the_current_field_can_leave_or_cancel() {
         events,
         field: AtomicIsize::new(0),
         id: AtomicU64::new(0),
+        changing: Mutex::new(()),
     };
     let field = |present: u32, secret: u32, number: u32| {
         [present, secret, number].map(u32::to_ne_bytes).concat()

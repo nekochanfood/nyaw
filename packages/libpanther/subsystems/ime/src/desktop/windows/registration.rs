@@ -86,8 +86,11 @@ pub(in super::super) fn registered() -> Option<bool> {
     let version = read(HKEY_LOCAL_MACHINE, &class_key(), VERSION, RRF_RT_REG_DWORD);
     let current = version.is_some_and(|v| v == PROTOCOL.to_ne_bytes());
     let placed = LIBRARIES.iter().zip(READ_VIEWS).all(|((name, _), view)| {
-        let bundled = fs::read(sources.join(name)).ok();
-        library(view).is_some_and(|path| fs::read(path).ok() == bundled)
+        // 両方を読めたときだけ比べる（読めないもの同士を、同じ内容とみなさない）。
+        let Ok(bundled) = fs::read(sources.join(name)) else {
+            return false;
+        };
+        library(view).is_some_and(|path| fs::read(path).is_ok_and(|placed| placed == bundled))
     });
     Some(current && placed)
 }
@@ -217,8 +220,8 @@ fn register() -> Result<()> {
 }
 
 /// DLL を写すディレクトリ（内容 `hash` ごと）を用意し、`sources` の DLL を写す。読み込まれていて書き換えられない DLL が同じ
-/// 内容なら、今の登録が指しているディレクトリに限ってそのまま使う。登録を解いたときの DLL は、次に Windows を起動したときに
-/// 消える予約をしてあるので（[`remove_libraries`]）、別のディレクトリに写す。
+/// 内容なら、今の登録が指しているディレクトリに限ってそのまま使う。ほかに残っているディレクトリは使わない（登録を解いたときの
+/// DLL は、次に Windows を起動したときに消える予約をしてあるので（[`remove_libraries`]）、写し直しても消える）。
 fn directory(place: &Path, hash: u64, sources: &Path) -> Result<PathBuf> {
     let current =
         library(RRF_SUBKEY_WOW6464KEY).and_then(|path| path.parent().map(Path::to_path_buf));
@@ -228,6 +231,9 @@ fn directory(place: &Path, hash: u64, sources: &Path) -> Result<PathBuf> {
             0 => place.join(format!("{hash:016x}")),
             n => place.join(format!("{hash:016x}-{n}")),
         };
+        if directory.exists() && current.as_deref() != Some(directory.as_path()) {
+            continue;
+        }
         fs::create_dir_all(&directory)?;
         let copied = LIBRARIES.iter().try_for_each(|(library, _)| {
             let to = directory.join(library);
@@ -253,6 +259,8 @@ fn directory(place: &Path, hash: u64, sources: &Path) -> Result<PathBuf> {
 
 fn unregister() -> Result<()> {
     // 解けなかったものがあっても残りを解き、最後に知らせる（アンインストーラーは終了コードを見る）。既に無いものは解けたとみなす。
+    // 解けなかったものがあれば、CLSID の鍵（登録した入力言語を含む）と DLL は残す。次に解くとき（アンインストーラーは CLSID の
+    // 鍵があるかで決める）に、解けなかった入力言語も解き直せる。
     let mut failed: Option<windows::core::Error> = None;
     let mut check = |result: windows::core::Result<()>| {
         if let Err(e) = result
@@ -271,6 +279,9 @@ fn unregister() -> Result<()> {
             check(profiles.UnregisterProfile(&CLSID, language, &PROFILE, 0));
         }
     }
+    if let Some(e) = failed {
+        return Err(e.into());
+    }
     for (_, view) in LIBRARIES {
         for key in [format!(r"{}\InprocServer32", class_key()), class_key()] {
             let gone =
@@ -287,10 +298,7 @@ fn unregister() -> Result<()> {
     if let Some(parent) = place.parent() {
         let _ = fs::remove_dir(parent);
     }
-    match failed {
-        Some(e) => Err(e.into()),
-        None => Ok(()),
-    }
+    Ok(())
 }
 
 /// PC に入っている入力言語と [`LANGUAGE`]。

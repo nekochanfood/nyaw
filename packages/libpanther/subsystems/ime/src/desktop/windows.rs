@@ -5,7 +5,7 @@
 
 use std::{
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicIsize, AtomicU64, Ordering},
         mpsc::{self, Sender},
     },
@@ -106,6 +106,8 @@ struct Shared {
     field: AtomicIsize,
     /// 文字を入れる先の入力欄の番号（[`Field::id`]）。無ければ 0。
     id: AtomicU64,
+    /// 入れる先を変えて知らせる間、持つ（入力欄からの知らせと送れなかったときの後始末で、番号と知らせの順が入れ違わない）。
+    changing: Mutex<()>,
 }
 
 impl Link {
@@ -115,6 +117,7 @@ impl Link {
             events,
             field: AtomicIsize::new(0),
             id: AtomicU64::new(0),
+            changing: Mutex::new(()),
         });
         let (opened, ready) = mpsc::channel();
         let for_window = shared.clone();
@@ -143,28 +146,30 @@ impl Link {
         // 入力欄のあったプロセスが終わっていたか、応答しなかった。応答しなかっただけなら、間を空けて今の入力欄を尋ね直す
         // （同じ入力欄のままでも、サービスは知らせ直さないため）。届かなかった文字列は送り直さない（相手が受け取っていれば、
         // 二重に入る）。
-        if sent.is_err() && self.shared.leave(field) {
-            let _ = self.shared.events.send(Event::Field(None));
-            if unsafe { IsWindow(Some(hwnd(field))) }.as_bool() {
-                let server = self.server;
-                let _ = thread::Builder::new()
-                    .name("ime-field-ask".into())
-                    .spawn(move || ask_again(server, field));
-            }
+        if sent.is_err()
+            && self.shared.leave(field)
+            && unsafe { IsWindow(Some(hwnd(field))) }.as_bool()
+        {
+            let server = self.server;
+            let _ = thread::Builder::new()
+                .name("ime-field-ask".into())
+                .spawn(move || ask_again(server, field));
         }
         sent
     }
 }
 
 impl Shared {
-    /// 入れる先が `field` のままなら、無くす。
+    /// 入れる先が `field` のままなら、無くして知らせる。
     fn leave(&self, field: isize) -> bool {
+        let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
         let left = self
             .field
             .compare_exchange(field, 0, Ordering::AcqRel, Ordering::Acquire)
             .is_ok();
         if left {
             self.id.store(0, Ordering::Release);
+            let _ = self.events.send(Event::Field(None));
         }
         left
     }
@@ -179,6 +184,7 @@ impl Shared {
                 let [present, secret, number] = [a, b, c].map(u32::from_ne_bytes);
                 if present != 0 {
                     let id = (from as u64) << 32 | u64::from(number);
+                    let _changing = self.changing.lock().unwrap_or_else(|e| e.into_inner());
                     self.field.store(from, Ordering::Release);
                     self.id.store(id, Ordering::Release);
                     let _ = self.events.send(Event::Field(Some(Field {
@@ -186,7 +192,6 @@ impl Shared {
                         secret: secret != 0,
                     })));
                 } else if self.leave(from) {
-                    let _ = self.events.send(Event::Field(None));
                     select_again();
                 }
                 true

@@ -486,9 +486,15 @@ private:
             return result;
         };
         auto session = Make<Edit<decltype(edit)>>(edit);
+        if (!session) return false;
+        // まず、すぐに書く。この処理はキーの入力より先に行うので、すぐに書ければ、続けて打たれたキーより先に入る。すぐに書かせない
+        // 入力欄でだけ、書けるようになってから書かせる（そのときは、続けて打たれたキーが先に届くことがある）。
         HRESULT result = E_FAIL;
-        return session &&
-               SUCCEEDED(context->RequestEditSession(client_, session.Get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, &result));
+        if (SUCCEEDED(context->RequestEditSession(client_, session.Get(), TF_ES_SYNC | TF_ES_READWRITE, &result)) &&
+            result != TF_E_SYNCHRONOUS) {
+            return true;
+        }
+        return SUCCEEDED(context->RequestEditSession(client_, session.Get(), TF_ES_ASYNC | TF_ES_READWRITE, &result));
     }
 
     // 書けなかった。始めた変換は、字を消してから終え、後の書き込みに残さない。確定だった字は、前面がこのスレッドのウィンドウの
@@ -587,6 +593,22 @@ private:
         if (!inputs.empty()) SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
     }
 
+    // 入力欄を離れた。出していた変換中の文字列を消して変換を終える。取り消しとしては知らせない（アプリは変換を続け、次の入力欄に
+    // 出し直す。離れたことは `Tell` で知らせる）。
+    void Leave() {
+        if (!composition_) return;
+        ComPtr<ITfComposition> done;
+        ComPtr<ITfContext> context;
+        done.Swap(composition_);
+        context.Swap(context_);
+        auto edit = [done](TfEditCookie cookie) -> HRESULT {
+            ComPtr<ITfRange> range;
+            if (SUCCEEDED(done->GetRange(&range))) range->SetText(cookie, 0, L"", 0);
+            return done->EndComposition(cookie);
+        };
+        Session(context.Get(), TF_ES_ASYNCDONTCARE | TF_ES_READWRITE, Make<Edit<decltype(edit)>>(edit).Get());
+    }
+
     // 変換中の文字列を残したまま、変換を終える。
     void Finish() {
         if (!composition_) return;
@@ -614,7 +636,7 @@ private:
     void Report() {
         if (!window_) return;
         ComPtr<ITfContext> context = active_ ? Focused() : nullptr;
-        if (composition_ && context != context_) Finish();
+        if (composition_ && context != context_) Leave();
         const HWND server = Server();
         if (active_) {
             SetTimer(window_, 1, 1000, nullptr);

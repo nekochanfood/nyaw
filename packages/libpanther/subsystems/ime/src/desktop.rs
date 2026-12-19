@@ -7,7 +7,7 @@
 
 use std::sync::{
     Arc,
-    atomic::{AtomicUsize, Ordering},
+    atomic::{AtomicBool, AtomicUsize, Ordering},
     mpsc::{self, Receiver, Sender},
 };
 
@@ -221,8 +221,15 @@ fn work(
     open: impl Fn(Sender<Event>) -> Result<Box<dyn Host>>,
 ) {
     let mut link: Option<Box<dyn Host>> = None;
+    // 登録を解いている（管理者の確認を待っている）。その間はつながない（解こうとしているサービスを選び直さない）。解けなかった
+    // ときも自動ではつなぎ直さず、利用者が配列を選び直すのを待つ。
+    let unregistering = Arc::new(AtomicBool::new(false));
     for command in commands {
         let result = match (command, &link) {
+            (Command::Connect, _) if unregistering.load(Ordering::Acquire) => {
+                let _ = events.send(Event::Connected(false));
+                Err("the text service is being unregistered".into())
+            }
             (Command::Check, _) => {
                 check(events, &supported);
                 Ok(())
@@ -232,18 +239,30 @@ fn work(
                 if !on && link.take().is_some() {
                     let _ = events.send(Event::Connected(false));
                 }
+                if !on {
+                    unregistering.store(true, Ordering::Release);
+                }
                 // 利用者が答えるまで戻らないので、ほかの依頼を待たせない。
-                let (events, supported) = (events.clone(), supported.clone());
-                std::thread::Builder::new()
+                let (sender, asking, waiting) =
+                    (events.clone(), supported.clone(), unregistering.clone());
+                let spawned = std::thread::Builder::new()
                     .name("ime-register".into())
                     .spawn(move || {
                         if let Err(e) = registration::request(on) {
                             logger::warn!("the text service was not registered", error = e);
                         }
-                        check(&events, supported);
-                    })
-                    .map(drop)
-                    .map_err(Into::into)
+                        waiting.store(false, Ordering::Release);
+                        check(&sender, asking);
+                    });
+                match spawned {
+                    Ok(_) => Ok(()),
+                    // 頼めなかったときも、今の状態を返す。
+                    Err(e) => {
+                        unregistering.store(false, Ordering::Release);
+                        check(events, &supported);
+                        Err(e.into())
+                    }
+                }
             }
             (Command::Connect, Some(link)) => {
                 link.announce();
