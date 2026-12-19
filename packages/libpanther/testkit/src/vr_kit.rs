@@ -26,6 +26,10 @@ const DRAG_SETTLE: usize = 60;
 const OFF_GAZE_DEG: f32 = 45.0;
 const TURNED_AWAY_DEG: f32 = 45.0;
 const ROLLED_DEG: f32 = 15.0;
+/// How many times [`VrKit::check_usable`] aims again at a panel that moved while it aimed, and how far (m) the center may
+/// move in that frame for the laser to still count as on it.
+const AIM_TRIES: usize = 4;
+const AIM_SETTLED_M: f32 = 0.001;
 
 /// A virtual controller. Converts the actions being pressed into raw input appropriate for the model and feeds them to the VR mock.
 struct VirtualController {
@@ -174,6 +178,8 @@ impl<'a, V: Render> VrKit<'a, V> {
         if status.closed || status.hidden {
             return Err("not shown".into());
         }
+        // Checked before aiming too, so that a panel that is not in front does not get hovered.
+        self.check_facing(panel)?;
         // While the trigger is held, the laser stays on the panel it pressed (capture), so it can't show whether
         // something covers this panel. Without it, the laser lands on the nearest panel along the ray.
         if self
@@ -184,10 +190,27 @@ impl<'a, V: Render> VrKit<'a, V> {
         {
             return Err("the trigger is held, so what covers it can't be told".into());
         }
-        // Aim first, then read the poses: aiming steps a frame, and a panel that follows the head moves on every frame,
-        // so the angles are checked on the same pose the laser is checked on.
-        let center = self.kernel.panel(panel).pose.position;
-        self.aim_at(center);
+        // Aiming steps a frame, and a panel that follows the head moves on every frame. Aim again until the laser is on
+        // the center the panel has now, and check the angles on that same pose.
+        let mut center = self.kernel.panel(panel).pose.position;
+        for _ in 0..AIM_TRIES {
+            self.aim_at(center);
+            let now = self.kernel.panel(panel).pose.position;
+            if now.distance(center) <= AIM_SETTLED_M {
+                self.check_facing(panel)?;
+                // Not `status().pointed`, which is also true while the laser is on a popover over the panel.
+                if !self.kernel.pointing_hands(panel).contains(&self.active) {
+                    return Err("the laser does not reach its center".into());
+                }
+                return Ok(());
+            }
+            center = now;
+        }
+        Err("it keeps moving, so the laser can't be aimed at its center".into())
+    }
+
+    /// The angle part of [`Self::check_usable`]: near the center of the view, facing the head, and level.
+    fn check_facing(&self, panel: PanelId) -> Result<(), String> {
         let (head, p) = (self.kernel.hmd(), self.kernel.panel(panel));
         let to = p.pose.position - head.position;
         let deg = |a: Vec3, b: Vec3| a.angle_between(b).to_degrees();
@@ -209,10 +232,6 @@ impl<'a, V: Render> VrKit<'a, V> {
             if angle.is_nan() || angle > limit {
                 return Err(format!("{angle:.0}° {what} (up to {limit:.0}°)"));
             }
-        }
-        // Not `status().pointed`, which is also true while the laser is on a popover over the panel.
-        if !self.kernel.pointing_hands(panel).contains(&self.active) {
-            return Err("the laser does not reach its center".into());
         }
         Ok(())
     }
