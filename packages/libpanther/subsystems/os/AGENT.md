@@ -12,6 +12,7 @@ OS 固有の条件付きコンパイル（`#[cfg(windows)]` 等）は、その�
 - **起動用のパス (`launch_path`)**: アプリを次回起動するときに指定するパスを返す（SteamVR の自動起動の登録に使う）。通常は実行ファイルである。Linux の AppImage では実行ファイルが一時的なマウント先にあり、終了すると参照できなくなるため、AppImage ファイルを返す。ランタイムが設定する `APPIMAGE` と `APPDIR` は子プロセスにも引き継がれるため、実行ファイルが `APPDIR` の下にある場合に限って採用する。
 - **高精度タイマー (`precise_timers`)**: Windows 環境においてスリープ精度の低下を防ぐため、OS のタイマー分解能を 1ms に引き上げる。
 - **システム言語検出 (`ui_language`)**: OS の表示言語を取得し、言語のコード（`"ja"`、`"fr"` など。地域は含まない）を返す（決まっていなければ `None`）。どの言語に対応するかは上位層が決める。
+- **昇格の検出 (`elevated`)**: 管理者に昇格した権限（Linux では root）で動いているかを返す。調べられなければ、昇格しているものとして扱う。
 - **ランタイム検出**: システムにインストールされている OpenVR パス定義ファイルや OpenXR ランタイムマニフェストの位置を探索する。
 
 ## アプリの識別情報
@@ -49,6 +50,7 @@ file_uri_path(uri);         // file の URI が指すパスの取得（Linux の
 precise_timers();           // 高精度タイマーの有効化
 high_gpu_priority();        // GPU プロセス優先度の引き上げ
 ui_language();              // OS 表示言語の取得
+elevated();                 // 管理者（Linux では root）の権限で動いているか
 openvr_paths_file();        // OpenVR 設定ファイルのパス取得
 openxr_runtime_manifest();  // OpenXR アクティブランタイムマニフェストのパス取得
 attach_console();           // 親コンソールへのアタッチ（--console 指定時）

@@ -221,7 +221,8 @@ declare nyaw: {
 	},
 	-- plugin.toml の connect に書いた http か https のオリジンへの要求（connect に http(s) を書いたときだけある）。
 	-- 要求は別のスレッドで送り、応答か失敗が来たら callback を呼ぶ。同時に 4 つまで、本文は 1 MiB まで、15 秒で失敗に
-	-- する。リダイレクトはたどらない（3xx をそのまま返す）。render の中で頼んだ要求は送らない。戻り値は要求の ID。
+	-- する。リダイレクトはたどらない（3xx をそのまま返す）。Host ヘッダーは指定できない。
+	-- インターネットの名前がこの PC や LAN のアドレスを指していたら失敗にする（ws も同じ）。render の中で頼んだ要求は送らない。戻り値は要求の ID。
 	http: {
 		request: (spec: HttpRequest, callback: (response: HttpResponse) -> ()) -> number,
 	},

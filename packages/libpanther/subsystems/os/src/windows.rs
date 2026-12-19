@@ -61,6 +61,33 @@ pub fn high_gpu_priority() -> bool {
     }
 }
 
+/// 管理者に昇格した権限で動いているか。調べられなければ、昇格しているものとして扱う（権限を絞る判断に使うため）。
+pub fn elevated() -> bool {
+    use windows::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows::Win32::Security::{
+        GetTokenInformation, TOKEN_ELEVATION, TOKEN_QUERY, TokenElevation,
+    };
+    use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut token = HANDLE::default();
+    let mut elevation = TOKEN_ELEVATION::default();
+    let mut len = 0;
+    // SAFETY: 自プロセスのトークンを開き、大きさを渡した構造体に書かせてから閉じる。
+    unsafe {
+        if OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token).is_err() {
+            return true;
+        }
+        let read = GetTokenInformation(
+            token,
+            TokenElevation,
+            Some((&raw mut elevation).cast()),
+            size_of::<TOKEN_ELEVATION>() as u32,
+            &mut len,
+        );
+        let _ = CloseHandle(token);
+        read.is_err() || elevation.TokenIsElevated != 0
+    }
+}
+
 /// コンソールを持たない（`windows` サブシステムの）プロセスに標準エラー出力の先を用意する。
 /// 端末から起動されていればその端末に、そうでなければ新しいコンソールウィンドウを作成する。既に存在すれば何も行わない。
 pub fn attach_console() {
