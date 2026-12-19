@@ -162,10 +162,11 @@ fn attach(panel: PanelId, cx: &mut App) {
 }
 
 /// 変換しない打鍵を送る。文字は入力欄へ直接入れる（キーで送ると、OS 側の IME が変換を始めることがある）。文字の出ないキーと
-/// ショートカットは、キーのまま送る。
+/// ショートカットは、キーのまま送る。OS 側の IME がオフと分かっていれば、文字もキーのまま送る（文字として入れると、どのキーを
+/// 打ったかがアプリに伝わらず、ゲームの操作や 1 文字のショートカットが働かない）。
 pub(super) fn type_input(panel: PanelId, input: KeyboardInput, cx: &mut App) {
     let stroke = &input.stroke;
-    if target(cx).is_some() {
+    if target(cx).is_some() && !crate::keyboard::system_keyboard(cx).plain_keys {
         if stroke.composing && !stroke.shortcut() {
             return;
         }

@@ -39,8 +39,10 @@ impl Backend {
             let mut open = 0usize;
             let mut mode = 0usize;
             let ime = ImmGetDefaultIMEWnd(window);
+            // IME が無いか、オフと答えた（答えなければ分からない）。
+            let mut plain_keys = !window.is_invalid() && ime.is_invalid();
             if !ime.is_invalid() {
-                let _ = SendMessageTimeoutW(
+                let answered = SendMessageTimeoutW(
                     ime,
                     WM_IME_CONTROL,
                     WPARAM(5),
@@ -49,6 +51,7 @@ impl Backend {
                     30,
                     Some(&mut open),
                 );
+                plain_keys = answered.0 != 0 && open == 0;
                 let _ = SendMessageTimeoutW(
                     ime,
                     WM_IME_CONTROL,
@@ -79,6 +82,7 @@ impl Backend {
                 num_lock: GetKeyState(0x90) & 1 != 0,
                 error: None,
                 denied: false,
+                plain_keys,
             }
         }
     }

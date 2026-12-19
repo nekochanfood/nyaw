@@ -418,3 +418,105 @@ fn cancelling_while_leaving_disconnects(cx: &mut TestAppContext) {
     cx.update(|cx| event(Event::Cancelled, cx));
     assert_eq!(requests(cx), [Output::Disconnect]);
 }
+
+/// OS へ送られたキーの操作（どのキーを、どの修飾キーと一緒に打ったか）。キー以外のものが送られていれば失敗する。
+fn keys_sent(cx: &mut TestAppContext) -> Vec<Stroke> {
+    cx.update(|cx| {
+        let panels = &mut cx.default_global::<crate::PanelControl>().panels;
+        let commands = std::mem::take(&mut panels.entry(0).or_default().commands);
+        let strokes = commands.into_iter().filter_map(|c| match c {
+            PanelCommand::TypeToOs { stroke, .. } => Some(stroke),
+            PanelCommand::ComposeToOs(output) => panic!("{output:?}"),
+            _ => None,
+        });
+        strokes.collect()
+    })
+}
+
+/// 文字を打つ以外の操作（ショートカット、編集と移動のキー、ファンクションキー、修飾キーの単押し）は、nyaw のキーボードを
+/// 選んでいても、OS の配列に従うときと同じキーで届く。文字として打ったり、入力欄へ入れたりしない。
+#[gpui::test]
+fn shortcuts_and_editing_keys_reach_the_os_unchanged(cx: &mut TestAppContext) {
+    open(cx);
+    let db = crate::keyboard::view::database().as_ref().unwrap();
+    let mut keys = db.keyboard(&Layout::new("us", "")).unwrap();
+    let alone = [
+        "BKSP", "DELE", "INS", "RTRN", "TAB", "ESC", "LEFT", "RGHT", "UP", "DOWN", "HOME", "END",
+        "PGUP", "PGDN", "FK01", "FK02", "FK05", "FK11", "FK12", "PRSC", "MENU",
+    ];
+    let with_modifiers: [&[&str]; 25] = [
+        &["LCTL", "AC01"],
+        &["LCTL", "AB03"],
+        &["LCTL", "AB04"],
+        &["LCTL", "AB02"],
+        &["LCTL", "AB01"],
+        &["LCTL", "AE01"],
+        &["LCTL", "SPCE"],
+        &["LCTL", "BKSP"],
+        &["LCTL", "LEFT"],
+        &["LCTL", "RTRN"],
+        &["LCTL", "LFSH", "AD05"],
+        &["LCTL", "LFSH", "ESC"],
+        &["LCTL", "LFSH", "RGHT"],
+        &["LCTL", "LALT", "DELE"],
+        &["LFSH", "LEFT"],
+        &["LFSH", "TAB"],
+        &["LFSH", "RTRN"],
+        &["LFSH", "INS"],
+        &["LALT", "TAB"],
+        &["LALT", "FK04"],
+        &["LALT", "AC04"],
+        &["LWIN", "AC03"],
+        &["LWIN", "LFSH", "AC02"],
+        // 単押し（スタート メニュー、メニュー バー）。
+        &["LWIN", "LWIN"],
+        &["LALT", "LALT"],
+    ];
+    let single = alone.iter().map(std::slice::from_ref);
+    for names in single.chain(with_modifiers) {
+        let codes: Vec<u16> = names.iter().map(|n| keys.code(n).expect(n)).collect();
+        let (&key, held) = codes.split_last().unwrap();
+        for &modifier in held {
+            assert!(keys.click(modifier).is_none(), "{names:?}");
+        }
+        let stroke = keys.click(key).expect("a stroke");
+        let layout = keys.layout.clone();
+        let input = || KeyboardInput {
+            stroke: stroke.clone(),
+            layout: layout.clone(),
+        };
+        // OS の配列に従うとき。
+        cx.update(|cx| send_key(0, input(), cx));
+        let expected = keys_sent(cx);
+        assert_eq!(
+            (expected[0].code, &expected[0].held[..]),
+            (key, if held == [key] { &[][..] } else { held }),
+            "{names:?}"
+        );
+        // nyaw のキーボードを選んでいるとき。エンジンは使わない（`no_engine_takes_the_shortcuts_and_editing_keys`）。
+        cx.update(|cx| crate::keyboard::send_key(0, input(), cx));
+        cx.run_until_parked();
+        assert!(matches!(sent(cx)[..], [Command::Key(_)]), "{names:?}");
+        answer(cx, "", "", false);
+        assert_eq!(keys_sent(cx), expected, "{names:?}");
+    }
+}
+
+/// 変換しない文字は、OS 側の IME がオフと分かっていればキーのまま送り（どのキーを打ったかがアプリに伝わる）、そうでなければ
+/// 文字として入れる。変換して確定した文字列は、どちらでも文字として入れる。
+#[gpui::test]
+fn unconverted_letters_are_sent_as_keys_when_the_os_ime_is_off(cx: &mut TestAppContext) {
+    open(cx);
+    for (plain, expected) in [(false, "+w"), (true, "key 17")] {
+        cx.update(|cx| {
+            let ctl = cx.default_global::<crate::PanelControl>();
+            ctl.os_keyboard.plain_keys = plain;
+        });
+        tap("AD02", cx);
+        answer(cx, "", "", false);
+        assert_eq!(outputs(cx), [expected]);
+        tap("AC01", cx);
+        answer(cx, "亜", "", true);
+        assert_eq!(outputs(cx), ["+亜"]);
+    }
+}
