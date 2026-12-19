@@ -143,6 +143,19 @@ impl Controller {
     pub fn set_popups(&self, popups: Vec<Popup>) {
         *self.popups.lock().unwrap() = popups.into();
     }
+    /// 届いた処理（[`Stream::run_in_order`]）を実行し、件数を返す。ほかの入力は捨てる。
+    pub fn run_queued(&self) -> usize {
+        self.input
+            .try_iter()
+            .filter_map(|input| match input {
+                Input::Run(run) => {
+                    run();
+                    Some(())
+                }
+                _ => None,
+            })
+            .count()
+    }
     pub fn touches(&self) -> Vec<Touch> {
         self.input
             .try_iter()

@@ -44,7 +44,46 @@ pub enum Output {
 }
 
 enum Command {
-    Send { target: u64, output: Output },
+    Send {
+        target: u64,
+        output: Output,
+    },
+    /// 入力先を問わず送る（[`Held`]）。修飾キーの状態は OS 全体で 1 つのため。
+    Modifiers {
+        keys: Vec<KeyEvent>,
+        done: Option<mpsc::Sender<()>>,
+    },
+}
+
+/// 修飾キーを押したままにする間（[`Watcher::hold`]）。[`Self::press`] で押し、破棄で離す。
+pub struct Held {
+    commands: mpsc::Sender<Command>,
+    keys: Vec<u16>,
+}
+
+impl Held {
+    /// 押して、OS への送信を待つ（直後のマウス入力に修飾が付くように）。監視スレッドが詰まっていれば、待たずに戻る。
+    pub fn press(&self) {
+        let (done, sent) = mpsc::channel();
+        let keys = self.keys.iter().map(|&code| KeyEvent { code, down: true });
+        let command = Command::Modifiers {
+            keys: keys.collect(),
+            done: Some(done),
+        };
+        if self.commands.send(command).is_ok() {
+            let _ = sent.recv_timeout(Duration::from_millis(200));
+        }
+    }
+}
+
+impl Drop for Held {
+    fn drop(&mut self) {
+        let keys = self.keys.iter().rev();
+        let _ = self.commands.send(Command::Modifiers {
+            keys: keys.map(|&code| KeyEvent { code, down: false }).collect(),
+            done: None,
+        });
+    }
 }
 
 /// 監視・送信を同一オーナーで実行する。テストでは実 OS の代わりに記録用ホストを注入可能。
@@ -114,6 +153,15 @@ impl Watcher {
                         updated.error = last_error.clone().or(updated.error);
                         *shared.lock().unwrap() = updated;
                     }
+                    Ok(Command::Modifiers { keys, done }) => {
+                        last_error = backend
+                            .send(Output::Keys(keys))
+                            .err()
+                            .map(|e| e.to_string());
+                        if let Some(done) = done {
+                            let _ = done.send(());
+                        }
+                    }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
@@ -124,6 +172,14 @@ impl Watcher {
 
     pub fn settings(&self) -> Settings {
         self.state.lock().unwrap().clone()
+    }
+
+    /// 修飾キー `keys`（evdev キーコード）を押したままにするための [`Held`]。
+    pub fn hold(&self, keys: &[u16]) -> Held {
+        Held {
+            commands: self.commands.clone(),
+            keys: keys.to_vec(),
+        }
     }
 
     pub fn send(&self, target: u64, output: Output) -> io::Result<()> {

@@ -530,6 +530,26 @@ impl Keyboard {
             .any(|(k, _)| k.to_evdev() == u32::from(code))
     }
 
+    /// 押している修飾キー（Caps Lock などのロックキーは除く）。マウスの操作に修飾を付けるときに OS で押す。
+    pub fn held_modifiers(&self) -> Vec<u16> {
+        self.held
+            .iter()
+            .filter(|(key, _)| !self.held_as_caps.contains(key))
+            .map(|(key, _)| key.to_evdev() as u16)
+            .filter(|&code| {
+                !matches!(code, CAPS_LOCK | NUM_LOCK)
+                    && self.symbols(code).iter().any(|s| s.is_modifier())
+            })
+            .collect()
+    }
+
+    /// 押している修飾キーを、キー以外の操作（クリックなど）と組み合わせた。離すときにキー単独のストロークを送らない。
+    pub fn use_held(&mut self) {
+        for (_, used) in &mut self.held {
+            *used = true;
+        }
+    }
+
     fn symbols(&self, code: u16) -> Vec<Keysym> {
         self.lookup
             .lookup(
@@ -1041,6 +1061,14 @@ mod tests {
         assert_eq!(stroke.held, [ctrl, shift]);
         assert!(stroke.control && stroke.shift && stroke.text.is_empty());
         assert!(!keyboard.is_on(ctrl) && !keyboard.is_on(shift));
+        keyboard.click(ctrl);
+        keyboard.click(58);
+        assert_eq!(keyboard.held_modifiers(), [ctrl]);
+        keyboard.use_held();
+        assert!(
+            keyboard.click(ctrl).is_none(),
+            "クリックに使った修飾キーは単独で送らない"
+        );
         keyboard.reset();
         assert_eq!(keyboard.click(tab).unwrap().code, tab);
         assert!(!keyboard.is_on(tab));

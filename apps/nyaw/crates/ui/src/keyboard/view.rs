@@ -1,6 +1,6 @@
 use super::{
     InputRouting, KeyboardInput, catalog, ime,
-    keycap::{Swaps, key_legend},
+    keycap::{Swaps, is_toggled, key_legend, toggled_color},
     send_key,
     sound::{jittered_pitch, key_sound},
     swap, system_keyboard,
@@ -14,7 +14,7 @@ use gpui::{App, Context, Window, div, prelude::*, px, rgba, uniform_list};
 use kernel::{
     PanelId,
     subsystems::{
-        keyboard::{self, Database, Keyboard, KeyboardType, Latch, Layout},
+        keyboard::{self, Database, Keyboard, KeyboardType, Layout},
         os::keyboard::Settings,
     },
 };
@@ -115,6 +115,8 @@ pub struct KeyboardView {
     pub kind: KeyboardType,
     /// 最後に参照した全体設定の種類（変更時のみ [`Self::kind`] に反映する）。
     seen_kind: KeyboardType,
+    /// 前にキーを押した時点の [`crate::PanelControl::modified_clicks`]。
+    modified_clicks: u64,
     pub source: LayoutSource,
     pub loading: bool,
     pub error: Option<String>,
@@ -218,6 +220,7 @@ impl KeyboardView {
             layouts: Vec::new(),
             kind,
             seen_kind: kind,
+            modified_clicks: 0,
             source: LayoutSource::System,
             loading: true,
             error: None,
@@ -427,6 +430,15 @@ impl KeyboardView {
     pub fn press(&mut self, code: u16, cx: &mut App) -> Option<KeyboardInput> {
         if !self.ready() || self.is_globe(code) {
             return None;
+        }
+        // 押している修飾キーを配信のクリックに使っていたら、離すときに単独のキーとして送らない。
+        let clicks = cx
+            .try_global::<crate::PanelControl>()
+            .map_or(0, |c| c.modified_clicks);
+        if std::mem::replace(&mut self.modified_clicks, clicks) != clicks
+            && let Some(keyboard) = &mut self.keyboard
+        {
+            keyboard.use_held();
         }
         if let Some(keyboard) = &mut self.keyboard
             && let Some(stroke) = keyboard.click(code)
@@ -1193,11 +1205,8 @@ impl Render for KeyFill {
         let code = self.spec.code;
         let view = view.read(cx);
         let (hovered, pressed) = view.pointer_on(code);
-        let selected = view
-            .keyboard
-            .as_ref()
-            .is_some_and(|k| k.is_on(code) || k.latch(code) != Latch::Off)
-            || (view.list_open && view.is_globe(code));
+        let toggled = view.keyboard.as_ref().is_some_and(|k| is_toggled(k, code));
+        let selected = toggled || (view.list_open && view.is_globe(code));
         self.drawn = (hovered, pressed);
         let theme = self.spec.theme;
         components::shaped_button(
@@ -1206,7 +1215,11 @@ impl Render for KeyFill {
             self.spec.outline.clone(),
             self.spec.corner_radius,
         )
-        .colors(key_colors(&theme, self.spec.character))
+        .colors(if toggled {
+            [toggled_color(&theme); 3]
+        } else {
+            key_colors(&theme, self.spec.character)
+        })
         .pointer(hovered, pressed)
         .selected(selected)
         .size_full()
@@ -1433,6 +1446,7 @@ mod tests {
         *,
     };
     use gpui::TestAppContext;
+    use kernel::subsystems::keyboard::Latch;
     use kernel::subsystems::keyboard::{Database, Keycap};
     use std::{cell::Cell, rc::Rc};
 
@@ -1449,6 +1463,7 @@ mod tests {
             layouts: db.layouts.clone(),
             kind,
             seen_kind: KeyboardType::default(),
+            modified_clicks: 0,
             source: LayoutSource::Fixed,
             loading: false,
             error: None,

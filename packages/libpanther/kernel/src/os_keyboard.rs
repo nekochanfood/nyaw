@@ -13,6 +13,18 @@ impl<B: VrBackend> Kernel<B> {
             .settings()
     }
 
+    /// 配信を押す間、OS でも押しておく修飾キー（evdev キーコード）。仮想キーボードで押している修飾キーを渡す。
+    pub fn set_click_modifiers(&mut self, keys: &[u16]) {
+        if self.click_modifiers != keys {
+            self.click_modifiers = keys.to_vec();
+        }
+    }
+
+    /// 修飾キーを付けて配信を押した回数。
+    pub fn modified_clicks(&self) -> u64 {
+        self.modified_clicks
+    }
+
     /// ミラーリング中のパネルからの入力は、対象ウィンドウがフォアグラウンドになってから送信する（別アプリへの誤入力を防止）。
     /// フォアグラウンドでなければウィンドウをフォアグラウンドに昇格させ、[`PENDING_TTL`] 間のみ順序付きで待機させる。送信先もそのウィンドウに固定するため、
     /// 配送までにフォアグラウンドが変わっても誤送信しない。

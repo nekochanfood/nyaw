@@ -376,6 +376,10 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     os_keyboard: Option<os::keyboard::Watcher>,
     /// 配信中のウィンドウが前面化するのを待つ OS への入力（[`os_keyboard::PendingKey`]）。
     pending_os_input: Vec<os_keyboard::PendingKey>,
+    /// [`Kernel::set_click_modifiers`]。
+    click_modifiers: Vec<u16>,
+    /// [`Kernel::modified_clicks`]。
+    modified_clicks: u64,
     /// 最後の tick の電池（[`Kernel::batteries`]）。
     batteries: Vec<vr::Battery>,
     /// 破棄するときに、内蔵コンポジタで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
@@ -586,6 +590,8 @@ impl<B: VrBackend> Kernel<B> {
             hand_shortcut: LongPress::default(),
             os_keyboard: None,
             pending_os_input: Vec::new(),
+            click_modifiers: Vec::new(),
+            modified_clicks: 0,
             batteries: Vec::new(),
             stop_embedded_on_drop: false,
         }

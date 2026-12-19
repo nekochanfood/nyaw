@@ -941,6 +941,8 @@ enum Input {
     Close,
     /// 取得元のウィンドウの大きさを変える（[`Stream::resize`]）。
     Resize(u32, u32),
+    /// 前後の入力と順序を保って、ワーカーで実行する（[`Stream::run_in_order`]）。
+    Run(Box<dyn FnOnce() + Send>),
     Frame,
 }
 
@@ -1364,6 +1366,7 @@ impl Stream {
                                 Input::Minimize => session.minimize()?,
                                 Input::Close => session.close()?,
                                 Input::Resize(width, height) => session.resize(width, height)?,
+                                Input::Run(run) => run(),
                                 Input::Frame => {}
                             }
                         }
@@ -1495,6 +1498,11 @@ impl Stream {
 
     pub fn button(&self, touch: Touch, button: Button) -> Result<(), Error> {
         self.send(Input::Button(touch.validated()?, button))
+    }
+
+    /// `run` を、先に送った入力の後、後に送る入力の前にワーカーで実行する。配信が終わっていれば実行せずに破棄する。
+    pub fn run_in_order(&self, run: impl FnOnce() + Send + 'static) -> Result<(), Error> {
+        self.send(Input::Run(Box::new(run)))
     }
 
     pub fn scroll(&self, x: f32, y: f32, dx: f32, dy: f32) -> Result<(), Error> {

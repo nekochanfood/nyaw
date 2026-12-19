@@ -69,6 +69,10 @@ pub struct PanelControl {
     /// `os_keyboard_wanted` が設定された後、フレームループが [`sync_settings`] でカーネルから転写する。
     pub os_keyboard: kernel::subsystems::os::keyboard::Settings,
     pub os_keyboard_wanted: bool,
+    /// 仮想キーボードで押している修飾キー（[`Kernel::set_click_modifiers`]）。アプリが書き、[`sync_settings`] が渡す。
+    pub click_modifiers: Vec<u16>,
+    /// [`Kernel::modified_clicks`] の写し。
+    pub modified_clicks: u64,
     /// 空間の長方形の写し取り（[`kernel::overlay::Snapshot`]）の途中か、写し取った結果（読む側が空にする）、このランタイムで
     /// 写し取れるか。フレームループが書く。
     pub capture_pending: bool,
@@ -376,6 +380,8 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     for r in ctl.requests.drain(..) {
         kernel.request(r);
     }
+    kernel.set_click_modifiers(&ctl.click_modifiers);
+    ctl.modified_clicks = kernel.modified_clicks();
     if ctl.os_keyboard_wanted {
         let os_keyboard = kernel.os_keyboard();
         ctl.data_revision += u64::from(ctl.os_keyboard != os_keyboard);

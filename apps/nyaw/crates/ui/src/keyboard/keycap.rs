@@ -47,6 +47,20 @@ pub(super) fn key_legend(
         }))
     };
     let marks = legend::decorate(keyboard, key, mode, width, height, k, &mut measure);
+    // 点けているキーは色を反転するので、刻印はキーの色で描く。
+    let toggled = is_toggled(keyboard, key.code);
+    let original = *theme;
+    let inverted;
+    let theme = if toggled {
+        inverted = Theme {
+            neutral_text: theme.key,
+            neutral_text_low: theme.key,
+            ..*theme
+        };
+        &inverted
+    } else {
+        theme
+    };
     let mut content = div().absolute().inset_0();
     for placed in &marks {
         match &placed.mark {
@@ -57,8 +71,14 @@ pub(super) fn key_legend(
             // 字はまとめて、入れ替えの動きを通して描く。
             Mark::Text { .. } => {}
             Mark::Dot { lit } => {
-                let background = toggled_color(theme, keyboard.is_character(key.code));
-                content = content.child(dot_mark(placed, *lit, name, background, theme));
+                // 消灯中の点は、ふだんはキーボードの地の色、反転したキーでは薄い刻印の色。
+                let (background, off) = if toggled {
+                    let off = theme.neutral_text & 0xffff_ff00 | 0x40;
+                    (toggled_color(&original), off)
+                } else {
+                    (toggled_color(theme), theme.key_deck)
+                };
+                content = content.child(dot_mark(placed, *lit, name, background, off, theme));
             }
         }
     }
@@ -136,11 +156,18 @@ fn icon_mark(
 
 /// 固定を示す点。点のあるキーでは消灯中もキーより暗い点を出し、点く場所を示す。点灯中の点は、点いている間のキーの
 /// 塗り（`background`）に載る。
-fn dot_mark(placed: &Placed, lit: bool, name: &str, background: u32, theme: &Theme) -> gpui::Div {
+fn dot_mark(
+    placed: &Placed,
+    lit: bool,
+    name: &str,
+    background: u32,
+    off: u32,
+    theme: &Theme,
+) -> gpui::Div {
     let (selector, color) = if lit {
         (format!("latch-{name}"), latch_dot_color(theme, background))
     } else {
-        (format!("latch-off-{name}"), theme.key_deck)
+        (format!("latch-off-{name}"), off)
     };
     div()
         .debug_selector(move || selector)
@@ -218,13 +245,14 @@ fn latch_dot_color(theme: &Theme, background: u32) -> u32 {
         })
 }
 
-/// Shift・Super などを点けている（固定・オン）間のキーの塗り。押下中の色（字を入れるキー `character` 以外は一段暗い色）。
-pub(super) fn toggled_color(theme: &Theme, character: bool) -> u32 {
-    if character {
-        theme.key_active
-    } else {
-        theme.key_mod_active
-    }
+/// Shift・Ctrl・Caps Lock などを点けている（固定・オン）間か。
+pub(super) fn is_toggled(keyboard: &Keyboard, code: u16) -> bool {
+    keyboard.is_on(code) || keyboard.latch(code) != kernel::subsystems::keyboard::Latch::Off
+}
+
+/// 点けている間のキーの塗り。ひと目で分かるように、刻印の色と反転する。
+pub(super) fn toggled_color(theme: &Theme) -> u32 {
+    theme.neutral_text
 }
 
 #[cfg(test)]
@@ -318,17 +346,15 @@ mod tests {
     }
 
     #[test]
-    fn the_latch_dot_keeps_the_accent_on_every_toggled_key() {
+    fn the_latch_dot_stays_visible_on_every_toggled_key() {
         for mode in [design::Mode::Light, design::Mode::Dark] {
             let theme = Theme::of(mode);
-            for character in [true, false] {
-                // 地の灰色との差が足りなければ、アクセントの字の色（同じ色相の濃い色）になる。
-                let dot = latch_dot_color(&theme, toggled_color(&theme, character));
-                assert!(
-                    [theme.accent_solid, theme.accent_text].contains(&dot),
-                    "{mode:?} {character}: {dot:08x}"
-                );
-            }
+            let background = toggled_color(&theme);
+            let dot = latch_dot_color(&theme, background);
+            assert!(
+                design::contrast(dot, background) >= 3.0,
+                "{mode:?}: {dot:08x}"
+            );
         }
     }
 }

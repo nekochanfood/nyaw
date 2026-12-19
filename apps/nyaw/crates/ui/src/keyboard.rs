@@ -79,6 +79,19 @@ pub fn system_keyboard(cx: &mut App) -> Settings {
     ctl.os_keyboard.clone()
 }
 
+/// OS キーボードで押している修飾キーを、配信のクリックに付ける（[`crate::PanelControl::click_modifiers`]）。
+pub(crate) fn sync_click_modifiers(cx: &mut App) {
+    let os = cx
+        .try_global::<InputRouting>()
+        .and_then(|r| r.active)
+        .is_some_and(|s| s.mode == KeyboardMode::Persistent);
+    let keys = os
+        .then(|| shown_keyboard(cx, Keyboard::held_modifiers))
+        .flatten()
+        .unwrap_or_default();
+    cx.default_global::<crate::PanelControl>().click_modifiers = keys;
+}
+
 /// 対象パネルが、そのパネルへの入力処理を登録する。
 pub fn register_input(
     panel: PanelId,
