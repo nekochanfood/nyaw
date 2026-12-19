@@ -821,6 +821,15 @@ pub(super) fn preedit_highlights(
     highlights
 }
 
+/// 変換中の文字列の中でカーソルを描く位置。エンジンが示す位置（無ければ変換中の字の終わり）に置き、文節を変換している間は、
+/// 字の途中にあるときだけ描く。
+pub(super) fn preedit_caret(state: &State) -> Option<usize> {
+    let converting = state.preedit.iter().any(|s| s.focused);
+    let len = state.text().len();
+    let at = state.cursor.unwrap_or(len).min(len);
+    (!converting || at < len).then_some(at)
+}
+
 /// カーソルの点滅で点灯を保つ時間。
 const BLINK_HOLD_ON: Duration = Duration::from_millis(450);
 /// カーソルの点滅のフェード（消える・現れるそれぞれ）。
@@ -951,20 +960,12 @@ impl RenderOnce for FieldText {
             composing.is_some() && self.focus.as_ref().is_some_and(|f| f.is_focused(window));
         let mut text = self.value.to_string();
         let state = composing.map(|c| &c.state);
-        let preedit = state.map_or(&[][..], |s| &s.preedit[..]);
         let highlights = preedit_highlights(&theme, &mut text, state);
-        // 変換中はエンジンが示す位置（無ければ変換中の字の終わり。文節を変換している間は字の途中にあるときだけ）に、
-        // 変換していないときは入力欄の値の終わり（空なら先頭）にカーソルを置く。
-        let converting = preedit.iter().any(|s| s.focused);
+        // 変換していないときは、入力欄の値の終わり（空なら先頭）にカーソルを置く。
         let caret = active
-            .then(|| {
-                if !preedit.is_empty() {
-                    let (start, len) = (self.value.len(), text.len() - self.value.len());
-                    let at = state.and_then(|s| s.cursor).unwrap_or(len).min(len);
-                    (!converting || at < len).then_some(start + at)
-                } else {
-                    Some(text.len())
-                }
+            .then(|| match state.filter(|s| !s.preedit.is_empty()) {
+                Some(state) => preedit_caret(state).map(|at| self.value.len() + at),
+                None => Some(text.len()),
             })
             .flatten();
         // 離れた欄と、カーソルを描かない間（文節の変換中に末尾へ移ったとき）の点滅の起点は捨て、再び描くときに頭から

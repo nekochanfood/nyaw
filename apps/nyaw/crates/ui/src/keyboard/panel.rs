@@ -464,7 +464,8 @@ impl KeyboardPanel {
             cx.notify();
         }));
         let filled = !state.candidates.is_empty();
-        let preedit = shows_preedit(self.mode).then(|| preedit(theme, &state));
+        let composing = shows_preedit(self.mode) && !state.preedit.is_empty();
+        let preedit = composing.then(|| preedit(theme, &state));
         div()
             .debug_selector(|| "candidate-bar".into())
             .absolute()
@@ -491,12 +492,13 @@ fn shows_preedit(mode: KeyboardMode) -> bool {
     mode == KeyboardMode::Persistent && !SHOWS_PREEDIT
 }
 
-/// 候補の左に出す、変換中の文字列。候補の場所を残すよう半分の幅までにし、あふれたら変換の対象でない文節から省く。
+/// 候補の左に出す、変換中の文字列とカーソル。候補の場所を残すよう半分の幅までにし、あふれたら変換の対象でない文節から省く。
+/// カーソルの前は頭を、後ろは末尾を省き、カーソルの近くの字を残す。
 fn preedit(theme: &design::Theme, state: &State) -> gpui::Div {
     let mut text = String::new();
     let highlights = ime::preedit_highlights(theme, &mut text, Some(state));
-    let segments = highlights.into_iter().zip(&state.preedit);
-    div()
+    let caret = ime::preedit_caret(state).filter(|at| text.is_char_boundary(*at));
+    let mut row = div()
         .debug_selector(|| "candidate-preedit".into())
         .flex_none()
         .max_w(relative(0.5))
@@ -504,17 +506,42 @@ fn preedit(theme: &design::Theme, state: &State) -> gpui::Div {
         .flex()
         .items_center()
         .overflow_hidden()
-        .whitespace_nowrap()
-        .children(segments.map(|((range, style), segment)| {
-            let highlight = (0..range.len(), style);
-            let text = gpui::StyledText::new(text[range].to_owned());
-            div()
-                .map(|d| match segment.focused {
-                    true => d.flex_none(),
-                    false => d.min_w_0().overflow_hidden().text_ellipsis_start(),
-                })
-                .child(text.with_highlights([highlight]))
-        }))
+        .whitespace_nowrap();
+    let mark = || {
+        div()
+            .debug_selector(|| "candidate-caret".into())
+            .flex_none()
+            .w(px(2.))
+            .h(relative(0.5))
+            .bg(rgba(theme.accent_solid))
+    };
+    for ((range, style), segment) in highlights.into_iter().zip(&state.preedit) {
+        let cut = caret.unwrap_or(text.len()).clamp(range.start, range.end);
+        for (part, before) in [(range.start..cut, true), (cut..range.end, false)] {
+            if !before && caret == Some(cut) && cut < range.end {
+                row = row.child(mark());
+            }
+            if part.is_empty() {
+                continue;
+            }
+            let highlight = (0..part.len(), style);
+            let piece = gpui::StyledText::new(text[part].to_owned());
+            row = row.child(
+                div()
+                    .overflow_hidden()
+                    .map(|d| match segment.focused {
+                        true => d.flex_none().max_w_full(),
+                        false => d.min_w_0(),
+                    })
+                    .map(|d| match before {
+                        true => d.text_ellipsis_start(),
+                        false => d.text_ellipsis(),
+                    })
+                    .child(piece.with_highlights([highlight])),
+            );
+        }
+    }
+    row.children((caret == Some(text.len())).then(mark))
 }
 
 /// 見本: 召喚したキーボードと同じ地（カードと余白）に `keys`（[`KeyboardView::preview`]）と押せない閉じるボタンを

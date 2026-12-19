@@ -355,18 +355,31 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
         events.send(Event::Update(update)).unwrap();
     };
     // 相手の入力欄に変換中の文字列を出せない OS では、候補が無くても候補欄に出す。
-    let typing = State {
+    let typing = |text: &str, focused, cursor| State {
         preedit: vec![Segment {
-            text: "k".into(),
-            focused: false,
+            text: text.into(),
+            focused,
         }],
+        cursor,
         ..State::default()
     };
-    answer("", typing);
-    kit.settle();
     let listed = !desktop::SHOWS_PREEDIT;
-    assert_eq!(kit.try_bounds("candidate-preedit").is_some(), listed);
-    assert_eq!(kit.kernel.panel(1).open_top == 0., listed);
+    // カーソルは字の途中にも出る。文節を変換している間は、字の終わりには出ない。
+    let mut right = Vec::new();
+    for (state, caret) in [
+        (typing("かんじ", false, Some("か".len())), true),
+        (typing("かんじ", false, None), true),
+        (typing("漢字", true, None), false),
+    ] {
+        answer("", state);
+        kit.settle();
+        assert_eq!(kit.try_bounds("candidate-preedit").is_some(), listed);
+        assert_eq!(kit.kernel.panel(1).open_top == 0., listed);
+        let shown = kit.try_bounds("candidate-caret");
+        assert_eq!(shown.is_some(), listed && caret);
+        right.extend(shown.map(|b| b.right()));
+    }
+    assert!(right.is_sorted_by(|a, b| a < b), "{right:?}");
     outputs.try_iter().for_each(drop);
     let segments = vec![Segment {
         text: "かんじ".into(),
