@@ -105,6 +105,8 @@ static HELD: Mutex<[Option<u64>; 3]> = Mutex::new([None; 3]);
 /// 左・中・右のボタンごとの、押下の回数。
 static PRESSES: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 static ESCAPING: AtomicBool = AtomicBool::new(false);
+/// Esc の押下だけが届き、解放の再送も捨てられた。Esc が押されたまま残っているので、次の依頼で離す。
+static ESCAPE_DOWN: AtomicBool = AtomicBool::new(false);
 static SENDING: Mutex<()> = Mutex::new(());
 /// [`HELD`] と [`PRESSES`] の並びに合わせた、ボタンを離す入力。
 const RELEASES: [MOUSE_EVENT_FLAGS; 3] = [
@@ -168,6 +170,7 @@ fn work() {
             *pending = false;
         }
         ESCAPING.store(true, Ordering::Release);
+        release_escape();
         if blocked() {
             logger::info!("input is blocked by an elevated window; opening Task View");
             match open_task_view() {
@@ -206,19 +209,21 @@ fn release_held() {
 /// Esc と預けた解放を送る。届かなかった解放は預け直す。
 fn send_releases(releases: &[(usize, u64)]) {
     let size = size_of::<INPUT>() as i32;
-    let up = super::escape_key(KEYEVENTF_KEYUP);
-    let inputs: Vec<INPUT> = [super::escape_key(KEYBD_EVENT_FLAGS(0)), up]
-        .into_iter()
-        .chain(releases.iter().map(|&(slot, _)| INPUT {
-            r#type: INPUT_MOUSE,
-            Anonymous: INPUT_0 {
-                mi: MOUSEINPUT {
-                    dwFlags: RELEASES[slot],
-                    ..Default::default()
-                },
+    let inputs: Vec<INPUT> = [
+        super::escape_key(KEYBD_EVENT_FLAGS(0)),
+        super::escape_key(KEYEVENTF_KEYUP),
+    ]
+    .into_iter()
+    .chain(releases.iter().map(|&(slot, _)| INPUT {
+        r#type: INPUT_MOUSE,
+        Anonymous: INPUT_0 {
+            mi: MOUSEINPUT {
+                dwFlags: RELEASES[slot],
+                ..Default::default()
             },
-        }))
-        .collect();
+        },
+    }))
+    .collect();
     // SAFETY: 有効な INPUT 配列と構造体の大きさを渡す。
     let sent = unsafe { SendInput(&inputs, size) } as usize;
     if sent < inputs.len() {
@@ -227,11 +232,26 @@ fn send_releases(releases: &[(usize, u64)]) {
             sent = sent
         );
         if sent == 1 {
-            // SAFETY: 挿入された Esc の押下に対応する解放を再送する。
-            let _ = unsafe { SendInput(&[up], size) };
+            // 挿入された Esc の押下に対応する解放を再送する。届かなければ次の依頼で離す。
+            ESCAPE_DOWN.store(true, Ordering::Release);
+            release_escape();
         }
         // 届かなかった解放は預け直し、次にタスクビューを開けたときに送る。
         restore(&releases[sent.saturating_sub(2)..]);
+    }
+}
+
+/// 押されたまま残った Esc を離す。遮断されている間は捨てられるので送らず、次の依頼に回す。
+fn release_escape() {
+    if !ESCAPE_DOWN.load(Ordering::Acquire) || blocked() {
+        return;
+    }
+    let up = super::escape_key(KEYEVENTF_KEYUP);
+    // SAFETY: 有効な INPUT 配列と構造体の大きさを渡す。
+    if unsafe { SendInput(&[up], size_of::<INPUT>() as i32) } == 1 {
+        ESCAPE_DOWN.store(false, Ordering::Release);
+    } else {
+        logger::warn!("cannot release the Esc key; retrying on the next request");
     }
 }
 
