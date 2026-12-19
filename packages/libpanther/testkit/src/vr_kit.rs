@@ -174,6 +174,20 @@ impl<'a, V: Render> VrKit<'a, V> {
         if status.closed || status.hidden {
             return Err("not shown".into());
         }
+        // While the trigger is held, the laser stays on the panel it pressed (capture), so it can't show whether
+        // something covers this panel. Without it, the laser lands on the nearest panel along the ray.
+        if self
+            .kernel
+            .controllers()
+            .iter()
+            .any(|c| c.hand == self.active && c.select)
+        {
+            return Err("the trigger is held, so what covers it can't be told".into());
+        }
+        // Aim first, then read the poses: aiming steps a frame, and a panel that follows the head moves on every frame,
+        // so the angles are checked on the same pose the laser is checked on.
+        let center = self.kernel.panel(panel).pose.position;
+        self.aim_at(center);
         let (head, p) = (self.kernel.hmd(), self.kernel.panel(panel));
         let to = p.pose.position - head.position;
         let deg = |a: Vec3, b: Vec3| a.angle_between(b).to_degrees();
@@ -196,18 +210,6 @@ impl<'a, V: Render> VrKit<'a, V> {
                 return Err(format!("{angle:.0}° {what} (up to {limit:.0}°)"));
             }
         }
-        // While the trigger is held, the laser stays on the panel it pressed (capture), so it can't show whether
-        // something covers this panel. Without it, the laser lands on the nearest panel along the ray.
-        if self
-            .kernel
-            .controllers()
-            .iter()
-            .any(|c| c.hand == self.active && c.select)
-        {
-            return Err("the trigger is held, so what covers it can't be told".into());
-        }
-        let center = p.pose.position;
-        self.aim_at(center);
         // Not `status().pointed`, which is also true while the laser is on a popover over the panel.
         if !self.kernel.pointing_hands(panel).contains(&self.active) {
             return Err("the laser does not reach its center".into());
