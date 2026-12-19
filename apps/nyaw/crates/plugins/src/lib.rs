@@ -1282,10 +1282,18 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
     let shown = shown.to_string();
     let reading = dir.clone();
     let revoked = revoked_count(&dir, cx);
+    let plugins = cx.global::<Plugins>();
+    let (store, pending) = (plugins.store.clone(), plugins.pending.clone());
+    let id = (plugins.list.iter())
+        .find(|p| p.dir == dir)
+        .and_then(|p| p.manifest.as_ref().map(|m| m.id.clone()));
     cx.spawn(async move |cx| {
-        let current = cx
+        let (current, on_file) = cx
             .background_executor()
-            .spawn(async move { read(&reading).map(|files| fingerprint(&files)) })
+            .spawn(async move {
+                let on_file = id.and_then(|id| on_file(&store, &pending, &id));
+                (read(&reading).map(|files| fingerprint(&files)), on_file)
+            })
             .await;
         cx.update(|cx| {
             let target = Target {
@@ -1293,12 +1301,13 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
                 dir: &dir,
             };
             let current = current.ok();
+            let started = Started { revoked, on_file };
             enable_read(
                 target,
                 &permissions,
                 &shown,
                 current.as_deref(),
-                revoked,
+                started,
                 cx,
             );
         });
@@ -1306,19 +1315,39 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
     .detach();
 }
 
+/// 確定を読み始めたときの様子。
+struct Started {
+    /// [`revoked_count`]（読んでいる間に、この nyaw で無効にされたら有効にしない）。
+    revoked: u64,
+    /// 許可のファイルにあった、この ID への許可（[`on_file`]。`None` なら確かめない）。保存のときにこれと違えば、
+    /// ほかの nyaw がその間に無効にしたり替えたりしたので、この許可は書かない（[`Edit::GrantIf`]）。
+    on_file: Option<Option<Grant>>,
+}
+
+/// 許可のファイルにある ID `id` への許可に、この nyaw のまだ書いていない変更を当てたもの。ファイルに保存しないとき
+/// や、読めないときは `None`。この nyaw の保存とは重ならないように読む（変更を書いて列から外す途中を見ない）。
+fn on_file(store: &Store, pending: &Mutex<Pending>, id: &str) -> Option<Option<Grant>> {
+    let Store::File(path) = store else {
+        return None;
+    };
+    let _writing = lock(&WRITING);
+    let mut enabled = read_approvals(path).ok()?;
+    lock(pending).apply(&mut enabled);
+    Some(enabled.remove(id))
+}
+
 /// フォルダー `dir` を無効にしたり消したりした回数（[`Plugins::revoked`]）。
 fn revoked_count(dir: &Path, cx: &App) -> u64 {
     (cx.global::<Plugins>().revoked.get(dir).copied()).unwrap_or(0)
 }
 
-/// [`enable`] の続き。`current` は今の中身の指紋（読めなければ `None`）、`revoked` は読み始めたときの
-/// [`revoked_count`]（読んでいる間に無効にされたら有効にしない）。
+/// [`enable`] の続き。`current` は今の中身の指紋（読めなければ `None`）、`started` は読み始めたときの様子。
 fn enable_read(
     target: Target,
     permissions: &[String],
     shown: &str,
     current: Option<&str>,
-    revoked: u64,
+    started: Started,
     cx: &mut App,
 ) {
     let permissions = permissions.to_vec();
@@ -1333,7 +1362,7 @@ fn enable_read(
             // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。見張りがまだ読み直して
             // いなくても、見せた後に中身が替わっていたら許可しない。
             let same = unchanged
-                && plugins.revoked.get(&dir).copied().unwrap_or(0) == revoked
+                && plugins.revoked.get(&dir).copied().unwrap_or(0) == started.revoked
                 && (plugins.list.iter()).any(|p| p.dir == dir && p.fingerprint == fingerprint)
                 && manifest.permissions == permissions;
             if frozen() || !same || !exists(&dir) {
@@ -1348,7 +1377,10 @@ fn enable_read(
                 fingerprint,
                 permissions,
             };
-            plugins.grant(&manifest.id, grant);
+            match started.on_file {
+                Some(on_file) => plugins.grant_if(&manifest.id, grant, on_file),
+                None => plugins.grant(&manifest.id, grant),
+            }
             Ok(())
         },
     );
@@ -1626,6 +1658,9 @@ type Save = (u64, Write);
 enum Edit {
     /// ID にこの許可を与える。
     Grant(String, Grant),
+    /// 保存するときに、ファイル（とこの nyaw の先の変更）でのこの ID への許可が 3 つ目のままなら、ID にこの許可を
+    /// 与える。確定を読んでいる間に、ほかの nyaw が無効にしたり替えたりしていたら書かない。
+    GrantIf(String, Grant, Option<Grant>),
     /// ID のこのフォルダーへの許可を消す（同じ ID でも、別のフォルダーへの許可は残す）。
     Revoke(String, PathBuf),
     /// このフォルダーへの許可を、すべて消す（削除）。
@@ -1650,10 +1685,27 @@ impl Pending {
     /// 許可 `enabled` に、変えた順に当てる。無くなったフォルダーへの許可は書かない（ほかの nyaw が、このフォルダーを
     /// 確かめた後で消した場合）。書かなかった許可のうち、後の変更で取り消されていないものの ID を返す。
     fn apply(&self, enabled: &mut Approvals) -> Vec<String> {
+        self.apply_with(enabled, false)
+    }
+
+    /// 読み直したファイル `enabled` に当てて書く（[`Edit::GrantIf`] の条件を確かめる）。
+    fn write_to(&self, enabled: &mut Approvals) -> Vec<String> {
+        self.apply_with(enabled, true)
+    }
+
+    fn apply_with(&self, enabled: &mut Approvals, writing: bool) -> Vec<String> {
         let mut gone: Vec<(String, PathBuf)> = Vec::new();
         for (_, change) in &self.changes {
             match change {
-                Edit::Grant(id, grant) => {
+                Edit::GrantIf(id, _, expected)
+                    if writing && enabled.get(id) != expected.as_ref() =>
+                {
+                    logger::info!(
+                        "plugin approval dropped (changed by another nyaw)",
+                        plugin = id
+                    );
+                }
+                Edit::Grant(id, grant) | Edit::GrantIf(id, grant, _) => {
                     gone.retain(|(g, _)| g != id);
                     if exists(&grant.dir) {
                         enabled.insert(id.clone(), grant.clone());
@@ -1697,6 +1749,13 @@ impl Plugins {
         lock(&self.pending).push(Edit::Grant(id.to_string(), grant));
     }
 
+    /// [`Plugins::grant`] と同じだが、保存のときにファイルでのこの ID への許可が `on_file` のままのときだけ書く
+    /// （[`Edit::GrantIf`]）。
+    fn grant_if(&mut self, id: &str, grant: Grant, on_file: Option<Grant>) {
+        self.approvals.insert(id.to_string(), grant.clone());
+        lock(&self.pending).push(Edit::GrantIf(id.to_string(), grant, on_file));
+    }
+
     /// ID `id` のフォルダー `dir` への許可を消し、保存を待つ変更に加える。
     fn revoke(&mut self, id: &str, dir: PathBuf) {
         *self.revoked.entry(dir.clone()).or_default() += 1;
@@ -1736,7 +1795,7 @@ impl Plugins {
             let mut removed = None;
             let written = os::locked(&path.with_extension("lock"), || {
                 let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
-                let gone = snapshot.apply(&mut enabled);
+                let gone = snapshot.write_to(&mut enabled);
                 // 消すフォルダーへの許可は、ここで必ず消す（取り消しの変更をほかの保存が先に書いた後で、ほかの nyaw が
                 // このフォルダーへの許可を書いていることがある）。
                 if let Some(dir) = &remove {

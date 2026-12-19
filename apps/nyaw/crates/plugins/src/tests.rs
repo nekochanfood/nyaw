@@ -72,8 +72,11 @@ fn enable(target: Target, permissions: &[String], cx: &mut App) {
 /// 中身の指紋が `shown` だったと見せて有効にする。今の中身は、この場で読む。
 fn enable_shown(target: Target, permissions: &[String], shown: &str, cx: &mut App) {
     let current = read(target.dir).ok().map(|files| fingerprint(&files));
-    let revoked = revoked_count(target.dir, cx);
-    enable_read(target, permissions, shown, current.as_deref(), revoked, cx);
+    let started = Started {
+        revoked: revoked_count(target.dir, cx),
+        on_file: None,
+    };
+    enable_read(target, permissions, shown, current.as_deref(), started, cx);
 }
 
 fn click(cx: &mut VisualTestContext, selector: &'static str) {
@@ -901,6 +904,25 @@ fn edits_touch_only_the_folders_they_name() {
     assert_eq!(gone, ["com.example.b"], "書かなかった有効を知らせる");
     let ids: Vec<_> = enabled.keys().map(String::as_str).collect();
     assert_eq!(ids, ["com.example.a", "com.example.c"]);
+    // 確定を読んでいる間に、ほかの nyaw が替えた許可は書かない（替わっていなければ書く）。
+    let newer = Grant {
+        fingerprint: "newer".into(),
+        ..grant(&here)
+    };
+    let mut checked = Pending::default();
+    checked.push(Edit::GrantIf(
+        "com.example.c".into(),
+        newer.clone(),
+        Some(grant(Path::new("before"))),
+    ));
+    checked.push(Edit::GrantIf("com.example.d".into(), grant(&here), None));
+    let mut file = enabled.clone();
+    checked.write_to(&mut file);
+    assert_eq!(file.get("com.example.c"), enabled.get("com.example.c"));
+    assert_eq!(file.get("com.example.d"), Some(&grant(&here)));
+    let mut view = enabled.clone();
+    checked.apply(&mut view);
+    assert_eq!(view.get("com.example.c"), Some(&newer), "表示には当てる");
     pending.push(Edit::Removed(here.clone()));
     let written = pending.clone();
     pending.push(Edit::Revoke("com.example.a".into(), "other".into()));
