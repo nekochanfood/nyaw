@@ -1,5 +1,5 @@
 /**
- * 本文のカードの左上の角（右下の角は、ページの先頭へ戻るボタン。ScrollTop。右上の角は、ドキュメントの見出しとページの一覧。DocsBar）を、ボタンの形にえぐる。えぐった所は黒い外枠の色で塗り、カードの縁がボタンの周りを
+ * 本文のカードの左上の角（右下の角は、ページの先頭へ戻るボタン。ScrollTop。右上の角は、ドキュメントの見出しの一覧。OutlineCorner）を、ボタンの形にえぐる。えぐった所は黒い外枠の色で塗り、カードの縁がボタンの周りを
  * 空き（GAP）を空けて囲み、両端はなめらかに左辺と上辺へつながる。
  * 形は、ボタンの円（半径 R = ボタンの半径 + GAP）を左辺と上辺に接する (R, R) に置き、左辺と上辺のそれぞれと、円に外から接する
  * 半径 FILLET の円弧でつなぐ（左辺と上辺の中間を通る対角線について対称）。ボタンはこの円の中心に置く（Header）。
@@ -64,6 +64,25 @@ export function cornerNotches(corner: NotchCorner) {
   }));
 }
 
+/** 凹みを上辺に沿って伸ばす長さ（px）。角のボタンが円より横に長いときや、横に並ぶときに伸ばす（setNotchExtend） */
+export const notchExtend = (notch: SVGElement) => Number(notch.dataset.extend ?? 0);
+
+/** 定位置の凹みの形を、ボタンの大きさと伸ばす長さから決め直す。メニューが描いている間（data-held）は、形だけを覚える */
+export function refreshNotch(notch: SVGElement) {
+  const path = notch.querySelector("path")!;
+  const r = Number(notch.dataset.button) / 2 + NOTCH_GAP;
+  path.dataset.final = notchPath(r, r, NOTCH_FILLET, notchExtend(notch));
+  if (notch.dataset.held === undefined) path.setAttribute("d", path.dataset.final);
+}
+
+/** 凹みを、上辺に沿って `extend` だけ伸ばす */
+export function setNotchExtend(corner: NotchCorner, extend: number) {
+  for (const { notch } of cornerNotches(corner)) {
+    notch.dataset.extend = String(Math.max(extend, 0));
+    refreshNotch(notch);
+  }
+}
+
 export type NotchCorner = "top-left" | "top-right" | "bottom-right";
 
 /** 左上のほかの凹みは、左上の形を反転して使う（凹みの箱の中心を軸に反転するので、箱をその角に置けばよい） */
@@ -76,16 +95,14 @@ const CORNER_CLASS: Record<NotchCorner, string> = {
 function Notch({
   button,
   corner,
-  extend,
   className,
 }: {
   button: number;
   corner: NotchCorner;
-  extend?: number;
   className: string;
 }) {
   const r = button / 2 + NOTCH_GAP;
-  const path = notchPath(r, r, NOTCH_FILLET, extend);
+  const path = notchPath(r, r, NOTCH_FILLET);
   const size = 100;
   return (
     <svg
@@ -96,12 +113,14 @@ function Notch({
       data-notch={corner}
       data-button={button}
       className={`absolute overflow-visible fill-outer ${CORNER_CLASS[corner]} ${className}`}
-      // 右下の凹みは、ボタンが出るまで見せない（ScrollTop）。カードの外へのはみ出しは縁のすき間を消す分（2px）だけにして、
+      // 左上のほかの凹みは、ボタンが出るまで見せない（ScrollTop、OutlineCorner）。右下は、カードの外へのはみ出しは縁のすき間を消す分（2px）だけにして、
       // 下に続くフッターの要素を覆わない（反転しているので、はみ出す側は左と上に指定する）
       style={
         corner === "bottom-right"
           ? { opacity: 0, clipPath: "inset(-2px -1000px -1000px -2px)" }
-          : undefined
+          : corner === "top-right"
+            ? { opacity: 0 }
+            : undefined
       }
     >
       <path d={path} data-final={path} />
@@ -109,22 +128,10 @@ function Notch({
   );
 }
 
-/** `smallButtons` は、md 未満で横に並べるボタンの数。凹みを、その分だけ上辺に沿って伸ばす */
-export function CornerNotch({
-  corner = "top-left",
-  smallButtons = 1,
-}: {
-  corner?: NotchCorner;
-  smallButtons?: number;
-}) {
+export function CornerNotch({ corner = "top-left" }: { corner?: NotchCorner }) {
   return (
     <>
-      <Notch
-        button={NOTCH_SMALL}
-        corner={corner}
-        extend={(smallButtons - 1) * (NOTCH_SMALL + NOTCH_GAP)}
-        className="md:hidden"
-      />
+      <Notch button={NOTCH_SMALL} corner={corner} className="md:hidden" />
       <Notch button={NOTCH_LARGE} corner={corner} className="max-md:hidden" />
     </>
   );

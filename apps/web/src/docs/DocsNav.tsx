@@ -67,7 +67,7 @@ export function PageList({
     <LineMotionProvider nodes={nodes} url={url}>
       <ul className="flex flex-col gap-0.5">
         {nodes.map((node) => (
-          <li key={node.$id}>
+          <li key={node.$id} data-menu-item>
             <Entry
               node={node}
               url={url}
@@ -271,7 +271,7 @@ function LinedCategory(props: CategoryProps) {
   );
 }
 
-/** 本文の左の目次。狭い画面では出さず、右上の角のボタン（DocsBar）からページ一覧を開く */
+/** 本文の左の目次。狭い画面では出さず、左上の角のボタン（PageSheet）からページ一覧を開く */
 export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
   const t = useT("docs");
   return (

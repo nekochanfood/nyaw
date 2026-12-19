@@ -104,7 +104,12 @@ export function OutlineList({
   return (
     <ol>
       {headings.map((heading, i) => (
-        <li key={heading.url} data-lit={position >= i || undefined} className="relative">
+        <li
+          key={heading.url}
+          data-menu-item
+          data-lit={position >= i || undefined}
+          className="relative"
+        >
           {i < headings.length - 1 && (
             <Segment
               from={dotX(levels[i]!)}
@@ -147,7 +152,7 @@ export function OutlineList({
   );
 }
 
-/** 本文の右に置く見出しの一覧。右に出す幅がないときは、右上の角のボタン（DocsBar）が一覧を開く */
+/** 本文の右に置く見出しの一覧。右に出す幅がないときは、右上の角のボタン（DocsOutline）が一覧を開く */
 export function DocsToc({ headings, reading }: { headings: Heading[]; reading: Reading }) {
   const t = useT("docs");
 

@@ -5,12 +5,15 @@ import {
   NOTCH_FILLET,
   NOTCH_GAP,
   notchCurve,
+  notchExtend,
+  type NotchCorner,
   notchPath,
 } from "@/layout/CornerNotch";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
- * メニューの開閉。左上のボタンが、メニューの面へ形を変える。ボタンの円は、メニューが現れる位置の中央へ動きながら、大きくなって
+ * 角のボタンから広がるメニューの開閉（CornerMenu）。左上のメニューとページの一覧、右上の見出しの一覧で使う。ボタンが、
+ * メニューの面へ形を変える。ボタンの円は、メニューが現れる位置の中央へ動きながら、大きくなって
  * 角丸の四角になる。動く中心は大きさより先に着き、途中は丸いかたまりが中央へ向かいながら広がる（四辺のどれも角に張り付かない）。
  * 中身は開いた姿の位置に置いたまま、面がその上を動いて見せる（面の動きと逆向きに動かす）。少しぼかした姿から遅れて澄んで現れる。
  * 面は本文のカードを押しのけず、カードの上に前へ出る（影は持たない。背後はベールで暗くする）。ボタンが前に出たら、押し込んでいた凹み（CornerNotch）は、
@@ -18,7 +21,8 @@ import { reducedMotion } from "@/motion/reducedMotion";
  * 閉じるときは、面がボタンの円に近づいてから、凹みが角から押し込まれるように戻る。
  * 閉じるときは、ばね（Material の motion physics と同じく、勢いを持って縮み、ボタンで受け止められて、行き過ぎてから戻る）。
  * 行き過ぎで面が左上へずれるとき、凹みも一緒にずれる。ばねが落ち着くまでの間（CLOSE_MS）は、面を残す。
- * 面（data-menu-panel）は左上をボタンの左上に合わせて置き、中身の箱（data-menu-content）の大きさが開いた姿の大きさになる
+ * 面（data-menu-panel）は角のボタンの位置に置き、中身の箱（data-menu-content）の大きさが開いた姿の大きさになる。
+ * 座標は角からの距離で考え、右上の角では左右を反転する
  */
 /** 中心が着くまでの時間。大きさ（OPEN_MS）より先に着くよう、OPEN_MS の 7 割弱にする */
 export const TRAVEL_MS = 270;
@@ -45,7 +49,40 @@ const VEIL_OUT_MS = 280;
 const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 const clamp01 = (t: number) => Math.min(Math.max(t, 0), 1);
 
-export function menuMotion(popup: HTMLElement) {
+export type MenuCorner = Exclude<NotchCorner, "bottom-right">;
+
+type MenuOptions = {
+  corner: MenuCorner;
+  /** 広がるボタン */
+  trigger: HTMLElement;
+  /** 角から数えたボタンの順番 */
+  index: number;
+  /** 中身をぼかした姿から出すか */
+  blur: boolean;
+};
+
+/**
+ * 凹みの曲線の点 `from`（円 1 つ分）を、窓の本来の角（半径 `corner` の 1/4 円）の同じ割合の点へ、`heal` だけ寄せた点。
+ * 横に長い凹み（`extend`）では、円の下端で曲線を 2 つに分け、間の直線だけを縮める。両端の曲線は、長さによらず同じ形になる
+ */
+export function healPoints(from: number[][], corner: number, heal: number, extend = 0) {
+  const last = from.length - 1;
+  const bottom = from.reduce(
+    (low, [, y], i) => (i > last / 4 && y! > from[low]![1]! ? i : low),
+    Math.ceil(last / 4),
+  );
+  const line = extend * (1 - heal);
+  return from.map(([x, y], i) => {
+    const phi = (i / last) * (Math.PI / 2);
+    return [
+      lerp(x!, corner * (1 - Math.cos(phi)), heal) + (i > bottom ? line : 0),
+      lerp(y!, corner * (1 - Math.sin(phi)), heal),
+    ];
+  });
+}
+
+export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blur }: MenuOptions) {
+  const right = at === "top-right";
   const panel = popup.querySelector<HTMLElement>("[data-menu-panel]")!;
   const content = panel.querySelector<HTMLElement>("[data-menu-content]")!;
   const items = [...panel.querySelectorAll<HTMLElement>("[data-menu-item]")];
@@ -56,13 +93,18 @@ export function menuMotion(popup: HTMLElement) {
   const veil = popup.parentElement!.querySelector<HTMLElement>("[data-menu-veil]")!;
   veil.style.opacity = "0";
   let veilAnim: ReturnType<typeof animate> | undefined;
-  const trigger = document.querySelector<HTMLElement>("[data-menu-trigger]")!;
   trigger.style.opacity = "0";
-  const notches = cornerNotches("top-left");
-  // 凹みはメニューが描く（左上のボタンの動き cornerMotion は、この間は描かない）
+  // 同じ凹みに並ぶほかのボタン。凹みが戻る間に消し、凹みと一緒に出す
+  const others = [
+    ...trigger.closest("[data-corner]")!.querySelectorAll<HTMLElement>("button"),
+  ].filter((button) => button !== trigger);
+  const notches = cornerNotches(at);
+  // 凹みはメニューが描く（角のボタンの動き cornerMotion は、この間は描かない）
   for (const { notch } of notches) notch.dataset.held = "";
-  const closed = trigger.offsetWidth;
-  const radius = closed / 2;
+  const radius = trigger.offsetHeight / 2;
+  // 凹みの長さ。開いている間に並びやボタンの幅が変わっても合うよう、そのつど読む
+  const extend = () => (notches[0] ? notchExtend(notches[0].notch) : 0);
+  const hidden = blur ? `blur(${ITEM_BLUR}px)` : "";
   // w、h: 大きさの広がり具合（0 でボタンの円、1 で開いた姿）、travel: 中心の動き（0 でボタンの中心、1 で開いた姿の中心）、
   // push: 本文のカードへの押し込み（凹み）の大きさ（1 でボタンの凹み、0 で押し込まない）、
   // heal: 凹みが本来の角の形へ戻った度合い（0 でボタンの凹み、1 で戻りきった）
@@ -73,15 +115,11 @@ export function menuMotion(popup: HTMLElement) {
   let anim: ReturnType<typeof animate> | undefined;
   let itemAnim: ReturnType<typeof animate> | undefined;
   let iconAnim: ReturnType<typeof animate> | undefined;
+  let othersAnim: ReturnType<typeof animate> | undefined;
 
-  // 凹みの曲線の点を、窓の本来の角（半径 corner の 1/4 円）の同じ割合の点へ、heal だけ寄せる
   const healPath = (from: number[][], heal: number) => {
     if (heal >= 1) return "";
-    const to = from.map((_, i) => {
-      const phi = (i / CURVE_POINTS) * (Math.PI / 2);
-      return [corner * (1 - Math.cos(phi)), corner * (1 - Math.sin(phi))];
-    });
-    const points = from.map(([x, y], i) => [lerp(x, to[i][0], heal), lerp(y, to[i][1], heal)]);
+    const points = healPoints(from, corner, heal, extend());
     const far = 40;
     return (
       `M${-far} ${-far} L${-far} ${points[0][1].toFixed(2)} ` +
@@ -105,14 +143,18 @@ export function menuMotion(popup: HTMLElement) {
 
   const draw = () => {
     const width = content.offsetWidth;
+    // ボタンの大きさ（見出しの一覧では、見出しの名前で幅が変わる）と、角のボタンの位置からの距離
+    const closedW = trigger.offsetWidth;
+    const closedH = trigger.offsetHeight;
+    const closedX = index * (closedH + NOTCH_GAP);
     const height = Math.min(content.offsetHeight, popup.clientHeight - 2 * NOTCH_GAP);
     // 縮みすぎ（ばねの行き過ぎ）は、縦横を同じ px だけにする（縦に潰れた形にしない）
     const dip =
-      (Math.min(state.w, 0) * (width - closed) + Math.min(state.h, 0) * (height - closed)) / 2;
-    const w = lerp(closed, width, Math.max(state.w, 0)) + dip;
-    const h = lerp(closed, height, Math.max(state.h, 0)) + dip;
+      (Math.min(state.w, 0) * (width - closedW) + Math.min(state.h, 0) * (height - closedH)) / 2;
+    const w = lerp(closedW, width, Math.max(state.w, 0)) + dip;
+    const h = lerp(closedH, height, Math.max(state.h, 0)) + dip;
     // 面の中心を、ボタンの中心から開いた姿の中心へ動かす。左上は、窓の角から空き NOTCH_GAP の所が元の位置
-    const cx = lerp(NOTCH_GAP + radius, NOTCH_GAP + width / 2, state.travel);
+    const cx = lerp(NOTCH_GAP + closedX + closedW / 2, NOTCH_GAP + width / 2, state.travel);
     const cy = lerp(NOTCH_GAP + radius, NOTCH_GAP + height / 2, state.travel);
     const tx = cx - w / 2 - NOTCH_GAP;
     const ty = cy - h / 2 - NOTCH_GAP;
@@ -121,9 +163,13 @@ export function menuMotion(popup: HTMLElement) {
     panel.style.height = `${h}px`;
     // 角の丸みは、丸いかたまり（短い辺の半分）から、開いた姿の丸み（ボタンの半径）へ変わる
     panel.style.borderRadius = `${Math.min(lerp(Math.min(w, h) / 2, radius, grown), w / 2, h / 2)}px`;
-    panel.style.transform = `translate(${tx}px, ${ty}px)`;
+    panel.style.transform = `translate(${right ? -tx : tx}px, ${ty}px)`;
+    // offsetWidth は端数を丸めるので、中の文字が省略されないよう 1px 足す
+    icon.style.width = `${closedW + 1}px`;
+    icon.style.height = `${closedH}px`;
     // 中身は開いた姿の位置に置いたまま、面がその上を動く
-    content.style.transform = tx || ty ? `translate(${-tx}px, ${-ty}px)` : "";
+    const shift = right ? tx + w - width : -tx;
+    content.style.transform = shift || ty ? `translate(${shift}px, ${-ty}px)` : "";
     // 凹みは、角で左辺と上辺に接する円が、角から大きくなる形（push が 1 でボタンの凹み）。行き過ぎで面が左上へずれたら、一緒にずれる
     const full = radius + NOTCH_GAP;
     const kick = Math.max(0, -(tx + ty) / 2);
@@ -141,7 +187,7 @@ export function menuMotion(popup: HTMLElement) {
         "d",
         healFrom && state.heal > 0
           ? healPath(healFrom, state.heal)
-          : notchPath(center, notchRadius, fillet),
+          : notchPath(center, notchRadius, fillet, extend() * clamp01(state.push)),
       );
       notch.style.opacity = "1";
     }
@@ -154,9 +200,10 @@ export function menuMotion(popup: HTMLElement) {
     state.heal = to;
     for (const item of items) {
       item.style.opacity = String(to);
-      item.style.filter = to ? "" : `blur(${ITEM_BLUR}px)`;
+      item.style.filter = to ? "" : hidden;
     }
     icon.style.opacity = String(1 - to);
+    for (const other of others) other.style.opacity = String(1 - to);
     veil.style.opacity = String(to);
   };
 
@@ -204,9 +251,16 @@ export function menuMotion(popup: HTMLElement) {
     iconAnim = open
       ? animate(icon, { opacity: 0, duration: 120, ease: "out(2)" })
       : animate(icon, { opacity: [0, 1], duration: 160, delay: ICON_DELAY, ease: "out(2)" });
+    if (others.length)
+      othersAnim = animate(others, {
+        opacity: 1 - to,
+        duration: open ? 120 : 200,
+        delay: open ? 0 : PUSH_BACK_DELAY,
+        ease: "out(2)",
+      });
     itemAnim = animate(items, {
       opacity: to,
-      ...(open && { filter: "blur(0px)" }),
+      ...(open && blur && { filter: "blur(0px)" }),
       duration: open ? 360 : ITEM_FADE_MS,
       ease: "out(2)",
       delay: open ? stagger(ITEM_STAGGER, { start: ITEM_DELAY }) : 0,
@@ -221,6 +275,7 @@ export function menuMotion(popup: HTMLElement) {
     itemAnim?.cancel();
     iconAnim?.cancel();
     veilAnim?.cancel();
+    othersAnim?.cancel();
     const to = open ? 1 : 0;
     panel.style.overflowY = "hidden";
     const done = () => {
@@ -239,12 +294,13 @@ export function menuMotion(popup: HTMLElement) {
   // 開く前の姿（ボタンと同じ円。中身は見えない）
   for (const item of items) {
     item.style.opacity = "0";
-    item.style.filter = `blur(${ITEM_BLUR}px)`;
+    item.style.filter = hidden;
   }
   draw();
-  // 画面の大きさ（向き）が変わったら、面の高さを今の窓に収め直す
+  // 画面の大きさ（向き）が変わったら、面の高さを今の窓に収め直す。中身の高さ（折りたたみ）が変わったときも同じ
   const resize = new ResizeObserver(draw);
   resize.observe(popup);
+  resize.observe(content);
 
   return {
     open: () => set(true),
@@ -256,11 +312,13 @@ export function menuMotion(popup: HTMLElement) {
       itemAnim?.cancel();
       iconAnim?.cancel();
       veilAnim?.cancel();
+      othersAnim?.cancel();
       state.w = state.h = state.travel = 0;
       state.push = 1;
       state.heal = 0;
       icon.style.opacity = "";
       trigger.style.opacity = "";
+      for (const other of others) other.style.opacity = "";
       draw();
       for (const { notch } of notches) delete notch.dataset.held;
     },

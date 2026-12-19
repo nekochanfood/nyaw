@@ -2,6 +2,7 @@ import { animate } from "animejs";
 
 import {
   cornerNotches,
+  notchExtend,
   NOTCH_FILLET,
   NOTCH_GAP,
   type NotchCorner,
@@ -10,7 +11,7 @@ import {
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
- * 本文のカードの角に置くボタン（左上のメニュー、右下のページの先頭へ戻る）の出入り。
+ * 本文のカードの角に置くボタン（左上のメニュー、右上の見出しの一覧、右下のページの先頭へ戻る）の出入り。
  * ボタンは、角と反対側の外へ離れた小さい姿（SHIFT、SCALE）から、角へ動きながら大きくなり、カードにめり込むように現れる。
  * 動くのはボタンだけで、角の凹み（CornerNotch）は定位置のまま、ボタンの今の位置と大きさから曲線を毎フレーム計算し直す。
  * 大きさは行き過ぎない曲線（circ）、位置は行き過ぎる曲線（back）で動かす。消えるときは、どちらも逆向きにする。
@@ -33,6 +34,8 @@ type SetOptions = {
   delay?: number;
   /** 出終わったときに呼ぶ */
   onShown?: () => void;
+  /** しまい終わったときに呼ぶ */
+  onHidden?: () => void;
 };
 
 /**
@@ -45,8 +48,9 @@ type SetOptions = {
 export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
   // ホバーで見せるラベル（ボタンの中にある）。なければ伸びない
   const label = slot.querySelector<HTMLElement>("[data-corner-label]");
-  // 角から外へ離れる向き（左上の角は上へ、右下の角は下へ）
-  const outward = corner === "top-left" ? -1 : 1;
+  // 角から外へ離れる向き
+  const outX = corner === "top-left" ? -1 : 1;
+  const outY = corner === "bottom-right" ? 1 : -1;
   const notches = cornerNotches(corner);
   // move: 位置（0 で外、1 で定位置）、scale: 大きさ（0 で SCALE、1 で元の大きさ）
   // touch: ホバーと押下による倍率
@@ -70,7 +74,7 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
     slot.style.visibility = hidden ? "hidden" : "";
     slot.style.transform = settled
       ? ""
-      : `translate(${outward * away}px, ${outward * away}px) scale(${size})`;
+      : `translate(${outX * away}px, ${outY * away}px) scale(${size})`;
     for (const { notch, path, button } of notches) {
       if (notch.dataset.held !== undefined) continue;
       notch.style.opacity = hidden ? "0" : "1";
@@ -85,7 +89,9 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
       const radius = (button / 2) * size + NOTCH_GAP;
       // 角に近づくほど、左辺と上辺へつなぐ円弧を大きくする（定位置で NOTCH_FILLET）
       const fillet = NOTCH_FILLET * Math.min(Math.max(center / rest, 0), 1);
-      path.setAttribute("d", notchPath(center, radius, fillet, stretch * size));
+      // 左上の並びのボタン（RowButton）は、メニューと一緒には大きくならない
+      const row = notchExtend(notch) * (corner === "top-left" ? 1 : size);
+      path.setAttribute("d", notchPath(center, radius, fillet, stretch * size + row));
     }
   };
   draw();
@@ -171,7 +177,7 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
   // メニューが凹みを返したときやボタンの実寸が変わったときは、描き直す
   const redraw = new MutationObserver(draw);
   for (const { notch } of notches)
-    redraw.observe(notch, { attributeFilter: ["data-held", "data-button"] });
+    redraw.observe(notch, { attributeFilter: ["data-held", "data-button", "data-extend"] });
   const dispose = () => {
     for (const remove of off) remove();
     slot.removeEventListener("focusin", focusIn);
@@ -183,7 +189,7 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
 
   return {
     /** 出す（true）か、しまう（false）。すでにその状態なら何もしない */
-    set(show: boolean, { delay = 0, onShown }: SetOptions = {}) {
+    set(show: boolean, { delay = 0, onShown, onHidden }: SetOptions = {}) {
       if (show === shown) return;
       shown = show;
       anim?.cancel();
@@ -191,7 +197,7 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
       if (reducedMotion()) {
         state.move = state.scale = to;
         draw();
-        if (show) onShown?.();
+        (show ? onShown : onHidden)?.();
         return;
       }
       anim = animate(state, {
@@ -202,7 +208,7 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
         onUpdate: draw,
         onComplete: () => {
           draw();
-          if (show) onShown?.();
+          (show ? onShown : onHidden)?.();
         },
       });
     },

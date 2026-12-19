@@ -157,6 +157,8 @@
   --neutral-border: oklch(0.5382 0 0);
   --control-on-background: oklch(0.3132 0 0);
   --accent: oklch(0.6884 0.1693 251.4);
+  --progress: var(--accent);
+  --dim: oklch(0.5 0 0);
   /* 値は上の役割と同じ（root で解決した値を継承しないように、ここで置き直す） */
   --frame-text-low: oklch(0.78 0 0);
   --frame-line: oklch(0.3743 0 0);
@@ -496,7 +498,7 @@ html.lenis body {
   --fd-banner-height: var(--frame-top);
   --fd-docs-height: calc(100dvh - var(--frame-gutter));
   /*
-    題名と右の見出しの一覧の 1 行目を、本文の領域の上端から始める距離。右の列がない幅では、右上の角のボタン（DocsBar）と
+    題名と右の見出しの一覧の 1 行目を、本文の領域の上端から始める距離。右の列がない幅では、右上の角のボタン（DocsOutline）と
     狭い画面の左上のメニューの凹みに、題名が重ならない所から始める
   */
   --docs-pad-top: calc(var(--notch-depth) + 0.5rem);

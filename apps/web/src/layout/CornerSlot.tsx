@@ -1,12 +1,6 @@
 import { type ComponentProps, type ReactNode, type Ref, useLayoutEffect, useRef } from "react";
 
-import {
-  CornerNotch,
-  NOTCH_FILLET,
-  NOTCH_GAP,
-  type NotchCorner,
-  notchPath,
-} from "@/layout/CornerNotch";
+import { CornerNotch, NOTCH_GAP, type NotchCorner, refreshNotch } from "@/layout/CornerNotch";
 import { cx } from "@/ui/variants";
 
 /**
@@ -30,24 +24,24 @@ export const STRETCH_SLOT = {
   transformOrigin: "calc(100% - var(--notch-button) / 2) 50%",
 };
 
-/** 動くボタンを 1 つ置く角。右上は、ドキュメントの本文の中に置く（DocsBar） */
-type SlotCorner = Exclude<NotchCorner, "top-right">;
-
 /**
- * 角の箱。左上は、画面に固定した本文の窓（外枠 __root と同じ箱）にする。右下は、本文のカードの直後に置いた高さ 0 の箱を、
+ * 角の箱。左上と右上は、画面に固定した本文の窓（外枠 __root と同じ箱）にする。右下は、本文のカードの直後に置いた高さ 0 の箱を、
  * 窓の下端に張り付かせる（sticky）。ページの末尾では、カードの下端で止まり、カードと一緒に上がる
  */
-const BOX: Record<SlotCorner, string> = {
+const BOX: Record<NotchCorner, string> = {
   "top-left": "fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter)",
+  "top-right": "fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter)",
   // 角の外へ離れた登場前の姿（cornerMotion の SHIFT）は、この箱の外（外枠の上）へも出る。横のはみ出しは、ページ全体を囲む箱
   // （__root の isolate）が画面の幅で切る。ここで切ると、箱（本文の幅）の端でボタンが見切れる
   "bottom-right": "sticky bottom-(--frame-gutter) h-0",
 };
 
 type Props = Omit<ComponentProps<"div">, "ref"> & {
-  corner: SlotCorner;
+  corner: NotchCorner;
   /** ボタンを包む要素。出入りの動き（cornerMotion）が動かす */
   slotRef?: Ref<HTMLDivElement>;
+  /** 角のボタンの隣に並べるもの（RowButton） */
+  row?: ReactNode;
   children: ReactNode;
 };
 
@@ -55,11 +49,11 @@ type Props = Omit<ComponentProps<"div">, "ref"> & {
  * 本文の窓の角に、ボタンを 1 つと、その形の凹み（CornerNotch）を置く。幅は本文のカードと同じ。箱の外は操作を通す。
  * 凹みはボタンの下に重ね、ボタンの位置と大きさに合わせて描き直される（cornerMotion）
  */
-export function CornerSlot({ corner, slotRef, className, children, ...rest }: Props) {
+export function CornerSlot({ corner, slotRef, className, row, children, ...rest }: Props) {
   const box = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = box.current;
-    const button = el?.querySelector("button");
+    const button = el?.querySelector<HTMLElement>("[data-corner-slot] button");
     if (!el || !button) return;
     const notches = el.querySelectorAll<SVGSVGElement>("[data-notch]");
     let previous = 0;
@@ -71,13 +65,10 @@ export function CornerSlot({ corner, slotRef, className, children, ...rest }: Pr
       const r = diameter / 2 + NOTCH_GAP;
       el.style.setProperty("--notch-button", `${diameter}px`);
       el.style.setProperty("--notch-center", `${r}px`);
-      const final = notchPath(r, r, NOTCH_FILLET);
       for (const notch of notches) {
         if (Number(notch.dataset.button) === diameter) continue;
-        const path = notch.querySelector("path")!;
-        path.dataset.final = final;
-        if (notch.dataset.held === undefined) path.setAttribute("d", final);
         notch.dataset.button = String(diameter);
+        refreshNotch(notch);
       }
     };
     update();
@@ -86,15 +77,21 @@ export function CornerSlot({ corner, slotRef, className, children, ...rest }: Pr
     return () => resize.disconnect();
   }, []);
   return (
-    <div ref={box} className={cx("frame-x pointer-events-none z-(--layer-header)", BOX[corner])}>
+    <div
+      ref={box}
+      data-corner={corner}
+      className={cx("frame-x pointer-events-none z-(--layer-header)", BOX[corner])}
+    >
       <CornerNotch corner={corner} />
       <div
         ref={slotRef}
+        data-corner-slot
         {...rest}
-        className={cx("pointer-events-auto absolute", CORNER_POSITION[corner], className)}
+        className={cx("pointer-events-auto absolute z-1", CORNER_POSITION[corner], className)}
       >
         {children}
       </div>
+      {row}
     </div>
   );
 }
