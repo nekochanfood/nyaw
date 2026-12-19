@@ -30,12 +30,14 @@ export function circInOut(t: number) {
 const targets = () =>
   document.querySelectorAll<HTMLElement>("#loading-screen.brand-wipe, #loading-screen .brand-mask");
 
-/** ロゴの再生が `frame` のときの塗り替えを置く。右耳がぴくっと動く前は何もしない。帯が動き終えたら、塗り替えを終える */
+/** ロゴの再生が `frame` のときの塗り替えを置く。帯が動き終えたら、塗り替えを終える */
 export function sweepBrand(frame: number) {
   const root = document.documentElement.dataset;
   // 塗り替えを見せずに、はじめからブランドの色にしているとき（別のページから移ってきたとき）は進めない
-  if (frame < WIPE_FROM || ("brandIn" in root && !("brandWiping" in root))) return;
+  if (frame < SWEEP.from || ("brandIn" in root && !("brandWiping" in root))) return;
+  // 丸が先に動き始めるとき、enterBubbles が背景を完成色に切り替えないようにする。
   root.brandWiping = "";
+  if (frame < WIPE_FROM) return;
   if (frame >= SWEEP.to) return finishBrand();
   const e = circInOut((frame - WIPE_FROM) / (SWEEP.to - WIPE_FROM));
   for (const el of targets()) el.style.setProperty("--wipe", String(e));
