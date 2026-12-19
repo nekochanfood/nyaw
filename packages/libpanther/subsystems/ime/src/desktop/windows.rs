@@ -116,13 +116,12 @@ impl Link {
             .name("ime-desktop-front".into())
             .spawn(move || {
                 while !stopping.load(Ordering::Acquire) {
-                    let changed = watched
-                        .lock()
-                        .unwrap_or_else(|e| e.into_inner())
-                        .observe(front());
-                    if let Some(event) = changed {
+                    // 知らせるまでロックを持つ（`commit` と `announce` の知らせと、状態を変えた順に届くように）。
+                    let mut current = watched.lock().unwrap_or_else(|e| e.into_inner());
+                    if let Some(event) = current.observe(front()) {
                         let _ = sender.send(event);
                     }
+                    drop(current);
                     thread::sleep(WATCH);
                 }
             })?;
@@ -162,7 +161,8 @@ impl Host for Link {
         if inputs.is_empty() {
             return Ok(());
         }
-        // 前面を確かめてから打ち終えるまで、打つ先を見るスレッドを待たせる（ロックを持ったまま打つ）。
+        // 前面を確かめてから打ち終えるまで、打つ先を見るスレッドを待たせる（ロックを持ったまま打つ）。`SendInput` は宛先を
+        // 選べないので、確かめてから打つまでのわずかな間に利用者が前面を変えると、変えた先に入る（キーの入力と同じ）。
         let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) } as usize;
         drop(current);
         match sent == inputs.len() {
