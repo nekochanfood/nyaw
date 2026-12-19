@@ -72,8 +72,8 @@ pub struct PanelControl {
     /// 仮想キーボードで押している修飾キー（[`Kernel::set_click_modifiers`]）。アプリが [`Shell::sync_settings`] で書き、
     /// [`sync_settings`] がその後で渡す。
     pub click_modifiers: Vec<u16>,
-    /// [`Kernel::modified_clicks`] の写し。
-    pub modified_clicks: u64,
+    /// [`Kernel::click_modifiers_used`] の写し。
+    pub click_modifiers_used: bool,
     /// 空間の長方形の写し取り（[`kernel::overlay::Snapshot`]）の途中か、写し取った結果（読む側が空にする）、このランタイムで
     /// 写し取れるか。フレームループが書く。
     pub capture_pending: bool,
@@ -401,7 +401,7 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     }
     // アプリが同じ呼び出しで書いた修飾キーを、同じ tick のうちに渡す（キーボードが最後に描くパネルでも遅れない）。
     kernel.set_click_modifiers(&ctl.click_modifiers);
-    ctl.modified_clicks = kernel.modified_clicks();
+    ctl.click_modifiers_used = kernel.click_modifiers_used();
     for event in kernel.take_ime_events() {
         // フレームループはパネルのウィンドウの更新中にここへ来る。結果を入れる先がそのウィンドウのことがあるので、後で渡す。
         let shell = shell(cx);

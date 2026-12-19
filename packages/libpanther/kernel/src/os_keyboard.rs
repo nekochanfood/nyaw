@@ -17,13 +17,16 @@ impl<B: VrBackend> Kernel<B> {
     pub fn set_click_modifiers(&mut self, keys: &[u16]) {
         if self.click_modifiers != keys {
             self.click_modifiers = keys.to_vec();
+            self.click_generation += 1;
         }
     }
 
-    /// 修飾キーを付けて配信を押した回数（修飾キーを OS で押せたものだけ）。
-    pub fn modified_clicks(&self) -> u64 {
-        self.modified_clicks
-            .load(std::sync::atomic::Ordering::Relaxed)
+    /// 今の修飾キー（[`Self::set_click_modifiers`] で最後に変えたもの）を付けて、配信を押せたか（修飾キーを OS で
+    /// 押せたものだけ）。修飾キーを変える前のクリックの結果が遅れて届いても、変えた後の修飾キーには数えない。
+    pub fn click_modifiers_used(&self) -> bool {
+        self.used_click_generation
+            .load(std::sync::atomic::Ordering::Acquire)
+            == self.click_generation + 1
     }
 
     /// ミラーリング中のパネルからの入力は、対象ウィンドウがフォアグラウンドになってから送信する（別アプリへの誤入力を防止）。

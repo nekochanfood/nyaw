@@ -943,6 +943,8 @@ enum Input {
     Resize(u32, u32),
     /// 前後の入力と順序を保って、ワーカーで実行する（[`Stream::run_in_order`]）。
     Run(Box<dyn FnOnce() + Send>),
+    /// 前後の入力と順序を保って実行し、`false` なら配信を止める（[`Stream::run_in_order_or_stop`]）。
+    RunOrStop(Box<dyn FnOnce() -> bool + Send>),
     /// 前後の入力と順序を保って確かめ、`false` なら接点 `id` の入力を、その接点が終わるまで捨てる（[`Stream::gate`]）。
     Gate(u32, Box<dyn FnOnce() -> bool + Send>),
     Frame,
@@ -1397,6 +1399,13 @@ impl Stream {
                                 Input::Close => session.close()?,
                                 Input::Resize(width, height) => session.resize(width, height)?,
                                 Input::Run(run) => run(),
+                                Input::RunOrStop(run) => {
+                                    if !run() {
+                                        return Err(Error(
+                                            "desktop input could not be completed".into(),
+                                        ));
+                                    }
+                                }
                                 Input::Gate(id, check) => {
                                     if !check() && !gated.contains(&id) {
                                         gated.push(id);
@@ -1538,6 +1547,15 @@ impl Stream {
     /// `run` を、先に送った入力の後、後に送る入力の前にワーカーで実行する。配信が終わっていれば実行せずに破棄する。
     pub fn run_in_order(&self, run: impl FnOnce() + Send + 'static) -> Result<(), Error> {
         self.send(Input::Run(Box::new(run)))
+    }
+
+    /// [`Self::run_in_order`] と同じ順序で `run` を実行し、`false` なら配信を止める（その後の入力を送らない）。修飾キーを
+    /// 離せなかった後のマウス入力に、修飾を付けないように。
+    pub fn run_in_order_or_stop(
+        &self,
+        run: impl FnOnce() -> bool + Send + 'static,
+    ) -> Result<(), Error> {
+        self.send(Input::RunOrStop(Box::new(run)))
     }
 
     /// [`Self::run_in_order`] と同じ順序で `check` を実行し、`false` なら接点 `id` のその後の入力（押下・移動・離す）を、

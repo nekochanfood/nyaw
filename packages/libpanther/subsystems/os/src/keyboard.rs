@@ -61,10 +61,11 @@ enum Command {
         cancelled: Arc<AtomicBool>,
         done: mpsc::Sender<bool>,
     },
-    /// [`Command::Hold`] で押したキーを、ほかに押したままにしている保持者がいなければ離す。離し終えたら `done` に返す。
+    /// [`Command::Hold`] で押したキーを、ほかに押したままにしている保持者がいなければ離す。離せたかを `done` に返す
+    /// （送れなかったキーは監視スレッドが離せるまで送り直す）。
     Release {
         id: u64,
-        done: Option<mpsc::Sender<()>>,
+        done: Option<mpsc::Sender<bool>>,
     },
 }
 
@@ -110,18 +111,18 @@ impl Held {
     }
 
     /// 離して、OS への送信を待つ（直後のマウス入力に修飾が残らないように）。待つのは [`HOLD_WAIT`] まで。
-    pub fn release(&self) {
+    /// 送れなかったか、時間内に終わらなければ `false`（OS ではまだ押したままかもしれない。監視スレッドは離せるまで
+    /// 送り直す）。
+    pub fn release(&self) -> bool {
         if self.released.swap(true, Ordering::AcqRel) {
-            return;
+            return true;
         }
         let (done, finished) = mpsc::channel();
         let command = Command::Release {
             id: self.id,
             done: Some(done),
         };
-        if self.commands.send(command).is_ok() {
-            let _ = finished.recv_timeout(HOLD_WAIT);
-        }
+        self.commands.send(command).is_ok() && finished.recv_timeout(HOLD_WAIT).unwrap_or(false)
     }
 }
 
@@ -141,14 +142,20 @@ impl Drop for Held {
 struct Holders {
     by_id: HashMap<u64, Vec<u16>>,
     count: HashMap<u16, usize>,
+    /// 保持者はいないが、離す送信に失敗して OS ではまだ押したままかもしれないキー。離せるまで送り直す。
+    unreleased: Vec<u16>,
 }
 
 impl Holders {
-    /// `id` が `keys` を押す。OS でまだ押していないキー（送るべき押下）を返す。
+    /// `id` が `keys` を押す。OS でまだ押していないキー（送るべき押下）を返す。離せずに残っているキーは押したままなので
+    /// 送らない。
     fn to_press(&self, keys: &[u16]) -> Vec<u16> {
         let mut press: Vec<u16> = Vec::new();
         for &key in keys {
-            if self.count.get(&key).is_none_or(|&n| n == 0) && !press.contains(&key) {
+            if self.count.get(&key).is_none_or(|&n| n == 0)
+                && !self.unreleased.contains(&key)
+                && !press.contains(&key)
+            {
                 press.push(key);
             }
         }
@@ -159,6 +166,8 @@ impl Holders {
         for &key in &keys {
             *self.count.entry(key).or_default() += 1;
         }
+        // 離せずに残っていたキーは、この保持者のものとして扱う（離すのは保持者が離すとき）。
+        self.unreleased.retain(|key| !keys.contains(key));
         self.by_id.insert(id, keys);
     }
 
@@ -182,6 +191,23 @@ impl Holders {
 
     fn holds(&self, key: u16) -> bool {
         self.count.contains_key(&key)
+    }
+
+    /// 離すキー `keys` と、前に離せなかったキーを送る。送れなければ、離せなかったキーとして残す。
+    fn release(&mut self, keys: Vec<u16>, host: &mut dyn Host) -> io::Result<()> {
+        let mut keys = keys;
+        for &key in &self.unreleased {
+            if !keys.contains(&key) {
+                keys.push(key);
+            }
+        }
+        if keys.is_empty() {
+            return Ok(());
+        }
+        let events = keys.iter().map(|&code| KeyEvent { code, down: false });
+        let result = host.send(Output::Keys(events.collect()));
+        self.unreleased = if result.is_ok() { Vec::new() } else { keys };
+        result
     }
 }
 
@@ -286,20 +312,18 @@ impl Watcher {
                     }
                     Ok(Command::Release { id, done }) => {
                         let release = holders.remove(id);
-                        if !release.is_empty() {
-                            last_error = backend
-                                .send(Output::Keys(
-                                    release
-                                        .iter()
-                                        .map(|&code| KeyEvent { code, down: false })
-                                        .collect(),
-                                ))
-                                .err()
-                                .map(|e| e.to_string());
-                        }
+                        let result = holders.release(release, backend.as_mut());
+                        last_error = result.as_ref().err().map(|e| e.to_string());
                         if let Some(done) = done {
-                            let _ = done.send(());
+                            let _ = done.send(result.is_ok());
                         }
+                    }
+                    // 離せなかったキーは、ほかの要求が無い間も送り直す。
+                    Err(mpsc::RecvTimeoutError::Timeout) if !holders.unreleased.is_empty() => {
+                        last_error = holders
+                            .release(Vec::new(), backend.as_mut())
+                            .err()
+                            .map(|e| e.to_string());
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
@@ -467,7 +491,10 @@ mod tests {
         }
     }
 
-    fn keys_watcher() -> (Watcher, mpsc::Receiver<Vec<(u16, bool)>>, Arc<AtomicBool>) {
+    /// 送ったキー（コードと押下か）を受け取る側。
+    type Sent = mpsc::Receiver<Vec<(u16, bool)>>;
+
+    fn keys_watcher() -> (Watcher, Sent, Arc<AtomicBool>) {
         let (sent, received) = mpsc::channel();
         let fail = Arc::new(AtomicBool::new(false));
         let watcher = Watcher::with_host(Keys {
@@ -525,6 +552,34 @@ mod tests {
         assert_eq!(
             sent.recv_timeout(Duration::from_secs(1)).unwrap(),
             [(56, false)]
+        );
+    }
+
+    #[test]
+    fn a_rejected_release_is_sent_again_until_it_succeeds() {
+        let (watcher, sent, fail) = keys_watcher();
+        let held = watcher.hold(&[29]);
+        assert!(held.press());
+        assert_eq!(sent.try_recv().unwrap(), [(29, true)]);
+        fail.store(true, Ordering::Release);
+        assert!(!held.release(), "離せなかったことを返す");
+        // 離せないまま次に押す保持者は、押したままの Ctrl を押し直さず、その保持者が離すときに離す。
+        let next = watcher.hold(&[29]);
+        assert!(next.press(), "押したままのキーは送らずに引き継ぐ");
+        fail.store(false, Ordering::Release);
+        assert!(sent.try_recv().is_err());
+        assert!(next.release());
+        assert_eq!(sent.try_recv().unwrap(), [(29, false)]);
+        // 次の保持者がいなくても、監視スレッドが送り直す。
+        let held = watcher.hold(&[42]);
+        assert!(held.press());
+        assert_eq!(sent.try_recv().unwrap(), [(42, true)]);
+        fail.store(true, Ordering::Release);
+        assert!(!held.release());
+        fail.store(false, Ordering::Release);
+        assert_eq!(
+            sent.recv_timeout(Duration::from_secs(2)).unwrap(),
+            [(42, false)]
         );
     }
 

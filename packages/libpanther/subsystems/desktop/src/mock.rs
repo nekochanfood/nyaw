@@ -171,6 +171,10 @@ impl Controller {
                     run();
                     Queued::Run
                 }
+                Input::RunOrStop(run) => {
+                    run();
+                    Queued::Run
+                }
                 Input::Gate(_, check) => Queued::Gate(check()),
                 Input::Touch(touch) => Queued::Touch(touch.phase),
                 Input::Button(touch, _) => Queued::Button(touch.phase),

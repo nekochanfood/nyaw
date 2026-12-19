@@ -604,6 +604,8 @@ impl<B: VrBackend> Kernel<B> {
                 self.stream_gestures.interrupted(id);
                 panel.contacts = [None; 2];
                 panel.hovered = [None; 2];
+                // 接点の修飾キーは、配信のワーカーを通さずに破棄して離す。
+                panel.held = [None, None];
                 self.overlay.set_panel_capture(id, false);
             }
         }
@@ -768,12 +770,13 @@ impl<B: VrBackend> Kernel<B> {
                         let watcher = self.os_keyboard.get_or_insert_with(desktop::os_keyboard);
                         let held = Arc::new(watcher.hold(&self.click_modifiers));
                         panel.held[id] = Some(held.clone());
-                        let clicks = self.modified_clicks.clone();
+                        let (used, generation) =
+                            (self.used_click_generation.clone(), self.click_generation);
                         // 送れなかった場合は、続く押下も送れずに下で扱う。
                         let _ = stream.gate(id as u32, move || {
                             let pressed = held.press();
                             if pressed {
-                                clicks.fetch_add(1, Ordering::Relaxed);
+                                used.fetch_max(generation + 1, Ordering::AcqRel);
                             }
                             pressed
                         });
@@ -846,13 +849,14 @@ impl<B: VrBackend> Kernel<B> {
             }
             false
         });
-        // ほかの経路で接点がなくなっていれば（念のため）、修飾キーを離す。
+        // ほかの経路で接点がなくなっていれば（配信が止まった場合など）、修飾キーを離す。
         for panel in self.desktop_panels.values_mut() {
-            if let Some(stream) = &panel.stream {
-                for (contact, held) in panel.contacts.iter().zip(&mut panel.held) {
-                    if contact.is_none() {
-                        release_held(held, stream);
-                    }
+            for (contact, held) in panel.contacts.iter().zip(&mut panel.held) {
+                match &panel.stream {
+                    Some(stream) if contact.is_none() => release_held(held, stream),
+                    Some(_) => {}
+                    // 配信のワーカーが無ければ、破棄して離す。
+                    None => *held = None,
                 }
             }
         }
@@ -860,9 +864,10 @@ impl<B: VrBackend> Kernel<B> {
 }
 
 /// 接点の修飾キー `held` を、配信の入力の順序を保って離す（[`Held::release`] で OS へ送り終えるまで次の入力を待たせる）。
+/// 離せなかったら配信を止め、修飾が残ったままの入力を送らない（監視スレッドは離せるまで送り直す）。
 fn release_held(held: &mut Option<Arc<Held>>, stream: &Stream) {
     if let Some(held) = held.take() {
-        let _ = stream.run_in_order(move || held.release());
+        let _ = stream.run_in_order_or_stop(move || held.release());
     }
 }
 
@@ -1498,7 +1503,11 @@ mod tests {
         kernel.tick();
         assert_eq!(control.run_queued(), 1);
         assert_eq!(next(), [(29, true), (42, true)]);
-        assert_eq!(kernel.modified_clicks(), 1);
+        assert!(kernel.click_modifiers_used());
+        // 修飾キーを変えたら、前のクリックはその修飾キーには数えない。
+        kernel.set_click_modifiers(&[29]);
+        assert!(!kernel.click_modifiers_used());
+        kernel.set_click_modifiers(&[29, 42]);
         assert!(keys.try_recv().is_err(), "押している間は離さない");
         hand(&mut kernel, 0.0, false);
         kernel.tick();

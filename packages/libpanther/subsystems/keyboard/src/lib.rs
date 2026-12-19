@@ -545,9 +545,12 @@ impl Keyboard {
             .filter(|(key, _)| !self.held_as_caps.contains(key))
             .map(|(key, _)| key.to_evdev() as u16)
             .filter(|&code| {
-                self.symbols(code)
-                    .iter()
-                    .any(|s| s.is_modifier() && !is_lock(*s))
+                // Shift として押した Shift は、Shift 中の記号がロックキーでも付ける（de(neo) の左 Shift は `Caps_Lock`）。
+                self.is_shift(code)
+                    || self
+                        .symbols(code)
+                        .iter()
+                        .any(|s| s.is_modifier() && !is_lock(*s))
             })
             .collect()
     }
@@ -1183,6 +1186,10 @@ mod tests {
         neo.click(caps);
         assert!(neo.is_on(caps));
         assert_eq!(neo.held_modifiers(), [caps]);
+        // Shift と押すと `Caps_Lock` になる左 Shift も、Shift として押していれば付ける。
+        let shift = neo.code("LFSH").unwrap();
+        neo.click(shift);
+        assert_eq!(neo.held_modifiers(), [caps, shift]);
         // US 配列の Caps Lock はロックキーなので付けない。
         let mut us = database.keyboard(&Layout::new("us", "")).unwrap();
         us.click(caps);

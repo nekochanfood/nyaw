@@ -115,8 +115,6 @@ pub struct KeyboardView {
     pub kind: KeyboardType,
     /// 最後に参照した全体設定の種類（変更時のみ [`Self::kind`] に反映する）。
     seen_kind: KeyboardType,
-    /// 前にキーを押した時点の [`crate::PanelControl::modified_clicks`]。
-    modified_clicks: u64,
     pub source: LayoutSource,
     pub loading: bool,
     pub error: Option<String>,
@@ -220,7 +218,6 @@ impl KeyboardView {
             layouts: Vec::new(),
             kind,
             seen_kind: kind,
-            modified_clicks: 0,
             source: LayoutSource::System,
             loading: true,
             error: None,
@@ -431,13 +428,12 @@ impl KeyboardView {
         if !self.ready() || self.is_globe(code) {
             return None;
         }
-        // 押している修飾キーを配信のクリックに使っていたら、離すときに単独のキーとして送らない。
-        let clicks = cx
+        // 押している修飾キーを配信のクリックに使っていたら、離すときに単独のキーとして送らない。修飾キーを変える前の
+        // クリックは数えない（[`kernel::Kernel::click_modifiers_used`]）。
+        let used = cx
             .try_global::<crate::PanelControl>()
-            .map_or(0, |c| c.modified_clicks);
-        if std::mem::replace(&mut self.modified_clicks, clicks) != clicks
-            && let Some(keyboard) = &mut self.keyboard
-        {
+            .is_some_and(|c| c.click_modifiers_used);
+        if used && let Some(keyboard) = &mut self.keyboard {
             keyboard.use_held();
         }
         if let Some(keyboard) = &mut self.keyboard
@@ -1469,7 +1465,6 @@ mod tests {
             layouts: db.layouts.clone(),
             kind,
             seen_kind: KeyboardType::default(),
-            modified_clicks: 0,
             source: LayoutSource::Fixed,
             loading: false,
             error: None,
