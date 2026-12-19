@@ -19,7 +19,8 @@ const descriptions = (page: Page) =>
 
 /** 動きのある設定で About ページを開き、カルーセルを画面に入れる */
 async function openCarousel(page: Page) {
-  await page.goto("/ja/about");
+  await page.goto("/ja/about", { waitUntil: "domcontentloaded" });
+  await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
   await expect(page.locator("#loading-screen")).toBeHidden();
   await section(page).scrollIntoViewIfNeeded();
   await expect(descriptions(page)).toHaveCount(1);
