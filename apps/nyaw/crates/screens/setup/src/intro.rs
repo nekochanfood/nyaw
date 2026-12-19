@@ -3,7 +3,7 @@
 //!
 //! 1. ロゴのイントロを画面の中央で再生する。ほかの要素は隠し、操作も受け付けない。
 //! 2. ロゴの斜めの帯が動き出したら、背景の丸のイントロを始める。
-//!    同時に、地の色が通常のテーマのカードの色から、中央から広がる丸でブランド化されたテーマの色へ、丸と同じ時間と曲線で
+//!    右耳がぴくっと動いたら、地の色が通常のテーマのカードの色から、中央から広がる丸でブランド化されたテーマの色へ、帯が止まるまでに
 //!    塗り替わる（サイトの `apps/web/src/styles.css` の `.brand-wipe`。`wipe.rs`）。丸は、ブランドの色になった側にだけ見える。
 //! 3. 丸が全部入ったら（ロゴの再生はそれより先に終わる）、ロゴを置き場所へ移しながら、ほかの要素を浮かび上がらせる。
 //!
@@ -26,7 +26,7 @@ pub struct Stage {
     /// 背景の丸のイントロを始める時刻。ロゴを読み込む間は `None`。
     pub bubbles: Option<Instant>,
     /// 地の色の塗り替えで広がった丸の大きさ（0 は通常のテーマのカードの色のまま、1 は四隅まで届いて全部ブランドの色）。
-    /// 丸のイントロと一緒に 0 から 1 へ進む。イントロを始める前は 0。最初のイントロを終えたあとは 1。
+    /// 右耳のピクつきから帯の終わりまでに 0 から 1 へ進む。イントロを始める前は 0。最初のイントロを終えたあとは 1。
     pub brand: f32,
     /// ロゴが画面の中央から置き場所へ移った割合（1 が置き場所）。
     pub settle: f32,
@@ -67,10 +67,15 @@ impl Intro {
             .or_else(|| status.started.map(|at| at + sweep()));
         // 塗り替えを見せるのは最初のイントロだけ。ほかの画面から戻ったときは、はじめからブランドの色にする
         let brand = if animated && !self.shown {
-            bubbles
+            self.fallback
+                .or(status.started)
                 .and_then(|at| now.checked_duration_since(at))
                 .map_or(0.0, |since| {
-                    Motion::Gather.ease(Motion::Gather.progress(since).min(1.0))
+                    if status.failed {
+                        Motion::Gather.ease(Motion::Gather.progress(since).min(1.0))
+                    } else {
+                        design::intro_wipe(since.as_secs_f64() * LOGO_FRAME_RATE)
+                    }
                 })
         } else {
             1.0
@@ -166,21 +171,21 @@ mod tests {
     }
 
     #[test]
-    fn the_brand_comes_in_with_the_bubbles() {
+    fn the_brand_wipe_starts_with_the_right_ear() {
         let t0 = Instant::now();
         let mut intro = Intro::default();
         assert_eq!(intro.stage(t0, true).brand, 0.0);
         started(&intro, t0);
-        let sweep_at = t0 + sweep();
+        let sweep_at = t0 + Duration::from_secs(2);
         assert_eq!(
             intro.stage(sweep_at - Duration::from_millis(1), true).brand,
             0.0
         );
         let mid = intro
-            .stage(sweep_at + Duration::from_millis(800), true)
+            .stage(sweep_at + Duration::from_millis(450), true)
             .brand;
         assert!(mid > 0.0 && mid < 1.0);
-        let end = sweep_at + Duration::from_millis(Motion::Gather.duration_ms());
+        let end = sweep_at + Duration::from_millis(900);
         assert_eq!(intro.stage(end, true).brand, 1.0);
         // 動きのないときは、はじめからブランド化されたテーマ
         assert_eq!(Intro::default().stage(t0, false).brand, 1.0);
