@@ -93,19 +93,21 @@ test("タッチ端末のワイプ後も耳としっぽを押せる", async ({ pa
   for (const part of ["earL", "earR", "tail"]) {
     const changed = await logo.evaluate(async (el, part) => {
       // 前の反応の描き替えが止むまで待ってから押す。止まない動きを、押した反応と取り違えないため
-      await new Promise<void>((resolve) => {
-        let quiet = setTimeout(done, 300);
-        const giveUp = setTimeout(done, 5000);
+      // 5 秒たっても止まなければ失敗にする
+      await new Promise<void>((resolve, reject) => {
+        let quiet = setTimeout(() => done(), 300);
+        const giveUp = setTimeout(() => done(new Error("ロゴの描き替えが止まない")), 5000);
         const observer = new MutationObserver(() => {
           clearTimeout(quiet);
-          quiet = setTimeout(done, 300);
+          quiet = setTimeout(() => done(), 300);
         });
         observer.observe(el, { attributes: true, subtree: true });
-        function done() {
+        function done(error?: Error) {
           clearTimeout(quiet);
           clearTimeout(giveUp);
           observer.disconnect();
-          resolve();
+          if (error) reject(error);
+          else resolve();
         }
       });
       // 描き替えは Lottie の次の整数フレームで起きる。混んだ CI では 2 回の requestAnimationFrame では届かないことがある
