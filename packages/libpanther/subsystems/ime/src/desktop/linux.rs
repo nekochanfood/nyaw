@@ -6,7 +6,7 @@
 use std::{
     path::PathBuf,
     sync::{
-        Arc,
+        Arc, Mutex,
         atomic::{AtomicU64, Ordering},
         mpsc::Sender,
     },
@@ -81,6 +81,17 @@ struct Link {
     watcher: Option<JoinHandle<()>>,
 }
 
+/// シグナルを受け取るスレッドが持つもの。
+struct Watched {
+    bus: Connection,
+    target: Arc<Target>,
+    events: Sender<Event>,
+    generation: Arc<AtomicU64>,
+    /// 今の fcitx5 の D-Bus 上の名前（`:1.23` のような一意の名前）。アドオンのシグナルは、ここから来たものだけ受け取る
+    /// （同じバスの別のプロセスが、こちらへ直接送ってきたシグナルで入力欄を偽れないように）。
+    owner: Mutex<Option<String>>,
+}
+
 impl Link {
     fn open(target: Target, events: Sender<Event>) -> Result<Self> {
         let bus = connect(target.bus.as_deref())?;
@@ -103,14 +114,21 @@ impl Link {
         )?;
         let target = Arc::new(target);
         let generation = Arc::new(AtomicU64::new(0));
+        // 持ち主を尋ねる前に受け取り始める（尋ねた後に替わっても、`NameOwnerChanged` で追える）。
         let messages = MessageIterator::from(&bus);
-        let (watched, at, sender) = (bus.clone(), target.clone(), events.clone());
-        let counted = generation.clone();
+        let owner = names.get_name_owner(SERVICE.try_into()?).ok();
+        let watched = Watched {
+            bus: bus.clone(),
+            target: target.clone(),
+            events: events.clone(),
+            generation: generation.clone(),
+            owner: Mutex::new(owner.map(|name| name.to_string())),
+        };
         let watcher = thread::Builder::new()
             .name("ime-desktop-signals".into())
             .spawn(move || {
                 for message in messages.map_while(|m| m.ok()) {
-                    receive(&watched, &at, &message, &sender, &counted);
+                    receive(&watched, &message);
                 }
             })?;
         Ok(Self {
@@ -162,6 +180,8 @@ fn announce(bus: &Connection, target: &Target, events: &Sender<Event>, generatio
         Ok(()) => {
             let _ = events.send(Event::Connected(true));
         }
+        // 失敗を知らせるのも同じ（終わったことで失敗したなら、切れたことはもう知らせてある）。
+        Err(_) if generation.load(Ordering::Acquire) != asked => {}
         Err(e) => {
             logger::warn!("the fcitx5 addon is not available", error = e);
             let _ = events.send(Event::Connected(false));
@@ -172,6 +192,9 @@ fn announce(bus: &Connection, target: &Target, events: &Sender<Event>, generatio
 /// アドオンに今の入力欄を尋ねる（答えは `Changed` で届く）。読み込まれていなければ読み込ませる。登録は、読み込まれているときも新しくする（アプリを
 /// 更新した後に fcitx5 が起動し直すと、新しいアドオンになる）。
 fn ensure(bus: &Connection, target: &Target) -> Result<()> {
+    // 起動し直すたびに別のスレッドで尋ねるので、同じファイルを同時に書かないよう一つずつにする。
+    static ENSURING: Mutex<()> = Mutex::new(());
+    let _ensuring = ENSURING.lock().unwrap_or_else(|e| e.into_inner());
     let registered = register(target);
     if call(bus, ADDON, "State", &()).is_ok() {
         if let Err(e) = registered {
@@ -200,42 +223,50 @@ fn field(message: &Message) -> Result<Option<Field>> {
     Ok(present.then_some(Field { id, secret }))
 }
 
-fn receive(
-    bus: &Connection,
-    target: &Arc<Target>,
-    message: &Message,
-    events: &Sender<Event>,
-    generation: &Arc<AtomicU64>,
-) {
+fn receive(watched: &Watched, message: &Message) {
+    let Watched {
+        bus,
+        target,
+        events,
+        generation,
+        owner,
+    } = watched;
     let header = message.header();
     if header.message_type() != Type::Signal {
         return;
     }
+    let sender = header.sender().map(|s| s.as_str());
+    let from_addon = || {
+        let owner = owner.lock().unwrap_or_else(|e| e.into_inner());
+        sender.is_some() && sender == owner.as_deref()
+    };
     match header.member().map(|m| m.as_str()) {
-        Some("Changed") => match field(message) {
+        Some("Changed") if from_addon() => match field(message) {
             Ok(field) => {
                 let _ = events.send(Event::Field(field));
             }
             Err(e) => logger::warn!("unreadable signal from the fcitx5 addon", error = e),
         },
-        Some("Cancelled") => {
+        Some("Cancelled") if from_addon() => {
             let _ = events.send(Event::Cancelled);
         }
-        Some("NameOwnerChanged") => {
-            let owner = message.body().deserialize::<(String, String, String)>();
-            match owner {
-                Ok((_, _, now)) if now.is_empty() => {
-                    generation.fetch_add(1, Ordering::AcqRel);
-                    let _ = events.send(Event::Field(None));
-                    let _ = events.send(Event::Connected(false));
-                }
+        Some("NameOwnerChanged") if sender == Some("org.freedesktop.DBus") => {
+            let changed = message.body().deserialize::<(String, String, String)>();
+            let Ok((name, _, now)) = changed else { return };
+            if name != SERVICE {
+                return;
+            }
+            *owner.lock().unwrap_or_else(|e| e.into_inner()) =
+                (!now.is_empty()).then(|| now.clone());
+            if now.is_empty() {
+                generation.fetch_add(1, Ordering::AcqRel);
+                let _ = events.send(Event::Field(None));
+                let _ = events.send(Event::Connected(false));
+            } else {
                 // fcitx5 が起動し直した。受信を止めないよう、別のスレッドで尋ねる。
-                Ok(_) => {
-                    let (bus, target, events) = (bus.clone(), target.clone(), events.clone());
-                    let generation = generation.clone();
-                    thread::spawn(move || announce(&bus, &target, &events, &generation));
-                }
-                Err(_) => {}
+                let (bus, target, events) = (bus.clone(), target.clone(), events.clone());
+                let generation = generation.clone();
+                thread::spawn(move || announce(&bus, &target, &events, &generation));
             }
         }
         _ => {}
