@@ -1057,6 +1057,32 @@ test("幅の狭い画面では、右上の角のボタンから見出しの一�
   assertNoErrors();
 });
 
+test("読んでいる見出しが替わるたびに、ボタンの幅は途中の幅を経て変わる", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await gotoMoving(page, "/ja/docs/building");
+  const trigger = page.locator("[data-outline-trigger]");
+  await expect(trigger).toHaveText("目次");
+  // 2 回目からも動くことを確かめる
+  for (const name of ["必要なツールと依存パッケージ", "ビルドと起動", "開発向けの起動オプション"]) {
+    const between = await trigger.evaluate(async (button, name) => {
+      const heading = [...document.querySelectorAll("#nd-page h2")].find((h) =>
+        h.textContent!.includes(name),
+      )!;
+      const widths: number[] = [];
+      window.scrollTo(0, window.scrollY + heading.getBoundingClientRect().top - 60);
+      const start = performance.now();
+      while (performance.now() - start < 1200) {
+        await new Promise(requestAnimationFrame);
+        widths.push(button.getBoundingClientRect().width);
+      }
+      const ends = [widths[0]!, widths.at(-1)!];
+      return widths.filter((w) => w > Math.min(...ends) + 2 && w < Math.max(...ends) - 2).length;
+    }, name);
+    await expect(trigger).toHaveText(`目次: ${name}`);
+    expect(between, name).toBeGreaterThan(2);
+  }
+});
+
 test("見出しへのリンクは、角のボタンの下に見出しを出す", async ({ page, isMobile }) => {
   await gotoMoving(page, "/en/docs/e2e-components");
   if (isMobile) await page.locator("[data-outline-trigger]").click();

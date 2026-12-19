@@ -43,6 +43,9 @@ function ProgressRing({ value }: { value: number }) {
 
 /** 名前を押し出す緩急（ease-out の quint） */
 const PUSH_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
+/** 名前の長さに合わせて、ボタンの幅を変える動き。凹みも一緒に伸び縮みするので、名前よりゆっくり、動き出しもなだらかにする */
+const WIDTH_MS = 450;
+const WIDTH_EASING = "cubic-bezier(0.45, 0, 0.15, 1)";
 
 /**
  * 読んでいる見出しの名前。変わると、新しい名前が前の名前を押し出す。後の見出しへは下から、前の見出しへは
@@ -76,14 +79,18 @@ function PushLabel({ id, order, text }: { id: string; order: number; text: React
       { translate: ["0 0", `0 ${-side}%`] },
       { ...timing, fill: "forwards" },
     );
+    const resize = { duration: reducedMotion() ? 0 : WIDTH_MS, easing: WIDTH_EASING };
+    const fit = el.animate({ width: [`${from}px`, `${to}px`] }, resize);
     const animations = [
       out,
-      next!.animate({ translate: [`0 ${side}%`, "0 0"], minWidth: [minWidth, minWidth] }, timing),
-      el.animate({ width: [`${from}px`, `${to}px`] }, timing),
+      fit,
+      next!.animate({ translate: [`0 ${side}%`, "0 0"] }, timing),
+      next!.animate({ minWidth: [minWidth, minWidth] }, resize),
     ];
     out.onfinish = () => setLabel((label) => ({ ...label, previous: null }));
     return () => {
-      width.current = el.offsetWidth;
+      // 途中で次の名前に替わったら、今の幅から続ける。終わった後は、箱がもう次の名前の幅になっているので読まない
+      if (fit.playState === "running") width.current = el.offsetWidth;
       animations.forEach((animation) => animation.cancel());
     };
   }, [label.id, label.order, label.side]);
