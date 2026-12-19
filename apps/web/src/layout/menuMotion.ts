@@ -94,12 +94,11 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
   const items = [...panel.querySelectorAll<HTMLElement>("[data-menu-item]")];
   // 閉じた姿のボタンの絵（ハンバーガー）。面の中心にあり、開くとすぐ消え、縮む間に現れて戻る
   const icon = panel.querySelector<HTMLElement>("[data-menu-icon]")!;
-  // 面は縮む間にボタンより小さくなったり、左上へずれたりして、下のボタン（Trigger）がのぞくので、面が残る間はボタンを隠す
   // 背後の画面全体のベール。メニューが出ている間、背後を暗くしてメニューに目を向けさせる
   const veil = popup.parentElement!.querySelector<HTMLElement>("[data-menu-veil]")!;
   veil.style.opacity = "0";
   let veilAnim: ReturnType<typeof animate> | undefined;
-  trigger.style.opacity = "0";
+  let hideFrame: number | undefined;
   // 同じ凹みに並ぶほかのボタン。開くと凹みの外へ出ていき、閉じると登場と同じ動きで戻る
   // 開いている間に画面の幅が変わると増減するので、そのつど読む
   const row = trigger.closest<HTMLElement>("[data-corner]")!;
@@ -214,6 +213,12 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
       state.travel === 0 &&
       state.push === 1 &&
       state.heal === 0;
+    // Android Chrome で面の初描画が遅れても空白にならないよう、広がり始めた次のフレームでボタンを隠す
+    if (!closedNow && hideFrame === undefined) {
+      hideFrame = requestAnimationFrame(() => {
+        trigger.style.opacity = "0";
+      });
+    }
     for (const { notch, path } of notches) {
       if (notch.dataset.held !== id) continue;
       if (closedNow) {
@@ -373,6 +378,7 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
       state.push = state.others = 1;
       state.heal = 0;
       icon.style.opacity = "";
+      if (hideFrame !== undefined) cancelAnimationFrame(hideFrame);
       trigger.style.opacity = "";
       draw();
       for (const { notch } of notches) if (notch.dataset.held === id) delete notch.dataset.held;

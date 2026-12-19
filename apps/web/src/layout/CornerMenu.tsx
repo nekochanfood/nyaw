@@ -105,9 +105,14 @@ export function CornerMenu({
             >
               {face}
             </span>
+            {/* 移動が終わって transform が外れても、ぼかしの途中で中身のレイヤーが消えないようにする */}
             <div
               data-menu-content
-              className={cx("w-[min(20rem,calc(100vw-2*var(--frame-gutter)-1rem))]", className)}
+              className={cx(
+                "w-[min(20rem,calc(100vw-2*var(--frame-gutter)-1rem))]",
+                blur && "will-change-transform",
+                className,
+              )}
             >
               <Dialog.Title className="sr-only">{title}</Dialog.Title>
               {children}
