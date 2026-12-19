@@ -67,7 +67,7 @@ impl<B: VrBackend> Kernel<B> {
                 mirrored,
                 target: mirrored.unwrap_or(foreground),
                 input,
-                since: Instant::now(),
+                since: behind(mirrored).then(Instant::now),
             });
         }
         self.flush_os_input();
@@ -90,9 +90,11 @@ impl<B: VrBackend> Kernel<B> {
         for mut key in pending {
             let desktop = self.subsystems.desktop_ime.as_ref();
             let behind = key.mirrored.is_some_and(|window| window != foreground);
-            // 期限は、フォーカスを待っている間だけ数える。
+            // 期限は、フォーカスを待っている間だけ数える（配送を待った後に前面が変わったら、そこから数える）。
             if !behind {
-                key.since = now;
+                key.since = None;
+            } else if key.since.is_none() {
+                key.since = Some(now);
             }
             let delivering = match key.input {
                 OsInput::Keys(_) => composed_waits || desktop.is_some_and(|d| d.busy()),
@@ -100,9 +102,10 @@ impl<B: VrBackend> Kernel<B> {
                     keys_wait || self.os_keyboard.as_ref().is_some_and(|w| w.busy())
                 }
             };
-            if behind && now.saturating_duration_since(key.since) > PENDING_TTL
-                || self.mirrored_window(key.panel) != key.mirrored
-            {
+            let expired = key
+                .since
+                .is_some_and(|since| now.saturating_duration_since(since) > PENDING_TTL);
+            if behind && expired || self.mirrored_window(key.panel) != key.mirrored {
                 logger::warn!(
                     "dropped OS input that could not be delivered in time",
                     panel = key.panel
@@ -146,8 +149,8 @@ pub(super) struct PendingKey {
     /// 打った時点の送信先のウィンドウ。
     target: u64,
     input: OsInput,
-    /// フォーカスを待ち始めた時刻（フォーカスを待っていない間は、待機を見るたびに今にする）。
-    since: Instant,
+    /// フォーカスを待ち始めた時刻。フォーカスを待っていない間（配送を待っている間）は `None`。
+    since: Option<Instant>,
 }
 
 /// フォアグラウンド待機のタイムアウト。フォアグラウンド昇格要求は非同期で、判定も `os::keyboard::Watcher` のポーリング周期で更新される。
@@ -342,7 +345,8 @@ mod tests {
             ..Stroke::default()
         };
         kernel.type_to_os(panel, enter.clone(), Layout::new("us", ""));
-        kernel.pending_os_input[0].since -= PENDING_TTL * 2;
+        // 配送を待っている間は、期限を数えない。
+        kernel.pending_os_input[0].since = Some(Instant::now() - PENDING_TTL * 2);
         finish.send(()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         while sent.load(Ordering::SeqCst) == 0 {
