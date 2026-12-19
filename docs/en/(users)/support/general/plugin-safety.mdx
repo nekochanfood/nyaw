@@ -10,7 +10,7 @@ icon: PuzzlePiece
 
 Plugins run in an isolated environment inside nyaw (a Luau sandbox). They have no API for opening arbitrary files or launching external programs, and can save their own data in storage provided by nyaw.
 
-With your approval, a plugin can use HTTP or WebSocket to reach the destinations it declares. Approving OSCQuery lets it receive OSC messages on the local network and send them to approved services. Check the network permissions in the confirmation dialog before approving a plugin.
+With your approval, a plugin can use HTTP or WebSocket to reach the destinations it declares. Approving OSCQuery lets it receive OSC messages sent to the addresses it registers and send them to approved services. nyaw listens on every network interface and does not check who sent a message, so if your firewall or router allows it, messages can also arrive from outside your local network. Check the network permissions in the confirmation dialog before approving a plugin.
 
 {/* /coderabbit-ai-generated:v1 */}
 
