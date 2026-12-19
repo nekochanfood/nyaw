@@ -18,14 +18,17 @@ impl<B: VrBackend> Kernel<B> {
     /// フォアグラウンドでなければウィンドウをフォアグラウンドに昇格させ、[`PENDING_TTL`] 間のみ順序付きで待機させる。送信先もそのウィンドウに固定するため、
     /// 配送までにフォアグラウンドが変わっても誤送信しない。
     pub(super) fn type_to_os(&mut self, panel: PanelId, stroke: Stroke, layout: Layout) {
-        if let Some(output) = os_output(stroke, &layout, &self.os_keyboard()) {
-            self.send_to_os(panel, OsInput::Keys(output));
+        // 出し方を決めた監視の状態と同じ宛先へ送る（読み直すと、その間に入力先と配列が変わっていることがある）。
+        let settings = self.os_keyboard();
+        if let Some(output) = os_output(stroke, &layout, &settings) {
+            self.send_to_os(panel, OsInput::Keys(output), settings.foreground);
         }
     }
 
     /// 変換した文字を、OS で選択中の入力欄へ出す。[`Self::type_to_os`] と同じ順序と宛先で送る。
     pub(super) fn compose_to_os(&mut self, panel: PanelId, command: Command) {
-        self.send_to_os(panel, OsInput::Composed(command));
+        let foreground = self.os_keyboard().foreground;
+        self.send_to_os(panel, OsInput::Composed(command), foreground);
     }
 
     /// OS 側の部品への依頼を送る。待機中の変換した文字があれば、それを出し終えてから送る。
@@ -41,8 +44,8 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    fn send_to_os(&mut self, panel: PanelId, input: OsInput) {
-        let foreground = self.os_keyboard().foreground;
+    /// `foreground` は、入力を作ったときの OS の入力先。
+    fn send_to_os(&mut self, panel: PanelId, input: OsInput, foreground: u64) {
         let mirrored = self.mirrored_window(panel);
         if mirrored.is_some_and(|window| window != foreground)
             && !self.pending_os_input.iter().any(|k| k.panel == panel)
