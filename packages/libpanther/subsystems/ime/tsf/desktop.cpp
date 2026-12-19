@@ -60,6 +60,8 @@ struct Segment {
 };
 
 struct Work {
+    // 受け取ったときの入力欄（Service::field_）。処理するまでに入力欄が変わっていたら、新しい欄には書かない。
+    DWORD field = 0;
     bool commit = false;
     std::wstring text;
     std::vector<Segment> segments;
@@ -82,9 +84,14 @@ bool Parse(const COPYDATASTRUCT& data, Work* work) {
         if (size) memcpy(work->segments.data(), bytes, size);
         bytes += size;
         left -= size;
-        size_t total = 0;
-        for (const auto& segment : work->segments) total += segment.length;
-        if (total != left / sizeof(wchar_t) || head[0] > total) return false;
+        // 区間の長さは、残りの字数から順に引く（足し合わせると、32 ビットでは桁あふれして不正な長さを通しうる）。
+        const size_t total = left / sizeof(wchar_t);
+        size_t rest = total;
+        for (const auto& segment : work->segments) {
+            if (segment.length > rest) return false;
+            rest -= segment.length;
+        }
+        if (rest || head[0] > total) return false;
         work->cursor = static_cast<LONG>(head[0]);
     } else {
         work->commit = true;
@@ -391,6 +398,7 @@ private:
         }
         Work work;
         if ((data.dwData != kPreedit && data.dwData != kCommit) || !Parse(data, &work)) return FALSE;
+        work.field = field_;
         work_.push_back(std::move(work));
         return PostMessageW(window_, kWork, 0, 0);
     }
@@ -399,7 +407,9 @@ private:
         while (!work_.empty()) {
             const Work work = std::move(work_.front());
             work_.pop_front();
-            if (!Write(work) && work.commit) Type(work.text);
+            if (work.field != field_) continue;
+            // 入力欄に書けなかった確定は、キーで打つ。前面がこのスレッドのウィンドウでなければ、別のアプリに届くので打たない。
+            if (!Write(work) && work.commit && Foreground()) Type(work.text);
         }
     }
 
@@ -425,8 +435,10 @@ private:
                !(SUCCEEDED(context->GetStatus(&status)) && (status.dwDynamicFlags & TF_SD_READONLY));
     }
 
+    // 伏せる欄か。入力スコープを読めなかったときは、伏せる欄として扱う（伏せる欄の字を変換エンジンに渡さない）。入力スコープが
+    // 無い欄は、伏せない。
     bool Secret(ITfContext* context) {
-        bool secret = false;
+        bool secret = true;
         auto edit = [&secret, context](TfEditCookie cookie) -> HRESULT {
             TF_SELECTION selection = {};
             ULONG count = 0;
@@ -434,15 +446,19 @@ private:
             if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || !count) return S_OK;
             ComPtr<ITfRange> range;
             range.Attach(selection.range);
+            if (FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property)) || !property) return S_OK;
             VARIANT held;
             VariantInit(&held);
-            if (SUCCEEDED(context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property)) && property &&
-                property->GetValue(cookie, range.Get(), &held) == S_OK && held.vt == VT_UNKNOWN && held.punkVal) {
+            const HRESULT got = property->GetValue(cookie, range.Get(), &held);
+            if (got == S_FALSE || (got == S_OK && held.vt == VT_EMPTY)) {
+                secret = false;
+            } else if (got == S_OK && held.vt == VT_UNKNOWN && held.punkVal) {
                 ComPtr<ITfInputScope> scope;
                 InputScope* scopes = nullptr;
                 UINT length = 0;
                 if (SUCCEEDED(held.punkVal->QueryInterface(IID_PPV_ARGS(&scope))) &&
                     SUCCEEDED(scope->GetInputScopes(&scopes, &length))) {
+                    secret = false;
                     for (UINT i = 0; i < length; ++i) {
                         secret |= scopes[i] == IS_PASSWORD || scopes[i] == IS_NUMERIC_PASSWORD || scopes[i] == IS_NUMERIC_PIN ||
                                   scopes[i] == IS_ALPHANUMERIC_PIN;
@@ -453,7 +469,7 @@ private:
             VariantClear(&held);
             return S_OK;
         };
-        Session(context, TF_ES_SYNC | TF_ES_READ, Make<Edit<decltype(edit)>>(edit).Get());
+        if (!Session(context, TF_ES_SYNC | TF_ES_READ, Make<Edit<decltype(edit)>>(edit).Get())) return true;
         return secret;
     }
 
@@ -528,6 +544,11 @@ private:
     }
 
     // TSF で書けない入力欄（伏せる欄など）へは、キーの入力として入れる。
+    static bool Foreground() {
+        const HWND window = GetForegroundWindow();
+        return window && GetWindowThreadProcessId(window, nullptr) == GetCurrentThreadId();
+    }
+
     static void Type(const std::wstring& text) {
         std::vector<INPUT> inputs;
         for (const wchar_t unit : text) {

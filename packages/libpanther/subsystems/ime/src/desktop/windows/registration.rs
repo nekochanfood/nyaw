@@ -19,10 +19,10 @@ use windows::{
             Com::CoTaskMemFree,
             Registry::{
                 HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_SET_VALUE, KEY_WOW64_32KEY,
-                KEY_WOW64_64KEY, REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SAM_FLAGS,
-                REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
-                RRF_SUBKEY_WOW6464KEY, RegCloseKey, RegCreateKeyExW, RegDeleteKeyExW,
-                RegDeleteKeyValueW, RegGetValueW, RegSetValueExW,
+                KEY_WOW64_64KEY, REG_BINARY, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_ROUTINE_FLAGS,
+                REG_SAM_FLAGS, REG_SZ, REG_VALUE_TYPE, RRF_RT_REG_BINARY, RRF_RT_REG_DWORD,
+                RRF_RT_REG_SZ, RRF_SUBKEY_WOW6432KEY, RRF_SUBKEY_WOW6464KEY, RegCloseKey,
+                RegCreateKeyExW, RegDeleteKeyExW, RegDeleteKeyValueW, RegGetValueW, RegSetValueExW,
             },
             Threading::{GetExitCodeProcess, INFINITE, WaitForSingleObject},
         },
@@ -60,6 +60,8 @@ const LIBRARIES: [(&str, REG_SAM_FLAGS); 2] = [
     ("panther-tsf-x64.dll", KEY_WOW64_64KEY),
     ("panther-tsf-x86.dll", KEY_WOW64_32KEY),
 ];
+/// [`LIBRARIES`] の見え方で読むときの指定。
+const READ_VIEWS: [REG_ROUTINE_FLAGS; 2] = [RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WOW6432KEY];
 
 /// 登録した取り決めの版（[`PROTOCOL`]）を書く値。
 const VERSION: &str = "Protocol";
@@ -71,18 +73,23 @@ fn class_key() -> String {
     format!(r"Software\Classes\CLSID\{{{CLSID:?}}}")
 }
 
-/// 今の版で登録しているか。登録する DLL がアプリに無ければ `None`。
+/// 今の版で登録しているか。登録する DLL がアプリに無ければ `None`。64 ビットと 32 ビットの両方の登録が、アプリに付属する DLL と
+/// 同じ内容のものを指していなければ、登録し直すまで使わない（片方の DLL が消えた、同じ版の DLL を直した）。
 pub(in super::super) fn registered() -> Option<bool> {
-    sources()?;
+    let sources = sources()?;
     let version = read(HKEY_LOCAL_MACHINE, &class_key(), VERSION, RRF_RT_REG_DWORD);
     let current = version.is_some_and(|v| v == PROTOCOL.to_ne_bytes());
-    Some(current && library().is_some_and(|path| path.is_file()))
+    let placed = LIBRARIES.iter().zip(READ_VIEWS).all(|((name, _), view)| {
+        let bundled = fs::read(sources.join(name)).ok();
+        library(view).is_some_and(|path| fs::read(path).ok() == bundled)
+    });
+    Some(current && placed)
 }
 
-/// 登録した 64 ビットの DLL。
-fn library() -> Option<PathBuf> {
+/// 見え方 `view` で登録した DLL。
+fn library(view: REG_ROUTINE_FLAGS) -> Option<PathBuf> {
     let key = format!(r"{}\InprocServer32", class_key());
-    let path = read(HKEY_LOCAL_MACHINE, &key, "", RRF_RT_REG_SZ)?;
+    let path = read_in(HKEY_LOCAL_MACHINE, &key, "", RRF_RT_REG_SZ, view)?;
     let units: Vec<u16> = path
         .as_chunks::<2>()
         .0
@@ -155,17 +162,10 @@ fn register() -> Result<()> {
     for (name, _) in LIBRARIES {
         fs::read(sources.join(name))?.hash(&mut hash);
     }
-    let directory = place.join(format!("{:016x}", hash.finish()));
-    fs::create_dir_all(&directory)?;
+    let directory = directory(&place, hash.finish(), &sources)?;
     let name = os::app().name;
     for (library, view) in LIBRARIES {
         let to = directory.join(library);
-        if let Err(e) = fs::copy(sources.join(library), &to) {
-            // 同じ内容のものを、もう読み込んでいるプロセスがある。
-            if fs::read(&to).ok() != Some(fs::read(sources.join(library))?) {
-                return Err(e.into());
-            }
-        }
         let key = class_key();
         let server = format!(r"{key}\InprocServer32");
         write(&key, view, "", REG_SZ, &wide(name))?;
@@ -198,13 +198,57 @@ fn register() -> Result<()> {
     Ok(())
 }
 
+/// DLL を写すディレクトリ（内容 `hash` ごと）を用意し、`sources` の DLL を写す。読み込まれていて書き換えられない DLL が同じ
+/// 内容なら、今の登録が指しているディレクトリに限ってそのまま使う。登録を解いたときの DLL は、次に Windows を起動したときに
+/// 消える予約をしてあるので（[`remove_libraries`]）、別のディレクトリに写す。
+fn directory(place: &Path, hash: u64, sources: &Path) -> Result<PathBuf> {
+    let current =
+        library(RRF_SUBKEY_WOW6464KEY).and_then(|path| path.parent().map(Path::to_path_buf));
+    let mut last = None;
+    for attempt in 0..16 {
+        let directory = match attempt {
+            0 => place.join(format!("{hash:016x}")),
+            n => place.join(format!("{hash:016x}-{n}")),
+        };
+        fs::create_dir_all(&directory)?;
+        let copied = LIBRARIES.iter().try_for_each(|(library, _)| {
+            let to = directory.join(library);
+            match fs::copy(sources.join(library), &to) {
+                Ok(_) => Ok(()),
+                // 同じ内容のものを、今の登録で読み込んでいるプロセスがある。
+                Err(_)
+                    if current.as_deref() == Some(directory.as_path())
+                        && fs::read(&to).ok() == fs::read(sources.join(library)).ok() =>
+                {
+                    Ok(())
+                }
+                Err(e) => Err(e),
+            }
+        });
+        match copied {
+            Ok(()) => return Ok(directory),
+            Err(e) => last = Some(e),
+        }
+    }
+    Err(last.map_or_else(|| "cannot place the text service".into(), Into::into))
+}
+
 fn unregister() -> Result<()> {
+    // 解けなかったものがあっても残りを解き、最後に知らせる（アンインストーラーは終了コードを見る）。既に無いものは解けたとみなす。
+    let mut failed: Option<windows::core::Error> = None;
+    let mut check = |result: windows::core::Result<()>| {
+        if let Err(e) = result
+            && e.code() != ERROR_FILE_NOT_FOUND.to_hresult()
+        {
+            failed.get_or_insert(e);
+        }
+    };
     unsafe {
         let categories = categories()?;
         for category in &CATEGORIES {
-            let _ = categories.UnregisterCategory(&CLSID, category, &CLSID);
+            check(categories.UnregisterCategory(&CLSID, category, &CLSID));
         }
-        let _ = profiles()?.UnregisterProfile(&CLSID, LANGUAGE, &PROFILE, 0);
+        check(profiles()?.UnregisterProfile(&CLSID, LANGUAGE, &PROFILE, 0));
     }
     for (_, view) in LIBRARIES {
         for key in [format!(r"{}\InprocServer32", class_key()), class_key()] {
@@ -222,7 +266,10 @@ fn unregister() -> Result<()> {
     if let Some(parent) = place.parent() {
         let _ = fs::remove_dir(parent);
     }
-    Ok(())
+    match failed {
+        Some(e) => Err(e.into()),
+        None => Ok(()),
+    }
 }
 
 /// DLL を写す先。`%ProgramFiles%` は利用者が環境変数で変えられるので、Windows に尋ねる。
@@ -352,11 +399,17 @@ fn set(
 }
 
 /// 64 ビットの見え方で値を読む。無ければ `None`。
-fn read(
+fn read(root: HKEY, key: &str, name: &str, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
+    read_in(root, key, name, kind, RRF_SUBKEY_WOW6464KEY)
+}
+
+/// 見え方 `view`（`RRF_SUBKEY_WOW6464KEY` か `RRF_SUBKEY_WOW6432KEY`）で値を読む。無ければ `None`。
+fn read_in(
     root: HKEY,
     key: &str,
     name: &str,
-    kind: windows::Win32::System::Registry::REG_ROUTINE_FLAGS,
+    kind: REG_ROUTINE_FLAGS,
+    view: REG_ROUTINE_FLAGS,
 ) -> Option<Vec<u8>> {
     let (key, name) = (HSTRING::from(key), HSTRING::from(name));
     let mut bytes = vec![0; 2048];
@@ -366,7 +419,7 @@ fn read(
             root,
             &key,
             &name,
-            kind | RRF_SUBKEY_WOW6464KEY,
+            kind | view,
             None,
             Some(bytes.as_mut_ptr().cast()),
             Some(&mut size),

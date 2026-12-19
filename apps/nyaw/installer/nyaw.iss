@@ -134,7 +134,9 @@ procedure UnregisterTextService;
 var
   Code: Integer;
 begin
-  if not RegKeyExists(HKLM64, 'Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}') then
+  // 64 ビットと 32 ビットのどちらかに残っていれば解く（解除が途中で失敗すると、片方だけ残る）。
+  if not RegKeyExists(HKLM64, 'Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}') and
+     not RegKeyExists(HKLM32, 'Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}') then
     Exit;
   if not ShellExec('runas', ExpandConstant('{app}\nyaw.exe'), '--register-ime off', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
     Log('The text service is still registered.');

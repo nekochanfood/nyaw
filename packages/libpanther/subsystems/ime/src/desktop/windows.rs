@@ -37,7 +37,7 @@ use windows::{
             WindowsAndMessaging::{
                 CREATESTRUCTW, CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW,
                 EVENT_SYSTEM_FOREGROUND, FindWindowExW, GWLP_USERDATA, GetMessageW,
-                GetWindowLongPtrW, HWND_MESSAGE, KillTimer, MSG, PM_REMOVE, PeekMessageW,
+                GetWindowLongPtrW, HWND_MESSAGE, IsWindow, KillTimer, MSG, PM_REMOVE, PeekMessageW,
                 PostMessageW, PostQuitMessage, PostThreadMessageW, RegisterClassW,
                 SMTO_ABORTIFHUNG, SendMessageTimeoutW, SetTimer, SetWindowLongPtrW,
                 WINDOW_EX_STYLE, WINDOW_STYLE, WINEVENT_OUTOFCONTEXT, WINEVENT_SKIPOWNPROCESS,
@@ -74,6 +74,9 @@ const ASK: usize = 13;
 const SELECT: u32 = WM_APP + 1;
 
 const SEND_TIMEOUT: u32 = 500;
+/// 応答しなかった入力欄に、今の入力欄を尋ね直す間隔と回数。
+const ASK_AGAIN: Duration = Duration::from_secs(1);
+const ASK_AGAIN_TIMES: u32 = 30;
 /// 入力欄の知らせが来るまで、サービスを選択し直す間隔（ミリ秒）と、それを続ける時間。
 const SELECT_AGAIN: u32 = 2000;
 const SETTLE_LIMIT: Duration = Duration::from_secs(120);
@@ -137,9 +140,17 @@ impl Link {
             return Err("no input field has the focus".into());
         }
         let sent = copy_data(self.server, field, kind, bytes);
-        // 入力欄のあったプロセスが終わっていた。
+        // 入力欄のあったプロセスが終わっていたか、応答しなかった。応答しなかっただけなら、間を空けて今の入力欄を尋ね直す
+        // （同じ入力欄のままでも、サービスは知らせ直さないため）。届かなかった文字列は送り直さない（相手が受け取っていれば、
+        // 二重に入る）。
         if sent.is_err() && self.shared.leave(field) {
             let _ = self.shared.events.send(Event::Field(None));
+            if unsafe { IsWindow(Some(hwnd(field))) }.as_bool() {
+                let server = self.server;
+                let _ = thread::Builder::new()
+                    .name("ime-field-ask".into())
+                    .spawn(move || ask_again(server, field));
+            }
         }
         sent
     }
@@ -250,6 +261,18 @@ fn encode(segments: &[Segment], cursor: Option<usize>) -> Vec<u8> {
     let mut bytes: Vec<u8> = numbers.into_iter().flat_map(u32::to_ne_bytes).collect();
     bytes.extend(utf16(&text));
     bytes
+}
+
+/// 応答しなかった入力欄（ウィンドウ `field`）に、応答するようになるまで、今の入力欄を知らせ直すよう頼む。
+fn ask_again(server: isize, field: isize) {
+    for _ in 0..ASK_AGAIN_TIMES {
+        thread::sleep(ASK_AGAIN);
+        if !unsafe { IsWindow(Some(hwnd(field))) }.as_bool()
+            || copy_data(server, field, ASK, &[]).is_ok()
+        {
+            return;
+        }
+    }
 }
 
 fn copy_data(from: isize, to: isize, kind: usize, bytes: &[u8]) -> Result<()> {
