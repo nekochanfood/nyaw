@@ -1,5 +1,5 @@
 /*
-  ロゴのイントロで右耳がぴくっと動き出すときに半分進むように、カードと読み込み画面の
+  ロゴのイントロで右耳がぴくっと動き出すのと同時に、カードと読み込み画面の
   地の色を、標準からブランドの色へ、中央から丸が広がるように塗り替える。進み具合は帯と同じ緩急で、ロゴの再生
   フレームから決める。丸（bubbles.css）は、ブランドの色になった丸の内側にだけマスクして見せる。styles.css の .brand-wipe と
   .brand-mask は、要素ごとに --wipe（広がった丸の大きさ。0〜1。1 で要素の四隅まで届く）を読む。
@@ -7,10 +7,7 @@
 
 /** 帯の動き。assets/animations/logo-full/build.mjs の SWEEP のフレーム（introLogo.test.ts が確かめる） */
 export const SWEEP = { from: 64, to: 174, fps: 60 };
-export const RIGHT_EAR_FRAME = 120;
-export const WIPE_FROM = RIGHT_EAR_FRAME - (SWEEP.to - SWEEP.from) / 2;
-// bubbles.css の transform（1.6秒）。先頭の丸の移動の中間を右耳に合わせる。
-export const BUBBLES_FROM = RIGHT_EAR_FRAME - (1.6 * SWEEP.fps) / 2;
+export const WIPE_FROM = 120;
 export const WIPE_TO = WIPE_FROM + (SWEEP.to - SWEEP.from);
 export const SWEEP_MS = ((SWEEP.to - SWEEP.from) * 1000) / SWEEP.fps;
 
@@ -34,7 +31,7 @@ export function circInOut(t: number) {
 const targets = () =>
   document.querySelectorAll<HTMLElement>("#loading-screen.brand-wipe, #loading-screen .brand-mask");
 
-/** ロゴの再生が `frame` のときの塗り替えを置く。右耳が動くときに半径が半分になる */
+/** ロゴの再生が `frame` のときの塗り替えを置く。ロゴが静止した後も同じ速さで進める */
 export function sweepBrand(frame: number) {
   const root = document.documentElement.dataset;
   // 塗り替えを見せずに、はじめからブランドの色にしているとき（別のページから移ってきたとき）は進めない

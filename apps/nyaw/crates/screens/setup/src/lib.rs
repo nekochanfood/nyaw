@@ -721,7 +721,7 @@ impl SetupWizard {
         let (brand, fading) = self.brand.at(now);
         let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
         let stage = self.intro.stage(now, animated);
-        // 最初の画面では、ブランド化されたテーマへ、背景の丸と一緒に移る
+        // 最初の画面では、ブランド化されたテーマへ、ロゴの右耳がぴくっと動き出すのと一緒に移る
         let theme = Theme::current(cx).blend(Theme::branded(mode), brand);
         // 地の色は、ブランド化されたテーマのまま、丸が広がって塗り替わる（`wipe::Wipe`）
         let blending = branded && stage.brand < 1.0 && animated;
