@@ -135,9 +135,12 @@ fn permitted(portal: Arc<portal::Portal>) -> Result<Sender, String> {
     if portal.keyboard() {
         Ok(Sender::Portal(portal))
     } else {
-        Err("the desktop portal did not allow the keyboard".into())
+        Err(NOT_ALLOWED.into())
     }
 }
+
+/// portal がキーボードを許さなかったときのエラー。
+const NOT_ALLOWED: &str = "the desktop portal did not allow the keyboard";
 
 /// キーコードを解釈する側の配列。Wayland ではコンポジタの配列を使い、読めなければシステムの設定を使う。
 fn detect_layout(backend: Option<Backend>) -> Option<(String, String)> {
@@ -253,8 +256,9 @@ impl os::keyboard::Host for Keyboard {
                 num_lock: focus.num_lock,
                 ..base
             },
-            // 入力先は 0（送信不可）のままにする。
+            // 入力先は 0（送信不可）のままにする。利用者が許さなかったときは、そうと知らせる（変換した文字も出さない）。
             Err(error) => Settings {
+                denied: error == NOT_ALLOWED || error == crate::failure::DENIED,
                 error: Some(error),
                 ..base
             },
