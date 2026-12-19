@@ -1143,13 +1143,23 @@ fn another_instances_changes_are_picked_up(cx: &mut TestAppContext) {
         assert!(!list(cx)[0].disabled);
         // この nyaw で、まだ書けていない有効がある。
         cx.update_global::<Plugins, _>(|p, _| p.grant("com.example.mine", grant(&dir)));
-        // ほかの nyaw が取り消した（このフォルダーを無効にした回数に数え、読み取り中の確定を止める）。
+        // 有効にし直す確定も、まだ書けていない。
+        cx.update_global::<Plugins, _>(|p, _| {
+            let again = p.approvals["com.example.refresh"].clone();
+            p.grant_if("com.example.refresh", again.clone(), Some(again));
+        });
+        // ほかの nyaw が取り消した（このフォルダーを無効にした回数に数え、読み取り中の確定を止める。まだ書けていない
+        // 確定も書かない）。
         let revoked = revoked_count(&dir, cx);
         refresh_approvals(Approvals::new(), cx);
         assert_eq!(revoked_count(&dir, cx), revoked + 1);
         let plugins = cx.global::<Plugins>();
         let ids: Vec<_> = plugins.approvals.keys().map(String::as_str).collect();
         assert_eq!(ids, ["com.example.mine"]);
+        assert!(
+            !(lock(&plugins.pending).changes.iter()).any(|(_, c)| matches!(c, Edit::GrantIf(..))),
+            "後の無効を優先する"
+        );
         assert_eq!(
             plugins.list[0].stamp, RELOAD,
             "取り消されたプラグインは読み直す"
