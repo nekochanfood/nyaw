@@ -2,7 +2,7 @@
 //! つながない。呼び出し側が許すのは名前なので、その名前の持ち主が解決先を変えるだけで、利用者が許していない PC の中や
 //! LAN のサービスに届いてしまうためである（DNS リバインディング）。
 
-use std::net::{IpAddr, Ipv4Addr, SocketAddr};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use ureq::Error;
 use ureq::config::Config;
@@ -42,6 +42,19 @@ fn scope_v4(ip: Ipv4Addr) -> Scope {
     }
 }
 
+/// IPv6 のアドレスに埋め込んだ IPv4 のアドレス（`::ffff:a.b.c.d` と、NAT64 の `64:ff9b::/96` の末尾の 4 バイト）。
+fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
+    if let Some(v4) = ip.to_ipv4_mapped() {
+        return Some(v4);
+    }
+    match ip.segments() {
+        [0x64, 0xff9b, 0, 0, 0, 0, high, low] => {
+            Some(Ipv4Addr::from(u32::from(high) << 16 | u32::from(low)))
+        }
+        _ => None,
+    }
+}
+
 fn scope(ip: IpAddr) -> Scope {
     let ip = match ip {
         IpAddr::V4(ip) => return scope_v4(ip),
@@ -50,12 +63,8 @@ fn scope(ip: IpAddr) -> Scope {
     if ip.is_loopback() || ip.is_unspecified() {
         return Scope::Loopback;
     }
-    if let Some(v4) = ip.to_ipv4_mapped() {
+    if let Some(v4) = embedded_v4(ip) {
         return scope_v4(v4);
-    }
-    // 64:ff9b::/96（NAT64）は、末尾の 4 バイトが IPv4 のアドレス。
-    if let [0x64, 0xff9b, 0, 0, 0, 0, high, low] = ip.segments() {
-        return scope_v4(Ipv4Addr::from(u32::from(high) << 16 | u32::from(low)));
     }
     if ip.is_unique_local() || ip.is_unicast_link_local() || ip.is_multicast() {
         Scope::Private
@@ -82,9 +91,9 @@ fn allowed_with(host: &str, ip: IpAddr, mine: impl Fn(IpAddr) -> bool) -> bool {
     let local = !host.contains('.') || LOCAL_SUFFIXES.iter().any(|s| host.ends_with(s));
     match scope(ip) {
         Scope::Loopback => false,
-        // LAN の中の名前は、LAN 側でもインターネット側でも、この PC のアドレスにはつながない。
+        // 名前からは、LAN 側でもインターネット側でも、この PC のアドレスにはつながない。
         Scope::Private => local && !mine(ip),
-        Scope::Public => !local || !mine(ip),
+        Scope::Public => !mine(ip),
     }
 }
 
@@ -92,9 +101,14 @@ fn allowed_with(host: &str, ip: IpAddr, mine: impl Fn(IpAddr) -> bool) -> bool {
 /// この PC ならつながない（この PC で待ち受けるサービスに、LAN の名前から届いてしまうため）。アドレスの一覧を調べられないときは、
 /// この PC とみなしてつながない。
 fn this_pc(ip: IpAddr) -> bool {
-    let ip = ip.to_canonical();
+    // IPv6 に埋め込んだ IPv4（NAT64 の形を含む）も、その IPv4 として比べる。
+    let canonical = |ip: IpAddr| match ip {
+        IpAddr::V6(v6) => embedded_v4(v6).map_or(ip, IpAddr::V4),
+        IpAddr::V4(_) => ip,
+    };
+    let ip = canonical(ip);
     match if_addrs::get_if_addrs() {
-        Ok(list) => list.iter().any(|i| i.ip().to_canonical() == ip),
+        Ok(list) => list.iter().any(|i| canonical(i.ip()) == ip),
         Err(_) => true,
     }
 }
@@ -154,7 +168,8 @@ mod tests {
 
     #[test]
     fn names_reach_only_the_network_they_belong_to() {
-        let check = |host: &str, ip: &str| allowed(host, ip.parse().unwrap());
+        // この PC のアドレスかは、テストを動かす PC に左右されないよう、どれもほかの PC のものとして判断する。
+        let check = |host: &str, ip: &str| allowed_with(host, ip.parse().unwrap(), |_| false);
         for ip in [
             "127.0.0.1",
             "127.8.8.8",
@@ -207,17 +222,31 @@ mod tests {
         }
         // 文書用のアドレスは、どの PC にも割り当てられていない。
         assert!(!this_pc("192.0.2.1".parse().unwrap()));
-        // この PC に割り当てたインターネット側のアドレスにも、LAN の中の名前からはつながない（インターネットの名前は
-        // 従来どおりつなぐ）。
+        // この PC に割り当てたインターネット側のアドレスにも、名前からはつながない（IP アドレスと localhost は除く）。
         for ip in ["192.168.1.5", "93.184.215.14", "2606:2800:21f::1"] {
             let ip: IpAddr = ip.parse().unwrap();
-            let mine = |other: IpAddr| other == ip;
-            assert!(!allowed_with("obs-pc.local", ip, mine), "{ip}");
-            assert!(!allowed_with("obs-pc", ip, mine), "{ip}");
+            let own = |other: IpAddr| other == ip;
+            for host in ["obs-pc.local", "obs-pc", "example.com"] {
+                assert!(!allowed_with(host, ip, own), "{host} {ip}");
+            }
+            assert!(allowed_with(&ip.to_string(), ip, own), "{ip}");
             assert!(allowed_with("obs-pc.local", ip, |_| false), "{ip}");
         }
-        let global: IpAddr = "93.184.215.14".parse().unwrap();
-        assert!(allowed_with("example.com", global, |other| other == global));
+        // NAT64 の形で埋め込んだこの PC の IPv4 も、この PC のアドレスとして扱う。
+        if let Some(IpAddr::V4(v4)) = mine {
+            let [a, b, c, d] = v4.octets();
+            let nat64 = Ipv6Addr::new(
+                0x64,
+                0xff9b,
+                0,
+                0,
+                0,
+                0,
+                u16::from_be_bytes([a, b]),
+                u16::from_be_bytes([c, d]),
+            );
+            assert!(this_pc(IpAddr::V6(nat64)), "{nat64}");
+        }
     }
 
     #[test]
