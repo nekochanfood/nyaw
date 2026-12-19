@@ -1,8 +1,9 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 
 import light from "@assets/animations/logo-full/logo-full-light.json";
 import mono from "@assets/animations/logo-full/logo-full-mono.json";
-import { SWEEP, WIPE_FROM } from "@/layout/brandWipe";
+import { enterBubbles } from "@/bubbles/intro";
+import { SWEEP, sweepBrand, WIPE_FROM } from "@/layout/brandWipe";
 
 interface Layer {
   nm: string;
@@ -28,6 +29,30 @@ describe("イントロのロゴ", () => {
     const band = json.slice(json.indexOf('"帯 太"'));
     expect(data.fr).toBe(SWEEP.fps);
     expect(Number(band.match(/"p":\{"a":1,"k":\[\{"t":(\d+)/)?.[1])).toBe(SWEEP.from);
+  });
+
+  it("丸が入っても右耳が動くまで背景を切り替えない", async () => {
+    const dataset = {};
+    const style = { setProperty: vi.fn(), removeProperty: vi.fn() };
+    vi.stubGlobal("document", {
+      documentElement: { dataset },
+      querySelectorAll: (selector: string) => (selector === ".bubble" ? [] : [{ style }]),
+    });
+    try {
+      sweepBrand(SWEEP.from);
+      await enterBubbles();
+      sweepBrand(WIPE_FROM - 1);
+      expect(dataset).not.toHaveProperty("brandIn");
+      expect(style.setProperty).not.toHaveBeenCalled();
+      sweepBrand(WIPE_FROM);
+      expect(Number(style.setProperty.mock.calls[0][1])).toBeCloseTo(0);
+      sweepBrand((WIPE_FROM + SWEEP.to) / 2);
+      expect(Number(style.setProperty.mock.calls[1][1])).toBeCloseTo(0.5);
+      sweepBrand(SWEEP.to);
+      expect(dataset).toHaveProperty("brandIn");
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 
   it("右耳の最初のピクつきでワイプを始める", () => {
