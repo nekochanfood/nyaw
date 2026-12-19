@@ -44,8 +44,10 @@ use super::*;
 #[path = "windows/tests.rs"]
 mod tests;
 
-/// 前面のウィンドウが変わったかを見る間隔。
-const WATCH: Duration = Duration::from_millis(100);
+/// 前面のウィンドウが変わったかを見る間隔（1 回は約 15 マイクロ秒）。
+// ponytail: 知らせが届くまでに打った字は、パスワードの欄に移った後でも変換エンジンに渡る（入力欄には入らず、変換も取り消す）。
+// 間隔を縮めて起こりにくくしているだけなので、起きるようなら、エンジンに渡す直前にも欄を見る。
+const WATCH: Duration = Duration::from_millis(10);
 
 pub(super) fn supported() -> bool {
     true

@@ -166,6 +166,8 @@ fn attach(panel: PanelId, cx: &mut App) {
 /// 打ったかがアプリに伝わらず、ゲームの操作や 1 文字のショートカットが働かない）。
 pub(super) fn type_input(panel: PanelId, input: KeyboardInput, cx: &mut App) {
     let stroke = &input.stroke;
+    // ponytail: `plain_keys` は最大 0.15 秒ほど古い。その間に OS 側の IME をオンにするか、IME がオンのウィンドウへ移ると、次の
+    // 1 打は OS 側の IME で変換される。困る例が出たら、送る直前に IME の状態を見て、文字かキーかを選ぶ。
     if target(cx).is_some() && !crate::keyboard::system_keyboard(cx).plain_keys {
         if stroke.composing && !stroke.shortcut() {
             return;
