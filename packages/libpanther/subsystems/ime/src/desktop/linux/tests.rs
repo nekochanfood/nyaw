@@ -256,7 +256,8 @@ fn preedit_and_commit_reach_the_focused_field() {
     drop(desktop);
 }
 
-/// 物理キーボードで打つか入力欄を離れると、変換中の文字列は消え、アプリに知らされる。切ったときも残らない。
+/// 物理キーボードで打つと、変換中の文字列は消え、アプリに知らされる。入力欄を離れたときは、入力欄が無くなったとだけ知らせる。
+/// 切ったときも残らない。
 #[test]
 #[ignore = "needs fcitx5"]
 fn other_input_and_disconnecting_clear_the_preedit() {
@@ -287,9 +288,15 @@ fn other_input_and_disconnecting_clear_the_preedit() {
     wait(&desktop, |e| matches!(e, Event::Field(Some(_))));
     desktop.send(preedit(&[("う", false)], None));
     assert!(matches!(app.next(), Shown::Preedit(text, _) if !text.is_empty()));
+    // 入力欄を離れると文字列は消えるが、取り消しとは知らせない（アプリは次の入力欄に出し直す）。
     app.call("FocusOut", &());
-    wait(&desktop, |e| *e == Event::Cancelled);
-    wait(&desktop, |e| *e == Event::Field(None));
+    assert_eq!(
+        wait(&desktop, |e| matches!(
+            e,
+            Event::Cancelled | Event::Field(None)
+        )),
+        Event::Field(None)
+    );
     let left = std::iter::from_fn(|| app.shown.recv_timeout(Duration::from_millis(300)).ok());
     assert!(!left.into_iter().any(|s| matches!(s, Shown::Commit(_))));
 }
