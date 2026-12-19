@@ -77,8 +77,19 @@ pub(crate) fn allowed(host: &str, ip: IpAddr) -> bool {
     let local = !host.contains('.') || LOCAL_SUFFIXES.iter().any(|s| host.ends_with(s));
     match scope(ip) {
         Scope::Loopback => false,
-        Scope::Private => local,
+        Scope::Private => local && !this_pc(ip),
         Scope::Public => true,
+    }
+}
+
+/// `ip` がこの PC のネットワークのアドレス（LAN 側のアドレスなど）か。LAN の中の名前でも、解決先がこの PC なら
+/// つながない（この PC で待ち受けるサービスに、LAN の名前から届いてしまうため）。アドレスの一覧を調べられないときは、
+/// この PC とみなしてつながない。
+fn this_pc(ip: IpAddr) -> bool {
+    let ip = ip.to_canonical();
+    match if_addrs::get_if_addrs() {
+        Ok(list) => list.iter().any(|i| i.ip().to_canonical() == ip),
+        Err(_) => true,
     }
 }
 
@@ -176,6 +187,20 @@ mod tests {
         // 末尾が似ているだけの名前と、数字だけの名前。
         assert!(!check("notlocal.example", "192.168.1.5"));
         assert!(!check("2130706433", "127.0.0.1"));
+    }
+
+    /// LAN の中の名前でも、この PC の LAN 側のアドレスにはつながない（そのアドレスが無い環境では確かめない）。
+    #[test]
+    fn lan_names_do_not_reach_this_pc() {
+        let mine = (if_addrs::get_if_addrs().unwrap_or_default().into_iter())
+            .map(|i| i.ip())
+            .find(|ip| scope(*ip) == Scope::Private);
+        if let Some(ip) = mine {
+            assert!(this_pc(ip));
+            assert!(!allowed("obs-pc.local", ip), "{ip}");
+        }
+        // 文書用のアドレスは、どの PC にも割り当てられていない。
+        assert!(!this_pc("192.0.2.1".parse().unwrap()));
     }
 
     #[test]
