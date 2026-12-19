@@ -522,6 +522,13 @@ impl Drop for Selected {
             logger::error!("cannot return to the previous keyboard", error = e);
             return;
         }
+        // 頼めても、戻らないことがある（前のキーボードが使えなくなった）。戻っていなければ、戻す先を残したままにする（次につなぐ
+        // ときと、サービスの側で使う）。
+        pump(Duration::from_millis(50));
+        if current(&self.profiles).is_ok_and(|now| now.clsid == CLSID) {
+            logger::error!("the previous keyboard was not selected again");
+            return;
+        }
         // 利用者のキーボードの一覧に残さない。
         let _ = unsafe {
             self.profiles.DeactivateProfile(

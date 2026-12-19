@@ -172,6 +172,12 @@ fn register() -> Result<()> {
         fs::read(sources.join(name))?.hash(&mut hash);
     }
     let directory = directory(&place, hash.finish(), &sources)?;
+    // 登録し直す間は、登録していないとみなす（途中で失敗したときに、前の版の印で書き換えかけの登録を使わない）。版は最後に書く。
+    let (key, version) = (HSTRING::from(class_key()), HSTRING::from(VERSION));
+    let gone = unsafe { RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, &key, &version) };
+    if gone != ERROR_FILE_NOT_FOUND {
+        gone.ok()?;
+    }
     let name = os::app().name;
     for (library, view) in LIBRARIES {
         let to = directory.join(library);
@@ -183,6 +189,18 @@ fn register() -> Result<()> {
     }
     let description: Vec<u16> = name.encode_utf16().collect();
     let languages = installed();
+    // 登録する前に、前に登録した入力言語と合わせて残す（途中で失敗しても、登録しかけた言語を解ける）。
+    let mut listed = with_registered(&languages);
+    listed.sort_unstable();
+    listed.dedup();
+    let listed: Vec<u8> = listed.iter().flat_map(|l| l.to_ne_bytes()).collect();
+    write(
+        &class_key(),
+        KEY_WOW64_64KEY,
+        LANGUAGES,
+        REG_BINARY,
+        &listed,
+    )?;
     unsafe {
         let profiles = profiles()?;
         for &language in &languages {
@@ -204,14 +222,6 @@ fn register() -> Result<()> {
             categories.RegisterCategory(&CLSID, category, &CLSID)?;
         }
     }
-    let listed: Vec<u8> = languages.iter().flat_map(|l| l.to_ne_bytes()).collect();
-    write(
-        &class_key(),
-        KEY_WOW64_64KEY,
-        LANGUAGES,
-        REG_BINARY,
-        &listed,
-    )?;
     // 版は最後に書く。途中で失敗すれば、登録していないとみなす。
     let version = PROTOCOL.to_ne_bytes();
     write(&class_key(), KEY_WOW64_64KEY, VERSION, REG_DWORD, &version)?;
@@ -314,6 +324,14 @@ fn installed() -> Vec<u16> {
     languages.sort_unstable();
     languages.dedup();
     languages
+}
+
+/// 前に登録した入力言語と、これから登録する `adding`。
+fn with_registered(adding: &[u16]) -> Vec<u16> {
+    languages()
+        .into_iter()
+        .chain(adding.iter().copied())
+        .collect()
 }
 
 /// 登録した入力言語（[`LANGUAGE`] を含む）。

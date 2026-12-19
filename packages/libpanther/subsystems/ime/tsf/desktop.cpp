@@ -319,8 +319,25 @@ public:
         Later();
         return S_OK;
     }
-    STDMETHODIMP OnPushContext(ITfContext*) override { return S_OK; }
-    STDMETHODIMP OnPopContext(ITfContext*) override { return S_OK; }
+    STDMETHODIMP OnPushContext(ITfContext* context) override {
+        Restacked(context);
+        return S_OK;
+    }
+    STDMETHODIMP OnPopContext(ITfContext* context) override {
+        Restacked(context);
+        return S_OK;
+    }
+
+    // フォーカスのある文書で書く先（スタックの先頭のコンテキスト）が変われば、同じ文書でも別の入力欄とみなす。
+    void Restacked(ITfContext* context) {
+        ComPtr<ITfDocumentMgr> document;
+        ComPtr<ITfDocumentMgr> focused;
+        if (context && threads_ && SUCCEEDED(context->GetDocumentMgr(&document)) && threads_->GetFocus(&focused) == S_OK &&
+            document && document.Get() == focused.Get()) {
+            ++field_;
+            Later();
+        }
+    }
 
     STDMETHODIMP OnSetThreadFocus() override {
         active_ = true;
@@ -400,7 +417,10 @@ private:
         if ((data.dwData != kPreedit && data.dwData != kCommit) || !Parse(data, &work)) return FALSE;
         work.field = field_;
         work_.push_back(std::move(work));
-        return PostMessageW(window_, kWork, 0, 0);
+        if (PostMessageW(window_, kWork, 0, 0)) return TRUE;
+        // 断った依頼は、先に受けた依頼と一緒に処理しない。
+        work_.pop_back();
+        return FALSE;
     }
 
     void Run() {

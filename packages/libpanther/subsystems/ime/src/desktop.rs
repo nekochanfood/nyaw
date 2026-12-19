@@ -6,8 +6,8 @@
 //! やり取りはワーカースレッドが行う。呼び出し側は [`Command`] を送り、[`Event`] を後で受け取る。
 
 use std::sync::{
-    Arc,
-    atomic::{AtomicBool, AtomicUsize, Ordering},
+    Arc, Mutex,
+    atomic::{AtomicUsize, Ordering},
     mpsc::{self, Receiver, Sender},
 };
 
@@ -223,10 +223,10 @@ fn work(
     let mut link: Option<Box<dyn Host>> = None;
     // 登録を解いている（管理者の確認を待っている）。その間はつながない（解こうとしているサービスを選び直さない）。解けなかった
     // ときも自動ではつなぎ直さず、利用者が配列を選び直すのを待つ。
-    let unregistering = Arc::new(AtomicBool::new(false));
+    let unregistering = Arc::new(AtomicUsize::new(0));
     for command in commands {
         let result = match (command, &link) {
-            (Command::Connect, _) if unregistering.load(Ordering::Acquire) => {
+            (Command::Connect, _) if unregistering.load(Ordering::Acquire) > 0 => {
                 let _ = events.send(Event::Connected(false));
                 Err("the text service is being unregistered".into())
             }
@@ -240,7 +240,7 @@ fn work(
                     let _ = events.send(Event::Connected(false));
                 }
                 if !on {
-                    unregistering.store(true, Ordering::Release);
+                    unregistering.fetch_add(1, Ordering::AcqRel);
                 }
                 // 利用者が答えるまで戻らないので、ほかの依頼を待たせない。
                 let (sender, asking, waiting) =
@@ -248,17 +248,25 @@ fn work(
                 let spawned = std::thread::Builder::new()
                     .name("ime-register".into())
                     .spawn(move || {
+                        // 登録と解除は一度に一つずつ行う（設定のスイッチは、処理している間も押せる）。
+                        static CHANGING: Mutex<()> = Mutex::new(());
+                        let changing = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
                         if let Err(e) = registration::request(on) {
                             logger::warn!("the text service was not registered", error = e);
                         }
-                        waiting.store(false, Ordering::Release);
+                        drop(changing);
+                        if !on {
+                            waiting.fetch_sub(1, Ordering::AcqRel);
+                        }
                         check(&sender, asking);
                     });
                 match spawned {
                     Ok(_) => Ok(()),
                     // 頼めなかったときも、今の状態を返す。
                     Err(e) => {
-                        unregistering.store(false, Ordering::Release);
+                        if !on {
+                            unregistering.fetch_sub(1, Ordering::AcqRel);
+                        }
                         check(events, &supported);
                         Err(e.into())
                     }
