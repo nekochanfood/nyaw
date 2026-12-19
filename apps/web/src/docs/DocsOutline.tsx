@@ -5,6 +5,7 @@ import type { Heading } from "@/docs/outline";
 import type { Reading } from "@/docs/useReadingPosition";
 import { useT } from "@/i18n/index";
 import { CornerMenu } from "@/layout/CornerMenu";
+import { useCornerMenu } from "@/layout/corners";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { buttonClass, cx, textIconClass } from "@/ui/variants";
@@ -59,15 +60,22 @@ function PushLabel({ id, order, text }: { id: string; order: number; text: React
     setLabel({ id, order, text, previous: label.text, side });
   }
   const box = useRef<HTMLSpanElement>(null);
-  // 今見えている幅。次の名前の幅へ、ここから変える
+  // 今見えている幅。次の名前の幅へ、ここから変える。動きの途中や、画面の幅が変わったときも実寸に合わせる
   const width = useRef(0);
+  useLayoutEffect(() => {
+    const el = box.current!;
+    const resize = new ResizeObserver(() => {
+      width.current = el.offsetWidth;
+    });
+    resize.observe(el);
+    return () => resize.disconnect();
+  }, []);
 
   useLayoutEffect(() => {
     const el = box.current!;
     const [next, previous] = el.children as HTMLCollectionOf<HTMLElement>;
     const to = next!.offsetWidth;
     const from = width.current || to;
-    width.current = to;
     if (!previous) return;
     const timing = { duration: reducedMotion() ? 0 : duration("slow"), easing: PUSH_EASING };
     const side = label.side * 100;
@@ -88,11 +96,7 @@ function PushLabel({ id, order, text }: { id: string; order: number; text: React
       next!.animate({ minWidth: [minWidth, minWidth] }, resize),
     ];
     out.onfinish = () => setLabel((label) => ({ ...label, previous: null }));
-    return () => {
-      // 途中で次の名前に替わったら、今の幅から続ける。終わった後は、箱がもう次の名前の幅になっているので読まない
-      if (fit.playState === "running") width.current = el.offsetWidth;
-      animations.forEach((animation) => animation.cancel());
-    };
+    return () => animations.forEach((animation) => animation.cancel());
   }, [label.id, label.order, label.side]);
 
   // 2 つの名前を同じ場所に重ね、右の輪の側にそろえる。幅は今の名前だけで決まる
@@ -114,7 +118,7 @@ function PushLabel({ id, order, text }: { id: string; order: number; text: React
  */
 export function DocsOutline({ headings, reading }: { headings: Heading[]; reading: Reading }) {
   const t = useT("docs");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useCornerMenu();
   const { current } = reading;
   return (
     <CornerMenu

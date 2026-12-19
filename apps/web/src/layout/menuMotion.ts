@@ -85,6 +85,8 @@ export function healPoints(from: number[][], corner: number, heal: number, exten
   });
 }
 
+let lastId = 0;
+
 export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blur }: MenuOptions) {
   const right = at === "top-right";
   const panel = popup.querySelector<HTMLElement>("[data-menu-panel]")!;
@@ -104,8 +106,10 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
   // 最後のボタンが戻る間は、凹みもそのボタンと一緒に降ろす
   const lastReturns = others.length > 0 && buttons.at(-1) !== trigger;
   const notches = cornerNotches(at);
-  // 凹みはメニューが描く（角のボタンの動き cornerMotion は、この間は描かない）
-  for (const { notch } of notches) notch.dataset.held = "";
+  // 凹みはメニューが描く（角のボタンの動き cornerMotion は、この間は描かない）。閉じ終わる前に同じ角の別のメニューが
+  // 開いたら、凹みは後のメニューに渡す
+  const id = String(++lastId);
+  for (const { notch } of notches) notch.dataset.held = id;
   const radius = trigger.offsetHeight / 2;
   // 凹みの長さ。開いている間に並びやボタンの幅が変わっても合うよう、そのつど読む
   const extend = () => (notches[0] ? notchExtend(notches[0].notch) : 0);
@@ -205,6 +209,7 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
       state.push === 1 &&
       state.heal === 0;
     for (const { notch, path } of notches) {
+      if (notch.dataset.held !== id) continue;
       if (closedNow) {
         path.setAttribute("d", path.dataset.final!);
         continue;
@@ -357,7 +362,7 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
       icon.style.opacity = "";
       trigger.style.opacity = "";
       draw();
-      for (const { notch } of notches) delete notch.dataset.held;
+      for (const { notch } of notches) if (notch.dataset.held === id) delete notch.dataset.held;
     },
   };
 }

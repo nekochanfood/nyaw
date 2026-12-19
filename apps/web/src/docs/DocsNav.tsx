@@ -1,6 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
-import Link from "fumadocs-core/link";
+import { Link } from "@tanstack/react-router";
 import type { Folder, Node } from "fumadocs-core/page-tree";
 import {
   createContext,
@@ -98,7 +98,7 @@ function Entry({ node, url, onNavigate, padding, depth, onHover }: EntryProps) {
   const current = node.url === url;
   return (
     <Link
-      href={node.url}
+      to={node.url}
       aria-current={current ? "page" : undefined}
       onClick={onNavigate}
       onMouseEnter={() => onHover?.(true)}

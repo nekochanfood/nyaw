@@ -1,4 +1,11 @@
-import { type ReactNode, useCallback, useLayoutEffect, useSyncExternalStore } from "react";
+import { useLocation } from "@tanstack/react-router";
+import {
+  type ReactNode,
+  useCallback,
+  useLayoutEffect,
+  useState,
+  useSyncExternalStore,
+} from "react";
 
 /**
  * ページが、角のボタンの並びに足すボタン。`pages` は左上のメニューの右（Header）、`outline` は右上の角（OutlineCorner）。
@@ -49,4 +56,12 @@ export function useMedia(query: string) {
     () => matchMedia(query).matches,
     () => false,
   );
+}
+
+/** ページが角に置くメニューの開閉。角の箱はページを移っても残るので、リンク以外（戻る、進むなど）で移ったときも閉じる */
+export function useCornerMenu() {
+  const path = useLocation({ select: (location) => location.pathname });
+  const [state, setState] = useState({ open: false, path });
+  if (state.path !== path) setState({ open: false, path });
+  return [state.open, (open: boolean) => setState({ open, path })] as const;
 }

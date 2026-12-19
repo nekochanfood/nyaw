@@ -1,11 +1,11 @@
 import { Dialog } from "@base-ui/react/dialog";
 import { BookOpen } from "@phosphor-icons/react/dist/csr/BookOpen";
 import type { Node } from "fumadocs-core/page-tree";
-import { useState } from "react";
 
 import { PageList } from "@/docs/DocsNav";
 import { useT } from "@/i18n/index";
 import { CornerMenu } from "@/layout/CornerMenu";
+import { useCornerMenu } from "@/layout/corners";
 import { buttonClass } from "@/ui/variants";
 
 /**
@@ -14,7 +14,7 @@ import { buttonClass } from "@/ui/variants";
  */
 export function PageSheet({ nodes, url }: { nodes: Node[]; url: string }) {
   const t = useT("docs");
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useCornerMenu();
   return (
     <CornerMenu
       corner="top-left"
