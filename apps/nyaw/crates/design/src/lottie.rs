@@ -31,7 +31,7 @@ fn source(mode: Mode) -> &'static str {
 }
 
 /// 左耳が2回動いた後、右耳が動き始めるフレーム。
-pub const WIPE_FRAME: f64 = 120.0;
+pub const RIGHT_EAR_FRAME: f64 = 120.0;
 
 /// 背景の丸と同じ時間と緩急で塗り替える。
 pub fn intro_wipe(elapsed: Duration) -> f32 {
@@ -562,10 +562,8 @@ mod tests {
         for mode in [Mode::Light, Mode::Dark] {
             let anim = Animation::from_json(source(mode)).unwrap();
             let last = anim.marker("intro").unwrap().end() as i64;
-            let end = WIPE_FRAME
-                + crate::animation::Motion::Gather.duration_ms() as f64 * anim.frame_rate / 1000.;
-            for tick in 0..=end.ceil() as i64 {
-                let frame = tick.min(last);
+            let half = Duration::from_millis(crate::animation::Motion::Gather.duration_ms()) / 2;
+            for frame in 0..=last {
                 let key = Key {
                     frame,
                     mode,
@@ -574,8 +572,10 @@ mod tests {
                 };
                 let mono = silhouette(key).unwrap();
                 let full = anim.render(frame as f64, key.width, key.height).unwrap();
-                let elapsed =
-                    Duration::from_secs_f64((tick as f64 - WIPE_FRAME).max(0.) / anim.frame_rate);
+                let elapsed = Duration::from_secs_f64(frame as f64 / anim.frame_rate)
+                    .saturating_sub(
+                        Duration::from_secs_f64(RIGHT_EAR_FRAME / anim.frame_rate) - half,
+                    );
                 let radius = intro_wipe(elapsed) * 500.;
                 let mut shown = mono.clone();
                 mask(shown.data_mut(), full.data(), 401, radius);
@@ -590,7 +590,7 @@ mod tests {
                         assert_eq!([p.red(), p.green(), p.blue()], [c; 3]);
                         p
                     };
-                    assert_eq!(*pixel, expected, "tick {tick} at {x},{y}");
+                    assert_eq!(*pixel, expected, "frame {frame} at {x},{y}");
                 }
             }
         }
@@ -601,11 +601,11 @@ mod tests {
     }
 
     #[test]
-    fn wipe_starts_with_right_ear() {
+    fn right_ear_frame_matches_the_animation() {
         for mode in [Mode::Light, Mode::Dark] {
             let ear = source(mode).split(r#""nm":"earR""#).nth(1).unwrap();
-            assert!(ear.contains(&format!(r#""t":{},"s":[0]"#, WIPE_FRAME)));
-            assert!(ear.contains(&format!(r#""t":{},"s":[16]"#, WIPE_FRAME + 4.)));
+            assert!(ear.contains(&format!(r#""t":{},"s":[0]"#, RIGHT_EAR_FRAME)));
+            assert!(ear.contains(&format!(r#""t":{},"s":[16]"#, RIGHT_EAR_FRAME + 4.)));
         }
     }
 
