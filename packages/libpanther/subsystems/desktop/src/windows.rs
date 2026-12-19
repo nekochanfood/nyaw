@@ -1350,13 +1350,34 @@ impl MouseDevice {
         })
     }
 
-    /// ボタンを離す。押した後に権限の高いウィンドウが前面になると、離す入力が捨てられてボタンが押されたままになるため、
-    /// 先に抜け出す。
-    fn release(flag: MOUSE_EVENT_FLAGS) -> Result<(), Error> {
-        if elevated::blocked() {
-            elevated::escape();
+    /// 権限の高いウィンドウに遮断されている間にボタンを離す。離す入力が捨てられてボタンが押されたままにならないよう、
+    /// 先に抜け出す。離す位置へは移動できずドロップ先を保証できないので、Esc でドラッグを取り消してから離す。
+    /// Esc と解放は 1 回の `SendInput` で送り、タスクビューが Esc で閉じる前にどちらも届くようにする。閉じたタスクビューは
+    /// 開き直す。
+    fn release_blocked(flag: MOUSE_EVENT_FLAGS) -> Result<(), Error> {
+        elevated::escape();
+        let inputs = [
+            escape_key(KEYBD_EVENT_FLAGS(0)),
+            escape_key(KEYEVENTF_KEYUP),
+            INPUT {
+                r#type: INPUT_MOUSE,
+                Anonymous: INPUT_0 {
+                    mi: MOUSEINPUT {
+                        dwFlags: flag,
+                        ..Default::default()
+                    },
+                },
+            },
+        ];
+        // SAFETY: 有効な INPUT 配列と構造体の大きさを渡す。
+        let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
+        elevated::reopen();
+        if sent != inputs.len() as u32 {
+            return Err(Error(
+                "desktop drag cancellation was rejected by Windows".into(),
+            ));
         }
-        Self::button(flag)
+        Ok(())
     }
 
     /// カーソル移動も入力イベントとして注入する。`SetCursorPos` のみではボタン押下中の移動を受け取らないアプリが存在する（ターミナルの範囲選択等）。
@@ -1410,16 +1431,20 @@ impl MouseDevice {
                 self.button = Some(button);
             }
             TouchPhase::Up | TouchPhase::Cancel if self.pressed_by == Some(id) => {
-                // 遮断されている間は移動も届かない。その場で離すだけにする。
-                if phase == TouchPhase::Up
-                    && !elevated::blocked()
-                    && let Err(error) = Self::move_to(point)
-                {
-                    // 別の場所で落とさないよう、移動せずにドラッグを取り消す。
-                    let _ = self.cancel_drag(id);
-                    return Err(error);
+                let up = Self::flags(self.button.unwrap_or(Button::Left)).1;
+                if elevated::blocked() {
+                    // 遮断されている間は移動も届かない。ドラッグを取り消して離す。
+                    Self::release_blocked(up)?;
+                } else {
+                    if phase == TouchPhase::Up
+                        && let Err(error) = Self::move_to(point)
+                    {
+                        // 別の場所で落とさないよう、移動せずにドラッグを取り消す。
+                        let _ = self.cancel_drag(id);
+                        return Err(error);
+                    }
+                    Self::button(up)?;
                 }
-                Self::release(Self::flags(self.button.unwrap_or(Button::Left)).1)?;
                 self.pressed_by = None;
                 self.pressed_at = None;
                 self.button = None;
@@ -1434,16 +1459,11 @@ impl MouseDevice {
         if self.pressed_by != Some(id) {
             return Ok(());
         }
-        let key = |flags| INPUT {
-            r#type: INPUT_KEYBOARD,
-            Anonymous: INPUT_0 {
-                ki: KEYBDINPUT {
-                    wVk: VK_ESCAPE,
-                    dwFlags: flags,
-                    ..Default::default()
-                },
-            },
-        };
+        if elevated::blocked() {
+            // 今送る Esc は捨てられる。抜け出してから Esc と解放をまとめて送る。
+            return self.send(id, TouchPhase::Cancel, POINT::default(), Button::Left);
+        }
+        let key = escape_key;
         let size = size_of::<INPUT>() as i32;
         let up = key(KEYEVENTF_KEYUP);
         // SAFETY: 有効な INPUT 配列と構造体の大きさを渡す。
@@ -1513,6 +1533,20 @@ impl Drop for MouseDevice {
                 }
             }
         }
+    }
+}
+
+/// Esc キーの押下（`flags` が 0）または解放（`KEYEVENTF_KEYUP`）。
+fn escape_key(flags: KEYBD_EVENT_FLAGS) -> INPUT {
+    INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: VK_ESCAPE,
+                dwFlags: flags,
+                ..Default::default()
+            },
+        },
     }
 }
 

@@ -51,10 +51,36 @@ pub(super) fn escape() {
     }
 }
 
+/// [`escape`] の後に送った Esc でタスクビューが閉じ、権限の高いウィンドウが前面に戻ったら、タスクビューを開き直す。
+/// 入力が届いた直後なので、すべて最小化しなくても開く。
+pub(super) fn reopen() {
+    let deadline = Instant::now() + OPEN_WAIT;
+    while !blocked() {
+        if Instant::now() >= deadline {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    logger::info!("Task View closed after the drag was cancelled; opening it again");
+    // SAFETY: COM を初期化したワーカースレッドから呼ぶ。
+    let opened = shell().and_then(|shell| unsafe { shell.WindowSwitcher() }.map_err(Into::into));
+    match opened {
+        Ok(()) => {
+            freed();
+        }
+        Err(error) => logger::warn!("cannot open Task View", error = error),
+    }
+}
+
+fn shell() -> Result<IShellDispatch5, super::Error> {
+    // SAFETY: COM を初期化したワーカースレッドから呼ぶ。
+    Ok(unsafe { CoCreateInstance(&SHELL, None, CLSCTX_INPROC_SERVER) }?)
+}
+
 fn open_task_view() -> Result<(), super::Error> {
+    let shell = shell()?;
     // SAFETY: COM を初期化したワーカースレッドから呼ぶ。
     unsafe {
-        let shell: IShellDispatch5 = CoCreateInstance(&SHELL, None, CLSCTX_INPROC_SERVER)?;
         shell.WindowSwitcher()?;
         if freed() {
             return Ok(());
