@@ -1391,6 +1391,8 @@ impl MouseDevice {
                 Self::move_to(point)?;
             }
             TouchPhase::Down if self.pressed_by.is_none() => {
+                // 預けた解放の送信と直列にし、押下を送ってから番号を記録するまでに古い解放が送られないようにする。
+                let _sending = elevated::sending();
                 if elevated::held_back() {
                     elevated::request();
                     return Ok(());

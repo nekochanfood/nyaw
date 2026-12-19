@@ -71,7 +71,18 @@ pub(super) fn request() {
 /// タスクビューを開けたとき、Esc でドラッグを取り消してから送る。同じボタンがその後にもう一度押されていれば、
 /// そちらの押下と解放に任せて送らない（後の配信の押下を途中で離さないため）。ボタンごとに預かる。
 pub(super) fn hold(release: MOUSE_EVENT_FLAGS, press: u64) {
-    held()[slot(release)] = Some(press);
+    let mut held = held();
+    let slot = &mut held[slot(release)];
+    // 遅れて届いた古い押下の解放で、後の押下の解放を上書きしない。
+    if slot.is_none_or(|held| held < press) {
+        *slot = Some(press);
+    }
+}
+
+/// 押下を受理して送る間と、預けた解放を取り出して送る間を直列にする。押下を送ってから番号を記録するまでの間に
+/// 古い解放が照合を通り、新しい押下を離してしまわないようにする。
+pub(super) fn sending() -> MutexGuard<'static, ()> {
+    SENDING.lock().unwrap_or_else(|error| error.into_inner())
 }
 
 /// 入力を送らずに捨てる間。遮断されているか、タスクビューを開いている最中。開きかけのタスクビューに押下を送ると
@@ -94,6 +105,7 @@ static HELD: Mutex<[Option<u64>; 3]> = Mutex::new([None; 3]);
 /// 左・中・右のボタンごとの、押下の回数。
 static PRESSES: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 static ESCAPING: AtomicBool = AtomicBool::new(false);
+static SENDING: Mutex<()> = Mutex::new(());
 /// [`HELD`] と [`PRESSES`] の並びに合わせた、ボタンを離す入力。
 const RELEASES: [MOUSE_EVENT_FLAGS; 3] = [
     MOUSEEVENTF_LEFTUP,
@@ -172,16 +184,25 @@ fn work() {
 /// 預けた解放を送る。離す位置へは移動できずドロップ先を保証できないので、Esc でドラッグを取り消してから離す。
 /// Esc と解放は 1 回の `SendInput` で送り、タスクビューが Esc で閉じる前にどちらも届くようにする。
 fn release_held() {
-    let releases = take_held();
-    if releases.is_empty() {
-        return;
+    {
+        let _sending = sending();
+        let releases = take_held();
+        if releases.is_empty() {
+            return;
+        }
+        if !shell_in_front() {
+            // 待つ間に PC 側で別のアプリが前面になった。Esc がそのアプリの操作を取り消さないよう送らず、次に
+            // タスクビューを開けたときに回す。
+            restore(&releases);
+            return;
+        }
+        send_releases(&releases);
     }
-    if !shell_in_front() {
-        // 待つ間に PC 側で別のアプリが前面になった。Esc がそのアプリの操作を取り消さないよう送らず、次に
-        // タスクビューを開けたときに回す。
-        restore(&releases);
-        return;
-    }
+    reopen();
+}
+
+/// Esc と預けた解放を送る。届かなかった解放は預け直す。
+fn send_releases(releases: &[(usize, u64)]) {
     let size = size_of::<INPUT>() as i32;
     let up = super::escape_key(KEYEVENTF_KEYUP);
     let inputs: Vec<INPUT> = [super::escape_key(KEYBD_EVENT_FLAGS(0)), up]
@@ -210,7 +231,6 @@ fn release_held() {
         // 届かなかった解放は預け直し、次にタスクビューを開けたときに送る。
         restore(&releases[sent.saturating_sub(2)..]);
     }
-    reopen();
 }
 
 /// 前面がエクスプローラー（タスクビューやデスクトップ）。調べられなければ `false`。
@@ -340,6 +360,13 @@ mod tests {
         // 送れなかった解放は預け直す。
         restore(&releases);
         assert_eq!(take_held(), releases);
+
+        // 遅れて届いた古い押下の解放は、後の押下の解放を上書きしない。
+        let first = pressed(MOUSEEVENTF_LEFTDOWN);
+        let second = pressed(MOUSEEVENTF_LEFTDOWN);
+        hold(MOUSEEVENTF_LEFTUP, second);
+        hold(MOUSEEVENTF_LEFTUP, first);
+        assert_eq!(take_held(), [(0, second)]);
     }
 
     #[test]
