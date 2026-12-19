@@ -28,6 +28,19 @@ impl<B: VrBackend> Kernel<B> {
         self.send_to_os(panel, OsInput::Composed(command));
     }
 
+    /// OS 側の部品への依頼を送る。待機中の変換した文字があれば、それを出し終えてから送る。
+    pub(super) fn flush_desktop_ime(&mut self) {
+        let composed = |k: &PendingKey| matches!(k.input, OsInput::Composed(_));
+        if self.pending_os_input.iter().any(composed) {
+            return;
+        }
+        for command in self.pending_desktop_ime.drain(..) {
+            if let Some(desktop) = &self.subsystems.desktop_ime {
+                desktop.send(command);
+            }
+        }
+    }
+
     fn send_to_os(&mut self, panel: PanelId, input: OsInput) {
         let foreground = self.os_keyboard().foreground;
         let mirrored = self.mirrored_window(panel);
@@ -240,15 +253,18 @@ mod tests {
     }
 
     /// 確定した文字列を出し終えるまで、後に打ったキーは送らず、待つ間に捨てもしない。キーの後に確定した文字列も、キーより先に
-    /// 出さない。
+    /// 出さない。同じフレームで頼まれた切断も、確定した文字列を追い越さない。
     #[test]
     fn keys_wait_until_the_composed_text_is_delivered() {
-        use std::sync::{Arc, Mutex, atomic::AtomicU64, atomic::AtomicUsize, atomic::Ordering};
+        use std::sync::{
+            Arc, Mutex, atomic::AtomicU64, atomic::AtomicUsize, atomic::Ordering, mpsc,
+        };
         use subsystems::ime::{
             Result, Segment,
             desktop::{Desktop, Host},
         };
-        struct Slow(Arc<Mutex<Vec<String>>>, Arc<AtomicUsize>);
+        type Gate = Arc<Mutex<mpsc::Receiver<()>>>;
+        struct Slow(Arc<Mutex<Vec<String>>>, Arc<AtomicUsize>, Gate);
         impl Host for Slow {
             fn announce(&self) {}
             fn preedit(&self, _: &[Segment], _: Option<usize>) -> Result<()> {
@@ -257,7 +273,7 @@ mod tests {
             fn commit(&self, text: &str) -> Result<()> {
                 // 始めたときまでに送ったキーの数も残す。
                 let text = format!("{text}{}", self.1.load(Ordering::SeqCst));
-                std::thread::sleep(Duration::from_millis(200));
+                self.2.lock().unwrap().recv().unwrap();
                 self.0.lock().unwrap().push(text);
                 Ok(())
             }
@@ -278,11 +294,17 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         let (shown, keys) = (texts.clone(), sent.clone());
+        let (finish, gate) = mpsc::channel();
+        let gate = Arc::new(Mutex::new(gate));
         kernel.set_desktop_ime(Desktop::with_host(
             || true,
-            move |_| Ok(Box::new(Slow(shown.clone(), keys.clone())) as Box<dyn Host>),
+            move |_| {
+                let host = Slow(shown.clone(), keys.clone(), gate.clone());
+                Ok(Box::new(host) as Box<dyn Host>)
+            },
         ));
         kernel.request(Request::DesktopIme(Command::Connect));
+        kernel.flush_desktop_ime();
         kernel.apply(
             panel,
             PanelCommand::ComposeToOs(Command::Commit("猫".into())),
@@ -293,6 +315,7 @@ mod tests {
         };
         kernel.type_to_os(panel, enter.clone(), Layout::new("us", ""));
         kernel.pending_os_input[0].since -= PENDING_TTL * 2;
+        finish.send(()).unwrap();
         let deadline = Instant::now() + Duration::from_secs(3);
         while sent.load(Ordering::SeqCst) == 0 {
             assert!(Instant::now() < deadline, "the key was never sent");
@@ -306,13 +329,17 @@ mod tests {
 
         kernel.type_to_os(panel, enter, Layout::new("us", ""));
         let command = Command::Commit("犬".into());
+        kernel.request(Request::DesktopIme(Command::Disconnect));
         kernel.apply(panel, PanelCommand::ComposeToOs(command));
+        finish.send(()).unwrap();
         while texts.lock().unwrap().len() < 2 {
             assert!(Instant::now() < deadline, "the text was never sent");
             kernel.flush_os_input();
+            kernel.flush_desktop_ime();
             std::thread::sleep(Duration::from_millis(5));
         }
         assert_eq!(*texts.lock().unwrap(), ["猫0", "犬2"]);
+        assert!(kernel.pending_desktop_ime.is_empty());
     }
 
     /// フォアグラウンドに昇格しないままミラーリング対象ウィンドウが変更された場合、待機中の入力は破棄する（別ウィンドウへの誤入力を防止）。

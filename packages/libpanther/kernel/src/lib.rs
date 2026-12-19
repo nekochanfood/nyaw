@@ -382,6 +382,8 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     os_keyboard: Option<os::keyboard::Watcher>,
     /// 配信中のウィンドウが前面化するのを待つ OS への入力（[`os_keyboard::PendingKey`]）。
     pending_os_input: Vec<os_keyboard::PendingKey>,
+    /// 次の [`Kernel::tick`] から、待機中の変換した文字を出し終えた後に送る（[`Request::DesktopIme`]）。
+    pending_desktop_ime: Vec<subsystems::ime::desktop::Command>,
     /// 最後の tick の電池（[`Kernel::batteries`]）。
     batteries: Vec<vr::Battery>,
     /// 破棄するときに、内蔵コンポジタで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
@@ -592,6 +594,7 @@ impl<B: VrBackend> Kernel<B> {
             hand_shortcut: LongPress::default(),
             os_keyboard: None,
             pending_os_input: Vec::new(),
+            pending_desktop_ime: Vec::new(),
             batteries: Vec::new(),
             stop_embedded_on_drop: false,
         }
@@ -893,6 +896,7 @@ impl<B: VrBackend> Kernel<B> {
         let polled = Instant::now();
         self.poll_desktop();
         self.flush_os_input();
+        self.flush_desktop_ime();
         // ボタン（左手の X）は二回押し、骨格だけの手（向きが分かる）は長押し。
         let held = |hand: bool| {
             frame
@@ -1182,11 +1186,8 @@ impl<B: VrBackend> Kernel<B> {
                     ime.send(command);
                 }
             }
-            Request::DesktopIme(command) => {
-                if let Some(desktop) = &self.subsystems.desktop_ime {
-                    desktop.send(command);
-                }
-            }
+            // 同じフレームのパネルの操作は、要求より後に届く。すぐに送ると、確定した文字列より先に切ることになる。
+            Request::DesktopIme(command) => self.pending_desktop_ime.push(command),
         }
     }
 
