@@ -109,6 +109,8 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
   const id = String(++lastId);
   const hold = () => {
     for (const { notch } of notches) notch.dataset.held = id;
+    // 先のメニューが、戻す途中で手放したボタンの位置を引き継がない
+    trigger.style.transform = "";
   };
   hold();
   // ボタンの半径。画面の幅で変わるので、そのつど読む
@@ -195,6 +197,8 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
     // offsetWidth は端数を丸めるので、中の文字が省略されないよう 1px 足す
     icon.style.width = `${closedW + 1}px`;
     icon.style.height = `${closedH}px`;
+    // 中身をスクロールしたまま閉じても、面の中心に見せる
+    icon.style.marginTop = `${panel.scrollTop}px`;
     // 中身は開いた姿の位置に置いたまま、面がその上を動く
     const shift = right ? tx + w - width : -tx;
     content.style.transform = shift || ty ? `translate(${shift}px, ${-ty}px)` : "";
@@ -205,7 +209,8 @@ export function menuMotion(popup: HTMLElement, { corner: at, trigger, index, blu
     const center = notchRadius - kick * state.push;
     const fillet = NOTCH_FILLET * clamp01(center / full);
     const inRow = buttons();
-    drawOthers(inRow, closedH);
+    // 並びのボタンも、凹みを持っているメニューだけが動かす
+    if (!notches[0] || notches[0].notch.dataset.held === id) drawOthers(inRow, closedH);
     const closedNow =
       state.others === 1 &&
       state.w === 0 &&

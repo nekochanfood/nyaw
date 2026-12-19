@@ -1030,7 +1030,8 @@ test("並びのボタンの 1 つをパネルにすると、ほかのボタン�
       .toBeLessThanOrEqual(0);
     // 閉じ始めてから、見え始めるまでの時間（ms）
     await neighbour.evaluate((el) => {
-      let start = 0;
+      let start = Infinity;
+      Object.assign(window, { returned: undefined });
       addEventListener("keydown", () => (start = performance.now()), { capture: true, once: true });
       const look = () => {
         if (el.getBoundingClientRect().bottom <= 0) return requestAnimationFrame(look);
@@ -1093,6 +1094,8 @@ test("メニューが閉じ終わる前にページ一覧を開いても、凹�
   const curve = page.locator('[data-notch="top-left"] path[data-final]').first();
   // 前のメニューの面が外れた後も、後のメニューが描いた形のまま
   await expect(page.locator("[data-menu-panel]")).toHaveCount(1);
+  await expect(page.getByRole("dialog", { name: "Pages" })).toBeVisible();
+  expect(await buttons.nth(0).evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThan(0);
   await expect(curve).toHaveAttribute("d", "");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -1101,6 +1104,32 @@ test("メニューが閉じ終わる前にページ一覧を開いても、凹�
   await expect
     .poll(() => curve.evaluate((el: SVGElement) => el.getAttribute("d") === el.dataset.final))
     .toBe(true);
+});
+
+test("ページ一覧をスクロールして閉じても、ボタンの絵は面の中心にある", async ({
+  page,
+  isMobile,
+}) => {
+  test.skip(!isMobile, "ページ一覧のボタンは狭い画面だけに出る");
+  await page.setViewportSize({ width: 390, height: 400 });
+  await gotoMoving(page, "/en/docs/building");
+  await openPageList(page, isMobile);
+  const panel = page.locator("[data-menu-panel]");
+  await expect(panel).toHaveCSS("overflow-y", "auto");
+  const gap = await panel.evaluate(async (el) => {
+    el.scrollTop = 80;
+    if (el.scrollTop !== 80) throw new Error("not scrollable");
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    await new Promise((done) => setTimeout(done, 100));
+    const middle = (target: Element) => {
+      const box = target.getBoundingClientRect();
+      return box.top + box.height / 2;
+    };
+    return middle(el.querySelector("[data-menu-icon]")!) - middle(el);
+  });
+  expect(Math.abs(gap)).toBeLessThan(1);
 });
 
 test("メニューを閉じてすぐ開き直しても、凹みは本来の角の形に戻る", async ({ page }) => {
@@ -1208,20 +1237,24 @@ test("前後のページへのカードは、ページの末尾で先頭へ戻�
   isMobile,
 }) => {
   await gotoStill(page, "/en/docs/building");
-  const next = article(page).getByRole("link", { name: "Overview" }).last();
+  const cards = [/^How to report a bug/, /^Overview/].map((name) =>
+    article(page).getByRole("link", { name }).last(),
+  );
   const top = page.getByRole("button", { name: "Back to top" });
   for (const width of isMobile ? [page.viewportSize()!.width] : [900, 1440]) {
     await page.setViewportSize({ width, height: 800 });
     await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
     await expect(top).toBeVisible();
     // ボタンの周りの凹み（8px）も避ける
-    await expect
-      .poll(async () => {
-        const card = (await next.boundingBox())!;
-        const button = (await top.boundingBox())!;
-        return card.y + card.height <= button.y - 8 || card.x + card.width <= button.x - 8;
-      })
-      .toBe(true);
+    for (const link of cards) {
+      await expect
+        .poll(async () => {
+          const card = (await link.boundingBox())!;
+          const button = (await top.boundingBox())!;
+          return card.y + card.height <= button.y - 8 || card.x + card.width <= button.x - 8;
+        })
+        .toBe(true);
+    }
   }
 });
 
