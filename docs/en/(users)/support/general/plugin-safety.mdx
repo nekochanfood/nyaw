@@ -6,7 +6,13 @@ icon: PuzzlePiece
 
 <Answer>
 
-Plugins run in an isolated environment inside nyaw (a Luau sandbox) and cannot read or write files or access the network.
+{/* coderabbit-ai-generated:v1 */}
+
+Plugins run in an isolated environment inside nyaw (a Luau sandbox). They have no API for opening arbitrary files or launching external programs, and can save their own data in storage provided by nyaw.
+
+With your approval, a plugin can use HTTP or WebSocket to reach the destinations it declares. Approving OSCQuery lets it receive OSC messages on the local network and send them to approved services. Check the network permissions in the confirmation dialog before approving a plugin.
+
+{/* /coderabbit-ai-generated:v1 */}
 
 <Callout type="warning" title="Points to note">
 
