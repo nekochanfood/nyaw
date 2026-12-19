@@ -37,7 +37,7 @@ describe("イントロのロゴ", () => {
     expect(Number(band.match(/"p":\{"a":1,"k":\[\{"t":(\d+)/)?.[1])).toBe(SWEEP.from);
   });
 
-  it("右耳の動きでワイプと先頭の丸の移動が半分進む", async () => {
+  it("丸が先に入り、右耳の動きでワイプが半分進む", async () => {
     const dataset = {};
     const style = { setProperty: vi.fn(), removeProperty: vi.fn() };
     vi.stubGlobal("document", {
@@ -52,7 +52,7 @@ describe("イントロのロゴ", () => {
       expect(style.setProperty).not.toHaveBeenCalled();
       sweepBrand(WIPE_FROM);
       expect(BUBBLES_FROM).toBeLessThan(WIPE_FROM);
-      expect(BUBBLES_FROM + 0.8 * SWEEP.fps).toBe(RIGHT_EAR_FRAME);
+      expect(BUBBLES_FROM).toBe(54);
       expect(dataset).toHaveProperty("bubblesIn");
       expect(dataset).not.toHaveProperty("brandIn");
       expect(Number(style.setProperty.mock.calls[0][1])).toBeCloseTo(0);
