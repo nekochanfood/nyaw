@@ -12,7 +12,8 @@
 //   入力欄の番号で、今の入力欄と違えば入れない（確定するまでにフォーカスが別の入力欄へ移ったとき）。
 // - `State() -> (bbt)`: 文字を入れられる入力欄があるか、伏せる欄（パスワードなど）か、その入力欄の番号。
 // - シグナル `Changed(bbt)`: `State` の中身が変わった。
-// - シグナル `Cancelled()`: 出していた文字列を、アプリの依頼によらず消した（物理キーボードで打った、入力欄を離れた）。
+// - シグナル `Cancelled()`: 出していた文字列を、アプリの依頼によらず消した（物理キーボードで打った、入力欄がリセットされた）。
+//   入力欄を離れたときも出していた文字列は消すが、知らせるのは `Changed` だけにする（アプリは変換を続け、次の入力欄に出し直す）。
 //
 // 返り値の `b` は、入れる先の入力欄があったか。伏せる欄には `Preedit` を出さない。
 //
@@ -70,8 +71,9 @@ public:
         watch(EventType::InputContextFocusOut, EventWatcherPhase::PreInputMethod,
               [this](fcitx::Event &event) {
                   auto *ic = static_cast<fcitx::InputContextEvent &>(event).inputContext();
+                  // ウィンドウを切り替える間に入力欄が一時的に無くなっても、アプリは変換を続ける。文字列は離れた欄から消す。
                   if (ic == shown_.get()) {
-                      cancel();
+                      clear();
                   }
                   // この時点では、まだフォーカスが残って見える。
                   notify(ic);
