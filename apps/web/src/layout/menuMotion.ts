@@ -276,6 +276,16 @@ export function menuMotion(
   };
 
   const draw = () => drawNotches(drawSurface());
+  /**
+   * 描いたうえで、高さを書いた後のスクロール量でアイコンを置き直す（箱の高さが変わるとスクロール量が狭まることがある）。
+   * 開閉の始めとサイズ変更時だけ使い、毎フレームは読まない
+   */
+  const drawRescrolled = () => {
+    draw();
+    if (panel.scrollTop === bounds.scroll) return;
+    bounds.scroll = panel.scrollTop;
+    draw();
+  };
 
   /** 動きを減らす設定では、動かさずに最後の姿にする */
   const jump = (to: number) => {
@@ -363,6 +373,7 @@ export function menuMotion(
     const to = open ? 1 : 0;
     panel.style.overflowY = "hidden";
     opening = open;
+    drawRescrolled();
     const done = () => {
       opening = false;
       draw();
@@ -386,12 +397,7 @@ export function menuMotion(
   // 画面の大きさ（向き）が変わったら、面の高さを今の窓に収め直す。中身の高さ（折りたたみ）が変わったときも同じ
   const resize = new ResizeObserver(() => {
     bounds = measure();
-    draw();
-    // 高さを書くとスクロール量が狭まることがあるので、書いた後の値でアイコンを置き直す（サイズ変更時だけ読む）
-    if (panel.scrollTop !== bounds.scroll) {
-      bounds.scroll = panel.scrollTop;
-      draw();
-    }
+    drawRescrolled();
   });
   resize.observe(popup);
   resize.observe(content);
