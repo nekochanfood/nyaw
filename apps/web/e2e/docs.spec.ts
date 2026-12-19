@@ -1028,22 +1028,24 @@ test("並びのボタンの 1 つをパネルにすると、ほかのボタン�
     await expect
       .poll(() => neighbour.evaluate((el) => el.getBoundingClientRect().bottom))
       .toBeLessThanOrEqual(0);
+    // 閉じ始めてから、見え始めるまでの時間（ms）
     await neighbour.evaluate((el) => {
-      const centres: number[] = [];
-      Object.assign(window, { centres });
+      let start = 0;
+      addEventListener("keydown", () => (start = performance.now()), { capture: true, once: true });
       const look = () => {
-        const box = el.getBoundingClientRect();
-        centres.push(box.top + box.height / 2);
-        requestAnimationFrame(look);
+        if (el.getBoundingClientRect().bottom <= 0) return requestAnimationFrame(look);
+        Object.assign(window, { returned: performance.now() - start });
       };
       look();
     });
     await page.keyboard.press("Escape");
     await expect.poll(() => neighbour.evaluate((el) => el.style.transform)).toBe("");
     await expect.poll(centre).toBeCloseTo(home, 0);
-    // 途中の位置を通って戻る
-    const centres = await page.evaluate(() => (window as unknown as { centres: number[] }).centres);
-    expect(centres.some((y) => y > centres[0] + 4 && y < home - 4)).toBe(true);
+    // いきなり現れず、面が縮んでから戻る。描画が遅い環境でも変わらないよう、途中のコマではなく時間で見る
+    const returned = await page.evaluate(
+      () => (window as unknown as { returned: number }).returned,
+    );
+    expect(returned).toBeGreaterThan(150);
     await expect(page.getByRole("dialog")).toHaveCount(0);
   }
   assertNoErrors();
@@ -1101,6 +1103,24 @@ test("メニューが閉じ終わる前にページ一覧を開いても、凹�
     .toBe(true);
 });
 
+test("メニューを閉じてすぐ開き直しても、凹みは本来の角の形に戻る", async ({ page }) => {
+  await gotoMoving(page, "/en/docs/building");
+  await page.locator("[data-menu-trigger]").click();
+  const curve = page.locator('[data-notch="top-left"] path[data-final]').first();
+  await expect(curve).toHaveAttribute("d", "");
+  // 凹みがまだ押し込まれていない、閉じ始めに開き直す
+  await page.evaluate(async () => {
+    document.activeElement!.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
+    );
+    await new Promise(requestAnimationFrame);
+    document.querySelector<HTMLElement>("[data-menu-trigger]")!.click();
+  });
+  // 開く動きが終わると、面は中をスクロールできるようになる
+  await expect(page.locator("[data-menu-panel]")).toHaveCSS("overflow-y", "auto");
+  await expect(curve).toHaveAttribute("d", "");
+});
+
 test("閉じ終わる前のメニューを、隣の一覧をはさんで開き直しても、凹みは本来の角の形に戻る", async ({
   page,
   isMobile,
@@ -1134,6 +1154,30 @@ test("閉じ終わる前のメニューを、隣の一覧をはさんで開き�
     "d",
     "",
   );
+});
+
+test("メニューを開いたまま画面を狭めても、増えたボタンは凹みの外にあり、閉じると定位置に戻る", async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 900, height: 800 });
+  await gotoMoving(page, "/en/docs/building");
+  const buttons = page.locator('[data-corner="top-left"] button');
+  await buttons.first().click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await page.setViewportSize({ width: 390, height: 800 });
+  await expect(buttons).toHaveCount(2);
+  const notch = page.locator('[data-notch="top-left"]').first();
+  await expect(notch).toHaveAttribute("data-extend", "56");
+  const pages = buttons.nth(1);
+  expect(await pages.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await page.mouse.move(200, 600);
+  await expect.poll(() => pages.evaluate((el) => el.getBoundingClientRect().top)).toBe(16);
+  const curve = notch.locator("path[data-final]");
+  await expect
+    .poll(() => curve.evaluate((el: SVGElement) => el.getAttribute("d") === el.dataset.final))
+    .toBe(true);
 });
 
 test("ドキュメントを離れると、並びのボタンをしまい、凹みもメニューの分だけに戻す", async ({
