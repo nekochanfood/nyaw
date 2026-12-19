@@ -376,7 +376,10 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
     assert!(matches!(picked, Some(Command::Select { index: 1, .. })));
     answer("感じ", State::default());
     kit.settle();
-    let commit = desktop::Command::Commit("感じ".into());
+    let commit = desktop::Command::Commit {
+        text: "感じ".into(),
+        field: 1,
+    };
     assert_eq!(outputs.try_iter().collect::<Vec<_>>(), [commit]);
 
     kit.click("key-GLOBE").settle();

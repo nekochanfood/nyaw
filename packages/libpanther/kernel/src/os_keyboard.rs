@@ -270,7 +270,7 @@ mod tests {
             fn preedit(&self, _: &[Segment], _: Option<usize>) -> Result<()> {
                 Ok(())
             }
-            fn commit(&self, text: &str) -> Result<()> {
+            fn commit(&self, text: &str, _: u64) -> Result<()> {
                 // 始めたときまでに送ったキーの数も残す。
                 let text = format!("{text}{}", self.1.load(Ordering::SeqCst));
                 self.2.lock().unwrap().recv().unwrap();
@@ -307,7 +307,10 @@ mod tests {
         kernel.flush_desktop_ime();
         kernel.apply(
             panel,
-            PanelCommand::ComposeToOs(Command::Commit("猫".into())),
+            PanelCommand::ComposeToOs(Command::Commit {
+                text: "猫".into(),
+                field: 1,
+            }),
         );
         let enter = Stroke {
             code: 28,
@@ -328,7 +331,10 @@ mod tests {
         assert_eq!(*texts.lock().unwrap(), ["猫0"]);
 
         kernel.type_to_os(panel, enter, Layout::new("us", ""));
-        let command = Command::Commit("犬".into());
+        let command = Command::Commit {
+            text: "犬".into(),
+            field: 1,
+        };
         kernel.request(Request::DesktopIme(Command::Disconnect));
         kernel.apply(panel, PanelCommand::ComposeToOs(command));
         finish.send(()).unwrap();
@@ -338,6 +344,8 @@ mod tests {
             kernel.flush_desktop_ime();
             std::thread::sleep(Duration::from_millis(5));
         }
+        // 確定した文字列がループに入る前に届いていても、切断を送る。
+        kernel.flush_desktop_ime();
         assert_eq!(*texts.lock().unwrap(), ["猫0", "犬2"]);
         assert!(kernel.pending_desktop_ime.is_empty());
     }

@@ -60,7 +60,7 @@ fn outputs(cx: &mut TestAppContext) -> Vec<String> {
         let panels = &mut cx.default_global::<crate::PanelControl>().panels;
         let commands = std::mem::take(&mut panels.entry(0).or_default().commands);
         let outputs = commands.into_iter().filter_map(|c| match c {
-            PanelCommand::ComposeToOs(Output::Commit(text)) => Some(format!("+{text}")),
+            PanelCommand::ComposeToOs(Output::Commit { text, .. }) => Some(format!("+{text}")),
             PanelCommand::ComposeToOs(Output::Preedit { segments, .. }) => {
                 Some(segments.into_iter().map(|s| s.text).collect())
             }
@@ -179,6 +179,74 @@ fn the_preedit_follows_to_the_field_that_gets_the_focus(cx: &mut TestAppContext)
             .iter()
             .any(|c| matches!(c, Command::End { .. } | Command::Begin { .. }))
     );
+}
+
+/// 確定した文字列を入れる先の入力欄（OS へ送った確定の、入力欄の番号）。
+fn committed_to(cx: &mut TestAppContext) -> Vec<u64> {
+    cx.update(|cx| {
+        let panels = &mut cx.default_global::<crate::PanelControl>().panels;
+        let commands = std::mem::take(&mut panels.entry(0).or_default().commands);
+        let fields = commands.into_iter().filter_map(|c| match c {
+            PanelCommand::ComposeToOs(Output::Commit { field, .. }) => Some(field),
+            _ => None,
+        });
+        fields.collect()
+    })
+}
+
+/// ウィンドウを切り替えて表示済みの入力欄を離れても変換を続け、移った先に出し直して、そこへ確定する。
+#[gpui::test]
+fn leaving_a_shown_field_keeps_converting_for_the_next_field(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    answer(cx, "", "あ", true);
+    outputs(cx);
+    sent(cx);
+    // 部品は離れた欄の文字列を消し、入力欄が無くなったと知らせる。
+    cx.update(|cx| event(Event::Field(None), cx));
+    assert!(outputs(cx).is_empty());
+    let next = Event::Field(Some(Target {
+        id: 3,
+        secret: false,
+    }));
+    cx.update(|cx| event(next, cx));
+    assert_eq!(outputs(cx), ["あ"]);
+    assert!(
+        !sent(cx)
+            .iter()
+            .any(|c| matches!(c, Command::End { .. } | Command::Begin { .. }))
+    );
+    tap("RTRN", cx);
+    answer(cx, "亜", "", true);
+    assert_eq!(committed_to(cx), [3]);
+}
+
+/// 確定した文字列は、変換中の文字列を出した入力欄の番号と一緒に送る（部品は、今の入力欄と違えば入れない）。
+#[gpui::test]
+fn commits_go_to_the_field_that_showed_the_preedit(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    answer(cx, "", "あ", true);
+    outputs(cx);
+    tap("RTRN", cx);
+    answer(cx, "亜", "", true);
+    assert_eq!(committed_to(cx), [1]);
+}
+
+/// 終えた入力の答えを待つ間に打ったキーは、変換が取り消されても送る。
+#[gpui::test]
+fn keys_typed_while_leaving_survive_a_cancel(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    answer(cx, "", "あ", true);
+    cx.update(|cx| {
+        choose(false, cx);
+        applied(cx);
+    });
+    tap("RTRN", cx);
+    outputs(cx);
+    cx.update(|cx| event(Event::Cancelled, cx));
+    assert_eq!(outputs(cx), ["key 28"]);
 }
 
 /// キーボードを閉じると、変換中の文字列を確定する。
