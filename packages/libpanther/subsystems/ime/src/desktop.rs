@@ -36,7 +36,8 @@ pub trait Host {
     /// 部品を使えるようにし、つながったかと今の入力欄を [`Event`] で知らせる。
     fn announce(&self);
     fn preedit(&self, segments: &[Segment], cursor: Option<usize>) -> Result<()>;
-    fn commit(&self, text: &str) -> Result<()>;
+    /// `text` を入力欄 `field`（[`Field::id`]）に入れる。今の入力欄が `field` でなければ入れない。
+    fn commit(&self, text: &str, field: u64) -> Result<()>;
 }
 
 /// ワーカーへの依頼。送った順に処理する。
@@ -53,8 +54,9 @@ pub enum Command {
         segments: Vec<Segment>,
         cursor: Option<usize>,
     },
-    /// 変換中の文字列を消し、確定した文字列を入れる。
-    Commit(String),
+    /// 変換中の文字列を消し、確定した文字列を入力欄 `field`（[`Field::id`]）に入れる。処理するときにフォーカスが別の入力欄へ
+    /// 移っていたら入れない（頼んだ後に移った先へ、利用者が見ていない字を入れない）。
+    Commit { text: String, field: u64 },
 }
 
 /// 文字を入れる先の入力欄。
@@ -174,12 +176,55 @@ fn work(
                 Ok(())
             }
             (Command::Preedit { segments, cursor }, Some(link)) => link.preedit(&segments, cursor),
-            (Command::Commit(text), Some(link)) => link.commit(&text),
-            (Command::Preedit { .. } | Command::Commit(_), None) => Ok(()),
+            (Command::Commit { text, field }, Some(link)) => link.commit(&text, field),
+            (Command::Preedit { .. } | Command::Commit { .. }, None) => Ok(()),
         };
         if let Err(e) = result {
             logger::warn!("cannot write to another app's input field", error = e);
         }
         left.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::{
+        sync::Mutex,
+        time::{Duration, Instant},
+    };
+
+    /// 確定した文字列は、入れる先の入力欄の番号と一緒に部品へ渡る（部品が今の入力欄と比べる）。
+    #[test]
+    fn commits_carry_the_field_they_are_meant_for() {
+        type Commits = Arc<Mutex<Vec<(String, u64)>>>;
+        struct Recorder(Commits);
+        impl Host for Recorder {
+            fn announce(&self) {}
+            fn preedit(&self, _: &[Segment], _: Option<usize>) -> Result<()> {
+                Ok(())
+            }
+            fn commit(&self, text: &str, field: u64) -> Result<()> {
+                self.0.lock().unwrap().push((text.into(), field));
+                Ok(())
+            }
+        }
+        let commits = Commits::default();
+        let seen = commits.clone();
+        let desktop = Desktop::with_host(
+            || true,
+            move |_| Ok(Box::new(Recorder(seen.clone())) as Box<dyn Host>),
+        );
+        desktop.send(Command::Connect);
+        desktop.send(Command::Commit {
+            text: "猫".into(),
+            field: 7,
+        });
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while desktop.busy() {
+            assert!(Instant::now() < deadline, "still busy");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(*commits.lock().unwrap(), [("猫".to_string(), 7)]);
     }
 }
