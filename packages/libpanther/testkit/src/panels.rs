@@ -162,6 +162,7 @@ impl<V: Render> Panels<V> {
         cx.cx.update(|cx| panels::prepare_panel(id, cx));
         let pose = spec.pose_for(kernel, id);
         let parent = spec.parent();
+        let follow = spec.follow();
         let input = spec.input_options();
         let grab = spec.grab_options();
         let bar = cx.update(|_, cx| spec.nav_bar_spec(id, cx));
@@ -176,6 +177,9 @@ impl<V: Render> Panels<V> {
         let panel = self.add(cx, kernel, pose, Some(size), view);
         input.apply(kernel, panel);
         grab.apply(kernel, panel);
+        if follow.is_some() {
+            kernel.apply(panel, kernel::PanelCommand::LazyFollow(follow));
+        }
         if let Some(parent) = parent {
             kernel.apply(panel, kernel::PanelCommand::Parent(Some(parent)));
         }
