@@ -133,6 +133,8 @@ pub struct KeyboardView {
     /// 最後に参照した全体設定の種類（変更時のみ [`Self::kind`] に反映する）。
     seen_kind: KeyboardType,
     pub source: LayoutSource,
+    /// 召喚した OS キーボード。地球儀のキーで、OS の設定に合わせるか、nyaw のキーボードにするかを選べる。
+    pub(super) for_os: bool,
     pub loading: bool,
     pub error: Option<String>,
     settings: Settings,
@@ -236,6 +238,7 @@ impl KeyboardView {
             kind,
             seen_kind: kind,
             source: LayoutSource::System,
+            for_os: false,
             loading: true,
             error: None,
             settings: Settings::default(),
@@ -371,6 +374,17 @@ impl KeyboardView {
     }
 
     pub fn poll(&mut self, cx: &mut Context<Self>) -> bool {
+        // 選んだ後につながるか切れると、配列の決め方が変わる。
+        if self.for_os && ime::os::active(cx) != (self.source == LayoutSource::Own) {
+            if self.source == LayoutSource::Own {
+                self.source = LayoutSource::System;
+                self.settings = system_keyboard(cx);
+                self.follow_system(cx);
+            } else {
+                self.use_own_layouts(cx);
+            }
+            return true;
+        }
         if self.source == LayoutSource::Own {
             return self.follow_own(cx);
         }
@@ -738,10 +752,13 @@ impl KeyboardView {
         let keys = keycaps(self.keyboard.as_ref()?, looks.kind, looks.stretch);
         let globe = keys.iter().find(|key| key.code == GLOBE_CODE)?;
         let (left, top, width, height) = key_rect(globe, looks.unit, looks.gap_and_radius().0);
-        let items = match self.source {
-            LayoutSource::Own => self.own_items(theme, cx),
-            _ => vec![self.system_item(theme, cx)],
-        };
+        let mut items = Vec::new();
+        if self.source != LayoutSource::Own || self.for_os {
+            items.push(self.system_item(theme, cx));
+        }
+        if self.source == LayoutSource::Own || (self.for_os && ime::os::available(cx)) {
+            items.extend(self.own_items(theme, cx));
+        }
         let dismiss = cx.listener(|this, _, _, cx| {
             this.list_open = false;
             cx.notify();
@@ -784,7 +801,10 @@ impl KeyboardView {
         )
         .on_click(cx.listener(|this, _, _, cx| {
             this.list_open = false;
-            if this.source != LayoutSource::System {
+            if this.for_os {
+                ime::os::choose(false, cx);
+                this.poll(cx);
+            } else if this.source != LayoutSource::System {
                 this.source = LayoutSource::System;
                 this.follow_system(cx);
             }
@@ -805,7 +825,7 @@ impl KeyboardView {
                     .text_size(px(font_size::SM))
                     .text_color(rgba(theme.neutral_text_low))
                     .child(catalog::form_name(keyboard, cx));
-                let selected = i == keyboards.selected();
+                let selected = i == keyboards.selected() && self.source == LayoutSource::Own;
                 components::menu_item_with(
                     theme,
                     format!("keyboard-list-{i}"),
@@ -816,7 +836,12 @@ impl KeyboardView {
                 .on_click(cx.listener(move |this, _, _, cx| {
                     catalog::edit_keyboards(cx, |k| k.select(i));
                     this.list_open = false;
-                    this.follow_own(cx);
+                    if this.for_os {
+                        ime::os::choose(true, cx);
+                    }
+                    if this.source == LayoutSource::Own {
+                        this.follow_own(cx);
+                    }
                     // 別の項目に替えたら、同じエンジンでも変換中の文字列を確定し、長押ししているキーを離す（同じ配列なら
                     // 読み込み直さないので、ここで離す）。選びなおしただけなら続ける。
                     match selected {
@@ -1476,6 +1501,7 @@ mod tests {
             panel: 0,
             target: 0,
             preview: false,
+            for_os: false,
             unit: KEY_UNIT,
             appearance: None,
             show_settings: true,

@@ -1,0 +1,240 @@
+use super::*;
+use crate::keyboard::{dismiss_keyboard, toggle_os_keyboard};
+use gpui::TestAppContext;
+use kernel::subsystems::{ime::Segment, keyboard::Layout};
+use preferences::{KeyboardForm, LanguageKeyboard};
+
+const FIELD: Event = Event::Field(Some(Target {
+    id: 1,
+    secret: false,
+}));
+
+/// 日本語に変換する nyaw のキーボードを選んで、OS キーボードを出し、OS の入力欄につないだところ。
+fn open(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        crate::install(cx);
+        let mozc = LanguageKeyboard {
+            language: "ja".into(),
+            engine: Some("mozc".into()),
+            form: KeyboardForm::Xkb {
+                layout: "us".into(),
+                variant: String::new(),
+            },
+        };
+        preferences::edit_keyboards(cx, |k| *k = k.clone().with([mozc]));
+        choose(true, cx);
+        applied(cx);
+        toggle_os_keyboard(0, cx);
+        event(Event::Connected(true), cx);
+        event(FIELD, cx);
+    });
+    cx.run_until_parked();
+    assert!(matches!(sent(cx)[..], [Command::Begin { .. }]));
+    outputs(cx);
+}
+
+/// フレームループの代わりに、設定の変更を反映する。
+fn applied(cx: &mut App) {
+    preferences::sync(&Default::default(), None, cx);
+}
+
+/// エンジンへ送られた依頼。
+fn sent(cx: &mut TestAppContext) -> Vec<Command> {
+    cx.update(|cx| {
+        let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+        let requests = std::mem::take(requests).into_iter();
+        let engine = requests.filter_map(|r| match r {
+            Request::Ime(Command::List) => None,
+            Request::Ime(command) => Some(command),
+            _ => None,
+        });
+        engine.collect()
+    })
+}
+
+/// OS へ送られたもの。変換した文字は `下線の字` か `+確定した字`、キーは `key コード` で表す。
+fn outputs(cx: &mut TestAppContext) -> Vec<String> {
+    cx.update(|cx| {
+        let panels = &mut cx.default_global::<crate::PanelControl>().panels;
+        let commands = std::mem::take(&mut panels.entry(0).or_default().commands);
+        let outputs = commands.into_iter().filter_map(|c| match c {
+            PanelCommand::ComposeToOs(Output::Commit(text)) => Some(format!("+{text}")),
+            PanelCommand::ComposeToOs(Output::Preedit { segments, .. }) => {
+                Some(segments.into_iter().map(|s| s.text).collect())
+            }
+            PanelCommand::TypeToOs { stroke, .. } => Some(format!("key {}", stroke.code)),
+            _ => None,
+        });
+        outputs.collect()
+    })
+}
+
+/// US 配列のキー `name` を打つ。
+fn tap(name: &str, cx: &mut TestAppContext) {
+    let db = crate::keyboard::view::database().as_ref().unwrap();
+    let mut keys = db.keyboard(&Layout::new("us", "")).unwrap();
+    let input = KeyboardInput {
+        stroke: keys.click(keys.code(name).unwrap()).unwrap(),
+        layout: keys.layout.clone(),
+    };
+    cx.update(|cx| crate::keyboard::send_key(0, input, cx));
+    cx.run_until_parked();
+}
+
+/// 最後の打鍵までの結果を届ける。
+fn answer(cx: &mut TestAppContext, commit: &str, preedit: &str, used: bool) {
+    cx.update(|cx| {
+        let composer = cx.global::<Composer>();
+        let segment = |text: &str| Segment {
+            text: text.into(),
+            focused: false,
+        };
+        let update = Update {
+            session: composer.session,
+            serial: Some(composer.serial),
+            unused: (!used).then_some(composer.serial),
+            commit: commit.into(),
+            state: State {
+                preedit: Vec::from_iter((!preedit.is_empty()).then(|| segment(preedit))),
+                ..State::default()
+            },
+            ..Update::default()
+        };
+        super::super::event(super::super::Event::Update(update), cx);
+    });
+    cx.run_until_parked();
+}
+
+/// 打った字はエンジンへ渡り、変換中の文字列と確定した文字列が OS の入力欄へ出る。エンジンが使わなかったキーは、確定した
+/// 文字列の後に、キーのまま届く。
+#[gpui::test]
+fn strokes_are_converted_and_shown_in_the_os_field(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    assert!(matches!(sent(cx)[..], [Command::Key(k)] if k.keysym == 0x61));
+    assert!(outputs(cx).is_empty(), "変換する前の字は OS に送らない");
+    answer(cx, "", "あ", true);
+    assert_eq!(outputs(cx), ["あ"]);
+    tap("RTRN", cx);
+    answer(cx, "亜", "", false);
+    assert_eq!(outputs(cx), ["+亜", "key 28"]);
+}
+
+/// 伏せる欄の字はエンジンに渡さず、そのまま入れる。入力欄が無いか、つながっていなければ、キーのまま送る。
+#[gpui::test]
+fn secret_and_missing_fields_never_reach_the_engine(cx: &mut TestAppContext) {
+    open(cx);
+    let secret = Event::Field(Some(Target {
+        id: 2,
+        secret: true,
+    }));
+    for (change, expected) in [
+        (secret, "+a"),
+        (Event::Field(None), "key 30"),
+        (Event::Connected(false), "key 30"),
+    ] {
+        cx.update(|cx| event(change, cx));
+        sent(cx);
+        tap("AC01", cx);
+        assert!(sent(cx).is_empty(), "{change:?}");
+        assert_eq!(outputs(cx), [expected], "{change:?}");
+    }
+}
+
+/// 入力欄の文字列が消えたら、確定せずにやめて、次の打鍵から変換し直す。
+#[gpui::test]
+fn a_cancelled_preedit_is_not_committed(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    answer(cx, "", "あ", true);
+    outputs(cx);
+    sent(cx);
+    cx.update(|cx| event(Event::Cancelled, cx));
+    assert!(matches!(
+        sent(cx)[..],
+        [Command::End { .. }, Command::Begin { .. }]
+    ));
+    assert_eq!(outputs(cx), [""]);
+    assert!(!cx.update(|cx| composing(cx)));
+    tap("AC01", cx);
+    assert!(matches!(sent(cx)[..], [Command::Key(_)]));
+    assert!(outputs(cx).is_empty());
+}
+
+/// 前に出したウィンドウの入力欄へ移る間（入力欄が一時的に無い間）も変換を続け、移った先に出し直す。
+#[gpui::test]
+fn the_preedit_follows_to_the_field_that_gets_the_focus(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    cx.update(|cx| event(Event::Field(None), cx));
+    answer(cx, "", "あ", true);
+    tap("AC01", cx);
+    outputs(cx);
+    cx.update(|cx| event(FIELD, cx));
+    assert_eq!(outputs(cx), ["あ"]);
+    assert!(
+        !sent(cx)
+            .iter()
+            .any(|c| matches!(c, Command::End { .. } | Command::Begin { .. }))
+    );
+}
+
+/// キーボードを閉じると、変換中の文字列を確定する。
+#[gpui::test]
+fn closing_the_keyboard_commits_the_preedit(cx: &mut TestAppContext) {
+    open(cx);
+    tap("AC01", cx);
+    answer(cx, "", "あ", true);
+    outputs(cx);
+    cx.update(dismiss_keyboard);
+    let (session, serial) = cx.update(|cx| {
+        let leaving = &cx.global::<Composer>().leaving[0];
+        (leaving.session, leaving.pending.back().unwrap().0)
+    });
+    let update = Update {
+        session,
+        serial: Some(serial),
+        ended: true,
+        ..Update::default()
+    };
+    cx.update(|cx| super::super::event(super::super::Event::Update(update), cx));
+    assert_eq!(outputs(cx), ["+あ"]);
+}
+
+/// 選ぶまでは、調べるだけでつながない。OS の設定に合わせている間は、キーのまま送る。
+#[gpui::test]
+fn nothing_is_connected_until_chosen(cx: &mut TestAppContext) {
+    let requests = |cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+            let requests = std::mem::take(requests).into_iter();
+            let desktop = requests.filter_map(|r| match r {
+                Request::DesktopIme(command) => Some(command),
+                _ => None,
+            });
+            desktop.collect::<Vec<_>>()
+        })
+    };
+    cx.update(|cx| {
+        crate::install(cx);
+        toggle_os_keyboard(0, cx);
+        opened(cx);
+    });
+    assert_eq!(requests(cx), [Output::Check]);
+    tap("AC01", cx);
+    assert_eq!(outputs(cx), ["key 30"]);
+    cx.update(|cx| {
+        choose(true, cx);
+        applied(cx);
+    });
+    assert_eq!(requests(cx), [Output::Connect]);
+    cx.update(|cx| {
+        event(Event::Connected(true), cx);
+        event(FIELD, cx);
+        choose(false, cx);
+        applied(cx);
+    });
+    outputs(cx);
+    tap("AC01", cx);
+    assert_eq!(outputs(cx), ["key 30"]);
+}

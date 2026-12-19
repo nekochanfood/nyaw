@@ -49,7 +49,7 @@ type Receiver = Rc<dyn Fn(KeyboardInput, &mut App) -> Result<(), String>>;
 pub enum KeyboardMode {
     /// nyaw の入力欄。nyaw のキーボードの一覧（[`keyboards`]）の配列にし、地球儀のキーで切り替える。
     Transient,
-    /// OS で選択中のアプリ（OS キーボード）。OS の配列に従う。
+    /// OS で選択中のアプリ（OS キーボード）。OS の配列に従う。地球儀のキーで nyaw のキーボードも選べる（[`ime::os`]）。
     Persistent,
 }
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,8 +117,7 @@ fn focus_field(
     window.focus(focus, cx);
     let field = ime::Field {
         panel,
-        window: window.window_handle(),
-        focus: focus.clone(),
+        place: ime::Place::Window(window.window_handle(), focus.clone()),
         secret,
     };
     let receiver = field.clone();
@@ -162,23 +161,10 @@ pub fn hand_over_os_keyboard(from: PanelId, to: PanelId, cx: &mut App) -> bool {
     true
 }
 
-/// `panel` への入力をカーネル経由で OS のフォアグラウンドアプリへ送信する（[`PanelCommand::TypeToOs`]）。
+/// `panel` への入力をカーネル経由で OS のフォアグラウンドアプリへ送信する（[`PanelCommand::TypeToOs`]）。nyaw のキーボードを
+/// 選んでいれば、変換してから入力欄へ出す（[`ime::os`]）。
 fn register_os_input(panel: PanelId, cx: &mut App) {
-    register_input(
-        panel,
-        move |input, cx| {
-            crate::command(
-                panel,
-                PanelCommand::TypeToOs {
-                    stroke: input.stroke,
-                    layout: input.layout,
-                },
-                cx,
-            );
-            Ok(())
-        },
-        cx,
-    );
+    register_input(panel, move |input, cx| ime::os::press(panel, input, cx), cx);
 }
 
 /// ビューの借用解放後に対象パネルへ配送する。宛先を失っても他へ転送しない。

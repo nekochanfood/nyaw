@@ -31,6 +31,8 @@ pub struct Preferences {
     pub key_sound: bool,
     /// キーを押した音の音量（0〜1）。
     pub key_sound_volume: f32,
+    /// OS キーボードでも、OS の設定に合わせずに nyaw のキーボードを使う。
+    pub os_own_keyboards: bool,
     // `[ui]`
     pub tooltips: bool,
     pub tap_sound: bool,
@@ -95,6 +97,8 @@ pub enum Preference {
     KeySound(bool),
     /// キー押下音の音量（`keyboard.key_sound_volume`。0〜1 に収め、刻みに丸める）。
     KeySoundVolume(f32),
+    /// OS キーボードでも nyaw のキーボードを使う（`keyboard.os_own_keyboards`）。
+    OsOwnKeyboards(bool),
     /// ツールチップを表示するか（`ui.tooltips`）。
     Tooltips(bool),
     /// タップ時（`ui.tap_sound`）・ホバー時（`ui.hover_sound`）の効果音を再生するか。
@@ -194,6 +198,7 @@ impl Preferences {
             enter_stretch: t.keyboard.enter_stretch.map_or(0.0, enter_stretch),
             key_sound: t.keyboard.key_sound.unwrap_or(true),
             key_sound_volume: t.keyboard.key_sound_volume.map_or(1.0, volume),
+            os_own_keyboards: t.keyboard.os_own_keyboards,
             tooltips: t.ui.tooltips.unwrap_or(true),
             tap_sound: t.ui.tap_sound.unwrap_or(true),
             hover_sound: t.ui.hover_sound.unwrap_or(true),
@@ -251,6 +256,10 @@ impl Preferences {
                 self.key_sound_volume = volume(v);
                 let v = config::value(self.key_sound_volume);
                 ("keyboard", "key_sound_volume", v)
+            }
+            Preference::OsOwnKeyboards(b) => {
+                self.os_own_keyboards = b;
+                ("keyboard", "os_own_keyboards", config::value(b))
             }
             Preference::Tooltips(b) => {
                 self.tooltips = b;
