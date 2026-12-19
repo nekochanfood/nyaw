@@ -5,6 +5,7 @@
 //! インストールしたプラグインは、利用者が有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
 
 mod font;
+mod freeze;
 mod manifest;
 mod media;
 mod package;
@@ -15,6 +16,7 @@ mod tree;
 mod vm;
 
 pub use font::PluginFont;
+pub use freeze::{freeze, frozen};
 pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
 pub use media::{AppWindow, MediaApps, send as send_media, set_apps as set_media_apps};
 pub use package::{EXTENSION, install, is_package};
@@ -508,9 +510,14 @@ impl Plugins {
     }
 }
 
-/// 読み込みを始める（2 回目以降は何もしない）。[`set_dev_dirs`] のフォルダーを見張る。
+/// 読み込みを始める（2 回目以降は何もしない）。[`set_dev_dirs`] のフォルダーを見張る。凍結していれば（[`freeze`]）、
+/// 読み込みも見張りもしない。
 pub fn start(cx: &mut App) {
     if cx.has_global::<Plugins>() {
+        return;
+    }
+    if frozen() {
+        cx.set_global(Plugins::default());
         return;
     }
     follow_theme(cx);
@@ -950,6 +957,7 @@ fn stamp(path: &Path) -> std::io::Result<u64> {
 
 /// プラグインのフォルダーかパッケージ `path` のファイル（相対パスと中身）。
 fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    freeze::check()?;
     if packed(path) {
         package::read(path)
     } else {
@@ -985,7 +993,8 @@ fn apply(changes: Vec<Change>, cx: &mut App) -> bool {
 /// 消さずに次の見張りへ残す（頼む前の中身を読んだかもしれないため）。変わったものがあれば、開いているページと
 /// ウィンドウを描き直して `true` を返す。
 fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
-    if changes.is_empty() {
+    // 凍結していれば、コードだけでなく、テーマと書体も読み込まない。
+    if changes.is_empty() || frozen() {
         return false;
     }
     let lang = i18n::current(cx).code();
@@ -1251,10 +1260,9 @@ pub fn enable(target: Target, permissions: &[String], fingerprint: &str, cx: &mu
         cx,
         move |plugins, manifest| {
             // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。
-            let same = (plugins.list.iter())
-                .any(|p| p.dir == dir && p.fingerprint == fingerprint)
+            let same = (plugins.list.iter()).any(|p| p.dir == dir && p.fingerprint == fingerprint)
                 && manifest.permissions == permissions;
-            if !same || !exists(&dir) {
+            if frozen() || !same || !exists(&dir) {
                 return Err(changed());
             }
             // 許可のファイルは UTF-8 なので、書けないパスは先に断る（書けない変更が残ると、後の保存がすべて失敗する）。
@@ -2182,15 +2190,16 @@ fn send_requests(key: &str, cx: &mut App) {
 }
 
 /// プラグインが今つないでよいか（インストールしたものは、今の許可で有効になっていること。ほかの nyaw が許可を
-/// 取り消し、読み直す前の VM が頼んだ通信はしない）。
+/// 取り消し、読み直す前の VM が頼んだ通信はしない）。凍結した後は、どの出どころのものもつながない。
 fn may_connect(plugin: &Plugin, plugins: &Plugins) -> bool {
-    allowed_by(plugin, &plugins.approvals)
+    !frozen() && allowed_by(plugin, &plugins.approvals)
 }
 
 /// [`may_connect`] の、許可 `approvals` で調べる形。
 fn allowed_by(plugin: &Plugin, approvals: &Approvals) -> bool {
     plugin.source != Source::Installed
-        || (plugin.manifest.as_ref()).is_some_and(|m| approved(m, &plugin.dir, &plugin.fingerprint, approvals))
+        || (plugin.manifest.as_ref())
+            .is_some_and(|m| approved(m, &plugin.dir, &plugin.fingerprint, approvals))
 }
 
 /// プラグイン `key` が頼んだ WebSocket を開き、送信と閉じる頼みを渡す。知らせ（つながった、受け取った、閉じた）は、

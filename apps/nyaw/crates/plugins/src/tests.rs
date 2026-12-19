@@ -500,6 +500,68 @@ fn new_permissions_need_another_approval() {
     assert!(!approved(&manifest, dir, "", &Approvals::new()));
 }
 
+/// [`freezing_stops_every_way_to_run_a_plugin`] が子のプロセスとして動かす役（凍結は戻せず、ほかのテストに影響するため）。
+#[gpui::test]
+#[ignore = "freezing_stops_every_way_to_run_a_plugin から子のプロセスとして呼ぶ"]
+fn freeze_child(cx: &mut TestAppContext) {
+    let dir = plugin_dir("freeze", "com.example.freeze", COUNTER);
+    let waiting = plugin_dir("freeze-waiting", "com.example.waiting", COUNTER);
+    let root = plugin_dir("freeze-root", "com.example.root", COUNTER);
+    let manifest = "id = \"com.example.packed\"\nname = \"P\"\nversion = \"1\"\napi = 1\n";
+    let package = root.join("new.nyawplugin");
+    let bytes = package::tests::zip(&[("plugin.toml", manifest), ("init.luau", COUNTER)]);
+    fs::write(&package, bytes).unwrap();
+    cx.update(|cx| {
+        load_now(&dir, Source::Dev, cx);
+        load_now(&waiting, Source::Installed, cx);
+        assert_eq!(list(cx)[0].page.as_deref(), Some("Counter"));
+        let before = list(cx);
+
+        freeze();
+        // 動いていたものは、もう呼べず、つなげない。
+        let plugins = cx.global::<Plugins>();
+        let plugin = &plugins.list[0];
+        let vm = plugin.vm.as_ref().unwrap();
+        let render = vm.page().unwrap().render;
+        let error = vm.call::<Value>(&render, (), "en").unwrap_err();
+        assert!(error.to_string().contains("frozen"), "{error}");
+        // 時間の上限を通さずに呼んでも、割り込みで打ち切る。
+        assert!(render.call::<Value>(()).is_err());
+        assert!(!may_connect(plugin, plugins));
+        // 新しく読み込んだり、有効にしたり、インストールしたりもできない。
+        assert!(Vm::start("x", &[], "en", &[], Default::default()).is_err());
+        assert!(read(&dir).is_err());
+        assert!(install(&package, &root).is_err());
+        let target = Target {
+            key: "com.example.waiting",
+            dir: &waiting,
+        };
+        enable(target, &[], cx);
+        assert!(cx.global::<Plugins>().approvals.is_empty());
+        load_bundled(cx);
+        load_now(&root, Source::Dev, cx);
+        assert_eq!(list(cx), before, "何も増えない");
+    });
+    for dir in [&dir, &waiting, &root] {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+/// 凍結すると、動いていたプラグインも含めて、コードの実行、通信、読み込み、許可、インストールのどれもできない。
+#[test]
+fn freezing_stops_every_way_to_run_a_plugin() {
+    let out = std::process::Command::new(std::env::current_exe().unwrap())
+        .args(["--ignored", "--exact", "tests::freeze_child"])
+        .output()
+        .unwrap();
+    let text = String::from_utf8_lossy(&out.stdout);
+    assert!(
+        out.status.success() && text.contains("1 passed"),
+        "{text}{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}
+
 /// 権限を変えずに中身だけを替えた版は、もう一度有効にするまで動かさない。確かめている間に替わった中身も有効にしない。
 #[gpui::test]
 fn changed_contents_need_another_approval(cx: &mut TestAppContext) {

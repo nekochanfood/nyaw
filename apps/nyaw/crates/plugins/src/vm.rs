@@ -165,6 +165,7 @@ impl Vm {
         permissions: &[String],
         storage: BTreeMap<String, String>,
     ) -> Result<Self, String> {
+        crate::freeze::check()?;
         let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
         // コードの無いプラグイン（テーマだけのものなど）は、`init.luau` を置かなくてよい（何も実行しない）。
         let code: &[u8] = file("init.luau").map_or(&[], |b| b.as_slice());
@@ -209,6 +210,7 @@ impl Vm {
         lua.set_memory_limit(MEMORY_LIMIT)?;
         let deadline = self.deadline.clone();
         lua.set_interrupt(move |_| match deadline.get() {
+            _ if crate::frozen() => Err(mlua::Error::runtime("plugins are frozen")),
             Some(d) if Instant::now() > d => Err(mlua::Error::runtime("time limit exceeded")),
             _ => Ok(VmState::Continue),
         });
@@ -899,6 +901,8 @@ impl Vm {
         budget: Duration,
         run: impl FnOnce() -> mlua::Result<R>,
     ) -> mlua::Result<R> {
+        // プラグインの関数は、読み込みも呼び出しもすべてここから実行する。
+        crate::freeze::check().map_err(mlua::Error::runtime)?;
         self.deadline.set(Some(Instant::now() + budget));
         self.shared.printed.set(0);
         let result = run();

@@ -60,7 +60,14 @@ pub(crate) fn page(
             .p(px(spacing::LG))
             .text_color(low)
             .debug_selector(|| "plugins-empty".into())
-            .child(i18n::t(cx, "plugins.empty"));
+            .child(i18n::t(
+                cx,
+                if plugins::frozen() {
+                    "plugins.frozen"
+                } else {
+                    "plugins.empty"
+                },
+            ));
         return intro.chain([empty]).collect();
     }
     let last = list.len() - 1;

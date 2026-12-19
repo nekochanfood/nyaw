@@ -30,6 +30,7 @@ pub(crate) fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
 }
 
 fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    crate::freeze::check()?;
     os::read_file(path, SIZE_LIMIT).map_err(|e| e.to_string())
 }
 
