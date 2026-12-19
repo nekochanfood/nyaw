@@ -75,8 +75,8 @@ struct Link {
     bus: Connection,
     target: Arc<Target>,
     events: Sender<Event>,
-    /// fcitx5 が終わるたびに増やす。つながったと知らせるのは、尋ね始めたときから変わっていないときだけにする（尋ねている間に
-    /// 終わって、切れたと知らせた後に、つながったと知らせない）。
+    /// fcitx5 が終わるか起動し直すたびに（[`Owner`] を変えるのと同じロックの中で）増やす。つながったと知らせるのは、尋ね始めた
+    /// ときから変わっていないときだけにする（尋ねている間に終わって、切れたと知らせた後に、つながったと知らせない）。
     generation: Arc<AtomicU64>,
     owner: Owner,
     watcher: Option<JoinHandle<()>>,
@@ -121,7 +121,7 @@ impl Link {
         let messages = MessageIterator::from(&bus);
         // 尋ねられなくても、つながったと知らせる前（`announce`）にもう一度尋ねる。
         let owner = Owner::default();
-        learn_owner(&bus, &owner);
+        let _ = learn_owner(&bus, &owner, &generation, 0);
         let watched = Watched {
             bus: bus.clone(),
             target: target.clone(),
@@ -192,16 +192,15 @@ fn announce(
     owner: &Owner,
 ) {
     let asked = generation.load(Ordering::Acquire);
-    match ensure(bus, target) {
-        // 尋ねている間に fcitx5 が終わっていれば、切れたことはもう知らせてある。
-        Ok(()) if generation.load(Ordering::Acquire) != asked => {}
+    // アドオンの答え（`Changed`）を受け取れるよう、尋ねる前に fcitx5 の名前を確かめる。
+    let known = learn_owner(bus, owner, generation, asked);
+    let ensured = known.and_then(|()| ensure(bus, target));
+    match ensured {
+        // 尋ねている間に fcitx5 が替われば、そのことはもう知らせてある（終わったなら切れたと、起動し直したならその後で）。
+        _ if generation.load(Ordering::Acquire) != asked => {}
         Ok(()) => {
-            // 開いたときに持ち主を尋ねられなかったら、ここで埋める（埋めないと、起動し直すまでシグナルを受け取れない）。
-            learn_owner(bus, owner);
             let _ = events.send(Event::Connected(true));
         }
-        // 失敗を知らせるのも同じ（終わったことで失敗したなら、切れたことはもう知らせてある）。
-        Err(_) if generation.load(Ordering::Acquire) != asked => {}
         Err(e) => {
             logger::warn!("the fcitx5 addon is not available", error = e);
             let _ = events.send(Event::Connected(false));
@@ -209,15 +208,17 @@ fn announce(
     }
 }
 
-/// 今の fcitx5 の一意の名前を尋ねて、`owner` に入れる。尋ねられなければ変えない（替わったときは `NameOwnerChanged` で入る）。
-fn learn_owner(bus: &Connection, owner: &Owner) {
-    let asked = DBusProxy::new(bus).and_then(|names| {
-        let name = names.get_name_owner(SERVICE.try_into()?)?;
-        Ok(name.to_string())
-    });
-    if let Ok(name) = asked {
-        *owner.lock().unwrap_or_else(|e| e.into_inner()) = Some(name);
+/// 今の fcitx5 の一意の名前を尋ねて、`owner` に入れる。尋ね始めたとき（世代 `asked`）から fcitx5 が替わっていれば、古い答えなので
+/// 入れない（`NameOwnerChanged` で入れた新しい名前を戻さない）。
+fn learn_owner(bus: &Connection, owner: &Owner, generation: &AtomicU64, asked: u64) -> Result<()> {
+    let names = DBusProxy::new(bus)?;
+    let name = names.get_name_owner(SERVICE.try_into()?)?.to_string();
+    // 世代は、名前を変えるときに同じロックの中で増やす。
+    let mut owner = owner.lock().unwrap_or_else(|e| e.into_inner());
+    if generation.load(Ordering::Acquire) == asked {
+        *owner = Some(name);
     }
+    Ok(())
 }
 
 /// アドオンに今の入力欄を尋ねる（答えは `Changed` で届く）。読み込まれていなければ読み込ませる。登録は、読み込まれているときも新しくする（アプリを
@@ -287,10 +288,12 @@ fn receive(watched: &Watched, message: &Message) {
             if name != SERVICE {
                 return;
             }
-            *owner.lock().unwrap_or_else(|e| e.into_inner()) =
-                (!now.is_empty()).then(|| now.clone());
-            if now.is_empty() {
+            {
+                let mut owner = owner.lock().unwrap_or_else(|e| e.into_inner());
+                *owner = (!now.is_empty()).then(|| now.clone());
                 generation.fetch_add(1, Ordering::AcqRel);
+            }
+            if now.is_empty() {
                 let _ = events.send(Event::Field(None));
                 let _ = events.send(Event::Connected(false));
             } else {
