@@ -1101,8 +1101,8 @@ impl Session for Capture {
         {
             let Some(point) = self.activate_target(touch)? else {
                 // 権限の高いウィンドウに覆われて前面化できないときも、押下でタスクビューへ抜け出せるようにする。
-                if elevated::blocked() {
-                    elevated::escape();
+                if elevated::held_back() {
+                    elevated::request();
                 }
                 // 他ウィンドウへの誤入力を防止する。前面化できないクリックのみ破棄し、フレーム配信は継続する
                 return Ok(());
@@ -1214,8 +1214,8 @@ impl Session for Capture {
             })?
             else {
                 // 押下と同じく、権限の高いウィンドウに覆われて前面化できないときもタスクビューへ抜け出す。
-                if elevated::blocked() {
-                    elevated::escape();
+                if elevated::held_back() {
+                    elevated::request();
                 }
                 return Ok(());
             };
@@ -1350,36 +1350,6 @@ impl MouseDevice {
         })
     }
 
-    /// 権限の高いウィンドウに遮断されている間にボタンを離す。離す入力が捨てられてボタンが押されたままにならないよう、
-    /// 先に抜け出す。離す位置へは移動できずドロップ先を保証できないので、Esc でドラッグを取り消してから離す。
-    /// Esc と解放は 1 回の `SendInput` で送り、タスクビューが Esc で閉じる前にどちらも届くようにする。閉じたタスクビューは
-    /// 開き直す。
-    fn release_blocked(flag: MOUSE_EVENT_FLAGS) -> Result<(), Error> {
-        elevated::escape();
-        let inputs = [
-            escape_key(KEYBD_EVENT_FLAGS(0)),
-            escape_key(KEYEVENTF_KEYUP),
-            INPUT {
-                r#type: INPUT_MOUSE,
-                Anonymous: INPUT_0 {
-                    mi: MOUSEINPUT {
-                        dwFlags: flag,
-                        ..Default::default()
-                    },
-                },
-            },
-        ];
-        // SAFETY: 有効な INPUT 配列と構造体の大きさを渡す。
-        let sent = unsafe { SendInput(&inputs, size_of::<INPUT>() as i32) };
-        elevated::reopen();
-        if sent != inputs.len() as u32 {
-            return Err(Error(
-                "desktop drag cancellation was rejected by Windows".into(),
-            ));
-        }
-        Ok(())
-    }
-
     /// カーソル移動も入力イベントとして注入する。`SetCursorPos` のみではボタン押下中の移動を受け取らないアプリが存在する（ターミナルの範囲選択等）。
     fn move_to(point: POINT) -> Result<(), Error> {
         let (left, top, width, height) = unsafe {
@@ -1419,13 +1389,14 @@ impl MouseDevice {
                 Self::move_to(point)?;
             }
             TouchPhase::Down if self.pressed_by.is_none() => {
-                if elevated::blocked() {
-                    elevated::escape();
+                if elevated::held_back() {
+                    elevated::request();
                     return Ok(());
                 }
                 let window = window_at(point);
                 Self::move_to(point)?;
                 Self::button(Self::flags(button).0)?;
+                elevated::pressed();
                 self.pressed_by = Some(id);
                 self.pressed_at = Some((point, window));
                 self.button = Some(button);
@@ -1433,8 +1404,10 @@ impl MouseDevice {
             TouchPhase::Up | TouchPhase::Cancel if self.pressed_by == Some(id) => {
                 let up = Self::flags(self.button.unwrap_or(Button::Left)).1;
                 if elevated::blocked() {
-                    // 遮断されている間は移動も届かない。ドラッグを取り消して離す。
-                    Self::release_blocked(up)?;
+                    // 遮断されている間は移動も解放も届かない。解放を預けてタスクビューを開かせ、開けたら Esc で
+                    // ドラッグを取り消して離す。この配信の次の押下は待たずに受け付ける。
+                    elevated::hold(up);
+                    elevated::request();
                 } else {
                     if phase == TouchPhase::Up
                         && let Err(error) = Self::move_to(point)
@@ -1460,7 +1433,7 @@ impl MouseDevice {
             return Ok(());
         }
         if elevated::blocked() {
-            // 今送る Esc は捨てられる。抜け出してから Esc と解放をまとめて送る。
+            // 今送る Esc は捨てられる。解放を預け、タスクビューを開けたら Esc と解放をまとめて送る。
             return self.send(id, TouchPhase::Cancel, POINT::default(), Button::Left);
         }
         let key = escape_key;
@@ -1486,8 +1459,8 @@ impl MouseDevice {
     }
 
     fn scroll(&mut self, point: POINT, dx: f32, dy: f32) -> Result<(), Error> {
-        if elevated::blocked() {
-            elevated::escape();
+        if elevated::held_back() {
+            elevated::request();
             return Ok(());
         }
         Self::move_to(point)?;
@@ -1519,8 +1492,13 @@ impl Drop for MouseDevice {
     fn drop(&mut self) {
         if let Some(button) = self.button {
             let up = Self::flags(button).1;
-            // 終わった配信の後片付けなので、遮断されていてもタスクビューは開かない。開くと、利用者が操作を
-            // 移した次の配信のフォーカスを後から奪い、すべてのウィンドウを最小化することもある。
+            if elevated::blocked() {
+                // 終わった配信の後片付けなので、タスクビューは開かない。開くと、利用者が操作を移した次の配信の
+                // フォーカスを奪い、すべてのウィンドウを最小化することもある。今送っても捨てられるので、解放を預けて
+                // 次にタスクビューを開いたときに送らせる。
+                elevated::hold(up);
+                return;
+            }
             for attempt in 0..3 {
                 match Self::button(up) {
                     Ok(()) => break,
