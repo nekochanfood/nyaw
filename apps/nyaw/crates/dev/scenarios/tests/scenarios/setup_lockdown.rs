@@ -58,10 +58,10 @@ fn setup_wizard_is_locked_down_and_lazily_follows_the_user(cx: &mut TestAppConte
     settle(&mut kit, head(0.0, 1.6, 0.0, 10f32.to_radians()));
     assert!(kit.panel_pose().position.abs_diff_eq(p, 5e-2));
 
-    // 見上げや首の傾きには反応せず、上下・ロールは無視する。
+    // 起きている範囲の見上げや首の傾きには反応せず、上下・ロールは無視する（寝転がる角度は `lying.rs`）。
     let tilted = Pose::new(
         Vec3::new(0.0, 1.6, 0.0),
-        Quat::from_rotation_x(0.8) * Quat::from_rotation_z(0.4),
+        Quat::from_rotation_x(0.4) * Quat::from_rotation_z(0.3),
     );
     settle(&mut kit, tilted);
     assert!(kit.panel_pose().position.abs_diff_eq(p, 5e-2));

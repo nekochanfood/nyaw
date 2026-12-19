@@ -71,6 +71,15 @@ Linux の OpenXR は [明示 API Layer](../../../../apps/nyaw/installer/openxr-q
 
 `VrBackend::mirror(eye, region)` は、ランタイムが最後に合成した片目の絵（ほかのアプリも含む）のうち、範囲 `region`（幅と高さに対する割合）を RGBA で返す。QR コードリーダーの写し取りに使う。読めるかは `can_mirror` が返し、合成画像を読めるのは Windows の OpenVR（`openvr/mirror.rs`）。初めて読むときに、SteamVR が使う GPU（`GetDXGIOutputInfo`。分からなければ既定の GPU）に自分の D3D11 のデバイスを作る。`GetMirrorTextureD3D11` で受け取った共有の絵の範囲だけを読み出し用のテクスチャへ写して CPU で読み、`ReleaseMirrorTextureD3D11` で必ず返す。Linux の SteamVR は OpenGL の口（`GetMirrorTextureGL`）しかないため、読めないことを返す。`eye_view(eye)` は `GetEyeToHeadTransform` と `GetProjectionRaw`（上下の符号を上が正にそろえる）から作る。実機で確かめる無視したテスト `reads_the_composed_image` がある（SteamVR と HMD が要る）。
 
+## 寝転がり
+
+頭の前に置くパネルの上方向と向きは、`Pose::panel_up` と `Pose::leveled` で決める。ワールドの真上（`Vec3::Y`）を直接使うと、寝転がったときにパネルが視界の外に出る。
+
+- **判定**: 頭の上が真上から倒れた角度で決める。35 度までは起きているとみなし、55 度で完全に寝転がったとみなす。間は連続に移る。俯きによる角度は含めない（手首を見下ろしてもパネルは立てたままにする）。
+- **起きている間**: 上は真上、向きは水平方向だけにする。
+- **寝転がっている間**: 頭の上を上とし、顔の正面に向ける。仰向け、横向き、首だけを横へ回した姿勢のどれでも同じになる。
+- **制約**: 頭の回転だけで決めるため、立ったまま真上を見上げた姿勢と仰向けは区別しない。
+
 ## HUD セーフエリアの算出（HUD のセーフエリア）
 
 視界の端に固定表示されるトースト通知などの要素が、装着する HMD の光学特性によって見切れることを防ぐための安全表示領域（`Fov::safe`）。
