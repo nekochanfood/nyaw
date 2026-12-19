@@ -9,8 +9,8 @@
 export const SWEEP = { from: 64, to: 174, fps: 60 };
 export const RIGHT_EAR_FRAME = 120;
 export const WIPE_FROM = RIGHT_EAR_FRAME - SWEEP.fps / 2;
-// bubbles.css の transform（1.6秒）。先頭の丸の移動の中間を右耳に合わせる。
-export const BUBBLES_FROM = RIGHT_EAR_FRAME - (1.6 * SWEEP.fps) / 2;
+// bubbles.css の transform（1.6秒）。画面外から入る分、移動の中間を右耳より0.3秒早める。
+export const BUBBLES_FROM = RIGHT_EAR_FRAME - (1.6 / 2 + 0.3) * SWEEP.fps;
 export const WIPE_TO = RIGHT_EAR_FRAME + SWEEP.fps / 2;
 export const SWEEP_MS = ((SWEEP.to - SWEEP.from) * 1000) / SWEEP.fps;
 

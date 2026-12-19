@@ -2,7 +2,7 @@
 //! 同じ順で進める。
 //!
 //! 1. ロゴのイントロを画面の中央で再生する。ほかの要素は隠し、操作も受け付けない。
-//! 2. 右耳が動くときに先頭の丸が移動の中間に来るように、背景の丸のイントロを始める。
+//! 2. ワイプの中間で丸が見えるように、背景の丸のイントロを始める。
 //!    右耳が動く0.5秒前から、地の色が通常のテーマのカードの色から、中央から広がる丸でブランド化されたテーマの色へ、丸と同じ緩急で1秒かけて
 //!    塗り替わる（サイトの `apps/web/src/styles.css` の `.brand-wipe`。`wipe.rs`）。丸は、ブランドの色になった側にだけ見える。
 //! 3. 丸が全部入ったら（ロゴの再生はそれより先に終わる）、ロゴを置き場所へ移しながら、ほかの要素を浮かび上がらせる。
@@ -53,6 +53,7 @@ pub struct Intro {
 fn sweep() -> Duration {
     Duration::from_secs_f64(RIGHT_EAR_FRAME / LOGO_FRAME_RATE)
         - Duration::from_millis(Motion::Gather.duration_ms()) / 2
+        - Duration::from_millis(300)
 }
 
 impl Intro {
@@ -176,7 +177,7 @@ mod tests {
         let mut intro = Intro::default();
         assert_eq!(intro.stage(t0, true).brand, 0.0);
         started(&intro, t0);
-        let sweep_at = t0 + Duration::from_millis(1200);
+        let sweep_at = t0 + Duration::from_millis(900);
         assert_eq!(intro.stage(t0, true).bubbles, Some(sweep_at));
         assert_eq!(
             intro.stage(t0 + Duration::from_millis(1500), true).brand,
