@@ -34,6 +34,11 @@ fn source(mode: Mode) -> &'static str {
 /// 画面の演出（セットアップウィザードの背景の丸）は、ここで始める。
 pub const SWEEP_FRAME: f64 = 64.0;
 
+/// 右耳のピクつきから帯の終わりまで、背景とロゴを一緒に塗り替える。
+pub fn intro_wipe(frame: f64) -> f32 {
+    crate::animation::Motion::Gather.ease(((frame - 120.) / (174. - 120.)).clamp(0., 1.) as f32)
+}
+
 /// イントロのロゴの今の状況。画面が、ほかの演出をロゴに合わせるのに読む（[`IntroLogo::watch`]）。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct IntroStatus {
@@ -554,7 +559,6 @@ mod tests {
 
     #[test]
     fn wipe_matches_background_on_every_intro_frame() {
-        use crate::animation::Motion;
         for mode in [Mode::Light, Mode::Dark] {
             let anim = Animation::from_json(source(mode)).unwrap();
             for frame in 0..=anim.marker("intro").unwrap().end() as i64 {
@@ -566,9 +570,7 @@ mod tests {
                 };
                 let mono = silhouette(key).unwrap();
                 let full = anim.render(frame as f64, key.width, key.height).unwrap();
-                let elapsed =
-                    Duration::from_secs_f64((frame as f64 - SWEEP_FRAME).max(0.) / anim.frame_rate);
-                let radius = Motion::Gather.ease(Motion::Gather.progress(elapsed).min(1.)) * 500.;
+                let radius = intro_wipe(frame as f64) * 500.;
                 let mut shown = mono.clone();
                 mask(shown.data_mut(), full.data(), 401, radius);
                 for (i, pixel) in shown.pixels().iter().enumerate() {

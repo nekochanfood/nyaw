@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import light from "@assets/animations/logo-full/logo-full-light.json";
 import mono from "@assets/animations/logo-full/logo-full-mono.json";
-import { SWEEP } from "@/layout/brandWipe";
+import { SWEEP, WIPE_FROM } from "@/layout/brandWipe";
 
 interface Layer {
   nm: string;
@@ -30,7 +30,12 @@ describe("イントロのロゴ", () => {
     expect(Number(band.match(/"p":\{"a":1,"k":\[\{"t":(\d+)/)?.[1])).toBe(SWEEP.from);
   });
 
-  // 地の色の塗り替えは、帯の時間に合わせる（layout/brandWipe.ts）
+  it("右耳の最初のピクつきでワイプを始める", () => {
+    const ear = JSON.stringify(data.assets.find((a) => a.id === "back")).split('"nm":"earR"')[1];
+    expect(ear).toContain('"t":' + WIPE_FROM + ',"s":[0]');
+    expect(ear).toContain('"t":' + (WIPE_FROM + 4) + ',"s":[16]');
+  });
+
   it("帯が動き終えるフレームは SWEEP.to と同じ", () => {
     const json = JSON.stringify(data);
     const band = json.slice(json.indexOf('"帯 太"'));

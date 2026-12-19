@@ -1,12 +1,13 @@
 /*
-  ロゴのイントロで斜めの帯（assets/animations/logo-full/build.mjs の SWEEP）が動き出すのと同時に、カードと読み込み画面の
-  地の色を、標準からブランドの色へ、中央から丸が広がるように塗り替える。進み具合は帯と同じ時間と緩急で、ロゴの再生
+  ロゴのイントロで右耳がぴくっと動き出すのと同時に、カードと読み込み画面の
+  地の色を、標準からブランドの色へ、中央から丸が広がるように塗り替える。進み具合は帯と同じ緩急で、ロゴの再生
   フレームから決める。丸（bubbles.css）は、ブランドの色になった丸の内側にだけマスクして見せる。styles.css の .brand-wipe と
   .brand-mask は、要素ごとに --wipe（広がった丸の大きさ。0〜1。1 で要素の四隅まで届く）を読む。
 */
 
 /** 帯の動き。assets/animations/logo-full/build.mjs の SWEEP のフレーム（introLogo.test.ts が確かめる） */
 export const SWEEP = { from: 64, to: 174, fps: 60 };
+export const WIPE_FROM = 120;
 export const SWEEP_MS = ((SWEEP.to - SWEEP.from) * 1000) / SWEEP.fps;
 
 /** CSS の cubic-bezier(0.85, 0, 0.15, 1)。Lottie の帯の緩急（build.mjs の CIRC_IN_OUT）と同じ */
@@ -29,14 +30,14 @@ export function circInOut(t: number) {
 const targets = () =>
   document.querySelectorAll<HTMLElement>("#loading-screen.brand-wipe, #loading-screen .brand-mask");
 
-/** ロゴの再生が `frame` のときの塗り替えを置く。帯が動き出す前は何もしない。帯が動き終えたら、塗り替えを終える */
+/** ロゴの再生が `frame` のときの塗り替えを置く。右耳がぴくっと動く前は何もしない。帯が動き終えたら、塗り替えを終える */
 export function sweepBrand(frame: number) {
   const root = document.documentElement.dataset;
   // 塗り替えを見せずに、はじめからブランドの色にしているとき（別のページから移ってきたとき）は進めない
-  if (frame < SWEEP.from || ("brandIn" in root && !("brandWiping" in root))) return;
+  if (frame < WIPE_FROM || ("brandIn" in root && !("brandWiping" in root))) return;
   root.brandWiping = "";
   if (frame >= SWEEP.to) return finishBrand();
-  const e = circInOut((frame - SWEEP.from) / (SWEEP.to - SWEEP.from));
+  const e = circInOut((frame - WIPE_FROM) / (SWEEP.to - WIPE_FROM));
   for (const el of targets()) el.style.setProperty("--wipe", String(e));
 }
 

@@ -111,8 +111,7 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
       new Promise((resolve) => {
         let swept = false;
         const watch = () => {
-          // 斜めの帯が動き出すフレーム（SWEEP.from）で、背景の丸のイントロを始める。地の色の塗り替えは、帯と同じ時間と
-          // 緩急で、フレームごとに進める
+          // 斜めの帯が動き出すフレーム（SWEEP.from）で、背景の丸のイントロを始める。地の色は右耳がぴくっと動いてから塗り替える
           if (outside.parentNode) {
             if (anim.currentFrame >= SWEEP.to) clearMask();
             else silhouette?.goToAndStop(anim.currentFrame, true);
