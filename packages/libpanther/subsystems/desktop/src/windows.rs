@@ -1,5 +1,6 @@
 mod drop;
 mod dxgi;
+mod elevated;
 mod paste;
 pub(crate) use paste::hold as hold_paste;
 pub(super) mod text;
@@ -1341,6 +1342,15 @@ impl MouseDevice {
         })
     }
 
+    /// ボタンを離す。押した後に権限の高いウィンドウが前面になると、離す入力が捨てられてボタンが押されたままになるため、
+    /// 先に抜け出す。
+    fn release(flag: MOUSE_EVENT_FLAGS) -> Result<(), Error> {
+        if elevated::blocked() {
+            elevated::escape();
+        }
+        Self::button(flag)
+    }
+
     /// カーソル移動も入力イベントとして注入する。`SetCursorPos` のみではボタン押下中の移動を受け取らないアプリが存在する（ターミナルの範囲選択等）。
     fn move_to(point: POINT) -> Result<(), Error> {
         let (left, top, width, height) = unsafe {
@@ -1380,6 +1390,10 @@ impl MouseDevice {
                 Self::move_to(point)?;
             }
             TouchPhase::Down if self.pressed_by.is_none() => {
+                if elevated::blocked() {
+                    elevated::escape();
+                    return Ok(());
+                }
                 let window = window_at(point);
                 Self::move_to(point)?;
                 Self::button(Self::flags(button).0)?;
@@ -1388,14 +1402,16 @@ impl MouseDevice {
                 self.button = Some(button);
             }
             TouchPhase::Up | TouchPhase::Cancel if self.pressed_by == Some(id) => {
+                // 遮断されている間は移動も届かない。その場で離すだけにする。
                 if phase == TouchPhase::Up
+                    && !elevated::blocked()
                     && let Err(error) = Self::move_to(point)
                 {
                     // 別の場所で落とさないよう、移動せずにドラッグを取り消す。
                     let _ = self.cancel_drag(id);
                     return Err(error);
                 }
-                Self::button(Self::flags(self.button.unwrap_or(Button::Left)).1)?;
+                Self::release(Self::flags(self.button.unwrap_or(Button::Left)).1)?;
                 self.pressed_by = None;
                 self.pressed_at = None;
                 self.button = None;
@@ -1442,6 +1458,10 @@ impl MouseDevice {
     }
 
     fn scroll(&mut self, point: POINT, dx: f32, dy: f32) -> Result<(), Error> {
+        if elevated::blocked() {
+            elevated::escape();
+            return Ok(());
+        }
         Self::move_to(point)?;
         for (i, flag, delta) in [(0, MOUSEEVENTF_WHEEL, dy), (1, MOUSEEVENTF_HWHEEL, dx)] {
             let amount = wheel_notches(&mut self.wheel[i], delta);
@@ -1472,7 +1492,7 @@ impl Drop for MouseDevice {
         if let Some(button) = self.button {
             let up = Self::flags(button).1;
             for attempt in 0..3 {
-                match Self::button(up) {
+                match Self::release(up) {
                     Ok(()) => break,
                     Err(error) => {
                         logger::warn!("cannot release the desktop mouse button", error = error)
