@@ -90,9 +90,10 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
             >
               <List weight="bold" className="size-5 md:size-6" />
             </span>
+            {/* 移動が終わって transform が外れても、ぼかしの途中で中身のレイヤーが消えないようにする */}
             <div
               data-menu-content
-              className="w-[min(20rem,calc(100vw-2*var(--frame-gutter)-1rem))] pb-2"
+              className="w-[min(20rem,calc(100vw-2*var(--frame-gutter)-1rem))] pb-2 will-change-transform"
             >
               <Dialog.Title className="sr-only">{t("open_menu")}</Dialog.Title>
               <nav className="flex flex-col px-2 pt-2">
