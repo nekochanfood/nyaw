@@ -149,7 +149,9 @@ private:
         }
         fcitx::Text text;
         for (const auto &segment : segments) {
-            fcitx::TextFormatFlags format = fcitx::TextFormatFlag::Underline;
+            // DontCommit が無いと、入力欄を離れたときに fcitx5 が確定してしまう。
+            fcitx::TextFormatFlags format{fcitx::TextFormatFlag::Underline,
+                                          fcitx::TextFormatFlag::DontCommit};
             if (std::get<1>(segment)) {
                 format |= fcitx::TextFormatFlag::HighLight;
             }
@@ -183,7 +185,12 @@ private:
         return true;
     }
 
-    Field state() { return field(nullptr); }
+    /// 今の入力欄を返し、`Changed` でも知らせる。返事とシグナルの順は決まらないので、アプリはシグナルの方を使う。
+    Field state() {
+        reported_ = field(nullptr);
+        changed(std::get<0>(reported_), std::get<1>(reported_), std::get<2>(reported_));
+        return reported_;
+    }
 
     template <typename F>
     void watch(fcitx::EventType type, fcitx::EventWatcherPhase phase, F handler) {

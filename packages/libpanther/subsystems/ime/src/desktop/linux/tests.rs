@@ -12,9 +12,10 @@ use super::super::{Command as Output, Desktop};
 /// fcitx の `CapabilityFlag`（変換中の文字列、伏せる欄、書式付きの変換中の文字列）。
 const PREEDIT: u64 = 1 << 1 | 1 << 4;
 const PASSWORD: u64 = 1 << 3;
-/// fcitx の `TextFormatFlag`（下線、強調）。
+/// fcitx の `TextFormatFlag`（下線、強調、フォーカスを失っても確定しない）。
 const UNDERLINE: i32 = 1 << 3;
 const HIGHLIGHT: i32 = 1 << 4;
+const DONT_COMMIT: i32 = 1 << 5;
 
 struct Killed(Child);
 
@@ -226,8 +227,8 @@ fn preedit_and_commit_reach_the_focused_field() {
         app.next(),
         Shown::Preedit(
             vec![
-                ("今日は".into(), UNDERLINE | HIGHLIGHT),
-                ("晴れ".into(), UNDERLINE)
+                ("今日は".into(), UNDERLINE | HIGHLIGHT | DONT_COMMIT),
+                ("晴れ".into(), UNDERLINE | DONT_COMMIT)
             ],
             9
         )
@@ -278,6 +279,8 @@ fn other_input_and_disconnecting_clear_the_preedit() {
     app.call("FocusOut", &());
     wait(&desktop, |e| *e == Event::Cancelled);
     wait(&desktop, |e| *e == Event::Field(None));
+    let left = std::iter::from_fn(|| app.shown.recv_timeout(Duration::from_millis(300)).ok());
+    assert!(!left.into_iter().any(|s| matches!(s, Shown::Commit(_))));
 }
 
 /// 伏せる欄には変換中の文字列を出さず、伏せる欄だと知らせる。

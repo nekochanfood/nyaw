@@ -2,7 +2,11 @@
 //! Linux の送信先は表示サーバーとの接続を要するため `desktop` が [`Host`] を実装し、ここは配列の検出だけを持つ。
 use std::{
     io,
-    sync::{Arc, Mutex, mpsc},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicUsize, Ordering},
+        mpsc,
+    },
     thread,
     time::Duration,
 };
@@ -66,6 +70,8 @@ impl Host for platform::Backend {
 pub struct Watcher {
     state: Arc<Mutex<Settings>>,
     commands: mpsc::Sender<Command>,
+    /// 送り終えていない入力の数。
+    left: Arc<AtomicUsize>,
 }
 
 #[cfg(windows)]
@@ -90,6 +96,8 @@ impl Watcher {
         let state = Arc::new(Mutex::new(Settings::default()));
         let shared = state.clone();
         let (commands, receiver) = mpsc::channel();
+        let left = Arc::new(AtomicUsize::new(0));
+        let sending = left.clone();
         thread::spawn(move || {
             let mut backend = create();
             let mut last_error = None;
@@ -113,13 +121,18 @@ impl Watcher {
                         last_error = result.err().map(|e| e.to_string());
                         updated.error = last_error.clone().or(updated.error);
                         *shared.lock().unwrap() = updated;
+                        sending.fetch_sub(1, Ordering::AcqRel);
                     }
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
                     Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 }
             }
         });
-        Self { state, commands }
+        Self {
+            state,
+            commands,
+            left,
+        }
     }
 
     pub fn settings(&self) -> Settings {
@@ -127,9 +140,18 @@ impl Watcher {
     }
 
     pub fn send(&self, target: u64, output: Output) -> io::Result<()> {
+        self.left.fetch_add(1, Ordering::AcqRel);
         self.commands
             .send(Command::Send { target, output })
-            .map_err(|_| io::Error::other("keyboard worker stopped"))
+            .map_err(|_| {
+                self.left.store(0, Ordering::Release);
+                io::Error::other("keyboard worker stopped")
+            })
+    }
+
+    /// 頼んだ入力を、まだ OS へ送り終えていない。
+    pub fn busy(&self) -> bool {
+        self.left.load(Ordering::Acquire) > 0
     }
 }
 

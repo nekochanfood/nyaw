@@ -145,9 +145,8 @@ impl Drop for Link {
 
 fn announce(bus: &Connection, target: &Target, events: &Sender<Event>) {
     match ensure(bus, target) {
-        Ok(field) => {
+        Ok(()) => {
             let _ = events.send(Event::Connected(true));
-            let _ = events.send(Event::Field(field));
         }
         Err(e) => {
             logger::warn!("the fcitx5 addon is not available", error = e);
@@ -156,19 +155,20 @@ fn announce(bus: &Connection, target: &Target, events: &Sender<Event>) {
     }
 }
 
-/// アドオンに今の入力欄を尋ねる。読み込まれていなければ読み込ませる。登録は、読み込まれているときも新しくする（アプリを
+/// アドオンに今の入力欄を尋ねる（答えは `Changed` で届く）。読み込まれていなければ読み込ませる。登録は、読み込まれているときも新しくする（アプリを
 /// 更新した後に fcitx5 が起動し直すと、新しいアドオンになる）。
-fn ensure(bus: &Connection, target: &Target) -> Result<Option<Field>> {
+fn ensure(bus: &Connection, target: &Target) -> Result<()> {
     let registered = register(target);
-    if let Ok(reply) = call(bus, ADDON, "State", &()) {
+    if call(bus, ADDON, "State", &()).is_ok() {
         if let Err(e) = registered {
             logger::warn!("cannot update the fcitx5 addon", error = e);
         }
-        return field(&reply);
+        return Ok(());
     }
     registered?;
     call(bus, CONTROLLER, "Refresh", &())?;
-    field(&call(bus, ADDON, "State", &())?)
+    call(bus, ADDON, "State", &())?;
+    Ok(())
 }
 
 fn call<B: Serialize + DynamicType>(
@@ -180,7 +180,7 @@ fn call<B: Serialize + DynamicType>(
     Ok(bus.call_method(Some(SERVICE), path, Some(interface), method, body)?)
 }
 
-/// `State` の返答と `Changed` の中身を読む。
+/// `Changed` の中身を読む。
 fn field(message: &Message) -> Result<Option<Field>> {
     let (present, secret, id): (bool, bool, u64) = message.body().deserialize()?;
     Ok(present.then_some(Field { id, secret }))
