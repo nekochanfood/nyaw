@@ -194,15 +194,20 @@ private:
             token += kDigits[byte >> 4];
             token += kDigits[byte & 15];
         }
-        holder_ = sender;
-        token_ = token;
-        // 使っている接続が切れたら（アプリが終わるか落ちた）、出していた文字列を消し、ほかの接続が使えるようにする。
-        holding_ = services_->watchService(
+        // 使っている接続が切れたら（アプリが終わるか落ちた）、出していた文字列を消し、ほかの接続が使えるようにする。切れたことを
+        // 知る手段を用意できなければ、使わせない（切れた後も、ほかの接続が使えなくなる）。
+        auto watching = services_->watchService(
             sender, [this](const std::string &, const std::string &, const std::string &now) {
                 if (now.empty()) {
                     release();
                 }
             });
+        if (!watching) {
+            return {};
+        }
+        holder_ = sender;
+        token_ = token;
+        holding_ = std::move(watching);
         return token_;
     }
 
