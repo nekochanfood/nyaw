@@ -68,6 +68,11 @@ fn scope(ip: IpAddr) -> Scope {
 /// 選んでいるので、どこへでもつなぐ。LAN の中だけで使う名前は、この PC のほかへつなぐ。それ以外の名前は、
 /// インターネットのアドレスにだけつなぐ。末尾にルートの `.` を付けた名前（`localhost.`）は、付けない名前と同じに扱う。
 pub(crate) fn allowed(host: &str, ip: IpAddr) -> bool {
+    allowed_with(host, ip, this_pc)
+}
+
+/// [`allowed`] の判断。`mine` は、アドレスがこの PC のものか（[`this_pc`]。テストでは差し替える）。
+fn allowed_with(host: &str, ip: IpAddr, mine: impl Fn(IpAddr) -> bool) -> bool {
     let host = host.to_ascii_lowercase();
     let host = host.strip_suffix('.').unwrap_or(&host);
     let literal = host.trim_start_matches('[').trim_end_matches(']');
@@ -77,13 +82,14 @@ pub(crate) fn allowed(host: &str, ip: IpAddr) -> bool {
     let local = !host.contains('.') || LOCAL_SUFFIXES.iter().any(|s| host.ends_with(s));
     match scope(ip) {
         Scope::Loopback => false,
-        Scope::Private => local && !this_pc(ip),
-        Scope::Public => true,
+        // LAN の中の名前は、LAN 側でもインターネット側でも、この PC のアドレスにはつながない。
+        Scope::Private => local && !mine(ip),
+        Scope::Public => !local || !mine(ip),
     }
 }
 
-/// `ip` がこの PC のネットワークのアドレス（LAN 側のアドレスなど）か。LAN の中の名前でも、解決先がこの PC なら
-/// つながない（この PC で待ち受けるサービスに、LAN の名前から届いてしまうため）。アドレスの一覧を調べられないときは、
+/// `ip` がこの PC のネットワークのアドレス（LAN 側やインターネット側のアドレス）か。LAN の中の名前でも、解決先が
+/// この PC ならつながない（この PC で待ち受けるサービスに、LAN の名前から届いてしまうため）。アドレスの一覧を調べられないときは、
 /// この PC とみなしてつながない。
 fn this_pc(ip: IpAddr) -> bool {
     let ip = ip.to_canonical();
@@ -201,6 +207,17 @@ mod tests {
         }
         // 文書用のアドレスは、どの PC にも割り当てられていない。
         assert!(!this_pc("192.0.2.1".parse().unwrap()));
+        // この PC に割り当てたインターネット側のアドレスにも、LAN の中の名前からはつながない（インターネットの名前は
+        // 従来どおりつなぐ）。
+        for ip in ["192.168.1.5", "93.184.215.14", "2606:2800:21f::1"] {
+            let ip: IpAddr = ip.parse().unwrap();
+            let mine = |other: IpAddr| other == ip;
+            assert!(!allowed_with("obs-pc.local", ip, mine), "{ip}");
+            assert!(!allowed_with("obs-pc", ip, mine), "{ip}");
+            assert!(allowed_with("obs-pc.local", ip, |_| false), "{ip}");
+        }
+        let global: IpAddr = "93.184.215.14".parse().unwrap();
+        assert!(allowed_with("example.com", global, |other| other == global));
     }
 
     #[test]
