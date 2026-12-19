@@ -6,7 +6,7 @@
 use std::{
     sync::{
         Arc,
-        atomic::{AtomicIsize, Ordering},
+        atomic::{AtomicIsize, AtomicU64, Ordering},
         mpsc::{self, Sender},
     },
     thread::{self, JoinHandle},
@@ -101,6 +101,8 @@ struct Shared {
     events: Sender<Event>,
     /// 文字を入れる先の入力欄の、サービスのウィンドウ。無ければ 0。
     field: AtomicIsize,
+    /// 文字を入れる先の入力欄の番号（[`Field::id`]）。無ければ 0。
+    id: AtomicU64,
 }
 
 impl Link {
@@ -109,6 +111,7 @@ impl Link {
         let shared = Arc::new(Shared {
             events,
             field: AtomicIsize::new(0),
+            id: AtomicU64::new(0),
         });
         let (opened, ready) = mpsc::channel();
         let for_window = shared.clone();
@@ -145,9 +148,14 @@ impl Link {
 impl Shared {
     /// 入れる先が `field` のままなら、無くす。
     fn leave(&self, field: isize) -> bool {
-        self.field
+        let left = self
+            .field
             .compare_exchange(field, 0, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok()
+            .is_ok();
+        if left {
+            self.id.store(0, Ordering::Release);
+        }
+        left
     }
 
     /// 入力欄（ウィンドウ `from`）からの知らせ。
@@ -159,9 +167,11 @@ impl Shared {
                 };
                 let [present, secret, number] = [a, b, c].map(u32::from_ne_bytes);
                 if present != 0 {
+                    let id = (from as u64) << 32 | u64::from(number);
                     self.field.store(from, Ordering::Release);
+                    self.id.store(id, Ordering::Release);
                     let _ = self.events.send(Event::Field(Some(Field {
-                        id: (from as u64) << 32 | u64::from(number),
+                        id,
                         secret: secret != 0,
                     })));
                 } else if self.leave(from) {
@@ -201,7 +211,11 @@ impl Host for Link {
         self.send(PREEDIT, &encode(segments, cursor))
     }
 
-    fn commit(&self, text: &str) -> Result<()> {
+    fn commit(&self, text: &str, field: u64) -> Result<()> {
+        // 頼んだ後に別の入力欄へフォーカスが移っていたら入れない。
+        if self.shared.id.load(Ordering::Acquire) != field {
+            return Err("the input field lost the focus".into());
+        }
         self.send(COMMIT, &utf16(text))
     }
 }

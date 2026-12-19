@@ -40,6 +40,7 @@ fn only_the_current_field_can_leave_or_cancel() {
     let shared = Shared {
         events,
         field: AtomicIsize::new(0),
+        id: AtomicU64::new(0),
     };
     let field = |present: u32, secret: u32, number: u32| {
         [present, secret, number].map(u32::to_ne_bytes).concat()
@@ -182,8 +183,17 @@ fn the_text_service_writes_into_other_apps() {
             std::fs::write(std::path::Path::new(&dir).join(format!("{name}.shown")), "").unwrap();
             thread::sleep(Duration::from_secs(3));
         }
-        desktop.send(Command::Commit("今日は晴れ".into()));
-        desktop.send(Command::Commit("。𠮷".into()));
+        // 別の入力欄宛ての確定は入れない。
+        for (text, field) in [
+            ("違う欄", shown.id ^ 1),
+            ("今日は晴れ", shown.id),
+            ("。𠮷", shown.id),
+        ] {
+            desktop.send(Command::Commit {
+                text: text.into(),
+                field,
+            });
+        }
         let end = Instant::now() + Duration::from_secs(5);
         while app.text() != "今日は晴れ。𠮷" && Instant::now() < end {
             thread::sleep(Duration::from_millis(20));
