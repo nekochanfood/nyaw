@@ -196,6 +196,16 @@ impl<'a, V: Render> VrKit<'a, V> {
                 return Err(format!("{angle:.0}° {what} (up to {limit:.0}°)"));
             }
         }
+        // While the trigger is held, the laser stays on the panel it pressed (capture), so it can't show whether
+        // something covers this panel. Without it, the laser lands on the nearest panel along the ray.
+        if self
+            .kernel
+            .controllers()
+            .iter()
+            .any(|c| c.hand == self.active && c.select)
+        {
+            return Err("the trigger is held, so what covers it can't be told".into());
+        }
         let center = p.pose.position;
         self.aim_at(center);
         // Not `status().pointed`, which is also true while the laser is on a popover over the panel.
