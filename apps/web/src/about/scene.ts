@@ -209,8 +209,9 @@ export function loadScene(locale: string) {
       }),
     );
     // 失敗したら、次に呼ばれたときに読み直す
-    scene.catch(() => cache.delete(dir));
-    cache.set(dir, scene);
+    const loading = scene;
+    loading.catch(() => cache.get(dir) === loading && cache.delete(dir));
+    cache.set(dir, loading);
   }
   return scene;
 }

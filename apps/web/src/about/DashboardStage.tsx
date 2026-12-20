@@ -297,6 +297,8 @@ function Stage({
     const settle = () => {
       settled = true;
       releaseStrips(latest.current);
+      // 動いている間に言語を替えると、受け渡された舞台は描かれなくなるが、ページが持ち続けている
+      if (handoff) releaseStrips(handoff.scene);
       onSettled();
     };
     const tick = (now: number) => {
@@ -375,7 +377,9 @@ function show(
   if (sprite.width !== width) sprite.width = width;
   if (sprite.height !== height) sprite.height = height;
   Object.assign(sprite.style, { left: `${((1 - share) / 2) * 100}%`, width: `${share * 100}%` });
-  const context = sprite.getContext("2d")!;
+  const context = sprite.getContext("2d");
+  // 描けなくても動きは続け、最後に静止画と説明を出す
+  if (!context) return;
   context.imageSmoothingQuality = "medium";
   context.clearRect(0, 0, width, height);
   context.drawImage(image, 0, 0, width, height);
