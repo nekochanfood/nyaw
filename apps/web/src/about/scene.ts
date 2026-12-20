@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
+import type { Size, Strip } from "@/about/strip";
 import { useLocale } from "@/i18n/index";
 import { reducedMotion } from "@/motion/reducedMotion";
 
@@ -25,13 +26,6 @@ export interface Plate {
   position: Pose["position"];
   /** 出る・開くときの絵の移り変わり（1 秒に STRIP_FPS コマ）。読めないときと、流し終えた後は無い */
   strip?: Strip;
-}
-
-export interface Strip {
-  /** 展開済みのコマ。描くときに展開が要らないので、動いている間にフレームが落ちない */
-  frames: ImageBitmap[];
-  /** コマの幅の、パネルの絵の幅に対する割合。左右の透明な余白を落とした絵は 1 より小さく、中央に置く */
-  share: number;
 }
 
 /** 移り変わりの絵の、1 秒あたりのコマ数（studio の strip の既定） */
@@ -120,32 +114,22 @@ export function toScene(
   };
 }
 
-/** 絵の画素数 */
-interface Size {
-  width: number;
-  height: number;
-}
-
-/** 縦に並べた移り変わりの絵のコマ数と、コマの幅の割合。1 コマの高さは、同じパネルの静止画（full）と同じ */
-export const stripLayout = (sheet: Size, full: Size) => ({
-  count: Math.max(1, Math.round(sheet.height / full.height)),
-  share: sheet.width / full.width,
-});
-
-/** 移り変わりの絵を読み、メインスレッドの外で展開して 1 コマずつに分ける */
+/** 移り変わりの絵を読み、ワーカーで展開して 1 コマずつに分ける */
 async function loadStrip(src: string, still: Promise<Size>): Promise<Strip> {
   const response = await fetch(src);
   if (!response.ok) throw new Error(`${src}: ${response.status}`);
-  const sheet = await createImageBitmap(await response.blob());
-  const { count, share } = stripLayout(sheet, await still);
-  const height = sheet.height / count;
-  const frames = await Promise.all(
-    Array.from({ length: count }, (_, i) =>
-      createImageBitmap(sheet, 0, i * height, sheet.width, height),
-    ),
-  );
-  sheet.close();
-  return { frames, share };
+  const [sheet, full] = await Promise.all([response.blob(), still]);
+  const worker = new Worker(new URL("./strip.worker.ts", import.meta.url), { type: "module" });
+  try {
+    return await new Promise<Strip>((resolve, reject) => {
+      const fail = () => reject(new Error(`${src}: cannot split`));
+      worker.onerror = fail;
+      worker.onmessage = ({ data }: MessageEvent<Strip | null>) => (data ? resolve(data) : fail());
+      worker.postMessage({ sheet, full });
+    });
+  } finally {
+    worker.terminate();
+  }
 }
 
 /** パネルの角の半径と、影のぼかし（mm）。アプリのパネルに合わせる */

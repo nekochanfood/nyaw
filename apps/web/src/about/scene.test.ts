@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { stripLayout, toScene } from "@/about/scene";
+import { toScene } from "@/about/scene";
+import { stripLayout } from "@/about/strip";
 
 const capture = (look: string) =>
   JSON.parse(
