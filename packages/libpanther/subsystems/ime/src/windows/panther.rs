@@ -148,8 +148,9 @@ impl Bundled {
 }
 
 /// 入力を始める依頼。エンジンの名前の後に、Rime の項目の値を並べる。
-fn begin(engine: &Bundled, store: &Store) -> String {
-    let (mut id, mut options) = (engine.id.to_owned(), String::new());
+fn begin(engine: &Bundled, store: &Store, private: bool) -> String {
+    let mut id = engine.id.to_owned();
+    let mut options = format!(" private={}", u8::from(private));
     for preference in engine.preferences {
         let value = preference.value(store, engine.id);
         match preference.id {
@@ -183,6 +184,8 @@ fn phrases(reading: Reading, store: &Store, engine: &str) -> String {
 pub(super) struct Panther {
     pub(super) program: Program,
     store: Store,
+    /// 次の入力を覚えないか。
+    private: bool,
 }
 
 impl Panther {
@@ -206,7 +209,11 @@ impl Panther {
             }
         }
         let program = Program::start(program, &profile, stop)?;
-        Ok(Self { program, store })
+        Ok(Self {
+            program,
+            store,
+            private: false,
+        })
     }
 
     fn call(&mut self, request: &str) -> Result<Outcome> {
@@ -219,10 +226,14 @@ impl Backend for Panther {
         Ok(engines(&self.store).collect())
     }
 
+    fn set_private(&mut self, private: bool) {
+        self.private = private;
+    }
+
     fn begin(&mut self, engine: &str) -> Result<()> {
         let found = self::engine(engine).ok_or("an unknown engine")?;
         // 始められなかった（rime.dll を読み込めない、入力方式が無いなど）ときは、打鍵をそのまま入れずに知らせる
-        match self.call(&begin(found, &self.store))?.used {
+        match self.call(&begin(found, &self.store, self.private))?.used {
             true => Ok(()),
             false => Err(format!("cannot begin {engine}").into()),
         }

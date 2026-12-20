@@ -5,7 +5,7 @@ use std::{
 };
 
 use super::super::{Command, Desktop};
-use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
+use windows::Win32::UI::WindowsAndMessaging::GetWindowThreadProcessId;
 
 fn segment(text: &str, focused: bool) -> Segment {
     Segment {
@@ -33,8 +33,8 @@ fn the_preedit_is_measured_in_utf16() {
     }
 }
 
-fn field(present: u32, secret: u32, number: u32, token: u8) -> Vec<u8> {
-    let mut bytes = [present, secret, number].map(u32::to_ne_bytes).concat();
+fn field(present: u32, kind: u32, number: u32, token: u8) -> Vec<u8> {
+    let mut bytes = [present, kind, number].map(u32::to_ne_bytes).concat();
     bytes.extend([token; TOKEN]);
     bytes
 }
@@ -56,7 +56,13 @@ fn only_the_current_field_can_leave_or_cancel() {
     assert!(shared.receive(6, FIELD, &field(0, 0, 1, 2)));
     assert!(!shared.receive(6, FIELD, &[1, 2]));
     assert!(!shared.receive(6, FIELD, &field(1, 0, 1, 2)[..20]));
-    let target = |id, secret| Event::Field(Some(Field { id, secret }));
+    let target = |id, secret| {
+        Event::Field(Some(Field {
+            id,
+            secret,
+            private: false,
+        }))
+    };
     let expected = [
         target(5 << 32 | 3, false),
         target(6 << 32 | 1, true),
@@ -220,6 +226,7 @@ fn the_text_service_writes_into_other_apps() {
         ("System32", "rich"),
         ("SysWOW64", "plain"),
         ("System32", "scoped"),
+        ("System32", "private"),
     ] {
         let name = format!("{system} {kind}");
         println!("{name}");
@@ -234,6 +241,7 @@ fn the_text_service_writes_into_other_apps() {
             unreachable!()
         };
         assert_eq!(shown.secret, kind == "scoped", "{name}");
+        assert_eq!(shown.private, kind == "private", "{name}");
         // タスクバーの字は、入力欄のプロセスの中で描き直される。
         desktop.send(Command::Label("한".into()));
         desktop.send(Command::Preedit {
@@ -262,19 +270,13 @@ fn the_text_service_writes_into_other_apps() {
         }
         assert_eq!(app.text(), "今日は晴れ。𠮷", "{name}");
     }
-    // パスワードの欄では Windows が IME を止めるので、入力欄として知らせない（打ったキーがそのまま届く）。
+    // Windows が IME を止めるパスワードのコントロールも、伏せる欄として知らせる。
     let app = App::start("System32", "secret");
-    until("the secret field", || {
-        let mut id = 0;
-        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut id)) };
-        (id == app.process.id()).then_some(())
-    });
-    thread::sleep(Duration::from_secs(3));
-    for event in desktop.take_events() {
-        if let Event::Field(Some(field)) = event {
-            assert!(field.secret || process_of(&field) != app.process.id());
-        }
-    }
+    field(
+        "the secret field",
+        &desktop,
+        &|e| matches!(e, Event::Field(Some(field)) if field.secret && process_of(field) == app.process.id()),
+    );
     drop(app);
     desktop.send(Command::Disconnect);
     until("the previous keyboard", || {

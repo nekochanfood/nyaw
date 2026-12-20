@@ -7,6 +7,7 @@ use preferences::{KeyboardForm, LanguageKeyboard};
 const FIELD: Event = Event::Field(Some(Target {
     id: 1,
     secret: false,
+    private: false,
 }));
 
 /// 日本語に変換する nyaw のキーボードを選んで、OS キーボードを出し、OS の入力欄につないだところ。
@@ -130,6 +131,53 @@ fn the_input_mode_is_shown_while_a_field_takes_text(cx: &mut TestAppContext) {
     assert_eq!(after(cx, Event::Field(None)), Some(hiragana));
 }
 
+/// パスワードの欄では南京錠を、打った字を覚えない欄では入力モードと小さな南京錠を出す。覚えない欄では、エンジンにも覚えさせない。
+#[gpui::test]
+fn secret_and_private_fields_show_a_lock(cx: &mut TestAppContext) {
+    open(cx);
+    let hiragana = Mode {
+        script: 'あ',
+        direct: false,
+    };
+    cx.update(|cx| super::super::event(super::super::Event::Mode(Some(hiragana)), cx));
+    let field = |id, secret, private| {
+        Event::Field(Some(Target {
+            id,
+            secret,
+            private,
+        }))
+    };
+    let private = |cx: &mut TestAppContext| {
+        sent(cx).into_iter().find_map(|c| match c {
+            Command::Begin { private, .. } => Some(private),
+            _ => None,
+        })
+    };
+    sent(cx);
+    for (event, shown, begun) in [
+        (FIELD, Some(Sign::Mode(hiragana)), None),
+        (field(2, true, false), Some(Sign::Secret), None),
+        (
+            field(3, false, true),
+            Some(Sign::Private(hiragana)),
+            Some(true),
+        ),
+        (Event::Field(None), None, None),
+        (field(4, false, true), Some(Sign::Private(hiragana)), None),
+        (FIELD, Some(Sign::Mode(hiragana)), Some(false)),
+    ] {
+        cx.update(|cx| super::event(event, cx));
+        assert_eq!(private(cx), begun, "{event:?}");
+        assert_eq!(cx.update(|cx| sign(cx)), shown, "{event:?}");
+    }
+    // 変換中に覚えない欄へ移っても、そのまま覚えさせない。
+    tap("AC08", cx);
+    answer(cx, "", "ｋ", true);
+    sent(cx);
+    cx.update(|cx| super::event(field(5, false, true), cx));
+    assert_eq!(private(cx), Some(true));
+}
+
 /// 選んでいるキーボードを表す字は、つないだときと、キーボードか入力モードを替えたときに、OS の表示へ送る。
 #[gpui::test]
 fn the_os_shows_the_chosen_keyboard(cx: &mut TestAppContext) {
@@ -204,6 +252,7 @@ fn secret_and_missing_fields_never_reach_the_engine(cx: &mut TestAppContext) {
     let secret = Event::Field(Some(Target {
         id: 2,
         secret: true,
+        private: false,
     }));
     for (change, expected) in [
         (secret, "+a"),
@@ -283,6 +332,7 @@ fn leaving_a_shown_field_keeps_converting_for_the_next_field(cx: &mut TestAppCon
     let next = Event::Field(Some(Target {
         id: 3,
         secret: false,
+        private: false,
     }));
     cx.update(|cx| event(next, cx));
     assert_eq!(outputs(cx), ["あ"]);
@@ -320,6 +370,7 @@ fn commits_without_a_preedit_go_to_the_field_that_was_typed_in(cx: &mut TestAppC
             Event::Field(Some(Target {
                 id: 3,
                 secret: false,
+                private: false,
             })),
             cx,
         );
@@ -340,6 +391,7 @@ fn each_answer_commits_to_the_field_its_key_was_typed_in(cx: &mut TestAppContext
             Event::Field(Some(Target {
                 id: 3,
                 secret: false,
+                private: false,
             })),
             cx,
         );

@@ -5,6 +5,8 @@ use kernel::subsystems::{
     keyboard::{KeyIcon, Keyboard, Keycap, Latch, Legend},
 };
 
+use super::ime::Sign;
+
 /// 刻印の主字の大きさ（キー実寸 [`super::view::KEY_UNIT`] 基準の px）。
 pub const MAIN_SIZE: f32 = design::font_size::MD;
 /// 補助の字の大きさ（同上）。
@@ -317,6 +319,9 @@ pub fn arrange(
 /// キーのアイコン（Tab・Shift 等）の大きさと、キーの縁からの余白（キー実寸基準の px）。
 pub const ICON_SIZE: f32 = 20.;
 pub const ICON_INSET: f32 = 8.;
+/// 打った字を覚えない入力で、入力モードの字の右下に重ねる南京錠の大きさと、キーの端からの間隔。
+const LOCK_SIZE: f32 = 14.;
+const LOCK_INSET: f32 = 5.;
 /// 固定（ロック）を示す点の直径と、キーの縁からの余白（同上）。
 pub const DOT_SIZE: f32 = 6.;
 pub const DOT_INSET: f32 = 8.;
@@ -387,6 +392,8 @@ pub enum Mark {
     Text { glyph: Glyph, on: bool },
     /// 固定を示す点。`lit` は固定している間（消灯中はキーより暗い点）。
     Dot { lit: bool },
+    /// 入力モードの所に出す南京錠（[`Sign`]）。
+    Lock,
 }
 
 /// 置いた刻印と、その外接矩形（キーの外接矩形の左上を原点とする px）。
@@ -453,11 +460,11 @@ impl Placed {
 
 /// キー `key`（見た目の大きさ `width`×`height`、縮尺 `k`）に置く刻印のすべて。描画（`keycap::key_legend`）はこのとおりに
 /// 置き、配置の検証もこれを確かめる。アイコン・角の名前・下の中央の名前・字（[`arrange`]）・固定の点を返す。全角/半角の
-/// キーには、入力モード `mode` があればその字を返す（置き方は ui の AGENT.md の「キートップの刻印」）。
+/// キーには、`sign` があれば入力モードの字か南京錠を返す（置き方は ui の AGENT.md の「キートップの刻印」）。
 pub fn decorate(
     keyboard: &Keyboard,
     key: &Keycap,
-    mode: Option<Mode>,
+    sign: Option<Sign>,
     width: f32,
     height: f32,
     k: f32,
@@ -477,9 +484,25 @@ pub fn decorate(
         }
     };
     let icon = keyboard.icon(code);
-    // 全角/半角のキーは、入力モードが分かればその字を出す（[`input_mode`]）。
-    if let Some(mode) = mode.filter(|_| icon == Some(KeyIcon::ZenkakuHankaku)) {
-        return input_mode(mode, width, height, k, measure);
+    // 全角/半角のキーは、入力モードが分かればその字を出す（[`input_mode`]）。伏せる欄では南京錠だけを、打った字を覚えない欄では
+    // 字の右下に小さな南京錠を出す。
+    if let Some(sign) = sign.filter(|_| icon == Some(KeyIcon::ZenkakuHankaku)) {
+        let lock = |size: f32, inset: f32, left: bool| Placed {
+            mark: Mark::Lock,
+            left: side_left(left, inset * k, width, size * k),
+            top: height - (inset + size) * k,
+            width: size * k,
+            height: size * k,
+        };
+        return match sign {
+            Sign::Mode(mode) => input_mode(mode, width, height, k, measure),
+            Sign::Private(mode) => {
+                let mut marks = input_mode(mode, width, height, k, measure);
+                marks.push(lock(LOCK_SIZE, LOCK_INSET, false));
+                marks
+            }
+            Sign::Secret => vec![lock(ICON_SIZE, ICON_INSET, on_left)],
+        };
     }
     let mut marks = if let Some(icon) = icon {
         let (size, inset) = (ICON_SIZE * k, ICON_INSET * k);

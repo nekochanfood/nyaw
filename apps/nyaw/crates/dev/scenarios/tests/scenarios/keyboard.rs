@@ -190,7 +190,9 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     kit.click("keyboard-test-field").step().step();
     kit.panel(1).step();
     let begun = commands.try_iter().find_map(|c| match c {
-        Command::Begin { session, engine } => Some((session, engine)),
+        Command::Begin {
+            session, engine, ..
+        } => Some((session, engine)),
         _ => None,
     });
     let (session, engine) = begun.unwrap();
@@ -327,6 +329,7 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
     let field = desktop::Field {
         id: 1,
         secret: false,
+        private: false,
     };
     fields.send(desktop::Event::Field(Some(field))).unwrap();
     kit.settle();

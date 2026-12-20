@@ -12,6 +12,7 @@ use super::super::{Command as Output, Desktop};
 /// fcitx の `CapabilityFlag`（変換中の文字列、伏せる欄、書式付きの変換中の文字列）。
 const PREEDIT: u64 = 1 << 1 | 1 << 4;
 const PASSWORD: u64 = 1 << 3;
+const SENSITIVE: u64 = 1 << 36;
 /// fcitx の `TextFormatFlag`（下線、強調、フォーカスを失っても確定しない）。
 const UNDERLINE: i32 = 1 << 3;
 const HIGHLIGHT: i32 = 1 << 4;
@@ -319,6 +320,26 @@ fn secret_fields_never_show_the_preedit() {
     desktop.send(commit("x", field.id));
     // 変換中の文字列は届かず、確定した字だけが届く。
     assert_eq!(app.next(), Shown::Commit("x".into()));
+}
+
+/// 打った字を覚えないよう求める欄は、伏せずに、そうと知らせる。
+#[test]
+#[ignore = "needs fcitx5"]
+fn private_fields_show_the_preedit() {
+    let session = Session::start("private");
+    let desktop = session.desktop();
+    let app = App::new(&session);
+    app.call("SetCapability", &(PREEDIT | SENSITIVE,));
+    app.call("FocusIn", &());
+    let Event::Field(Some(field)) = wait(
+        &desktop,
+        |e| matches!(e, Event::Field(Some(f)) if f.private),
+    ) else {
+        unreachable!()
+    };
+    assert!(!field.secret);
+    desktop.send(preedit(&[("きょう", false)], None));
+    assert!(matches!(app.next(), Shown::Preedit(..)));
 }
 
 /// fcitx5 が起動し直しても、アドオンは読み込まれたままで、つなぎ直す。

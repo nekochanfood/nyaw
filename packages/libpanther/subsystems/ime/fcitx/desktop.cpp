@@ -4,7 +4,7 @@
 // 受け取らない（アプリのキーボードに出る）。利用者が選んでいる入力メソッドは切り替えないので、物理キーボードの入力は
 // 変わらず、アプリが落ちても、使えない入力メソッドが選ばれたまま残ることはない。
 //
-// fcitx5 の D-Bus の接続に、パス `/panther/desktop`、インターフェース `panther.Desktop3` で次を公開する。
+// fcitx5 の D-Bus の接続に、パス `/panther/desktop`、インターフェース `panther.Desktop4` で次を公開する。
 //
 // - `Claim() -> s`: アドオンを使う。最初に頼んだ接続だけが使え、その接続が切れるまで、ほかの接続には空の文字列を返す。使える
 //   接続には合言葉を返す（同じ接続が頼み直せば、同じ合言葉）。ほかのメソッドは、使える接続から合言葉を付けて呼んだときだけ働く。
@@ -13,9 +13,10 @@
 //   `cursor` はバイト単位の位置で、負なら出さない。空の `segments` は、出していた文字列を消す。
 // - `Commit(s token, s text, t field) -> b`: 出していた文字列を消し、`text` を確定した文字列として入れる。`field` は入れる先の
 //   入力欄の番号で、今の入力欄と違えば入れない（確定するまでにフォーカスが別の入力欄へ移ったとき）。
-// - `State(s token) -> (bbt)`: 文字を入れられる入力欄があるか、伏せる欄（パスワードなど）か、その入力欄の番号。番号は、入力欄が
+// - `State(s token) -> (bbbt)`: 文字を入れられる入力欄があるか、伏せる欄（パスワードなど）か、打った字を覚えないよう求める欄
+//   （プライベートブラウズなど）か、その入力欄の番号。番号は、入力欄が
 //   フォーカスを得るたびに新しくなる。
-// - シグナル `Changed(bbt)`: `State` の中身が変わった。使っている接続にだけ送る。
+// - シグナル `Changed(bbbt)`: `State` の中身が変わった。使っている接続にだけ送る。
 // - シグナル `Cancelled()`: 出していた文字列を、アプリの依頼によらず消した（物理キーボードで打った、入力欄がリセットされた）。
 //   入力欄を離れたときも出していた文字列は消すが、知らせるのは `Changed` だけにする（アプリは変換を続け、次の入力欄に出し直す）。
 //   使っている接続にだけ送る。
@@ -54,7 +55,7 @@ namespace {
 
 using Segment = fcitx::dbus::DBusStruct<std::string, bool>;
 /// 入力欄があるか、伏せる欄か、入力欄の番号。
-using Field = std::tuple<bool, bool, uint64_t>;
+using Field = std::tuple<bool, bool, bool, uint64_t>;
 
 class Desktop final : public fcitx::AddonInstance, public fcitx::dbus::ObjectVTable<Desktop> {
 public:
@@ -65,7 +66,7 @@ public:
         }
         auto *bus = dbus->call<fcitx::IDBusModule::bus>();
         services_ = std::make_unique<fcitx::dbus::ServiceWatcher>(*bus);
-        bus->addObjectVTable("/panther/desktop", "panther.Desktop3", *this);
+        bus->addObjectVTable("/panther/desktop", "panther.Desktop4", *this);
         using fcitx::EventType;
         using fcitx::EventWatcherPhase;
         // 物理キーボードで打ったら、利用者の入力メソッドが処理する前に、出していた文字列を消す。
@@ -120,17 +121,18 @@ private:
     }
 
     static bool secret(fcitx::InputContext *ic) {
-        return ic->capabilityFlags().testAny(
-            fcitx::CapabilityFlags{fcitx::CapabilityFlag::Password, fcitx::CapabilityFlag::Sensitive});
+        return ic->capabilityFlags().test(fcitx::CapabilityFlag::Password);
     }
 
     /// 今の入力欄。`leaving` は、フォーカスを失う途中の入力欄。
     Field field(fcitx::InputContext *leaving) {
         auto *ic = focused();
         if (!ic || ic == leaving) {
-            return {false, false, 0};
+            return {false, false, false, 0};
         }
-        return {true, secret(ic), number(ic)};
+        const bool hidden = secret(ic);
+        const bool sensitive = ic->capabilityFlags().test(fcitx::CapabilityFlag::Sensitive);
+        return {true, hidden, sensitive && !hidden, number(ic)};
     }
 
     /// 入力欄の番号。フォーカスを得るたびに新しくする（アドオンを読み込む前からフォーカスのある欄には、初めて尋ねたときに付ける）。
@@ -157,7 +159,7 @@ private:
         }
         auto message = changedSignal.createSignal();
         message.setDestination(holder_);
-        message << std::get<0>(field) << std::get<1>(field) << std::get<2>(field);
+        message << std::get<0>(field) << std::get<1>(field) << std::get<2>(field) << std::get<3>(field);
         message.send();
     }
 
@@ -293,7 +295,7 @@ private:
     /// 今の入力欄を返し、`Changed` でも知らせる。返事とシグナルの順は決まらないので、アプリはシグナルの方を使う。
     Field state(const std::string &token) {
         if (!allowed(token)) {
-            return {false, false, 0};
+            return {false, false, false, 0};
         }
         reported_ = field(nullptr);
         tell(reported_);
@@ -308,8 +310,8 @@ private:
     FCITX_OBJECT_VTABLE_METHOD(claim, "Claim", "", "s");
     FCITX_OBJECT_VTABLE_METHOD(preedit, "Preedit", "sa(sb)i", "b");
     FCITX_OBJECT_VTABLE_METHOD(commit, "Commit", "sst", "b");
-    FCITX_OBJECT_VTABLE_METHOD(state, "State", "s", "bbt");
-    FCITX_OBJECT_VTABLE_SIGNAL(changed, "Changed", "bbt");
+    FCITX_OBJECT_VTABLE_METHOD(state, "State", "s", "bbbt");
+    FCITX_OBJECT_VTABLE_SIGNAL(changed, "Changed", "bbbt");
     FCITX_OBJECT_VTABLE_SIGNAL(cancelled, "Cancelled", "");
 
     fcitx::Instance *instance_;
@@ -320,7 +322,7 @@ private:
     std::string holder_;
     std::string token_;
     std::unique_ptr<fcitx::HandlerTableEntry<fcitx::dbus::ServiceWatcherCallback>> holding_;
-    Field reported_{false, false, 0};
+    Field reported_{false, false, false, 0};
     /// 番号を付けた入力欄と、その番号。
     fcitx::TrackableObjectReference<fcitx::InputContext> numbered_;
     uint64_t number_ = 0;
