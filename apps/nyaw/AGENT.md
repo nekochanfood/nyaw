@@ -96,6 +96,7 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 | 6 | [`libpanther/starter`](../../packages/libpanther/starter/AGENT.md) | Panther のクレートだけで作る最小の VR アプリ。Panther のクレートの境界の検査を持つ。 |
 | 7 | [`libpanther/testkit`](../../packages/libpanther/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
+| 7 | [`crates/dev/features`](crates/dev/features/AGENT.md) | ビルドから外す機能を選ぶ `cargo nyaw`（開発専用）。 |
 | 7 | [`crates/dev/studio`](crates/dev/studio/AGENT.md) | nyaw を起動して台本のとおりに操作し、ウェブサイトなどに載せる UI の絵と動画を撮る（開発専用）。 |
 
 ## ドキュメントの配置方針
@@ -125,7 +126,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 ```
 
 - **カーネルとサブシステムの関係**: カーネルは設定およびフレーム進行の目的で `subsystems` を参照する。Subsystems 内部の依存順序は `os ← vr ← input / rendering`、`os ← keyboard`、`os ← apps / desktop / update`、`os ← media / notifications / ime`、`apps ← desktop / media / notifications`（アプリ情報の解決は `apps` にまとめ、Linux の起動だけ `desktop` が持つため）とし、上位層への逆参照は行わない。`audio` は他サブシステムに依存せず、位置計算には `glam` を用いる。`desktop` は `vr` に依存せず、画像の型は基盤の `pixels` を `vr` と共有する。部分クレート同士では、`compositor` が `os` に、`monado` が `openxr_scene` に、`diagnostics` が `vr`・`input`・`update`・`audio` に依存する（いずれも下位への依存）。`media` と `notifications` の `os` 依存は Linux 限定である。
-- **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル（内部部品の `kernel/overlay` を除く）・`logger`・`testkit`・`scenarios`・`studio`・ブート層（`src/main.rs` の `windows_subsystem` 属性と `build.rs` の Windows 資源の埋め込みに限る）だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
+- **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル（内部部品の `kernel/overlay` を除く）・`logger`・`testkit`・`scenarios`・`studio`・`features`・ブート層（`src/main.rs` の `windows_subsystem` 属性と `build.rs` の Windows 資源の埋め込みに限る）だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
 - **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
@@ -136,7 +137,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 
 リポジトリのルートの `clippy.toml` は、標準ライブラリのプロセス・ファイル・通信の API（`std::process::Command`、`std::fs::*`、`std::net::*`）と、`ureq`・gpui の OS 機能（`App::open_url` など）の使用を禁止する。CI の `cargo clippy --workspace --all-targets -- -D warnings` が違反を検出する。上位層は `windows` クレートに依存していないため、その API を呼ぶコードはコンパイルできない。
 
-- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `libpanther/kernel`・`libpanther/foundation/logger`・`libpanther/subsystems`・`libpanther/testkit`・`crates/dev/scenarios`・`crates/dev/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`libpanther/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
+- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `libpanther/kernel`・`libpanther/foundation/logger`・`libpanther/subsystems`・`libpanther/testkit`・`crates/dev/scenarios`・`crates/dev/studio`・`crates/dev/features` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`libpanther/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
 - **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`ui/tests/gpu` の画像出力など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
 
 ### フィーチャーによる依存の制御
@@ -146,6 +147,23 @@ VR ランタイムや重い依存関係（wgpu、minifb、OpenVR、OpenXR）は 
 - `vr` のバックエンド切り替えフィーチャー（`novr` / `openvr` / `openxr`）は、`subsystems` および `kernel` を通じて同名で転送される。
 - ワークスペース設定において、`vr`、`subsystems`、`kernel` の依存は `default-features = false` を基本とする。`kernel` の既定は最小限（基本型、モック、接続インターフェースのみ）とし、`overlay` や `kernel` 単体のテストでは重いランタイムをリンクしない。
 - 実際のアプリケーションバイナリ（`nyaw`）や、実描画・エミュレーターを必要とする `ui` および `testkit`・`scenarios` のテストでのみ必要なフィーチャーを有効化する。無効化されたランタイムへの接続要求に対しては `VrError::NoRuntime` を返す。
+
+#### リリースに含めない機能
+
+`main` に入れても一般向けのリリースには出さない機能は、フィーチャーに分けて `apps/nyaw/Cargo.toml` の `default` に並べる。ソースからのビルド（`cargo run`、CI の clippy とテスト）には含まれる。外す機能は OS ごとに決め、配布物を作るワークフローのビルドで `--features-exclude` に明示する。Windows は `release.yml` と `windows.yml`、Linux は `linux.yml` がビルドする。
+
+```bash
+cargo nyaw build --release --features-exclude="desktop-ime"   # 複数は "A;B;C"
+```
+
+`cargo nyaw` は引数をそのまま cargo に渡すので、`run` や `check` にも付けられる（[`crates/dev/features`](crates/dev/features/AGENT.md)）。
+
+- **足すとき**: `[features]` にフィーチャーを足して `default` に並べ、外す OS のワークフローの `--features-exclude` に名前を足す（外すものが無ければ `cargo build` のままでよい）。機能が下の層にあれば、同名のフィーチャーで `kernel`、`subsystems` へ転送する。
+- **外れたときの動き**: 設定などの画面には、フィーチャーではなく、機能が使えるかをカーネルに尋ねて出す。フィーチャーが無いビルドでは、下の層が使えないと答える。配布物に残ると困るもの（ファイル、PC への登録）は、`installer/smoke.ps1`（Linux は `installer/smoke.sh`）で無いことを確かめる。
+- **リリースに含めるとき**: ワークフローの `--features-exclude` から名前を消し、配布物に無いことの確認も消す。
+- **確認**: `cargo nyaw check --features-exclude="..."` で、外したビルドが通ることを確かめる。CI の clippy は外したビルドを見ない。
+
+今外しているのは、Windows の `desktop-ime` だけである。PC 全体に登録する DLL にコード署名が付くまで外す。Linux のリリースには含める。
 
 ## アプリの識別情報
 

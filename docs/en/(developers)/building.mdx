@@ -85,6 +85,28 @@ Install the Rust toolchain (Cargo 1.95 or later), Git, CMake, and a C++ compiler
   </Step>
 </Steps>
 
+## Features left out of releases
+
+Building from source includes features that public releases do not have yet. There is currently one, left out of the Windows release:
+
+- **Converting text on the desktop** (`desktop-ime`): type into other apps' input fields with nyaw's keyboard and its conversion engines. Turning it on in the settings registers a text service on the PC, which needs administrator permission. The Linux release includes this feature.
+
+<Env os="windows">
+To build the same configuration as the Windows release, pass the features to leave out to `cargo nyaw`. Separate several names with `;`, as in `"A;B"`.
+
+```bash
+cargo nyaw build --release --features-exclude="desktop-ime"
+```
+</Env>
+
+<Env os="linux">
+The Linux release leaves nothing out, so build it as is.
+
+```bash
+cargo build --release
+```
+</Env>
+
 ## Developer runtime flags
 
 | Flag | Description |

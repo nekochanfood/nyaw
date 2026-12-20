@@ -124,7 +124,7 @@ Rime の入力方式を足すだけなら、`engines/default.custom.yaml`、`eng
 
 ## ほかのアプリの入力欄への出力（`src/desktop.rs`）
 
-今は無効にしてある（`src/desktop.rs` の `ENABLED`）。使えないと答えるので、OS キーボードは OS の配列に従い、利用者の環境には何も置かない。Windows のテキスト サービスも登録できず、設定のスイッチも出ない。
+OS 側の部品は、フィーチャー `desktop` があるときだけ作る。無いビルドでは、使えないと答えて利用者の環境に何も置かず、Windows のテキスト サービスも登録できない（設定のスイッチも出ない）。前に登録したものを解くことはできる（アンインストーラーが呼ぶ）。有効にするかはアプリが選ぶ。
 
 変換した文字を、OS で選択中のアプリの入力欄に出す。変換はこのクレートのエンジンが行い、候補はアプリのキーボードに出すので、OS 側に置く部品は、変換中の文字列の表示と、確定した文字列の入力だけをする。Linux では fcitx5 のアドオン、Windows ではテキスト サービスを使う。
 
@@ -168,9 +168,9 @@ Rime の入力方式を足すだけなら、`engines/default.custom.yaml`、`eng
 ## テスト
 
 - `cargo test -p ime` は、偽のエンジンでワーカーの動作（打鍵の順序、落ちたときの扱い）を検証する。
-- `cargo test -p ime -- --ignored --test-threads=1` は、実際のエンジンで変換する。
+- `cargo test -p ime --features desktop -- --ignored --test-threads=1` は、実際のエンジンで変換する。
   - Windows では、`panther-mozc.exe` と `panther-ime/` をテストの実行ファイルの親のどれか（`target/debug` など）に置く。`cargo build` が作れば、そこにある。`windows.yml` でも実行する。学習はテストごとの一時フォルダーに置き、テストの後に消す。
   - Linux では、`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul` が要る。設定は一時フォルダーに置くが、mozc などの学習はデスクトップと共有する。学習の影響を避けるには、`HOME` と `XDG_CONFIG_HOME`、`XDG_DATA_HOME` を一時フォルダーにして実行する（`XDG_CONFIG_HOME` などが設定されていると、`HOME` だけを変えてもデスクトップの学習を使うエンジンがある）。rustup と cargo は `HOME` から探すので、変える前の場所を `RUSTUP_HOME` と `CARGO_HOME` に渡す（例: `RUSTUP_HOME=~/.rustup CARGO_HOME=~/.cargo HOME=$tmp XDG_CONFIG_HOME=$tmp/.config XDG_DATA_HOME=$tmp/.local/share cargo test ...`。`~` は `HOME` を変える前に展開される）。
   - `engines_of_many_languages_convert` は、入っているエンジンだけを確かめる。対象には、上のほかに `fcitx5-rime`、`fcitx5-table-extra`、`fcitx5-table-other`、`fcitx5-anthy`、`fcitx5-kkc`、`fcitx5-skk`、`fcitx5-unikey`、`fcitx5-m17n`、`fcitx5-sayura`、Meltype がある。
   - `the_text_service_writes_into_other_apps` は、テキスト サービスを PC に登録し、別のプロセスの入力欄（64 ビットと 32 ビット）に出す。PC の設定を変えるので、`PANTHER_TEST_TSF` を設定した使い捨ての環境（CI、Windows Sandbox）で、管理者として実行する。
-  - Linux の `cargo test -p ime desktop:: -- --ignored` は、使い捨ての D-Bus と fcitx5 にアドオンを読み込ませ、入力欄を持つアプリの役をして、届いた文字列を確かめる。利用者の fcitx5 と設定には触れない。
+  - Linux の `cargo test -p ime --features desktop desktop:: -- --ignored` は、使い捨ての D-Bus と fcitx5 にアドオンを読み込ませ、入力欄を持つアプリの役をして、届いた文字列を確かめる。利用者の fcitx5 と設定には触れない。

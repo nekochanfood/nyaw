@@ -235,21 +235,23 @@ fn learn_owner(bus: &Connection, owner: &Owner, generation: &AtomicU64, asked: u
 }
 
 /// アドオンを使い（`Claim`）、今の入力欄を尋ねる（答えは `Changed` で届く）。読み込まれていなければ読み込ませる。登録は、読み込まれて
-/// いるときも新しくする（アプリを更新した後に fcitx5 が起動し直すと、新しいアドオンになる）。
+/// いるときも、使えたら新しくする（アプリを更新した後に fcitx5 が起動し直すと、新しいアドオンになる）。ほかの接続が使っている
+/// ときは、登録を書き換えない（使っているほかのプロセスのアドオンを、fcitx5 が次に読み込むものごと差し替えない）。
 fn ensure(bus: &Connection, target: &Target, token: &Token) -> Result<()> {
     // 起動し直すたびに別のスレッドで尋ねるので、同じファイルを同時に書かないよう一つずつにする。
     static ENSURING: Mutex<()> = Mutex::new(());
     let _ensuring = ENSURING.lock().unwrap_or_else(|e| e.into_inner());
-    let registered = register(target);
     let claimed = match claim(bus) {
         Ok(claimed) => {
-            if let Err(e) = registered {
+            if !claimed.is_empty()
+                && let Err(e) = register(target)
+            {
                 logger::warn!("cannot update the fcitx5 addon", error = e);
             }
             claimed
         }
         Err(_) => {
-            registered?;
+            register(target)?;
             call(bus, CONTROLLER, "Refresh", &())?;
             claim(bus)?
         }

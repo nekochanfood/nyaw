@@ -4,7 +4,8 @@
 //! - `panther-mozc.exe`（日本語）: mozc のソースからビルドする（`mozc/build.sh`。10〜20 分）。`PANTHER_SKIP_MOZC` があれば作らない。
 //! - `panther-ime/`（中国語と韓国語）: librime と libhangul から作る（`engines/build.rs`。数分）。`PANTHER_SKIP_IME` があれば作らない。
 //!
-//! - `panther-tsf/`（ほかのアプリの入力欄への出力）: `tsf/desktop.cpp` から作る（数秒）。`PANTHER_SKIP_TSF` があれば作らない。
+//! - `panther-tsf/`（ほかのアプリの入力欄への出力）: `tsf/desktop.cpp` から作る（数秒）。フィーチャー `desktop` が無いか、
+//!   `PANTHER_SKIP_TSF` があれば作らない。
 //!   作った DLL は実行ファイルにも埋め込む（[`bundle`]）。PC に登録するときは、埋め込んだものを写す（利用者が書き換えられる
 //!   インストール先の DLL を、管理者の権限で写さない）。
 //!
@@ -41,15 +42,22 @@ fn main() {
         &["panther-ime.exe", "rime.dll", "hanja.txt", "THIRDPARTY.txt"],
         engines::build,
     );
-    let tsf = place(
-        "PANTHER_SKIP_TSF",
-        "tsf",
-        "panther-tsf",
-        "panther-tsf",
-        &TSF,
-        tsf::build,
-    );
-    bundle(tsf.as_deref());
+    let tsf = desktop().then(|| {
+        place(
+            "PANTHER_SKIP_TSF",
+            "tsf",
+            "panther-tsf",
+            "panther-tsf",
+            &TSF,
+            tsf::build,
+        )
+    });
+    bundle(tsf.flatten().as_deref());
+}
+
+/// ほかのアプリの入力欄への出力に使う部品を作るか（フィーチャー `desktop`）。
+fn desktop() -> bool {
+    std::env::var_os("CARGO_FEATURE_DESKTOP").is_some()
 }
 
 /// テキスト サービスの DLL（64 ビット、32 ビット）と、実行ファイルに埋め込むときに場所を渡す環境変数。
@@ -57,7 +65,7 @@ const TSF: [&str; 2] = ["panther-tsf-x64.dll", "panther-tsf-x86.dll"];
 const TSF_ENV: [&str; 2] = ["PANTHER_TSF_X64", "PANTHER_TSF_X86"];
 
 /// テキスト サービスの DLL を、`src/desktop/windows/registration.rs` が `include_bytes!` で埋め込めるように、場所を環境変数で
-/// 渡す。作らなかったとき（`PANTHER_SKIP_TSF`、Windows 以外で作るとき）と作れなかったときは、空のファイルを渡す（登録できない）。
+/// 渡す。作らなかったとき（`desktop` が無い、`PANTHER_SKIP_TSF`、Windows 以外で作るとき）と作れなかったときは、空のファイルを渡す（登録できない）。
 fn bundle(built: Option<&std::path::Path>) {
     let windows = std::env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "windows");
     if !windows {
@@ -92,7 +100,7 @@ fn main() {
 }
 
 /// fcitx5 のアドオンを作り、実行ファイルの隣（`target/<profile>`）に置く。候補の説明を分ける `fcitx5-panther.so` と、
-/// デスクトップの入力欄へ出す `fcitx5-panther-desktop.so` の 2 つである。fcitx5 の開発ファイル（pkg-config の `Fcitx5Core` と
+/// デスクトップの入力欄へ出す `fcitx5-panther-desktop.so`（フィーチャー `desktop` があるときだけ）の 2 つである。fcitx5 の開発ファイル（pkg-config の `Fcitx5Core` と
 /// `Fcitx5Module`）が要る。`PANTHER_SKIP_FCITX` があれば作らない。作れなくても `cargo build` は停止しない（候補の説明は字と
 /// 一緒に出て、デスクトップの入力欄へは出せなくなる）。候補の説明は fcitx5 5.1.9 からあるので、それより前の版では
 /// `fcitx5-panther.so` を作らない（警告も出さない）。配布物には、作れたときだけ `installer/linux.sh` が入れる。
@@ -120,6 +128,7 @@ mod linux {
         // 作らなかったときも作れなかったときも、前に置いたものを残さない（残すと配布物に入る）。
         let bin = bin(&out);
         if let Ok(bin) = &bin {
+            watch_switch(bin)?;
             for name in [NOTES, DESKTOP] {
                 match fs::remove_file(bin.join(format!("{name}.so"))) {
                     Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
@@ -171,15 +180,39 @@ mod linux {
             // 動いている fcitx5 が読み込んだファイルを書き換えないよう、写してから名前を変える。
             let partial = bin.join(format!("{name}.so.partial"));
             fs::copy(&built, &partial)?;
-            fs::rename(&partial, bin.join(format!("{name}.so")))?;
+            let placed = bin.join(format!("{name}.so"));
+            fs::rename(&partial, &placed)?;
+            // フィーチャーを変えたビルドが消したら、戻したときに置き直す。毎回実行し直さないよう、日時は `mark` と同じにする。
+            fs::File::options()
+                .write(true)
+                .open(&placed)?
+                .set_modified(SystemTime::UNIX_EPOCH)?;
+            println!("cargo:rerun-if-changed={}", placed.display());
             Ok::<_, Box<dyn Error>>(())
         };
-        build(DESKTOP, "fcitx/desktop.cpp", None)?;
+        if super::desktop() {
+            build(DESKTOP, "fcitx/desktop.cpp", None)?;
+        }
         if at_least("5.1.9") {
             let space = at_least("5.1.20").then_some("-DPANTHER_SPACE_BETWEEN_COMMENT");
             build(NOTES, "fcitx/panther.cpp", space)?;
         }
         mark(&done)
+    }
+
+    /// フィーチャー `desktop` を切り替えて戻すと、Cargo は戻した側の構成で前に動いた結果を使い回し、この処理を走らせない。
+    /// そのままでは、もう一方の構成が置いた（または消した）アドオンが残る。そこで構成ごとの印を置き、自分の印は今の日時に
+    /// 更新し、もう一方の構成の印を見張る（もう一方が動いたら、こちらも次のビルドで走り直す）。
+    fn watch_switch(bin: &Path) -> Result<(), Box<dyn Error>> {
+        let stamp = |desktop: bool| bin.join(format!("fcitx5-panther.desktop-{desktop}.stamp"));
+        let other = stamp(!super::desktop());
+        // 見張るファイルが無いと毎回走り直すので、まだ無ければ古い日時で作る。
+        if !other.exists() {
+            fs::File::create(&other)?.set_modified(SystemTime::UNIX_EPOCH)?;
+        }
+        println!("cargo:rerun-if-changed={}", other.display());
+        fs::File::create(stamp(super::desktop()))?.set_modified(SystemTime::now())?;
+        Ok(())
     }
 
     const NOTES: &str = "fcitx5-panther";

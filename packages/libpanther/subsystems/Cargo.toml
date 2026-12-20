@@ -10,6 +10,8 @@ default = ["novr", "openvr", "openxr"]
 novr = ["vr/novr"]
 openvr = ["vr/openvr"]
 openxr = ["vr/openxr"]
+# ほかのアプリの入力欄への出力（ime の `desktop`）
+desktop-ime = ["ime/desktop"]
 rendering-host = ["rendering/gpui"]
 test-support = ["vr/test-support", "desktop/test-support", "keyboard/test-support"]
 

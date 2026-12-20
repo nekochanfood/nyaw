@@ -57,7 +57,7 @@ fn layer(name: &str, panther: Option<&str>) -> Option<u8> {
             5
         }
         "nyaw" | "app_shell" => 6,
-        "scenarios" | "studio" => 7,
+        "scenarios" | "studio" | "features" => 7,
         _ => return None,
     })
 }

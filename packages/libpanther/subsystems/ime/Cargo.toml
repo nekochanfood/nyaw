@@ -4,6 +4,10 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 
+[features]
+# ほかのアプリの入力欄への出力に使う、OS 側の部品（fcitx5 のアドオン、テキスト サービス）を作る。無ければ、使えないと答える
+desktop = []
+
 [dependencies]
 logger.workspace = true
 # 変換エンジンの設定と辞書の保存先
