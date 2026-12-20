@@ -187,7 +187,8 @@ fn the_text_service_writes_into_other_apps() {
     assert!(supported());
     let before = active();
 
-    let desktop = Desktop::start();
+    // 機能を無効にしていても、実際の部品で確かめる。
+    let desktop = Desktop::with_host(supported, open);
     let mut events = Vec::new();
     let mut field = |what: &str, desktop: &Desktop, wanted: &dyn Fn(&Event) -> bool| {
         until(what, || {

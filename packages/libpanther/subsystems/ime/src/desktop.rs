@@ -35,7 +35,8 @@ mod platform {
     }
 }
 
-/// この機能を使うか。`false` の間は、どの環境でも使えないと答え、OS 側の部品を置かず、つながない。
+/// この機能を使うか。`false` の間は、どの環境でも使えないと答え、OS 側の部品を置かず、登録せず、つながない。登録を解くことは
+/// できる（アンインストーラーが呼ぶ）。
 const ENABLED: bool = false;
 
 /// 部品を PC に登録しないと使えない環境（Windows）の登録。ほかの環境では、つなぐときに部品を置くので登録は要らない。
@@ -69,6 +70,7 @@ pub fn run_registration(args: &[String]) -> Option<bool> {
         return None;
     }
     let result = match on.as_str() {
+        "on" if !ENABLED => Err("disabled in this version".into()),
         "on" => registration::run(true),
         "off" => registration::run(false),
         _ => Err("expected on or off".into()),
@@ -371,6 +373,8 @@ mod tests {
         if ENABLED {
             return;
         }
+        let register = [REGISTER.to_string(), "on".to_string()];
+        assert_eq!(run_registration(&register), Some(false));
         let desktop = Desktop::start();
         desktop.send(Command::Check);
         desktop.send(Command::Connect);
@@ -380,6 +384,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         let events = desktop.take_events();
+        assert!(events.contains(&Event::Registered(None)), "{events:?}");
         assert!(events.contains(&Event::Supported(false)), "{events:?}");
         assert!(events.contains(&Event::Connected(false)), "{events:?}");
     }

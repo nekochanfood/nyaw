@@ -49,7 +49,6 @@ $files = 'nyaw.exe', 'phonon.dll', 'steamaudio-THIRDPARTY.md',
     'panther-mozc.exe', 'panther-mozc-THIRDPARTY.html',
     'panther-ime\panther-ime.exe', 'panther-ime\THIRDPARTY.txt', 'panther-ime\hanja.txt',
     'panther-ime\rime\build\pinyin_simp.table.bin', 'panther-ime\rime\opencc\t2tw.json',
-    'panther-tsf\panther-tsf-x64.dll', 'panther-tsf\panther-tsf-x86.dll',
     'LICENSE-MPL', 'LICENSE-BRAND', 'LICENSE-MIT', 'LICENSE-APACHE'
 foreach ($file in $files) {
     if (-not (Test-Path (Join-Path $app $file))) { throw "$file was not installed" }
@@ -107,19 +106,14 @@ if ($text -notmatch 'emulator compositing on GPU') { throw 'the emulator did not
 if ($text -notmatch 'audio output state') { throw 'the audio thread did not start' }
 if ($text -match 'steam audio unavailable') { throw 'Steam Audio was not loaded' }
 
-# ほかのアプリの入力欄で変換するためのテキスト サービス。ランナーは管理者なので、許可の画面を出さずに登録できる。
-# 登録したまま削除して、アンインストーラーが登録を解くことを確かめる
+# ほかのアプリの入力欄で変換するためのテキスト サービスは無効にしているので、管理者でも登録できないことを確かめる
 Write-Host '== text service'
 $service = 'HKLM:\Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}'
-Invoke-Checked (Join-Path $app 'nyaw.exe') @('--register-ime', 'on')
-$library = (Get-ItemProperty "$service\InprocServer32").'(default)'
-if (-not $library.StartsWith("$env:ProgramFiles\nyaw\ime\") -or -not (Test-Path $library)) {
-    throw "the text service is registered at '$library'"
-}
+$register = Start-Process -FilePath (Join-Path $app 'nyaw.exe') -ArgumentList '--register-ime', 'on' -PassThru -Wait
+if ($register.ExitCode -eq 0 -or (Test-Path $service)) { throw 'the disabled text service was registered' }
 
 Write-Host '== uninstall'
 Invoke-Checked (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
-if (Test-Path $service) { throw 'the text service is still registered' }
 # アンインストーラーは自身の複製に処理を引き継いで終了するため、削除の完了を待つ
 $installed = Join-Path $app 'nyaw.exe'
 for ($i = 0; $i -lt 60 -and (Test-Path $installed); $i++) { Start-Sleep -Seconds 1 }
