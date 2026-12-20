@@ -166,7 +166,7 @@ impl Toast {
             // 画面のテストでは動かさない（動いている途中のカードを押さないように）。出たまま描き直さないことがあるので、
             // しばらく描かなくても積み直さない（出し直すときは `replay` と、隠れている間の `begin`）。
             // カードの高さ（下のカードを押し下げる・詰める）は、入りも出もゆっくり動き出してゆっくり止まる。
-            stack: Entering::new(!cx.has_global::<design::Motion>())
+            stack: Entering::new(!design::drive::driven(cx))
                 .without_idle_replay()
                 .with_grow(Motion::Morph),
             boxes: Rc::default(),
