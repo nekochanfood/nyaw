@@ -80,32 +80,42 @@ fn fields_not_in_front_are_refused() {
     assert_eq!(received.try_iter().count(), 1);
 }
 
+/// 前の入力欄へ送れなかったことで、同じウィンドウの新しい入力欄を消さない。
+#[test]
+fn a_failure_on_an_old_field_keeps_the_new_one() {
+    let (events, received) = mpsc::channel();
+    let shared = Shared::new(events, |_| true);
+    for number in [3, 4] {
+        assert!(shared.receive(5, FIELD, &field(1, 0, number, 1)));
+    }
+    assert!(!shared.leave(5 << 32 | 3));
+    assert_eq!(shared.id.load(Ordering::Acquire), 5 << 32 | 4);
+    assert!(shared.leave(5 << 32 | 4));
+    assert!(!shared.leave(0));
+    assert_eq!(received.try_iter().last(), Some(Event::Field(None)));
+}
+
 /// 確定は、今の入れる先のサービスが書き終えたと知らせるまで待つ。ほかから届いた知らせでは終えない。
 #[test]
 fn commits_wait_until_the_service_has_written_them() {
     let (events, _received) = mpsc::channel();
-    let shared = Arc::new(Shared::new(events, |_| true));
+    let shared = Shared::new(events, |_| true);
     assert!(shared.receive(5, FIELD, &field(1, 0, 3, 1)));
     let done = |token: u8, serial: u32| {
         let mut bytes = vec![token; TOKEN];
         bytes.extend(serial.to_ne_bytes());
         bytes
     };
-    let notifier = shared.clone();
-    let started = Instant::now();
-    let thread = thread::spawn(move || {
-        thread::sleep(Duration::from_millis(50));
-        assert!(notifier.receive(5, DONE, &done(2, 1)));
-        assert!(notifier.receive(6, DONE, &done(1, 1)));
-        thread::sleep(Duration::from_millis(50));
-        assert!(notifier.receive(5, DONE, &done(1, 1)));
-    });
-    shared.wait(5, 1);
-    let waited = started.elapsed();
-    thread.join().unwrap();
-    assert!(waited >= Duration::from_millis(100), "{waited:?}");
-    assert!(waited < COMMIT_WAIT, "{waited:?}");
+    assert!(shared.receive(5, DONE, &done(2, 1)));
+    assert!(shared.receive(6, DONE, &done(1, 1)));
+    assert_eq!(*shared.done.lock().unwrap(), 0);
     // 知らせが来なければ、上限まで待って戻る。
+    let started = Instant::now();
+    shared.wait(5, 1);
+    assert!(started.elapsed() >= COMMIT_WAIT);
+    assert!(shared.receive(5, DONE, &done(1, 1)));
+    assert_eq!(*shared.done.lock().unwrap(), 1);
+    shared.wait(5, 1);
     let started = Instant::now();
     shared.wait(5, 2);
     assert!(started.elapsed() >= COMMIT_WAIT);
@@ -210,6 +220,7 @@ fn the_text_service_writes_into_other_apps() {
         ("System32", "plain"),
         ("System32", "rich"),
         ("SysWOW64", "plain"),
+        ("System32", "scoped"),
     ] {
         let name = format!("{system} {kind}");
         println!("{name}");
@@ -223,7 +234,7 @@ fn the_text_service_writes_into_other_apps() {
         let Event::Field(Some(shown)) = shown else {
             unreachable!()
         };
-        assert!(!shown.secret, "{name}");
+        assert_eq!(shown.secret, kind == "scoped", "{name}");
         desktop.send(Command::Preedit {
             segments: vec![segment("きょうは", true), segment("はれ", false)],
             cursor: Some("きょうは".len()),

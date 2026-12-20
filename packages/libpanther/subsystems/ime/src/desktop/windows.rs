@@ -155,45 +155,57 @@ impl Link {
         }
     }
 
-    /// 今の入力欄に、合言葉と入力欄の番号、依頼の番号 `serial` を付けて送る。
-    fn send(&self, kind: usize, serial: u32, bytes: &[u8]) -> Result<()> {
-        let (field, message) = {
+    /// 今の入力欄に、合言葉と入力欄の番号、依頼の番号 `serial` を付けて送り、送った先のウィンドウを返す。`expected` があれば、
+    /// 今の入力欄がその番号（[`Field::id`]）のときだけ送る。
+    fn send(&self, kind: usize, serial: u32, bytes: &[u8], expected: Option<u64>) -> Result<isize> {
+        let (field, id, message) = {
             let token = self
                 .shared
                 .changing
                 .lock()
                 .unwrap_or_else(|e| e.into_inner());
             let field = self.shared.field.load(Ordering::Acquire);
-            let number = self.shared.id.load(Ordering::Acquire) as u32;
+            let id = self.shared.id.load(Ordering::Acquire);
+            if expected.is_some_and(|expected| expected != id) {
+                return Err("the input field lost the focus".into());
+            }
             let mut message = Vec::with_capacity(TOKEN + 8 + bytes.len());
             message.extend(*token);
-            message.extend(number.to_ne_bytes());
+            message.extend((id as u32).to_ne_bytes());
             message.extend(serial.to_ne_bytes());
             message.extend(bytes);
-            (field, message)
+            (field, id, message)
         };
         if field == 0 {
             return Err("no input field has the focus".into());
         }
         // 前面のアプリが変わっていたら（入力欄の知らせより先に）、そのアプリには送らない。
         if !(self.shared.in_front)(field) {
-            self.shared.leave(field);
+            if self.shared.leave(id) {
+                select_again(self.thread());
+            }
             return Err("the input field is no longer in front".into());
         }
         let sent = copy_data(self.server, field, kind, &message);
         // 入力欄のあったプロセスが終わっていたか、応答しなかった。応答しなかっただけなら、間を空けて今の入力欄を尋ね直す
         // （同じ入力欄のままでも、サービスは知らせ直さないため）。届かなかった文字列は送り直さない（相手が受け取っていれば、
-        // 二重に入る）。
-        if sent.is_err()
-            && self.shared.leave(field)
-            && unsafe { IsWindow(Some(hwnd(field))) }.as_bool()
-        {
-            let server = self.server;
-            let _ = thread::Builder::new()
-                .name("ime-field-ask".into())
-                .spawn(move || ask_again(server, field));
+        // 二重に入る）。送る間に別の入力欄へ移っていたら、その欄は残す。
+        if sent.is_err() && self.shared.leave(id) {
+            if unsafe { IsWindow(Some(hwnd(field))) }.as_bool() {
+                let server = self.server;
+                let _ = thread::Builder::new()
+                    .name("ime-field-ask".into())
+                    .spawn(move || ask_again(server, field));
+            } else {
+                select_again(self.thread());
+            }
         }
-        sent
+        sent.map(|()| field)
+    }
+
+    /// [`serve`] のスレッド。
+    fn thread(&self) -> u32 {
+        unsafe { GetWindowThreadProcessId(hwnd(self.server), None) }
     }
 }
 
@@ -211,26 +223,22 @@ impl Shared {
         }
     }
 
-    /// 入れる先が `field` のままなら、無くして知らせる。`token` があれば、入れる先の合言葉と同じときだけにする。
-    fn leave_with(&self, field: isize, token: Option<&Token>) -> bool {
+    /// 入れる先が `current` を満たせば、無くして知らせる。
+    fn leave_if(&self, current: impl FnOnce(&Token) -> bool) -> bool {
         let mut known = self.changing.lock().unwrap_or_else(|e| e.into_inner());
-        if token.is_some_and(|token| token != &*known) {
+        if self.field.load(Ordering::Acquire) == 0 || !current(&known) {
             return false;
         }
-        let left = self
-            .field
-            .compare_exchange(field, 0, Ordering::AcqRel, Ordering::Acquire)
-            .is_ok();
-        if left {
-            self.id.store(0, Ordering::Release);
-            *known = [0; TOKEN];
-            let _ = self.events.send(Event::Field(None));
-        }
-        left
+        self.field.store(0, Ordering::Release);
+        self.id.store(0, Ordering::Release);
+        *known = [0; TOKEN];
+        let _ = self.events.send(Event::Field(None));
+        true
     }
 
-    fn leave(&self, field: isize) -> bool {
-        self.leave_with(field, None)
+    /// 入れる先が、番号 `id`（[`Field::id`]）の入力欄のままなら、無くして知らせる。
+    fn leave(&self, id: u64) -> bool {
+        self.leave_if(|_| self.id.load(Ordering::Acquire) == id)
     }
 
     /// 今の入れる先（ウィンドウ `from`、合言葉 `token`）からの知らせか。
@@ -265,8 +273,11 @@ impl Shared {
                         id,
                         secret: secret != 0,
                     })));
-                } else if self.leave_with(from, Some(&token)) {
-                    select_again();
+                } else if self
+                    .leave_if(|known| self.field.load(Ordering::Acquire) == from && token == *known)
+                {
+                    // 知らせは [`serve`] のスレッドで受ける。
+                    select_again(unsafe { GetCurrentThreadId() });
                 }
                 true
             }
@@ -358,21 +369,18 @@ impl Host for Link {
         if self.shared.field.load(Ordering::Acquire) == 0 {
             return Ok(());
         }
-        self.send(PREEDIT, 0, &encode(segments, cursor))
+        self.send(PREEDIT, 0, &encode(segments, cursor), None)
+            .map(drop)
     }
 
     fn commit(&self, text: &str, field: u64) -> Result<()> {
-        // 頼んだ後に別の入力欄へフォーカスが移っていたら入れない。
-        if self.shared.id.load(Ordering::Acquire) != field {
-            return Err("the input field lost the focus".into());
-        }
-        let window = self.shared.field.load(Ordering::Acquire);
         let serial = self
             .shared
             .serial
             .fetch_add(1, Ordering::AcqRel)
             .wrapping_add(1);
-        self.send(COMMIT, serial, &utf16(text))?;
+        // 頼んだ後に別の入力欄へフォーカスが移っていたら入れない。
+        let window = self.send(COMMIT, serial, &utf16(text), Some(field))?;
         // すぐに書かせない入力欄では、後で書かれる。書き終えるまで戻らず、続けて打たれたキーを先に送らせない。
         self.shared.wait(window, serial);
         Ok(())
@@ -529,12 +537,12 @@ extern "system" fn foreground_changed(
     _: u32,
     _: u32,
 ) {
-    select_again();
+    select_again(unsafe { GetCurrentThreadId() });
 }
 
-/// [`serve`] のスレッドから、サービスを選択し直すように頼む。
-fn select_again() {
-    let _ = unsafe { PostThreadMessageW(GetCurrentThreadId(), SELECT, WPARAM(0), LPARAM(0)) };
+/// [`serve`] のスレッド `thread` に、サービスを選択し直すように頼む。
+fn select_again(thread: u32) {
+    let _ = unsafe { PostThreadMessageW(thread, SELECT, WPARAM(0), LPARAM(0)) };
 }
 
 fn window(shared: &Arc<Shared>) -> Result<HWND> {

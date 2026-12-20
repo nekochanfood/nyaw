@@ -117,7 +117,8 @@ pub(in super::super) fn registered() -> Option<bool> {
 }
 
 /// 今の版で登録していて、使えるか。64 ビットと 32 ビットの両方の登録が、埋め込んだ DLL と同じ内容のものを指していなければ、
-/// 登録し直すまで使わない（片方の DLL が消えた、同じ版の DLL を直した）。
+/// 登録し直すまで使わない（片方の DLL が消えた、同じ版の DLL を直した）。別の場所の実行ファイルで登録したものも使わない（DLL は、
+/// 登録した実行ファイルにしか入力欄を知らせない）。
 pub(in super::super) fn usable() -> bool {
     let Some(bundled) = bundled() else {
         return false;
@@ -125,7 +126,11 @@ pub(in super::super) fn usable() -> bool {
     let placed = bundled.iter().zip(READ_VIEWS).all(|(bytes, view)| {
         library(view).is_some_and(|path| fs::read(path).is_ok_and(|placed| placed == *bytes))
     });
-    version() == Some(PROTOCOL) && placed
+    let host = string(&class_key(), HOST, RRF_SUBKEY_WOW6464KEY);
+    let ours = std::env::current_exe().is_ok_and(|exe| {
+        host.is_some_and(|host| host.to_lowercase() == exe.to_string_lossy().to_lowercase())
+    });
+    version() == Some(PROTOCOL) && ours && placed
 }
 
 /// 登録した取り決めの版。
@@ -136,16 +141,20 @@ fn version() -> Option<u32> {
 
 /// 見え方 `view` で登録した DLL。
 fn library(view: REG_ROUTINE_FLAGS) -> Option<PathBuf> {
-    let key = format!(r"{}\InprocServer32", class_key());
-    let path = read_in(HKEY_LOCAL_MACHINE, &key, "", RRF_RT_REG_SZ, view)?;
-    let units: Vec<u16> = path
+    string(&format!(r"{}\InprocServer32", class_key()), "", view).map(Into::into)
+}
+
+/// 登録の鍵 `key` の文字列の値 `name`。
+fn string(key: &str, name: &str, view: REG_ROUTINE_FLAGS) -> Option<String> {
+    let value = read_in(HKEY_LOCAL_MACHINE, key, name, RRF_RT_REG_SZ, view)?;
+    let units: Vec<u16> = value
         .as_chunks::<2>()
         .0
         .iter()
         .map(|unit| u16::from_ne_bytes(*unit))
         .take_while(|unit| *unit != 0)
         .collect();
-    Some(String::from_utf16(&units).ok()?.into())
+    String::from_utf16(&units).ok()
 }
 
 /// 管理者の許可を求めて、このアプリを起動し直し、[`run`] を行わせる。終わるまで待つ。

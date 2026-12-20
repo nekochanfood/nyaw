@@ -206,8 +206,9 @@ public:
         return S_OK;
     }
     STDMETHODIMP Skip(ULONG count) override {
-        at_ = std::min<ULONG>(2, at_ + std::min<ULONG>(2, count));
-        return S_OK;
+        const ULONG left = 2 - at_;
+        at_ += std::min(left, count);
+        return count <= left ? S_OK : S_FALSE;
     }
 
 private:
@@ -497,13 +498,20 @@ private:
                 continue;
             }
             ComPtr<ITfContext> context = composition_ ? context_ : Focused();
-            // 知らせた後に伏せる欄になっていたら、変換中の文字列も確定した文字列も書かない。
+            // 知らせた後に伏せる欄になっていたら、変換中の文字列も確定した文字列も書かない。伏せる欄と知らせてあれば、確定は
+            // 変換を通していない字なので書く。
             if (Accepts(context.Get()) && Secret(context.Get())) {
-                Leave();
-                Finished(work);
-                told_ = false;
-                Later();
-                continue;
+                const bool known = last_[0] && last_[1] && last_[2] == field_;
+                if (!known || !work.commit) {
+                    Leave();
+                    Finished(work);
+                    if (!known) {
+                        // 別の入力欄とみなし、知らせる前に頼まれた残りの依頼も書かない。
+                        ++field_;
+                        Later();
+                    }
+                    continue;
+                }
             }
             // 入力欄に書けなかった確定は、キーで打つ。前面がこのスレッドのウィンドウでなければ、別のアプリに届くので打たない。
             if (!Write(work, context)) {
@@ -583,6 +591,7 @@ private:
     // 書くことを頼めたか。頼めたときは、書き終えたときに Finished を呼ぶ。
     bool Write(const Work& work, const ComPtr<ITfContext>& context) {
         if (!Accepts(context.Get())) return false;
+        const DWORD order = ++order_;
         if (!composition_ && work.text.empty()) {
             Finished(work);
             return true;
@@ -590,10 +599,10 @@ private:
         ComPtr<Service> self = this;
         // すぐに書けない入力欄では、書けるようになってから書かれる（非同期）。書けたかは書くときに分かるので、書けなかったときの
         // 後始末もそこで行う。ここで偽を返すのは、書くことを頼めなかったときだけにする。
-        auto edit = [self, context, work](TfEditCookie cookie) {
+        auto edit = [self, context, work, order](TfEditCookie cookie) {
             HRESULT result = E_FAIL;
-            // 待つ間に入力欄が変わっていたら、新しい欄には書かない。
-            if (work.field == self->field_) {
+            // 待つ間に入力欄が変わっていたら、新しい欄には書かない。待つ間に次の依頼が来ていたら、古い変換中の文字列は出さない。
+            if (work.field == self->field_ && (work.commit || order == self->order_)) {
                 result = self->Replace(cookie, context.Get(), work);
                 if (FAILED(result)) self->Failed(cookie, work);
             }
@@ -760,13 +769,20 @@ private:
             KillTimer(window_, 1);
         }
         const bool accepts = server && Accepts(context.Get()) && !Above(server);
-        Tell(accepts, accepts && Secret(context.Get()));
+        const bool secret = accepts && Secret(context.Get());
+        // 伏せるかどうかが変わったら、別の入力欄とみなす（知らせる前に頼まれた、変換した字を書かない）。
+        if (accepts && last_[0] && last_[2] == field_ && !!last_[1] != secret) ++field_;
+        Tell(accepts, secret);
     }
 
     void Watch() {
-        if (active_ && !Server()) {
+        if (!active_) return;
+        if (!Server()) {
             Finish();
             RestorePrevious();
+        } else if (!told_) {
+            // アプリが応答しなかった。届くまで知らせ直す。
+            Later();
         }
     }
 
@@ -821,6 +837,7 @@ private:
     bool waiting_ = false;  // kReport を送った
     bool told_ = false;     // last_ をアプリに知らせた
     DWORD field_ = 0;
+    DWORD order_ = 0;  // 最後に書くことを頼んだ依頼（Write）の番号
     DWORD last_[3] = {};
     BYTE token_[kTokenSize] = {};  // 入力欄を知らせたアプリにだけ渡す合言葉
 };

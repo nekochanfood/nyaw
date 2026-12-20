@@ -44,6 +44,10 @@ ChangesAssociations=yes
 Name: "en"; MessagesFile: "compiler:Default.isl"
 Name: "ja"; MessagesFile: "compiler:Languages\Japanese.isl"
 
+[CustomMessages]
+en.TextServiceRemains=The nyaw input method is still registered on this PC. Removing it needs administrator permission.%n%nChoose Retry to try again, or Cancel to uninstall nyaw and leave it registered.
+ja.TextServiceRemains=nyaw の入力メソッドの登録が、この PC に残っています。登録を解くには管理者の許可が必要です。%n%nもう一度試すには「再試行」を、登録を残したまま nyaw を削除するには「キャンセル」を選んでください。
+
 [Files]
 Source: "..\target\release\nyaw.exe"; DestDir: "{app}"; Flags: ignoreversion
 ; Steam Audio。`cargo build` で packages/libpanther/subsystems/audio/build.rs が配置する。存在しなければ（ダウンロード失敗時）ここでエラーになる
@@ -130,7 +134,7 @@ begin
 end;
 
 // 設定で登録したテキスト サービスは PC 全体のものなので、ファイルを消す前に、管理者の許可を求めて登録を解く。
-// 許可されなければ残る（nyaw が動いていない間は選択されない）。CLSID は packages/libpanther/subsystems/ime/src/desktop/windows.rs と同じ
+// 解けなければ、もう一度試すかを尋ねる（nyaw.exe を消した後では解けない）。残っても、nyaw が動いていない間は選択されない。CLSID は packages/libpanther/subsystems/ime/src/desktop/windows.rs と同じ
 procedure UnregisterTextService;
 var
   Code: Integer;
@@ -139,8 +143,14 @@ begin
   if not RegKeyExists(HKLM64, 'Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}') and
      not RegKeyExists(HKLM32, 'Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}') then
     Exit;
-  if not ShellExec('runas', ExpandConstant('{app}\nyaw.exe'), '--register-ime off', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+  while not ShellExec('runas', ExpandConstant('{app}\nyaw.exe'), '--register-ime off', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) do
+  begin
     Log('The text service is still registered.');
+    if UninstallSilent then
+      Exit;
+    if SuppressibleMsgBox(CustomMessage('TextServiceRemains'), mbError, MB_RETRYCANCEL, IDCANCEL) <> IDRETRY then
+      Exit;
+  end;
 end;
 
 // プラグインのパッケージ（.nyawplugin）の関連付けの既定値は、nyaw の値のままのときだけ消す
