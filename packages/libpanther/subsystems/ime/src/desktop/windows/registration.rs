@@ -118,21 +118,19 @@ pub(in super::super) fn registered() -> Option<bool> {
     Some(unregistering || usable())
 }
 
-/// 今の版で登録していて、使えるか。64 ビットと 32 ビットの両方の登録が、埋め込んだ DLL と同じ内容のものを指していなければ、
-/// 登録し直すまで使わない（片方の DLL が消えた、同じ版の DLL を直した）。別の場所の実行ファイルで登録したものも使わない（DLL は、
+/// 今の版で登録していて、使えるか。64 ビットと 32 ビットの DLL のどちらかが消えていれば、登録し直すまで使わない。版が同じなら、
+/// 埋め込んだ DLL と内容が違っても使い続ける（登録し直すたびに管理者の許可が要るので、DLL を直しただけでは頼まない。古い DLL を
+/// 使い続けさせない直しでは [`PROTOCOL`] を上げる）。別の場所の実行ファイルで登録したものも使わない（DLL は、
 /// 登録した実行ファイルにしか入力欄を知らせない）。
 pub(in super::super) fn usable() -> bool {
-    let Some(bundled) = bundled() else {
-        return false;
-    };
-    let placed = bundled.iter().zip(READ_VIEWS).all(|(bytes, view)| {
-        library(view).is_some_and(|path| fs::read(path).is_ok_and(|placed| placed == *bytes))
-    });
+    let placed = READ_VIEWS
+        .iter()
+        .all(|view| library(*view).is_some_and(|path| path.is_file()));
     let host = string(&class_key(), HOST, RRF_SUBKEY_WOW6464KEY);
     let ours = std::env::current_exe().is_ok_and(|exe| {
         host.is_some_and(|host| host.to_lowercase() == exe.to_string_lossy().to_lowercase())
     });
-    version() == Some(PROTOCOL) && ours && placed
+    bundled().is_some() && version() == Some(PROTOCOL) && ours && placed
 }
 
 /// 登録した取り決めの版。
@@ -272,7 +270,8 @@ fn register() -> Result<()> {
     // 版は最後に書く。途中で失敗すれば、登録していないとみなす。
     let version = PROTOCOL.to_ne_bytes();
     write(&class_key(), KEY_WOW64_64KEY, VERSION, REG_DWORD, &version)?;
-    remove_libraries(&place, Some(&directory));
+    // 前の DLL が残っても、新しい登録は使える。
+    let _ = remove_libraries(&place, Some(&directory));
     Ok(())
 }
 
@@ -347,6 +346,9 @@ fn unregister() -> Result<()> {
     if let Some(e) = failed {
         return Err(e.into());
     }
+    // 消せず、消す予約もできなかった DLL があれば、CLSID の鍵を残し、解き直せるようにする。
+    let place = place()?;
+    remove_libraries(&place, None)?;
     for (_, view) in LIBRARIES {
         for key in [format!(r"{}\InprocServer32", class_key()), class_key()] {
             let gone =
@@ -356,8 +358,6 @@ fn unregister() -> Result<()> {
             }
         }
     }
-    let place = place()?;
-    remove_libraries(&place, None);
     // 空になったものだけ消える。
     let _ = fs::remove_dir(&place);
     if let Some(parent) = place.parent() {
@@ -419,11 +419,15 @@ fn place() -> Result<PathBuf> {
 }
 
 /// `place` の下に置いた DLL を、`keep` を除いて消す。読み込まれていて消せないものは、次に Windows を起動したときに消える。
-fn remove_libraries(place: &Path, keep: Option<&Path>) {
-    let remove = |path: &Path, result: io::Result<()>| {
+/// その予約もできないものがあれば、残りを消してから失敗を返す。
+fn remove_libraries(place: &Path, keep: Option<&Path>) -> Result<()> {
+    let mut failed = Ok(());
+    let mut remove = |path: &Path, result: io::Result<()>| {
         if result.is_err() && path.exists() {
             let path = HSTRING::from(path);
-            let _ = unsafe { MoveFileExW(&path, None, MOVEFILE_DELAY_UNTIL_REBOOT) };
+            if let Err(e) = unsafe { MoveFileExW(&path, None, MOVEFILE_DELAY_UNTIL_REBOOT) } {
+                failed = Err(e.into());
+            }
         }
     };
     for directory in fs::read_dir(place).into_iter().flatten().flatten() {
@@ -437,6 +441,7 @@ fn remove_libraries(place: &Path, keep: Option<&Path>) {
         }
         remove(&directory, fs::remove_dir(&directory));
     }
+    failed
 }
 
 fn categories() -> Result<ITfCategoryMgr> {
