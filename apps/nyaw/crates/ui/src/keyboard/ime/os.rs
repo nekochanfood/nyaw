@@ -13,6 +13,8 @@ use preferences::Preference;
 #[derive(Default)]
 struct Link {
     supported: bool,
+    /// PC に登録しているか（[`desktop_registered`]）。
+    registered: Option<bool>,
     connected: bool,
     /// OS で文字を入れる先の入力欄。
     target: Option<Target>,
@@ -25,12 +27,29 @@ struct Link {
     answered: Option<u64>,
     /// OS キーボードで nyaw のキーボードを使うので、つないでおく。
     wanted: bool,
+    /// OS の表示に出している、選んでいるキーボードを表す字（[`relabel`]）。
+    label: String,
 }
 impl gpui::Global for Link {}
 
 /// OS キーボードで nyaw のキーボードを選べる。
 pub(in crate::keyboard) fn available(cx: &App) -> bool {
     cx.try_global::<Link>().is_some_and(|l| l.supported)
+}
+
+/// OS 側の部品を PC に登録しているか。登録の要らない環境では `None`。[`check_desktop`] の後に届く。
+pub fn desktop_registered(cx: &App) -> Option<bool> {
+    cx.try_global::<Link>().and_then(|l| l.registered)
+}
+
+/// OS 側の部品が使えるかと、登録しているかを調べる。
+pub fn check_desktop(cx: &mut App) {
+    request(Output::Check, cx);
+}
+
+/// OS 側の部品を PC に登録するか、登録を解く（Windows）。デスクトップに、管理者の許可を求める画面が出る。
+pub fn register_desktop(on: bool, cx: &mut App) {
+    request(Output::Register(on), cx);
 }
 
 /// OS キーボードで nyaw のキーボードを使っている。
@@ -55,7 +74,7 @@ fn request(command: Output, cx: &mut App) {
 
 /// OS キーボードを出した。使えるかを調べ、前に nyaw のキーボードを選んでいればつなぐ。
 pub(in crate::keyboard) fn opened(cx: &mut App) {
-    request(Output::Check, cx);
+    check_desktop(cx);
     if preferences::get(cx).os_own_keyboards {
         connect(cx);
     }
@@ -66,6 +85,28 @@ fn connect(cx: &mut App) {
     link.wanted = true;
     if !link.connected {
         request(Output::Connect, cx);
+    }
+}
+
+/// 選んでいるキーボードを表す字を、変わっていれば OS の表示に出す。日本語に変換するキーボードでは、入力モードの字にする。
+pub(super) fn relabel(cx: &mut App) {
+    if !active(cx) {
+        return;
+    }
+    let keyboards = catalog::keyboards(cx);
+    let Some(keyboard) = keyboards.current() else {
+        return;
+    };
+    let mode = cx.default_global::<Composer>().mode;
+    let label = match (&*keyboard.language, &keyboard.engine, mode) {
+        ("ja", Some(_), Some(mode)) if mode.direct => "A".into(),
+        ("ja", Some(_), mode) => mode.map_or('あ', |m| m.script).into(),
+        (language, ..) => catalog::language_sign(language),
+    };
+    let link = cx.default_global::<Link>();
+    if link.label != label {
+        link.label.clone_from(&label);
+        request(Output::Label(label), cx);
     }
 }
 
@@ -278,9 +319,12 @@ pub(crate) fn event(event: Event, cx: &mut App) {
     let link = cx.default_global::<Link>();
     match event {
         Event::Supported(supported) => link.supported = supported,
+        Event::Registered(registered) => link.registered = registered,
         Event::Connected(connected) => {
             link.connected = connected;
+            link.label.clear();
             if connected {
+                relabel(cx);
                 // つながる前に閉じていた。
                 release(cx);
             } else {

@@ -1,9 +1,8 @@
 //! キーボードの外観（入力 → キーボード（`settings-keyboard`）から開く `settings-keyboard-looks`）: 上部にプレビュー（入力操作可能・打鍵音あり、テキスト出力なし）、
 //! 下部に種類・サイズ・キー間隔・Enter の右側の幅（Enter が 6 角形の配列のときのみ表示）・打鍵音・音量（打鍵音有効時のみ表示）。
 
-use design::Theme;
-use design::components;
-use gpui::{Context, Div, Window, prelude::*};
+use design::{Theme, components, spacing};
+use gpui::{App, Context, Div, Window, div, prelude::*, px, rgba};
 use kernel::SCALE_STEP;
 use kernel::subsystems::keyboard::KeyboardType;
 use preferences::{
@@ -13,6 +12,26 @@ use preferences::{
 
 use crate::{ROW_SLIDER_PX, Settings, change};
 use std::{cell::Cell, rc::Rc};
+
+/// ほかのアプリの入力欄でも変換できるように、OS 側の部品を PC に登録するスイッチ。登録が要る環境（Windows）だけで出す。管理者の
+/// 許可が下りて登録が済むまで、表示は変わらない。
+pub(crate) fn desktop_switch(theme: &Theme, cx: &App) -> Option<Div> {
+    let on = ui::keyboard::desktop_registered(cx)?;
+    let switch = components::switch_item(
+        theme,
+        "setting-desktop-ime",
+        &design::icons::APP_WINDOW,
+        i18n::t(cx, "settings.keyboard.desktop_ime"),
+        on,
+    )
+    .on_click(move |_, _, cx| ui::keyboard::register_desktop(!on, cx));
+    let note = div()
+        .px(px(spacing::LG))
+        .pb(px(spacing::MD))
+        .text_color(rgba(theme.neutral_text_low))
+        .child(i18n::t(cx, "settings.keyboard.desktop_ime_note"));
+    Some(components::list(theme, [switch]).child(note))
+}
 
 pub(crate) fn page(
     s: &Settings,

@@ -1,12 +1,12 @@
 //! ほかのアプリの入力欄への出力。このアプリで変換した文字列を、変換中は下線付きで、確定したら文字として、OS の入力欄に出す。
 //!
-//! 変換はしない。OS 側に置く部品（Linux では利用者の fcitx5 に読み込ませるアドオン `fcitx/desktop.cpp`）へ、変換中の文字列と
-//! 確定した文字列を送るだけである。候補は送らない（このアプリのキーボードに出す）。
+//! 変換はしない。OS 側に置く部品（Linux では利用者の fcitx5 に読み込ませるアドオン `fcitx/desktop.cpp`、Windows ではテキスト
+//! サービス `tsf/desktop.cpp`）へ、変換中の文字列と確定した文字列を送るだけである。候補は送らない（このアプリのキーボードに出す）。
 //!
 //! やり取りはワーカースレッドが行う。呼び出し側は [`Command`] を送り、[`Event`] を後で受け取る。
 
 use std::sync::{
-    Arc,
+    Arc, Mutex,
     atomic::{AtomicUsize, Ordering},
     mpsc::{self, Receiver, Sender},
 };
@@ -17,8 +17,12 @@ use super::{Result, Segment};
 #[path = "desktop/linux.rs"]
 mod platform;
 
-/// OS 側の部品がまだ無い環境。
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+#[path = "desktop/windows.rs"]
+mod platform;
+
+/// OS 側の部品が無い環境。
+#[cfg(not(any(target_os = "linux", windows)))]
 mod platform {
     use super::*;
 
@@ -31,8 +35,54 @@ mod platform {
     }
 }
 
-/// この機能を使うか。`false` の間は、どの環境でも使えないと答え、OS 側の部品を置かず、つながない。
+/// この機能を使うか。`false` の間は、どの環境でも使えないと答え、OS 側の部品を置かず、登録せず、つながない。登録を解くことは
+/// できる（アンインストーラーが呼ぶ）。
 const ENABLED: bool = false;
+
+/// 部品を PC に登録しないと使えない環境（Windows）の登録。ほかの環境では、つなぐときに部品を置くので登録は要らない。
+#[cfg(not(windows))]
+mod registration {
+    use super::*;
+
+    pub(super) fn registered() -> Option<bool> {
+        None
+    }
+
+    pub(super) fn request(_: bool) -> Result<()> {
+        Err("there is nothing to register on this system".into())
+    }
+
+    pub(super) fn run(_: bool) -> Result<()> {
+        request(false)
+    }
+}
+#[cfg(windows)]
+use platform::registration;
+
+/// 管理者として起動し直した実行ファイルに、部品の登録（`on`）か解除（`off`）を頼む引数。
+const REGISTER: &str = "--register-ime";
+
+/// 起動の引数（実行ファイルの名前を除く）が部品の登録か解除を頼むものなら、それを行い、成功したかを返す。アプリは、ほかの処理より
+/// 先に呼び、値が返ればそのまま終わる。
+pub fn run_registration(args: &[String]) -> Option<bool> {
+    let [flag, on] = args else { return None };
+    if flag != REGISTER {
+        return None;
+    }
+    let result = match on.as_str() {
+        "on" if !ENABLED => Err("disabled in this version".into()),
+        "on" => registration::run(true),
+        "off" => registration::run(false),
+        _ => Err("expected on or off".into()),
+    };
+    if let Err(e) = &result {
+        logger::error!(
+            "cannot change the registration of the text service",
+            error = e
+        );
+    }
+    Some(result.is_ok())
+}
 
 /// OS 側の部品との接続。ドロップすると、出していた変換中の文字列を消して切る。
 pub trait Host {
@@ -41,13 +91,20 @@ pub trait Host {
     fn preedit(&self, segments: &[Segment], cursor: Option<usize>) -> Result<()>;
     /// `text` を入力欄 `field`（[`Field::id`]）に入れる。今の入力欄が `field` でなければ入れない。
     fn commit(&self, text: &str, field: u64) -> Result<()>;
+    /// 選んでいるキーボードを表す短い字を、OS の表示に出す。出す所の無い環境では何もしない。
+    fn label(&self, _: &str) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// ワーカーへの依頼。送った順に処理する。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// この環境で使えるかを調べる（[`Event::Supported`]）。利用者の環境には何も置かない。
+    /// この環境で使えるかを調べる（[`Event::Supported`] と [`Event::Registered`]）。利用者の環境には何も置かない。
     Check,
+    /// 部品を PC に登録するか、登録を解く（Windows）。管理者の許可を求める画面が出る。終わると [`Command::Check`] と同じ
+    /// 結果を返す。
+    Register(bool),
     /// OS 側の部品を利用者の環境に置き、つなぐ（[`Event::Connected`]）。つながるまで、入力欄へ出すものは捨てる。
     Connect,
     /// 出していた変換中の文字列を消して切る。
@@ -60,6 +117,8 @@ pub enum Command {
     /// 変換中の文字列を消し、確定した文字列を入力欄 `field`（[`Field::id`]）に入れる。処理するときにフォーカスが別の入力欄へ
     /// 移っていたら入れない（頼んだ後に移った先へ、利用者が見ていない字を入れない）。
     Commit { text: String, field: u64 },
+    /// 選んでいるキーボードを表す短い字（`あ`、`한`、`EN` など）を、OS の表示（Windows のタスクバー）に出す。
+    Label(String),
 }
 
 /// 文字を入れる先の入力欄。
@@ -73,8 +132,10 @@ pub struct Field {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Event {
-    /// [`Command::Check`] の結果。
+    /// [`Command::Check`] の結果。[`Command::Connect`] でつなげるか。
     Supported(bool),
+    /// 部品を PC に登録しているか。登録が要らない環境と、登録する部品が無い環境では `None`。
+    Registered(Option<bool>),
     /// OS 側の部品とつながったか、つなげないか、切れた。
     Connected(bool),
     /// 文字を入れる先が変わった。入力欄を選んでいなければ `None`。入力欄を離れると、出していた変換中の文字列は消える
@@ -108,7 +169,7 @@ impl Desktop {
 
     /// 使えるかを `supported` で調べ、`open` でつなぐ（テストで、OS 側の部品を差し替える）。
     pub fn with_host(
-        supported: impl Fn() -> bool + Send + 'static,
+        supported: impl Fn() -> bool + Send + Clone + 'static,
         open: impl Fn(Sender<Event>) -> Result<Box<dyn Host>> + Send + 'static,
     ) -> Self {
         let (mut this, commands, events) = Self::fixed();
@@ -143,12 +204,18 @@ impl Desktop {
         if let Err(mpsc::SendError(command)) = self.commands.send(command) {
             self.left.store(0, Ordering::Release);
             let failed = match command {
-                Command::Check => Some(Event::Supported(false)),
-                Command::Connect => Some(Event::Connected(false)),
-                _ => None,
+                // 登録を変えられなかったときも、今の登録と、使えないことを返す（設定の表示を戻す）。
+                Command::Check | Command::Register(_) => vec![
+                    Event::Registered(registration::registered()),
+                    Event::Supported(false),
+                ],
+                Command::Connect => vec![Event::Connected(false)],
+                _ => Vec::new(),
             };
-            if let (Some(reply), Some(event)) = (&self.reply, failed) {
-                let _ = reply.send(event);
+            if let Some(reply) = &self.reply {
+                for event in failed {
+                    let _ = reply.send(event);
+                }
             }
         }
     }
@@ -164,19 +231,75 @@ impl Desktop {
     }
 }
 
+/// 今の登録と使えるかを知らせる。調べてから知らせるまでを一度に一つずつ行い（登録を変えたスレッドと、`Command::Check` が同時に
+/// 調べることがある）、後で調べた結果を先に調べた結果で上書きしない。
+fn check(events: &Sender<Event>, supported: impl Fn() -> bool) {
+    static CHECKING: Mutex<()> = Mutex::new(());
+    let _checking = CHECKING.lock().unwrap_or_else(|e| e.into_inner());
+    let registered = registration::registered();
+    let supported = supported();
+    let _ = events.send(Event::Registered(registered));
+    let _ = events.send(Event::Supported(supported));
+}
+
 fn work(
     commands: Receiver<Command>,
     events: &Sender<Event>,
     left: &AtomicUsize,
-    supported: impl Fn() -> bool,
+    supported: impl Fn() -> bool + Send + Clone + 'static,
     open: impl Fn(Sender<Event>) -> Result<Box<dyn Host>>,
 ) {
     let mut link: Option<Box<dyn Host>> = None;
+    // 登録を解いている（管理者の確認を待っている）。その間はつながない（解こうとしているサービスを選び直さない）。解けなかった
+    // ときも自動ではつなぎ直さず、利用者が配列を選び直すのを待つ。
+    let unregistering = Arc::new(AtomicUsize::new(0));
     for command in commands {
         let result = match (command, &link) {
+            (Command::Connect, _) if unregistering.load(Ordering::Acquire) > 0 => {
+                let _ = events.send(Event::Connected(false));
+                Err("the text service is being unregistered".into())
+            }
             (Command::Check, _) => {
-                let _ = events.send(Event::Supported(supported()));
+                check(events, &supported);
                 Ok(())
+            }
+            (Command::Register(on), _) => {
+                // 解くときは、使っている部品を先に放す。
+                if !on && link.take().is_some() {
+                    let _ = events.send(Event::Connected(false));
+                }
+                if !on {
+                    unregistering.fetch_add(1, Ordering::AcqRel);
+                }
+                // 利用者が答えるまで戻らないので、ほかの依頼を待たせない。
+                let (sender, asking, waiting) =
+                    (events.clone(), supported.clone(), unregistering.clone());
+                let spawned = std::thread::Builder::new()
+                    .name("ime-register".into())
+                    .spawn(move || {
+                        // 登録と解除は一度に一つずつ行う（設定のスイッチは、処理している間も押せる）。
+                        static CHANGING: Mutex<()> = Mutex::new(());
+                        let changing = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
+                        if let Err(e) = registration::request(on) {
+                            logger::warn!("the text service was not registered", error = e);
+                        }
+                        drop(changing);
+                        if !on {
+                            waiting.fetch_sub(1, Ordering::AcqRel);
+                        }
+                        check(&sender, asking);
+                    });
+                match spawned {
+                    Ok(_) => Ok(()),
+                    // 頼めなかったときも、今の状態を返す。
+                    Err(e) => {
+                        if !on {
+                            unregistering.fetch_sub(1, Ordering::AcqRel);
+                        }
+                        check(events, &supported);
+                        Err(e.into())
+                    }
+                }
             }
             (Command::Connect, Some(link)) => {
                 link.announce();
@@ -199,7 +322,8 @@ fn work(
             }
             (Command::Preedit { segments, cursor }, Some(link)) => link.preedit(&segments, cursor),
             (Command::Commit { text, field }, Some(link)) => link.commit(&text, field),
-            (Command::Preedit { .. } | Command::Commit { .. }, None) => Ok(()),
+            (Command::Label(text), Some(link)) => link.label(&text),
+            (Command::Preedit { .. } | Command::Commit { .. } | Command::Label(_), None) => Ok(()),
         };
         if let Err(e) = result {
             logger::warn!("cannot write to another app's input field", error = e);
@@ -256,6 +380,8 @@ mod tests {
         if ENABLED {
             return;
         }
+        let register = [REGISTER.to_string(), "on".to_string()];
+        assert_eq!(run_registration(&register), Some(false));
         let desktop = Desktop::start();
         desktop.send(Command::Check);
         desktop.send(Command::Connect);
@@ -265,6 +391,7 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         let events = desktop.take_events();
+        assert!(events.contains(&Event::Registered(None)), "{events:?}");
         assert!(events.contains(&Event::Supported(false)), "{events:?}");
         assert!(events.contains(&Event::Connected(false)), "{events:?}");
     }
@@ -280,11 +407,19 @@ mod tests {
             ..desktop
         };
         desktop.send(Command::Check);
+        desktop.send(Command::Register(true));
         desktop.send(Command::Connect);
         desktop.send(Command::Disconnect);
+        let registered = Event::Registered(registration::registered());
         assert_eq!(
             desktop.events.try_iter().collect::<Vec<_>>(),
-            [Event::Supported(false), Event::Connected(false)]
+            [
+                registered,
+                Event::Supported(false),
+                registered,
+                Event::Supported(false),
+                Event::Connected(false)
+            ]
         );
         assert!(!desktop.busy());
     }

@@ -108,6 +108,12 @@ if ($text -notmatch 'emulator compositing on GPU') { throw 'the emulator did not
 if ($text -notmatch 'audio output state') { throw 'the audio thread did not start' }
 if ($text -match 'steam audio unavailable') { throw 'Steam Audio was not loaded' }
 
+# ほかのアプリの入力欄で変換するためのテキスト サービスは無効にしているので、管理者でも登録できないことを確かめる
+Write-Host '== text service'
+$service = 'HKLM:\Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}'
+$register = Start-Process -FilePath (Join-Path $app 'nyaw.exe') -ArgumentList '--register-ime', 'on' -PassThru -Wait
+if ($register.ExitCode -eq 0 -or (Test-Path $service)) { throw 'the disabled text service was registered' }
+
 Write-Host '== uninstall'
 Invoke-Checked (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 # アンインストーラーは自身の複製に処理を引き継いで終了するため、削除の完了を待つ

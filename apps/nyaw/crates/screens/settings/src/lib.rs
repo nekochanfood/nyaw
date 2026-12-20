@@ -318,6 +318,9 @@ impl Settings {
         let (id, glyph, key) = page.row();
         components::list_item(theme, id, glyph, i18n::t(cx, key)).on_click(cx.listener(
             move |this, _, _, cx| {
+                if page == Page::Keyboard {
+                    ui::keyboard::check_desktop(cx);
+                }
                 if page == Page::Keyboards {
                     keyboards::redraw_when_loaded(cx);
                     // 前に調べたときにエンジンを起動できなかったなら、調べなおす。
@@ -422,7 +425,10 @@ impl Settings {
             Page::Watch => appearance::watch(self, window, cx),
             Page::Pointer => pointer::page(self, theme, window, cx),
             Page::Keyboard => {
-                vec![self.page_rows(theme, [Page::KeyboardLooks, Page::Keyboards], cx)]
+                let rows = self.page_rows(theme, [Page::KeyboardLooks, Page::Keyboards], cx);
+                std::iter::once(rows)
+                    .chain(keyboard::desktop_switch(theme, cx))
+                    .collect()
             }
             Page::KeyboardLooks => keyboard::page(self, theme, window, cx),
             Page::Keyboards => keyboards::page(self, theme, window, cx),

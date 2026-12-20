@@ -83,6 +83,92 @@ fn every_engine_converts_and_the_input_moves_between_them() {
     std::fs::remove_dir_all(&dir.0).unwrap();
 }
 
+/// 変換していないときの、文字を打つ以外の操作（ショートカット、編集と移動のキー、ファンクションキー、修飾キー）は、どのエンジンも
+/// 使わず、何も確定しない。呼び出し側が、そのままアプリへ送れる。
+#[test]
+#[ignore = "needs panther-mozc.exe and panther-ime.exe"]
+fn no_engine_takes_the_shortcuts_and_editing_keys() {
+    const NONE: [bool; 4] = [false; 4];
+    const SHIFT: [bool; 4] = [true, false, false, false];
+    const CONTROL: [bool; 4] = [false, true, false, false];
+    const CONTROL_SHIFT: [bool; 4] = [true, true, false, false];
+    const ALT: [bool; 4] = [false, false, true, false];
+    const SUPER: [bool; 4] = [false, false, false, true];
+    // Back Space、Tab、Enter、Esc、Home から End、Print Screen、Insert、メニュー、テンキーの Enter、Delete。
+    let editing = [
+        0xff08, 0xff09, 0xff0d, 0xff1b, 0xff61, 0xff63, 0xff67, 0xff8d, 0xffff,
+    ];
+    let editing = || editing.into_iter().chain(0xff50..=0xff57);
+    let functions = || 0xffbe..=0xffc9;
+    // 左右の Shift、Ctrl、Alt、Windows キー。
+    let modifiers = [
+        0xffe1, 0xffe2, 0xffe3, 0xffe4, 0xffe9, 0xffea, 0xffeb, 0xffec,
+    ];
+    let letters = || ('a'..='z').chain('0'..='9').chain("-=[];',./".chars());
+    let letters = || letters().map(keysym::of_char);
+    let mut keys: Vec<(u32, [bool; 4])> = Vec::new();
+    keys.extend(editing().chain(functions()).map(|k| (k, NONE)));
+    keys.extend(modifiers.map(|k| (k, NONE)));
+    for with in [SHIFT, CONTROL, CONTROL_SHIFT, ALT, SUPER] {
+        keys.extend(editing().chain(functions()).map(|k| (k, with)));
+    }
+    for with in [CONTROL, CONTROL_SHIFT, ALT, SUPER] {
+        keys.extend(letters().chain([keysym::SPACE]).map(|k| (k, with)));
+    }
+
+    let dir = Dir::new("shortcuts");
+    let mozc = program(mozc::PROGRAM);
+    let mut e = Engines::at(mozc.parent().unwrap(), &dir.0, Arc::default());
+    let mut taken = Vec::new();
+    for engine in std::iter::once("mozc").chain(panther::ENGINES.iter().map(|e| e.id)) {
+        e.begin(engine).unwrap();
+        for &(keysym, with) in &keys {
+            let [shift, control, alt, super_key] = with;
+            let key = Key {
+                keysym,
+                shift,
+                control,
+                alt,
+                super_key,
+                ..Key::default()
+            };
+            let o = e.key(key).unwrap();
+            if !o.used && o.commit.is_empty() && o.state == crate::State::default() {
+                continue;
+            }
+            e.begin(engine).unwrap();
+            // エンジンが自分の操作に使うキー。mozc は全角と半角を替えた空白を入れ、Rime は入力方式を切り替える。
+            let own = match engine.starts_with("rime:") {
+                true => {
+                    (keysym, with) == (0xffc1, NONE)
+                        || ("12345".chars().map(keysym::of_char).any(|k| k == keysym)
+                            && with == CONTROL_SHIFT)
+                }
+                false => engine == "mozc" && (keysym, with) == (keysym::SPACE, CONTROL_SHIFT),
+            };
+            if !own {
+                taken.push(format!("{engine} {keysym:x} {with:?}: {o:?}"));
+            }
+        }
+    }
+    assert!(taken.is_empty(), "{}", taken.join("\n"));
+
+    // 直接入力の間は、文字のキーも使わない（ゲームの操作などに、そのまま使える）。
+    e.begin("mozc").unwrap();
+    for (keysym, used) in [
+        (0xff2a, true), // 半角/全角
+        (keysym::of_char('w'), false),
+        (keysym::SPACE, false),
+    ] {
+        let key = Key {
+            keysym,
+            ..Key::default()
+        };
+        let o = e.key(key).unwrap();
+        assert_eq!((o.used, o.commit.as_str()), (used, ""), "{keysym:x}");
+    }
+}
+
 /// `engine` で `typed` を打った後の状態。
 /// キーに併記する字母の表が、エンジンが実際に受け取る字母と一致する。
 #[test]

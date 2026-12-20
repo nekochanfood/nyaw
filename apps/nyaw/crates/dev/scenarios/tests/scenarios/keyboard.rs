@@ -335,6 +335,8 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
         _ => None,
     });
     let session = session.unwrap();
+    let shown: Vec<_> = outputs.try_iter().collect();
+    assert_eq!(shown, [desktop::Command::Label("あ".into())]);
     assert!(kit.kernel.panel(1).open_top > 0., "候補欄の場所を空ける");
     kit.click("key-AC08").step();
     let typed: Vec<_> = commands.try_iter().collect();
@@ -1022,6 +1024,35 @@ mod sentences {
         |_, cx| KeyboardTest::new(0, cx),
         ui::install
     );
+}
+
+/// ほかのアプリの入力欄へ変換した文字を出す部品の登録は、登録が要る環境でだけ設定に出る。表示は、登録が済んでから変わる。
+#[gpui::test]
+fn settings_registers_the_ime_for_other_apps(cx: &mut gpui::TestAppContext) {
+    use kernel::subsystems::ime::desktop::{Command, Desktop, Event};
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    let (os, commands, events) = Desktop::fixed();
+    kit.kernel.set_desktop_ime(os);
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .settle();
+    let asked = || commands.try_iter().collect::<Vec<_>>();
+    assert_eq!(asked(), [Command::Check]);
+    events.send(Event::Registered(None)).unwrap();
+    kit.settle();
+    assert!(kit.try_bounds("setting-desktop-ime").is_none());
+
+    events.send(Event::Registered(Some(false))).unwrap();
+    kit.settle();
+    let languages = kit.bounds("settings-keyboards");
+    assert!(languages.bottom() <= kit.bounds("setting-desktop-ime").top());
+    // 管理者の許可が下りなければ、オフのままで、もう一度頼める。
+    for (asks, registered) in [(true, false), (true, true), (false, false)] {
+        kit.click("setting-desktop-ime").settle();
+        assert_eq!(asked(), [Command::Register(asks)]);
+        events.send(Event::Registered(Some(registered))).unwrap();
+        kit.settle();
+    }
 }
 
 /// 設定の一覧で、言語を検索して選び、その言語のキーボードを足す。足したものは「…」のメニューで並べ替えて外せる。

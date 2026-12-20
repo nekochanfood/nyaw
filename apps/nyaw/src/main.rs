@@ -13,6 +13,13 @@ use preferences::Preferences;
 fn main() -> ExitCode {
     // 保存先やランタイムへの登録に使うため、ほかの処理より先に指定する。
     os::set_app(identity::NYAW);
+    // 設定から、管理者として起動し直されたとき。登録だけをして終わる。
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    match kernel::subsystems::ime::desktop::run_registration(&args) {
+        Some(true) => return ExitCode::SUCCESS,
+        Some(false) => return ExitCode::FAILURE,
+        None => {}
+    }
     // ロガーの初期化に先立ち出力先を確保する（事前に確保しないと初期ログが失われる）。
     if std::env::args().any(|a| a == "--console") {
         os::attach_console();
