@@ -82,14 +82,7 @@ fn an_app_launched_from_the_launcher_is_streamed_and_operated(cx: &mut TestAppCo
     assert!(kit.read(|w| w.dashboard).is_some(), "the dashboard opened");
 
     // The launcher lists the installed apps; searching narrows them to foot.
-    // The bar's buttons slide in over real time, so press again until the launcher opens.
-    wait_for(&mut kit, "the launcher", |kit| {
-        let open = kit.find("dashboard-search").is_some();
-        if !open {
-            click(kit, "dashboard-launcher");
-        }
-        open
-    });
+    click(&mut kit, "dashboard-launcher");
     click(&mut kit, "dashboard-search");
     kit.type_keys("f o o t");
     wait_for(&mut kit, "foot in the launcher", |kit| {

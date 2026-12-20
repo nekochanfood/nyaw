@@ -42,7 +42,8 @@ pub struct Entering {
     /// スクロールの行き先（バーの子の番号）と、前に進めた時刻。
     scroll_to: Option<usize>,
     scroll_t: Option<Instant>,
-    /// 動かさない（出きった状態で描く）。画面のテストが、動いている途中のボタンを押さないように。
+    /// 動かさない（出きった状態で描く）。画面は [`crate::Motion`] が無いとき（テスト）に指定し、動いている途中のボタンを
+    /// 押さないようにする。
     off: bool,
     /// しばらく描かれなかったことを、隠れていたとみなさない（[`Entering::without_idle_replay`]）。
     no_idle: bool,
