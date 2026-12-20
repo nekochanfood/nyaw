@@ -29,6 +29,8 @@ export interface Plate {
 export interface Strip {
   src: string;
   frames: number;
+  /** コマの幅の、パネルの絵の幅に対する割合。左右の透明な余白を落とした絵は 1 より小さく、中央に置く */
+  share: number;
 }
 
 /** 移り変わりの絵の、1 秒あたりのコマ数（studio の strip の既定） */
@@ -39,6 +41,8 @@ interface Sheet {
   src: string;
   width: number;
   height: number;
+  /** 余白を落とす前の幅（同じパネルの静止画の幅） */
+  full: number;
 }
 
 export interface Scene {
@@ -124,11 +128,15 @@ export function toScene(
   };
 }
 
-/** 縦に並べた移り変わりの絵のコマ数（1 コマはパネルと同じ縦横比） */
+/** 縦に並べた移り変わりの絵のコマ数（1 コマは、余白を落とす前の幅でパネルと同じ縦横比） */
 function strip(sheet: Sheet | undefined, quad: Quad): Strip | undefined {
   if (!sheet) return undefined;
-  const frame = (sheet.width * quad.height) / quad.width;
-  return { src: sheet.src, frames: Math.max(1, Math.round(sheet.height / frame)) };
+  const frame = (sheet.full * quad.height) / quad.width;
+  return {
+    src: sheet.src,
+    frames: Math.max(1, Math.round(sheet.height / frame)),
+    share: sheet.width / sheet.full,
+  };
 }
 
 /** パネルの角の半径と、影のぼかし（mm）。アプリのパネルに合わせる */
@@ -165,9 +173,9 @@ export function loadScene(locale: string) {
       return image;
     });
     // 移り変わりの絵は無くてもよい（動かさずに出す）
-    const [barStrip, navStrip] = ["dashboard", "nav-bar"].map((role) => {
+    const [barStrip, navStrip] = ["dashboard-trimmed", "nav-bar"].map((name) => {
       const image = new Image();
-      image.src = `/scene/light-${locale}/motion/${role}.webp`;
+      image.src = `/scene/light-${locale}/motion/${name}.webp`;
       return image.decode().then(
         () => ({ src: image.src, width: image.naturalWidth, height: image.naturalHeight }),
         () => undefined,
@@ -184,7 +192,10 @@ export function loadScene(locale: string) {
         bar: bar.src,
         nav: nav.src,
         navPx: nav.naturalWidth,
-        strips: { bar: barSheet, nav: navSheet },
+        strips: {
+          bar: barSheet && { ...barSheet, full: bar.naturalWidth },
+          nav: navSheet && { ...navSheet, full: nav.naturalWidth },
+        },
       }),
     );
     // 失敗したら、次に呼ばれたときに読み直す
