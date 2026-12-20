@@ -173,9 +173,9 @@ export function loadScene(locale: string) {
       return image;
     });
     // 移り変わりの絵は無くてもよい（動かさずに出す）
-    const [barStrip, navStrip] = ["dashboard", "nav-bar"].map((role) => {
+    const [barStrip, navStrip] = ["dashboard-trimmed", "nav-bar"].map((name) => {
       const image = new Image();
-      image.src = `/scene/light-${locale}/motion/${role}.webp`;
+      image.src = `/scene/light-${locale}/motion/${name}.webp`;
       return image.decode().then(
         () => ({ src: image.src, width: image.naturalWidth, height: image.naturalHeight }),
         () => undefined,
