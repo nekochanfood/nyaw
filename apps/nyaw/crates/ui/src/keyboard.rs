@@ -368,6 +368,8 @@ pub fn panel_closed(panel: PanelId, cx: &mut App) {
         routing.active = None;
         ime::finish(cx);
         redraw_nav_bar(session.target, cx);
+        // キーボードの閉じるボタンは `dismiss_keyboard` を通らないので、ここでも OS 側の部品を放す。
+        ime::os::closed(cx);
     } else if routing.active.is_some_and(|s| s.target == panel) {
         dismiss_keyboard(cx);
     }
