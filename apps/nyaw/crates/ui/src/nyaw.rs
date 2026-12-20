@@ -85,6 +85,7 @@ impl Shell for Nyaw {
         store: Option<&kernel::config::Store>,
         cx: &mut App,
     ) -> bool {
+        keyboard::sync_click_modifiers(cx);
         let changed = preferences::sync(app, store, cx);
         let preferences = preferences::get(cx);
         // 文字サイズと太字化は GPUI 側（スレッド単位）に保持する。不整合があれば、設定未変更でも同期する。

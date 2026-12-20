@@ -2,8 +2,10 @@ import { ArrowUp } from "@phosphor-icons/react/dist/csr/ArrowUp";
 import { useEffect, useRef } from "react";
 
 import { useT } from "@/i18n/index";
+import { introDelay } from "@/layout/cornerIntro";
 import { CornerSlot, STRETCH_SLOT } from "@/layout/CornerSlot";
 import { cornerMotion } from "@/layout/cornerMotion";
+import { useLoadingSettled } from "@/layout/Loading";
 import { scrollToTop } from "@/motion/useSmoothScroll";
 import { buttonClass } from "@/ui/variants";
 
@@ -23,19 +25,22 @@ const SHOW_MAX = 150;
 export function ScrollTop() {
   const t = useT("nav");
   const slot = useRef<HTMLDivElement>(null);
+  const loaded = useLoadingSettled();
 
   useEffect(() => {
-    if (!slot.current) return;
+    if (!loaded || !slot.current) return;
     const motion = cornerMotion("bottom-right", slot.current);
-    const check = () =>
-      motion.set(window.scrollY > Math.min(window.innerHeight * SHOW_AT, SHOW_MAX));
+    const check = () => {
+      const show = window.scrollY > Math.min(window.innerHeight * SHOW_AT, SHOW_MAX);
+      motion.set(show, { delay: show ? introDelay("bottom-right") : 0 });
+    };
     check();
     window.addEventListener("scroll", check, { passive: true });
     return () => {
       window.removeEventListener("scroll", check);
       motion.cancel();
     };
-  }, []);
+  }, [loaded]);
 
   return (
     <CornerSlot

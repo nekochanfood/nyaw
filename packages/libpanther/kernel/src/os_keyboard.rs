@@ -14,6 +14,24 @@ impl<B: VrBackend> Kernel<B> {
             .settings()
     }
 
+    /// 配信パネル `panel` を押す間、OS でも押しておく修飾キー（evdev キーコード）。仮想キーボードで押している修飾キーと、
+    /// そのキーボードの入力先のパネルを渡す。ほかの配信パネルのクリックには付けない。
+    pub fn set_click_modifiers(&mut self, panel: PanelId, keys: &[u16]) {
+        if self.click_modifiers != keys || self.click_target != panel {
+            self.click_modifiers = keys.to_vec();
+            self.click_target = panel;
+            self.click_generation += 1;
+        }
+    }
+
+    /// 今の修飾キー（[`Self::set_click_modifiers`] で最後に変えたもの）を付けて、配信を押せたか（修飾キーを OS で
+    /// 押せたものだけ）。修飾キーを変える前のクリックの結果が遅れて届いても、変えた後の修飾キーには数えない。
+    pub fn click_modifiers_used(&self) -> bool {
+        self.used_click_generation
+            .load(std::sync::atomic::Ordering::Acquire)
+            == self.click_generation + 1
+    }
+
     /// ミラーリング中のパネルからの入力は、対象ウィンドウがフォアグラウンドになってから送信する（別アプリへの誤入力を防止）。
     /// フォアグラウンドでなければウィンドウをフォアグラウンドに昇格させ、[`PENDING_TTL`] 間のみ順序付きで待機させる。送信先もそのウィンドウに固定するため、
     /// 配送までにフォアグラウンドが変わっても誤送信しない。

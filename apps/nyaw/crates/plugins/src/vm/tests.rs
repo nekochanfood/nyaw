@@ -85,6 +85,44 @@ fn the_sandbox_has_no_os_access() {
     assert!(start("local t = os.time() local c = os.clock()").is_ok());
 }
 
+/// `Host` ヘッダーは、大文字と小文字のどちらで書いても指定できない。
+#[test]
+fn the_host_header_cannot_be_set() {
+    let request = |header: &str| {
+        let code = format!(
+            "nyaw.http.request({{ url = 'https://example.com/', headers = {{ ['{header}'] = 'x' }} }}, function() end)"
+        );
+        let permissions = ["connect:https://example.com:443".to_string()];
+        Vm::start(
+            "com.example.test",
+            &files(&code),
+            "en",
+            &permissions,
+            Default::default(),
+        )
+    };
+    assert!(request("X-Test").is_ok());
+    for header in ["Host", "host"] {
+        assert!(request(header).err().unwrap().contains("Host header"));
+    }
+}
+
+/// バイトコードの `init.luau` は、正しいものでも実行しない（Luau はバイトコードを検証しない）。
+#[test]
+fn bytecode_is_refused() {
+    let code = mlua::chunk::Compiler::new()
+        .compile("nyaw.page { title = 'x', render = function() end }")
+        .unwrap();
+    let files = [("init.luau".to_string(), code)];
+    let err = Vm::start("com.example.test", &files, "en", &[], Default::default())
+        .err()
+        .expect("bytecode must not run");
+    assert!(err.contains("binary chunk"), "{err}");
+    // インストールの前の検査も、同じものをバイトコードとみなす（ソースは、タブで始まっていてもソース）。
+    assert!(super::is_bytecode(&files[0].1));
+    assert!(!super::is_bytecode(b"\tnyaw.page {}") && !super::is_bytecode(b""));
+}
+
 #[test]
 fn translates_with_the_plugin_locales() {
     let mut files = files(

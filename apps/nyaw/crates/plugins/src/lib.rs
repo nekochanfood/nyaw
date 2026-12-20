@@ -5,6 +5,7 @@
 //! インストールしたプラグインは、利用者が有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
 
 mod font;
+mod freeze;
 mod manifest;
 mod media;
 mod package;
@@ -15,6 +16,7 @@ mod tree;
 mod vm;
 
 pub use font::PluginFont;
+pub use freeze::{freeze, frozen};
 pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
 pub use media::{AppWindow, MediaApps, send as send_media, set_apps as set_media_apps};
 pub use package::{EXTENSION, install, is_package};
@@ -66,9 +68,14 @@ pub fn installed_dir() -> Option<PathBuf> {
     Some(os::data_dir()?.join("plugins"))
 }
 
-/// どの許可で動かすかを書いたファイル（設定の保存先の `plugins.toml`）。
+/// どの許可で動かすかを書いたファイルの名前（設定の保存先に置く）。中身の指紋と結び付けた許可を、指紋を見ない
+/// 前の版の nyaw が読む `plugins.toml` とは別のファイルに書く。前の版に戻したり、前の版と同時に動かしたりしても、
+/// 前の版はこの許可を使えず（どのプラグインも動かさない）、前の版が書き直してもこの許可は消えない。
+pub const APPROVALS_FILE: &str = "plugin-approvals.toml";
+
+/// どの許可で動かすかを書いたファイル（[`APPROVALS_FILE`]）。
 fn approvals_path() -> Option<PathBuf> {
-    Some(os::config_dir()?.join("plugins.toml"))
+    Some(os::config_dir()?.join(APPROVALS_FILE))
 }
 
 /// 利用者が決めた ID の並び（[`ListKind`]）を保存する先。
@@ -266,6 +273,8 @@ fn bundled(only: Option<&Path>) -> Vec<Change> {
             dir,
             source: Source::Bundled,
             stamp: 0,
+            // 同梱のものは許可を求めないので、指紋は使わない。
+            fingerprint: String::new(),
             files: Ok((files.iter())
                 .map(|(path, bytes)| (path.to_string(), bytes.to_vec()))
                 .collect()),
@@ -294,14 +303,17 @@ fn reload_bundled(cx: &mut App) {
     }
 }
 
-/// 有効にしたプラグイン（ID → 許可）。`plugins.toml` の `[enabled]`。
+/// 有効にしたプラグイン（ID → 許可）。[`APPROVALS_FILE`] の `[enabled]`。
 type Approvals = BTreeMap<String, Grant>;
 
-/// 1 つのプラグインへの許可。許可したフォルダーのプラグインにだけ効く。フォルダーを記録するのは、宣言を読めなく
-/// なったプラグインを（起動し直した後でも）削除するときに、その許可を消すためでもある。
+/// 1 つのプラグインへの許可。許可したフォルダーにある、許可したときと同じ中身のプラグインだけを動かす。フォルダーを
+/// 記録するのは、宣言を読めなくなったプラグインを（起動し直した後でも）削除するときに、その許可を消すためでもある。
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Grant {
     dir: PathBuf,
+    /// 許可した中身の指紋（[`fingerprint`]）。指紋を記録しない版の nyaw が書いた許可では空で、どの中身にも合わない。
+    #[serde(default)]
+    fingerprint: String,
     #[serde(default)]
     permissions: Vec<String>,
 }
@@ -342,6 +354,8 @@ pub struct Plugin {
     vm: Option<Vm>,
     error: Option<String>,
     stamp: u64,
+    /// 読んだ中身の指紋（[`fingerprint`]）。
+    fingerprint: String,
     generation: u64,
     /// ほかのプラグインが使っていたので読み込まなかった ID（そのプラグインが消えたら読み直す）。
     wanted: Option<String>,
@@ -387,6 +401,8 @@ pub struct Summary {
     /// 宣言を読めたときの版と、使う権限。
     pub version: Option<String>,
     pub permissions: Vec<String>,
+    /// 中身の指紋（[`enable`] に渡す）。
+    pub fingerprint: String,
     /// 利用者が有効にしていないので動かしていない（[`enable`]）。
     pub disabled: bool,
     /// ページの題名（ページを登録していなければ `None`）。
@@ -440,6 +456,13 @@ pub struct Plugins {
     written: u64,
     /// 削除している途中のフォルダー（終わるまで、ほかの操作を受け付けない）。
     removing: HashSet<PathBuf>,
+    /// フォルダーごとの、無効にしたり消したりした回数（ほかの nyaw がしたものも含む）。有効にする確定が今の中身を
+    /// 読んでいる間に無効にされたら、その確定では有効にしない（遅れて終わった確定で、利用者が無効にしたものを戻さない
+    /// ため）。
+    revoked: HashMap<PathBuf, u64>,
+    /// ID ごとの、今の許可をこの nyaw で与えた変更の番号（[`Pending`]）。保存で書かなかった確定を取り消すときに、その
+    /// 確定が与えた許可だけを外す（同じ中身を後で有効にし直して書けた許可は残す）。
+    granted_by: HashMap<String, u64>,
     /// 開いている WebSocket（ID → 開いたプラグインと読み込み、つないでいるもの）。落とすと閉じる。
     sockets: HashMap<u64, (String, u64, net::websocket::WebSocket)>,
     /// 開いている OSCQuery のサーバー（プラグイン → 開いた読み込みと、サーバー）。落とすと止まる。
@@ -499,9 +522,14 @@ impl Plugins {
     }
 }
 
-/// 読み込みを始める（2 回目以降は何もしない）。[`set_dev_dirs`] のフォルダーを見張る。
+/// 読み込みを始める（2 回目以降は何もしない）。[`set_dev_dirs`] のフォルダーを見張る。凍結していれば（[`freeze`]）、
+/// 読み込みも見張りもしない。
 pub fn start(cx: &mut App) {
     if cx.has_global::<Plugins>() {
+        return;
+    }
+    if frozen() {
+        cx.set_global(Plugins::default());
         return;
     }
     follow_theme(cx);
@@ -602,6 +630,15 @@ fn refresh_approvals(on_disk: Approvals, cx: &mut App) {
         if plugins.on_disk.as_ref() == Some(&on_disk) {
             return;
         }
+        // ほかの nyaw が無効にしたり消したりした許可も、無効にした回数に数える（読み取り中の確定で戻さないため）。
+        if let Some(before) = &plugins.on_disk {
+            for grant in (before.iter())
+                .filter(|(id, grant)| on_disk.get(*id).is_none_or(|now| now.dir != grant.dir))
+                .map(|(_, grant)| grant)
+            {
+                *plugins.revoked.entry(grant.dir.clone()).or_default() += 1;
+            }
+        }
         let mut approvals = on_disk.clone();
         plugins.on_disk = Some(on_disk);
         lock(&plugins.pending).apply(&mut approvals);
@@ -652,6 +689,7 @@ pub fn list(cx: &App) -> Vec<Summary> {
                 .as_ref()
                 .map(|m| m.permissions.clone())
                 .unwrap_or_default(),
+            fingerprint: p.fingerprint.clone(),
             disabled: p.disabled,
             name: p.manifest.as_ref().map_or_else(
                 || {
@@ -814,6 +852,8 @@ enum Change {
         dir: PathBuf,
         source: Source,
         stamp: u64,
+        /// `files` の指紋（[`fingerprint`]。大きなファイルでは時間がかかるので、読んだスレッドで求める）。
+        fingerprint: String,
         files: Result<Vec<(String, Vec<u8>)>, String>,
         /// 別のスレッドで読んだ、`plugin.toml` の ID の残した値（[`storage::read_for`]。書く先が無ければ `None`）。
         disk: Option<(String, Result<storage::Values, String>)>,
@@ -900,11 +940,32 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
             dir,
             source,
             stamp,
+            fingerprint: files.as_deref().map(fingerprint).unwrap_or_default(),
             files,
             disk: None,
         });
     }
     changes
+}
+
+/// プラグインの中身（相対パスとファイルの中身）の指紋（SHA-256 の 16 進）。有効にしたときの中身から替わっていないかを
+/// 見る。パスと中身の境目をずらした別の中身が同じ指紋にならないよう、それぞれの長さも含める。
+fn fingerprint(files: &[(String, Vec<u8>)]) -> String {
+    use sha2::Digest;
+    let mut hasher = sha2::Sha256::new();
+    for part in (files.iter()).flat_map(|(path, bytes)| [path.as_bytes(), bytes.as_slice()]) {
+        hasher.update((part.len() as u64).to_le_bytes());
+        hasher.update(part);
+    }
+    (hasher.finalize().iter())
+        .map(|b| format!("{b:02x}"))
+        .collect()
+}
+
+/// プラグインのフォルダーかパッケージ `path` の、今の中身の指紋（許可に記録する値）。撮影用の見本など、許可の
+/// ファイルを外から書くときに使う。
+pub fn content_fingerprint(path: &Path) -> Result<String, String> {
+    read(path).map(|files| fingerprint(&files))
 }
 
 /// `path` のプラグインがパッケージか（拡張子がパッケージのものでも、フォルダーならフォルダーとして扱う）。
@@ -923,6 +984,7 @@ fn stamp(path: &Path) -> std::io::Result<u64> {
 
 /// プラグインのフォルダーかパッケージ `path` のファイル（相対パスと中身）。
 fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
+    freeze::check()?;
     if packed(path) {
         package::read(path)
     } else {
@@ -958,7 +1020,8 @@ fn apply(changes: Vec<Change>, cx: &mut App) -> bool {
 /// 消さずに次の見張りへ残す（頼む前の中身を読んだかもしれないため）。変わったものがあれば、開いているページと
 /// ウィンドウを描き直して `true` を返す。
 fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
-    if changes.is_empty() {
+    // 凍結していれば、コードだけでなく、テーマと書体も読み込まない。
+    if changes.is_empty() || frozen() {
         return false;
     }
     let lang = i18n::current(cx).code();
@@ -979,6 +1042,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                     dir,
                     source,
                     stamp,
+                    fingerprint,
                     files,
                     disk,
                 } => {
@@ -1010,6 +1074,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                         dir,
                         source,
                         stamp,
+                        fingerprint,
                         files,
                         &taken,
                         &plugins.approvals,
@@ -1070,13 +1135,14 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
 }
 
 /// 読んだファイルからプラグインを作る。失敗しても一覧に残し、理由を出す。`taken` は読み込み済みの ID。
-/// インストールしたプラグインは、宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。同梱のプラグインは、
+/// インストールしたプラグインは、同じ中身に宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。同梱のプラグインは、
 /// 利用者が止めたもの（`off`）を除いて動かす。
 #[allow(clippy::too_many_arguments)]
 fn load(
     dir: PathBuf,
     source: Source,
     stamp: u64,
+    fingerprint: String,
     files: Result<Vec<(String, Vec<u8>)>, String>,
     taken: &[String],
     approvals: &Approvals,
@@ -1091,6 +1157,7 @@ fn load(
         vm: None,
         error: None,
         stamp,
+        fingerprint,
         generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
         wanted: None,
         disabled: false,
@@ -1114,7 +1181,9 @@ fn load(
             ));
         }
         plugin.manifest = Some(manifest.clone());
-        if source == Source::Installed && !approved(&manifest, &plugin.dir, approvals) {
+        if source == Source::Installed
+            && !approved(&manifest, &plugin.dir, &plugin.fingerprint, approvals)
+        {
             return Ok(None);
         }
         if source == Source::Bundled && off.contains(&manifest.id) {
@@ -1165,11 +1234,12 @@ fn load(
     plugin
 }
 
-/// フォルダー `dir` のプラグインを有効にしてあり、宣言した権限をすべて許可しているか（版を上げて権限を増やしたら、
-/// もう一度有効にしてもらう。別のフォルダーに置いた同じ ID のプラグインにも、もう一度求める）。
-fn approved(manifest: &Manifest, dir: &Path, approvals: &Approvals) -> bool {
+/// フォルダー `dir` の、中身の指紋が `fingerprint` のプラグインを有効にしてあり、宣言した権限をすべて許可しているか
+/// （中身が替わったら、もう一度有効にしてもらう。別のフォルダーに置いた同じ ID のプラグインにも、もう一度求める）。
+fn approved(manifest: &Manifest, dir: &Path, fingerprint: &str, approvals: &Approvals) -> bool {
     approvals.get(&manifest.id).is_some_and(|grant| {
         grant.dir == dir
+            && grant.fingerprint == fingerprint
             && manifest
                 .permissions
                 .iter()
@@ -1205,24 +1275,142 @@ fn changed() -> Notice {
     Notice::new("plugins.changed", "")
 }
 
-/// インストールしたプラグインを、見せた権限 `permissions` を許可して有効にし、次の見張りで読み直す。
-pub fn enable(target: Target, permissions: &[String], cx: &mut App) {
+/// インストールしたプラグインを、見せた権限 `permissions` を許可して有効にし、次の見張りで読み直す。`shown` は
+/// 見せたときの中身の指紋（[`Summary::fingerprint`]）で、今の中身と違えば有効にしない。今の中身は、読むのに時間が
+/// かかるのでほかのスレッドで読み、読み終えてから有効にする。
+pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App) {
+    let key = target.key.to_string();
+    let dir = target.dir.to_path_buf();
     let permissions = permissions.to_vec();
+    let shown = shown.to_string();
+    let reading = dir.clone();
+    let revoked = revoked_count(&dir, cx);
+    let plugins = cx.global::<Plugins>();
+    let (store, pending) = (plugins.store.clone(), plugins.pending.clone());
+    let id = (plugins.list.iter())
+        .find(|p| p.dir == dir)
+        .and_then(|p| p.manifest.as_ref().map(|m| m.id.clone()));
+    let before = id
+        .as_ref()
+        .and_then(|id| plugins.approvals.get(id).cloned());
+    cx.spawn(async move |cx| {
+        let (current, on_file) = cx
+            .background_executor()
+            .spawn(async move {
+                let on_file = id.map_or(OnFile::Unchecked, |id| on_file(&store, &pending, &id));
+                (read(&reading).map(|files| fingerprint(&files)), on_file)
+            })
+            .await;
+        cx.update(|cx| {
+            let target = Target {
+                key: &key,
+                dir: &dir,
+            };
+            let current = current.ok();
+            let started = Started {
+                revoked,
+                before,
+                on_file,
+            };
+            enable_read(
+                target,
+                &permissions,
+                &shown,
+                current.as_deref(),
+                started,
+                cx,
+            );
+        });
+    })
+    .detach();
+}
+
+/// 確定を読み始めたときの様子。
+struct Started {
+    /// [`revoked_count`]（読んでいる間に、この nyaw で無効にされたら有効にしない）。
+    revoked: u64,
+    /// この nyaw が知っていた、この ID への許可。読んだファイルの許可（[`OnFile::Read`]）と違えば、読み始めるまでの
+    /// 間にほかの nyaw が替えたので、有効にしない。
+    before: Option<Grant>,
+    /// 許可のファイルにあった、この ID への許可（[`on_file`]）。
+    on_file: OnFile,
+}
+
+/// 確定を読み始めたときの、許可のファイルでのこの ID への許可。
+#[derive(Debug)]
+enum OnFile {
+    /// ファイルに保存しない（確かめない）。
+    Unchecked,
+    /// 読めた許可。保存のときにこれと違えば、ほかの nyaw がその間に無効にしたり替えたりしたので、この許可は書かない
+    /// （[`Edit::GrantIf`]）。
+    Read(Option<Grant>),
+    /// 読めなかった。確かめられないので、有効にしない（その間にほかの nyaw が無効にしていても分からないため）。
+    Unreadable(String),
+}
+
+/// 許可のファイルにある ID `id` への許可に、この nyaw のまだ書いていない変更を当てたもの。この nyaw の保存とは重ならない
+/// ように読む（変更を書いて列から外す途中を見ない）。ファイルが無ければ、許可は無い。
+fn on_file(store: &Store, pending: &Mutex<Pending>, id: &str) -> OnFile {
+    let Store::File(path) = store else {
+        return OnFile::Unchecked;
+    };
+    let _writing = lock(&WRITING);
+    match read_approvals(path) {
+        Ok(mut enabled) => {
+            lock(pending).apply(&mut enabled);
+            OnFile::Read(enabled.remove(id))
+        }
+        Err(e) => OnFile::Unreadable(e),
+    }
+}
+
+/// フォルダー `dir` を無効にしたり消したりした回数（[`Plugins::revoked`]）。
+fn revoked_count(dir: &Path, cx: &App) -> u64 {
+    (cx.global::<Plugins>().revoked.get(dir).copied()).unwrap_or(0)
+}
+
+/// [`enable`] の続き。`current` は今の中身の指紋（読めなければ `None`）、`started` は読み始めたときの様子。
+fn enable_read(
+    target: Target,
+    permissions: &[String],
+    shown: &str,
+    current: Option<&str>,
+    started: Started,
+    cx: &mut App,
+) {
+    let permissions = permissions.to_vec();
+    let fingerprint = shown.to_string();
+    let unchanged = current == Some(shown);
     let dir = target.dir.to_path_buf();
     manage(
         target,
         "plugins.enable_unsaved",
         cx,
         move |plugins, manifest| {
-            // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。
-            if manifest.permissions != permissions || !exists(&dir) {
+            // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。見張りがまだ読み直して
+            // いなくても、見せた後に中身が替わっていたら許可しない。
+            let same = unchanged
+                && plugins.revoked.get(&dir).copied().unwrap_or(0) == started.revoked
+                && (plugins.list.iter()).any(|p| p.dir == dir && p.fingerprint == fingerprint)
+                && manifest.permissions == permissions;
+            let moved = matches!(&started.on_file, OnFile::Read(read) if *read != started.before);
+            if frozen() || !same || moved || !exists(&dir) {
                 return Err(changed());
             }
             // 許可のファイルは UTF-8 なので、書けないパスは先に断る（書けない変更が残ると、後の保存がすべて失敗する）。
             if dir.to_str().is_none() {
                 return Err(Notice::new("plugins.unsupported_path", dir.display()));
             }
-            plugins.grant(&manifest.id, Grant { dir, permissions });
+            let grant = Grant {
+                dir,
+                fingerprint,
+                permissions,
+            };
+            match started.on_file {
+                OnFile::Read(on_file) => plugins.grant_if(&manifest.id, grant, on_file),
+                OnFile::Unchecked => plugins.grant(&manifest.id, grant),
+                OnFile::Unreadable(e) => return Err(Notice::new("plugins.enable_unchecked", e)),
+            }
             Ok(())
         },
     );
@@ -1356,6 +1544,7 @@ pub fn remove(target: Target, cx: &mut App) {
         // 別のプラグインを置かれても、許可を求めずに動かさないため。
         plugins.approvals.retain(|_, grant| grant.dir != dir);
         lock(&plugins.pending).push(Edit::Removed(dir.clone()));
+        *plugins.revoked.entry(dir.clone()).or_default() += 1;
         plugins.removing.insert(dir.clone());
         plugins.prune(&key);
         Ok((key, declared, plugins.save(Some(dir.clone()))))
@@ -1391,7 +1580,8 @@ enum Clears {
 fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut App) {
     let (upto, write) = save;
     cx.spawn(async move |cx| {
-        let (written, removed) = cx.background_executor().spawn(async move { write() }).await;
+        let (written, removed, dropped) =
+            cx.background_executor().spawn(async move { write() }).await;
         let (written, gone) = match written {
             Ok((n, gone)) => (Ok(n), gone),
             Err(e) => (Err(Notice::new(unsaved, e)), Vec::new()),
@@ -1404,9 +1594,49 @@ fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut 
                 let notice = Notice::new("plugins.enable_gone", gone.join(", "));
                 add_notice(notice, Clears::NextAction, cx);
             }
+            // ほかの nyaw が無効にしたり替えたりしたので書かなかった有効は、この nyaw でも取り消す。
+            if !dropped.is_empty() {
+                withdraw(dropped, cx);
+                add_notice(changed(), Clears::NextAction, cx);
+            }
         });
     })
     .detach();
+}
+
+/// 保存で書かなかった有効 `dropped`（変更の番号と ID、許可）を取り消す。今の許可がその変更で与えたもののままなら外し
+/// （同じ中身を後で有効にし直して書けた許可や、ほかの nyaw が書いた許可は残す）、今の許可で動かせないインストール済みの
+/// プラグインは、すぐに止める（[`manage`] で
+/// 無効にするのと同じ手順）。許可は次の見張りでファイルから作り直す（書いた時点のファイルは、ほかの保存が後で終わると
+/// 古いので使わない。見張りがもうそのファイルを読んでいても作り直すよう、前に読んだファイルは忘れる）。
+fn withdraw(dropped: Vec<Dropped>, cx: &mut App) {
+    let keys: Vec<String> = cx.update_global::<Plugins, _>(|plugins, _| {
+        plugins.on_disk = None;
+        for (n, id, grant) in dropped {
+            if plugins.granted_by.get(&id) == Some(&n) && plugins.approvals.get(&id) == Some(&grant)
+            {
+                plugins.granted_by.remove(&id);
+                plugins.approvals.remove(&id);
+            }
+        }
+        let approvals = &plugins.approvals;
+        let keys: Vec<String> = (plugins.list.iter())
+            .filter(|p| (p.vm.is_some() || !p.disabled) && !allowed_by(p, approvals))
+            .map(Plugin::key)
+            .collect();
+        for key in &keys {
+            if let Some(plugin) = plugins.find_mut(key) {
+                plugin.vm = None;
+                plugin.disabled = true;
+            }
+            plugins.request_reload(key);
+            plugins.prune(key);
+        }
+        keys
+    });
+    for key in keys {
+        notify(&key, cx);
+    }
 }
 
 /// 番号 `upto` までの変更の保存（と削除）の結果を通知に当てる。成功なら、書けた変更の番号の上限が届く。
@@ -1484,12 +1714,21 @@ pub fn notices(cx: &App) -> Vec<Notice> {
         .unwrap_or_default()
 }
 
-/// 許可を書く処理: 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID、フォルダーを消した結果（消すように
-/// 頼んだときだけ）を返す。
-type Write = Box<dyn FnOnce() -> (std::io::Result<Written>, Option<std::io::Result<()>>) + Send>;
+/// 許可を書く処理: [`Written`] と、フォルダーを消した結果（消すように頼んだときだけ）、条件が合わずに書かなかった
+/// 有効（書けなかったときも）を返す。
+type Write = Box<
+    dyn FnOnce() -> (
+            std::io::Result<Written>,
+            Option<std::io::Result<()>>,
+            Vec<Dropped>,
+        ) + Send,
+>;
 
 /// 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID。
 type Written = (u64, Vec<String>);
+
+/// 条件が合わずに書かなかった有効（[`Edit::GrantIf`]）の、変更の番号と ID、許可。
+type Dropped = (u64, String, Grant);
 
 /// 頼んだ時点の変更の番号と、許可を書く処理。
 type Save = (u64, Write);
@@ -1499,6 +1738,9 @@ type Save = (u64, Write);
 enum Edit {
     /// ID にこの許可を与える。
     Grant(String, Grant),
+    /// 保存するときに、ファイル（とこの nyaw の先の変更）でのこの ID への許可が 3 つ目のままなら、ID にこの許可を
+    /// 与える。確定を読んでいる間に、ほかの nyaw が無効にしたり替えたりしていたら書かない。
+    GrantIf(String, Grant, Option<Grant>),
     /// ID のこのフォルダーへの許可を消す（同じ ID でも、別のフォルダーへの許可は残す）。
     Revoke(String, PathBuf),
     /// このフォルダーへの許可を、すべて消す（削除）。
@@ -1523,10 +1765,37 @@ impl Pending {
     /// 許可 `enabled` に、変えた順に当てる。無くなったフォルダーへの許可は書かない（ほかの nyaw が、このフォルダーを
     /// 確かめた後で消した場合）。書かなかった許可のうち、後の変更で取り消されていないものの ID を返す。
     fn apply(&self, enabled: &mut Approvals) -> Vec<String> {
+        self.apply_with(enabled, None)
+    }
+
+    /// 読み直したファイル `enabled` に当てて書く（[`Edit::GrantIf`] の条件を確かめる）。条件が合わずに書かなかった
+    /// 有効の、変更の番号と ID、許可も返す。
+    fn write_to(&self, enabled: &mut Approvals) -> (Vec<String>, Vec<Dropped>) {
+        let mut dropped = Vec::new();
+        let gone = self.apply_with(enabled, Some(&mut dropped));
+        (gone, dropped)
+    }
+
+    fn apply_with(
+        &self,
+        enabled: &mut Approvals,
+        mut writing: Option<&mut Vec<Dropped>>,
+    ) -> Vec<String> {
         let mut gone: Vec<(String, PathBuf)> = Vec::new();
-        for (_, change) in &self.changes {
+        for (n, change) in &self.changes {
             match change {
-                Edit::Grant(id, grant) => {
+                Edit::GrantIf(id, grant, expected)
+                    if writing.is_some() && enabled.get(id) != expected.as_ref() =>
+                {
+                    logger::info!(
+                        "plugin approval dropped (changed by another nyaw)",
+                        plugin = id
+                    );
+                    if let Some(dropped) = writing.as_deref_mut() {
+                        dropped.push((*n, id.clone(), grant.clone()));
+                    }
+                }
+                Edit::Grant(id, grant) | Edit::GrantIf(id, grant, _) => {
                     gone.retain(|(g, _)| g != id);
                     if exists(&grant.dir) {
                         enabled.insert(id.clone(), grant.clone());
@@ -1567,13 +1836,26 @@ impl Plugins {
     /// ID `id` に許可 `grant` を与え、保存を待つ変更に加える。
     fn grant(&mut self, id: &str, grant: Grant) {
         self.approvals.insert(id.to_string(), grant.clone());
-        lock(&self.pending).push(Edit::Grant(id.to_string(), grant));
+        let mut pending = lock(&self.pending);
+        pending.push(Edit::Grant(id.to_string(), grant));
+        self.granted_by.insert(id.to_string(), pending.n);
+    }
+
+    /// [`Plugins::grant`] と同じだが、保存のときにファイルでのこの ID への許可が `on_file` のままのときだけ書く
+    /// （[`Edit::GrantIf`]）。
+    fn grant_if(&mut self, id: &str, grant: Grant, on_file: Option<Grant>) {
+        self.approvals.insert(id.to_string(), grant.clone());
+        let mut pending = lock(&self.pending);
+        pending.push(Edit::GrantIf(id.to_string(), grant, on_file));
+        self.granted_by.insert(id.to_string(), pending.n);
     }
 
     /// ID `id` のフォルダー `dir` への許可を消し、保存を待つ変更に加える。
     fn revoke(&mut self, id: &str, dir: PathBuf) {
+        *self.revoked.entry(dir.clone()).or_default() += 1;
         if self.approvals.get(id).is_some_and(|grant| grant.dir == dir) {
             self.approvals.remove(id);
+            self.granted_by.remove(id);
         }
         lock(&self.pending).push(Edit::Revoke(id.to_string(), dir));
     }
@@ -1595,20 +1877,23 @@ impl Plugins {
                     return (
                         Ok((snapshot.n, Vec::new())),
                         remove.as_deref().map(remove_entry),
+                        Vec::new(),
                     );
                 }
                 Store::Unknown => {
                     let e = std::io::Error::other("the config folder is unknown");
-                    return (Err(e), None);
+                    return (Err(e), None, Vec::new());
                 }
                 Store::File(path) => path,
             };
             // ほかの nyaw が同じファイルを書いていても、その変更を戻さないよう、読み直してから、この nyaw の変更だけを
             // 当てる。読み直してから書くまでは、ほかの nyaw にも書かせない。
             let mut removed = None;
+            let mut dropped = Vec::new();
             let written = os::locked(&path.with_extension("lock"), || {
                 let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
-                let gone = snapshot.apply(&mut enabled);
+                let (gone, rejected) = snapshot.write_to(&mut enabled);
+                dropped = rejected;
                 // 消すフォルダーへの許可は、ここで必ず消す（取り消しの変更をほかの保存が先に書いた後で、ほかの nyaw が
                 // このフォルダーへの許可を書いていることがある）。
                 if let Some(dir) = &remove {
@@ -1620,10 +1905,16 @@ impl Plugins {
                 removed = remove.as_deref().map(remove_entry);
                 Ok((snapshot.n, gone))
             });
+            // 条件が合わずに書かなかった確定は、書けなかったときも列から外す（読み直したファイルで、もう条件が合わないと
+            // 分かったので、次の保存で書いたり、見張りが当て直したりしない）。
+            if !dropped.is_empty() {
+                let numbers: Vec<u64> = dropped.iter().map(|(n, _, _)| *n).collect();
+                lock(&pending).changes.retain(|(n, _)| !numbers.contains(n));
+            }
             if written.is_ok() {
                 lock(&pending).forget(&snapshot);
             }
-            (written, removed)
+            (written, removed, dropped)
         });
         (upto, write)
     }
@@ -2138,15 +2429,16 @@ fn send_requests(key: &str, cx: &mut App) {
 }
 
 /// プラグインが今つないでよいか（インストールしたものは、今の許可で有効になっていること。ほかの nyaw が許可を
-/// 取り消し、読み直す前の VM が頼んだ通信はしない）。
+/// 取り消し、読み直す前の VM が頼んだ通信はしない）。凍結した後は、どの出どころのものもつながない。
 fn may_connect(plugin: &Plugin, plugins: &Plugins) -> bool {
-    allowed_by(plugin, &plugins.approvals)
+    !frozen() && allowed_by(plugin, &plugins.approvals)
 }
 
 /// [`may_connect`] の、許可 `approvals` で調べる形。
 fn allowed_by(plugin: &Plugin, approvals: &Approvals) -> bool {
     plugin.source != Source::Installed
-        || (plugin.manifest.as_ref()).is_some_and(|m| approved(m, &plugin.dir, approvals))
+        || (plugin.manifest.as_ref())
+            .is_some_and(|m| approved(m, &plugin.dir, &plugin.fingerprint, approvals))
 }
 
 /// プラグイン `key` が頼んだ WebSocket を開き、送信と閉じる頼みを渡す。知らせ（つながった、受け取った、閉じた）は、
@@ -2698,6 +2990,7 @@ pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
         dir: dir.to_path_buf(),
         source,
         stamp,
+        fingerprint: files.as_deref().map(fingerprint).unwrap_or_default(),
         files,
         disk: None,
     }];

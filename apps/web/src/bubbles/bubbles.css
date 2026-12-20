@@ -88,12 +88,12 @@ html:not(.motion) [data-loading-bubbles] {
   }
 
   /*
-    丸のイントロ。最初に開いたランディングページでは、ロゴの斜めの帯が動き出すときに始める。
+    丸のイントロ。最初に開いたランディングページでは、ワイプの中間で丸が見えるよう、画面外から早めに動かす。
 
     移動: 中央から外向きに同じ距離（ロゴの座標で 300）だけ離れたカードの外から、中央に近い丸から順に 50ms ずつ
     遅れて集まる。内側の丸が先に動けば、外側の丸は常にそれより外にいるので、途中で間隔が置いた位置より狭くなる
     ことはない（順番は circles.test.ts が確かめる）。緩急は帯（assets/animations/logo-full/build.mjs の SWEEP）と
-    同じ circ の in-out で、帯がロゴを横切る間に丸が見えてくる。
+    同じ circ の in-out で、ワイプが広がる間に丸が見えてくる。
 
     回り込み: 丸はそれぞれカードの中央を軸に（transform-origin）、常時の回転と同じ向きに 90 度回り込む。丸ごとに
     自分の順番で始める。緩急は行き過ぎない circ の out で、出だしが速いので、カードに入ってからも回って見えるように
@@ -136,5 +136,25 @@ html:not(.motion) [data-loading-bubbles] {
 @keyframes bubble-spin {
   to {
     rotate: 1turn;
+  }
+}
+
+/* すべての丸が着地した後は中心からの距離と半径が同じ倍率で変わる。 */
+/* パネルの縦横比が変わっても、丸の配置は固定して層全体にだけ倍率を掛ける。 */
+@supports (scale: calc(1px / 1px)) {
+  [data-scale-bubbles] .bubble-layer {
+    container-type: size;
+    inset: 50% auto auto 50%;
+    translate: -50% -50%;
+    width: 704.98px;
+    height: 300.38px;
+    scale: max(calc(100cqw / 704.98px), calc(100cqh / 300.38px));
+  }
+  @container (orientation: portrait) {
+    [data-scale-bubbles] .bubble-layer {
+      width: 300.38px;
+      height: 704.98px;
+      scale: max(calc(100cqw / 300.38px), calc(100cqh / 704.98px));
+    }
   }
 }

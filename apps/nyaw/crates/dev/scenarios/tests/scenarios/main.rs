@@ -17,6 +17,7 @@ mod guide;
 mod hold_in_hand;
 mod keyboard;
 mod layers;
+mod lying;
 mod multi_panel;
 mod nav_bar;
 mod nav_title_menu;

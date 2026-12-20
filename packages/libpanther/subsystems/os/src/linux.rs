@@ -23,6 +23,12 @@ pub fn high_gpu_priority() -> bool {
     false
 }
 
+/// root の権限で動いているか。
+pub fn elevated() -> bool {
+    // SAFETY: 引数が無く、失敗しない呼び出し。
+    unsafe { libc::geteuid() == 0 }
+}
+
 /// 端末から起動された Linux のプロセスは、標準エラー出力を端末から引き継ぐ。そのため何も行わない。
 pub fn attach_console() {}
 

@@ -42,11 +42,26 @@ Without a personal domain, use `io.github.<username>.<plugin-name>`.
 
 ## Permissions
 
-APIs that read or control nyaw state are only exposed when declared in `permissions`. Undeclared APIs are `nil`, and unknown permission names fail validation.
+{/* coderabbit-ai-generated:v1 */}
+
+To read or control media, include `media` in `permissions`. Unknown permission names fail validation.
+
+{/* /coderabbit-ai-generated:v1 */}
 
 | Permission | APIs unlocked |
 | --- | --- |
 | `media` | [`nyaw.media`](/en/docs/plugins/api/media), plus `media:*` image sources in [`ui.image`](/en/docs/plugins/api/ui#ui-image) and [`ui.button`](/en/docs/plugins/api/ui#ui-button) |
+
+{/* coderabbit-ai-generated:v1 */}
+
+### Network permissions
+
+- **`connect`**: List HTTP or WebSocket destinations by origin (scheme, host and port). Omit paths and queries. The declared schemes determine whether `nyaw.http` or `nyaw.ws` is available.
+- **`[oscquery]`**: Enables `nyaw.osc` and lets the plugin receive OSC on the local network. List destinations by service name in `send`. A service name can end with a `*` wildcard.
+
+nyaw derives network permissions from these declarations and displays them in the confirmation dialog when an installed plugin is enabled.
+
+{/* /coderabbit-ai-generated:v1 */}
 
 ### Approval flow
 
@@ -60,8 +75,8 @@ Newly installed plugins remain disabled until enabled in Settings. Switching a p
 />
 
 <Details title="How approvals are stored and reset">
-  - Approvals are saved in nyaw's config directory (`plugins.toml`) keyed by plugin ID, folder path, and approved permission list.
-  - Moving a plugin to a different folder or adding new permissions resets it to disabled until approved again.
+  - Approvals are saved in nyaw's config directory (`plugin-approvals.toml`) keyed by plugin ID, with the folder path, a hash of the plugin's files, and the approved permission list. Approvals from earlier versions (`plugins.toml`, without file hashes) are not carried over, and earlier versions do not use these approvals.
+  - Moving a plugin to a different folder, or files that differ from the approved ones, reset it to disabled until approved again (restoring the approved files makes it run again without a new approval). Use `--plugins` while developing to avoid approving every edit.
   - Plugins loaded via `--plugins` during development and bundled plugins run without a confirmation dialog.
 </Details>
 

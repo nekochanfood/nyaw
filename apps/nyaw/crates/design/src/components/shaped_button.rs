@@ -148,6 +148,8 @@ pub struct ShapedButton {
     pointer: Option<(bool, bool)>,
     /// 押せない見本（[`ShapedButton::inert`]）。
     inert: bool,
+    /// この描画では塗りを遷移させず、すぐに切り替える（[`ShapedButton::instant`]）。
+    instant: bool,
     click: Option<Click>,
     press: Option<Press>,
     release: Option<Release>,
@@ -182,6 +184,7 @@ pub fn shaped_button(
         selected: false,
         pointer: None,
         inert: false,
+        instant: false,
         click: None,
         press: None,
         release: None,
@@ -209,6 +212,12 @@ impl ShapedButton {
     }
     pub fn selected(mut self, selected: bool) -> Self {
         self.selected = selected;
+        self
+    }
+    /// `instant` なら、この描画では塗りを遷移させずに切り替える。字の色を同時に替える呼び出し側が、塗りと字が
+    /// 遷移の途中で同じ色にならないように使う（選択を外すときもフェードしない）。
+    pub fn instant(mut self, instant: bool) -> Self {
+        self.instant = instant;
         self
     }
     /// 塗りの色（ふだん・ホバー・押下）を替える。字の色は替えない。
@@ -278,7 +287,7 @@ impl RenderOnce for ShapedButton {
         let target = self.colors[state_index];
         let animated = crate::drive::animated(cx);
         // 押せない見本は動かさない（押下中に見本へ描き直しても、戻りの遷移で描き続けない）。
-        let instant = state_index == 2 || !animated || !live;
+        let instant = state_index == 2 || !animated || !live || self.instant;
         let color = fade_to(&state, target, instant, window, cx);
         let outline = self.outline.clone();
         let radius = self.radius;
