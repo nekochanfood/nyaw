@@ -279,7 +279,7 @@ mod tests {
             assert_eq!(t(cx, "common.close"), "Close", "English until set");
             set_current(cx, Lang::JA);
             assert_eq!(t(cx, "common.close"), "閉じる");
-            assert_eq!(tf(cx, "testing.clicked", &[("count", &2)]), "クリック 2回");
+            assert_eq!(tf(cx, "testing.clicked", &[("count", &2)]), "クリック2回");
         });
     }
 

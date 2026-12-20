@@ -106,7 +106,7 @@ function useSlides(): Slide[] {
         title: t("highlight_forward_title"),
         body: t("highlight_forward_body"),
       },
-      // ponytail: 残りはまだ仮。機能が決まったら、ここに足す
+      // プラグインの紹介には仮のアイコンを使う
       {
         icon: (
           <StarIcon
@@ -116,8 +116,8 @@ function useSlides(): Slide[] {
             className={cx(decorIconClass, "aspect-28/27")}
           />
         ),
-        title: t("highlight_title", { n: 5 }),
-        body: t("highlight_body"),
+        title: t("highlight_plugins_title"),
+        body: t("highlight_plugins_body"),
       },
     ];
   }, [locale]);

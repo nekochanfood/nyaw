@@ -1,6 +1,6 @@
 # English Translation Guidelines
 
-This document establishes the copywriting, tone, and terminology standards for nyaw's English UI strings, tutorials, and system messages. It inherits the core user-centric principles from our Japanese guidelines and adapts them for natural, professional English interface design.
+Follow the [shared writing rules](../GUIDELINES.md) for documentation and interface text. Check the feature and its placeholder values before writing. Use a friendly, matter-of-fact tone.
 
 ---
 
@@ -34,15 +34,18 @@ When guiding the user through steps, use clear, connected imperatives. Keep the 
 - `Point at a screen and squeeze the grip to grab it. Pull towards you to detach it from the dashboard.`
 - `Press {button} on the left controller twice to toggle the dashboard.`
 
-### 2.2 Plain UI Terminology over Pipeline Jargon
-Internal graphics pipeline, audio engine, or operating system constructs must be translated into clean user-facing concepts.
+### 2.2 Technical terms
 
-The preferred term for each concept is listed in the [term dictionary](#4-term-dictionary).
+Use the [term dictionary](../dictionary.json) for both translated terms and names kept in their original form. Prefer technical terms familiar to the intended audience. If familiarity is uncertain, add a short explanation in parentheses on first use. Omit implementation details unless readers need them.
 
-### 2.3 Encouraging, Equal Tone
-Avoid condescending praise or school-teacher remarks (e.g., "Good boy!"). Use respectful, satisfying confirmation. "Great!" is welcome for celebrating a successful action together with the user.
+### 2.3 Feedback
 
-- **Prefer**: `Great!`, `All set!`, `Done!`, `Complete!`
+Confirm the result without grading the user. For errors, explain what happened and give a useful next step without assigning blame.
+
+Make an exception for two tutorial prompts. Keep the tone friendly and conversational with `Give it a try` (`tutorial.try`) and `Great!` (`tutorial.did`).
+
+- `Settings saved`
+- `File not found. Check the path and try again.`
 
 ---
 
@@ -90,7 +93,8 @@ Each entry is one concept with a `note` (in Japanese: what it means and why a te
 
 | Field | Meaning |
 | :--- | :--- |
-| `use` | The preferred term |
+| `partOfSpeech` | Choose one of the 16 categories in the [shared rules](../GUIDELINES.md) for this language. Use the base form for verbs. Split entries when the meaning or translation changes with context. |
+| `use` | The term to use, including names kept in their original form |
 | `avoid` | Terms to avoid, as case-insensitive regular expressions. The test `apps/web/src/i18n/dictionary.test.ts` fails when one appears in `locales/<language>/`, the strings under `apps/nyaw/plugins/` or `docs/<language>/` |
 | `avoidInContext` | Terms to avoid only when they refer to this concept. They have other legitimate uses, so reviewers check them |
 

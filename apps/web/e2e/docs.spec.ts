@@ -1344,30 +1344,94 @@ test("幅の狭い画面では、右上の角のボタンから見出しの一�
   assertNoErrors();
 });
 
-test("読んでいる見出しが替わるたびに、ボタンの幅は途中の幅を経て変わる", async ({ page }) => {
+test("目次ボタンは幅を広げてから新しい見出しを見せ、前の見出しが消えてから縮める", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await gotoMoving(page, "/ja/docs/building");
   const trigger = page.locator("[data-outline-trigger]");
   await expect(trigger).toHaveText("目次");
   // 2 回目からも動くことを確かめる
   for (const name of ["必要なツールと依存パッケージ", "ビルドと起動", "開発向けの起動オプション"]) {
-    const between = await trigger.evaluate(async (button, name) => {
+    const transition = await trigger.evaluate(async (button, name) => {
       const heading = [...document.querySelectorAll("#nd-page h2")].find((h) =>
         h.textContent!.includes(name),
       )!;
-      const widths: number[] = [];
-      window.scrollTo(0, window.scrollY + heading.getBoundingClientRect().top - 60);
-      const start = performance.now();
-      while (performance.now() - start < 1200) {
-        await new Promise(requestAnimationFrame);
-        widths.push(button.getBoundingClientRect().width);
+      const label = button.querySelector<HTMLElement>("[data-outline-label]")!;
+      // CI では描画の間隔が空くので、目次の動きだけを止め、指定した時点の姿を読む
+      const animate = Element.prototype.animate;
+      const animations: Animation[] = [];
+      Element.prototype.animate = function (...args: Parameters<typeof animate>) {
+        const animation = animate.apply(this, args);
+        if (this === label || this.parentElement === label) {
+          animation.pause();
+          animation.currentTime = 0;
+          animations.push(animation);
+        }
+        return animation;
+      };
+      const visible = (text: Element) => {
+        const box = label.getBoundingClientRect();
+        const rect = text.getBoundingClientRect();
+        return Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top) > 1;
+      };
+      const seek = (time: number) => {
+        for (const animation of animations) animation.currentTime = time;
+        return label.clientWidth;
+      };
+      try {
+        window.scrollTo({
+          top: window.scrollY + heading.getBoundingClientRect().top - 60,
+          behavior: "instant",
+        });
+        const deadline = performance.now() + 3000;
+        while (label.firstElementChild?.textContent !== name && performance.now() < deadline) {
+          await new Promise(requestAnimationFrame);
+        }
+        const [next, previous] = label.children;
+        const fit = label.getAnimations()[0]?.effect;
+        const enter = next?.getAnimations()[0]?.effect;
+        const leave = previous?.getAnimations()[0]?.effect;
+        if (next?.textContent !== name || !previous || !fit || !enter || !leave) {
+          throw new Error(`見出し「${name}」への切り替えが始まらなかった`);
+        }
+        const widthTiming = fit.getComputedTiming();
+        const textTiming = enter.getComputedTiming();
+        const resizeStart = widthTiming.delay ?? 0;
+        const resizeEnd = Number(widthTiming.endTime);
+        const enterStart = textTiming.delay ?? 0;
+        const leaveEnd = Number(leave.getComputedTiming().endTime);
+        const from = seek(0);
+        // 終了イベントで前の名前が外れる前に、最終幅を読む
+        const to = seek(Math.max(resizeEnd, Number(textTiming.endTime), leaveEnd) - 0.01);
+        const width = seek(resizeStart + Number(widthTiming.activeDuration) / 2);
+        const resizing = { width, entering: visible(next), leaving: visible(previous) };
+        const slideWidth = seek(enterStart + Number(textTiming.activeDuration) / 2);
+        return {
+          from,
+          to,
+          resizing,
+          sliding: { width: slideWidth, entering: visible(next) },
+          resizeStart,
+          resizeEnd,
+          enterStart,
+          leaveEnd,
+        };
+      } finally {
+        Element.prototype.animate = animate;
+        for (const animation of animations) animation.finish();
       }
-      const ends = [widths[0]!, widths.at(-1)!];
-      return widths.filter((w) => w > Math.min(...ends) + 2 && w < Math.max(...ends) - 2).length;
     }, name);
+    const { from, to, resizing, sliding, resizeStart, resizeEnd, enterStart, leaveEnd } =
+      transition;
     await expect(trigger).toHaveText(`目次: ${name}`);
-    // 描画が遅い環境では途中のコマが減るので、数は問わない
-    expect(between, name).toBeGreaterThan(0);
+    expect(resizing.width, name).toBeGreaterThan(Math.min(from, to));
+    expect(resizing.width, name).toBeLessThan(Math.max(from, to));
+    expect(resizing.entering, name).toBe(to < from);
+    expect(resizing.leaving, name).toBe(to > from);
+    expect(sliding, name).toEqual({ width: Math.max(from, to), entering: true });
+    if (to > from) expect(enterStart, name).toBeGreaterThanOrEqual(resizeEnd);
+    if (to < from) expect(resizeStart, name).toBeGreaterThanOrEqual(leaveEnd);
   }
 });
 
