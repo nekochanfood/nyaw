@@ -812,6 +812,24 @@ test("フッターは、ほかのページと同じく本文のカードの下�
   expect((await measure()).narrower).toBeLessThanOrEqual(1);
 });
 
+test("題名は画面幅によらず角のボタンの下に一定の余白を取る", async ({ page }) => {
+  await gotoStill(page, "/ja/docs");
+  for (const [width, height, gap] of [
+    [390, 800, 32],
+    [767, 800, 32],
+    [768, 800, 32],
+    [1440, 800, 32],
+    [1440, 540, 24],
+    [1440, 1200, 40],
+  ] as const) {
+    await page.setViewportSize({ width, height });
+    const card = await boxOf(page, "#nd-docs-layout");
+    const heading = await boxOf(page, "#nd-page h1");
+    const notch = width < 768 ? 72 : 80;
+    expect(Math.abs(heading.y - card.y - notch - gap)).toBeLessThan(1);
+  }
+});
+
 test("目次と本文の余白は、サイトの本文の左右の余白にそろう", async ({ page, isMobile }) => {
   test.skip(isMobile, "3 つの列が並ぶのは広い画面だけ");
   await page.setViewportSize({ width: 1440, height: 800 });
@@ -827,7 +845,7 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   );
   // 目次の項目の左端は、カードの端から --content-pad-x（2rem）
   expect(Math.abs(sidebarIcon!.x - card!.x - 32)).toBeLessThanOrEqual(1);
-  // 本文の題名と右の見出しの一覧は、カードの上端から --docs-pad-top（2.5rem）の同じ高さで始まる
+  // 題名の外枠と右の見出しの一覧は、カードの上端から --docs-pad-top（2.5rem）の同じ高さで始まる
   for (const first of [title, tocTitle]) {
     expect(Math.abs(first!.y - card!.y - 40)).toBeLessThanOrEqual(2);
   }
