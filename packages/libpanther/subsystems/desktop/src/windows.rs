@@ -585,13 +585,20 @@ impl Gpu {
     }
 }
 
+/// 大きさが変わって画像を捨てた後、次の画像を待つ長さ。中身が変わらないウィンドウでは次が来ないことがあるので、過ぎたら
+/// 取り込みを始め直す（[`Grab::restart`]）。大きさを変えている間は次々に届くので、始め直さない。
+const RESIZED_WAIT: Duration = Duration::from_millis(100);
+
 /// 1 つの取り込み対象（取得元か、その手前のメニュー）の WGC セッションと、届いた画像の読み出し。
 struct Grab {
     direct: IDirect3DDevice,
     session: GraphicsCaptureSession,
     pool: Direct3D11CaptureFramePool,
-    _item: GraphicsCaptureItem,
+    item: GraphicsCaptureItem,
+    wake: Option<Wake>,
     size: SizeInt32,
+    /// 大きさが変わって画像を捨てた時刻。新しい大きさの画像が届けば `None`（[`RESIZED_WAIT`]）。
+    resized: Option<Instant>,
     staging: Option<ID3D11Texture2D>,
     /// 一時停止中に保持した最新フレーム（[`Session::skip`]）。プール内の 1 スロットを占有するが、残りの 1 スロットで次フレームを受信できる。
     held: Option<::windows::Graphics::Capture::Direct3D11CaptureFrame>,
@@ -785,9 +792,10 @@ impl Grab {
         )?;
         let ready = Arc::new(AtomicBool::new(false));
         let signal = ready.clone();
+        let arrived = wake.clone();
         pool.FrameArrived(&TypedEventHandler::new(move |_, _| {
             signal.store(true, Ordering::Release);
-            if let Some(wake) = &wake {
+            if let Some(wake) = &arrived {
                 wake.wake();
             }
             Ok(())
@@ -804,12 +812,25 @@ impl Grab {
             direct,
             session,
             pool,
-            _item: item,
+            item,
+            wake,
             size,
+            resized: None,
             staging: None,
             held: None,
             ready,
         })
+    }
+
+    /// 取り込みを今の大きさで開き直す。始めた直後には、中身が変わらないウィンドウの画像も届く。
+    fn restart(&mut self, gpu: &Gpu) -> Result<(), Error> {
+        let new = Self::open(gpu, self.item.clone(), self.size, self.wake.clone())?;
+        // 枠の設定（[`Self::window`]）を引き継ぐ。
+        if let Ok(border) = self.session.IsBorderRequired() {
+            let _ = new.session.SetIsBorderRequired(border);
+        }
+        *self = new;
+        Ok(())
     }
 
     fn next_frame(
@@ -848,6 +869,9 @@ impl Grab {
     /// 新しい画像が届いていれば読み出す。画素は事前乗算アルファの RGBA で、透明な所はそのまま透明になる。
     fn read(&mut self, gpu: &Gpu) -> Result<Option<Frame>, Error> {
         let Some(frame) = self.latest()? else {
+            if self.resized.is_some_and(|at| at.elapsed() >= RESIZED_WAIT) {
+                self.restart(gpu)?;
+            }
             return Ok(None);
         };
         let captured = frame.SystemRelativeTime().map(captured_at);
@@ -874,6 +898,7 @@ impl Grab {
             })
         });
         // リサイズ中のフレームは破棄し、フレーム参照を解放してからプールを再生成する
+        self.resized = self.staging.is_none().then(Instant::now);
         if self.staging.is_none() {
             self.pool.Recreate(
                 &self.direct,
@@ -1655,6 +1680,67 @@ mod tests {
     #[test]
     fn launching_an_unknown_app_fails_quietly() {
         assert!(crate::launch("test.no-such-app").is_err());
+    }
+
+    /// 取り込みを始めた後に大きさが変わっても、中身の変わらないウィンドウの画像が届く（捨てた画像の次が来なければ開き直す）。
+    #[test]
+    #[ignore = "opens a real window"]
+    fn a_still_window_is_captured_after_its_size_changed() {
+        // SAFETY: このスレッドで開いたウィンドウを、このスレッドで動かして閉じる。
+        unsafe {
+            let _ = RoInitialize(RO_INIT_MULTITHREADED);
+            let hwnd = CreateWindowExW(
+                // 普通のウィンドウにする（CI の Windows は、枠もタスクバーのボタンも無いウィンドウの取り込みを断った）。
+                WS_EX_NOACTIVATE | WS_EX_APPWINDOW,
+                ::windows::core::w!("STATIC"),
+                ::windows::core::w!("test still window"),
+                WS_OVERLAPPEDWINDOW,
+                40,
+                40,
+                300,
+                160,
+                None,
+                None,
+                None,
+                None,
+            )
+            .unwrap();
+            let pump = || {
+                let mut message = MSG::default();
+                while PeekMessageW(&mut message, None, 0, 0, PM_REMOVE).as_bool() {
+                    DispatchMessageW(&message);
+                }
+                std::thread::sleep(Duration::from_millis(5));
+            };
+            let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+            // 開いたときの描画が終わり、中身が変わらなくなるまで待つ（描画が残っていると、その画像が届いてしまう）。
+            let shown = Instant::now();
+            while shown.elapsed() < Duration::from_millis(500) {
+                pump();
+            }
+            let gpu = Gpu::new(None).unwrap();
+            let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().unwrap();
+            let item: GraphicsCaptureItem = interop.CreateForWindow(hwnd).unwrap();
+            let size = item.Size().unwrap();
+            let before = SizeInt32 {
+                Width: size.Width + 7,
+                ..size
+            };
+            let mut grab = Grab::open(&gpu, item, before, None).unwrap();
+            let deadline = Instant::now() + Duration::from_secs(5);
+            let frame = loop {
+                pump();
+                if let Some(frame) = grab.read(&gpu).unwrap() {
+                    break frame;
+                }
+                assert!(Instant::now() < deadline, "no frame arrived");
+            };
+            assert_eq!(
+                (frame.width, frame.height),
+                (size.Width as u32, size.Height as u32)
+            );
+            DestroyWindow(hwnd).unwrap();
+        }
     }
 
     /// 実機検証: 電卓を ID で引き、MTA のスレッド（通知のワーカーと同じ）から起動する。起動した電卓は手で閉じる。
