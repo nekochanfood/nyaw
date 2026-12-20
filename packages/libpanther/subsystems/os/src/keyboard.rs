@@ -327,8 +327,9 @@ impl Watcher {
                             last_error = Some(error.to_string());
                             false
                         } else if leftover
-                            && (cancelled.load(Ordering::Acquire)
-                                || target != 0 && backend.settings().foreground != target)
+                            && ((target != 0 && backend.settings().foreground != target)
+                                // 入力先を確かめている間の取り消しも拾うよう、確かめた後で読む。
+                                || cancelled.load(Ordering::Acquire))
                         {
                             // 離している間に取り消されたか、入力先が変わっていれば押さない。
                             last_error = Some("modifier keys target is not in front".into());
