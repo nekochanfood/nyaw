@@ -124,6 +124,8 @@ Rime の入力方式を足すだけなら、`engines/default.custom.yaml`、`eng
 
 ## ほかのアプリの入力欄への出力（`src/desktop.rs`）
 
+今は無効にしてある（`src/desktop.rs` の `ENABLED`）。使えないと答えるので、OS キーボードは OS の配列に従い、利用者の環境には何も置かない。
+
 変換した文字を、OS で選択中のアプリの入力欄に出す。変換はこのクレートのエンジンが行い、候補はアプリのキーボードに出すので、OS 側に置く部品は、変換中の文字列の表示と、確定した文字列の入力だけをする。今は Linux（fcitx5）だけが対応する。
 
 - **アドオン**: `fcitx/desktop.cpp`（build.rs が `fcitx5-panther-desktop.so` を実行ファイルの隣に置く）を、利用者のデスクトップの fcitx5 に読み込ませる。D-Bus のパス `/panther/desktop` で話す。メソッドとシグナルは、ソースの先頭に書いてある。

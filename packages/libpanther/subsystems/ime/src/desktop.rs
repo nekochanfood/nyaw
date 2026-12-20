@@ -31,6 +31,9 @@ mod platform {
     }
 }
 
+/// この機能を使うか。`false` の間は、どの環境でも使えないと答え、OS 側の部品を置かず、つながない。
+const ENABLED: bool = false;
+
 /// OS 側の部品との接続。ドロップすると、出していた変換中の文字列を消して切る。
 pub trait Host {
     /// 部品を使えるようにし、つながったかと今の入力欄を [`Event`] で知らせる。
@@ -94,7 +97,13 @@ pub struct Desktop {
 
 impl Desktop {
     pub fn start() -> Self {
-        Self::with_host(platform::supported, platform::open)
+        Self::with_host(
+            || ENABLED && platform::supported(),
+            |events| match ENABLED {
+                true => platform::open(events),
+                false => Err("disabled in this version".into()),
+            },
+        )
     }
 
     /// 使えるかを `supported` で調べ、`open` でつなぐ（テストで、OS 側の部品を差し替える）。
@@ -239,6 +248,25 @@ mod tests {
             std::thread::sleep(Duration::from_millis(1));
         }
         assert_eq!(*commits.lock().unwrap(), [("猫".to_string(), 7)]);
+    }
+
+    /// 無効にしている間は、使える環境でも、使えない・つながらないと返す。
+    #[test]
+    fn nothing_connects_while_disabled() {
+        if ENABLED {
+            return;
+        }
+        let desktop = Desktop::start();
+        desktop.send(Command::Check);
+        desktop.send(Command::Connect);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while desktop.busy() {
+            assert!(Instant::now() < deadline, "still busy");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let events = desktop.take_events();
+        assert!(events.contains(&Event::Supported(false)), "{events:?}");
+        assert!(events.contains(&Event::Connected(false)), "{events:?}");
     }
 
     /// ワーカーが止まっていても、結果を待つ依頼には、使えない・つながらないと返す。
