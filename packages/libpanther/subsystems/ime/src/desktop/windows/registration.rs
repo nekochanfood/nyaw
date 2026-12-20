@@ -430,8 +430,12 @@ fn remove_libraries(place: &Path, keep: Option<&Path>) -> Result<()> {
             }
         }
     };
-    for directory in fs::read_dir(place).into_iter().flatten().flatten() {
-        let directory = directory.path();
+    let directories = match fs::read_dir(place) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        directories => directories?,
+    };
+    for directory in directories {
+        let directory = directory?.path();
         if Some(directory.as_path()) == keep {
             continue;
         }

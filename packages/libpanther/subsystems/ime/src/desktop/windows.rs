@@ -271,7 +271,10 @@ impl Shared {
                 if present != 0 {
                     // 前面のアプリのサービスのほかが名乗っても、文字列を渡さない。
                     if !(self.in_front)(from) {
-                        logger::debug!("refused an input field that is not in front", window = from);
+                        logger::debug!(
+                            "refused an input field that is not in front",
+                            window = from
+                        );
                         return false;
                     }
                     let id = (from as u64) << 32 | u64::from(number);
