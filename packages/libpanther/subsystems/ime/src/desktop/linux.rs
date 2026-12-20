@@ -92,7 +92,8 @@ type Owner = Arc<Mutex<Option<String>>>;
 /// プログラムが、アドオンを通して入力欄に文字を入れないように）。
 type Token = Arc<Mutex<String>>;
 
-/// 入力欄を探す範囲（[`Aim`]）。fcitx5 が起動し直したら、アドオンに伝え直す。
+/// 入力欄を探す範囲（[`Aim`]）。fcitx5 が起動し直したら、アドオンに伝え直す。アドオンへ送る側は、値を読んでから送り終える
+/// までロックを持つ（つなぎ直すスレッドが読んだ古い値を、後から送られた新しい値の後に届けない）。
 type Aimed = Arc<Mutex<Aim>>;
 
 /// シグナルを受け取るスレッドが持つもの。
@@ -203,10 +204,8 @@ impl Host for Link {
     }
 
     fn aim(&self, aim: &Aim) -> Result<()> {
-        self.aim
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone_from(aim);
+        let mut latest = self.aim.lock().unwrap_or_else(|e| e.into_inner());
+        latest.clone_from(aim);
         let token = self.token.lock().unwrap_or_else(|e| e.into_inner()).clone();
         // まだ使っていなければ、使うとき（`ensure`）に伝える。
         if token.is_empty() {
@@ -297,8 +296,12 @@ fn ensure(
         return Err("another program is using the fcitx5 addon".into());
     }
     *token.lock().unwrap_or_else(|e| e.into_inner()) = claimed.clone();
-    let aim = aim.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    send_aim(bus, addon, &claimed, &aim)?;
+    send_aim(
+        bus,
+        addon,
+        &claimed,
+        &aim.lock().unwrap_or_else(|e| e.into_inner()),
+    )?;
     call(bus, addon, ADDON, "State", &(claimed,))?;
     Ok(())
 }
