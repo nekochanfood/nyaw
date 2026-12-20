@@ -489,6 +489,13 @@ impl Keyboard {
         self.system_locks = (caps, num);
     }
 
+    /// OS のロックに、前回の OS の値によらず今のロックの状態を合わせる（OS の配列に従い直すとき。それまでに仮想キーボードで
+    /// 切り替えたロックも OS に戻す）。
+    pub fn adopt_locks(&mut self, caps: bool, num: bool) {
+        self.system_locks = (!caps, !num);
+        self.sync_locks(caps, num);
+    }
+
     /// 修飾キーの状態 `mods` でキー `code` を打つと、ロックキー `lock`（`Caps_Lock` など）として働くか。
     fn toggles(&self, code: u16, mods: ModifierMask, lock: &str) -> bool {
         self.lookup

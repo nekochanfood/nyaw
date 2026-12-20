@@ -14,10 +14,10 @@ use kernel::{
     subsystems::{ime::State, keyboard::KeyboardType},
 };
 
-/// F キーの段の右端（F12 の右端。1u）。ここからメインのキーの右端まで（1u と右端を伸ばした分）に閉じるボタンを置く。
-const FUNCTION_ROW_END_U: f32 = 14.;
+/// 閉じるボタンの左端（地球儀のキーの右端。1u）。ここからメインのキーの右端まで（1u と右端を伸ばした分）に置く。
+const CLOSE_U: f32 = super::view::GLOBE_U + 1.;
 
-/// 閉じるボタン。F12 の右、右端の列（1u と右端を伸ばした分 `stretch`）に、キーと同じ形で置く。キー 1u は `unit`（px）、
+/// 閉じるボタン。地球儀のキーの右、右端の列（1u と右端を伸ばした分 `stretch`）に、キーと同じ形で置く。キー 1u は `unit`（px）、
 /// `(left, top)` はキーの並びの左上の、親の中での位置（px）。押す・ホバーの振る舞いと `id` は呼び出し側が付ける
 /// （ui の AGENT.md の「閉じるボタン」「色」）。
 fn close_key(
@@ -47,7 +47,7 @@ fn close_key(
             .size(gpui::px(design::font_size::LG * k)),
     )
     .absolute()
-    .left(gpui::px(left + FUNCTION_ROW_END_U * unit + gap / 2.))
+    .left(gpui::px(left + CLOSE_U * unit + gap / 2.))
     .top(gpui::px(top + gap / 2.))
     .w(gpui::px(width))
     .h(gpui::px(height))

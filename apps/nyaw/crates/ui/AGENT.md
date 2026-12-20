@@ -132,8 +132,8 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 - **左右位置と向き**: 呼び出し元パネルの平面向きと平行とし、ホームポジション（F キーと J キーの中間）が呼び出し元パネルの中心と揃うように配置する。
 - **スケールの基準**: ホームポジションに向けた手首を外側へ 22.5 度傾けた際に最端キーへ届く寸法を基準とし、設定値（`keyboard_scale`、`key_gap`）を乗算して最終サイズを決定する。
 - **幅**: パネルはキーの並びの幅（`KeyboardView::width_for`）に合わせる。Enter が 6 角形（ISO / JIS）の配列では設定（`enter_stretch`）の分だけ右端が伸びるため、配列を読み込んで幅が変わるとパネルの解像度を合わせ直す（キーの大きさは変えない）。
-- **閉じるボタン**: どの種類も F12 の右、メインのキーの右端の列（1u と、右端を伸ばした分）に、F キーの段の高さで、キーと同じ形・隙間・角丸で置く（`keyboard/panel.rs` の `close_key`）。右端を伸ばすと Backspace など右端のキーと一緒に伸び、右端が揃う。
-- **配列の決め方**: OS キーボード（`KeyboardMode::Persistent`）は OS の配列に従う（`LayoutSource::System`）。nyaw の入力欄のキーボード（`KeyboardMode::Transient`）は OS の配列に従わず、nyaw のキーボードの一覧（`preferences::Keyboards`）で選んでいるものにする（`LayoutSource::Own`）。左の Super の所を地球儀のキーにし、押すと一覧を浮かべて切り替える。一覧が無ければ、OS の配列と画面の言語から作る（`catalog::keyboards`）。作るのは一度だけで、その後に OS の配列を変えても一覧は変えない。
+- **閉じるボタン**: どの種類も地球儀のキーの右、メインのキーの右端の列（1u と、右端を伸ばした分）に、F キーの段の高さで、キーと同じ形・隙間・角丸で置く（`keyboard/panel.rs` の `close_key`）。右端を伸ばすと Backspace など右端のキーと一緒に伸び、右端が揃う。
+- **配列の決め方**: OS キーボード（`KeyboardMode::Persistent`）は OS の配列に従う（`LayoutSource::System`）。nyaw の入力欄のキーボード（`KeyboardMode::Transient`）は OS の配列に従わず、nyaw のキーボードの一覧（`preferences::Keyboards`）で選んでいるものにする（`LayoutSource::Own`）。F12 と閉じるボタンの間の地球儀のキー（配列には無く、`keyboard/view.rs` の `keycaps` が足す）を押すと、一覧を浮かべて切り替える。OS キーボードの一覧には、OS の設定に合わせる項目だけを出す。一覧が無ければ、OS の配列と画面の言語から作る（`catalog::keyboards`）。作るのは一度だけで、その後に OS の配列を変えても一覧は変えない。
 - **キーボードの種類を足すとき**: 一覧の 1 項目は、言語、種類（`preferences::KeyboardForm`）、変換エンジンの組である。種類を足すには、列挙子を足し、`catalog.rs` でその種類を言語に加える。設定の画面と地球儀の一覧は、項目の中身を見ずに名前（`form_name`）だけを使う。フルサイズ・テンキーレス・コンパクトの区別は、XKB の配列の種類だけに当てはまる。
 - **文字の変換（IME）**: 一覧の項目に変換エンジン（`LanguageKeyboard::engine`）があれば、打ったキーを `subsystems::ime` に渡し、確定した文字列を入力欄へ入れる。OS キーボードでは行わない。
   - 入力欄の側で行うことは 2 つある。押されたときに `focus_input`（伏せる欄は `focus_secret_input`）を呼び、文字を `field_text` で出す。確定した文字列は、ほかの打鍵と同じくキーの押下（`KeyDownEvent` の `key_char`）で届く。1 回の押下で複数の文字が届くことがある。
