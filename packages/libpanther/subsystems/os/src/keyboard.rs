@@ -287,6 +287,9 @@ impl Watcher {
                             Err(io::Error::other(
                                 "OS input target changed or is unavailable",
                             ))
+                        } else if let Err(error) = holders.release(Vec::new(), backend.as_mut()) {
+                            // 離せずに残っている修飾キーが付いてしまうため、離せるまでは送らない。
+                            Err(error)
                         } else {
                             match without_held(output, &holders) {
                                 Some(output) => backend.send(output),
@@ -590,6 +593,20 @@ mod tests {
         );
         held.release();
         assert!(sent.try_recv().is_err(), "保持していないキーは離さない");
+        // 離せずに残っているキーがあれば、ふだんの入力の前に離し、離せなければその入力を送らない。
+        let held = watcher.hold(&[29], 0);
+        fail.store(true, Ordering::Release);
+        assert!(!held.press());
+        watcher.send(7, Output::Text("late".into())).unwrap();
+        thread::sleep(Duration::from_millis(50));
+        fail.store(false, Ordering::Release);
+        watcher.send(7, Output::Keys(chord(&[], 30))).unwrap();
+        let first = sent.recv_timeout(Duration::from_secs(2)).unwrap();
+        assert_eq!(first, [(29, false)], "先に離す");
+        assert_eq!(
+            sent.recv_timeout(Duration::from_secs(2)).unwrap(),
+            [(30, true), (30, false)]
+        );
         // 破棄するだけでも離す。
         let held = watcher.hold(&[56], 0);
         assert!(held.press());
