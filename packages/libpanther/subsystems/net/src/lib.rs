@@ -1,8 +1,10 @@
 //! Layer 1 Subsystems: プラグインの通信（HTTP(S)、WebSocket、OSCQuery）。上位層（`plugins`）は通信の API を直接使わず、ここの関数を呼ぶ。
-//! どこへつないでよいかの判断は呼び出し側が行い、ここは渡された 1 回の通信を、決まった上限の中で行う。
+//! どの名前へつないでよいかの判断は呼び出し側が行い、ここは渡された 1 回の通信を、決まった上限の中で行う。名前を解決した
+//! アドレスへつないでよいかは、ここで確かめる（`address`）。
 
 use std::time::Duration;
 
+mod address;
 pub mod osc;
 pub mod oscquery;
 pub mod websocket;
@@ -31,18 +33,18 @@ pub struct Response {
 }
 
 /// `request` を送り、応答を待つ（呼んだスレッドを止めるので、メインスレッドでは呼ばない）。リダイレクトはたどらない
-/// （呼び出し側が許したホストの外へ出ないため）。本文が [`MAX_BODY`] を超えるか、[`TIMEOUT`] を過ぎたら失敗にする。
+/// （呼び出し側が許したホストの外へ出ないため）。インターネットの名前がこの PC や LAN のアドレスを指していたら失敗に
+/// する。本文が [`MAX_BODY`] を超えるか、[`TIMEOUT`] を過ぎたら失敗にする。
 pub fn http(request: &Request) -> Result<Response, String> {
     if request.body.len() > MAX_BODY {
         return Err(format!("the request body is larger than {MAX_BODY} bytes"));
     }
-    let agent: ureq::Agent = ureq::Agent::config_builder()
+    let config = ureq::Agent::config_builder()
         .timeout_global(Some(TIMEOUT))
         .max_redirects(0)
         .http_status_as_error(false)
         .user_agent(os::app().user_agent())
-        .build()
-        .into();
+        .build();
     let mut builder = ureq::http::Request::builder()
         .method(request.method.as_str())
         .uri(request.url.as_str());
@@ -52,6 +54,9 @@ pub fn http(request: &Request) -> Result<Response, String> {
     let built = builder
         .body(request.body.clone())
         .map_err(|e| e.to_string())?;
+    let host = built.uri().host().ok_or("the url has no host")?.to_string();
+    let connector = ureq::unversioned::transport::DefaultConnector::default();
+    let agent = ureq::Agent::with_parts(config, connector, address::Guard { host });
     let mut response = agent.run(built).map_err(|e| e.to_string())?;
     let status = response.status().as_u16();
     let headers = (response.headers().iter())

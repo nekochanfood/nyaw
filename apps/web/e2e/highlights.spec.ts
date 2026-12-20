@@ -19,7 +19,8 @@ const descriptions = (page: Page) =>
 
 /** 動きのある設定で About ページを開き、カルーセルを画面に入れる */
 async function openCarousel(page: Page) {
-  await page.goto("/ja/about");
+  await page.goto("/ja/about", { waitUntil: "domcontentloaded" });
+  await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
   await expect(page.locator("#loading-screen")).toBeHidden();
   await section(page).scrollIntoViewIfNeeded();
   await expect(descriptions(page)).toHaveCount(1);
@@ -75,6 +76,16 @@ test("特徴のカルーセルを動かしている間も、ページは横に�
   expect(sample.width).toBe(width);
 });
 
+test("スライドは本文のカードの外に出ない", async ({ page }) => {
+  await openCarousel(page);
+  // 画面の幅が 3:2 の幅より広いと、カードの左右に外枠が出る。次のスライドは外枠の手前で切れる
+  await page.setViewportSize({ width: 1600, height: 600 });
+  const card = (await page.locator("[data-card]").boundingBox())!;
+  const clip = (await section(page).locator(".highlights-fade").boundingBox())!;
+  expect(clip.x).toBeGreaterThanOrEqual(card.x - 0.5);
+  expect(clip.x + clip.width).toBeLessThanOrEqual(card.x + card.width + 0.5);
+});
+
 test("説明を続けて入れ替えても、まだ見えていない説明は出てこない", async ({ page }) => {
   await openCarousel(page);
   // 2 つ目の説明（デスクトップ）が、フレームごとにどれだけ濃く見えたかを記録する
@@ -108,4 +119,25 @@ test("説明を続けて入れ替えても、まだ見えていない説明は�
     () => (window as unknown as { secondMax: { opacity: number } }).secondMax.opacity,
   );
   expect(max).toBeLessThan(0.5);
+});
+
+test("移動中に通り過ぎた動画は再生せず、止まったスライドの動画だけを再生する", async ({ page }) => {
+  await openCarousel(page);
+  const desktop = section(page).locator('video[src*="desktop-light"]');
+  await desktop.evaluate((video: HTMLVideoElement) => {
+    video.play = async () => {
+      video.dataset.played = "true";
+    };
+  });
+  await caret(page, "次の特徴").evaluate((button: HTMLButtonElement) => {
+    button.click();
+    setTimeout(() => button.click(), 30);
+  });
+  await expect(section(page).locator("[aria-live] > div:not([aria-hidden]) h3")).toHaveText(
+    "time on your wrist",
+  );
+  await settled(page);
+  await expect(desktop).not.toHaveAttribute("data-played", "true");
+  await caret(page, "前の特徴").click();
+  await expect(desktop).toHaveAttribute("data-played", "true");
 });

@@ -651,9 +651,10 @@ function shiftPosition(svg) {
 
 // 文字の段と、その奥の耳としっぽの段に分けて重ねる。段ごとに、塗り、輪郭、バブルを持つ。
 // 段を分けるのは、耳としっぽの輪郭と塗りを文字の輪郭より奥に置き、文字の下から出てくるようにするため
-function build(theme) {
+function build(theme, mono = false) {
   nextInd = 1;
   const svg = parseSvg(`Logo_Full_${theme}.svg`);
+  if (mono) svg.fill = "#ffffff";
   const [w, h] = svg.size;
   const assets = [
     { id: "front", nm: "文字の塗り", layers: [partsLayer(svg, TEXT, "fill")] },
@@ -683,7 +684,7 @@ function build(theme) {
     ),
   ];
   // 全体を 1 つのプリコンポにまとめ、その層を左右に動かす。マスクと型も一緒に動く
-  assets.push({ id: "scene", nm: "ロゴ全体", layers: scene });
+  assets.push({ id: "scene", nm: "ロゴ全体", layers: mono ? scene.filter((l) => l.nm.endsWith(" 塗り")) : scene });
   return {
     v: "5.12.2",
     fr: FPS,
@@ -704,3 +705,5 @@ for (const theme of THEMES) {
   writeFileSync(out, JSON.stringify(build(theme)));
   console.log(`wrote ${out}`);
 }
+
+writeFileSync(join(HERE, "logo-full-mono.json"), JSON.stringify(build("Light", true)));

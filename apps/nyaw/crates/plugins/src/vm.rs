@@ -8,6 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use kernel::subsystems::net;
+use mlua::chunk::ChunkMode;
 use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value, VmState};
 
 /// 呼び出し 1 回（描画、ハンドラ、タイマー）の時間の上限。超えたら打ち切ってエラーにする。
@@ -164,6 +165,7 @@ impl Vm {
         permissions: &[String],
         storage: BTreeMap<String, String>,
     ) -> Result<Self, String> {
+        crate::freeze::check()?;
         let file = |name: &str| files.iter().find(|(p, _)| p == name).map(|(_, b)| b);
         // コードの無いプラグイン（テーマだけのものなど）は、`init.luau` を置かなくてよい（何も実行しない）。
         let code: &[u8] = file("init.luau").map_or(&[], |b| b.as_slice());
@@ -191,7 +193,11 @@ impl Vm {
         vm.prepare(plugin, permissions).map_err(|e| e.to_string())?;
         vm.shared.loading.set(true);
         let loaded = vm.with_budget(LOAD_BUDGET, || {
-            vm.lua.load(code).set_name("@init.luau").exec()
+            // ソースだけを受け付ける。形式を指定しないと、mlua はバイトコードも読み込む。Luau はバイトコードを検証せずに
+            // 実行するので、細工したものでメモリーを壊され、サンドボックスの外に出られる。
+            (vm.lua.load(code).set_mode(ChunkMode::Text))
+                .set_name("@init.luau")
+                .exec()
         });
         vm.shared.loading.set(false);
         loaded.map_err(|e| e.to_string())?;
@@ -204,6 +210,7 @@ impl Vm {
         lua.set_memory_limit(MEMORY_LIMIT)?;
         let deadline = self.deadline.clone();
         lua.set_interrupt(move |_| match deadline.get() {
+            _ if crate::frozen() => Err(mlua::Error::runtime("plugins are frozen")),
             Some(d) if Instant::now() > d => Err(mlua::Error::runtime("time limit exceeded")),
             _ => Ok(VmState::Continue),
         });
@@ -443,6 +450,10 @@ impl Vm {
             if let Some(table) = spec.get::<Option<Table>>("headers")? {
                 for pair in table.pairs::<String, String>() {
                     let (name, value) = pair?;
+                    // Host を変えると、許したオリジンのサーバーに、別のサイトへの要求として扱わせられる。
+                    if name.eq_ignore_ascii_case("host") {
+                        return fail("the Host header cannot be set".into());
+                    }
                     if name.len() + value.len() > MAX_HEADER || headers.len() >= MAX_HEADERS {
                         return fail(format!(
                             "at most {MAX_HEADERS} headers of {MAX_HEADER} bytes each"
@@ -890,6 +901,8 @@ impl Vm {
         budget: Duration,
         run: impl FnOnce() -> mlua::Result<R>,
     ) -> mlua::Result<R> {
+        // プラグインの関数は、読み込みも呼び出しもすべてここから実行する。
+        crate::freeze::check().map_err(mlua::Error::runtime)?;
         self.deadline.set(Some(Instant::now() + budget));
         self.shared.printed.set(0);
         let result = run();
@@ -1104,6 +1117,20 @@ fn texts(files: &[(String, Vec<u8>)]) -> Result<HashMap<String, HashMap<String, 
     }
     Ok(texts)
 }
+
+/// `code` が Luau のバイトコードか（[`Vm::start`] は読み込まない）。インストールの前に確かめ、読み込めない版で動いて
+/// いる版を置き換えないために使う。見分け方は、読み込むときに mlua が使う `luaL_isbytecode`（mlua-sys）と同じにする:
+/// 先頭のバイトが版の番号（上限 `BYTECODE_VERSION_MAX`）で、版が 9 以上なら次のバイトが型の情報の版。
+pub(crate) fn is_bytecode(code: &[u8]) -> bool {
+    match code {
+        [version, ..] if *version < b'\t' => true,
+        [version, types, ..] if *version <= BYTECODE_VERSION_MAX => (1..=3).contains(types),
+        _ => false,
+    }
+}
+
+/// mlua-sys がバイトコードとみなす版の番号の上限（`LBC_VERSION_MAX`）。
+const BYTECODE_VERSION_MAX: u8 = 14;
 
 /// 文言のファイル（`locales/<言語>.toml`）を TOML として読む（言語のコードと表）。読めないファイルがあれば理由を返す。
 /// パッケージのインストールは、置き換える前にこれだけを呼ぶ（キーを展開して文言の表は作らない。展開は共通の接頭辞を

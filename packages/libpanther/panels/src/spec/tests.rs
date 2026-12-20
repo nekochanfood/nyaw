@@ -152,6 +152,36 @@ fn typing_panel_sits_low_in_view_while_lying() {
     assert!(normal.dot(toward) > 1.0 - 1e-4);
 }
 
+/// 起きている間に置いた呼び出し元が視界の外にあるまま寝転がっても、呼び出し元ではなく顔の正面に合わせて出る。
+#[test]
+fn typing_panel_ignores_a_caller_left_out_of_view_while_lying() {
+    let mut kernel =
+        Kernel::with_backend(kernel::vr::mock::MockBackend::default(), Default::default());
+    let eye = Vec3::new(0.0, 0.3, 0.0);
+    // 足を向けた側（上方向と面の法線がほぼ平行）と、体の横。
+    for at in [Vec3::new(0.05, 1.2, -1.2), Vec3::new(1.2, 0.6, 0.0)] {
+        let facing = Quat::from_rotation_y((-at.x).atan2(-at.z));
+        let caller = kernel
+            .add_panel(
+                &format!("{at}"),
+                Pose::new(at, facing),
+                Vec2::new(1.0, 0.7),
+                (100, 70),
+            )
+            .unwrap();
+        kernel.subsystems.backend.frame.hmd =
+            Pose::new(eye, Quat::from_rotation_x(std::f32::consts::FRAC_PI_2));
+        kernel.tick();
+        let pose = PanelSpec::spawn(caller, |_, _, _| gpui::Empty)
+            .sized(Vec2::new(1.0, 0.2), (100, 20))
+            .typing(0.0)
+            .pose_for(&kernel, caller + 1);
+        let local = kernel.hmd().inverse().transform_point(pose.position);
+        let expected = Vec3::new(0.0, -0.1 - TYPING_LYING_CLEARANCE, TYPING_AT.z);
+        assert!(local.abs_diff_eq(expected, 1e-3), "{at}: {local}");
+    }
+}
+
 #[gpui::test]
 fn spec_attaches_locks_and_sizes_panel(cx: &mut TestAppContext) {
     let mut kernel = Kernel::boot(Some("novr"), Default::default(), false).unwrap();

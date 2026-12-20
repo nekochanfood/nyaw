@@ -34,7 +34,7 @@ use std::fmt;
 pub use glam::{Mat3, Quat, Vec2, Vec3};
 pub use pixels::{ExternalImage, HostMemory, ImportFormats, Memory, PixelFormat};
 
-/// 頭がこの角度（ラジアン）を超えて見上げる・横に傾くと、仰臥姿勢とみなし始める（[`Pose::panel_up`]）。
+/// 頭がこの角度（ラジアン）を超えて見上げる側・横に倒れると、仰臥姿勢とみなし始める（[`Pose::panel_up`]）。
 const LIE_START: f32 = 35.0 * std::f32::consts::PI / 180.0;
 /// この角度で仰臥姿勢が完了したとみなす。間はスムーズに遷移し、境界でパネルが跳ねない。
 const LIE_FULL: f32 = 55.0 * std::f32::consts::PI / 180.0;
@@ -70,11 +70,14 @@ impl Pose {
     /// 頭の姿勢から決定する、パネルを立てる上方向。起立・着席中は真上で、首の傾きを無視する。
     /// 仰臥姿勢（見上げ・横傾き）が深いほど頭の上へ寄せ、完全な仰臥で頭の上そのもの。頭の位置（高さ）は参照せず、回転のみで決定する。
     /// 俯きは仰臥姿勢に含めない（手首を見下ろしてもパネルは立てたまま）。
-    /// ponytail: 回転のみのため、起立状態で真上を見上げる場合も仰臥と区別しない。
+    /// 起立状態で見上げる場合も、仰臥とみなす（頭の高さでは区別しない仕様）。
     pub fn panel_up(&self) -> Vec3 {
         let (up, right) = (self.orientation * Vec3::Y, self.orientation * Vec3::X);
-        // 見上げ角度と左右傾斜角度の大きい方。
-        let tilt = self.forward().y.max(right.y.abs()).clamp(0.0, 1.0).asin();
+        // 頭の上が真上から倒れた角度のうち、俯きの分を除いたもの。見上げと横の傾きを合わせて測るので、
+        // 仰向けで首を横へ回しても（両方が 45° になる）仰臥のまま変わらない。
+        let tilt = (self.forward().y.max(0.0).hypot(right.y))
+            .clamp(0.0, 1.0)
+            .asin();
         let t = ((tilt - LIE_START) / (LIE_FULL - LIE_START)).clamp(0.0, 1.0);
         let t = t * t * (3.0 - 2.0 * t);
         Vec3::Y.lerp(up, t).normalize_or(Vec3::Y)
@@ -959,12 +962,14 @@ mod tests {
         ] {
             assert!(head(q).panel_up().abs_diff_eq(Vec3::Y, 1e-5), "{q}");
         }
-        // 寝転がる: 横向き（右を下に）・仰向け（真上を見る）・仰向けで首を傾ける。頭の上そのもの。
+        // 寝転がる: 横向き・仰向け（真上を見る）・仰向けで首を傾ける、回す。頭の上そのもの。
         for q in [
             Quat::from_rotation_z(-FRAC_PI_2),
             Quat::from_rotation_z(FRAC_PI_2),
             Quat::from_rotation_x(FRAC_PI_2),
             Quat::from_rotation_x(FRAC_PI_2) * Quat::from_rotation_z(0.5),
+            // 仰向けで首を横へ 45° 回す（見上げと横の傾きが半分ずつ）。
+            Quat::from_rotation_x(FRAC_PI_2) * Quat::from_rotation_y(FRAC_PI_2 / 2.0),
         ] {
             assert!(
                 head(q).panel_up().abs_diff_eq(q * Vec3::Y, 1e-5),

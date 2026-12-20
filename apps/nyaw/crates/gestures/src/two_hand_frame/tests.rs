@@ -362,6 +362,10 @@ fn flash_covers_the_frame_exactly() {
         // 角の対角線上で、塗り始める画素は線と同じ。
         let first = |pixels: &[u8]| (0..w.min(h)).find(|&i| alpha(pixels, i, i) > 0);
         assert_eq!(first(&flash), first(&frame), "{size}");
+        // フラッシュは黒（全画素の RGB が 0）。
+        for px in flash.as_chunks::<4>().0 {
+            assert_eq!(&px[..3], &[0, 0, 0], "{size}: {px:?}");
+        }
     }
 }
 
@@ -399,7 +403,7 @@ fn the_frame_fades_in_and_out() {
     assert!(!vr.backend.overlays[id].visible);
 }
 
-/// 写し取れないランタイムでは、両手を握っても枠を出さず、パネルの操作も止めない。写し取ったら、決めた枠を光らせる。
+/// 写し取れないランタイムでは、両手を握っても枠を出さず、パネルの操作も止めない。写し取ったら、決めた枠を黒くフラッシュさせる。
 #[test]
 fn the_frame_follows_the_snapshot_state() {
     let (mut vr, mut ov) = setup();
@@ -420,4 +424,10 @@ fn the_frame_follows_the_snapshot_state() {
     ov.snapshot_mut().taken = true;
     ov.tick(&mut vr);
     assert!(frame(&mut ov).view.as_ref().unwrap().flash && !ov.snapshot_mut().taken);
+    let texture = vr.backend.overlays[overlay_id(&mut ov)]
+        .texture
+        .as_ref()
+        .unwrap();
+    let center = ((texture.height / 2 * texture.width + texture.width / 2) * 4) as usize;
+    assert_eq!(&texture.rgba[center..center + 4], &[0, 0, 0, 255]);
 }

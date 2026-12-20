@@ -65,6 +65,16 @@ fn installs_under_the_id() {
         install(&from, &root).is_err(),
         "空白だけの init.luau もコードが無い"
     );
+    // 実行できないバイトコードの版はインストールしない。
+    std::fs::write(
+        &from,
+        zip(&[("plugin.toml", MANIFEST), ("init.luau", "\u{6}\u{3}code")]),
+    )
+    .unwrap();
+    assert_eq!(
+        install(&from, &root).unwrap_err(),
+        "init.luau must be Luau source, not bytecode"
+    );
     // `init.luau` が無くても、テーマだけのパッケージはインストールできる（下で同じ ID の版に置き換える）。
     let theme_only = [("plugin.toml", MANIFEST), ("themes/a.toml", "name = \"A\"")];
     std::fs::write(&from, zip(&theme_only)).unwrap();

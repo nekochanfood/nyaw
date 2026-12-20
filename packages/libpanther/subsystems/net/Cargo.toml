@@ -13,5 +13,7 @@ ureq = { version = "3", default-features = false, features = ["rustls"] }
 tungstenite = { version = "0.30", default-features = false, features = ["handshake", "rustls-tls-webpki-roots"] }
 # OSCQuery のサーバーを LAN に知らせ、OSC の受け口を見つける（mDNS）
 mdns-sd = { version = "0.22", default-features = false }
+# 名前の解決先がこの PC のアドレスかを調べる（mdns-sd が使うものと同じ版）
+if-addrs = { version = "0.15", features = ["link-local"] }
 # OSCQuery の HTTP が返す JSON
 serde_json = "1"

@@ -414,6 +414,10 @@ fn setup_plugins(script_dir: &Path, list: &[script::SamplePlugin]) {
         if !item.dev && item.enabled {
             let mut grant = toml::Table::new();
             grant.insert("dir".into(), dst.to_string_lossy().into_owned().into());
+            // 許可は中身の指紋と結び付くので、コピーした中身の指紋を記録する（無いと読み込まれない）。
+            let fingerprint = plugins::content_fingerprint(&dst)
+                .unwrap_or_else(|e| panic!("{}: {e}", dst.display()));
+            grant.insert("fingerprint".into(), fingerprint.into());
             let perms: Vec<toml::Value> = manifest
                 .permissions
                 .iter()
@@ -436,7 +440,11 @@ fn setup_plugins(script_dir: &Path, list: &[script::SamplePlugin]) {
             table.insert(id, toml::Value::Table(grant));
         }
         root.insert("enabled".into(), toml::Value::Table(table));
-        std::fs::write(config.join("plugins.toml"), toml::to_string(&root).unwrap()).unwrap();
+        std::fs::write(
+            config.join(plugins::APPROVALS_FILE),
+            toml::to_string(&root).unwrap(),
+        )
+        .unwrap();
     }
     if !pinned.is_empty() {
         let mut root = toml::Table::new();

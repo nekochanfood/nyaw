@@ -227,7 +227,7 @@ pub fn hand_controller(skeleton: &HandSkeleton, hmd: Pose, tuning: &HandTuning) 
     let j = |i: usize| skeleton.joints[i].position;
     // 親指の基節（3）と人差し指の基節（7）の間。
     let origin = j(3).lerp(j(7), 0.5);
-    let aim = Pose::new(origin, looking(skeleton.grip().forward()));
+    let aim = Pose::new(origin, looking(skeleton.grip().forward(), hmd.panel_up()));
     let toward = skeleton.palm_toward(hmd.position);
     let little = pinch_strength(skeleton.pinch_distance(TIPS[4]), tuning.little_mm / 1e3);
     let facing_face = toward >= tuning.palm_deg.to_radians().cos();
@@ -257,10 +257,11 @@ pub fn hand_controller(skeleton: &HandSkeleton, hmd: Pose, tuning: &HandTuning) 
     }
 }
 
-/// 前方（-Z）を `forward` に向け、上を真上に寄せた向き。
-fn looking(forward: Vec3) -> Quat {
+/// 前方（-Z）を `forward` に向け、上を `up` に寄せた向き。`up` は頭の [`Pose::panel_up`] にする。真上に固定すると、
+/// 仰向けで真上を指したときに前方と重なり、わずかな揺れで前方の軸まわりに回る（掴んだパネルが振り回される）。
+fn looking(forward: Vec3, up: Vec3) -> Quat {
     let back = (-forward).normalize_or(Vec3::Z);
-    let x = Vec3::Y.cross(back).normalize_or(Vec3::X);
+    let x = up.cross(back).normalize_or(Vec3::X);
     Quat::from_mat3(&Mat3::from_cols(x, back.cross(x), back))
 }
 
@@ -347,6 +348,7 @@ impl HandFilter {
         tuning: &HandTuning,
     ) {
         let (origin, forward) = (raw.aim.position, raw.aim.forward());
+        let up = raw.aim.orientation * Vec3::Y;
         let Some((o, f, v, w)) = self.last.filter(|_| dt > 0.0) else {
             self.last = Some((origin, forward, 0.0, 0.0));
             return;
@@ -370,7 +372,7 @@ impl HandFilter {
             .lerp(forward, alpha((base + SPEED_DIRECTION * w) * damp, dt))
             .normalize_or(forward);
         self.last = Some((o, f, v, w));
-        raw.aim = Pose::new(o, looking(f));
+        raw.aim = Pose::new(o, looking(f, up));
         // クリックしている間は押した瞬間のレーザーで止め、つまむ・離す指の動きでカーソルがずれないようにする。
         // 止める範囲を越えて動かしたら、ドラッグとして付いていく。
         if !prev.is_some_and(|p| p.select) {
@@ -949,6 +951,29 @@ mod tests {
         assert_eq!(aim(&right([0.0, 0.0, 1.4, 1.4, 1.4], None), head()), base);
     }
 
+    /// 仰向けで真上を指しても、手のわずかな揺れでレーザーが前方の軸まわりに回らない（掴んだパネルが振り回されない）。
+    #[test]
+    fn hand_laser_does_not_spin_when_pointing_straight_up_while_lying() {
+        let lying = Pose::new(
+            Vec3::new(0.0, 0.3, 0.0),
+            Quat::from_rotation_x(std::f32::consts::FRAC_PI_2),
+        );
+        let aims: Vec<Pose> = [(0.02, 0.0), (-0.02, 0.0), (0.0, 0.02), (0.0, -0.02)]
+            .into_iter()
+            .map(|(pitch, yaw)| {
+                let q =
+                    lying.orientation * Quat::from_rotation_y(yaw) * Quat::from_rotation_x(pitch);
+                let h = hand(Hand::Right, Vec3::new(0.2, 0.6, 0.0), q, OPEN, None);
+                hand_controller(&h, lying, &HandTuning::default()).aim
+            })
+            .collect();
+        for aim in &aims {
+            assert!(aim.forward().y > 0.99, "{aim:?}");
+            let off = aim.orientation.angle_between(aims[0].orientation);
+            assert!(off < 0.1, "{off} {aim:?}");
+        }
+    }
+
     /// しきい値を設定で変えると、同じ手でも押下になる・ならないが変わる。判定に使った値は状態に残る。
     #[test]
     fn tuning_moves_the_thresholds() {
@@ -1007,7 +1032,7 @@ mod tests {
                     hand: Hand::Right,
                     profile: HAND_PROFILE.into(),
                     model: String::new(),
-                    aim: Pose::new(Vec3::ZERO, looking(dir)),
+                    aim: Pose::new(Vec3::ZERO, looking(dir, Vec3::Y)),
                     inputs: vec![("pinch_ext/value".into(), pinch)],
                 };
                 f.steady(&mut raw, prev.as_ref(), 1.0 / 90.0, tuning);

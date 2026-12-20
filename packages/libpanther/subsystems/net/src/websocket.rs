@@ -257,6 +257,7 @@ fn open(url: &str, stop: Arc<AtomicBool>) -> Result<Socket<MaybeTlsStream<TcpStr
         .recv_timeout(left()?)
         .map_err(|_| "timed out while resolving the host".to_string())?
         .map_err(|e| e.to_string())?;
+    let addrs = crate::address::filter(&host, addrs)?;
     let mut last = "cannot resolve the host".to_string();
     let mut stream = None;
     for addr in addrs {
