@@ -91,6 +91,10 @@ pub trait Host {
     fn preedit(&self, segments: &[Segment], cursor: Option<usize>) -> Result<()>;
     /// `text` を入力欄 `field`（[`Field::id`]）に入れる。今の入力欄が `field` でなければ入れない。
     fn commit(&self, text: &str, field: u64) -> Result<()>;
+    /// 選んでいるキーボードを表す短い字を、OS の表示に出す。出す所の無い環境では何もしない。
+    fn label(&self, _: &str) -> Result<()> {
+        Ok(())
+    }
 }
 
 /// ワーカーへの依頼。送った順に処理する。
@@ -113,6 +117,8 @@ pub enum Command {
     /// 変換中の文字列を消し、確定した文字列を入力欄 `field`（[`Field::id`]）に入れる。処理するときにフォーカスが別の入力欄へ
     /// 移っていたら入れない（頼んだ後に移った先へ、利用者が見ていない字を入れない）。
     Commit { text: String, field: u64 },
+    /// 選んでいるキーボードを表す短い字（`あ`、`한`、`EN` など）を、OS の表示（Windows のタスクバー）に出す。
+    Label(String),
 }
 
 /// 文字を入れる先の入力欄。
@@ -316,7 +322,8 @@ fn work(
             }
             (Command::Preedit { segments, cursor }, Some(link)) => link.preedit(&segments, cursor),
             (Command::Commit { text, field }, Some(link)) => link.commit(&text, field),
-            (Command::Preedit { .. } | Command::Commit { .. }, None) => Ok(()),
+            (Command::Label(text), Some(link)) => link.label(&text),
+            (Command::Preedit { .. } | Command::Commit { .. } | Command::Label(_), None) => Ok(()),
         };
         if let Err(e) = result {
             logger::warn!("cannot write to another app's input field", error = e);

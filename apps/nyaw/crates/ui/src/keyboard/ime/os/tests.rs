@@ -107,6 +107,81 @@ fn answer(cx: &mut TestAppContext, commit: &str, preedit: &str, used: bool) {
     cx.run_until_parked();
 }
 
+/// 全角/半角のキーに出す入力モードは、入力欄を離れると消え、戻ると出る。変換中に離れたときは、次の入力欄で変換を続けるので残す。
+#[gpui::test]
+fn the_input_mode_is_shown_while_a_field_takes_text(cx: &mut TestAppContext) {
+    open(cx);
+    let hiragana = Mode {
+        script: 'あ',
+        direct: false,
+    };
+    let after = |cx: &mut TestAppContext, field: Event| {
+        cx.update(|cx| {
+            event(field, cx);
+            mode(cx)
+        })
+    };
+    cx.update(|cx| super::super::event(super::super::Event::Mode(Some(hiragana)), cx));
+    assert_eq!(cx.update(|cx| mode(cx)), Some(hiragana));
+    assert_eq!(after(cx, Event::Field(None)), None);
+    assert_eq!(after(cx, FIELD), Some(hiragana));
+    tap("AC08", cx);
+    answer(cx, "", "ｋ", true);
+    assert_eq!(after(cx, Event::Field(None)), Some(hiragana));
+}
+
+/// 選んでいるキーボードを表す字は、つないだときと、キーボードか入力モードを替えたときに、OS の表示へ送る。
+#[gpui::test]
+fn the_os_shows_the_chosen_keyboard(cx: &mut TestAppContext) {
+    let labels = |cx: &mut TestAppContext| -> Vec<String> {
+        cx.update(|cx| {
+            let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+            let labels = std::mem::take(requests)
+                .into_iter()
+                .filter_map(|r| match r {
+                    Request::DesktopIme(Output::Label(label)) => Some(label),
+                    _ => None,
+                });
+            labels.collect()
+        })
+    };
+    open(cx);
+    cx.update(|cx| {
+        // `open` で送った字は、依頼を読み捨てているので、つなぎ直して確かめる。
+        event(Event::Connected(true), cx);
+        event(FIELD, cx);
+    });
+    assert_eq!(labels(cx), ["あ"]);
+    cx.update(|cx| {
+        let mode = Mode {
+            script: 'ア',
+            direct: true,
+        };
+        super::super::event(super::super::Event::Mode(Some(mode)), cx);
+    });
+    assert_eq!(labels(cx), ["A"]);
+    for (language, engine, label) in [
+        ("ko", Some("hangul"), "한"),
+        ("zh-Hans", Some("pinyin"), "简"),
+        ("en", None, "EN"),
+    ] {
+        cx.update(|cx| {
+            let keyboard = LanguageKeyboard {
+                language: language.into(),
+                engine: engine.map(Into::into),
+                form: KeyboardForm::Xkb {
+                    layout: "us".into(),
+                    variant: String::new(),
+                },
+            };
+            preferences::edit_keyboards(cx, |k| *k = k.clone().with([keyboard]));
+            catalog::edit_keyboards(cx, |k| k.select(k.list().len() - 1));
+            super::super::switched(cx);
+        });
+        assert_eq!(labels(cx), [label]);
+    }
+}
+
 /// 打った字はエンジンへ渡り、変換中の文字列と確定した文字列が OS の入力欄へ出る。エンジンが使わなかったキーは、確定した
 /// 文字列の後に、キーのまま届く。
 #[gpui::test]
@@ -338,6 +413,7 @@ fn requests(cx: &mut TestAppContext) -> Vec<Output> {
         let requests = &mut cx.default_global::<crate::PanelControl>().requests;
         let requests = std::mem::take(requests).into_iter();
         let desktop = requests.filter_map(|r| match r {
+            Request::DesktopIme(Output::Label(_)) => None,
             Request::DesktopIme(command) => Some(command),
             _ => None,
         });

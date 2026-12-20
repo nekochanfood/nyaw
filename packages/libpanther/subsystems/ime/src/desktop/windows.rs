@@ -62,7 +62,7 @@ pub(super) mod registration;
 mod tests;
 
 /// `tsf/desktop.cpp` との取り決めの版。登録したものと違えば、登録し直すまで使わない。
-const PROTOCOL: u32 = 2;
+const PROTOCOL: u32 = 3;
 const CLSID: GUID = GUID::from_u128(0x6e1b3c50_0f0c_4b57_9e0a_5c6b0a7b8f21);
 const PROFILE: GUID = GUID::from_u128(0x6e1b3c51_0f0c_4b57_9e0a_5c6b0a7b8f21);
 
@@ -82,6 +82,8 @@ const CLOSE_RETRY: Duration = Duration::from_millis(50);
 
 /// サービスを選択し直すように、[`serve`] のスレッドに頼むメッセージ。
 const SELECT: u32 = WM_APP + 1;
+/// キーボードを表す字（[`registration::label`]）が変わったと、サービスのウィンドウに知らせるメッセージ。
+const RELABEL: u32 = WM_APP + 4;
 
 const SEND_TIMEOUT: u32 = 500;
 /// サービスが確定を書き終えるのを待つ上限。待つ間は、続けて打たれたキーを送らない。
@@ -356,12 +358,8 @@ impl Host for Link {
     fn announce(&self) {
         let _ = self.shared.events.send(Event::Connected(true));
         // 前から開いている入力欄に、知らせ直してもらう。
-        let mut last = None;
-        while let Ok(window) =
-            unsafe { FindWindowExW(Some(HWND_MESSAGE), last, CLIENT, PCWSTR::null()) }
-        {
+        for window in clients() {
             let _ = copy_data(self.server, window.0 as isize, ASK, &[]);
-            last = Some(window);
         }
     }
 
@@ -385,6 +383,20 @@ impl Host for Link {
         self.shared.wait(window, serial);
         Ok(())
     }
+
+    fn label(&self, text: &str) -> Result<()> {
+        registration::label(text)?;
+        for window in clients() {
+            let _ = unsafe { PostMessageW(Some(window), RELABEL, WPARAM(0), LPARAM(0)) };
+        }
+        Ok(())
+    }
+}
+
+/// 動いているサービスのウィンドウ。
+fn clients() -> impl Iterator<Item = HWND> {
+    let next = |last| unsafe { FindWindowExW(Some(HWND_MESSAGE), last, CLIENT, PCWSTR::null()) };
+    std::iter::successors(next(None).ok(), move |last| next(Some(*last)).ok())
 }
 
 impl Drop for Link {
