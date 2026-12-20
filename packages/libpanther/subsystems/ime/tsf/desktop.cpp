@@ -23,6 +23,7 @@
 #include <initguid.h>
 #include <inputscope.h>
 #include <msctf.h>
+#include <ctfutb.h>
 #include <olectl.h>
 #include <wrl.h>
 
@@ -41,10 +42,14 @@ constexpr GUID kPlain = {0x6e1b3c52, 0x0f0c, 0x4b57, {0x9e, 0x0a, 0x5c, 0x6b, 0x
 // {6E1B3C53-0F0C-4B57-9E0A-5C6B0A7B8F21}
 constexpr GUID kFocused = {0x6e1b3c53, 0x0f0c, 0x4b57, {0x9e, 0x0a, 0x5c, 0x6b, 0x0a, 0x7b, 0x8f, 0x21}};
 
+// タスクバーの、入力モードのアイコン（GUID_LBI_INPUTMODE）。
+constexpr GUID kInputMode = {0x2c77a81e, 0x41cc, 0x4178, {0xa3, 0xa7, 0x5f, 0x8a, 0x98, 0x75, 0x68, 0xe6}};
+
 constexpr wchar_t kServer[] = L"PantherImeDesktop";
 constexpr wchar_t kClient[] = L"PantherImeField";
 constexpr wchar_t kSettings[] = L"Software\\Panther\\ImeDesktop";
 constexpr wchar_t kPrevious[] = L"Previous";
+constexpr wchar_t kLabel[] = L"Label";
 // 登録したアプリの実行ファイル（管理者だけが書ける所に、登録するときに書く）。
 constexpr wchar_t kRegistration[] = L"Software\\Classes\\CLSID\\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}";
 constexpr wchar_t kHost[] = L"Host";
@@ -61,6 +66,7 @@ constexpr ULONG_PTR kAsk = 13;      // 入力欄を知らせ直す
 constexpr UINT kWork = WM_APP + 1;
 constexpr UINT kReport = WM_APP + 2;
 constexpr UINT kFinished = WM_APP + 3;  // WPARAM: 書き終えた確定の依頼の番号
+constexpr UINT kRelabel = WM_APP + 4;   // アプリから届く: タスクバーに出す字（kLabel）が変わった
 constexpr UINT kSendTimeout = 300;
 constexpr size_t kTokenSize = 16;
 
@@ -215,6 +221,135 @@ private:
     ULONG at_ = 0;
 };
 
+// 字 `text` を、1 辺 `size` の透けたアイコンに描く。タスクバーが明るければ黒、暗ければ白で描く。
+HICON DrawLabel(const std::wstring& text, int size, bool light) {
+    const HDC dc = CreateCompatibleDC(nullptr);
+    if (!dc) return nullptr;
+    BITMAPINFO info = {};
+    info.bmiHeader = {sizeof(BITMAPINFOHEADER), size, -size, 1, 32, BI_RGB, 0, 0, 0, 0, 0};
+    DWORD* pixels = nullptr;
+    const HBITMAP color = CreateDIBSection(dc, &info, DIB_RGB_COLORS, reinterpret_cast<void**>(&pixels), nullptr, 0);
+    const std::vector<BYTE> clear(static_cast<size_t>((size + 15) / 16 * 2 * size));
+    const HBITMAP mask = CreateBitmap(size, size, 1, 1, clear.data());
+    HICON icon = nullptr;
+    if (color && mask) {
+        const HGDIOBJ bitmap = SelectObject(dc, color);
+        const int length = static_cast<int>(text.size());
+        const auto font = [](int height) {
+            return CreateFontW(-height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                               CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+        };
+        int height = size * 7 / 8;
+        HFONT face = font(height);
+        const HGDIOBJ before = SelectObject(dc, face);
+        SIZE extent = {};
+        if (GetTextExtentPoint32W(dc, text.c_str(), length, &extent) && extent.cx > size) {
+            const HFONT narrow = font(height * size / extent.cx);
+            SelectObject(dc, narrow);
+            DeleteObject(face);
+            face = narrow;
+        }
+        SetBkMode(dc, TRANSPARENT);
+        SetTextColor(dc, RGB(255, 255, 255));
+        RECT area = {0, 0, size, size};
+        DrawTextW(dc, text.c_str(), length, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX);
+        GdiFlush();
+        // 黒に白で描いた明るさを、そのまま不透明度にする。
+        for (int i = 0; i < size * size; ++i) pixels[i] = (pixels[i] & 0xff) << 24 | (light ? 0 : 0xffffff);
+        SelectObject(dc, before);
+        SelectObject(dc, bitmap);
+        DeleteObject(face);
+        ICONINFO parts = {TRUE, 0, 0, mask, color};
+        icon = CreateIconIndirect(&parts);
+    }
+    if (color) DeleteObject(color);
+    if (mask) DeleteObject(mask);
+    DeleteDC(dc);
+    return icon;
+}
+
+// 選んでいるキーボードを表す字を、タスクバーの入力モードの所に出す。字はアプリが kLabel に書く。
+class Indicator : public RuntimeClass<RuntimeClassFlags<ClassicCom>, ChainInterfaces<ITfLangBarItemButton, ITfLangBarItem>,
+                                      ITfSource> {
+public:
+    explicit Indicator(REFCLSID service) : service_(service) { Read(); }
+
+    // 字か配色が変わっていれば、描き直させる。
+    void Refresh() {
+        if (Read() && sink_) sink_->OnUpdate(TF_LBI_ICON | TF_LBI_TEXT | TF_LBI_TOOLTIP);
+    }
+
+    STDMETHODIMP GetInfo(TF_LANGBARITEMINFO* info) override {
+        if (!info) return E_INVALIDARG;
+        *info = {service_, kInputMode, TF_LBI_STYLE_BTN_BUTTON | TF_LBI_STYLE_SHOWNINTRAY, 0, {}};
+        wcsncpy_s(info->szDescription, text_.c_str(), _TRUNCATE);
+        return S_OK;
+    }
+    STDMETHODIMP GetStatus(DWORD* status) override {
+        if (!status) return E_INVALIDARG;
+        *status = 0;
+        return S_OK;
+    }
+    STDMETHODIMP Show(BOOL) override { return E_NOTIMPL; }
+    STDMETHODIMP GetTooltipString(BSTR* text) override { return GetText(text); }
+    STDMETHODIMP OnClick(TfLBIClick, POINT, const RECT*) override { return S_OK; }
+    STDMETHODIMP InitMenu(ITfMenu*) override { return E_NOTIMPL; }
+    STDMETHODIMP OnMenuSelect(UINT) override { return E_NOTIMPL; }
+    STDMETHODIMP GetIcon(HICON* icon) override {
+        if (!icon) return E_INVALIDARG;
+        *icon = nullptr;
+        if (text_.empty()) return E_FAIL;
+        // 拡大に対応しないアプリの中でも、実際の画面の大きさで描く。
+        const DPI_AWARENESS_CONTEXT before = SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_SYSTEM_AWARE);
+        const int size = GetSystemMetrics(SM_CXSMICON);
+        if (before) SetThreadDpiAwarenessContext(before);
+        try {
+            *icon = DrawLabel(text_, size, light_);
+        } catch (...) {
+        }
+        return *icon ? S_OK : E_FAIL;
+    }
+    STDMETHODIMP GetText(BSTR* text) override {
+        if (!text) return E_INVALIDARG;
+        *text = SysAllocString(text_.c_str());
+        return *text ? S_OK : E_OUTOFMEMORY;
+    }
+
+    STDMETHODIMP AdviseSink(REFIID iid, IUnknown* sink, DWORD* cookie) override {
+        if (!sink || !cookie) return E_INVALIDARG;
+        if (iid != __uuidof(ITfLangBarItemSink)) return CONNECT_E_CANNOTCONNECT;
+        if (sink_) return CONNECT_E_ADVISELIMIT;
+        if (FAILED(sink->QueryInterface(IID_PPV_ARGS(&sink_)))) return E_NOINTERFACE;
+        *cookie = 1;
+        return S_OK;
+    }
+    STDMETHODIMP UnadviseSink(DWORD cookie) override {
+        if (cookie != 1 || !sink_) return CONNECT_E_NOCONNECTION;
+        sink_.Reset();
+        return S_OK;
+    }
+
+private:
+    // 字と配色を読み直し、変わったかを返す。
+    bool Read() {
+        wchar_t text[8] = {};
+        DWORD size = sizeof(text), light = 0, width = sizeof(light);
+        // 長すぎるものは出さない。
+        if (RegGetValueW(HKEY_CURRENT_USER, kSettings, kLabel, RRF_RT_REG_SZ, nullptr, text, &size) != ERROR_SUCCESS) *text = 0;
+        RegGetValueW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize",
+                     L"SystemUsesLightTheme", RRF_RT_REG_DWORD, nullptr, &light, &width);
+        if (text_ == text && light_ == !!light) return false;
+        text_ = text;
+        light_ = !!light;
+        return true;
+    }
+
+    const CLSID service_;
+    std::wstring text_;
+    bool light_ = false;
+    ComPtr<ITfLangBarItemSink> sink_;
+};
+
 bool Disabled(IUnknown* owner, REFGUID guid) {
     ComPtr<ITfCompartmentMgr> manager;
     ComPtr<ITfCompartment> compartment;
@@ -343,6 +478,9 @@ public:
             Deactivate();
             return E_FAIL;
         }
+        ComPtr<ITfLangBarItemMgr> bar;
+        indicator_ = Make<Indicator>(__uuidof(Service));
+        if (indicator_ && (FAILED(threads_.As(&bar)) || FAILED(bar->AddItem(indicator_.Get())))) indicator_.Reset();
         BOOL here = FALSE;
         threads_->IsThreadFocus(&here);
         active_ = here;
@@ -360,6 +498,9 @@ public:
             if (focus_ != TF_INVALID_COOKIE) source->UnadviseSink(focus_);
         }
         events_ = focus_ = TF_INVALID_COOKIE;
+        ComPtr<ITfLangBarItemMgr> bar;
+        if (indicator_ && SUCCEEDED(threads_.As(&bar))) bar->RemoveItem(indicator_.Get());
+        indicator_.Reset();
         if (window_) DestroyWindow(window_);
         window_ = nullptr;
         threads_.Reset();
@@ -447,6 +588,9 @@ private:
                         return 0;
                     case kFinished:
                         self->Done(static_cast<DWORD>(wparam));
+                        return 0;
+                    case kRelabel:
+                        if (self->indicator_) self->indicator_->Refresh();
                         return 0;
                     case WM_TIMER:
                         self->Watch();
@@ -764,6 +908,7 @@ private:
         const HWND server = Server();
         if (active_) {
             SetTimer(window_, 1, 1000, nullptr);
+            if (indicator_) indicator_->Refresh();
             if (!server) RestorePrevious();
         } else {
             KillTimer(window_, 1);
@@ -830,6 +975,7 @@ private:
     DWORD events_ = TF_INVALID_COOKIE, focus_ = TF_INVALID_COOKIE;
     TfGuidAtom plain_ = TF_INVALID_GUIDATOM, focused_ = TF_INVALID_GUIDATOM;
     HWND window_ = nullptr;
+    ComPtr<Indicator> indicator_;
     ComPtr<ITfComposition> composition_;
     ComPtr<ITfContext> context_;  // composition_ のある入力欄
     std::deque<Work> work_;

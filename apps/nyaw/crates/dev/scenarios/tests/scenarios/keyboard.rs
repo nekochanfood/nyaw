@@ -335,6 +335,8 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
         _ => None,
     });
     let session = session.unwrap();
+    let shown: Vec<_> = outputs.try_iter().collect();
+    assert_eq!(shown, [desktop::Command::Label("あ".into())]);
     assert!(kit.kernel.panel(1).open_top > 0., "候補欄の場所を空ける");
     kit.click("key-AC08").step();
     let typed: Vec<_> = commands.try_iter().collect();

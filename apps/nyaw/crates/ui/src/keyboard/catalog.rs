@@ -72,6 +72,15 @@ pub fn language_autonym(code: &str) -> SharedString {
     }
 }
 
+/// 言語を表す短い字。漢字とハングルの言語ではその言語での名前の初めの字（`한`、`简`）、ほかではコード（`EN`）。
+pub(super) fn language_sign(code: &str) -> String {
+    let first = language_autonym(code).chars().next();
+    match first.filter(|c| matches!(c, '\u{3400}'..='\u{9fff}' | '\u{ac00}'..='\u{d7a3}')) {
+        Some(first) => first.into(),
+        None => code.split('-').next().unwrap_or(code).to_uppercase(),
+    }
+}
+
 /// 足せるキーボードを、言語ごとにまとめたもの。
 pub struct LanguageEntry {
     pub code: String,
@@ -399,6 +408,8 @@ mod tests {
         assert!(names.contains(&"Japanese".into()), "{names:?}");
         assert!(names.contains(&"Japanese (Kana)".into()), "{names:?}");
         assert_eq!(&*language_autonym("zh-Hans"), "简体中文");
+        let signs = ["ko", "zh-Hans", "zh-Hant", "en", "ru"].map(language_sign);
+        assert_eq!(signs, ["한", "简", "繁", "EN", "RU"]);
         assert!(find("zh-Hant").matches("繁体中国語") && find("zh-Hant").matches("繁體中文"));
         // 1 つの配列を複数の言語で使うなら、どの言語にも出す。
         let shared = database().unwrap().layouts.iter();

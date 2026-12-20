@@ -277,10 +277,16 @@ pub(super) fn letters(cx: &App) -> &'static str {
     engine.map_or("", |e| e.letters)
 }
 
-/// 今の入力のモード（全角/半角のキーの刻印に出す）。変換しないキーボードと、モードの無いエンジンでは `None`。
+/// 今の入力のモード（全角/半角のキーの刻印に出す）。変換しないキーボードと、モードの無いエンジンでは `None`。OS の入力欄を離れた
+/// ときも、変換中でなければ `None`（次の打鍵はエンジンに渡らない）。
 pub(super) fn mode(cx: &App) -> Option<Mode> {
     let composer = cx.try_global::<Composer>()?;
-    composer.engine.as_ref().and(composer.mode)
+    let left = composer.field.as_ref().is_some_and(Field::is_os) && !os::converts(cx);
+    composer
+        .engine
+        .as_ref()
+        .filter(|_| !left || composing(cx))
+        .and(composer.mode)
 }
 
 /// 入力欄 `field` を選んだ。変換中の欄を選びなおしたときは、変換を続ける（結果を待っている打鍵があるときも）。
@@ -298,6 +304,7 @@ pub(super) fn focus(field: Field, cx: &mut App) {
 
 /// 選んでいるキーボードのエンジンに合わせる。変わっていれば、変換中の文字列を確定してから切り替える。
 pub(super) fn follow(cx: &mut App) {
+    os::relabel(cx);
     let Some(field) = cx.default_global::<Composer>().field.clone() else {
         return;
     };
@@ -511,6 +518,7 @@ pub(crate) fn event(event: Event, cx: &mut App) {
         }
         Event::Mode(mode) => {
             cx.default_global::<Composer>().mode = mode;
+            os::relabel(cx);
             cx.refresh_windows();
             return;
         }

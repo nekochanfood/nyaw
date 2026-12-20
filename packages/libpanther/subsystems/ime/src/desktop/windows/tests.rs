@@ -234,6 +234,8 @@ fn the_text_service_writes_into_other_apps() {
             unreachable!()
         };
         assert_eq!(shown.secret, kind == "scoped", "{name}");
+        // タスクバーの字は、入力欄のプロセスの中で描き直される。
+        desktop.send(Command::Label("한".into()));
         desktop.send(Command::Preedit {
             segments: vec![segment("きょうは", true), segment("はれ", false)],
             cursor: Some("きょうは".len()),

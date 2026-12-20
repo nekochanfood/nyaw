@@ -27,6 +27,8 @@ struct Link {
     answered: Option<u64>,
     /// OS キーボードで nyaw のキーボードを使うので、つないでおく。
     wanted: bool,
+    /// OS の表示に出している、選んでいるキーボードを表す字（[`relabel`]）。
+    label: String,
 }
 impl gpui::Global for Link {}
 
@@ -83,6 +85,28 @@ fn connect(cx: &mut App) {
     link.wanted = true;
     if !link.connected {
         request(Output::Connect, cx);
+    }
+}
+
+/// 選んでいるキーボードを表す字を、変わっていれば OS の表示に出す。日本語に変換するキーボードでは、入力モードの字にする。
+pub(super) fn relabel(cx: &mut App) {
+    if !active(cx) {
+        return;
+    }
+    let keyboards = catalog::keyboards(cx);
+    let Some(keyboard) = keyboards.current() else {
+        return;
+    };
+    let mode = cx.default_global::<Composer>().mode;
+    let label = match (&*keyboard.language, &keyboard.engine, mode) {
+        ("ja", Some(_), Some(mode)) if mode.direct => "A".into(),
+        ("ja", Some(_), mode) => mode.map_or('あ', |m| m.script).into(),
+        (language, ..) => catalog::language_sign(language),
+    };
+    let link = cx.default_global::<Link>();
+    if link.label != label {
+        link.label.clone_from(&label);
+        request(Output::Label(label), cx);
     }
 }
 
@@ -298,7 +322,9 @@ pub(crate) fn event(event: Event, cx: &mut App) {
         Event::Registered(registered) => link.registered = registered,
         Event::Connected(connected) => {
             link.connected = connected;
+            link.label.clear();
             if connected {
+                relabel(cx);
                 // つながる前に閉じていた。
                 release(cx);
             } else {

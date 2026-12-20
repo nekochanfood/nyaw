@@ -100,6 +100,8 @@ fn bundled() -> Option<[&'static [u8]; 2]> {
 
 const SETTINGS: &str = r"Software\Panther\ImeDesktop";
 const PREVIOUS: &str = "Previous";
+/// 選んでいるキーボードを表す字を書く値。サービスが読んで、タスクバーに出す。
+const LABEL: &str = "Label";
 
 fn class_key() -> String {
     format!(r"Software\Classes\CLSID\{{{CLSID:?}}}")
@@ -228,6 +230,8 @@ fn register() -> Result<()> {
         write(&key, view, HOST, REG_SZ, &wide(&host))?;
     }
     let description: Vec<u16> = name.encode_utf16().collect();
+    // タスクバーに、アプリのアイコンを出す。無いと、Windows は入力言語の名前（「日本」など）を出す。
+    let icon: Vec<u16> = host.as_os_str().encode_wide().collect();
     let languages = installed();
     // 登録する前に、前に登録した入力言語と合わせて残す（途中で失敗しても、登録しかけた言語を解ける）。
     let mut listed = with_registered(&languages);
@@ -249,7 +253,7 @@ fn register() -> Result<()> {
                 language,
                 &PROFILE,
                 &description,
-                &[],
+                &icon,
                 0,
                 HKL::default(),
                 0,
@@ -460,6 +464,18 @@ pub(super) fn remember(previous: Option<&TF_INPUTPROCESSORPROFILE>) -> Result<()
         PREVIOUS,
         REG_BINARY,
         &bytes,
+    )
+}
+
+/// 選んでいるキーボードを表す字を残す。
+pub(super) fn label(text: &str) -> Result<()> {
+    set(
+        HKEY_CURRENT_USER,
+        SETTINGS,
+        REG_SAM_FLAGS(0),
+        LABEL,
+        REG_SZ,
+        &wide(text),
     )
 }
 

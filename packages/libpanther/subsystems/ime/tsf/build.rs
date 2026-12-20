@@ -44,6 +44,7 @@ pub fn build(work: &Path, out: &Path) -> Result<()> {
             ])
             .args([
                 "user32.lib",
+                "gdi32.lib",
                 "ole32.lib",
                 "oleaut32.lib",
                 "advapi32.lib",
