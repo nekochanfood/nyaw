@@ -100,6 +100,10 @@ pub(super) fn key_legend(
     }
     let to = swap::inks(&marks);
     let mut slot = motion.swaps.remove(name);
+    // 伏せる欄では南京錠だけを出す。前の入力モードの字を、消える動きで南京錠と並べない。
+    if matches!(sign, Some(Sign::Secret)) {
+        slot = None;
+    }
     let (inks, moving) = swap::Swap::show(
         &mut slot,
         to,
