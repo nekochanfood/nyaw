@@ -1344,30 +1344,59 @@ test("幅の狭い画面では、右上の角のボタンから見出しの一�
   assertNoErrors();
 });
 
-test("読んでいる見出しが替わるたびに、ボタンの幅は途中の幅を経て変わる", async ({ page }) => {
+test("目次ボタンは幅を広げてから新しい見出しを見せ、前の見出しが消えてから縮める", async ({
+  page,
+}) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await gotoMoving(page, "/ja/docs/building");
   const trigger = page.locator("[data-outline-trigger]");
   await expect(trigger).toHaveText("目次");
   // 2 回目からも動くことを確かめる
   for (const name of ["必要なツールと依存パッケージ", "ビルドと起動", "開発向けの起動オプション"]) {
-    const between = await trigger.evaluate(async (button, name) => {
+    const { between, clipped } = await trigger.evaluate(async (button, name) => {
       const heading = [...document.querySelectorAll("#nd-page h2")].find((h) =>
         h.textContent!.includes(name),
       )!;
-      const widths: number[] = [];
-      window.scrollTo(0, window.scrollY + heading.getBoundingClientRect().top - 60);
+      const label = button.querySelector<HTMLElement>("[data-outline-label]")!;
+      const from = label.clientWidth;
+      const frames: { width: number; entering: boolean; leaving: boolean; text: string | null }[] =
+        [];
+      const visible = (text: Element, box: DOMRect) => {
+        const rect = text.getBoundingClientRect();
+        return Math.min(rect.bottom, box.bottom) - Math.max(rect.top, box.top) > rect.height / 2;
+      };
+      const before = label.firstElementChild?.textContent;
+      window.scrollTo({
+        top: window.scrollY + heading.getBoundingClientRect().top - 60,
+        behavior: "instant",
+      });
       const start = performance.now();
       while (performance.now() - start < 1200) {
         await new Promise(requestAnimationFrame);
-        widths.push(button.getBoundingClientRect().width);
+        const [next, previous] = label.children;
+        const box = label.getBoundingClientRect();
+        frames.push({
+          width: label.clientWidth,
+          entering: next?.textContent === name && visible(next, box),
+          leaving: !!previous && previous.textContent === before && visible(previous, box),
+          text: label.textContent,
+        });
       }
-      const ends = [widths[0]!, widths.at(-1)!];
-      return widths.filter((w) => w > Math.min(...ends) + 2 && w < Math.max(...ends) - 2).length;
+      const to = label.clientWidth;
+      return {
+        between: frames.filter(
+          ({ width }) => width > Math.min(from, to) + 2 && width < Math.max(from, to) - 2,
+        ).length,
+        clipped: frames.filter(
+          ({ width, entering, leaving }) =>
+            (entering && width < to - 1) || (leaving && width < from - 1),
+        ),
+      };
     }, name);
     await expect(trigger).toHaveText(`目次: ${name}`);
     // 描画が遅い環境では途中のコマが減るので、数は問わない
     expect(between, name).toBeGreaterThan(0);
+    expect(clipped, name).toEqual([]);
   }
 });
 
