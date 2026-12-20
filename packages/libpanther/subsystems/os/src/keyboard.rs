@@ -281,6 +281,7 @@ impl Watcher {
                 match receiver.recv_timeout(Duration::from_millis(150)) {
                     Ok(Command::Send { target, output }) => {
                         let settings = backend.settings();
+                        let leftover = !holders.unreleased.is_empty();
                         // 遅延中に他のアプリへ切り替わった操作は送信しない。
                         // エミュレーターが入力先であっても、明示的な OS 入力は送信する。
                         let result = if target == 0 || target != settings.foreground {
@@ -290,6 +291,11 @@ impl Watcher {
                         } else if let Err(error) = holders.release(Vec::new(), backend.as_mut()) {
                             // 離せずに残っている修飾キーが付いてしまうため、離せるまでは送らない。
                             Err(error)
+                        } else if leftover && target != backend.settings().foreground {
+                            // 離している間に入力先が変わっていれば送らない。
+                            Err(io::Error::other(
+                                "OS input target changed or is unavailable",
+                            ))
                         } else {
                             match without_held(output, &holders) {
                                 Some(output) => backend.send(output),
@@ -314,6 +320,10 @@ impl Watcher {
                             false
                         } else if !foreground {
                             last_error = Some("modifier keys target is not in front".into());
+                            false
+                        } else if let Err(error) = holders.release(Vec::new(), backend.as_mut()) {
+                            // 前に離せなかったキー（この保持者が押さないものも）が付かないよう、先に離す。
+                            last_error = Some(error.to_string());
                             false
                         } else {
                             let press = holders.to_press(&keys);
@@ -669,6 +679,29 @@ mod tests {
         );
         assert!(held.release());
         assert!(sent.try_recv().is_err());
+    }
+
+    #[test]
+    fn a_new_hold_releases_keys_left_by_an_earlier_one_first() {
+        let (watcher, sent, fail) = keys_watcher();
+        let ctrl = watcher.hold(&[29], 0);
+        assert!(ctrl.press());
+        sent.try_recv().unwrap();
+        fail.store(true, Ordering::Release);
+        assert!(!ctrl.release());
+        // 離せないまま別の修飾キー（Shift）を押そうとしても、Ctrl を離せるまでは押さない。
+        let shift = watcher.hold(&[42], 0);
+        assert!(!shift.press());
+        fail.store(false, Ordering::Release);
+        let shift = watcher.hold(&[42], 0);
+        assert!(shift.press());
+        let sent: Vec<_> = sent.try_iter().collect();
+        assert_eq!(
+            sent.last(),
+            Some(&vec![(42, true)]),
+            "Ctrl を離してから Shift を押す: {sent:?}"
+        );
+        assert!(sent.contains(&vec![(29, false)]), "{sent:?}");
     }
 
     #[test]
