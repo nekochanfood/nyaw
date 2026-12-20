@@ -294,11 +294,19 @@ function Stage({
     };
 
     let frame = 0;
-    const settle = () => {
-      settled = true;
+    /** 流し終えた移り変わりの絵を、最後に描いたコマと canvas の画素も含めて手放す */
+    const release = () => {
       releaseStrips(latest.current);
       // 動いている間に言語を替えると、受け渡された舞台は描かれなくなるが、ページが持ち続けている
       if (handoff) releaseStrips(handoff.scene);
+      for (const { sprite } of [bar, nav]) {
+        current.delete(sprite);
+        sprite.width = sprite.height = 0;
+      }
+    };
+    const settle = () => {
+      settled = true;
+      release();
       onSettled();
     };
     const tick = (now: number) => {
@@ -315,7 +323,7 @@ function Stage({
       measure();
       draw(performance.now());
       // 動きの後に言語を替えたときの絵も、流さないので手放す
-      if (settled) releaseStrips(latest.current);
+      if (settled) release();
     };
     // oxlint-disable-next-line react/set-state-in-effect -- three.js が作った要素へ中身を描く。描く前に入れるため、レイアウトのエフェクトで置く
     setPanel(panel);

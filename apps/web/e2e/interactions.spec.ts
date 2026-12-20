@@ -306,6 +306,12 @@ for (const from of ["直接開いた", "ランディングページから移っ�
       "/scene/light-en/motion/dashboard-trimmed.webp",
       "/scene/light-en/motion/nav-bar.webp",
     ]);
+    // 流し終えた絵の画素は手放す
+    const pixels = () =>
+      page
+        .locator("section canvas")
+        .evaluateAll((all) => all.map((el) => (el as HTMLCanvasElement).width));
+    await expect.poll(pixels).toEqual([0, 0]);
 
     // CSS の回転が作り直されても、止まったままになる
     await layer.evaluate((el: HTMLElement) => {
