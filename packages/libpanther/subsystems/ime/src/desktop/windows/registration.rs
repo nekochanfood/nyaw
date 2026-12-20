@@ -419,9 +419,9 @@ fn place() -> Result<PathBuf> {
 }
 
 /// `place` の下に置いた DLL を、`keep` を除いて消す。読み込まれていて消せないものは、次に Windows を起動したときに消える。
-/// その予約もできないものがあれば、残りを消してから失敗を返す。
+/// その予約もできないものや、一覧から読めない項目があれば、残りを消してから失敗を返す。
 fn remove_libraries(place: &Path, keep: Option<&Path>) -> Result<()> {
-    let mut failed = Ok(());
+    let mut failed: Result<()> = Ok(());
     let mut remove = |path: &Path, result: io::Result<()>| {
         if result.is_err() && path.exists() {
             let path = HSTRING::from(path);
@@ -434,8 +434,15 @@ fn remove_libraries(place: &Path, keep: Option<&Path>) -> Result<()> {
         Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
         directories => directories?,
     };
+    let mut unreadable = Ok(());
     for directory in directories {
-        let directory = directory?.path();
+        let directory = match directory {
+            Ok(directory) => directory.path(),
+            Err(e) => {
+                unreadable = Err(e);
+                continue;
+            }
+        };
         if Some(directory.as_path()) == keep {
             continue;
         }
@@ -445,7 +452,8 @@ fn remove_libraries(place: &Path, keep: Option<&Path>) -> Result<()> {
         }
         remove(&directory, fs::remove_dir(&directory));
     }
-    failed
+    failed?;
+    Ok(unreadable?)
 }
 
 fn categories() -> Result<ITfCategoryMgr> {
