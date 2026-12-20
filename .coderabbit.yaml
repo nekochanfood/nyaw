@@ -28,6 +28,9 @@ reviews:
     drafts: false
     # 修正のコミットを重ねても、レビューを止めない（既定は 5 コミットで一時停止する）
     auto_pause_after_reviewed_commits: 0
+    # リリースの PR（prepare-release.yml が作る chore(release)）は、版の番号を変えるだけなのでレビューしない
+    ignore_title_keywords:
+      - "chore(release)"
   # ラベルは triage.yml が付ける
   suggested_labels: false
   poem: false
