@@ -29,14 +29,17 @@ try {
     window.draw = async (frame) => {
       anim.goToAndStop(frame, true);
       const svg = container.querySelector("svg").cloneNode(true);
-      svg.setAttribute("style", "width:" + canvas.width + "px;height:" + canvas.height + "px");
+      // Image の固有寸法は Lottie が付けた width / height で決まる。viewBox は元の座標系のままにする。
+      svg.removeAttribute("style");
+      svg.setAttribute("width", String(canvas.width));
+      svg.setAttribute("height", String(canvas.height));
       const image = new Image();
       image.src = URL.createObjectURL(
         new Blob([new XMLSerializer().serializeToString(svg)], { type: "image/svg+xml" }),
       );
       await image.decode();
       ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(image, 0, 0);
+      ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
       URL.revokeObjectURL(image.src);
       return canvas.toDataURL().split(",")[1];
     };

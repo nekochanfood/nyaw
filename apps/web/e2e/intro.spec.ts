@@ -67,26 +67,45 @@ test("別のページからランディングページへ移ったときは、�
   await expect(root).not.toHaveAttribute("data-brand-wiping", "");
 });
 
-test("タッチ端末のワイプ後も耳としっぽを押せる", async ({ page, isMobile, browserName }) => {
+test("タッチ端末のワイプでロゴの大きさを保ち、再生後も耳としっぽを押せる", async ({
+  page,
+  isMobile,
+  browserName,
+}) => {
   test.skip(!isMobile || browserName !== "chromium", "WebCodecs 対応のタッチ端末で確認する");
   await page.addInitScript(() => {
-    new MutationObserver((records, observer) => {
-      if (
-        records.some((record) =>
-          [...record.addedNodes].some(
-            (node) =>
-              node instanceof HTMLCanvasElement && node.closest("#loading-screen [role=img]"),
-          ),
-        )
-      ) {
-        document.documentElement.dataset.sawBakedLogo = "";
-        observer.disconnect();
+    new MutationObserver((_, observer) => {
+      const canvas = document.querySelector<HTMLCanvasElement>("#loading-screen [role=img] canvas");
+      if (!canvas) return;
+      observer.disconnect();
+      // 箱だけが正しい大きさで、絵が左上に縮んでいた不具合を拾う。マスクを掛ける前の絵の広がりを測る。
+      const sample = document.createElement("canvas");
+      sample.width = 100;
+      sample.height = 50;
+      const ctx = sample.getContext("2d")!;
+      ctx.drawImage(canvas, 0, 0, 100, 50);
+      const { data } = ctx.getImageData(0, 0, 100, 50);
+      const x: number[] = [];
+      const y: number[] = [];
+      for (let i = 0; i < 5000; i++) {
+        if (data[i * 4 + 3] < 128) continue;
+        x.push(i % 100);
+        y.push(Math.floor(i / 100));
       }
+      Object.assign(window, {
+        logoBounds: [Math.min(...x), Math.min(...y), Math.max(...x), Math.max(...y)],
+      });
     }).observe(document, { childList: true, subtree: true });
   });
   await page.goto("/ja", { waitUntil: "domcontentloaded" });
   await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20000 });
-  await expect(page.locator("html")).toHaveAttribute("data-saw-baked-logo", "");
+  const [left, top, right, bottom] = await page.evaluate(
+    () => (window as unknown as { logoBounds: number[] }).logoBounds,
+  );
+  expect(left).toBeLessThan(15);
+  expect(top).toBeLessThan(12);
+  expect(right).toBeGreaterThan(85);
+  expect(bottom).toBeGreaterThan(38);
   const logo = page.locator("[data-page] [data-intro-ready]");
   await expect(logo.locator("canvas")).toHaveCount(0);
   await expect(logo.locator("svg")).toBeVisible();
