@@ -320,10 +320,10 @@ function Stage({
     measure();
     draw(begin);
     redraw.current = () => {
+      // 動きの後に言語を替えたときの絵は、流さないので描く前に手放し、静止画を出す
+      if (settled) release();
       measure();
       draw(performance.now());
-      // 動きの後に言語を替えたときの絵も、流さないので手放す
-      if (settled) release();
     };
     // oxlint-disable-next-line react/set-state-in-effect -- three.js が作った要素へ中身を描く。描く前に入れるため、レイアウトのエフェクトで置く
     setPanel(panel);

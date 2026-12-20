@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
 import { useLocale } from "@/i18n/index";
+import { reducedMotion } from "@/motion/reducedMotion";
 
 /*
   About ページの舞台。アプリを動かして撮ったダッシュボードの場面（apps/web/studio/about.toml の hero。
@@ -190,10 +191,10 @@ export function loadScene(locale: string) {
       const still = image
         .decode()
         .then(() => ({ src: image.src, width: image.naturalWidth, height: image.naturalHeight }));
-      // 移り変わりの絵は無くてもよい（動かさずに出す）
-      const strip = loadStrip(`/scene/light-${locale}/motion/${motion}.webp`, still).catch(
-        () => undefined,
-      );
+      // 移り変わりの絵は無くてもよい（動かさずに出す）。動きを減らす設定では流さないので読まない
+      const strip = reducedMotion()
+        ? undefined
+        : loadStrip(`/scene/light-${locale}/motion/${motion}.webp`, still).catch(() => undefined);
       return Promise.all([still, strip]);
     };
     scene = Promise.all([
