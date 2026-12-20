@@ -284,6 +284,112 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     assert!(matches!(commands.try_iter().last(), Some(Command::Key(_))));
 }
 
+/// OS キーボードの地球儀のキーで nyaw のキーボードを選ぶと、OS 側の部品につなぎ、打った字を変換して OS の入力欄へ出す。候補は
+/// キーボードの候補欄で選ぶ。OS の設定に合わせる項目で、元に戻る。
+#[gpui::test]
+fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
+    use kernel::subsystems::ime::{
+        Command, Engine, Event, Ime, Segment, State, Update,
+        desktop::{self, Desktop},
+    };
+    keyboard::shared().as_ref().unwrap();
+    let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
+    let (ime, commands, events) = Ime::fixed();
+    let (os, outputs, fields) = Desktop::fixed();
+    kit.kernel.set_ime(ime);
+    kit.kernel.set_desktop_ime(os);
+    kit.app(|cx| {
+        let mozc = LanguageKeyboard {
+            engine: Some("mozc".into()),
+            ..xkb("ja", "us", "")
+        };
+        preferences::edit_keyboards(cx, |k| *k = k.clone().with([mozc]));
+    });
+    let engine = Engine {
+        letters: "",
+        id: "mozc".into(),
+        name: "Mozc".into(),
+        language: "ja".into(),
+    };
+    events.send(Event::Engines(vec![engine])).unwrap();
+    kit.click("keyboard-os-toggle").step().step();
+    let asked: Vec<_> = outputs.try_iter().collect();
+    assert_eq!(asked, [desktop::Command::Check], "選ぶまでつながない");
+    fields.send(desktop::Event::Supported(true)).unwrap();
+    kit.panel(1).step().step();
+    kit.click("key-GLOBE").settle();
+    kit.click("keyboard-list-0").settle();
+    let asked: Vec<_> = outputs.try_iter().collect();
+    assert_eq!(asked, [desktop::Command::Connect]);
+    assert!(kit.app(|cx| preferences::get(cx)).os_own_keyboards);
+
+    fields.send(desktop::Event::Connected(true)).unwrap();
+    let field = desktop::Field {
+        id: 1,
+        secret: false,
+    };
+    fields.send(desktop::Event::Field(Some(field))).unwrap();
+    kit.settle();
+    let session = commands.try_iter().find_map(|c| match c {
+        Command::Begin { session, .. } => Some(session),
+        _ => None,
+    });
+    let session = session.unwrap();
+    assert!(kit.kernel.panel(1).open_top > 0., "候補欄の場所を空ける");
+    kit.click("key-AC08").step();
+    let typed: Vec<_> = commands.try_iter().collect();
+    assert!(
+        matches!(typed[..], [Command::Key(k)] if k.keysym == 0x6b),
+        "{typed:?} {:?} {:?}",
+        outputs.try_iter().collect::<Vec<_>>(),
+        kit.app(|cx| cx.global::<ui::keyboard::InputRouting>().error.clone())
+    );
+    let answer = |commit: &str, state| {
+        let update = Update {
+            session,
+            serial: Some(u64::MAX),
+            commit: commit.into(),
+            state,
+            ..Update::default()
+        };
+        events.send(Event::Update(update)).unwrap();
+    };
+    let segments = vec![Segment {
+        text: "かんじ".into(),
+        focused: true,
+    }];
+    let state = State {
+        preedit: segments.clone(),
+        candidates: vec!["漢字".into(), "感じ".into()],
+        listing: true,
+        ..State::default()
+    };
+    answer("", state);
+    kit.settle();
+    let preedit = desktop::Command::Preedit {
+        segments,
+        cursor: Some("かんじ".len()),
+    };
+    assert_eq!(outputs.try_iter().collect::<Vec<_>>(), [preedit]);
+    kit.click("candidate-1").step();
+    let picked = commands.try_iter().last();
+    assert!(matches!(picked, Some(Command::Select { index: 1, .. })));
+    answer("感じ", State::default());
+    kit.settle();
+    let commit = desktop::Command::Commit {
+        text: "感じ".into(),
+        field: 1,
+    };
+    assert_eq!(outputs.try_iter().collect::<Vec<_>>(), [commit]);
+
+    kit.click("key-GLOBE").settle();
+    kit.click("keyboard-list-system").settle();
+    assert!(!kit.app(|cx| preferences::get(cx)).os_own_keyboards);
+    assert_eq!(kit.kernel.panel(1).open_top, 0.);
+    let left: Vec<_> = outputs.try_iter().collect();
+    assert_eq!(left, [desktop::Command::Disconnect]);
+}
+
 /// エンジンが起動して最初に応答するまで待つ時間。エンジンの起動の上限（30 秒）と、応答を待つ上限（5 秒）を足したもの。
 const STARTING: std::time::Duration = std::time::Duration::from_secs(35);
 /// 起動した後の変換を待つ時間。

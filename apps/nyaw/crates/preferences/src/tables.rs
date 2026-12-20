@@ -75,6 +75,9 @@ pub struct KeyboardTable {
     pub key_sound: Option<bool>,
     /// キーを押した音の音量（0〜1。[`kernel::SCALE_STEP`] の刻み）。省略で 1。画面での切り替えはここへ書き戻される。
     pub key_sound_volume: Option<f32>,
+    /// OS キーボードでも、OS の設定に合わせずに nyaw のキーボード（`list` の `selected`）を使うか。地球儀のキーでの選択は
+    /// ここへ書き戻される。
+    pub os_own_keyboards: bool,
     /// nyaw のキーボードの一覧（[`crate::LanguageKeyboard`] の配列）。省略で、初めて使うときに OS の配列と画面の言語から作る。
     /// 読み取れない項目があってもほかの項目を使えるよう、項目ごとに読み取る。画面での変更はここへ書き戻される。
     pub list: Vec<toml::Value>,

@@ -18,14 +18,59 @@ use std::{
     time::{Duration, Instant},
 };
 
+pub(crate) mod os;
+
 /// キーボードで打っている入力欄。
 #[derive(Clone)]
 pub(super) struct Field {
+    /// 入力欄のあるパネル。OS の入力欄では、OS キーボードを出しているパネル。
     pub(super) panel: PanelId,
-    pub(super) window: AnyWindowHandle,
-    pub(super) focus: FocusHandle,
-    /// パスワードなどの欄。打った字を変換エンジンに渡さない（候補に出さず、学習もさせない）。
+    pub(super) place: Place,
+    /// パスワードなどの欄。打った字を変換エンジンに渡さない（候補に出さず、学習もさせない）。OS の入力欄では使わない
+    /// （[`os::converts`] で見る）。
     pub(super) secret: bool,
+}
+
+/// 入力欄のある所。
+#[derive(Clone)]
+pub(super) enum Place {
+    /// nyaw の画面。
+    Window(AnyWindowHandle, FocusHandle),
+    /// OS で選択中のアプリ。
+    Os,
+}
+
+impl Field {
+    fn os(panel: PanelId) -> Self {
+        Self {
+            panel,
+            place: Place::Os,
+            secret: false,
+        }
+    }
+
+    fn is_os(&self) -> bool {
+        matches!(self.place, Place::Os)
+    }
+
+    fn focus(&self) -> Option<&FocusHandle> {
+        match &self.place {
+            Place::Window(_, focus) => Some(focus),
+            Place::Os => None,
+        }
+    }
+
+    /// 同じ入力欄か。OS の入力欄は、どれも同じとみなす（移ったことは OS 側から [`os::event`] に届く）。
+    fn same(&self, other: &Self) -> bool {
+        self.focus() == other.focus()
+    }
+
+    /// 入力欄のあるウィンドウを描き直す。
+    fn refresh(&self, cx: &mut App) {
+        if let Place::Window(window, _) = self.place {
+            let _ = cx.update_window(window, |_, window, _| window.refresh());
+        }
+    }
 }
 
 /// 結果を待っている依頼の番号と、打鍵ならその入力（候補の選択では `None`）。
@@ -85,7 +130,7 @@ struct Leaving {
     pending: Pending,
     state: State,
     /// 終えた後に、変換せずに同じ欄へ打った打鍵。打った順に入るように、結果が揃ってから押す。
-    after: Vec<Stroke>,
+    after: Vec<KeyboardInput>,
 }
 
 /// 結果 `update` の依頼までを、待っている依頼から除く。使われなかった打鍵があれば返す。
@@ -240,8 +285,8 @@ pub(super) fn mode(cx: &App) -> Option<Mode> {
 /// 入力欄 `field` を選んだ。変換中の欄を選びなおしたときは、変換を続ける（結果を待っている打鍵があるときも）。
 pub(super) fn focus(field: Field, cx: &mut App) {
     let composer = cx.default_global::<Composer>();
-    let key = |f: &Field| (f.focus.clone(), f.secret);
-    let same = composer.field.as_ref().map(key) == Some(key(&field));
+    let current = composer.field.as_ref();
+    let same = current.is_some_and(|f| f.same(&field) && f.secret == field.secret);
     if same && !(composer.state.preedit.is_empty() && composer.pending.is_empty()) {
         return;
     }
@@ -255,11 +300,17 @@ pub(super) fn follow(cx: &mut App) {
     let Some(field) = cx.default_global::<Composer>().field.clone() else {
         return;
     };
-    let engine = match field.secret {
-        true => None,
-        false => catalog::keyboards(cx)
-            .current()
-            .and_then(|k| k.engine.clone()),
+    let chosen = catalog::keyboards(cx)
+        .current()
+        .and_then(|k| k.engine.clone());
+    let composer = cx.default_global::<Composer>();
+    let converting = !composer.state.preedit.is_empty() || !composer.pending.is_empty();
+    // OS の入力欄は、ウィンドウを切り替える間は一時的に無くなる。その間に変換を終えない。
+    let keeps = field.is_os() && converting && composer.engine == chosen;
+    let engine = match field.is_os() {
+        _ if keeps => return,
+        true => chosen.filter(|_| os::converts(cx)),
+        false => chosen.filter(|_| !field.secret),
     };
     if cx.default_global::<Composer>().engine == engine {
         return;
@@ -352,24 +403,19 @@ fn end(closing: bool, cx: &mut App) {
 /// 入力を終えた欄を描き直す（カーソルと変換中の文字列を消す）。
 fn refresh_field(field: &Field, cx: &mut App) {
     crate::redraw(field.panel, cx);
-    let window = field.window;
-    cx.defer(move |cx| {
-        let _ = cx.update_window(window, |_, window, _| window.refresh());
-    });
+    let field = field.clone();
+    cx.defer(move |cx| field.refresh(cx));
 }
 
 /// 打ったキーを処理する。変換するキーボードならエンジンに渡し（結果は [`event`] に届く）、そうでなければ入力欄へ渡す。
 pub(super) fn press(field: &Field, input: KeyboardInput, cx: &mut App) -> Result<(), String> {
     follow(cx);
     let composer = cx.default_global::<Composer>();
-    let own = composer.field.as_ref().map(|f| &f.focus) == Some(&field.focus);
+    let own = composer.field.as_ref().is_some_and(|f| f.same(field));
     if !own || composer.engine.is_none() {
-        let waits = composer
-            .leaving
-            .iter()
-            .any(|l| l.field.focus == field.focus);
+        let waits = composer.leaving.iter().any(|l| l.field.same(field));
         if !waits {
-            return type_stroke(field, &input.stroke, cx);
+            return type_stroke(field, input, cx);
         }
         // 前の入力の結果を待つ間も、直接打つときと同じく、欄にフォーカスが無ければ受けない。
         if !has_focus(field, cx)? {
@@ -377,8 +423,8 @@ pub(super) fn press(field: &Field, input: KeyboardInput, cx: &mut App) -> Result
         }
         let composer = cx.global_mut::<Composer>();
         let mut leaving = composer.leaving.iter_mut().rev();
-        if let Some(l) = leaving.find(|l| l.field.focus == field.focus) {
-            l.after.push(input.stroke);
+        if let Some(l) = leaving.find(|l| l.field.same(field)) {
+            l.after.push(input);
         }
         return Ok(());
     }
@@ -483,11 +529,15 @@ pub(crate) fn event(event: Event, cx: &mut App) {
     };
     let unused = answered(&mut composer.pending, &update);
     composer.state = update.state;
+    let state = field.is_os().then(|| composer.state.clone());
     let inserted = match update.commit.is_empty() {
         true => Ok(()),
         false => insert(&field, update.commit, cx),
     };
-    let typed = unused.map_or(Ok(()), |input| type_stroke(&field, &input.stroke, cx));
+    if let Some(state) = state {
+        os::show(field.panel, &state, cx);
+    }
+    let typed = unused.map_or(Ok(()), |input| type_stroke(&field, input, cx));
     let routing = cx.default_global::<super::InputRouting>();
     routing.error = inserted.and(typed).err();
     let keyboard = routing.active.and_then(|s| s.panel);
@@ -495,7 +545,7 @@ pub(crate) fn event(event: Event, cx: &mut App) {
         crate::redraw(panel, cx);
     }
     // 入力欄がキャッシュした子のビューにあっても、変換中の文字列を描き直す。
-    let _ = cx.update_window(field.window, |_, window, _| window.refresh());
+    field.refresh(cx);
 }
 
 /// 画面 `panel` が閉じる。その画面の欄で結果を待っている入力は、待たずに今の文字列を入れ、後に打った打鍵も押す（閉じた後では
@@ -514,19 +564,27 @@ pub(super) fn closing(panel: PanelId, cx: &mut App) {
         .partition(|l| l.field.panel == panel);
     composer.leaving = rest;
     for leaving in closing {
+        let Place::Window(window, _) = leaving.field.place else {
+            // 打つ相手のパネルが無くなるので、後に打ったもののうち入れられるのは文字だけである。
+            let after = leaving.after.iter().map(|i| &i.stroke);
+            let typed = after.filter_map(os::text).collect::<String>();
+            os::deliver(leaving.state.text() + &typed, cx);
+            continue;
+        };
         // 画面を閉じたことは、その画面を描き直している最中にも分かる。そのときはウィンドウを借りられないので、同じ描き直しの
         // 中で閉じる前に [`closed_in`] で入れる。
         let mut waiting = Some(leaving);
-        let _ = cx.update_window(waiting.as_ref().unwrap().field.window, |_, window, cx| {
+        let _ = cx.update_window(window, |_, window, cx| {
             deliver(waiting.take().unwrap(), window, cx)
         });
         // 借りられないのが、ウィンドウがもう無いからなら、描き直しも来ないので残さない。
         if let Some(leaving) = waiting
-            && cx.windows().contains(&leaving.field.window)
+            && cx.windows().contains(&window)
         {
             cx.global_mut::<Composer>().closed.push(leaving);
         }
     }
+    os::release(cx);
 }
 
 /// 画面 `panel` を描き直す途中で、閉じる画面の欄へまだ入れていないものを、ウィンドウ `window` で入れる。
@@ -557,7 +615,7 @@ fn deliver(leaving: Leaving, window: &mut Window, cx: &mut App) {
         };
         let _ = dispatch_in(&leaving.field, key, true, window, cx);
     }
-    for stroke in leaving.after {
+    for KeyboardInput { stroke, .. } in leaving.after {
         if !stroke.composing {
             let _ = dispatch_in(
                 &leaving.field,
@@ -587,26 +645,30 @@ fn leaving_event(i: usize, update: Update, cx: &mut App) {
         }
         false => Default::default(),
     };
-    let press = |stroke: Stroke, cx: &mut App| {
-        if !stroke.composing {
-            let _ = dispatch_to(&field, gpui_key(&stroke), !stroke.shortcut(), cx);
+    let press = |input: KeyboardInput, cx: &mut App| {
+        if field.is_os() {
+            os::type_input(field.panel, input, cx);
+        } else if !input.stroke.composing {
+            let character = !input.stroke.shortcut();
+            let _ = dispatch_to(&field, gpui_key(&input.stroke), character, cx);
         }
     };
     if !update.commit.is_empty() {
         let _ = insert(&field, update.commit, cx);
     }
     if let Some(input) = unused {
-        press(input.stroke, cx);
+        press(input, cx);
     }
     if !rest.is_empty() {
         let _ = insert(&field, rest, cx);
     }
-    for stroke in after {
-        press(stroke, cx);
+    for input in after {
+        press(input, cx);
     }
     // 入力を終えた欄は、確定した字が無くても描き直す（変換中かどうかで変わる表示がある。辞書の「登録」など）。
     if done {
-        let _ = cx.update_window(field.window, |_, window, _| window.refresh());
+        field.refresh(cx);
+        os::release(cx);
     }
 }
 
@@ -615,25 +677,33 @@ const UNFOCUSED: &str = "Input field no longer has focus";
 
 /// 入力欄 `field` に、今フォーカスがあるか。
 fn has_focus(field: &Field, cx: &mut App) -> Result<bool, String> {
-    cx.update_window(field.window, |_, window, cx| {
-        window.focused(cx).as_ref() == Some(&field.focus)
+    let Place::Window(window, focus) = &field.place else {
+        return Ok(true);
+    };
+    cx.update_window(*window, |_, window, cx| {
+        window.focused(cx).as_ref() == Some(focus)
     })
     .map_err(|e| e.to_string())
 }
 
 /// 打鍵を、入力欄のキーの押下にする。
-fn type_stroke(field: &Field, stroke: &Stroke, cx: &mut App) -> Result<(), String> {
+fn type_stroke(field: &Field, input: KeyboardInput, cx: &mut App) -> Result<(), String> {
+    let Place::Window(window, focus) = &field.place else {
+        os::type_input(field.panel, input, cx);
+        return Ok(());
+    };
+    let stroke = input.stroke;
     if stroke.composing {
         return Ok(());
     }
-    cx.update_window(field.window, |_, window, cx| {
-        if window.focused(cx).as_ref() != Some(&field.focus) {
+    cx.update_window(*window, |_, window, cx| {
+        if window.focused(cx).as_ref() != Some(focus) {
             return Err(UNFOCUSED.into());
         }
-        if !field.focus.is_rendered(window, cx) {
+        if !focus.is_rendered(window, cx) {
             return Err(GONE.into());
         }
-        dispatch(gpui_key(stroke), !stroke.shortcut(), window, cx);
+        dispatch(gpui_key(&stroke), !stroke.shortcut(), window, cx);
         Ok(())
     })
     .map_err(|e| e.to_string())?
@@ -641,6 +711,10 @@ fn type_stroke(field: &Field, stroke: &Stroke, cx: &mut App) -> Result<(), Strin
 
 /// 文字列 `text` を入力欄へ入れる。キーの名前は空にする（`enter` と打って確定しても、Enter キーと取り違えない）。
 fn insert(field: &Field, text: String, cx: &mut App) -> Result<(), String> {
+    if field.is_os() {
+        os::commit(field.panel, text, cx);
+        return Ok(());
+    }
     let key = Keystroke {
         key_char: Some(text),
         ..Keystroke::default()
@@ -653,7 +727,10 @@ const GONE: &str = "Input field no longer exists";
 
 /// フォーカスがほかの欄にあっても、入力欄 `field` でキー `key` を押す。欄が画面から消えていれば押さない。
 fn dispatch_to(field: &Field, key: Keystroke, character: bool, cx: &mut App) -> Result<(), String> {
-    cx.update_window(field.window, |_, window, cx| {
+    let Place::Window(window, _) = field.place else {
+        return Err(GONE.into());
+    };
+    cx.update_window(window, |_, window, cx| {
         dispatch_in(field, key, character, window, cx)
     })
     .map_err(|e| e.to_string())?
@@ -669,14 +746,17 @@ fn dispatch_in(
 ) -> Result<(), String> {
     // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。フォーカスを移すと描き直すことになるので、
     // 移してから、打鍵の配送と同じ描き直した画面で欄を探す。
+    let Some(focus) = field.focus() else {
+        return Err(GONE.into());
+    };
     let now = window.focused(cx);
-    window.focus(&field.focus, cx);
-    let rendered = field.focus.is_rendered(window, cx);
+    window.focus(focus, cx);
+    let rendered = focus.is_rendered(window, cx);
     if rendered {
         dispatch(key, character, window, cx);
     }
     match now {
-        Some(now) if now != field.focus => window.focus(&now, cx),
+        Some(now) if now != *focus => window.focus(&now, cx),
         None if !rendered => window.blur(cx),
         _ => {}
     }
@@ -855,18 +935,18 @@ impl RenderOnce for FieldText {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let theme = self.theme.unwrap_or_else(|| design::Theme::current(cx));
         let current = cx.try_global::<Composer>().and_then(|c| c.field.as_ref());
+        let shows = |f: &Field| f.focus().is_some() && f.focus() == self.focus.as_ref();
         if let Some(secret) = self.secret
-            && current.is_some_and(|f| Some(&f.focus) == self.focus.as_ref() && f.secret != secret)
+            && current.is_some_and(|f| shows(f) && f.secret != secret)
         {
             if let Some(field) = &mut cx.global_mut::<Composer>().field {
                 field.secret = secret;
             }
             follow(cx);
         }
-        let composing = cx.try_global::<Composer>().filter(|c| {
-            let field = c.field.as_ref().map(|f| &f.focus);
-            field.is_some() && field == self.focus.as_ref()
-        });
+        let composing = cx
+            .try_global::<Composer>()
+            .filter(|c| c.field.as_ref().is_some_and(shows));
         let active =
             composing.is_some() && self.focus.as_ref().is_some_and(|f| f.is_focused(window));
         let mut text = self.value.to_string();

@@ -66,7 +66,8 @@ const CANDIDATES_GAP: f32 = design::spacing::SM;
 /// 変換するキーボードが一覧にある間はいつも空けておく（打つたびにパネルを作り直さず、キーも動かさない）。候補の無い間は、
 /// 空けた所に何も描かず、レーザーも素通りさせる（[`KeyboardPanel::slide`]）。
 pub(super) fn candidate_space(mode: KeyboardMode, cx: &mut App) -> f32 {
-    let converts = mode == KeyboardMode::Transient
+    let own = mode == KeyboardMode::Transient || ime::os::active(cx);
+    let converts = own
         && super::keyboards(cx)
             .list()
             .iter()
@@ -204,8 +205,13 @@ impl KeyboardPanel {
                 let mut keyboard = KeyboardView::new(panel, cx);
                 keyboard.target = target;
                 keyboard.show_settings = false;
-                if mode == KeyboardMode::Transient {
-                    keyboard.use_own_layouts(cx);
+                match mode {
+                    KeyboardMode::Transient => keyboard.use_own_layouts(cx),
+                    KeyboardMode::Persistent => {
+                        keyboard.for_os = true;
+                        ime::os::opened(cx);
+                        keyboard.poll(cx);
+                    }
                 }
                 keyboard
             }),
