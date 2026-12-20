@@ -22,28 +22,19 @@ export interface Plate {
   width: number;
   height: number;
   position: Pose["position"];
-  /** 出る・開くときの絵の移り変わり（1 秒に STRIP_FPS コマを縦に並べた 1 枚）。読めなければ無い */
+  /** 出る・開くときの絵の移り変わり（1 秒に STRIP_FPS コマ）。読めないときと、流し終えた後は無い */
   strip?: Strip;
 }
 
 export interface Strip {
-  src: string;
-  frames: number;
+  /** 展開済みのコマ。描くときに展開が要らないので、動いている間にフレームが落ちない */
+  frames: ImageBitmap[];
   /** コマの幅の、パネルの絵の幅に対する割合。左右の透明な余白を落とした絵は 1 より小さく、中央に置く */
   share: number;
 }
 
 /** 移り変わりの絵の、1 秒あたりのコマ数（studio の strip の既定） */
 export const STRIP_FPS = 60;
-
-/** 読み込んだ移り変わりの絵と、その画素数 */
-interface Sheet {
-  src: string;
-  width: number;
-  height: number;
-  /** 余白を落とす前の幅（同じパネルの静止画の幅） */
-  full: number;
-}
 
 export interface Scene {
   /**
@@ -86,7 +77,7 @@ export function toScene(
     nav: navSrc,
     navPx,
     strips = {},
-  }: { bar: string; nav: string; navPx: number; strips?: { bar?: Sheet; nav?: Sheet } },
+  }: { bar: string; nav: string; navPx: number; strips?: { bar?: Strip; nav?: Strip } },
 ): Scene {
   const find = (role: string) => {
     const quad = quads.find((q) => q.role === role);
@@ -105,7 +96,7 @@ export function toScene(
     width: navQuad.width * 1000,
     height: navQuad.height * 1000,
     position: mm(navQuad.position),
-    strip: strip(strips.nav, navQuad),
+    strip: strips.nav,
   };
   const navBottom = nav.position[1] - nav.height / 2 + (SHADOW_PX / navPx) * nav.width;
   const barHeight = bar.height * 1000;
@@ -116,7 +107,7 @@ export function toScene(
       width: bar.width * 1000,
       height: barHeight,
       position: [barX, navBottom - GAP_MM - (barHeight / 2 - SHADOW_MM), barZ],
-      strip: strip(strips.bar, bar),
+      strip: strips.bar,
     },
     nav,
     panel: {
@@ -128,15 +119,32 @@ export function toScene(
   };
 }
 
-/** 縦に並べた移り変わりの絵のコマ数（1 コマは、余白を落とす前の幅でパネルと同じ縦横比） */
-function strip(sheet: Sheet | undefined, quad: Quad): Strip | undefined {
-  if (!sheet) return undefined;
-  const frame = (sheet.full * quad.height) / quad.width;
-  return {
-    src: sheet.src,
-    frames: Math.max(1, Math.round(sheet.height / frame)),
-    share: sheet.width / sheet.full,
-  };
+/** 絵の画素数 */
+interface Size {
+  width: number;
+  height: number;
+}
+
+/** 縦に並べた移り変わりの絵のコマ数と、コマの幅の割合。1 コマの高さは、同じパネルの静止画（full）と同じ */
+export const stripLayout = (sheet: Size, full: Size) => ({
+  count: Math.max(1, Math.round(sheet.height / full.height)),
+  share: sheet.width / full.width,
+});
+
+/** 移り変わりの絵を読み、メインスレッドの外で展開して 1 コマずつに分ける */
+async function loadStrip(src: string, still: Promise<Size>): Promise<Strip> {
+  const response = await fetch(src);
+  if (!response.ok) throw new Error(`${src}: ${response.status}`);
+  const sheet = await createImageBitmap(await response.blob());
+  const { count, share } = stripLayout(sheet, await still);
+  const height = sheet.height / count;
+  const frames = await Promise.all(
+    Array.from({ length: count }, (_, i) =>
+      createImageBitmap(sheet, 0, i * height, sheet.width, height),
+    ),
+  );
+  sheet.close();
+  return { frames, share };
 }
 
 /** パネルの角の半径と、影のぼかし（mm）。アプリのパネルに合わせる */
@@ -167,35 +175,28 @@ export function loadScene(locale: string) {
   const dir = `/scene/light-${locale}/mirroring`;
   let scene = cache.get(dir);
   if (!scene) {
-    const [bar, nav] = ["dashboard", "nav-bar"].map((role) => {
+    const load = (role: string, motion: string) => {
       const image = new Image();
       image.src = `${dir}/${role}.webp`;
-      return image;
-    });
-    // 移り変わりの絵は無くてもよい（動かさずに出す）
-    const [barStrip, navStrip] = ["dashboard", "nav-bar"].map((role) => {
-      const image = new Image();
-      image.src = `/scene/light-${locale}/motion/${role}.webp`;
-      return image.decode().then(
-        () => ({ src: image.src, width: image.naturalWidth, height: image.naturalHeight }),
+      const still = image
+        .decode()
+        .then(() => ({ src: image.src, width: image.naturalWidth, height: image.naturalHeight }));
+      // 移り変わりの絵は無くてもよい（動かさずに出す）
+      const strip = loadStrip(`/scene/light-${locale}/motion/${motion}.webp`, still).catch(
         () => undefined,
       );
-    });
+      return Promise.all([still, strip]);
+    };
     scene = Promise.all([
       fetch(`${dir}/scene.json`).then((r) => r.json()),
-      bar.decode(),
-      nav.decode(),
-      barStrip,
-      navStrip,
-    ]).then(([quads, , , barSheet, navSheet]) =>
+      load("dashboard", "dashboard-trimmed"),
+      load("nav-bar", "nav-bar"),
+    ]).then(([quads, [bar, barStrip], [nav, navStrip]]) =>
       toScene(quads, {
         bar: bar.src,
         nav: nav.src,
-        navPx: nav.naturalWidth,
-        strips: {
-          bar: barSheet && { ...barSheet, full: bar.naturalWidth },
-          nav: navSheet && { ...navSheet, full: nav.naturalWidth },
-        },
+        navPx: nav.width,
+        strips: { bar: barStrip, nav: navStrip },
       }),
     );
     // 失敗したら、次に呼ばれたときに読み直す
@@ -203,4 +204,11 @@ export function loadScene(locale: string) {
     cache.set(dir, scene);
   }
   return scene;
+}
+
+/** 流し終えた移り変わりの絵を手放す（展開したコマは合わせて 40MB ほどある）。次に開くときは読み直す */
+export function releaseStrips(scene: Scene) {
+  cache.clear();
+  delete scene.bar.strip;
+  delete scene.nav.strip;
 }

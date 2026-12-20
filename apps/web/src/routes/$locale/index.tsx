@@ -1,7 +1,8 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { createTimeline, stagger } from "animejs";
-import { type RefObject, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { type RefObject, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
+import { loadScene } from "@/about/scene";
 import { translate, useLocale, useT } from "@/i18n/index";
 import { IntroLogoSlot, pageVisible } from "@/layout/IntroLogo";
 import { useIntroPending, useLoadingDone } from "@/layout/Loading";
@@ -77,6 +78,30 @@ function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
 }
 
 /**
+ * About ページのコードと舞台の絵を、ランディングページが落ち着いてから手の空いたときに用意する。押してから用意すると、
+ * カードがパネルに変わる動きに読み込みと展開が重なる。通信量を減らす設定と、動きを減らす設定では用意しない
+ */
+function usePrepareAbout(locale: string, pending: boolean) {
+  const router = useRouter();
+  const loaded = useLoadingDone();
+  useEffect(() => {
+    const { connection } = navigator as { connection?: { saveData?: boolean } };
+    if (!loaded || pending || reducedMotion() || connection?.saveData) return;
+    const prepare = () => {
+      void router.preloadRoute({ to: "/$locale/about", params: { locale } }).catch(() => {});
+      void loadScene(locale).catch(() => {});
+    };
+    // Safari には requestIdleCallback がない
+    if (!("requestIdleCallback" in window)) {
+      const timer = setTimeout(prepare, 1000);
+      return () => clearTimeout(timer);
+    }
+    const idle = requestIdleCallback(prepare);
+    return () => cancelIdleCallback(idle);
+  }, [router, locale, loaded, pending]);
+}
+
+/**
  * ランディングページ。フルロゴをカードの中央に置き、その下の領域に見出しとボタンを置く。最初に開いたときは、読み込み画面の
  * イントロがロゴの置き場所へ移る。
  * - nyaw が動く OS（User-Agent で見る）では、ダウンロード（プライマリカラー）の左に、通常の色の「nyaw とは？」を置く。
@@ -93,6 +118,7 @@ function Landing() {
   const supported = useSupportedOS();
   const bottom = useRef<HTMLDivElement>(null);
   useRiseIn(bottom, pending);
+  usePrepareAbout(locale, pending);
   // 2 つのボタンで共通の指定
   const common = {
     "data-landing-item": true,

@@ -7,6 +7,7 @@ import {
   Fragment,
   type ReactNode,
   startTransition,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -53,13 +54,19 @@ function AboutPage() {
   // ランディングページからの受け渡し。描き直しても同じものを使う
   const [handoff] = useState(peekHandoff);
   useLayoutEffect(clearHandoff, []);
-  // ランディングページから移ってきたときは、最初の画面の下の説明を、舞台が動き出してから途切れ途切れに描く（同じ
-  // フレームで描くと、カードが動き出す所で止まる）。説明は画面の外にあり、ページは最初の画面と下の帯だけで画面より
+  // ランディングページから移ってきたときは、最初の画面の下の説明を、舞台の動きが終わるか、操作が始まって
+  // から描く（動いている間に描くと、配置の計算でカードの動きが止まる）。説明は画面の外にあり、ページは最初の画面と下の帯だけで画面より
   // 高いので、後から描いても見た目は変わらない。直接開いたときは、サーバーが描いたものをそのまま使う
   const [details, setDetails] = useState(handoff === null);
+  const showDetails = useCallback(() => startTransition(() => setDetails(true)), []);
   useEffect(() => {
-    if (!details) startTransition(() => setDetails(true));
-  }, [details]);
+    if (details) return;
+    const listening = new AbortController();
+    for (const type of ["pointerdown", "wheel", "keydown", "scroll"]) {
+      window.addEventListener(type, showDetails, { passive: true, signal: listening.signal });
+    }
+    return () => listening.abort();
+  }, [details, showDetails]);
   const bottom = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     const el = bottom.current;
@@ -87,7 +94,7 @@ function AboutPage() {
     <>
       <ScrollFade />
       <section data-handoff={handoff ? "" : undefined} className="relative h-(--frame-height)">
-        <DashboardStage handoff={handoff} />
+        <DashboardStage handoff={handoff} onSettled={showDetails} />
         <div
           ref={bottom}
           className="absolute inset-x-0 bottom-0 flex items-end justify-between gap-6 px-(--corner-margin-x) pb-(--corner-margin-y)"

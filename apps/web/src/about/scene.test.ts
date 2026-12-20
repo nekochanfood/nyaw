@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
-import { toScene } from "@/about/scene";
+import { stripLayout, toScene } from "@/about/scene";
 
 const capture = (look: string) =>
   JSON.parse(
@@ -48,16 +48,13 @@ describe("toScene", () => {
     expect(y + 100 / 2 - 24).toBeCloseTo(-426 - 20);
   });
 
-  it("移り変わりの絵のコマ数は、縦に並んだパネルの縦横比の絵の数", () => {
-    const quads = capture("light-ja");
-    const strips = {
-      bar: { src: "b.webp", width: 848, height: 236 * 31, full: 2048 },
-      nav: { src: "n.webp", width: 1056, height: 236 * 15, full: 1056 },
-    };
-    const { bar, nav } = toScene(quads, { ...files, strips });
-    expect(bar.strip).toEqual({ src: "b.webp", frames: 31, share: 848 / 2048 });
-    expect(nav.strip).toEqual({ src: "n.webp", frames: 15, share: 1 });
-    expect(toScene(quads, files).bar.strip).toBeUndefined();
+  it("移り変わりの絵のコマ数は静止画の高さで、幅の割合は静止画の幅で決まる", () => {
+    const full = { width: 2048, height: 236 };
+    expect(stripLayout({ width: 848, height: 236 * 33 }, full)).toEqual({
+      count: 33,
+      share: 848 / 2048,
+    });
+    expect(stripLayout({ width: 2048, height: 236 }, full)).toEqual({ count: 1, share: 1 });
   });
 
   it("書き出したどの見た目にも、バーとナビゲーションバーとパネルがある", () => {

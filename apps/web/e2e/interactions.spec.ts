@@ -295,6 +295,8 @@ for (const from of ["直接開いた", "ランディングページから移っ�
       });
     await expect.poll(async () => (await state()).spin, { timeout: 15_000 }).toBe("paused");
     expect((await state()).ratio).toBeCloseTo(0.4, 2);
+    // 最初の画面の下の説明は、舞台の動きが終わったら操作がなくても出る
+    await expect(page.locator("#highlights")).toBeAttached();
 
     // CSS の回転が作り直されても、止まったままになる
     await layer.evaluate((el: HTMLElement) => {

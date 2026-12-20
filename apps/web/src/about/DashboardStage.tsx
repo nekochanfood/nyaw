@@ -9,6 +9,7 @@ import { ease, type Handoff, MORPH_MS, resume } from "@/about/handoff";
 import {
   PANEL_RADIUS_MM,
   PANEL_SHADOW_MM,
+  releaseStrips,
   type Plate,
   type Scene,
   STRIP_FPS,
@@ -62,7 +63,7 @@ const dropping = (ms: number) => magnet.ease(clamp01(ms / magnet.settlingDuratio
 const CHIP_MS = 150;
 
 /** 移り変わりの絵を流す長さ（ms）。無ければ 0 */
-const stripMs = (plate: Plate) => ((plate.strip?.frames ?? 1) - 1) * (1000 / STRIP_FPS);
+const stripMs = (plate: Plate) => ((plate.strip?.frames.length ?? 1) - 1) * (1000 / STRIP_FPS);
 
 /**
  * 動きの段取り（始まりからの ms）。ランディングページから移ってきたとき: カードがその高さのままパネルになり、パネルが
@@ -95,7 +96,7 @@ function timeline(scene: Scene, handoff: boolean, enter: number) {
 function makePlate() {
   const root = document.createElement("div");
   root.style.pointerEvents = "none";
-  const sprite = document.createElement("div");
+  const sprite = document.createElement("canvas");
   const still = document.createElement("img");
   // 画像の幅を親の幅までにする基本のスタイル（Tailwind）を外す。狭い画面で舞台より広いバーが横に縮む
   still.style.maxWidth = "none";
@@ -104,7 +105,6 @@ function makePlate() {
   for (const el of [sprite, still]) {
     Object.assign(el.style, { position: "absolute", inset: "0", width: "100%", height: "100%" });
   }
-  sprite.style.backgroundRepeat = "no-repeat";
   root.append(sprite, still);
   return { object: new CSS3DObject(root), root, sprite, still };
 }
@@ -144,12 +144,27 @@ function furnish(
  * 映す。ナビゲーションバーとバーはアプリのキャプチャ（scene.ts）の絵。動き（timeline）は、ランディングページから移って
  * きたとき（handoff）と、直接開いたときで違う。動きを減らす設定では、動かさずに出す。親いっぱいに広がる
  */
-export function DashboardStage({ handoff }: { handoff: Handoff | null }) {
+export function DashboardStage({
+  handoff,
+  onSettled,
+}: {
+  handoff: Handoff | null;
+  /** 動きが終わったときに呼ぶ */
+  onSettled: () => void;
+}) {
   const scene = useScene(handoff?.scene);
-  return scene && <Stage scene={scene} handoff={handoff} />;
+  return scene && <Stage scene={scene} handoff={handoff} onSettled={onSettled} />;
 }
 
-function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
+function Stage({
+  scene,
+  handoff,
+  onSettled,
+}: {
+  scene: Scene;
+  handoff: Handoff | null;
+  onSettled: () => void;
+}) {
   const host = useRef<HTMLDivElement>(null);
   // three.js が動かすパネルの要素。中身（パネルの絵）は React がポータルで描く
   const [panel, setPanel] = useState<HTMLDivElement | null>(null);
@@ -258,7 +273,7 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
       bar.object.position.y += push;
       bar.object.scale.setScalar(enterScale(b));
       const chip = scene.bar.strip ? since(tl.chip, CHIP_MS) : 1;
-      show(bar, scene.bar, b, elapsed - tl.bar, chip < 1, chip);
+      show(bar, scene.bar, k0, b, elapsed - tl.bar, chip < 1, chip);
 
       // ナビゲーションバー: 閉じた形でパネルの下端に付いて動き、はまってから開く
       const bottom = new Vector3(0, -(h * k) / 2, 0)
@@ -271,7 +286,7 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
       nav.object.scale.setScalar(enterScale(e));
       const navIn = handoff ? since(MORPH_MS * 0.15, MORPH_MS * 0.3) : e;
       const opening = scene.nav.strip !== undefined && elapsed < tl.nav + stripMs(scene.nav);
-      show(nav, scene.nav, navIn, elapsed - tl.nav, opening, opening ? 0 : 1);
+      show(nav, scene.nav, k0, navIn, elapsed - tl.nav, opening, opening ? 0 : 1);
 
       plates.render(world, camera);
       front.render(panelWorld, camera);
@@ -282,6 +297,9 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
       draw(now);
       if (now - begin < timeline(latest.current, handoff !== null, enter).end + 100) {
         frame = requestAnimationFrame(tick);
+      } else {
+        releaseStrips(latest.current);
+        onSettled();
       }
     };
     measure();
@@ -293,6 +311,7 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
     // oxlint-disable-next-line react/set-state-in-effect -- three.js が作った要素へ中身を描く。描く前に入れるため、レイアウトのエフェクトで置く
     setPanel(panel);
     if (animated) frame = requestAnimationFrame(tick);
+    else releaseStrips(latest.current);
     const resize = new ResizeObserver(redraw.current);
     resize.observe(el);
     return () => {
@@ -301,7 +320,7 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
       for (const renderer of [plates, front]) renderer.domElement.remove();
       redraw.current = () => {};
     };
-  }, [handoff]);
+  }, [handoff, onSettled]);
 
   return (
     // 横は舞台で切る（three.js の要素の箱は舞台より広い。About ページの本文のカードは横を切らない）
@@ -311,13 +330,17 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
   );
 }
 
+/** 移り変わりの絵に今出ているコマ。同じコマは描き直さない */
+const current = new WeakMap<HTMLCanvasElement, ImageBitmap>();
+
 /**
  * 絵を描く。`opacity` で出し、移り変わりの絵は `played` ms 進んだコマを見せる（始まる前は最初のコマ）。`sprite` が偽なら
- * 移り変わりの絵を隠す。静止画は `still` の不透明度で重ねる（移り変わりの絵が無ければ、いつも静止画）
+ * 移り変わりの絵を隠す。`k0` は 1px あたりの長さ（mm）。静止画は `still` の不透明度で重ねる（移り変わりの絵が無ければ、いつも静止画）
  */
 function show(
   { root, sprite, still }: ReturnType<typeof makePlate>,
   plate: Plate,
+  k0: number,
   opacity: number,
   played: number,
   showSprite: boolean,
@@ -332,16 +355,23 @@ function show(
   const { strip } = plate;
   still.style.opacity = `${strip ? stillOpacity : 1}`;
   sprite.style.visibility = strip && showSprite ? "visible" : "hidden";
-  if (!strip || !showSprite) {
-    sprite.style.backgroundImage = "";
-    return;
-  }
-  const i = Math.min(Math.max(Math.floor((played / 1000) * STRIP_FPS), 0), strip.frames - 1);
-  Object.assign(sprite.style, {
-    backgroundImage: `url("${strip.src}")`,
-    backgroundSize: `${strip.share * 100}% ${strip.frames * 100}%`,
-    backgroundPosition: `50% ${strip.frames > 1 ? (i / (strip.frames - 1)) * 100 : 0}%`,
-  });
+  if (!strip || !showSprite) return;
+  const { frames, share } = strip;
+  const i = Math.min(Math.max(Math.floor((played / 1000) * STRIP_FPS), 0), frames.length - 1);
+  const image = frames[i];
+  if (current.get(sprite) === image) return;
+  current.set(sprite, image);
+  // canvas は半分より小さく縮めて見せると縁が荒れるので、そのときは先に半分の画素数で描く
+  const shown = ((plate.width * share) / k0) * devicePixelRatio;
+  const fit = shown < image.width / 2 ? 0.5 : 1;
+  const [width, height] = [image.width * fit, image.height * fit];
+  if (sprite.width !== width) sprite.width = width;
+  if (sprite.height !== height) sprite.height = height;
+  Object.assign(sprite.style, { left: `${((1 - share) / 2) * 100}%`, width: `${share * 100}%` });
+  const context = sprite.getContext("2d")!;
+  context.imageSmoothingQuality = "medium";
+  context.clearRect(0, 0, width, height);
+  context.drawImage(image, 0, 0, width, height);
 }
 
 /**
