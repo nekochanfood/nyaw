@@ -1690,10 +1690,11 @@ mod tests {
         unsafe {
             let _ = RoInitialize(RO_INIT_MULTITHREADED);
             let hwnd = CreateWindowExW(
-                WS_EX_NOACTIVATE,
+                // 普通のウィンドウにする（CI の Windows は、枠もタスクバーのボタンも無いウィンドウの取り込みを断った）。
+                WS_EX_NOACTIVATE | WS_EX_APPWINDOW,
                 ::windows::core::w!("STATIC"),
                 ::windows::core::w!("test still window"),
-                WS_POPUP,
+                WS_OVERLAPPEDWINDOW,
                 40,
                 40,
                 300,
