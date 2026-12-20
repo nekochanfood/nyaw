@@ -100,8 +100,11 @@ pub(super) fn key_legend(
     }
     let to = swap::inks(&marks);
     let mut slot = motion.swaps.remove(name);
-    // 伏せる欄では南京錠だけを出す。前の入力モードの字を、消える動きで南京錠と並べない。
-    if matches!(sign, Some(Sign::Secret)) {
+    // 伏せる欄では、全角/半角のキーに南京錠だけを出す。前の入力モードの字を、消える動きで南京錠と並べない（ほかのキーの
+    // 入れ替えの動きは残す）。
+    if matches!(sign, Some(Sign::Secret))
+        && keyboard.icon(key.code) == Some(KeyIcon::ZenkakuHankaku)
+    {
         slot = None;
     }
     let (inks, moving) = swap::Swap::show(
