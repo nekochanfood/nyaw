@@ -33,6 +33,7 @@ env:
   # Windows の変換エンジンは、windows.yml で作って確かめる
   PANTHER_SKIP_MOZC: "1"
   PANTHER_SKIP_IME: "1"
+  PANTHER_SKIP_TSF: "1"
 
 # Rust のバージョンは各ワークフローの dtolnay/rust-toolchain で固定する（prepare-release.yml と release.yml も同じ値にする）。
 # rust-cache のキーには Rust のバージョンが含まれる。stable を指定すると、

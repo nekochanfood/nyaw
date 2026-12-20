@@ -501,22 +501,3 @@ fn shortcuts_and_editing_keys_reach_the_os_unchanged(cx: &mut TestAppContext) {
         assert_eq!(keys_sent(cx), expected, "{names:?}");
     }
 }
-
-/// 変換しない文字は、OS 側の IME がオフと分かっていればキーのまま送り（どのキーを打ったかがアプリに伝わる）、そうでなければ
-/// 文字として入れる。変換して確定した文字列は、どちらでも文字として入れる。
-#[gpui::test]
-fn unconverted_letters_are_sent_as_keys_when_the_os_ime_is_off(cx: &mut TestAppContext) {
-    open(cx);
-    for (plain, expected) in [(false, "+w"), (true, "key 17")] {
-        cx.update(|cx| {
-            let ctl = cx.default_global::<crate::PanelControl>();
-            ctl.os_keyboard.plain_keys = plain;
-        });
-        tap("AD02", cx);
-        answer(cx, "", "", false);
-        assert_eq!(outputs(cx), [expected]);
-        tap("AC01", cx);
-        answer(cx, "亜", "", true);
-        assert_eq!(outputs(cx), ["+亜"]);
-    }
-}

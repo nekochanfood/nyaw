@@ -1,53 +1,114 @@
 use super::*;
 use std::{
     process::{Child, Command as Process},
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use super::super::{Command, Desktop};
+use windows::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, GetWindowThreadProcessId};
 
-/// 打つ先が変わるたびに新しい番号を付け、変わらなければ知らせない。打つ先が無くなれば `None` を知らせる。
-#[test]
-fn each_new_place_gets_a_new_number() {
-    let place = |window, focus, secret| Place {
-        window,
-        focus,
-        secret,
-    };
-    let mut current = Current::default();
-    let field = |id, secret| Some(Event::Field(Some(Field { id, secret })));
-    assert_eq!(current.observe(Some(place(1, 2, false))), field(1, false));
-    assert_eq!(current.observe(Some(place(1, 2, false))), None);
-    // 同じウィンドウの中で、フォーカスが別の欄へ移った。
-    assert_eq!(current.observe(Some(place(1, 3, true))), field(2, true));
-    assert_eq!(current.observe(None), Some(Event::Field(None)));
-    assert_eq!(current.observe(None), None);
-    // 前と同じ所に戻っても、前の番号は使わない（前の欄宛ての確定を入れない）。
-    assert_eq!(current.observe(Some(place(1, 2, false))), field(3, false));
+fn segment(text: &str, focused: bool) -> Segment {
+    Segment {
+        text: text.into(),
+        focused,
+    }
 }
 
-/// 確定した文字列は、UTF-16 の単位ごとに押して離すキーになる（BMP の外の字は 2 つの単位）。
+/// 長さとカーソルは、UTF-16 で数える（BMP の外の字は 2 つ）。
 #[test]
-fn commits_are_typed_in_utf16_units() {
-    let typed = inputs("𠮷a");
-    assert_eq!(typed.len(), 6);
-    let keys: Vec<(u16, bool)> = typed
+fn the_preedit_is_measured_in_utf16() {
+    let segments = [segment("𠮷野", true), segment("家", false)];
+    let bytes = encode(&segments, Some("𠮷".len()));
+    let numbers: Vec<u32> = bytes[..24]
+        .as_chunks::<4>()
+        .0
         .iter()
-        .map(|input| {
-            assert_eq!(input.r#type, INPUT_KEYBOARD);
-            let key = unsafe { input.Anonymous.ki };
-            assert!(key.dwFlags.contains(KEYEVENTF_UNICODE));
-            assert_eq!(key.wVk, VIRTUAL_KEY(0));
-            (key.wScan, key.dwFlags.contains(KEYEVENTF_KEYUP))
-        })
+        .map(|b| u32::from_ne_bytes(*b))
         .collect();
-    let units: Vec<u16> = "𠮷a".encode_utf16().collect();
-    let expected: Vec<(u16, bool)> = units
-        .iter()
-        .flat_map(|&u| [(u, false), (u, true)])
-        .collect();
-    assert_eq!(keys, expected);
-    assert!(inputs("").is_empty());
+    assert_eq!(numbers, [2, 2, 3, 1, 1, 0]);
+    assert_eq!(bytes[24..], utf16("𠮷野家"));
+    // 文字の途中や範囲の外を指すカーソルは、終わりに置く。
+    for cursor in [None, Some(1), Some(99)] {
+        assert_eq!(encode(&segments, cursor)[..4], 4u32.to_ne_bytes());
+    }
+}
+
+fn field(present: u32, secret: u32, number: u32, token: u8) -> Vec<u8> {
+    let mut bytes = [present, secret, number].map(u32::to_ne_bytes).concat();
+    bytes.extend([token; TOKEN]);
+    bytes
+}
+
+/// 前の入力欄が後から「離れた」「取り消した」と知らせても、今の入力欄には影響しない。今の入力欄を名乗っても、合言葉が違えば
+/// 影響しない。
+#[test]
+fn only_the_current_field_can_leave_or_cancel() {
+    let (events, received) = mpsc::channel();
+    let shared = Shared::new(events, |_| true);
+    assert!(shared.receive(5, FIELD, &field(1, 0, 3, 1)));
+    assert!(shared.receive(6, FIELD, &field(1, 1, 1, 2)));
+    assert!(shared.receive(5, CANCELLED, &[1; TOKEN]));
+    assert!(shared.receive(5, FIELD, &field(0, 0, 3, 1)));
+    // 今の入力欄を名乗っても、合言葉が違う。
+    assert!(shared.receive(6, CANCELLED, &[1; TOKEN]));
+    assert!(shared.receive(6, FIELD, &field(0, 0, 1, 1)));
+    assert!(shared.receive(6, CANCELLED, &[2; TOKEN]));
+    assert!(shared.receive(6, FIELD, &field(0, 0, 1, 2)));
+    assert!(!shared.receive(6, FIELD, &[1, 2]));
+    assert!(!shared.receive(6, FIELD, &field(1, 0, 1, 2)[..20]));
+    let target = |id, secret| Event::Field(Some(Field { id, secret }));
+    let expected = [
+        target(5 << 32 | 3, false),
+        target(6 << 32 | 1, true),
+        Event::Cancelled,
+        Event::Field(None),
+    ];
+    assert_eq!(received.try_iter().collect::<Vec<_>>(), expected);
+}
+
+/// 前面のアプリのサービスでないウィンドウが入力欄を名乗っても、入れる先にしない（文字列を渡さない）。
+#[test]
+fn fields_not_in_front_are_refused() {
+    let (events, received) = mpsc::channel();
+    let shared = Shared::new(events, |window| window == 5);
+    assert!(!shared.receive(7, FIELD, &field(1, 0, 3, 1)));
+    assert_eq!(shared.field.load(Ordering::Acquire), 0);
+    assert!(shared.receive(5, FIELD, &field(1, 0, 3, 1)));
+    assert!(!shared.receive(7, FIELD, &field(1, 0, 4, 9)));
+    assert_eq!(shared.field.load(Ordering::Acquire), 5);
+    assert_eq!(*shared.changing.lock().unwrap(), [1; TOKEN]);
+    assert_eq!(received.try_iter().count(), 1);
+}
+
+/// 確定は、今の入れる先のサービスが書き終えたと知らせるまで待つ。ほかから届いた知らせでは終えない。
+#[test]
+fn commits_wait_until_the_service_has_written_them() {
+    let (events, _received) = mpsc::channel();
+    let shared = Arc::new(Shared::new(events, |_| true));
+    assert!(shared.receive(5, FIELD, &field(1, 0, 3, 1)));
+    let done = |token: u8, serial: u32| {
+        let mut bytes = vec![token; TOKEN];
+        bytes.extend(serial.to_ne_bytes());
+        bytes
+    };
+    let notifier = shared.clone();
+    let started = Instant::now();
+    let thread = thread::spawn(move || {
+        thread::sleep(Duration::from_millis(50));
+        assert!(notifier.receive(5, DONE, &done(2, 1)));
+        assert!(notifier.receive(6, DONE, &done(1, 1)));
+        thread::sleep(Duration::from_millis(50));
+        assert!(notifier.receive(5, DONE, &done(1, 1)));
+    });
+    shared.wait(5, 1);
+    let waited = started.elapsed();
+    thread.join().unwrap();
+    assert!(waited >= Duration::from_millis(100), "{waited:?}");
+    assert!(waited < COMMIT_WAIT, "{waited:?}");
+    // 知らせが来なければ、上限まで待って戻る。
+    let started = Instant::now();
+    shared.wait(5, 2);
+    assert!(started.elapsed() >= COMMIT_WAIT);
 }
 
 struct App {
@@ -56,18 +117,16 @@ struct App {
 }
 
 impl App {
-    /// 入力欄 `kind` を出す。
-    fn start(kind: &str) -> Self {
+    /// 入力欄 `kind` を出す。`system` は PowerShell のある `System32`（64 ビット）か `SysWOW64`（32 ビット）。
+    fn start(system: &str, kind: &str) -> Self {
         let dir = std::env::temp_dir();
         let (script, out) = (dir.join("panther-field.ps1"), dir.join("panther-field.txt"));
         // PowerShell 5.1 は、BOM が無ければシステムの文字コードで読む。
         std::fs::write(&script, format!("\u{feff}{}", include_str!("field.ps1"))).unwrap();
-        for old in ["txt", "txt.keys", "txt.next"] {
-            let _ = std::fs::remove_file(out.with_extension(old));
-        }
+        let _ = std::fs::remove_file(&out);
         let windows = std::env::var("SystemRoot").unwrap();
         let process = Process::new(format!(
-            r"{windows}\System32\WindowsPowerShell\v1.0\powershell.exe"
+            r"{windows}\{system}\WindowsPowerShell\v1.0\powershell.exe"
         ))
         .args(["-NoProfile", "-STA", "-ExecutionPolicy", "Bypass", "-File"])
         .arg(script)
@@ -79,18 +138,7 @@ impl App {
     }
 
     fn text(&self) -> String {
-        self.read("txt")
-    }
-
-    fn read(&self, extension: &str) -> String {
-        std::fs::read_to_string(self.out.with_extension(extension)).unwrap_or_default()
-    }
-
-    /// 前面のウィンドウが、このアプリのものか。
-    fn in_front(&self) -> bool {
-        let mut id = 0;
-        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut id)) };
-        id == self.process.id()
+        std::fs::read_to_string(&self.out).unwrap_or_default()
     }
 }
 
@@ -112,180 +160,114 @@ fn until<T>(what: &str, mut ready: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-/// 別のプロセスの入力欄に、確定した文字列を打つ。別の入力欄宛ての確定は打たない。パスワードの欄は、伏せる欄として知らせる。
-/// 前面のウィンドウに打つので、使い捨ての環境（CI）で行う。
-#[test]
-#[ignore = "types into the foreground window"]
-fn commits_are_typed_into_another_app() {
-    let desktop = Desktop::start();
-    desktop.send(Command::Connect);
-    let mut events = Vec::new();
-    let mut latest = |desktop: &Desktop, app: &App| -> Field {
-        until("the app in front", || app.in_front().then_some(()));
-        // 前面が変わったことに気づくまで待つ。
-        thread::sleep(WATCH * 5);
-        events.extend(desktop.take_events());
-        let field = events.iter().rev().find_map(|e| match e {
-            Event::Field(field) => Some(*field),
-            _ => None,
-        });
-        field.flatten().expect("the field of the app")
-    };
-    let app = App::start("plain");
-    let field = latest(&desktop, &app);
-    assert!(!field.secret);
-    for (text, id) in [
-        ("違う欄", field.id ^ 1),
-        ("今日は晴れ", field.id),
-        ("。𠮷", field.id),
-    ] {
-        desktop.send(Command::Commit {
-            text: text.into(),
-            field: id,
-        });
-    }
-    let end = Instant::now() + Duration::from_secs(5);
-    while app.text() != "今日は晴れ。𠮷" && Instant::now() < end {
-        thread::sleep(Duration::from_millis(20));
-    }
-    assert_eq!(app.text(), "今日は晴れ。𠮷");
-    drop(app);
-
-    let app = App::start("secret");
-    let field = latest(&desktop, &app);
-    assert!(field.secret);
+/// 入力欄のあるプロセス。
+fn process_of(field: &Field) -> u32 {
+    let mut id = 0;
+    unsafe { GetWindowThreadProcessId(hwnd((field.id >> 32) as isize), Some(&mut id)) };
+    id
 }
 
-/// 確定した文字列を打つ合間に、ショートカット、編集と移動のキー、ファンクションキーを打っても、別のプロセスの入力欄で
-/// 働き、打った順に届く。カーネルと同じく、片方を送り終えてから、もう片方を送る。打ち終えたら、修飾キーは離れている。
-/// 前面のウィンドウに打つので、使い捨ての環境（CI）で行う。
+/// このスレッドで選択しているキーボード。
+fn active() -> TF_INPUTPROCESSORPROFILE {
+    pump(Duration::ZERO);
+    current(&profiles().unwrap()).unwrap()
+}
+
+/// 登録し、別のプロセスの入力欄に変換中の文字列と確定した文字列を出し、登録を解く。PC の設定を変えるので、
+/// `PANTHER_TEST_TSF` のある、使い捨ての環境（CI、Windows Sandbox）の管理者だけで行う。
 #[test]
-#[ignore = "types into the foreground window"]
-fn shortcuts_and_editing_keys_work_between_commits() {
-    use os::keyboard::{Output, Watcher, chord};
-    // evdev のキーコード。
-    const ESC: u16 = 1;
-    const BACK_SPACE: u16 = 14;
-    const TAB: u16 = 15;
-    const W: u16 = 17;
-    const ENTER: u16 = 28;
-    const CONTROL: u16 = 29;
-    const SHIFT: u16 = 42;
-    const ALT: u16 = 56;
-    const A: u16 = 30;
-    const S: u16 = 31;
-    const D: u16 = 32;
-    const Z: u16 = 44;
-    const X: u16 = 45;
-    const C: u16 = 46;
-    const V: u16 = 47;
-    const SPACE: u16 = 57;
-    const F5: u16 = 63;
-    const HOME: u16 = 102;
-    const LEFT: u16 = 105;
-    const RIGHT: u16 = 106;
-    const END: u16 = 107;
-    const DELETE: u16 = 111;
+#[ignore = "registers the text service on this PC (set PANTHER_TEST_TSF in a disposable one)"]
+fn the_text_service_writes_into_other_apps() {
+    if std::env::var_os("PANTHER_TEST_TSF").is_none() {
+        eprintln!("skipped: PANTHER_TEST_TSF is not set");
+        return;
+    }
+    let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
+    registration::run(true).unwrap();
+    assert!(supported());
+    let before = active();
 
     let desktop = Desktop::start();
+    let mut events = Vec::new();
+    let mut field = |what: &str, desktop: &Desktop, wanted: &dyn Fn(&Event) -> bool| {
+        until(what, || {
+            events.extend(
+                desktop
+                    .take_events()
+                    .into_iter()
+                    .inspect(|e| println!("{e:?}")),
+            );
+            let at = events.iter().position(wanted)?;
+            events.drain(..=at).next_back()
+        })
+    };
     desktop.send(Command::Connect);
-    let keys = Watcher::new();
-    let app = App::start("two");
-    until("the app in front", || app.in_front().then_some(()));
-    let window = until("the watcher", || {
-        let window = keys.settings().foreground;
-        (window == unsafe { GetForegroundWindow() }.0 as u64).then_some(window)
-    });
-    let press = |held: &[u16], key: u16| {
-        keys.send(window, Output::Keys(chord(held, key))).unwrap();
-        until("the keys", || (!keys.busy()).then_some(()));
-        assert_eq!(keys.settings().error, None);
-    };
-    let mut field = None;
-    let mut commit = |text: &str| {
-        // 入力欄を移ったことに気づくまで待つ。
-        thread::sleep(WATCH * 3);
-        for event in desktop.take_events() {
-            if let Event::Field(now) = event {
-                field = now;
-            }
-        }
-        desktop.send(Command::Commit {
-            text: text.into(),
-            field: field.expect("the field of the app").id,
+    field("connected", &desktop, &|e| *e == Event::Connected(true));
+    // 登録してから数秒後に、Windows がキーボードの一覧を更新し、そのときに変換中の文字列を打ち切る。
+    thread::sleep(Duration::from_secs(10));
+    for (system, kind) in [
+        ("System32", "plain"),
+        ("System32", "rich"),
+        ("SysWOW64", "plain"),
+    ] {
+        let name = format!("{system} {kind}");
+        println!("{name}");
+        let app = App::start(system, kind);
+        // ほかの入力欄（デスクトップなど）の知らせは飛ばす。
+        let shown = field(
+            &name,
+            &desktop,
+            &|e| matches!(e, Event::Field(Some(field)) if process_of(field) == app.process.id()),
+        );
+        let Event::Field(Some(shown)) = shown else {
+            unreachable!()
+        };
+        assert!(!shown.secret, "{name}");
+        desktop.send(Command::Preedit {
+            segments: vec![segment("きょうは", true), segment("はれ", false)],
+            cursor: Some("きょうは".len()),
         });
-        until("the text", || (!desktop.busy()).then_some(()));
-    };
-    let shows = |extension: &str, text: &str| {
+        if let Some(dir) = std::env::var_os("PANTHER_TEST_PAUSE") {
+            // 変換中の見た目を、外から撮れるように待つ。
+            std::fs::write(std::path::Path::new(&dir).join(format!("{name}.shown")), "").unwrap();
+            thread::sleep(Duration::from_secs(3));
+        }
+        // 別の入力欄宛ての確定は入れない。
+        for (text, field) in [
+            ("違う欄", shown.id ^ 1),
+            ("今日は晴れ", shown.id),
+            ("。𠮷", shown.id),
+        ] {
+            desktop.send(Command::Commit {
+                text: text.into(),
+                field,
+            });
+        }
         let end = Instant::now() + Duration::from_secs(5);
-        while app.read(extension) != text && Instant::now() < end {
+        while app.text() != "今日は晴れ。𠮷" && Instant::now() < end {
             thread::sleep(Duration::from_millis(20));
         }
-        let log = app.read("txt.keys");
-        assert_eq!(app.read(extension), text, "{log}");
-    };
-
-    commit("今日は晴れ");
-    press(&[SHIFT], LEFT);
-    press(&[SHIFT], LEFT);
-    press(&[CONTROL], C);
-    press(&[], RIGHT);
-    press(&[CONTROL], V);
-    shows("txt", "今日は晴れ晴れ");
-    // 選んだ範囲を、確定した文字列で置き換える。
-    press(&[SHIFT], LEFT);
-    press(&[SHIFT], LEFT);
-    commit("雨だ");
-    shows("txt", "今日は晴れ雨だ");
-    press(&[], BACK_SPACE);
-    press(&[], HOME);
-    press(&[], DELETE);
-    commit("明");
-    press(&[], END);
-    commit("。");
-    shows("txt", "明日は晴れ雨。");
-    press(&[CONTROL], A);
-    press(&[CONTROL], X);
-    shows("txt", "");
-    press(&[CONTROL], Z);
-    shows("txt", "明日は晴れ雨。");
-    press(&[], END);
-    for (held, key) in [
-        (&[][..], F5),
-        (&[CONTROL, SHIFT], S),
-        (&[ALT], D),
-        (&[], ENTER),
-        (&[], ESC),
-    ] {
-        press(held, key);
+        assert_eq!(app.text(), "今日は晴れ。𠮷", "{name}");
     }
-    press(&[], TAB);
-    commit("次");
-    shows("txt.next", "次");
-    press(&[SHIFT], TAB);
-    commit("終");
-    shows("txt", "明日は晴れ雨。\n終");
-
-    let log = app.read("txt.keys");
-    for key in ["F5", "S, Shift, Control", "D, Alt", "Return", "Escape"] {
-        assert!(log.lines().any(|l| l == key), "{key}: {log}");
+    // パスワードの欄では Windows が IME を止めるので、入力欄として知らせない（打ったキーがそのまま届く）。
+    let app = App::start("System32", "secret");
+    until("the secret field", || {
+        let mut id = 0;
+        unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut id)) };
+        (id == app.process.id()).then_some(())
+    });
+    thread::sleep(Duration::from_secs(3));
+    for event in desktop.take_events() {
+        if let Event::Field(Some(field)) = event {
+            assert!(field.secret || process_of(&field) != app.process.id());
+        }
     }
-    for key in [0x10, 0x11, 0x12, 0x5b, 0x5c] {
-        let state = unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetAsyncKeyState(key) };
-        assert!(state >= 0, "{key:x} was left pressed");
-    }
-
-    // 文字のキーは、確定として打つと、どのキーかがアプリに伝わらない。キーとして打てば伝わる（呼び出し側は、IME がオフなら
-    // キーとして打つ）。
-    assert!(keys.settings().plain_keys, "the IME of the app is off");
-    let before = app.read("txt.keys").len();
-    commit(" w");
-    shows("txt", "明日は晴れ雨。\n終 w");
-    press(&[], SPACE);
-    press(&[], W);
-    shows("txt", "明日は晴れ雨。\n終 w w");
-    assert_eq!(
-        app.read("txt.keys")[before..],
-        *"Packet\nPacket\nSpace\nW\n"
-    );
+    drop(app);
+    desktop.send(Command::Disconnect);
+    until("the previous keyboard", || {
+        (active().clsid == before.clsid && active().hkl == before.hkl).then_some(())
+    });
+    drop(desktop);
+    registration::run(false).unwrap();
+    assert!(!supported());
 }

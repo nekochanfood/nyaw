@@ -34,8 +34,6 @@ pub struct Settings {
     pub error: Option<String>,
     /// OS が入力の送信を断った（Wayland の portal で、キーの送信を許されなかった）。
     pub denied: bool,
-    /// 入力先の IME がオフで、文字のキーを送ると、変換されずにそのまま入る。分かるのは Windows だけで、分からなければ `false`。
-    pub plain_keys: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

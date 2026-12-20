@@ -1,6 +1,5 @@
 //! OS で選択中のアプリの入力欄での変換。OS キーボードでも nyaw のキーボードを選ぶと、打った字を [`super`] と同じ変換エンジンで
-//! 変換し、変換中の文字列と確定した文字列を OS の入力欄へ出す。候補はキーボードの候補欄に出す（相手の入力欄に変換中の文字列を
-//! 出せない Windows では、それも候補欄に出す）。
+//! 変換し、変換中の文字列と確定した文字列を OS の入力欄へ出す。候補はキーボードの候補欄に出す。
 //!
 //! 入力欄へ出すのは、OS 側に置く部品（`subsystems::ime::desktop`）である。使える環境か、つながっているか、入力欄があるかは
 //! [`event`] に届く。つながっていない間は、OS キーボードは OS の配列に従い、キーをそのまま送る。
@@ -14,6 +13,8 @@ use preferences::Preference;
 #[derive(Default)]
 struct Link {
     supported: bool,
+    /// PC に登録しているか（[`desktop_registered`]）。
+    registered: Option<bool>,
     connected: bool,
     /// OS で文字を入れる先の入力欄。
     target: Option<Target>,
@@ -32,6 +33,21 @@ impl gpui::Global for Link {}
 /// OS キーボードで nyaw のキーボードを選べる。
 pub(in crate::keyboard) fn available(cx: &App) -> bool {
     cx.try_global::<Link>().is_some_and(|l| l.supported)
+}
+
+/// OS 側の部品を PC に登録しているか。登録の要らない環境では `None`。[`check_desktop`] の後に届く。
+pub fn desktop_registered(cx: &App) -> Option<bool> {
+    cx.try_global::<Link>().and_then(|l| l.registered)
+}
+
+/// OS 側の部品が使えるかと、登録しているかを調べる。
+pub fn check_desktop(cx: &mut App) {
+    request(Output::Check, cx);
+}
+
+/// OS 側の部品を PC に登録するか、登録を解く（Windows）。デスクトップに、管理者の許可を求める画面が出る。
+pub fn register_desktop(on: bool, cx: &mut App) {
+    request(Output::Register(on), cx);
 }
 
 /// OS キーボードで nyaw のキーボードを使っている。
@@ -56,7 +72,7 @@ fn request(command: Output, cx: &mut App) {
 
 /// OS キーボードを出した。使えるかを調べ、前に nyaw のキーボードを選んでいればつなぐ。
 pub(in crate::keyboard) fn opened(cx: &mut App) {
-    request(Output::Check, cx);
+    check_desktop(cx);
     if preferences::get(cx).os_own_keyboards {
         connect(cx);
     }
@@ -70,7 +86,8 @@ fn connect(cx: &mut App) {
     }
 }
 
-/// OS キーボードを閉じたか、OS の設定に合わせることにした。OS 側の部品を放す。
+/// OS キーボードを閉じたか、OS の設定に合わせることにした。OS 側の部品を放す（Windows では、つないでいる間は利用者の IME の代わりに
+/// 選択しているので、元に戻す）。
 pub(in crate::keyboard) fn closed(cx: &mut App) {
     cx.default_global::<Link>().wanted = false;
     release(cx);
@@ -162,13 +179,10 @@ fn attach(panel: PanelId, cx: &mut App) {
 }
 
 /// 変換しない打鍵を送る。文字は入力欄へ直接入れる（キーで送ると、OS 側の IME が変換を始めることがある）。文字の出ないキーと
-/// ショートカットは、キーのまま送る。OS 側の IME がオフと分かっていれば、文字もキーのまま送る（文字として入れると、どのキーを
-/// 打ったかがアプリに伝わらず、ゲームの操作や 1 文字のショートカットが働かない）。
+/// ショートカットは、キーのまま送る。
 pub(super) fn type_input(panel: PanelId, input: KeyboardInput, cx: &mut App) {
     let stroke = &input.stroke;
-    // ponytail: `plain_keys` は最大 0.15 秒ほど古い。その間に OS 側の IME をオンにするか、IME がオンのウィンドウへ移ると、次の
-    // 1 打は OS 側の IME で変換される。困る例が出たら、送る直前に IME の状態を見て、文字かキーかを選ぶ。
-    if target(cx).is_some() && !crate::keyboard::system_keyboard(cx).plain_keys {
+    if target(cx).is_some() {
         if stroke.composing && !stroke.shortcut() {
             return;
         }
@@ -281,6 +295,7 @@ pub(crate) fn event(event: Event, cx: &mut App) {
     let link = cx.default_global::<Link>();
     match event {
         Event::Supported(supported) => link.supported = supported,
+        Event::Registered(registered) => link.registered = registered,
         Event::Connected(connected) => {
             link.connected = connected;
             if connected {

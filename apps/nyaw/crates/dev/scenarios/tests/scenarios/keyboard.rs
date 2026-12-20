@@ -354,33 +354,6 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
         };
         events.send(Event::Update(update)).unwrap();
     };
-    // 相手の入力欄に変換中の文字列を出せない OS では、候補が無くても候補欄に出す。
-    let typing = |text: &str, focused, cursor| State {
-        preedit: vec![Segment {
-            text: text.into(),
-            focused,
-        }],
-        cursor,
-        ..State::default()
-    };
-    let listed = !desktop::SHOWS_PREEDIT;
-    // カーソルは字の途中にも出る。文節を変換している間は、字の終わりには出ない。
-    let mut right = Vec::new();
-    for (state, caret) in [
-        (typing("かんじ", false, Some("か".len())), true),
-        (typing("かんじ", false, None), true),
-        (typing("漢字", true, None), false),
-    ] {
-        answer("", state);
-        kit.settle();
-        assert_eq!(kit.try_bounds("candidate-preedit").is_some(), listed);
-        assert_eq!(kit.kernel.panel(1).open_top == 0., listed);
-        let shown = kit.try_bounds("candidate-caret");
-        assert_eq!(shown.is_some(), listed && caret);
-        right.extend(shown.map(|b| b.right()));
-    }
-    assert!(right.is_sorted_by(|a, b| a < b), "{right:?}");
-    outputs.try_iter().for_each(drop);
     let segments = vec![Segment {
         text: "かんじ".into(),
         focused: true,
@@ -398,7 +371,6 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
         cursor: Some("かんじ".len()),
     };
     assert_eq!(outputs.try_iter().collect::<Vec<_>>(), [preedit]);
-    assert_eq!(kit.try_bounds("candidate-preedit").is_some(), listed);
     kit.click("candidate-1").step();
     let picked = commands.try_iter().last();
     assert!(matches!(picked, Some(Command::Select { index: 1, .. })));
@@ -409,7 +381,6 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
         field: 1,
     };
     assert_eq!(outputs.try_iter().collect::<Vec<_>>(), [commit]);
-    assert!(kit.kernel.panel(1).open_top > 0., "確定したら引っ込める");
 
     kit.click("key-GLOBE").settle();
     kit.click("keyboard-list-system").settle();
@@ -1051,6 +1022,35 @@ mod sentences {
         |_, cx| KeyboardTest::new(0, cx),
         ui::install
     );
+}
+
+/// ほかのアプリの入力欄へ変換した文字を出す部品の登録は、登録が要る環境でだけ設定に出る。表示は、登録が済んでから変わる。
+#[gpui::test]
+fn settings_registers_the_ime_for_other_apps(cx: &mut gpui::TestAppContext) {
+    use kernel::subsystems::ime::desktop::{Command, Desktop, Event};
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    let (os, commands, events) = Desktop::fixed();
+    kit.kernel.set_desktop_ime(os);
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .settle();
+    let asked = || commands.try_iter().collect::<Vec<_>>();
+    assert_eq!(asked(), [Command::Check]);
+    events.send(Event::Registered(None)).unwrap();
+    kit.settle();
+    assert!(kit.try_bounds("setting-desktop-ime").is_none());
+
+    events.send(Event::Registered(Some(false))).unwrap();
+    kit.settle();
+    let languages = kit.bounds("settings-keyboards");
+    assert!(languages.bottom() <= kit.bounds("setting-desktop-ime").top());
+    // 管理者の許可が下りなければ、オフのままで、もう一度頼める。
+    for (asks, registered) in [(true, false), (true, true), (false, false)] {
+        kit.click("setting-desktop-ime").settle();
+        assert_eq!(asked(), [Command::Register(asks)]);
+        events.send(Event::Registered(Some(registered))).unwrap();
+        kit.settle();
+    }
 }
 
 /// 設定の一覧で、言語を検索して選び、その言語のキーボードを足す。足したものは「…」のメニューで並べ替えて外せる。
