@@ -44,8 +44,7 @@ function ProgressRing({ value }: { value: number }) {
 
 /** 名前を押し出す緩急（ease-out の quint） */
 const PUSH_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
-/** 名前の長さに合わせて、ボタンの幅を変える動き。凹みも一緒に伸び縮みするので、名前よりゆっくり、動き出しもなだらかにする */
-const WIDTH_MS = 450;
+/** ボタンと凹みの幅を変える緩急 */
 const WIDTH_EASING = "cubic-bezier(0.45, 0, 0.15, 1)";
 
 /**
@@ -60,12 +59,15 @@ function PushLabel({ id, order, text }: { id: string; order: number; text: React
     setLabel({ id, order, text, previous: label.text, side });
   }
   const box = useRef<HTMLSpanElement>(null);
-  // 今見えている幅。次の名前の幅へ、ここから変える。動きの途中や、画面の幅が変わったときも実寸に合わせる
-  const width = useRef(0);
+  // 途中の幅は次の動きの始点に、名前が収まる幅は押し出す名前に使う
+  const width = useRef({ shown: 0, settled: 0 });
+  const resizing = useRef(false);
   useLayoutEffect(() => {
     const el = box.current!;
-    const resize = new ResizeObserver(() => {
-      width.current = el.offsetWidth;
+    const resize = new ResizeObserver(([entry]) => {
+      const shown = entry!.contentRect.width;
+      width.current.shown = shown;
+      if (!resizing.current) width.current.settled = shown;
     });
     resize.observe(el);
     return () => resize.disconnect();
@@ -74,34 +76,56 @@ function PushLabel({ id, order, text }: { id: string; order: number; text: React
   useLayoutEffect(() => {
     const el = box.current!;
     const [next, previous] = el.children as HTMLCollectionOf<HTMLElement>;
-    const to = next!.offsetWidth;
-    const from = width.current || to;
     if (!previous) return;
-    const timing = { duration: reducedMotion() ? 0 : duration("slow"), easing: PUSH_EASING };
+    // 幅のアニメーションを外した状態で、画面の上限を含めた次の名前の幅を測る
+    const to = parseFloat(getComputedStyle(el).width);
+    const { shown, settled } = width.current;
+    width.current.settled = to;
+    const reduce = reducedMotion();
+    if (reduce || shown === 0) {
+      setLabel((label) => ({ ...label, previous: null }));
+      return;
+    }
+    const slide = duration("slow");
+    const resize = Math.abs(shown - to) < 0.5 ? 0 : duration("quick");
+    // 広げてから名前を入れ替え、縮めるときは前の名前を押し出してから幅を変える
+    const growing = to > shown;
+    const timing = {
+      duration: slide,
+      delay: growing ? resize : 0,
+      easing: PUSH_EASING,
+      fill: "both",
+    } as const;
     const side = label.side * 100;
-    // 幅が変わる間も、2 つの名前はそれぞれの幅のままにして、箱の端で切る。
-    // offsetWidth は端数を丸めるので、名前が省略されないよう 1px 足す
-    previous.style.width = `${from + 1}px`;
-    const minWidth = `${to + 1}px`;
-    const out = previous.animate(
-      { translate: ["0 0", `0 ${-side}%`] },
-      { ...timing, fill: "forwards" },
+    previous.style.width = `${settled}px`;
+    // 伸びる途中で次の見出しへ移ると、前の名前は箱の端で切られる。狭い箱に省略記号だけが残るのを防ぐ
+    previous.style.textOverflow = settled > shown + 1 ? "clip" : "";
+    resizing.current = true;
+    const fit = el.animate(
+      { width: [`${shown}px`, `${to}px`] },
+      { duration: resize, delay: growing ? 0 : slide, easing: WIDTH_EASING, fill: "both" },
     );
-    const resize = { duration: reducedMotion() ? 0 : WIDTH_MS, easing: WIDTH_EASING };
-    const fit = el.animate({ width: [`${from}px`, `${to}px`] }, resize);
-    const animations = [
-      out,
-      fit,
-      next!.animate({ translate: [`0 ${side}%`, "0 0"] }, timing),
-      next!.animate({ minWidth: [minWidth, minWidth] }, resize),
-    ];
-    out.onfinish = () => setLabel((label) => ({ ...label, previous: null }));
-    return () => animations.forEach((animation) => animation.cancel());
-  }, [label.id, label.order, label.side]);
+    const out = previous.animate({ translate: ["0 0", `0 ${-side}%`] }, timing);
+    const enter = next!.animate({ translate: [`0 ${side}%`, "0 0"] }, timing);
+    const finish = growing ? enter : fit;
+    // 前の名前を DOM から外すまで、押し出した位置を保つ
+    finish.onfinish = () => setLabel((label) => ({ ...label, previous: null }));
+    return () => {
+      finish.onfinish = null;
+      fit.cancel();
+      out.cancel();
+      enter.cancel();
+      resizing.current = false;
+    };
+  }, [label.id, label.order, label.previous, label.side]);
 
   // 2 つの名前を同じ場所に重ね、右の輪の側にそろえる。幅は今の名前だけで決まる
   return (
-    <span ref={box} className="relative -my-1 grid min-w-0 grid-cols-[minmax(0,1fr)] overflow-clip">
+    <span
+      ref={box}
+      data-outline-label
+      className="relative -my-1 grid min-w-0 grid-cols-[minmax(0,1fr)] overflow-clip"
+    >
       <span className="max-w-full justify-self-end truncate py-1">{text}</span>
       {label.previous && (
         <span aria-hidden className="absolute top-0 right-0 truncate py-1 text-right">
