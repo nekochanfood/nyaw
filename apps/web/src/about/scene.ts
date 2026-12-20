@@ -125,16 +125,19 @@ async function loadStrip(src: string, still: Promise<Size>): Promise<Strip> {
   const [sheet, full] = await Promise.all([response.blob(), still]);
   signal.throwIfAborted();
   const worker = new Worker(new URL("./strip.worker.ts", import.meta.url), { type: "module" });
+  const done = new AbortController();
   try {
     return await new Promise<Strip>((resolve, reject) => {
       const fail = () => reject(new Error(`${src}: cannot split`));
       worker.onerror = fail;
-      signal.addEventListener("abort", fail);
+      signal.addEventListener("abort", fail, { signal: done.signal });
       worker.onmessage = ({ data }: MessageEvent<Strip | null>) => (data ? resolve(data) : fail());
       worker.postMessage({ sheet, full });
     });
   } finally {
     worker.terminate();
+    // 登録を残すと、読み終えたコマが signal から参照され続け、手放しても回収されない
+    done.abort();
   }
 }
 
