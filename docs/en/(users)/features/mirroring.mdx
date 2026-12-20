@@ -9,7 +9,7 @@ Mirror a PC screen or an app window in VR and use the pointer as a mouse. You ca
 
 <Shot
   name="mirroring"
-  alt="A PC desktop mirrored in VR with its navigation bar and dashboard bar"
+  alt="A PC desktop mirrored in VR with its control bar and dashboard bar"
   width={1280}
   height={920}
 />
@@ -145,13 +145,13 @@ Point the laser at a mirrored screen or window to operate it like a mouse.
 
 One hand operates a mirrored panel at a time. Pull the trigger with your other hand to switch control to it.
 
-### Navigation bar controls
+### Using the control bar
 
-Point the laser at a mirrored panel to show its navigation bar underneath.
+Point the laser at a mirrored panel to show its control bar underneath.
 
 <Shot
   name="panels-nav"
-  alt="The navigation bar of a mirrored panel with numbered buttons"
+  alt="The control bar of a mirrored panel with numbered buttons"
   width={528}
   height={118}
   anchor="nav-"
@@ -204,7 +204,9 @@ Open **Settings → Display → Frame rate** to change the mirroring frame rate 
 />
 
 <Env os="windows">
-  In **Settings → Display → Monitor capture method**, choose WGC (default) or DXGI. The change applies immediately to all monitors you’re mirroring. Individual windows always use WGC. With WGC, Windows outlines a monitor being captured with a yellow border; with DXGI, no border appears.
+  In **Settings → Display → Monitor capture method**, choose WGC (Windows Graphics Capture, the default) or DXGI (which uses the Desktop Duplication API). The change applies immediately to all monitors you’re mirroring.
+
+  With WGC, Windows displays a yellow border around each mirrored monitor. Select DXGI to hide the border. Individual windows always use WGC.
 </Env>
 
 ## Forwarding to a game

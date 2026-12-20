@@ -1,167 +1,579 @@
 [
   {
-    "note": "PC の画面やウィンドウを VR に映す機能。配信は、動画の生配信（YouTube、Twitch など）と誤認される。OBS のプラグインの例は、本当に生配信を指すので除く",
-    "except": ["apps/nyaw/plugins/examples/obs/"],
-    "en": {
-      "use": "Screen mirroring / Window mirroring / Mirroring",
-      "avoid": ["\\bstream(s|ed|ing)?\\b(?! services?)", "\\bbroadcast"]
-    },
-    "ja": { "use": "ミラーリング / 画面ミラーリング", "avoid": ["(?<!動画)配信", "ストリーミング"] }
+    "note": "更新の案内で現在より新しいバージョンを示す",
+    "en": { "use": "New", "partOfSpeech": "Adjective" },
+    "ja": { "use": "新しい", "partOfSpeech": "Adjective" }
   },
   {
-    "note": "ミラーリングする対象。キャプチャはグラフィックパイプラインの内部用語",
-    "en": { "use": "Target window / Source window", "avoid": ["capture source"] },
-    "ja": { "use": "対象ウィンドウ / 対象の画面", "avoid": ["キャプチャ元"] }
+    "note": "画面を外すときの取り付け先を示す。「ダッシュボードから外す」の「から」",
+    "en": { "use": "From", "partOfSpeech": "Adposition" },
+    "ja": { "use": "から", "partOfSpeech": "Particle" }
   },
   {
-    "note": "手前の主操作パネル",
-    "appKey": "dashboard.title",
-    "en": { "use": "Dashboard", "avoidInContext": ["Dock", "Bar"] },
-    "ja": { "use": "ダッシュボード", "avoidInContext": ["バー", "ドック"] }
+    "note": "同じ操作を繰り返すように案内する",
+    "en": { "use": "Again", "partOfSpeech": "Adverb" },
+    "ja": { "use": "もう一度", "partOfSpeech": "Adverb" }
   },
   {
-    "note": "手の動きを追従する入力方式。スケルタル入力は関節トラッキング API の名前",
-    "en": { "use": "Hand tracking", "avoid": ["skeletal"], "avoidInContext": ["Skeleton"] },
-    "ja": { "use": "ハンドトラッキング", "avoid": ["スケルタル", "手の入力"] }
+    "note": "起動や保存などが追加の操作なしで行われることを示す",
+    "en": { "use": "Automatically", "partOfSpeech": "Adverb" },
+    "ja": { "use": "自動で / 自動的に", "partOfSpeech": "Adverb" }
   },
   {
-    "note": "モーションコントローラ",
-    "en": { "use": "Controller", "avoid": ["\\bgamepad", "\\bwands?\\b"] },
-    "ja": { "use": "コントローラ", "avoid": ["コントローラー"] }
+    "note": "セットアップやチュートリアルで前の手順に戻る",
+    "en": { "use": "Back", "partOfSpeech": "Adverb" },
+    "ja": { "use": "戻る", "partOfSpeech": "Verb" }
   },
   {
-    "note": "コントローラを握っている状態。把持はロボティクスや学術の用語",
-    "en": { "use": "Holding controller" },
-    "ja": { "use": "持つ / 握る / コントローラ使用中", "avoid": ["把持"] }
+    "note": "OBS などのサーバーとの接続を終了する",
+    "en": { "use": "Disconnect", "partOfSpeech": "Verb" },
+    "ja": { "use": "切断する", "partOfSpeech": "Verb" }
   },
   {
-    "note": "グリップで画面を移動させる動作",
-    "en": { "use": "Grab", "avoidInContext": ["Drag", "Pick up"] },
-    "ja": { "use": "つかむ / グラブ" }
+    "note": "OBS などのサーバーとの通信を開始する",
+    "en": { "use": "Connect", "partOfSpeech": "Verb" },
+    "ja": { "use": "接続する", "partOfSpeech": "Verb" }
   },
   {
-    "note": "ダッシュボードから切り離して固定する操作",
-    "en": { "use": "Pin / Detach", "avoidInContext": ["Lock", "Unpin"] },
-    "ja": { "use": "固定 / 外す", "avoid": ["アンピン"], "avoidInContext": ["ロック"] }
-  },
-  {
-    "note": "ダッシュボードとの着脱",
-    "en": { "use": "Detach from dashboard / Put back", "avoid": ["\\b(un)?dock(s|ed|ing)?\\b"] },
-    "ja": { "use": "戻す / 外す", "avoid": ["ドック", "格納"] }
-  },
-  {
-    "note": "操作バーの［−］を押したときの動作",
-    "en": { "use": "Minimise / Put away", "avoidInContext": ["Hide", "Stash"] },
-    "ja": { "use": "最小化 / しまう", "avoid": ["収納"] }
-  },
-  {
-    "note": "コントローラから伸びる線",
-    "en": { "use": "Laser", "avoid": ["pointer beam", "\\braycast"] },
-    "ja": { "use": "レーザー", "avoid": ["ビーム", "ポインタ光"] }
-  },
-  {
-    "note": "操作点全般。パネル上の点も、カーソルと呼び分けない",
-    "appKey": "settings.pointer.cursor",
-    "en": { "use": "Pointer", "avoid": ["\\bcursors?\\b"] },
-    "ja": { "use": "ポインタ", "avoid": ["ポインター", "カーソル"] }
-  },
-  {
-    "note": "Web ブラウザ。アプリの表記に揃える",
-    "ja": { "use": "ブラウザ", "avoid": ["ブラウザー"] }
-  },
-  {
-    "note": "アプリやウィンドウをいったん終了して、もう一度起動すること。「しまう」と同じく和語にする",
-    "en": { "use": "Restart", "avoid": ["\\brelaunch"] },
-    "ja": { "use": "起動し直す", "avoid": ["再起動"] }
+    "note": "ダッシュボードを開閉するときにボタンを押す回数。数字と「回」の間は空けない",
+    "en": { "use": "Twice", "partOfSpeech": "Adverb" },
+    "ja": { "use": "2回", "partOfSpeech": "Numeral" }
   },
   {
     "note": "アプリの文言は短縮形にする。文書とウェブサイトは対象にしない",
     "except": ["docs/", "locales/en/web.json", "locales/en/license-diagram.json"],
-    "en": { "use": "Couldn't / Can't", "avoid": ["\\bcould not\\b", "\\bcannot\\b"] }
+    "en": { "use": "Couldn't / Can't", "avoid": ["\\bcould not\\b", "\\bcannot\\b"], "partOfSpeech": "Auxiliary" }
   },
   {
-    "note": "時計ボタンから開く設定画面",
-    "en": { "use": "Quick settings", "avoid": ["control cent(re|er)"] },
-    "ja": { "use": "クイック設定", "avoid": ["簡単設定"] }
+    "note": "複数の選択肢のいずれかを示す",
+    "en": { "use": "Or", "partOfSpeech": "Coordinating conjunction" },
+    "ja": { "use": "または", "partOfSpeech": "Coordinating conjunction" }
+  },
+  {
+    "note": "現在のディスプレイやダイアログを名詞の直前で指す",
+    "en": { "use": "This", "partOfSpeech": "Determiner" },
+    "ja": { "use": "この", "partOfSpeech": "Determiner" }
+  },
+  {
+    "note": "チュートリアルで操作が成功したときの短い声かけ。tutorial.did はフレンドリーな語調を保つ",
+    "en": { "use": "Great!", "avoid": ["good (boy|girl|job)"], "partOfSpeech": "Interjection" },
+    "ja": { "use": "ナイス！", "avoid": ["よくできました"], "partOfSpeech": "Interjection" }
+  },
+  {
+    "note": "前面レイヤーの後ろにあるパネル",
+    "en": { "use": "Background panel", "partOfSpeech": "Noun", "avoid": ["far panel"] },
+    "ja": { "use": "背面パネル", "partOfSpeech": "Noun", "avoid": ["奥のパネル"] }
+  },
+  {
+    "note": "手首に表示する時計全体。時計に表示するデザインは「文字盤」と呼ぶ",
+    "en": { "use": "Wrist clock", "avoid": ["\\bwrist[ -]?watch(?:es)?\\b"], "partOfSpeech": "Noun" },
+    "ja": { "use": "手首の時計", "avoid": ["手首時計"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "Web ブラウザ。アプリの表記に揃える",
+    "en": { "use": "Browser", "partOfSpeech": "Noun" },
+    "ja": { "use": "ブラウザ", "avoid": ["ブラウザー"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "画面にレーザーを向けると下部に表示されるバー。ダッシュボードのバーとは別のもの",
+    "en": { "use": "Control bar", "partOfSpeech": "Noun", "avoidInContext": ["Navigation bar"] },
+    "ja": { "use": "操作バー", "partOfSpeech": "Noun", "avoidInContext": ["ナビゲーションバー"] }
+  },
+  {
+    "note": "モーションコントローラ",
+    "en": { "use": "Controller", "avoid": ["\\bgamepad", "\\bwands?\\b"], "partOfSpeech": "Noun" },
+    "ja": { "use": "コントローラ", "avoid": ["コントローラー"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "手前の主操作パネル",
+    "appKey": "dashboard.title",
+    "en": { "use": "Dashboard", "avoidInContext": ["Dock", "Bar"], "partOfSpeech": "Noun" },
+    "ja": { "use": "ダッシュボード", "avoidInContext": ["バー", "ドック"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "ミラーリングの対象として選ぶ PC のデスクトップ",
+    "en": { "use": "Desktop", "partOfSpeech": "Noun" },
+    "ja": { "use": "デスクトップ", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "「クリックとドラッグ」のようにマウス操作の名前を示すときに使う。手順では何をつかんでどう動かすかを書く",
+    "en": { "use": "Drag", "partOfSpeech": "Noun" },
+    "ja": { "use": "ドラッグ", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "プラグインなどを保存する場所",
+    "en": { "use": "Folder", "partOfSpeech": "Noun" },
+    "ja": { "use": "フォルダー", "partOfSpeech": "Noun", "avoid": ["フォルダ(?!ー)"] }
+  },
+  {
+    "note": "画面をつかむときに握るコントローラの部品",
+    "en": { "use": "Grip", "partOfSpeech": "Noun" },
+    "ja": { "use": "グリップ", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "手の動きを追従する入力方式。スケルタル入力は関節トラッキング API の名前",
+    "en": { "use": "Hand tracking", "avoid": ["skeletal"], "avoidInContext": ["Skeleton"], "partOfSpeech": "Noun" },
+    "ja": { "use": "ハンドトラッキング", "avoid": ["スケルタル", "手の入力"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "文字を入力するためのキーの集まり",
+    "en": { "use": "Keyboard", "partOfSpeech": "Noun" },
+    "ja": { "use": "キーボード", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "コントローラから伸びる線",
+    "en": { "use": "Laser", "avoid": ["pointer beam", "\\braycast"], "partOfSpeech": "Noun" },
+    "ja": { "use": "レーザー", "avoid": ["ビーム", "ポインタ光"], "partOfSpeech": "Noun" }
   },
   {
     "note": "アプリやデスクトップを選ぶ一覧",
-    "en": { "use": "Launcher", "avoid": ["app drawer"] },
-    "ja": { "use": "ランチャー", "avoidInContext": ["起動画面"] }
+    "en": { "use": "Launcher", "avoid": ["app drawer"], "partOfSpeech": "Noun" },
+    "ja": { "use": "ランチャー", "avoidInContext": ["起動画面"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "クイック設定から一覧を開いて確認するお知らせ",
+    "en": { "use": "Notification", "partOfSpeech": "Noun" },
+    "ja": { "use": "通知", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "プラグインが外部への接続などに使う権限",
+    "en": { "use": "Permission", "partOfSpeech": "Noun" },
+    "ja": { "use": "権限", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "nyaw に機能を追加する拡張。GNOME の拡張機能と区別する",
+    "en": { "use": "Plugin", "partOfSpeech": "Noun" },
+    "ja": { "use": "プラグイン", "partOfSpeech": "Noun", "avoid": ["プラグ・イン"] }
+  },
+  {
+    "note": "操作点全般。パネル上の点も、カーソルと呼び分けない",
+    "appKey": "settings.pointer.cursor",
+    "en": { "use": "Pointer", "avoid": ["\\bcursors?\\b"], "partOfSpeech": "Noun" },
+    "ja": { "use": "ポインタ", "avoid": ["ポインター", "カーソル"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "チュートリアル用の操作を試す画面",
+    "en": { "use": "Practice window", "avoid": ["test dummy", "mock app"], "partOfSpeech": "Noun" },
+    "ja": { "use": "練習用ウィンドウ", "avoid": ["テストウィンドウ"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "読み取り対象のコード。欧文と和文の間に空白を入れる",
+    "en": { "use": "QR code", "partOfSpeech": "Noun" },
+    "ja": { "use": "QR コード", "partOfSpeech": "Noun", "avoid": ["QRコード"] }
+  },
+  {
+    "note": "時計ボタンから開く設定画面",
+    "en": { "use": "Quick settings", "avoid": ["control cent(re|er)"], "partOfSpeech": "Noun" },
+    "ja": { "use": "クイック設定", "avoid": ["簡単設定"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "VR 内でつかんだり移動したりする表示面",
+    "en": { "use": "Screen", "partOfSpeech": "Noun" },
+    "ja": { "use": "画面", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "PC の画面やウィンドウを VR に映す機能。配信は、動画の生配信（YouTube、Twitch など）と誤認される。OBS のプラグインの例は、本当に生配信を指すので除く",
+    "except": ["apps/nyaw/plugins/examples/obs/"],
+    "en": { "use": "Screen mirroring / Window mirroring / Mirroring", "avoid": ["\\bstream(s|ed|ing)?\\b(?! services?)", "\\bbroadcast"], "partOfSpeech": "Noun" },
+    "ja": { "use": "ミラーリング / 画面ミラーリング", "avoid": ["(?<!動画)配信", "ストリーミング"], "partOfSpeech": "Noun" }
   },
   {
     "note": "アプリ全体の設定画面",
     "appKey": "settings.title",
-    "en": { "use": "Settings" },
-    "ja": { "use": "設定", "avoid": ["環境設定"], "avoidInContext": ["オプション"] }
+    "en": { "use": "Settings", "partOfSpeech": "Noun" },
+    "ja": { "use": "設定", "avoid": ["環境設定"], "avoidInContext": ["オプション"], "partOfSpeech": "Noun" }
   },
   {
-    "note": "設定ファイルの実体名は、利用者に意識させない",
-    "en": { "use": "Settings / Saved automatically", "avoidInContext": ["config.toml"] },
-    "ja": { "use": "設定 / 設定ファイル", "avoidInContext": ["config.toml"] }
+    "note": "設定を保存するファイル。利用者向けの案内では実際のファイル名を出さない",
+    "en": { "use": "Settings file", "avoidInContext": ["config.toml"], "partOfSpeech": "Noun" },
+    "ja": { "use": "設定ファイル", "avoidInContext": ["config.toml"], "partOfSpeech": "Noun" }
   },
   {
-    "note": "UI の重なりの前後。子やパネルの奥行きは、シーングラフの直訳になる",
-    "en": { "use": "Surface layer / Background panel", "avoid": ["child over surface", "far panel"] },
-    "ja": { "use": "前面レイヤー / 背面パネル", "avoid": ["面に重ねる子", "奥のパネル"] }
+    "note": "利き手や外観などを初めて設定する手順",
+    "en": { "use": "Setup", "partOfSpeech": "Noun" },
+    "ja": { "use": "セットアップ", "partOfSpeech": "Noun" }
   },
   {
-    "note": "チュートリアル用の操作を試す画面",
-    "en": { "use": "Practice window", "avoid": ["test dummy", "mock app"] },
-    "ja": { "use": "練習用ウィンドウ", "avoid": ["テストウィンドウ"] }
+    "note": "ダッシュボードの開閉などに割り当てる操作",
+    "en": { "use": "Shortcut", "partOfSpeech": "Noun" },
+    "ja": { "use": "ショートカット", "partOfSpeech": "Noun", "avoid": ["ショート・カット"] }
+  },
+  {
+    "note": "手前に重なるレイヤー",
+    "en": { "use": "Surface layer", "avoid": ["child over surface"], "partOfSpeech": "Noun" },
+    "ja": { "use": "前面レイヤー", "avoid": ["面に重ねる子"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "ミラーリングする対象。キャプチャはグラフィックパイプラインの内部用語",
+    "en": { "use": "Target window / Source window", "avoid": ["capture source"], "partOfSpeech": "Noun" },
+    "ja": { "use": "対象ウィンドウ / 対象の画面", "avoid": ["キャプチャ元"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "スクロールなどに使うコントローラの部品",
+    "en": { "use": "Thumbstick", "partOfSpeech": "Noun" },
+    "ja": { "use": "スティック", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "指で引いてクリックするコントローラの部品",
+    "en": { "use": "Trigger", "partOfSpeech": "Noun" },
+    "ja": { "use": "トリガー", "partOfSpeech": "Noun", "avoid": ["トリガ(?=を引)"] }
+  },
+  {
+    "note": "実際に操作しながら基本操作を学ぶ機能",
+    "en": { "use": "Tutorial", "partOfSpeech": "Noun" },
+    "ja": { "use": "チュートリアル", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "変換エンジンに単語を登録する辞書。設定画面の日本語名に合わせる",
+    "en": { "use": "User dictionary", "partOfSpeech": "Noun" },
+    "ja": { "use": "ユーザー辞書", "avoid": ["ユーザ辞書"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "仮想現実。アプリと文書で共通して使う略語をそのまま使う",
+    "en": { "use": "VR", "partOfSpeech": "Noun" },
+    "ja": { "use": "VR", "avoidInContext": ["仮想現実"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "腕時計に表示するデザイン",
+    "en": { "use": "Watch face", "avoid": ["\\bwatchfaces?\\b"], "partOfSpeech": "Noun" },
+    "ja": { "use": "文字盤", "avoid": ["ウォッチフェイス"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "個々のアプリが開くウィンドウ。デスクトップ全体と区別する",
+    "en": { "use": "Window", "partOfSpeech": "Noun" },
+    "ja": { "use": "ウィンドウ", "partOfSpeech": "Noun", "avoid": ["ウインドウ"] }
+  },
+  {
+    "note": "英語で操作する利用者を指す代名詞。日本語の手順では「あなた」を補わず、操作を直接書く",
+    "en": { "use": "You", "partOfSpeech": "Pronoun" }
+  },
+  {
+    "note": "デスクトップ環境の名前。拡張機能の案内でも大文字で書く",
+    "en": { "use": "GNOME", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "GNOME", "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "モニターのキャプチャー方式の選択肢。nyaw では DXGI の Desktop Duplication API を使う",
+    "en": { "use": "DXGI", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "DXGI", "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "Windows Graphics Capture の略。モニターやウィンドウの取り込みに使う",
+    "en": { "use": "WGC", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "WGC", "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "動作環境を示す OS 名",
+    "en": { "use": "Linux", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "Linux", "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "アプリ名。文頭でも小文字で書く",
+    "en": { "use": "nyaw", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "nyaw", "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "SteamVR 環境で接続に使う API。OpenXR と区別する",
+    "en": { "use": "OpenVR", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "OpenVR", "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "VR ランタイムに接続するための API。対応する拡張の説明でも公式表記を保つ",
+    "en": { "use": "OpenXR", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "OpenXR", "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "VR の実行環境を指す製品名。設定画面と文書で公式表記を保つ",
+    "en": { "use": "SteamVR", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "SteamVR", "avoid": ["スチーム ?VR"], "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "OS の製品名。アプリのウィンドウを指す場合と区別する",
+    "en": { "use": "Windows", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "Windows", "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "ダイアログが開いたままになる条件の終点を示す。「ボタンを押すまで」の「まで」",
+    "en": { "use": "Until", "partOfSpeech": "Subordinating conjunction" },
+    "ja": { "use": "まで", "partOfSpeech": "Particle" }
+  },
+  {
+    "note": "dashboard.clear_notifications で通知一覧を空にする",
+    "en": { "use": "Clear all", "partOfSpeech": "Verb" },
+    "ja": { "use": "すべて消去する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "dashboard.clear_search で検索欄の文字を消す",
+    "en": { "use": "Clear search", "partOfSpeech": "Verb" },
+    "ja": { "use": "検索をクリアする", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "画面やダイアログを閉じる。アプリの終了とは区別する",
+    "en": { "use": "Close", "partOfSpeech": "Verb" },
+    "ja": { "use": "閉じる", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "読み取った QR コードの内容をクリップボードに入れる",
+    "en": { "use": "Copy", "partOfSpeech": "Verb" },
+    "ja": { "use": "コピーする", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "画面をダッシュボードから外し、別の場所に置けるようにする",
+    "en": { "use": "Detach from the dashboard", "avoid": ["\\b(un)?dock(s|ed|ing)?\\b"], "partOfSpeech": "Verb" },
+    "ja": { "use": "ダッシュボードから外す", "avoid": ["ドック", "格納"], "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "プラグインを残したまま動作を止める",
+    "en": { "use": "Disable", "partOfSpeech": "Verb" },
+    "ja": { "use": "無効にする", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "画面内の項目やつまみをつかむ操作。移動まで説明するときは「つかんで動かす」と書き、必要に応じて移動先を示す",
+    "en": { "use": "Drag", "partOfSpeech": "Verb" },
+    "ja": { "use": "つかむ / つかんで動かす", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "プラグインや拡張機能を使える状態にする",
+    "en": { "use": "Enable", "partOfSpeech": "Verb" },
+    "ja": { "use": "有効にする", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "通常の終了操作で閉じられないアプリを終了する",
+    "en": { "use": "Force quit", "partOfSpeech": "Verb" },
+    "ja": { "use": "強制終了する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "tutorial.try で操作を促すときだけ使うフレンドリーな表現",
+    "en": { "use": "Give it a try", "partOfSpeech": "Verb" },
+    "ja": { "use": "試してみよう", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "グリップを握って画面そのものをつかむ操作。画面内の項目をつかむ操作と区別できるように、対象や使うボタンを明記する",
+    "en": { "use": "Grab", "avoidInContext": ["Drag", "Pick up"], "partOfSpeech": "Verb" },
+    "ja": { "use": "つかむ", "partOfSpeech": "Verb", "avoidInContext": ["ドラッグする"] }
+  },
+  {
+    "note": "コントローラを手に持つ動作。画面をつかむ動作と区別する",
+    "en": { "use": "Hold a controller", "partOfSpeech": "Verb" },
+    "ja": { "use": "コントローラを持つ / コントローラを握る", "avoid": ["把持"], "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "画面を左手または右手に持つ。グリップで一時的につかむ操作と区別する",
+    "en": { "use": "Hold in hand", "partOfSpeech": "Verb" },
+    "ja": { "use": "手に持つ", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "手に持っている画面を手から外す",
+    "en": { "use": "Let go", "partOfSpeech": "Verb" },
+    "ja": { "use": "手から離す", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "ダッシュボードに近づけた画面を離して取り付ける",
+    "en": { "use": "Let go to attach", "partOfSpeech": "Verb" },
+    "ja": { "use": "離して固定する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "操作バーの［−］で VR 内の画面をしまう。ミラーリングは続く。ボタン名は「最小化」、操作の説明では「しまう」を使う",
+    "en": { "use": "Minimise / Put away", "avoidInContext": ["Hide", "Stash"], "partOfSpeech": "Verb" },
+    "ja": { "use": "最小化する / しまう", "avoid": ["収納"], "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "mirroring.minimized は PC 側の対象ウィンドウの状態を示す。VR 内で画面をしまったときとは区別する",
+    "en": { "use": "Minimise the source window", "partOfSpeech": "Verb" },
+    "ja": { "use": "対象ウィンドウを最小化する", "partOfSpeech": "Verb", "avoidInContext": ["しまう"] }
+  },
+  {
+    "note": "画面やメニュー、フォルダーを表示する",
+    "en": { "use": "Open", "partOfSpeech": "Verb" },
+    "ja": { "use": "開く", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "再生を途中で止め、同じ位置から再開できるようにする",
+    "en": { "use": "Pause", "partOfSpeech": "Verb" },
+    "ja": { "use": "一時停止する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "panel.menu.pin の「ピン留め」。ダッシュボードを閉じている間、画面をつかんで動かせないようにする",
+    "en": { "use": "Pin", "avoidInContext": ["Lock", "Unpin"], "partOfSpeech": "Verb" },
+    "ja": { "use": "ピン留めする", "avoid": ["アンピン"], "avoidInContext": ["ロック", "固定"], "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "plugins.pin でプラグインをバーから開けるようにする。画面のピン留めとは別の操作",
+    "en": { "use": "Pin to the dashboard bar", "partOfSpeech": "Verb" },
+    "ja": { "use": "ダッシュボードのバーに固定する", "partOfSpeech": "Verb", "avoidInContext": ["ピン留めする"] }
+  },
+  {
+    "note": "ハンドトラッキングで親指と人差し指を合わせる",
+    "en": { "use": "Pinch", "partOfSpeech": "Verb" },
+    "ja": { "use": "つまむ", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "メディアの再生を始める",
+    "en": { "use": "Play", "partOfSpeech": "Verb" },
+    "ja": { "use": "再生する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "操作する画面やボタンに狙いを合わせる",
+    "en": { "use": "Point the laser at", "partOfSpeech": "Verb" },
+    "ja": { "use": "レーザーを向ける", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "画面のボタンやコントローラのボタンを操作する",
+    "en": { "use": "Press", "partOfSpeech": "Verb" },
+    "ja": { "use": "押す", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "クリックするときの指の動き",
+    "en": { "use": "Pull the trigger", "partOfSpeech": "Verb" },
+    "ja": { "use": "トリガーを引く", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "外した画面を再びダッシュボードに取り付ける",
+    "en": { "use": "Put back on the dashboard", "partOfSpeech": "Verb" },
+    "ja": { "use": "ダッシュボードに戻す", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "アプリの実行を終える",
+    "en": { "use": "Quit", "partOfSpeech": "Verb" },
+    "ja": { "use": "終了する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "ランチャーのアプリ一覧を取得し直す",
+    "en": { "use": "Refresh list", "partOfSpeech": "Verb" },
+    "ja": { "use": "一覧を更新する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "ドラッグ中の項目を転送先で離す",
+    "en": { "use": "Release to send", "partOfSpeech": "Verb" },
+    "ja": { "use": "離して転送する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "キーボードで固定した修飾キーを解除する",
+    "en": { "use": "Release toggles", "partOfSpeech": "Verb" },
+    "ja": { "use": "固定を解除する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "プラグインを読み込み直す。アプリ一覧の更新と区別する",
+    "appKey": "plugins.reload",
+    "en": { "use": "Reload", "partOfSpeech": "Verb" },
+    "ja": { "use": "リロード", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "plugins.remove でプラグインのフォルダーまたはパッケージファイルを削除する",
+    "en": { "use": "Remove", "partOfSpeech": "Verb" },
+    "ja": { "use": "削除する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "アプリやウィンドウをいったん終了して、もう一度起動すること。「しまう」と同じく和語にする",
+    "en": { "use": "Restart", "avoid": ["\\brelaunch"], "partOfSpeech": "Verb" },
+    "ja": { "use": "起動し直す", "avoid": ["再起動"], "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "mirroring.restore でミラーリング対象のウィンドウを再び表示する",
+    "en": { "use": "Restore window", "partOfSpeech": "Verb" },
+    "ja": { "use": "ウィンドウを再表示する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "失敗したミラーリングや QR コードの読み取りをやり直す",
+    "en": { "use": "Retry", "partOfSpeech": "Verb" },
+    "ja": { "use": "再試行する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "変更した設定などを次回も使えるように記録する",
+    "en": { "use": "Save", "partOfSpeech": "Verb" },
+    "ja": { "use": "保存する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "一覧や文書の表示範囲を移動する",
+    "en": { "use": "Scroll", "partOfSpeech": "Verb" },
+    "ja": { "use": "スクロールする", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "画面をつかむときの手の動き",
+    "en": { "use": "Squeeze the grip", "partOfSpeech": "Verb" },
+    "ja": { "use": "グリップを握る", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "tutorial.start でチュートリアルを開始する",
+    "en": { "use": "Start", "partOfSpeech": "Verb" },
+    "ja": { "use": "始める", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "アプリの実行を始める。実行中のアプリを開く場合と区別する",
+    "en": { "use": "Start an app", "partOfSpeech": "Verb" },
+    "ja": { "use": "アプリを起動する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "スクロールする方向にスティックを動かす",
+    "en": { "use": "Tilt the thumbstick", "partOfSpeech": "Verb" },
+    "ja": { "use": "スティックを倒す", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "同じ操作でダッシュボードを開いたり閉じたりする",
+    "en": { "use": "Toggle the dashboard", "partOfSpeech": "Verb" },
+    "ja": { "use": "ダッシュボードを開閉する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "plugins.unpin でバーへの固定を解除する。プラグイン自体は残る",
+    "en": { "use": "Unpin from the dashboard bar", "partOfSpeech": "Verb" },
+    "ja": { "use": "ダッシュボードのバーから外す", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "操作バーで追加の操作を開くボタン。読み込み中の省略記号と区別する",
+    "en": { "use": "…", "partOfSpeech": "Symbol" },
+    "ja": { "use": "［…］", "partOfSpeech": "Symbol" }
+  },
+  {
+    "note": "操作バーで画面を閉じるボタン。説明文では日本語の角括弧で囲む",
+    "en": { "use": "×", "partOfSpeech": "Symbol" },
+    "ja": { "use": "［×］", "partOfSpeech": "Symbol" }
+  },
+  {
+    "note": "操作バーで画面をしまうボタン。ハイフンと区別する",
+    "en": { "use": "−", "partOfSpeech": "Symbol" },
+    "ja": { "use": "［−］", "partOfSpeech": "Symbol" }
+  },
+  {
+    "note": "初期設定などが済んだことを伝える見出し",
+    "en": { "use": "All set!", "partOfSpeech": "Other" },
+    "ja": { "use": "準備完了", "partOfSpeech": "Other" }
+  },
+  {
+    "note": "チュートリアルを終えるボタン。操作中に表示する「ナイス！」と区別する",
+    "en": { "use": "Done", "partOfSpeech": "Other" },
+    "ja": { "use": "完了", "partOfSpeech": "Noun" }
   },
   {
     "note": "SteamVR などの起動に合わせて nyaw を起動する機能。更新後に起動し直す動作と区別する",
-    "en": { "use": "Automatic launch", "avoid": ["\\bauto[- ]launch\\b"] },
-    "ja": { "use": "自動起動", "avoid": ["自動立ち上げ"] }
+    "en": { "use": "Automatic launch", "avoid": ["\\bauto[- ]launch\\b"], "partOfSpeech": "Noun" },
+    "ja": { "use": "自動起動", "avoid": ["自動立ち上げ"], "partOfSpeech": "Noun" }
   },
   {
     "note": "更新チャンネルの名称。正式リリースだけを案内する",
     "appKey": "update.stable",
-    "en": { "use": "Stable" },
-    "ja": { "use": "安定版" }
+    "en": { "use": "Stable", "partOfSpeech": "Noun" },
+    "ja": { "use": "安定版", "partOfSpeech": "Noun" }
   },
   {
     "note": "正式リリースに加えてプレリリースも案内する更新チャンネル。英語の設定項目には補足が付く",
-    "en": { "use": "Nightly", "avoidInContext": ["Development"] },
-    "ja": { "use": "ナイトリー", "avoidInContext": ["開発版"] }
-  },
-  {
-    "note": "手首に表示する時計。表示デザインは文字盤と呼ぶ",
-    "en": { "use": "Wrist clock", "avoid": ["\\bwrist[ -]?watch(?:es)?\\b"] },
-    "ja": { "use": "手首の時計", "avoid": ["手首時計"] }
-  },
-  {
-    "note": "時計の表示デザイン",
-    "en": { "use": "Watch face", "avoid": ["\\bwatchfaces?\\b"] },
-    "ja": { "use": "文字盤", "avoid": ["ウォッチフェイス"] }
+    "en": { "use": "Nightly", "avoidInContext": ["Development"], "partOfSpeech": "Noun" },
+    "ja": { "use": "ナイトリー", "avoidInContext": ["開発版"], "partOfSpeech": "Noun" }
   },
   {
     "note": "通知の一覧。英語は英国式の表記にする",
-    "en": { "use": "Notification centre", "avoid": ["\\bnotification center\\b"] },
-    "ja": { "use": "通知センター", "avoid": ["通知センタ(?!ー)"] }
-  },
-  {
-    "note": "手動でプラグインを再読み込みするメニュー項目。保存時の自動反映はホットリロード",
-    "appKey": "plugins.reload",
-    "en": { "use": "Reload" },
-    "ja": { "use": "リロード" }
+    "en": { "use": "Notification centre", "avoid": ["\\bnotification center\\b"], "partOfSpeech": "Noun" },
+    "ja": { "use": "通知センター", "avoid": ["通知センタ(?!ー)"], "partOfSpeech": "Noun" }
   },
   {
     "note": "文書で初回起動時の手順全体を指す名称",
     "except": ["locales/", "apps/"],
-    "en": { "use": "First-time setup", "avoid": ["\\bfirst-run setup\\b"] },
-    "ja": { "use": "初回セットアップ", "avoid": ["初期セットアップ"] }
+    "en": { "use": "First-time setup", "avoid": ["\\bfirst-run setup\\b"], "partOfSpeech": "Noun" },
+    "ja": { "use": "初回セットアップ", "avoid": ["初期セットアップ"], "partOfSpeech": "Noun" }
   },
   {
     "note": "プラグイン開発の文書で UI 要素の親子関係を表す構造",
     "except": ["locales/", "apps/"],
-    "en": { "use": "UI tree", "avoid": ["\\belement tree\\b"] },
-    "ja": { "use": "UI ツリー", "avoid": ["要素ツリー"] }
-  },
-  {
-    "note": "完了の表示。利用者を採点せず、達成感を伝える",
-    "en": { "use": "Great! / All set! / Done!", "avoid": ["good (boy|girl|job)"] },
-    "ja": { "use": "準備完了 / クリア！ / ナイス！", "avoid": ["よくできました"] }
+    "en": { "use": "UI tree", "avoid": ["\\belement tree\\b"], "partOfSpeech": "Noun" },
+    "ja": { "use": "UI ツリー", "avoid": ["要素ツリー"], "partOfSpeech": "Noun" }
   }
 ]

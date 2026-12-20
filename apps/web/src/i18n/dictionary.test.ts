@@ -4,6 +4,7 @@ import { parse } from "smol-toml";
 import { describe, expect, it } from "vitest";
 
 import { locales } from "@/i18n/config";
+import { SPACED_NUMBER, TOUCHING_LATIN } from "@/i18n/textRules";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
 /** 1 つの概念。言語コードの項目のほかに、説明（`note`）と、検査から除くパスの前方一致（`except`）を持つ */
@@ -11,6 +12,25 @@ type Entry = { note: string; appKey?: string; except?: string[] } & { [locale: s
 type Term = { use: string; avoid?: string[] };
 
 const dictionary: Entry[] = JSON.parse(readFileSync(`${root}locales/dictionary.json`, "utf8"));
+
+const partsOfSpeech = [
+  "Adjective",
+  "Adposition",
+  "Adverb",
+  "Auxiliary",
+  "Coordinating conjunction",
+  "Determiner",
+  "Interjection",
+  "Noun",
+  "Numeral",
+  "Pronoun",
+  "Proper noun",
+  "Particle",
+  "Subordinating conjunction",
+  "Verb",
+  "Symbol",
+  "Other",
+];
 
 /** `directory` の中のファイルのうち、パスが `pattern` に当たるもの */
 const files = (directory: string, pattern: RegExp) =>
@@ -134,6 +154,39 @@ describe("用語の辞書（locales/dictionary.json）", () => {
       }
     }
     expect(found).toEqual([]);
+  });
+
+  it("アプリとプラグインの日本語の文言で和欧文と数字の間隔を守る", () => {
+    const targets = [
+      "locales/ja/app.toml",
+      "locales/ja/testing.toml",
+      ...files("apps/nyaw/plugins", /\/locales\/ja\.toml$/),
+    ];
+    for (const path of targets) {
+      const lines = visible(path, readFileSync(root + path, "utf8")).split("\n");
+      for (const [index, line] of lines.entries()) {
+        // 月日と数値の変数を表示例に置き換える。日付と時刻の区切りは残す。
+        const sample = line
+          .replace(/\\[nrt]/g, " ")
+          .replace(/%-?[md]|\{(?:panel|deg|mm|release)\}/g, "3");
+        const location = `${path}:${index + 1}`;
+        expect(sample, location).not.toMatch(TOUCHING_LATIN);
+        expect(sample, location).not.toMatch(SPACED_NUMBER);
+      }
+    }
+  });
+
+  it("各言語の用語に品詞と使用する表記がある", () => {
+    for (const entry of dictionary) {
+      const languages = locales.filter((locale) => locale in entry);
+      expect(languages.length, entry.note).toBeGreaterThan(0);
+      for (const locale of languages) {
+        const term = entry[locale] as { use: string; partOfSpeech: string };
+        const context = `${locale}: ${entry.note}`;
+        expect(term.use, context).toMatch(/\S/);
+        expect(partsOfSpeech, context).toContain(term.partOfSpeech);
+      }
+    }
   });
 
   it("翻訳と文書で、避ける語を使わない", () => {

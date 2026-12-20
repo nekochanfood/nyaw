@@ -104,7 +104,7 @@ test("説明を続けて入れ替えても、まだ見えていない説明は�
       requestAnimationFrame(tick);
     };
     requestAnimationFrame(tick);
-  }, "your desktop, in VR");
+  }, "VR でデスクトップを操作");
   // 2 つ目の説明が入ってくる前（前の説明が抜けている間）に、続けて 3 つ目へ進む
   const next = caret(page, "次の特徴");
   await next.evaluate((button: HTMLButtonElement) => {
@@ -112,7 +112,7 @@ test("説明を続けて入れ替えても、まだ見えていない説明は�
     setTimeout(() => button.click(), 30);
   });
   await expect(section(page).locator("[aria-live] > div:not([aria-hidden]) h3")).toHaveText(
-    "time on your wrist",
+    "手首で時刻を確認",
   );
   await settled(page);
   const max = await page.evaluate(
