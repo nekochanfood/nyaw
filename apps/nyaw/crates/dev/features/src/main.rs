@@ -56,6 +56,12 @@ fn expand(
     let (own, rest) = args.split_at(end);
     let (flags, mut own): (Vec<_>, Vec<_>) = own.iter().cloned().partition(|a| a.starts_with(FLAG));
     if !flags.is_empty() {
+        // cargo は明示した `--features` を `--no-default-features` があっても有効にするので、外したものが戻りうる。
+        if let Some(enabling) = own.iter().find(|a| enables_features(a)) {
+            return Err(format!(
+                "`{enabling}` cannot be combined with `--features-exclude` (it could enable an excluded feature)"
+            ));
+        }
         let excluded: Vec<&str> = flags
             .iter()
             .flat_map(|flag| flag[FLAG.len()..].split(';'))
@@ -71,6 +77,14 @@ fn expand(
     }
     own.extend_from_slice(rest);
     Ok(own)
+}
+
+/// cargo のフィーチャーを有効にする指定（`--features`、`-F`、`--all-features`）。
+fn enables_features(arg: &str) -> bool {
+    arg == "--all-features"
+        || arg == "--features"
+        || arg.starts_with("--features=")
+        || arg.starts_with("-F")
 }
 
 /// `default` から `excluded` を外した残り。外したはずの機能が配布物に入らないよう、`default` に無い名前（書き間違い）と、
@@ -158,5 +172,29 @@ mod tests {
         assert!(expanded(&["build", "--features-exclude=typo"]).is_err());
         let error = expanded(&["build", "--features-exclude=c"]).unwrap_err();
         assert!(error.contains("enabled by `group`"), "{error}");
+    }
+
+    /// cargo は明示したフィーチャーを `--no-default-features` でも有効にするので、外す指定とは一緒に使わせない。
+    #[test]
+    fn explicit_features_are_rejected() {
+        for enabling in [
+            &["--features=a"][..],
+            &["--features", "a"],
+            &["-F", "a"],
+            &["-Fa"],
+            &["--all-features"],
+        ] {
+            let mut args = vec!["build", "--features-exclude=a"];
+            args.extend_from_slice(enabling);
+            let error = expanded(&args).unwrap_err();
+            assert!(error.contains("cannot be combined"), "{error}");
+        }
+        // 外す指定が無ければ、cargo にそのまま渡す。
+        assert_eq!(
+            expanded(&["build", "--features=a"]).unwrap(),
+            ["build", "--features=a"]
+        );
+        // `--` の後ろはアプリの引数なので見ない。
+        assert!(expanded(&["run", "--features-exclude=a", "--", "--all-features"]).is_ok());
     }
 }

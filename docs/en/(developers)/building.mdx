@@ -91,11 +91,21 @@ Building from source includes features that public releases do not have yet. The
 
 - **Converting text on the desktop** (`desktop-ime`): type into other apps' input fields with nyaw's keyboard and its conversion engines. Turning it on in the settings registers a text service on the PC, which needs administrator permission. The Linux release includes this feature.
 
-To build the same configuration as a release, pass the features to leave out to `cargo nyaw`. Separate several names with `;`, as in `"A;B"`.
+<Env os="windows">
+To build the same configuration as the Windows release, pass the features to leave out to `cargo nyaw`. Separate several names with `;`, as in `"A;B"`.
 
 ```bash
 cargo nyaw build --release --features-exclude="desktop-ime"
 ```
+</Env>
+
+<Env os="linux">
+The Linux release leaves nothing out, so build it as is.
+
+```bash
+cargo build --release
+```
+</Env>
 
 ## Developer runtime flags
 

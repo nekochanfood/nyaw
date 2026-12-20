@@ -128,6 +128,7 @@ mod linux {
         // 作らなかったときも作れなかったときも、前に置いたものを残さない（残すと配布物に入る）。
         let bin = bin(&out);
         if let Ok(bin) = &bin {
+            watch_switch(bin)?;
             for name in [NOTES, DESKTOP] {
                 match fs::remove_file(bin.join(format!("{name}.so"))) {
                     Err(e) if e.kind() != io::ErrorKind::NotFound => return Err(e.into()),
@@ -197,6 +198,21 @@ mod linux {
             build(NOTES, "fcitx/panther.cpp", space)?;
         }
         mark(&done)
+    }
+
+    /// フィーチャー `desktop` を切り替えて戻すと、Cargo は戻した側の構成で前に動いた結果を使い回し、この処理を走らせない。
+    /// そのままでは、もう一方の構成が置いた（または消した）アドオンが残る。そこで構成ごとの印を置き、自分の印は今の日時に
+    /// 更新し、もう一方の構成の印を見張る（もう一方が動いたら、こちらも次のビルドで走り直す）。
+    fn watch_switch(bin: &Path) -> Result<(), Box<dyn Error>> {
+        let stamp = |desktop: bool| bin.join(format!("fcitx5-panther.desktop-{desktop}.stamp"));
+        let other = stamp(!super::desktop());
+        // 見張るファイルが無いと毎回走り直すので、まだ無ければ古い日時で作る。
+        if !other.exists() {
+            fs::File::create(&other)?.set_modified(SystemTime::UNIX_EPOCH)?;
+        }
+        println!("cargo:rerun-if-changed={}", other.display());
+        fs::File::create(stamp(super::desktop()))?.set_modified(SystemTime::now())?;
+        Ok(())
     }
 
     const NOTES: &str = "fcitx5-panther";
