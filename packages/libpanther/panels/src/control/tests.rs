@@ -72,6 +72,10 @@ impl Shell for Recorder {
         self.push(format!("{event:?}"));
     }
 
+    fn desktop_ime_event(&self, event: kernel::subsystems::ime::desktop::Event, _: &mut App) {
+        self.push(format!("{event:?}"));
+    }
+
     fn before_input(&self, panel: PanelId, _: &PlatformInput, _: &mut App) {
         self.push(format!("before {panel}"));
     }
@@ -338,4 +342,32 @@ fn ime_requests_and_results_pass_between_the_views_and_the_worker(cx: &mut gpui:
         sent
     });
     assert_eq!(app.take(), sent.map(|e| format!("{e:?}")));
+}
+
+/// OS の入力欄へ出すものは、パネルへの操作の順にワーカーへ届き、OS の入力欄の変化はアプリへ渡る。
+#[gpui::test]
+fn composed_text_and_os_fields_pass_between_the_views_and_the_worker(
+    cx: &mut gpui::TestAppContext,
+) {
+    use kernel::subsystems::ime::desktop::{Command, Desktop, Event, Field};
+    let mut kernel = Kernel::with_backend(MockBackend::default(), kernel::Config::default());
+    let (desktop, commands, events) = Desktop::fixed();
+    kernel.set_desktop_ime(desktop);
+    let app = Recorder::default();
+    let event = Event::Field(Some(Field {
+        id: 7,
+        secret: false,
+    }));
+    cx.update(|cx| {
+        set_shell(app.clone(), cx);
+        request(Request::DesktopIme(Command::Connect), cx);
+        sync_settings(&mut kernel, cx);
+        // 同じフレームのパネルの操作より後に、次の tick で送る。
+        kernel.tick();
+        assert_eq!(commands.try_iter().collect::<Vec<_>>(), [Command::Connect]);
+        events.send(event).unwrap();
+        sync_settings(&mut kernel, cx);
+        assert!(app.take().is_empty(), "ウィンドウの更新中には渡さない");
+    });
+    assert_eq!(app.take(), [format!("{event:?}")]);
 }

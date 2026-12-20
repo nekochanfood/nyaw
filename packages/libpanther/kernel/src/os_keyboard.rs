@@ -2,6 +2,7 @@
 //! フォアグラウンドアプリのレイアウト・IME の監視は OS への定期ポーリングのため、使用開始時に起動する。
 use super::*;
 use std::time::{Duration, Instant};
+use subsystems::ime::desktop::Command;
 use subsystems::keyboard::{Layout, Stroke};
 use subsystems::os::keyboard::{Output, Settings, chord};
 
@@ -35,34 +36,71 @@ impl<B: VrBackend> Kernel<B> {
     /// フォアグラウンドでなければウィンドウをフォアグラウンドに昇格させ、[`PENDING_TTL`] 間のみ順序付きで待機させる。送信先もそのウィンドウに固定するため、
     /// 配送までにフォアグラウンドが変わっても誤送信しない。
     pub(super) fn type_to_os(&mut self, panel: PanelId, stroke: Stroke, layout: Layout) {
+        // 出し方を決めた監視の状態と同じ宛先へ送る（読み直すと、その間に入力先と配列が変わっていることがある）。
         let settings = self.os_keyboard();
-        let Some(output) = os_output(stroke, &layout, &settings) else {
+        if let Some(output) = os_output(stroke, &layout, &settings) {
+            self.send_to_os(panel, OsInput::Keys(output), settings.foreground);
+        }
+    }
+
+    /// 変換した文字を、OS で選択中の入力欄へ出す。[`Self::type_to_os`] と同じ順序と宛先で送る。
+    pub(super) fn compose_to_os(&mut self, panel: PanelId, command: Command) {
+        let foreground = self.os_keyboard().foreground;
+        self.send_to_os(panel, OsInput::Composed(command), foreground);
+    }
+
+    /// OS 側の部品への依頼を送る。待機中の変換した文字があれば、それを出し終えてから送る。
+    pub(super) fn flush_desktop_ime(&mut self) {
+        let composed = |k: &PendingKey| matches!(k.input, OsInput::Composed(_));
+        if self.pending_os_input.iter().any(composed) {
             return;
-        };
-        let Some(window) = self.mirrored_window(panel) else {
-            let watcher = self.os_keyboard.as_ref().expect("started above");
-            if let Err(e) = watcher.send(settings.foreground, output) {
-                logger::warn!("failed to send keys to the OS", error = e);
+        }
+        for command in self.pending_desktop_ime.drain(..) {
+            if let Some(desktop) = &self.subsystems.desktop_ime {
+                desktop.send(command);
             }
-            return;
-        };
-        if window != settings.foreground && !self.pending_os_input.iter().any(|k| k.panel == panel)
+        }
+    }
+
+    /// 利用者が OS へのキーの送信を断ったか（今の状態）。
+    fn denied(&self) -> bool {
+        self.os_keyboard
+            .as_ref()
+            .is_some_and(|w| w.settings().denied)
+    }
+
+    /// `foreground` は、入力を作ったときの OS の入力先。
+    fn send_to_os(&mut self, panel: PanelId, input: OsInput, foreground: u64) {
+        let mirrored = self.mirrored_window(panel);
+        if mirrored.is_some_and(|window| window != foreground)
+            && !self.pending_os_input.iter().any(|k| k.panel == panel)
         {
             self.focus_desktop(panel);
         }
-        if self.pending_os_input.len() < PENDING_MAX {
+        // 上限は、ミラーしたウィンドウが前に出るのを待つ入力にだけ掛け、その数で決める（ほかのパネルのキーと前面のウィンドウ宛ての
+        // キーは、配送を待つ間だけ溜まる。その数で、ミラーの入力を捨てない）。
+        let behind = |window: Option<u64>| window.is_some_and(|window| window != foreground);
+        let waiting = || {
+            self.pending_os_input
+                .iter()
+                .filter(|k| behind(k.mirrored))
+                .count()
+        };
+        if !behind(mirrored) || waiting() < PENDING_MAX {
             self.pending_os_input.push(PendingKey {
                 panel,
-                window,
-                output,
-                since: Instant::now(),
+                mirrored,
+                target: mirrored.unwrap_or(foreground),
+                input,
+                since: behind(mirrored).then(Instant::now),
             });
         }
         self.flush_os_input();
     }
 
-    /// 待機中の入力を、フォアグラウンドになったものから順に送信する。タイムアウトまたはミラーリング解除されたウィンドウ宛てのものは破棄する。
-    /// 同一パネルの入力は順序を保持する（先頭がフォアグラウンド待ちの間は後続も待機する）。
+    /// 待機中の入力を、送れるようになったものから順に送信する。タイムアウトまたはミラーリング解除されたウィンドウ宛てのものは破棄する。
+    /// 同一パネルの入力は順序を保持する（先頭が待つ間は後続も待機する）。キーと変換の文字列は別の経路で届くので、片方を送り終える
+    /// まで、もう片方を待たせる（待たないと、確定した文字より先に Enter が届くことがある）。この待ちは、期限に含めない。
     pub(super) fn flush_os_input(&mut self) {
         if self.pending_os_input.is_empty() {
             return;
@@ -70,32 +108,92 @@ impl<B: VrBackend> Kernel<B> {
         let foreground = self.os_keyboard().foreground;
         let (now, pending) = (Instant::now(), std::mem::take(&mut self.pending_os_input));
         let mut waiting: Vec<PanelId> = Vec::new();
-        for key in pending {
-            if now.saturating_duration_since(key.since) > PENDING_TTL
-                || self.mirrored_window(key.panel) != Some(key.window)
-            {
+        // 先に送るキーを待っている、変換した文字がある。別のパネルのキーも、それを追い越さない。
+        let mut composed_waits = false;
+        // 先に送る変換した文字を待っている、キーがある。別のパネルの変換した文字も、それを追い越さない。
+        let mut keys_wait = false;
+        for mut key in pending {
+            let desktop = self.subsystems.desktop_ime.as_ref();
+            let behind = key.mirrored.is_some_and(|window| window != foreground);
+            // 期限は、フォーカスを待っている間だけ数える（配送を待った後に前面が変わったら、そこから数える）。
+            if !behind {
+                key.since = None;
+            } else if key.since.is_none() {
+                key.since = Some(now);
+            }
+            let delivering = match key.input {
+                OsInput::Keys(_) => composed_waits || desktop.is_some_and(|d| d.busy()),
+                OsInput::Composed(_) => {
+                    keys_wait || self.os_keyboard.as_ref().is_some_and(|w| w.busy())
+                }
+            };
+            let expired = key
+                .since
+                .is_some_and(|since| now.saturating_duration_since(since) > PENDING_TTL);
+            if behind && expired || self.mirrored_window(key.panel) != key.mirrored {
                 logger::warn!(
-                    "dropped OS input for a window that never came to the front",
+                    "dropped OS input that could not be delivered in time",
                     panel = key.panel
                 );
-            } else if waiting.contains(&key.panel) || key.window != foreground {
+            } else if waiting.contains(&key.panel) || behind || delivering {
+                composed_waits |= delivering && matches!(key.input, OsInput::Composed(_));
+                keys_wait |= delivering && matches!(key.input, OsInput::Keys(_));
                 waiting.push(key.panel);
                 self.pending_os_input.push(key);
-            } else if let Some(watcher) = &self.os_keyboard
-                && let Err(e) = watcher.send(key.window, key.output)
-            {
-                logger::warn!("failed to send keys to the OS", error = e);
+            } else {
+                match key.input {
+                    OsInput::Keys(output) => {
+                        if let Some(watcher) = &self.os_keyboard
+                            && let Err(e) = watcher.send(key.target, output)
+                        {
+                            logger::warn!("failed to send keys to the OS", error = e);
+                        }
+                    }
+                    // 利用者が OS へのキーの送信を許さなかった（Wayland の portal で断った）ときは、変換した文字も出さない（OS の
+                    // 部品を通すと、キーの送信の許可によらず入力欄に入れられる）。出していた文字列は消せる。
+                    // 断られたかは、キーを送り終えたのを見た（`delivering` が偽）後に読む（送る間に断られることがある）。
+                    OsInput::Composed(command) if writes(&command) && self.denied() => {
+                        logger::warn!(
+                            "dropped composed text because sending keys to the OS was not allowed",
+                            panel = key.panel
+                        );
+                    }
+                    OsInput::Composed(command) => {
+                        if let Some(desktop) = desktop {
+                            desktop.send(command);
+                        }
+                    }
+                }
             }
         }
     }
 }
 
-/// ミラーリング中のウィンドウがフォアグラウンドになるのを待機している OS 入力 1 件。
+/// 入力欄に文字を出す依頼か（変換中の文字列を消すだけの依頼は含めない）。
+fn writes(command: &Command) -> bool {
+    match command {
+        Command::Preedit { segments, .. } => segments.iter().any(|s| !s.text.is_empty()),
+        Command::Commit { .. } => true,
+        _ => false,
+    }
+}
+
+/// OS へ送る入力。
+enum OsInput {
+    Keys(Output),
+    Composed(Command),
+}
+
+/// 送信を待機している OS 入力 1 件。
 pub(super) struct PendingKey {
     panel: PanelId,
-    window: u64,
-    output: Output,
-    since: Instant,
+    /// パネルがミラーリングしているウィンドウ。フォアグラウンドになるまで待つ。
+    mirrored: Option<u64>,
+    /// 打った時点の送信先のウィンドウ。
+    target: u64,
+    input: OsInput,
+    /// フォーカスを待ち始めた時刻。フォーカスを待っていない間（配送を待っている間）は `None`。
+    since: Option<Instant>,
 }
 
 /// フォアグラウンド待機のタイムアウト。フォアグラウンド昇格要求は非同期で、判定も `os::keyboard::Watcher` のポーリング周期で更新される。
@@ -223,6 +321,155 @@ mod tests {
             "フォアグラウンドなら即時送信する"
         );
         assert_eq!(control.focuses(), 0);
+    }
+
+    /// 確定した文字列を出し終えるまで、後に打ったキーは送らず、待つ間に捨てもしない。キーの後に確定した文字列も、キーより先に
+    /// 出さない。同じフレームで頼まれた切断も、確定した文字列を追い越さない。
+    #[test]
+    fn keys_wait_until_the_composed_text_is_delivered() {
+        use std::sync::{
+            Arc, Mutex, atomic::AtomicU64, atomic::AtomicUsize, atomic::Ordering, mpsc,
+        };
+        use subsystems::ime::{
+            Result, Segment,
+            desktop::{Desktop, Host},
+        };
+        type Gate = Arc<Mutex<mpsc::Receiver<()>>>;
+        struct Slow(Arc<Mutex<Vec<String>>>, Arc<AtomicUsize>, Gate);
+        impl Host for Slow {
+            fn announce(&self) {}
+            fn preedit(&self, _: &[Segment], _: Option<usize>) -> Result<()> {
+                Ok(())
+            }
+            fn commit(&self, text: &str, _: u64) -> Result<()> {
+                // 始めたときまでに送ったキーの数も残す。
+                let text = format!("{text}{}", self.1.load(Ordering::SeqCst));
+                self.2.lock().unwrap().recv().unwrap();
+                self.0.lock().unwrap().push(text);
+                Ok(())
+            }
+        }
+        let mut kernel = Kernel::with_backend(vr::mock::MockBackend::default(), Default::default());
+        let panel = kernel
+            .add_panel("os", Pose::IDENTITY, Vec2::ONE, (4, 2))
+            .unwrap();
+        let (texts, sent) = (
+            Arc::new(Mutex::new(Vec::new())),
+            Arc::new(AtomicUsize::new(0)),
+        );
+        kernel.os_keyboard = Some(Watcher::with_host(FakeOs {
+            foreground: Arc::new(AtomicU64::new(9)),
+            sent: sent.clone(),
+        }));
+        while kernel.os_keyboard().foreground != 9 {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (shown, keys) = (texts.clone(), sent.clone());
+        let (finish, gate) = mpsc::channel();
+        let gate = Arc::new(Mutex::new(gate));
+        kernel.set_desktop_ime(Desktop::with_host(
+            || true,
+            move |_| {
+                let host = Slow(shown.clone(), keys.clone(), gate.clone());
+                Ok(Box::new(host) as Box<dyn Host>)
+            },
+        ));
+        kernel.request(Request::DesktopIme(Command::Connect));
+        kernel.flush_desktop_ime();
+        kernel.apply(
+            panel,
+            PanelCommand::ComposeToOs(Command::Commit {
+                text: "猫".into(),
+                field: 1,
+            }),
+        );
+        let enter = Stroke {
+            code: 28,
+            ..Stroke::default()
+        };
+        kernel.type_to_os(panel, enter.clone(), Layout::new("us", ""));
+        // 配送を待っている間は、期限を数えない。
+        kernel.pending_os_input[0].since = Some(Instant::now() - PENDING_TTL * 2);
+        finish.send(()).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while sent.load(Ordering::SeqCst) == 0 {
+            assert!(Instant::now() < deadline, "the key was never sent");
+            if texts.lock().unwrap().is_empty() {
+                assert_eq!(kernel.pending_os_input.len(), 1);
+            }
+            kernel.flush_os_input();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        assert_eq!(*texts.lock().unwrap(), ["猫0"]);
+
+        kernel.type_to_os(panel, enter, Layout::new("us", ""));
+        let command = Command::Commit {
+            text: "犬".into(),
+            field: 1,
+        };
+        kernel.request(Request::DesktopIme(Command::Disconnect));
+        kernel.apply(panel, PanelCommand::ComposeToOs(command));
+        finish.send(()).unwrap();
+        while texts.lock().unwrap().len() < 2 {
+            assert!(Instant::now() < deadline, "the text was never sent");
+            kernel.flush_os_input();
+            kernel.flush_desktop_ime();
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        // 確定した文字列がループに入る前に届いていても、切断を送る。
+        kernel.flush_desktop_ime();
+        assert_eq!(*texts.lock().unwrap(), ["猫0", "犬2"]);
+        assert!(kernel.pending_desktop_ime.is_empty());
+    }
+
+    /// 利用者が OS へのキーの送信を許さなかったときは、変換した文字も入力欄に出さない。出していた文字列は消す。
+    #[test]
+    fn composed_text_is_not_written_when_sending_keys_was_denied() {
+        use subsystems::ime::{Segment, desktop::Desktop};
+        struct Denied;
+        impl subsystems::os::keyboard::Host for Denied {
+            fn settings(&mut self) -> Settings {
+                Settings {
+                    denied: true,
+                    ..Settings::default()
+                }
+            }
+            fn send(&mut self, _: Output) -> std::io::Result<()> {
+                Err(std::io::Error::other("denied"))
+            }
+        }
+        let mut kernel = Kernel::with_backend(vr::mock::MockBackend::default(), Default::default());
+        let panel = kernel
+            .add_panel("os", Pose::IDENTITY, Vec2::ONE, (4, 2))
+            .unwrap();
+        kernel.os_keyboard = Some(Watcher::with_host(Denied));
+        while !kernel.os_keyboard().denied {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        let (desktop, commands, _) = Desktop::fixed();
+        kernel.set_desktop_ime(desktop);
+        let clear = Command::Preedit {
+            segments: Vec::new(),
+            cursor: None,
+        };
+        for command in [
+            Command::Preedit {
+                segments: vec![Segment {
+                    text: "ねこ".into(),
+                    focused: true,
+                }],
+                cursor: None,
+            },
+            Command::Commit {
+                text: "猫".into(),
+                field: 1,
+            },
+            clear.clone(),
+        ] {
+            kernel.apply(panel, PanelCommand::ComposeToOs(command));
+        }
+        assert!(kernel.pending_os_input.is_empty());
+        assert_eq!(commands.try_iter().collect::<Vec<_>>(), [clear]);
     }
 
     /// フォアグラウンドに昇格しないままミラーリング対象ウィンドウが変更された場合、待機中の入力は破棄する（別ウィンドウへの誤入力を防止）。

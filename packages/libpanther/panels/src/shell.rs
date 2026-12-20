@@ -36,6 +36,12 @@ pub trait Shell: 'static {
         let _ = (event, cx);
     }
 
+    /// 変換した文字を OS の入力欄へ出す部品の状態か、入力欄が変わった（[`kernel::Request::DesktopIme`]）。
+    /// [`Self::ime_event`] と同じときに呼ぶ。
+    fn desktop_ime_event(&self, event: kernel::subsystems::ime::desktop::Event, cx: &mut App) {
+        let _ = (event, cx);
+    }
+
     /// パネルの動きと寸法。カーネルは、パネルの出入りや移動にこの値を使う。寸法は、アプリが描くパネルに合わせる。
     fn style(&self) -> kernel::overlay::Style {
         kernel::overlay::Style::default()

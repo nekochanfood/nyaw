@@ -164,6 +164,9 @@ pub enum PanelCommand {
         stroke: subsystems::keyboard::Stroke,
         layout: subsystems::keyboard::Layout,
     },
+    /// 変換中の文字列か確定した文字列を、OS で選択中の入力欄へ出す（このパネルが OS 操作用パネルの場合）。
+    /// [`PanelCommand::TypeToOs`] と、送った順に届く。
+    ComposeToOs(subsystems::ime::desktop::Command),
 }
 
 /// 上位層（ビュー）からシステムへの要求。どのパネルにも属さない操作で、[`Kernel::request`] が処理する
@@ -181,6 +184,9 @@ pub enum Request {
     RemoveNotification(u32),
     /// 入力欄に打った文字を変換する。結果は [`Kernel::take_ime_events`] で受け取る。
     Ime(subsystems::ime::Command),
+    /// 変換した文字を OS の入力欄へ出す部品を調べる、つなぐ、切る。結果は [`Kernel::take_desktop_ime_events`] で受け取る。
+    /// 入力欄へ出すのは [`PanelCommand::ComposeToOs`]。
+    DesktopIme(subsystems::ime::desktop::Command),
 }
 
 /// アプリ全体の設定の変更（[`Kernel::set`]）。パネルを問わず効き、`PointerMode` と `AutoLaunch` 以外は設定ファイルへ書き戻される
@@ -376,6 +382,8 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     os_keyboard: Option<os::keyboard::Watcher>,
     /// 配信中のウィンドウが前面化するのを待つ OS への入力（[`os_keyboard::PendingKey`]）。
     pending_os_input: Vec<os_keyboard::PendingKey>,
+    /// 次の [`Kernel::tick`] から、待機中の変換した文字を出し終えた後に送る（[`Request::DesktopIme`]）。
+    pending_desktop_ime: Vec<subsystems::ime::desktop::Command>,
     /// [`Kernel::set_click_modifiers`]。
     click_modifiers: Vec<u16>,
     /// 修飾キーを付ける配信パネル（[`Kernel::set_click_modifiers`]）。
@@ -594,6 +602,7 @@ impl<B: VrBackend> Kernel<B> {
             hand_shortcut: LongPress::default(),
             os_keyboard: None,
             pending_os_input: Vec::new(),
+            pending_desktop_ime: Vec::new(),
             click_modifiers: Vec::new(),
             click_target: 0,
             click_generation: 0,
@@ -899,6 +908,7 @@ impl<B: VrBackend> Kernel<B> {
         let polled = Instant::now();
         self.poll_desktop();
         self.flush_os_input();
+        self.flush_desktop_ime();
         // ボタン（左手の X）は二回押し、骨格だけの手（向きが分かる）は長押し。
         let held = |hand: bool| {
             frame
@@ -1093,6 +1103,17 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.ime = Some(ime);
     }
 
+    /// OS の入力欄へ出す部品の状態と、入力欄の変化（届いた順）。受け取ると空になる。
+    pub fn take_desktop_ime_events(&mut self) -> Vec<subsystems::ime::desktop::Event> {
+        let desktop = self.subsystems.desktop_ime.as_ref();
+        desktop.map_or_else(Vec::new, |d| d.take_events())
+    }
+
+    /// OS の入力欄へ出す部品を差し替える（`boot` は OS のものを使う。テスト用は `Desktop::fixed`）。
+    pub fn set_desktop_ime(&mut self, desktop: subsystems::ime::desktop::Desktop) {
+        self.subsystems.desktop_ime = Some(desktop);
+    }
+
     /// 両目に映る範囲（ランタイムが教えてくれなければ `None`）。頭に付けて視野の端に出すもの（HUD）は、
     /// これを [`vr::Fov::safe`] に通した範囲に置く。
     pub fn fov(&self) -> Option<vr::Fov> {
@@ -1177,6 +1198,8 @@ impl<B: VrBackend> Kernel<B> {
                     ime.send(command);
                 }
             }
+            // 同じフレームのパネルの操作は、要求より後に届く。すぐに送ると、確定した文字列より先に切ることになる。
+            Request::DesktopIme(command) => self.pending_desktop_ime.push(command),
         }
     }
 
@@ -1318,6 +1341,7 @@ impl<B: VrBackend> Kernel<B> {
                 self.configure_speaker(panel, |c| c.layout = layout)
             }
             PanelCommand::TypeToOs { stroke, layout } => self.type_to_os(panel, stroke, layout),
+            PanelCommand::ComposeToOs(command) => self.compose_to_os(panel, command),
         }
     }
 

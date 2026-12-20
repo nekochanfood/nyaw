@@ -78,6 +78,7 @@ impl Backend {
                 caps_lock: GetKeyState(0x14) & 1 != 0,
                 num_lock: GetKeyState(0x90) & 1 != 0,
                 error: None,
+                denied: false,
             }
         }
     }

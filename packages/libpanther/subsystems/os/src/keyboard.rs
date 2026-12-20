@@ -5,7 +5,7 @@ use std::{
     io,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
         mpsc,
     },
     thread,
@@ -33,6 +33,8 @@ pub struct Settings {
     pub caps_lock: bool,
     pub num_lock: bool,
     pub error: Option<String>,
+    /// OS が入力の送信を断った（Wayland の portal で、キーの送信を許されなかった）。
+    pub denied: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -246,6 +248,8 @@ impl Host for platform::Backend {
 pub struct Watcher {
     state: Arc<Mutex<Settings>>,
     commands: mpsc::Sender<Command>,
+    /// 送り終えていない入力の数。
+    left: Arc<AtomicUsize>,
 }
 
 #[cfg(windows)]
@@ -270,6 +274,8 @@ impl Watcher {
         let state = Arc::new(Mutex::new(Settings::default()));
         let shared = state.clone();
         let (commands, receiver) = mpsc::channel();
+        let left = Arc::new(AtomicUsize::new(0));
+        let sending = left.clone();
         thread::spawn(move || {
             let mut backend = create();
             let mut last_error = None;
@@ -302,10 +308,13 @@ impl Watcher {
                                 None => Ok(()),
                             }
                         };
-                        let mut updated = settings;
+                        // 送った後の状態を取り直してから知らせ、その後で送り終えたことにする（送る間に、OS が送信を断った
+                        // ことが分かることがある。呼び出し側は、送り終えたと見てから状態を読む）。
+                        let mut updated = backend.settings();
                         last_error = result.err().map(|e| e.to_string());
                         updated.error = last_error.clone().or(updated.error);
                         *shared.lock().unwrap() = updated;
+                        sending.fetch_sub(1, Ordering::AcqRel);
                     }
                     Ok(Command::Hold {
                         id,
@@ -377,7 +386,11 @@ impl Watcher {
                 }
             }
         });
-        Self { state, commands }
+        Self {
+            state,
+            commands,
+            left,
+        }
     }
 
     pub fn settings(&self) -> Settings {
@@ -398,9 +411,18 @@ impl Watcher {
     }
 
     pub fn send(&self, target: u64, output: Output) -> io::Result<()> {
+        self.left.fetch_add(1, Ordering::AcqRel);
         self.commands
             .send(Command::Send { target, output })
-            .map_err(|_| io::Error::other("keyboard worker stopped"))
+            .map_err(|_| {
+                self.left.store(0, Ordering::Release);
+                io::Error::other("keyboard worker stopped")
+            })
+    }
+
+    /// 頼んだ入力を、まだ OS へ送り終えていない。
+    pub fn busy(&self) -> bool {
+        self.left.load(Ordering::Acquire) > 0
     }
 }
 

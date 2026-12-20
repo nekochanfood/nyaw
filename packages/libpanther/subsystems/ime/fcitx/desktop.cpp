@@ -1,0 +1,340 @@
+// 利用者のデスクトップの fcitx5 に読み込ませるアドオン。このアプリが変換した文字列を、フォーカスのある入力欄に出す。
+//
+// 変換はしない。アプリから受け取った変換中の文字列を入力欄に下線付きで出し、確定した文字列を入れるだけである。候補は
+// 受け取らない（アプリのキーボードに出る）。利用者が選んでいる入力メソッドは切り替えないので、物理キーボードの入力は
+// 変わらず、アプリが落ちても、使えない入力メソッドが選ばれたまま残ることはない。
+//
+// fcitx5 の D-Bus の接続に、パス `/panther/desktop`、インターフェース `panther.Desktop3` で次を公開する。
+//
+// - `Claim() -> s`: アドオンを使う。最初に頼んだ接続だけが使え、その接続が切れるまで、ほかの接続には空の文字列を返す。使える
+//   接続には合言葉を返す（同じ接続が頼み直せば、同じ合言葉）。ほかのメソッドは、使える接続から合言葉を付けて呼んだときだけ働く。
+//   同じ利用者のほかのプログラムが、入力欄に文字を入れたり、入力欄の様子を知ったりしないようにする。
+// - `Preedit(s token, a(sb) segments, i cursor) -> b`: 変換中の文字列を出す。`segments` は文節の字と、変換の対象かどうか。
+//   `cursor` はバイト単位の位置で、負なら出さない。空の `segments` は、出していた文字列を消す。
+// - `Commit(s token, s text, t field) -> b`: 出していた文字列を消し、`text` を確定した文字列として入れる。`field` は入れる先の
+//   入力欄の番号で、今の入力欄と違えば入れない（確定するまでにフォーカスが別の入力欄へ移ったとき）。
+// - `State(s token) -> (bbt)`: 文字を入れられる入力欄があるか、伏せる欄（パスワードなど）か、その入力欄の番号。番号は、入力欄が
+//   フォーカスを得るたびに新しくなる。
+// - シグナル `Changed(bbt)`: `State` の中身が変わった。使っている接続にだけ送る。
+// - シグナル `Cancelled()`: 出していた文字列を、アプリの依頼によらず消した（物理キーボードで打った、入力欄がリセットされた）。
+//   入力欄を離れたときも出していた文字列は消すが、知らせるのは `Changed` だけにする（アプリは変換を続け、次の入力欄に出し直す）。
+//   使っている接続にだけ送る。
+//
+// 返り値の `b` は、入れる先の入力欄があったか（利用者の入力メソッドが変換中の文字列を出している欄には出さない）。伏せる欄には `Preedit` を出さない。
+//
+// インターフェースを変えたら、名前の番号を上げる。fcitx5 は読み込んだ古いアドオンを再起動するまで使い続けるので、
+// アプリが古いアドオンと話さないようにする。
+
+#include <fcitx-module/dbus/dbus_public.h>
+#include <fcitx-utils/capabilityflags.h>
+#include <fcitx-utils/dbus/bus.h>
+#include <fcitx-utils/dbus/message.h>
+#include <fcitx-utils/dbus/objectvtable.h>
+#include <fcitx-utils/dbus/servicewatcher.h>
+#include <fcitx-utils/textformatflags.h>
+#include <fcitx/addonfactory.h>
+#include <fcitx/addoninstance.h>
+#include <fcitx/addonmanager.h>
+#include <fcitx/event.h>
+#include <fcitx/inputcontext.h>
+#include <fcitx/inputpanel.h>
+#include <fcitx/instance.h>
+#include <fcitx/text.h>
+
+#include <sys/random.h>
+
+#include <chrono>
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <tuple>
+#include <vector>
+
+namespace {
+
+using Segment = fcitx::dbus::DBusStruct<std::string, bool>;
+/// 入力欄があるか、伏せる欄か、入力欄の番号。
+using Field = std::tuple<bool, bool, uint64_t>;
+
+class Desktop final : public fcitx::AddonInstance, public fcitx::dbus::ObjectVTable<Desktop> {
+public:
+    explicit Desktop(fcitx::Instance *instance) : instance_(instance) {
+        auto *dbus = instance->addonManager().addon("dbus", true);
+        if (!dbus) {
+            return;
+        }
+        auto *bus = dbus->call<fcitx::IDBusModule::bus>();
+        services_ = std::make_unique<fcitx::dbus::ServiceWatcher>(*bus);
+        bus->addObjectVTable("/panther/desktop", "panther.Desktop3", *this);
+        using fcitx::EventType;
+        using fcitx::EventWatcherPhase;
+        // 物理キーボードで打ったら、利用者の入力メソッドが処理する前に、出していた文字列を消す。
+        watch(EventType::InputContextKeyEvent, EventWatcherPhase::PreInputMethod,
+              [this](fcitx::Event &event) {
+                  auto &key = static_cast<fcitx::KeyEvent &>(event);
+                  if (!key.isRelease() && key.inputContext() == shown_.get()) {
+                      cancel();
+                  }
+              });
+        watch(EventType::InputContextFocusOut, EventWatcherPhase::PreInputMethod,
+              [this](fcitx::Event &event) {
+                  auto *ic = static_cast<fcitx::InputContextEvent &>(event).inputContext();
+                  // ウィンドウを切り替える間に入力欄が一時的に無くなっても、アプリは変換を続ける。文字列は離れた欄から消す。
+                  if (ic == shown_.get()) {
+                      clear();
+                  }
+                  // この時点では、まだフォーカスが残って見える。
+                  notify(ic);
+              });
+        watch(EventType::InputContextReset, EventWatcherPhase::PreInputMethod,
+              [this](fcitx::Event &event) {
+                  if (static_cast<fcitx::InputContextEvent &>(event).inputContext() ==
+                      shown_.get()) {
+                      cancel();
+                  }
+              });
+        // フォーカスを得るたびに、入力欄に新しい番号を付ける（同じウィンドウの中で入力欄を移っても、同じ InputContext の
+        // ことがある）。確定は、頼んだときの番号の入力欄にだけ入れる。
+        watch(EventType::InputContextFocusIn, EventWatcherPhase::PostInputMethod,
+              [this](fcitx::Event &event) {
+                  numbered_ = static_cast<fcitx::InputContextEvent &>(event).inputContext()->watch();
+                  number_ = ++numbers_;
+                  notify(nullptr);
+              });
+        // 出している欄が伏せる欄になったら、出していた文字列を消す。
+        watch(EventType::InputContextCapabilityChanged, EventWatcherPhase::PostInputMethod,
+              [this](fcitx::Event &event) {
+                  auto *ic = static_cast<fcitx::InputContextEvent &>(event).inputContext();
+                  if (ic == shown_.get() && secret(ic)) {
+                      clear();
+                  }
+                  notify(nullptr);
+              });
+    }
+
+private:
+    /// 文字を入れる先の入力欄。
+    fcitx::InputContext *focused() {
+        auto *ic = instance_->lastFocusedInputContext();
+        return ic && ic->hasFocus() ? ic : nullptr;
+    }
+
+    static bool secret(fcitx::InputContext *ic) {
+        return ic->capabilityFlags().testAny(
+            fcitx::CapabilityFlags{fcitx::CapabilityFlag::Password, fcitx::CapabilityFlag::Sensitive});
+    }
+
+    /// 今の入力欄。`leaving` は、フォーカスを失う途中の入力欄。
+    Field field(fcitx::InputContext *leaving) {
+        auto *ic = focused();
+        if (!ic || ic == leaving) {
+            return {false, false, 0};
+        }
+        return {true, secret(ic), number(ic)};
+    }
+
+    /// 入力欄の番号。フォーカスを得るたびに新しくする（アドオンを読み込む前からフォーカスのある欄には、初めて尋ねたときに付ける）。
+    uint64_t number(fcitx::InputContext *ic) {
+        if (numbered_.get() != ic) {
+            numbered_ = ic->watch();
+            number_ = ++numbers_;
+        }
+        return number_;
+    }
+
+    void notify(fcitx::InputContext *leaving) {
+        auto now = field(leaving);
+        if (now != reported_) {
+            reported_ = now;
+            tell(now);
+        }
+    }
+
+    /// 入力欄の様子を、使っている接続にだけ知らせる。
+    void tell(const Field &field) {
+        if (holder_.empty()) {
+            return;
+        }
+        auto message = changedSignal.createSignal();
+        message.setDestination(holder_);
+        message << std::get<0>(field) << std::get<1>(field) << std::get<2>(field);
+        message.send();
+    }
+
+    /// 呼んだのが、使っている接続で、合言葉も同じか。
+    bool allowed(const std::string &token) {
+        auto *message = currentMessage();
+        if (holder_.empty() || !message || message->sender() != holder_ || token.size() != token_.size()) {
+            return false;
+        }
+        // どこまで同じかで時間が変わらないように比べる。
+        unsigned char differ = 0;
+        for (size_t i = 0; i < token.size(); ++i) {
+            differ |= static_cast<unsigned char>(token[i] ^ token_[i]);
+        }
+        return !differ;
+    }
+
+    std::string claim() {
+        auto *message = currentMessage();
+        if (!message) {
+            return {};
+        }
+        auto sender = message->sender();
+        if (!holder_.empty()) {
+            return sender == holder_ ? token_ : std::string();
+        }
+        unsigned char bytes[16];
+        if (getrandom(bytes, sizeof(bytes), 0) != static_cast<ssize_t>(sizeof(bytes))) {
+            return {};
+        }
+        static constexpr char kDigits[] = "0123456789abcdef";
+        std::string token;
+        for (auto byte : bytes) {
+            token += kDigits[byte >> 4];
+            token += kDigits[byte & 15];
+        }
+        // 使っている接続が切れたら（アプリが終わるか落ちた）、出していた文字列を消し、ほかの接続が使えるようにする。切れたことを
+        // 知る手段を用意できなければ、使わせない（切れた後も、ほかの接続が使えなくなる）。
+        auto watching = services_->watchService(
+            sender, [this](const std::string &, const std::string &, const std::string &now) {
+                if (now.empty()) {
+                    release();
+                }
+            });
+        if (!watching) {
+            return {};
+        }
+        holder_ = sender;
+        token_ = token;
+        holding_ = std::move(watching);
+        return token_;
+    }
+
+    void release() {
+        clear();
+        holder_.clear();
+        token_.clear();
+        holding_.reset();
+    }
+
+    /// 出していた文字列を消す。
+    void clear() {
+        if (auto *ic = shown_.get()) {
+            show(ic, fcitx::Text());
+        }
+        shown_.unwatch();
+    }
+
+    void cancel() {
+        clear();
+        if (!holder_.empty()) {
+            auto message = cancelledSignal.createSignal();
+            message.setDestination(holder_);
+            message.send();
+        }
+    }
+
+    static void show(fcitx::InputContext *ic, const fcitx::Text &text) {
+        ic->inputPanel().setClientPreedit(text);
+        ic->updatePreedit();
+    }
+
+    bool preedit(const std::string &token, const std::vector<Segment> &segments, int32_t cursor) {
+        if (!allowed(token)) {
+            return false;
+        }
+        auto *ic = focused();
+        if (!ic || secret(ic)) {
+            clear();
+            return false;
+        }
+        if (shown_.get() != ic) {
+            clear();
+            // 利用者の入力メソッドが変換中の文字列を出していれば、上書きしない（消すと元に戻せない）。
+            if (!ic->inputPanel().clientPreedit().toString().empty()) {
+                return false;
+            }
+        }
+        fcitx::Text text;
+        for (const auto &segment : segments) {
+            // DontCommit が無いと、入力欄を離れたときに fcitx5 が確定してしまう。
+            fcitx::TextFormatFlags format{fcitx::TextFormatFlag::Underline,
+                                          fcitx::TextFormatFlag::DontCommit};
+            if (std::get<1>(segment)) {
+                format |= fcitx::TextFormatFlag::HighLight;
+            }
+            text.append(std::get<0>(segment), format);
+        }
+        if (text.empty()) {
+            clear();
+            return true;
+        }
+        text.setCursor(cursor);
+        shown_ = ic->watch();
+        show(ic, text);
+        return true;
+    }
+
+    bool commit(const std::string &token, const std::string &text, uint64_t field) {
+        if (!allowed(token)) {
+            return false;
+        }
+        auto *ic = focused();
+        clear();
+        // 頼んだ後にフォーカスが移った入力欄には入れない。
+        if (!ic || number(ic) != field) {
+            return false;
+        }
+        ic->commitString(text);
+        return true;
+    }
+
+    /// 今の入力欄を返し、`Changed` でも知らせる。返事とシグナルの順は決まらないので、アプリはシグナルの方を使う。
+    Field state(const std::string &token) {
+        if (!allowed(token)) {
+            return {false, false, 0};
+        }
+        reported_ = field(nullptr);
+        tell(reported_);
+        return reported_;
+    }
+
+    template <typename F>
+    void watch(fcitx::EventType type, fcitx::EventWatcherPhase phase, F handler) {
+        watchers_.emplace_back(instance_->watchEvent(type, phase, std::move(handler)));
+    }
+
+    FCITX_OBJECT_VTABLE_METHOD(claim, "Claim", "", "s");
+    FCITX_OBJECT_VTABLE_METHOD(preedit, "Preedit", "sa(sb)i", "b");
+    FCITX_OBJECT_VTABLE_METHOD(commit, "Commit", "sst", "b");
+    FCITX_OBJECT_VTABLE_METHOD(state, "State", "s", "bbt");
+    FCITX_OBJECT_VTABLE_SIGNAL(changed, "Changed", "bbt");
+    FCITX_OBJECT_VTABLE_SIGNAL(cancelled, "Cancelled", "");
+
+    fcitx::Instance *instance_;
+    std::unique_ptr<fcitx::dbus::ServiceWatcher> services_;
+    /// 変換中の文字列を出している入力欄。
+    fcitx::TrackableObjectReference<fcitx::InputContext> shown_;
+    /// アドオンを使っている接続（D-Bus の一意の名前）と合言葉、その接続の監視。
+    std::string holder_;
+    std::string token_;
+    std::unique_ptr<fcitx::HandlerTableEntry<fcitx::dbus::ServiceWatcherCallback>> holding_;
+    Field reported_{false, false, 0};
+    /// 番号を付けた入力欄と、その番号。
+    fcitx::TrackableObjectReference<fcitx::InputContext> numbered_;
+    uint64_t number_ = 0;
+    // fcitx5 を起動し直すと、番号は別の値から始まる（前の fcitx5 宛ての確定を、新しい入力欄に入れない）。
+    uint64_t numbers_ = static_cast<uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
+    std::vector<std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>> watchers_;
+};
+
+class Factory : public fcitx::AddonFactory {
+    fcitx::AddonInstance *create(fcitx::AddonManager *manager) override {
+        return new Desktop(manager->instance());
+    }
+};
+
+} // namespace
+
+FCITX_ADDON_FACTORY(Factory)
