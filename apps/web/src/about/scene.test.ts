@@ -51,12 +51,12 @@ describe("toScene", () => {
   it("移り変わりの絵のコマ数は、縦に並んだパネルの縦横比の絵の数", () => {
     const quads = capture("light-ja");
     const strips = {
-      bar: { src: "b.webp", width: 2048, height: 236 * 31 },
-      nav: { src: "n.webp", width: 1056, height: 236 * 15 },
+      bar: { src: "b.webp", width: 848, height: 236 * 31, full: 2048 },
+      nav: { src: "n.webp", width: 1056, height: 236 * 15, full: 1056 },
     };
     const { bar, nav } = toScene(quads, { ...files, strips });
-    expect(bar.strip).toEqual({ src: "b.webp", frames: 31 });
-    expect(nav.strip).toEqual({ src: "n.webp", frames: 15 });
+    expect(bar.strip).toEqual({ src: "b.webp", frames: 31, share: 848 / 2048 });
+    expect(nav.strip).toEqual({ src: "n.webp", frames: 15, share: 1 });
     expect(toScene(quads, files).bar.strip).toBeUndefined();
   });
 

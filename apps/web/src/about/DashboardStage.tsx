@@ -180,7 +180,8 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
     const camera = new OrthographicCamera(-1, 1, 1, -1, 1, DISTANCE * 2);
     const [world, panelWorld] = [new World(), new World()];
     const panelObject = new CSS3DObject(panel);
-    panel.className = "overflow-hidden";
+    // 角は通常の角丸。スーパーエリプスの切り抜きは、大きさが変わるフレームごとに GPU がマスクを描き直すので重い
+    panel.className = "overflow-hidden [corner-shape:round]";
     panel.style.pointerEvents = "none";
     const [bar, nav] = [makePlate(), makePlate()];
     world.add(bar.object, nav.object);
@@ -338,8 +339,8 @@ function show(
   const i = Math.min(Math.max(Math.floor((played / 1000) * STRIP_FPS), 0), strip.frames - 1);
   Object.assign(sprite.style, {
     backgroundImage: `url("${strip.src}")`,
-    backgroundSize: `100% ${strip.frames * 100}%`,
-    backgroundPosition: `0 ${strip.frames > 1 ? (i / (strip.frames - 1)) * 100 : 0}%`,
+    backgroundSize: `${strip.share * 100}% ${strip.frames * 100}%`,
+    backgroundPosition: `50% ${strip.frames > 1 ? (i / (strip.frames - 1)) * 100 : 0}%`,
   });
 }
 
