@@ -118,7 +118,7 @@ pub struct Navigation<P: Clone + PartialEq + 'static> {
     on_back: OnBack,
     /// 画面の地（上の画面が下の画面を隠す）。
     background: u32,
-    /// 画面の右の角丸（px）。親の角丸に合わせる。
+    /// 表示枠の右の角丸（px）。親の角丸に合わせる。
     right_radius: f32,
     /// 積み下ろしで画面が動く距離（幅に対する割合）を抑え、代わりに透明度を入れ替える。指に付くスワイプは常に全幅。
     fade_shift: Option<f32>,
@@ -145,7 +145,7 @@ impl<P: Clone + PartialEq + 'static> Navigation<P> {
         self
     }
 
-    /// 画面の右の角を丸める（親のパネルの角を、画面の地が覆わないように）。
+    /// 表示枠の右の角を丸め、移動中の画面もその角に沿って切り抜く。
     pub fn rounded_right(mut self, radius: f32) -> Self {
         self.right_radius = radius;
         self
@@ -486,7 +486,6 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                 .w_full()
                 .left(px(x))
                 .bg(rgba(background))
-                .rounded_r(px(right_radius))
                 .child(render(p, window, cx));
             if alpha < 1.0 {
                 d = d.opacity(alpha);
@@ -508,6 +507,8 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
             .relative()
             .size_full()
             .overflow_hidden()
+            .rounded_r(px(right_radius))
+            .clip_rounded()
             .child(watch);
         if let Some((b, level)) = &below {
             // 下の画面は上の画面の隣に並ぶ（押し出す・引っ張る）。上の画面が抜けきると定位置。
