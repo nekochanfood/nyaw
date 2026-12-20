@@ -1353,7 +1353,7 @@ test("目次ボタンは幅を広げてから新しい見出しを見せ、前�
   await expect(trigger).toHaveText("目次");
   // 2 回目からも動くことを確かめる
   for (const name of ["必要なツールと依存パッケージ", "ビルドと起動", "開発向けの起動オプション"]) {
-    const { from, to, resizing, sliding } = await trigger.evaluate(async (button, name) => {
+    const transition = await trigger.evaluate(async (button, name) => {
       const heading = [...document.querySelectorAll("#nd-page h2")].find((h) =>
         h.textContent!.includes(name),
       )!;
@@ -1396,24 +1396,35 @@ test("目次ボタンは幅を広げてから新しい見出しを見せ、前�
         }
         const widthTiming = fit.getComputedTiming();
         const textTiming = enter.getComputedTiming();
+        const resizeEnd = Number(widthTiming.endTime);
+        const enterStart = textTiming.delay ?? 0;
         const from = seek(0);
         // 終了イベントで前の名前が外れる前に、最終幅を読む
-        const to = seek(Math.max(Number(widthTiming.endTime), Number(textTiming.endTime)) - 0.01);
+        const to = seek(Math.max(resizeEnd, Number(textTiming.endTime)) - 0.01);
         const width = seek((widthTiming.delay ?? 0) + Number(widthTiming.activeDuration) / 2);
         const resizing = { width, entering: visible(next), leaving: visible(previous) };
-        const slideWidth = seek((textTiming.delay ?? 0) + Number(textTiming.activeDuration) / 2);
-        return { from, to, resizing, sliding: { width: slideWidth, entering: visible(next) } };
+        const slideWidth = seek(enterStart + Number(textTiming.activeDuration) / 2);
+        return {
+          from,
+          to,
+          resizing,
+          sliding: { width: slideWidth, entering: visible(next) },
+          resizeEnd,
+          enterStart,
+        };
       } finally {
         Element.prototype.animate = animate;
         for (const animation of animations) animation.finish();
       }
     }, name);
+    const { from, to, resizing, sliding, resizeEnd, enterStart } = transition;
     await expect(trigger).toHaveText(`目次: ${name}`);
     expect(resizing.width, name).toBeGreaterThan(Math.min(from, to));
     expect(resizing.width, name).toBeLessThan(Math.max(from, to));
     expect(resizing.entering, name).toBe(to < from);
     expect(resizing.leaving, name).toBe(to > from);
     expect(sliding, name).toEqual({ width: Math.max(from, to), entering: true });
+    if (to > from) expect(enterStart, name).toBeGreaterThanOrEqual(resizeEnd);
   }
 });
 
