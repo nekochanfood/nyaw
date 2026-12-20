@@ -91,6 +91,7 @@ Install the Rust toolchain (Cargo 1.95 or later), Git, CMake, and a C++ compiler
 | --- | --- |
 | `--novr` | Launch the desktop window emulator without VR hardware. |
 | `--plugins=<dir>` | Load plugins from a development directory separate from the install directory without approval dialogs, with hot reload enabled (repeatable; pointing at the install directory still requires approval). |
+| `--enable-plugins-if-you-know-what-youre-doing` | Run plugins even when nyaw has administrator (root on Linux) privileges. Without it, an elevated nyaw turns all plugins off. A harmful plugin could misuse those privileges, so leave this off unless you have a reason. |
 | `--profile[=<path>]` | Enable frame-time profiling and write CSV output (defaults to `profile.csv` in the log directory). |
 | `--console` | Attach to a terminal or console window to view logs on release builds. |
 

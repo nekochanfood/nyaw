@@ -49,4 +49,36 @@ describe("角の凹み", () => {
     expect(d).not.toContain("-40");
     expect(d).not.toContain("Z");
   });
+
+  describe("上から降りてくる隣のボタン", () => {
+    const step = button + NOTCH_GAP;
+    const at = (y: number) => notchPath(r, r, NOTCH_FILLET, 0, { step, y });
+
+    it("上辺の外では、隣のないときと同じ形になる", () => {
+      expect(at(-r)).toBe(notchPath(r, r, NOTCH_FILLET));
+    });
+
+    it("降りきると、横に伸ばした凹みと同じ点を通る", () => {
+      const long = notchPath(r, r, NOTCH_FILLET, step);
+      const down = at(r);
+      for (const point of [
+        `${r + step}.00 ${2 * r}.00`,
+        long.match(/A\S+ \S+ 0 0 1 \S+ 0 L.*/)![0],
+      ])
+        expect(down).toContain(point);
+    });
+
+    it("途中の形は途切れず、少し動かしても大きく跳ばない", () => {
+      let previous: number[] | null = null;
+      for (let y = -r + 0.5; y < r; y += 0.25) {
+        const d = at(y);
+        expect(d).not.toContain("NaN");
+        // 隣の凹みにつながった後の、曲線の端の点（つなぐ円弧の半径は、平らに近づくほど際限なく大きくなるので除く）
+        const ends = [...d.matchAll(/ 0 0 [01] (\S+) (\S+)/g)].flatMap((m) => [+m[1]!, +m[2]!]);
+        if (previous?.length === ends.length)
+          ends.forEach((v, i) => expect(Math.abs(v - previous![i]!)).toBeLessThan(4));
+        previous = ends;
+      }
+    });
+  });
 });

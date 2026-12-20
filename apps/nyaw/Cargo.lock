@@ -4042,6 +4042,7 @@ dependencies = [
 name = "net"
 version = "0.1.0"
 dependencies = [
+ "if-addrs",
  "mdns-sd",
  "os",
  "serde_json",

@@ -2,8 +2,8 @@
 //! 同じ順で進める。
 //!
 //! 1. ロゴのイントロを画面の中央で再生する。ほかの要素は隠し、操作も受け付けない。
-//! 2. ロゴの斜めの帯が動き出したら、背景の丸のイントロを始める。
-//!    同時に、地の色が通常のテーマのカードの色から、中央から広がる丸でブランド化されたテーマの色へ、丸と同じ時間と曲線で
+//! 2. ワイプの中間で丸が見えるように、背景の丸のイントロを始める。
+//!    右耳が動く0.5秒前から、地の色が通常のテーマのカードの色から、中央から広がる丸でブランド化されたテーマの色へ、丸と同じ緩急で1秒かけて
 //!    塗り替わる（サイトの `apps/web/src/styles.css` の `.brand-wipe`。`wipe.rs`）。丸は、ブランドの色になった側にだけ見える。
 //! 3. 丸が全部入ったら（ロゴの再生はそれより先に終わる）、ロゴを置き場所へ移しながら、ほかの要素を浮かび上がらせる。
 //!
@@ -13,7 +13,7 @@
 use std::time::{Duration, Instant};
 
 use design::animation::Motion;
-use design::{IntroWatch, SWEEP_FRAME};
+use design::{IntroWatch, RIGHT_EAR_FRAME};
 
 use crate::bubbles;
 
@@ -26,7 +26,7 @@ pub struct Stage {
     /// 背景の丸のイントロを始める時刻。ロゴを読み込む間は `None`。
     pub bubbles: Option<Instant>,
     /// 地の色の塗り替えで広がった丸の大きさ（0 は通常のテーマのカードの色のまま、1 は四隅まで届いて全部ブランドの色）。
-    /// 丸のイントロと一緒に 0 から 1 へ進む。イントロを始める前は 0。最初のイントロを終えたあとは 1。
+    /// 丸と一緒に 0 から 1 へ進む。イントロを始める前は 0。最初のイントロを終えたあとは 1。
     pub brand: f32,
     /// ロゴが画面の中央から置き場所へ移った割合（1 が置き場所）。
     pub settle: f32,
@@ -49,9 +49,11 @@ pub struct Intro {
     fallback: Option<Instant>,
 }
 
-/// ロゴを始めてから、斜めの帯が動き出すまで。
+/// ロゴを始めてから、丸を始めるまで。
 fn sweep() -> Duration {
-    Duration::from_secs_f64(SWEEP_FRAME / LOGO_FRAME_RATE)
+    Duration::from_secs_f64(RIGHT_EAR_FRAME / LOGO_FRAME_RATE)
+        - Duration::from_millis(Motion::Gather.duration_ms()) / 2
+        - Duration::from_millis(300)
 }
 
 impl Intro {
@@ -67,11 +69,15 @@ impl Intro {
             .or_else(|| status.started.map(|at| at + sweep()));
         // 塗り替えを見せるのは最初のイントロだけ。ほかの画面から戻ったときは、はじめからブランドの色にする
         let brand = if animated && !self.shown {
-            bubbles
-                .and_then(|at| now.checked_duration_since(at))
-                .map_or(0.0, |since| {
-                    Motion::Gather.ease(Motion::Gather.progress(since).min(1.0))
+            self.fallback
+                .or_else(|| {
+                    status.started.map(|at| {
+                        at + Duration::from_secs_f64(RIGHT_EAR_FRAME / LOGO_FRAME_RATE)
+                            - Duration::from_millis(500)
+                    })
                 })
+                .and_then(|at| now.checked_duration_since(at))
+                .map_or(0.0, design::intro_wipe)
         } else {
             1.0
         };
@@ -166,21 +172,21 @@ mod tests {
     }
 
     #[test]
-    fn the_brand_comes_in_with_the_bubbles() {
+    fn the_brand_wipe_is_halfway_at_the_right_ear_twitch() {
         let t0 = Instant::now();
         let mut intro = Intro::default();
         assert_eq!(intro.stage(t0, true).brand, 0.0);
         started(&intro, t0);
-        let sweep_at = t0 + sweep();
+        let sweep_at = t0 + Duration::from_millis(900);
+        assert_eq!(intro.stage(t0, true).bubbles, Some(sweep_at));
         assert_eq!(
-            intro.stage(sweep_at - Duration::from_millis(1), true).brand,
+            intro.stage(t0 + Duration::from_millis(1500), true).brand,
             0.0
         );
-        let mid = intro
-            .stage(sweep_at + Duration::from_millis(800), true)
-            .brand;
-        assert!(mid > 0.0 && mid < 1.0);
-        let end = sweep_at + Duration::from_millis(Motion::Gather.duration_ms());
+        let mid = intro.stage(t0 + Duration::from_secs(2), true).brand;
+        assert!((mid - 0.5).abs() < 0.001);
+        let end = t0 + Duration::from_millis(2500);
+        assert!(intro.stage(t0 + Duration::from_millis(2400), true).brand < 1.0);
         assert_eq!(intro.stage(end, true).brand, 1.0);
         // 動きのないときは、はじめからブランド化されたテーマ
         assert_eq!(Intro::default().stage(t0, false).brand, 1.0);

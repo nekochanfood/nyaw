@@ -1,6 +1,6 @@
 import { Collapsible } from "@base-ui/react/collapsible";
 import { CaretDown } from "@phosphor-icons/react/dist/csr/CaretDown";
-import Link from "fumadocs-core/link";
+import { Link } from "@tanstack/react-router";
 import type { Folder, Node } from "fumadocs-core/page-tree";
 import {
   createContext,
@@ -67,7 +67,7 @@ export function PageList({
     <LineMotionProvider nodes={nodes} url={url}>
       <ul className="flex flex-col gap-0.5">
         {nodes.map((node) => (
-          <li key={node.$id}>
+          <li key={node.$id} data-menu-item>
             <Entry
               node={node}
               url={url}
@@ -98,7 +98,7 @@ function Entry({ node, url, onNavigate, padding, depth, onHover }: EntryProps) {
   const current = node.url === url;
   return (
     <Link
-      href={node.url}
+      to={node.url}
       aria-current={current ? "page" : undefined}
       onClick={onNavigate}
       onMouseEnter={() => onHover?.(true)}
@@ -271,7 +271,7 @@ function LinedCategory(props: CategoryProps) {
   );
 }
 
-/** 本文の左の目次。狭い画面では出さず、本文の上の帯（DocsBar）からページ一覧を開く */
+/** 本文の左の目次。狭い画面では出さず、左上の角のボタン（PageSheet）からページ一覧を開く */
 export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
   const t = useT("docs");
   return (

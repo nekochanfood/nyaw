@@ -42,11 +42,26 @@ permissions = ["media"]
 
 ## 権限
 
-nyaw の状態を読み取ったり操作したりする API は、`permissions` に宣言したプラグインにだけ提供されます。未宣言の API は `nil`、未知の権限名は検証エラーになります。
+{/* coderabbit-ai-generated:v1 */}
+
+メディアを読み取ったり操作したりするには、`permissions` に `media` を指定します。未知の権限名は検証エラーになります。
+
+{/* /coderabbit-ai-generated:v1 */}
 
 | 権限名 | 許可される API と機能 |
 | --- | --- |
 | `media` | [`nyaw.media`](/ja/docs/plugins/api/media)、および [`ui.image`](/ja/docs/plugins/api/ui#ui-image)・[`ui.button`](/ja/docs/plugins/api/ui#ui-button) の `media:*` 画像ソース |
+
+{/* coderabbit-ai-generated:v1 */}
+
+### 通信の権限
+
+- **`connect`**: HTTP または WebSocket の接続先をオリジン（スキーム・ホスト・ポート）で列挙します。パスやクエリは指定できません。宣言したスキームに応じて `nyaw.http` または `nyaw.ws` が提供されます。
+- **`[oscquery]`**: `nyaw.osc` が提供され、ローカルネットワークで OSC を受信できるようになります。送信先は `send` にサービス名で列挙します。名前の末尾にはワイルドカード `*` を使えます。
+
+通信の権限は `permissions` に手で追加する必要はありません。宣言から追加され、インストールしたプラグインを有効にするときに確認ダイアログに表示されます。
+
+{/* /coderabbit-ai-generated:v1 */}
 
 ### 承認の流れ
 
@@ -60,8 +75,8 @@ nyaw の状態を読み取ったり操作したりする API は、`permissions`
 />
 
 <Details title="承認の保存先と再承認の条件">
-  - 承認はプラグイン ID・フォルダーパス・許可した権限の組で nyaw の設定領域（`plugins.toml`）に記録されます。
-  - 別のフォルダーへ移した場合や、更新で新しい権限が増えた場合は無効へ戻り、再承認が必要です。
+  - 承認はプラグイン ID ごとに、フォルダーパス・ファイルの中身のハッシュ・許可した権限の組で nyaw の設定領域（`plugin-approvals.toml`）に記録されます。指紋を記録しない以前の版の承認（`plugins.toml`）は引き継がず、以前の版もこの承認を使いません。
+  - 別のフォルダーへ移した場合や、ファイルの中身が承認したときと違う場合は無効へ戻り、再承認が必要です（承認したときと同じ中身に戻すと、承認し直さずに動きます）。開発中は `--plugins` で読み込むと、編集のたびに承認する必要がありません。
   - `--plugins` で起動時に指定した開発中プラグインと同梱プラグインは、確認ダイアログなしで動作します。
 </Details>
 

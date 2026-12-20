@@ -86,7 +86,9 @@ Start-Sleep -Seconds 5
 $package = Join-Path $work 'Counter Download.nyawplugin'
 Compress-Archive -Path (Join-Path $PSScriptRoot '..\plugins\examples\counter') -DestinationPath (Join-Path $work 'counter.zip')
 Move-Item (Join-Path $work 'counter.zip') $package
-Invoke-Checked (Join-Path $app 'nyaw.exe') @("`"$package`"")
+# CI の Windows は管理者の権限で動き、そのままでは nyaw がプラグインを凍結して、インストールできない旨のダイアログで
+# 止まる。ここではインストールの経路を確かめたいので、凍結しない引数を付ける。
+Invoke-Checked (Join-Path $app 'nyaw.exe') @('--enable-plugins-if-you-know-what-youre-doing', "`"$package`"")
 $installedPackage = Join-Path $env:LOCALAPPDATA 'nyaw\plugins\net.chanfoo.nyaw.example.counter.nyawplugin'
 if (-not (Test-Path $installedPackage)) { throw 'opening the plugin package did not install it' }
 $exited = $nyaw.WaitForExit(25000)

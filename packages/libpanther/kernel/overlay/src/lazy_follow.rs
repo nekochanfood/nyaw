@@ -1,11 +1,12 @@
 //! LazyFollow: パネルをユーザーの向く方向へ緩やかに追従させる。
 //!
 //! - [`LazyFollow::hud`] では頭の位置と回転すべてに短い遅れで追従し、視界内の同じ位置に戻る。
-//! - 既定では水平方向（ヨー）のみ参照。ピッチ・ロールは無視し、パネルは直立のまま頭方向（水平）を向く。HMD の高さには追従する。
+//! - 既定では、起きている間は水平方向（ヨー）のみ参照。ピッチ・ロールは無視し、パネルは直立のまま頭方向（水平）を向く。HMD の高さには追従する。
+//!   寝転がっている間は、頭の上をパネルの上とし、顔の正面に追従する（[`Pose::leveled`]）。
 //!   頭より低い・高い所に置くパネルは、[`LazyFollow::facing_head`] で面を頭の位置へ傾けられる（頭のピッチは見ない）。
 //! - 緩追従: 不感帯（[`LazyFollow::dead_zone`]）内は静止、外れると滑らかに回転して追従する。
 //!   小さな首振りではパネルが移動しない。
-//! - 歩行にも追従。頭から水平に一定距離（[`LazyFollow::distance`]）を保つ位置へ遅延追従する。
+//! - 歩行にも追従。頭から前方へ一定距離（[`LazyFollow::distance`]）を保つ位置へ遅延追従する。
 //!
 //! ステートフルな純粋計算のため、ランタイムなしでテスト可能。パネルへの適用は `Overlay::set_lazy_follow`。
 
@@ -23,9 +24,9 @@ const MOVE_TAU: f32 = 0.3;
 /// [`crate::Overlay::set_lazy_follow`] で設定する追従パラメータと現在の状態。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LazyFollow {
-    /// 頭から水平方向に保つ距離（m）。
+    /// 頭から前方（起きている間は水平方向）に保つ距離（m）。
     pub distance: f32,
-    /// 頭の高さからの上下のずれ（m。上が正）。既定は 0（HMD と同じ高さ）。
+    /// 頭の高さからの上下のずれ（m。上が正）。既定は 0（HMD と同じ高さ）。寝転がっている間は頭の上方向を上とする。
     pub height: f32,
     /// 向きの不感帯（rad）。
     pub dead_zone: f32,
@@ -33,19 +34,20 @@ pub struct LazyFollow {
     pub turn_tau: f32,
     /// 位置追従の時定数（秒）。
     pub move_tau: f32,
-    /// 面を頭の位置へ向ける（上下にも傾ける）。偽なら直立のまま水平に頭の方を向く。
+    /// 面を頭の位置へ向ける（上下にも傾ける）。偽なら上下には傾けず、頭の方を向く。
     pub facing_head: bool,
     state: Option<State>,
     hud: bool,
     smoothed_head: Option<Pose>,
 }
 
-/// 追従の現在状態: パネルの位置と、頭から見たパネルの方位（水平角）。
+/// 追従の現在状態: パネルの位置と、追従の向き。
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct State {
     position: Vec3,
-    yaw: f32,
-    /// 方位追従中（不感帯を出てからほぼ追従完了まで）。
+    /// 頭から見たパネルの方向（前方 -Z）と、パネルを立てる上方向（+Y）。[`Pose::leveled`] の向きを追う。
+    frame: Quat,
+    /// 向きの追従中（不感帯を出てからほぼ追従完了まで）。
     chasing: bool,
 }
 
@@ -95,7 +97,7 @@ impl LazyFollow {
     }
 
     /// 面を頭の位置へ向け、頭より低い・高い所では上下にも傾ける（下に置くパネルが垂直すぎて見にくくならない）。
-    /// 傾きは頭とパネルの位置だけで決まり、頭のピッチ・ロールは見ない。
+    /// 起きている間の傾きは頭とパネルの位置だけで決まり、頭のピッチ・ロールは見ない。
     pub fn facing_head(mut self) -> Self {
         self.facing_head = true;
         self
@@ -118,90 +120,64 @@ impl LazyFollow {
         if self.hud {
             return self.step_hud(head, dt);
         }
-        let look = bearing(head.forward());
-        let (mut state, first) = match self.state {
-            Some(s) => (s, false),
+        let up = head.panel_up();
+        // 起きたまま真上・真下を見ている間は水平の向きが決まらないので、今の向きを保つ。
+        let look = (head.forward().cross(up).length() > 1e-3).then(|| head.leveled().orientation);
+        let mut state = match self.state {
+            Some(mut state) => {
+                let off = look.map_or(0.0, |q| state.frame.angle_between(q));
+                if off > self.dead_zone {
+                    state.chasing = true;
+                } else if off < REST {
+                    state.chasing = false;
+                }
+                let k = blend(dt, self.turn_tau);
+                if let Some(look) = look.filter(|_| state.chasing) {
+                    state.frame = state.frame.slerp(look, k);
+                } else if up == Vec3::Y {
+                    // 起き上がった後に、不感帯の分の傾きを残さない。
+                    let level = Quat::from_rotation_arc(state.frame * Vec3::Y, up);
+                    state.frame = Quat::IDENTITY.slerp(level, k) * state.frame;
+                }
+                state.position = state
+                    .position
+                    .lerp(self.target(head, state.frame), blend(dt, self.move_tau));
+                state
+            }
             None => {
-                let yaw = look.unwrap_or(0.0);
-                let position = self.target(head, yaw);
-                (
-                    State {
-                        position,
-                        yaw,
-                        chasing: false,
-                    },
-                    true,
-                )
+                let frame = look.unwrap_or(Quat::IDENTITY);
+                State {
+                    position: self.target(head, frame),
+                    frame,
+                    chasing: false,
+                }
             }
         };
-        if !first && let Some(look) = look {
-            let diff = wrap(look - state.yaw);
-            if diff.abs() > self.dead_zone {
-                state.chasing = true;
-            } else if diff.abs() < REST {
-                state.chasing = false;
-            }
-            if state.chasing {
-                state.yaw = wrap(state.yaw + diff * blend(dt, self.turn_tau));
-            }
-        }
-        if !first {
-            let target = self.target(head, state.yaw);
-            state.position = state.position.lerp(target, blend(dt, self.move_tau));
-        }
+        state.frame = state.frame.normalize();
         self.state = Some(state);
-        // 頭方向を水平に向く（ピッチ・ロールは無視）。頭が真上・真下の場合のみ向きを維持。
-        let to_head = Vec3::new(
-            head.position.x - state.position.x,
-            0.0,
-            head.position.z - state.position.z,
-        );
-        let z =
-            to_head
-                .try_normalize()
-                .unwrap_or(Vec3::new(-state.yaw.sin(), 0.0, state.yaw.cos()));
-        let x = Vec3::Y.cross(z);
-        // 頭の位置へ傾ける: 水平に向けた面を、パネルの左右の軸の周りに、頭を見上げる・見下ろす角度だけ起こす。
-        let (z, y) = if self.facing_head {
-            let rise = head.position.y - state.position.y;
-            let flat = to_head.length();
-            let pitch = rise.atan2(flat.max(1e-3));
-            let tilt = Quat::from_axis_angle(x, -pitch);
-            (tilt * z, tilt * Vec3::Y)
+        // 追従の上方向を保ったまま、頭の方を向く。頭が真上・真下にある場合のみ向きを維持。
+        let up = state.frame * Vec3::Y;
+        let to_head = head.position - state.position;
+        let rise = to_head.dot(up);
+        let flat = to_head - up * rise;
+        let z = flat.try_normalize().unwrap_or(state.frame * Vec3::Z);
+        let x = up.cross(z);
+        // 頭の位置へ傾ける: 上方向に沿って立てた面を、パネルの左右の軸の周りに、頭を見上げる・見下ろす角度だけ起こす。
+        let tilt = if self.facing_head {
+            Quat::from_axis_angle(x, -rise.atan2(flat.length().max(1e-3)))
         } else {
-            (z, Vec3::Y)
+            Quat::IDENTITY
         };
-        Pose::new(state.position, Quat::from_mat3(&Mat3::from_cols(x, y, z)))
-    }
-
-    /// 方位 `yaw` で頭から水平に `distance`、頭の高さ + `height` の位置。
-    fn target(&self, head: &Pose, yaw: f32) -> Vec3 {
-        Vec3::new(
-            head.position.x + yaw.sin() * self.distance,
-            head.position.y + self.height,
-            head.position.z - yaw.cos() * self.distance,
+        Pose::new(
+            state.position,
+            tilt * Quat::from_mat3(&Mat3::from_cols(x, up, z)),
         )
     }
 
-    /// パネルの現在方位（頭から見た水平角）。配置前は `None`。
-    pub fn yaw(&self) -> Option<f32> {
-        if self.hud {
-            return self.smoothed_head.and_then(|p| bearing(p.forward()));
-        }
-        self.state.map(|s| s.yaw)
+    /// 追従の向き `frame` で、頭から前方へ `distance`、上へ `height` の位置。
+    fn target(&self, head: &Pose, frame: Quat) -> Vec3 {
+        head.position + frame * Vec3::new(0.0, self.height, -self.distance)
     }
-}
-
-/// 水平面（XZ）での方位角。-Z（正面）が 0 で +X 方向へ増加。真上・真下を向いている場合は `None`。
-fn bearing(forward: Vec3) -> Option<f32> {
-    let flat = Vec3::new(forward.x, 0.0, forward.z);
-    (flat.length() > 1e-3).then(|| flat.x.atan2(-flat.z))
-}
-
-/// 角度を -π〜π の範囲に正規化する。
-fn wrap(a: f32) -> f32 {
-    let tau = std::f32::consts::TAU;
-    (a + std::f32::consts::PI).rem_euclid(tau) - std::f32::consts::PI
 }
 
 /// 時定数 `tau` の指数追従における `dt` 秒での進行割合（0〜1）。
@@ -305,7 +281,7 @@ mod tests {
         // 見上げて首を傾ける。
         let tilted = Pose::new(
             Vec3::new(0.0, 1.6, 0.0),
-            Quat::from_rotation_x(0.8) * Quat::from_rotation_z(0.5),
+            Quat::from_rotation_x(0.4) * Quat::from_rotation_z(0.3),
         );
         let p = settle(&mut lf, &tilted);
         assert!(p.position.abs_diff_eq(flat.position, 1e-2));
@@ -326,19 +302,63 @@ mod tests {
         assert!(normal.y > 0.2);
         assert!((p.orientation * Vec3::X).y.abs() < 1e-4);
         // 見上げても、傾きは変わらない。
-        let up = Pose::new(h.position, Quat::from_rotation_x(0.6));
+        let up = Pose::new(h.position, Quat::from_rotation_x(0.5));
         let q = settle(&mut lf, &up);
         assert!((q.orientation * Vec3::Z).abs_diff_eq(normal, 1e-3));
     }
 
+    /// 寝転がると、起きている間に置いたパネルも顔の正面へ来る。起き上がると、傾きを残さず直立に戻る。
     #[test]
-    fn wraps_the_shortest_way_round() {
-        assert!((wrap(3.5 * std::f32::consts::PI) + 0.5 * std::f32::consts::PI).abs() < 1e-4);
+    fn lying_down_brings_the_panel_in_front_of_the_face_and_sitting_up_levels_it() {
+        use std::f32::consts::{FRAC_PI_2, FRAC_PI_4};
+        let sitting = head(0.0, 1.2, 0.0, 0.4);
+        for (name, lying) in [
+            ("仰向け", Quat::from_rotation_x(FRAC_PI_2)),
+            (
+                "仰向けで首を回す",
+                Quat::from_rotation_x(FRAC_PI_2) * Quat::from_rotation_y(FRAC_PI_4),
+            ),
+            ("右が下", Quat::from_rotation_z(-FRAC_PI_2)),
+            ("左が下", Quat::from_rotation_z(FRAC_PI_2)),
+        ] {
+            let lying = Pose::new(Vec3::new(0.0, 0.3, 0.5), lying);
+            for started_lying in [false, true] {
+                let mut lf = LazyFollow::new(1.0).at_height(-0.2).facing_head();
+                if !started_lying {
+                    settle(&mut lf, &sitting);
+                }
+                let p = lying.inverse() * settle(&mut lf, &lying);
+                let expected = Vec3::new(0.0, -0.2, -1.0);
+                assert!(
+                    p.position.abs_diff_eq(expected, 4e-2),
+                    "{name}: {}",
+                    p.position
+                );
+                assert!((p.orientation * Vec3::Z).dot(-p.position.normalize()) > 0.999);
+                assert!(
+                    (p.orientation * Vec3::X).abs_diff_eq(Vec3::X, 4e-2),
+                    "{name}"
+                );
+
+                // 起き上がる途中（追従が止まりうる角度）を経ても、直立に戻る。
+                let p = settle(&mut lf, &sitting);
+                assert!((p.orientation * Vec3::X).y.abs() < 1e-3, "{name}");
+                assert!((p.position.y - 1.0).abs() < 1e-3, "{name}: {}", p.position);
+            }
+        }
+    }
+
+    #[test]
+    fn turns_the_shortest_way_round() {
         let mut lf = LazyFollow::new(1.0);
-        lf.step(&head(0.0, 0.0, 0.0, 170f32.to_radians()), 0.011);
+        let start = lf.step(&head(0.0, 0.0, 0.0, 170f32.to_radians()), 0.011);
         // 170° → -170° は 20° の差（不感帯内）で、逆回りの 340° を取らない。
-        let p = lf.step(&head(0.0, 0.0, 0.0, -170f32.to_radians()), 0.011);
-        assert!(lf.yaw().unwrap().abs() > 2.9, "{:?}", lf.yaw());
-        let _ = p;
+        let p = settle(&mut lf, &head(0.0, 0.0, 0.0, -170f32.to_radians()));
+        assert!(p.position.abs_diff_eq(start.position, 1e-4), "{p:?}");
+        // 170° → -130° は 60° の差。180° を越える近い方を回り、正面（-Z）側を通らない。
+        for _ in 0..500 {
+            let p = lf.step(&head(0.0, 0.0, 0.0, -130f32.to_radians()), 0.011);
+            assert!(p.position.z > 0.5, "{p:?}");
+        }
     }
 }

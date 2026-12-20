@@ -30,6 +30,7 @@ pub(crate) fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
 }
 
 fn read_bytes(path: &Path) -> Result<Vec<u8>, String> {
+    crate::freeze::check()?;
     os::read_file(path, SIZE_LIMIT).map_err(|e| e.to_string())
 }
 
@@ -50,6 +51,10 @@ pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
     let code = (files.iter()).any(|(p, b)| p == "init.luau" && !b.trim_ascii().is_empty());
     if themes.is_empty() && fonts.is_empty() && !code {
         return Err("the package has no init.luau, themes or fonts".into());
+    }
+    // 実行するときはソースだけを読み込むので、バイトコードの版で動いている版を置き換えない。
+    if (files.iter()).any(|(p, b)| p == "init.luau" && crate::vm::is_bytecode(b)) {
+        return Err("init.luau must be Luau source, not bytecode".into());
     }
     let to = match installed(root, &manifest.id) {
         Some(dir) if os::is_dir(&dir) => {
