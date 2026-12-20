@@ -22,13 +22,13 @@ use zbus::{
     zvariant::DynamicType,
 };
 
-use super::{Event, Field, Host};
+use super::{Aim, Event, Field, Host};
 use crate::{Result, Segment};
 
 const SERVICE: &str = "org.fcitx.Fcitx5";
 const CONTROLLER: (&str, &str) = ("/controller", "org.fcitx.Fcitx.Controller1");
 /// インターフェースを変えたら、`fcitx/desktop.cpp` と揃えて番号を上げる（古いアドオンと話さない）。
-const ADDON: (&str, &str) = ("/panther/desktop", "panther.Desktop4");
+const ADDON: (&str, &str) = ("/panther/desktop", "panther.Desktop5");
 const LIBRARY: &str = "fcitx5-panther-desktop";
 /// fcitx5 が応答するまで待つ上限。
 const CALL_TIMEOUT: Duration = Duration::from_secs(3);
@@ -80,6 +80,7 @@ struct Link {
     generation: Arc<AtomicU64>,
     owner: Owner,
     token: Token,
+    aim: Aimed,
     watcher: Option<JoinHandle<()>>,
 }
 
@@ -91,6 +92,9 @@ type Owner = Arc<Mutex<Option<String>>>;
 /// プログラムが、アドオンを通して入力欄に文字を入れないように）。
 type Token = Arc<Mutex<String>>;
 
+/// 入力欄を探す範囲（[`Aim`]）。fcitx5 が起動し直したら、アドオンに伝え直す。
+type Aimed = Arc<Mutex<Aim>>;
+
 /// シグナルを受け取るスレッドが持つもの。
 struct Watched {
     bus: Connection,
@@ -99,6 +103,7 @@ struct Watched {
     generation: Arc<AtomicU64>,
     owner: Owner,
     token: Token,
+    aim: Aimed,
 }
 
 impl Link {
@@ -128,6 +133,7 @@ impl Link {
         // 尋ねられなくても、つながったと知らせる前（`announce`）にもう一度尋ねる。
         let owner = Owner::default();
         let token = Token::default();
+        let aim = Aimed::default();
         let _ = learn_owner(&bus, &owner, &generation, 0);
         let watched = Watched {
             bus: bus.clone(),
@@ -136,6 +142,7 @@ impl Link {
             generation: generation.clone(),
             owner: owner.clone(),
             token: token.clone(),
+            aim: aim.clone(),
         };
         let watcher = thread::Builder::new()
             .name("ime-desktop-signals".into())
@@ -151,6 +158,7 @@ impl Link {
             generation,
             owner,
             token,
+            aim,
             watcher: Some(watcher),
         })
     }
@@ -165,6 +173,7 @@ impl Host for Link {
             &self.generation,
             &self.owner,
             &self.token,
+            &self.aim,
         );
     }
 
@@ -172,17 +181,38 @@ impl Host for Link {
         let segments: Vec<_> = segments.iter().map(|s| (&s.text, s.focused)).collect();
         let cursor = cursor.and_then(|at| i32::try_from(at).ok()).unwrap_or(-1);
         let token = self.token.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        call(&self.bus, ADDON, "Preedit", &(token, segments, cursor))?;
+        let addon = peer(&self.owner)?;
+        call(
+            &self.bus,
+            &addon,
+            ADDON,
+            "Preedit",
+            &(token, segments, cursor),
+        )?;
         Ok(())
     }
 
     fn commit(&self, text: &str, field: u64) -> Result<()> {
         let token = self.token.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        let reply = call(&self.bus, ADDON, "Commit", &(token, text, field))?;
+        let addon = peer(&self.owner)?;
+        let reply = call(&self.bus, &addon, ADDON, "Commit", &(token, text, field))?;
         match reply.body().deserialize()? {
             true => Ok(()),
             false => Err("the input field lost the focus".into()),
         }
+    }
+
+    fn aim(&self, aim: &Aim) -> Result<()> {
+        self.aim
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone_from(aim);
+        let token = self.token.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        // まだ使っていなければ、使うとき（`ensure`）に伝える。
+        if token.is_empty() {
+            return Ok(());
+        }
+        send_aim(&self.bus, &peer(&self.owner)?, &token, aim)
     }
 }
 
@@ -203,11 +233,12 @@ fn announce(
     generation: &AtomicU64,
     owner: &Owner,
     token: &Token,
+    aim: &Aimed,
 ) {
     let asked = generation.load(Ordering::Acquire);
     // アドオンの答え（`Changed`）を受け取れるよう、尋ねる前に fcitx5 の名前を確かめる。
     let known = learn_owner(bus, owner, generation, asked);
-    let ensured = known.and_then(|()| ensure(bus, target, token));
+    let ensured = known.and_then(|()| ensure(bus, &peer(owner)?, target, token, aim));
     match ensured {
         // 尋ねている間に fcitx5 が替われば、そのことはもう知らせてある（終わったなら切れたと、起動し直したならその後で）。
         _ if generation.load(Ordering::Acquire) != asked => {}
@@ -237,11 +268,17 @@ fn learn_owner(bus: &Connection, owner: &Owner, generation: &AtomicU64, asked: u
 /// アドオンを使い（`Claim`）、今の入力欄を尋ねる（答えは `Changed` で届く）。読み込まれていなければ読み込ませる。登録は、読み込まれて
 /// いるときも、使えたら新しくする（アプリを更新した後に fcitx5 が起動し直すと、新しいアドオンになる）。ほかの接続が使っている
 /// ときは、登録を書き換えない（使っているほかのプロセスのアドオンを、fcitx5 が次に読み込むものごと差し替えない）。
-fn ensure(bus: &Connection, target: &Target, token: &Token) -> Result<()> {
+fn ensure(
+    bus: &Connection,
+    addon: &str,
+    target: &Target,
+    token: &Token,
+    aim: &Aimed,
+) -> Result<()> {
     // 起動し直すたびに別のスレッドで尋ねるので、同じファイルを同時に書かないよう一つずつにする。
     static ENSURING: Mutex<()> = Mutex::new(());
     let _ensuring = ENSURING.lock().unwrap_or_else(|e| e.into_inner());
-    let claimed = match claim(bus) {
+    let claimed = match claim(bus, addon) {
         Ok(claimed) => {
             if !claimed.is_empty()
                 && let Err(e) = register(target)
@@ -252,30 +289,50 @@ fn ensure(bus: &Connection, target: &Target, token: &Token) -> Result<()> {
         }
         Err(_) => {
             register(target)?;
-            call(bus, CONTROLLER, "Refresh", &())?;
-            claim(bus)?
+            call(bus, addon, CONTROLLER, "Refresh", &())?;
+            claim(bus, addon)?
         }
     };
     if claimed.is_empty() {
         return Err("another program is using the fcitx5 addon".into());
     }
     *token.lock().unwrap_or_else(|e| e.into_inner()) = claimed.clone();
-    call(bus, ADDON, "State", &(claimed,))?;
+    let aim = aim.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    send_aim(bus, addon, &claimed, &aim)?;
+    call(bus, addon, ADDON, "State", &(claimed,))?;
+    Ok(())
+}
+
+/// 入力欄を探す範囲をアドオンに伝える。内蔵コンポジタの入力欄は、このプロセスの番号で見分ける。
+fn send_aim(bus: &Connection, addon: &str, token: &str, aim: &Aim) -> Result<()> {
+    let x11 = aim.x11.as_deref().unwrap_or("");
+    let body = (token, aim.embedded, std::process::id(), x11);
+    call(bus, addon, ADDON, "Aim", &body)?;
     Ok(())
 }
 
 /// アドオンを使う。合言葉を返す（ほかの接続が使っていれば空）。
-fn claim(bus: &Connection) -> Result<String> {
-    Ok(call(bus, ADDON, "Claim", &())?.body().deserialize()?)
+fn claim(bus: &Connection, addon: &str) -> Result<String> {
+    Ok(call(bus, addon, ADDON, "Claim", &())?
+        .body()
+        .deserialize()?)
+}
+
+/// 今の fcitx5 の一意の名前。fcitx5 への依頼は、この名前に宛てる。`org.fcitx.Fcitx5` に宛てると、動いていないときに
+/// D-Bus が fcitx5 を起動する（ibus を使う利用者のセッションで起動すると、ibus の役を引き継いでしまう）。
+fn peer(owner: &Owner) -> Result<String> {
+    let owner = owner.lock().unwrap_or_else(|e| e.into_inner());
+    Ok(owner.clone().ok_or("fcitx5 is not running")?)
 }
 
 fn call<B: Serialize + DynamicType>(
     bus: &Connection,
+    to: &str,
     (path, interface): (&str, &str),
     method: &str,
     body: &B,
 ) -> Result<Message> {
-    Ok(bus.call_method(Some(SERVICE), path, Some(interface), method, body)?)
+    Ok(bus.call_method(Some(to), path, Some(interface), method, body)?)
 }
 
 /// `Changed` の中身を読む。
@@ -296,6 +353,7 @@ fn receive(watched: &Watched, message: &Message) {
         generation,
         owner,
         token,
+        aim,
     } = watched;
     let header = message.header();
     if header.message_type() != Type::Signal {
@@ -334,8 +392,9 @@ fn receive(watched: &Watched, message: &Message) {
                 // fcitx5 が起動し直した。受信を止めないよう、別のスレッドで尋ねる。
                 let (bus, target, events) = (bus.clone(), target.clone(), events.clone());
                 let (generation, owner, token) = (generation.clone(), owner.clone(), token.clone());
+                let aim = aim.clone();
                 thread::spawn(move || {
-                    announce(&bus, &target, &events, &generation, &owner, &token);
+                    announce(&bus, &target, &events, &generation, &owner, &token, &aim);
                 });
             }
         }

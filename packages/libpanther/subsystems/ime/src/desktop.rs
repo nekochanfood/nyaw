@@ -90,6 +90,20 @@ pub trait Host {
     fn label(&self, _: &str) -> Result<()> {
         Ok(())
     }
+    /// 入力欄を探す範囲を変える。範囲を分けない環境では何もしない。
+    fn aim(&self, _: &Aim) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// 入力欄を探す範囲。アプリが自分のコンポジタ（内蔵コンポジタ）で動かすウィンドウと、それ以外のウィンドウは、それぞれが
+/// 同時に入力欄を持てる。キーの宛先の側の入力欄にだけ出す。
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Aim {
+    /// キーの宛先が、内蔵コンポジタのウィンドウか。
+    pub embedded: bool,
+    /// 内蔵コンポジタの X11 のアプリが使う X ディスプレイ（`:10` など）。
+    pub x11: Option<String>,
 }
 
 /// ワーカーへの依頼。送った順に処理する。
@@ -114,6 +128,8 @@ pub enum Command {
     Commit { text: String, field: u64 },
     /// 選んでいるキーボードを表す短い字（`あ`、`한`、`EN` など）を、OS の表示（Windows のタスクバー）に出す。
     Label(String),
+    /// 入力欄を探す範囲を変える。つないでいない間に変えた範囲は、つないだときに使う。
+    Aim(Aim),
 }
 
 /// 文字を入れる先の入力欄。
@@ -250,6 +266,7 @@ fn work(
     open: impl Fn(Sender<Event>) -> Result<Box<dyn Host>>,
 ) {
     let mut link: Option<Box<dyn Host>> = None;
+    let mut aim = Aim::default();
     // 登録を解いている（管理者の確認を待っている）。その間はつながない（解こうとしているサービスを選び直さない）。解けなかった
     // ときも自動ではつなぎ直さず、利用者が配列を選び直すのを待つ。
     let unregistering = Arc::new(AtomicUsize::new(0));
@@ -307,6 +324,9 @@ fn work(
             }
             (Command::Connect, None) => match open(events.clone()) {
                 Ok(opened) => {
+                    if let Err(e) = opened.aim(&aim) {
+                        logger::warn!("cannot choose which input fields to write to", error = e);
+                    }
                     opened.announce();
                     link = Some(opened);
                     Ok(())
@@ -324,6 +344,10 @@ fn work(
             (Command::Commit { text, field }, Some(link)) => link.commit(&text, field),
             (Command::Label(text), Some(link)) => link.label(&text),
             (Command::Preedit { .. } | Command::Commit { .. } | Command::Label(_), None) => Ok(()),
+            (Command::Aim(next), _) => {
+                aim = next;
+                link.as_ref().map_or(Ok(()), |link| link.aim(&aim))
+            }
         };
         if let Err(e) = result {
             logger::warn!("cannot write to another app's input field", error = e);

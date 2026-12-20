@@ -384,6 +384,10 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     pending_os_input: Vec<os_keyboard::PendingKey>,
     /// 次の [`Kernel::tick`] から、待機中の変換した文字を出し終えた後に送る（[`Request::DesktopIme`]）。
     pending_desktop_ime: Vec<subsystems::ime::desktop::Command>,
+    /// OS キーボードのキーの宛先の側（[`os_keyboard::aim`] で調べる。テストでは差し替える）。
+    desktop_ime_aim: fn() -> subsystems::ime::desktop::Aim,
+    /// OS 側の部品へ最後に伝えた側。
+    desktop_ime_aimed: subsystems::ime::desktop::Aim,
     /// [`Kernel::set_click_modifiers`]。
     click_modifiers: Vec<u16>,
     /// 修飾キーを付ける配信パネル（[`Kernel::set_click_modifiers`]）。
@@ -603,6 +607,8 @@ impl<B: VrBackend> Kernel<B> {
             os_keyboard: None,
             pending_os_input: Vec::new(),
             pending_desktop_ime: Vec::new(),
+            desktop_ime_aim: os_keyboard::aim,
+            desktop_ime_aimed: Default::default(),
             click_modifiers: Vec::new(),
             click_target: 0,
             click_generation: 0,

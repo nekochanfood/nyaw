@@ -23,7 +23,7 @@ mod xwayland;
 
 pub use capture::{
     Capture, blur, close, drag_icon, drag_types, focused, generation, primary_selection, read_drag,
-    running_displays, send_keys, windows,
+    running_displays, send_keys, windows, x11_display,
 };
 pub use process::{Process, launched, shutdown, spawn, terminate};
 pub use types::{Button, Cursor, Error, Frame, Host, Image, Popup, SizeLimits, Wake, WindowInfo};

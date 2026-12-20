@@ -773,6 +773,22 @@ pub fn termination_requested() -> bool {
     false
 }
 
+/// OS キーボードの宛先が内蔵コンポジタのウィンドウか（そのウィンドウにキーボードのフォーカスがある）。
+pub fn embedded_focused() -> bool {
+    #[cfg(target_os = "linux")]
+    return compositor::focused().is_some();
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+/// 内蔵コンポジタの X11 のアプリが使う X ディスプレイ（`:10` など）。
+pub fn embedded_x11_display() -> Option<String> {
+    #[cfg(target_os = "linux")]
+    return compositor::x11_display();
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 /// 仮想キーボードから OS の入力先へキーと文字列を送る監視役（`os::keyboard`）。Linux では表示サーバーとの接続
 /// （portal では画面の配信と同じセッション）を使って送るため、ここで作る。接続は監視のスレッドで最初に行う。
 pub fn os_keyboard() -> os::keyboard::Watcher {

@@ -2,7 +2,7 @@
 //! フォアグラウンドアプリのレイアウト・IME の監視は OS への定期ポーリングのため、使用開始時に起動する。
 use super::*;
 use std::time::{Duration, Instant};
-use subsystems::ime::desktop::Command;
+use subsystems::ime::desktop::{Aim, Command};
 use subsystems::keyboard::{Layout, Stroke};
 use subsystems::os::keyboard::{Output, Settings, chord};
 
@@ -62,6 +62,19 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
+    /// キーの宛先が内蔵コンポジタのウィンドウと、それ以外とで切り替わったら、OS 側の部品へ伝える（どちらの側にも入力欄が
+    /// あるので、伝えないと、キーの宛先でない側の欄へ文字が出る）。
+    fn aim_desktop_ime(&mut self) {
+        let Some(desktop) = &self.subsystems.desktop_ime else {
+            return;
+        };
+        let aim = (self.desktop_ime_aim)();
+        if self.desktop_ime_aimed != aim {
+            desktop.send(Command::Aim(aim.clone()));
+            self.desktop_ime_aimed = aim;
+        }
+    }
+
     /// 利用者が OS へのキーの送信を断ったか（今の状態）。
     fn denied(&self) -> bool {
         self.os_keyboard
@@ -102,6 +115,8 @@ impl<B: VrBackend> Kernel<B> {
     /// 同一パネルの入力は順序を保持する（先頭が待つ間は後続も待機する）。キーと変換の文字列は別の経路で届くので、片方を送り終える
     /// まで、もう片方を待たせる（待たないと、確定した文字より先に Enter が届くことがある）。この待ちは、期限に含めない。
     pub(super) fn flush_os_input(&mut self) {
+        // 変換した文字を出す前に、キーの宛先の側を伝える。
+        self.aim_desktop_ime();
         if self.pending_os_input.is_empty() {
             return;
         }
@@ -166,6 +181,14 @@ impl<B: VrBackend> Kernel<B> {
                 }
             }
         }
+    }
+}
+
+/// 今のキーの宛先の側。
+pub(super) fn aim() -> Aim {
+    Aim {
+        embedded: desktop::embedded_focused(),
+        x11: desktop::embedded_x11_display(),
     }
 }
 
@@ -504,5 +527,33 @@ mod tests {
         std::thread::sleep(std::time::Duration::from_millis(400));
         assert_eq!(sent.load(Ordering::SeqCst), 0);
         assert!(kernel.pending_os_input.is_empty());
+    }
+
+    /// キーの宛先の側が替わったら、後のキーと変換した文字より先に、OS 側の部品へ伝える。替わらなければ伝えない。
+    #[test]
+    fn the_side_of_the_keys_is_told_when_it_changes() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        use subsystems::ime::desktop::Desktop;
+        static EMBEDDED: AtomicBool = AtomicBool::new(false);
+        let mut kernel = Kernel::with_backend(vr::mock::MockBackend::default(), Default::default());
+        let (desktop, received, _events) = Desktop::fixed();
+        kernel.set_desktop_ime(desktop);
+        kernel.desktop_ime_aim = || Aim {
+            embedded: EMBEDDED.load(Ordering::SeqCst),
+            x11: None,
+        };
+        let sent = || received.try_iter().collect::<Vec<_>>();
+        kernel.flush_os_input();
+        assert!(sent().is_empty());
+        for embedded in [true, false] {
+            EMBEDDED.store(embedded, Ordering::SeqCst);
+            kernel.flush_os_input();
+            kernel.flush_os_input();
+            let aim = Aim {
+                embedded,
+                x11: None,
+            };
+            assert_eq!(sent(), [Command::Aim(aim)]);
+        }
     }
 }

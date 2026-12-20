@@ -85,6 +85,11 @@ pub fn focused() -> Option<u64> {
     (id != 0 && shared.pending_blurs.load(Ordering::Acquire) == 0).then_some(id)
 }
 
+/// 内蔵コンポジタの X11 のアプリが使う X ディスプレイ（`:10` など）。始まっていないか、X11 を使えなければ `None`。
+pub fn x11_display() -> Option<String> {
+    running()?.x11.clone()
+}
+
 /// ホストの画面を操作したので、コンポジタのウィンドウからフォーカスを外す（キーがホストへ届くようにする）。
 pub fn blur() {
     if let Some(handle) = running() {
