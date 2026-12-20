@@ -42,7 +42,8 @@ pub struct Entering {
     /// スクロールの行き先（バーの子の番号）と、前に進めた時刻。
     scroll_to: Option<usize>,
     scroll_t: Option<Instant>,
-    /// 動かさない（出きった状態で描く）。画面のテストが、動いている途中のボタンを押さないように。
+    /// 動かさない（出きった状態で描く）。画面は [`crate::drive::driven`] でないとき（テスト）に指定し、動いている途中のボタンを
+    /// 押さないようにする。
     off: bool,
     /// しばらく描かれなかったことを、隠れていたとみなさない（[`Entering::without_idle_replay`]）。
     no_idle: bool,
@@ -102,12 +103,13 @@ impl Entering {
     }
 
     fn step(&mut self, key: &SharedString, slot: usize, now: Instant) -> Slide {
-        if self.off {
-            return Slide::SHOWN;
-        }
         self.touched.insert(key.clone());
         self.leaving.remove(key);
-        if self.seen.insert(key.clone()) {
+        let added = self.seen.insert(key.clone());
+        if added && !self.revealing {
+            self.follow = Some(key.clone());
+        }
+        if added && !self.off {
             let start = if self.revealing {
                 now + crate::animation::scaled_duration(STAGGER) * slot as u32
             } else {
@@ -126,15 +128,13 @@ impl Entering {
                     start,
                 ),
             );
-            if !self.revealing {
-                self.follow = Some(key.clone());
-            }
         }
         if self.follow.as_ref() == Some(key) {
             self.fresh = Some(slot);
         }
         let Some((anim, last)) = self.running.get_mut(key) else {
-            if self.follow.as_ref() == Some(key) {
+            // 足したフレームでは、まだ配置されていない。動かさないときも、次のフレームまで追いかける。
+            if !added && self.follow.as_ref() == Some(key) {
                 self.follow = None;
             }
             return Slide::SHOWN;
@@ -155,7 +155,7 @@ impl Entering {
         if self.leaving.contains_key(key) {
             return true;
         }
-        if !self.seen.remove(key) {
+        if !self.seen.remove(key) || self.off {
             return false;
         }
         self.running.remove(key);
@@ -218,7 +218,7 @@ impl Entering {
             cur + (target - cur) * (1.0 - (-dt / SCROLL_TAU).exp())
         };
         scroll.set_offset(gpui::point(px(next), scroll.offset().y));
-        self.scroll_to.is_some()
+        self.scroll_to.is_some() || self.follow.is_some()
     }
 
     /// 直前の [`Entering::finish`] までのフレームで、一番開いていたボタンの出具合（0 から 1）。
@@ -233,6 +233,7 @@ impl Entering {
         let touched = std::mem::take(&mut self.touched);
         self.seen.retain(|k| touched.contains(k));
         self.running.retain(|k, _| touched.contains(k));
+        self.follow.take_if(|k| !touched.contains(k));
         self.revealing = false;
         !self.running.is_empty() || !self.leaving.is_empty()
     }
@@ -428,6 +429,28 @@ mod tests {
             assert_eq!(e.progress(&key(name), slot, t0).rise, 1.0, "{name}");
         }
         assert!(!e.finish());
+    }
+
+    /// 動かさないときも、足されたボタンは配置が済む次のフレームまで追いかける。消えるボタンは、すぐに消える。
+    #[test]
+    fn an_added_button_is_scrolled_to_without_motion() {
+        let (mut e, now) = (Entering::new(true), Instant::now());
+        let scroll = ScrollHandle::new();
+        let mut frame = |keys: &[&str]| {
+            e.begin(false, now);
+            for (slot, name) in keys.iter().enumerate() {
+                assert_eq!(e.progress(&key(name), slot, now).rise, 1.0);
+            }
+            let fresh = e.fresh;
+            let again = e.follow_scroll(&scroll, now);
+            assert!(!e.finish());
+            (fresh, again)
+        };
+        assert_eq!(frame(&["a"]), (None, false));
+        assert_eq!(frame(&["a", "b"]), (Some(1), true));
+        assert_eq!(frame(&["a", "b"]), (Some(1), false));
+        assert_eq!(frame(&["a", "b"]), (None, false));
+        assert!(!e.start_exit(&key("b"), now));
     }
 
     /// 足されたボタンだけが滑り込む。消えて戻ってくればもう一度。

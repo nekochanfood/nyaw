@@ -4,7 +4,7 @@
 //! 指定した場合にだけ実行する: `cargo test -p desktop --test windows_drag -- --ignored --test-threads=1`
 #![cfg(windows)]
 
-use desktop::{Source, SourceKind, Sources, Stream, Touch, TouchPhase};
+use desktop::{Source, SourceKind, Sources, Status, Stream, Touch, TouchPhase};
 use std::{
     io::{BufRead, BufReader},
     os::windows::ffi::OsStrExt as _,
@@ -372,7 +372,18 @@ fn screen() -> Source {
 
 fn stream(source: Source) -> Stream {
     let stream = Stream::start(source).unwrap();
-    wait("the stream", || stream.poll()?.frame);
+    wait("the stream", || {
+        let update = stream.poll()?;
+        assert!(
+            !matches!(
+                update.status,
+                Status::Failed(_) | Status::Closed | Status::Minimized
+            ),
+            "{:?}",
+            update.status
+        );
+        update.frame
+    });
     stream
 }
 
@@ -524,10 +535,8 @@ fn set_clipboard_text(text: &str) {
 #[ignore = "opens real windows and drives the real mouse and keyboard"]
 fn case3_window_to_window_then_text_and_a_drop_into_a_game() {
     let (host, windows) = windows("text");
-    let from = Stream::start(source("test drag source")).unwrap();
-    let onto = Stream::start(source("test drag target")).unwrap();
-    wait("the source stream", || from.poll()?.frame);
-    wait("the target stream", || onto.poll()?.frame);
+    let from = stream(source("test drag source"));
+    let onto = stream(source("test drag target"));
     let pause = || thread::sleep(Duration::from_millis(200));
     let moved = |(x, y): (f32, f32), by: f32| (x + by, y);
 
