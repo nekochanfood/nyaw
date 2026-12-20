@@ -114,16 +114,22 @@ export function toScene(
   };
 }
 
+/** 移り変わりの絵の読み込みと展開を打ち切る */
+let loads = new AbortController();
+
 /** 移り変わりの絵を読み、ワーカーで展開して 1 コマずつに分ける */
 async function loadStrip(src: string, still: Promise<Size>): Promise<Strip> {
-  const response = await fetch(src);
+  const { signal } = loads;
+  const response = await fetch(src, { signal });
   if (!response.ok) throw new Error(`${src}: ${response.status}`);
   const [sheet, full] = await Promise.all([response.blob(), still]);
+  signal.throwIfAborted();
   const worker = new Worker(new URL("./strip.worker.ts", import.meta.url), { type: "module" });
   try {
     return await new Promise<Strip>((resolve, reject) => {
       const fail = () => reject(new Error(`${src}: cannot split`));
       worker.onerror = fail;
+      signal.addEventListener("abort", fail);
       worker.onmessage = ({ data }: MessageEvent<Strip | null>) => (data ? resolve(data) : fail());
       worker.postMessage({ sheet, full });
     });
@@ -203,6 +209,13 @@ export function loadScene(locale: string) {
 
 /** 読んだ舞台を覚えておくのをやめる。使うページを離れるときに呼ぶ（受け渡した舞台は、受け取った側が持ち続ける） */
 export const forgetScenes = () => cache.clear();
+
+/** 読みかけの移り変わりの絵を打ち切り、舞台を忘れる。受け取る側がいないときに呼ぶ */
+export function abandonScenes() {
+  forgetScenes();
+  loads.abort();
+  loads = new AbortController();
+}
 
 /** 流し終えた移り変わりの絵を手放す（展開したコマは合わせて 40MB ほどある）。次に開くときは読み直す */
 export function releaseStrips(scene: Scene) {
