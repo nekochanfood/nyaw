@@ -1,4 +1,4 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
 import { useLocale } from "@/i18n/index";
 
@@ -151,18 +151,27 @@ async function loadStrip(src: string, still: Promise<Size>): Promise<Strip> {
 export const PANEL_RADIUS_MM = 24;
 export const PANEL_SHADOW_MM = 16;
 
-/** 言語に合う舞台。読み込むまでは initial（なければ null） */
+/** 言語に合う舞台。読み込むまでは initial（なければ null）。initial は今の言語の舞台で、読み直さない */
 export function useScene(initial: Scene | null = null) {
   const locale = useLocale();
   const [scene, setScene] = useState(initial);
+  /** scene の言語。読み込んでいる間は null */
+  const shown = useRef(initial ? locale : null);
   useLayoutEffect(() => {
+    if (shown.current === locale) return forgetScenes;
     let cancelled = false;
+    shown.current = null;
     loadScene(locale).then(
-      (next) => !cancelled && setScene(next),
+      (next) => {
+        if (cancelled) return;
+        shown.current = locale;
+        setScene(next);
+      },
       () => {},
     );
     return () => {
       cancelled = true;
+      forgetScenes();
     };
   }, [locale]);
   return scene;
@@ -206,9 +215,12 @@ export function loadScene(locale: string) {
   return scene;
 }
 
+/** 読んだ舞台を覚えておくのをやめる。使うページを離れるときに呼ぶ（受け渡した舞台は、受け取った側が持ち続ける） */
+export const forgetScenes = () => cache.clear();
+
 /** 流し終えた移り変わりの絵を手放す（展開したコマは合わせて 40MB ほどある）。次に開くときは読み直す */
 export function releaseStrips(scene: Scene) {
-  cache.clear();
+  forgetScenes();
   delete scene.bar.strip;
   delete scene.nav.strip;
 }

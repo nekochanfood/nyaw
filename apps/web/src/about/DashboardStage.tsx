@@ -207,6 +207,7 @@ function Stage({
     const enter = duration("normal");
     const up = new Vector3(0, 1, 0);
 
+    let settled = false;
     let box: DOMRect;
     let k0 = 0;
     const measure = () => {
@@ -293,13 +294,17 @@ function Stage({
     };
 
     let frame = 0;
+    const settle = () => {
+      settled = true;
+      releaseStrips(latest.current);
+      onSettled();
+    };
     const tick = (now: number) => {
       draw(now);
       if (now - begin < timeline(latest.current, handoff !== null, enter).end + 100) {
         frame = requestAnimationFrame(tick);
       } else {
-        releaseStrips(latest.current);
-        onSettled();
+        settle();
       }
     };
     measure();
@@ -307,11 +312,13 @@ function Stage({
     redraw.current = () => {
       measure();
       draw(performance.now());
+      // 動きの後に言語を替えたときの絵も、流さないので手放す
+      if (settled) releaseStrips(latest.current);
     };
     // oxlint-disable-next-line react/set-state-in-effect -- three.js が作った要素へ中身を描く。描く前に入れるため、レイアウトのエフェクトで置く
     setPanel(panel);
     if (animated) frame = requestAnimationFrame(tick);
-    else releaseStrips(latest.current);
+    else settle();
     const resize = new ResizeObserver(redraw.current);
     resize.observe(el);
     return () => {

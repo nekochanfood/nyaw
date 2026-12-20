@@ -2,7 +2,7 @@ import { createFileRoute, useRouter } from "@tanstack/react-router";
 import { createTimeline, stagger } from "animejs";
 import { type RefObject, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
-import { loadScene } from "@/about/scene";
+import { forgetScenes, loadScene } from "@/about/scene";
 import { translate, useLocale, useT } from "@/i18n/index";
 import { IntroLogoSlot, pageVisible } from "@/layout/IntroLogo";
 import { useIntroPending, useLoadingDone } from "@/layout/Loading";
@@ -79,25 +79,32 @@ function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
 
 /**
  * About ページのコードと舞台の絵を、ランディングページが落ち着いてから手の空いたときに用意する。押してから用意すると、
- * カードがパネルに変わる動きに読み込みと展開が重なる。通信量を減らす設定と、動きを減らす設定では用意しない
+ * カードがパネルに変わる動きに読み込みと展開が重なる。ページを離れたら手放す。通信量を減らす設定と、動きを減らす設定では用意しない
  */
 function usePrepareAbout(locale: string, pending: boolean) {
   const router = useRouter();
   const loaded = useLoadingDone();
   useEffect(() => {
-    const { connection } = navigator as { connection?: { saveData?: boolean } };
-    if (!loaded || pending || reducedMotion() || connection?.saveData) return;
+    if (!loaded || pending) return;
     const prepare = () => {
+      const { connection } = navigator as { connection?: { saveData?: boolean } };
+      if (reducedMotion() || connection?.saveData) return;
       void router.preloadRoute({ to: "/$locale/about", params: { locale } }).catch(() => {});
       void loadScene(locale).catch(() => {});
     };
     // Safari には requestIdleCallback がない
     if (!("requestIdleCallback" in window)) {
       const timer = setTimeout(prepare, 1000);
-      return () => clearTimeout(timer);
+      return () => {
+        clearTimeout(timer);
+        forgetScenes();
+      };
     }
     const idle = requestIdleCallback(prepare);
-    return () => cancelIdleCallback(idle);
+    return () => {
+      cancelIdleCallback(idle);
+      forgetScenes();
+    };
   }, [router, locale, loaded, pending]);
 }
 
