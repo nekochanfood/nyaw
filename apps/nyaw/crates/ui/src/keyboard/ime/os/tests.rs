@@ -492,6 +492,20 @@ fn leaving_the_own_keyboards_keeps_the_order(cx: &mut TestAppContext) {
     assert_eq!(requests(cx), [Output::Disconnect]);
 }
 
+/// キーボードの閉じるボタンでパネルを閉じても、OS の入力欄との接続を切る。
+#[gpui::test]
+fn the_close_button_disconnects(cx: &mut TestAppContext) {
+    open(cx);
+    requests(cx);
+    cx.update(|cx| {
+        let routing = cx.default_global::<crate::keyboard::InputRouting>();
+        routing.active.as_mut().unwrap().panel = Some(7);
+        crate::keyboard::panel_closed(7, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(requests(cx), [Output::Disconnect]);
+}
+
 /// 選ぶまでは、調べるだけでつながない。OS の設定に合わせている間は、キーのまま送る。
 #[gpui::test]
 fn nothing_is_connected_until_chosen(cx: &mut TestAppContext) {

@@ -4,7 +4,7 @@
 // 受け取らない（アプリのキーボードに出る）。利用者が選んでいる入力メソッドは切り替えないので、物理キーボードの入力は
 // 変わらず、アプリが落ちても、使えない入力メソッドが選ばれたまま残ることはない。
 //
-// fcitx5 の D-Bus の接続に、パス `/panther/desktop`、インターフェース `panther.Desktop4` で次を公開する。
+// fcitx5 の D-Bus の接続に、パス `/panther/desktop`、インターフェース `panther.Desktop5` で次を公開する。
 //
 // - `Claim() -> s`: アドオンを使う。最初に頼んだ接続だけが使え、その接続が切れるまで、ほかの接続には空の文字列を返す。使える
 //   接続には合言葉を返す（同じ接続が頼み直せば、同じ合言葉）。ほかのメソッドは、使える接続から合言葉を付けて呼んだときだけ働く。
@@ -13,6 +13,9 @@
 //   `cursor` はバイト単位の位置で、負なら出さない。空の `segments` は、出していた文字列を消す。
 // - `Commit(s token, s text, t field) -> b`: 出していた文字列を消し、`text` を確定した文字列として入れる。`field` は入れる先の
 //   入力欄の番号で、今の入力欄と違えば入れない（確定するまでにフォーカスが別の入力欄へ移ったとき）。
+// - `Aim(s token, b embedded, u pid, s x11) -> b`: 入力欄を探す範囲を変える。アプリが自分で動かすコンポジタ（プロセス
+//   `pid`。X11 のアプリは X ディスプレイ `x11`）の入力欄と、それ以外の入力欄は、同時にフォーカスを持てる。`embedded` が
+//   真ならコンポジタの入力欄だけを、偽ならそれ以外だけを、以下の「今の入力欄」にする。
 // - `State(s token) -> (bbbt)`: 文字を入れられる入力欄があるか、伏せる欄（パスワードなど）か、打った字を覚えないよう求める欄
 //   （プライベートブラウズなど）か、その入力欄の番号。番号は、入力欄が
 //   フォーカスを得るたびに新しくなる。
@@ -43,9 +46,12 @@
 #include <fcitx/text.h>
 
 #include <sys/random.h>
+#include <sys/socket.h>
 
+#include <algorithm>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -66,7 +72,7 @@ public:
         }
         auto *bus = dbus->call<fcitx::IDBusModule::bus>();
         services_ = std::make_unique<fcitx::dbus::ServiceWatcher>(*bus);
-        bus->addObjectVTable("/panther/desktop", "panther.Desktop4", *this);
+        bus->addObjectVTable("/panther/desktop", "panther.Desktop5", *this);
         using fcitx::EventType;
         using fcitx::EventWatcherPhase;
         // 物理キーボードで打ったら、利用者の入力メソッドが処理する前に、出していた文字列を消す。
@@ -98,8 +104,9 @@ public:
         // ことがある）。確定は、頼んだときの番号の入力欄にだけ入れる。
         watch(EventType::InputContextFocusIn, EventWatcherPhase::PostInputMethod,
               [this](fcitx::Event &event) {
-                  numbered_ = static_cast<fcitx::InputContextEvent &>(event).inputContext()->watch();
-                  number_ = ++numbers_;
+                  auto *ic = static_cast<fcitx::InputContextEvent &>(event).inputContext();
+                  forget(ic);
+                  history_.push_back({ic->watch(), ++numbers_});
                   notify(nullptr);
               });
         // 出している欄が伏せる欄になったら、出していた文字列を消す。
@@ -114,10 +121,73 @@ public:
     }
 
 private:
-    /// 文字を入れる先の入力欄。
+    /// 文字を入れる先の入力欄。探す範囲（`Aim`）の中で、最後にフォーカスを得た欄が、まだフォーカスを持っていれば返す。
     fcitx::InputContext *focused() {
-        auto *ic = instance_->lastFocusedInputContext();
-        return ic && ic->hasFocus() ? ic : nullptr;
+        for (auto entry = history_.rbegin(); entry != history_.rend(); ++entry) {
+            auto *ic = entry->ic.get();
+            if (ic && embedded(ic) == aimed_) {
+                return ic->hasFocus() ? ic : nullptr;
+            }
+        }
+        // アドオンを読み込む前からフォーカスのある欄。
+        auto *last = instance_->lastFocusedInputContext();
+        if (last && embedded(last) == aimed_) {
+            return last->hasFocus() ? last : nullptr;
+        }
+        fcitx::InputContext *found = nullptr;
+        instance_->inputContextManager().foreachFocused([this, &found](fcitx::InputContext *ic) {
+            if (embedded(ic) != aimed_) {
+                return true;
+            }
+            found = ic;
+            return false;
+        });
+        return found;
+    }
+
+    /// 入力欄 `ic` が、アプリの動かすコンポジタのものか。コンポジタは fcitx5 にソケットを渡してつなぐので（表示の名前は
+    /// `wayland:socket:<記述子>`）、ソケットの相手のプロセスで見分ける。X11 のアプリの欄は、X ディスプレイで見分ける。
+    bool embedded(const fcitx::InputContext *ic) const {
+        if (pid_ == 0) {
+            return false;
+        }
+        const std::string display = ic->display();
+        if (!x11_.empty() && display == "x11:" + x11_) {
+            return true;
+        }
+        const std::string socket = "wayland:socket:";
+        if (display.compare(0, socket.size(), socket) != 0) {
+            return false;
+        }
+        const int fd = std::atoi(display.c_str() + socket.size());
+        ucred peer{};
+        socklen_t size = sizeof(peer);
+        return getsockopt(fd, SOL_SOCKET, SO_PEERCRED, &peer, &size) == 0 &&
+               static_cast<uint32_t>(peer.pid) == pid_;
+    }
+
+    /// `ic` と、無くなった入力欄を履歴から除く。
+    void forget(const fcitx::InputContext *ic) {
+        history_.erase(std::remove_if(history_.begin(), history_.end(),
+                                      [ic](const Entry &entry) {
+                                          return !entry.ic.isValid() || entry.ic.get() == ic;
+                                      }),
+                       history_.end());
+    }
+
+    bool aim(const std::string &token, bool embedded, uint32_t pid, const std::string &x11) {
+        if (!allowed(token)) {
+            return false;
+        }
+        aimed_ = embedded;
+        pid_ = pid;
+        x11_ = x11;
+        // 範囲の外になった欄には、出していた文字列を残さない。
+        if (shown_.get() != focused()) {
+            clear();
+        }
+        notify(nullptr);
+        return true;
     }
 
     static bool secret(fcitx::InputContext *ic) {
@@ -137,11 +207,14 @@ private:
 
     /// 入力欄の番号。フォーカスを得るたびに新しくする（アドオンを読み込む前からフォーカスのある欄には、初めて尋ねたときに付ける）。
     uint64_t number(fcitx::InputContext *ic) {
-        if (numbered_.get() != ic) {
-            numbered_ = ic->watch();
-            number_ = ++numbers_;
+        for (const auto &entry : history_) {
+            if (entry.ic.get() == ic) {
+                return entry.number;
+            }
         }
-        return number_;
+        // フォーカスを得た順には加えない（最後に得た欄より前に置く）。
+        history_.insert(history_.begin(), {ic->watch(), ++numbers_});
+        return history_.front().number;
     }
 
     void notify(fcitx::InputContext *leaving) {
@@ -218,6 +291,9 @@ private:
         holder_.clear();
         token_.clear();
         holding_.reset();
+        aimed_ = false;
+        pid_ = 0;
+        x11_.clear();
     }
 
     /// 出していた文字列を消す。
@@ -311,6 +387,7 @@ private:
     FCITX_OBJECT_VTABLE_METHOD(preedit, "Preedit", "sa(sb)i", "b");
     FCITX_OBJECT_VTABLE_METHOD(commit, "Commit", "sst", "b");
     FCITX_OBJECT_VTABLE_METHOD(state, "State", "s", "bbbt");
+    FCITX_OBJECT_VTABLE_METHOD(aim, "Aim", "sbus", "b");
     FCITX_OBJECT_VTABLE_SIGNAL(changed, "Changed", "bbbt");
     FCITX_OBJECT_VTABLE_SIGNAL(cancelled, "Cancelled", "");
 
@@ -323,9 +400,16 @@ private:
     std::string token_;
     std::unique_ptr<fcitx::HandlerTableEntry<fcitx::dbus::ServiceWatcherCallback>> holding_;
     Field reported_{false, false, false, 0};
-    /// 番号を付けた入力欄と、その番号。
-    fcitx::TrackableObjectReference<fcitx::InputContext> numbered_;
-    uint64_t number_ = 0;
+    /// 入力欄と、その番号。後ろほど、最近フォーカスを得た欄である。
+    struct Entry {
+        fcitx::TrackableObjectReference<fcitx::InputContext> ic;
+        uint64_t number;
+    };
+    std::vector<Entry> history_;
+    /// 入力欄を探す範囲（`Aim`）。
+    bool aimed_ = false;
+    uint32_t pid_ = 0;
+    std::string x11_;
     // fcitx5 を起動し直すと、番号は別の値から始まる（前の fcitx5 宛ての確定を、新しい入力欄に入れない）。
     uint64_t numbers_ = static_cast<uint64_t>(std::chrono::system_clock::now().time_since_epoch().count());
     std::vector<std::unique_ptr<fcitx::HandlerTableEntry<fcitx::EventHandler>>> watchers_;

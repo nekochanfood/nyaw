@@ -7,7 +7,7 @@ use std::{
 };
 use zbus::zvariant::OwnedObjectPath;
 
-use super::super::{Command as Output, Desktop};
+use super::super::{Aim, Command as Output, Desktop};
 
 /// fcitx の `CapabilityFlag`（変換中の文字列、伏せる欄、書式付きの変換中の文字列）。
 const PREEDIT: u64 = 1 << 1 | 1 << 4;
@@ -41,10 +41,31 @@ struct Session {
     address: String,
     _daemon: Killed,
     dir: Dir,
+    /// fcitx5 に使わせる Xvfb と、その表示の名前（`:99` など）。
+    display: Option<(Killed, String)>,
 }
 
 impl Session {
     fn start(name: &str) -> Self {
+        Self::with_display(name, None)
+    }
+
+    /// Xvfb を起動し、その表示の名前を返す。
+    fn x_server() -> (Killed, String) {
+        let mut server = Command::new("Xvfb")
+            .args(["-displayfd", "1", "-nolisten", "tcp"])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .expect("Xvfb");
+        let mut number = String::new();
+        BufReader::new(server.stdout.take().unwrap())
+            .read_line(&mut number)
+            .unwrap();
+        (Killed(server), format!(":{}", number.trim()))
+    }
+
+    fn with_display(name: &str, display: Option<(Killed, String)>) -> Self {
         let dir = std::env::temp_dir().join(format!("ime-desktop-{name}-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let mut daemon = Command::new("dbus-daemon")
@@ -61,6 +82,7 @@ impl Session {
             address: address.trim().into(),
             _daemon: Killed(daemon),
             dir: Dir(dir),
+            display,
         };
         this.launch();
         this
@@ -83,12 +105,16 @@ impl Session {
             }
         };
         until(false);
-        let fcitx = Command::new("fcitx5")
-            .arg("--disable=wayland,xcb,waylandim,xim,classicui,notificationitem")
+        let mut command = Command::new("fcitx5");
+        let disabled = "--disable=wayland,waylandim,xim,classicui,notificationitem";
+        match &self.display {
+            Some((_, display)) => command.arg(disabled).env("DISPLAY", display),
+            None => command.arg(format!("{disabled},xcb")).env_remove("DISPLAY"),
+        };
+        let fcitx = command
             .env("DBUS_SESSION_BUS_ADDRESS", &self.address)
             .env("FCITX_CONFIG_HOME", self.dir.0.join("config"))
             .env("FCITX_DATA_HOME", self.dir.0.join("data"))
-            .env_remove("DISPLAY")
             .env_remove("WAYLAND_DISPLAY")
             .stderr(Stdio::null())
             .spawn()
@@ -131,6 +157,11 @@ enum Shown {
 
 impl App {
     fn new(session: &Session) -> Self {
+        Self::on(session, &[("program", "test")])
+    }
+
+    /// `properties` を付けた入力欄を持つ。
+    fn on(session: &Session, properties: &[(&str, &str)]) -> Self {
         let bus = connect(Some(&session.address)).unwrap();
         let messages = MessageIterator::from(&bus);
         let (sender, shown) = mpsc::channel();
@@ -154,7 +185,7 @@ impl App {
                 "/org/freedesktop/portal/inputmethod",
                 Some("org.fcitx.Fcitx.InputMethod1"),
                 "CreateInputContext",
-                &(&[("program", "test")][..],),
+                &(properties,),
             )
             .unwrap();
         let (field, _): (OwnedObjectPath, Vec<u8>) = reply.body().deserialize().unwrap();
@@ -342,6 +373,140 @@ fn private_fields_show_the_preedit() {
     assert!(matches!(app.next(), Shown::Preedit(..)));
 }
 
+/// 内蔵コンポジタの入力欄とそれ以外の入力欄が同時にフォーカスを持っていても、キーの宛先の側にだけ出す。
+#[test]
+#[ignore = "needs fcitx5 and Xvfb"]
+fn the_aim_keeps_text_on_the_side_that_gets_the_keys() {
+    // 利用者の画面と内蔵コンポジタの役の X ディスプレイ。
+    let session = Session::with_display("aim", Some(Session::x_server()));
+    let host = session.display.as_ref().unwrap().1.clone();
+    let (_server, x11) = Session::x_server();
+    let desktop = session.desktop();
+    connect(Some(&session.address))
+        .unwrap()
+        .call_method(
+            Some(SERVICE),
+            CONTROLLER.0,
+            Some(CONTROLLER.1),
+            "OpenX11Connection",
+            &(&x11,),
+        )
+        .unwrap();
+    let on = |display: &str| {
+        let display = format!("x11:{display}");
+        App::on(&session, &[("program", "test"), ("display", &display)])
+    };
+    let (other, embedded) = (on(&host), on(&x11));
+    let aim = |embedded| {
+        desktop.send(Output::Aim(Aim {
+            embedded,
+            x11: Some(x11.clone()),
+        }));
+    };
+    let field = |want: &dyn Fn(&Field) -> bool| {
+        let Event::Field(Some(field)) =
+            wait(&desktop, |e| matches!(e, Event::Field(Some(f)) if want(f)))
+        else {
+            unreachable!()
+        };
+        field
+    };
+    aim(false);
+    other.call("FocusIn", &());
+    let first = field(&|_| true);
+    // 後からフォーカスを得た内蔵コンポジタの欄（パスワード）は、宛先になるまで使わない。
+    embedded.call("SetCapability", &(PREEDIT | PASSWORD,));
+    embedded.call("FocusIn", &());
+    desktop.send(commit("外", first.id));
+    assert_eq!(other.next(), Shown::Commit("外".into()));
+
+    aim(true);
+    let second = field(&|f| f.secret);
+    desktop.send(preedit(&[("ひみつ", false)], None));
+    desktop.send(commit("内", second.id));
+    assert_eq!(embedded.next(), Shown::Commit("内".into()));
+
+    // それ以外の欄が後からフォーカスを得ても、宛先が内蔵コンポジタの間は使わない。
+    other.call("FocusOut", &());
+    other.call("FocusIn", &());
+    desktop.send(commit("奥", second.id));
+    assert_eq!(embedded.next(), Shown::Commit("奥".into()));
+    assert!(
+        other
+            .shown
+            .recv_timeout(Duration::from_millis(300))
+            .is_err()
+    );
+
+    // 宛先が戻ると、出していた変換中の文字列は、離れた欄に残らない。
+    aim(false);
+    let third = field(&|f| !f.secret);
+    desktop.send(preedit(&[("あ", false)], None));
+    assert!(matches!(other.next(), Shown::Preedit(text, _) if !text.is_empty()));
+    aim(true);
+    other.cleared();
+    desktop.send(commit("x", third.id));
+    assert!(
+        other
+            .shown
+            .recv_timeout(Duration::from_millis(300))
+            .is_err()
+    );
+    assert!(embedded.shown.try_recv().is_err());
+}
+
+/// fcitx5 が動いていないセッションでは、接続を捨てても D-Bus に fcitx5 を起動させない（ibus を使う利用者のセッションで
+/// 起動すると、ibus の役を引き継いでしまう）。
+#[test]
+#[ignore = "needs dbus-daemon"]
+fn the_app_never_starts_fcitx() {
+    let dir = Dir(std::env::temp_dir().join(format!("ime-desktop-start-{}", std::process::id())));
+    std::fs::create_dir_all(&dir.0).unwrap();
+    let started = dir.0.join("started");
+    std::fs::write(
+        dir.0.join(format!("{SERVICE}.service")),
+        format!(
+            "[D-BUS Service]\nName={SERVICE}\nExec=/usr/bin/touch {}\n",
+            started.display()
+        ),
+    )
+    .unwrap();
+    let config = dir.0.join("bus.conf");
+    std::fs::write(
+        &config,
+        format!(
+            "<busconfig><type>session</type><listen>unix:tmpdir=/tmp</listen>\
+             <servicedir>{}</servicedir><policy context=\"default\"><allow send_destination=\"*\"/>\
+             <allow own=\"*\"/><allow eavesdrop=\"true\"/></policy></busconfig>",
+            dir.0.display()
+        ),
+    )
+    .unwrap();
+    let mut daemon = Command::new("dbus-daemon")
+        .arg(format!("--config-file={}", config.display()))
+        .args(["--nofork", "--print-address"])
+        .stdout(Stdio::piped())
+        .spawn()
+        .expect("dbus-daemon");
+    let mut address = String::new();
+    BufReader::new(daemon.stdout.take().unwrap())
+        .read_line(&mut address)
+        .unwrap();
+    let _daemon = Killed(daemon);
+    let (events, received) = mpsc::channel();
+    let target = Target {
+        bus: Some(address.trim().into()),
+        own: dir.0.join("own"),
+        data: dir.0.join("data"),
+    };
+    let link = Link::open(target, events).unwrap();
+    link.announce();
+    assert_eq!(received.try_recv(), Ok(Event::Connected(false)));
+    drop(link);
+    thread::sleep(Duration::from_millis(500));
+    assert!(!started.exists(), "fcitx5 was started through D-Bus");
+}
+
 /// fcitx5 が起動し直しても、アドオンは読み込まれたままで、つなぎ直す。
 #[test]
 #[ignore = "needs fcitx5"]
@@ -373,21 +538,21 @@ fn only_the_connection_that_claimed_the_addon_can_use_it() {
         unreachable!()
     };
     let other = connect(Some(&session.address)).unwrap();
-    let claimed: String = call(&other, ADDON, "Claim", &())
+    let claimed: String = call(&other, SERVICE, ADDON, "Claim", &())
         .unwrap()
         .body()
         .deserialize()
         .unwrap();
     assert!(claimed.is_empty());
     for token in ["", "0123456789abcdef0123456789abcdef"] {
-        let reply = call(&other, ADDON, "Commit", &(token, "偽", field.id)).unwrap();
+        let reply = call(&other, SERVICE, ADDON, "Commit", &(token, "偽", field.id)).unwrap();
         assert!(!reply.body().deserialize::<bool>().unwrap());
     }
     // 使っていた接続が切れると、ほかの接続が使える。
     drop(desktop);
     let deadline = Instant::now() + Duration::from_secs(5);
     loop {
-        let claimed: String = call(&other, ADDON, "Claim", &())
+        let claimed: String = call(&other, SERVICE, ADDON, "Claim", &())
             .unwrap()
             .body()
             .deserialize()
