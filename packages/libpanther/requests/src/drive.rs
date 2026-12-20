@@ -51,7 +51,13 @@ pub fn reduced() -> bool {
 
 /// 部品の遷移を動かすか。[`Motion`] があり、動きを止める設定（[`set_reduced`]）が無効のときだけ動かす。
 pub fn animated(cx: &App) -> bool {
-    cx.has_global::<Motion>() && !reduced()
+    driven(cx) && !reduced()
+}
+
+/// 描き直しを駆動するもの（[`Motion`]）があるか。テストでは無い。動きを止める設定は含まないので、その設定を自分で見る部品
+/// （`animation` クレートの長さを使うもの）が、作るときに確かめるために使う。ほかは [`animated`] を使う。
+pub fn driven(cx: &App) -> bool {
+    cx.has_global::<Motion>()
 }
 
 thread_local! {
