@@ -134,7 +134,7 @@ test("移動中に通り過ぎた動画は再生せず、止まったスライ�
     setTimeout(() => button.click(), 30);
   });
   await expect(section(page).locator("[aria-live] > div:not([aria-hidden]) h3")).toHaveText(
-    "time on your wrist",
+    "手首で時刻を確認",
   );
   await settled(page);
   await expect(desktop).not.toHaveAttribute("data-played", "true");
