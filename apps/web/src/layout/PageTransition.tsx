@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 import { waitForBubbles } from "@/bubbles/intro";
 import { isDocsPath } from "@/docs/path";
 import { handOffLanding } from "@/about/handoff";
+import { stopPreparingAbout } from "@/about/prepare";
 import { isLocale } from "@/i18n/config";
 import { SWEEP_MS } from "@/layout/brandWipe";
 import { useLoadingDone } from "@/layout/Loading";
@@ -95,6 +96,9 @@ export function PageTransition({ children }: { children: ReactNode }) {
         enableBeforeUnload: false,
         blockerFn: async ({ currentLocation, nextLocation }) => {
           if (page(nextLocation.pathname) === page(currentLocation.pathname)) return false;
+          if (page(currentLocation.pathname) === "/" && page(nextLocation.pathname) !== "/about") {
+            stopPreparingAbout();
+          }
           const finish = progress(lineRef.current, barRef.current).finish;
           finishProgress.current = finish;
           const el = ref.current;

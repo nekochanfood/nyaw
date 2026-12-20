@@ -277,6 +277,10 @@ test("動きがあるときに言語を替えても、メニューのリンク�
 // About ページのパネルは、画面の大きさによらず同じ比率でロゴを映し、はまった後は丸を回さない（描き直し続けない）
 for (const from of ["直接開いた", "ランディングページから移った"]) {
   test(`${from} About ページのパネルは、ロゴの比率をそろえ、丸を止める`, async ({ page }) => {
+    const strips: string[] = [];
+    page.on("request", (request) => {
+      if (request.url().includes("/motion/")) strips.push(new URL(request.url()).pathname);
+    });
     if (from === "直接開いた") await page.goto("/en/about");
     else {
       await page.goto("/en");
@@ -295,6 +299,19 @@ for (const from of ["直接開いた", "ランディングページから移っ�
       });
     await expect.poll(async () => (await state()).spin, { timeout: 15_000 }).toBe("paused");
     expect((await state()).ratio).toBeCloseTo(0.4, 2);
+    // 最初の画面の下の説明は、舞台の動きが終わったら操作がなくても出る
+    await expect(page.locator("#highlights")).toBeAttached();
+    // 移り変わりの絵は、先に用意したものを使い、読み直さない
+    expect(strips.toSorted()).toEqual([
+      "/scene/light-en/motion/dashboard-trimmed.webp",
+      "/scene/light-en/motion/nav-bar.webp",
+    ]);
+    // 流し終えた絵の画素は手放す
+    const pixels = () =>
+      page
+        .locator("section canvas")
+        .evaluateAll((all) => all.map((el) => (el as HTMLCanvasElement).width));
+    await expect.poll(pixels).toEqual([0, 0]);
 
     // CSS の回転が作り直されても、止まったままになる
     await layer.evaluate((el: HTMLElement) => {

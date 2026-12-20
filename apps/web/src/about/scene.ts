@@ -1,6 +1,8 @@
-import { useLayoutEffect, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 
+import type { Size, Strip } from "@/about/strip";
 import { useLocale } from "@/i18n/index";
+import { reducedMotion } from "@/motion/reducedMotion";
 
 /*
   About ページの舞台。アプリを動かして撮ったダッシュボードの場面（apps/web/studio/about.toml の hero。
@@ -22,28 +24,12 @@ export interface Plate {
   width: number;
   height: number;
   position: Pose["position"];
-  /** 出る・開くときの絵の移り変わり（1 秒に STRIP_FPS コマを縦に並べた 1 枚）。読めなければ無い */
+  /** 出る・開くときの絵の移り変わり（1 秒に STRIP_FPS コマ）。読めないときと、流し終えた後は無い */
   strip?: Strip;
-}
-
-export interface Strip {
-  src: string;
-  frames: number;
-  /** コマの幅の、パネルの絵の幅に対する割合。左右の透明な余白を落とした絵は 1 より小さく、中央に置く */
-  share: number;
 }
 
 /** 移り変わりの絵の、1 秒あたりのコマ数（studio の strip の既定） */
 export const STRIP_FPS = 60;
-
-/** 読み込んだ移り変わりの絵と、その画素数 */
-interface Sheet {
-  src: string;
-  width: number;
-  height: number;
-  /** 余白を落とす前の幅（同じパネルの静止画の幅） */
-  full: number;
-}
 
 export interface Scene {
   /**
@@ -86,7 +72,7 @@ export function toScene(
     nav: navSrc,
     navPx,
     strips = {},
-  }: { bar: string; nav: string; navPx: number; strips?: { bar?: Sheet; nav?: Sheet } },
+  }: { bar: string; nav: string; navPx: number; strips?: { bar?: Strip; nav?: Strip } },
 ): Scene {
   const find = (role: string) => {
     const quad = quads.find((q) => q.role === role);
@@ -105,7 +91,7 @@ export function toScene(
     width: navQuad.width * 1000,
     height: navQuad.height * 1000,
     position: mm(navQuad.position),
-    strip: strip(strips.nav, navQuad),
+    strip: strips.nav,
   };
   const navBottom = nav.position[1] - nav.height / 2 + (SHADOW_PX / navPx) * nav.width;
   const barHeight = bar.height * 1000;
@@ -116,7 +102,7 @@ export function toScene(
       width: bar.width * 1000,
       height: barHeight,
       position: [barX, navBottom - GAP_MM - (barHeight / 2 - SHADOW_MM), barZ],
-      strip: strip(strips.bar, bar),
+      strip: strips.bar,
     },
     nav,
     panel: {
@@ -128,33 +114,58 @@ export function toScene(
   };
 }
 
-/** 縦に並べた移り変わりの絵のコマ数（1 コマは、余白を落とす前の幅でパネルと同じ縦横比） */
-function strip(sheet: Sheet | undefined, quad: Quad): Strip | undefined {
-  if (!sheet) return undefined;
-  const frame = (sheet.full * quad.height) / quad.width;
-  return {
-    src: sheet.src,
-    frames: Math.max(1, Math.round(sheet.height / frame)),
-    share: sheet.width / sheet.full,
-  };
+/** 移り変わりの絵の読み込みと展開を打ち切る */
+let loads = new AbortController();
+
+/** 移り変わりの絵を読み、ワーカーで展開して 1 コマずつに分ける */
+async function loadStrip(src: string, still: Promise<Size>): Promise<Strip> {
+  const { signal } = loads;
+  const response = await fetch(src, { signal });
+  if (!response.ok) throw new Error(`${src}: ${response.status}`);
+  const [sheet, full] = await Promise.all([response.blob(), still]);
+  signal.throwIfAborted();
+  const worker = new Worker(new URL("./strip.worker.ts", import.meta.url), { type: "module" });
+  const done = new AbortController();
+  try {
+    return await new Promise<Strip>((resolve, reject) => {
+      const fail = () => reject(new Error(`${src}: cannot split`));
+      worker.onerror = fail;
+      signal.addEventListener("abort", fail, { signal: done.signal });
+      worker.onmessage = ({ data }: MessageEvent<Strip | null>) => (data ? resolve(data) : fail());
+      worker.postMessage({ sheet, full });
+    });
+  } finally {
+    worker.terminate();
+    // 登録を残すと、読み終えたコマが signal から参照され続け、手放しても回収されない
+    done.abort();
+  }
 }
 
 /** パネルの角の半径と、影のぼかし（mm）。アプリのパネルに合わせる */
 export const PANEL_RADIUS_MM = 24;
 export const PANEL_SHADOW_MM = 16;
 
-/** 言語に合う舞台。読み込むまでは initial（なければ null） */
+/** 言語に合う舞台。読み込むまでは initial（なければ null）。initial は今の言語の舞台で、読み直さない */
 export function useScene(initial: Scene | null = null) {
   const locale = useLocale();
   const [scene, setScene] = useState(initial);
+  /** scene の言語。読み込んでいる間は null */
+  const shown = useRef(initial ? locale : null);
   useLayoutEffect(() => {
+    if (shown.current === locale) return forgetScenes;
     let cancelled = false;
+    shown.current = null;
     loadScene(locale).then(
-      (next) => !cancelled && setScene(next),
+      (next) => {
+        if (cancelled) return;
+        shown.current = locale;
+        setScene(next);
+      },
       () => {},
     );
     return () => {
       cancelled = true;
+      forgetScenes();
     };
   }, [locale]);
   return scene;
@@ -167,40 +178,51 @@ export function loadScene(locale: string) {
   const dir = `/scene/light-${locale}/mirroring`;
   let scene = cache.get(dir);
   if (!scene) {
-    const [bar, nav] = ["dashboard", "nav-bar"].map((role) => {
+    const load = (role: string, motion: string) => {
       const image = new Image();
       image.src = `${dir}/${role}.webp`;
-      return image;
-    });
-    // 移り変わりの絵は無くてもよい（動かさずに出す）
-    const [barStrip, navStrip] = ["dashboard-trimmed", "nav-bar"].map((name) => {
-      const image = new Image();
-      image.src = `/scene/light-${locale}/motion/${name}.webp`;
-      return image.decode().then(
-        () => ({ src: image.src, width: image.naturalWidth, height: image.naturalHeight }),
-        () => undefined,
-      );
-    });
+      const still = image
+        .decode()
+        .then(() => ({ src: image.src, width: image.naturalWidth, height: image.naturalHeight }));
+      // 移り変わりの絵は無くてもよい（動かさずに出す）。動きを減らす設定では流さないので読まない
+      const strip = reducedMotion()
+        ? undefined
+        : loadStrip(`/scene/light-${locale}/motion/${motion}.webp`, still).catch(() => undefined);
+      return Promise.all([still, strip]);
+    };
     scene = Promise.all([
       fetch(`${dir}/scene.json`).then((r) => r.json()),
-      bar.decode(),
-      nav.decode(),
-      barStrip,
-      navStrip,
-    ]).then(([quads, , , barSheet, navSheet]) =>
+      load("dashboard", "dashboard-trimmed"),
+      load("nav-bar", "nav-bar"),
+    ]).then(([quads, [bar, barStrip], [nav, navStrip]]) =>
       toScene(quads, {
         bar: bar.src,
         nav: nav.src,
-        navPx: nav.naturalWidth,
-        strips: {
-          bar: barSheet && { ...barSheet, full: bar.naturalWidth },
-          nav: navSheet && { ...navSheet, full: nav.naturalWidth },
-        },
+        navPx: nav.width,
+        strips: { bar: barStrip, nav: navStrip },
       }),
     );
     // 失敗したら、次に呼ばれたときに読み直す
-    scene.catch(() => cache.delete(dir));
-    cache.set(dir, scene);
+    const loading = scene;
+    loading.catch(() => cache.get(dir) === loading && cache.delete(dir));
+    cache.set(dir, loading);
   }
   return scene;
+}
+
+/** 読んだ舞台を覚えておくのをやめる。使うページを離れるときに呼ぶ（受け渡した舞台は、受け取った側が持ち続ける） */
+export const forgetScenes = () => cache.clear();
+
+/** 読みかけの移り変わりの絵を打ち切り、舞台を忘れる。受け取る側がいないときに呼ぶ */
+export function abandonScenes() {
+  forgetScenes();
+  loads.abort();
+  loads = new AbortController();
+}
+
+/** 流し終えた移り変わりの絵を手放す（展開したコマは合わせて 40MB ほどある）。次に開くときは読み直す */
+export function releaseStrips(scene: Scene) {
+  forgetScenes();
+  delete scene.bar.strip;
+  delete scene.nav.strip;
 }

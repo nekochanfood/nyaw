@@ -2,6 +2,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { createTimeline, stagger } from "animejs";
 import { type RefObject, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 
+import { usePrepareAbout } from "@/about/prepare";
 import { translate, useLocale, useT } from "@/i18n/index";
 import { IntroLogoSlot, pageVisible } from "@/layout/IntroLogo";
 import { useIntroPending, useLoadingDone } from "@/layout/Loading";
@@ -93,6 +94,7 @@ function Landing() {
   const supported = useSupportedOS();
   const bottom = useRef<HTMLDivElement>(null);
   useRiseIn(bottom, pending);
+  usePrepareAbout(locale, pending);
   // 2 つのボタンで共通の指定
   const common = {
     "data-landing-item": true,
