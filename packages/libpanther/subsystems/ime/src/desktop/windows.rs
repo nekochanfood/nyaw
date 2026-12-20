@@ -61,7 +61,7 @@ pub(super) mod registration;
 #[path = "windows/tests.rs"]
 mod tests;
 
-/// `tsf/desktop.cpp` との取り決めの版。登録したものと違えば、登録し直すまで使わない。
+/// `tsf/desktop.cpp` との取り決めの版。登録したものと違えば、登録し直すまで使わない（利用者は管理者の許可を出し直す）。
 const PROTOCOL: u32 = 3;
 const CLSID: GUID = GUID::from_u128(0x6e1b3c50_0f0c_4b57_9e0a_5c6b0a7b8f21);
 const PROFILE: GUID = GUID::from_u128(0x6e1b3c51_0f0c_4b57_9e0a_5c6b0a7b8f21);

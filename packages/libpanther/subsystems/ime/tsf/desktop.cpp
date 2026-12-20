@@ -642,20 +642,9 @@ private:
                 continue;
             }
             ComPtr<ITfContext> context = composition_ ? context_ : Focused();
-            // 知らせた後に伏せる欄になっていたら、変換中の文字列も確定した文字列も書かない。伏せる欄と知らせてあれば、確定は
-            // 変換を通していない字なので書く。
-            if (Accepts(context.Get()) && Secret(context.Get())) {
-                const bool known = last_[0] && last_[1] && last_[2] == field_;
-                if (!known || !work.commit) {
-                    Leave();
-                    Finished(work);
-                    if (!known) {
-                        // 別の入力欄とみなし、知らせる前に頼まれた残りの依頼も書かない。
-                        ++field_;
-                        Later();
-                    }
-                    continue;
-                }
+            if (Accepts(context.Get()) && Secret(context.Get()) && Refuses(work)) {
+                Finished(work);
+                continue;
             }
             // 入力欄に書けなかった確定は、キーで打つ。前面がこのスレッドのウィンドウでなければ、別のアプリに届くので打たない。
             if (!Write(work, context)) {
@@ -663,6 +652,20 @@ private:
                 Finished(work);
             }
         }
+    }
+
+    // 伏せる欄に書かないなら、出していた変換中の文字列を消して真を返す。知らせた後に伏せる欄になっていたら、変換中の文字列も確定した
+    // 文字列も書かない。伏せる欄と知らせてあれば、確定は変換を通していない字なので書く。
+    bool Refuses(const Work& work) {
+        const bool known = last_[0] && last_[1] && last_[2] == field_;
+        if (known && work.commit) return false;
+        Leave();
+        if (!known) {
+            // 別の入力欄とみなし、知らせる前に頼まれた残りの依頼も書かない。
+            ++field_;
+            Later();
+        }
+        return true;
     }
 
     // 確定を書き終えたか、書けなかったか、書かないことにした。アプリは、それまで続けて打たれたキーを待たせている。編集の途中で
@@ -699,36 +702,43 @@ private:
     bool Secret(ITfContext* context) {
         bool secret = true;
         auto edit = [&secret, context](TfEditCookie cookie) -> HRESULT {
-            TF_SELECTION selection = {};
-            ULONG count = 0;
-            ComPtr<ITfReadOnlyProperty> property;
-            if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || !count) return S_OK;
-            ComPtr<ITfRange> range;
-            range.Attach(selection.range);
-            if (FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property)) || !property) return S_OK;
-            VARIANT held;
-            VariantInit(&held);
-            const HRESULT got = property->GetValue(cookie, range.Get(), &held);
-            if (got == S_FALSE || (got == S_OK && held.vt == VT_EMPTY)) {
-                secret = false;
-            } else if (got == S_OK && held.vt == VT_UNKNOWN && held.punkVal) {
-                ComPtr<ITfInputScope> scope;
-                InputScope* scopes = nullptr;
-                UINT length = 0;
-                if (SUCCEEDED(held.punkVal->QueryInterface(IID_PPV_ARGS(&scope))) &&
-                    SUCCEEDED(scope->GetInputScopes(&scopes, &length))) {
-                    secret = false;
-                    for (UINT i = 0; i < length; ++i) {
-                        secret |= scopes[i] == IS_PASSWORD || scopes[i] == IS_NUMERIC_PASSWORD || scopes[i] == IS_NUMERIC_PIN ||
-                                  scopes[i] == IS_ALPHANUMERIC_PIN;
-                    }
-                    CoTaskMemFree(scopes);
-                }
-            }
-            VariantClear(&held);
+            secret = SecretAt(cookie, context);
             return S_OK;
         };
         if (!Session(context, TF_ES_SYNC | TF_ES_READ, Make<Edit<decltype(edit)>>(edit).Get())) return true;
+        return secret;
+    }
+
+    // 入力欄を読み書きしている間に確かめる。
+    static bool SecretAt(TfEditCookie cookie, ITfContext* context) {
+        TF_SELECTION selection = {};
+        ULONG count = 0;
+        ComPtr<ITfReadOnlyProperty> property;
+        if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || !count) return true;
+        ComPtr<ITfRange> range;
+        range.Attach(selection.range);
+        if (FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property)) || !property) return true;
+        bool secret = true;
+        VARIANT held;
+        VariantInit(&held);
+        const HRESULT got = property->GetValue(cookie, range.Get(), &held);
+        if (got == S_FALSE || (got == S_OK && held.vt == VT_EMPTY)) {
+            secret = false;
+        } else if (got == S_OK && held.vt == VT_UNKNOWN && held.punkVal) {
+            ComPtr<ITfInputScope> scope;
+            InputScope* scopes = nullptr;
+            UINT length = 0;
+            if (SUCCEEDED(held.punkVal->QueryInterface(IID_PPV_ARGS(&scope))) &&
+                SUCCEEDED(scope->GetInputScopes(&scopes, &length))) {
+                secret = false;
+                for (UINT i = 0; i < length; ++i) {
+                    secret |= scopes[i] == IS_PASSWORD || scopes[i] == IS_NUMERIC_PASSWORD || scopes[i] == IS_NUMERIC_PIN ||
+                              scopes[i] == IS_ALPHANUMERIC_PIN;
+                }
+                CoTaskMemFree(scopes);
+            }
+        }
+        VariantClear(&held);
         return secret;
     }
 
@@ -746,7 +756,9 @@ private:
         auto edit = [self, context, work, order](TfEditCookie cookie) {
             HRESULT result = E_FAIL;
             // 待つ間に入力欄が変わっていたら、新しい欄には書かない。待つ間に次の依頼が来ていたら、古い変換中の文字列は出さない。
-            if (work.field == self->field_ && (work.commit || order == self->order_)) {
+            // 待つ間に伏せる欄になっていたら書かない。
+            if (work.field == self->field_ && (work.commit || order == self->order_) &&
+                !(SecretAt(cookie, context.Get()) && self->Refuses(work))) {
                 result = self->Replace(cookie, context.Get(), work);
                 if (FAILED(result)) self->Failed(cookie, work);
             }
