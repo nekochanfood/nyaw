@@ -1391,17 +1391,20 @@ test("目次ボタンは幅を広げてから新しい見出しを見せ、前�
         const [next, previous] = label.children;
         const fit = label.getAnimations()[0]?.effect;
         const enter = next?.getAnimations()[0]?.effect;
-        if (next?.textContent !== name || !previous || !fit || !enter) {
+        const leave = previous?.getAnimations()[0]?.effect;
+        if (next?.textContent !== name || !previous || !fit || !enter || !leave) {
           throw new Error(`見出し「${name}」への切り替えが始まらなかった`);
         }
         const widthTiming = fit.getComputedTiming();
         const textTiming = enter.getComputedTiming();
+        const resizeStart = widthTiming.delay ?? 0;
         const resizeEnd = Number(widthTiming.endTime);
         const enterStart = textTiming.delay ?? 0;
+        const leaveEnd = Number(leave.getComputedTiming().endTime);
         const from = seek(0);
         // 終了イベントで前の名前が外れる前に、最終幅を読む
-        const to = seek(Math.max(resizeEnd, Number(textTiming.endTime)) - 0.01);
-        const width = seek((widthTiming.delay ?? 0) + Number(widthTiming.activeDuration) / 2);
+        const to = seek(Math.max(resizeEnd, Number(textTiming.endTime), leaveEnd) - 0.01);
+        const width = seek(resizeStart + Number(widthTiming.activeDuration) / 2);
         const resizing = { width, entering: visible(next), leaving: visible(previous) };
         const slideWidth = seek(enterStart + Number(textTiming.activeDuration) / 2);
         return {
@@ -1409,15 +1412,18 @@ test("目次ボタンは幅を広げてから新しい見出しを見せ、前�
           to,
           resizing,
           sliding: { width: slideWidth, entering: visible(next) },
+          resizeStart,
           resizeEnd,
           enterStart,
+          leaveEnd,
         };
       } finally {
         Element.prototype.animate = animate;
         for (const animation of animations) animation.finish();
       }
     }, name);
-    const { from, to, resizing, sliding, resizeEnd, enterStart } = transition;
+    const { from, to, resizing, sliding, resizeStart, resizeEnd, enterStart, leaveEnd } =
+      transition;
     await expect(trigger).toHaveText(`目次: ${name}`);
     expect(resizing.width, name).toBeGreaterThan(Math.min(from, to));
     expect(resizing.width, name).toBeLessThan(Math.max(from, to));
@@ -1425,6 +1431,7 @@ test("目次ボタンは幅を広げてから新しい見出しを見せ、前�
     expect(resizing.leaving, name).toBe(to > from);
     expect(sliding, name).toEqual({ width: Math.max(from, to), entering: true });
     if (to > from) expect(enterStart, name).toBeGreaterThanOrEqual(resizeEnd);
+    if (to < from) expect(resizeStart, name).toBeGreaterThanOrEqual(leaveEnd);
   }
 });
 
