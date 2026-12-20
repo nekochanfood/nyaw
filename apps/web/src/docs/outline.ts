@@ -2,7 +2,7 @@ import type { TOCItemType } from "fumadocs-core/toc";
 import type { ReactNode } from "react";
 
 /*
-  見出しの一覧（DocsToc、DocsBar）に出す見出し、読み進めた位置の計算と、点をつなぐ線の形
+  見出しの一覧（DocsToc、DocsOutline）に出す見出し、読み進めた位置の計算と、点をつなぐ線の形
 */
 
 /** 一覧に出す見出し */

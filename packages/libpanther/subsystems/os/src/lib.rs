@@ -10,15 +10,15 @@ pub mod keyboard;
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    attach_console, config_dir, data_dir, error_dialog, high_gpu_priority, launch_path, log_dir,
-    openvr_paths_file, openxr_runtime_manifest, precise_timers, ui_language,
+    attach_console, config_dir, data_dir, elevated, error_dialog, high_gpu_priority, launch_path,
+    log_dir, openvr_paths_file, openxr_runtime_manifest, precise_timers, ui_language,
 };
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    attach_console, config_dir, data_dir, data_search_dirs, error_dialog, file_uri_path,
+    attach_console, config_dir, data_dir, data_search_dirs, elevated, error_dialog, file_uri_path,
     high_gpu_priority, launch_path, log_dir, openvr_paths_file, openxr_runtime_manifest,
     precise_timers, running_appimage, ui_language,
 };

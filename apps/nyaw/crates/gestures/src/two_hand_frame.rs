@@ -74,7 +74,7 @@ impl TwoHandFrame {
         self.view.as_ref().map(|view| view.shape.pose.position)
     }
 
-    /// 写し取った枠を白く光らせる。
+    /// 写し取った枠を黒くフラッシュさせる（白だとまぶしいため）。
     fn flash(&mut self) {
         if !reduced()
             && self.framing.is_none()
@@ -232,10 +232,10 @@ impl Gesture for TwoHandFrame {
     }
 }
 
-/// 枠の線の外側の縁まで白く塗る（線をちょうど覆う）。四隅は線の外側の丸みに合わせ、縁は線と同じく 1px でなめらかにする。
+/// 枠の線の外側の縁まで黒く塗る（線をちょうど覆う。白だとまぶしいため黒にする）。四隅は線の外側の丸みに合わせ、縁は線と同じく 1px でなめらかにする。
 fn flash_pixels((w, h): (u32, u32), line: u32) -> Vec<u8> {
     let corner = Corner::new(w, h, line);
-    let mut pixels = vec![255; (w * h * 4) as usize];
+    let mut pixels = [0u8, 0, 0, 255].repeat((w * h) as usize);
     // 四隅の丸み（左上へ折り返して、線の外側の縁の四分円からの距離で塗る）だけを塗り直す。
     let reach = (corner.center.ceil() as u32).min(w / 2).min(h / 2);
     for py in (0..reach).chain(h - reach..h) {
@@ -250,7 +250,7 @@ fn flash_pixels((w, h): (u32, u32), line: u32) -> Vec<u8> {
             };
             let a = (255.0 * coverage).round() as u8;
             let i = ((py * w + px) * 4) as usize;
-            pixels[i..i + 4].fill(a);
+            pixels[i + 3] = a;
         }
     }
     pixels

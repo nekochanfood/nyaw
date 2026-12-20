@@ -30,7 +30,7 @@ export interface Handoff {
    * 途中から続ける
    */
   flights: Flight[][];
-  /** 再生中のまま持ち出したロゴ。置き場所にまだなかったときは null（パネルには静止画を出す） */
+  /** 再生中のまま持ち出したロゴ。再生済みか置き場所にまだなかったときは null（パネルには静止画を出す） */
   logo: IntroLogo | null;
   /** ランディングページのロゴの幅（px）。パネルのロゴはこの大きさから動き出す */
   logoWidth: number | undefined;

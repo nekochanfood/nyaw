@@ -32,8 +32,20 @@ fn main() -> ExitCode {
         config::Config::default()
     });
     let args = Args::parse(std::env::args().skip(1));
+    // 昇格した権限では、プラグインを動かさない（サンドボックスの外に出る欠陥があったときに、管理者の権限まで渡さない）。
+    if !args.force_plugins && os::elevated() {
+        logger::warn!("running with elevated privileges, plugins are frozen");
+        plugins::freeze();
+    }
     if !args.packages.is_empty() {
-        install_packages(&args.packages);
+        if plugins::frozen() {
+            os::error_dialog(
+                identity::NYAW.name,
+                "管理者権限で起動しているため、プラグインをインストールできません。通常の権限で開き直してください",
+            );
+        } else {
+            install_packages(&args.packages);
+        }
         // 動いている nyaw があれば、その見張りが一覧に出すので、画面は起動しない（更新や SteamVR の自動起動の切り替えも
         // 頼まれていれば、それに進む）。
         if copy_only && !args.update && args.steamvr_autostart.is_none() {
@@ -185,6 +197,9 @@ fn steamvr_autostart(mut kernel: Kernel, on: bool) -> ExitCode {
     }
 }
 
+/// 昇格した権限で起動しても、プラグインを動かす引数。
+const FORCE_PLUGINS: &str = "--enable-plugins-if-you-know-what-youre-doing";
+
 #[derive(Debug, Default, PartialEq)]
 struct Args {
     /// `--novr` / `--openxr` / `--openvr`（`--profile` 以外の最初の引数）。
@@ -199,6 +214,8 @@ struct Args {
     profile: Option<Option<PathBuf>>,
     /// `--plugins=DIR`（複数可）: 下の各フォルダーをプラグインとして読み込み、変更を見張る（開発用）。
     plugins: Vec<PathBuf>,
+    /// [`FORCE_PLUGINS`]: 昇格した権限で起動しても、プラグインを動かす。
+    force_plugins: bool,
     /// プラグインのパッケージ（`.nyawplugin`。ファイルの関連付けで渡される）。
     packages: Vec<PathBuf>,
 }
@@ -221,6 +238,10 @@ impl Args {
             }
             if a == "--update" {
                 out.update = true;
+                continue;
+            }
+            if a == FORCE_PLUGINS {
+                out.force_plugins = true;
                 continue;
             }
             if is_package_arg(&a) {
@@ -334,6 +355,21 @@ mod tests {
                 ..Args::default()
             }
         );
+    }
+
+    /// 昇格していてもプラグインを動かす引数は、全体が一致したときだけ受け付け、ランタイムの指定と取り違えない。
+    #[test]
+    fn plugins_are_forced_only_by_the_exact_flag() {
+        let flag = "--enable-plugins-if-you-know-what-youre-doing";
+        assert_eq!(
+            parse(&[flag, "--novr"]),
+            Args {
+                runtime: Some("--novr".into()),
+                force_plugins: true,
+                ..Args::default()
+            }
+        );
+        assert!(!parse(&["--enable-plugins"]).force_plugins);
     }
 
     #[test]

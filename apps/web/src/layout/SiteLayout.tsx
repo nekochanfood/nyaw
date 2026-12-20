@@ -5,6 +5,7 @@ import { Bubbles, useBubblesPage } from "@/bubbles/Bubbles";
 import { useLocale, useT } from "@/i18n/index";
 import { Footer } from "@/layout/Footer";
 import { Header } from "@/layout/Header";
+import { OutlineCorner } from "@/layout/OutlineCorner";
 import { PageTransition } from "@/layout/PageTransition";
 import { ScrollTop } from "@/layout/ScrollTop";
 import { useSmoothScroll } from "@/motion/useSmoothScroll";
@@ -25,9 +26,6 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   const download = useRouterState({
     select: (s) => s.matches.some((m) => m.routeId === "/$locale/download"),
   });
-  const about = useRouterState({
-    select: (s) => s.matches.some((m) => m.routeId === "/$locale/about"),
-  });
   const branded = landing || download;
   // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
   useEffect(() => {
@@ -43,6 +41,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       </a>
       {/* メニューのボタンは、本文のカードの左上の角をえぐった所に置く */}
       <Header />
+      <OutlineCorner />
       {/*
         本文を載せる箱。幅は frame-x が決め（高さから 3:2 を作れるときは 3:2、幅が足りないときは画面の幅いっぱい）、
         高さは帯の内側の高さを下限にして、中身が収まらないときは縦に伸びる。
@@ -53,13 +52,11 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       */}
       <div
         data-card
-        data-card-about={about ? "" : undefined}
         data-brand={branded ? "" : undefined}
         className={cx(
-          "frame-x relative isolate flex min-h-(--frame-height) flex-col",
+          "frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip",
           landing && "brand-wipe",
           download && "download-sky",
-          about ? "overflow-y-clip" : "overflow-clip",
           "rounded-b-(--frame-radius-base) [corner-shape:round]",
           branded ? "bg-card" : "bg-frame",
         )}

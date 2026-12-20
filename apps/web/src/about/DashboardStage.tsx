@@ -125,9 +125,12 @@ function furnish(
   const logoWidth = width * LOGO_RATIO;
   const from = (handoff?.logoWidth ?? logoWidth) / logoWidth;
   panel.style.setProperty("--logo-width", `${logoWidth}px`);
-  panel.style.setProperty("--logo-scale", `${lerp(from, 1, t)}`);
+  const logo = panel.querySelector<HTMLElement>("[data-panel-logo]");
+  if (logo) logo.style.scale = String(lerp(from, 1, t));
+  else panel.style.setProperty("--logo-scale", String(lerp(from, 1, t)));
   // 丸は回り続けると静止画のパネルを描き直し続けるので、パネルがはまったら減速して止める。直接開いたときは CSS で止める
   if (!handoff) return;
+  if (settled === 0) return;
   if (settled < 1) {
     const spin = panel.querySelector(".bubble-layer")?.getAnimations()[0];
     spin?.updatePlaybackRate(1 - settled);
@@ -188,14 +191,18 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
     const enter = duration("normal");
     const up = new Vector3(0, 1, 0);
 
+    let box: DOMRect;
+    let k0 = 0;
+    const measure = () => {
+      box = el.getBoundingClientRect();
+      if (!box.width || !box.height) return;
+      for (const renderer of [plates, front]) renderer.setSize(box.width, box.height);
+      k0 = aim(camera, latest.current, box.width, box.height);
+    };
     const draw = (now: number) => {
       const scene = latest.current;
       const { panel: to } = scene;
-      const box = el.getBoundingClientRect();
-      if (box.width === 0 || box.height === 0) return;
-      for (const renderer of [plates, front]) renderer.setSize(box.width, box.height);
-      // 1px あたりの長さ（mm）。平行投影なので、奥行きによらない
-      const k0 = aim(camera, scene, box.width, box.height);
+      if (!box.width || !box.height) return;
       const tl = timeline(scene, handoff !== null, enter);
       const elapsed = animated ? now - begin : Infinity;
       const since = (at: number, ms: number) => clamp01((elapsed - at) / ms);
@@ -276,8 +283,12 @@ function Stage({ scene, handoff }: { scene: Scene; handoff: Handoff | null }) {
         frame = requestAnimationFrame(tick);
       }
     };
+    measure();
     draw(begin);
-    redraw.current = () => draw(performance.now());
+    redraw.current = () => {
+      measure();
+      draw(performance.now());
+    };
     // oxlint-disable-next-line react/set-state-in-effect -- three.js が作った要素へ中身を描く。描く前に入れるため、レイアウトのエフェクトで置く
     setPanel(panel);
     if (animated) frame = requestAnimationFrame(tick);
@@ -320,7 +331,10 @@ function show(
   const { strip } = plate;
   still.style.opacity = `${strip ? stillOpacity : 1}`;
   sprite.style.visibility = strip && showSprite ? "visible" : "hidden";
-  if (!strip) return;
+  if (!strip || !showSprite) {
+    sprite.style.backgroundImage = "";
+    return;
+  }
   const i = Math.min(Math.max(Math.floor((played / 1000) * STRIP_FPS), 0), strip.frames - 1);
   Object.assign(sprite.style, {
     backgroundImage: `url("${strip.src}")`,
@@ -375,11 +389,13 @@ function LandingFace({ handoff }: { handoff: Handoff | null }) {
   return (
     <div
       ref={face}
+      data-scale-bubbles={handoff?.flights.every((flight) => flight.length === 0) ? "" : undefined}
       data-brand
       className="relative isolate grid h-full w-full place-items-center bg-card"
     >
       <BubbleField masked={handoff !== null} settled={handoff === null} />
       <div
+        data-panel-logo
         ref={box}
         className={introLogoClass}
         style={{ width: "var(--logo-width)", scale: "var(--logo-scale)" }}

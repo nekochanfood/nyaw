@@ -68,8 +68,14 @@ function Shell({ children }: { children: ReactNode }) {
             */}
             <div
               aria-hidden
-              data-frame-band
-              className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter) z-(--layer-frame) rounded-(--frame-radius) [corner-shape:round] shadow-[0_0_0_100vmax_var(--outer)]"
+              data-frame-band="top"
+              className="frame-x pointer-events-none fixed inset-x-0 top-(--frame-top) z-(--layer-frame) h-lvh rounded-t-(--frame-radius) [corner-shape:round] shadow-[0_0_0_100vmax_var(--outer)]"
+            />
+            {/* モバイルでアドレスバーが動く間も、画面の高さの再計算を待たずに下端に追従させる */}
+            <div
+              aria-hidden
+              data-frame-band="bottom"
+              className="frame-x pointer-events-none fixed inset-x-0 bottom-(--frame-gutter) z-(--layer-frame) h-(--frame-radius) rounded-b-(--frame-radius) [corner-shape:round] shadow-[0_0_0_100vmax_var(--outer)]"
             />
           </div>
         </LoadingProvider>

@@ -19,6 +19,8 @@ const TYPING_LYING_CLEARANCE: f32 = 0.25;
 /// タイピング位置パネルの上端と、呼び出し元（とそのナビゲーションバー・ドック先）の下端の、頭基準の角度間隔（rad）。
 /// 視界内で呼び出し元の直下に、重なりなく表示される。
 const TYPING_PANEL_GAP: f32 = 3.0 * std::f32::consts::PI / 180.0;
+/// 仰臥時、顔の正面からこの角度（rad）以内にある呼び出し元にだけ、タイピング位置パネルを合わせる。
+const TYPING_LYING_CALLER: f32 = 45.0 * std::f32::consts::PI / 180.0;
 /// タイピング位置パネルの面を向ける先の、目から手への補間率（0 = 目、1 = 手）。読みやすさ（頭方向）を重視しつつ、
 /// 手からのレーザーが浅角で当たらないよう手方向にも少し向ける。
 const TYPING_TOWARD_HANDS: f32 = 0.3;
@@ -41,7 +43,7 @@ pub struct PanelSpec {
     offset: Option<Pose>,
     /// 配置位置とサイズを `from` のナビゲーションバーに合わせる場合の、バーの 1m 先での幅（[`Self::over_nav_bar`]）。
     over_nav_bar: Option<f32>,
-    /// `pose` を起動時の頭部（向きは水平方向のみ）からの相対姿勢とする。
+    /// `pose` を起動時の頭部（向きは [`kernel::vr::Pose::leveled`]）からの相対姿勢とする。
     in_view: bool,
     pub(crate) size: Vec2,
     pub(crate) resolution: (u32, u32),
@@ -276,7 +278,8 @@ impl PanelSpec {
         self.parent
     }
 
-    /// 起動時の目の前に配置する。`offset` は頭部からの相対姿勢（頭部の傾きは無視し、パネルは直立で配置する）。
+    /// 起動時の目の前に配置する。`offset` は頭部からの相対姿勢（起きている間は頭部の傾きを無視し、パネルは直立で配置する。
+    /// 寝転がっている間は顔の正面に出る。[`kernel::vr::Pose::leveled`]）。
     /// トラッキング空間の原点はユーザーの位置と一致しないため、召喚するパネルにはこれを使う。
     /// 親の手前に重ねる既定（[`Self::spawn`]）から外すことになるため、呼び出し側にその理由を記載する。
     pub fn in_view(mut self, offset: Pose) -> Self {
@@ -320,10 +323,15 @@ impl PanelSpec {
         self
     }
 
-    /// 頭部の向き（左右のみ）と移動にゆるく追従する（[`kernel::LazyFollow`]）。他のパネルでも使用可能。
+    /// 頭部の向き（起きている間は左右のみ）と移動にゆるく追従する（[`kernel::LazyFollow`]）。他のパネルでも使用可能。
     pub fn lazy_follow(mut self, follow: kernel::LazyFollow) -> Self {
         self.lazy_follow = Some(follow);
         self
+    }
+
+    /// 頭部への追従の指定（[`Self::lazy_follow`]）。testkit のキットも、パネルを開くときに適用する。
+    pub fn follow(&self) -> Option<kernel::LazyFollow> {
+        self.lazy_follow
     }
 
     /// 起動時からグラブ不可にする。
@@ -586,9 +594,16 @@ impl PanelSpec {
         if let Some(center) = self.typing.map(|c| c * scale) {
             let hmd = kernel.hmd();
             let up = hmd.panel_up();
+            // 仰臥度（上方向が頭頂側に倒れているほど 1）。起立時は手の高さ、仰臥時は視界の下寄りに遷移する。
+            let lying = (1. - up.dot(Vec3::Y)).clamp(0., 1.);
+            // 起きている間に置いた呼び出し元は、仰臥時には視界から外れている。合わせると見えない所に出るので、頭部の向きで決める。
+            let from = self.from.filter(|&p| {
+                let to = kernel.panel(p).pose.position - hmd.position;
+                lying == 0. || hmd.forward().angle_between(to) < TYPING_LYING_CALLER
+            });
             // 頭部基準は上下（高さ・仰角）のみ。左右の向きと位置は呼び出し元に合わせ、頭部の回転には追従しない
             // （呼び出し元の面を水平化した向きで、頭部を原点に置いた座標系）。呼び出し元がない・水平配置の場合は頭部の向き。
-            let caller = self.from.map(|p| kernel.panel(p).pose);
+            let caller = from.map(|p| kernel.panel(p).pose);
             let head = caller
                 .and_then(|c| {
                     let n = c.orientation * Vec3::Z;
@@ -616,8 +631,6 @@ impl PanelSpec {
                     (sum + c.aim.position, n + 1.)
                 });
             let hands = (count > 0.).then(|| sum / count);
-            // 仰臥度（上方向が頭頂側に倒れているほど 1）。起立時は手の高さ、仰臥時は視界の下寄りに遷移する。
-            let lying = (1. - up.dot(Vec3::Y)).clamp(0., 1.);
             let upright = hands.map_or(TYPING_AT.y, |hands| {
                 ((hands - hmd.position).dot(up) + TYPING_ABOVE_HANDS)
                     .max(TYPING_LOWEST)
@@ -626,8 +639,7 @@ impl PanelSpec {
             let mut height = upright + (-half_height - TYPING_LYING_CLEARANCE - upright) * lying;
             // 頭部基準で呼び出し元の下端より下に見えるよう、必要に応じて下げる（呼び出し元に重ねない）。呼び出し元の
             // ドック先も含め、ナビゲーションバーも下端として扱う。視認可能な範囲に制限する。
-            let callers =
-                std::iter::successors(self.from, |&p| kernel.panel(p).parent.map(|q| q.panel));
+            let callers = std::iter::successors(from, |&p| kernel.panel(p).parent.map(|q| q.panel));
             let bottom = callers
                 .flat_map(|p| std::iter::once(p).chain(kernel.nav_bar(p)))
                 .flat_map(|p| {
