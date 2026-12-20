@@ -709,6 +709,15 @@ private:
         return secret;
     }
 
+    // 字を伏せない編集コントロールか。Windows 11 のメモ帳の RichEdit は、種類を付けていないと GetValue がエラーを返すので、
+    // コントロールに尋ねる。ほかの種類のウィンドウは確かめられない。
+    static bool Plain(HWND window) {
+        wchar_t name[32] = {};
+        if (!window || !GetClassNameW(window, name, ARRAYSIZE(name))) return false;
+        if (_wcsicmp(name, L"Edit") != 0 && _wcsnicmp(name, L"RichEdit", 8) != 0) return false;
+        return !(GetWindowLongPtrW(window, GWL_STYLE) & ES_PASSWORD) && !SendMessageW(window, EM_GETPASSWORDCHAR, 0, 0);
+    }
+
     // 入力欄を読み書きしている間に確かめる。
     static bool SecretAt(TfEditCookie cookie, ITfContext* context) {
         TF_SELECTION selection = {};
@@ -737,6 +746,8 @@ private:
                 }
                 CoTaskMemFree(scopes);
             }
+        } else if (FAILED(got)) {
+            secret = !Plain(GetFocus());
         }
         VariantClear(&held);
         return secret;

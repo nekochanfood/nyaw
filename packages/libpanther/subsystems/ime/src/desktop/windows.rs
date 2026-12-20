@@ -62,7 +62,7 @@ pub(super) mod registration;
 mod tests;
 
 /// `tsf/desktop.cpp` との取り決めの版。登録したものと違えば、登録し直すまで使わない（利用者は管理者の許可を出し直す）。
-const PROTOCOL: u32 = 3;
+const PROTOCOL: u32 = 4;
 const CLSID: GUID = GUID::from_u128(0x6e1b3c50_0f0c_4b57_9e0a_5c6b0a7b8f21);
 const PROFILE: GUID = GUID::from_u128(0x6e1b3c51_0f0c_4b57_9e0a_5c6b0a7b8f21);
 
@@ -261,9 +261,17 @@ impl Shared {
                     return false;
                 };
                 let [present, secret, number] = [a, b, c].map(u32::from_ne_bytes);
+                logger::debug!(
+                    "an input field reported itself",
+                    window = from,
+                    present = present,
+                    secret = secret,
+                    number = number
+                );
                 if present != 0 {
                     // 前面のアプリのサービスのほかが名乗っても、文字列を渡さない。
                     if !(self.in_front)(from) {
+                        logger::debug!("refused an input field that is not in front", window = from);
                         return false;
                     }
                     let id = (from as u64) << 32 | u64::from(number);
