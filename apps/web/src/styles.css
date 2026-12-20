@@ -504,7 +504,7 @@ html.lenis body {
   --fd-banner-height: var(--frame-top);
   --fd-docs-height: calc(100dvh - var(--frame-gutter));
   /*
-    題名と右の見出しの一覧の 1 行目を、本文の領域の上端から始める距離。右の列がない幅では、右上の角のボタン（DocsOutline）と
+    本文の領域と右の見出しの一覧の上余白。右の列がない幅では、右上の角のボタン（DocsOutline）と
     狭い画面の左上のメニューの凹みに、題名が重ならない所から始める
   */
   --docs-pad-top: calc(var(--notch-depth) + 0.5rem);
@@ -573,7 +573,7 @@ html.lenis body {
 
 /*
   本文の余白は、狭い画面（md 未満）ではヘッダーの左右のアイコン端（frame-x から 10px）にそろえ、
-  md 以上ではサイトの本文の左右の余白（--content-pad-x）にそろえる。題名の上は --docs-pad-top だけ空ける。
+  md 以上ではサイトの本文の左右の余白（--content-pad-x）にそろえる。本文の上は --docs-pad-top だけ空ける。
   文字の大きさは、狭い画面でも 1 行に十分な情報量が収まり、見出しと本文の階層が一目で分かる比率に整える
 */
 #nd-page {
@@ -596,6 +596,11 @@ html.lenis body {
     padding: var(--docs-pad-top) var(--content-pad-x) var(--docs-pad-bottom);
     --docs-separator-space: 1.75rem;
   }
+}
+/* 角のボタンの下から題名まで、画面の高さに応じて 24〜40px 空ける。
+   横幅や題名の行数が変わっても、読み始める位置は動かさない。 */
+#nd-page [data-docs-title] {
+  padding-top: calc(var(--notch-depth) + clamp(1.5rem, 4svh, 2.5rem) - var(--docs-pad-top));
 }
 #nd-page h1 {
   font-size: 1.625rem;
