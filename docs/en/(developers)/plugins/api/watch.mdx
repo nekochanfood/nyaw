@@ -1,10 +1,10 @@
 ---
 title: nyaw.watch
-description: API reference for registering custom watch faces for the wrist clock.
+description: Register a custom watch face and adapt its layout for the always-on display.
 icon: Watch
 ---
 
-`nyaw.watch` registers custom watch faces for the [wrist clock](/en/docs/features/wrist). Registered faces appear in Settings → Appearance → Watch.
+Call `nyaw.watch.face` while `init.luau` loads to register a custom face for the [wrist clock](/en/docs/features/wrist). Registered faces appear in **Settings → Appearance → Watch**.
 
 <Shot
   name="plugins-watch-face"
@@ -28,8 +28,8 @@ nyaw.watch.face(spec: {
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | `string` | Required | Unique face ID within the plugin (1–64 bytes; ASCII lowercase letters, digits, hyphens). Saved in `wrist.design` as `<plugin-id>/<face-id>`. |
-| `name` | `string` | Required | Display name shown in Settings → Appearance → Watch (1–256 bytes). Supports [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t). |
-| `render` | `(time: FaceTime) -> Element` | Required | Called on each redraw with `FaceTime`; returns a [`nyaw.ui`](/en/docs/plugins/api/ui) element tree. |
+| `name` | `string` | Required | Display name shown in **Settings → Appearance → Watch** (1–256 bytes). Supports [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t). |
+| `render` | `(time: FaceTime) -> Element` | Required | Receives `FaceTime` on each redraw and returns a UI tree built with [`nyaw.ui`](/en/docs/plugins/api/ui). |
 
 ### `FaceTime` type
 
@@ -55,7 +55,7 @@ type FaceTime = {
 
 - **Registration window**: Call only while `init.luau` loads. Calls from timers or handlers, duplicate IDs, and registering more than 16 faces raise an error.
 - **Allowed components**: Layout and display components (`ui.column`, `ui.row`, `ui.layers`, `ui.text`, `ui.icon`, `ui.image`) plus [watch face shapes](/en/docs/plugins/api/ui#watch-shapes) (`ui.hand`, `ui.dot`, `ui.arc`). Shapes must be returned directly by `render` or placed directly inside `ui.layers`; returning interactive controls stops the plugin.
-- **Always-on display (AOD)**: While `awake == 0`, `render` runs only when the minute changes. Show only hours and minutes in AOD, revealing dates or seconds as `awake` approaches `1`.
+- **Always-on display (AOD)**: While `awake == 0`, `render` runs only when the minute changes. Show only hours and minutes in AOD. As `awake` approaches `1`, show the date and seconds as well.
 - **Now-playing media**: Plugins with the `media` permission can call [`nyaw.media.current()`](/en/docs/plugins/api/media) and render `media:*` images inside watch faces.
 
 <Details title="Coordinate space, scaling, and fallback">

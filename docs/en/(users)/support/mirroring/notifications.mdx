@@ -8,7 +8,7 @@ env: [os, wm]
 <Env os="windows">
   <Answer>
 
-  Check your Windows notification settings and when the notification you are testing with arrived.
+  Check your Windows notification settings and test with a notification received after nyaw started.
 
   </Answer>
 
@@ -20,7 +20,7 @@ env: [os, wm]
 
   <Check title="Are you testing with a notification that arrived after nyaw started?">
 
-    Notifications that were already there before nyaw started are treated as read and are not shown. Test with a new notification that arrives after nyaw starts.
+    nyaw treats notifications already present at startup as read and does not display them in VR.
 
   </Check>
 </Env>
@@ -36,9 +36,9 @@ env: [os, wm]
 <Env os="linux" wm="gnome">
   <Answer>
 
-  Even when notifications arrive, on GNOME nyaw cannot show the action buttons of standard notifications or dismiss notifications on your PC.
+  On GNOME, nyaw cannot show action buttons for standard notifications or dismiss those notifications on your PC.
 
-  Notifications from GTK apps support both.
+  For notifications from GTK apps, nyaw can both show action buttons and dismiss notifications on your PC.
 
   </Answer>
 </Env>

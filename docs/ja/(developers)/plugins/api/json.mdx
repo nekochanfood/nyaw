@@ -1,10 +1,10 @@
 ---
 title: nyaw.json
-description: Luau の値と JSON 文字列を相互に変換する encode・decode の API リファレンスです。
+description: encode と decode で Luau の値と JSON 文字列を相互に変換します。
 icon: BracketsCurly
 ---
 
-`nyaw.json` は、Luau の値と JSON 文字列を相互に変換します。
+Luau の値を JSON 文字列に変換するには `nyaw.json.encode` を使います。JSON 文字列から Luau の値を取得するには `nyaw.json.decode` を使います。
 
 ## 関数一覧
 
@@ -37,7 +37,7 @@ nyaw.json.decode(text: string) -> any
 
 ### `null` の判定
 
-JSON の `null` は `nil` ではなく専用の `userdata` として返ります。判定するには `nyaw.json.decode("null")` と比較します。
+JSON の `null` を変換すると、専用の `userdata` が返ります。値が `null` かどうかは `nyaw.json.decode("null")` と比較して判定します。キーが存在しない場合の値は `nil` です。
 
 ```luau
 local JSON_NULL = nyaw.json.decode("null")

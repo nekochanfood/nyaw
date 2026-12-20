@@ -1,6 +1,6 @@
 ---
 title: nyaw.media
-description: API reference for reading currently playing media metadata and controlling playback.
+description: Read track details and control playback on the PC.
 icon: MusicNotes
 ---
 
@@ -8,7 +8,9 @@ icon: MusicNotes
   Declare `permissions = ["media"]` in `plugin.toml`. Without it, `nyaw.media` is `nil`.
 </Callout>
 
-`nyaw.media` reads currently playing or paused media metadata and dispatches playback controls. The example plugin [`examples/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau) uses this API to rebuild nyaw's Now playing screen, shown below.
+Use `nyaw.media.current()` to read information about playing or paused media. Call playback controls from a page interaction handler.
+
+The example plugin [`examples/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau) uses this API to rebuild nyaw's Now playing screen, shown below.
 
 <Shot
   name="dashboard-now-playing"

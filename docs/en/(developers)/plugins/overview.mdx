@@ -1,6 +1,6 @@
 ---
 title: Overview
-description: Architecture, folder layout, loading sources, and API map for nyaw plugins.
+description: Explore what plugins can do, how nyaw loads them and which APIs to use.
 icon: BookOpen
 ---
 
@@ -8,7 +8,9 @@ icon: BookOpen
   Plugin APIs and behaviour may change.
 </Callout>
 
-nyaw plugins are written in [Luau](https://luau.org/) to add custom VR panels and wrist watch faces. Each plugin runs inside a sandboxed Luau VM and renders declarative UI trees natively with nyaw's design system.
+Use [Luau](https://luau.org/) to add custom pages to VR panels or design faces for the wrist clock.
+
+Each plugin runs in its own sandboxed Luau virtual machine (VM). The plugin defines a UI tree and nyaw renders it using its native design system.
 
 <Shot
   name="plugins-counter"
@@ -55,7 +57,7 @@ A plugin is either a single folder or a ZIP archive renamed to `.nyawplugin`. Be
 | --- | --- | --- |
 | [`nyaw`](/en/docs/plugins/api/nyaw) | Page registration (`page`), translations (`t`), logging (`print`) | None |
 | [`nyaw.ui`](/en/docs/plugins/api/ui) | Layout, text, icons, images, buttons, switches, sliders, progress, watch shapes (`hand`, `dot`, `arc`) | None (`media` for `media:*`) |
-| [`nyaw.watch`](/en/docs/plugins/api/watch) | Custom wrist watch faces (`face`) | None |
+| [`nyaw.watch`](/en/docs/plugins/api/watch) | Custom watch faces (`face`) | None |
 | [`nyaw.timer`](/en/docs/plugins/api/timer) | Delayed (`after`), repeating (`every`), cancel (`cancel`) | None |
 | [`nyaw.json`](/en/docs/plugins/api/json) | JSON serialisation (`encode`, `decode`) | None |
 | [`nyaw.media`](/en/docs/plugins/api/media) | Playback state (`current`) and controls | `media` |

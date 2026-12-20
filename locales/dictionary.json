@@ -15,6 +15,7 @@
   },
   {
     "note": "手前の主操作パネル",
+    "appKey": "dashboard.title",
     "en": { "use": "Dashboard", "avoidInContext": ["Dock", "Bar"] },
     "ja": { "use": "ダッシュボード", "avoidInContext": ["バー", "ドック"] }
   },
@@ -60,6 +61,7 @@
   },
   {
     "note": "操作点全般。パネル上の点も、カーソルと呼び分けない",
+    "appKey": "settings.pointer.cursor",
     "en": { "use": "Pointer", "avoid": ["\\bcursors?\\b"] },
     "ja": { "use": "ポインタ", "avoid": ["ポインター", "カーソル"] }
   },
@@ -89,6 +91,7 @@
   },
   {
     "note": "アプリ全体の設定画面",
+    "appKey": "settings.title",
     "en": { "use": "Settings" },
     "ja": { "use": "設定", "avoid": ["環境設定"], "avoidInContext": ["オプション"] }
   },
@@ -106,6 +109,55 @@
     "note": "チュートリアル用の操作を試す画面",
     "en": { "use": "Practice window", "avoid": ["test dummy", "mock app"] },
     "ja": { "use": "練習用ウィンドウ", "avoid": ["テストウィンドウ"] }
+  },
+  {
+    "note": "SteamVR などの起動に合わせて nyaw を起動する機能。更新後に起動し直す動作と区別する",
+    "en": { "use": "Automatic launch", "avoid": ["\\bauto[- ]launch\\b"] },
+    "ja": { "use": "自動起動", "avoid": ["自動立ち上げ"] }
+  },
+  {
+    "note": "更新チャンネルの名称。正式リリースだけを案内する",
+    "appKey": "update.stable",
+    "en": { "use": "Stable" },
+    "ja": { "use": "安定版" }
+  },
+  {
+    "note": "正式リリースに加えてプレリリースも案内する更新チャンネル。英語の設定項目には補足が付く",
+    "en": { "use": "Nightly", "avoidInContext": ["Development"] },
+    "ja": { "use": "ナイトリー", "avoidInContext": ["開発版"] }
+  },
+  {
+    "note": "手首に表示する時計。表示デザインは文字盤と呼ぶ",
+    "en": { "use": "Wrist clock", "avoid": ["\\bwrist[ -]?watch(?:es)?\\b"] },
+    "ja": { "use": "手首の時計", "avoid": ["手首時計"] }
+  },
+  {
+    "note": "時計の表示デザイン",
+    "en": { "use": "Watch face", "avoid": ["\\bwatchfaces?\\b"] },
+    "ja": { "use": "文字盤", "avoid": ["ウォッチフェイス"] }
+  },
+  {
+    "note": "通知の一覧。英語は英国式の表記にする",
+    "en": { "use": "Notification centre", "avoid": ["\\bnotification center\\b"] },
+    "ja": { "use": "通知センター", "avoid": ["通知センタ(?!ー)"] }
+  },
+  {
+    "note": "手動でプラグインを再読み込みするメニュー項目。保存時の自動反映はホットリロード",
+    "appKey": "plugins.reload",
+    "en": { "use": "Reload" },
+    "ja": { "use": "リロード" }
+  },
+  {
+    "note": "文書で初回起動時の手順全体を指す名称",
+    "except": ["locales/", "apps/"],
+    "en": { "use": "First-time setup", "avoid": ["\\bfirst-run setup\\b"] },
+    "ja": { "use": "初回セットアップ", "avoid": ["初期セットアップ"] }
+  },
+  {
+    "note": "プラグイン開発の文書で UI 要素の親子関係を表す構造",
+    "except": ["locales/", "apps/"],
+    "en": { "use": "UI tree", "avoid": ["\\belement tree\\b"] },
+    "ja": { "use": "UI ツリー", "avoid": ["要素ツリー"] }
   },
   {
     "note": "完了の表示。利用者を採点せず、達成感を伝える",

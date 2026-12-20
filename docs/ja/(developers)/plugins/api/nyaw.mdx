@@ -1,10 +1,10 @@
 ---
 title: nyaw
-description: ページの登録（nyaw.page）、多言語テキストの取得（nyaw.t）、ログ出力（print）の API リファレンスです。
+description: nyaw.page でページを登録し、nyaw.t で翻訳文字列を取得し、print でログを出力します。
 icon: Cube
 ---
 
-グローバルテーブル `nyaw` はプラグインの基本機能を提供するルート名前空間です。`nyaw` と配下のテーブルはすべて読み取り専用です。
+ページの登録や翻訳文字列の取得には、グローバルテーブル `nyaw` の関数を使います。`nyaw` はプラグイン API のルート名前空間で、配下のテーブルを含めて読み取り専用です。
 
 ## `nyaw.page(spec)`
 
@@ -22,12 +22,12 @@ nyaw.page(spec: {
 | --- | --- | --- | --- |
 | `title` | `string` | 必須 | ナビゲーションバー・ランチャー・バーのツールチップに表示するタイトル。 |
 | `icon` | `IconName?` | 任意 | ランチャーとバーのアイコン名。省略時は `"puzzle-piece"`（一覧は [`nyaw.ui`](/ja/docs/plugins/api/ui#icons)）。 |
-| `render` | `() -> Element` | 必須 | 描画ごとに呼ばれ、[`nyaw.ui`](/ja/docs/plugins/api/ui) の要素ツリーを返す関数。 |
+| `render` | `() -> Element` | 必須 | 描画ごとに呼ばれ、[`nyaw.ui`](/ja/docs/plugins/api/ui) の UI ツリーを返す関数。 |
 
 <Details title="登録と描画の規則">
   - 1プラグインにつき1ページまでです。複数回呼ぶと最後の登録で上書きされます。
   - 未知の `icon` 名は実行時エラーになります。
-  - `render` は初回、操作ハンドラ後、タイマー発火後、ホットリロード後に自動で呼ばれます。
+  - `render` は初回、操作ハンドラー後、タイマー発火後、ホットリロード後に自動で呼ばれます。
   - ルート要素が `ui.layers` のときはページ外側の標準余白（24 px）が外れ、全面へ描画できます。
 </Details>
 
@@ -82,7 +82,7 @@ local start = nyaw.t("actions.start")  -- "開始"
 local missing = nyaw.t("unknown.key")  -- "unknown.key"
 ```
 
-表示言語の切り替えへ即座に追従させるには、ページ本文の文字列を `render` 内で `nyaw.t` から取得します。
+表示言語を切り替えたときにページの本文もすぐに更新するには、`render` の中で `nyaw.t` を呼び出します。
 
 ## `print(...)`
 
@@ -92,7 +92,7 @@ local missing = nyaw.t("unknown.key")  -- "unknown.key"
 print(...any) -> ()
 ```
 
-<Spec items={[{ label: "1回の VM 呼び出し上限（読み込み・render・ハンドラ・タイマー）", value: "100行" }, { label: "1行の上限", value: "1024バイト" }]} />
+<Spec items={[{ label: "1回の VM 呼び出し上限（読み込み・render・ハンドラー・タイマー）", value: "100行" }, { label: "1行の上限", value: "1024バイト" }]} />
 
 ```luau
 print("count updated:", count)

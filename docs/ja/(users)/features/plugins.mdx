@@ -5,11 +5,11 @@ icon: PuzzlePiece
 env: [os]
 ---
 
-<Callout type="warn" title="開発中の機能">
-  仕様や API は変更されることがあります。導入はフォルダー・パッケージ（`.nyawplugin`）の配置、またはパッケージを nyaw で開く方法に対応しています。
-</Callout>
+プラグインを使うと、nyaw に新しい画面や[手首の時計](/ja/docs/features/wrist)の文字盤を追加できます。追加した画面は[ダッシュボード](/ja/docs/features/dashboard)の上に[パネル](/ja/docs/features/panels)として表示できます。
 
-nyaw に新しい画面や[手首の時計](/ja/docs/features/wrist)の文字盤を追加する拡張機能です。追加した画面はほかの画面と同じ[パネル](/ja/docs/features/panels)として[ダッシュボード](/ja/docs/features/dashboard)に表示できます。
+<Callout type="warn" title="開発中の機能">
+  プラグインの仕様や API は変更されることがあります。
+</Callout>
 
 <Shot
   name="plugins-counter"
@@ -18,7 +18,7 @@ nyaw に新しい画面や[手首の時計](/ja/docs/features/wrist)の文字盤
   height={768}
 />
 
-各プラグインはファイル操作や外部プログラム実行を除いた安全な環境で動作します。nyaw の機能へアクセスする場合は、有効化前に権限の確認が表示されます。
+プラグインはファイルを操作したり、外部プログラムを実行したりできません。nyaw の機能を使うプラグインを有効にする前には、必要な権限を確認する画面が表示されます。
 
 ## プラグインの種類
 
@@ -29,7 +29,7 @@ nyaw に新しい画面や[手首の時計](/ja/docs/features/wrist)の文字盤
 
 <Steps>
   <Step title="プラグインを追加する">
-    **パッケージ（`.nyawplugin`）を開く**か、**インストール先フォルダーへ配置**します。
+    `.nyawplugin` パッケージを nyaw で開くか、プラグインのフォルダーまたはパッケージをインストール先に置きます。
 
     <Env os="windows">
       インストーラーで導入した環境では `.nyawplugin` が nyaw に関連付けられており、ダブルクリックするだけで追加できます（`nyaw <ファイル>` でも開けます）。手動で配置する場合は、次のフォルダーへ置きます。

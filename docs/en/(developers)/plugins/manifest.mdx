@@ -1,6 +1,6 @@
 ---
 title: Manifest and permissions
-description: Specification for plugin.toml fields, ID naming rules, permission approval, and localisation files.
+description: Choose a plugin ID, declare permissions in plugin.toml and provide translations.
 icon: ListChecks
 ---
 
@@ -26,7 +26,7 @@ permissions = ["media"]
 
 ## Plugin ID rules
 
-`id` identifies the plugin and keys permission approvals, so it must satisfy these rules.
+nyaw uses `id` to identify the plugin and record which permissions the user approved. Choose an ID that meets all of the following requirements.
 
 - At least three dot-separated (`.`) segments.
 - Only ASCII lowercase letters (`a`–`z`), digits (`0`–`9`), and hyphens (`-`).
@@ -65,7 +65,7 @@ nyaw derives network permissions from these declarations and displays them in th
 
 ### Approval flow
 
-Newly installed plugins remain disabled until enabled in Settings. Switching a plugin on opens a confirmation dialog showing its requested permissions; code runs only after approval.
+Newly installed plugins are disabled by default. When a user switches a plugin on in Settings, a dialog lists the permissions it requests. The code runs only after the user approves them.
 
 <Shot
   name="plugins-confirm"

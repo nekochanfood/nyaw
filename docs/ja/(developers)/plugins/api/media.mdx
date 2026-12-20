@@ -1,6 +1,6 @@
 ---
 title: nyaw.media
-description: 再生中のメディア情報の取得と再生操作を行う API のリファレンスです。
+description: PC で再生中または一時停止中のメディアの情報を取得し、再生を操作します。
 icon: MusicNotes
 ---
 
@@ -8,7 +8,9 @@ icon: MusicNotes
   `plugin.toml` に `permissions = ["media"]` の宣言が必要です。未宣言のプラグインでは `nyaw.media` は `nil` になります。
 </Callout>
 
-`nyaw.media` は、PC で再生中または一時停止中のメディア情報の取得と再生操作を提供します。サンプルプラグイン [`examples/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau) は、この API で nyaw の「再生中」画面（下の画像）と同じものを作ります。
+`nyaw.media.current()` で再生中または一時停止中のメディアの情報を取得できます。再生や一時停止などの操作は、ページの操作ハンドラーから呼び出します。
+
+サンプルプラグイン [`examples/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau) は、この API で nyaw の「再生中」画面（下の画像）と同じものを作ります。
 
 <Shot
   name="dashboard-now-playing"
@@ -30,7 +32,7 @@ icon: MusicNotes
 
 ## `nyaw.media.current()`
 
-呼び出し時点の再生中メディアのスナップショットを返します。`init.luau` の読み込み中は常に `nil` になるため、`render` やハンドラの中で呼び出してください。
+呼び出し時点の再生中メディアのスナップショットを返します。`init.luau` の読み込み中は常に `nil` になるため、`render` やハンドラーの中で呼び出してください。
 
 ```luau
 nyaw.media.current() -> Media?
@@ -65,10 +67,10 @@ type Media = {
 
 ## 再生操作の規則
 
-利用者の操作なしに再生を書き換えないよう、再生操作（`play_pause`、`next`、`previous`、`seek`、`switch`、`open_app`）には次の制約があります。
+利用者が操作したときだけ再生状態が変わるように、再生操作（`play_pause`、`next`、`previous`、`seek`、`switch`、`open_app`）には次の制約があります。
 
-- **ハンドラからのみ実行**: ページの操作ハンドラ（`on_press`、`on_seek` など）内で呼び、エラーなく終了した場合のみ実行されます。`render`、タイマー、`init.luau` 読み込み中の呼び出しは破棄されます。
-- **1回の呼び出しは最大8件**: 9件目を呼ぶと実行時エラーになり、エラーがハンドラから外へ出ると先行する要求も破棄されます。
+- **ハンドラーからのみ実行**: ページの操作ハンドラー（`on_press`、`on_seek` など）内で呼び、エラーなく終了した場合のみ実行されます。`render`、タイマー、`init.luau` 読み込み中の呼び出しは破棄されます。
+- **1回のハンドラーで最大8件**: 9件目を呼ぶと実行時エラーになり、エラーがハンドラーから外へ出ると先行する要求も破棄されます。
 - **シークと対応範囲**: `seek` は0以上の有限数を取り `duration` までにクランプされます。未対応の操作（`controls.* == false`）や単一セッション時の `switch` は無視されます。
 
 ## 画像との連携

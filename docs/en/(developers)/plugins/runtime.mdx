@@ -1,10 +1,10 @@
 ---
 title: Runtime and limits
-description: Luau sandbox rules, main-thread execution lifecycle, resource budgets, and error recovery.
+description: Check when plugins run, which limits apply and how to recover from errors.
 icon: ShieldCheck
 ---
 
-nyaw runs each plugin in an isolated Luau VM with sandboxing and resource budgets to keep VR frame pacing smooth and safe.
+Each plugin runs in its own Luau virtual machine (VM). To keep VR rendering smooth and plugins isolated, nyaw restricts the APIs available in the sandbox and limits execution time and memory use.
 
 ## Sandbox
 
@@ -21,19 +21,22 @@ Plugin code runs synchronously on the same main thread as the nyaw UI.
 
 ### Load
 
-Executes `init.luau` to register `nyaw.page`, `nyaw.watch.face`, and initial timers.
+nyaw runs `init.luau` so the plugin can register a page with `nyaw.page`, watch faces with `nyaw.watch.face` and any initial timers.
 
 ### Render
 
-Calls `render` on initial draw, after interactions, after timers, and after hot reload for open pages; for active watch faces, calls `render` every second while awake and only on minute changes in AOD.
+When nyaw calls `render` depends on what it draws.
+
+- **Open pages** update on the first draw, after each interaction or timer callback and after a hot reload.
+- **The active watch face** updates every second while awake and only when the minute changes in always-on display (AOD) mode.
 
 ### Handle interaction
 
-Runs the control callback, dispatches any queued `nyaw.media` actions on success, and invokes `render` again.
+nyaw runs the callback for the control. If the callback succeeds, nyaw dispatches any queued `nyaw.media` actions and calls `render` again.
 
 ### Hot reload
 
-Scans plugin folders every 500 ms (up to 2 folders per cycle) and reloads changed plugins into a fresh VM.
+Every 500 ms, nyaw checks up to two plugin folders for changes. It reloads each changed plugin in a new VM and redraws the page.
 
 ## Budgets and limits
 
@@ -80,4 +83,4 @@ On a syntax error, runtime error, UI validation error, or budget violation, nyaw
 Recover in either of two ways:
 
 - **Fix and save**: Saving the corrected file triggers hot reload automatically.
-- **Reload manually**: Under Settings → General → Plugins, press **…** at the right end of the plugin and choose **Reload** (also works for bundled plugins).
+- **Reload manually**: Under **Settings → General → Plugins**, press **…** at the right end of the plugin and choose **Reload** (also works for bundled plugins).

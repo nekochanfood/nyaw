@@ -1,10 +1,10 @@
 ---
 title: nyaw.watch
-description: 手首の時計に表示するカスタム文字盤を登録する API のリファレンスです。
+description: 手首の時計に文字盤を追加し、常時表示と通常表示で描画内容を切り替えます。
 icon: Watch
 ---
 
-`nyaw.watch` は、[手首の時計](/ja/docs/features/wrist)にカスタム文字盤を登録する API です。登録した文字盤は「設定」→「外観」→「時計・文字盤」から選べます。
+`init.luau` の読み込み時に `nyaw.watch.face` を呼び出すと、[手首の時計](/ja/docs/features/wrist)にカスタム文字盤を登録できます。登録した文字盤は「設定」→「外観」→「時計・文字盤」から選べます。
 
 <Shot
   name="plugins-watch-face"
@@ -29,7 +29,7 @@ nyaw.watch.face(spec: {
 | --- | --- | --- | --- |
 | `id` | `string` | 必須 | プラグイン内で一意の文字盤 ID（1〜64バイト、英小文字・数字・ハイフン）。設定（`wrist.design`）では `<プラグイン ID>/<文字盤 ID>` として保存されます。 |
 | `name` | `string` | 必須 | 設定画面に表示する名前（1〜256バイト）。[`nyaw.t`](/ja/docs/plugins/api/nyaw#nyaw-t) で多言語化できます。 |
-| `render` | `(time: FaceTime) -> Element` | 必須 | `FaceTime` を受け取り [`nyaw.ui`](/ja/docs/plugins/api/ui) の要素ツリーを返す関数。 |
+| `render` | `(time: FaceTime) -> Element` | 必須 | 再描画のたびに `FaceTime` を受け取り、[`nyaw.ui`](/ja/docs/plugins/api/ui) の UI ツリーを返す関数。 |
 
 ### `FaceTime` 型
 
@@ -53,9 +53,9 @@ type FaceTime = {
 
 ## 描画規則と制約
 
-- **登録タイミング**: `init.luau` の読み込み時にのみ呼べます。タイマーやハンドラからの呼び出し、重複 ID、17個目の登録はエラーになります。
+- **登録タイミング**: `init.luau` の読み込み時にのみ呼べます。タイマーやハンドラーからの呼び出し、重複 ID、17個目の登録はエラーになります。
 - **使用できる UI 要素**: 配置・表示用（`ui.column`、`ui.row`、`ui.layers`、`ui.text`、`ui.icon`、`ui.image`）と[文字盤専用の図形](/ja/docs/plugins/api/ui#watch-shapes)（`ui.hand`、`ui.dot`、`ui.arc`）が利用できます。図形は `render` の戻り値か `ui.layers` の直下にのみ配置でき、操作部品（`ui.button` など）を返すとプラグインが停止します。
-- **常時表示（AOD）**: `awake == 0` の間は分が変わったときのみ `render` が呼ばれます。AOD では時・分だけを表示し、`awake` が1に近づくにつれて日付や秒を出してください。
+- **常時表示（AOD）**: `awake == 0` の間は分が変わったときのみ `render` が呼ばれます。AOD では時・分だけを表示し、`awake` が1に近づくにつれて日付や秒も表示してください。
 - **再生中メディアの表示**: `media` 権限を宣言したプラグインは、文字盤の `render` 内でも [`nyaw.media.current()`](/ja/docs/plugins/api/media) や `media:*` 画像を利用できます。
 
 <Details title="座標系・スケーリング・フォールバックの詳細">

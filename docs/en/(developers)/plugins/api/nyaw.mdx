@@ -1,10 +1,10 @@
 ---
 title: nyaw
-description: API reference for registering pages (nyaw.page), looking up localised strings (nyaw.t), and writing log output (print).
+description: Register a page with nyaw.page, look up translations with nyaw.t and log messages with print.
 icon: Cube
 ---
 
-The global `nyaw` table is the root namespace for core plugin APIs. Both `nyaw` and all sub-tables under it are read-only.
+Use the functions in the global `nyaw` table to register a page or look up translations. This table is the root namespace for plugin APIs. It and all nested tables are read-only.
 
 ## `nyaw.page(spec)`
 
@@ -22,7 +22,7 @@ nyaw.page(spec: {
 | --- | --- | --- | --- |
 | `title` | `string` | Required | Title shown on the navigation bar, launcher tile, and bar tooltip. |
 | `icon` | `IconName?` | Optional | Icon name for the launcher and bar. Defaults to `"puzzle-piece"` (see [`nyaw.ui`](/en/docs/plugins/api/ui#icons)). |
-| `render` | `() -> Element` | Required | Called on each draw to return a [`nyaw.ui`](/en/docs/plugins/api/ui) element tree. |
+| `render` | `() -> Element` | Required | Called on each draw to return a UI tree built with [`nyaw.ui`](/en/docs/plugins/api/ui). |
 
 <Details title="Registration and rendering rules">
   - Each plugin registers at most one page; calling `nyaw.page` again replaces the previous registration.

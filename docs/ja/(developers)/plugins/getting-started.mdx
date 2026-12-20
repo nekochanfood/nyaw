@@ -1,11 +1,13 @@
 ---
 title: 作り方
-description: 最初の Luau プラグインを作成し、型検査・ホットリロード・インストールまでを一通り試します。
+description: Luau でカウンターを作り、型検査、ホットリロード、インストールを試します。
 icon: Play
 env: [os]
 ---
 
-ボタンを押して数を増やし、スイッチで1秒ごとの自動カウントを切り替えられる「Counter」プラグインを作って動かします。完成版は [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter) にあります。
+「Counter」プラグインを作って nyaw で動かします。ボタンで数を増やしたり0に戻したりでき、スイッチをオンにすると1秒ごとに数が増えます。
+
+完成版は [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter) にあります。
 
 <Shot
   name="plugins-counter"
@@ -25,7 +27,7 @@ version = "1.0.0"
 api = 1
 ```
 
-`id` はドット区切り3部以上の逆ドメイン形式で指定します。規則の詳細は[マニフェストと権限](/ja/docs/plugins/manifest)を参照してください。
+`id` は逆ドメイン形式で指定し、ドットで3つ以上の部分に区切ります。規則の詳細は[マニフェストと権限](/ja/docs/plugins/manifest)を参照してください。
 
 ## 2. 型検査と補完を設定する
 
@@ -41,9 +43,9 @@ api = 1
 luau-lsp analyze --platform=standard --definitions=@nyaw=apps/nyaw/plugins/nyaw.d.luau my-plugins
 ```
 
-## 3. 多言語テキストを用意する
+## 3. 言語ごとに翻訳ファイルを用意する
 
-`locales/` に言語ごとの TOML を置くと、[`nyaw.t`](/ja/docs/plugins/api/nyaw#nyaw-t) で表示言語に合った文言を引けます。
+`locales/` に言語ごとの TOML を置くと、[`nyaw.t`](/ja/docs/plugins/api/nyaw#nyaw-t) で表示言語に合った文字列を取得できます。
 
 ```toml title="my-plugins/counter/locales/en.toml"
 title = "Counter"
@@ -61,7 +63,7 @@ auto = "1 秒ごとに数える"
 
 ## 4. `init.luau` でページを登録する
 
-`nyaw.page` にタイトル、アイコン、`render` を渡します。ハンドラで状態を更新すると `render` が自動で再実行されます。
+`nyaw.page` にタイトル、アイコン、`render` を渡します。ハンドラーで状態を更新すると `render` が自動で再実行されます。
 
 ```luau title="my-plugins/counter/init.luau"
 --!strict
@@ -117,7 +119,7 @@ nyaw.page({
 })
 ```
 
-操作できる部品（`button`、`switch`、`slider`、`progress`）には1〜64バイトの `id` が必須です。
+操作できる部品（`button`、`switch`、`slider`、`progress`）にはそれぞれ異なる1〜64バイトの `id` を指定してください。
 
 ## 5. nyaw で読み込んで試す
 
@@ -130,7 +132,7 @@ nyaw.page({
     ```
   </Step>
   <Step title="ランチャーから開く">
-    `--plugins` で指定したプラグインは承認なしで動作します。ランチャーの「プラグイン」セクション、またはデバッグビルドの「デバッグ」→「テスト」→「プラグイン」から開きます。
+    `--plugins` に通常のインストール先とは別のフォルダーを指定すると、承認なしでプラグインが動作します。ランチャーの「プラグイン」セクション、またはデバッグビルドの「デバッグ」→「テスト」→「プラグイン」から開きます。
   </Step>
 </Steps>
 
@@ -143,7 +145,9 @@ nyaw.page({
 
 ## 6. ホットリロードとエラーの確認
 
-フォルダーの更新は500 ms ごとに監視され、保存すると自動で再読み込みされます。エラーや上限超過が起きるとページにファイル名と行番号が表示され、修正して保存すると復帰します。
+nyaw は500 ms ごとにフォルダーを確認し、保存した変更を自動で読み込みます。
+
+エラーが発生したり上限を超えたりすると、ページにファイル名と行番号が表示されます。該当箇所を修正して保存するとプラグインが再び動きます。
 
 <Shot
   name="plugins-error"
@@ -154,7 +158,9 @@ nyaw.page({
 
 ## 7. パッケージ化とインストール
 
-配布するときはプラグインフォルダーを ZIP 圧縮し、拡張子を `.nyawplugin` に変更します。完成したら通常のインストール先へコピーするか `nyaw <ファイル>.nyawplugin` で開き、利用者と同じ手順で動作を確認します。
+配布するときはプラグインフォルダーを ZIP 圧縮し、拡張子を `.nyawplugin` に変更します。
+
+利用者と同じ手順で動作を確認するには、フォルダーかパッケージを通常のインストール先へコピーするか `nyaw <ファイル>.nyawplugin` で開きます。
 
 <Env os="windows">
   ```text title="インストール先（Windows）"

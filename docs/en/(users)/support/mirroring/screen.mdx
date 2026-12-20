@@ -8,7 +8,7 @@ env: [os, wm]
 <Env os="windows">
   <Answer>
 
-  DRM-protected video, such as streaming services, appears black because of how Windows works.
+  On Windows, DRM-protected video from sources such as streaming services appears black when mirrored.
 
   If unprotected screens do not appear either, report it as described in [How to report a bug](/en/docs/support/reports/report).
 
@@ -18,7 +18,7 @@ env: [os, wm]
 <Env os="linux" wm="kde gnome">
   <Answer>
 
-  Screen sharing has not been allowed, or a service it needs is not running. Check the following.
+  Screen sharing is disabled or a required service is not running. Check the sharing prompt, desktop portal and PipeWire.
 
   </Answer>
 
@@ -46,7 +46,10 @@ env: [os, wm]
 
   <Check title="Does your compositor support screencopy?">
 
-    For direct capture, check that your compositor provides either `ext_image_copy_capture_manager_v1` together with `ext_output_image_capture_source_manager_v1`, or the older `zwlr_screencopy_manager_v1`. nyaw prefers the newer method when available; either method is sufficient.
+    For direct capture, your compositor must support one of the following methods. If both are available, nyaw prefers the newer one.
+
+    - **Newer method**: Both `ext_image_copy_capture_manager_v1` and `ext_output_image_capture_source_manager_v1`
+    - **Older method**: `zwlr_screencopy_manager_v1`
 
   </Check>
 

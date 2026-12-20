@@ -5,11 +5,11 @@ icon: PuzzlePiece
 env: [os]
 ---
 
-<Callout type="warn" title="Work in progress">
-  Plugin APIs and behaviour may change. Install plugins by placing a folder or `.nyawplugin` package in the install folder, or by opening a package with nyaw.
-</Callout>
+Plugins add screens and [wrist clock](/en/docs/features/wrist) faces to nyaw. Plugin screens appear as standard [panels](/en/docs/features/panels) above the [dashboard](/en/docs/features/dashboard).
 
-Plugins extend nyaw with custom screens and [wrist clock](/en/docs/features/wrist) faces. Plugin screens appear as standard [panels](/en/docs/features/panels) above the [dashboard](/en/docs/features/dashboard).
+<Callout type="warn" title="Work in progress">
+  Plugin APIs and behaviour may change.
+</Callout>
 
 <Shot
   name="plugins-counter"
@@ -18,7 +18,7 @@ Plugins extend nyaw with custom screens and [wrist clock](/en/docs/features/wris
   height={768}
 />
 
-Each plugin runs in a sandboxed environment without file or process access, and asks for your approval before accessing nyaw features.
+Plugins run in a sandbox and cannot access files or run external programs. If a plugin needs access to nyaw features, nyaw asks you to review its permissions before you enable it.
 
 ## Types of plugins
 

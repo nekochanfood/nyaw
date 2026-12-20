@@ -5,21 +5,29 @@ icon: Keyboard
 env: [os, wm]
 ---
 
-Display a keyboard in VR to type without taking off your headset or reaching for your PC keyboard.
+Use the virtual keyboard to type in PC apps and nyaw without removing your headset. Where you type determines how you open the keyboard and which layout it uses.
 
-There are two places to type into:
-
-- **PC apps**: Open the keyboard from a mirrored monitor to type into the foreground app, or from a mirrored window to type into that window.
-- **nyaw text fields**: Select a field such as the launcher search bar to open the keyboard automatically.
-
-The keyboard for PC apps follows your PC's keyboard layout and input method. For text fields in nyaw, choose from the [keyboards registered in nyaw](#choose-the-keyboard-for-nyaw-text-fields).
+- **PC apps**: Open the keyboard from a mirrored monitor to type in the foreground app, or from a mirrored window to type in that window. The keyboard uses your PC's layout and input method.
+- **nyaw text fields**: Select a field such as the launcher search bar to open the keyboard automatically. Choose from the [keyboards registered in nyaw](#choose-the-keyboard-for-nyaw-text-fields).
 
 <Env os="windows">
-  Caps Lock and Num Lock stay in sync with your PC. Only a lock you switch on your PC is matched, so a lock you switch on the keyboard stays as it is when another lock changes on your PC. The 英数 key on Japanese layouts (Caps Lock with Shift) also lights up with your PC's Caps Lock. A layout with no key for a lock (Colemak puts Backspace where Caps Lock is) doesn't sync that lock.
+  <Details title="How Caps Lock and Num Lock sync">
+    When you toggle Caps Lock or Num Lock on your PC, only that key changes on the virtual keyboard. The other key keeps its current setting.
+
+    On Japanese layouts, the 英数 key lights up when Caps Lock is on. Press Shift and 英数 together to toggle Caps Lock.
+
+    A lock can only sync if the layout has a key for it. Colemak has Backspace in place of Caps Lock, so Caps Lock does not sync.
+  </Details>
 </Env>
 
 <Env os="linux" wm="x11">
-  Caps Lock and Num Lock stay in sync with your PC. Only a lock you switch on your PC is matched, so a lock you switch on the keyboard stays as it is when another lock changes on your PC. The 英数 key on Japanese layouts (Caps Lock with Shift) also lights up with your PC's Caps Lock. A layout with no key for a lock (Colemak puts Backspace where Caps Lock is) doesn't sync that lock.
+  <Details title="How Caps Lock and Num Lock sync">
+    When you toggle Caps Lock or Num Lock on your PC, only that key changes on the virtual keyboard. The other key keeps its current setting.
+
+    On Japanese layouts, the 英数 key lights up when Caps Lock is on. Press Shift and 英数 together to toggle Caps Lock.
+
+    A lock can only sync if the layout has a key for it. Colemak has Backspace in place of Caps Lock, so Caps Lock does not sync.
+  </Details>
 </Env>
 
 <Env os="linux" wm="kde gnome wlroots">
