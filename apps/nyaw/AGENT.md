@@ -126,7 +126,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 ```
 
 - **カーネルとサブシステムの関係**: カーネルは設定およびフレーム進行の目的で `subsystems` を参照する。Subsystems 内部の依存順序は `os ← vr ← input / rendering`、`os ← keyboard`、`os ← apps / desktop / update`、`os ← media / notifications / ime`、`apps ← desktop / media / notifications`（アプリ情報の解決は `apps` にまとめ、Linux の起動だけ `desktop` が持つため）とし、上位層への逆参照は行わない。`audio` は他サブシステムに依存せず、位置計算には `glam` を用いる。`desktop` は `vr` に依存せず、画像の型は基盤の `pixels` を `vr` と共有する。部分クレート同士では、`compositor` が `os` に、`monado` が `openxr_scene` に、`diagnostics` が `vr`・`input`・`update`・`audio` に依存する（いずれも下位への依存）。`media` と `notifications` の `os` 依存は Linux 限定である。
-- **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル（内部部品の `kernel/overlay` を除く）・`logger`・`testkit`・`scenarios`・`studio`・ブート層（`src/main.rs` の `windows_subsystem` 属性と `build.rs` の Windows 資源の埋め込みに限る）だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
+- **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル（内部部品の `kernel/overlay` を除く）・`logger`・`testkit`・`scenarios`・`studio`・`features`・ブート層（`src/main.rs` の `windows_subsystem` 属性と `build.rs` の Windows 資源の埋め込みに限る）だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
 - **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
@@ -137,7 +137,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 
 リポジトリのルートの `clippy.toml` は、標準ライブラリのプロセス・ファイル・通信の API（`std::process::Command`、`std::fs::*`、`std::net::*`）と、`ureq`・gpui の OS 機能（`App::open_url` など）の使用を禁止する。CI の `cargo clippy --workspace --all-targets -- -D warnings` が違反を検出する。上位層は `windows` クレートに依存していないため、その API を呼ぶコードはコンパイルできない。
 
-- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `libpanther/kernel`・`libpanther/foundation/logger`・`libpanther/subsystems`・`libpanther/testkit`・`crates/dev/scenarios`・`crates/dev/studio` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`libpanther/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
+- **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `libpanther/kernel`・`libpanther/foundation/logger`・`libpanther/subsystems`・`libpanther/testkit`・`crates/dev/scenarios`・`crates/dev/studio`・`crates/dev/features` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`libpanther/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
 - **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`ui/tests/gpu` の画像出力など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
 
 ### フィーチャーによる依存の制御

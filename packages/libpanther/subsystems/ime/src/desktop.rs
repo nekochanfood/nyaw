@@ -155,7 +155,16 @@ pub struct Desktop {
 
 impl Desktop {
     pub fn start() -> Self {
-        Self::with_host(platform::supported, platform::open)
+        // 部品を含めないビルドでは、前のビルドが置いた部品が残っていても（fcitx5 が読み込んだままのアドオンなど）つながない。
+        // 登録を解くことはできる（[`run_registration`]）。
+        const INCLUDED: bool = cfg!(feature = "desktop");
+        Self::with_host(
+            || INCLUDED && platform::supported(),
+            |events| match INCLUDED {
+                true => platform::open(events),
+                false => Err("left out of this build".into()),
+            },
+        )
     }
 
     /// 使えるかを `supported` で調べ、`open` でつなぐ（テストで、OS 側の部品を差し替える）。
