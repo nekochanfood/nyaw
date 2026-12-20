@@ -5,7 +5,7 @@ icon: ArrowsClockwise
 env: [os, runtime]
 ---
 
-nyaw checks GitHub Releases, verifies downloads with SHA-256, applies updates for your package format, and restartes automatically.
+You can update nyaw from VR. nyaw checks GitHub Releases for a newer version and restarts automatically after installation.
 
 ## Update inside VR
 
@@ -14,7 +14,7 @@ nyaw checks GitHub Releases, verifies downloads with SHA-256, applies updates fo
     Go to **Settings → General → Updates**. When a newer build is available, a notice also appears on the dashboard.
   </Step>
   <Step title="Download and apply">
-    Select the update button to download, verify, apply the matching installer or package, and restart automatically.
+    Select **Check now**. If a new version is available, select **Update and restart**. nyaw downloads the package for your installation, verifies it with SHA-256 and installs it.
   </Step>
 </Steps>
 
@@ -38,19 +38,19 @@ Neither channel offers a version older than the one installed. After switching f
 ## How updates are applied
 
 <Env os="windows">
-  The installer runs without showing a window, waits for nyaw to exit, replaces the files, and restartes nyaw.
+  The installer runs in the background and waits for nyaw to exit. It then replaces the files and restarts nyaw.
 </Env>
 
 <Env os="linux">
   Updates follow the package format you installed:
 
-  - **AppImage**: Replaces the AppImage file in place and restartes. The path stays the same, so the auto-launch registration keeps working.
-  - **tar.gz**: Replaces the files inside the extracted folder and restartes.
-  - **deb / rpm / pkg.tar.zst**: Shows an administrator authentication dialog, then updates through the package manager and restartes.
+  - **AppImage**: nyaw replaces the AppImage in place and restarts. The path stays the same, so automatic launch continues to work.
+  - **tar.gz**: nyaw replaces the files in the extracted folder and restarts.
+  - **deb / rpm / pkg.tar.zst**: When prompted, authenticate as an administrator. The package manager updates nyaw, then nyaw restarts.
 </Env>
 
 <Details title="Updating from the command line (--update)">
-  To update without opening the UI, run the following command. Once the update is applied, nyaw restartes on the new version.
+  Run this command to update without opening the UI. After the update, nyaw restarts with the new version.
 
   ```bash
   nyaw --update
@@ -60,7 +60,7 @@ Neither channel offers a version older than the one installed. After switching f
   - **Combined with a plugin package**: Installing the package and updating are separate steps, and a failure in one does not undo the other. To retry only the update, run `nyaw --update` on its own.
 
   <Env os="windows">
-    - **Arguments containing spaces or double quotes**: These are not passed on when nyaw restartes; add them again when you start nyaw after the update.
+    - **Arguments containing spaces or double quotes**: nyaw skips these arguments when it restarts. If you need them, launch nyaw again with those arguments after the update.
     - **Another nyaw already running**: The installer does not wait for that process, so quit it before running the command.
     - **If nyaw does not restart**: The command ends as soon as the installer starts. The reason the update failed is recorded in `%TEMP%\nyaw-update\installer.log`.
   </Env>
@@ -69,15 +69,15 @@ Neither channel offers a version older than the one installed. After switching f
 ## Automatic launch [#autostart]
 
 <Env runtime="steamvr">
-  Enable automatic launch in **Settings → General** so SteamVR starts nyaw automatically, or run the following while SteamVR is running:
+  Turn on **Launch with SteamVR** in **Settings → General**. You can also enable automatic launch by running this command while SteamVR is running.
 
   ```bash
   nyaw --steamvr-autostart=on
   ```
 
-  Pass `off` to disable it. If you manually move or rename an AppImage, toggle auto-launch off and back on to update the registered path.
+  Pass `off` to disable automatic launch. If you move or rename an AppImage, turn automatic launch off and back on to register the new path.
 </Env>
 
 <Env runtime="openxr">
-  OpenXR does not define a standard auto-launch registry. Configure automatic launch through your OpenXR runtime (such as WiVRn or Monado) or your desktop environment's startup settings.
+  Configure automatic launch in your OpenXR runtime (such as WiVRn or Monado) or your desktop environment’s startup settings. OpenXR has no standard way to register apps for automatic launch.
 </Env>

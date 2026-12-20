@@ -5,7 +5,7 @@ icon: DownloadSimple
 env: [os, runtime]
 ---
 
-[GitHub Releases](https://github.com/nekochanfood/nyaw/releases) からお使いの環境に合わせた配布物を取得してインストールします。
+OS と VR ランタイムの動作要件を確認してから、[GitHub Releases](https://github.com/nekochanfood/nyaw/releases) でお使いの OS に合うファイルをダウンロードします。
 
 ## 動作要件
 
@@ -25,7 +25,7 @@ env: [os, runtime]
 </Env>
 
 <Env runtime="openxr">
-  - **OpenXR ランタイム**: `XR_EXTX_overlay` 拡張に対応したランタイム（Monado、WiVRn など）が必要です。SteamVR の OpenXR はこの拡張を持たないため、SteamVR 環境では OpenVR 側へ接続してください。
+  - **OpenXR ランタイム**: `XR_EXTX_overlay` 拡張に対応したランタイム（Monado、WiVRn など）が必要です。SteamVR の OpenXR ランタイムはこの拡張に対応していないため、SteamVR には OpenVR で接続してください。
 </Env>
 
 ## インストール手順
@@ -39,17 +39,19 @@ env: [os, runtime]
       ダウンロードした `.exe` を開き、画面の案内に従ってインストールします。管理者権限は不要です。
     </Step>
     <Step title="起動を確認する">
-      スタートメニューから **nyaw** を起動します。アンインストールも Windows の「設定」→「アプリ」から行えます。
+      スタートメニューから **nyaw** を起動します。
     </Step>
   </Steps>
 
-  <Details title=".nyawplugin ファイルの関連付け">
-    インストーラーは `.nyawplugin` ファイルを現在のユーザー（HKCU）の nyaw に関連付けます。配布されたプラグインパッケージをダブルクリックするだけでインストールでき、アンインストール時に関連付けも削除されます。
+  <Details title=".nyawplugin ファイルの関連付けとアンインストール">
+    インストーラーは現在のユーザー（HKCU）に対して `.nyawplugin` ファイルを nyaw に関連付けます。プラグインパッケージをダブルクリックすると、プラグインをインストールできます。
+
+    Windows の「設定」→「アプリ」から nyaw をアンインストールすると、関連付けも削除されます。
   </Details>
 </Env>
 
 <Env os="linux">
-  お使いのディストリビューションまたは利用方法に合わせて形式を選びます。
+  ディストリビューションや使い方に合う配布形式を選びます。ダウンロードしたファイルがあるフォルダーでコマンドを実行してください。
 
   <Tabs items={["AppImage", "Debian / Ubuntu (.deb)", "Fedora (.rpm)", "Arch Linux (.pkg.tar.zst)", "アーカイブ (.tar.gz)"]}>
     <Tab value="AppImage">
@@ -58,7 +60,7 @@ env: [os, runtime]
           [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から `nyaw-<バージョン>-x86_64.AppImage` をダウンロードします。
         </Step>
         <Step title="実行権限を付けて起動する">
-          任意のフォルダーへ配置し、実行権限を付与します。
+          AppImage を保存したフォルダーで、実行権限を付けてから起動します。
 
           ```bash
           chmod +x nyaw-*.AppImage
@@ -68,7 +70,7 @@ env: [os, runtime]
       </Steps>
 
       <Details title="AppImage 実行時の注意">
-        - 実行に `libfuse2` は不要ですが、マウントのため FUSE が利用できる必要があります。
+        - マウントには FUSE が必要です。`libfuse2` は不要です。
         - アプリ内更新や `appimageupdatetool` による差分更新に対応しています。
       </Details>
     </Tab>
@@ -104,7 +106,7 @@ env: [os, runtime]
 
   <Details title="ファイルの関連付けと X11 アプリの起動について">
     - `deb`・`rpm`・`pkg.tar.zst`（およびデスクトップ統合された `AppImage`）は MIME タイプ `application/x-nyaw-plugin` と `.desktop` エントリを登録します。`.nyawplugin` をファイルマネージャーから開いてプラグインをインストールできます（`tar.gz` は関連付けを登録しません）。
-    - nyaw のランチャーから X11 専用アプリを起動するには、`xwayland-satellite` が導入されている必要があります（Wayland アプリは不要です）。
+    - nyaw のランチャーから X11 専用アプリを起動するには、`xwayland-satellite` が必要です。Wayland アプリの起動には必要ありません。
   </Details>
 </Env>
 

@@ -1,11 +1,13 @@
 ---
 title: Getting started
-description: Create your first Luau plugin and walk through type checking, hot reload, and installation.
+description: Build a counter in Luau, check its types, try hot reload and install the plugin.
 icon: Play
 env: [os]
 ---
 
-Build a "Counter" plugin with buttons to increment or reset a number and a switch to auto-count every second. The finished example lives in [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter).
+Build and run a plugin called Counter. Its buttons increase the count or reset it to zero. Turning on the switch increases the count once a second.
+
+You can find the finished example in [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter).
 
 <Shot
   name="plugins-counter"
@@ -130,7 +132,7 @@ Interactive components (`button`, `switch`, `slider`, `progress`) require a uniq
     ```
   </Step>
   <Step title="Open from the launcher">
-    Development plugins run without approval. Open your page from **Plugins** in the dashboard launcher, or under **Debug → Testing → Plugins** in debug builds.
+    Plugins run without approval when `--plugins` points to a folder other than the installation folder. Open your page from **Plugins** in the dashboard launcher, or under **Debug → Testing → Plugins** in debug builds.
   </Step>
 </Steps>
 
@@ -143,7 +145,9 @@ Interactive components (`button`, `switch`, `slider`, `progress`) require a uniq
 
 ## 6. Hot reload and error recovery
 
-nyaw checks plugin folders every 500 ms and reloads on save. Syntax, runtime, or budget errors display the file and line on the page and recover automatically once you fix and save.
+nyaw checks plugin folders every 500 ms and automatically reloads saved changes.
+
+If a syntax error, runtime error or resource limit stops the plugin, the page shows the file name and line number. Fix the problem and save the file to restart the plugin automatically.
 
 <Shot
   name="plugins-error"
@@ -154,7 +158,9 @@ nyaw checks plugin folders every 500 ms and reloads on save. Syntax, runtime, or
 
 ## 7. Package and install
 
-For distribution, compress the plugin folder into a ZIP archive and rename it to `.nyawplugin`. Copy the folder or package into the install folder—or run `nyaw <file>.nyawplugin`—to verify the end-user flow.
+For distribution, compress the plugin folder into a ZIP archive and rename it to `.nyawplugin`.
+
+To test the installation as a user would, copy the folder or package into the installation folder or run `nyaw <file>.nyawplugin`.
 
 <Env os="windows">
   ```text title="Install folder (Windows)"

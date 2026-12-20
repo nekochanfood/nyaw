@@ -1,10 +1,10 @@
 ---
 title: nyaw.json
-description: API reference for converting between Luau values and JSON strings with encode and decode.
+description: Convert Luau values to JSON strings and back with encode and decode.
 icon: BracketsCurly
 ---
 
-`nyaw.json` converts between Luau values and JSON strings.
+Use `nyaw.json.encode` to create a JSON string from a Luau value. Use `nyaw.json.decode` to parse a JSON string into a Luau value.
 
 ## Functions
 
@@ -37,7 +37,7 @@ nyaw.json.decode(text: string) -> any
 
 ### Checking for `null`
 
-JSON `null` decodes to a dedicated `userdata` sentinel rather than Luau `nil`. Compare against `nyaw.json.decode("null")` to detect it.
+JSON `null` decodes to a special `userdata` value. Compare a field with `nyaw.json.decode("null")` to check for an explicit `null`. A missing field has the Luau value `nil`.
 
 ```luau
 local JSON_NULL = nyaw.json.decode("null")

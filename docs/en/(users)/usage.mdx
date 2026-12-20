@@ -1,11 +1,11 @@
 ---
 title: Usage
-description: Start nyaw and use it in VR.
+description: Start your VR runtime and nyaw, complete first-time setup and open the dashboard.
 icon: Play
 env: [os, runtime, device]
 ---
 
-Start your VR runtime, launch nyaw, and finish the brief first-run setup to use the dashboard, mirrored screens, and wrist clock inside VR.
+After first-time setup, you can use the dashboard, mirrored screens and wrist clock in VR. Start your VR runtime before launching nyaw.
 
 <Shot name="dashboard" alt="The nyaw dashboard bar floating in VR" width={1280} height={380} />
 
@@ -28,7 +28,7 @@ Start your VR runtime, launch nyaw, and finish the brief first-run setup to use 
       Launch **nyaw** from your application menu, or run `nyaw` (or the `.AppImage` file) from a terminal.
     </Env>
   </Step>
-  <Step title="Complete first-run setup">
+  <Step title="Complete first-time setup">
     On the first launch, the setup wizard appears in VR. Choose your dominant hand and language, and try the basic pointer gesture.
   </Step>
   <Step title="Open the dashboard">
@@ -50,12 +50,16 @@ Start your VR runtime, launch nyaw, and finish the brief first-run setup to use 
   </Step>
 </Steps>
 
-Next, see [Dashboard](/en/docs/features/dashboard), [Mirroring screens and windows](/en/docs/features/mirroring), and [Pointer](/en/docs/features/pointer).
+## Once the dashboard is open
+
+- Find out what each button does in [Dashboard](/en/docs/features/dashboard).
+- Display your PC screen in VR with [Screen and window mirroring](/en/docs/features/mirroring).
+- Learn how to click, move and resize panels in [Panels](/en/docs/features/panels).
 
 ## Runtime behaviour and CLI options
 
 <Env runtime="steamvr">
-  Enable automatic launch under **Settings → General** so SteamVR starts nyaw automatically alongside VR (see [Automatic launch](/en/docs/updates#autostart)).
+  To enable [automatic launch](/en/docs/updates#autostart), turn on **Launch with SteamVR** in **Settings → General**.
 </Env>
 
 <Env runtime="openxr">
@@ -68,9 +72,18 @@ Next, see [Dashboard](/en/docs/features/dashboard), [Mirroring screens and windo
   | `--openvr` / `--openxr` | Select a specific VR runtime explicitly. |
   | `--openxr-overlay` / `--openxr-standalone` | Force OpenXR overlay or standalone session mode. |
   | `--update` | Check and apply updates without opening the UI, restarting automatically if updated. |
-  | `--steamvr-autostart=on\|off` | Toggle SteamVR auto-launch without opening the UI (requires SteamVR running). |
-  | `<file>.nyawplugin` | Validate and copy a plugin package into the install directory. If nyaw is already running, it exits after copying so the running instance picks it up. When combined with `--update` or `--steamvr-autostart`, nyaw copies the package first and then proceeds to that action. |
+  | `--steamvr-autostart=on\|off` | Turn automatic launch with SteamVR on or off without opening the UI. SteamVR must be running. |
+  | `<file>.nyawplugin` | Validate the plugin package and copy it to the installation directory. If nyaw is already running, the command exits after copying and the running instance refreshes its plugin list. |
   | `--console` | Attach to a console window to print live log output. |
 
-  When combining `<file>.nyawplugin` with `--update` or `--steamvr-autostart`, a failure in one step does not roll back the other: a failed package copy still proceeds to the update or auto-launch action (so the exit code alone does not confirm plugin installation), and if the update fails or administrator authentication is cancelled after copying, the replaced package stays on disk (a running nyaw reloads it and runs the updated code if existing approvals still cover its ID, path, and permissions). Verify each operation separately, and omit the package path when retrying `--update` alone.
+  **Installing a plugin alongside another operation**
+
+  If you pass a `.nyawplugin` file with `--update` or `--steamvr-autostart`, nyaw copies the package first. Check the results of both operations separately.
+
+  - If the copy fails, nyaw still proceeds with the update or automatic launch setting. The exit code alone cannot confirm that the plugin was installed.
+  - If the update fails or you cancel administrator authentication, the replacement package stays on disk.
+
+  When nyaw reloads the plugin, it can reuse your approval only if the plugin ID, folder and file contents match what you approved and you have granted all requested permissions. If the files have changed, [approve the plugin again](/en/docs/support/general/plugin-safety).
+
+  To retry just the update, run `nyaw --update` without the package path.
 </Details>

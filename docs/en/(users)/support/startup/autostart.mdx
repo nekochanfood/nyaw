@@ -8,9 +8,9 @@ env: [runtime]
 <Env runtime="steamvr">
   <Answer>
 
-  Turn on **Launch with SteamVR** under **Settings → General**. From the next time SteamVR starts, nyaw starts with it.
+  Turn on **Launch with SteamVR** in **Settings → General**. nyaw will launch automatically the next time you start SteamVR.
 
-  You can also register it by running the following while SteamVR is running. To stop, run it again with `off` instead of `on`.
+  To enable automatic launch from the command line, run this command while SteamVR is running. To disable it, replace `on` with `off` and run the command again.
 
   ```bash
   nyaw --steamvr-autostart=on

@@ -1,10 +1,10 @@
 ---
 title: nyaw.ui
-description: プラグインのページを組み立てるレイアウト・表示・操作コンポーネントと共通型の API リファレンスです。
+description: レイアウト、テキスト、ボタンなどを組み合わせてプラグインの画面を作ります。
 icon: Layout
 ---
 
-`nyaw.ui` は、`render` 関数から返す UI ツリー（`Element`）を組み立てるコンポーネント群です。nyaw が属性を検証したうえで本体のデザインシステムで描画します。
+`nyaw.ui` のコンポーネントを組み合わせて UI ツリー（`Element`）を作り、`render` 関数の戻り値として返します。nyaw は各コンポーネントの属性を検証し、本体と同じデザインシステムで描画します。
 
 ## 関数一覧
 
@@ -187,7 +187,7 @@ nyaw.ui.image(src: ImageSource, props: ImageProps?) -> Element
 
 ## 操作コンポーネント
 
-すべての操作コンポーネントには1〜64バイトの一意な `id` が必須です。操作ハンドラが正常終了すると `render` が自動で呼ばれます。
+すべての操作コンポーネントには1〜64バイトの一意な `id` が必須です。操作ハンドラーが正常終了すると `render` が自動で呼ばれます。
 
 ### `ui.button(props)` [#ui-button]
 
@@ -213,7 +213,7 @@ nyaw.ui.button(props: ButtonProps) -> Element
 | `variant` | `("default" \| "primary" \| "danger" \| "ghost" \| "glass")?` | `"default"` | 見た目。`"glass"` は背景画像向けの半透明ボタン。 |
 | `tooltip` | `string?` | なし | ポインタを合わせたときの説明（アイコン専用ボタンで推奨）。 |
 | `disabled` | `boolean?` | `false` | 無効化し押下を無視します。 |
-| `on_press` | `(() -> ())?` | なし | 押下時のハンドラ。 |
+| `on_press` | `(() -> ())?` | なし | 押下時のハンドラー。 |
 
 ### `ui.switch(props)`
 
@@ -227,7 +227,7 @@ nyaw.ui.switch(props: SwitchProps) -> Element
 | --- | --- | --- | --- |
 | `id` | `string` | 必須 | 1〜64バイトの識別子。 |
 | `on` | `boolean?` | `false` | 現在の状態。 |
-| `on_change` | `((on: boolean) -> ())?` | なし | 反転後の値（`not on`）を受け取るハンドラ。 |
+| `on_change` | `((on: boolean) -> ())?` | なし | 反転後の値（`not on`）を受け取るハンドラー。 |
 
 ### `ui.slider(props)`
 
@@ -241,11 +241,11 @@ nyaw.ui.slider(props: SliderProps) -> Element
 | --- | --- | --- | --- |
 | `id` | `string` | 必須 | 1〜64バイトの識別子。 |
 | `value` | `number?` | `0` | 現在の値（0〜1にクランプ）。 |
-| `on_change` | `((value: number) -> ())?` | なし | 新しい値（0〜1）を受け取るハンドラ。 |
+| `on_change` | `((value: number) -> ())?` | なし | 新しい値（0〜1）を受け取るハンドラー。 |
 
 ### `ui.progress(props)`
 
-0から1の進捗バーを描画します。`on_seek` を渡すとバー上の押下でシーク操作を受け取れます。
+進捗を0から1の値で表すバーを描画します。`on_seek` を渡すと、利用者がバーを押した位置をシーク先として受け取れます。
 
 ```luau
 nyaw.ui.progress(props: ProgressProps) -> Element
@@ -255,7 +255,7 @@ nyaw.ui.progress(props: ProgressProps) -> Element
 | --- | --- | --- | --- |
 | `id` | `string` | 必須 | 1〜64バイトの識別子。 |
 | `value` | `number?` | `0` | 現在の進捗（0〜1にクランプ）。 |
-| `on_seek` | `((at: number) -> ())?` | なし | 押下位置（左端0〜右端1）を受け取るハンドラ。 |
+| `on_seek` | `((at: number) -> ())?` | なし | 押下位置（左端0〜右端1）を受け取るハンドラー。 |
 
 <Shot
   name="plugins-ui-controls"
@@ -266,7 +266,7 @@ nyaw.ui.progress(props: ProgressProps) -> Element
 
 ## 文字盤の図形（`nyaw.watch.face` 専用） [#watch-shapes]
 
-`ui.hand`、`ui.dot`、`ui.arc` は[`nyaw.watch.face`](/ja/docs/plugins/api/watch) の文字盤でのみ使える図形コンポーネントです。通常のページ（`nyaw.page`）で返すと読み込み時ではなく描画時にエラーとなり、プラグインが停止します。
+`ui.hand`、`ui.dot`、`ui.arc` は[`nyaw.watch.face`](/ja/docs/plugins/api/watch) の文字盤でのみ使える図形コンポーネントです。通常のページ（`nyaw.page`）で返した場合、読み込みは成功しますが、描画時にエラーが発生してプラグインが停止します。
 
 図形は `render` の戻り値として直接返すか、`ui.layers` の直下にのみ配置できます（`ui.column` や `ui.row` の中に置くと描画エラーになります）。文字盤全体（`ui.layers` 内の場合はその範囲）に重ねて描かれ、範囲外は切り抜かれます。
 

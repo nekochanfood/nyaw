@@ -8,7 +8,7 @@ env: [os, wm]
 <Env os="windows">
   <Answer>
 
-  動画配信サービスの映像など、DRM で保護された映像は、Windows の仕様により真っ黒に表示されます。
+  Windows では、動画配信サービスなどの映像が DRM で保護されていると、ミラーリングした映像が真っ黒になります。
 
   保護されていない画面でも表示されない場合は、[不具合の報告](/ja/docs/support/reports/report)の手順で報告してください。
 
@@ -38,7 +38,7 @@ env: [os, wm]
 <Env os="linux" wm="wlroots">
   <Answer>
 
-  コンポジタの画面の取り込み（screencopy）か、ポータルによる共有が使えるかを確認してください。
+  コンポジタが画面の取り込み（screencopy）に対応しているか、ポータル経由で画面を共有できるかを確認してください。
 
   sway など、screencopy に対応したコンポジタでは、nyaw が Wayland から直接画面を取り込みます。
 
@@ -46,7 +46,10 @@ env: [os, wm]
 
   <Check title="コンポジタは screencopy に対応していますか？">
 
-    直接取り込むには、コンポジタで後継の `ext_image_copy_capture_manager_v1` と出力ソースの `ext_output_image_capture_source_manager_v1` の組み合わせか、従来の `zwlr_screencopy_manager_v1` のどちらかが使えることを確認します。nyaw は後継方式を優先し、後継方式が使える場合は従来のプロトコルは不要です。
+    画面を直接取り込むには、コンポジタが次のいずれかに対応している必要があります。両方に対応している場合、nyaw は新しい方式を優先します。
+
+    - **新しい方式**: `ext_image_copy_capture_manager_v1` と `ext_output_image_capture_source_manager_v1` の両方
+    - **従来の方式**: `zwlr_screencopy_manager_v1`
 
   </Check>
 

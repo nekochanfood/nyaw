@@ -6,10 +6,14 @@ icon: ShieldCheck
 
 <Answer>
 
-No account is needed, and nyaw works offline. nyaw connects to the internet only in these cases:
+nyaw works offline and requires no account.
 
-- **Checking for updates**: Release builds check GitHub Releases for a new version on startup and every 6 hours after that. Downloading and applying an update only happen when you choose to update.
-- **Fetching cover art**: On Linux, nyaw fetches cover art when a media player provides an HTTPS image URL.
+The app itself connects to the internet in two cases.
+
+- **Updates**: Release builds check GitHub Releases on startup and every 6 hours afterwards. nyaw downloads and installs an update only when you choose to update.
+- **Cover art**: On Linux, nyaw fetches cover art when a media player provides an HTTPS URL for the image.
+
+Plugins can also use the network if you approve their permissions. See [Are plugins safe?](/en/docs/support/general/plugin-safety).
 
 </Answer>
 

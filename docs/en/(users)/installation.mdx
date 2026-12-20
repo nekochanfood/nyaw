@@ -5,7 +5,7 @@ icon: DownloadSimple
 env: [os, runtime]
 ---
 
-Download the release package for your system from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
+Check the requirements for your OS and VR runtime, then download the package for your OS from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
 
 ## Requirements
 
@@ -25,7 +25,7 @@ Download the release package for your system from [GitHub Releases](https://gith
 </Env>
 
 <Env runtime="openxr">
-  - **OpenXR runtime**: Requires a runtime supporting the `XR_EXTX_overlay` extension (such as Monado or WiVRn). SteamVR's OpenXR runtime does not provide this extension; use OpenVR on SteamVR instead.
+  - **OpenXR runtime**: Use a runtime that supports the `XR_EXTX_overlay` extension, such as Monado or WiVRn. SteamVR’s OpenXR runtime lacks this extension, so connect to SteamVR through OpenVR.
 </Env>
 
 ## Install steps
@@ -39,17 +39,19 @@ Download the release package for your system from [GitHub Releases](https://gith
       Open the `.exe` and follow the prompts. Administrator privileges are not required.
     </Step>
     <Step title="Verify installation">
-      Launch **nyaw** from the Start menu. Uninstall any time via Windows Settings → Apps.
+      Launch **nyaw** from the Start menu.
     </Step>
   </Steps>
 
-  <Details title=".nyawplugin file association">
-    The installer registers `.nyawplugin` for the current user (HKCU) so double-clicking a plugin package installs it into nyaw, and removes the association on uninstall.
+  <Details title=".nyawplugin file association and uninstalling nyaw">
+    The installer associates `.nyawplugin` files with nyaw for the current user (HKCU). Double-click a package to install the plugin.
+
+    Uninstalling nyaw from **Settings → Apps** in Windows also removes the file association.
   </Details>
 </Env>
 
 <Env os="linux">
-  Choose the package format that fits your distribution.
+  Choose a package format for your distribution. Run the commands in the folder containing the downloaded file.
 
   <Tabs items={["AppImage", "Debian / Ubuntu (.deb)", "Fedora (.rpm)", "Arch Linux (.pkg.tar.zst)", "Archive (.tar.gz)"]}>
     <Tab value="AppImage">

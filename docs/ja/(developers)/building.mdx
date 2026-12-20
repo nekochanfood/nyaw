@@ -1,11 +1,13 @@
 ---
 title: ビルド方法
-description: ソースコードから nyaw をビルドして実行します。
+description: nyaw のビルドに必要なツールと、起動やテストの手順を紹介します。
 icon: Hammer
 env: [os]
 ---
 
-リポジトリから nyaw 本体をビルドして実行する手順です。アーキテクチャや開発規約は [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) と [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) を参照してください。
+nyaw をソースコードからビルドして起動します。VR ヘッドセットがない場合は、デスクトップエミュレーターで動作を確認できます。
+
+アーキテクチャや開発規約は [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) と [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) を参照してください。
 
 ## 必要なツールと依存パッケージ
 
@@ -17,7 +19,9 @@ Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパ�
   - CMake
   - [Git for Windows](https://gitforwindows.org/)
 
-  日本語の変換エンジン（Mozc）は、Visual Studio 2022の「C++ ATL」コンポーネントがあると、`cargo build` の中でビルドされます。初回だけ10〜20分かかり、結果は `%LOCALAPPDATA%\panther-mozc` に保存されます。ビルドできない場合も nyaw は動きます。前にビルドした変換エンジンが実行ファイルの隣に残っていればそれを使い、無ければ日本語に変換できません。`$env:PANTHER_SKIP_MOZC = "1"` を指定すると、ビルドを省けます。
+  日本語の変換エンジン（Mozc）は、Visual Studio 2022の「C++ ATL」コンポーネントがあると、`cargo build` の中でビルドされます。初回だけ10〜20分かかり、結果は `%LOCALAPPDATA%\panther-mozc` に保存されます。
+
+  Mozc のビルドに失敗しても nyaw は起動します。実行ファイルと同じフォルダーに以前ビルドした Mozc があればそれを使い、なければ日本語に変換できません。`$env:PANTHER_SKIP_MOZC = "1"` を指定すると、ビルドを省けます。
 
   中国語と韓国語の変換エンジン（Rime と libhangul）も `cargo build` の中で作られます。初回だけ部品をダウンロードし、1分ほどで終わります。`$env:PANTHER_SKIP_IME = "1"` で省けます。
 </Env>
@@ -55,7 +59,9 @@ Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパ�
     </Tab>
   </Tabs>
 
-  fcitx5 の開発ファイルは、変換候補の説明（「今日の日付」など）を候補の字と分けて出すアドオンに使います。候補の説明は fcitx5 5.1.9 からあるので、それより古い fcitx5 では作られません。開発ファイルが無いか古くてもビルドでき、説明は候補の字と一緒に出ます。`PANTHER_SKIP_FCITX=1` を指定すると、アドオンのビルドを省けます。
+  fcitx5 5.1.9以降の開発ファイルがあると、変換候補とその説明（「今日の日付」など）を分けて表示するアドオンもビルドされます。
+
+  開発ファイルがない場合や古い場合も nyaw はビルドできますが、アドオンは作成されず、説明は候補と一緒に表示されます。`PANTHER_SKIP_FCITX=1` を指定すると、アドオンのビルドを省けます。
 </Env>
 
 ## ビルドと起動

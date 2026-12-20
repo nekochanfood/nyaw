@@ -94,6 +94,8 @@ Each entry is one concept with a `note` (in Japanese: what it means and why a te
 | `avoid` | Terms to avoid, as case-insensitive regular expressions. The test `apps/web/src/i18n/dictionary.test.ts` fails when one appears in `locales/<language>/`, the strings under `apps/nyaw/plugins/` or `docs/<language>/` |
 | `avoidInContext` | Terms to avoid only when they refer to this concept. They have other legitimate uses, so reviewers check them |
 
-Where a term is correct in a particular place (「配信」 in the OBS plugin means live streaming), list path prefixes to skip in the concept's `except`.
+If the preferred term matches an app label in every language, add the translation key to the concept, for example `"appKey": "settings.title"`. The test compares each language’s `use` with the exact label in `app.toml`. Omit this key for terms with multiple alternatives or explanatory text.
+
+Where a term is correct in a particular place (「配信」 in the OBS plugin means live streaming), list path prefixes to skip in the concept's `except`. Use `"except": ["locales/", "apps/"]` for documentation-only rules.
 
 Only put a term in `avoid` if it cannot match an unrelated word.
