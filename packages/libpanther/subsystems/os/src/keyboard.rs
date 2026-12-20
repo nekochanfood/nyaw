@@ -316,6 +316,7 @@ impl Watcher {
                     }) => {
                         let foreground = target == 0
                             || wait_for_foreground(backend.as_mut(), target, &cancelled);
+                        let leftover = !holders.unreleased.is_empty();
                         let pressed = if cancelled.load(Ordering::Acquire) {
                             false
                         } else if !foreground {
@@ -324,6 +325,13 @@ impl Watcher {
                         } else if let Err(error) = holders.release(Vec::new(), backend.as_mut()) {
                             // 前に離せなかったキー（この保持者が押さないものも）が付かないよう、先に離す。
                             last_error = Some(error.to_string());
+                            false
+                        } else if leftover
+                            && (cancelled.load(Ordering::Acquire)
+                                || target != 0 && backend.settings().foreground != target)
+                        {
+                            // 離している間に取り消されたか、入力先が変わっていれば押さない。
+                            last_error = Some("modifier keys target is not in front".into());
                             false
                         } else {
                             let press = holders.to_press(&keys);
