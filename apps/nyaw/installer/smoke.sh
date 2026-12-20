@@ -125,6 +125,15 @@ case $format in
     ;;
 esac
 
+# ほかのアプリの入力欄で変換するためのアドオン（desktop-ime）。作れなくてもビルドは止まらないので、入っていることを確かめる。
+# AppImage は、tar.gz と同じビルドから作る
+if [ "$format" != appimage ]; then
+  [ -f "$(dirname "$(readlink -f "$nyaw")")/fcitx5-panther-desktop.so" ] || {
+    echo "the fcitx5 addon for other apps is missing" >&2
+    exit 1
+  }
+fi
+
 # VR ランタイムのない環境では、エラーをログに記録して終了コード 1 で終了する。起動と動的リンクを確認する
 echo "== without a VR runtime"
 status=0

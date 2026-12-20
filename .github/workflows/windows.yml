@@ -64,13 +64,14 @@ jobs:
           save-if: false
       - run: |
           cargo fetch --locked
-          cargo build --release
+          # Windows のリリースに含めない機能を外す。release.yml と windows.yml で揃える（apps/nyaw/AGENT.md）
+          cargo nyaw build --release --features-exclude="desktop-ime"
       - uses: actions/download-artifact@v8
         with:
           name: panther-mozc
           path: apps/nyaw/target/release
       # 配布する変換エンジンで、変換と学習ができることを確かめる。ほかのアプリの入力欄への出力は、ランナーにテキスト サービスを登録して確かめる
-      - run: cargo test -p ime -- --ignored --test-threads=1
+      - run: cargo test -p ime --features desktop -- --ignored --test-threads=1
         working-directory: packages/libpanther
         env:
           CARGO_TARGET_DIR: ${{ github.workspace }}/apps/nyaw/target/release/ime-test

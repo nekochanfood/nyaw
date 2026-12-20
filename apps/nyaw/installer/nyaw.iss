@@ -1,4 +1,4 @@
-; nyaw のインストーラー。`cargo build --release` の後に `iscc installer\nyaw.iss`（CI は release.yml）
+; nyaw のインストーラー。`cargo nyaw build --release --features-exclude="..."` の後に `iscc installer\nyaw.iss`（CI は release.yml）
 ; インストール先が %LOCALAPPDATA%\nyaw のため、管理者権限なしでユーザー単位にインストールする
 ; アプリの更新（crates/updater）は `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<pid> /RELAUNCH=1 "/ARGS=<引数>" /LOG=<ダウンロード先>\installer.log` で実行する
 

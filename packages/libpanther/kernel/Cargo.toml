@@ -12,6 +12,8 @@ test-support = ["subsystems/test-support"]
 novr = ["subsystems/novr"]
 openvr = ["subsystems/openvr"]
 openxr = ["subsystems/openxr"]
+# ほかのアプリの入力欄への出力（ime の `desktop`）
+desktop-ime = ["subsystems/desktop-ime"]
 
 [dependencies]
 subsystems.workspace = true

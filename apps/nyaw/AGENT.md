@@ -96,6 +96,7 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 | 6 | [`libpanther/starter`](../../packages/libpanther/starter/AGENT.md) | Panther のクレートだけで作る最小の VR アプリ。Panther のクレートの境界の検査を持つ。 |
 | 7 | [`libpanther/testkit`](../../packages/libpanther/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
+| 7 | [`crates/dev/features`](crates/dev/features/AGENT.md) | ビルドから外す機能を選ぶ `cargo nyaw`（開発専用）。 |
 | 7 | [`crates/dev/studio`](crates/dev/studio/AGENT.md) | nyaw を起動して台本のとおりに操作し、ウェブサイトなどに載せる UI の絵と動画を撮る（開発専用）。 |
 
 ## ドキュメントの配置方針
@@ -146,6 +147,23 @@ VR ランタイムや重い依存関係（wgpu、minifb、OpenVR、OpenXR）は 
 - `vr` のバックエンド切り替えフィーチャー（`novr` / `openvr` / `openxr`）は、`subsystems` および `kernel` を通じて同名で転送される。
 - ワークスペース設定において、`vr`、`subsystems`、`kernel` の依存は `default-features = false` を基本とする。`kernel` の既定は最小限（基本型、モック、接続インターフェースのみ）とし、`overlay` や `kernel` 単体のテストでは重いランタイムをリンクしない。
 - 実際のアプリケーションバイナリ（`nyaw`）や、実描画・エミュレーターを必要とする `ui` および `testkit`・`scenarios` のテストでのみ必要なフィーチャーを有効化する。無効化されたランタイムへの接続要求に対しては `VrError::NoRuntime` を返す。
+
+#### リリースに含めない機能
+
+`main` に入れても一般向けのリリースには出さない機能は、フィーチャーに分けて `apps/nyaw/Cargo.toml` の `default` に並べる。ソースからのビルド（`cargo run`、CI の clippy とテスト）には含まれる。外す機能は OS ごとに決め、配布物を作るワークフローのビルドで `--features-exclude` に明示する。Windows は `release.yml` と `windows.yml`、Linux は `linux.yml` がビルドする。
+
+```bash
+cargo nyaw build --release --features-exclude="desktop-ime"   # 複数は "A;B;C"
+```
+
+`cargo nyaw` は引数をそのまま cargo に渡すので、`run` や `check` にも付けられる（[`crates/dev/features`](crates/dev/features/AGENT.md)）。
+
+- **足すとき**: `[features]` にフィーチャーを足して `default` に並べ、外す OS のワークフローの `--features-exclude` に名前を足す（外すものが無ければ `cargo build` のままでよい）。機能が下の層にあれば、同名のフィーチャーで `kernel`、`subsystems` へ転送する。
+- **外れたときの動き**: 設定などの画面には、フィーチャーではなく、機能が使えるかをカーネルに尋ねて出す。フィーチャーが無いビルドでは、下の層が使えないと答える。配布物に残ると困るもの（ファイル、PC への登録）は、`installer/smoke.ps1`（Linux は `installer/smoke.sh`）で無いことを確かめる。
+- **リリースに含めるとき**: ワークフローの `--features-exclude` から名前を消し、配布物に無いことの確認も消す。
+- **確認**: `cargo nyaw check --features-exclude="..."` で、外したビルドが通ることを確かめる。CI の clippy は外したビルドを見ない。
+
+今外しているのは、Windows の `desktop-ime` だけである。PC 全体に登録する DLL にコード署名が付くまで外す。Linux のリリースには含める。
 
 ## アプリの識別情報
 

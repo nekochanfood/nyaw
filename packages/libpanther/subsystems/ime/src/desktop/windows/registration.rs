@@ -105,12 +105,9 @@ fn class_key() -> String {
     format!(r"Software\Classes\CLSID\{{{CLSID:?}}}")
 }
 
-/// 登録しているか。機能を無効にしているか、埋め込んだ DLL が無ければ `None`。使える登録（[`usable`]）のほかに、解き終えられ
+/// 登録しているか。埋め込んだ DLL が無ければ `None`。使える登録（[`usable`]）のほかに、解き終えられ
 /// なかった登録も、登録しているとみなす（利用者が解き直せるように）。
 pub(in super::super) fn registered() -> Option<bool> {
-    if !ENABLED {
-        return None;
-    }
     bundled()?;
     let unregistering = version() == Some(UNREGISTERING);
     Some(unregistering || usable())

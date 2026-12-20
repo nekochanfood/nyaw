@@ -72,6 +72,14 @@ edition.workspace = true
 # 対象の範囲は LICENSE に記載する
 license = "MPL-2.0"
 
+[features]
+# ビルドから外せる機能。ソースからのビルドでは既定で含まれ、リリースは `cargo nyaw build --features-exclude="..."` で外す
+# （AGENT.md の「リリースに含めない機能」）
+default = ["desktop-ime"]
+# ほかのアプリの入力欄で、nyaw のキーボードで変換する。Windows のリリースでは、DLL にコード署名が付くまで外す。
+# Linux のリリースには含める
+desktop-ime = ["kernel/desktop-ime"]
+
 [dependencies]
 app_shell.workspace = true
 diagnostics.workspace = true
