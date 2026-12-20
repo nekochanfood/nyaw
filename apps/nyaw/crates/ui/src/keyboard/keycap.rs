@@ -1,14 +1,12 @@
 //! キー 1 つの刻印を描く。置き方は [`legend::decorate`] が決め、ここはそのとおりに描く。
 use super::{
+    ime::Sign,
     legend::{self, Mark, Placed},
     swap,
 };
 use design::Theme;
 use gpui::{Window, div, prelude::*, px, rgba};
-use kernel::subsystems::{
-    ime::Mode,
-    keyboard::{KeyIcon, Keyboard, Keycap},
-};
+use kernel::subsystems::keyboard::{KeyIcon, Keyboard, Keycap};
 use std::collections::HashMap;
 
 /// 刻印の字の入れ替えの動き（[`swap::Swap`]）に要るもの。
@@ -20,13 +18,13 @@ pub(super) struct Swaps<'a> {
     pub moving: bool,
 }
 
-/// キーの刻印（`width`×`height` のキー、縮尺 `k`、入力モード `mode`）。[`legend::decorate`] の計画のとおりに置き、字の入れ替えは
+/// キーの刻印（`width`×`height` のキー、縮尺 `k`、入力モードなど `sign`）。[`legend::decorate`] の計画のとおりに置き、字の入れ替えは
 /// [`swap`] で動かす（置き方は ui の AGENT.md の「キートップの刻印」）。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn key_legend(
     keyboard: &Keyboard,
     key: &Keycap,
-    mode: Option<Mode>,
+    sign: Option<Sign>,
     width: f32,
     height: f32,
     k: f32,
@@ -46,7 +44,7 @@ pub(super) fn key_legend(
             design::font::width(text.to_string(), size, weight, window)
         }))
     };
-    let marks = legend::decorate(keyboard, key, mode, width, height, k, &mut measure);
+    let marks = legend::decorate(keyboard, key, sign, width, height, k, &mut measure);
     // 点けているキーは色を反転するので、刻印はキーの色で描く。
     let toggled = is_toggled(keyboard, key.code);
     let original = *theme;
@@ -68,6 +66,21 @@ pub(super) fn key_legend(
                 let selector = format!("legend-{name}-{}", keyboard.label(key.code));
                 content = content.child(icon_mark(placed, *icon, *on, selector, name, theme));
             }
+            Mark::Lock => {
+                let selector = format!("lock-{name}");
+                let lock = design::icon(&design::icons::LOCK_SIMPLE)
+                    .weight(design::Weight::Fill)
+                    .size(px(placed.width))
+                    .color(rgba(theme.neutral_text));
+                content = content.child(
+                    div()
+                        .debug_selector(move || selector)
+                        .absolute()
+                        .left(px(placed.left))
+                        .top(px(placed.top))
+                        .child(lock),
+                );
+            }
             // 字はまとめて、入れ替えの動きを通して描く。
             Mark::Text { .. } => {}
             Mark::Dot { lit } => {
@@ -87,6 +100,13 @@ pub(super) fn key_legend(
     }
     let to = swap::inks(&marks);
     let mut slot = motion.swaps.remove(name);
+    // 伏せる欄では、全角/半角のキーに南京錠だけを出す。前の入力モードの字を、消える動きで南京錠と並べない（ほかのキーの
+    // 入れ替えの動きは残す）。
+    if matches!(sign, Some(Sign::Secret))
+        && keyboard.icon(key.code) == Some(KeyIcon::ZenkakuHankaku)
+    {
+        slot = None;
+    }
     let (inks, moving) = swap::Swap::show(
         &mut slot,
         to,

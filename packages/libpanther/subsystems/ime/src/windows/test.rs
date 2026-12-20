@@ -256,6 +256,35 @@ fn typed(e: &mut Engines, engine: &str, typed: &str) -> crate::State {
     state
 }
 
+/// 覚えない入力で選んだ候補は、次の候補の順に影響しない。覚える入力に戻すと影響する。
+#[test]
+#[ignore = "needs panther-mozc.exe and panther-ime.exe"]
+fn private_inputs_are_not_learned() {
+    let dir = Dir::new("private");
+    let mozc = program(mozc::PROGRAM);
+    let mut e = Engines::at(mozc.parent().unwrap(), &dir.0, Arc::default());
+    for (engine, keys) in [
+        ("mozc", "kinou "),
+        ("rime:pinyin_simp", "ni"),
+        ("rime:bopomofo_tw", "su3"),
+    ] {
+        let before = typed(&mut e, engine, keys).candidates;
+        for private in [true, false] {
+            e.set_private(private);
+            assert_eq!(typed(&mut e, engine, keys).candidates, before, "{engine}");
+            e.select(2).unwrap();
+            e.key(Key {
+                keysym: keysym::RETURN,
+                ..Key::default()
+            })
+            .unwrap();
+            e.set_private(false);
+            let after = typed(&mut e, engine, keys).candidates;
+            assert_eq!(after == before, private, "{engine} {private}: {after:?}");
+        }
+    }
+}
+
 /// 登録した単語と好みの設定は変換に反映し、学習した内容を消しても残る。
 #[test]
 #[ignore = "needs panther-mozc.exe and panther-ime.exe"]

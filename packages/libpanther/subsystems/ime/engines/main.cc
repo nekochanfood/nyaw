@@ -2,7 +2,7 @@
 //
 // 1 往復は「依頼を 1 つ受け取り、結果を返す」で、どちらも先頭に 4 バイトの長さ（リトルエンディアン）を付けた UTF-8 の文字列。
 // 依頼（語は空白で区切る）:
-//   begin <エンジン> [<項目>=<0 か 1>...]
+//   begin <エンジン> [<項目>=<0 か 1>...]（項目が private なら、打った字を覚えない）
 //                          変換中の文字列を捨て、エンジン（`rime:<入力方式>` か `hangul:<配列>`）に切り替える。項目は Rime の `switches`
 //                          切り替えられたら結果は used 1（rime.dll を読み込めない、入力方式が無いなどで始められなければ空）
 //   key <keysym> <修飾>    打鍵。修飾は Shift 1、Ctrl 2、Alt 4、Super 8 の和
@@ -118,13 +118,32 @@ class Rime : public Engine {
              const std::vector<Option>& options) override {
     End();
     session_ = api_->create_session();
-    if (session_ == 0 || !api_->select_schema(session_, name.c_str())) {
+    if (session_ == 0) {
       return false;
     }
     // 知らない入力方式や、ビルドした設定が無い入力方式でも、選べたことになる。設定を開き、入力方式の ID を読めたときだけ使える
     // ことにする。
     RimeConfig config = {nullptr};
     if (!api_->schema_open(name.c_str(), &config)) {
+      return false;
+    }
+    // 覚えない入力では、学習した内容の辞書を使わせない。入力方式の設定は開いている間は共有され、選ぶときに読まれるので、選ぶ間だけ
+    // 変える（ファイルには書かれない）。
+    const char* const learns = "translator/enable_user_dict";
+    const bool hides = std::any_of(options.begin(), options.end(), [](const Option& option) {
+      return option.name == "private" && option.on;
+    });
+    Bool before = True;
+    if (hides) {
+      api_->config_get_bool(&config, learns, &before);
+      api_->config_set_bool(&config, learns, False);
+    }
+    const bool selected = api_->select_schema(session_, name.c_str());
+    if (hides) {
+      api_->config_set_bool(&config, learns, before);
+    }
+    if (!selected) {
+      api_->config_close(&config);
       return false;
     }
     const char* id = api_->config_get_cstring(&config, "schema/schema_id");
@@ -138,6 +157,9 @@ class Rime : public Engine {
       ready = false;
     }
     for (const Option& option : options) {
+      if (option.name == "private") {
+        continue;
+      }
       api_->set_option(session_, option.name.c_str(), option.on);
     }
     return ready;

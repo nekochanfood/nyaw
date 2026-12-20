@@ -167,6 +167,8 @@ pub(crate) struct Engines {
     panther: Option<panther::Panther>,
     /// 始めている入力のエンジン。
     current: Option<Process>,
+    /// 次の入力を覚えないか。
+    private: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -203,6 +205,7 @@ impl Engines {
             mozc: None,
             panther: None,
             current: None,
+            private: false,
         }
     }
 
@@ -307,6 +310,10 @@ impl Backend for Engines {
         Ok(engines)
     }
 
+    fn set_private(&mut self, private: bool) {
+        self.private = private;
+    }
+
     fn begin(&mut self, engine: &str) -> Result<()> {
         // 前の入力の後に終了したプロセスは、ここで起動し直す（使ってから落ちたと分かるのを待たない）。
         if self.mozc.as_mut().is_some_and(|m| !m.program.alive()) {
@@ -349,7 +356,11 @@ impl Backend for Engines {
             _ => {}
         }
         self.current = Some(process);
-        let begun = self.current().map_or(Ok(()), |b| b.begin(engine));
+        let private = self.private;
+        let begun = self.current().map_or(Ok(()), |b| {
+            b.set_private(private);
+            b.begin(engine)
+        });
         self.checked(begun)
     }
 

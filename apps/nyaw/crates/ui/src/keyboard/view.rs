@@ -880,7 +880,7 @@ impl KeyboardView {
         let keyboard = self.keyboard.as_ref()?;
         let Looks {
             theme: _,
-            mode: _,
+            sign: _,
             letters: _,
             kind,
             stretch,
@@ -991,8 +991,8 @@ impl KeyboardView {
     fn looks(&self, cx: &App) -> Looks {
         Looks {
             theme: Theme::current(cx),
-            mode: (self.source == LayoutSource::Own)
-                .then(|| super::ime::mode(cx))
+            sign: (self.source == LayoutSource::Own)
+                .then(|| super::ime::sign(cx))
                 .flatten(),
             letters: match self.source {
                 LayoutSource::Own => super::ime::letters(cx),
@@ -1019,7 +1019,7 @@ impl KeyboardView {
         };
         let Looks {
             theme,
-            mode,
+            sign,
             letters: _,
             kind,
             stretch,
@@ -1047,7 +1047,7 @@ impl KeyboardView {
                     key_legend(
                         keyboard,
                         key,
-                        mode,
+                        sign,
                         width,
                         height,
                         k,
@@ -1173,8 +1173,8 @@ fn key_rect(key: &keyboard::Keycap, unit: f32, gap: f32) -> (f32, f32, f32, f32)
 #[derive(Clone, Copy, PartialEq)]
 struct Looks {
     theme: Theme,
-    /// 全角/半角のキーに出す入力モード。
-    mode: Option<kernel::subsystems::ime::Mode>,
+    /// 全角/半角のキーに出すもの。
+    sign: Option<super::ime::Sign>,
     /// 変換エンジンがキーから受け取る字母（[`kernel::subsystems::ime::Engine::letters`]）。
     letters: &'static str,
     kind: KeyboardType,
@@ -2754,6 +2754,7 @@ mod tests {
                                             key.name,
                                             glyph.text
                                         ),
+                                        Mark::Lock => format!("lock-{}", key.name),
                                         Mark::Dot { lit: true } => {
                                             format!("latch-{}", key.name)
                                         }
@@ -2975,5 +2976,44 @@ mod tests {
         cx.executor().advance_clock(Duration::from_millis(100));
         cx.run_until_parked();
         assert_eq!(sent.get(), 3);
+    }
+
+    /// 伏せる欄では南京錠だけを、打った字を覚えない欄では入力モードの字の右下に、重ならないように出す。
+    #[test]
+    fn the_zenkaku_key_shows_a_lock() {
+        let db = kernel::subsystems::keyboard::Database::bundled().unwrap();
+        let keyboard = db
+            .keyboard(&kernel::subsystems::keyboard::Layout::new("jp", ""))
+            .unwrap();
+        let keys = keycaps(&keyboard, KeyboardType::Compact, 0.);
+        let key = keys
+            .iter()
+            .find(|k| {
+                keyboard.icon(k.code) == Some(kernel::subsystems::keyboard::KeyIcon::ZenkakuHankaku)
+            })
+            .unwrap();
+        let mut measure = |text: &str, size: f32, _: bool| text.chars().count() as f32 * size;
+        let mut marks =
+            |sign| legend::decorate(&keyboard, key, Some(sign), 60., 60., 1., &mut measure);
+        let secret = marks(super::super::ime::Sign::Secret);
+        assert!(matches!(
+            secret[..],
+            [legend::Placed {
+                mark: Mark::Lock,
+                ..
+            }]
+        ));
+        for direct in [false, true] {
+            let mode = kernel::subsystems::ime::Mode {
+                script: 'あ',
+                direct,
+            };
+            let private = marks(super::super::ime::Sign::Private(mode));
+            let (lock, letters) = private.split_last().unwrap();
+            assert_eq!(lock.mark, Mark::Lock);
+            assert_eq!(letters, marks(super::super::ime::Sign::Mode(mode)));
+            assert!(lock.right() <= 60. && lock.bottom() <= 60.);
+            assert!(letters.iter().all(|l| !l.overlaps(lock)), "{private:?}");
+        }
     }
 }

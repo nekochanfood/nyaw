@@ -90,6 +90,8 @@ pub enum Command {
     Begin {
         session: u64,
         engine: String,
+        /// この入力で打った字を、エンジンに覚えさせない（[`desktop::Field::private`]）。
+        private: bool,
     },
     Key(Key),
     /// [`State::candidates`] の、位置 `index` の候補を選ぶ。`serial` は [`Key::serial`] と共通の番号。
@@ -240,6 +242,8 @@ trait Backend {
         true
     }
     fn engines(&mut self) -> Result<Vec<Engine>>;
+    /// 次の `begin` から、打った字を覚えないか。何も覚えないエンジンは、何もしなくてよい。
+    fn set_private(&mut self, _: bool) {}
     /// `engine` に切り替え、変換中の文字列を捨てる。
     fn begin(&mut self, engine: &str) -> Result<()>;
     fn key(&mut self, key: Key) -> Result<Outcome>;
@@ -665,6 +669,9 @@ impl Backend for Locked {
     fn engines(&mut self) -> Result<Vec<Engine>> {
         self.backend.engines()
     }
+    fn set_private(&mut self, private: bool) {
+        self.backend.set_private(private);
+    }
     fn begin(&mut self, engine: &str) -> Result<()> {
         self.backend.begin(engine)
     }
@@ -836,13 +843,15 @@ fn run(
                 Some(Command::Begin {
                     session: id,
                     engine,
+                    private,
                 }),
             ) => {
                 session = Some(id);
                 shown = State::default();
-                backend
-                    .as_mut()
-                    .map(|b| b.begin(&engine).map(|()| Outcome::default()))
+                backend.as_mut().map(|b| {
+                    b.set_private(private);
+                    b.begin(&engine).map(|()| Outcome::default())
+                })
             }
             (backend, Some(Command::End { serial })) => {
                 let Some(ended) = session.take() else {

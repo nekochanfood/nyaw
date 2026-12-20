@@ -221,8 +221,15 @@ private:
     ULONG at_ = 0;
 };
 
+// 入力欄の種類。アプリへもこの番号で知らせる（`windows.rs` の `receive`）。
+enum Kind : DWORD {
+    kOpen = 0,
+    kSecret = 1,   // パスワードなどの伏せる欄
+    kPrivate = 2,  // 打った字を覚えないよう求める欄（ブラウザーのプライベートブラウズなど）
+};
+
 // 字 `text` を、1 辺 `size` の透けたアイコンに描く。タスクバーが明るければ黒、暗ければ白で描く。
-HICON DrawLabel(const std::wstring& text, int size, bool light) {
+HICON DrawLabel(const std::wstring& text, int size, bool light, Kind kind) {
     const HDC dc = CreateCompatibleDC(nullptr);
     if (!dc) return nullptr;
     BITMAPINFO info = {};
@@ -235,24 +242,44 @@ HICON DrawLabel(const std::wstring& text, int size, bool light) {
     if (color && mask) {
         const HGDIOBJ bitmap = SelectObject(dc, color);
         const int length = static_cast<int>(text.size());
-        const auto font = [](int height) {
+        const auto font = [](int height, const wchar_t* name = L"Segoe UI") {
             return CreateFontW(-height, 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
-                               CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, L"Segoe UI");
+                               CLIP_DEFAULT_PRECIS, ANTIALIASED_QUALITY, DEFAULT_PITCH, name);
         };
-        int height = size * 7 / 8;
+        // Windows のアイコンのフォントの南京錠。
+        const auto lock = [&](int height, RECT area) {
+            const HFONT icons = font(height, L"Segoe MDL2 Assets");
+            const HGDIOBJ other = SelectObject(dc, icons);
+            DrawTextW(dc, L"\uE72E", 1, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX);
+            SelectObject(dc, other);
+            DeleteObject(icons);
+        };
+        // 小さな南京錠を重ねるときは、字を左上に寄せる。
+        const int room = kind == kPrivate ? size * 13 / 16 : size;
+        int height = room * 7 / 8;
         HFONT face = font(height);
         const HGDIOBJ before = SelectObject(dc, face);
         SIZE extent = {};
-        if (GetTextExtentPoint32W(dc, text.c_str(), length, &extent) && extent.cx > size) {
-            const HFONT narrow = font(height * size / extent.cx);
+        if (GetTextExtentPoint32W(dc, text.c_str(), length, &extent) && extent.cx > room) {
+            const HFONT narrow = font(height * room / extent.cx);
             SelectObject(dc, narrow);
             DeleteObject(face);
             face = narrow;
         }
         SetBkMode(dc, TRANSPARENT);
         SetTextColor(dc, RGB(255, 255, 255));
-        RECT area = {0, 0, size, size};
-        DrawTextW(dc, text.c_str(), length, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX);
+        RECT area = {0, 0, room, room};
+        if (kind == kSecret) {
+            lock(height, area);
+        } else {
+            DrawTextW(dc, text.c_str(), length, &area, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOCLIP | DT_NOPREFIX);
+        }
+        if (kind == kPrivate) {
+            // 右下の字を消してから、小さく重ねる。
+            const RECT corner = {size - size / 2, size - size * 9 / 16, size, size};
+            FillRect(dc, &corner, static_cast<HBRUSH>(GetStockObject(BLACK_BRUSH)));
+            lock(size / 2, corner);
+        }
         GdiFlush();
         // 黒に白で描いた明るさを、そのまま不透明度にする。
         for (int i = 0; i < size * size; ++i) pixels[i] = (pixels[i] & 0xff) << 24 | (light ? 0 : 0xffffff);
@@ -275,8 +302,10 @@ public:
     explicit Indicator(REFCLSID service) : service_(service) { Read(); }
 
     // 字か配色が変わっていれば、描き直させる。
-    void Refresh() {
-        if (Read() && sink_) sink_->OnUpdate(TF_LBI_ICON | TF_LBI_TEXT | TF_LBI_TOOLTIP);
+    void Refresh(Kind kind) {
+        const bool changed = kind_ != kind;
+        kind_ = kind;
+        if ((Read() || changed) && sink_) sink_->OnUpdate(TF_LBI_ICON | TF_LBI_TEXT | TF_LBI_TOOLTIP);
     }
 
     STDMETHODIMP GetInfo(TF_LANGBARITEMINFO* info) override {
@@ -304,7 +333,7 @@ public:
         const int size = GetSystemMetrics(SM_CXSMICON);
         if (before) SetThreadDpiAwarenessContext(before);
         try {
-            *icon = DrawLabel(text_, size, light_);
+            *icon = DrawLabel(text_, size, light_, kind_);
         } catch (...) {
         }
         return *icon ? S_OK : E_FAIL;
@@ -347,6 +376,7 @@ private:
     const CLSID service_;
     std::wstring text_;
     bool light_ = false;
+    Kind kind_ = kOpen;
     ComPtr<ITfLangBarItemSink> sink_;
 };
 
@@ -491,7 +521,7 @@ public:
     STDMETHODIMP Deactivate() override {
         if (!threads_) return S_OK;
         Finish();
-        Tell(false, false);
+        Tell(false, kOpen);
         ComPtr<ITfSource> source;
         if (SUCCEEDED(threads_.As(&source))) {
             if (events_ != TF_INVALID_COOKIE) source->UnadviseSink(events_);
@@ -590,7 +620,7 @@ private:
                         self->Done(static_cast<DWORD>(wparam));
                         return 0;
                     case kRelabel:
-                        if (self->indicator_) self->indicator_->Refresh();
+                        if (self->indicator_) self->indicator_->Refresh(static_cast<Kind>(self->last_[1]));
                         return 0;
                     case WM_TIMER:
                         self->Watch();
@@ -642,7 +672,7 @@ private:
                 continue;
             }
             ComPtr<ITfContext> context = composition_ ? context_ : Focused();
-            if (Accepts(context.Get()) && Secret(context.Get()) && Refuses(work)) {
+            if (Accepts(context.Get()) && KindOf(context.Get()) == kSecret && Refuses(work)) {
                 Finished(work);
                 continue;
             }
@@ -657,7 +687,7 @@ private:
     // 伏せる欄に書かないなら、出していた変換中の文字列を消して真を返す。知らせた後に伏せる欄になっていたら、変換中の文字列も確定した
     // 文字列も書かない。伏せる欄と知らせてあれば、確定は変換を通していない字なので書く。
     bool Refuses(const Work& work) {
-        const bool known = last_[0] && last_[1] && last_[2] == field_;
+        const bool known = last_[0] && last_[1] == kSecret && last_[2] == field_;
         if (known && work.commit) return false;
         Leave();
         if (!known) {
@@ -699,58 +729,65 @@ private:
 
     // 伏せる欄か。入力スコープを読めなかったときは、伏せる欄として扱う（伏せる欄の字を変換エンジンに渡さない）。入力スコープが
     // 無い欄は、伏せない。
-    bool Secret(ITfContext* context) {
-        bool secret = true;
-        auto edit = [&secret, context](TfEditCookie cookie) -> HRESULT {
-            secret = SecretAt(cookie, context);
+    Kind KindOf(ITfContext* context) {
+        Kind kind = kSecret;
+        auto edit = [&kind, context](TfEditCookie cookie) -> HRESULT {
+            kind = KindAt(cookie, context);
             return S_OK;
         };
-        if (!Session(context, TF_ES_SYNC | TF_ES_READ, Make<Edit<decltype(edit)>>(edit).Get())) return true;
-        return secret;
+        if (!Session(context, TF_ES_SYNC | TF_ES_READ, Make<Edit<decltype(edit)>>(edit).Get())) return kSecret;
+        return kind;
     }
 
-    // 字を伏せない編集コントロールか。Windows 11 のメモ帳の RichEdit は、種類を付けていないと GetValue がエラーを返すので、
-    // コントロールに尋ねる。ほかの種類のウィンドウは確かめられない。
-    static bool Plain(HWND window) {
-        wchar_t name[32] = {};
-        if (!window || !GetClassNameW(window, name, ARRAYSIZE(name))) return false;
-        if (_wcsicmp(name, L"Edit") != 0 && _wcsnicmp(name, L"RichEdit", 8) != 0) return false;
-        return !(GetWindowLongPtrW(window, GWL_STYLE) & ES_PASSWORD) && !SendMessageW(window, EM_GETPASSWORDCHAR, 0, 0);
+    // Windows の編集コントロールなら、字を伏せるかを `hides` に入れて真を返す。ほかの種類のウィンドウは確かめられない。
+    static bool Control(HWND window, bool* hides) {
+        wchar_t name[64] = {};
+        if (!window || !RealGetWindowClassW(window, name, ARRAYSIZE(name))) return false;
+        _wcslwr_s(name);
+        if (wcscmp(name, L"edit") != 0 && !wcsstr(name, L"richedit")) return false;
+        *hides = (GetWindowLongPtrW(window, GWL_STYLE) & ES_PASSWORD) || SendMessageW(window, EM_GETPASSWORDCHAR, 0, 0);
+        return true;
     }
 
     // 入力欄を読み書きしている間に確かめる。
-    static bool SecretAt(TfEditCookie cookie, ITfContext* context) {
+    static Kind KindAt(TfEditCookie cookie, ITfContext* context) {
         TF_SELECTION selection = {};
         ULONG count = 0;
         ComPtr<ITfReadOnlyProperty> property;
-        if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || !count) return true;
+        if (context->GetSelection(cookie, TF_DEFAULT_SELECTION, 1, &selection, &count) != S_OK || !count) return kSecret;
         ComPtr<ITfRange> range;
         range.Attach(selection.range);
-        if (FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property)) || !property) return true;
-        bool secret = true;
+        if (FAILED(context->GetAppProperty(GUID_PROP_INPUTSCOPE, &property)) || !property) return kSecret;
+        Kind kind = kSecret;
         VARIANT held;
         VariantInit(&held);
         const HRESULT got = property->GetValue(cookie, range.Get(), &held);
         if (got == S_FALSE || (got == S_OK && held.vt == VT_EMPTY)) {
-            secret = false;
+            kind = kOpen;
         } else if (got == S_OK && held.vt == VT_UNKNOWN && held.punkVal) {
             ComPtr<ITfInputScope> scope;
             InputScope* scopes = nullptr;
             UINT length = 0;
             if (SUCCEEDED(held.punkVal->QueryInterface(IID_PPV_ARGS(&scope))) &&
                 SUCCEEDED(scope->GetInputScopes(&scopes, &length))) {
-                secret = false;
+                kind = kOpen;
                 for (UINT i = 0; i < length; ++i) {
-                    secret |= scopes[i] == IS_PASSWORD || scopes[i] == IS_NUMERIC_PASSWORD || scopes[i] == IS_NUMERIC_PIN ||
-                              scopes[i] == IS_ALPHANUMERIC_PIN;
+                    if (scopes[i] == IS_PASSWORD || scopes[i] == IS_NUMERIC_PASSWORD || scopes[i] == IS_NUMERIC_PIN ||
+                        scopes[i] == IS_ALPHANUMERIC_PIN) {
+                        kind = kSecret;
+                    } else if (scopes[i] == IS_PRIVATE && kind != kSecret) {
+                        kind = kPrivate;
+                    }
                 }
                 CoTaskMemFree(scopes);
             }
         } else if (FAILED(got)) {
-            secret = !Plain(GetFocus());
+            // Windows 11 のメモ帳の RichEdit は、種類を付けていないとエラーを返す。
+            bool hides = false;
+            if (Control(GetFocus(), &hides) && !hides) kind = kOpen;
         }
         VariantClear(&held);
-        return secret;
+        return kind;
     }
 
     // 書くことを頼めたか。頼めたときは、書き終えたときに Finished を呼ぶ。
@@ -769,7 +806,7 @@ private:
             // 待つ間に入力欄が変わっていたら、新しい欄には書かない。待つ間に次の依頼が来ていたら、古い変換中の文字列は出さない。
             // 待つ間に伏せる欄になっていたら書かない。
             if (work.field == self->field_ && (work.commit || order == self->order_) &&
-                !(SecretAt(cookie, context.Get()) && self->Refuses(work))) {
+                !(KindAt(cookie, context.Get()) == kSecret && self->Refuses(work))) {
                 result = self->Replace(cookie, context.Get(), work);
                 if (FAILED(result)) self->Failed(cookie, work);
             }
@@ -931,16 +968,19 @@ private:
         const HWND server = Server();
         if (active_) {
             SetTimer(window_, 1, 1000, nullptr);
-            if (indicator_) indicator_->Refresh();
             if (!server) RestorePrevious();
         } else {
             KillTimer(window_, 1);
         }
-        const bool accepts = server && Accepts(context.Get()) && !Above(server);
-        const bool secret = accepts && Secret(context.Get());
-        // 伏せるかどうかが変わったら、別の入力欄とみなす（知らせる前に頼まれた、変換した字を書かない）。
-        if (accepts && last_[0] && last_[2] == field_ && !!last_[1] != secret) ++field_;
-        Tell(accepts, secret);
+        // Windows のパスワードのコントロールは IME を止めているが、伏せる欄として知らせる。
+        bool hides = false;
+        const bool password = active_ && Control(GetFocus(), &hides) && hides;
+        const bool accepts = server && (password || Accepts(context.Get())) && !Above(server);
+        const Kind kind = !accepts ? kOpen : password ? kSecret : KindOf(context.Get());
+        if (active_ && indicator_) indicator_->Refresh(kind);
+        // 入力欄の種類が変わったら、別の入力欄とみなす（知らせる前に頼まれた、変換した字を書かない）。
+        if (accepts && last_[0] && last_[2] == field_ && last_[1] != kind) ++field_;
+        Tell(accepts, kind);
     }
 
     void Watch() {
@@ -954,8 +994,8 @@ private:
         }
     }
 
-    void Tell(bool present, bool secret) {
-        const DWORD field[3] = {present, secret, field_};
+    void Tell(bool present, Kind kind) {
+        const DWORD field[3] = {present, kind, field_};
         if (told_ && !memcmp(field, last_, sizeof(field))) return;
         // 一度も知らせていない欄を離れたことは、知らせない。
         const bool skip = !told_ && !present && !active_;

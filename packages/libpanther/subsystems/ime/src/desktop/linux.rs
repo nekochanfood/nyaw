@@ -28,7 +28,7 @@ use crate::{Result, Segment};
 const SERVICE: &str = "org.fcitx.Fcitx5";
 const CONTROLLER: (&str, &str) = ("/controller", "org.fcitx.Fcitx.Controller1");
 /// インターフェースを変えたら、`fcitx/desktop.cpp` と揃えて番号を上げる（古いアドオンと話さない）。
-const ADDON: (&str, &str) = ("/panther/desktop", "panther.Desktop3");
+const ADDON: (&str, &str) = ("/panther/desktop", "panther.Desktop4");
 const LIBRARY: &str = "fcitx5-panther-desktop";
 /// fcitx5 が応答するまで待つ上限。
 const CALL_TIMEOUT: Duration = Duration::from_secs(3);
@@ -280,8 +280,12 @@ fn call<B: Serialize + DynamicType>(
 
 /// `Changed` の中身を読む。
 fn field(message: &Message) -> Result<Option<Field>> {
-    let (present, secret, id): (bool, bool, u64) = message.body().deserialize()?;
-    Ok(present.then_some(Field { id, secret }))
+    let (present, secret, private, id): (bool, bool, bool, u64) = message.body().deserialize()?;
+    Ok(present.then_some(Field {
+        id,
+        secret,
+        private,
+    }))
 }
 
 fn receive(watched: &Watched, message: &Message) {

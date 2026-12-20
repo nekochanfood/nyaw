@@ -117,7 +117,7 @@ Types a space.
 
 Japanese layout keys (Han/Zen, 英数, かな, Convert, No conversion), working just like on a physical keyboard.
 
-While a nyaw text field converts to Japanese, the Han/Zen key shows あ and A. The larger one is the current input mode: あ for hiragana, A for direct input without conversion. Pressing the key swaps them. When you switch to katakana or another script, あ changes to match.
+While a nyaw text field converts to Japanese, the Han/Zen key shows あ and A. The larger one is the current input mode: あ for hiragana, A for direct input without conversion. Pressing the key swaps them. When you switch to katakana or another script, あ changes to match. In password fields, the key shows a lock instead. In fields that ask not to remember what you type, such as a browser's private window, a small lock appears at the bottom right of あ.
 
 ### <Mark n={6} /> Navigation keys [!toc] [#key-6]
 
@@ -186,7 +186,7 @@ On Windows, nyaw includes the conversion engines below. They run separately from
 
 On Linux, install [fcitx5](https://fcitx-im.org/) and an engine for your language, such as `fcitx5-mozc` for Japanese, `fcitx5-chinese-addons` or `fcitx5-rime` for Chinese, or `fcitx5-hangul` for Korean, and the keyboards become available to add. nyaw starts its own fcitx5, so the input method on your desktop isn't affected. The first time you use Rime, it doesn't convert until its dictionary is ready.
 
-Password fields don't convert text.
+Password fields don't convert text. Fields that ask not to remember what you type, such as a browser's private window, still convert, but nyaw asks the conversion engine not to learn from them. The engines included on Windows don't learn from that typing. On Linux, it depends on the engine.
 
 nyaw remembers the words and choices from your conversions to improve later ones. To delete them, go to **Settings** → **Input** → **Keyboard** → **Languages** and choose **Clear learned words**. On Linux, words learned by some engines, such as Mozc and Anthy, stay because your desktop shares them.
 

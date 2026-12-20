@@ -123,6 +123,8 @@ pub struct Field {
     pub id: u64,
     /// パスワードなどの伏せる欄。変換中の文字列は出せない。
     pub secret: bool,
+    /// 打った字を覚えないよう求めている欄（ブラウザーのプライベートブラウズなど）。
+    pub private: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

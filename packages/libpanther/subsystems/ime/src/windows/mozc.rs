@@ -129,6 +129,11 @@ pub(super) struct Mozc {
     /// [`State::candidates`] の、mozc での番号。
     ids: Vec<u64>,
     mode: Option<Mode>,
+    /// 起動するときに渡した設定（mozc の `Config`）。
+    config: Vec<u8>,
+    /// 次の入力を覚えないか。mozc に渡してある設定がどちらかは `told`。
+    private: bool,
+    told: bool,
 }
 
 impl Mozc {
@@ -159,6 +164,9 @@ impl Mozc {
             state: State::default(),
             ids: Vec::new(),
             mode: None,
+            config: Vec::new(),
+            private: false,
+            told: false,
         };
         // 候補に番号を付けて見せないので、数字のキーで候補を選ぶ機能は切る（`Config.selection_shortcut`）。
         let mut config = Vec::new();
@@ -172,10 +180,20 @@ impl Mozc {
                 at.map_or(u64::from(value == ON), |i| i as u64),
             );
         }
+        this.config = config;
+        this.configure()?;
+        Ok(this)
+    }
+
+    /// 設定を渡す。覚えない入力では、`Config.incognito_mode` も立てる。
+    fn configure(&mut self) -> Result<()> {
+        let mut config = self.config.clone();
+        put(&mut config, 20, u64::from(self.private));
         let mut body = Vec::new();
         put_bytes(&mut body, 5, &config);
-        this.call(input::SET_CONFIG, &body)?;
-        Ok(this)
+        self.call(input::SET_CONFIG, &body)?;
+        self.told = self.private;
+        Ok(())
     }
 
     /// `Input` を送り、`Output` を待つ。`body` は、種類とセッションの番号を除いた `Input` の中身。
@@ -227,9 +245,16 @@ impl Backend for Mozc {
         Ok(vec![super::engine(ENGINE, "Mozc", "ja")])
     }
 
+    fn set_private(&mut self, private: bool) {
+        self.private = private;
+    }
+
     fn begin(&mut self, engine: &str) -> Result<()> {
         self.end()?;
         debug_assert_eq!(engine, ENGINE);
+        if self.told != self.private {
+            self.configure()?;
+        }
         // 入力ごとに作り直すので、前の入力欄の文脈と、無変換キーなどで替えた文字の種類は残らない。
         let output = self.call(input::CREATE_SESSION, &[])?;
         for field in Fields(&output) {

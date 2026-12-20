@@ -68,6 +68,16 @@ pub(super) fn converts(cx: &App) -> bool {
     target(cx).is_some_and(|t| !t.secret)
 }
 
+/// 伏せる入力欄がある。
+pub(super) fn secret(cx: &App) -> bool {
+    target(cx).is_some_and(|t| t.secret)
+}
+
+/// 入力欄が、打った字を覚えないよう求めているか。入力欄が無ければ `None`。
+pub(super) fn private(cx: &App) -> Option<bool> {
+    target(cx).map(|t| t.private)
+}
+
 fn request(command: Output, cx: &mut App) {
     crate::request(Request::DesktopIme(command), cx);
 }

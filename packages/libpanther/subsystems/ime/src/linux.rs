@@ -57,6 +57,8 @@ const STOP_POLL: Duration = Duration::from_millis(20);
 /// fcitx5 に伝える、このアプリができること（fcitx の `CapabilityFlag`）。変換中の文字列（書式付き）と候補を自分で表示し、
 /// 打鍵の結果を打鍵の返答の中で受け取る。
 const CAPABILITIES: u64 = 1 << 1 | 1 << 4 | 1 << 37 | 1 << 39;
+/// 打った字を覚えないよう求める（fcitx の `CapabilityFlag::Sensitive`）。
+const SENSITIVE: u64 = 1 << 36;
 /// 変換の対象になっている文節の書式（fcitx の `TextFormatFlag::HighLight`）。
 const HIGHLIGHT: i32 = 1 << 4;
 
@@ -645,6 +647,8 @@ pub(crate) struct Fcitx {
     context: OwnedObjectPath,
     /// 使っているエンジン。選べなかったときは空で、打鍵をどれも使わない。
     engine: String,
+    /// fcitx5 に伝えてある [`CAPABILITIES`]。覚えない入力では [`SENSITIVE`] も付ける。
+    capabilities: u64,
     preedit: Text,
     /// `preedit` の中のカーソルの位置（バイト単位）。無ければ負。
     cursor: i32,
@@ -843,6 +847,7 @@ impl Fcitx {
             messages,
             context,
             engine: String::new(),
+            capabilities: CAPABILITIES,
             preedit: Text::new(),
             cursor: -1,
             mode: None,
@@ -1421,6 +1426,10 @@ impl Backend for Fcitx {
             .collect())
     }
 
+    fn set_private(&mut self, private: bool) {
+        self.capabilities = CAPABILITIES | if private { SENSITIVE } else { 0 };
+    }
+
     fn begin(&mut self, engine: &str) -> Result<()> {
         if self.engine != engine {
             let group = self.control("CurrentInputMethodGroup", &())?;
@@ -1437,6 +1446,7 @@ impl Backend for Fcitx {
                 String::new()
             };
         }
+        self.call("SetCapability", &(self.capabilities,))?;
         self.end()
     }
 
@@ -1526,7 +1536,7 @@ impl Backend for Fcitx {
         let before = self.state();
         let held = self.late_changed;
         // 同じ設定を渡す呼び出しは何も変えないので、その返答までに届いていたシグナルだけを受け取れる。
-        let (commit, _) = self.call("SetCapability", &(CAPABILITIES,))?;
+        let (commit, _) = self.call("SetCapability", &(self.capabilities,))?;
         if self.panel_changed {
             self.follow_page(Key::default());
         }

@@ -357,6 +357,7 @@ fn composed_text_and_os_fields_pass_between_the_views_and_the_worker(
     let event = Event::Field(Some(Field {
         id: 7,
         secret: false,
+        private: false,
     }));
     cx.update(|cx| {
         set_shell(app.clone(), cx);

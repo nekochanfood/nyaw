@@ -32,6 +32,16 @@ pub(super) struct Field {
     pub(super) secret: bool,
 }
 
+/// 全角/半角のキーの刻印に出すもの。
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Sign {
+    Mode(Mode),
+    /// 打った字を覚えない入力の、入力モード。
+    Private(Mode),
+    /// 伏せる欄。打った字を変換しない。
+    Secret,
+}
+
 /// 入力欄のある所。
 #[derive(Clone)]
 pub(super) enum Place {
@@ -85,6 +95,8 @@ struct Composer {
     field: Option<Field>,
     /// 今の入力を始めたエンジン。変換しないキーボードでは `None`。
     engine: Option<String>,
+    /// 今の入力を、エンジンに覚えさせない。
+    private: bool,
     /// 入力を始めるたびに増やす番号。違う番号の結果は、前の入力のものなので捨てる。
     session: u64,
     serial: u64,
@@ -277,7 +289,23 @@ pub(super) fn letters(cx: &App) -> &'static str {
     engine.map_or("", |e| e.letters)
 }
 
-/// 今の入力のモード（全角/半角のキーの刻印に出す）。変換しないキーボードと、モードの無いエンジンでは `None`。OS の入力欄を離れた
+/// 全角/半角のキーの刻印に出すもの（[`mode`] と、入力欄が伏せる欄か、打った字を覚えない欄か）。
+pub(super) fn sign(cx: &App) -> Option<Sign> {
+    let composer = cx.try_global::<Composer>()?;
+    let secret = match &composer.field {
+        Some(field) if !field.is_os() => field.secret,
+        _ => os::secret(cx),
+    };
+    if secret {
+        return Some(Sign::Secret);
+    }
+    mode(cx).map(|mode| match composer.private {
+        true => Sign::Private(mode),
+        false => Sign::Mode(mode),
+    })
+}
+
+/// 今の入力のモード。変換しないキーボードと、モードの無いエンジンでは `None`。OS の入力欄を離れた
 /// ときも、変換中でなければ `None`（次の打鍵はエンジンに渡らない）。
 pub(super) fn mode(cx: &App) -> Option<Mode> {
     let composer = cx.try_global::<Composer>()?;
@@ -315,22 +343,34 @@ pub(super) fn follow(cx: &mut App) {
     let converting = !composer.state.preedit.is_empty() || !composer.pending.is_empty();
     // OS の入力欄は、ウィンドウを切り替える間は一時的に無くなる。その間に変換を終えない。
     let keeps = field.is_os() && converting && composer.engine == chosen;
+    // 打った字を覚えない欄との間を移ったら、入力を始めなおす。
+    let private = match field.is_os() {
+        true => os::private(cx),
+        false => Some(false),
+    };
+    let moved = private.is_some_and(|p| p != cx.default_global::<Composer>().private);
     let engine = match field.is_os() {
-        _ if keeps => return,
+        _ if keeps && !moved => return,
         true => chosen.filter(|_| os::converts(cx)),
         false => chosen.filter(|_| !field.secret),
     };
-    if cx.default_global::<Composer>().engine == engine {
+    if cx.default_global::<Composer>().engine == engine && !moved {
         return;
     }
     finish(cx);
     let composer = cx.default_global::<Composer>();
     composer.field = Some(field);
     composer.engine = engine.clone();
+    composer.private = private.unwrap_or(composer.private);
     if let Some(engine) = engine {
         composer.session += 1;
-        let session = composer.session;
-        send(Command::Begin { session, engine }, cx);
+        let (session, private) = (composer.session, composer.private);
+        let begin = Command::Begin {
+            session,
+            engine,
+            private,
+        };
+        send(begin, cx);
     }
 }
 
