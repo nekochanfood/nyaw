@@ -182,7 +182,7 @@ impl Dashboard {
             overflow_menu: None,
             scroll: ScrollHandle::new(),
             // 静止している間は描き直されない（出たままのバーを、次に描いたときに出し直さない）。隠した後の出し直しは `hidden` が担う。
-            enter: Entering::new(cfg!(test)).without_idle_replay(),
+            enter: Entering::new(!cx.has_global::<design::Motion>()).without_idle_replay(),
             center_asked: cx
                 .try_global::<ui::notification::Center>()
                 .map_or(0, |c| c.asked),
