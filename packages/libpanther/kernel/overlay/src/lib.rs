@@ -614,6 +614,8 @@ pub struct Overlay {
     snapshot: Snapshot,
     hands_held: bool,
     left: Vec<UiEvent>,
+    /// 表示を限っている間、残すパネル（[`Overlay::set_isolation`]）。`None` なら限らない。
+    isolation: Option<Vec<PanelId>>,
 }
 
 /// 空間全体の暗転幕（[`Overlay::set_veil`]）。

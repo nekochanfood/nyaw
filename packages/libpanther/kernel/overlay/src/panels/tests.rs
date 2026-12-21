@@ -573,3 +573,45 @@ fn reduced_motion_ends_a_running_fade_and_covers_new_panels() {
         "個別に無効にしたものは戻らない"
     );
 }
+
+/// 表示を限っている間は、残したパネル以外が隠れ、残したパネルも指せない。戻すと、各パネルの非表示要求どおりに戻る。
+#[test]
+fn isolation_hides_the_rest_and_stops_pointing() {
+    let (mut vr, mut ov) = setup();
+    let other = ov
+        .add_panel(
+            &mut vr.backend,
+            "other",
+            at(2.0, 0.0, -1.0),
+            Vec2::new(1.0, 1.0),
+            (100, 100),
+        )
+        .unwrap();
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    assert!(!kinds(&ov.tick(&mut vr)).is_empty(), "限る前は指せる");
+    ov.set_isolation(&mut vr.backend, Some(vec![0]));
+    assert!(!ov.panel(0).hidden && ov.panel(other).hidden);
+    let events = ov.tick(&mut vr);
+    assert!(
+        events
+            .iter()
+            .all(|e| e.event == PointerEvent::Leave && e.panel == 0),
+        "残したパネルも指せない: {events:?}"
+    );
+    assert!(kinds(&ov.tick(&mut vr)).is_empty());
+    let late = ov
+        .add_panel(
+            &mut vr.backend,
+            "late",
+            at(-2.0, 0.0, -1.0),
+            Vec2::new(1.0, 1.0),
+            (100, 100),
+        )
+        .unwrap();
+    ov.tick(&mut vr);
+    assert!(ov.panel(late).hidden, "限っている間に開いたパネルも隠す");
+    ov.set_hidden(&mut vr.backend, other, true);
+    ov.set_isolation(&mut vr.backend, None);
+    assert!(ov.panel(other).hidden, "パネル自身の非表示要求は残る");
+    assert!(!ov.panel(late).hidden && !ov.panel(0).hidden);
+}

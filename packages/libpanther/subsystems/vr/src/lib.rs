@@ -133,6 +133,10 @@ pub const RESIZE_INPUT: &str = "virtual/resize";
 /// ボタンの押下そのもの（`x/click` 等）は出力しない。他のランタイムは出力せず、`kernel` が押下間隔からカウントする。
 pub const DOUBLE_PRESS_INPUT: &str = "virtual/double_press";
 
+/// ショートカットのボタンを押している間 1 になる入力名（長押しの判定用）。SteamVR はボタンの押下そのもの（`x/click` 等）を
+/// 出さないので、バインドの「クリック」をこの名前で出す。他のランタイムは出力せず、入力層がボタンの押下から判定する。
+pub const SHORTCUT_HOLD_INPUT: &str = "virtual/shortcut_hold";
+
 /// ランタイム非依存・バインド前のコントローラのスナップショット。解釈は入力層の仕事。
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawController {

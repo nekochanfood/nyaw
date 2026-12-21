@@ -281,7 +281,13 @@ impl Overlay {
         }
         // 差し込まれた操作は、手ごとの入力より先に決める（両手を使う間、その手ではパネルを操作しない）。
         self.hands_held = false;
-        self.each_gesture(|g, overlay| g.input(overlay, &frame));
+        if self.isolation.is_some() {
+            // 表示を限っている間は、差し込まれた操作も両手の操作も止める（Overlay::set_isolation）。
+            self.refresh_isolation(vr);
+            self.hold_hands();
+        } else {
+            self.each_gesture(|g, overlay| g.input(overlay, &frame));
+        }
         events.append(&mut self.left);
         for c in &frame.controllers {
             self.update_hand(c, &frame, &mut events);

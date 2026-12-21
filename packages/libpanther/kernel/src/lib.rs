@@ -59,6 +59,10 @@ pub enum PanelCommand {
     /// 取得元は複数パネルでもよく、全パネルが解放（または閉鎖）するまでロックダウンは継続する。閉じる前に解放する場合は、同一パネルのコマンドに
     /// `Lockdown(false)`、`Close` の順で積む。設定ファイルには永続化しない。
     Lockdown(bool),
+    /// 表示をこのパネルと指定したパネル（とその子）に限る（`None` で戻す。`Overlay::set_isolation`）。限っている間は、
+    /// ほかのパネルを隠し、残したパネルも含めてレーザー、パネルの操作、差し込まれた操作を止める。後から送った方で置き換える。
+    /// 設定ファイルには永続化しない。
+    Isolate(Option<Vec<PanelId>>),
     /// 掴んで大きさを変えられるか（`Overlay::set_resizable`）。
     Resizable(bool),
     /// 角を掴んで縦横の解像度を変えられるようにする（`Overlay::set_corner_resize`。`None` で戻す）。
@@ -311,6 +315,9 @@ pub struct PanelStatus {
     /// ショートカットボタン（左手の X）を二回続けて押した回数（全パネル共通。起動から数える）。
     /// 押した瞬間を取りこぼさないようカーネルが毎 tick 数え、何をするかは画面が決める（wrist はダッシュボードを開く・閉じる）。
     pub double_press: u32,
+    /// ショートカットのボタン（骨格だけの手では親指と小指）を押し始めた時刻。押していなければ `None`。何秒で何をするかは
+    /// 画面が決める。二回押しが成立した押下は、押し続けても長押しに数えないので `None` のままにする。
+    pub shortcut_since: Option<Instant>,
     /// どのパネルにも当たっていない所でトリガーを押した回数（全パネル共通。起動から数える）。何をするかは画面が決める
     /// （ダッシュボードは出ていれば隠す）。
     pub outside_press: u32,
@@ -376,8 +383,11 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     shortcut: DoublePress,
     /// ランタイムが数えた二回押しの合計（[`vr::DOUBLE_PRESS_INPUT`]）。
     runtime_double_press: u32,
-    /// 骨格だけの手のショートカット（親指と小指）の長押し。二回押しと同じく [`PanelStatus::double_press`] に数える。
-    hand_shortcut: LongPress,
+    /// 骨格だけの手のショートカット（親指と小指）の二回押し。ボタンと同じく [`PanelStatus::double_press`] に数える。
+    /// ボタンとは別に数え、ボタンを一回押してから手で一回つまんでも二回押しにしない。
+    hand_shortcut: DoublePress,
+    /// ショートカットの長押し（[`PanelStatus::shortcut_since`]）。
+    shortcut_hold: Hold,
     /// OS の前面アプリのキーボードの監視と入力（[`Kernel::os_keyboard`]。使用開始まで初期化しない）。
     os_keyboard: Option<os::keyboard::Watcher>,
     /// 配信中のウィンドウが前面化するのを待つ OS への入力（[`os_keyboard::PendingKey`]）。
@@ -412,42 +422,30 @@ impl<B: VrBackend> Drop for Kernel<B> {
 
 /// 二回続けて押したと見なす、押下と次の押下の間隔の上限。
 pub const DOUBLE_PRESS: Duration = Duration::from_millis(250);
-/// 骨格だけの手のショートカット（親指と小指を付ける）を、この時間押し続けると一回と数える。指を付け直す二回押しは、
-/// ハンドトラッキングでは離したかどうかが曖昧で数え損ねるので、手は長押しにする。
-pub const HAND_LONG_PRESS: Duration = Duration::from_millis(500);
+/// 骨格だけの手のショートカット（親指と小指を付ける）の、二回押しの間隔の上限。指を付け直すのはボタンより遅く、
+/// トラッキングの遅れも乗るので、ボタンとは別に決める。
+// ponytail: ボタンと同じ値から始める。実機でつまみ直しが間に合わないなら、この値だけを広げる。
+pub const HAND_DOUBLE_PRESS: Duration = DOUBLE_PRESS;
 
-/// 押し続けて [`HAND_LONG_PRESS`] たったら一回数える（離すまで次は数えない）。
-#[derive(Debug, Default)]
-struct LongPress {
-    since: Option<Instant>,
-    fired: bool,
-    count: u32,
-}
-
-impl LongPress {
-    fn update(&mut self, held: bool, now: Instant) {
-        if !held {
-            (self.since, self.fired) = (None, false);
-            return;
-        }
-        let since = *self.since.get_or_insert(now);
-        if !self.fired && now.duration_since(since) >= HAND_LONG_PRESS {
-            self.fired = true;
-            self.count += 1;
-            logger::debug!("hand shortcut held", count = self.count);
-        }
-    }
-}
-
-/// 押下の立ち上がりを見て、[`DOUBLE_PRESS`] 以内に二回続いたら数える。三回目は次の一回目として数え直す。
-#[derive(Debug, Default)]
+/// 押下の立ち上がりを見て、`window` 以内に二回続いたら数える。三回目は次の一回目として数え直す。
+#[derive(Debug)]
 struct DoublePress {
+    window: Duration,
     held: bool,
     first: Option<Instant>,
     count: u32,
 }
 
 impl DoublePress {
+    fn new(window: Duration) -> Self {
+        Self {
+            window,
+            held: false,
+            first: None,
+            count: 0,
+        }
+    }
+
     fn update(&mut self, held: bool, now: Instant) {
         let pressed = held && !self.held;
         self.held = held;
@@ -456,10 +454,34 @@ impl DoublePress {
         }
         let since = self.first.take().map(|t| now.duration_since(t));
         match since {
-            Some(d) if d <= DOUBLE_PRESS => self.count += 1,
+            Some(d) if d <= self.window => self.count += 1,
             _ => self.first = Some(now),
         }
         logger::debug!("shortcut button pressed", since_first = ?since, count = self.count);
+    }
+}
+
+/// ショートカットを押し始めた時刻（[`PanelStatus::shortcut_since`]）。二回押しが成立した押下は、離すまで数えない。
+#[derive(Debug, Default)]
+struct Hold {
+    since: Option<Instant>,
+    /// 今の押下で二回押しが成立した。
+    doubled: bool,
+}
+
+impl Hold {
+    /// `doubled` は、この tick に二回押しが成立したか。
+    fn update(&mut self, held: bool, doubled: bool, now: Instant) {
+        if !held {
+            *self = Self::default();
+            return;
+        }
+        self.doubled |= doubled;
+        self.since = if self.doubled {
+            None
+        } else {
+            Some(self.since.unwrap_or(now))
+        };
     }
 }
 
@@ -601,9 +623,10 @@ impl<B: VrBackend> Kernel<B> {
             mouse_buttons: Default::default(),
             lockdown_holders: Default::default(),
             full_detail: Default::default(),
-            shortcut: DoublePress::default(),
+            shortcut: DoublePress::new(DOUBLE_PRESS),
             runtime_double_press: 0,
-            hand_shortcut: LongPress::default(),
+            hand_shortcut: DoublePress::new(HAND_DOUBLE_PRESS),
+            shortcut_hold: Hold::default(),
             os_keyboard: None,
             pending_os_input: Vec::new(),
             pending_desktop_ime: Vec::new(),
@@ -906,6 +929,11 @@ impl<B: VrBackend> Kernel<B> {
         (self.frame + id as u64).is_multiple_of(1 << self.panel_lod(id))
     }
 
+    /// ショートカットの二回押しの合計（[`PanelStatus::double_press`]）。
+    fn double_press(&self) -> u32 {
+        self.shortcut.count + self.hand_shortcut.count + self.runtime_double_press
+    }
+
     /// 1 フレーム進める。ランタイムを poll し、パネルの追従・掴み移動とレーザーのヒット判定を行って UI イベントを返す。
     pub fn tick(&mut self) -> Vec<UiEvent> {
         let t = Instant::now();
@@ -915,17 +943,21 @@ impl<B: VrBackend> Kernel<B> {
         self.poll_desktop();
         self.flush_os_input();
         self.flush_desktop_ime();
-        // ボタン（左手の X）は二回押し、骨格だけの手（向きが分かる）は長押し。
+        // ボタン（左手の X）と骨格だけの手（向きが分かる）は、別々に二回押しを数える。
         let held = |hand: bool| {
             frame
                 .controllers
                 .iter()
                 .any(|c| c.shortcut && c.facing.is_some() == hand)
         };
+        let before = self.double_press();
         self.shortcut.update(held(false), polled);
         self.runtime_double_press +=
             frame.controllers.iter().filter(|c| c.double_press).count() as u32;
         self.hand_shortcut.update(held(true), polled);
+        let doubled = self.double_press() != before;
+        let holding = frame.controllers.iter().any(|c| c.shortcut_hold);
+        self.shortcut_hold.update(holding, doubled, polled);
         self.batteries.clone_from(&frame.batteries);
         let (available, busy) = (self.capture_available(), self.capture_pending());
         let snapshot = self.overlay.snapshot_mut();
@@ -1267,6 +1299,14 @@ impl<B: VrBackend> Kernel<B> {
                 self.overlay
                     .set_hidden(&mut self.subsystems.backend, panel, hidden)
             }
+            PanelCommand::Isolate(keep) => {
+                let keep = keep.map(|mut keep| {
+                    keep.push(panel);
+                    keep
+                });
+                self.overlay
+                    .set_isolation(&mut self.subsystems.backend, keep)
+            }
             PanelCommand::Lockdown(on) => {
                 if on {
                     self.lockdown_holders.insert(panel);
@@ -1360,9 +1400,8 @@ impl<B: VrBackend> Kernel<B> {
             animated: p.animated,
             trackers: self.overlay.trackers().to_vec(),
             menu: self.overlay.menu_held(),
-            double_press: self.shortcut.count
-                + self.hand_shortcut.count
-                + self.runtime_double_press,
+            double_press: self.double_press(),
+            shortcut_since: self.shortcut_hold.since,
             outside_press: self.overlay.outside_presses(),
             grabbed: self.overlay.grabbed(panel),
             closed: p.closed,
@@ -1412,7 +1451,7 @@ mod tests {
     fn double_press_counts_pairs_within_the_window() {
         let t = Instant::now();
         let ms = |n| t + Duration::from_millis(n);
-        let mut d = DoublePress::default();
+        let mut d = DoublePress::new(DOUBLE_PRESS);
         // 押しっぱなしは一回。
         for (held, at) in [(true, 0), (true, 50), (false, 100), (true, 200)] {
             d.update(held, ms(at));
@@ -1430,30 +1469,23 @@ mod tests {
         assert_eq!(d.count, 2);
     }
 
-    /// 手の長押しは 0.5 秒で一回。押し続けても増えず、途中で離すと数え直し。
+    /// 押し始めた時刻は押している間だけ保つ。二回押しが成立した押下は、押し続けても `None` のまま。
     #[test]
-    fn long_press_counts_once_per_hold() {
+    fn hold_keeps_the_start_until_release_except_after_a_double_press() {
         let t = Instant::now();
         let ms = |n| t + Duration::from_millis(n);
-        let mut l = LongPress::default();
-        for (held, at) in [
-            (true, 0),
-            (true, 300),
-            (false, 400),
-            (true, 500),
-            (true, 900),
-        ] {
-            l.update(held, ms(at));
-        }
-        assert_eq!(l.count, 0, "離したので 0.5 秒続いていない");
-        l.update(true, ms(1000));
-        assert_eq!(l.count, 1);
-        l.update(true, ms(3000));
-        assert_eq!(l.count, 1, "押し続けても一回");
-        l.update(false, ms(3100));
-        l.update(true, ms(3200));
-        l.update(true, ms(3700));
-        assert_eq!(l.count, 2);
+        let mut h = Hold::default();
+        h.update(true, false, ms(0));
+        h.update(true, false, ms(500));
+        assert_eq!(h.since, Some(ms(0)));
+        h.update(false, false, ms(600));
+        assert_eq!(h.since, None);
+        h.update(true, true, ms(700));
+        h.update(true, false, ms(2000));
+        assert_eq!(h.since, None, "二回押しの 2 回目は長押しにしない");
+        h.update(false, false, ms(2100));
+        h.update(true, false, ms(2200));
+        assert_eq!(h.since, Some(ms(2200)));
     }
 
     /// 手の調整は範囲に収めて入力層へ渡り、設定として読める。
@@ -1489,10 +1521,18 @@ mod tests {
             }];
             k.tick();
         };
-        for held in [true, false, true, false] {
-            x(&mut k, held);
-        }
+        x(&mut k, true);
+        assert!(k.status(p).shortcut_since.is_some());
+        x(&mut k, false);
+        assert_eq!(k.status(p).shortcut_since, None);
+        x(&mut k, true);
         assert_eq!(k.status(p).double_press, 1);
+        assert_eq!(
+            k.status(p).shortcut_since,
+            None,
+            "二回押しの 2 回目は長押しにしない"
+        );
+        x(&mut k, false);
     }
 
     /// 利き手を替えても、カーネルは手に付いたパネルを動かさない（従うかは画面が決める）。FPS は 1〜240 に収める。
