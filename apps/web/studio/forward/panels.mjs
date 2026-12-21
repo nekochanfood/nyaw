@@ -145,7 +145,11 @@ function sliderPlate(image, theme) {
 
 // SteamVR の各 OBJ は同じ原点・UV を持つ。レーザーの出射位置を手の基準点にする。
 async function createController(renderer) {
-  const { components, maps, lighting } = await fetch("/controller.json").then((r) => r.json());
+  const response = await fetch("/controller.json", {
+    headers: { Authorization: `Bearer ${location.hash.slice(1)}` },
+  });
+  if (!response.ok) throw new Error(`Could not load controller assets (${response.status})`);
+  const { components, maps, lighting } = await response.json();
   const textures = new THREE.TextureLoader();
   const [map, normalMap, roughnessMap, aoMap] = await Promise.all(
     [maps.color, maps.normal, maps.rough, maps.ao].map((src) => textures.loadAsync(src)),

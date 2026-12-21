@@ -12,6 +12,7 @@
 //   node studio/forward/export.mjs --preview          # 書き出さずにプレビュー用の URL を表示して待機する
 
 import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { createReadStream, existsSync, statSync } from "node:fs";
 import { readFile, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
@@ -166,7 +167,7 @@ async function controllerData() {
   }
 }
 
-function startServer(controller) {
+function startServer(controller, controllerToken) {
   return new Promise((resolvePromise) => {
     const server = createServer((req, res) => {
       let pathname;
@@ -177,7 +178,11 @@ function startServer(controller) {
         res.writeHead(400).end();
         return;
       }
-      if (controller && pathname === "/controller.json") {
+      if (pathname === "/controller.json") {
+        if (!controller || req.headers.authorization !== `Bearer ${controllerToken}`) {
+          res.writeHead(404, { "Cache-Control": "no-store" }).end();
+          return;
+        }
         res
           .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
           .end(controller);
@@ -241,14 +246,16 @@ function startServer(controller) {
 }
 
 const needsController = variantNames.some((v) => v === "panel-depth" || v === "panel-reattach");
-const server = await startServer(needsController ? await controllerData() : null);
+const controllerToken = needsController ? randomUUID() : "";
+const controllerFragment = controllerToken ? `#${controllerToken}` : "";
+const server = await startServer(needsController ? await controllerData() : null, controllerToken);
 const { port } = server.address();
 
 if (values.preview) {
   for (const variantName of variantNames) {
     for (const theme of themes) {
       console.log(
-        `http://127.0.0.1:${port}/index.html?theme=${theme}&variant=${variantName}&preview=1`,
+        `http://127.0.0.1:${port}/index.html?theme=${theme}&variant=${variantName}&preview=1${controllerFragment}`,
       );
     }
   }
@@ -281,7 +288,7 @@ try {
       await Promise.race([
         (async () => {
           await page.goto(
-            `http://127.0.0.1:${port}/index.html?theme=${theme}&variant=${variantName}`,
+            `http://127.0.0.1:${port}/index.html?theme=${theme}&variant=${variantName}${controllerFragment}`,
             {
               waitUntil: "networkidle",
             },

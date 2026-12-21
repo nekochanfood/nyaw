@@ -255,6 +255,7 @@ export function createBlogCanvas(theme, pal, photoImg, aspect = 16 / 9) {
     ctx.fillStyle = pal.bg;
     ctx.fillRect(0, 0, W, H);
 
+    ctx.save();
     ctx.translate(0, -scroll);
 
     // Real jellyfish thumbnail — 100% static, stroke-free rounded image
@@ -323,6 +324,8 @@ export function createBlogCanvas(theme, pal, photoImg, aspect = 16 / 9) {
         y += 84;
       }
     }
+
+    ctx.restore();
 
     // Real desktop/browser semi-transparent drag ghost inside the panel, locked to the exact cursor position
     if (dragGhost && dragGhost.alpha > 0.004) {
