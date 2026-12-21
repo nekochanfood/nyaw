@@ -76,6 +76,7 @@ fn defaults_match_an_empty_file() {
     assert!(!d.wrist_hour12);
     assert!(load("[wrist]\nhour12 = true").wrist_hour12);
     assert_eq!((d.dashboard_distance, d.dashboard_height), (1.3, 0.0));
+    assert_eq!(d.dashboard_style, DashboardStyle::Immersive);
     assert_eq!(d.notification_anchor, NotificationAnchor::Bottom);
     assert_eq!(d.pointer_tuning, PointerTuning::Simple);
     assert_eq!(d.wrist_design, WristDesign::Chronometer);
@@ -122,6 +123,11 @@ fn values_parse_and_reject_unknown_names() {
         let text = format!("toast.anchor = {}", kernel::config::value(anchor));
         assert_eq!(load(&text).notification_anchor, anchor);
     }
+    for style in DashboardStyle::ALL {
+        let text = format!("dashboard.style = {}", kernel::config::value(style));
+        assert_eq!(load(&text).dashboard_style, style);
+    }
+    assert!(rejects("dashboard.style = \"floating\""));
     let corner = load("toast.anchor = \"bottom_right\"").notification_anchor;
     assert_eq!(corner.side(), (1.0, -1.0));
     assert!(rejects("toast.anchor = \"center\""));

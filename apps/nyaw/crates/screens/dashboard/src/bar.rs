@@ -75,10 +75,12 @@ impl Dashboard {
         cx: &mut Context<Self>,
     ) -> Self {
         tick_every_minute(panel, cx);
+        cx.set_global(Active(cx.weak_entity()));
         cx.observe_global::<PanelControl>(Self::close_on_outside_press)
             .detach();
         cx.observe_global::<PanelControl>(Self::follow_placement)
             .detach();
+        cx.observe_global::<PanelControl>(Self::follow_style).detach();
         // セットアップの後などに頼まれたら、チュートリアルを始める（`tutorial.rs`）。
         cx.observe_global::<PanelControl>(Self::follow_tutorial)
             .detach();
@@ -182,6 +184,7 @@ impl Dashboard {
             pages: Vec::new(),
             outside: None,
             placement: None,
+            style: None,
             prev_streams: Vec::new(),
             prev_media: false,
             prev_pins: Vec::new(),
@@ -212,6 +215,13 @@ impl Dashboard {
         }
         self.center_asked = asked;
         if cx.global::<PanelControl>().settings.lockdown || ui::tour::running(cx) {
+            return;
+        }
+        // コンパクトではバーを出さず、クイック設定を独立して開く（開いていれば、そのまま）。
+        if compact(cx) {
+            if self.page_panel(Page::QuickSettings, cx).is_none() {
+                self.toggle(Page::QuickSettings, cx);
+            }
             return;
         }
         if self.hidden(cx) {
@@ -307,21 +317,34 @@ impl Dashboard {
 
     /// メニューを開閉する。表示中にボタンを押下すると外側押下として扱われ、オーバーレイがクローズする。
     fn toggle_menu(&mut self, cx: &mut Context<Self>) {
+        // バーは内容幅で中央配置され、幅は配信等で変動する。現在のバーの左端に合わせて開く。
+        let offset = menu_offset(f32::from(self.scroll.bounds().left()));
+        self.toggle_menu_on(self.panel, offset, 1.0, cx);
+    }
+
+    /// メニューを、パネル `from` のポップオーバーとして `offset` に開く（開いていれば閉じる）。`scale` はバーに出すときの
+    /// 大きさに対する倍率。
+    pub(crate) fn toggle_menu_on(
+        &mut self,
+        from: PanelId,
+        offset: Pose,
+        scale: f32,
+        cx: &mut Context<Self>,
+    ) {
         if let Some(id) = self.open_menu(cx) {
             close(id, cx);
             self.menu = None;
         } else {
-            let (bar, dashboard) = (self.panel, cx.weak_entity());
-            let spec = PanelSpec::popover(bar, move |id, _, cx: &mut Context<Menu>| {
+            let dashboard = cx.weak_entity();
+            let spec = PanelSpec::popover(from, move |id, _, cx: &mut Context<Menu>| {
                 let _ = dashboard.update(cx, |d, _| d.menu = Some(id));
                 Menu {
                     panel: id,
                     dashboard,
                 }
             })
-            .sized(menu_m(), menu_px())
-            // バーは内容幅で中央配置され、幅は配信等で変動する。現在のバーの左端に合わせて開く。
-            .offset(menu_offset(f32::from(self.scroll.bounds().left())))
+            .sized(menu_m() * scale, menu_px())
+            .offset(offset)
             .without_resize();
             cx.default_global::<PanelControl>().spawns.push(spec);
         }
@@ -542,6 +565,16 @@ impl Dashboard {
 
     /// 配信 `id` をドッキングする（ドッキング中の配信は非表示化し、他の画面はクローズする）。既にドッキング済みなら非表示化する。
     pub fn toggle_stream(&mut self, id: PanelId, cx: &mut Context<Self>) {
+        // コンパクトでは、はめずに独立したパネルのまま出す・しまう。
+        if compact(cx) {
+            if self.stream_shown(id, cx) {
+                self.stash(id, cx);
+            } else {
+                self.reveal_stream(id, cx);
+            }
+            ui::notify(self.panel, cx);
+            return;
+        }
         let previous = ui::docked(cx);
         let docked = previous == Some(id);
         // 配信間の切り替え時は、表示中の OS キーボードをクローズせず次の配信に引き渡す（非表示化する配信と一緒に解除しない）。
@@ -573,8 +606,34 @@ impl Dashboard {
         ui::notify(self.panel, cx);
     }
 
+    /// 配信 `id` が、しまわずに見えているか。
+    fn stream_shown(&self, id: PanelId, cx: &App) -> bool {
+        let hidden = (cx.global::<PanelControl>().panels.get(&id)).is_some_and(|p| p.status.hidden);
+        !hidden && self.streams.iter().any(|s| s.panel() == Some(id) && !s.stashed)
+    }
+
+    /// しまっていた配信 `id` を、はめずに、画面が立つ所（[`screen_placed`]）へ出す（コンパクト）。
+    fn reveal_stream(&mut self, id: PanelId, cx: &mut Context<Self>) {
+        let Some(stream) = self.streams.iter_mut().find(|s| s.panel() == Some(id)) else {
+            return;
+        };
+        stream.stashed = false;
+        let place = PanelCommand::Place(screen_placed(cx));
+        let fit = PanelCommand::FitHeight(SIZE_M.y);
+        let show = [PanelCommand::Hide(false), PanelCommand::FocusSource];
+        commands(id, [place, fit].into_iter().chain(show), cx);
+    }
+
     /// 配信 `id` がダッシュボードの配信で、未ドッキングならドッキングする（独立状態のものは移動しない）。
+    /// コンパクトでは、しまっていれば出す。
     pub(crate) fn show_stream(&mut self, id: PanelId, cx: &mut Context<Self>) {
+        if compact(cx) {
+            if !self.stream_shown(id, cx) {
+                self.reveal_stream(id, cx);
+                ui::notify(self.panel, cx);
+            }
+            return;
+        }
         if ui::docked(cx) != Some(id) && self.streams.iter().any(|s| s.panel() == Some(id)) {
             self.toggle_stream(id, cx);
         }
@@ -634,7 +693,18 @@ impl Dashboard {
 
     /// `page` の画面をドッキングする（ドッキング中の画面はクローズする）。既にドッキング済みならクローズする。
     /// 取り外して独立させた画面が存在すれば、新規に開かずそれを再ドッキングする。
+    ///
+    /// コンパクトでは、はめずに、画面が立つ所（[`screen_placed`]）に独立して開く。同じ所に別の画面があっても、手前に
+    /// 重ねる。開いていれば閉じる。
     pub fn toggle(&mut self, page: Page, cx: &mut Context<Self>) {
+        if compact(cx)
+            && let Some(id) = self.page_panel(page.clone(), cx)
+        {
+            close(id, cx);
+            self.pages.retain(|&(_, p)| p != id);
+            ui::notify(self.panel, cx);
+            return;
+        }
         if self.current(cx).as_ref() == Some(&page) {
             if let Some(id) = ui::docked(cx) {
                 close(id, cx);
@@ -673,16 +743,22 @@ impl Dashboard {
                     plugins::page_spec(self.panel, key, dir, title, opened).sized(SIZE_M, RES_PX)
                 }
             };
-            // ドッキングする画面は、起動元（バー）の手前ではなく、ドッキング位置に合わせて正面に配置する。
+            // ドッキングする画面は、起動元（バー）の手前ではなく、ドッキング位置に合わせて正面に配置する。コンパクトでは
+            // はめないので、設定の距離・高さで画面が立つ所に置く。
+            let at = if compact(cx) {
+                screen_placed(cx)
+            } else {
+                SCREEN_POSE
+            };
             cx.default_global::<PanelControl>()
                 .spawns
-                .push(spec.fit_height(SIZE_M.y).in_view(SCREEN_POSE).dockable());
+                .push(spec.fit_height(SIZE_M.y).in_view(at).dockable());
         }
         ui::notify(self.panel, cx);
     }
 
     /// アップデートボタン: 設定のアップデート画面を表示する（設定が未ドッキングならドッキングする）。
-    fn open_update(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn open_update(&mut self, cx: &mut Context<Self>) {
         updater::reveal(cx);
         match ui::docked(cx).filter(|_| self.current(cx) == Some(Page::Settings)) {
             Some(settings) => ui::redraw(settings, cx),
@@ -711,6 +787,19 @@ impl Dashboard {
             && ui::tour::may_toggle(cx)
         {
             hide(self.panel, cx);
+        }
+    }
+
+    /// スタイルがコンパクトに替わったら、はめている画面をその場で外す（コンパクトにははめる所が無い）。バーを隠すのは
+    /// 開閉を受け持つ側（app_shell）。
+    fn follow_style(&mut self, cx: &mut Context<Self>) {
+        let now = preferences::get(cx).dashboard_style;
+        if self.style.replace(now).is_some_and(|seen| seen != now)
+            && now == preferences::DashboardStyle::Compact
+            && let Some(id) = ui::docked_panel(cx)
+        {
+            ui::undock(id, cx);
+            ui::notify(self.panel, cx);
         }
     }
 
@@ -974,7 +1063,7 @@ fn quick_settings_width(time_width: f32, count: Option<f32>) -> f32 {
 }
 
 /// プラグイン `key` のバーのボタンの id（[`Entering`] のキーも同じ）。
-fn plugin_button_id(key: &str) -> SharedString {
+pub(crate) fn plugin_button_id(key: &str) -> SharedString {
     format!("dashboard-plugin-{key}").into()
 }
 

@@ -280,3 +280,49 @@ fn the_dashboard_showing_is_the_summon(cx: &mut TestAppContext) {
     assert_eq!(set_hidden(cx, false), (true, vec![]), "変わらなければ送らない");
     assert_eq!(set_hidden(cx, true), (false, vec![PanelCommand::Summon(false)]));
 }
+
+/// コンパクトでは、二回押しでダッシュボードを出さずにコンポーズモードを切り替え、その間を呼び出しとする。
+#[gpui::test]
+fn compact_double_x_toggles_compose_mode(cx: &mut TestAppContext) {
+    let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    wrist.update(cx, |w, _| {
+        w.dashboard = Some(3);
+        w.compose = Some(4);
+    });
+    cx.update(|_, cx| {
+        cx.default_global::<preferences::State>()
+            .current
+            .dashboard_style = preferences::DashboardStyle::Compact;
+        cx.default_global::<PanelControl>()
+            .panels
+            .entry(3)
+            .or_default()
+            .status
+            .hidden = true;
+    });
+    let press_twice = |cx: &mut gpui::VisualTestContext, n| {
+        cx.update(|_, cx| {
+            cx.default_global::<PanelControl>()
+                .panels
+                .entry(0)
+                .or_default()
+                .status
+                .double_press = n
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            let compose = std::mem::take(&mut ctl.panels.entry(4).or_default().commands);
+            let bar = std::mem::take(&mut ctl.panels.entry(3).or_default().commands);
+            (compose, bar, ctl.summoned)
+        })
+    };
+    let (compose, bar, summoned) = press_twice(cx, 1);
+    assert!(compose.contains(&PanelCommand::Hide(false)), "{compose:?}");
+    assert!(bar.is_empty(), "バーは出さない: {bar:?}");
+    assert!(summoned);
+    let (compose, _, summoned) = press_twice(cx, 2);
+    assert!(compose.contains(&PanelCommand::Hide(true)));
+    assert!(!summoned);
+}

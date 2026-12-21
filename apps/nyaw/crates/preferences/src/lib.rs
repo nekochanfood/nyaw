@@ -64,6 +64,7 @@ pub struct Preferences {
     // `[toast]`
     pub notification_anchor: NotificationAnchor,
     // `[dashboard]`
+    pub dashboard_style: DashboardStyle,
     /// ダッシュボードの距離（m。はめた画面の中心まで）。
     pub dashboard_distance: f32,
     /// ダッシュボードの高さ（m。上が +。0 で画面の中心が目の高さの 0.05m 下）。
@@ -130,6 +131,8 @@ pub enum Preference {
     WristScale(f32),
     /// 通知を視界の端に表示する位置（`toast.anchor`）。
     NotificationAnchor(NotificationAnchor),
+    /// ダッシュボードのスタイル（`dashboard.style`）。
+    DashboardStyle(DashboardStyle),
     /// ダッシュボードの距離（m。`dashboard.distance`。範囲に収め、刻みに丸める）。
     DashboardDistance(f32),
     /// ダッシュボードの高さ（m。目の高さの 0.05m 下からの相対で上が +。`dashboard.height`。範囲に収め、刻みに丸める）。
@@ -218,6 +221,7 @@ impl Preferences {
             wrist_offset: t.wrist.offset.and_then(WristOffset::pose),
             wrist_scale: wrist_scale(t.wrist.scale.unwrap_or(1.0)),
             notification_anchor: t.toast.anchor,
+            dashboard_style: t.dashboard.style,
             dashboard_distance: dashboard_distance(
                 t.dashboard.distance.unwrap_or(DASHBOARD_DISTANCE),
             ),
@@ -342,6 +346,10 @@ impl Preferences {
             Preference::NotificationAnchor(a) => {
                 self.notification_anchor = a;
                 ("toast", "anchor", config::value(a))
+            }
+            Preference::DashboardStyle(s) => {
+                self.dashboard_style = s;
+                ("dashboard", "style", config::value(s))
             }
             Preference::DashboardDistance(d) => {
                 self.dashboard_distance = dashboard_distance(d);

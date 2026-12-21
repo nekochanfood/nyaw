@@ -31,6 +31,12 @@ pub struct AppShell {
     movable: bool,
     wrist: Entity<wrist::Wrist>,
     focus: focus::Focus,
+    /// コンポーズモードか（コンパクトのスタイルで、二回押しで切り替える）と、文字盤の周りのボタンのパネル（初めて
+    /// 入ったときに開き、以後は出す・隠すだけ）。
+    composing: bool,
+    compose: Option<PanelId>,
+    /// 最後に見たスタイルがコンパクトだったか（替わったときだけ、出ているバーを隠す）。
+    compact: bool,
     /// フォーカスモードの HUD のパネルと中身（開いたら入る）。
     hud: Option<(PanelId, WeakEntity<focus::FocusHud>)>,
     /// 仕掛けたタイマーの時刻と世代（次に状態が変わる時刻に見直す。新しく仕掛けたら、古いタイマーは何もしない）。
@@ -71,6 +77,9 @@ impl AppShell {
             movable: false,
             wrist,
             focus: focus::Focus::default(),
+            composing: false,
+            compose: None,
+            compact: false,
             hud: None,
             wake_at: None,
             wake: 0,
@@ -115,11 +124,25 @@ impl AppShell {
             self.apply_focus(cx);
         }
         self.sync_focus(open.as_ref().map(|(id, s)| (*id, s.clone())), cx);
-        // ダッシュボードが出ている間だけ掴める。掴んだまま消えたら、ロックがその掴みを取り消して元の位置へ戻す。
-        let movable = open
+        let compact = dashboard::compact(cx);
+        // ロックダウン、フォーカスモード、イマーシブへの切り替えでは、コンポーズモードを終える。
+        if self.composing && (locked || self.focus.on || !compact) {
+            self.set_composing(false, cx);
+        }
+        let shown = open
             .as_ref()
             .is_some_and(|(_, s)| s.as_ref().is_some_and(|s| !s.hidden));
-        // ダッシュボードが出ている間を呼び出しとする（ピン留めしていない独立したパネルが従う）。
+        // コンパクトに替えたら、出ているバーを隠す（はめていた画面は、ダッシュボードがその場で外す）。
+        let switched = compact && !std::mem::replace(&mut self.compact, compact);
+        if switched
+            && shown
+            && let Some((id, _)) = &open
+        {
+            dashboard::hide(*id, cx);
+        }
+        // 呼び出し中（イマーシブはダッシュボードが出ている間、コンパクトはコンポーズモードの間）だけ掴める。掴んだまま
+        // 終えたら、ロックがその掴みを取り消して元の位置へ戻す。ピン留めしていない独立したパネルは呼び出しに従う。
+        let movable = if compact { self.composing } else { shown };
         ui::summon(self.panel, movable, cx);
         if movable != self.movable {
             self.movable = movable;
@@ -139,6 +162,10 @@ impl AppShell {
             self.show_focus(cx);
             return;
         }
+        if compact {
+            self.set_composing(!self.composing, cx);
+            return;
+        }
         match open {
             Some((id, status)) if status.as_ref().is_some_and(|s| s.hidden) => {
                 dashboard::show(id, cx)
@@ -150,6 +177,36 @@ impl AppShell {
 }
 
 impl AppShell {
+    /// コンポーズモードに入る・終える（文字盤の周りのボタンを出す・隠す）。初めて入るときにボタンのパネルを開く。
+    /// 呼び出しの切り替え（[`ui::summon`]）は [`Self::sync_dashboard`] が行う。
+    fn set_composing(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.composing == on {
+            return;
+        }
+        self.composing = on;
+        let sound = if on {
+            dashboard::OPEN_SOUND
+        } else {
+            dashboard::CLOSE_SOUND
+        };
+        let play = PanelCommand::Play(kernel::audio::Sound::Wav(sound), false);
+        match self.compose {
+            Some(id) => ui::commands(id, [PanelCommand::Hide(!on), play], cx),
+            None if on => {
+                let shell = cx.entity();
+                let opened = move |id, cx: &mut gpui::App| {
+                    ui::commands(id, [play], cx);
+                    shell.update(cx, |s, _| s.compose = Some(id));
+                };
+                if let Some(spec) = dashboard::compose_spec(self.panel, opened, cx) {
+                    cx.default_global::<PanelControl>().spawns.push(spec);
+                }
+            }
+            None => {}
+        }
+        cx.notify();
+    }
+
     /// ショートカットの長押しを見て、フォーカスモードを切り替える。ロックダウン中と案内の最中は長押しを数えない。
     /// `open` は開いているダッシュボードとその状態（オンにしたとき、出ていれば隠す）。
     fn sync_focus(

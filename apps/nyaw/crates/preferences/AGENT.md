@@ -56,6 +56,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[toast]` | `anchor` | 文字列（`NotificationAnchor`）<br>`Preference::NotificationAnchor` | `"bottom"` | トースト通知の視界内固定位置（上下左右・四隅の計 8 か所）。 |
 | `[dashboard]` | `distance` | 浮動小数点数 (`0.6`〜`2.0` m)<br>`Preference::DashboardDistance` | `1.3` | ダッシュボードの出現距離（0.05m 刻み）。 |
 | `[dashboard]` | `height` | 浮動小数点数 (`-0.5`〜`0.5` m)<br>`Preference::DashboardHeight` | `0.0` | ダッシュボードの出現基準高さからのオフセット（0.05m 刻み）。 |
+| `[dashboard]` | `style` | 文字列 (`immersive` / `compact`)<br>`Preference::DashboardStyle` | `immersive` | ショートカットの二回押しで正面にダッシュボードを出すか（イマーシブ）、手首の周りにボタンを出すか（コンパクト）。 |
 | `[settings]` | `pointer_tuning` | `"simple" \| "detailed"`<br>`Preference::PointerTuning` | `"simple"` | 設定画面におけるポインタ調整項目の表示モード。 |
 | `[setup]` | `done` | 真偽値<br>`Preference::SetupDone` | `false` | 初期セットアップウィザードが完了しているかどうか。 |
 | `[updater]` | `channel` | `"stable" \| "nightly"`<br>`Preference::UpdateChannel` | `"stable"` | アプリケーションの更新確認チャンネル。 |

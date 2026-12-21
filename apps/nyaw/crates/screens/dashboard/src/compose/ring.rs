@@ -1,0 +1,73 @@
+//! 円に沿う並べ方: 文字盤の周りの上と下の弧に、ボタンを弧の中央から左右へ振り分けて置く。円から決まる計算は、
+//! ここにだけ書く。ボタンは回さず、中心だけを円周に置く。
+
+/// 弧の中央から端までに使う角度（rad、80°）。真横まで並べると上と下の弧のボタンが接するので、少し手前で止める。
+const HALF_SPAN: f32 = 80.0 * std::f32::consts::PI / 180.0;
+
+/// 半径 `radius` の円に、直径 `size` のボタンを隙間 `gap` で並べるときの、隣との角度の差（rad）。隣どうしの中心の
+/// 距離（弦）が、直径と隙間の和になる角度にする。
+fn step(radius: f32, size: f32, gap: f32) -> f32 {
+    2.0 * ((size + gap) / (2.0 * radius)).min(1.0).asin()
+}
+
+/// 1 つの弧に並べられるボタンの数。
+pub(crate) fn capacity(radius: f32, size: f32, gap: f32) -> usize {
+    (2.0 * HALF_SPAN / step(radius, size, gap)).floor() as usize + 1
+}
+
+/// `n` 個のボタンの中心（円の中心から見た位置。右と下が正）。`top` なら上の弧、そうでなければ下の弧に、左から右の
+/// 順に返す。弧の中央（真上か真下）を挟んで左右に同じ数ずつ並べる。
+pub(crate) fn place(n: usize, top: bool, radius: f32, size: f32, gap: f32) -> Vec<(f32, f32)> {
+    let step = step(radius, size, gap);
+    (0..n)
+        .map(|i| {
+            let angle = (i as f32 - (n as f32 - 1.0) / 2.0) * step;
+            let (x, y) = (radius * angle.sin(), radius * angle.cos());
+            if top { (x, -y) } else { (x, y) }
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const R: f32 = 189.0;
+    const SIZE: f32 = 54.0;
+    const GAP: f32 = 8.0;
+
+    /// どのボタンも円周の上にあり、上の弧は円の中心より上、下の弧は下にある。左から右の順に並ぶ。
+    #[test]
+    fn buttons_sit_on_the_circle_in_order() {
+        for top in [true, false] {
+            let at = place(5, top, R, SIZE, GAP);
+            for &(x, y) in &at {
+                assert!(((x * x + y * y).sqrt() - R).abs() < 1e-3);
+                assert!(if top { y < 0.0 } else { y > 0.0 });
+            }
+            assert!(at.windows(2).all(|w| w[0].0 < w[1].0), "{at:?}");
+        }
+    }
+
+    /// 隣どうしは、直径と隙間の和だけ離れる（重ならない）。弧の中央を挟んで左右対称に並ぶ。
+    #[test]
+    fn neighbours_keep_the_gap_and_are_symmetric() {
+        let at = place(4, true, R, SIZE, GAP);
+        for w in at.windows(2) {
+            let d = ((w[1].0 - w[0].0).powi(2) + (w[1].1 - w[0].1).powi(2)).sqrt();
+            assert!((d - (SIZE + GAP)).abs() < 1e-3, "{d}");
+        }
+        assert!((at[0].0 + at[3].0).abs() < 1e-3 && (at[0].1 - at[3].1).abs() < 1e-3);
+        assert_eq!(place(1, false, R, SIZE, GAP), vec![(0.0, R)], "1 つなら真下");
+    }
+
+    /// 並べられる数だけ並べても、端のボタンは真横の手前に収まる。
+    #[test]
+    fn a_full_arc_stays_short_of_the_sides() {
+        let n = capacity(R, SIZE, GAP);
+        assert!(n >= 6, "{n}");
+        let at = place(n, true, R, SIZE, GAP);
+        let edge = at[0].1;
+        assert!(edge < -R * HALF_SPAN.cos() + 1e-3, "{edge}");
+    }
+}

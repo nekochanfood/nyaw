@@ -5,8 +5,8 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    FontChoice, Language, NotificationAnchor, PersonalColor, PointerTuning, ThemeChoice,
-    UpdateChannel, WristChoice, WristOffset,
+    DashboardStyle, FontChoice, Language, NotificationAnchor, PersonalColor, PointerTuning,
+    ThemeChoice, UpdateChannel, WristChoice, WristOffset,
 };
 
 /// `config.toml` のうち、このクレートが読むテーブル。フィールドの名前がテーブルの名前で、その値を受け取って動作を変える
@@ -167,10 +167,12 @@ pub struct ToastTable {
     pub anchor: NotificationAnchor,
 }
 
-/// `[dashboard]`: ダッシュボードの置き場所。
+/// `[dashboard]`: ダッシュボードのスタイルと置き場所。
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DashboardTable {
+    /// スタイル（[`DashboardStyle`]）。省略で `immersive`。画面での切り替えはここへ書き戻される。
+    pub style: DashboardStyle,
     /// 距離（m。[`crate::DASHBOARD_DISTANCE_MIN`]〜[`crate::DASHBOARD_DISTANCE_MAX`]）。省略で [`crate::DASHBOARD_DISTANCE`]。
     pub distance: Option<f32>,
     /// 高さ（m。[`crate::DASHBOARD_HEIGHT_MIN`]〜[`crate::DASHBOARD_HEIGHT_MAX`]）。目の高さの 0.05m 下を 0 とし、上を正とする。省略で 0。
