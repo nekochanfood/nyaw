@@ -15,6 +15,16 @@ pub(crate) fn capacity(radius: f32, size: f32, gap: f32) -> usize {
     (2.0 * HALF_SPAN / step(radius, size, gap)).floor() as usize + 1
 }
 
+/// 1 つの弧に並べるボタン `list` を、弧に置くものと「…」の一覧にまとめるものに分ける。入りきらなければ、最後の 1 つ分を
+/// 「…」のボタンに譲る（並べる数は `fits - 1`）。入りきれば、一覧は空。
+pub(crate) fn fold<T>(mut list: Vec<T>, fits: usize) -> (Vec<T>, Vec<T>) {
+    if list.len() <= fits {
+        return (list, Vec::new());
+    }
+    let rest = list.split_off(fits.saturating_sub(1));
+    (list, rest)
+}
+
 /// `n` 個のボタンの中心（円の中心から見た位置。右と下が正）。`top` なら上の弧、そうでなければ下の弧に、左から右の
 /// 順に返す。弧の中央（真上か真下）を挟んで左右に同じ数ずつ並べる。
 pub(crate) fn place(n: usize, top: bool, radius: f32, size: f32, gap: f32) -> Vec<(f32, f32)> {
@@ -35,6 +45,13 @@ mod tests {
     const R: f32 = 189.0;
     const SIZE: f32 = 54.0;
     const GAP: f32 = 8.0;
+
+    /// 入りきれば一覧は空。入りきらなければ、「…」の分を 1 つ空けて、あふれた分を順に一覧へ回す。
+    #[test]
+    fn overflow_leaves_room_for_the_more_button() {
+        assert_eq!(fold(vec![1, 2, 3], 3), (vec![1, 2, 3], vec![]));
+        assert_eq!(fold(vec![1, 2, 3, 4], 3), (vec![1, 2], vec![3, 4]));
+    }
 
     /// どのボタンも円周の上にあり、上の弧は円の中心より上、下の弧は下にある。左から右の順に並ぶ。
     #[test]

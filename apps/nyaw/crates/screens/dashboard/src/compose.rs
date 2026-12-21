@@ -71,6 +71,19 @@ impl Entry {
 }
 
 impl Dashboard {
+    /// 見本の配信（モニター）のボタンを足す。撮影・テスト用。
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn add_sample_stream(&mut self, panel: PanelId, name: &str, cx: &mut Context<Self>) {
+        self.add_stream(
+            panel,
+            SourceKind::Screen,
+            name.to_owned().into(),
+            None,
+            false,
+            cx,
+        );
+    }
+
     /// コンポーズモードに並べるボタン。上の弧はランチャーと配信、下の弧はメニュー、クイック設定、再生中（メディアの
     /// 再生中だけ）、プラグイン、QR コードリーダー（写し取れるときだけ）、更新（新しいリリースがあるときだけ）。
     /// どちらも左から右の順。
@@ -201,6 +214,8 @@ pub fn compose_spec(
     dashboard.upgrade()?;
     let spec = PanelSpec::over(wrist, AREA, move |id, _, cx: &mut Context<Compose>| {
         opened(id, cx);
+        // 角には何も描かないので、レーザーは文字盤を囲む円の中だけで当てる。
+        ui::command(id, PanelCommand::Round(true), cx);
         let _ = dashboard.update(cx, |d, _| d.compose = Some(id));
         // ボタンの並びや強調が変わったときだけ描き直す（状態はフレームループが書き戻すたびに見る）。
         cx.observe_global::<PanelControl>(|this: &mut Compose, cx| {
@@ -215,6 +230,7 @@ pub fn compose_spec(
             panel: id,
             dashboard,
             seen: Vec::new(),
+            more: None,
         }
     });
     let side = RES as f32 * M_PER_PX;
@@ -227,6 +243,8 @@ pub struct Compose {
     dashboard: WeakEntity<Dashboard>,
     /// 最後に描いたボタンの中身（[`Entry::seen`]）。
     seen: Vec<(SharedString, SharedString, bool)>,
+    /// 開いている「…」の一覧（[`More`]）。
+    more: Option<PanelId>,
 }
 
 impl Compose {
@@ -240,6 +258,31 @@ impl Compose {
     fn seen(&self, cx: &App) -> Vec<(SharedString, SharedString, bool)> {
         self.entries(cx).iter().map(Entry::seen).collect()
     }
+
+    /// 弧に入りきらないボタン `rest` の一覧を、このパネルの手前に開く（開いていれば閉じる）。
+    fn toggle_more(&mut self, rest: Vec<Entry>, cx: &mut Context<Self>) {
+        if let Some(id) = open_popover(self.more.take(), cx) {
+            close(id, cx);
+        } else {
+            let (from, dashboard, this) = (self.panel, self.dashboard.clone(), cx.weak_entity());
+            let (size, res) = overflow_size(rest.len());
+            let spec = PanelSpec::popover(from, move |id, _, cx: &mut Context<More>| {
+                let _ = this.update(cx, |c, _| c.more = Some(id));
+                More {
+                    panel: id,
+                    from,
+                    dashboard,
+                    entries: rest,
+                }
+            })
+            // 一覧はバーと同じ密度（1px = 1mm）で作る大きさを、このパネルの密度に合わせて縮める。
+            .sized(size * M_PER_PX * 1000.0, res)
+            .offset(Pose::new(Vec3::Z * MENU_LIFT, Quat::IDENTITY))
+            .without_resize();
+            cx.default_global::<PanelControl>().spawns.push(spec);
+        }
+        ui::notify(self.panel, cx);
+    }
 }
 
 impl Render for Compose {
@@ -248,51 +291,119 @@ impl Render for Compose {
         let entries = self.entries(cx);
         self.seen = entries.iter().map(Entry::seen).collect();
         let fits = ring::capacity(RADIUS, BUTTON, GAP);
-        // ponytail: 弧に入りきらない配信は出さない。並べきれないほど開くようになったら、バーと同じく「…」の一覧にまとめる。
         let (top, bottom): (Vec<_>, Vec<_>) = entries.into_iter().partition(|e| e.top);
-        let (top, bottom) = (
-            top.into_iter().take(fits).collect::<Vec<_>>(),
-            bottom.into_iter().take(fits).collect::<Vec<_>>(),
-        );
+        let more_open = open_popover(self.more, cx).is_some();
         let center = RES as f32 / 2.0;
         let (panel, dashboard) = (self.panel, self.dashboard.clone());
-        let place = |list: Vec<Entry>, top: bool| {
-            let at = ring::place(list.len(), top, RADIUS, BUTTON, GAP);
-            list.into_iter().zip(at).map(|(e, (x, y))| (e, x, y))
-        };
-        let buttons = place(top, true)
-            .chain(place(bottom, false))
-            .map(|(e, x, y)| {
-                let variant = if e.primary {
+        // 弧 1 つ分のボタン。入りきらない分は、弧の右端の「…」から開く一覧にまとめる。
+        let arc = |list: Vec<Entry>, top: bool, cx: &mut Context<Self>| {
+            let (shown, rest) = ring::fold(list, fits);
+            let more = (!rest.is_empty()).then(|| {
+                let (key, label) = if top {
+                    ("compose-more-top", i18n::t(cx, "dashboard.streams"))
+                } else {
+                    ("compose-more-bottom", i18n::t(cx, "common.more"))
+                };
+                let variant = if more_open || rest.iter().any(|e| e.primary) {
                     Variant::Primary
                 } else {
                     Variant::Default
                 };
-                let button = match e.glyph {
-                    Glyph::Icon(icon) => {
-                        components::icon_button(&theme, e.key, icon, e.label, variant)
-                    }
-                    Glyph::Image(image) => {
-                        components::round_button(&theme, e.key, e.label, variant)
-                            .child(img(image).size(px(font_size::LG)))
-                    }
-                };
-                let (act, dashboard) = (e.act, dashboard.clone());
-                let button = button.on_click(move |_, _, cx| {
-                    let act = act.clone();
-                    let _ = dashboard.update(cx, |d, cx| d.act(act, panel, cx));
-                });
-                div()
-                    .absolute()
-                    .left(px(center + x - BUTTON / 2.0))
-                    .top(px(center + y - BUTTON / 2.0))
-                    .child(button)
+                components::icon_button(&theme, key, &icons::DOTS_THREE, label, variant)
+                    .on_click(cx.listener(move |this, _, _, cx| this.toggle_more(rest.clone(), cx)))
             });
+            let mut buttons: Vec<_> = shown
+                .into_iter()
+                .map(|e| {
+                    let variant = if e.primary {
+                        Variant::Primary
+                    } else {
+                        Variant::Default
+                    };
+                    let button = match e.glyph {
+                        Glyph::Icon(icon) => {
+                            components::icon_button(&theme, e.key, icon, e.label, variant)
+                        }
+                        Glyph::Image(image) => {
+                            components::round_button(&theme, e.key, e.label, variant)
+                                .child(img(image).size(px(font_size::LG)))
+                        }
+                    };
+                    let (act, dashboard) = (e.act, dashboard.clone());
+                    button.on_click(move |_, _, cx| {
+                        let act = act.clone();
+                        let _ = dashboard.update(cx, |d, cx| d.act(act, panel, cx));
+                    })
+                })
+                .collect();
+            buttons.extend(more);
+            let at = ring::place(buttons.len(), top, RADIUS, BUTTON, GAP);
+            buttons
+                .into_iter()
+                .zip(at)
+                .map(|(button, (x, y))| {
+                    div()
+                        .absolute()
+                        .left(px(center + x - BUTTON / 2.0))
+                        .top(px(center + y - BUTTON / 2.0))
+                        .child(button)
+                })
+                .collect::<Vec<_>>()
+        };
+        let mut buttons = arc(top, true, cx);
+        buttons.extend(arc(bottom, false, cx));
         div()
             .debug_selector(|| "compose".into())
             .size_full()
             .relative()
             .children(buttons)
+    }
+}
+
+/// コンポーズモードの弧に入りきらないボタンの一覧（「…」から開くポップオーバー）。選ぶと閉じて、そのボタンを押したのと
+/// 同じことをする。
+pub struct More {
+    panel: PanelId,
+    /// 開いた元のコンポーズモードのパネル。
+    from: PanelId,
+    dashboard: WeakEntity<Dashboard>,
+    entries: Vec<Entry>,
+}
+
+impl Render for More {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let theme = Theme::current(cx);
+        let items = self.entries.iter().map(|e| {
+            let glyph = match &e.glyph {
+                Glyph::Icon(icon) => design::icon(icon)
+                    .size(px(font_size::LG))
+                    .into_any_element(),
+                Glyph::Image(image) => img(image.clone())
+                    .size(px(font_size::LG))
+                    .into_any_element(),
+            };
+            let (panel, from, dashboard, act) =
+                (self.panel, self.from, self.dashboard.clone(), e.act.clone());
+            components::menu_item_with(&theme, e.key.clone(), glyph, e.label.clone())
+                .flex_shrink_0()
+                .children(
+                    e.primary
+                        .then(|| design::icon(&icons::CHECK).size(px(font_size::MD))),
+                )
+                .on_click(move |_, _, cx| {
+                    close(panel, cx);
+                    let act = act.clone();
+                    let _ = dashboard.update(cx, |d, cx| d.act(act, from, cx));
+                })
+        });
+        components::card_panel(&theme)
+            .rounded(px(components::MENU_RADIUS))
+            .child(
+                components::menu(&theme, items)
+                    .id("compose-more")
+                    .max_h_full()
+                    .overflow_y_scroll(),
+            )
     }
 }
 
