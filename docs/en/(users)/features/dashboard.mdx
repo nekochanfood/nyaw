@@ -1,6 +1,6 @@
 ---
 title: Dashboard
-description: Open and close the dashboard, and use its bar, menu, quick settings, now playing and launcher.
+description: Open and close the dashboard, and use its bar, menu, quick settings, now playing, launcher and the compact style that shows buttons on your wrist.
 icon: SquaresFour
 env: [os, wm, device]
 ---
@@ -9,7 +9,9 @@ Use the dashboard to launch apps, control media playback and change settings in 
 
 <Shot name="dashboard" alt="The dashboard bar" width={1280} height={380} />
 
-Grab the bar to move it like any other [panel](/en/docs/features/panels). When you close the dashboard, panels stay where you placed them and mirroring continues.
+Grab the bar to move it like any other [panel](/en/docs/features/panels). When you close the dashboard, the panels you detached from it hide too, and come back in the same arrangement in front of wherever you face when you open it again. Mirroring continues while it is closed. To keep a panel in view, [pin](/en/docs/features/panels#nav-2) it.
+
+Instead of the bar, you can also choose a style that shows buttons around your watch ([compact style](#compact-style)).
 
 ## Open and close the dashboard
 
@@ -278,9 +280,23 @@ Lists installed apps alphabetically, with a dot under apps already running. Sele
 
 See [Screen and window mirroring](/en/docs/features/mirroring) for platform behaviour and limits.
 
+## Compact style
+
+The compact style shows buttons around the watch on your wrist instead of the bar, which keeps the view in front of you clear. Choose it during first-time setup or in **Settings → Display → Dashboard style**.
+
+{/* MEDIA-TODO image compose-mode — Show compose mode in VR with buttons around the watch: the launcher and mirroring buttons above, the menu and quick settings below. */}
+
+- **Open and close**: Double-press the shortcut button to show the buttons around your watch (compose mode). Double-press it again to close it. Pulling the trigger at empty space does not close it.
+- **Button layout**: The launcher and the buttons for monitors and mirrored windows sit above the watch. The menu, quick settings, now playing, plugins, the QR code reader and the update button sit below it. Buttons that do not fit are not shown.
+- **Opening screens**: A button opens its screen as a detached panel at the place set by the dashboard distance and height. It opens in front of any screen already there. Press the same button again to close it (a mirrored screen is put away).
+- **When it closes**: Panels that are not pinned hide with compose mode, and come back in the same arrangement in front of wherever you face when you open it again.
+- **Background and games**: It does not dim the background or block input to games.
+
 ## Settings
 
-Open **Settings → Display → Dashboard**.
+Open **Settings → Display → Dashboard**. **Dashboard style** at the top switches between Immersive, which shows the bar in front of you, and [Compact](#compact-style), which shows buttons around your wrist.
+
+{/* MEDIA-TODO image settings-display — Retake the display settings with the Dashboard style row and realign the numbers. */}
 
 <Shot
   name="settings-display"
