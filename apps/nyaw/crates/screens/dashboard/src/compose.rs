@@ -271,7 +271,7 @@ pub fn compose_spec(
     Some(spec.sized(Vec2::splat(side), (RES, RES)).without_resize())
 }
 
-/// 手首の文字盤の周りに、ダッシュボードのボタンを並べるパネル（コンポーズモード）。開くとボタンが上の弧から下の弧へ
+/// 手首の文字盤の周りに、ダッシュボードのボタンを並べるパネル（コンポーズモード）。開くとボタンが下の弧から上の弧へ
 /// 時計回りに 1 つずつ滑り出て、閉じると同じ順に 1 つずつ文字盤へ戻る（動きはバーのボタンと同じ）。ボタンが足される・
 /// 消えるときは、弧に沿って隣を押し広げ、詰める。
 pub struct Compose {
@@ -408,10 +408,10 @@ impl Render for Compose {
                 for e in &self.prev {
                     let rank = if e.top {
                         i += 1;
-                        ring::clockwise(i - 1, top, true, 0)
+                        ring::clockwise(i - 1, top, true, bottom)
                     } else {
                         j += 1;
-                        ring::clockwise(j - 1, bottom, false, top)
+                        ring::clockwise(j - 1, bottom, false, 0)
                     };
                     enter.start_exit_after(
                         &e.key,
@@ -428,7 +428,7 @@ impl Render for Compose {
         let center = RES as f32 / 2.0;
         let (panel, dashboard) = (self.panel, self.dashboard.clone());
         let mut buttons = Vec::new();
-        let tops = items.iter().filter(|(e, _)| e.top).count();
+        let bottoms = items.iter().filter(|(e, _)| !e.top).count();
         for top in [true, false] {
             let arc: Vec<_> = items.iter().filter(|(e, _)| e.top == top).collect();
             let n = arc.len();
@@ -439,7 +439,7 @@ impl Render for Compose {
                     if *leaving {
                         enter.progress_out(&e.key, now)
                     } else {
-                        let rank = ring::clockwise(i, n, top, if top { 0 } else { tops });
+                        let rank = ring::clockwise(i, n, top, if top { bottoms } else { 0 });
                         enter.progress(&e.key, rank, now)
                     }
                 })

@@ -50,7 +50,7 @@ pub(crate) fn place(
 }
 
 /// 弧の上の `n` 個のボタンを時計回りに数えた順番（左から `i` 番目のもの）。上の弧は左から右、下の弧は右から左が
-/// 時計回り。`before` はそれより前に数えたボタンの数（下の弧なら上の弧の数）。
+/// 時計回り。`before` はそれより前に数えたボタンの数（上の弧なら下の弧の数）。
 pub(crate) fn clockwise(i: usize, n: usize, top: bool, before: usize) -> usize {
     before + if top { i } else { n - 1 - i }
 }
@@ -129,12 +129,12 @@ mod tests {
         assert!(at[1].0.abs() < 1e-3, "真ん中: {:?}", at[1]);
     }
 
-    /// 時計回りは、上の弧を左から右、続けて下の弧を右から左。
+    /// 時計回りは、下の弧を右から左、続けて上の弧を左から右。
     #[test]
-    fn clockwise_runs_over_the_top_then_back_along_the_bottom() {
-        let top: Vec<_> = (0..3).map(|i| clockwise(i, 3, true, 0)).collect();
-        let bottom: Vec<_> = (0..2).map(|i| clockwise(i, 2, false, 3)).collect();
-        assert_eq!((top, bottom), (vec![0, 1, 2], vec![4, 3]));
+    fn clockwise_runs_back_along_the_bottom_then_over_the_top() {
+        let bottom: Vec<_> = (0..2).map(|i| clockwise(i, 2, false, 0)).collect();
+        let top: Vec<_> = (0..3).map(|i| clockwise(i, 3, true, 2)).collect();
+        assert_eq!((bottom, top), (vec![1, 0], vec![2, 3, 4]));
     }
 
     /// ポップオーバーは放射状の向きに、縁をボタンから離して置く: 真上のボタンなら真上に、真右なら真右に。
