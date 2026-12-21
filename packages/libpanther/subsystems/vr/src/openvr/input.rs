@@ -428,10 +428,61 @@ mod tests {
                 assert!(names.contains(&out.as_str()), "{name}: {out}");
             }
             // ショートカット（二回押しでダッシュボード）も、どの機種でも開けるよう必ずバインドする。
-            for need in ["aim", "select", "grab", "menu", "scroll", "shortcut"] {
+            for need in [
+                "aim",
+                "select",
+                "grab",
+                "menu",
+                "scroll",
+                "shortcut",
+                "shortcut_hold",
+            ] {
                 let full = format!("/actions/{}/in/{need}", os::app().id);
                 assert!(bound.contains(&full), "{name}: {need} unbound");
             }
+        }
+    }
+
+    /// 同じ部品を同じモードで二度書かない。SteamVR はどちらか一方の割り当てしか使わないことがあり、Touch では
+    /// 左の X を二度書いていたため、長押し（クリック）と右クリックの修飾（タッチ）の割り当てが効かなかった。
+    /// 同じ部品でもモードが違えば（スティックの傾きと押し込みなど）別の割り当てとして並べてよい。
+    #[test]
+    fn no_source_is_listed_twice_with_the_same_mode() {
+        for (name, body) in &FILES[1..] {
+            let bindings = json(body);
+            let set = format!("/actions/{}", os::app().id);
+            let sources = bindings["bindings"][set.as_str()]["sources"]
+                .as_array()
+                .unwrap();
+            let mut seen = std::collections::HashSet::new();
+            for s in sources {
+                let key = (s["path"].as_str().unwrap(), s["mode"].as_str().unwrap());
+                assert!(seen.insert(key), "{name}: {key:?} listed twice");
+            }
+        }
+    }
+
+    /// ショートカットの長押し（クリック）は、二回押し（ダブル）と同じ部品の同じ割り当てに置く。
+    /// 別のボタンにあると、長押しと二回押しで押すボタンが変わってしまう。
+    #[test]
+    fn shortcut_hold_shares_the_double_press_source() {
+        let set = format!("/actions/{}", os::app().id);
+        for (name, body) in &FILES[1..] {
+            let bindings = json(body);
+            let sources = bindings["bindings"][set.as_str()]["sources"]
+                .as_array()
+                .unwrap();
+            let double: Vec<_> = sources
+                .iter()
+                .filter(|s| s["inputs"]["double"]["output"] == format!("{set}/in/shortcut"))
+                .collect();
+            assert_eq!(double.len(), 1, "{name}: shortcut double bound once");
+            assert_eq!(
+                double[0]["inputs"]["click"]["output"],
+                format!("{set}/in/shortcut_hold"),
+                "{name}: shortcut_hold is not the click of {}",
+                double[0]["path"]
+            );
         }
     }
 
