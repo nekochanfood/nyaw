@@ -266,6 +266,8 @@ nyaw.ui.progress(props: ProgressProps) -> Element
 
 ## 文字盤の図形（`nyaw.watch.face` 専用） [#watch-shapes]
 
+{/* MEDIA-TODO image watch-coordinates — 文字盤に12時から時計回りの回転量を記し、3時方向の針と3時から6時の円弧を並べ、針の距離と円弧の角度で from と to の意味が変わることを示す。 */}
+
 `ui.hand`、`ui.dot`、`ui.arc` は[`nyaw.watch.face`](/ja/docs/plugins/api/watch) の文字盤でのみ使える図形コンポーネントです。通常のページ（`nyaw.page`）で返した場合、読み込みは成功しますが、描画時にエラーが発生してプラグインが停止します。
 
 図形は `render` の戻り値として直接返すか、`ui.layers` の直下にのみ配置できます（`ui.column` や `ui.row` の中に置くと描画エラーになります）。文字盤全体（`ui.layers` 内の場合はその範囲）に重ねて描かれ、範囲外は切り抜かれます。

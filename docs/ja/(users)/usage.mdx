@@ -30,6 +30,8 @@ env: [os, runtime, device]
   </Step>
   <Step title="初回セットアップを完了する">
     初回起動時は VR 空間にセットアップウィザードが表示されます。利き手・言語・基本操作を確認して完了します。
+
+    {/* MEDIA-TODO image setup — 初回の利き手選択画面を VR 視点で撮り、左右の選択肢とレーザーの先端を一緒に写す。 */}
   </Step>
   <Step title="ダッシュボードを開く">
     <Env device="touch">
@@ -46,6 +48,8 @@ env: [os, runtime, device]
     </Env>
     <Env device="hand">
       左手の手のひらを顔に向けて、親指と小指を約0.5秒合わせます。
+
+      {/* MEDIA-TODO video hand-toggle — 本人の視点で左の手のひらを顔に向け、親指と小指を約0.5秒合わせてダッシュボードが開くまでを実時間で映す。 */}
     </Env>
   </Step>
 </Steps>

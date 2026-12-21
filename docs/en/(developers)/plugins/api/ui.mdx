@@ -266,6 +266,8 @@ nyaw.ui.progress(props: ProgressProps) -> Element
 
 ## Watch face shapes (`nyaw.watch.face` only) [#watch-shapes]
 
+{/* MEDIA-TODO image watch-coordinates — Label clockwise turns from noon. Compare a hand pointing to 3 with an arc from 3 to 6, marking from and to as radial distances for the hand and turns for the arc. */}
+
 `ui.hand`, `ui.dot`, and `ui.arc` are vector shapes available only inside [`nyaw.watch.face`](/en/docs/plugins/api/watch). If a regular `nyaw.page` returns one of these shapes, the plugin loads but stops with an error when nyaw renders the page.
 
 Shapes must be returned directly by `render` or placed as direct children of `ui.layers`; placing them inside `ui.column` or `ui.row` raises a render error. They paint overlaid across the watch face (or enclosing `ui.layers` bounds) and clip outside those bounds.
