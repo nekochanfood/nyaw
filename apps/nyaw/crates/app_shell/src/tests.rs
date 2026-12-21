@@ -291,7 +291,8 @@ fn the_dashboard_showing_is_the_summon(cx: &mut TestAppContext) {
     );
 }
 
-/// コンパクトでは、二回押しでダッシュボードを出さずにコンポーズモードを切り替え、その間を呼び出しとする。
+/// コンパクトでは、二回押しでダッシュボードを出さずにコンポーズモードを切り替え、その間を呼び出しとする。閉じるときは
+/// 隠さない（コンポーズモードのパネルが、ボタンを戻し終えてから自分で隠れる）。
 #[gpui::test]
 fn compact_double_x_toggles_compose_mode(cx: &mut TestAppContext) {
     let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
@@ -333,6 +334,6 @@ fn compact_double_x_toggles_compose_mode(cx: &mut TestAppContext) {
     assert!(bar.is_empty(), "バーは出さない: {bar:?}");
     assert!(summoned);
     let (compose, _, summoned) = press_twice(cx, 2);
-    assert!(compose.contains(&PanelCommand::Hide(true)));
+    assert!(!compose.contains(&PanelCommand::Hide(true)), "{compose:?}");
     assert!(!summoned);
 }

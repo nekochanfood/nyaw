@@ -175,6 +175,17 @@ impl Entering {
         true
     }
 
+    /// [`Entering::start_exit`] の、`delay` だけ遅れて滑り出す版。全部のボタンを 1 つずつ順に消すときに、順番に
+    /// [`STAGGER`] の倍数を渡す（遅れの間は出きったまま）。
+    pub fn start_exit_after(&mut self, key: &SharedString, delay: Duration, now: Instant) -> bool {
+        let fresh = !self.leaving.contains_key(key);
+        let leaving = self.start_exit(key, now);
+        if fresh && let Some((_, at)) = self.leaving.get_mut(key) {
+            *at = now + crate::animation::scaled_duration(delay);
+        }
+        leaving
+    }
+
     /// 消えていくボタンの出具合（1 から 0 へ。終われば忘れる）。
     pub fn progress_out(&mut self, key: &SharedString, now: Instant) -> Slide {
         let s = self.step_out(key, now);
@@ -186,6 +197,10 @@ impl Entering {
         let Some((anim, last)) = self.leaving.get_mut(key) else {
             return Slide::GONE;
         };
+        // 遅れて始めるもの（[`Entering::start_exit_after`]）は、始まるまで出きったまま。
+        if now < *last {
+            return Slide::SHOWN;
+        }
         let t = anim.advance(now.saturating_duration_since(*last).as_secs_f32());
         *last = now;
         if anim.is_done() {
@@ -513,6 +528,23 @@ mod tests {
         e.finish();
         e.begin(false, done);
         assert_eq!(e.progress(&key("a"), 0, done).rise, 0.0);
+    }
+
+    /// 遅れて滑り出すボタンは、遅れの間は出きったまま。
+    #[test]
+    fn a_delayed_exit_waits_shown() {
+        let (mut e, t0) = (Entering::default(), Instant::now());
+        let done = t0 + Duration::from_secs(2);
+        for now in [t0, done] {
+            e.begin(false, now);
+            e.progress(&key("a"), 0, now);
+            e.finish();
+        }
+        assert!(e.start_exit_after(&key("a"), STAGGER * 4, done));
+        let wait = done + STAGGER;
+        assert_eq!(e.progress_out(&key("a"), wait).rise, 1.0);
+        let end = done + Duration::from_secs(2);
+        assert_eq!(e.progress_out(&key("a"), end).rise, 0.0);
     }
 
     /// 消えるボタンは、下へ滑り出ながら（幅も閉じて）終われば忘れる。前の場所に描き残す。

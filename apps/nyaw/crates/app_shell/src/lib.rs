@@ -191,7 +191,9 @@ impl AppShell {
         };
         let play = PanelCommand::Play(kernel::audio::Sound::Wav(sound), false);
         match self.compose {
-            Some(id) => ui::commands(id, [PanelCommand::Hide(!on), play], cx),
+            // 閉じるときは、コンポーズモードのパネルがボタンを順に戻してから自分で隠れる。
+            Some(id) if on => ui::commands(id, [PanelCommand::Hide(false), play], cx),
+            Some(id) => ui::commands(id, [play], cx),
             None if on => {
                 let shell = cx.entity();
                 let opened = move |id, cx: &mut gpui::App| {

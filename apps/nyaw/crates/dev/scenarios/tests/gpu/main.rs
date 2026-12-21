@@ -23,6 +23,7 @@ mod keyboard_shots;
 mod look;
 mod look_aod;
 mod look_compose;
+mod look_compose_motion;
 mod look_keyboards;
 mod look_nav_title;
 mod look_preedit;
@@ -64,6 +65,7 @@ type Case = (&'static str, fn() -> ExitCode);
 /// 名前をそのまま指定したときだけ実行するケース（レビュー用の記録など、検証ではないもの）。`keyboard` のような
 /// 部分一致の絞り込みや、絞り込みなしでは選ばない
 const EXACT: &[&str] = &[
+    "look_compose_motion",
     "keyboard_hands",
     "keyboard_shots",
     "settings_hover",
@@ -89,6 +91,7 @@ const CASES: &[Case] = &[
     ("look", || report(look::main)),
     ("look_aod", || report(look_aod::main)),
     ("look_compose", || report(look_compose::main)),
+    ("look_compose_motion", || report(look_compose_motion::main)),
     ("look_keyboards", || report(look_keyboards::main)),
     ("look_preedit", || report(look_preedit::main)),
     ("look_nav_title", || report(look_nav_title::main)),
