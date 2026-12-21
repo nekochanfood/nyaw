@@ -33,6 +33,7 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 
 <!-- /coderabbit-ai-generated:v1 -->
 - `ui::tour::{start, set, running, may_toggle}`: チュートリアルの案内（後述の「案内（ツアー）」）の依頼と焦点の設定。
+- `ui::focus_mode` / `ui::FocusMode`: フォーカスモード中か（[`app_shell`](../app_shell/AGENT.md) の「フォーカスモード」）。切り替えるのは app_shell で、ほかの画面は読むだけにする。
 
 ## ファイル構成と責務
 

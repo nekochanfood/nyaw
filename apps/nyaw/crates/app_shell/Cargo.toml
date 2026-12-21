@@ -6,7 +6,9 @@ license = "MPL-2.0"
 
 [dependencies]
 dashboard.workspace = true
+design.workspace = true
 gpui.workspace = true
+i18n.workspace = true
 kernel.workspace = true
 plugins.workspace = true
 preferences.workspace = true

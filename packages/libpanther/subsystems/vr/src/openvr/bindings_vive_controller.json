@@ -50,7 +50,7 @@
               "output": "/actions/{app}/in/shortcut"
             },
             "click": {
-              "output": "/actions/{app}/in/blocker"
+              "output": "/actions/{app}/in/shortcut_hold"
             }
           }
         },

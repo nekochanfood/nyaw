@@ -604,10 +604,56 @@ impl Overlay {
         self.refresh_hidden(vr, id);
     }
 
+    /// 表示を `keep` のパネル（とその子）に限る（`None` で戻す）。限っている間は、ほかのパネルを隠し（[`Self::set_hidden`] と
+    /// 同じくフェードアウトする。各パネルの非表示要求は別に残るので、戻すと元の表示に戻る）、残したパネルも含めて
+    /// レーザー、パネルの操作、差し込まれた操作を止める。限っている間に開いたパネルも隠す。
+    pub fn set_isolation(&mut self, vr: &mut dyn VrBackend, keep: Option<Vec<PanelId>>) {
+        if self.isolation == keep {
+            return;
+        }
+        let on = keep.is_some();
+        self.isolation = keep;
+        if on {
+            // 掴んでいる途中のパネルは、手に付いたままにしない。
+            for h in self.hands.values_mut() {
+                h.dragging = None;
+                h.scaling = None;
+            }
+        }
+        self.refresh_isolation(vr);
+    }
+
+    /// 表示を限っているか（[`Self::set_isolation`]）。
+    pub fn isolated(&self) -> bool {
+        self.isolation.is_some()
+    }
+
+    /// 表示を限っている状態を、開いているすべてのパネルに反映する（限っている間は毎 tick。後から開いたパネルのため）。
+    pub(crate) fn refresh_isolation(&mut self, vr: &mut dyn VrBackend) {
+        for id in self.present.clone() {
+            if self.panels[id].parent.is_none() {
+                self.refresh_hidden(vr, id);
+            }
+        }
+    }
+
+    /// 表示を限っているために隠すパネルか。子は親に従い、ナビゲーションバーとポインタは持ち主と手に従うので、ここでは隠さない。
+    fn isolated_out(&self, id: PanelId) -> bool {
+        let p = &self.panels[id];
+        self.isolation.as_ref().is_some_and(|keep| {
+            !keep.contains(&id)
+                && p.parent.is_none()
+                && p.nav_bar_of.is_none()
+                && p.pointer.is_none()
+        })
+    }
+
     /// 自身と親の非表示要求から実際の表示状態を更新する。
     pub(crate) fn refresh_hidden(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
         let p = &self.panels[id];
-        let hidden = p.hidden_self || p.parent.is_some_and(|q| self.panels[q.panel].hidden);
+        let hidden = p.hidden_self
+            || p.parent.is_some_and(|q| self.panels[q.panel].hidden)
+            || self.isolated_out(id);
         if p.closed || p.hidden == hidden {
             return;
         }

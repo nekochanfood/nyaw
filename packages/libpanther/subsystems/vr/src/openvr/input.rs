@@ -53,6 +53,8 @@ pub(super) struct HandActions {
     pub right_touch: bool,
     /// ショートカットのダブルタップ（バインドがカウントする）。1 フレームのみ真。
     pub shortcut: bool,
+    /// ショートカットのボタンを押している（長押しの判定用。バインドの「クリック」）。
+    pub shortcut_hold: bool,
     pub scroll: Vec2,
     /// グラブ中パネルの拡縮（-1..1）。既定のバインドは存在せず、SteamVR の画面で利用者が割り当て可能。
     pub resize: f32,
@@ -71,6 +73,7 @@ pub(super) struct Input {
     middle_touch: u64,
     right_touch: u64,
     shortcut: u64,
+    shortcut_hold: u64,
     scroll: u64,
     resize: u64,
     /// 手ごとの骨格（スケルタル入力）のアクション。
@@ -127,6 +130,7 @@ impl Input {
             middle_touch: action("middle_touch")?,
             right_touch: action("right_touch")?,
             shortcut: action("shortcut")?,
+            shortcut_hold: action("shortcut_hold")?,
             scroll: action("scroll")?,
             resize: action("resize")?,
             skeletons: [
@@ -352,6 +356,7 @@ impl Input {
             middle_touch: digital(self.middle_touch, false),
             right_touch: digital(self.right_touch, false),
             shortcut: digital(self.shortcut, true),
+            shortcut_hold: digital(self.shortcut_hold, false),
             scroll: analog(self.scroll),
             resize: analog(self.resize).x,
         }

@@ -1068,6 +1068,7 @@ fn inputs(profile: &str, hand: Hand, a: HandActions) -> Vec<(String, f32)> {
         (middle, on(a.middle_touch)),
         (right, on(a.right_touch)),
         (crate::DOUBLE_PRESS_INPUT, on(a.shortcut)),
+        (crate::SHORTCUT_HOLD_INPUT, on(a.shortcut_hold)),
         ("thumbstick/x", a.scroll.x),
         ("thumbstick/y", a.scroll.y),
         ("trackpad/x", a.scroll.x),
@@ -1250,6 +1251,7 @@ mod tests {
             middle_touch: true,
             right_touch: true,
             shortcut: true,
+            shortcut_hold: true,
             scroll: crate::Vec2::new(0.5, -1.0),
             resize: -0.25,
         };
@@ -1259,6 +1261,7 @@ mod tests {
         assert_eq!(value(&v, "squeeze/value"), Some(1.0));
         assert_eq!(value(&v, "b/click"), Some(1.0));
         assert_eq!(value(&v, crate::DOUBLE_PRESS_INPUT), Some(1.0));
+        assert_eq!(value(&v, crate::SHORTCUT_HOLD_INPUT), Some(1.0));
         // ボタンの押下そのものは渡さない（二回押しの数えはバインドの側）。
         assert_eq!(value(&v, "a/click"), None);
         assert_eq!(value(&v, "x/click"), None);

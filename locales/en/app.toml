@@ -224,6 +224,12 @@ not_found = "No QR code found"
 unreadable = "Couldn't read the QR code"
 debug = "Show the cropped image (debug)"
 
+[focus]
+on = "Focus mode turned on"
+off = "Focus mode turned off"
+active = "Focus mode is on"
+how_to_leave = "Hold the left-hand shortcut for 2 seconds to turn off focus mode"
+
 [link]
 title = "Open this link in your browser?"
 open = "Open in browser"

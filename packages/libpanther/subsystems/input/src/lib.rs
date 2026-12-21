@@ -29,6 +29,10 @@ pub struct ControllerState {
     /// ショートカットボタン（左手の下のボタン。Touch は X、Index は左手の A、Vive は左手のトラックパッドのクリック、
     /// Steam Frame は左手の十字キーの下）。用途は画面が決定する。右手では常に `false`。
     pub shortcut: bool,
+    /// ショートカットのボタンを押している（長押しの判定用。右手では常に `false`）。OpenXR と novr では [`Self::shortcut`] と同じで、
+    /// SteamVR ではバインドの「クリック」（[`vr::SHORTCUT_HOLD_INPUT`]）も見る。SteamVR は二回押しをバインドの側で数え、
+    /// ボタンの押下そのものを `shortcut` に出さないためである。
+    pub shortcut_hold: bool,
     pub scroll: Vec2,
     /// グラブ中パネルの拡縮（-1..1、+ で拡大）。機種の割り当ては無く、[`vr::RESIZE_INPUT`] をそのまま読み取る。
     pub resize: f32,
@@ -453,6 +457,7 @@ pub fn map(raw: &RawController, prev: Option<&ControllerState>) -> ControllerSta
     let p = profile(&raw.profile);
     let was = |f: fn(&ControllerState) -> bool| prev.is_some_and(f);
     let trigger = strongest(raw, p.select);
+    let shortcut = raw.hand == Hand::Left && held(strongest(raw, p.shortcut), was(|c| c.shortcut));
     ControllerState {
         hand: raw.hand,
         aim: raw.aim,
@@ -465,7 +470,9 @@ pub fn map(raw: &RawController, prev: Option<&ControllerState>) -> ControllerSta
         trigger,
         grab: held(strongest(raw, p.grab), was(|c| c.grab)),
         menu: held(strongest(raw, p.menu), was(|c| c.menu)),
-        shortcut: raw.hand == Hand::Left && held(strongest(raw, p.shortcut), was(|c| c.shortcut)),
+        shortcut,
+        shortcut_hold: shortcut
+            || raw.hand == Hand::Left && raw.input(vr::SHORTCUT_HOLD_INPUT).unwrap_or(0.0) > 0.5,
         scroll: p.scroll.map_or(Vec2::ZERO, |(x, y)| {
             Vec2::new(raw.input(x).unwrap_or(0.0), raw.input(y).unwrap_or(0.0))
         }),
@@ -829,6 +836,18 @@ mod tests {
         let r = raw("valve/index_controller", &[(vr::DOUBLE_PRESS_INPUT, 1.0)]);
         assert!(map(&r, None).double_press);
         assert!(!map(&raw("valve/index_controller", &[]), None).double_press);
+    }
+
+    /// SteamVR のバインドが出す長押し用の押下は、左手だけが押している状態になる（二回押しの数えには混ぜない）。
+    #[test]
+    fn runtime_hold_marks_only_the_left_hand() {
+        let r = raw("valve/index_controller", &[(vr::SHORTCUT_HOLD_INPUT, 1.0)]);
+        let left = RawController {
+            hand: Hand::Left,
+            ..r.clone()
+        };
+        assert!(map(&left, None).shortcut_hold && !map(&left, None).shortcut);
+        assert!(!map(&r, None).shortcut_hold);
     }
 
     /// ショートカットは左手だけ。右手の同じボタン（Index の A）は数えない。

@@ -38,10 +38,10 @@ fn double_x_shows_and_hides_the_dashboard_opened_at_startup(cx: &mut TestAppCont
             )
         })
     };
-    // 起動時に隠したまま開いておく（ダッシュボードと通知のトースト）。
+    // 起動時に隠したまま開いておく（ダッシュボード、通知のトースト、フォーカスモードの HUD）。
     assert_eq!(
         cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
-        2
+        3
     );
     wrist.update(cx, |w, _| w.dashboard = Some(3));
     let set_hidden = |cx: &mut gpui::VisualTestContext, hidden| {
@@ -67,7 +67,7 @@ fn double_x_shows_and_hides_the_dashboard_opened_at_startup(cx: &mut TestAppCont
     assert_eq!(wrist.read_with(cx, |w, _| w.dashboard), Some(3));
     assert_eq!(
         cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
-        2,
+        3,
         "開き直さない"
     );
 }
@@ -96,7 +96,7 @@ fn double_x_does_nothing_in_lockdown(cx: &mut TestAppContext) {
     assert!(commands.is_empty(), "{commands:?}");
     assert_eq!(
         cx.update(|_, cx| cx.global::<PanelControl>().spawns.len()),
-        2,
+        3,
         "開かない"
     );
 }
@@ -203,4 +203,50 @@ fn wrist_view_updates_when_the_design_changes(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(cx.debug_bounds("time").is_none());
     assert!(cx.debug_bounds("date").is_some());
+}
+
+/// ショートカットを 2 秒長押しするとフォーカスモードになり、手首と HUD 以外を隠す。その間は二回押してもダッシュボードを
+/// 出さない。もう一度 2 秒長押しすると戻る。
+#[gpui::test]
+fn long_press_toggles_focus_mode(cx: &mut TestAppContext) {
+    let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    wrist.update(cx, |w, _| w.dashboard = Some(3));
+    let status = |cx: &mut gpui::VisualTestContext, f: &dyn Fn(&mut kernel::PanelStatus)| {
+        cx.update(|_, cx| {
+            f(&mut cx
+                .default_global::<PanelControl>()
+                .panels
+                .entry(0)
+                .or_default()
+                .status)
+        });
+        cx.run_until_parked();
+    };
+    let take = |cx: &mut gpui::VisualTestContext, id| {
+        cx.update(|_, cx| {
+            std::mem::take(
+                &mut cx
+                    .default_global::<PanelControl>()
+                    .panels
+                    .entry(id)
+                    .or_default()
+                    .commands,
+            )
+        })
+    };
+    let held = Instant::now() - std::time::Duration::from_secs(3);
+    status(cx, &|s| s.shortcut_since = Some(held));
+    assert!(cx.update(|_, cx| ui::focus_mode(cx)));
+    assert!(take(cx, 0).contains(&PanelCommand::Isolate(Some(vec![]))));
+    status(cx, &|s| s.shortcut_since = None);
+    status(cx, &|s| s.double_press = 1);
+    assert!(
+        !take(cx, 3).contains(&PanelCommand::Hide(false)),
+        "フォーカスモードの間はダッシュボードを出さない"
+    );
+    let held = Instant::now() - std::time::Duration::from_secs(3);
+    status(cx, &|s| s.shortcut_since = Some(held));
+    assert!(!cx.update(|_, cx| ui::focus_mode(cx)));
+    assert!(take(cx, 0).contains(&PanelCommand::Isolate(None)));
 }
