@@ -459,7 +459,8 @@ fn cards_swipe_away(cx: &mut TestAppContext) {
     assert_eq!(left, 3, "通知一覧からは削除しない");
 }
 
-/// コンパクトのコンポーズモードの間は、時計を注視しても手首へ移らず HUD に残る（上の弧のボタンと重なるため）。
+/// コンパクトのコンポーズモードの間は、時計を注視していても、注視をやめた直後でも手首に出さない（上の弧のボタンと
+/// 重なるため）。終えれば手首へ移る。
 #[gpui::test]
 fn the_toast_stays_off_the_wrist_while_composing(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| Toast::new(TOAST, WRIST, cx));
@@ -469,11 +470,25 @@ fn the_toast_stays_off_the_wrist_while_composing(cx: &mut TestAppContext) {
             .dashboard_style = preferences::DashboardStyle::Compact;
     });
     set(cx, |c| {
-        c.summoned = true;
         c.notifications = Arc::from([note(1, None)]);
         c.panels.entry(WRIST).or_default().status.gazed = true;
     });
-    assert_eq!(place(&view, cx), Place::Hud);
+    assert_eq!(place(&view, cx), Place::Wrist);
+    // 注視をやめた直後（手首に残す間）にコンポーズモードを開いても、手首から退く（手首で見た通知は HUD には戻さない）。
+    set(cx, |c| {
+        c.summoned = true;
+        c.panels.entry(WRIST).or_default().status.gazed = false;
+    });
+    finish_out(&view, cx);
+    assert_eq!(place(&view, cx), Place::Hidden);
+    set(cx, |c| {
+        c.panels.entry(WRIST).or_default().status.gazed = true
+    });
+    assert_eq!(
+        place(&view, cx),
+        Place::Hidden,
+        "注視しても手首には出さない"
+    );
     set(cx, |c| c.summoned = false);
     finish_out(&view, cx);
     assert_eq!(place(&view, cx), Place::Wrist, "終えたら手首へ移る");
