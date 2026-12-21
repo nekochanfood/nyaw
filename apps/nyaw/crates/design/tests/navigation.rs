@@ -522,3 +522,90 @@ fn with_motion_push_then_swipe_back(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
     assert_eq!(depth(&view, cx), 0);
 }
+
+#[gpui::test]
+fn moving_page_is_clipped_to_the_fixed_right_corners(cx: &mut TestAppContext) {
+    use gpui::{ContentMask, Corners, canvas};
+    use std::{cell::Cell, rc::Rc, time::Duration};
+
+    const RADIUS: f32 = 24.0;
+
+    struct RoundedNav {
+        stack: Vec<u8>,
+        page_mask: Rc<Cell<ContentMask<Pixels>>>,
+    }
+
+    impl Render for RoundedNav {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let mask = self.page_mask.clone();
+            navigation(
+                &Theme::DARK,
+                "nav",
+                &self.stack,
+                move |&page, _, _| {
+                    let mask = mask.clone();
+                    canvas(
+                        |_, _, _| (),
+                        move |_, (), window, _| {
+                            if page == 1 {
+                                mask.set(window.content_mask());
+                            }
+                        },
+                    )
+                    .size_full()
+                    .into_any_element()
+                },
+                |_, _| {},
+            )
+            .rounded_right(RADIUS)
+            .fading(0.5)
+        }
+    }
+
+    drive::hold();
+    cx.update(|cx| cx.set_global(design::Motion::default()));
+    let page_mask = Rc::new(Cell::new(ContentMask::default()));
+    let (view, cx) = cx.add_window_view(|_, _| RoundedNav {
+        stack: vec![0],
+        page_mask: page_mask.clone(),
+    });
+    let redraw = |cx: &mut VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+    };
+    cx.simulate_resize(gpui::size(px(W), px(300.0)));
+    redraw(cx);
+    let frame = cx.debug_bounds("nav").unwrap();
+    let assert_clip = |cx: &mut VisualTestContext| {
+        assert!(top_x(cx) > frame.origin.x);
+        let mask = page_mask.get();
+        assert_eq!(mask.round, frame);
+        assert_eq!(
+            mask.radii,
+            Corners {
+                top_right: px(RADIUS),
+                bottom_right: px(RADIUS),
+                ..Corners::default()
+            }
+        );
+    };
+
+    view.update(cx, |view, cx| {
+        view.stack.push(1);
+        cx.notify();
+    });
+    redraw(cx);
+    let duration = Duration::from_millis(design::animation::Motion::Page.duration_ms());
+    drive::advance(duration / 2);
+    page_mask.set(ContentMask::default());
+    redraw(cx);
+    assert_clip(cx);
+
+    drive::advance(duration);
+    redraw(cx);
+    page_mask.set(ContentMask::default());
+    let at = drag_right(cx, frame.center(), 4, 20.0);
+    assert_clip(cx);
+    cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
+}
