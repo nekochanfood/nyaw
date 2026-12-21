@@ -1,10 +1,11 @@
-// 「ゲームに転送」の 3D 合成動画を書き出す。
+// 「ゲームに転送」とパネル操作の 3D 合成動画を書き出す。
 // - wide （1280x720）: public/features/mirroring-forward-{dark,light}.{webm,webp}（ドキュメント用）
 // - about（1280x720）: public/about/forward-{dark,light}.{webm,webp}（About ページ用。左右端が切れる 4:5・1:1 枠でも中央に被写体を収める）
 // 事前に `cargo run -p studio -- forward` で UI 素材（plates/）を撮影しておき、このスクリプトで Three.js 合成 → ffmpeg エンコードを行う。
 //
 // 実行（apps/web/ から）:
 //   node studio/forward/export.mjs                    # wide / about の両方を dark と light で書き出す
+//   node studio/forward/export.mjs --variant panels   # パネルの操作 3 本。1 本だけなら個別の名前を指定する
 //   node studio/forward/export.mjs --variant about    # about のみ書き出す
 //   node studio/forward/export.mjs dark               # dark のみ書き出す
 //   node studio/forward/export.mjs --keyframes        # 検証用に代表フレームのみ書き出す（WebM は作らない）
@@ -12,20 +13,33 @@
 
 import { spawn } from "node:child_process";
 import { createReadStream, existsSync, statSync } from "node:fs";
-import { copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { readFile, copyFile, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
 import { dirname, extname, isAbsolute, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parseArgs } from "node:util";
 
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { ArrowSquareOut } from "@phosphor-icons/react/dist/csr/ArrowSquareOut";
+import { Link } from "@phosphor-icons/react/dist/csr/Link";
+import { Magnet } from "@phosphor-icons/react/dist/csr/Magnet";
+import { OBJLoader } from "three/addons/loaders/OBJLoader.js";
 import { chromium } from "@playwright/test";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const WEB_ROOT = resolve(HERE, "../..");
 const THREE_BUILD = join(WEB_ROOT, "node_modules/three/build");
 const FONTS_DIR = resolve(WEB_ROOT, "../nyaw/crates/design/fonts");
+const cuts = ["panel-reattach", "panel-depth", "slider-drag"];
 const VARIANTS = {
+  ...Object.fromEntries(
+    cuts.map((prefix) => [
+      prefix,
+      { width: 1280, height: 720, outDir: join(WEB_ROOT, "public/features"), prefix },
+    ]),
+  ),
   wide: {
     width: 1280,
     height: 720,
@@ -39,12 +53,6 @@ const VARIANTS = {
     prefix: "forward",
   },
 };
-
-const FPS = 60;
-const DURATION = 13.0;
-const POSTER_TIME = 3.25;
-const TOTAL_FRAMES = Math.round(DURATION * FPS);
-const POSTER_FRAME = Math.round(POSTER_TIME * FPS);
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -66,10 +74,17 @@ const { values, positionals } = parseArgs({
   },
 });
 
-const variantNames = values.variant === "all" ? Object.keys(VARIANTS) : [values.variant];
+const variantNames =
+  values.variant === "all"
+    ? ["wide", "about"]
+    : values.variant === "panels"
+      ? cuts
+      : [values.variant];
 for (const name of variantNames) {
   if (!Object.hasOwn(VARIANTS, name)) {
-    throw new Error(`Unknown variant: ${name} (expected wide, about, or all)`);
+    throw new Error(
+      `Unknown variant: ${name} (expected wide, about, all, panels, or ${cuts.join(", ")})`,
+    );
   }
 }
 
@@ -105,7 +120,53 @@ function isInside(root, target) {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-function startServer() {
+// SteamVR の部品をローカルの撮影ページだけに渡す。モデルもテクスチャも公開しない。
+async function controllerData() {
+  const name = "oculus_quest_plus_controller_right";
+  const steam = process.env.STEAMVR_DIR ?? "C:/Program Files (x86)/Steam/steamapps/common/SteamVR";
+  const folder = join(steam, "resources/rendermodels", name);
+  const { components } = JSON.parse(await readFile(join(folder, name + ".json"), "utf8"));
+  const loader = new OBJLoader();
+  for (const part of Object.values(components)) {
+    if (!part.filename) continue;
+    if (!isInside(folder, resolve(folder, part.filename))) throw new Error("Invalid model path");
+    const obj = loader.parse(await readFile(join(folder, part.filename), "utf8"));
+    if (obj.children.length !== 1) throw new Error("Unexpected mesh: " + part.filename);
+    part.geometry = obj.children[0].geometry.toJSON();
+  }
+  const work = await mkdtemp(join(tmpdir(), "nyaw-shading-"));
+  try {
+    const out = join(work, "lighting.json");
+    const installed = "C:/Program Files/Blender Foundation/Blender 5.1/blender.exe";
+    const blender = process.env.BLENDER ?? (existsSync(installed) ? installed : "blender");
+    console.log("Reading controller lighting from Blender...");
+    await run(blender, [
+      "-b",
+      resolve(WEB_ROOT, "../../assets/renders/source/ControllerRender.blend"),
+      "--python-exit-code",
+      "1",
+      "-P",
+      join(HERE, "controller_lighting.py"),
+      "--",
+      name,
+      join(folder, components.thumbstick.filename),
+      out,
+    ]);
+    const { stickPivot, ...lighting } = JSON.parse(await readFile(out, "utf8"));
+    components.thumbstick.motion.pivot = stickPivot;
+    const maps = {};
+    for (const key of ["color", "normal", "rough", "ao"]) {
+      maps[key] =
+        "data:image/png;base64," +
+        (await readFile(join(folder, name + "_" + key + ".png"), "base64"));
+    }
+    return JSON.stringify({ components, maps, lighting });
+  } finally {
+    await rm(work, { recursive: true, force: true });
+  }
+}
+
+function startServer(controller) {
   return new Promise((resolvePromise) => {
     const server = createServer((req, res) => {
       let pathname;
@@ -116,11 +177,27 @@ function startServer() {
         res.writeHead(400).end();
         return;
       }
+      if (controller && pathname === "/controller.json") {
+        res
+          .writeHead(200, { "Content-Type": "application/json", "Cache-Control": "no-store" })
+          .end(controller);
+        return;
+      }
+      if (pathname === "/dock-icons.json") {
+        const icons = [ArrowSquareOut, Magnet, Link].map((icon) =>
+          renderToStaticMarkup(createElement(icon, { size: 48, color: "white" })),
+        );
+        res.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(icons));
+        return;
+      }
       let root;
       let rel;
       if (pathname.startsWith("/three/")) {
         root = THREE_BUILD;
         rel = pathname.slice("/three/".length);
+      } else if (pathname.startsWith("/features/")) {
+        root = join(WEB_ROOT, "public/features");
+        rel = pathname.slice("/features/".length);
       } else if (pathname.startsWith("/fonts/")) {
         root = FONTS_DIR;
         rel = pathname.slice("/fonts/".length);
@@ -163,7 +240,8 @@ function startServer() {
   });
 }
 
-const server = await startServer();
+const needsController = variantNames.some((v) => v === "panel-depth" || v === "panel-reattach");
+const server = await startServer(needsController ? await controllerData() : null);
 const { port } = server.address();
 
 if (values.preview) {
@@ -215,10 +293,21 @@ try {
         pageError,
       ]);
 
+      const {
+        fps: FPS,
+        duration,
+        posterTime,
+        keyframes,
+      } = await page.evaluate(() => {
+        const { fps, duration, posterTime, keyframes } = window.__forward;
+        return { fps, duration, posterTime, keyframes };
+      });
+      const TOTAL_FRAMES = Math.round(FPS * duration);
+      const POSTER_FRAME = Math.round(FPS * posterTime);
       if (values.keyframes) {
         const kfDir = values.outDir ? resolve(values.outDir) : join(tmpdir(), "forward-keyframes");
         await mkdir(kfDir, { recursive: true });
-        const times = [1.0, 2.1, 3.25, 4.3, 6.4, 9.1, 10.2, 10.85];
+        const times = keyframes ?? [1.0, 2.1, 3.25, 4.3, 6.4, 9.1, 10.2, 10.85];
         for (const sec of times) {
           await page.evaluate((t) => window.__forward.render(t), sec);
           const buf = await page.screenshot({ type: "png" });
@@ -236,7 +325,7 @@ try {
 
       try {
         console.log(
-          `${variantName}/${theme}: rendering ${TOTAL_FRAMES} frames (${spec.width}x${spec.height}, ${DURATION}s @ ${FPS} FPS)...`,
+          `${variantName}/${theme}: rendering ${TOTAL_FRAMES} frames (${spec.width}x${spec.height}, ${duration}s @ ${FPS} FPS)...`,
         );
         for (let i = 0; i < TOTAL_FRAMES; i++) {
           await page.evaluate((frame) => window.__forward.renderFrame(frame), i);
@@ -278,7 +367,7 @@ try {
           "-deadline",
           "good",
           "-cpu-used",
-          "2",
+          cuts.includes(variantName) ? "4" : "2",
           webmTmp,
         ]);
 

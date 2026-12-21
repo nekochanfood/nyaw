@@ -66,7 +66,11 @@
       const preview = params.get("preview") === "1";
       const canvas = document.getElementById("stage");
 
-      const stage = await createForwardScene({ canvas, theme, variant });
+      const createScene =
+        variant === "wide" || variant === "about"
+          ? createForwardScene
+          : (await import("./panels.mjs")).createPanelScene;
+      const stage = await createScene({ canvas, theme, variant });
       window.__forward = stage;
 
       if (preview) {

@@ -132,6 +132,27 @@ skip = false # true なら写さない（決まった役割を写さないこと
 
 ## 3D 合成動画（`forward/`）
 
+転送とパネル操作の動画は、[撮影ルール](forward/RULES.md) に従い、`stage.mjs` の空間、視線の追従、レーザー、ポインタを使う。
+
+### パネルの操作
+
+`panels.mjs` は、`forward.toml` の配置と、`features.toml` で撮った設定画面とバーを使う。UI を変更したら元の素材を撮り直す。
+
+着脱と奥行きの撮影には SteamVR と Blender が必要。`STEAMVR_DIR` で SteamVR のインストール先、`BLENDER` で Blender の実行ファイルを指定できる。Windows の標準のインストール先では SteamVR と Blender 5.1 を自動で見つける。
+
+`controller_lighting.py` は [ControllerRender.blend](../../../assets/renders/source/ControllerRender.blend) から右手用の光源、背景光、材質の設定を読み出す。撮影ページは SteamVR の `oculus_quest_plus_controller_right` の部品別 OBJ と色、法線、粗さ、環境遮蔽のマップを使い、Three.js で各フレームの反射と陰影を計算する。モデルとテクスチャは撮影時だけ読み込み、公開するのは動画とポスターだけ。権利表記は[コントローラの出典](../../../assets/renders/acknowledgements.md)を参照。
+
+以下は `apps/web/` から実行する。
+
+```sh
+node studio/forward/export.mjs --variant panels                  # 3 本を両テーマで書き出す
+node studio/forward/export.mjs --variant panel-reattach --preview # 着脱とサイズ変更をプレビュー
+node studio/forward/export.mjs --variant panel-depth --keyframes  # スクロールと奥行き移動を静止画で確認
+node studio/forward/export.mjs --variant slider-drag light        # スライダーのライトテーマだけを書き出す
+```
+
+### ゲームに転送
+
 「画面とウィンドウのミラーリング」の「ゲームに転送」動画（`wide`: `public/features/mirroring-forward-{dark,light}.{webm,webp}`）と、About ページの特徴カルーセル用の動画（`about`: `public/about/forward-{dark,light}.{webm,webp}`。左右端が切れる 4:5・1:1 枠でも被写体が中央に収まる構図）は、2 段階で生成する。
 
 1. `forward.toml` で実際の nyaw からダッシュボードのバー・ナビゲーションバー（`nav-bar.webp`）・配置（`scene.json`）を `studio/forward/plates/` へ書き出す。
