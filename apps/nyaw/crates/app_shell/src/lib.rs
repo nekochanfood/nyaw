@@ -1,8 +1,12 @@
-//! nyaw の常駐画面を組み立て、ダッシュボードと通知のライフサイクルを調停する。
-use gpui::{Context, Entity, Window, div, prelude::*};
+//! nyaw の常駐画面を組み立て、ダッシュボードと通知のライフサイクルを調停する。フォーカスモード（[`focus`]）も切り替える。
+use std::time::Instant;
+
+use gpui::{Context, Entity, WeakEntity, Window, div, prelude::*};
 use kernel::{PanelCommand, PanelId, Settings};
 use preferences::Preferences;
 use ui::{PanelControl, PanelSpec};
+
+mod focus;
 
 /// 時計を載せるパネルとアプリ全体の操作を結ぶ。
 pub fn spec(
@@ -26,6 +30,12 @@ pub struct AppShell {
     locked: bool,
     movable: bool,
     wrist: Entity<wrist::Wrist>,
+    focus: focus::Focus,
+    /// フォーカスモードの HUD のパネルと中身（開いたら入る）。
+    hud: Option<(PanelId, WeakEntity<focus::FocusHud>)>,
+    /// 仕掛けたタイマーの時刻と世代（次に状態が変わる時刻に見直す。新しく仕掛けたら、古いタイマーは何もしない）。
+    wake_at: Option<Instant>,
+    wake: u64,
 }
 
 impl AppShell {
@@ -45,6 +55,11 @@ impl AppShell {
             shell.update(cx, |s, _| s.toast = Some(id));
         });
         cx.default_global::<PanelControl>().spawns.push(toast);
+        let shell = cx.entity();
+        let hud = focus::hud_spec(move |id, view, cx| {
+            shell.update(cx, |s, _| s.hud = Some((id, view)));
+        });
+        cx.default_global::<PanelControl>().spawns.push(hud);
         Self {
             debug,
             settings,
@@ -55,6 +70,10 @@ impl AppShell {
             locked: false,
             movable: false,
             wrist,
+            focus: focus::Focus::default(),
+            hud: None,
+            wake_at: None,
+            wake: 0,
         }
     }
 
@@ -90,6 +109,12 @@ impl AppShell {
         {
             dashboard::hide(*id, cx);
         }
+        // ロックダウン（セットアップ）を隠さないよう、フォーカスモードは何も出さずにオフへ戻す。
+        if entered && self.focus.on {
+            self.focus.reset();
+            self.apply_focus(cx);
+        }
+        self.sync_focus(open.as_ref().map(|(id, s)| (*id, s.clone())), cx);
         // ダッシュボードが出ている間だけ掴める。掴んだまま消えたら、ロックがその掴みを取り消して元の位置へ戻す。
         let movable = open
             .as_ref()
@@ -106,6 +131,12 @@ impl AppShell {
         if locked || !ui::tour::may_toggle(cx) {
             return;
         }
+        // フォーカスモードの間は開かず、HUD で知らせる。
+        if self.focus.on {
+            self.focus.attempt(Instant::now());
+            self.show_focus(cx);
+            return;
+        }
         match open {
             Some((id, status)) if status.as_ref().is_some_and(|s| s.hidden) => {
                 dashboard::show(id, cx)
@@ -113,6 +144,72 @@ impl AppShell {
             Some((id, _)) => dashboard::hide(id, cx),
             None => open_dashboard(self.settings, self.debug, false, cx),
         }
+    }
+}
+
+impl AppShell {
+    /// ショートカットの長押しを見て、フォーカスモードを切り替える。ロックダウン中と案内の最中は長押しを数えない。
+    /// `open` は開いているダッシュボードとその状態（オンにしたとき、出ていれば隠す）。
+    fn sync_focus(
+        &mut self,
+        open: Option<(PanelId, Option<kernel::PanelStatus>)>,
+        cx: &mut Context<Self>,
+    ) {
+        let ctl = cx.global::<PanelControl>();
+        let since = ctl
+            .panels
+            .get(&self.panel)
+            .and_then(|p| p.status.shortcut_since)
+            .filter(|_| !ctl.settings.lockdown && !ui::tour::running(cx));
+        self.focus.press(since);
+        if self.focus.step(Instant::now()) {
+            if self.focus.on
+                && let Some((id, status)) = open
+                && !status.is_some_and(|s| s.hidden)
+            {
+                dashboard::hide(id, cx);
+            }
+            self.apply_focus(cx);
+        }
+        self.show_focus(cx);
+    }
+
+    /// フォーカスモードの状態を、ほかの画面とカーネルへ伝える（手首と HUD 以外を隠し、操作を止める）。
+    fn apply_focus(&mut self, cx: &mut Context<Self>) {
+        let on = self.focus.on;
+        cx.set_global(ui::FocusMode(on));
+        let keep = on.then(|| self.hud.iter().map(|(id, _)| *id).collect());
+        ui::command(self.panel, PanelCommand::Isolate(keep), cx);
+    }
+
+    /// HUD に今の状態を出し、次に変わる時刻に見直すタイマーを仕掛ける。
+    fn show_focus(&mut self, cx: &mut Context<Self>) {
+        let now = Instant::now();
+        if let Some((_, view)) = &self.hud {
+            let hud = self.focus.hud(now);
+            let _ = view.update(cx, |v, cx| v.set(hud, cx));
+        }
+        let next = self.focus.next_change(now);
+        if next == self.wake_at {
+            return;
+        }
+        self.wake_at = next;
+        let Some(at) = next else {
+            return;
+        };
+        self.wake += 1;
+        let wake = self.wake;
+        let wait = at.saturating_duration_since(now);
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(wait).await;
+            let _ = this.update(cx, |s, cx| {
+                if s.wake == wake {
+                    s.wake_at = None;
+                    s.sync_dashboard(cx);
+                }
+            });
+        })
+        .detach();
     }
 }
 

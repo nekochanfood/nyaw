@@ -32,3 +32,14 @@ use profiler::Profiler;
 
 #[cfg(test)]
 mod test_util;
+
+/// フォーカスモード（[`focus_mode`]）。切り替えるのは app_shell で、ほかの画面は読むだけにする。
+#[derive(Debug, Default)]
+pub struct FocusMode(pub bool);
+
+impl gpui::Global for FocusMode {}
+
+/// フォーカスモード中か。この間は手首の時計だけを表示し、ダッシュボードと通知を出さない。保存せず、起動するとオフで始まる。
+pub fn focus_mode(cx: &App) -> bool {
+    cx.try_global::<FocusMode>().is_some_and(|f| f.0)
+}

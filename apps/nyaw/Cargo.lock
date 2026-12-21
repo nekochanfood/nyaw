@@ -203,7 +203,9 @@ name = "app_shell"
 version = "2026.0.6-dev.0"
 dependencies = [
  "dashboard",
+ "design",
  "gpui",
+ "i18n",
  "kernel",
  "plugins",
  "preferences",

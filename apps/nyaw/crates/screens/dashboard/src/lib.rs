@@ -52,6 +52,7 @@ pub use menu::*;
 use mirror::*;
 use now_playing::*;
 use parts::*;
+pub use qr::hud_spot;
 use screen::*;
 use tutorial::*;
 pub use tutorial::{COACH_M, COACH_PX, Spot as CoachSpot, coach_pose};

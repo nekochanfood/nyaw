@@ -194,6 +194,11 @@
     "ja": { "use": "セットアップ", "partOfSpeech": "Noun" }
   },
   {
+    "note": "ショートカットの長押しで切り替え、手首の時計だけを残してダッシュボードや通知を止めるモード",
+    "en": { "use": "Focus mode", "partOfSpeech": "Noun" },
+    "ja": { "use": "フォーカスモード", "partOfSpeech": "Noun", "avoid": ["フォーカス・モード", "集中モード"] }
+  },
+  {
     "note": "ダッシュボードの開閉などに割り当てる操作",
     "en": { "use": "Shortcut", "partOfSpeech": "Noun" },
     "ja": { "use": "ショートカット", "partOfSpeech": "Noun", "avoid": ["ショート・カット"] }

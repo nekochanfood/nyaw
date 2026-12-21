@@ -327,14 +327,20 @@ fn qr_follow() -> LazyFollow {
     LazyFollow::new(DISTANCE).at_height(HEIGHT).facing_head()
 }
 
-/// 頭にゆるく付いてくる、下寄りのパネル（ガイド、スピナー、結果を順に出す）。
-fn qr_spec<V: Render>(
-    build: impl FnOnce(PanelId, &mut Window, &mut Context<V>) -> V + 'static,
-) -> PanelSpec {
+/// 撮影ガイドを出す位置（頭から見た最初の姿勢と、頭にゆるく付いてくる HUD の追従）。フォーカスモードの表示も同じ所に出す。
+pub fn hud_spot() -> (Pose, LazyFollow) {
     let at = Pose::new(
         Vec3::new(0.0, HEIGHT, -DISTANCE),
         kernel::vr::Quat::IDENTITY,
     );
+    (at, qr_follow().hud())
+}
+
+/// 頭にゆるく付いてくる、下寄りのパネル（ガイド、スピナー、結果を順に出す）。
+fn qr_spec<V: Render>(
+    build: impl FnOnce(PanelId, &mut Window, &mut Context<V>) -> V + 'static,
+) -> PanelSpec {
+    let (at, follow) = hud_spot();
     PanelSpec::root(at, build)
         .in_view(at)
         .sized(
@@ -343,7 +349,7 @@ fn qr_spec<V: Render>(
         )
         .without_nav_bar()
         .without_resize()
-        .lazy_follow(qr_follow().hud())
+        .lazy_follow(follow)
 }
 
 /// 読めなかった理由（利用者に見せる文言を選ぶ）。
