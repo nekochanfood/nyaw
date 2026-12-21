@@ -53,7 +53,7 @@ compositor.workspace = true
 # QR コードリーダーの「コピー」で、文字をクリップボードへ写す（src/clipboard.rs。Linux と同じ版）。
 arboard = { version = "3.7", default-features = false }
 # `#[implement]`（src/windows/drop.rs）が直接のクレートを必要とする（windows と同じ版）。
-windows-core = "0.61"
+windows-core = "0.62"
 windows = { version = "0.61.3", features = [
     # 取得元で選択されている文字の読み取り（UI Automation）
     "Win32_UI_Accessibility",

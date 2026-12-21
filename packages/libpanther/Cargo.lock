@@ -1499,7 +1499,7 @@ dependencies = [
  "wayland-protocols-wlr",
  "wayland-server",
  "windows 0.61.3",
- "windows-core 0.61.2",
+ "windows-core 0.62.2",
  "wl-clipboard-rs",
  "wm",
  "x11rb 0.14.0",
