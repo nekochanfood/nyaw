@@ -6,15 +6,23 @@ import { fumadocsMdx } from "fumadocs-mdx/vite";
 import { defineConfig } from "vite";
 
 import { alias } from "./alias.ts";
+import source from "./source.config.ts";
+import { remarkMediaTodo } from "./src/docs/remarkMediaTodo.ts";
 
-export default defineConfig({
+export default defineConfig(({ command, isPreview }) => ({
   resolve: { alias },
   plugins: [
     // MDX とコレクションの定義（fumadocs-mdx/macro）を変換する。ほかのプラグインより先に処理する
-    fumadocsMdx({ index: false }),
+    fumadocsMdx({
+      index: false,
+      globalOptions:
+        command === "serve" && !isPreview
+          ? { mdxOptions: { ...source.mdxOptions, remarkPlugins: [remarkMediaTodo] } }
+          : undefined,
+    }),
     cloudflare({ viteEnvironment: { name: "ssr" } }),
     tailwindcss(),
     tanstackStart(),
     react(),
   ],
-});
+}));
