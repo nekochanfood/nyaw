@@ -458,3 +458,23 @@ fn cards_swipe_away(cx: &mut TestAppContext) {
     let left = cx.update(|_, cx| cx.global::<PanelControl>().notifications.len());
     assert_eq!(left, 3, "通知一覧からは削除しない");
 }
+
+/// コンパクトのコンポーズモードの間は、時計を注視しても手首へ移らず HUD に残る（上の弧のボタンと重なるため）。
+#[gpui::test]
+fn the_toast_stays_off_the_wrist_while_composing(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| Toast::new(TOAST, WRIST, cx));
+    cx.update(|_, cx| {
+        cx.default_global::<preferences::State>()
+            .current
+            .dashboard_style = preferences::DashboardStyle::Compact;
+    });
+    set(cx, |c| {
+        c.summoned = true;
+        c.notifications = Arc::from([note(1, None)]);
+        c.panels.entry(WRIST).or_default().status.gazed = true;
+    });
+    assert_eq!(place(&view, cx), Place::Hud);
+    set(cx, |c| c.summoned = false);
+    finish_out(&view, cx);
+    assert_eq!(place(&view, cx), Place::Wrist, "終えたら手首へ移る");
+}
