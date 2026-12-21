@@ -21,7 +21,7 @@ const RADIUS: f32 = FACE_PX / 2.0 + RIM + BUTTON / 2.0;
 /// 面（影の余白を除く）の一辺（px）。外側のボタンが収まる正方形。
 const SIDE: f32 = 2.0 * (RADIUS + BUTTON / 2.0 + GAP);
 /// ウィンドウの一辺（px）。
-const RES: u32 = SIDE as u32 + 2 * components::PANEL_MARGIN as u32;
+pub const RES: u32 = SIDE as u32 + 2 * components::PANEL_MARGIN as u32;
 /// 手首の文字盤の面（直径の正方形）を 1 とした、このパネルの面の範囲（[`kernel::Parent::over`]）。文字盤と中心を
 /// そろえる。
 const AREA: [f32; 4] = {

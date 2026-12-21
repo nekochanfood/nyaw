@@ -22,6 +22,7 @@ mod keyboard_hands;
 mod keyboard_shots;
 mod look;
 mod look_aod;
+mod look_compose;
 mod look_keyboards;
 mod look_nav_title;
 mod look_preedit;
@@ -87,6 +88,7 @@ const CASES: &[Case] = &[
     ("keyboard_shots", || report(keyboard_shots::main)),
     ("look", || report(look::main)),
     ("look_aod", || report(look_aod::main)),
+    ("look_compose", || report(look_compose::main)),
     ("look_keyboards", || report(look_keyboards::main)),
     ("look_preedit", || report(look_preedit::main)),
     ("look_nav_title", || report(look_nav_title::main)),

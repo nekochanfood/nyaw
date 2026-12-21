@@ -1,0 +1,77 @@
+//! 見た目の確認用: コンパクトのコンポーズモード（手首の文字盤の周りのボタン）を、テーマを切り替えながら実 GPU で描画し、
+//! `target/tmp/look-compose-<テーマ>.bmp` に書き出す（透明の上に描画するため、ボタンだけが表示される。中央の空いた円が
+//! 文字盤の位置）。
+
+use std::{cell::RefCell, rc::Rc, time::Duration};
+
+use design::Mode;
+use gpui::AppContext;
+use ui::{PanelControl, capture, open_panel_window};
+
+pub fn main() {
+    if !crate::common::should_run("look_compose") {
+        return;
+    }
+    let shots = Rc::new(RefCell::new(Vec::new()));
+    let out = shots.clone();
+    ui::application().run(move |cx| {
+        design::font::install(cx);
+        design::corner::install();
+        // 下の弧に QR コードリーダーも並ぶよう、写し取れることにする。
+        cx.default_global::<PanelControl>().capture_available = true;
+        let summon: dashboard::Summon = |from, opened| {
+            ui::PanelSpec::spawn(from, |id, _, cx| {
+                opened(id, cx);
+                testing::Testing::new(id)
+            })
+        };
+        // ボタンの状態と操作はダッシュボードの本体が持つので、先に開く。
+        let bar = dashboard::spec(|_, _| {}, summon, summon, false);
+        open_panel_window(cx, (1024, 118), move |window, cx| {
+            bar.build(1, window, cx)
+                .downcast::<dashboard::Dashboard>()
+                .expect("dashboard view")
+        })
+        .expect("cannot open the dashboard");
+        let spec = dashboard::compose_spec(0, |_, _| {}, cx).expect("the dashboard is open");
+        let res = (dashboard::COMPOSE_PX, dashboard::COMPOSE_PX);
+        let window = open_panel_window(cx, res, move |window, cx| {
+            spec.build(2, window, cx)
+                .downcast::<dashboard::Compose>()
+                .expect("compose view")
+        })
+        .expect("cannot open the compose panel");
+        cx.spawn(async move |cx| {
+            for (name, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
+                cx.update(|cx| cx.set_global(mode));
+                let mut last = None;
+                for _ in 0..6 {
+                    cx.background_executor()
+                        .timer(Duration::from_millis(100))
+                        .await;
+                    let frame = cx
+                        .update_window(window.into(), |_, window, cx| capture(window, cx))
+                        .expect("window is closed");
+                    last = frame.ok().filter(|f| f.width == res.0);
+                }
+                out.borrow_mut().push((name, last.expect("captured")));
+            }
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
+    let shots = shots.take();
+    assert_eq!(shots.len(), 2);
+    for (name, frame) in shots {
+        crate::look::save(&frame, &format!("target/tmp/look-compose-{name}.bmp"));
+        let drawn = frame
+            .rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| p[3] == 255)
+            .count();
+        assert!(drawn > 1000, "{name}: only {drawn} opaque px");
+        println!("look_compose: {name} ok ({drawn} opaque px)");
+    }
+}
