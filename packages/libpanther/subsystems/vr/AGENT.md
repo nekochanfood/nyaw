@@ -111,5 +111,5 @@ Linux の OpenXR は [明示 API Layer](../../../../apps/nyaw/installer/openxr-q
   - **主アプリの切り替え**: `set_primary_app` と `set_focused_app`。候補のプロセス名でクライアントを引くため、名前がちょうど 1 つに一致するときだけ効く。
   - **クロマキー**: `set_chroma_key` で、主アプリのパススルーに掛けるパラメータを渡す。
   - 接続は、主アプリの判別を行う背景スレッド（`Clients`）とは別に 1 つ持つ。読み取りと操作はそちらで行う。
-- **ゲームへの入力の遮断**（`VrBackend::block_app_input`。呼ぶ条件は OpenVR と同じで、`overlay` の暗転中など）: OpenXR では Monado 系のランタイム（Linux のみ、libmonado API 1.6 以上）だけが対応する。対象はコントローラの入力だけで、姿勢・ハンドトラッキング・出力（振動）は止めない。SteamVR のダッシュボード表示中は奪わない条件は OpenVR 側だけにある。ライフサイクル（終了・入れ替わり・起動時の残存）の詳細は [`monado`](monado/AGENT.md) と [`openxr_scene`](openxr_scene/AGENT.md) を参照。
+- **ゲームへの入力の遮断**（`VrBackend::block_app_input`。呼ぶ条件は OpenVR と同じで、`overlay` の暗転中やレーザーがパネルを指している間）: OpenXR では Monado 系のランタイム（Linux のみ、libmonado API 1.6 以上）だけが対応する。対象はコントローラの入力だけで、姿勢・ハンドトラッキング・出力（振動）は止めない。SteamVR のダッシュボード表示中は奪わない条件は OpenVR 側だけにある。ライフサイクル（終了・入れ替わり・起動時の残存）の詳細は [`monado`](monado/AGENT.md) と [`openxr_scene`](openxr_scene/AGENT.md) を参照。
 - **実機検証の範囲**: OpenVR は null ドライバ環境での接続および Vulkan オーバーレイ送信まで、Windows と Linux の両方で検証済み（Linux では SteamVR のコンポジタに VR のパネルが合成されることも確認した）。OpenXR は Monado 環境（Windows）でのオーバーレイ表示まで検証済みで、Linux では未検証である。実機コントローラの完全な挙動検証は継続課題である。

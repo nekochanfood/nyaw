@@ -219,7 +219,8 @@ pub enum Setting {
     LaserLength(f32),
     /// カーソルの大きさの倍率（`overlay.cursor_scale`。範囲に収め、刻みに丸める）。
     CursorScale(f32),
-    /// ダッシュボード表示中にゲームへの入力をブロックするか（`overlay.block_input`）。
+    /// レーザーがパネルを指している間もゲームへの入力をブロックするか（`overlay.block_input`）。ダッシュボード表示中は常に
+    /// ブロックする。
     BlockInput(bool),
     /// 背景の暗幕（[`overlay::Overlay::set_veil`]）の濃さ（`overlay.veil_opacity`）。0 で暗くせず、1 で真っ黒になる。範囲に収め、刻みに丸める。
     /// 表示中に変更した場合も即座に反映される。

@@ -401,7 +401,7 @@ gaze_angle = "Wake angle"
 aod = "When not looking"
 
 [settings.input]
-block_input = "Block game input while interacting"
+block_input = "Block game input while pointing at a screen"
 dominant_hand = "Dominant hand"
 right = "Right"
 left = "Left"

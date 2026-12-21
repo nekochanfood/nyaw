@@ -563,7 +563,8 @@ pub struct Overlay {
     release_deg: Option<f32>,
     /// カーソルサイズ倍率（[`Overlay::set_cursor_scale`]）。`None` で等倍。
     cursor_scale: Option<f32>,
-    /// 暗転中もゲームへの入力を通す（[`Overlay::set_block_input`]）。既定（`false`）は入力を遮断する。
+    /// レーザーがパネルを指している間もゲームへの入力を通す（[`Overlay::set_block_input`]）。既定（`false`）は遮断する。
+    /// 暗転中はこの値によらず遮断する。
     pass_input: bool,
     /// 暗転の濃さ（[`Overlay::set_veil_opacity`]）。`None` で既定値 [`VEIL`]。
     veil_opacity: Option<f32>,
