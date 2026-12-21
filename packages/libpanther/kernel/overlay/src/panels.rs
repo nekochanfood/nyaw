@@ -60,6 +60,7 @@ impl Overlay {
             stay_awake: false,
             pass_through: false,
             open_top: 0.0,
+            round: false,
             input_blocked: false,
             fade_only: false,
             capture: false,
@@ -458,6 +459,12 @@ impl Overlay {
     /// （候補欄を出し入れするキーボード）で、何も描いていない所に当たらないようにする。
     pub fn set_open_top(&mut self, id: PanelId, height: f32) {
         self.panels[id].open_top = height;
+    }
+
+    /// レーザーが当たるのを、面（ウィンドウ全体）に内接する円の中だけにする。角に何も描かないパネルで、角に当たらない
+    /// ようにする。
+    pub fn set_round(&mut self, id: PanelId, round: bool) {
+        self.panels[id].round = round;
     }
 
     /// 中身の入力を止める（レーザーは指し、掴む・角で大きさを変える操作はできる。`false` で解除）。
