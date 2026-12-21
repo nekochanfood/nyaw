@@ -256,6 +256,8 @@ appearance_title = "外観の選択"
 appearance_description = "テーマと、ボタンなどのアクセントカラーを選択します。"
 wrist_title = "文字盤の選択"
 wrist_description = "左右にスクロールして選択し、「設定する」で確定します。"
+style_title = "ダッシュボードのスタイル"
+style_description = "ショートカットを2回押したときの出方を選びます。イマーシブは正面にダッシュボードを出し、コンパクトは手首の時計の周りにボタンを出します。あとから設定で変えられます。"
 auto_launch_title = "自動起動の設定"
 auto_launch_description = "SteamVR の起動に合わせて、nyaw を自動で起動します。"
 auto_launch_off = "手動で起動する"
@@ -539,9 +541,14 @@ mid = "中"
 high = "高"
 
 [settings.dashboard]
+style = "ダッシュボードのスタイル"
 distance = "ダッシュボードの距離"
 height = "ダッシュボードの高さ"
 dim = "ダッシュボード表示時の背景の暗さ"
+
+[settings.dashboard.styles]
+immersive = "イマーシブ"
+compact = "コンパクト"
 
 [settings.notifications]
 position = "視界端の通知位置"

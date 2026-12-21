@@ -101,7 +101,17 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
         kit.app(|cx| preferences::get(cx)).wrist_design,
         WristDesign::Zoom
     );
-    // novr モードでは SteamVR のステップは表示されず、文字盤の次が完了画面になる（戻る際も省略される）。
+    kit.click("setup-next");
+
+    // スタイル: 選ぶとすぐに替わる。既定はイマーシブ。
+    assert_eq!(kit.read(|v| v.step()), Step::Style);
+    let style = |kit: &mut NoVrKit<SetupWizard>| kit.app(|cx| preferences::get(cx)).dashboard_style;
+    assert_eq!(style(&mut kit), preferences::DashboardStyle::Immersive);
+    kit.click("setup-style-compact");
+    assert_eq!(style(&mut kit), preferences::DashboardStyle::Compact);
+    kit.click("setup-style-immersive");
+    assert_eq!(style(&mut kit), preferences::DashboardStyle::Immersive);
+    // novr モードでは SteamVR のステップは表示されず、スタイルの次が完了画面になる（戻る際も省略される）。
     kit.click("setup-next");
 
     // 完了画面: 「完了」ボタンは無く、左下の「戻る」だけ。下に左手のコントローラを映し、ショートカット（novr は Index
@@ -118,7 +128,7 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     );
     // 戻るとロックダウンをかけ直す。二回押しても完了しない。
     kit.click("setup-back").step();
-    assert_eq!(kit.read(|v| v.step()), Step::Wrist);
+    assert_eq!(kit.read(|v| v.step()), Step::Style);
     assert!(kit.kernel.settings().lockdown);
     press_x_twice(&mut kit);
     assert!(!kit.app(|cx| preferences::get(cx)).setup_done);
@@ -155,7 +165,7 @@ fn openvr_asks_whether_to_launch_with_steamvr(cx: &mut TestAppContext) {
     // OpenVR バックエンドのみが自動起動の切り替えに対応する（モックで OpenVR を模倣）。
     kit.kernel.subsystems.backend.auto_launch = Some(false);
     kit.step();
-    for _ in 0..5 {
+    for _ in 0..6 {
         kit.click("setup-next");
     }
     assert_eq!(kit.read(|v| v.step()), Step::AutoLaunch);

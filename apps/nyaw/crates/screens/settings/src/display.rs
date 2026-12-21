@@ -1,4 +1,4 @@
-//! 表示（`settings-display`）: ダッシュボード配置・背景の暗さ・通知アンカー位置・距離 LOD 品質・ミラーリング方式・上限 FPS。
+//! 表示（`settings-display`）: ダッシュボードのスタイルと配置・背景の暗さ・通知アンカー位置・距離 LOD 品質・ミラーリング方式・上限 FPS。
 //! いずれも 1〜2 行の設定のため詳細画面には分離せず、見出し付きグループで並べる。
 
 use design::Theme;
@@ -8,7 +8,7 @@ use kernel::{
     LodQuality, Setting,
     desktop::{self, MonitorCapture},
 };
-use preferences::{NotificationAnchor, Preference};
+use preferences::{DashboardStyle, NotificationAnchor, Preference};
 
 use crate::{ROW_SLIDER_PX, Settings};
 
@@ -34,7 +34,28 @@ pub(crate) fn page(
         i18n::t(cx, "settings.dashboard.distance"),
         i18n::t(cx, "settings.dashboard.height"),
     );
+    // スタイル: 正面にバーを出す（イマーシブ）か、手首の周りにボタンを出す（コンパクト）か。
+    let style = s.select(
+        theme,
+        window,
+        cx,
+        "setting-dashboard-style",
+        &design::icons::LAYOUT,
+        i18n::t(cx, "settings.dashboard.style"),
+        saved.dashboard_style,
+        DashboardStyle::ALL
+            .map(|style| {
+                let (id, key) = match style {
+                    DashboardStyle::Immersive => ("setting-style-immersive", "immersive"),
+                    DashboardStyle::Compact => ("setting-style-compact", "compact"),
+                };
+                (id, i18n::t(cx, &format!("settings.dashboard.styles.{key}")), style)
+            })
+            .to_vec(),
+        Preference::DashboardStyle,
+    );
     let dashboard = [
+        style,
         placement_slider(
             theme,
             window,

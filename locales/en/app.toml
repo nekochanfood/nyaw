@@ -256,6 +256,8 @@ appearance_title = "Choose your look"
 appearance_description = "Choose a theme and an accent colour for buttons and other elements."
 wrist_title = "Choose your watch face"
 wrist_description = "Scroll left or right to choose, then press Set to confirm."
+style_title = "Choose a dashboard style"
+style_description = "Choose what appears when you press the shortcut twice. Immersive shows the dashboard in front of you; Compact shows buttons around your watch. You can change this later in Settings."
 auto_launch_title = "Choose how nyaw starts"
 auto_launch_description = "Start nyaw automatically when SteamVR starts."
 auto_launch_off = "Start manually"
@@ -539,9 +541,14 @@ mid = "Medium"
 high = "High"
 
 [settings.dashboard]
+style = "Dashboard style"
 distance = "Dashboard distance"
 height = "Dashboard height"
 dim = "Background dimming"
+
+[settings.dashboard.styles]
+immersive = "Immersive"
+compact = "Compact"
 
 [settings.notifications]
 position = "Notification position at view edge"
