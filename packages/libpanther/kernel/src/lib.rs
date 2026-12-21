@@ -63,6 +63,11 @@ pub enum PanelCommand {
     /// ほかのパネルを隠し、残したパネルも含めてレーザー、パネルの操作、差し込まれた操作を止める。後から送った方で置き換える。
     /// 設定ファイルには永続化しない。
     Isolate(Option<Vec<PanelId>>),
+    /// 呼び出しを始める・終える（`Overlay::set_summoned`。どのパネルから送っても同じ）。終えると、呼び出しに従うパネル
+    /// （[`PanelCommand::FollowSummon`]）を隠し、始めると今の頭の前に同じ並びで出す。設定ファイルには永続化しない。
+    Summon(bool),
+    /// このパネルを、呼び出しに従うパネルにする（`Overlay::set_follow_summon`）。
+    FollowSummon(bool),
     /// 掴んで大きさを変えられるか（`Overlay::set_resizable`）。
     Resizable(bool),
     /// 角を掴んで縦横の解像度を変えられるようにする（`Overlay::set_corner_resize`。`None` で戻す）。
@@ -1314,6 +1319,15 @@ impl<B: VrBackend> Kernel<B> {
                 });
                 self.overlay
                     .set_isolation(&mut self.subsystems.backend, keep)
+            }
+            PanelCommand::Summon(on) => {
+                let head = self.hmd().leveled();
+                self.overlay
+                    .set_summoned(&mut self.subsystems.backend, on, head)
+            }
+            PanelCommand::FollowSummon(on) => {
+                self.overlay
+                    .set_follow_summon(&mut self.subsystems.backend, panel, on)
             }
             PanelCommand::Lockdown(on) => {
                 if on {
