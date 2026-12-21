@@ -276,9 +276,19 @@ fn the_dashboard_showing_is_the_summon(cx: &mut TestAppContext) {
             (ctl.summoned, summons)
         })
     };
-    assert_eq!(set_hidden(cx, false), (true, vec![PanelCommand::Summon(true)]));
-    assert_eq!(set_hidden(cx, false), (true, vec![]), "変わらなければ送らない");
-    assert_eq!(set_hidden(cx, true), (false, vec![PanelCommand::Summon(false)]));
+    assert_eq!(
+        set_hidden(cx, false),
+        (true, vec![PanelCommand::Summon(true)])
+    );
+    assert_eq!(
+        set_hidden(cx, false),
+        (true, vec![]),
+        "変わらなければ送らない"
+    );
+    assert_eq!(
+        set_hidden(cx, true),
+        (false, vec![PanelCommand::Summon(false)])
+    );
 }
 
 /// コンパクトでは、二回押しでダッシュボードを出さずにコンポーズモードを切り替え、その間を呼び出しとする。

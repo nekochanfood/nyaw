@@ -269,9 +269,13 @@ impl Render for Compose {
                     Variant::Default
                 };
                 let button = match e.glyph {
-                    Glyph::Icon(icon) => components::icon_button(&theme, e.key, icon, e.label, variant),
-                    Glyph::Image(image) => components::round_button(&theme, e.key, e.label, variant)
-                        .child(img(image).size(px(font_size::LG))),
+                    Glyph::Icon(icon) => {
+                        components::icon_button(&theme, e.key, icon, e.label, variant)
+                    }
+                    Glyph::Image(image) => {
+                        components::round_button(&theme, e.key, e.label, variant)
+                            .child(img(image).size(px(font_size::LG)))
+                    }
                 };
                 let (act, dashboard) = (e.act, dashboard.clone());
                 let button = button.on_click(move |_, _, cx| {

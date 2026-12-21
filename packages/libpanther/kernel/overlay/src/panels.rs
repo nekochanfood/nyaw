@@ -648,7 +648,10 @@ impl Overlay {
                 p.pose = head * rel;
                 p.stashed = None;
             } else {
-                let held = self.hands.values().any(|h| h.dragging.is_some_and(|d| d.0 == id));
+                let held = self
+                    .hands
+                    .values()
+                    .any(|h| h.dragging.is_some_and(|d| d.0 == id));
                 if !p.follows_summon
                     || p.closed
                     || p.parent.is_some()

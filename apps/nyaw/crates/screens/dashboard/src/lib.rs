@@ -46,8 +46,8 @@ mod tutorial;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use bar::bar_button_u;
-pub use compose::{Compose, RES as COMPOSE_PX, compose_spec};
 use bar::*;
+pub use compose::{Compose, RES as COMPOSE_PX, compose_spec};
 use launcher::*;
 use media_apps::*;
 pub use menu::*;

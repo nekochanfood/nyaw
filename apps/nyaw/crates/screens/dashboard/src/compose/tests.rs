@@ -24,7 +24,9 @@ fn compact_opens_screens_on_their_own_and_closes_them_again(cx: &mut TestAppCont
     let primary = |cx: &mut VisualTestContext| {
         cx.update(|_, cx| {
             let entries = bar.read(cx).entries(cx);
-            let quick = entries.iter().find(|e| e.key.as_ref() == "dashboard-quick-settings");
+            let quick = entries
+                .iter()
+                .find(|e| e.key.as_ref() == "dashboard-quick-settings");
             quick.unwrap().primary
         })
     };

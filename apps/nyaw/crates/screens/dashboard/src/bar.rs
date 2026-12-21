@@ -80,7 +80,8 @@ impl Dashboard {
             .detach();
         cx.observe_global::<PanelControl>(Self::follow_placement)
             .detach();
-        cx.observe_global::<PanelControl>(Self::follow_style).detach();
+        cx.observe_global::<PanelControl>(Self::follow_style)
+            .detach();
         // セットアップの後などに頼まれたら、チュートリアルを始める（`tutorial.rs`）。
         cx.observe_global::<PanelControl>(Self::follow_tutorial)
             .detach();
@@ -610,7 +611,11 @@ impl Dashboard {
     /// 配信 `id` が、しまわずに見えているか。
     pub(crate) fn stream_shown(&self, id: PanelId, cx: &App) -> bool {
         let hidden = (cx.global::<PanelControl>().panels.get(&id)).is_some_and(|p| p.status.hidden);
-        !hidden && self.streams.iter().any(|s| s.panel() == Some(id) && !s.stashed)
+        !hidden
+            && self
+                .streams
+                .iter()
+                .any(|s| s.panel() == Some(id) && !s.stashed)
     }
 
     /// しまっていた配信 `id` を、はめずに、画面が立つ所（[`screen_placed`]）へ出す（コンパクト）。

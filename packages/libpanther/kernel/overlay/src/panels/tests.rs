@@ -622,8 +622,14 @@ fn isolation_hides_the_rest_and_stops_pointing() {
 fn summon_hides_followers_and_brings_them_before_the_new_head() {
     let (mut vr, mut ov) = setup();
     let add = |ov: &mut Overlay, vr: &mut Subsystems<MockBackend>, key: &str| {
-        ov.add_panel(&mut vr.backend, key, at(0.0, 0.0, -1.0), Vec2::ONE, (100, 100))
-            .unwrap()
+        ov.add_panel(
+            &mut vr.backend,
+            key,
+            at(0.0, 0.0, -1.0),
+            Vec2::ONE,
+            (100, 100),
+        )
+        .unwrap()
     };
     let (stays, own, worn) = (
         add(&mut ov, &mut vr, "stays"),
@@ -650,8 +656,16 @@ fn summon_hides_followers_and_brings_them_before_the_new_head() {
     let p = ov.panel(0);
     assert!(!p.hidden);
     // 左を向いた頭の 1m 前方 = −X 方向。向きも頭と同じだけ回る。
-    assert!(p.pose.position.distance(Vec3::new(0.0, 1.5, 0.0)) < 1e-4, "{:?}", p.pose);
-    assert!(p.pose.orientation.dot(turned.orientation * facing).abs() > 0.99999, "{:?}", p.pose);
+    assert!(
+        p.pose.position.distance(Vec3::new(0.0, 1.5, 0.0)) < 1e-4,
+        "{:?}",
+        p.pose
+    );
+    assert!(
+        p.pose.orientation.dot(turned.orientation * facing).abs() > 0.99999,
+        "{:?}",
+        p.pose
+    );
     assert!(ov.panel(own).hidden, "パネル自身の非表示要求は残る");
 }
 

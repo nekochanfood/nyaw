@@ -33,7 +33,11 @@ fn compact_steps_explain_the_ring_instead_of_the_bar() {
 fn compact_texts_exist() {
     for name in COMPACT_TEXTS {
         let key = text_key(name, true);
-        assert_ne!(i18n::translate(i18n::Lang::SOURCE, &key), key.as_str(), "{key}");
+        assert_ne!(
+            i18n::translate(i18n::Lang::SOURCE, &key),
+            key.as_str(),
+            "{key}"
+        );
     }
 }
 

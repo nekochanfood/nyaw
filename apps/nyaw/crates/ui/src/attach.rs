@@ -304,7 +304,9 @@ impl NavMenu {
             .panels
             .get(&self.owner)
             .is_some_and(|p| p.blocked);
-        if attached_to_dock(self.owner, cx) != self.docked || (blocked && !cx.global::<PanelControl>().summoned) {
+        if attached_to_dock(self.owner, cx) != self.docked
+            || (blocked && !cx.global::<PanelControl>().summoned)
+        {
             if !std::mem::replace(&mut self.closing, true) {
                 command(self.panel, PanelCommand::Close, cx);
             }

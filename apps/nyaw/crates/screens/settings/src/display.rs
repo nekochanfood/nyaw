@@ -49,7 +49,11 @@ pub(crate) fn page(
                     DashboardStyle::Immersive => ("setting-style-immersive", "immersive"),
                     DashboardStyle::Compact => ("setting-style-compact", "compact"),
                 };
-                (id, i18n::t(cx, &format!("settings.dashboard.styles.{key}")), style)
+                (
+                    id,
+                    i18n::t(cx, &format!("settings.dashboard.styles.{key}")),
+                    style,
+                )
             })
             .to_vec(),
         Preference::DashboardStyle,

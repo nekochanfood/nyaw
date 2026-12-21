@@ -140,7 +140,11 @@ pub fn dock_slot(cx: &App) -> Option<(PanelId, f32)> {
 /// 呼び出しを始める・終える（[`PanelCommand::Summon`]。`from` は送るパネル）。変わらなければ何もしない
 /// （受け渡し口を書き換えないので、受け渡し口を見張るビューから毎回呼んでよい）。
 pub fn summon(from: PanelId, on: bool, cx: &mut App) {
-    if cx.try_global::<PanelControl>().map_or(false, |c| c.summoned) == on {
+    if cx
+        .try_global::<PanelControl>()
+        .map_or(false, |c| c.summoned)
+        == on
+    {
         return;
     }
     cx.default_global::<PanelControl>().summoned = on;

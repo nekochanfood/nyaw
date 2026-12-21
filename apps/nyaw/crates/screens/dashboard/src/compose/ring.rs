@@ -58,7 +58,11 @@ mod tests {
             assert!((d - (SIZE + GAP)).abs() < 1e-3, "{d}");
         }
         assert!((at[0].0 + at[3].0).abs() < 1e-3 && (at[0].1 - at[3].1).abs() < 1e-3);
-        assert_eq!(place(1, false, R, SIZE, GAP), vec![(0.0, R)], "1 つなら真下");
+        assert_eq!(
+            place(1, false, R, SIZE, GAP),
+            vec![(0.0, R)],
+            "1 つなら真下"
+        );
     }
 
     /// 並べられる数だけ並べても、端のボタンは真横の手前に収まる。

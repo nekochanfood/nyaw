@@ -4,8 +4,8 @@
 
 use app_shell::AppShell as Wrist;
 use gpui::TestAppContext;
-use preferences::{DashboardStyle, Preference};
 use kernel::PanelCommand;
+use preferences::{DashboardStyle, Preference};
 use testkit::{Button, Driver, NoVrKit, Pose, Quat, Vec3};
 
 /// Frames for a click to take effect (open a panel, apply its commands, hand the status back).
@@ -56,7 +56,11 @@ fn compose_mode_opens_screens_that_follow_it(cx: &mut TestAppContext) {
     let mut kit = compact(&mut *cx);
     press_x_twice(&mut kit);
     let ring = kit.find("compose").expect("the buttons show");
-    assert_eq!(kit.kernel.panel(ring).parent.map(|p| p.panel), Some(0), "on the wrist");
+    assert_eq!(
+        kit.kernel.panel(ring).parent.map(|p| p.panel),
+        Some(0),
+        "on the wrist"
+    );
     let bar = kit.read(|w| w.dashboard).expect("dashboard");
     assert!(kit.kernel.status(bar).hidden, "the bar stays hidden");
 
@@ -140,7 +144,10 @@ fn the_compact_tour_explains_the_buttons_on_the_wrist(cx: &mut TestAppContext) {
     press_x_twice(&mut kit);
     assert!(!kit.kernel.status(screen).hidden);
     assert!(kit.kernel.panel(coach).lazy_follow.is_none());
-    assert!(kit.find("tutorial-done").is_some(), "closing and opening is done");
+    assert!(
+        kit.find("tutorial-done").is_some(),
+        "closing and opening is done"
+    );
 
     for step in &COMPACT_STEPS[4..] {
         click(&mut kit, "tutorial-next");

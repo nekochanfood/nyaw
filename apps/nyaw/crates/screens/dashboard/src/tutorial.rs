@@ -216,10 +216,7 @@ fn texts(
 ) -> (SharedString, SharedString) {
     let t = |name: &str| i18n::t(cx, &text_key(name, compact));
     match step {
-        Step::Intro => (
-            i18n::t(cx, "tutorial.intro_title"),
-            t("intro_body"),
-        ),
+        Step::Intro => (i18n::t(cx, "tutorial.intro_title"), t("intro_body")),
         Step::Ring => (t("ring_title"), t("ring_body")),
         Step::Bar => (
             i18n::t(cx, "tutorial.bar_title"),
@@ -228,7 +225,11 @@ fn texts(
         Step::Toggle => (
             t("toggle_title"),
             match shortcut {
-                Some(button) => i18n::tf(cx, &text_key("toggle_body", compact), &[("button", &button)]),
+                Some(button) => i18n::tf(
+                    cx,
+                    &text_key("toggle_body", compact),
+                    &[("button", &button)],
+                ),
                 None => t("toggle_body_any"),
             },
         ),
@@ -236,10 +237,7 @@ fn texts(
             i18n::t(cx, "tutorial.menu_title"),
             i18n::t(cx, "tutorial.menu_body"),
         ),
-        Step::QuickSettings => (
-            i18n::t(cx, "tutorial.quick_title"),
-            t("quick_body"),
-        ),
+        Step::QuickSettings => (i18n::t(cx, "tutorial.quick_title"), t("quick_body")),
         Step::Grab => (
             i18n::t(cx, "tutorial.grab_title"),
             i18n::t(cx, "tutorial.grab_body"),
@@ -248,18 +246,9 @@ fn texts(
             i18n::t(cx, "tutorial.dock_title"),
             i18n::t(cx, "tutorial.dock_body"),
         ),
-        Step::NavBar => (
-            i18n::t(cx, "tutorial.nav_title"),
-            t("nav_body"),
-        ),
-        Step::Launcher => (
-            i18n::t(cx, "tutorial.launcher_title"),
-            t("launcher_body"),
-        ),
-        Step::Pick => (
-            i18n::t(cx, "tutorial.pick_title"),
-            t("pick_body"),
-        ),
+        Step::NavBar => (i18n::t(cx, "tutorial.nav_title"), t("nav_body")),
+        Step::Launcher => (i18n::t(cx, "tutorial.launcher_title"), t("launcher_body")),
+        Step::Pick => (i18n::t(cx, "tutorial.pick_title"), t("pick_body")),
         Step::Operate => (
             i18n::t(cx, "tutorial.operate_title"),
             match clicks {
@@ -271,14 +260,8 @@ fn texts(
                 None => i18n::t(cx, "tutorial.operate_body_left"),
             },
         ),
-        Step::Minimize => (
-            i18n::t(cx, "tutorial.minimize_title"),
-            t("minimize_body"),
-        ),
-        Step::Recall => (
-            i18n::t(cx, "tutorial.recall_title"),
-            t("recall_body"),
-        ),
+        Step::Minimize => (i18n::t(cx, "tutorial.minimize_title"), t("minimize_body")),
+        Step::Recall => (i18n::t(cx, "tutorial.recall_title"), t("recall_body")),
         Step::Done => (
             i18n::t(cx, "tutorial.done_title"),
             i18n::t(cx, "tutorial.done_body"),
@@ -874,7 +857,11 @@ impl Dashboard {
             }
         })
         // 映した画面と同じく、ドッキングスロットに合わせて正面に置く（コンパクトでは画面が立つ所）。
-        .in_view(if compact(cx) { screen_placed(cx) } else { SCREEN_POSE })
+        .in_view(if compact(cx) {
+            screen_placed(cx)
+        } else {
+            SCREEN_POSE
+        })
         .sized(SIZE_M, RES_PX)
         .titled("tutorial.practice_title")
         .dockable()
@@ -1194,11 +1181,13 @@ impl Render for Coach {
         let progress = (![Step::Intro, Step::Done].contains(&step)).then(|| {
             let sign = |up: bool| if up { 1.0 } else { -1.0 };
             let current = match slide {
-                Some((_, k, up)) => number(step.number(list), sign(up) * (1.0 - k) * PROGRESS_PX, k),
+                Some((_, k, up)) => {
+                    number(step.number(list), sign(up) * (1.0 - k) * PROGRESS_PX, k)
+                }
                 None => number(step.number(list), 0.0, 1.0),
             };
-            let leaving =
-                slide.map(|(f, k, up)| number(f.number(list), -sign(up) * k * PROGRESS_PX, 1.0 - k));
+            let leaving = slide
+                .map(|(f, k, up)| number(f.number(list), -sign(up) * k * PROGRESS_PX, 1.0 - k));
             div()
                 .debug_selector(|| "tutorial-progress".into())
                 .absolute()
