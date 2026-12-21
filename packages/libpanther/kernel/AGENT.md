@@ -41,7 +41,7 @@ Rust 側では、テーブルごとに構造体（`config::OverlayTable` など�
 | `[overlay]` | `pointer_release_deg` | 浮動小数点数 (`0.5`〜`45.0` 度)<br>`Setting::PointerRelease` | `11.25` | 手振れ補正中にレーザーが手から遅れた際、補正強度を半減させる閾値角度。 |
 | `[overlay]` | `laser_length` | 浮動小数点数 (`0.05`〜`1.5` m)<br>`Setting::LaserLength` | `0.3` | コントローラから照射されるレーザーの可視長。 |
 | `[overlay]` | `cursor_scale` | 浮動小数点数 (`0.5`〜`2.0`)<br>`Setting::CursorScale` | `1.0` | パネル上のカーソル表示倍率（0.1 刻み）。 |
-| `[overlay]` | `block_input` | 真偽値<br>`Setting::BlockInput` | `true` | ダッシュボード表示中に背後のゲームに対する入力を遮断するかどうか。 |
+| `[overlay]` | `block_input` | 真偽値<br>`Setting::BlockInput` | `true` | ダッシュボードを閉じている間も、レーザーがパネルを指している・掴んでいる間は背後のゲームに対する入力を遮断するかどうか。ダッシュボード表示中は設定によらず遮断する。 |
 | `[overlay]` | `veil_opacity` | 浮動小数点数 (`0.0`〜`1.0`)<br>`Setting::VeilOpacity` | `0.5` | 空間全体の暗転幕の濃さ（黒の不透明度、0.1 刻み）。ダッシュボード表示中に背景を暗くする度合いであり、表示中の変更も即座に反映される。 |
 | `[kernel]` | `dominant_hand` | `"right" \| "left"`<br>`Setting::DominantHand` | `"right"` | 利き手の設定。デスクトップ配信パネルに対する OS マウス操作権を保持する。 |
 | `[kernel]` | `pointer_mode` | `"mouse" \| "touch"`<br>`Setting::PointerMode` | `"touch"` | レーザーのエミュレート方式。設定画面には無く、`Setting::PointerMode` で変更しても書き戻さない。 |

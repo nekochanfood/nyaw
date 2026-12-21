@@ -78,7 +78,8 @@ impl Overlay {
         self.scale.unwrap_or(1.0)
     }
 
-    /// 暗転中（ダッシュボード表示中）にゲームへの入力を遮断するか。次の tick から有効。
+    /// 暗転していない間も、レーザーがパネルを指している・掴んでいる間はゲームへの入力を遮断するか。次の tick から有効。
+    /// 暗転中（ダッシュボード表示中）は、この設定によらず遮断する。
     pub fn set_block_input(&mut self, block: bool) {
         self.pass_input = !block;
     }

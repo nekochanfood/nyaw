@@ -1005,7 +1005,7 @@ fn enable_global_action_set_priority(settings: &sys::VR_IVRSettings_FnTable) -> 
     unsafe { f(settings.SetBool)(section, key, true, &mut err) };
     if err == sys::EVRSettingsError_VRSettingsError_None {
         logger::info!(
-            "enabled SteamVR's experimental overlay input overrides to block game input while the dashboard is open"
+            "enabled SteamVR's experimental overlay input overrides to block game input while the dashboard is open or a panel is pointed at"
         );
         Some(was_set)
     } else {

@@ -395,7 +395,7 @@ gaze_angle = "点灯する角度"
 aod = "見ていないときの表示"
 
 [settings.input]
-block_input = "操作中のゲーム入力を遮断"
+block_input = "画面を指している間はゲーム入力を遮断"
 dominant_hand = "利き手"
 right = "右手"
 left = "左手"

@@ -377,12 +377,29 @@ fn app_input_is_blocked_while_the_veil_is_up() {
     assert!(!vr.backend.app_input_blocked);
 }
 
-/// 入力の遮断を切ると、暗転していてもゲームへの入力を通す。出ている最中に切り替えても次の tick で効く。
+/// 暗転している間は、入力の遮断の設定を切っていてもゲームへの入力を止める。
 #[test]
-fn app_input_can_pass_through_the_veil() {
+fn the_veil_blocks_app_input_regardless_of_the_setting() {
     let (mut vr, mut ov) = setup();
+    ov.set_block_input(false);
     ov.set_veil(0, true);
     ov.submit(&mut vr.backend, 0, 1, 1, &[200, 100, 50, 255]);
+    ov.tick(&mut vr);
+    assert!(vr.backend.app_input_blocked);
+}
+
+/// 暗転していない間は、レーザーがパネルを指している間だけゲームへの入力を止める。設定を切ると通し、出ている最中に
+/// 切り替えても次の tick で効く。
+#[test]
+fn pointing_at_a_panel_blocks_app_input_unless_turned_off() {
+    let (mut vr, mut ov) = setup();
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.tick(&mut vr);
+    assert!(vr.backend.app_input_blocked);
+    controller(&mut vr, at(5.0, 0.0, 0.0), &[]);
+    ov.tick(&mut vr);
+    assert!(!vr.backend.app_input_blocked);
+    controller(&mut vr, Pose::IDENTITY, &[]);
     ov.tick(&mut vr);
     assert!(vr.backend.app_input_blocked);
     ov.set_block_input(false);
