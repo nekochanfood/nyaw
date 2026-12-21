@@ -185,6 +185,7 @@ impl Dashboard {
             outside: None,
             placement: None,
             style: None,
+            compose: None,
             prev_streams: Vec::new(),
             prev_media: false,
             prev_pins: Vec::new(),
@@ -607,7 +608,7 @@ impl Dashboard {
     }
 
     /// 配信 `id` が、しまわずに見えているか。
-    fn stream_shown(&self, id: PanelId, cx: &App) -> bool {
+    pub(crate) fn stream_shown(&self, id: PanelId, cx: &App) -> bool {
         let hidden = (cx.global::<PanelControl>().panels.get(&id)).is_some_and(|p| p.status.hidden);
         !hidden && self.streams.iter().any(|s| s.panel() == Some(id) && !s.stashed)
     }

@@ -201,6 +201,7 @@ pub fn compose_spec(
     dashboard.upgrade()?;
     let spec = PanelSpec::over(wrist, AREA, move |id, _, cx: &mut Context<Compose>| {
         opened(id, cx);
+        let _ = dashboard.update(cx, |d, _| d.compose = Some(id));
         // ボタンの並びや強調が変わったときだけ描き直す（状態はフレームループが書き戻すたびに見る）。
         cx.observe_global::<PanelControl>(|this: &mut Compose, cx| {
             let seen = this.seen(cx);
@@ -283,7 +284,11 @@ impl Render for Compose {
                     .top(px(center + y - BUTTON / 2.0))
                     .child(button)
             });
-        div().size_full().relative().children(buttons)
+        div()
+            .debug_selector(|| "compose".into())
+            .size_full()
+            .relative()
+            .children(buttons)
     }
 }
 

@@ -6,6 +6,7 @@
 
 mod aod;
 mod attach;
+mod compact;
 mod corner_resize;
 mod dashboard;
 mod dashboard_menu;

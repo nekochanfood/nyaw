@@ -320,6 +320,22 @@ reopen = "Press {button} on the left controller twice to open the dashboard"
 reopen_any = "Press the shortcut on the left controller twice to open the dashboard"
 try = "Give it a try"
 
+[tutorial.compact]
+intro_body = "Practise using the buttons on your wrist and opening and moving screens. To skip an action, press Next."
+ring_title = "Compose mode"
+ring_body = "The buttons around your watch are compose mode. The launcher and your open screens sit above it; the menu, quick settings and more sit below. Press a button to open its screen in front of you."
+toggle_title = "Open and close compose mode"
+toggle_body = "Press {button} on the left controller twice to toggle compose mode. Closing it hides your screens too; when you open it again, they come back in the same arrangement in front of wherever you face. Try closing it, then opening it again."
+toggle_body_any = "Press the shortcut on the left controller twice to toggle compose mode. Closing it hides your screens too; when you open it again, they come back in the same arrangement in front of wherever you face. Try closing it, then opening it again."
+quick_body = "Point the laser at the bell button and pull the trigger to open quick settings and notifications."
+nav_body = "Point the laser at a screen to show the control bar below it. Press × to close the screen, or use … to bring it to your hand or pin it. Pinned screens stay visible when compose mode closes."
+launcher_body = "Choose a PC app or desktop from the launcher to show it in front of you. Use the laser to interact with the screen. To type, press the keyboard button on the control bar."
+pick_body = "During the tutorial, use the practice window to try out controls. Select Practice window from the list to show it in front of you."
+minimize_body = "Press − on the control bar to put the screen away. Mirroring continues while the screen is put away. Press its button above your watch to reopen it."
+recall_body = "Press its button above your watch to open the screen again."
+reopen = "Press {button} on the left controller twice to open compose mode"
+reopen_any = "Press the shortcut on the left controller twice to open compose mode"
+
 [guide.control]
 select = "Select"
 grab = "Grab"

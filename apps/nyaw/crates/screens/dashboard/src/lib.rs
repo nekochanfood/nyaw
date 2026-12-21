@@ -239,6 +239,8 @@ pub struct Dashboard {
     placement: Option<(f32, f32)>,
     /// 最後に見たスタイル（コンパクトに替わったら、はめている画面を外す。[`Self::follow_style`]）。
     style: Option<preferences::DashboardStyle>,
+    /// コンポーズモードのボタンのパネル（開いたら入る。チュートリアルが焦点を置く）。
+    compose: Option<PanelId>,
     /// 足されたボタンの出方（[`Entering`]）。
     enter: Entering,
     /// 前のフレームに並べていたもの（消えていくものを含む）。消えたものを、滑り出る間だけ同じ場所に描き残すのに使う。

@@ -1,16 +1,40 @@
 use super::*;
 
-/// 手順は開始画面に始まり完了で終わり、`next` は [`STEPS`] の順に進み、`back` は逆に戻る（両端はそのまま）。
+/// どちらのスタイルの手順も開始画面に始まり完了で終わり、`next` は並びの順に進み、`back` は逆に戻る（両端はそのまま）。
 #[test]
 fn steps_go_from_the_intro_to_done_and_back() {
-    assert_eq!(STEPS.first(), Some(&Step::Intro));
-    assert_eq!(STEPS.last(), Some(&Step::Done));
-    for pair in STEPS.windows(2) {
-        assert_eq!(pair[0].next(), pair[1]);
-        assert_eq!(pair[1].back(), pair[0]);
+    for list in [steps(false), steps(true)] {
+        assert_eq!(list.first(), Some(&Step::Intro));
+        assert_eq!(list.last(), Some(&Step::Done));
+        for pair in list.windows(2) {
+            assert_eq!(pair[0].next(list), pair[1]);
+            assert_eq!(pair[1].back(list), pair[0]);
+        }
+        assert_eq!(Step::Done.next(list), Step::Done);
+        assert_eq!(Step::Intro.back(list), Step::Intro);
     }
-    assert_eq!(Step::Done.next(), Step::Done);
-    assert_eq!(Step::Intro.back(), Step::Intro);
+}
+
+/// コンパクトの手順には、バー・メニュー・はめる・外す手順が無く、代わりに手首の周りのボタンを説明する。開閉は画面を開いた
+/// 後に来る（画面が一緒に隠れて戻るのを見せる）。
+#[test]
+fn compact_steps_explain_the_ring_instead_of_the_bar() {
+    let list = steps(true);
+    for gone in [Step::Bar, Step::Menu, Step::Grab, Step::Dock] {
+        assert!(!list.contains(&gone), "{gone:?}");
+    }
+    assert!(list.contains(&Step::Ring) && !STEPS.contains(&Step::Ring));
+    let at = |step| list.iter().position(|&s| s == step).unwrap();
+    assert!(at(Step::QuickSettings) < at(Step::Toggle));
+}
+
+/// コンパクトで文言を替える項目には、どれもコンパクト用の文言がある（言語ごとにそろっているかは i18n のテストが見る）。
+#[test]
+fn compact_texts_exist() {
+    for name in COMPACT_TEXTS {
+        let key = text_key(name, true);
+        assert_ne!(i18n::translate(i18n::Lang::SOURCE, &key), key.as_str(), "{key}");
+    }
 }
 
 /// 開始画面ははめ、ほかは説明する所の近くに浮かべる。バーの説明は画面がはまっていなければバーの上、はまっていれば画面の右。
