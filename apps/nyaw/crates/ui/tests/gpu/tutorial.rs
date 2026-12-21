@@ -6,9 +6,9 @@
 use crate::common;
 
 use std::process::ExitCode;
-use std::sync::mpsc::channel;
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use common::{Driven, Emu};
 use dashboard::CoachSpot;
@@ -22,6 +22,9 @@ const WIZARD: Vec3 = Vec3::new(0.0, 0.0, -1.5);
 const WIZARD_PX: (f32, f32) = (1152.0, 864.0);
 /// The pages of setup before Done in novr (no SteamVR step).
 const SETUP_PAGES: usize = 5;
+/// Times to press X twice again when the kernel did not count the double press (each pair is two frames apart, so a
+/// slow frame can push it past `kernel::DOUBLE_PRESS`).
+const DOUBLE_PRESS_TRIES: u32 = 3;
 /// Steps of the tour from the first screen up to Done, and where the coach stands at each when only Next is pressed:
 /// docked at first, above the bar while nothing is docked, beside the docked screen (lower by the screen's bar).
 const STEPS: [(&str, CoachSpot); 14] = [
@@ -116,11 +119,61 @@ fn color((w, _, rgba): &(u32, u32, Vec<u8>), at: Vec2) -> [u8; 3] {
     [rgba[i], rgba[i + 1], rgba[i + 2]]
 }
 
-/// Startup, then Next through every page of setup.
-pub fn pass_setup(emu: &Emu) {
+/// Asks the frame loop for `f` and waits for the answer.
+fn ask<R: Send + 'static>(
+    remote: &Sender<ui::Remote>,
+    f: impl FnOnce(&mut gpui::App) -> R + Send + 'static,
+) -> R {
+    let (tx, rx) = channel();
+    remote
+        .send(Box::new(move |cx| {
+            let _ = tx.send(f(cx));
+        }))
+        .expect("frame loop has stopped");
+    rx.recv_timeout(common::TIMEOUT).expect("no answer")
+}
+
+/// Waits up to `within` until `pred` holds in the app, asking every 50 ms. Returns whether it held.
+fn until(
+    remote: &Sender<ui::Remote>,
+    within: Duration,
+    pred: impl Fn(&mut gpui::App) -> bool + Clone + Send + 'static,
+) -> bool {
+    let deadline = Instant::now() + within;
+    loop {
+        if ask(remote, pred.clone()) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+/// Setup holds the lockdown on every page but Done.
+fn locked(cx: &mut gpui::App) -> bool {
+    ui::settings(cx).lockdown
+}
+
+/// The double presses of X the kernel has counted (shared by every panel).
+fn double_presses(cx: &mut gpui::App) -> u32 {
+    cx.try_global::<ui::PanelControl>()
+        .and_then(|c| c.panels.values().map(|p| p.status.double_press).max())
+        .unwrap_or(0)
+}
+
+/// Startup, then Next through every page of setup until Done. Pages change on time, not on frames, so on a slow machine
+/// a press can come before "Next" shows up; such a press does nothing, so Next is pressed again until setup is at Done
+/// (where it lets go of the lockdown).
+pub fn pass_setup(emu: &Emu, remote: &Sender<ui::Remote>) {
     // Startup and the first renders.
     // The first page hides "Next" until its intro (about 4 s after the logo loads) ends.
     std::thread::sleep(Duration::from_secs(6));
+    assert!(
+        until(remote, common::TIMEOUT, locked),
+        "the setup wizard did not open"
+    );
     let wizard = Pose::new(WIZARD, Quat::IDENTITY);
     // "Next" sits at the lower right of every page (margin 24 + padding 24, at least 135 px wide).
     let next = on_panel(
@@ -130,18 +183,57 @@ pub fn pass_setup(emu: &Emu) {
         WIZARD_PX.0 / 1000.0,
         (1040.0, WIZARD_PX.1 - 48.0 - 27.0),
     );
-    for _ in 0..SETUP_PAGES {
+    let mut presses = 0;
+    while ask(remote, locked) {
+        assert!(
+            presses < SETUP_PAGES * 3,
+            "setup did not reach Done after {presses} presses of Next"
+        );
         click(emu, next);
+        presses += 1;
     }
+    println!("tutorial: setup reached Done after {presses} presses of Next");
 }
 
-/// X twice opens the dashboard and finishes setup; the dashboard starts the tutorial.
-pub fn open_dashboard(emu: &Emu) {
-    emu.point(None);
-    for down in [true, false, true, false] {
-        emu.button(Button::X, down);
-        std::thread::sleep(Duration::from_millis(40));
+/// X twice opens the dashboard and finishes setup; the dashboard starts the tutorial. Presses again if the kernel did
+/// not count the pair, then waits for the tutorial to start.
+pub fn open_dashboard(emu: &Emu, remote: &Sender<ui::Remote>) {
+    let before = ask(remote, double_presses);
+    for tries in 1..=DOUBLE_PRESS_TRIES {
+        emu.point(None);
+        for down in [true, false, true, false] {
+            emu.button(Button::X, down);
+            std::thread::sleep(Duration::from_millis(40));
+        }
+        if until(remote, Duration::from_secs(2), move |cx| {
+            double_presses(cx) > before
+        }) {
+            if tries > 1 {
+                println!("tutorial: the double press of X was counted on try {tries}");
+            }
+            break;
+        }
+        assert!(
+            tries < DOUBLE_PRESS_TRIES,
+            "the double press of X was not counted in {tries} tries"
+        );
+        // Longer than `kernel::DOUBLE_PRESS`, so the next press starts a new pair.
+        std::thread::sleep(kernel::DOUBLE_PRESS + Duration::from_millis(50));
     }
+    std::thread::sleep(Duration::from_secs(2));
+    if ask(remote, |cx| ui::tour::running(cx)) {
+        return;
+    }
+    let start = Instant::now();
+    assert!(
+        until(remote, common::TIMEOUT, |cx| ui::tour::running(cx)),
+        "the tutorial did not start"
+    );
+    println!(
+        "tutorial: the tutorial started {:.1} s later than usual",
+        start.elapsed().as_secs_f32()
+    );
+    // Let the coach settle as it does when the tutorial starts on time.
     std::thread::sleep(Duration::from_secs(2));
 }
 
@@ -159,19 +251,11 @@ pub fn forward(emu: &Emu, spot: CoachSpot) -> Vec2 {
     )
 }
 
-fn scenario(emu: &Emu, remote: &std::sync::mpsc::Sender<ui::Remote>) {
-    pass_setup(emu);
+fn scenario(emu: &Emu, remote: &Sender<ui::Remote>) {
+    pass_setup(emu, remote);
     shoot(emu, "00-setup-done");
-    open_dashboard(emu);
+    open_dashboard(emu, remote);
 
-    let running = || {
-        let (tx, rx) = channel();
-        let _ = remote.send(Box::new(move |cx| {
-            let _ = tx.send(ui::tour::running(cx));
-        }));
-        rx.recv_timeout(common::TIMEOUT).expect("no answer")
-    };
-    assert!(running(), "the tutorial did not start");
     let size = (dashboard::COACH_PX.0 as f32, dashboard::COACH_PX.1 as f32);
     let card = on_panel(
         emu,
@@ -197,8 +281,11 @@ fn scenario(emu: &Emu, remote: &std::sync::mpsc::Sender<ui::Remote>) {
         click(emu, forward(emu, *spot));
     }
     // Done closes the coach and the practice window and ends the tour.
+    assert!(
+        until(remote, common::TIMEOUT, |cx| !ui::tour::running(cx)),
+        "the tutorial did not end"
+    );
     let after = shoot(emu, "15-finished");
-    assert!(!running(), "the tutorial did not end");
     let during = during.expect("reached Done");
     assert_ne!(
         color(&during, card),
