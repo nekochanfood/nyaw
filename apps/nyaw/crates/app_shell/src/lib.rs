@@ -119,6 +119,8 @@ impl AppShell {
         let movable = open
             .as_ref()
             .is_some_and(|(_, s)| s.as_ref().is_some_and(|s| !s.hidden));
+        // ダッシュボードが出ている間を呼び出しとする（ピン留めしていない独立したパネルが従う）。
+        ui::summon(self.panel, movable, cx);
         if movable != self.movable {
             self.movable = movable;
             ui::command(self.panel, PanelCommand::Lock(!movable), cx);

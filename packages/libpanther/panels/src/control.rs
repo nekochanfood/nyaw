@@ -123,6 +123,8 @@ pub struct PanelControl {
     pub dock: Option<(PanelId, f32)>,
     /// 現在ドックに装着されている画面（[`docked`] / [`docked_panel`] で有効性を検証してから参照する）。
     docked: Option<PanelId>,
+    /// 呼び出し中か（[`summon`]）。
+    pub summoned: bool,
 }
 
 /// ドック（[`PanelControl::dock`]）が有効（閉じられても隠されてもいない）であれば、その持ち主と角度を返す。
@@ -133,6 +135,16 @@ pub fn dock_slot(cx: &App) -> Option<(PanelId, f32)> {
             .get(owner)
             .is_some_and(|p| p.status.closed || p.status.hidden)
     })
+}
+
+/// 呼び出しを始める・終える（[`PanelCommand::Summon`]。`from` は送るパネル）。変わらなければ何もしない
+/// （受け渡し口を書き換えないので、受け渡し口を見張るビューから毎回呼んでよい）。
+pub fn summon(from: PanelId, on: bool, cx: &mut App) {
+    if cx.try_global::<PanelControl>().map_or(false, |c| c.summoned) == on {
+        return;
+    }
+    cx.default_global::<PanelControl>().summoned = on;
+    command(from, PanelCommand::Summon(on), cx);
 }
 
 /// 現在ドックに装着されている画面。

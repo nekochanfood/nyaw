@@ -29,6 +29,8 @@ pub(crate) struct Held {
     blocked: bool,
     /// 持ち主のナビゲーションバーの入力も止めている。
     bar_blocked: bool,
+    /// 持ち主を呼び出しに従わせている（[`PanelCommand::FollowSummon`]）。
+    follows: bool,
 }
 
 /// `owner` がダッシュボードにアタッチされている（ドックの持ち主の子になっている）か。
@@ -43,13 +45,17 @@ pub(crate) fn attached_to_dock(owner: PanelId, cx: &App) -> bool {
 /// 持ち主 `owner` に、掴めるか・中身が入力を受けるかを反映する。`held` は送った状態（変わった分だけ送る）。
 /// 持ち主のナビゲーションバーが状態変化するたびに呼び出す。
 ///
+/// 「呼び出し中」は、ダッシュボードを出している間とコンポーズモードの間（[`PanelControl::summoned`]）。
+///
 /// - ダッシュボードにアタッチされている間はピン留めも入力のブロックも使えない（指定は外す）。
-/// - ピン留め中（[`PanelState::pinned`]）と、手に保持している間は、ダッシュボードが出ていない間だけ掴めなくする（位置・
+/// - ピン留めしていなければ、呼び出しに従わせる（呼び出しを終えると隠れ、次の呼び出しで頭の前に出る）。はめた画面と
+///   手に保持しているパネルは、カーネルが隠さない。
+/// - ピン留め中（[`PanelState::pinned`]）と、手に保持している間は、呼び出し中でなければ掴めなくする（位置・
 ///   向き・大きさを変えさせない）。掴んでいる最中にロックすると、ロックがその掴みを取り消して元に戻す（wrist と同一動作）。
 /// - 入力をブロック中（[`PanelState::blocked`]）は中身の入力を止める。レーザーは指し、掴むことはできる
-///   （掴めなくするのはピン留め）。バーの入力も、ダッシュボードが出ていない間は止める。
+///   （掴めなくするのはピン留め）。バーの入力も、呼び出し中でなければ止める。
 pub(crate) fn hold(owner: PanelId, held: &mut Held, cx: &mut App) {
-    let shows = dock_slot(cx).is_some();
+    let shows = cx.try_global::<PanelControl>().is_some_and(|c| c.summoned);
     let in_hand = in_hand(owner, cx).is_some();
     // 状態を書くのは変わるときだけ（書くとバーの再描画とこの関数がまた呼ばれる）。
     let flags = |cx: &App| {
@@ -70,6 +76,7 @@ pub(crate) fn hold(owner: PanelId, held: &mut Held, cx: &mut App) {
         locked: (pinned || in_hand) && !shows,
         blocked,
         bar_blocked: blocked && !shows,
+        follows: !pinned,
     };
     let was = std::mem::replace(held, want);
     if want.locked != was.locked {
@@ -77,6 +84,9 @@ pub(crate) fn hold(owner: PanelId, held: &mut Held, cx: &mut App) {
     }
     if want.blocked != was.blocked {
         command(owner, PanelCommand::BlockInput(want.blocked), cx);
+    }
+    if want.follows != was.follows {
+        command(owner, PanelCommand::FollowSummon(want.follows), cx);
     }
     if want.bar_blocked != was.bar_blocked
         && let Some(&bar) = cx.default_global::<PanelControl>().nav_bars.get(&owner)
@@ -288,13 +298,13 @@ impl NavMenu {
     /// 配置のメニューを指している間は、このメニューも指している扱い（`Overlay::pointed`）。
     fn follow_pointer(&mut self, cx: &mut Context<Self>) {
         // 行数に合わせた大きさで開いているので、アタッチ状態が変わったら閉じる（開き直せば合う）。入力をブロック中に
-        // ダッシュボードが閉じたら、バーと同じく操作させないので閉じる。
+        // 呼び出しを終えたら、バーと同じく操作させないので閉じる。
         let blocked = cx
             .global::<PanelControl>()
             .panels
             .get(&self.owner)
             .is_some_and(|p| p.blocked);
-        if attached_to_dock(self.owner, cx) != self.docked || (blocked && dock_slot(cx).is_none()) {
+        if attached_to_dock(self.owner, cx) != self.docked || (blocked && !cx.global::<PanelControl>().summoned) {
             if !std::mem::replace(&mut self.closing, true) {
                 command(self.panel, PanelCommand::Close, cx);
             }

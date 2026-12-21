@@ -180,7 +180,10 @@ fn grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
         cx.run_until_parked();
         cx.update(|_, cx| {
             let ctl = cx.default_global::<PanelControl>();
-            std::mem::take(&mut ctl.panels.entry(0).or_default().commands)
+            let mut sent = std::mem::take(&mut ctl.panels.entry(0).or_default().commands);
+            // 呼び出しは `the_dashboard_showing_is_the_summon` で見る。
+            sent.retain(|c| !matches!(c, PanelCommand::Summon(_)));
+            sent
         })
     };
     assert_eq!(set_hidden(false), [PanelCommand::Lock(false)]);
@@ -248,4 +251,32 @@ fn long_press_toggles_focus_mode(cx: &mut TestAppContext) {
     status(cx, &|s| s.shortcut_since = Some(held));
     assert!(!cx.update(|_, cx| ui::focus_mode(cx)));
     assert!(take(cx, 0).contains(&PanelCommand::Isolate(None)));
+}
+
+/// ダッシュボードが出ている間を呼び出しとし、出た・隠れたときに一度ずつ知らせる。
+#[gpui::test]
+fn the_dashboard_showing_is_the_summon(cx: &mut TestAppContext) {
+    let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    wrist.update(cx, |w, _| w.dashboard = Some(3));
+    let set_hidden = |cx: &mut gpui::VisualTestContext, hidden| {
+        cx.update(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.panels.entry(3).or_default().status.hidden = hidden;
+            // 状態を書くたびに呼ばれる（フレームループが書き戻すのと同じ）。
+            ctl.panels.entry(0).or_default();
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            let summons: Vec<_> = std::mem::take(&mut ctl.panels.entry(0).or_default().commands)
+                .into_iter()
+                .filter(|c| matches!(c, PanelCommand::Summon(_)))
+                .collect();
+            (ctl.summoned, summons)
+        })
+    };
+    assert_eq!(set_hidden(cx, false), (true, vec![PanelCommand::Summon(true)]));
+    assert_eq!(set_hidden(cx, false), (true, vec![]), "変わらなければ送らない");
+    assert_eq!(set_hidden(cx, true), (false, vec![PanelCommand::Summon(false)]));
 }

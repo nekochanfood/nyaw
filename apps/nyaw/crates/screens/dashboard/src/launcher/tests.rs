@@ -165,10 +165,9 @@ fn launching_app_opens_a_waiting_screen_that_starts_mirroring(cx: &mut TestAppCo
         ncx.run_until_parked();
         assert!(ncx.debug_bounds("nav-minimize-source").is_some());
         click(ncx, "nav-minimize-source");
-        assert_eq!(
-            take_commands(ncx, 4),
-            [PanelCommand::Hide(true), PanelCommand::Parent(None)]
-        );
+        let mut sent = take_commands(ncx, 4);
+        sent.retain(|c| !matches!(c, PanelCommand::FollowSummon(_)));
+        assert_eq!(sent, [PanelCommand::Hide(true), PanelCommand::Parent(None)]);
         assert!(bar.read_with(ncx, |d, _| d.streams[0].stashed));
     }
 }

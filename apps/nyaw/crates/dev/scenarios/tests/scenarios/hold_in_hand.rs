@@ -7,7 +7,6 @@
 use std::f32::consts::FRAC_PI_2;
 
 use gpui::TestAppContext;
-use kernel::PanelCommand;
 use testing::Testing;
 use testkit::{Action, Device, Driver, Hand, Pose, Quat, Vec2, Vec3, VrKit};
 
@@ -102,18 +101,16 @@ fn nav_bar_puts_a_panel_in_the_left_hand(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn a_held_panel_is_adjustable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
-    // Panel 0 stands in for the dashboard: screens dock to it while it shows.
-    let mut kit = scenarios::vr(cx, |_, cx| {
-        cx.default_global::<ui::PanelControl>().dock = Some((0, 0.0));
-        Testing::new(0)
-    });
+    // Panel 0 stands in for the dashboard: showing it is the summon.
+    let mut kit = scenarios::vr(cx, |_, _| Testing::new(0));
+    kit.app(|cx| ui::summon(0, true, cx));
     hold_in_left_hand(&mut kit);
     let offset = |kit: &VrKit<Testing>| kit.kernel.panel(OWNER).attached.clone().unwrap().1;
     let start = offset(&kit);
     assert!(!kit.kernel.panel(OWNER).locked);
 
     // With the dashboard hidden, the held panel is locked and does not move when grabbed.
-    kit.kernel.apply(0, PanelCommand::Hide(true));
+    kit.app(|cx| ui::summon(0, false, cx));
     kit.step().step();
     assert!(kit.kernel.panel(OWNER).locked);
     kit.panel(OWNER).drag_panel(Vec3::new(0.2, 0.1, -0.6));
@@ -121,7 +118,7 @@ fn a_held_panel_is_adjustable_only_while_the_dashboard_shows(cx: &mut TestAppCon
 
     // With it shown again, the other hand moves the panel, and it stays there in the left hand.
     // The drag above carried the right hand along; bring it back in front of the panel first.
-    kit.kernel.apply(0, PanelCommand::Hide(false));
+    kit.app(|cx| ui::summon(0, true, cx));
     kit.step().step();
     assert!(!kit.kernel.panel(OWNER).locked);
     kit.move_hand(in_front())
@@ -165,7 +162,7 @@ fn a_held_panel_is_adjustable_only_while_the_dashboard_shows(cx: &mut TestAppCon
         ));
     }
     assert!(kit.kernel.panel(OWNER).size.x > size.x * 1.1, "resized");
-    kit.kernel.apply(0, PanelCommand::Hide(true));
+    kit.app(|cx| ui::summon(0, false, cx));
     kit.step().step();
     assert!(kit.kernel.panel(OWNER).locked);
     assert_eq!(kit.kernel.panel(OWNER).size, size);
@@ -181,10 +178,9 @@ fn a_held_panel_is_adjustable_only_while_the_dashboard_shows(cx: &mut TestAppCon
 
 #[gpui::test]
 fn a_held_panel_follows_only_the_grabbing_controller_until_detached(cx: &mut TestAppContext) {
-    let mut kit = scenarios::vr(cx, |_, cx| {
-        cx.default_global::<ui::PanelControl>().dock = Some((0, 0.0));
-        Testing::new(0)
-    });
+    // Panel 0 stands in for the dashboard: showing it is the summon.
+    let mut kit = scenarios::vr(cx, |_, _| Testing::new(0));
+    kit.app(|cx| ui::summon(0, true, cx));
     kit.kernel.set(kernel::Setting::PointerSmoothing(0.0));
     hold_in_left_hand(&mut kit);
     kit.step();
