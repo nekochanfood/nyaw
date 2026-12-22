@@ -1,7 +1,7 @@
 //! 設定画面をホバーしているときの描画の重さ（ベンチマーク）。名前をそのまま指定したときだけ実行する:
 //! `cargo test -p ui --test gpu -- --ignored settings_hover`。
 //!
-//! 本番の描画ループで、中身の軽いカテゴリ（一般）と重いカテゴリ（外観）の設定画面を並べ、それぞれのサイドバーと本体を
+//! 本番の描画ループで、中身の軽いカテゴリ（一般）、重いカテゴリ（外観）、テーマの一覧の設定画面を並べ、それぞれのサイドバーと本体を
 //! 行き来して指す区間ごとに、プロファイラの段階ごとの時間を集計する（集計は keyboard_hands と同じ）。ホバーの色の
 //! 遷移で 1 回描き直す重さ（`draw/drawn`）が、指している部品ではなく画面全体の複雑さで決まっていないかを見る。
 use crate::{common, keyboard::wait, keyboard_hands::report, stress::Shared};
@@ -10,7 +10,7 @@ use common::SharedMock;
 use kernel::vr::{Quat, RawController, Vec3};
 use kernel::{Hand, Kernel, Pose, VrBackend};
 use profiler::Profiler;
-use settings::{Category, Settings};
+use settings::{Category, Page, Settings};
 use std::{
     process::ExitCode,
     sync::{Arc, Mutex},
@@ -18,8 +18,12 @@ use std::{
 };
 use ui::PanelSpec;
 
-/// 並べる画面のカテゴリ（左から）と、パネルの中心の横位置（m）。
-const PAGES: [(Category, f32); 2] = [(Category::General, -0.6), (Category::Appearance, 0.6)];
+/// 並べる画面のカテゴリ（左から）、その上に開く詳細画面、パネルの中心の横位置（m）。
+const PAGES: [(Category, Option<Page>, f32); 3] = [
+    (Category::General, None, -1.1),
+    (Category::Appearance, None, 0.),
+    (Category::Appearance, Some(Page::Theme), 1.1),
+];
 
 pub fn main() -> ExitCode {
     if !common::should_run("settings_hover") {
@@ -33,12 +37,17 @@ pub fn main() -> ExitCode {
     let kernel = Kernel::with_backend(Box::new(mock.clone()) as Box<dyn VrBackend>, config);
     let panels = PAGES
         .into_iter()
-        .map(|(category, x)| {
+        .map(|(category, page, x)| {
             PanelSpec::root(
                 Pose::new(common::PANEL_POS + Vec3::new(x, 0., 0.), Quat::IDENTITY),
-                move |id, _, _| {
+                move |id, _, cx| {
+                    // テーマの一覧に、同梱のテーマも並べる。
+                    if page == Some(Page::Theme) {
+                        plugins::load_bundled(cx);
+                    }
                     let mut settings = Settings::new(id);
                     settings.category = category;
+                    settings.pages.extend(page);
                     settings
                 },
             )
@@ -115,6 +124,9 @@ pub fn main() -> ExitCode {
             phase("app-still", &|_| aim(1, sidebar(0)));
             phase("app-side", &|f| aim(1, sidebar(f)));
             phase("app-body", &|f| aim(1, body(f)));
+            phase("theme-still", &|_| aim(2, sidebar(0)));
+            phase("theme-side", &|f| aim(2, sidebar(f)));
+            phase("theme-body", &|f| aim(2, body(f)));
             set(Vec::new());
             let report = report("settings_hover", &csv, &phases);
             println!("{report}");

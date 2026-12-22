@@ -79,53 +79,57 @@ fn grouped<T, K: PartialEq>(items: Vec<T>, key: impl Fn(&T) -> K) -> Vec<(K, Vec
 /// テーマの一覧。組み込みのテーマの後に、プラグインごとの区分を並べる。プラグインの中では、テーマの種類（`group`）ごとに
 /// 小見出しを付ける。どの区分も見出しを押すと折りたためる（`theme-section-<プラグインの ID>`、
 /// `theme-section-<プラグインの ID>/<種類>`）。
+///
+/// 見出しとタイルの並びは、区分ごとの箱に入れず 1 つの列に平らに並べる。箱を入れ子にすると、レイアウトの計算が段ごとに
+/// 中のタイルを測り直し、数十個のテーマでは 1 フレームに収まらなくなる。
 pub(crate) fn themes(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let built_in = ui::prefs::themes(ui::prefs::built_in_themes(cx), cx);
     let title = i18n::t(cx, "settings.appearance.default");
-    let mut sections = vec![section(
-        s,
-        theme,
-        "default".into(),
-        title,
-        true,
-        [built_in],
-        cx,
-    )];
+    let (header, open) = section_header(s, theme, "default".into(), title, true, cx);
+    let mut rows = vec![div().child(header)];
+    rows.extend(open.then_some(built_in));
     for (key, list) in grouped(plugin_themes(cx), |(t, _)| t.key.clone()) {
         let title = list[0].0.plugin.clone();
-        let mut groups = Vec::new();
-        for (group, list) in grouped(list, |(t, _)| t.group.clone()) {
-            let grid = ui::prefs::themes(list.into_iter().map(|(_, item)| item), cx);
-            groups.push(match group {
-                Some(name) => {
-                    let id = format!("{key}/{name}");
-                    section(s, theme, id, name.into(), false, [grid], cx)
-                }
-                None => grid,
-            });
+        let (header, open) = section_header(s, theme, key.clone(), title.into(), true, cx);
+        // 区分の間は、区分の中の間隔より広く空ける。
+        rows.push(div().mt(px(spacing::XL - spacing::SM)).child(header));
+        if !open {
+            continue;
         }
-        sections.push(section(s, theme, key, title.into(), true, groups, cx));
+        for (group, list) in grouped(list, |(t, _)| t.group.clone()) {
+            if let Some(name) = group {
+                let id = format!("{key}/{name}");
+                let (header, open) = section_header(s, theme, id, name.into(), false, cx);
+                rows.push(div().child(header));
+                if !open {
+                    continue;
+                }
+            }
+            rows.push(ui::prefs::themes(
+                list.into_iter().map(|(_, item)| item),
+                cx,
+            ));
+        }
     }
-    // 区分の間は、区分の中の間隔より広く空ける。
     vec![
         div()
+            .flex_none()
             .flex()
             .flex_col()
-            .gap(px(spacing::XL))
-            .children(sections),
+            .gap(px(spacing::SM))
+            .children(rows),
     ]
 }
 
-/// 折りたためる区分 1 つ（[`themes`]）。
-fn section(
+/// 区分（[`themes`]）の見出しと、その区分を開いているか。押すと折りたたむか開く。
+fn section_header(
     s: &Settings,
     theme: &Theme,
     id: String,
     title: SharedString,
     large: bool,
-    children: impl IntoIterator<Item = Div>,
     cx: &mut Context<Settings>,
-) -> Div {
+) -> (components::Button, bool) {
     let open = !s.closed_themes.contains(&id);
     let header = components::disclosure(theme, format!("theme-section-{id}"), title, open, large)
         .on_click(cx.listener(move |this, _, _, cx| {
@@ -135,16 +139,7 @@ fn section(
             }
             cx.notify();
         }));
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(spacing::SM))
-        .child(header)
-        .children(
-            open.then(|| children.into_iter().collect::<Vec<_>>())
-                .into_iter()
-                .flatten(),
-        )
+    (header, open)
 }
 
 /// 本文の書体の選択行（`setting-plugin-font`）: 標準と、プラグインの書体から選ぶ。選択肢は「名前 — プラグインの名前」と
