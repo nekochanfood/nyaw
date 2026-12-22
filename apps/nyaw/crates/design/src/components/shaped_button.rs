@@ -88,10 +88,11 @@ pub fn rounded_contains(outline: &[Position], radius: f32, at: Position) -> bool
         .any(|(left, right)| at.0 >= left && at.0 < right)
 }
 
-/// 塗りの色を `target` へ遷移させ、今描く色を返す。押下・選択（`instant`）は押した手応えが遅れないよう即座に変え、
+/// 塗りの色を、状態 `index` の色 `target` へ遷移させ、今描く色を返す。押下・選択（`instant`）は押した手応えが遅れないよう即座に変え、
 /// ホバーと戻りは [`super::Fade`] で補間する（ui の AGENT.md の「色」）。
 fn fade_to(
     state: &gpui::Entity<State>,
+    index: usize,
     target: u32,
     instant: bool,
     window: &mut Window,
@@ -99,35 +100,15 @@ fn fade_to(
 ) -> u32 {
     let now = crate::drive::now();
     // 押下・選択は、同じ色へのフェードの途中でも即座に変える（ホバーと押下が同じ色のテーマ）。
-    let fade = state.read(cx).fade.filter(|_| !instant);
-    let (color, fade) = match fade {
-        Some(fade) if fade.to == target => (fade.at(now).0, fade),
-        Some(fade) => {
-            let from = fade.at(now).0;
-            let fade = super::Fade {
-                from,
-                to: target,
-                start: Some(now),
-            };
-            (from, fade)
-        }
-        _ => {
-            let fade = super::Fade {
-                from: target,
-                to: target,
-                start: None,
-            };
-            (target, fade)
-        }
-    };
-    if fade.at(now).1 {
+    let last = state.read(cx).fade;
+    let fade = last.map_or(super::Fade::rest(target, index), |f| {
+        f.toward(index, target, now, !instant, Theme::fading(cx))
+    });
+    let (color, moving) = fade.at(now);
+    if moving {
         super::keep_drawing(window, cx);
     }
-    if state
-        .read(cx)
-        .fade
-        .is_none_or(|f| f.to != fade.to || f.start != fade.start)
-    {
+    if last != Some(fade) {
         state.update(cx, |s, _| s.fade = Some(fade));
     }
     color
@@ -288,7 +269,7 @@ impl RenderOnce for ShapedButton {
         let animated = crate::drive::animated(cx);
         // 押せない見本は動かさない（押下中に見本へ描き直しても、戻りの遷移で描き続けない）。
         let instant = state_index == 2 || !animated || !live || self.instant;
-        let color = fade_to(&state, target, instant, window, cx);
+        let color = fade_to(&state, state_index, target, instant, window, cx);
         let outline = self.outline.clone();
         let radius = self.radius;
         // 押せない見本へ描き直したボタンは、押していた間の波紋も描かない（次の描画も頼まない）。

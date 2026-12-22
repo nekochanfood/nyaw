@@ -621,11 +621,7 @@ impl RenderOnce for Scrollbars {
                 grab: None,
                 slide: false,
                 thick: Transition::rest(0.0),
-                color: Fade {
-                    from: rest,
-                    to: rest,
-                    start: None,
-                },
+                color: Fade::rest(rest, 0),
                 vis: Transition::rest(if always { 1.0 } else { 0.0 }),
                 seen: 0.0,
                 woke: None,
@@ -634,6 +630,7 @@ impl RenderOnce for Scrollbars {
         });
         let now = crate::drive::now();
         let animated = crate::drive::animated(cx);
+        let theme_fading = crate::Theme::fading(cx);
         let reads = AXES.map(|a| read(&handle, a));
         let pulled = pull
             .and_then(|p| cx.try_global::<Pulls>()?.0.get(p).copied())
@@ -663,29 +660,14 @@ impl RenderOnce for Scrollbars {
                     now,
                     animated,
                 );
-                let to = if b.grab.is_some() || b.slide {
-                    active
+                let (at, to) = if b.grab.is_some() || b.slide {
+                    (2, active)
                 } else if b.over {
-                    hover
+                    (1, hover)
                 } else {
-                    rest
+                    (0, rest)
                 };
-                if b.color.to != to {
-                    let (from, _) = b.color.at(now);
-                    b.color = if animated {
-                        Fade {
-                            from,
-                            to,
-                            start: Some(now),
-                        }
-                    } else {
-                        Fade {
-                            from: to,
-                            to,
-                            start: None,
-                        }
-                    };
-                }
+                b.color = b.color.toward(at, to, now, animated, theme_fading);
                 s.shown[i] = reads[i].1 >= 1.0;
             }
             *s

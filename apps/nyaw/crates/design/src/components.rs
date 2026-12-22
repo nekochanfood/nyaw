@@ -54,14 +54,53 @@ pub enum Variant {
 }
 
 /// 色の遷移: `from` から `to` へ `start` 時点から遷移中。`start` が `None` なら静止状態。
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, PartialEq)]
 pub(crate) struct Fade {
     pub(crate) from: u32,
     pub(crate) to: u32,
     pub(crate) start: Option<Instant>,
+    /// `to` がどの状態の色か（0: 通常、1: ホバー、2: 押下）。
+    pub(crate) state: usize,
 }
 
 impl Fade {
+    /// 遷移せずに `color` を表示する。
+    pub(crate) fn rest(color: u32, state: usize) -> Self {
+        Fade {
+            from: color,
+            to: color,
+            start: None,
+            state,
+        }
+    }
+
+    /// 目標を状態 `state` の色 `to` にする。目標が変わったら、今の色から遷移をやり直す（`animated` でなければ即座に変える）。
+    /// ただし、状態が同じままテーマの切り替え中（`theme_fading`）に変わったなら、テーマの補間で色が動いているだけなので、
+    /// 目標だけを差し替える。毎フレームやり直すと、周りの色より遅れて変わる。
+    pub(crate) fn toward(
+        self,
+        state: usize,
+        to: u32,
+        now: Instant,
+        animated: bool,
+        theme_fading: bool,
+    ) -> Self {
+        if !animated {
+            Fade::rest(to, state)
+        } else if self.state == state && (self.to == to || theme_fading) {
+            Fade { to, ..self }
+        } else if self.to == to {
+            Fade { state, ..self }
+        } else {
+            Fade {
+                from: self.at(now).0,
+                to,
+                start: Some(now),
+                state,
+            }
+        }
+    }
+
     /// 現在の色と、遷移が継続中かどうか。
     pub(crate) fn at(&self, now: Instant) -> (u32, bool) {
         let Some(start) = self.start else {
@@ -461,11 +500,7 @@ impl RenderOnce for Button {
             .unwrap_or_else(|| rgba(self.ink).into());
         let state = window.use_keyed_state(self.id.clone(), cx, move |_, _| State {
             pointer: Pointer::default(),
-            fade: Fade {
-                from: rest,
-                to: rest,
-                start: None,
-            },
+            fade: Fade::rest(rest, 0),
             ink: target_ink,
             ripple: None,
         });
@@ -475,43 +510,24 @@ impl RenderOnce for Button {
             ripple,
             ink: shown_ink,
         } = *state.read(cx);
-        let target = if p.pressed {
-            active
+        let (at, target) = if p.pressed {
+            (2, active)
         } else if p.hovered {
-            hover
+            (1, hover)
         } else {
-            rest
+            (0, rest)
         };
 
         let now = crate::drive::now();
-        let color = if f.to == target {
-            let (c, moving) = f.at(now);
-            if moving {
-                keep_drawing(window, cx);
-            }
-            c
-        } else if crate::drive::animated(cx) {
-            // 目標色が変化した。現在の色から新しい目標へ遷移を再開する。
-            let (from, _) = f.at(now);
-            state.update(cx, |s, _| {
-                s.fade = Fade {
-                    from,
-                    to: target,
-                    start: Some(now),
-                }
-            });
+        let animated = crate::drive::animated(cx);
+        let next = f.toward(at, target, now, animated, Theme::fading(cx));
+        if next != f {
+            state.update(cx, |s, _| s.fade = next);
+        }
+        let (color, moving) = next.at(now);
+        if moving {
             keep_drawing(window, cx);
-            from
-        } else {
-            state.update(cx, |s, _| {
-                s.fade = Fade {
-                    from: target,
-                    to: target,
-                    start: None,
-                }
-            });
-            target
-        };
+        }
 
         // 前景色（文字・アイコン）は、背景色の遷移中に切り替え先の色へ即座に変えない
         // （[`ink_to_show`]。Ghost と半透明の背景では保持判定を行わない）。
@@ -549,7 +565,6 @@ impl RenderOnce for Button {
                 window.refresh();
             }
         };
-        let animated = crate::drive::animated(cx);
         let enabled = self.ripple && animated;
         let (over, leave) = (set(Some(true), None), set(Some(false), None));
         let (id, tip, quiet) = (self.id, self.tooltip.clone(), self.quiet);
@@ -2388,6 +2403,7 @@ mod tests {
             from: 0x000000ff,
             to: 0xffffffff,
             start: Some(t0),
+            state: 0,
         };
         assert_eq!(f.at(t0), (0x000000ff, true));
         let (mid, moving) = f.at(t0 + Duration::from_millis(duration_ms::NORMAL / 2));
@@ -2467,7 +2483,26 @@ mod tests {
             from: 1,
             to: 0x3060c0ff,
             start: None,
+            state: 0,
         };
         assert_eq!(f.at(Instant::now()), (0x3060c0ff, false));
+    }
+
+    #[test]
+    fn a_fade_follows_the_theme_but_restarts_on_a_new_state() {
+        let t0 = Instant::now();
+        let (a, b, c) = (0x101010ff, 0x202020ff, 0x808080ff);
+        let rest = Fade::rest(a, 0);
+        // テーマの補間で色が動く間は、遅れずに同じ色を表示する。
+        let followed = rest.toward(0, b, t0, true, true);
+        assert_eq!(followed.at(t0), (b, false));
+        // 切り替え中でも、ホバーは今の色から遷移し、途中で目標が動いても始めからやり直さない。
+        let hover = followed.toward(1, c, t0, true, true);
+        assert_eq!(hover.at(t0), (b, true));
+        let later = t0 + Duration::from_millis(duration_ms::NORMAL);
+        assert_eq!(hover.toward(1, a, later, true, true).at(later), (a, false));
+        // 切り替え中でなければ、同じ状態の色の変化（選択など）も遷移する。
+        assert_eq!(rest.toward(0, b, t0, true, false).at(t0), (a, true));
+        assert_eq!(rest.toward(1, b, t0, false, false).at(t0), (b, false));
     }
 }
