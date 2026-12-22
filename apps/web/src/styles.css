@@ -371,6 +371,10 @@
 .motion [data-page] {
   opacity: 0;
 }
+/* ドキュメントの中を移る間、次の本文を出す動きが始まるまで隠す（layout/PageTransition.tsx） */
+[data-docs-leaving] :is(#nd-page, #nd-toc) {
+  opacity: 0;
+}
 .motion:not([data-header-ready]) [data-header-item] {
   transform: translate(-100px, -100px) scale(0.2);
 }

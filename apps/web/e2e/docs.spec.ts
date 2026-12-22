@@ -1721,3 +1721,74 @@ test("対象環境のスイッチャーで選んだ OS・WM・コントローラ
   await expect(article(page).getByText(/Press the left X button twice/)).toBeHidden();
   assertNoErrors();
 });
+
+test("折りたたみを閉じ終わるときに、中身を開いた高さで見せない", async ({ page }) => {
+  await gotoMoving(page, "/en/docs/features/keyboard");
+  const details = article(page).locator("[data-docs-details]").first();
+  const trigger = details.getByRole("button").first();
+  if ((await trigger.getAttribute("aria-expanded")) !== "true") await trigger.click();
+  // 開き終わると、高さの指定が外れる
+  const panel = details.locator("> div").last();
+  await expect(panel).toHaveAttribute("style", /^((?!height: [\d.]+px).)*$/);
+  // style と hidden が変わるたびに記録する。描画の合間の一瞬も逃さない
+  await panel.evaluate((el) => {
+    const seen: number[] = ((window as unknown as { heights: number[] }).heights = []);
+    new MutationObserver(() => seen.push(el.getBoundingClientRect().height)).observe(el, {
+      attributes: true,
+    });
+  });
+  await trigger.click();
+  await expect(panel).toBeHidden();
+  const heights = await page.evaluate(() => (window as unknown as { heights: number[] }).heights);
+  expect(heights.length).toBeGreaterThan(2);
+  // 閉じる間は縮むだけで、広がらない
+  for (const [i, height] of heights.entries()) {
+    if (i > 0) expect(height).toBeLessThanOrEqual(heights[i - 1]! + 0.5);
+  }
+  // 閉じた後も、もう一度開ける
+  await trigger.click();
+  await expect.poll(async () => (await panel.boundingBox())?.height ?? 0).toBeGreaterThan(20);
+});
+
+test("ドキュメントの中の移動は、本文をフェードして入れ替える", async ({ page, isMobile }) => {
+  test.skip(isMobile, "目次が常に出るのは広い画面だけ");
+  await gotoMoving(page, "/en/docs/installation");
+  // 本文が入れ替わるか、不透明度が書き換わるたびに、題名と本文の不透明度を記録する。描画のたびに記録すると、
+  // 次の本文の描画でコマが止まる環境では、消え終わったところを取りこぼす
+  await page.evaluate(() => {
+    const seen: [string, number][] = ((window as unknown as { seen: [string, number][] }).seen =
+      []);
+    new MutationObserver(() => {
+      const el = document.querySelector("#nd-page");
+      if (el) {
+        seen.push([el.querySelector("h1")!.textContent!, Number(getComputedStyle(el).opacity)]);
+      }
+    }).observe(document.querySelector("[data-page]")!, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+  });
+  const before = await title(page).textContent();
+  await page.locator("#docs-sidebar").getByRole("link", { name: "Usage" }).click();
+  await expect(title(page)).not.toHaveText(before!);
+  await expect(article(page)).toHaveCSS("opacity", "1");
+  const seen = await page.evaluate(() => (window as unknown as { seen: [string, number][] }).seen);
+  const old = seen.filter(([name]) => name === before).map(([, opacity]) => opacity);
+  const next = seen.filter(([name]) => name !== before).map(([, opacity]) => opacity);
+  // 前の本文は、消え終わってから入れ替わる
+  expect(old.at(-1)).toBe(0);
+  // 次の本文は、一瞬も見えないうちに現れ、だんだん濃くなる
+  expect(next[0]).toBe(0);
+  for (const [i, opacity] of next.entries()) {
+    if (i > 0) expect(opacity).toBeGreaterThanOrEqual(next[i - 1]!);
+  }
+
+  // 移り終わる前に元のページへ戻っても、本文は消えたままにならない
+  await page.locator("#docs-sidebar").getByRole("link", { name: "Installation" }).click();
+  await page.waitForURL("**/docs/installation");
+  await page.goBack();
+  await expect(title(page)).not.toHaveText(before!);
+  await expect(article(page)).toHaveCSS("opacity", "1");
+});

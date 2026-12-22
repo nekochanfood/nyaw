@@ -68,8 +68,10 @@ export function Details({
       duration: ms,
       ease: "out(3)",
       onComplete: () => {
-        panel.style.height = "";
-        if (!open) setClosing(false);
+        // 閉じたときは高さ 0 を残す。hidden が付くのは次の描画の後になることがあり、先に外すと、中身が 1 フレーム
+        // だけ開いた高さで見える。次に開くときは、この 0 から広げる
+        if (open) panel.style.height = "";
+        else setClosing(false);
       },
     });
 
