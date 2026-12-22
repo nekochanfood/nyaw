@@ -18,8 +18,16 @@ pub fn main() {
     ui::application().run(move |cx| {
         design::font::install(cx);
         design::corner::install();
-        // 下の弧に QR コードリーダーも並ぶよう、写し取れることにする。
-        cx.default_global::<PanelControl>().capture_available = true;
+        // コンパクトのコンポーズモードの間（閉じていると、ボタンは描かない）。下の弧に QR コードリーダーも並ぶよう、
+        // 写し取れることにする。
+        cx.default_global::<preferences::State>()
+            .current
+            .dashboard_style = preferences::DashboardStyle::Compact;
+        {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.capture_available = true;
+            ctl.summoned = true;
+        }
         let summon: dashboard::Summon = |from, opened| {
             ui::PanelSpec::spawn(from, |id, _, cx| {
                 opened(id, cx);
