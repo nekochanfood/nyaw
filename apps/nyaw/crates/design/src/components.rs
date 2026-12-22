@@ -2118,66 +2118,66 @@ const PREVIEW_SHIFT: (f32, f32) = (96.0, 44.0);
 
 /// テーマの見本（テキストなしの図示）: 重なった 2 枚の窓。手前の窓にテキストを模した線とアクセント色のボタンを配置する。
 /// 背景は付けない。`k` は大きさの倍率。
-fn theme_windows(theme: &Theme, k: f32) -> Div {
-    let line = |width: f32, color: u32| {
-        div()
-            .w(px(width * k))
-            .h(px(6.0 * k))
-            .rounded(px(radius::FULL))
-            .bg(rgba(color))
-    };
-    let window = || {
-        div()
-            .absolute()
-            .w(px(PREVIEW_WINDOW.0 * k))
-            .h(px(PREVIEW_WINDOW.1 * k))
-            .p(px(spacing::LG * k))
-            .flex()
-            .flex_col()
-            .gap(px(spacing::SM * k))
-            .rounded(px(radius::LG * k))
-            // 窓は影で背景から浮かせる（枠線は使用しない）。
-            .shadow_md()
-            .bg(rgba(theme.card))
-    };
-    // ボタン上に載る色（`on-accent`）も短い線で表現する。
-    let button = div()
-        .w(px(52.0 * k))
-        .h(px(22.0 * k))
-        .rounded(px(radius::FULL))
-        .circular_corners()
-        .bg(rgba(theme.accent_solid))
-        .flex()
-        .items_center()
-        .justify_center()
-        .child(line(24.0, theme.on_accent).h(px(4.0 * k)));
-    let back = window()
-        .top_0()
-        .left_0()
-        .child(line(56.0, theme.neutral_text))
-        .child(line(96.0, theme.neutral_text_low))
-        .child(line(72.0, theme.neutral_text_low));
-    let front = window()
-        .left(px(PREVIEW_SHIFT.0 * k))
-        .top(px(PREVIEW_SHIFT.1 * k))
-        .child(line(72.0, theme.neutral_text))
-        .child(line(132.0, theme.neutral_text_low))
-        .child(line(108.0, theme.neutral_text_low))
-        .child(
-            div()
-                .flex_1()
-                .flex()
-                .items_end()
-                .justify_end()
-                .child(button),
-        );
-    div()
-        .relative()
-        .flex_none()
-        .w(px((PREVIEW_WINDOW.0 + PREVIEW_SHIFT.0) * k))
-        .h(px((PREVIEW_WINDOW.1 + PREVIEW_SHIFT.1) * k))
-        .child(back)
-        .child(front)
+///
+/// 一覧には数十個が並び、ホバーやスクロールのたびに組み直す。線や窓を子の要素にするとレイアウトの計算が 1 フレームに
+/// 収まらなくなるので、1 つの要素の中に直接描く。
+fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
+    let theme = *theme;
+    // 寸法はそれぞれ整数に丸める。端数が残ると、線の太さが 1px ずつばらつく。
+    let n = move |v: f32| (v * k).round();
+    let (w, h) = (n(PREVIEW_WINDOW.0), n(PREVIEW_WINDOW.1));
+    let (dx, dy) = (n(PREVIEW_SHIFT.0), n(PREVIEW_SHIFT.1));
+    canvas(
+        |_, _, _| (),
+        move |area, _, window, cx| {
+            // スクロールで隠れている見本は描かない。
+            if !area.intersects(&window.content_mask().bounds) {
+                return;
+            }
+            // 見本の左上から (`x`, `y`) に、大きさ `w` × `h` の `style` を描く。
+            let mut paint = |x: f32, y: f32, w: f32, h: f32, style: StyleRefinement| {
+                let bounds = Bounds::new(area.origin + point(px(x), px(y)), size(px(w), px(h)));
+                gpui::Style::default()
+                    .refined(style)
+                    .paint(bounds, window, cx, |_, _| {});
+            };
+            let pill = |color| {
+                StyleRefinement::default()
+                    .rounded(px(radius::FULL))
+                    .bg(rgba(color))
+            };
+            let (pad, line) = (n(spacing::LG), n(6.0));
+            for (x, y, lines) in [
+                (0.0, 0.0, [56.0, 96.0, 72.0]),
+                (dx, dy, [72.0, 132.0, 108.0]),
+            ] {
+                // 窓は影で背景から浮かせる（枠線は使用しない）。
+                let card = StyleRefinement::default()
+                    .rounded(px(radius::LG * k))
+                    .shadow_md()
+                    .bg(rgba(theme.card));
+                paint(x, y, w, h, card);
+                for (i, width) in lines.into_iter().enumerate() {
+                    let color = match i {
+                        0 => theme.neutral_text,
+                        _ => theme.neutral_text_low,
+                    };
+                    let top = pad + i as f32 * (line + n(spacing::SM));
+                    paint(x + pad, y + top, n(width), line, pill(color));
+                }
+            }
+            // 手前の窓の右下のボタン。上に載る色（`on-accent`）も短い線で表現する。
+            let (bw, bh, lw, lh) = (n(52.0), n(22.0), n(24.0), n(4.0));
+            let (x, y) = (dx + w - pad - bw, dy + h - pad - bh);
+            let button = pill(theme.accent_solid).circular_corners();
+            paint(x, y, bw, bh, button);
+            let (lx, ly) = (((bw - lw) / 2.0).floor(), ((bh - lh) / 2.0).floor());
+            paint(x + lx, y + ly, lw, lh, pill(theme.on_accent));
+        },
+    )
+    .flex_none()
+    .w(px(w + dx))
+    .h(px(h + dy))
 }
 
 /// テーマプレビュー（`theme-preview`）: 背景の上に置いた、テーマの見本（[`theme_windows`]）。
