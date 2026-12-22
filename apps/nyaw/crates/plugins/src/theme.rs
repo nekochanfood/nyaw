@@ -228,6 +228,50 @@ mod tests {
         }
     }
 
+    /// 同梱のテーマは、組み込みのテーマと同じ規則（tokens.json）で見分けられる。文字の下限は 4.5 まで緩める。元の配色のまま
+    /// 使う色（`KEPT`）どうしの組は見ない。
+    #[test]
+    fn the_bundled_themes_are_legible() {
+        const KEPT: [&str; 5] = [
+            "background",
+            "card",
+            "sidebar",
+            "accent-solid",
+            "danger-solid",
+        ];
+        let tokens: serde_json::Value =
+            serde_json::from_str(include_str!("../../design/tokens.json")).unwrap();
+        let mut bad = Vec::new();
+        for (path, bytes) in crate::THEME_PACK {
+            if !path.starts_with("themes/") {
+                continue;
+            }
+            let table: toml::Table = toml::from_str(std::str::from_utf8(bytes).unwrap()).unwrap();
+            let mode = table["mode"].as_str().unwrap();
+            let color = |role: &str| {
+                let hex = table["colors"][role].as_str().unwrap();
+                u32::from_str_radix(&hex[1..], 16).unwrap() << 8 | 0xff
+            };
+            for kind in ["contrast", "surface", "distinct"] {
+                for rule in tokens[kind].as_array().unwrap() {
+                    let (fg, bg) = (rule["fg"].as_str().unwrap(), rule["bg"].as_str().unwrap());
+                    // キーの地は、背景がほぼ黒のテーマでは背景より暗くできない。
+                    let kept = KEPT.contains(&fg) && KEPT.contains(&bg);
+                    if kept || (fg, bg) == ("key-deck", "background") {
+                        continue;
+                    }
+                    let min = rule["min"].as_f64().or_else(|| rule["min"][mode].as_f64());
+                    let min = min.unwrap().min(4.5);
+                    let got = f64::from(design::contrast(color(fg), color(bg)));
+                    if got < min {
+                        bad.push(format!("{path}: {fg} / {bg} {got:.2} < {min}"));
+                    }
+                }
+            }
+        }
+        assert!(bad.is_empty(), "{}", bad.join("\n"));
+    }
+
     /// 色の組み合わせは検査しない（文字と同じ色の地でも読み込む）。
     #[test]
     fn colors_are_not_checked_for_contrast() {
