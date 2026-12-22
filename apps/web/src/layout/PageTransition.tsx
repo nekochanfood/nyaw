@@ -10,6 +10,7 @@ import { stopPreparingAbout } from "@/about/prepare";
 import { isLocale } from "@/i18n/config";
 import { SWEEP_MS } from "@/layout/brandWipe";
 import { useLoadingDone } from "@/layout/Loading";
+import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { waitSettled } from "@/motion/stage";
 import { scrollToTop } from "@/motion/useSmoothScroll";
@@ -17,15 +18,20 @@ import { scrollToTop } from "@/motion/useSmoothScroll";
 /** ページのフェードアウトとフェードインの時間（ms） */
 const FADE_MS = 400;
 
-/**
- * 言語を除いたパス。言語だけが違う移動は同じページとみなし、フェードしない。ドキュメントの中の移動も
- * 同じページとみなし、目次を出したまま本文だけを入れ替える
- */
-const page = (pathname: string) => {
-  if (isDocsPath(pathname)) return "/docs";
+/** ドキュメントの中を移るときに、本文を上下にずらす量（px）。ページの出入りより小さくする */
+const DOCS_SHIFT = 16;
+
+/** 言語を除いたパス。言語だけが違う移動は、フェードしない */
+const withoutLocale = (pathname: string) => {
   const [, first, ...rest] = pathname.split("/");
   return `/${(isLocale(first) ? rest : [first, ...rest]).filter(Boolean).join("/")}`;
 };
+
+/** ページ全体の出入りの単位。ドキュメントの中の移動は同じページとみなし、目次を出したまま本文だけを出し入れする */
+const page = (pathname: string) => (isDocsPath(pathname) ? "/docs" : withoutLocale(pathname));
+
+/** ドキュメントの中を移るときに出し入れする要素（本文と、右の見出しの一覧） */
+const docsParts = (el: HTMLElement) => el.querySelectorAll<HTMLElement>("#nd-page, #nd-toc");
 
 /**
  * 遷移の進み具合を示す線。画面の上端に、画面の幅いっぱいに出す。`line` は線の場所で、出入りのときに不透明度だけを変える。
@@ -88,6 +94,9 @@ export function PageTransition({ children }: { children: ReactNode }) {
   const barRef = useRef<HTMLDivElement>(null);
   const finishProgress = useRef(() => {});
   const previous = useRef<string | null>(null);
+  // ドキュメントの本文を消している最中の移動。重なったら最後のものだけを残す
+  const docsExit = useRef<object | null>(null);
+  const docsEntry = useRef<AbortController | null>(null);
 
   // 出る: ページを替える移動（リンク、戻る・進む）を、フェードアウトが終わるまで止めておく
   useLayoutEffect(
@@ -95,7 +104,29 @@ export function PageTransition({ children }: { children: ReactNode }) {
       router.history.block({
         enableBeforeUnload: false,
         blockerFn: async ({ currentLocation, nextLocation }) => {
-          if (page(nextLocation.pathname) === page(currentLocation.pathname)) return false;
+          if (page(nextLocation.pathname) === page(currentLocation.pathname)) {
+            const el = ref.current;
+            if (
+              el &&
+              !reducedMotion() &&
+              withoutLocale(nextLocation.pathname) !== withoutLocale(currentLocation.pathname)
+            ) {
+              // 前の移動の入る動きが途中で始まると、消す動きが打ち切られて完了せず、移動が止まったままになる
+              docsEntry.current?.abort();
+              const exit = (docsExit.current = {});
+              finishProgress.current = progress(lineRef.current, barRef.current).finish;
+              await animate(docsParts(el), {
+                opacity: 0,
+                y: DOCS_SHIFT,
+                duration: duration("normal"),
+                ease: "in(2)",
+              });
+              // 本文は移るたびに作り直すので、次の本文も現れた時から隠しておく（styles.css）
+              el.dataset.docsLeaving = "";
+              if (docsExit.current === exit) docsExit.current = null;
+            }
+            return false;
+          }
           if (page(currentLocation.pathname) === "/" && page(nextLocation.pathname) !== "/about") {
             stopPreparingAbout();
           }
@@ -170,6 +201,40 @@ export function PageTransition({ children }: { children: ReactNode }) {
       }),
     [router],
   );
+
+  // ドキュメントの中で入る: 移動が終わるたびに、隠しておいた本文を出す。途中で元のページへ戻ったときも、ここで出し直す
+  useLayoutEffect(() => {
+    const unsubscribe = router.subscribe("onResolved", () => {
+      if (docsExit.current || ref.current?.dataset.docsLeaving === undefined) return;
+      docsEntry.current?.abort();
+      const abort = (docsEntry.current = new AbortController());
+      void waitSettled(router, abort.signal).then(() => {
+        const el = ref.current;
+        if (!el) return;
+        finishProgress.current();
+        const parts = docsParts(el);
+        for (const part of parts) part.style.opacity = "0";
+        delete el.dataset.docsLeaving;
+        const anim = animate(parts, {
+          opacity: [0, 1],
+          y: [DOCS_SHIFT, 0],
+          duration: duration("normal"),
+          ease: "out(2)",
+          onComplete: () => {
+            for (const part of parts) {
+              part.style.removeProperty("opacity");
+              part.style.removeProperty("transform");
+            }
+          },
+        });
+        if (reducedMotion()) anim.complete();
+      });
+    });
+    return () => {
+      unsubscribe();
+      docsEntry.current?.abort();
+    };
+  }, [router]);
 
   // 入る: 読み込み画面が消えたとき（最初のページ）と、ページが替わったとき
   useLayoutEffect(() => {
