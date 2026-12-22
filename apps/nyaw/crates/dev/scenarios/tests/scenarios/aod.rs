@@ -26,20 +26,33 @@ fn run_for(kit: &mut VrKit<Wrist>, by: Duration) {
     kit.step().step().step();
 }
 
-/// The dial's background near its rim (toward half past seven, where no design draws marks or text).
-fn dial_ground(kit: &VrKit<Wrist>) -> u32 {
-    kit.vr_color_at_px(Vec2::new(224.0 - 120.0, 224.0 + 120.0))
+/// The gray of the "3" on the 2024 face when awake.
+const LIT: u32 = 0x8f8f8f;
+
+/// The middle of that "3" (the bar at its right end): black in the AOD, [`LIT`] when awake. The test rasterizer paints
+/// only rectangles, and those digits are made of them.
+fn digit(kit: &mut VrKit<Wrist>) -> u32 {
+    let b = kit.bounds("dial-2024");
+    let reach = f32::from(b.size.width) / 2.0 * 0.66;
+    kit.vr_color_at_px(Vec2::new(
+        f32::from(b.center().x) + reach + 10.0,
+        f32::from(b.center().y),
+    ))
 }
 
-/// Whether `color` (0xRRGGBB, gray) lies strictly between `from` and `to`.
-fn between(color: u32, from: u32, to: u32) -> bool {
-    let (c, a, b) = (color & 0xff, from & 0xff, to & 0xff);
-    a.min(b) < c && c < a.max(b)
+/// Whether the blue of `color` (0xRRGGBB) lies strictly between black and `to`.
+fn between(color: u32, to: u32) -> bool {
+    (1..to & 0xff).contains(&(color & 0xff))
 }
 
 #[gpui::test]
 fn the_watch_dims_until_it_is_looked_at(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, cx| Wrist::new(0, cx));
+    kit.app(|cx| {
+        cx.default_global::<preferences::State>()
+            .current
+            .wrist_design = preferences::WristDesign::Y2024.into();
+    });
     // Fades run as in production (the kit switches instantly without this), on a clock the test moves.
     kit.app(|cx| cx.set_global(design::Motion::default()));
     design::drive::hold();
@@ -50,29 +63,21 @@ fn the_watch_dims_until_it_is_looked_at(cx: &mut TestAppContext) {
     );
     kit.hand(Hand::Left).move_hand(lowered()).hand(Hand::Right);
     kit.step().step();
-    let black = design::scale::BLACK >> 8;
-    let card = design::Theme::DARK.card >> 8;
     assert!(!kit.kernel.status(0).gazed);
-    assert_eq!(dial_ground(&kit), black, "dark while nobody looks");
+    assert_eq!(digit(&mut kit), 0, "dark while nobody looks");
 
     kit.hand(Hand::Left).move_hand(raised()).hand(Hand::Right);
     assert!(kit.kernel.status(0).gazed, "looking at the watch");
     run_for(&mut kit, Duration::from_millis(150));
-    let waking = dial_ground(&kit);
-    assert!(
-        between(waking, black, card),
-        "lights up gradually: {waking:06x}"
-    );
+    let waking = digit(&mut kit);
+    assert!(between(waking, LIT), "lights up gradually: {waking:06x}");
     run_for(&mut kit, Duration::from_millis(300));
-    assert_eq!(dial_ground(&kit), card, "lit while looked at");
+    assert_eq!(digit(&mut kit), LIT, "lit while looked at");
 
     kit.hand(Hand::Left).move_hand(lowered()).hand(Hand::Right);
     run_for(&mut kit, Duration::from_millis(500));
-    let dimming = dial_ground(&kit);
-    assert!(
-        between(dimming, black, card),
-        "fades out slowly: {dimming:06x}"
-    );
+    let dimming = digit(&mut kit);
+    assert!(between(dimming, LIT), "fades out slowly: {dimming:06x}");
     run_for(&mut kit, Duration::from_millis(1000));
-    assert_eq!(dial_ground(&kit), black, "dark again");
+    assert_eq!(digit(&mut kit), 0, "dark again");
 }

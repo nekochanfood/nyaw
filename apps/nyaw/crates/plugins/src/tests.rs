@@ -1831,6 +1831,8 @@ impl Render for FaceHost {
 fn at(awake: f32) -> FaceTime {
     FaceTime {
         hour: 10,
+        clock_hour: 10,
+        period: None,
         minute: 9,
         second: 36,
         date: "12/10".into(),

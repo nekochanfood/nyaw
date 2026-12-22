@@ -193,16 +193,15 @@ fn grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
 fn wrist_view_updates_when_the_design_changes(cx: &mut TestAppContext) {
     let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("time").is_some());
+    assert!(cx.debug_bounds("dial-chronometer").is_some());
     cx.update(|window, cx| {
         cx.default_global::<preferences::State>()
             .current
-            .wrist_design = preferences::WristDesign::Minimal.into();
+            .wrist_design = preferences::WristDesign::Zoom.into();
         window.refresh();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("time").is_none());
-    assert!(cx.debug_bounds("date").is_some());
+    assert!(cx.debug_bounds("dial-zoom").is_some());
 }
 
 /// ショートカットを 2 秒長押しするとフォーカスモードになり、手首と HUD 以外を隠す。その間は二回押してもダッシュボードを

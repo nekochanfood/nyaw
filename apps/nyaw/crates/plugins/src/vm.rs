@@ -93,6 +93,10 @@ pub struct Face {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FaceTime {
     pub hour: u32,
+    /// 設定（12 時間か 24 時間か）に合わせた、時の数字。
+    pub clock_hour: u32,
+    /// 12 時間の設定なら `AM` か `PM`。
+    pub period: Option<&'static str>,
     pub minute: u32,
     pub second: u32,
     /// 今の言語での日付。
@@ -963,6 +967,8 @@ impl Vm {
         };
         let t = self.lua.create_table()?;
         t.set("hour", at.hour)?;
+        t.set("clock_hour", at.clock_hour)?;
+        t.set("period", at.period)?;
         t.set("minute", at.minute)?;
         t.set("second", at.second)?;
         t.set("date", at.date.as_str())?;

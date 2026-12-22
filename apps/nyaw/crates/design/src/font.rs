@@ -2,7 +2,7 @@
 //! フォントはバイナリに埋め込む（静的フォント、OFL。`fonts/LICENSE-gen-interface-jp`）。
 //! 使用するウェイト（NORMAL / MEDIUM / BOLD）のみを同梱する。他のウェイトが必要なら同一配布物から追加する。
 //! 数字を桁揃えで表示する計測表示には等幅の 0xProto（OFL。`fonts/LICENSE-0xproto`）の Regular のみを使用する。
-//! 装飾用書体（時計の文字盤等）は [`serif`]（Vercel の Geist Serif）と [`segment`]（DSEG7 Classic）。いずれも OFL で、
+//! 装飾用書体（時計の文字盤等）は [`serif`]（Vercel の Geist Serif）、[`segment`]（DSEG7 Classic）、[`engraved`]（Michroma）。いずれも OFL で、
 //! 画面の本文には使用しない。追加する際も OFL のものに限り、`fonts/` にライセンスを配置する。
 
 use std::borrow::Cow;
@@ -16,6 +16,12 @@ pub const FAMILY: &str = "Gen Interface JP";
 pub const MONO_FAMILY: &str = "0xProto";
 pub const SERIF_FAMILY: &str = "Geist Serif";
 pub const SEGMENT_FAMILY: &str = "DSEG7 Classic";
+pub const ENGRAVED_FAMILY: &str = "Michroma";
+
+/// 字幅と高さがほぼ等しい書体 Rubik Mono One（OFL、`fonts/LICENSE-rubik-mono-one`）から、数字だけを
+/// 抜き出したデータ（fontTools の `pyftsubset --text=0123456789 --layout-features=`）。文字盤「ズーム」の数字の輪郭に使う。
+/// 輪郭を直接読むので、GPUI には登録しない。
+pub const RUBIK_MONO_DIGITS: &[u8] = include_bytes!("../fonts/RubikMonoOne-Digits.ttf");
 
 /// フォントを GPUI に登録する。ウィンドウ作成前に一度呼び出す。
 pub fn install(cx: &mut App) {
@@ -27,6 +33,7 @@ pub fn install(cx: &mut App) {
             Cow::Borrowed(include_bytes!("../fonts/0xProto-Regular.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/GeistSerif-Regular.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/DSEG7Classic-Bold.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/Michroma-Regular.ttf").as_slice()),
         ])
         .expect("embedded fonts are valid");
 }
@@ -134,4 +141,9 @@ pub fn serif() -> Font {
 /// 7 セグメント液晶数字書体（DSEG7 Classic の Bold。OFL、`fonts/LICENSE-dseg`）。数字と `:` を等幅で描画する。
 pub fn segment() -> Font {
     with_fallback(SEGMENT_FAMILY, FontWeight::BOLD)
+}
+
+/// 計器や機器の刻印のような、横に広い角丸の書体（Michroma。OFL、`fonts/LICENSE-michroma`）。欧文と数字のみ。
+pub fn engraved() -> Font {
+    with_fallback(ENGRAVED_FAMILY, FontWeight::NORMAL)
 }

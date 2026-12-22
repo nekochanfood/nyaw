@@ -49,7 +49,8 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[design]` | `bold_text` | 真偽値<br>`Preference::BoldText` | `false` | すべての文字を太字にするかどうか（[アクセシビリティ設定](../../../../packages/libpanther/kernel/AGENT.md#アクセシビリティ設定)）。 |
 | `[design]` | `reduce_motion` | 真偽値<br>`Preference::ReduceMotion` | `false` | 画面の動き（遷移・フェード・波紋・パネルの出入り・暗転の幕・マグネット）を止め、終わりの状態へ即座に切り替えるかどうか。`ui::sync_settings` を通じて `design::set_reduce_motion` とパネルの `PanelCommand::Animated` に反映される。 |
 | `[i18n]` | `language` | 言語のコード（`locales/languages.json`）<br>`Preference::Language` | 自動検出 | 表示言語。未設定時は `os::ui_language` から取得し、未対応言語の場合は翻訳の元の言語とする。 |
-| `[wrist]` | `design` | 文字列（`WristDesign`）<br>`Preference::WristDesign` | `"dots"` | 腕時計パネルの文字盤デザイン。 |
+| `[wrist]` | `design` | 文字列（`WristDesign`）<br>`Preference::WristDesign` | `"chronometer"` | 腕時計パネルの文字盤デザイン。 |
+| `[wrist]` | `hour12` | 真偽値<br>`Preference::WristHour12` | `false` | 腕時計の時の数字を 12 時間で出すか（`false` は 24 時間）。 |
 | `[wrist]` | `offset` | `{ position, orientation }`<br>`Preference::WristOffset` | 未設定 (`None`) | 左手コントローラ先端から見た腕時計パネルの相対姿勢。掴み操作で調整された値が保存される。 |
 | `[wrist]` | `scale` | 浮動小数点数 (`0.5`〜`3.0`)<br>`Preference::WristScale` | `1.0` | 腕時計パネルの表示倍率。 |
 | `[toast]` | `anchor` | 文字列（`NotificationAnchor`）<br>`Preference::NotificationAnchor` | `"bottom"` | トースト通知の視界内固定位置（上下左右・四隅の計 8 か所）。 |
