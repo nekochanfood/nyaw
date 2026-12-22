@@ -22,8 +22,8 @@ use design::dial::Pen;
 pub(crate) use design::dial::fade;
 use design::{Mode, Theme, font, radius, scale};
 use gpui::{
-    AnyElement, App, Div, Font, FontWeight, Pixels, Radians, SharedString, TextAlign, TextRun,
-    canvas, div, point, prelude::*, px, rgba,
+    AnyElement, App, Div, Font, FontWeight, Radians, SharedString, TextAlign, TextRun, canvas, div,
+    point, prelude::*, px, rgba,
 };
 use preferences::{WristChoice, WristDesign};
 
@@ -45,67 +45,56 @@ impl From<f32> for Awake {
     }
 }
 
-/// 文字盤の内容（一辺 `d` の正方形。背景の丸いカードは呼び出し側が配置する）。`date` は現在の言語での日付と、その短い形。
-/// `theme` は [`theme`] の色を渡す。`hour12` なら、時の数字を 12 時間で出す。
-pub fn dial(
-    design: WristDesign,
-    theme: &Theme,
-    now: DateTime<Local>,
-    [date, date_short]: [SharedString; 2],
-    d: f32,
-    awake: Awake,
-    hour12: bool,
-) -> Div {
-    let f = Face {
-        theme,
-        now,
-        date,
-        date_short,
-        k: d / BASE,
-        awake: awake.at.clamp(0.0, 1.0),
-        leaving: awake.leaving,
-        hour12,
-    };
+/// 組み込みのデザイン `design` の文字盤（背景の丸いカードは呼び出し側が配置する）。
+fn dial(design: WristDesign, f: &Face) -> Div {
     // デザインを追加したら、ここに 1 行追加する（追加漏れがあるとコンパイルエラーになる）。
     let face = match design {
-        WristDesign::Chronometer => analog::chronometer(&f),
-        WristDesign::Orbit => analog::orbit(&f),
-        WristDesign::Y2024 => analog::y2024(&f),
-        WristDesign::Radar => analog::radar(&f),
-        WristDesign::Antique => antique::antique(&f),
-        WristDesign::Zoom => zoom::zoom(&f),
-        WristDesign::Edge => edge::edge(&f),
-        WristDesign::Tape => tape::tape(&f),
-        WristDesign::Sky => sky::sky(&f),
-        WristDesign::Terminal => terminal::terminal(&f),
+        WristDesign::Chronometer => analog::chronometer(f),
+        WristDesign::Orbit => analog::orbit(f),
+        WristDesign::Y2024 => analog::y2024(f),
+        WristDesign::Radar => analog::radar(f),
+        WristDesign::Antique => antique::antique(f),
+        WristDesign::Zoom => zoom::zoom(f),
+        WristDesign::Edge => edge::edge(f),
+        WristDesign::Tape => tape::tape(f),
+        WristDesign::Sky => sky::sky(f),
+        WristDesign::Terminal => terminal::terminal(f),
     };
     face.debug_selector(move || format!("dial-{}", design.key()))
 }
 
-/// 選んだ文字盤 `choice` を描く（[`dial`] と同じ引数）。プラグインの文字盤は、プラグインが描く。無効にした、消した、描けない
-/// などで描けなければ、時刻が読めるよう既定のデザインで代わりに描く。
+/// 選んだ文字盤 `choice` を、直径 `d` で描く。`theme` は [`theme`] の色を渡す。プラグインの文字盤は、プラグインが描く。無効に
+/// した、消した、描けないなどで描けなければ、時刻が読めるよう既定のデザインで代わりに描く。
 pub fn draw(
     choice: WristChoice,
     theme: &Theme,
     now: DateTime<Local>,
-    date: SharedString,
     d: f32,
     awake: Awake,
     cx: &mut App,
 ) -> AnyElement {
-    let hour12 = preferences::get(cx).wrist_hour12;
+    let f = Face {
+        theme,
+        now,
+        date: i18n::date(cx, now).into(),
+        date_short: i18n::date_short(cx, now).into(),
+        k: d / BASE,
+        awake: awake.at.clamp(0.0, 1.0),
+        leaving: awake.leaving,
+        hour12: preferences::get(cx).wrist_hour12,
+    };
     let design = match choice {
         WristChoice::Builtin(design) => design,
         WristChoice::Plugin(name) => {
             let at = plugins::FaceTime {
                 hour: now.hour(),
-                clock_hour: if hour12 { now.hour12().1 } else { now.hour() },
-                period: period(now, hour12),
+                clock_hour: if f.hour12 { now.hour12().1 } else { now.hour() },
+                period: period(now, f.hour12),
                 minute: now.minute(),
                 second: now.second(),
-                date: date.to_string(),
-                awake: awake.at.clamp(0.0, 1.0),
-                turns: turns(now.hour(), now.minute(), now.second()),
+                date: f.date.to_string(),
+                awake: f.awake,
+                turns: f.hands(),
             };
             match plugins::face(name, &at, theme, d, cx) {
                 Ok(face) => return face,
@@ -113,8 +102,7 @@ pub fn draw(
             }
         }
     };
-    let dates = [date, i18n::date_short(cx, now).into()];
-    dial(design, theme, now, dates, d, awake, hour12).into_any_element()
+    dial(design, &f).into_any_element()
 }
 
 /// 時刻 `now` の午前か午後か（`AM` / `PM`）。12 時間で出す設定（`hour12`）でなければ `None`。組み込みのデザインは出さない。
@@ -154,7 +142,7 @@ pub fn preview(design: WristChoice, d: f32, cx: &mut App) -> Div {
     preview_at(design, d, 1.0, [10, 9, 36], cx)
 }
 
-/// 今日の `[時, 分, 秒]` に、AOD から通常の表示へ `awake`（[`dial`]）まで移った時点の [`preview`]。見た目を画像で
+/// 今日の `[時, 分, 秒]` に、AOD から通常の表示へ `awake`まで移った時点の [`preview`]。見た目を画像で
 /// 確かめるのに使う。
 pub fn preview_at(
     design: WristChoice,
@@ -173,19 +161,11 @@ pub fn preview_at(
         .rounded(px(radius::FULL))
         .circular_corners()
         .bg(rgba(theme.card))
-        .child(draw(
-            design,
-            &theme,
-            sample,
-            i18n::date(cx, sample).into(),
-            d,
-            awake.into(),
-            cx,
-        ))
+        .child(draw(design, &theme, sample, d, awake.into(), cx))
 }
 
 /// 文字盤 1 枚を描画するためのコンテキスト。デザイン関数はこれのみを受け取る。
-/// 寸法は基準の直径（[`BASE`]）を前提に記述し、[`Face::px`] / [`Face::size`] で実際のサイズに変換する。
+/// 寸法は基準の直径（[`BASE`]）を前提に記述し、[`Face::paint`] と [`Face::text`] が実際のサイズに変換する。
 pub(crate) struct Face<'a> {
     pub theme: &'a Theme,
     pub now: DateTime<Local>,
@@ -204,21 +184,12 @@ pub(crate) struct Face<'a> {
 }
 
 impl Face<'_> {
-    /// 基準の寸法を実際のサイズ（px 値）に変換する。
-    pub fn size(&self, base: f32) -> f32 {
-        base * self.k
-    }
-
-    pub fn px(&self, base: f32) -> Pixels {
-        px(self.size(base))
-    }
-
     /// 文字盤のフレーム。[`Self::paint`] と [`Self::text`] を、下から順に子に追加する。
     pub fn frame(&self) -> Div {
         div()
             .relative()
             .flex_none()
-            .size(self.px(BASE))
+            .size(px(BASE * self.k))
             // 文字盤はグラフィカル要素。フォントサイズも直径に合わせて設定済みのため、全域のフォントサイズ・太字化には従わない（サイズは UI スケールで変化する）。
             .text_exact()
     }
@@ -230,11 +201,11 @@ impl Face<'_> {
 
     /// 現在の時刻を chrono のフォーマットで取得する（`%H` / `%M` / `%S`）。時（`%H`、`%-H`）は、設定に合わせて 12 時間の数字になる。
     pub fn clock(&self, format: &str) -> String {
-        let format = match self.hour12 {
-            true => format.replace("%H", "%I").replace("%-H", "%-I"),
-            false => format.to_string(),
-        };
-        self.now.format(&format).to_string()
+        if self.hour12 {
+            let format = format.replace("%H", "%I").replace("%-H", "%-I");
+            return self.now.format(&format).to_string();
+        }
+        self.now.format(format).to_string()
     }
 
     /// 時針・分針・秒針の向き（12 時から時計回りの周の割合）。
@@ -384,6 +355,9 @@ impl Text {
 pub(crate) fn mono_width(text: &str, size: f32) -> f32 {
     text.chars().count() as f32 * 0.62 * size / (BASE / 2.0)
 }
+
+/// 中心を原点とする位置（半径に対する割合で、右と下が正）。
+pub(crate) type Point = (f32, f32);
 
 /// 0xRRGGBB の 2 色を `t`（0〜1）で混ぜる。
 pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {

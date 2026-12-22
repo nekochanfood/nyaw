@@ -4,7 +4,7 @@
 use design::font;
 use gpui::{Div, FontWeight, prelude::*};
 
-use super::{BASE, Face, Text, fade, lerp, mono_width};
+use super::{BASE, Face, Point, Text, fade, lerp, mono_width};
 
 /// 時を左上、分を右下にずらして置く。その間を、日付と秒を刷ったアクセントカラーのテープが縁から縁まで横切る。
 /// AOD は時と分だけで、間を詰めて置く。通常の表示へ移るときは、テープが左から走り込み、時と分を上下へ押し広げる。
@@ -61,8 +61,6 @@ fn print(x: f32, y: f32, size: f32, text: String, color: u32) -> Text {
         ..Text::new(text, size, FontWeight::NORMAL, color).at(x, y)
     }
 }
-
-type Point = (f32, f32);
 
 /// 上端から下端まで（`rows`）、左端から右端まで（`ends`）の面。文字盤の縁からはみ出す分は、縁に沿って切る。
 fn slab((top, bottom): (f32, f32), (from, to): (f32, f32)) -> Vec<Point> {

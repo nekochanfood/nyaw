@@ -43,11 +43,7 @@ pub fn terminal(f: &Face) -> Div {
         (x, y, TIME, clock.clone(), main),
         (x + mono_width(&clock, TIME), y, TIME, seconds, main),
     ];
-    let time = if f.hour12 {
-        "date +%I:%M:%S"
-    } else {
-        "date +%T"
-    };
+    let time = if f.hour12 { "date +%X" } else { "date +%T" };
     const LAST: f32 = 0.38;
     let lines = (prompt(-0.45, "date +%F", f.phase(0.0, 0.4)).into_iter())
         .chain(prompt(-0.1, time, f.phase(0.4, 0.8)))

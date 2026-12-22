@@ -5,7 +5,7 @@ use std::f32::consts::TAU;
 use design::{dial::Pen, font};
 use gpui::{Div, FontWeight, prelude::*};
 
-use super::{BASE, Face, Text, fade};
+use super::{BASE, Face, Point, Text, fade};
 
 /// 4 時は、時計の慣習に合わせて IV ではなく IIII と書く。
 const NUMERALS: [&str; 12] = [
@@ -70,8 +70,6 @@ pub fn antique(f: &Face) -> Div {
     });
     (f.frame().children(numerals)).child(track).child(hands)
 }
-
-type Point = (f32, f32);
 
 /// 時針: 途中に丸い輪が付き、その先は先端まで細くなる。
 fn hour_hand(pen: &mut Pen, turn: f32, color: u32) {

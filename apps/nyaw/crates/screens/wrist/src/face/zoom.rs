@@ -5,7 +5,7 @@ use design::font;
 use gpui::{Div, prelude::*};
 use ttf_parser::{GlyphId, OutlineBuilder};
 
-use super::{Face, lerp, mix};
+use super::{Face, Point, lerp, mix};
 
 /// 上段が時、下段が分（アクセントカラー）。
 /// AOD は小さく、分も白い。通常の表示へ移るときは、数字が縁に届くまで拡大し、分がアクセントカラーに染まる。
@@ -21,8 +21,6 @@ pub fn zoom(f: &Face) -> Div {
         }
     }))
 }
-
-type Point = (f32, f32);
 
 /// 数字の高さ（半径に対する割合）。（AOD, 通常の表示）通常の表示は、どの時刻でも縁で切れない最大の大きさ。
 const HEIGHT: (f32, f32) = (0.5, 0.7);
