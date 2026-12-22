@@ -2140,9 +2140,9 @@ fn theme_windows(theme: &Theme, k: f32) -> Div {
     let back = window()
         .top_0()
         .left_0()
-        .child(line(56.0, theme.neutral_text_low))
-        .child(line(96.0, theme.groove))
-        .child(line(72.0, theme.groove));
+        .child(line(56.0, theme.neutral_text))
+        .child(line(96.0, theme.neutral_text_low))
+        .child(line(72.0, theme.neutral_text_low));
     let front = window()
         .left(px(PREVIEW_SHIFT.0 * k))
         .top(px(PREVIEW_SHIFT.1 * k))
