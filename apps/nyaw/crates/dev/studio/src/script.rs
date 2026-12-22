@@ -320,7 +320,7 @@ pub struct SceneShot {
     /// 書き出すフォルダ（`{look}` などを埋める）
     pub out: String,
     /// 書き出す前に指すもの。指して初めて出たパネル（はめた画面のナビゲーションバーなど）も書き出す
-    pub hover: Option<String>,
+    pub hover: Option<Target>,
     /// 絵（可逆の WebP）を書き出すパネル（役割の名前）。`scene.json` には、見えているパネルをすべて書く
     #[serde(default)]
     pub images: Vec<String>,
@@ -562,7 +562,10 @@ impl Script {
                         }
                     }
                     Step::Scene(scene) => {
-                        scene.hover.iter().for_each(|r| role(r, &mut e));
+                        scene
+                            .hover
+                            .iter()
+                            .for_each(|target| role(target.role(), &mut e));
                         scene.images.iter().for_each(|r| role(r, &mut e));
                         written(&scene.out, &mut e);
                     }

@@ -278,6 +278,9 @@ try {
     const outDir = values.outDir ? resolve(values.outDir) : spec.outDir;
     if (!values.keyframes) await mkdir(outDir, { recursive: true });
     for (const theme of themes) {
+      const captureDir = join(HERE, "plates", "panel-reattach", theme);
+      const capture =
+        variantName === "panel-reattach" ? statSync(captureDir, { bigint: true }).ino : null;
       const page = await browser.newPage({
         viewport: { width: spec.width, height: spec.height },
         deviceScaleFactor: 1,
@@ -299,6 +302,11 @@ try {
         })(),
         pageError,
       ]);
+      if (capture !== null && statSync(captureDir, { bigint: true }).ino !== capture) {
+        throw new Error(
+          `Panel capture was replaced while loading ${captureDir}. Run export again.`,
+        );
+      }
 
       const {
         fps: FPS,

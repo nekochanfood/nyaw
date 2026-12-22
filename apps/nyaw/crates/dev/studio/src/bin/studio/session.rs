@@ -460,8 +460,8 @@ impl<'a> Session<'a> {
             .map(|(id, _)| *id)
             .collect();
         let shown = match &scene.hover {
-            Some(role) => {
-                let at = self.locate(&Target::Center(role.clone()));
+            Some(target) => {
+                let at = self.locate(target);
                 self.emu.point(Some(at));
                 std::thread::sleep(Duration::from_millis(800));
                 scene::with_hovered(&before, &self.snapshot(), &self.roles)

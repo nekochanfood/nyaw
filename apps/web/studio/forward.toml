@@ -48,11 +48,13 @@ steps = [
     0.07,
   ] } },
   { wait = 2000 },
-  { scene = { out = "panel-reattach/{theme}", hover = "screen", images = [
+  # 設定の項目を強調させずにバーを開くため、設定画面の空白を指す。
+  { scene = { out = "panel-reattach/{theme}", hover = { on = "screen", at = [
+    0.7,
+    0.65,
+  ] }, images = [
     "dashboard",
     "nav-bar",
+    "screen",
   ] } },
-  # 中央を指してバーを開くと設定の行も強調されるので、画面はレーザーを外してから撮る。
-  { wait = 500 },
-  { panel = { role = "screen", out = "panel-reattach/{theme}/screen.webp" } },
 ]
