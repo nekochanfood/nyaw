@@ -304,6 +304,15 @@ impl Button {
         self
     }
 
+    /// [`Variant::Ghost`] と同じく、通常時の背景を透明にし、ホバー・押下でだけ `hover`・`active` の色を付ける（カードの上など、
+    /// Ghost の既定の色が合わない場所用）。通常時の色は、ホバー色の不透明度を 0 にしたものにする（別の色の透明にすると、
+    /// 背景の出入りの途中で色相がずれる）。
+    fn into_ghost(mut self, hover: u32, active: u32) -> Self {
+        (self.rest, self.hover, self.active) = (hover & !0xff, hover, active);
+        self.ghost = true;
+        self
+    }
+
     /// トグルボタンが有効状態のときの外観（通常時の色を押下色に変更する）。
     pub fn selected(mut self, selected: bool) -> Self {
         if selected {
@@ -1133,10 +1142,8 @@ pub fn nav_bar(
             .child({
                 // 背景のないボタン: 通常は文字だけで、ホバー・押下時に背景が付く。ホバー・押下の色は、カードの上に置くバーの
                 // ほかのボタン（`Default`）と同じにする（`Ghost` の色は、背景の上に置くものでカードの上では 1 段ずれる）。
-                // 通常の色は、ホバー色の透明にして、背景の出入りの途中で色相がずれないようにする。
-                let mut button = content_button(theme, "nav-title", Variant::Default);
-                button.rest = theme.control_hover & !0xff;
-                button
+                content_button(theme, "nav-title", Variant::Default)
+                    .into_ghost(theme.control_hover, theme.control_active)
                     .min_w_0()
                     .child(div().min_w_0().truncate().child(title.text))
                     .child(crate::icon(&crate::icons::CARET_UP_DOWN).size(px(font_size::MD)))
@@ -1209,7 +1216,7 @@ pub fn nav_bar(
     )
 }
 
-/// リスト行: 左にアイコンと文字、右に `>`。[`list`] のカード内に並べる前提で、静止時はカードと同色、
+/// リスト行: 左にアイコンと文字、右に `>`。[`list`] のカード内に並べる前提で、静止時は透明、
 /// ホバー・押下で `control-hover` / `control-active` に変化する（区切り線とカードの角丸は [`list`] が付与する）。
 /// 選択中の行は `.selected(true)`（押下色を維持）。高さはボタンと同一。
 pub fn list_item(
@@ -1265,8 +1272,8 @@ pub fn menu_item_with(
     glyph: impl IntoElement,
     label: impl Into<SharedString>,
 ) -> Button {
-    let mut b = base_button(theme, id.into(), Variant::Default);
-    (b.rest, b.hover, b.active) = (theme.card, theme.control_hover, theme.control_active);
+    let mut b = base_button(theme, id.into(), Variant::Default)
+        .into_ghost(theme.control_hover, theme.control_active);
     b.base = b
         .base
         .w_full()
@@ -1359,15 +1366,12 @@ fn choice_with(
 }
 
 /// 背景上に配置するタイル（アプリ一覧のアプリ等）: [`tile`] と同様に縦配置だが、カード背景を敷かず、ホバー・押下時のみ
-/// 色が付く。通常時は背景（`background`）と同色（透明にするとホバー色からのフェードアウトが途切れる。[`sidebar_item`] 参照）。
+/// 色が付く（通常時は透明）。
 pub fn ghost_tile(theme: &Theme, id: impl Into<SharedString>) -> Button {
-    let mut b = tile(theme, id);
-    (b.rest, b.hover, b.active) = (
-        theme.background,
+    tile(theme, id).into_ghost(
         theme.control_on_background_hover,
         theme.control_on_background_active,
-    );
-    b
+    )
 }
 
 /// サイドバー行の左端インジケーター（選択行のみ）の高さと幅（px）。
@@ -1375,8 +1379,8 @@ pub const SIDEBAR_INDICATOR: (f32, f32) = (24.0, 4.0);
 /// インジケーターと行左端の間隔。行の背景（丸い端）内に収め、アイコンとも `MD` 離す。
 pub const SIDEBAR_INDICATOR_INSET: f32 = spacing::SM;
 
-/// サイドバー行: 左にアイコンと文字。サイドバーの地（`sidebar`）上に配置する前提で、通常時は地と同色（背景が無いように
-/// 見せる。透明にするとホバー色からのフェードアウトが途切れるため地色を使用）、ホバー・押下で `control-on-background-*`。
+/// サイドバー行: 左にアイコンと文字。サイドバーの地（`sidebar`）上に配置する前提で、通常時は透明、
+/// ホバー・押下で `control-on-background-*`。
 /// 選択行（`selected`）は文字が `neutral-text`（ダークでは白。左端インジケーターは [`sidebar`] が行ごとに描画・アニメーション）。非選択行は
 /// `neutral-text-low`（選択行より薄いが、地とのコントラスト比 4.5 を維持）。高さはボタンと同一。
 pub fn sidebar_item(
@@ -1386,12 +1390,7 @@ pub fn sidebar_item(
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Button {
-    let mut b = base_button(theme, id.into(), Variant::OnBackground);
-    (b.rest, b.hover, b.active) = (
-        theme.sidebar,
-        theme.control_on_background_hover,
-        theme.control_on_background_active,
-    );
+    let mut b = base_button(theme, id.into(), Variant::Ghost);
     let fg = if selected {
         theme.neutral_text
     } else {
@@ -1532,8 +1531,8 @@ pub fn select(
     let id: SharedString = id.into();
     let mut b = inert(menu_item(theme, id.clone(), glyph, label)).pr(px(spacing::SM));
     let pick_h = BUTTON_HEIGHT - spacing::SM * 2.0;
-    let mut pick = base_button(theme, format!("{id}-pick").into(), Variant::Default);
-    (pick.rest, pick.hover, pick.active) = (theme.card, theme.control_hover, theme.control_active);
+    let mut pick = base_button(theme, format!("{id}-pick").into(), Variant::Default)
+        .into_ghost(theme.control_hover, theme.control_active);
     pick.base = pick
         .base
         .relative()
@@ -1617,8 +1616,8 @@ pub fn select_option(
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Button {
-    let mut b = base_button(theme, id.into(), Variant::Default);
-    (b.rest, b.hover, b.active) = (theme.card, theme.control_hover, theme.control_active);
+    let mut b = base_button(theme, id.into(), Variant::Default)
+        .into_ghost(theme.control_hover, theme.control_active);
     b.base = b
         .base
         .w_full()
@@ -2226,15 +2225,14 @@ pub fn theme_tile(
         id,
         selected.then_some((color, theme.background)),
         content,
+    )
+    .into_ghost(
+        theme.control_on_background_hover,
+        theme.control_on_background_active,
     );
-    b.rest = if selected {
-        theme.control_on_background
+    if selected {
+        b.rest = theme.control_on_background;
     } else {
-        theme.background
-    };
-    b.hover = theme.control_on_background_hover;
-    b.active = theme.control_on_background_active;
-    if !selected {
         b.base = b.base.text_color(rgba(theme.neutral_text_low));
     }
     b
@@ -2275,8 +2273,7 @@ pub fn disclosure(
     open: bool,
     large: bool,
 ) -> Button {
-    let mut b = base_button(theme, id.into(), Variant::OnBackground);
-    b.rest = theme.background;
+    let mut b = base_button(theme, id.into(), Variant::Ghost);
     let (size, weight, color) = if large {
         (font_size::MD, FontWeight::BOLD, theme.neutral_text)
     } else {
@@ -2362,6 +2359,33 @@ mod tests {
             .ghost_background(dark)
             .background_opacity(0.5);
         assert_eq!(plain.colors().1, light.control_hover);
+    }
+
+    /// 背景のないボタンは、周りの色で塗らずに透明にする（下の色が変わっても、四角く浮いて見えない）。
+    #[test]
+    fn flat_buttons_are_transparent_at_rest() {
+        let t = &Theme::DARK;
+        let icon = &crate::icons::CHECK;
+        for b in [
+            menu_item(t, "a", icon, "a"),
+            switch_item(t, "b", icon, "b", true),
+            select(t, "c", icon, "c", "c"),
+            select_option(t, "d", "d", false),
+            ghost_tile(t, "e"),
+            sidebar_item(t, "f", icon, "f", true),
+            disclosure(t, "g", "g", true, true),
+            theme_tile(t, "h", t, "h", false),
+        ] {
+            assert_eq!(b.colors().0 & 0xff, 0, "{}", b.id);
+        }
+        // 塗りがカードとして見えるものと、選択中のテーマは塗る。
+        for b in [
+            tile(t, "i"),
+            choice(t, "j", false, div()),
+            theme_tile(t, "k", t, "k", true),
+        ] {
+            assert_eq!(b.colors().0 & 0xff, 0xff, "{}", b.id);
+        }
     }
 
     #[test]
