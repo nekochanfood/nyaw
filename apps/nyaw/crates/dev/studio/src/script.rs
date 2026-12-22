@@ -214,7 +214,7 @@ pub enum Step {
     Point(Target),
     /// パネルの 1 点をトリガーで押す
     Click(Target),
-    /// 同じパネルのキーを指定した時間内に等間隔で打つ。
+    /// 同じパネルのキーを等間隔で打つ。`ms` は打鍵全体の所要時間の下限。
     Type {
         on: String,
         at: Vec<[f32; 2]>,

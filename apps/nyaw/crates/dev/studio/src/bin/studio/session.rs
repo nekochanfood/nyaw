@@ -128,7 +128,8 @@ impl<'a> Session<'a> {
                         (next + interval / 3).saturating_duration_since(Instant::now()),
                     );
                     self.emu.button(Button::Trigger, true);
-                    std::thread::sleep(interval / 3);
+                    // 文字キーのリピート（500ms 後）が始まる前に離す。
+                    std::thread::sleep((interval / 3).min(Duration::from_millis(300)));
                     self.emu.button(Button::Trigger, false);
                     next += interval;
                     std::thread::sleep(next.saturating_duration_since(Instant::now()));
@@ -674,17 +675,42 @@ impl<'a> Recording<'a> {
         let composer = session.composer(picture, look);
         let size = composer.size();
         let out = session.out(look, &picture.out);
+        // 切り抜きやエンコードに失敗しても、公開中の動画とポスターは残す。
+        let staging = out
+            .parent()
+            .unwrap()
+            .join(format!(".studio-{}", std::process::id()));
+        let video = staging.join(out.file_name().unwrap());
         media::webm(
             size,
             picture.fps(),
             frames.iter().map(|f| composer.draw(f)),
-            &out,
+            &video,
         )
         .unwrap();
         if let Some(poster) = &picture.poster {
             let last = frames.last().expect("nothing was recorded");
-            media::still(size, composer.draw(last), &session.out(look, poster)).unwrap();
+            let path = session.out(look, poster);
+            let tmp = staging.join(path.file_name().unwrap());
+            let frame = composer.draw(last);
+            if !picture.flat.is_empty() && path.extension().is_some_and(|ext| ext == "webp") {
+                media::lossless(
+                    &Image {
+                        width: size.0,
+                        height: size.1,
+                        rgba: frame,
+                    },
+                    &tmp,
+                )
+                .unwrap();
+            } else {
+                media::still(size, frame, &tmp).unwrap();
+            }
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::rename(tmp, path).unwrap();
         }
+        std::fs::rename(video, out).unwrap();
+        std::fs::remove_dir(staging).unwrap();
         println!(
             "studio: {} ({} frames from {app_frames} app frames, the longest app frame {longest:?})",
             look.fill(&picture.out),
