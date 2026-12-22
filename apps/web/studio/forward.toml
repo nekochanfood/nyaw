@@ -33,3 +33,23 @@ steps = [
     "nav-bar",
   ] } },
 ]
+
+[[shot]]
+name = "panel-reattach"
+each_look = true
+config = { setup = { done = true } }
+steps = [
+  { wait = 3000 },
+  "dashboard",
+  { press = "clock" },
+  { until = "screen" },
+  { click = { on = "screen", at = [0.944, 0.07] } },
+  { wait = 2000 },
+  { scene = { out = "panel-reattach/{theme}", hover = "screen", images = [
+    "dashboard",
+    "nav-bar",
+  ] } },
+  # 中央を指してバーを開くと設定の行も強調されるので、画面はレーザーを外してから撮る。
+  { wait = 500 },
+  { panel = { role = "screen", out = "panel-reattach/{theme}/screen.webp" } },
+]

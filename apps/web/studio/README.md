@@ -136,7 +136,7 @@ skip = false # true なら写さない（決まった役割を写さないこと
 
 ### パネルの操作
 
-`panels.mjs` は、`forward.toml` の配置と、`features.toml` で撮った設定画面とバーを使う。UI を変更したら元の素材を撮り直す。
+`panels.mjs` は `forward.toml` の配置を使う。着脱とサイズ変更の動画では、設定画面と影を含む両方のバーを個別に撮った素材を使う。これらの UI を変更したら、`apps/nyaw/` で `cargo run -p studio -- forward/panel-reattach` を実行して素材を撮り直す。
 
 着脱と奥行きの撮影には SteamVR と Blender が必要。`STEAMVR_DIR` で SteamVR のインストール先、`BLENDER` で Blender の実行ファイルを指定できる。Windows の標準のインストール先では SteamVR と Blender 5.1 を自動で見つける。
 
