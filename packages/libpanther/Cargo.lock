@@ -224,7 +224,7 @@ dependencies = [
  "image",
  "logger",
  "os",
- "windows 0.61.3",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -1498,7 +1498,7 @@ dependencies = [
  "wayland-protocols-misc",
  "wayland-protocols-wlr",
  "wayland-server",
- "windows 0.61.3",
+ "windows 0.62.2",
  "windows-core 0.62.2",
  "wl-clipboard-rs",
  "wm",
@@ -3561,7 +3561,7 @@ dependencies = [
  "logger",
  "os",
  "ureq",
- "windows 0.61.3",
+ "windows 0.62.2",
  "zbus 5.19.0",
 ]
 
@@ -6825,7 +6825,7 @@ dependencies = [
  "rustix",
  "serde_json",
  "wgpu 31.0.1",
- "windows 0.61.3",
+ "windows 0.62.2",
 ]
 
 [[package]]

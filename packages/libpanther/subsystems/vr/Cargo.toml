@@ -33,7 +33,7 @@ rustix = { version = "1", features = ["fs", "net", "process"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # OpenVR の合成の絵（GetMirrorTextureD3D11）を D3D11 で読む（desktop と同じ版）。
-windows = { version = "0.61.3", features = [
+windows = { version = "0.62", features = [
     "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
 ] }
 

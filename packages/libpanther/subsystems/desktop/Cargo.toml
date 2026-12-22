@@ -54,7 +54,7 @@ compositor.workspace = true
 arboard = { version = "3.7", default-features = false }
 # `#[implement]`（src/windows/drop.rs）が直接のクレートを必要とする（windows と同じ版）。
 windows-core = "0.62"
-windows = { version = "0.61.3", features = [
+windows = { version = "0.62", features = [
     # 取得元で選択されている文字の読み取り（UI Automation）
     "Win32_UI_Accessibility",
     "Foundation", "Graphics_Capture", "Graphics_DirectX_Direct3D11", "Win32_Devices_Display",
@@ -74,7 +74,7 @@ windows = { version = "0.61.3", features = [
 # 実機テスト（tests/windows_drag.rs）が RichEdit を読み込み、仮想ファイルのテスト（src/windows/drop.rs）がシェルの
 # データオブジェクトを作る。
 [target.'cfg(windows)'.dev-dependencies]
-windows = { version = "0.61.3", features = ["Win32_System_LibraryLoader", "Win32_UI_Shell_Common"] }
+windows = { version = "0.62", features = ["Win32_System_LibraryLoader", "Win32_UI_Shell_Common"] }
 
 # wlroots の取り込みと入力注入を、テスト内の最小限のコンポジタ（tests/wlr_protocol.rs）で検証する。
 [target.'cfg(target_os = "linux")'.dev-dependencies]

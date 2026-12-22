@@ -17,7 +17,7 @@ image = { version = "0.25", default-features = false, features = ["png"] }
 
 # Windows のスタートメニューからの解決と起動（shell:AppsFolder）
 [target.'cfg(windows)'.dependencies]
-windows = { version = "0.61.3", features = [
+windows = { version = "0.62", features = [
     "Foundation",
     "Win32_Foundation",
     "Win32_Graphics_Gdi",
