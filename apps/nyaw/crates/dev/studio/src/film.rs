@@ -205,7 +205,9 @@ fn sample(image: &Image, u: f32, v: f32) -> [f32; 4] {
 
 /// 台本の 1 枚の絵（`still`、`record`）の描き方: 見る範囲、写す役割、代わりの画像、地の色。
 pub struct Composer {
-    camera: Camera,
+    size: (u32, u32),
+    camera: Option<Camera>,
+    flat: BTreeMap<String, [u32; 6]>,
     roles: Roles,
     panels: Vec<String>,
     replaced: BTreeMap<String, Image>,
@@ -229,7 +231,12 @@ impl Composer {
             replaced.insert(role.clone(), load(&script.dir.join(path))?);
         }
         Ok(Self {
-            camera: Camera::new(&script.view(&picture.view), picture.size),
+            size: picture.size.into(),
+            camera: picture
+                .view
+                .as_ref()
+                .map(|v| Camera::new(&script.view(v), picture.size)),
+            flat: picture.flat.clone(),
             roles: script.roles(),
             panels: picture.panels.clone(),
             replaced,
@@ -238,13 +245,16 @@ impl Composer {
     }
 
     pub fn size(&self) -> (u32, u32) {
-        self.camera.size
+        self.size
     }
 
     /// 見えているパネルのうち、写す役割のものを描く（RGBA）。
     /// 代わりの画像は、パネルの高さのまま、画像の縦横比の幅で写す（アプリが中身の縦横比に合わせてパネルの幅を変えても、
     /// 写す絵は跳ねない）。
     pub fn draw(&self, panels: &Panels) -> Vec<u8> {
+        let Some(camera) = &self.camera else {
+            return self.draw_flat(panels);
+        };
         let shapes: Vec<(Panel, &Image, bool)> = panels
             .values()
             .filter(|p| p.shown())
@@ -273,7 +283,41 @@ impl Composer {
                 framed: *framed,
             })
             .collect();
-        draw(&self.camera, &mut layers, self.background)
+        draw(camera, &mut layers, self.background)
+    }
+
+    fn draw_flat(&self, panels: &Panels) -> Vec<u8> {
+        let [r, g, b] = self.background;
+        let mut out = Image::filled(self.size.0, self.size.1, [r, g, b, 255]);
+        let mut layers: Vec<_> = panels.values().filter(|p| p.shown()).collect();
+        layers.sort_by_key(|p| p.sort);
+        for panel in layers {
+            let Some(role) = self.roles.of(panel) else {
+                continue;
+            };
+            let Some(&[left, top, w, h, dx, dy]) = self.flat.get(role) else {
+                continue;
+            };
+            let Some(image) = &panel.texture else {
+                continue;
+            };
+            assert!(
+                w <= image.width.saturating_sub(left) && h <= image.height.saturating_sub(top),
+                "crop outside {role}"
+            );
+            for y in 0..h {
+                for x in 0..w {
+                    let src = image.pixel(left + x, top + y);
+                    let a = src[3] as f32 / 255.0 * panel.alpha;
+                    let mut dst = out.pixel(dx + x, dy + y);
+                    for i in 0..3 {
+                        dst[i] = (dst[i] as f32 * (1.0 - a) + src[i] as f32 * a).round() as u8;
+                    }
+                    out.set_pixel(dx + x, dy + y, dst);
+                }
+            }
+        }
+        out.rgba
     }
 }
 
@@ -603,6 +647,29 @@ steps = [{ still = { out = "a.png", size = [10, 10], view = "front", panels = ["
         assert_eq!(at(&frame, (10, 10), 2, 5), [0, 255, 0, 255]);
         assert_eq!(at(&frame, (10, 10), 5, 2), [0, 0, 0, 255]);
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn flat_crop_keeps_pixels_fixed_when_the_panel_moves() {
+        let script = parse(r##"
+out_dir = "."
+looks = [{ theme = "light", lang = "en" }]
+[[shot]]
+name = "flat"
+steps = [{ still = { out = "a.webp", size = [4, 4], flat = { screen = [1, 2, 2, 1, 0, 3] }, background = { light = "#ffffff" } } }]
+"##, Path::new(".")).unwrap();
+        let crate::script::Step::Still(picture) = &script.shots[0].steps[0] else {
+            panic!()
+        };
+        let composer = Composer::new(&script, picture, "light", |_| unreachable!()).unwrap();
+        let mut image = Image::new(4, 4);
+        image.set_pixel(1, 2, [255, 0, 0, 128]);
+        let mut p = panel(1.0, -1.0, image);
+        p.position.x = 10.0;
+        p.orientation = Quat::from_rotation_y(1.0);
+        let frame = composer.draw(&Panels::from([(0, p)]));
+        assert_eq!(at(&frame, (4, 4), 0, 3), [255, 127, 127, 255]);
+        assert_eq!(at(&frame, (4, 4), 1, 3), [255; 4]);
     }
 
     #[test]
