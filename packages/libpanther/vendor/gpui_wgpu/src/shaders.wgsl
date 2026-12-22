@@ -198,6 +198,15 @@ fn to_tile_position(unit_vertex: vec2<f32>, tile: AtlasTile) -> vec2<f32> {
   return (vec2<f32>(tile.bounds.origin) + unit_vertex * vec2<f32>(tile.bounds.size)) / atlas_size;
 }
 
+// PANTHER: the range (min, max) that keeps a sample at least half a texel inside its tile. A rotated sprite samples
+// between texels, and past the edge of its tile the filter would mix in the neighboring glyph of the atlas.
+fn tile_sample_range(tile: AtlasTile) -> vec4<f32> {
+  let atlas_size = vec2<f32>(textureDimensions(t_sprite, 0));
+  let origin = vec2<f32>(tile.bounds.origin);
+  let end = origin + vec2<f32>(tile.bounds.size);
+  return vec4<f32>((origin + 0.5) / atlas_size, (end - 0.5) / atlas_size);
+}
+
 fn distance_from_clip_rect_impl(position: vec2<f32>, clip_bounds: Bounds) -> vec4<f32> {
     let tl = position - clip_bounds.origin;
     let br = clip_bounds.origin + clip_bounds.size - position;
@@ -1320,6 +1329,8 @@ struct MonoSpriteVarying {
     @builtin(position) position: vec4<f32>,
     @location(0) tile_position: vec2<f32>,
     @location(1) @interpolate(flat) color: vec4<f32>,
+    // PANTHER: see `tile_sample_range`.
+    @location(2) @interpolate(flat) tile_range: vec4<f32>,
     @location(3) clip_distances: vec4<f32>,
     // PANTHER: to read the rounded part of the content mask.
     @location(4) @interpolate(flat) sprite_id: u32,
@@ -1331,6 +1342,7 @@ fn vs_mono_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
     let sprite = load_mono_sprite(instance_id);
 
     var out = MonoSpriteVarying();
+    out.tile_range = tile_sample_range(sprite.tile);
     out.position = to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation);
 
     out.tile_position = to_tile_position(unit_vertex, sprite.tile);
@@ -1342,7 +1354,8 @@ fn vs_mono_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
 
 @fragment
 fn fs_mono_sprite(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
-    let sample = textureSample(t_sprite, s_sprite, input.tile_position).r;
+    let tile_position = clamp(input.tile_position, input.tile_range.xy, input.tile_range.zw);
+    let sample = textureSample(t_sprite, s_sprite, tile_position).r;
     let alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, gamma_params.grayscale_enhanced_contrast, gamma_params.gamma_ratios);
 
     // Alpha clip after using the derivatives.
