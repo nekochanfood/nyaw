@@ -98,6 +98,25 @@ export function PageTransition({ children }: { children: ReactNode }) {
   const docsExit = useRef<object | null>(null);
   const docsEntry = useRef<AbortController | null>(null);
 
+  /** ドキュメントの中で出る: 目次を残し、本文と見出しの一覧だけを消す。言語だけの移動では消さない */
+  const leaveDocs = async (from: string, to: string) => {
+    const el = ref.current;
+    if (!el || reducedMotion() || withoutLocale(from) === withoutLocale(to)) return;
+    // 前の移動の入る動きが途中で始まると、消す動きが打ち切られて完了せず、移動が止まったままになる
+    docsEntry.current?.abort();
+    const exit = (docsExit.current = {});
+    finishProgress.current = progress(lineRef.current, barRef.current).finish;
+    await animate(docsParts(el), {
+      opacity: 0,
+      y: DOCS_SHIFT,
+      duration: duration("normal"),
+      ease: "in(2)",
+    });
+    // 本文は移るたびに作り直すので、次の本文も現れた時から隠しておく（styles.css）
+    el.dataset.docsLeaving = "";
+    if (docsExit.current === exit) docsExit.current = null;
+  };
+
   // 出る: ページを替える移動（リンク、戻る・進む）を、フェードアウトが終わるまで止めておく
   useLayoutEffect(
     () =>
@@ -105,26 +124,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
         enableBeforeUnload: false,
         blockerFn: async ({ currentLocation, nextLocation }) => {
           if (page(nextLocation.pathname) === page(currentLocation.pathname)) {
-            const el = ref.current;
-            if (
-              el &&
-              !reducedMotion() &&
-              withoutLocale(nextLocation.pathname) !== withoutLocale(currentLocation.pathname)
-            ) {
-              // 前の移動の入る動きが途中で始まると、消す動きが打ち切られて完了せず、移動が止まったままになる
-              docsEntry.current?.abort();
-              const exit = (docsExit.current = {});
-              finishProgress.current = progress(lineRef.current, barRef.current).finish;
-              await animate(docsParts(el), {
-                opacity: 0,
-                y: DOCS_SHIFT,
-                duration: duration("normal"),
-                ease: "in(2)",
-              });
-              // 本文は移るたびに作り直すので、次の本文も現れた時から隠しておく（styles.css）
-              el.dataset.docsLeaving = "";
-              if (docsExit.current === exit) docsExit.current = null;
-            }
+            await leaveDocs(currentLocation.pathname, nextLocation.pathname);
             return false;
           }
           if (page(currentLocation.pathname) === "/" && page(nextLocation.pathname) !== "/about") {
