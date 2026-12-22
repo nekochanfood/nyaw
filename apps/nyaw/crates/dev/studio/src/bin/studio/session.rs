@@ -118,6 +118,22 @@ impl<'a> Session<'a> {
                 std::thread::sleep(Duration::from_millis(800));
             }
             Step::Click(target) => self.click(target),
+            Step::Type { on, at, ms } => {
+                let panel = self.settled(on);
+                let interval = Duration::from_millis(u64::from(*ms)) / at.len() as u32;
+                let mut next = Instant::now();
+                for &key in at {
+                    self.emu.point(Some(self.on(&panel, key)));
+                    std::thread::sleep(
+                        (next + interval / 3).saturating_duration_since(Instant::now()),
+                    );
+                    self.emu.button(Button::Trigger, true);
+                    std::thread::sleep(interval / 3);
+                    self.emu.button(Button::Trigger, false);
+                    next += interval;
+                    std::thread::sleep(next.saturating_duration_since(Instant::now()));
+                }
+            }
             Step::Release => self.emu.point(None),
             Step::Tap(button) => {
                 let button = button_of(button);

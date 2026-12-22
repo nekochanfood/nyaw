@@ -19,7 +19,7 @@ width = [0.07, 0.4]
 [[role]]
 name = "keyboard"
 # フルサイズ、テンキーレス、コンパクトの大きさ（どれも 6 段。閉じるボタンは F キーの段の右端のキー）
-pixels = [[1552, 464], [1264, 464], [1040, 464]]
+pixels = [[1552, 464], [1264, 464], [1040, 464], [1040, 526]]
 
 # ダッシュボードのメニューのポップオーバー（設定・終了の 2 行）
 [[role]]
@@ -28,6 +28,18 @@ pixels = [[320, 152]]
 
 # 設定のサイドバーの項目は、パネルの左端から 0.115、上から 0.146（一般）、0.227、0.308、0.389、0.468
 [sequences]
+open_search_keyboard = [
+  { wait = 5500 },
+  "dashboard",
+  { press = "launcher" },
+  { until = "screen" },
+  { wait = 1200 },
+  { click = { on = "screen", at = [
+    0.4,
+    0.08,
+  ] } },
+  { until = "keyboard" },
+]
 open_settings = [
   { wait = 3000 },
   "dashboard",
@@ -280,6 +292,142 @@ steps = [
   ] } },
   { wait = 2000 },
   { panel = { role = "keyboard", out = "features/keyboard-compact-{theme}.webp", size = 1040 } },
+]
+
+[[shot]]
+name = "keyboard-picker"
+config = { setup = { done = true }, keyboard = { kind = "compact", list = [
+  { language = "ja", form = "xkb", layout = "jp", engine = "mozc" },
+  { language = "en", form = "xkb", layout = "us" },
+  { language = "de", form = "xkb", layout = "de" },
+] } }
+apps = []
+windows = []
+each_look = true
+steps = [
+  { run = "open_search_keyboard" },
+  { click = { on = "keyboard", at = [
+    0.87,
+    0.255,
+  ] } },
+  "release",
+  { wait = 400 },
+  { panel = { role = "keyboard", out = "features/keyboard-picker-{theme}.webp" } },
+]
+
+[[shot]]
+name = "ime-candidates"
+looks = [{ theme = "light", lang = "en" }]
+config = { setup = { done = true }, keyboard = { kind = "compact", list = [
+  { language = "ja", form = "xkb", layout = "jp", engine = "mozc" },
+] } }
+apps = []
+windows = []
+steps = [
+  { run = "open_search_keyboard" },
+  "release",
+  { wait = 500 },
+  { record = { out = "features/ime-candidates-{theme}.webm", poster = "features/ime-candidates-{theme}.webp", size = [
+    1040,
+    622,
+  ], flat = { screen = [
+    36,
+    36,
+    952,
+    54,
+    44,
+    24,
+  ], keyboard = [
+    0,
+    0,
+    1040,
+    526,
+    0,
+    80,
+  ] }, background = { light = "#f0f0f0" } } },
+  { wait = 400 },
+  # nekoha → 変換 → 一覧 → 猫は
+  { type = { on = "keyboard", ms = 1000, at = [
+    [
+      0.515,
+      0.742,
+    ],
+    [
+      0.285,
+      0.50,
+    ],
+    [
+      0.608,
+      0.62,
+    ],
+    [
+      0.654,
+      0.50,
+    ],
+    [
+      0.485,
+      0.62,
+    ],
+    [
+      0.176,
+      0.62,
+    ],
+  ] } },
+  { type = { on = "keyboard", ms = 1400, at = [
+    [
+      0.44,
+      0.86,
+    ],
+    [
+      0.935,
+      0.125,
+    ],
+  ] } },
+  { point = { on = "keyboard", at = [
+    0.064,
+    0.125,
+  ] } },
+  { tap = "trigger" },
+  # kawaii → 無変換 → カワイイ → Enter
+  { type = { on = "keyboard", ms = 1000, at = [
+    [
+      0.608,
+      0.62,
+    ],
+    [
+      0.176,
+      0.62,
+    ],
+    [
+      0.223,
+      0.50,
+    ],
+    [
+      0.176,
+      0.62,
+    ],
+    [
+      0.592,
+      0.50,
+    ],
+    [
+      0.592,
+      0.50,
+    ],
+  ] } },
+  { type = { on = "keyboard", ms = 1600, at = [
+    [
+      0.30,
+      0.86,
+    ],
+    [
+      0.92,
+      0.62,
+    ],
+  ] } },
+  "release",
+  { wait = 800 },
+  "stop",
 ]
 
 # 設定: 一般、見た目、入力、画面、アクセシビリティ。入力からは、ポインターとキーボードの設定も開く

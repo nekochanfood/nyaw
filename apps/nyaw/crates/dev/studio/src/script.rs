@@ -214,6 +214,12 @@ pub enum Step {
     Point(Target),
     /// パネルの 1 点をトリガーで押す
     Click(Target),
+    /// 同じパネルのキーを指定した時間内に等間隔で打つ。
+    Type {
+        on: String,
+        at: Vec<[f32; 2]>,
+        ms: u32,
+    },
     /// 指すのをやめる
     Release,
     /// コントローラーのボタンを押して離す（[`BUTTONS`]）
@@ -370,8 +376,12 @@ pub struct Picture {
     /// 画素の幅と高さ
     pub size: [u32; 2],
     /// 目（原点）から見る範囲。`[views]` の名前か、その場で書いた見え方
-    pub view: ViewRef,
+    pub view: Option<ViewRef>,
+    /// 正面から等倍で写す範囲。役割ごとに [左, 上, 幅, 高さ, 貼る左, 貼る上]（px）
+    #[serde(default)]
+    pub flat: BTreeMap<String, [u32; 6]>,
     /// 写すパネルの役割
+    #[serde(default)]
     pub panels: Vec<String>,
     /// 役割ごとに、描いた絵の代わりに写す画像（台本のフォルダから）。角を丸め、影を付ける
     #[serde(default)]
@@ -541,6 +551,15 @@ impl Script {
                         e(format!("no plugin {id} (add it to plugins)"));
                     }
                     Step::Point(target) | Step::Click(target) => role(target.role(), &mut e),
+                    Step::Type { on, at, ms } => {
+                        role(on, &mut e);
+                        if at.is_empty()
+                            || *ms == 0
+                            || !at.iter().flatten().all(|v| (0.0..=1.0).contains(v))
+                        {
+                            e("type needs key positions in [0, 1] and a positive duration".into());
+                        }
+                    }
                     Step::Until(name)
                     | Step::Hide(name)
                     | Step::Show(name)
@@ -610,7 +629,26 @@ impl Script {
         roles: &Roles,
         e: &mut dyn FnMut(String),
     ) {
-        if let ViewRef::Named(name) = &picture.view
+        if picture.flat.is_empty() {
+            if picture.view.is_none() {
+                e("a picture needs view and panels or flat".into());
+            }
+        } else if picture.view.is_some()
+            || !picture.panels.is_empty()
+            || !picture.replace.is_empty()
+        {
+            e("flat cannot be combined with view, panels or replace".into());
+        }
+        for (name, &[_, _, w, h, x, y]) in &picture.flat {
+            if w == 0
+                || h == 0
+                || w > picture.size[0].saturating_sub(x)
+                || h > picture.size[1].saturating_sub(y)
+            {
+                e(format!("invalid flat bounds for {name}"));
+            }
+        }
+        if let Some(ViewRef::Named(name)) = &picture.view
             && !self.views.contains_key(name)
         {
             e(format!("no view {name} (add it to [views])"));
@@ -618,7 +656,12 @@ impl Script {
         if picture.size.contains(&0) || picture.size.iter().any(|s| s % 2 == 1) {
             e(format!("{}: the size must be even and not 0", picture.out));
         }
-        for name in picture.panels.iter().chain(picture.replace.keys()) {
+        for name in picture
+            .panels
+            .iter()
+            .chain(picture.replace.keys())
+            .chain(picture.flat.keys())
+        {
             if !roles.contains(name) {
                 e(format!("no role {name} (add it with [[role]])"));
             }
@@ -863,12 +906,12 @@ steps = [
         let Step::Still(still) = &steps[18] else {
             panic!()
         };
-        assert_eq!(s.view(&still.view).width, 1.6);
+        assert_eq!(s.view(still.view.as_ref().unwrap()).width, 1.6);
         assert_eq!(still.fps(), 30);
         let Step::Record(film) = &steps[19] else {
             panic!()
         };
-        assert_eq!(s.view(&film.view).center, [0.0, 0.0, -1.0]);
+        assert_eq!(s.view(film.view.as_ref().unwrap()).center, [0.0, 0.0, -1.0]);
         assert_eq!(film.fps(), 60);
         assert_eq!(s.out("a.png"), Path::new("shots").join("out").join("a.png"));
         assert!(s.roles().contains("keyboard"));
@@ -957,6 +1000,22 @@ steps = [{ record = { out = "f.webm", size = [2, 2], view = { center = [0.0, 0.0
         let film = &s.runs("features", "features/film")[0];
         assert_eq!((film.shot, film.look), (2, Some(0)));
         assert_eq!(s.runs("features", "features/hero")[0].look, None);
+    }
+
+    #[test]
+    fn typing_needs_keys_in_the_panel_and_time_to_press_them() {
+        let e = errors(
+            r#"
+[[shot]]
+name = "typing"
+steps = [
+  { type = { on = "screen", at = [], ms = 100 } },
+  { type = { on = "screen", at = [[1.1, 0.5]], ms = 100 } },
+  { type = { on = "screen", at = [[0.1, 0.5]], ms = 0 } },
+]
+"#,
+        );
+        assert_eq!(e.matches("type needs key positions").count(), 3);
     }
 
     #[test]

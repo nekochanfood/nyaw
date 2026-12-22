@@ -245,6 +245,15 @@ pub fn run(run: &str) -> ExitCode {
         i18n::set_now(Some(script::clock(clock).expect("checked when loaded")));
     }
     let mut kernel = Kernel::with_backend(Box::new(stage) as Box<dyn VrBackend>, config);
+    // 学習内容は撮影ごとに分けた LOCALAPPDATA に置く。
+    if shot
+        .config
+        .get("keyboard")
+        .and_then(|k| k.get("list"))
+        .is_some()
+    {
+        kernel.set_ime(kernel::subsystems::ime::Ime::start());
+    }
     if !shot.notifications.is_empty() {
         use kernel::subsystems::notifications::{App as NoteApp, Notification, Notifications};
         let now = std::time::SystemTime::from(i18n::now());
