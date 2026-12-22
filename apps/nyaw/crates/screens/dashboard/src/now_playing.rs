@@ -77,11 +77,7 @@ impl Screen {
         };
         let low = theme.neutral_text_low;
         // ゴーストのボタンの背景は、背景に埋もれないよう反対のテーマの色を使う（明→暗、暗→明）。
-        let contrast = if theme == Theme::LIGHT {
-            Theme::DARK
-        } else {
-            Theme::LIGHT
-        };
+        let contrast = theme.opposite();
         // アプリのウィンドウ（一覧は別のスレッドで取り直す。古ければここで頼む）。
         let window = self.media_windows.window(&m.app, cx);
         let can_open_app = window.is_some() || m.controls.raise;

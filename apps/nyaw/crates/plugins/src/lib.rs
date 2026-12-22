@@ -227,10 +227,55 @@ pub enum Source {
 /// 埋め込んだファイル（フォルダーの中の場所と中身）。
 type Files = &'static [(&'static str, &'static [u8])];
 
-/// nyaw に埋め込んだプラグイン（フォルダーの名前と、フォルダーの中のファイル）。今は同梱するものが無い（再生中の画面は
-/// nyaw の機能に戻した）。仕組みは、同梱するものを足すときのために残す。
+/// `theme-pack` のフォルダーのファイル `$path` を並べる。
+macro_rules! theme_pack {
+    ($($path:literal),+ $(,)?) => {
+        &[$((
+            $path,
+            include_bytes!(concat!("../../../plugins/bundled/theme-pack/", $path)),
+        )),+]
+    };
+}
+
+/// 色のテーマを足す同梱プラグイン（`apps/nyaw/plugins/bundled/theme-pack`）。
+const THEME_PACK: Files = theme_pack![
+    "plugin.toml",
+    "LICENSE",
+    "themes/ayu-dark.toml",
+    "themes/ayu-dark-unbordered.toml",
+    "themes/ayu-light.toml",
+    "themes/ayu-light-unbordered.toml",
+    "themes/ayu-mirage.toml",
+    "themes/ayu-mirage-unbordered.toml",
+    "themes/catppuccin-frappe.toml",
+    "themes/catppuccin-latte.toml",
+    "themes/catppuccin-macchiato.toml",
+    "themes/catppuccin-mocha.toml",
+    "themes/kanagawa-dragon.toml",
+    "themes/kanagawa-lotus.toml",
+    "themes/kanagawa-wave.toml",
+    "themes/nord-dark.toml",
+    "themes/nord-light.toml",
+    "themes/pink-glaze-blossom-rush.toml",
+    "themes/pink-glaze-cherry-blossom.toml",
+    "themes/pink-glaze-classic.toml",
+    "themes/pink-glaze-cotton-candy.toml",
+    "themes/pink-glaze-flamingo-sunset.toml",
+    "themes/pink-glaze-lavender-dreams.toml",
+    "themes/pink-glaze-macaroon.toml",
+    "themes/pink-glaze-mercy-rose.toml",
+    "themes/pink-glaze-peppermint.toml",
+    "themes/pink-glaze-pink-lemonade.toml",
+    "themes/pink-glaze-sassy-rose.toml",
+    "themes/pink-glaze-strawberry-milk.toml",
+    "themes/rose-pine.toml",
+    "themes/rose-pine-dawn.toml",
+    "themes/rose-pine-moon.toml",
+];
+
+/// nyaw に埋め込んだプラグイン（フォルダーの名前と、フォルダーの中のファイル）。
 #[cfg(not(test))]
-const BUNDLED: &[(&str, Files)] = &[];
+const BUNDLED: &[(&str, Files)] = &[("theme-pack", THEME_PACK)];
 
 /// テスト用の同梱プラグイン（ID は `tests::BUNDLED_SAMPLE`）。
 #[cfg(test)]
@@ -1433,18 +1478,21 @@ pub fn disable(target: Target, cx: &mut App) {
     }
 }
 
-/// 利用者がプラグイン `id` を止めたり消したりしたときに呼ぶ。そのプラグインのテーマを選んでいたら、組み込みのテーマに
-/// 戻す（設定に書く）。エラーで止まったときや読み直しの間は呼ばない（選んだまま残し、動いたら戻る）。
+/// 利用者がプラグイン `id` を止めたり消したりしたときに呼ぶ。そのプラグインのテーマを選んでいたら、明暗が同じ組み込みの
+/// テーマ（ダークかライト）に戻す（設定に書く）。エラーで止まったときや読み直しの間は呼ばない（選んだまま残し、動いたら戻る）。
 fn forget_theme(id: &str, cx: &mut App) {
     let ours = |name: &str| {
         name.strip_prefix(id)
             .is_some_and(|rest| rest.starts_with('/'))
     };
-    if let preferences::ThemeChoice::Plugin(name) = preferences::get(cx).plugin_theme
+    if let preferences::ThemeChoice::Plugin(name) = preferences::get(cx).theme
         && ours(name)
     {
-        let standard = preferences::ThemeChoice::Standard;
-        preferences::set(preferences::Preference::PluginTheme(standard), cx);
+        let theme = match design::Scheme::current(cx).mode {
+            design::Mode::Dark => preferences::ThemeChoice::Dark,
+            design::Mode::Light => preferences::ThemeChoice::Light,
+        };
+        preferences::set(preferences::Preference::Theme(theme), cx);
     }
 }
 
@@ -2852,8 +2900,8 @@ impl Global for RegisteredFonts {}
 // ponytail: 登録した書体は外せない（GPUI に外す手段が無い）。中身が変わった書体を選ぶたびに増える。
 fn sync_font(cx: &mut App) {
     let chosen = match preferences::get(cx).plugin_font {
-        preferences::ThemeChoice::Standard => None,
-        preferences::ThemeChoice::Plugin(name) => cx.try_global::<Plugins>().and_then(|plugins| {
+        preferences::FontChoice::Standard => None,
+        preferences::FontChoice::Plugin(name) => cx.try_global::<Plugins>().and_then(|plugins| {
             let (key, id) = name.rsplit_once('/')?;
             let plugin = (plugins.list.iter()).find(|p| !p.disabled && p.key() == key)?;
             let font = plugin.fonts.iter().find(|f| f.id == id)?;
@@ -2892,14 +2940,16 @@ fn sync_font(cx: &mut App) {
 /// 選べるプラグインのテーマ（[`themes`]）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThemeInfo {
-    /// `<プラグインの ID>/<テーマの ID>`（設定の `design.plugin_theme` の値）。
+    /// `<プラグインの ID>/<テーマの ID>`（設定の `design.theme` の値）。
     pub name: String,
     /// 選ぶ画面に出す名前。
     pub title: String,
-    /// テーマを出したプラグインの名前（選ぶ画面で、どこから来たテーマかを示す）。
+    /// 種類の名前（選ぶ画面で、同じ種類のテーマを 1 つの見出しにまとめる）。
+    pub group: Option<String>,
+    /// テーマを出したプラグインの ID と名前（選ぶ画面で、プラグインごとに分ける）。
+    pub key: String,
     pub plugin: String,
-    /// ダークとライトの役割の色。
-    pub colors: [design::Theme; 2],
+    pub scheme: design::Scheme,
 }
 
 /// 読み込めたプラグインのテーマ（プラグインの並び順、ID の順）。テーマはファイルだけで決まるので、読み込んだ後に
@@ -2916,8 +2966,10 @@ pub fn themes(cx: &App) -> Vec<ThemeInfo> {
             p.themes.iter().map(move |t| ThemeInfo {
                 name: format!("{key}/{}", t.id),
                 title: t.name.clone(),
+                group: t.group.clone(),
+                key: key.clone(),
                 plugin: plugin.clone(),
-                colors: t.colors,
+                scheme: t.scheme,
             })
         })
         .collect()
@@ -2938,16 +2990,17 @@ struct FollowingTheme;
 
 impl Global for FollowingTheme {}
 
-/// 設定で選んだテーマ（`design.plugin_theme`）を今のテーマにする。そのテーマのプラグインが動いていなければ、組み込みの
-/// テーマで描く（選んだテーマは設定に残す）。
+/// 設定で選んだテーマ（`design.theme`）を今のテーマにする。そのテーマのプラグインが動いていなければ、今と明暗が同じ
+/// 組み込みのテーマで描く（選んだテーマは設定に残す）。
 fn sync_theme(cx: &mut App) {
-    let colors = match preferences::get(cx).plugin_theme {
-        preferences::ThemeChoice::Standard => None,
-        preferences::ThemeChoice::Plugin(name) => (themes(cx).into_iter())
-            .find(|t| t.name == name)
-            .map(|t| t.colors),
-    };
-    design::Theme::set_custom(colors, cx);
+    let chosen = preferences::get(cx).theme;
+    let scheme = ui::prefs::built_in(chosen)
+        .or_else(|| {
+            let mut themes = themes(cx).into_iter();
+            themes.find(|t| t.name == chosen.key()).map(|t| t.scheme)
+        })
+        .unwrap_or_else(|| design::Scheme::of(design::Scheme::current(cx).mode));
+    scheme.set(cx);
 }
 
 /// 文字盤の一覧（[`faces`]）が変わったら `f` を呼ぶ（腕時計が、選んだ文字盤のプラグインが止まったり戻ったりしたときに描き直す

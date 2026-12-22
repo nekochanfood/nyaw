@@ -448,7 +448,7 @@ impl IntroLogo {
 
 impl RenderOnce for IntroLogo {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
+        let mode = crate::Scheme::current(cx).mode;
         let animated = crate::drive::animated(cx);
         let width = self.height * Logo::Full.aspect();
         // 合成の大きさ（ロゴの外形に余白を足したもの）と、外形からのはみ出し

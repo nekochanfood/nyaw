@@ -76,7 +76,10 @@ fn installs_under_the_id() {
         "init.luau must be Luau source, not bytecode"
     );
     // `init.luau` が無くても、テーマだけのパッケージはインストールできる（下で同じ ID の版に置き換える）。
-    let theme_only = [("plugin.toml", MANIFEST), ("themes/a.toml", "name = \"A\"")];
+    let theme_only = [
+        ("plugin.toml", MANIFEST),
+        ("themes/a.toml", "name = \"A\"\nmode = \"dark\""),
+    ];
     std::fs::write(&from, zip(&theme_only)).unwrap();
     let installed = install(&from, &root).unwrap();
     let before = std::fs::read(&installed).unwrap();

@@ -1210,6 +1210,29 @@ pub fn list_item(
     )
 }
 
+/// [`list_item`] の `>` の左に、今の値を表示する版。
+pub fn list_item_with_value(
+    theme: &Theme,
+    id: impl Into<SharedString>,
+    glyph: &'static crate::Icon,
+    label: impl Into<SharedString>,
+    value: impl Into<SharedString>,
+) -> Button {
+    menu_item(theme, id, glyph, label)
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(rgba(theme.neutral_text_low))
+                .child(value.into()),
+        )
+        .child(
+            crate::icon(&crate::icons::CARET_RIGHT)
+                .size(px(font_size::MD))
+                .color(rgba(theme.neutral_text_low)),
+        )
+}
+
 /// メニュー行: リスト行（[`list_item`]）と同一だが、右の `>` がない（その場で実行する項目。遷移を伴うリストではない）。
 pub fn menu_item(
     theme: &Theme,
@@ -1272,9 +1295,20 @@ pub fn choice(
     selected: bool,
     content: impl IntoElement,
 ) -> Button {
+    let mark = selected.then_some((theme.accent_solid, theme.on_accent));
+    choice_with(theme, id, mark, content)
+}
+
+/// [`choice`] の、選択中の枠とバッジの色を指定する版。`mark` は枠とバッジの色と、チェックの色（選択中でなければ `None`）。
+fn choice_with(
+    theme: &Theme,
+    id: impl Into<SharedString>,
+    mark: Option<(u32, u32)>,
+    content: impl IntoElement,
+) -> Button {
     let mut b = base_button(theme, id.into(), Variant::Default);
     (b.rest, b.hover, b.active) = (theme.card, theme.control_hover, theme.control_active);
-    let ring = if selected { theme.accent_solid } else { 0 };
+    let ring = mark.map_or(0, |(ring, _)| ring);
     b.base = b
         .base
         .relative()
@@ -1287,11 +1321,11 @@ pub fn choice(
         .border_color(rgba(ring))
         .font_weight(FontWeight::NORMAL)
         .child(content);
-    if selected {
+    if let Some((ring, on_ring)) = mark {
         let check = crate::icon(&crate::icons::CHECK)
             .weight(crate::Weight::Bold)
             .size(px(font_size::SM))
-            .color(rgba(theme.on_accent));
+            .color(rgba(on_ring));
         b.base = b.base.child(
             div()
                 .absolute()
@@ -1299,7 +1333,7 @@ pub fn choice(
                 .right(px(spacing::SM))
                 .size(px(CHOICE_BADGE))
                 .rounded(px(radius::FULL))
-                .bg(rgba(theme.accent_solid))
+                .bg(rgba(ring))
                 .flex()
                 .items_center()
                 .justify_center()
@@ -2068,41 +2102,41 @@ impl RenderOnce for Dialog {
 const PREVIEW_WINDOW: (f32, f32) = (176.0, 120.0);
 const PREVIEW_SHIFT: (f32, f32) = (96.0, 44.0);
 
-/// テーマプレビュー（テキストなしの図示、`theme-preview`）: 背景上に重なった 2 枚の窓。手前の窓にテキストを模した線とアクセント色のボタンを配置する。
-/// テーマやパーソナルカラーの選択画面で、`theme` 適用結果を表示する。サイズは固定で、配置は呼び出し側が決定する。
-pub fn theme_preview(theme: &Theme) -> Div {
+/// テーマの見本（テキストなしの図示）: 重なった 2 枚の窓。手前の窓にテキストを模した線とアクセント色のボタンを配置する。
+/// 背景は付けない。`k` は大きさの倍率。
+fn theme_windows(theme: &Theme, k: f32) -> Div {
     let line = |width: f32, color: u32| {
         div()
-            .w(px(width))
-            .h(px(6.0))
+            .w(px(width * k))
+            .h(px(6.0 * k))
             .rounded(px(radius::FULL))
             .bg(rgba(color))
     };
     let window = || {
         div()
             .absolute()
-            .w(px(PREVIEW_WINDOW.0))
-            .h(px(PREVIEW_WINDOW.1))
-            .p(px(spacing::LG))
+            .w(px(PREVIEW_WINDOW.0 * k))
+            .h(px(PREVIEW_WINDOW.1 * k))
+            .p(px(spacing::LG * k))
             .flex()
             .flex_col()
-            .gap(px(spacing::SM))
-            .rounded(px(radius::LG))
+            .gap(px(spacing::SM * k))
+            .rounded(px(radius::LG * k))
             // 窓は影で背景から浮かせる（枠線は使用しない）。
             .shadow_md()
             .bg(rgba(theme.card))
     };
     // ボタン上に載る色（`on-accent`）も短い線で表現する。
     let button = div()
-        .w(px(52.0))
-        .h(px(22.0))
+        .w(px(52.0 * k))
+        .h(px(22.0 * k))
         .rounded(px(radius::FULL))
         .circular_corners()
         .bg(rgba(theme.accent_solid))
         .flex()
         .items_center()
         .justify_center()
-        .child(line(24.0, theme.on_accent).h(px(4.0)));
+        .child(line(24.0, theme.on_accent).h(px(4.0 * k)));
     let back = window()
         .top_0()
         .left_0()
@@ -2110,8 +2144,8 @@ pub fn theme_preview(theme: &Theme) -> Div {
         .child(line(96.0, theme.groove))
         .child(line(72.0, theme.groove));
     let front = window()
-        .left(px(PREVIEW_SHIFT.0))
-        .top(px(PREVIEW_SHIFT.1))
+        .left(px(PREVIEW_SHIFT.0 * k))
+        .top(px(PREVIEW_SHIFT.1 * k))
         .child(line(72.0, theme.neutral_text))
         .child(line(132.0, theme.neutral_text_low))
         .child(line(108.0, theme.neutral_text_low))
@@ -2124,19 +2158,81 @@ pub fn theme_preview(theme: &Theme) -> Div {
                 .child(button),
         );
     div()
+        .relative()
+        .flex_none()
+        .w(px((PREVIEW_WINDOW.0 + PREVIEW_SHIFT.0) * k))
+        .h(px((PREVIEW_WINDOW.1 + PREVIEW_SHIFT.1) * k))
+        .child(back)
+        .child(front)
+}
+
+/// テーマプレビュー（`theme-preview`）: 背景の上に置いた、テーマの見本（[`theme_windows`]）。
+/// テーマやパーソナルカラーの選択画面で、`theme` 適用結果を表示する。サイズは固定で、配置は呼び出し側が決定する。
+pub fn theme_preview(theme: &Theme) -> Div {
+    div()
         .debug_selector(|| "theme-preview".into())
         .flex_none()
         .p(px(spacing::LG))
         .rounded(px(radius::LG))
         .bg(rgba(theme.background))
+        .child(theme_windows(theme, 1.0))
+}
+
+/// テーマの一覧（[`theme_grid`]）の見本の倍率。
+const THEME_TILE_SCALE: f32 = 0.6;
+
+/// テーマの一覧の 1 つ: 見本 `shown` と名前。選択中は文字色の枠で囲み、右上にチェックバッジを表示する。
+/// 名前は折り返さず、収まらなければ省略する。
+pub fn theme_tile(
+    theme: &Theme,
+    id: impl Into<SharedString>,
+    shown: &Theme,
+    label: impl Into<SharedString>,
+    selected: bool,
+) -> Button {
+    let content = div()
+        .w_full()
+        .flex()
+        .flex_col()
+        .items_center()
+        .gap(px(spacing::SM))
+        .child(theme_windows(shown, THEME_TILE_SCALE))
         .child(
             div()
-                .relative()
-                .w(px(PREVIEW_WINDOW.0 + PREVIEW_SHIFT.0))
-                .h(px(PREVIEW_WINDOW.1 + PREVIEW_SHIFT.1))
-                .child(back)
-                .child(front),
-        )
+                .w_full()
+                .text_center()
+                .truncate()
+                .text_size(px(font_size::SM))
+                .child(label.into()),
+        );
+    let color = theme.neutral_text;
+    let mut b = choice_with(
+        theme,
+        id,
+        selected.then_some((color, theme.background)),
+        content,
+    );
+    b.rest = if selected {
+        theme.control_on_background
+    } else {
+        theme.background
+    };
+    b.hover = theme.control_on_background_hover;
+    b.active = theme.control_on_background_active;
+    if !selected {
+        b.base = b.base.text_color(rgba(theme.neutral_text_low));
+    }
+    b
+}
+
+/// テーマの一覧（[`theme_tile`] を並べる）。名前が収まるよう、文字が大きいときは 3 列から 2 列に減らす。
+pub fn theme_grid(tiles: impl IntoIterator<Item = Button>, text_scale: f32) -> Div {
+    let columns = if text_scale > 1.1 { 2 } else { 3 };
+    div()
+        .grid()
+        .grid_cols(columns)
+        .gap(px(spacing::SM))
+        .children(tiles.into_iter().map(|t| t.w_full()))
 }
 
 /// グループ: 小見出しの下に中身（カードやリスト）を配置する。設定項目のグルーピングに使用する。
@@ -2153,6 +2249,47 @@ pub fn group(theme: &Theme, title: impl Into<SharedString>, body: impl IntoEleme
                 .child(title.into()),
         )
         .child(body)
+}
+
+/// 折りたためる区分の見出し（背景上に置く）。左のキャレットで、中身を展開しているか（`open`）を示す。`large` は大きな区分の
+/// 見出し、そうでなければその中の小見出し。押したときの開閉と、中身を出すかどうかは呼び出し側が決める。
+pub fn disclosure(
+    theme: &Theme,
+    id: impl Into<SharedString>,
+    title: impl Into<SharedString>,
+    open: bool,
+    large: bool,
+) -> Button {
+    let mut b = base_button(theme, id.into(), Variant::OnBackground);
+    b.rest = theme.background;
+    let (size, weight, color) = if large {
+        (font_size::MD, FontWeight::BOLD, theme.neutral_text)
+    } else {
+        (font_size::SM, FontWeight::NORMAL, theme.neutral_text_low)
+    };
+    let caret = if open {
+        &crate::icons::CARET_DOWN
+    } else {
+        &crate::icons::CARET_RIGHT
+    };
+    b.base = b
+        .base
+        .w_full()
+        .h(px(MENU_ITEM_HEIGHT))
+        .justify_start()
+        .gap(px(spacing::SM))
+        .px(px(spacing::MD))
+        .rounded(px(radius::LG))
+        .text_size(px(size))
+        .font_weight(weight)
+        .text_color(rgba(color))
+        .child(
+            crate::icon(caret)
+                .size(px(font_size::SM))
+                .color(rgba(color)),
+        )
+        .child(div().min_w_0().truncate().child(title.into()));
+    b
 }
 
 /// 画面やパネルの背景面。文字色もロールから決定する。

@@ -103,6 +103,8 @@ impl Category {
 /// 戻るボタン（`settings-back`）またはスワイプバックでポップする。サイドバーでカテゴリを選択すると全画面をポップする。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Page {
+    /// 外観 → テーマの一覧。
+    Theme,
     /// 外観 → 時計の文字盤。
     Watch,
     /// 入力 → ポインタ（カーソルとビーム）。
@@ -137,6 +139,11 @@ impl Page {
     /// 遷移行の `debug_selector`・アイコン・見出しの i18n キー。
     fn row(self) -> (&'static str, &'static design::Icon, &'static str) {
         match self {
+            Self::Theme => (
+                "settings-theme",
+                &design::icons::PALETTE,
+                "settings.appearance.theme",
+            ),
             Self::Watch => (
                 "settings-watch",
                 &design::icons::WATCH,
@@ -226,12 +233,13 @@ pub struct Settings {
     /// カテゴリ上に積んだ詳細画面のスタック（先頭が底）。空の場合はカテゴリ本体を表示する。
     pub pages: Vec<Page>,
     /// 外観・時計の共通部品の状態。
-    pub appearance: ui::prefs::Appearance,
     pub watch: ui::prefs::WatchFaces,
     /// キーボードプレビュー（キーボード画面の初回遷移時に生成し、画面が閉じるまで保持する）。
     pub keyboard_preview: std::cell::OnceCell<gpui::Entity<ui::keyboard::KeyboardView>>,
     /// ポップオーバーが開いている選択行の `debug_selector`。
     pub open: Option<&'static str>,
+    /// テーマの一覧で折りたたんでいる区分（最初はすべて展開している）。
+    closed_themes: std::collections::HashSet<String>,
     /// 操作のメニュー（「…」）を開いているプラグインの ID（プラグインの詳細画面）。
     pub plugin_menu: Option<String>,
     /// 操作のメニュー（「…」）を開いている、キーボードの一覧の行。
@@ -303,6 +311,9 @@ impl Settings {
     pub fn push(&mut self, page: Page) {
         if page == Page::Watch {
             self.watch = Default::default();
+        }
+        if page == Page::Theme {
+            self.closed_themes.clear();
         }
         if page != Page::Licenses {
             self.page_scroll = ScrollHandle::new();
@@ -422,6 +433,7 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
         match page {
+            Page::Theme => appearance::themes(self, theme, cx),
             Page::Watch => appearance::watch(self, window, cx),
             Page::Pointer => pointer::page(self, theme, window, cx),
             Page::Keyboard => {
@@ -554,7 +566,6 @@ impl Settings {
                     this.open = None;
                     this.plugin_menu = None;
                     this.keyboard_menu = None;
-                    this.appearance = Default::default();
                     this.watch.open = false;
                     this.pages.clear();
                     cx.notify();

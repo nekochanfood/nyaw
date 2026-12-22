@@ -82,8 +82,8 @@ fn theme_button_requests_toggle_and_screen_follows(cx: &mut TestAppContext) {
     let c = cx.debug_bounds("toggle-theme").unwrap().center();
     cx.simulate_click(c, Modifiers::none());
     let queued = cx.update(|_, cx| cx.global::<preferences::State>().changes.clone());
-    assert_eq!(queued, [Preference::Theme(preferences::ThemeMode::Light)]);
-    cx.update(|_, cx| cx.set_global(Mode::Light));
+    assert_eq!(queued, [Preference::Theme(preferences::ThemeChoice::Light)]);
+    cx.update(|_, cx| cx.set_global(design::Scheme::LIGHT));
     cx.run_until_parked();
     assert!(cx.update(|_, cx| Theme::current(cx)) == Theme::LIGHT);
 }

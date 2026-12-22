@@ -44,24 +44,6 @@ pub enum PointerTuning {
     Detailed,
 }
 
-/// 見た目のテーマ（ライト / ダーク）。`design::Mode` に対応する。
-#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum ThemeMode {
-    #[default]
-    Dark,
-    Light,
-}
-
-impl ThemeMode {
-    pub fn toggled(self) -> Self {
-        match self {
-            Self::Dark => Self::Light,
-            Self::Light => Self::Dark,
-        }
-    }
-}
-
 /// 画面の言語。対応する言語は `locales/languages.json` にあり、`i18n::Lang` と同じ型である。
 pub use languages::Language;
 
@@ -235,15 +217,16 @@ fn plugin_item(name: &str) -> Option<&'static str> {
         .flatten()
 }
 
-/// 色のテーマ（`design.plugin_theme`）と画面の書体（`design.plugin_font`）に選んだもの: 組み込み（`standard`）か、
-/// プラグインが出したもの（`<プラグインの ID>/<テーマや書体の ID>`）。色のテーマでは、ダークとライトの切り替え
-/// （`design.theme`）とパーソナルカラーが、その上にかかる。
+/// 選んだテーマ（`design.theme`）: 組み込みの 3 つか、プラグインのテーマ（`<プラグインの ID>/<テーマの ID>`）。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeChoice {
     #[default]
-    Standard,
+    Dark,
+    Light,
+    /// 背景が真っ黒の、暗いテーマ。
+    Midnight,
     /// プラグインのテーマ。プラグインがエラーで止まったり読み直したりしている間は、選んだまま残す（組み込みのテーマで
-    /// 代わりに描く）。利用者がプラグインを無効にしたり消したりしたら、色のテーマは `Standard` に戻す（`plugins`）。
+    /// 代わりに描く）。利用者がプラグインを無効にしたり消したりしたら、組み込みのテーマに戻す（`plugins`）。
     Plugin(&'static str),
 }
 
@@ -256,7 +239,9 @@ impl ThemeChoice {
     /// 設定ファイルの値。
     pub fn key(self) -> &'static str {
         match self {
-            Self::Standard => "standard",
+            Self::Dark => "dark",
+            Self::Light => "light",
+            Self::Midnight => "midnight",
             Self::Plugin(name) => name,
         }
     }
@@ -271,6 +256,52 @@ impl Serialize for ThemeChoice {
 impl<'de> Deserialize<'de> for ThemeChoice {
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let name = String::deserialize(d)?;
+        match name.as_str() {
+            "dark" => Ok(Self::Dark),
+            "light" => Ok(Self::Light),
+            "midnight" => Ok(Self::Midnight),
+            _ => Self::plugin(&name).ok_or_else(|| {
+                serde::de::Error::custom(format!(
+                    "`{name}` is neither `dark`, `light`, `midnight` nor `<plugin id>/<id>`"
+                ))
+            }),
+        }
+    }
+}
+
+/// 画面の本文の書体（`design.plugin_font`）: 組み込み（`standard`）か、プラグインの書体（`<プラグインの ID>/<書体の ID>`）。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum FontChoice {
+    #[default]
+    Standard,
+    /// プラグインの書体。プラグインが無い間も選んだまま残す（組み込みの書体で代わりに描く）。
+    Plugin(&'static str),
+}
+
+impl FontChoice {
+    /// プラグインの書体 `name`（`<プラグインの ID>/<書体の ID>`）。名前の形でなければ `None`。
+    pub fn plugin(name: &str) -> Option<Self> {
+        plugin_item(name).map(Self::Plugin)
+    }
+
+    /// 設定ファイルの値。
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Standard => "standard",
+            Self::Plugin(name) => name,
+        }
+    }
+}
+
+impl Serialize for FontChoice {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for FontChoice {
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
         if name == "standard" {
             return Ok(Self::Standard);
         }
@@ -282,7 +313,7 @@ impl<'de> Deserialize<'de> for ThemeChoice {
     }
 }
 
-/// 名前を `'static` にする（[`WristChoice`] と [`ThemeChoice`] を `Copy` のまま設定に置くため）。同じ名前は 1 回だけ
+/// 名前を `'static` にする（[`WristChoice`]、[`ThemeChoice`]、[`FontChoice`] を `Copy` のまま設定に置くため）。同じ名前は 1 回だけ
 /// 確保する。確保した名前が [`MAX_INTERNED`] に達したら、新しい名前は確保せずに `None` を返す（選ぶ画面には出さない）。
 // ponytail: 確保した名前は終了まで解放しない。上限までの量（1 つ 193 バイトまで）に抑える。
 fn intern(name: &str) -> Option<&'static str> {

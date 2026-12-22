@@ -1,6 +1,10 @@
 # 同梱プラグイン
 
-nyaw に埋め込むプラグインを置くフォルダー（`crates/plugins` の `BUNDLED`）。今は同梱するものが無い。
+nyaw に埋め込むプラグインを置くフォルダー（`crates/plugins` の `BUNDLED`）。
+
+| フォルダー | 内容 |
+|---|---|
+| `theme-pack` | 色のテーマ 30 個（Catppuccin、Rosé Pine、Kanagawa、Nord、Pink Glaze、Ayu） |
 
 再生中の画面は nyaw の機能（`crates/screens/dashboard` の `now_playing.rs`）に戻した。`nyaw.media` で同じものを作る例は
 [`../examples/now-playing`](../examples/now-playing) にある。

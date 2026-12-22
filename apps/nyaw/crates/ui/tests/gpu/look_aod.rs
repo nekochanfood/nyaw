@@ -71,7 +71,7 @@ pub fn main() {
             .expect("cannot open panel window");
         cx.spawn(async move |cx| {
             for mode in [Mode::Dark, Mode::Light] {
-                cx.update(|cx| cx.set_global(mode));
+                cx.update(|cx| cx.set_global(design::Scheme::of(mode)));
                 // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
                 let mut last = None;
                 for _ in 0..6 {

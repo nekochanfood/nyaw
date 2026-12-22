@@ -26,20 +26,12 @@ impl Render for Testing {
             };
         }
 
-        let theme_label = i18n::tf(
-            cx,
-            "testing.panel.theme",
-            &[(
-                "theme",
-                &i18n::t(
-                    cx,
-                    match saved.theme {
-                        preferences::ThemeMode::Dark => "theme.dark",
-                        preferences::ThemeMode::Light => "theme.light",
-                    },
-                ),
-            )],
-        );
+        // 組み込みのテーマを順に切り替える（プラグインのテーマからは先頭へ）。
+        let themes = ui::prefs::built_in_themes(cx);
+        let at = themes.iter().position(|t| t.choice == saved.theme);
+        let theme_name = at.map_or(saved.theme.key().into(), |i| themes[i].name.clone());
+        let next_theme = themes[at.map_or(0, |i| (i + 1) % themes.len())].choice;
+        let theme_label = i18n::tf(cx, "testing.panel.theme", &[("theme", &theme_name)]);
         let language_label = i18n::tf(
             cx,
             "testing.panel.language",
@@ -57,7 +49,7 @@ impl Render for Testing {
             )
             .child(
                 button!("toggle-theme", theme_label, false)
-                    .on_click(change(Preference::Theme(saved.theme.toggled()))),
+                    .on_click(change(Preference::Theme(next_theme))),
             )
             .child(
                 // 言語名はその言語自体で表示する（どの言語表示中でも読める）。

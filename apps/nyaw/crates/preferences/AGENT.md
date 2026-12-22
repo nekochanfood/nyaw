@@ -42,7 +42,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[ui]` | `tooltips` | 真偽値<br>`Preference::Tooltips` | `true` | UI 要素に対するツールチップ表示の有効化。 |
 | `[ui]` | `tap_sound` | 真偽値<br>`Preference::TapSound` | `true` | ボタン押下時の効果音の有効化。 |
 | `[ui]` | `hover_sound` | 真偽値<br>`Preference::HoverSound` | `true` | ボタンにホバーした際の効果音の有効化。 |
-| `[design]` | `theme` | `"dark" \| "light"`<br>`Preference::Theme` | `"dark"` | UI の明暗テーマ。`ui::sync_settings` を通じて `design::Mode` に反映される。 |
+| `[design]` | `theme` | `"dark" \| "light" \| "midnight" \| "<プラグインの ID>/<テーマの ID>"`<br>`Preference::Theme` | `"dark"` | 色のテーマ（`ThemeChoice`）。以前の版が `plugin_theme` に書いたテーマは引き継ぐ（`DesignTable::chosen_theme`）。 |
 | `[design]` | `personal_color` | `{ lightness, chroma, hue }`<br>`Preference::PersonalColor` | 未設定 (`None`) | ボタンや強調表示に使用するアクセントカラー。未設定時はテーマの既定色を用いる。 |
 | `[design]` | `color_history` | 色の配列（最大 8 件）<br>`Preference::CustomColor` | 空 | ユーザーが作成したカスタムカラーの履歴。新規作成時に先頭へ追加され、重複は除外される。 |
 | `[design]` | `text_scale` | 浮動小数点数 (`0.8`〜`1.5`)<br>`Preference::TextScale` | `1.0` | 文字の大きさの倍率（[アクセシビリティ設定](../../../../packages/libpanther/kernel/AGENT.md#アクセシビリティ設定)）。 |

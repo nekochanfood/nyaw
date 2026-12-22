@@ -85,7 +85,7 @@ pub fn main() {
         cx.spawn(async move |cx| {
             for (state, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
                 cx.update(|cx| {
-                    cx.set_global(mode);
+                    cx.set_global(design::Scheme::of(mode));
                     i18n::set_current(
                         cx,
                         if mode == Mode::Light {

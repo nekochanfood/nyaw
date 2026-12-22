@@ -38,7 +38,7 @@ pub struct Preferences {
     pub tap_sound: bool,
     pub hover_sound: bool,
     // `[design]`
-    pub theme: ThemeMode,
+    pub theme: ThemeChoice,
     /// パーソナルカラー。選んでいなければ `None`（既定の色味）。
     pub personal_color: Option<PersonalColor>,
     /// 自分で作ったパーソナルカラーの履歴（新しい順。空きは `None`）。
@@ -49,10 +49,8 @@ pub struct Preferences {
     pub bold_text: bool,
     /// 画面の動き（遷移・フェード・波紋・パネルの出入り）を止め、終わりの状態へ即座に切り替える。
     pub reduce_motion: bool,
-    /// 色のテーマ（組み込みか、プラグインのテーマ）。
-    pub plugin_theme: ThemeChoice,
     /// 画面の本文の書体（組み込みか、プラグインの書体）。
-    pub plugin_font: ThemeChoice,
+    pub plugin_font: FontChoice,
     // `[i18n]`
     pub language: Language,
     // `[wrist]`
@@ -104,8 +102,8 @@ pub enum Preference {
     /// タップ時（`ui.tap_sound`）・ホバー時（`ui.hover_sound`）の効果音を再生するか。
     TapSound(bool),
     HoverSound(bool),
-    /// 見た目のテーマ（`design.theme`）。
-    Theme(ThemeMode),
+    /// テーマ（`design.theme`）。
+    Theme(ThemeChoice),
     /// パーソナルカラー（`design.personal_color`）。範囲の外の値は範囲に収める。
     PersonalColor(PersonalColor),
     /// 自作の色をパーソナルカラーに設定し、履歴（`design.color_history`）の先頭に記録する。同じ色は 1 つだけ残し、古いものから削除する。
@@ -118,10 +116,8 @@ pub enum Preference {
     ReduceMotion(bool),
     /// 画面の言語（`i18n.language`）。
     Language(Language),
-    /// 色のテーマ（`design.plugin_theme`）。
-    PluginTheme(ThemeChoice),
     /// 画面の本文の書体（`design.plugin_font`）。
-    PluginFont(ThemeChoice),
+    PluginFont(FontChoice),
     /// wrist の文字盤のデザイン（`wrist.design`）。
     WristDesign(WristChoice),
     /// wrist を掴んで再配置した姿勢（`wrist.offset`。左手首での値）。取り付けは wrist が行う。
@@ -202,7 +198,7 @@ impl Preferences {
             tooltips: t.ui.tooltips.unwrap_or(true),
             tap_sound: t.ui.tap_sound.unwrap_or(true),
             hover_sound: t.ui.hover_sound.unwrap_or(true),
-            theme: t.design.theme,
+            theme: t.design.chosen_theme(),
             personal_color: t.design.personal_color.map(PersonalColor::clamped),
             color_history: std::array::from_fn(|i| {
                 let color = t.design.color_history.get(i);
@@ -211,7 +207,6 @@ impl Preferences {
             text_scale: t.design.text_scale.map_or(1.0, text_scale),
             bold_text: t.design.bold_text,
             reduce_motion: t.design.reduce_motion,
-            plugin_theme: t.design.plugin_theme,
             plugin_font: t.design.plugin_font,
             language: t.i18n.language.unwrap_or_default(),
             wrist_design: t.wrist.design,
@@ -275,11 +270,15 @@ impl Preferences {
             }
             Preference::Theme(t) => {
                 self.theme = t;
-                ("design", "theme", config::value(t))
-            }
-            Preference::PluginTheme(t) => {
-                self.plugin_theme = t;
-                ("design", "plugin_theme", config::value(t))
+                // 以前の版が書いた `plugin_theme` が残っていると、次の起動でそちらが優先されるので、打ち消す。
+                return vec![
+                    ("design", "theme", config::value(t)),
+                    (
+                        "design",
+                        "plugin_theme",
+                        config::value(FontChoice::Standard),
+                    ),
+                ];
             }
             Preference::PluginFont(f) => {
                 self.plugin_font = f;

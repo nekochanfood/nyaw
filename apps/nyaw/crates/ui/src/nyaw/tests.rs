@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_util::*;
 use kernel::vr::{Quat, RawController, Vec3, mock::MockBackend};
-use preferences::{Preference, ThemeMode};
+use preferences::{Preference, ThemeChoice};
 
 /// 右手で頭（原点）から `to` 方向を照準し、掴み・解放を 60 tick 継続する。
 fn hand(kernel: &mut Kernel<MockBackend>, to: Vec3, grab: bool) {
@@ -186,7 +186,7 @@ fn sync_panel_applies_the_theme(cx: &mut TestAppContext) {
     cx.update(|cx| {
         sync_panel(&mut kernel, panel, cx);
         assert_eq!(Theme::current(cx), Theme::DARK);
-        preferences::set(Preference::Theme(ThemeMode::Light), cx);
+        preferences::set(Preference::Theme(ThemeChoice::Light), cx);
         sync_panel(&mut kernel, panel, cx);
         assert_eq!(Theme::current(cx), Theme::LIGHT, "every screen follows");
         let color = preferences::PersonalColor {

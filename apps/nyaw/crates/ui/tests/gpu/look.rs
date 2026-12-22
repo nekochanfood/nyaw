@@ -84,6 +84,7 @@ fn load_serif_plugin(cx: &mut gpui::App) -> TempDir {
 }
 /// 例のプラグインの色のテーマ。
 const OCEAN: &str = "net.chanfoo.nyaw.example.ocean-theme/ocean";
+const OCEAN_LIGHT: &str = "net.chanfoo.nyaw.example.ocean-theme/ocean-light";
 
 fn preset(name: &str) -> Accent {
     let found = Accent::PRESETS.iter().find(|(n, _)| *n == name);
@@ -103,7 +104,8 @@ pub fn main() {
         design::corner::install();
         // 本番では wrist が設定する、文字盤プレビューの描画方法。
         cx.set_global(wrist::FACE_PREVIEW);
-        // 色のテーマを選べるよう、例のプラグインを読み込む（外観の画面に「色のテーマ」の行が出る）。
+        // テーマの一覧に並ぶよう、同梱のプラグインと例のプラグインを読み込む。
+        plugins::load_bundled(cx);
         let example = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../plugins/examples/ocean-theme"
@@ -124,8 +126,9 @@ pub fn main() {
             })
             .expect("cannot open panel window")
         };
-        let (appearance, watch, pointer, keyboard) = (
+        let (appearance, themes, watch, pointer, keyboard) = (
             screen(Category::Appearance, None, cx),
+            screen(Category::Appearance, Some(Page::Theme), cx),
             screen(Category::Appearance, Some(Page::Watch), cx),
             screen(Category::Input, Some(Page::Pointer), cx),
             screen(Category::Input, Some(Page::KeyboardLooks), cx),
@@ -160,6 +163,8 @@ pub fn main() {
         // 描画するウィンドウ: 書き出す名前のプレフィックス、ウィンドウ、塗りの色で描画されているべきピクセル数の下限。
         let mut windows: Vec<(String, gpui::AnyWindowHandle, u32, usize)> = vec![
             (String::new(), appearance.into(), settings::PX.0, 1000),
+            // 塗りは見本のボタン（パーソナルカラーを使うテーマのものだけ）。
+            ("themes-".into(), themes.into(), settings::PX.0, 100),
             ("watch-".into(), watch.into(), settings::PX.0, 100),
             // 塗りはスライダーの充填部分とスイッチ。
             ("pointer-".into(), pointer.into(), settings::PX.0, 100),
@@ -218,7 +223,7 @@ pub fn main() {
             for (i, (name, mode, color, ocean)) in STATES.into_iter().enumerate() {
                 let accent = preset(color);
                 cx.update(|cx| {
-                    cx.set_global(mode);
+                    cx.set_global(design::Scheme::of(mode));
                     cx.set_global(accent);
                     let japanese = mode == Mode::Light;
                     i18n::set_current(
@@ -237,9 +242,14 @@ pub fn main() {
                     };
                     // キーボードのプレビューは状態ごとに種類も切り替えて全種類を描画する。
                     current.keyboard = kernel::subsystems::keyboard::KeyboardType::ALL[i % 3];
-                    current.theme = match mode {
-                        Mode::Dark => preferences::ThemeMode::Dark,
-                        Mode::Light => preferences::ThemeMode::Light,
+                    let ocean = ocean.then_some(match mode {
+                        Mode::Dark => OCEAN,
+                        Mode::Light => OCEAN_LIGHT,
+                    });
+                    current.theme = match (ocean, mode) {
+                        (Some(name), _) => preferences::ThemeChoice::plugin(name).unwrap(),
+                        (None, Mode::Dark) => preferences::ThemeChoice::Dark,
+                        (None, Mode::Light) => preferences::ThemeChoice::Light,
                     };
                     current.personal_color = Some(preferences::PersonalColor {
                         lightness: accent.lightness,
@@ -247,18 +257,15 @@ pub fn main() {
                         hue: accent.hue,
                     });
                     current.plugin_font = if SERIF.contains(&name) {
-                        preferences::ThemeChoice::plugin(SERIF_FONT).unwrap()
+                        preferences::FontChoice::plugin(SERIF_FONT).unwrap()
                     } else {
-                        preferences::ThemeChoice::Standard
+                        preferences::FontChoice::Standard
                     };
-                    current.plugin_theme = if ocean {
-                        preferences::ThemeChoice::plugin(OCEAN).unwrap()
-                    } else {
-                        preferences::ThemeChoice::Standard
-                    };
-                    let colors = plugins::themes(cx).into_iter().find(|t| t.name == OCEAN);
-                    let colors = colors.expect("the example theme is loaded").colors;
-                    design::Theme::set_custom(ocean.then_some(colors), cx);
+                    if let Some(name) = ocean {
+                        let found = plugins::themes(cx).into_iter().find(|t| t.name == name);
+                        let found = found.expect("the example theme is loaded");
+                        found.scheme.set(cx);
+                    }
                     // ウィザードの SteamVR 手順は OpenVR 使用時のみ表示されるため、OpenVR として描画する。
                     cx.default_global::<PanelControl>().settings.auto_launch = Some(false);
                     // 設定が変わったときにフレームループがするのと同じく、キャッシュしたビューも描き直させる。
@@ -287,7 +294,7 @@ pub fn main() {
     });
 
     let shots = shots.take();
-    assert_eq!(shots.len(), (10 + setup::STEPS.len()) * STATES.len());
+    assert_eq!(shots.len(), (11 + setup::STEPS.len()) * STATES.len());
     for (name, accent, min, frame) in shots {
         save(&frame, &format!("target/tmp/look-{name}.bmp"));
         let [r, g, b, _] = accent.color().to_be_bytes();

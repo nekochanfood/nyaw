@@ -229,7 +229,7 @@ pub fn main() {
                 ("light", Mode::Light, i18n::Lang::JA),
             ] {
                 cx.update(|cx| {
-                    cx.set_global(mode);
+                    cx.set_global(design::Scheme::of(mode));
                     i18n::set_current(cx, language);
                     cx.refresh_windows();
                 });

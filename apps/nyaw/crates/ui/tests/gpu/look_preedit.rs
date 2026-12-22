@@ -141,7 +141,7 @@ pub fn main() {
             for (theme, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
                 for (name, state) in states() {
                     cx.update(|cx| {
-                        cx.set_global(mode);
+                        cx.set_global(design::Scheme::of(mode));
                         let update = Update {
                             session,
                             state,

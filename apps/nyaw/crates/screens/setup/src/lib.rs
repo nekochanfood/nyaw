@@ -12,7 +12,7 @@ use std::{cell::Cell, rc::Rc};
 
 use design::animation::{Motion as Ease, Transition};
 use design::components::{self, Button, Reveal, Variant, WIZARD_CONTENT, WIZARD_MARGIN, Wizard};
-use design::{Icon, Mode, Theme, drive, font_size, icons, spacing};
+use design::{Icon, Theme, drive, font_size, icons, spacing};
 use gpui::{
     App, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, MouseDownEvent, Render,
     SharedString, Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, rgba,
@@ -114,8 +114,7 @@ pub struct SetupWizard {
     pub wizard: Wizard,
     /// 最初の画面の言語ドロップダウンを展開中。
     pub language_open: bool,
-    /// 外観・文字盤の部品（`ui::prefs`）の状態。
-    pub appearance: ui::prefs::Appearance,
+    /// 文字盤の部品（`ui::prefs`）の状態。
     pub watch: ui::prefs::WatchFaces,
     /// 完了画面に映すコントローラ（開発ビルドのドロップダウンで選ぶ）。`None` は左手で使用中の機種。
     pub preview: Option<Model>,
@@ -141,7 +140,6 @@ impl SetupWizard {
             panel,
             wizard: Wizard::new(STEPS.len()),
             language_open: false,
-            appearance: Default::default(),
             watch: Default::default(),
             preview: None,
             preview_open: false,
@@ -296,12 +294,11 @@ fn page(
 ) -> Div {
     let Look { theme, stage } = look;
     let now = ui::settings(cx);
-    let (panel, language_open, appearance, watch, preview, preview_open, done_at) = {
+    let (panel, language_open, watch, preview, preview_open, done_at) = {
         let v = wizard.read(cx);
         (
             v.panel,
             v.language_open,
-            v.appearance,
             v.watch,
             v.preview,
             v.preview_open,
@@ -500,8 +497,13 @@ fn page(
             )
         }
         Step::Appearance => {
-            let set = update(wizard, |v: &mut SetupWizard, state| v.appearance = state);
-            let body = ui::prefs::appearance(panel, appearance, set, window, cx);
+            // 選べるのは組み込みのテーマだけ。プラグインのテーマは、設定画面の一覧で選ぶ。
+            let body = div()
+                .flex()
+                .flex_col()
+                .gap(px(spacing::XL))
+                .child(ui::prefs::themes(ui::prefs::built_in_themes(cx), cx))
+                .children(ui::prefs::personal_colors(panel, cx));
             choose(
                 &icons::PALETTE,
                 "setup.appearance_title",
@@ -719,7 +721,7 @@ impl SetupWizard {
         self.brand
             .go(f32::from(u8::from(branded)), Ease::Morph, now, animated);
         let (brand, fading) = self.brand.at(now);
-        let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
+        let mode = design::Scheme::current(cx).mode;
         let stage = self.intro.stage(now, animated);
         // 最初の画面では、ブランド化されたテーマへ、背景の丸と一緒に移る
         let theme = Theme::current(cx).blend(Theme::branded(mode), brand);

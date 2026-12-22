@@ -105,9 +105,7 @@ impl LogoView {
 
 impl RenderOnce for LogoView {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        let mode = self
-            .mode
-            .unwrap_or_else(|| cx.try_global::<Mode>().copied().unwrap_or_default());
+        let mode = self.mode.unwrap_or_else(|| crate::Scheme::current(cx).mode);
         let scale = window.scale_factor();
         let width = self.height * self.kind.aspect();
         let (w, h) = (

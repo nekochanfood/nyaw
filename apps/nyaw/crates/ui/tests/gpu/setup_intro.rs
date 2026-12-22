@@ -26,7 +26,7 @@ pub fn main() {
         cx.spawn(async move |cx| {
             for mode in [Mode::Dark, Mode::Light] {
                 let window = cx.update(|cx| {
-                    cx.set_global(mode);
+                    cx.set_global(design::Scheme::of(mode));
                     open_panel_window(cx, SIZE, |_, cx| {
                         let view = cx.new(|_| setup::SetupWizard::new(0));
                         cx.new(|_| ui::PanelRoot::new(view.into()))

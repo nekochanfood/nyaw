@@ -1,11 +1,13 @@
-//! 外観（`settings-appearance`）: テーマプレビュー・テーマ選択・パーソナルカラー（セットアップウィザードと共通の部品）。
-//! 時計の文字盤は詳細画面（`settings-watch`）に分離。文字盤の下に、見ていない間の表示（AOD）から点灯する角度を置く。
+//! 外観（`settings-appearance`）: テーマプレビュー、テーマの一覧への行、パーソナルカラー、プラグインの書体。
+//! テーマの一覧（`settings-theme`）と時計の文字盤（`settings-watch`）は詳細画面に分離。文字盤の下に、見ていない間の
+//! 表示（AOD）から点灯する角度を置く。
 
-use design::{Theme, components};
-use gpui::{App, Context, Div, SharedString, Window};
+use design::{Theme, components, spacing};
+use gpui::{App, Context, Div, SharedString, Window, div, prelude::*, px};
 use kernel::Setting;
 use kernel::overlay::{GAZE_ANGLE_DEG_MAX, GAZE_ANGLE_DEG_MIN, GAZE_ANGLE_DEG_STEP};
-use preferences::{Preference, ThemeChoice};
+use preferences::{FontChoice, Preference, ThemeChoice};
+use ui::prefs::ThemeItem;
 
 use crate::{Page, ROW_SLIDER_PX, Settings};
 
@@ -15,125 +17,167 @@ pub(crate) fn page(
     window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> Vec<Div> {
-    let this = cx.entity();
-    let set = move |state, _: &mut Window, cx: &mut App| {
-        this.update(cx, |v, cx| {
-            v.appearance = state;
-            cx.notify();
-        })
-    };
-    let mut groups = vec![ui::prefs::appearance(
-        s.panel,
-        s.appearance,
-        set,
-        window,
-        cx,
-    )];
-    groups.extend(plugin_looks(s, theme, window, cx));
+    let chosen = preferences::get(cx).theme;
+    let mut items = (ui::prefs::built_in_themes(cx).into_iter())
+        .chain(plugin_themes(cx).into_iter().map(|(_, item)| item));
+    let name = items.find(|t| t.choice == chosen).map(|t| t.name);
+    let (id, glyph, key) = Page::Theme.row();
+    let row = components::list_item_with_value(
+        theme,
+        id,
+        glyph,
+        i18n::t(cx, key),
+        // 選んだテーマのプラグインが動いていなければ、名前が分からないので、設定の値を出す。
+        name.unwrap_or_else(|| chosen.key().into()),
+    )
+    .on_click(cx.listener(|this, _, _, cx| {
+        this.push(Page::Theme);
+        cx.notify();
+    }));
+    let preview = div()
+        .flex()
+        .justify_center()
+        .child(components::theme_preview(theme));
+    let style = i18n::t(cx, "settings.appearance.style");
+    let mut groups = vec![
+        preview,
+        components::group(theme, style, components::list(theme, [row])),
+    ];
+    groups.extend(ui::prefs::personal_colors(s.panel, cx));
+    groups.extend(plugin_font(s, theme, window, cx).map(|row| components::list(theme, [row])));
     groups.push(s.page_rows(theme, [Page::Watch], cx));
     groups
 }
 
-/// プラグインのテーマの選択行（`setting-plugin-theme`）と、プラグインの書体の選択行（`setting-plugin-font`）。どちらも
-/// 出すプラグインが無く、標準を使っていれば出さない。
-fn plugin_looks(
-    s: &Settings,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Option<Div> {
-    let themes = (plugins::themes(cx).into_iter())
-        .map(|t| (t.name, format!("{} — {}", t.title, t.plugin)))
-        .collect();
-    let fonts = (plugins::fonts(cx).into_iter())
-        .map(|f| (f.name, format!("{} — {}", f.family, f.plugin)))
-        .collect();
-    let now = preferences::get(cx);
-    let rows: Vec<_> = [
-        plugin_choice(
-            s,
-            theme,
-            window,
-            cx,
-            Choice {
-                id: "setting-plugin-theme",
-                glyph: &design::icons::PALETTE,
-                label: "settings.appearance.plugin_theme",
-                now: now.plugin_theme,
-                items: themes,
-                set: Preference::PluginTheme,
-            },
-        ),
-        plugin_choice(
-            s,
-            theme,
-            window,
-            cx,
-            Choice {
-                id: "setting-plugin-font",
-                glyph: &design::icons::TEXT_AA,
-                label: "settings.appearance.plugin_font",
-                now: now.plugin_font,
-                items: fonts,
-                set: Preference::PluginFont,
-            },
-        ),
+/// 選べるプラグインのテーマと、一覧に並べる形。
+fn plugin_themes(cx: &App) -> Vec<(plugins::ThemeInfo, ThemeItem)> {
+    (plugins::themes(cx).into_iter())
+        .filter_map(|t| {
+            let item = ThemeItem {
+                choice: ThemeChoice::plugin(&t.name)?,
+                name: t.title.clone().into(),
+                scheme: t.scheme,
+            };
+            Some((t, item))
+        })
+        .collect()
+}
+
+/// `items` を `key` ごとに分ける（初めて出た順。中の並びは変えない）。
+fn grouped<T, K: PartialEq>(items: Vec<T>, key: impl Fn(&T) -> K) -> Vec<(K, Vec<T>)> {
+    let mut groups: Vec<(K, Vec<T>)> = Vec::new();
+    for item in items {
+        let k = key(&item);
+        match groups.iter_mut().find(|(g, _)| *g == k) {
+            Some((_, list)) => list.push(item),
+            None => groups.push((k, vec![item])),
+        }
+    }
+    groups
+}
+
+/// テーマの一覧。組み込みのテーマの後に、プラグインごとの区分を並べる。プラグインの中では、テーマの種類（`group`）ごとに
+/// 小見出しを付ける。どの区分も見出しを押すと折りたためる（`theme-section-<プラグインの ID>`、
+/// `theme-section-<プラグインの ID>/<種類>`）。
+pub(crate) fn themes(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
+    let built_in = ui::prefs::themes(ui::prefs::built_in_themes(cx), cx);
+    let title = i18n::t(cx, "settings.appearance.default");
+    let mut sections = vec![section(
+        s,
+        theme,
+        "default".into(),
+        title,
+        true,
+        [built_in],
+        cx,
+    )];
+    for (key, list) in grouped(plugin_themes(cx), |(t, _)| t.key.clone()) {
+        let title = list[0].0.plugin.clone();
+        let mut groups = Vec::new();
+        for (group, list) in grouped(list, |(t, _)| t.group.clone()) {
+            let grid = ui::prefs::themes(list.into_iter().map(|(_, item)| item), cx);
+            groups.push(match group {
+                Some(name) => {
+                    let id = format!("{key}/{name}");
+                    section(s, theme, id, name.into(), false, [grid], cx)
+                }
+                None => grid,
+            });
+        }
+        sections.push(section(s, theme, key, title.into(), true, groups, cx));
+    }
+    // 区分の間は、区分の中の間隔より広く空ける。
+    vec![
+        div()
+            .flex()
+            .flex_col()
+            .gap(px(spacing::XL))
+            .children(sections),
     ]
-    .into_iter()
-    .flatten()
-    .collect();
-    (!rows.is_empty()).then(|| components::list(theme, rows))
 }
 
-/// プラグインが出すものから選ぶ行（[`plugin_looks`]）の中身。
-struct Choice {
-    id: &'static str,
-    glyph: &'static design::Icon,
-    /// 行の名前の文言のキー。
-    label: &'static str,
-    now: ThemeChoice,
-    /// 設定に書く名前と、選択肢に出す名前。
-    items: Vec<(String, String)>,
-    set: fn(ThemeChoice) -> Preference,
+/// 折りたためる区分 1 つ（[`themes`]）。
+fn section(
+    s: &Settings,
+    theme: &Theme,
+    id: String,
+    title: SharedString,
+    large: bool,
+    children: impl IntoIterator<Item = Div>,
+    cx: &mut Context<Settings>,
+) -> Div {
+    let open = !s.closed_themes.contains(&id);
+    let header = components::disclosure(theme, format!("theme-section-{id}"), title, open, large)
+        .on_click(cx.listener(move |this, _, _, cx| {
+            // 閉じていれば開き、開いていれば閉じる。
+            if !this.closed_themes.remove(&id) {
+                this.closed_themes.insert(id.clone());
+            }
+            cx.notify();
+        }));
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(spacing::SM))
+        .child(header)
+        .children(
+            open.then(|| children.into_iter().collect::<Vec<_>>())
+                .into_iter()
+                .flatten(),
+        )
 }
 
-/// 標準と、プラグインが出したもの（`items`）から選ぶ行。選択肢は「名前 — プラグインの名前」と出し、同じ名前が並ぶときは
-/// 設定に書く名前（どれも違う）を添える。出すものが無く、標準を使っていれば出さない。選んだもののプラグインが無ければ、
-/// その名前を選択肢に残す（組み込みのもので描いている）。
-fn plugin_choice(
+/// 本文の書体の選択行（`setting-plugin-font`）: 標準と、プラグインの書体から選ぶ。選択肢は「名前 — プラグインの名前」と
+/// 出し、同じ名前が並ぶときは設定に書く名前（どれも違う）を添える。出すものが無く、標準を使っていれば出さない。選んだものの
+/// プラグインが無ければ、その名前を選択肢に残す（組み込みのもので描いている）。
+fn plugin_font(
     s: &Settings,
     theme: &Theme,
     window: &mut Window,
     cx: &mut Context<Settings>,
-    choice: Choice,
 ) -> Option<components::Button> {
-    let Choice {
-        id,
-        glyph,
-        label,
-        now,
-        items,
-        set,
-    } = choice;
+    let id = "setting-plugin-font";
+    let now = preferences::get(cx).plugin_font;
     let mut options = vec![(
         format!("{id}-standard"),
         i18n::t(cx, "settings.appearance.plugin_standard"),
-        ThemeChoice::Standard,
+        FontChoice::Standard,
     )];
-    for (name, title) in items {
-        if let Some(c) = ThemeChoice::plugin(&name) {
-            options.push((format!("{id}-{name}"), title.into(), c));
+    for f in plugins::fonts(cx) {
+        if let Some(c) = FontChoice::plugin(&f.name) {
+            let title = format!("{} — {}", f.family, f.plugin);
+            options.push((format!("{id}-{}", f.name), title.into(), c));
         }
     }
     let labels: Vec<SharedString> = options.iter().map(|(_, l, _)| l.clone()).collect();
     for (_, shown, c) in &mut options {
-        if let ThemeChoice::Plugin(name) = c
+        if let FontChoice::Plugin(name) = c
             && labels.iter().filter(|l| *l == shown).count() > 1
         {
             *shown = format!("{shown} ({name})").into();
         }
     }
-    if options.len() == 1 && now == ThemeChoice::Standard {
+    if options.len() == 1 && now == FontChoice::Standard {
         return None;
     }
     if !options.iter().any(|(_, _, c)| *c == now) {
@@ -145,11 +189,11 @@ fn plugin_choice(
         window,
         cx,
         id,
-        glyph,
-        i18n::t(cx, label),
+        &design::icons::TEXT_AA,
+        i18n::t(cx, "settings.appearance.plugin_font"),
         now,
         options,
-        set,
+        Preference::PluginFont,
     ))
 }
 
