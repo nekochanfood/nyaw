@@ -43,7 +43,10 @@ steps = [
   "dashboard",
   { press = "clock" },
   { until = "screen" },
-  { click = { on = "screen", at = [0.944, 0.07] } },
+  { click = { on = "screen", at = [
+    0.944,
+    0.07,
+  ] } },
   { wait = 2000 },
   { scene = { out = "panel-reattach/{theme}", hover = "screen", images = [
     "dashboard",
