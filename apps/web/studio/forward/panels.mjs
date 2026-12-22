@@ -65,17 +65,6 @@ function box(ctx, x, y, w, h, r, color) {
   ctx.fill();
 }
 
-// features.toml の panels は正面からの合成写真。設定専用の操作バーと
-// 再生中の項目がないダッシュボードだけを切り出し、元の傾きで置き直す。
-function strip(image, y, h) {
-  const ctx = surface(264, h);
-  ctx.beginPath();
-  ctx.roundRect(0, 0, 264, h, h / 2);
-  ctx.clip();
-  ctx.drawImage(image, 508, y, 264, h, 0, 0, 264, h);
-  return ctx.canvas;
-}
-
 // beam/src/dock.rs, bracket.rs。設定の 24 px の影を除く面から 18 px 外側。
 function dockHint(theme, icon, index) {
   const ctx = surface(1012, 828);
@@ -402,7 +391,8 @@ export async function createPanelScene({ canvas, theme, variant }) {
   buffer.height = canvas.height;
   const { scene, camera, renderer } = createStage(buffer, theme, slider ? 30 : 46);
   const feature = (name) => loadImage("/features/" + name + "-" + theme + ".webp");
-  const layout = await fetch("./plates/" + theme + "/scene.json").then((r) => r.json());
+  const plates = `./plates/${variant === "panel-reattach" ? "panel-reattach/" : ""}${theme}`;
+  const layout = await fetch(`${plates}/scene.json`).then((r) => r.json());
   const quad = (role) => layout.find((q) => q.role === role);
   const slot = new V(...quad("screen").position);
   const group = new THREE.Group();
@@ -468,9 +458,14 @@ export async function createPanelScene({ canvas, theme, variant }) {
       page = await mirror(theme, quad);
       ({ panel, nav, halfHeight } = page);
     } else {
-      const [settings, capture, icons] = await Promise.all([
-        feature("settings-general"),
-        feature("panels"),
+      const capturedPlate = async (role, order) => {
+        const { width, height } = quad(role);
+        return plate(await loadImage(`${plates}/${role}.webp`), width, height, order);
+      };
+      const [settings, navigation, dashboard, icons] = await Promise.all([
+        capturedPlate("screen", 3),
+        capturedPlate("nav-bar", 4),
+        capturedPlate("dashboard", 2),
         fetch("/dock-icons.json")
           .then((r) => r.json())
           .then((list) =>
@@ -479,10 +474,10 @@ export async function createPanelScene({ canvas, theme, variant }) {
             ),
           ),
       ]);
-      nav = plate(strip(capture, 711, 37), 0.33, 0.049, 4);
-      halfHeight = 0.768 / 2 - 0.024;
-      panel = plate(settings, 1.024, 0.768, 3);
-      bar = plate(strip(capture, 779, 59), 0.33, 0.088, 2);
+      nav = navigation;
+      halfHeight = slot.y - quad("nav-bar").position[1] - quad("nav-bar").height / 2;
+      panel = settings;
+      bar = dashboard;
       bar.position.fromArray(quad("dashboard").position);
       bar.quaternion.fromArray(quad("dashboard").orientation);
       hints = icons.map((icon, i) => dockHint(theme, icon, i));
