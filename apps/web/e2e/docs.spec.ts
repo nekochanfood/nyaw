@@ -1753,18 +1753,22 @@ test("折りたたみを閉じ終わるときに、中身を開いた高さで�
 test("ドキュメントの中の移動は、本文をフェードして入れ替える", async ({ page, isMobile }) => {
   test.skip(isMobile, "目次が常に出るのは広い画面だけ");
   await gotoMoving(page, "/en/docs/installation");
-  // 描画のたびに、題名と本文の不透明度を記録する
+  // 本文が入れ替わるか、不透明度が書き換わるたびに、題名と本文の不透明度を記録する。描画のたびに記録すると、
+  // 次の本文の描画でコマが止まる環境では、消え終わったところを取りこぼす
   await page.evaluate(() => {
     const seen: [string, number][] = ((window as unknown as { seen: [string, number][] }).seen =
       []);
-    const record = () => {
+    new MutationObserver(() => {
       const el = document.querySelector("#nd-page");
       if (el) {
         seen.push([el.querySelector("h1")!.textContent!, Number(getComputedStyle(el).opacity)]);
       }
-      requestAnimationFrame(record);
-    };
-    requestAnimationFrame(record);
+    }).observe(document.querySelector("[data-page]")!, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ["style"],
+    });
   });
   const before = await title(page).textContent();
   await page.locator("#docs-sidebar").getByRole("link", { name: "Usage" }).click();
@@ -1773,9 +1777,10 @@ test("ドキュメントの中の移動は、本文をフェードして入れ�
   const seen = await page.evaluate(() => (window as unknown as { seen: [string, number][] }).seen);
   const old = seen.filter(([name]) => name === before).map(([, opacity]) => opacity);
   const next = seen.filter(([name]) => name !== before).map(([, opacity]) => opacity);
-  expect(Math.min(...old)).toBeLessThan(0.5);
+  // 前の本文は、消え終わってから入れ替わる
+  expect(old.at(-1)).toBe(0);
   // 次の本文は、一瞬も見えないうちに現れ、だんだん濃くなる
-  expect(next[0]).toBeLessThan(0.5);
+  expect(next[0]).toBe(0);
   for (const [i, opacity] of next.entries()) {
     if (i > 0) expect(opacity).toBeGreaterThanOrEqual(next[i - 1]!);
   }
