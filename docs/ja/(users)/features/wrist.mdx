@@ -8,15 +8,22 @@ icon: Watch
 
 <ShotCarousel
   slides={[
-    { name: "wrist-standard", label: "スタンダード", alt: "スタンダードの文字盤", width: 256, height: 256 },
-    { name: "wrist-digital", label: "デジタル", alt: "デジタルの文字盤", width: 256, height: 256 },
-    { name: "wrist-analog", label: "アナログ", alt: "アナログの文字盤", width: 256, height: 256 },
+    { name: "wrist-chronometer", label: "クロノメーター", alt: "クロノメーターの文字盤", width: 256, height: 256 },
+    { name: "wrist-orbit", label: "オービット", alt: "オービットの文字盤", width: 256, height: 256 },
+    { name: "wrist-2024", label: "2024", alt: "2024の文字盤", width: 256, height: 256 },
+    { name: "wrist-radar", label: "レーダー", alt: "レーダーの文字盤", width: 256, height: 256 },
+    { name: "wrist-antique", label: "アンティーク", alt: "アンティークの文字盤", width: 256, height: 256 },
+    { name: "wrist-zoom", label: "ズーム", alt: "ズームの文字盤", width: 256, height: 256 },
+    { name: "wrist-edge", label: "エッジ", alt: "エッジの文字盤", width: 256, height: 256 },
+    { name: "wrist-tape", label: "テープ", alt: "テープの文字盤", width: 256, height: 256 },
+    { name: "wrist-sky", label: "スカイ", alt: "スカイの文字盤", width: 256, height: 256 },
+    { name: "wrist-terminal", label: "ターミナル", alt: "ターミナルの文字盤", width: 256, height: 256 },
   ]}
 />
 
 ## 常時表示 [#wrist]
 
-手首を上げて時計を見ると、組み込みの文字盤には秒と日付も表示されます。時計をつかんだときやレーザーで指したときも同じです。
+手首を上げて時計を見ると、時と分に加えて、文字盤ごとに秒や日付が表示されます。時計をつかんだときやレーザーで指したときも同じです。
 
 時計から目を離すと、ゆっくりと常時表示（AOD）に切り替わります。黒地に時と分だけが表示され、分が変わるときだけ更新されます。
 
@@ -29,6 +36,10 @@ icon: Watch
 「設定」→「外観」→「時計・文字盤」→「点灯する角度」で、見ているとみなす範囲を調整できます。頭の正面から時計までの角度がこの値より小さいと通常表示になります。
 
 「設定」→「アクセシビリティ」→「動きを減らす」がオンのときは、アニメーションなしで切り替わります。
+
+### 12時間と24時間の切り替え
+
+「設定」→「外観」→「時計・文字盤」→「時刻の形式」で、デジタルの文字盤の時刻を12時間と24時間のどちらで表示するかを選べます。午前と午後の区別は表示されません。
 
 ## プラグインの文字盤
 

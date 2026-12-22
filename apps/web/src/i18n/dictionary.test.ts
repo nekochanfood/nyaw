@@ -67,6 +67,7 @@ const settingsPaths = [
   ["settings.category.general", "settings.category.agent"],
   ["settings.category.general", "settings.general.auto_launch"],
   ["settings.category.appearance", "settings.category.watch", "settings.watch.gaze_angle"],
+  ["settings.category.appearance", "settings.category.watch", "settings.watch.hour_format"],
   ["settings.category.appearance", "settings.category.watch", "watch.all"],
   ["settings.category.input", "settings.category.pointer"],
   ["settings.category.input", "settings.category.keyboard", "settings.category.keyboards"],

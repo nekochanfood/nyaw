@@ -8,15 +8,22 @@ The clock on your non-dominant wrist shows the time and date without requiring y
 
 <ShotCarousel
   slides={[
-    { name: "wrist-standard", label: "Standard", alt: "The standard watch face", width: 256, height: 256 },
-    { name: "wrist-digital", label: "Digital", alt: "The digital watch face", width: 256, height: 256 },
-    { name: "wrist-analog", label: "Analogue", alt: "The analogue watch face", width: 256, height: 256 },
+    { name: "wrist-chronometer", label: "Chronometer", alt: "The Chronometer watch face", width: 256, height: 256 },
+    { name: "wrist-orbit", label: "Orbit", alt: "The Orbit watch face", width: 256, height: 256 },
+    { name: "wrist-2024", label: "2024", alt: "The 2024 watch face", width: 256, height: 256 },
+    { name: "wrist-radar", label: "Radar", alt: "The Radar watch face", width: 256, height: 256 },
+    { name: "wrist-antique", label: "Antique", alt: "The Antique watch face", width: 256, height: 256 },
+    { name: "wrist-zoom", label: "Zoom", alt: "The Zoom watch face", width: 256, height: 256 },
+    { name: "wrist-edge", label: "Edge", alt: "The Edge watch face", width: 256, height: 256 },
+    { name: "wrist-tape", label: "Tape", alt: "The Tape watch face", width: 256, height: 256 },
+    { name: "wrist-sky", label: "Sky", alt: "The Sky watch face", width: 256, height: 256 },
+    { name: "wrist-terminal", label: "Terminal", alt: "The Terminal watch face", width: 256, height: 256 },
   ]}
 />
 
 ## Always-on display [#wrist]
 
-Raise your wrist to look at the clock, grab it or point the laser at it. Built-in watch faces then show seconds and the date as well as hours and minutes.
+Raise your wrist to look at the clock, grab it or point the laser at it. Besides the hours and minutes, most built-in faces then show the seconds, the date or both.
 
 When you look away, the clock fades to the always-on display (AOD). Only the hours and minutes appear on a black background, updating once a minute.
 
@@ -29,6 +36,10 @@ Each plugin determines what its watch faces show when active and in AOD mode.
 Adjust how far off the centre of your view the clock wakes under **Settings → Appearance → Watch → Wake angle**. The clock wakes when the angle between your gaze and the clock is smaller than this value.
 
 With **Reduce motion** enabled under **Settings → Accessibility**, the clock switches without animation.
+
+### 12-hour or 24-hour time
+
+Choose how digital faces show the hour under **Settings → Appearance → Watch → Time format**. The built-in faces do not show AM or PM.
 
 ## Plugin watch faces
 

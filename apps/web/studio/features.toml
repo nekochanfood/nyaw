@@ -235,19 +235,33 @@ steps = [
   ], replace = { screen = "../../../assets/features/kde-desktop.webp" }, background = { dark = "#000000", light = "#f0f0f0" } } },
 ]
 
-# 手首の時計: 文字盤の 3 つの種類（スタンダード、デジタル、アナログ）から 1 つずつ
+# 手首の時計: 組み込みの文字盤のすべて
 [[shot]]
 name = "wrist"
 each_look = true
 config = { setup = { done = true }, design = { reduce_motion = true } }
 steps = [
   { wait = 3000 },
-  { set = { wrist_design = "dots", clock = "10:09:30" } },
-  { panel = { role = "wrist", out = "features/wrist-standard-{theme}.webp", size = 256 } },
-  { set = { wrist_design = "lcd", clock = "10:09:30" } },
-  { panel = { role = "wrist", out = "features/wrist-digital-{theme}.webp", size = 256 } },
-  { set = { wrist_design = "railway", clock = "10:09:30" } },
-  { panel = { role = "wrist", out = "features/wrist-analog-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "chronometer", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-chronometer-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "orbit", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-orbit-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "2024", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-2024-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "radar", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-radar-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "antique", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-antique-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "zoom", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-zoom-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "edge", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-edge-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "tape", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-tape-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "sky", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-sky-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "terminal", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-terminal-{theme}.webp", size = 256 } },
 ]
 
 # 仮想キーボード: ナビゲーションバーのキーボードのボタンで出す。キーボードのパネルだけを撮る。種類ごとに 1 枚と、ボタンを押した後のナビゲーションバー

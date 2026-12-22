@@ -4,27 +4,29 @@ import { useLocale } from "@/i18n/index";
  * アプリを動かして撮った wrist の文字盤（apps/web/studio/about.toml の wrist。public/wrist/light-<言語>/）
  * の枚数。デザイン、時刻、パーソナルカラーは 1 枚ずつ違う
  */
-const COUNT = 18;
+const COUNT = 20;
 /** 文字盤の番号ごとのデザイン（about.toml の撮る順）。同じデザインは色と時刻を変えて 2 枚ずつある */
 export const DESIGNS = [
   "terminal",
-  "gauge",
-  "dots",
-  "dress",
-  "dress",
-  "minimal",
-  "gauge",
-  "lcd",
-  "flip",
+  "radar",
+  "zoom",
+  "antique",
+  "edge",
+  "chronometer",
+  "sky",
+  "tape",
+  "orbit",
+  "2024",
+  "zoom",
   "terminal",
-  "minimal",
-  "railway",
-  "ring",
-  "dots",
-  "railway",
-  "lcd",
-  "flip",
-  "ring",
+  "chronometer",
+  "tape",
+  "antique",
+  "radar",
+  "edge",
+  "orbit",
+  "sky",
+  "2024",
 ];
 /** 文字盤の直径に対する、隣どうしの隙間と、枠の上下の余白の割合 */
 const GAP = 1 / 6;
