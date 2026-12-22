@@ -5,8 +5,8 @@
 use std::f32::consts::TAU;
 
 use gpui::{
-    Background, Bounds, FillOptions, FillRule, LineCap, PathBuilder, PathStyle, Pixels, Point,
-    StrokeOptions, Window, fill, point, px, rgba, size,
+    Bounds, FillOptions, FillRule, LineCap, PathBuilder, PathStyle, Pixels, Point, StrokeOptions,
+    Window, fill, point, px, rgba, size,
 };
 
 pub struct Pen<'a> {
@@ -63,12 +63,8 @@ impl<'a> Pen<'a> {
 
     /// 方向 `turn`・距離 `reach` の点を中心とした円。
     pub fn disc(&mut self, turn: f32, reach: f32, radius: f32, color: u32) {
-        self.paint_disc(turn, reach, radius, rgba(color).into());
-    }
-
-    fn paint_disc(&mut self, turn: f32, reach: f32, radius: f32, color: Background) {
         let (c, r) = (self.at(turn, reach), px(radius * self.k));
-        let mut path = gpui::PathBuilder::fill();
+        let mut path = PathBuilder::fill();
         // 大きな円は、折れ目が見えないよう細かく分ける。
         let steps = (radius * self.k).clamp(32.0, 128.0) as usize;
         for i in 0..=steps {
@@ -81,7 +77,7 @@ impl<'a> Pen<'a> {
             }
         }
         if let Ok(path) = path.build() {
-            self.window.paint_path(path, color);
+            self.window.paint_path(path, rgba(color));
         }
     }
 

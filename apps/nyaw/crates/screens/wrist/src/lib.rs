@@ -112,7 +112,7 @@ pub struct Wrist {
     hand: Hand,
     /// 前回見たときに掴まれていたか（離した瞬間に置き場所を覚える）。
     grabbed: bool,
-    /// 通常の表示へどこまで移ったか（0 が AOD、1 が通常。[`face::dial`] の `awake`）。
+    /// 通常の表示へどこまで移ったか（0 が AOD、1 が通常。[`face::Awake::at`]）。
     awake: Transition,
     /// 今の移り変わりを、通常の表示から始めたか（[`face::Awake::leaving`]）。
     leaving: bool,
@@ -252,7 +252,6 @@ impl Render for Wrist {
                 design,
                 &theme,
                 now,
-                i18n::date(cx, now).into(),
                 face::BASE,
                 face::Awake {
                     at: awake,
