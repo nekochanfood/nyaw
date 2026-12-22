@@ -1,5 +1,6 @@
 The themes in this folder use the colors of the projects below, mapped to nyaw's color roles
-(some in-between shades are mixed from colors of the same palette).
+(some in-between shades are mixed from colors of the same palette, and some text and control
+colors are adjusted for legibility).
 
 - Catppuccin (catppuccin-*.toml): https://github.com/catppuccin/catppuccin
 - Rosé Pine (rose-pine*.toml): https://github.com/rose-pine/rose-pine-theme
