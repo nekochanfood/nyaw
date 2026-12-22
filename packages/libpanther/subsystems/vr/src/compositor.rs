@@ -132,7 +132,7 @@ impl Gpu {
             .formats
             .iter()
             .copied()
-            .find(|f| !f.is_srgb())
+            .find(|f| !f.has_srgb_suffix())
             .unwrap_or(caps.formats[0]);
         // フレーム周期は poll が生成するため、表示側で待機しない。
         let present_mode = if caps.present_modes.contains(&wgpu::PresentMode::Mailbox) {
@@ -296,6 +296,7 @@ impl Gpu {
                 format: wgpu::TextureFormat::Rgba8Unorm,
                 usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
                 view_formats: &[],
+                texture_binding_view_dimension: None,
             });
             let uniform = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("quad"),

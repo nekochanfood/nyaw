@@ -33,7 +33,7 @@ impl Session {
     pub(crate) fn new() -> Option<Self> {
         // WinRT はスレッドごとの初期化が必要（このワーカースレッドでのみ使用する）。
         let _ = unsafe { RoInitialize(RO_INIT_MULTITHREADED) };
-        let manager = Manager::RequestAsync().ok()?.get().ok()?;
+        let manager = Manager::RequestAsync().ok()?.join().ok()?;
         Some(Self {
             manager,
             session: None,
@@ -83,7 +83,7 @@ impl Backend for Session {
         let session = active[index].1.clone();
         let info = session.GetPlaybackInfo().ok()?;
         let playing = info.PlaybackStatus().ok()? == Status::Playing;
-        let properties = session.TryGetMediaPropertiesAsync().ok()?.get().ok()?;
+        let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
         let text = |s: windows::core::Result<HSTRING>| s.map(|s| s.to_string()).unwrap_or_default();
         let (title, artist, album) = (
             text(properties.Title()),
@@ -178,12 +178,12 @@ impl Backend for Session {
             return;
         };
         let done = match command {
-            Command::PlayPause => session.TryTogglePlayPauseAsync().and_then(|a| a.get()),
-            Command::Next => session.TrySkipNextAsync().and_then(|a| a.get()),
-            Command::Previous => session.TrySkipPreviousAsync().and_then(|a| a.get()),
+            Command::PlayPause => session.TryTogglePlayPauseAsync().and_then(|a| a.join()),
+            Command::Next => session.TrySkipNextAsync().and_then(|a| a.join()),
+            Command::Previous => session.TrySkipPreviousAsync().and_then(|a| a.join()),
             Command::Seek(at) => session
                 .TryChangePlaybackPositionAsync((at.as_nanos() / 100) as i64)
-                .and_then(|a| a.get()),
+                .and_then(|a| a.join()),
             Command::Raise | Command::Switch(_) => return,
         };
         if let Err(e) = done {
@@ -194,10 +194,10 @@ impl Backend for Session {
 
 /// ストリームの内容を全量読み出す。
 fn read_stream(reference: &IRandomAccessStreamReference) -> Option<Vec<u8>> {
-    let stream = reference.OpenReadAsync().ok()?.get().ok()?;
+    let stream = reference.OpenReadAsync().ok()?.join().ok()?;
     let size = u32::try_from(stream.Size().ok()?).ok()?;
     let reader = DataReader::CreateDataReader(&stream).ok()?;
-    reader.LoadAsync(size).ok()?.get().ok()?;
+    reader.LoadAsync(size).ok()?.join().ok()?;
     let mut bytes = vec![0; size as usize];
     reader.ReadBytes(&mut bytes).ok()?;
     Some(bytes)
