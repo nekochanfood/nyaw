@@ -37,6 +37,8 @@ pub struct AppShell {
     compose: Option<PanelId>,
     /// 最後に見たスタイルがコンパクトだったか（替わったときだけ、出ているバーを隠す）。
     compact: bool,
+    /// 最後に見た、コンポーズモードを終える頼みの通し番号（`dashboard::ComposeEnds`）。
+    compose_ends: u64,
     /// フォーカスモードの HUD のパネルと中身（開いたら入る）。
     hud: Option<(PanelId, WeakEntity<focus::FocusHud>)>,
     /// 仕掛けたタイマーの時刻と世代（次に状態が変わる時刻に見直す。新しく仕掛けたら、古いタイマーは何もしない）。
@@ -80,6 +82,7 @@ impl AppShell {
             composing: false,
             compose: None,
             compact: false,
+            compose_ends: 0,
             hud: None,
             wake_at: None,
             wake: 0,
@@ -125,15 +128,20 @@ impl AppShell {
         }
         self.sync_focus(open.as_ref().map(|(id, s)| (*id, s.clone())), cx);
         let compact = dashboard::compact(cx);
-        // ロックダウン、フォーカスモード、イマーシブへの切り替えでは、コンポーズモードを終える。
-        if self.composing && (locked || self.focus.on || !compact) {
+        // ロックダウン、フォーカスモード、イマーシブへの切り替え、ダッシュボードからの頼み（QR コードを読み始めたなど）
+        // では、コンポーズモードを終える。
+        let ends = cx.try_global::<dashboard::ComposeEnds>().map_or(0, |e| e.0);
+        let asked = std::mem::replace(&mut self.compose_ends, ends) != ends;
+        if self.composing && (locked || self.focus.on || !compact || asked) {
             self.set_composing(false, cx);
         }
         let shown = open
             .as_ref()
             .is_some_and(|(_, s)| s.as_ref().is_some_and(|s| !s.hidden));
         // コンパクトに替えたら、出ているバーを隠す（はめていた画面は、ダッシュボードがその場で外す）。
-        let switched = compact && !std::mem::replace(&mut self.compact, compact);
+        // 最後に見たスタイルは毎回覚える（イマーシブに戻したことも覚えないと、次にコンパクトへ替えたのを見逃す）。
+        let was_compact = std::mem::replace(&mut self.compact, compact);
+        let switched = compact && !was_compact;
         if switched
             && shown
             && let Some((id, _)) = &open

@@ -219,11 +219,9 @@ impl Dashboard {
         if cx.global::<PanelControl>().settings.lockdown || ui::tour::running(cx) {
             return;
         }
-        // コンパクトではバーを出さず、クイック設定を独立して開く（開いていれば、そのまま）。
+        // コンパクトではバーを出さず、クイック設定を独立して開く（出ていれば、そのまま）。
         if compact(cx) {
-            if self.page_panel(Page::QuickSettings, cx).is_none() {
-                self.toggle(Page::QuickSettings, cx);
-            }
+            self.reveal_page(Page::QuickSettings, cx);
             return;
         }
         if self.hidden(cx) {
@@ -248,6 +246,15 @@ impl Dashboard {
             .panels
             .get(&self.panel)
             .is_some_and(|p| p.status.hidden)
+    }
+
+    /// ダッシュボードを閉じているか。イマーシブではバーが隠れている間、コンパクトではコンポーズモードでない間。
+    pub(crate) fn closed_now(&self, cx: &App) -> bool {
+        if compact(cx) {
+            !compose::composing(cx)
+        } else {
+            self.hidden(cx)
+        }
     }
 
     /// 開いているメニューのポップオーバー（外側押下でクローズ済みなら `None`）。
@@ -697,6 +704,22 @@ impl Dashboard {
             .map(|&(_, id)| id)
     }
 
+    /// コンパクトで、`page` の画面を出す。出ていれば描き直すだけにし、無ければ開く。呼び出しの終わりで隠れていれば、
+    /// 閉じて開き直す（呼び出しで隠れたパネルは、次の呼び出しまで出せない）。
+    pub(crate) fn reveal_page(&mut self, page: Page, cx: &mut Context<Self>) {
+        let hidden = |id: PanelId, cx: &App| {
+            (cx.global::<PanelControl>().panels.get(&id)).is_some_and(|p| p.status.hidden)
+        };
+        match self.page_panel(page.clone(), cx) {
+            Some(id) if !hidden(id, cx) => ui::redraw(id, cx),
+            Some(_) => {
+                self.toggle(page.clone(), cx);
+                self.toggle(page, cx);
+            }
+            None => self.toggle(page, cx),
+        }
+    }
+
     /// `page` の画面をドッキングする（ドッキング中の画面はクローズする）。既にドッキング済みならクローズする。
     /// 取り外して独立させた画面が存在すれば、新規に開かずそれを再ドッキングする。
     ///
@@ -766,6 +789,11 @@ impl Dashboard {
     /// アップデートボタン: 設定のアップデート画面を表示する（設定が未ドッキングならドッキングする）。
     pub(crate) fn open_update(&mut self, cx: &mut Context<Self>) {
         updater::reveal(cx);
+        // コンパクトでは開いている設定を閉じずに使う（押し直すと閉じるのは、設定のボタンだけ）。
+        if compact(cx) {
+            self.reveal_page(Page::Settings, cx);
+            return;
+        }
         match ui::docked(cx).filter(|_| self.current(cx) == Some(Page::Settings)) {
             Some(settings) => ui::redraw(settings, cx),
             None => self.toggle(Page::Settings, cx),

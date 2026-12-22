@@ -337,3 +337,65 @@ fn compact_double_x_toggles_compose_mode(cx: &mut TestAppContext) {
     assert!(!compose.contains(&PanelCommand::Hide(true)), "{compose:?}");
     assert!(!summoned);
 }
+
+/// スタイルを `style` にして、状態の書き戻しと同じく見直させる。
+fn set_style(cx: &mut gpui::VisualTestContext, style: preferences::DashboardStyle) {
+    cx.update(|_, cx| {
+        cx.default_global::<preferences::State>()
+            .current
+            .dashboard_style = style;
+        cx.default_global::<PanelControl>();
+    });
+    cx.run_until_parked();
+}
+
+/// 取り出した、パネル `id` に送ったコマンド。
+fn take_commands(cx: &mut gpui::VisualTestContext, id: PanelId) -> Vec<PanelCommand> {
+    cx.update(|_, cx| {
+        let ctl = cx.default_global::<PanelControl>();
+        std::mem::take(&mut ctl.panels.entry(id).or_default().commands)
+    })
+}
+
+/// イマーシブに戻してから、またコンパクトに替えたときも、出ているバーを隠す。
+#[gpui::test]
+fn switching_to_compact_again_hides_the_bar_again(cx: &mut TestAppContext) {
+    use preferences::DashboardStyle::{Compact, Immersive};
+    let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    wrist.update(cx, |w, _| w.dashboard = Some(3));
+    cx.update(|_, cx| {
+        let ctl = cx.default_global::<PanelControl>();
+        ctl.panels.entry(3).or_default().status.hidden = false;
+    });
+    for _ in 0..2 {
+        set_style(cx, Compact);
+        assert!(take_commands(cx, 3).contains(&PanelCommand::Hide(true)));
+        set_style(cx, Immersive);
+        take_commands(cx, 3);
+    }
+}
+
+/// ダッシュボードから頼まれたら（QR コードを読み始めたなど）、コンポーズモードを終える。
+#[gpui::test]
+fn the_dashboard_can_end_compose_mode(cx: &mut TestAppContext) {
+    let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    wrist.update(cx, |w, _| {
+        w.dashboard = Some(3);
+        w.compose = Some(4);
+    });
+    set_style(cx, preferences::DashboardStyle::Compact);
+    cx.update(|_, cx| {
+        let ctl = cx.default_global::<PanelControl>();
+        ctl.panels.entry(0).or_default().status.double_press = 1;
+    });
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| cx.global::<PanelControl>().summoned));
+    cx.update(|_, cx| {
+        cx.default_global::<dashboard::ComposeEnds>().0 += 1;
+        cx.default_global::<PanelControl>();
+    });
+    cx.run_until_parked();
+    assert!(!cx.update(|_, cx| cx.global::<PanelControl>().summoned));
+}

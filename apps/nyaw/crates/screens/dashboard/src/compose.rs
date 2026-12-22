@@ -222,8 +222,22 @@ fn popover_offset(at: (f32, f32), size: Vec2, res: (u32, u32)) -> Pose {
 }
 
 /// コンポーズモードの間か（コンパクトで呼び出している間。閉じると、ボタンが順に消えてからパネルが隠れる）。
-fn composing(cx: &App) -> bool {
+pub(crate) fn composing(cx: &App) -> bool {
     compact(cx) && cx.try_global::<PanelControl>().is_some_and(|c| c.summoned)
+}
+
+/// コンポーズモードを終えてほしいという頼み（[`end_compose`]）の通し番号。コンポーズモードを持つ側（`app_shell`）が、
+/// 前に見た番号から変わったら終える。
+#[derive(Default)]
+pub struct ComposeEnds(pub u64);
+
+impl gpui::Global for ComposeEnds {}
+
+/// コンポーズモードを終えるよう頼む（イマーシブでバーを隠すのに当たる。QR コードを読み始めたときなど）。
+pub(crate) fn end_compose(cx: &mut App) {
+    cx.default_global::<ComposeEnds>().0 += 1;
+    // 状態の書き戻しと同じく、見張っている側に見直させる。
+    cx.default_global::<PanelControl>();
 }
 
 /// 手首の文字盤 `wrist` の周りにボタンを並べるパネルの起動仕様。ダッシュボードの本体がまだ無ければ `None`。
@@ -399,7 +413,17 @@ impl Render for Compose {
             )
         } else {
             if self.open {
-                // 閉じた: 開いたときと同じ時計回りの順に、1 つずつ文字盤へ戻す。
+                // 閉じた: 開いている一覧とメニューは、戻る動きを待たずに閉じる（戻る間に押せないように）。
+                if let Some(id) = open_popover(self.more.take(), cx) {
+                    close(id, cx);
+                }
+                let _ = self.dashboard.update(cx, |d, cx| {
+                    if let Some(id) = d.open_menu(cx) {
+                        close(id, cx);
+                        d.menu = None;
+                    }
+                });
+                // 開いたときと同じ時計回りの順に、1 つずつ文字盤へ戻す。
                 let (top, bottom) = (
                     self.prev.iter().filter(|e| e.top).count(),
                     self.prev.iter().filter(|e| !e.top).count(),
@@ -449,7 +473,7 @@ impl Render for Compose {
                 .map(|s| if fixed { 1.0 } else { s.grow.clamp(0.0, 1.0) })
                 .collect();
             let at = ring::place(&widths, top, RADIUS, BUTTON, GAP);
-            for (((e, _), s), (x, y)) in arc.into_iter().zip(slides).zip(at) {
+            for (((e, leaving), s), (x, y)) in arc.into_iter().zip(slides).zip(at) {
                 let variant = if e.primary {
                     Variant::Primary
                 } else {
@@ -469,6 +493,8 @@ impl Render for Compose {
                     }
                 };
                 let button = match e.act.clone() {
+                    // 消えていく間のボタンは押せない（閉じた後や、無くなったものを開かないように。バーと同じ）。
+                    _ if *leaving => button,
                     Act::More(top) => button.on_click(
                         cx.listener(move |this, _, _, cx| this.toggle_more(top, (x, y), cx)),
                     ),

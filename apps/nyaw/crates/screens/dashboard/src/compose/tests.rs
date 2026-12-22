@@ -60,3 +60,48 @@ fn switching_to_compact_undocks_the_docked_screen(cx: &mut TestAppContext) {
     set_style(cx, preferences::DashboardStyle::Compact);
     assert!(take_commands(cx, 2).contains(&PanelCommand::Parent(None)));
 }
+
+/// コンパクトで更新を見せるときは、開いている設定を閉じずに使う。
+#[gpui::test]
+fn compact_update_keeps_the_open_settings(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| Dashboard::new(1, summon, summon, cx));
+    set_style(cx, preferences::DashboardStyle::Compact);
+    bar.update(cx, |d, cx| d.toggle(Page::Settings, cx));
+    open_spawned(cx, 2);
+    take_commands(cx, 2);
+    bar.update(cx, |d, cx| d.open_update(cx));
+    assert!(!take_commands(cx, 2).contains(&PanelCommand::Close));
+    let open = cx.update(|_, cx| bar.read(cx).page_panel(Page::Settings, cx));
+    assert_eq!(open, Some(2));
+}
+
+/// 呼び出しの終わりで隠れたクイック設定を通知から出すときは、閉じて開き直す（隠れたままにしない）。
+#[gpui::test]
+fn compact_reveal_reopens_a_hidden_screen(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| Dashboard::new(1, summon, summon, cx));
+    set_style(cx, preferences::DashboardStyle::Compact);
+    bar.update(cx, |d, cx| d.toggle(Page::QuickSettings, cx));
+    open_spawned(cx, 2);
+    cx.update(|_, cx| {
+        let ctl = cx.default_global::<PanelControl>();
+        ctl.panels.entry(2).or_default().status.hidden = true;
+    });
+    bar.update(cx, |d, cx| d.reveal_page(Page::QuickSettings, cx));
+    assert!(take_commands(cx, 2).contains(&PanelCommand::Close));
+    open_spawned(cx, 3);
+    let open = cx.update(|_, cx| bar.read(cx).page_panel(Page::QuickSettings, cx));
+    assert_eq!(open, Some(3));
+}
+
+/// コンパクトで QR コードを読み始めると、コンポーズモードを終えるよう頼む（イマーシブでバーを隠すのに当たる）。
+#[gpui::test]
+fn compact_qr_asks_to_end_compose_mode(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| Dashboard::new(1, summon, summon, cx));
+    set_style(cx, preferences::DashboardStyle::Compact);
+    let ends = |cx: &mut VisualTestContext| {
+        cx.update(|_, cx| cx.try_global::<ComposeEnds>().map_or(0, |e| e.0))
+    };
+    let before = ends(cx);
+    bar.update(cx, |d, cx| d.start_qr(cx));
+    assert_eq!(ends(cx), before + 1);
+}

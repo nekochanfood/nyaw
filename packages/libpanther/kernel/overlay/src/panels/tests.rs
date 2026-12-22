@@ -669,6 +669,19 @@ fn summon_hides_followers_and_brings_them_before_the_new_head() {
     assert!(ov.panel(own).hidden, "パネル自身の非表示要求は残る");
 }
 
+/// 掴んだ子と一緒に動く親は、呼び出しを終えても隠さない（隠すと、掴んでいる子も一緒に隠れて掴みが外れる）。
+#[test]
+fn ending_the_summon_keeps_the_parent_of_a_held_child() {
+    let (mut vr, mut ov) = with_child(true);
+    ov.set_follow_summon(&mut vr.backend, 0, true);
+    ov.set_summoned(&mut vr.backend, true, Pose::IDENTITY);
+    controller(&mut vr, Pose::IDENTITY, &[("squeeze/value", 1.0)]);
+    ov.tick(&mut vr);
+    assert!(ov.grabbed(1) && !ov.grabbed(0));
+    ov.set_summoned(&mut vr.backend, false, Pose::IDENTITY);
+    assert!(!ov.panel(0).hidden && !ov.panel(1).hidden);
+}
+
 /// 従わなくしたら、隠していてもその場で出す。
 #[test]
 fn leaving_the_summon_shows_a_stashed_panel_in_place() {

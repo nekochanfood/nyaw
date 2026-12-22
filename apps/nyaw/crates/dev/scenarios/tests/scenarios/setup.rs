@@ -5,6 +5,29 @@ use setup::{SetupWizard, Step};
 use testing::{BACKGROUND, SetupWizardSpawn, Testing};
 use testkit::{Action, Button, Driver, NoVrKit, Vec2, VrKit};
 
+/// The style page: choosing a style applies at once, and immersive is the default. Basic clicks, so it runs on every
+/// runtime.
+fn choosing_a_dashboard_style(kit: &mut impl Driver<SetupWizard>) {
+    for _ in 0..10 {
+        if kit.read(|v| v.step()) == Step::Style {
+            break;
+        }
+        kit.click("setup-next");
+    }
+    assert_eq!(kit.read(|v| v.step()), Step::Style);
+    let style = |kit: &mut _| Driver::app(kit, |cx| preferences::get(cx)).dashboard_style;
+    assert_eq!(style(kit), preferences::DashboardStyle::Immersive);
+    kit.click("setup-style-compact");
+    assert_eq!(style(kit), preferences::DashboardStyle::Compact);
+    kit.click("setup-style-immersive");
+    assert_eq!(style(kit), preferences::DashboardStyle::Immersive);
+}
+testkit::on_every_runtime!(
+    choosing_a_dashboard_style,
+    |_, cx| SetupWizard::build(0, cx),
+    ui::install
+);
+
 /// The wizard walks through every decision. Each choice applies at once, and only opening the dashboard from the
 /// last page (the shortcut pressed twice) marks the setup done.
 #[gpui::test]
@@ -103,14 +126,8 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     );
     kit.click("setup-next");
 
-    // スタイル: 選ぶとすぐに替わる。既定はイマーシブ。
+    // スタイル: 選び方は `choosing_a_dashboard_style`（どちらのランタイムでも確かめる）。
     assert_eq!(kit.read(|v| v.step()), Step::Style);
-    let style = |kit: &mut NoVrKit<SetupWizard>| kit.app(|cx| preferences::get(cx)).dashboard_style;
-    assert_eq!(style(&mut kit), preferences::DashboardStyle::Immersive);
-    kit.click("setup-style-compact");
-    assert_eq!(style(&mut kit), preferences::DashboardStyle::Compact);
-    kit.click("setup-style-immersive");
-    assert_eq!(style(&mut kit), preferences::DashboardStyle::Immersive);
     // novr モードでは SteamVR のステップは表示されず、スタイルの次が完了画面になる（戻る際も省略される）。
     kit.click("setup-next");
 

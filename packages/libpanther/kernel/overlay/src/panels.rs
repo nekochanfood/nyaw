@@ -646,6 +646,11 @@ impl Overlay {
         }
         self.summoned = on;
         let from = std::mem::replace(&mut self.summon_head, head);
+        // 掴んでいるパネル（角で大きさを変えている間も含む）と、掴んだ子と一緒に動く親は隠さない。
+        let held: Vec<PanelId> = (self.present.iter().copied())
+            .filter(|&q| self.grabbed(q))
+            .flat_map(|q| std::iter::once(q).chain(crate::family::carried(&self.panels, q)))
+            .collect();
         for id in self.present.clone() {
             let p = &self.panels[id];
             if on {
@@ -655,15 +660,11 @@ impl Overlay {
                 p.pose = head * rel;
                 p.stashed = None;
             } else {
-                let held = self
-                    .hands
-                    .values()
-                    .any(|h| h.dragging.is_some_and(|d| d.0 == id));
                 if !p.follows_summon
                     || p.closed
                     || p.parent.is_some()
                     || p.attached.is_some()
-                    || held
+                    || held.contains(&id)
                 {
                     continue;
                 }
