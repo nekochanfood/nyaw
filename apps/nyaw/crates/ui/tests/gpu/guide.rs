@@ -109,7 +109,7 @@ pub fn main() {
         cx.spawn(async move |cx| {
             for mode in [design::Mode::Dark, design::Mode::Light] {
                 cx.update(|cx| {
-                    cx.set_global(mode);
+                    cx.set_global(design::Scheme::of(mode));
                     cx.refresh_windows();
                 });
                 // 画像のデコードはバックグラウンドなので、届くまで待つ。

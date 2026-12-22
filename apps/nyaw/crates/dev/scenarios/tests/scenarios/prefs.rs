@@ -8,7 +8,7 @@ use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
 use kernel::{PointerMode, Setting};
 use preferences::{
     DASHBOARD_DISTANCE, DASHBOARD_DISTANCE_MAX, DASHBOARD_HEIGHT_MIN, KEYBOARD_SCALE_MAX,
-    TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristChoice, WristDesign, WristFace,
+    TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeChoice, WristChoice, WristDesign, WristFace,
 };
 use settings::{Category, Page, Settings};
 use testkit::{Action, Driver, Vec2, VrKit, on_every_runtime};
@@ -30,7 +30,7 @@ fn appearance_is_preview_then_theme_then_centered_colors(cx: &mut TestAppContext
     assert_eq!(kit.read(|v| v.category), Category::Appearance);
     let [preview, theme, first, last, custom] = [
         "theme-preview",
-        "setting-theme",
+        "settings-theme",
         "accent-blue",
         "accent-teal",
         "accent-custom",
@@ -45,11 +45,26 @@ fn appearance_is_preview_then_theme_then_centered_colors(cx: &mut TestAppContext
     assert!(custom.left() >= last.right());
     assert_eq!(custom.center().y, first.center().y);
 
-    kit.click("setting-theme");
-    assert!(kit.read(|v| v.appearance.theme_open));
+    // The row opens the list of themes, a page of its own. Choosing one switches at once and stays on the page.
+    kit.click("settings-theme").step().step();
+    assert_eq!(at(&mut kit), (Category::Appearance, vec![Page::Theme]));
+    let [dark, light, midnight] = ["dark", "light", "midnight"]
+        .map(|t| kit.bounds(Box::leak(format!("setting-theme-{t}").into_boxed_str())));
+    assert!(dark.right() < light.left() && light.right() < midnight.left());
+    assert_eq!((dark.top(), dark.size), (midnight.top(), midnight.size));
     kit.click("setting-theme-light");
-    assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeMode::Light);
-    assert!(!kit.read(|v| v.appearance.theme_open), "choosing closes");
+    assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeChoice::Light);
+    kit.click("setting-theme-midnight");
+    assert_eq!(
+        kit.app(|cx| preferences::get(cx)).theme,
+        ThemeChoice::Midnight
+    );
+    // A section folds and unfolds with its heading.
+    kit.click("theme-section-default").step();
+    assert!(kit.try_bounds("setting-theme-dark").is_none(), "folded");
+    kit.click("theme-section-default").step();
+    kit.bounds("setting-theme-dark");
+    kit.click("settings-back").step().step();
 
     // Picking a swatch selects it and leaves the row as it is (the history only takes colors made by hand).
     assert_eq!(kit.app(|cx| preferences::get(cx)).personal_color, None);
@@ -108,7 +123,7 @@ fn custom_color_dialog_dims_the_screen_and_adds_to_the_history(cx: &mut TestAppC
     );
 
     // The made color takes the first place in the row: the presets shift right and the last one drops off.
-    kit.panel(0).hover("setting-theme").step();
+    kit.panel(0).hover("settings-theme").step();
     let width = blue.size.width;
     assert_eq!(kit.bounds("accent-blue").left(), blue.left() + width);
     assert_eq!(kit.bounds("accent-green").left(), teal.left());

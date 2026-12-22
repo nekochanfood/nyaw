@@ -67,7 +67,7 @@ fn defaults_match_an_empty_file() {
     assert_eq!((d.keyboard_scale, d.key_gap), (1.0, 1.0));
     assert_eq!((d.key_sound, d.key_sound_volume), (true, 1.0));
     assert_eq!((d.tooltips, d.tap_sound, d.hover_sound), (true, true, true));
-    assert_eq!((d.theme, d.language), (ThemeMode::Dark, Language::EN));
+    assert_eq!((d.theme, d.language), (ThemeChoice::Dark, Language::EN));
     assert_eq!(
         (d.personal_color, d.text_scale, d.bold_text, d.reduce_motion),
         (None, 1.0, false, false)
@@ -82,24 +82,40 @@ fn defaults_match_an_empty_file() {
     assert_eq!(d.color_history, [None; COLOR_HISTORY]);
 }
 
+/// 以前の版が `plugin_theme` に書いたテーマを引き継ぐ。選び直したら、次の起動でも選び直したものを使う。
+#[test]
+fn the_former_plugin_theme_key_is_carried_over() {
+    let theme = |text: &str| load(&format!("[design]\n{text}")).theme;
+    let old = "plugin_theme = \"a.b.themes/ocean\"";
+    assert_eq!(theme(old).key(), "a.b.themes/ocean");
+    let light = format!("theme = \"light\"\n{old}");
+    assert_eq!(theme(&light).key(), "a.b.themes/ocean-light");
+    let standard = "theme = \"light\"\nplugin_theme = \"standard\"";
+    assert_eq!(theme(standard), ThemeChoice::Light);
+    let writes = load(&light).apply(Preference::Theme(ThemeChoice::Midnight));
+    let written: Vec<_> = (writes.iter())
+        .map(|(_, key, value)| format!("{key} = {value}"))
+        .collect();
+    assert_eq!(theme(&written.join("\n")), ThemeChoice::Midnight);
+}
+
 /// 読み取れないテーブルは、そのテーブルだけが既定値になる。
 #[test]
 fn a_broken_table_falls_back_alone() {
     let p = load("design = \"light\"\n[setup]\ndone = true");
     assert!(p.setup_done);
-    assert_eq!(p.theme, ThemeMode::Dark);
+    assert_eq!(p.theme, ThemeChoice::Dark);
 }
 
 #[test]
 fn values_parse_and_reject_unknown_names() {
-    assert_eq!(load("design.theme = \"light\"").theme, ThemeMode::Light);
+    assert_eq!(load("design.theme = \"light\"").theme, ThemeChoice::Light);
     assert!(rejects("design.theme = \"blue\""));
     assert_eq!(parse("").i18n.language, None);
     assert_eq!(load("i18n.language = \"ja\"").language, Language::JA);
     assert_eq!(Language::from_code("ja"), Some(Language::JA));
     assert_eq!(Language::from_code("no-such-language"), None);
     assert!(rejects("i18n.language = \"xx\""));
-    assert_eq!(ThemeMode::Dark.toggled(), ThemeMode::Light);
     for anchor in NotificationAnchor::ALL {
         let text = format!("toast.anchor = {}", kernel::config::value(anchor));
         assert_eq!(load(&text).notification_anchor, anchor);
@@ -108,24 +124,20 @@ fn values_parse_and_reject_unknown_names() {
     assert_eq!(corner.side(), (1.0, -1.0));
     assert!(rejects("toast.anchor = \"center\""));
     assert!(rejects("wrist.design = \"sundial\""));
-    assert_eq!(load("").plugin_theme, ThemeChoice::Standard);
-    let ocean = load("design.plugin_theme = \"io.github.someone.themes/ocean\"").plugin_theme;
+    let midnight = load("design.theme = \"midnight\"").theme;
+    assert_eq!(midnight, ThemeChoice::Midnight);
+    let ocean = load("design.theme = \"io.github.someone.themes/ocean\"").theme;
     assert_eq!(
         ocean,
         ThemeChoice::plugin("io.github.someone.themes/ocean").unwrap()
     );
     assert_eq!(ocean.key(), "io.github.someone.themes/ocean");
-    assert_eq!(
-        load("design.plugin_theme = \"standard\"").plugin_theme,
-        ThemeChoice::Standard
-    );
-    assert!(rejects("design.plugin_theme = \"ocean\""));
     let font = load("design.plugin_font = \"io.github.someone.fonts/round\"").plugin_font;
     assert_eq!(
         font,
-        ThemeChoice::plugin("io.github.someone.fonts/round").unwrap()
+        FontChoice::plugin("io.github.someone.fonts/round").unwrap()
     );
-    assert_eq!(load("").plugin_font, ThemeChoice::Standard);
+    assert_eq!(load("").plugin_font, FontChoice::Standard);
     // プラグインの文字盤は `<プラグインの ID>/<文字盤の ID>` で選ぶ（プラグインが無くても選んだまま残す）。
     let face = load("wrist.design = \"io.github.someone.faces/big\"").wrist_design;
     assert_eq!(
@@ -394,7 +406,7 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
     let app = kernel::config::parse(text).unwrap().app;
     cx.update(|cx| {
         assert!(sync(&app, None, cx), "初回の読み込み");
-        assert_eq!(get(cx).theme, ThemeMode::Light);
+        assert_eq!(get(cx).theme, ThemeChoice::Light);
         assert!(!sync(&app, None, cx), "変更がなければ false");
         set(Preference::Language(Language::JA), cx);
         assert_eq!(get(cx).language, Language::EN, "反映は次の sync");

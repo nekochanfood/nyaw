@@ -1197,12 +1197,7 @@ fn input(
 
 /// 背景の画像の上に置くボタン: 画像に埋もれないよう、反対のテーマの色を薄く敷く。
 fn glass_button(b: components::Button, theme: &Theme) -> components::Button {
-    let contrast = if *theme == Theme::LIGHT {
-        Theme::DARK
-    } else {
-        Theme::LIGHT
-    };
-    b.ghost_background(&contrast)
+    b.ghost_background(&theme.opposite())
         .background_opacity(GLASS_OPACITY)
 }
 

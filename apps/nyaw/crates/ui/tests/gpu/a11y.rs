@@ -46,10 +46,11 @@ const STATES: [(&str, f32, bool); 5] = [
 ];
 
 /// 設定画面のカテゴリ・その上に表示する詳細画面・書き出す名前。
-const PAGES: [(Category, Option<Page>, &str); 8] = [
+const PAGES: [(Category, Option<Page>, &str); 9] = [
     (Category::General, None, "general"),
     (Category::General, Some(Page::About), "about"),
     (Category::Appearance, None, "appearance"),
+    (Category::Appearance, Some(Page::Theme), "themes"),
     (Category::Appearance, Some(Page::Watch), "watch"),
     (Category::Input, None, "input"),
     (Category::Input, Some(Page::Pointer), "pointer"),

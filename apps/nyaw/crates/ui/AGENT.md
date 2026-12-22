@@ -180,7 +180,8 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 
 設定画面とセットアップウィザードで共通利用される UI パーツ群。
 
-- **外観設定 (`prefs::appearance`)**: テーマのプレビュー、テーマ選択、およびアクセントカラーのパレット。カラー作成ダイアログ（`prefs::ColorDialog`）の表示とカスタムカラー追加を内包する。
+- **テーマの一覧 (`prefs::themes`)**: 重なった 2 枚の窓の見本と名前のタイルを、3 列（文字が大きいときは 2 列）に並べる。タイルのセレクターは `setting-theme-<設定の値>`。並べるテーマは呼び出し側が渡し、組み込みの 3 つは `prefs::built_in_themes` で得る。
+- **テーマカラー (`prefs::personal_colors`)**: アクセントカラーのパレット。今のテーマがパーソナルカラーを使わなければ `None` を返し、画面は見出しごと出さない。カラー作成ダイアログ（`prefs::ColorDialog`）の表示とカスタムカラー追加を内包する。
 - **文字盤設定 (`prefs::watch_faces`)**: 腕時計パネルの文字盤カルーセル。種類別絞り込みとデザイン選択を提供する。
 - **アクセシビリティ設定 (`prefs::accessibility`)**: テキストサイズ（`setting-text-size`）、UI スケール（`setting-ui-scale`）、明るさ（`setting-brightness`。押すと明るさのダイアログ `prefs::BrightnessDialog` を子パネルで開く）、太字切り替え（`setting-bold-text`）、動きを減らす切り替え（`setting-reduce-motion`）のスライダー・スイッチおよびプレビュー表示。
 - **明るさのダイアログ (`prefs::BrightnessDialog`)**: 黒地に濃さの違う猫を 3 匹並べた見本（`brightness-sample`）と、明るさのスライダー（`brightness-slider`）。ミラーリングの画面には明るさが掛からない。動かすとすぐ試しに掛け（`Setting::BrightnessPreview`。設定ファイルには書かない）、パネル自身が暗くなって確かめられる。「OK」（`brightness-ok`）で確定して保存し（`Setting::Brightness`）、「キャンセル」（`brightness-cancel`）や外を押して閉じると開いたときの値に戻す。

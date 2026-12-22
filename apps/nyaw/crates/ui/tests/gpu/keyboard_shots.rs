@@ -275,15 +275,15 @@ fn us() -> (String, String) {
 
 /// 画像の名前に使う、配列（とバリアント）とテーマの印。英数字と `-`・`_` 以外（`/` や `..` など）は `_` にし、
 /// `target/tmp` の外に書かない。
-fn file_tag((name, variant): &(String, String), theme: Option<preferences::ThemeMode>) -> String {
+fn file_tag((name, variant): &(String, String), theme: Option<preferences::ThemeChoice>) -> String {
     let mut tag = name.clone();
     if !variant.is_empty() {
         tag = format!("{tag}-{variant}");
     }
     match theme {
-        Some(preferences::ThemeMode::Light) => tag.push_str("-light"),
-        Some(preferences::ThemeMode::Dark) => tag.push_str("-dark"),
-        None => {}
+        Some(preferences::ThemeChoice::Light) => tag.push_str("-light"),
+        Some(preferences::ThemeChoice::Dark) => tag.push_str("-dark"),
+        _ => {}
     }
     tag.chars()
         .map(|c| {
@@ -317,8 +317,8 @@ pub fn main() -> ExitCode {
     let theme = std::env::var("KEYBOARD_SHOTS_THEME")
         .ok()
         .map(|t| match t.as_str() {
-            "light" => preferences::ThemeMode::Light,
-            "dark" => preferences::ThemeMode::Dark,
+            "light" => preferences::ThemeChoice::Light,
+            "dark" => preferences::ThemeChoice::Dark,
             other => panic!("KEYBOARD_SHOTS_THEME must be light or dark, not {other}"),
         });
     let mock = SharedMock::default();

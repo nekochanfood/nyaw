@@ -2,7 +2,6 @@
 
 use kernel::StreamGestures;
 use kernel::overlay::{Area, Gestures, Style};
-use preferences::ThemeMode;
 
 use super::*;
 
@@ -95,13 +94,10 @@ impl Shell for Nyaw {
         if !changed {
             return false;
         }
-        design::Theme::set_mode(
-            match preferences.theme {
-                ThemeMode::Dark => design::Mode::Dark,
-                ThemeMode::Light => design::Mode::Light,
-            },
-            cx,
-        );
+        // プラグインのテーマは、テーマを持っている `plugins` が当てる。
+        if let Some(scheme) = crate::prefs::built_in(preferences.theme) {
+            scheme.set(cx);
+        }
         let accent = preferences
             .personal_color
             .map(|c| design::Accent::new(c.lightness, c.chroma, c.hue));

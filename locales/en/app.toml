@@ -22,6 +22,7 @@ sat = "Sat"
 [theme]
 dark = "Dark"
 light = "Light"
+midnight = "Midnight"
 
 [color]
 blue = "Blue"
@@ -388,8 +389,9 @@ language = "Language"
 auto_launch = "Launch with SteamVR"
 
 [settings.appearance]
-# 色のテーマと書体の選択行（プラグインが出すものがあるときだけ出す）と、組み込みのものの名前。
-plugin_theme = "Colour theme"
+# テーマの一覧で、組み込みのテーマの区分の見出し。
+default = "Default"
+# 書体の選択行（プラグインが出すものがあるときだけ出す）と、組み込みの書体の名前。
 plugin_standard = "Standard"
 plugin_font = "Font"
 theme = "Theme"

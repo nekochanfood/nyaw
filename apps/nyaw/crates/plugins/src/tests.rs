@@ -2044,16 +2044,14 @@ fn the_theme_is_followed_whichever_loads_first(cx: &mut TestAppContext) {
     fs::create_dir_all(dir.join("themes")).unwrap();
     fs::write(
         dir.join("themes/ocean.toml"),
-        "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
+        "name = \"Ocean\"\nmode = \"dark\"\n[colors]\nbackground = \"#0a1420\"\n",
     )
     .unwrap();
     cx.update(|cx| {
         load_bundled(cx);
         load_now(&dir, Source::Dev, cx);
         let choice = preferences::ThemeChoice::plugin("com.example.themed-first/ocean").unwrap();
-        cx.default_global::<preferences::State>()
-            .current
-            .plugin_theme = choice;
+        cx.default_global::<preferences::State>().current.theme = choice;
     });
     cx.run_until_parked();
     assert_eq!(
@@ -2074,14 +2072,12 @@ fn a_chosen_plugin_theme_becomes_the_current_theme(cx: &mut TestAppContext) {
     fs::create_dir_all(dir.join("themes")).unwrap();
     fs::write(
         dir.join("themes/ocean.toml"),
-        "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
+        "name = \"Ocean\"\nmode = \"dark\"\n[colors]\nbackground = \"#0a1420\"\n",
     )
     .unwrap();
     let choose = |choice, cx: &mut TestAppContext| {
         cx.update(|cx| {
-            cx.default_global::<preferences::State>()
-                .current
-                .plugin_theme = choice;
+            cx.default_global::<preferences::State>().current.theme = choice;
             notify("com.example.themed", cx);
             design::Theme::current(cx).background
         })
@@ -2102,8 +2098,8 @@ fn a_chosen_plugin_theme_becomes_the_current_theme(cx: &mut TestAppContext) {
     let ocean = preferences::ThemeChoice::plugin("com.example.themed/ocean").unwrap();
     assert_eq!(choose(ocean, cx), 0x0a1420ff);
     assert_eq!(
-        choose(preferences::ThemeChoice::Standard, cx),
-        design::Theme::DARK.background
+        choose(preferences::ThemeChoice::Midnight, cx),
+        design::Theme::MIDNIGHT.background
     );
     // ページの描画のエラーでコードが止まっても、テーマは残る。
     cx.update(|cx| {
@@ -2115,19 +2111,19 @@ fn a_chosen_plugin_theme_becomes_the_current_theme(cx: &mut TestAppContext) {
 
 /// 利用者がプラグインを無効にしたら、そのプラグインの色のテーマを選んでいたときだけ、組み込みのテーマに戻す。
 #[gpui::test]
-fn disabling_a_plugin_returns_its_theme_to_standard(cx: &mut TestAppContext) {
+fn disabling_a_plugin_returns_its_theme_to_a_built_in_one(cx: &mut TestAppContext) {
     let key = "com.example.theme-off";
     let dir = plugin_dir("theme-off", key, "");
     fs::create_dir_all(dir.join("themes")).unwrap();
     fs::write(
         dir.join("themes/ocean.toml"),
-        "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n",
+        "name = \"Ocean\"\nmode = \"light\"\n[colors]\nbackground = \"#0a1420\"\n",
     )
     .unwrap();
     let target = || Target { key, dir: &dir };
     let choose = |name: &str, cx: &mut App| {
         let state = cx.default_global::<preferences::State>();
-        state.current.plugin_theme = preferences::ThemeChoice::plugin(name).unwrap();
+        state.current.theme = preferences::ThemeChoice::plugin(name).unwrap();
         state.changes.clear();
     };
     let changes = |cx: &mut App| cx.default_global::<preferences::State>().changes.clone();
@@ -2142,12 +2138,11 @@ fn disabling_a_plugin_returns_its_theme_to_standard(cx: &mut TestAppContext) {
         enable(target(), &[], cx);
         load_now(&dir, Source::Installed, cx);
         choose("com.example.theme-off/ocean", cx);
+        // 明るいテーマだったので、ライトに戻す。
+        sync_theme(cx);
         disable(target(), cx);
-        let standard = preferences::ThemeChoice::Standard;
-        assert_eq!(
-            changes(cx),
-            [preferences::Preference::PluginTheme(standard)]
-        );
+        let light = preferences::ThemeChoice::Light;
+        assert_eq!(changes(cx), [preferences::Preference::Theme(light)]);
     });
     let _ = fs::remove_dir_all(&dir);
 }
@@ -2176,13 +2171,13 @@ fn a_chosen_plugin_font_becomes_the_ui_font(cx: &mut TestAppContext) {
         [("com.example.fonted/mono".into(), "0xProto".into())]
     );
     let chosen = choose(
-        preferences::ThemeChoice::plugin("com.example.fonted/mono").unwrap(),
+        preferences::FontChoice::plugin("com.example.fonted/mono").unwrap(),
         cx,
     );
     // 登録するときは、名前表の書体の名前を、プラグインと書体と中身で決まる名前に書き換える。
     assert!(chosen.family.starts_with("nyaw-"), "{}", chosen.family);
     assert!(chosen.fallbacks.is_some(), "無い文字は組み込みの書体で描く");
-    let standard = choose(preferences::ThemeChoice::Standard, cx);
+    let standard = choose(preferences::FontChoice::Standard, cx);
     assert_eq!(standard.family.as_ref(), design::font::FAMILY);
 }
 

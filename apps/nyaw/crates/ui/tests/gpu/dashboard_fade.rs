@@ -12,7 +12,7 @@ pub fn main() {
     use std::{cell::RefCell, rc::Rc, time::Duration};
 
     use design::{
-        Accent, Mode, Theme,
+        Accent, Theme,
         components::slide::{Entering, fit_bar, slide_in},
         components::{Variant, content_button, icon_button},
         icons,
@@ -257,7 +257,7 @@ pub fn main() {
         ui::install(cx);
         design::font::install(cx);
         design::corner::install();
-        cx.set_global(Mode::Dark);
+        cx.set_global(design::Scheme::DARK);
         cx.set_global(Accent::DEFAULT);
         cx.set_global(design::Motion::driven());
         for kind in [0u8, 1, 2, 5, 6, 7, 8, 9, 10] {

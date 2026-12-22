@@ -5,7 +5,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Language, NotificationAnchor, PersonalColor, PointerTuning, ThemeChoice, ThemeMode,
+    FontChoice, Language, NotificationAnchor, PersonalColor, PointerTuning, ThemeChoice,
     UpdateChannel, WristChoice, WristOffset,
 };
 
@@ -100,8 +100,9 @@ pub struct UiTable {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DesignTable {
-    /// 見た目のテーマ（`dark` / `light`）。省略で `dark`。画面での切り替えはここへ書き戻される。
-    pub theme: ThemeMode,
+    /// テーマ（[`ThemeChoice::key`]。`dark`、`light`、`midnight` か、プラグインのテーマの
+    /// `<プラグインの ID>/<テーマの ID>`）。省略で `dark`。画面での切り替えはここへ書き戻される。
+    pub theme: ThemeChoice,
     /// パーソナルカラー（`lightness` / `chroma` / `hue` の表）。省略で既定の色。画面での切り替えはここへ書き戻される。
     pub personal_color: Option<PersonalColor>,
     /// 自分で作ったパーソナルカラーの履歴（色の表の配列。新しい順で [`crate::COLOR_HISTORY`] 個まで）。省略で空。作るたびにここへ書き戻される。
@@ -112,12 +113,26 @@ pub struct DesignTable {
     pub bold_text: bool,
     /// 画面の動きを止めるか。省略で `false`。画面での切り替えはここへ書き戻される。
     pub reduce_motion: bool,
-    /// 色のテーマ（[`ThemeChoice::key`]。`standard` か、プラグインのテーマの `<プラグインの ID>/<テーマの ID>`）。省略で
-    /// `standard`。画面での切り替えはここへ書き戻される。
-    pub plugin_theme: ThemeChoice,
+    /// 以前の版がプラグインのテーマを書いていたキー。読むだけに使う（[`DesignTable::theme`]）。テーマを選び直すと
+    /// `standard` を書き、次の起動から `theme` を使わせる。
+    pub plugin_theme: FontChoice,
     /// 画面の本文の書体（`standard` か、プラグインの書体の `<プラグインの ID>/<書体の ID>`）。省略で `standard`。
     /// 画面での切り替えはここへ書き戻される。
-    pub plugin_font: ThemeChoice,
+    pub plugin_font: FontChoice,
+}
+
+impl DesignTable {
+    /// 選んだテーマ。以前の版が `plugin_theme` に書いたテーマがあれば、それを引き継ぐ。以前のテーマは 1 つのファイルに
+    /// ダークとライトを持ち、明暗は `theme` で決まっていたので、ライトなら、そのライトの色を読み込んだテーマ
+    /// （ID の末尾が `-light`。`plugins` の `theme.rs`）を選ぶ。
+    pub(crate) fn chosen_theme(&self) -> ThemeChoice {
+        let FontChoice::Plugin(name) = self.plugin_theme else {
+            return self.theme;
+        };
+        let light = self.theme == ThemeChoice::Light;
+        let name = format!("{name}{}", if light { "-light" } else { "" });
+        ThemeChoice::plugin(&name).unwrap_or(self.theme)
+    }
 }
 
 /// `[i18n]`: 画面の言語。

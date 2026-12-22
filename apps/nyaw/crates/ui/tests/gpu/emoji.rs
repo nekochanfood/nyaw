@@ -83,7 +83,7 @@ pub fn main() {
             }
             for (name, mode) in [("dark", design::Mode::Dark), ("light", design::Mode::Light)] {
                 cx.update(|cx| {
-                    cx.set_global(mode);
+                    cx.set_global(design::Scheme::of(mode));
                     cx.refresh_windows();
                 });
                 for _ in 0..10 {

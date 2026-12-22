@@ -1,9 +1,9 @@
-//! 設定の部品: 設定画面とセットアップウィザードが共有する、全体設定（[`Setting`]）選択用の UI 部品（[`appearance`] /
+//! 設定の部品: 設定画面とセットアップウィザードが共有する、全体設定（[`Setting`]）選択用の UI 部品（[`themes`] / [`personal_colors`] /
 //! [`watch_faces`] / [`accessibility`]（明るさの調整ダイアログ [`BrightnessDialog`] を含む） / [`keyboard_preview`]）。現在の設定を表示し、選択時に即座に反映する。背景（`background`）上に配置する。開閉等の小状態は呼び出し側が
 //! 保持し、変更時は `set` で受け取る（ビューの型を問わない）。詳細は `crates/ui/AGENT.md` の「設定の部品」を参照。
 
 use design::components::{self, Variant};
-use design::{Accent, Mode, Theme, Weight, font_size, icons, radius, spacing};
+use design::{Accent, Scheme, Theme, Weight, font_size, icons, radius, spacing};
 use gpui::{
     App, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, MouseDownEvent, Render,
     SharedString, Window, div, prelude::*, px, rgba,
@@ -13,7 +13,7 @@ use kernel::{
     UI_SCALE_MAX, UI_SCALE_MIN, Vec2,
 };
 use preferences::{
-    PersonalColor, Preference, TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeMode, WristChoice, WristFace,
+    PersonalColor, Preference, TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeChoice, WristChoice, WristFace,
 };
 
 use crate::keyboard::KeyboardView;
@@ -60,61 +60,62 @@ fn personal(a: Accent) -> PersonalColor {
     }
 }
 
-/// [`appearance`] の内部状態。
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct Appearance {
-    /// テーマ選択肢のドロップダウンが展開中。
-    pub theme_open: bool,
+/// 組み込みのテーマと、名前の文言のキー（一覧に並べる順）。
+const BUILT_IN: [(ThemeChoice, Scheme, &str); 3] = [
+    (ThemeChoice::Dark, Scheme::DARK, "theme.dark"),
+    (ThemeChoice::Light, Scheme::LIGHT, "theme.light"),
+    (ThemeChoice::Midnight, Scheme::MIDNIGHT, "theme.midnight"),
+];
+
+/// 組み込みのテーマ `choice` の色と明暗（プラグインのテーマなら `None`）。
+pub fn built_in(choice: ThemeChoice) -> Option<Scheme> {
+    let found = BUILT_IN.iter().find(|(c, ..)| *c == choice);
+    found.map(|(_, scheme, _)| *scheme)
 }
 
-/// 外観: 上からテーマプレビュー（`theme-preview`）、テーマ選択（`setting-theme` → `setting-theme-dark` / `-light`）、パーソナルカラー
-/// （履歴プレビュー `accent-<名前>` と、カスタムカラー作成 `accent-custom`）。カラー作成ダイアログは `panel` の子パネルとして開く。
-pub fn appearance(
-    panel: PanelId,
-    state: Appearance,
-    set: impl Fn(Appearance, &mut Window, &mut App) + Clone + 'static,
-    window: &mut Window,
-    cx: &mut App,
-) -> Div {
+/// テーマの一覧（[`themes`]）に並べる 1 つ。
+pub struct ThemeItem {
+    pub choice: ThemeChoice,
+    pub name: SharedString,
+    pub scheme: Scheme,
+}
+
+/// 組み込みのテーマ（一覧に並べる順）。
+pub fn built_in_themes(cx: &App) -> Vec<ThemeItem> {
+    BUILT_IN
+        .map(|(choice, scheme, key)| ThemeItem {
+            choice,
+            name: i18n::t(cx, key),
+            scheme,
+        })
+        .into()
+}
+
+/// テーマの一覧（`setting-theme-<設定の値>`）。押すとすぐにそのテーマに切り替わる。見本には、パーソナルカラーを使う
+/// テーマなら、今のパーソナルカラーを当てる。
+pub fn themes(items: impl IntoIterator<Item = ThemeItem>, cx: &App) -> Div {
     let theme = Theme::current(cx);
     let now = preferences::get(cx);
     let current = now.personal_color.map_or(Accent::DEFAULT, accent);
-    let open = move |theme_open: bool| {
-        let set = set.clone();
-        move |window: &mut Window, cx: &mut App| set(Appearance { theme_open }, window, cx)
-    };
-
-    let modes = [
-        (ThemeMode::Dark, "setting-theme-dark", "theme.dark"),
-        (ThemeMode::Light, "setting-theme-light", "theme.light"),
-    ]
-    .map(|(mode, id, key)| (mode, id, i18n::t(cx, key)));
-    let value = modes.iter().find(|(mode, ..)| *mode == now.theme);
-    let value = value.map(|(.., label)| label.clone()).unwrap_or_default();
-    let options = modes.map(|(mode, id, label)| {
-        let close = open(false);
-        components::select_option(&theme, id, label, mode == now.theme).on_click(
-            move |_, window, cx| {
-                preferences::set(Preference::Theme(mode), cx);
-                close(window, cx)
-            },
-        )
+    let tiles = items.into_iter().map(|item| {
+        let choice = item.choice;
+        let id = format!("setting-theme-{}", choice.key());
+        let shown = item.scheme.with(current);
+        components::theme_tile(&theme, id, &shown, item.name, choice == now.theme)
+            .on_click(move |_, _, cx| preferences::set(Preference::Theme(choice), cx))
     });
-    let (show, dismiss) = (open(true), open(false));
-    let popover = components::select_popover(
-        &theme,
-        window,
-        cx,
-        "setting-theme",
-        state.theme_open,
-        options,
-        move |_: &MouseDownEvent, window, cx| dismiss(window, cx),
-    );
-    let label = i18n::t(cx, "settings.appearance.theme");
-    let theme_row = components::select(&theme, "setting-theme", &icons::PALETTE, label, value)
-        .on_click(move |_, window, cx| show(window, cx))
-        .child(popover);
+    components::theme_grid(tiles, now.text_scale)
+}
 
+/// パーソナルカラー: 履歴（`accent-<名前>`）と、カスタムカラー作成（`accent-custom`）。カラー作成ダイアログは `panel` の
+/// 子パネルとして開く。今のテーマがパーソナルカラーを使わなければ `None`（選んだ色は設定に残る）。
+pub fn personal_colors(panel: PanelId, cx: &mut App) -> Option<Div> {
+    if !Scheme::current(cx).personal_color {
+        return None;
+    }
+    let theme = Theme::current(cx);
+    let now = preferences::get(cx);
+    let current = now.personal_color.map_or(Accent::DEFAULT, accent);
     // 履歴: カスタムカラー（新しい順）の後にプリセットカラーを配置する。
     let custom = now.color_history.into_iter().flatten().map(accent);
     let colors = components::accent_row(
@@ -128,26 +129,11 @@ pub fn appearance(
             cx.default_global::<PanelControl>().spawns.push(dialog);
         },
     );
-    div()
-        .flex()
-        .flex_col()
-        .gap(px(spacing::LG))
-        .child(
-            div()
-                .flex()
-                .justify_center()
-                .child(components::theme_preview(&theme)),
-        )
-        .child(components::group(
-            &theme,
-            i18n::t(cx, "settings.appearance.style"),
-            components::list(&theme, [theme_row]),
-        ))
-        .child(components::group(
-            &theme,
-            i18n::t(cx, "settings.appearance.personal_color"),
-            components::card(&theme).p(px(spacing::MD)).child(colors),
-        ))
+    Some(components::group(
+        &theme,
+        i18n::t(cx, "settings.appearance.personal_color"),
+        components::card(&theme).p(px(spacing::MD)).child(colors),
+    ))
 }
 
 /// カラー作成ダイアログのサイズ（px。1px = 1mm）。縦に見出し・プレビュー・スライダー 3 本・ボタン 2 個（横 1 列）を配置する。
@@ -162,7 +148,7 @@ fn color_dialog(from: PanelId, accent: Accent) -> PanelSpec {
         .without_nav_bar()
 }
 
-/// カスタムパーソナルカラー作成ダイアログ（[`appearance`] の `accent-custom` から開く子パネル）。スライダーで作成した色を
+/// カスタムパーソナルカラー作成ダイアログ（[`personal_colors`] の `accent-custom` から開く子パネル）。スライダーで作成した色を
 /// プレビューで確認し、`color-ok` でパーソナルカラーに設定して履歴に保存する（[`Preference::CustomColor`]）。`color-cancel` か外側の
 /// クリックで変更せずに閉じる。
 pub struct ColorDialog {
@@ -182,7 +168,7 @@ impl Render for ColorDialog {
         let theme = Theme::current(cx);
         let (panel, draft) = (self.panel, self.accent);
         // プレビューは現在のテーマに編集中の色を適用したもの（確定まで他の画面の色は変更しない）。
-        let mode = cx.try_global::<Mode>().copied().unwrap_or_default();
+        let scheme = Scheme::current(cx);
         let (w, _) = COLOR_DIALOG_PX;
         let width = w as f32 - 2.0 * (components::PANEL_MARGIN + spacing::XL);
         let this = cx.entity();
@@ -235,7 +221,7 @@ impl Render for ColorDialog {
                     .font_weight(FontWeight::BOLD)
                     .child(i18n::t(cx, "color.custom")),
             )
-            .child(components::theme_preview(&Theme::with(mode, draft)))
+            .child(components::theme_preview(&scheme.with(draft)))
             .child(sliders)
             .child(
                 div()

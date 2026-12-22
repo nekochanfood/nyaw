@@ -1,7 +1,7 @@
-//! プラグインのテーマ: 役割の色の上書き（[`Theme::with_roles`]）と、今のテーマとして使う（[`Theme::set_custom`]）。
+//! 選べるテーマ（[`Scheme`]。組み込みとプラグインのもの）と、役割の色の上書き（[`Theme::with_roles`]）。
 //! プラグインのテーマの色は検査しない（組み込みのテーマのコントラストの規則は当てない）。
 
-use crate::{Mode, Theme};
+use crate::{Accent, Mode, Theme};
 
 /// 2 色の WCAG のコントラスト比（1〜21。不透明度は見ない）。
 pub fn contrast(a: u32, b: u32) -> f32 {
@@ -36,39 +36,83 @@ impl Theme {
         }
         Ok(self)
     }
+
+    /// このテーマと反対の明るさの組み込みのテーマ（地が文字より明るければダーク）。
+    pub fn opposite(&self) -> Theme {
+        if luminance(self.background) > luminance(self.neutral_text) {
+            Theme::DARK
+        } else {
+            Theme::LIGHT
+        }
+    }
 }
 
-/// 今のテーマとして使うプラグインのテーマ（ダーク, ライト）。置かれていなければ組み込みのテーマ。
-#[cfg(feature = "gpui")]
-pub(crate) struct CustomTheme(pub [Theme; 2]);
+/// 選べるテーマ 1 つ。GPUI のグローバルに置いたものが今のテーマになる（置かれていなければダーク）。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Scheme {
+    pub colors: Theme,
+    /// 明暗。ロゴなど、明るい地と暗い地で絵を替えるものが使う。
+    pub mode: Mode,
+    /// パーソナルカラーを使うか。使わないテーマでは、選んだ色を当てない。
+    pub personal_color: bool,
+}
+
+impl Scheme {
+    pub const DARK: Scheme = Scheme::built_in(Theme::DARK, Mode::Dark);
+    pub const LIGHT: Scheme = Scheme::built_in(Theme::LIGHT, Mode::Light);
+    pub const MIDNIGHT: Scheme = Scheme::built_in(Theme::MIDNIGHT, Mode::Dark);
+
+    const fn built_in(colors: Theme, mode: Mode) -> Scheme {
+        Scheme {
+            colors,
+            mode,
+            personal_color: true,
+        }
+    }
+
+    /// 明暗が `mode` の組み込みのテーマ（ダークかライト）。
+    pub const fn of(mode: Mode) -> Scheme {
+        match mode {
+            Mode::Dark => Scheme::DARK,
+            Mode::Light => Scheme::LIGHT,
+        }
+    }
+
+    /// 塗りを `accent` にした色。パーソナルカラーを使わないテーマなら、そのままの色。
+    pub fn with(&self, accent: Accent) -> Theme {
+        if self.personal_color {
+            self.colors.accented(self.mode, accent)
+        } else {
+            self.colors
+        }
+    }
+}
+
+impl Default for Scheme {
+    fn default() -> Self {
+        Scheme::DARK
+    }
+}
 
 #[cfg(feature = "gpui")]
-impl gpui::Global for CustomTheme {}
+impl gpui::Global for Scheme {}
 
 #[cfg(feature = "gpui")]
-impl Theme {
-    /// プラグインのテーマ（ダーク, ライト）を今のテーマにする（`None` なら組み込みに戻す）。ダークとライトの切り替えと
-    /// パーソナルカラーは、その上にかかる。変われば、今の色から移る。
-    pub fn set_custom(themes: Option<[Theme; 2]>, cx: &mut gpui::App) {
-        let now = cx.try_global::<CustomTheme>().map(|c| c.0);
-        if now == themes {
+impl Scheme {
+    /// 今のテーマ。
+    pub fn current(cx: &gpui::App) -> Scheme {
+        cx.try_global::<Scheme>().copied().unwrap_or_default()
+    }
+
+    /// 今のテーマにする。[`crate::Motion`] があれば、どの役割の色も今の色から [`crate::duration_ms::SLOW`] かけて移る。
+    pub fn set(self, cx: &mut gpui::App) {
+        if Scheme::current(cx) == self {
             return;
         }
         Theme::begin_fade(cx);
-        match themes {
-            Some(t) => cx.set_global(CustomTheme(t)),
-            None => {
-                cx.remove_global::<CustomTheme>();
-            }
-        }
+        cx.set_global(self);
         // 動きを止めている（移り変わりが始まらない）ときも、描画の後に変わったことがあるので、すぐに描き直す。
         cx.refresh_windows();
-    }
-
-    /// 今の地のテーマ（プラグインのテーマがあればそれ、無ければ組み込み）。
-    pub(crate) fn base(mode: Mode, cx: &gpui::App) -> Option<Theme> {
-        let custom = cx.try_global::<CustomTheme>()?;
-        Some(custom.0[usize::from(mode == Mode::Light)])
     }
 }
 
@@ -126,6 +170,14 @@ mod tests {
         for state in [t.accent_solid, t.accent_solid_hover, t.accent_solid_active] {
             assert!(contrast(t.on_accent, state) >= 3.0, "{state:08x}");
         }
+    }
+
+    #[test]
+    fn the_opposite_is_judged_by_brightness() {
+        assert_eq!(Theme::LIGHT.opposite(), Theme::DARK);
+        assert_eq!(Theme::MIDNIGHT.opposite(), Theme::LIGHT);
+        let paper = Theme::LIGHT.with_roles([("background", 0xfaf4edff)]);
+        assert_eq!(paper.unwrap().opposite(), Theme::DARK);
     }
 
     #[test]

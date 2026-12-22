@@ -1,8 +1,8 @@
 use gpui::{TestAppContext, px};
 use kernel::{DominantHand, PanelCommand};
-use preferences::{Language, TEXT_SCALE_MAX, ThemeMode, WristDesign};
+use preferences::{Language, TEXT_SCALE_MAX, ThemeChoice, WristDesign};
 use setup::{SetupWizard, Step};
-use testing::{BACKGROUND, PANEL_BG, SetupWizardSpawn, Testing};
+use testing::{BACKGROUND, SetupWizardSpawn, Testing};
 use testkit::{Action, Button, Driver, NoVrKit, Vec2, VrKit};
 
 /// The wizard walks through every decision. Each choice applies at once, and only opening the dashboard from the
@@ -61,13 +61,18 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     assert!(!kit.app(|cx| preferences::get(cx)).bold_text);
     kit.click("setup-next");
 
-    // 外観: テーマとパーソナルカラーを 1 ページで設定する（設定画面と共通の部品。上からプレビュー・テーマ・色）。
+    // 外観: テーマとパーソナルカラーを 1 ページで設定する（設定画面と共通の部品。上からテーマの一覧・色）。
     assert_eq!(kit.read(|v| v.step()), Step::Appearance);
-    let [preview, theme, colors] =
-        ["theme-preview", "setting-theme", "accent-custom"].map(|s| kit.bounds(s));
-    assert!(preview.bottom() <= theme.top() && theme.bottom() <= colors.top());
-    kit.click("setting-theme").click("setting-theme-light");
-    assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeMode::Light);
+    let [dark, midnight, colors] = [
+        "setting-theme-dark",
+        "setting-theme-midnight",
+        "accent-custom",
+    ]
+    .map(|s| kit.bounds(s));
+    assert_eq!(dark.top(), midnight.top(), "one row");
+    assert!(dark.bottom() <= colors.top());
+    kit.click("setting-theme-light");
+    assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeChoice::Light);
     assert_eq!(kit.app(|cx| preferences::get(cx)).personal_color, None);
     kit.click("accent-pink");
     let pink = kit
@@ -272,15 +277,10 @@ fn wizard_panel_is_the_backdrop_with_the_parts_in_their_own_colors(cx: &mut Test
         .click("setup-next")
         .click("setup-next");
     assert_eq!(kit.read(|v| v.step()), Step::Appearance);
-    let row = kit.bounds("setting-theme");
-    let x = f32::from(row.left()) + 4.0;
-    let inside = kit.vr_color_at_px(Vec2::new(x, f32::from(row.center().y)));
-    let between = kit.vr_color_at_px(Vec2::new(x, f32::from(row.bottom()) + 8.0));
-    assert_eq!(
-        inside, PANEL_BG,
-        "the row is a card, as on the Settings screen"
-    );
-    assert_eq!(between, BACKGROUND, "the panel itself is the backdrop");
+    // An unselected theme has no ground of its own: the panel's backdrop shows around its graphic.
+    let tile = kit.bounds("setting-theme-light");
+    let corner = Vec2::new(f32::from(tile.left()) + 4.0, f32::from(tile.center().y));
+    assert_eq!(kit.vr_color_at_px(corner), BACKGROUND);
     // The watch faces too: around them is the panel's backdrop.
     kit.click("setup-next");
     let faces = kit.bounds("watch-faces");

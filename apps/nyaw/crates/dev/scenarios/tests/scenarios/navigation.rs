@@ -5,7 +5,7 @@
 use gpui::{Render, TestAppContext};
 use kernel::subsystems::keyboard::KeyboardType;
 use kernel::{DominantHand, PointerMode, Setting};
-use preferences::{Language, ThemeMode};
+use preferences::{Language, ThemeChoice};
 use settings::{Category, Page, SIDEBAR_BG, SIDEBAR_INDICATOR, SIDEBAR_INDICATOR_INSET, Settings};
 use testing::{BACKGROUND, NavPage, NavTest};
 use testkit::{Action, Driver, Hand, Vec2, VrKit};
@@ -152,10 +152,10 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
         .click("setting-hand-left");
     assert_eq!(kit.kernel.settings().dominant_hand, DominantHand::Left);
     kit.click("settings-appearance")
-        .click("setting-theme")
+        .click("settings-theme")
         .click("setting-theme-light");
-    assert_eq!(kit.read(|v| v.category), Category::Appearance);
-    assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeMode::Light);
+    assert_eq!(pages(&mut kit), (Category::Appearance, vec![Page::Theme]));
+    assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeChoice::Light);
     kit.click("settings-display")
         .click("setting-mirror-fps")
         .click("setting-fps-30");
@@ -208,7 +208,12 @@ fn pages(kit: &mut VrKit<Settings>) -> (Category, Vec<Page>) {
 #[gpui::test]
 fn settings_pages_open_from_their_category(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
-    for page in ["settings-watch", "settings-pointer", "settings-keyboard"] {
+    for page in [
+        "settings-theme",
+        "settings-watch",
+        "settings-pointer",
+        "settings-keyboard",
+    ] {
         assert!(kit.try_bounds(page).is_none(), "{page} is not a category");
     }
     assert!(

@@ -1,0 +1,16 @@
+# 海の色のテーマ。地と操作部品の灰色に青みを足す。書いた役割（tokens.json の名前）だけを上書きし、ほかは `mode` と同じ明暗の
+# 組み込みのテーマの色のまま。
+name = "Ocean Light"
+mode = "light"
+# パーソナルカラーで、ボタンなどの塗りの色を変えられるようにする。
+personal_color = true
+
+[colors]
+background = "#eaf0fa"
+card = "#f9feff"
+sidebar = "#dae0ea"
+groove = "#dae0ea"
+control = "#e2e8f2"
+control-hover = "#dae0ea"
+control-active = "#d3d9e3"
+track = "#7d838d"

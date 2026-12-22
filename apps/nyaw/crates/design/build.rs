@@ -21,7 +21,14 @@ mod icons;
 
 type Map = serde_json::Map<String, Value>;
 
-const THEMES: [&str; 2] = ["light", "dark"];
+const THEMES: [&str; 3] = ["light", "dark", "midnight"];
+/// 色のスケールの明暗。
+const TONES: [&str; 2] = ["light", "dark"];
+
+/// テーマ `theme` が使うスケールと、コントラスト比の下限の明暗（ミッドナイトはダークと同じ）。
+fn tone(theme: &str) -> &str {
+    if theme == "light" { "light" } else { "dark" }
+}
 
 fn main() {
     twemoji();
@@ -46,7 +53,7 @@ fn main() {
         let c = rgba(oklch_to_srgb(v.as_str().unwrap()));
         writeln!(out, "    pub const {}: u32 = 0x{c:08x};", konst(name)).unwrap();
     }
-    for theme in THEMES {
+    for theme in TONES {
         writeln!(out, "    pub mod {theme} {{").unwrap();
         for (name, s) in scales {
             let list = s[theme]
@@ -149,11 +156,11 @@ fn main() {
             let scale = aliases.get(name).map_or(name, |a| a.as_str().unwrap());
             let list = scales
                 .get(scale)
-                .unwrap_or_else(|| panic!("{r}: スケール {scale} が見つからない"))[theme]
-                .as_array()
-                .unwrap();
+                .unwrap_or_else(|| panic!("{r}: スケール {scale} が見つからない"))[tone(theme)]
+            .as_array()
+            .unwrap();
             (
-                format!("scale::{theme}::{}_{n}", konst(scale)),
+                format!("scale::{}::{}_{n}", tone(theme), konst(scale)),
                 oklch_to_srgb(list[n - 1].as_str().unwrap()),
             )
         };
@@ -196,10 +203,10 @@ fn main() {
             .flat_map(|kind| root[*kind].as_array().unwrap())
         {
             let (fg, bg) = (rule["fg"].as_str().unwrap(), rule["bg"].as_str().unwrap());
-            // 下限は全テーマ共通の数値か、テーマ別の `{ "dark": .., "light": .. }`。
+            // 下限は全テーマ共通の数値か、明暗別の `{ "dark": .., "light": .. }`。
             let min = rule["min"]
                 .as_f64()
-                .or_else(|| rule["min"][theme].as_f64())
+                .or_else(|| rule["min"][tone(theme)].as_f64())
                 .unwrap_or_else(|| panic!("コントラスト検査: {fg} / {bg} の min がない"));
             let c = |r: &str| {
                 resolved[theme]
@@ -232,7 +239,9 @@ fn main() {
     for f in &fields {
         writeln!(out, "            {f:?} => &mut self.{},", field(f)).unwrap();
     }
-    out += "            _ => return None,\n        })\n    }\n}\n";
+    out += "            _ => return None,\n        })\n    }\n\n";
+    out += "    /// すべての役割の名前（tokens.json の名前）。\n";
+    writeln!(out, "    pub const ROLES: &[&str] = &{fields:?};\n}}").unwrap();
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 
     fs::write(
