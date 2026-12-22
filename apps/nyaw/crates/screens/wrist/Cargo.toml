@@ -12,6 +12,7 @@ i18n.workspace = true
 gpui.workspace = true
 kernel.workspace = true
 plugins.workspace = true
+ttf-parser = "0.25"
 ui.workspace = true
 
 [dev-dependencies]

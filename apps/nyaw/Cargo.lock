@@ -8718,6 +8718,7 @@ dependencies = [
  "kernel",
  "plugins",
  "preferences",
+ "ttf-parser",
  "ui",
 ]
 

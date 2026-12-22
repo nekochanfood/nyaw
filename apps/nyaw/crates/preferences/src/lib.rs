@@ -55,6 +55,8 @@ pub struct Preferences {
     pub language: Language,
     // `[wrist]`
     pub wrist_design: WristChoice,
+    /// 時計の時の数字を 12 時間で出す（`false` は 24 時間）。
+    pub wrist_hour12: bool,
     /// wrist を掴んで置き直した姿勢（左手首での値）。置き直していない・設定ファイルの値が壊れていれば `None`。
     pub wrist_offset: Option<Pose>,
     /// wrist の大きさの倍率（等倍 = 1）。
@@ -120,6 +122,8 @@ pub enum Preference {
     PluginFont(FontChoice),
     /// wrist の文字盤のデザイン（`wrist.design`）。
     WristDesign(WristChoice),
+    /// 時計の時の数字を 12 時間で出すか（`wrist.hour12`）。
+    WristHour12(bool),
     /// wrist を掴んで再配置した姿勢（`wrist.offset`。左手首での値）。取り付けは wrist が行う。
     WristOffset(Pose),
     /// wrist の大きさの倍率（`wrist.scale`。範囲に収める）。
@@ -210,6 +214,7 @@ impl Preferences {
             plugin_font: t.design.plugin_font,
             language: t.i18n.language.unwrap_or_default(),
             wrist_design: t.wrist.design,
+            wrist_hour12: t.wrist.hour12,
             wrist_offset: t.wrist.offset.and_then(WristOffset::pose),
             wrist_scale: wrist_scale(t.wrist.scale.unwrap_or(1.0)),
             notification_anchor: t.toast.anchor,
@@ -325,6 +330,10 @@ impl Preferences {
                 let o = WristOffset::from(p);
                 self.wrist_offset = o.pose();
                 ("wrist", "offset", config::value(o))
+            }
+            Preference::WristHour12(b) => {
+                self.wrist_hour12 = b;
+                ("wrist", "hour12", config::value(b))
             }
             Preference::WristScale(s) => {
                 self.wrist_scale = wrist_scale(s);

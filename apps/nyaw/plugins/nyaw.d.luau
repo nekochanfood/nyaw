@@ -104,8 +104,11 @@ type Media = {
 -- 文字盤を描く時刻。awake は AOD（見ていない間の暗い表示）から通常の表示へどこまで移ったか（0 が AOD、1 が通常）。
 -- AOD は時と分だけを出し、秒や日付は出さない（AOD の間は分が変わったときだけ描き直す）。0 から 1 へ移る間に残りを出す。
 -- turns は時針、分針、秒針の向き（12 時から時計回りの周の割合。時針は分で、分針は秒で進む）。ui.hand の turn に渡せる。
+-- clock_hour は、12 時間か 24 時間かの設定に合わせた、時の数字。period は、12 時間なら "AM" か "PM"、24 時間なら nil。
 type FaceTime = {
 	hour: number,
+	clock_hour: number,
+	period: string?,
 	minute: number,
 	second: number,
 	date: string,

@@ -192,6 +192,11 @@ pub fn date(cx: &App, now: chrono::DateTime<chrono::Local>) -> String {
     now.format(&format).to_string()
 }
 
+/// 曜日の無い短い日付（書式は `common.date_short`）。文字盤の狭い所に出す。
+pub fn date_short(cx: &App, now: chrono::DateTime<chrono::Local>) -> String {
+    now.format(&t(cx, "common.date_short")).to_string()
+}
+
 fn fill(template: &str, args: &[(&str, &dyn Display)]) -> String {
     let mut s = template.to_owned();
     for (name, value) in args {
@@ -292,8 +297,10 @@ mod tests {
             .unwrap();
         cx.update(|cx| {
             assert_eq!(date(cx, thursday), "Thu 12 Nov");
+            assert_eq!(date_short(cx, thursday), "12 Nov");
             set_current(cx, Lang::JA);
             assert_eq!(date(cx, thursday), "11月12日（木）");
+            assert_eq!(date_short(cx, thursday), "11/12");
         });
     }
 

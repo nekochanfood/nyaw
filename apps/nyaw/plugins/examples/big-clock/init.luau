@@ -6,7 +6,7 @@ nyaw.watch.face({
 	id = "big",
 	name = nyaw.t("name"),
 	render = function(time)
-		local clock = ui.text(string.format("%02d:%02d", time.hour, time.minute), {
+		local clock = ui.text(string.format("%02d:%02d", time.clock_hour, time.minute), {
 			id = "big-clock-time",
 			size = 120,
 			weight = "bold",
@@ -14,11 +14,11 @@ nyaw.watch.face({
 		if time.awake < 0.3 then
 			return clock
 		end
-		local date = ui.text(time.date, { size = 28, color = "neutral_text_low" })
+		local date = ui.text(time.date, { size = 28 })
 		if time.awake < 0.7 then
 			return ui.column({ align = "center", gap = "sm", date, clock })
 		end
-		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_text" })
+		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_solid" })
 		return ui.column({ align = "center", gap = "sm", date, clock, second })
 	end,
 })

@@ -36,6 +36,8 @@ nyaw.watch.face(spec: {
 ```luau
 type FaceTime = {
 	hour: number,
+	clock_hour: number,
+	period: string?,
 	minute: number,
 	second: number,
 	date: string,
@@ -47,6 +49,8 @@ type FaceTime = {
 | Field | Type | Description |
 | --- | --- | --- |
 | `hour`, `minute`, `second` | `number` | Current hour (0–23), minute (0–59), and second (0–59). |
+| `clock_hour` | `number` | Hour to display, following the **Time format** setting: 0–23 for 24-hour, 1–12 for 12-hour. |
+| `period` | `string?` | `"AM"` or `"PM"` with the 12-hour format, `nil` with the 24-hour format. |
 | `date` | `string` | Date formatted in nyaw's active language. |
 | `awake` | `number` | Transition from always-on display (`0`) to active display (`1`). |
 | `turns` | `{ hour, minute, second }` | Clockwise turn fractions from 12 o'clock for hour, minute, and second hands (hour advances smoothly with minutes, minute with seconds). Pass `time.turns.hour`, `time.turns.minute`, or `time.turns.second` to [`ui.hand`](/en/docs/plugins/api/ui#watch-shapes)'s `turn`. |
@@ -55,12 +59,12 @@ type FaceTime = {
 
 - **Registration window**: Call only while `init.luau` loads. Calls from timers or handlers, duplicate IDs, and registering more than 16 faces raise an error.
 - **Allowed components**: Layout and display components (`ui.column`, `ui.row`, `ui.layers`, `ui.text`, `ui.icon`, `ui.image`) plus [watch face shapes](/en/docs/plugins/api/ui#watch-shapes) (`ui.hand`, `ui.dot`, `ui.arc`). Shapes must be returned directly by `render` or placed directly inside `ui.layers`; returning interactive controls stops the plugin.
-- **Always-on display (AOD)**: While `awake == 0`, `render` runs only when the minute changes. Show only hours and minutes in AOD. As `awake` approaches `1`, show the date and seconds as well.
+- **Always-on display (AOD)**: While `awake == 0`, `render` runs only when the minute changes. Show only hours and minutes in AOD, without the personal colour (`accent_solid`). As `awake` approaches `1`, show the date and seconds as well.
 - **Now-playing media**: Plugins with the `media` permission can call [`nyaw.media.current()`](/en/docs/plugins/api/media) and render `media:*` images inside watch faces.
 
 <Details title="Coordinate space, scaling, and fallback">
   - `render` lays out inside a centred 400×400 px canvas, which nyaw scales proportionally to the clock diameter. Use numeric pixel sizes on `ui.text` (such as `size = 120`) for large numerals.
-  - nyaw paints the circular face background and AOD colour transition; global text-size and bold accessibility settings are not applied, matching built-in faces.
+  - nyaw paints the circular face background in `#000000` regardless of the theme. The default text colour (`neutral_text`) is `#FFFFFF`, and `accent_solid` is the personal colour. Global text-size and bold accessibility settings are not applied, matching built-in faces.
   - On any `render` error or limit violation, nyaw stops the plugin and falls back to the default built-in face. The saved `wrist.design` ID is kept and resumes automatically once fixed or re-enabled.
 </Details>
 
@@ -89,7 +93,7 @@ nyaw.watch.face({
 	id = "big",
 	name = nyaw.t("name"),
 	render = function(time)
-		local clock = ui.text(string.format("%02d:%02d", time.hour, time.minute), {
+		local clock = ui.text(string.format("%02d:%02d", time.clock_hour, time.minute), {
 			id = "big-clock-time",
 			size = 120,
 			weight = "bold",
@@ -97,11 +101,11 @@ nyaw.watch.face({
 		if time.awake < 0.3 then
 			return clock
 		end
-		local date = ui.text(time.date, { size = 28, color = "neutral_text_low" })
+		local date = ui.text(time.date, { size = 28 })
 		if time.awake < 0.7 then
 			return ui.column({ align = "center", gap = "sm", date, clock })
 		end
-		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_text" })
+		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_solid" })
 		return ui.column({ align = "center", gap = "sm", date, clock, second })
 	end,
 })

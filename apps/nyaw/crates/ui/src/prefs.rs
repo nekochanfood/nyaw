@@ -890,39 +890,29 @@ mod tests {
 
     #[test]
     fn faces_are_filtered_by_kind_and_keep_what_is_shown() {
-        let c = WristChoice::from;
+        let built_in = |f: WristFace| f.designs().iter().copied().map(WristChoice::from);
+        let digital_only: Vec<_> = built_in(WristFace::Digital).collect();
+        let first = WristChoice::from(WristDesign::Chronometer);
+        let [a, b] =
+            ["a", "b"].map(|id| WristChoice::plugin(&format!("com.example.faces/{id}")).unwrap());
+        let plugins = [a, b];
         let all = WatchFaces::default();
-        assert_eq!(all.designs(&[]).len(), 9);
-        assert_eq!(
-            all.shown(c(WristDesign::Lcd), &[]),
-            WristDesign::Lcd,
-            "使用中のデザイン"
-        );
-        let looking = WatchFaces {
-            at: Some(c(WristDesign::Railway)),
-            ..all
-        };
-        assert_eq!(
-            looking.shown(c(WristDesign::Lcd), &[]),
-            WristDesign::Railway
-        );
-        // フィルタすると、該当種類のデザインのみが定義順に並ぶ。
+        // プラグインの文字盤は、すべての種類を出すときだけ、組み込みの後ろに並ぶ。
+        let every = built_in(WristFace::Analog).chain(digital_only.iter().copied());
+        let every: Vec<_> = every.chain(plugins).collect();
+        assert_eq!(all.designs(&plugins), every);
+        assert_eq!(all.shown(a, &plugins), a, "使用中の文字盤");
+        let looking = WatchFaces { at: Some(b), ..all };
+        assert_eq!(looking.shown(a, &plugins), b, "閲覧中の文字盤");
+        // 種類で絞ると、その種類のデザインだけが並ぶ。閲覧中のものも使用中のものも一覧に無ければ、先頭を表示する。
         let digital = WatchFaces {
             face: Some(WristFace::Digital),
             ..looking
         };
-        let want: Vec<_> = WristFace::Digital.designs().iter().map(|&d| c(d)).collect();
-        assert_eq!(digital.designs(&[]), want);
-        // 閲覧中のものが一覧から外れた場合は使用中のもの、それもなければ先頭を表示する。
-        assert_eq!(digital.shown(c(WristDesign::Flip), &[]), WristDesign::Flip);
-        assert_eq!(digital.shown(c(WristDesign::Dots), &[]), WristDesign::Lcd);
-        // プラグインの文字盤は、すべての種類を出すときだけ、組み込みの後ろに並ぶ。
-        let plugin = WristChoice::plugin("com.example.faces/big").unwrap();
-        assert_eq!(all.designs(&[plugin]).last(), Some(&plugin));
-        assert_eq!(all.shown(plugin, &[plugin]), plugin);
-        assert!(!digital.designs(&[plugin]).contains(&plugin));
+        assert_eq!(digital.designs(&plugins), digital_only);
+        assert_eq!(digital.shown(a, &plugins), digital_only[0]);
         // 使っているプラグインの文字盤が一覧に無ければ（プラグインを無効にしたなど）、先頭を表示する。
-        assert_eq!(all.shown(plugin, &[]), WristDesign::Dots);
+        assert_eq!(all.shown(a, &[]), first);
     }
 
     /// スライダー位置と倍率は、範囲の端から端まで刻みごとに往復可能（任意の位置で範囲内の刻みにスナップする）。

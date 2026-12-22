@@ -17,7 +17,6 @@ nyaw.watch.face({
 					to = 0.92,
 					width = if long then 6 else 3,
 					rounded = true,
-					color = "neutral_text_low",
 				}))
 			end
 			table.insert(shapes, ui.arc({ to = time.second / 60, reach = 0.98, width = 6, rounded = true, color = "accent_solid", opacity = shown }))

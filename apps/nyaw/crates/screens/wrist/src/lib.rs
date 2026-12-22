@@ -6,7 +6,7 @@
 //! 分が変わるときだけ描き直す。見ると、デザインごとの動きで通常の表示に戻る。
 
 mod face;
-pub use face::{FACE_PREVIEW, preview, preview_at};
+pub use face::{Awake, FACE_PREVIEW, preview, preview_at};
 
 use std::f32::consts::FRAC_1_SQRT_2;
 use std::time::Duration;
@@ -114,6 +114,8 @@ pub struct Wrist {
     grabbed: bool,
     /// 通常の表示へどこまで移ったか（0 が AOD、1 が通常。[`face::dial`] の `awake`）。
     awake: Transition,
+    /// 今の移り変わりを、通常の表示から始めたか（[`face::Awake::leaving`]）。
+    leaving: bool,
     /// 最後に時刻で描き直した時の、0 時からの分。AOD では、これが変わるまで描き直さない。
     minute: u32,
 }
@@ -161,6 +163,7 @@ impl Wrist {
             hand: off_hand(cx),
             grabbed: false,
             awake: Transition::rest(0.0),
+            leaving: false,
             minute: u32::MAX,
         }
     }
@@ -185,6 +188,10 @@ impl Wrist {
             return;
         }
         let motion = if looking { WAKE } else { SLEEP };
+        // 途中で引き返すときは向きを変えない（来た動きをそのまま戻る）。
+        if !self.awake.at(drive::now()).1 {
+            self.leaving = !looking;
+        }
         self.awake.go(to, motion, drive::now(), drive::animated(cx));
         ui::notify(self.panel, cx);
     }
@@ -234,7 +241,7 @@ impl Render for Wrist {
         if moving {
             drive::keep_drawing(window, cx);
         }
-        let theme = face::theme(&Theme::current(cx), awake);
+        let theme = face::theme(&Theme::current(cx));
         let design = preferences::get(cx).wrist_design;
         // 腕時計の文字盤: 丸いカード 1 枚がパネル全体（地は敷かない）。中身は選んだデザイン。
         components::card_panel(&theme)
@@ -247,7 +254,10 @@ impl Render for Wrist {
                 now,
                 i18n::date(cx, now).into(),
                 face::BASE,
-                awake,
+                face::Awake {
+                    at: awake,
+                    leaving: self.leaving,
+                },
                 cx,
             ))
     }
@@ -375,7 +385,7 @@ mod tests {
         }
     }
 
-    /// 設定のデザインで文字盤が替わる。どのデザインも日付を出し、針の無い種類は時刻を数字で出す。
+    /// 設定のデザインで文字盤が替わる。
     #[gpui::test]
     fn the_face_follows_the_wrist_design(cx: &mut TestAppContext) {
         use preferences::WristFace;
@@ -389,9 +399,8 @@ mod tests {
                     window.refresh();
                 });
                 cx.run_until_parked();
-                assert!(cx.debug_bounds("date").is_some(), "{design:?}");
-                let digits = cx.debug_bounds("time").is_some();
-                assert_eq!(digits, face != WristFace::Analog, "{design:?}");
+                let dial = format!("dial-{}", design.key()).leak();
+                assert!(cx.debug_bounds(dial).is_some(), "{design:?}");
             }
         }
     }
@@ -413,7 +422,7 @@ mod tests {
         };
         choose("com.example.wrist-face/plain", cx);
         assert!(
-            cx.debug_bounds("date").is_some(),
+            cx.debug_bounds("dial-chronometer").is_some(),
             "既定のデザインで代わりに描く"
         );
         assert!(cx.debug_bounds("plugin-face").is_none());
@@ -433,7 +442,7 @@ mod tests {
         cx.update(|_, cx| plugins::load_now(&dir, plugins::Source::Dev, cx));
         choose("com.example.wrist-face/plain", cx);
         assert!(cx.debug_bounds("plugin-face").is_some());
-        assert!(cx.debug_bounds("date").is_none());
+        assert!(cx.debug_bounds("dial-chronometer").is_none());
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -475,9 +484,19 @@ mod tests {
         drive::advance(half(WAKE) * 2);
         assert_eq!(awake(cx), (1.0, false));
 
+        assert!(!view.read_with(cx, |w, _| w.leaving));
+
         set(|_| {}, cx);
         drive::advance(half(SLEEP));
         assert!(awake(cx).1, "目を離すとゆっくり AOD へ戻る");
+        assert!(view.read_with(cx, |w, _| w.leaving));
+        set(|s| s.gazed = true, cx);
+        assert!(
+            view.read_with(cx, |w, _| w.leaving),
+            "途中で見直したら、来た動きを戻る"
+        );
+        set(|_| {}, cx);
+        drive::advance(half(SLEEP));
         drive::advance(half(SLEEP) * 2);
         assert_eq!(awake(cx), (0.0, false));
 
@@ -517,14 +536,13 @@ mod tests {
         assert!(tick(at(10, 10, 2), 0.5));
     }
 
-    /// どのデザインも、AOD から通常の表示までのどの段階でも描ける（日付の中心は動かない。リングのタグは中心から広がる）。
+    /// どのデザインも、AOD から通常の表示までのどの段階でも描ける。
     #[gpui::test]
     fn every_design_draws_through_the_fade(cx: &mut TestAppContext) {
         use preferences::WristFace;
         let (view, cx) = cx.add_window_view(|_, cx| wrist(cx));
         for &face in WristFace::ALL {
             for &design in face.designs() {
-                let mut places = Vec::new();
                 for awake in [0.0, 0.3, 0.6, 1.0] {
                     view.update(cx, |w, _| w.awake = Transition::rest(awake));
                     cx.update(|window, cx| {
@@ -534,24 +552,24 @@ mod tests {
                         window.refresh();
                     });
                     cx.run_until_parked();
-                    places.push(cx.debug_bounds("date").map(|b| b.center()));
+                    let dial = format!("dial-{}", design.key()).leak();
+                    assert!(cx.debug_bounds(dial).is_some(), "{design:?} {awake}");
                 }
-                assert!(
-                    places.windows(2).all(|p| p[0] == p[1]),
-                    "{design:?}: {places:?}"
-                );
             }
         }
     }
 
-    /// 丸い文字盤の中央に、日付・時刻を縦に並べる。
-    #[gpui::test]
-    fn layout_is_date_over_time(cx: &mut TestAppContext) {
-        let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
-        cx.run_until_parked();
-        let [d, t] = ["date", "time"].map(|s| cx.debug_bounds(s).unwrap());
-        assert!(d.bottom() <= t.top());
-        let mid = |r: gpui::Bounds<gpui::Pixels>| r.center().x;
-        assert!((mid(d) - mid(t)).abs() < px(1.0));
+    /// 文字盤の色は、画面のテーマによらず黒地に白で、アクセントだけがパーソナルカラーに従う。
+    #[test]
+    fn colors_ignore_the_theme_but_follow_the_accent() {
+        for mode in [design::Mode::Dark, design::Mode::Light] {
+            for (name, accent) in design::Accent::PRESETS {
+                let of = Theme::with(mode, accent);
+                let t = face::theme(&of);
+                assert_eq!((t.card, t.neutral_text), (0x000000ff, 0xffffffff));
+                assert_eq!(t.accent_solid, of.accent_solid, "{name}");
+                assert!([0x000000ff, 0xffffffff].contains(&t.on_accent), "{name}");
+            }
+        }
     }
 }

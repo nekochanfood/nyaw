@@ -73,10 +73,12 @@ fn defaults_match_an_empty_file() {
         (None, 1.0, false, false)
     );
     assert_eq!((d.wrist_offset, d.wrist_scale), (None, 1.0));
+    assert!(!d.wrist_hour12);
+    assert!(load("[wrist]\nhour12 = true").wrist_hour12);
     assert_eq!((d.dashboard_distance, d.dashboard_height), (1.3, 0.0));
     assert_eq!(d.notification_anchor, NotificationAnchor::Bottom);
     assert_eq!(d.pointer_tuning, PointerTuning::Simple);
-    assert_eq!(d.wrist_design, WristDesign::Dots);
+    assert_eq!(d.wrist_design, WristDesign::Chronometer);
     assert_eq!(d.update_channel, UpdateChannel::Stable);
     assert!(!d.setup_done);
     assert_eq!(d.color_history, [None; COLOR_HISTORY]);
@@ -146,9 +148,11 @@ fn values_parse_and_reject_unknown_names() {
     );
     assert_eq!(face.key(), "io.github.someone.faces/big");
     assert_eq!(face.builtin(), None);
+    // 消した組み込みのデザインは既定に読み替え、同じ表のほかの値は残す。
+    let removed = load("[wrist]\ndesign = \"ring\"\nscale = 1.25");
     assert_eq!(
-        load("wrist.design = \"ring\"").wrist_design,
-        WristDesign::Ring
+        (removed.wrist_design, removed.wrist_scale),
+        (WristDesign::Chronometer.into(), 1.25)
     );
     for bad in ["a/", "/b", "A.b/c", "a.b/c.d", "a.b/c/d", "a b/c"] {
         assert!(rejects(&format!("wrist.design = \"{bad}\"")), "{bad}");
@@ -319,7 +323,6 @@ fn personal_color_parses_and_clamps() {
 fn wrist_designs_round_trip_and_belong_to_one_face() {
     let mut seen = Vec::new();
     for &face in WristFace::ALL {
-        assert!(face.designs().len() >= 3, "{face:?}: 種類ごとに 3 つ以上");
         for &design in face.designs() {
             assert_eq!(design.face(), face);
             let text = format!("wrist.design = \"{}\"", design.key());

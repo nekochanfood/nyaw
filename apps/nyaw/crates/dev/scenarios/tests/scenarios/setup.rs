@@ -87,19 +87,19 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     kit.click("watch-next");
     assert_eq!(
         kit.app(|cx| preferences::get(cx)).wrist_design,
-        WristDesign::Dots
+        WristDesign::Chronometer
     );
     kit.click("watch-set");
     assert_eq!(
         kit.app(|cx| preferences::get(cx)).wrist_design,
-        WristDesign::Ring
+        WristDesign::Orbit
     );
     kit.click("watch-kind")
-        .click("watch-kind-analog")
+        .click("watch-kind-digital")
         .click("watch-set");
     assert_eq!(
         kit.app(|cx| preferences::get(cx)).wrist_design,
-        WristDesign::Minimal
+        WristDesign::Zoom
     );
     // novr モードでは SteamVR のステップは表示されず、文字盤の次が完了画面になる（戻る際も省略される）。
     kit.click("setup-next");

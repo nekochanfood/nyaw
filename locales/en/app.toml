@@ -3,6 +3,7 @@
 [common]
 # chrono format (https://docs.rs/chrono/latest/chrono/format/strftime) with the weekday as {weekday}.
 date = "{weekday} %-d %b"
+date_short = "%-d %b"
 close = "Close"
 minimize = "Minimise"
 more = "More"
@@ -134,20 +135,20 @@ previous = "Previous face"
 next = "Next face"
 
 [watch.face]
-standard = "Standard"
-digital = "Digital"
 analog = "Analogue"
+digital = "Digital"
 
 [watch.design]
-dots = "Dots"
-ring = "Ring"
-gauge = "Gauge"
-lcd = "LCD"
-flip = "Flip clock"
+chronometer = "Chronometer"
+orbit = "Orbit"
+2024 = "2024"
+radar = "Radar"
+antique = "Antique"
+zoom = "Zoom"
+edge = "Edge"
+tape = "Tape"
+sky = "Sky"
 terminal = "Terminal"
-minimal = "Minimal"
-dress = "Dress"
-railway = "Railway"
 
 [keyboard]
 target = "Typing into: panel {panel}"
@@ -400,7 +401,10 @@ personal_color = "Accent colour"
 
 [settings.watch]
 gaze_angle = "Wake angle"
-aod = "When not looking"
+hour_format = "Time format"
+hour_12 = "12-hour"
+hour_24 = "24-hour"
+display = "Display"
 
 [settings.input]
 block_input = "Block game input while pointing at a screen"
