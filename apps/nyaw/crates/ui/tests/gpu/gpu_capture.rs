@@ -90,8 +90,9 @@ pub fn main() {
     let (frame, scale) = result.take().expect("app did not start");
     let frame = frame.expect("cannot read back from GPU");
     assert_eq!(
-        (frame.width, frame.height),
-        ((RES.0 as f32 * scale) as u32, (RES.1 as f32 * scale) as u32)
+        (frame.width, frame.height, scale),
+        (RES.0, RES.1, 1.0),
+        "drawn at the panel resolution whatever the display scale"
     );
     assert_eq!(frame.rgba.len(), (frame.width * frame.height * 4) as usize);
     let [r, g, b] = [PANEL_BG >> 16, PANEL_BG >> 8, PANEL_BG].map(|c| (c & 0xff) as u8);

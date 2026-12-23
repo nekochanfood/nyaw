@@ -118,6 +118,7 @@ pub fn render_image(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Arc<Re
 
 /// 指定された表示方針でウィンドウを開く。Windows の非表示ウィンドウのレンダーターゲットは
 /// 1x1 のまま生成されるため、明示的にリサイズして実寸にする（反映は非同期。最初の数フレームは 1x1）。
+/// 描画スケールは、モニターの表示スケールに関わらず 1 にする（描画先の大きさは `resolution` と一致する）。
 pub fn open_window<V: Render>(
     cx: &mut App,
     mut options: WindowOptions,
@@ -128,8 +129,9 @@ pub fn open_window<V: Render>(
     options.kind = gpui::WindowKind::PopUp;
     options.window_min_size = Some(size(px(1.), px(1.)));
     let window = cx.open_window(options, build)?;
-    let size = size(px(resolution.0 as f32), px(resolution.1 as f32));
-    cx.update_window(window.into(), |_, window, _| window.resize(size))?;
+    cx.update_window(window.into(), |_, window, cx| {
+        set_render_lod(window, cx, resolution, 0)
+    })?;
     Ok(window)
 }
 
