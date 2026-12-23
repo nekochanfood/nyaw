@@ -7,7 +7,6 @@ pub mod apps;
 mod attach;
 mod cue;
 mod game_drop;
-pub mod keyboard;
 mod link;
 pub mod mirror;
 mod nav_bar;
@@ -22,6 +21,7 @@ pub use cue::{TICK_SOUND, TICK_VOLUME};
 pub use nav_bar::*;
 pub use nyaw::*;
 pub use quit::{QuitDialog, QuitDialogBuild, ShowApp, ShowEmbeddedApp, quit_app, quit_dialog};
+pub use virtual_keyboard as keyboard;
 
 use std::time::Instant;
 

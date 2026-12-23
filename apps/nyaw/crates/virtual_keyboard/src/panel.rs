@@ -254,9 +254,9 @@ impl Render for KeyboardPanel {
             let anchor = PanelCommand::MoveGrabAnchorAcross(home_offset(kind, to, above));
             if standard {
                 let height = PanelCommand::FitHeight(panel_size(kind, width, above, scale).y);
-                crate::commands(panel, [resize, height, anchor], cx);
+                panels::commands(panel, [resize, height, anchor], cx);
             } else {
-                crate::commands(panel, [resize, anchor], cx);
+                panels::commands(panel, [resize, anchor], cx);
             }
         }
         let space = self.slide(window, cx);
@@ -277,7 +277,7 @@ impl Render for KeyboardPanel {
         // クリック音（全体設定のタップ音に従う）を頼む。
         .on_press(|_, window, cx| design::cue::emit(design::cue::Cue::Click, window, cx))
         .on_click(move |_, _, cx| {
-            crate::command(panel, PanelCommand::Close, cx);
+            panels::command(panel, PanelCommand::Close, cx);
         });
         // キーを明るく浮かせるため、地はカードではなくキーボードの地（`key_deck`）。
         let card = design::components::card_panel(&theme)
@@ -328,7 +328,7 @@ impl KeyboardPanel {
         let passed = self.above * (1. - opened);
         if self.candidates.passed != passed {
             self.candidates.passed = passed;
-            crate::command(self.panel, PanelCommand::OpenTop(passed), cx);
+            panels::command(self.panel, PanelCommand::OpenTop(passed), cx);
         }
         self.above * opened
     }

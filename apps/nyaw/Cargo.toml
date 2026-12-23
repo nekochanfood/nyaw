@@ -14,6 +14,7 @@ members = [
     "crates/screens/*",
     "crates/ui",
     "crates/updater",
+    "crates/virtual_keyboard",
 ]
 
 [workspace.package]
@@ -62,6 +63,7 @@ updater = { path = "crates/updater" }
 preferences = { path = "crates/preferences" }
 identity = { path = "crates/identity" }
 gestures = { path = "crates/gestures" }
+virtual_keyboard = { path = "crates/virtual_keyboard" }
 guide = { path = "crates/guide" }
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
 

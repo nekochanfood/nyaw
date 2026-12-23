@@ -1,10 +1,10 @@
 //! キーを押したときの音。押したキーの位置（パネル内座標）から、押すたびに少しだけ高さを変えて鳴らす。
 
 /// キー押下音。押下したキーの位置（パネル内座標）から再生する。
-pub(super) const TAP_SOUND: &[u8] = include_bytes!("../../assets/keyboard/tap.wav");
-const ENTER_SOUND: &[u8] = include_bytes!("../../assets/keyboard/enter.wav");
-const BACKSPACE_SOUND: &[u8] = include_bytes!("../../assets/keyboard/backspace.wav");
-pub(super) const SPACEBAR_SOUND: &[u8] = include_bytes!("../../assets/keyboard/spacebar.wav");
+pub(super) const TAP_SOUND: &[u8] = include_bytes!("../assets/tap.wav");
+const ENTER_SOUND: &[u8] = include_bytes!("../assets/enter.wav");
+const BACKSPACE_SOUND: &[u8] = include_bytes!("../assets/backspace.wav");
+pub(super) const SPACEBAR_SOUND: &[u8] = include_bytes!("../assets/spacebar.wav");
 /// 押下ごとのピッチ揺らぎ幅（再生速度倍率 1 ± この値）。同一音の反復が機械的に聞こえることを防ぐ。
 pub(super) const PITCH_JITTER: f32 = 0.1;
 

@@ -1,5 +1,5 @@
 use super::*;
-use crate::keyboard::{dismiss_keyboard, toggle_os_keyboard};
+use crate::{dismiss_keyboard, toggle_os_keyboard};
 use gpui::TestAppContext;
 use kernel::subsystems::{ime::Segment, keyboard::Layout};
 use preferences::{KeyboardForm, LanguageKeyboard};
@@ -13,7 +13,6 @@ const FIELD: Event = Event::Field(Some(Target {
 /// 日本語に変換する nyaw のキーボードを選んで、OS キーボードを出し、OS の入力欄につないだところ。
 fn open(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        crate::install(cx);
         let mozc = LanguageKeyboard {
             language: "ja".into(),
             engine: Some("mozc".into()),
@@ -44,7 +43,7 @@ fn applied(cx: &mut App) {
 /// エンジンへ送られた依頼。
 fn sent(cx: &mut TestAppContext) -> Vec<Command> {
     cx.update(|cx| {
-        let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+        let requests = &mut cx.default_global::<panels::PanelControl>().requests;
         let requests = std::mem::take(requests).into_iter();
         let engine = requests.filter_map(|r| match r {
             Request::Ime(Command::List) => None,
@@ -58,7 +57,7 @@ fn sent(cx: &mut TestAppContext) -> Vec<Command> {
 /// OS へ送られたもの。変換した文字は `下線の字` か `+確定した字`、キーは `key コード` で表す。
 fn outputs(cx: &mut TestAppContext) -> Vec<String> {
     cx.update(|cx| {
-        let panels = &mut cx.default_global::<crate::PanelControl>().panels;
+        let panels = &mut cx.default_global::<panels::PanelControl>().panels;
         let commands = std::mem::take(&mut panels.entry(0).or_default().commands);
         let outputs = commands.into_iter().filter_map(|c| match c {
             PanelCommand::ComposeToOs(Output::Commit { text, .. }) => Some(format!("+{text}")),
@@ -74,13 +73,13 @@ fn outputs(cx: &mut TestAppContext) -> Vec<String> {
 
 /// US 配列のキー `name` を打つ。
 fn tap(name: &str, cx: &mut TestAppContext) {
-    let db = crate::keyboard::view::database().as_ref().unwrap();
+    let db = crate::view::database().as_ref().unwrap();
     let mut keys = db.keyboard(&Layout::new("us", "")).unwrap();
     let input = KeyboardInput {
         stroke: keys.click(keys.code(name).unwrap()).unwrap(),
         layout: keys.layout.clone(),
     };
-    cx.update(|cx| crate::keyboard::send_key(0, input, cx));
+    cx.update(|cx| crate::send_key(0, input, cx));
     cx.run_until_parked();
 }
 
@@ -183,7 +182,7 @@ fn secret_and_private_fields_show_a_lock(cx: &mut TestAppContext) {
 fn the_os_shows_the_chosen_keyboard(cx: &mut TestAppContext) {
     let labels = |cx: &mut TestAppContext| -> Vec<String> {
         cx.update(|cx| {
-            let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+            let requests = &mut cx.default_global::<panels::PanelControl>().requests;
             let labels = std::mem::take(requests)
                 .into_iter()
                 .filter_map(|r| match r {
@@ -308,7 +307,7 @@ fn the_preedit_follows_to_the_field_that_gets_the_focus(cx: &mut TestAppContext)
 /// 確定した文字列を入れる先の入力欄（OS へ送った確定の、入力欄の番号）。
 fn committed_to(cx: &mut TestAppContext) -> Vec<u64> {
     cx.update(|cx| {
-        let panels = &mut cx.default_global::<crate::PanelControl>().panels;
+        let panels = &mut cx.default_global::<panels::PanelControl>().panels;
         let commands = std::mem::take(&mut panels.entry(0).or_default().commands);
         let fields = commands.into_iter().filter_map(|c| match c {
             PanelCommand::ComposeToOs(Output::Commit { field, .. }) => Some(field),
@@ -462,7 +461,7 @@ fn ended(cx: &mut TestAppContext) {
 /// OS 側の部品への依頼。
 fn requests(cx: &mut TestAppContext) -> Vec<Output> {
     cx.update(|cx| {
-        let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+        let requests = &mut cx.default_global::<panels::PanelControl>().requests;
         let requests = std::mem::take(requests).into_iter();
         let desktop = requests.filter_map(|r| match r {
             Request::DesktopIme(Output::Label(_)) => None,
@@ -498,9 +497,9 @@ fn the_close_button_disconnects(cx: &mut TestAppContext) {
     open(cx);
     requests(cx);
     cx.update(|cx| {
-        let routing = cx.default_global::<crate::keyboard::InputRouting>();
+        let routing = cx.default_global::<crate::InputRouting>();
         routing.active.as_mut().unwrap().panel = Some(7);
-        crate::keyboard::panel_closed(7, cx);
+        crate::panel_closed(7, cx);
     });
     cx.run_until_parked();
     assert_eq!(requests(cx), [Output::Disconnect]);
@@ -510,7 +509,6 @@ fn the_close_button_disconnects(cx: &mut TestAppContext) {
 #[gpui::test]
 fn nothing_is_connected_until_chosen(cx: &mut TestAppContext) {
     cx.update(|cx| {
-        crate::install(cx);
         toggle_os_keyboard(0, cx);
         opened(cx);
     });
@@ -564,7 +562,7 @@ fn cancelling_while_leaving_disconnects(cx: &mut TestAppContext) {
 /// OS へ送られたキーの操作（どのキーを、どの修飾キーと一緒に打ったか）。キー以外のものが送られていれば失敗する。
 fn keys_sent(cx: &mut TestAppContext) -> Vec<Stroke> {
     cx.update(|cx| {
-        let panels = &mut cx.default_global::<crate::PanelControl>().panels;
+        let panels = &mut cx.default_global::<panels::PanelControl>().panels;
         let commands = std::mem::take(&mut panels.entry(0).or_default().commands);
         let strokes = commands.into_iter().filter_map(|c| match c {
             PanelCommand::TypeToOs { stroke, .. } => Some(stroke),
@@ -580,7 +578,7 @@ fn keys_sent(cx: &mut TestAppContext) -> Vec<Stroke> {
 #[gpui::test]
 fn shortcuts_and_editing_keys_reach_the_os_unchanged(cx: &mut TestAppContext) {
     open(cx);
-    let db = crate::keyboard::view::database().as_ref().unwrap();
+    let db = crate::view::database().as_ref().unwrap();
     let mut keys = db.keyboard(&Layout::new("us", "")).unwrap();
     let alone = [
         "BKSP", "DELE", "INS", "RTRN", "TAB", "ESC", "LEFT", "RGHT", "UP", "DOWN", "HOME", "END",
@@ -636,7 +634,7 @@ fn shortcuts_and_editing_keys_reach_the_os_unchanged(cx: &mut TestAppContext) {
             "{names:?}"
         );
         // nyaw のキーボードを選んでいるとき。エンジンは使わない（`no_engine_takes_the_shortcuts_and_editing_keys`）。
-        cx.update(|cx| crate::keyboard::send_key(0, input(), cx));
+        cx.update(|cx| crate::send_key(0, input(), cx));
         cx.run_until_parked();
         assert!(matches!(sent(cx)[..], [Command::Key(_)]), "{names:?}");
         answer(cx, "", "", false);

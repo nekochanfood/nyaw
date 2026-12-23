@@ -7250,13 +7250,13 @@ dependencies = [
  "gpui",
  "gpui_platform",
  "i18n",
- "isolang",
  "kernel",
  "logger",
  "panels",
  "preferences",
  "profiler",
  "toml 1.2.0+spec-1.1.0",
+ "virtual_keyboard",
 ]
 
 [[package]]
@@ -7509,6 +7509,20 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
+
+[[package]]
+name = "virtual_keyboard"
+version = "2026.0.6-dev.0"
+dependencies = [
+ "design",
+ "gpui",
+ "i18n",
+ "isolang",
+ "kernel",
+ "logger",
+ "panels",
+ "preferences",
+]
 
 [[package]]
 name = "vr"

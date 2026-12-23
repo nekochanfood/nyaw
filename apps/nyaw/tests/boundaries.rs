@@ -52,7 +52,7 @@ fn layer(name: &str, panther: Option<&str>) -> Option<u8> {
     Some(match name {
         "languages" | "lottie" => 0,
         "ui" | "design" | "gestures" | "i18n" | "guide" | "identity" | "preferences"
-        | "plugins" | "updater" => 4,
+        | "plugins" | "updater" | "virtual_keyboard" => 4,
         "testing" | "wrist" | "toast" | "dashboard" | "settings" | "setup" | "beam" => 5,
         "nyaw" | "app_shell" => 6,
         "scenarios" | "studio" | "features" => 7,
@@ -80,10 +80,20 @@ fn allowed(from: &str, to: &str, panther: Option<&str>) -> bool {
                 | ("guide", "design" | "i18n")
                 | (
                     "ui",
-                    "design" | "gestures" | "i18n" | "panels" | "preferences" | "profiler"
+                    "design"
+                        | "gestures"
+                        | "i18n"
+                        | "panels"
+                        | "preferences"
+                        | "profiler"
+                        | "virtual_keyboard"
                 )
                 | ("plugins", "design" | "i18n" | "preferences" | "ui")
                 | ("updater", "preferences" | "ui")
+                | (
+                    "virtual_keyboard",
+                    "design" | "i18n" | "panels" | "preferences"
+                )
         ),
         5 => (from, to) == ("testing", "settings"),
         6 => (from, to) == ("nyaw", "app_shell"),
@@ -122,6 +132,7 @@ fn rejects_reverse_and_unlisted_screen_dependencies() {
     assert!(allowed("dashboard", "ui", None));
     assert!(allowed("plugins", "ui", None));
     assert!(!allowed("ui", "plugins", None));
+    assert!(!allowed("virtual_keyboard", "ui", None));
     assert!(!allowed("ui", "dashboard", None));
     assert!(!allowed("design", "preferences", None));
     assert!(allowed("testing", "settings", None));
