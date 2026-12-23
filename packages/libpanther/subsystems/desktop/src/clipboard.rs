@@ -50,4 +50,7 @@ fn write(me: u64, text: &str) -> Result<(), Error> {
 pub fn release_clipboard() {
     RELEASED.store(true, Ordering::SeqCst);
     drop(HELD.lock().unwrap_or_else(|e| e.into_inner()).take());
+    // 内蔵コンポジタも別に持っている（アプリのコピーをホストへ写したもの）。
+    #[cfg(target_os = "linux")]
+    compositor::release_host_clipboard();
 }

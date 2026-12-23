@@ -3,64 +3,105 @@
 //! では、Xwayland の X11 のクリップボードを使う。
 
 use std::sync::{
-    Mutex, OnceLock,
+    Mutex, MutexGuard, TryLockError,
     atomic::{AtomicU64, Ordering},
 };
+use std::time::{Duration, Instant};
 
-static HOST: OnceLock<Option<Mutex<arboard::Clipboard>>> = OnceLock::new();
-
-fn host() -> Option<&'static Mutex<arboard::Clipboard>> {
-    HOST.get_or_init(|| {
-        // 表示サーバーが無ければ試さない（X11 への接続を待つ間、コンポジタの開始が遅れる）。
-        if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
-            return None;
-        }
-        host_clipboard()
-    })
-    .as_ref()
+/// ホストのクリップボードの接続。静的な値は終了時に捨てられないため、終わる前に [`release`] で捨てる。
+enum Host {
+    /// まだ開いていない（最初に使うときに開く）。
+    Unopened,
+    Open(arboard::Clipboard),
+    /// 使えないか、手放した。開き直さない。
+    Unavailable,
 }
 
-fn host_clipboard() -> Option<Mutex<arboard::Clipboard>> {
+static HOST: Mutex<Host> = Mutex::new(Host::Unopened);
+
+/// 手放すときに、使用中の処理が終わるのを待つ上限。読み取りは、応答しないアプリを待ち続けることがある。
+const RELEASE_TIMEOUT: Duration = Duration::from_millis(500);
+
+fn lock() -> MutexGuard<'static, Host> {
+    HOST.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// ホストのクリップボードで `f` を行う。使えなければ `None`。
+fn with_host<T>(f: impl FnOnce(&mut arboard::Clipboard) -> T) -> Option<T> {
+    let mut host = lock();
+    if matches!(*host, Host::Unopened) {
+        *host = open();
+    }
+    match &mut *host {
+        Host::Open(clipboard) => Some(f(clipboard)),
+        _ => None,
+    }
+}
+
+fn open() -> Host {
+    // 表示サーバーが無ければ試さない（X11 への接続を待つ間、コンポジタの開始が遅れる）。
+    if std::env::var_os("DISPLAY").is_none() && std::env::var_os("WAYLAND_DISPLAY").is_none() {
+        return Host::Unavailable;
+    }
     match arboard::Clipboard::new() {
-        Ok(clipboard) => Some(Mutex::new(clipboard)),
+        Ok(clipboard) => Host::Open(clipboard),
         Err(error) => {
             logger::info!(
                 "the host clipboard is unavailable",
                 error = error.to_string()
             );
-            None
+            Host::Unavailable
         }
+    }
+}
+
+/// ホストのクリップボードを手放す（プロセスを終える前に呼ぶ）。X11 では、終えた後も貼り付けられるよう、arboard が
+/// クリップボードの管理者へ中身を渡す。その後の読み書きは何もしない。
+pub fn release() {
+    let end = Instant::now() + RELEASE_TIMEOUT;
+    loop {
+        match HOST.try_lock() {
+            Ok(mut host) => *host = Host::Unavailable,
+            Err(TryLockError::Poisoned(e)) => *e.into_inner() = Host::Unavailable,
+            Err(TryLockError::WouldBlock) if Instant::now() < end => {
+                std::thread::sleep(Duration::from_millis(5));
+                continue;
+            }
+            Err(TryLockError::WouldBlock) => {
+                logger::warn!("the host clipboard is busy and was not released");
+            }
+        }
+        return;
     }
 }
 
 /// ホストのクリップボードを使えるか（表示サーバーが無ければ使えない）。
 pub(super) fn available() -> bool {
-    host().is_some()
+    with_host(|_| ()).is_some()
 }
 
 /// ホストのクリップボードのテキスト。テキストが無ければ空にする。
 pub(super) fn read() -> String {
-    host()
-        .and_then(|h| h.lock().unwrap().get_text().ok())
+    with_host(|h| h.get_text().ok())
+        .flatten()
         .unwrap_or_default()
 }
 
 pub(super) fn write_if_current(text: &str, selection: &AtomicU64, generation: u64) -> bool {
-    let Some(host) = host() else {
-        return false;
-    };
-    let mut host = host.lock().unwrap();
-    // 古いコピーが、新しいコピーの書き込みの後にロックを取ることがある。
-    if selection.load(Ordering::Acquire) != generation {
-        return false;
-    }
-    match host.set_text(text) {
-        Ok(()) => true,
-        Err(error) => {
-            logger::warn!("cannot set the host clipboard", error = error.to_string());
-            false
+    with_host(|host| {
+        // 古いコピーが、新しいコピーの書き込みの後にロックを取ることがある。
+        if selection.load(Ordering::Acquire) != generation {
+            return false;
         }
-    }
+        match host.set_text(text) {
+            Ok(()) => true,
+            Err(error) => {
+                logger::warn!("cannot set the host clipboard", error = error.to_string());
+                false
+            }
+        }
+    })
+    .unwrap_or(false)
 }
 
 #[cfg(test)]
@@ -94,8 +135,8 @@ mod tests {
              WAYLAND_DISPLAY/WAYLAND_SOCKET and run under Xvfb"
         );
         let selection = AtomicU64::new(1);
-        let host = host().expect("Xvfb provides a clipboard");
-        let mut newer = host.lock().unwrap();
+        assert!(available(), "Xvfb provides a clipboard");
+        let mut newer = lock();
         std::thread::scope(|scope| {
             let (started, starting) = std::sync::mpsc::channel();
             let current = &selection;
@@ -105,12 +146,19 @@ mod tests {
             });
             starting.recv().unwrap();
             selection.store(2, Ordering::Release);
-            newer.set_text("newer").unwrap();
+            let Host::Open(clipboard) = &mut *newer else {
+                panic!("the clipboard is open");
+            };
+            clipboard.set_text("newer").unwrap();
             drop(newer);
             assert!(!old.join().unwrap(), "the delayed copy must be discarded");
         });
         assert_eq!(read(), "newer");
         assert!(write_if_current("current", &selection, 2));
         assert_eq!(read(), "current");
+        // 手放した後は、書かず、開き直さない。
+        release();
+        assert!(!available());
+        assert!(!write_if_current("late", &selection, 2));
     }
 }
