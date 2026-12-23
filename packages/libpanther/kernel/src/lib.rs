@@ -539,23 +539,6 @@ impl Kernel {
 }
 
 /// ランタイムの指定を比べられる形にする（`--NoVr` / `no-vr` / `no_vr` → `novr`）。
-/// 見ているとみなす角度（度）を範囲に収め、刻みに丸める（非数は既定値）。
-fn gaze_angle(deg: f32) -> f32 {
-    use overlay::{GAZE_ANGLE_DEG, GAZE_ANGLE_DEG_MAX, GAZE_ANGLE_DEG_MIN, GAZE_ANGLE_DEG_STEP};
-    config::snap(
-        deg,
-        GAZE_ANGLE_DEG_MIN,
-        GAZE_ANGLE_DEG_MAX,
-        GAZE_ANGLE_DEG_STEP,
-        GAZE_ANGLE_DEG,
-    )
-}
-
-/// UI の明るさを範囲に収め、刻みに丸める（非数はそのまま = 1）。
-fn brightness(b: f32) -> f32 {
-    config::snap(b, BRIGHTNESS_MIN, BRIGHTNESS_MAX, BRIGHTNESS_STEP, 1.0)
-}
-
 fn runtime_name(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -575,36 +558,11 @@ impl<B: VrBackend> Kernel<B> {
         let mut subsystems = Subsystems::with_backend(vr);
         subsystems.hand = config.input.hand.clamped();
         let mut overlay = Overlay::new();
-        if let Some(s) = config.overlay.pointer_smoothing {
-            overlay.set_pointer_smoothing(s);
-        }
-        if let Some(deg) = config.overlay.pointer_release_deg {
-            overlay.set_pointer_release(deg);
-        }
-        if let Some(l) = config.overlay.laser_length {
-            overlay.set_laser_length(l);
-        }
-        if let Some(s) = config.overlay.cursor_scale {
-            overlay.set_cursor_scale(config::clamp_scale(s, CURSOR_SCALE_MIN, CURSOR_SCALE_MAX));
-        }
-        overlay.set_block_input(config.overlay.block_input.unwrap_or(true));
-        if let Some(d) = config.overlay.veil_opacity {
-            overlay.set_veil_opacity(config::snap(d, 0.0, 1.0, SCALE_STEP, overlay::VEIL));
-        }
-        if let Some(deg) = config.overlay.gaze_angle_deg {
-            overlay.set_gaze_angle(gaze_angle(deg));
-        }
-        if let Some(s) = config.overlay.ui_scale {
-            let s = config::clamp_scale(s, UI_SCALE_MIN, UI_SCALE_MAX);
-            overlay.set_scale(&mut subsystems.backend, s);
-        }
-        if let Some(b) = config.overlay.brightness {
-            overlay.set_brightness(&mut subsystems.backend, brightness(b));
-        }
+        let saved = config.overlay.clone();
         let pointer_mode = config.kernel.pointer_mode.unwrap_or_default();
         // タッチではスライドがパネルからはみ出しても続くよう、押している間はポインタを掴んでおく。
         overlay.set_capture(pointer_mode == PointerMode::Touch);
-        Self {
+        let mut kernel = Self {
             pointer_mode,
             config_store: None,
             config,
@@ -640,7 +598,23 @@ impl<B: VrBackend> Kernel<B> {
             used_click_generation: Default::default(),
             batteries: Vec::new(),
             stop_embedded_on_drop: false,
+        };
+        // 設定ファイルの値も、画面での変更と同じ経路で反映する（ここではまだ書き込み先が無いので、書き戻さない）。
+        let saved = [
+            saved.pointer_smoothing.map(Setting::PointerSmoothing),
+            saved.pointer_release_deg.map(Setting::PointerRelease),
+            saved.laser_length.map(Setting::LaserLength),
+            saved.cursor_scale.map(Setting::CursorScale),
+            saved.block_input.map(Setting::BlockInput),
+            saved.veil_opacity.map(Setting::VeilOpacity),
+            saved.gaze_angle_deg.map(Setting::GazeAngle),
+            saved.ui_scale.map(Setting::UiScale),
+            saved.brightness.map(Setting::Brightness),
+        ];
+        for setting in saved.into_iter().flatten() {
+            kernel.set(setting);
         }
+        kernel
     }
 
     pub fn runtime(&self) -> Runtime {
@@ -767,7 +741,7 @@ impl<B: VrBackend> Kernel<B> {
                 ("desktop", "monitor_capture", config::value(method))
             }
             Setting::UiScale(s) => {
-                let s = config::clamp_scale(s, UI_SCALE_MIN, UI_SCALE_MAX);
+                let s = config::UI_SCALE_RANGE.snap(s, 1.0);
                 self.overlay.set_scale(&mut self.subsystems.backend, s);
                 self.config.overlay.ui_scale = Some(s);
                 ("overlay", "ui_scale", config::value(s))
@@ -791,7 +765,7 @@ impl<B: VrBackend> Kernel<B> {
                 ("overlay", "laser_length", config::value(l))
             }
             Setting::CursorScale(s) => {
-                let s = config::clamp_scale(s, CURSOR_SCALE_MIN, CURSOR_SCALE_MAX);
+                let s = config::CURSOR_SCALE_RANGE.snap(s, 1.0);
                 self.overlay.set_cursor_scale(s);
                 self.config.overlay.cursor_scale = Some(s);
                 ("overlay", "cursor_scale", config::value(s))
@@ -802,26 +776,26 @@ impl<B: VrBackend> Kernel<B> {
                 ("overlay", "block_input", config::value(b))
             }
             Setting::VeilOpacity(d) => {
-                let d = config::snap(d, 0.0, 1.0, SCALE_STEP, overlay::VEIL);
+                let d = config::VEIL_OPACITY_RANGE.snap(d, overlay::VEIL);
                 self.overlay.set_veil_opacity(d);
                 self.config.overlay.veil_opacity = Some(d);
                 ("overlay", "veil_opacity", config::value(d))
             }
             Setting::GazeAngle(deg) => {
-                let deg = gaze_angle(deg);
+                let deg = config::GAZE_ANGLE_RANGE.snap(deg, overlay::GAZE_ANGLE_DEG);
                 self.overlay.set_gaze_angle(deg);
                 self.config.overlay.gaze_angle_deg = Some(deg);
                 ("overlay", "gaze_angle_deg", config::value(deg))
             }
             Setting::Brightness(b) => {
-                let b = brightness(b);
+                let b = config::BRIGHTNESS_RANGE.snap(b, 1.0);
                 self.overlay.set_brightness(&mut self.subsystems.backend, b);
                 self.config.overlay.brightness = Some(b);
                 ("overlay", "brightness", config::value(b))
             }
             Setting::BrightnessPreview(b) => {
-                self.overlay
-                    .set_brightness(&mut self.subsystems.backend, brightness(b));
+                let b = config::BRIGHTNESS_RANGE.snap(b, 1.0);
+                self.overlay.set_brightness(&mut self.subsystems.backend, b);
                 return;
             }
             Setting::DominantHand(h) => {
