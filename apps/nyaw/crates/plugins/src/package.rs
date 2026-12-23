@@ -56,7 +56,21 @@ pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
     if (files.iter()).any(|(p, b)| p == "init.luau" && crate::vm::is_bytecode(b)) {
         return Err("init.luau must be Luau source, not bytecode".into());
     }
-    let to = match installed(root, &manifest.id) {
+    // 置く先を決めてから書き終えるまで、削除（`remove_entry`）と混ぜない。
+    locked(root, || {
+        place(&bytes, &manifest.id, root).map_err(std::io::Error::other)
+    })
+    .map_err(|e| e.to_string())
+}
+
+/// インストール先 `root` の中身を変える処理 `f` を、ほかの nyaw とも 1 つずつ行う。
+pub(crate) fn locked<T>(root: &Path, f: impl FnOnce() -> std::io::Result<T>) -> std::io::Result<T> {
+    os::locked(&root.with_extension("lock"), f)
+}
+
+/// 検査したパッケージの中身 `bytes`（ID は `id`）をインストール先 `root` に置く。
+fn place(bytes: &[u8], id: &str, root: &Path) -> Result<PathBuf, String> {
+    let to = match installed(root, id) {
         Some(dir) if os::is_dir(&dir) => {
             return Err(format!(
                 "a folder with the same id is installed; remove it first: {}",
@@ -66,14 +80,14 @@ pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
         Some(file) => file,
         // 名前を手で変えた別のプラグインがその名前を使っていたら、上書きしない。
         None => {
-            let to = root.join(format!("{}.{EXTENSION}", manifest.id));
+            let to = root.join(format!("{id}.{EXTENSION}"));
             if os::is_file(&to) || os::is_dir(&to) {
                 return Err(format!("another plugin uses the name: {}", to.display()));
             }
             to
         }
     };
-    os::replace_file(&to, &bytes).map_err(|e| e.to_string())?;
+    os::replace_file(&to, bytes).map_err(|e| e.to_string())?;
     Ok(to)
 }
 

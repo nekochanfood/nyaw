@@ -978,7 +978,8 @@ fn a_removal_revokes_its_folder_in_either_save_order() {
         ..Plugins::default()
     };
     lock(&x.pending).push(Edit::Removed(dir.clone()));
-    let (_, removal) = x.save(Some(dir.clone()));
+    let shown = content_fingerprint(&dir).unwrap();
+    let (_, removal) = x.save(Some((dir.clone(), shown)));
     let (_, other) = x.save(None);
     assert!(other().0.is_ok(), "取り消しを先に書いて、列から外す");
     // フォルダーが残っている間に、ほかの nyaw が有効にした。
@@ -1022,7 +1023,7 @@ fn race_child() {
         store: Store::File(path),
         ..Plugins::default()
     };
-    let save = |plugins: &mut Plugins, remove: Option<PathBuf>| {
+    let save = |plugins: &mut Plugins, remove: Option<(PathBuf, String)>| {
         let (written, removed, _) = plugins.save(remove).1();
         written.unwrap();
         if let Some(removed) = removed {
@@ -1057,7 +1058,8 @@ fn race_child() {
         "remove" => {
             std::thread::sleep(Duration::from_millis(50));
             lock(&plugins.pending).push(Edit::Removed(dir.clone()));
-            save(&mut plugins, Some(dir));
+            let shown = content_fingerprint(&dir).unwrap();
+            save(&mut plugins, Some((dir, shown)));
         }
         // 削除と重なるように、同じフォルダーを有効にし続ける（古い一覧から有効にする）。
         "enable" => {
@@ -1145,7 +1147,7 @@ fn another_instances_changes_are_picked_up(cx: &mut TestAppContext) {
         cx.update_global::<Plugins, _>(|p, _| p.grant("com.example.mine", grant(&dir)));
         // ほかの nyaw が取り消した（このフォルダーを無効にした回数に数え、読み取り中の確定を止める）。
         let revoked = revoked_count(&dir, cx);
-        refresh_approvals(Approvals::new(), cx);
+        refresh_approvals(Approvals::new(), 0, cx);
         assert_eq!(revoked_count(&dir, cx), revoked + 1);
         let plugins = cx.global::<Plugins>();
         let ids: Vec<_> = plugins.approvals.keys().map(String::as_str).collect();
@@ -1156,6 +1158,65 @@ fn another_instances_changes_are_picked_up(cx: &mut TestAppContext) {
         );
     });
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// 見張りが許可のファイルを読んだ後に取り消しの保存が終わっても、読んだ古い中身で許可を戻さない。
+#[gpui::test]
+fn a_stale_read_does_not_restore_a_revoked_approval(cx: &mut TestAppContext) {
+    let dir = plugin_dir("stale", "com.example.stale", COUNTER);
+    let id = "com.example.stale";
+    cx.update(|cx| {
+        cx.set_global(Plugins::default());
+        let revoke = cx.update_global::<Plugins, _>(|p, _| {
+            let grant = Grant {
+                dir: dir.clone(),
+                fingerprint: content_fingerprint(&dir).unwrap(),
+                permissions: Vec::new(),
+            };
+            p.grant(id, grant);
+            assert!(p.save(None).1().0.is_ok());
+            p.revoke(id, dir.clone());
+            p.save(None).1
+        });
+        // 見張りが読んだのは、取り消しを書く前のファイル。
+        let read = cx.global::<Plugins>().pending.clone();
+        let saved = lock(&read).saved;
+        let stale = Approvals::from([(
+            id.to_string(),
+            Grant {
+                dir: dir.clone(),
+                fingerprint: content_fingerprint(&dir).unwrap(),
+                permissions: Vec::new(),
+            },
+        )]);
+        assert!(revoke().0.is_ok());
+        refresh_approvals(stale, saved, cx);
+        assert!(cx.global::<Plugins>().approvals.is_empty());
+        load_now(&dir, Source::Installed, cx);
+        assert!(list(cx)[0].disabled, "取り消したプラグインを動かさない");
+    });
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 削除を頼んだ後に中身が新しい版へ置き換わったら、消さない。
+#[test]
+fn a_replaced_plugin_is_not_removed() {
+    let dir = plugin_dir("replaced", "com.example.replaced", COUNTER);
+    let shown = content_fingerprint(&dir).unwrap();
+    let mut plugins = Plugins::default();
+    lock(&plugins.pending).push(Edit::Removed(dir.clone()));
+    let (_, removal) = plugins.save(Some((dir.clone(), shown)));
+    fs::write(dir.join("init.luau"), "-- newer").unwrap();
+    let (written, removed, _) = removal();
+    assert!(written.is_ok());
+    assert!(matches!(removed, Some(Err(_))));
+    assert!(dir.exists(), "新しい版は残す");
+    let shown = content_fingerprint(&dir).unwrap();
+    assert!(matches!(
+        plugins.save(Some((dir.clone(), shown))).1().1,
+        Some(Ok(()))
+    ));
+    assert!(!dir.exists());
 }
 
 /// 知らないアイコンの名前は、読み込みの失敗にする。
@@ -1468,6 +1529,7 @@ fn playing(raise: bool) -> std::sync::Arc<kernel::subsystems::media::NowPlaying>
             seek: true,
             raise,
         },
+        session: Default::default(),
         sessions: 2,
     })
 }
@@ -1516,8 +1578,8 @@ fn a_media_page_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
     assert_eq!(
         requests(cx),
         [
-            kernel::Request::Media(Command::PlayPause),
-            kernel::Request::Media(Command::Switch(true)),
+            kernel::Request::Media(Default::default(), Command::PlayPause),
+            kernel::Request::Media(Default::default(), Command::Switch(true)),
         ]
     );
     // 右端の近くを押すと、曲の終わりの近くへ。
@@ -1534,12 +1596,15 @@ fn a_media_page_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let last = requests(cx).pop();
     assert!(
-        matches!(last, Some(kernel::Request::Media(Command::Seek(d))) if d > Duration::from_secs(190)),
+        matches!(last, Some(kernel::Request::Media(_, Command::Seek(d))) if d > Duration::from_secs(190)),
         "{last:?}"
     );
     // ウィンドウを探す処理が無ければ、プレイヤーに前面化を頼む。
     click(cx, "app");
-    assert_eq!(requests(cx), [kernel::Request::Media(Command::Raise)]);
+    assert_eq!(
+        requests(cx),
+        [kernel::Request::Media(Default::default(), Command::Raise)]
+    );
     // 何も再生していなければ nil。
     cx.update(|_, cx| cx.default_global::<ui::PanelControl>().media = None);
     cx.update(|window, _| window.refresh());
@@ -1652,8 +1717,8 @@ end }
     assert_eq!(
         requests(cx),
         [
-            kernel::Request::Media(Command::Seek(Duration::from_secs(200))),
-            kernel::Request::Media(Command::Next),
+            kernel::Request::Media(Default::default(), Command::Seek(Duration::from_secs(200))),
+            kernel::Request::Media(Default::default(), Command::Next),
         ],
         "previous は受け付けない"
     );
