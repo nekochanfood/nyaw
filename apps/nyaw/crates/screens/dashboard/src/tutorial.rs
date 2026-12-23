@@ -715,10 +715,9 @@ impl Dashboard {
             self.show_stream(p, cx);
             return;
         }
-        self.stash_docked(cx);
         let (dashboard, stash) = (cx.weak_entity(), cx.weak_entity());
         let spec = PanelSpec::spawn(self.panel, move |id, _, cx: &mut Context<Practice>| {
-            ui::dock(id, cx);
+            dock_opened(&dashboard, id, cx);
             let weak = dashboard.clone();
             let _ = dashboard.update(cx, |d, cx| d.practice_opened(id, cx));
             Practice {
