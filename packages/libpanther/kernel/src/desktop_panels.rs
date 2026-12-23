@@ -20,7 +20,8 @@ pub(super) struct DesktopPanel {
     /// 接点ごとに OS で押している修飾キー。破棄すると離す。
     held: [Option<Arc<Held>>; 2],
     /// OS のマウスを操作する手。両手で競合しないよう、もう片方の手の入力は送信しない。既定は利き手で、もう片方の手で
-    /// 一度押下するとその手に切り替わる（その押下自体は送信しない）。
+    /// 一度押下するとその手に切り替わる（その押下自体は送信しない）。OS のカーソルは 1 つなので、それを動かす配信
+    /// （[`Stream::moves_os_cursor`]）の間では、どのパネルでも同じ手にする（[`Kernel::take_over`]）。
     active: Hand,
     original_resolution: (u32, u32),
     meter: Meter,
@@ -47,6 +48,13 @@ pub(super) struct DesktopPanel {
 }
 
 /// 手の添字（[`DesktopPanel::contacts`]）。
+impl DesktopPanel {
+    /// この配信への入力が、OS に 1 つのカーソルを動かすか。
+    fn moves_os_cursor(&self) -> bool {
+        self.stream.as_ref().is_some_and(Stream::moves_os_cursor)
+    }
+}
+
 fn index(hand: Hand) -> usize {
     match hand {
         Hand::Left => 0,
@@ -244,6 +252,11 @@ impl<B: VrBackend> Kernel<B> {
     /// `panel` の配信を `stream` に差し替える。配信を始める前の解像度と、映しているメニューは引き継ぐ。
     fn replace_desktop(&mut self, panel: PanelId, stream: Option<Stream>, status: Status) {
         self.stream_gestures.interrupted(panel);
+        // OS のカーソルを動かす配信がほかにあれば、それを操作している手に合わせる。
+        let shares = stream.as_ref().is_some_and(Stream::moves_os_cursor);
+        let active = (self.desktop_panels.iter())
+            .find(|(id, p)| shares && **id != panel && p.moves_os_cursor())
+            .map_or(self.config.kernel.dominant_hand.hand(), |(_, p)| p.active);
         let (original_resolution, popups, base_limits, hold) =
             self.desktop_panels.remove(&panel).map_or(
                 (
@@ -266,7 +279,7 @@ impl<B: VrBackend> Kernel<B> {
                 contacts: [None; 2],
                 hovered: [None; 2],
                 held: [None, None],
-                active: self.config.kernel.dominant_hand.hand(),
+                active,
                 original_resolution,
                 meter: Meter::new(Instant::now()),
                 stats: None,
@@ -692,6 +705,37 @@ impl<B: VrBackend> Kernel<B> {
         event.panel = parent;
     }
 
+    /// 配信 `pressed` を操作する手を `hand` に替える。OS のカーソルは 1 つしかなく、別々のパネルを両手で操作すると
+    /// 取り合うので、カーソルを動かすほかの配信もすべて同じ手に替え、前の手の接点を取り消す。
+    fn take_over(&mut self, pressed: PanelId, hand: Hand) {
+        let shared = self.desktop_panels[&pressed].moves_os_cursor();
+        for (&id, panel) in &mut self.desktop_panels {
+            let affected = id == pressed || shared && panel.moves_os_cursor();
+            if !affected || panel.active == hand {
+                continue;
+            }
+            let old = index(std::mem::replace(&mut panel.active, hand));
+            self.stream_gestures.interrupted(id);
+            panel.hovered[old] = None;
+            let contact = panel.contacts[old].take();
+            let Some(stream) = &panel.stream else {
+                continue;
+            };
+            let resolution = self.overlay.panel(id).resolution;
+            if let Some(pos) = contact
+                && let Err(error) = stream.touch(Touch {
+                    id: old as u32,
+                    phase: TouchPhase::Cancel,
+                    x: pos.x / resolution.0 as f32,
+                    y: pos.y / resolution.1 as f32,
+                })
+            {
+                logger::warn!("desktop input failed", panel = id, error = error);
+            }
+            release_held(&mut panel.held[old], stream);
+        }
+    }
+
     pub(super) fn route_desktop(&mut self, events: &mut Vec<UiEvent>) {
         // 親の閉鎖や外側クリックによって、この tick 内で閉じられた配信も止める。
         self.desktop_panels
@@ -709,38 +753,24 @@ impl<B: VrBackend> Kernel<B> {
             let Some(panel) = self.desktop_panels.get_mut(&event.panel) else {
                 return true;
             };
-            let Some(stream) = &panel.stream else {
-                return true;
-            };
-            if panel.status != Status::Streaming {
+            if panel.stream.is_none() || panel.status != Status::Streaming {
                 return true;
             }
-            let id = index(event.hand);
-            let resolution = self.overlay.panel(event.panel).resolution;
             if event.hand != panel.active {
                 // 操作していない手は送らない。押したらその手に替え、その押下（と離す）は送らない。
                 if matches!(
                     event.event,
                     PointerEvent::Down { .. } | PointerEvent::DownButton { .. }
                 ) {
-                    let old = index(panel.active);
-                    panel.active = event.hand;
-                    self.stream_gestures.interrupted(event.panel);
-                    panel.hovered[old] = None;
-                    if let Some(pos) = panel.contacts[old].take()
-                        && let Err(error) = stream.touch(Touch {
-                            id: old as u32,
-                            phase: TouchPhase::Cancel,
-                            x: pos.x / resolution.0 as f32,
-                            y: pos.y / resolution.1 as f32,
-                        })
-                    {
-                        logger::warn!("desktop input failed", panel = event.panel, error = error);
-                    }
-                    release_held(&mut panel.held[old], stream);
+                    self.take_over(event.panel, event.hand);
                 }
                 return false;
             }
+            let Some(stream) = &panel.stream else {
+                return true;
+            };
+            let id = index(event.hand);
+            let resolution = self.overlay.panel(event.panel).resolution;
             // どちらの手も乗っていなかったパネルにポインタが入ったら、そのウィンドウを前に出す（配信元を操作できるように）。
             if matches!(
                 event.event,
@@ -1761,6 +1791,59 @@ mod tests {
         assert_eq!(
             kernel.panel(panel).os_cursor.as_ref().map(|(h, _)| *h),
             Some(Hand::Left)
+        );
+    }
+
+    /// OS のカーソルは 1 つなので、別々のモニターを両手で操作しても、送るのは最後に押した手だけにする。
+    #[test]
+    fn both_hands_on_separate_screens_do_not_fight_over_the_cursor() {
+        let (mut kernel, _, first) = setup();
+        let second_panel = kernel
+            .add_panel(
+                "second",
+                Pose::new(Vec3::new(3.0, 0.0, -1.0), Quat::IDENTITY),
+                Vec2::new(1.0, 0.5),
+                (100, 50),
+            )
+            .unwrap();
+        kernel.apply(second_panel, PanelCommand::Animated(false));
+        let (stream, second) = mock::stream();
+        kernel.set_desktop_stream(second_panel, stream).unwrap();
+        second.publish(Update {
+            status: Status::Streaming,
+            frame: Some(Arc::new(Frame::new(4, 2, vec![128; 32]).unwrap())),
+        });
+        // 右手で 1 枚目を押したまま、左手を 2 枚目に向ける。
+        hand(&mut kernel, 0.0, true);
+        let mut left = kernel.subsystems.backend.frame.controllers[0].clone();
+        left.hand = Hand::Left;
+        left.aim.position.x = 3.0;
+        left.inputs = vec![("select/click".into(), 0.0)];
+        kernel.subsystems.backend.frame.controllers.push(left);
+        kernel.tick();
+        assert!(first.touches().iter().any(|t| t.phase == TouchPhase::Down));
+        assert!(second.touches().is_empty(), "右手で操作している");
+        // 左手で 2 枚目を押すと操作する手が替わり、1 枚目の接点を取り消す。
+        kernel.subsystems.backend.frame.controllers[1].inputs = vec![("select/click".into(), 1.0)];
+        kernel.tick();
+        assert!(
+            first
+                .touches()
+                .iter()
+                .any(|t| t.phase == TouchPhase::Cancel)
+        );
+        for (x, on) in [(0.1, 0.0), (0.2, 1.0)] {
+            let controllers = &mut kernel.subsystems.backend.frame.controllers;
+            controllers[0].aim.position.x = x;
+            controllers[1].aim.position.x = 3.0 + x;
+            controllers[1].inputs = vec![("select/click".into(), on)];
+            kernel.tick();
+        }
+        assert!(first.touches().is_empty(), "右手はもうカーソルを動かさない");
+        let sent = second.touches();
+        assert!(
+            sent.iter()
+                .any(|t| t.id == 0 && t.phase == TouchPhase::Down)
         );
     }
 
