@@ -204,12 +204,34 @@ pub(crate) fn watch(s: &Settings, window: &mut Window, cx: &mut Context<Settings
     let theme = Theme::current(cx);
     let now = ui::settings(cx).gaze_angle_deg;
     let angle = gaze_angle_slider(&theme, cx, now);
+    let hours = s.select(
+        &theme,
+        window,
+        cx,
+        "setting-hour-format",
+        &design::icons::CLOCK,
+        i18n::t(cx, "settings.watch.hour_format"),
+        preferences::get(cx).wrist_hour12,
+        vec![
+            (
+                "setting-hour-format-12",
+                i18n::t(cx, "settings.watch.hour_12"),
+                true,
+            ),
+            (
+                "setting-hour-format-24",
+                i18n::t(cx, "settings.watch.hour_24"),
+                false,
+            ),
+        ],
+        Preference::WristHour12,
+    );
     vec![
         ui::prefs::watch_faces(s.watch, set, window, cx),
         components::group(
             &theme,
-            i18n::t(cx, "settings.watch.aod"),
-            components::list(&theme, vec![angle]),
+            i18n::t(cx, "settings.watch.display"),
+            components::list(&theme, vec![angle, hours]),
         ),
     ]
 }

@@ -41,3 +41,19 @@ mod tutorial;
 mod update;
 mod vr_controls;
 mod wizard;
+
+/// 文字盤を選ぶ画面のシナリオで、組み込みのデザインの後ろに並べるプラグインの文字盤。
+fn plugin_faces() -> [preferences::WristChoice; 2] {
+    ["com.example.faces/a", "com.example.faces/b"]
+        .map(|name| preferences::WristChoice::plugin(name).unwrap())
+}
+
+/// [`plugin_faces`] を選べるようにする（プラグインは読み込まず、一覧とプレビューだけを差し込む）。
+fn install_plugin_faces(cx: &mut gpui::App) -> [preferences::WristChoice; 2] {
+    use gpui::Styled;
+    cx.set_global(ui::prefs::FacePreview {
+        draw: |_, d, _| gpui::div().size(gpui::px(d)),
+        plugins: |_| plugin_faces().map(|c| (c, c.key().into())).to_vec(),
+    });
+    plugin_faces()
+}

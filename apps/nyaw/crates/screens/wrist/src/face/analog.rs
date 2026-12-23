@@ -1,113 +1,212 @@
-//! アナログ文字盤: 針で時刻を示す。デザインごとに題材とした時計（シンプルな時計・ドレスウォッチ・駅の時計）が異なる。
-//! いずれも秒針と中心の軸はアクセントカラー。日付は 6 時側に小さく表示する。
-//! AOD は時針と分針だけ（鉄道時計は時の目盛りも薄く残す）。通常の表示へ移るときの見せ方はデザインごとに異なる（ミニマルは目盛りが
-//! 縁から伸びる、ドレスは数字が 12 時から順に浮かぶ、鉄道時計は秒針が 12 時から今の秒へ追いつく）。
+//! アナログ文字盤: 針で時刻を示す。
 
-use design::{font, font_size};
-use gpui::{Div, prelude::*, rgba};
+use design::dial::Pen;
+use gpui::{Div, FontWeight, prelude::*};
 
-use super::{BASE, Face, fade};
+use super::{BASE, Bend, Face, Text, fade, lerp};
 
-/// 6 時側（中心と目盛りの間）の、控えめな色の日付。AOD では出さない（`shown` は見せる度合い 0〜1）。
-fn date(f: &Face, shown: f32) -> Div {
-    f.date()
-        .opacity(shown)
-        .absolute()
-        .top(f.px(BASE * 0.66))
-        .text_size(f.px(font_size::MD))
-        .text_color(rgba(f.theme.neutral_text_low))
+/// 両端の丸い目盛り。丸みを含めて、中心からの距離 `from`〜`to` に収める。
+fn tick(pen: &mut Pen, turn: f32, from: f32, to: f32, width: f32, color: u32) {
+    let cap = width / BASE;
+    // 太さより短い目盛りは、丸い点にする。
+    let to = to - cap;
+    pen.rounded_spoke(turn, (from + cap).min(to - 0.001), to, width, color);
 }
 
-/// ミニマル: 12 本の短い目盛りと、先端の丸い針のみ。
-pub fn minimal(f: &Face) -> Div {
-    let t = f.theme;
-    let (ink, low, accent) = (t.neutral_text, t.neutral_text_low, t.accent_solid);
+/// クロノメーター（既定）: 1 秒刻みの端の丸い目盛りと、根元だけ細い針。目盛りは偶数の秒が長く、1〜12 時の位置がさらに長い。
+/// AOD は時針と分針、12・3・6・9 時の目盛りだけ。通常の表示へ移るときは、目盛りが 12 時から時計回りに順に伸び、
+/// 秒針が中心から伸びる。
+pub fn chronometer(f: &Face) -> Div {
+    /// 目盛りの外側の端と、（長さ, 太さ）。
+    const RIM: f32 = 0.96;
+    const ODD: (f32, f32) = (0.045, 3.0);
+    const EVEN: (f32, f32) = (0.085, 3.0);
+    const HOUR: (f32, f32) = (0.155, 7.0);
+
+    let (base, main, accent) = (f.theme.card, f.theme.neutral_text, f.theme.accent_solid);
     let [hour, minute, second] = f.hands();
-    let (grow, extend) = (f.phase(0.0, 0.7), f.phase(0.4, 1.0));
-    let hands = f.paint(move |pen| {
-        if grow > 0.0 {
-            for i in 0..12 {
-                let (from, width) = if i % 3 == 0 { (0.76, 6.0) } else { (0.83, 4.0) };
-                // 目盛りは縁の端から内側へ伸びる。
-                let from = 0.9 - (0.9 - from) * grow;
-                pen.rounded_spoke(i as f32 / 12.0, from, 0.9, width, low);
+    let sweep = f.phase(0.4, 1.0);
+    let marks: Vec<f32> = (0..60)
+        .map(|i| f.phase(i as f32 / 100.0, i as f32 / 100.0 + 0.4))
+        .collect();
+    let dial = f.paint(move |pen| {
+        for (i, grown) in marks.iter().enumerate() {
+            let (length, width) = match i {
+                _ if i % 5 == 0 => HOUR,
+                _ if i % 2 == 0 => EVEN,
+                _ => ODD,
+            };
+            let asleep = if i % 15 == 0 { 0.06 } else { 0.0 };
+            let length = lerp(asleep, length, *grown);
+            if length > 0.0 {
+                tick(pen, i as f32 / 60.0, RIM - length, RIM, width, main);
             }
         }
-        pen.rounded_spoke(hour, 0.0, 0.48, 12.0, ink);
-        pen.rounded_spoke(minute, 0.0, 0.72, 8.0, ink);
-        // 秒針は反対側へ少し延長し、中心軸で固定する。通常の表示へ移るときは軸から両側へ伸びる。
-        if extend > 0.0 {
-            pen.rounded_spoke(second, -0.16 * extend, 0.8 * extend, 3.0, accent);
-            pen.disc(0.0, 0.0, 8.0 * extend, accent);
+        // 根元の細い軸と、その先の両端の丸い太い棒。
+        for (turn, length) in [(hour, 0.5), (minute, 0.73)] {
+            pen.spoke(turn, 0.0, 0.2, 6.0, main);
+            pen.rounded_spoke(turn, 0.21, length, 18.0, main);
+        }
+        pen.disc(0.0, 0.0, 8.0, main);
+        if sweep > 0.0 {
+            pen.spoke(second, -0.2 * sweep, 0.94 * sweep, 4.0, accent);
+            pen.disc(0.0, 0.0, 10.0 * sweep, accent);
+            pen.disc(0.0, 0.0, 3.5 * sweep, base);
         }
     });
-    f.frame().child(date(f, f.phase(0.3, 1.0))).child(hands)
+    f.frame().child(dial)
 }
 
-/// ドレス: セリフ体のローマ数字（12・3・6・9）と、細い目盛り・細い針。
-pub fn dress(f: &Face) -> Div {
-    let t = f.theme;
-    let (ink, low, accent) = (t.neutral_text, t.neutral_text_low, t.accent_solid);
+/// オービット: 秒針の代わりに、秒の数字が縁に沿って曲がって回る。反対側には短い日付が並んで回る。
+/// AOD は時針と分針だけ。通常の表示へ移るときは、秒と日付が中心から外へ飛び出す。
+pub fn orbit(f: &Face) -> Div {
+    /// 秒と日付の中心までの距離。
+    const TRACK: f32 = 0.82;
+
+    let (main, accent) = (f.theme.neutral_text, f.theme.accent_solid);
     let [hour, minute, second] = f.hands();
-    // 数字は 12 時から時計回りに 1 つずつ、少し下から浮かび上がる。
-    let numerals = [(0, "XII"), (3, "III"), (6, "VI"), (9, "IX")].map(|(at, numeral)| {
-        let shown = f.phase(at as f32 * 0.05, at as f32 * 0.05 + 0.55);
-        f.label(at as f32 / 12.0, 0.7, numeral)
-            .mt(f.px(12.0 * (1.0 - shown)))
-            .opacity(shown)
-            .font(font::serif())
-            .text_size(f.px(40.0))
-    });
-    let (low, accent) = (
-        fade(low, f.phase(0.2, 0.8)),
-        fade(accent, f.phase(0.6, 1.0)),
-    );
+    let out = f.phase(0.0, 1.0);
     let hands = f.paint(move |pen| {
-        for i in 0..60 {
-            // 数字のある位置には目盛りを描画しない。
-            if i % 15 != 0 {
-                let (from, width) = if i % 5 == 0 { (0.82, 2.5) } else { (0.89, 1.5) };
-                pen.spoke(i as f32 / 60.0, from, 0.92, width, low);
-            }
-        }
-        pen.rounded_spoke(hour, 0.0, 0.46, 7.0, ink);
-        pen.rounded_spoke(minute, 0.0, 0.74, 5.0, ink);
-        pen.spoke(second, -0.18, 0.82, 2.0, accent);
-        pen.disc(0.0, 0.0, 6.0, accent);
+        plain_hands(pen, hour, minute, main);
     });
+    // 秒は頭を外へ、日付は頭を中心へ向ける。2 つは 1 本の棒の両端のように、同じ向きで回る。
+    let end = |text: String, size: f32, color: u32, turn: f32, bend: Bend| {
+        f.text(Text {
+            turn,
+            reach: lerp(0.3, TRACK, out),
+            bend,
+            ..Text::new(text, size, FontWeight::NORMAL, fade(color, out))
+        })
+    };
+    let date = f.date_short.to_string();
     f.frame()
-        .children(numerals)
-        .child(date(f, f.phase(0.4, 1.0)).top(f.px(BASE * 0.6)))
+        .child(end(f.clock("%S"), 44.0, accent, second, Bend::Over))
+        .child(end(date, 28.0, main, second + 0.5, Bend::Under))
         .child(hands)
 }
 
-/// 鉄道時計: 駅の時計のような太い目盛りと、直線の太い針。秒針の先端に円が付く。
-pub fn railway(f: &Face) -> Div {
-    let t = f.theme;
-    let (ink, accent) = (t.neutral_text, t.accent_solid);
+/// 2024: 十字の線で切った、明るさの違う 4 つの面。12・3・6・9 はドットの数字で、秒は縁を回る丸で示す。
+/// AOD は時針と分針だけ。AOD へ移るときは、先に背景が黒く沈み、遅れて目盛り、最後に秒の丸が消える（戻るときは逆の順）。
+pub fn y2024(f: &Face) -> Div {
+    /// 12 時から時計回りに 4 つの面の色と、十字の線の色。
+    const QUARTERS: [u32; 4] = [0x373737ff, 0x2d2d2dff, 0x242424ff, 0x1a1a1aff];
+    const CROSS: u32 = 0x505050ff;
+    const DIGITS: u32 = 0x8f8f8fff;
+    const TICKS: u32 = 0xbdbdbdff;
+    /// 時針の、少し暗い白。
+    const HOUR: u32 = 0xa0a0a0ff;
+    /// 目盛りと秒の丸の中心までの距離。
+    const TRACK: f32 = 0.89;
+    const NUMBERS: [[&str; 5]; 4] = [
+        [
+            "  #  #####",
+            " ##      #",
+            "# #  #####",
+            "  #  #",
+            "  #  #####",
+        ],
+        ["#####", "    #", "#####", "    #", "#####"],
+        ["#####", "#", "#####", "#   #", "#####"],
+        ["#####", "#   #", "#####", "    #", "#####"],
+    ];
+
+    let main = f.theme.neutral_text;
     let [hour, minute, second] = f.hands();
-    // AOD でも時の目盛りは薄く残し、分の目盛りは通常の表示へ移るときに太る。秒針は 12 時から今の秒まで回って追いつく。
-    let (index, thin, sweep) = (
-        fade(ink, 0.35 + 0.65 * f.awake),
-        f.phase(0.0, 0.6),
-        f.phase(0.2, 1.0),
-    );
-    let hands = f.paint(move |pen| {
-        for i in 0..60 {
-            if i % 5 == 0 {
-                pen.spoke(i as f32 / 60.0, 0.72, 0.94, 9.0, index);
-            } else if thin > 0.0 {
-                pen.spoke(i as f32 / 60.0, 0.87, 0.94, 3.0 * thin, ink);
+    let (ground, marks, dot) = (f.phase(0.4, 1.0), f.phase(0.15, 0.6), f.phase(0.0, 0.25));
+    let dial = f.paint(move |pen| {
+        if ground > 0.0 {
+            for (i, color) in QUARTERS.into_iter().enumerate() {
+                let from = i as f32 / 4.0;
+                pen.sector(from, from + 0.25, 1.0, fade(color, ground));
+            }
+            for turn in [0.0, 0.25] {
+                pen.spoke(turn, -1.0, 1.0, 2.5, fade(CROSS, ground));
             }
         }
-        pen.spoke(hour, -0.12, 0.54, 16.0, ink);
-        pen.spoke(minute, -0.12, 0.86, 11.0, ink);
-        if sweep > 0.0 {
-            let (second, accent) = (second * sweep, fade(accent, sweep * 3.0));
-            pen.spoke(second, -0.2, 0.6, 4.0, accent);
-            pen.disc(second, 0.6, 18.0, accent);
-            pen.disc(0.0, 0.0, 7.0, accent);
+        if marks > 0.0 {
+            for i in 0..60 {
+                let turn = i as f32 / 60.0;
+                let color = fade(TICKS, marks);
+                // 偶数の時だけ、太く丸い目盛りにする。
+                if i % 10 == 0 {
+                    tick(pen, turn, TRACK - 0.058, TRACK + 0.058, 11.0, color);
+                } else {
+                    tick(pen, turn, TRACK - 0.02, TRACK + 0.02, 3.5, color);
+                }
+            }
         }
     });
-    f.frame().child(date(f, f.phase(0.3, 1.0))).child(hands)
+    let numbers = f.paint(move |pen| {
+        if ground > 0.0 {
+            for (i, rows) in NUMBERS.into_iter().enumerate() {
+                pen.dots(i as f32 / 4.0, 0.66, &rows, 5.0, fade(DIGITS, ground));
+            }
+        }
+    });
+    let hands = f.paint(move |pen| {
+        pen.rounded_spoke(hour, 0.0, 0.49, 23.0, HOUR);
+        pen.rounded_spoke(minute, 0.0, 0.73, 23.0, main);
+        if dot > 0.0 {
+            pen.disc(second, TRACK, 11.5, fade(main, dot));
+        }
+    });
+    f.frame().child(dial).child(numbers).child(hands)
+}
+
+/// 両端の丸い、同じ太さの線だけの時針と分針（オービットとレーダーで共通）。
+fn plain_hands(pen: &mut Pen, hour: f32, minute: f32, color: u32) {
+    for (turn, length) in [(hour, 0.44), (minute, 0.7)] {
+        pen.rounded_spoke(turn, 0.0, length, 13.0, color);
+    }
+}
+
+/// レーダー: 秒針がアクセントカラーの光の尾を引いて回る。背景は同心円と方位の線。
+/// AOD は時針と分針だけ。通常の表示へ移るときは、同心円が中心から波のように広がったあと、秒針が手前から今の位置まで回り込み、
+/// その後ろに尾が開く。戻るときは、秒針がさらに先へ進み、尾が秒針へ閉じながら消える。秒針と尾は 1 つの光の帯なので、長さと
+/// 濃さは常にそろえる。
+pub fn radar(f: &Face) -> Div {
+    /// 尾の長さ（周の割合）と、重ねる扇形の数。重なるほど濃くなり、秒針の側が明るくなる。
+    const TRAIL: f32 = 0.3;
+    const LAYERS: usize = 40;
+    /// 現れるときと消えるときに、秒針が進む量（周の割合）。
+    const SWING: f32 = 0.25;
+    const RINGS: [f32; 4] = [0.24, 0.48, 0.72, 0.96];
+
+    let (main, accent) = (f.theme.neutral_text, f.theme.accent_solid);
+    let [hour, minute, second] = f.hands();
+    let (ping, sweep) = (f.phase(0.0, 0.55), f.phase(0.35, 1.0));
+    let ahead = if f.leaving { SWING } else { -SWING };
+    let beam = second + ahead * (1.0 - sweep);
+    let light = (sweep * 2.0).min(1.0);
+    let grid = fade(main, 0.22);
+    let pattern = move |pen: &mut Pen| {
+        if ping > 0.0 {
+            for i in 0..12 {
+                let from = if i % 3 == 0 { 0.0 } else { RINGS[2] };
+                let to = RINGS[3] * ping;
+                if from < to {
+                    pen.spoke(i as f32 / 12.0, from, to, 2.0, grid);
+                }
+            }
+            for ring in RINGS {
+                pen.arc(0.0, 1.0, ring * ping, 2.0, grid);
+            }
+        }
+        if sweep > 0.0 {
+            // 明るさは枚数で変える（1 枚の色を薄くすると、丸めの誤差が重なって色味が変わる）。
+            let layers = (LAYERS as f32 * light).ceil() as usize;
+            for i in 1..=layers {
+                let from = beam - TRAIL * sweep * i as f32 / layers as f32;
+                pen.sector(from, beam, RINGS[3], fade(accent, 0.028));
+            }
+            pen.spoke(beam, 0.0, RINGS[3], 5.0, fade(accent, light));
+        }
+    };
+    let hands = f.paint(move |pen| {
+        plain_hands(pen, hour, minute, main);
+        if sweep > 0.0 {
+            pen.disc(0.0, 0.0, 11.0, fade(accent, light));
+        }
+    });
+    f.frame().child(f.paint(pattern)).child(hands)
 }

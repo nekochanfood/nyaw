@@ -312,7 +312,7 @@ impl Hold {
 pub struct Settings {
     pub theme: Option<String>,
     pub lang: Option<String>,
-    /// wrist の文字盤のデザイン（`dots` など。設定ファイルの `[wrist] design` と同じ名前）
+    /// wrist の文字盤のデザイン（`chronometer` など。設定ファイルの `[wrist] design` と同じ名前）
     pub wrist_design: Option<String>,
     /// パーソナルカラー（`design::Accent::PRESETS` の名前）
     pub color: Option<String>,
@@ -874,7 +874,7 @@ steps = [
   { point = "screen" }, { click = { on = "dashboard", at = [0.1, 0.5] } }, "release",
   { tap = "x" }, { hold = "grab" }, { hold = { button = "grab", down = false } }, { stick = [0.0, 1.0] },
   { wait = 10 }, { until = "keyboard" },
-  { set = { theme = "light", lang = "ja", wrist_design = "ring", color = "pink", clock = "06:26:13" } },
+  { set = { theme = "light", lang = "ja", wrist_design = "zoom", color = "pink", clock = "06:26:13" } },
   { text = { "a.b" = "c" } }, "panels",
   { scene = { out = "scene/{look}", hover = "screen", images = ["dashboard"] } },
   { panel = { role = "wrist", out = "w/{look}.png", size = 64 } },

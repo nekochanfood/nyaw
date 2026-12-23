@@ -147,9 +147,11 @@ pub struct I18nTable {
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WristTable {
-    /// 文字盤のデザイン（[`WristChoice::key`]。組み込みの `dots` / `lcd` / `minimal` など、またはプラグインの文字盤の
-    /// `<プラグインの ID>/<文字盤の ID>`）。省略で `dots`。画面での切り替えはここへ書き戻される。
+    /// 文字盤のデザイン（[`WristChoice::key`]。組み込みの `chronometer` など、またはプラグインの文字盤の
+    /// `<プラグインの ID>/<文字盤の ID>`）。省略で `chronometer`。画面での切り替えはここへ書き戻される。
     pub design: WristChoice,
+    /// 時の数字を 12 時間で出すか。省略で `false`（24 時間）。画面での切り替えはここへ書き戻される。
+    pub hour12: bool,
     /// 掴んで置き直した姿勢（`position` / `orientation` の表。[`WristOffset`]）。省略で手首の既定の位置。
     /// 掴んで離すとここへ書き戻される。
     pub offset: Option<WristOffset>,

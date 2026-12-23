@@ -139,10 +139,15 @@ macro_rules! wrist_designs {
 }
 
 wrist_designs! {
-    Standard = "standard" { Dots = "dots", Ring = "ring", Gauge = "gauge" }
-    Digital = "digital" { Lcd = "lcd", Flip = "flip", Terminal = "terminal" }
-    Analog = "analog" { Minimal = "minimal", Dress = "dress", Railway = "railway" }
+    Analog = "analog" { Chronometer = "chronometer", Orbit = "orbit", Y2024 = "2024", Radar = "radar", Antique = "antique" }
+    Digital = "digital" { Zoom = "zoom", Edge = "edge", Tape = "tape", Sky = "sky", Terminal = "terminal" }
 }
+
+/// 以前の版にあった組み込みのデザインのキー。設定ファイルに残っていたら既定のデザインとして読む（エラーにすると、同じ
+/// `[wrist]` の表にある位置と大きさまで既定に戻ってしまう）。
+const REMOVED_DESIGNS: [&str; 8] = [
+    "dots", "ring", "gauge", "lcd", "flip", "minimal", "dress", "railway",
+];
 
 impl Default for WristDesign {
     /// 既定は先頭の種類の先頭のデザイン。
@@ -345,6 +350,9 @@ impl<'de> Deserialize<'de> for WristChoice {
         let builtin = WristFace::ALL.iter().flat_map(|f| f.designs());
         if let Some(&design) = builtin.into_iter().find(|d| d.key() == name) {
             return Ok(Self::Builtin(design));
+        }
+        if REMOVED_DESIGNS.contains(&name.as_str()) {
+            return Ok(Self::default());
         }
         Self::plugin(&name).ok_or_else(|| {
             serde::de::Error::custom(format!(

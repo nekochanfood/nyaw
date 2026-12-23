@@ -36,6 +36,8 @@ nyaw.watch.face(spec: {
 ```luau
 type FaceTime = {
 	hour: number,
+	clock_hour: number,
+	period: string?,
 	minute: number,
 	second: number,
 	date: string,
@@ -47,6 +49,8 @@ type FaceTime = {
 | フィールド | 型 | 説明 |
 | --- | --- | --- |
 | `hour` / `minute` / `second` | `number` | 現在の時（0〜23）・分（0〜59）・秒（0〜59）。 |
+| `clock_hour` | `number` | 設定（「時刻の形式」）に合わせた時の数字。24時間なら0〜23、12時間なら1〜12。時刻を数字で表示するときに使います。 |
+| `period` | `string?` | 12時間の設定なら `"AM"` か `"PM"`、24時間なら `nil`。 |
 | `date` | `string` | nyaw の表示言語で書式化された日付文字列。 |
 | `awake` | `number` | 常時表示（AOD）の `0` から通常表示の `1` への遷移度合い。 |
 | `turns` | `{ hour, minute, second }` | 時針・分針・秒針の向き（12時基準の時計回りの周の割合。時針は分で、分針は秒で滑らかに進みます）。各フィールド（`time.turns.hour`・`time.turns.minute`・`time.turns.second`）を [`ui.hand`](/ja/docs/plugins/api/ui#watch-shapes) の `turn` にそのまま渡せます。 |
@@ -55,12 +59,12 @@ type FaceTime = {
 
 - **登録タイミング**: `init.luau` の読み込み時にのみ呼べます。タイマーやハンドラーからの呼び出し、重複 ID、17個目の登録はエラーになります。
 - **使用できる UI 要素**: 配置・表示用（`ui.column`、`ui.row`、`ui.layers`、`ui.text`、`ui.icon`、`ui.image`）と[文字盤専用の図形](/ja/docs/plugins/api/ui#watch-shapes)（`ui.hand`、`ui.dot`、`ui.arc`）が利用できます。図形は `render` の戻り値か `ui.layers` の直下にのみ配置でき、操作部品（`ui.button` など）を返すとプラグインが停止します。
-- **常時表示（AOD）**: `awake == 0` の間は分が変わったときのみ `render` が呼ばれます。AOD では時・分だけを表示し、`awake` が1に近づくにつれて日付や秒も表示してください。
+- **常時表示（AOD）**: `awake == 0` の間は分が変わったときのみ `render` が呼ばれます。AOD では時・分だけをアクセントカラー（`accent_solid`）を使わずに表示し、`awake` が1に近づくにつれて日付や秒も表示してください。
 - **再生中メディアの表示**: `media` 権限を宣言したプラグインは、文字盤の `render` 内でも [`nyaw.media.current()`](/ja/docs/plugins/api/media) や `media:*` 画像を利用できます。
 
 <Details title="座標系・スケーリング・フォールバックの詳細">
   - `render` は400×400 px の中央揃えキャンバスを基準にレイアウトし、nyaw が時計のサイズへ比例縮小します。大きな数字には `ui.text` の `size` に px 数値（例: `size = 120`）を指定してください。
-  - 円形の背景カードと AOD の配色遷移は nyaw が描画し、アクセシビリティの文字拡大・太字設定は適用されません。
+  - 円形の背景は nyaw が描画し、テーマに関係なく `#000000` です。既定の文字色（`neutral_text`）は `#FFFFFF`、`accent_solid` はパーソナルカラーになります。アクセシビリティの文字拡大・太字設定は適用されません。
   - `render` でエラーが起きるとプラグインは停止し、時刻が読めるよう既定の組み込み文字盤へ自動で切り替わります。選択中の ID は設定に保持され、復旧すると自動で戻ります。
 </Details>
 
@@ -89,7 +93,7 @@ nyaw.watch.face({
 	id = "big",
 	name = nyaw.t("name"),
 	render = function(time)
-		local clock = ui.text(string.format("%02d:%02d", time.hour, time.minute), {
+		local clock = ui.text(string.format("%02d:%02d", time.clock_hour, time.minute), {
 			id = "big-clock-time",
 			size = 120,
 			weight = "bold",
@@ -97,11 +101,11 @@ nyaw.watch.face({
 		if time.awake < 0.3 then
 			return clock
 		end
-		local date = ui.text(time.date, { size = 28, color = "neutral_text_low" })
+		local date = ui.text(time.date, { size = 28 })
 		if time.awake < 0.7 then
 			return ui.column({ align = "center", gap = "sm", date, clock })
 		end
-		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_text" })
+		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_solid" })
 		return ui.column({ align = "center", gap = "sm", date, clock, second })
 	end,
 })

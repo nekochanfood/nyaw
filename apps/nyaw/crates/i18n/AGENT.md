@@ -22,6 +22,7 @@
 t(cx, key);                             // 単純な翻訳文字列の取得
 tf(cx, key, &[(name, &value)]);         // 変数展開付きの翻訳文字列の取得
 date(cx, now);                          // 現在言語に応じた日付文字列のフォーマット
+date_short(cx, now);                    // 曜日の無い短い日付（文字盤用）
 Lang::{                                 // languages::Language の別名
     ALL, SOURCE,                        // 対応する全言語、翻訳の元の言語
     code, native_name,                  // 言語のコード、言語自身での名前（例: "English", "日本語"）

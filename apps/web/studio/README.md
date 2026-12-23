@@ -51,7 +51,7 @@ each_look = false # 見た目ごとに起動し直すか
 steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{look}.webp" } }]
 ```
 
-`config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "ring" }` で文字盤を決める。また、この PC のアプリ・通知・再生中メディア・プラグインが写らないよう、`[[shot]]` には見本の通知（`notifications`）、見本の再生中メディア（`media`）、見本のアプリ一覧（`apps`）、見本の実行中ウィンドウ（`windows`）、見本のプラグイン（`plugins`）を指定できる。
+`config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "zoom" }` で文字盤を決める。また、この PC のアプリ・通知・再生中メディア・プラグインが写らないよう、`[[shot]]` には見本の通知（`notifications`）、見本の再生中メディア（`media`）、見本のアプリ一覧（`apps`）、見本の実行中ウィンドウ（`windows`）、見本のプラグイン（`plugins`）を指定できる。
 
 ### 手順（`steps`）
 
@@ -75,7 +75,7 @@ steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{loo
 | `{ hide = "dashboard" }`                                                                                | その役割のパネルを隠し、消えるまで待つ（チュートリアルの最中のように X で開け閉めできないときにも使える）                                                                                                                      |
 | `{ show = "dashboard" }`                                                                                | `hide` で隠したパネルを出し、動き終わるまで待つ                                                                                                                                                                                |
 | `{ resizable = "screen" }`                                                                              | その役割のパネルの角を、掴んで大きさを変えられるようにする（ウィンドウを映したパネルと同じ。モニターを映したパネルは本番では変えられないが、角を囲む線を撮るために使う）。`point` で角を指すと、線が出る                       |
-| `{ set = { theme = "light", lang = "ja", wrist_design = "ring", color = "pink", clock = "06:26:13" } }` | 設定と時計を変える（どれも省ける。`color` は `design::Accent::PRESETS` の名前）                                                                                                                                                |
+| `{ set = { theme = "light", lang = "ja", wrist_design = "zoom", color = "pink", clock = "06:26:13" } }` | 設定と時計を変える（どれも省ける。`color` は `design::Accent::PRESETS` の名前）                                                                                                                                                |
 | `{ text = { "tutorial.practice_title" = "nyaw" } }`                                                     | 文言を差し替える                                                                                                                                                                                                               |
 | `"panels"`                                                                                              | 見えているパネル（鍵、役割、幅、画素数）を表示する。役割の決まりを書く手がかり                                                                                                                                                 |
 | `{ run = "open_desktop" }`                                                                              | `[sequences]` の手順を差し込む                                                                                                                                                                                                 |
