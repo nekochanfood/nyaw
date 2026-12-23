@@ -168,7 +168,7 @@ function Details() {
           />
         }
         action={
-          <ButtonLink to="/$locale/support" params={{ locale }} variant="card" size="xl">
+          <ButtonLink to="/$locale/donate" params={{ locale }} variant="card" size="xl">
             {t("support_more")}
           </ButtonLink>
         }

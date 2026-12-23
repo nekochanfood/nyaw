@@ -2,7 +2,7 @@ import { docsPagePaths } from "@/docs/source";
 import { locales } from "@/i18n/config";
 
 /** 言語を除いたページのパス。sitemap.xml に載せる */
-export const PAGES = ["/", "/about", "/download", "/support", ...docsPagePaths()];
+export const PAGES = ["/", "/about", "/download", "/donate", ...docsPagePaths()];
 
 const url = (origin: string, locale: string, page: string) =>
   `${origin}/${locale}${page === "/" ? "" : page}`;

@@ -7,14 +7,14 @@
     "not_found_title": "Page not found",
     "about_title": "About",
     "about_description": "Everything nyaw brings into VR, from mirrored windows to notifications on your wrist.",
-    "support_title": "Support",
-    "support_description": "Help with nyaw, and where to send bug reports and questions."
+    "donate_title": "Donate",
+    "donate_description": "Donate through GitHub Sponsors to help keep nyaw free and in active development."
   },
   "nav": {
     "about": "About",
     "download": "Download",
     "docs": "Docs",
-    "support": "Support",
+    "donate": "Donate",
     "github": "GitHub",
     "skip": "Skip to content",
     "language": "Change language",
@@ -36,10 +36,10 @@
     "vision_heading": "Use nyaw in the environment you prefer",
     "vision_body": "Our goal is to let you use a VR overlay on your PC with the operating system, runtime and window manager you prefer.",
     "platforms": "Supported environments",
-    "support_label": "Support",
+    "support_label": "Get involved",
     "support_heading": "Help improve nyaw",
     "support_body": "nyaw is a personal project. You can support development by reporting bugs, suggesting improvements, contributing code or making a donation.",
-    "support_more": "Learn more",
+    "support_more": "Donate",
     "highlights_heading": "What you can do with nyaw",
     "highlights_prev": "Previous feature",
     "highlights_next": "Next feature",
@@ -101,5 +101,11 @@
   "not_found": {
     "title": "Page not found",
     "home": "Back to home"
+  },
+  "donate": {
+    "heading": "Help keep nyaw free",
+    "body": "I build and maintain nyaw as a personal project. If nyaw makes your time in VR a little easier, please consider donating so I can keep fixing bugs and adding features.",
+    "action": "Donate via GitHub Sponsors",
+    "note": "Donations are optional. Every feature is free for everyone."
   }
 }

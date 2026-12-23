@@ -19,7 +19,7 @@ describe("seoFile", () => {
       "/ja",
       "/en/about",
       "/ja/download",
-      "/en/support",
+      "/en/donate",
       "/en/docs",
       "/ja/docs/updates",
     ]) {

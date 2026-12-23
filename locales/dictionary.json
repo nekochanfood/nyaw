@@ -1,5 +1,10 @@
 [
   {
+    "note": "開発の継続を支えるためにお金を贈る",
+    "en": { "use": "Donate", "partOfSpeech": "Verb" },
+    "ja": { "use": "寄付する", "partOfSpeech": "Verb" }
+  },
+  {
     "note": "更新の案内で現在より新しいバージョンを示す",
     "en": { "use": "New", "partOfSpeech": "Adjective" },
     "ja": { "use": "新しい", "partOfSpeech": "Adjective" }

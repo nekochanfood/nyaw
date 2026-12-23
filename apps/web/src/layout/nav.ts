@@ -8,6 +8,6 @@ export function useNavItems() {
     { label: t("about"), to: "/$locale/about", hash: undefined, params: { locale } },
     { label: t("download"), to: "/$locale/download", hash: undefined, params: { locale } },
     { label: t("docs"), to: "/$locale/docs/$", hash: undefined, params: { locale, _splat: "" } },
-    { label: t("support"), to: "/$locale/support", hash: undefined, params: { locale } },
+    { label: t("donate"), to: "/$locale/donate", hash: undefined, params: { locale } },
   ] as const;
 }

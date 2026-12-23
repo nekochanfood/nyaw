@@ -50,6 +50,8 @@ describe("localeRedirect", () => {
 
   it("名前を変えたページの古いパスは、新しいパスへ転送する", () => {
     for (const [from, to] of [
+      ["/ja/support/?ref=x", "/ja/donate?ref=x"],
+      ["/support", "/en/donate"],
       ["/en/features", "/en/about"],
       ["/ja/features?ref=x", "/ja/about?ref=x"],
       ["/en/docs/plugins", "/en/docs/plugins/overview"],
