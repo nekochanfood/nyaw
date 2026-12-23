@@ -29,7 +29,7 @@ pub struct Adding {
     /// 画面を開いた回数。読み終えた `registered` を、読み始めたときの画面にだけ入れる。
     load: u64,
     focus: std::cell::OnceCell<gpui::FocusHandle>,
-    scroll: UniformListScrollHandle,
+    pub(crate) scroll: UniformListScrollHandle,
 }
 
 impl Adding {
@@ -275,6 +275,7 @@ pub(crate) fn languages_page(s: &Settings, theme: &Theme, cx: &mut Context<Setti
     let list = long_list(
         theme,
         &s.adding.scroll,
+        &s.hero(Some(crate::Page::AddKeyboard)),
         count,
         cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
             let theme = Theme::current(cx);
@@ -503,16 +504,18 @@ pub(crate) fn text_field(
         .child(text)
 }
 
-/// 数百行の一覧のカード。見える行だけを組み、カードの中でスクロールする。
+/// 数百行の一覧のカード。見える行だけを組み、カードの中でスクロールする。`hero` は載せる画面の大きな見出し。
 pub(crate) fn long_list(
     theme: &Theme,
     scroll: &UniformListScrollHandle,
+    hero: &crate::hero::Hero,
     count: usize,
     rows: impl Fn(std::ops::Range<usize>, &mut Window, &mut gpui::App) -> Vec<Div> + 'static,
 ) -> Div {
     let bars = scroll.0.borrow().base_handle.clone();
     div().flex_1().min_h_0().child(
         components::card(theme)
+            .debug_selector(|| "long-list-card".into())
             .relative()
             .size_full()
             .child(
@@ -520,6 +523,7 @@ pub(crate) fn long_list(
                     .track_scroll(scroll)
                     .size_full(),
             )
+            .child(hero.receiver(&bars, true))
             .child(
                 components::scrollbars(theme, "long-list-bars", &bars).corner_radius(radius::LG),
             ),

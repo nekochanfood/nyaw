@@ -36,7 +36,7 @@ pub struct Opened {
     kind: usize,
     /// 登録を頼んで、結果を待っている単語。
     adding: Option<Adding>,
-    scroll: UniformListScrollHandle,
+    pub(crate) scroll: UniformListScrollHandle,
 }
 
 /// 登録を頼んだ単語と、その変更の番号（[`edit_engine`]）、そのときの欄の文字列。
@@ -288,6 +288,7 @@ pub(crate) fn words_page(
         _ => keyboards::long_list(
             theme,
             &s.engine.scroll,
+            &s.hero(Some(crate::Page::EngineWords)),
             count,
             cx.processor(move |_, range: std::ops::Range<usize>, _, cx| {
                 let theme = Theme::current(cx);
