@@ -442,6 +442,29 @@ fn a_spinner_shows_while_decoding(cx: &mut TestAppContext) {
     assert!(!commands(cx, 2).contains(&PanelCommand::Close));
 }
 
+/// ガイドは、1 行の HUD に共通の見かけの大きさ（[`components::HUD_PX_PER_RAD`]）で見える。
+#[test]
+fn the_guide_looks_as_large_as_the_other_huds() {
+    let px_per_rad = PX_PER_M * DISTANCE.hypot(HEIGHT);
+    let ratio = px_per_rad / components::HUD_PX_PER_RAD;
+    assert!((ratio - 1.0).abs() < 0.01, "{px_per_rad}");
+}
+
+/// ガイドの面は文言の幅に合わせ、アイコンの左と文言の右の余白をそろえる。
+#[gpui::test]
+fn the_guide_has_equal_side_margins(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, _| QrPanel::new(2, WeakEntity::new_invalid()));
+    cx.simulate_resize(gpui::size(px(PANEL_PX.0 as f32), px(PANEL_PX.1 as f32)));
+    let [card, mark, text] =
+        ["qr-guide-card", "qr-guide-mark", "qr-guide"].map(|s| cx.debug_bounds(s).unwrap());
+    let left = mark.left() + px(components::HUD_GAP) - card.left();
+    let right = card.right() - text.right();
+    assert!((left - right).abs() <= px(1.0), "{left} {right}");
+    // 描いた幅を、次の段へ変わり始める幅として覚える。
+    let width = view.read_with(cx, |v, _| v.width().0);
+    assert!((px(width) - card.size.width).abs() < px(0.1), "{width}");
+}
+
 /// 段が変わると、前の中身をフェードアウトしてから新しい中身を出し、その間に面の幅を前の段の幅から新しい段の幅へ
 /// 伸び縮みさせる。
 #[gpui::test]
@@ -450,12 +473,14 @@ fn the_panel_resizes_between_stages(cx: &mut TestAppContext) {
     cx.update(|_, cx| cx.set_global(design::Motion::default()));
     drive::hold();
     let view = cx.update(|_, cx| bar.read(cx).qr.view.clone().unwrap().1.upgrade().unwrap());
-    assert_eq!(cx.update(|_, cx| view.read(cx).width().0), GUIDE_W);
+    // このテストではガイドを描かないので、描いて測った幅の代わりを入れる。
+    let guide_w = 592.0;
+    cx.update(|_, cx| view.read(cx).guide_width.set(guide_w));
     release(cx, Capture::Image(qr_image()));
     // 変わり始め: 幅はガイドのまま、前の中身（ガイド）を残す。
     let (width, t, moving) = cx.update(|_, cx| view.read(cx).width());
     assert!(
-        moving && t < 0.01 && (width - GUIDE_W).abs() < 1.0,
+        moving && t < 0.01 && (width - guide_w).abs() < 1.0,
         "{width} {t}"
     );
     assert!(cx.update(|_, cx| matches!(view.read(cx).previous, Some(Stage::Guide))));
@@ -463,12 +488,11 @@ fn the_panel_resizes_between_stages(cx: &mut TestAppContext) {
     let half = Motion::Move.duration_ms() / 2;
     drive::advance(std::time::Duration::from_millis(half));
     let (width, _, moving) = cx.update(|_, cx| view.read(cx).width());
-    assert!(moving && READING_W < width && width < GUIDE_W, "{width}");
+    assert!(moving && READING_W < width && width < guide_w, "{width}");
     // 終わるとスピナーの幅。
     drive::advance(std::time::Duration::from_millis(half + 50));
     let (width, _, moving) = cx.update(|_, cx| view.read(cx).width());
     assert!(!moving && (width - READING_W).abs() < 0.01, "{width}");
-    const { assert!(READING_W < GUIDE_W && GUIDE_W < RESULT_W) };
 }
 
 /// 結果の中身（読めたか、切り抜いた絵があるか、絵のパネル）。

@@ -25,13 +25,12 @@ const PANEL_PX: (u32, u32) = (
     (components::NAV_BAR_HEIGHT + 2.0 * components::PANEL_MARGIN) as u32,
 );
 const PX_PER_M: f32 = 1200.0;
-/// 鍵のアイコンと、それを囲む円の大きさ・太さ（px）。
-const ICON_PX: f32 = 28.0;
-const RING_PX: f32 = components::NAV_BAR_HEIGHT - 2.0 * spacing::SM;
+/// 鍵のアイコンを囲む円の大きさ・太さ（px）。
+const RING_PX: f32 = components::HUD_MARK;
 const RING_STROKE: f32 = 4.0;
 /// 文言の欄の幅の上限（px）。中身がこれより短ければ、そこで止まる。
 const TEXT_MAX: f32 =
-    PANEL_PX.0 as f32 - 2.0 * components::PANEL_MARGIN - RING_PX - 3.0 * spacing::MD;
+    PANEL_PX.0 as f32 - 2.0 * components::PANEL_MARGIN - RING_PX - 2.0 * spacing::SM;
 
 /// HUD に出す文言。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -341,7 +340,7 @@ impl Render for FocusHud {
                         r,
                     ))
             }))
-            .child(design::icon(icon).size(px(ICON_PX * scale * icon_scale)));
+            .child(design::icon(icon).size(px(components::HUD_ICON * scale * icon_scale)));
         let mut capsule = components::card_panel_fit(&theme)
             .rounded(px(design::radius::FULL))
             .flex_none()
@@ -363,8 +362,7 @@ impl Render for FocusHud {
                     .opacity(grow.clamp(0.0, 1.0))
                     .child(
                         div()
-                            .pl(px(spacing::MD))
-                            .pr(px(spacing::SM))
+                            .pr(px(components::HUD_GAP))
                             .text_size(px(font_size::MD))
                             .child(message.text(cx)),
                     ),

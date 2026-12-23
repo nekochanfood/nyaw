@@ -4,6 +4,7 @@
 //! 入れ替え、大きさも伸び縮みさせる）。結果は X か、ダッシュボードを開いて閉じると消える。
 //! 枠の中を写し取れないランタイム（`PanelControl::capture_available` が偽）では、ボタンを出さない。
 
+use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -12,7 +13,7 @@ use design::components::{self, Variant};
 use design::{Theme, drive, font_size, icons, spacing};
 use gpui::{
     AnyElement, App, Context, FontWeight, IntoElement, RenderImage, SharedString, WeakEntity,
-    Window, div, img, prelude::*, px,
+    Window, canvas, div, img, prelude::*, px,
 };
 use kernel::audio::Sound;
 use kernel::vr::{MirrorImage, Pose, Vec2, Vec3};
@@ -33,8 +34,7 @@ const PANEL_PX: (u32, u32) = (
 );
 const MULTI_HEIGHT: u32 = PANEL_PX.1 + (components::NAV_BAR_HEIGHT + spacing::SM) as u32;
 const PX_PER_M: f32 = 1200.0;
-/// 段ごとの面の幅（px）: ガイド、スピナー（正方形）、結果（パネルいっぱい）。
-const GUIDE_W: f32 = 592.0;
+/// 段ごとの面の幅（px）: スピナー（正方形）、結果（パネルいっぱい）。ガイドは文言の幅に合わせる。
 const READING_W: f32 = components::NAV_BAR_HEIGHT;
 const RESULT_W: f32 = PANEL_PX.0 as f32 - 2.0 * components::PANEL_MARGIN;
 /// スピナーの大きさ（px）。
@@ -436,17 +436,6 @@ enum Stage {
     Result(Shown),
 }
 
-impl Stage {
-    /// 面の幅（px）。
-    fn width(&self) -> f32 {
-        match self {
-            Stage::Guide => GUIDE_W,
-            Stage::Reading => READING_W,
-            Stage::Result(_) => RESULT_W,
-        }
-    }
-}
-
 /// 結果: 閉じる、読んだ文字（読めなければ理由）、コピー、デバッグ（デバッグビルドだけ）、開く（URL のときだけ）。
 struct Shown {
     outcome: Result<Vec<String>, Failure>,
@@ -489,6 +478,8 @@ struct QrPanel {
     /// 変わる前の面の幅（px）と、変わり具合（0 から 1）。
     from_width: f32,
     change: Transition,
+    /// 直前に描いたガイドの面の幅（px）。
+    guide_width: Rc<Cell<f32>>,
 }
 
 impl QrPanel {
@@ -498,15 +489,21 @@ impl QrPanel {
             panel,
             stage: Stage::Guide,
             previous: None,
-            from_width: GUIDE_W,
+            from_width: RESULT_W,
             change: Transition::rest(1.0),
+            guide_width: Rc::new(Cell::new(RESULT_W)),
         }
     }
 
     /// 今の面の幅（px）と、変わっている途中か。
     fn width(&self) -> (f32, f32, bool) {
         let (t, moving) = self.change.at(drive::now());
-        let width = self.from_width + (self.stage.width() - self.from_width) * t;
+        let to = match self.stage {
+            Stage::Guide => self.guide_width.get(),
+            Stage::Reading => READING_W,
+            Stage::Result(_) => RESULT_W,
+        };
+        let width = self.from_width + (to - self.from_width) * t;
         (width, t, moving)
     }
 
@@ -560,17 +557,7 @@ impl QrPanel {
         let theme = Theme::current(cx);
         let base = div().absolute().inset_0().flex().items_center();
         match stage {
-            Stage::Guide => base
-                .justify_center()
-                .gap(px(spacing::MD))
-                .child(design::icon(&icons::QR_CODE).size(px(font_size::LG)))
-                .child(
-                    div()
-                        .debug_selector(|| "qr-guide".into())
-                        .text_size(px(font_size::MD))
-                        .child(i18n::t(cx, "qr.guide")),
-                )
-                .into_any_element(),
+            Stage::Guide => Self::guide(cx).absolute().inset_0().into_any_element(),
             Stage::Reading => base
                 .justify_center()
                 .debug_selector(|| "qr-reading".into())
@@ -578,6 +565,33 @@ impl QrPanel {
                 .into_any_element(),
             Stage::Result(shown) => self.result(shown, cx).into_any_element(),
         }
+    }
+
+    /// ガイドの中身。余白と間隔は、フォーカスモードの表示と同じ寸法（[`components::HUD_MARK`]）で決める。
+    fn guide(cx: &App) -> gpui::Div {
+        div()
+            .flex()
+            .items_center()
+            .px(px(spacing::SM))
+            .child(
+                div()
+                    .debug_selector(|| "qr-guide-mark".into())
+                    .flex_none()
+                    .size(px(components::HUD_MARK))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(design::icon(&icons::QR_CODE).size(px(components::HUD_ICON))),
+            )
+            .child(
+                div()
+                    .debug_selector(|| "qr-guide".into())
+                    .min_w_0()
+                    .truncate()
+                    .mr(px(components::HUD_GAP))
+                    .text_size(px(font_size::MD))
+                    .child(i18n::t(cx, "qr.guide")),
+            )
     }
 
     fn retry(&self, cx: &mut App) {
@@ -774,10 +788,34 @@ impl Render for QrPanel {
                 .rounded(px(design::radius::FULL))
                 .relative()
                 .flex_none()
-                .w(px(width))
                 .h(px(components::NAV_BAR_HEIGHT))
                 .overflow_hidden()
         };
+        // ガイドは最初の段なので、伸び縮みの途中では描かない。文言の幅に任せ、次の段へ変わり始める幅として測っておく。
+        if matches!(self.stage, Stage::Guide) {
+            let measured = self.guide_width.clone();
+            return div()
+                .size_full()
+                .px(px(components::PANEL_MARGIN))
+                .flex()
+                .items_center()
+                .justify_center()
+                .child(
+                    capsule()
+                        .debug_selector(|| "qr-guide-card".into())
+                        .max_w_full()
+                        .child(Self::guide(cx).h_full())
+                        .child(
+                            canvas(
+                                move |bounds, _, _| measured.set(f32::from(bounds.size.width)),
+                                |_, _, _, _| {},
+                            )
+                            .absolute()
+                            .inset_0(),
+                        ),
+                );
+        }
+        let capsule = || capsule().w(px(width));
         let mut card = capsule();
         if let Some(previous) = self.previous.as_ref().filter(|_| fade_out > 0.0) {
             card = card.child(
