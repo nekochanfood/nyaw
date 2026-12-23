@@ -55,6 +55,8 @@ pub fn mark(id: impl Into<SharedString>, radius: Pixels, cx: &App) -> Option<imp
     wanted(&id, cx).then(|| {
         canvas(
             move |bounds, window, cx| {
+                // 書き込んだ範囲は描画のたびに取り出されるので、動く層（`components::layer`）の中でも毎回書き込む。
+                window.pin_layer();
                 let at = window.window_handle().window_id();
                 let found = cx.default_global::<Spots>().found.entry(at).or_default();
                 found.retain(|s| s.id != id);

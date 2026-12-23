@@ -14,6 +14,7 @@ use palette::{FromColor, Mix, Oklab, Srgb, color_difference::Wcag21RelativeContr
 
 mod carousel;
 mod color;
+mod layer;
 mod markdown;
 mod navigation;
 mod reorder;
@@ -25,6 +26,7 @@ mod tooltip;
 mod wizard;
 pub use carousel::{Carousel, Place, Shape, arc, carousel};
 pub use color::{accent_row, accent_sliders, swatch};
+pub use layer::layer;
 pub use markdown::markdown;
 pub use navigation::{Navigation, navigation};
 pub use reorder::{HOLD as REORDER_HOLD, reorder_list};

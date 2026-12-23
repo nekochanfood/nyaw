@@ -124,6 +124,8 @@ pub struct Navigation<P: Clone + PartialEq + 'static> {
     fade_shift: Option<f32>,
     /// スワイプバックを受け付ける。
     swipe: bool,
+    /// 画面の中身が、時刻で変わっている。
+    changing: bool,
 }
 
 impl<P: Clone + PartialEq + 'static> Navigation<P> {
@@ -136,6 +138,13 @@ impl<P: Clone + PartialEq + 'static> Navigation<P> {
     /// スワイプバックを受け付けない（ページは指に付いて動かない。戻るのはボタンだけ）。
     pub fn without_swipe_back(mut self) -> Self {
         self.swipe = false;
+        self
+    }
+
+    /// 画面の中身に渡す値（混ぜている途中の色など）が時刻で変わっている間は `true` にする。動いている間も中身を
+    /// 使い回さず、毎フレーム組み立てる（[`super::layer`]）。中身が自分で描き直しを頼むものには要らない。
+    pub fn changing(mut self, changing: bool) -> Self {
+        self.changing = changing;
         self
     }
 
@@ -172,6 +181,7 @@ pub fn navigation<P: Clone + PartialEq + 'static>(
         right_radius: 0.0,
         fade_shift: None,
         swipe: true,
+        changing: false,
     }
 }
 
@@ -186,6 +196,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
             right_radius,
             fade_shift,
             swipe,
+            changing,
         } = self;
         let animated = crate::drive::animated(cx);
         let now = crate::drive::now();
@@ -268,6 +279,8 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                 }
                 let s = state.clone();
                 let back = on_back.clone();
+                // スワイプの続きは画面を動かすだけなので、中身は描き直さない（[`super::layer`]）。
+                let view = window.current_view();
                 window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
                     let ScrollDelta::Pixels(d) = e.delta else {
                         return;
@@ -301,7 +314,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                                     *velocity = *velocity * 0.5 + dx * 0.5;
                                 }
                             });
-                            window.refresh();
+                            window.redraw_view(view);
                         }
                         (DispatchPhase::Capture, Gesture::Coasting, TouchPhase::Ended) => {
                             cx.stop_propagation();
@@ -417,7 +430,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                                     *o = next;
                                 }
                             });
-                            window.refresh();
+                            window.redraw_view(view);
                         }
                         _ => {}
                     }
@@ -478,15 +491,24 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
         .size_full();
 
         let page = |p: &P, level: usize, x: f32, alpha: f32, window: &mut Window, cx: &mut App| {
+            let (p, render) = (p.clone(), render.clone());
+            let content = super::layer(
+                // 同じビューに積み重ねを 2 つ置いても、画面を取り違えない。
+                (ElementId::from((id, level)), "content"),
+                (moving || swiping) && !changing,
+                move |window, cx| render(&p, window, cx),
+                window,
+                cx,
+            );
             let mut d = div()
-                .id(ElementId::NamedInteger("nav-page".into(), level as u64))
+                .id(("nav-page", level))
                 .absolute()
                 .top_0()
                 .bottom_0()
                 .w_full()
                 .left(px(x))
                 .bg(rgba(background))
-                .child(render(p, window, cx));
+                .child(content);
             if alpha < 1.0 {
                 d = d.opacity(alpha);
             }

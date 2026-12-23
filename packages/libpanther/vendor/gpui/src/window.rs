@@ -54,7 +54,7 @@ use std::{
     hash::{Hash, Hasher},
     marker::PhantomData,
     mem,
-    ops::{DerefMut, Range},
+    ops::{Add, DerefMut, Range, Sub},
     rc::Rc,
     sync::{
         Arc, Weak,
@@ -126,6 +126,8 @@ struct WindowInvalidatorInner {
     pub dirty: bool,
     pub draw_phase: DrawPhase,
     pub dirty_views: FxHashSet<EntityId>,
+    /// PANTHER: views to render again although nothing notified them ([`Window::redraw_view`]).
+    pub redrawn_views: FxHashSet<EntityId>,
     pub update_count: usize,
     #[cfg(feature = "profiler")]
     pub frame_dirty: FrameDirtyAccumulator,
@@ -167,6 +169,7 @@ impl WindowInvalidator {
                 dirty: true,
                 draw_phase: DrawPhase::None,
                 dirty_views: FxHashSet::default(),
+                redrawn_views: FxHashSet::default(),
                 update_count: 0,
                 #[cfg(feature = "profiler")]
                 frame_dirty: FrameDirtyAccumulator::default(),
@@ -270,6 +273,11 @@ impl WindowInvalidator {
 
     pub fn take_views(&self) -> FxHashSet<EntityId> {
         mem::take(&mut self.inner.borrow_mut().dirty_views)
+    }
+
+    /// PANTHER: the views passed to [`Window::redraw_view`] since the last draw.
+    fn take_redrawn_views(&self) -> FxHashSet<EntityId> {
+        mem::take(&mut self.inner.borrow_mut().redrawn_views)
     }
 
     pub fn replace_views(&self, views: FxHashSet<EntityId>) {
@@ -1270,6 +1278,21 @@ pub struct Window {
     pub(crate) tooltip_bounds: Option<TooltipBounds>,
     pub(crate) next_frame_callbacks: Rc<RefCell<Vec<FrameCallback>>>,
     pub(crate) dirty_views: FxHashSet<EntityId>,
+    /// PANTHER: what was notified for the frame being drawn (`dirty_views` without their ancestors and
+    /// without [`Self::redraw_view`]).
+    notified_views: FxHashSet<EntityId>,
+    /// PANTHER: the frame being drawn renders everything again. Unlike `refreshing`, not set below a view
+    /// that is rendered again.
+    pub(crate) frame_refreshing: bool,
+    /// PANTHER: the number of the frame being drawn.
+    pub(crate) frame_number: u64,
+    /// PANTHER: an [`Entity::layer`](crate::Entity::layer) was drawn away from where it was rendered in the last
+    /// frame.
+    pub(crate) layers_moved: bool,
+    /// PANTHER: [`Self::pin_layer`] was called since the innermost layer started to render.
+    pub(crate) layer_pinned: bool,
+    /// PANTHER: something took the press that is still held (it stopped the propagation), so it may follow the pointer.
+    pub(crate) press_taken: bool,
     focus_listeners: SubscriberSet<(), AnyWindowFocusListener>,
     pub(crate) focus_lost_listeners: SubscriberSet<(), AnyObserver>,
     focus_lost_path: SmallVec<[FocusId; 8]>,
@@ -2171,6 +2194,12 @@ impl Window {
             next_tooltip_id: TooltipId::default(),
             tooltip_bounds: None,
             dirty_views: FxHashSet::default(),
+            notified_views: FxHashSet::default(),
+            frame_refreshing: false,
+            frame_number: 0,
+            layers_moved: false,
+            layer_pinned: false,
+            press_taken: false,
             focus_listeners: SubscriberSet::new(),
             focus_lost_listeners: SubscriberSet::new(),
             focus_lost_path: SmallVec::new(),
@@ -2293,7 +2322,12 @@ impl ContentMask<Pixels> {
             exponent: self.exponent,
         }
     }
+}
 
+impl<P> ContentMask<P>
+where
+    P: Copy + Debug + Default + PartialEq + PartialOrd + Add<P, Output = P> + Sub<P, Output = P>,
+{
     /// Intersect the content mask with the given content mask.
     /// The rounded clip is a single level: this mask's if it has one, else `other`'s.
     pub fn intersect(&self, other: &Self) -> Self {
@@ -2304,6 +2338,15 @@ impl ContentMask<Pixels> {
             round: rounded.round,
             radii: rounded.radii,
             exponent: rounded.exponent,
+        }
+    }
+
+    /// PANTHER: the mask moved by `offset`.
+    pub(crate) fn moved(&self, offset: Point<P>) -> Self {
+        ContentMask {
+            bounds: self.bounds + offset,
+            round: self.round + offset,
+            ..*self
         }
     }
 }
@@ -3506,6 +3549,9 @@ impl Window {
             self.refresh();
         }
         self.invalidate_entities();
+        self.frame_refreshing = self.refreshing;
+        self.frame_number += 1;
+        self.layers_moved = false;
         cx.entities.clear_accessed();
         debug_assert!(self.rendered_entity_stack.is_empty());
         self.invalidator.set_dirty(false);
@@ -3663,7 +3709,12 @@ impl Window {
     }
 
     fn invalidate_entities(&mut self) {
+        for entity in self.invalidator.take_redrawn_views() {
+            self.mark_view_dirty(entity);
+        }
         let mut views = self.invalidator.take_views();
+        self.notified_views.clear();
+        self.notified_views.extend(&views);
         for entity in views.drain() {
             self.mark_view_dirty(entity);
         }
@@ -4129,13 +4180,26 @@ impl Window {
     }
 
     pub(crate) fn reuse_paint(&mut self, range: Range<PaintIndex>) {
+        self.reuse_paint_records(range.clone(), Point::default());
+        self.next_frame.scene.replay(
+            range.start.scene_index..range.end.scene_index,
+            &self.rendered_frame.scene,
+        );
+    }
+
+    /// PANTHER: [`Self::reuse_paint`] without the scene, for something that moved by `offset` since the last frame.
+    pub(crate) fn reuse_paint_records(
+        &mut self,
+        range: Range<PaintIndex>,
+        #[cfg_attr(not(any(test, feature = "test-support")), expect(unused))] offset: Point<Pixels>,
+    ) {
         // Cached elements still exist in the frame even when their paint methods don't run.
         #[cfg(any(test, feature = "test-support"))]
         for (selector, bounds) in &self.rendered_frame.debug_bounds_records
             [range.start.debug_bounds_index..range.end.debug_bounds_index]
         {
             self.next_frame
-                .record_debug_bounds(selector.clone(), *bounds);
+                .record_debug_bounds(selector.clone(), *bounds + offset);
         }
         self.next_frame.cursor_styles.extend(
             self.rendered_frame.cursor_styles
@@ -4168,10 +4232,25 @@ impl Window {
 
         self.text_system
             .reuse_layouts(range.start.line_layout_index..range.end.line_layout_index);
-        self.next_frame.scene.replay(
-            range.start.scene_index..range.end.scene_index,
-            &self.rendered_frame.scene,
-        );
+    }
+
+    /// PANTHER: the hitboxes prepainted in `range` of the frame being drawn.
+    pub(crate) fn hitboxes_mut(&mut self, range: &Range<PrepaintStateIndex>) -> &mut [Hitbox] {
+        &mut self.next_frame.hitboxes[range.start.hitboxes_index..range.end.hitboxes_index]
+    }
+
+    /// PANTHER: clips what was deferred in `range` of the frame being drawn. Returns whether there was any.
+    pub(crate) fn clip_deferred(
+        &mut self,
+        range: &Range<PrepaintStateIndex>,
+        mask: &ContentMask<Pixels>,
+    ) -> bool {
+        let deferred = &mut self.next_frame.deferred_draws
+            [range.start.deferred_draws_index..range.end.deferred_draws_index];
+        for clip in deferred.iter_mut().filter_map(|d| d.content_mask.as_mut()) {
+            *clip = clip.intersect(mask);
+        }
+        !deferred.is_empty()
     }
 
     /// Push a text style onto the stack, and call a function with that style active.
@@ -5495,8 +5574,63 @@ impl Window {
     /// asked for the next frame (an animation driven by the frame loop).
     pub fn redraw_view(&self, view: EntityId) {
         let mut inner = self.invalidator.inner.borrow_mut();
-        inner.dirty_views.insert(view);
-        inner.dirty = true;
+        inner.redrawn_views.insert(view);
+        drop(inner);
+        self.invalidator.set_dirty(true);
+    }
+
+    /// PANTHER: whether the view being rendered only shows the next moment of a movement: neither it nor a
+    /// view around it was notified, and the window was not refreshed (it asked with [`Self::redraw_view`],
+    /// or a view inside it changed). What it passes to its children is then what it passed the last time.
+    pub fn only_redrawn(&self) -> bool {
+        !self.frame_refreshing
+            && !self
+                .rendered_entity_stack
+                .iter()
+                .any(|view| self.notified_views.contains(view))
+    }
+
+    /// PANTHER: what is prepainted now tells something outside where it is, so the
+    /// [`Entity::layer`](crate::Entity::layer)s around it are rendered in every frame.
+    pub fn pin_layer(&mut self) {
+        self.invalidator.debug_assert_prepaint();
+        self.layer_pinned = true;
+    }
+
+    /// PANTHER: whether one of `entities` was notified for the frame being drawn.
+    pub(crate) fn any_notified(&self, entities: &FxHashSet<EntityId>) -> bool {
+        !self.notified_views.is_disjoint(entities)
+    }
+
+    /// PANTHER: runs `f` without the clip of what is around it.
+    pub(crate) fn without_content_mask<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        // Larger than any window, and small enough that whole pixels stay exact.
+        const FAR: Pixels = Pixels(1_000_000.0);
+        self.content_mask_stack
+            .push(ContentMask::from_bounds(Bounds::from_corners(
+                point(-FAR, -FAR),
+                point(FAR, FAR),
+            )));
+        let result = f(self);
+        self.content_mask_stack.pop();
+        result
+    }
+
+    /// PANTHER: how a layer that moved by `offset` since it was recorded is painted here.
+    pub(crate) fn moved(&self, offset: Point<ScaledPixels>) -> crate::scene::Moved {
+        crate::scene::Moved {
+            offset,
+            mask: self.snapped_content_mask(),
+            path_mask: self.content_mask().scale(self.scale_factor()),
+            opacity: self.element_opacity(),
+        }
+    }
+
+    /// PANTHER: whether what is painted now can be recorded and replayed elsewhere: it is not rotated, and
+    /// not in a group (which draws glyphs in another way).
+    pub(crate) fn can_record(&self) -> bool {
+        self.element_transformation == TransformationMatrix::unit()
+            && !self.next_frame.scene.in_group()
     }
 
     #[inline]
@@ -6077,6 +6211,17 @@ impl Window {
     }
 
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
+        // PANTHER: what takes a press or a slide compares its position with bounds kept from the last prepaint, which
+        // a moved layer did not run.
+        let starts = event.is::<crate::MouseDownEvent>()
+            || event
+                .downcast_ref::<crate::ScrollWheelEvent>()
+                .is_some_and(|e| e.touch_phase == crate::TouchPhase::Started);
+        if starts && self.layers_moved {
+            self.refresh();
+            self.draw(cx).clear(cx);
+        }
+
         let hit_test = self.rendered_frame.hit_test(self.mouse_position());
         if hit_test != self.mouse_hit_test {
             self.mouse_hit_test = hit_test;
@@ -6114,6 +6259,11 @@ impl Window {
         }
 
         self.rendered_frame.mouse_listeners = mouse_listeners;
+        if event.is::<crate::MouseDownEvent>() {
+            self.press_taken = !cx.propagate_event;
+        } else if event.is::<MouseUpEvent>() || event.is::<crate::MouseExitEvent>() {
+            self.press_taken = false;
+        }
 
         if cx.has_active_drag() {
             if event.is::<MouseMoveEvent>() {

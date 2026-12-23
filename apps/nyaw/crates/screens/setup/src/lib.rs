@@ -285,6 +285,8 @@ struct Look {
     theme: Theme,
     /// 最初の画面のイントロの進み具合。
     stage: Stage,
+    /// `theme` か `stage` が、時刻で変わっている途中か。
+    changing: bool,
 }
 
 /// ステップ `step` の画面 1 枚。現在の設定（[`PanelControl::settings`]）から選択中の項目を示す。
@@ -295,7 +297,7 @@ fn page(
     window: &mut Window,
     cx: &mut App,
 ) -> Div {
-    let Look { theme, stage } = look;
+    let Look { theme, stage, .. } = look;
     let now = ui::settings(cx);
     let (panel, language_open, watch, preview, preview_open, done_at) = {
         let v = wizard.read(cx);
@@ -759,10 +761,15 @@ impl SetupWizard {
         let theme = Theme::current(cx).blend(Theme::branded(mode), brand);
         // 地の色は、ブランド化されたテーマのまま、丸が広がって塗り替わる（`wipe::Wipe`）
         let blending = branded && stage.brand < 1.0 && animated;
-        if fading || stage.moving || blending {
+        let changing = fading || stage.moving || blending;
+        if changing {
             drive::keep_drawing(window, cx);
         }
-        Look { theme, stage }
+        Look {
+            theme,
+            stage,
+            changing,
+        }
     }
 }
 
@@ -781,7 +788,8 @@ impl Render for SetupWizard {
         // 戻る操作は「戻る」ボタンのみ。ページ自体はスワイプで移動しない（色や文字盤の選択中に横スワイプで戻るのを防止する）。
         components::wizard_panel(&theme).child(
             components::navigation(&theme, "setup-nav", &stack, draw, |_, _| {})
-                .without_swipe_back(),
+                .without_swipe_back()
+                .changing(look.changing),
         )
     }
 }
@@ -789,6 +797,41 @@ impl Render for SetupWizard {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 最初の画面から移る間、画面の中身の色も、枠と同じく毎フレーム混ざっていく。
+    #[gpui::test]
+    fn the_page_fades_with_the_frame_around_it(cx: &mut gpui::TestAppContext) {
+        drive::hold();
+        let (wizard, cx) = cx.add_window_view(|_, _| SetupWizard::new(0));
+        // 時計を止めたまま待つと、ロゴの再生が次のコマを作り続ける。動かすのは開いた後からにし、以後は待たない。
+        cx.update(|_, cx| cx.set_global(design::Motion::default()));
+        let step = std::time::Duration::from_millis(40);
+        wizard.update(cx, |v, cx| {
+            v.go(true, &Settings::default());
+            cx.notify();
+        });
+        // 本番のフレームループと同じく、動きを頼んだビューだけを描き直す。`refresh` なら全体を組み立て直す。
+        let mut colors = |refresh: bool| {
+            cx.update(|window, cx| {
+                match refresh {
+                    true => window.refresh(),
+                    false => window.redraw_view(wizard.entity_id()),
+                }
+                window.draw(cx).clear(cx);
+                let quads = window.painted_quads();
+                let of = |q: &gpui::Quad| (q.background.as_solid(), q.border_color);
+                quads.iter().map(of).collect::<Vec<_>>()
+            })
+        };
+        let mut last = Vec::new();
+        for i in 0..4 {
+            drive::advance(step);
+            let drawn = colors(false);
+            assert_ne!(drawn, last, "frame {i} is still fading");
+            assert_eq!(drawn, colors(true), "frame {i}");
+            last = drawn;
+        }
+    }
 
     #[test]
     fn steps_start_with_the_welcome_and_end_with_done() {
