@@ -90,10 +90,13 @@ fn allowed(command: media::Command, m: &media::NowPlaying) -> Option<media::Comm
 }
 
 /// メディアの操作を、今の再生中のメディアで確かめてから送る。押した後に曲や受け付ける操作が替わっていれば、
-/// 今の状態に合わせる（できない操作は送らず、シークは今の曲の長さに収める）。ダッシュボードの再生中の画面も使う。
-pub fn send(command: media::Command, cx: &mut App) {
-    if let Some(command) = now(cx).and_then(|m| allowed(command, &m)) {
-        ui::request(Request::Media(command), cx)
+/// 今の状態に合わせる（できない操作は送らず、シークは今の曲の長さに収める）。`session` は操作を見せたときのセッションで、
+/// 替わっていれば送らない。ダッシュボードの再生中の画面も使う。
+pub fn send(session: &media::Session, command: media::Command, cx: &mut App) {
+    if let Some(m) = now(cx).filter(|m| m.session == *session)
+        && let Some(command) = allowed(command, &m)
+    {
+        ui::request(Request::Media(m.session.clone(), command), cx)
     }
 }
 
@@ -101,13 +104,19 @@ pub fn send(command: media::Command, cx: &mut App) {
 pub(crate) fn dispatch(calls: Vec<Call>, from: Option<PanelId>, cx: &mut App) {
     for call in calls {
         match call {
-            Call::Command(command) => send(command, cx),
+            Call::Command(command) => {
+                if let Some(m) = now(cx) {
+                    send(&m.session, command, cx)
+                }
+            }
             Call::OpenApp => match host(cx) {
                 Some(host) => host.open(from, cx),
-                None if now(cx).is_some_and(|m| m.controls.raise) => {
-                    ui::request(Request::Media(media::Command::Raise), cx)
+                None => {
+                    if let Some(m) = now(cx).filter(|m| m.controls.raise) {
+                        let raise = Request::Media(m.session.clone(), media::Command::Raise);
+                        ui::request(raise, cx)
+                    }
                 }
-                None => {}
             },
         }
     }

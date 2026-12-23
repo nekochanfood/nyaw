@@ -110,6 +110,7 @@ pub(crate) fn playing() -> std::sync::Arc<media::NowPlaying> {
             seek: true,
             raise: false,
         },
+        session: Default::default(),
         sessions: 1,
     })
 }

@@ -228,6 +228,7 @@ fn song() -> Arc<kernel::subsystems::media::NowPlaying> {
             seek: true,
             raise: true,
         },
+        session: Default::default(),
         sessions: 2,
     })
 }

@@ -19,7 +19,7 @@ use zbus::{
     zvariant::{DynamicType, ObjectPath, OwnedObjectPath, OwnedValue, Value},
 };
 
-use super::{Backend, Command, Controls, Image, Pick, Raw, fallback_name, picked};
+use super::{Backend, Command, Controls, Image, Raw, fallback_name, picked};
 
 /// プレイヤーのバス名の接頭辞。
 const PREFIX: &str = "org.mpris.MediaPlayer2.";
@@ -245,7 +245,7 @@ fn choose(playing: &[(&str, bool)], last: Option<&str>) -> Option<usize> {
 }
 
 impl Backend for Session {
-    fn read(&mut self, pick: Option<&Pick>) -> Option<Raw> {
+    fn read(&mut self, pick: Option<&super::Session>) -> Option<Raw> {
         // 取得に失敗したプレイヤー（終了した直後、応答なしなど）は一覧から除く。
         let mut candidates: Vec<Candidate> = self
             .players()

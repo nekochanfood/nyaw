@@ -83,6 +83,8 @@ pub struct NowPlaying {
     /// 背景（[`Self::backdrop`]）が明るいかどうか。前景のテキスト・部品の明暗を決定する際に使用する。背景なしの場合は `None`。
     pub light: Option<bool>,
     pub controls: Controls,
+    /// このメディアのセッション。操作と一緒に [`Media::send`] へ渡す。
+    pub session: Session,
     /// 再生中・一時停止中のメディアセッション数。2 以上の場合は [`Command::Switch`] で切り替え可能。
     pub sessions: usize,
 }
@@ -113,8 +115,9 @@ pub enum Command {
     Switch(bool),
 }
 
-/// 切り替えで選択されたセッション: アプリの ID と、同一 ID のセッション中でのインデックス（ブラウザはタブごとに生成される）。
-type Pick = (String, usize);
+/// セッションの識別子: アプリの ID と、同一 ID のセッション中でのインデックス（ブラウザはタブごとに生成される）。
+// ponytail: 同じ ID のセッションが閉じると後ろの番号が繰り上がり、別のタブを同じものと見なす。GSMTC にタブを見分ける ID は無い。
+pub type Session = (String, usize);
 
 /// OS への 1 回の問い合わせ結果（画像は読み込み前の状態）。
 #[derive(Debug, Clone, PartialEq)]
@@ -135,23 +138,26 @@ struct Raw {
 }
 
 impl Raw {
+    /// `i` 番目のセッションの識別子。
+    fn session(&self, i: usize) -> Session {
+        let id = &self.sessions[i];
+        let nth = self.sessions[..i].iter().filter(|s| *s == id).count();
+        (id.clone(), nth)
+    }
+
     /// 次（`forward`）または前のセッションを返す。セッションが 1 つのみの場合は `None`。
-    fn switched(&self, forward: bool) -> Option<Pick> {
+    fn switched(&self, forward: bool) -> Option<Session> {
         let n = self.sessions.len();
         if n < 2 {
             return None;
         }
         let i = (self.index + if forward { 1 } else { n - 1 }) % n;
-        let id = &self.sessions[i];
-        Some((
-            id.clone(),
-            self.sessions[..i].iter().filter(|s| *s == id).count(),
-        ))
+        Some(self.session(i))
     }
 }
 
 /// `sessions` 内で `pick` に該当するセッションのインデックスを返す。該当なし（終了済み）の場合は `None`。
-fn picked(sessions: &[String], pick: Option<&Pick>) -> Option<usize> {
+fn picked(sessions: &[String], pick: Option<&Session>) -> Option<usize> {
     let (id, nth) = pick?;
     sessions
         .iter()
@@ -165,7 +171,7 @@ fn picked(sessions: &[String], pick: Option<&Pick>) -> Option<usize> {
 trait Backend {
     /// 現在再生中（一時停止中を含む）のメディアがあればその情報を返す。`pick` のセッションがあればそれを、なければ OS が
     /// 最も関連性が高いと判断したものを取得し、以後の操作（[`Backend::command`]）もそのセッションに送信する。
-    fn read(&mut self, pick: Option<&Pick>) -> Option<Raw>;
+    fn read(&mut self, pick: Option<&Session>) -> Option<Raw>;
     /// 直前の [`Backend::read`] で取得したジャケット画像のファイル内容。
     fn art(&mut self) -> Option<Vec<u8>>;
     /// アプリ `id` の表示名、アイコン、および実行ファイル名（[`App::exe`]）を返す。
@@ -176,7 +182,7 @@ trait Backend {
 /// 再生中のメディアを監視するワーカー。ドロップすると停止する。
 pub struct Media {
     latest: Arc<Mutex<Option<Arc<NowPlaying>>>>,
-    commands: Sender<Command>,
+    commands: Sender<(Session, Command)>,
     stop: Arc<AtomicBool>,
 }
 
@@ -190,7 +196,7 @@ impl Media {
     fn spawn(backend: impl FnOnce() -> Option<Box<dyn Backend>> + Send + 'static) -> Self {
         let latest = Arc::new(Mutex::new(None));
         let stop = Arc::new(AtomicBool::new(false));
-        let (commands, rx) = mpsc::channel::<Command>();
+        let (commands, rx) = mpsc::channel::<(Session, Command)>();
         let (out, stopping) = (latest.clone(), stop.clone());
         let spawned = thread::Builder::new().name("media".into()).spawn(move || {
             let Some(mut backend) = backend() else {
@@ -199,12 +205,17 @@ impl Media {
             };
             let mut cache = Cache::default();
             // 切り替えて選んだセッション（閉じたら OS の選ぶものに戻る）と、最後に読んだもの。
-            let mut pick: Option<Pick> = None;
+            let mut pick: Option<Session> = None;
             let mut last: Option<Raw> = None;
-            let mut pending: Vec<Command> = Vec::new();
+            let mut pending: Vec<(Session, Command)> = Vec::new();
             while !stopping.load(Ordering::Acquire) {
                 pending.extend(rx.try_iter());
-                for command in pending.drain(..) {
+                for (session, command) in pending.drain(..) {
+                    // 操作を決めた後にほかのセッションへ替わっていたら捨てる（受け付ける操作も曲の長さも違う）。
+                    if last.as_ref().is_none_or(|r| r.session(r.index) != session) {
+                        logger::debug!("media command dropped, the session changed", command = ?command);
+                        continue;
+                    }
                     match command {
                         Command::Switch(forward) => {
                             if let Some(p) = last.as_ref().and_then(|r| r.switched(forward)) {
@@ -245,7 +256,7 @@ impl Media {
     }
 
     /// OS を見ずに、決まった再生情報 `now` をそのまま返す（E2E・見本用）。操作は受け口に届く。
-    pub fn fixed(now: Option<NowPlaying>) -> (Self, mpsc::Receiver<Command>) {
+    pub fn fixed(now: Option<NowPlaying>) -> (Self, mpsc::Receiver<(Session, Command)>) {
         let (commands, received) = mpsc::channel();
         let media = Self {
             latest: Arc::new(Mutex::new(now.map(Arc::new))),
@@ -260,9 +271,10 @@ impl Media {
         self.latest.try_lock().ok()?.clone()
     }
 
-    /// 操作をワーカーへ送る（待たない）。
-    pub fn send(&self, command: Command) {
-        let _ = self.commands.send(command);
+    /// 操作をワーカーへ送る（待たない）。`session` は操作を決めたときの [`NowPlaying::session`] で、ワーカーが今選んで
+    /// いるセッションと違えば、操作は捨てる。
+    pub fn send(&self, session: Session, command: Command) {
+        let _ = self.commands.send((session, command));
     }
 }
 
@@ -342,6 +354,7 @@ impl Cache {
         let (_, art, backdrop) = self.art.clone().unwrap_or_default();
         let light = backdrop.as_ref().map(|b| luminance(b) > LIGHT_LUMINANCE);
         NowPlaying {
+            session: raw.session(raw.index),
             title: raw.title,
             artist: raw.artist,
             album: raw.album,
@@ -443,7 +456,7 @@ mod tests {
     }
 
     impl Backend for Fake {
-        fn read(&mut self, _: Option<&Pick>) -> Option<Raw> {
+        fn read(&mut self, _: Option<&Session>) -> Option<Raw> {
             Some(self.raw.clone())
         }
         fn art(&mut self) -> Option<Vec<u8>> {
@@ -540,6 +553,56 @@ mod tests {
         assert_eq!(r.switched(true), None, "1 つだけなら切り替えない");
     }
 
+    /// 読むたびに、決まった順でセッションを替える問い合わせ先。受けた操作を記録する。
+    struct Changing {
+        reads: mpsc::Receiver<Raw>,
+        sent: Sender<Command>,
+    }
+
+    impl Backend for Changing {
+        fn read(&mut self, _: Option<&Session>) -> Option<Raw> {
+            self.reads.recv().ok()
+        }
+        fn art(&mut self) -> Option<Vec<u8>> {
+            None
+        }
+        fn app(&mut self, id: &str) -> (String, Option<Image>, Option<String>) {
+            (fallback_name(id), None, None)
+        }
+        fn command(&mut self, command: Command) {
+            self.sent.send(command).unwrap();
+        }
+    }
+
+    /// 操作を決めた後に選んでいるセッションが替わったら、その操作は新しいセッションへ送らない。
+    #[test]
+    fn commands_for_another_session_are_dropped() {
+        let (feed, reads) = mpsc::channel();
+        let (sent, received) = mpsc::channel();
+        let media = Media::spawn(move || Some(Box::new(Changing { reads, sent })));
+        let old = ("Spotify.exe".to_owned(), 0);
+        let mut other = raw("B");
+        other.app_id = "Chrome".into();
+        other.sessions = vec!["Chrome".into()];
+        let shown = |title: &str| {
+            while media.now().is_none_or(|m| m.title != title) {
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        let wait = Duration::from_secs(10);
+        feed.send(raw("A")).unwrap();
+        shown("A");
+        media.send(old.clone(), Command::Next);
+        assert_eq!(received.recv_timeout(wait), Ok(Command::Next));
+        feed.send(other.clone()).unwrap();
+        shown("B");
+        media.send(old, Command::PlayPause);
+        media.send(("Chrome".to_owned(), 0), Command::Previous);
+        feed.send(other.clone()).unwrap();
+        feed.send(other).unwrap();
+        assert_eq!(received.recv_timeout(wait), Ok(Command::Previous));
+    }
+
     #[test]
     fn light_and_dark_backdrops_are_told_apart() {
         let solid = |v: u8| Image {
@@ -575,8 +638,8 @@ mod tests {
         );
         let (media, rx) = Media::fixed(Some(now.clone()));
         assert_eq!(media.now().as_deref(), Some(&now));
-        media.send(Command::PlayPause);
-        assert_eq!(rx.try_recv().unwrap(), Command::PlayPause);
+        media.send(now.session.clone(), Command::PlayPause);
+        assert_eq!(rx.try_recv().unwrap(), (now.session, Command::PlayPause));
         let (art, backdrop, light) =
             artwork_from_rgba(2, 2, [240, 240, 240, 255].repeat(4)).expect("valid rgba");
         assert_eq!((art.width, art.height), (2, 2));

@@ -327,6 +327,7 @@ pub fn run(run: &str) -> ExitCode {
         kernel.set_media(media);
     }
     let saved = preferences::Preferences::load(kernel.app_config());
+            session: Default::default(),
     setup_plugins(&script.dir, &shot.plugins);
     // 本番（nyaw の src/main.rs）と同じパネル: wrist（ダッシュボードと通知を含む）、指す絵、初回だけセットアップ。
     let mut specs = vec![app_shell::spec(
