@@ -1,6 +1,9 @@
-//! Phosphor アイコンのコード生成。ワークスペースのソースで実際に使用されているアイコンとウェイトのみを埋め込む。
-//! - アイコン: `icons::HEART` / `icons::{HEART, BELL}` と記述された定数名（UPPER_SNAKE）。Phosphor に存在しない名前はビルドエラーとする。
-//! - ウェイト: `Weight::Bold` 等。`Weight::Regular` は常に含まれる。`Weight::ALL` と記述すると全ウェイトが含まれる。
+//! Phosphor アイコンのコード生成。icons/used.txt に書かれたアイコンとウェイトだけを埋め込む。
+//! - アイコン: `icons::HEART` と書くための定数名（UPPER_SNAKE）。Phosphor に存在しない名前はビルドエラーとする。
+//! - ウェイト: 小文字の名前。
+//!
+//! 一覧はソースで使われているものと一致させる（tests/icons.rs が検査し、書き直せる）。ここでソースを読むと、
+//! どのクレートを変えてもこのクレートと、それに依存するすべてが作り直される。
 //!
 //! データは icons/<weight>.tsv（vendor.mjs が @phosphor-icons/core から生成）。
 //! path の d は svgtypes で絶対座標の M / L / Q / C / Z に正規化する（相対・省略形・円弧は展開）。
@@ -15,25 +18,19 @@ const WEIGHTS: [&str; 6] = ["thin", "light", "regular", "bold", "fill", "duotone
 
 pub fn generate(out_dir: &Path) {
     println!("cargo:rerun-if-changed=icons");
-    let root = Path::new("../..");
-    let mut files = Vec::new();
-    for dir in ["crates", "src"] {
-        println!("cargo:rerun-if-changed=../../{dir}");
-        collect(&root.join(dir), &mut files);
-    }
-    let (mut names, mut weights) = (BTreeSet::new(), BTreeSet::from(["regular".to_string()]));
-    for f in files {
-        let text = fs::read_to_string(&f).unwrap_or_default();
-        scan_names(&text, &mut names);
-        scan_weights(&text, &mut weights);
-    }
+    let used = fs::read_to_string("icons/used.txt").expect("icons/used.txt の読み込みに失敗");
+    let (weights, names): (BTreeSet<&str>, BTreeSet<&str>) = used
+        .lines()
+        .partition(|l| l.starts_with(|c: char| c.is_ascii_lowercase()));
 
     // weight → name → d のリスト（TSV から読み込んだパスデータ）
     let mut data: BTreeMap<&str, BTreeMap<String, Vec<String>>> = BTreeMap::new();
-    for w in weights
-        .iter()
-        .map(|w| *WEIGHTS.iter().find(|x| *x == w).unwrap())
-    {
+    for w in weights.iter().map(|w| {
+        *WEIGHTS
+            .iter()
+            .find(|x| *x == w)
+            .unwrap_or_else(|| panic!("未知のウェイト: {w}"))
+    }) {
         let tsv = fs::read_to_string(format!("icons/{w}.tsv")).unwrap();
         let map = tsv
             .lines()
@@ -70,10 +67,15 @@ pub fn generate(out_dir: &Path) {
             out += "],\n";
         }
         out += "    };\n";
-        all.push(name.as_str());
+        all.push(*name);
     }
     let list: Vec<String> = all.iter().map(|n| format!("&{n}")).collect();
-    writeln!(out, "    /// ソースから検出され、ビルドに含まれているアイコン。\n    pub static ALL: &[&Icon] = &[{}];", list.join(", ")).unwrap();
+    writeln!(
+        out,
+        "    /// ビルドに含まれているアイコン。\n    pub static ALL: &[&Icon] = &[{}];",
+        list.join(", ")
+    )
+    .unwrap();
     let used: Vec<String> = weights.iter().map(|w| format!("{w:?}")).collect();
     writeln!(
         out,
@@ -83,81 +85,6 @@ pub fn generate(out_dir: &Path) {
     .unwrap();
     out += "}\n";
     fs::write(out_dir.join("icons.rs"), out).unwrap();
-}
-
-fn collect(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
-    let Ok(rd) = fs::read_dir(dir) else { return };
-    for e in rd.flatten() {
-        let p = e.path();
-        let name = e.file_name();
-        let name = name.to_string_lossy();
-        if p.is_dir() {
-            if name != "target" && name != "node_modules" && !name.starts_with('.') {
-                collect(&p, files);
-            }
-        } else if name.ends_with(".rs")
-            // コード生成側と、ウェイト定義自体（全ウェイト名が出現する）はスキャン対象外
-            && !matches!(&*name, "build.rs" | "build_icons.rs" | "icon.rs")
-        {
-            files.push(p);
-        }
-    }
-}
-
-fn is_const(c: char) -> bool {
-    c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'
-}
-
-fn scan_names(text: &str, names: &mut BTreeSet<String>) {
-    for (i, _) in text.match_indices("icons::") {
-        // `xicons::` のような別の識別子の末尾一致は除外
-        if text[..i]
-            .chars()
-            .next_back()
-            .is_some_and(|c| c.is_alphanumeric() || c == '_')
-        {
-            continue;
-        }
-        let rest = &text[i + 7..];
-        let span = match rest.strip_prefix('{') {
-            Some(b) => &b[..b.find('}').unwrap_or(0)],
-            None => rest,
-        };
-        let mut cur = String::new();
-        for c in span.chars().chain([' ']) {
-            if is_const(c) {
-                cur.push(c);
-            } else {
-                // 先頭が大文字かつ `ALL` / `WEIGHTS` 以外をアイコン定数名とみなす
-                if cur.starts_with(|c: char| c.is_ascii_uppercase())
-                    && cur != "ALL"
-                    && cur != "WEIGHTS"
-                {
-                    names.insert(std::mem::take(&mut cur));
-                }
-                cur.clear();
-                if !rest.starts_with('{') {
-                    break;
-                }
-            }
-        }
-    }
-}
-
-fn scan_weights(text: &str, weights: &mut BTreeSet<String>) {
-    for (i, _) in text.match_indices("Weight::") {
-        let word: String = text[i + 8..]
-            .chars()
-            .take_while(|c| c.is_ascii_alphabetic())
-            .collect();
-        if word == "ALL" {
-            weights.extend(WEIGHTS.map(String::from));
-        } else if WEIGHTS.contains(&word.to_lowercase().as_str())
-            && word.starts_with(|c: char| c.is_ascii_uppercase())
-        {
-            weights.insert(word.to_lowercase());
-        }
-    }
 }
 
 /// `~` で始まるパスは duotone の薄い面を表す。
