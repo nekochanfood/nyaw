@@ -183,6 +183,50 @@ fn the_toast_waits_for_its_out_animation(cx: &mut TestAppContext) {
     assert_eq!(place(&view, cx), Place::Wrist);
 }
 
+/// HUD の 1 行の幅は見出しの長さで変わり、長い見出しは上限で止まる。高さと右の余白は、ほかの 1 行の HUD と同じ。
+#[gpui::test]
+fn the_hud_pill_fits_its_title_up_to_the_limit(cx: &mut TestAppContext) {
+    let (_view, cx) = cx.add_window_view(|_, cx| Toast::new(TOAST, WRIST, cx));
+    cx.simulate_resize(gpui::size(px(HUD_RES_PX.0 as f32), px(HUD_RES_PX.1 as f32)));
+    let titled = |id, title: String| {
+        let mut n = (*note(id, None)).clone();
+        n.title = title;
+        Arc::new(n)
+    };
+    let notes = [
+        titled(1, "Hi".into()),
+        titled(2, "Standup soon".into()),
+        titled(3, "long title ".repeat(20)),
+    ];
+    set(cx, |c| c.notifications = Arc::from(notes));
+    let pills = ["toast-hud-1", "toast-hud-2", "toast-hud-3"].map(|s| cx.debug_bounds(s).unwrap());
+    let [short, middle, long] = pills.map(|b| b.size.width);
+    let max = px(HUD_RES_PX.0 as f32 - 2.0 * PANEL_MARGIN);
+    assert!(short < middle && middle < long, "{short} {middle} {long}");
+    assert!((long - max).abs() <= px(1.0), "{long} {max}");
+    let title = cx.debug_bounds("toast-hud-title-2").unwrap();
+    let right = pills[1].right() - title.right();
+    let margin = px(components::HUD_GAP + spacing::SM);
+    assert!((right - margin).abs() <= px(1.0), "{right} {margin}");
+    let left = title.left() - pills[1].left();
+    let mark = px(components::HUD_MARK + spacing::SM);
+    assert!((left - mark).abs() <= px(1.0), "{left} {mark}");
+    assert_eq!(pills[1].size.height, px(components::NAV_BAR_HEIGHT));
+}
+
+/// パネルは HUD に出す間だけ広げ、手首では元の幅に戻す（透明な所もレーザーを受けるため）。
+#[gpui::test]
+fn the_panel_is_wide_only_on_the_hud(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, cx| Toast::new(TOAST, WRIST, cx));
+    set(cx, |c| c.notifications = Arc::from([note(1, None)]));
+    assert!(take(cx, TOAST).contains(&PanelCommand::Resize(HUD_RES_PX.0, HUD_RES_PX.1)));
+    set(cx, |c| {
+        c.panels.entry(WRIST).or_default().status.gazed = true
+    });
+    finish_out(&view, cx);
+    assert!(take(cx, TOAST).contains(&PanelCommand::Resize(RES_PX.0, RES_PX.1)));
+}
+
 /// カードは新しいものが上に積まれる（手首・ダッシュボード・HUD いずれでも）。
 #[gpui::test]
 fn the_newest_card_is_on_top(cx: &mut TestAppContext) {
@@ -286,8 +330,7 @@ fn the_toast_steps_aside_for_the_notification_center(cx: &mut TestAppContext) {
 fn the_hud_stays_inside_the_safe_area() {
     let safe = Fov::NARROW.safe();
     for scale in [kernel::UI_SCALE_MIN, 1.0, kernel::UI_SCALE_MAX] {
-        let half =
-            size(HUD_PX_PER_M) * scale / 2.0 - Vec2::splat(PANEL_MARGIN / HUD_PX_PER_M * scale);
+        let half = hud_size() * scale / 2.0 - Vec2::splat(PANEL_MARGIN / HUD_PX_PER_M * scale);
         for anchor in NotificationAnchor::ALL {
             let pose = hud_pose(anchor, safe, scale);
             let (sx, sy) = anchor.side();
