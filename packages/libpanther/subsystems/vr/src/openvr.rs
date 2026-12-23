@@ -11,6 +11,7 @@ use glam::Mat3;
 use openvr_bindings as sys;
 
 mod app;
+mod bindings;
 mod client;
 mod input;
 #[cfg(windows)]
