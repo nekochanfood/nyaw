@@ -6,7 +6,8 @@
 use design::components::{self, Variant};
 use design::{Mode, Theme, font_size, radius, spacing};
 use gpui::{
-    App, Context, Div, ScrollHandle, SharedString, Window, div, prelude::*, px, relative, rgba,
+    App, Bounds, Context, Div, ScrollHandle, SharedString, Window, canvas, div, fill,
+    linear_color_stop, linear_gradient, point, prelude::*, px, relative, rgba, size,
 };
 use kernel::PanelId;
 use kernel::vr::Vec2;
@@ -36,6 +37,14 @@ const SIDEBAR_PX: f32 = 320.0;
 const ROW_SLIDER_PX: f32 = 240.0;
 /// 画面遷移時のスライド距離（画面サイズに対する割合）。全幅遷移は行わず、スライド＋フェードで遷移を表現する。
 const PAGE_SHIFT: f32 = 0.5;
+/// 本体の見出しの、内容をまったく見せない部分の高さ（px）。内容はこの下端から下でスクロールする。
+const HEADER_SOLID: f32 = 54.0;
+/// [`HEADER_SOLID`] の下で、内容が背景へ溶けていく部分の高さ（px）。
+const HEADER_FADE: f32 = 54.0;
+/// フェードが現れきるまでのスクロール量（px）。一番上では、内容の先頭を薄くしない。
+const HEADER_FADE_IN: f32 = 32.0;
+/// フェードを描く帯の数。GPUI のグラデーションは 2 色の直線なので、曲線は短い帯をつないで描く。
+const HEADER_FADE_STRIPS: usize = 9;
 
 /// 色は `design` のダークテーマのセマンティックトークンから取得する（`color_at` は 0xRRGGBB のためアルファを除去）。
 const THEME: Theme = Theme::of(Mode::Dark);
@@ -486,6 +495,51 @@ pub fn heading(title: impl IntoElement, left: Option<gpui::AnyElement>) -> Div {
         .child(slot())
 }
 
+/// 見出しのフェードの、上端から `t`（0〜1）の所の不透明度。両端がなだらかな曲線（sine の ease-in-out）。
+fn header_fade_alpha(t: f32) -> f32 {
+    (1.0 + (t * std::f32::consts::PI).cos()) / 2.0
+}
+
+/// 縦のスクロール位置 `offset`（負 = 進んだ）での、見出しのフェードの濃さ（0〜1）。
+fn header_fade_strength(offset: f32) -> f32 {
+    (-offset / HEADER_FADE_IN).clamp(0.0, 1.0)
+}
+
+/// 見出しの下で、内容を背景色 `color` へ溶かすフェード。濃さは描くときの `scroll` の位置で決める。
+fn header_fade(color: u32, scroll: &ScrollHandle) -> impl IntoElement {
+    let scroll = scroll.clone();
+    canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            let strength = header_fade_strength(scroll.offset().y.into());
+            if strength == 0.0 {
+                return;
+            }
+            let height = bounds.size.height / HEADER_FADE_STRIPS as f32;
+            let at = |i: usize| {
+                let t = i as f32 / HEADER_FADE_STRIPS as f32;
+                gpui::Hsla::from(rgba(color)).opacity(header_fade_alpha(t) * strength)
+            };
+            for i in 0..HEADER_FADE_STRIPS {
+                let strip = Bounds::new(
+                    bounds.origin + point(px(0.0), height * i as f32),
+                    size(bounds.size.width, height),
+                );
+                let (from, to) = (
+                    linear_color_stop(at(i), 0.0),
+                    linear_color_stop(at(i + 1), 1.0),
+                );
+                window.paint_quad(fill(strip, linear_gradient(180.0, from, to)));
+            }
+        },
+    )
+    .absolute()
+    .top(px(HEADER_SOLID))
+    .left_0()
+    .w_full()
+    .h(px(HEADER_FADE))
+}
+
 impl Render for Settings {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // ダッシュボードのアップデートボタンから開いた（または開いていた）場合、アップデート画面を表示する。
@@ -663,6 +717,7 @@ impl Settings {
 
     /// 画面 1 枚の描画。`leaving` は遷移アニメーションで退出中の側（スクロール追跡とスクロールバーを持たない）。
     /// 詳細画面は見出しの左に戻るボタン（`settings-back`）を配置する。ライセンス一覧は独自のスクロールを持つ。
+    /// 見出しは上に固定し、内容はその下でスクロールして、見出しの手前で背景へ溶ける（[`header_fade`]）。
     fn page_of(
         &self,
         page: Option<Page>,
@@ -719,28 +774,111 @@ impl Settings {
             .p(px(spacing::MD))
             .pb(px(spacing::XL))
             .overflow_y_scroll()
-            .child(heading(title, back))
             .children(match page {
                 Some(p) => self.sub_page(&theme, p, window, cx),
                 None => self.category_page(&theme, category, window, cx),
             });
+        // 見出しは内容と一緒にスクロールしない。見出しに重なった内容は押せないようにする（スクロールは通す）。
+        let header = div()
+            .absolute()
+            .top_0()
+            .left_0()
+            .w_full()
+            .p(px(spacing::MD))
+            .pb(px(0.0))
+            .block_mouse_except_scroll()
+            .child(heading(title, back).debug_selector(|| "settings-heading".into()));
+        // 内容の先頭は、見出しの下に `LG` を空けた所。
+        let top = spacing::MD + components::BUTTON_HEIGHT + spacing::LG;
         let frame = div().relative().size_full();
         if own_scroll.is_some() || leaving {
-            return frame.child(content);
+            return frame.child(content.pt(px(top))).child(header);
         }
         let scroll = if page.is_some() {
             &self.page_scroll
         } else {
             &self.scroll
         };
+        // スクロールする範囲は見出しの塗りの下端から始める。塗りの裏に内容が無いので、遷移で画面が透けても見出しに重ならない。
+        let view = || {
+            div()
+                .absolute()
+                .top(px(HEADER_SOLID))
+                .bottom_0()
+                .left_0()
+                .w_full()
+        };
         frame
             .child(
-                content
-                    .debug_selector(|| "settings-content".into())
-                    .track_scroll(scroll),
+                view().child(
+                    content
+                        .pt(px(top - HEADER_SOLID))
+                        .debug_selector(|| "settings-content".into())
+                        .track_scroll(scroll),
+                ),
             )
-            .child(
+            .child(header_fade(theme.background, scroll))
+            .child(header)
+            .child(view().child(
                 components::scrollbars(&theme, "settings-bars", scroll).corner_radius(radius::XL),
-            )
+            ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_header_fade_runs_from_opaque_to_clear_and_only_once_scrolled() {
+        assert_eq!(header_fade_alpha(0.0), 1.0);
+        assert!((header_fade_alpha(0.5) - 0.5).abs() < 1e-6);
+        assert!(header_fade_alpha(1.0).abs() < 1e-6);
+        assert_eq!(header_fade_strength(0.0), 0.0, "at the top");
+        assert_eq!(header_fade_strength(20.0), 0.0, "pulled past the top");
+        assert_eq!(header_fade_strength(-HEADER_FADE_IN / 2.0), 0.5);
+        assert_eq!(header_fade_strength(-500.0), 1.0);
+    }
+
+    /// 内容をスクロールしても見出しは動かず、内容は見出しの塗りの下端より上に出ない。見出しに隠れた行は押せない。
+    #[gpui::test]
+    fn the_header_stays_while_the_content_scrolls(cx: &mut gpui::TestAppContext) {
+        cx.update(ui::install);
+        let (_, cx) = cx.add_window_view(|_, cx| {
+            let settings = Settings {
+                category: Category::Appearance,
+                pages: vec![Page::Theme],
+                ..Settings::new(0)
+            };
+            ui::PanelRoot::new(cx.new(|_| settings).into())
+        });
+        // 内容があふれる高さにする。
+        cx.simulate_resize(size(px(PX.0 as f32), px(240.0)));
+        cx.run_until_parked();
+        let heading = cx.debug_bounds("settings-heading").unwrap();
+        let back = cx.debug_bounds("settings-back").unwrap();
+        let view = cx.debug_bounds("settings-content").unwrap();
+        let row = cx.debug_bounds("theme-section-default").unwrap();
+        // パネルの外側の余白があるので、見出しからの位置で比べる。
+        assert_eq!(view.top(), heading.top() + px(HEADER_SOLID - spacing::MD));
+        assert_eq!(row.top(), heading.bottom() + px(spacing::LG), "at the top");
+
+        cx.simulate_event(gpui::ScrollWheelEvent {
+            position: view.center(),
+            delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-60.0))),
+            ..Default::default()
+        });
+        cx.run_until_parked();
+        assert_eq!(cx.debug_bounds("settings-heading").unwrap(), heading);
+        assert_eq!(cx.debug_bounds("settings-back").unwrap(), back);
+        let moved = cx.debug_bounds("theme-section-default").unwrap();
+        assert_eq!(moved.top(), row.top() - px(60.0), "the content scrolled");
+
+        // 見出しの裏へ回った区分の見出しは、見出しの上から押しても折りたたまれない。
+        let hidden = point(heading.center().x, heading.bottom() - px(4.0));
+        assert!(moved.contains(&hidden));
+        cx.simulate_click(hidden, gpui::Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.debug_bounds("setting-theme-dark").is_some());
     }
 }
