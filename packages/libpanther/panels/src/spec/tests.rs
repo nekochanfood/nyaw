@@ -307,3 +307,288 @@ fn a_spec_no_longer_wanted_does_not_open() {
     wanted.set(false);
     assert!(!spec.can_open(&kernel));
 }
+
+/// `parent` から開く指定で、パネルを開いたときの親子関係。
+fn opened_parent(
+    kernel: &mut Kernel,
+    spec: PanelSpec,
+    cx: &mut TestAppContext,
+) -> Option<kernel::Parent> {
+    let panel = cx
+        .update(|cx| open_panel(kernel, spec, 1, cx))
+        .expect("the panel opens")
+        .0;
+    kernel.panel(panel).parent
+}
+
+/// 親から開く指定ごとに、親を暗転するか、外側を押すと閉じるか、一緒に動くかが決まる。
+#[gpui::test]
+fn each_way_to_open_from_a_panel_sets_its_relationship(cx: &mut TestAppContext) {
+    let mut kernel = Kernel::boot(Some("novr"), Default::default(), false).unwrap();
+    let root = PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default());
+    let panel = cx
+        .update(|cx| open_panel(&mut kernel, root, 0, cx))
+        .unwrap()
+        .0;
+    let probe = |_: PanelId, _: &mut Window, _: &mut Context<Probe>| Probe::default();
+    let base = kernel::Parent {
+        panel,
+        ..Default::default()
+    };
+    let area = [0.25, 0.25, 0.5, 0.5];
+    for (name, spec, expected) in [
+        ("spawn", PanelSpec::spawn(panel, probe), None),
+        (
+            "popover",
+            PanelSpec::popover(panel, probe),
+            Some(kernel::Parent {
+                carry: true,
+                dismiss: true,
+                docked: true,
+                ..base
+            }),
+        ),
+        (
+            "over",
+            PanelSpec::over(panel, area, probe),
+            Some(kernel::Parent {
+                carry: true,
+                over: Some(area),
+                ..base
+            }),
+        ),
+        (
+            "child",
+            PanelSpec::child(panel, true, probe),
+            Some(kernel::Parent {
+                carry: true,
+                dismiss: true,
+                ..base
+            }),
+        ),
+        (
+            "child without dismiss",
+            PanelSpec::child(panel, false, probe).without_dismiss(),
+            Some(base),
+        ),
+        (
+            "hud",
+            PanelSpec::child(panel, false, probe).hud(),
+            Some(kernel::Parent { hud: true, ..base }),
+        ),
+        (
+            "docked",
+            PanelSpec::root(Pose::IDENTITY, probe).docked_to(panel),
+            Some(kernel::Parent {
+                carry: true,
+                docked: true,
+                ..base
+            }),
+        ),
+        (
+            "attached",
+            PanelSpec::root(Pose::IDENTITY, probe).attached_to(panel),
+            Some(kernel::Parent {
+                docked: true,
+                surface: true,
+                ..base
+            }),
+        ),
+    ] {
+        assert_eq!(spec.parent(), expected, "{name}");
+        assert_eq!(opened_parent(&mut kernel, spec, cx), expected, "{name}");
+    }
+    // 親が無ければ、親についての指定は何もしない。
+    let alone = PanelSpec::root(Pose::IDENTITY, probe)
+        .without_dismiss()
+        .hud();
+    assert_eq!(alone.parent(), None);
+}
+
+/// 起動仕様の指定は、開いたパネルにすべて反映される。
+#[gpui::test]
+fn every_option_reaches_the_opened_panel(cx: &mut TestAppContext) {
+    let mut kernel = Kernel::boot(Some("novr"), Default::default(), false).unwrap();
+    let anchor = Pose::new(Vec3::new(0.0, 0.1, 0.0), Quat::IDENTITY);
+    let follow = kernel::LazyFollow::new(1.0);
+    let spec = PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default())
+        .with_veil()
+        .without_resize()
+        .without_grab_face_hmd()
+        .corner_resize((100, 80), (400, 320))
+        .keep_aspect()
+        .reach(0.3)
+        .grab_anchor(anchor)
+        .dockable()
+        .lockdown()
+        .lazy_follow(follow);
+    let plain = PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default());
+    let mut open = |spec, index| {
+        cx.update(|cx| open_panel(&mut kernel, spec, index, cx))
+            .unwrap()
+            .0
+    };
+    let (panel, plain) = (open(spec, 0), open(plain, 1));
+    assert!(kernel.lockdown());
+    let p = kernel.panel(panel);
+    assert!(p.veil && p.dockable && !p.resizable && !p.grab_face_hmd);
+    assert_eq!(
+        p.corner_resize,
+        Some(kernel::ResizeLimits {
+            min: (100, 80),
+            max: (400, 320),
+            keep_aspect: true,
+        })
+    );
+    assert_eq!((p.reach, p.grab_anchor), (Some(0.3), Some(anchor)));
+    assert!(p.lazy_follow.is_some());
+    let p = kernel.panel(plain);
+    assert!(!p.veil && !p.dockable && p.resizable && p.grab_face_hmd);
+    assert_eq!(
+        (p.corner_resize, p.reach, p.grab_anchor),
+        (None, None, None)
+    );
+    assert!(p.lazy_follow.is_none());
+}
+
+/// レーザーなどを描くパネルは、手と役割を持ち、ナビゲーションバーを付けない。ドラッグの表示だけは、運ぶ間に描くため
+/// ウィンドウを登録する。
+#[gpui::test]
+fn pointer_panels_know_their_hand_and_part(cx: &mut TestAppContext) {
+    let mut kernel = Kernel::boot(Some("novr"), Default::default(), false).unwrap();
+    for (i, part) in [Pointer::Cursor, Pointer::Drag].into_iter().enumerate() {
+        let spec =
+            PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default()).pointer(Hand::Left, part);
+        let (panel, window) = cx
+            .update(|cx| open_panel(&mut kernel, spec, i, cx))
+            .unwrap();
+        assert_eq!(kernel.panel(panel).pointer, Some((Hand::Left, part)));
+        let registered = cx.update(|cx| cx.default_global::<DragWindows>().0.contains(&window));
+        assert_eq!(registered, part == Pointer::Drag);
+    }
+}
+
+/// [`PanelSpec::offset`] は親の面からの位置になる。指定しなければ、親の手前に離して重ねる。
+#[test]
+fn offset_places_the_panel_from_its_parent() {
+    let mut kernel =
+        Kernel::with_backend(kernel::vr::mock::MockBackend::default(), Default::default());
+    let turned = Quat::from_rotation_y(std::f32::consts::FRAC_PI_2);
+    let at = Pose::new(Vec3::new(0.0, 1.0, -1.0), turned);
+    let from = kernel
+        .add_panel("from", at, Vec2::new(1.0, 0.6), (100, 60))
+        .unwrap();
+    let spec = || PanelSpec::spawn(from, |_, _, _| gpui::Empty);
+    let scale = kernel.ui_scale();
+    let near = |spec: PanelSpec, expected: Vec3| {
+        let pose = spec.pose_for(&kernel, from + 1);
+        assert!(pose.position.abs_diff_eq(expected, 1e-5), "{pose:?}");
+        assert!(pose.orientation.abs_diff_eq(turned, 1e-5));
+    };
+    // 親は +X を向いているので、手前は +X、親の右は -Z。
+    near(spec(), Vec3::new(0.1 * scale, 1.0, -1.0));
+    let offset = Pose::new(Vec3::new(0.2, 0.3, 0.0), Quat::IDENTITY);
+    near(
+        spec().offset(offset),
+        Vec3::new(0.0, 1.0 + 0.3 * scale, -1.0 - 0.2 * scale),
+    );
+}
+
+/// ナビゲーションバーの上に出すものは、バーの今の大きさに合わせて、位置も大きさも拡縮する。
+#[test]
+fn a_panel_over_the_nav_bar_scales_with_it() {
+    let mut kernel =
+        Kernel::with_backend(kernel::vr::mock::MockBackend::default(), Default::default());
+    let at = |y: f32| Pose::new(Vec3::new(0.0, y, -1.0), Quat::IDENTITY);
+    let owner = kernel
+        .add_panel("owner", at(1.0), Vec2::new(1.0, 0.6), (100, 60))
+        .unwrap();
+    let bar = kernel
+        .add_panel("bar", at(0.6), Vec2::new(0.5, 0.05), (100, 10))
+        .unwrap();
+    let offset = Pose::new(Vec3::new(0.0, 0.2, 0.0), Quat::IDENTITY);
+    let spec = || {
+        PanelSpec::popover(owner, |_, _, _| gpui::Empty)
+            .sized(Vec2::new(0.3, 0.2), (30, 20))
+            .offset(offset)
+            .over_nav_bar(0.25)
+    };
+    // バーが無ければ、呼び出し元から等倍で置く。
+    assert_eq!(spec().size(&kernel), (Vec2::new(0.3, 0.2), (30, 20)));
+    kernel.apply(bar, PanelCommand::NavBar(owner));
+    let (bar_at, width) = (kernel.panel(bar).pose, kernel.panel(bar).size.x);
+    let scale = kernel.ui_scale();
+    let k = width / (0.25 * scale);
+    assert!(
+        (k - 1.0).abs() > 0.1,
+        "the bar must not be at its base size"
+    );
+    let (size, resolution) = spec().size(&kernel);
+    assert!(size.abs_diff_eq(Vec2::new(0.3, 0.2) * k, 1e-5), "{size}");
+    assert_eq!(resolution, (30, 20));
+    let pose = spec().pose_for(&kernel, bar + 1);
+    let expected = bar_at.position + Vec3::Y * 0.2 * scale * k;
+    assert!(pose.position.abs_diff_eq(expected, 1e-5), "{pose:?}");
+}
+
+/// 縦の大きさだけを決めても、解像度の縦横比は変わらない。
+#[test]
+fn fit_height_keeps_the_aspect_ratio() {
+    let spec = PanelSpec::root(Pose::IDENTITY, |_, _, _| gpui::Empty)
+        .sized(Vec2::new(9.0, 9.0), (400, 100))
+        .fit_height(0.2);
+    assert!(spec.base_size().abs_diff_eq(Vec2::new(0.8, 0.2), 1e-6));
+    assert_eq!(spec.resolution(), (400, 100));
+}
+
+/// ナビゲーションバーに渡された内容。
+#[derive(Clone, Default)]
+struct Bars(std::rc::Rc<std::cell::RefCell<Vec<Bar>>>);
+
+impl Shell for Bars {
+    fn nav_bar(&self, _: PanelId, bar: Bar) -> Option<PanelSpec> {
+        self.0.borrow_mut().push(bar);
+        Some(PanelSpec::root(Pose::IDENTITY, |_, _, _| gpui::Empty))
+    }
+}
+
+/// バーのタイトルとボタンの指定は、アプリの描くバーに渡る。押したときの処理は、持ち主のパネルを受け取る。
+#[gpui::test]
+fn nav_bar_options_are_handed_to_the_app(cx: &mut TestAppContext) {
+    let bars = Bars::default();
+    cx.update(|cx| set_shell(bars.clone(), cx));
+    let called = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
+    let record = |name: &'static str| {
+        let called = called.clone();
+        move |panel: PanelId, _: &mut App| called.borrow_mut().push((name, panel))
+    };
+    let root = || PanelSpec::root(Pose::IDENTITY, |_, _, _| gpui::Empty);
+    cx.update(|cx| {
+        let full = root()
+            .titled_text("Window")
+            .title_menu(record("menu"))
+            .with_os_keyboard()
+            .dockable()
+            .minimizable(record("minimize"))
+            .source_minimizable(record("source"))
+            .closes_source();
+        assert_eq!(full.nav_bar_spec(7, cx).unwrap().nav_bar_of(), Some(7));
+        root().titled("settings.title").nav_bar_spec(8, cx).unwrap();
+        let bars = bars.0.take();
+        let [bar, plain] = bars.as_slice() else {
+            panic!("one bar for each panel");
+        };
+        assert!(matches!(&bar.title, Some(Title::Text(t)) if t == "Window"));
+        assert!(bar.os_keyboard && bar.dockable && bar.close_source);
+        for action in [&bar.title_menu, &bar.minimize, &bar.source_minimize] {
+            action.as_ref().unwrap()(7, cx);
+        }
+        assert!(matches!(plain.title, Some(Title::Key("settings.title"))));
+        assert!(!plain.os_keyboard && !plain.dockable && !plain.close_source);
+        assert!(plain.title_menu.is_none() && plain.minimize.is_none());
+    });
+    assert_eq!(
+        *called.borrow(),
+        [("menu", 7), ("minimize", 7), ("source", 7)]
+    );
+}
