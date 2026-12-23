@@ -4,6 +4,7 @@
 
 use std::ffi::{CString, c_char};
 use std::mem::{MaybeUninit, size_of};
+use std::path::Path;
 
 use openvr_bindings as sys;
 
@@ -106,6 +107,11 @@ impl Input {
         let dir = os::config_dir()
             .ok_or_else(|| VrError::Runtime("config directory unknown".into()))?
             .join("openvr");
+        Self::init_in(&dir, table)
+    }
+
+    /// manifest を `dir` に書き出して登録する。
+    fn init_in(dir: &Path, table: *const sys::VR_IVRInput_FnTable) -> Result<Self, VrError> {
         let app = os::app();
         for (name, template) in FILES {
             let path = dir.join(name);
@@ -629,6 +635,310 @@ mod tests {
         for a in manifest["actions"].as_array().unwrap() {
             let n = a["name"].as_str().unwrap();
             assert!(loc[n].is_string(), "{n} has no label");
+        }
+    }
+
+    /// 偽の IVRInput の状態。ハンドルは、名前を受け取った順の番号（1 から）。
+    #[derive(Default)]
+    struct Fake {
+        names: Vec<String>,
+        /// 失敗させる名前（末尾）。
+        missing: Option<&'static str>,
+        /// 押しているアクション（末尾の名前、入力元の手、このフレームで変わったか）。
+        pressed: Vec<(&'static str, &'static str, bool)>,
+        /// 傾けているアクション。
+        tilted: Vec<(&'static str, &'static str, [f32; 2])>,
+        /// 姿勢が取れているアクション（末尾の名前、入力元の手、位置）。
+        posed: Vec<(&'static str, &'static str, [f32; 3])>,
+        level: sys::EVRSkeletalTrackingLevel,
+        sets: Vec<(u64, i32)>,
+    }
+
+    thread_local! {
+        static FAKE: std::cell::RefCell<Fake> = std::cell::RefCell::default();
+    }
+
+    const OK: sys::EVRInputError = sys::EVRInputError_VRInputError_None;
+    const INVALID: sys::EVRInputError = sys::EVRInputError_VRInputError_InvalidHandle;
+
+    impl Fake {
+        /// ハンドルの名前の末尾。0（手を限らない）は空。
+        fn name(&self, handle: u64) -> &str {
+            match handle {
+                0 => "",
+                n => self.names[n as usize - 1].rsplit('/').next().unwrap(),
+            }
+        }
+
+        fn find<T: Copy>(&self, list: &[(&str, &str, T)], action: u64, source: u64) -> Option<T> {
+            let key = (self.name(action), self.name(source));
+            list.iter().find(|e| (e.0, e.1) == key).map(|e| e.2)
+        }
+    }
+
+    unsafe extern "C" fn set_manifest(path: *mut c_char) -> sys::EVRInputError {
+        let path = unsafe { std::ffi::CStr::from_ptr(path) }.to_str().unwrap();
+        if Path::new(path).is_file() {
+            OK
+        } else {
+            INVALID
+        }
+    }
+
+    unsafe extern "C" fn get_handle(name: *mut c_char, out: *mut u64) -> sys::EVRInputError {
+        let name = unsafe { std::ffi::CStr::from_ptr(name) }.to_str().unwrap();
+        FAKE.with_borrow_mut(|fake| {
+            if fake.missing.is_some_and(|m| name.ends_with(m)) {
+                return INVALID;
+            }
+            fake.names.push(name.to_owned());
+            unsafe { *out = fake.names.len() as u64 };
+            OK
+        })
+    }
+
+    unsafe extern "C" fn update_state(
+        sets: *mut sys::VRActiveActionSet_t,
+        size: u32,
+        count: u32,
+    ) -> sys::EVRInputError {
+        assert_eq!(size as usize, size_of::<sys::VRActiveActionSet_t>());
+        let sets = unsafe { std::slice::from_raw_parts(sets, count as usize) };
+        FAKE.with_borrow_mut(|fake| {
+            fake.sets = sets.iter().map(|s| (s.ulActionSet, s.nPriority)).collect();
+        });
+        OK
+    }
+
+    unsafe extern "C" fn digital(
+        action: u64,
+        out: *mut sys::InputDigitalActionData_t,
+        _: u32,
+        source: u64,
+    ) -> sys::EVRInputError {
+        FAKE.with_borrow(|fake| {
+            if let Some(changed) = fake.find(&fake.pressed, action, source) {
+                let out = unsafe { &mut *out };
+                (out.bActive, out.bState, out.bChanged) = (true, true, changed);
+            }
+        });
+        OK
+    }
+
+    unsafe extern "C" fn analog(
+        action: u64,
+        out: *mut sys::InputAnalogActionData_t,
+        _: u32,
+        source: u64,
+    ) -> sys::EVRInputError {
+        FAKE.with_borrow(|fake| {
+            if let Some([x, y]) = fake.find(&fake.tilted, action, source) {
+                let out = unsafe { &mut *out };
+                (out.bActive, out.x, out.y) = (true, x, y);
+            }
+        });
+        OK
+    }
+
+    unsafe extern "C" fn pose(
+        action: u64,
+        _: sys::ETrackingUniverseOrigin,
+        _: f32,
+        out: *mut sys::InputPoseActionData_t,
+        _: u32,
+        source: u64,
+    ) -> sys::EVRInputError {
+        FAKE.with_borrow(|fake| {
+            if let Some([x, y, z]) = fake.find(&fake.posed, action, source) {
+                let out = unsafe { &mut *out };
+                (out.bActive, out.activeOrigin, out.pose.bPoseIsValid) = (true, action, true);
+                out.pose.mDeviceToAbsoluteTracking.m =
+                    [[1., 0., 0., x], [0., 1., 0., y], [0., 0., 1., z]];
+            }
+        });
+        OK
+    }
+
+    /// デバイス番号は、入力元（ここではアクションのハンドル）に 100 を足したもの。
+    unsafe extern "C" fn origin(
+        origin: u64,
+        out: *mut sys::InputOriginInfo_t,
+        _: u32,
+    ) -> sys::EVRInputError {
+        unsafe { (*out).trackedDeviceIndex = origin as u32 + 100 };
+        OK
+    }
+
+    unsafe extern "C" fn level(
+        _: u64,
+        out: *mut sys::EVRSkeletalTrackingLevel,
+    ) -> sys::EVRInputError {
+        unsafe { *out = FAKE.with_borrow(|fake| fake.level) };
+        OK
+    }
+
+    /// `i` 番のボーンを、骨格の根から x に `i` cm の所に置く。
+    unsafe extern "C" fn bones(
+        _: u64,
+        _: sys::EVRSkeletalTransformSpace,
+        range: sys::EVRSkeletalMotionRange,
+        out: *mut sys::VRBoneTransform_t,
+        count: u32,
+    ) -> sys::EVRInputError {
+        assert_eq!(
+            range,
+            sys::EVRSkeletalMotionRange_VRSkeletalMotionRange_WithoutController
+        );
+        let out = unsafe { std::slice::from_raw_parts_mut(out, count as usize) };
+        for (i, bone) in out.iter_mut().enumerate() {
+            bone.position.v = [i as f32 * 0.01, 0., 0., 1.];
+            bone.orientation.w = 1.;
+        }
+        OK
+    }
+
+    fn table() -> Box<sys::VR_IVRInput_FnTable> {
+        // SAFETY: 欄はすべて `Option` の関数ポインタで、0 は `None`。
+        let mut t: Box<sys::VR_IVRInput_FnTable> =
+            Box::new(unsafe { MaybeUninit::zeroed().assume_init() });
+        t.SetActionManifestPath = Some(set_manifest);
+        t.GetActionSetHandle = Some(get_handle);
+        t.GetActionHandle = Some(get_handle);
+        t.GetInputSourceHandle = Some(get_handle);
+        t.UpdateActionState = Some(update_state);
+        t.GetDigitalActionData = Some(digital);
+        t.GetAnalogActionData = Some(analog);
+        t.GetPoseActionDataRelativeToNow = Some(pose);
+        t.GetOriginTrackedDeviceInfo = Some(origin);
+        t.GetSkeletalTrackingLevel = Some(level);
+        t.GetSkeletalBoneData = Some(bones);
+        t
+    }
+
+    /// 一時フォルダーに manifest を書き出して初期化し、書き出したファイルの名前も返す。
+    fn init(table: &sys::VR_IVRInput_FnTable, name: &str) -> (Result<Input, VrError>, Vec<String>) {
+        let dir = std::env::temp_dir().join(format!("test-openvr-{name}-{}", std::process::id()));
+        let input = Input::init_in(&dir, table);
+        let files = std::fs::read_dir(&dir).unwrap();
+        let mut files: Vec<_> = files
+            .map(|f| f.unwrap().file_name().into_string().unwrap())
+            .collect();
+        files.sort();
+        std::fs::remove_dir_all(&dir).unwrap();
+        (input, files)
+    }
+
+    /// manifest と全機種のバインドを書き出し、manifest にあるアクションだけを引く。引けなければ、名前の付いたエラーになる。
+    #[test]
+    fn init_writes_the_files_and_looks_up_manifest_actions() {
+        let table = table();
+        let (input, files) = init(&table, "init");
+        assert!(input.is_ok());
+        let mut expected: Vec<_> = FILES.iter().map(|f| f.0.to_owned()).collect();
+        expected.sort();
+        assert_eq!(files, expected);
+        let manifest = json(FILES[0].1).to_string();
+        FAKE.with_borrow(|fake| {
+            for name in fake.names.iter().filter(|n| n.starts_with("/actions/")) {
+                assert!(manifest.contains(&format!("\"{name}\"")), "{name}");
+            }
+        });
+        FAKE.with_borrow_mut(|fake| fake.missing = Some("/in/grab"));
+        let Err(VrError::Runtime(e)) = init(&table, "missing").0 else {
+            panic!("a missing action must fail");
+        };
+        assert!(e.contains("/in/grab"), "{e}");
+    }
+
+    /// 入力を奪うのは操作のセットだけで、骨格のセットは常に優先度 0。
+    #[test]
+    fn only_the_action_set_takes_the_global_priority() {
+        let table = table();
+        let input = init(&table, "priority").0.unwrap();
+        for (exclusive, priority) in [
+            (false, 0),
+            (true, sys::k_nActionSetOverlayGlobalPriorityMax),
+        ] {
+            input.update(exclusive).unwrap();
+            assert_eq!(
+                FAKE.with_borrow(|fake| fake.sets.clone()),
+                [(input.set, priority), (input.skeleton_set, 0)]
+            );
+        }
+    }
+
+    /// 見えている手だけを、その手の入力とともに返す。ダブルタップは、変わったフレームだけ真にする。
+    #[test]
+    fn each_visible_hand_reports_its_own_actions() {
+        let table = table();
+        let input = init(&table, "hands").0.unwrap();
+        assert!(input.hands(0.).is_empty(), "no hand is visible");
+        FAKE.with_borrow_mut(|fake| {
+            fake.posed = vec![("aim", "right", [1., 2., 3.])];
+            fake.pressed = vec![
+                ("select", "right", false),
+                ("shortcut", "right", true),
+                ("grab", "left", true),
+            ];
+            fake.tilted = vec![
+                ("trigger", "right", [0.75, 0.]),
+                ("scroll", "right", [0.25, -0.5]),
+            ];
+        });
+        let hands = input.hands(0.);
+        let [(hand, device, aim, actions)] = hands.as_slice() else {
+            panic!("only the right hand is visible: {hands:?}");
+        };
+        assert_eq!((*hand, *device), (Hand::Right, input.aim as u32 + 100));
+        assert_eq!(aim.position, Vec3::new(1., 2., 3.));
+        let expected = HandActions {
+            select: true,
+            trigger: 0.75,
+            shortcut: true,
+            scroll: Vec2::new(0.25, -0.5),
+            ..Default::default()
+        };
+        assert_eq!(*actions, expected);
+        FAKE.with_borrow_mut(|fake| fake.pressed = vec![("shortcut", "right", false)]);
+        assert!(!input.hands(0.)[0].3.shortcut, "still held");
+    }
+
+    /// 関節は骨格の根の姿勢から置き、OpenVR に無い手のひらは中指の付け根の間に補う。
+    #[test]
+    fn skeleton_joints_are_placed_from_the_root() {
+        let table = table();
+        let input = init(&table, "skeleton").0.unwrap();
+        for (level, tracking) in [
+            (
+                sys::EVRSkeletalTrackingLevel_VRSkeletalTracking_Estimated,
+                FingerTracking::Estimated,
+            ),
+            (
+                sys::EVRSkeletalTrackingLevel_VRSkeletalTracking_Partial,
+                FingerTracking::Partial,
+            ),
+            (
+                sys::EVRSkeletalTrackingLevel_VRSkeletalTracking_Full,
+                FingerTracking::Full,
+            ),
+        ] {
+            FAKE.with_borrow_mut(|fake| {
+                fake.posed = vec![("skeleton_left", "", [0., 1., 0.])];
+                fake.level = level;
+            });
+            let hands = input.skeletons(0.);
+            let [skeleton] = hands.as_slice() else {
+                panic!("only the left hand is tracked");
+            };
+            assert_eq!(skeleton.hand, Hand::Left);
+            assert_eq!(skeleton.tracking, tracking);
+            let near = |joint: usize, x: f32| {
+                let at = skeleton.joints[joint].position;
+                assert!(at.abs_diff_eq(Vec3::new(x, 1., 0.), 1e-5), "{joint}: {at}");
+            };
+            near(1, 0.01);
+            near(25, 0.25);
+            near(PALM, 0.115);
         }
     }
 }

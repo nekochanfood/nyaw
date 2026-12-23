@@ -132,3 +132,105 @@ pub fn hover(id: &SharedString, window: &Window, cx: &mut App) {
         emit(Cue::Hover, window, cx);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use gpui::VisualContext as _;
+
+    use super::*;
+    use crate::drive::advance;
+
+    fn taken(window: &Window, cx: &mut App) -> Vec<Cue> {
+        take(window, cx).into_iter().map(|(cue, _)| cue).collect()
+    }
+
+    /// 同じ種別は [`Cue::min_gap`] がたつまで捨てる。目盛りは値が違っても 1 つの種別として数え、別の種別は待たせない。
+    #[gpui::test]
+    fn a_repeated_cue_waits_for_its_gap(cx: &mut gpui::TestAppContext) {
+        let w = cx.add_empty_window();
+        w.update(|window, cx| {
+            for cue in [Cue::Click, Cue::Click, Cue::Tick(1), Cue::Tick(2)] {
+                emit(cue, window, cx);
+            }
+            assert_eq!(taken(window, cx), [Cue::Click, Cue::Tick(1)]);
+            assert!(taken(window, cx).is_empty(), "taken only once");
+            advance(Cue::Tick(0).min_gap());
+            emit(Cue::Tick(3), window, cx);
+            assert_eq!(taken(window, cx), [Cue::Tick(3)]);
+            advance(Cue::Click.min_gap());
+            emit(Cue::Click, window, cx);
+            assert_eq!(taken(window, cx), [Cue::Click]);
+        });
+    }
+
+    /// 取り出すのは、そのウィンドウの分だけ。
+    #[gpui::test]
+    fn a_window_takes_only_its_own_cues(cx: &mut gpui::TestAppContext) {
+        let first = cx.add_empty_window().window_handle();
+        let second = cx.add_empty_window().window_handle();
+        cx.update(|cx| {
+            first
+                .update(cx, |_, w, cx| emit(Cue::Click, w, cx))
+                .unwrap();
+            second
+                .update(cx, |_, w, cx| emit(Cue::Grab, w, cx))
+                .unwrap();
+            let mut take = |w: gpui::AnyWindowHandle| w.update(cx, |_, w, cx| taken(w, cx));
+            assert_eq!(take(second).unwrap(), [Cue::Grab]);
+            assert_eq!(take(first).unwrap(), [Cue::Click]);
+        });
+    }
+
+    /// `hand` の 1 回の移動で、内側から順に `ids` を指したときに要求された音。間隔では捨てられないよう、時計を進める。
+    fn moved(hand: u8, ids: &[&'static str], window: &Window, cx: &mut App) -> Vec<Cue> {
+        advance(Cue::Hover.min_gap());
+        cx.default_global::<InputSource>().0 = Some(hand);
+        begin_hover(window, hand, cx);
+        for &id in ids {
+            hover(&id.into(), window, cx);
+        }
+        taken(window, cx)
+    }
+
+    /// 要素に入ったときだけ鳴る。重なった要素では内側だけを数え、手ごとに区別する。
+    #[gpui::test]
+    fn hovering_sounds_once_on_entering_the_innermost_element(cx: &mut gpui::TestAppContext) {
+        let w = cx.add_empty_window();
+        w.update(|window, cx| {
+            assert_eq!(moved(1, &["button", "card"], window, cx), [Cue::Hover]);
+            assert!(moved(1, &["button", "card"], window, cx).is_empty());
+            assert_eq!(moved(0, &["button"], window, cx), [Cue::Hover], "left hand");
+            assert_eq!(moved(1, &["card"], window, cx), [Cue::Hover]);
+            assert!(moved(1, &[], window, cx).is_empty());
+            assert_eq!(moved(1, &["card"], window, cx), [Cue::Hover], "re-entered");
+        });
+    }
+
+    /// つかんで動かしている間（[`hold`]）は、つまみに入り直しても鳴らない。
+    #[gpui::test]
+    fn a_held_element_does_not_sound_again(cx: &mut gpui::TestAppContext) {
+        let w = cx.add_empty_window();
+        w.update(|window, cx| {
+            assert_eq!(moved(1, &["knob"], window, cx), [Cue::Hover]);
+            // つまみが遅れて付いてきて、ポインタの下に無い移動。
+            assert!(moved(1, &[], window, cx).is_empty());
+            hold(&"knob".into(), window, cx);
+            assert!(moved(1, &["knob"], window, cx).is_empty());
+        });
+    }
+
+    /// 手を指定して配送したことがあるウィンドウでは、配送の外で届いた（どの手か分からない）通知を無視する。
+    #[gpui::test]
+    fn a_late_notice_without_a_hand_is_ignored(cx: &mut gpui::TestAppContext) {
+        let w = cx.add_empty_window();
+        w.update(|window, cx| {
+            hover(&"a".into(), window, cx);
+            assert_eq!(taken(window, cx), [Cue::Hover], "no hand was ever used");
+            let id = window.window_handle().window_id();
+            cx.default_global::<InputSource>().1.insert(id);
+            advance(Cue::Hover.min_gap());
+            hover(&"b".into(), window, cx);
+            assert!(taken(window, cx).is_empty());
+        });
+    }
+}
