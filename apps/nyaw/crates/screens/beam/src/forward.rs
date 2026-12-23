@@ -147,6 +147,7 @@ impl DragLayer {
             let fit = (DRAG_PX.0 as f32 / w).min(DRAG_PX.1 as f32 / h).min(1.0);
             Some(
                 img(image)
+                    .debug_selector(|| "forward-copy".into())
                     .w(px(w * fit))
                     .h(px(h * fit))
                     .opacity(COPY_ALPHA * vis)
@@ -157,6 +158,7 @@ impl DragLayer {
             forwarding.text.as_ref().map(|text| {
                 // 幅の上限は内側に付ける。余白のある要素に付けると、省略されずに端で切れる。
                 div()
+                    .debug_selector(|| "forward-copy".into())
                     .px(px(spacing::MD))
                     .py(px(spacing::SM))
                     .rounded(px(radius::MD))
@@ -188,6 +190,7 @@ impl DragLayer {
         let content = match (&forwarding.text, &forwarding.image) {
             (Some(text), _) => Some(
                 div()
+                    .debug_selector(|| "forward-content".into())
                     .max_w(px(CONTENT_W))
                     .overflow_hidden()
                     .whitespace_nowrap()
@@ -200,6 +203,7 @@ impl DragLayer {
                 let (w, h) = (icon.width as f32, icon.height as f32);
                 let fit = (CONTENT_W / w).min(IMAGE_H / h);
                 img(image)
+                    .debug_selector(|| "forward-content".into())
                     .w(px(w * fit))
                     .h(px(h * fit))
                     .rounded(px(radius::SM))
@@ -383,5 +387,80 @@ mod tests {
         assert!(!layer.step(now, None, false));
         assert_eq!(layer.vis, 0.0);
         assert!(layer.shown.is_none());
+    }
+
+    /// 運んでいるものを、全体が見えている状態で描くだけの画面。
+    struct Shown(DragLayer, Forwarding);
+
+    impl Render for Shown {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            let theme = Theme::current(cx);
+            match self.1.target {
+                DropTarget::Window => self.0.window_copy(&self.1, 1.0, &theme),
+                _ => self.0.game_card(&self.1, 1.0, "Send".into()),
+            }
+        }
+    }
+
+    /// `text` と `size` の絵を `target` へ運ぶ間の、中身の大きさ（px）。出さなければ `None`。
+    fn drawn(
+        target: DropTarget,
+        text: Option<&str>,
+        size: Option<(u32, u32)>,
+        cx: &mut gpui::TestAppContext,
+    ) -> Option<(f32, f32)> {
+        let image = size.map(|(width, height)| {
+            Arc::new(Icon {
+                width,
+                height,
+                rgba: vec![255; (width * height * 4) as usize].into(),
+            })
+        });
+        let forwarding = Forwarding {
+            text: text.map(Into::into),
+            image,
+            target,
+        };
+        cx.update(ui::install);
+        let (_, cx) = cx.add_window_view(|_, _| Shown(DragLayer::new(Hand::Right, 0), forwarding));
+        cx.simulate_resize(gpui::size(px(DRAG_PX.0 as f32), px(DRAG_PX.1 as f32)));
+        cx.run_until_parked();
+        let name = match target {
+            DropTarget::Window => "forward-copy",
+            _ => "forward-content",
+        };
+        let bounds = cx.debug_bounds(name)?;
+        let center = px(DRAG_PX.0 as f32 / 2.0);
+        assert!((bounds.center().x - center).abs() < px(1.0), "{bounds:?}");
+        Some((bounds.size.width.into(), bounds.size.height.into()))
+    }
+
+    /// 別の配信へ運ぶ絵は、取得元と同じ大きさで出し、パネルに入らないときだけ縮める。絵があれば文字は出さない。
+    #[gpui::test]
+    fn a_window_copy_keeps_the_size_of_the_source(cx: &mut gpui::TestAppContext) {
+        let to = DropTarget::Window;
+        assert_eq!(drawn(to, None, Some((100, 50)), cx), Some((100.0, 50.0)));
+        assert_eq!(
+            drawn(to, Some("text"), Some((800, 200)), cx),
+            Some((400.0, 100.0))
+        );
+        let (width, _) = drawn(to, Some(&"long text ".repeat(20)), None, cx).unwrap();
+        assert!(width <= TEXT_WIDTH + 2.0 * spacing::MD, "{width}");
+        // 出せない絵なら、文字で代える。
+        assert!(drawn(to, Some("text"), Some((0, 0)), cx).is_some());
+        assert_eq!(drawn(to, None, None, cx), None);
+    }
+
+    /// ゲームへ送る絵は、縦横の上限に収まる大きさへ合わせる（小さければ拡大する）。文字があれば文字を優先する。
+    #[gpui::test]
+    fn a_game_card_fits_the_picture_and_prefers_text(cx: &mut gpui::TestAppContext) {
+        let to = DropTarget::Game;
+        assert_eq!(drawn(to, None, Some((10, 10)), cx), Some((120.0, 120.0)));
+        assert_eq!(drawn(to, None, Some((528, 100)), cx), Some((264.0, 50.0)));
+        let (width, height) = drawn(to, Some("hi"), Some((10, 10)), cx).unwrap();
+        assert!(width < 120.0 && height < 120.0, "{width} {height}");
+        let (width, _) = drawn(to, Some(&"あ".repeat(100)), None, cx).unwrap();
+        assert!(width <= CONTENT_W, "{width}");
+        assert_eq!(drawn(to, None, None, cx), None);
     }
 }
