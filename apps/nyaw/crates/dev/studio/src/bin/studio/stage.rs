@@ -113,7 +113,7 @@ impl VrBackend for Stage {
         self.with(id, |p| p.height_m = Some(height_m));
         self.emu.set_overlay_height(id, height_m)
     }
-    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) {
+    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) -> bool {
         self.with(id, |p| p.visible = visible);
         self.emu.set_overlay_visible(id, visible)
     }
@@ -129,7 +129,13 @@ impl VrBackend for Stage {
         self.with(id, |p| p.visible = false);
         self.emu.destroy_overlay(id)
     }
-    fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]) {
+    fn submit_overlay_pixels(
+        &mut self,
+        id: OverlayId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> bool {
         let image = Arc::new(Image {
             width,
             height,
@@ -321,13 +327,13 @@ pub fn run(run: &str) -> ExitCode {
                 seek: sample.duration_secs.is_some(),
                 raise: true,
             },
+            session: Default::default(),
             sessions: sample.sessions.max(1),
         };
         let (media, _rx) = Media::fixed(Some(now));
         kernel.set_media(media);
     }
     let saved = preferences::Preferences::load(kernel.app_config());
-            session: Default::default(),
     setup_plugins(&script.dir, &shot.plugins);
     // 本番（nyaw の src/main.rs）と同じパネル: wrist（ダッシュボードと通知を含む）、指す絵、初回だけセットアップ。
     let mut specs = vec![app_shell::spec(

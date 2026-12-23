@@ -542,6 +542,7 @@ impl OpenXrBackend {
     /// 姿勢を取れないフレーム。終了要求だけは伝える。
     fn idle(&self) -> Frame {
         Frame {
+            hmd_lost: true,
             quit: self.quit,
             ..Frame::default()
         }
@@ -1244,16 +1245,19 @@ impl VrBackend for OpenXrBackend {
             .locate(&self.stage, time)
             .ok()
             .filter(|l| {
-                l.location_flags
-                    .contains(xr::SpaceLocationFlags::POSITION_VALID)
+                l.location_flags.contains(
+                    xr::SpaceLocationFlags::POSITION_VALID
+                        | xr::SpaceLocationFlags::ORIENTATION_VALID,
+                )
             })
-            .map_or(Pose::IDENTITY, |l| from_posef(l.pose));
+            .map(|l| from_posef(l.pose));
         if self.fov.is_none() {
             self.fov = self.locate_fov(time);
         }
         self.refresh_monado_devices();
         Frame {
-            hmd,
+            hmd: hmd.unwrap_or(Pose::IDENTITY),
+            hmd_lost: hmd.is_none(),
             controllers: self.controllers(time),
             hands: self.hands(time),
             // OpenXR はオーバーレイの相対配置をランタイムに任せられないので、骨格の手は骨格から置く。
@@ -1324,10 +1328,12 @@ impl VrBackend for OpenXrBackend {
         }
     }
 
-    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) {
+    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) -> bool {
         if let Some(o) = self.overlays.get_mut(&id.0) {
             o.visible = visible;
+            return true;
         }
+        false
     }
 
     fn set_overlay_alpha(&mut self, id: OverlayId, alpha: f32) -> bool {
@@ -1396,18 +1402,24 @@ impl VrBackend for OpenXrBackend {
         self.period
     }
 
-    fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]) {
+    fn submit_overlay_pixels(
+        &mut self,
+        id: OverlayId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> bool {
         assert_eq!(
             rgba.len(),
             (width * height * 4) as usize,
             "invalid RGBA buffer size"
         );
         if self.lost {
-            return;
+            return false;
         }
-        if let Err(e) = self.submit(id.0, width, height, rgba) {
-            eprintln!("{e}");
-        }
+        self.submit(id.0, width, height, rgba)
+            .inspect_err(|e| eprintln!("{e}"))
+            .is_ok()
     }
 
     fn import_formats(&self) -> Option<crate::ImportFormats> {

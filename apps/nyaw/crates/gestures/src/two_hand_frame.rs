@@ -94,6 +94,11 @@ impl TwoHandFrame {
             self.framing = None;
             return None;
         };
+        // 頭の追跡か、枠を握っている手の握りの入力が途絶えたときも、放したのではないので写し取らない。
+        if frame.hmd_lost || self.framing.is_some() && !(left.grab_active && right.grab_active) {
+            self.framing = None;
+            return None;
+        }
         let shape = between(
             left.aim.position,
             right.aim.position,
@@ -225,7 +230,8 @@ impl Gesture for TwoHandFrame {
             view.height = shape.size.y;
         }
         view.surface.present(vr, alpha, 0.0, upload);
-        if self.framing.is_some() && alpha > 0.0 {
+        // 表示か送信に失敗していれば、枠は見えていない。
+        if self.framing.is_some() && alpha > 0.0 && view.surface.accepted() {
             view.seen = true;
         }
         view.surface.place(vr, shape.pose, None);

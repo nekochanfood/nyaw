@@ -17,6 +17,8 @@ use vr::{Device, Hand, HandSkeleton, Pose, VrBackend};
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
     pub hmd: Pose,
+    /// HMD の追跡を失っていて、`hmd` は実際の姿勢ではない。
+    pub hmd_lost: bool,
     pub controllers: Vec<ControllerState>,
     /// 骨格が取れている手（スケルタル入力）。
     pub hands: Vec<HandSkeleton>,
@@ -241,6 +243,7 @@ impl<B: VrBackend> Subsystems<B> {
             .collect();
         Frame {
             hmd: raw.hmd,
+            hmd_lost: raw.hmd_lost,
             controllers,
             hands: raw.hands,
             trackers: raw.trackers,

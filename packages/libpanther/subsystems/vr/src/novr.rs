@@ -824,8 +824,9 @@ impl VrBackend for Emulator {
         self.quad(id).height_m = Some(height_m);
     }
 
-    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) {
+    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) -> bool {
         self.quad(id).visible = visible;
+        true
     }
 
     fn set_overlay_alpha(&mut self, id: OverlayId, alpha: f32) -> bool {
@@ -842,7 +843,13 @@ impl VrBackend for Emulator {
         self.quad(id).sort = order;
     }
 
-    fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]) {
+    fn submit_overlay_pixels(
+        &mut self,
+        id: OverlayId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> bool {
         // 毎フレーム数 MB を確保し直さないよう、前のバッファを使い回す。
         match &mut self.quad(id).texture {
             Some((w, h, buf)) => {
@@ -853,6 +860,7 @@ impl VrBackend for Emulator {
             t => *t = Some((width, height, rgba.to_vec())),
         }
         self.uploads[id.0 as usize] = true;
+        true
     }
 
     fn compositor_time(&self) -> Duration {

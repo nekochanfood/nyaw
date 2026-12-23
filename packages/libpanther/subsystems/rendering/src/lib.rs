@@ -31,6 +31,9 @@ pub struct Surface {
     sort: u32,
     sent: Option<(Option<Device>, Pose)>,
     shown: Option<(bool, f32)>,
+    /// 最後の表示の切り替えと、最後の画像の送信を、ランタイムが受け付けたか。
+    visible_ok: bool,
+    sent_ok: bool,
     /// 最後に送信した暗さ。
     dim: f32,
 }
@@ -48,6 +51,8 @@ impl Surface {
             sort: 0,
             sent: None,
             shown: None,
+            visible_ok: true,
+            sent_ok: true,
             dim: 0.0,
         })
     }
@@ -87,6 +92,11 @@ impl Surface {
     /// [`Self::show`] で非表示にしている（一度も呼ばれていなければ表示中）か、オーバーレイを park 済み。
     pub fn hidden(&self) -> bool {
         self.parked || self.shown.is_some_and(|(visible, _)| !visible)
+    }
+
+    /// 最後の表示の切り替えと画像の送信を、どちらもランタイムが受け付けた。
+    pub fn accepted(&self) -> bool {
+        self.live() && self.visible_ok && self.sent_ok
     }
 
     /// ランタイム側のオーバーレイのみを破棄する（ランタイムの枠を空ける）。画像・描画順は保持したままで、
@@ -215,7 +225,7 @@ impl Surface {
         }
         let width = width.unwrap_or_else(|| self.shown.map_or(initial, |s| s.1));
         if self.shown.map(|s| s.0) != Some(visible) {
-            vr.set_overlay_visible(self.id, visible);
+            self.visible_ok = vr.set_overlay_visible(self.id, visible);
         }
         if self.shown.map(|s| s.1) != Some(width) {
             vr.set_overlay_width(self.id, width);
@@ -269,14 +279,18 @@ impl Surface {
         }
         if let Some(Texture::External(_, _, pending)) = &mut self.texture {
             return match pending.take() {
-                Some(image) => vr.submit_overlay_external(self.id, &image),
+                Some(image) => {
+                    let sent = vr.submit_overlay_external(self.id, &image);
+                    self.sent_ok = sent.is_ok();
+                    sent
+                }
                 None => Ok(()),
             };
         }
         if let Some(Texture::Pixels(width, height, rgba)) = &self.texture {
             let fade = if native { 1.0 } else { opacity };
             if fade == 1.0 && dim == 0.0 {
-                vr.submit_overlay_pixels(self.id, *width, *height, rgba);
+                self.sent_ok = vr.submit_overlay_pixels(self.id, *width, *height, rgba);
             } else {
                 // 両 VR バックエンドの事前乗算アルファに合わせ、RGB も同じ割合で減らす。
                 let alpha = (fade * 65536.0).round() as u32;
@@ -295,7 +309,7 @@ impl Surface {
                         ]
                     })
                     .collect();
-                vr.submit_overlay_pixels(self.id, *width, *height, &faded);
+                self.sent_ok = vr.submit_overlay_pixels(self.id, *width, *height, &faded);
             }
         }
         Ok(())

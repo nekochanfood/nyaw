@@ -524,6 +524,13 @@ struct HandState {
     line: Line,
 }
 
+impl HandState {
+    /// パネルか、その角を掴んでいる。
+    fn holds_panel(&self) -> bool {
+        self.dragging.is_some() || self.stretch.is_some()
+    }
+}
+
 /// 位置トランジション: `from` から `to` へ移動する。`to` が `None` なら毎 tick 算出される配置先（ドックスロット）へ向かう。
 #[derive(Debug)]
 struct Glide {
