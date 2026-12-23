@@ -112,10 +112,14 @@ pub(super) fn sources() -> Result<Vec<Source>, Error> {
     }
 }
 
+/// 配信が使っている portal のセッション。画像の形式だけを変えて開き直すときに、同じセッションを使う。
+pub(super) type PortalRef = std::sync::Weak<portal::Portal>;
+
 pub(super) fn open(
     source: Source,
     wake: Wake,
     import: Option<ImportFormats>,
+    portal: &mut PortalRef,
 ) -> Result<Box<dyn Session>, Error> {
     // Linux のウィンドウは、内蔵コンポジタのものだけである。
     if source.kind == super::SourceKind::Window {
@@ -125,7 +129,9 @@ pub(super) fn open(
         Backend::X11 => Box::new(x11::Capture::new(source, wake, import)?),
         Backend::Wlr => Box::new(wlr::Capture::new(source, wake, import)?),
         // 環境変数での portal の指定は、その方式を必ず使う。
-        Backend::Portal if forced_portal() => Box::new(portal::Capture::new(source, wake, import)?),
+        Backend::Portal if forced_portal() => {
+            Box::new(portal::Capture::new(source, wake, import, portal)?)
+        }
         // コンポジタ自身の取り込み（KDE と GNOME）が使えれば、確認画面を出さずに配信する。使えなければ portal を使う。
         Backend::Portal => match native::Capture::new(&source, wake.clone(), import.clone()) {
             Some(Ok(capture)) => Box::new(capture),
@@ -133,7 +139,7 @@ pub(super) fn open(
                 if let Some(Err(error)) = outcome {
                     logger::warn!("cannot cast the screen without the portal", error = error);
                 }
-                Box::new(portal::Capture::new(source, wake, import)?)
+                Box::new(portal::Capture::new(source, wake, import, portal)?)
             }
         },
     })

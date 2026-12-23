@@ -1005,6 +1005,14 @@ impl Wake {
         self.stop.load(Ordering::Acquire)
     }
 
+    /// 取り込みが閉じられていなければ `f` を行う。行っている間は閉じる側（[`Stream`] の破棄）が待つので、閉じた後に
+    /// `f` が行われることはない。
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    fn unless_stopped<T>(&self, f: impl FnOnce() -> T) -> Option<T> {
+        let _guard = self.update.lock().unwrap_or_else(|e| e.into_inner());
+        (!self.stopped()).then(f)
+    }
+
     /// 取り込みを開始する前に、OS の確認画面で許可を待っていることを知らせる（[`Status::Permission`]）。
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fn ask(&self) {
@@ -1222,8 +1230,10 @@ impl Stream {
             let window = (source.kind == SourceKind::Window && source.concrete())
                 .then_some(source.target as u64);
             let opened = source.clone();
+            let mut portal = linux::PortalRef::default();
             let mut stream = Self::spawn_lending(frame_rate, move |_, wake, lend| {
-                linux::open(opened.clone(), wake, import.clone().filter(|_| lend))
+                let import = import.clone().filter(|_| lend);
+                linux::open(opened.clone(), wake, import, &mut portal)
             })?;
             stream.window = window;
             stream.standard_width = window.map(|_| compositor::DEFAULT_SIZE.0 as u32);
@@ -1666,6 +1676,12 @@ impl Stream {
         self.send(Input::Resize(width, height))
     }
 
+    /// 入力が、OS に 1 つのカーソルを動かすか。Linux の内蔵コンポジタのウィンドウだけは、OS のカーソルを使わない。
+    pub fn moves_os_cursor(&self) -> bool {
+        cfg!(windows)
+            || (self.source.as_ref()).is_none_or(|source| source.kind == SourceKind::Screen)
+    }
+
     /// ウィンドウの標準の幅（画素。分かる場合だけ）。
     pub fn standard_width(&self) -> Option<u32> {
         self.standard_width
@@ -1676,24 +1692,24 @@ impl Stream {
         *self.size_limits.lock().ok()?
     }
 
-    /// 入力が、OS に 1 つのカーソルを動かすか。Linux の内蔵コンポジタのウィンドウだけは、OS のカーソルを使わない。
-    pub fn moves_os_cursor(&self) -> bool {
-        cfg!(windows)
-            || (self.source.as_ref()).is_none_or(|source| source.kind == SourceKind::Screen)
-    }
-
     fn send(&self, input: Input) -> Result<(), Error> {
         self.input.try_send(input).map_err(|e| {
             // 押下・解放を落として操作を続けると接点が残るため、入力詰まりはセッションごと停止する。
-            self.stop.store(true, Ordering::Release);
+            self.stop();
             Error(format!("desktop input delivery failed: {e}"))
         })
+    }
+
+    /// 取り込みを閉じる（[`Wake::unless_stopped`] の処理の途中なら、終わるのを待つ）。
+    fn stop(&self) {
+        let _guard = self.update.lock().unwrap_or_else(|e| e.into_inner());
+        self.stop.store(true, Ordering::Release);
     }
 }
 
 impl Drop for Stream {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Release);
+        self.stop();
         // ワーカーがセッション（D3D 装置、PipeWire、portal セッション）を保持したまま残らないよう終了を待つ。
         // ただし portal の許可待ちのように返らない呼び出しがありうるため、上限を過ぎたら切り離す
         // （呼び出し側を止めない。ワーカーは戻ったときにセッションを閉じる）。
