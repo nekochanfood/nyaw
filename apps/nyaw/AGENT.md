@@ -53,10 +53,9 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 | 1 | [`libpanther/subsystems`](../../packages/libpanther/subsystems/AGENT.md) | 各サブシステムの再エクスポートと、VR ランタイムの入力から共通フレーム情報を作る処理。 |
 | 1 | [`libpanther/subsystems/apps`](../../packages/libpanther/subsystems/apps/AGENT.md) | インストール済みアプリの解決（名前・実行ファイル名・アイコン）と Windows での起動。Linux の起動は `desktop` が行う。 |
 | 1 | [`libpanther/subsystems/os`](../../packages/libpanther/subsystems/os/AGENT.md) | データ保存先パス、ランタイム検出、高精度タイマーなどの OS 差異の吸収。 |
-| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:53d1f9f6f18853fe4c5fcf7954c8b928c89477ade78083c13c26cf92dfe856af -->  1 | [`libpanther/subsystems/vr`](../../packages/libpanther/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
+| 1 | [`libpanther/subsystems/vr`](../../packages/libpanther/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
 | 1 | [`libpanther/subsystems/vr/openxr_scene`](../../packages/libpanther/subsystems/vr/openxr_scene/AGENT.md) | OpenXR の主アプリ候補を探す内部部品。 |
-| 1 | [`libpanther/subsystems/vr/monado`](../../packages/libpanther/subsystems/vr/monado/AGENT.md) | Monado 系ランタイム固有の処理。 <!-- /coderabbit-ai-generated:v1 --> |
-
+| 1 | [`libpanther/subsystems/vr/monado`](../../packages/libpanther/subsystems/vr/monado/AGENT.md) | Monado 系ランタイム固有の処理。 |
 | 1 | [`libpanther/subsystems/input`](../../packages/libpanther/subsystems/input/AGENT.md) | コントローラの機種別入力マッピングと骨格ハンドトラッキングの処理。 |
 | 1 | [`libpanther/subsystems/rendering`](../../packages/libpanther/subsystems/rendering/AGENT.md) | GPUI のオフスクリーン描画、ピクセル読み戻し、VR ランタイムへの転送。 |
 | 1 | [`libpanther/subsystems/audio`](../../packages/libpanther/subsystems/audio/AGENT.md) | 音声出力および Steam Audio による空間音響処理。 |
@@ -82,6 +81,7 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 | 4 | [`crates/identity`](crates/identity/AGENT.md) | nyaw の識別情報（名前、保存先、SteamVR のアプリキー、更新の取得元）。 |
 | 4 | [`crates/preferences`](crates/preferences/AGENT.md) | カーネルが解釈しない nyaw の設定（画面の見た目と動作）の定義、読み込み、保存。 |
 | 4 | [`crates/plugins`](crates/plugins/AGENT.md) | Luau で書いたプラグインの読み込み、実行（時間とメモリーの上限、サンドボックス）、ページの描画。 |
+| 4 | [`crates/updater`](crates/updater/AGENT.md) | 更新の状態と、更新確認・インストールの操作（ダッシュボードと設定画面が共有する。画面ではない）。 |
 | 5 | [`crates/screens/testing`](crates/screens/testing/AGENT.md) | 開発時の動作確認・E2E テスト用の各種検証画面。 |
 | 5 | [`crates/screens/wrist`](crates/screens/wrist/AGENT.md) | 手首に常駐する腕時計型パネル。 |
 | 5 | [`crates/screens/toast`](crates/screens/toast/AGENT.md) | OS 通知のトースト表示（HUD、手首、ダッシュボード間を移動）。 |
@@ -89,10 +89,8 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 | 5 | [`crates/screens/settings`](crates/screens/settings/AGENT.md) | カテゴリ別に整理されたアプリケーション詳細設定画面。 |
 | 5 | [`crates/screens/setup`](crates/screens/setup/AGENT.md) | 初回起動時や設定リセット時に表示するセットアップウィザード。 |
 | 5 | [`crates/screens/beam`](crates/screens/beam/AGENT.md) | コントローラのレーザー光線、カーソル表示、ドラッグ挙動、ツールチップ。 |
-| 5 | [`crates/updater`](crates/updater/AGENT.md) | 更新の状態と、更新確認・インストールの操作（ダッシュボードと設定画面が共有する。画面ではない）。 |
-| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:23f39358ad0758d09c0b65c3919e5091928960da6d83f701927f1cbdec1289c5 -->  6 | [`crates/app_shell`](crates/app_shell/AGENT.md) | 常駐パネルと画面の生成・開閉を調停する。 |
-| 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 <!-- /coderabbit-ai-generated:v1 --> |
-
+| 6 | [`crates/app_shell`](crates/app_shell/AGENT.md) | 常駐パネルと画面の生成・開閉を調停する。 |
+| 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 |
 | 6 | [`libpanther/starter`](../../packages/libpanther/starter/AGENT.md) | Panther のクレートだけで作る最小の VR アプリ。Panther のクレートの境界の検査を持つ。 |
 | 7 | [`libpanther/testkit`](../../packages/libpanther/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
@@ -125,7 +123,7 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wrist など) ← main
 ```
 
-- **同じ層の中の依存**: 許可する組を検査に列挙する。層 4 は `design`・`i18n`・`panels` ← `gestures`・`guide`・`preferences` ← `ui` ← `plugins` の順とし、`requests` は `design` と `panels` が、`profiler` は `panels` と `ui` が使う。
+- **同じ層の中の依存**: 許可する組を検査に列挙する。層 4 は `design`・`i18n`・`panels` ← `gestures`・`guide`・`preferences` ← `ui` ← `plugins`・`updater` の順とし、`requests` は `design` と `panels` が、`profiler` は `panels` と `ui` が使う。
 - **テストの依存**: 開発用の依存も同じ規則に従う。上の層のクレートと組み合わせるテストは、層 7 の `scenarios` に置く。
 - **カーネルとサブシステムの関係**: カーネルは設定およびフレーム進行の目的で `subsystems` を参照する。Subsystems 内部の依存順序は `os ← vr ← input / rendering`、`os ← keyboard`、`os ← apps / desktop / update`、`os ← media / notifications / ime`、`apps ← desktop / media / notifications`（アプリ情報の解決は `apps` にまとめ、Linux の起動だけ `desktop` が持つため）とし、上位層への逆参照は行わない。`audio` は他サブシステムに依存せず、位置計算には `glam` を用いる。`desktop` は `vr` に依存せず、画像の型は基盤の `pixels` を `vr` と共有する。部分クレート同士では、`compositor` が `os` に、`monado` が `openxr_scene` に、`diagnostics` が `vr`・`input`・`update`・`audio` に依存する（いずれも下位への依存）。`media` と `notifications` の `os` 依存は Linux 限定である。
 - **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル（内部部品の `kernel/overlay` を除く）・`logger`・`testkit`・`scenarios`・`studio`・`features`・ブート層（`src/main.rs` の `windows_subsystem` 属性と `build.rs` の Windows 資源の埋め込みに限る）だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。

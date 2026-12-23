@@ -52,10 +52,8 @@ fn layer(name: &str, panther: Option<&str>) -> Option<u8> {
     Some(match name {
         "languages" | "lottie" => 0,
         "ui" | "design" | "gestures" | "i18n" | "guide" | "identity" | "preferences"
-        | "plugins" => 4,
-        "testing" | "wrist" | "toast" | "dashboard" | "settings" | "setup" | "beam" | "updater" => {
-            5
-        }
+        | "plugins" | "updater" => 4,
+        "testing" | "wrist" | "toast" | "dashboard" | "settings" | "setup" | "beam" => 5,
         "nyaw" | "app_shell" => 6,
         "scenarios" | "studio" | "features" => 7,
         _ => return None,
@@ -85,11 +83,9 @@ fn allowed(from: &str, to: &str, panther: Option<&str>) -> bool {
                     "design" | "gestures" | "i18n" | "panels" | "preferences" | "profiler"
                 )
                 | ("plugins", "design" | "i18n" | "preferences" | "ui")
+                | ("updater", "preferences" | "ui")
         ),
-        5 => matches!(
-            (from, to),
-            ("testing", "settings") | ("dashboard" | "settings", "updater")
-        ),
+        5 => (from, to) == ("testing", "settings"),
         6 => (from, to) == ("nyaw", "app_shell"),
         7 => (from, to) == ("scenarios", "testkit"),
         _ => false,
