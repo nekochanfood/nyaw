@@ -150,11 +150,11 @@ API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義�
 
 プラグインは、`plugin.toml` の `connect` に書いたつなぐ先にだけつなげる（メンテナーの決定）。つなぐ先はオリジン（`https://api.example.com`、`ws://localhost:4455` など）だけを書き、読み込むとオリジンに直して（ホストは小文字、ポートは省けば既定）、`connect:<オリジン>` の権限として `permissions` に加える。こうすると、有効にする確認の画面（つなぐ先を見せる）と、権限が増えたら許可し直す決まりが、ほかの権限と同じに働く。
 
-`nyaw.http.request(spec, callback)` は、`connect` に http か https を書いたプラグインにだけある（`vm.rs` の `http`）。URL のオリジンが `connect` に無ければ、呼んだところでエラーにする。`Host` ヘッダーも、許したオリジンのサーバーに別のサイトへの要求として扱わせられるので、エラーにする。要求は呼び終えてから `send_requests` が別のスレッドで送り（`net::http`）、応答か失敗が来たら、頼んだ読み込みのまま動いていれば `callback` を呼ぶ。同時に 4 つまで。描画（`render`）の中で頼んだ要求は送らない（描くたびに送らないため）。通信の上限（本文 1 MiB、15 秒、リダイレクトをたどらない）は `net` が決める。`connect` に書いたインターネットの名前がこの PC や LAN のアドレスを指していたら、`net` がつながずに失敗にする（WebSocket も同じ）。この PC や LAN へつなぐプラグインは、`localhost`、IP アドレス、LAN の中の名前を `connect` に書く。
+`nyaw.http.request(spec, callback)` は、`connect` に http か https を書いたプラグインにだけある（`http.rs`）。URL のオリジンが `connect` に無ければ、呼んだところでエラーにする。`Host` ヘッダーも、許したオリジンのサーバーに別のサイトへの要求として扱わせられるので、エラーにする。要求は呼び終えてから `send_requests` が別のスレッドで送り（`net::http`）、応答か失敗が来たら、頼んだ読み込みのまま動いていれば `callback` を呼ぶ。同時に 4 つまで。描画（`render`）の中で頼んだ要求は送らない（描くたびに送らないため）。通信の上限（本文 1 MiB、15 秒、リダイレクトをたどらない）は `net` が決める。`connect` に書いたインターネットの名前がこの PC や LAN のアドレスを指していたら、`net` がつながずに失敗にする（WebSocket も同じ）。この PC や LAN へつなぐプラグインは、`localhost`、IP アドレス、LAN の中の名前を `connect` に書く。
 
 ## WebSocket（`nyaw.ws`）
 
-`nyaw.ws` は、`connect` に ws か wss を書いたプラグインにだけある（`vm.rs` の `ws`）。開く頼みと送信、閉じる頼みは、呼び終えてから `open_sockets` が行う（`net::websocket`。つなぐことも読み書きも、つなぐたびに作るスレッドで行う）。知らせ（つながった、受け取った、閉じた）は、つないでいるスレッドから GPUI のタスクを起こさず、メインスレッドで `SOCKET_POLL`（30ms）ごとに取りに行き、開いた読み込みのまま動いていれば、その関数を呼ぶ。同時に 4 つまで、1 つのメッセージは 1 MiB まで（文だけ）。読み直したり止めたりしたプラグインの WebSocket は `prune` で落として閉じる。送る直前の許可の確かめと、描画の中の頼みを捨てることは HTTP と同じ。
+`nyaw.ws` は、`connect` に ws か wss を書いたプラグインにだけある（`ws.rs`）。開く頼みと送信、閉じる頼みは、呼び終えてから `open_sockets` が行う（`net::websocket`。つなぐことも読み書きも、つなぐたびに作るスレッドで行う）。知らせ（つながった、受け取った、閉じた）は、つないでいるスレッドから GPUI のタスクを起こさず、メインスレッドで `SOCKET_POLL`（30ms）ごとに取りに行き、開いた読み込みのまま動いていれば、その関数を呼ぶ。同時に 4 つまで、1 つのメッセージは 1 MiB まで（文だけ）。読み直したり止めたりしたプラグインの WebSocket は `prune` で落として閉じる。送る直前の許可の確かめと、描画の中の頼みを捨てることは HTTP と同じ。
 
 ## OSCQuery（`[oscquery]` と `nyaw.osc`）
 
@@ -209,8 +209,8 @@ valid_id(id);                             // 逆ドメインの ID か
 | `lib.rs` | 一覧（`Plugins`）、読み込みと見張り、ハンドラとタイマーの呼び出し |
 | `freeze.rs` | キルスイッチ（プロセス全体の凍結） |
 | `manifest.rs` | `plugin.toml` の検査 |
-| `vm.rs` | VM、上限、`nyaw` の API |
-| `media.rs` | `nyaw.media` の状態と操作、`ui.image` の画像 |
+| `vm.rs` | VM、上限、どのプラグインにもある `nyaw` の API |
+| `media.rs`、`storage.rs`、`http.rs`、`ws.rs`、`osc.rs` | `nyaw` の機能ごとの API。上限、Luau の口、呼び終えてから行う処理を 1 つのファイルに置く |
 | `save.rs` | 値と一覧のファイルを書く順番 |
 | `ui.luau` | `nyaw.ui` の部品を作る関数 |
 | `tree.rs` | 描画木の検査と描画 |

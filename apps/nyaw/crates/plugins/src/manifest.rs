@@ -77,6 +77,15 @@ const SCHEMES: &[&str] = &["http", "https", "ws", "wss"];
 /// 1 つのプラグインが書けるつなぐ先の数。
 const MAX_CONNECT: usize = 32;
 
+/// 権限 `permissions` のつなぐ先（オリジン）のうち、`schemes`（`https://` など）のもの。
+pub(crate) fn origins(permissions: &[String], schemes: &[&str]) -> Vec<String> {
+    (permissions.iter())
+        .filter_map(|p| p.strip_prefix(CONNECT))
+        .filter(|o| schemes.iter().any(|s| o.starts_with(s)))
+        .map(str::to_string)
+        .collect()
+}
+
 /// URL かつなぐ先の、オリジン（`<種類>://<ホスト>:<ポート>`。ホストは小文字、ポートは省けば種類の既定）。種類が
 /// [`SCHEMES`] に無いか、ホストかポートが読めなければ `None`。`path_ok` が偽なら、オリジンの後に `/` 以外が続くものも
 /// `None`（つなぐ先の宣言はオリジンだけを書く）。

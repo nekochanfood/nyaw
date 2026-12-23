@@ -2,6 +2,7 @@
 //! プラグインは描画とハンドラの中で読み、操作を頼む。ホストは呼ぶ前に今の状態を渡し（[`Snapshot`]）、呼んだ後に頼まれた
 //! 操作を行う（[`Call`]）。VM の中からは `App` に触れないため。
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -9,11 +10,16 @@ use std::time::Duration;
 use gpui::{App, Global, RenderImage};
 use kernel::subsystems::media;
 use kernel::{PanelId, Request};
+use mlua::{Table, Value};
 
+use crate::Plugins;
 use crate::tree::Images;
+use crate::vm::{Shared, Vm};
 
 /// `nyaw.media` を使う権限。
 pub const PERMISSION: &str = "media";
+/// 1 回の呼び出しで頼める `nyaw.media` の操作の数。
+const MEDIA_CALLS: usize = 8;
 
 /// プラグインに見せる、呼んだ時点の再生中のメディア。
 #[derive(Clone)]
@@ -31,6 +37,117 @@ pub enum Call {
     Command(media::Command),
     /// 再生中のアプリのウィンドウを開く。
     OpenApp,
+}
+
+#[derive(Default)]
+pub(crate) struct State {
+    /// 呼んだ時点の再生中のメディアと、頼まれた操作。
+    now: RefCell<Option<Snapshot>>,
+    calls: RefCell<Vec<Call>>,
+}
+
+/// `media` の権限を宣言したプラグインにだけ、`nyaw.media` を入れる。
+pub(crate) fn install(vm: &Vm, nyaw: &Table, permissions: &[String]) -> mlua::Result<()> {
+    if !permissions.iter().any(|p| p == PERMISSION) {
+        return Ok(());
+    }
+    nyaw.set("media", vm.media()?)
+}
+
+impl Vm {
+    /// `nyaw.media`: 再生中のメディアを読み、操作を頼む（操作は呼び終えてからホストが行う）。
+    fn media(&self) -> mlua::Result<Table> {
+        use media::Command;
+        let lua = &self.lua;
+        let media = lua.create_table()?;
+        let shared = self.shared.clone();
+        media.set(
+            "current",
+            lua.create_function(move |lua, ()| {
+                let Some(m) = shared.media.now.borrow().clone() else {
+                    return Ok(Value::Nil);
+                };
+                let now = &m.now;
+                let app = lua.create_table()?;
+                app.set("name", now.app.name.as_str())?;
+                app.set("can_open", m.can_open)?;
+                let controls = lua.create_table()?;
+                controls.set("play_pause", now.controls.play_pause)?;
+                controls.set("next", now.controls.next)?;
+                controls.set("previous", now.controls.previous)?;
+                controls.set("seek", now.controls.seek && now.duration.is_some())?;
+                let t = lua.create_table()?;
+                t.set("title", now.title.as_str())?;
+                t.set("artist", now.artist.as_str())?;
+                t.set("album", now.album.as_str())?;
+                t.set("playing", now.playing)?;
+                t.set("position", m.position.as_secs_f64())?;
+                t.set("duration", now.duration.map(|d| d.as_secs_f64()))?;
+                t.set("light", now.light)?;
+                t.set("sessions", now.sessions)?;
+                t.set("app", app)?;
+                t.set("controls", controls)?;
+                Ok(Value::Table(t))
+            })?,
+        )?;
+        // 1 回の呼び出しで頼める操作は MEDIA_CALLS 件まで（超えるとエラー）。
+        let push = |shared: &Rc<Shared>, call: Call| {
+            let mut calls = shared.media.calls.borrow_mut();
+            if calls.len() >= MEDIA_CALLS {
+                return Err(mlua::Error::runtime(format!(
+                    "more than {MEDIA_CALLS} nyaw.media actions in one call"
+                )));
+            }
+            calls.push(call);
+            Ok(())
+        };
+        let simple = [
+            ("play_pause", Command::PlayPause),
+            ("next", Command::Next),
+            ("previous", Command::Previous),
+        ];
+        for (name, command) in simple {
+            let shared = self.shared.clone();
+            media.set(
+                name,
+                lua.create_function(move |_, ()| push(&shared, Call::Command(command)))?,
+            )?;
+        }
+        let shared = self.shared.clone();
+        media.set(
+            "seek",
+            lua.create_function(move |_, seconds: f64| {
+                let to = Duration::try_from_secs_f64(seconds)
+                    .map_err(|_| mlua::Error::runtime("seconds must be a finite number >= 0"))?;
+                push(&shared, Call::Command(Command::Seek(to)))
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        media.set(
+            "switch",
+            lua.create_function(move |_, forward: bool| {
+                push(&shared, Call::Command(Command::Switch(forward)))
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        media.set(
+            "open_app",
+            lua.create_function(move |_, ()| push(&shared, Call::OpenApp))?,
+        )?;
+        Ok(media)
+    }
+
+    /// 次の呼び出しで `nyaw.media.current` が返す、再生中のメディア。呼び出しの前に呼び、前の呼び出し（読み込みを含む）で
+    /// 頼まれて残った操作を捨てる。操作は、頼んだ呼び出しのものとして扱うためである。
+    pub fn set_media(&self, media: Option<Snapshot>) {
+        *self.shared.media.now.borrow_mut() = media;
+        self.shared.media.calls.borrow_mut().clear();
+    }
+
+    /// この呼び出しで頼まれた `nyaw.media` の操作。
+    pub fn take_media_calls(&self) -> Vec<Call> {
+        std::mem::take(&mut *self.shared.media.calls.borrow_mut())
+    }
 }
 
 /// 再生中のアプリのウィンドウ（ダッシュボードが探す）。
@@ -64,8 +181,32 @@ fn now(cx: &App) -> Option<Arc<media::NowPlaying>> {
     cx.try_global::<ui::PanelControl>()?.media.clone()
 }
 
+/// プラグイン `key` が `media` の権限を宣言していれば、今の再生中のメディア（呼ぶ前に VM へ渡す）。
+pub(crate) fn snapshot_for(key: &str, cx: &mut App) -> Option<Snapshot> {
+    uses(key, cx).then(|| snapshot(cx)).flatten()
+}
+
+fn uses(key: &str, cx: &App) -> bool {
+    cx.try_global::<Plugins>().is_some_and(|plugins| {
+        (plugins.list.iter()).any(|p| {
+            p.key() == key
+                && (p.manifest.as_ref())
+                    .is_some_and(|m| m.permissions.iter().any(|p| p == PERMISSION))
+        })
+    })
+}
+
+/// プラグイン `key` が `media` の権限を宣言していれば、`ui.image` に出す画像。
+pub(crate) fn images_for(key: &str, cx: &mut App) -> Images {
+    if uses(key, cx) {
+        images(cx)
+    } else {
+        Images::default()
+    }
+}
+
 /// 今の再生中のメディア（何も再生していなければ `None`）。
-pub(crate) fn snapshot(cx: &mut App) -> Option<Snapshot> {
+fn snapshot(cx: &mut App) -> Option<Snapshot> {
     let now = now(cx)?;
     let window = host(cx).is_some_and(|h| h.window(&now.app, cx).is_some());
     Some(Snapshot {
@@ -133,7 +274,7 @@ struct Cache {
 impl Global for Cache {}
 
 /// `ui.image` に出す画像。アプリのアイコンが無ければ、ウィンドウのアイコンで代える（デスクトップのアプリ）。
-pub(crate) fn images(cx: &mut App) -> Images {
+fn images(cx: &mut App) -> Images {
     let Some(m) = now(cx) else {
         return Images::default();
     };
