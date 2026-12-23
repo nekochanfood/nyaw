@@ -1676,6 +1676,12 @@ impl Stream {
         *self.size_limits.lock().ok()?
     }
 
+    /// 入力が、OS に 1 つのカーソルを動かすか。Linux の内蔵コンポジタのウィンドウだけは、OS のカーソルを使わない。
+    pub fn moves_os_cursor(&self) -> bool {
+        cfg!(windows)
+            || (self.source.as_ref()).is_none_or(|source| source.kind == SourceKind::Screen)
+    }
+
     fn send(&self, input: Input) -> Result<(), Error> {
         self.input.try_send(input).map_err(|e| {
             // 押下・解放を落として操作を続けると接点が残るため、入力詰まりはセッションごと停止する。
