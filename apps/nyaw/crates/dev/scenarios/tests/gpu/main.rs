@@ -2,9 +2,7 @@
 //! 各ケースは独自の main を持つ。ファイルごとに別バイナリにするとリンクが本数分必要になるため 1 本にまとめ、
 //! このバイナリが自分自身をケースごとに子プロセスとして起動する（`NYAW_GPU_CASE` でケースを指定する）。
 //!
-//! 1 ケースだけ流す: `cargo test -p ui --test gpu -- --ignored stress`（名前の一部で絞る）
-// ケースを子プロセスとして起動し、描画結果を画像ファイルに書き出すため、プロセスとファイル操作の制限（clippy.toml）を外す。
-#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+//! 1 ケースだけ流す: `cargo test -p scenarios --test gpu -- --ignored stress`（名前の一部で絞る）
 
 mod a11y;
 mod anim_cost;

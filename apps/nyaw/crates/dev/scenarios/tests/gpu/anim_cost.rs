@@ -1,6 +1,6 @@
 //! アニメーション中のパネルを本番のフレームループで描き、パネルごとの描画回数を測る。装飾のくり返し（スピナー・波紋・
 //! 案内の輪）は上限の頻度で、遷移はフレームごとに、イントロは画像が変わるときに描き直す。表示されないウィンドウに GPUI の
-//! 次フレームの通知を溜めないことも確かめる。`cargo test -p ui --test gpu -- --ignored anim_cost`
+//! 次フレームの通知を溜めないことも確かめる。`cargo test -p scenarios --test gpu -- --ignored anim_cost`
 
 use crate::common;
 

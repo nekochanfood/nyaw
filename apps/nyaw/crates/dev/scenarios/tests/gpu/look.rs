@@ -77,7 +77,7 @@ fn load_serif_plugin(cx: &mut gpui::App) -> TempDir {
     let manifest =
         "id = \"com.example.look-font\"\nname = \"Look\"\nversion = \"1.0.0\"\napi = 1\n";
     std::fs::write(dir.join("plugin.toml"), manifest).unwrap();
-    let serif = include_bytes!("../../../design/fonts/GeistSerif-Regular.ttf");
+    let serif = include_bytes!("../../../../design/fonts/GeistSerif-Regular.ttf");
     std::fs::write(dir.join("fonts/serif/GeistSerif-Regular.ttf"), serif).unwrap();
     plugins::load_now(&dir, plugins::Source::Dev, cx);
     TempDir(dir)
@@ -108,7 +108,7 @@ pub fn main() {
         plugins::load_bundled(cx);
         let example = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../plugins/examples/ocean-theme"
+            "/../../../plugins/examples/ocean-theme"
         );
         plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
         let font_dir = load_serif_plugin(cx);
@@ -310,7 +310,7 @@ pub fn main() {
 
 pub fn save(frame: &ui::Frame, path: &str) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
+        .join("../../..")
         .join(path);
     let mut bmp = vec![0u8; 54];
     bmp[..2].copy_from_slice(b"BM");

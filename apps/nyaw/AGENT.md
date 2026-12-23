@@ -53,10 +53,9 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 | 1 | [`libpanther/subsystems`](../../packages/libpanther/subsystems/AGENT.md) | 各サブシステムの再エクスポートと、VR ランタイムの入力から共通フレーム情報を作る処理。 |
 | 1 | [`libpanther/subsystems/apps`](../../packages/libpanther/subsystems/apps/AGENT.md) | インストール済みアプリの解決（名前・実行ファイル名・アイコン）と Windows での起動。Linux の起動は `desktop` が行う。 |
 | 1 | [`libpanther/subsystems/os`](../../packages/libpanther/subsystems/os/AGENT.md) | データ保存先パス、ランタイム検出、高精度タイマーなどの OS 差異の吸収。 |
-| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:53d1f9f6f18853fe4c5fcf7954c8b928c89477ade78083c13c26cf92dfe856af -->  1 | [`libpanther/subsystems/vr`](../../packages/libpanther/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
+| 1 | [`libpanther/subsystems/vr`](../../packages/libpanther/subsystems/vr/AGENT.md) | OpenVR、OpenXR、および非 VR 用エミュレーター（novr）のランタイム抽象化。 |
 | 1 | [`libpanther/subsystems/vr/openxr_scene`](../../packages/libpanther/subsystems/vr/openxr_scene/AGENT.md) | OpenXR の主アプリ候補を探す内部部品。 |
-| 1 | [`libpanther/subsystems/vr/monado`](../../packages/libpanther/subsystems/vr/monado/AGENT.md) | Monado 系ランタイム固有の処理。 <!-- /coderabbit-ai-generated:v1 --> |
-
+| 1 | [`libpanther/subsystems/vr/monado`](../../packages/libpanther/subsystems/vr/monado/AGENT.md) | Monado 系ランタイム固有の処理。 |
 | 1 | [`libpanther/subsystems/input`](../../packages/libpanther/subsystems/input/AGENT.md) | コントローラの機種別入力マッピングと骨格ハンドトラッキングの処理。 |
 | 1 | [`libpanther/subsystems/rendering`](../../packages/libpanther/subsystems/rendering/AGENT.md) | GPUI のオフスクリーン描画、ピクセル読み戻し、VR ランタイムへの転送。 |
 | 1 | [`libpanther/subsystems/audio`](../../packages/libpanther/subsystems/audio/AGENT.md) | 音声出力および Steam Audio による空間音響処理。 |
@@ -82,6 +81,7 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 | 4 | [`crates/identity`](crates/identity/AGENT.md) | nyaw の識別情報（名前、保存先、SteamVR のアプリキー、更新の取得元）。 |
 | 4 | [`crates/preferences`](crates/preferences/AGENT.md) | カーネルが解釈しない nyaw の設定（画面の見た目と動作）の定義、読み込み、保存。 |
 | 4 | [`crates/plugins`](crates/plugins/AGENT.md) | Luau で書いたプラグインの読み込み、実行（時間とメモリーの上限、サンドボックス）、ページの描画。 |
+| 4 | [`crates/updater`](crates/updater/AGENT.md) | 更新の状態と、更新確認・インストールの操作（ダッシュボードと設定画面が共有する。画面ではない）。 |
 | 5 | [`crates/screens/testing`](crates/screens/testing/AGENT.md) | 開発時の動作確認・E2E テスト用の各種検証画面。 |
 | 5 | [`crates/screens/wrist`](crates/screens/wrist/AGENT.md) | 手首に常駐する腕時計型パネル。 |
 | 5 | [`crates/screens/toast`](crates/screens/toast/AGENT.md) | OS 通知のトースト表示（HUD、手首、ダッシュボード間を移動）。 |
@@ -89,10 +89,8 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 | 5 | [`crates/screens/settings`](crates/screens/settings/AGENT.md) | カテゴリ別に整理されたアプリケーション詳細設定画面。 |
 | 5 | [`crates/screens/setup`](crates/screens/setup/AGENT.md) | 初回起動時や設定リセット時に表示するセットアップウィザード。 |
 | 5 | [`crates/screens/beam`](crates/screens/beam/AGENT.md) | コントローラのレーザー光線、カーソル表示、ドラッグ挙動、ツールチップ。 |
-| 5 | [`crates/updater`](crates/updater/AGENT.md) | 更新の状態と、更新確認・インストールの操作（ダッシュボードと設定画面が共有する。画面ではない）。 |
-| <!-- coderabbit-ai-generated:v1 --> <!-- coderabbit-ai-generated-section:v1:23f39358ad0758d09c0b65c3919e5091928960da6d83f701927f1cbdec1289c5 -->  6 | [`crates/app_shell`](crates/app_shell/AGENT.md) | 常駐パネルと画面の生成・開閉を調停する。 |
-| 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 <!-- /coderabbit-ai-generated:v1 --> |
-
+| 6 | [`crates/app_shell`](crates/app_shell/AGENT.md) | 常駐パネルと画面の生成・開閉を調停する。 |
+| 6 | `src/main.rs` | アプリケーション起動処理。ロガー初期化、設定読み込み、初期パネル生成を担う。 |
 | 6 | [`libpanther/starter`](../../packages/libpanther/starter/AGENT.md) | Panther のクレートだけで作る最小の VR アプリ。Panther のクレートの境界の検査を持つ。 |
 | 7 | [`libpanther/testkit`](../../packages/libpanther/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
@@ -117,7 +115,7 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 
 <!-- coderabbit-ai-generated-section:v1:509047235509123a196ad98b49fd192f0c99f2ac6c08c984fa4b59dbfb28d9c2 -->
 
-依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。本番の依存と所属の層は、nyaw のクレートは `tests/boundaries.rs`、Panther のクレートは `libpanther/starter/tests/boundaries.rs` で検査する。
+依存関係は原則として上位層から下位層への単方向とする。逆方向の依存や循環依存は禁止する。依存（開発用も含む）と所属の層は、nyaw のクレートは `tests/boundaries.rs`、Panther のクレートは `libpanther/starter/tests/boundaries.rs` で検査する。
 
 <!-- /coderabbit-ai-generated:v1 -->
 
@@ -125,6 +123,8 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wrist など) ← main
 ```
 
+- **同じ層の中の依存**: 許可する組を検査に列挙する。層 4 は `design`・`i18n`・`panels` ← `gestures`・`guide`・`preferences` ← `ui` ← `plugins`・`updater` の順とし、`requests` は `design` と `panels` が、`profiler` は `panels` と `ui` が使う。
+- **テストの依存**: 開発用の依存も同じ規則に従う。上の層のクレートと組み合わせるテストは、層 7 の `scenarios` に置く。
 - **カーネルとサブシステムの関係**: カーネルは設定およびフレーム進行の目的で `subsystems` を参照する。Subsystems 内部の依存順序は `os ← vr ← input / rendering`、`os ← keyboard`、`os ← apps / desktop / update`、`os ← media / notifications / ime`、`apps ← desktop / media / notifications`（アプリ情報の解決は `apps` にまとめ、Linux の起動だけ `desktop` が持つため）とし、上位層への逆参照は行わない。`audio` は他サブシステムに依存せず、位置計算には `glam` を用いる。`desktop` は `vr` に依存せず、画像の型は基盤の `pixels` を `vr` と共有する。部分クレート同士では、`compositor` が `os` に、`monado` が `openxr_scene` に、`diagnostics` が `vr`・`input`・`update`・`audio` に依存する（いずれも下位への依存）。`media` と `notifications` の `os` 依存は Linux 限定である。
 - **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル（内部部品の `kernel/overlay` を除く）・`logger`・`testkit`・`scenarios`・`studio`・`features`・ブート層（`src/main.rs` の `windows_subsystem` 属性と `build.rs` の Windows 資源の埋め込みに限る）だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
 - **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
@@ -138,7 +138,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 リポジトリのルートの `clippy.toml` は、標準ライブラリのプロセス・ファイル・通信の API（`std::process::Command`、`std::fs::*`、`std::net::*`）と、`ureq`・gpui の OS 機能（`App::open_url` など）の使用を禁止する。CI の `cargo clippy --workspace --all-targets -- -D warnings` が違反を検出する。上位層は `windows` クレートに依存していないため、その API を呼ぶコードはコンパイルできない。
 
 - **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `libpanther/kernel`・`libpanther/foundation/logger`・`libpanther/subsystems`・`libpanther/testkit`・`crates/dev/scenarios`・`crates/dev/studio`・`crates/dev/features` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`libpanther/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
-- **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`ui/tests/gpu` の画像出力など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
+- **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`tests/boundaries.rs` など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
 
 ### フィーチャーによる依存の制御
 
@@ -264,7 +264,7 @@ panels::run_shell
 - **メインスレッドの非同期化**: ファイル入出力、画像のデコード、フォント読み込み、重い計算処理をメインスレッドのフレームループ内で直接実行することを禁止する。これらはバックグラウンドスレッドで実行し、結果をチャンネル経由で受け取る。処理がフレームに間に合わない場合は、前フレームの状態を維持して描画を進める。
 - **データ並列化の推進**: 画素処理や行単位の走査など、相互に独立した処理はスレッドプールを利用して並列化する。たとえば、novr における画面合成処理は画面を水平帯に分割し、`std::thread::scope` を用いて並列実行することで処理時間を大幅に削減している。
 - **タイマー精度の確保**: フレーム周期の待機には、OS による丸め誤差の影響を受けない手段を用いる。Windows 環境の通常スリープはミリ秒単位の精度が出ないため、`os::precise_timers` を通じてタイマー分解能を 1ms に引き上げ、バックグラウンドスレッドで高精度な待機を行う。
-- **計測に基づく最適化**: 推測による最適化を避け、ストレステスト（`cargo test -p ui --test gpu -- --ignored stress`）およびプロファイラ（`--profile`）の実測値に基づいて判断する。改修を行う際は、改修前後の実測数値をコミットメッセージに記録する。
+- **計測に基づく最適化**: 推測による最適化を避け、ストレステスト（`cargo test -p scenarios --test gpu -- --ignored stress`）およびプロファイラ（`--profile`）の実測値に基づいて判断する。改修を行う際は、改修前後の実測数値をコミットメッセージに記録する。
 - **デバッグビルド時のシェーダーコンパイル抑制**: GPUI の Windows 実装は、debug-assertions が有効な場合にウィンドウ生成ごとに HLSL シェーダーを実行時コンパイルするため、1 枚あたり約 180ms の遅延が発生する。これを防ぐため、`Cargo.toml` の `[profile.dev.package.gpui_windows]` において最適化レベルを指定している。
 
 ## 開発規約
@@ -314,9 +314,9 @@ panels::run_shell
 
 - **ワークスペース全体のテスト実行**: `apps/nyaw/` と `packages/libpanther/` のそれぞれで `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。`cargo clippy` と `cargo test` は Windows と Linux の両方で実行する。OS ごとの実装はその OS でしかコンパイルされないためである。
 - **vendor のテスト**: 改変版の GPUI のテストは、[`packages/libpanther/README.md`](../../packages/libpanther/README.md) の「vendor のテスト」を参照する。
-- **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Windows の `ime` の mozc のテスト（`windows.yml`）と、Linux の `monado` の `fake_libmonado`（C コンパイラが必要で、背景スレッドの検証は Linux のみ）と `audio` の `fake_phonon`、Linux の `vr` の `gpu` の取り込みと転送（DMA-BUF の取り込みは lavapipe に拡張が無くスキップされる）と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`PANTHER_X11_SERVER=xvfb`）、`desktop` のドラッグ＆ドロップのテスト（Linux は `tests/linux_drag.sh` を Xvfb と画面の無い sway で、Windows は `tests/windows_drag.rs`）、`ui/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
+- **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Windows の `ime` の mozc のテスト（`windows.yml`）と、Linux の `monado` の `fake_libmonado`（C コンパイラが必要で、背景スレッドの検証は Linux のみ）と `audio` の `fake_phonon`、Linux の `vr` の `gpu` の取り込みと転送（DMA-BUF の取り込みは lavapipe に拡張が無くスキップされる）と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`PANTHER_X11_SERVER=xvfb`）、`desktop` のドラッグ＆ドロップのテスト（Linux は `tests/linux_drag.sh` を Xvfb と画面の無い sway で、Windows は `tests/windows_drag.rs`）、`scenarios/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
   - 実際の VR ランタイムを起動する: `scenarios/tests/runtimes.rs`、`kernel/overlay/tests/animation_runtime.rs`
-  - 実際の描画先（GPU）を使う: `ui/tests/gpu` のうち CI で実行しないケース（`site`（描画の倍率を変えられるのは Windows だけで、Linux ではスキップする）、`stress`、`anim_cost`、両手で指したときの仮想キーボードの描画を測る `keyboard_hands`、設定画面のホバーの描画を測る `settings_hover`、Windows でしか動かない `guide` と `novr_keys`）
+  - 実際の描画先（GPU）を使う: `scenarios/tests/gpu` のうち CI で実行しないケース（`site`（描画の倍率を変えられるのは Windows だけで、Linux ではスキップする）、`stress`、`anim_cost`、両手で指したときの仮想キーボードの描画を測る `keyboard_hands`、設定画面のホバーの描画を測る `settings_hover`、Windows でしか動かない `guide` と `novr_keys`）
   - 対話中のデスクトップ、表示サーバー、OS の状態を使う: `desktop` の `tests/windows_capture.rs`、`tests/linux_capture.rs` の portal のテスト、`tests/wayland_compositor.rs` の `#[ignore]` のテストと起動のテスト、`scenarios` の `desktop_stream`、`os` のキーボード、`notifications` の実機検証
   - 音声の出力デバイスを使う: `audio` の `output_device_plays_to_the_end`
   - GitHub と通信して nyaw を実際にインストールする: `scenarios` の `update`

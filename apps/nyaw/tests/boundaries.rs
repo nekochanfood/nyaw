@@ -52,10 +52,8 @@ fn layer(name: &str, panther: Option<&str>) -> Option<u8> {
     Some(match name {
         "languages" | "lottie" => 0,
         "ui" | "design" | "gestures" | "i18n" | "guide" | "identity" | "preferences"
-        | "plugins" => 4,
-        "testing" | "wrist" | "toast" | "dashboard" | "settings" | "setup" | "beam" | "updater" => {
-            5
-        }
+        | "plugins" | "updater" => 4,
+        "testing" | "wrist" | "toast" | "dashboard" | "settings" | "setup" | "beam" => 5,
         "nyaw" | "app_shell" => 6,
         "scenarios" | "studio" | "features" => 7,
         _ => return None,
@@ -75,11 +73,19 @@ fn allowed(from: &str, to: &str, panther: Option<&str>) -> bool {
         return a > b;
     }
     match a {
-        4 => true,
-        5 => matches!(
+        4 => matches!(
             (from, to),
-            ("testing", "settings") | ("dashboard" | "settings", "updater")
+            ("design", "requests")
+                | ("gestures", "design")
+                | ("guide", "design" | "i18n")
+                | (
+                    "ui",
+                    "design" | "gestures" | "i18n" | "panels" | "preferences" | "profiler"
+                )
+                | ("plugins", "design" | "i18n" | "preferences" | "ui")
+                | ("updater", "preferences" | "ui")
         ),
+        5 => (from, to) == ("testing", "settings"),
         6 => (from, to) == ("nyaw", "app_shell"),
         7 => (from, to) == ("scenarios", "testkit"),
         _ => false,
@@ -87,7 +93,7 @@ fn allowed(from: &str, to: &str, panther: Option<&str>) -> bool {
 }
 
 #[test]
-fn runtime_dependencies_follow_layers() {
+fn dependencies_follow_layers() {
     let metadata = metadata();
     for package in metadata["packages"].as_array().expect("packages") {
         let name = text(&package["name"]);
@@ -97,7 +103,8 @@ fn runtime_dependencies_follow_layers() {
         );
         for dep in package["dependencies"].as_array().expect("dependencies") {
             let target = text(&dep["name"]);
-            let Some(path) = dep["path"].as_str().filter(|_| dep["kind"].is_null()) else {
+            // 開発用の依存も検査する（下の層のテストが、上の層のビルドを待つことになるため）
+            let Some(path) = dep["path"].as_str() else {
                 continue;
             };
             let path = path.replace('\\', "/");
@@ -113,6 +120,10 @@ fn runtime_dependencies_follow_layers() {
 #[test]
 fn rejects_reverse_and_unlisted_screen_dependencies() {
     assert!(allowed("dashboard", "ui", None));
+    assert!(allowed("plugins", "ui", None));
+    assert!(!allowed("ui", "plugins", None));
+    assert!(!allowed("ui", "dashboard", None));
+    assert!(!allowed("design", "preferences", None));
     assert!(allowed("testing", "settings", None));
     assert!(allowed("ui", "kernel", Some("kernel")));
     assert!(allowed("scenarios", "testkit", Some("testkit")));

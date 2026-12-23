@@ -26,7 +26,7 @@ pub(crate) fn save(texture: &kernel::vr::mock::MockTexture, name: &str) {
     for p in texture.rgba.as_chunks::<4>().0 {
         bmp.extend_from_slice(&[p[2], p[1], p[0], p[3]]);
     }
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/tmp");
     std::fs::create_dir_all(&path).unwrap();
     std::fs::write(path.join(name), bmp).unwrap();
 }

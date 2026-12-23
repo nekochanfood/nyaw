@@ -71,7 +71,7 @@ fn on_app<R: Send + 'static>(
 fn shot(emu: &Emu, name: &str) {
     let (w, h, rgba) = emu.run(|e| e.screenshot());
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/tmp")
+        .join("../../../target/tmp")
         .join(format!("dock-{name}.bmp"));
     let mut bmp = vec![0u8; 54];
     bmp[..2].copy_from_slice(b"BM");

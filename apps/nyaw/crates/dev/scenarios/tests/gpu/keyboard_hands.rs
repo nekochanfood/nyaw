@@ -1,5 +1,5 @@
 //! 両手でキーボードを指しているときの描画の重さ（ベンチマーク）。名前をそのまま指定したときだけ実行する:
-//! `cargo test -p ui --test gpu -- --ignored keyboard_hands`。
+//! `cargo test -p scenarios --test gpu -- --ignored keyboard_hands`。
 //!
 //! 本番の描画ループでキーボードを開き、片手・両手（止めたまま／キーの中で小さく揺らす／キーの段を行き来する）でキーを
 //! 指す区間ごとに、

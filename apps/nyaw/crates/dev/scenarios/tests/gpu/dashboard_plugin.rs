@@ -148,7 +148,7 @@ fn scenario(remote: &Sender<ui::Remote>) {
     on_app(remote, |cx| {
         let example = concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../plugins/examples/counter"
+            "/../../../plugins/examples/counter"
         );
         plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
         plugins::pin(COUNTER, true, cx);
