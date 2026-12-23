@@ -5,7 +5,7 @@
 use std::{
     sync::{
         Arc, Mutex,
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{Receiver, channel},
     },
     time::{Duration, Instant},
@@ -36,6 +36,9 @@ pub fn should_run(name: &str) -> bool {
 #[derive(Clone, Default)]
 pub struct SharedMock(pub Arc<Mutex<MockBackend>>);
 
+/// Frames [`SharedMock`] has started. Every case runs in its own process.
+pub static FRAMES: AtomicUsize = AtomicUsize::new(0);
+
 impl VrBackend for SharedMock {
     fn runtime(&self) -> Runtime {
         self.0.lock().unwrap().runtime()
@@ -43,6 +46,7 @@ impl VrBackend for SharedMock {
     fn poll(&mut self) -> Frame {
         // stands in for the real runtime's vsync wait (about 90Hz).
         std::thread::sleep(Duration::from_millis(11));
+        FRAMES.fetch_add(1, Ordering::Relaxed);
         self.0.lock().unwrap().poll()
     }
     fn create_overlay(&mut self, key: &str, width_m: f32) -> Result<OverlayId, VrError> {

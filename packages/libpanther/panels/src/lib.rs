@@ -6,6 +6,7 @@
 pub use kernel::rendering::gpui::{
     Frame, capture, collect, read_back, set_render_lod, take_unread,
 };
+mod budget;
 mod control;
 mod drag;
 mod panel_window;

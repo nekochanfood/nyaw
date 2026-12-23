@@ -11,6 +11,7 @@ mod dashboard_fade;
 mod dashboard_plugin;
 mod dashboard_real;
 mod dock_magnet;
+mod draw_budget;
 mod emoji;
 mod font_weights;
 mod gpu_capture;
@@ -79,6 +80,7 @@ const CASES: &[Case] = &[
     ("dashboard_plugin", || report(dashboard_plugin::main)),
     ("dashboard_real", || report(dashboard_real::main)),
     ("dock_magnet", || report(dock_magnet::main)),
+    ("draw_budget", || report(draw_budget::main)),
     ("emoji", || report(emoji::main)),
     ("font_weights", || report(font_weights::main)),
     ("gpu_capture", || report(gpu_capture::main)),

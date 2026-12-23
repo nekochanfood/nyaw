@@ -1002,6 +1002,11 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.backend.frame_interval()
     }
 
+    /// 画面の表示周期。分からなければ `None`。
+    pub fn display_interval(&self) -> Option<Duration> {
+        self.subsystems.backend.display_interval()
+    }
+
     /// `hand` が押している間のポインタのキャプチャを外す（タッチの長押しでドラッグになったとき。ほかのパネルへ運べるように）。
     pub fn release_capture(&mut self, hand: Hand) {
         self.overlay.release_capture(hand);

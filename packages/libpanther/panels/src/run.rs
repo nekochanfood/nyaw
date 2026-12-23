@@ -2,7 +2,7 @@
 
 use requests::{InputSource, Motion, tooltip::Tooltips};
 
-use super::*;
+use super::{budget::DrawBudget, *};
 use std::collections::HashSet;
 
 /// ホバーのみの入力で再描画する間隔の下限（約 40Hz）。
@@ -189,6 +189,7 @@ pub fn run_shell(
             // 読み戻しの失敗が続いているパネル。続けて失敗する間は、毎フレームではなくふだんの間隔で描き直す。
             let mut failing = HashSet::new();
             let mut render_sizes = HashMap::new();
+            let mut draw_budget = DrawBudget::default();
             let limit = kernel
                 .max_overlays()
                 .map_or(MAX_PANELS, |m| m.min(MAX_PANELS));
@@ -286,7 +287,17 @@ pub fn run_shell(
                 // ビューを更新すると二重借用でパニックする。AnyWindowHandle 経由で借用を回避する。
                 // アイドル状態のパネルの再描画は 1 フレームに 1 枚まで（同一フレームに重なると読み戻しの待機が積み上がる）。
                 let mut idle_slot = true;
+                draw_budget.begin(
+                    kernel.display_interval(),
+                    timing.overlay + timing.compositor,
+                    |p| {
+                        !kernel.panel(p).closed
+                            && kernel.panel_frame_due(p)
+                            && !kernel.desktop_showing(p)
+                    },
+                );
                 for panel in slots.open.iter().copied() {
+                    draw_budget.enter(panel);
                     let window = slots.window(panel);
                     let inputs = inputs.remove(&panel).unwrap_or_default();
                     if kernel.panel(panel).closed {
@@ -346,6 +357,15 @@ pub fn run_shell(
                     let mut from = None;
                     // 発行した読み戻しを受け取れなかったか。
                     let mut lost = false;
+                    // 頼まれた描き直しを、このフレームでは描かずに後へ回したか。
+                    let mut deferred = false;
+                    // 操作しているパネル（指している、入力が届いた）、カーソルなどのポインタ、ドラッグの見た目は、描き直しの上限
+                    // （`DrawBudget`）によらず描く。
+                    let urgent = !inputs.is_empty()
+                        || kernel.panel(panel).pointer.is_some()
+                        || drag.is_some_and(|(_, p)| p == panel);
+                    let before_panel = stages.panels();
+                    let mut drew = false;
                     let Ok(frame) = cx.update_window(window, |_, window, cx| {
                         let t = Instant::now();
                         for (hand, input) in inputs {
@@ -445,12 +465,18 @@ pub fn run_shell(
                         if kernel.desktop_showing(panel) {
                             return None;
                         }
-                        if redraw && !due {
-                            // 間引かれたフレーム。次に描画可能なフレームで必ず描画する。
-                            slots.drawn[panel] = None;
-                            redraw = false;
-                        }
+                        // 間引かれたフレームと、描き直しの上限に収まらないフレームでは描かない。次に描画可能なフレームで必ず描画する。
+                        let asked = redraw;
+                        redraw = due
+                            && draw_budget.allows(
+                                panel,
+                                asked,
+                                urgent || status.pointed,
+                                stages.panels(),
+                            );
+                        deferred = asked && !redraw;
                         if redraw {
+                            drew = true;
                             let t = Instant::now();
                             if discarding.remove(&panel) {
                                 collect(window);
@@ -595,6 +621,13 @@ pub fn run_shell(
                         }
                         None => {}
                     }
+                    // 後へ回した描き直しは、前に描いた絵の受け取りやその失敗で上の時刻が進んでも、次のフレームで改めて頼む。
+                    if deferred {
+                        slots.drawn[panel] = None;
+                    }
+                    if drew {
+                        draw_budget.drew(panel, stages.panels() - before_panel);
+                    }
                 }
                 // 閉じたウィンドウへの描き直しの要求は、描かずに閉じた分も捨てる（以後描かないため、残すと溜まる）。
                 let closed: Vec<_> = slots
@@ -620,6 +653,7 @@ pub fn run_shell(
                 pending.retain(|p, _| !kernel.panel(*p).closed);
                 discarding.retain(|p| !kernel.panel(*p).closed);
                 failing.retain(|p| !kernel.panel(*p).closed);
+                draw_budget.retain(|p| !kernel.panel(p).closed);
                 if cx.update(|cx| cx.default_global::<PanelControl>().quit)
                     || slots.opened > 0 && slots.open.is_empty()
                 {
