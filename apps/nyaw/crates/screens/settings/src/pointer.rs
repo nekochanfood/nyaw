@@ -6,14 +6,16 @@
 use design::components::{self, Button};
 use design::{Theme, font_size, spacing};
 use gpui::{App, Context, Div, SharedString, Window, div, prelude::*, px, rgba};
+use kernel::config::CURSOR_SCALE_RANGE;
 use kernel::overlay::{
     LASER_LENGTH_MIN, LASER_MAX, POINTER_RELEASE_DEG, POINTER_RELEASE_DEG_MAX,
     POINTER_RELEASE_DEG_MIN, POINTER_SMOOTHING, POINTER_SMOOTHING_MAX,
 };
-use kernel::{CURSOR_SCALE_MAX, CURSOR_SCALE_MIN, SCALE_STEP, Setting, Settings};
+use kernel::{Setting, Settings};
 use preferences::{PointerTuning, Preference};
+use ui::prefs::{StepRow, percent};
 
-use crate::{ROW_SLIDER_PX, change};
+use crate::change;
 
 /// 動作スライダーの両端アイコン: 左端は即応性が高い（高速追従）、右端は手ブレ補正が強い（安定重視）。
 const SPEED: [&design::Icon; 2] = [
@@ -94,27 +96,15 @@ fn body(theme: &Theme, now: Settings, tuning: Button, cx: &App) -> Vec<Div> {
         PointerTuning::Detailed => detailed(theme, now, cx),
     });
 
-    // カーソルサイズは `SCALE_STEP` にスナップし、ステップ境界を越えた場合のみ設定を更新する。
-    let (min, max, scale) = (CURSOR_SCALE_MIN, CURSOR_SCALE_MAX, now.cursor_scale);
-    let size = components::slider_item(
-        theme,
-        "setting-cursor-size",
-        &design::icons::CURSOR,
-        t("settings.pointer.cursor_size"),
-        format!("{:.0}%", scale * 100.0),
-        components::slider(
-            theme,
-            "setting-cursor-size-slider",
-            (scale - min) / (max - min),
-            move |at, _, cx| {
-                let to = kernel::config::clamp_scale(min + at * (max - min), min, max);
-                if (to - scale).abs() > SCALE_STEP / 2.0 {
-                    ui::set(Setting::CursorScale(to), cx)
-                }
-            },
-        )
-        .length(ROW_SLIDER_PX),
-    );
+    let size = StepRow {
+        id: "setting-cursor-size",
+        glyph: &design::icons::CURSOR,
+        label: t("settings.pointer.cursor_size"),
+        range: CURSOR_SCALE_RANGE,
+        now: now.cursor_scale,
+        show: percent,
+    }
+    .live(theme, Setting::CursorScale);
     let switch = |id: &'static str,
                   glyph: &'static design::Icon,
                   key: &str,

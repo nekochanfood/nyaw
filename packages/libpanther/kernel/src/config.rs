@@ -112,11 +112,6 @@ pub const CURSOR_SCALE_MIN: f32 = 0.5;
 pub const CURSOR_SCALE_MAX: f32 = 2.0;
 pub const CURSOR_SCALE_RANGE: Range = Range::new(CURSOR_SCALE_MIN, CURSOR_SCALE_MAX, SCALE_STEP);
 
-/// 倍率を範囲 `min..=max` に収め、[`SCALE_STEP`] の刻みに丸める（非数値は等倍）。
-pub fn clamp_scale(scale: f32, min: f32, max: f32) -> f32 {
-    snap(scale, min, max, SCALE_STEP, 1.0)
-}
-
 /// 値を範囲 `min..=max` に収め、`step` の刻みに丸める（数でない値は `fallback`。-0 は 0 にする）。
 /// 刻みの数を `step` で掛けず `1 / step` で割るので、1.3 が 1.3000001 になるような誤差が出ない。
 pub fn snap(value: f32, min: f32, max: f32, step: f32, fallback: f32) -> f32 {
@@ -914,19 +909,17 @@ key = 1
             (c.overlay.ui_scale, c.overlay.cursor_scale),
             (Some(0.8), Some(1.5))
         );
-        assert!((clamp_scale(0.71, UI_SCALE_MIN, UI_SCALE_MAX) - UI_SCALE_MIN).abs() < 1e-6);
-        let cursor = |s| clamp_scale(s, CURSOR_SCALE_MIN, CURSOR_SCALE_MAX);
+        assert!((UI_SCALE_RANGE.snap(0.71, 1.0) - UI_SCALE_MIN).abs() < 1e-6);
+        let cursor = |s| CURSOR_SCALE_RANGE.snap(s, 1.0);
         assert_eq!(
             [cursor(0.0), cursor(9.0), cursor(f32::NAN)],
             [CURSOR_SCALE_MIN, CURSOR_SCALE_MAX, 1.0]
         );
         // 刻みは範囲の端にちょうど乗り、等倍は範囲の中。
-        for (min, max) in [
-            (UI_SCALE_MIN, UI_SCALE_MAX),
-            (CURSOR_SCALE_MIN, CURSOR_SCALE_MAX),
-        ] {
-            assert!((clamp_scale(min, min, max) - min).abs() < 1e-6);
-            assert!((clamp_scale(max, min, max) - max).abs() < 1e-6);
+        for range in [UI_SCALE_RANGE, CURSOR_SCALE_RANGE] {
+            let Range { min, max, .. } = range;
+            assert!((range.snap(min, 1.0) - min).abs() < 1e-6);
+            assert!((range.snap(max, 1.0) - max).abs() < 1e-6);
             assert!(min < 1.0 && 1.0 < max, "等倍は範囲の中");
         }
     }

@@ -24,8 +24,7 @@ pub const VOLUME_RANGE: Range = Range::new(0.0, 1.0, SCALE_STEP);
 /// 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。[`crate::KeyboardTable::enter_stretch`]）の範囲と刻み。最小（0）が
 /// 標準の幅。伸ばすと右端に並ぶキーも同じだけ伸びる。上限は配置（`keyboard::MAX_STRETCH`）と共有する。
 pub const ENTER_STRETCH_MAX: f32 = kernel::subsystems::keyboard::MAX_STRETCH;
-pub const ENTER_STRETCH_STEP: f32 = 0.25;
-pub const ENTER_STRETCH_RANGE: Range = Range::new(0.0, ENTER_STRETCH_MAX, ENTER_STRETCH_STEP);
+pub const ENTER_STRETCH_RANGE: Range = Range::new(0.0, ENTER_STRETCH_MAX, 0.25);
 
 /// ダッシュボードの置き場所（[`crate::DashboardTable::distance`] / [`crate::DashboardTable::height`]）の既定・範囲と刻み（m）。
 /// 距離ははめた画面の中心まで。高さは目の高さの 0.05m 下（ダッシュボードの `HEIGHT_ORIGIN`）を 0 とする相対（上が +）。
@@ -34,7 +33,7 @@ pub const DASHBOARD_DISTANCE_MIN: f32 = 0.6;
 pub const DASHBOARD_DISTANCE_MAX: f32 = 2.0;
 pub const DASHBOARD_HEIGHT_MIN: f32 = -0.5;
 pub const DASHBOARD_HEIGHT_MAX: f32 = 0.5;
-pub const DASHBOARD_STEP: f32 = 0.05;
+const DASHBOARD_STEP: f32 = 0.05;
 pub const DASHBOARD_DISTANCE_RANGE: Range = Range::new(
     DASHBOARD_DISTANCE_MIN,
     DASHBOARD_DISTANCE_MAX,

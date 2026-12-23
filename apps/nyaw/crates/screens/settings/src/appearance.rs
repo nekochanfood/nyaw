@@ -5,11 +5,11 @@
 use design::{Theme, components, spacing};
 use gpui::{App, Context, Div, SharedString, Window, div, prelude::*, px};
 use kernel::Setting;
-use kernel::overlay::{GAZE_ANGLE_DEG_MAX, GAZE_ANGLE_DEG_MIN, GAZE_ANGLE_DEG_STEP};
+use kernel::config::GAZE_ANGLE_RANGE;
 use preferences::{FontChoice, Preference, ThemeChoice};
-use ui::prefs::ThemeItem;
+use ui::prefs::{StepRow, ThemeItem};
 
-use crate::{Page, ROW_SLIDER_PX, Settings};
+use crate::{Page, Settings};
 
 pub(crate) fn page(
     s: &Settings,
@@ -202,8 +202,16 @@ pub(crate) fn watch(s: &Settings, window: &mut Window, cx: &mut Context<Settings
         })
     };
     let theme = Theme::current(cx);
-    let now = ui::settings(cx).gaze_angle_deg;
-    let angle = gaze_angle_slider(&theme, cx, now);
+    // 点灯する角度。頭の正面から時計までの角度がこれより小さいと、時計は AOD から通常の表示に戻る。
+    let angle = StepRow {
+        id: "setting-gaze-angle",
+        glyph: &design::icons::EYE,
+        label: i18n::t(cx, "settings.watch.gaze_angle"),
+        range: GAZE_ANGLE_RANGE,
+        now: ui::settings(cx).gaze_angle_deg,
+        show: |deg| format!("{deg:.0}°").into(),
+    }
+    .live(&theme, Setting::GazeAngle);
     let hours = s.select(
         &theme,
         window,
@@ -234,29 +242,4 @@ pub(crate) fn watch(s: &Settings, window: &mut Window, cx: &mut Context<Settings
             components::list(&theme, vec![angle, hours]),
         ),
     ]
-}
-
-/// 点灯する角度のスライダー行。頭の正面から時計までの角度がこれより小さいと、時計は AOD から通常の表示に戻る。
-/// 変えても画面は動かないので、背景の暗さと同じく、ドラッグ中も刻みの境界を越えるたびに確定する。
-fn gaze_angle_slider(theme: &Theme, cx: &mut App, now: f32) -> components::Button {
-    let (min, span) = (GAZE_ANGLE_DEG_MIN, GAZE_ANGLE_DEG_MAX - GAZE_ANGLE_DEG_MIN);
-    let slider = components::slider(
-        theme,
-        "setting-gaze-angle-slider",
-        (now - min) / span,
-        move |at, _, cx| {
-            let to = min + (at * span / GAZE_ANGLE_DEG_STEP).round() * GAZE_ANGLE_DEG_STEP;
-            if (to - now).abs() > GAZE_ANGLE_DEG_STEP / 2.0 {
-                ui::set(Setting::GazeAngle(to), cx)
-            }
-        },
-    );
-    components::slider_item(
-        theme,
-        "setting-gaze-angle",
-        &design::icons::EYE,
-        i18n::t(cx, "settings.watch.gaze_angle"),
-        format!("{now:.0}°"),
-        slider.length(ROW_SLIDER_PX),
-    )
 }
