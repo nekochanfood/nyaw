@@ -57,8 +57,8 @@ fn main() {
             && let Some((name, command)) = commands.next()
         {
             println!("> {name}");
-            if let Some(command) = command {
-                media.send(command);
+            if let (Some(command), Some(m)) = (command, media.now()) {
+                media.send(m.session.clone(), command);
             }
         }
     }

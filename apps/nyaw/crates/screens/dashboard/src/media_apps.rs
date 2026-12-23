@@ -176,7 +176,10 @@ impl MediaWindows {
                     cx.default_global::<PanelControl>().spawns.push(spec);
                 }
             },
-            None if m.controls.raise => ui::request(Request::Media(media::Command::Raise), cx),
+            None if m.controls.raise => {
+                let raise = Request::Media(m.session.clone(), media::Command::Raise);
+                ui::request(raise, cx)
+            }
             None => {}
         }
     }

@@ -477,7 +477,7 @@ fn the_worker_shows_the_player_and_forwards_commands() {
     assert_eq!(now.art.as_ref().map(|a| (a.width, a.height)), Some((8, 6)));
     assert!(now.backdrop.is_some());
 
-    media.send(Command::PlayPause);
+    media.send(now.session.clone(), Command::PlayPause);
     wait(&|now| !now.playing);
     assert_eq!(player.calls(), ["PlayPause"]);
 

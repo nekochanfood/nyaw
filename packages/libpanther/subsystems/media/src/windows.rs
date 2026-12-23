@@ -17,7 +17,7 @@ use windows::{
     core::HSTRING,
 };
 
-use super::{Backend, Command, Controls, Image, Pick, Raw, fallback_name, icon_from_file, picked};
+use super::{Backend, Command, Controls, Image, Raw, fallback_name, icon_from_file, picked};
 
 /// Windows 時刻（1601 年基点、100ns 単位）と UNIX 時刻の差分（100ns 単位）。
 const EPOCH_DIFF: i64 = 116_444_736_000_000_000;
@@ -66,7 +66,7 @@ fn app_id(session: &MediaSession) -> String {
 }
 
 impl Backend for Session {
-    fn read(&mut self, pick: Option<&Pick>) -> Option<Raw> {
+    fn read(&mut self, pick: Option<&super::Session>) -> Option<Raw> {
         let active = self.active();
         let sessions: Vec<String> = active.iter().map(|(id, _)| id.clone()).collect();
         // 選択セッションが存在しない場合、OS が最も関連性が高いと判断したもの（なければ先頭）を使用する。

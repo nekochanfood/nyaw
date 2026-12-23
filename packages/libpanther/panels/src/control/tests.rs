@@ -302,6 +302,7 @@ fn media(
         backdrop: None,
         light: None,
         controls: Controls::default(),
+        session: Default::default(),
         sessions: 1,
     }))
 }

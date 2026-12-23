@@ -82,9 +82,13 @@ impl Screen {
         let window = self.media_windows.window(&m.app, cx);
         let can_open_app = window.is_some() || m.controls.raise;
         let icon = (images.icon.clone()).or_else(|| window.and_then(|w| w.icon));
+        // 操作は、描いたときのセッションに送る。
+        let session = m.session.clone();
+        let seek_session = session.clone();
         let send = move |command| {
+            let session = session.clone();
             move |_: &gpui::ClickEvent, _: &mut Window, cx: &mut App| {
-                plugins::send_media(command, cx)
+                plugins::send_media(&session, command, cx)
             }
         };
         let control = |id: &'static str, glyph, key, enabled: bool, command| {
@@ -292,6 +296,7 @@ impl Screen {
                                                     let to = duration.mul_f32(at.clamp(0.0, 1.0));
                                                     // 描いた後に曲が替わっていれば、今の曲の長さに収めて送る。
                                                     plugins::send_media(
+                                                        &seek_session,
                                                         media::Command::Seek(to),
                                                         cx,
                                                     );

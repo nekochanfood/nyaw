@@ -32,8 +32,8 @@ fn now_playing_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
     assert_eq!(
         take_requests(cx),
         [
-            Request::Media(media::Command::PlayPause),
-            Request::Media(media::Command::Next),
+            Request::Media(playing().session.clone(), media::Command::PlayPause),
+            Request::Media(playing().session.clone(), media::Command::Next),
         ]
     );
     // シークバーの右端の近くを押すと、曲の終わりの近くへシークする。
@@ -45,7 +45,7 @@ fn now_playing_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
     cx.run_until_parked();
     let last = take_requests(cx).pop();
     assert!(
-        matches!(last, Some(Request::Media(media::Command::Seek(d))) if d > Duration::from_secs(190)),
+        matches!(last, Some(Request::Media(_, media::Command::Seek(d))) if d > Duration::from_secs(190)),
         "{last:?}"
     );
     // セッションが 1 つなら、メディアの切り替えは出さない。
@@ -67,9 +67,10 @@ fn seek_fits_the_song_that_plays_now(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(
         take_requests(cx),
-        [Request::Media(media::Command::Seek(Duration::from_secs(
-            30
-        )))]
+        [Request::Media(
+            playing().session.clone(),
+            media::Command::Seek(Duration::from_secs(30))
+        )]
     );
 }
 
@@ -84,8 +85,8 @@ fn media_switch_shows_only_with_several_sessions(cx: &mut TestAppContext) {
     assert_eq!(
         take_requests(cx),
         [
-            Request::Media(media::Command::Switch(false)),
-            Request::Media(media::Command::Switch(true)),
+            Request::Media(playing().session.clone(), media::Command::Switch(false)),
+            Request::Media(playing().session.clone(), media::Command::Switch(true)),
         ]
     );
 }
@@ -118,7 +119,13 @@ fn the_app_button_raises_the_player_without_a_window(cx: &mut TestAppContext) {
     m.controls.raise = true;
     let (_, cx) = open(cx, m, Vec::new());
     click(cx, "now-playing-app");
-    assert_eq!(take_requests(cx), [Request::Media(media::Command::Raise)]);
+    assert_eq!(
+        take_requests(cx),
+        [Request::Media(
+            playing().session.clone(),
+            media::Command::Raise
+        )]
+    );
 }
 
 /// 何も再生していなければ、そう出す。

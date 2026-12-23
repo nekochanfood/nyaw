@@ -178,7 +178,8 @@ pub enum PanelCommand {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
     /// 再生中のメディアを操作する（再生・一時停止・曲送り・シーク・アプリを前に出す。[`Kernel::now_playing`]）。
-    Media(subsystems::media::Command),
+    /// 操作を決めたときのセッションから替わっていれば、操作は届かない（[`subsystems::media::Media::send`]）。
+    Media(subsystems::media::Session, subsystems::media::Command),
     /// OS の通知 `id` の本文（`action` が `None`）か `action` 番目のボタンを押したことを、アプリへ届ける
     /// （[`Kernel::notifications`]。届けた通知は OS の通知センターからも消える）。URL を開くものは画面が開く。
     Notification { id: u32, action: Option<usize> },
@@ -1212,9 +1213,9 @@ impl<B: VrBackend> Kernel<B> {
     /// システムへの要求を処理する（[`Request`]）。どの要求も各ワーカーへ送信するだけで待機しない。
     pub fn request(&mut self, request: Request) {
         match request {
-            Request::Media(command) => {
+            Request::Media(session, command) => {
                 if let Some(media) = &self.subsystems.media {
-                    media.send(command);
+                    media.send(session, command);
                 }
             }
             Request::Notification { id, action } => {
