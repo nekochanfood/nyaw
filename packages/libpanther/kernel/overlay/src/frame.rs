@@ -289,7 +289,13 @@ impl Overlay {
             self.each_gesture(|g, overlay| g.input(overlay, &frame));
         }
         events.append(&mut self.left);
-        for c in &frame.controllers {
+        // パネルを掴んでいる間に握りの入力が届かなくなった手は、放したのではないので、見失った手と同じく扱う
+        // （パネルはその場に残り、また届いたときに握っていれば掴み続ける）。
+        let hands = &self.hands;
+        let (seen, lost): (Vec<_>, Vec<_>) = frame.controllers.iter().partition(|c| {
+            c.grab_active || !hands.get(&c.hand).is_some_and(HandState::holds_panel)
+        });
+        for c in seen {
             self.update_hand(c, &frame, &mut events);
             if let Some((id, ..)) = self.hands[&c.hand].dragging
                 && self.hands[&c.hand].scaling.is_some()
@@ -300,7 +306,9 @@ impl Overlay {
         }
         // 見えなくなった手（電源が切れた・novr のマウスが画面の外へ出た）は、指していたパネルから離れる。
         for (hand, st) in &mut self.hands {
-            if frame.controllers.iter().any(|c| c.hand == *hand) {
+            if frame.controllers.iter().any(|c| c.hand == *hand)
+                && lost.iter().all(|c| c.hand != *hand)
+            {
                 continue;
             }
             if let Some(panel) = st.hover.take() {

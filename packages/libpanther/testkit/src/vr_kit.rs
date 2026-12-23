@@ -376,6 +376,12 @@ fn raw(c: &VirtualController) -> RawController {
         inputs.extend([(x.to_owned(), c.stick.x), (y.to_owned(), c.stick.y)]);
     }
     inputs.extend(c.inputs.iter().cloned());
+    // A runtime reports the grip as 0 while it is not squeezed; a missing grip means that the input was lost.
+    if let Some(grip) = kernel::subsystems::input::source(&c.profile, Action::Grab)
+        && inputs.iter().all(|(name, _)| name != grip)
+    {
+        inputs.push((grip.to_owned(), 0.0));
+    }
     RawController {
         hand: c.hand,
         profile: c.profile.clone(),

@@ -964,8 +964,9 @@ impl<B: VrBackend> Kernel<B> {
         let (available, busy) = (self.capture_available(), self.capture_pending());
         let snapshot = self.overlay.snapshot_mut();
         (snapshot.available, snapshot.busy) = (available, busy);
+        let hmd_lost = frame.hmd_lost;
         let mut events = self.overlay.tick_frame(&mut self.subsystems.backend, frame);
-        self.step_capture();
+        self.step_capture(hmd_lost);
         self.route_desktop(&mut events);
         self.update_audio();
         // 段階が変わるとパネルの描き直し・描画先とランタイムのテクスチャの作り直しが走るので、境目で行き来させない。
@@ -1046,7 +1047,7 @@ impl<B: VrBackend> Kernel<B> {
 
     // 操作の依頼（[`overlay::Snapshot`]）に従って写し取る。`prepare` の間にミラーの更新を始める。長方形が決まったら、
     // UI を隠して合成の更新を待ち、その長方形を読み出し時の頭の姿勢で投影する。
-    fn step_capture(&mut self) {
+    fn step_capture(&mut self, hmd_lost: bool) {
         let snapshot = self.overlay.snapshot_mut();
         let (prepare, released) = (snapshot.prepare, snapshot.area.take());
         if !snapshot.wanted {
@@ -1084,7 +1085,12 @@ impl<B: VrBackend> Kernel<B> {
         }
         if let Some((area, _)) = self.pending_capture.take() {
             let backend = &mut self.subsystems.backend;
-            let read = capture::begin(backend, self.overlay.hmd(), &area.corners());
+            // 頭の姿勢が無ければ、長方形が絵のどこに当たるか分からない。
+            let read = if hmd_lost {
+                Err(Capture::Failed("the headset is not tracked".into()))
+            } else {
+                capture::begin(backend, self.overlay.hmd(), &area.corners())
+            };
             // GPU へのコピー指示後は読み出しを待たずにスピナーを含む UI を戻す。
             backend.hide_for_capture(false);
             match read {
@@ -1435,11 +1441,11 @@ mod tests {
         k.overlay.snapshot_mut().wanted = true;
         assert!(k.capture_pending());
         tx.send(Capture::Unavailable).unwrap();
-        k.step_capture();
+        k.step_capture(false);
         assert_eq!(k.take_captures(), vec![Capture::Unavailable]);
         k.readback = Some(std::sync::mpsc::channel().1);
         k.overlay.snapshot_mut().wanted = false;
-        k.step_capture();
+        k.step_capture(false);
         assert!(!k.capture_pending());
     }
 

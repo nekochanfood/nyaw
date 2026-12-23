@@ -287,7 +287,7 @@ fn desktop_reaches_runtime(
                         external += 1;
                     }
                     Pixels::Rgba(rgba) => {
-                        vr.submit_overlay_pixels(id, frame.width, frame.height, rgba)
+                        assert!(vr.submit_overlay_pixels(id, frame.width, frame.height, rgba));
                     }
                 }
                 cost += submitted.elapsed();

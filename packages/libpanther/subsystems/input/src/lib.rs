@@ -25,6 +25,8 @@ pub struct ControllerState {
     pub trigger: f32,
     /// パネルをグラブして移動する。
     pub grab: bool,
+    /// 握りの入力が届いている。ランタイムがアクションを止めると届かず、`grab` は偽になるが、放したのではない。
+    pub grab_active: bool,
     pub menu: bool,
     /// ショートカットボタン（左手の下のボタン。Touch は X、Index は左手の A、Vive は左手のトラックパッドのクリック、
     /// Steam Frame は左手の十字キーの下）。用途は画面が決定する。右手では常に `false`。
@@ -469,6 +471,7 @@ pub fn map(raw: &RawController, prev: Option<&ControllerState>) -> ControllerSta
         },
         trigger,
         grab: held(strongest(raw, p.grab), was(|c| c.grab)),
+        grab_active: p.grab.iter().any(|n| raw.input(n).is_some()),
         menu: held(strongest(raw, p.menu), was(|c| c.menu)),
         shortcut,
         shortcut_hold: shortcut

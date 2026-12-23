@@ -47,7 +47,8 @@ pub(super) struct HandActions {
     pub select: bool,
     /// トリガーの引き量（0〜1）。押下は入力層もしきい値で判定する。
     pub trigger: f32,
-    pub grab: bool,
+    /// 握り。アクションが非アクティブ（SteamVR のメニューに入力を取られたなど）なら `None`。
+    pub grab: Option<bool>,
     pub menu: bool,
     pub middle_touch: bool,
     pub right_touch: bool,
@@ -313,8 +314,8 @@ impl Input {
 
     fn actions(&self, source: u64) -> HandActions {
         let t = self.t();
-        // `pulse` は押し続けても状態が変わった 1 フレームだけ真（ダブルタップのバインドの出力）。
-        let digital = |action, pulse: bool| {
+        // 非アクティブなら `None`。
+        let read = |action| {
             let mut d: sys::InputDigitalActionData_t =
                 unsafe { MaybeUninit::zeroed().assume_init() };
             let e = unsafe {
@@ -325,11 +326,11 @@ impl Input {
                     source,
                 )
             };
-            e == sys::EVRInputError_VRInputError_None
-                && d.bActive
-                && d.bState
-                && (!pulse || d.bChanged)
+            (e == sys::EVRInputError_VRInputError_None && d.bActive).then_some(d)
         };
+        // `pulse` は押し続けても状態が変わった 1 フレームだけ真（ダブルタップのバインドの出力）。
+        let digital =
+            |action, pulse: bool| read(action).is_some_and(|d| d.bState && (!pulse || d.bChanged));
         // 割り当てが無ければ 0。
         let analog = |action| {
             let mut d: sys::InputAnalogActionData_t =
@@ -351,7 +352,7 @@ impl Input {
         HandActions {
             select: digital(self.select, false),
             trigger: analog(self.trigger).x,
-            grab: digital(self.grab, false),
+            grab: read(self.grab).map(|d| d.bState),
             menu: digital(self.menu, false),
             middle_touch: digital(self.middle_touch, false),
             right_touch: digital(self.right_touch, false),

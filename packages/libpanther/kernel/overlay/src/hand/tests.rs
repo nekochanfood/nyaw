@@ -1306,7 +1306,7 @@ fn hand_attached_panel_saves_controller_driven_rotation_on_release() {
 
     let expected_world = moved_aim * (start_aim.inverse() * initial_world);
     // 離すとアタッチオフセットが再計算される。
-    set_hands(&mut vr, moved_aim, &[]);
+    set_hands(&mut vr, moved_aim, &[("squeeze/value", 0.0)]);
     ov.tick(&mut vr);
 
     let (_, saved_offset) = ov.panel(0).attached.clone().unwrap();
@@ -1535,7 +1535,7 @@ fn attaching_mid_grab_keeps_the_panel_where_it_is() {
         "{held:?} {level:?}"
     );
 
-    both_hands(&mut vr, left, rolled, &[]);
+    both_hands(&mut vr, left, rolled, &[("squeeze/value", 0.0)]);
     ov.tick(&mut vr);
     let (_, saved) = ov.panel(0).attached.clone().unwrap();
     let expected = left.inverse() * level;
@@ -1547,4 +1547,23 @@ fn attaching_mid_grab_keeps_the_panel_where_it_is() {
         saved.orientation.angle_between(expected.orientation) < 1e-3,
         "{saved:?} {expected:?}"
     );
+}
+
+/// 握りの入力が途絶えても放したとはみなさず、パネルはその場で待つ。また届けば掴み続け、0 が届けば放す。
+#[test]
+fn losing_the_grip_input_does_not_let_go_of_the_panel() {
+    let (mut vr, mut ov) = setup();
+    let grab: &[(&str, f32)] = &[("squeeze/value", 1.0)];
+    controller(&mut vr, Pose::IDENTITY, grab);
+    ov.tick(&mut vr);
+    assert!(ov.grabbed(0));
+    vr.backend.frame.controllers[0].inputs.clear();
+    ov.tick(&mut vr);
+    assert!(ov.grabbed(0));
+    controller(&mut vr, Pose::IDENTITY, grab);
+    ov.tick(&mut vr);
+    assert!(ov.grabbed(0));
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    ov.tick(&mut vr);
+    assert!(!ov.grabbed(0));
 }

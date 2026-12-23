@@ -51,6 +51,8 @@ pub struct MockBackend {
     pub unsupported_alpha: bool,
     /// 明るさの合成に未対応（画素を暗くして送信させる）。
     pub unsupported_tint: bool,
+    /// 表示と画素の送信を失敗させる。
+    pub reject_overlays: bool,
     /// 毎回の `poll` で返す値。テストはフレーム間でこの値を書き換えて使用する。
     pub frame: Frame,
     /// 作成されたオーバーレイ。添字は `OverlayId.0`。
@@ -218,8 +220,12 @@ impl VrBackend for MockBackend {
         self.overlays[id.0 as usize].height_m = Some(height_m);
     }
 
-    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) {
+    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) -> bool {
+        if self.reject_overlays {
+            return false;
+        }
         self.overlays[id.0 as usize].visible = visible;
+        true
     }
 
     fn set_overlay_alpha(&mut self, id: OverlayId, alpha: f32) -> bool {
@@ -246,7 +252,16 @@ impl VrBackend for MockBackend {
         self.overlays[id.0 as usize].destroyed = true;
     }
 
-    fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]) {
+    fn submit_overlay_pixels(
+        &mut self,
+        id: OverlayId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> bool {
+        if self.reject_overlays {
+            return false;
+        }
         self.overlays[id.0 as usize].pixel_submissions += 1;
         assert_eq!(
             rgba.len(),
@@ -258,6 +273,7 @@ impl VrBackend for MockBackend {
             height,
             rgba: rgba.to_vec(),
         });
+        true
     }
 
     fn import_formats(&self) -> Option<ImportFormats> {

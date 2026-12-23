@@ -34,7 +34,13 @@ pub(crate) fn controller(vr: &mut Subsystems<MockBackend>, aim: Pose, inputs: &[
         profile: "valve/index_controller".into(),
         model: String::new(),
         aim,
-        inputs: inputs.iter().map(|(n, v)| (n.to_string(), *v)).collect(),
+        // 握りは、握っていなくても 0 が届く。
+        inputs: [("squeeze/value", 0.0)]
+            .iter()
+            .filter(|(n, _)| inputs.iter().all(|(m, _)| m != n))
+            .chain(inputs)
+            .map(|(n, v)| (n.to_string(), *v))
+            .collect(),
     }];
 }
 

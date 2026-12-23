@@ -56,7 +56,7 @@ impl VrBackend for SharedMock {
     fn set_overlay_height(&mut self, id: OverlayId, height_m: f32) {
         self.0.lock().unwrap().set_overlay_height(id, height_m)
     }
-    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) {
+    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) -> bool {
         self.0.lock().unwrap().set_overlay_visible(id, visible)
     }
     fn set_overlay_alpha(&mut self, id: OverlayId, alpha: f32) -> bool {
@@ -65,7 +65,13 @@ impl VrBackend for SharedMock {
     fn set_overlay_sort(&mut self, id: OverlayId, order: u32) {
         self.0.lock().unwrap().set_overlay_sort(id, order)
     }
-    fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]) {
+    fn submit_overlay_pixels(
+        &mut self,
+        id: OverlayId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> bool {
         self.0
             .lock()
             .unwrap()
@@ -151,9 +157,7 @@ impl Vr {
 
     pub fn set(&mut self, input: &str, value: f32) {
         self.inputs.retain(|(n, _)| n != input);
-        if value != 0.0 {
-            self.inputs.push((input.into(), value));
-        }
+        self.inputs.push((input.into(), value));
         self.send();
     }
 
@@ -262,7 +266,7 @@ impl VrBackend for Driven {
     fn set_overlay_height(&mut self, id: OverlayId, height_m: f32) {
         self.emu.set_overlay_height(id, height_m)
     }
-    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) {
+    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) -> bool {
         self.emu.set_overlay_visible(id, visible)
     }
     fn set_overlay_alpha(&mut self, id: OverlayId, alpha: f32) -> bool {
@@ -271,7 +275,13 @@ impl VrBackend for Driven {
     fn set_overlay_sort(&mut self, id: OverlayId, order: u32) {
         self.emu.set_overlay_sort(id, order)
     }
-    fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]) {
+    fn submit_overlay_pixels(
+        &mut self,
+        id: OverlayId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> bool {
         self.emu.submit_overlay_pixels(id, width, height, rgba)
     }
 }

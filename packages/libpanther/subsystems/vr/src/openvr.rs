@@ -315,7 +315,8 @@ impl OpenVrBackend {
         log(check("SetOverlayTransformAbsolute", e));
     }
 
-    fn apply_visible(&self, id: u64) {
+    /// `id` を、今の状態に合わせて出すか隠す。ランタイムが受け付けなければ `false`。
+    fn apply_visible(&self, id: u64) -> bool {
         let o = self.overlay();
         let e = unsafe {
             if self.shown.contains(&id) && !self.dashboard && !self.capturing {
@@ -324,7 +325,7 @@ impl OpenVrBackend {
                 f(o.HideOverlay)(id)
             }
         };
-        log(check("ShowOverlay / HideOverlay", e));
+        log(check("ShowOverlay / HideOverlay", e))
     }
 
     fn release(&mut self, id: u64) {
@@ -625,6 +626,7 @@ impl VrBackend for OpenVrBackend {
         };
         let mut devices = HashMap::new();
         let hmd = &poses[sys::k_unTrackedDeviceIndex_Hmd as usize];
+        frame.hmd_lost = !hmd.bPoseIsValid;
         if hmd.bPoseIsValid {
             frame.hmd = pose_from(&hmd.mDeviceToAbsoluteTracking.m);
             devices.insert(
@@ -876,13 +878,13 @@ impl VrBackend for OpenVrBackend {
         self.apply_height(id.0);
     }
 
-    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) {
+    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) -> bool {
         if visible {
             self.shown.insert(id.0);
         } else {
             self.shown.remove(&id.0);
         }
-        self.apply_visible(id.0);
+        self.apply_visible(id.0)
     }
 
     fn set_overlay_sort(&mut self, id: OverlayId, order: u32) {
@@ -903,14 +905,21 @@ impl VrBackend for OpenVrBackend {
         true
     }
 
-    fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]) {
+    fn submit_overlay_pixels(
+        &mut self,
+        id: OverlayId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> bool {
         assert_eq!(
             rgba.len(),
             (width * height * 4) as usize,
             "invalid RGBA buffer size"
         );
-        log(self.submit(id.0, width, height, rgba));
+        let sent = log(self.submit(id.0, width, height, rgba));
         self.apply_height(id.0);
+        sent
     }
 
     fn import_formats(&self) -> Option<crate::ImportFormats> {
@@ -975,11 +984,10 @@ fn check(what: &str, e: sys::EVROverlayError) -> Result<(), VrError> {
     }
 }
 
-/// 戻り値でエラーを返せないメソッド用。フレームは続けたいので表示だけする。
-fn log(r: Result<(), VrError>) {
-    if let Err(e) = r {
-        logger::warn!("OpenVR call failed", error = e);
-    }
+/// 戻り値でエラーを返せないメソッド用。フレームは続けたいので記録だけして、成功したかを返す。
+fn log(r: Result<(), VrError>) -> bool {
+    r.inspect_err(|e| logger::warn!("OpenVR call failed", error = e))
+        .is_ok()
 }
 
 /// オーバーレイのアクションセットの全体優先度でゲームの入力を止める仕組みは、SteamVR の開発者向け設定
@@ -1062,8 +1070,6 @@ fn inputs(profile: &str, hand: Hand, a: HandActions) -> Vec<(String, f32)> {
     [
         ("select/click", on(a.select)),
         ("trigger/value", a.trigger),
-        ("squeeze/value", on(a.grab)),
-        ("squeeze/click", on(a.grab)),
         (menu, on(a.menu)),
         (middle, on(a.middle_touch)),
         (right, on(a.right_touch)),
@@ -1076,6 +1082,8 @@ fn inputs(profile: &str, hand: Hand, a: HandActions) -> Vec<(String, f32)> {
         (crate::RESIZE_INPUT, a.resize),
     ]
     .into_iter()
+    // 握りのアクションが非アクティブなら出さない（放したのと区別できるように）。
+    .chain((a.grab.into_iter()).flat_map(|g| [("squeeze/value", on(g)), ("squeeze/click", on(g))]))
     .map(|(n, v)| (n.to_owned(), v))
     .collect()
 }
@@ -1246,7 +1254,7 @@ mod tests {
         let a = HandActions {
             select: true,
             trigger: 0.75,
-            grab: true,
+            grab: Some(true),
             menu: true,
             middle_touch: true,
             right_touch: true,

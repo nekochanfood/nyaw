@@ -136,6 +136,39 @@ fn paused_framing_starts_no_new_frame() {
     assert!(frame(&mut ov).framing().is_some());
 }
 
+/// 枠を見せられなかったとき、頭の追跡を失ったとき、握りの入力が途絶えたときは、放しても写し取らない。
+#[test]
+fn a_failed_frame_is_not_delivered() {
+    let (l, r) = (Vec3::new(-0.2, -0.1, -0.5), Vec3::new(0.2, 0.1, -0.5));
+    let failures: [fn(&mut MockBackend); 4] = [
+        |_| {},
+        |vr| vr.reject_overlays = true,
+        |vr| vr.frame.hmd_lost = true,
+        |vr| vr.frame.controllers[1].inputs.clear(),
+    ];
+    for (i, fail) in failures.into_iter().enumerate() {
+        let (mut vr, mut ov) = setup();
+        // 失敗する送信は、枠を出す前から失敗させる。
+        if i == 1 {
+            hands(&mut vr, l, r, (1.0, 1.0));
+            ov.tick(&mut vr);
+            fail(&mut vr.backend);
+            hands(&mut vr, l, r + Vec3::X * 0.1, (1.0, 1.0));
+        } else {
+            hands(&mut vr, l, r, (1.0, 1.0));
+            ov.tick(&mut vr);
+        }
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        ov.tick(&mut vr);
+        assert!(frame(&mut ov).framing().is_some());
+        hands(&mut vr, l, r, (1.0, 0.0));
+        fail(&mut vr.backend);
+        ov.tick(&mut vr);
+        assert!(frame(&mut ov).framing().is_none());
+        assert_eq!(requested(&mut ov).is_some(), i == 0, "{i}");
+    }
+}
+
 #[test]
 fn losing_a_hand_discards_the_frame() {
     let (mut vr, mut ov) = setup();

@@ -271,6 +271,8 @@ impl HandSkeleton {
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Frame {
     pub hmd: Pose,
+    /// HMD の追跡を失っていて、[`Self::hmd`] は実際の姿勢ではない。
+    pub hmd_lost: bool,
     pub controllers: Vec<RawController>,
     /// 骨格が取得できている手（スケルタル入力。ランタイムが未対応であれば空）。
     pub hands: Vec<HandSkeleton>,
@@ -521,8 +523,8 @@ pub trait VrBackend {
     fn set_overlay_width(&mut self, id: OverlayId, width_m: f32);
     /// 高さ（m）を幅・テクスチャの縦横比と無関係に固定する（伸縮するレーザーの太さを維持するため）。
     fn set_overlay_height(&mut self, id: OverlayId, height_m: f32);
-    /// 作成直後は表示されている。
-    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool);
+    /// 作成直後は表示されている。ランタイムが受け付けなければ `false`。
+    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) -> bool;
     /// 不透明度（0〜1）をランタイムで合成する。未対応であれば `false`（呼び出し側が画素を減衰させる）。
     fn set_overlay_alpha(&mut self, _id: OverlayId, _alpha: f32) -> bool {
         false
@@ -533,8 +535,14 @@ pub trait VrBackend {
     }
     /// 重なった際の描画順。値が大きいほど手前に描画される（既定 0）。奥行きでは決定されない。
     fn set_overlay_sort(&mut self, id: OverlayId, order: u32);
-    /// RGBA8、行間にパディングなし。
-    fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]);
+    /// RGBA8、行間にパディングなし。送れなければ `false`。
+    fn submit_overlay_pixels(
+        &mut self,
+        id: OverlayId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> bool;
     /// [`submit_overlay_external`](Self::submit_overlay_external) で取り込める画像。取り込めなければ `None`
     /// （呼び出し側は RGBA を [`submit_overlay_pixels`](Self::submit_overlay_pixels) で送る）。
     fn import_formats(&self) -> Option<ImportFormats> {
@@ -719,7 +727,7 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn set_overlay_height(&mut self, id: OverlayId, height_m: f32) {
         (**self).set_overlay_height(id, height_m)
     }
-    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) {
+    fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) -> bool {
         (**self).set_overlay_visible(id, visible)
     }
     fn set_overlay_alpha(&mut self, id: OverlayId, alpha: f32) -> bool {
@@ -731,7 +739,13 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn set_overlay_sort(&mut self, id: OverlayId, order: u32) {
         (**self).set_overlay_sort(id, order)
     }
-    fn submit_overlay_pixels(&mut self, id: OverlayId, width: u32, height: u32, rgba: &[u8]) {
+    fn submit_overlay_pixels(
+        &mut self,
+        id: OverlayId,
+        width: u32,
+        height: u32,
+        rgba: &[u8],
+    ) -> bool {
         (**self).submit_overlay_pixels(id, width, height, rgba)
     }
     fn import_formats(&self) -> Option<ImportFormats> {
