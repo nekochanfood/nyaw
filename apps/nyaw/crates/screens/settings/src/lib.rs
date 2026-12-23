@@ -21,6 +21,7 @@ mod confirm;
 mod display;
 pub mod engine;
 mod general;
+mod hero;
 mod input;
 mod keyboard;
 pub mod keyboards;
@@ -43,6 +44,10 @@ const HEADER_SOLID: f32 = 54.0;
 const HEADER_FADE: f32 = 54.0;
 /// フェードが現れきるまでのスクロール量（px）。一番上では、内容の先頭を薄くしない。
 const HEADER_FADE_IN: f32 = 32.0;
+/// 大きなタイトル（[`hero`]）の文字の大きさと行の高さ、内容との間隔（px）。
+const HERO_TEXT: f32 = 40.0;
+const HERO_LINE: f32 = 56.0;
+const HERO_GAP: f32 = 20.0;
 /// フェードを描く帯の数。GPUI のグラデーションは 2 色の直線なので、曲線は短い帯をつないで描く。
 const HEADER_FADE_STRIPS: usize = 9;
 
@@ -110,7 +115,7 @@ impl Category {
 
 /// カテゴリ内の詳細画面（サブカテゴリ）。ナビゲーションスタック（[`components::navigation`]）に右から積み、
 /// 戻るボタン（`settings-back`）またはスワイプバックでポップする。サイドバーでカテゴリを選択すると全画面をポップする。
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     /// 外観 → テーマの一覧。
     Theme,
@@ -262,8 +267,10 @@ pub struct Settings {
     scroll: ScrollHandle,
     page_scroll: ScrollHandle,
     licenses_scroll: gpui::UniformListScrollHandle,
-    /// カテゴリ切替直後の遷移アニメーション: 切替前のカテゴリと進捗（0→1）。
-    swap: Option<(Category, design::animation::Transition)>,
+    /// 大きな見出しの開き具合（`None` はカテゴリ本体）。遷移中は 2 画面を同時に描くため、画面ごとに持つ。
+    heroes: std::cell::RefCell<std::collections::HashMap<Option<Page>, hero::Hero>>,
+    /// カテゴリ切替直後の遷移アニメーション: 切替前のカテゴリ、その見出しの開き具合（px）、進捗（0→1）。
+    swap: Option<(Category, f32, design::animation::Transition)>,
     /// サイドバーと本体を描く子のビュー（[`Part`]。初めて描くときに作る）。
     parts: Option<[gpui::Entity<Part>; 2]>,
 }
@@ -327,10 +334,17 @@ impl Settings {
         if page != Page::Licenses {
             self.page_scroll = ScrollHandle::new();
         }
+        // 画面は見出しを畳んだ状態で開く。
+        self.heroes.get_mut().remove(&Some(page));
         self.pages.push(page);
         self.open = None;
         self.plugin_menu = None;
         self.keyboard_menu = None;
+    }
+
+    /// 画面の大きな見出しの開き具合。
+    fn hero(&self, page: Option<Page>) -> hero::Hero {
+        self.heroes.borrow_mut().entry(page).or_default().clone()
     }
 
     /// クリックで詳細画面 `page` をスタックに積む行（右端に `>` アイコン）。
@@ -471,28 +485,20 @@ fn change<C: Change>(c: C) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) 
     move |_, _, cx| c.queue(cx)
 }
 
-/// 見出し行。サイドバーと本体で高さを揃え、リスト上端を整列させる。タイトルは水平中央配置、`left` のボタン（戻る）は左端に寄せる（閉じるはナビゲーションバーが担当）。
+/// 見出し行。サイドバーと本体で高さを揃え、リスト上端を整列させる。タイトルは左寄せで、`left` のボタン（戻る）があればその右に置く（閉じるはナビゲーションバーが担当）。
 /// 高さはアイコンボタンと同一のため、ボタンには上下左右の追加余白を設けない（パネル内側の余白のみで四方が揃う）。
 /// ナビゲーションスタックのテスト画面（`testing::NavTest`）も同一の見出しを使用する。
 pub fn heading(title: impl IntoElement, left: Option<gpui::AnyElement>) -> Div {
-    // ボタンの有無でタイトル中央がずれないよう、左右にボタンと同幅のスロットを常時確保し、タイトルはその間に中央配置する（長い場合は省略表示）。
-    let slot = || div().w(px(components::BUTTON_HEIGHT)).flex_none().flex();
     div()
         .h(px(components::BUTTON_HEIGHT))
         .flex()
         .items_center()
+        .gap(px(spacing::MD))
         .text_size(px(font_size::LG))
         .font_weight(gpui::FontWeight::BOLD)
-        .child(slot().children(left))
-        .child(
-            div()
-                .flex_1()
-                .min_w_0()
-                .flex()
-                .justify_center()
-                .child(div().min_w_0().truncate().child(title)),
-        )
-        .child(slot())
+        .when(left.is_none(), |row| row.pl(px(spacing::MD)))
+        .children(left)
+        .child(div().flex_1().min_w_0().truncate().child(title))
 }
 
 /// 見出しのフェードの、上端から `t`（0〜1）の所の不透明度。両端がなだらかな曲線（sine の ease-in-out）。
@@ -505,8 +511,8 @@ fn header_fade_strength(offset: f32) -> f32 {
     (-offset / HEADER_FADE_IN).clamp(0.0, 1.0)
 }
 
-/// 見出しの下で、内容を背景色 `color` へ溶かすフェード。濃さは描くときの `scroll` の位置で決める。
-fn header_fade(color: u32, scroll: &ScrollHandle) -> impl IntoElement {
+/// 内容の上端 `top`（px）で、内容を背景色 `color` へ溶かすフェード。濃さは描くときの `scroll` の位置で決める。
+fn header_fade(color: u32, top: f32, scroll: &ScrollHandle) -> impl IntoElement {
     let scroll = scroll.clone();
     canvas(
         |_, _, _| (),
@@ -534,7 +540,7 @@ fn header_fade(color: u32, scroll: &ScrollHandle) -> impl IntoElement {
         },
     )
     .absolute()
-    .top(px(HEADER_SOLID))
+    .top(px(top))
     .left_0()
     .w_full()
     .h(px(HEADER_FADE))
@@ -614,7 +620,9 @@ impl Settings {
                         let animated = design::drive::animated(cx);
                         let now = design::drive::now();
                         t.go(1.0, design::animation::Motion::Page, now, animated);
-                        this.swap = Some((this.category, t));
+                        // 切り替えた先は、見出しを畳んだ状態で開く。
+                        let open = this.heroes.get_mut().remove(&None);
+                        this.swap = Some((this.category, open.map_or(0.0, |h| h.open()), t));
                     }
                     this.category = category;
                     this.open = None;
@@ -688,13 +696,13 @@ impl Settings {
     /// カテゴリ切替直後は前カテゴリの画面と上下スライドで遷移する（サイドバーで下の行を選ぶと上へ、上の行なら下へ）。
     fn page(&self, page: Option<Page>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         let swap = self.swap.filter(|_| page.is_none());
-        if let Some((from, tr)) = swap {
+        if let Some((from, open, tr)) = swap {
             let (t, moving) = tr.at(design::drive::now());
             if moving {
                 components::keep_drawing(window, cx);
                 let dir = if self.category > from { 1.0 } else { -1.0 };
-                let old = self.page_of(None, from, true, window, cx);
-                let new = self.page_of(None, self.category, false, window, cx);
+                let old = self.page_of(None, from, Some(open), window, cx);
+                let new = self.page_of(None, self.category, None, window, cx);
                 // 退出側・進入側ともスライド量は小さく、透明度のクロスフェードで遷移を表現する。
                 let slot = |top: f32, alpha: f32, page: Div| {
                     div()
@@ -712,21 +720,25 @@ impl Settings {
                     .child(slot(dir * (1.0 - t), t, new));
             }
         }
-        self.page_of(page, self.category, false, window, cx)
+        self.page_of(page, self.category, None, window, cx)
     }
 
-    /// 画面 1 枚の描画。`leaving` は遷移アニメーションで退出中の側（スクロール追跡とスクロールバーを持たない）。
+    /// 画面 1 枚の描画。`leaving` は遷移アニメーションで退出中の側の、見出しの開き具合（退出中はスクロール追跡とスクロールバーを持たない）。
     /// 詳細画面は見出しの左に戻るボタン（`settings-back`）を配置する。ライセンス一覧は独自のスクロールを持つ。
-    /// 見出しは上に固定し、内容はその下でスクロールして、見出しの手前で背景へ溶ける（[`header_fade`]）。
+    /// 見出しは上に固定し、内容はその下でスクロールして、見出しの手前で背景へ溶ける（[`header_fade`]）。内容の先頭からさらに
+    /// 引くと、内容が下がって大きなタイトルが現れる（[`hero`]）。
     fn page_of(
         &self,
         page: Option<Page>,
         category: Category,
-        leaving: bool,
+        leaving: Option<f32>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Div {
         let theme = Theme::current(cx);
+        let hero = self.hero(page);
+        let open = leaving.unwrap_or_else(|| hero.tick(window, cx));
+        let (small, big) = hero::title_alphas(open);
         let (title, back) = match page {
             Some(p) => {
                 let back = components::icon_button(
@@ -762,7 +774,7 @@ impl Settings {
         let content = div()
             .id(if let Some(id) = own_scroll {
                 id
-            } else if leaving {
+            } else if leaving.is_some() {
                 "settings-leaving"
             } else {
                 "settings-content"
@@ -787,23 +799,53 @@ impl Settings {
             .p(px(spacing::MD))
             .pb(px(0.0))
             .block_mouse_except_scroll()
-            .child(heading(title, back).debug_selector(|| "settings-heading".into()));
-        // 内容の先頭は、見出しの下に `LG` を空けた所。
+            .child(
+                heading(div().truncate().opacity(small).child(title.clone()), back)
+                    .debug_selector(|| "settings-heading".into()),
+            );
+        // 内容の先頭は、見出しの下に `LG` を空けた所。大きなタイトルはそのすぐ上に付いて動く。
         let top = spacing::MD + components::BUTTON_HEIGHT + spacing::LG;
+        let big_title = (big > 0.0).then(|| {
+            div()
+                .debug_selector(|| "settings-hero".into())
+                .absolute()
+                .top(px(top + open - HERO_GAP - HERO_LINE))
+                .left_0()
+                .w_full()
+                .px(px(spacing::XL))
+                .text_size(px(HERO_TEXT))
+                .line_height(px(HERO_LINE))
+                .font_weight(gpui::FontWeight::BOLD)
+                .truncate()
+                .opacity(big)
+                .child(title)
+        });
         let frame = div().relative().size_full();
-        if own_scroll.is_some() || leaving {
-            return frame.child(content.pt(px(top))).child(header);
+        if leaving.is_some() {
+            return frame
+                .child(content.pt(px(top + open)))
+                .children(big_title)
+                .child(header);
         }
-        let scroll = if page.is_some() {
-            &self.page_scroll
-        } else {
-            &self.scroll
+        let scroll = match page {
+            Some(Page::Licenses) => &self.licenses_scroll.0.borrow().base_handle.clone(),
+            Some(Page::AddKeyboard) => &self.adding.scroll.0.borrow().base_handle.clone(),
+            Some(Page::EngineWords) => &self.engine.scroll.0.borrow().base_handle.clone(),
+            Some(_) => &self.page_scroll,
+            None => &self.scroll,
         };
-        // スクロールする範囲は見出しの塗りの下端から始める。塗りの裏に内容が無いので、遷移で画面が透けても見出しに重ならない。
+        let frame = frame.child(hero.receiver(scroll, false).size_full());
+        if own_scroll.is_some() {
+            return frame
+                .child(content.pt(px(top + open)))
+                .children(big_title)
+                .child(header);
+        }
+        // スクロールする範囲は、見出しの塗りの下端（大きな見出しが開いていれば、その分だけ下）から始める。塗りの裏に内容が無いので、遷移で画面が透けても見出しに重ならない。
         let view = || {
             div()
                 .absolute()
-                .top(px(HEADER_SOLID))
+                .top(px(HEADER_SOLID + open))
                 .bottom_0()
                 .left_0()
                 .w_full()
@@ -814,10 +856,12 @@ impl Settings {
                     content
                         .pt(px(top - HEADER_SOLID))
                         .debug_selector(|| "settings-content".into())
-                        .track_scroll(scroll),
+                        .track_scroll(scroll)
+                        .child(hero.receiver(scroll, true)),
                 ),
             )
-            .child(header_fade(theme.background, scroll))
+            .child(header_fade(theme.background, HEADER_SOLID + open, scroll))
+            .children(big_title)
             .child(header)
             .child(view().child(
                 components::scrollbars(&theme, "settings-bars", scroll).corner_radius(radius::XL),
@@ -880,5 +924,69 @@ mod tests {
         cx.simulate_click(hidden, gpui::Modifiers::none());
         cx.run_until_parked();
         assert!(cx.debug_bounds("setting-theme-dark").is_some());
+    }
+
+    /// 一番上でさらに引くと大きな見出しが開いて内容が下がり、止まると近いほうへ寄る。戻すときは見出しが先に畳まれ、余りで
+    /// 内容がスクロールする。カードの中でスクロールする一覧の画面（ライセンス）でも、見出しの上を指していても同じように動く。
+    #[gpui::test]
+    fn pulling_at_the_top_opens_the_hero(cx: &mut gpui::TestAppContext) {
+        cx.update(ui::install);
+        for (page, first) in [
+            (Page::Theme, "theme-section-default"),
+            (Page::Licenses, "long-list-card"),
+        ] {
+            let (root, cx) = cx.add_window_view(|_, cx| {
+                let settings = Settings {
+                    pages: vec![page],
+                    ..Settings::new(0)
+                };
+                ui::PanelRoot::new(cx.new(|_| settings).into())
+            });
+            cx.simulate_resize(size(px(PX.0 as f32), px(400.0)));
+            cx.run_until_parked();
+            let heading = cx.debug_bounds("settings-heading").unwrap();
+            let closed = cx.debug_bounds(first).unwrap().top();
+            let top = |cx: &mut gpui::VisualTestContext| {
+                f32::from(cx.debug_bounds(first).unwrap().top() - closed)
+            };
+            let wheel = |cx: &mut gpui::VisualTestContext, at, dy: f32| {
+                cx.simulate_event(gpui::ScrollWheelEvent {
+                    position: at,
+                    delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(dy))),
+                    ..Default::default()
+                });
+                cx.run_until_parked();
+            };
+            let stop = |cx: &mut gpui::VisualTestContext| {
+                design::drive::advance(std::time::Duration::from_millis(200));
+                root.update_in(cx, |_, window, _| window.refresh());
+                cx.run_until_parked();
+            };
+            let body = point(heading.center().x, closed + px(150.0));
+            assert!(cx.debug_bounds("settings-hero").is_none(), "opens closed");
+
+            wheel(cx, body, 40.0);
+            assert_eq!(top(cx), 40.0, "{page:?}");
+            stop(cx);
+            assert_eq!(top(cx), 0.0, "{page:?}: less than half closes again");
+
+            wheel(cx, body, 80.0);
+            stop(cx);
+            assert_eq!(top(cx), hero::HEIGHT, "{page:?}: more than half opens");
+            assert!(cx.debug_bounds("settings-hero").is_some());
+            assert_eq!(cx.debug_bounds("settings-heading").unwrap(), heading);
+
+            // 見出しの上を指していても畳める。
+            wheel(cx, heading.center(), -hero::HEIGHT);
+            assert_eq!(top(cx), 0.0, "{page:?}");
+            // 畳みきった余りは内容のスクロールになり、内容が先頭に戻るまで見出しは開かない。
+            wheel(cx, body, 20.0);
+            wheel(cx, body, -50.0);
+            assert!(cx.debug_bounds("settings-hero").is_none());
+            wheel(cx, body, 30.0);
+            assert!(cx.debug_bounds("settings-hero").is_none());
+            wheel(cx, body, hero::HEIGHT);
+            assert_eq!(top(cx), hero::HEIGHT, "{page:?}");
+        }
     }
 }

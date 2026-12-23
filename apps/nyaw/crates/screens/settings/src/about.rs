@@ -89,7 +89,14 @@ pub(crate) fn licenses(s: &Settings, theme: &Theme) -> Vec<Div> {
             })
             .collect()
     };
-    vec![long_list(theme, &s.licenses_scroll, LICENSES.len(), rows)]
+    let hero = s.hero(Some(crate::Page::Licenses));
+    vec![long_list(
+        theme,
+        &s.licenses_scroll,
+        &hero,
+        LICENSES.len(),
+        rows,
+    )]
 }
 
 /// 外部リンク（ブラウザで開く）行の右端に表示するアイコン。
