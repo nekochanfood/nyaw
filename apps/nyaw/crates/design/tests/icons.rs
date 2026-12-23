@@ -1,3 +1,9 @@
+// ソースと一覧のファイルを読み書きするため、ファイル操作の制限（clippy.toml）を外す（アプリには含まれない）。
+#![allow(clippy::disallowed_methods, clippy::disallowed_types)]
+
+use std::collections::BTreeSet;
+use std::{fs, path::Path};
+
 use design::{Weight, icon, icons};
 use gpui::{point, px};
 
@@ -35,5 +41,113 @@ fn transform_keeps_the_glyph_inside_its_box() {
         let b = p.bounds;
         let (x, w) = (f32::from(b.origin.x), f32::from(b.size.width));
         assert!(x >= 9.0 && x + w <= 111.0, "{b:?}");
+    }
+}
+
+const WEIGHTS: [&str; 6] = ["thin", "light", "regular", "bold", "fill", "duotone"];
+
+/// `icons/used.txt` は、ソースで使っているアイコン（`icons::HEART`、`icons::{HEART, BELL}`）とウェイト
+/// （`Weight::Bold`、`Weight::ALL`）に一致する。`regular` はいつも含める。
+#[test]
+fn used_list_matches_the_sources() {
+    let (mut files, mut names) = (Vec::new(), BTreeSet::new());
+    for dir in ["../../crates", "../../src"] {
+        collect(Path::new(dir), &mut files);
+    }
+    let mut weights = BTreeSet::from(["regular".to_string()]);
+    for file in files {
+        let text = fs::read_to_string(&file).unwrap();
+        scan_names(&text, &mut names);
+        scan_weights(&text, &mut weights);
+    }
+    let used: String = weights
+        .iter()
+        .chain(&names)
+        .map(|l| format!("{l}\n"))
+        .collect();
+    if std::env::var_os("UPDATE_ICONS").is_some() {
+        fs::write("icons/used.txt", &used).unwrap();
+    }
+    let list = fs::read_to_string("icons/used.txt")
+        .unwrap()
+        .replace('\r', "");
+    assert!(
+        list == used,
+        "icons/used.txt がソースと一致しない。`UPDATE_ICONS=1 cargo test -p design --test icons` で書き直す"
+    );
+}
+
+fn collect(dir: &Path, files: &mut Vec<std::path::PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    for e in rd.flatten() {
+        let p = e.path();
+        let name = e.file_name();
+        let name = name.to_string_lossy();
+        if p.is_dir() {
+            if name != "target" && name != "node_modules" && !name.starts_with('.') {
+                collect(&p, files);
+            }
+        } else if name.ends_with(".rs")
+            // コード生成側と、ウェイト定義自体（全ウェイト名が出現する）は対象外
+            && !matches!(&*name, "build.rs" | "build_icons.rs" | "icon.rs")
+        {
+            files.push(p);
+        }
+    }
+}
+
+fn is_const(c: char) -> bool {
+    c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_'
+}
+
+fn scan_names(text: &str, names: &mut BTreeSet<String>) {
+    for (i, _) in text.match_indices("icons::") {
+        // `xicons::` のような別の識別子の末尾一致は除外
+        if text[..i]
+            .chars()
+            .next_back()
+            .is_some_and(|c| c.is_alphanumeric() || c == '_')
+        {
+            continue;
+        }
+        let rest = &text[i + 7..];
+        let span = match rest.strip_prefix('{') {
+            Some(b) => &b[..b.find('}').unwrap_or(0)],
+            None => rest,
+        };
+        let mut cur = String::new();
+        for c in span.chars().chain([' ']) {
+            if is_const(c) {
+                cur.push(c);
+            } else {
+                // 先頭が大文字かつ `ALL` / `WEIGHTS` 以外をアイコン定数名とみなす
+                if cur.starts_with(|c: char| c.is_ascii_uppercase())
+                    && cur != "ALL"
+                    && cur != "WEIGHTS"
+                {
+                    names.insert(std::mem::take(&mut cur));
+                }
+                cur.clear();
+                if !rest.starts_with('{') {
+                    break;
+                }
+            }
+        }
+    }
+}
+
+fn scan_weights(text: &str, weights: &mut BTreeSet<String>) {
+    for (i, _) in text.match_indices("Weight::") {
+        let word: String = text[i + 8..]
+            .chars()
+            .take_while(|c| c.is_ascii_alphabetic())
+            .collect();
+        if word == "ALL" {
+            weights.extend(WEIGHTS.map(String::from));
+        } else if WEIGHTS.contains(&word.to_lowercase().as_str())
+            && word.starts_with(|c: char| c.is_ascii_uppercase())
+        {
+            weights.insert(word.to_lowercase());
+        }
     }
 }

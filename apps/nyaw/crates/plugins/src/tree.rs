@@ -244,7 +244,7 @@ impl Color {
     }
 }
 
-/// プラグインが名前で選べるアイコン。ここに書いたものだけがバイナリに入る（`design` の build_icons.rs）。
+/// プラグインが名前で選べるアイコン。ここに書いたものは `design` の icons/used.txt にも足す。
 pub const ICONS: &[(&str, &design::Icon)] = &[
     ("app-window", &icons::APP_WINDOW),
     ("arrow-clockwise", &icons::ARROW_CLOCKWISE),
