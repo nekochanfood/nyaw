@@ -86,19 +86,29 @@ test("安定版がないときは GitHub に案内する", async ({ page }) => {
 
 test("直接開くとカードが白からブランドの色へ切り替わり、雲が一つずつ現れる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  // 色の切り替えと雲の登場が重なるのは 0.2 秒ほどで、混んだ CI ではその間に 1 コマも描かれないことがある
+  // 色の切り替えと雲の登場が重なるのは 0.2 秒ほどで、混んだ CI ではその間に 1 コマも描かれなかったり、開いてから
+  // 待ち始めるまでに過ぎたりする。時刻を一定の刻みで進め、開く前から描画のたびに確かめる
   await page.addInitScript(stepFrames, 16);
+  await page.addInitScript(() => {
+    const check = () => {
+      const sky = document.querySelector<HTMLElement>(".download-sky");
+      const [first, second, third] = [...document.querySelectorAll<HTMLElement>(".clouds svg")].map(
+        (cloud) => Number(cloud.style.opacity),
+      );
+      if (
+        sky?.style.transition &&
+        !sky.hasAttribute("data-tint") &&
+        first > second &&
+        second > third
+      )
+        Object.assign(window, { cloudsStaggered: true });
+      else requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+  });
   await page.goto("/en/download", { waitUntil: "domcontentloaded" });
   const sky = page.locator(".download-sky");
-  await page.waitForFunction((selector) => {
-    const sky = document.querySelector<HTMLElement>(".download-sky");
-    if (!sky || sky.hasAttribute("data-tint") || !sky.style.transition) return false;
-    const [first, second, third] = document.querySelectorAll<HTMLElement>(selector);
-    return (
-      Number(first.style.opacity) > Number(second.style.opacity) &&
-      Number(second.style.opacity) > Number(third.style.opacity)
-    );
-  }, ".clouds svg");
+  await page.waitForFunction(() => "cloudsStaggered" in window);
   await expect(sky).toHaveCSS("background-color", "rgb(239, 241, 245)");
   await expect(page.locator("[data-card] > .bubbles")).toHaveCount(0);
 });
