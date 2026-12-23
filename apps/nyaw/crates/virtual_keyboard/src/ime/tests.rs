@@ -50,7 +50,6 @@ fn keyboard(engine: Option<&str>) -> LanguageKeyboard {
 
 fn open(cx: &mut TestAppContext) -> (gpui::Entity<Form>, &mut VisualTestContext) {
     cx.update(|cx| {
-        crate::install(cx);
         preferences::edit_keyboards(cx, |k| {
             *k = k.clone().with([keyboard(Some("mozc")), keyboard(None)]);
         });
@@ -77,7 +76,7 @@ fn focus_on(form: &gpui::Entity<Form>, i: usize, secret: bool, cx: &mut VisualTe
 
 /// US 配列のキーの文字 `text` を打ち、エンジンへ送られた依頼を返す。
 fn tap(text: &str, cx: &mut VisualTestContext) -> Vec<Command> {
-    let db = crate::keyboard::view::database().as_ref().unwrap();
+    let db = crate::view::database().as_ref().unwrap();
     let mut keys = db.keyboard(&Layout::new("us", "")).unwrap();
     let name = match text {
         "a" => "AC01",
@@ -96,7 +95,7 @@ fn tap(text: &str, cx: &mut VisualTestContext) -> Vec<Command> {
 
 fn sent(cx: &mut VisualTestContext) -> Vec<Command> {
     cx.update(|_, cx| {
-        let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+        let requests = &mut cx.default_global::<panels::PanelControl>().requests;
         let commands = std::mem::take(requests)
             .into_iter()
             .filter_map(|r| match r {
@@ -395,7 +394,7 @@ fn plain_keys_for_an_unfocused_field_are_refused_while_waiting(cx: &mut TestAppC
     });
     cx.run_until_parked();
     tap("b", cx);
-    let error = cx.update(|_, cx| cx.global::<crate::keyboard::InputRouting>().error.clone());
+    let error = cx.update(|_, cx| cx.global::<crate::InputRouting>().error.clone());
     assert_eq!(error.as_deref(), Some(UNFOCUSED));
     let update = Update {
         session,
@@ -435,10 +434,10 @@ fn closing_the_panel_delivers(during_draw: bool, cx: &mut TestAppContext) {
     match during_draw {
         // フレームの処理と同じく、画面のウィンドウを借りている間に閉じたことを知り、状態を取り込んだ後に入れる。
         true => cx.update(|window, cx| {
-            crate::keyboard::panel_closed(0, cx);
-            crate::keyboard::after_sync(0, window, cx);
+            crate::panel_closed(0, cx);
+            crate::after_sync(0, window, cx);
         }),
-        false => cx.cx.update(|cx| crate::keyboard::panel_closed(0, cx)),
+        false => cx.cx.update(|cx| crate::panel_closed(0, cx)),
     }
     cx.run_until_parked();
     assert_eq!(values(&form, cx), ["あ⏎", ""]);
@@ -483,10 +482,10 @@ fn closing_the_panel_while_converting_delivers(during_draw: bool, cx: &mut TestA
     assert_eq!(values(&form, cx), ["", ""]);
     match during_draw {
         true => cx.update(|window, cx| {
-            crate::keyboard::panel_closed(0, cx);
-            crate::keyboard::after_sync(0, window, cx);
+            crate::panel_closed(0, cx);
+            crate::after_sync(0, window, cx);
         }),
-        false => cx.cx.update(|cx| crate::keyboard::panel_closed(0, cx)),
+        false => cx.cx.update(|cx| crate::panel_closed(0, cx)),
     }
     cx.run_until_parked();
     assert_eq!(values(&form, cx), ["あ", ""]);
@@ -526,7 +525,7 @@ fn closing_the_panel_delivers_what_was_composed(cx: &mut TestAppContext) {
     );
     let window = cx.update(|window, _| window.window_handle());
     cx.cx.update(|cx| {
-        crate::keyboard::panel_closed(0, cx);
+        crate::panel_closed(0, cx);
         let _ = cx.update_window(window, |_, window, _| window.remove_window());
     });
     cx.cx.run_until_parked();
@@ -615,7 +614,7 @@ fn switching_to_another_keyboard_with_the_same_engine_commits(cx: &mut TestAppCo
 
 fn lists(cx: &mut VisualTestContext) -> usize {
     cx.update(|_, cx| {
-        let requests = &mut cx.default_global::<crate::PanelControl>().requests;
+        let requests = &mut cx.default_global::<panels::PanelControl>().requests;
         let lists = requests
             .iter()
             .filter(|r| matches!(r, Request::Ime(Command::List)))
@@ -677,7 +676,7 @@ fn results_for_a_removed_field_go_nowhere(cx: &mut TestAppContext) {
     remove(Some(0), cx);
     answer(cx, commit.clone());
     assert_eq!(values(&form, cx), ["", ""]);
-    let error = cx.update(|_, cx| cx.global::<crate::keyboard::InputRouting>().error.clone());
+    let error = cx.update(|_, cx| cx.global::<crate::InputRouting>().error.clone());
     assert_eq!(error.as_deref(), Some(GONE));
     // 離れた欄
     remove(None, cx);
@@ -878,7 +877,7 @@ fn focused_field_blinks_and_stops_when_dismissed_or_reduced(cx: &mut TestAppCont
 
     // キーボードを閉じると点滅の起点が消え、パネルの再描画が要求されて点滅が止まる。
     cx.update(|_, cx| {
-        cx.default_global::<crate::PanelControl>()
+        cx.default_global::<panels::PanelControl>()
             .panels
             .entry(0)
             .or_default()
@@ -887,7 +886,7 @@ fn focused_field_blinks_and_stops_when_dismissed_or_reduced(cx: &mut TestAppCont
     });
     cx.run_until_parked();
     assert!(cx.update(|_, cx| cx.global::<Composer>().blink.is_none()));
-    assert!(cx.update(|_, cx| cx.global::<crate::PanelControl>().panels[&0].redraw));
+    assert!(cx.update(|_, cx| cx.global::<panels::PanelControl>().panels[&0].redraw));
     assert_eq!(draw(cx), None);
 }
 

@@ -18,7 +18,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(crate) mod os;
+pub(super) mod os;
 pub use os::{check_desktop, desktop_registered, register_desktop};
 
 /// キーボードで打っている入力欄。
@@ -156,7 +156,7 @@ fn answered(pending: &mut Pending, update: &Update) -> Option<KeyboardInput> {
 }
 
 fn send(command: Command, cx: &mut App) {
-    crate::request(Request::Ime(command), cx);
+    panels::request(Request::Ime(command), cx);
 }
 
 /// 使えるエンジン。初めて呼んだときに調べ始め、分かるまでは `None`。
@@ -450,7 +450,7 @@ fn end(closing: bool, cx: &mut App) {
 
 /// 入力を終えた欄を描き直す（カーソルと変換中の文字列を消す）。
 fn refresh_field(field: &Field, cx: &mut App) {
-    crate::redraw(field.panel, cx);
+    panels::redraw(field.panel, cx);
     let field = field.clone();
     cx.defer(move |cx| field.refresh(cx));
 }
@@ -528,8 +528,8 @@ pub(super) fn more(cx: &mut App) {
     send(Command::More, cx);
 }
 
-/// 変換エンジンの結果が届いた（[`crate::Nyaw`] が呼ぶ）。
-pub(crate) fn event(event: Event, cx: &mut App) {
+/// 変換エンジンの結果が届いた（`ui` の `Nyaw` が呼ぶ）。
+pub fn event(event: Event, cx: &mut App) {
     let update = match event {
         Event::Engines(engines) => {
             cx.default_global::<Composer>().engines = Some(engines.into());
@@ -591,7 +591,7 @@ pub(crate) fn event(event: Event, cx: &mut App) {
     routing.error = inserted.and(typed).err();
     let keyboard = routing.active.and_then(|s| s.panel);
     for panel in keyboard.into_iter().chain([field.panel]) {
-        crate::redraw(panel, cx);
+        panels::redraw(panel, cx);
     }
     // 入力欄がキャッシュした子のビューにあっても、変換中の文字列を描き直す。
     field.refresh(cx);

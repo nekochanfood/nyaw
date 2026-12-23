@@ -216,7 +216,7 @@ impl KeyboardView {
                 if this
                     .update(cx, |this, cx| {
                         if this.poll(cx) {
-                            crate::notify(panel, cx);
+                            panels::notify(panel, cx);
                         }
                     })
                     .is_err()
@@ -350,7 +350,7 @@ impl KeyboardView {
             }
             Err(error) => self.error = Some(error),
         }
-        crate::notify(self.panel, cx);
+        panels::notify(self.panel, cx);
     }
 
     /// nyaw のキーボードの一覧で選んでいる配列にする（[`LayoutSource::Own`]）。
@@ -464,7 +464,7 @@ impl KeyboardView {
         // 押している修飾キーを配信のクリックに使っていたら、離すときに単独のキーとして送らない。修飾キーを変える前の
         // クリックは数えない（[`kernel::Kernel::click_modifiers_used`]）。
         let used = cx
-            .try_global::<crate::PanelControl>()
+            .try_global::<panels::PanelControl>()
             .is_some_and(|c| c.click_modifiers_used);
         if used && let Some(keyboard) = &mut self.keyboard {
             keyboard.use_held();
@@ -504,14 +504,14 @@ impl KeyboardView {
     ///
     /// 当たり判定は描いたときに新しい並びになるが、パネルに出る絵は読み戻しの分だけ後から届く（幅が変わるときは、
     /// 大きさの合う絵が届くまでさらに待つ）。その間に押すと、見えているキーとは別のキーが押される（JIS の Full で Enter
-    /// の伸ばし方を変えた直後の Home が PgUp になるなど）。新しい並びを描いた後の絵が届けば（[`crate::PanelControl`]
+    /// の伸ばし方を変えた直後の Home が PgUp になるなど）。新しい並びを描いた後の絵が届けば（[`panels::PanelControl`]
     /// の `received`）解く。押しているキーを離すのは止めない。
     fn settling(&mut self, cx: &App) -> bool {
         let Some((drawn, since)) = self.settling else {
             return false;
         };
         let received = cx
-            .try_global::<crate::PanelControl>()
+            .try_global::<panels::PanelControl>()
             .and_then(|c| c.panels.get(&self.panel))
             .map_or(u64::MAX, |s| s.received);
         if received > drawn || since.elapsed() >= SETTLE_LIMIT {
@@ -570,7 +570,7 @@ impl KeyboardView {
                 pitch: jittered_pitch(),
                 volume: preferences.key_sound_volume,
             };
-            crate::command(self.panel, play, cx);
+            panels::command(self.panel, play, cx);
         }
         cx.notify();
         // プレビューは入力を送出しないため、長押ししてもリピートしない。
@@ -1095,7 +1095,7 @@ impl KeyboardView {
         if placed != self.drawn_cells {
             if !self.drawn_cells.is_empty()
                 && let Some(drawn) = cx
-                    .try_global::<crate::PanelControl>()
+                    .try_global::<panels::PanelControl>()
                     .and_then(|c| c.panels.get(&self.panel))
                     .map(|s| s.drawn)
                     .filter(|&d| d > 0)
@@ -1632,7 +1632,7 @@ mod tests {
         let key = cx.debug_bounds("key-SPCE").unwrap().center();
         cx.simulate_click(key, gpui::Modifiers::none());
         let commands = cx.update(|_, cx| {
-            cx.global::<crate::PanelControl>().panels[&0]
+            cx.global::<panels::PanelControl>().panels[&0]
                 .commands
                 .clone()
         });
@@ -1659,7 +1659,7 @@ mod tests {
         let sent = Rc::new(Cell::new(0));
         let count = sent.clone();
         cx.update(|_, cx| {
-            crate::keyboard::register_input(
+            crate::register_input(
                 0,
                 move |_, _| {
                     count.set(count.get() + 1);
@@ -1684,7 +1684,7 @@ mod tests {
             cx.simulate_click(key, gpui::Modifiers::none());
             cx.run_until_parked();
             cx.update(|_, cx| {
-                let ctl = cx.global_mut::<crate::PanelControl>();
+                let ctl = cx.global_mut::<panels::PanelControl>();
                 std::mem::take(&mut ctl.panels.entry(0).or_default().commands)
             })
         }
@@ -1772,7 +1772,7 @@ mod tests {
         let sent = Rc::new(Cell::new(0));
         let count = sent.clone();
         cx.update(|_, cx| {
-            crate::keyboard::register_input(
+            crate::register_input(
                 0,
                 move |_, _| {
                     count.set(count.get() + 1);
@@ -1820,7 +1820,7 @@ mod tests {
         cx.simulate_mouse_down(a.center(), gpui::MouseButton::Left, gpui::Modifiers::none());
         cx.run_until_parked();
         let commands = cx.update(|_, cx| {
-            cx.global::<crate::PanelControl>().panels[&0]
+            cx.global::<panels::PanelControl>().panels[&0]
                 .commands
                 .clone()
         });
@@ -1978,7 +1978,7 @@ mod tests {
         let db = Database::bundled().unwrap();
         let view = ready(&db, "us", KeyboardType::Full);
         let (view, cx) = cx.add_window_view(|_, _| view);
-        cx.update(|_, cx| crate::keyboard::register_input(0, |_, _| Ok(()), cx));
+        cx.update(|_, cx| crate::register_input(0, |_, _| Ok(()), cx));
         cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
         cx.run_until_parked();
         cx.update(|window, cx| {
@@ -2010,7 +2010,7 @@ mod tests {
         let view = ready(&db, "jp", KeyboardType::Full);
         let (view, cx) = cx.add_window_view(|_, _| view);
         cx.update(|_, cx| {
-            crate::keyboard::register_input(0, |_, _| Ok(()), cx);
+            crate::register_input(0, |_, _| Ok(()), cx);
             cx.default_global::<preferences::State>()
                 .current
                 .enter_stretch = 1.;
@@ -2020,7 +2020,7 @@ mod tests {
         let counts = |drawn: u64, received: u64, cx: &mut gpui::VisualTestContext| {
             cx.update(|_, cx| {
                 let state = cx
-                    .default_global::<crate::PanelControl>()
+                    .default_global::<panels::PanelControl>()
                     .panels
                     .entry(0)
                     .or_default();
@@ -2071,7 +2071,7 @@ mod tests {
         let view = ready(&db, "us", KeyboardType::Compact);
         let (_, cx) = cx.add_window_view(|_, _| view);
         // 宛先未登録だと押下ごとにエラー行が表示されてキーが下方にずれ、次の押下位置が別のキーに当たる。
-        cx.update(|_, cx| crate::keyboard::register_input(0, |_, _| Ok(()), cx));
+        cx.update(|_, cx| crate::register_input(0, |_, _| Ok(()), cx));
         cx.simulate_resize(gpui::size(px(1700.), px(1000.)));
         cx.run_until_parked();
         let key = cx.debug_bounds("key-SPCE").unwrap();
@@ -2083,7 +2083,7 @@ mod tests {
         ] {
             cx.simulate_click(at, gpui::Modifiers::none());
             let commands = cx.update(|_, cx| {
-                let ctl = cx.global_mut::<crate::PanelControl>();
+                let ctl = cx.global_mut::<panels::PanelControl>();
                 std::mem::take(&mut ctl.panels.get_mut(&0).unwrap().commands)
             });
             assert!(
@@ -2923,7 +2923,7 @@ mod tests {
         let sent = Rc::new(Cell::new(0));
         let count = sent.clone();
         cx.update(|_, cx| {
-            crate::keyboard::register_input(
+            crate::register_input(
                 0,
                 move |_, _| {
                     count.set(count.get() + 1);

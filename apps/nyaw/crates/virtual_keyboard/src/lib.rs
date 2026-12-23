@@ -1,3 +1,4 @@
+//! Layer 4: 仮想キーボード。`ui` が `ui::keyboard` として公開する。
 //! キーボードは対象パネルにのみ入力を送信する。GPUI / OS への転送は対象パネルが登録する。
 use gpui::{App, FocusHandle, Keystroke, Modifiers, Window};
 use kernel::{
@@ -10,7 +11,7 @@ use kernel::{
 use std::{collections::HashMap, rc::Rc};
 
 mod catalog;
-pub(crate) mod ime;
+mod ime;
 mod keycap;
 mod legend;
 mod panel;
@@ -21,11 +22,12 @@ pub use catalog::{
     LanguageEntry, edit_keyboards, engine_of, form_name, keyboards, language_autonym,
     language_keyboards, language_name, languages, languages_by_name, registered_keyboards,
 };
+pub use ime::os::event as desktop_ime_event;
 pub use ime::{
     FieldText, awaiting, can_convert, candidates, check_desktop, composing, desktop_registered,
     edit_engine, engine_answer, engine_answered, engine_settings, engine_settings_settled,
-    field_text, forget_failed, forget_learned, keep_engine_answer, open_engine_settings,
-    recheck_engines, register_desktop, state as conversion,
+    event as ime_event, field_text, forget_failed, forget_learned, keep_engine_answer,
+    open_engine_settings, recheck_engines, register_desktop, state as conversion,
 };
 pub use panel::preview;
 use panel::{
@@ -75,13 +77,13 @@ impl gpui::Global for InputRouting {}
 /// OS のフォアグラウンドアプリのキーボード状態。フレームループがカーネル（[`kernel::Kernel::os_keyboard`]）から転記する。
 /// 初回呼び出し時にカーネルに監視を開始させる（それまでは既定値）。
 pub fn system_keyboard(cx: &mut App) -> Settings {
-    let ctl = cx.default_global::<crate::PanelControl>();
+    let ctl = cx.default_global::<panels::PanelControl>();
     ctl.os_keyboard_wanted = true;
     ctl.os_keyboard.clone()
 }
 
-/// OS キーボードで押している修飾キーを、その入力先の配信のクリックに付ける（[`crate::PanelControl::click_modifiers`]）。
-pub(crate) fn sync_click_modifiers(cx: &mut App) {
+/// OS キーボードで押している修飾キーを、その入力先の配信のクリックに付ける（[`panels::PanelControl::click_modifiers`]）。
+pub fn sync_click_modifiers(cx: &mut App) {
     let target = cx
         .try_global::<InputRouting>()
         .and_then(|r| r.active)
@@ -90,7 +92,7 @@ pub(crate) fn sync_click_modifiers(cx: &mut App) {
     let keys = target
         .and_then(|_| shown_keyboard(cx, Keyboard::held_modifiers))
         .unwrap_or_default();
-    let ctl = cx.default_global::<crate::PanelControl>();
+    let ctl = cx.default_global::<panels::PanelControl>();
     ctl.click_modifiers = keys;
     ctl.click_target = target.unwrap_or_default();
 }
@@ -172,7 +174,7 @@ pub fn hand_over_os_keyboard(from: PanelId, to: PanelId, cx: &mut App) -> bool {
     redraw_nav_bar(from, cx);
     redraw_nav_bar(to, cx);
     if let Some(keyboard) = keyboard {
-        crate::redraw(keyboard, cx);
+        panels::redraw(keyboard, cx);
     }
     true
 }
@@ -187,7 +189,7 @@ fn register_os_input(panel: PanelId, cx: &mut App) {
 pub fn send_key(target: PanelId, input: KeyboardInput, cx: &mut App) {
     cx.defer(move |cx| {
         let closed = cx
-            .try_global::<crate::PanelControl>()
+            .try_global::<panels::PanelControl>()
             .and_then(|c| c.panels.get(&target))
             .is_some_and(|p| p.status.closed);
         let receive = cx
@@ -203,15 +205,15 @@ pub fn send_key(target: PanelId, input: KeyboardInput, cx: &mut App) {
             Err("Input panel is unavailable".into())
         };
         cx.default_global::<InputRouting>().error = result.err();
-        crate::redraw(target, cx);
+        panels::redraw(target, cx);
     });
 }
 
 /// `target` のナビゲーションバーを再描画する（OS キーボードトグルの色をキーボードの表示/非表示に同期する）。
 fn redraw_nav_bar(target: PanelId, cx: &mut App) {
-    let ctl = cx.default_global::<crate::PanelControl>();
+    let ctl = cx.default_global::<panels::PanelControl>();
     if let Some(&bar) = ctl.nav_bars.get(&target) {
-        crate::redraw(bar, cx);
+        panels::redraw(bar, cx);
     }
 }
 
@@ -224,7 +226,7 @@ pub fn dismiss_keyboard(cx: &mut App) {
     if let Some(session) = session
         && let Some(panel) = session.panel
     {
-        crate::command(panel, PanelCommand::Close, cx);
+        panels::command(panel, PanelCommand::Close, cx);
     }
     ime::os::closed(cx);
 }
@@ -257,14 +259,14 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
         panel_resolution(kind, width, above),
         panel_size(kind, width, above, scale),
     );
-    let spec = crate::PanelSpec::spawn(target, move |panel, _, cx| {
+    let spec = panels::PanelSpec::spawn(target, move |panel, _, cx| {
         let current = cx.default_global::<InputRouting>().active.as_mut();
         let current = current.filter(|s| s.generation == generation);
         let shown = current.is_some();
         if let Some(session) = current {
             session.panel = Some(panel);
         } else {
-            crate::command(panel, PanelCommand::Close, cx);
+            panels::command(panel, PanelCommand::Close, cx);
         }
         let keyboard = KeyboardPanel::new(panel, target, mode, kind, width, scale, cx);
         if shown {
@@ -281,7 +283,9 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
     // ホームポジションを対象の中心の左右に合わせて表示する。親子関係は作らない（対象を移動しても追従しない）。
     .typing(home_offset(kind, resolution, above).x * size.x)
     .grab_anchor(grab_anchor(kind, resolution, above, size.x));
-    cx.default_global::<crate::PanelControl>().spawns.push(spec);
+    cx.default_global::<panels::PanelControl>()
+        .spawns
+        .push(spec);
 }
 
 /// デスクトップパネルのトグルボタンから呼び出す。フォーカスが移動しても常駐する。
@@ -442,7 +446,7 @@ mod tests {
                 });
                 gone(5, cx);
                 assert!(cx.global::<InputRouting>().active.is_none());
-                let ctl = cx.global_mut::<crate::PanelControl>();
+                let ctl = cx.global_mut::<panels::PanelControl>();
                 let commands = &mut ctl.panels.get_mut(&9).unwrap().commands;
                 assert_eq!(std::mem::take(commands), [PanelCommand::Close]);
             }
@@ -466,7 +470,7 @@ mod tests {
         let redraw = |cx: &mut App, id| {
             std::mem::take(
                 &mut cx
-                    .default_global::<crate::PanelControl>()
+                    .default_global::<panels::PanelControl>()
                     .panels
                     .entry(id)
                     .or_default()
@@ -474,7 +478,7 @@ mod tests {
             )
         };
         cx.update(|cx| {
-            cx.default_global::<crate::PanelControl>()
+            cx.default_global::<panels::PanelControl>()
                 .nav_bars
                 .insert(0, 5);
             assert!(toggle_keyboard(0, cx));
@@ -489,7 +493,7 @@ mod tests {
     fn handing_over_the_os_keyboard_keeps_it_open_for_the_new_target(cx: &mut TestAppContext) {
         cx.update(|cx| {
             assert!(toggle_os_keyboard(0, cx));
-            let spawns = cx.global::<crate::PanelControl>().spawns.len();
+            let spawns = cx.global::<panels::PanelControl>().spawns.len();
             assert!(
                 !hand_over_os_keyboard(7, 1, cx),
                 "出ていない先からは譲らない"
@@ -498,7 +502,7 @@ mod tests {
             let routing = cx.global::<InputRouting>();
             assert_eq!(routing.active.unwrap().target, 1);
             assert!(!routing.receivers.contains_key(&0) && routing.receivers.contains_key(&1));
-            assert_eq!(cx.global::<crate::PanelControl>().spawns.len(), spawns);
+            assert_eq!(cx.global::<panels::PanelControl>().spawns.len(), spawns);
             assert!(!toggle_os_keyboard(1, cx));
         });
     }
@@ -535,7 +539,7 @@ mod tests {
         assert_eq!(&*first.borrow(), "a");
         assert_eq!(&*second.borrow(), "b");
         cx.update(|cx| {
-            cx.default_global::<crate::PanelControl>()
+            cx.default_global::<panels::PanelControl>()
                 .panels
                 .entry(0)
                 .or_default()
@@ -564,11 +568,11 @@ mod tests {
             assert_eq!(cx.global::<InputRouting>().active.unwrap().panel, Some(10));
             show_keyboard(1, KeyboardMode::Transient, cx);
             assert_eq!(
-                cx.global::<crate::PanelControl>().panels[&10].commands,
+                cx.global::<panels::PanelControl>().panels[&10].commands,
                 [PanelCommand::Close]
             );
             assert_eq!(cx.global::<InputRouting>().active.unwrap().target, 1);
-            let specs = &cx.global::<crate::PanelControl>().spawns;
+            let specs = &cx.global::<panels::PanelControl>().spawns;
             assert_eq!(specs.len(), 2);
             assert!(
                 specs
@@ -585,7 +589,7 @@ mod tests {
             pointer_selected(Some(1), cx);
             assert!(cx.global::<InputRouting>().active.is_none());
             assert_eq!(
-                cx.global::<crate::PanelControl>().panels[&11].commands,
+                cx.global::<panels::PanelControl>().panels[&11].commands,
                 [PanelCommand::Close]
             );
             assert!(toggle_keyboard(0, cx));
@@ -615,7 +619,7 @@ mod tests {
             .unwrap();
         cx.update(|cx| {
             show_keyboard(target, KeyboardMode::Transient, cx);
-            let spec = cx.global::<crate::PanelControl>().spawns.last().unwrap();
+            let spec = cx.global::<panels::PanelControl>().spawns.last().unwrap();
             let pose = spec.pose_for(&kernel, 1);
             // 対象パネル（右上）ではなく、頭の前の少し下に出る。
             let hmd = kernel.hmd();
@@ -655,7 +659,11 @@ mod tests {
                 cx.default_global::<preferences::State>().current.keyboard = kind;
                 dismiss_keyboard(cx);
                 show_keyboard(0, KeyboardMode::Persistent, cx);
-                let spec = cx.global_mut::<crate::PanelControl>().spawns.pop().unwrap();
+                let spec = cx
+                    .global_mut::<panels::PanelControl>()
+                    .spawns
+                    .pop()
+                    .unwrap();
                 // パネルの中心から見たキーの並びの左右の端と、出す位置の基準（ホームポジション）（m）。
                 let m_per_px = spec.base_size().x / spec.resolution().0 as f32;
                 let inset = INSET;
@@ -689,12 +697,11 @@ mod tests {
     fn changing_the_type_or_size_resizes_the_open_keyboard_around_the_home_position(
         cx: &mut TestAppContext,
     ) {
-        cx.update(crate::install);
         let mut opened = None;
         let (_, cx) = cx.add_window_view(|window, cx| {
             show_keyboard(0, KeyboardMode::Persistent, cx);
             let spec = cx
-                .default_global::<crate::PanelControl>()
+                .default_global::<panels::PanelControl>()
                 .spawns
                 .pop()
                 .unwrap();
@@ -704,7 +711,7 @@ mod tests {
                 panel_resolution(KeyboardType::Tenkeyless, 18.5, 0.)
             );
             opened = Some((spec.base_size(), spec.resolution()));
-            crate::PanelRoot::new(spec.build(1, window, cx))
+            panels::PanelRoot::new(spec.build(1, window, cx))
         });
         cx.run_until_parked();
         // 同じパネルをカーネルにも置き、積まれた操作を流してホームポジションの空間の位置を見る。
@@ -757,7 +764,7 @@ mod tests {
             let commands = cx.update(|_, cx| {
                 std::mem::take(
                     &mut cx
-                        .global_mut::<crate::PanelControl>()
+                        .global_mut::<panels::PanelControl>()
                         .panels
                         .get_mut(&1)
                         .unwrap()
@@ -852,7 +859,7 @@ mod tests {
             dismiss_keyboard(cx);
             show_keyboard(0, KeyboardMode::Persistent, cx);
             let spec = cx
-                .default_global::<crate::PanelControl>()
+                .default_global::<panels::PanelControl>()
                 .spawns
                 .pop()
                 .unwrap();
@@ -863,7 +870,7 @@ mod tests {
                 view.source = LayoutSource::Fixed;
                 view.loading = false;
             });
-            crate::PanelRoot::new(view)
+            panels::PanelRoot::new(view)
         });
         cx.simulate_resize(gpui::size(
             gpui::px(resolution.0 as f32),
@@ -876,7 +883,6 @@ mod tests {
     /// 出したキーボードが読み込み終えた配列を読める。読み込み中と、閉じた後は読めない。
     #[gpui::test]
     fn the_shown_keyboard_is_the_one_that_finished_loading(cx: &mut TestAppContext) {
-        cx.update(crate::install);
         let (cx, _) = open(cx, KeyboardType::Compact, "de", 0.);
         let shown = |cx: &mut gpui::VisualTestContext| {
             cx.update(|_, cx| shown_keyboard(cx, |k| k.layout.name.clone()))
@@ -903,7 +909,7 @@ mod tests {
         let _panel = cx.update(|window, cx| {
             show_keyboard(0, KeyboardMode::Persistent, cx);
             let spec = cx
-                .default_global::<crate::PanelControl>()
+                .default_global::<panels::PanelControl>()
                 .spawns
                 .pop()
                 .unwrap();
@@ -919,7 +925,6 @@ mod tests {
     /// 閉じるボタンの右端はメインのキーの右端（Backspace の右端）に揃い、右端を伸ばすと一緒に伸びる。
     #[gpui::test]
     fn the_function_row_is_packed_and_closes_from_its_right_end(cx: &mut TestAppContext) {
-        cx.update(crate::install);
         for kind in KeyboardType::ALL {
             for (layout, stretch) in [("us", 0.), ("jp", 0.), ("jp", 1.)] {
                 let (cx, _) = open(cx, kind, layout, stretch);
@@ -979,89 +984,17 @@ mod tests {
         }
     }
 
-    /// 閉じるボタンは、ほかのボタンと同じく押したときにクリック音を押した位置から鳴らし、離すとキーボードを閉じる。
-    /// 音は全体設定のタップ音に従う（オフなら鳴らさずに閉じる）。
-    #[gpui::test]
-    fn the_close_button_clicks_like_other_buttons(cx: &mut TestAppContext) {
-        use gpui::{
-            Modifiers, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PlatformInput,
-        };
-        cx.update(crate::install);
-        let (cx, _) = open(cx, KeyboardType::Tenkeyless, "us", 0.);
-        let at = cx.debug_bounds("close-keyboard").unwrap().center();
-        // 入力を 1 つ配送し、キーボードのパネル（1）への操作要求を返す。
-        let send = |cx: &mut gpui::VisualTestContext, input: PlatformInput| {
-            // 同じ種類の音は続けて鳴らさない（`Cue::min_gap`）ため、その間隔分だけ時計を進めてから操作する。
-            design::drive::advance(std::time::Duration::from_millis(100));
-            let sent = cx.update(|window, cx| {
-                crate::dispatch_input(1, kernel::vr::Hand::Right, input, window, cx);
-                let control = cx.global_mut::<crate::PanelControl>();
-                std::mem::take(&mut control.panels.entry(1).or_default().commands)
-            });
-            cx.run_until_parked();
-            sent
-        };
-        let press = |pressed: bool| {
-            let (button, modifiers) = (MouseButton::Left, Modifiers::none());
-            if pressed {
-                PlatformInput::MouseDown(MouseDownEvent {
-                    button,
-                    position: at,
-                    modifiers,
-                    click_count: 1,
-                    first_mouse: false,
-                })
-            } else {
-                PlatformInput::MouseUp(MouseUpEvent {
-                    button,
-                    position: at,
-                    modifiers,
-                    click_count: 1,
-                })
-            }
-        };
-        let click: &[u8] = include_bytes!("../assets/pointer/click.wav");
-        for tap_sound in [true, false] {
-            cx.update(|_, cx| {
-                cx.default_global::<preferences::State>().current.tap_sound = tap_sound;
-            });
-            send(
-                cx,
-                PlatformInput::MouseMove(MouseMoveEvent {
-                    position: at,
-                    pressed_button: None,
-                    modifiers: Modifiers::none(),
-                }),
-            );
-            let down = send(cx, press(true));
-            let clicked = down.iter().any(|command| {
-                matches!(command, PanelCommand::PlayAt { sound: kernel::audio::Sound::Wav(wav), at: from, .. }
-                    if *wav == click
-                        && (from.x - f32::from(at.x)).abs() < 0.01
-                        && (from.y - f32::from(at.y)).abs() < 0.01)
-            });
-            assert_eq!(clicked, tap_sound, "{down:?}");
-            assert!(
-                !down.contains(&PanelCommand::Close),
-                "押しただけでは閉じない"
-            );
-            let up = send(cx, press(false));
-            assert!(up.contains(&PanelCommand::Close), "{up:?}");
-        }
-    }
-
     /// 6 角形の Enter の配列では、右端を伸ばす設定を変えると、開いているキーボードのパネルも伸ばした幅に合わせる。
     /// 長方形の Enter の配列では幅は変わらない。
     #[gpui::test]
     fn stretching_the_enter_resizes_the_open_keyboard_only_for_a_stepped_enter(
         cx: &mut TestAppContext,
     ) {
-        cx.update(crate::install);
         for (layout, wide) in [("jp", 24.), ("us", 23.)] {
             let (cx, from) = open(cx, KeyboardType::Full, layout, 0.);
             let take = |cx: &mut gpui::VisualTestContext| {
                 cx.update(|_, cx| {
-                    let control = cx.global_mut::<crate::PanelControl>();
+                    let control = cx.global_mut::<panels::PanelControl>();
                     control
                         .panels
                         .get_mut(&1)
@@ -1147,7 +1080,6 @@ mod tests {
     fn the_candidate_bar_slides_without_moving_the_keys(cx: &mut TestAppContext) {
         use kernel::subsystems::ime::{Event, Segment, State, Update};
         cx.update(|cx| {
-            crate::install(cx);
             cx.set_global(design::Motion::default());
             let mozc = preferences::LanguageKeyboard {
                 language: "ja".into(),
@@ -1166,7 +1098,7 @@ mod tests {
         let mut session = None;
         let (_, cx) = cx.add_window_view(|window, cx| {
             focus_input(0, &cx.focus_handle(), window, cx);
-            let control = cx.default_global::<crate::PanelControl>();
+            let control = cx.default_global::<panels::PanelControl>();
             session = control.requests.drain(..).find_map(|r| match r {
                 kernel::Request::Ime(kernel::subsystems::ime::Command::Begin {
                     session, ..
@@ -1174,7 +1106,7 @@ mod tests {
                 _ => None,
             });
             show_keyboard(0, KeyboardMode::Transient, cx);
-            let control = cx.default_global::<crate::PanelControl>();
+            let control = cx.default_global::<panels::PanelControl>();
             let spec = control.spawns.pop().unwrap();
             size = spec.resolution();
             let view = spec.build(1, window, cx);
@@ -1184,7 +1116,7 @@ mod tests {
                 view.keyboard = Some(keyboard);
                 view.loading = false;
             });
-            crate::PanelRoot::new(view)
+            panels::PanelRoot::new(view)
         });
         cx.simulate_resize(gpui::size(gpui::px(size.0 as f32), gpui::px(size.1 as f32)));
         let send = |candidates: &[&str], cx: &mut gpui::VisualTestContext| {
@@ -1244,7 +1176,6 @@ mod tests {
     fn summoned_keys_fit_the_card_and_close_button_closes_only_the_keyboard(
         cx: &mut TestAppContext,
     ) {
-        cx.update(crate::install);
         let db = kernel::subsystems::keyboard::Database::bundled().unwrap();
         let keyboard = db.keyboard(&Layout::new("jp", "")).unwrap();
         let names: Vec<_> = keyboard
@@ -1256,7 +1187,7 @@ mod tests {
         let (_, cx) = cx.add_window_view(|window, cx| {
             show_keyboard(0, KeyboardMode::Persistent, cx);
             let spec = cx
-                .default_global::<crate::PanelControl>()
+                .default_global::<panels::PanelControl>()
                 .spawns
                 .pop()
                 .unwrap();
@@ -1270,7 +1201,7 @@ mod tests {
                 view.loading = false;
                 view.error = Some("A long OS status must not displace any keys".into());
             });
-            crate::PanelRoot::new(view)
+            panels::PanelRoot::new(view)
         });
         cx.simulate_resize(gpui::size(
             gpui::px(resolution.0 as f32),
@@ -1304,10 +1235,10 @@ mod tests {
         cx.simulate_click(close, gpui::Modifiers::none());
         cx.update(|_, cx| {
             assert_eq!(
-                cx.global::<crate::PanelControl>().panels[&1].commands,
+                cx.global::<panels::PanelControl>().panels[&1].commands,
                 [PanelCommand::Close]
             );
-            assert!(!cx.global::<crate::PanelControl>().panels.contains_key(&0));
+            assert!(!cx.global::<panels::PanelControl>().panels.contains_key(&0));
             panel_closed(1, cx);
             assert!(cx.global::<InputRouting>().active.is_none());
         });

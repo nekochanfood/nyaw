@@ -33,7 +33,7 @@ struct Link {
 impl gpui::Global for Link {}
 
 /// OS キーボードで nyaw のキーボードを選べる。
-pub(in crate::keyboard) fn available(cx: &App) -> bool {
+pub(crate) fn available(cx: &App) -> bool {
     cx.try_global::<Link>().is_some_and(|l| l.supported)
 }
 
@@ -53,7 +53,7 @@ pub fn register_desktop(on: bool, cx: &mut App) {
 }
 
 /// OS キーボードで nyaw のキーボードを使っている。
-pub(in crate::keyboard) fn active(cx: &App) -> bool {
+pub(crate) fn active(cx: &App) -> bool {
     preferences::get(cx).os_own_keyboards && cx.try_global::<Link>().is_some_and(|l| l.connected)
 }
 
@@ -79,11 +79,11 @@ pub(super) fn private(cx: &App) -> Option<bool> {
 }
 
 fn request(command: Output, cx: &mut App) {
-    crate::request(Request::DesktopIme(command), cx);
+    panels::request(Request::DesktopIme(command), cx);
 }
 
 /// OS キーボードを出した。使えるかを調べ、前に nyaw のキーボードを選んでいればつなぐ。
-pub(in crate::keyboard) fn opened(cx: &mut App) {
+pub(crate) fn opened(cx: &mut App) {
     check_desktop(cx);
     if preferences::get(cx).os_own_keyboards {
         connect(cx);
@@ -122,7 +122,7 @@ pub(super) fn relabel(cx: &mut App) {
 
 /// OS キーボードを閉じたか、OS の設定に合わせることにした。OS 側の部品を放す（Windows では、つないでいる間は利用者の IME の代わりに
 /// 選択しているので、元に戻す）。
-pub(in crate::keyboard) fn closed(cx: &mut App) {
+pub(crate) fn closed(cx: &mut App) {
     cx.default_global::<Link>().wanted = false;
     release(cx);
 }
@@ -146,7 +146,7 @@ fn leaving(cx: &App) -> bool {
 
 /// OS キーボードの配列を、nyaw のキーボードの一覧（`own`）か OS の設定に合わせる。初めて nyaw のキーボードを選んだときに、
 /// OS 側の部品を置く。
-pub(in crate::keyboard) fn choose(own: bool, cx: &mut App) {
+pub(crate) fn choose(own: bool, cx: &mut App) {
     preferences::set(Preference::OsOwnKeyboards(own), cx);
     if own {
         connect(cx);
@@ -157,11 +157,7 @@ pub(in crate::keyboard) fn choose(own: bool, cx: &mut App) {
 }
 
 /// パネル `panel` の OS キーボードで打ったキーを処理する。
-pub(in crate::keyboard) fn press(
-    panel: PanelId,
-    input: KeyboardInput,
-    cx: &mut App,
-) -> Result<(), String> {
+pub(crate) fn press(panel: PanelId, input: KeyboardInput, cx: &mut App) -> Result<(), String> {
     if active(cx) {
         attach(panel, cx);
     } else if !leaving(cx) {
@@ -239,7 +235,7 @@ pub(super) fn text(stroke: &Stroke) -> Option<&str> {
 
 fn send_key(panel: PanelId, input: KeyboardInput, cx: &mut App) {
     let KeyboardInput { stroke, layout } = input;
-    crate::command(panel, PanelCommand::TypeToOs { stroke, layout }, cx);
+    panels::command(panel, PanelCommand::TypeToOs { stroke, layout }, cx);
 }
 
 /// 変換して確定した文字列を入れる。出していた変換中の文字列は消える。変換中の文字列を出していた入力欄があればそこへ、無ければ
@@ -254,7 +250,7 @@ pub(super) fn commit(panel: PanelId, text: String, cx: &mut App) {
 
 /// 文字列 `text` を、入力欄 `field` へ入れるよう頼む。
 fn put(panel: PanelId, text: String, field: u64, cx: &mut App) {
-    crate::command(
+    panels::command(
         panel,
         PanelCommand::ComposeToOs(Output::Commit { text, field }),
         cx,
@@ -274,7 +270,7 @@ pub(super) fn show(panel: PanelId, state: &State, cx: &mut App) {
         // 位置を示さないエンジンでは、変換中の字の終わりに置く。
         cursor: state.cursor.or(Some(state.text().len())),
     };
-    crate::command(panel, PanelCommand::ComposeToOs(preedit), cx);
+    panels::command(panel, PanelCommand::ComposeToOs(preedit), cx);
 }
 
 /// 閉じるパネルから打っていた入力の、変換中の文字列を確定する。パネルへの操作はもう届かないので、直接頼む。入力欄に出していた
@@ -324,8 +320,8 @@ fn cancel(cx: &mut App) {
     follow(cx);
 }
 
-/// OS 側の部品の状態か、OS の入力欄が変わった（[`crate::Nyaw`] が呼ぶ）。
-pub(crate) fn event(event: Event, cx: &mut App) {
+/// OS 側の部品の状態か、OS の入力欄が変わった（`ui` の `Nyaw` が呼ぶ）。
+pub fn event(event: Event, cx: &mut App) {
     let link = cx.default_global::<Link>();
     match event {
         Event::Supported(supported) => link.supported = supported,
