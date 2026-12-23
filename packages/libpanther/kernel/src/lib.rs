@@ -177,11 +177,11 @@ pub enum PanelCommand {
 /// （パネルへの操作は [`PanelCommand`]、全体設定の変更は [`Setting`]）。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
-    /// 再生中のメディアを操作する（再生・一時停止・曲送り・シーク・アプリを前に出す。[`Kernel::now_playing`]）。
+    /// 再生中のメディアを操作する（再生・一時停止・曲送り・シーク・アプリを前に出す。[`Readout::media`]）。
     /// 操作を決めたときのセッションから替わっていれば、操作は届かない（[`subsystems::media::Media::send`]）。
     Media(subsystems::media::Session, subsystems::media::Command),
     /// OS の通知 `id` の本文（`action` が `None`）か `action` 番目のボタンを押したことを、アプリへ届ける
-    /// （[`Kernel::notifications`]。届けた通知は OS の通知センターからも消える）。URL を開くものは画面が開く。
+    /// （[`Readout::notifications`]。届けた通知は OS の通知センターからも消える）。URL を開くものは画面が開く。
     Notification { id: u32, action: Option<usize> },
     /// OS に通知を出す（デバッグのテスト用。`Notifications::send`）。
     SendNotification(subsystems::notifications::Outgoing),
@@ -242,6 +242,30 @@ pub enum Setting {
     PointerMode(PointerMode),
     /// 距離 LOD の品質（`kernel.lod_quality`）。
     LodQuality(LodQuality),
+}
+
+/// 画面が読む、カーネルの今の状態（[`Kernel::readout`]）。
+#[derive(Debug, Clone, Default)]
+pub struct Readout {
+    /// 最後の tick で骨格が取れていた手（スケルタル入力）。
+    pub hands: Vec<vr::HandSkeleton>,
+    /// 最後の tick の HMD の姿勢。
+    pub hmd: Pose,
+    /// 最後の tick の手ごとの入力の状態（[`Kernel::controllers`]）。
+    pub controllers: Vec<ControllerState>,
+    /// 最後の tick で電池の残量を申告していたデバイス。
+    pub batteries: Vec<vr::Battery>,
+    /// 再生中（一時停止中も含む）のメディア。何も再生していなければ `None`。読み込みは別スレッドで、最後に読んだもの。
+    pub media: Option<Arc<subsystems::media::NowPlaying>>,
+    /// 起動してから届いた OS の通知（通知センターに残っているもの。届いた順）。読み込みは別スレッドで、最後に読んだもの。
+    pub notifications: Arc<[Arc<subsystems::notifications::Notification>]>,
+    /// 両目に映る範囲（ランタイムが教えてくれなければ `None`）。頭に付けて視野の端に出すもの（HUD）は、これを
+    /// [`vr::Fov::safe`] に通した範囲に置く。
+    pub fov: Option<vr::Fov>,
+    /// 空間の長方形（[`overlay::Snapshot`]）を写し取っている途中か。
+    pub capture_pending: bool,
+    /// このランタイムで、空間の長方形の中を写し取れるか。
+    pub capture_available: bool,
 }
 
 /// アプリ全体の設定の今の値（[`Kernel::settings`]）。ビューの表示用。
@@ -408,7 +432,7 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     click_generation: u64,
     /// 修飾キーを押せたクリックの世代に 1 を足した値（0 は無し。[`Kernel::click_modifiers_used`]）。配信のワーカーが書く。
     used_click_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    /// 最後の tick の電池（[`Kernel::batteries`]）。
+    /// 最後の tick の電池（[`Readout::batteries`]）。
     batteries: Vec<vr::Battery>,
     /// 破棄するときに、内蔵コンポジタで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
     stop_embedded_on_drop: bool,
@@ -1004,7 +1028,7 @@ impl<B: VrBackend> Kernel<B> {
     }
 
     /// 空間の長方形の中を写し取れるか（[`overlay::Snapshot`]）。
-    pub fn capture_available(&self) -> bool {
+    fn capture_available(&self) -> bool {
         // OpenXR は撮影のたびに接続を読み出し側へ渡す。再接続を待つ間も
         // 読み出し中の結果を捨てないようにする。
         self.readback.is_some() || self.subsystems.backend.can_mirror()
@@ -1015,7 +1039,7 @@ impl<B: VrBackend> Kernel<B> {
         std::mem::take(&mut self.captures)
     }
 
-    pub fn capture_pending(&self) -> bool {
+    fn capture_pending(&self) -> bool {
         self.pending_capture.is_some() || self.readback.is_some()
     }
 
@@ -1077,27 +1101,28 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
+    /// 画面が読む、今の状態（[`Readout`]）。
+    pub fn readout(&self) -> Readout {
+        Readout {
+            hands: self.overlay.hands().to_vec(),
+            hmd: self.hmd(),
+            controllers: self.controllers().to_vec(),
+            batteries: self.batteries.clone(),
+            media: self.subsystems.media.as_ref().and_then(|m| m.now()),
+            notifications: self
+                .subsystems
+                .notifications
+                .as_ref()
+                .map_or_else(|| Arc::from([]), |n| n.now()),
+            fov: self.subsystems.backend.fov(),
+            capture_pending: self.capture_pending(),
+            capture_available: self.capture_available(),
+        }
+    }
+
     /// 最後の tick の HMD の姿勢。
     pub fn hmd(&self) -> Pose {
         self.overlay.hmd()
-    }
-
-    /// 最後の tick で骨格が取れていた手（スケルタル入力）。
-    pub fn hands(&self) -> &[vr::HandSkeleton] {
-        self.overlay.hands()
-    }
-
-    /// 再生中（一時停止中も含む）のメディア。何も再生していなければ `None`。読み込みは別スレッドで、最後に読んだもの。
-    pub fn now_playing(&self) -> Option<std::sync::Arc<subsystems::media::NowPlaying>> {
-        self.subsystems.media.as_ref().and_then(|m| m.now())
-    }
-
-    /// 起動してから届いた OS の通知（通知センターに残っているもの。届いた順）。読み込みは別スレッドで、最後に読んだもの。
-    pub fn notifications(&self) -> Arc<[Arc<subsystems::notifications::Notification>]> {
-        self.subsystems
-            .notifications
-            .as_ref()
-            .map_or_else(|| Arc::from([]), |n| n.now())
     }
 
     /// OS の通知の監視を差し替える（`boot` は OS の監視を初期化する。E2E は固定一覧 `Notifications::fixed`）。
@@ -1132,17 +1157,6 @@ impl<B: VrBackend> Kernel<B> {
     /// OS の入力欄へ出す部品を差し替える（`boot` は OS のものを使う。テスト用は `Desktop::fixed`）。
     pub fn set_desktop_ime(&mut self, desktop: subsystems::ime::desktop::Desktop) {
         self.subsystems.desktop_ime = Some(desktop);
-    }
-
-    /// 両目に映る範囲（ランタイムが教えてくれなければ `None`）。頭に付けて視野の端に出すもの（HUD）は、
-    /// これを [`vr::Fov::safe`] に通した範囲に置く。
-    pub fn fov(&self) -> Option<vr::Fov> {
-        self.subsystems.backend.fov()
-    }
-
-    /// 最後の tick で電池の残量を申告していたデバイス。
-    pub fn batteries(&self) -> &[vr::Battery] {
-        &self.batteries
     }
 
     /// `panel` そのものをレーザーで指している手（[`Overlay::pointing_hands`]）。
