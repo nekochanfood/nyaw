@@ -6,7 +6,7 @@
 use design::components::{self, Variant};
 use design::{Theme, font_size, spacing};
 use gpui::{App, Div, SharedString, Window, div, prelude::*, px, rgba};
-use ui::agent::{Outcome, State};
+use ui::agent::{Outcome, Snapshot, State};
 
 use crate::Settings;
 
@@ -50,14 +50,20 @@ fn outcome_key(outcome: &Outcome) -> &'static str {
 }
 
 pub(crate) fn page(_s: &Settings, theme: &Theme, window: &mut Window, cx: &mut App) -> Vec<Div> {
-    let ui::agent::Snapshot {
+    let snapshot = ui::agent::snapshot(cx);
+    if snapshot.busy || snapshot.state.is_none() {
+        components::keep_drawing(window, cx);
+    }
+    cards(snapshot, theme, cx)
+}
+
+/// 説明のカードと、状態、操作のボタン、最後の操作の結果のカード。
+fn cards(snapshot: Snapshot, theme: &Theme, cx: &App) -> Vec<Div> {
+    let Snapshot {
         state,
         busy,
         result,
-    } = ui::agent::snapshot(cx);
-    if busy || state.is_none() {
-        components::keep_drawing(window, cx);
-    }
+    } = snapshot;
     let low = rgba(theme.neutral_text_low);
     let row = || {
         div()
@@ -148,5 +154,70 @@ mod tests {
         );
         assert_eq!(status_key(Some(State::NotEnabled)), "agent.not_enabled");
         assert_eq!(status_key(Some(State::NotInstalled)), "agent.not_installed");
+    }
+
+    struct Cards(Snapshot);
+
+    impl gpui::Render for Cards {
+        fn render(&mut self, _: &mut Window, cx: &mut gpui::Context<Self>) -> impl IntoElement {
+            let theme = Theme::current(cx);
+            div()
+                .w(px(600.0))
+                .children(cards(self.0.clone(), &theme, cx))
+        }
+    }
+
+    /// 操作のボタンは、操作が要る状態でだけ出し、実行中は隠す。結果は、操作を終えた後にだけ出す。
+    #[gpui::test]
+    fn the_page_offers_the_operation_and_reports_its_result(cx: &mut gpui::TestAppContext) {
+        cx.update(ui::install);
+        let missing = Some(State::NotInstalled);
+        for (state, busy, result, button) in [
+            (None, false, None, false),
+            (missing, false, None, true),
+            (missing, true, None, false),
+            (Some(State::Installed), false, Some(Outcome::Done), false),
+            (
+                missing,
+                false,
+                Some(Outcome::Failed("disk full".into())),
+                true,
+            ),
+        ] {
+            let snapshot = Snapshot {
+                state,
+                busy,
+                result,
+            };
+            let (_, cx) = cx.add_window_view(|_, _| Cards(snapshot.clone()));
+            cx.run_until_parked();
+            assert!(cx.debug_bounds("agent-intro").is_some());
+            assert!(cx.debug_bounds("agent-status").is_some());
+            let shown = (
+                cx.debug_bounds("agent-install").is_some(),
+                cx.debug_bounds("agent-result").is_some(),
+            );
+            assert_eq!(shown, (button, snapshot.result.is_some()), "{snapshot:?}");
+        }
+    }
+
+    /// 結果ごとに別の文を出し、失敗の理由を文に入れる。
+    #[gpui::test]
+    fn every_outcome_has_its_own_text(cx: &mut gpui::TestAppContext) {
+        let failed = Outcome::Failed("disk full".into());
+        let mut texts = std::collections::HashSet::new();
+        for outcome in [
+            Outcome::Done,
+            Outcome::UserExtensionsDisabled,
+            Outcome::Unavailable,
+            failed.clone(),
+        ] {
+            let key = outcome_key(&outcome);
+            let text = cx.update(|cx| i18n::t(cx, key));
+            assert_ne!(text, key, "missing translation");
+            assert!(texts.insert(text));
+        }
+        let text = cx.update(|cx| i18n::tf(cx, outcome_key(&failed), &[("error", &"disk full")]));
+        assert!(text.contains("disk full"), "{text}");
     }
 }

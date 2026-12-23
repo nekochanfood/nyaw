@@ -84,3 +84,75 @@ fn alpha_mattes_clip_rendering_without_drawing_the_source_or_clipping_hits() {
         }
     }
 }
+
+/// `keys` のキーフレームで動くパス 1 つを塗るアニメーション（10×10、10 フレーム）。
+fn keyed_path(keys: &str) -> Result<Animation, lottie::Error> {
+    Animation::from_json(
+        &r#"{"w":10,"h":10,"fr":60,"ip":0,"op":10,"layers":[{"ty":4,"ip":0,"op":10,"ks":{},"shapes":[
+        {"ty":"sh","ks":{"a":1,"k":[KEYS]}},
+        {"ty":"fl","cl":"path","c":{"k":[1,0,0,1]},"o":{"k":100}}]}]}"#
+            .replace("KEYS", keys),
+    )
+}
+
+/// 左端が `x`、幅 4、上下いっぱいの矩形のパス。
+fn bar(x: u32) -> String {
+    let r = x + 4;
+    format!(
+        r#"{{"c":true,"v":[[{x},0],[{r},0],[{r},10],[{x},10]],
+        "i":[[0,0],[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0],[0,0]]}}"#
+    )
+}
+
+/// 左の三角形（頂点が 3 つ）。
+const TRIANGLE: &str =
+    r#"{"c":true,"v":[[0,0],[4,0],[0,10]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}"#;
+
+/// `frame` で、x = 1、4、8 の所にパスがあるか。
+fn covered(anim: &Animation, frame: f64) -> [bool; 3] {
+    [1., 4., 8.].map(|x| anim.hit(frame, x, 2.).is_some())
+}
+
+/// 頂点の数が同じキーフレームの間は、形を補間する。最初より前と最後より後は、端の形のまま。
+#[test]
+fn a_keyed_path_moves_between_its_shapes() {
+    let anim = keyed_path(&format!(
+        r#"{{"t":2,"s":[{}],"o":{{"x":0,"y":0}},"i":{{"x":[1],"y":[1]}}}},{{"t":6,"s":[{}]}}"#,
+        bar(0),
+        bar(6)
+    ))
+    .unwrap();
+    assert_eq!(covered(&anim, 0.), [true, false, false]);
+    assert_eq!(covered(&anim, 3.), [false, true, false], "1.5 to 5.5");
+    assert_eq!(covered(&anim, 4.), [false, true, false], "3 to 7");
+    assert_eq!(covered(&anim, 6.), [false, false, true]);
+    assert_eq!(covered(&anim, 9.), [false, false, true]);
+    let pixmap = anim.render(4., 10, 10).unwrap();
+    let alpha = |x| pixmap.pixel(x, 5).unwrap().alpha();
+    assert_eq!([alpha(1), alpha(5), alpha(8)], [0, 255, 0]);
+}
+
+/// 止めるキーフレームと、頂点の数が違う形の間では、次のキーフレームまで前の形を保つ。
+#[test]
+fn a_path_that_cannot_blend_keeps_its_shape_until_the_next_key() {
+    let hold = format!(r#"{{"t":0,"h":1,"s":[{}]}}"#, bar(0));
+    let other = format!(r#"{{"t":0,"s":[{TRIANGLE}]}}"#);
+    for first in [hold, other] {
+        let keys = format!(r#"{first},{{"t":4,"s":[{}]}}"#, bar(6));
+        let anim = keyed_path(&keys).unwrap();
+        assert_eq!(covered(&anim, 3.9), [true, false, false], "{first}");
+        assert_eq!(covered(&anim, 4.), [false, false, true], "{first}");
+    }
+}
+
+#[test]
+fn malformed_paths_are_rejected() {
+    let uneven = r#"{"t":0,"s":[{"v":[[0,0],[1,1]],"i":[[0,0]],"o":[[0,0],[0,0]]}]}"#;
+    let scalar = r#"{"t":0,"s":[{"v":[0],"i":[[0,0]],"o":[[0,0]]}]}"#;
+    for keys in ["", r#"{"s":[]}"#, r#"{"t":0}"#, uneven, scalar] {
+        assert!(
+            matches!(keyed_path(keys), Err(lottie::Error::Format(_))),
+            "{keys}"
+        );
+    }
+}

@@ -439,4 +439,106 @@ mod tests {
         f.attempt(ms(t, 18_000));
         assert_eq!(f.hud(ms(t, 18_000)), Hud::Message(Message::Active));
     }
+
+    /// HUD だけのウィンドウを開く。`driven` なら、動きを付ける。
+    fn hud(
+        driven: bool,
+        cx: &mut gpui::TestAppContext,
+    ) -> (gpui::Entity<FocusHud>, &mut gpui::VisualTestContext) {
+        cx.update(|cx| {
+            ui::install(cx);
+            if driven {
+                cx.set_global(drive::Motion::driven());
+            }
+        });
+        cx.add_window_view(|_, _| FocusHud::new(PANEL))
+    }
+
+    const PANEL: PanelId = 4;
+
+    /// HUD に `to` を出させ、パネルへの指示を返す。
+    fn show(
+        hud: &gpui::Entity<FocusHud>,
+        to: Hud,
+        cx: &mut gpui::VisualTestContext,
+    ) -> Vec<PanelCommand> {
+        hud.update(cx, |hud, cx| hud.set(to, cx));
+        cx.run_until_parked();
+        cx.update(|_, cx| {
+            let control = cx.default_global::<ui::PanelControl>();
+            std::mem::take(&mut control.panels.entry(PANEL).or_default().commands)
+        })
+    }
+
+    /// 動きを終わらせて描き直す。
+    fn settle(hud: &gpui::Entity<FocusHud>, cx: &mut gpui::VisualTestContext) {
+        drive::advance(Duration::from_secs(2));
+        hud.update(cx, |_, cx| cx.notify());
+        cx.run_until_parked();
+    }
+
+    /// 長押しの間は文言を出さず、切り替わると文言の欄を広げる。隠すときは、フェードの間も最後の文言を残す。
+    #[gpui::test]
+    fn the_hud_opens_its_message_and_keeps_it_while_fading_out(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = hud(true, cx);
+        assert!(show(&view, Hud::Hidden, cx).is_empty(), "already hidden");
+        let holding = Hud::Holding {
+            to_on: true,
+            since: drive::now(),
+        };
+        assert_eq!(show(&view, holding, cx), [PanelCommand::Hide(false)]);
+        assert!(cx.debug_bounds("focus-message").is_none());
+        show(&view, Hud::Message(Message::On), cx);
+        let opening = cx.debug_bounds("focus-message").unwrap().size.width;
+        settle(&view, cx);
+        let open = cx.debug_bounds("focus-message").unwrap().size.width;
+        assert!(opening < open, "{opening:?} {open:?}");
+        assert!(
+            show(&view, Hud::Message(Message::On), cx).is_empty(),
+            "unchanged"
+        );
+        assert_eq!(show(&view, Hud::Hidden, cx), [PanelCommand::Hide(true)]);
+        assert!(cx.debug_bounds("focus-message").is_some());
+    }
+
+    /// 途中で離すと、円はそこまでの進み具合から 0 に戻る。次に出すときは、押し始めから数え直す。
+    #[gpui::test]
+    fn releasing_early_drains_the_ring(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = hud(true, cx);
+        let since = drive::now();
+        let holding = |since| Hud::Holding { to_on: true, since };
+        show(&view, holding(since), cx);
+        drive::advance(HOLD / 2);
+        show(&view, Hud::Hidden, cx);
+        let ring = |cx: &mut gpui::VisualTestContext| {
+            view.read_with(cx, |hud, _| {
+                let (from, back) = hud.drain.as_ref().expect("draining");
+                from * back.at(drive::now()).0
+            })
+        };
+        let start = ring(cx);
+        assert!(start > 0.2 && start < 0.8, "{start}");
+        settle(&view, cx);
+        assert_eq!(ring(cx), 0.0);
+        show(&view, holding(drive::now()), cx);
+        assert!(view.read_with(cx, |hud, _| hud.drain.is_none()));
+    }
+
+    /// 動きを付けないときは、文言をはじめから開いて出す。文言はどれも別の文になる。
+    #[gpui::test]
+    fn without_motion_every_message_is_open_at_once(cx: &mut gpui::TestAppContext) {
+        let (view, cx) = hud(false, cx);
+        let mut texts = std::collections::HashSet::new();
+        for message in [
+            Message::On,
+            Message::Off,
+            Message::Active,
+            Message::HowToLeave,
+        ] {
+            show(&view, Hud::Message(message), cx);
+            let bounds = cx.debug_bounds("focus-message").unwrap();
+            assert!(bounds.size.width > px(0.0), "{message:?}");
+            assert!(texts.insert(cx.update(|_, cx| message.text(cx))));
+        }
+    }
 }

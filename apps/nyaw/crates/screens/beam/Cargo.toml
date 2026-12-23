@@ -13,3 +13,6 @@ kernel.workspace = true
 # 角枠の線の端を丸める（`LineCap`。GPUI は `StrokeOptions` だけを再エクスポートする。GPUI と同じ版）
 lyon = "1.0"
 ui.workspace = true
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }
