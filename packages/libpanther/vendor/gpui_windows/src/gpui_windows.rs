@@ -39,9 +39,9 @@ pub(crate) use window::*;
 pub(crate) use wrapper::*;
 
 pub use platform::WindowsPlatform;
-// PANTHER: 非同期リードバックの回収用エントリポイント。
+// PANTHER: 非同期リードバックの回収と、共有テクスチャでの受け渡しのエントリポイント。
 #[cfg(any(test, feature = "test-support"))]
-pub use directx_renderer::{ReadbackPending, collect_readback};
+pub use directx_renderer::{ReadbackPending, SharedFrame, collect_readback, share_frame};
 // PANTHER: パネル LOD 用の描画スケール変更。
 pub use window::with_render_scale;
 

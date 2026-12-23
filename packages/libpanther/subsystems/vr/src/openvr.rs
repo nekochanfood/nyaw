@@ -420,7 +420,6 @@ impl VrBackend for OpenVrBackend {
     fn poll(&mut self) -> Frame {
         let predict = self.wait_vsync();
         // 読み終えた取り込みのバッファを、次の画像を待たずに表示サーバーへ返す。
-        #[cfg(not(windows))]
         self.pictures.collect();
         let s = self.system();
         let mut quit = false;
@@ -757,12 +756,10 @@ impl VrBackend for OpenVrBackend {
         sent
     }
 
-    #[cfg(not(windows))]
     fn import_formats(&self) -> Option<crate::ImportFormats> {
         self.pictures.import_formats()
     }
 
-    #[cfg(not(windows))]
     fn submit_overlay_external(
         &mut self,
         id: OverlayId,
@@ -775,7 +772,8 @@ impl VrBackend for OpenVrBackend {
     }
 }
 
-/// 疎通確認用: オーバーレイが今ランタイム側で持っている画像（幅, 高さ, RGBA）を読み戻す。
+/// 疎通確認用: オーバーレイが今ランタイム側で持っている画像（幅, 高さ, RGBA）を読み戻す。Windows で共有テクスチャ
+/// （[`crate::Memory::D3d11`]）を渡したオーバーレイは、B・G・R・A の順で返る。
 /// 同じプロセスで OpenVR に接続済みであること。
 pub fn overlay_image(id: OverlayId) -> Result<(u32, u32, Vec<u8>), VrError> {
     let client = Client::load()?;

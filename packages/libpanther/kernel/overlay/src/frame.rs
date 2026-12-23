@@ -71,17 +71,18 @@ impl Overlay {
         });
     }
 
-    /// 表示サーバーの画像（配信の画面）を、CPU を介さずランタイムの GPU へ取り込ませる（[`Self::submit`] と同じ扱い）。
-    /// 取り込めなければエラーを返し、呼び出し側は RGBA の画像を送る。
+    /// 外部の画像（配信の画面か、`streamed` でなければ UI の描画）を、CPU を介さずランタイムの GPU へ取り込ませる
+    /// （[`Self::submit`] と同じ扱い）。取り込めなければエラーを返し、呼び出し側は RGBA の画像を送る。
     pub fn submit_external(
         &mut self,
         vr: &mut dyn VrBackend,
         panel: PanelId,
         image: Arc<vr::ExternalImage>,
+        streamed: bool,
     ) -> Result<(), VrError> {
         // 明るさは送る絵に合わせる（配信の絵を除外する設定）ので、送る前に配信の絵とみなす。取り込めなければ戻す。
         let was = self.panels[panel].streamed;
-        self.set_streamed(panel, true);
+        self.set_streamed(panel, streamed);
         let sent = self.submit_with(vr, panel, |s| s.store_external(image));
         if sent.is_err() {
             // 送る前に掛けた明るさ（ミラーリングの絵とみなした倍率）を、前の絵の倍率に戻して出し直す。

@@ -7,6 +7,9 @@ use crate::{
     OverlayId, Pose, ReferenceSpace, Runtime, TrackingOrigin, VrBackend, VrError,
 };
 
+#[cfg(any(feature = "openvr", feature = "openxr"))]
+pub use crate::gpu::sink::GpuSink;
+
 /// モックが記録するオーバーレイ1枚分の状態。
 #[derive(Debug)]
 pub struct MockOverlay {
@@ -67,6 +70,10 @@ pub struct MockBackend {
     pub fov: Option<crate::Fov>,
     /// 取り込める外部の画像（[`VrBackend::import_formats`]）。`None` なら RGBA だけを受け付ける。
     pub import: Option<ImportFormats>,
+    /// 送られた絵を、ランタイムと同じくこの GPU にも書き込む（[`GpuSink::read`] で読める）。取り込める外部の画像も
+    /// この GPU のものになる。
+    #[cfg(any(feature = "openvr", feature = "openxr"))]
+    pub gpu: Option<GpuSink>,
     /// 取り込める形式を報告したまま、外部の画像の受け取りを失敗させる。
     pub reject_external: bool,
     /// 最後に受け取った外部の画像（GPU の読み出しが終わるまで保持する実装を再現する）。
@@ -268,6 +275,10 @@ impl VrBackend for MockBackend {
             (width * height * 4) as usize,
             "invalid RGBA buffer size"
         );
+        #[cfg(any(feature = "openvr", feature = "openxr"))]
+        if let Some(gpu) = &mut self.gpu {
+            gpu.upload(width, height, rgba).expect("upload to the GPU");
+        }
         self.overlays[id.0 as usize].texture = Some(MockTexture {
             width,
             height,
@@ -277,20 +288,28 @@ impl VrBackend for MockBackend {
     }
 
     fn import_formats(&self) -> Option<ImportFormats> {
+        #[cfg(any(feature = "openvr", feature = "openxr"))]
+        if let Some(gpu) = &self.gpu {
+            return gpu.formats();
+        }
         self.import.clone()
     }
 
-    /// 共有メモリの画像は CPU で RGBA に並べ替えて記録する（GPU の取り込みと同じ結果）。DMA-BUF は大きさだけを記録する。
+    /// 共有メモリの画像は CPU で RGBA に並べ替えて記録する（GPU の取り込みと同じ結果）。ほかは大きさだけを記録する。
     fn submit_overlay_external(
         &mut self,
         id: OverlayId,
         image: &Arc<ExternalImage>,
     ) -> Result<(), VrError> {
-        if self.import.is_none() {
+        if self.import_formats().is_none() {
             return Err(VrError::NotImplemented(self.runtime()));
         }
         if self.reject_external {
             return Err(VrError::Runtime("cannot import the image".into()));
+        }
+        #[cfg(any(feature = "openvr", feature = "openxr"))]
+        if let Some(gpu) = &mut self.gpu {
+            gpu.import(image)?;
         }
         let rgba = match image.host_bytes() {
             Some((bytes, stride)) => (0..image.height() as usize)

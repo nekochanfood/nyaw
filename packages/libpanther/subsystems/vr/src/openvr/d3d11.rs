@@ -5,32 +5,47 @@
 //! 更新できなくなる。D3D11 で渡せば取り込みが起きない。
 
 use std::collections::HashMap;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
+use std::sync::{Arc, Weak};
 
-use windows::Win32::Foundation::HMODULE;
+use windows::Win32::Foundation::{HANDLE, HMODULE, S_OK};
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP,
 };
 use windows::Win32::Graphics::Direct3D11::{
     D3D11_BIND_SHADER_RESOURCE, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_SDK_VERSION,
-    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_DEFAULT, D3D11CreateDevice, ID3D11Device, ID3D11Device1,
     ID3D11DeviceContext, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R8G8B8A8_UNORM_SRGB, DXGI_SAMPLE_DESC};
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory1};
+use windows::Win32::Graphics::Dxgi::{
+    CreateDXGIFactory1, IDXGIAdapter, IDXGIDevice, IDXGIFactory1, IDXGIKeyedMutex,
+};
 use windows::core::Interface;
 
 use super::{check, f, sys};
-use crate::VrError;
+use crate::{ExternalImage, ImportFormats, Memory, VrError};
 
 struct Picture {
     size: (u32, u32),
+    /// 画素を書き込んだテクスチャ。UI の共有テクスチャを渡したなら無い。
+    texture: Option<ID3D11Texture2D>,
+}
+
+/// このデバイスで開いた、UI の共有テクスチャ（[`Memory::D3d11`]）。
+struct Shared {
+    /// 書き込み元のハンドル。書き込み元が捨てたら、こちらも手放す。
+    handle: Weak<OwnedHandle>,
     texture: ID3D11Texture2D,
+    mutex: IDXGIKeyedMutex,
 }
 
 pub(super) struct Pictures {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     pictures: HashMap<u64, Picture>,
+    /// 書き込み元が数枚を順に使うので、一度開いたものを使い回す。
+    shared: Vec<Shared>,
 }
 
 impl Pictures {
@@ -41,6 +56,7 @@ impl Pictures {
             device,
             context,
             pictures: HashMap::new(),
+            shared: Vec::new(),
         })
     }
 
@@ -56,6 +72,25 @@ impl Pictures {
 
     pub(super) fn clear(&mut self) {
         self.pictures.clear();
+        self.shared.clear();
+    }
+
+    /// 書き込み元が捨てた共有テクスチャを手放す。
+    pub(super) fn collect(&mut self) {
+        self.shared.retain(|s| s.handle.strong_count() > 0);
+    }
+
+    /// 同じ GPU の D3D11 の共有テクスチャだけを受け取れる。
+    pub(super) fn import_formats(&self) -> Option<ImportFormats> {
+        let device: IDXGIDevice = self.device.cast().ok()?;
+        let luid = unsafe { device.GetAdapter().ok()?.GetDesc().ok()? }.AdapterLuid;
+        let mut d3d11 = [0; 8];
+        d3d11[..4].copy_from_slice(&luid.LowPart.to_le_bytes());
+        d3d11[4..].copy_from_slice(&luid.HighPart.to_le_bytes());
+        Some(ImportFormats {
+            d3d11: Some(d3d11),
+            ..Default::default()
+        })
     }
 
     /// `rgba`（行間パディングなし）をオーバーレイの絵にする。SteamVR は `SetOverlayTexture` の中で、このデバイスの
@@ -70,25 +105,82 @@ impl Pictures {
     ) -> Result<(), VrError> {
         let size = (width, height);
         let texture = match self.pictures.get(&id) {
-            Some(p) if p.size == size => p.texture.clone(),
+            Some(Picture {
+                size: s,
+                texture: Some(texture),
+            }) if *s == size => texture.clone(),
             _ => self.create(size)?,
         };
         unsafe {
             self.context
                 .UpdateSubresource(&texture, 0, None, rgba.as_ptr().cast(), width * 4, 0);
         }
-        let mut data = sys::Texture_t {
-            handle: texture.as_raw(),
-            eType: sys::ETextureType_TextureType_DirectX,
-            eColorSpace: sys::EColorSpace_ColorSpace_Auto,
-        };
-        check("SetOverlayTexture", unsafe {
-            f(overlay.SetOverlayTexture)(id, &mut data)
-        })?;
+        set_texture(overlay, id, &texture)?;
         // 積んだ命令を、次の絵を待たずに GPU へ送る（完了は待たない）。
         unsafe { self.context.Flush() };
+        let texture = Some(texture);
         self.pictures.insert(id, Picture { size, texture });
         Ok(())
+    }
+
+    /// UI の共有テクスチャを、写さずにそのままオーバーレイの絵にする。書いた側の GPU の仕事が終わるのは、keyed mutex で
+    /// GPU の上で待つ。SteamVR が写す命令は `SetOverlayTexture` の中で積まれるので、戻ったら手放してよい。
+    pub(super) fn submit_external(
+        &mut self,
+        overlay: &sys::VR_IVROverlay_FnTable,
+        id: u64,
+        image: &ExternalImage,
+    ) -> Result<(), VrError> {
+        /// 書いた側が手放すのを待つ上限。
+        const TIMEOUT_MS: u32 = 1000;
+        let Memory::D3d11(handle) = image.memory() else {
+            return Err(VrError::Runtime(format!("cannot import {image:?}")));
+        };
+        let known =
+            (self.shared.iter()).position(|s| std::ptr::eq(s.handle.as_ptr(), Arc::as_ptr(handle)));
+        let index = match known {
+            Some(index) => index,
+            None => {
+                self.shared.push(self.open(handle)?);
+                self.shared.len() - 1
+            }
+        };
+        let Shared { texture, mutex, .. } = &self.shared[index];
+        // 時間切れと、相手のデバイスの喪失は、失敗ではない値で返る（`IDXGIKeyedMutex::AcquireSync` は成功とみなす）ので、
+        // 値を直接見る。
+        let acquired = unsafe { (mutex.vtable().AcquireSync)(mutex.as_raw(), 0, TIMEOUT_MS) };
+        if acquired != S_OK {
+            return Err(VrError::Runtime(format!("AcquireSync: {acquired:?}")));
+        }
+        let sent = set_texture(overlay, id, texture);
+        let released = unsafe { mutex.ReleaseSync(0) };
+        // 書き込み元は、画像が返ったらすぐにこのテクスチャを取得する。
+        unsafe { self.context.Flush() };
+        sent?;
+        released.map_err(|e| VrError::Runtime(format!("ReleaseSync: {e}")))?;
+        let size = (image.width(), image.height());
+        self.pictures.insert(
+            id,
+            Picture {
+                size,
+                texture: None,
+            },
+        );
+        Ok(())
+    }
+
+    fn open(&self, handle: &Arc<OwnedHandle>) -> Result<Shared, VrError> {
+        let open = || -> windows::core::Result<_> {
+            let device: ID3D11Device1 = self.device.cast()?;
+            let texture: ID3D11Texture2D =
+                unsafe { device.OpenSharedResource1(HANDLE(handle.as_raw_handle()))? };
+            Ok(Shared {
+                handle: Arc::downgrade(handle),
+                mutex: texture.cast()?,
+                texture,
+            })
+        };
+        open().map_err(|e| VrError::Runtime(format!("OpenSharedResource1: {e}")))
     }
 
     fn create(&self, (width, height): (u32, u32)) -> Result<ID3D11Texture2D, VrError> {
@@ -111,6 +203,21 @@ impl Pictures {
             .map_err(|e| VrError::Runtime(format!("CreateTexture2D: {e}")))?;
         texture.ok_or_else(|| VrError::Runtime("CreateTexture2D: no texture".into()))
     }
+}
+
+fn set_texture(
+    overlay: &sys::VR_IVROverlay_FnTable,
+    id: u64,
+    texture: &ID3D11Texture2D,
+) -> Result<(), VrError> {
+    let mut data = sys::Texture_t {
+        handle: texture.as_raw(),
+        eType: sys::ETextureType_TextureType_DirectX,
+        eColorSpace: sys::EColorSpace_ColorSpace_Auto,
+    };
+    check("SetOverlayTexture", unsafe {
+        f(overlay.SetOverlayTexture)(id, &mut data)
+    })
 }
 
 /// SteamVR が使う GPU（`GetDXGIOutputInfo`）にデバイスを作る。分からなければ既定の GPU、それも無ければ WARP。

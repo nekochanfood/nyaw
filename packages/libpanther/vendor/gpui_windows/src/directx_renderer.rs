@@ -18,6 +18,11 @@ use windows::{
     },
     core::{HSTRING, Interface},
 };
+#[cfg(any(test, feature = "test-support"))]
+use {
+    std::os::windows::io::{FromRawHandle, OwnedHandle},
+    windows::{Win32::Foundation::S_OK, core::PCWSTR},
+};
 
 use crate::directx_renderer::shader_resources::{RawShaderBytes, ShaderModule, ShaderTarget};
 use crate::*;
@@ -61,7 +66,42 @@ pub(crate) struct DirectXRenderer {
     /// PANTHER: 非同期リードバック（[`Self::render_to_image`]）。
     #[cfg(any(test, feature = "test-support"))]
     readback: Option<Readback>,
+
+    /// PANTHER: 描画結果を渡す共有テクスチャ（[`share_frame`]）。どれも描画先と同じ大きさ。
+    // ponytail: 枚数に上限はない。読む側が返すまで増えるが、GPU が読んでいる間の分（ふだん 2〜3 枚）で止まる。
+    #[cfg(any(test, feature = "test-support"))]
+    shared: Vec<SharedTarget>,
 }
+
+/// PANTHER: 別の API のデバイスと共有するテクスチャ。`lease` の複製（[`SharedFrame`]）が残る間は書き換えない。
+#[cfg(any(test, feature = "test-support"))]
+struct SharedTarget {
+    texture: ID3D11Texture2D,
+    mutex: IDXGIKeyedMutex,
+    handle: Arc<OwnedHandle>,
+    lease: Arc<()>,
+}
+
+/// PANTHER: 共有テクスチャに描いた 1 フレーム（BGRA8、事前乗算アルファ）。破棄すると、テクスチャが次の描画に使われる。
+/// 読む側は keyed mutex をキー 0 で取得し、キー 0 で手放す。[`share_frame`] はエラーの値として受け渡す。
+#[cfg(any(test, feature = "test-support"))]
+#[derive(Debug)]
+pub struct SharedFrame {
+    pub handle: Arc<OwnedHandle>,
+    pub width: u32,
+    pub height: u32,
+    pub lease: Arc<()>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl std::fmt::Display for SharedFrame {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("the frame is in a shared texture")
+    }
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl std::error::Error for SharedFrame {}
 
 /// PANTHER: リードバック用のステージングテクスチャ 2 枚、コピー発行済みで未読のスロット番号、およびこの大きさの画像を返したか。
 #[cfg(any(test, feature = "test-support"))]
@@ -93,6 +133,8 @@ impl std::error::Error for ReadbackPending {}
 thread_local! {
     /// PANTHER: 次の `render_to_image` で描画をスキップし、発行済みリードバックの回収のみ行う（[`collect_readback`]）。
     static COLLECT: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+    /// PANTHER: 次の `render_to_image` の結果を、このアダプターの共有テクスチャで渡す（[`share_frame`]）。
+    static SHARE: std::cell::Cell<Option<[u8; 8]>> = const { std::cell::Cell::new(None) };
 }
 
 /// PANTHER: `f`（`Window::render_to_image` を呼ぶ）の実行中、再描画を行わず前回発行済みのリードバックを回収する。
@@ -106,6 +148,20 @@ pub fn collect_readback<R>(f: impl FnOnce() -> R) -> R {
     let r = f();
     COLLECT.with(|c| c.set(false));
     r
+}
+
+/// PANTHER: `f`（`Window::render_to_image` を呼ぶ）の描画結果を、読み戻さずに共有テクスチャで返す。描画の完了は待たない
+/// （読む側の keyed mutex の取得が GPU 上で待つ）。`adapter`（LUID）と別のアダプターで描いているか、共有できなければ
+/// エラーを返す。
+#[cfg(any(test, feature = "test-support"))]
+pub fn share_frame<R>(adapter: [u8; 8], f: impl FnOnce() -> Result<R>) -> Result<SharedFrame> {
+    SHARE.with(|s| s.set(Some(adapter)));
+    let r = f();
+    SHARE.with(|s| s.set(None));
+    match r {
+        Ok(_) => anyhow::bail!("the frame was not shared"),
+        Err(e) => e.downcast::<SharedFrame>(),
+    }
 }
 
 /// Direct3D objects
@@ -180,6 +236,34 @@ struct DirectComposition {
     comp_device: IDCompositionDevice,
     comp_target: IDCompositionTarget,
     comp_visual: IDCompositionVisual,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+impl SharedTarget {
+    /// `like` と同じ大きさ・形式の共有テクスチャ。
+    fn new(device: &ID3D11Device, like: &ID3D11Texture2D) -> Result<Self> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { like.GetDesc(&mut desc) };
+        desc.Usage = D3D11_USAGE_DEFAULT;
+        desc.BindFlags = (D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE).0 as u32;
+        desc.CPUAccessFlags = 0;
+        desc.MiscFlags = (D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX
+            | D3D11_RESOURCE_MISC_SHARED_NTHANDLE)
+            .0 as u32;
+        let mut texture = None;
+        unsafe { device.CreateTexture2D(&desc, None, Some(&mut texture))? };
+        let texture = texture.context("creating a shared texture")?;
+        let resource: IDXGIResource1 = texture.cast()?;
+        let access = DXGI_SHARED_RESOURCE_READ.0 | DXGI_SHARED_RESOURCE_WRITE.0;
+        let handle = unsafe { resource.CreateSharedHandle(None, access, PCWSTR::null())? };
+        Ok(Self {
+            mutex: texture.cast()?,
+            texture,
+            // SAFETY: 作ったばかりのハンドルで、ほかに持つものはない。
+            handle: Arc::new(unsafe { OwnedHandle::from_raw_handle(handle.0) }),
+            lease: Arc::new(()),
+        })
+    }
 }
 
 impl DirectXRendererDevices {
@@ -258,6 +342,8 @@ impl DirectXRenderer {
             group_depth: 0,
             #[cfg(any(test, feature = "test-support"))]
             readback: None,
+            #[cfg(any(test, feature = "test-support"))]
+            shared: Vec::new(),
         })
     }
 
@@ -326,10 +412,11 @@ impl DirectXRenderer {
 
     fn handle_device_lost_impl(&mut self, directx_devices: &DirectXDevices) -> Result<()> {
         let disable_direct_composition = self.direct_composition.is_none();
-        // PANTHER: リードバック用テクスチャは喪失デバイスに属するため破棄する。
+        // PANTHER: リードバック用と共有のテクスチャは喪失デバイスに属するため破棄する。
         #[cfg(any(test, feature = "test-support"))]
         {
             self.readback = None;
+            self.shared.clear();
         }
 
         unsafe {
@@ -583,6 +670,9 @@ impl DirectXRenderer {
             return self.map_readback(slot);
         }
         self.render(scene, background_appearance)?;
+        if let Some(adapter) = SHARE.with(|s| s.get()) {
+            return Err(self.share(adapter)?.into());
+        }
 
         let devices = self.devices.as_ref().context("devices missing")?;
         let device = &devices.device;
@@ -651,6 +741,57 @@ impl DirectXRenderer {
         Ok(img)
     }
 
+    /// PANTHER: 描画先を、空いている共有テクスチャへ写す（[`share_frame`]）。
+    #[cfg(any(test, feature = "test-support"))]
+    fn share(&mut self, adapter: [u8; 8]) -> Result<SharedFrame> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let luid = unsafe { devices.adapter.GetDesc1()? }.AdapterLuid;
+        let (low, high) = (luid.LowPart.to_le_bytes(), luid.HighPart.to_le_bytes());
+        anyhow::ensure!(
+            adapter[..4] == low && adapter[4..] == high,
+            "the panels are drawn on another GPU"
+        );
+        let resources = self.resources.as_ref().context("resources missing")?;
+        let render_target = resources
+            .render_target
+            .as_ref()
+            .context("render target missing")?;
+        let free = self
+            .shared
+            .iter()
+            .position(|t| Arc::strong_count(&t.lease) == 1);
+        let index = match free {
+            Some(index) => index,
+            None => {
+                let target = SharedTarget::new(&devices.device, render_target)
+                    .context("Creating a shared texture")?;
+                self.shared.push(target);
+                self.shared.len() - 1
+            }
+        };
+        let target = &self.shared[index];
+        unsafe {
+            // 読む側は返す前に手放しているので、待たずに取得できる。時間切れと、相手のデバイスの喪失は、失敗ではない値で
+            // 返る（`IDXGIKeyedMutex::AcquireSync` は成功とみなす）ので、値を直接見る。
+            let acquired = (target.mutex.vtable().AcquireSync)(target.mutex.as_raw(), 0, 0);
+            anyhow::ensure!(
+                acquired == S_OK,
+                "the shared texture is still in use: {acquired:?}"
+            );
+            devices
+                .device_context
+                .CopyResource(&target.texture, render_target);
+            target.mutex.ReleaseSync(0)?;
+            devices.device_context.Flush();
+        }
+        Ok(SharedFrame {
+            handle: target.handle.clone(),
+            width: self.width,
+            height: self.height,
+            lease: target.lease.clone(),
+        })
+    }
+
     /// PANTHER: ステージングテクスチャ `slot` を CPU にマップし、BGRA → RGBA 変換を行う（コピー完了まで待機）。
     #[cfg(any(test, feature = "test-support"))]
     fn map_readback(&self, slot: usize) -> Result<image::RgbaImage> {
@@ -692,6 +833,8 @@ impl DirectXRenderer {
         }
         self.width = width;
         self.height = height;
+        #[cfg(any(test, feature = "test-support"))]
+        self.shared.clear();
 
         // Clear the render target before resizing
         let devices = self.devices.as_ref().context("devices missing")?;

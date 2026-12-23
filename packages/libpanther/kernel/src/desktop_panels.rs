@@ -564,9 +564,12 @@ impl<B: VrBackend> Kernel<B> {
                     // 表示サーバーの画像は、ランタイムの GPU が直接取り込む（Linux）。取り込めなければ、
                     // 配信に RGBA での受け渡しを求める。
                     Pixels::External(image) => {
-                        let sent =
-                            self.overlay
-                                .submit_external(&mut self.subsystems.backend, id, image);
+                        let sent = self.overlay.submit_external(
+                            &mut self.subsystems.backend,
+                            id,
+                            image,
+                            true,
+                        );
                         if let Err(error) = sent
                             && panel.stream.as_ref().is_some_and(Stream::reject_external)
                         {

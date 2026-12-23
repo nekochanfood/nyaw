@@ -9,6 +9,8 @@ use ash::vk;
 use crate::VrError;
 
 mod import;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) mod sink;
 
 pub(crate) fn vk_err(what: &str) -> impl FnOnce(vk::Result) -> VrError + '_ {
     move |e| VrError::Runtime(format!("{what}: {e}"))
@@ -144,7 +146,7 @@ pub(crate) struct Gpu {
     retired: Vec<(u64, Retired)>,
     /// 表示サーバーの画像の取り込み（[`Gpu::convert`]）。拡張が無ければ `None`。
     import: Option<import::Importer>,
-    /// 使い回す DMA-BUF の取り込み。
+    /// 使い回す、外部の画像の取り込み。
     cache: Vec<import::Cached>,
     /// Vulkan ライブラリ。関数ポインタの参照先のため、最後に解放する。
     _entry: ash::Entry,
@@ -333,7 +335,7 @@ impl Gpu {
         Ok((i, self.slots[i].cmd))
     }
 
-    /// 完了した転送を待たずに確かめ、使い終えた資源を手放す（取り込んだ画像は書き込み元へ返る）。
+    /// 完了した転送を待たずに確かめ、使い終えた資源と、使い回す見込みのない取り込みを手放す（取り込んだ画像は書き込み元へ返る）。
     /// 転送が続かない間もバッファを返すため、毎フレーム呼ぶ。
     pub fn collect(&mut self) {
         let mut done = 0;
@@ -349,6 +351,8 @@ impl Gpu {
             }
         }
         self.release_done(done);
+        // 転送が持っていた分を手放した後に確かめる。ここで外した取り込みは、次の呼び出しで破棄する。
+        self.forget_unused();
     }
 
     /// シーケンス番号 `done` までの転送が完了した。イメージはランタイムがその後に読むため一つ後の完了を待ち、
@@ -457,16 +461,27 @@ impl Gpu {
     }
 
     /// スロット `i` に記録したコマンドをサブミットする。完了は待機しない（次にそのスロットを使用する際に待機する）。
-    fn submit(&mut self, i: usize) -> Result<(), VrError> {
+    /// `mutex` は、コマンドが読む間だけ取得する D3D11 の共有テクスチャ（keyed mutex。[`pixels::Memory::D3d11`]）。
+    fn submit(&mut self, i: usize, mutex: Option<vk::DeviceMemory>) -> Result<(), VrError> {
+        /// 書いた側の GPU の仕事を待つ上限。
+        const MUTEX_TIMEOUT_MS: u32 = 1000;
         let slot = &mut self.slots[i];
         let cmds = [slot.cmd];
+        let mutex = mutex.as_slice();
+        let (keys, timeouts) = ([0], [MUTEX_TIMEOUT_MS]);
+        let mut keyed = vk::Win32KeyedMutexAcquireReleaseInfoKHR::default()
+            .acquire_syncs(mutex)
+            .acquire_keys(&keys[..mutex.len()])
+            .acquire_timeouts(&timeouts[..mutex.len()])
+            .release_syncs(mutex)
+            .release_keys(&keys[..mutex.len()]);
+        let mut info = vk::SubmitInfo::default().command_buffers(&cmds);
+        if !mutex.is_empty() {
+            info = info.push_next(&mut keyed);
+        }
         unsafe {
             self.device
-                .queue_submit(
-                    self.queue,
-                    &[vk::SubmitInfo::default().command_buffers(&cmds)],
-                    slot.fence,
-                )
+                .queue_submit(self.queue, &[info], slot.fence)
                 .map_err(vk_err("vkQueueSubmit"))?;
         }
         self.submitted += 1;
@@ -563,7 +578,7 @@ impl Gpu {
             d.end_command_buffer(cmd)
                 .map_err(vk_err("vkEndCommandBuffer"))?;
         }
-        self.submit(slot)
+        self.submit(slot, None)
     }
 
     /// `image`（`layout` 状態）の全体を RGBA で読み戻し、`layout` に復帰させる。テスト用の疎通確認。
@@ -642,7 +657,7 @@ impl Gpu {
             d.end_command_buffer(cmd)
                 .map_err(vk_err("vkEndCommandBuffer"))?;
         }
-        self.submit(slot)?;
+        self.submit(slot, None)?;
         // 読み戻しは結果が必要なため、ここで完了を待機する。
         self.wait_idle();
         Ok(unsafe { std::slice::from_raw_parts(staging, len) }.to_vec())

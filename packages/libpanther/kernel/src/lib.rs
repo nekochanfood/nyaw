@@ -1242,6 +1242,30 @@ impl<B: VrBackend> Kernel<B> {
             .submit(&mut self.subsystems.backend, panel, width, height, rgba)
     }
 
+    /// パネルの描画結果を、CPU へ読み戻さずに渡せる GPU（[`vr::ImportFormats::d3d11`]）。
+    pub fn shared_adapter(&self) -> Option<[u8; 8]> {
+        self.subsystems.backend.import_formats()?.d3d11
+    }
+
+    /// [`Self::submit`] の、GPU にある画像を渡す版。取り込めなければエラーを返す（呼び出し側は読み戻した画像を送る）。
+    pub fn submit_shared(
+        &mut self,
+        panel: PanelId,
+        image: Arc<vr::ExternalImage>,
+    ) -> Result<(), VrError> {
+        if self.desktop_streaming(panel) {
+            return Ok(());
+        }
+        self.overlay
+            .submit_external(&mut self.subsystems.backend, panel, image, false)
+    }
+
+    /// `panel` の、GPU にある画像（[`Self::submit_shared`]）をランタイムが取り込めなかった。オーバーレイを作り直したときの
+    /// 送り直しで断られた場合も含む。読み戻した画像を送るまで続く。
+    pub fn shared_refused(&self, panel: PanelId) -> bool {
+        !self.desktop_showing(panel) && self.overlay.panel(panel).refused()
+    }
+
     /// システムへの要求を処理する（[`Request`]）。どの要求も各ワーカーへ送信するだけで待機しない。
     pub fn request(&mut self, request: Request) {
         match request {

@@ -78,6 +78,30 @@ pub fn read_back(window: &mut Window) -> gpui::Result<Option<Frame>> {
     }
 }
 
+/// 再描画済みのシーンを GPU で描画し、CPU へ読み戻さずに渡す。GPU の完了は待たない。`adapter` は受け取る側の GPU
+/// （[`vr::ImportFormats::d3d11`]）で、別の GPU で描いているなど渡せない場合はエラーを返す（[`read_back`] を使う）。
+pub fn share(window: &mut Window, adapter: [u8; 8]) -> gpui::Result<vr::ExternalImage> {
+    #[cfg(windows)]
+    {
+        let frame = gpui_windows::share_frame(adapter, || window.render_to_image())?;
+        let lease = frame.lease;
+        vr::ExternalImage::new(
+            frame.width,
+            frame.height,
+            vr::PixelFormat::Bgra,
+            vr::Memory::D3d11(frame.handle),
+            move || drop(lease),
+        )
+        .ok_or_else(|| std::io::Error::other("the shared picture is empty").into())
+    }
+    // ponytail: Linux は読み戻しだけ。DMA-BUF を書き出せば同じ経路に乗る。
+    #[cfg(not(windows))]
+    {
+        let _ = (window, adapter);
+        Err(std::io::Error::other("panels are not drawn into shared textures here").into())
+    }
+}
+
 /// GPUI が自身のフレームでウィンドウを描き、その絵をまだ読み戻していないか（取り出すと未読でなくなる）。フレームの
 /// コールバックで更新したビューは、そのフレームの描画で `Window::is_dirty` が消えるため、これを見て描き直して読み戻す。
 /// Linux の描画ホストだけが、読み戻さずに GPUI のフレームを描く（Windows では常に `false`）。

@@ -12,7 +12,8 @@ use vr::{Device, ExternalImage, OverlayId, Pose, VrBackend, VrError};
 #[derive(Debug, Clone, PartialEq)]
 enum Texture {
     Pixels(u32, u32, Vec<u8>),
-    /// 表示サーバーの画像（[`Surface::store_external`]）。書き込み元のバッファを占有しないよう、送信後は保持しない。
+    /// 外部の画像（[`Surface::store_external`]）。表示サーバーの画像は、書き込み元のバッファを占有しないよう、送信後は
+    /// 保持しない。
     External(u32, u32, Option<Arc<ExternalImage>>),
 }
 
@@ -99,6 +100,12 @@ impl Surface {
         self.live() && self.visible_ok && self.sent_ok
     }
 
+    /// 持っている外部の画像を、ランタイムが取り込めなかった（[`Self::restore`] での送り直しを含む）。画素の画像を送るまで、
+    /// 絵は出ないか、前のまま。
+    pub fn refused(&self) -> bool {
+        self.live() && !self.sent_ok && matches!(self.texture, Some(Texture::External(..)))
+    }
+
     /// ランタイム側のオーバーレイのみを破棄する（ランタイムの枠を空ける）。画像・描画順は保持したままで、
     /// park 中に届いた画像も保持し、[`Self::restore`] で再作成して送信する。
     pub fn park(&mut self, vr: &mut dyn VrBackend) {
@@ -162,8 +169,8 @@ impl Surface {
         }
     }
 
-    /// 表示サーバーの画像を次の [`Self::present`] で GPU へ取り込ませる。取り込んだ後は保持しないため、不透明度・明るさを
-    /// ランタイムが合成できない場合も画素は加工しない。
+    /// 外部の画像を次の [`Self::present`] で GPU へ取り込ませる。CPU からは読めないため、不透明度・明るさをランタイムが
+    /// 合成できない場合も画素は加工しない。UI の共有テクスチャは保持し、[`Self::restore`] で送り直す。
     // ponytail: 取り込んだ画像は減衰・暗転の代替処理を受けない。OpenVR と color_scale_bias のある OpenXR は合成できる。
     pub fn store_external(&mut self, image: Arc<ExternalImage>) {
         if !self.released {
@@ -277,15 +284,14 @@ impl Surface {
         if native && !upload {
             return Ok(());
         }
-        if let Some(Texture::External(_, _, pending)) = &mut self.texture {
-            return match pending.take() {
-                Some(image) => {
-                    let sent = vr.submit_overlay_external(self.id, &image);
-                    self.sent_ok = sent.is_ok();
-                    sent
-                }
-                None => Ok(()),
+        if let Some(Texture::External(_, _, held)) = &mut self.texture {
+            let Some(image) = held.take() else {
+                return Ok(());
             };
+            let sent = vr.submit_overlay_external(self.id, &image);
+            self.sent_ok = sent.is_ok();
+            *held = Some(image).filter(|image| image.keepable());
+            return sent;
         }
         if let Some(Texture::Pixels(width, height, rgba)) = &self.texture {
             let fade = if native { 1.0 } else { opacity };
@@ -320,6 +326,41 @@ impl Surface {
 mod tests {
     use super::*;
     use vr::{Vec3, mock::MockBackend};
+
+    /// UI の共有テクスチャは送った後も持ち、作り直したオーバーレイへ送り直す（描き直しを待たずに見える）。
+    #[cfg(windows)]
+    #[test]
+    fn a_shared_texture_is_sent_again_to_a_restored_overlay() {
+        let mut vr = MockBackend {
+            import: Some(Default::default()),
+            ..Default::default()
+        };
+        let mut surface = Surface::new(&mut vr, "shared", 1.0, Pose::IDENTITY).unwrap();
+        let handle = std::fs::File::open(std::env::current_exe().unwrap()).unwrap();
+        let memory = vr::Memory::D3d11(Arc::new(handle.into()));
+        let image = ExternalImage::new(4, 2, vr::PixelFormat::Bgra, memory, || {});
+        surface.store_external(Arc::new(image.unwrap()));
+        surface.present(&mut vr, 1.0, 0.0, true);
+        surface.present(&mut vr, 0.5, 0.0, false);
+        assert_eq!(vr.overlays[0].external_submissions, 1, "sent once");
+        surface.park(&mut vr);
+        surface
+            .restore(&mut vr, 1.0, Pose::IDENTITY, 1.0, 0.0)
+            .unwrap();
+        assert_eq!(vr.overlays[1].external_submissions, 1, "sent again");
+        assert!(!surface.refused());
+
+        // 作り直したオーバーレイが取り込めなければ、画素の画像が届くまで断られたままにする。
+        surface.park(&mut vr);
+        vr.reject_external = true;
+        surface
+            .restore(&mut vr, 1.0, Pose::IDENTITY, 1.0, 0.0)
+            .unwrap();
+        assert!(surface.refused());
+        surface.store(4, 2, &[0; 32]);
+        surface.present(&mut vr, 1.0, 0.0, true);
+        assert!(!surface.refused());
+    }
 
     /// 保持している画素と、その大きさ。
     fn pixels(surface: &Surface) -> (u32, u32, &Vec<u8>) {

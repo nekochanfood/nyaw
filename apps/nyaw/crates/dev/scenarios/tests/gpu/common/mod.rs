@@ -12,7 +12,9 @@ use std::{
 };
 
 use kernel::vr::novr::{Button, Emulator};
-use kernel::vr::{Frame, OverlayId, Quat, RawController, Vec3, mock::MockBackend};
+use kernel::vr::{
+    ExternalImage, Frame, ImportFormats, OverlayId, Quat, RawController, Vec3, mock::MockBackend,
+};
 use kernel::{Hand, Pose, Runtime, Vec2, VrBackend, VrError};
 use std::sync::mpsc::Sender;
 
@@ -81,6 +83,21 @@ impl VrBackend for SharedMock {
             .lock()
             .unwrap()
             .submit_overlay_pixels(id, width, height, rgba)
+    }
+    /// 明るさは画素を暗くして送らせる。GPU の画像のときだけは画素に触れないので、モックが受け持つ。
+    fn set_overlay_tint(&mut self, id: OverlayId, brightness: f32) -> bool {
+        let mut mock = self.0.lock().unwrap();
+        mock.gpu.is_some() && mock.set_overlay_tint(id, brightness)
+    }
+    fn import_formats(&self) -> Option<ImportFormats> {
+        self.0.lock().unwrap().import_formats()
+    }
+    fn submit_overlay_external(
+        &mut self,
+        id: OverlayId,
+        image: &Arc<ExternalImage>,
+    ) -> Result<(), VrError> {
+        self.0.lock().unwrap().submit_overlay_external(id, image)
     }
 }
 

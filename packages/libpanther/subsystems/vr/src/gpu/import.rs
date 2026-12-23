@@ -1,5 +1,5 @@
-//! 表示サーバーの画像（DMA-BUF・共有メモリ）をこの GPU へ取り込み、オーバーレイのイメージへ RGBA で書き写す。
-//! DMA-BUF は VkImage として、共有メモリはテクセルバッファとして CPU を介さずに読み、全面を覆う三角形 1 枚の描画で
+//! 外部の画像（DMA-BUF・共有メモリ・D3D11 の共有テクスチャ）をこの GPU へ取り込み、オーバーレイのイメージへ RGBA で書き写す。
+//! DMA-BUF と共有テクスチャは VkImage として、共有メモリはテクセルバッファとして CPU を介さずに読み、全面を覆う三角形 1 枚の描画で
 //! 並びを揃える（透明度の無い形式は不透明にする）。書き先はオーバーレイのイメージの UNORM のビュー（値をそのまま写す）。
 
 #[cfg(target_os = "linux")]
@@ -32,6 +32,11 @@ const DMABUF: [&CStr; 5] = [
     ext::queue_family_foreign::NAME,
 ];
 const HOST: &CStr = ext::external_memory_host::NAME;
+/// D3D11 の共有テクスチャの取り込みに要る拡張。
+const D3D11: [&CStr; 2] = [
+    khr::external_memory_win32::NAME,
+    khr::win32_keyed_mutex::NAME,
+];
 
 /// この GPU で使える取り込みの拡張。
 pub(super) fn extensions(
@@ -51,6 +56,9 @@ pub(super) fn extensions(
     }
     if has(HOST) {
         wanted.push(HOST);
+    }
+    if D3D11.iter().all(|n| has(n)) {
+        wanted.extend(D3D11);
     }
     wanted
 }
@@ -84,6 +92,8 @@ pub(crate) struct Importer {
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fd: Option<khr::external_memory_fd::Device>,
     host: Option<ext::external_memory_host::Device>,
+    #[cfg(windows)]
+    win32: Option<khr::external_memory_win32::Device>,
     max_texels: u32,
     sampler: vk::Sampler,
     set_layouts: [vk::DescriptorSetLayout; 2],
@@ -105,9 +115,10 @@ pub(crate) struct Transient {
     _image: Option<Arc<ExternalImage>>,
 }
 
-/// 取り込んだ DMA-BUF を引く値。同じバッファは同じ inode を持ち、取り込んでいる間は別のバッファに使われない。
+/// 取り込んだ画像を引く値。DMA-BUF では、同じバッファは同じ inode を持ち、取り込んでいる間は別のバッファに使われない。
+/// 共有テクスチャでは、`ino` がハンドルの値である（[`Cached`] が持つ間は、別のテクスチャに使われない）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+#[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 struct Key {
     dev: u64,
     ino: u64,
@@ -119,23 +130,36 @@ struct Key {
     format: PixelFormat,
 }
 
-/// 使い回す DMA-BUF の取り込み。表示サーバーは少数のバッファを順に使うため、取り込みは 1 回で済む
+/// 使い回す取り込み。表示サーバーと UI の描画は少数のバッファを順に使うため、取り込みは 1 回で済む
 /// （毎回取り込むと 1920×1080 で約 0.7ms かかっていた）。
 pub(crate) struct Cached {
     key: Key,
     source: Source,
     memory: vk::DeviceMemory,
     used: Instant,
+    /// 引く値にしたハンドルを、使い回す間は閉じさせない。
+    #[cfg(windows)]
+    handle: Option<Arc<std::os::windows::io::OwnedHandle>>,
+}
+
+impl Cached {
+    /// 書き込み元がもう使わないテクスチャか（閉じたパネルや、大きさが変わる前のもの）。
+    fn abandoned(&self) -> bool {
+        #[cfg(windows)]
+        if let Some(handle) = &self.handle {
+            return Arc::strong_count(handle) == 1;
+        }
+        false
+    }
 }
 
 /// 使い回す取り込みの上限と、使われなくなってから手放すまでの時間。
-const CACHE: usize = 16;
+const CACHE: usize = 64;
 const UNUSED: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy)]
 enum Source {
-    // 作るのは DMA-BUF の取り込み（Linux のみ）だけである。
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
     Image(vk::Image, vk::ImageView),
     Buffer(vk::Buffer, vk::BufferView),
 }
@@ -151,11 +175,13 @@ impl Importer {
         let on = |name: &CStr| enabled.iter().any(|e| e.as_c_str() == name);
         let dmabuf = DMABUF.iter().all(|n| on(n));
         let host = on(HOST);
-        if !dmabuf && !host {
+        let d3d11 = D3D11.iter().all(|n| on(n));
+        if !dmabuf && !host && !d3d11 {
             return Ok(None);
         }
         let mut host_props = vk::PhysicalDeviceExternalMemoryHostPropertiesEXT::default();
-        let mut props = vk::PhysicalDeviceProperties2::default();
+        let mut ids = vk::PhysicalDeviceIDProperties::default();
+        let mut props = vk::PhysicalDeviceProperties2::default().push_next(&mut ids);
         if host {
             props = props.push_next(&mut host_props);
         }
@@ -172,14 +198,18 @@ impl Importer {
         } else {
             Vec::new()
         };
+        let luid = (ids.device_luid_valid == vk::TRUE).then_some(ids.device_luid);
         let formats = ImportFormats {
             dmabuf: dmabuf_formats,
             host_alignment,
+            d3d11: luid.filter(|_| d3d11),
         };
         let mut importer = Self {
             formats,
             fd: dmabuf.then(|| khr::external_memory_fd::Device::new(instance, device)),
             host: host.then(|| ext::external_memory_host::Device::new(instance, device)),
+            #[cfg(windows)]
+            win32: d3d11.then(|| khr::external_memory_win32::Device::new(instance, device)),
             max_texels,
             sampler: vk::Sampler::null(),
             set_layouts: [vk::DescriptorSetLayout::null(); 2],
@@ -466,13 +496,12 @@ impl Gpu {
         }
         self.collect();
         let (slot, cmd) = self.next_slot()?;
-        self.forget_unused();
         let key = key(image);
         let cached = key.and_then(|k| self.cache.iter_mut().find(|c| c.key == k));
-        let (source, owned) = match cached {
+        let (source, memory, owned) = match cached {
             Some(c) => {
                 c.used = Instant::now();
-                (c.source, None)
+                (c.source, c.memory, None)
             }
             None => {
                 let importer = self.import.as_ref().unwrap();
@@ -484,13 +513,23 @@ impl Gpu {
                             source,
                             memory,
                             used: Instant::now(),
+                            #[cfg(windows)]
+                            handle: match image.memory() {
+                                Memory::D3d11(texture) => Some(texture.clone()),
+                                _ => None,
+                            },
                         });
-                        (source, None)
+                        (source, memory, None)
                     }
-                    None => (source, Some((source, memory))),
+                    None => (source, memory, Some((source, memory))),
                 }
             }
         };
+        // 共有テクスチャは、書いた側の GPU の仕事が終わるのを GPU の上で待つ。
+        #[cfg(windows)]
+        let mutex = matches!(image.memory(), Memory::D3d11(_)).then_some(memory);
+        #[cfg(not(windows))]
+        let (mutex, _) = (None, memory);
         let importer = self.import.as_ref().unwrap();
         let transient = match self.record(importer, slot, cmd, target, image, &source, layout) {
             Ok((target, framebuffer)) => Transient {
@@ -506,7 +545,7 @@ impl Gpu {
                 return Err(e);
             }
         };
-        if let Err(e) = self.submit(slot) {
+        if let Err(e) = self.submit(slot, mutex) {
             self.destroy_transient(transient);
             return Err(e);
         }
@@ -531,12 +570,13 @@ impl Gpu {
         self.cache.push(cached);
     }
 
-    /// しばらく使われていない取り込み（止まった配信や、交渉し直して捨てられたバッファ）を手放す。
-    fn forget_unused(&mut self) {
+    /// しばらく使われていない取り込み（止まった配信や、交渉し直して捨てられたバッファ）と、書き込み元が捨てた
+    /// テクスチャを手放す。
+    pub(super) fn forget_unused(&mut self) {
         let now = Instant::now();
         let unused: Vec<Cached> = self
             .cache
-            .extract_if(.., |c| now.duration_since(c.used) > UNUSED)
+            .extract_if(.., |c| now.duration_since(c.used) > UNUSED || c.abandoned())
             .collect();
         for cached in unused {
             self.retire_cached(cached);
@@ -596,6 +636,14 @@ impl Gpu {
                     ));
                 }
                 self.import_host(ext, image.format(), host.ptr(), host.len())
+            }
+            #[cfg(windows)]
+            Memory::D3d11(texture) => {
+                let ext = importer
+                    .win32
+                    .as_ref()
+                    .ok_or_else(|| VrError::Runtime("Vulkan: no D3D11 import".into()))?;
+                self.import_d3d11(ext, image, texture)
             }
         }
     }
@@ -664,20 +712,88 @@ impl Gpu {
                     .push_next(&mut dedicated),
                 None,
             );
-            let memory = match allocated {
-                Ok(memory) => memory,
-                Err(e) => {
-                    drop(std::os::fd::OwnedFd::from_raw_fd(raw));
-                    return Err(vk_err("vkAllocateMemory (DMA-BUF)")(e));
-                }
-            };
-            if let Err(e) = d.bind_image_memory(vk_image, memory, 0) {
-                d.free_memory(memory, None);
-                return Err(vk_err("vkBindImageMemory")(e));
-            }
-            Ok(memory)
+            allocated.map_err(|e| {
+                drop(std::os::fd::OwnedFd::from_raw_fd(raw));
+                vk_err("vkAllocateMemory (DMA-BUF)")(e)
+            })
         })();
-        let memory = match memory {
+        self.imported_image(vk_image, format, memory)
+    }
+
+    /// D3D11 の共有テクスチャを VkImage として開く。
+    #[cfg(windows)]
+    fn import_d3d11(
+        &self,
+        ext: &khr::external_memory_win32::Device,
+        image: &ExternalImage,
+        texture: &std::os::windows::io::OwnedHandle,
+    ) -> Result<(Source, vk::DeviceMemory), VrError> {
+        const KIND: vk::ExternalMemoryHandleTypeFlags =
+            vk::ExternalMemoryHandleTypeFlags::D3D11_TEXTURE;
+        let d = &self.device;
+        let format = vk_format(image.format());
+        let handle = std::os::windows::io::AsRawHandle::as_raw_handle(texture) as isize;
+        let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(KIND);
+        let info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(format)
+            .extent(vk::Extent3D {
+                width: image.width(),
+                height: image.height(),
+                depth: 1,
+            })
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(vk::ImageUsageFlags::SAMPLED)
+            .push_next(&mut external);
+        let vk_image = unsafe { d.create_image(&info, None) }.map_err(vk_err("vkCreateImage"))?;
+        let memory = (|| unsafe {
+            let mut props = vk::MemoryWin32HandlePropertiesKHR::default();
+            ext.get_memory_win32_handle_properties(KIND, handle, &mut props)
+                .map_err(vk_err("vkGetMemoryWin32HandlePropertiesKHR"))?;
+            let req = d.get_image_memory_requirements(vk_image);
+            let bits = req.memory_type_bits & props.memory_type_bits;
+            let index = self.memory_type(bits, vk::MemoryPropertyFlags::empty())?;
+            // NT ハンドルは取り込んでも Vulkan の所有にならない。
+            let mut import = vk::ImportMemoryWin32HandleInfoKHR::default()
+                .handle_type(KIND)
+                .handle(handle);
+            let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(vk_image);
+            d.allocate_memory(
+                &vk::MemoryAllocateInfo::default()
+                    .allocation_size(req.size)
+                    .memory_type_index(index)
+                    .push_next(&mut import)
+                    .push_next(&mut dedicated),
+                None,
+            )
+            .map_err(vk_err("vkAllocateMemory (D3D11)"))
+        })();
+        self.imported_image(vk_image, format, memory)
+    }
+
+    /// 取り込んだメモリをイメージに結び付け、読むためのビューを作る。失敗したらどちらも破棄する。
+    #[cfg(any(target_os = "linux", windows))]
+    fn imported_image(
+        &self,
+        vk_image: vk::Image,
+        format: vk::Format,
+        memory: Result<vk::DeviceMemory, VrError>,
+    ) -> Result<(Source, vk::DeviceMemory), VrError> {
+        let d = &self.device;
+        let bound =
+            memory.and_then(
+                |memory| match unsafe { d.bind_image_memory(vk_image, memory, 0) } {
+                    Ok(()) => Ok(memory),
+                    Err(e) => {
+                        unsafe { d.free_memory(memory, None) };
+                        Err(vk_err("vkBindImageMemory")(e))
+                    }
+                },
+            );
+        let memory = match bound {
             Ok(memory) => memory,
             Err(e) => {
                 unsafe { d.destroy_image(vk_image, None) };
@@ -866,8 +982,7 @@ impl Gpu {
                     };
                     (KIND_BUFFER, params)
                 }
-                // 共有メモリ以外の置き場所（DMA-BUF）は Linux にしかない。
-                #[cfg(target_os = "linux")]
+                #[cfg(any(target_os = "linux", windows))]
                 (Source::Buffer(..), _) => unreachable!("buffers come from host memory"),
             };
             d.begin_command_buffer(
@@ -876,12 +991,17 @@ impl Gpu {
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )
             .map_err(vk_err("vkBeginCommandBuffer"))?;
-            // DMA-BUF は表示サーバー（外部のキュー）から受け取る。
+            // DMA-BUF は表示サーバー（外部のキュー）から、共有テクスチャは D3D11 から受け取る。
+            let other = if cfg!(windows) {
+                vk::QUEUE_FAMILY_EXTERNAL
+            } else {
+                vk::QUEUE_FAMILY_FOREIGN_EXT
+            };
             let foreign = |src_image: vk::Image, acquire: bool| {
                 let (from, to) = if acquire {
-                    (vk::QUEUE_FAMILY_FOREIGN_EXT, self.queue_family)
+                    (other, self.queue_family)
                 } else {
-                    (self.queue_family, vk::QUEUE_FAMILY_FOREIGN_EXT)
+                    (self.queue_family, other)
                 };
                 let (old, new) = if acquire {
                     (
@@ -1047,8 +1167,26 @@ impl Gpu {
     }
 }
 
-/// DMA-BUF の画像を引く値（共有メモリは使い回さない。写像が外れた後に取り込みを残せないため）。
-#[cfg(not(target_os = "linux"))]
+/// 共有テクスチャの画像を引く値（共有メモリは使い回さない。写像が外れた後に取り込みを残せないため）。
+#[cfg(windows)]
+fn key(image: &ExternalImage) -> Option<Key> {
+    let Memory::D3d11(texture) = image.memory() else {
+        return None;
+    };
+    Some(Key {
+        dev: 0,
+        ino: std::os::windows::io::AsRawHandle::as_raw_handle(&**texture) as u64,
+        modifier: 0,
+        offset: 0,
+        stride: 0,
+        width: image.width(),
+        height: image.height(),
+        format: image.format(),
+    })
+}
+
+/// 使い回せる取り込みが無い。
+#[cfg(not(any(target_os = "linux", windows)))]
 fn key(_: &ExternalImage) -> Option<Key> {
     None
 }
@@ -1179,6 +1317,127 @@ mod tests {
             "returned once the GPU is done"
         );
         unsafe { std::alloc::dealloc(ptr, layout) };
+    }
+
+    /// D3D11 が書いた共有テクスチャを、書き終わりを CPU で待たずに読む。同じテクスチャの取り込みは 1 回で済む。
+    #[test]
+    #[cfg(windows)]
+    #[ignore = "needs a Vulkan GPU"]
+    fn a_shared_d3d11_texture_is_imported_once_and_read_after_each_write() {
+        use std::os::windows::io::{FromRawHandle, OwnedHandle};
+        use windows::Win32::Foundation::{GENERIC_ALL, HMODULE};
+        use windows::Win32::Graphics::Direct3D::D3D_DRIVER_TYPE_UNKNOWN;
+        use windows::Win32::Graphics::Direct3D11::*;
+        use windows::Win32::Graphics::Dxgi::Common::{
+            DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_SAMPLE_DESC,
+        };
+        use windows::Win32::Graphics::Dxgi::*;
+        use windows::core::{Interface, PCWSTR};
+
+        let mut gpu = gpu();
+        let Some(luid) = gpu.import_formats().and_then(|f| f.d3d11) else {
+            assert!(!strict(), "this GPU cannot import D3D11 textures");
+            eprintln!("this GPU cannot import D3D11 textures");
+            return;
+        };
+        let (device, context) = unsafe {
+            let factory: IDXGIFactory1 = CreateDXGIFactory1().unwrap();
+            let adapter = (0..)
+                .map_while(|i| factory.EnumAdapters1(i).ok())
+                .find(|a| {
+                    let id = a.GetDesc1().unwrap().AdapterLuid;
+                    [id.LowPart.to_le_bytes(), id.HighPart.to_le_bytes()].concat() == luid
+                })
+                .expect("the adapter Vulkan uses");
+            let (mut device, mut context) = (None, None);
+            D3D11CreateDevice(
+                &adapter,
+                D3D_DRIVER_TYPE_UNKNOWN,
+                HMODULE::default(),
+                D3D11_CREATE_DEVICE_BGRA_SUPPORT,
+                None,
+                D3D11_SDK_VERSION,
+                Some(&mut device),
+                None,
+                Some(&mut context),
+            )
+            .unwrap();
+            (device.unwrap(), context.unwrap())
+        };
+        let texture = unsafe {
+            let mut texture = None;
+            device
+                .CreateTexture2D(
+                    &D3D11_TEXTURE2D_DESC {
+                        Width: 4,
+                        Height: 2,
+                        MipLevels: 1,
+                        ArraySize: 1,
+                        Format: DXGI_FORMAT_B8G8R8A8_UNORM,
+                        SampleDesc: DXGI_SAMPLE_DESC {
+                            Count: 1,
+                            Quality: 0,
+                        },
+                        Usage: D3D11_USAGE_DEFAULT,
+                        BindFlags: (D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_RENDER_TARGET).0 as u32,
+                        CPUAccessFlags: 0,
+                        MiscFlags: (D3D11_RESOURCE_MISC_SHARED_NTHANDLE
+                            | D3D11_RESOURCE_MISC_SHARED_KEYEDMUTEX)
+                            .0 as u32,
+                    },
+                    None,
+                    Some(&mut texture),
+                )
+                .unwrap();
+            texture.unwrap()
+        };
+        let handle = unsafe {
+            texture
+                .cast::<IDXGIResource1>()
+                .unwrap()
+                .CreateSharedHandle(None, GENERIC_ALL.0, PCWSTR::null())
+                .unwrap()
+        };
+        let shared = Arc::new(unsafe { OwnedHandle::from_raw_handle(handle.0) });
+        let mutex: IDXGIKeyedMutex = texture.cast().unwrap();
+        let target = target(&gpu);
+        for round in 0..3u8 {
+            let bgra: Vec<u8> = (0..32).map(|i| i * 7 + round).collect();
+            let mut rgba = bgra.clone();
+            rgba.as_chunks_mut::<4>()
+                .0
+                .iter_mut()
+                .for_each(|p| p.swap(0, 2));
+            unsafe {
+                mutex.AcquireSync(0, 0).unwrap();
+                context.UpdateSubresource(&texture, 0, None, bgra.as_ptr().cast(), 16, 0);
+                mutex.ReleaseSync(0).unwrap();
+                context.Flush();
+            }
+            let image = ExternalImage::new(
+                4,
+                2,
+                PixelFormat::Bgra,
+                Memory::D3d11(shared.clone()),
+                || {},
+            );
+            let image = Arc::new(image.unwrap());
+            gpu.convert(target.image, &image, vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                .unwrap();
+            let read = gpu
+                .download(target.image, 4, 2, vk::ImageLayout::TRANSFER_SRC_OPTIMAL)
+                .unwrap();
+            assert_eq!(read, rgba, "round {round}");
+        }
+        assert_eq!(gpu.cache.len(), 1, "imported once");
+        // 書き込み元が捨てたテクスチャは、使い回しにも残さない。
+        drop(shared);
+        gpu.wait_idle();
+        gpu.collect();
+        assert!(gpu.cache.is_empty(), "forgotten once the writer is gone");
+        gpu.collect();
+        assert!(gpu.retired.is_empty(), "and freed without another import");
+        gpu.destroy_image(target);
     }
 
     #[test]

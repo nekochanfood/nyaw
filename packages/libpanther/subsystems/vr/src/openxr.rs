@@ -205,6 +205,8 @@ struct Swapchain {
     images: Vec<vk::Image>,
     /// 最後に書き込んだ画像の index。
     last: Option<usize>,
+    /// 取得したが、書き込めなかったためランタイムへ返していない画像の index。
+    acquired: Option<u32>,
     /// 別の形式のビューを作れる（外部の画像の取り込みに要る。[`Gpu::convert`]）。
     mutable: bool,
 }
@@ -614,7 +616,8 @@ impl OpenXrBackend {
         let quads: Vec<_> = overlays
             .into_iter()
             .filter_map(|(_, o)| {
-                let sc = o.swapchain.as_ref()?;
+                // 一度も画像を返していないスワップチェーンは合成できない（XR_ERROR_LAYER_INVALID）。
+                let sc = o.swapchain.as_ref().filter(|sc| sc.last.is_some())?;
                 let height_m = o
                     .height_m
                     .unwrap_or(o.width_m * sc.height as f32 / sc.width as f32);
@@ -874,6 +877,7 @@ impl OpenXrBackend {
                 height,
                 images,
                 last: None,
+                acquired: None,
                 mutable,
             });
         }
@@ -884,19 +888,25 @@ impl OpenXrBackend {
                 "OpenXR: the swapchain does not allow another view format".into(),
             ));
         }
-        let index = sc
-            .handle
-            .acquire_image()
-            .map_err(xr_err("xrAcquireSwapchainImage"))?;
-        sc.handle
-            .wait_image(xr::Duration::from_nanos(100_000_000))
-            .map_err(xr_err("xrWaitSwapchainImage"))?;
-        let uploaded = write(&mut self.gpu, sc.images[index as usize]);
-        sc.last = Some(index as usize);
+        let index = match sc.acquired {
+            Some(index) => index,
+            None => {
+                let index = sc
+                    .handle
+                    .acquire_image()
+                    .map_err(xr_err("xrAcquireSwapchainImage"))?;
+                sc.handle
+                    .wait_image(xr::Duration::from_nanos(100_000_000))
+                    .map_err(xr_err("xrWaitSwapchainImage"))?;
+                *sc.acquired.insert(index)
+            }
+        };
+        // ランタイムは最後に返した画像を合成する。書き込めなかった画像は返さず、前の絵を見せたまま次の送信で使う。
+        write(&mut self.gpu, sc.images[index as usize])?;
+        (sc.acquired, sc.last) = (None, Some(index as usize));
         sc.handle
             .release_image()
-            .map_err(xr_err("xrReleaseSwapchainImage"))?;
-        uploaded
+            .map_err(xr_err("xrReleaseSwapchainImage"))
     }
 }
 
@@ -1423,9 +1433,16 @@ impl VrBackend for OpenXrBackend {
     }
 
     fn import_formats(&self) -> Option<crate::ImportFormats> {
-        self.gpu
+        let mut formats = self
+            .gpu
             .import_formats()
-            .filter(|_| !self.immutable_swapchains)
+            .filter(|_| !self.immutable_swapchains)?;
+        // UI の絵は、不透明度と明るさをランタイムが合成できるときだけ取り込む（できなければ画素を加工して送る）。
+        let exts = self.instance.exts();
+        if exts.khr_composition_layer_color_scale_bias.is_none() {
+            formats.d3d11 = None;
+        }
+        Some(formats)
     }
 
     fn submit_overlay_external(
