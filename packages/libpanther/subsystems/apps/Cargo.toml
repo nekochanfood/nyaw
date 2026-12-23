@@ -10,6 +10,7 @@ test-support = []
 [dependencies]
 os.workspace = true
 logger.workspace = true
+pixels.workspace = true
 
 # Linux のアプリ情報の解決（.desktop とアイコンテーマの PNG）
 [target.'cfg(target_os = "linux")'.dependencies]

@@ -6,18 +6,23 @@ license.workspace = true
 
 [features]
 # animation_runtime テストに必要（起動済みの SteamVR を前提とする）
-openvr = ["subsystems/openvr"]
+openvr = ["vr/openvr"]
 
 [[test]]
 name = "animation_runtime"
 required-features = ["openvr"]
 
 [dependencies]
-subsystems.workspace = true
+# 使うサブシステムだけに依存する（まとめ役の subsystems を使うのは kernel だけ）
+input.workspace = true
+os.workspace = true
+rendering.workspace = true
+vr.workspace = true
+pixels.workspace = true
 logger.workspace = true
 # metrics（寸法）と animation（動き）のみ使用し、GPUI への依存は持ち込まない
 animation.workspace = true
 metrics.workspace = true
 
 [dev-dependencies]
-subsystems = { workspace = true, features = ["test-support"] }
+vr = { workspace = true, features = ["test-support"] }

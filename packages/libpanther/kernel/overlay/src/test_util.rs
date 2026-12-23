@@ -3,6 +3,29 @@
 use super::*;
 pub(crate) use vr::{Quat, RawController, mock::MockBackend};
 
+/// ランタイムの代わりと、入力の履歴。
+pub(crate) struct Subsystems<B> {
+    pub backend: B,
+    history: input::History,
+}
+
+impl<B: VrBackend> Subsystems<B> {
+    pub fn with_backend(backend: B) -> Self {
+        Self {
+            backend,
+            history: input::History::default(),
+        }
+    }
+}
+
+impl Overlay {
+    /// 入力を読み、1 フレーム進める。
+    pub(crate) fn tick<B: VrBackend>(&mut self, vr: &mut Subsystems<B>) -> Vec<UiEvent> {
+        let frame = vr.history.frame(vr.backend.poll(), &Default::default());
+        self.tick_frame(&mut vr.backend, frame)
+    }
+}
+
 /// テストの見た目。余白があり、動きごとに長さが違い、行き過ぎる動きを含む。
 pub(crate) const STYLE: Style = Style {
     panel: PanelMetrics {

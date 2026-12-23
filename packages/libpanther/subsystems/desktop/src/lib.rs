@@ -159,6 +159,7 @@ impl Source {
 }
 
 pub use apps::{Icon, app_key};
+pub use pixels::Cursor;
 
 /// ドラッグしているものの複製（[`Stream::selection`]）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -170,14 +171,6 @@ pub struct Selection {
     /// 文字の選択ではなく、ファイルや画像などの項目を運ぶ（Windows だけが分かる）。ゲームへは [`Stream::drop_into`]
     /// で落とす。
     pub item: bool,
-}
-
-/// OS のマウスカーソル。映像には含めず、上位層がポインタの代わりに描画する。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Cursor {
-    pub image: Icon,
-    /// 指している点（画像の左上からの画素）。
-    pub hotspot: (u32, u32),
 }
 
 /// 映しているウィンドウの大きさの範囲（画素）。アプリが申告した最小と最大で、0 はその軸に制限が無い。

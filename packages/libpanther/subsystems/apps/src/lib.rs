@@ -15,6 +15,8 @@ use std::{
     thread,
 };
 
+pub use pixels::Icon;
+
 /// 解決の失敗。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Error(pub String);
@@ -26,14 +28,6 @@ impl fmt::Display for Error {
 }
 
 impl std::error::Error for Error {}
-
-/// アイコンの画像（RGBA、ストレートアルファ）。
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Icon {
-    pub width: u32,
-    pub height: u32,
-    pub rgba: Arc<[u8]>,
-}
 
 /// 実行ファイル名を照合するためのキー（小文字化して拡張子 `.exe` を除去する。"Chrome.exe" → "chrome"）。
 pub fn app_key(exe: &str) -> String {

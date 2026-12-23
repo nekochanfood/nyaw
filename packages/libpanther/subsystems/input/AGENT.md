@@ -28,6 +28,9 @@ VR コントローラの機種ごとのハードウェア差異を吸収し、�
 // 生入力から正規化コントローラ状態への変換
 map(raw: &RawController, prev: Option<&ControllerState>) -> ControllerState;
 
+// ランタイムの 1 フレームから共通フレームへの変換（押下、揺れの抑制、入力の元の履歴を持つ）
+History::frame(&mut self, raw: vr::Frame, tuning: &HandTuning) -> Frame;
+
 // 機種プロファイルからの逆引き
 source(profile: &str, action: Action) -> Option<InputSource>;
 scroll_source(profile: &str) -> Option<InputSource>;

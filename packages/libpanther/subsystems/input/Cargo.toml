@@ -6,4 +6,5 @@ license.workspace = true
 
 [dependencies]
 vr.workspace = true
+logger.workspace = true
 serde = { version = "1", features = ["derive"] }

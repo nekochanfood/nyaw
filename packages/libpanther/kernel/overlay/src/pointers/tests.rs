@@ -61,7 +61,7 @@ fn os_cursor_replaces_the_cursor_at_its_hotspot() {
     let red = [255, 0, 0, 255];
     let mut rgba = vec![0; 16];
     rgba[..4].copy_from_slice(&red);
-    let image = subsystems::desktop::Icon {
+    let image = pixels::Icon {
         width: 2,
         height: 2,
         rgba: rgba.into(),
@@ -110,7 +110,7 @@ fn os_cursor_replaces_the_cursor_at_its_hotspot() {
     let os = vr.backend.overlays.last().unwrap();
     // 形状が変わっても（ホットスポット位置が異なっても）位置とサイズは不変。
     let before = (os.pose, os.width_m);
-    let image = subsystems::desktop::Icon {
+    let image = pixels::Icon {
         width: 2,
         height: 2,
         rgba: vec![255; 16].into(),
@@ -403,7 +403,7 @@ fn the_cursor_stays_visible_while_the_carry_sticks_to_a_panel() {
         "浮いている間はカーソルを隠す"
     );
     // OS カーソルを持つ行き先でも、張り付き中は OS カーソルを出す。
-    let image = subsystems::desktop::Icon {
+    let image = pixels::Icon {
         width: 2,
         height: 2,
         rgba: vec![255; 16].into(),

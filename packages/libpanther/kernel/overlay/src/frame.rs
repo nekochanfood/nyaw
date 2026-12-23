@@ -201,12 +201,7 @@ impl Overlay {
         });
     }
 
-    pub fn tick<B: VrBackend>(&mut self, subsystems: &mut Subsystems<B>) -> Vec<UiEvent> {
-        let frame = subsystems.poll();
-        self.tick_frame(&mut subsystems.backend, frame)
-    }
-
-    /// [`Self::tick`] の poll の後半（ランタイムの待ちとオーバーレイの処理を別々に測るため分けてある）。
+    /// 1 フレームの処理。ランタイムの待ち（`poll`）は呼ぶ側が行う（別々に測るため）。
     pub fn tick_frame(&mut self, vr: &mut dyn VrBackend, frame: Frame) -> Vec<UiEvent> {
         let now = Instant::now();
         let overdue: Vec<PanelId> = self
@@ -429,7 +424,7 @@ impl Overlay {
         if v.to != to {
             v.to = to;
             if on && v.surface.is_none() {
-                let key = format!("{}.veil", subsystems::os::app().id);
+                let key = format!("{}.veil", os::app().id);
                 match Surface::new(vr, &key, VEIL_SIZE, self.hmd) {
                     Ok(mut s) => {
                         s.set_sort(vr, VEIL_SORT);

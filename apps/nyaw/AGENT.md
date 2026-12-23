@@ -120,7 +120,7 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 <!-- /coderabbit-ai-generated:v1 -->
 
 ```
-subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wrist など) ← main
+vr・input・rendering など ← overlay・subsystems ← kernel ← panels ← ui ← 画面 (dashboard / wrist など) ← main
 ```
 
 - **同じ層の中の依存**: 許可する組を検査に列挙する。層 4 は `design`・`i18n`・`panels` ← `gestures`・`guide`・`preferences` ← `ui` ← `plugins`・`updater` の順とし、`requests` は `design` と `panels` が、`profiler` は `panels` と `ui` が使う。
