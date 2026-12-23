@@ -67,6 +67,7 @@ export async function waitForShown(page: Page, path: string) {
 export function stepFrames(stepMs: number) {
   const frame = window.requestAnimationFrame.bind(window);
   let time = performance.now();
+  const epoch = Date.now() - time;
   let last = 0;
   window.requestAnimationFrame = (callback) =>
     frame((real) => {
@@ -76,6 +77,8 @@ export function stepFrames(stepMs: number) {
       callback(time);
     });
   performance.now = () => time;
+  // anime.js は、読み込んだ時の Date.now で時刻を計る
+  Date.now = () => Math.round(epoch + time);
 }
 
 /** 開いているページで、以後の描画の時刻を一定の刻みで進める */
