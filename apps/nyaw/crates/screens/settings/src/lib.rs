@@ -734,7 +734,7 @@ impl Settings {
                     "settings-back",
                     &design::icons::CARET_LEFT,
                     i18n::t(cx, "common.back"),
-                    Variant::OnBackground,
+                    Variant::Ghost,
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pages.pop();
