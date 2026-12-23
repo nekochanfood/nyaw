@@ -1,63 +1,12 @@
 //! カーネルの最下部。OS・ランタイム・コントローラ入力・描画の差を吸収するサブシステム群の入口。
-//! 各サブシステムを再エクスポートし、[`Subsystems`] は VR ランタイムの入力を共通フレームへ変換する。
+//! カーネルが使うサブシステムを再エクスポートし、[`Subsystems`] は VR ランタイムの入力を共通フレームへ変換する。
 //! 音声・メディア・通知などのワーカーも所有し、起動は [`Subsystems::start_workers`] が行う。上位のパネル管理や設定には依存しない。
 //! 新しい環境への対応は各サブシステム内に閉じ、上位層で環境ごとに分岐しない。
 
-pub use {
-    apps, audio, desktop, diagnostics, ime, input, keyboard, media, net, notifications, os,
-    rendering, update, vr, wm,
-};
+pub use {apps, audio, desktop, ime, input, keyboard, media, notifications, os, rendering, vr, wm};
 
-use std::collections::HashMap;
-
-pub use input::ControllerState;
-use vr::{Device, Hand, HandSkeleton, Pose, VrBackend};
-
-/// 上位に渡す共通フレーム。機種名・生入力・ランタイム固有の状態は含めない。
-#[derive(Debug, Clone, PartialEq)]
-pub struct Frame {
-    pub hmd: Pose,
-    /// HMD の追跡を失っていて、`hmd` は実際の姿勢ではない。
-    pub hmd_lost: bool,
-    pub controllers: Vec<ControllerState>,
-    /// 骨格が取れている手（スケルタル入力）。
-    pub hands: Vec<HandSkeleton>,
-    pub trackers: Vec<(String, Pose)>,
-    /// 電池の残量を申告しているデバイス。
-    pub batteries: Vec<vr::Battery>,
-    pub quit: bool,
-    /// 手ブレのある入力に対して、上位のポインタ補正を有効にする。
-    pub stabilize_pointer: bool,
-    tracked: bool,
-    /// 骨格で操作している手の、取り付け先の姿勢。ランタイムがその手のデバイスを追っていればその姿勢（ランタイムに
-    /// 相対配置を任せられ、コントローラと同じく遅れなく付いてくる）、無ければ [`vr::HandSkeleton::grip`] の揺れを抑えたもの。
-    grips: Vec<(Hand, Pose)>,
-}
-
-impl Frame {
-    /// 取り付け先の姿勢。追跡していないデバイスには追従しない。
-    pub fn pose(&self, device: &Device) -> Option<Pose> {
-        if !self.tracked {
-            return None;
-        }
-        match device {
-            Device::Hmd => Some(self.hmd),
-            // 骨格で操作している手は、レーザーではなく手の姿勢に付ける（手首を返せば付いてくる）。
-            Device::Controller(hand) => self
-                .grips
-                .iter()
-                .find(|(h, _)| h == hand)
-                .map(|(_, p)| *p)
-                .or_else(|| {
-                    self.controllers
-                        .iter()
-                        .find(|c| c.hand == *hand)
-                        .map(|c| c.aim)
-                }),
-            Device::Tracker(id) => self.trackers.iter().find(|(i, _)| i == id).map(|(_, p)| *p),
-        }
-    }
-}
+pub use input::{ControllerState, Frame};
+use vr::VrBackend;
 
 /// ランタイムと入力履歴を所有し、環境に依らないフレームを生成する。
 pub struct Subsystems<B: VrBackend = Box<dyn VrBackend>> {
@@ -65,15 +14,7 @@ pub struct Subsystems<B: VrBackend = Box<dyn VrBackend>> {
     pub backend: B,
     /// 骨格のみの手の調整値（判定しきい値・レーザーの揺れ抑制）。カーネルが設定から設定する。
     pub hand: input::HandTuning,
-    inputs: HashMap<Hand, (String, ControllerState)>,
-    /// 骨格のみで操作している手ごとの、レーザーの揺れ抑制フィルタ。
-    filters: HashMap<Hand, input::HandFilter>,
-    last_poll: Option<std::time::Instant>,
-    /// 手ごとの、骨格で操作中か（true）と、もう一方への切り替え要求フレームの連続数、
-    /// 骨格で操作中なのはコントローラが不可視だったためか（復帰時に即座にコントローラへ戻す）。
-    sources: HashMap<Hand, Source>,
-    /// 骨格で操作中の手ごとの、取り付け先の姿勢の揺れ抑制フィルタ。
-    grips: HashMap<Hand, input::PoseFilter>,
+    history: input::History,
     /// 音声出力。`with_backend` ではデバイスを開かず（テスト用に [`audio::Engine::render`] で駆動する）、
     /// [`Self::start_workers`] で本番の出力スレッドに切り替える。
     pub audio: audio::Engine,
@@ -87,31 +28,12 @@ pub struct Subsystems<B: VrBackend = Box<dyn VrBackend>> {
     pub desktop_ime: Option<ime::desktop::Desktop>,
 }
 
-/// 手の入力の元（[`Subsystems::poll`]）。
-#[derive(Debug, Clone, Copy)]
-struct Source {
-    skeleton: bool,
-    waited: u32,
-    /// コントローラが不可視だったため骨格にしている（指を全部追跡しているからではない）。
-    fallback: bool,
-}
-
-/// 骨格とコントローラのどちらでも操作可能な手で、入力ソースを切り替えるのに必要な連続フレーム数（90Hz で約 0.2 秒）。
-/// ハンドトラッキングとコントローラの持ち替え中はランタイムの申告（指の追跡精度）が揺れ、毎フレーム入れ替わると
-/// 押下の履歴とレーザーの抑制が破棄されてクリックが効かなくなる。
-// ponytail: フレーム数なのでリフレッシュレートで時間が変わる。気になれば経過時間で数える。
-const SOURCE_SWITCH_FRAMES: u32 = 18;
-
 impl<B: VrBackend> Subsystems<B> {
     pub fn with_backend(backend: B) -> Self {
         Self {
             backend,
             hand: input::HandTuning::default(),
-            inputs: HashMap::new(),
-            filters: HashMap::new(),
-            last_poll: None,
-            sources: HashMap::new(),
-            grips: HashMap::new(),
+            history: input::History::default(),
             audio: audio::Engine::offline(48_000, false),
             media: None,
             notifications: None,
@@ -132,134 +54,15 @@ impl<B: VrBackend> Subsystems<B> {
 
     /// 待機・生入力の取得・機種別変換・押下のヒステリシスを一括処理する。
     pub fn poll(&mut self) -> Frame {
-        let mut raw = self.backend.poll();
-        let now = std::time::Instant::now();
-        let dt = self
-            .last_poll
-            .replace(now)
-            .map_or(0.0, |t| (now - t).as_secs_f32());
-        // コントローラを保持していない手は、骨格から生成したコントローラで操作する（スケルタル入力）。
-        // 指を全部追跡している手（光学式ハンドトラッキング）は、ランタイムがコントローラとして提示していても骨格で操作する
-        // （ランタイムのピンチ → トリガー変換にはグラブ・小指ピンチが存在しない）。
-        // 両方ある手は、指の追跡精度で決定し、切り替え要求が連続してから切り替える（片方のみなら即座に切り替え）。
-        // コントローラが一瞬不可視だったため骨格にしていた手は、コントローラ復帰時に即座に戻す（待機中クリックがピンチ判定になる）。
-        for hand in [Hand::Left, Hand::Right] {
-            let skeleton = raw.hands.iter().find(|s| s.hand == hand);
-            let controller = raw.controllers.iter().any(|c| c.hand == hand);
-            let full = skeleton.is_some_and(|s| s.tracking == vr::FingerTracking::Full);
-            let want = skeleton.is_some() && (full || !controller);
-            let s = self.sources.entry(hand).or_insert(Source {
-                skeleton: want,
-                waited: 0,
-                fallback: want && !full,
-            });
-            let before = s.skeleton;
-            if skeleton.is_none() || !controller {
-                *s = Source {
-                    skeleton: want,
-                    waited: 0,
-                    fallback: want && !full,
-                };
-            } else if want == s.skeleton {
-                s.waited = 0;
-            } else if s.fallback {
-                *s = Source {
-                    skeleton: want,
-                    waited: 0,
-                    fallback: false,
-                };
-            } else {
-                s.waited += 1;
-                if s.waited >= SOURCE_SWITCH_FRAMES {
-                    (s.skeleton, s.waited) = (want, 0);
-                }
-            }
-            if s.skeleton != before {
-                logger::debug!("hand input source switched", hand = ?hand, skeleton = s.skeleton);
-            }
-        }
-        let bare: Vec<_> = raw
-            .hands
-            .iter()
-            .filter(|s| self.sources.get(&s.hand).is_some_and(|s| s.skeleton))
-            .map(|s| {
-                let mut c = input::hand_controller(s, raw.hmd, &self.hand);
-                let prev = self
-                    .inputs
-                    .get(&s.hand)
-                    .filter(|(p, _)| p == input::HAND_PROFILE)
-                    .map(|(_, state)| state);
-                self.filters
-                    .entry(s.hand)
-                    .or_default()
-                    .steady(&mut c, prev, dt, &self.hand);
-                c
-            })
-            .collect();
-        // ロストした・コントローラを保持した手のフィルタは破棄する（復帰時に前回の位置から追跡しない）。
-        self.filters
-            .retain(|hand, _| bare.iter().any(|c| c.hand == *hand));
-        self.grips
-            .retain(|hand, _| bare.iter().any(|c| c.hand == *hand));
-        let grips = raw
-            .hands
-            .iter()
-            .filter(|s| bare.iter().any(|c| c.hand == s.hand))
-            .map(
-                |s| match raw.hand_devices.iter().find(|(h, _)| *h == s.hand) {
-                    Some(&device) => device,
-                    None => (
-                        s.hand,
-                        self.grips.entry(s.hand).or_default().steady(s.grip(), dt),
-                    ),
-                },
-            )
-            .collect();
-        raw.controllers
-            .retain(|c| bare.iter().all(|b| b.hand != c.hand));
-        raw.controllers.extend(bare);
-        // 切断後や別機種への切り替え時に、古い押下状態を引き継がない。
-        self.inputs.retain(|hand, (profile, _)| {
-            raw.controllers
-                .iter()
-                .any(|c| c.hand == *hand && c.profile == *profile)
-        });
-        let controllers = raw
-            .controllers
-            .iter()
-            .map(|c| {
-                let prev = self.inputs.get(&c.hand).map(|(_, state)| state);
-                let state = input::map(c, prev);
-                let buttons =
-                    |s: &ControllerState| (s.select, s.grab, s.menu, s.shortcut, s.facing);
-                if prev.is_none_or(|p| buttons(p) != buttons(&state)) {
-                    logger::debug!("controller buttons", hand = ?c.hand, profile = c.profile,
-                    select = state.select, grab = state.grab, menu = state.menu,
-                    shortcut = state.shortcut, facing = ?state.facing, inputs = ?c.inputs);
-                }
-                self.inputs.insert(c.hand, (c.profile.clone(), state));
-                state
-            })
-            .collect();
-        Frame {
-            hmd: raw.hmd,
-            hmd_lost: raw.hmd_lost,
-            controllers,
-            hands: raw.hands,
-            trackers: raw.trackers,
-            batteries: raw.batteries,
-            quit: raw.quit,
-            stabilize_pointer: !raw.emulated,
-            tracked: !raw.emulated,
-            grips,
-        }
+        self.history.frame(self.backend.poll(), &self.hand)
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vr::{Quat, RawController, Vec2, Vec3, mock::MockBackend};
+    use input::SOURCE_SWITCH_FRAMES;
+    use vr::{Device, Hand, Pose, Quat, RawController, Vec2, Vec3, mock::MockBackend};
 
     fn controller(hand: Hand, profile: &str, inputs: &[(&str, f32)]) -> RawController {
         RawController {

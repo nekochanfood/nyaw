@@ -388,7 +388,7 @@ fn undocking_a_slot_child_pulls_it_away_from_its_parent() {
 
 #[test]
 fn grabbing_the_parent_moves_the_slot_child_and_resizes_nothing() {
-    const RESIZE: &str = subsystems::vr::RESIZE_INPUT;
+    const RESIZE: &str = vr::RESIZE_INPUT;
     let (mut vr, mut ov) = with_slot_child();
     let sizes = (ov.panel(0).size, ov.panel(1).size);
     // 親のみの領域をグラブすると上のスロット子をグラブした扱いになる。
@@ -559,7 +559,7 @@ fn nav_bar_eases_between_fixed_and_distance_scaling() {
 
 #[test]
 fn resizing_a_slot_child_keeps_its_bottom_on_the_parent() {
-    const RESIZE: &str = subsystems::vr::RESIZE_INPUT;
+    const RESIZE: &str = vr::RESIZE_INPUT;
     let (mut vr, mut ov) = with_slot_child();
     // 実際の画素密度でシャドウマージンを計算し、親と子の面が重ならないようにする。
     ov.panels[0].resolution = (1000, 1000);

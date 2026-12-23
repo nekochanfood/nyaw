@@ -23,6 +23,18 @@ pub(crate) fn setup() -> (Subsystems<MockBackend>, Overlay) {
     (vr, ov)
 }
 
+/// 入力を読み、オーバーレイを 1 フレーム進める。
+pub(crate) trait Tick {
+    fn tick(&mut self, vr: &mut Subsystems<MockBackend>);
+}
+
+impl Tick for Overlay {
+    fn tick(&mut self, vr: &mut Subsystems<MockBackend>) {
+        let frame = vr.poll();
+        self.tick_frame(&mut vr.backend, frame);
+    }
+}
+
 pub(crate) fn at(x: f32, y: f32, z: f32) -> Pose {
     Pose::new(Vec3::new(x, y, z), Quat::IDENTITY)
 }

@@ -120,14 +120,14 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 <!-- /coderabbit-ai-generated:v1 -->
 
 ```
-subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wrist など) ← main
+vr・input・rendering など ← overlay・subsystems ← kernel ← panels ← ui ← 画面 (dashboard / wrist など) ← main
 ```
 
 - **同じ層の中の依存**: 許可する組を検査に列挙する。層 4 は `design`・`i18n`・`panels` ← `gestures`・`guide`・`preferences` ← `ui` ← `plugins`・`updater` の順とし、`requests` は `design` と `panels` が、`profiler` は `panels` と `ui` が使う。
 - **テストの依存**: 開発用の依存も同じ規則に従う。上の層のクレートと組み合わせるテストは、層 7 の `scenarios` に置く。
 - **カーネルとサブシステムの関係**: カーネルは設定およびフレーム進行の目的で `subsystems` を参照する。Subsystems 内部の依存順序は `os ← vr ← input / rendering`、`os ← keyboard`、`os ← apps / desktop / update`、`os ← media / notifications / ime`、`apps ← desktop / media / notifications`（アプリ情報の解決は `apps` にまとめ、Linux の起動だけ `desktop` が持つため）とし、上位層への逆参照は行わない。`audio` は他サブシステムに依存せず、位置計算には `glam` を用いる。`desktop` は `vr` に依存せず、画像の型は基盤の `pixels` を `vr` と共有する。部分クレート同士では、`compositor` が `os` に、`monado` が `openxr_scene` に、`diagnostics` が `vr`・`input`・`update`・`audio` に依存する（いずれも下位への依存）。`media` と `notifications` の `os` 依存は Linux 限定である。
 - **OS 機能へのアクセス**: OS の API（プロセス・ファイル・通信、`windows` クレートなど）を直接呼べるのは、サブシステム・カーネル（内部部品の `kernel/overlay` を除く）・`logger`・`testkit`・`scenarios`・`studio`・`features`・ブート層（`src/main.rs` の `windows_subsystem` 属性と `build.rs` の Windows 資源の埋め込みに限る）だけである。上位層（UI や画面など）が OS の機能を使うときは、サブシステムの関数（`kernel` の再エクスポート経由）か、カーネルへの依頼（パネルへの操作は `PanelCommand`、システムへの要求は `Request`）を通す。必要な関数がなければ、先にサブシステムへ追加する。この規則は `clippy.toml` の `disallowed-methods` / `disallowed-types` が検査する（後述の「OS 機能の禁止の仕組み」）。
-- **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
+- **型の共通語彙**: UI 層、画面、`testkit` が参照する下位の型は、`kernel` の再エクスポート経由で取得する。カーネルが使わないサブシステム（`net`・`update`・`diagnostics`）は再エクスポートせず、使うクレートが直接依存する。`overlay` は `vr` の型（`Pose` など）を共通語彙として直接利用してよい。
 - **横断クレートの例外**: `logger` はすべての層から直接参照できる唯一の横断クレートである。ただし、`logger` 自体はワークスペース内の自前クレートに一切依存しない。
 - **OS キーボードの依存**: Linux の `desktop` は、コンポジタの配列を配列データベースで特定するため `keyboard` を参照する（`keyboard ← desktop`）。
 - **寸法と動きの値**: パネルの寸法と、動きの長さと緩急は nyaw の見た目を決めるため、`design` が持つ。Panther は、値の型と、値に沿って動かす仕組みだけを持つ。`overlay` はパネルの移動や余白の計算にも同じ値を使うため、`ui` が `overlay::Style` にまとめ、`Shell::style` で渡す。

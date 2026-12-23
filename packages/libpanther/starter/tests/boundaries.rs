@@ -92,7 +92,7 @@ fn allowed(from: &str, to: &str) -> bool {
         return false;
     };
     match to {
-        "overlay" => return from == "kernel",
+        "overlay" | "subsystems" => return from == "kernel",
         "compositor" => return from == "desktop",
         "monado" => return from == "vr",
         "openxr_scene" => return matches!(from, "vr" | "monado"),
@@ -114,11 +114,8 @@ fn allowed(from: &str, to: &str) -> bool {
                     | "desktop"
                     | "media"
                     | "notifications"
-                    | "update"
-                    | "diagnostics"
                     | "apps"
                     | "wm"
-                    | "net"
                     | "ime"
             ) | ("diagnostics", "vr" | "input" | "update" | "audio")
                 | ("vr", "os" | "openxr_scene" | "monado")
@@ -167,5 +164,7 @@ fn rejects_reverse_and_internal_dependencies() {
     assert!(!allowed("kernel", "compositor"));
     assert!(!allowed("panels", "overlay"));
     assert!(!allowed("requests", "panels"));
+    assert!(!allowed("subsystems", "net"));
+    assert!(!allowed("overlay", "subsystems"));
     assert!(!allowed("new_crate", "kernel"));
 }

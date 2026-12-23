@@ -10,13 +10,14 @@ use std::time::Instant;
 use animation::{Animation, Transition};
 pub use animation::{Curve, Ease};
 pub use metrics::PanelMetrics;
-use subsystems::{Subsystems, desktop::Cursor, rendering::Surface, vr};
+use pixels::Cursor;
+use rendering::Surface;
 
 use vr::{Device, Hand, HandSkeleton, Mat3, OverlayId, Pose, Quat, Vec2, Vec3, VrBackend, VrError};
 
 mod lazy_follow;
+pub use input::ControllerState;
 pub use lazy_follow::LazyFollow;
-pub use subsystems::ControllerState;
 
 mod corner;
 mod dock;
@@ -42,8 +43,8 @@ use frame::*;
 use geometry::*;
 pub use geometry::{Area, anchored, approach, facing};
 pub use gesture::{Drag, Gesture, Gestures, Mark, Snapshot, Steer, View};
+pub use input::Frame;
 use pointers::*;
-pub use subsystems::Frame;
 
 #[cfg(test)]
 mod test_util;
@@ -434,11 +435,11 @@ pub enum PointerEvent {
     },
     DownButton {
         pos: Vec2,
-        button: subsystems::input::ClickButton,
+        button: input::ClickButton,
     },
     UpButton {
         pos: Vec2,
-        button: subsystems::input::ClickButton,
+        button: input::ClickButton,
     },
     Scroll {
         pos: Vec2,
@@ -469,7 +470,7 @@ pub struct UiEvent {
 struct HandState {
     hover: Option<PanelId>,
     select: bool,
-    button: subsystems::input::ClickButton,
+    button: input::ClickButton,
     grab_held: bool,
     /// 前 tick でトリガー押下中だったか（押下開始検出用）。
     pressed: bool,

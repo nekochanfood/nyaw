@@ -592,7 +592,7 @@ fn trigger_and_move_scales_grabbed_panel_in_place() {
 #[test]
 fn resize_input_scales_only_the_grabbed_panel() {
     let (mut vr, mut ov) = setup();
-    const RESIZE: &str = subsystems::vr::RESIZE_INPUT;
+    const RESIZE: &str = vr::RESIZE_INPUT;
     let resize = |r| [("squeeze/value", 1.0), (RESIZE, r)];
     controller(&mut vr, Pose::IDENTITY, &resize(0.0));
     settle(&mut vr, &mut ov);
@@ -641,7 +641,7 @@ fn grabbing_without_resize_input_keeps_an_out_of_range_size() {
         ov.panel(0).size
     );
     // 拡大縮小の入力があれば、範囲に収める。
-    const RESIZE: &str = subsystems::vr::RESIZE_INPUT;
+    const RESIZE: &str = vr::RESIZE_INPUT;
     controller(
         &mut vr,
         at(0.3, 0.0, 0.0),
@@ -753,7 +753,7 @@ fn grabbing_a_panel_with_an_anchor_turns_the_anchor_to_the_head() {
 /// 基準を持つパネルを掴んで大きさを変えると、基準も大きさに合わせて動く（キーボードのホームポジションに付いたまま）。
 #[test]
 fn resizing_moves_the_grab_anchor_with_the_panel() {
-    const RESIZE: &str = subsystems::vr::RESIZE_INPUT;
+    const RESIZE: &str = vr::RESIZE_INPUT;
     let (mut vr, mut ov) = setup();
     ov.set_grab_anchor(0, Some(Pose::new(Vec3::X * 0.3, Quat::IDENTITY)));
     controller(&mut vr, Pose::IDENTITY, &[("squeeze/value", 1.0)]);

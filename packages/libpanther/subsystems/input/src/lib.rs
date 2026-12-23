@@ -2,6 +2,9 @@
 //! オーバーレイ層が理解する少数のアクションに変換する。コントローラ追加 = [`PROFILES`] に 1 行追加。
 //! この層より上でプロファイル名を参照してはならない。
 
+mod frame;
+pub use frame::{Frame, History, SOURCE_SWITCH_FRAMES};
+
 use vr::{Facing, Hand, HandSkeleton, Mat3, Pose, Quat, RawController, TIPS, Vec2, Vec3};
 
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]

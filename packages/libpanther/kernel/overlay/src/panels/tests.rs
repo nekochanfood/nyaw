@@ -225,7 +225,7 @@ fn docking_a_held_panel_gives_it_the_dock_size() {
 /// 値で掛かる（手の中では縮尺を掛けた値。手の中の小さいパネルを、下限が勝手に広げない）。
 #[test]
 fn resizing_in_the_hand_carries_over_to_the_world() {
-    const RESIZE: &str = subsystems::vr::RESIZE_INPUT;
+    const RESIZE: &str = vr::RESIZE_INPUT;
     let (mut vr, mut ov) = setup();
     let before = ov.panel(0).size;
     ov.attach_to_hand(&mut vr.backend, 0, Hand::Left);
@@ -344,7 +344,7 @@ fn lengths_given_to_a_held_panel_are_in_hand_space() {
 /// リサイズ中にロックするとサイズもグラブ前に復帰する。手持ちパネルの調整取り消し。
 #[test]
 fn locking_mid_grab_undoes_the_resize() {
-    const RESIZE: &str = subsystems::vr::RESIZE_INPUT;
+    const RESIZE: &str = vr::RESIZE_INPUT;
     let (mut vr, mut ov) = setup();
     ov.attach(&mut vr.backend, 0, Device::Hmd, at(0.0, 0.0, -1.0));
     let before = ov.panel(0).size;

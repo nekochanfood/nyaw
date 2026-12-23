@@ -210,7 +210,7 @@ impl Overlay {
             let (surface, sent) = match self.os_cursors.entry(hand) {
                 std::collections::hash_map::Entry::Occupied(e) => e.into_mut(),
                 std::collections::hash_map::Entry::Vacant(e) => {
-                    let key = format!("{}.os-cursor.{hand:?}", subsystems::os::app().id);
+                    let key = format!("{}.os-cursor.{hand:?}", os::app().id);
                     match Surface::new(vr, &key, 0.01, Pose::IDENTITY) {
                         Ok(mut s) => {
                             s.set_sort(vr, CURSOR_SORT);
@@ -264,7 +264,7 @@ pub(crate) fn tooltip_step(hand: Hand) -> u32 {
 }
 
 /// OS カーソルを収める正方形の辺長（元画素単位）。ホットスポット位置によらず画像全体が収まるサイズ。
-fn canvas_px(image: &subsystems::desktop::Icon) -> u32 {
+fn canvas_px(image: &pixels::Icon) -> u32 {
     image.width.max(image.height).max(1) * 2
 }
 

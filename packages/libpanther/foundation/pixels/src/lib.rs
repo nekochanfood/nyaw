@@ -1,7 +1,26 @@
 //! 表示サーバーが書き込んだ画像を、CPU で並べ替えずに GPU へ取り込むための型。画面を取り込む側（`desktop`）と、
-//! VR ランタイムへ送る側（`vr`）が受け渡す。
+//! VR ランタイムへ送る側（`vr`）が受け渡す。アイコンとカーソルの絵の型も持つ。
 
-use std::{fmt, sync::Mutex};
+use std::{
+    fmt,
+    sync::{Arc, Mutex},
+};
+
+/// アイコンの画像（RGBA、ストレートアルファ）。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Icon {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Arc<[u8]>,
+}
+
+/// OS のマウスカーソル。映像には含めず、上位層がポインタの代わりに描画する。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Cursor {
+    pub image: Icon,
+    /// 指している点（画像の左上からの画素）。
+    pub hotspot: (u32, u32),
+}
 
 /// 外部の画像の画素の並び。名前はメモリ上のバイト順（DRM の fourcc とは逆順になる）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

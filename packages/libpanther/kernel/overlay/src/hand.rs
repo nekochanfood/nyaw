@@ -492,12 +492,12 @@ impl Overlay {
             let event = if c.select {
                 st.button = c.click_button;
                 match st.button {
-                    subsystems::input::ClickButton::Left => PointerEvent::Down { pos },
+                    input::ClickButton::Left => PointerEvent::Down { pos },
                     button => PointerEvent::DownButton { pos, button },
                 }
             } else {
                 match st.button {
-                    subsystems::input::ClickButton::Left => PointerEvent::Up { pos },
+                    input::ClickButton::Left => PointerEvent::Up { pos },
                     button => PointerEvent::UpButton { pos, button },
                 }
             };

@@ -14,9 +14,11 @@ Memory;         // 画像の置き場所（DMA-BUF か共有メモリ）
 HostMemory;     // 共有メモリ上の画像の位置
 ExternalImage;  // 書き込み元へ返すまで保持する画像
 ImportFormats;  // GPU が取り込める形式
+Icon;           // アイコンの絵（RGBA）。`apps` と `desktop` が再エクスポートする
+Cursor;         // OS のカーソルの絵と指す点。`desktop` が作り、`overlay` が描く
 ```
 
-`vr` はこれらを再エクスポートする。上位層は `vr`（`kernel` の再エクスポート経由）から参照する。
+`vr` は外部の画像の型を再エクスポートする。上位層は `vr`（`kernel` の再エクスポート経由）から参照する。
 
 ## 共有メモリの安全性
 

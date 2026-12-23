@@ -1,6 +1,6 @@
 use super::*;
 use crate::test_util::*;
-use subsystems::vr::mock::MockOverlay;
+use vr::mock::MockOverlay;
 
 const GRAB: [(&str, f32); 1] = [("squeeze/value", 1.0)];
 const LIMITS: ResizeLimits = ResizeLimits {
