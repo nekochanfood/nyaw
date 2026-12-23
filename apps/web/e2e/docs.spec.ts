@@ -1,6 +1,6 @@
 import { expect, type Page, test } from "@playwright/test";
 
-import { gotoStill, waitForFonts, watchErrors } from "./helpers";
+import { fixFrameTime, gotoStill, waitForFonts, watchErrors } from "./helpers";
 
 const article = (page: Page) => page.locator("#nd-page");
 const title = (page: Page) => article(page).getByRole("heading", { level: 1 });
@@ -10,7 +10,9 @@ const boxOf = async (page: Page, selector: string) =>
 
 /** 動きを減らさずにページを開き、読み込み画面が消えて、本文のフェードインが終わるまで待つ */
 async function gotoMoving(page: Page, path: string) {
-  await page.goto(path);
+  // Windows の WebKit は、動画のあるページで load イベントを出さない
+  await page.goto(path, { waitUntil: "domcontentloaded" });
+  await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
   await expect(page.locator("#loading-screen")).toBeHidden();
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
   await waitForFonts(page);
@@ -351,25 +353,6 @@ test("カテゴリの線は 1 本で、開いているページの点で終わ�
       .locator("> [data-category-line]"),
   ).toHaveCSS("height", "0px");
 });
-
-/**
- * 以後の描画の時刻を、実際の間隔にかかわらず一定の刻みで進める。実際の時刻で動かすと、遅い実行環境
- * ではコマが飛び、途中の状態や長さが現れない
- */
-const fixFrameTime = (page: Page, stepMs = 16) =>
-  page.evaluate((stepMs) => {
-    const frame = window.requestAnimationFrame.bind(window);
-    let time = performance.now();
-    let last = 0;
-    window.requestAnimationFrame = (callback) =>
-      frame((real) => {
-        // 同じ描画で呼ぶ関数には、同じ時刻を渡す
-        if (real !== last) time += stepMs;
-        last = real;
-        callback(time);
-      });
-    performance.now = () => time;
-  }, stepMs);
 
 test("カテゴリの外のページへ移ると、点を下から 1 つずつ消灯して線を戻す", async ({
   page,
@@ -1140,17 +1123,24 @@ test("ページ一覧をスクロールして閉じても、ボタンの絵は�
     document.activeElement!.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     );
-    await new Promise((done) => setTimeout(done, 100));
+    // 閉じる動きが始まり、面の下側が切り取られるまで待つ。決まった時間だけ待つと、混んだ CI ではまだ閉じ始めていない
+    const cut = () => {
+      const inset = getComputedStyle(el)
+        .clipPath.split(" round")[0]
+        .match(/[\d.]+px/g);
+      return inset?.[2] ? parseFloat(inset[2]) : 0;
+    };
+    const deadline = performance.now() + 5000;
+    while (el.style.overflowY !== "hidden" || cut() < 20) {
+      if (!el.isConnected || performance.now() > deadline) throw new Error("not closing");
+      await new Promise(requestAnimationFrame);
+    }
     const middle = (target: Element) => {
       const box = target.getBoundingClientRect();
       return box.top + box.height / 2;
     };
     // 箱の下側で切り取られた分を除き、見えている面の中心と比べる
-    const inset = getComputedStyle(el)
-      .clipPath.split(" round")[0]
-      .match(/[\d.]+px/g);
-    const bottom = inset?.[2] ? parseFloat(inset[2]) : 0;
-    return middle(el.querySelector("[data-menu-icon]")!) - (middle(el) - bottom / 2);
+    return middle(el.querySelector("[data-menu-icon]")!) - (middle(el) - cut() / 2);
   });
   expect(Math.abs(gap)).toBeLessThan(1);
 });
@@ -1221,7 +1211,10 @@ test("メニューを開いたまま画面を狭めても、増えたボタン�
   const notch = page.locator('[data-notch="top-left"]').first();
   await expect(notch).toHaveAttribute("data-extend", "56");
   const pages = buttons.nth(1);
-  expect(await pages.evaluate((el) => el.getBoundingClientRect().bottom)).toBeLessThanOrEqual(0);
+  // ボタンは行き過ぎてから止まる。動きの途中でもちょうど定位置を通るコマで data-extend が付くので、止まるまで待つ
+  await expect
+    .poll(() => pages.evaluate((el) => el.getBoundingClientRect().bottom))
+    .toBeLessThanOrEqual(0);
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await page.mouse.move(200, 600);
@@ -1572,6 +1565,19 @@ test("入れ子のカテゴリを閉じると、線はパネルと一緒にそ�
 /** 「For users」の線が開いているページの点で止まり、入れ子のカテゴリを開く動きも終わるまで待つ */
 async function waitLineStill(page: Page, list: ReturnType<Page["locator"]>) {
   const height = () => usersLine(list).evaluate((el) => el.getBoundingClientRect().height);
+  // 開き始めは、パネルの高さが 0 で線も動かない。混んだ CI ではこの間が 300ms を超え、止まったように見えるので、
+  // パネルが中身の高さまで開ききるのを先に待つ
+  await expect
+    .poll(() =>
+      list
+        .locator("[data-nav-panel]")
+        .evaluateAll((panels) =>
+          panels.every(
+            (panel) => Math.abs(panel.getBoundingClientRect().height - panel.scrollHeight) < 1,
+          ),
+        ),
+    )
+    .toBe(true);
   await expect
     .poll(async () => {
       const first = await height();

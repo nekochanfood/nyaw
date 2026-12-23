@@ -59,3 +59,24 @@ export async function waitForFonts(page: Page) {
 export async function waitForShown(page: Page, path: string) {
   await expect(page.locator("[data-page]")).toHaveAttribute("data-page", path);
 }
+
+/**
+ * 以後の描画の時刻を、実際の間隔にかかわらず一定の刻みで進める。実際の時刻で動かすと、遅い実行環境
+ * ではコマが飛び、途中の状態や長さが現れない。ページの中で実行する（`fixFrameTime`、`page.addInitScript`）
+ */
+export function stepFrames(stepMs: number) {
+  const frame = window.requestAnimationFrame.bind(window);
+  let time = performance.now();
+  let last = 0;
+  window.requestAnimationFrame = (callback) =>
+    frame((real) => {
+      // 同じ描画で呼ぶ関数には、同じ時刻を渡す
+      if (real !== last) time += stepMs;
+      last = real;
+      callback(time);
+    });
+  performance.now = () => time;
+}
+
+/** 開いているページで、以後の描画の時刻を一定の刻みで進める */
+export const fixFrameTime = (page: Page, stepMs = 16) => page.evaluate(stepFrames, stepMs);
