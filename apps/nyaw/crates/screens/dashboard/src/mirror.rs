@@ -422,7 +422,10 @@ pub(crate) fn launch_spec(
     let stash = dashboard.clone();
     let spec = PanelSpec::spawn(from, move |panel, _, cx: &mut Context<Mirror>| {
         if docked {
-            ui::dock(panel, cx);
+            match &dashboard {
+                Some(dashboard) => dock_opened(dashboard, panel, cx),
+                None => ui::dock(panel, cx),
+            }
         }
         // 起動を押した時点でバーにボタンを出す（ウィンドウが出るまで待たない）。
         if let Some(dashboard) = &dashboard {
@@ -635,7 +638,10 @@ pub(crate) fn mirror_spec(
                 let _ = dashboard.update(cx, |d, cx| d.show_stream(panel, cx));
             }
         } else if docked {
-            ui::dock(panel, cx);
+            match &dashboard {
+                Some(dashboard) => dock_opened(dashboard, panel, cx),
+                None => ui::dock(panel, cx),
+            }
         }
         Mirror::new(panel, Some(source), None, dashboard, cx)
     };

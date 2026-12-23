@@ -745,14 +745,14 @@ fn the_window_left_behind_reopens_from_its_button(cx: &mut TestAppContext) {
     assert!(source.is_some_and(|s| s.same_target(&editor)));
     queued(cx, 7);
     bar.update(cx, |d, cx| d.activate(&stream_key(7), cx));
-    assert!(
-        queued(cx, 7).contains(&PanelCommand::Hide(true)),
-        "はめていた配信はしまう"
-    );
     let spec = cx.update(|cx| cx.default_global::<PanelControl>().spawns.pop().unwrap());
     let (_reopened, wcx) = cx.add_window_view(|window, cx| {
         Waiter(spec.build(11, window, cx).downcast::<Mirror>().unwrap())
     });
+    assert!(
+        take_commands(wcx, 7).contains(&PanelCommand::Hide(true)),
+        "はめていた配信はしまう"
+    );
     assert_eq!(
         take_commands(wcx, 11)
             .into_iter()

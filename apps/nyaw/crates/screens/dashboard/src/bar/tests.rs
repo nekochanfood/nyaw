@@ -110,6 +110,35 @@ fn opening_shows_nothing_and_buttons_toggle_docked_screens(cx: &mut TestAppConte
     assert_eq!(cx.update(|_, cx| bar.read(cx).current(cx)), None);
 }
 
+/// 画面を開くのを頼んだだけでは、はめている配信をしまわない（枚数の上限で開けなければ、そのまま残る）。開けたときに、
+/// その時点ではまっている配信を、閉じずにしまう。
+#[gpui::test]
+fn the_docked_stream_is_stashed_only_when_the_screen_opens(cx: &mut TestAppContext) {
+    let (bar, cx) = cx.add_window_view(|_, cx| {
+        cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
+        Dashboard::new(1, summon, summon, cx)
+    });
+    bar.update(cx, |d, cx| {
+        d.add_stream(4, SourceKind::Screen, "Display 1".into(), None, false, cx);
+        d.add_stream(5, SourceKind::Window, "Editor".into(), None, false, cx);
+    });
+    cx.update(|_, cx| ui::dock(4, cx));
+    bar.update(cx, |d, cx| d.toggle(Page::Settings, cx));
+    assert_eq!(
+        cx.update(|_, cx| ui::docked(cx)),
+        Some(4),
+        "まだ開いていない"
+    );
+    assert!(!commands(cx, 4).contains(&PanelCommand::Hide(true)));
+    // 開くのを待つ間に、別の配信をはめた。
+    bar.update(cx, |d, cx| d.toggle_stream(5, cx));
+    open_spawned(cx, 2);
+    assert_eq!(cx.update(|_, cx| ui::docked(cx)), Some(2));
+    let five = commands(cx, 5);
+    assert!(five.contains(&PanelCommand::Hide(true)));
+    assert!(!five.contains(&PanelCommand::Close), "配信は閉じない");
+}
+
 /// 取り外して独立させた画面のボタンを押下しても、新規に開かずに再ドッキングする。クローズ済みなら新規に開く。
 #[gpui::test]
 fn undocked_screen_is_docked_again_instead_of_opened_twice(cx: &mut TestAppContext) {

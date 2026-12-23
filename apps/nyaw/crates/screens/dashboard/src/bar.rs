@@ -59,6 +59,14 @@ fn track_bar_button(
     el.into_any_element()
 }
 
+/// 開いた画面 `id` をはめる。はめていた配信は、閉じずにしまう（ほかの画面は、入れ替わりに閉じる）。
+/// 開くのを頼んだときではなく、パネルができてから呼ぶ。枚数の上限で開けなければ今の画面を残し、待つ間にはめ替えた配信も
+/// 閉じずにしまうため。
+pub(crate) fn dock_opened(dashboard: &WeakEntity<Dashboard>, id: PanelId, cx: &mut App) {
+    let _ = dashboard.update(cx, |d, cx| d.stash_docked(cx));
+    ui::dock(id, cx);
+}
+
 impl Dashboard {
     pub(crate) fn new(
         panel: PanelId,
@@ -399,10 +407,6 @@ impl Dashboard {
             Target::Source(source) => {
                 let resident = source.kind == SourceKind::Screen;
                 let icon = stream.icon.clone();
-                // 常駐しない配信は、開くとすぐにはめる（はめていた配信は、閉じずにしまう）。
-                if !resident {
-                    self.stash_docked(cx);
-                }
                 let dashboard = Some(cx.weak_entity());
                 let spec = mirror_spec(source, icon, dashboard, self.panel, resident, true);
                 cx.default_global::<PanelControl>().spawns.push(spec);
@@ -652,12 +656,10 @@ impl Dashboard {
                 }
                 _ => None,
             };
-            // ドッキング中の配信はクローズせず非表示化する（他の画面は、次の画面と入れ替わりにクローズする）。
-            self.stash_docked(cx);
             let dashboard = cx.weak_entity();
             let tracked = page.clone();
             let opened = Box::new(move |id, cx: &mut App| {
-                ui::dock(id, cx);
+                dock_opened(&dashboard, id, cx);
                 let _ = dashboard.update(cx, |d, cx| d.track(tracked, id, cx));
             });
             let spec = match page {
@@ -756,9 +758,6 @@ impl Dashboard {
             }
             let same_app = mirror_of_app(&source, cx);
             let docked = same_app.is_none() && !self.hidden(cx);
-            if docked {
-                self.stash_docked(cx);
-            }
             let shown = |id: &PanelId| {
                 cx.global::<PanelControl>()
                     .panels
