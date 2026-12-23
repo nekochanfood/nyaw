@@ -65,7 +65,6 @@ audio = { path = "subsystems/audio" }
 media = { path = "subsystems/media" }
 notifications = { path = "subsystems/notifications" }
 update = { path = "subsystems/update" }
-net = { path = "subsystems/net" }
 kernel = { path = "kernel", default-features = false }
 subsystems = { path = "subsystems", default-features = false }
 vr = { path = "subsystems/vr", default-features = false }

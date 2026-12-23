@@ -1,4 +1,5 @@
 use super::*;
+use crate::test_util::Tick;
 use kernel::Subsystems;
 use kernel::vr::{RawController, mock::MockBackend};
 

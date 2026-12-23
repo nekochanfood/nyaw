@@ -137,7 +137,8 @@ fn the_docked_coach_is_where_the_overlay_puts_it() {
             }),
         );
         for _ in 0..3 {
-            ov.tick(&mut vr);
+            let frame = vr.poll();
+            ov.tick_frame(&mut vr.backend, frame);
         }
         let want = coach_pose(Spot::Docked, distance, height);
         let got = ov.panel(coach).pose;

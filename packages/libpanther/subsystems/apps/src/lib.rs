@@ -9,11 +9,7 @@ mod windows;
 
 #[cfg(any(test, feature = "test-support"))]
 use std::sync::Mutex;
-use std::{
-    fmt,
-    sync::{Arc, mpsc},
-    thread,
-};
+use std::{fmt, sync::mpsc, thread};
 
 pub use pixels::Icon;
 

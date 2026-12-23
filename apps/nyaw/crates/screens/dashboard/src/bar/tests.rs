@@ -63,7 +63,8 @@ fn docked_at(distance: f32, height: f32) -> Vec3 {
         }),
     );
     for _ in 0..3 {
-        ov.tick(&mut vr);
+        let frame = vr.poll();
+        ov.tick_frame(&mut vr.backend, frame);
     }
     let s = ov.panel(screen).pose;
     let want = Vec3::new(0.0, HEIGHT_ORIGIN + height, -distance);

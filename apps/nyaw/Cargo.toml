@@ -43,7 +43,6 @@ diagnostics = { path = "../../packages/libpanther/subsystems/diagnostics" }
 net = { path = "../../packages/libpanther/subsystems/net" }
 update = { path = "../../packages/libpanther/subsystems/update" }
 kernel = { path = "../../packages/libpanther/kernel", default-features = false }
-vr = { path = "../../packages/libpanther/subsystems/vr", default-features = false }
 panels = { path = "../../packages/libpanther/panels" }
 plugins = { path = "crates/plugins" }
 ui = { path = "crates/ui" }
