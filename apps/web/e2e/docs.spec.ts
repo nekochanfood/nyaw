@@ -1247,8 +1247,8 @@ test("ドキュメントを離れると、並びのボタンをしまい、凹�
   const pages = page.locator("header").getByRole("button", { name: "Pages" });
   await expect(pages).toBeVisible();
   await expect.poll(extend).toBe(56);
-  await page.getByRole("contentinfo").getByRole("link", { name: "Support" }).click();
-  await expect(page).toHaveURL(/\/en\/support$/);
+  await page.getByRole("contentinfo").getByRole("link", { name: "Donate" }).click();
+  await expect(page).toHaveURL(/\/en\/donate$/);
   await expect(pages).toHaveCount(0);
   await expect(page.locator("[data-outline-trigger]")).toHaveCount(0);
   expect(await extend()).toBe(0);

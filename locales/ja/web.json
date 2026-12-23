@@ -7,14 +7,14 @@
     "not_found_title": "ページが見つかりません",
     "about_title": "概要",
     "about_description": "画面のミラーリングや手首での通知の確認など、VR で使える nyaw の機能を紹介します。",
-    "support_title": "サポート",
-    "support_description": "nyaw の使い方の案内と、不具合の報告や質問の送り先です。"
+    "donate_title": "寄付",
+    "donate_description": "nyaw の開発と無料配布を続けるため、GitHub Sponsors で寄付を受け付けています。"
   },
   "nav": {
     "about": "概要",
     "download": "ダウンロード",
     "docs": "ドキュメント",
-    "support": "サポート",
+    "donate": "寄付",
     "github": "GitHub",
     "skip": "本文へ移動",
     "language": "言語を変更",
@@ -39,7 +39,7 @@
     "support_label": "開発への参加",
     "support_heading": "nyaw の開発を支えるには",
     "support_body": "nyaw は個人で開発しています。不具合の報告や改善の提案、開発への参加、寄付を通じて、開発を支援できます。",
-    "support_more": "くわしく見る",
+    "support_more": "寄付する",
     "highlights_heading": "nyaw の主な機能",
     "highlights_prev": "前の特徴",
     "highlights_next": "次の特徴",
@@ -101,5 +101,11 @@
   "not_found": {
     "title": "ページが見つかりません",
     "home": "ホームに戻る"
+  },
+  "donate": {
+    "heading": "nyaw の開発を支える",
+    "body": "nyaw は個人で開発している無料の VR オーバーレイです。これからも不具合を直し、新しい機能を届けられるよう、寄付で応援していただけるとうれしいです。",
+    "action": "GitHub Sponsors で寄付する",
+    "note": "寄付は任意です。どなたでも無料ですべての機能を使えます。"
   }
 }

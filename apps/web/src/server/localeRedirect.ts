@@ -2,6 +2,7 @@ import { isLocale, type Locale, negotiateLocale, switchLocale } from "@/i18n/con
 
 /** 名前を変えたページの、言語を除いた古いパスと新しいパス */
 const MOVED: Record<string, string> = {
+  "/support": "/donate",
   "/features": "/about",
   "/docs/plugins": "/docs/plugins/overview",
   "/docs/faq": "/docs/support",

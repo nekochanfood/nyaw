@@ -35,22 +35,22 @@ test("メニューのボタンを押すと、面がボタンの大きさから�
   const button = await trigger.boundingBox();
   await trigger.click();
   const panel = page.locator("[data-menu-panel]");
-  await expect(panel.getByRole("link", { name: "Support" })).toBeVisible();
+  await expect(panel.getByRole("link", { name: "Donate" })).toBeVisible();
   await expect
     .poll(async () => (await panel.boundingBox())?.width ?? 0)
     .toBeGreaterThan(button!.width * 3);
   await expect.poll(async () => (await panel.boundingBox())?.height ?? 0).toBeGreaterThan(200);
 });
 
-test("メニューと、フッターから、サポートのページへ移る", async ({ page }) => {
+test("メニューと、フッターから、寄付のページへ移る", async ({ page }) => {
   await gotoStill(page, "/en");
   await page.getByRole("button", { name: "Open menu" }).click();
-  await page.getByRole("dialog").getByRole("link", { name: "Support" }).click();
-  await expect(page).toHaveURL(/\/en\/support$/);
-  await waitForShown(page, "/support");
+  await page.getByRole("dialog").getByRole("link", { name: "Donate" }).click();
+  await expect(page).toHaveURL(/\/en\/donate$/);
+  await waitForShown(page, "/donate");
   await gotoStill(page, "/en");
-  await page.getByRole("contentinfo").getByRole("link", { name: "Support" }).click();
-  await expect(page).toHaveURL(/\/en\/support$/);
+  await page.getByRole("contentinfo").getByRole("link", { name: "Donate" }).click();
+  await expect(page).toHaveURL(/\/en\/donate$/);
 });
 
 test("動きがあるときも、読み込み画面、ページの入れ替えの順に進み、最後はページが見える", async ({
@@ -119,7 +119,7 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
   assertNoErrors();
 });
 
-test("ダウンロードへの退出中に選んだサポートページに留まる", async ({ page }) => {
+test("ダウンロードへの退出中に選んだ寄付ページに留まる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.route("**/_serverFn/**", (route) =>
     route.fulfill({ json: { result: { os: "windows", releases: null } } }),
@@ -131,15 +131,15 @@ test("ダウンロードへの退出中に選んだサポートページに留�
   const footer = page.getByRole("contentinfo");
   await footer.getByRole("link", { name: "Download" }).dispatchEvent("click");
   await expect(page.locator(".bubbles[data-bubbles-out]")).toBeAttached();
-  await footer.getByRole("link", { name: "Support" }).dispatchEvent("click");
-  await waitForShown(page, "/support");
+  await footer.getByRole("link", { name: "Donate" }).dispatchEvent("click");
+  await waitForShown(page, "/donate");
 
   // ロゴの退出が終わり、先に押したリンクの処理が再開できるところまで待つ
   await expect.poll(() => logo.evaluate((el) => el.style.opacity)).toBe("0");
   await page.evaluate(
     () => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))),
   );
-  await expect(page).toHaveURL(/\/en\/support$/);
+  await expect(page).toHaveURL(/\/en\/donate$/);
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
 });
 

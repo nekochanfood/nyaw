@@ -12,8 +12,8 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as LocaleRouteImport } from './routes/$locale'
 import { Route as LocaleIndexRouteImport } from './routes/$locale/index'
 import { Route as LocaleAboutRouteImport } from './routes/$locale/about'
+import { Route as LocaleDonateRouteImport } from './routes/$locale/donate'
 import { Route as LocaleDownloadRouteImport } from './routes/$locale/download'
-import { Route as LocaleSupportRouteImport } from './routes/$locale/support'
 import { Route as LocaleDocsSplatRouteImport } from './routes/$locale/docs/$'
 
 const LocaleRoute = LocaleRouteImport.update({
@@ -31,14 +31,14 @@ const LocaleAboutRoute = LocaleAboutRouteImport.update({
   path: '/about',
   getParentRoute: () => LocaleRoute,
 } as any)
+const LocaleDonateRoute = LocaleDonateRouteImport.update({
+  id: '/donate',
+  path: '/donate',
+  getParentRoute: () => LocaleRoute,
+} as any)
 const LocaleDownloadRoute = LocaleDownloadRouteImport.update({
   id: '/download',
   path: '/download',
-  getParentRoute: () => LocaleRoute,
-} as any)
-const LocaleSupportRoute = LocaleSupportRouteImport.update({
-  id: '/support',
-  path: '/support',
   getParentRoute: () => LocaleRoute,
 } as any)
 const LocaleDocsSplatRoute = LocaleDocsSplatRouteImport.update({
@@ -50,15 +50,15 @@ const LocaleDocsSplatRoute = LocaleDocsSplatRouteImport.update({
 export interface FileRoutesByFullPath {
   '/$locale': typeof LocaleRouteWithChildren
   '/$locale/about': typeof LocaleAboutRoute
+  '/$locale/donate': typeof LocaleDonateRoute
   '/$locale/download': typeof LocaleDownloadRoute
-  '/$locale/support': typeof LocaleSupportRoute
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
 }
 export interface FileRoutesByTo {
   '/$locale/about': typeof LocaleAboutRoute
+  '/$locale/donate': typeof LocaleDonateRoute
   '/$locale/download': typeof LocaleDownloadRoute
-  '/$locale/support': typeof LocaleSupportRoute
   '/$locale': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
 }
@@ -66,8 +66,8 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/$locale': typeof LocaleRouteWithChildren
   '/$locale/about': typeof LocaleAboutRoute
+  '/$locale/donate': typeof LocaleDonateRoute
   '/$locale/download': typeof LocaleDownloadRoute
-  '/$locale/support': typeof LocaleSupportRoute
   '/$locale/': typeof LocaleIndexRoute
   '/$locale/docs/$': typeof LocaleDocsSplatRoute
 }
@@ -76,23 +76,23 @@ export interface FileRouteTypes {
   fullPaths:
     | '/$locale'
     | '/$locale/about'
+    | '/$locale/donate'
     | '/$locale/download'
-    | '/$locale/support'
     | '/$locale/'
     | '/$locale/docs/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/$locale/about'
+    | '/$locale/donate'
     | '/$locale/download'
-    | '/$locale/support'
     | '/$locale'
     | '/$locale/docs/$'
   id:
     | '__root__'
     | '/$locale'
     | '/$locale/about'
+    | '/$locale/donate'
     | '/$locale/download'
-    | '/$locale/support'
     | '/$locale/'
     | '/$locale/docs/$'
   fileRoutesById: FileRoutesById
@@ -124,18 +124,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof LocaleAboutRouteImport
       parentRoute: typeof LocaleRoute
     }
+    '/$locale/donate': {
+      id: '/$locale/donate'
+      path: '/donate'
+      fullPath: '/$locale/donate'
+      preLoaderRoute: typeof LocaleDonateRouteImport
+      parentRoute: typeof LocaleRoute
+    }
     '/$locale/download': {
       id: '/$locale/download'
       path: '/download'
       fullPath: '/$locale/download'
       preLoaderRoute: typeof LocaleDownloadRouteImport
-      parentRoute: typeof LocaleRoute
-    }
-    '/$locale/support': {
-      id: '/$locale/support'
-      path: '/support'
-      fullPath: '/$locale/support'
-      preLoaderRoute: typeof LocaleSupportRouteImport
       parentRoute: typeof LocaleRoute
     }
     '/$locale/docs/$': {
@@ -150,16 +150,16 @@ declare module '@tanstack/react-router' {
 
 interface LocaleRouteChildren {
   LocaleAboutRoute: typeof LocaleAboutRoute
+  LocaleDonateRoute: typeof LocaleDonateRoute
   LocaleDownloadRoute: typeof LocaleDownloadRoute
-  LocaleSupportRoute: typeof LocaleSupportRoute
   LocaleIndexRoute: typeof LocaleIndexRoute
   LocaleDocsSplatRoute: typeof LocaleDocsSplatRoute
 }
 
 const LocaleRouteChildren: LocaleRouteChildren = {
   LocaleAboutRoute: LocaleAboutRoute,
+  LocaleDonateRoute: LocaleDonateRoute,
   LocaleDownloadRoute: LocaleDownloadRoute,
-  LocaleSupportRoute: LocaleSupportRoute,
   LocaleIndexRoute: LocaleIndexRoute,
   LocaleDocsSplatRoute: LocaleDocsSplatRoute,
 }

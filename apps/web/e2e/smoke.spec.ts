@@ -56,7 +56,7 @@ test.describe("言語の振り分け", () => {
   });
 });
 
-for (const path of ["/en", "/ja", "/en/about", "/ja/download", "/en/support"]) {
+for (const path of ["/en", "/ja", "/en/about", "/ja/download", "/en/donate"]) {
   test(`${path} がエラーなく開く`, async ({ page }) => {
     const assertNoErrors = watchErrors(page);
     await gotoStill(page, path);
@@ -78,7 +78,7 @@ test("どのページも本文を角丸のカードで囲み、ブランドの�
     await expect(card).not.toHaveCSS("border-bottom-left-radius", "0px");
     await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   }
-  for (const path of ["/en/about", "/en/support", "/en/docs"]) {
+  for (const path of ["/en/about", "/en/donate", "/en/docs"]) {
     await gotoStill(page, path);
     await expect(card).not.toHaveAttribute("data-brand");
     await expect(card).not.toHaveCSS("border-bottom-left-radius", "0px");
@@ -87,11 +87,11 @@ test("どのページも本文を角丸のカードで囲み、ブランドの�
   }
 });
 
-test("メニューから、ダウンロード、サポート、ホームへ移る", async ({ page }) => {
+test("メニューから、ダウンロード、寄付、ホームへ移る", async ({ page }) => {
   await gotoStill(page, "/en");
   for (const [name, url] of [
     ["Download", /\/en\/download$/],
-    ["Support", /\/en\/support$/],
+    ["Donate", /\/en\/donate$/],
     ["Home", /\/en$/],
   ] as const) {
     await page.getByRole("button", { name: "Open menu" }).click();
@@ -169,3 +169,14 @@ test("About のスクロールの地は動きを減らす設定では表示し�
   await expect(fade).toHaveCSS("opacity", "1");
   await expect(fade).toHaveCSS("animation-name", "none");
 });
+
+for (const locale of ["en", "ja"]) {
+  test(`/${locale}/donate から開発者の GitHub Sponsors へ案内する`, async ({ page }) => {
+    await gotoStill(page, `/${locale}/donate`);
+    await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+    await expect(page.getByRole("link", { name: /GitHub Sponsors/ })).toHaveAttribute(
+      "href",
+      "https://github.com/sponsors/nekochanfood",
+    );
+  });
+}

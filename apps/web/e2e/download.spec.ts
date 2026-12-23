@@ -17,7 +17,7 @@ async function openDownload(page: Page, os: Os, releases: Releases | null = { st
   await page.route("**/_serverFn/**", (route) =>
     route.fulfill({ json: { result: { os, releases } } }),
   );
-  await page.goto("/en/support", { waitUntil: "domcontentloaded" });
+  await page.goto("/en/donate", { waitUntil: "domcontentloaded" });
   await page.locator("html[data-hydrated]").waitFor({ state: "attached" });
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
   await page.getByRole("contentinfo").getByRole("link", { name: "Download" }).press("Enter");
@@ -152,7 +152,7 @@ for (const available of ["Windows", "Linux"] as const) {
 
 test("途中で動きを減らす設定にしても、街並みと操作欄は表示する", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/en/support", { waitUntil: "domcontentloaded" });
+  await page.goto("/en/donate", { waitUntil: "domcontentloaded" });
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("contentinfo").getByRole("link", { name: "Download" }).click();
