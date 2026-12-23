@@ -54,16 +54,16 @@ pub fn main() {
         for wrist in [101, 102] {
             ctl.panels.entry(wrist).or_default().status.gazed = true;
         }
-        let open = |panel, wrist, cx: &mut gpui::App| {
-            open_panel_window(cx, toast::RES_PX, move |_, cx| {
+        let open = |panel, wrist, res, cx: &mut gpui::App| {
+            open_panel_window(cx, res, move |_, cx| {
                 cx.new(|cx| toast::Toast::new(panel, wrist, cx))
             })
             .expect("cannot open panel window")
         };
         let windows = [
-            ("hud", open(10, 100, cx)),
-            ("wrist", open(11, 101, cx)),
-            ("wrist-hover", open(12, 102, cx)),
+            ("hud", open(10, 100, toast::HUD_RES_PX, cx)),
+            ("wrist", open(11, 101, toast::RES_PX, cx)),
+            ("wrist-hover", open(12, 102, toast::RES_PX, cx)),
         ];
         cx.default_global::<PanelControl>().notifications = Arc::from([
             note(
@@ -116,7 +116,12 @@ pub fn main() {
                         let frame = cx
                             .update_window(window.into(), |_, window, cx| capture(window, cx))
                             .expect("window is closed");
-                        last = frame.ok().filter(|f| f.width == toast::RES_PX.0);
+                        let width = if name == "hud" {
+                            toast::HUD_RES_PX.0
+                        } else {
+                            toast::RES_PX.0
+                        };
+                        last = frame.ok().filter(|f| f.width == width);
                     }
                     out.borrow_mut()
                         .push((format!("{name}-{state}"), last.expect("captured")));

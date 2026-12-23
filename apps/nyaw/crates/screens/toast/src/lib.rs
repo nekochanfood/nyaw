@@ -20,8 +20,8 @@ use design::components::{
 };
 use design::{PANEL_MARGIN, Theme, font_size, radius, spacing};
 use gpui::{
-    AnyElement, Bounds, Context, FontWeight, IntoElement, Pixels, SharedString, Window, canvas,
-    div, prelude::*, px, rgba,
+    AnyElement, Bounds, Context, IntoElement, Pixels, SharedString, Window, canvas, div,
+    prelude::*, px, rgba,
 };
 use kernel::subsystems::notifications::Notification;
 use kernel::vr::{Device, Fov, Pose, Quat, Vec2, Vec3};
@@ -33,11 +33,15 @@ use ui::{PanelControl, PanelSpec};
 pub use flow::Place;
 use flow::{Flow, Scene};
 
-/// パネルの解像度（px）。コンテンツは表示位置側（HUD はアンカー端、手首・ダッシュボードは下部）に寄せ、残りは透明。
+/// 手首・ダッシュボードでのパネルの解像度（px）。コンテンツは下部に寄せ、残りは透明。
 pub const RES_PX: (u32, u32) = (420, 600);
+/// HUD でのパネルの解像度（px）。コンテンツはアンカー端に寄せ、残りは透明。1 行は見出しの長さに合わせて伸び縮みし、
+/// この幅（影の余白を除いて 588px）で止まる。視野の狭い HMD のセーフエリア（左右 14°。[`HUD_DISTANCE`] 先で約 589px）
+/// に、等倍で収まる最大の幅にした。透明な所もレーザーを受けるので、手首・ダッシュボードではこの幅にしない。
+pub const HUD_RES_PX: (u32, u32) = (636, 600);
 /// 表示位置ごとの密度（px/m）。すべての位置でダッシュボード画面と同程度の見た目サイズとなるよう、遠い HUD は低密度、
-/// 近い手首は高密度に設定する。HUD は視界の端でも気づけるようやや大きめにする。
-const HUD_PX_PER_M: f32 = 600.0;
+/// 近い手首は高密度に設定する。HUD はほかの 1 行の HUD（QR コードのガイドなど）と同じ大きさに見せる。
+const HUD_PX_PER_M: f32 = components::HUD_PX_PER_RAD / HUD_DISTANCE;
 const WRIST_PX_PER_M: f32 = 3000.0;
 const DASHBOARD_PX_PER_M: f32 = 1000.0;
 /// HUD の頭からの距離（m）。
@@ -47,8 +51,6 @@ const WRIST_TILT: f32 = 0.3;
 /// 表示上限数（超過分は「ほか n 件」として表示）。
 const HUD_ROWS: usize = 3;
 const CARD_ROWS: usize = 3;
-/// HUD のアイコンの一辺（px）。
-const HUD_ICON: f32 = 28.0;
 /// カード群がイン・アウト時にスライドする距離（px）。
 const SLIDE_PX: f32 = 56.0;
 /// 追加されたカードが上部からドロップインする距離（px）。
@@ -69,16 +71,16 @@ pub fn spec(wrist: PanelId, opened: impl FnOnce(PanelId, &mut gpui::App) + 'stat
         );
         Toast::new(panel, wrist, cx)
     })
-    .sized(size(HUD_PX_PER_M), RES_PX)
+    .sized(hud_size(), HUD_RES_PX)
     .locked()
     .without_resize()
     // 常駐パネルで、表示位置は自律的に決定する（閉じる・移動の対象外）。ナビゲーションバーは付与しない。
     .without_nav_bar()
 }
 
-/// 密度 `px_per_m` での大きさ（m。等倍）。
-fn size(px_per_m: f32) -> Vec2 {
-    Vec2::new(RES_PX.0 as f32, RES_PX.1 as f32) / px_per_m
+/// HUD でのパネルの大きさ（m。等倍）。
+fn hud_size() -> Vec2 {
+    Vec2::new(HUD_RES_PX.0 as f32, HUD_RES_PX.1 as f32) / HUD_PX_PER_M
 }
 
 /// 頭部基準の HUD 配置位置。コンテンツ外縁（パネル端から影余白の内側）が、両目の確実可視範囲 `safe`
@@ -86,7 +88,7 @@ fn size(px_per_m: f32) -> Vec2 {
 // ponytail: 頭へ向けて回した分、外の端は 1° ほど外へずれる。セーフエリアの余裕（視野の 40%）に収まるので詰めない。
 pub fn hud_pose(anchor: NotificationAnchor, safe: Fov, scale: f32) -> Pose {
     let (sx, sy) = anchor.side();
-    let half = size(HUD_PX_PER_M) * scale / 2.0 - Vec2::splat(PANEL_MARGIN / HUD_PX_PER_M * scale);
+    let half = hud_size() * scale / 2.0 - Vec2::splat(PANEL_MARGIN / HUD_PX_PER_M * scale);
     let d = HUD_DISTANCE;
     let edge = |s: f32, neg: f32, pos: f32, half: f32| {
         if s > 0.0 {
@@ -279,12 +281,11 @@ impl Toast {
 
     /// 非表示のパネルを `next` に配置してフェードインする。カードは上から順に積まれる。
     fn show(&mut self, place: Place, next: Target, now: Instant, cx: &mut Context<Self>) {
-        let height = RES_PX.1 as f32
-            / match place {
-                Place::Hud => HUD_PX_PER_M,
-                Place::Wrist => WRIST_PX_PER_M,
-                _ => DASHBOARD_PX_PER_M,
-            };
+        let (res, px_per_m) = match place {
+            Place::Hud => (HUD_RES_PX, HUD_PX_PER_M),
+            Place::Wrist => (RES_PX, WRIST_PX_PER_M),
+            _ => (RES_PX, DASHBOARD_PX_PER_M),
+        };
         let mut commands = match next {
             // 頭部アタッチ前に、現在の頭部前方に配置しておく（頭部追従非対応のランタイム（novr）ではその位置に留まる）。
             Target::Hud(pose) => vec![
@@ -297,7 +298,11 @@ impl Toast {
                 PanelCommand::PassThrough(false),
             ],
         };
-        commands.extend([PanelCommand::FitHeight(height), PanelCommand::Hide(false)]);
+        commands.extend([
+            PanelCommand::Resize(res.0, res.1),
+            PanelCommand::FitHeight(res.1 as f32 / px_per_m),
+            PanelCommand::Hide(false),
+        ]);
         ui::commands(self.panel, commands, cx);
         (self.target, self.place, self.phase) = (Some(next), place, Phase::In(now));
         // 前の位置のカードは引き継がず、新しい位置で上から順に積み直す。
@@ -356,26 +361,35 @@ impl Toast {
         }
     }
 
-    /// HUD の 1 行: アイコンと見出し（1 行、長い場合は省略表示）。非インタラクティブ。
+    /// HUD の 1 行: アイコンと見出し（1 行、長い場合は省略表示）。非インタラクティブ。余白と間隔は、ほかの 1 行の HUD と
+    /// 同じ寸法（[`components::HUD_MARK`]）で決める。
     fn pill(&mut self, theme: &Theme, n: &Notification) -> AnyElement {
         let id = n.id;
         let image = self.icons.of(n);
         components::card_panel_fit(theme)
             .debug_selector(move || format!("toast-hud-{id}"))
             .max_w_full()
+            .h(px(components::NAV_BAR_HEIGHT))
             .flex()
             .items_center()
-            .gap(px(spacing::SM))
-            .px(px(spacing::LG))
-            .py(px(spacing::MD))
+            .px(px(spacing::SM))
             .rounded(px(radius::FULL))
-            .child(ui::notification::icon(image, HUD_ICON))
             .child(
                 div()
+                    .flex_none()
+                    .size(px(components::HUD_MARK))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(ui::notification::icon(image, components::HUD_ICON)),
+            )
+            .child(
+                div()
+                    .debug_selector(move || format!("toast-hud-title-{id}"))
                     .min_w_0()
                     .truncate()
+                    .mr(px(components::HUD_GAP))
                     .text_size(px(font_size::MD))
-                    .font_weight(FontWeight::BOLD)
                     .child(ui::notification::title(n)),
             )
             .into_any_element()
