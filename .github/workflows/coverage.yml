@@ -37,7 +37,8 @@ jobs:
     needs: mozc
     # 変換エンジンを用意できなくても、ほかのテストは計測する
     if: ${{ !cancelled() }}
-    timeout-minutes: 60
+    # Linux の nyaw は、Panther も計測するため 1 時間近くかかる
+    timeout-minutes: 120
     defaults:
       run:
         shell: bash
