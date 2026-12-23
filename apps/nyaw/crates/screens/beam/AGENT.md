@@ -24,7 +24,7 @@ VR コントローラのポインタ光線、カーソル、ドラッグ操作�
 - **共有する値**: 線の太さ（`design::BRACKET_LINE_PX`）とパネル面から角枠の外側までの幅（`design::BRACKET_PAD_PX`。面と線の間に線の太さの 2 倍の隙間を空ける）は、オーバーレイ層も配置に使うので `design` に置く。
 - **線の端**: 丸める（`LineCap::Round`。GPUI が再エクスポートしないので lyon を直接使う）。
 - **色**: `bracket::color` が、強調する（ドッキングが成立する）なら強調色、それ以外は無彩色を返す。
-- **検証**: 線端とレーザーの手元側の端が丸いことは、`ui` の GPU テスト（`cargo test -p ui --test gpu -- stroke_caps`）が実際に描いた画素で確かめる。
+- **検証**: 線端とレーザーの手元側の端が丸いことは、GPU テスト（`cargo test -p scenarios --test gpu -- stroke_caps`）が実際に描いた画素で確かめる。
 
 ## 主な公開 API
 

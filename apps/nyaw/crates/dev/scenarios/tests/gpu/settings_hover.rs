@@ -1,5 +1,5 @@
 //! 設定画面をホバーしているときの描画の重さ（ベンチマーク）。名前をそのまま指定したときだけ実行する:
-//! `cargo test -p ui --test gpu -- --ignored settings_hover`。
+//! `cargo test -p scenarios --test gpu -- --ignored settings_hover`。
 //!
 //! 本番の描画ループで、中身の軽いカテゴリ（一般）、重いカテゴリ（外観）、テーマの一覧の設定画面を並べ、それぞれのサイドバーと本体を
 //! 行き来して指す区間ごとに、プロファイラの段階ごとの時間を集計する（集計は keyboard_hands と同じ）。ホバーの色の

@@ -1,4 +1,4 @@
-//! Stress test (benchmark). Not run by default: `cargo test -p ui --test gpu -- --ignored stress`。
+//! Stress test (benchmark). Not run by default: `cargo test -p scenarios --test gpu -- --ignored stress`。
 //! Runs the novr emulator (no window, but composites every frame) on the production `ui::run_with` under heavy load and
 //! aggregates the profiler's per-stage times per phase. As a lead for optimization, the cost is split into three:
 //!

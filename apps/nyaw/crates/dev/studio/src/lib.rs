@@ -1,7 +1,7 @@
 //! 撮影: ウェブサイトなどに載せる UI の絵と動画を、アプリを実際に動かして撮る仕組みのうち、アプリに触れない部分。
 //! 台本（[`script`]）、パネルの見分け（[`roles`]）、画像（[`image`]）、パネルの並びの書き出し（[`scene`]）、録画の絵
-//! （[`film`]）、ffmpeg での動画と画像の読み書き（[`media`]）。アプリを動かして台本を実行するのは ui の GPU テスト
-//! （`crates/ui/tests/gpu/studio`）。台本の書き方は `apps/web/studio/README.md`。
+//! （[`film`]）、ffmpeg での動画と画像の読み書き（[`media`]）。アプリを動かして台本を実行するのは
+//! `src/bin/studio`。台本の書き方は `apps/web/studio/README.md`。
 
 pub mod film;
 pub mod image;

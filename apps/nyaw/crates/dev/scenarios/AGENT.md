@@ -4,7 +4,7 @@
 
 ## 責務
 
-nyaw の画面を [`testkit`](../../../../../packages/libpanther/testkit/AGENT.md) のキットで操作する E2E シナリオテストと、nyaw として実ランタイムを導入するコマンドを持つ。開発専用であり、本番バイナリには含まれない。nyaw の画面と設定を参照するため、ライセンスは MPL-2.0 とする。
+nyaw の画面を実 GPU で描くテスト、[`testkit`](../../../../../packages/libpanther/testkit/AGENT.md) のキットで画面を操作する E2E シナリオテスト、nyaw として実ランタイムを導入するコマンドを持つ。開発専用であり、本番バイナリには含まれない。nyaw の画面と設定を参照するため、ライセンスは MPL-2.0 とする。
 
 ## 主な公開 API
 
@@ -29,6 +29,17 @@ cargo test -p scenarios --test scenarios -- lying:: --nocapture
 ```
 
 頭の前に出すパネルを足したら、`every_panel_is_usable` にも足す。
+
+## 実 GPU を用いたテスト
+
+`tests/gpu/` は、本番のフレームループと GPU で画面を描き、結果の画像の検証と、フレームの時間の計測を行う。GPUI のアプリは 1 プロセスで 1 回しか起動できないため、ケースごとに子プロセスを起動する。
+
+- **実 GPU 描画検証 (look)**: `cargo test -p scenarios --test gpu -- --ignored look` を実行し、テーマやアクセントカラーごとの描画結果を画像ファイル（`target/tmp/look-*.bmp`）に出力して検証する。
+- **アクセシビリティ検証 (a11y)**: `cargo test -p scenarios --test gpu -- --ignored a11y` を実行し、各スケール設定下におけるフォント描画の整合性を検査する。
+- **チュートリアルの通し確認 (tutorial)**: `cargo test -p scenarios --test gpu -- --ignored tutorial` を実行し、本番のフレームループで wrist・ダッシュボード・セットアップを動かして、セットアップの完了からチュートリアルの完了までを「次へ」で通す。各手順のエミュレーター画面を `target/tmp/tutorial-*.bmp` に書き出す。セットアップの完了、ショートカットの二回押しが数えられたこと、チュートリアルの開始と終了は、決まった時間を待たずにアプリの状態を確かめて待つ（遅いランナーでも通るように、数えられなければ押し直す）。
+- **負荷ストレステスト (stress)**: `cargo test -p scenarios --test gpu -- --ignored stress` を実行し、多数のパネルやアニメーション動作時における FPS、フレーム落ち率、各処理フェーズの平均および p95 処理時間を計測する。
+- **両手のキーボードの計測 (keyboard_hands)**: `cargo test -p scenarios --test gpu -- --ignored keyboard_hands` で、仮想キーボードを片手・両手で指したとき（静止・揺らす・キーをなぞる）の FPS、フレーム落ち率、各処理フェーズの時間を計測し、`target/tmp/keyboard_hands.txt` に書き出す。
+- **設定画面のホバーの計測 (settings_hover)**: `cargo test -p scenarios --test gpu -- --ignored settings_hover` で、中身の軽いカテゴリ（一般）、重いカテゴリ（外観）、同梱のテーマを読み込んだテーマの一覧の設定画面を並べ、サイドバーと本体をなぞったときの同じ値を計測し、`target/tmp/settings_hover.txt` に書き出す。どちらの計測も、描き直したフレームの数（`drawn`）と、描き直したフレームだけの組み立ての時間（`draw/drawn`。1 回の描き直しの重さ）を出す。
 
 ## 実ランタイムを用いた E2E テスト
 

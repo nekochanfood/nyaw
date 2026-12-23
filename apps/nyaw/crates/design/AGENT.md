@@ -99,7 +99,7 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 ## テスト手法
 
 - **単体・統合テスト**: テーマ補間計算（`accent::tests`）、テキストレイアウト（`tests/text.rs`）、カルーセル挙動（`tests/carousel.rs`）、Markdown 解析（`tests/markdown.rs`）を網羅する。
-- **実描画検証**: `cargo test -p ui --test gpu -- --ignored look` を通じて、各種テーマやパーソナルカラーを適用したコンポーネントの描画結果画像（`target/tmp/look-*.bmp`）を出力し、視覚的な整合性を確認する。
+- **実描画検証**: `cargo test -p scenarios --test gpu -- --ignored look` を通じて、各種テーマやパーソナルカラーを適用したコンポーネントの描画結果画像（`target/tmp/look-*.bmp`）を出力し、視覚的な整合性を確認する。
 
 ## 動きを減らす設定
 

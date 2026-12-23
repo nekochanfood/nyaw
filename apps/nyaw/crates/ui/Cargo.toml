@@ -21,22 +21,6 @@ logger.workspace = true
 # 言語のコードから、その言語での名前を引く（キーボードの一覧）。
 isolang = { version = "2.4", features = ["local_names"] }
 
+# 画面のクレートには依存しない（画面を組み合わせるテストは crates/dev/scenarios に置く）
 [dev-dependencies]
-app_shell.workspace = true
 kernel = { workspace = true, features = ["novr", "test-support"] }
-vr = { workspace = true, features = ["test-support", "novr"] }
-testing.workspace = true
-guide.workspace = true
-settings.workspace = true
-beam.workspace = true
-wrist.workspace = true
-setup.workspace = true
-dashboard = { workspace = true, features = ["test-support"] }
-plugins.workspace = true
-toast.workspace = true
-
-# 実プラットフォーム + GPU を使用する E2E テスト（tests/gpu）。GUI はメインスレッド上で動作するため独自の main を持つ。
-# 各テストケースを子プロセスとして起動する。ストレステスト等は `-- --ignored` 指定時のみ実行する。
-[[test]]
-name = "gpu"
-harness = false

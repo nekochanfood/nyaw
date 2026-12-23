@@ -94,7 +94,7 @@ fn find_bar(cx: &mut gpui::App) -> Option<gpui::AnyWindowHandle> {
 
 pub(crate) fn save(frame: &ui::Frame, path: &str) {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../target/tmp")
+        .join("../../../target/tmp")
         .join(path);
     let mut bmp = vec![0u8; 54];
     bmp[..2].copy_from_slice(b"BM");

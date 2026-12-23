@@ -17,15 +17,19 @@ identity.workspace = true
 [dev-dependencies]
 app_shell.workspace = true
 beam.workspace = true
-dashboard.workspace = true
+dashboard = { workspace = true, features = ["test-support"] }
 design.workspace = true
+gpui_platform = { workspace = true, features = ["test-support"] }
 guide.workspace = true
+i18n.workspace = true
 logger.workspace = true
 plugins.workspace = true
 preferences.workspace = true
+profiler.workspace = true
 settings.workspace = true
 setup.workspace = true
 testing.workspace = true
+toast.workspace = true
 updater.workspace = true
 wrist.workspace = true
 # 更新のシナリオが、ループバックの一覧を取得元にする（update::fake）
@@ -34,6 +38,12 @@ update = { workspace = true, features = ["test-support"] }
 # runtimes の配信の計測（NYAW_E2E_DESKTOP）で、XWayland のウィンドウを塗り替え続けて画面を動かす。
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 x11rb = "0.14"
+
+# 実プラットフォーム + GPU を使用するテスト（tests/gpu）。GUI はメインスレッド上で動作するため独自の main を持つ。
+# 各テストケースを子プロセスとして起動する。ストレステスト等は `-- --ignored` 指定時のみ実行する。
+[[test]]
+name = "gpu"
+harness = false
 
 # E2E on real runtimes. The launched runtime reads environment variables, so run it from a single-threaded custom main
 [[test]]

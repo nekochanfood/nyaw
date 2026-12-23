@@ -138,7 +138,7 @@ subsystems ← overlay ← kernel ← panels ← ui ← 画面 (dashboard / wris
 リポジトリのルートの `clippy.toml` は、標準ライブラリのプロセス・ファイル・通信の API（`std::process::Command`、`std::fs::*`、`std::net::*`）と、`ureq`・gpui の OS 機能（`App::open_url` など）の使用を禁止する。CI の `cargo clippy --workspace --all-targets -- -D warnings` が違反を検出する。上位層は `windows` クレートに依存していないため、その API を呼ぶコードはコンパイルできない。
 
 - **許可する側の設定**: clippy は設定ファイルを継承・結合せず、クレートのディレクトリから親へ向かって最初に見つけた 1 つだけを使う。そのため `libpanther/kernel`・`libpanther/foundation/logger`・`libpanther/subsystems`・`libpanther/testkit`・`crates/dev/scenarios`・`crates/dev/studio`・`crates/dev/features` は、OS の機能以外の規則（URL を開く処理の制限）だけを複製した `clippy.toml` を持つ。ルートの規則を変えたら複製も揃える。許可するクレートの下に置いた許可しないクレート（`libpanther/kernel/overlay`）は、親の設定を引き継がないようにルートの `clippy.toml` 全体を複製し、テスト（`tests/clippy_config.rs`）で一致を検査する。
-- **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`ui/tests/gpu` の画像出力など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
+- **ビルドスクリプトとテスト**: 上位層のビルドスクリプト（コード生成）と、ファイルやプロセスを使うテスト（`tests/boundaries.rs` など）は、ファイルや関数の先頭に `#![allow(clippy::disallowed_methods, clippy::disallowed_types)]` と理由のコメントを置く。アプリ本体のコードには置かない。
 
 ### フィーチャーによる依存の制御
 
@@ -264,7 +264,7 @@ panels::run_shell
 - **メインスレッドの非同期化**: ファイル入出力、画像のデコード、フォント読み込み、重い計算処理をメインスレッドのフレームループ内で直接実行することを禁止する。これらはバックグラウンドスレッドで実行し、結果をチャンネル経由で受け取る。処理がフレームに間に合わない場合は、前フレームの状態を維持して描画を進める。
 - **データ並列化の推進**: 画素処理や行単位の走査など、相互に独立した処理はスレッドプールを利用して並列化する。たとえば、novr における画面合成処理は画面を水平帯に分割し、`std::thread::scope` を用いて並列実行することで処理時間を大幅に削減している。
 - **タイマー精度の確保**: フレーム周期の待機には、OS による丸め誤差の影響を受けない手段を用いる。Windows 環境の通常スリープはミリ秒単位の精度が出ないため、`os::precise_timers` を通じてタイマー分解能を 1ms に引き上げ、バックグラウンドスレッドで高精度な待機を行う。
-- **計測に基づく最適化**: 推測による最適化を避け、ストレステスト（`cargo test -p ui --test gpu -- --ignored stress`）およびプロファイラ（`--profile`）の実測値に基づいて判断する。改修を行う際は、改修前後の実測数値をコミットメッセージに記録する。
+- **計測に基づく最適化**: 推測による最適化を避け、ストレステスト（`cargo test -p scenarios --test gpu -- --ignored stress`）およびプロファイラ（`--profile`）の実測値に基づいて判断する。改修を行う際は、改修前後の実測数値をコミットメッセージに記録する。
 - **デバッグビルド時のシェーダーコンパイル抑制**: GPUI の Windows 実装は、debug-assertions が有効な場合にウィンドウ生成ごとに HLSL シェーダーを実行時コンパイルするため、1 枚あたり約 180ms の遅延が発生する。これを防ぐため、`Cargo.toml` の `[profile.dev.package.gpui_windows]` において最適化レベルを指定している。
 
 ## 開発規約
@@ -314,9 +314,9 @@ panels::run_shell
 
 - **ワークスペース全体のテスト実行**: `apps/nyaw/` と `packages/libpanther/` のそれぞれで `cargo test --workspace` を実行する。ビルドには cmake および C++ コンパイラが必要となる。CI 環境では `cargo fmt --check`、`cargo clippy`、`cargo test` が並列ジョブとして実行される。`cargo clippy` と `cargo test` は Windows と Linux の両方で実行する。OS ごとの実装はその OS でしかコンパイルされないためである。
 - **vendor のテスト**: 改変版の GPUI のテストは、[`packages/libpanther/README.md`](../../packages/libpanther/README.md) の「vendor のテスト」を参照する。
-- **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Windows の `ime` の mozc のテスト（`windows.yml`）と、Linux の `monado` の `fake_libmonado`（C コンパイラが必要で、背景スレッドの検証は Linux のみ）と `audio` の `fake_phonon`、Linux の `vr` の `gpu` の取り込みと転送（DMA-BUF の取り込みは lavapipe に拡張が無くスキップされる）と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`PANTHER_X11_SERVER=xvfb`）、`desktop` のドラッグ＆ドロップのテスト（Linux は `tests/linux_drag.sh` を Xvfb と画面の無い sway で、Windows は `tests/windows_drag.rs`）、`ui/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
+- **CI で実行しないテスト**: 次のテストは CI の環境では実行できないか、実行に時間がかかる。関係するコードを変えたら、手元で `--ignored` を付けて実行する。`#[ignore]` のテストのうち CI で実行するのは、`audio` の `steam_audio_spatializes_with_hrtf` と、Windows の `ime` の mozc のテスト（`windows.yml`）と、Linux の `monado` の `fake_libmonado`（C コンパイラが必要で、背景スレッドの検証は Linux のみ）と `audio` の `fake_phonon`、Linux の `vr` の `gpu` の取り込みと転送（DMA-BUF の取り込みは lavapipe に拡張が無くスキップされる）と novr の `hidden_panel_upload_replaces_gpu_texture`（Xvfb）、`desktop` の `tests/linux_capture.rs` の X11 のテスト（Xvfb。`PANTHER_X11_SERVER=xvfb`）、`desktop` のドラッグ＆ドロップのテスト（Linux は `tests/linux_drag.sh` を Xvfb と画面の無い sway で、Windows は `tests/windows_drag.rs`）、`scenarios/tests/gpu` の一部のケース（lavapipe。`.github/workflows/ci.yml` の「Test GPU rendering」）だけである。
   - 実際の VR ランタイムを起動する: `scenarios/tests/runtimes.rs`、`kernel/overlay/tests/animation_runtime.rs`
-  - 実際の描画先（GPU）を使う: `ui/tests/gpu` のうち CI で実行しないケース（`site`（描画の倍率を変えられるのは Windows だけで、Linux ではスキップする）、`stress`、`anim_cost`、両手で指したときの仮想キーボードの描画を測る `keyboard_hands`、設定画面のホバーの描画を測る `settings_hover`、Windows でしか動かない `guide` と `novr_keys`）
+  - 実際の描画先（GPU）を使う: `scenarios/tests/gpu` のうち CI で実行しないケース（`site`（描画の倍率を変えられるのは Windows だけで、Linux ではスキップする）、`stress`、`anim_cost`、両手で指したときの仮想キーボードの描画を測る `keyboard_hands`、設定画面のホバーの描画を測る `settings_hover`、Windows でしか動かない `guide` と `novr_keys`）
   - 対話中のデスクトップ、表示サーバー、OS の状態を使う: `desktop` の `tests/windows_capture.rs`、`tests/linux_capture.rs` の portal のテスト、`tests/wayland_compositor.rs` の `#[ignore]` のテストと起動のテスト、`scenarios` の `desktop_stream`、`os` のキーボード、`notifications` の実機検証
   - 音声の出力デバイスを使う: `audio` の `output_device_plays_to_the_end`
   - GitHub と通信して nyaw を実際にインストールする: `scenarios` の `update`

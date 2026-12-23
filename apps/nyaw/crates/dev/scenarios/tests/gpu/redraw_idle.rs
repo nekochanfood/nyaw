@@ -1,5 +1,5 @@
 //! 触らずに置いたとき、パネルが描き直されないこと（イベントのときだけ描くこと）を確かめる。
-//! `cargo test -p ui --test gpu -- --ignored redraw_idle`
+//! `cargo test -p scenarios --test gpu -- --ignored redraw_idle`
 use crate::common;
 
 use std::collections::BTreeMap;

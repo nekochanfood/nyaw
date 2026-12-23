@@ -157,7 +157,7 @@ jobs:
       - if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'apps/nyaw' }}
         continue-on-error: true
         run: |
-          cargo test --locked -p ui --test gpu --no-fail-fast -- --ignored a11y dock_magnet emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod rotation round_clip setup_intro stroke_caps superellipse test_panels || true
+          cargo test --locked -p scenarios --test gpu --no-fail-fast -- --ignored a11y dock_magnet emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod rotation round_clip setup_intro stroke_caps superellipse test_panels || true
       # テストが失敗しても、実行できた範囲の結果を残す
       - name: Report
         if: ${{ !cancelled() }}

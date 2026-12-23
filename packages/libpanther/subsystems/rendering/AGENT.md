@@ -72,4 +72,4 @@ GPUI のフレームでの描画は読み戻さない。描いたウィンドウ
 
 `cargo test -p rendering --all-features` を実行し、ピクセルフォーマット変換、アルファブレンド処理、追従フォールバック、およびリソース解放後の更新抑止ロジックを検証する。
 
-Linux の描画ホストの描画結果は、nyaw の ui の GPU テスト（`apps/nyaw/` で `cargo test -p ui --test gpu -- --ignored`）で検証する。シェーダーとレコードのレイアウトは vendor/gpui_wgpu のテストで検証する（vendor はワークスペース外のため、`vendor/gpui_wgpu/Cargo.toml` の先頭の手順で実行する）。
+Linux の描画ホストの描画結果は、nyaw の GPU テスト（`apps/nyaw/` で `cargo test -p scenarios --test gpu -- --ignored`）で検証する。シェーダーとレコードのレイアウトは vendor/gpui_wgpu のテストで検証する（vendor はワークスペース外のため、`vendor/gpui_wgpu/Cargo.toml` の先頭の手順で実行する）。

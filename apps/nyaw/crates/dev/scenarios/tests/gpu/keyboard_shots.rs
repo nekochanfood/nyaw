@@ -7,7 +7,7 @@
 //! `XKB_DEFAULT_LAYOUT`・`XKB_DEFAULT_VARIANT` は配列を選ぶ指定ではなく、アプリが受け取った配列が意図した配列と
 //! 一致するかを照合する指定になる（違えば失敗する）。
 //!
-//! `cargo test -p ui --test gpu -- --ignored keyboard_shots`
+//! `cargo test -p scenarios --test gpu -- --ignored keyboard_shots`
 use crate::{
     common,
     keyboard::{on_app, on_app_within, save, wait},
@@ -224,7 +224,7 @@ fn os_layout(remote: &Sender<ui::Remote>) -> Option<(String, String)> {
 /// `target/tmp` にある、印 `tag` の動きのコマ（`keyboard-swap-{tag}-start.bmp` と `keyboard-swap-{tag}-0000.bmp` の
 /// 連番）を消す。別の印（`us` に対する `us-dark` など）のコマは残す。
 fn forget_swap_frames(tag: &str) {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/tmp");
     let prefix = format!("keyboard-swap-{tag}-");
     // 一覧を読めなければ、古いコマが残ったまま撮らないよう失敗にする（出力先がまだ無いだけなら消すものも無い）。
     let entries = match std::fs::read_dir(&dir) {
@@ -250,7 +250,7 @@ fn forget_swap_frames(tag: &str) {
 /// `target/tmp` の、印 `tag` の撮影の錠を掛ける（別のプロセスが掛けていれば外れるまで待つ）。返したファイルを閉じる
 /// （落とす）か、プロセスが終わると外れる。
 fn lock_tag(tag: &str) -> std::fs::File {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/tmp");
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/tmp");
     std::fs::create_dir_all(&dir)
         .unwrap_or_else(|error| panic!("cannot create {}: {error}", dir.display()));
     let path = dir.join(format!("keyboard-shots-{tag}.lock"));

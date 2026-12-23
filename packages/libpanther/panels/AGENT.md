@@ -118,4 +118,4 @@ GPUI のマウスはウィンドウに 1 つのため、両手で同じパネル
 ## テストと検証手法
 
 - **単体テスト (`cargo test -p panels`)**: 入力の変換、パネルの配置の計算、ウィンドウの作成、`Shell` の呼び出しを検査する。呼び出しの検査には、呼び出しを記録する `Shell` を使う。
-- **実描画の検証**: 本番のフレームループと GPU を使う検証は、nyaw の画面を使うため [`ui`](../../../apps/nyaw/crates/ui/AGENT.md) の `tests/gpu` に置く。
+- **実描画の検証**: 本番のフレームループと GPU を使う検証は、nyaw の画面を使うため [`scenarios`](../../../apps/nyaw/crates/dev/scenarios/AGENT.md) の `tests/gpu` に置く。
