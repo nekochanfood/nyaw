@@ -1,12 +1,9 @@
 //! カーネルの最下部。OS・ランタイム・コントローラ入力・描画の差を吸収するサブシステム群の入口。
-//! 各サブシステムを再エクスポートし、[`Subsystems`] は VR ランタイムの入力を共通フレームへ変換する。
+//! カーネルが使うサブシステムを再エクスポートし、[`Subsystems`] は VR ランタイムの入力を共通フレームへ変換する。
 //! 音声・メディア・通知などのワーカーも所有し、起動は [`Subsystems::start_workers`] が行う。上位のパネル管理や設定には依存しない。
 //! 新しい環境への対応は各サブシステム内に閉じ、上位層で環境ごとに分岐しない。
 
-pub use {
-    apps, audio, desktop, diagnostics, ime, input, keyboard, media, net, notifications, os,
-    rendering, update, vr, wm,
-};
+pub use {apps, audio, desktop, ime, input, keyboard, media, notifications, os, rendering, vr, wm};
 
 use std::collections::HashMap;
 

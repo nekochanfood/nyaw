@@ -34,7 +34,7 @@ use std::time::Duration;
 
 use gpui::{App, BorrowAppContext, Global, Task, WeakEntity};
 use kernel::PanelId;
-use kernel::subsystems::{net, os};
+use kernel::subsystems::os;
 use mlua::{Function, Value};
 
 use storage::Stored;

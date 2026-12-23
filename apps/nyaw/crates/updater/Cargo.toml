@@ -6,13 +6,14 @@ edition.workspace = true
 license = "MPL-2.0"
 repository.workspace = true
 
-# 通信・ダウンロード・インストーラーの起動は update サブシステム（kernel::subsystems::update）が行う
+# 通信・ダウンロード・インストーラーの起動は update サブシステムが行う
 [dependencies]
 preferences.workspace = true
 gpui.workspace = true
 kernel.workspace = true
 logger.workspace = true
 ui.workspace = true
+update.workspace = true
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

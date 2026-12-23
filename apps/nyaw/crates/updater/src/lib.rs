@@ -9,7 +9,6 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use gpui::App;
-use kernel::subsystems::update;
 use preferences::UpdateChannel;
 use ui::PanelControl;
 
