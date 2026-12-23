@@ -5,14 +5,15 @@
 //! 選択は復元用のトークンで保存し、次回からは確認画面を出さずに同じモニターを共有する。
 //! 復元した選択に求めるモニターや操作の許可が足りないときは、トークンを使わず確認画面を出し直す。
 //! 操作を許可されなかったセッションのトークンは保存しない（次回も確認画面なしで操作できない状態が続くため）。
-//! 差し替えたセッションが求めるモニターを含まなければ、共有にもトークンにも反映しない。
+//! 差し替えたセッションが求めるモニターを含まないか、その映像に接続できなければ、共有にもトークンにも反映しない。
 //! 取り込みが閉じられたら、待っていた確認画面の後に次の確認画面を出さない。
 
 use std::{
+    cell::RefCell,
     os::fd::OwnedFd,
     path::PathBuf,
     sync::{
-        Arc, Mutex, TryLockError, Weak,
+        Arc, Mutex, MutexGuard, TryLockError, Weak,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -59,12 +60,15 @@ enum Kind {
     Cast(Session<Screencast>),
 }
 
-pub(super) struct Portal {
+pub(crate) struct Portal {
     screencast: Screencast,
     kind: Kind,
     streams: Vec<PortalStream>,
     /// 保存した選択の復元で開いた（確認画面なし）。
     restored: bool,
+    /// 復元で更新されたトークン。復元に使ったトークンは二度使えないため、このセッションを使わなくても保存する。
+    /// 出し直したセッションは、先に復元したものを引き継ぐ。
+    refreshed_token: Option<String>,
     /// 次回に選択を復元するトークン（[`Self::save`] で保存する）。
     restore_token: Option<String>,
     /// トークンを保存してよい（操作を許可された選択）。
@@ -86,20 +90,59 @@ fn closed() -> Error {
     Error("the capture was closed".into())
 }
 
-/// 共有中のセッションと、最後に失敗した要求（同時に待っていた他の配信が確認画面を出し直さないため）。
-type State = (Weak<Portal>, Failure);
+/// 共有中のセッションの状態。
+struct State {
+    portal: Weak<Portal>,
+    /// 同時に待っていた他の配信が確認画面を出し直さないよう、最後に失敗した要求を覚える。
+    failure: Failure,
+    /// 保存に失敗した選択（`Some(None)` は、消せなかった）。この起動中は、保存した選択の代わりに使う。
+    unsaved: Option<Option<String>>,
+}
 
-static SHARED: Mutex<State> = Mutex::new((Weak::new(), None));
+struct Shared {
+    /// すぐに終わる読み書きの間だけ保持する。
+    state: Mutex<State>,
+    /// セッションを開いている間（確認画面を待つ間も）保持する。
+    opening: Mutex<()>,
+}
 
-/// 共有中のセッション。無ければ開く（確認画面が閉じられるまで待つ）。画面の配信と OS キーボードが共有する。
-pub(super) fn shared(wake: Option<&Wake>) -> Result<Arc<Portal>, Error> {
+impl Shared {
+    const fn new() -> Self {
+        Self {
+            state: Mutex::new(State {
+                portal: Weak::new(),
+                failure: None,
+                unsaved: None,
+            }),
+            opening: Mutex::new(()),
+        }
+    }
+
+    fn state(&self) -> MutexGuard<'_, State> {
+        self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+static SHARED: Shared = Shared::new();
+
+/// 画面の配信からの要求。OS キーボードからの要求には無い。
+#[derive(Clone, Copy)]
+pub(super) struct Screen<'a> {
+    wake: &'a Wake,
+    /// 求めるモニターを含むか。
+    wanted: &'a dyn Fn(&Portal) -> bool,
+}
+
+/// 共有中のセッション。無ければ開く（確認画面が閉じられるまで待つ）。画面の配信と OS キーボード（`screen` は `None`）が
+/// 共有する。
+pub(super) fn shared(screen: Option<Screen<'_>>) -> Result<Arc<Portal>, Error> {
     open_in(
         &SHARED,
-        wake,
+        screen.map(|s| s.wake),
         Instant::now(),
         None,
         &token_path(),
-        |token| pollster::block_on(Portal::open(token, wake)),
+        |token| pollster::block_on(Portal::open(token, screen)),
     )
 }
 
@@ -110,35 +153,38 @@ struct Replace<'a> {
     wanted: &'a dyn Fn(&Portal) -> bool,
     /// 求めるモニター。
     monitor: isize,
+    /// 求めるモニターの映像に接続する。失敗すれば差し替えない。
+    connect: &'a dyn Fn(&Portal) -> Result<(), Error>,
 }
 
 /// `stale` を共有から外して開き直す（復元した選択に求めるモニターが無かったとき）。
 /// 他の配信が保持する `stale` 自体は閉じない。
 /// `asked` は配信が共有を求め始めた時刻で、それ以降に差し替えが失敗していれば確認画面を出し直さずにその失敗を返す。
 /// ただし、別のモニターを含まなかっただけの失敗は、`monitor` が同じ要求にだけ返す。
-/// 開き直したセッションが `wanted` を満たさなければ、共有にも保存した選択にも反映せず、`NOT_SHARED` を返す。
+/// 開き直したセッションが `wanted` を満たさないか `connect` に失敗すれば、共有にも保存した選択にも反映せず、
+/// `NOT_SHARED` か接続のエラーを返す。
 /// 待っている間に別の差し替えが共有を置き換えていても、`wanted` を満たさなければもう一度開き直す。
-pub(super) fn shared_replacing(
-    wake: Option<&Wake>,
+fn shared_replacing(
+    wake: &Wake,
     asked: Instant,
-    stale: &Arc<Portal>,
-    monitor: isize,
-    wanted: &dyn Fn(&Portal) -> bool,
+    replace: Replace<'_>,
 ) -> Result<Arc<Portal>, Error> {
-    let replace = Some(Replace {
-        stale,
-        wanted,
-        monitor,
-    });
-    open_in(&SHARED, wake, asked, replace, &token_path(), |_| {
-        pollster::block_on(Portal::open(None, wake))
-    })
+    let wanted = replace.wanted;
+    open_in(
+        &SHARED,
+        Some(wake),
+        asked,
+        Some(replace),
+        &token_path(),
+        |_| pollster::block_on(Portal::open(None, Some(Screen { wake, wanted }))),
+    )
 }
 
-/// `state` の共有中のセッションを返す。無ければ（`replace` なら一致するものを外して） `open` で開く。
+/// `shared` の共有中のセッションを返す。無ければ（`replace` なら一致するものを外して） `open` で開く。
+/// 共有中のセッションを使える要求は、他の配信が差し替えの確認画面を出していても待たない。
 /// 待っている間に取り込みが閉じられたら、確認画面を出さずに終える。
 fn open_in(
-    state: &Mutex<State>,
+    shared: &Shared,
     wake: Option<&Wake>,
     asked: Instant,
     replace: Option<Replace<'_>>,
@@ -146,8 +192,34 @@ fn open_in(
     open: impl FnOnce(Option<String>) -> Result<Portal, Error>,
 ) -> Result<Arc<Portal>, Error> {
     let stopped = || wake.is_some_and(Wake::stopped);
-    let mut guard = loop {
-        match state.try_lock() {
+    let settled = || {
+        let state = shared.state();
+        if let Some(portal) = state.portal.upgrade() {
+            // 差し替えの指定が無く、既に開かれていればそれを使う。
+            // 差し替えの指定があり、なお共有中のものと一致するか、求めるものを含まなければ開き直す。
+            let replacing = replace
+                .as_ref()
+                .is_some_and(|r| Arc::ptr_eq(r.stale, &portal) || !(r.wanted)(&portal));
+            if !replacing {
+                return Some(Ok(portal));
+            }
+        }
+        // 待っている間に終わった要求が失敗していれば、差し替えでも同じ結果を返す。
+        match &state.failure {
+            Some((at, error, only))
+                if *at >= asked
+                    && only.is_none_or(|m| replace.as_ref().is_some_and(|r| r.monitor == m)) =>
+            {
+                Some(Err(error.clone()))
+            }
+            _ => None,
+        }
+    };
+    let _opening = loop {
+        if let Some(settled) = settled() {
+            return settled;
+        }
+        match shared.opening.try_lock() {
             Ok(guard) => break guard,
             Err(TryLockError::Poisoned(e)) => break e.into_inner(),
             // 他の配信が開いている間に確認画面が出れば、こちらも許可待ちを知らせる。
@@ -164,22 +236,9 @@ fn open_in(
             }
         }
     };
-    if let Some(portal) = guard.0.upgrade() {
-        // 差し替えの指定が無く、既に開かれていればそれを使う。
-        // 差し替えの指定があり、なお共有中のものと一致するか、求めるものを含まなければ開き直す。
-        let replacing = replace
-            .as_ref()
-            .is_some_and(|r| Arc::ptr_eq(r.stale, &portal) || !(r.wanted)(&portal));
-        if !replacing {
-            return Ok(portal);
-        }
-    }
-    // 待っている間に終わった要求が失敗していれば、差し替えでも同じ結果を返す。
-    if let Some((at, error, only)) = &guard.1
-        && *at >= asked
-        && only.is_none_or(|m| replace.as_ref().is_some_and(|r| r.monitor == m))
-    {
-        return Err(error.clone());
+    // 確かめてから開く番が来るまでの間に、他の要求が終わっていることがある。
+    if let Some(settled) = settled() {
+        return settled;
     }
     if stopped() {
         return Err(closed());
@@ -201,42 +260,63 @@ fn open_in(
     let token = if replace.is_some() {
         None
     } else {
-        load_token(token_file)
+        let unsaved = shared.state().unsaved.clone();
+        unsaved.unwrap_or_else(|| load_token(token_file))
     };
     let opened = open(token);
     done.store(true, Ordering::Release);
     ASKING.store(false, Ordering::Release);
-    // 待っている間に閉じられていれば、結果を共有にも保存した選択にも反映しない
-    // （別の配信が、確認画面を含めて開き直せるようにする。この失敗は覚えない）。
-    if stopped() {
-        return Err(closed());
-    }
+    let refreshed = opened.as_ref().ok().and_then(|p| p.refreshed_token.clone());
     // 差し替えが求めるものを満たさなければ、共有中のセッションも保存した選択もそのままにする。
     let mut unmet = None;
-    let opened = opened.and_then(|portal| match &replace {
-        Some(r) if !(r.wanted)(&portal) => {
-            unmet = Some(r.monitor);
-            Err(Error(crate::failure::NOT_SHARED.into()))
+    let opened = opened.and_then(|portal| {
+        if let Some(r) = &replace {
+            let met = if (r.wanted)(&portal) {
+                (r.connect)(&portal)
+            } else {
+                Err(Error(crate::failure::NOT_SHARED.into()))
+            };
+            if let Err(error) = met {
+                unmet = Some(r.monitor);
+                return Err(error);
+            }
         }
-        _ => Ok(portal),
+        Ok(portal)
     });
-    match opened {
-        Ok(portal) => {
-            portal.save(token_file);
-            let portal = Arc::new(portal);
-            *guard = (Arc::downgrade(&portal), None);
-            Ok(portal)
+    let publish = || {
+        let mut state = shared.state();
+        match opened {
+            Ok(portal) => {
+                state.unsaved = portal.save(token_file);
+                let portal = Arc::new(portal);
+                state.portal = Arc::downgrade(&portal);
+                state.failure = None;
+                Ok(portal)
+            }
+            Err(error) => {
+                state.failure = Some((Instant::now(), error.clone(), unmet));
+                Err(error)
+            }
         }
-        Err(error) => {
-            guard.1 = Some((Instant::now(), error.clone(), unmet));
-            Err(error)
+    };
+    let published = match wake {
+        Some(wake) => wake.unless_stopped(publish),
+        None => Some(publish()),
+    };
+    // 待っている間に閉じられていれば、結果を共有にも保存した選択にも反映しない
+    // （別の配信が、確認画面を含めて開き直せるようにする。この失敗は覚えない）。
+    // ただし、復元に使ったトークンはもう使えないので、更新されたものは保存する。
+    published.unwrap_or_else(|| {
+        if let Some(token) = refreshed {
+            shared.state().unsaved = store_token(token_file, Some(&token));
         }
-    }
+        Err(closed())
+    })
 }
 
-/// 共有中のセッション。開いていなければ（開いている途中も含む） `None` で、確認画面は表示しない。
+/// 共有中のセッション。開いていなければ `None` で、確認画面は表示しない。
 pub(super) fn current() -> Option<Arc<Portal>> {
-    SHARED.try_lock().ok()?.0.upgrade()
+    SHARED.state().portal.upgrade()
 }
 
 /// 確認画面の選択を復元するトークンの保存先。
@@ -249,44 +329,63 @@ fn load_token(path: &Option<PathBuf>) -> Option<String> {
     Some(token.trim().to_owned()).filter(|t| !t.is_empty())
 }
 
-/// 復元用のトークンを保存する。`keep` が偽、またはトークンが無いときは保存した選択を消す。
-fn store_token(path: &Option<PathBuf>, token: Option<&str>, keep: bool) {
-    let Some(path) = path else {
-        return;
+/// 復元用のトークンを保存する。`None` なら保存した選択を消す。
+/// 失敗すれば、保存するはずだった選択を返す（[`State::unsaved`]）。
+fn store_token(path: &Option<PathBuf>, token: Option<&str>) -> Option<Option<String>> {
+    let path = path.as_ref()?;
+    let stored = match token {
+        Some(token) => os::write_file(path, token),
+        None => match std::fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                // 消せなければ空にする（空なら、保存した選択は無いものとして読む）。
+                std::fs::write(path, "")
+            }
+            _ => Ok(()),
+        },
     };
-    if keep && let Some(token) = token {
-        if let Err(error) = os::write_file(path, token) {
-            logger::warn!("cannot save the screen sharing choice", error = error);
-        }
-        return;
-    }
-    let _ = std::fs::remove_file(path);
+    let error = stored.err()?;
+    logger::warn!("cannot save the screen sharing choice", error = error);
+    Some(token.map(str::to_owned))
 }
 
 impl Portal {
-    async fn open(token: Option<String>, wake: Option<&Wake>) -> Result<Self, Error> {
-        Self::open_on(Screencast::new().await?, token, wake).await
+    async fn open(token: Option<String>, screen: Option<Screen<'_>>) -> Result<Self, Error> {
+        Self::open_on(Screencast::new().await?, token, screen).await
     }
 
     /// `screencast` の接続先のポータルで、セッションを開く。
-    /// 復元した選択で操作の許可が足りなければ、トークンを使わず確認画面を出し直す。
-    /// 出し直した確認画面が閉じられたときは、復元した選択をそのまま使う（許可された操作だけ使える）。
+    /// 復元した選択で操作の許可が足りなければ、トークンを使わず確認画面を出し直す（OS キーボードの要求では、
+    /// キーボードの許可だけを見る）。出し直した確認画面が閉じられるか、復元した選択にある求めるモニターが選ばれ
+    /// なかったときは、復元した選択をそのまま使う（許可された操作だけ使える）。
     /// 復元を待つ間に取り込みが閉じられていれば、出し直さない。
     async fn open_on(
         screencast: Screencast,
         token: Option<String>,
-        wake: Option<&Wake>,
+        screen: Option<Screen<'_>>,
     ) -> Result<Self, Error> {
+        let wake = screen.map(|s| s.wake);
         let connection = screencast.connection().clone();
         let portal = Self::open_once(screencast, token, wake).await?;
-        if portal.restored && portal.lacks_permissions() && !wake.is_some_and(Wake::stopped) {
+        let lacks = match screen {
+            Some(_) => portal.lacks_permissions(),
+            None => !portal.keyboard() && matches!(portal.kind, Kind::Remote { .. }),
+        };
+        if portal.restored && lacks && !wake.is_some_and(Wake::stopped) {
             logger::info!("the restored screen sharing does not allow all input; asking again");
             let again = async {
                 let screencast = Screencast::with_connection(connection).await?;
                 Self::open_once(screencast, None, wake).await
             };
             match again.await {
-                Ok(portal) => return Ok(portal),
+                Ok(again) if screen.is_some_and(|s| (s.wanted)(&portal) && !(s.wanted)(&again)) => {
+                    logger::info!(
+                        "the new choice lacks the wanted screen; keeping the restored one"
+                    );
+                }
+                Ok(mut again) => {
+                    again.refreshed_token = portal.refreshed_token.clone();
+                    return Ok(again);
+                }
                 Err(error) => logger::info!(
                     "the screen sharing was not asked again; keeping the restored one",
                     error = error
@@ -298,8 +397,10 @@ impl Portal {
 
     /// 確認画面の選択を保存する。操作を許可されなかった選択は保存せず、保存済みの選択も消す
     /// （復元で確認画面なしのまま操作できないため）。開いただけでは保存しない（使われなかった選択を残さないため）。
-    fn save(&self, token_file: &Option<PathBuf>) {
-        store_token(token_file, self.restore_token.as_deref(), self.keep_token);
+    /// 失敗すれば、保存するはずだった選択を返す。
+    fn save(&self, token_file: &Option<PathBuf>) -> Option<Option<String>> {
+        let token = self.restore_token.as_deref().filter(|_| self.keep_token);
+        store_token(token_file, token)
     }
 
     /// `closing` の取り込みが、確認画面を出す開始の要求の前に閉じられていれば、開始せずに終える。
@@ -401,6 +502,7 @@ impl Portal {
             kind,
             streams,
             restored,
+            refreshed_token: restore_token.clone().filter(|_| restored && keep_token),
             restore_token,
             keep_token,
         })
@@ -633,37 +735,81 @@ pub(super) struct Capture {
     pointer: Pointer,
 }
 
+/// 選択されたモニターの映像への接続。
+struct Link {
+    node: u32,
+    mapping_id: Option<String>,
+    size: Option<(i32, i32)>,
+    stream: pipewire::Stream,
+}
+
 impl Capture {
-    pub fn new(source: Source, wake: Wake, import: Option<ImportFormats>) -> Result<Self, Error> {
+    /// `chosen` は、この配信が前に使っていたセッション（まだ開いていれば使う）。使ったものに更新する。
+    pub fn new(
+        source: Source,
+        wake: Wake,
+        import: Option<ImportFormats>,
+        chosen: &mut Weak<Portal>,
+    ) -> Result<Self, Error> {
         let (outputs, _) = wayland::outputs()?;
         let output = outputs
             .iter()
             .find(|o| o.global as isize == source.target)
             .ok_or_else(|| Error(crate::failure::NO_PIXELS.into()))?;
         let asked = Instant::now();
-        let mut portal = shared(Some(&wake))?;
-        let shows_output = |p: &Portal| p.stream(output, outputs.len()).is_some();
-        if !shows_output(&portal) {
-            // 共有中の選択（復元したものを含む）にこのモニターが無い。
-            // 確認画面を出し直して選び直してもらう。
-            let monitor = output.global as isize;
-            portal = shared_replacing(Some(&wake), asked, &portal, monitor, &shows_output)?;
-        }
-        let stream = portal
-            .stream(output, outputs.len())
-            .ok_or_else(|| Error(crate::failure::NOT_SHARED.into()))?;
-        let node = stream.pipe_wire_node_id();
-        let size = stream.size();
-        let mapping_id = stream.mapping_id().map(str::to_owned);
-        let fd = pollster::block_on(portal.remote())?;
-        let stream = pipewire::Stream::open(fd, node, wake, import)?;
+        let wanted = |p: &Portal| p.stream(output, outputs.len()).is_some();
+        let connect = |portal: &Portal| {
+            let stream = portal
+                .stream(output, outputs.len())
+                .ok_or_else(|| Error(crate::failure::NOT_SHARED.into()))?;
+            let node = stream.pipe_wire_node_id();
+            let fd = pollster::block_on(portal.remote())?;
+            Ok::<_, Error>(Link {
+                node,
+                mapping_id: stream.mapping_id().map(str::to_owned),
+                size: stream.size(),
+                stream: pipewire::Stream::open(fd, node, wake.clone(), import.clone())?,
+            })
+        };
+        let linked = RefCell::new(None);
+        // 形式だけを変えて開き直すときは、共有が別のセッションに替わっていても、配信中のものを使う。
+        let portal = match chosen.upgrade().filter(|p| wanted(p)) {
+            Some(portal) => portal,
+            None => {
+                let portal = shared(Some(Screen {
+                    wake: &wake,
+                    wanted: &wanted,
+                }))?;
+                if wanted(&portal) {
+                    portal
+                } else {
+                    // 共有中の選択（復元したものを含む）にこのモニターが無い。
+                    // 確認画面を出し直して選び直してもらう。
+                    let replace = Replace {
+                        stale: &portal,
+                        wanted: &wanted,
+                        monitor: output.global as isize,
+                        connect: &|p| {
+                            *linked.borrow_mut() = Some(connect(p)?);
+                            Ok(())
+                        },
+                    };
+                    shared_replacing(&wake, asked, replace)?
+                }
+            }
+        };
+        let link = match linked.into_inner() {
+            Some(link) => link,
+            None => connect(&portal)?,
+        };
+        *chosen = Arc::downgrade(&portal);
         Ok(Self {
             portal,
-            node,
-            mapping_id,
+            node: link.node,
+            mapping_id: link.mapping_id,
             origin: (output.logical.0, output.logical.1),
-            size,
-            stream,
+            size: link.size,
+            stream: link.stream,
             pointer: Pointer::default(),
         })
     }
