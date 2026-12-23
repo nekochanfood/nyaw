@@ -281,7 +281,8 @@ for (const from of ["直接開いた", "ランディングページから移っ�
     page.on("request", (request) => {
       if (request.url().includes("/motion/")) strips.push(new URL(request.url()).pathname);
     });
-    if (from === "直接開いた") await page.goto("/en/about");
+    // Windows の WebKit は、動画のあるページで load イベントを出さない
+    if (from === "直接開いた") await page.goto("/en/about", { waitUntil: "domcontentloaded" });
     else {
       await page.goto("/en");
       await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });

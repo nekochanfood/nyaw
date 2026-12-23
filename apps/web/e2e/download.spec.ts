@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import type { Os, Releases } from "@/download/releases";
 import { RELEASES_URL } from "@/links";
-import { waitForShown } from "./helpers";
+import { stepFrames, waitForShown } from "./helpers";
 
 const stable = {
   tag: "v1.0.0",
@@ -86,6 +86,8 @@ test("安定版がないときは GitHub に案内する", async ({ page }) => {
 
 test("直接開くとカードが白からブランドの色へ切り替わり、雲が一つずつ現れる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
+  // 色の切り替えと雲の登場が重なるのは 0.2 秒ほどで、混んだ CI ではその間に 1 コマも描かれないことがある
+  await page.addInitScript(stepFrames, 16);
   await page.goto("/en/download", { waitUntil: "domcontentloaded" });
   const sky = page.locator(".download-sky");
   await page.waitForFunction((selector) => {
