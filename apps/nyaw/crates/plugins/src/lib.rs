@@ -644,6 +644,7 @@ pub fn start(cx: &mut App) {
             let roots = roots.clone();
             let file = file.clone();
             let dir = data_dir.clone();
+            let pending = cx.update(|cx| cx.global::<Plugins>().pending.clone());
             let (changes, on_disk);
             (changes, on_disk, watch) = cx
                 .background_executor()
@@ -651,13 +652,14 @@ pub fn start(cx: &mut App) {
                     let mut changes = scan(&roots, known, &mut watch);
                     attach_disk(&mut changes, dir.as_deref());
                     // ほかの nyaw が変えた許可も、次に読み込むプラグインに効かせる。
+                    let saved = lock(&pending).saved;
                     let on_disk = file.as_deref().and_then(|f| read_approvals(f).ok());
-                    (changes, on_disk, watch)
+                    (changes, on_disk.map(|on_disk| (on_disk, saved)), watch)
                 })
                 .await;
             cx.update(|cx| {
-                if let Some(on_disk) = on_disk {
-                    refresh_approvals(on_disk, cx);
+                if let Some((on_disk, saved)) = on_disk {
+                    refresh_approvals(on_disk, saved, cx);
                 }
                 apply_scan(changes, since, cx);
                 reload_bundled(cx);
@@ -670,8 +672,17 @@ pub fn start(cx: &mut App) {
 
 /// 読み直した許可のファイル `on_disk` を反映する（ほかの nyaw が変えたとき）。まだ書けていないこの nyaw の変更は、その
 /// 上に当てて保つ。許可が変わったインストール済みのプラグインは、次の見張りで読み直す（取り消されたら止まる）。
-fn refresh_approvals(on_disk: Approvals, cx: &mut App) {
+///
+/// `saved` はファイルを読む直前の [`Pending::saved`]。読んだ後にこの nyaw の保存が終わっていたら、`on_disk` は保存前の
+/// 中身かもしれず、書けた変更はもう列に無いので、当てると取り消した許可が戻る。反映せずに、次の見張りで読み直す。
+fn refresh_approvals(on_disk: Approvals, saved: u64, cx: &mut App) {
     cx.update_global::<Plugins, _>(|plugins, _| {
+        let pending = plugins.pending.clone();
+        // 確かめてから当てるまでの間に、保存に変更を外させない。
+        let pending = lock(&pending);
+        if pending.saved != saved {
+            return;
+        }
         if plugins.on_disk.as_ref() == Some(&on_disk) {
             return;
         }
@@ -686,7 +697,7 @@ fn refresh_approvals(on_disk: Approvals, cx: &mut App) {
         }
         let mut approvals = on_disk.clone();
         plugins.on_disk = Some(on_disk);
-        lock(&plugins.pending).apply(&mut approvals);
+        pending.apply(&mut approvals);
         let changed: Vec<String> = (plugins.list.iter())
             .filter(|p| p.source == Source::Installed)
             .filter(|p| {
@@ -1047,12 +1058,22 @@ fn exists(path: &Path) -> bool {
 }
 
 /// プラグインのフォルダーかパッケージ `path` を消す。
-fn remove_entry(path: &Path) -> std::io::Result<()> {
-    if packed(path) {
-        os::remove_file(path)
-    } else {
-        os::remove_tree(path)
-    }
+///
+/// `shown`（[`Plugin::fingerprint`]）は、削除を頼んだときの中身の指紋。頼んだ後にインストールで新しい版に置き換わって
+/// いたら、利用者が見ていない版なので消さずに失敗にする。確かめてから消すまでの間は、[`package::install`] を待たせる。
+fn remove_entry(path: &Path, shown: &str) -> std::io::Result<()> {
+    package::locked(path.parent().unwrap_or(path), || {
+        if exists(path) && (read(path).as_deref().map(fingerprint)).unwrap_or_default() != shown {
+            return Err(std::io::Error::other(
+                "the plugin changed while it was being removed",
+            ));
+        }
+        if packed(path) {
+            os::remove_file(path)
+        } else {
+            os::remove_tree(path)
+        }
+    })
 }
 
 /// 変更を一覧に当てる（見張りを始めた後の読み直しの頼みは無い）。
@@ -1579,6 +1600,7 @@ pub fn remove(target: Target, cx: &mut App) {
         let plugin = &mut plugins.list[i];
         plugin.vm = None;
         plugin.disabled = true;
+        let shown = plugin.fingerprint.clone();
         let key = plugin.key();
         if let Some(id) = &id {
             let hidden = Stored {
@@ -1595,7 +1617,7 @@ pub fn remove(target: Target, cx: &mut App) {
         *plugins.revoked.entry(dir.clone()).or_default() += 1;
         plugins.removing.insert(dir.clone());
         plugins.prune(&key);
-        Ok((key, declared, plugins.save(Some(dir.clone()))))
+        Ok((key, declared, plugins.save(Some((dir.clone(), shown)))))
     });
     match result {
         // テーマは止めた時点で一覧から消えるので、削除の結果を待たずに戻す。宣言を読めないプラグインはテーマを出して
@@ -1802,6 +1824,8 @@ struct Pending {
     /// 変更の通し番号。
     n: u64,
     changes: Vec<(u64, Edit)>,
+    /// ファイルに書き終えた保存の回数。
+    saved: u64,
 }
 
 impl Pending {
@@ -1869,6 +1893,7 @@ impl Pending {
     /// 書けた `written` の変更を外す（書いている間に増えた変更は残る）。
     fn forget(&mut self, written: &Pending) {
         self.changes.retain(|(n, _)| *n > written.n);
+        self.saved += 1;
     }
 }
 
@@ -1911,8 +1936,8 @@ impl Plugins {
     /// 許可を保存する処理（グローバルを借りている間は書かないので、返して別のスレッドで呼ぶ）。どの保存も、その時点で
     /// 書けていない変更をすべて書くので、頼んだ順に終わらなくても、最後に終わった保存の内容が新しい。`remove` があれば、
     /// 許可を書けた後に、同じロックの中でそのフォルダーを消す（ほかの nyaw が、その間にこのフォルダーへの許可を
-    /// 書かないように）。
-    fn save(&mut self, remove: Option<PathBuf>) -> Save {
+    /// 書かないように）。`remove` はフォルダーと、消してよい中身の指紋（[`remove_entry`]）。
+    fn save(&mut self, remove: Option<(PathBuf, String)>) -> Save {
         let pending = self.pending.clone();
         let upto = lock(&pending).n;
         let store = self.store.clone();
@@ -1924,7 +1949,7 @@ impl Plugins {
                     lock(&pending).forget(&snapshot);
                     return (
                         Ok((snapshot.n, Vec::new())),
-                        remove.as_deref().map(remove_entry),
+                        remove.map(|(dir, shown)| remove_entry(&dir, &shown)),
                         Vec::new(),
                     );
                 }
@@ -1944,13 +1969,13 @@ impl Plugins {
                 dropped = rejected;
                 // 消すフォルダーへの許可は、ここで必ず消す（取り消しの変更をほかの保存が先に書いた後で、ほかの nyaw が
                 // このフォルダーへの許可を書いていることがある）。
-                if let Some(dir) = &remove {
+                if let Some((dir, _)) = &remove {
                     enabled.retain(|_, grant| grant.dir != *dir);
                 }
                 let text =
                     toml::to_string(&ApprovalFile { enabled }).map_err(std::io::Error::other)?;
                 os::replace_file(&path, &text)?;
-                removed = remove.as_deref().map(remove_entry);
+                removed = (remove.as_ref()).map(|(dir, shown)| remove_entry(dir, shown));
                 Ok((snapshot.n, gone))
             });
             // 条件が合わずに書かなかった確定は、書けなかったときも列から外す（読み直したファイルで、もう条件が合わないと
