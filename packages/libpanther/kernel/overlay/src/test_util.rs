@@ -16,12 +16,16 @@ impl<B: VrBackend> Subsystems<B> {
             history: input::History::default(),
         }
     }
+
+    pub fn poll(&mut self) -> Frame {
+        self.history.frame(self.backend.poll(), &Default::default())
+    }
 }
 
 impl Overlay {
     /// 入力を読み、1 フレーム進める。
     pub(crate) fn tick<B: VrBackend>(&mut self, vr: &mut Subsystems<B>) -> Vec<UiEvent> {
-        let frame = vr.history.frame(vr.backend.poll(), &Default::default());
+        let frame = vr.poll();
         self.tick_frame(&mut vr.backend, frame)
     }
 }
