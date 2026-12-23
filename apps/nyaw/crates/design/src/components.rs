@@ -1060,6 +1060,17 @@ pub fn card_panel(theme: &Theme) -> Div {
 /// ナビゲーションバーの高さ（ボタン + 上下 `SM`）。カプセル形のため、ボタン（`FULL`）の角丸はバーの角丸と同心。
 pub const NAV_BAR_HEIGHT: f32 = BUTTON_HEIGHT + 2.0 * spacing::SM;
 
+/// 1 行の HUD（アイコンと短い文言のカプセル。高さは [`NAV_BAR_HEIGHT`]）の、アイコンの大きさと、アイコンを中央に置く
+/// 正方形の枠の一辺（px）。枠はカプセルの端から `SM` 内側に置く。アイコンだけのときは、カプセルが円になる。
+pub const HUD_ICON: f32 = 28.0;
+pub const HUD_MARK: f32 = NAV_BAR_HEIGHT - 2.0 * spacing::SM;
+/// 枠の中でアイコンの左右に残る幅（px）。枠の右に文言を続けて置くと、これがアイコンと文言の間隔になる。文言の右にも
+/// 同じ幅を足して、カプセルの左右の余白（これと `SM` の和）をそろえる。
+pub const HUD_GAP: f32 = (HUD_MARK - HUD_ICON) / 2.0;
+/// 1 行の HUD の、頭から見た 1 ラジアンあたりの px。1m あたりの px は「これ ÷ 頭からの距離（m）」にし、距離の違う
+/// HUD でも文字やアイコンを同じ大きさに見せる。QR コードのガイド（1200px/m、約 0.985m 先）に合わせた値。
+pub const HUD_PX_PER_RAD: f32 = 1182.0;
+
 /// 非ホバー時のナビゲーションバー（丸い線）の幅（バーに対する割合）と高さ（px）。
 const NAV_LINE_WIDTH: f32 = 0.4;
 const NAV_LINE_HEIGHT: f32 = spacing::MD;
