@@ -120,7 +120,7 @@ fn allowed(from: &str, to: &str) -> bool {
                     | "wm"
                     | "net"
                     | "ime"
-            ) | ("diagnostics", "os" | "vr" | "input" | "update" | "audio")
+            ) | ("diagnostics", "vr" | "input" | "update" | "audio")
                 | ("vr", "os" | "openxr_scene" | "monado")
                 | ("monado", "openxr_scene")
                 | ("input" | "rendering", "vr")
@@ -131,22 +131,24 @@ fn allowed(from: &str, to: &str) -> bool {
                     "compositor" | "keyboard" | "update" | "net" | "wm" | "ime",
                     "os"
                 )
-                | ("media" | "notifications", "desktop" | "os" | "apps")
+                | ("media" | "notifications", "os" | "apps")
         ),
-        4 => true,
+        4 => matches!((from, to), ("panels", "profiler" | "requests")),
         _ => false,
     }
 }
 
 #[test]
-fn runtime_dependencies_follow_layers() {
+fn dependencies_follow_layers() {
     let metadata = metadata();
     for package in metadata["packages"].as_array().expect("packages") {
         let name = text(&package["name"]);
         assert!(layer(name).is_some(), "{name}: クレートの層を定義する");
         for dep in package["dependencies"].as_array().expect("dependencies") {
             let target = text(&dep["name"]);
-            if dep["kind"].is_null() && dep["path"].is_string() {
+            // 開発用の依存も検査する。最小のアプリは、テストで自分を操作するためにだけ testkit を使う
+            let tests_itself = dep["kind"] == "dev" && (name, target) == ("starter", "testkit");
+            if dep["path"].is_string() && !tests_itself {
                 assert!(
                     allowed(name, target),
                     "許可されない依存: {name} -> {target}"
@@ -164,5 +166,6 @@ fn rejects_reverse_and_internal_dependencies() {
     assert!(!allowed("kernel", "panels"));
     assert!(!allowed("kernel", "compositor"));
     assert!(!allowed("panels", "overlay"));
+    assert!(!allowed("requests", "panels"));
     assert!(!allowed("new_crate", "kernel"));
 }
