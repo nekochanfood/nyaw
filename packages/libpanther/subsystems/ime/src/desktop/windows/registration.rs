@@ -1,9 +1,8 @@
 //! テキスト サービスの登録。PC 全体の設定なので、管理者の許可が要る。
 //!
-//! 登録した DLL は、権限の高いアプリのプロセスにも読み込まれる。利用者の権限で書き換えられる所（アプリのインストール先）のものを
-//! 登録すると、ほかのプログラムが差し替えて管理者の権限を得られるので、管理者だけが書ける所に写してから登録する。写すのは
-//! 実行ファイルに埋め込んだ DLL で（`build.rs` の `bundle`）、インストール先のファイルは読まない（管理者の許可を求めてから写す
-//! までの間に、差し替えられないように）。
+//! 実行ファイルの隣の `panther-tsf/` に置いた DLL を、管理者だけが書ける所に写してから登録する。登録した DLL は権限の高いアプリの
+//! プロセスにも読み込まれるので、利用者の権限で書き換えられる所（アプリのインストール先）のものは直接登録しない。ほかのアプリが
+//! 読み込んでいる DLL は書き換えられないので、写しておけば、アプリの更新も妨げない。
 
 use std::{
     fs,
@@ -85,17 +84,23 @@ const HOST: &str = "Host";
 /// 登録と解除を、プロセスをまたいで一度に一つずつ行うためのもの（設定とアンインストーラーが同時に動くことがある）。
 const LOCK: &str = r"Global\PantherImeRegistration";
 
-/// 実行ファイルに埋め込んだ DLL（[`LIBRARIES`] の順）。空なら、DLL を作らずにビルドした（登録できない）。
-const BUNDLED: [&[u8]; 2] = [
-    include_bytes!(env!("PANTHER_TSF_X64")),
-    include_bytes!(env!("PANTHER_TSF_X86")),
-];
-
-fn bundled() -> Option<[&'static [u8]; 2]> {
-    BUNDLED
+/// アプリに付属する DLL のディレクトリ（`build.rs` とインストーラーが、実行ファイルの隣に置く）。フィーチャー `desktop` が無いか、
+/// DLL が揃っていなければ `None`（登録できない）。フィーチャーも見るのは、前のビルドが置いた DLL が残っていることがあるためである。
+fn bundled() -> Option<PathBuf> {
+    if !cfg!(feature = "desktop") {
+        return None;
+    }
+    let exe = std::env::current_exe().ok()?;
+    let mut programs = exe.parent()?;
+    // 試験の実行ファイルは target/<profile>/deps にあり、build.rs は target/<profile> に置く。配布版では探さない
+    if cfg!(debug_assertions) && programs.file_name().is_some_and(|n| n == "deps") {
+        programs = programs.parent()?;
+    }
+    let directory = programs.join("panther-tsf");
+    LIBRARIES
         .iter()
-        .all(|bytes| !bytes.is_empty())
-        .then_some(BUNDLED)
+        .all(|(library, _)| directory.join(library).is_file())
+        .then_some(directory)
 }
 
 const SETTINGS: &str = r"Software\Panther\ImeDesktop";
@@ -107,7 +112,7 @@ fn class_key() -> String {
     format!(r"Software\Classes\CLSID\{{{CLSID:?}}}")
 }
 
-/// 登録しているか。埋め込んだ DLL が無ければ `None`。使える登録（[`usable`]）のほかに、解き終えられ
+/// 登録しているか。付属する DLL（[`bundled`]）が無ければ `None`。使える登録（[`usable`]）のほかに、解き終えられ
 /// なかった登録も、登録しているとみなす（利用者が解き直せるように）。
 pub(in super::super) fn registered() -> Option<bool> {
     bundled()?;
@@ -116,7 +121,7 @@ pub(in super::super) fn registered() -> Option<bool> {
 }
 
 /// 今の版で登録していて、使えるか。64 ビットと 32 ビットの DLL のどちらかが消えていれば、登録し直すまで使わない。版が同じなら、
-/// 埋め込んだ DLL と内容が違っても使い続ける（登録し直すたびに管理者の許可が要るので、DLL を直しただけでは頼まない。古い DLL を
+/// 付属する DLL と内容が違っても使い続ける（登録し直すたびに管理者の許可が要るので、DLL を直しただけでは頼まない。古い DLL を
 /// 使い続けさせない直しでは [`PROTOCOL`] を上げる）。別の場所の実行ファイルで登録したものも使わない（DLL は、
 /// 登録した実行ファイルにしか入力欄を知らせない）。
 pub(in super::super) fn usable() -> bool {
@@ -204,12 +209,16 @@ pub(in super::super) fn run(on: bool) -> Result<()> {
 }
 
 fn register() -> Result<()> {
-    let bundled = bundled().ok_or("the text service was not built with the app")?;
+    let bundled = bundled().ok_or("the text service is not next to the app")?;
+    let bundled = [
+        fs::read(bundled.join(LIBRARIES[0].0))?,
+        fs::read(bundled.join(LIBRARIES[1].0))?,
+    ];
     let place = place()?;
     // 読み込まれている DLL は書き換えられないので、内容ごとに別のディレクトリに置く。
     let mut hash = DefaultHasher::new();
     bundled.hash(&mut hash);
-    let directory = directory(&place, hash.finish(), bundled)?;
+    let directory = directory(&place, hash.finish(), &bundled)?;
     let host = std::env::current_exe()?;
     // 登録し直す間は、登録していないとみなす（途中で失敗したときに、前の版の印で書き換えかけの登録を使わない）。版は最後に書く。
     let (key, version) = (HSTRING::from(class_key()), HSTRING::from(VERSION));
@@ -272,10 +281,10 @@ fn register() -> Result<()> {
     Ok(())
 }
 
-/// DLL を写すディレクトリ（内容 `hash` ごと）を用意し、埋め込んだ DLL（`bundled`）を書く。読み込まれていて書き換えられない DLL が
+/// DLL を写すディレクトリ（内容 `hash` ごと）を用意し、付属する DLL の内容（`bundled`）を書く。読み込まれていて書き換えられない DLL が
 /// 同じ内容なら、今の登録が指しているディレクトリに限ってそのまま使う。ほかに残っているディレクトリは使わない（登録を解いたときの
 /// DLL は、次に Windows を起動したときに消える予約をしてあるので（[`remove_libraries`]）、書き直しても消える）。
-fn directory(place: &Path, hash: u64, bundled: [&[u8]; 2]) -> Result<PathBuf> {
+fn directory(place: &Path, hash: u64, bundled: &[Vec<u8>; 2]) -> Result<PathBuf> {
     let current =
         library(RRF_SUBKEY_WOW6464KEY).and_then(|path| path.parent().map(Path::to_path_buf));
     let mut last = None;
@@ -298,7 +307,7 @@ fn directory(place: &Path, hash: u64, bundled: [&[u8]; 2]) -> Result<PathBuf> {
                     // 同じ内容のものを、今の登録で読み込んでいるプロセスがある。
                     Err(_)
                         if current.as_deref() == Some(directory.as_path())
-                            && fs::read(&to).is_ok_and(|placed| placed == bytes) =>
+                            && fs::read(&to).is_ok_and(|placed| placed == *bytes) =>
                     {
                         Ok(())
                     }

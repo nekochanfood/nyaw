@@ -110,6 +110,7 @@ if ($text -match 'steam audio unavailable') { throw 'Steam Audio was not loaded'
 
 # ほかのアプリの入力欄で変換するためのテキスト サービス（desktop-ime）は、Windows のリリースに含めない。管理者でも登録できないことを確かめる
 Write-Host '== text service'
+if (Test-Path (Join-Path $app 'panther-tsf')) { throw 'the release build contains the text service' }
 $service = 'HKLM:\Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}'
 $register = Start-Process -FilePath (Join-Path $app 'nyaw.exe') -ArgumentList '--register-ime', 'on' -PassThru -Wait
 if ($register.ExitCode -eq 0 -or (Test-Path $service)) { throw 'the release build registered the text service' }
