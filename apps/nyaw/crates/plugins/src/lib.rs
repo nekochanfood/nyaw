@@ -10,6 +10,7 @@ mod manifest;
 mod media;
 mod package;
 mod page;
+mod save;
 mod storage;
 mod theme;
 mod tree;
@@ -149,10 +150,6 @@ impl ListKind {
 struct SavedList {
     ids: Vec<String>,
     store: ListStore,
-    /// 保存の通し番号（後から頼んだ保存を、先に頼んだ保存で上書きしないため）と、書けた保存の番号の上限（保存の
-    /// スレッドと分け合う）。
-    saves: u64,
-    written: Arc<AtomicU64>,
 }
 
 impl SavedList {
@@ -160,8 +157,8 @@ impl SavedList {
     #[cfg(test)]
     fn stored_in(store: ListStore) -> Self {
         Self {
+            ids: Vec::new(),
             store,
-            ..Self::default()
         }
     }
 
@@ -193,11 +190,7 @@ impl SavedList {
                 }
             },
         };
-        Self {
-            ids,
-            store,
-            ..Self::default()
-        }
+        Self { ids, store }
     }
 
     fn contains(&self, key: &str) -> bool {
@@ -515,11 +508,6 @@ pub struct Plugins {
     /// `nyaw.storage` を書く先（`None` なら書かず、この起動の間だけ残す）と、読んだ値（プラグインの ID → 値）。
     data_dir: Option<PathBuf>,
     stored: HashMap<String, Stored>,
-    /// 値のファイルを書く頼みの通し番号（後の頼みを、先の頼みで上書きしないため）。
-    storage_saves: u64,
-    /// まだ書いていない、値のファイルの最新の頼み（ID → 置き場、番号、書く値）と、書いているタスクがある ID。
-    unwritten: HashMap<String, (PathBuf, u64, storage::Write)>,
-    writing: HashSet<String>,
     /// 削除しているフォルダーと、そのプラグインの ID（フォルダーを消せたら、残した値も消す）。
     forget: HashMap<PathBuf, (String, Option<Stored>)>,
 }
@@ -829,67 +817,30 @@ pub fn set_bundled(key: &str, on: bool, cx: &mut App) {
 
 /// 並び `kind` を今の中身で保存する（ファイルの操作なので別のスレッドで）。
 fn save_list(kind: ListKind, cx: &mut App) {
-    let save = cx.update_global::<Plugins, _>(|plugins, _| {
-        let list = plugins.saved_list(kind);
-        list.saves += 1;
-        let text = kind.to_text(&list.ids).map_err(|e| e.to_string());
-        (list.store.clone(), list.saves, text, list.written.clone())
-    });
-    let (store, n, text, written) = save;
-    let path = match store {
-        ListStore::Memory => return,
-        ListStore::Broken(e) => return list_saved(kind, n, Err(e), cx),
-        ListStore::File(path) => path,
-    };
-    let text = match text {
-        Ok(text) => text,
-        Err(e) => return list_saved(kind, n, Err(e), cx),
-    };
-    cx.spawn(async move |cx| {
-        let result = cx
-            .background_executor()
-            .spawn(async move { write_list(&path, n, &text, &written).map_err(|e| e.to_string()) })
-            .await;
-        cx.update(|cx| list_saved(kind, n, result, cx));
-    })
-    .detach();
+    let list = cx.global_mut::<Plugins>().saved_list(kind);
+    let text = kind.to_text(&list.ids).map_err(|e| e.to_string());
+    match (list.store.clone(), text) {
+        (ListStore::Memory, _) => {}
+        (ListStore::Broken(e), _) | (_, Err(e)) => list_saved(kind, Err(e), cx),
+        (ListStore::File(path), Ok(text)) => save::save(
+            path.clone(),
+            1,
+            move || os::replace_file(&path, &text).map_err(|e| e.to_string()),
+            move |result, cx| list_saved(kind, result, cx),
+            cx,
+        ),
+    }
 }
 
-/// 並び `kind` の `n` 番の保存の結果を反映する。成功したら、それまでの保存の失敗の通知を消す（保存は並びをすべて
-/// 書くので、前の失敗も解ける）。後の保存がもう書けていたら、遅れて届いた失敗は出さない。
-fn list_saved(kind: ListKind, n: u64, result: Result<(), String>, cx: &mut App) {
-    let plugins = cx.global_mut::<Plugins>();
-    let solved = |plugins: &mut Plugins, n| {
-        (plugins.notices)
-            .retain(|(_, c)| !matches!(c, Clears::Saved(k, m) if *k == kind && *m <= n));
-    };
+/// 並び `kind` の保存の結果を反映する。前の保存の失敗の通知は、書けたら解けたので（保存は並びをすべて書く）、また
+/// 失敗したら同じ通知を重ねないために消す。
+fn list_saved(kind: ListKind, result: Result<(), String>, cx: &mut App) {
+    let notices = &mut cx.global_mut::<Plugins>().notices;
+    notices.retain(|(_, c)| *c != Clears::Saved(kind));
     match result {
-        Ok(()) => {
-            solved(plugins, n);
-            cx.refresh_windows();
-        }
-        Err(_) if plugins.saved_list(kind).written.load(Ordering::Acquire) >= n => {}
-        Err(e) => {
-            // 同じ失敗を保存のたびに重ねない。
-            solved(plugins, n);
-            add_notice(Notice::new(kind.unsaved(), e), Clears::Saved(kind, n), cx);
-        }
+        Ok(()) => cx.refresh_windows(),
+        Err(e) => add_notice(Notice::new(kind.unsaved(), e), Clears::Saved(kind), cx),
     }
-}
-
-/// 並びの保存を 1 つずつ行うためのロック（UI のスレッドは取らない）。
-static WRITING_LISTS: Mutex<()> = Mutex::new(());
-
-/// 並びの `n` 番の保存で `text` を書く。`written` は書けた保存の番号の上限で、後から頼んだ保存が先に書けていたら、
-/// 先に頼んだ保存は書かない。
-fn write_list(path: &Path, n: u64, text: &str, written: &AtomicU64) -> std::io::Result<()> {
-    let _writing = lock(&WRITING_LISTS);
-    if written.load(Ordering::Acquire) > n {
-        return Ok(());
-    }
-    os::replace_file(path, text)?;
-    written.fetch_max(n, Ordering::AcqRel);
-    Ok(())
 }
 
 /// 並びのファイルを読む（無ければ空）。読めないときや形が壊れているときは失敗にする。
@@ -1642,8 +1593,8 @@ enum Clears {
     Written(u64),
     /// このフォルダーの削除の成功。
     Removed(PathBuf),
-    /// この並びの、この番号以降の保存の成功。
-    Saved(ListKind, u64),
+    /// この並びの、次の保存。
+    Saved(ListKind),
 }
 
 /// 許可を保存し、`remove` があればそのフォルダーを消す（ファイルの操作なので別のスレッドで）。結果は設定の画面に出す。
@@ -2143,78 +2094,32 @@ fn keep_storage(key: &str, values: Option<storage::Values>, bar: bool, cx: &mut 
             );
             return None;
         }
-        let dir = plugins.data_dir.clone()?;
-        plugins.storage_saves += 1;
-        Some((storage::path(&dir, key), plugins.storage_saves))
+        Some(storage::path(plugins.data_dir.as_ref()?, key))
     });
-    if let Some((path, n)) = job {
-        write_storage(key, path, n, Some(values), cx);
+    if let Some(path) = job {
+        write_storage(key, path, Some(values), cx);
     }
 }
 
-/// `n` 番の頼みとして、プラグイン `id` の値のファイルを別のスレッドで書く（`None` なら消す）。ID ごとに、まだ書いて
-/// いない最新の頼みだけを持ち（[`Plugins::unwritten`]）、書くタスクは 1 つにする（頼みが続いても、持つ値は増えない）。
-/// 書けなければ記録に残し、少し待ってから（[`FORGET_RETRIES`] 回まで）書き直す。その間に新しい頼みが来たら、そちらを
-/// 書く。VM が止まっていても書けるよう、値は頼みが持つ。
-fn write_storage(id: &str, path: PathBuf, n: u64, write: storage::Write, cx: &mut App) {
-    let start = cx.update_global::<Plugins, _>(|plugins, _| {
-        let busy = plugins.unwritten.contains_key(id) || plugins.writing.contains(id);
-        plugins.unwritten.insert(id.to_string(), (path, n, write));
-        !busy && plugins.writing.insert(id.to_string())
-    });
-    if !start {
-        return;
-    }
+/// 値のファイルを書いてみる回数。
+const STORAGE_TRIES: u32 = 5;
+
+/// プラグイン `id` の値のファイルを別のスレッドで書く（`None` なら消す）。書けなければ記録に残し、間を置いて書き直す。
+/// VM が止まっていても書けるよう、値は頼みが持つ。
+fn write_storage(id: &str, path: PathBuf, write: storage::Write, cx: &mut App) {
     let id = id.to_string();
-    cx.spawn(async move |cx| {
-        // 書き直した回数は、同じ番号の頼みの間だけ数える（新しい頼みは、また FORGET_RETRIES 回まで書き直す）。
-        let (mut tries, mut last) = (0, 0);
-        loop {
-            let next = cx.update(|cx| {
-                cx.update_global::<Plugins, _>(|plugins, _| {
-                    let next = plugins.unwritten.remove(&id);
-                    if next.is_none() {
-                        plugins.writing.remove(&id);
-                    }
-                    next
-                })
-            });
-            let Some((path, n, write)) = next else {
-                return;
-            };
-            if n != last {
-                (tries, last) = (0, n);
+    save::save(
+        path.clone(),
+        STORAGE_TRIES,
+        move || storage::write(&path, &write),
+        move |result, _| {
+            if let Err(e) = result {
+                logger::warn!("cannot save the plugin storage", plugin = id, error = e);
             }
-            let (p, i, w) = (path.clone(), id.clone(), write.clone());
-            let written = cx
-                .background_executor()
-                .spawn(async move { storage::write(&p, &i, n, &w) })
-                .await;
-            let Err(e) = written else {
-                continue;
-            };
-            logger::warn!("cannot save the plugin storage", plugin = id, error = e);
-            tries += 1;
-            if tries < FORGET_RETRIES {
-                // 新しい頼みが来ていなければ、同じ頼みを書き直す。
-                cx.update(|cx| {
-                    cx.update_global::<Plugins, _>(|plugins, _| {
-                        plugins
-                            .unwritten
-                            .entry(id.clone())
-                            .or_insert((path, n, write));
-                    })
-                });
-                cx.background_executor().timer(FORGET_RETRY).await;
-            }
-        }
-    })
-    .detach();
+        },
+        cx,
+    );
 }
-
-/// 値のファイルを書き直す回数と間隔。
-const FORGET_RETRIES: u32 = 5;
-const FORGET_RETRY: Duration = Duration::from_secs(2);
 
 /// 削除したプラグイン `id` の残した値を空にし、ファイルを消す（後から同じ ID の別のプラグインに渡さないため）。覚えた値は
 /// 空のまま残し、この起動の間はファイルを読み直さない。
@@ -2225,12 +2130,10 @@ fn forget_storage(id: &str, cx: &mut App) {
             writable: true,
         };
         plugins.stored.insert(id.to_string(), empty);
-        let dir = plugins.data_dir.clone()?;
-        plugins.storage_saves += 1;
-        Some((storage::path(&dir, id), plugins.storage_saves))
+        Some(storage::path(plugins.data_dir.as_ref()?, id))
     });
-    if let Some((path, n)) = job {
-        write_storage(id, path, n, None, cx);
+    if let Some(path) = job {
+        write_storage(id, path, None, cx);
     }
     // 消している間に、同じ ID の別のプラグインが動き出していれば、その値を次の呼び出しで書かせる（消している間は
     // 書かなかったため）。
