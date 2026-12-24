@@ -286,7 +286,7 @@ pub fn compose_spec(
 }
 
 /// 手首の文字盤の周りに、ダッシュボードのボタンを並べるパネル（コンポーズモード）。開くとボタンが下の弧から上の弧へ
-/// 時計回りに 1 つずつ滑り出て、閉じると同じ順に 1 つずつ文字盤へ戻る（動きはバーのボタンと同じ）。ボタンが足される・
+/// 時計回りに 1 つずつ滑り出て、閉じると一斉に文字盤へ戻る（動きはバーのボタンと同じ）。ボタンが足される・
 /// 消えるときは、弧に沿って隣を押し広げ、詰める。
 pub struct Compose {
     panel: PanelId,
@@ -423,31 +423,15 @@ impl Render for Compose {
                         d.menu = None;
                     }
                 });
-                // 開いたときと同じ時計回りの順に、1 つずつ文字盤へ戻す。
-                let (top, bottom) = (
-                    self.prev.iter().filter(|e| e.top).count(),
-                    self.prev.iter().filter(|e| !e.top).count(),
-                );
-                let (mut i, mut j) = (0, 0);
+                // 全部のボタンを一斉に文字盤へ戻す。
                 for e in &self.prev {
-                    let rank = if e.top {
-                        i += 1;
-                        ring::clockwise(i - 1, top, true, bottom)
-                    } else {
-                        j += 1;
-                        ring::clockwise(j - 1, bottom, false, 0)
-                    };
-                    enter.start_exit_after(
-                        &e.key,
-                        design::components::slide::STAGGER * rank as u32,
-                        now,
-                    );
+                    enter.start_exit(&e.key, now);
                 }
             }
             self.prev.iter().cloned().map(|e| (e, true)).collect()
         };
         self.prev = items.iter().map(|(e, _)| e.clone()).collect();
-        // 開き終わるまでと閉じている間は、ボタンが出入りの途中でも並びを詰めない（出終わった位置で順に出入りする）。
+        // 開き終わるまでと閉じている間は、ボタンが出入りの途中でも並びを詰めない（出終わった位置で出入りする）。
         let fixed = !open || self.sweep_until.is_some_and(|t| now < t);
         let center = RES as f32 / 2.0;
         let (panel, dashboard) = (self.panel, self.dashboard.clone());
