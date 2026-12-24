@@ -130,6 +130,11 @@ pub enum PanelCommand {
     /// 今の頭から見た相対姿勢（`ui::PanelSpec::in_view` と同じく頭の傾きは無視）へ置き直す。取り付けは外す。
     /// 姿勢は等倍のつもりの値で、掴む基準があれば基準がその所に来る（`Overlay::place`）。
     Place(Pose),
+    /// [`PanelCommand::Place`] と同じ所へ、今の位置から滑らかに移す（`Overlay::move_to`）。
+    MoveTo(Pose),
+    /// このパネルとぶつかる独立したパネルを、奥へ滑らかに押す（`Overlay::make_room`）。値は、ぶつかるとみなす奥行きの間
+    /// であり、押した後に空ける間でもある（m。等倍のつもりの値）。
+    MakeRoom(f32),
     /// 親子関係を設定する（`None` で独立）。子は親に追従し、子が開いている間の親は暗くなって入力を受けない。
     Parent(Option<Parent>),
     /// このパネルを、その持ち主のナビゲーションバーにする（持ち主の下端に付き、頭から見た大きさを保つ）。
@@ -1371,7 +1376,13 @@ impl<B: VrBackend> Kernel<B> {
             PanelCommand::Place(offset) => {
                 self.overlay.detach(&mut self.subsystems.backend, panel);
                 self.overlay.place(panel, self.hmd().leveled() * offset);
+                self.overlay.unstash(&mut self.subsystems.backend, panel);
             }
+            PanelCommand::MoveTo(offset) => {
+                self.overlay.detach(&mut self.subsystems.backend, panel);
+                self.overlay.move_to(panel, self.hmd().leveled() * offset);
+            }
+            PanelCommand::MakeRoom(gap) => self.overlay.make_room(panel, gap),
             PanelCommand::Stream(source, frame_rate) => {
                 self.start_desktop(panel, source, frame_rate)
             }

@@ -86,7 +86,18 @@ impl Overlay {
         if let Some((to, motion)) = to {
             self.glide_to(id, to, motion);
         }
+        let rest = self.rest_pose(id);
         let q = &mut self.panels[id];
+        // 呼び出しの外で、隠れた親から外れた: 呼び出しに従うパネルだけが残って見えないよう、次の呼び出しまで隠しておく。
+        if parent.is_none()
+            && q.parent.is_some()
+            && q.hidden
+            && !q.hidden_self
+            && q.follows_summon
+            && !self.summoned
+        {
+            q.stashed = Some(self.summon_head.inverse() * rest);
+        }
         q.parent = parent;
         if let Some(at) = at {
             q.attached = None;
@@ -247,7 +258,7 @@ impl Overlay {
     }
 
     /// スロット子（[`Parent::slot`]）の親から見た姿勢（[`slot_offset_in`]）。
-    fn slot_offset(&self, id: PanelId, parent: PanelId, tilt: f32) -> Pose {
+    pub(crate) fn slot_offset(&self, id: PanelId, parent: PanelId, tilt: f32) -> Pose {
         slot_offset_in(&self.panels, &self.present, self.scale(), id, parent, tilt)
     }
 

@@ -65,6 +65,7 @@ fn track_bar_button(
 pub(crate) fn dock_opened(dashboard: &WeakEntity<Dashboard>, id: PanelId, cx: &mut App) {
     let _ = dashboard.update(cx, |d, cx| d.stash_docked(cx));
     ui::dock(id, cx);
+    make_room(id, cx);
 }
 
 impl Dashboard {
@@ -611,6 +612,7 @@ impl Dashboard {
                 ],
                 cx,
             );
+            make_room(id, cx);
         }
         ui::notify(self.panel, cx);
     }
@@ -635,6 +637,7 @@ impl Dashboard {
         let fit = PanelCommand::FitHeight(SIZE_M.y);
         let show = [PanelCommand::Hide(false), PanelCommand::FocusSource];
         commands(id, [place, fit].into_iter().chain(show), cx);
+        make_room(id, cx);
     }
 
     /// 配信 `id` がダッシュボードの配信で、未ドッキングならドッキングする（独立状態のものは移動しない）。
@@ -723,8 +726,8 @@ impl Dashboard {
     /// `page` の画面をドッキングする（ドッキング中の画面はクローズする）。既にドッキング済みならクローズする。
     /// 取り外して独立させた画面が存在すれば、新規に開かずそれを再ドッキングする。
     ///
-    /// コンパクトでは、はめずに、画面が立つ所（[`screen_placed`]）に独立して開く。同じ所に別の画面があっても、手前に
-    /// 重ねる。開いていれば閉じる。
+    /// コンパクトでは、はめずに、画面が立つ所（[`screen_placed`]）に独立して開く。同じ所に別の画面があれば、奥へ
+    /// 押す（[`make_room`]）。開いていれば閉じる。
     pub fn toggle(&mut self, page: Page, cx: &mut Context<Self>) {
         if compact(cx)
             && let Some(id) = self.page_panel(page.clone(), cx)
@@ -742,6 +745,7 @@ impl Dashboard {
         } else if let Some(id) = self.page_panel(page.clone(), cx) {
             self.stash_docked(cx);
             ui::dock(id, cx);
+            make_room(id, cx);
         } else {
             // プラグインのページは、プラグインが動いていてページがあるときだけ開く。
             let plugin = match &page {

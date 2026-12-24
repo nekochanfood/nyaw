@@ -131,6 +131,15 @@ fn screen_placed(cx: &App) -> Pose {
     placed(cx) * default.inverse() * SCREEN_POSE
 }
 
+/// 出した画面とぶつかるパネルを奥へ押すときに空ける間（m）。
+// ponytail: 目分量。奥のパネルが近すぎる・遠すぎればこの値で調整。
+const ROOM_GAP: f32 = 0.15;
+
+/// 出した画面 `id` とぶつかる独立したパネルを、奥へ押す（はめる・置き直す操作の後に呼ぶ）。
+fn make_room(id: PanelId, cx: &mut App) {
+    commands(id, [PanelCommand::MakeRoom(ROOM_GAP)], cx);
+}
+
 /// ダッシュボードの本体（コンポーズモードのボタンのパネルが、同じ状態と操作を使う）。
 struct Active(WeakEntity<Dashboard>);
 
