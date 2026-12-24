@@ -684,6 +684,8 @@ pub trait MonadoControl {
 }
 
 /// `Box<dyn VrBackend>` もそのままバックエンドとして使用可能（カーネルが具象型・動的型の両方を保持できるように）。
+/// 転送を書き忘れたメソッドは、中身ではなく既定の実装が呼ばれるので、Clippy で落とす。
+#[deny(clippy::missing_trait_methods)]
 impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn runtime(&self) -> Runtime {
         (**self).runtime()
