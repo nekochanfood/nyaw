@@ -3,14 +3,19 @@
 
 use design::Theme;
 use design::components;
-use gpui::{App, Context, Div, SharedString, Window};
+use gpui::{Context, Div, SharedString, Window};
+use kernel::config::VEIL_OPACITY_RANGE;
 use kernel::{
     LodQuality, Setting,
     desktop::{self, MonitorCapture},
 };
-use preferences::{DashboardStyle, NotificationAnchor, Preference};
+use preferences::{
+    DASHBOARD_DISTANCE_RANGE, DASHBOARD_HEIGHT_RANGE, DashboardStyle, NotificationAnchor,
+    Preference,
+};
+use ui::prefs::{StepRow, percent};
 
-use crate::{ROW_SLIDER_PX, Settings};
+use crate::Settings;
 
 /// ミラーリングの FPS の選択肢。
 const MIRROR_FRAME_RATES: [(&str, u32); 5] = [
@@ -29,11 +34,6 @@ pub(crate) fn page(
 ) -> Vec<Div> {
     let now = ui::settings(cx);
     let saved = preferences::get(cx);
-    // ダッシュボード: 距離と高さ（頭部基準の相対値）、背景の暗さ。距離と高さは変更するとこの画面自体が移動するため、リリース時に確定する。
-    let (distance, height) = (
-        i18n::t(cx, "settings.dashboard.distance"),
-        i18n::t(cx, "settings.dashboard.height"),
-    );
     // スタイル: 正面にバーを出す（イマーシブ）か、手首の周りにボタンを出す（コンパクト）か。
     let style = s.select(
         theme,
@@ -58,46 +58,35 @@ pub(crate) fn page(
             .to_vec(),
         Preference::DashboardStyle,
     );
-    let dashboard = [
-        style,
-        placement_slider(
-            theme,
-            window,
-            cx,
-            (
-                "setting-dashboard-distance",
-                "setting-dashboard-distance-slider",
-            ),
-            &design::icons::PERSPECTIVE,
-            distance,
-            saved.dashboard_distance,
-            (
-                preferences::DASHBOARD_DISTANCE_MIN,
-                preferences::DASHBOARD_DISTANCE_MAX,
-            ),
-            |d| format!("{d:.2} m"),
-            Preference::DashboardDistance,
-        ),
-        placement_slider(
-            theme,
-            window,
-            cx,
-            (
-                "setting-dashboard-height",
-                "setting-dashboard-height-slider",
-            ),
-            &design::icons::ARROWS_VERTICAL,
-            height,
-            saved.dashboard_height,
-            (
-                preferences::DASHBOARD_HEIGHT_MIN,
-                preferences::DASHBOARD_HEIGHT_MAX,
-            ),
-            |h| format!("{h:+.2} m"),
-            Preference::DashboardHeight,
-        ),
-        dim_slider(theme, cx, now.veil_opacity),
-    ];
+    // ダッシュボード: 距離と高さ（頭部基準の相対値）、背景の暗さ。距離と高さは変更するとこの画面自体が移動するため、リリース時に確定する。
+    let (distance, _) = StepRow {
+        id: "setting-dashboard-distance",
+        glyph: &design::icons::PERSPECTIVE,
+        label: i18n::t(cx, "settings.dashboard.distance"),
+        range: DASHBOARD_DISTANCE_RANGE,
+        now: saved.dashboard_distance,
+        show: |d| format!("{d:.2} m").into(),
+    }
+    .on_release(theme, window, cx, Preference::DashboardDistance);
+    let (height, _) = StepRow {
+        id: "setting-dashboard-height",
+        glyph: &design::icons::ARROWS_VERTICAL,
+        label: i18n::t(cx, "settings.dashboard.height"),
+        range: DASHBOARD_HEIGHT_RANGE,
+        now: saved.dashboard_height,
+        show: |h| format!("{h:+.2} m").into(),
+    }
+    .on_release(theme, window, cx, Preference::DashboardHeight);
+    // 暗さは変えてもこの画面が動かないので、実際の暗さを見ながら選べるよう、動かしている間も反映する。
+    let dim = StepRow {
+        id: "setting-dashboard-dim",
+        glyph: &design::icons::SUN_DIM,
+        label: i18n::t(cx, "settings.dashboard.dim"),
+        range: VEIL_OPACITY_RANGE,
+        now: now.veil_opacity,
+        show: percent,
+    }
+    .live(theme, Setting::VeilOpacity);
     // 通知アンカー: HUD 通知の表示位置（上下左右の端および四隅）。
     let anchor = s.select(
         theme,
@@ -190,7 +179,10 @@ pub(crate) fn page(
         components::group(theme, i18n::t(cx, key), components::list(theme, rows))
     };
     vec![
-        group("settings.category.dashboard", dashboard.into()),
+        group(
+            "settings.category.dashboard",
+            vec![style, distance, height, dim],
+        ),
         group("settings.category.notifications", vec![anchor]),
         group("settings.category.graphics", vec![lod]),
         group("settings.category.mirroring", mirroring),
@@ -203,84 +195,4 @@ fn anchor_key(a: NotificationAnchor) -> String {
         .as_str()
         .unwrap_or_default()
         .to_owned()
-}
-
-/// 背景の暗さのスライダー行。距離や高さと違い、変更してもこの画面は移動しない。そのためドラッグ中も刻みの境界を
-/// 越えるたびに確定し、実際の暗さを見ながら値を選べるようにする（キー押下音の音量と同じ方式）。
-fn dim_slider(theme: &Theme, cx: &mut App, now: f32) -> components::Button {
-    let step = kernel::SCALE_STEP;
-    let slider = components::slider(
-        theme,
-        "setting-dashboard-dim-slider",
-        now,
-        move |at, _, cx| {
-            let to = (at / step).round() * step;
-            if (to - now).abs() > step / 2.0 {
-                ui::set(Setting::VeilOpacity(to), cx)
-            }
-        },
-    );
-    components::slider_item(
-        theme,
-        "setting-dashboard-dim",
-        &design::icons::SUN_DIM,
-        i18n::t(cx, "settings.dashboard.dim"),
-        format!("{:.0}%", now * 100.0),
-        slider.length(ROW_SLIDER_PX),
-    )
-}
-
-/// 配置用距離（m）スライダー行（`ids` は行とスライダーの ID）。ドラッグ中はプレビュー値のみ表示し、
-/// リリース時に `set` で確定する（`ui::prefs` の UI スケールと同一方式）。`min..=max` を `preferences::DASHBOARD_STEP` にスナップさせる。
-#[allow(clippy::too_many_arguments)]
-fn placement_slider(
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut App,
-    (id, slider_id): (&'static str, &'static str),
-    glyph: &'static design::Icon,
-    label: SharedString,
-    now: f32,
-    (min, max): (f32, f32),
-    show: fn(f32) -> String,
-    set: fn(f32) -> Preference,
-) -> components::Button {
-    let step = preferences::DASHBOARD_STEP;
-    // ドラッグ中の仮値とリリース済みフラグ。リリース後は設定が反映されるまで仮値を維持する。
-    let key = SharedString::from(format!("{id}-draft"));
-    let draft = window.use_keyed_state(key, cx, |_, _| None::<(f32, bool)>);
-    let pending = (*draft.read(cx)).filter(|&(to, done)| !(done && (to - now).abs() < step / 2.0));
-    if pending.is_none() && draft.read(cx).is_some() {
-        draft.update(cx, |d, _| *d = None);
-    }
-    let value = pending.map_or(now, |(to, _)| to);
-    let (moving, done) = (draft.clone(), draft);
-    let slider = components::slider(
-        theme,
-        slider_id,
-        (value - min) / (max - min),
-        move |at, _, cx| {
-            let to = kernel::config::snap(min + at * (max - min), min, max, step, now);
-            moving.update(cx, |d, cx| {
-                if *d != Some((to, false)) {
-                    *d = Some((to, false));
-                    cx.notify();
-                }
-            })
-        },
-    )
-    .on_release(move |_, cx| {
-        let to = done.update(cx, |d, cx| {
-            cx.notify();
-            d.as_mut().map(|(to, released)| {
-                *released = true;
-                *to
-            })
-        });
-        if let Some(to) = to {
-            preferences::set(set(to), cx)
-        }
-    })
-    .length(ROW_SLIDER_PX);
-    components::slider_item(theme, id, glyph, label, show(value), slider)
 }

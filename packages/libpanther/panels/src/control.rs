@@ -1,6 +1,7 @@
 //! ビューとフレームループ間の受け渡し口（[`PanelControl`]）および、ビューから利用する操作（パネルへの要求・全体設定・ドック）。
 
 use super::*;
+use kernel::Readout;
 
 /// パネル単位の操作要求キューと状態。
 #[derive(Debug, Default)]
@@ -76,11 +77,8 @@ pub struct PanelControl {
     pub click_target: PanelId,
     /// [`Kernel::click_modifiers_used`] の写し。
     pub click_modifiers_used: bool,
-    /// 空間の長方形の写し取り（[`kernel::overlay::Snapshot`]）の途中か、写し取った結果（読む側が空にする）、このランタイムで
-    /// 写し取れるか。フレームループが書く。
-    pub capture_pending: bool,
+    /// 空間の長方形を写し取った結果（読む側が空にする）。フレームループが書く。
     pub captures: Vec<kernel::Capture>,
-    pub capture_available: bool,
     pub spawns: Vec<PanelSpec>,
     /// プロファイリングの有効・無効。ビューが切り替え、フレームループが計測とプロファイラパネルの開閉を同期する。
     /// パネルの閉じるボタンからも無効化される。
@@ -96,21 +94,10 @@ pub struct PanelControl {
     /// カーソルに対する表示位置（上下）。フレームループが [`sync_tooltips`] で書き込み、ツールチップパネルが描画する。
     pub tooltip: HashMap<Hand, gpui::SharedString>,
     pub anchor: HashMap<Hand, Anchor>,
-    /// スケルタル入力が取得できている手と HMD の姿勢。フレームループが [`sync_panel`] で毎フレーム更新する。
-    /// パネル固有の状態ではないため、変更時に再描画は行わない（必要なビューは `PanelState::live` で毎フレーム描画する）。
-    pub hands: Vec<kernel::vr::HandSkeleton>,
-    pub hmd: kernel::Pose,
-    /// 手ごとの入力状態（判定の確認用）。`hands` と同様に毎フレーム更新する。
-    pub controllers: Vec<kernel::ControllerState>,
-    /// バッテリー残量を報告しているデバイス。`hands` と同様に毎フレーム更新する（変更時の再描画は不要）。
-    pub batteries: Vec<kernel::vr::Battery>,
-    /// 再生中のメディア（[`kernel::Kernel::now_playing`]）。`hands` と同様に毎フレーム更新する。
-    pub media: Option<std::sync::Arc<kernel::subsystems::media::NowPlaying>>,
-    /// 起動後に受信した OS 通知（[`kernel::Kernel::notifications`]、受信順）。`hands` と同様に毎フレーム更新する。
-    pub notifications:
-        std::sync::Arc<[std::sync::Arc<kernel::subsystems::notifications::Notification>]>,
-    /// 両目の視野範囲（[`kernel::Kernel::fov`]）。HUD は `Fov::safe` の内側に配置する。`hands` と同様に毎フレーム更新する。
-    pub fov: Option<kernel::Fov>,
+    /// カーネルの今の状態。フレームループが [`sync_settings`] で毎フレーム書く。フィールドは `PanelControl` から直接読める
+    /// （`Deref`）。変わっても描き直さない（必要なビューは `PanelState::live` で毎フレーム描画する）が、[`redraws`] が選ぶ
+    /// ものは変わったら描き直す。
+    pub readout: Readout,
     /// アプリの終了要求。フレームループがアプリを終了する（テストハーネスも同様）。
     pub quit: bool,
     /// 開いているパネル数（閉じたものを除く）と同時オープン上限（[`MAX_PANELS`] とランタイム上限の小さい方）。
@@ -238,6 +225,20 @@ fn sync_docking<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) {
 
 impl gpui::Global for PanelControl {}
 
+impl std::ops::Deref for PanelControl {
+    type Target = Readout;
+
+    fn deref(&self) -> &Readout {
+        &self.readout
+    }
+}
+
+impl std::ops::DerefMut for PanelControl {
+    fn deref_mut(&mut self) -> &mut Readout {
+        &mut self.readout
+    }
+}
+
 /// 割り当て前の ID に届いた要求が、新しいパネルに渡らないようにする。
 pub fn prepare_panel(panel: PanelId, cx: &mut App) {
     cx.default_global::<PanelControl>().panels.remove(&panel);
@@ -292,18 +293,6 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     sync_settings(kernel, cx);
     sync_docking(kernel, cx);
     let ctl = cx.default_global::<PanelControl>();
-    ctl.hands = kernel.hands().to_vec();
-    ctl.hmd = kernel.hmd();
-    ctl.controllers = kernel.controllers().to_vec();
-    ctl.batteries = kernel.batteries().to_vec();
-    let media = kernel.now_playing();
-    let notifications = kernel.notifications();
-    if !same_media(&ctl.media, &media) || *ctl.notifications != *notifications {
-        ctl.data_revision += 1;
-    }
-    ctl.media = media;
-    ctl.notifications = notifications;
-    ctl.fov = kernel.fov();
     let seen = (ctl.settings, ctl.app_revision, ctl.data_revision);
     let shell = shell(cx);
     // レーザーなどの表示専用のパネルは暗くしない。
@@ -346,6 +335,13 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
         cx.refresh_windows();
     }
     true
+}
+
+/// `before` から `after` への変化に、ビューが監視せずに読むものが含まれるか（全パネルを描き直す）。
+fn redraws(before: &Readout, after: &Readout) -> bool {
+    !same_media(&before.media, &after.media)
+        || *before.notifications != *after.notifications
+        || before.capture_available != after.capture_available
 }
 
 /// 再生中のメディアの表示が同じか。再生位置（`position`・`at`）は比べない（再生中の画面が毎秒自分で見る）。
@@ -400,11 +396,10 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
         ctl.data_revision += u64::from(ctl.os_keyboard != os_keyboard);
         ctl.os_keyboard = os_keyboard;
     }
-    ctl.capture_pending = kernel.capture_pending();
     ctl.captures.extend(kernel.take_captures());
-    let capture_available = kernel.capture_available();
-    ctl.data_revision += u64::from(ctl.capture_available != capture_available);
-    ctl.capture_available = capture_available;
+    let readout = kernel.readout();
+    ctl.data_revision += u64::from(redraws(&ctl.readout, &readout));
+    ctl.readout = readout;
     let settings = kernel.settings();
     let changed = ctl.settings != settings;
     ctl.settings = settings;

@@ -4,6 +4,8 @@
 use std::path::PathBuf;
 
 use gpui::TestAppContext;
+use kernel::config::Range;
+use kernel::subsystems::keyboard::KeyboardType;
 use kernel::vr;
 
 use super::*;
@@ -287,13 +289,13 @@ fn changes_stay_in_range() {
 #[test]
 fn dashboard_height_snaps_without_negative_zero() {
     let (min, max) = (DASHBOARD_HEIGHT_MIN, DASHBOARD_HEIGHT_MAX);
-    let height = |v| snap(v, min, max, DASHBOARD_STEP, 0.0);
+    let height = |v| DASHBOARD_HEIGHT_RANGE.snap(v, 0.0);
     assert_eq!(
         [height(-9.0), height(9.0), height(f32::NAN)],
         [min, max, 0.0]
     );
     assert!((height(0.12) - 0.1).abs() < 1e-6);
-    assert_eq!(snap(1.3, 0.6, 2.0, DASHBOARD_STEP, 1.0), 1.3);
+    assert_eq!(Range::new(0.6, 2.0, 0.05).snap(1.3, 1.0), 1.3);
     assert!(height(-0.01).is_sign_positive());
     const { assert!(TEXT_SCALE_MIN < 1.0 && 1.0 < TEXT_SCALE_MAX) };
 }
@@ -441,7 +443,11 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
         back.design.color_history.first().copied()
     );
     assert_eq!(back.dashboard.distance, Some(0.8));
-    assert!(back.design.bold_text, "同じテーブルの他のキーは残る");
+    assert_eq!(
+        back.design.bold_text,
+        Some(true),
+        "同じテーブルの他のキーは残る"
+    );
     let config = kernel::config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(config.logger.level.as_deref(), Some("debug"));
     let _ = std::fs::remove_dir_all(dir);

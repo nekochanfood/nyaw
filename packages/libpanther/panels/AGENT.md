@@ -65,6 +65,7 @@ panels::capture(window, cx);
 - `full_detail`: 距離によらず最高の精細さ（LOD0）で描く（いつも読ませたいパネル）。
 - `fit_height`, `without_resize`, `reach`: パネル寸法およびリサイズ制約の設定。
 - `corner_resize`, `keep_aspect`: 角を掴んで解像度（画面の表示領域）を範囲内で変えられるようにする（オプトイン）。`keep_aspect` で縦横比を固定する。
+- `setup`: 開いた直後に適用する操作（`PanelCommand`）の一覧。`open_panel` と testkit のキットは、これをすべて順に適用する。カーネルへ渡すだけの指定は、ビルダーのメソッドで `with` に操作を渡して足す。
 
 ### 画面側からの要求インターフェース
 

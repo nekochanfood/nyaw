@@ -34,8 +34,6 @@ pub const SIZE: Vec2 = Vec2::new(1.024, 0.768);
 pub const PX: (u32, u32) = (1024, 768);
 /// サイドバーの幅（px）。
 const SIDEBAR_PX: f32 = 320.0;
-/// リスト行（`components::slider_item`）内に配置するスライダーの長さ（px）。
-const ROW_SLIDER_PX: f32 = 240.0;
 /// 画面遷移時のスライド距離（画面サイズに対する割合）。全幅遷移は行わず、スライド＋フェードで遷移を表現する。
 const PAGE_SHIFT: f32 = 0.5;
 /// 本体の見出しの、内容をまったく見せない部分の高さ（px）。内容はこの下端から下でスクロールする。

@@ -3,15 +3,13 @@
 
 use design::{Theme, components, spacing};
 use gpui::{App, Context, Div, Window, div, prelude::*, px, rgba};
-use kernel::SCALE_STEP;
 use kernel::subsystems::keyboard::KeyboardType;
 use preferences::{
-    ENTER_STRETCH_MAX, ENTER_STRETCH_STEP, KEY_GAP_MAX, KEY_GAP_MIN, KEYBOARD_SCALE_MAX,
-    KEYBOARD_SCALE_MIN, Preference,
+    ENTER_STRETCH_RANGE, KEY_GAP_RANGE, KEYBOARD_SCALE_RANGE, Preference, VOLUME_RANGE,
 };
+use ui::prefs::{StepRow, percent};
 
-use crate::{ROW_SLIDER_PX, Settings, change};
-use std::{cell::Cell, rc::Rc};
+use crate::{Settings, change};
 
 /// ほかのアプリの入力欄でも変換できるように、OS 側の部品を PC に登録するスイッチ。登録が要る環境（Windows）だけで出す。管理者の
 /// 許可が下りて登録が済むまで、表示は変わらない。
@@ -69,77 +67,37 @@ pub(crate) fn page(
         .to_vec(),
         Preference::Keyboard,
     );
-    // 倍率スライダー。`SCALE_STEP` にスナップし、ステップ境界を越えた場合のみ設定を更新する。
-    let scale_item = |id: &'static str,
-                      slider_id: &'static str,
-                      glyph: &'static design::Icon,
-                      key: &str,
-                      (min, max, now): (f32, f32, f32),
-                      set: fn(f32) -> Preference| {
-        components::slider_item(
-            theme,
-            id,
-            glyph,
-            i18n::t(cx, key),
-            format!("{:.0}%", now * 100.0),
-            components::slider(
-                theme,
-                slider_id,
-                (now - min) / (max - min),
-                move |at, _, cx| {
-                    let to = kernel::config::clamp_scale(min + at * (max - min), min, max);
-                    if (to - now).abs() > SCALE_STEP / 2.0 {
-                        preferences::set(set(to), cx)
-                    }
-                },
-            )
-            .length(ROW_SLIDER_PX),
-        )
-    };
     // サイズは VR 上のキーボードに反映される（プレビューは実寸ではないため変化なし）。間隔はプレビューに即時反映。
-    let size = scale_item(
-        "setting-keyboard-size",
-        "setting-keyboard-size-slider",
-        &design::icons::ARROWS_OUT,
-        "settings.keyboard.size",
-        (KEYBOARD_SCALE_MIN, KEYBOARD_SCALE_MAX, now.keyboard_scale),
-        Preference::KeyboardScale,
-    );
-    let gap = scale_item(
-        "setting-key-gap",
-        "setting-key-gap-slider",
-        &design::icons::SQUARES_FOUR,
-        "settings.keyboard.key_gap",
-        (KEY_GAP_MIN, KEY_GAP_MAX, now.key_gap),
-        Preference::KeyGap,
-    );
+    let size = StepRow {
+        id: "setting-keyboard-size",
+        glyph: &design::icons::ARROWS_OUT,
+        label: i18n::t(cx, "settings.keyboard.size"),
+        range: KEYBOARD_SCALE_RANGE,
+        now: now.keyboard_scale,
+        show: percent,
+    }
+    .live(theme, Preference::KeyboardScale);
+    let gap = StepRow {
+        id: "setting-key-gap",
+        glyph: &design::icons::SQUARES_FOUR,
+        label: i18n::t(cx, "settings.keyboard.key_gap"),
+        range: KEY_GAP_RANGE,
+        now: now.key_gap,
+        show: percent,
+    }
+    .live(theme, Preference::KeyGap);
     // Enter の右側の幅は、Enter が 6 角形（ISO / JIS）の配列のときだけ効くので、そのときだけ出す。最小（+0u）が標準の幅で、
-    // 0.25u 刻み（`preferences` 側も同じ刻みで丸める）。伸ばすと右端のキーも伸び、プレビューに即時反映する。
+    // 伸ばすと右端のキーも伸び、プレビューに即時反映する。
     let stepped = keys.read(cx).stepped_enter();
-    let stretch = now.enter_stretch;
-    // 同じ描画のあいだに届く変更（両手で同じつまみを動かすなど）は、まとめて設定に反映される。描画時の値ではなく直前に
-    // キューへ入れた値と比べ、元の値へ戻す変更も捨てない。
-    let queued = Rc::new(Cell::new(stretch));
-    let stretch = components::slider_item(
-        theme,
-        "setting-enter-stretch",
-        &design::icons::KEY_RETURN,
-        i18n::t(cx, "settings.keyboard.enter_stretch"),
-        format!("+{stretch}u"),
-        components::slider(
-            theme,
-            "setting-enter-stretch-slider",
-            stretch / ENTER_STRETCH_MAX,
-            move |at, _, cx| {
-                let step = ENTER_STRETCH_STEP;
-                let to = (at * ENTER_STRETCH_MAX / step).round() * step;
-                if moved_a_step(&queued, to, step) {
-                    preferences::set(Preference::EnterStretch(to), cx)
-                }
-            },
-        )
-        .length(ROW_SLIDER_PX),
-    );
+    let stretch = StepRow {
+        id: "setting-enter-stretch",
+        glyph: &design::icons::KEY_RETURN,
+        label: i18n::t(cx, "settings.keyboard.enter_stretch"),
+        range: ENTER_STRETCH_RANGE,
+        now: now.enter_stretch,
+        show: |u| format!("+{u}u").into(),
+    }
+    .live(theme, Preference::EnterStretch);
     let sound = components::switch_item(
         theme,
         "setting-key-sound",
@@ -148,27 +106,15 @@ pub(crate) fn page(
         now.key_sound,
     )
     .on_click(change(Preference::KeySound(!now.key_sound)));
-    // 音量は 10% 刻み（`preferences` 側も同一ステップで丸める）。ステップ境界を越えた場合のみ設定を更新する。
-    let (volume, step) = (now.key_sound_volume, SCALE_STEP);
-    let slider = components::slider(
-        theme,
-        "setting-key-volume-slider",
-        volume,
-        move |at, _, cx| {
-            let to = (at / step).round() * step;
-            if (to - volume).abs() > step / 2.0 {
-                preferences::set(Preference::KeySoundVolume(to), cx)
-            }
-        },
-    );
-    let volume = components::slider_item(
-        theme,
-        "setting-key-volume",
-        &design::icons::SPEAKER_HIGH,
-        i18n::t(cx, "settings.keyboard.key_sound_volume"),
-        format!("{:.0}%", volume * 100.0),
-        slider.length(ROW_SLIDER_PX),
-    );
+    let volume = StepRow {
+        id: "setting-key-volume",
+        glyph: &design::icons::SPEAKER_HIGH,
+        label: i18n::t(cx, "settings.keyboard.key_sound_volume"),
+        range: VOLUME_RANGE,
+        now: now.key_sound_volume,
+        show: percent,
+    }
+    .live(theme, Preference::KeySoundVolume);
     let rows = [kind, size, gap]
         .into_iter()
         .chain(stepped.then_some(stretch))
@@ -177,31 +123,11 @@ pub(crate) fn page(
     vec![preview, components::list(theme, rows)]
 }
 
-/// 丸めた値 `to` が、直前にキューへ入れた値 `queued` から 1 刻み（`step`）以上離れていれば、`queued` を `to` にして `true`。
-fn moved_a_step(queued: &Cell<f32>, to: f32, step: f32) -> bool {
-    let moved = (to - queued.get()).abs() > step / 2.0;
-    if moved {
-        queued.set(to);
-    }
-    moved
-}
-
 #[cfg(test)]
 mod tests {
     use gpui::{TestAppContext, px};
 
-    use super::{Cell, moved_a_step};
     use crate::{Category, PX, Page, Settings};
-
-    /// 同じ描画のあいだに 0 → 0.25 → 0 と動かしても、最後の 0 を捨てない。
-    #[test]
-    fn a_return_to_the_starting_value_in_the_same_batch_is_queued() {
-        let queued = Cell::new(0.0);
-        assert!(moved_a_step(&queued, 0.25, 0.25));
-        assert!(!moved_a_step(&queued, 0.25, 0.25));
-        assert!(moved_a_step(&queued, 0.0, 0.25));
-        assert_eq!(queued.get(), 0.0);
-    }
 
     /// キーボードプレビューは、本番同一レイアウト（影余白内）の設定画面でも狭い画面でも全種類において
     /// 下部行の幅とプレビュー領域に収まり、背景がキー領域を四方から囲む。幅または高さの一方は最大まで使用する。

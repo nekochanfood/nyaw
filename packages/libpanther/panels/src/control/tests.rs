@@ -208,6 +208,21 @@ fn sync_panel_reports_changes_to_the_app(cx: &mut TestAppContext) {
     assert!(!kernel.panel(panel).dimmed);
 }
 
+/// 開いた直後に適用する操作は、仕様で指定したものだけ（既定の仕様では何も適用しない）。
+#[test]
+fn setup_lists_only_what_the_spec_asks_for() {
+    let spec = || PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default());
+    assert_eq!(spec().setup(), []);
+    assert_eq!(
+        spec().lockdown().reach(0.3).dockable().setup(),
+        [
+            PanelCommand::Lockdown(true),
+            PanelCommand::Reach(Some(0.3)),
+            PanelCommand::Dockable(true),
+        ]
+    );
+}
+
 /// ナビゲーションバーは、アプリが起動仕様を返す場合に付く。外した指定のパネルには付けない。
 #[gpui::test]
 fn the_app_provides_the_nav_bar(cx: &mut TestAppContext) {

@@ -8,31 +8,25 @@ use std::path::Path;
 
 use openvr_bindings as sys;
 
+use super::bindings::{CONTROLLERS, template};
 use super::{f, pose_from};
 use crate::{
     FingerTracking, Hand, HandSkeleton, JOINT_COUNT, PALM, Pose, Quat, Vec2, Vec3, VrError,
 };
 
-/// manifest と既定バインディングのひな型。`{app}` はアプリの識別子、`"{name}"` はアプリの名前に置き換える（[`render`]）。
-const FILES: [(&str, &str); 5] = [
-    ("actions.json", include_str!("actions.json")),
-    (
-        "bindings_knuckles.json",
-        include_str!("bindings_knuckles.json"),
-    ),
-    (
-        "bindings_oculus_touch.json",
-        include_str!("bindings_oculus_touch.json"),
-    ),
-    (
-        "bindings_vive_controller.json",
-        include_str!("bindings_vive_controller.json"),
-    ),
-    (
-        "bindings_frame_controller.json",
-        include_str!("bindings_frame_controller.json"),
-    ),
-];
+const MANIFEST: &str = include_str!("actions.json");
+
+/// manifest と既定バインディングのファイルの名前とひな型。`{app}` はアプリの識別子、`"{name}"` はアプリの名前に置き換える
+/// （[`render`]）。
+fn files() -> Vec<(String, String)> {
+    let bindings = (CONTROLLERS.iter()).map(|(controller, sources)| {
+        let name = format!("bindings_{controller}.json");
+        (name, template(controller, sources))
+    });
+    std::iter::once(("actions.json".to_string(), MANIFEST.to_string()))
+        .chain(bindings)
+        .collect()
+}
 
 /// ひな型を、識別子 `id` と名前 `name` のアプリの内容にする。
 fn render(template: &str, id: &str, name: &str) -> String {
@@ -113,9 +107,9 @@ impl Input {
     /// manifest を `dir` に書き出して登録する。
     fn init_in(dir: &Path, table: *const sys::VR_IVRInput_FnTable) -> Result<Self, VrError> {
         let app = os::app();
-        for (name, template) in FILES {
+        for (name, template) in files() {
             let path = dir.join(name);
-            os::write_file(&path, &render(template, app.id, app.name))
+            os::write_file(&path, &render(&template, app.id, app.name))
                 .map_err(|e| VrError::Runtime(format!("{}: {e}", path.display())))?;
         }
         let t = unsafe { &*table };
@@ -399,12 +393,12 @@ mod tests {
     #[test]
     fn templates_take_the_app_identity() {
         let actions: serde_json::Value =
-            serde_json::from_str(&render(FILES[0].1, "demo", "Demo \"VR\"")).unwrap();
+            serde_json::from_str(&render(MANIFEST, "demo", "Demo \"VR\"")).unwrap();
         assert_eq!(actions["action_sets"][0]["name"], "/actions/demo");
         assert_eq!(actions["actions"][0]["name"], "/actions/demo/in/aim");
         assert_eq!(actions["localization"][0]["/actions/demo"], "Demo \"VR\"");
-        for (name, template) in FILES {
-            let body = render(template, "demo", "Demo");
+        for (name, template) in files() {
+            let body = render(&template, "demo", "Demo");
             assert!(
                 !body.contains("{app}") && !body.contains("{name}"),
                 "{name}"
@@ -416,7 +410,7 @@ mod tests {
     /// 利用者が割り当てる `resize` 以外の入力アクション（ショートカットを含む）は、どの機種でも最低限バインドされている。
     #[test]
     fn bindings_match_manifest() {
-        let manifest = json(FILES[0].1);
+        let manifest = json(MANIFEST);
         let names: Vec<&str> = manifest["actions"]
             .as_array()
             .unwrap()
@@ -424,7 +418,7 @@ mod tests {
             .map(|a| a["name"].as_str().unwrap())
             .collect();
         let listed = manifest["default_bindings"].to_string();
-        for (name, body) in &FILES[1..] {
+        for (name, body) in &files()[1..] {
             assert!(
                 listed.contains(name),
                 "{name} missing from default_bindings"
@@ -450,53 +444,68 @@ mod tests {
         }
     }
 
-    /// 同じ部品を同じモードで二度書かない。SteamVR はどちらか一方の割り当てしか使わないことがあり、Touch では
-    /// 左の X を二度書いていたため、長押し（クリック）と右クリックの修飾（タッチ）の割り当てが効かなかった。
-    /// 同じ部品でもモードが違えば（スティックの傾きと押し込みなど）別の割り当てとして並べてよい。
+    /// 主アクションセットの `sources` の（部品, モード, 入力の表）。
+    fn sources(body: &str) -> Vec<(String, String, serde_json::Map<String, serde_json::Value>)> {
+        let set = format!("/actions/{}", os::app().id);
+        json(body)["bindings"][set.as_str()]["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s["path"].as_str().unwrap().to_owned(),
+                    s["mode"].as_str().unwrap().to_owned(),
+                    s["inputs"].as_object().unwrap().clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// 同じ部品の同じモードの同じ入力（クリックなど）は、一度だけ割り当てる。
     #[test]
-    fn no_source_is_listed_twice_with_the_same_mode() {
-        for (name, body) in &FILES[1..] {
-            let bindings = json(body);
-            let set = format!("/actions/{}", os::app().id);
-            let sources = bindings["bindings"][set.as_str()]["sources"]
-                .as_array()
-                .unwrap();
+    fn no_input_is_bound_twice() {
+        for (name, body) in &files()[1..] {
             let mut seen = std::collections::HashSet::new();
-            for s in sources {
-                let key = (s["path"].as_str().unwrap(), s["mode"].as_str().unwrap());
-                assert!(seen.insert(key), "{name}: {key:?} listed twice");
+            for (path, mode, inputs) in sources(body) {
+                for input in inputs.keys() {
+                    let key = (path.clone(), mode.clone(), input.clone());
+                    assert!(
+                        seen.insert(key),
+                        "{name}: {path} {mode} {input} bound twice"
+                    );
+                }
             }
         }
     }
 
-    /// ショートカットの長押し（クリック）は、二回押し（ダブル）と同じ部品の同じ割り当てに置く。
-    /// 別のボタンにあると、長押しと二回押しで押すボタンが変わってしまう。
+    /// ショートカットの長押し（クリック）は、二回押し（ダブル）と同じ部品の、別の割り当てに置く。
+    /// 同じ割り当てに `double` があると、SteamVR は押し続けている間 `click` を出さず、長押しを判定できない。
     #[test]
-    fn shortcut_hold_shares_the_double_press_source() {
+    fn shortcut_hold_is_a_separate_source_of_the_double_press_button() {
         let set = format!("/actions/{}", os::app().id);
-        for (name, body) in &FILES[1..] {
-            let bindings = json(body);
-            let sources = bindings["bindings"][set.as_str()]["sources"]
-                .as_array()
-                .unwrap();
-            let double: Vec<_> = sources
-                .iter()
-                .filter(|s| s["inputs"]["double"]["output"] == format!("{set}/in/shortcut"))
-                .collect();
-            assert_eq!(double.len(), 1, "{name}: shortcut double bound once");
-            assert_eq!(
-                double[0]["inputs"]["click"]["output"],
-                format!("{set}/in/shortcut_hold"),
-                "{name}: shortcut_hold is not the click of {}",
-                double[0]["path"]
-            );
+        for (name, body) in &files()[1..] {
+            let sources = sources(body);
+            let of = |input: &str, action: &str| {
+                let found: Vec<_> = sources
+                    .iter()
+                    .filter(|(_, _, i)| {
+                        i.get(input)
+                            .is_some_and(|x| x["output"] == format!("{set}/in/{action}"))
+                    })
+                    .collect();
+                assert_eq!(found.len(), 1, "{name}: {action} bound once");
+                found[0]
+            };
+            let (double, hold) = (of("double", "shortcut"), of("click", "shortcut_hold"));
+            assert_eq!(double.0, hold.0, "{name}: different buttons");
+            assert_eq!(double.2.len(), 1, "{name}: double shares its source");
         }
     }
 
     /// どの機種も、両手のトリガーが押下と引き量の両方を出す。引き量が欠けると、押下のしきい値が SteamVR 任せになる。
     #[test]
     fn both_triggers_report_click_and_pull() {
-        for (name, body) in &FILES[1..] {
+        for (name, body) in &files()[1..] {
             let bindings = json(body);
             let set = format!("/actions/{}", os::app().id);
             let sources = bindings["bindings"][set.as_str()]["sources"]
@@ -581,7 +590,7 @@ mod tests {
         let main_set = format!("/actions/{}", app.id);
         let hands_set = format!("/actions/{}-hands", app.id);
         for (name, left, right) in expected {
-            let bindings = json(FILES.iter().find(|(n, _)| *n == name).unwrap().1);
+            let bindings = json(&files().iter().find(|(n, _)| *n == name).unwrap().1);
             let body = &bindings["bindings"][main_set.as_str()];
             let bound: Vec<&str> = body["sources"]
                 .as_array()
@@ -608,7 +617,7 @@ mod tests {
             }
         }
         // manifest でも骨格は別セットのアクションであり、主セットには含まれない。
-        let manifest = json(FILES[0].1);
+        let manifest = json(MANIFEST);
         let sets: Vec<&str> = manifest["action_sets"]
             .as_array()
             .unwrap()
@@ -630,7 +639,7 @@ mod tests {
     /// SteamVR のバインド画面に出る名前が、どのアクションにもある。
     #[test]
     fn every_action_is_localized() {
-        let manifest = json(FILES[0].1);
+        let manifest = json(MANIFEST);
         let loc = &manifest["localization"][0];
         for a in manifest["actions"].as_array().unwrap() {
             let n = a["name"].as_str().unwrap();
@@ -834,10 +843,10 @@ mod tests {
         let table = table();
         let (input, files) = init(&table, "init");
         assert!(input.is_ok());
-        let mut expected: Vec<_> = FILES.iter().map(|f| f.0.to_owned()).collect();
+        let mut expected: Vec<_> = super::files().into_iter().map(|f| f.0).collect();
         expected.sort();
         assert_eq!(files, expected);
-        let manifest = json(FILES[0].1).to_string();
+        let manifest = json(MANIFEST).to_string();
         FAKE.with_borrow(|fake| {
             for name in fake.names.iter().filter(|n| n.starts_with("/actions/")) {
                 assert!(manifest.contains(&format!("\"{name}\"")), "{name}");

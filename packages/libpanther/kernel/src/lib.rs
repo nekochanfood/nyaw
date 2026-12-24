@@ -185,11 +185,11 @@ pub enum PanelCommand {
 /// （パネルへの操作は [`PanelCommand`]、全体設定の変更は [`Setting`]）。
 #[derive(Debug, Clone, PartialEq)]
 pub enum Request {
-    /// 再生中のメディアを操作する（再生・一時停止・曲送り・シーク・アプリを前に出す。[`Kernel::now_playing`]）。
+    /// 再生中のメディアを操作する（再生・一時停止・曲送り・シーク・アプリを前に出す。[`Readout::media`]）。
     /// 操作を決めたときのセッションから替わっていれば、操作は届かない（[`subsystems::media::Media::send`]）。
     Media(subsystems::media::Session, subsystems::media::Command),
     /// OS の通知 `id` の本文（`action` が `None`）か `action` 番目のボタンを押したことを、アプリへ届ける
-    /// （[`Kernel::notifications`]。届けた通知は OS の通知センターからも消える）。URL を開くものは画面が開く。
+    /// （[`Readout::notifications`]。届けた通知は OS の通知センターからも消える）。URL を開くものは画面が開く。
     Notification { id: u32, action: Option<usize> },
     /// OS に通知を出す（デバッグのテスト用。`Notifications::send`）。
     SendNotification(subsystems::notifications::Outgoing),
@@ -250,6 +250,30 @@ pub enum Setting {
     PointerMode(PointerMode),
     /// 距離 LOD の品質（`kernel.lod_quality`）。
     LodQuality(LodQuality),
+}
+
+/// 画面が読む、カーネルの今の状態（[`Kernel::readout`]）。
+#[derive(Debug, Clone, Default)]
+pub struct Readout {
+    /// 最後の tick で骨格が取れていた手（スケルタル入力）。
+    pub hands: Vec<vr::HandSkeleton>,
+    /// 最後の tick の HMD の姿勢。
+    pub hmd: Pose,
+    /// 最後の tick の手ごとの入力の状態（[`Kernel::controllers`]）。
+    pub controllers: Vec<ControllerState>,
+    /// 最後の tick で電池の残量を申告していたデバイス。
+    pub batteries: Vec<vr::Battery>,
+    /// 再生中（一時停止中も含む）のメディア。何も再生していなければ `None`。読み込みは別スレッドで、最後に読んだもの。
+    pub media: Option<Arc<subsystems::media::NowPlaying>>,
+    /// 起動してから届いた OS の通知（通知センターに残っているもの。届いた順）。読み込みは別スレッドで、最後に読んだもの。
+    pub notifications: Arc<[Arc<subsystems::notifications::Notification>]>,
+    /// 両目に映る範囲（ランタイムが教えてくれなければ `None`）。頭に付けて視野の端に出すもの（HUD）は、これを
+    /// [`vr::Fov::safe`] に通した範囲に置く。
+    pub fov: Option<vr::Fov>,
+    /// 空間の長方形（[`overlay::Snapshot`]）を写し取っている途中か。
+    pub capture_pending: bool,
+    /// このランタイムで、空間の長方形の中を写し取れるか。
+    pub capture_available: bool,
 }
 
 /// アプリ全体の設定の今の値（[`Kernel::settings`]）。ビューの表示用。
@@ -416,7 +440,7 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     click_generation: u64,
     /// 修飾キーを押せたクリックの世代に 1 を足した値（0 は無し。[`Kernel::click_modifiers_used`]）。配信のワーカーが書く。
     used_click_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
-    /// 最後の tick の電池（[`Kernel::batteries`]）。
+    /// 最後の tick の電池（[`Readout::batteries`]）。
     batteries: Vec<vr::Battery>,
     /// 破棄するときに、内蔵コンポジタで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
     stop_embedded_on_drop: bool,
@@ -547,23 +571,6 @@ impl Kernel {
 }
 
 /// ランタイムの指定を比べられる形にする（`--NoVr` / `no-vr` / `no_vr` → `novr`）。
-/// 見ているとみなす角度（度）を範囲に収め、刻みに丸める（非数は既定値）。
-fn gaze_angle(deg: f32) -> f32 {
-    use overlay::{GAZE_ANGLE_DEG, GAZE_ANGLE_DEG_MAX, GAZE_ANGLE_DEG_MIN, GAZE_ANGLE_DEG_STEP};
-    config::snap(
-        deg,
-        GAZE_ANGLE_DEG_MIN,
-        GAZE_ANGLE_DEG_MAX,
-        GAZE_ANGLE_DEG_STEP,
-        GAZE_ANGLE_DEG,
-    )
-}
-
-/// UI の明るさを範囲に収め、刻みに丸める（非数はそのまま = 1）。
-fn brightness(b: f32) -> f32 {
-    config::snap(b, BRIGHTNESS_MIN, BRIGHTNESS_MAX, BRIGHTNESS_STEP, 1.0)
-}
-
 fn runtime_name(s: &str) -> String {
     s.chars()
         .filter(|c| c.is_ascii_alphanumeric())
@@ -583,36 +590,11 @@ impl<B: VrBackend> Kernel<B> {
         let mut subsystems = Subsystems::with_backend(vr);
         subsystems.hand = config.input.hand.clamped();
         let mut overlay = Overlay::new();
-        if let Some(s) = config.overlay.pointer_smoothing {
-            overlay.set_pointer_smoothing(s);
-        }
-        if let Some(deg) = config.overlay.pointer_release_deg {
-            overlay.set_pointer_release(deg);
-        }
-        if let Some(l) = config.overlay.laser_length {
-            overlay.set_laser_length(l);
-        }
-        if let Some(s) = config.overlay.cursor_scale {
-            overlay.set_cursor_scale(config::clamp_scale(s, CURSOR_SCALE_MIN, CURSOR_SCALE_MAX));
-        }
-        overlay.set_block_input(config.overlay.block_input.unwrap_or(true));
-        if let Some(d) = config.overlay.veil_opacity {
-            overlay.set_veil_opacity(config::snap(d, 0.0, 1.0, SCALE_STEP, overlay::VEIL));
-        }
-        if let Some(deg) = config.overlay.gaze_angle_deg {
-            overlay.set_gaze_angle(gaze_angle(deg));
-        }
-        if let Some(s) = config.overlay.ui_scale {
-            let s = config::clamp_scale(s, UI_SCALE_MIN, UI_SCALE_MAX);
-            overlay.set_scale(&mut subsystems.backend, s);
-        }
-        if let Some(b) = config.overlay.brightness {
-            overlay.set_brightness(&mut subsystems.backend, brightness(b));
-        }
+        let saved = config.overlay.clone();
         let pointer_mode = config.kernel.pointer_mode.unwrap_or_default();
         // タッチではスライドがパネルからはみ出しても続くよう、押している間はポインタを掴んでおく。
         overlay.set_capture(pointer_mode == PointerMode::Touch);
-        Self {
+        let mut kernel = Self {
             pointer_mode,
             config_store: None,
             config,
@@ -648,7 +630,23 @@ impl<B: VrBackend> Kernel<B> {
             used_click_generation: Default::default(),
             batteries: Vec::new(),
             stop_embedded_on_drop: false,
+        };
+        // 設定ファイルの値も、画面での変更と同じ経路で反映する（ここではまだ書き込み先が無いので、書き戻さない）。
+        let saved = [
+            saved.pointer_smoothing.map(Setting::PointerSmoothing),
+            saved.pointer_release_deg.map(Setting::PointerRelease),
+            saved.laser_length.map(Setting::LaserLength),
+            saved.cursor_scale.map(Setting::CursorScale),
+            saved.block_input.map(Setting::BlockInput),
+            saved.veil_opacity.map(Setting::VeilOpacity),
+            saved.gaze_angle_deg.map(Setting::GazeAngle),
+            saved.ui_scale.map(Setting::UiScale),
+            saved.brightness.map(Setting::Brightness),
+        ];
+        for setting in saved.into_iter().flatten() {
+            kernel.set(setting);
         }
+        kernel
     }
 
     pub fn runtime(&self) -> Runtime {
@@ -775,7 +773,7 @@ impl<B: VrBackend> Kernel<B> {
                 ("desktop", "monitor_capture", config::value(method))
             }
             Setting::UiScale(s) => {
-                let s = config::clamp_scale(s, UI_SCALE_MIN, UI_SCALE_MAX);
+                let s = config::UI_SCALE_RANGE.snap(s, 1.0);
                 self.overlay.set_scale(&mut self.subsystems.backend, s);
                 self.config.overlay.ui_scale = Some(s);
                 ("overlay", "ui_scale", config::value(s))
@@ -799,7 +797,7 @@ impl<B: VrBackend> Kernel<B> {
                 ("overlay", "laser_length", config::value(l))
             }
             Setting::CursorScale(s) => {
-                let s = config::clamp_scale(s, CURSOR_SCALE_MIN, CURSOR_SCALE_MAX);
+                let s = config::CURSOR_SCALE_RANGE.snap(s, 1.0);
                 self.overlay.set_cursor_scale(s);
                 self.config.overlay.cursor_scale = Some(s);
                 ("overlay", "cursor_scale", config::value(s))
@@ -810,26 +808,26 @@ impl<B: VrBackend> Kernel<B> {
                 ("overlay", "block_input", config::value(b))
             }
             Setting::VeilOpacity(d) => {
-                let d = config::snap(d, 0.0, 1.0, SCALE_STEP, overlay::VEIL);
+                let d = config::VEIL_OPACITY_RANGE.snap(d, overlay::VEIL);
                 self.overlay.set_veil_opacity(d);
                 self.config.overlay.veil_opacity = Some(d);
                 ("overlay", "veil_opacity", config::value(d))
             }
             Setting::GazeAngle(deg) => {
-                let deg = gaze_angle(deg);
+                let deg = config::GAZE_ANGLE_RANGE.snap(deg, overlay::GAZE_ANGLE_DEG);
                 self.overlay.set_gaze_angle(deg);
                 self.config.overlay.gaze_angle_deg = Some(deg);
                 ("overlay", "gaze_angle_deg", config::value(deg))
             }
             Setting::Brightness(b) => {
-                let b = brightness(b);
+                let b = config::BRIGHTNESS_RANGE.snap(b, 1.0);
                 self.overlay.set_brightness(&mut self.subsystems.backend, b);
                 self.config.overlay.brightness = Some(b);
                 ("overlay", "brightness", config::value(b))
             }
             Setting::BrightnessPreview(b) => {
-                self.overlay
-                    .set_brightness(&mut self.subsystems.backend, brightness(b));
+                let b = config::BRIGHTNESS_RANGE.snap(b, 1.0);
+                self.overlay.set_brightness(&mut self.subsystems.backend, b);
                 return;
             }
             Setting::DominantHand(h) => {
@@ -1038,7 +1036,7 @@ impl<B: VrBackend> Kernel<B> {
     }
 
     /// 空間の長方形の中を写し取れるか（[`overlay::Snapshot`]）。
-    pub fn capture_available(&self) -> bool {
+    fn capture_available(&self) -> bool {
         // OpenXR は撮影のたびに接続を読み出し側へ渡す。再接続を待つ間も
         // 読み出し中の結果を捨てないようにする。
         self.readback.is_some() || self.subsystems.backend.can_mirror()
@@ -1049,7 +1047,7 @@ impl<B: VrBackend> Kernel<B> {
         std::mem::take(&mut self.captures)
     }
 
-    pub fn capture_pending(&self) -> bool {
+    fn capture_pending(&self) -> bool {
         self.pending_capture.is_some() || self.readback.is_some()
     }
 
@@ -1111,27 +1109,28 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
+    /// 画面が読む、今の状態（[`Readout`]）。
+    pub fn readout(&self) -> Readout {
+        Readout {
+            hands: self.overlay.hands().to_vec(),
+            hmd: self.hmd(),
+            controllers: self.controllers().to_vec(),
+            batteries: self.batteries.clone(),
+            media: self.subsystems.media.as_ref().and_then(|m| m.now()),
+            notifications: self
+                .subsystems
+                .notifications
+                .as_ref()
+                .map_or_else(|| Arc::from([]), |n| n.now()),
+            fov: self.subsystems.backend.fov(),
+            capture_pending: self.capture_pending(),
+            capture_available: self.capture_available(),
+        }
+    }
+
     /// 最後の tick の HMD の姿勢。
     pub fn hmd(&self) -> Pose {
         self.overlay.hmd()
-    }
-
-    /// 最後の tick で骨格が取れていた手（スケルタル入力）。
-    pub fn hands(&self) -> &[vr::HandSkeleton] {
-        self.overlay.hands()
-    }
-
-    /// 再生中（一時停止中も含む）のメディア。何も再生していなければ `None`。読み込みは別スレッドで、最後に読んだもの。
-    pub fn now_playing(&self) -> Option<std::sync::Arc<subsystems::media::NowPlaying>> {
-        self.subsystems.media.as_ref().and_then(|m| m.now())
-    }
-
-    /// 起動してから届いた OS の通知（通知センターに残っているもの。届いた順）。読み込みは別スレッドで、最後に読んだもの。
-    pub fn notifications(&self) -> Arc<[Arc<subsystems::notifications::Notification>]> {
-        self.subsystems
-            .notifications
-            .as_ref()
-            .map_or_else(|| Arc::from([]), |n| n.now())
     }
 
     /// OS の通知の監視を差し替える（`boot` は OS の監視を初期化する。E2E は固定一覧 `Notifications::fixed`）。
@@ -1166,17 +1165,6 @@ impl<B: VrBackend> Kernel<B> {
     /// OS の入力欄へ出す部品を差し替える（`boot` は OS のものを使う。テスト用は `Desktop::fixed`）。
     pub fn set_desktop_ime(&mut self, desktop: subsystems::ime::desktop::Desktop) {
         self.subsystems.desktop_ime = Some(desktop);
-    }
-
-    /// 両目に映る範囲（ランタイムが教えてくれなければ `None`）。頭に付けて視野の端に出すもの（HUD）は、
-    /// これを [`vr::Fov::safe`] に通した範囲に置く。
-    pub fn fov(&self) -> Option<vr::Fov> {
-        self.subsystems.backend.fov()
-    }
-
-    /// 最後の tick で電池の残量を申告していたデバイス。
-    pub fn batteries(&self) -> &[vr::Battery] {
-        &self.batteries
     }
 
     /// `panel` そのものをレーザーで指している手（[`Overlay::pointing_hands`]）。

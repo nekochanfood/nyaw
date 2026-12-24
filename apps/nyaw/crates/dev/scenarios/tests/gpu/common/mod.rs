@@ -5,6 +5,7 @@
 use std::{
     sync::{
         Arc, Mutex,
+        atomic::{AtomicBool, Ordering},
         mpsc::{Receiver, channel},
     },
     time::{Duration, Instant},
@@ -173,6 +174,20 @@ impl Vr {
 
 pub type Job = Box<dyn FnOnce(&mut Emulator) + Send>;
 
+/// Report a double press on the next poll ([`Emu::double_press`]). Every case runs in its own process.
+static DOUBLE_PRESS: AtomicBool = AtomicBool::new(false);
+
+/// Adds the double press the runtime counted to the left controller, for one frame.
+fn with_double_press(mut frame: Frame) -> Frame {
+    if let Some(left) = frame.controllers.iter_mut().find(|c| c.hand == Hand::Left)
+        && DOUBLE_PRESS.swap(false, Ordering::Relaxed)
+    {
+        left.inputs
+            .push((kernel::vr::DOUBLE_PRESS_INPUT.into(), 1.0));
+    }
+    frame
+}
+
 /// a backend that owns the emulator. Operations sent from the test thread run in the main thread's poll
 /// (the emulator may own a window, so it cannot leave the main thread).
 pub struct Driven {
@@ -227,7 +242,7 @@ impl VrBackend for Driven {
             while let Ok(job) = self.jobs.try_recv() {
                 job(&mut self.emu);
             }
-            return self.emu.poll();
+            return with_double_press(self.emu.poll());
         }
         // same cycle as a windowed emulator (about 90Hz). Missed frames are not made up.
         let frame = Duration::from_nanos(1_000_000_000 / 90);
@@ -243,7 +258,7 @@ impl VrBackend for Driven {
         let frame = self.emu.poll();
         // as with the windowed one, composite every frame (to match production cost).
         self.emu.composite();
-        frame
+        with_double_press(frame)
     }
     fn compositor_time(&self) -> Duration {
         self.emu.compositor_time()
@@ -308,6 +323,12 @@ impl Emu {
 
     pub fn button(&self, button: Button, down: bool) {
         self.run(move |e| e.set_button(button, down));
+    }
+
+    /// a double press of X counted by the runtime, as SteamVR does. Two presses through [`Emu::button`] are at least two
+    /// frames apart, which is longer than `kernel::DOUBLE_PRESS` on a slow machine.
+    pub fn double_press(&self) {
+        DOUBLE_PRESS.store(true, Ordering::Relaxed);
     }
 
     pub fn stick(&self, value: Vec2) {
