@@ -91,16 +91,22 @@ fn bundled() -> Option<PathBuf> {
         return None;
     }
     let exe = std::env::current_exe().ok()?;
-    let mut programs = exe.parent()?;
-    // 試験の実行ファイルは target/<profile>/deps にあり、build.rs は target/<profile> に置く。配布版では探さない
-    if cfg!(debug_assertions) && programs.file_name().is_some_and(|n| n == "deps") {
-        programs = programs.parent()?;
-    }
-    let directory = programs.join("panther-tsf");
-    LIBRARIES
-        .iter()
-        .all(|(library, _)| directory.join(library).is_file())
-        .then_some(directory)
+    // 試験の実行ファイルは target/<profile> の下（場所は Cargo の版で違う）にあり、build.rs は target/<profile> に置くので、
+    // 上の階層も探す。配布版では隣だけを見る
+    let depth = if cfg!(debug_assertions) {
+        usize::MAX
+    } else {
+        1
+    };
+    exe.ancestors()
+        .skip(1)
+        .take(depth)
+        .map(|directory| directory.join("panther-tsf"))
+        .find(|directory| {
+            LIBRARIES
+                .iter()
+                .all(|(library, _)| directory.join(library).is_file())
+        })
 }
 
 const SETTINGS: &str = r"Software\Panther\ImeDesktop";
