@@ -458,10 +458,10 @@ impl Dashboard {
                 PanelCommand::LazyFollow(Some(follow)),
             ]
         } else if compact {
-            // 付いてこさせるのをやめ、今の頭の前の置き場所に置き直して、また呼び出しに従わせる。
+            // 付いてこさせるのをやめ、今の頭の前の置き場所へ滑らかに戻して、また呼び出しに従わせる。
             vec![
                 PanelCommand::LazyFollow(None),
-                PanelCommand::Place(coach_pose(spot, distance, height)),
+                PanelCommand::MoveTo(coach_pose(spot, distance, height)),
                 PanelCommand::FollowSummon(true),
             ]
         } else {
@@ -508,7 +508,7 @@ impl Dashboard {
         if compact {
             // はめる所もバーも無いので、どの置き場所も今の頭から見た姿勢で置く（バーの上とはめた所は、画面が立つ所）。
             let at = coach_pose(spot, s.dashboard_distance, s.dashboard_height);
-            ui::command(coach, PanelCommand::Place(at), cx);
+            ui::command(coach, PanelCommand::MoveTo(at), cx);
             return;
         }
         if spot == Spot::Docked {

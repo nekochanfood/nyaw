@@ -694,3 +694,20 @@ fn leaving_the_summon_shows_a_stashed_panel_in_place() {
     assert!(!ov.panel(0).hidden);
     assert_eq!(ov.panel(0).pose, pose);
 }
+
+/// 呼び出しを終えた後に、隠れた親から外れた画面は、隠れたまま次の呼び出しで頭の前に出る。
+#[test]
+fn a_panel_undocked_after_the_summon_waits_for_the_next_one() {
+    let (mut vr, mut ov) = with_slot_child();
+    ov.set_follow_summon(&mut vr.backend, 1, true);
+    ov.set_summoned(&mut vr.backend, true, Pose::IDENTITY);
+    let docked = ov.panel(1).pose;
+    ov.set_summoned(&mut vr.backend, false, Pose::IDENTITY);
+    ov.set_hidden(&mut vr.backend, 0, true);
+    ov.set_parent(&mut vr.backend, 1, None);
+    assert!(ov.panel(1).hidden, "1 枚だけ残って見えない");
+    ov.set_summoned(&mut vr.backend, true, Pose::IDENTITY);
+    assert!(!ov.panel(1).hidden);
+    let back = ov.panel(1).pose.position;
+    assert!(back.abs_diff_eq(docked.position, 1e-4), "{back}");
+}

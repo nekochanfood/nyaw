@@ -399,3 +399,50 @@ fn the_dashboard_can_end_compose_mode(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert!(!cx.update(|_, cx| cx.global::<PanelControl>().summoned));
 }
+
+/// バーかコンポーズモードが出ている間にスタイルを替えると、もう一方に入れ替わり、呼び出しは途切れない。出ていなければ
+/// 何も出さない。
+#[gpui::test]
+fn switching_styles_keeps_the_dashboard_active(cx: &mut TestAppContext) {
+    use preferences::DashboardStyle::{Compact, Immersive};
+    let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.run_until_parked();
+    wrist.update(cx, |w, _| {
+        w.dashboard = Some(3);
+        w.compose = Some(4);
+    });
+    let set_hidden = |cx: &mut gpui::VisualTestContext, hidden| {
+        cx.update(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.panels.entry(3).or_default().status.hidden = hidden;
+        });
+        cx.run_until_parked();
+    };
+    let summons = |cx: &mut gpui::VisualTestContext| {
+        let mut sent = take_commands(cx, 0);
+        sent.retain(|c| matches!(c, PanelCommand::Summon(_)));
+        sent
+    };
+    set_hidden(cx, false);
+    assert_eq!(summons(cx), [PanelCommand::Summon(true)]);
+
+    set_style(cx, Compact);
+    assert!(take_commands(cx, 3).contains(&PanelCommand::Hide(true)));
+    assert!(take_commands(cx, 4).contains(&PanelCommand::Hide(false)));
+    set_hidden(cx, true);
+    assert_eq!(summons(cx), [], "呼び出しは続く");
+
+    set_style(cx, Immersive);
+    assert!(take_commands(cx, 3).contains(&PanelCommand::Hide(false)));
+    // バーが出たと状態に届くまでの間も、呼び出しは続く。
+    set_hidden(cx, true);
+    set_hidden(cx, false);
+    assert_eq!(summons(cx), [], "呼び出しは続く");
+
+    set_hidden(cx, true);
+    assert_eq!(summons(cx), [PanelCommand::Summon(false)]);
+    take_commands(cx, 4);
+    set_style(cx, Compact);
+    assert!(!take_commands(cx, 4).contains(&PanelCommand::Hide(false)));
+    assert_eq!(summons(cx), [], "出ていなければ、替えても出さない");
+}

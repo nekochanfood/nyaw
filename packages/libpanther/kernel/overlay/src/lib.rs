@@ -30,6 +30,7 @@ mod layers;
 mod options;
 mod panels;
 mod pointers;
+mod room;
 mod status;
 mod style;
 mod surface;

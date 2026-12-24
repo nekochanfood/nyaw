@@ -37,6 +37,8 @@ pub struct AppShell {
     compose: Option<PanelId>,
     /// 最後に見たスタイルがコンパクトだったか（替わったときだけ、出ているバーを隠す）。
     compact: bool,
+    /// スタイルをイマーシブに替えてバーを出し、出たと状態に届くのを待っている（その間も呼び出しを続ける）。
+    showing: bool,
     /// 最後に見た、コンポーズモードを終える頼みの通し番号（`dashboard::ComposeEnds`）。
     compose_ends: u64,
     /// フォーカスモードの HUD のパネルと中身（開いたら入る）。
@@ -82,6 +84,7 @@ impl AppShell {
             composing: false,
             compose: None,
             compact: false,
+            showing: false,
             compose_ends: 0,
             hud: None,
             wake_at: None,
@@ -128,26 +131,41 @@ impl AppShell {
         }
         self.sync_focus(open.as_ref().map(|(id, s)| (*id, s.clone())), cx);
         let compact = dashboard::compact(cx);
-        // ロックダウン、フォーカスモード、イマーシブへの切り替え、ダッシュボードからの頼み（QR コードを読み始めたなど）
-        // では、コンポーズモードを終える。
+        // ロックダウン、フォーカスモード、ダッシュボードからの頼み（QR コードを読み始めたなど）では、コンポーズモードを
+        // 終える。
         let ends = cx.try_global::<dashboard::ComposeEnds>().map_or(0, |e| e.0);
         let asked = std::mem::replace(&mut self.compose_ends, ends) != ends;
-        if self.composing && (locked || self.focus.on || !compact || asked) {
+        if self.composing && (locked || self.focus.on || asked) {
             self.set_composing(false, cx);
         }
-        let shown = open
+        let mut shown = open
             .as_ref()
             .is_some_and(|(_, s)| s.as_ref().is_some_and(|s| !s.hidden));
-        // コンパクトに替えたら、出ているバーを隠す（はめていた画面は、ダッシュボードがその場で外す）。
+        // スタイルを替えたとき、バーかコンポーズモードが出ていれば、替えた先のもう一方に入れ替える。呼び出しは続けるので、
+        // 開いているパネルはその場に残る（はめていた画面は、ダッシュボードがその場で外す）。
         // 最後に見たスタイルは毎回覚える（イマーシブに戻したことも覚えないと、次にコンパクトへ替えたのを見逃す）。
         let was_compact = std::mem::replace(&mut self.compact, compact);
-        let switched = compact && !was_compact;
-        if switched
-            && shown
+        if compact
+            && !was_compact
+            && (shown || self.showing)
             && let Some((id, _)) = &open
         {
-            dashboard::hide(*id, cx);
+            // 音はコンポーズモードの開く音だけにする。
+            ui::command(*id, PanelCommand::Hide(true), cx);
+            if !locked && !self.focus.on {
+                self.set_composing(true, cx);
+            }
+        } else if !compact && self.composing {
+            // ボタンは、コンポーズモードのパネルが戻してから自分で隠れる。音はバーの開く音だけにする。
+            self.composing = false;
+            self.showing = true;
+            match &open {
+                Some((id, _)) => dashboard::show(*id, cx),
+                None => open_dashboard(self.settings, self.debug, false, cx),
+            }
         }
+        self.showing &= !shown && !compact && !locked && !self.focus.on;
+        shown |= self.showing;
         // 呼び出し中（イマーシブはダッシュボードが出ている間、コンパクトはコンポーズモードの間）だけ掴める。掴んだまま
         // 終えたら、ロックがその掴みを取り消して元の位置へ戻す。ピン留めしていない独立したパネルは呼び出しに従う。
         let movable = if compact { self.composing } else { shown };

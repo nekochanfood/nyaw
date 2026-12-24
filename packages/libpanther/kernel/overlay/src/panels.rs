@@ -295,15 +295,25 @@ impl Overlay {
     /// 等倍設計の姿勢 `pose` にパネルを配置する。グラブ基準（[`Self::set_grab_anchor`]）があれば基準が等倍時と
     /// 同じ位置に来るよう配置する（[`anchored`]）。無ければ [`Self::set_pose`] と同じ。
     pub fn place(&mut self, id: PanelId, pose: Pose) {
-        let scale = self.length_scale(id);
         // 置き直した姿勢へ向かう動きは打ち切る（取り外してすぐ置く）。
         self.glides.remove(&id);
-        let p = &mut self.panels[id];
-        p.pose = match p.grab_anchor {
+        self.panels[id].pose = self.placed(id, pose);
+    }
+
+    /// [`Self::place`] と同じ所へ、今の位置から滑らかに移す（[`Style::shift`]）。見えていなければその場で置く。
+    pub fn move_to(&mut self, id: PanelId, pose: Pose) {
+        self.glides.remove(&id);
+        self.glide_to(id, Some(self.placed(id, pose)), self.style.shift);
+    }
+
+    /// 等倍設計の姿勢 `pose` に置くときの、パネルの実際の姿勢（[`Self::place`]）。
+    fn placed(&self, id: PanelId, pose: Pose) -> Pose {
+        let scale = self.length_scale(id);
+        match self.panels[id].grab_anchor {
             // 保持している基準は UI スケールと空間の縮尺を適用した後の値。
             Some(a) => anchored(pose, Pose::new(a.position / scale, a.orientation), scale),
             None => pose,
-        };
+        }
     }
 
     /// グラブ移動を禁止する（`false` で解除）。レーザー操作はそのまま使用可能。
@@ -668,7 +678,8 @@ impl Overlay {
                 {
                     continue;
                 }
-                let rel = from.inverse() * p.pose;
+                // 移っている途中なら、行き先を覚える。
+                let rel = from.inverse() * self.rest_pose(id);
                 self.panels[id].stashed = Some(rel);
             }
             self.refresh_hidden(vr, id);
@@ -687,6 +698,13 @@ impl Overlay {
         };
         p.follows_summon = on;
         if !on && p.stashed.take().is_some() {
+            self.refresh_hidden(vr, id);
+        }
+    }
+
+    /// 呼び出しを終えて隠しているパネルを、今の場所で出す（呼び出しの外で、置き直して見せるとき）。
+    pub fn unstash(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
+        if self.panels[id].stashed.take().is_some() {
             self.refresh_hidden(vr, id);
         }
     }
