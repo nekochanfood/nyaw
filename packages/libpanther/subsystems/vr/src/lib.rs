@@ -10,7 +10,11 @@
 mod compositor;
 // openvr と openxr で使用する部分が異なるため、片方のみのビルドでは未使用になる。
 #[cfg(any(feature = "openvr", feature = "openxr"))]
-#[cfg_attr(not(all(feature = "openvr", feature = "openxr")), allow(dead_code))]
+// Windows の OpenVR は D3D11 で渡すため、一部は Linux の OpenVR だけが使う。
+#[cfg_attr(
+    any(windows, not(all(feature = "openvr", feature = "openxr"))),
+    allow(dead_code)
+)]
 mod gpu;
 #[cfg(any(test, feature = "test-support"))]
 pub mod mock;

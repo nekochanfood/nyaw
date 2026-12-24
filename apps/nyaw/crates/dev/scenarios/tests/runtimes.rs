@@ -69,6 +69,8 @@ fn main() -> ExitCode {
             mark("connect");
             overlay_reaches_runtime(vr.as_mut());
             mark("overlay");
+            every_size_reaches_runtime(vr.as_mut());
+            mark("sizes");
             external_image_reaches_runtime(vr.as_mut());
             mark("external");
             if std::env::var_os("NYAW_E2E_DESKTOP").is_some() {
@@ -168,6 +170,41 @@ fn overlay_reaches_runtime(vr: &mut dyn VrBackend) {
             );
         }
     }
+}
+
+/// Pictures of any size arrive, and the overlay keeps updating after each of them.
+fn every_size_reaches_runtime(vr: &mut dyn VrBackend) {
+    if vr.runtime() != Runtime::OpenVr {
+        return;
+    }
+    let id = vr
+        .create_overlay("nyaw.e2e.sizes", 0.5)
+        .expect("failed to create overlay");
+    vr.set_overlay_pose(id, Pose::new(Vec3::new(0.0, 1.5, -1.0), Quat::IDENTITY));
+    for (w, h) in [
+        (448, 448),
+        (400, 400),
+        (540, 300),
+        (384, 192),
+        (1100, 700),
+        (1, 1),
+        (1024, 768),
+    ] {
+        for round in 0..2u8 {
+            let rgba: Vec<u8> = (0..w * h)
+                .flat_map(|p| [(p % 251) as u8, round * 60 + 9, (p / w) as u8, 255])
+                .collect();
+            assert!(
+                vr.submit_overlay_pixels(id, w, h, &rgba),
+                "{w}x{h} is accepted"
+            );
+            assert!(
+                read_back(vr, id, &rgba) == rgba,
+                "the runtime image differs from what was sent ({w}x{h}, picture {round})"
+            );
+        }
+    }
+    vr.destroy_overlay(id);
 }
 
 /// A display server's image (shared memory, B/G/R/unused) is imported on the runtime's GPU and arrives as RGBA.
