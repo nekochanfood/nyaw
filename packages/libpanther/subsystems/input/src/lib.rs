@@ -34,7 +34,7 @@ pub struct ControllerState {
     /// ショートカットボタン（左手の下のボタン。Touch は X、Index は左手の A、Vive は左手のトラックパッドのクリック、
     /// Steam Frame は左手の十字キーの下）。用途は画面が決定する。右手では常に `false`。
     pub shortcut: bool,
-    /// ショートカットのボタンを押している（長押しの判定用。右手では常に `false`）。OpenXR と novr では [`Self::shortcut`] と同じで、
+    /// ショートカットのボタンを押している（長押しと二回押しの判定用。右手では常に `false`）。OpenXR と novr では [`Self::shortcut`] と同じで、
     /// SteamVR ではバインドの「クリック」（[`vr::SHORTCUT_HOLD_INPUT`]）も見る。SteamVR は二回押しをバインドの側で数え、
     /// ボタンの押下そのものを `shortcut` に出さないためである。
     pub shortcut_hold: bool,
@@ -844,7 +844,7 @@ mod tests {
         assert!(!map(&raw("valve/index_controller", &[]), None).double_press);
     }
 
-    /// SteamVR のバインドが出す長押し用の押下は、左手だけが押している状態になる（二回押しの数えには混ぜない）。
+    /// SteamVR のバインドが出す長押し用の押下は、左手だけが押している状態になる。
     #[test]
     fn runtime_hold_marks_only_the_left_hand() {
         let r = raw("valve/index_controller", &[(vr::SHORTCUT_HOLD_INPUT, 1.0)]);
