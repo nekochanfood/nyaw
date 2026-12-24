@@ -2,18 +2,18 @@
 //! [`watch_faces`] / [`accessibility`]（明るさの調整ダイアログ [`BrightnessDialog`] を含む） / [`keyboard_preview`]）。現在の設定を表示し、選択時に即座に反映する。背景（`background`）上に配置する。開閉等の小状態は呼び出し側が
 //! 保持し、変更時は `set` で受け取る（ビューの型を問わない）。詳細は `crates/ui/AGENT.md` の「設定の部品」を参照。
 
+use std::cell::Cell;
+
 use design::components::{self, Variant};
 use design::{Accent, Scheme, Theme, Weight, font_size, icons, radius, spacing};
 use gpui::{
     App, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, MouseDownEvent, Render,
     SharedString, Window, div, prelude::*, px, rgba,
 };
-use kernel::{
-    BRIGHTNESS_MAX, BRIGHTNESS_MIN, BRIGHTNESS_STEP, PanelCommand, PanelId, SCALE_STEP, Setting,
-    UI_SCALE_MAX, UI_SCALE_MIN, Vec2,
-};
+use kernel::config::{BRIGHTNESS_RANGE, Range, UI_SCALE_RANGE};
+use kernel::{PanelCommand, PanelId, Setting, Vec2};
 use preferences::{
-    PersonalColor, Preference, TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeChoice, WristChoice, WristFace,
+    PersonalColor, Preference, TEXT_SCALE_RANGE, ThemeChoice, WristChoice, WristFace,
 };
 
 use crate::keyboard::KeyboardView;
@@ -235,26 +235,116 @@ impl Render for ColorDialog {
 
 /// テキストサンプルを配置するコンテナの高さ（px）。最大サイズのテキストでもサンプルが収まり、サイズ変更時に下の項目が動かない。
 pub const SAMPLE_HEIGHT: f32 = 200.0;
-/// 倍率行に配置するスライダーの長さ（px）。
-const SCALE_SLIDER: f32 = 240.0;
+/// スライダー行に配置するスライダーの長さ（px）。
+const ROW_SLIDER: f32 = 240.0;
 
-/// 倍率 `scale`（`min..=max`）をスライダー上の位置（0..=1）に変換する。
-fn stop(scale: f32, min: f32, max: f32) -> f32 {
-    ((scale - min) / (max - min)).clamp(0.0, 1.0)
+/// 刻みのある設定のスライダー行。行の ID は `id`、スライダーの ID は `{id}-slider`。値の範囲と刻みは、設定を丸める側と同じ
+/// 定義（`range`）を使う。
+pub struct StepRow {
+    pub id: &'static str,
+    pub glyph: &'static design::Icon,
+    pub label: SharedString,
+    pub range: Range,
+    /// 今の設定の値。
+    pub now: f32,
+    /// 値の表示。
+    pub show: fn(f32) -> SharedString,
 }
 
-/// スライダー位置 `at`（0..=1）に最も近い刻み（[`SCALE_STEP`]）の倍率を返す。
-fn scale_at(at: f32, min: f32, max: f32) -> f32 {
-    let steps = ((max - min) / SCALE_STEP).round();
-    min + (at.clamp(0.0, 1.0) * steps).round() * SCALE_STEP
+impl StepRow {
+    /// 刻みの境界を越えるたびに設定を変える行。
+    pub fn live<C: Change>(self, theme: &Theme, set: fn(f32) -> C) -> components::Button {
+        let on_change = stepped(self.range, self.now, set);
+        self.item(theme, self.now, |s| s, on_change)
+    }
+
+    /// 動かしている間は値だけを見せ、離したときに設定を変える行と、見せている値。変えると画面が動いたり大きさが変わったりする
+    /// 設定に使う。
+    pub fn on_release<C: Change>(
+        self,
+        theme: &Theme,
+        window: &mut Window,
+        cx: &mut App,
+        set: fn(f32) -> C,
+    ) -> (components::Button, f32) {
+        let (range, now) = (self.range, self.now);
+        // 動かしている値と、離したか。離した後は、設定が追いつくまで値を保つ。
+        let key = SharedString::from(format!("{}-draft", self.id));
+        let draft = window.use_keyed_state(key, cx, |_, _| None::<(f32, bool)>);
+        let pending = (*draft.read(cx)).filter(|&(to, done)| !(done && range.same(to, now)));
+        if pending.is_none() && draft.read(cx).is_some() {
+            draft.update(cx, |d, _| *d = None);
+        }
+        let value = pending.map_or(now, |(to, _)| to);
+        let (moving, done) = (draft.clone(), draft);
+        let release = move |_: &mut Window, cx: &mut App| {
+            let to = done.update(cx, |d, cx| {
+                cx.notify();
+                d.as_mut().map(|(to, released)| {
+                    *released = true;
+                    *to
+                })
+            });
+            if let Some(to) = to {
+                set(to).queue(cx)
+            }
+        };
+        let row = self.item(
+            theme,
+            value,
+            |slider| slider.on_release(release),
+            move |at, _, cx| {
+                let to = Some((range.at(at), false));
+                moving.update(cx, |d, cx| {
+                    if *d != to {
+                        *d = to;
+                        cx.notify();
+                    }
+                })
+            },
+        );
+        (row, value)
+    }
+
+    fn item(
+        &self,
+        theme: &Theme,
+        value: f32,
+        finish: impl FnOnce(components::Slider) -> components::Slider,
+        on_change: impl Fn(f32, &mut Window, &mut App) + 'static,
+    ) -> components::Button {
+        let id = format!("{}-slider", self.id);
+        let slider = components::slider(theme, id, self.range.position(value), on_change);
+        components::slider_item(
+            theme,
+            self.id,
+            self.glyph,
+            self.label.clone(),
+            (self.show)(value),
+            finish(slider).length(ROW_SLIDER),
+        )
+    }
 }
 
-/// 同一刻みの倍率かどうかを判定する（刻み計算の浮動小数点誤差を許容する）。
-fn same_scale(a: f32, b: f32) -> bool {
-    (a - b).abs() < SCALE_STEP / 2.0
+/// スライダーの位置を `range` の刻みに丸め、刻みの境界を越えたときだけ設定を変える処理。
+/// 同じ描画のあいだに届く変更（両手で同じつまみを動かすなど）は、まとめて設定に反映される。描画時の値 `now` ではなく直前に
+/// キューへ入れた値と比べ、元の値へ戻す変更も捨てない。
+fn stepped<C: Change>(
+    range: Range,
+    now: f32,
+    set: fn(f32) -> C,
+) -> impl Fn(f32, &mut Window, &mut App) + 'static {
+    let queued = Cell::new(now);
+    move |at, _, cx| {
+        let to = range.at(at);
+        if !range.same(to, queued.replace(to)) {
+            set(to).queue(cx)
+        }
+    }
 }
 
-fn percent(scale: f32) -> SharedString {
+/// 倍率の表示（`110%`）。
+pub fn percent(scale: f32) -> SharedString {
     format!("{:.0}%", scale * 100.0).into()
 }
 
@@ -294,78 +384,30 @@ fn text_sample(theme: &Theme, zoom: f32, cx: &App) -> Div {
 /// （`setting-text-size`）は操作時に即座に反映する。UI スケール（`setting-ui-scale`）は確定時にパネル自体のサイズが変わるため、
 /// 操作中はサンプルのみを拡縮して表示し、解放時に確定する。太字（`setting-bold-text`）と動きを減らす（`setting-reduce-motion`）はスイッチ。
 /// 明るさ（`setting-brightness`）は今の値を示し、押して明るさの調整ダイアログ（[`BrightnessDialog`]）を `panel` の子パネルとして開く。
-/// 倍率は刻み（[`SCALE_STEP`]）にスナップする。操作中の値はこの部品が内部に保持する（呼び出し側に状態は不要）。
+/// 倍率は刻みにスナップする。操作中の値はこの部品が内部に保持する（呼び出し側に状態は不要）。
 pub fn accessibility(panel: PanelId, window: &mut Window, cx: &mut App) -> Div {
     let theme = Theme::current(cx);
     let now = settings(cx);
     let saved = preferences::get(cx);
-    // 操作中の UI スケールと解放済みフラグ（解放時に確定とし、設定が追いつくまでサンプルと値はそのまま表示する）。
-    let draft = window.use_keyed_state("a11y-ui-draft", cx, |_, _| None::<(f32, bool)>);
-    let pending = *draft.read(cx);
-    let pending = pending.filter(|&(to, released)| !(released && same_scale(to, now.ui_scale)));
-    if pending.is_none() && draft.read(cx).is_some() {
-        draft.update(cx, |d, _| *d = None);
+    let text = StepRow {
+        id: "setting-text-size",
+        glyph: &icons::TEXT_AA,
+        label: i18n::t(cx, "accessibility.text_size"),
+        range: TEXT_SCALE_RANGE,
+        now: saved.text_scale,
+        show: percent,
     }
-    let ui = pending.map_or(now.ui_scale, |(to, _)| to);
-
-    let (min, max) = (TEXT_SCALE_MIN, TEXT_SCALE_MAX);
-    let text_scale = saved.text_scale;
-    let text = components::slider_item(
-        &theme,
-        "setting-text-size",
-        &icons::TEXT_AA,
-        i18n::t(cx, "accessibility.text_size"),
-        percent(text_scale),
-        components::slider(
-            &theme,
-            "setting-text-size-slider",
-            stop(text_scale, min, max),
-            move |at, _, cx| {
-                let to = scale_at(at, min, max);
-                if !same_scale(to, text_scale) {
-                    preferences::set(Preference::TextScale(to), cx)
-                }
-            },
-        )
-        .length(SCALE_SLIDER),
-    );
-
-    let (min, max) = (UI_SCALE_MIN, UI_SCALE_MAX);
-    let (moving, done) = (draft.clone(), draft);
-    let ui_scale = components::slider_item(
-        &theme,
-        "setting-ui-scale",
-        &icons::FRAME_CORNERS,
-        i18n::t(cx, "accessibility.ui_scale"),
-        percent(ui),
-        components::slider(
-            &theme,
-            "setting-ui-scale-slider",
-            stop(ui, min, max),
-            move |at, _, cx| {
-                let to = (scale_at(at, min, max), false);
-                moving.update(cx, |d, cx| {
-                    if *d != Some(to) {
-                        *d = Some(to);
-                        cx.notify();
-                    }
-                })
-            },
-        )
-        .on_release(move |_, cx| {
-            let to = done.update(cx, |d, cx| {
-                cx.notify();
-                d.as_mut().map(|(to, released)| {
-                    *released = true;
-                    *to
-                })
-            });
-            if let Some(to) = to {
-                crate::set(Setting::UiScale(to), cx)
-            }
-        })
-        .length(SCALE_SLIDER),
-    );
+    .live(&theme, Preference::TextScale);
+    // 操作中の UI スケール（`ui`）は、確定するまでサンプルと値の表示だけに使う。
+    let (ui_scale, ui) = StepRow {
+        id: "setting-ui-scale",
+        glyph: &icons::FRAME_CORNERS,
+        label: i18n::t(cx, "accessibility.ui_scale"),
+        range: UI_SCALE_RANGE,
+        now: now.ui_scale,
+        show: percent,
+    }
+    .on_release(&theme, window, cx, Setting::UiScale);
 
     let bold = components::switch_item(
         &theme,
@@ -433,7 +475,7 @@ pub fn accessibility(panel: PanelId, window: &mut Window, cx: &mut App) -> Div {
 
 /// 明るさの調整ダイアログのサイズ（px。1px = 1mm）。縦に見出し・見本・説明・項目 1 行・ボタン 2 個（横 1 列）を配置する。
 pub const BRIGHTNESS_DIALOG_PX: (u32, u32) = (480, 556);
-/// 明るさのダイアログのスライダーの長さ（px）。ダイアログの幅に行が収まるよう、設定画面（[`SCALE_SLIDER`]）より短くする。
+/// 明るさのダイアログのスライダーの長さ（px）。ダイアログの幅に行が収まるよう、設定画面（[`ROW_SLIDER`]）より短くする。
 const BRIGHTNESS_SLIDER: f32 = 180.0;
 /// 明るさの見本の高さ（px）。
 const BRIGHTNESS_SAMPLE_HEIGHT: f32 = 168.0;
@@ -450,17 +492,6 @@ fn brightness_dialog(from: PanelId) -> PanelSpec {
         .sized(Vec2::new(w as f32 / 1000.0, h as f32 / 1000.0), (w, h))
         // 応答して閉じるダイアログ。ナビゲーションバーは付けない。
         .without_nav_bar()
-}
-
-/// 明るさ `brightness`（[`BRIGHTNESS_MIN`]〜[`BRIGHTNESS_MAX`]）をスライダー上の位置（0..=1）に変換する。
-fn brightness_stop(brightness: f32) -> f32 {
-    ((brightness - BRIGHTNESS_MIN) / (BRIGHTNESS_MAX - BRIGHTNESS_MIN)).clamp(0.0, 1.0)
-}
-
-/// スライダー位置 `at`（0..=1）に最も近い刻み（[`BRIGHTNESS_STEP`]）の明るさを返す。
-fn brightness_at(at: f32) -> f32 {
-    let steps = ((BRIGHTNESS_MAX - BRIGHTNESS_MIN) / BRIGHTNESS_STEP).round();
-    BRIGHTNESS_MIN + (at.clamp(0.0, 1.0) * steps).round() * BRIGHTNESS_STEP
 }
 
 /// 明るさの見本（`brightness-sample`）: 黒い地（暗いゲームの場面）に、[`BRIGHTNESS_MARKS`] の濃さの猫を左から暗い順に並べる。
@@ -533,11 +564,11 @@ impl Render for BrightnessDialog {
             components::slider(
                 &theme,
                 "brightness-slider",
-                brightness_stop(brightness),
+                BRIGHTNESS_RANGE.position(brightness),
                 move |at, _, cx| {
-                    let to = brightness_at(at);
+                    let to = BRIGHTNESS_RANGE.at(at);
                     slide.update(cx, |dialog, cx| {
-                        if (dialog.brightness - to).abs() >= BRIGHTNESS_STEP / 2.0 {
+                        if !BRIGHTNESS_RANGE.same(dialog.brightness, to) {
                             dialog.brightness = to;
                             crate::set(Setting::BrightnessPreview(to), cx);
                             cx.notify();
@@ -918,31 +949,42 @@ mod tests {
     /// スライダー位置と倍率は、範囲の端から端まで刻みごとに往復可能（任意の位置で範囲内の刻みにスナップする）。
     #[test]
     fn scale_stops_snap_to_steps_and_round_trip() {
-        for (min, max) in [
-            (TEXT_SCALE_MIN, TEXT_SCALE_MAX),
-            (UI_SCALE_MIN, UI_SCALE_MAX),
-        ] {
-            assert!(same_scale(scale_at(0.0, min, max), min));
-            assert!(same_scale(scale_at(1.0, min, max), max));
-            assert!(
-                same_scale(scale_at(-3.0, min, max), min),
-                "範囲外は端に丸める"
-            );
-            assert!(same_scale(scale_at(9.0, min, max), max));
-            let steps = ((max - min) / SCALE_STEP).round() as usize;
+        for range in [TEXT_SCALE_RANGE, UI_SCALE_RANGE] {
+            let Range { min, max, step } = range;
+            assert!(range.same(range.at(0.0), min));
+            assert!(range.same(range.at(1.0), max));
+            assert!(range.same(range.at(-3.0), min), "範囲外は端に丸める");
+            assert!(range.same(range.at(9.0), max));
+            let steps = ((max - min) / step).round() as usize;
             for i in 0..=steps {
-                let scale = min + i as f32 * SCALE_STEP;
-                let at = stop(scale, min, max);
-                assert!(same_scale(scale_at(at, min, max), scale), "{scale}");
+                let scale = min + i as f32 * step;
+                let at = range.position(scale);
+                assert!(range.same(range.at(at), scale), "{scale}");
                 // 刻みの間の値は近い刻みにスナップする。
                 let nudged = at + 0.3 / steps as f32;
-                assert!(same_scale(scale_at(nudged, min, max), scale), "{scale}");
+                assert!(range.same(range.at(nudged), scale), "{scale}");
             }
-            assert!(same_scale(scale_at(stop(1.0, min, max), min, max), 1.0));
+            assert!(range.same(range.at(range.position(1.0)), 1.0));
         }
         assert_eq!(percent(1.0), "100%");
-        assert_eq!(percent(0.7 + 2.0 * SCALE_STEP), "90%");
+        assert_eq!(percent(0.7 + 2.0 * UI_SCALE_RANGE.step), "90%");
         assert_eq!(percent(1.3000001), "130%");
+    }
+
+    /// 同じ描画のあいだに動かして元の値へ戻しても、最後の値を捨てない。刻みの中の動きと、同じ値への動きでは変えない。
+    #[gpui::test]
+    fn a_return_to_the_starting_value_in_the_same_batch_is_queued(cx: &mut gpui::TestAppContext) {
+        let cx = cx.add_empty_window();
+        let range = preferences::VOLUME_RANGE;
+        let change = stepped(range, 0.5, Preference::KeySoundVolume);
+        let queued = cx.update(|window, cx| {
+            for at in [0.52, 0.7, 0.71, 0.5] {
+                change(at, window, cx);
+            }
+            std::mem::take(&mut cx.default_global::<preferences::State>().changes)
+        });
+        let expected = [0.7, 0.5].map(Preference::KeySoundVolume);
+        assert_eq!(queued, expected);
     }
 
     #[test]
