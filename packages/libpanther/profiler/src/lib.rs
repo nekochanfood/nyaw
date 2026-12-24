@@ -52,6 +52,11 @@ impl Stages {
         self.input + self.draw + self.profiler + self.overlay
     }
 
+    /// パネルの処理（入力の配送から転送まで）。
+    pub fn panels(&self) -> Duration {
+        self.input + self.draw + self.render + self.upload
+    }
+
     pub fn gpu(&self) -> Duration {
         self.render + self.upload + self.compositor
     }
