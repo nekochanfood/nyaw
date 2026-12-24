@@ -2,6 +2,7 @@ mod drop;
 mod dxgi;
 mod elevated;
 mod paste;
+mod share;
 pub(crate) use paste::hold as hold_paste;
 pub(super) mod text;
 
@@ -522,6 +523,44 @@ impl Gpu {
         Ok(Self { device, context })
     }
 
+    /// `content` の範囲（なければ全体）の大きさ。画像からはみ出していれば `None`。
+    fn extent(texture: &ID3D11Texture2D, content: Option<SizeInt32>) -> Option<(u32, u32)> {
+        let mut desc = D3D11_TEXTURE2D_DESC::default();
+        unsafe { texture.GetDesc(&mut desc) };
+        let (width, height) = content.map_or((desc.Width, desc.Height), |size| {
+            (size.Width as u32, size.Height as u32)
+        });
+        (width <= desc.Width && height <= desc.Height).then_some((width, height))
+    }
+
+    /// 画像を取り出す。`ring` があれば GPU の中で共有テクスチャへ写し、なければ（写せなければ、以後も）読み戻す。
+    fn take(
+        &self,
+        texture: &ID3D11Texture2D,
+        staging: &mut Option<ID3D11Texture2D>,
+        content: Option<SizeInt32>,
+        ring: &mut Option<share::Ring>,
+    ) -> Result<Option<Frame>, Error> {
+        if let Some(shared) = ring {
+            let Some(size) = Self::extent(texture, content) else {
+                return Ok(None);
+            };
+            // [`Self::read`] と同じく、DXGI の画像は不透明とみなす。
+            let format = match content {
+                Some(_) => pixels::PixelFormat::Bgra,
+                None => pixels::PixelFormat::Bgrx,
+            };
+            match shared.share(self, texture, size, format) {
+                Ok(frame) => return Ok(Some(frame)),
+                Err(e) => {
+                    logger::warn!("desktop images are read back from the GPU", error = e);
+                    *ring = None;
+                }
+            }
+        }
+        self.read(texture, staging, content)
+    }
+
     /// GPU の画像を読み戻す。WGC は表示領域と透明度を保ち、DXGI は出力全体を不透明にする。
     fn read(
         &self,
@@ -529,15 +568,12 @@ impl Gpu {
         staging: &mut Option<ID3D11Texture2D>,
         content: Option<SizeInt32>,
     ) -> Result<Option<Frame>, Error> {
+        let Some((width, height)) = Self::extent(texture, content) else {
+            return Ok(None);
+        };
         let mut desc = D3D11_TEXTURE2D_DESC::default();
         unsafe {
             texture.GetDesc(&mut desc);
-        }
-        let (width, height) = content.map_or((desc.Width, desc.Height), |size| {
-            (size.Width as u32, size.Height as u32)
-        });
-        if width > desc.Width || height > desc.Height {
-            return Ok(None);
         }
         if let Some(current) = staging.as_ref() {
             let mut previous = D3D11_TEXTURE2D_DESC::default();
@@ -618,13 +654,15 @@ enum Backend {
     Wgc {
         grab: Grab,
         gpu: Gpu,
+        /// ランタイムの GPU へ渡す共有テクスチャ。渡せなければ `None`（読み戻す）。
+        ring: Option<share::Ring>,
         closed: Arc<AtomicBool>,
     },
     Dxgi(dxgi::Duplication),
 }
 
 impl Backend {
-    fn wgc(source: &Source, wake: Wake) -> Result<Self, Error> {
+    fn wgc(source: &Source, wake: Wake, adapter: Option<[u8; 8]>) -> Result<Self, Error> {
         if !GraphicsCaptureSession::IsSupported()? {
             return Err(Error(super::failure::UNSUPPORTED.into()));
         }
@@ -648,7 +686,13 @@ impl Backend {
             Ok(())
         }))?;
         let grab = Grab::open(&gpu, item, size, Some(wake))?;
-        Ok(Self::Wgc { grab, gpu, closed })
+        let ring = adapter.and_then(|adapter| share::Ring::new(&gpu, adapter));
+        Ok(Self::Wgc {
+            grab,
+            gpu,
+            ring,
+            closed,
+        })
     }
 }
 
@@ -666,7 +710,13 @@ pub(super) struct Capture {
 }
 
 impl Capture {
-    pub fn new(source: Source, wake: Wake, method: MonitorCapture) -> Result<Self, Error> {
+    /// `adapter` があり、その GPU で取り込めれば、画像を読み戻さずに渡す（[`pixels::ImportFormats::d3d11`]）。
+    pub fn new(
+        source: Source,
+        wake: Wake,
+        method: MonitorCapture,
+        adapter: Option<[u8; 8]>,
+    ) -> Result<Self, Error> {
         // WinRT の静的キャッシュと MTA のライフタイムを一致させ、全セッション停止後の再開時にも参照を有効に保つ
         static MTA: OnceLock<Result<(), Error>> = OnceLock::new();
         MTA.get_or_init(|| {
@@ -699,13 +749,13 @@ impl Capture {
                 return Err(Error(super::failure::WINDOW_HIDDEN.into()));
             }
         }
-        let backend = match (source.kind, method) {
-            (SourceKind::Screen, MonitorCapture::Dxgi) => Backend::Dxgi(dxgi::Duplication::open(
-                HMONITOR(source.target as _),
-                &wake.stop,
-            )?),
-            _ => Backend::wgc(&source, wake)?,
-        };
+        let backend =
+            match (source.kind, method) {
+                (SourceKind::Screen, MonitorCapture::Dxgi) => Backend::Dxgi(
+                    dxgi::Duplication::open(HMONITOR(source.target as _), &wake.stop, adapter)?,
+                ),
+                _ => Backend::wgc(&source, wake, adapter)?,
+            };
         Ok(Self {
             backend,
             source,
@@ -866,8 +916,8 @@ impl Grab {
         Ok(latest)
     }
 
-    /// 新しい画像が届いていれば読み出す。画素は事前乗算アルファの RGBA で、透明な所はそのまま透明になる。
-    fn read(&mut self, gpu: &Gpu) -> Result<Option<Frame>, Error> {
+    /// 新しい画像が届いていれば取り出す（[`Gpu::take`]）。画素は事前乗算アルファで、透明な所はそのまま透明になる。
+    fn read(&mut self, gpu: &Gpu, ring: &mut Option<share::Ring>) -> Result<Option<Frame>, Error> {
         let Some(frame) = self.latest()? else {
             if self.resized.is_some_and(|at| at.elapsed() >= RESIZED_WAIT) {
                 self.restart(gpu)?;
@@ -875,6 +925,7 @@ impl Grab {
             return Ok(None);
         };
         let captured = frame.SystemRelativeTime().map(captured_at);
+        let mut resized = false;
         let result = (|| {
             let size = frame.ContentSize()?;
             if size.Width <= 0 || size.Height <= 0 {
@@ -882,12 +933,14 @@ impl Grab {
             }
             if size != self.size {
                 self.size = size;
-                self.staging = None;
+                resized = true;
                 return Ok(None);
             }
             let access: IDirect3DDxgiInterfaceAccess = frame.Surface()?.cast()?;
             let texture: ID3D11Texture2D = unsafe { access.GetInterface()? };
-            gpu.read(&texture, &mut self.staging, Some(size))
+            let taken = gpu.take(&texture, &mut self.staging, Some(size), ring)?;
+            resized = taken.is_none();
+            Ok(taken)
         })();
         frame.Close()?;
         drop(frame);
@@ -898,8 +951,8 @@ impl Grab {
             })
         });
         // リサイズ中のフレームは破棄し、フレーム参照を解放してからプールを再生成する
-        self.resized = self.staging.is_none().then(Instant::now);
-        if self.staging.is_none() {
+        self.resized = resized.then(Instant::now);
+        if resized {
             self.pool.Recreate(
                 &self.direct,
                 DirectXPixelFormat::B8G8R8A8UIntNormalized,
@@ -1061,7 +1114,7 @@ impl Session for Capture {
                 },
             };
             // 読み出せなかったメニューは最後の画像のままにし、取得元の配信は止めない（閉じる途中のメニューは失敗しうる）。
-            if let Some(Ok(Some(frame))) = menu.grab.as_mut().map(|g| g.read(gpu))
+            if let Some(Ok(Some(frame))) = menu.grab.as_mut().map(|g| g.read(gpu, &mut None))
                 && let Pixels::Rgba(rgba) = frame.pixels
             {
                 menu.image = Some(Icon {
@@ -1096,9 +1149,25 @@ impl Session for Capture {
 
     fn frame(&mut self) -> Result<Option<Frame>, Error> {
         match &mut self.backend {
-            Backend::Wgc { grab, gpu, .. } => grab.read(gpu),
+            Backend::Wgc {
+                grab, gpu, ring, ..
+            } => grab.read(gpu, ring),
             Backend::Dxgi(duplication) => duplication.read(),
         }
+    }
+
+    fn stop_lending(&mut self) -> Result<bool, Error> {
+        // 中身が変わらない取得元でも次の画像が届くよう、取り込みを始め直す。
+        match &mut self.backend {
+            Backend::Wgc {
+                grab, gpu, ring, ..
+            } => {
+                *ring = None;
+                grab.restart(gpu)?;
+            }
+            Backend::Dxgi(duplication) => duplication.stop_sharing(),
+        }
+        Ok(true)
     }
 
     fn touch(&mut self, touch: Touch) -> Result<(), Error> {
@@ -1675,6 +1744,8 @@ fn raise(hwnd: HWND) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ::windows::Win32::Foundation::COLORREF;
+    use std::os::windows::io::AsRawHandle;
 
     /// 存在しないアプリの起動は、OS のダイアログを出さずにエラーを返す。
     #[test]
@@ -1682,10 +1753,8 @@ mod tests {
         assert!(crate::launch("test.no-such-app").is_err());
     }
 
-    /// 取り込みを始めた後に大きさが変わっても、中身の変わらないウィンドウの画像が届く（捨てた画像の次が来なければ開き直す）。
-    #[test]
-    #[ignore = "opens a real window"]
-    fn a_still_window_is_captured_after_its_size_changed() {
+    /// 中身が変わらないウィンドウを開き、`run` を呼んで閉じる。`run` の 2 つ目の引数は、ウィンドウのメッセージを処理して少し待つ。
+    fn with_still_window(run: impl FnOnce(HWND, &dyn Fn())) {
         // SAFETY: このスレッドで開いたウィンドウを、このスレッドで動かして閉じる。
         unsafe {
             let _ = RoInitialize(RO_INIT_MULTITHREADED);
@@ -1718,29 +1787,180 @@ mod tests {
             while shown.elapsed() < Duration::from_millis(500) {
                 pump();
             }
+            run(hwnd, &pump);
+            DestroyWindow(hwnd).unwrap();
+        }
+    }
+
+    fn window_item(hwnd: HWND) -> GraphicsCaptureItem {
+        let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().unwrap();
+        // SAFETY: `hwnd` は、呼び出し側が開いているウィンドウ。
+        unsafe { interop.CreateForWindow(hwnd) }.unwrap()
+    }
+
+    /// 次に届く画像。
+    fn next(grab: &mut Grab, gpu: &Gpu, ring: &mut Option<share::Ring>, pump: &dyn Fn()) -> Frame {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        loop {
+            pump();
+            if let Some(frame) = grab.read(gpu, ring).unwrap() {
+                return frame;
+            }
+            assert!(Instant::now() < deadline, "no frame arrived");
+        }
+    }
+
+    /// 取り込みを始めた後に大きさが変わっても、中身の変わらないウィンドウの画像が届く（捨てた画像の次が来なければ開き直す）。
+    #[test]
+    #[ignore = "opens a real window"]
+    fn a_still_window_is_captured_after_its_size_changed() {
+        with_still_window(|hwnd, pump| {
             let gpu = Gpu::new(None).unwrap();
-            let interop = factory::<GraphicsCaptureItem, IGraphicsCaptureItemInterop>().unwrap();
-            let item: GraphicsCaptureItem = interop.CreateForWindow(hwnd).unwrap();
+            let item = window_item(hwnd);
             let size = item.Size().unwrap();
             let before = SizeInt32 {
                 Width: size.Width + 7,
                 ..size
             };
             let mut grab = Grab::open(&gpu, item, before, None).unwrap();
-            let deadline = Instant::now() + Duration::from_secs(5);
-            let frame = loop {
-                pump();
-                if let Some(frame) = grab.read(&gpu).unwrap() {
-                    break frame;
-                }
-                assert!(Instant::now() < deadline, "no frame arrived");
-            };
+            let frame = next(&mut grab, &gpu, &mut None, pump);
             assert_eq!(
                 (frame.width, frame.height),
                 (size.Width as u32, size.Height as u32)
             );
-            DestroyWindow(hwnd).unwrap();
-        }
+        });
+    }
+
+    /// 共有テクスチャで渡した画像が、別のデバイスから見て、読み戻した画像と一致する。渡した先が返した後は同じテクスチャを
+    /// 使い回し、返すまでは書き換えない。
+    #[test]
+    #[ignore = "opens a real window"]
+    fn a_shared_image_is_the_one_read_back() {
+        with_still_window(|hwnd, pump| {
+            // SAFETY: このスレッドで開いたウィンドウに描く。
+            unsafe {
+                let dc = GetDC(Some(hwnd));
+                for i in 0..40 {
+                    let brush = CreateSolidBrush(COLORREF(0x0006_0301 * (i as u32 + 1)));
+                    let stripe = RECT {
+                        left: i * 5,
+                        right: i * 5 + 5,
+                        bottom: 100,
+                        ..Default::default()
+                    };
+                    FillRect(dc, &stripe, brush);
+                    let _ = DeleteObject(brush.into());
+                }
+                ReleaseDC(Some(hwnd), dc);
+                let _ = GdiFlush();
+            }
+            for _ in 0..40 {
+                pump();
+            }
+            let gpu = Gpu::new(None).unwrap();
+            let adapter = share::luid(&gpu).unwrap();
+            assert!(share::Ring::new(&gpu, [0xff; 8]).is_none(), "another GPU");
+            let mut ring = share::Ring::new(&gpu, adapter);
+            let item = window_item(hwnd);
+            let size = item.Size().unwrap();
+            let mut grab = Grab::open(&gpu, item, size, None).unwrap();
+
+            let handle = |frame: &Frame| match &frame.pixels {
+                Pixels::External(image) => match image.memory() {
+                    pixels::Memory::D3d11(handle) => handle.clone(),
+                    pixels::Memory::Host(_) => panic!("not in the GPU"),
+                },
+                Pixels::Rgba(_) => panic!("read back"),
+            };
+            let shared = next(&mut grab, &gpu, &mut ring, pump);
+            grab.restart(&gpu).unwrap();
+            let second = next(&mut grab, &gpu, &mut ring, pump);
+            let (first_handle, second_handle) = (handle(&shared), handle(&second));
+            assert!(!Arc::ptr_eq(&first_handle, &second_handle), "still in use");
+            drop(second);
+            grab.restart(&gpu).unwrap();
+            let third = next(&mut grab, &gpu, &mut ring, pump);
+            assert!(Arc::ptr_eq(&second_handle, &handle(&third)), "reused");
+
+            // 受け取る側のデバイスで開いて読む。
+            let reader = Gpu::new(None).unwrap();
+            let device: ID3D11Device1 = reader.device.cast().unwrap();
+            let raw = ::windows::Win32::Foundation::HANDLE(first_handle.as_raw_handle());
+            // SAFETY: ハンドルは `first_handle` が開いている。
+            let seen = unsafe {
+                let texture: ID3D11Texture2D = device.OpenSharedResource1(raw).unwrap();
+                let mutex: ::windows::Win32::Graphics::Dxgi::IDXGIKeyedMutex =
+                    texture.cast().unwrap();
+                mutex.AcquireSync(0, 1000).unwrap();
+                let seen = reader
+                    .read(&texture, &mut None, Some(size))
+                    .unwrap()
+                    .unwrap();
+                mutex.ReleaseSync(0).unwrap();
+                seen
+            };
+            grab.restart(&gpu).unwrap();
+            let read = next(&mut grab, &gpu, &mut None, pump);
+            assert_eq!((seen.width, seen.height), (read.width, read.height));
+            assert!(
+                seen.rgba().is_some() && seen.rgba() == read.rgba(),
+                "same picture"
+            );
+            let colors: std::collections::HashSet<_> =
+                read.rgba().unwrap().as_chunks::<4>().0.iter().collect();
+            assert!(colors.len() > 20, "the stripes are captured");
+        });
+    }
+
+    /// 共有テクスチャの画像を断られたら、中身が変わらない取得元でも、同じ大きさの画像を RGBA で渡し直す。
+    fn a_rejected_image_is_read_back(source: Source, method: MonitorCapture, pump: &dyn Fn()) {
+        let import = pixels::ImportFormats {
+            d3d11: share::luid(&Gpu::new(None).unwrap()),
+            ..Default::default()
+        };
+        let stream = crate::Stream::start_with_capture(source, 60, Some(import), method).unwrap();
+        let next = |shared: bool| {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            loop {
+                pump();
+                if let Some(frame) = stream.poll().and_then(|update| {
+                    let failed = matches!(update.status, crate::Status::Failed(_));
+                    assert!(!failed, "{:?}", update.status);
+                    update.frame
+                }) && frame.rgba().is_none() == shared
+                {
+                    return (frame.width, frame.height);
+                }
+                assert!(
+                    Instant::now() < deadline,
+                    "no image arrived (shared: {shared})"
+                );
+            }
+        };
+        let size = next(true);
+        assert!(stream.reject_external());
+        assert_eq!(next(false), size);
+    }
+
+    #[test]
+    #[ignore = "opens a real window"]
+    fn a_rejected_window_image_is_read_back() {
+        with_still_window(|hwnd, pump| {
+            let source = (sources().unwrap().into_iter())
+                .find(|s| s.kind == SourceKind::Window && s.target as usize == hwnd.0 as usize)
+                .expect("the window is listed");
+            a_rejected_image_is_read_back(source, MonitorCapture::Wgc, pump);
+        });
+    }
+
+    #[test]
+    #[ignore = "captures the real screen"]
+    fn a_rejected_screen_image_is_read_back() {
+        let source = (sources().unwrap().into_iter())
+            .find(|s| s.kind == SourceKind::Screen)
+            .expect("a screen");
+        let pause = || std::thread::sleep(Duration::from_millis(5));
+        a_rejected_image_is_read_back(source, MonitorCapture::Dxgi, &pause);
     }
 
     /// 実機検証: 電卓を ID で引き、MTA のスレッド（通知のワーカーと同じ）から起動する。起動した電卓は手で閉じる。

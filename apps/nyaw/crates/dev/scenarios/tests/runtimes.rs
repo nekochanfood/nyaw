@@ -316,7 +316,11 @@ fn desktop_reaches_runtime(
             if let Some(frame) = update.frame {
                 // From the display server's frame (as the capture worker received it) to the runtime.
                 let submitted = Instant::now();
-                latency += submitted.saturating_duration_since(frame.captured) + frame.cost;
+                latency += submitted.saturating_duration_since(frame.captured);
+                // WGC reports when the OS captured the frame. The others stamp it once it has been read.
+                if !(cfg!(windows) && method == MonitorCapture::Wgc) {
+                    latency += frame.cost;
+                }
                 match &frame.pixels {
                     Pixels::External(image) => {
                         vr.submit_overlay_external(id, image)

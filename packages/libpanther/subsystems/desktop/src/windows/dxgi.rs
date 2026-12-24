@@ -1,11 +1,12 @@
 //! Desktop Duplication API によるモニターの取り込み。
-use super::{Error, Frame, Gpu, HMONITOR, ID3D11Texture2D, Interface, Pixels};
+use super::{Error, Frame, Gpu, HMONITOR, ID3D11Texture2D, Interface, Pixels, share::Ring};
 use ::windows::Win32::{
     Foundation::{E_ACCESSDENIED, E_INVALIDARG},
     Graphics::Dxgi::{
         Common::{
-            DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_ROTATE90, DXGI_MODE_ROTATION_ROTATE180,
-            DXGI_MODE_ROTATION_ROTATE270,
+            DXGI_MODE_ROTATION, DXGI_MODE_ROTATION_IDENTITY, DXGI_MODE_ROTATION_ROTATE90,
+            DXGI_MODE_ROTATION_ROTATE180, DXGI_MODE_ROTATION_ROTATE270,
+            DXGI_MODE_ROTATION_UNSPECIFIED,
         },
         CreateDXGIFactory1, DXGI_ERROR_ACCESS_LOST, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE,
         DXGI_ERROR_NOT_FOUND, DXGI_ERROR_SESSION_DISCONNECTED, DXGI_ERROR_WAIT_TIMEOUT,
@@ -39,6 +40,8 @@ const LOST_TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(super) struct Duplication {
     monitor: HMONITOR,
+    /// 画像を読み戻さずに渡す GPU。
+    adapter: Option<[u8; 8]>,
     /// 失効した出力を開き直せていない間は `None`。
     output: Option<Output>,
     /// 出力が失効した時刻と、次に開き直しを試す時刻。
@@ -51,6 +54,9 @@ struct Output {
     duplication: IDXGIOutputDuplication,
     gpu: Gpu,
     staging: Option<ID3D11Texture2D>,
+    ring: Option<Ring>,
+    /// 画像を 1 枚以上返した。
+    delivered: bool,
 }
 
 enum OpenError {
@@ -91,13 +97,18 @@ impl From<OpenError> for Error {
 impl Duplication {
     /// 保護されたデスクトップの間と、前の配信が同じ出力を解放するまで（[`RELEASE_TIMEOUT`] まで）は、`stop` を確かめながら
     /// 開き直す。
-    pub(super) fn open(monitor: HMONITOR, stop: &AtomicBool) -> Result<Self, Error> {
+    pub(super) fn open(
+        monitor: HMONITOR,
+        stop: &AtomicBool,
+        adapter: Option<[u8; 8]>,
+    ) -> Result<Self, Error> {
         let started = Instant::now();
         loop {
-            match Output::open(monitor) {
+            match Output::open(monitor, adapter) {
                 Ok(output) => {
                     return Ok(Self {
                         monitor,
+                        adapter,
                         output: Some(output),
                         lost: None,
                         stale: false,
@@ -118,7 +129,13 @@ impl Duplication {
         let Some(current) = &mut self.output else {
             return self.reopen();
         };
-        let output = &current.duplication;
+        let Output {
+            duplication: output,
+            gpu,
+            staging,
+            ring,
+            delivered,
+        } = current;
         let mut info = DXGI_OUTDUPL_FRAME_INFO::default();
         let mut resource = None;
         // 入力や停止を待たせない。更新がない間もワーカーが定期的に呼ぶ。
@@ -129,13 +146,13 @@ impl Duplication {
         }
         // 読み戻しに失敗した場合も、取得に成功したフレームは必ず返す。
         let result = (|| {
-            if info.LastPresentTime == 0 && current.staging.is_some() {
+            if info.LastPresentTime == 0 && *delivered {
                 return Ok(None); // カーソルだけの更新
             }
             let resource =
                 resource.ok_or_else(|| Error(super::super::failure::INVALID_TEXTURE.into()))?;
             let texture = resource.cast()?;
-            current.gpu.read(&texture, &mut current.staging, None)
+            gpu.take(&texture, staging, None, ring)
         })();
         match unsafe { output.ReleaseFrame() } {
             Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => return self.lose(),
@@ -143,10 +160,17 @@ impl Duplication {
         }
         let mut frame = result?;
         if let Some(frame) = &mut frame {
+            *delivered = true;
             rotate(frame, unsafe { output.GetDesc() }.Rotation);
             self.set_stale(false);
         }
         Ok(frame)
+    }
+
+    /// 以後は読み戻す。中身が変わらない画面でも次の画像が届くよう、出力を開き直す（次の [`Self::read`]）。
+    pub(super) fn stop_sharing(&mut self) {
+        self.adapter = None;
+        self.output = None;
     }
 
     /// 出力が失効してから、開き直した出力の画像をまだ返していない（最後に届いた画像が今の画面と違う可能性がある）。
@@ -186,7 +210,7 @@ impl Duplication {
         if now < *next {
             return Ok(None);
         }
-        match Output::open(self.monitor) {
+        match Output::open(self.monitor, self.adapter) {
             Ok(output) => {
                 self.output = Some(output);
                 self.lost = None;
@@ -206,7 +230,7 @@ impl Drop for Duplication {
 }
 
 impl Output {
-    fn open(monitor: HMONITOR) -> Result<Self, OpenError> {
+    fn open(monitor: HMONITOR, adapter_id: Option<[u8; 8]>) -> Result<Self, OpenError> {
         // 出力を持つアダプター上で装置を作る。既定の GPU に接続されていないモニターも対象にする。
         let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1()? };
         for i in 0.. {
@@ -226,10 +250,18 @@ impl Output {
                 let gpu = Gpu::new(Some(&adapter)).map_err(OpenError::Other)?;
                 let output: IDXGIOutput1 = output.cast()?;
                 let duplication = unsafe { output.DuplicateOutput(&gpu.device)? };
+                // 回転した画面は、読み戻して向きを合わせる（[`rotate`]）。回転が変わると出力が失効し、開き直す。
+                let upright = matches!(
+                    unsafe { duplication.GetDesc() }.Rotation,
+                    DXGI_MODE_ROTATION_UNSPECIFIED | DXGI_MODE_ROTATION_IDENTITY
+                );
+                let ring = (adapter_id.filter(|_| upright)).and_then(|id| Ring::new(&gpu, id));
                 return Ok(Self {
                     duplication,
                     gpu,
                     staging: None,
+                    ring,
+                    delivered: false,
                 });
             }
         }
@@ -269,7 +301,6 @@ fn rotate(frame: &mut Frame, rotation: DXGI_MODE_ROTATION) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ::windows::Win32::Graphics::Dxgi::Common::DXGI_MODE_ROTATION_IDENTITY;
 
     #[test]
     fn rotates_pixels_and_dimensions_to_desktop_coordinates() {
