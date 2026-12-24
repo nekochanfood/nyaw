@@ -450,46 +450,61 @@ mod tests {
         }
     }
 
-    /// 同じ部品を同じモードで二度書かない。SteamVR はどちらか一方の割り当てしか使わないことがあり、Touch では
-    /// 左の X を二度書いていたため、長押し（クリック）と右クリックの修飾（タッチ）の割り当てが効かなかった。
-    /// 同じ部品でもモードが違えば（スティックの傾きと押し込みなど）別の割り当てとして並べてよい。
+    /// 主アクションセットの `sources` の（部品, モード, 入力の表）。
+    fn sources(body: &str) -> Vec<(String, String, serde_json::Map<String, serde_json::Value>)> {
+        let set = format!("/actions/{}", os::app().id);
+        json(body)["bindings"][set.as_str()]["sources"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|s| {
+                (
+                    s["path"].as_str().unwrap().to_owned(),
+                    s["mode"].as_str().unwrap().to_owned(),
+                    s["inputs"].as_object().unwrap().clone(),
+                )
+            })
+            .collect()
+    }
+
+    /// 同じ部品の同じモードの同じ入力（クリックなど）は、一度だけ割り当てる。
     #[test]
-    fn no_source_is_listed_twice_with_the_same_mode() {
+    fn no_input_is_bound_twice() {
         for (name, body) in &FILES[1..] {
-            let bindings = json(body);
-            let set = format!("/actions/{}", os::app().id);
-            let sources = bindings["bindings"][set.as_str()]["sources"]
-                .as_array()
-                .unwrap();
             let mut seen = std::collections::HashSet::new();
-            for s in sources {
-                let key = (s["path"].as_str().unwrap(), s["mode"].as_str().unwrap());
-                assert!(seen.insert(key), "{name}: {key:?} listed twice");
+            for (path, mode, inputs) in sources(body) {
+                for input in inputs.keys() {
+                    let key = (path.clone(), mode.clone(), input.clone());
+                    assert!(
+                        seen.insert(key),
+                        "{name}: {path} {mode} {input} bound twice"
+                    );
+                }
             }
         }
     }
 
-    /// ショートカットの長押し（クリック）は、二回押し（ダブル）と同じ部品の同じ割り当てに置く。
-    /// 別のボタンにあると、長押しと二回押しで押すボタンが変わってしまう。
+    /// ショートカットの長押し（クリック）は、二回押し（ダブル）と同じ部品の、別の割り当てに置く。
+    /// 同じ割り当てに `double` があると、SteamVR は押し続けている間 `click` を出さず、長押しを判定できない。
     #[test]
-    fn shortcut_hold_shares_the_double_press_source() {
+    fn shortcut_hold_is_a_separate_source_of_the_double_press_button() {
         let set = format!("/actions/{}", os::app().id);
         for (name, body) in &FILES[1..] {
-            let bindings = json(body);
-            let sources = bindings["bindings"][set.as_str()]["sources"]
-                .as_array()
-                .unwrap();
-            let double: Vec<_> = sources
-                .iter()
-                .filter(|s| s["inputs"]["double"]["output"] == format!("{set}/in/shortcut"))
-                .collect();
-            assert_eq!(double.len(), 1, "{name}: shortcut double bound once");
-            assert_eq!(
-                double[0]["inputs"]["click"]["output"],
-                format!("{set}/in/shortcut_hold"),
-                "{name}: shortcut_hold is not the click of {}",
-                double[0]["path"]
-            );
+            let sources = sources(body);
+            let of = |input: &str, action: &str| {
+                let found: Vec<_> = sources
+                    .iter()
+                    .filter(|(_, _, i)| {
+                        i.get(input)
+                            .is_some_and(|x| x["output"] == format!("{set}/in/{action}"))
+                    })
+                    .collect();
+                assert_eq!(found.len(), 1, "{name}: {action} bound once");
+                found[0]
+            };
+            let (double, hold) = (of("double", "shortcut"), of("click", "shortcut_hold"));
+            assert_eq!(double.0, hold.0, "{name}: different buttons");
+            assert_eq!(double.2.len(), 1, "{name}: double shares its source");
         }
     }
 

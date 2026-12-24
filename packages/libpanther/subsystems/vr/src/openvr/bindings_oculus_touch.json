@@ -42,7 +42,13 @@
           "inputs": {
             "double": {
               "output": "/actions/{app}/in/shortcut"
-            },
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/x",
+          "mode": "button",
+          "inputs": {
             "click": {
               "output": "/actions/{app}/in/shortcut_hold"
             },
