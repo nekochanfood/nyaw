@@ -71,6 +71,18 @@ pub struct SceneGroup {
     pub scene: Box<Scene>,
 }
 
+/// PANTHER: what [`Scene::replay_moved`] changes about the operations it replays.
+pub(crate) struct Moved {
+    /// Whole device pixels, so the result is what painting at the new place would give.
+    pub offset: Point<ScaledPixels>,
+    /// Clips everything on top of its own mask, snapped to device pixels.
+    pub mask: ContentMask<ScaledPixels>,
+    /// `mask` for paths, which are not snapped.
+    pub path_mask: ContentMask<ScaledPixels>,
+    /// Multiplies the opacity of every primitive.
+    pub opacity: f32,
+}
+
 #[expect(missing_docs)]
 impl Scene {
     pub fn clear(&mut self) {
@@ -239,6 +251,23 @@ impl Scene {
         }
     }
 
+    /// PANTHER: inserts what an [`Entity::layer`](crate::Entity::layer) recorded, as `by` changes it.
+    pub(crate) fn replay_moved(&mut self, operations: &[PaintOperation], by: &Moved) {
+        for operation in operations {
+            match operation {
+                PaintOperation::Primitive(primitive) => {
+                    self.insert_primitive(primitive.clone().moved(by))
+                }
+                PaintOperation::StartLayer(bounds) => {
+                    self.push_layer((*bounds + by.offset).intersect(&by.path_mask.bounds))
+                }
+                PaintOperation::EndLayer => self.pop_layer(),
+                PaintOperation::StartGroup(opacity) => self.push_group(*opacity),
+                PaintOperation::EndGroup => self.pop_group(),
+            }
+        }
+    }
+
     pub fn finish(&mut self) {
         self.shadows.sort_by_key(|shadow| shadow.order);
         self.quads.sort_by_key(|quad| quad.order);
@@ -329,6 +358,68 @@ pub enum Primitive {
 
 #[expect(missing_docs)]
 impl Primitive {
+    /// PANTHER: this primitive as `by` changes it.
+    fn moved(mut self, by: &Moved) -> Self {
+        let place = |bounds: &mut Bounds<ScaledPixels>| bounds.origin += by.offset;
+        let clip = |mask: &mut ContentMask<ScaledPixels>| {
+            *mask = mask.moved(by.offset).intersect(&by.mask);
+        };
+        let fade = |color: &mut Hsla| *color = color.opacity(by.opacity);
+        match &mut self {
+            Self::Shadow(shadow) => {
+                place(&mut shadow.bounds);
+                place(&mut shadow.element_bounds);
+                clip(&mut shadow.content_mask);
+                fade(&mut shadow.color);
+                shadow.transformation = shadow.transformation.moved(by.offset);
+            }
+            Self::Quad(quad) => {
+                place(&mut quad.bounds);
+                clip(&mut quad.content_mask);
+                quad.background = quad.background.opacity(by.opacity);
+                fade(&mut quad.border_color);
+                quad.transformation = quad.transformation.moved(by.offset);
+            }
+            Self::Path(path) => {
+                place(&mut path.bounds);
+                path.start += by.offset;
+                path.current += by.offset;
+                path.content_mask = path.content_mask.moved(by.offset).intersect(&by.path_mask);
+                path.color = path.color.opacity(by.opacity);
+                for vertex in &mut path.vertices {
+                    vertex.xy_position += by.offset;
+                }
+            }
+            Self::Underline(underline) => {
+                place(&mut underline.bounds);
+                clip(&mut underline.content_mask);
+                fade(&mut underline.color);
+            }
+            Self::MonochromeSprite(sprite) => {
+                place(&mut sprite.bounds);
+                clip(&mut sprite.content_mask);
+                fade(&mut sprite.color);
+                sprite.transformation = sprite.transformation.moved(by.offset);
+            }
+            Self::SubpixelSprite(sprite) => {
+                place(&mut sprite.bounds);
+                clip(&mut sprite.content_mask);
+                fade(&mut sprite.color);
+                sprite.transformation = sprite.transformation.moved(by.offset);
+            }
+            Self::PolychromeSprite(sprite) => {
+                place(&mut sprite.bounds);
+                clip(&mut sprite.content_mask);
+                sprite.opacity *= by.opacity;
+            }
+            Self::Surface(surface) => {
+                place(&mut surface.bounds);
+                clip(&mut surface.content_mask);
+            }
+        }
+        self
+    }
+
     /// PANTHER: where it is drawn (a transformed primitive's bounding box), so overlapping draws keep their order.
     pub fn bounds(&self) -> Bounds<ScaledPixels> {
         match self {
@@ -827,6 +918,15 @@ impl TransformationMatrix {
     pub fn apply_scaled(&self, point: Point<ScaledPixels>) -> Point<ScaledPixels> {
         let p = self.apply(Point::new(Pixels(point.x.0), Pixels(point.y.0)));
         Point::new(ScaledPixels(p.x.0), ScaledPixels(p.y.0))
+    }
+
+    /// PANTHER: the same transformation of things that were moved by `offset` before it.
+    fn moved(mut self, offset: Point<ScaledPixels>) -> Self {
+        let (r, d) = (self.rotation_scale, [offset.x.0, offset.y.0]);
+        for i in 0..2 {
+            self.translation[i] += d[i] - (r[i][0] * d[0] + r[i][1] * d[1]);
+        }
+        self
     }
 
     /// Apply transformation to a point, mainly useful for debugging

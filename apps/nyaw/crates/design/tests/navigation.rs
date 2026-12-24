@@ -18,6 +18,8 @@ struct View {
     stack: Vec<u8>,
     taps: usize,
     backs: usize,
+    /// 画面を組み立てた回数。
+    renders: usize,
     value: f32,
     /// スワイプバックを切る（`without_swipe_back`）。
     no_swipe: bool,
@@ -25,6 +27,7 @@ struct View {
 
 /// 画面 1 枚: 左上に `push`（次の画面を積む）、その下に幅いっぱいの `tap`（押した回数）、`slider`。
 fn page(this: &Entity<View>, n: u8, cx: &mut App) -> gpui::AnyElement {
+    this.update(cx, |v, _| v.renders += 1);
     let (push, tap, set) = (this.clone(), this.clone(), this.clone());
     div()
         .size_full()
@@ -48,8 +51,10 @@ fn page(this: &Entity<View>, n: u8, cx: &mut App) -> gpui::AnyElement {
             div()
                 .id("tap")
                 .debug_selector(|| "tap".into())
+                .relative()
                 .w_full()
                 .h(px(40.0))
+                .children(design::spot::mark("tap", px(0.0), cx))
                 .on_click(move |_, _, cx| {
                     tap.update(cx, |v, cx| {
                         v.taps += 1;
@@ -523,37 +528,175 @@ fn with_motion_push_then_swipe_back(cx: &mut TestAppContext) {
     assert_eq!(depth(&view, cx), 0);
 }
 
+/// 動いている間は、中身を組み立て直さずに動かす。中身が変わったときと、止まったときは組み立て直す。
+#[gpui::test]
+fn a_moving_page_is_not_rendered_again(cx: &mut TestAppContext) {
+    drive::hold();
+    cx.update(|cx| cx.set_global(design::Motion::default()));
+    let (view, cx) = setup(cx, vec![0]);
+    let duration = design::animation::Motion::Page.duration_ms();
+    // 動き始めは 1 画素も進まないので、毎回はっきり進む間隔にする。
+    let step = std::time::Duration::from_millis(duration / 4);
+    // 本番のフレームループと同じく、動きを頼んだビューだけを描き直す。
+    let frame = |cx: &mut VisualTestContext| {
+        let before = view.read_with(cx, |v, _| v.renders);
+        cx.update(|window, _| window.redraw_view(view.entity_id()));
+        cx.run_until_parked();
+        view.read_with(cx, |v, _| v.renders) - before
+    };
+    let at = cx.debug_bounds("push").unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+    // ポインタの下を画面の部品が通ると組み立て直すので、部品のない所へ外しておく。
+    let away = point(px(W / 2.0), px(280.0));
+    cx.simulate_mouse_move(away, None, Modifiers::none());
+    frame(cx);
+    let mut x = top_x(cx);
+    for _ in 0..3 {
+        drive::advance(step);
+        assert_eq!(frame(cx), 0, "only moved");
+        assert!(top_x(cx) < x, "{:?} -> {:?}", x, top_x(cx));
+        x = top_x(cx);
+    }
+    // テストの環境では、通知しただけで描かれる。
+    let before = view.read_with(cx, |v, _| v.renders);
+    view.update(cx, |_, cx| cx.notify());
+    let after = view.read_with(cx, |v, _| v.renders);
+    assert_eq!(after - before, 2, "changed");
+    drive::advance(step * 4);
+    assert_eq!(frame(cx), 1, "stopped, and only the top page is left");
+    assert_eq!(top_x(cx), px(0.0));
+
+    let from = left_of(cx, "tap");
+    let at = drag_right(cx, from, 4, 20.0);
+    let (before, x) = (view.read_with(cx, |v, _| v.renders), top_x(cx));
+    cx.simulate_mouse_move(
+        at + point(px(30.0), px(0.0)),
+        MouseButton::Left,
+        Modifiers::none(),
+    );
+    assert_eq!(top_x(cx), x + px(30.0), "follows the pointer");
+    assert_eq!(view.read_with(cx, |v, _| v.renders), before, "only moved");
+}
+
+/// `push` を押し、入ってくる画面を `advance` のたびに動かせる状態にする。返すのは 1 コマ進めて描く関数。
+fn push_slowly(
+    view: &Entity<View>,
+    cx: &mut VisualTestContext,
+) -> impl Fn(&mut VisualTestContext) + use<> {
+    let step = std::time::Duration::from_millis(design::animation::Motion::Page.duration_ms() / 12);
+    let id = view.entity_id();
+    let at = cx.debug_bounds("push").unwrap().center();
+    cx.simulate_click(at, Modifiers::none());
+    move |cx| {
+        drive::advance(step);
+        // 本番のフレームループと同じく、動きを頼んだビューだけを描き直す。
+        cx.update(|window, cx| {
+            window.redraw_view(id);
+            window.draw(cx).clear(cx);
+        });
+    }
+}
+
+/// 動いている画面のスライダーは、押したときも、押したまま画面が動いても、見えている位置で値を決める。
+#[gpui::test]
+fn a_slider_on_a_moving_page_is_pressed_where_it_is(cx: &mut TestAppContext) {
+    drive::hold();
+    cx.update(|cx| cx.set_global(design::Motion::default()));
+    let (view, cx) = setup(cx, vec![0]);
+    let frame = push_slowly(&view, cx);
+    // 動き始めと終わりは遅いので、はっきり動いている途中まで進める。
+    while top_x(cx) > px(W * 0.6) {
+        frame(cx);
+    }
+    let x = top_x(cx);
+    // 溝の `t` の割合の位置。値は、ハンドルの幅の分だけずれる。
+    let at = |cx: &mut VisualTestContext, t: f32| {
+        let b = cx.debug_bounds("slider").unwrap();
+        point(b.left() + b.size.width * t, b.center().y)
+    };
+    let value = |cx: &mut VisualTestContext| view.read_with(cx, |v, _| v.value);
+    let p = at(cx, 0.25);
+    cx.simulate_mouse_down(p, MouseButton::Left, Modifiers::none());
+    assert!((value(cx) - 0.25).abs() < 0.05, "{}", value(cx));
+
+    // 値が変わった次のフレームは全体を組み立て直すので、その先まで進める。
+    frame(cx);
+    frame(cx);
+    let moved = x - top_x(cx);
+    assert!(moved > px(10.0), "still moving: {moved:?}");
+    let p = at(cx, 0.5);
+    cx.simulate_mouse_move(p, MouseButton::Left, Modifiers::none());
+    assert!((value(cx) - 0.5).abs() < 0.03, "{}", value(cx));
+    cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
+}
+
+/// 案内の輪で囲む要素の範囲は、画面が動いている間も毎回の描画で書き込まれる。
+#[gpui::test]
+fn a_spot_on_a_moving_page_is_found_in_every_frame(cx: &mut TestAppContext) {
+    drive::hold();
+    cx.update(|cx| {
+        cx.set_global(design::Motion::default());
+        design::spot::want(vec!["tap".into()], cx);
+    });
+    let (view, cx) = setup(cx, vec![0]);
+    let frame = push_slowly(&view, cx);
+    for _ in 0..3 {
+        cx.update(|window, cx| design::spot::take(window, cx));
+        frame(cx);
+        let tap = cx.debug_bounds("tap").unwrap();
+        let found = cx.update(|window, cx| design::spot::take(window, cx));
+        assert_eq!(found.iter().map(|s| s.bounds).collect::<Vec<_>>(), [tap]);
+    }
+}
+
+/// 同じビューに 2 つ置いても、それぞれの画面を出す。
+#[gpui::test]
+fn two_navigations_in_a_view_keep_their_own_pages(cx: &mut TestAppContext) {
+    struct Two;
+    impl Render for Two {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            let nav = |id, color: gpui::Hsla| {
+                let page = move |_: &u8, _: &mut Window, _: &mut App| {
+                    div().size_full().bg(color).into_any_element()
+                };
+                let nav = navigation(&Theme::DARK, id, &[0], page, |_, _| {});
+                div().size(px(50.0)).child(nav)
+            };
+            div()
+                .child(nav("red", gpui::red()))
+                .child(nav("blue", gpui::blue()))
+        }
+    }
+    let (_, cx) = cx.add_window_view(|_, _| Two);
+    cx.run_until_parked();
+    let quads = cx.update(|window, _| window.painted_quads());
+    let count = |color| {
+        let same = |q: &&gpui::Quad| q.background.as_solid() == Some(color);
+        quads.iter().filter(same).count()
+    };
+    assert_eq!((count(gpui::red()), count(gpui::blue())), (1, 1));
+}
+
 #[gpui::test]
 fn moving_page_is_clipped_to_the_fixed_right_corners(cx: &mut TestAppContext) {
-    use gpui::{ContentMask, Corners, canvas};
-    use std::{cell::Cell, rc::Rc, time::Duration};
+    use gpui::Corners;
+    use std::time::Duration;
 
     const RADIUS: f32 = 24.0;
 
     struct RoundedNav {
         stack: Vec<u8>,
-        page_mask: Rc<Cell<ContentMask<Pixels>>>,
     }
 
     impl Render for RoundedNav {
         fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-            let mask = self.page_mask.clone();
             navigation(
                 &Theme::DARK,
                 "nav",
                 &self.stack,
-                move |&page, _, _| {
-                    let mask = mask.clone();
-                    canvas(
-                        |_, _, _| (),
-                        move |_, (), window, _| {
-                            if page == 1 {
-                                mask.set(window.content_mask());
-                            }
-                        },
-                    )
-                    .size_full()
-                    .into_any_element()
+                |&page, _, _| {
+                    let page = div().size_full().when(page == 1, |d| d.bg(gpui::red()));
+                    page.into_any_element()
                 },
                 |_, _| {},
             )
@@ -564,11 +707,7 @@ fn moving_page_is_clipped_to_the_fixed_right_corners(cx: &mut TestAppContext) {
 
     drive::hold();
     cx.update(|cx| cx.set_global(design::Motion::default()));
-    let page_mask = Rc::new(Cell::new(ContentMask::default()));
-    let (view, cx) = cx.add_window_view(|_, _| RoundedNav {
-        stack: vec![0],
-        page_mask: page_mask.clone(),
-    });
+    let (view, cx) = cx.add_window_view(|_, _| RoundedNav { stack: vec![0] });
     let redraw = |cx: &mut VisualTestContext| {
         cx.run_until_parked();
         cx.update(|window, _| window.refresh());
@@ -579,8 +718,15 @@ fn moving_page_is_clipped_to_the_fixed_right_corners(cx: &mut TestAppContext) {
     let frame = cx.debug_bounds("nav").unwrap();
     let assert_clip = |cx: &mut VisualTestContext| {
         assert!(top_x(cx) > frame.origin.x);
-        let mask = page_mask.get();
-        assert_eq!(mask.round, frame);
+        let (quads, scale) = cx.update(|window, _| (window.painted_quads(), window.scale_factor()));
+        // フェードで色が薄まるので、色相だけで見分ける。
+        let is_page = |q: &&gpui::Quad| {
+            q.background
+                .as_solid()
+                .is_some_and(|c| c.s == 1.0 && c.h == 0.0)
+        };
+        let mask = quads.iter().find(is_page).unwrap().content_mask;
+        assert_eq!(mask.round, frame.scale(scale));
         assert_eq!(
             mask.radii,
             Corners {
@@ -588,6 +734,7 @@ fn moving_page_is_clipped_to_the_fixed_right_corners(cx: &mut TestAppContext) {
                 bottom_right: px(RADIUS),
                 ..Corners::default()
             }
+            .scale(scale)
         );
     };
 
@@ -598,13 +745,11 @@ fn moving_page_is_clipped_to_the_fixed_right_corners(cx: &mut TestAppContext) {
     redraw(cx);
     let duration = Duration::from_millis(design::animation::Motion::Page.duration_ms());
     drive::advance(duration / 2);
-    page_mask.set(ContentMask::default());
     redraw(cx);
     assert_clip(cx);
 
     drive::advance(duration);
     redraw(cx);
-    page_mask.set(ContentMask::default());
     let at = drag_right(cx, frame.center(), 4, 20.0);
     assert_clip(cx);
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());

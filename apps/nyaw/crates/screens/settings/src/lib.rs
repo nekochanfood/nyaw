@@ -693,32 +693,46 @@ impl Settings {
     /// スタック内の 1 画面: 見出し下にカテゴリ本体（`None`）または詳細画面を表示する。
     /// カテゴリ切替直後は前カテゴリの画面と上下スライドで遷移する（サイドバーで下の行を選ぶと上へ、上の行なら下へ）。
     fn page(&self, page: Option<Page>, window: &mut Window, cx: &mut Context<Self>) -> Div {
-        let swap = self.swap.filter(|_| page.is_none());
-        if let Some((from, open, tr)) = swap {
-            let (t, moving) = tr.at(design::drive::now());
-            if moving {
-                components::keep_drawing(window, cx);
-                let dir = if self.category > from { 1.0 } else { -1.0 };
-                let old = self.page_of(None, from, Some(open), window, cx);
-                let new = self.page_of(None, self.category, None, window, cx);
-                // 退出側・進入側ともスライド量は小さく、透明度のクロスフェードで遷移を表現する。
-                let slot = |top: f32, alpha: f32, page: Div| {
-                    div()
-                        .absolute()
-                        .size_full()
-                        .top(relative(top * PAGE_SHIFT))
-                        .opacity(alpha)
-                        .child(page)
-                };
-                return div()
-                    .relative()
-                    .size_full()
-                    .overflow_hidden()
-                    .child(slot(-dir * t, 1.0 - t, old))
-                    .child(slot(dir * (1.0 - t), t, new));
-            }
+        if page.is_some() {
+            return self.page_of(page, self.category, None, window, cx);
         }
-        self.page_of(page, self.category, None, window, cx)
+        let now = design::drive::now();
+        let swap = self.swap.map(|(from, open, tr)| (from, open, tr.at(now)));
+        let swap = swap.filter(|&(_, _, (_, moving))| moving);
+        let mut layer = |category: Category, leaving: Option<f32>| {
+            let this = cx.entity();
+            components::layer(
+                ("settings-category", category as usize),
+                swap.is_some(),
+                move |window, cx| {
+                    this.update(cx, |s, cx| s.page_of(None, category, leaving, window, cx))
+                        .into_any_element()
+                },
+                window,
+                cx,
+            )
+        };
+        let frame = div().relative().size_full();
+        let new = layer(self.category, None);
+        let Some((from, open, (t, _))) = swap else {
+            return frame.child(new);
+        };
+        let old = layer(from, Some(open));
+        components::keep_drawing(window, cx);
+        let dir = if self.category > from { 1.0 } else { -1.0 };
+        // 退出側・進入側ともスライド量は小さく、透明度のクロスフェードで遷移を表現する。
+        let slot = |top: f32, alpha: f32, page: gpui::AnyElement| {
+            div()
+                .absolute()
+                .size_full()
+                .top(relative(top * PAGE_SHIFT))
+                .opacity(alpha)
+                .child(page)
+        };
+        frame
+            .overflow_hidden()
+            .child(slot(-dir * t, 1.0 - t, old))
+            .child(slot(dir * (1.0 - t), t, new))
     }
 
     /// 画面 1 枚の描画。`leaving` は遷移アニメーションで退出中の側の、見出しの開き具合（退出中はスクロール追跡とスクロールバーを持たない）。

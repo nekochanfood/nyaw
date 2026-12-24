@@ -5,6 +5,7 @@ use crate::{
     StyleRefinement, TextStyle, WeakEntity,
 };
 use crate::{Empty, Window};
+use crate::{Hitbox, Point, ScaledPixels, px, scene::PaintOperation};
 use anyhow::Result;
 use collections::FxHashSet;
 use refineable::Refineable;
@@ -250,6 +251,23 @@ impl<T: Render> Entity<T> {
     pub fn cached(self, style: StyleRefinement) -> ViewElement<Entity<T>> {
         ViewElement::with_type_name(self, type_name::<T>()).cached(style)
     }
+
+    /// PANTHER: embed this entity so that, while it is `moving`, what it painted is reused at another place,
+    /// under another clip, and with another opacity (a page sliding in and out). Works below a view that is
+    /// rendered again. It is laid out from `style`, like [`Entity::cached`].
+    ///
+    /// It is rendered again when it (or an entity it read) was notified, when it asked for a redraw, when the
+    /// views around it did more than show the next moment of the movement ([`Window::only_redrawn`]), when
+    /// something else in it came under the pointer, before a press or a slide starts and while something holds
+    /// the press (they are compared with bounds kept from the prepaint), and whenever it is not `moving`. What
+    /// is reused moves by whole device pixels, so it is up to half a pixel off until then. What must be
+    /// prepainted in every frame calls [`Window::pin_layer`].
+    #[track_caller]
+    pub fn layer(self, style: StyleRefinement, moving: bool) -> ViewElement<Entity<T>> {
+        let mut element = self.cached(style);
+        element.layer = Some(moving);
+        element
+    }
 }
 
 /// The element type for [`View`] implementations. Wraps a `View` and hooks it
@@ -259,6 +277,8 @@ pub struct ViewElement<V: View> {
     view: Option<V>,
     entity_id: Option<EntityId>,
     cached_style: Option<StyleRefinement>,
+    /// PANTHER: for [`Entity::layer`], whether it is moving.
+    layer: Option<bool>,
     #[cfg(feature = "profiler")]
     view_type_name: &'static str,
     #[cfg(debug_assertions)]
@@ -281,6 +301,7 @@ impl<V: View> ViewElement<V> {
         ViewElement {
             entity_id,
             cached_style: None,
+            layer: None,
             #[cfg(feature = "profiler")]
             view_type_name,
             view: Some(view),
@@ -317,6 +338,41 @@ struct ViewElementState {
     paint_range: Range<PaintIndex>,
     cache_key: ViewElementCacheKey,
     accessed_entities: FxHashSet<EntityId>,
+}
+
+/// PANTHER: what [`Entity::layer`] keeps between frames.
+struct LayerState {
+    /// Where it was rendered. What is recorded below is relative to the window, for this place.
+    origin: Point<Pixels>,
+    size: Size<Pixels>,
+    text_style: TextStyle,
+    scale: f32,
+    /// Whether what follows was recorded.
+    moving: bool,
+    /// Without the clip of what is around the layer.
+    hitboxes: Vec<Hitbox>,
+    /// Without the clip and the opacity of what is around the layer. `None` if it cannot be reused.
+    painted: Option<Vec<PaintOperation>>,
+    /// Something in it is painted after everything else (a popover), outside `painted`, or has to be prepainted
+    /// in every frame ([`Window::pin_layer`]).
+    pinned: bool,
+    /// Which of `hitboxes` the pointer was in when it was rendered.
+    pointed: Vec<usize>,
+    accessed_entities: FxHashSet<EntityId>,
+    /// Where it was drawn last, in which frame, and what it left in that frame.
+    drawn_at: Point<Pixels>,
+    frame: u64,
+    prepaint_range: Range<PrepaintStateIndex>,
+    paint_range: Range<PaintIndex>,
+}
+
+impl LayerState {
+    /// How far `origin` is from where it was rendered, in whole device pixels.
+    fn offset(&self, origin: Point<Pixels>) -> Point<ScaledPixels> {
+        (origin - self.origin)
+            .scale(self.scale)
+            .map(|v| ScaledPixels(v.0.round()))
+    }
 }
 
 struct ViewElementCacheKey {
@@ -392,21 +448,22 @@ impl<V: View> Element for ViewElement<V> {
             // Stateful path.
             #[cfg(feature = "profiler")]
             let start = window.window_profiler.begin_view();
-            let prepainted = prepaint_view(
-                entity_id,
-                global_id,
-                bounds,
-                element,
-                window,
-                cx,
-                &mut |window, cx| {
-                    self.view
-                        .take()
-                        .unwrap()
-                        .render(window, cx)
-                        .into_any_element()
-                },
-            );
+            let view = &mut self.view;
+            let render = &mut |window: &mut Window, cx: &mut App| {
+                view.take().unwrap().render(window, cx).into_any_element()
+            };
+            let prepainted = match self.layer {
+                Some(moving) if element.is_none() => prepaint_layer(
+                    entity_id,
+                    global_id.unwrap(),
+                    bounds,
+                    moving,
+                    window,
+                    cx,
+                    render,
+                ),
+                _ => prepaint_view(entity_id, global_id, bounds, element, window, cx, render),
+            };
             #[cfg(feature = "profiler")]
             window.window_profiler.end_view(
                 start,
@@ -424,7 +481,7 @@ impl<V: View> Element for ViewElement<V> {
         &mut self,
         global_id: Option<&GlobalElementId>,
         _inspector_id: Option<&InspectorElementId>,
-        _bounds: Bounds<Pixels>,
+        bounds: Bounds<Pixels>,
         _request_layout: &mut Self::RequestLayoutState,
         element: &mut Self::PrepaintState,
         window: &mut Window,
@@ -434,14 +491,18 @@ impl<V: View> Element for ViewElement<V> {
             // Stateful path.
             #[cfg(feature = "profiler")]
             let start = window.window_profiler.begin_view();
-            paint_view(
-                entity_id,
-                self.cached_style.is_some(),
-                global_id,
-                element,
-                window,
-                cx,
-            );
+            if self.layer.is_some() && !window.is_inspector_picking(cx) {
+                paint_layer(entity_id, global_id.unwrap(), bounds, element, window, cx);
+            } else {
+                paint_view(
+                    entity_id,
+                    self.cached_style.is_some(),
+                    global_id,
+                    element,
+                    window,
+                    cx,
+                );
+            }
             #[cfg(feature = "profiler")]
             window.window_profiler.end_view(
                 start,
@@ -574,6 +635,181 @@ fn prepaint_view(
     })
 }
 
+/// PANTHER: the bounds and the clip of a `hitbox` of a layer that moved by `offset` and is clipped by `mask`.
+fn placed(
+    hitbox: &Hitbox,
+    offset: Point<Pixels>,
+    mask: &ContentMask<Pixels>,
+) -> (Bounds<Pixels>, ContentMask<Pixels>) {
+    let clip = hitbox.content_mask.moved(offset).intersect(mask);
+    (hitbox.bounds + offset, clip)
+}
+
+/// PANTHER: puts what was `recorded` into the frame, moved by `offset` and clipped by `mask`.
+fn place_hitboxes(
+    frame: &mut [Hitbox],
+    recorded: &[Hitbox],
+    offset: Point<Pixels>,
+    mask: &ContentMask<Pixels>,
+) {
+    for (hitbox, recorded) in frame.iter_mut().zip(recorded) {
+        (hitbox.bounds, hitbox.content_mask) = placed(recorded, offset, mask);
+    }
+}
+
+/// PANTHER: which of the `recorded` hitboxes contain `pointer`, moved by `offset` and clipped by `mask`.
+fn pointed(
+    recorded: &[Hitbox],
+    offset: Point<Pixels>,
+    mask: &ContentMask<Pixels>,
+    pointer: Point<Pixels>,
+) -> Vec<usize> {
+    let contains = |hitbox| {
+        let (bounds, clip) = placed(hitbox, offset, mask);
+        bounds.intersect(&clip.bounds).contains(&pointer)
+    };
+    (0..recorded.len())
+        .filter(|&i| contains(&recorded[i]))
+        .collect()
+}
+
+#[inline(never)]
+fn prepaint_layer(
+    entity_id: EntityId,
+    global_id: &GlobalElementId,
+    bounds: Bounds<Pixels>,
+    moving: bool,
+    window: &mut Window,
+    cx: &mut App,
+    render: &mut dyn FnMut(&mut Window, &mut App) -> AnyElement,
+) -> Option<AnyElement> {
+    window.set_view_id(entity_id);
+    window.with_rendered_view(entity_id, |window| {
+        window.with_element_state::<LayerState, _>(global_id, |state, window| {
+            let mask = window.content_mask();
+            let text_style = window.text_style();
+            let scale = window.scale_factor();
+            let start = window.prepaint_index();
+            let pointer = window.mouse_position();
+            let shift = |state: &LayerState| state.offset(bounds.origin).map(|v| px(v.0 / scale));
+
+            if let Some(mut state) = state
+                && moving
+                && window.only_redrawn()
+                && !window.press_taken
+                && !state.pinned
+                && state.painted.is_some()
+                && state.size == bounds.size
+                && state.scale == scale
+                && state.text_style == text_style
+                // The ranges are those of the last frame, so it must have been drawn in it.
+                && state.frame + 1 == window.frame_number
+                && !window.dirty_views.contains(&entity_id)
+                && !window.any_notified(&state.accessed_entities)
+                && state.pointed == pointed(&state.hitboxes, shift(&state), &mask, pointer)
+            {
+                window.layers_moved |= bounds.origin != state.origin;
+                window.reuse_prepaint(state.prepaint_range.clone());
+                cx.entities.extend_accessed(&state.accessed_entities);
+                state.prepaint_range = start..window.prepaint_index();
+                place_hitboxes(
+                    window.hitboxes_mut(&state.prepaint_range),
+                    &state.hitboxes,
+                    shift(&state),
+                    &mask,
+                );
+                state.frame = window.frame_number;
+                return (None, state);
+            }
+
+            let refreshing = mem::replace(&mut window.refreshing, true);
+            let outer_pinned = mem::take(&mut window.layer_pinned);
+            let (element, accessed_entities) = cx.detect_accessed_entities(|cx| {
+                let mut prepaint = |window: &mut Window| {
+                    let mut element = render(window, cx);
+                    element.layout_as_root(Size::<AvailableSpace>::from(bounds.size), window, cx);
+                    element.prepaint_at(bounds.origin, window, cx);
+                    element
+                };
+                match moving {
+                    true => window.without_content_mask(prepaint),
+                    false => prepaint(window),
+                }
+            });
+            window.refreshing = refreshing;
+
+            let prepaint_range = start..window.prepaint_index();
+            let mut hitboxes = Vec::new();
+            let mut pinned = window.layer_pinned;
+            window.layer_pinned |= outer_pinned;
+            if moving {
+                let frame = window.hitboxes_mut(&prepaint_range);
+                hitboxes = frame.to_vec();
+                place_hitboxes(frame, &hitboxes, Point::default(), &mask);
+                pinned |= window.clip_deferred(&prepaint_range, &mask);
+            }
+            let state = LayerState {
+                origin: bounds.origin,
+                size: bounds.size,
+                text_style,
+                scale,
+                moving,
+                pointed: pointed(&hitboxes, Point::default(), &mask, pointer),
+                hitboxes,
+                painted: None,
+                pinned,
+                accessed_entities,
+                drawn_at: bounds.origin,
+                frame: window.frame_number,
+                prepaint_range,
+                paint_range: PaintIndex::default()..PaintIndex::default(),
+            };
+            (Some(element), state)
+        })
+    })
+}
+
+#[inline(never)]
+fn paint_layer(
+    entity_id: EntityId,
+    global_id: &GlobalElementId,
+    bounds: Bounds<Pixels>,
+    element: &mut Option<AnyElement>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    window.with_rendered_view(entity_id, |window| {
+        window.with_element_state::<LayerState, _>(global_id, |state, window| {
+            let mut state = state.unwrap();
+            let start = window.paint_index();
+            if let Some(element) = element {
+                let refreshing = mem::replace(&mut window.refreshing, true);
+                if state.moving && window.can_record() {
+                    let opacity = mem::replace(&mut window.element_opacity, 1.0);
+                    let scene = mem::take(&mut window.next_frame.scene);
+                    window.without_content_mask(|window| element.paint(window, cx));
+                    let recorded = mem::replace(&mut window.next_frame.scene, scene);
+                    window.element_opacity = opacity;
+                    state.painted = Some(recorded.paint_operations);
+                } else {
+                    element.paint(window, cx);
+                }
+                window.refreshing = refreshing;
+            } else {
+                let moved = bounds.origin - state.drawn_at;
+                window.reuse_paint_records(state.paint_range.clone(), moved);
+            }
+            if let Some(painted) = &state.painted {
+                let by = window.moved(state.offset(bounds.origin));
+                window.next_frame.scene.replay_moved(painted, &by);
+            }
+            state.drawn_at = bounds.origin;
+            state.paint_range = start..window.paint_index();
+            ((), state)
+        })
+    })
+}
+
 #[inline(never)]
 fn prepaint_component(
     name: &'static str,
@@ -636,4 +872,389 @@ fn paint_component(
     window.with_id(ElementId::Name(name.into()), |window| {
         element.as_mut().unwrap().paint(window, cx);
     });
+}
+
+/// PANTHER: [`Entity::layer`].
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+    use crate::{
+        AppContext as _, InteractiveElement as _, Modifiers, ParentElement as _, PlatformInput,
+        Radians, StatefulInteractiveElement as _, Styled as _, TestAppContext, WindowHandle, black,
+        blue, canvas, deferred, div, green, prelude::FluentBuilder as _, red, size,
+    };
+
+    /// Something of everything that is painted.
+    #[derive(Default)]
+    struct Page {
+        renders: usize,
+        clicks: usize,
+        popover: bool,
+        pinned: bool,
+        /// The button takes its press.
+        takes_press: bool,
+        /// How often it had been rendered when the last press reached the button.
+        pressed: usize,
+        model: Option<Entity<usize>>,
+    }
+
+    impl Render for Page {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            self.renders += 1;
+            if let Some(model) = &self.model {
+                model.read(cx);
+            }
+            let pinned = self.pinned;
+            let shapes = canvas(
+                move |_, window, _| {
+                    if pinned {
+                        window.pin_layer();
+                    }
+                },
+                |bounds, _, window, _| {
+                    let quad = crate::fill(bounds, red());
+                    window.with_rotation(bounds.center(), Radians(0.3), |window| {
+                        window.paint_quad(quad)
+                    });
+                    let mut path = crate::Path::new(bounds.origin);
+                    path.line_to(bounds.top_right());
+                    path.line_to(bounds.bottom_right());
+                    window.paint_path(path, green());
+                    let line = crate::UnderlineStyle {
+                        thickness: px(1.),
+                        color: Some(blue()),
+                        wavy: false,
+                    };
+                    window.paint_underline(bounds.origin, bounds.size.width, &line);
+                },
+            );
+            div()
+                .size_full()
+                .p(px(7.3))
+                .child(
+                    div()
+                        .id("button")
+                        .w(px(60.))
+                        .h(px(20.))
+                        .bg(blue())
+                        .border_1()
+                        .border_color(red())
+                        .rounded(px(4.))
+                        .shadow_md()
+                        .on_mouse_down(
+                            crate::MouseButton::Left,
+                            cx.listener(|this, _, _, cx| {
+                                this.pressed = this.renders;
+                                if this.takes_press {
+                                    cx.stop_propagation();
+                                }
+                            }),
+                        )
+                        .on_click(cx.listener(|this, _, _, _| this.clicks += 1)),
+                )
+                .child(shapes.size(px(30.)))
+                .child(
+                    div()
+                        .opacity(0.5)
+                        .opacity_group()
+                        .size(px(20.))
+                        .bg(red())
+                        .child(div().size(px(10.)).bg(green())),
+                )
+                // Wider than the page, and partly outside its own clip.
+                .child(
+                    div()
+                        .w(px(500.))
+                        .h(px(30.))
+                        .rounded(px(9.))
+                        .overflow_hidden()
+                        .clip_rounded()
+                        .child(div().w(px(400.)).h(px(50.)).bg(black())),
+                )
+                .when(self.popover, |page| {
+                    page.child(deferred(div().size(px(10.)).bg(red())))
+                })
+        }
+    }
+
+    struct Root {
+        page: Entity<Page>,
+        x: f32,
+        opacity: f32,
+        moving: bool,
+    }
+
+    impl Render for Root {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .w(px(200.))
+                .h(px(150.))
+                .overflow_hidden()
+                .rounded(px(12.))
+                .clip_rounded()
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(self.x))
+                        .size_full()
+                        .opacity(self.opacity)
+                        .child(
+                            self.page
+                                .clone()
+                                .layer(StyleRefinement::default().size_full(), self.moving),
+                        ),
+                )
+        }
+    }
+
+    fn open(cx: &mut TestAppContext, scale: f32) -> WindowHandle<Root> {
+        let window = cx.add_window(|_, cx| Root {
+            page: cx.new(|_| Page::default()),
+            x: 40.,
+            opacity: 0.8,
+            moving: true,
+        });
+        cx.simulate_window_scale_factor_change(window.into(), scale);
+        window
+    }
+
+    /// Draws with the page at `x`, and returns what the frame shows and reacts to.
+    fn draw(
+        window: WindowHandle<Root>,
+        cx: &mut TestAppContext,
+        x: f32,
+        opacity: f32,
+        moving: bool,
+    ) -> String {
+        cx.update_window(window.into(), |root, window, cx| {
+            let root = root.downcast::<Root>().unwrap();
+            root.update(cx, |root, _| {
+                (root.x, root.opacity, root.moving) = (x, opacity, moving)
+            });
+            window.redraw_view(root.entity_id());
+            window.draw(cx).clear(cx);
+            let frame = &window.rendered_frame;
+            let hitboxes: Vec<_> = frame
+                .hitboxes
+                .iter()
+                .map(|h| (h.bounds, h.content_mask))
+                .collect();
+            format!("{}\n{hitboxes:.2?}", dump(&frame.scene))
+        })
+        .unwrap()
+    }
+
+    fn dump(scene: &crate::Scene) -> String {
+        let groups: Vec<_> = scene
+            .groups
+            .iter()
+            .map(|g| (g.order, g.opacity, g.bounds, dump(&g.scene)))
+            .collect();
+        format!(
+            "{:.2?}\n{:.2?}\n{:.2?}\n{:.2?}\n{groups:.2?}",
+            scene.quads, scene.shadows, scene.paths, scene.underlines
+        )
+    }
+
+    fn renders(window: WindowHandle<Root>, cx: &mut TestAppContext) -> usize {
+        window
+            .update(cx, |root, _, cx| root.page.read(cx).renders)
+            .unwrap()
+    }
+
+    #[gpui::test]
+    fn a_moved_layer_is_what_rendering_it_there_gives(cx: &mut TestAppContext) {
+        for scale in [1., 2., 0.5] {
+            let window = open(cx, scale);
+            draw(window, cx, 40., 0.8, true);
+            // Out of the clip on both sides, and back.
+            for (x, opacity) in [(24., 0.5), (-60., 1.), (150., 0.1), (-190., 0.3), (0., 1.)] {
+                let before = renders(window, cx);
+                let moved = draw(window, cx, x, opacity, true);
+                assert_eq!(renders(window, cx), before, "reused at {x}, scale {scale}");
+                let rendered = draw(window, cx, x, opacity, false);
+                assert_eq!(renders(window, cx), before + 1);
+                assert_eq!(moved, rendered, "at {x}, scale {scale}");
+                draw(window, cx, 40., 0.8, true);
+            }
+        }
+    }
+
+    #[gpui::test]
+    fn a_layer_moves_by_whole_device_pixels(cx: &mut TestAppContext) {
+        let window = open(cx, 2.);
+        draw(window, cx, 40., 1., true);
+        let between = draw(window, cx, 41.2, 1., true);
+        assert_eq!(between, draw(window, cx, 41., 1., true));
+        assert_ne!(between, draw(window, cx, 41.5, 1., true));
+    }
+
+    #[gpui::test]
+    fn a_layer_is_rendered_again_when_its_contents_may_differ(cx: &mut TestAppContext) {
+        let window = open(cx, 1.);
+        draw(window, cx, 40., 1., true);
+        let page = window.update(cx, |root, _, _| root.page.clone()).unwrap();
+        let mut before = renders(window, cx);
+        // What changes also draws a frame, before the page moves.
+        let mut expect = |cx: &mut TestAppContext, x: f32, rendered: bool, why: &str| {
+            draw(window, cx, x, 1., true);
+            assert_eq!(renders(window, cx) - before, rendered as usize, "{why}");
+            before = renders(window, cx);
+        };
+        expect(cx, 41., false, "moved");
+        page.update(cx, |_, cx| cx.notify());
+        expect(cx, 43.5, true, "notified");
+        window
+            .update(cx, |_, window, _| window.redraw_view(page.entity_id()))
+            .unwrap();
+        expect(cx, 44.5, true, "asked for the next frame of an animation");
+        window.update(cx, |_, window, _| window.refresh()).unwrap();
+        expect(cx, 45.5, true, "the window was refreshed");
+        cx.simulate_window_scale_factor_change(window.into(), 2.);
+        expect(cx, 46.5, true, "another scale");
+        let model = cx.new(|_| 0);
+        page.update(cx, |page, cx| {
+            page.model = Some(model.clone());
+            cx.notify();
+        });
+        expect(cx, 47., true, "notified");
+        expect(cx, 48., false, "moved");
+        model.update(cx, |_, cx| cx.notify());
+        expect(cx, 49., true, "something it read was notified");
+        page.update(cx, |page, cx| {
+            page.popover = true;
+            cx.notify();
+        });
+        // It is rendered both for the change and for the movement.
+        draw(window, cx, 50., 1., true);
+        before = renders(window, cx);
+        draw(window, cx, 51., 1., true);
+        assert_eq!(
+            renders(window, cx) - before,
+            1,
+            "a popover is painted outside the layer"
+        );
+    }
+
+    #[gpui::test]
+    fn a_moved_layer_is_clicked_where_it_is(cx: &mut TestAppContext) {
+        let window = open(cx, 1.);
+        draw(window, cx, 100., 1., true);
+        let before = renders(window, cx);
+        draw(window, cx, 0., 1., true);
+        assert_eq!(renders(window, cx), before);
+        let page = window.update(cx, |root, _, _| root.page.clone()).unwrap();
+        let mut cx = crate::VisualTestContext::from_window(window.into(), cx);
+        cx.simulate_click(crate::point(px(20.), px(15.)), Modifiers::default());
+        assert_eq!(page.read_with(&cx, |page, _| page.clicks), 1);
+        cx.simulate_click(crate::point(px(120.), px(15.)), Modifiers::default());
+        assert_eq!(
+            page.read_with(&cx, |page, _| page.clicks),
+            1,
+            "where it was"
+        );
+    }
+
+    #[gpui::test]
+    fn a_layer_follows_the_pointer_and_what_holds_the_press(cx: &mut TestAppContext) {
+        let window = open(cx, 1.);
+        let page = window.update(cx, |root, _, _| root.page.clone()).unwrap();
+        let send = |cx: &mut TestAppContext, event: PlatformInput| {
+            cx.update_window(window.into(), |_, window, cx| {
+                window.dispatch_event(event, cx);
+            })
+            .unwrap();
+        };
+        let position = crate::point(px(60.), px(15.));
+        let hover = PlatformInput::MouseMove(crate::MouseMoveEvent {
+            position,
+            ..Default::default()
+        });
+        let down = PlatformInput::MouseDown(crate::MouseDownEvent {
+            button: crate::MouseButton::Left,
+            position,
+            click_count: 1,
+            ..Default::default()
+        });
+        let up = PlatformInput::MouseUp(crate::MouseUpEvent {
+            button: crate::MouseButton::Left,
+            position,
+            click_count: 1,
+            ..Default::default()
+        });
+        send(cx, hover);
+        draw(window, cx, 40., 1., true);
+        let mut before = renders(window, cx);
+        let mut expect = |cx: &mut TestAppContext, rendered: usize, why: &str| {
+            assert_eq!(renders(window, cx) - before, rendered, "{why}");
+            before = renders(window, cx);
+        };
+        // The button is 60 wide and 7.3 from the edge of the page.
+        draw(window, cx, 45., 1., true);
+        expect(cx, 0, "the pointer is still in the button");
+        draw(window, cx, 80., 1., true);
+        expect(cx, 1, "the button left the pointer");
+        draw(window, cx, 40., 1., true);
+        expect(cx, 1, "the button came under the pointer");
+
+        // The button redraws the page after a press and a release, so what is counted is how often the page was rendered
+        // before the press reached it, and in the second of two movements.
+        let press = |cx: &mut TestAppContext, taken: bool| {
+            let before = page.update(cx, |page, _| {
+                page.takes_press = taken;
+                page.renders
+            });
+            send(cx, down.clone());
+            page.read_with(cx, |page, _| page.pressed) - before
+        };
+        let moved = |cx: &mut TestAppContext, x: f32| {
+            draw(window, cx, x, 1., true);
+            let before = renders(window, cx);
+            draw(window, cx, x + 1., 1., true);
+            renders(window, cx) - before
+        };
+        assert_eq!(press(cx, false), 0, "pressed where it was rendered");
+        assert_eq!(moved(cx, 41.), 0, "nothing took the press");
+        send(cx, up.clone());
+        assert_eq!(moved(cx, 43.), 0, "released");
+        assert_eq!(press(cx, true), 1, "rendered where it is before the press");
+        assert_eq!(moved(cx, 45.), 1, "the button holds the press");
+        send(cx, up.clone());
+        assert_eq!(moved(cx, 47.), 0, "released");
+
+        page.update(cx, |page, _| page.pinned = true);
+        window.update(cx, |_, window, _| window.refresh()).unwrap();
+        assert_eq!(moved(cx, 49.), 1, "tells where it is");
+    }
+
+    #[gpui::test]
+    fn only_redrawn_tells_a_movement_from_a_change(cx: &mut TestAppContext) {
+        struct Probe(Vec<bool>);
+        impl Render for Probe {
+            fn render(&mut self, window: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                self.0.push(window.only_redrawn());
+                div().size(size(px(1.), px(1.)).width)
+            }
+        }
+        let window = cx.add_window(|_, _| Probe(Vec::new()));
+        let id = window.update(cx, |_, _, cx| cx.entity_id()).unwrap();
+        let mut frame = |cx: &mut TestAppContext, change: &dyn Fn(&mut Window, &mut App)| {
+            cx.update_window(window.into(), |_, window, cx| {
+                change(window, cx);
+                window.draw(cx).clear(cx);
+            })
+            .unwrap();
+            window
+                .update(cx, |probe, _, _| *probe.0.last().unwrap())
+                .unwrap()
+        };
+        assert!(!frame(cx, &|window, _| window.refresh()));
+        assert!(frame(cx, &|window, _| window.redraw_view(id)));
+        assert!(!frame(cx, &|_, cx| App::notify(cx, id)));
+        assert!(!frame(cx, &|window, cx| {
+            window.redraw_view(id);
+            App::notify(cx, id);
+        }));
+        assert!(frame(cx, &|window, _| window.redraw_view(id)));
+    }
 }
