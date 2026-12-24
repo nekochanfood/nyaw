@@ -4,24 +4,18 @@
 use std::ffi::c_void;
 use std::sync::Arc;
 
-use windows::Win32::Foundation::HMODULE;
-use windows::Win32::Graphics::Direct3D::{
-    D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP,
-};
 use windows::Win32::Graphics::Direct3D11::{
-    D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_MAP_READ,
-    D3D11_MAPPED_SUBRESOURCE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING,
-    D3D11CreateDevice, ID3D11Device, ID3D11DeviceContext, ID3D11Resource, ID3D11ShaderResourceView,
-    ID3D11Texture2D,
+    D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAP_READ, D3D11_MAPPED_SUBRESOURCE,
+    D3D11_TEXTURE2D_DESC, D3D11_USAGE_STAGING, ID3D11Device, ID3D11DeviceContext, ID3D11Resource,
+    ID3D11ShaderResourceView, ID3D11Texture2D,
 };
 use windows::Win32::Graphics::Dxgi::Common::{
     DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8A8_UNORM, DXGI_FORMAT_B8G8R8A8_UNORM_SRGB,
     DXGI_FORMAT_R8G8B8A8_TYPELESS, DXGI_FORMAT_R8G8B8A8_UNORM, DXGI_FORMAT_R8G8B8A8_UNORM_SRGB,
 };
-use windows::Win32::Graphics::Dxgi::{CreateDXGIFactory1, IDXGIAdapter, IDXGIFactory1};
 use windows::core::Interface;
 
-use super::{f, sys};
+use super::{d3d11, f, sys};
 use crate::MirrorImage;
 
 /// 読む絵の大きさの上限（画素。壊れた大きさで大きな領域を取らないため）。
@@ -34,38 +28,9 @@ pub(super) struct Mirror {
 }
 
 impl Mirror {
-    /// SteamVR が使う GPU（`GetDXGIOutputInfo`）にデバイスを作る。分からなければ既定の GPU、それも無ければ WARP。
     pub(super) fn new(system: &sys::VR_IVRSystem_FnTable) -> Result<Self, String> {
-        let mut index = -1i32;
-        unsafe { f(system.GetDXGIOutputInfo)(&mut index) };
-        let adapter: Option<IDXGIAdapter> = u32::try_from(index).ok().and_then(|i| {
-            let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1() }.ok()?;
-            unsafe { factory.EnumAdapters1(i) }.ok()?.cast().ok()
-        });
-        let create = |adapter: Option<&IDXGIAdapter>, driver: D3D_DRIVER_TYPE| {
-            let (mut device, mut context) = (None, None);
-            unsafe {
-                D3D11CreateDevice(
-                    adapter,
-                    driver,
-                    HMODULE::default(),
-                    D3D11_CREATE_DEVICE_BGRA_SUPPORT,
-                    None,
-                    D3D11_SDK_VERSION,
-                    Some(&mut device),
-                    None,
-                    Some(&mut context),
-                )
-            }
-            .ok()?;
-            Some((device?, context?))
-        };
-        // アダプターを渡すときは、種類を UNKNOWN にする（HARDWARE と組むと失敗する）。
-        let (device, context) = (adapter.as_ref())
-            .and_then(|a| create(Some(a), D3D_DRIVER_TYPE_UNKNOWN))
-            .or_else(|| create(None, D3D_DRIVER_TYPE_HARDWARE))
-            .or_else(|| create(None, D3D_DRIVER_TYPE_WARP))
-            .ok_or("cannot create a D3D11 device")?;
+        let (device, context) =
+            d3d11::create_device(system).ok_or("cannot create a D3D11 device")?;
         Ok(Self {
             device,
             context: Arc::new(context),
