@@ -52,7 +52,7 @@ pub fn main() {
         .expect("cannot open the compose panel");
         cx.spawn(async move |cx| {
             for (name, mode) in [("dark", Mode::Dark), ("light", Mode::Light)] {
-                cx.update(|cx| cx.set_global(mode));
+                cx.update(|cx| cx.set_global(design::Scheme::of(mode)));
                 let mut last = None;
                 for _ in 0..6 {
                     cx.background_executor()

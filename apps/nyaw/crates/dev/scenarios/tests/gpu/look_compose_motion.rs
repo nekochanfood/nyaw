@@ -21,7 +21,7 @@ pub fn main() {
     ui::application().run(move |cx| {
         design::font::install(cx);
         design::corner::install();
-        cx.set_global(Mode::Dark);
+        cx.set_global(design::Scheme::of(Mode::Dark));
         cx.set_global(design::Motion::driven());
         cx.default_global::<preferences::State>()
             .current
