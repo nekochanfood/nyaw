@@ -420,8 +420,11 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     full_detail: std::collections::BTreeSet<PanelId>,
     /// ショートカットボタンの二回連続押し（[`PanelStatus::double_press`]）。
     shortcut: DoublePress,
-    /// ランタイムが数えた二回押しの合計（[`vr::DOUBLE_PRESS_INPUT`]）。
+    /// ランタイムが数えた二回押しの合計（[`vr::DOUBLE_PRESS_INPUT`]。ボタンの押下から数えたものと重なる分は除く）。
     runtime_double_press: u32,
+    /// ボタンの押下から最後に二回押しを数えた時刻と、ランタイムが数えた二回押しを最後に受け取った時刻。同じ操作を両方で
+    /// 数えないために使う。
+    last_double: (Option<Instant>, Option<Instant>),
     /// 骨格だけの手のショートカット（親指と小指）の二回押し。ボタンと同じく [`PanelStatus::double_press`] に数える。
     /// ボタンとは別に数え、ボタンを一回押してから手で一回つまんでも二回押しにしない。
     hand_shortcut: DoublePress,
@@ -459,8 +462,10 @@ impl<B: VrBackend> Drop for Kernel<B> {
     }
 }
 
-/// 二回続けて押したと見なす、押下と次の押下の間隔の上限。
-pub const DOUBLE_PRESS: Duration = Duration::from_millis(250);
+/// 二回続けて押したと見なす、押下と次の押下の間隔の上限。SteamVR でも、押下が届けばこの間隔で数える（SteamVR の
+/// ダブルタップの判定時間は、アプリから決められない）。
+// ponytail: 目分量。間に合わない・一回ずつ押したのに開くなら、この値で調整。
+pub const DOUBLE_PRESS: Duration = Duration::from_millis(400);
 /// 骨格だけの手のショートカット（親指と小指を付ける）の、二回押しの間隔の上限。指を付け直すのはボタンより遅く、
 /// トラッキングの遅れも乗るので、ボタンとは別に決める。
 // ponytail: ボタンと同じ値から始める。実機でつまみ直しが間に合わないなら、この値だけを広げる。
@@ -622,6 +627,7 @@ impl<B: VrBackend> Kernel<B> {
             full_detail: Default::default(),
             shortcut: DoublePress::new(DOUBLE_PRESS),
             runtime_double_press: 0,
+            last_double: (None, None),
             hand_shortcut: DoublePress::new(HAND_DOUBLE_PRESS),
             shortcut_hold: Hold::default(),
             os_keyboard: None,
@@ -961,12 +967,26 @@ impl<B: VrBackend> Kernel<B> {
             frame
                 .controllers
                 .iter()
-                .any(|c| c.shortcut && c.facing.is_some() == hand)
+                .any(|c| c.shortcut_hold && c.facing.is_some() == hand)
         };
         let before = self.double_press();
+        // SteamVR は、押下と、バインドが数えた二回押しの両方を出す。利用者がバインドを変えて押下が届かないこともあるので
+        // 両方を見て、先に数えた方だけを採る。
+        let recent = |t: Option<Instant>| t.is_some_and(|t| polled - t <= DOUBLE_PRESS);
+        let count = self.shortcut.count;
         self.shortcut.update(held(false), polled);
-        self.runtime_double_press +=
-            frame.controllers.iter().filter(|c| c.double_press).count() as u32;
+        if self.shortcut.count != count {
+            if recent(self.last_double.1) {
+                self.shortcut.count = count;
+            } else {
+                self.last_double.0 = Some(polled);
+            }
+        }
+        let pulses = frame.controllers.iter().filter(|c| c.double_press).count() as u32;
+        if pulses > 0 && !recent(self.last_double.0) {
+            self.runtime_double_press += pulses;
+            self.last_double.1 = Some(polled);
+        }
         self.hand_shortcut.update(held(true), polled);
         let doubled = self.double_press() != before;
         let holding = frame.controllers.iter().any(|c| c.shortcut_hold);
@@ -1491,11 +1511,11 @@ mod tests {
         d.update(false, ms(250));
         d.update(true, ms(300));
         d.update(false, ms(350));
-        let late = ms(300) + Duration::from_millis(251);
+        let late = ms(300) + DOUBLE_PRESS + Duration::from_millis(1);
         d.update(true, late);
         assert_eq!(d.count, 1);
         d.update(false, late + Duration::from_millis(50));
-        d.update(true, late + Duration::from_millis(250));
+        d.update(true, late + DOUBLE_PRESS);
         assert_eq!(d.count, 2);
     }
 
@@ -1602,6 +1622,36 @@ mod tests {
         }
         // 1 フレームだけ立つ入力なので、実際には 2 回目の 1.0 は別のダブルタップ。
         assert_eq!(k.status(p).double_press, 2);
+    }
+
+    /// SteamVR の押下（`SHORTCUT_HOLD_INPUT`）からも二回押しを数える。バインドが数えた二回押しがどちらの順で重なっても、
+    /// 一回と数える。
+    #[test]
+    fn clicks_and_the_runtime_pulse_count_one_double_press_once() {
+        // （押している, バインドが数えた）を順に送ったときの回数。
+        let count = |frames: &[(bool, bool)]| {
+            let (mut k, p) = kernel();
+            for &(held, pulse) in frames {
+                let on = |b: bool| if b { 1.0 } else { 0.0 };
+                k.subsystems.backend.frame.controllers = vec![vr::RawController {
+                    hand: Hand::Left,
+                    profile: "oculus/touch_controller".into(),
+                    model: String::new(),
+                    aim: Pose::IDENTITY,
+                    inputs: vec![
+                        (vr::SHORTCUT_HOLD_INPUT.into(), on(held)),
+                        (vr::DOUBLE_PRESS_INPUT.into(), on(pulse)),
+                    ],
+                }];
+                k.tick();
+            }
+            k.status(p).double_press
+        };
+        let (down, up) = ((true, false), (false, false));
+        assert_eq!(count(&[down, up, down, up]), 1, "押下だけ");
+        assert_eq!(count(&[down, up, (true, true), up]), 1, "同じフレーム");
+        assert_eq!(count(&[down, up, down, (true, true), up]), 1, "後から");
+        assert_eq!(count(&[down, up, (false, true), down, up]), 1, "先に");
     }
 
     #[cfg(feature = "novr")]
