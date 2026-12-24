@@ -22,9 +22,6 @@ const WIZARD: Vec3 = Vec3::new(0.0, 0.0, -1.5);
 const WIZARD_PX: (f32, f32) = (1152.0, 864.0);
 /// The pages of setup before Done in novr (no SteamVR step).
 const SETUP_PAGES: usize = 5;
-/// Times to press X twice again when the kernel did not count the double press (each pair is two frames apart, so a
-/// slow frame can push it past `kernel::DOUBLE_PRESS`).
-const DOUBLE_PRESS_TRIES: u32 = 3;
 /// Steps of the tour from the first screen up to Done, and where the coach stands at each when only Next is pressed:
 /// docked at first, above the bar while nothing is docked, beside the docked screen (lower by the screen's bar).
 const STEPS: [(&str, CoachSpot); 14] = [
@@ -195,31 +192,17 @@ pub fn pass_setup(emu: &Emu, remote: &Sender<ui::Remote>) {
     println!("tutorial: setup reached Done after {presses} presses of Next");
 }
 
-/// X twice opens the dashboard and finishes setup; the dashboard starts the tutorial. Presses again if the kernel did
-/// not count the pair, then waits for the tutorial to start.
+/// A double press opens the dashboard and finishes setup; the dashboard starts the tutorial. Waits for the tutorial to
+/// start.
 pub fn open_dashboard(emu: &Emu, remote: &Sender<ui::Remote>) {
     let before = ask(remote, double_presses);
-    for tries in 1..=DOUBLE_PRESS_TRIES {
-        emu.point(None);
-        for down in [true, false, true, false] {
-            emu.button(Button::X, down);
-            std::thread::sleep(Duration::from_millis(40));
-        }
-        if until(remote, Duration::from_secs(2), move |cx| {
-            double_presses(cx) > before
-        }) {
-            if tries > 1 {
-                println!("tutorial: the double press of X was counted on try {tries}");
-            }
-            break;
-        }
-        assert!(
-            tries < DOUBLE_PRESS_TRIES,
-            "the double press of X was not counted in {tries} tries"
-        );
-        // Longer than `kernel::DOUBLE_PRESS`, so the next press starts a new pair.
-        std::thread::sleep(kernel::DOUBLE_PRESS + Duration::from_millis(50));
-    }
+    emu.point(None);
+    emu.double_press();
+    assert!(
+        until(remote, common::TIMEOUT, move |cx| double_presses(cx)
+            > before),
+        "the double press was not counted"
+    );
     std::thread::sleep(Duration::from_secs(2));
     if ask(remote, |cx| ui::tour::running(cx)) {
         return;
