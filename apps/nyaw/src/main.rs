@@ -90,6 +90,10 @@ fn main() -> ExitCode {
         &kernel.settings(),
         &saved,
         |from, opened| {
+            // リリースではデバッグのボタンが出ない。画面のコードも配布物に入れない。
+            if !cfg!(debug_assertions) {
+                unreachable!("the debug button is hidden in release builds");
+            }
             testing::spec(from, move |id, cx| {
                 // デバッグ画面経由でセットアップウィザードの再実行を可能にする。
                 cx.set_global(testing::SetupWizardSpawn(setup::spawn_spec));
