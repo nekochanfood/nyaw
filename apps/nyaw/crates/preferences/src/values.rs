@@ -1,5 +1,7 @@
 //! 設定の値の型と範囲。
 
+use kernel::SCALE_STEP;
+use kernel::config::Range;
 use kernel::vr;
 use serde::{Deserialize, Serialize};
 
@@ -7,16 +9,23 @@ use serde::{Deserialize, Serialize};
 /// 文字がコンテナに収まる倍率までとする。
 pub const TEXT_SCALE_MIN: f32 = 0.8;
 pub const TEXT_SCALE_MAX: f32 = 1.5;
+pub const TEXT_SCALE_RANGE: Range = Range::new(TEXT_SCALE_MIN, TEXT_SCALE_MAX, SCALE_STEP);
 /// 仮想キーボードの大きさの倍率（[`crate::KeyboardTable::scale`]）の範囲。刻みは [`kernel::SCALE_STEP`]。
 pub const KEYBOARD_SCALE_MIN: f32 = 0.5;
 pub const KEYBOARD_SCALE_MAX: f32 = 2.0;
+pub const KEYBOARD_SCALE_RANGE: Range =
+    Range::new(KEYBOARD_SCALE_MIN, KEYBOARD_SCALE_MAX, SCALE_STEP);
 /// 仮想キーボードのキーの間隔の倍率（[`crate::KeyboardTable::key_gap`]。種類の既定の隙間に掛ける）の範囲。刻みは [`kernel::SCALE_STEP`]。
 pub const KEY_GAP_MIN: f32 = 0.0;
 pub const KEY_GAP_MAX: f32 = 2.0;
+pub const KEY_GAP_RANGE: Range = Range::new(KEY_GAP_MIN, KEY_GAP_MAX, SCALE_STEP);
+/// キーを押した音の音量（[`crate::KeyboardTable::key_sound_volume`]）の範囲と刻み。
+pub const VOLUME_RANGE: Range = Range::new(0.0, 1.0, SCALE_STEP);
 /// 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。[`crate::KeyboardTable::enter_stretch`]）の範囲と刻み。最小（0）が
 /// 標準の幅。伸ばすと右端に並ぶキーも同じだけ伸びる。上限は配置（`keyboard::MAX_STRETCH`）と共有する。
 pub const ENTER_STRETCH_MAX: f32 = kernel::subsystems::keyboard::MAX_STRETCH;
 pub const ENTER_STRETCH_STEP: f32 = 0.25;
+pub const ENTER_STRETCH_RANGE: Range = Range::new(0.0, ENTER_STRETCH_MAX, ENTER_STRETCH_STEP);
 
 /// ダッシュボードの置き場所（[`crate::DashboardTable::distance`] / [`crate::DashboardTable::height`]）の既定・範囲と刻み（m）。
 /// 距離ははめた画面の中心まで。高さは目の高さの 0.05m 下（ダッシュボードの `HEIGHT_ORIGIN`）を 0 とする相対（上が +）。
@@ -26,6 +35,13 @@ pub const DASHBOARD_DISTANCE_MAX: f32 = 2.0;
 pub const DASHBOARD_HEIGHT_MIN: f32 = -0.5;
 pub const DASHBOARD_HEIGHT_MAX: f32 = 0.5;
 pub const DASHBOARD_STEP: f32 = 0.05;
+pub const DASHBOARD_DISTANCE_RANGE: Range = Range::new(
+    DASHBOARD_DISTANCE_MIN,
+    DASHBOARD_DISTANCE_MAX,
+    DASHBOARD_STEP,
+);
+pub const DASHBOARD_HEIGHT_RANGE: Range =
+    Range::new(DASHBOARD_HEIGHT_MIN, DASHBOARD_HEIGHT_MAX, DASHBOARD_STEP);
 
 /// 自分で作ったパーソナルカラーを覚えておく数（[`crate::DesignTable::color_history`]）。
 pub const COLOR_HISTORY: usize = 8;

@@ -4,6 +4,8 @@
 use std::path::PathBuf;
 
 use gpui::TestAppContext;
+use kernel::config::snap;
+use kernel::subsystems::keyboard::KeyboardType;
 use kernel::vr;
 
 use super::*;
@@ -435,7 +437,11 @@ fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
         back.design.color_history.first().copied()
     );
     assert_eq!(back.dashboard.distance, Some(0.8));
-    assert!(back.design.bold_text, "同じテーブルの他のキーは残る");
+    assert_eq!(
+        back.design.bold_text,
+        Some(true),
+        "同じテーブルの他のキーは残る"
+    );
     let config = kernel::config::parse(&std::fs::read_to_string(&path).unwrap()).unwrap();
     assert_eq!(config.logger.level.as_deref(), Some("debug"));
     let _ = std::fs::remove_dir_all(dir);

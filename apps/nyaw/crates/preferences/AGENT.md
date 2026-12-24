@@ -60,7 +60,16 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[setup]` | `done` | 真偽値<br>`Preference::SetupDone` | `false` | 初期セットアップウィザードが完了しているかどうか。 |
 | `[updater]` | `channel` | `"stable" \| "nightly"`<br>`Preference::UpdateChannel` | `"stable"` | アプリケーションの更新確認チャンネル。 |
 
-並び順は、ルート [`AGENT.md`](../../AGENT.md) のクレート一覧の層の順とする。`Preference` の列挙子と `Preferences` のフィールドも同じ順に並べる。テーブルの名前がワークスペースのクレート名であることは、テスト `every_table_is_a_crate_table` が検査する。
+並び順は、ルート [`AGENT.md`](../../AGENT.md) のクレート一覧の層の順とする。`tables.rs` の定義表も同じ順に並べる。テーブルの名前がワークスペースのクレート名であることは、テスト `every_table_is_a_crate_table` が検査する。
+
+## 設定の追加
+
+設定は `tables.rs` の定義表（`preferences!`）に 1 か所だけ書く。1 行から、`Preferences` のフィールド、`Preference` の列挙子、設定ファイルのテーブル、読み込み、反映ができる。
+
+- 値をそのまま読み書きする設定: `キー => フィールド, 列挙子(型) = 既定値;`。数の設定は、続けて `in 範囲`（`values.rs` の `Range`。画面のスライダーも同じ定義を使う）を書く。
+- 読み込みと書き込みの形が値と違う設定: テーブルのキーを `+ { … }`、値の作り方を `special`、変更の反映と書き込む内容を `changes` に書く。
+
+足したら、上の一覧にも 1 行足す。
 
 ## 主な公開 API
 

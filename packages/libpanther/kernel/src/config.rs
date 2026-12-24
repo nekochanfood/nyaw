@@ -54,18 +54,63 @@ pub enum PointerMode {
     Touch,
 }
 
+/// 数の設定の範囲と刻み。保存する値の丸めと、画面のスライダーの位置が、同じ定義を使う。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Range {
+    pub min: f32,
+    pub max: f32,
+    pub step: f32,
+}
+
+impl Range {
+    pub const fn new(min: f32, max: f32, step: f32) -> Self {
+        Self { min, max, step }
+    }
+
+    /// 範囲に収め、刻みに丸める（[`snap`]）。
+    pub fn snap(self, value: f32, fallback: f32) -> f32 {
+        snap(value, self.min, self.max, self.step, fallback)
+    }
+
+    /// 値の、範囲の中での位置（0〜1）。
+    pub fn position(self, value: f32) -> f32 {
+        ((value - self.min) / (self.max - self.min)).clamp(0.0, 1.0)
+    }
+
+    /// 位置 `at`（0〜1）に最も近い刻みの値。
+    pub fn at(self, at: f32) -> f32 {
+        self.snap(self.min + at * (self.max - self.min), self.min)
+    }
+
+    /// 同じ刻みの値か（刻みの計算の誤差を許す）。
+    pub fn same(self, a: f32, b: f32) -> bool {
+        (a - b).abs() < self.step / 2.0
+    }
+}
+
 /// UI スケール（[`OverlayTable::ui_scale`]）の範囲。パネルごと拡大するため、視野に収まる倍率まで。
 pub const UI_SCALE_MIN: f32 = 0.7;
 pub const UI_SCALE_MAX: f32 = 1.5;
 /// 倍率の刻み。
 pub const SCALE_STEP: f32 = 0.1;
+pub const UI_SCALE_RANGE: Range = Range::new(UI_SCALE_MIN, UI_SCALE_MAX, SCALE_STEP);
 /// UI の明るさ（[`OverlayTable::brightness`]）の範囲と刻み。1 でそのまま（明るくはできない）。
 pub const BRIGHTNESS_MIN: f32 = overlay::BRIGHTNESS_MIN;
 pub const BRIGHTNESS_MAX: f32 = 1.0;
 pub const BRIGHTNESS_STEP: f32 = 0.05;
+pub const BRIGHTNESS_RANGE: Range = Range::new(BRIGHTNESS_MIN, BRIGHTNESS_MAX, BRIGHTNESS_STEP);
+/// 空間の暗転幕の濃さ（[`OverlayTable::veil_opacity`]）の範囲と刻み。
+pub const VEIL_OPACITY_RANGE: Range = Range::new(0.0, 1.0, SCALE_STEP);
+/// 腕時計を見ているとみなす角度（[`OverlayTable::gaze_angle_deg`]）の範囲と刻み。
+pub const GAZE_ANGLE_RANGE: Range = Range::new(
+    overlay::GAZE_ANGLE_DEG_MIN,
+    overlay::GAZE_ANGLE_DEG_MAX,
+    overlay::GAZE_ANGLE_DEG_STEP,
+);
 /// カーソルの大きさの倍率（[`OverlayTable::cursor_scale`]）の範囲。刻みは [`SCALE_STEP`]。
 pub const CURSOR_SCALE_MIN: f32 = 0.5;
 pub const CURSOR_SCALE_MAX: f32 = 2.0;
+pub const CURSOR_SCALE_RANGE: Range = Range::new(CURSOR_SCALE_MIN, CURSOR_SCALE_MAX, SCALE_STEP);
 
 /// 倍率を範囲 `min..=max` に収め、[`SCALE_STEP`] の刻みに丸める（非数値は等倍）。
 pub fn clamp_scale(scale: f32, min: f32, max: f32) -> f32 {
