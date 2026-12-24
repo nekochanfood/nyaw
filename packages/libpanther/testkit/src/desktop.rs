@@ -106,9 +106,8 @@ impl<'a, V: Render> DesktopKit<'a, V> {
         let id = self.windows.len();
         self.cx.cx.update(|cx| panels::prepare_panel(id, cx));
         let pose = spec.pose_for(&self.kernel, id);
-        let parent = spec.parent();
+        let setup = spec.setup();
         let bar = self.cx.update(|_, cx| spec.nav_bar_spec(id, cx));
-        let owner = spec.nav_bar_of();
         let (root, cx) = self
             .cx
             .cx
@@ -122,13 +121,8 @@ impl<'a, V: Render> DesktopKit<'a, V> {
             .add_panel(&format!("{}.{id}", panel_key()), pose, Vec2::ONE, res)
             .unwrap();
         assert_eq!(panel, id);
-        if let Some(parent) = parent {
-            self.kernel
-                .apply(panel, kernel::PanelCommand::Parent(Some(parent)));
-        }
-        if let Some(owner) = owner {
-            self.kernel
-                .apply(panel, kernel::PanelCommand::NavBar(owner));
+        for command in setup {
+            self.kernel.apply(panel, command);
         }
         self.views.push(view);
         self.windows.push(window);

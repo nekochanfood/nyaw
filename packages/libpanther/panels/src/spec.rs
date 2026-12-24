@@ -47,36 +47,17 @@ pub struct PanelSpec {
     in_view: bool,
     pub(crate) size: Vec2,
     pub(crate) resolution: (u32, u32),
-    /// 起動時のアタッチ先デバイスと相対姿勢。
-    attach: Option<(Device, Pose)>,
+    /// 開いた直後に適用する操作のうち、このクレートがほかで値を読まないもの（[`Self::setup`]）。
+    setup: Vec<PanelCommand>,
     /// 起動時からグラブ不可。
     pub(crate) locked: bool,
-    /// 頭部にゆるく追従する（[`Self::lazy_follow`]）。
-    lazy_follow: Option<kernel::LazyFollow>,
-    /// 起動時点からロックダウンを取得する（[`Self::lockdown`]）。
-    lockdown: bool,
-    /// グラブでリサイズ可能（既定。[`Self::without_resize`] で無効化する）。
-    resizable: bool,
     /// 角を掴んで解像度を変えられる範囲（[`Self::corner_resize`]）と、縦横比を保つか（[`Self::keep_aspect`]）。
     corner_resize: Option<kernel::ResizeLimits>,
     keep_aspect: bool,
-    /// アタッチ中にグラブで移動可能な範囲（[`Self::reach`]）。
-    reach: Option<f32>,
-    /// 全体設定に依存しないポインタモード（[`Self::pointer_mode`]）。
-    pointer_mode: Option<PointerMode>,
-    /// 右・中クリックを受け取る（[`Self::with_mouse_buttons`]）。
-    mouse_buttons: bool,
     /// グラブ時に手で移動する基準点（[`Self::grab_anchor`]）。
     grab_anchor: Option<Pose>,
-    /// グラブ移動時に表面を HMD（頭）方向へ向けるか（既定は `true`。[`Self::without_grab_face_hmd`] で無効化する）。
-    grab_face_hmd: bool,
     /// 親子関係の設定（[`Self::child`]）。
     parent: Option<kernel::Parent>,
-    animated: bool,
-    /// 表示中に空間全体を暗転する（[`Self::with_veil`]）。
-    veil: bool,
-    /// 距離によらず最高の精細さで描く（[`Self::full_detail`]）。
-    full_detail: bool,
     /// レーザー描画用パネル。
     pointer: Option<(Hand, Pointer)>,
     /// ナビゲーションバーに表示するタイトル。
@@ -119,22 +100,12 @@ impl PanelSpec {
             in_view: false,
             size: Vec2::new(0.8, 0.6),
             resolution: PANEL_PX,
-            attach: None,
+            setup: Vec::new(),
             locked: false,
-            lazy_follow: None,
-            lockdown: false,
-            resizable: true,
             corner_resize: None,
             keep_aspect: false,
-            reach: None,
-            pointer_mode: None,
-            mouse_buttons: false,
             grab_anchor: None,
-            grab_face_hmd: true,
             parent: None,
-            animated: true,
-            veil: false,
-            full_detail: false,
             pointer: None,
             title: None,
             title_menu: None,
@@ -273,7 +244,7 @@ impl PanelSpec {
         self
     }
 
-    /// 親子関係の作成要求（親がなければ `None`）。起動直後に [`PanelCommand::Parent`] で適用する。
+    /// 親子関係の作成要求（親がなければ `None`）。
     pub fn parent(&self) -> Option<kernel::Parent> {
         self.parent
     }
@@ -311,27 +282,19 @@ impl PanelSpec {
     }
 
     /// 起動時にデバイスへアタッチする。
-    pub fn attached(mut self, device: Device, offset: Pose) -> Self {
-        self.attach = Some((device, offset));
-        self
+    pub fn attached(self, device: Device, offset: Pose) -> Self {
+        self.with(PanelCommand::Attach(device, offset))
     }
 
     /// 起動時点からロックダウンを取得する（[`PanelCommand::Lockdown`]）。解放（または閉じる）まで、このパネルは閉じられず、
     /// アプリの常駐パネルも開閉を抑制する。解放はビューが `Lockdown(false)` をキューイングして行う。
-    pub fn lockdown(mut self) -> Self {
-        self.lockdown = true;
-        self
+    pub fn lockdown(self) -> Self {
+        self.with(PanelCommand::Lockdown(true))
     }
 
     /// 頭部の向き（起きている間は左右のみ）と移動にゆるく追従する（[`kernel::LazyFollow`]）。他のパネルでも使用可能。
-    pub fn lazy_follow(mut self, follow: kernel::LazyFollow) -> Self {
-        self.lazy_follow = Some(follow);
-        self
-    }
-
-    /// 頭部への追従の指定（[`Self::lazy_follow`]）。testkit のキットも、パネルを開くときに適用する。
-    pub fn follow(&self) -> Option<kernel::LazyFollow> {
-        self.lazy_follow
+    pub fn lazy_follow(self, follow: kernel::LazyFollow) -> Self {
+        self.with(PanelCommand::LazyFollow(Some(follow)))
     }
 
     /// 起動時からグラブ不可にする。
@@ -360,15 +323,13 @@ impl PanelSpec {
     }
 
     /// グラブ移動時の HMD 方向考慮を無効化する（掴んでいるコントローラの位置と回転にだけ従う。[`PanelCommand::GrabFaceHmd`]）。
-    pub fn without_grab_face_hmd(mut self) -> Self {
-        self.grab_face_hmd = false;
-        self
+    pub fn without_grab_face_hmd(self) -> Self {
+        self.with(PanelCommand::GrabFaceHmd(false))
     }
 
     /// グラブによるリサイズを無効化する（固定サイズのパネル）。
-    pub fn without_resize(mut self) -> Self {
-        self.resizable = false;
-        self
+    pub fn without_resize(self) -> Self {
+        self.with(PanelCommand::Resizable(false))
     }
 
     /// 角を掴んで縦横の解像度（UI の表示領域）を `min`〜`max` の範囲で変えられるようにする（[`PanelCommand::CornerResize`]）。
@@ -389,55 +350,34 @@ impl PanelSpec {
     }
 
     /// アタッチ中のグラブ移動範囲を、アタッチ先から `m` m 以内に制限する（[`PanelCommand::Reach`]）。
-    pub fn reach(mut self, m: f32) -> Self {
-        self.reach = Some(m);
-        self
+    pub fn reach(self, m: f32) -> Self {
+        self.with(PanelCommand::Reach(Some(m)))
     }
 
     /// 全体設定に依存せず、このパネルでは `mode` でポインタを配送する（キーボードは即座に押下可能なようマウスモード）。
-    pub fn pointer_mode(mut self, mode: PointerMode) -> Self {
-        self.pointer_mode = Some(mode);
-        self
+    pub fn pointer_mode(self, mode: PointerMode) -> Self {
+        self.with(PanelCommand::PointerMode(mode))
     }
 
     /// 右・中クリックも受け取る（映した画面の操作を試すパネル）。指定しなければ、親指をボタンに触れたまま
     /// トリガーを引いても通常のクリックになる。
-    pub fn with_mouse_buttons(mut self) -> Self {
-        self.mouse_buttons = true;
-        self
-    }
-
-    /// ポインタ入力の受け取り方。本番と testkit の両方が、パネルを開くときに適用する（[`InputOptions::apply`]）。
-    pub fn input_options(&self) -> InputOptions {
-        InputOptions {
-            pointer_mode: self.pointer_mode,
-            mouse_buttons: self.mouse_buttons,
-        }
-    }
-
-    /// 掴んで動かすときの向け方。本番と testkit の両方が、パネルを開くときに適用する（[`GrabOptions::apply`]）。
-    pub fn grab_options(&self) -> GrabOptions {
-        GrabOptions {
-            face_hmd: self.grab_face_hmd,
-        }
+    pub fn with_mouse_buttons(self) -> Self {
+        self.with(PanelCommand::MouseButtons)
     }
 
     /// このパネルの表示・非表示アニメーションを無効化する。
-    pub fn without_animation(mut self) -> Self {
-        self.animated = false;
-        self
+    pub fn without_animation(self) -> Self {
+        self.with(PanelCommand::Animated(false))
     }
 
     /// 距離によらず最高の精細さ（LOD0）で描く（[`PanelCommand::FullDetail`]）。いつも読ませたいパネル用。
-    pub fn full_detail(mut self) -> Self {
-        self.full_detail = true;
-        self
+    pub fn full_detail(self) -> Self {
+        self.with(PanelCommand::FullDetail(true))
     }
 
     /// 表示中に空間全体を暗転する。暗転・復帰はパネルの表示・非表示と同じ動きで遷移する。
-    pub fn with_veil(mut self) -> Self {
-        self.veil = true;
-        self
+    pub fn with_veil(self) -> Self {
+        self.with(PanelCommand::Veil(true))
     }
 
     /// `hand` のレーザー（線またはカーソル）を描画するパネルにする。配置位置はオーバーレイ層が決定する。
@@ -514,6 +454,42 @@ impl PanelSpec {
         self
     }
 
+    /// 開いた直後に適用する操作を足す。
+    fn with(mut self, command: PanelCommand) -> Self {
+        self.setup.push(command);
+        self
+    }
+
+    /// 開いた直後に、パネルへ順に適用する操作。パネルを開く側（[`run_shell`]・testkit のキット）は、すべて適用する。
+    pub fn setup(&self) -> Vec<PanelCommand> {
+        let mut setup = self.setup.clone();
+        if self.locked {
+            setup.push(PanelCommand::Lock(true));
+        }
+        if let Some(limits) = self.corner_resize {
+            setup.push(PanelCommand::CornerResize(Some(kernel::ResizeLimits {
+                keep_aspect: self.keep_aspect,
+                ..limits
+            })));
+        }
+        if self.dockable {
+            setup.push(PanelCommand::Dockable(true));
+        }
+        if self.grab_anchor.is_some() {
+            setup.push(PanelCommand::GrabAnchor(self.grab_anchor));
+        }
+        if self.parent.is_some() {
+            setup.push(PanelCommand::Parent(self.parent));
+        }
+        if let Some((hand, part)) = self.pointer {
+            setup.push(PanelCommand::Pointer(hand, part));
+        }
+        if let Some(owner) = self.nav_bar_of {
+            setup.push(PanelCommand::NavBar(owner));
+        }
+        setup
+    }
+
     /// [`Self::sized`] で指定した解像度（px）。
     pub fn resolution(&self) -> (u32, u32) {
         self.resolution
@@ -535,7 +511,7 @@ impl PanelSpec {
     }
 
     /// このパネル（PanelId `owner` で起動）に付与するナビゲーションバー（[`Shell::nav_bar`]）。無効化されていれば `None`。
-    /// 起動側（[`run_shell`]・testkit のキット）が持ち主の直後に開き、[`PanelCommand::NavBar`] で持ち主に付与する。
+    /// 起動側（[`run_shell`]・testkit のキット）が持ち主の直後に開く。
     pub fn nav_bar_spec(&self, owner: PanelId, cx: &App) -> Option<PanelSpec> {
         if !self.nav_bar {
             return None;
@@ -563,7 +539,7 @@ impl PanelSpec {
         (self.size * k, self.resolution)
     }
 
-    /// このパネルがナビゲーションバーの場合、その持ち主（起動直後に [`PanelCommand::NavBar`] で適用する）。
+    /// このパネルがナビゲーションバーの場合、その持ち主。
     pub fn nav_bar_of(&self) -> Option<PanelId> {
         self.nav_bar_of
     }
@@ -718,43 +694,11 @@ pub enum Title {
     Text(gpui::SharedString),
 }
 
-/// [`PanelSpec`] のうち、ポインタ入力の受け取り方の指定。
-#[derive(Debug, Clone, Copy)]
-pub struct InputOptions {
-    pointer_mode: Option<PointerMode>,
-    mouse_buttons: bool,
-}
-
-impl InputOptions {
-    pub fn apply<B: VrBackend>(self, kernel: &mut Kernel<B>, panel: PanelId) {
-        if let Some(mode) = self.pointer_mode {
-            kernel.apply(panel, PanelCommand::PointerMode(mode));
-        }
-        if self.mouse_buttons {
-            kernel.apply(panel, PanelCommand::MouseButtons);
-        }
-    }
-}
-
-/// [`PanelSpec`] のうち、掴んで動かすときの向け方の指定。
-#[derive(Debug, Clone, Copy)]
-pub struct GrabOptions {
-    face_hmd: bool,
-}
-
-impl GrabOptions {
-    pub fn apply<B: VrBackend>(self, kernel: &mut Kernel<B>, panel: PanelId) {
-        if !self.face_hmd {
-            kernel.apply(panel, PanelCommand::GrabFaceHmd(false));
-        }
-    }
-}
-
 /// カーネルにパネルを作成し、GPUI ウィンドウを起動する。
 /// ランタイムがオーバーレイを作成できない場合（数の上限等）はエラーを出力して `None` を返す。
 pub(crate) fn open_panel(
     kernel: &mut Kernel,
-    mut spec: PanelSpec,
+    spec: PanelSpec,
     index: usize,
     cx: &mut App,
 ) -> Option<(PanelId, AnyWindowHandle)> {
@@ -772,59 +716,8 @@ pub(crate) fn open_panel(
         }
     };
     prepare_panel(panel, cx);
-    if !spec.animated {
-        kernel.apply(panel, PanelCommand::Animated(false));
-    }
-    if spec.veil {
-        kernel.apply(panel, PanelCommand::Veil(true));
-    }
-    if spec.full_detail {
-        kernel.apply(panel, PanelCommand::FullDetail(true));
-    }
-    if let Some((device, offset)) = spec.attach.take() {
-        kernel.apply(panel, PanelCommand::Attach(device, offset));
-    }
-    if spec.locked {
-        kernel.apply(panel, PanelCommand::Lock(true));
-    }
-    if spec.lockdown {
-        kernel.apply(panel, PanelCommand::Lockdown(true));
-    }
-    if let Some(follow) = spec.lazy_follow {
-        kernel.apply(panel, PanelCommand::LazyFollow(Some(follow)));
-    }
-    if !spec.resizable {
-        kernel.apply(panel, PanelCommand::Resizable(false));
-    }
-    if let Some(limits) = spec.corner_resize {
-        let keep_aspect = spec.keep_aspect;
-        kernel.apply(
-            panel,
-            PanelCommand::CornerResize(Some(kernel::ResizeLimits {
-                keep_aspect,
-                ..limits
-            })),
-        );
-    }
-    if spec.dockable {
-        kernel.apply(panel, PanelCommand::Dockable(true));
-    }
-    if spec.reach.is_some() {
-        kernel.apply(panel, PanelCommand::Reach(spec.reach));
-    }
-    spec.input_options().apply(kernel, panel);
-    if spec.grab_anchor.is_some() {
-        kernel.apply(panel, PanelCommand::GrabAnchor(spec.grab_anchor));
-    }
-    spec.grab_options().apply(kernel, panel);
-    if let Some(parent) = spec.parent {
-        kernel.apply(panel, PanelCommand::Parent(Some(parent)));
-    }
-    if let Some((hand, part)) = spec.pointer {
-        kernel.apply(panel, PanelCommand::Pointer(hand, part));
-    }
-    if let Some(owner) = spec.nav_bar_of {
-        kernel.apply(panel, PanelCommand::NavBar(owner));
+    for command in spec.setup() {
+        kernel.apply(panel, command);
     }
     // ナビゲーションバーは次フレームで起動する（呼び出し側が PanelId 順にウィンドウを積むため、ここでは起動しない）。
     if let Some(bar) = spec.nav_bar_spec(panel, cx) {

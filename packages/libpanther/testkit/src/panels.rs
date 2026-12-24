@@ -161,12 +161,8 @@ impl<V: Render> Panels<V> {
         let id = self.windows.len();
         cx.cx.update(|cx| panels::prepare_panel(id, cx));
         let pose = spec.pose_for(kernel, id);
-        let parent = spec.parent();
-        let follow = spec.follow();
-        let input = spec.input_options();
-        let grab = spec.grab_options();
+        let setup = spec.setup();
         let bar = cx.update(|_, cx| spec.nav_bar_spec(id, cx));
-        let owner = spec.nav_bar_of();
         let (size, res) = spec.size(kernel);
         let (root, cx) = cx
             .cx
@@ -175,16 +171,8 @@ impl<V: Render> Panels<V> {
         cx.simulate_resize(gpui::size(gpui::px(res.0 as f32), gpui::px(res.1 as f32)));
         let view = root.read_with(cx, |root, _| root.view().downcast::<V>().ok());
         let panel = self.add(cx, kernel, pose, Some(size), view);
-        input.apply(kernel, panel);
-        grab.apply(kernel, panel);
-        if follow.is_some() {
-            kernel.apply(panel, kernel::PanelCommand::LazyFollow(follow));
-        }
-        if let Some(parent) = parent {
-            kernel.apply(panel, kernel::PanelCommand::Parent(Some(parent)));
-        }
-        if let Some(owner) = owner {
-            kernel.apply(panel, kernel::PanelCommand::NavBar(owner));
+        for command in setup {
+            kernel.apply(panel, command);
         }
         cx.update(|_, cx| panels::sync_panel(kernel, panel, cx));
         // As in production, the navigation bar opens right after its owner (PanelId = owner + 1).
