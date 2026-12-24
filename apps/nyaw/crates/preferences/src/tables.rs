@@ -221,8 +221,10 @@ preferences! {
             anchor => notification_anchor, NotificationAnchor(NotificationAnchor) = NotificationAnchor::default();
         }
 
-        /// `[dashboard]`: ダッシュボードの置き場所。
+        /// `[dashboard]`: ダッシュボードのスタイルと置き場所。
         dashboard: DashboardTable {
+            /// ダッシュボードのスタイル（`immersive` / `compact`）。省略で `immersive`。
+            style => dashboard_style, DashboardStyle(DashboardStyle) = DashboardStyle::default();
             /// ダッシュボードの距離（m。はめた画面の中心まで）。省略で [`DASHBOARD_DISTANCE`]。
             distance => dashboard_distance, DashboardDistance(f32) = DASHBOARD_DISTANCE, in DASHBOARD_DISTANCE_RANGE;
             /// ダッシュボードの高さ（m。目の高さの 0.05m 下を 0 とし、上を正とする）。省略で 0。

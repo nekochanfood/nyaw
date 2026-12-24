@@ -615,3 +615,82 @@ fn isolation_hides_the_rest_and_stops_pointing() {
     assert!(ov.panel(other).hidden, "パネル自身の非表示要求は残る");
     assert!(!ov.panel(late).hidden && !ov.panel(0).hidden);
 }
+
+/// 呼び出しを終えると、呼び出しに従う独立したパネルだけが隠れる。次に呼び出すと、頭を回した分だけ頭の周りを回った所に、
+/// 頭へ向いたまま出る。パネル自身の非表示要求は残る。
+#[test]
+fn summon_hides_followers_and_brings_them_before_the_new_head() {
+    let (mut vr, mut ov) = setup();
+    let add = |ov: &mut Overlay, vr: &mut Subsystems<MockBackend>, key: &str| {
+        ov.add_panel(
+            &mut vr.backend,
+            key,
+            at(0.0, 0.0, -1.0),
+            Vec2::ONE,
+            (100, 100),
+        )
+        .unwrap()
+    };
+    let (stays, own, worn) = (
+        add(&mut ov, &mut vr, "stays"),
+        add(&mut ov, &mut vr, "own"),
+        add(&mut ov, &mut vr, "worn"),
+    );
+    for id in [0, own, worn] {
+        ov.set_follow_summon(&mut vr.backend, id, true);
+    }
+    ov.attach(&mut vr.backend, worn, Device::Hmd, at(0.0, 0.0, -0.5));
+    let facing = ov.panel(0).pose.orientation;
+    ov.set_summoned(&mut vr.backend, true, Pose::IDENTITY);
+    ov.set_summoned(&mut vr.backend, false, Pose::IDENTITY);
+    assert!(ov.panel(0).hidden && ov.panel(own).hidden);
+    assert!(!ov.panel(stays).hidden, "従わないパネルは残る");
+    assert!(!ov.panel(worn).hidden, "取り付けたパネルは残る");
+
+    ov.set_hidden(&mut vr.backend, own, true);
+    let turned = Pose::new(
+        Vec3::new(1.0, 1.5, 0.0),
+        Quat::from_rotation_y(std::f32::consts::FRAC_PI_2),
+    );
+    ov.set_summoned(&mut vr.backend, true, turned);
+    let p = ov.panel(0);
+    assert!(!p.hidden);
+    // 左を向いた頭の 1m 前方 = −X 方向。向きも頭と同じだけ回る。
+    assert!(
+        p.pose.position.distance(Vec3::new(0.0, 1.5, 0.0)) < 1e-4,
+        "{:?}",
+        p.pose
+    );
+    assert!(
+        p.pose.orientation.dot(turned.orientation * facing).abs() > 0.99999,
+        "{:?}",
+        p.pose
+    );
+    assert!(ov.panel(own).hidden, "パネル自身の非表示要求は残る");
+}
+
+/// 掴んだ子と一緒に動く親は、呼び出しを終えても隠さない（隠すと、掴んでいる子も一緒に隠れて掴みが外れる）。
+#[test]
+fn ending_the_summon_keeps_the_parent_of_a_held_child() {
+    let (mut vr, mut ov) = with_child(true);
+    ov.set_follow_summon(&mut vr.backend, 0, true);
+    ov.set_summoned(&mut vr.backend, true, Pose::IDENTITY);
+    controller(&mut vr, Pose::IDENTITY, &[("squeeze/value", 1.0)]);
+    ov.tick(&mut vr);
+    assert!(ov.grabbed(1) && !ov.grabbed(0));
+    ov.set_summoned(&mut vr.backend, false, Pose::IDENTITY);
+    assert!(!ov.panel(0).hidden && !ov.panel(1).hidden);
+}
+
+/// 従わなくしたら、隠していてもその場で出す。
+#[test]
+fn leaving_the_summon_shows_a_stashed_panel_in_place() {
+    let (mut vr, mut ov) = setup();
+    ov.set_follow_summon(&mut vr.backend, 0, true);
+    ov.set_summoned(&mut vr.backend, true, Pose::IDENTITY);
+    ov.set_summoned(&mut vr.backend, false, Pose::IDENTITY);
+    let pose = ov.panel(0).pose;
+    ov.set_follow_summon(&mut vr.backend, 0, false);
+    assert!(!ov.panel(0).hidden);
+    assert_eq!(ov.panel(0).pose, pose);
+}

@@ -20,7 +20,7 @@ use gpui::{
 use guide::{Control, Controller, Model};
 use kernel::vr::{Pose, Quat, Vec2, Vec3};
 use kernel::{DominantHand, Hand, LazyFollow, PanelCommand, PanelId, Setting, Settings};
-use preferences::Preference;
+use preferences::{DashboardStyle, Preference};
 use ui::{PanelControl, PanelSpec};
 
 use intro::{Intro, Stage};
@@ -62,18 +62,21 @@ pub enum Step {
     Appearance,
     /// wrist の文字盤。
     Wrist,
+    /// ダッシュボードのスタイル（正面にバーを出すか、手首の周りにボタンを出すか）。
+    Style,
     /// SteamVR との自動起動設定。OpenVR の場合のみ表示する（[`shown`]）。
     AutoLaunch,
     /// 完了。
     Done,
 }
 
-pub const STEPS: [Step; 7] = [
+pub const STEPS: [Step; 8] = [
     Step::Welcome,
     Step::Hand,
     Step::Accessibility,
     Step::Appearance,
     Step::Wrist,
+    Step::Style,
     Step::AutoLaunch,
     Step::Done,
 ];
@@ -523,6 +526,35 @@ fn page(
                 cx,
             )
         }
+        Step::Style => {
+            let now = preferences::get(cx).dashboard_style;
+            let styles = [
+                (
+                    DashboardStyle::Immersive,
+                    "setup-style-immersive",
+                    &icons::LAYOUT,
+                    "settings.dashboard.styles.immersive",
+                ),
+                (
+                    DashboardStyle::Compact,
+                    "setup-style-compact",
+                    &icons::WATCH,
+                    "settings.dashboard.styles.compact",
+                ),
+            ];
+            let choices = styles.map(|(style, id, glyph, label)| {
+                text_choice(&theme, id, now == style, glyph, i18n::t(cx, label)).on_click(
+                    move |_, _, cx| preferences::set(Preference::DashboardStyle(style), cx),
+                )
+            });
+            choose(
+                &icons::LAYOUT,
+                "setup.style_title",
+                "setup.style_description",
+                row(choices),
+                cx,
+            )
+        }
         Step::AutoLaunch => {
             // 選択するまで無効のまま（SteamVR には何も登録しない）。同一項目を再選択しても SteamVR を操作しない。
             let on = now.auto_launch == Some(true);
@@ -782,14 +814,14 @@ mod tests {
         };
         let other = Settings::default();
         let mut v = SetupWizard::new(0);
-        for _ in 0..4 {
+        for _ in 0..5 {
             v.go(true, &other);
         }
-        assert_eq!(v.step(), Step::Wrist);
+        assert_eq!(v.step(), Step::Style);
         v.go(true, &other);
         assert_eq!(v.step(), Step::Done);
         v.go(false, &other);
-        assert_eq!(v.step(), Step::Wrist);
+        assert_eq!(v.step(), Step::Style);
         v.go(true, &openvr);
         assert_eq!(v.step(), Step::AutoLaunch);
         v.go(true, &openvr);

@@ -2,15 +2,48 @@ use super::*;
 use crate::test_util::*;
 use kernel::vr::Vec3;
 
-/// `panel` にキューイングされた操作を取り出す。
+/// `panel` にキューイングされた操作を取り出す。呼び出しに従わせる指定（[`PanelCommand::FollowSummon`]）は
+/// [`an_unpinned_panel_follows_the_summon`] で確かめるので除く。
 fn take(panel: PanelId, cx: &mut App) -> Vec<PanelCommand> {
     let ctl = cx.default_global::<PanelControl>();
     std::mem::take(&mut ctl.panels.entry(panel).or_default().commands)
+        .into_iter()
+        .filter(|c| !matches!(c, PanelCommand::FollowSummon(_)))
+        .collect()
 }
 
-/// 手に保持中のパネルは、ダッシュボード非表示時のみグラブロックする（変更時のみキューイング）。手から外れると解除する。
+/// 呼び出しを始める・終える（[`PanelControl::summoned`]）。
+fn summoned(on: bool) -> impl Fn(&mut PanelControl) {
+    move |c: &mut PanelControl| c.summoned = on
+}
+
+/// ピン留めしていなければ呼び出しに従わせ、ピン留めしたら外す（変わったときだけ送る）。
 #[gpui::test]
-fn a_panel_in_hand_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
+fn an_unpinned_panel_follows_the_summon(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let mut held = Held::default();
+        let mut step = |cx: &mut App, pinned: bool| {
+            cx.default_global::<PanelControl>()
+                .panels
+                .entry(1)
+                .or_default()
+                .pinned = pinned;
+            hold(1, &mut held, cx);
+            let ctl = cx.default_global::<PanelControl>();
+            std::mem::take(&mut ctl.panels.entry(1).or_default().commands)
+                .into_iter()
+                .filter(|c| matches!(c, PanelCommand::FollowSummon(_)))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(step(cx, false), [PanelCommand::FollowSummon(true)]);
+        assert_eq!(step(cx, false), []);
+        assert_eq!(step(cx, true), [PanelCommand::FollowSummon(false)]);
+    });
+}
+
+/// 手に保持中のパネルは、呼び出していない間だけグラブロックする（変更時のみキューイング）。手から外れると解除する。
+#[gpui::test]
+fn a_panel_in_hand_is_grabbable_only_while_summoned(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let mut held = Held::default();
         let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelControl)| {
@@ -23,8 +56,6 @@ fn a_panel_in_hand_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppC
                 ctl.panels.entry(1).or_default().status.attached = device.clone()
             }
         };
-        let hidden =
-            |on| move |ctl: &mut PanelControl| ctl.panels.entry(5).or_default().status.hidden = on;
         assert_eq!(step(cx, &|_| {}), []);
         // HMD に装着されたものは手として扱わない。
         assert_eq!(step(cx, &attach(Some(Device::Hmd))), []);
@@ -32,22 +63,19 @@ fn a_panel_in_hand_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppC
         // 掴み方（HMD 方向を考慮するか）はオーバーレイ層が取り付けから決めるので、ここでは送らない。
         assert_eq!(step(cx, &attach(left.clone())), [PanelCommand::Lock(true)]);
         assert_eq!(step(cx, &|_| {}), []);
-        // ダッシュボード（ドック持ち主 5）が表示されるとグラブ可能になり、非表示で再ロックする。
-        assert_eq!(
-            step(cx, &|ctl| ctl.dock = Some((5, 0.0))),
-            [PanelCommand::Lock(false)]
-        );
-        assert_eq!(step(cx, &hidden(true)), [PanelCommand::Lock(true)]);
+        // 呼び出す（ダッシュボードを出す）とグラブ可能になり、終えると再ロックする。
+        assert_eq!(step(cx, &summoned(true)), [PanelCommand::Lock(false)]);
+        assert_eq!(step(cx, &summoned(false)), [PanelCommand::Lock(true)]);
         // 手から外れるとロックを解除する。
         assert_eq!(step(cx, &attach(None)), [PanelCommand::Lock(false)]);
-        assert_eq!(step(cx, &hidden(false)), []);
+        assert_eq!(step(cx, &summoned(true)), []);
     });
 }
 
-/// ピン留め中は、ダッシュボードが出ていない間は手に持っているかによらず掴めない。ダッシュボードが出ている間は掴める。
+/// ピン留め中は、呼び出していない間は手に持っているかによらず掴めない。呼び出し中は掴める。
 /// 手に持っている間のロックとは重ねて扱い、どちらかが続く間は解除しない。
 #[gpui::test]
-fn a_pinned_panel_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
+fn a_pinned_panel_is_grabbable_only_while_summoned(cx: &mut TestAppContext) {
     cx.update(|cx| {
         let mut held = Held::default();
         let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelControl)| {
@@ -58,10 +86,8 @@ fn a_pinned_panel_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppCo
         let lock = PanelCommand::Lock;
         let pin = |on| move |c: &mut PanelControl| c.panels.entry(1).or_default().pinned = on;
         assert_eq!(step(cx, &pin(true)), [lock(true)]);
-        assert_eq!(step(cx, &|c| c.dock = Some((5, 0.0))), [lock(false)]);
-        let hidden =
-            |on| move |c: &mut PanelControl| c.panels.entry(5).or_default().status.hidden = on;
-        assert_eq!(step(cx, &hidden(true)), [lock(true)]);
+        assert_eq!(step(cx, &summoned(true)), [lock(false)]);
+        assert_eq!(step(cx, &summoned(false)), [lock(true)]);
         let left = Some(Device::Controller(Hand::Left));
         assert_eq!(
             step(cx, &|c| c.panels.entry(1).or_default().status.attached =
@@ -77,7 +103,7 @@ fn a_pinned_panel_is_grabbable_only_while_the_dashboard_shows(cx: &mut TestAppCo
     });
 }
 
-/// 入力をブロック中は、持ち主の中身の入力を止める（掴めるかは変えない）。バーはダッシュボードが出ていない間だけ止める。
+/// 入力をブロック中は、持ち主の中身の入力を止める（掴めるかは変えない）。バーは呼び出していない間だけ止める。
 #[gpui::test]
 fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -92,11 +118,8 @@ fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
         let block = |on| move |c: &mut PanelControl| c.panels.entry(1).or_default().blocked = on;
         let input = |on| vec![PanelCommand::BlockInput(on)];
         assert_eq!(step(cx, &block(true)), (input(true), input(true)));
-        assert_eq!(
-            step(cx, &|c| c.dock = Some((5, 0.0))),
-            (vec![], input(false))
-        );
-        assert_eq!(step(cx, &|c| c.dock = None), (vec![], input(true)));
+        assert_eq!(step(cx, &summoned(true)), (vec![], input(false)));
+        assert_eq!(step(cx, &summoned(false)), (vec![], input(true)));
         assert_eq!(step(cx, &block(false)), (input(false), input(false)));
     });
 }
@@ -107,6 +130,7 @@ fn a_panel_on_the_dashboard_can_be_neither_pinned_nor_blocked(cx: &mut TestAppCo
     cx.update(|cx| {
         let ctl = cx.default_global::<PanelControl>();
         ctl.dock = Some((5, 0.0));
+        ctl.summoned = true;
         let state = ctl.panels.entry(1).or_default();
         (state.pinned, state.blocked) = (true, true);
         let mut held = Held::default();
@@ -127,7 +151,13 @@ fn a_panel_on_the_dashboard_can_be_neither_pinned_nor_blocked(cx: &mut TestAppCo
         let state = &cx.global::<PanelControl>().panels[&1];
         assert!(!state.pinned && !state.blocked);
         assert_eq!(take(1, cx), [PanelCommand::BlockInput(false)]);
-        assert_eq!(held, Held::default());
+        assert_eq!(
+            held,
+            Held {
+                follows: true,
+                ..Held::default()
+            }
+        );
     });
     let (_, cx) = cx.add_window_view(|_, _| NavMenu {
         panel: 3,

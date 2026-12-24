@@ -256,6 +256,8 @@ appearance_title = "Choose your look"
 appearance_description = "Choose a theme and an accent colour for buttons and other elements."
 wrist_title = "Choose your watch face"
 wrist_description = "Scroll left or right to choose, then press Set to confirm."
+style_title = "Choose a dashboard style"
+style_description = "Choose what appears when you press the shortcut twice. Immersive shows the dashboard in front of you; Compact shows buttons around your watch. You can change this later in Settings."
 auto_launch_title = "Choose how nyaw starts"
 auto_launch_description = "Start nyaw automatically when SteamVR starts."
 auto_launch_off = "Start manually"
@@ -281,8 +283,8 @@ intro_body = "Practise using the dashboard and opening and moving screens. To sk
 bar_title = "Dashboard"
 bar_body = "The bar in front of you is the dashboard. Press its buttons to open screens right above it."
 toggle_title = "Open and close the dashboard"
-toggle_body = "Press {button} on the left controller twice to toggle the dashboard. The screens you placed stay where they are while it's closed. Try closing it, then opening it again."
-toggle_body_any = "Press the shortcut on the left controller twice to toggle the dashboard. The screens you placed stay where they are while it's closed. Try closing it, then opening it again."
+toggle_body = "Press {button} on the left controller twice to toggle the dashboard. Closing it also hides screens that aren't pinned; they come back in front of wherever you face when you open it again. Pin a screen to keep it out. Try closing it, then opening it again."
+toggle_body_any = "Press the shortcut on the left controller twice to toggle the dashboard. Closing it also hides screens that aren't pinned; they come back in front of wherever you face when you open it again. Pin a screen to keep it out. Try closing it, then opening it again."
 menu_title = "Menu"
 menu_body = "Press the leftmost button to open the menu. Change settings or quit nyaw from here."
 quick_title = "Quick settings and notifications"
@@ -317,6 +319,22 @@ did = "Great!"
 reopen = "Press {button} on the left controller twice to open the dashboard"
 reopen_any = "Press the shortcut on the left controller twice to open the dashboard"
 try = "Give it a try"
+
+[tutorial.compact]
+intro_body = "Practise using the buttons on your wrist and opening and moving screens. To skip an action, press Next."
+ring_title = "Compose mode"
+ring_body = "The buttons around your watch are compose mode. The launcher and your open screens sit above it; the menu, quick settings and more sit below. Press a button to open its screen in front of you."
+toggle_title = "Open and close compose mode"
+toggle_body = "Press {button} on the left controller twice to toggle compose mode. Closing it hides your screens too; when you open it again, they come back in the same arrangement in front of wherever you face. Try closing it, then opening it again."
+toggle_body_any = "Press the shortcut on the left controller twice to toggle compose mode. Closing it hides your screens too; when you open it again, they come back in the same arrangement in front of wherever you face. Try closing it, then opening it again."
+quick_body = "Point the laser at the bell button and pull the trigger to open quick settings and notifications."
+nav_body = "Point the laser at a screen to show the control bar below it. Press × to close the screen, or use … to bring it to your hand or pin it. Pinned screens stay visible when compose mode closes."
+launcher_body = "Choose a PC app or desktop from the launcher to show it in front of you. Use the laser to interact with the screen. To type, press the keyboard button on the control bar."
+pick_body = "During the tutorial, use the practice window to try out controls. Select Practice window from the list to show it in front of you."
+minimize_body = "Press − on the control bar to put the screen away. Mirroring continues while the screen is put away. Press its button above your watch to reopen it."
+recall_body = "Press its button above your watch to open the screen again."
+reopen = "Press {button} on the left controller twice to open compose mode"
+reopen_any = "Press the shortcut on the left controller twice to open compose mode"
 
 [guide.control]
 select = "Select"
@@ -539,9 +557,14 @@ mid = "Medium"
 high = "High"
 
 [settings.dashboard]
+style = "Dashboard style"
 distance = "Dashboard distance"
 height = "Dashboard height"
 dim = "Background dimming"
+
+[settings.dashboard.styles]
+immersive = "Immersive"
+compact = "Compact"
 
 [settings.notifications]
 position = "Notification position at view edge"

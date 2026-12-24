@@ -73,6 +73,7 @@ const settingsPaths = [
   ["settings.category.input", "settings.category.keyboard", "settings.category.keyboards"],
   ["settings.category.input", "settings.category.keyboard", "settings.category.keyboard_looks"],
   ["settings.category.display", "settings.category.dashboard"],
+  ["settings.category.display", "settings.dashboard.style"],
   ["settings.category.display", "settings.mirroring.frame_rate"],
   ["settings.category.display", "settings.mirroring.monitor_capture"],
   ["settings.category.display", "settings.graphics.lod_quality"],

@@ -47,6 +47,8 @@ impl Overlay {
             closed: false,
             hidden: false,
             hidden_self: false,
+            follows_summon: false,
+            stashed: None,
             awaiting: None,
             reveal_started: None,
             streamed: false,
@@ -58,6 +60,7 @@ impl Overlay {
             stay_awake: false,
             pass_through: false,
             open_top: 0.0,
+            round: false,
             input_blocked: false,
             fade_only: false,
             capture: false,
@@ -458,6 +461,12 @@ impl Overlay {
         self.panels[id].open_top = height;
     }
 
+    /// レーザーが当たるのを、面（ウィンドウ全体）に内接する円の中だけにする。角に何も描かないパネルで、角に当たらない
+    /// ようにする。
+    pub fn set_round(&mut self, id: PanelId, round: bool) {
+        self.panels[id].round = round;
+    }
+
     /// 中身の入力を止める（レーザーは指し、掴む・角で大きさを変える操作はできる。`false` で解除）。
     pub fn set_input_blocked(&mut self, id: PanelId, blocked: bool) {
         self.panels[id].input_blocked = blocked;
@@ -623,6 +632,65 @@ impl Overlay {
         self.refresh_isolation(vr);
     }
 
+    /// 呼び出しの状態を切り替える。`head` は今の頭の向き（起きていれば水平にならした頭の姿勢。`Pose::leveled`）。
+    ///
+    /// - 終えるとき: 呼び出しに従うパネル（[`Self::set_follow_summon`]）のうち、独立していて（親も取り付け先も無い）
+    ///   掴まれていないものを隠し、呼び出したときの頭の向きから見た姿勢を覚える。
+    /// - 始めるとき: 隠したパネルを、今の頭の向きから見て覚えた姿勢の所へ置き直してから出す。向きを変えたり寝転がったり
+    ///   してから呼び出しても、前と同じ並びで目の前に出る。
+    ///
+    /// 隠し方は [`Self::set_hidden`] と同じで、各パネル自身の非表示要求は別に残る。
+    pub fn set_summoned(&mut self, vr: &mut dyn VrBackend, on: bool, head: Pose) {
+        if self.summoned == on {
+            return;
+        }
+        self.summoned = on;
+        let from = std::mem::replace(&mut self.summon_head, head);
+        // 掴んでいるパネル（角で大きさを変えている間も含む）と、掴んだ子と一緒に動く親は隠さない。
+        let held: Vec<PanelId> = (self.present.iter().copied())
+            .filter(|&q| self.grabbed(q))
+            .flat_map(|q| std::iter::once(q).chain(crate::family::carried(&self.panels, q)))
+            .collect();
+        for id in self.present.clone() {
+            let p = &self.panels[id];
+            if on {
+                let Some(rel) = p.stashed else { continue };
+                self.glides.remove(&id);
+                let p = &mut self.panels[id];
+                p.pose = head * rel;
+                p.stashed = None;
+            } else {
+                if !p.follows_summon
+                    || p.closed
+                    || p.parent.is_some()
+                    || p.attached.is_some()
+                    || held.contains(&id)
+                {
+                    continue;
+                }
+                let rel = from.inverse() * p.pose;
+                self.panels[id].stashed = Some(rel);
+            }
+            self.refresh_hidden(vr, id);
+        }
+    }
+
+    /// 呼び出し中か（[`Self::set_summoned`]）。
+    pub fn summoned(&self) -> bool {
+        self.summoned
+    }
+
+    /// 呼び出しに従うパネルにする（[`Self::set_summoned`]）。従わなくしたら、隠していてもその場で出す。
+    pub fn set_follow_summon(&mut self, vr: &mut dyn VrBackend, id: PanelId, on: bool) {
+        let Some(p) = self.panels.get_mut(id).filter(|p| !p.closed) else {
+            return;
+        };
+        p.follows_summon = on;
+        if !on && p.stashed.take().is_some() {
+            self.refresh_hidden(vr, id);
+        }
+    }
+
     /// 表示を限っているか（[`Self::set_isolation`]）。
     pub fn isolated(&self) -> bool {
         self.isolation.is_some()
@@ -652,6 +720,7 @@ impl Overlay {
     pub(crate) fn refresh_hidden(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
         let p = &self.panels[id];
         let hidden = p.hidden_self
+            || p.stashed.is_some()
             || p.parent.is_some_and(|q| self.panels[q.panel].hidden)
             || self.isolated_out(id);
         if p.closed || p.hidden == hidden {

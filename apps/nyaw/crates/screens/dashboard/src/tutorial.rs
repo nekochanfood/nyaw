@@ -12,13 +12,15 @@ use kernel::Hand;
 
 use super::*;
 
-/// 手順。[`STEPS`] の順に進む。
+/// 手順。[`STEPS`]（コンパクトのスタイルでは [`COMPACT_STEPS`]）の順に進む。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Step {
     /// 開始画面（始める・スキップ）。
     Intro,
     /// ダッシュボードのバー。
     Bar,
+    /// 手首の周りのボタン（コンパクトのコンポーズモード）。
+    Ring,
     /// ショートカットの二回押しで開閉する。
     Toggle,
     /// メニュー（設定・終了）。
@@ -62,17 +64,38 @@ pub const STEPS: [Step; 14] = [
     Step::Done,
 ];
 
+/// コンパクトのスタイルの手順。バーとメニューの代わりに手首の周りのボタンを説明し、はめる・外す手順は無い。開閉は、
+/// 画面が一緒に隠れて頭の前に戻るのを見せるため、画面を開いた後に置く。
+pub const COMPACT_STEPS: [Step; 11] = [
+    Step::Intro,
+    Step::Ring,
+    Step::QuickSettings,
+    Step::Toggle,
+    Step::NavBar,
+    Step::Launcher,
+    Step::Pick,
+    Step::Operate,
+    Step::Minimize,
+    Step::Recall,
+    Step::Done,
+];
+
+/// スタイルの手順（`compact` ならコンパクトの手順）。
+pub fn steps(compact: bool) -> &'static [Step] {
+    if compact { &COMPACT_STEPS } else { &STEPS }
+}
+
 impl Step {
-    /// 次の手順（最後はそのまま）。
-    pub fn next(self) -> Step {
-        let at = STEPS.iter().position(|&s| s == self).unwrap_or(0);
-        STEPS[(at + 1).min(STEPS.len() - 1)]
+    /// 手順 `steps` の中で次の手順（最後はそのまま）。
+    pub fn next(self, steps: &[Step]) -> Step {
+        let at = steps.iter().position(|&s| s == self).unwrap_or(0);
+        steps[(at + 1).min(steps.len() - 1)]
     }
 
-    /// 前の手順（最初はそのまま）。
-    pub fn back(self) -> Step {
-        let at = STEPS.iter().position(|&s| s == self).unwrap_or(0);
-        STEPS[at.saturating_sub(1)]
+    /// 手順 `steps` の中で前の手順（最初はそのまま）。
+    pub fn back(self, steps: &[Step]) -> Step {
+        let at = steps.iter().position(|&s| s == self).unwrap_or(0);
+        steps[at.saturating_sub(1)]
     }
 
     /// 案内のパネルを置く所。`free` はダッシュボードに画面がはまっていないか、`done` はこの手順の操作をしたか。
@@ -101,18 +124,22 @@ impl Step {
 
     /// 操作を案内する手順か（「やってみましょう」を出し、操作をするまで「次へ」に色を付けない）。
     fn has_action(self) -> bool {
-        !matches!(self, Step::Intro | Step::Bar | Step::Menu | Step::Done)
+        !matches!(
+            self,
+            Step::Intro | Step::Bar | Step::Ring | Step::Menu | Step::Done
+        )
     }
 
-    /// 開始画面と完了を除いた、何番目の手順か（1 から）。
-    fn number(self) -> usize {
-        STEPS.iter().position(|&s| s == self).unwrap_or(0)
+    /// 手順 `steps` の中で、開始画面と完了を除いた何番目の手順か（1 から）。
+    fn number(self, steps: &[Step]) -> usize {
+        steps.iter().position(|&s| s == self).unwrap_or(0)
     }
 
     fn icon(self) -> &'static Icon {
         match self {
             Step::Intro => &icons::GRADUATION_CAP,
             Step::Bar | Step::Toggle => &icons::SQUARES_FOUR,
+            Step::Ring => &icons::WATCH,
             Step::Menu => &icons::LIST,
             Step::QuickSettings => &icons::BELL,
             Step::Grab | Step::Dock => &icons::HAND_GRABBING,
@@ -146,43 +173,71 @@ impl Step {
                 Control::RightClick,
                 Control::MiddleClick,
             ],
-            Step::Bar | Step::Toggle | Step::Menu | Step::Done => &[],
+            Step::Bar | Step::Ring | Step::Toggle | Step::Menu | Step::Done => &[],
         }
     }
 }
 
+/// コンパクトのスタイルで文言を替える項目（`tutorial.compact.*` に置く。ほかは `tutorial.*` を共通で使う）。
+const COMPACT_TEXTS: [&str; 14] = [
+    "intro_body",
+    "ring_title",
+    "ring_body",
+    "toggle_title",
+    "toggle_body",
+    "toggle_body_any",
+    "quick_body",
+    "nav_body",
+    "launcher_body",
+    "pick_body",
+    "minimize_body",
+    "recall_body",
+    "reopen",
+    "reopen_any",
+];
+
+/// 文言の項目 `name` の i18n のキー（`compact` ならコンパクトの文言があればそれ）。
+fn text_key(name: &str, compact: bool) -> String {
+    if compact && COMPACT_TEXTS.contains(&name) {
+        format!("tutorial.compact.{name}")
+    } else {
+        format!("tutorial.{name}")
+    }
+}
+
 /// 手順の見出しと説明。`shortcut` はショートカットのボタンの名前、`clicks` は右クリック・中クリックで親指を触れておく
-/// ボタンの名前（無い機種は `None`）。
+/// ボタンの名前（無い機種は `None`）。`compact` ならコンパクトのスタイルの文言にする。
 fn texts(
     step: Step,
     shortcut: Option<&str>,
     clicks: Option<(&str, &str)>,
+    compact: bool,
     cx: &App,
 ) -> (SharedString, SharedString) {
+    let t = |name: &str| i18n::t(cx, &text_key(name, compact));
     match step {
-        Step::Intro => (
-            i18n::t(cx, "tutorial.intro_title"),
-            i18n::t(cx, "tutorial.intro_body"),
-        ),
+        Step::Intro => (i18n::t(cx, "tutorial.intro_title"), t("intro_body")),
+        Step::Ring => (t("ring_title"), t("ring_body")),
         Step::Bar => (
             i18n::t(cx, "tutorial.bar_title"),
             i18n::t(cx, "tutorial.bar_body"),
         ),
         Step::Toggle => (
-            i18n::t(cx, "tutorial.toggle_title"),
+            t("toggle_title"),
             match shortcut {
-                Some(button) => i18n::tf(cx, "tutorial.toggle_body", &[("button", &button)]),
-                None => i18n::t(cx, "tutorial.toggle_body_any"),
+                Some(button) => i18n::tf(
+                    cx,
+                    &text_key("toggle_body", compact),
+                    &[("button", &button)],
+                ),
+                None => t("toggle_body_any"),
             },
         ),
         Step::Menu => (
             i18n::t(cx, "tutorial.menu_title"),
             i18n::t(cx, "tutorial.menu_body"),
         ),
-        Step::QuickSettings => (
-            i18n::t(cx, "tutorial.quick_title"),
-            i18n::t(cx, "tutorial.quick_body"),
-        ),
+        Step::QuickSettings => (i18n::t(cx, "tutorial.quick_title"), t("quick_body")),
         Step::Grab => (
             i18n::t(cx, "tutorial.grab_title"),
             i18n::t(cx, "tutorial.grab_body"),
@@ -191,18 +246,9 @@ fn texts(
             i18n::t(cx, "tutorial.dock_title"),
             i18n::t(cx, "tutorial.dock_body"),
         ),
-        Step::NavBar => (
-            i18n::t(cx, "tutorial.nav_title"),
-            i18n::t(cx, "tutorial.nav_body"),
-        ),
-        Step::Launcher => (
-            i18n::t(cx, "tutorial.launcher_title"),
-            i18n::t(cx, "tutorial.launcher_body"),
-        ),
-        Step::Pick => (
-            i18n::t(cx, "tutorial.pick_title"),
-            i18n::t(cx, "tutorial.pick_body"),
-        ),
+        Step::NavBar => (i18n::t(cx, "tutorial.nav_title"), t("nav_body")),
+        Step::Launcher => (i18n::t(cx, "tutorial.launcher_title"), t("launcher_body")),
+        Step::Pick => (i18n::t(cx, "tutorial.pick_title"), t("pick_body")),
         Step::Operate => (
             i18n::t(cx, "tutorial.operate_title"),
             match clicks {
@@ -214,14 +260,8 @@ fn texts(
                 None => i18n::t(cx, "tutorial.operate_body_left"),
             },
         ),
-        Step::Minimize => (
-            i18n::t(cx, "tutorial.minimize_title"),
-            i18n::t(cx, "tutorial.minimize_body"),
-        ),
-        Step::Recall => (
-            i18n::t(cx, "tutorial.recall_title"),
-            i18n::t(cx, "tutorial.recall_body"),
-        ),
+        Step::Minimize => (i18n::t(cx, "tutorial.minimize_title"), t("minimize_body")),
+        Step::Recall => (i18n::t(cx, "tutorial.recall_title"), t("recall_body")),
         Step::Done => (
             i18n::t(cx, "tutorial.done_title"),
             i18n::t(cx, "tutorial.done_body"),
@@ -301,6 +341,8 @@ fn coach_offset(spot: Spot, distance: f32, height: f32) -> Pose {
 /// 進めている案内。
 pub(crate) struct Tutorial {
     pub(crate) step: Step,
+    /// コンパクトのスタイルで始めた（手順は [`COMPACT_STEPS`]。途中でスタイルを替えても変えない）。
+    compact: bool,
     /// 手順に入った時刻（コントローラが現れる動きの起点。`design::drive::now` の時計）。
     entered: Instant,
     /// 案内のパネルと、練習用のウィンドウ（開いたら）。
@@ -326,6 +368,20 @@ impl Dashboard {
         self.tutorial.as_ref().map(|t| t.step)
     }
 
+    /// 進めている案内の手順の並び（案内していなければ、今のスタイルの並び）。
+    fn tutorial_steps(&self, cx: &App) -> &'static [Step] {
+        steps(self.tutorial.as_ref().map_or(compact(cx), |t| t.compact))
+    }
+
+    /// 案内する所が見えていない（イマーシブならバーが隠れている、コンパクトならコンポーズモードでない）。
+    fn away(&self, cx: &App) -> bool {
+        if self.tutorial.as_ref().map_or(compact(cx), |t| t.compact) {
+            !cx.try_global::<PanelControl>().is_some_and(|c| c.summoned)
+        } else {
+            self.hidden(cx)
+        }
+    }
+
     /// 手順の操作をした: 案内のパネルに「できました」を出す（その手順の間は出したまま）。
     fn mark_done(&mut self, cx: &mut Context<Self>) {
         let Some(t) = &mut self.tutorial else {
@@ -345,7 +401,7 @@ impl Dashboard {
             self.tour_asked = asked;
             self.tour_waiting = self.tutorial.is_none();
         }
-        let hidden = self.hidden(cx);
+        let hidden = self.away(cx);
         if self.tour_waiting && !hidden && !ui::settings(cx).lockdown {
             self.tour_waiting = false;
             self.start_tutorial(cx);
@@ -366,7 +422,7 @@ impl Dashboard {
         let did = now && !t.was && !t.done;
         t.was = now;
         if did && step.leads_on() {
-            self.tutorial_go(step.next(), cx);
+            self.tutorial_go(step.next(self.tutorial_steps(cx)), cx);
         } else if did {
             self.mark_done(cx);
         }
@@ -386,17 +442,27 @@ impl Dashboard {
             return;
         };
         t.hint = hidden;
+        let compact = t.compact;
         let spot = t.spot.unwrap_or(Spot::Bar);
         let s = preferences::get(cx);
         let (distance, height) = (s.dashboard_distance, s.dashboard_height);
         let commands = if hidden {
-            // 今の置き場所と同じ距離・高さで付いてこさせる（頭が正面を向いていれば動かない）。
+            // 今の置き場所と同じ距離・高さで付いてこさせる（頭が正面を向いていれば動かない）。コンパクトでは、
+            // コンポーズモードと一緒に隠れないよう、呼び出しに従わせるのをやめる。
             let at = coach_pose(spot, distance, height).position;
             let follow = kernel::LazyFollow::new(Vec2::new(at.x, at.z).length()).at_height(at.y);
             vec![
                 PanelCommand::Parent(None),
+                PanelCommand::FollowSummon(false),
                 PanelCommand::Hide(false),
                 PanelCommand::LazyFollow(Some(follow)),
+            ]
+        } else if compact {
+            // 付いてこさせるのをやめ、今の頭の前の置き場所に置き直して、また呼び出しに従わせる。
+            vec![
+                PanelCommand::LazyFollow(None),
+                PanelCommand::Place(coach_pose(spot, distance, height)),
+                PanelCommand::FollowSummon(true),
             ]
         } else {
             let float = kernel::Parent {
@@ -424,13 +490,26 @@ impl Dashboard {
         let Some(coach) = t.coach else {
             return;
         };
-        let free = ui::docked(cx).is_none_or(|d| d == coach);
+        // コンパクトでは、画面が立つ所に画面か練習用のウィンドウが出ていなければ空いている。
+        let free = if t.compact {
+            self.lesson_screen(cx).is_none() && !self.practice_shown(cx)
+        } else {
+            ui::docked(cx).is_none_or(|d| d == coach)
+        };
         let (was, spot) = (t.spot, t.step.spot(free, t.done));
-        if was == Some(spot) {
+        if was == Some(spot) || t.hint {
             return;
         }
+        let compact = t.compact;
         if let Some(t) = &mut self.tutorial {
             t.spot = Some(spot);
+        }
+        let s = preferences::get(cx);
+        if compact {
+            // はめる所もバーも無いので、どの置き場所も今の頭から見た姿勢で置く（バーの上とはめた所は、画面が立つ所）。
+            let at = coach_pose(spot, s.dashboard_distance, s.dashboard_height);
+            ui::command(coach, PanelCommand::Place(at), cx);
+            return;
         }
         if spot == Spot::Docked {
             if free {
@@ -449,13 +528,24 @@ impl Dashboard {
             };
             ui::command(coach, PanelCommand::Parent(Some(float)), cx);
         }
-        let s = preferences::get(cx);
         let offset = coach_offset(spot, s.dashboard_distance, s.dashboard_height);
         ui::command(coach, PanelCommand::Offset(offset), cx);
     }
 
     /// 案内を始める: はめている画面を外し、開いているポップオーバーを閉じて、案内のパネル（開始画面）をはめて開く。
+    /// コンパクトでは、出ている配信をしまい、ほかの画面を閉じて、案内のパネルを画面が立つ所に開く。
     fn start_tutorial(&mut self, cx: &mut Context<Self>) {
+        let compact = compact(cx);
+        if compact {
+            let shown: Vec<PanelId> = (self.streams.iter())
+                .filter_map(|s| s.panel())
+                .filter(|&id| self.stream_shown(id, cx))
+                .collect();
+            for id in shown {
+                self.stash(id, cx);
+            }
+            self.close_pages_but(None, cx);
+        }
         if let Some(id) = ui::docked(cx) {
             if self.streams.iter().any(|s| s.panel() == Some(id)) {
                 self.stash(id, cx);
@@ -472,6 +562,7 @@ impl Dashboard {
         }
         self.tutorial = Some(Tutorial {
             step: Step::Intro,
+            compact,
             entered: design::drive::now(),
             coach: None,
             practice: None,
@@ -483,9 +574,20 @@ impl Dashboard {
             spot: None,
         });
         let dashboard = cx.weak_entity();
+        let s = preferences::get(cx);
+        let at = if compact {
+            coach_pose(Spot::Docked, s.dashboard_distance, s.dashboard_height)
+        } else {
+            SCREEN_POSE
+        };
         let spec = PanelSpec::spawn(self.panel, move |id, _, cx: &mut Context<Coach>| {
             // 開始画面はダッシュボードにはめて開く（画面のボタンと同じく、はまる所に合わせて正面に置いてから）。
-            ui::dock(id, cx);
+            // コンパクトでは、はめずにコンポーズモードと一緒に隠れ、次に開いたときに頭の前に出る。
+            if compact {
+                ui::command(id, PanelCommand::FollowSummon(true), cx);
+            } else {
+                ui::dock(id, cx);
+            }
             let weak = dashboard.clone();
             let _ = dashboard.update(cx, |d, _| {
                 if let Some(t) = &mut d.tutorial {
@@ -497,7 +599,7 @@ impl Dashboard {
                 dashboard: weak,
             }
         })
-        .in_view(SCREEN_POSE)
+        .in_view(at)
         .sized(COACH_M, COACH_PX)
         // 案内の文字は、ダッシュボードの距離や置き場所によらず粗くしない。
         .full_detail()
@@ -551,7 +653,14 @@ impl Dashboard {
         }
         // ダッシュボードのボタンで開く画面: 画面の手順ではクイック設定、選ぶ手順ではランチャーを開き、画面を開く
         // 前の手順では閉じる。
+        let compact = self.tutorial.as_ref().is_some_and(|t| t.compact);
         match step {
+            // コンパクトの開閉の手順は、画面が一緒に隠れて戻るのを見せるので、クイック設定を開いておく。
+            Step::Toggle if compact => {
+                if self.lesson_screen(cx).is_none() {
+                    self.toggle(Page::QuickSettings, cx);
+                }
+            }
             // つかむ手順は、はめた状態から（外していれば、はめ直す）。
             Step::Grab if self.current(cx) != Some(Page::QuickSettings) => {
                 self.close_pages_but(Some(Page::QuickSettings), cx);
@@ -563,17 +672,21 @@ impl Dashboard {
             Step::Grab | Step::Dock | Step::NavBar => {}
             Step::Pick => {
                 self.close_pages_but(Some(Page::Launcher), cx);
-                if self.current(cx) != Some(Page::Launcher) {
+                if !self.showing(Page::Launcher, cx) {
                     self.toggle(Page::Launcher, cx);
                 }
             }
             Step::Intro
             | Step::Bar
+            | Step::Ring
             | Step::Toggle
             | Step::Menu
             | Step::QuickSettings
             | Step::Launcher => self.close_pages_but(None, cx),
-            // 練習用のウィンドウを開くと、はまっていた画面と入れ替わる。
+            // 練習用のウィンドウを開くと、はまっていた画面と入れ替わる。コンパクトでは入れ替わらないので閉じる。
+            Step::Operate | Step::Minimize | Step::Recall | Step::Done if compact => {
+                self.close_pages_but(None, cx)
+            }
             Step::Operate | Step::Minimize | Step::Recall | Step::Done => {}
         }
     }
@@ -590,6 +703,15 @@ impl Dashboard {
             close(id, cx);
         }
         self.pages.retain(|(page, _)| Some(page) == keep.as_ref());
+    }
+
+    /// `page` の画面を見せている（イマーシブなら、はめている。コンパクトなら、開いている）。
+    fn showing(&self, page: Page, cx: &App) -> bool {
+        if compact(cx) {
+            self.page_panel(page, cx).is_some()
+        } else {
+            self.current(cx) == Some(page)
+        }
     }
 
     /// 練習用のウィンドウを閉じる（バーのボタンも消える）。
@@ -625,9 +747,11 @@ impl Dashboard {
     }
 
     /// 練習用のウィンドウがダッシュボードにはまって見えている。
+    /// コンパクトでは、はめないので、しまわずに開いていれば見えている。
     fn practice_shown(&self, cx: &App) -> bool {
+        let placed = |p| compact(cx) || ui::docked(cx) == Some(p);
         self.practice()
-            .is_some_and(|p| ui::docked(cx) == Some(p) && !closed(p, cx) && !self.stashed(p))
+            .is_some_and(|p| placed(p) && !closed(p, cx) && !self.stashed(p))
     }
 
     /// 配信 `id` をしまってある（バーのボタンだけが残っている）。
@@ -640,8 +764,8 @@ impl Dashboard {
     /// 手順 `step` の操作が済んでいるか（済んでいない状態から済んだら「できました」を出す）。
     fn step_done(&self, step: Step, cx: &App) -> bool {
         match step {
-            Step::Toggle => self.tutorial.as_ref().is_some_and(|t| t.hid) && !self.hidden(cx),
-            Step::QuickSettings => self.current(cx) == Some(Page::QuickSettings),
+            Step::Toggle => self.tutorial.as_ref().is_some_and(|t| t.hid) && !self.away(cx),
+            Step::QuickSettings => self.showing(Page::QuickSettings, cx),
             Step::Grab => self
                 .lesson_screen(cx)
                 .is_some_and(|s| ui::docked(cx) != Some(s)),
@@ -649,11 +773,11 @@ impl Dashboard {
                 .lesson_screen(cx)
                 .is_some_and(|s| ui::docked(cx) == Some(s)),
             Step::NavBar => self.lesson_screen(cx).is_none(),
-            Step::Launcher => self.current(cx) == Some(Page::Launcher),
+            Step::Launcher => self.showing(Page::Launcher, cx),
             Step::Pick | Step::Recall => self.practice_shown(cx),
             Step::Minimize => self.practice().is_some_and(|p| self.stashed(p)),
             // 練習用のウィンドウの課題は、終えたときに印を付ける（[`Self::practice_done`]）。
-            Step::Intro | Step::Bar | Step::Menu | Step::Operate | Step::Done => false,
+            Step::Intro | Step::Bar | Step::Ring | Step::Menu | Step::Operate | Step::Done => false,
         }
     }
 
@@ -662,7 +786,12 @@ impl Dashboard {
         let Some(t) = &self.tutorial else {
             return Default::default();
         };
-        let bar = self.panel;
+        // ボタンが並ぶパネル（コンパクトではコンポーズモードのパネル）。
+        let bar = if t.compact {
+            self.compose.unwrap_or(self.panel)
+        } else {
+            self.panel
+        };
         let nav = |owner: PanelId| cx.global::<PanelControl>().nav_bars.get(&owner).copied();
         let ids = |ids: &[&str]| {
             ids.iter()
@@ -678,7 +807,8 @@ impl Dashboard {
         match t.step {
             Step::Intro | Step::Done => {}
             Step::Bar => (f.lit, f.marks) = (vec![bar], ids(&["dashboard-bar"])),
-            Step::Toggle => (f.lit, f.toggle) = (vec![bar], true),
+            Step::Ring => f.lit = vec![bar],
+            Step::Toggle => (f.lit, f.toggle) = ([bar].into_iter().chain(screen).collect(), true),
             Step::Menu => (f.lit, f.marks) = (vec![bar], ids(&["dashboard-menu"])),
             Step::QuickSettings => {
                 (f.lit, f.spots) = (vec![bar], ids(&["dashboard-quick-settings"]))
@@ -726,8 +856,12 @@ impl Dashboard {
                 scrolled: false,
             }
         })
-        // 映した画面と同じく、ドッキングスロットに合わせて正面に置く。
-        .in_view(SCREEN_POSE)
+        // 映した画面と同じく、ドッキングスロットに合わせて正面に置く（コンパクトでは画面が立つ所）。
+        .in_view(if compact(cx) {
+            screen_placed(cx)
+        } else {
+            SCREEN_POSE
+        })
         .sized(SIZE_M, RES_PX)
         .titled("tutorial.practice_title")
         .dockable()
@@ -784,9 +918,9 @@ fn progress_digits(window: &Window) -> Pixels {
     design::font::width("00", PROGRESS_PX, FontWeight::BOLD, window)
 }
 
-/// 進み具合（番号の箱と全体の数）の幅。見出しの行の右をこれだけ空ける。
-fn progress_width(window: &Window) -> Pixels {
-    let total = format!("/{}", STEPS.len() - 2);
+/// 進み具合（番号の箱と全体の数）の幅。見出しの行の右をこれだけ空ける。`steps` は手順の並び。
+fn progress_width(steps: &[Step], window: &Window) -> Pixels {
+    let total = format!("/{}", steps.len() - 2);
     progress_digits(window)
         + px(spacing::XS)
         + design::font::width(total, font_size::MD, FontWeight::NORMAL, window)
@@ -811,7 +945,14 @@ fn shortcut(cx: &App) -> (Controller, Vec<&'static str>, Option<SharedString>) {
 /// 手順 `step` のページの中身（アイコン・見出し・説明・コントローラの画像）。ページを移ると、ウィザードと同じく
 /// 横に滑って入れ替わる（[`components::navigation`]）。下の帯と進み具合はページの外に置き、滑らせない。
 /// `entered` は今の手順に入った時刻（寄って映すコントローラが現れる動きの起点。抜けていくページは `None`）。
-fn page(step: Step, entered: Option<Instant>, window: &Window, cx: &mut App) -> AnyElement {
+/// `compact` ならコンパクトのスタイルの文言と手順の並びにする。
+fn page(
+    step: Step,
+    entered: Option<Instant>,
+    compact: bool,
+    window: &Window,
+    cx: &mut App,
+) -> AnyElement {
     let theme = Theme::current(cx);
     let (left, parts, name) = shortcut(cx);
     let hand = ui::settings(cx).dominant_hand.hand();
@@ -826,6 +967,7 @@ fn page(step: Step, entered: Option<Instant>, window: &Window, cx: &mut App) -> 
         step,
         name.as_deref(),
         clicks.as_ref().map(|(r, m)| (r.as_ref(), m.as_ref())),
+        compact,
         cx,
     );
     let frame = div()
@@ -894,7 +1036,7 @@ fn page(step: Step, entered: Option<Instant>, window: &Window, cx: &mut App) -> 
                             .flex()
                             .items_center()
                             .gap(px(spacing::MD))
-                            .pr(progress_width(window) + px(spacing::LG))
+                            .pr(progress_width(steps(compact), window) + px(spacing::LG))
                             .child(
                                 design::icon(step.icon())
                                     .size(px(TITLE_ICON_PX))
@@ -946,17 +1088,18 @@ impl Render for Coach {
         let theme = Theme::current(cx);
         let state = self.dashboard.upgrade().and_then(|d| {
             let t = d.read(cx).tutorial.as_ref()?;
-            Some((t.step, t.entered, t.done, t.hint, t.from))
+            Some((t.step, t.entered, t.done, t.hint, t.from, t.compact))
         });
-        let Some((step, entered, done, hint, from)) = state else {
+        let Some((step, entered, done, hint, from, compact)) = state else {
             return div();
         };
+        let list = steps(compact);
         // ダッシュボードを閉じている間は、ボタンを置かず開き方だけを出す（左手のコントローラを寄って映す）。
         if hint {
             let (left, parts, name) = shortcut(cx);
             let text = match name.as_ref() {
-                Some(button) => i18n::tf(cx, "tutorial.reopen", &[("button", button)]),
-                None => i18n::t(cx, "tutorial.reopen_any"),
+                Some(button) => i18n::tf(cx, &text_key("reopen", compact), &[("button", button)]),
+                None => i18n::t(cx, &text_key("reopen_any", compact)),
             };
             return components::wizard_panel(&theme)
                 .debug_selector(|| "tutorial-hint".into())
@@ -993,13 +1136,13 @@ impl Render for Coach {
             if back {
                 |d, cx| {
                     if let Some(step) = d.tutorial_step() {
-                        d.tutorial_go(step.back(), cx)
+                        d.tutorial_go(step.back(d.tutorial_steps(cx)), cx)
                     }
                 }
             } else {
                 |d, cx| {
                     if let Some(step) = d.tutorial_step() {
-                        d.tutorial_go(step.next(), cx)
+                        d.tutorial_go(step.next(d.tutorial_steps(cx)), cx)
                     }
                 }
             }
@@ -1013,7 +1156,7 @@ impl Render for Coach {
             .map(|f| {
                 let elapsed = design::drive::now().saturating_duration_since(entered);
                 let k = design::animation::progress(elapsed, PROGRESS_SLIDE_MS).min(1.0);
-                let up = f.number() < step.number();
+                let up = f.number(list) < step.number(list);
                 (f, design::animation::Motion::Enter.ease(k), up)
             })
             .filter(|&(_, k, _)| k < 1.0);
@@ -1038,11 +1181,13 @@ impl Render for Coach {
         let progress = (![Step::Intro, Step::Done].contains(&step)).then(|| {
             let sign = |up: bool| if up { 1.0 } else { -1.0 };
             let current = match slide {
-                Some((_, k, up)) => number(step.number(), sign(up) * (1.0 - k) * PROGRESS_PX, k),
-                None => number(step.number(), 0.0, 1.0),
+                Some((_, k, up)) => {
+                    number(step.number(list), sign(up) * (1.0 - k) * PROGRESS_PX, k)
+                }
+                None => number(step.number(list), 0.0, 1.0),
             };
-            let leaving =
-                slide.map(|(f, k, up)| number(f.number(), -sign(up) * k * PROGRESS_PX, 1.0 - k));
+            let leaving = slide
+                .map(|(f, k, up)| number(f.number(list), -sign(up) * k * PROGRESS_PX, 1.0 - k));
             div()
                 .debug_selector(|| "tutorial-progress".into())
                 .absolute()
@@ -1065,7 +1210,7 @@ impl Render for Coach {
                     div()
                         .text_size(px(font_size::MD))
                         .text_color(rgba(theme.neutral_text_low))
-                        .child(format!("/{}", STEPS.len() - 2)),
+                        .child(format!("/{}", list.len() - 2)),
                 )
         });
         // 操作を案内する手順では、「次へ」の左に「やってみましょう」を出し、操作をしたら「できました」に替える
@@ -1140,13 +1285,16 @@ impl Render for Coach {
             }
         };
         // ページの中身だけをウィザードと同じく横に滑らせる（手順の番号までを積み、進むと積み、戻ると下ろす）。
-        let at = STEPS.iter().position(|&s| s == step).unwrap_or(0);
+        let at = list.iter().position(|&s| s == step).unwrap_or(0);
         let stack: Vec<usize> = (0..=at).collect();
         let pages = components::navigation(
             &theme,
             "tutorial-nav",
             &stack,
-            move |&i, window, cx| page(STEPS[i], (STEPS[i] == step).then_some(entered), window, cx),
+            move |&i, window, cx| {
+                let shown = (list[i] == step).then_some(entered);
+                page(list[i], shown, compact, window, cx)
+            },
             |_, _| {},
         )
         .without_swipe_back();

@@ -134,6 +134,8 @@ Overlay::{
     set_parent,        // 親子関係の設定
     set_hidden,        // 不可視化の切り替え
     set_isolation,     // 表示を指定したパネルに限り、レーザーと操作を止める（カーネルの AGENT.md の「表示を限る仕組み」）
+    set_summoned,      // 呼び出しを始める・終える（カーネルの AGENT.md の「呼び出しに従うパネル」）
+    set_follow_summon, // 呼び出しに従うパネルにする
     set_nav_bar,       // ナビゲーションバーの関連付け
     set_veil,          // 空間暗転（ベール）の有効化
     set_dimmed,        // 子が無くても暗くする（案内中）

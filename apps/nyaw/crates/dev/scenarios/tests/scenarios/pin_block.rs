@@ -4,7 +4,7 @@
 
 use gpui::TestAppContext;
 use testing::Testing;
-use testkit::{Driver, VrKit, on_every_runtime};
+use testkit::{Driver, Pose, Quat, Vec3, VrKit, on_every_runtime};
 use ui::NavMenu;
 
 /// Spawned Testing panel and its navigation bar.
@@ -31,7 +31,7 @@ fn moves(kit: &mut VrKit<Testing>) -> bool {
 
 #[gpui::test]
 fn a_pinned_panel_works_but_does_not_move_unless_the_dashboard_is_open(cx: &mut TestAppContext) {
-    // Panel 0 stands in for the dashboard once it is the dock.
+    // Panel 0 stands in for the dashboard: summoning is what showing the dashboard does.
     let mut kit = scenarios::vr(cx, |_, _| Testing::new(0));
     kit.click("spawn-panel").step();
     choose(&mut kit, 3, "nav-pin");
@@ -41,19 +41,17 @@ fn a_pinned_panel_works_but_does_not_move_unless_the_dashboard_is_open(cx: &mut 
     assert_eq!(kit.read(|t| t.clicks), 1, "still takes the laser");
     assert!(!moves(&mut kit), "not grabbed");
 
-    // With the dashboard open it can be grabbed, and it is locked again when the dashboard goes.
-    kit.app(|cx| cx.default_global::<ui::PanelControl>().dock = Some((0, 0.0)));
+    // With the dashboard open it can be grabbed, and it is locked again, but stays, when the dashboard goes.
+    kit.app(|cx| ui::summon(0, true, cx));
     kit.step().step();
     assert!(!kit.kernel.panel(OWNER).locked);
     assert!(moves(&mut kit), "grabbed while the dashboard is open");
-    kit.kernel.apply(0, kernel::PanelCommand::Hide(true));
+    kit.app(|cx| ui::summon(0, false, cx));
     kit.step().step();
     assert!(kit.kernel.panel(OWNER).locked);
-    kit.kernel.apply(0, kernel::PanelCommand::Hide(false));
-    kit.step().step();
+    assert!(!kit.kernel.panel(OWNER).hidden, "a pinned panel stays");
 
     // Unpinning lets it be grabbed again.
-    kit.app(|cx| cx.default_global::<ui::PanelControl>().dock = None);
     choose(&mut kit, 4, "nav-pin");
     assert!(!kit.kernel.panel(OWNER).locked);
 }
@@ -75,12 +73,42 @@ fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
     assert!(kit.kernel.panel(BAR).input_blocked);
 
     // With the dashboard open the bar works, so the block can be lifted.
-    kit.app(|cx| cx.default_global::<ui::PanelControl>().dock = Some((0, 0.0)));
+    kit.app(|cx| ui::summon(0, true, cx));
     kit.step().step();
     choose(&mut kit, 4, "nav-block");
     assert!(!kit.kernel.panel(OWNER).input_blocked);
     kit.panel(OWNER).click("click-me");
     assert_eq!(kit.read(|t| t.clicks), 1);
+}
+
+/// An unpinned panel hides when the dashboard goes. Opening it again after turning around brings the panel back in front of
+/// the head, where it was before the turn; a minimized one stays minimized.
+#[gpui::test]
+fn an_unpinned_panel_comes_back_in_front_of_the_turned_head(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| Testing::new(0));
+    kit.click("spawn-panel").step();
+    kit.app(|cx| ui::summon(0, true, cx));
+    kit.step();
+    let head = kit.kernel.hmd().leveled();
+    let before = head.inverse() * kit.kernel.panel(OWNER).pose;
+    kit.app(|cx| ui::summon(0, false, cx));
+    kit.step();
+    assert!(kit.kernel.panel(OWNER).hidden);
+
+    kit.kernel.subsystems.backend.frame.hmd = Pose::new(
+        Vec3::new(0.5, 1.6, 0.0),
+        Quat::from_rotation_y(std::f32::consts::PI),
+    );
+    kit.step();
+    kit.app(|cx| ui::summon(0, true, cx));
+    kit.step();
+    let p = kit.kernel.panel(OWNER);
+    assert!(!p.hidden);
+    let after = kit.kernel.hmd().leveled().inverse() * p.pose;
+    assert!(
+        after.position.distance(before.position) < 1e-3,
+        "same place seen from the head: {before:?} {after:?}"
+    );
 }
 
 /// Pointing at "Placement…" opens its menu beside the "…" menu, to the right where there is room, with their bottoms lined

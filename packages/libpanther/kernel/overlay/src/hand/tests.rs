@@ -177,6 +177,40 @@ fn the_open_top_lets_the_laser_through() {
     assert_eq!(kinds(&ov.tick(&mut vr)), [PointerEvent::Move { pos }]);
 }
 
+/// 丸いパネルは、内接円の外（角）ではレーザーが素通りし、円の中では当たる。
+#[test]
+fn a_round_panel_lets_the_laser_through_its_corners() {
+    let (mut vr, mut ov) = setup();
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(-0.4, 0.4, 0.0), Quat::IDENTITY),
+        &[],
+    );
+    ov.set_round(0, true);
+    assert_eq!(kinds(&ov.tick(&mut vr)), []);
+    ov.set_round(0, false);
+    assert!(matches!(
+        kinds(&ov.tick(&mut vr))[..],
+        [PointerEvent::Move { .. }]
+    ));
+}
+
+/// 丸いパネルでも、円の中（角に近い所も含む）には当たる。
+#[test]
+fn a_round_panel_is_hit_inside_its_circle() {
+    let (mut vr, mut ov) = setup();
+    controller(
+        &mut vr,
+        Pose::new(Vec3::new(-0.3, 0.3, 0.0), Quat::IDENTITY),
+        &[],
+    );
+    ov.set_round(0, true);
+    assert!(matches!(
+        kinds(&ov.tick(&mut vr))[..],
+        [PointerEvent::Move { .. }]
+    ));
+}
+
 #[test]
 fn emulated_pointer_is_not_smoothed() {
     let (mut vr, mut ov) = setup();

@@ -125,6 +125,10 @@ pub struct Panel {
     pub hidden: bool,
     /// 自身への非表示要求。親による非表示とは別に保持する。
     hidden_self: bool,
+    /// 呼び出しに従う（[`Overlay::set_follow_summon`]）。呼び出しを終えると隠れ、次の呼び出しで頭の前に置き直される。
+    pub follows_summon: bool,
+    /// 呼び出しを終えたために隠している間の、呼び出したときの頭の向きから見た姿勢（[`Overlay::set_summoned`]）。
+    stashed: Option<Pose>,
     /// 出し直したが、新しい絵を待っていてまだ見せていない（待ち始めた時刻）。隠している間は描き直さないので、
     /// 手元の絵は隠す前のもの。絵が届くか [`REVEAL_WAIT`] が過ぎたら見せる。
     pub awaiting: Option<Instant>,
@@ -151,6 +155,8 @@ pub struct Panel {
     pub pass_through: bool,
     /// 上端からこの高さ（px）までは何も描いていないので、レーザーが素通りする（[`Overlay::set_open_top`]）。
     pub open_top: f32,
+    /// 面に内接する円（楕円）の外は何も描いていないので、レーザーが素通りする（[`Overlay::set_round`]）。
+    pub round: bool,
     /// 中身が入力を受けない（[`Overlay::set_input_blocked`]）。レーザーは指し、掴む・角で大きさを変える操作はできる。
     /// 面に重ねた子（[`Parent::over`]）も同じ。
     pub input_blocked: bool,
@@ -625,6 +631,9 @@ pub struct Overlay {
     left: Vec<UiEvent>,
     /// 表示を限っている間、残すパネル（[`Overlay::set_isolation`]）。`None` なら限らない。
     isolation: Option<Vec<PanelId>>,
+    /// 呼び出し中か（[`Overlay::set_summoned`]）と、呼び出したときの頭の向き。
+    summoned: bool,
+    summon_head: Pose,
 }
 
 /// 空間全体の暗転幕（[`Overlay::set_veil`]）。

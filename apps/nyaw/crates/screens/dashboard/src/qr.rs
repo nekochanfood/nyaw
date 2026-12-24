@@ -20,7 +20,8 @@ use kernel::vr::{MirrorImage, Pose, Vec2, Vec3};
 use kernel::{Capture, LazyFollow, PanelCommand, PanelId};
 use ui::{PanelControl, PanelSpec, commands};
 
-use crate::{Dashboard, hide};
+use crate::compose::end_compose;
+use crate::{Dashboard, compact, hide};
 
 mod rounded;
 
@@ -86,6 +87,10 @@ impl Dashboard {
         self.qr.decoding = false;
         self.close_reading(cx);
         hide(self.panel, cx);
+        // コンパクトでは、バーを隠す代わりにコンポーズモードを終える（両手で枠を作れるように）。
+        if compact(cx) {
+            end_compose(cx);
+        }
         self.qr.round += 1;
         cx.default_global::<PanelControl>().captures.clear();
         self.qr.scan = Some(Scan {
@@ -119,7 +124,8 @@ impl Dashboard {
         for panel in std::mem::take(&mut self.qr.closing) {
             commands(panel, [PanelCommand::Close], cx);
         }
-        let hidden = self.hidden(cx);
+        // コンパクトでは、コンポーズモードを開いたのをダッシュボードを開いたのと同じに扱う。
+        let hidden = self.closed_now(cx);
         // 読んでいる間にダッシュボードを開いたら、やめたものとして、その回の結果を出さない（閉じ直しても出さない）。
         if self.qr.decoding && !hidden {
             self.qr.decoding = false;
@@ -183,7 +189,7 @@ impl Dashboard {
                             return;
                         }
                         d.qr.decoding = false;
-                        if d.hidden(cx) {
+                        if d.closed_now(cx) {
                             d.show_qr_result(outcome, image, cx);
                         } else {
                             d.close_reading(cx);

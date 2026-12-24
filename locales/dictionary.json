@@ -204,6 +204,21 @@
     "ja": { "use": "フォーカスモード", "partOfSpeech": "Noun", "avoid": ["フォーカス・モード", "集中モード"] }
   },
   {
+    "note": "ダッシュボードのスタイルのひとつ。ショートカットの二回押しで正面にダッシュボードのバーを出す（既定）",
+    "en": { "use": "Immersive", "partOfSpeech": "Adjective" },
+    "ja": { "use": "イマーシブ", "partOfSpeech": "Noun", "avoid": ["没入型"] }
+  },
+  {
+    "note": "ダッシュボードのスタイルのひとつ。ショートカットの二回押しで手首の時計の周りにボタンを出す",
+    "en": { "use": "Compact", "partOfSpeech": "Adjective" },
+    "ja": { "use": "コンパクト", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "コンパクトのスタイルで、手首の時計の周りにボタンが出ている状態",
+    "en": { "use": "Compose mode", "partOfSpeech": "Noun" },
+    "ja": { "use": "コンポーズモード", "partOfSpeech": "Noun", "avoid": ["コンポーズ・モード"] }
+  },
+  {
     "note": "ダッシュボードの開閉などに割り当てる操作",
     "en": { "use": "Shortcut", "partOfSpeech": "Noun" },
     "ja": { "use": "ショートカット", "partOfSpeech": "Noun", "avoid": ["ショート・カット"] }
@@ -403,7 +418,7 @@
     "ja": { "use": "一時停止する", "partOfSpeech": "Verb" }
   },
   {
-    "note": "panel.menu.pin の「ピン留め」。ダッシュボードを閉じている間、画面をつかんで動かせないようにする",
+    "note": "panel.menu.pin の「ピン留め」。ダッシュボードを閉じても画面を隠さず、閉じている間は画面をつかんで動かせないようにする",
     "en": { "use": "Pin", "avoidInContext": ["Lock", "Unpin"], "partOfSpeech": "Verb" },
     "ja": { "use": "ピン留めする", "avoid": ["アンピン"], "avoidInContext": ["ロック", "固定"], "partOfSpeech": "Verb" }
   },

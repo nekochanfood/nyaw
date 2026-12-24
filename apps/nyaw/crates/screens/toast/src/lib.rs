@@ -194,6 +194,8 @@ impl Toast {
         let dock = ctl
             .dock
             .filter(|(bar, _)| status(*bar).is_some_and(|s| !s.hidden && !s.closed));
+        let composing = ctl.summoned
+            && preferences::get(cx).dashboard_style == preferences::DashboardStyle::Compact;
         let center = cx
             .try_global::<ui::notification::Center>()
             .and_then(|c| c.panel);
@@ -201,6 +203,8 @@ impl Toast {
             dashboard: dock.is_some(),
             center: dock.is_some() && center.is_some() && ui::docked(cx) == center,
             gazing: status(self.wrist).is_some_and(|s| s.gazed),
+            // コンパクトのコンポーズモードの間は、手首の上に出さない（上の弧のボタンと重なる）。
+            wrist_busy: composing,
             // 案内の最中も、通知で案内を遮らないよう保留する。フォーカスモードの間も保留する（読んでいない通知として残す）。
             lockdown: ctl.settings.lockdown || ui::tour::running(cx) || ui::focus_mode(cx),
         };

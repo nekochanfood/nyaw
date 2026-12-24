@@ -377,6 +377,22 @@ impl<'de> Deserialize<'de> for WristChoice {
     }
 }
 
+/// ダッシュボードのスタイル（`immersive` / `compact`）。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum DashboardStyle {
+    /// ショートカットの二回押しで、正面にダッシュボードのバーを出す。
+    #[default]
+    Immersive,
+    /// ショートカットの二回押しで、手首の文字盤の周りにボタンを出す（コンポーズモード）。画面は、はめずに独立して開く。
+    Compact,
+}
+
+impl DashboardStyle {
+    /// 選ぶ画面に並べる順。
+    pub const ALL: [Self; 2] = [Self::Immersive, Self::Compact];
+}
+
 /// 通知を視界の端に表示する位置（HUD。`top_left` / `top` / `top_right` / `left` / `right` / `bottom_left` / `bottom` /
 /// `bottom_right`）。視界の上下左右の端と四隅の 8 か所。配置は通知画面が行う。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
