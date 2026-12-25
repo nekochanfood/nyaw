@@ -372,7 +372,7 @@ fn failed_external_submit_keeps_waiting_for_a_picture() {
     vr.backend.import = Some(Default::default());
     vr.backend.reject_external = true;
     assert!(
-        ov.submit_external(&mut vr.backend, 0, Arc::new(image.unwrap()))
+        ov.submit_external(&mut vr.backend, 0, Arc::new(image.unwrap()), true)
             .is_err()
     );
     assert_eq!(ov.panel(0).awaiting, awaiting);
@@ -433,7 +433,7 @@ fn failed_external_submit_keeps_the_brightness_of_the_last_picture() {
     vr.backend.import = Some(Default::default());
     vr.backend.reject_external = true;
     assert!(
-        ov.submit_external(&mut vr.backend, 0, Arc::new(image.unwrap()))
+        ov.submit_external(&mut vr.backend, 0, Arc::new(image.unwrap()), true)
             .is_err()
     );
     assert!((vr.backend.overlays[0].tint - 0.5).abs() < 1e-6);

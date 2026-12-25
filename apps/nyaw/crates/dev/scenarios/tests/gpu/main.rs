@@ -39,6 +39,8 @@ mod rotation;
 mod round_clip;
 mod settings_hover;
 mod setup_intro;
+mod shared_frames;
+mod shared_steamvr;
 mod stress;
 mod stroke_caps;
 mod superellipse;
@@ -72,6 +74,8 @@ const EXACT: &[&str] = &[
     "keyboard_shots",
     "settings_hover",
     "redraw_idle",
+    // SteamVR を起動する
+    "shared_steamvr",
 ];
 
 const CASES: &[Case] = &[
@@ -109,6 +113,8 @@ const CASES: &[Case] = &[
     ("round_clip", || report(round_clip::main)),
     ("settings_hover", || report(settings_hover::main)),
     ("setup_intro", || report(setup_intro::main)),
+    ("shared_frames", || report(shared_frames::main)),
+    ("shared_steamvr", || report(shared_steamvr::main)),
     ("stress", || report(stress::main)),
     ("stroke_caps", || report(stroke_caps::main)),
     ("superellipse", || report(superellipse::main)),

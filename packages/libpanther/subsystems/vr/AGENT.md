@@ -90,12 +90,15 @@ Linux の OpenXR は [明示 API Layer](../../../../apps/nyaw/installer/openxr-q
 
 ## 描画転送と現在の制約
 
-- **フレームバッファ転送**: GPUI の描画結果を CPU 側へ読み戻し、更新差分が存在する場合に GPU のテクスチャへ再転送してランタイムへ渡す。OpenXR と Linux の OpenVR は Vulkan のイメージ（`src/gpu.rs`、1024×768 解像度で約 1.6ms）、Windows の OpenVR は D3D11 のテクスチャ（`src/openvr/d3d11.rs`）を使う。GPUI の Direct3D / Vulkan テクスチャをゼロコピーで直接共有する経路は未実装である。
+- **フレームバッファ転送**: GPUI の描画結果を CPU 側へ読み戻し、更新差分が存在する場合に GPU のテクスチャへ再転送してランタイムへ渡す。OpenXR と Linux の OpenVR は Vulkan のイメージ（`src/gpu.rs`、1024×768 解像度で約 1.6ms）、Windows の OpenVR は D3D11 のテクスチャ（`src/openvr/d3d11.rs`）を使う。次の共有テクスチャを使えない環境（Linux、novr、描く GPU がランタイムの GPU と違う PC など）の経路である。
+- **UI の共有テクスチャの受け渡し（Windows）**: UI の描画結果を、CPU を通さずに D3D11 の共有テクスチャのまま受け取る。受け取れるとき、`import_formats` はその GPU の LUID を `d3d11` で報告する。書いた側の GPU の仕事が終わるのは、keyed mutex で GPU の上で待つ。開いたテクスチャは使い回し、書き込み元が捨てたら手放す。
+  - OpenVR は、自分の D3D11 デバイスで開いたテクスチャをそのまま `SetOverlayTexture` へ渡す（`src/openvr/d3d11.rs`）。SteamVR はその中で写すので、戻った後に書き換えても表示中の絵は変わらない。Iris Xe で、1 枚を渡す時間は大きさによらず約 0.3ms（読み戻した画素の再転送は 1920×1080 で約 1.7ms、3840×2160 で約 5.4ms）。SteamVR の側のテクスチャも BGRA になるため、`GetOverlayImageData`（`openvr_overlay_image`）は B・G・R・A の順で返す。
+  - OpenXR は、Vulkan に取り込めるとき（`VK_KHR_external_memory_win32` と `VK_KHR_win32_keyed_mutex`）、次の取り込みと同じ描画でスワップチェーンのイメージへ書き写す。CPU からは画素を加工できないため、不透明度と明るさを合成できないランタイム（color_scale_bias 拡張なし）では報告しない。
 - **Windows の SteamVR には Vulkan のイメージを渡さない**: SteamVR 2.19 は、Vulkan で渡された絵を写すために、縮小版付きの D3D11 の共有テクスチャをアプリの Vulkan デバイスに取り込む。Intel Iris Xe（ドライバー 32.0.101.7088）では、大きさによって（448×448、400×400、540×300 など）絵が届かず、次の `vkQueueSubmit` がデバイスの喪失で失敗し、以後どのオーバーレイも更新できなくなる。安全な大きさの規則は無い（幅を 128 の倍数にしても 128×512 と 384×192 が失敗した）。D3D11 で渡せば取り込みが起きない。`runtimes` テストの `every_size_reaches_runtime` が、これらの大きさが届くことを確かめる。
 - **表示サーバーの画像の取り込み（Linux）**: 画面の配信では、表示サーバーの画像（[`pixels`](../../foundation/pixels/AGENT.md) の `ExternalImage`）を CPU で並べ替えずに取り込む（`VrBackend::import_formats` / `submit_overlay_external`、`src/gpu/import.rs`）。DMA-BUF は DRM 修飾子付きの VkImage として、共有メモリはテクセルバッファとして読み、全面を覆う三角形 1 枚の描画でオーバーレイのイメージの UNORM のビューへ書き写す（バイトの値をそのまま写す。B と R の並びを揃え、透明度の無い形式は不透明にする）。このビューのため、オーバーレイのイメージと OpenXR のスワップチェーンは可変形式で作る。OpenXR のランタイムが可変形式を作れない場合は可変形式なしで作り、以後は取り込める形式を報告せず、可変形式でないスワップチェーンへの取り込みはエラーにする。
   - 取り込める形式（`import_formats`）に合う画像でも、大きさの上限（テクセルバッファの要素数）やドライバの拒否で取り込めないことがある。その場合は `submit_overlay_external` がエラーを返し、呼び出し側が RGBA の経路へ切り替える。
-  - 取り込みの拡張（`VK_EXT_external_memory_dma_buf`、`VK_EXT_image_drm_format_modifier`、`VK_EXT_external_memory_host` など）は、Linux で GPU が対応している場合に限り有効にする。Windows の OpenVR は取り込まない（`import_formats` は `None`）。
-  - 表示サーバーは少数のバッファを順に使うため、取り込んだ DMA-BUF は inode と配置で引いて使い回し、使うたびに外部のキューから所有を移す。2 秒使われないもの、または 16 を超えたものは手放す。
+  - 取り込みの拡張（`VK_EXT_external_memory_dma_buf`、`VK_EXT_image_drm_format_modifier`、`VK_EXT_external_memory_host` など）は、GPU が対応している場合に限り有効にする。どれにも対応しない GPU では、オーバーレイのイメージは可変形式にしない。
+  - 表示サーバーは少数のバッファを順に使うため、取り込んだ DMA-BUF は inode と配置で引いて使い回し、使うたびに外部のキューから所有を移す。2 秒使われないもの、または 64 を超えたものは手放す。
   - 取り込みの資源と画像は自分の送信が完了したら手放し、バッファを表示サーバーへ返す。完了は毎フレームの `poll` で待たずに確かめる。次の転送を待ってから手放す方式では、配信の画像しか送らない間に PipeWire のバッファ（4 枚）がすべて手元に残り、配信が止まった。
   - SteamVR（null ドライバ）で 1920×1080 の KDE の画面を portal 経由で配信したとき、1 フレームの送信にかかるメインスレッドの時間は、RGBA の転送で平均 0.97ms、取り込みで平均 0.16ms（使い回しが効いた後は約 0.08ms。各バッファの初回の取り込みは 3〜7ms）だった。
 - **OpenXR のセッションの種類**（`OpenXrMode`）: `--openxr-overlay` は `XR_EXTX_overlay` のセッション、`--openxr-standalone` はオーバーレイ拡張を使わない通常のセッション（主アプリ）を作る（`openxr.rs` の `connect`）。指定がなければ自動で決める。オーバーレイのセッションを作って約 1.5 秒のあいだイベントを処理し、`MainSessionVisibilityChangedEXTX` が届けば主アプリが有るのでそのまま使い、届かなければセッションを閉じて主アプリとして作り直す。このイベントは、主アプリが有るときだけ WiVRn が送ることを実機で確かめた。送らないランタイムで切り替えると起動中のゲームを置き換えるため、自動で主アプリとして起動するのは確かめたランタイム（`STANDALONE_RUNTIMES`、WiVRn）だけで、ほかはオーバーレイになる。判定は起動時に一度だけで、実行中には切り替えない。

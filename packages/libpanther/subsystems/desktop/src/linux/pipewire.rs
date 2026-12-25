@@ -782,6 +782,7 @@ mod tests {
                 (PixelFormat::Rgba, vec![3]),
             ],
             host_alignment: Some(4096),
+            ..Default::default()
         };
         let pods = format_pods(Some(&import));
         assert_eq!(pods.len(), 2 + FORMATS.len());

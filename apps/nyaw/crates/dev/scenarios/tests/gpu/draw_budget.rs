@@ -86,8 +86,20 @@ pub fn main() -> ExitCode {
 }
 
 fn scenario(renders: &Renders) {
-    // 起動と、時間の見積もりのない最初の描画を除く。
-    std::thread::sleep(Duration::from_secs(3));
+    // 起動と、時間の見積もりのない最初の描画を除く。ウィンドウは、開いたときに上限によらず 1 回ずつ描かれる。起動に掛かる時間は
+    // PC によって違うので、どのパネルも数回描かれるまで待つ。
+    let start = Instant::now();
+    let settled = || {
+        let renders = renders.lock().unwrap();
+        (0..PANELS).all(|id| renders.iter().filter(|r| r.0 == id).count() > 3)
+    };
+    while !settled() {
+        assert!(
+            start.elapsed() < common::TIMEOUT * 4,
+            "every panel is drawn"
+        );
+        std::thread::sleep(Duration::from_millis(100));
+    }
     let from = Instant::now();
     std::thread::sleep(Duration::from_secs(4));
     let to = Instant::now();

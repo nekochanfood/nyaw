@@ -2,15 +2,15 @@
 
 層: 0 基盤
 
-表示サーバーが書き込んだ画像を、CPU で並べ替えずに GPU へ取り込むための型を定義する。画面を取り込む [`desktop`](../../subsystems/desktop/AGENT.md) が作り、VR ランタイムへ送る [`vr`](../../subsystems/vr/AGENT.md) が読み出す。両者の一方が他方に依存しないよう、依存を持たないクレートに分ける。
+表示サーバーや UI の描画が書き込んだ画像を、CPU で並べ替えずに GPU へ取り込むための型を定義する。画面を取り込む [`desktop`](../../subsystems/desktop/AGENT.md) と UI を描く [`rendering`](../../subsystems/rendering/AGENT.md) が作り、VR ランタイムへ送る [`vr`](../../subsystems/vr/AGENT.md) が読み出す。作る側と読む側が互いに依存しないよう、依存を持たないクレートに分ける。
 
-層 0 のクレートの中で OS 限定の型を持つのはこのクレートだけである。`Memory::DmaBuf` は Linux の DMA-BUF を表し、`#[cfg(target_os = "linux")]` で切り替える。共有する型に fd を含める必要があるため、基盤層の例外とする。
+層 0 のクレートの中で OS 限定の型を持つのはこのクレートだけである。`Memory::DmaBuf` は Linux の DMA-BUF、`Memory::D3d11` は Windows の D3D11 の共有テクスチャを表し、`#[cfg(...)]` で切り替える。共有する型に fd やハンドルを含める必要があるため、基盤層の例外とする。
 
 ## 主な公開 API
 
 ```rust
 PixelFormat;    // 画素の並び（DRM の fourcc との対応）
-Memory;         // 画像の置き場所（DMA-BUF か共有メモリ）
+Memory;         // 画像の置き場所（DMA-BUF、共有メモリ、D3D11 の共有テクスチャ）
 HostMemory;     // 共有メモリ上の画像の位置
 ExternalImage;  // 書き込み元へ返すまで保持する画像
 ImportFormats;  // GPU が取り込める形式

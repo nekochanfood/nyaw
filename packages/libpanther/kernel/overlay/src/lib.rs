@@ -373,6 +373,11 @@ impl Panel {
         self.surface.sort()
     }
 
+    /// 持っている外部の画像を、ランタイムが取り込めなかった（[`Surface::refused`]）。
+    pub fn refused(&self) -> bool {
+        self.surface.refused()
+    }
+
     /// 重なる下のパネルより手前にするために、要望の位置から手前へずらした量（m）。
     pub fn lifted(&self) -> f32 {
         self.lift

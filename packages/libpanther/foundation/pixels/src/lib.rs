@@ -1,5 +1,5 @@
-//! 表示サーバーが書き込んだ画像を、CPU で並べ替えずに GPU へ取り込むための型。画面を取り込む側（`desktop`）と、
-//! VR ランタイムへ送る側（`vr`）が受け渡す。アイコンとカーソルの絵の型も持つ。
+//! 表示サーバーや UI の描画が GPU・共有メモリに書き込んだ画像を、CPU で並べ替えずに GPU へ取り込むための型。
+//! 画面を取り込む側（`desktop`）・UI を描く側（`rendering`）と、VR ランタイムへ送る側（`vr`）が受け渡す。アイコンとカーソルの絵の型も持つ。
 
 use std::{
     fmt,
@@ -79,6 +79,10 @@ pub enum Memory {
     },
     /// CPU から読める共有メモリ（XSHM、wl_shm、PipeWire の memfd）。
     Host(HostMemory),
+    /// D3D11 の共有テクスチャ（NT ハンドル、keyed mutex 付き）。書く側も読む側もキー 0 で取得し、キー 0 で手放す。
+    /// 書く側は数枚を順に使い、同じテクスチャには同じハンドルを渡す。
+    #[cfg(windows)]
+    D3d11(Arc<std::os::windows::io::OwnedHandle>),
 }
 
 /// 共有メモリ上の画像の位置。先頭と長さは [`ImportFormats::host_alignment`] の倍数に揃っていると GPU へ取り込める。
@@ -142,7 +146,7 @@ impl HostMemory {
     }
 }
 
-/// 表示サーバーの画像。画像を読み終えるまで書き込み元へ返却しないため、ランタイムは GPU の読み出しが終わるまで
+/// 外部の画像。画像を読み終えるまで書き込み元へ返却しないため、ランタイムは GPU の読み出しが終わるまで
 /// この値を保持する。破棄すると返却する（[`Self::new`] の `release`）。
 pub struct ExternalImage {
     width: u32,
@@ -171,6 +175,8 @@ impl ExternalImage {
         };
         let fits = match &image.memory {
             Memory::Host(host) => host.extent(width, height).is_some(),
+            #[cfg(windows)]
+            Memory::D3d11(_) => true,
             #[cfg(target_os = "linux")]
             Memory::DmaBuf { .. } => true,
         };
@@ -193,8 +199,20 @@ impl ExternalImage {
         &self.memory
     }
 
+    /// 読み終えた後も持ち続けてよい（書き込み元が、返ってくるのを待たない）。
+    pub fn keepable(&self) -> bool {
+        #[cfg(windows)]
+        {
+            matches!(self.memory, Memory::D3d11(_))
+        }
+        #[cfg(not(windows))]
+        {
+            false
+        }
+    }
+
     /// 共有メモリであれば、先頭の画素から最後の画素までのバイト列（行間を含む）と、1 行のバイト数。
-    /// DMA-BUF は CPU から読まない。
+    /// DMA-BUF と共有テクスチャは CPU から読まない。
     pub fn host_bytes(&self) -> Option<(&[u8], usize)> {
         match &self.memory {
             Memory::Host(host) => {
@@ -206,6 +224,8 @@ impl ExternalImage {
             }
             #[cfg(target_os = "linux")]
             Memory::DmaBuf { .. } => None,
+            #[cfg(windows)]
+            Memory::D3d11(_) => None,
         }
     }
 }
@@ -224,6 +244,8 @@ impl fmt::Debug for ExternalImage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let kind = match self.memory {
             Memory::Host(_) => "host",
+            #[cfg(windows)]
+            Memory::D3d11(_) => "d3d11",
             #[cfg(target_os = "linux")]
             Memory::DmaBuf { .. } => "dmabuf",
         };
@@ -251,6 +273,8 @@ pub struct ImportFormats {
     pub dmabuf: Vec<(PixelFormat, Vec<u64>)>,
     /// 共有メモリを取り込めるとき、その先頭と長さの境界（バイト）。
     pub host_alignment: Option<usize>,
+    /// D3D11 の共有テクスチャを取り込めるとき、その GPU（アダプターの LUID）。別の GPU のテクスチャは取り込めない。
+    pub d3d11: Option<[u8; 8]>,
 }
 
 impl ImportFormats {

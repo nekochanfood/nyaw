@@ -3,7 +3,8 @@
 use requests::{InputSource, Motion, tooltip::Tooltips};
 
 use super::{budget::DrawBudget, *};
-use std::collections::HashSet;
+use kernel::vr::ExternalImage;
+use std::{collections::HashSet, sync::Arc};
 
 /// ホバーのみの入力で再描画する間隔の下限（約 40Hz）。
 const HOVER_REDRAW: Duration = Duration::from_millis(25);
@@ -175,6 +176,8 @@ pub fn run_shell(
         cx.spawn(async move |cx| {
             let mut bridges = HashMap::new();
             let mut warned = false;
+            // 描いた絵を読み戻さずに渡す GPU。渡せなければ（描く GPU がランタイムと違うなど）、以後は読み戻して送る。
+            let mut adapter = kernel.shared_adapter();
             // ホバーのみの Move を受け取ったが、まだ再描画していないパネル。
             let mut hover_pending = std::collections::HashSet::new();
             // 描画して読み戻しを発行したが、まだ結果を受け取っていないパネル。
@@ -306,6 +309,13 @@ pub fn run_shell(
                             let _ = cx.update_window(window, |_, window, _| window.remove_window());
                         });
                         continue;
+                    }
+                    // 出し直したオーバーレイが共有の絵を断った。描き直し、読み戻した絵を送る。
+                    if kernel.shared_refused(panel) {
+                        if adapter.is_some() {
+                            stop_sharing(&mut adapter, &"a restored overlay refused the picture");
+                        }
+                        slots.drawn[panel] = None;
                     }
                     // 描画と読み戻し（GPU 完了待ちを含む）は高コストのため、入力・状態の変化があった場合と、
                     // 前回描画から idle[panel] 経過した場合（1 フレームに 1 枚）のみ実行する。
@@ -506,6 +516,13 @@ pub fn run_shell(
                                     state.drawn += 1;
                                     state.drawn
                                 });
+                            if let Some(adapter) = adapter {
+                                from = drawn;
+                                let picture = share(window, adapter);
+                                stages.draw += scene - t;
+                                stages.render += scene.elapsed();
+                                return Some(picture.map(|p| Some(Picture::Shared(p.into()))));
+                            }
                             let previous = pending.remove(&panel);
                             // 読み戻しは GPU 完了を待たず 1 フレーム遅れで返す。描画結果は次のフレームで受け取る。
                             // 前の結果を受け取り済みなら、この描画で返る絵はない（`None`）。
@@ -527,7 +544,7 @@ pub fn run_shell(
                             }
                             stages.draw += scene - t;
                             stages.render += scene.elapsed();
-                            Some(frame)
+                            Some(frame.map(|f| f.map(Picture::Read)))
                         } else if discarding.remove(&panel) {
                             let t = Instant::now();
                             collect(window);
@@ -540,7 +557,7 @@ pub fn run_shell(
                             stages.render += t.elapsed();
                             // 発行した読み戻しを受け取れなかった（GPU の待機や写しの失敗）。失敗として描き直す。
                             lost = frame.is_none() && from.is_some();
-                            frame.map(|f| Ok(Some(f)))
+                            frame.map(|f| Ok(Some(Picture::Read(f))))
                         } else {
                             None
                         }
@@ -567,8 +584,7 @@ pub fn run_shell(
                         // 開直後はウィンドウサイズの反映が間に合わず 1x1 で描画される。送出せず次フレームで再描画する。
                         Some(Ok(Some(f)))
                             if render_sizes.get(&panel).is_some_and(|&(res, lod)| {
-                                (f.width, f.height)
-                                    != ((res.0 >> lod).max(1), (res.1 >> lod).max(1))
+                                f.size() != ((res.0 >> lod).max(1), (res.1 >> lod).max(1))
                             }) =>
                         {
                             slots.drawn[panel] = None;
@@ -581,19 +597,13 @@ pub fn run_shell(
                                 failing.remove(&panel);
                             }
                             slots.drawn[panel] = Some(Instant::now());
-                            // 大きさの合う絵が届いた。読み戻しに失敗した絵があっても、後の絵が届けば数えが進む。
-                            if let (Some(_), Some(from)) = (&f, from) {
-                                cx.update(|cx| {
-                                    if let Some(state) =
-                                        cx.default_global::<PanelControl>().panels.get_mut(&panel)
-                                    {
-                                        state.received = state.received.max(from);
-                                    }
-                                });
-                            }
-                            let same = f
-                                .as_ref()
-                                .is_none_or(|f| slots.last[panel].as_ref() == Some(f));
+                            let mut arrived = f.is_some();
+                            // 共有テクスチャの絵は CPU から比べられない。GPU の中で写すだけなので、同じでも送る。
+                            let same = match &f {
+                                Some(Picture::Read(f)) => slots.last[panel].as_ref() == Some(f),
+                                Some(Picture::Shared(_)) => false,
+                                None => true,
+                            };
                             // 次に描くのは、描く理由があったときだけ。読み戻しの失敗が続くパネルは、絵が届くまで間隔を置いて
                             // 描き直す（`retry`）。
                             if !failing.contains(&panel) {
@@ -602,10 +612,36 @@ pub fn run_shell(
                             // 出し直した後の絵は、前と同じでも待機を解くために送る。
                             if let Some(f) = f.filter(|_| !same || kernel.panel_awaiting(panel)) {
                                 let t = Instant::now();
-                                kernel.submit(panel, f.width, f.height, &f.rgba);
+                                match f {
+                                    Picture::Read(f) => {
+                                        kernel.submit(panel, f.width, f.height, &f.rgba);
+                                        slots.last[panel] = Some(f);
+                                    }
+                                    Picture::Shared(image) => {
+                                        if let Err(e) = kernel.submit_shared(panel, image) {
+                                            stop_sharing(&mut adapter, &e);
+                                            slots.drawn[panel] = None;
+                                            arrived = false;
+                                        }
+                                    }
+                                }
                                 stages.upload += t.elapsed();
-                                slots.last[panel] = Some(f);
                             }
+                            // 大きさの合う絵が届いた。読み戻しに失敗した絵や、ランタイムが断った絵があっても、後の絵が届けば
+                            // 数えが進む。
+                            if let Some(from) = from.filter(|_| arrived) {
+                                cx.update(|cx| {
+                                    if let Some(state) =
+                                        cx.default_global::<PanelControl>().panels.get_mut(&panel)
+                                    {
+                                        state.received = state.received.max(from);
+                                    }
+                                });
+                            }
+                        }
+                        Some(Err(e)) if adapter.is_some() => {
+                            stop_sharing(&mut adapter, &e);
+                            slots.drawn[panel] = None;
                         }
                         Some(Err(e)) => {
                             // 失敗した描画の絵は捨てたため、次のフレームで描き直して最新の絵を出す（時刻の更新まで
@@ -702,6 +738,29 @@ pub fn run_shell(
         })
         .detach();
     });
+}
+
+/// 描いた 1 枚の絵。
+enum Picture {
+    /// 読み戻した画素。
+    Read(Frame),
+    /// GPU にあるままの絵。
+    Shared(Arc<ExternalImage>),
+}
+
+impl Picture {
+    fn size(&self) -> (u32, u32) {
+        match self {
+            Self::Read(f) => (f.width, f.height),
+            Self::Shared(image) => (image.width(), image.height()),
+        }
+    }
+}
+
+/// 描いた絵を読み戻さずに渡すのをやめる（[`share`] か [`Kernel::submit_shared`] が失敗した）。
+fn stop_sharing(adapter: &mut Option<[u8; 8]>, error: &dyn std::fmt::Display) {
+    logger::warn!("panels are read back from the GPU", error = error);
+    *adapter = None;
 }
 
 /// 読み戻しに失敗した `panel` を描き直す。最初の失敗は次のフレームで、続く失敗は `IDLE_REDRAW` から `RETRY_MAX` の間隔で。
