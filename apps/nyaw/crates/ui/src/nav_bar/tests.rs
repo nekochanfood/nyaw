@@ -172,3 +172,34 @@ fn retitle_replaces_the_title_and_redraws_the_bar(cx: &mut TestAppContext) {
         );
     });
 }
+
+/// ピン留め中は、呼び出していない間は持ち主を指しても広げず、呼び出すと広げる。
+#[gpui::test]
+fn the_bar_of_a_pinned_panel_opens_only_while_summoned(cx: &mut TestAppContext) {
+    for summoned in [false, true] {
+        let (bar, cx) = cx.add_window_view(|_, cx| {
+            let ctl = cx.default_global::<PanelControl>();
+            ctl.summoned = summoned;
+            ctl.panels.entry(1).or_default().pinned = true;
+            ctl.panels.entry(2).or_default().status.pointed = true;
+            let mut held = attach::Held::default();
+            attach::hold(1, &mut held, cx);
+            NavBar {
+                id: 2,
+                owner: 1,
+                title: None,
+                title_menu: None,
+                os_keyboard: false,
+                dockable: false,
+                minimize: None,
+                source_minimize: None,
+                close_source: false,
+                open: design::animation::Transition::rest(0.0),
+                held,
+            }
+        });
+        cx.run_until_parked();
+        let open = cx.update(|_, cx| bar.read(cx).open.target());
+        assert_eq!(open, if summoned { 1.0 } else { 0.0 });
+    }
+}

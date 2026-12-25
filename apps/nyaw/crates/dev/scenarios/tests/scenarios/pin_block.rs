@@ -1,10 +1,11 @@
 //! Pinning and blocking input from the navigation bar's "…" popover. A pinned panel still takes the laser but cannot be
 //! grabbed (moved or resized) unless the dashboard is open; a panel with its input blocked is still pointed at and can be
-//! grabbed, but takes no presses, and its bar is usable only while the dashboard is open, which is where the block is lifted.
+//! grabbed, but takes no presses. The bar of either is usable only while the dashboard is open, which is where the pin and the
+//! block are lifted: otherwise the laser passes through it.
 
 use gpui::TestAppContext;
 use testing::Testing;
-use testkit::{Driver, Pose, Quat, Vec3, VrKit, on_every_runtime};
+use testkit::{Action, Driver, Pose, Quat, Vec2, Vec3, VrKit, on_every_runtime};
 use ui::NavMenu;
 
 /// Spawned Testing panel and its navigation bar.
@@ -19,6 +20,21 @@ fn choose(kit: &mut VrKit<Testing>, menu: usize, item: &'static str) {
     assert_eq!(kit.kernel.panel(menu).parent.map(|p| p.panel), Some(OWNER));
     kit.panel(menu).click(item).step().step();
     assert!(kit.kernel.panel(menu).closed, "choosing closes the popover");
+}
+
+/// Points at where the open bar has its "…" button and presses, and returns whether the bar reacted in any way (pointed at,
+/// or opened the popover, which would be panel `menu`). The button itself cannot be aimed at: while the bar is folded into
+/// a line, it overlaps the panel's bottom edge.
+fn bar_reacts(kit: &mut VrKit<Testing>, menu: usize) -> bool {
+    // The button sits in the round left end of the bar, whose margins are the same on every side.
+    let mid = kit.kernel.panel(BAR).resolution.1 as f32 / 2.0;
+    kit.panel(BAR).point_at(Vec2::new(mid, mid)).step().step();
+    let pointed = kit.kernel.status(BAR).pointed;
+    kit.press(Action::Select)
+        .release(Action::Select)
+        .step()
+        .step();
+    pointed || kit.kernel.get_panel(menu).is_some()
 }
 
 /// Moves the panel by dragging it, and returns whether it moved.
@@ -40,6 +56,7 @@ fn a_pinned_panel_works_but_does_not_move_unless_the_dashboard_is_open(cx: &mut 
     kit.panel(OWNER).click("click-me");
     assert_eq!(kit.read(|t| t.clicks), 1, "still takes the laser");
     assert!(!moves(&mut kit), "not grabbed");
+    assert!(!bar_reacts(&mut kit, 4), "the bar is out of reach");
 
     // With the dashboard open it can be grabbed, and it is locked again, but stays, when the dashboard goes.
     kit.app(|cx| ui::summon(0, true, cx));
@@ -51,7 +68,11 @@ fn a_pinned_panel_works_but_does_not_move_unless_the_dashboard_is_open(cx: &mut 
     assert!(kit.kernel.panel(OWNER).locked);
     assert!(!kit.kernel.panel(OWNER).hidden, "a pinned panel stays");
 
-    // Unpinning lets it be grabbed again.
+    assert!(!bar_reacts(&mut kit, 4), "out of reach again");
+
+    // With the dashboard open the bar works. Unpinning lets the panel be grabbed again.
+    kit.app(|cx| ui::summon(0, true, cx));
+    kit.step().step();
     choose(&mut kit, 4, "nav-pin");
     assert!(!kit.kernel.panel(OWNER).locked);
 }
@@ -67,10 +88,8 @@ fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
     assert_eq!(kit.read(|t| t.clicks), 0, "no input");
     assert!(moves(&mut kit), "can be grabbed");
 
-    // With the dashboard closed, its bar takes no presses either.
-    kit.panel(BAR).hover("nav-more").step().step();
-    kit.panel(BAR).click("nav-more").step().step();
-    assert!(kit.kernel.panel(BAR).input_blocked);
+    // With the dashboard closed, its bar takes neither presses nor hovers.
+    assert!(!bar_reacts(&mut kit, 4));
 
     // With the dashboard open the bar works, so the block can be lifted.
     kit.app(|cx| ui::summon(0, true, cx));
