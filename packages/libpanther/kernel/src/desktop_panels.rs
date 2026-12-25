@@ -561,8 +561,7 @@ impl<B: VrBackend> Kernel<B> {
                 // 画素は 1 枚で数 MB あるので、取り込んだバッファをそのまま渡す。
                 let frame = Arc::unwrap_or_clone(frame);
                 match frame.pixels {
-                    // 表示サーバーの画像は、ランタイムの GPU が直接取り込む（Linux）。取り込めなければ、
-                    // 配信に RGBA での受け渡しを求める。
+                    // GPU にある画像は、ランタイムの GPU が直接取り込む。取り込めなければ、配信に RGBA での受け渡しを求める。
                     Pixels::External(image) => {
                         let sent = self.overlay.submit_external(
                             &mut self.subsystems.backend,

@@ -287,7 +287,7 @@ pub enum Status {
 pub enum Pixels {
     /// RGBA（事前乗算済み。行間にパディングなし）。
     Rgba(Vec<u8>),
-    /// ランタイムの GPU へ直接取り込む表示サーバーの画像（[`Stream::start_with`] で取り込める形式を渡した場合）。
+    /// ランタイムの GPU へ直接取り込む画像。Linux は表示サーバーの画像、Windows は共有テクスチャ（[`Stream::start_with`] で取り込める形式を渡した場合）。
     External(Arc<ExternalImage>),
 }
 
@@ -340,7 +340,6 @@ impl Frame {
     }
 
     /// GPU の行パディングを取り除き、事前乗算済み BGRA を RGBA にする。
-    // shortcut: 画像転送は CPU 経由。大きな画面の転送が律速になったら GPU の共有テクスチャへ置き換える。
     #[cfg_attr(not(windows), allow(dead_code))]
     fn from_bgra(width: u32, height: u32, stride: usize, data: &[u8]) -> Result<Self, Error> {
         Self::from_pixels(width, height, stride, data, PixelFormat::Bgra)
@@ -1025,6 +1024,11 @@ trait Session {
     fn skip(&mut self) -> Result<(), Error> {
         Ok(())
     }
+    /// 画像を貸し出すのをやめ、今の画像を RGBA で渡し直す（[`Stream::reject_external`]）。`false` なら、呼び出し側が
+    /// 貸し出さない指定で開き直す。
+    fn stop_lending(&mut self) -> Result<bool, Error> {
+        Ok(false)
+    }
     fn touch(&mut self, touch: Touch) -> Result<(), Error>;
     fn button(&mut self, touch: Touch, _button: Button) -> Result<(), Error> {
         self.touch(touch)
@@ -1174,15 +1178,16 @@ impl Stream {
             stream.source = Some(source);
             Ok(stream)
         }
-        // ponytail: Windows は画像を CPU へ読み戻す。共有テクスチャで渡すなら import を使う。
         #[cfg(windows)]
         {
-            let _ = import;
+            let adapter = import.and_then(|import| import.d3d11);
             let window = (source.kind == SourceKind::Window && source.concrete())
                 .then_some(source.target as usize as u64);
             let opened = source.clone();
-            let mut stream = Self::spawn(frame_rate, move |_, wake| {
-                windows::Capture::new(opened, wake, capture)
+            let mut stream = Self::spawn_lending(frame_rate, move |_, wake, lend| {
+                let adapter = adapter.filter(|_| lend);
+                let session = windows::Capture::new(opened.clone(), wake, capture, adapter)?;
+                Ok(Box::new(session))
             })?;
             stream.window = window;
             stream.source = Some(source);
@@ -1198,7 +1203,7 @@ impl Stream {
     }
 
     /// 画像を貸し出さない取り込みを開始する（開き直さない）。
-    #[cfg_attr(not(any(windows, test)), allow(dead_code))]
+    #[cfg_attr(not(test), allow(dead_code))]
     fn spawn<S: Session + 'static>(
         frame_rate: u32,
         open: impl FnOnce(Arc<AtomicBool>, Wake) -> Result<S, Error> + Send + 'static,
@@ -1214,7 +1219,7 @@ impl Stream {
 
     /// 画像を貸し出す取り込みを開始する。`open` の最後の引数は、貸し出してよいかを示す。[`Self::reject_external`] の後は、
     /// 貸し出さない指定で開き直す。
-    #[cfg_attr(not(any(target_os = "linux", test)), allow(dead_code))]
+    #[cfg_attr(not(any(windows, target_os = "linux", test)), allow(dead_code))]
     fn spawn_lending(
         frame_rate: u32,
         open: impl FnMut(Arc<AtomicBool>, Wake, bool) -> Result<Box<dyn Session>, Error>
@@ -1291,8 +1296,10 @@ impl Stream {
                         if lending && rejecting.load(Ordering::Acquire) {
                             lending = false;
                             wake.pending.store(false, Ordering::Release);
-                            // 代入の前に開くため、前の取り込みは次を開いてから閉じる。
-                            session = open(stopping.clone(), wake.clone(), lending)?;
+                            if !session.stop_lending()? {
+                                // 代入の前に開くため、前の取り込みは次を開いてから閉じる。
+                                session = open(stopping.clone(), wake.clone(), lending)?;
+                            }
                             next_frame = Instant::now();
                         }
                         let floor = Duration::from_nanos(floor.load(Ordering::Relaxed));

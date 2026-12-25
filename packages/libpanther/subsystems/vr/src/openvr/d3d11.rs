@@ -28,11 +28,13 @@ use crate::{ExternalImage, ImportFormats, Memory, VrError};
 
 struct Picture {
     size: (u32, u32),
-    /// 画素を書き込んだテクスチャ。UI の共有テクスチャを渡したなら無い。
+    /// 画素を書き込んだテクスチャ。共有テクスチャを渡したなら無い。
     texture: Option<ID3D11Texture2D>,
+    /// 透明度の無い形式の画像を渡した（SteamVR は透明度を見ない）。
+    opaque: bool,
 }
 
-/// このデバイスで開いた、UI の共有テクスチャ（[`Memory::D3d11`]）。
+/// このデバイスで開いた共有テクスチャ（[`Memory::D3d11`]）。
 struct Shared {
     /// 書き込み元のハンドル。書き込み元が捨てたら、こちらも手放す。
     handle: Weak<OwnedHandle>,
@@ -108,6 +110,7 @@ impl Pictures {
             Some(Picture {
                 size: s,
                 texture: Some(texture),
+                ..
             }) if *s == size => texture.clone(),
             _ => self.create(size)?,
         };
@@ -115,15 +118,19 @@ impl Pictures {
             self.context
                 .UpdateSubresource(&texture, 0, None, rgba.as_ptr().cast(), width * 4, 0);
         }
-        set_texture(overlay, id, &texture)?;
+        self.set_texture(overlay, id, &texture, false)?;
         // 積んだ命令を、次の絵を待たずに GPU へ送る（完了は待たない）。
         unsafe { self.context.Flush() };
-        let texture = Some(texture);
-        self.pictures.insert(id, Picture { size, texture });
+        let picture = Picture {
+            size,
+            texture: Some(texture),
+            opaque: false,
+        };
+        self.pictures.insert(id, picture);
         Ok(())
     }
 
-    /// UI の共有テクスチャを、写さずにそのままオーバーレイの絵にする。書いた側の GPU の仕事が終わるのは、keyed mutex で
+    /// UI や画面の取り込みの共有テクスチャを、写さずにそのままオーバーレイの絵にする。書いた側の GPU の仕事が終わるのは、keyed mutex で
     /// GPU の上で待つ。SteamVR が写す命令は `SetOverlayTexture` の中で積まれるので、戻ったら手放してよい。
     pub(super) fn submit_external(
         &mut self,
@@ -152,21 +159,43 @@ impl Pictures {
         if acquired != S_OK {
             return Err(VrError::Runtime(format!("AcquireSync: {acquired:?}")));
         }
-        let sent = set_texture(overlay, id, texture);
+        let opaque = image.format().opaque();
+        let sent = self.set_texture(overlay, id, texture, opaque);
         let released = unsafe { mutex.ReleaseSync(0) };
         // 書き込み元は、画像が返ったらすぐにこのテクスチャを取得する。
         unsafe { self.context.Flush() };
         sent?;
         released.map_err(|e| VrError::Runtime(format!("ReleaseSync: {e}")))?;
-        let size = (image.width(), image.height());
-        self.pictures.insert(
-            id,
-            Picture {
-                size,
-                texture: None,
-            },
-        );
+        let picture = Picture {
+            size: (image.width(), image.height()),
+            texture: None,
+            opaque,
+        };
+        self.pictures.insert(id, picture);
         Ok(())
+    }
+
+    fn set_texture(
+        &self,
+        overlay: &sys::VR_IVROverlay_FnTable,
+        id: u64,
+        texture: &ID3D11Texture2D,
+        opaque: bool,
+    ) -> Result<(), VrError> {
+        if self.pictures.get(&id).is_some_and(|p| p.opaque) != opaque {
+            let flag = sys::VROverlayFlags_IgnoreTextureAlpha;
+            check("SetOverlayFlag", unsafe {
+                f(overlay.SetOverlayFlag)(id, flag, opaque)
+            })?;
+        }
+        let mut data = sys::Texture_t {
+            handle: texture.as_raw(),
+            eType: sys::ETextureType_TextureType_DirectX,
+            eColorSpace: sys::EColorSpace_ColorSpace_Auto,
+        };
+        check("SetOverlayTexture", unsafe {
+            f(overlay.SetOverlayTexture)(id, &mut data)
+        })
     }
 
     fn open(&self, handle: &Arc<OwnedHandle>) -> Result<Shared, VrError> {
@@ -203,21 +232,6 @@ impl Pictures {
             .map_err(|e| VrError::Runtime(format!("CreateTexture2D: {e}")))?;
         texture.ok_or_else(|| VrError::Runtime("CreateTexture2D: no texture".into()))
     }
-}
-
-fn set_texture(
-    overlay: &sys::VR_IVROverlay_FnTable,
-    id: u64,
-    texture: &ID3D11Texture2D,
-) -> Result<(), VrError> {
-    let mut data = sys::Texture_t {
-        handle: texture.as_raw(),
-        eType: sys::ETextureType_TextureType_DirectX,
-        eColorSpace: sys::EColorSpace_ColorSpace_Auto,
-    };
-    check("SetOverlayTexture", unsafe {
-        f(overlay.SetOverlayTexture)(id, &mut data)
-    })
 }
 
 /// SteamVR が使う GPU（`GetDXGIOutputInfo`）にデバイスを作る。分からなければ既定の GPU、それも無ければ WARP。
