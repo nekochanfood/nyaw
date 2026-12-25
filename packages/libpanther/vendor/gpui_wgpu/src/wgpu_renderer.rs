@@ -2436,6 +2436,9 @@ pub struct WgpuHeadlessRenderer {
     transparent: bool,
     /// PANTHER: the asynchronous readback ([`Self::render_and_read_back`]).
     readback: Option<Readback>,
+    /// PANTHER: the images handed to another device ([`Self::render_and_share`]).
+    #[cfg(target_os = "linux")]
+    shared: Option<crate::shared_frame::SharedImages>,
 }
 
 /// PANTHER: two readback buffers, the slot whose copy was submitted and not yet read, and whether an image of this size has
@@ -2528,6 +2531,8 @@ impl WgpuHeadlessRenderer {
             observed_error_generation,
             transparent,
             readback: None,
+            #[cfg(target_os = "linux")]
+            shared: None,
         })
     }
 
@@ -2574,6 +2579,26 @@ impl WgpuHeadlessRenderer {
             rb.delivered = true;
         }
         Ok(image)
+    }
+
+    /// PANTHER: renders `scene` and hands it over without reading it back or waiting for the GPU. Fails unless it is drawn on
+    /// `gpu` (its Vulkan `deviceUUID` followed by its `driverUUID`).
+    #[cfg(target_os = "linux")]
+    pub fn render_and_share(
+        &mut self,
+        scene: &Scene,
+        size: Size<DevicePixels>,
+        gpu: [u8; 32],
+    ) -> anyhow::Result<crate::SharedFrame> {
+        self.render(scene, size)?;
+        let target = (self.render_target.as_ref()).context("Headless render target was not created")?;
+        let shared = match &mut self.shared {
+            Some(shared) => shared,
+            None => (self.shared).insert(crate::shared_frame::SharedImages::new(&self.context, gpu)?),
+        };
+        let frame = shared.share(&target.texture)?;
+        self.check_gpu_errors()?;
+        Ok(frame)
     }
 
     /// PANTHER: receives the readback queued by the last [`Self::render_and_read_back`] without rendering.

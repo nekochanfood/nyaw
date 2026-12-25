@@ -86,11 +86,11 @@ impl Pictures {
     pub(super) fn import_formats(&self) -> Option<ImportFormats> {
         let device: IDXGIDevice = self.device.cast().ok()?;
         let luid = unsafe { device.GetAdapter().ok()?.GetDesc().ok()? }.AdapterLuid;
-        let mut d3d11 = [0; 8];
-        d3d11[..4].copy_from_slice(&luid.LowPart.to_le_bytes());
-        d3d11[4..].copy_from_slice(&luid.HighPart.to_le_bytes());
+        let mut gpu = [0; 8];
+        gpu[..4].copy_from_slice(&luid.LowPart.to_le_bytes());
+        gpu[4..].copy_from_slice(&luid.HighPart.to_le_bytes());
         Some(ImportFormats {
-            d3d11: Some(d3d11),
+            gpu: Some(gpu),
             ..Default::default()
         })
     }

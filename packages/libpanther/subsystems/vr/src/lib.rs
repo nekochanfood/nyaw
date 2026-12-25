@@ -36,7 +36,7 @@ mod openxr;
 use std::fmt;
 
 pub use glam::{Mat3, Quat, Vec2, Vec3};
-pub use pixels::{ExternalImage, HostMemory, ImportFormats, Memory, PixelFormat};
+pub use pixels::{ExternalImage, GpuId, HostMemory, ImportFormats, Memory, PixelFormat};
 
 /// 頭がこの角度（ラジアン）を超えて見上げる側・横に倒れると、仰臥姿勢とみなし始める（[`Pose::panel_up`]）。
 const LIE_START: f32 = 35.0 * std::f32::consts::PI / 180.0;

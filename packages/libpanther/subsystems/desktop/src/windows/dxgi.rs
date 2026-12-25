@@ -41,7 +41,7 @@ const LOST_TIMEOUT: Duration = Duration::from_secs(10);
 pub(super) struct Duplication {
     monitor: HMONITOR,
     /// 画像を読み戻さずに渡す GPU。
-    adapter: Option<[u8; 8]>,
+    adapter: Option<pixels::GpuId>,
     /// 失効した出力を開き直せていない間は `None`。
     output: Option<Output>,
     /// 出力が失効した時刻と、次に開き直しを試す時刻。
@@ -100,7 +100,7 @@ impl Duplication {
     pub(super) fn open(
         monitor: HMONITOR,
         stop: &AtomicBool,
-        adapter: Option<[u8; 8]>,
+        adapter: Option<pixels::GpuId>,
     ) -> Result<Self, Error> {
         let started = Instant::now();
         loop {
@@ -230,7 +230,7 @@ impl Drop for Duplication {
 }
 
 impl Output {
-    fn open(monitor: HMONITOR, adapter_id: Option<[u8; 8]>) -> Result<Self, OpenError> {
+    fn open(monitor: HMONITOR, adapter_id: Option<pixels::GpuId>) -> Result<Self, OpenError> {
         // 出力を持つアダプター上で装置を作る。既定の GPU に接続されていないモニターも対象にする。
         let factory: IDXGIFactory1 = unsafe { CreateDXGIFactory1()? };
         for i in 0.. {

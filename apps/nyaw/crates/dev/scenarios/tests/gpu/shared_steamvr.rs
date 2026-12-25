@@ -105,7 +105,7 @@ pub fn main() -> ExitCode {
         Err(e) => panic!("cannot launch SteamVR: {e}"),
     };
     let backend = runtime.connect().expect("connect to SteamVR");
-    if backend.import_formats().and_then(|f| f.d3d11).is_none() {
+    if backend.import_formats().and_then(|f| f.gpu).is_none() {
         println!("shared_steamvr: skipped (this GPU cannot import D3D11 textures)");
         return ExitCode::SUCCESS;
     }

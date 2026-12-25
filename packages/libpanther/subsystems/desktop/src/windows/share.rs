@@ -36,9 +36,9 @@ struct Target {
 }
 
 impl Ring {
-    /// `gpu` がランタイムの GPU（`adapter`。[`pixels::ImportFormats::d3d11`]）でなければ `None`。
+    /// `gpu` がランタイムの GPU（`adapter`。[`pixels::ImportFormats::gpu`]）でなければ `None`。
     // ponytail: GPU が 2 つある PC で、取り込む GPU とランタイムの GPU が違えば読み戻す。ランタイムの GPU で取り込めば渡せる。
-    pub(super) fn new(gpu: &Gpu, adapter: [u8; 8]) -> Option<Self> {
+    pub(super) fn new(gpu: &Gpu, adapter: pixels::GpuId) -> Option<Self> {
         (luid(gpu)? == adapter).then_some(Self {
             size: (0, 0),
             targets: Vec::new(),
@@ -97,7 +97,7 @@ impl Ring {
 }
 
 /// `gpu` のアダプターの LUID。
-pub(super) fn luid(gpu: &Gpu) -> Option<[u8; 8]> {
+pub(super) fn luid(gpu: &Gpu) -> Option<pixels::GpuId> {
     let device: IDXGIDevice = gpu.device.cast().ok()?;
     let luid = unsafe { device.GetAdapter().ok()?.GetDesc().ok()? }.AdapterLuid;
     let mut id = [0; 8];

@@ -1,6 +1,6 @@
 //! 本番のフレームループが、描いた絵を読み戻さずにランタイムの GPU へ渡し、その絵が読み戻した絵と 1 画素も違わない。
 //! 受け取りを断られたら、その絵から読み戻して送る。
-//! Vulkan が D3D11 の共有テクスチャを取り込める GPU が要る（Windows）。
+//! 別のデバイスが描いた絵を Vulkan で取り込める GPU が要る（Windows は D3D11 の共有テクスチャ、Linux は `OPAQUE_FD`）。
 //! `cargo test -p scenarios --test gpu -- --ignored shared_frames`
 use crate::common::{self, SharedMock};
 
@@ -43,8 +43,14 @@ pub fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
     let gpu = GpuSink::new().expect("cannot use the GPU");
-    if gpu.formats().and_then(|f| f.d3d11).is_none() {
-        println!("shared_frames: skipped (this GPU cannot import D3D11 textures)");
+    if gpu.formats().and_then(|f| f.gpu).is_none() {
+        assert!(
+            std::env::var_os("PANTHER_REQUIRE_GPU_IMPORT").is_none(),
+            "this GPU cannot import pictures drawn by another device"
+        );
+        println!(
+            "shared_frames: skipped (this GPU cannot import pictures drawn by another device)"
+        );
         return ExitCode::SUCCESS;
     }
     let mock = SharedMock(Arc::new(Mutex::new(MockBackend {

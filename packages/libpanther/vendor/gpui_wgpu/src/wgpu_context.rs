@@ -449,17 +449,32 @@ impl WgpuContext {
             .using_resolution(adapter.limits())
             .using_alignment(adapter.limits());
 
-        let (device, queue) = adapter
-            .request_device(&wgpu::DeviceDescriptor {
-                label: Some("gpui_device"),
-                required_features,
-                required_limits,
-                memory_hints: wgpu::MemoryHints::MemoryUsage,
-                trace: wgpu::Trace::Off,
-                experimental_features: wgpu::ExperimentalFeatures::disabled(),
-            })
-            .await
-            .map_err(|e| anyhow::anyhow!("Failed to create wgpu device: {e}"))?;
+        let descriptor = wgpu::DeviceDescriptor {
+            label: Some("gpui_device"),
+            required_features,
+            required_limits,
+            memory_hints: wgpu::MemoryHints::MemoryUsage,
+            trace: wgpu::Trace::Off,
+            experimental_features: wgpu::ExperimentalFeatures::disabled(),
+        };
+        // PANTHER: a device that can hand its frames to another device (shared_frame.rs), if the driver allows it.
+        #[cfg(all(
+            target_os = "linux",
+            any(test, feature = "bench-support", feature = "test-support")
+        ))]
+        let sharing = crate::shared_frame::open_device(adapter, &descriptor);
+        #[cfg(not(all(
+            target_os = "linux",
+            any(test, feature = "bench-support", feature = "test-support")
+        )))]
+        let sharing = None;
+        let (device, queue) = match sharing {
+            Some(opened) => opened,
+            None => adapter
+                .request_device(&descriptor)
+                .await
+                .map_err(|e| anyhow::anyhow!("Failed to create wgpu device: {e}"))?,
+        };
 
         Ok((
             device,

@@ -255,7 +255,9 @@ jobs:
         env:
           # GPU テストのうち同時に実行できるケース（tests/gpu/main.rs の PARALLEL）を、ランナーのコア数まで同時に実行する
           NYAW_GPU_JOBS: 4
-        run: cargo test --locked -p scenarios --test gpu -- --ignored a11y dashboard_fade dashboard_plugin dashboard_real dock_magnet draw_budget emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast moving_layer nav_swipe novr_cursor panel_lod rotation round_clip setup_intro stroke_caps superellipse test_panels tutorial
+          # 描いた絵を読み戻さずに渡す経路を、lavapipe で実際に検証する（検証せずに通ることを防ぐ）
+          PANTHER_REQUIRE_GPU_IMPORT: "1"
+        run: cargo test --locked -p scenarios --test gpu -- --ignored a11y dashboard_fade dashboard_plugin dashboard_real dock_magnet draw_budget emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast moving_layer nav_swipe novr_cursor panel_lod rotation round_clip setup_intro shared_frames stroke_caps superellipse test_panels tutorial
         shell: bash
       # GPU の描画のテストが失敗したら、撮った画像（target/tmp の BMP）を残し、どのフレームがどう描かれたかを見られるようにする
       - name: Upload GPU test images
