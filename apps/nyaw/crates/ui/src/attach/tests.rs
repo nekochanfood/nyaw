@@ -103,7 +103,7 @@ fn a_pinned_panel_is_grabbable_only_while_summoned(cx: &mut TestAppContext) {
     });
 }
 
-/// 入力をブロック中は、持ち主の中身の入力を止める（掴めるかは変えない）。バーは呼び出していない間だけ止める。
+/// 入力をブロック中は、持ち主の中身の入力を止める（掴めるかは変えない）。バーは呼び出していない間だけ素通りさせる。
 #[gpui::test]
 fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -117,10 +117,38 @@ fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
         };
         let block = |on| move |c: &mut PanelControl| c.panels.entry(1).or_default().blocked = on;
         let input = |on| vec![PanelCommand::BlockInput(on)];
-        assert_eq!(step(cx, &block(true)), (input(true), input(true)));
-        assert_eq!(step(cx, &summoned(true)), (vec![], input(false)));
-        assert_eq!(step(cx, &summoned(false)), (vec![], input(true)));
-        assert_eq!(step(cx, &block(false)), (input(false), input(false)));
+        let bar = |on| vec![PanelCommand::PassThrough(on)];
+        assert_eq!(step(cx, &block(true)), (input(true), bar(true)));
+        assert_eq!(step(cx, &summoned(true)), (vec![], bar(false)));
+        assert_eq!(step(cx, &summoned(false)), (vec![], bar(true)));
+        assert_eq!(step(cx, &block(false)), (input(false), bar(false)));
+    });
+}
+
+/// ピン留め中も、バーは呼び出していない間だけ素通りさせる。入力のブロックと重ねても、どちらかが続く間は戻さない。
+#[gpui::test]
+fn the_bar_of_a_pinned_panel_works_only_while_summoned(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        let mut held = Held::default();
+        cx.default_global::<PanelControl>().nav_bars.insert(1, 2);
+        let mut step = |cx: &mut App, f: &dyn Fn(&mut PanelControl)| {
+            f(cx.default_global::<PanelControl>());
+            hold(1, &mut held, cx);
+            take(2, cx)
+        };
+        let set = |pinned, blocked| {
+            move |c: &mut PanelControl| {
+                let state = c.panels.entry(1).or_default();
+                (state.pinned, state.blocked) = (pinned, blocked);
+            }
+        };
+        let pass = PanelCommand::PassThrough;
+        assert_eq!(step(cx, &set(true, false)), [pass(true)]);
+        assert_eq!(step(cx, &summoned(true)), [pass(false)]);
+        assert_eq!(step(cx, &summoned(false)), [pass(true)]);
+        assert_eq!(step(cx, &set(true, true)), []);
+        assert_eq!(step(cx, &set(false, true)), [], "still blocked");
+        assert_eq!(step(cx, &set(false, false)), [pass(false)]);
     });
 }
 

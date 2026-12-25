@@ -29,7 +29,11 @@ pub(crate) fn spec(owner: PanelId, bar: Bar) -> PanelSpec {
             cx.global_mut::<Retitled>().0.remove(&owner);
         }
         cx.observe_global::<PanelControl>(|bar: &mut NavBar, cx| {
-            attach::hold(bar.owner, &mut bar.held, cx)
+            let was = bar.held.bar_blocked;
+            attach::hold(bar.owner, &mut bar.held, cx);
+            if bar.held.bar_blocked != was {
+                cx.notify();
+            }
         })
         .detach();
         NavBar {
@@ -78,6 +82,7 @@ pub fn title_of(owner: PanelId, title: Option<&Title>, cx: &App) -> gpui::Shared
 
 /// ナビゲーションバーの内容: 持ち主のタイトルと閉じるボタン（持ち主を閉じるとバーも閉じる）。持ち主（またはバー）に
 /// レーザーがポイントされていない間は丸い線に収縮し、ポイント時に帯に展開する（[`design::components::nav_bar`] の `open`）。
+/// 操作できない間（[`attach::hold`]）は線のまま。
 pub(crate) struct NavBar {
     pub(crate) id: PanelId,
     pub(crate) owner: PanelId,
@@ -110,7 +115,8 @@ impl Render for NavBar {
             .panels
             .entry(self.id)
             .or_default();
-        let to = if state.status.pointed || shown {
+        // 操作できない間は、持ち主を指しても広げない（ボタンを押せるように見せない）。
+        let to = if (state.status.pointed && !self.held.bar_blocked) || shown {
             1.0
         } else {
             0.0
