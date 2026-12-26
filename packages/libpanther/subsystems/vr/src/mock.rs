@@ -60,8 +60,8 @@ pub struct MockBackend {
     pub frame: Frame,
     /// 作成されたオーバーレイ。添字は `OverlayId.0`。
     pub overlays: Vec<MockOverlay>,
-    /// シーンのアプリへの入力をブロック中（[`VrBackend::block_app_input`]）。
-    pub app_input_blocked: bool,
+    /// シーンのアプリへの入力をブロック中の手（左, 右。[`VrBackend::block_app_input`]）。
+    pub app_input_blocked: (bool, bool),
     /// 自動起動（[`VrBackend::auto_launch`]）。`None` は切り替え不可のランタイム。
     pub auto_launch: Option<bool>,
     /// 実行中のゲームのプロセス ID（[`VrBackend::scene_app`]）。
@@ -189,8 +189,8 @@ impl VrBackend for MockBackend {
         }
     }
 
-    fn block_app_input(&mut self, block: bool) {
-        self.app_input_blocked = block;
+    fn block_app_input(&mut self, left: bool, right: bool) {
+        self.app_input_blocked = (left, right);
     }
 
     fn monado(&mut self) -> Option<&mut dyn MonadoControl> {

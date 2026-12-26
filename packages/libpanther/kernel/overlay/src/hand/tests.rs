@@ -399,16 +399,16 @@ fn app_input_is_blocked_while_the_veil_is_up() {
     ov.set_veil(0, true);
     ov.submit(&mut vr.backend, 0, 1, 1, &[200, 100, 50, 255]);
     ov.tick(&mut vr);
-    assert!(vr.backend.app_input_blocked);
+    assert_eq!(vr.backend.app_input_blocked, (true, true));
     ov.set_hidden(&mut vr.backend, 0, true);
     ov.tick(&mut vr);
-    assert!(!vr.backend.app_input_blocked);
+    assert_eq!(vr.backend.app_input_blocked, (false, false));
     ov.set_hidden(&mut vr.backend, 0, false);
     ov.tick(&mut vr);
-    assert!(vr.backend.app_input_blocked);
+    assert_eq!(vr.backend.app_input_blocked, (true, true));
     ov.close(&mut vr.backend, 0);
     ov.tick(&mut vr);
-    assert!(!vr.backend.app_input_blocked);
+    assert_eq!(vr.backend.app_input_blocked, (false, false));
 }
 
 /// 暗転している間は、入力の遮断の設定を切っていてもゲームへの入力を止める。
@@ -419,29 +419,55 @@ fn the_veil_blocks_app_input_regardless_of_the_setting() {
     ov.set_veil(0, true);
     ov.submit(&mut vr.backend, 0, 1, 1, &[200, 100, 50, 255]);
     ov.tick(&mut vr);
-    assert!(vr.backend.app_input_blocked);
+    assert_eq!(vr.backend.app_input_blocked, (true, true));
 }
 
-/// 暗転していない間は、レーザーがパネルを指している間だけゲームへの入力を止める。設定を切ると通し、出ている最中に
+/// 暗転していない間は、レーザーがパネルを指している間だけ、その手のゲームへの入力を止める。設定を切ると通し、出ている最中に
 /// 切り替えても次の tick で効く。
 #[test]
 fn pointing_at_a_panel_blocks_app_input_unless_turned_off() {
     let (mut vr, mut ov) = setup();
     controller(&mut vr, Pose::IDENTITY, &[]);
     ov.tick(&mut vr);
-    assert!(vr.backend.app_input_blocked);
+    assert_eq!(vr.backend.app_input_blocked, (false, true));
     controller(&mut vr, at(5.0, 0.0, 0.0), &[]);
     ov.tick(&mut vr);
-    assert!(!vr.backend.app_input_blocked);
+    assert_eq!(vr.backend.app_input_blocked, (false, false));
     controller(&mut vr, Pose::IDENTITY, &[]);
     ov.tick(&mut vr);
-    assert!(vr.backend.app_input_blocked);
+    assert_eq!(vr.backend.app_input_blocked, (false, true));
     ov.set_block_input(false);
     ov.tick(&mut vr);
-    assert!(!vr.backend.app_input_blocked);
+    assert_eq!(vr.backend.app_input_blocked, (false, false));
     ov.set_block_input(true);
     ov.tick(&mut vr);
-    assert!(vr.backend.app_input_blocked);
+    assert_eq!(vr.backend.app_input_blocked, (false, true));
+}
+
+/// 止めるのはパネルを指している手だけで、もう一方の手の入力はゲームへ通す。
+#[test]
+fn only_the_pointing_hand_is_blocked() {
+    let (mut vr, mut ov) = setup();
+    controller(&mut vr, Pose::IDENTITY, &[]);
+    let right = vr.backend.frame.controllers[0].clone();
+    let left = RawController {
+        hand: Hand::Left,
+        ..right.clone()
+    };
+    let away = |c: &RawController| RawController {
+        aim: at(5.0, 0.0, 0.0),
+        ..c.clone()
+    };
+    for (controllers, blocked) in [
+        ([left.clone(), away(&right)], (true, false)),
+        ([away(&left), right.clone()], (false, true)),
+        ([left.clone(), right.clone()], (true, true)),
+        ([away(&left), away(&right)], (false, false)),
+    ] {
+        vr.backend.frame.controllers = controllers.to_vec();
+        ov.tick(&mut vr);
+        assert_eq!(vr.backend.app_input_blocked, blocked);
+    }
 }
 
 #[test]
