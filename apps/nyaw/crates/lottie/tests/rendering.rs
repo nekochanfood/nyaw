@@ -893,3 +893,34 @@ fn repeated_edges_keep_the_outline_sharp() {
     let soft = drawn(0);
     assert!(soft[1] < 255 && soft[3] > 0 && soft[5] > 0, "{soft:?}");
 }
+
+/// 真上から光を当てたベベルは、左右が同じ陰になり、明るい側ができない。
+#[test]
+fn bevels_lit_from_above_have_no_bright_side() {
+    let sy = json!([{"ty": 5, "bs": {"k": 2}, "s": {"k": 8}, "a": {"k": 180}, "ll": {"k": 90}, "ho": {"k": 100}, "so": {"k": 100}, "sr": {"k": 200}}]);
+    let layer = with(solid(30., 30., 40, 40), "sy", sy);
+    let pixmap = draw(&file((100, 100), json!([layer]), json!([])), 0.);
+    let [left, right] = [32, 67].map(|x| at(&pixmap, x, 50));
+    near(left, right, 1);
+    assert!(left[0] < 250 && left[1] == 0, "{left:?}");
+}
+
+/// 「ディスプレイスメントマップ」の「中央に配置」では、大きさの違う層を、真ん中に置いてから読む。
+#[test]
+fn displacement_maps_are_centered() {
+    let drawn = |map: Value| {
+        let ef: Vec<Value> = ([2, 1, 15, 1, 0, 1, 0].iter())
+            .map(|k| json!({"v": {"k": k}}))
+            .collect();
+        let layer = with(solid(0., 0., 40, 40), "ef", json!([{"ty": 27, "ef": ef}]));
+        let map = with(with(map, "ind", json!(2)), "hd", json!(true));
+        let file = file((40, 40), json!([layer, map]), json!([]));
+        draw(&file, 0.).data().to_vec()
+    };
+    let small = drawn(solid(0., 0., 20, 10));
+    let placed = drawn(shapes(json!([rect(10., 15., 20., 10.), fill()])));
+    assert!(small == placed);
+    let empty = drawn(shapes(json!([])));
+    assert!(small != empty);
+    assert!(small != drawn(shapes(json!([rect(0., 0., 20., 10.), fill()]))));
+}

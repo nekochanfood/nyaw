@@ -1191,3 +1191,15 @@ fn values_convert_between_kinds() {
         (!got.contains(why)).then(|| format!("{x}: {got} に「{why}」がない"))
     }));
 }
+
+/// 使えない機能は、層の始まり、真ん中、最後のフレームのどれで使っていても、読み込むときに断る。
+#[test]
+fn unsupported_features_are_found_at_three_frames() {
+    let used_at = |frame: i64| {
+        let x = format!("timeToFrames(time) == {frame} ? missing : 1");
+        attach(&doc(file()), 0, "r", &x).is_err()
+    };
+    // 層は 0 から 20 まで
+    assert_eq!([0, 10, 19].map(used_at), [true; 3]);
+    assert_eq!([5, 20, 21].map(used_at), [false; 3]);
+}
