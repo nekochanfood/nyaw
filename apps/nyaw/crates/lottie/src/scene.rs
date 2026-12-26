@@ -840,7 +840,7 @@ pub(crate) fn push_skia(builder: &mut tiny_skia::PathBuilder, path: &BezPath) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kurbo::Line;
+    use kurbo::{Line, Rect, Vec2};
 
     fn line(len: f64) -> BezPath {
         Line::new((0., 0.), (len, 0.)).to_path(0.1)
@@ -855,6 +855,55 @@ mod tests {
         assert!((length(&trim(&line(100.), 0.2, 0.7)) - 50.).abs() < 1e-6);
         assert!(trim(&line(100.), 0.5, 0.5).elements().is_empty());
         assert!((length(&trim(&line(100.), 0., 1.)) - 100.).abs() < 1e-6);
+    }
+
+    /// 楕円と角丸の長方形は、どの角も同じ形で、面積が円弧のものと一致する。
+    #[test]
+    fn round_shapes_match_circular_arcs() {
+        use std::f64::consts::PI;
+        let at = Point::new(3., -7.);
+        for (name, path, (w, h), area) in [
+            ("楕円", ellipse(at, 30., 20.), (30., 20.), PI * 600.),
+            ("長方形", rect(at, 30., 20., 0.), (30., 20.), 2400.),
+            (
+                "角丸",
+                rect(at, 30., 20., 8.),
+                (30., 20.),
+                2400. - (4. - PI) * 64.,
+            ),
+            // 半径は、短い辺の半分までになる
+            (
+                "両端が半円",
+                rect(at, 30., 20., 99.),
+                (30., 20.),
+                2400. - (4. - PI) * 400.,
+            ),
+        ] {
+            let corner = |x: f64, y: f64| {
+                let quarter = Rect::from_points(at, at + Vec2::new(x * w, y * h));
+                // 四半分の中の点の数で、角の形を比べる
+                (0..400)
+                    .map(|n| (f64::from(n % 20) + 0.5, f64::from(n / 20) + 0.5))
+                    .map(|(i, j)| at + Vec2::new(x * w * i / 20., y * h * j / 20.))
+                    .filter(|p| quarter.contains(*p) && path.contains(*p))
+                    .count()
+            };
+            let corners = [(1., 1.), (-1., 1.), (-1., -1.), (1., -1.)].map(|(x, y)| corner(x, y));
+            assert!(
+                corners.iter().all(|n| *n == corners[0]),
+                "{name}: {corners:?}"
+            );
+            assert!(
+                (path.area().abs() / area - 1.).abs() < 1e-3,
+                "{name}: {}",
+                path.area()
+            );
+            assert_eq!(
+                path.bounding_box(),
+                Rect::from_center_size(at, (2. * w, 2. * h)),
+                "{name}"
+            );
+        }
     }
 
     /// 色と不透明度の位置が違うグラデーションは、両方の位置で値を補う。

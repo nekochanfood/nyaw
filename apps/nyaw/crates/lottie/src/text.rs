@@ -1029,3 +1029,28 @@ impl Track {
         (p, (p1 - p0).atan2())
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 色相を 1/3 周ずつ回すと、赤、緑、青の値が入れ替わる。0 と 1 周では変わらない。
+    #[test]
+    fn hues_rotate_every_color() {
+        let steps = || (0..=4).map(|n| f64::from(n) / 4.);
+        for r in steps() {
+            for (g, b) in steps().flat_map(|g| steps().map(move |b| (g, b))) {
+                for (hue, want) in [
+                    (0., [r, g, b]),
+                    (1., [r, g, b]),
+                    (1. / 3., [b, r, g]),
+                    (-1. / 3., [g, b, r]),
+                ] {
+                    let got = shift_hsv([r, g, b], hue, 0., 0.);
+                    let near = got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9);
+                    assert!(near, "{:?} {hue}: {got:?}", [r, g, b]);
+                }
+            }
+        }
+    }
+}

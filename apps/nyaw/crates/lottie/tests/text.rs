@@ -333,6 +333,11 @@ fn letters_follow_a_path() {
         low(&centered)
     );
     assert_eq!(spaced(0), plain);
+    // アニメーターの横の位置は、線に沿って進む長さになる
+    let ahead = json!([{"a": {"p": {"k": [20, 0, 0]}}, "s": {}}]);
+    let ahead = filled(&followed("AA", 0, json!({}), ahead, false));
+    let moved: Vec<(u32, u32)> = plain.iter().map(|(x, y)| (x + 20, *y)).collect();
+    assert_eq!(ahead, moved);
     // 線を 1 周した先は、始まりと同じ所になる
     let around = 80. + 60. + 80f64.hypot(60.);
     let start = filled(&followed("A", 0, json!({"f": {"k": 0}}), json!([]), true));
@@ -355,4 +360,68 @@ fn letters_follow_a_path() {
             false
         ))) > 80
     );
+}
+
+/// 半分だけ選ばれた文字には、アニメーターの値の半分が掛かる。
+#[test]
+fn half_selected_letters_get_half_the_effect() {
+    let drawn = |style: &Value, amount: f64| {
+        let selector = json!({"t": 0, "b": 1, "r": 1, "s": {"k": 0}, "a": {"k": amount}});
+        let text = json!({"a": [{"a": style, "s": selector}]});
+        let stroke = json!({"sc": [0, 0, 1], "sw": 2});
+        let pixmap = draw(&file("AA\rA", stroke, text));
+        pixmap.data().to_vec()
+    };
+    let none = drawn(&json!({}), 100.);
+    for (name, whole, half) in [
+        ("p", json!([20, -12, 0]), json!([10, -6, 0])),
+        ("a", json!([-16, 10, 0]), json!([-8, 5, 0])),
+        ("s", json!([150, 60, 100]), json!([125, 80, 100])),
+        ("r", json!(40), json!(20)),
+        ("rx", json!(80), json!(40)),
+        ("ry", json!(80), json!(40)),
+        ("rz", json!(-40), json!(-20)),
+        ("sk", json!(60), json!(30)),
+        ("t", json!(20), json!(10)),
+        ("ls", json!([0, 16]), json!([0, 8])),
+        ("sw", json!(4), json!(2)),
+        ("fh", json!(120), json!(60)),
+        ("fb", json!(-60), json!(-30)),
+        ("fc", json!([0, 1, 0]), json!([0.5, 0.5, 0])),
+        ("sc", json!([1, 0, 0]), json!([0.5, 0, 0.5])),
+        ("fo", json!(20), json!(60)),
+        ("so", json!(20), json!(60)),
+        ("bl", json!(12), json!(6)),
+    ] {
+        let style = |v: Value| json!({name: {"k": v}});
+        let got = drawn(&style(whole), 50.);
+        assert!(got != none, "{name}");
+        let want = drawn(&style(half), 100.);
+        let most = got.iter().zip(&want).map(|(a, b)| a.abs_diff(*b)).max();
+        assert!(most <= Some(1), "{name}: {most:?}");
+    }
+    // 奥へずらした文字は、横を向くと横へ動く
+    let deep = |z: f64, amount: f64| {
+        drawn(
+            &json!({"a": {"k": [0, 0, z]}, "ry": {"k": 60. * 100. / amount}}),
+            amount,
+        )
+    };
+    assert!(deep(20., 100.) != deep(0., 100.));
+    assert!(deep(20., 50.) == deep(10., 100.));
+}
+
+/// まとまりを「すべて」にすると、文字はどれも、行ごとの同じ点を中心に縮む。
+#[test]
+fn whole_text_shrinks_line_by_line() {
+    let shrunk = |words: &str, y: u32| {
+        let text = json!({"m": {"g": 4}, "a": [{"a": {"s": {"k": [50, 50, 100]}}, "s": {}}]});
+        spans(&draw(&file(words, json!({}), text)), y)
+    };
+    let first = shrunk("AA\rAA", 45);
+    assert_eq!(first.len(), 2, "{first:?}");
+    let second = (50..100)
+        .map(|y| shrunk("AA\rAA", y))
+        .find(|row| !row.is_empty());
+    assert_eq!(second, Some(first));
 }

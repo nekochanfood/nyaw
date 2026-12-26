@@ -496,3 +496,49 @@ pub(crate) fn reverse(path: &BezPath) -> BezPath {
         Contour { nodes, ..*c }
     })
 }
+
+#[cfg(test)]
+mod tests {
+    use kurbo::{Rect, Shape as _};
+
+    use super::*;
+
+    /// 直線だけの形をずらすと、へこんだ角も含めて、どの辺も同じ距離だけ動く。
+    #[test]
+    fn offsets_move_every_edge_by_the_same_distance() {
+        // 60×60 から、右上の 30×30 を除いた L 字
+        // 同じ点を続けて書いた、長さのない辺は、結果に影響しない
+        let corners = [
+            (0., 0.),
+            (30., 0.),
+            (30., 30.),
+            (60., 30.),
+            (60., 30.),
+            (60., 60.),
+            (0., 60.),
+        ];
+        let mut path = BezPath::new();
+        path.move_to(corners[0]);
+        corners[1..].iter().for_each(|p| path.line_to(*p));
+        path.close_path();
+        for by in [-10., -4., 4., 10.] {
+            let moved = each(&path, |c| offset(c, by, Join::Miter, 1e3));
+            let edge = Rect::new(-by, -by, 60. + by, 60. + by);
+            let area = edge.area() - 30. * 30.;
+            assert!(
+                (moved.area().abs() - area).abs() < 1e-6,
+                "{by}: {} ≠ {area}",
+                moved.area()
+            );
+            let bounds = moved.bounding_box();
+            assert!(
+                (bounds.origin() - edge.origin()).hypot() < 1e-6,
+                "{by}: {bounds:?}"
+            );
+            assert!(
+                (bounds.area() - edge.area()).abs() < 1e-6,
+                "{by}: {bounds:?}"
+            );
+        }
+    }
+}

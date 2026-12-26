@@ -829,3 +829,67 @@ fn unknown_kinds_are_named_in_errors() {
     );
     assert!(draw(&silent, 0.).data().iter().all(|v| *v == 0));
 }
+
+/// 「線」のエフェクトは、描き方が「元のイメージを表示」のときだけ、層をマスクで切り抜いたままにする。
+#[test]
+fn stroke_effects_replace_the_mask() {
+    let v = json!([[10, 10], [30, 10], [30, 30], [10, 30]]);
+    let flat = json!([[0, 0], [0, 0], [0, 0], [0, 0]]);
+    let mask = json!({"mode": "a", "o": {"k": 100}, "pt": {"k": {"c": true, "v": v, "i": flat, "o": flat}}});
+    let drawn = |way: i64| {
+        let params = json!([1, 0, 0, [0, 0, 1], 4, 100, 1, 0, 100, 0, way]);
+        let ef: Vec<Value> = (params.as_array().unwrap().iter())
+            .map(|k| json!({"v": {"k": k}}))
+            .collect();
+        let layer = with(solid(0., 0., 40, 40), "masksProperties", json!([mask]));
+        let layer = with(layer, "ef", json!([{"ty": 22, "mn": "", "ef": ef}]));
+        let pixmap = draw(&file((40, 40), json!([layer]), json!([])), 0.);
+        // マスクの外、線の外側の半分
+        [at(&pixmap, 3, 20)[3], at(&pixmap, 8, 20)[3]]
+    };
+    assert_eq!(drawn(1), [255, 255]);
+    assert_eq!(drawn(3), [0, 0]);
+}
+
+/// 4.1.9 から 4.4.17 までのファイルは、色はそのままで、形の閉じ方だけを直す。
+#[test]
+fn versions_decide_what_is_upgraded() {
+    let flat = json!([[0, 0], [0, 0], [0, 0], [0, 0]]);
+    let square = json!({"v": [[4, 4], [36, 4], [36, 36], [4, 36]], "i": flat, "o": flat});
+    let left = |version: &str, color: Value| {
+        let line = json!({"ty": "st", "c": {"k": color}, "o": {"k": 100}, "w": {"k": 4}});
+        let path = json!({"ty": "sh", "closed": true, "ks": {"k": square}});
+        let mut old = file((40, 40), json!([shapes(json!([path, line]))]), json!([]));
+        old["v"] = json!(version);
+        at(&draw(&old, 0.), 4, 20)
+    };
+    assert_eq!(left("4.1.8", json!([255, 0, 0, 255])), RED);
+    assert_eq!(left("4.1.9", json!([1, 0, 0, 1])), RED);
+    assert_eq!(left("4.4.17", json!([1, 0, 0, 1])), RED);
+    assert_eq!(left("4.4.18", json!([1, 0, 0, 1])), CLEAR);
+}
+
+/// 「エッジピクセルを繰り返す」ぼかしは、縁を薄くせず、層の外へも広げない。
+#[test]
+fn repeated_edges_keep_the_outline_sharp() {
+    let drawn = |edges: i64| {
+        let ef: Vec<Value> = ([json!(20), json!(1), json!(edges)].iter())
+            .map(|k| json!({"v": {"k": k}}))
+            .collect();
+        let layer = with(solid(10., 10., 20, 20), "ef", json!([{"ty": 29, "ef": ef}]));
+        let pixmap = draw(&file((40, 40), json!([layer]), json!([])), 0.);
+        [
+            (20, 20),
+            (11, 20),
+            (20, 28),
+            (8, 20),
+            (32, 20),
+            (20, 8),
+            (20, 32),
+        ]
+        .map(|(x, y)| at(&pixmap, x, y)[3])
+    };
+    assert_eq!(drawn(1), [255, 255, 255, 0, 0, 0, 0]);
+    let soft = drawn(0);
+    assert!(soft[1] < 255 && soft[3] > 0 && soft[5] > 0, "{soft:?}");
+}

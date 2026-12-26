@@ -407,6 +407,31 @@ mod tests {
         assert_eq!(p.scalar(10.), 1.);
     }
 
+    /// 向きの補間は、端で書かれた角度に戻り、1 つの軸だけなら角度に比例する。
+    #[test]
+    fn orientations_turn_the_short_way() {
+        let near = |got: [f64; 3], want: [f64; 3]| {
+            let far = |(a, b): (f64, f64)| ((a - b + 180.).rem_euclid(360.) - 180.).abs() > 1e-6;
+            assert!(!got.into_iter().zip(want).any(far), "{got:?} ≠ {want:?}");
+        };
+        let all = [
+            [10., 20., 30.],
+            [-70., 45., 160.],
+            [120., -60., -35.],
+            [0., 80., -100.],
+        ];
+        for (from, to) in all.iter().flat_map(|a| all.iter().map(move |b| (*a, *b))) {
+            near(turn(&from, &to, 0.), from);
+            near(turn(&from, &to, 1.), to);
+        }
+        for k in 0..3 {
+            let only = |v: f64| std::array::from_fn(|n| if n == k { v } else { 0. });
+            near(turn(&only(10.), &only(70.), 0.25), only(25.));
+        }
+        // 350 度から 10 度へは、0 度を通る
+        near(turn(&[350., 0., 0.], &[10., 0., 0.], 0.5), [0.; 3]);
+    }
+
     #[test]
     fn easing_hits_ends_and_is_monotonic() {
         let ease = [0.33, 0., 0.67, 1.];

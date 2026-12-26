@@ -447,6 +447,18 @@ mod tests {
         [Vec2::new(s, 0.), Vec2::new(0., s)]
     }
 
+    /// 横長の画像では、高さより広いぼかしも、書かれた幅のまま横へ広がる。
+    #[test]
+    fn wide_images_blur_past_their_height() {
+        let mut p = plane(241, 8, |x, _| f32::from(x == 120));
+        p.blur(Vec2::new(30., 0.), Vec2::ZERO);
+        let spread: f64 = (p.alpha().iter().enumerate())
+            .map(|(n, a)| f64::from(*a) * ((n % 241) as f64 - 120.).powi(2))
+            .sum::<f64>()
+            / f64::from(sum(&p));
+        assert!((spread.sqrt() / 30. - 1.).abs() < 0.1, "{}", spread.sqrt());
+    }
+
     /// 画像よりずっと広いぼかしも、重みの数を抑えて計算する。
     #[test]
     fn huge_blurs_stay_finite() {
