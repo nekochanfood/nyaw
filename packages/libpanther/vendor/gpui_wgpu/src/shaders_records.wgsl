@@ -6,7 +6,7 @@
 
 const QUAD_WORDS: u32 = 56u;
 const SHADOW_WORDS: u32 = 43u;
-const PATH_VERTEX_WORDS: u32 = 26u;
+const PATH_VERTEX_WORDS: u32 = 39u;
 const PATH_SPRITE_WORDS: u32 = 5u;
 const UNDERLINE_WORDS: u32 = 25u;
 const MONO_SPRITE_WORDS: u32 = 37u;
@@ -152,7 +152,8 @@ fn load_path_vertex(vertex_id: u32) -> PathRasterizationVertex {
     let st_position = read_vec2_f32(&cursor);
     let color = read_background(&cursor);
     let bounds = read_bounds(&cursor);
-    return PathRasterizationVertex(xy_position, st_position, color, bounds);
+    let content_mask = read_content_mask(&cursor);
+    return PathRasterizationVertex(xy_position, st_position, color, bounds, content_mask);
 }
 
 fn load_path_sprite(instance_id: u32) -> PathSprite {
