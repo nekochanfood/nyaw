@@ -90,15 +90,13 @@ mod tests {
         }
     }
 
-    /// 一覧の全件が書庫にあり、対応していない機能を使う 3 件のほかは読める。
+    /// 一覧の全件が書庫にあり、読める。
     #[test]
-    fn the_whole_catalog_loads_except_known_gaps() {
+    fn the_whole_catalog_loads() {
         let entries = catalog();
         assert_eq!(entries.len(), 879);
-        let failed: Vec<_> = (entries.iter())
-            .filter(|e| load(&e.code).is_err())
-            .map(|e| e.code.as_str())
-            .collect();
-        assert_eq!(failed, ["1f4bb", "1f48e", "1f48d"]);
+        for entry in entries {
+            load(&entry.code).unwrap_or_else(|e| panic!("{}: {e}", entry.code));
+        }
     }
 }
