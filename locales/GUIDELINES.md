@@ -42,7 +42,7 @@
 
 辞書の「予約語」は、今後同じ概念を扱うときに使う表記を示す。機能の提供予定を示すものではない。
 
-コメント用と利用者向けの両辞書で、Mercari, Inc. の [Engineer Vocabulary List in Japanese/English](https://github.com/mercari/engineer-vocabulary-list)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）から用語を選び、nyaw の用途に合わせて訳語と説明を編集した。
+利用者向けの辞書と執筆ルールでは、Mercari, Inc. の [Engineer Vocabulary List in Japanese/English](https://github.com/mercari/engineer-vocabulary-list)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）から用語を選び、nyaw の用途に合わせて訳語と説明を編集した。
 
 ### 辞書での品詞と意味の分け方
 
