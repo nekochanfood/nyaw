@@ -1,5 +1,5 @@
-//! 外部の画像（DMA-BUF・共有メモリ・D3D11 の共有テクスチャ）をこの GPU へ取り込み、オーバーレイのイメージへ RGBA で書き写す。
-//! DMA-BUF と共有テクスチャは VkImage として、共有メモリはテクセルバッファとして CPU を介さずに読み、全面を覆う三角形 1 枚の描画で
+//! 外部の画像（DMA-BUF・共有メモリ・別のデバイスが描いた絵）をこの GPU へ取り込み、オーバーレイのイメージへ RGBA で書き写す。
+//! GPU にある画像は VkImage として、共有メモリはテクセルバッファとして CPU を介さずに読み、全面を覆う三角形 1 枚の描画で
 //! 並びを揃える（透明度の無い形式は不透明にする）。書き先はオーバーレイのイメージの UNORM のビュー（値をそのまま写す）。
 
 #[cfg(target_os = "linux")]
@@ -38,6 +38,12 @@ const D3D11: [&CStr; 2] = [
     khr::win32_keyed_mutex::NAME,
 ];
 
+/// 別の Vulkan デバイスが描いた絵（[`Memory::OpaqueFd`]）の取り込みに要る拡張。
+const OPAQUE: [&CStr; 2] = [
+    khr::external_memory_fd::NAME,
+    khr::external_semaphore_fd::NAME,
+];
+
 /// この GPU で使える取り込みの拡張。
 pub(super) fn extensions(
     instance: &ash::Instance,
@@ -51,8 +57,13 @@ pub(super) fn extensions(
             .any(|e| e.extension_name_as_c_str() == Ok(name))
     };
     let mut wanted = Vec::new();
-    if DMABUF.iter().all(|n| has(n)) {
+    let dmabuf = DMABUF.iter().all(|n| has(n));
+    if dmabuf {
         wanted.extend(DMABUF);
+    }
+    if cfg!(target_os = "linux") && OPAQUE.iter().all(|n| has(n)) {
+        // メモリの拡張は DMA-BUF の取り込みも使う（同じ名前を 2 度は渡せない）。
+        wanted.extend(OPAQUE.iter().filter(|n| !(dmabuf && DMABUF.contains(n))));
     }
     if has(HOST) {
         wanted.push(HOST);
@@ -91,6 +102,9 @@ pub(crate) struct Importer {
     pub formats: ImportFormats,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fd: Option<khr::external_memory_fd::Device>,
+    /// 書いた側の合図を受け取る（[`Memory::OpaqueFd`]）。
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    semaphore_fd: Option<khr::external_semaphore_fd::Device>,
     host: Option<ext::external_memory_host::Device>,
     #[cfg(windows)]
     win32: Option<khr::external_memory_win32::Device>,
@@ -111,12 +125,14 @@ pub(crate) struct Transient {
     source: Option<(Source, vk::DeviceMemory)>,
     target: vk::ImageView,
     framebuffer: vk::Framebuffer,
+    /// 書いた側の合図を受け取ったセマフォ。
+    wait: Option<vk::Semaphore>,
     /// 書き込み元へ返すのは、GPU が読み終えてから。
     _image: Option<Arc<ExternalImage>>,
 }
 
 /// 取り込んだ画像を引く値。DMA-BUF では、同じバッファは同じ inode を持ち、取り込んでいる間は別のバッファに使われない。
-/// 共有テクスチャでは、`ino` がハンドルの値である（[`Cached`] が持つ間は、別のテクスチャに使われない）。
+/// 別のデバイスが描いた絵では、`ino` がハンドルか fd の値である（[`Cached`] が持つ間は、別の絵に使われない）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[cfg_attr(not(any(target_os = "linux", windows)), allow(dead_code))]
 struct Key {
@@ -130,6 +146,12 @@ struct Key {
     format: PixelFormat,
 }
 
+/// 別のデバイスが描いた絵の、メモリのハンドル。
+#[cfg(windows)]
+type Handle = std::os::windows::io::OwnedHandle;
+#[cfg(target_os = "linux")]
+type Handle = std::os::fd::OwnedFd;
+
 /// 使い回す取り込み。表示サーバーと UI の描画は少数のバッファを順に使うため、取り込みは 1 回で済む
 /// （毎回取り込むと 1920×1080 で約 0.7ms かかっていた）。
 pub(crate) struct Cached {
@@ -138,15 +160,15 @@ pub(crate) struct Cached {
     memory: vk::DeviceMemory,
     used: Instant,
     /// 引く値にしたハンドルを、使い回す間は閉じさせない。
-    #[cfg(windows)]
-    handle: Option<Arc<std::os::windows::io::OwnedHandle>>,
+    #[cfg(any(target_os = "linux", windows))]
+    handle: Option<Arc<Handle>>,
 }
 
 impl Cached {
-    /// もう使われないとみなして手放すか。共有テクスチャは、書き込み元が捨てたか（閉じたパネルや、大きさが変わる前のもの）で
+    /// もう使われないとみなして手放すか。別のデバイスが描いた絵は、書き込み元が捨てたか（閉じたパネルや、大きさが変わる前のもの）で
     /// 分かるので、間が空いただけでは手放さない（配信の予備のテクスチャを、使うたびに取り込み直していた）。
     fn expired(&self, now: Instant) -> bool {
-        #[cfg(windows)]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(handle) = &self.handle {
             return Arc::strong_count(handle) == 1;
         }
@@ -154,7 +176,7 @@ impl Cached {
     }
 }
 
-/// 使い回す取り込みの上限と、使われなくなってから手放すまでの時間（共有テクスチャを除く。[`Cached::expired`]）。
+/// 使い回す取り込みの上限と、使われなくなってから手放すまでの時間（別のデバイスが描いた絵を除く。[`Cached::expired`]）。
 const CACHE: usize = 64;
 const UNUSED: Duration = Duration::from_secs(2);
 
@@ -177,7 +199,10 @@ impl Importer {
         let dmabuf = DMABUF.iter().all(|n| on(n));
         let host = on(HOST);
         let d3d11 = D3D11.iter().all(|n| on(n));
-        if !dmabuf && !host && !d3d11 {
+        let opaque = cfg!(target_os = "linux")
+            && OPAQUE.iter().all(|n| on(n))
+            && shares_opaque_fd(instance, physical);
+        if !dmabuf && !host && !d3d11 && !opaque {
             return Ok(None);
         }
         let mut host_props = vk::PhysicalDeviceExternalMemoryHostPropertiesEXT::default();
@@ -199,15 +224,24 @@ impl Importer {
         } else {
             Vec::new()
         };
-        let luid = (ids.device_luid_valid == vk::TRUE).then_some(ids.device_luid);
+        #[cfg(windows)]
+        let gpu = (d3d11 && ids.device_luid_valid == vk::TRUE).then_some(ids.device_luid);
+        #[cfg(not(windows))]
+        let gpu = opaque.then(|| {
+            let mut id = [0; 32];
+            id[..16].copy_from_slice(&ids.device_uuid);
+            id[16..].copy_from_slice(&ids.driver_uuid);
+            id
+        });
         let formats = ImportFormats {
             dmabuf: dmabuf_formats,
             host_alignment,
-            d3d11: luid.filter(|_| d3d11),
+            gpu,
         };
         let mut importer = Self {
             formats,
             fd: dmabuf.then(|| khr::external_memory_fd::Device::new(instance, device)),
+            semaphore_fd: opaque.then(|| khr::external_semaphore_fd::Device::new(instance, device)),
             host: host.then(|| ext::external_memory_host::Device::new(instance, device)),
             #[cfg(windows)]
             win32: d3d11.then(|| khr::external_memory_win32::Device::new(instance, device)),
@@ -420,6 +454,47 @@ impl Importer {
     }
 }
 
+/// 別の Vulkan デバイスと、絵のメモリと、描き終わりの合図を受け渡せるか。同じ GPU の同じドライバーなので、渡す側の可否も
+/// ここで分かる。
+// ponytail: 合図は `SYNC_FD` だけ。持たないドライバーは読み戻す。必要になれば `OPAQUE_FD` のセマフォを足す。
+fn shares_opaque_fd(instance: &ash::Instance, physical: vk::PhysicalDevice) -> bool {
+    let signal = vk::PhysicalDeviceExternalSemaphoreInfo::default()
+        .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD);
+    let mut signals = vk::ExternalSemaphoreProperties::default();
+    unsafe {
+        instance.get_physical_device_external_semaphore_properties(physical, &signal, &mut signals)
+    };
+    let both = vk::ExternalSemaphoreFeatureFlags::EXPORTABLE
+        | vk::ExternalSemaphoreFeatureFlags::IMPORTABLE;
+    let picture = |format: PixelFormat| {
+        let mut external = vk::PhysicalDeviceExternalImageFormatInfo::default()
+            .handle_type(vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD);
+        let info = vk::PhysicalDeviceImageFormatInfo2::default()
+            .format(vk_format(format))
+            .ty(vk::ImageType::TYPE_2D)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(OPAQUE_USAGE)
+            .push_next(&mut external);
+        let mut found = vk::ExternalImageFormatProperties::default();
+        let mut props = vk::ImageFormatProperties2::default().push_next(&mut found);
+        let known = unsafe {
+            instance.get_physical_device_image_format_properties2(physical, &info, &mut props)
+        };
+        let both =
+            vk::ExternalMemoryFeatureFlags::EXPORTABLE | vk::ExternalMemoryFeatureFlags::IMPORTABLE;
+        known.is_ok() && (found.external_memory_properties.external_memory_features).contains(both)
+    };
+    signals.external_semaphore_features.contains(both)
+        && [PixelFormat::Rgba, PixelFormat::Bgra]
+            .into_iter()
+            .all(picture)
+}
+
+/// [`Memory::OpaqueFd`] のイメージの用途。書く側と読む側で同じにする。
+const OPAQUE_USAGE: vk::ImageUsageFlags = vk::ImageUsageFlags::from_raw(
+    vk::ImageUsageFlags::TRANSFER_DST.as_raw() | vk::ImageUsageFlags::SAMPLED.as_raw(),
+);
+
 /// `format` で取り込める DMA-BUF の修飾子（単一プレーンで、サンプリングでき、取り込めるもの）。
 fn modifiers(
     instance: &ash::Instance,
@@ -514,9 +589,12 @@ impl Gpu {
                             source,
                             memory,
                             used: Instant::now(),
-                            #[cfg(windows)]
+                            #[cfg(any(target_os = "linux", windows))]
                             handle: match image.memory() {
+                                #[cfg(windows)]
                                 Memory::D3d11(texture) => Some(texture.clone()),
+                                #[cfg(target_os = "linux")]
+                                Memory::OpaqueFd { fd, .. } => Some(fd.clone()),
                                 _ => None,
                             },
                         });
@@ -526,7 +604,16 @@ impl Gpu {
                 }
             }
         };
-        // 共有テクスチャは、書いた側の GPU の仕事が終わるのを GPU の上で待つ。
+        // 別のデバイスが描いた絵は、書いた側の GPU の仕事が終わるのを GPU の上で待つ。
+        let wait = match self.ready(image) {
+            Ok(wait) => wait,
+            Err(e) => {
+                if let Some((source, memory)) = owned {
+                    self.destroy_source(source, memory);
+                }
+                return Err(e);
+            }
+        };
         #[cfg(windows)]
         let mutex = matches!(image.memory(), Memory::D3d11(_)).then_some(memory);
         #[cfg(not(windows))]
@@ -537,16 +624,20 @@ impl Gpu {
                 source: owned,
                 target,
                 framebuffer,
+                wait,
                 _image: Some(image.clone()),
             },
             Err(e) => {
+                if let Some(wait) = wait {
+                    unsafe { self.device.destroy_semaphore(wait, None) };
+                }
                 if let Some((source, memory)) = owned {
                     self.destroy_source(source, memory);
                 }
                 return Err(e);
             }
         };
-        if let Err(e) = self.submit(slot, mutex) {
+        if let Err(e) = self.submit(slot, mutex, wait) {
             self.destroy_transient(transient);
             return Err(e);
         }
@@ -572,7 +663,7 @@ impl Gpu {
     }
 
     /// しばらく使われていない取り込み（止まった配信や、交渉し直して捨てられたバッファ）と、書き込み元が捨てた
-    /// テクスチャを手放す。
+    /// 絵を手放す。
     pub(super) fn forget_unused(&mut self) {
         let now = Instant::now();
         let unused: Vec<Cached> = self.cache.extract_if(.., |c| c.expired(now)).collect();
@@ -587,6 +678,7 @@ impl Gpu {
             source: Some((cached.source, cached.memory)),
             target: vk::ImageView::null(),
             framebuffer: vk::Framebuffer::null(),
+            wait: None,
             _image: None,
         };
         self.retired
@@ -618,6 +710,18 @@ impl Gpu {
                     .as_ref()
                     .ok_or_else(|| VrError::Runtime("Vulkan: no DMA-BUF import".into()))?;
                 self.import_dmabuf(ext, image, fd.as_raw_fd(), *modifier, *offset, *stride)
+            }
+            #[cfg(target_os = "linux")]
+            Memory::OpaqueFd {
+                fd,
+                size,
+                memory_type,
+                ..
+            } => {
+                if importer.formats.gpu.is_none() {
+                    return Err(VrError::Runtime("Vulkan: no OPAQUE_FD import".into()));
+                }
+                self.import_opaque(image, fd, *size, *memory_type)
             }
             Memory::Host(host) => {
                 let ext = importer
@@ -716,6 +820,100 @@ impl Gpu {
             })
         })();
         self.imported_image(vk_image, format, memory)
+    }
+
+    /// 別の Vulkan デバイスが描いた絵を VkImage として開く。
+    #[cfg(target_os = "linux")]
+    fn import_opaque(
+        &self,
+        image: &ExternalImage,
+        fd: &Handle,
+        size: u64,
+        memory_type: u32,
+    ) -> Result<(Source, vk::DeviceMemory), VrError> {
+        const KIND: vk::ExternalMemoryHandleTypeFlags =
+            vk::ExternalMemoryHandleTypeFlags::OPAQUE_FD;
+        let d = &self.device;
+        let format = vk_format(image.format());
+        let mut external = vk::ExternalMemoryImageCreateInfo::default().handle_types(KIND);
+        let info = vk::ImageCreateInfo::default()
+            .image_type(vk::ImageType::TYPE_2D)
+            .format(format)
+            .extent(vk::Extent3D {
+                width: image.width(),
+                height: image.height(),
+                depth: 1,
+            })
+            .mip_levels(1)
+            .array_layers(1)
+            .samples(vk::SampleCountFlags::TYPE_1)
+            .tiling(vk::ImageTiling::OPTIMAL)
+            .usage(OPAQUE_USAGE)
+            .push_next(&mut external);
+        let vk_image = unsafe { d.create_image(&info, None) }.map_err(vk_err("vkCreateImage"))?;
+        // 取り込みに成功すると Vulkan が fd を所有するので、複製を渡す。
+        let memory = (fd.try_clone())
+            .map_err(|e| VrError::Runtime(format!("dup OPAQUE_FD: {e}")))
+            .and_then(|fd| {
+                let raw = fd.into_raw_fd();
+                let mut import = vk::ImportMemoryFdInfoKHR::default()
+                    .handle_type(KIND)
+                    .fd(raw);
+                let mut dedicated = vk::MemoryDedicatedAllocateInfo::default().image(vk_image);
+                let info = vk::MemoryAllocateInfo::default()
+                    .allocation_size(size)
+                    .memory_type_index(memory_type)
+                    .push_next(&mut import)
+                    .push_next(&mut dedicated);
+                unsafe { d.allocate_memory(&info, None) }.map_err(|e| {
+                    // SAFETY: 取り込みに失敗した fd は、こちらの所有のまま残る。
+                    drop(unsafe { std::os::fd::OwnedFd::from_raw_fd(raw) });
+                    vk_err("vkAllocateMemory (OPAQUE_FD)")(e)
+                })
+            });
+        self.imported_image(vk_image, format, memory)
+    }
+
+    /// `image` を書いた側の、描き終わりの合図を受け取るセマフォ。待つものが無ければ `None`。
+    #[cfg(target_os = "linux")]
+    fn ready(&self, image: &ExternalImage) -> Result<Option<vk::Semaphore>, VrError> {
+        let Memory::OpaqueFd {
+            ready: Some(ready), ..
+        } = image.memory()
+        else {
+            return Ok(None);
+        };
+        let ext = (self.import.as_ref())
+            .and_then(|i| i.semaphore_fd.as_ref())
+            .ok_or_else(|| VrError::Runtime("Vulkan: no SYNC_FD import".into()))?;
+        // 同じ絵を送り直すことがあるので、複製を渡す（取り込みに成功すると Vulkan が fd を所有する）。
+        let fd = ready
+            .try_clone()
+            .map_err(|e| VrError::Runtime(format!("dup SYNC_FD: {e}")))?;
+        let info = vk::SemaphoreCreateInfo::default();
+        let semaphore = unsafe { self.device.create_semaphore(&info, None) }
+            .map_err(vk_err("vkCreateSemaphore"))?;
+        let raw = fd.into_raw_fd();
+        let import = vk::ImportSemaphoreFdInfoKHR::default()
+            .semaphore(semaphore)
+            .flags(vk::SemaphoreImportFlags::TEMPORARY)
+            .handle_type(vk::ExternalSemaphoreHandleTypeFlags::SYNC_FD)
+            .fd(raw);
+        if let Err(e) = unsafe { ext.import_semaphore_fd(&import) } {
+            unsafe {
+                // SAFETY: 取り込みに失敗した fd は、こちらの所有のまま残る。
+                drop(std::os::fd::OwnedFd::from_raw_fd(raw));
+                self.device.destroy_semaphore(semaphore, None);
+            }
+            return Err(vk_err("vkImportSemaphoreFdKHR")(e));
+        }
+        Ok(Some(semaphore))
+    }
+
+    /// 書いた側の合図は無い（Windows の共有テクスチャは keyed mutex で待つ）。
+    #[cfg(not(target_os = "linux"))]
+    fn ready(&self, _: &ExternalImage) -> Result<Option<vk::Semaphore>, VrError> {
+        Ok(None)
     }
 
     /// D3D11 の共有テクスチャを VkImage として開く。
@@ -945,13 +1143,23 @@ impl Gpu {
                 return Err(vk_err("vkCreateFramebuffer")(e));
             }
         };
+        // 別の Vulkan デバイスが描いた絵は、書く側と同じく `GENERAL` のまま読む。
+        #[cfg(target_os = "linux")]
+        let opaque = matches!(image.memory(), Memory::OpaqueFd { .. });
+        #[cfg(not(target_os = "linux"))]
+        let opaque = false;
+        let reading = if opaque {
+            vk::ImageLayout::GENERAL
+        } else {
+            vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL
+        };
         let recorded = (|| unsafe {
             let (kind, params) = match (source, image.memory()) {
                 (Source::Image(_, src), _) => {
                     let info = [vk::DescriptorImageInfo::default()
                         .sampler(importer.sampler)
                         .image_view(*src)
-                        .image_layout(vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL)];
+                        .image_layout(reading)];
                     let write = [vk::WriteDescriptorSet::default()
                         .dst_set(importer.sets[slot][KIND_IMAGE])
                         .descriptor_type(vk::DescriptorType::COMBINED_IMAGE_SAMPLER)
@@ -989,8 +1197,8 @@ impl Gpu {
                     .flags(vk::CommandBufferUsageFlags::ONE_TIME_SUBMIT),
             )
             .map_err(vk_err("vkBeginCommandBuffer"))?;
-            // DMA-BUF は表示サーバー（外部のキュー）から、共有テクスチャは D3D11 から受け取る。
-            let other = if cfg!(windows) {
+            // DMA-BUF は表示サーバー（外部のキュー）から、別のデバイスが描いた絵はそのデバイスから受け取る。
+            let other = if cfg!(windows) || opaque {
                 vk::QUEUE_FAMILY_EXTERNAL
             } else {
                 vk::QUEUE_FAMILY_FOREIGN_EXT
@@ -1002,15 +1210,9 @@ impl Gpu {
                     (self.queue_family, other)
                 };
                 let (old, new) = if acquire {
-                    (
-                        vk::ImageLayout::GENERAL,
-                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                    )
+                    (vk::ImageLayout::GENERAL, reading)
                 } else {
-                    (
-                        vk::ImageLayout::SHADER_READ_ONLY_OPTIMAL,
-                        vk::ImageLayout::GENERAL,
-                    )
+                    (reading, vk::ImageLayout::GENERAL)
                 };
                 vk::ImageMemoryBarrier::default()
                     .old_layout(old)
@@ -1031,9 +1233,15 @@ impl Gpu {
                     .subresource_range(color_range())
             };
             if let Source::Image(src_image, _) = source {
+                // 書いた側の合図はフラグメントシェーダーの前で待つ（[`Gpu::submit`]）ので、その後に続ける。
+                let after = if opaque {
+                    vk::PipelineStageFlags::FRAGMENT_SHADER
+                } else {
+                    vk::PipelineStageFlags::TOP_OF_PIPE
+                };
                 d.cmd_pipeline_barrier(
                     cmd,
-                    vk::PipelineStageFlags::TOP_OF_PIPE,
+                    after,
                     vk::PipelineStageFlags::FRAGMENT_SHADER,
                     vk::DependencyFlags::empty(),
                     &[],
@@ -1158,6 +1366,9 @@ impl Gpu {
         unsafe {
             self.device.destroy_framebuffer(t.framebuffer, None);
             self.device.destroy_image_view(t.target, None);
+            if let Some(wait) = t.wait {
+                self.device.destroy_semaphore(wait, None);
+            }
         }
         if let Some((source, memory)) = t.source {
             self.destroy_source(source, memory);
@@ -1189,9 +1400,22 @@ fn key(_: &ExternalImage) -> Option<Key> {
     None
 }
 
-/// DMA-BUF の画像を引く値（共有メモリは使い回さない。写像が外れた後に取り込みを残せないため）。
+/// GPU にある画像を引く値（共有メモリは使い回さない。写像が外れた後に取り込みを残せないため）。
 #[cfg(target_os = "linux")]
 fn key(image: &ExternalImage) -> Option<Key> {
+    if let Memory::OpaqueFd { fd, .. } = image.memory() {
+        return Some(Key {
+            // DMA-BUF の番号と重ならない。
+            dev: u64::MAX,
+            ino: fd.as_raw_fd() as u64,
+            modifier: 0,
+            offset: 0,
+            stride: 0,
+            width: image.width(),
+            height: image.height(),
+            format: image.format(),
+        });
+    }
     let Memory::DmaBuf {
         fd,
         modifier,
@@ -1333,7 +1557,7 @@ mod tests {
         use windows::core::{Interface, PCWSTR};
 
         let mut gpu = gpu();
-        let Some(luid) = gpu.import_formats().and_then(|f| f.d3d11) else {
+        let Some(luid) = gpu.import_formats().and_then(|f| f.gpu) else {
             assert!(!strict(), "this GPU cannot import D3D11 textures");
             eprintln!("this GPU cannot import D3D11 textures");
             return;

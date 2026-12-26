@@ -1441,7 +1441,7 @@ impl VrBackend for OpenXrBackend {
         // UI の絵は、不透明度と明るさをランタイムが合成できるときだけ取り込む（できなければ画素を加工して送る）。
         let exts = self.instance.exts();
         if exts.khr_composition_layer_color_scale_bias.is_none() {
-            formats.d3d11 = None;
+            formats.gpu = None;
         }
         Some(formats)
     }

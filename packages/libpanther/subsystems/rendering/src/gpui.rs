@@ -78,12 +78,12 @@ pub fn read_back(window: &mut Window) -> gpui::Result<Option<Frame>> {
     }
 }
 
-/// 再描画済みのシーンを GPU で描画し、CPU へ読み戻さずに渡す。GPU の完了は待たない。`adapter` は受け取る側の GPU
-/// （[`vr::ImportFormats::d3d11`]）で、別の GPU で描いているなど渡せない場合はエラーを返す（[`read_back`] を使う）。
-pub fn share(window: &mut Window, adapter: [u8; 8]) -> gpui::Result<vr::ExternalImage> {
+/// 再描画済みのシーンを GPU で描画し、CPU へ読み戻さずに渡す。GPU の完了は待たない。`gpu` は受け取る側の GPU
+/// （[`vr::ImportFormats::gpu`]）で、別の GPU で描いているなど渡せない場合はエラーを返す（[`read_back`] を使う）。
+pub fn share(window: &mut Window, gpu: vr::GpuId) -> gpui::Result<vr::ExternalImage> {
     #[cfg(windows)]
     {
-        let frame = gpui_windows::share_frame(adapter, || window.render_to_image())?;
+        let frame = gpui_windows::share_frame(gpu, || window.render_to_image())?;
         let lease = frame.lease;
         vr::ExternalImage::new(
             frame.width,
@@ -94,10 +94,13 @@ pub fn share(window: &mut Window, adapter: [u8; 8]) -> gpui::Result<vr::External
         )
         .ok_or_else(|| std::io::Error::other("the shared picture is empty").into())
     }
-    // ponytail: Linux は読み戻しだけ。DMA-BUF を書き出せば同じ経路に乗る。
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
     {
-        let _ = (window, adapter);
+        linux::share(gpu, || window.render_to_image())
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
+    {
+        let _ = (window, gpu);
         Err(std::io::Error::other("panels are not drawn into shared textures here").into())
     }
 }

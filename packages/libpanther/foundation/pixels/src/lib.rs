@@ -77,6 +77,19 @@ pub enum Memory {
         offset: u32,
         stride: u32,
     },
+    /// 別の Vulkan デバイスが描いたイメージのメモリ（`OPAQUE_FD`）。同じ GPU の同じドライバー（[`ImportFormats::gpu`]）だけが
+    /// 開ける。作り方が同じイメージに結び付ける: 2D、縮小版なし、`OPTIMAL`、用途は `TRANSFER_DST | SAMPLED`、専用の割り当て。
+    /// 受け渡しは `QUEUE_FAMILY_EXTERNAL` との所有権の移動で行い、レイアウトは常に `GENERAL` とする。
+    /// 書く側は数枚を順に使い、同じイメージには同じ `fd` を渡す。
+    #[cfg(target_os = "linux")]
+    OpaqueFd {
+        fd: Arc<std::os::fd::OwnedFd>,
+        /// 書く側が割り当てた大きさと、メモリの種類の番号（読む側も同じ値で取り込む）。
+        size: u64,
+        memory_type: u32,
+        /// 書く側の GPU の仕事が終わると合図するフェンス（`SYNC_FD`）。無ければ、すでに終わっている。
+        ready: Option<std::os::fd::OwnedFd>,
+    },
     /// CPU から読める共有メモリ（XSHM、wl_shm、PipeWire の memfd）。
     Host(HostMemory),
     /// D3D11 の共有テクスチャ（NT ハンドル、keyed mutex 付き）。書く側も読む側もキー 0 で取得し、キー 0 で手放す。
@@ -178,7 +191,7 @@ impl ExternalImage {
             #[cfg(windows)]
             Memory::D3d11(_) => true,
             #[cfg(target_os = "linux")]
-            Memory::DmaBuf { .. } => true,
+            Memory::DmaBuf { .. } | Memory::OpaqueFd { .. } => true,
         };
         fits.then_some(image)
     }
@@ -205,14 +218,18 @@ impl ExternalImage {
         {
             matches!(self.memory, Memory::D3d11(_))
         }
-        #[cfg(not(windows))]
+        #[cfg(target_os = "linux")]
+        {
+            matches!(self.memory, Memory::OpaqueFd { .. })
+        }
+        #[cfg(not(any(windows, target_os = "linux")))]
         {
             false
         }
     }
 
     /// 共有メモリであれば、先頭の画素から最後の画素までのバイト列（行間を含む）と、1 行のバイト数。
-    /// DMA-BUF と共有テクスチャは CPU から読まない。
+    /// GPU にある画像（それ以外）は CPU から読まない。
     pub fn host_bytes(&self) -> Option<(&[u8], usize)> {
         match &self.memory {
             Memory::Host(host) => {
@@ -223,7 +240,7 @@ impl ExternalImage {
                 Some((bytes, host.stride as usize))
             }
             #[cfg(target_os = "linux")]
-            Memory::DmaBuf { .. } => None,
+            Memory::DmaBuf { .. } | Memory::OpaqueFd { .. } => None,
             #[cfg(windows)]
             Memory::D3d11(_) => None,
         }
@@ -248,6 +265,8 @@ impl fmt::Debug for ExternalImage {
             Memory::D3d11(_) => "d3d11",
             #[cfg(target_os = "linux")]
             Memory::DmaBuf { .. } => "dmabuf",
+            #[cfg(target_os = "linux")]
+            Memory::OpaqueFd { .. } => "opaque_fd",
         };
         f.debug_struct("ExternalImage")
             .field("width", &self.width)
@@ -266,6 +285,12 @@ impl PartialEq for ExternalImage {
 }
 impl Eq for ExternalImage {}
 
+/// GPU とドライバーの識別子。Windows はアダプターの LUID、ほかは Vulkan の `deviceUUID` と `driverUUID` をつなげたもの。
+#[cfg(windows)]
+pub type GpuId = [u8; 8];
+#[cfg(not(windows))]
+pub type GpuId = [u8; 32];
+
 /// GPU が取り込める外部の画像（`vr::VrBackend::import_formats`）。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ImportFormats {
@@ -273,8 +298,9 @@ pub struct ImportFormats {
     pub dmabuf: Vec<(PixelFormat, Vec<u64>)>,
     /// 共有メモリを取り込めるとき、その先頭と長さの境界（バイト）。
     pub host_alignment: Option<usize>,
-    /// D3D11 の共有テクスチャを取り込めるとき、その GPU（アダプターの LUID）。別の GPU のテクスチャは取り込めない。
-    pub d3d11: Option<[u8; 8]>,
+    /// 別のデバイスが描いた絵（Windows は `Memory::D3d11`、Linux は `Memory::OpaqueFd`）を取り込めるとき、その GPU。
+    /// 別の GPU の絵は取り込めない。
+    pub gpu: Option<GpuId>,
 }
 
 impl ImportFormats {

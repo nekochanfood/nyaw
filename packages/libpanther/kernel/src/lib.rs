@@ -1242,9 +1242,9 @@ impl<B: VrBackend> Kernel<B> {
             .submit(&mut self.subsystems.backend, panel, width, height, rgba)
     }
 
-    /// パネルの描画結果を、CPU へ読み戻さずに渡せる GPU（[`vr::ImportFormats::d3d11`]）。
-    pub fn shared_adapter(&self) -> Option<[u8; 8]> {
-        self.subsystems.backend.import_formats()?.d3d11
+    /// パネルの描画結果を、CPU へ読み戻さずに渡せる GPU（[`vr::ImportFormats::gpu`]）。
+    pub fn shared_adapter(&self) -> Option<vr::GpuId> {
+        self.subsystems.backend.import_formats()?.gpu
     }
 
     /// [`Self::submit`] の、GPU にある画像を渡す版。取り込めなければエラーを返す（呼び出し側は読み戻した画像を送る）。

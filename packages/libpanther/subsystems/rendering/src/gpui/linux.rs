@@ -26,6 +26,9 @@ thread_local! {
     static RENDER_SCALE: Cell<Option<f32>> = const { Cell::new(None) };
     /// 次の `render_to_image` で描画せず、発行済みの読み戻しを回収するか（[`collect_readback`]）。
     static COLLECT: Cell<bool> = const { Cell::new(false) };
+    /// 次の `render_to_image` の絵を、読み戻さずに渡す GPU と、渡した絵（[`share`]）。
+    static SHARE: Cell<Option<vr::GpuId>> = const { Cell::new(None) };
+    static SHARED: RefCell<Option<gpui_wgpu::SharedFrame>> = const { RefCell::new(None) };
     /// GPUI が自身のフレーム（[`Frames`]）で描き、まだ読み戻していないウィンドウ（[`take_unread`]）。
     static UNREAD: RefCell<HashSet<WindowId>> = RefCell::new(HashSet::new());
 }
@@ -53,6 +56,37 @@ pub fn collect_readback<R>(f: impl FnOnce() -> R) -> R {
     let r = f();
     COLLECT.set(false);
     r
+}
+
+/// `render`（`Window::render_to_image` を呼び出す）の描画結果を、読み戻さずに渡す（Windows の
+/// `gpui_windows::share_frame` に相当）。`gpu` と別の GPU で描いているか、渡せなければエラーを返す。
+pub fn share<R>(
+    gpu: vr::GpuId,
+    render: impl FnOnce() -> anyhow::Result<R>,
+) -> anyhow::Result<vr::ExternalImage> {
+    SHARE.set(Some(gpu));
+    let rendered = render();
+    SHARE.set(None);
+    let Some(frame) = SHARED.take() else {
+        rendered?;
+        anyhow::bail!("the frame was not shared");
+    };
+    let format = if frame.bgra {
+        vr::PixelFormat::Bgra
+    } else {
+        vr::PixelFormat::Rgba
+    };
+    let memory = vr::Memory::OpaqueFd {
+        fd: frame.memory,
+        size: frame.size,
+        memory_type: frame.memory_type,
+        ready: frame.ready,
+    };
+    let lease = frame.lease;
+    vr::ExternalImage::new(frame.width, frame.height, format, memory, move || {
+        drop(lease)
+    })
+    .ok_or_else(|| anyhow::anyhow!("the shared picture is empty"))
 }
 
 /// ヘッドレスの Linux プラットフォーム（イベントループと実行器）に、テキストシステムとオフスクリーンのウィンドウを組み合わせたもの。
@@ -682,7 +716,8 @@ impl PlatformWindow for OffscreenWindow {
 
     /// GPU の完了を待たず、前回の描画の読み戻しを返す（vendor/gpui_windows と同じく 1 回遅れで、回収済みなら
     /// `gpui_wgpu::ReadbackPending`）。
-    /// [`collect_readback`] の実行中は描画せず、発行済みの読み戻しを回収する。
+    /// [`collect_readback`] の実行中は描画せず、発行済みの読み戻しを回収する。[`share`] の実行中は読み戻さず、描いた絵を
+    /// [`SHARED`] に置いてエラーを返す。
     fn render_to_image(&self, scene: &Scene) -> anyhow::Result<image::RgbaImage> {
         let mut state = self.state.borrow_mut();
         if COLLECT.get() {
@@ -691,6 +726,11 @@ impl PlatformWindow for OffscreenWindow {
         let size = device_size(state.bounds.size, state.scale_factor);
         self.frames.rendered.set(Some(Instant::now()));
         UNREAD.with_borrow_mut(|unread| unread.remove(&self.id));
+        if let Some(gpu) = SHARE.get() {
+            let frame = state.renderer.render_and_share(scene, size, gpu)?;
+            SHARED.set(Some(frame));
+            anyhow::bail!("the frame is shared, not read back");
+        }
         state.renderer.render_and_read_back(scene, size)
     }
 }

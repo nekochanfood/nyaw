@@ -662,7 +662,7 @@ enum Backend {
 }
 
 impl Backend {
-    fn wgc(source: &Source, wake: Wake, adapter: Option<[u8; 8]>) -> Result<Self, Error> {
+    fn wgc(source: &Source, wake: Wake, adapter: Option<pixels::GpuId>) -> Result<Self, Error> {
         if !GraphicsCaptureSession::IsSupported()? {
             return Err(Error(super::failure::UNSUPPORTED.into()));
         }
@@ -710,12 +710,12 @@ pub(super) struct Capture {
 }
 
 impl Capture {
-    /// `adapter` があり、その GPU で取り込めれば、画像を読み戻さずに渡す（[`pixels::ImportFormats::d3d11`]）。
+    /// `adapter` があり、その GPU で取り込めれば、画像を読み戻さずに渡す（[`pixels::ImportFormats::gpu`]）。
     pub fn new(
         source: Source,
         wake: Wake,
         method: MonitorCapture,
-        adapter: Option<[u8; 8]>,
+        adapter: Option<pixels::GpuId>,
     ) -> Result<Self, Error> {
         // WinRT の静的キャッシュと MTA のライフタイムを一致させ、全セッション停止後の再開時にも参照を有効に保つ
         static MTA: OnceLock<Result<(), Error>> = OnceLock::new();
@@ -1915,7 +1915,7 @@ mod tests {
     /// 共有テクスチャの画像を断られたら、中身が変わらない取得元でも、同じ大きさの画像を RGBA で渡し直す。
     fn a_rejected_image_is_read_back(source: Source, method: MonitorCapture, pump: &dyn Fn()) {
         let import = pixels::ImportFormats {
-            d3d11: share::luid(&Gpu::new(None).unwrap()),
+            gpu: share::luid(&Gpu::new(None).unwrap()),
             ..Default::default()
         };
         let stream = crate::Stream::start_with_capture(source, 60, Some(import), method).unwrap();

@@ -462,7 +462,13 @@ impl Gpu {
 
     /// スロット `i` に記録したコマンドをサブミットする。完了は待機しない（次にそのスロットを使用する際に待機する）。
     /// `mutex` は、コマンドが読む間だけ取得する D3D11 の共有テクスチャ（keyed mutex。[`pixels::Memory::D3d11`]）。
-    fn submit(&mut self, i: usize, mutex: Option<vk::DeviceMemory>) -> Result<(), VrError> {
+    /// `wait` は、コマンドが読む絵を書いた側の、描き終わりの合図（[`pixels::Memory::OpaqueFd`]）。
+    fn submit(
+        &mut self,
+        i: usize,
+        mutex: Option<vk::DeviceMemory>,
+        wait: Option<vk::Semaphore>,
+    ) -> Result<(), VrError> {
         /// 書いた側の GPU の仕事を待つ上限。
         const MUTEX_TIMEOUT_MS: u32 = 1000;
         let slot = &mut self.slots[i];
@@ -475,7 +481,11 @@ impl Gpu {
             .acquire_timeouts(&timeouts[..mutex.len()])
             .release_syncs(mutex)
             .release_keys(&keys[..mutex.len()]);
-        let mut info = vk::SubmitInfo::default().command_buffers(&cmds);
+        let wait = wait.as_slice();
+        let mut info = vk::SubmitInfo::default()
+            .command_buffers(&cmds)
+            .wait_semaphores(wait)
+            .wait_dst_stage_mask(&[vk::PipelineStageFlags::FRAGMENT_SHADER][..wait.len()]);
         if !mutex.is_empty() {
             info = info.push_next(&mut keyed);
         }
@@ -578,7 +588,7 @@ impl Gpu {
             d.end_command_buffer(cmd)
                 .map_err(vk_err("vkEndCommandBuffer"))?;
         }
-        self.submit(slot, None)
+        self.submit(slot, None, None)
     }
 
     /// `image`（`layout` 状態）の全体を RGBA で読み戻し、`layout` に復帰させる。テスト用の疎通確認。
@@ -657,7 +667,7 @@ impl Gpu {
             d.end_command_buffer(cmd)
                 .map_err(vk_err("vkEndCommandBuffer"))?;
         }
-        self.submit(slot, None)?;
+        self.submit(slot, None, None)?;
         // 読み戻しは結果が必要なため、ここで完了を待機する。
         self.wait_idle();
         Ok(unsafe { std::slice::from_raw_parts(staging, len) }.to_vec())

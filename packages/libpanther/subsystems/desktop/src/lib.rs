@@ -1180,7 +1180,7 @@ impl Stream {
         }
         #[cfg(windows)]
         {
-            let adapter = import.and_then(|import| import.d3d11);
+            let adapter = import.and_then(|import| import.gpu);
             let window = (source.kind == SourceKind::Window && source.concrete())
                 .then_some(source.target as usize as u64);
             let opened = source.clone();

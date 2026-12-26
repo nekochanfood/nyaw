@@ -758,7 +758,7 @@ impl Picture {
 }
 
 /// 描いた絵を読み戻さずに渡すのをやめる（[`share`] か [`Kernel::submit_shared`] が失敗した）。
-fn stop_sharing(adapter: &mut Option<[u8; 8]>, error: &dyn std::fmt::Display) {
+fn stop_sharing(adapter: &mut Option<kernel::vr::GpuId>, error: &dyn std::fmt::Display) {
     logger::warn!("panels are read back from the GPU", error = error);
     *adapter = None;
 }
