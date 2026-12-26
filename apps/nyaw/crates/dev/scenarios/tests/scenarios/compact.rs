@@ -85,6 +85,53 @@ fn compose_mode_opens_screens_that_follow_it(cx: &mut TestAppContext) {
     assert!(kit.kernel.panel(screen).closed);
 }
 
+/// Lets the buttons or the list on the watch face finish moving.
+fn advance(kit: &mut NoVrKit<Wrist>) {
+    design::drive::advance(std::time::Duration::from_secs(1));
+    settle(kit);
+}
+
+/// The menu button opens its list on the watch face, in the same panel as the buttons. The back button, the menu
+/// button, another button and closing compose mode bring the face back, and picking a row also acts on it.
+#[gpui::test]
+fn the_menu_opens_on_the_watch_face(cx: &mut TestAppContext) {
+    let mut kit = compact(&mut *cx);
+    press_x_twice(&mut kit);
+    // The buttons slide out one after another.
+    advance(&mut kit);
+    let ring = kit.find("compose").expect("the buttons show");
+    let press = |kit: &mut NoVrKit<Wrist>, selector| {
+        // The hidden bar has buttons with the same names.
+        kit.select_panel(ring).click(selector);
+        advance(kit);
+    };
+    for close in ["compose-back", "dashboard-menu", "dashboard-quick-settings"] {
+        press(&mut kit, "dashboard-menu");
+        assert_eq!(kit.find("menu-settings"), Some(ring), "in the same panel");
+        // Debug builds have one more row, which pushes the back button below the face.
+        kit.select_panel(ring).scroll("menu-settings", -10.0);
+        settle(&mut kit);
+        press(&mut kit, close);
+        assert!(kit.find("compose-list").is_none(), "{close} closes it");
+    }
+    let screen = kit.find("quick-time").expect("quick settings opened");
+    let aside = Pose::new(Vec3::new(2.0, 0.0, -1.3), Quat::IDENTITY);
+    kit.kernel.apply(screen, PanelCommand::Place(aside));
+    settle(&mut kit);
+
+    press(&mut kit, "dashboard-menu");
+    press_x_twice(&mut kit);
+    advance(&mut kit);
+    press_x_twice(&mut kit);
+    advance(&mut kit);
+    assert!(kit.find("compose-list").is_none(), "starts from the face");
+
+    press(&mut kit, "dashboard-menu");
+    press(&mut kit, "menu-quit");
+    assert!(kit.find("compose-list").is_none());
+    assert!(kit.find("quit-cancel").is_some(), "asks before quitting");
+}
+
 /// Every compact step in order, as its `debug_selector` on the coach.
 const COMPACT_STEPS: [&str; 11] = [
     "tutorial-step-Intro",

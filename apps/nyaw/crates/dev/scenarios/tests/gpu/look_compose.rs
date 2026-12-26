@@ -1,7 +1,8 @@
 //! 見た目の確認用: コンパクトのコンポーズモード（手首の文字盤の周りのボタン）を、テーマを切り替えながら実 GPU で描画し、
 //! `target/tmp/look-compose-<テーマ>.bmp` に書き出す。最後にミラーリングを弧に入りきらないほど開き、「…」のボタンが出たものを
 //! `look-compose-overflow.bmp` に書き出す（透明の上に描画するため、ボタンだけが表示される。中央の空いた円が
-//! 文字盤の位置）。
+//! 文字盤の位置）。文字盤の面に出す一覧は、メニュー（`menu`）、開く途中（`opening`）、「…」の一覧の先頭と途中と末尾
+//! （`list-top`・`list-middle`・`list-end`）を書き出す。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -86,12 +87,62 @@ pub fn main() {
                 last = frame.ok().filter(|f| f.width == res.0);
             }
             out.borrow_mut().push(("overflow", last.expect("captured")));
+            // 文字盤の面の一覧。(名前, 開閉する一覧, スクロール量, 撮るまでの時間)
+            let steps = [
+                ("opening", Some(None), 0.0, 90),
+                ("menu", None, 0.0, 500),
+                ("list-top", Some(Some(true)), 0.0, 500),
+                ("list-middle", None, 90.0, 300),
+                ("list-end", None, 2000.0, 300),
+            ];
+            for (name, list, scroll, wait) in steps {
+                let frame = cx
+                    .update_window(window.into(), |_, _, cx| {
+                        cx.set_global(design::Motion::default());
+                    })
+                    .and_then(|()| {
+                        window.update(cx, |view, _, cx| {
+                            if let Some(more) = list {
+                                view.show_list(more, cx);
+                            }
+                            cx.notify();
+                        })
+                    });
+                frame.expect("window is closed");
+                cx.background_executor()
+                    .timer(Duration::from_millis(wait))
+                    .await;
+                let mut last = None;
+                for _ in 0..3 {
+                    let frame = cx
+                        .update_window(window.into(), |_, window, cx| {
+                            if last.is_none() && scroll > 0.0 {
+                                window.draw(cx).clear(cx);
+                                let center = gpui::px(res.0 as f32 / 2.0);
+                                let wheel = gpui::ScrollWheelEvent {
+                                    position: gpui::point(center, center),
+                                    delta: gpui::ScrollDelta::Pixels(gpui::point(
+                                        gpui::px(0.0),
+                                        gpui::px(-scroll),
+                                    )),
+                                    ..Default::default()
+                                };
+                                window.dispatch_event(gpui::PlatformInput::ScrollWheel(wheel), cx);
+                            }
+                            window.refresh();
+                            capture(window, cx)
+                        })
+                        .expect("window is closed");
+                    last = frame.ok().filter(|f| f.width == res.0).or(last);
+                }
+                out.borrow_mut().push((name, last.expect("captured")));
+            }
             cx.update(|cx| cx.quit());
         })
         .detach();
     });
     let shots = shots.take();
-    assert_eq!(shots.len(), 3);
+    assert_eq!(shots.len(), 8);
     for (name, frame) in shots {
         crate::look::save(&frame, &format!("target/tmp/look-compose-{name}.bmp"));
         let drawn = frame
