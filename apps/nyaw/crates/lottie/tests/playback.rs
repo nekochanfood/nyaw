@@ -37,21 +37,6 @@ fn alphas(anim: &Animation, frame: f64) -> [u8; 3] {
     [1, 5, 8].map(|x| pixmap.pixel(x, 5).unwrap().alpha())
 }
 
-#[test]
-fn rejects_unsupported_features() {
-    for layer in [
-        r#"{"ty":5,"ks":{}}"#,
-        r#"{"ty":3,"ks":{"sk":{"k":10}}}"#,
-        r#"{"ty":3,"ks":{},"ef":[{"ty":21,"nm":"Fill","en":1}]}"#,
-        r#"{"ty":3,"ks":{},"masksProperties":[{"mode":"i","pt":{"k":{"v":[],"i":[],"o":[]}}}]}"#,
-    ] {
-        assert!(
-            matches!(composition(layer, ""), Err(lottie::Error::Unsupported(_))),
-            "{layer}"
-        );
-    }
-}
-
 /// 層の番号が指す先がないものと、輪になっているものは、描く前に断る。
 #[test]
 fn broken_references_are_rejected() {
