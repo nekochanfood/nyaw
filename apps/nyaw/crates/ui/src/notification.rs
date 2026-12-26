@@ -28,7 +28,7 @@ pub struct Center {
     pub asked: u32,
     /// 展開して表示する通知（一覧が取得後に消去する）。
     pub focus: Option<u32>,
-    /// 一覧を表示中の画面パネル。このパネルがダッシュボードにドックされて表示中の間、トーストは表示しない（重複回避）。
+    /// 一覧を表示中の画面パネル。このパネルを見せている間（[`center_shown`]）、トーストは表示しない（重複回避）。
     pub panel: Option<PanelId>,
 }
 
@@ -53,6 +53,21 @@ pub fn mark_read(ids: impl IntoIterator<Item = u32>, cx: &mut App) {
     if !new.is_empty() {
         cx.default_global::<Read>().0.extend(new);
     }
+}
+
+/// 通知センターの一覧のパネル `panel` を、いま見せているか。この間は、一覧にある通知を既読にし、トーストは出さない。
+/// ダッシュボードにはめて表示している間と、画面をはめないコンパクトでは、コンポーズモードで出ている間。ピン留めした一覧は
+/// 視界の外に置いたままのことがあるので、見せているとみなさない。
+pub fn center_shown(panel: PanelId, cx: &App) -> bool {
+    if crate::docked(cx) == Some(panel) {
+        return true;
+    }
+    let state = |c: &crate::PanelControl| {
+        c.panels
+            .get(&panel)
+            .is_none_or(|p| !p.pinned && !p.status.hidden && !p.status.closed)
+    };
+    crate::compose_mode(cx) && cx.try_global::<crate::PanelControl>().is_some_and(state)
 }
 
 /// 通知センターのオープンを要求する（`focus` 指定の通知を展開表示し、既読にする）。

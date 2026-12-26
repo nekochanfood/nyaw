@@ -45,3 +45,22 @@ impl gpui::Global for FocusMode {}
 pub fn focus_mode(cx: &App) -> bool {
     cx.try_global::<FocusMode>().is_some_and(|f| f.0)
 }
+
+/// コンポーズモードのボタンのパネル（[`compose_ring`]）。開いた app_shell が書き、ほかの画面は読むだけにする。
+#[derive(Debug)]
+pub struct ComposeRing(pub PanelId);
+
+impl gpui::Global for ComposeRing {}
+
+/// コンポーズモードの間か（コンパクトのスタイルで呼び出している間）。
+pub fn compose_mode(cx: &App) -> bool {
+    preferences::get(cx).dashboard_style == preferences::DashboardStyle::Compact
+        && cx.try_global::<PanelControl>().is_some_and(|c| c.summoned)
+}
+
+/// コンポーズモードの間に出ている、手首の文字盤の周りのボタンのパネル。
+pub fn compose_ring(cx: &App) -> Option<PanelId> {
+    let ring = cx.try_global::<ComposeRing>()?.0;
+    let status = &cx.try_global::<PanelControl>()?.panels.get(&ring)?.status;
+    (compose_mode(cx) && !status.hidden && !status.closed).then_some(ring)
+}

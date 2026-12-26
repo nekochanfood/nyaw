@@ -140,8 +140,8 @@ impl Screen {
         }
         let dashboard = self.dashboard.clone();
         let (swipes, panel) = (self.swipes.clone(), self.panel);
-        // 表示中の一覧に含まれる通知を既読にする（ドッキング中かつダッシュボードが表示されている場合）。
-        if ui::docked(cx) == Some(self.panel) {
+        // 一覧を見せている間は、並んだ通知を既読にする。
+        if ui::notification::center_shown(self.panel, cx) {
             ui::notification::mark_read(ids.iter().copied(), cx);
         }
         components::panel(theme)

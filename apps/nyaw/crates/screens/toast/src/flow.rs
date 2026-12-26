@@ -39,13 +39,11 @@ pub enum Place {
 pub(crate) struct Scene {
     /// ダッシュボードが表示されている。
     pub dashboard: bool,
-    /// 通知センター（ダッシュボードの一覧画面）が表示されている。全通知がそこに並ぶため、トーストは非表示にする（閲覧済みとなる）。
+    /// 通知センター（クイック設定の一覧）を見せている（[`ui::notification::center_shown`]）。全通知がそこに並ぶため、
+    /// トーストは非表示にする（閲覧済みとなる）。コンパクトでは、ダッシュボードが出ていなくても見せる。
     pub center: bool,
     /// 手首の時計を注視中（[`kernel::PanelStatus::gazed`]）。
     pub gazing: bool,
-    /// 手首の上がふさがっている（コンパクトのコンポーズモードで、上の弧にボタンが並ぶ）。注視していても、注視をやめた
-    /// 直後でも手首には出さない。
-    pub wrist_busy: bool,
     /// ロックダウン中（シェル表示を抑制し、通知を保留する）。
     pub lockdown: bool,
 }
@@ -75,7 +73,7 @@ impl Flow {
         if scene.gazing {
             self.gazed_at = Some(now);
         }
-        let (place, stage) = if scene.dashboard {
+        let (place, stage) = if scene.dashboard || scene.center {
             self.advance(|s| s < Stage::Dashboard, Stage::Dashboard);
             if scene.center {
                 return (Place::Hidden, Vec::new());
@@ -87,7 +85,7 @@ impl Flow {
                 .gazed_at
                 .is_some_and(|t| now.duration_since(t) < WRIST_LINGER);
             let fresh = self.hud_until.is_some_and(|t| now < t);
-            if watching && !scene.wrist_busy && self.stages.values().any(|&s| s <= Stage::Wrist) {
+            if watching && self.stages.values().any(|&s| s <= Stage::Wrist) {
                 self.advance(|s| s == Stage::Hud, Stage::Wrist);
                 (Place::Wrist, Stage::Wrist)
             } else if fresh {
@@ -130,7 +128,6 @@ mod tests {
         dashboard: false,
         center: false,
         gazing: false,
-        wrist_busy: false,
         lockdown: false,
     };
     const GAZING: Scene = Scene {
@@ -217,18 +214,18 @@ mod tests {
         assert_eq!(f.step(&[1], IDLE, t), (Place::Hud, vec![1]));
     }
 
-    /// 手首の上がふさがっている間は、注視した直後でも手首に出さず HUD に出し、空けば手首に移る。
+    /// ダッシュボードが出ていなくても（コンパクト）、通知センターを見せている間は表示せず、閉じても再表示しない。
     #[test]
-    fn a_busy_wrist_sends_the_toast_to_the_hud() {
+    fn the_notification_center_takes_over_without_the_dashboard() {
         let mut f = Flow::default();
         let t = Instant::now();
-        assert_eq!(f.step(&[1], GAZING, t), (Place::Wrist, vec![1]));
-        let busy = Scene {
-            wrist_busy: true,
-            ..IDLE
+        let center = Scene {
+            center: true,
+            ..GAZING
         };
-        assert_eq!(f.step(&[1, 2], busy, t), (Place::Hud, vec![2]));
-        assert_eq!(f.step(&[1, 2], GAZING, t), (Place::Wrist, vec![2, 1]));
+        assert_eq!(f.step(&[1], center, t), (Place::Hidden, vec![]));
+        assert_eq!(f.step(&[1], GAZING, t), (Place::Hidden, vec![]));
+        assert_eq!(f.step(&[1, 2], GAZING, t), (Place::Wrist, vec![2]));
     }
 
     /// ロックダウン中は一切表示せず、解除後（HUD 表示時間内であれば）表示する。
