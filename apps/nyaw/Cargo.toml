@@ -115,6 +115,10 @@ debug-assertions = false
 [profile.dev.package."*"]
 opt-level = 2
 
+# Lottie は毎フレーム全画素を CPU で描くため、デバッグビルドでも最適化する（しないと、60fps のロゴが 20〜30fps に落ちる）
+[profile.dev.package.lottie]
+opt-level = 2
+
 # Windows の GPUI のリードバックを GPU の完了待ちなしで行うようにする（packages/libpanther/vendor/gpui_windows/Cargo.toml）
 [patch."https://github.com/zed-industries/zed"]
 gpui_windows = { path = "../../packages/libpanther/vendor/gpui_windows" }
