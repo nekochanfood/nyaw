@@ -19,6 +19,8 @@ pub(crate) struct Doc {
     props: Cache<Prop>,
     paths: Cache<ShapeProp>,
     programs: Cache<Program>,
+    /// エクスプレッションの付いた値の、ファイルの中での番号。アドレスで引く。
+    order: HashMap<usize, u64>,
 }
 
 type Cache<T> = Mutex<HashMap<usize, Arc<T>>>;
@@ -57,6 +59,8 @@ impl Doc {
         tame(&mut json);
         fill_slots(&mut json);
         upgrade(&mut json);
+        let mut order = HashMap::new();
+        number(&json, &mut order);
         Doc {
             json,
             frame_rate,
@@ -64,7 +68,13 @@ impl Doc {
             props: Cache::default(),
             paths: Cache::default(),
             programs: Cache::default(),
+            order,
         }
+    }
+
+    /// アドレスが `at` の値の番号。乱数を値ごとに変えるのに使う（アドレスは、読み込むたびに変わる）。
+    pub(crate) fn order(&self, at: usize) -> u64 {
+        self.order.get(&at).copied().unwrap_or(0)
     }
 
     /// 層の並びを持つ JSON（合成の全体か、素材）。
@@ -101,9 +111,23 @@ impl Doc {
     }
 }
 
+/// エクスプレッションの付いた値に、並びの順の番号を付ける。
+fn number(v: &Value, out: &mut HashMap<usize, u64>) {
+    if v.get("x").is_some_and(Value::is_string) {
+        out.insert(std::ptr::from_ref(v) as usize, out.len() as u64 + 1);
+    }
+    match v {
+        Value::Array(list) => list.iter().for_each(|v| number(v, out)),
+        Value::Object(o) => o.values().for_each(|v| number(v, out)),
+        _ => {}
+    }
+}
+
 /// 大きすぎる数を抑える。線を分けきれない大きさの座標などを書いた素材でも、描き終わるようにする。
 fn tame(v: &mut Value) {
     const MOST: f64 = 1e7;
+    /// 層を指す番号。変えると、別の層を指す。
+    const NUMBERS: [&str; 3] = ["ind", "parent", "tp"];
     match v {
         Value::Number(n) => {
             if let Some(n) = n.as_f64().filter(|n| n.abs() > MOST) {
@@ -111,7 +135,11 @@ fn tame(v: &mut Value) {
             }
         }
         Value::Array(list) => list.iter_mut().for_each(tame),
-        Value::Object(o) => o.values_mut().for_each(tame),
+        // 層を選ぶ、エフェクトの値
+        Value::Object(o) if o.get("ty").and_then(Value::as_i64) == Some(10) => {}
+        Value::Object(o) => (o.iter_mut())
+            .filter(|(key, _)| !NUMBERS.contains(&key.as_str()))
+            .for_each(|(_, v)| tame(v)),
         _ => {}
     }
 }

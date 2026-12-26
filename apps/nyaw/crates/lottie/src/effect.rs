@@ -40,7 +40,7 @@ enum Kind {
 pub(crate) struct Effect {
     kind: Kind,
     params: Vec<Option<Prop>>,
-    /// 画素を読む、ほかの層の並びでの番号。
+    /// 画素を読む、ほかの層の並びでの番号。なければ、自分の画素を読む。
     pub(crate) source: Option<usize>,
 }
 
@@ -114,13 +114,18 @@ impl Effect {
             .collect::<Result<Vec<_>, _>>()?;
         let source = match kind {
             Kind::Displace | Kind::Matte => {
-                let ind = v["ef"][0]["v"]["k"].clone();
-                Some(by_ind(&ind).ok_or(Error::Format("ほかの層を指す番号が正しくない"))?)
+                let ind = &v["ef"][0]["v"]["k"];
+                match by_ind(ind) {
+                    // 層に「なし」を選ぶと、何もしない
+                    None if ind.is_null() || ind.as_f64() == Some(0.) => return Ok(None),
+                    None => return Err(Error::Format("ほかの層を指す番号が正しくない")),
+                    found => found,
+                }
             }
             _ => None,
         };
         // 自分を参照するものは、自分の画素を使う
-        let source = source.filter(|s| kind == Kind::Matte || *s != cx.scope.layer);
+        let source = source.filter(|s| *s != cx.scope.layer);
         Ok(Some(Effect {
             kind,
             params,
@@ -149,15 +154,13 @@ impl Effect {
         std::array::from_fn(|k| v.get(k).copied().unwrap_or(0.) as f32)
     }
 
-    /// アルファをそのまま使う「マットを設定」なら、型にする層。
-    pub(crate) fn plain_matte(&self) -> Option<usize> {
+    /// アルファをそのまま使う「マットを設定」か。
+    pub(crate) fn plain_matte(&self) -> bool {
         let fixed = |n: usize, want: f64| match self.params.get(n) {
             Some(Some(Prop::Static(v))) => v.first() == Some(&want),
             _ => false,
         };
-        (self.kind == Kind::Matte && fixed(1, 4.) && fixed(2, 0.))
-            .then_some(self.source)
-            .flatten()
+        self.kind == Kind::Matte && fixed(1, 4.) && fixed(2, 0.)
     }
 
     /// 層の変形に掛ける変形と不透明度（0〜1）。
@@ -345,10 +348,8 @@ impl Effect {
                 });
             }
             Kind::Matte => {
-                let Some(map) = self.source.and_then(|n| (place.placed)(n)) else {
-                    return;
-                };
-                let map = Plane::new(&map);
+                let map = self.source.and_then(|n| (place.placed)(n));
+                let map = Plane::new(map.as_ref().unwrap_or(pixmap));
                 let (channel, invert) = (number(1, 4.) as i64, number(2, 0.) == 1.);
                 for (c, m) in plane.data.iter_mut().zip(&map.data) {
                     let share = channel_of(*m, if channel == 10 { 11 } else { channel });
@@ -659,5 +660,145 @@ impl Pinned {
             .filter(|(_, pinned)| *pinned)
             .map(|(d, _)| (d / reach).clamp(0., 1.))
             .fold(1., f64::min)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::f64::consts::PI;
+
+    use super::*;
+
+    /// 波の形は、どれも -1 から 1 に収まり、決まった所で山と谷になる。
+    #[test]
+    fn waves_have_their_shapes() {
+        for kind in 1..=9 {
+            for n in -200..200 {
+                let v = wave(kind, f64::from(n) * 0.07);
+                assert!((-1. ..=1.).contains(&v), "{kind} {n}: {v}");
+            }
+        }
+        for (kind, x, want) in [
+            (1, PI / 2., 1.),
+            // 矩形、三角、のこぎり
+            (2, 1., 1.),
+            (2, PI + 1., -1.),
+            (3, 0., -1.),
+            (3, PI, 1.),
+            (4, 0., 1.),
+            (4, PI, 0.),
+            // 円、半円、内向きの円
+            (5, PI / 2., -1.),
+            (5, PI * 1.5, 1.),
+            (6, 0., -1.),
+            (6, PI, 1.),
+            (7, PI / 2., 0.),
+            (7, 1e-9, -1.),
+        ] {
+            assert!(
+                (wave(kind, x) - want).abs() < 1e-3,
+                "{kind} {x}: {}",
+                wave(kind, x)
+            );
+        }
+        // ノイズは半周期ごとに変わり、滑らかなノイズはつながっている
+        assert_eq!(wave(8, 0.1), wave(8, 3.));
+        assert_ne!(wave(8, 0.1), wave(8, 3.2));
+        let smooth: Vec<f64> = (0..300).map(|n| wave(9, f64::from(n) * 0.02)).collect();
+        assert!(
+            smooth.windows(2).all(|w| (w[0] - w[1]).abs() < 0.05),
+            "{smooth:?}"
+        );
+        assert!(
+            smooth.windows(100).any(|w| (w[0] - w[99]).abs() > 0.1),
+            "{smooth:?}"
+        );
+    }
+
+    /// 固定する縁では揺れず、離れるほど揺れる。
+    #[test]
+    fn pinned_edges_hold_still() {
+        let size = (100., 60.);
+        let [left, top, right, bottom] =
+            [(0., 30.), (50., 0.), (100., 30.), (50., 60.)].map(|(x, y)| Point::new(x, y));
+        let middle = Point::new(50., 30.);
+        for (kind, held) in [
+            (1, &[][..]),
+            (2, &[left, top, right, bottom]),
+            (3, &[middle]),
+            (4, &[left]),
+            (5, &[top]),
+            (6, &[right]),
+            (7, &[bottom]),
+            (8, &[top, bottom]),
+            (9, &[left, right]),
+        ] {
+            for p in [left, top, right, bottom, middle] {
+                let want = if held.contains(&p) { 0. } else { 1. };
+                assert_eq!(Pinned::new(kind).share(p, size, 10.), want, "{kind} {p:?}");
+            }
+        }
+        assert_eq!(Pinned::new(4).share(Point::new(5., 30.), size, 10.), 0.5);
+    }
+
+    #[test]
+    fn channels_are_read_by_number() {
+        let c = [1., 0.5, 0., 0.8];
+        for (channel, want) in [
+            (1, 1.),
+            (2, 0.5),
+            (3, 0.),
+            (4, 0.8),
+            (5, (0.299f32 + 0.25 * 0.587).sqrt()),
+            (6, 1. / 12.),
+            (7, 0.5),
+            (8, 1.),
+            (9, 1.),
+            (10, 0.8),
+            (11, 0.),
+        ] {
+            assert!((channel_of(c, channel) - want).abs() < 1e-5, "{channel}");
+        }
+    }
+
+    #[test]
+    fn levels_map_the_input_range() {
+        let apply = |v: [f64; 5], x: f32| Levels::new(v).apply(x);
+        let none = f64::NAN;
+        assert_eq!(apply([none; 5], 0.3), 0.3);
+        assert_eq!(apply([0.2, 0.6, 1., 0., 1.], 0.4), 0.5);
+        assert_eq!(
+            (
+                apply([0.2, 0.6, 1., 0.1, 0.9], 0.1),
+                apply([0.2, 0.6, 1., 0.1, 0.9], 0.7)
+            ),
+            (0.1, 0.9)
+        );
+        // 黒と白が逆なら、反転する
+        assert_eq!(
+            (
+                apply([1., 0., 1., 0., 1.], 0.),
+                apply([1., 0., 1., 0., 1.], 1.)
+            ),
+            (1., 0.)
+        );
+        assert!((apply([0., 1., 2., 0., 1.], 0.25) - 0.5).abs() < 1e-6);
+    }
+
+    /// 「膨張」は、中心と縁の外を動かさない。高さの符号で、膨らみとへこみが逆になる。
+    #[test]
+    fn bulges_move_only_the_inside() {
+        let center = Point::new(50., 50.);
+        for still in [center, Point::new(90., 50.)] {
+            assert_eq!(bulged(still, center, 40., 40., 1.), still);
+        }
+        let p = Point::new(60., 50.);
+        assert_eq!(bulged(p, center, 0., 40., 1.), p);
+        assert_eq!(bulged(p, center, 40., 40., 0.), p);
+        let (out, back) = (
+            bulged(p, center, 40., 40., 1.).x,
+            bulged(p, center, 40., 40., -1.).x,
+        );
+        assert!(out < p.x && back > p.x, "{out} {back}");
     }
 }

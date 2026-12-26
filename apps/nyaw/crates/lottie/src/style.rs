@@ -1,7 +1,7 @@
 //! 層のスタイル（影、光彩、ベベル、塗り重ねなど）。エフェクトとマスクを掛けた後の層の形から作る。
 //! lottie-web は描かないので、値の意味は After Effects の説明に合わせてある。
 
-use kurbo::{Affine, Point, Vec2};
+use kurbo::{Affine, Point, Rect, Vec2};
 use serde_json::Value;
 use tiny_skia::Pixmap;
 
@@ -39,6 +39,8 @@ pub(crate) struct Place {
     pub(crate) frame: f64,
     /// 合成の座標から、画像の座標への変形。長さと向きは、層の変形に影響されない。
     pub(crate) transform: Affine,
+    /// 画像の座標での、層の中身の範囲。画像に収まっているなら `None`。
+    pub(crate) whole: Option<Rect>,
 }
 
 /// 層の奥に重ねる画像と重ね方。
@@ -108,9 +110,16 @@ impl Style {
         };
         match self.kind {
             Kind::Stroke | Kind::OuterGlow | Kind::Bevel => number("s") * 1.5,
-            Kind::DropShadow => number("s") * 1.5 + number("d"),
-            _ => 0.,
+            // 層の内側へ入るものも、画像の外を層の外とみなすので、画面の端から離して描く
+            Kind::InnerGlow => number("s") * 1.5,
+            Kind::DropShadow | Kind::InnerShadow | Kind::Satin => number("s") * 1.5 + number("d"),
+            Kind::ColorOverlay | Kind::GradientOverlay => 0.,
         }
+    }
+
+    /// 層の中身の範囲に合わせるので、[`Place::whole`] を使う。
+    pub(crate) fn fits_layer(&self) -> bool {
+        self.kind == Kind::GradientOverlay
     }
 
     /// `layer` に掛ける。層の奥に重ねるものは、画像にして返す。
@@ -175,8 +184,13 @@ impl Style {
         match self.kind {
             Kind::Stroke => {
                 let alpha = share("o");
-                let grown = grow(&mask, width, number("s", 3.) * grown);
-                let ring = grown.iter().map(|a| a * alpha).collect();
+                // 層の塗りが半透明でも、形のとおりに縁取り、内側には透けて見えないようにする
+                let most = mask.iter().copied().fold(1e-3, f32::max);
+                let solid: Vec<f32> = mask.iter().map(|m| m / most).collect();
+                let grown = grow(&solid, width, number("s", 3.) * grown);
+                let ring = (grown.iter().zip(&solid))
+                    .map(|(a, m)| if *m > 0.999 { 0. } else { a * alpha })
+                    .collect();
                 return below(ring, color("c", BLACK), blend("bm"));
             }
             Kind::DropShadow => {
@@ -329,18 +343,10 @@ impl Style {
         };
         // 合成の座標での、描かれている範囲
         let back = place.transform.inverse();
-        let mut bounds: Option<kurbo::Rect> = None;
-        for (n, c) in plane.data.iter().enumerate().filter(|(_, c)| c[3] > 0.) {
-            let _ = c;
-            let p = back
-                * Point::new(
-                    (n % plane.width) as f64 + 0.5,
-                    (n / plane.width) as f64 + 0.5,
-                );
-            let own = kurbo::Rect::from_points(p, p);
-            bounds = Some(bounds.map_or(own, |b| b.union(own)));
-        }
-        let Some(bounds) = bounds else { return };
+        let Some(bounds) = place.whole.or_else(|| plane.drawn()) else {
+            return;
+        };
+        let bounds = back.transform_rect_bbox(bounds);
         let offset = self.values("of", frame).unwrap_or_default();
         let shift = |k: usize, size: f64| offset.get(k).copied().unwrap_or(0.) / 100. * size;
         let center =

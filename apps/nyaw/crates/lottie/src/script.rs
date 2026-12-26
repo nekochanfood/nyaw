@@ -32,6 +32,8 @@ pub(crate) struct Function {
 pub(crate) enum Statement {
     Expr(Expr),
     Declare(Vec<(String, Option<Expr>)>),
+    /// 名前の付いた関数の宣言。同じ並びのほかの文より先に置く。
+    Function(String, Function),
     If(Expr, Vec<Statement>, Vec<Statement>),
     Loop {
         test: Option<Expr>,
@@ -66,6 +68,10 @@ const MARKS: [&str; 46] = [
 
 /// 入れ子の深さの上限。読むときと評価するときのスタックを使い切らないようにする。
 const DEEPEST: usize = 120;
+
+/// 1 つの文の中で、演算、参照、呼び出しをつなげられる数の上限。つながりは入れ子の式になるので、長すぎると、片付けるときの
+/// 再帰でスタックを使い切る。
+const LONGEST: usize = 2_000;
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -113,7 +119,11 @@ fn tokens(source: &str) -> Result<Vec<(Token, bool)>> {
             rest = &rest[end..];
             Token::Name(name)
         } else if matches!(c, '"' | '\'') {
-            let mut text = String::new();
+            // 絵文字などは 2 つの `\u` に分けて書かれるので、UTF-16 のまま集める
+            let mut units: Vec<u16> = Vec::new();
+            let push = |units: &mut Vec<u16>, c: char| {
+                units.extend_from_slice(c.encode_utf16(&mut [0; 2]));
+            };
             let mut chars = rest[1..].char_indices();
             loop {
                 let (at, next) = chars.next().ok_or("閉じていない文字列")?;
@@ -122,22 +132,42 @@ fn tokens(source: &str) -> Result<Vec<(Token, bool)>> {
                     break;
                 }
                 if next != '\\' {
-                    text.push(next);
+                    push(&mut units, next);
                     continue;
                 }
-                match chars.next().ok_or("閉じていない文字列")?.1 {
-                    'n' => text.push('\n'),
-                    'r' => text.push('\r'),
-                    't' => text.push('\t'),
-                    'u' => {
-                        let code: String = chars.by_ref().take(4).map(|(_, c)| c).collect();
+                let kind = chars.next().ok_or("閉じていない文字列")?.1;
+                match kind {
+                    'n' => push(&mut units, '\n'),
+                    'r' => push(&mut units, '\r'),
+                    't' => push(&mut units, '\t'),
+                    'b' => push(&mut units, '\u{8}'),
+                    'f' => push(&mut units, '\u{C}'),
+                    'v' => push(&mut units, '\u{B}'),
+                    '0' => push(&mut units, '\0'),
+                    // 行をまたぐ文字列の、行の終わり
+                    '\n' => {}
+                    'u' | 'x' => {
+                        let wide = kind == 'u' && chars.clone().next().is_some_and(|c| c.1 == '{');
+                        let code: String = if wide {
+                            let inner = chars.by_ref().skip(1).map(|(_, c)| c);
+                            inner.take_while(|c| *c != '}').collect()
+                        } else {
+                            let len = if kind == 'u' { 4 } else { 2 };
+                            chars.by_ref().take(len).map(|(_, c)| c).collect()
+                        };
                         let code = u32::from_str_radix(&code, 16).map_err(|e| e.to_string())?;
-                        text.push(char::from_u32(code).unwrap_or('\u{FFFD}'));
+                        match u16::try_from(code) {
+                            Ok(unit) => units.push(unit),
+                            Err(_) => {
+                                let c = char::from_u32(code).ok_or("読めない文字の番号")?;
+                                push(&mut units, c);
+                            }
+                        }
                     }
-                    other => text.push(other),
+                    other => push(&mut units, other),
                 }
             }
-            Token::Text(text)
+            Token::Text(String::from_utf16_lossy(&units))
         } else {
             let mark = MARKS
                 .iter()
@@ -156,6 +186,8 @@ struct Parser {
     tokens: Vec<(Token, bool)>,
     at: usize,
     depth: usize,
+    /// 読んでいる文の中でつなげた数。
+    links: usize,
 }
 
 pub(crate) fn parse(source: &str) -> Result<Vec<Statement>> {
@@ -163,12 +195,19 @@ pub(crate) fn parse(source: &str) -> Result<Vec<Statement>> {
         tokens: tokens(source)?,
         at: 0,
         depth: 0,
+        links: 0,
     };
     let mut out = Vec::new();
     while *parser.peek() != Token::End {
         out.extend(parser.statement()?);
     }
-    Ok(out)
+    Ok(hoisted(out))
+}
+
+/// 関数の宣言を先頭へ動かす（宣言より前の文からも呼べる）。
+fn hoisted(mut list: Vec<Statement>) -> Vec<Statement> {
+    list.sort_by_key(|s| !matches!(s, Statement::Function(..)));
+    list
 }
 
 /// 二項演算の結び付きの強さ。大きいほど先に計算する。
@@ -241,6 +280,15 @@ impl Parser {
         out
     }
 
+    /// 式を 1 つつなげる。
+    fn link(&mut self) -> Result<()> {
+        self.links += 1;
+        match self.links > LONGEST {
+            true => Err("式が長すぎる".into()),
+            false => Ok(()),
+        }
+    }
+
     fn block(&mut self) -> Result<Vec<Statement>> {
         self.need("{")?;
         let mut out = Vec::new();
@@ -250,12 +298,15 @@ impl Parser {
             }
             out.extend(self.statement()?);
         }
-        Ok(out)
+        Ok(hoisted(out))
     }
 
     /// 文を読む。空の文は `None`。
     fn statement(&mut self) -> Result<Option<Statement>> {
-        self.deeper(Self::statement_inner)
+        let links = self.links;
+        let out = self.deeper(Self::statement_inner);
+        self.links = links;
+        out
     }
 
     fn body(&mut self) -> Result<Vec<Statement>> {
@@ -276,8 +327,7 @@ impl Parser {
                 "var" | "let" | "const" => self.declare()?,
                 "function" if matches!(self.peek(), Token::Name(_)) => {
                     let name = self.name()?;
-                    let function = self.function()?;
-                    Statement::Declare(vec![(name, Some(Expr::Function(function)))])
+                    return Ok(Some(Statement::Function(name, self.function()?)));
                 }
                 "if" => {
                     self.need("(")?;
@@ -429,6 +479,7 @@ impl Parser {
     fn expr(&mut self) -> Result<Expr> {
         let mut out = self.assign()?;
         while self.eat(",") {
+            self.link()?;
             out = Expr::Binary(",", Box::new(out), Box::new(self.assign()?));
         }
         Ok(out)
@@ -504,6 +555,7 @@ impl Parser {
                 break;
             };
             self.next();
+            self.link()?;
             // べき乗だけは、右から先に計算する
             let right = self.binary(if mark == "**" { own - 1 } else { own })?;
             left = Expr::Binary(mark, Box::new(left), Box::new(right));
@@ -555,6 +607,7 @@ impl Parser {
             } else {
                 return Ok(out);
             }
+            self.link()?;
         }
     }
 

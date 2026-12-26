@@ -145,3 +145,56 @@ impl Projection {
         })
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn turned() -> Matrix {
+        let m = Matrix::IDENTITY
+            .scale([2., 3., 4.])
+            .rotate_x(0.3)
+            .rotate_y(-0.5)
+            .rotate_z(1.1);
+        m.translate([5., -6., 7.])
+    }
+
+    #[test]
+    fn inverses_undo_transforms() {
+        let (m, p) = (turned(), [1., 2., 3.]);
+        let back = m.inverse().unwrap().apply(m.apply(p));
+        assert!(
+            back.iter().zip(p).all(|(a, b)| (a - b).abs() < 1e-9),
+            "{back:?}"
+        );
+        assert!(Matrix::IDENTITY.scale([1., 0., 1.]).inverse().is_none());
+    }
+
+    #[test]
+    fn plane_transforms_survive_the_round_trip() {
+        let plane = Affine::new([1., 2., 3., 4., 5., 6.]);
+        assert_eq!(Matrix::from(plane).flat(), plane);
+    }
+
+    /// 写像は、奥行きが画面と同じなら大きさを変えず、遠いほど中心に寄せる。
+    #[test]
+    fn projections_shrink_with_distance() {
+        let center = Point::new(50., 50.);
+        let at = |z: f64| Projection::new(&Matrix::IDENTITY.translate([0., 0., z]), 100., center);
+        assert_eq!(at(0.).apply(10., 20.), Some(Point::new(10., 20.)));
+        // 視点から 2 倍の距離にあるものは、半分の大きさになる
+        assert_eq!(at(-100.).apply(10., 20.), Some(Point::new(30., 35.)));
+        assert_eq!(at(100.).apply(10., 20.), None);
+        let slanted = Projection::new(&turned(), 100., center).then(Affine::scale(2.));
+        let p = slanted.apply(3., 4.).unwrap();
+        let back = slanted.inverse().unwrap().apply(p.x, p.y).unwrap();
+        assert!(back.distance(Point::new(3., 4.)) < 1e-9, "{back:?}");
+        // 真横から見た面は、写し戻せない
+        let edge = Matrix::IDENTITY.rotate_y(std::f64::consts::FRAC_PI_2);
+        assert!(
+            Projection::new(&edge, 100., Point::ZERO)
+                .inverse()
+                .is_none()
+        );
+    }
+}

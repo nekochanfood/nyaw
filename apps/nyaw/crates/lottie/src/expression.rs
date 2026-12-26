@@ -22,10 +22,74 @@ use crate::value::{Prop, cubic_bezier, nth};
 
 /// 1 回の評価で計算する式の数の上限。
 const MOST_STEPS: u32 = 200_000;
-/// ほかの値のエクスプレッションの分も含めた、入れ子の深さの上限。
-const DEEPEST: u32 = 300;
+/// ほかの値のエクスプレッションの分も含めた、入れ子の深さの上限。1 は、スタックの 220 バイトほどにあたる（合わせて 800 KB）。
+const DEEPEST: u32 = 3_600;
+/// 入れ子の 1 段で増える深さ。使うスタックの量を測って決めた。
+const EVAL: u32 = 5;
+const BLOCK: u32 = 3;
+const CALL: u32 = 12;
+const REFER: u32 = 22;
+const MEASURE: u32 = 500;
 /// 配列と文字列の長さの上限。
 const LONGEST: usize = 100_000;
+/// 配列を入れ子にできる深さの上限。
+const NESTED: u32 = 32;
+/// どこからでも呼べる関数（[`Eval::builtin`]）と、関数を持つオブジェクト。
+const FUNCTIONS: &[&str] = &[
+    "Math",
+    "$bm_sum",
+    "sum",
+    "add",
+    "$bm_sub",
+    "sub",
+    "$bm_mul",
+    "mul",
+    "$bm_div",
+    "div",
+    "$bm_mod",
+    "mod",
+    "$bm_neg",
+    "$bm_isInstanceOfArray",
+    "clamp",
+    "linear",
+    "ease",
+    "easeIn",
+    "easeOut",
+    "length",
+    "normalize",
+    "dot",
+    "cross",
+    "lookAt",
+    "degreesToRadians",
+    "degrees_to_radians",
+    "radiansToDegrees",
+    "radians_to_degrees",
+    "timeToFrames",
+    "framesToTime",
+    "posterizeTime",
+    "rgbToHsl",
+    "hslToRgb",
+    "seedRandom",
+    "random",
+    "gaussRandom",
+    "noise",
+    "comp",
+    "createPath",
+    "String",
+    "Number",
+    "parseFloat",
+    "parseInt",
+    "Boolean",
+    "isNaN",
+];
+/// 層の範囲を 1 回調べるのに使う計算の回数。
+const MEASURE_STEPS: usize = 1_000;
+
+thread_local! {
+    /// 層の範囲を調べている間の、残りの計算の回数と、入れ子の深さ。調べるために読み直した層の式も、
+    /// 調べ始めた式と同じ数から引く。
+    static SHARED: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
+}
 
 type Result<T> = std::result::Result<T, String>;
 
@@ -124,55 +188,55 @@ impl Expr {
         Self::new(cx, v, source, Base::Text(base))
     }
 
-    fn machine<'a>(&'a self, frame: f64, steps: &'a Cell<u32>) -> Machine<'a> {
+    /// `frame` で評価する。
+    fn run<T>(
+        &self,
+        frame: f64,
+        read: impl for<'a> FnOnce(Machine<'a>, &'a Program) -> Result<T>,
+    ) -> Result<T> {
+        let shared = SHARED.get();
+        let (left, depth) = shared.unwrap_or((MOST_STEPS, 0));
+        let steps = Cell::new(left);
         let open = Open {
             at: self.at,
             outer: None,
         };
-        Machine::new(&self.doc, self.scope, frame, &self.base, steps, open)
+        let mut machine = Machine::new(&self.doc, self.scope, frame, &self.base, &steps, open);
+        machine.depth = depth;
+        let out = read(machine, &self.program);
+        if shared.is_some() {
+            SHARED.set(Some((steps.get(), depth)));
+        }
+        out
     }
 
     fn check(&self, frame: f64) -> Result<()> {
-        let steps = Cell::new(MOST_STEPS);
-        let machine = self.machine(frame, &steps);
         match &self.base {
-            Base::Number(_) => machine.numbers(&self.program).map(drop),
-            Base::Path(_) => machine.shape(&self.program).map(drop),
-            Base::Text(_) => machine.string(&self.program).map(drop),
+            Base::Number(_) => self.run(frame, |m, p| m.numbers(p)).map(drop),
+            Base::Path(_) => self.run(frame, |m, p| m.shape(p)).map(drop),
+            Base::Text(_) => self.run(frame, |m, p| m.string(p)).map(drop),
         }
     }
 
     pub(crate) fn numbers(&self, frame: f64) -> Vec<f64> {
-        let steps = Cell::new(MOST_STEPS);
-        let machine = self.machine(frame, &steps);
-        machine
-            .numbers(&self.program)
-            .unwrap_or_else(|_| match &self.base {
-                Base::Number(base) => base.at(frame),
-                _ => Vec::new(),
-            })
+        (self.run(frame, |m, p| m.numbers(p))).unwrap_or_else(|_| match &self.base {
+            Base::Number(base) => base.at(frame),
+            _ => Vec::new(),
+        })
     }
 
     pub(crate) fn shape(&self, frame: f64) -> Shape {
-        let steps = Cell::new(MOST_STEPS);
-        let machine = self.machine(frame, &steps);
-        machine
-            .shape(&self.program)
-            .unwrap_or_else(|_| match &self.base {
-                Base::Path(base) => base.at(frame),
-                _ => Shape::default(),
-            })
+        (self.run(frame, |m, p| m.shape(p))).unwrap_or_else(|_| match &self.base {
+            Base::Path(base) => base.at(frame),
+            _ => Shape::default(),
+        })
     }
 
     pub(crate) fn string(&self, frame: f64) -> String {
-        let steps = Cell::new(MOST_STEPS);
-        let machine = self.machine(frame, &steps);
-        machine
-            .string(&self.program)
-            .unwrap_or_else(|_| match &self.base {
-                Base::Text(base) => base.clone(),
-                _ => String::new(),
-            })
+        (self.run(frame, |m, p| m.string(p))).unwrap_or_else(|_| match &self.base {
+            Base::Text(base) => base.clone(),
+            _ => String::new(),
+        })
     }
 }
 
@@ -221,6 +285,36 @@ fn list<'a>(v: impl IntoIterator<Item = f64>) -> Val<'a> {
     Val::List(v.into_iter().map(Val::Number).collect())
 }
 
+/// 値の大きさ（数 1 つを 1 とする）。
+fn weight(v: &Val, deep: u32) -> Result<usize> {
+    let inner: &mut dyn Iterator<Item = &Val> = match v {
+        Val::List(list) => &mut list.iter(),
+        Val::Dict(dict) => &mut dict.iter().map(|(_, v)| v),
+        Val::Builtin(_, on) => &mut std::iter::once(&**on),
+        Val::Text(t) if t.len() > LONGEST => return Err("文字列が長すぎる".into()),
+        Val::Text(t) => return Ok(1 + t.len() / 32),
+        Val::Shape(shape) => return Ok(1 + shape.v.len() * 3),
+        _ => return Ok(1),
+    };
+    if deep == 0 {
+        return Err("配列の入れ子が深すぎる".into());
+    }
+    let mut sum = 1;
+    for v in inner {
+        sum += weight(v, deep - 1)?;
+        if sum > LONGEST {
+            return Err("配列が長すぎる".into());
+        }
+    }
+    Ok(sum)
+}
+
+/// 配列の `at` 番目。なければ `undefined`。
+fn element<'a>(list: &[Val<'a>], at: f64) -> Val<'a> {
+    let found = (at >= 0. && at.fract() == 0.).then(|| list.get(at as usize));
+    found.flatten().cloned().unwrap_or(Val::Undefined)
+}
+
 /// 1 つの数なら数、組なら配列にする。
 fn tuple<'a>(v: Vec<f64>) -> Val<'a> {
     match v[..] {
@@ -252,6 +346,8 @@ struct Machine<'a> {
     /// 乱数の種と、引いた回数。
     seed: u64,
     drawn: u64,
+    /// 乱数の列を、時刻によって変えない。
+    still: bool,
 }
 
 impl<'a> Machine<'a> {
@@ -263,7 +359,6 @@ impl<'a> Machine<'a> {
         steps: &'a Cell<u32>,
         open: Open<'a>,
     ) -> Self {
-        let place = scope.comp.map_or(0, |c| c as u64 + 1) << 32 | scope.layer as u64;
         Machine {
             doc,
             scope,
@@ -274,8 +369,9 @@ impl<'a> Machine<'a> {
             steps,
             depth: 0,
             open,
-            seed: scramble(place),
+            seed: scramble(doc.order(open.at)),
             drawn: 0,
+            still: false,
         }
     }
 
@@ -334,7 +430,7 @@ impl<'a> Machine<'a> {
         Ok(match v {
             Val::Number(n) => *n,
             Val::Bool(b) => f64::from(*b),
-            Val::Text(t) => t.trim().parse().unwrap_or(f64::NAN),
+            Val::Text(t) => whole_number(t),
             Val::Undefined => f64::NAN,
             Val::List(list) => match list.first() {
                 Some(first) => self.number(first)?,
@@ -359,12 +455,21 @@ impl<'a> Machine<'a> {
             Val::Number(n) => number_text(n),
             Val::Bool(b) => b.to_string(),
             Val::Undefined => "undefined".into(),
-            Val::List(list) => {
-                let parts: Result<Vec<_>> = list.iter().map(|v| self.text(v)).collect();
-                parts?.join(",")
-            }
+            Val::List(list) => self.joined(&list, ",")?,
             _ => return Err("文字列にならない値".into()),
         })
+    }
+
+    /// 成分をつないだ文字列。値のない成分は、空にする。
+    fn joined(&self, list: &[Val<'a>], by: &str) -> Result<String> {
+        if by.len().saturating_mul(list.len()) > LONGEST {
+            return Err("文字列が長すぎる".into());
+        }
+        let parts = list.iter().map(|v| match v {
+            Val::Undefined => Ok(String::new()),
+            v => self.text(v),
+        });
+        Ok(parts.collect::<Result<Vec<_>>>()?.join(by))
     }
 
     fn truth(&self, v: &Val<'a>) -> Result<bool> {
@@ -444,18 +549,23 @@ impl<'a> Machine<'a> {
         frame: f64,
         base: &'b Base,
     ) -> Result<Machine<'b>> {
-        // 1 つの値の評価で使うスタックの分を、まとめて数える
-        const COST: u32 = 20;
-        if self.depth + COST > DEEPEST {
-            return Err("参照が深すぎる".into());
-        }
+        let depth = self.deeper(REFER)?;
         let open = Open {
             at: address(json),
             outer: Some(&self.open),
         };
         let mut machine = Machine::new(self.doc, scope, frame, base, self.steps, open);
-        machine.depth = self.depth + COST;
+        machine.depth = depth;
         Ok(machine)
+    }
+
+    /// 今より `by` だけ深くしたときの深さ。
+    fn deeper(&self, by: u32) -> Result<u32> {
+        let depth = self.depth + by;
+        match depth > DEEPEST {
+            true => Err("入れ子が深すぎる".into()),
+            false => Ok(depth),
+        }
     }
 
     fn source_text(&self, json: &Value) -> String {
@@ -491,23 +601,32 @@ impl<'a> Machine<'a> {
 
     // ---- 実行
 
-    fn step(&mut self) -> Result<()> {
-        let left = self.steps.get();
-        if left == 0 {
-            return Err("計算が長すぎる".into());
+    fn step(&self) -> Result<()> {
+        self.pay(1)
+    }
+
+    /// 計算の回数を `cost` だけ使う。
+    fn pay(&self, cost: usize) -> Result<()> {
+        let left = self.steps.get() as usize;
+        self.steps.set(left.saturating_sub(cost) as u32);
+        match left < cost {
+            true => Err("計算が長すぎる".into()),
+            false => Ok(()),
         }
-        self.steps.set(left - 1);
-        Ok(())
     }
 
     fn block(&mut self, body: &'a [Statement]) -> Result<Flow<'a>> {
+        let depth = self.depth;
+        self.depth = self.deeper(BLOCK)?;
+        let mut flow = Ok(Flow::Next);
         for statement in body {
-            match self.statement(statement)? {
-                Flow::Next => {}
-                other => return Ok(other),
+            flow = self.statement(statement);
+            if !matches!(flow, Ok(Flow::Next)) {
+                break;
             }
         }
-        Ok(Flow::Next)
+        self.depth = depth;
+        flow
     }
 
     fn statement(&mut self, statement: &'a Statement) -> Result<Flow<'a>> {
@@ -526,6 +645,9 @@ impl<'a> Machine<'a> {
                     };
                     self.top().insert(name.clone(), value);
                 }
+            }
+            Statement::Function(name, f) => {
+                self.top().insert(name.clone(), Val::Function(f));
             }
             Statement::If(test, then, other) => {
                 let test = self.eval(test)?;
@@ -595,14 +717,14 @@ impl<'a> Machine<'a> {
 
     fn eval(&mut self, e: &'a Syntax) -> Result<Val<'a>> {
         self.step()?;
-        self.depth += 1;
-        let out = if self.depth > DEEPEST {
-            Err("入れ子が深すぎる".into())
-        } else {
-            self.eval_inner(e)
-        };
-        self.depth -= 1;
-        out
+        let depth = self.depth;
+        self.depth = self.deeper(EVAL)?;
+        let out = self.eval_inner(e);
+        self.depth = depth;
+        // 大きな値を作るか写すのにかかる分も、計算の回数に数える
+        let out = out?;
+        self.pay(weight(&out, NESTED)? / 16)?;
+        Ok(out)
     }
 
     fn eval_inner(&mut self, e: &'a Syntax) -> Result<Val<'a>> {
@@ -629,7 +751,11 @@ impl<'a> Machine<'a> {
                 Val::Dict(items?)
             }
             Syntax::Unary(mark, e) => {
-                let v = self.eval(e)?;
+                let v = match (self.eval(e), &**e) {
+                    // 宣言していない名前も、`typeof` では読める
+                    (Err(_), Syntax::Name(_)) if *mark == "typeof" => Val::Undefined,
+                    (v, _) => v?,
+                };
                 let v = self.plain(v)?;
                 match *mark {
                     "!" => Val::Bool(!self.truth(&v)?),
@@ -650,9 +776,10 @@ impl<'a> Machine<'a> {
             }
             Syntax::Binary(mark, a, b) => {
                 let a = self.eval(a)?;
-                match (*mark, self.truth(&a)?) {
-                    ("&&", false) | ("||", true) => a,
-                    ("&&" | "||" | ",", _) => self.eval(b)?,
+                match *mark {
+                    "&&" if !self.truth(&a)? => a,
+                    "||" if self.truth(&a)? => a,
+                    "&&" | "||" | "," => self.eval(b)?,
                     _ => {
                         let b = self.eval(b)?;
                         self.binary(mark, a, b)?
@@ -663,6 +790,15 @@ impl<'a> Machine<'a> {
                 let test = self.eval(test)?;
                 let e = if self.truth(&test)? { yes } else { no };
                 self.eval(e)?
+            }
+            // 変数の配列は、全体を写さずに、長さや成分だけを読む
+            Syntax::Member(of, name) if name == "length" && self.holds_list(of) => {
+                self.list_of(of, |list| Val::Number(list.len() as f64))?
+            }
+            Syntax::Index(of, at) if self.holds_list(of) => {
+                let at = self.eval(at)?;
+                let at = self.number(&at)?;
+                self.list_of(of, |list| element(list, at))?
             }
             Syntax::Member(of, name) => {
                 let of = self.eval(of)?;
@@ -714,6 +850,23 @@ impl<'a> Machine<'a> {
         args.iter().map(|e| self.eval(e)).collect()
     }
 
+    /// 配列の入った変数の名前か。
+    fn holds_list(&mut self, e: &Syntax) -> bool {
+        self.list_of(e, |_| ()).is_ok()
+    }
+
+    /// 配列の入った変数 `e` から読む。
+    fn list_of<T>(&mut self, e: &Syntax, read: impl FnOnce(&[Val<'a>]) -> T) -> Result<T> {
+        let found = match e {
+            Syntax::Name(name) => self.find(name),
+            _ => None,
+        };
+        match found {
+            Some(Val::List(list)) => Ok(read(list)),
+            _ => Err("配列でない値".into()),
+        }
+    }
+
     /// 変数。関数の中からは、外の変数も見える。
     fn find(&mut self, name: &str) -> Option<&mut Val<'a>> {
         let last = self.vars.len() - 1;
@@ -755,11 +908,12 @@ impl<'a> Machine<'a> {
                     return Err("配列の外への代入".into());
                 }
                 let at = at as usize;
-                if at >= list.len() {
+                let grown = (at + 1).saturating_sub(list.len());
+                if grown > 0 {
                     list.resize(at + 1, Val::Undefined);
                 }
                 list[at] = value;
-                Ok(())
+                self.pay(grown / 16)
             }
             Syntax::Member(of, key) => {
                 let Syntax::Name(name) = &**of else {
@@ -808,8 +962,8 @@ impl<'a> Machine<'a> {
             "*" if many_a => self.scaled(&a, self.number(&b)?)?,
             "*" if many_b => self.scaled(&b, self.number(&a)?)?,
             "/" if many_a => self.scaled(&a, 1. / self.number(&b)?)?,
-            "==" | "===" => Val::Bool(self.same(&a, &b)?),
-            "!=" | "!==" => Val::Bool(!self.same(&a, &b)?),
+            "===" | "!==" => Val::Bool(self.identical(&a, &b)? == (mark == "===")),
+            "==" | "!=" => Val::Bool(self.same(&a, &b)? == (mark == "==")),
             _ => {
                 if let (Val::Text(x), Val::Text(y)) = (&a, &b) {
                     match mark {
@@ -834,6 +988,12 @@ impl<'a> Machine<'a> {
                 }
             }
         })
+    }
+
+    /// 種類も値も等しい。種類の違う値は、数にすると同じでも等しくない。
+    fn identical(&self, a: &Val<'a>, b: &Val<'a>) -> Result<bool> {
+        let alike = std::mem::discriminant(a) == std::mem::discriminant(b);
+        Ok(alike && self.same(a, b)?)
     }
 
     fn same(&self, a: &Val<'a>, b: &Val<'a>) -> Result<bool> {
@@ -893,7 +1053,11 @@ impl<'a> Machine<'a> {
             | "inPoint" | "outPoint" | "startTime" | "parent" | "hasParent" | "active"
             | "enabled" | "toComp" | "fromComp" | "toWorld" | "fromWorld" | "fromCompToSurface"
             | "sourceRectAtTime" => self.member(Val::Layer(self.scope), name)?,
-            _ => Val::Builtin(name.to_owned(), Box::new(Val::Undefined)),
+            _ if FUNCTIONS.contains(&name) => {
+                Val::Builtin(name.to_owned(), Box::new(Val::Undefined))
+            }
+            // JavaScript と同じく、宣言していない名前を読むと失敗する（`try` で受けられる）
+            _ => return Err(format!("名前 {name}")),
         })
     }
 
@@ -953,6 +1117,8 @@ impl<'a> Machine<'a> {
             Val::Text(ref t) if name == "length" => {
                 Ok(Val::Number(t.encode_utf16().count() as f64))
             }
+            // `sourceText.value` は、文字列そのもの
+            Val::Text(_) if name == "value" => Ok(of),
             Val::Undefined => Err(format!("ない値の項目 {name}")),
             other => method(other),
         }
@@ -1179,11 +1345,7 @@ impl<'a> Machine<'a> {
     /// `of[at]` と、`of(at)` のうち中身を名前か番号で引くもの。
     fn index(&mut self, of: Val<'a>, at: Val<'a>) -> Result<Val<'a>> {
         match self.plain(of)? {
-            Val::List(list) => {
-                let at = self.number(&at)?;
-                let found = (at >= 0. && at.fract() == 0.).then(|| list.get(at as usize));
-                Ok(found.flatten().cloned().unwrap_or(Val::Undefined))
-            }
+            Val::List(list) => Ok(element(&list, self.number(&at)?)),
             // 1 次元の値も、配列として読まれることがある
             Val::Number(n) => Ok(match self.number(&at)? {
                 0. => Val::Number(n),
@@ -1229,9 +1391,8 @@ impl<'a> Machine<'a> {
         let first = args.first().cloned().unwrap_or(Val::Undefined);
         match of {
             Val::Function(f) => {
-                if self.vars.len() > 60 {
-                    return Err("関数の呼び出しが深すぎる".into());
-                }
+                let depth = self.depth;
+                self.depth = self.deeper(CALL)?;
                 let mut args = args.into_iter();
                 let own = (f.params.iter())
                     .map(|p| (p.clone(), args.next().unwrap_or(Val::Undefined)))
@@ -1239,6 +1400,7 @@ impl<'a> Machine<'a> {
                 self.vars.push(own);
                 let flow = self.block(&f.body);
                 self.vars.pop();
+                self.depth = depth;
                 match flow? {
                     Flow::Return(v) => Ok(v),
                     _ => Ok(Val::Undefined),
@@ -1420,10 +1582,9 @@ impl<'a> Machine<'a> {
             }
             "seedRandom" => {
                 let seed = number(0, 0.)? as i64 as u64;
-                let still = given(1) && self.truth(&arg(1))?;
+                self.still = given(1) && self.truth(&arg(1))?;
                 self.seed = scramble(self.seed ^ seed);
-                // 2 つ目の引数が真なら、時刻によらず同じ列にする
-                self.drawn = if still { 0 } else { self.frame.to_bits() };
+                self.drawn = 0;
                 Val::Undefined
             }
             "random" | "gaussRandom" => {
@@ -1492,9 +1653,16 @@ impl<'a> Machine<'a> {
             }
             "String" => Val::Text(self.text(&arg(0))?),
             "Number" | "parseFloat" | "parseInt" => {
+                if name == "parseInt" && number(1, 10.)? != 10. {
+                    return Err("10 進でない parseInt".into());
+                }
                 let v = self.plain(arg(0))?;
                 let v = match (&v, name) {
-                    (Val::Text(t), "parseFloat" | "parseInt") => leading_number(t),
+                    (Val::Text(t), "parseFloat") => leading_number(t),
+                    // 整数の部分だけを読む
+                    (Val::Text(t), "parseInt") => {
+                        leading_number(t.split(['.', 'e', 'E']).next().unwrap_or_default())
+                    }
                     _ => self.number(&v)?,
                 };
                 Val::Number(if name == "parseInt" { v.trunc() } else { v })
@@ -1506,8 +1674,12 @@ impl<'a> Machine<'a> {
     }
 
     fn random(&mut self) -> f64 {
-        self.drawn = self.drawn.wrapping_add(1);
-        unit(scramble(self.seed ^ scramble(self.drawn)))
+        self.drawn += 1;
+        // `posterizeTime` で時刻を粗くすると、乱数もその間は変わらない
+        let moment = if self.still { 0 } else { self.frame.to_bits() };
+        unit(scramble(
+            self.seed ^ scramble(moment ^ scramble(self.drawn)),
+        ))
     }
 
     fn math(&mut self, name: &str, args: &[Val<'a>]) -> Result<Val<'a>> {
@@ -1567,13 +1739,25 @@ impl<'a> Machine<'a> {
                 },
             })
         };
+        // 終わりから数えない番号。負の番号は、範囲の外になる
+        let inside = |n: usize, d: usize| -> Result<Option<usize>> {
+            Ok(match args.get(n) {
+                None | Some(Val::Undefined) => Some(d),
+                Some(v) => match self.number(v)? {
+                    v if v <= -1. => None,
+                    v => Some(v as usize),
+                },
+            })
+        };
         Ok(match &on {
             Val::Number(n) => match name {
-                "toFixed" => {
-                    let digits = place(0, 20, 0)?;
-                    Val::Text(format!("{n:.digits$}"))
-                }
-                "toString" | "valueOf" => Val::Text(number_text(*n)),
+                "toFixed" => Val::Text(fixed(*n, place(0, 100, 0)?)),
+                "toString" => Val::Text(match args.first() {
+                    None | Some(Val::Undefined) => number_text(*n),
+                    Some(radix) => in_radix(*n, self.number(radix)?)
+                        .ok_or("小数か大きすぎる数を、10 進でない文字列にする toString")?,
+                }),
+                "valueOf" => on,
                 _ => return missing(),
             },
             Val::Text(text) => {
@@ -1586,25 +1770,28 @@ impl<'a> Machine<'a> {
                     "trim" => Val::Text(text.trim().to_owned()),
                     "toString" | "valueOf" => on,
                     "charAt" => {
-                        let at = place(0, len, 0)?;
-                        part(at, (at + 1).min(len))
+                        let c = inside(0, 0)?.and_then(|at| chars.get(at));
+                        Val::Text(c.map_or(String::new(), |c| (*c).into()))
                     }
                     "charCodeAt" => {
-                        let c = chars.get(place(0, len, 0)?);
-                        Val::Number(c.map_or(f64::NAN, |c| f64::from(u32::from(*c))))
+                        let c = inside(0, 0)?.and_then(|at| chars.get(at));
+                        let code = c.map(|c| f64::from(c.encode_utf16(&mut [0; 2])[0]));
+                        Val::Number(code.unwrap_or(f64::NAN))
                     }
                     "substr" => {
-                        let from = place(0, len, 0)?;
-                        part(from, (from + place(1, len, len)?).min(len))
+                        let (from, long) = (place(0, len, 0)?, inside(1, len)?.unwrap_or(0));
+                        part(from, from.saturating_add(long).min(len))
                     }
                     "substring" => {
-                        let (a, b) = (place(0, len, 0)?, place(1, len, len)?);
-                        part(a.min(b), a.max(b))
+                        let (a, b) = (inside(0, 0)?.unwrap_or(0), inside(1, len)?.unwrap_or(0));
+                        part(a.min(b).min(len), a.max(b).min(len))
                     }
                     "slice" => part(place(0, len, 0)?, place(1, len, len)?),
                     "indexOf" => {
-                        let what = self.text(&arg(0))?;
-                        let at = text.find(&what).map(|at| text[..at].chars().count());
+                        let (what, from) = (self.text(&arg(0))?, inside(1, 0)?.unwrap_or(0));
+                        let from: usize = chars.iter().take(from).map(|c| c.len_utf8()).sum();
+                        let at = text[from..].find(&what);
+                        let at = at.map(|at| text[..from + at].chars().count());
                         Val::Number(at.map_or(-1., |n| n as f64))
                     }
                     "includes" => Val::Bool(text.contains(&self.text(&arg(0))?)),
@@ -1612,6 +1799,9 @@ impl<'a> Machine<'a> {
                         Val::Text(text.replacen(&self.text(&arg(0))?, &self.text(&arg(1))?, 1))
                     }
                     "split" => {
+                        if args.len() != 1 {
+                            return Err("引数が 1 つでない split".into());
+                        }
                         let by = self.text(&arg(0))?;
                         Val::List(match by.is_empty() {
                             true => chars.iter().map(|c| Val::Text((*c).into())).collect(),
@@ -1636,8 +1826,7 @@ impl<'a> Machine<'a> {
                         Some(v) => self.text(v)?,
                         None => ",".into(),
                     };
-                    let parts: Result<Vec<_>> = items.iter().map(|v| self.text(v)).collect();
-                    Val::Text(parts?.join(&by))
+                    Val::Text(self.joined(items, &by)?)
                 }
                 "slice" => {
                     let len = items.len();
@@ -1657,12 +1846,13 @@ impl<'a> Machine<'a> {
                     }
                     Val::List(out)
                 }
+                "toString" => Val::Text(self.joined(items, ",")?),
                 "reverse" => Val::List(items.iter().rev().cloned().collect()),
                 "indexOf" => {
-                    let what = arg(0);
+                    let (what, from) = (self.plain(arg(0))?, place(1, items.len(), 0)?);
                     let mut at = -1.;
                     for (n, v) in items.iter().enumerate() {
-                        if self.same(v, &what)? {
+                        if n >= from && self.identical(v, &what)? {
                             at = n as f64;
                             break;
                         }
@@ -1800,7 +1990,8 @@ impl<'a> Machine<'a> {
                     };
                     (0..octaves).map(one).sum::<f64>() * amp
                 };
-                let seed = self.seed.wrapping_add(self.drawn);
+                // なめらかに動くよう、種は時刻によらない
+                let seed = self.seed;
                 if name == "temporalWiggle" {
                     return Ok(Some(tuple(raw.at(self.frame + sway(seed) * rate))));
                 }
@@ -1993,8 +2184,8 @@ impl<'a> Machine<'a> {
             };
             let own = Transform::parse(cx, &fixed.into()).map_err(|e| e.to_string())?;
             m = m.then(own.space(frame));
-            at = layer["parent"].as_i64().and_then(|ind| {
-                let layer = layers.iter().position(|l| l["ind"].as_i64() == Some(ind))?;
+            at = layer["parent"].as_f64().and_then(|ind| {
+                let layer = layers.iter().position(|l| l["ind"].as_f64() == Some(ind))?;
                 Some(Scope { layer, ..scope })
             });
         }
@@ -2010,9 +2201,14 @@ impl<'a> Machine<'a> {
         if OPEN.get() > 2 {
             return Err("sourceRectAtTime の参照が輪になっている".into());
         }
+        self.pay(MEASURE_STEPS)?;
+        let depth = self.deeper(MEASURE)?;
+        let outer = SHARED.replace(Some((self.steps.get(), depth)));
         OPEN.set(OPEN.get() + 1);
         let out = self.source_rect_inner(scope, frame);
         OPEN.set(OPEN.get() - 1);
+        let (left, _) = SHARED.replace(outer).unwrap_or_default();
+        self.steps.set(left);
         out
     }
 
@@ -2075,22 +2271,84 @@ fn number_text(n: f64) -> String {
         _ if n.is_nan() => "NaN".into(),
         _ if n == 0. => "0".into(),
         _ if n.is_infinite() => (if n > 0. { "Infinity" } else { "-Infinity" }).into(),
+        // 桁の多い数は、指数で書く
+        _ if n.abs() >= 1e21 => format!("{n:e}").replace('e', "e+"),
+        _ if n.abs() < 1e-6 => format!("{n:e}"),
         _ => n.to_string(),
+    }
+}
+
+/// JavaScript の `toFixed` と同じ、小数点以下を `digits` 桁にした文字列。
+fn fixed(n: f64, digits: usize) -> String {
+    if !n.is_finite() || n.abs() >= 1e21 {
+        return number_text(n);
+    }
+    // ちょうど真ん中の数は、0 から遠い方に丸める（Rust の書式は、偶数の方に丸める）。
+    // 2 進数の小数がちょうど真ん中になるのは、2 の `digits + 1` 乗を掛けて奇数になるとき
+    let halves = n.abs() * 2f64.powi(digits as i32 + 1);
+    let n = match halves % 2. == 1. {
+        true => n.abs().next_up().copysign(n),
+        false => n + 0.,
+    };
+    format!("{n:.digits$}")
+}
+
+/// 整数を `radix` 進数で書いた文字列。小数と、正確に表せない数は `None`。
+fn in_radix(n: f64, radix: f64) -> Option<String> {
+    let whole = |v: f64, most: f64| (v.fract() == 0. && v.abs() <= most).then_some(v as i64);
+    let (mut left, radix) = (whole(n, 9e15)?.unsigned_abs(), whole(radix, 36.)? as u32);
+    let mut out = Vec::new();
+    loop {
+        // 2 より小さい基数では書けない
+        let digit = left.checked_rem(u64::from(radix)).filter(|_| radix >= 2)?;
+        out.push(char::from_digit(digit as u32, radix)?);
+        left /= u64::from(radix);
+        if left == 0 {
+            break;
+        }
+    }
+    out.extend((n < 0.).then_some('-'));
+    Some(out.into_iter().rev().collect())
+}
+
+/// 文字列の全体を数として読む（JavaScript の `Number`）。
+fn whole_number(text: &str) -> f64 {
+    match text.trim() {
+        "" => 0.,
+        "Infinity" | "+Infinity" => f64::INFINITY,
+        "-Infinity" => f64::NEG_INFINITY,
+        // Rust は「inf」「nan」なども読む
+        t if t.contains(|c: char| c.is_alphabetic() && !matches!(c, 'e' | 'E')) => {
+            let hex = t.strip_prefix("0x").or(t.strip_prefix("0X"));
+            let hex = hex.and_then(|t| u64::from_str_radix(t, 16).ok());
+            hex.map_or(f64::NAN, |n| n as f64)
+        }
+        t => t.parse().unwrap_or(f64::NAN),
     }
 }
 
 /// 文字列の先頭の数。
 fn leading_number(text: &str) -> f64 {
     let text = text.trim();
-    let mut dot = false;
-    let end = text
-        .char_indices()
-        .find(|(n, c)| match c {
-            '-' | '+' => *n > 0,
-            '.' => std::mem::replace(&mut dot, true),
-            c => !c.is_ascii_digit(),
-        })
-        .map_or(text.len(), |(n, _)| n);
+    let digits = |from: usize| {
+        let rest = &text[from..];
+        from + rest
+            .find(|c: char| !c.is_ascii_digit())
+            .unwrap_or(rest.len())
+    };
+    let mut end = digits(usize::from(text.starts_with(['-', '+'])));
+    if text[end..].starts_with('.') {
+        end = digits(end + 1);
+    }
+    // 指数は、数字が続くときだけ読む
+    let sign = usize::from(
+        text[end..]
+            .get(1..)
+            .is_some_and(|t| t.starts_with(['-', '+'])),
+    );
+    if text[end..].starts_with(['e', 'E']) && digits(end + 1 + sign) > end + 1 + sign {
+        end = digits(end + 1 + sign);
+    }
     text[..end].parse().unwrap_or(f64::NAN)
 }
 
@@ -2114,3 +2372,6 @@ fn smooth_noise(seed: u64, x: f64) -> f64 {
     let u = u * u * (3. - 2. * u);
     at(n) + (at(n + 1.) - at(n)) * u
 }
+
+#[cfg(test)]
+mod tests;

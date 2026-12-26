@@ -1,6 +1,7 @@
 //! Lottie の JSON から読む構造。対応しない機能は、黙って無視せず [`Error::Unsupported`] にする（描画が静かに崩れないように）。
 
 use std::collections::HashMap;
+use std::hash::Hash;
 use std::sync::Arc;
 
 use kurbo::{Affine, BezPath, Point, Vec2};
@@ -12,6 +13,7 @@ use crate::effect::Effect;
 use crate::expression::Expr;
 use crate::image::{self, Picture};
 use crate::matrix::Matrix;
+use crate::scene;
 use crate::style::Style;
 use crate::text::{Fonts, Text};
 use crate::value::{Prop, cubic_bezier, eases, nth, time};
@@ -392,6 +394,15 @@ impl ShapeProp {
             return Err(Error::Format("パスのキーフレームが空"));
         }
         Ok(ShapeProp::Keyed(keys))
+    }
+
+    /// 頂点の数の、いちばん大きいもの。エクスプレッションの結果はわからないので、0 とする。
+    pub(crate) fn len(&self) -> usize {
+        match self {
+            ShapeProp::Static(s) => s.v.len(),
+            ShapeProp::Keyed(keys) => keys.iter().map(|k| k.s.v.len()).max().unwrap_or(0),
+            ShapeProp::Expr(_) => 0,
+        }
     }
 
     pub(crate) fn at(&self, frame: f64) -> Shape {
@@ -933,11 +944,15 @@ impl Layer {
         let (mut width, mut height) = (num("w"), num("h"));
         let ks = v.get("ks");
         let kind = match v.get("ty").and_then(Value::as_i64) {
-            Some(4) => LayerKind::Shapes(items(
-                cx,
-                v.get("shapes")
-                    .ok_or(Error::Format("シェイプレイヤーに shapes がない"))?,
-            )?),
+            Some(4) => {
+                let shapes = v.get("shapes");
+                let shapes = shapes.ok_or(Error::Format("シェイプレイヤーに shapes がない"))?;
+                let items = items(cx, shapes)?;
+                if !scene::fits(&items) {
+                    return Err(Error::Unsupported("描ききれない数の形".into()));
+                }
+                LayerKind::Shapes(items)
+            }
             // 何も描かない層（変形だけをほかの層に渡すヌル、音声、データ）
             Some(3 | 6 | 15) => LayerKind::Shapes(Vec::new()),
             Some(1) => {
@@ -993,9 +1008,10 @@ impl Layer {
                 continue;
             };
             // アルファをそのまま使う「マットを設定」は、型と同じ描き方で済む
-            match effect.plain_matte() {
-                Some(source) if source == index => {}
-                Some(source) if matte.is_none() => {
+            match effect.source {
+                // 自分のアルファは、もう掛かっている
+                None if effect.plain_matte() => {}
+                Some(source) if effect.plain_matte() && matte.is_none() => {
                     let kind = Matte {
                         luma: false,
                         inverted: false,
@@ -1048,6 +1064,24 @@ impl Layer {
     /// `frame` が、表示の始まりと終わりの間にあるか（非表示にしてあっても、エフェクトの型には使われる）。
     pub(crate) fn within(&self, frame: f64) -> bool {
         (self.in_point..self.out_point).contains(&frame)
+    }
+
+    /// 何も描かない（ヌルとカメラ）。エフェクトは、中身がなくても描くことがある。
+    pub(crate) fn blank(&self) -> bool {
+        match &self.kind {
+            LayerKind::Camera { .. } => true,
+            LayerKind::Shapes(items) => items.is_empty() && self.effects.is_empty(),
+            _ => false,
+        }
+    }
+
+    /// 中で描く合成と、それを描く回数。
+    fn comps(&self) -> Vec<(&str, f64)> {
+        match &self.kind {
+            LayerKind::Precomp { id, .. } => vec![(id.as_str(), 1.)],
+            LayerKind::Text(text) => text.comps(),
+            _ => Vec::new(),
+        }
     }
 
     /// 描くときに画素を読む、ほかの層の番号。
@@ -1121,21 +1155,26 @@ pub(crate) fn comp(reader: &mut Reader, comp: Option<usize>) -> Result<Comp, Err
         .and_then(Value::as_array)
         .ok_or(Error::Format("層が配列でない"))?;
     let by_ind = |ind: &Value| {
-        let ind = ind.as_i64()?;
+        let ind = ind.as_f64()?;
         list.iter()
-            .position(|l| l.get("ind").and_then(Value::as_i64) == Some(ind))
+            .position(|l| l.get("ind").and_then(Value::as_f64) == Some(ind))
     };
     let layers: Vec<Layer> = list
         .iter()
         .enumerate()
         .map(|(layer, v)| Layer::parse(reader, Scope { comp, layer }, v, by_ind))
         .collect::<Result<_, _>>()?;
-    // 描くときは親と型を順に辿るので、輪になっていたら読まない
-    let all: Vec<usize> = (0..layers.len()).collect();
-    if loops(all.clone(), |n| layers[*n].parent.into_iter().collect())
-        || loops(all, |n| layers[*n].sources().collect())
-    {
-        return Err(Error::Format("層の参照が輪になっている"));
+    // 描くときは親を順に辿るので、輪になっていたら読まない
+    let order = ordered(0..layers.len(), |n| layers[n].parent.into_iter().collect())
+        .ok_or(Error::Format("層の参照が輪になっている"))?;
+    // 層ごとに、いちばん上の親までの変形を掛ける
+    const MOST_STEPS: usize = 1_000_000;
+    let mut steps = vec![0; layers.len()];
+    for n in order {
+        steps[n] = 1 + layers[n].parent.map_or(0, |p| steps[p]);
+    }
+    if steps.iter().sum::<usize>() > MOST_STEPS {
+        return Err(Error::Unsupported("描ききれない長さの親の連なり".into()));
     }
     let whole = |name: &str| {
         let own = json.get(name).and_then(Value::as_f64);
@@ -1148,20 +1187,39 @@ pub(crate) fn comp(reader: &mut Reader, comp: Option<usize>) -> Result<Comp, Err
     })
 }
 
-/// `next` で辿る参照に、輪がある。
-fn loops<T: PartialEq>(mut open: Vec<T>, next: impl Fn(&T) -> Vec<T>) -> bool {
-    // 残っているものを指さないものから閉じていき、閉じられないものが残れば輪がある
-    while !open.is_empty() {
-        let blocked: Vec<bool> = (open.iter())
-            .map(|n| next(n).iter().any(|to| open.contains(to)))
-            .collect();
-        if blocked.iter().all(|b| *b) {
-            return true;
+/// `all` と、そこから `next` で辿れるものを、辿る先が先になる順に並べる。輪があれば `None`。
+fn ordered<T: Copy + Eq + Hash>(
+    all: impl IntoIterator<Item = T>,
+    next: impl Fn(T) -> Vec<T>,
+) -> Option<Vec<T>> {
+    let mut out = Vec::new();
+    // 値は、辿り終えたかどうか
+    let mut seen: HashMap<T, bool> = HashMap::new();
+    for first in all {
+        // 辿っている途中のものと、そこからまだ辿っていないもの
+        let mut open = Vec::new();
+        let mut found = Some(first);
+        loop {
+            match found.map(|n| (n, seen.get(&n))) {
+                Some((_, Some(false))) => return None,
+                Some((n, None)) => {
+                    seen.insert(n, false);
+                    open.push((n, next(n)));
+                }
+                Some((_, Some(true))) | None => {}
+            }
+            let Some((n, rest)) = open.last_mut() else {
+                break;
+            };
+            found = rest.pop();
+            if found.is_none() {
+                seen.insert(*n, true);
+                out.push(*n);
+                open.pop();
+            }
         }
-        let mut blocked = blocked.into_iter();
-        open.retain(|_| blocked.next().unwrap_or(false));
     }
-    false
+    Some(out)
 }
 
 pub(crate) fn assets(reader: &mut Reader) -> Result<HashMap<String, Comp>, Error> {
@@ -1175,20 +1233,77 @@ pub(crate) fn assets(reader: &mut Reader) -> Result<HashMap<String, Comp>, Error
             map.insert(id.to_owned(), comp(reader, Some(n))?);
         }
     }
-    // プリコンポが自分を含んでいると、描き終わらない
-    let children = |id: &&str| -> Vec<&str> {
-        let layers = map.get(*id).map_or(&[][..], |c| &c.layers);
-        layers
-            .iter()
-            .flat_map(|l| match &l.kind {
-                LayerKind::Precomp { id, .. } => vec![id.as_str()],
-                LayerKind::Text(text) => text.fonts.comps().collect(),
-                _ => Vec::new(),
-            })
+    Ok(map)
+}
+
+/// 層を辿って描くときの、描く層の数と、入れ子の深さ。
+#[derive(Clone, Copy, Default)]
+struct Load {
+    layers: f64,
+    depth: usize,
+}
+
+/// 描き終わらない素材を断る。プリコンポと型は、使う所ごとに描くので、参照を重ねると描く層の数が倍々に増える。
+pub(crate) fn drawable(
+    root: &Comp,
+    assets: &HashMap<String, Comp>,
+    samples: u32,
+) -> Result<(), Error> {
+    const MOST: f64 = 100_000.;
+    /// 描く処理の再帰で、スタックを使い切らない深さ。
+    const DEEPEST: usize = 100;
+    let within = |id: &str| -> Vec<&str> {
+        let layers = assets.get(id).map_or(&[][..], |c| &c.layers);
+        let ids = layers.iter().flat_map(Layer::comps).map(|(id, _)| id);
+        // 使う側の名前ではなく、素材の側の名前を返す
+        ids.filter_map(|id| assets.get_key_value(id).map(|(id, _)| id.as_str()))
             .collect()
     };
-    if loops(map.keys().map(String::as_str).collect(), children) {
-        return Err(Error::Format("プリコンポが自分を含んでいる"));
+    let order = ordered(assets.keys().map(String::as_str), within)
+        .ok_or(Error::Format("プリコンポが自分を含んでいる"))?;
+    let mut loads: HashMap<&str, Load> = HashMap::new();
+    let weigh = |comp: &Comp, loads: &HashMap<&str, Load>| -> Result<Load, Error> {
+        let layers = &comp.layers;
+        let order = ordered(0..layers.len(), |n| layers[n].sources().collect())
+            .ok_or(Error::Format("層の参照が輪になっている"))?;
+        let mut own = vec![Load::default(); layers.len()];
+        let mut whole = Load::default();
+        for n in order {
+            let inner = (layers[n].comps().into_iter())
+                .filter_map(|(id, times)| Some((*loads.get(id)?, times)))
+                .chain(layers[n].sources().map(|source| (own[source], 1.)));
+            let mut load = Load {
+                layers: 1.,
+                depth: 0,
+            };
+            for (inner, times) in inner {
+                load.layers += inner.layers * times;
+                load.depth = load.depth.max(inner.depth);
+            }
+            // モーションブラーは、シャッターが開いている間に何度も描く
+            if layers[n].motion_blur {
+                load.layers *= f64::from(samples);
+            }
+            // 層の範囲を調べるために、もう 1 回描くことがある
+            if layers[n].styles.iter().any(Style::fits_layer) {
+                load.layers *= 2.;
+            }
+            load.depth += 1;
+            if load.layers > MOST || load.depth > DEEPEST {
+                return Err(Error::Unsupported("描ききれない数の層".into()));
+            }
+            own[n] = load;
+            whole.layers += load.layers;
+            whole.depth = whole.depth.max(load.depth);
+        }
+        Ok(whole)
+    };
+    for id in order {
+        let load = weigh(&assets[id], &loads)?;
+        loads.insert(id, load);
     }
-    Ok(map)
+    if weigh(root, &loads)?.layers > MOST {
+        return Err(Error::Unsupported("描ききれない数の層".into()));
+    }
+    Ok(())
 }

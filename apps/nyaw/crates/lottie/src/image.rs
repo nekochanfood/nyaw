@@ -1,5 +1,7 @@
 //! 画像の素材。JSON に埋め込んだもの（data URL）は自分で読み、外のファイルは呼び出し側に頼む。
 
+use std::sync::{Arc, Mutex, PoisonError};
+
 use base64::Engine as _;
 use kurbo::Size;
 use serde_json::Value;
@@ -13,6 +15,41 @@ pub(crate) struct Picture {
     pub(crate) pixels: Pixmap,
     /// 層の座標での大きさ。画素の数と違うときは、比を保って覆うように広げ、はみ出しを切る（lottie-web と同じ）。
     pub(crate) size: Size,
+    /// 最後に作った縮小した画像と、何画素ごとに平均したか。大きさの変わらない画像を、フレームごとに縮めない。
+    small: Mutex<Option<(u32, Arc<Pixmap>)>>,
+}
+
+impl Picture {
+    /// `every` 画素四方ごとに平均した画像。
+    pub(crate) fn shrunk(&self, every: u32) -> Option<Arc<Pixmap>> {
+        let lock = || self.small.lock().unwrap_or_else(PoisonError::into_inner);
+        if let Some((_, small)) = lock().as_ref().filter(|(own, _)| *own == every) {
+            return Some(small.clone());
+        }
+        let small = Arc::new(shrunk(&self.pixels, every)?);
+        *lock() = Some((every, small.clone()));
+        Some(small)
+    }
+}
+
+/// `every` 画素四方ごとに平均した画像。端で余る画素は捨てる。
+fn shrunk(pixels: &Pixmap, every: u32) -> Option<Pixmap> {
+    let mut out = Pixmap::new(pixels.width() / every, pixels.height() / every)?;
+    let (width, area) = (pixels.width(), u64::from(every).pow(2));
+    let source = pixels.data().as_chunks::<4>().0;
+    let columns = out.width();
+    for (n, p) in (out.data_mut().as_chunks_mut::<4>().0.iter_mut()).enumerate() {
+        let (x, y) = (n as u32 % columns * every, n as u32 / columns * every);
+        let mut sum = [0u64; 4];
+        for row in y..y + every {
+            let from = (row * width + x) as usize;
+            for c in &source[from..from + every as usize] {
+                (0..4).for_each(|k| sum[k] += u64::from(c[k]));
+            }
+        }
+        *p = sum.map(|s| (s / area) as u8);
+    }
+    Some(out)
 }
 
 pub(crate) fn read(
@@ -55,5 +92,6 @@ pub(crate) fn read(
     Ok(Picture {
         pixels,
         size: Size::new(num("w", width), num("h", height)),
+        small: Mutex::default(),
     })
 }

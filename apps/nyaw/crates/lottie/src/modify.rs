@@ -241,10 +241,11 @@ pub(crate) fn zigzag(c: &Contour, amplitude: f64, ridges: usize, smooth: bool) -
     Contour { nodes, ..*c }
 }
 
+/// ねじるときに、頂点と頂点の間を分ける数（直線もねじれるように分ける）。
+pub(crate) const PARTS: usize = 8;
+
 /// 中心から遠い点ほど小さく、中心で `angle`（度）になるように回す。
 pub(crate) fn twist(c: &Contour, angle: f64, center: Point) -> Contour {
-    // 直線もねじれるように、頂点と頂点の間を分ける
-    const PARTS: usize = 8;
     let reach = (c.nodes.iter())
         .map(|n| n.at.distance(center))
         .fold(0., f64::max);
