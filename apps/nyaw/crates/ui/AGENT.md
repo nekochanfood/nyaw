@@ -50,6 +50,7 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 | `quit.rs` | 終了確認ダイアログ（`QuitDialog`）の実装。 |
 | `notification.rs` | OS 通知カードの描画、アプリアイコン取得、展開アニメーション、通知センター連携。 |
 | `swipe.rs` | 通知カード等のリスト項目における水平スワイプ消去アニメーション（`Swipes`）。 |
+| `wrist_screen.rs` | 手首の時計に並ぶ画面の登録先（`WristScreen`、`register_wrist_screen`）。並べるのは [`wrist`](../screens/wrist/AGENT.md)。 |
 | `tour.rs` | 案内（ツアー）の状態（`Tour` / `Focus`）と、各パネルに重ねる覆い（強調の輪と入力の遮断）。 |
 
 ## 終了確認ダイアログ

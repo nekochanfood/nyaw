@@ -4,7 +4,10 @@
 //! 利き手の設定が変更されれば、自動で反対の手首へ再アタッチする。
 //! 見ていない間（[`kernel::PanelStatus::gazed`] でも、掴んでも指してもいない間）は常時表示（AOD）の暗い文字盤にし、
 //! 分が変わるときだけ描き直す。見ると、デザインごとの動きで通常の表示に戻る。
+//! ほかの機能が登録した画面（[`ui::WristScreen`]）があれば、文字盤の隣に並べ、左右のスワイプで切り替える（端はつながって
+//! 回る）。目を離して [`RETURN_AFTER`] たったとき、フォーカスモードに入ったときは、文字盤に戻す。
 
+mod dots;
 mod face;
 pub use face::{Awake, FACE_PREVIEW, preview, preview_at};
 
@@ -14,8 +17,8 @@ use std::time::Duration;
 use chrono::Timelike;
 use design::animation::{Motion, Transition};
 use design::components;
-use design::{Theme, drive, radius};
-use gpui::{Context, Window, prelude::*, px};
+use design::{Theme, drive, radius, scale};
+use gpui::{AnyElement, Context, Div, Task, Window, div, prelude::*, px, rgba};
 use kernel::vr::{Device, Hand, Pose, Quat, Vec2, Vec3};
 use kernel::{PanelCommand, PanelId, Settings};
 use preferences::{Preference, Preferences};
@@ -118,7 +121,16 @@ pub struct Wrist {
     leaving: bool,
     /// 最後に時刻で描き直した時の、0 時からの分。AOD では、これが変わるまで描き直さない。
     minute: u32,
+    /// 出している画面（[`ui::WristScreen::id`]）。文字盤なら `None`。
+    screen: Option<&'static str>,
+    /// 文字盤のほかの画面を出したまま目を離してから、AOD へ移すまでのタイマー（見直したら捨てる）。
+    leave: Option<Task<()>>,
+    /// ページの点。
+    dots: dots::Dots,
 }
+
+/// 文字盤のほかの画面を出しているとき、目を離してから AOD（文字盤）へ移り始めるまでの猶予。
+const RETURN_AFTER: Duration = Duration::from_secs(5);
 
 /// 見たときに通常の表示へ移る動きと、目を離したときに AOD へ戻る動き。戻るほうはゆっくり消える。
 const WAKE: Motion = Motion::Morph;
@@ -148,6 +160,12 @@ impl Wrist {
             .detach();
         cx.observe_global::<PanelControl>(Self::follow_gaze)
             .detach();
+        cx.observe_global::<ui::FocusMode>(|w, cx| {
+            if ui::focus_mode(cx) {
+                w.show(None, cx);
+            }
+        })
+        .detach();
         cx.set_global(FACE_PREVIEW);
         // 選んだプラグインの文字盤のプラグインが止まったり戻ったりしたら、AOD の間でも分を待たずに描き直す。描いている最中にも
         // 呼ばれるので、描き終えてから頼む。
@@ -165,6 +183,24 @@ impl Wrist {
             awake: Transition::rest(0.0),
             leaving: false,
             minute: u32::MAX,
+            screen: None,
+            leave: None,
+            dots: Default::default(),
+        }
+    }
+
+    /// 操作で選んだ画面に切り替える。フォーカスモードに入って中断した操作では切り替えない。
+    fn pick(&mut self, screen: Option<&'static str>, cx: &mut Context<Self>) {
+        if !ui::focus_mode(cx) {
+            self.show(screen, cx);
+        }
+    }
+
+    /// 画面 `screen`（`None` は文字盤）に切り替える。
+    fn show(&mut self, screen: Option<&'static str>, cx: &mut Context<Self>) {
+        if self.screen != screen {
+            self.screen = screen;
+            ui::notify(self.panel, cx);
         }
     }
 
@@ -175,7 +211,8 @@ impl Wrist {
         changed || self.awake.at(drive::now()) != (0.0, false)
     }
 
-    /// 見ている（掴んでいる・指している）間は通常の表示へ、目を離したら AOD へ移す。
+    /// 見ている（掴んでいる・指している）間は通常の表示へ、目を離したら AOD へ移す。文字盤のほかの画面を出していれば、
+    /// [`RETURN_AFTER`] の間はそのまま残す。
     /// フレームループが状態を書き戻すたびに呼ばれるので、変わっていなければ何もしない。
     fn follow_gaze(&mut self, cx: &mut Context<Self>) {
         let Some(state) = cx.global::<PanelControl>().panels.get(&self.panel) else {
@@ -183,6 +220,19 @@ impl Wrist {
         };
         let status = &state.status;
         let looking = status.gazed || status.grabbed || status.pointed;
+        if looking || self.screen.is_none() {
+            self.leave = None;
+            self.light(looking, cx);
+        } else if self.leave.is_none() {
+            self.leave = Some(cx.spawn(async move |this, cx| {
+                cx.background_executor().timer(RETURN_AFTER).await;
+                let _ = this.update(cx, |w, cx| w.light(false, cx));
+            }));
+        }
+    }
+
+    /// 通常の表示（`looking`）か AOD へ移す。もう向かっていれば何もしない。
+    fn light(&mut self, looking: bool, cx: &mut Context<Self>) {
         let to = if looking { 1.0 } else { 0.0 };
         if self.awake.target() == to {
             return;
@@ -241,25 +291,100 @@ impl Render for Wrist {
         if moving {
             drive::keep_drawing(window, cx);
         }
+        let screens = ui::wrist_screens(cx);
+        // AOD になったら文字盤に戻す。出していた画面が並ばなくなったときも戻す。
+        let asleep = awake == 0.0 && !moving;
+        let place = (self.screen).and_then(|id| screens.iter().position(|s| s.id == id));
+        if asleep || place.is_none() {
+            self.screen = None;
+        }
+        let selected = if self.screen.is_some() {
+            place.map_or(0, |i| i + 1)
+        } else {
+            0
+        };
         let theme = face::theme(&Theme::current(cx));
         let design = preferences::get(cx).wrist_design;
-        // 腕時計の文字盤: 丸いカード 1 枚がパネル全体（地は敷かない）。中身は選んだデザイン。
+        let awake = face::Awake {
+            at: awake,
+            leaving: self.leaving,
+        };
+        // AOD では並べない（次に見たとき、動きを付けずに文字盤から始まる）。
+        let content = if asleep || screens.is_empty() {
+            face::draw(design, &theme, now, face::BASE, awake, cx)
+        } else {
+            let count = screens.len() + 1;
+            let wrist = cx.weak_entity();
+            let slid = wrist.clone();
+            let ids: Vec<_> = std::iter::once(None)
+                .chain(screens.iter().map(|s| Some(s.id)))
+                .collect();
+            let dots = self.page_dots(ids.clone(), selected, awake.at, window, cx);
+            let pages = components::carousel(
+                "wrist-screens",
+                count,
+                selected,
+                side_by_side(),
+                move |i, side, window, cx| match i.checked_sub(1) {
+                    None => face::draw(design, &theme, now, side, awake, cx),
+                    Some(i) => (screens[i].draw)(side, window, cx),
+                },
+                move |i, _, cx| {
+                    let _ = wrist.update(cx, |w, cx| w.pick(ids[i], cx));
+                },
+            )
+            .on_slide(move |_, cx| {
+                let _ = slid.update(cx, |w, cx| w.reveal_dots(cx));
+            });
+            // 文字盤のほかの画面は、AOD の文字盤を重ねながら消す。
+            let cover = (selected != 0 && awake.at < 1.0).then(|| {
+                let aod = face::draw(design, &theme, now, face::BASE, 0.0.into(), cx);
+                div()
+                    .absolute()
+                    .inset_0()
+                    .bg(rgba(scale::BLACK))
+                    .opacity(1.0 - awake.at)
+                    .opacity_group()
+                    .child(aod)
+            });
+            div()
+                .size_full()
+                .child(pages)
+                .children(cover)
+                .child(dots)
+                .into_any_element()
+        };
+        // 腕時計の文字盤: 丸いカード 1 枚がパネル全体（地は敷かない）。中身は選んだデザインと、登録された画面。
         components::card_panel(&theme)
             .rounded(px(radius::FULL))
             // 腕時計の文字盤は正円。全域のスーパーエリプスからは外す。
             .circular_corners()
-            .child(face::draw(
-                design,
-                &theme,
-                now,
-                face::BASE,
-                face::Awake {
-                    at: awake,
-                    leaving: self.leaving,
-                },
-                cx,
-            ))
+            .child(round(content))
     }
+}
+
+/// 画面を文字盤の幅ずつ離して、横 1 列に並べる。
+fn side_by_side() -> components::Shape {
+    const D: f32 = face::BASE;
+    components::Shape::new(D, D, 1.0, |d| components::Place {
+        x: d * D,
+        y: D / 2.0,
+        side: D,
+        alpha: 1.0,
+        angle: 0.0,
+    })
+}
+
+/// 中身を文字盤の円に切り抜く（切り替えの途中の画面が、円の外に出ないように）。
+fn round(content: AnyElement) -> Div {
+    div()
+        .relative()
+        .size(px(face::BASE))
+        .rounded(px(radius::FULL))
+        .circular_corners()
+        .overflow_hidden()
+        .clip_rounded()
+        .child(content)
 }
 
 #[cfg(test)]
@@ -556,6 +681,126 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// 登録された画面が左右のスワイプで切り替わり、端はつながって回る。目を離して猶予が過ぎたとき、フォーカスモードに
+    /// 入ったとき、画面が並ばなくなったときは文字盤に戻る。
+    #[gpui::test]
+    fn swipes_between_registered_screens_and_returns_to_the_face(cx: &mut TestAppContext) {
+        use gpui::{Modifiers, MouseButton, point};
+
+        struct Listed(bool);
+        impl gpui::Global for Listed {}
+        fn draw(d: f32, _: &mut Window, _: &mut gpui::App) -> AnyElement {
+            div().size(px(d)).into_any_element()
+        }
+        cx.update(|cx| {
+            cx.set_global(Listed(true));
+            let shown = |cx: &gpui::App| cx.global::<Listed>().0;
+            for id in ["a", "b"] {
+                ui::register_wrist_screen(ui::WristScreen { id, shown, draw }, cx);
+            }
+        });
+        let (view, cx) = cx.add_window_view(|_, cx| wrist(cx));
+        let gaze = |gazed, cx: &mut gpui::VisualTestContext| {
+            cx.update(|window, cx| {
+                let panels = &mut cx.default_global::<PanelControl>().panels;
+                panels.entry(0).or_default().status.gazed = gazed;
+                window.refresh();
+            });
+            cx.run_until_parked();
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        };
+        let screen = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |w, _| w.screen);
+        let swipe = |dx: f32, cx: &mut gpui::VisualTestContext| {
+            let from = cx.debug_bounds("wrist-screens").unwrap().center();
+            cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
+            for part in [0.5, 1.0] {
+                let to = from + point(px(dx * part), px(0.0));
+                cx.simulate_mouse_move(to, MouseButton::Left, Modifiers::none());
+            }
+            let to = from + point(px(dx), px(0.0));
+            cx.simulate_mouse_up(to, MouseButton::Left, Modifiers::none());
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+        };
+        cx.run_until_parked();
+        assert!(
+            cx.debug_bounds("wrist-screens").is_none(),
+            "AOD では並べない"
+        );
+        gaze(true, cx);
+        for to in [Some("a"), Some("b"), None] {
+            swipe(-150.0, cx);
+            assert_eq!(screen(cx), to);
+        }
+        swipe(150.0, cx);
+        assert_eq!(screen(cx), Some("b"), "逆向きにも端を越えて回る");
+
+        // 点は、スワイプしてからしばらくだけ出る。指しただけでは出ない。
+        let visible =
+            |cx: &mut gpui::VisualTestContext| view.read_with(cx, |w, _| w.dots.visible());
+        assert!(visible(cx));
+        cx.executor().advance_clock(dots::HIDE_AFTER);
+        cx.run_until_parked();
+        assert!(!visible(cx), "操作が無ければ隠れる");
+        let center = cx.debug_bounds("wrist-dots").unwrap().center();
+        cx.simulate_mouse_move(center, None, Modifiers::none());
+        assert!(!visible(cx), "指しただけでは出ない");
+        swipe(30.0, cx);
+        assert_eq!(screen(cx), Some("b"), "少し動かしただけでは切り替わらない");
+        assert!(visible(cx));
+
+        // 点を押すとその画面へ、押したままなぞると指の下の画面へ切り替わる。
+        let dot = |selected, i| center + dots::position(3, selected, i).map(px);
+        let none = Modifiers::none();
+        cx.simulate_mouse_move(dot(2, 0), None, none);
+        cx.update(|window, _| window.refresh());
+        cx.run_until_parked();
+        cx.simulate_mouse_down(dot(2, 0), MouseButton::Left, none);
+        assert_eq!(screen(cx), None, "左端の点は文字盤");
+        cx.run_until_parked();
+        cx.simulate_mouse_move(dot(0, 1), MouseButton::Left, none);
+        assert_eq!(screen(cx), Some("a"));
+        cx.run_until_parked();
+        cx.simulate_mouse_move(dot(1, 2), MouseButton::Left, none);
+        cx.simulate_mouse_up(dot(1, 2), MouseButton::Left, none);
+        assert_eq!(screen(cx), Some("b"));
+        cx.simulate_mouse_move(dot(2, 0), None, none);
+        assert_eq!(screen(cx), Some("b"), "離したら、なぞり終える");
+        assert!(visible(cx));
+
+        gaze(false, cx);
+        assert_eq!(screen(cx), Some("b"), "目を離しても、しばらくは残す");
+        cx.executor().advance_clock(RETURN_AFTER / 2);
+        gaze(true, cx);
+        gaze(false, cx);
+        cx.executor().advance_clock(RETURN_AFTER * 3 / 4);
+        gaze(false, cx);
+        assert_eq!(screen(cx), Some("b"), "見直したら数え直す");
+        cx.executor().advance_clock(RETURN_AFTER / 4);
+        gaze(false, cx);
+        assert_eq!(screen(cx), None, "猶予が過ぎると文字盤に戻る");
+        gaze(true, cx);
+        assert_eq!(screen(cx), None);
+
+        swipe(-150.0, cx);
+        cx.update(|_, cx| cx.set_global(ui::FocusMode(true)));
+        cx.run_until_parked();
+        assert_eq!(screen(cx), None, "フォーカスモードに入ると文字盤に戻る");
+        swipe(-150.0, cx);
+        assert_eq!(screen(cx), None, "フォーカスモードの間は切り替わらない");
+        cx.update(|_, cx| cx.set_global(ui::FocusMode(false)));
+        cx.run_until_parked();
+        assert_eq!(screen(cx), None, "オフにしても文字盤のまま");
+
+        swipe(-150.0, cx);
+        assert_eq!(screen(cx), Some("a"));
+        cx.update(|_, cx| cx.set_global(Listed(false)));
+        gaze(true, cx);
+        assert_eq!(screen(cx), None, "並ばなくなったら文字盤に戻る");
+        assert!(cx.debug_bounds("wrist-screens").is_none());
     }
 
     /// 文字盤の色は、画面のテーマによらず黒地に白で、アクセントだけがパーソナルカラーに従う。

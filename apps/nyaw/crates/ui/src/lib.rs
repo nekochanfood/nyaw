@@ -16,12 +16,14 @@ pub mod prefs;
 mod quit;
 pub mod swipe;
 pub mod tour;
+mod wrist_screen;
 pub use attach::{BAR_POPOVER_MAX_ROWS, BarSide, NavMenu, bar_popover};
 pub use cue::{TICK_SOUND, TICK_VOLUME};
 pub use nav_bar::*;
 pub use nyaw::*;
 pub use quit::{QuitDialog, QuitDialogBuild, ShowApp, ShowEmbeddedApp, quit_app, quit_dialog};
 pub use virtual_keyboard as keyboard;
+pub use wrist_screen::{WristScreen, register_wrist_screen, wrist_screens};
 
 use std::time::Instant;
 

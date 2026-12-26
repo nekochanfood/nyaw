@@ -29,6 +29,7 @@ mod look_keyboards;
 mod look_nav_title;
 mod look_preedit;
 mod look_toast;
+mod look_wrist;
 mod moving_layer;
 mod nav_swipe;
 mod novr_cursor;
@@ -103,6 +104,7 @@ const CASES: &[Case] = &[
     ("look_preedit", || report(look_preedit::main)),
     ("look_nav_title", || report(look_nav_title::main)),
     ("look_toast", || report(look_toast::main)),
+    ("look_wrist", || report(look_wrist::main)),
     ("moving_layer", || report(moving_layer::main)),
     ("nav_swipe", || report(nav_swipe::main)),
     ("novr_cursor", || report(novr_cursor::main)),
