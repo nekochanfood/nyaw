@@ -28,8 +28,6 @@ const ROW: f32 = 128.0;
 /// 並べて再生する画面と一覧の、絵を差し替える頻度（1 秒あたり）。一覧は小さい絵が 70 個ほど並ぶので、半分に抑える。
 const FRAME_RATE: f64 = 60.0;
 const CATALOG_RATE: f64 = 30.0;
-/// 同時に読み込む数。通信はスレッドを止めるので、絵を描くスレッドが残るように抑える。
-const LOADS: usize = 4;
 /// この時間描かれなかったら、見えていないとみなして再生を止める。
 const UNSEEN: Duration = Duration::from_millis(500);
 
@@ -42,9 +40,9 @@ pub enum LottiePage {
     Catalog,
 }
 
-enum Load<T> {
+enum Load {
     Loading,
-    Ready(T),
+    Ready(Arc<Animation>),
     Failed(SharedString),
 }
 
@@ -78,8 +76,8 @@ pub struct LottieTest {
     pub stack: Vec<LottiePage>,
     sprites: Vec<Sprite>,
     size: f32,
-    animations: HashMap<SharedString, Load<Arc<Animation>>>,
-    catalog: Option<Load<Vec<Entry>>>,
+    animations: HashMap<SharedString, Load>,
+    catalog: Vec<Entry>,
     /// 一覧で見えている行。
     visible: Range<usize>,
     images: HashMap<Slot, Arc<RenderImage>>,
@@ -110,7 +108,7 @@ impl LottieTest {
             sprites: Vec::new(),
             size: SIZES[1].0,
             animations: HashMap::new(),
-            catalog: None,
+            catalog: noto::catalog(),
             visible: 0..0,
             images: HashMap::new(),
             loops: HashMap::new(),
@@ -122,7 +120,7 @@ impl LottieTest {
             scroll: ScrollHandle::new(),
             list: UniformListScrollHandle::new(),
         };
-        this.add_bundled();
+        this.add_defaults();
         this
     }
 
@@ -133,9 +131,9 @@ impl LottieTest {
         }
     }
 
-    fn add_bundled(&mut self) {
-        for (code, _) in noto::BUNDLED {
-            self.add((*code).into());
+    fn add_defaults(&mut self) {
+        for code in noto::DEFAULTS {
+            self.add(code.into());
         }
     }
 
@@ -153,9 +151,7 @@ impl LottieTest {
 
     /// 一覧で見えている絵文字。
     fn visible_entries(&self) -> &[Entry] {
-        let Some(Load::Ready(entries)) = &self.catalog else {
-            return &[];
-        };
+        let entries = &self.catalog;
         let at = |row: usize| (row * COLUMNS).min(entries.len());
         &entries[at(self.visible.start)..at(self.visible.end)]
     }
@@ -175,26 +171,6 @@ impl LottieTest {
         }
     }
 
-    fn load_catalog(&mut self, window: WindowId, cx: &mut Context<Self>) {
-        if matches!(self.catalog, Some(Load::Loading | Load::Ready(_))) {
-            return;
-        }
-        self.catalog = Some(Load::Loading);
-        let load = cx.background_executor().spawn(async { noto::catalog() });
-        cx.spawn(async move |this, cx| {
-            let loaded = load.await;
-            let _ = this.update(cx, |v, cx| {
-                v.catalog = Some(match loaded {
-                    Ok(entries) => Load::Ready(entries),
-                    Err(e) => Load::Failed(e.into()),
-                });
-                cx.notify();
-                drive::redraw(window, cx);
-            });
-        })
-        .detach();
-    }
-
     /// 見せる絵のうち、まだ読んでいないものを読み始める。
     // ponytail: 読んだアニメーションは、画面を閉じるまで手放さない。全件を見るとメモリーが数百 MB になるなら、見えない
     // ものから捨てる
@@ -204,19 +180,11 @@ impl LottieTest {
         window: WindowId,
         cx: &mut Context<Self>,
     ) {
-        let loading = (self.animations.values())
-            .filter(|a| matches!(a, Load::Loading))
-            .count();
-        let mut missing: Vec<SharedString> = Vec::new();
         for (_, code, ..) in wanted {
-            if loading + missing.len() >= LOADS {
-                break;
+            if self.animations.contains_key(code) {
+                continue;
             }
-            if !self.animations.contains_key(code) && !missing.contains(code) {
-                missing.push(code.clone());
-            }
-        }
-        for code in missing {
+            let code = code.clone();
             self.animations.insert(code.clone(), Load::Loading);
             let load = cx.background_executor().spawn({
                 let code = code.clone();
@@ -421,10 +389,10 @@ impl LottieTest {
                 button(
                     &theme,
                     "lottie-add",
-                    format!("+{}", noto::BUNDLED.len()),
+                    format!("+{}", noto::DEFAULTS.len()),
                     false,
                 )
-                .on_click(act(Self::add_bundled)),
+                .on_click(act(Self::add_defaults)),
             )
             .child(
                 button(
@@ -492,19 +460,7 @@ impl LottieTest {
         let theme = Theme::current(cx);
         let v = this.read(cx);
         let body = div().size_full().relative();
-        let entries = match &v.catalog {
-            Some(Load::Ready(entries)) => entries,
-            Some(Load::Failed(reason)) => {
-                return body.child(i18n::tf(cx, "testing.lottie.failed", &[("reason", reason)]));
-            }
-            _ => {
-                return body
-                    .flex()
-                    .items_center()
-                    .justify_center()
-                    .child(components::spinner(&theme, 48.0));
-            }
-        };
+        let entries = &v.catalog;
         let rows = entries.len().div_ceil(COLUMNS);
         let list = v.list.clone();
         let bars = list.0.borrow().base_handle.clone();
@@ -530,10 +486,7 @@ impl LottieTest {
     fn catalog_row(this: &gpui::Entity<Self>, row: usize, cx: &mut App) -> Div {
         let theme = Theme::current(cx);
         let v = this.read(cx);
-        let Some(Load::Ready(entries)) = &v.catalog else {
-            return div();
-        };
-        let cells = (entries.iter().skip(row * COLUMNS).take(COLUMNS)).map(|e| {
+        let cells = (v.catalog.iter().skip(row * COLUMNS).take(COLUMNS)).map(|e| {
             let code = SharedString::from(e.code.clone());
             let id = SharedString::from(format!("lottie-pick-{code}"));
             let (this, selector) = (this.clone(), id.to_string());
@@ -586,9 +539,6 @@ impl Render for LottieTest {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let id = window.window_handle().window_id();
         self.seen = drive::now();
-        if self.top() == LottiePage::Catalog {
-            self.load_catalog(id, cx);
-        }
         self.tick(id, window.scale_factor(), cx);
         let theme = Theme::current(cx);
         let depth = self.stack.len();

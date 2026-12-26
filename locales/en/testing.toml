@@ -240,7 +240,6 @@ catalog = "All emoji"
 catalog_title = "All emoji ({count} added)"
 clear = "Clear all"
 status = "{count} playing / {fps} fps / {ms} ms to draw"
-failed = "Couldn't load the list: {reason}"
 
 [testing.locale]
 title = "Localisation"

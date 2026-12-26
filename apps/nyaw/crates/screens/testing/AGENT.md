@@ -58,7 +58,7 @@ GuideTest;           // コントローラガイド（機種の判定と、操�
 - `layer-test`: レイヤー検証画面（`LayerTest`）の展開。`layer-over`（面に重ねる子。押すたびに右下へずらして重ねる）・`layer-popover`・`layer-dialog`・`layer-hud`・`layer-far`（30cm 奥の独立パネル）で見本を出し、`layer-clear` でまとめて閉じる。各見本の `layer-readout` に確定した描画順とずらした距離が出る。
 - `guide-test`: コントローラガイドの検証画面（`GuideTest`）の展開。
 - `tutorial`: ダッシュボードのチュートリアルを始める（`ui::tour::start`。はめていたこの画面は閉じる）。
-- `lottie-test`: Lottie の検証画面（`LottieTest`）の展開。同梱の 20 個（`assets/lottie`、CC BY 4.0）をループ再生し、個数、1 秒あたりのフレーム数、1 フレーム分の絵を描く時間を `lottie-status` に出す。`lottie-add` で 20 個ずつ足し（400 個まで）、`lottie-size-*` で大きさを変え、`lottie-clear` で消す。負荷を測るため、この画面は毎フレーム描く。`lottie-catalog` で、奥に Noto Animated Emoji の全件の一覧を重ねる。一覧は配布元（`googlefonts.github.io`、`fonts.gstatic.com`）から、見えた絵文字だけを読む。30fps で再生し、描いたフレームを見えている間だけ覚えて、2 周目からは描かない。押した絵文字（`lottie-pick-<コードポイント>`）は、並べて再生する画面に加わる。
+- `lottie-test`: Lottie の検証画面（`LottieTest`）の展開。同梱した Noto Animated Emoji（`assets/lottie/noto.zip`、CC BY 4.0）のうち 20 個をループ再生し、個数、1 秒あたりのフレーム数、1 フレーム分の絵を描く時間を `lottie-status` に出す。`lottie-add` で 20 個ずつ足し（400 個まで）、`lottie-size-*` で大きさを変え、`lottie-clear` で消す。負荷を測るため、この画面は毎フレーム描く。`lottie-catalog` で、奥に全件の一覧を重ねる。書庫からは見えた絵文字だけを取り出し、通信はしない。30fps で再生し、描いたフレームを見えている間だけ覚えて、2 周目からは描かない。押した絵文字（`lottie-pick-<コードポイント>`）は、並べて再生する画面に加わる。
 - `nav-test`: 画面スタック検証画面（`NavTest`）の展開。プッシュ遷移およびスワイプバックの閾値判定。
 - `audio-test`: 空間音響検証画面（`AudioTest`）の展開。2ch 再生、ループ再生、立体音響の有効/無効切り替え。
 - `skeleton-test`: ハンドトラッキング検証画面（`SkeletonTest`）の展開。関節ギズモの描画、ピンチジェスチャー判定。
