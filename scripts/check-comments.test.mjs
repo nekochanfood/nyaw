@@ -72,6 +72,11 @@ describe("コメント抽出", () => {
     ]);
   });
 
+  it("Luau の文字列内で改行をエスケープしてもコメントの行番号を保つ", () => {
+    const src = ['local s = "a\\', 'b"', '-- 説明'].join("\n");
+    assert.deepEqual(extractComments("test.luau", src), [{ line: 3, text: "説明" }]);
+  });
+
   it("Luau の行コメントとブロックコメントを抽出する", () => {
     const src = [
       'local s = "-- 配信"',

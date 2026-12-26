@@ -123,12 +123,12 @@ export function stripInlineCode(text) {
  */
 export function extractComments(filePath, text) {
   const ext = extname(filePath);
-  if (ext === ".rs") return extractRustComments(text);
+  if (ext === ".rs") return extractCLikeComments(text, "rust");
   if (ext === ".ts" || ext === ".tsx" || ext === ".mjs" || ext === ".js") {
-    return extractCLikeComments(text, true);
+    return extractCLikeComments(text, "js");
   }
   if (ext === ".css" || ext === ".cpp" || ext === ".c" || ext === ".h") {
-    return extractCLikeComments(text, false);
+    return extractCLikeComments(text, "c");
   }
   if (ext === ".luau") return extractLuauComments(text);
   if (ext === ".py" || ext === ".sh" || ext === ".ps1") return extractHashComments(text);
@@ -143,171 +143,93 @@ function pushBlockLines(out, startLine, rawBody) {
   }
 }
 
-function extractRustComments(text) {
-  const out = [];
-  const n = text.length;
-  let i = 0;
-  let line = 1;
-  while (i < n) {
-    const ch = text[i];
-    // 生文字列リテラル（r#"..."# / br#"..."# / cr#"..."#）をスキップする。
-    if ((ch === "r" || ch === "b" || ch === "c") && (i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1]))) {
-      const m = /^(?:b|c)?r(#*)"/.exec(text.slice(i));
-      if (m) {
-        const endPat = `"${m[1]}`;
-        const endIdx = text.indexOf(endPat, i + m[0].length);
-        if (endIdx === -1) break;
-        line += countNewlines(text, i, endIdx + endPat.length);
-        i = endIdx + endPat.length;
-        continue;
-      }
-    }
-    if (ch === '"') {
-      i++;
-      while (i < n) {
-        if (text[i] === "\\") {
-          if (i + 1 < n && text[i + 1] === "\n") line++;
-          i += 2;
-          continue;
-        }
-        if (text[i] === "\n") line++;
-        if (text[i] === '"') {
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
-    }
-    if (ch === "'") {
-      const m = /^'(?:\\(?:.|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\})|[^'\\\n])'/.exec(text.slice(i));
-      if (m) {
-        i += m[0].length;
-        continue;
-      }
-      i++;
-      continue;
-    }
-    if (ch === "/" && i + 1 < n && text[i + 1] === "/") {
-      const end = text.indexOf("\n", i);
-      const stop = end === -1 ? n : end;
-      const raw = text.slice(i, stop);
-      let body;
-      if ((raw.startsWith("///") && !raw.startsWith("////")) || raw.startsWith("//!")) {
-        body = raw.slice(3).trim();
-      } else {
-        body = raw.slice(2).trim();
-      }
-      if (body) out.push({ line, text: body });
-      i = stop;
-      continue;
-    }
-    if (ch === "/" && i + 1 < n && text[i + 1] === "*") {
-      const startLine = line;
-      const start = i;
-      let depth = 1;
-      i += 2;
-      while (i < n && depth > 0) {
-        if (text[i] === "\n") {
-          line++;
-          i++;
-        } else if (text[i] === "/" && i + 1 < n && text[i + 1] === "*") {
-          depth++;
-          i += 2;
-        } else if (text[i] === "*" && i + 1 < n && text[i + 1] === "/") {
-          depth--;
-          i += 2;
-        } else {
-          i++;
-        }
-      }
-      const raw = text.slice(start, i);
-      const isDoc = (raw.startsWith("/**") && !raw.startsWith("/***")) || raw.startsWith("/*!");
-      const body = raw.slice(isDoc ? 3 : 2, -2);
-      pushBlockLines(out, startLine, body);
-      continue;
-    }
-    if (ch === "\n") line++;
-    i++;
+function quotedEnd(text, start) {
+  for (let i = start + 1; i < text.length; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === text[start]) return i + 1;
   }
-  return out;
+  return text.length;
 }
 
-function extractCLikeComments(text, isJs) {
-  const out = [];
-  const n = text.length;
-  let i = 0;
-  let line = 1;
-  while (i < n) {
-    const ch = text[i];
-    if (ch === '"' || ch === "'" || (isJs && ch === "`")) {
-      const quote = ch;
+function rustLiteralEnd(text, i) {
+  if (text[i] === "'") {
+    const m = /^'(?:\\(?:.|x[0-9a-fA-F]{2}|u\{[0-9a-fA-F_]+\})|[^'\\\n])'/.exec(text.slice(i));
+    return i + (m?.[0].length ?? 1);
+  }
+  if (!"rbc".includes(text[i]) || (i > 0 && /[A-Za-z0-9_]/.test(text[i - 1]))) return i + 1;
+  const m = /^(?:b|c)?r(#*)"/.exec(text.slice(i));
+  if (!m) return i + 1;
+  const suffix = '"' + m[1];
+  const end = text.indexOf(suffix, i + m[0].length);
+  return end < 0 ? text.length : end + suffix.length;
+}
+
+function regexEnd(text, start) {
+  let prev = start - 1;
+  while (prev >= 0 && " \t".includes(text[prev])) prev--;
+  if (prev >= 0 && !"(=,[!&|?:;{}\n".includes(text[prev])) return start + 1;
+  let inClass = false;
+  for (let i = start + 1; i < text.length && text[i] !== "\n"; i++) {
+    if (text[i] === "\\") i++;
+    else if (text[i] === "[") inClass = true;
+    else if (text[i] === "]") inClass = false;
+    else if (text[i] === "/" && !inClass) return i + 1;
+  }
+  return start + 1;
+}
+
+function blockEnd(text, start, rust) {
+  let depth = 1;
+  let i = start + 2;
+  while (i < text.length && depth > 0) {
+    if (rust && text.startsWith("/*", i)) {
+      depth++;
+      i += 2;
+    } else if (text.startsWith("*/", i)) {
+      depth--;
+      i += 2;
+    } else {
       i++;
-      while (i < n) {
-        if (text[i] === "\\") {
-          if (i + 1 < n && text[i + 1] === "\n") line++;
-          i += 2;
-          continue;
-        }
-        if (text[i] === "\n") line++;
-        if (text[i] === quote) {
-          i++;
-          break;
-        }
-        i++;
-      }
-      continue;
     }
-    if (ch === "/" && i + 1 < n && text[i + 1] === "/") {
-      const end = text.indexOf("\n", i);
-      const stop = end === -1 ? n : end;
-      const body = text.slice(i + 2, stop).trim();
-      if (body) out.push({ line, text: body });
-      i = stop;
-      continue;
+  }
+  return { end: i, closed: depth === 0 };
+}
+
+function slashCommentEnd(text, i, rust, out, line) {
+  if (text.startsWith("//", i)) {
+    const newline = text.indexOf("\n", i);
+    const end = newline < 0 ? text.length : newline;
+    const doc = rust && (text.startsWith("//!", i) || (text.startsWith("///", i) && !text.startsWith("////", i)));
+    const body = text.slice(i + (doc ? 3 : 2), end).trim();
+    if (body) out.push({ line, text: body });
+    return end;
+  }
+  const { end, closed } = blockEnd(text, i, rust);
+  const doc = (text.startsWith("/**", i) && !text.startsWith("/***", i)) || (rust && text.startsWith("/*!", i));
+  pushBlockLines(out, line, text.slice(i + (doc ? 3 : 2), closed || rust ? end - 2 : end));
+  return end;
+}
+
+function extractCLikeComments(text, language) {
+  const out = [];
+  const rust = language === "rust";
+  const js = language === "js";
+  let line = 1;
+  let i = 0;
+  while (i < text.length) {
+    const ch = text[i];
+    let end = i + 1;
+    if (ch === '"' || (!rust && ch === "'") || (js && ch === "`")) {
+      end = quotedEnd(text, i);
+    } else if (text.startsWith("//", i) || text.startsWith("/*", i)) {
+      end = slashCommentEnd(text, i, rust, out, line);
+    } else if (js && ch === "/") {
+      end = regexEnd(text, i);
+    } else if (rust) {
+      end = rustLiteralEnd(text, i);
     }
-    if (ch === "/" && i + 1 < n && text[i + 1] === "*") {
-      const startLine = line;
-      const end = text.indexOf("*/", i + 2);
-      const stop = end === -1 ? n : end + 2;
-      const raw = text.slice(i, stop);
-      line += countNewlines(text, i, stop);
-      const isDoc = raw.startsWith("/**") && !raw.startsWith("/***");
-      const body = raw.slice(isDoc ? 3 : 2, end === -1 ? undefined : -2);
-      pushBlockLines(out, startLine, body);
-      i = stop;
-      continue;
-    }
-    // JavaScript / TypeScript の正規表現リテラルをスキップする。
-    if (isJs && ch === "/") {
-      let j = i - 1;
-      while (j >= 0 && (text[j] === " " || text[j] === "\t")) j--;
-      if (j < 0 || "(=,[!&|?:;{}\n".includes(text[j])) {
-        let k = i + 1;
-        let inClass = false;
-        let found = false;
-        while (k < n && text[k] !== "\n") {
-          if (text[k] === "\\") {
-            k += 2;
-            continue;
-          }
-          if (text[k] === "[") inClass = true;
-          else if (text[k] === "]") inClass = false;
-          else if (text[k] === "/" && !inClass) {
-            found = true;
-            k++;
-            break;
-          }
-          k++;
-        }
-        if (found) {
-          i = k;
-          continue;
-        }
-      }
-    }
-    if (ch === "\n") line++;
-    i++;
+    line += countNewlines(text, i, end);
+    i = end;
   }
   return out;
 }
@@ -320,20 +242,9 @@ function extractLuauComments(text) {
   while (i < n) {
     const ch = text[i];
     if (ch === '"' || ch === "'") {
-      const quote = ch;
-      i++;
-      while (i < n) {
-        if (text[i] === "\\") {
-          i += 2;
-          continue;
-        }
-        if (text[i] === "\n") line++;
-        if (text[i] === quote) {
-          i++;
-          break;
-        }
-        i++;
-      }
+      const end = quotedEnd(text, i);
+      line += countNewlines(text, i, end);
+      i = end;
       continue;
     }
     if (ch === "-" && i + 1 < n && text[i + 1] === "-") {
