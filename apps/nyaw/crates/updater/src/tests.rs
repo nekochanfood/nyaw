@@ -1,4 +1,4 @@
-// テストが一時ディレクトリを片付けるため、ファイル操作の制限（clippy.toml）を外す。
+// テストが一時ディレクトリーをクリーンアップするため、ファイル操作の制限（`clippy.toml`）を外す。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use super::*;
@@ -104,7 +104,7 @@ fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
             !update::attempt_path(&dir).exists(),
             "起動に失敗した場合は、完了しなかった更新の記録を残さない"
         );
-        // 記録だけできないようにする（記録先をディレクトリにする）。
+        // 記録だけできないようにする（記録先をディレクトリーにする）。
         std::fs::create_dir_all(update::attempt_path(&dir)).unwrap();
         launched_before = LAUNCHED.lock().unwrap().clone();
         FAIL.store(false, Ordering::Relaxed);

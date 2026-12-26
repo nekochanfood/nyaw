@@ -83,7 +83,7 @@ fn tone(c: [f32; 3], to: f32) -> [f32; 3] {
     let shift = to - light(c);
     let c = c.map(|v| v + shift);
     let (l, low, high) = (light(c), c[0].min(c[1]).min(c[2]), c[0].max(c[1]).max(c[2]));
-    // 灰色では、丸めの誤差だけで範囲を出ることがある。そのときは `l` との差が 0 なので、割らない
+    // 灰色では、丸めの誤差だけで範囲を出ることがある。そのときは `l` との差が0なので、割らない
     c.map(|v| {
         let v = if low < 0. && low < l {
             l + (v - l) * l / (l - low)
@@ -169,7 +169,7 @@ mod tests {
         out
     }
 
-    /// 1 画素の色（乗算済みの RGBA）。
+    /// 1ピクセルの色（乗算済みの RGBA）。
     fn first(pixmap: &Pixmap) -> [u8; 4] {
         pixmap.data()[..4].try_into().unwrap()
     }
@@ -230,7 +230,7 @@ mod tests {
             (Saturation, brown, [128, 128, 128], [125, 125, 125]),
             (Luminosity, brown, [0, 0, 0], [0, 0, 0]),
             (Luminosity, [128, 128, 128], blue, [89, 89, 89]),
-            // 明るさ 88.8 の青に、緑の色相と彩度を移す（はみ出した赤を 0 に戻す）
+            // 明るさ88.8の青に、緑の色相と彩度を移す（はみ出した赤を0に戻す）
             (Color, blue, [30, 220, 120], [0, 138, 66]),
         ] {
             let mut target = filled(1, below, 255);
@@ -269,7 +269,7 @@ mod tests {
         }
     }
 
-    /// 「ハードミックス」は、成分ごとに 0 か 1 にする。
+    /// 「ハードミックス」は、成分ごとに0か1にする。
     #[test]
     fn hard_mix_makes_pure_colors() {
         assert_eq!(
@@ -277,7 +277,7 @@ mod tests {
             [0., 1., 1.]
         );
         let mut target = filled(4, [51, 153, 229], 255);
-        // 右下の 2×2 にだけ重ねる
+        // 右下の2×2にだけ重ねる
         draw(
             &mut target,
             &filled(4, [178, 128, 26], 255),

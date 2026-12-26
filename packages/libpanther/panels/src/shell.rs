@@ -53,12 +53,12 @@ pub trait Shell: 'static {
         let _ = (gestures, cx);
     }
 
-    /// 配信に差し込む操作（[`kernel::StreamGesture`]）と画面の間で、状態を受け渡す。[`Shell::sync_gestures`] と同じときに呼ぶ。
+    /// ミラーリングに差し込む操作（[`kernel::StreamGesture`]）と画面の間で、状態を受け渡す。[`Shell::sync_gestures`] と同じときに呼ぶ。
     fn sync_stream_gestures(&self, gestures: &mut kernel::StreamGestures, cx: &mut App) {
         let _ = (gestures, cx);
     }
 
-    /// 画面の動きを止めるか（全体設定）。真の間、カーネルは全パネルのイン・アウトなどの動きをやめる。
+    /// 画面のアニメーションを無効化するか（全体設定）。`true` の間、カーネルは全パネルの表示・非表示などのアニメーションを停止する。
     fn reduced_motion(&self, cx: &App) -> bool {
         let _ = cx;
         false
@@ -70,13 +70,13 @@ pub trait Shell: 'static {
         true
     }
 
-    /// テーマの切り替えの途中のように、表示中の全パネルを毎フレーム描き直すか。
+    /// テーマの切り替えの途中のように、表示中の全パネルを毎フレーム再描画するか。
     fn redraws_all(&self, cx: &App) -> bool {
         let _ = cx;
         false
     }
 
-    /// パネルの中身 `view` を包む要素（共通の書体、覆いなど）。`panel` は、表示専用のパネル（レーザーなど）では `None`。
+    /// パネルのコンテンツ `view` を包む要素（共通のフォント、覆いなど）。`panel` は、表示専用のパネル（レーザーなど）では `None`。
     fn root(
         &self,
         panel: Option<PanelId>,
@@ -94,7 +94,7 @@ pub trait Shell: 'static {
         None
     }
 
-    /// プロファイラパネルのタイトル。
+    /// プロファイラーパネルのタイトル。
     fn profiler_title(&self) -> Title {
         Title::Text("Profiler".into())
     }
@@ -122,8 +122,8 @@ pub trait Shell: 'static {
         let _ = (panel, before, after, cx);
     }
 
-    /// 画面 `panel` が、ドックに吸い付いた（`docked` が真）か、抜けた。掴んで動かしたときのほか、見えている独立した画面か
-    /// 手に持った画面を、ボタンやメニューではめたときも知らせる（[`Kernel::take_dock_snaps`]）。
+    /// 画面 `panel` が、ドックに吸着した（`docked` が `true`）か、抜けた。グラブして動かしたときのほか、見えている独立した画面か
+    /// 手に持った画面を、ボタンやメニューでドッキングしたときも通知する（[`Kernel::take_dock_snaps`]）。
     fn dock_snapped(&self, panel: PanelId, docked: bool, cx: &mut App) {
         let _ = (panel, docked, cx);
     }
@@ -138,7 +138,7 @@ pub trait Shell: 'static {
         let _ = (panel, window, cx);
     }
 
-    /// `panel` に入力を配送した直後に呼ぶ。部品が登録した依頼（`requests`）を取り出す。
+    /// `panel` に入力を配送した直後に呼ぶ。コンポーネントが登録した要求（`requests`）を取り出す。
     fn after_input(&self, panel: PanelId, window: &mut Window, cx: &mut App) {
         let _ = (panel, window, cx);
     }
@@ -158,7 +158,7 @@ pub struct Bar {
     pub minimize: Option<Minimize>,
     /// 閉じる操作に加えて最小化する（[`PanelSpec::source_minimizable`]）。
     pub source_minimize: Option<Minimize>,
-    /// 閉じる操作で、配信しているウィンドウを閉じるようアプリに頼む（[`PanelSpec::closes_source`]）。
+    /// 閉じる操作で、ミラーリング中のウィンドウを閉じるようアプリに要求する（[`PanelSpec::closes_source`]）。
     pub close_source: bool,
 }
 

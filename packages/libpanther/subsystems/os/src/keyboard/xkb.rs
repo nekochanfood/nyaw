@@ -1,5 +1,5 @@
 //! XKB の配列（テキスト）の読み取りと加工（Linux）。配列から文字のキーと段を引き、配列に無い文字の割り当てを足す。
-//! 表示サーバーへの接続を持たない純粋な処理で、OS キーボードの送信（`desktop`）と内蔵コンポジタ（`compositor`）が使う。
+//! 表示サーバーへの接続を持たない純粋な処理で、OS キーボードの送信（`desktop`）と内蔵コンポジター（`compositor`）が使う。
 
 use std::collections::HashMap;
 
@@ -16,7 +16,7 @@ pub fn compile(keymap: &str) -> Option<xkbcommon::xkb::Keymap> {
     )
 }
 
-/// 標準の US 配列の文字列。コンポジタの配列に `Ctrl` や `v` が無いときに一時的に上げる用
+/// 標準の US 配列の文字列。コンポジターの配列に `Ctrl` や `v` が無いときに一時的に上げる用
 /// （キーが数個だけの配列では、GTK の入力欄が `Ctrl+V` の割り当てに気付けないことがある）。
 pub fn us_keymap() -> Option<String> {
     use xkbcommon::xkb;
@@ -39,7 +39,7 @@ pub fn keysym(c: char) -> u32 {
 pub struct Layout(HashMap<u32, (u16, u32)>);
 
 impl Layout {
-    /// XKB の配列（テキスト）から、最初の配列の各キーの段 0〜3 の文字を引けるようにする。同じ文字は低い段を優先する。
+    /// XKB の配列（テキスト）から、最初の配列の各キーの段0〜3の文字を引けるようにする。同じ文字は低い段を優先する。
     pub fn parse(keymap: &str) -> Option<Self> {
         use xkbcommon::xkb;
         let keymap = compile(keymap)?;
@@ -68,7 +68,7 @@ impl Layout {
     }
 }
 
-/// 段 `level` の文字を出す押下と解放（段 1 は Shift、段 2 は AltGr、段 3 は両方）。
+/// 段 `level` の文字を出す押下と解放（段1は Shift、段2は AltGr、段3は両方）。
 pub fn level_tap(code: u16, level: u32) -> Vec<KeyEvent> {
     let mut held = Vec::new();
     if level & 1 != 0 {
@@ -80,7 +80,7 @@ pub fn level_tap(code: u16, level: u32) -> Vec<KeyEvent> {
     chord(&held, code)
 }
 
-/// `base` の配列の、文字の無いキー（X11 で使えるキーコード 255 まで）に `extra` を 1 文字ずつ足した配列。
+/// `base` の配列の、文字の無いキー（X11 で使えるキーコード255まで）に `extra` を1文字ずつ足した配列。
 /// 空いたキーが足りなければ `None`。ほかのキーは変えないので、差し替えた後もそのまま使える。
 pub fn extend_keymap(base: &str, extra: &[char]) -> Option<String> {
     use xkbcommon::xkb;
@@ -135,7 +135,7 @@ mod tests {
         assert_eq!(keysym('€'), 0x0100_20ac);
     }
 
-    /// 段 1 の文字は Shift 付き、段 2 は AltGr 付きで押す。配列は外部のデータを使わずに書く。
+    /// 段1の文字は Shift 付き、段2は AltGr 付きで押す。配列は外部のデータを使わずに書く。
 
     #[test]
     fn layouts_find_the_key_and_level_of_each_character() {

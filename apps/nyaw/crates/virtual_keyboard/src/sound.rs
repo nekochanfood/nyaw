@@ -5,7 +5,7 @@ pub(super) const TAP_SOUND: &[u8] = include_bytes!("../assets/tap.wav");
 const ENTER_SOUND: &[u8] = include_bytes!("../assets/enter.wav");
 const BACKSPACE_SOUND: &[u8] = include_bytes!("../assets/backspace.wav");
 pub(super) const SPACEBAR_SOUND: &[u8] = include_bytes!("../assets/spacebar.wav");
-/// 押下ごとのピッチ揺らぎ幅（再生速度倍率 1 ± この値）。同一音の反復が機械的に聞こえることを防ぐ。
+/// 押下ごとのピッチ揺らぎ幅（再生速度倍率1 ± この値）。同一音の反復が機械的に聞こえることを防ぐ。
 pub(super) const PITCH_JITTER: f32 = 0.1;
 
 /// XKB キー名に対応する音素。Enter・Backspace・Space のみ専用音、他は共通音。
@@ -18,7 +18,7 @@ pub(super) fn key_sound(name: &str) -> &'static [u8] {
     }
 }
 
-/// 1 ± [`PITCH_JITTER`] の範囲の一様乱数。乱数クレートを使用せず、標準ライブラリのハッシュ乱数シードを利用する。
+/// 1 ± [`PITCH_JITTER`] の範囲の一様乱数。乱数クレートを使用せず、標準ライブラリーのハッシュ乱数シードを利用する。
 pub(super) fn jittered_pitch() -> f32 {
     use std::hash::{BuildHasher, Hasher};
     let bits = std::collections::hash_map::RandomState::new()

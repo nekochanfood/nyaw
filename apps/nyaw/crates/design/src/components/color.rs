@@ -1,4 +1,4 @@
-//! 色を選ぶ部品: 色の見本（[`swatch`]）、パーソナルカラーの履歴の行（[`accent_row`]）、自分で色を作るスライダー（[`accent_sliders`]）。
+//! 色を選ぶコンポーネント: カラースウォッチ（[`swatch`]）、パーソナルカラーの履歴行（[`accent_row`]）、カスタム色用スライダー（[`accent_sliders`]）。
 
 use std::rc::Rc;
 
@@ -7,7 +7,7 @@ use gpui::{App, ClickEvent, Div, SharedString, Window, div, prelude::*, px, rgba
 use super::{Button, Variant, icon_button, round_button, slider};
 use crate::{Accent, Theme, font_size, radius, spacing};
 
-/// 色の見本（[`swatch`]）の丸の直径と、選んでいる見本を囲む輪の太さ（丸との間も同じだけ空ける）。
+/// カラースウォッチ（[`swatch`]）の円の直径と、選択中のスウォッチを囲むリングの太さ（円との隙間も同幅）。
 const SWATCH: f32 = 28.0;
 const SWATCH_RING: f32 = 3.0;
 /// スライダーの上に敷く色の帯の高さと、刻む数。
@@ -16,7 +16,7 @@ const STRIP_CELLS: usize = 36;
 /// スライダーのハンドルの半径（帯の両端をハンドルの動く範囲に合わせる）。
 const HANDLE_RADIUS: f32 = super::slider::HANDLE_WIDTH / 2.0;
 
-/// 色の見本のボタン: 丸いボタン（[`round_button`]）の中に `color` の丸。`selected` なら丸を輪で囲む。
+/// カラースウォッチボタン: 丸いボタン（[`round_button`]）の中に `color` の円。`selected` なら円をリングで囲む。
 /// 色だけでは伝わらないので、色の名前 `name` を説明（ツールチップ）に出す。
 pub fn swatch(
     theme: &Theme,
@@ -26,7 +26,7 @@ pub fn swatch(
     selected: bool,
 ) -> Button {
     let ring = if selected { theme.neutral_text } else { 0 };
-    // 見本は正円（全域のスーパーエリプスからは外す）。
+    // スウォッチは正円（全域のスーパーエリプスからは外す）。
     round_button(theme, id, name, Variant::Ghost)
         .circular_corners()
         .child(
@@ -47,8 +47,8 @@ pub fn swatch(
         )
 }
 
-/// パーソナルカラーの履歴の行: `colors`（[`Accent::history`]）の見本（`accent-<名前>`。作った色は `accent-<RRGGBB>`）を左右中央に
-/// 並べ、右端に自分で色を作るボタン（`accent-custom`）。見本を押すと `on_pick`、プラスを押すと `on_custom`（色を作る画面を開くのは
+/// パーソナルカラーの履歴行: `colors`（[`Accent::history`]）のスウォッチ（`accent-<名前>`。作成色は `accent-<RRGGBB>`）を左右中央に
+/// 並べ、右端にカスタム色作成ボタン（`accent-custom`）。スウォッチを押すと `on_pick`、プラスを押すと `on_custom`（色作成画面を開くのは
 /// 呼び出し側）。`label` は名前（色の名前と `custom`）から文言を引く。名前の無い色は `#RRGGBB` を説明に出す。
 pub fn accent_row(
     theme: &Theme,
@@ -84,7 +84,7 @@ pub fn accent_row(
         .items_center()
         .justify_center()
         .children(swatches)
-        // 見本の丸（ボタンより小さい）と同じだけ、プラスの丸も見本から離す。
+        // スウォッチの円（ボタンより小さい）と同じ余白で、プラスボタンもスウォッチから離す。
         .child(div().pl(px(spacing::SM)).child(custom))
 }
 
@@ -101,7 +101,7 @@ pub fn accent_sliders(
     let on_pick = Rc::new(on_pick);
     // 色の帯とスライダーの長さをそろえる。
     let width = width.max(super::slider::MIN_LENGTH);
-    // スライダー 1 本: 名前、動かすとどう変わるかを見せる色の帯、スライダー。`at` は位置（0〜1）からその色。
+    // スライダー1本: ラベル、変更結果を示す色の帯、スライダー。`at` は位置（0〜1）に対応する色。
     let row = |id: &'static str, name: &str, value: f32, at: fn(Accent, f32) -> Accent| {
         let on_pick = on_pick.clone();
         let cells = (0..STRIP_CELLS).map(|i| {
@@ -156,5 +156,5 @@ pub fn accent_sliders(
         ))
 }
 
-/// 色相のスライダーの右端（度）。360 は 0 に巻き戻ってハンドルが左端へ飛ぶので、手前で止める。
+/// 色相スライダーの右端（度）。360は0に巻き戻ってハンドルが左端へ飛ぶため、手前で止める。
 const HUE_MAX: f32 = 359.0;

@@ -126,7 +126,7 @@ pub fn releases(base: &str) -> Vec<Release> {
     parse_releases(&varied(base), Package::WindowsSetup).unwrap()
 }
 
-/// ローカル HTTP サーバー（ループバック）を起動し、その URL を返す。`files` のパスを返し、他は 404。
+/// ローカル HTTP サーバー（ループバック）を起動し、その URL を返す。`files` のパスを返し、他は404。
 pub fn serve(files: Files) -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let addr = listener.local_addr().unwrap();
@@ -163,7 +163,7 @@ pub fn serve(files: Files) -> String {
     format!("http://127.0.0.1:{}", addr.port())
 }
 
-/// `bytes` の SHA-256（16 進）。
+/// `bytes` の SHA-256（16進）。
 pub fn sha256(bytes: &[u8]) -> String {
     Sha256::digest(bytes)
         .iter()
@@ -171,7 +171,7 @@ pub fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// サーバーを起動し、`/releases` に patch.1（ビルド 650）・patch.2（ビルド 655）の一覧と、patch.2 のインストーラー
+/// サーバーを起動し、`/releases` に patch.1（ビルド650）・patch.2（ビルド655）の一覧と、patch.2 のインストーラー
 /// （[`installer`]）を配置する。サーバーの URL と、差し替え用のファイルを返す。
 pub fn fixture() -> (String, Files) {
     let files = Arc::new(Mutex::new(HashMap::new()));

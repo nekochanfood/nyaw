@@ -1,5 +1,5 @@
-//! ツールチップの箱。ホバー中の要素が [`Tooltips`] に文字を置き（依頼は `requests::tooltip`）、カーソル側（`beam`）が
-//! [`tooltip`] の箱で描く。箱は黒の半透明に白い文字のカプセル形で、テーマによらない。
+//! ツールチップのコンテナ。ホバー中の要素が [`Tooltips`] にテキストを設定し（要求は `requests::tooltip`）、ポインター側（`beam`）が
+//! [`tooltip`] のコンテナで描画する。コンテナは黒の半透明に白文字のカプセル形で、テーマによらない。
 
 use gpui::{Div, FontWeight, SharedString, Window, div, prelude::*, px, rgba};
 pub use requests::InputSource;
@@ -7,33 +7,33 @@ pub use requests::tooltip::{Tooltips, hover_tooltip};
 
 use crate::{Theme, font_size, radius, spacing};
 
-/// 箱の不透明度（0..=255）。透けすぎると後ろの文字と混ざるので、白い面の上でも文字が 7:1 を保つ濃さにする。
+/// コンテナの不透明度（0..=255）。透けすぎると後ろの文字と混ざるため、白い背景上でも文字が 7:1 を保つ濃さにする。
 pub const TOOLTIP_ALPHA: u32 = 0xcc;
 /// 文字の行の高さ。
 const LINE: f32 = font_size::MD * 1.4;
 /// 縦の余白と、それより広い横の余白（カプセルの丸い端に文字がかからないよう、高さの半分以上）。
 const PAD_Y: f32 = spacing::SM;
 const PAD_X: f32 = spacing::XL;
-/// 箱の高さ。
+/// コンテナの高さ。
 pub const TOOLTIP_HEIGHT: f32 = LINE + PAD_Y * 2.0;
-/// 箱の高さ（m）の頭から 1m 先での見た目。離れるほど大きくして、この見た目を保つ（カーソルの丸 2 個分。`beam` が検査）。
+/// コンテナの高さ（m）の頭から 1m 先での見た目。離れるほど大きくして、この見た目を保つ（ポインターの円2個分。`beam` が検査）。
 /// ナビゲーションバーなど、頭から見た大きさを保つものはこれを物差しにする。
 pub const TOOLTIP_HEIGHT_M: f32 = 0.024;
 
-/// 文字 `text` を 1 行で置いたときの箱の幅（px）。
+/// テキスト `text` を1行で置いたときのコンテナの幅（px）。
 pub fn tooltip_width(text: &SharedString, window: &mut Window) -> f32 {
     let width = crate::font::width(text.clone(), font_size::MD, FontWeight::NORMAL, window);
     f32::from(width).ceil() + PAD_X * 2.0
 }
 
-/// 箱に収まらない文字を流す速さ（px/秒。1 秒に 3 文字ほど）と、一周ごとに止まる時間（秒）。
+/// コンテナに収まらないテキストを流す速さ（px/秒。1秒に3文字ほど）と、1周ごとに止まる時間（秒）。
 pub const SCROLL_SPEED: f32 = font_size::MD * 3.0;
 pub const SCROLL_PAUSE: f32 = 1.5;
-/// 流すときに並べる 2 つの文字の間。
+/// 流すときに並べる2つのテキストの間隔。
 const SCROLL_GAP: f32 = PAD_X * 2.0;
 
-/// 1 行の幅 `natural`（[`tooltip_width`]）が箱の幅 `width` を超えるとき、出してから `t` 秒後に文字を左へ流した量（px）。
-/// 止まる → 後ろに続く 2 つ目の文字が先頭の位置に来るまで流す（一周）→ 止まる、を繰り返す。収まるなら `None`。
+/// 1行の幅 `natural`（[`tooltip_width`]）がコンテナの幅 `width` を超えるとき、表示から `t` 秒後にテキストを左へ流した量（px）。
+/// 止まる → 後ろに続く2つ目のテキストが先頭の位置に来るまで流す（1周）→ 止まる、を繰り返す。収まるなら `None`。
 pub fn tooltip_scroll(natural: f32, width: f32, t: f32) -> Option<f32> {
     if natural <= width + 0.5 {
         return None;
@@ -43,9 +43,9 @@ pub fn tooltip_scroll(natural: f32, width: f32, t: f32) -> Option<f32> {
     Some(((phase - SCROLL_PAUSE).max(0.0) * SCROLL_SPEED).min(lap))
 }
 
-/// 幅 `width`（[`tooltip_width`]。動かしている間は途中の値）の箱。収まらない文字は省略せず箱で切る
+/// 幅 `width`（[`tooltip_width`]。アニメーション中は途中の値）のコンテナ。収まらないテキストは省略せずコンテナでクリッピングする
 /// （幅が伸び縮みする間に省略記号が出ないように。中央から開いていくように見える）。
-/// `scroll`（[`tooltip_scroll`]）があれば、文字を 2 つ並べて左詰めで流す。
+/// `scroll`（[`tooltip_scroll`]）があれば、テキストを2つ並べて左詰めで流す。
 pub fn tooltip(text: SharedString, width: f32, scroll: Option<f32>) -> Div {
     let theme = Theme::DARK;
     div()
@@ -69,7 +69,7 @@ pub fn tooltip(text: SharedString, width: f32, scroll: Option<f32>) -> Div {
                 .flex_none()
                 .relative()
                 .w(px(width - PAD_X * 2.0))
-                // 行の高さから作った箱なので、文字の大きさの倍率に合わせる。
+                // 行の高さから算出したコンテナのため、文字サイズの倍率に合わせる。
                 .h(crate::font::scaled(LINE))
                 .overflow_hidden()
                 .child(
@@ -103,7 +103,7 @@ mod tests {
 
     #[test]
     fn text_stays_readable_over_a_white_backdrop() {
-        // いちばん明るい背景（白）に半透明の箱を重ねても、文字は本文の 7:1。
+        // いちばん明るい背景（白）に半透明のコンテナを重ねても、文字は本文の 7:1。
         let a = TOOLTIP_ALPHA as f32 / 255.0;
         let rgb = |c: u32| {
             [
@@ -138,7 +138,7 @@ mod tests {
         );
         let mid = tooltip_scroll(natural, width, SCROLL_PAUSE + 1.0).unwrap();
         assert!((mid - SCROLL_SPEED).abs() < 0.01, "{mid}");
-        // 一周の終わりは 2 つ目の文字が先頭の位置にあり、次の始まり（0）と見た目が同じ。
+        // 1周の終わりは2つ目のテキストが先頭の位置にあり、次の始まり（0）と見た目が同じ。
         let end = tooltip_scroll(natural, width, period - 0.001).unwrap();
         assert!((end - lap).abs() < 0.1, "{end}");
         assert_eq!(

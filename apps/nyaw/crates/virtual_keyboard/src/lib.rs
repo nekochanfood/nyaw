@@ -69,7 +69,7 @@ pub struct InputRouting {
     pub active: Option<Session>,
     generation: u64,
     pub error: Option<String>,
-    /// 出したキーボードのパネルと、その中身（[`shown_keyboard`] が読む）。
+    /// 出したキーボードのパネルと、その内容（[`shown_keyboard`] が読む）。
     view: Option<(PanelId, gpui::WeakEntity<KeyboardView>)>,
 }
 impl gpui::Global for InputRouting {}
@@ -82,7 +82,7 @@ pub fn system_keyboard(cx: &mut App) -> Settings {
     ctl.os_keyboard.clone()
 }
 
-/// OS キーボードで押している修飾キーを、その入力先の配信のクリックに付ける（[`panels::PanelControl::click_modifiers`]）。
+/// OS キーボードで押している修飾キーを、その入力先のミラーリングのクリックに付ける（[`panels::PanelControl::click_modifiers`]）。
 pub fn sync_click_modifiers(cx: &mut App) {
     let target = cx
         .try_global::<InputRouting>()
@@ -251,7 +251,7 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
     });
     routing.error = None;
     redraw_nav_bar(target, cx);
-    // 幅は配列を読み込むまで分からない（6 角形の Enter なら右端を伸ばす）ので、標準の幅で出し、読み込めたら合わせる。
+    // 幅は配列を読み込むまで分からない（6角形の Enter なら右端を伸ばす）ので、標準の幅で出し、読み込めたら合わせる。
     let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
     let width = kind.width();
     let above = candidate_space(mode, cx);
@@ -344,7 +344,7 @@ pub fn shown_generation(cx: &App) -> Option<(u64, u64)> {
     Some((session.generation, view.read(cx).generation()))
 }
 
-/// ポインタで別の場所を選択した場合のみ一時キーボードを閉じる。
+/// ポインターで別の場所を選択した場合のみ一時キーボードを閉じる。
 pub fn pointer_selected(panel: Option<PanelId>, cx: &mut App) {
     if cx
         .try_global::<InputRouting>()
@@ -355,8 +355,8 @@ pub fn pointer_selected(panel: Option<PanelId>, cx: &mut App) {
     }
 }
 
-/// 画面 `panel` を描き直す途中で、状態を取り込んだ後に呼ぶ。閉じる画面の欄へまだ入れていない入力を入れる（閉じたことが
-/// 描き直しの途中で分かると、[`panel_closed`] の時点ではそのウィンドウを借りられない）。
+/// 画面 `panel` を再描画する途中で、状態を取り込んだ後に呼ぶ。閉じる画面の欄へまだ入れていない入力を入れる（閉じたことが
+/// 再描画の途中で分かると、[`panel_closed`] の時点ではそのウィンドウを借りられない）。
 pub fn after_sync(panel: PanelId, window: &mut Window, cx: &mut App) {
     ime::closed_in(panel, window, cx);
 }
@@ -464,7 +464,7 @@ mod tests {
         }
     }
 
-    /// OS キーボードのトグルの色を合わせるため、キーボードを出す・閉じるたびに持ち主のバー（だけ）を描き直させる。
+    /// OS キーボードのトグルの色を合わせるため、キーボードを出す・閉じるたびに持ち主のバー（だけ）を再描画させる。
     #[gpui::test]
     fn showing_and_dismissing_redraws_the_owners_nav_bar(cx: &mut TestAppContext) {
         let redraw = |cx: &mut App, id| {
@@ -714,7 +714,7 @@ mod tests {
             panels::PanelRoot::new(spec.build(1, window, cx))
         });
         cx.run_until_parked();
-        // 同じパネルをカーネルにも置き、積まれた操作を流してホームポジションの空間の位置を見る。
+        // 同じパネルをカーネルにも置き、キューイングされた操作を流してホームポジションの空間の位置を見る。
         let (size, resolution) = opened.unwrap();
         let mut kernel = kernel::Kernel::with_backend(
             kernel::vr::mock::MockBackend::default(),
@@ -843,7 +843,7 @@ mod tests {
         }
     }
 
-    /// 開いたキーボードのパネル（種類 `kind`、配列 `layout`）を、解像度どおりの窓に出す。
+    /// 開いたキーボードのパネル（種類 `kind`、配列 `layout`）を、解像度どおりのウィンドウに出す。
     fn open<'a>(
         cx: &'a mut TestAppContext,
         kind: KeyboardType,
@@ -894,7 +894,7 @@ mod tests {
             view.update(cx, |view, _| view.loading = true);
         });
         assert_eq!(shown(cx), None);
-        // 読み込み終えた状態から閉じる。閉じたビューを読まないことを確かめる。
+        // 読み込み終えた状態から閉じる。閉じたビューを読まないことを確認する。
         cx.update(|_, cx| {
             let routing = cx.global::<InputRouting>();
             let view = routing.view.as_ref().unwrap().1.upgrade().unwrap();
@@ -920,7 +920,7 @@ mod tests {
         assert_ne!(again, first);
     }
 
-    /// どの種類も Esc と F1〜F12 を 1u ずつ詰めて並べ（F1 は数字の 1 の真上）、余った 2u（右端を伸ばせばその分広い）に、
+    /// どの種類も Esc と F1〜F12 を 1u ずつ詰めて並べ（F1 は数字の1の真上）、余った 2u（右端を伸ばせばその分広い）に、
     /// キーの形の地球儀のキーと閉じるボタンを置く。キーの上に段は設けず、F キーの段の下に隙間なく数字の段が続く。
     /// 閉じるボタンの右端はメインのキーの右端（Backspace の右端）に揃い、右端を伸ばすと一緒に伸びる。
     #[gpui::test]
@@ -984,7 +984,7 @@ mod tests {
         }
     }
 
-    /// 6 角形の Enter の配列では、右端を伸ばす設定を変えると、開いているキーボードのパネルも伸ばした幅に合わせる。
+    /// 6角形の Enter の配列では、右端を伸ばす設定を変えると、開いているキーボードのパネルも伸ばした幅に合わせる。
     /// 長方形の Enter の配列では幅は変わらない。
     #[gpui::test]
     fn stretching_the_enter_resizes_the_open_keyboard_only_for_a_stepped_enter(
@@ -1135,7 +1135,7 @@ mod tests {
             };
             cx.cx.update(|cx| ime::event(Event::Update(update), cx));
         };
-        // 時計を `ms` 進めて描き直し、候補欄の高さ（無ければ 0）とキーの並びの位置を返す。
+        // 時計を `ms` 進めて再描画し、候補欄の高さ（無ければ0）とキーの並びの位置を返す。
         let after = |ms: u64, cx: &mut gpui::VisualTestContext| {
             design::drive::advance(std::time::Duration::from_millis(ms));
             cx.update(|window, _| window.refresh());

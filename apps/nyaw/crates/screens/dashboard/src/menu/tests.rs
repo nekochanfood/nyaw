@@ -45,8 +45,8 @@ fn menu_follows_the_bar_left_edge() {
     assert!((narrow - full - 100.0 * BAR_M.x / BAR_PX.0 as f32).abs() < 1e-5);
 }
 
-/// ナビゲーションバーのタイトルから開いた一覧では、開いた元の配信が選択中で、押してもクローズするだけ。ほかの配信を押しても、
-/// 新しいパネルは開かない（開いた元のパネルで切り替える。`mirror/tests.rs`）。
+/// ナビゲーションバーのタイトルから開いた一覧では、開いた元のミラーリングが選択中で、押してもクローズするだけ。ほかのミラーリングを
+/// 押しても、新しいパネルは開かない（開いた元のパネルで切り替える。`mirror/tests.rs`）。
 #[gpui::test]
 fn stream_menu_from_a_title_keeps_its_own_stream(cx: &mut TestAppContext) {
     let bar = cx
@@ -77,7 +77,7 @@ fn stream_menu_from_a_title_keeps_its_own_stream(cx: &mut TestAppContext) {
             stashed: true,
         },
     ];
-    // 選ぶとダッシュボードが配信を探すので、バーにも並べておく。
+    // 選ぶとダッシュボードがミラーリングを探すので、バーにも並べておく。
     bar.update(cx, |d, _| d.streams.clone_from(&streams));
     let (_menu, mcx) = cx.add_window_view(|_, _| StreamMenu {
         panel: 9,
@@ -126,7 +126,7 @@ fn many_streams_keep_their_row_height_and_scroll(cx: &mut TestAppContext) {
         streams,
         current: Some(4),
     });
-    // バーの上に開くポップオーバーと同じ高さ（最大行数）の窓にする。
+    // バーの上に開くポップオーバーと同じ高さ（最大行数）のウィンドウにする。
     let rows = ui::BAR_POPOVER_MAX_ROWS as f32;
     let height = rows * components::MENU_ITEM_HEIGHT
         + 2.0 * (components::MENU_PADDING + components::PANEL_MARGIN);

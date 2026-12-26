@@ -29,7 +29,7 @@ pub(crate) fn themed_icon(value: &str) -> Option<Icon> {
     icon(&os::data_search_dirs(), value)
 }
 
-/// 起動に使う `.desktop` の項目（起動コマンドと作業ディレクトリ）。
+/// 起動に使う `.desktop` の項目（起動コマンドと作業ディレクトリー）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DesktopEntry {
     pub exec: Option<String>,
@@ -79,7 +79,7 @@ pub fn exec_args(exec: &str) -> Option<Vec<String>> {
     Some(args.into_iter().filter(|a| !a.is_empty()).collect())
 }
 
-/// 起動に使う `.desktop` の項目（起動コマンドと作業ディレクトリ）。起動は `desktop` が行うため、取得だけをここに置く。
+/// 起動に使う `.desktop` の項目（起動コマンドと作業ディレクトリー）。起動は `desktop` が行うため、取得だけをここに置く。
 pub fn desktop_entry(id: &str) -> Option<DesktopEntry> {
     by_file_name(&os::data_search_dirs(), None, id).map(|(_, e)| DesktopEntry {
         exec: e.exec,
@@ -98,7 +98,7 @@ struct Entry {
     no_display: bool,
     hidden: bool,
     exec: Option<String>,
-    /// 起動するときの作業ディレクトリ。
+    /// 起動するときの作業ディレクトリー。
     path: Option<String>,
     terminal: bool,
     /// `Type`（`Application` 以外は起動できない）。
@@ -173,7 +173,7 @@ fn app(dirs: &[PathBuf], stem: String, entry: Entry) -> InstalledApp {
     }
 }
 
-/// 起動できて、メニューに表示するアプリ。優先度の高いディレクトリのファイルが、後のディレクトリの同名のファイルを隠す。
+/// 起動できて、メニューに表示するアプリ。優先度の高いディレクトリーのファイルが、後のディレクトリーの同名のファイルを隠す。
 fn list(dirs: &[PathBuf], language: Option<&str>) -> Vec<InstalledApp> {
     let mut seen = HashSet::new();
     let mut apps = Vec::new();
@@ -222,7 +222,7 @@ fn find(dirs: &[PathBuf], language: Option<&str>, id: &str) -> Option<InstalledA
     Some(app(dirs, stem, entry))
 }
 
-/// `<id>.desktop`。優先度の高いディレクトリのファイルが、後のディレクトリの同名のファイルを隠す。
+/// `<id>.desktop`。優先度の高いディレクトリーのファイルが、後のディレクトリーの同名のファイルを隠す。
 fn by_file_name(dirs: &[PathBuf], language: Option<&str>, id: &str) -> Option<(String, Entry)> {
     let text = dirs
         .iter()
@@ -232,8 +232,8 @@ fn by_file_name(dirs: &[PathBuf], language: Option<&str>, id: &str) -> Option<(S
 }
 
 /// ファイル名が一致しないアプリを、大文字と小文字を区別せずに、ファイル名、`StartupWMClass`、名前の順で照合する。
-/// 同じ順位では、メニューに表示するエントリー、優先度の高いディレクトリ、ファイル名の順で先のものを選ぶ。
-// ponytail: applications/ のサブディレクトリは調べない。必要になれば再帰的に走査する。
+/// 同じ順位では、メニューに表示するエントリー、優先度の高いディレクトリー、ファイル名の順で先のものを選ぶ。
+// ponytail: applications/ のサブディレクトリーは調べない。必要になれば再帰的に走査する。
 fn search(dirs: &[PathBuf], language: Option<&str>, id: &str) -> Option<(String, Entry)> {
     let wanted = id.to_lowercase();
     let same = |s: &str| s.to_lowercase() == wanted;
@@ -281,7 +281,7 @@ fn search(dirs: &[PathBuf], language: Option<&str>, id: &str) -> Option<(String,
 }
 
 /// `Icon` の値（絶対パス、またはアイコン名）が指す画像。
-// ponytail: 調べるのは hicolor テーマと pixmaps の PNG だけで、利用者が選んだテーマと SVG は読まない。必要になれば
+// ponytail: 調べるのは hicolor テーマと pixmaps の PNG だけで、ユーザーが選んだテーマと SVG は読まない。必要になれば
 // index.theme の解釈と SVG の描画を追加する。
 fn icon(dirs: &[PathBuf], value: &str) -> Option<Icon> {
     if value.starts_with('/') {
@@ -335,7 +335,7 @@ fn read(path: &Path) -> Option<Vec<u8>> {
 mod tests {
     use super::*;
 
-    /// 利用者とシステムの 2 つの検索先を持つ一時ディレクトリ。ドロップすると削除する。
+    /// ユーザーとシステムの2つの検索先を持つ一時ディレクトリー。ドロップすると削除する。
     struct Data {
         root: PathBuf,
         dirs: Vec<PathBuf>,

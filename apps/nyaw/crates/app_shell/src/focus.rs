@@ -1,4 +1,4 @@
-//! フォーカスモード: ショートカットを 2 秒間長押しすると切り替わり、オンの間は手首の時計だけを表示して、どのパネルも
+//! フォーカスモード: ショートカットを2秒間長押しすると切り替わり、オンの間は手首の時計だけを表示して、どのパネルも
 //! 操作できなくする（ゲームの最中にオーバーレイの機能を受けないため）。保存せず、起動するとオフで始まる。
 //! 長押しの途中と切り替えた後は、QR コードのガイドと同じ所（頭にゆるく付いてくる HUD）に鍵と進み具合の円を出す。
 
@@ -11,12 +11,12 @@ use kernel::vr::Vec2;
 use kernel::{PanelCommand, PanelId};
 use ui::PanelSpec;
 
-/// 押し始めてから進み具合を出すまでと、切り替えるまでの長さ。
+/// 押し始めてから進み具合を出すまでと、切り替えるまでの再生時間。
 const SHOW_AFTER: Duration = Duration::from_millis(500);
 const HOLD: Duration = Duration::from_secs(2);
-/// 切り替えた・ダッシュボードを開こうとしたときの文言を出しておく長さ。
+/// 切り替えた・ダッシュボードを開こうとしたときのメッセージを出しておく時間。
 const MESSAGE: Duration = Duration::from_secs(3);
-/// 最後にダッシュボードを開こうとしてから、案内を最初の文言に戻すまでの長さ。
+/// 最後にダッシュボードを開こうとしてから、案内を最初のメッセージに戻すまでの時間。
 const ATTEMPT_RESET: Duration = Duration::from_secs(10);
 
 /// パネルの大きさ（px。影の余白を含む）と密度（px/m）。密度は QR コードのガイドと同じにする。
@@ -28,20 +28,20 @@ const PX_PER_M: f32 = 1200.0;
 /// 鍵のアイコンを囲む円の大きさ・太さ（px）。
 const RING_PX: f32 = components::HUD_MARK;
 const RING_STROKE: f32 = 4.0;
-/// 文言の欄の幅の上限（px）。中身がこれより短ければ、そこで止まる。
+/// メッセージの欄の幅の上限（px）。コンテンツがこれより短ければ、そこで止まる。
 const TEXT_MAX: f32 =
     PANEL_PX.0 as f32 - 2.0 * components::PANEL_MARGIN - RING_PX - 2.0 * spacing::SM;
 
-/// HUD に出す文言。
+/// HUD に出すメッセージ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Message {
     /// オンにした。
     On,
     /// オフにした。
     Off,
-    /// オンの間にダッシュボードを開こうとした（1 回目）。
+    /// オンの間にダッシュボードを開こうとした（1回目）。
     Active,
-    /// 続けて開こうとした（2 回目以降）。オフにする方法を出す。
+    /// 続けて開こうとした（2回目以降）。オフにする方法を出す。
     HowToLeave,
 }
 
@@ -115,8 +115,8 @@ impl Focus {
         true
     }
 
-    /// オンの間にダッシュボードを開こうとした。1 回目は有効であることを、2 回目以降はオフにする方法を出す。
-    /// 最後に開こうとしてから [`ATTEMPT_RESET`] たっていれば、1 回目として数え直す。
+    /// オンの間にダッシュボードを開こうとした。1回目は有効であることを、2回目以降はオフにする方法を出す。
+    /// 最後に開こうとしてから [`ATTEMPT_RESET`] たっていれば、1回目として数え直す。
     pub fn attempt(&mut self, now: Instant) {
         if self
             .attempted
@@ -169,13 +169,13 @@ impl Focus {
     }
 }
 
-/// HUD のパネル（常駐。何も出さない間は隠す）。開いたら `opened` に知らせる。
+/// HUD のパネル（常駐。何も出さない間は隠す）。開いたら `opened` に通知する。
 pub(crate) fn hud_spec(
     opened: impl FnOnce(PanelId, gpui::WeakEntity<FocusHud>, &mut App) + 'static,
 ) -> PanelSpec {
     let (at, follow) = dashboard::hud_spot();
     PanelSpec::root(at, move |panel, _, cx: &mut Context<FocusHud>| {
-        // 出し入れは不透明度だけで行い、中身の動きはパネル自身が描く。表示専用なので、レーザーを素通りさせる。
+        // 出し入れは不透明度だけで行い、コンテンツのアニメーションはパネル自身が描画する。表示専用なので、レーザーを素通りさせる。
         ui::commands(
             panel,
             [
@@ -199,20 +199,20 @@ pub(crate) fn hud_spec(
     .lazy_follow(follow)
 }
 
-/// HUD の中身。最後に出したものを、隠れていく間も描き続ける。
+/// HUD のコンテンツ。最後に出したものを、隠れていく間も描画し続ける。
 pub(crate) struct FocusHud {
     panel: PanelId,
     hud: Hud,
-    /// 現れ具合（0 から 1。少し行き過ぎてから収まる）。
+    /// 現れ具合（0から1。少し行き過ぎてから収まる）。
     appear: Transition,
-    /// 円の進み具合。長押しの間は押し始めからの時間で決め、途中で離したらここから 0 へ戻す。
+    /// 円の進み具合。長押しの間は押し始めからの時間で決め、途中で離したらここから0へ戻す。
     drain: Option<(f32, Transition)>,
-    /// 文言の欄の広がり具合（0 から 1）と、切り替えた瞬間の鍵の弾み（0 から 1）。
+    /// メッセージ欄の広がり具合（0から1）と、切り替えた瞬間の鍵の弾み（0から1）。
     grow: Transition,
     pop: Transition,
-    /// 長押しから切り替わった文言か（満ちた円を、文言が広がるのに合わせて消す）。
+    /// 長押しから切り替わったメッセージか（満ちた円を、メッセージが広がるのに合わせて消す）。
     filled: bool,
-    /// 出している（偽の間は、パネルのフェードで隠れていく最後の中身を描く）。
+    /// 表示中か（`false` の間は、パネルのフェードで隠れていく最後の内容を描画する）。
     visible: bool,
 }
 
@@ -238,7 +238,7 @@ impl FocusHud {
                 return;
             }
             self.visible = false;
-            // 途中で離した長押しは、円を戻しながら消す。中身は残し、パネルのフェードで隠す。
+            // 途中で離した長押しは、円を戻しながら消す。内容は残し、パネルのフェードで隠す。
             if let Hud::Holding { since, .. } = self.hud {
                 let mut back = Transition::rest(1.0);
                 back.go(0.0, Motion::Exit, now, animated);
@@ -280,7 +280,7 @@ impl FocusHud {
     }
 }
 
-/// 押し始めから `now` までの、長押しの進み具合（0 から 1）。
+/// 押し始めから `now` までの、長押しの進み具合（0から1）。
 fn progress(since: Instant, now: Instant) -> f32 {
     (now.saturating_duration_since(since).as_secs_f32() / HOLD.as_secs_f32()).clamp(0.0, 1.0)
 }
@@ -386,7 +386,7 @@ mod tests {
         t + Duration::from_millis(n)
     }
 
-    /// 0.5 秒で進み具合を出し、2 秒で一度だけ切り替える。途中で離せば切り替えない。
+    /// 0.5秒で進み具合を出し、2秒で一度だけ切り替える。途中で離せば切り替えない。
     #[test]
     fn holding_shows_progress_then_toggles_once() {
         let t = Instant::now();
@@ -422,7 +422,7 @@ mod tests {
         assert_eq!(f.hud(ms(t, 11000)), Hud::Message(Message::Off));
     }
 
-    /// 開こうとした 1 回目は有効であること、2 回目以降はオフにする方法を出す。10 秒あくと 1 回目に戻る。
+    /// 開こうとした1回目は有効であること、2回目以降はオフにする方法を出す。10秒あくと1回目に戻る。
     #[test]
     fn attempts_escalate_and_reset_after_a_while() {
         let t = Instant::now();
@@ -470,7 +470,7 @@ mod tests {
         })
     }
 
-    /// 動きを終わらせて描き直す。
+    /// アニメーションを終わらせて再描画する。
     fn settle(hud: &gpui::Entity<FocusHud>, cx: &mut gpui::VisualTestContext) {
         drive::advance(Duration::from_secs(2));
         hud.update(cx, |_, cx| cx.notify());
@@ -501,7 +501,7 @@ mod tests {
         assert!(cx.debug_bounds("focus-message").is_some());
     }
 
-    /// 途中で離すと、円はそこまでの進み具合から 0 に戻る。次に出すときは、押し始めから数え直す。
+    /// 途中で離すと、円はそこまでの進み具合から0に戻る。次に出すときは、押し始めから数え直す。
     #[gpui::test]
     fn releasing_early_drains_the_ring(cx: &mut gpui::TestAppContext) {
         let (view, cx) = hud(true, cx);

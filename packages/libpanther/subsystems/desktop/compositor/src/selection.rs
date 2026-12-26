@@ -7,7 +7,7 @@ use smithay::wayland::selection::data_device::with_source_metadata;
 impl SelectionHandler for State {
     type SelectionUserData = ();
 
-    /// アプリがコピーした。選択が切り替わった後に、中身を読んでホストに置く（[`Command::CopyToHost`]）。
+    /// アプリがコピーした。選択が切り替わった後に、内容を読んでホストに置く（[`Command::CopyToHost`]）。
     /// 選択を消したら、ホストのクリップボードに戻す。
     fn new_selection(
         &mut self,
@@ -16,7 +16,7 @@ impl SelectionHandler for State {
         _seat: Seat<Self>,
     ) {
         if target == SelectionTarget::Primary {
-            // 選択できるのはキーボードのフォーカスを持つアプリだけなので、そのウィンドウの選択として覚える。
+            // 選択できるのはキーボードのフォーカスを持つアプリだけなので、そのウィンドウの選択として記録する。
             self.primary_owner = source.as_ref().and_then(|_| self.focused_window());
         }
         if target != SelectionTarget::Clipboard || !self.host_clipboard {

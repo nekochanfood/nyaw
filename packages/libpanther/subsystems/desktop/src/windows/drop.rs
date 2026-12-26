@@ -170,7 +170,7 @@ impl Drop for Catcher {
     fn drop(&mut self) {
         // SAFETY: 自分で起こしたスレッドのメッセージループを終える。
         let _ = unsafe { PostThreadMessageW(self.thread_id, WM_QUIT, WPARAM(0), LPARAM(0)) };
-        // OLE の呼び出しが止まっていても配信ワーカーは待たない。スレッドは戻り次第 WM_QUIT を処理する。
+        // OLE の呼び出しが止まっていてもミラーリングのワーカーは待たない。スレッドは戻り次第 `WM_QUIT` を処理する。
         let _ = self.thread.take();
     }
 }
@@ -188,7 +188,7 @@ fn serve(
     if cancelled.load(Ordering::Acquire) {
         return Ok(());
     }
-    // SAFETY: このスレッドで作ったウィンドウと OLE を、このスレッドで片付ける。
+    // SAFETY: このスレッドで作ったウィンドウと OLE を、このスレッドでクリーンアップする。
     unsafe {
         SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         OleInitialize(None)?;
@@ -213,7 +213,7 @@ fn serve(
                 return Err(error);
             }
         };
-        // ウィンドウを作ったあとで諦められたときも、残さずに片付けて終わる。
+        // ウィンドウを作成した後でキャンセルされた場合も、残さずにクリーンアップして終わる。
         if cancelled.load(Ordering::Acquire) {
             let _ = DestroyWindow(window);
             OleUninitialize();
@@ -228,14 +228,14 @@ fn serve(
             SetWindowPos(window, Some(HWND_TOPMOST), 0, 0, 0, 0, flags)?;
             Ok::<(), ::windows::core::Error>(())
         })();
-        // 途中で失敗しても、作ったものをすべて片付ける。
+        // 途中で失敗しても、作成したものをすべてクリーンアップする。
         if let Err(error) = setup {
             let _ = RevokeDragDrop(window);
             let _ = DestroyWindow(window);
             OleUninitialize();
             return Err(error);
         }
-        // 準備通知を受け取る側がもういなければ、ループに入らずに片付けて終わる。
+        // 準備通知を受け取る側がもういなければ、ループに入らずにクリーンアップして終わる。
         if ready
             .send((GetCurrentThreadId(), window.0 as usize))
             .is_err()
@@ -339,10 +339,10 @@ fn registered(name: PCWSTR) -> u16 {
     unsafe { RegisterClipboardFormatW(name) as u16 }
 }
 
-/// 仮想ファイル 1 件の大きさの上限。超えるものは渡さない（メモリとディスクを圧迫しない）。
+/// 仮想ファイル1件の大きさの上限。超えるものは渡さない（メモリーとディスクを圧迫しない）。
 const MAX_FILE: usize = 512 << 20;
 
-/// 最後の名前を取り直しても、ドライブ指定などを含まない単一のファイル名か確かめる。
+/// 最後の名前を再取得しても、ドライブ指定などを含まない単一のファイル名か確認する。
 fn virtual_file_name(name: &Path) -> Option<OsString> {
     let file = name.file_name()?;
     let mut components = Path::new(file).components();
@@ -384,7 +384,7 @@ fn reserved_name(
     Some(candidate)
 }
 
-/// ドラッグされた内容のファイル。実ファイルがあればそのパス、仮想ファイルなら一時フォルダへ書き出したパス。
+/// ドラッグされた内容のファイル。実ファイルがあればそのパス、仮想ファイルなら一時ディレクトリーへ書き出したパス。
 fn files_of(data: &IDataObject) -> Vec<PathBuf> {
     if let Some(mut medium) = get(data, CF_HDROP.0, -1, TYMED_HGLOBAL.0) {
         // 申告された媒体の型をそのまま信じず、HGLOBAL のときだけ HDROP として読む。
@@ -419,7 +419,7 @@ fn files_of(data: &IDataObject) -> Vec<PathBuf> {
         return Vec::new();
     }
     // SAFETY: FILEGROUPDESCRIPTORW の HGLOBAL は、件数の後に件数分の記述が並ぶ。大きさを超えて読まない。
-    // 件数を読む前に、件数が入る大きさか確かめる。
+    // 件数を読む前に、件数が入る大きさか確認する。
     let descriptors: Vec<FILEDESCRIPTORW> = unsafe {
         let memory = medium.u.hGlobal;
         let size = GlobalSize(memory);
@@ -446,7 +446,7 @@ fn files_of(data: &IDataObject) -> Vec<PathBuf> {
         .filter_map(|(i, descriptor)| {
             let name = descriptor.cFileName;
             let len = name.iter().position(|&c| c == 0).unwrap_or(name.len());
-            // 名前は取得元（Web ページなど）が決めるので、フォルダの指定を落とす。
+            // 名前は取得元（Web ページなど）が決めるので、ディレクトリーの指定を落とす。
             let name = OsString::from_wide(&name[..len]);
             let file_name = virtual_file_name(Path::new(&name))?;
             let file_name = reserved_name(&mut used, file_name, i)?;
@@ -460,7 +460,7 @@ fn files_of(data: &IDataObject) -> Vec<PathBuf> {
         .collect()
 }
 
-/// 仮想ファイルの中身を `path` へ書き出す。大きさの上限を超えたら、途中まで書いたファイルを消して諦める。
+/// 仮想ファイルの内容を `path` へ書き出す。大きさの上限を超えたら、途中まで書いたファイルを消して諦める。
 fn write_out(data: &IDataObject, index: i32, size: Option<usize>, path: &Path) -> Option<PathBuf> {
     let tymed = TYMED_ISTREAM.0 | TYMED_HGLOBAL.0;
     let mut medium = get(data, registered(CFSTR_FILECONTENTS), index, tymed)?;
@@ -491,7 +491,7 @@ fn create_new(path: &Path) -> Option<std::fs::File> {
         .ok()
 }
 
-/// ストリームの中身を `path` へ少しずつ書き出す。途中で失敗したら、書きかけを消す。
+/// ストリームの内容を `path` へ少しずつ書き出す。途中で失敗したら、書きかけを消す。
 fn write_stream(stream: &IStream, path: &Path) -> Option<PathBuf> {
     use std::io::Write as _;
     let mut file = create_new(path)?;
@@ -499,7 +499,7 @@ fn write_stream(stream: &IStream, path: &Path) -> Option<PathBuf> {
     let mut total = 0usize;
     loop {
         let mut read = 0u32;
-        // SAFETY: バッファは呼び出しの間有効で、`read` には書かれたバイト数が入る。
+        // SAFETY: バッファーは呼び出しの間有効で、`read` には書かれたバイト数が入る。
         let result = unsafe {
             stream.Read(
                 buffer.as_mut_ptr().cast(),
@@ -524,15 +524,15 @@ fn write_stream(stream: &IStream, path: &Path) -> Option<PathBuf> {
     }
 }
 
-/// HGLOBAL の中身を `path` へ書き出す。申告の大きさを超えては読まない。
+/// `HGLOBAL` の内容を `path` へ書き出す。申告の大きさを超えては読まない。
 fn write_hglobal(memory: HGLOBAL, path: &Path, size: Option<usize>) -> Option<PathBuf> {
-    // SAFETY: 自分で得た HGLOBAL の大きさを読むだけである。
+    // SAFETY: 自分で得た `HGLOBAL` の大きさを読むだけである。
     let total = unsafe { GlobalSize(memory) };
     if total > MAX_FILE {
         return None;
     }
     let len = size.map_or(total, |n| n.min(total));
-    // SAFETY: 得たメモリを、大きさの範囲でロックする。
+    // SAFETY: 得たメモリーを、大きさの範囲でロックする。
     let start = unsafe { GlobalLock(memory) } as *const u8;
     if start.is_null() {
         return None;
@@ -541,7 +541,7 @@ fn write_hglobal(memory: HGLOBAL, path: &Path, size: Option<usize>) -> Option<Pa
     let bytes = unsafe { std::slice::from_raw_parts(start, len) }.to_vec();
     // SAFETY: ロックを解く。
     let _ = unsafe { GlobalUnlock(memory) };
-    // 中身を確かめてからファイルを作る。既にあるファイルは上書きしない。
+    // 内容を確認してからファイルを作る。既にあるファイルは上書きしない。
     use std::io::Write as _;
     let mut file = create_new(path)?;
     if file.write_all(&bytes).is_err() {
@@ -553,7 +553,7 @@ fn write_hglobal(memory: HGLOBAL, path: &Path, size: Option<usize>) -> Option<Pa
     Some(path.to_path_buf())
 }
 
-/// `WM_DROPFILES` をウィンドウの中央へのドロップとして送る。メモリは受け取った側が `DragFinish` で解放する。
+/// `WM_DROPFILES` をウィンドウの中央へのドロップとして送る。メモリーは受け取った側が `DragFinish` で解放する。
 pub(super) fn post(window: HWND, files: &[PathBuf]) -> Result<(), Error> {
     let mut list: Vec<u16> = files
         .iter()
@@ -626,7 +626,7 @@ mod tests {
         }
     }
 
-    /// ブラウザーが画像のドラッグで渡す仮想ファイルを書き出す。名前のフォルダの指定は落とす。
+    /// ブラウザーが画像のドラッグで渡す仮想ファイルを書き出す。名前のディレクトリー指定は落とす。
     #[test]
     fn a_virtual_file_is_written_out_under_its_bare_name() {
         // SAFETY: 空のデータオブジェクトを作るだけ。
@@ -653,7 +653,7 @@ mod tests {
             std::slice::from_raw_parts((&raw const group).cast::<u8>(), size_of_val(&group))
         };
         set(&data, registered(CFSTR_FILEDESCRIPTORW), -1, group);
-        // ドラッグ元のバッファに余分なデータがあっても、申告された 3 バイトだけを渡す。
+        // ドラッグ元のバッファーに余分なデータがあっても、申告された3バイトだけを渡す。
         set(&data, registered(CFSTR_FILECONTENTS), 0, b"pngpadding");
 
         let files = files_of(&data);

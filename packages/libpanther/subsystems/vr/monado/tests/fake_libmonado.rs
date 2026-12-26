@@ -1,13 +1,13 @@
-//! 偽の libmonado をビルドして読み込み、[`monado::Connection`] の FFI をすべて通す検証。
-//! 実ランタイムが無くても、記号名・呼び出し規約・構造体の並びが monado.h と合うかを確かめる。
-//! 実行には C コンパイラが要るため既定では無効にし、明示したときだけ動かす。
-//! 偽のライブラリの場所を `FAKE_LIBMONADO` で指定することもできる（その場合はビルドしない）。
+//! フェイクの `libmonado` をビルドして読み込み、[`monado::Connection`] の FFI をすべて通す検証。
+//! 実ランタイムが無くても、シンボル名・呼び出し規約・構造体の並びが `monado.h` と合うか確認する。
+//! 実行には C コンパイラが必要なため既定では無効にし、明示したときだけ実行する。
+//! フェイクライブラリーの場所を `FAKE_LIBMONADO` で指定することもできる（その場合はビルドしない）。
 
 use std::path::PathBuf;
 use std::process::Command;
 
-/// 偽の libmonado。クライアント 3 件（VRChat が主アプリ）、デバイス 5 件
-/// （HMD は充電中、左コントローラは 42%、右は残量なし、手は取得失敗、Tracker は数値でない残量）を返す。
+/// フェイクの `libmonado`。クライアント3件（VRChat が主アプリ）、デバイス5件
+/// （HMD は充電中、左コントローラーは42%、右は残量なし、手は取得失敗、Tracker は数値でない残量）を返す。
 const FAKE: &str = r#"
 #include <stdlib.h>
 #include <string.h>
@@ -171,7 +171,7 @@ int mnd_root_set_chroma_key_params(void *root, struct hsv hsv_min, struct hsv hs
 void fake_chroma(float *out) { for (int i = 0; i < 9; i++) out[i] = chroma_values[i]; }
 "#;
 
-/// 記号の少ない古い偽の libmonado。デバイス名は非推奨の取得だけを持ち、2 件目では失敗する。
+/// シンボルの少ない古いフェイクの `libmonado`。デバイス名は非推奨の取得だけを持ち、2件目では失敗する。
 /// 役目・電池・書き込み系・トラッキング原点の名前と補正の記号が無い。
 const LEGACY: &str = r#"
 #include <stdlib.h>
@@ -191,7 +191,7 @@ int mnd_root_get_device_info(void *root, unsigned int index, unsigned int *out_i
 int mnd_root_get_tracking_origin_count(void *root, unsigned int *out_count) { (void)root; *out_count = 1; return 0; }
 "#;
 
-/// 一覧の取得がすべて失敗する偽の libmonado。
+/// 一覧の取得がすべて失敗するフェイクの `libmonado`。
 const BROKEN: &str = r#"
 #include <stdlib.h>
 int mnd_root_create(void **out_root) { *out_root = malloc(1); return *out_root ? 0 : -3; }
@@ -205,7 +205,7 @@ int mnd_root_get_device_count(void *root, unsigned int *out_count) { (void)root;
 int mnd_root_get_tracking_origin_count(void *root, unsigned int *out_count) { (void)root; (void)out_count; return -1; }
 "#;
 
-/// 検証用のディレクトリを、最初から他者に見えない権限で作る。
+/// 検証用のディレクトリーを、最初から他者に見えない権限で作る。
 fn create_private_dir(dir: &std::path::Path) {
     #[cfg(unix)]
     {
@@ -216,7 +216,7 @@ fn create_private_dir(dir: &std::path::Path) {
     std::fs::create_dir(dir).unwrap();
 }
 
-/// 偽の libmonado をビルドする（`FAKE_LIBMONADO` があればそれを使う）。
+/// フェイクの `libmonado` をビルドする（`FAKE_LIBMONADO` があればそれを使う）。
 fn fake_library() -> PathBuf {
     if let Ok(path) = std::env::var("FAKE_LIBMONADO") {
         return PathBuf::from(path);
@@ -224,10 +224,10 @@ fn fake_library() -> PathBuf {
     build_fake("fake", FAKE)
 }
 
-/// `source` の偽の libmonado をビルドして、そのパスを返す。ファイル名は `tag` で区別する。
+/// `source` のフェイクの `libmonado` をビルドして、そのパスを返す。ファイル名は `tag` で区別する。
 fn build_fake(tag: &str, source: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("test-fake-monado-{}-{tag}", std::process::id()));
-    // 既存のディレクトリを流用しない（予測できる一時パスに他者のファイルを置かせないため）。
+    // 既存のディレクトリーを流用しない（予測できる一時パスに他者のファイルを置かせないため）。
     match std::fs::remove_dir_all(&dir) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -272,7 +272,7 @@ fn build_fake(tag: &str, source: &str) -> PathBuf {
     built.expect("no C compiler (cc/gcc/clang) found to build the fake libmonado")
 }
 
-/// 偽のライブラリの隣にあるランタイムのライブラリのパス（名前の置き換えで偽の側を探させる）。
+/// フェイクライブラリーの隣にあるランタイムライブラリーのパス（名前の置き換えでフェイク側を探させる）。
 /// ファイル名の `libmonado_` を `libopenxr_` に置き換える（`connect_runtime` の置き換えと対になる）。
 fn runtime_beside(library_path: &std::path::Path) -> PathBuf {
     let file = library_path
@@ -289,17 +289,17 @@ fn runtime_beside(library_path: &std::path::Path) -> PathBuf {
     library_path.with_file_name(name)
 }
 
-/// 偽の libmonado に接続する（`connect_runtime` の名前の置き換えも通す）。
+/// フェイクの `libmonado` に接続する（`connect_runtime` の名前の置き換えも通す）。
 fn connect_fake(library_path: &std::path::Path) -> monado::Connection {
     monado::connect_runtime(&runtime_beside(library_path)).expect("connect to the fake libmonado")
 }
 
-/// 偽のライブラリにある検証専用の記号を呼ぶ。
+/// フェイクライブラリーにある検証専用のシンボルを呼ぶ。
 fn fake_value<T>(library: &libloading::Library, name: &[u8]) -> T
 where
     T: Copy,
 {
-    // SAFETY: 偽のライブラリの検証専用の記号は、名前と型がここで決めた形と一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルは、名前と型がここで決めた形と一致する。
     unsafe {
         let symbol = library
             .get::<unsafe extern "C" fn() -> T>(name)
@@ -308,9 +308,9 @@ where
     }
 }
 
-/// 偽の側の遮断の種類を直接設定する（ほかのソフトの設定を再現する）。
+/// フェイク側の遮断の種類を直接設定する（ほかのソフトの設定を再現する）。
 fn fake_set_blocks(library: &libloading::Library, id: u32, mask: u32) {
-    // SAFETY: 偽のライブラリの記号で、形は mnd_root_set_client_io_blocks と一致する。
+    // SAFETY: フェイクライブラリーのシンボルで、形は `mnd_root_set_client_io_blocks` と一致する。
     unsafe {
         let set = library
             .get::<unsafe extern "C" fn(*mut std::ffi::c_void, u32, u32) -> i32>(
@@ -321,9 +321,9 @@ fn fake_set_blocks(library: &libloading::Library, id: u32, mask: u32) {
     }
 }
 
-/// 偽の側で覚えている、クライアント `id` の遮断の種類。
+/// フェイク側で保持している、クライアント `id` の遮断の種類。
 fn fake_mask(library: &libloading::Library, id: u32) -> u32 {
-    // SAFETY: 偽のライブラリの検証専用の記号は、名前と型がここで決めた形と一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルは、名前と型がここで決めた形と一致する。
     unsafe {
         let symbol = library
             .get::<unsafe extern "C" fn(u32) -> u32>(b"fake_io_mask\0")
@@ -332,9 +332,9 @@ fn fake_mask(library: &libloading::Library, id: u32) -> u32 {
     }
 }
 
-/// 偽の側の一覧取得の失敗フラグを設定する。
+/// フェイク側の一覧取得の失敗フラグを設定する。
 fn fake_fail_update(library: &libloading::Library, fail: i32) {
-    // SAFETY: 偽のライブラリの検証専用の記号で、形はここで決めたものと一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルで、形はここで決めたものと一致する。
     unsafe {
         let set = library
             .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
@@ -343,9 +343,9 @@ fn fake_fail_update(library: &libloading::Library, fail: i32) {
     }
 }
 
-/// 偽の側の遮断設定の失敗フラグを設定する。
+/// フェイク側の遮断設定の失敗フラグを設定する。
 fn fake_fail_blocks(library: &libloading::Library, fail: i32) {
-    // SAFETY: 偽のライブラリの検証専用の記号で、形はここで決めたものと一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルで、形はここで決めたものと一致する。
     unsafe {
         let set = library
             .get::<unsafe extern "C" fn(i32)>(b"fake_fail_blocks\0")
@@ -354,9 +354,9 @@ fn fake_fail_blocks(library: &libloading::Library, fail: i32) {
     }
 }
 
-/// 偽の側で、通し番号 `at` の一覧取得だけを失敗させる（-1 で解除）。
+/// フェイク側で、通し番号 `at` の一覧取得だけを失敗させる（-1 で解除）。
 fn fake_fail_update_at(library: &libloading::Library, at: i32) {
-    // SAFETY: 偽のライブラリの検証専用の記号で、形はここで決めたものと一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルで、形はここで決めたものと一致する。
     unsafe {
         let set = library
             .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update_at\0")
@@ -376,7 +376,7 @@ fn the_connection_talks_to_the_fake_libmonado() {
     use openxr_scene::{BlockOutcome, Primary, PrimaryProbe};
 
     let library_path = fake_library();
-    // ランタイムのライブラリの隣にある libmonado として探させる（名前の置き換えも確かめる）。
+    // ランタイムライブラリーの隣にある `libmonado` として探させる（名前の置き換えも確認する）。
     let runtime = runtime_beside(&library_path);
     let mut conn = monado::connect_runtime(&runtime).expect("connect to the fake libmonado");
     // `Opener` としての接続も、同じ探し方で主アプリを判別できる。
@@ -399,7 +399,7 @@ fn the_connection_talks_to_the_fake_libmonado() {
     assert_eq!(devices[0].role, Some(Role::Head));
     assert_eq!(devices[1].role, Some(Role::Left));
     assert_eq!(devices[2].role, Some(Role::Right));
-    // 新しい取得が失敗する 4 件目は、非推奨の取得から名前を読む。
+    // 新しい取得が失敗する4件目は、非推奨の取得から名前を読む。
     assert_eq!(devices[3].name, "Hand");
     assert_eq!(devices[3].role, Some(Role::HandLeft));
     assert_eq!(devices[4].name, "Tracker");
@@ -464,9 +464,9 @@ fn the_connection_talks_to_the_fake_libmonado() {
     };
     assert!(!conn.set_chroma_key(bad));
 
-    // 入力の遮断。姿勢の遮断（1）を先に置き、設定と解除でそれが残ることを確かめる。
+    // 入力の遮断。姿勢の遮断（1）を先に置き、設定と解除でそれが残ることを確認する。
     assert!(conn.set_client_primary(11));
-    // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
+    // SAFETY: フェイクライブラリーであり、読み込み時の初期化は検証用の記録だけである。
     let fake = unsafe { libloading::Library::new(&library_path) }.expect("load the fake again");
 
     // ほかのソフトが先に同じビットを立てていたら、解除してもそのビットは残す。
@@ -499,7 +499,7 @@ fn the_connection_talks_to_the_fake_libmonado() {
     assert_eq!(fake_mask(&fake, 22), 4);
 
     // 主アプリが無くなったら遮断を解除し、主アプリが無いまま設定しても何も起きない。
-    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルであり、形はここで決めたものと一致する。
     unsafe {
         let set_primary = fake
             .get::<unsafe extern "C" fn(u32)>(b"fake_set_primary\0")
@@ -540,7 +540,7 @@ fn the_connection_talks_to_the_fake_libmonado() {
     assert_eq!(fake_mask(&fake, 11), 1 | 4);
 
     // 一覧が読めない間は設定も解除もできず、戻ったら再試行で進められる。
-    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルであり、形はここで決めたものと一致する。
     unsafe {
         let fail = fake
             .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
@@ -551,7 +551,7 @@ fn the_connection_talks_to_the_fake_libmonado() {
     }
     assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
     assert_eq!(fake_mask(&fake, 11), 1 | 4);
-    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルであり、形はここで決めたものと一致する。
     unsafe {
         let fail = fake
             .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
@@ -568,7 +568,7 @@ fn the_connection_talks_to_the_fake_libmonado() {
 
     // 解除に失敗したまま主アプリが入れ替わり、再び遮断を要求されたら、
     // 前の対象の解除を引き継いでから新しい対象へ移る。
-    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルであり、形はここで決めたものと一致する。
     unsafe {
         let fail = fake
             .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
@@ -588,7 +588,7 @@ fn the_connection_talks_to_the_fake_libmonado() {
     assert_eq!(fake_mask(&fake, 11), 1 | 4);
 
     // 切断された主アプリへの遮断は戻せない。主アプリの判別は不在になる。
-    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルであり、形はここで決めたものと一致する。
     unsafe {
         let remove = fake
             .get::<unsafe extern "C" fn(u32)>(b"fake_remove\0")
@@ -598,7 +598,7 @@ fn the_connection_talks_to_the_fake_libmonado() {
     assert_eq!(conn.primary(), Primary::Absent);
 
     // 一覧の取得に失敗したら判別は不明になり、遮断の設定も行わない。
-    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルであり、形はここで決めたものと一致する。
     unsafe {
         let fail = fake
             .get::<unsafe extern "C" fn(i32)>(b"fake_fail_update\0")
@@ -610,12 +610,12 @@ fn the_connection_talks_to_the_fake_libmonado() {
         fail(0);
     }
 
-    // 偽の側に残った記録で、実際に送られた値を確かめる。
-    // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
+    // フェイク側に残った記録で、実際に送られた値を確認する。
+    // SAFETY: フェイクライブラリーであり、読み込み時の初期化は検証用の記録だけである。
     let fake = unsafe { libloading::Library::new(&library_path) }.expect("load the fake again");
     assert_eq!(fake_value::<i32>(&fake, b"fake_recenter_count\0"), 1);
     assert_eq!(fake_value::<i32>(&fake, b"fake_ref_set_count\0"), 1);
-    // SAFETY: `fake_chroma` は決まった形で 9 個の float を書く。
+    // SAFETY: `fake_chroma` は決まった形で9個の `float` を書く。
     unsafe {
         let read = fake
             .get::<unsafe extern "C" fn(*mut f32)>(b"fake_chroma\0")
@@ -641,7 +641,7 @@ fn an_old_libmonado_without_the_new_symbols_is_read_partly_and_writes_fail() {
 
     let mut conn = connect_fake(&build_fake("legacy", LEGACY));
 
-    // クライアントは 1 件あるが名前が読めず、主アプリでもないため、判別は不在のままになる。
+    // クライアントは1件あるが名前が読めず、主アプリでもないため、判別は不在のままになる。
     let clients = conn.clients().expect("clients");
     assert_eq!(clients.len(), 1);
     assert_eq!(clients[0].id, 55);
@@ -649,7 +649,7 @@ fn an_old_libmonado_without_the_new_symbols_is_read_partly_and_writes_fail() {
     assert!(!clients[0].primary && !clients[0].overlay && !clients[0].focused);
     assert_eq!(conn.primary(), openxr_scene::Primary::Absent);
 
-    // デバイス名は非推奨の取得から読み、名前の読めない 2 件目は落とす。役目と電池は分からない。
+    // デバイス名は非推奨の取得から読み、名前の読めない2件目は落とす。役目と電池は分からない。
     let devices = conn.devices().expect("devices");
     assert_eq!(devices.len(), 1);
     assert_eq!(devices[0].name, "OldHMD");
@@ -700,7 +700,7 @@ fn a_failing_libmonado_answers_no_client_device_or_origin() {
     assert!(!conn.set_focused_by_name("test"));
 }
 
-/// Linux 用: 共有ライブラリをビルドする。
+/// Linux 用: 共有ライブラリーをビルドする。
 #[cfg(target_os = "linux")]
 fn build_shared(dir: &std::path::Path, out_name: &str, source: &str, defines: &[&str]) -> PathBuf {
     let src = dir.join(format!("{out_name}.c"));
@@ -725,7 +725,7 @@ fn build_shared(dir: &std::path::Path, out_name: &str, source: &str, defines: &[
     panic!("no C compiler (cc/gcc/clang) found to build {out_name}")
 }
 
-/// Linux 用: 偽の側の遮断の種類が望む値になるまで待つ。
+/// Linux 用: フェイク側の遮断の種類が望む値になるまで待つ。
 #[cfg(target_os = "linux")]
 fn wait_mask(library: &libloading::Library, id: u32, want: u32) {
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(15);
@@ -760,7 +760,7 @@ fn wait_failed_updates(library: &libloading::Library, at_least: i32) {
 }
 
 /// Linux 用: 背景のスレッド（`openxr_scene::Clients`）を通して、遮断の設定・解除・
-/// 主アプリの入れ替わり・破棄時の解除・起動時の残存の解除を確かめる。
+/// 主アプリの入れ替わり・破棄時の解除・起動時の残存の解除を確認する。
 #[test]
 #[ignore = "builds fake libraries with a C compiler and drives the watch thread (Linux)"]
 #[cfg(target_os = "linux")]
@@ -768,7 +768,7 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
     use openxr_scene::{Clients, PrimaryProbe};
 
     let dir = std::env::temp_dir().join(format!("test-fake-monado-watch-{}", std::process::id()));
-    // 既存のディレクトリを流用しない（予測できる一時パスに他者のファイルを置かせないため）。
+    // 既存のディレクトリーを流用しない（予測できる一時パスに他者のファイルを置かせないため）。
     match std::fs::remove_dir_all(&dir) {
         Ok(()) => {}
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
@@ -782,10 +782,10 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
         "int fake_openxr_dummy(void) { return 0; }\n",
         &[],
     );
-    // ランタイムのライブラリを読み込んだ状態にする（openxr_scene が /proc/self/maps から探す）。
-    // SAFETY: 偽のライブラリであり、読み込み時の初期化は何もしない。
+    // ランタイムのライブラリーを読み込んだ状態にする（`openxr_scene` が `/proc/self/maps` から探す）。
+    // SAFETY: フェイクライブラリーであり、読み込み時の初期化は何もしない。
     let _xr = unsafe { libloading::Library::new(&xr_lib) }.expect("load the fake OpenXR runtime");
-    // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
+    // SAFETY: フェイクライブラリーであり、読み込み時の初期化は検証用の記録だけである。
     let fake = unsafe { libloading::Library::new(&monado_lib) }.expect("load the fake again");
 
     let clients = Clients::watch(&[monado::open], true);
@@ -797,7 +797,7 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
     // 主アプリが入れ替わったら、背景のスレッドが設定し直す。
     clients.set_blocked(true);
     wait_mask(&fake, 11, 4);
-    // SAFETY: 偽のライブラリの検証専用の記号であり、形はここで決めたものと一致する。
+    // SAFETY: フェイクライブラリーの検証専用のシンボルであり、形はここで決めたものと一致する。
     unsafe {
         let set_primary = fake
             .get::<unsafe extern "C" fn(u32)>(b"fake_set_primary\0")
@@ -817,8 +817,8 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
     wait_mask(&fake, 22, 4);
     std::mem::forget(crashed);
     // 起動時の残存解除が一時的に失敗しても、判別のたびに再試行して解除する。
-    // 失敗フラグを読んだことを偽の側の記録で確認してから復旧させる（固定の待機では、
-    // 監視スレッドが復旧後に始まって再試行なしに解除できてしまい、再試行を確かめられない）。
+    // 失敗フラグを読んだことをフェイク側の記録で確認してから復旧させる（固定の待機では、
+    // 監視スレッドが復旧後に始まって再試行なしに解除できてしまい、再試行を確認できない）。
     fake_fail_update(&fake, 1);
     let failed_before = fake_value::<i32>(&fake, b"fake_failed_updates\0");
     let clients = Clients::watch(&[monado::open], true);
@@ -829,14 +829,14 @@ fn the_watch_thread_blocks_the_primary_and_clears_leftovers() {
 }
 
 /// 起動時の残存の発見・再試行の前に現行要求で設定した遮断は、残存として解除されない。
-/// 残存解除の直後の一覧の読み直しが失敗しても、遮断は残ったままである。
+/// 残存解除の直後の一覧の再読み込みが失敗しても、遮断は残ったままである。
 #[test]
 #[ignore = "builds a fake libmonado with a C compiler and exercises every FFI entry point"]
 fn a_live_block_is_not_cleared_as_a_startup_leftover() {
     use openxr_scene::{BlockOutcome, Primary, PrimaryProbe};
 
     let library_path = build_fake("liveblock", FAKE);
-    // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
+    // SAFETY: フェイクライブラリーであり、読み込み時の初期化は検証用の記録だけである。
     let fake = unsafe { libloading::Library::new(&library_path) }.expect("load the fake again");
     let mut conn = connect_fake(&library_path);
 
@@ -848,7 +848,7 @@ fn a_live_block_is_not_cleared_as_a_startup_leftover() {
     fake_fail_update(&fake, 0);
     assert_eq!(conn.set_primary_input_blocked(true), BlockOutcome::Done);
     assert_eq!(fake_mask(&fake, 11), 1 | 4);
-    // 次の判別で残存解除を試みた直後の一覧の読み直しだけを失敗させる。
+    // 次の判別で残存解除を試みた直後の一覧の再読み込みだけを失敗させる。
     // 設定し直す前に戻るため、残存とみなして解除していれば入力ビットが消える。
     let calls = fake_value::<i32>(&fake, b"fake_update_calls\0");
     fake_fail_update_at(&fake, calls + 1);
@@ -860,7 +860,7 @@ fn a_live_block_is_not_cleared_as_a_startup_leftover() {
     assert_eq!(conn.set_primary_input_blocked(false), BlockOutcome::Done);
     assert_eq!(fake_mask(&fake, 11), 1);
 
-    // 起動時の残存として対象を覚えたあと、外部の解除と現行要求の設定が先に来た場合も同じである。
+    // 起動時の残存として対象を保持したあと、外部の解除と現行要求の設定が先に来た場合も同じである。
     fake_set_blocks(&fake, 11, 1 | 4);
     fake_fail_blocks(&fake, 1);
     conn.clear_leftover_input_block();

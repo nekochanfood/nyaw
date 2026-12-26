@@ -1,5 +1,5 @@
-//! 召喚したキーボードのパネル（地にキーと閉じるボタンを載せる）と、その大きさ・置き方。設定の見本（[`preview`]）も
-//! 同じ地に描く。
+//! 召喚したキーボードのパネル（背景にキーと閉じるボタンを載せる）と、その大きさ・置き方。設定のプレビュー（[`preview`]）も
+//! 同じ背景に描く。
 use super::{InputRouting, KeyboardMode, KeyboardView, ime, keyboard_kind, view::KEY_UNIT};
 use design::{
     animation::{Motion, Transition},
@@ -53,12 +53,12 @@ fn close_key(
     .h(gpui::px(height))
 }
 
-/// 地の内側の、キーの並びのまわりの余白（px）。召喚したキーボードも設定の見本も同じ。
+/// 背景の内側の、キーの並びのまわりの余白（px）。召喚したキーボードも設定のプレビューも同じ。
 const PADDING: f32 = design::spacing::LG;
-/// パネルの縁からキーの並びまで（px）。パネルの影の余白と地の内側の余白。
+/// パネルの縁からキーの並びまで（px）。パネルの影の余白と背景の内側の余白。
 pub(super) const INSET: f32 = design::components::PANEL_MARGIN + PADDING;
 
-/// 候補欄（キーの並びの上の 1 行）の高さと、キーの並びとの間隔（px）。
+/// 候補欄（キーの並びの上の1行）の高さと、キーの並びとの間隔（px）。
 const CANDIDATES: f32 = components::BUTTON_HEIGHT;
 const CANDIDATES_GAP: f32 = design::spacing::SM;
 
@@ -92,9 +92,9 @@ pub(super) fn panel_resolution(kind: KeyboardType, width: f32, above: f32) -> (u
 /// ホームポジション（F と J の間、G と H の境目）の、キー列左端からの位置（1u。`geometry::keycaps` の AC 段）。
 const HOME_U: f32 = 6.75;
 
-/// コントローラを握ったまま、手首を手の甲側（外側）へ無理なく傾けられる角度（rad）。
+/// コントローラーを握ったまま、手首を手の甲側（外側）へ無理なく傾けられる角度（rad）。
 const WRIST_TILT: f32 = 22.5 * std::f32::consts::PI / 180.;
-/// タイピング時の手（コントローラ先端）からキーボードまでの距離（m）。キーボードは頭の前方 0.8m（`TYPING_AT`）、手はその約 35cm 手前。
+/// タイピング時の手（コントローラー先端）からキーボードまでの距離（m）。キーボードは頭の前方 0.8m（`TYPING_AT`）、手はその約 35cm 手前。
 // ponytail: 目安の固定値で、合わなければここを調整する。個人に合わせる場合は、起動時の手との距離からサイズを決定する。
 pub(super) const HAND_DISTANCE: f32 = 0.45;
 /// 等倍（設定のサイズ `keyboard_scale` = 1）の、手首で端まで届くサイズに対する倍率（実機で調整した値）。
@@ -151,7 +151,7 @@ pub(super) struct KeyboardPanel {
 struct Candidates {
     /// 候補をキーの並びの上まで広げて出している。
     expanded: bool,
-    /// 候補欄の出具合（0 = 無い、1 = 出ている）と、広がり具合（0 = 1 行、1 = キーの並びの上まで）。
+    /// 候補欄の出具合（0 = 無い、1 = 出ている）と、広がり具合（0 = 1行、1 = キーの並びの上まで）。
     open: Transition,
     grow: Transition,
     /// 描く候補。候補が無くなった後も、候補欄が引っ込み終えるまで残す。
@@ -162,7 +162,7 @@ struct Candidates {
     grid: ScrollHandle,
     /// 最後に描いた候補と、選んでいた位置。変わったときにスクロールの位置を合わせる。
     seen: (Vec<String>, Option<usize>),
-    /// 続きを頼んだときの候補の数。同じ続きを何度も頼まない。
+    /// 続きを要求したときの候補の数。同じ続きを何度も要求しない。
     asked: usize,
 }
 
@@ -274,17 +274,17 @@ impl Render for KeyboardPanel {
         // ホバーと押下で赤くし、X を赤の上で読める色にする（閉じる操作の印）。
         .danger_on_hover(&theme)
         // `ShapedButton` は音を鳴らさない（キーは打った音を自分で鳴らす）ため、ほかのボタンと同じく、押したときに
-        // クリック音（全体設定のタップ音に従う）を頼む。
+        // クリック音（全体設定のタップ音に従う）を要求する。
         .on_press(|_, window, cx| design::cue::emit(design::cue::Cue::Click, window, cx))
         .on_click(move |_, _, cx| {
             panels::command(panel, PanelCommand::Close, cx);
         });
-        // キーを明るく浮かせるため、地はカードではなくキーボードの地（`key_deck`）。
+        // キーを明るく浮かせるため、背景はカードではなくキーボードの背景色（`key_deck`）。
         let card = design::components::card_panel(&theme)
             .bg(gpui::rgba(theme.key_deck))
             .flex()
             .flex_col()
-            // 地の上端だけを動かす。キーの並びの、パネルの中の位置は変わらない。
+            // 背景の上端だけを動かす。キーの並びの、パネルの中の位置は変わらない。
             .top(px(design::components::PANEL_MARGIN + self.above - space))
             .p(gpui::px(PADDING));
         let candidates = (space > 0.).then(|| self.candidates(space, &theme, cx));
@@ -306,7 +306,7 @@ impl KeyboardPanel {
             !state.candidates.is_empty() || (bar.open.target() > 0. && !state.preedit.is_empty());
         let open = wanted && self.above > 0.;
         bar.expanded &= !state.candidates.is_empty();
-        // 候補が無くなった（確定した）ら、続きを頼んだことを忘れる。描かないうちに確定して、同じ読みの同じ候補がまた
+        // 候補が無くなった（確定した）ら、続きを要求したことを忘れる。描かないうちに確定して、同じ読みの同じ候補がまた
         // 届いても（`seen` と同じなので入れ替わりとは見ない）、続きを読み足せるようにする。
         if state.candidates.is_empty() {
             bar.asked = 0;
@@ -333,7 +333,7 @@ impl KeyboardPanel {
         self.above * opened
     }
 
-    /// 候補欄（今の高さは `space`）。1 行に並べ、右端のボタンでキーの並びの上まで広げる。広げている間は、キーを押せない。
+    /// 候補欄（今の高さは `space`）。1行に並べ、右端のボタンでキーの並びの上まで広げる。広げている間は、キーを押せない。
     fn candidates(
         &mut self,
         space: f32,
@@ -359,10 +359,10 @@ impl KeyboardPanel {
             bar.seen = (state.candidates.clone(), state.selected);
         }
         let expanded = bar.expanded;
-        // 閉じるときも、1 行に戻り終えるまでは広げた並びのまま縮める。
+        // 閉じるときも、1行に戻り終えるまでは広げた並びのまま縮める。
         let grid = expanded || grow > 0.;
         if expanded && state.more && bar.asked < state.candidates.len() {
-            // 下の端から 1 画面の内側まで来たら、続きを読む。
+            // 下の端から1画面の内側まで来たら、続きを読む。
             let below = bar.grid.max_offset().y + bar.grid.offset().y;
             if below < bar.grid.bounds().size.height.max(px(1.)) {
                 bar.asked = state.candidates.len();
@@ -481,14 +481,14 @@ impl KeyboardPanel {
     }
 }
 
-/// 見本: 召喚したキーボードと同じ地（カードと余白）に `keys`（[`KeyboardView::preview`]）と押せない閉じるボタンを
+/// プレビュー: 召喚したキーボードと同じ背景（カードと余白）に `keys`（[`KeyboardView::preview`]）と押せない閉じるボタンを
 /// 載せ、置かれた場所に収まるいちばん大きい縮尺（実寸まで）で、その中央に描く。場所の大きさは呼び出し側が決める。
-/// 地は `keyboard-preview-card`。場所を測ってから組むので、種類や場所の幅が変わってもはみ出さない。
+/// 背景は `keyboard-preview-card`。場所を測ってから組むので、種類や場所の幅が変わってもはみ出さない。
 pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement + use<> {
     let (theme, kind, keys) = (design::Theme::current(cx), keyboard_kind(cx), keys.clone());
     gpui::canvas(
         move |bounds, window, cx| {
-            // 実寸の地（キー + 四方の余白）が場所に収まる倍率。場所が無ければ（開いた直後の窓など）描かない。
+            // 実寸の背景（キー + 四方の余白）が場所に収まる倍率。場所が無ければ（開いた直後のウィンドウなど）描かない。
             let pad = PADDING;
             let fit =
                 |room: gpui::Pixels, units: f32| f32::from(room) / (units * KEY_UNIT + 2. * pad);
@@ -503,7 +503,7 @@ pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement 
                 keys.unit = unit;
                 keys.appearance(cx)
             });
-            // 召喚したキーボードと同じ所に閉じるボタンを描く（押せない見本）。
+            // 召喚したキーボードと同じ所に閉じるボタンを描く（押せないプレビュー）。
             let close = close_key(
                 &theme,
                 "keyboard-preview-close",
@@ -516,7 +516,7 @@ pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement 
             .inert();
             let card = design::components::card(&theme)
                 .bg(gpui::rgba(theme.key_deck))
-                // キーボードの地は設定の背景に近い色のため、影で浮かせ、細い縁を添えて輪郭を見せる。
+                // キーボードの背景は設定の背景に近い色のため、影で浮かせ、細い縁を添えて輪郭を見せる。
                 .shadow(design::components::raised_shadow(
                     theme.neutral_border_subtle,
                 ))

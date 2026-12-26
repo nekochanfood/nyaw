@@ -49,7 +49,7 @@ fn frame(stream: &Stream, timeout: Duration) -> Arc<Frame> {
     })
 }
 
-/// RGBA の画素（取り込めた画像は ExternalImage の共有メモリから読む）。
+/// RGBA のピクセル（取り込めた画像は `ExternalImage` の共有メモリーから読む）。
 fn pixel(frame: &Frame, x: u32, y: u32) -> [u8; 4] {
     if let Pixels::External(image) = &frame.pixels {
         let (bytes, stride) = image.host_bytes().expect("shared memory image");
@@ -99,7 +99,7 @@ impl Drop for Server {
     }
 }
 
-/// X11: 画面を XSHM で取り込み（RGBA と、ランタイムへ渡す共有メモリの両方）、XTest のクリックがウィンドウへ届く。
+/// X11: 画面を XSHM でキャプチャーし（RGBA と、ランタイムへ渡す共有メモリーの両方）、XTest のクリックがウィンドウへ届く。
 #[test]
 #[ignore = "starts a rootful Xwayland on the desktop"]
 fn x11_captures_the_screen_and_clicks_through_xtest() {
@@ -173,7 +173,7 @@ fn x11_captures_the_screen_and_clicks_through_xtest() {
         assert_eq!((press.detail, press.event_x, press.event_y), (1, 50, 40));
     }
 
-    // ポインタの位置: XTest で動かした画素に X サーバーのポインタがあり、取り込みもその位置を知らせる。
+    // ポインターの位置: XTest で動かしたピクセルに X サーバーのポインターがあり、キャプチャーもその位置を通知する。
     let stream = Stream::start(screens[0].clone()).unwrap();
     frame(&stream, Duration::from_secs(5));
     for (x, y) in [(0.25, 0.75), (0.0, 0.0), (1.0, 1.0), (0.5, 0.5)] {
@@ -198,7 +198,7 @@ fn x11_captures_the_screen_and_clicks_through_xtest() {
         assert!((reported.0 - x).abs() < 0.01 && (reported.1 - y).abs() < 0.01);
     }
 
-    // カーソルの画像: 左半分が赤く右半分が透明な 16×16（ホットスポット 3, 5）をウィンドウに設定し、ポインタを
+    // カーソルの画像: 左半分が赤く右半分が透明な16×16（ホットスポット `(3, 5)`）をウィンドウに設定し、ポインターを
     // ウィンドウに入れると、その画像とホットスポットが XFixes から読める。
     let (source, mask) = (conn.generate_id().unwrap(), conn.generate_id().unwrap());
     conn.create_pixmap(1, source, root, 16, 16).unwrap();
@@ -253,7 +253,7 @@ fn x11_captures_the_screen_and_clicks_through_xtest() {
     assert_eq!(px(12, 9), [0, 0, 0, 0]);
 }
 
-/// portal: 確認画面で選んだ画面を PipeWire で受け取り、RemoteDesktop でポインタを動かす。
+/// portal: 確認画面で選んだ画面を PipeWire で受け取り、RemoteDesktop でポインターを動かす。
 #[test]
 #[ignore = "needs a Wayland session with xdg-desktop-portal, and may ask for permission"]
 fn portal_streams_a_screen() {
@@ -293,7 +293,7 @@ fn portal_streams_a_screen() {
             .unwrap();
     }
 
-    // ポインタの位置: RemoteDesktop で動かした位置を、表示サーバーがカーソルのメタデータで知らせる。
+    // ポインターの位置: RemoteDesktop で動かした位置を、表示サーバーがカーソルのメタデータで通知する。
     let stream = Stream::start(screens[0].clone()).unwrap();
     let shot = frame(&stream, Duration::from_secs(10));
     let (w, h) = (shot.width as f32, shot.height as f32);
@@ -306,7 +306,7 @@ fn portal_streams_a_screen() {
                 y,
             })
             .unwrap();
-        // 送った画素と同じ画素に置かれる。
+        // 送ったピクセルと同じピクセルに置かれる。
         let want = (((w - 1.0) * x).round(), ((h - 1.0) * y).round());
         let reported = until("the reported pointer", Duration::from_secs(5), || {
             stream
@@ -335,7 +335,7 @@ fn portal_streams_a_screen() {
     );
 }
 
-/// 届いたキーの押下を、今の配列で文字（keysym）に戻す。Shift の押下中は 2 段目を読む。
+/// 届いたキーの押下を、今の配列で文字（keysym）に戻す。Shift の押下中は2段目を読む。
 fn typed(conn: &impl Connection, events: &[Event]) -> Vec<u32> {
     let setup = conn.setup();
     let (min, max) = (setup.min_keycode, setup.max_keycode);
@@ -421,7 +421,7 @@ fn x11_types_keys_and_text_into_the_focused_window() {
         got
     };
 
-    // Shift + A（evdev 42 と 30）
+    // Shift + A（evdev 42と30）
     keyboard
         .send(settings.foreground, Output::Keys(chord(&[42], 30)))
         .unwrap();
@@ -536,7 +536,7 @@ fn x11_types_into_the_window_of_a_process() {
     assert_eq!(pasted.as_deref(), Some("ab 語"));
     assert_eq!(typed(&conn, &got), [0xffe3, u32::from(b'v')]);
 
-    // ファイルなどのドロップは、ポインタをウィンドウの中央へ運んで離す。
+    // ファイルなどのドロップは、ポインターをウィンドウの中央へ運んで離す。
     let touch = |phase| Touch {
         id: 0,
         phase,
@@ -557,8 +557,8 @@ fn x11_types_into_the_window_of_a_process() {
 }
 
 /// portal（KDE など）の一連の流れ: 保存した選択を消して確認画面を出させ、許可待ちが報告されることと、許可したら
-/// 再試行なしで配信が始まることを確かめる。続けて、ポインタの位置と、フォーカスしたテスト用ウィンドウへの
-/// OS キーボードの送信を確かめる。確認画面での許可の操作が要る。
+/// 再試行なしでミラーリングが始まることを確認する。続けて、ポインターの位置と、フォーカスしたテスト用ウィンドウへの
+/// OS キーボードの送信を確認する。確認画面での許可の操作が必要。
 #[test]
 #[ignore = "needs a Wayland session with xdg-desktop-portal and someone to allow the dialog"]
 fn portal_waits_for_permission_then_streams_points_and_types() {
@@ -574,7 +574,7 @@ fn portal_waits_for_permission_then_streams_points_and_types() {
     }
     let screens = sources();
 
-    // 許可待ち → 許可 → 配信
+    // 許可待ち → 許可 → ミラーリング
     let stream = Stream::start(screens[0].clone()).unwrap();
     if ask {
         until("the permission state", Duration::from_secs(10), || {
@@ -592,7 +592,7 @@ fn portal_waits_for_permission_then_streams_points_and_types() {
     );
     assert!(token.exists(), "the choice is saved for the next time");
 
-    // マウス: 送った画素に OS のポインタが置かれる。
+    // マウス: 送ったピクセルに OS のポインターが置かれる。
     let (w, h) = (first.width as f32, first.height as f32);
     for (x, y) in [(0.2, 0.3), (0.8, 0.7)] {
         stream
@@ -611,7 +611,7 @@ fn portal_waits_for_permission_then_streams_points_and_types() {
         });
     }
 
-    // キーボード: XWayland のテスト用ウィンドウにフォーカスがあることを確かめてから送る（他のアプリへ誤って入力しない）。
+    // キーボード: Xwayland のテスト用ウィンドウにフォーカスがあることを確認してから送る（他のアプリへ誤って入力しない）。
     let (conn, screen) = x11rb::connect(None).expect("XWayland");
     let root = conn.setup().roots[screen].root;
     let window = conn.generate_id().unwrap();
@@ -691,7 +691,7 @@ fn portal_waits_for_permission_then_streams_points_and_types() {
     keyboard
         .send(settings.foreground, Output::Text("Hi!".into()))
         .unwrap();
-    // H と ! は Shift 付き（押下と解放が 4 件ずつ）、i は 2 件。
+    // H と ! は Shift 付き（押下と解放が4件ずつ）、i は2件。
     let got = keys(10);
     assert_eq!(
         typed(&conn, &got),
@@ -701,7 +701,7 @@ fn portal_waits_for_permission_then_streams_points_and_types() {
 }
 
 /// 調査用: 確認画面で許可した直後に、portal の OS キーボードの最初のキーが届かないことがある。フォーカスの出入りと
-/// キーの到着を時刻付きで記録し、1 文字ずつ間隔を空けて送って、最初だけ落ちるのか、しばらく落ち続けるのかを見る。
+/// キーの到着を時刻付きで記録し、1文字ずつ間隔を空けて送って、最初だけ落ちるのか、しばらく落ち続けるのかを見る。
 #[test]
 #[ignore = "needs a Wayland session with xdg-desktop-portal and someone to allow the dialog"]
 fn portal_trace_keys_right_after_permission() {
@@ -771,7 +771,7 @@ fn portal_trace_keys_right_after_permission() {
         t(),
         settings.error
     ));
-    // a, s, d, f を 300ms おきに 1 文字ずつ送る。
+    // a, s, d, f を 300ms おきに1文字ずつ送る。
     let mut arrived = Vec::new();
     for code in [30u16, 31, 32, 33] {
         let focused = conn.get_input_focus().unwrap().reply().unwrap().focus == window;

@@ -32,7 +32,7 @@ impl Render for TestingAnim {
         let theme = Theme::current(cx);
         self.frames += 1;
         let phase = self.start.elapsed().as_secs_f32() / ANIM_PERIOD % 1.0;
-        // 0→1→0 と往復する。
+        // 0→1→0と往復する。
         let x = 1.0 - (phase * 2.0 - 1.0).abs();
         components::card_panel(&theme)
             .p_3()

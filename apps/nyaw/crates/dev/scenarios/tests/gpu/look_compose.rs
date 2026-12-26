@@ -1,5 +1,5 @@
 //! 見た目の確認用: コンパクトのコンポーズモード（手首の文字盤の周りのボタン）を、テーマを切り替えながら実 GPU で描画し、
-//! `target/tmp/look-compose-<テーマ>.bmp` に書き出す。最後に配信を弧に入りきらないほど開き、「…」のボタンが出たものを
+//! `target/tmp/look-compose-<テーマ>.bmp` に書き出す。最後にミラーリングを弧に入りきらないほど開き、「…」のボタンが出たものを
 //! `look-compose-overflow.bmp` に書き出す（透明の上に描画するため、ボタンだけが表示される。中央の空いた円が
 //! 文字盤の位置）。
 
@@ -65,7 +65,7 @@ pub fn main() {
                 }
                 out.borrow_mut().push((name, last.expect("captured")));
             }
-            // 弧（9 個まで）に入りきらない配信。
+            // 弧（9個まで）に入りきらないミラーリング。
             let _ = bar.update(cx, |d, _, cx| {
                 for i in 0..12 {
                     d.add_sample_stream(100 + i, &format!("Monitor {i}"), cx);

@@ -1,4 +1,4 @@
-//! 同じディレクトリでも、一時ファイルが元の設定と同じアクセス制御を継承するとは限らない。
+//! 同じディレクトリーでも、一時ファイルが元の設定と同じアクセス制御を継承するとは限らない。
 use std::{fs::File, io};
 
 pub(super) fn check(original: &File, staged: &File) -> io::Result<()> {

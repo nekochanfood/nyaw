@@ -1,6 +1,6 @@
 //! KWin（KDE Plasma の Wayland）。ウィンドウの一覧と前面化は、KWin の D-Bus（`org.kde.KWin` の `/Scripting`）で
-//! スクリプトを注入して頼む。スクリプトは KWin の中で動き、一覧を `callDBus` で、このプロセスの D-Bus オブジェクトへ送り返す。
-//! キーは org_kde_kwin_fake_input で送る（portal と違い、許可の確認画面が出ない。KWin 6.8 で確かめた）。
+//! スクリプトを注入して要求する。スクリプトは KWin の中で動き、一覧を `callDBus` で、このプロセスの D-Bus オブジェクトへ送り返す。
+//! キーは `org_kde_kwin_fake_input` で送る（portal と違い、許可の確認画面が出ない。KWin 6.8で確認済み）。
 
 use std::{
     collections::HashMap,
@@ -53,7 +53,7 @@ fn replies() -> &'static Replies {
     REPLIES.get_or_init(Replies::default)
 }
 
-/// スクリプトの送り先のオブジェクト。
+/// スクリプトの送信先のオブジェクト。
 struct Receiver;
 
 #[zbus::interface(name = "libpanther.KWinReply")]
@@ -68,7 +68,7 @@ impl Receiver {
     }
 }
 
-/// セッションバスの接続。スクリプトの送り先のオブジェクトを公開している。
+/// セッションバスの接続。スクリプトの送信先のオブジェクトを公開している。
 fn bus() -> Option<&'static Connection> {
     static BUS: OnceLock<Option<Connection>> = OnceLock::new();
     BUS.get_or_init(|| {
@@ -141,7 +141,7 @@ fn parse(json: &str) -> Option<Vec<Window>> {
             .filter(|(pid, ..)| *pid != 0)
             .map(|(pid, x, y, width, height, focused)| Window {
                 pid,
-                // KWin の枠は小数のことがある（倍率のある出力）。画素に丸める。
+                // KWin の枠は小数のことがある（倍率のある出力）。ピクセルに丸める。
                 rect: Rect {
                     x: x.round() as i32,
                     y: y.round() as i32,
@@ -154,8 +154,8 @@ fn parse(json: &str) -> Option<Vec<Window>> {
     )
 }
 
-/// プロセス `pid` の通常のウィンドウのうち最も大きいものを前面にして、フォーカスを移すよう KWin に頼む。
-/// 頼めたかを返す（移ったかは、呼び出し側が一覧で確かめる）。
+/// プロセス `pid` の通常のウィンドウのうち最も大きいものを前面にして、フォーカスを移すよう KWin に要求する。
+/// 要求できたかを返す（移ったかは、呼び出し側が一覧で確認する）。
 pub(super) fn focus(pid: u32, deadline: Instant) -> bool {
     let Some(bus) = bus() else {
         return false;
@@ -186,7 +186,7 @@ fn inject(bus: &Connection, script: &str, what: &str, n: u32, deadline: Option<I
     if expired() {
         return false;
     }
-    // 実行時ディレクトリ（利用者専用）を優先し、排他作成でシンボリックリンクをたどらないようにする。
+    // 実行時ディレクトリー（ユーザー専用）を優先し、排他作成でシンボリックリンクをたどらないようにする。
     let dir = std::env::var_os("XDG_RUNTIME_DIR")
         .map(std::path::PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
@@ -316,7 +316,7 @@ impl Dispatch<OrgKdeKwinFakeInput, ()> for State {
     }
 }
 
-/// KWin が fake_input（キーは版 4 から）を公開しているか。
+/// KWin が `fake_input`（キーはバージョン4から）を公開しているか。
 pub(super) fn fake_input_available() -> bool {
     connect().is_some_and(|(_, globals, _)| {
         globals.contents().with_list(|list| {
@@ -336,7 +336,7 @@ fn connect() -> Option<(Wayland, GlobalList, wayland_client::EventQueue<State>)>
     })?
 }
 
-/// 束縛した fake_input。キーは版 4 から、ポインタの絶対位置は版 2 から使える。
+/// 束縛した `fake_input`。キーはバージョン4から、ポインターの絶対位置はバージョン2から使える。
 pub(crate) struct FakeInput {
     wayland: Wayland,
     globals: GlobalList,
@@ -346,7 +346,7 @@ pub(crate) struct FakeInput {
 }
 
 impl FakeInput {
-    /// fake_input（版 4）が無い KWin では `None`。
+    /// `fake_input`（バージョン4）が無い KWin では `None`。
     pub(super) fn new(app: &str, reason: &str) -> Option<Self> {
         let (wayland, globals, queue) = connect()?;
         let fake: OrgKdeKwinFakeInput = globals.bind(&queue.handle(), 4..=5, ()).ok()?;
@@ -381,7 +381,7 @@ impl FakeInput {
         self.flush()
     }
 
-    /// ホイールのノッチ数（上・右が正）。wl_pointer と同じく下・右が正で、1 ノッチは 15。
+    /// ホイールのノッチ数（上・右が正）。`wl_pointer` と同じく下・右が正で、1ノッチは15。
     pub(super) fn scroll(&mut self, vertical: i32, horizontal: i32) -> std::io::Result<()> {
         for (axis, steps) in [(0, -vertical), (1, horizontal)] {
             if steps != 0 {
@@ -453,7 +453,7 @@ fn dispatch_until(
 
 impl Drop for FakeInput {
     fn drop(&mut self) {
-        // destroy は版 5 から。版 4 では、接続を閉じれば KWin が片付ける。
+        // `destroy` はバージョン5から。バージョン4では、接続を閉じれば KWin がクリーンアップする。
         if wayland_client::Proxy::version(&self.fake) >= 5 {
             self.fake.destroy();
             let _ = self.wayland.flush();
@@ -461,8 +461,8 @@ impl Drop for FakeInput {
     }
 }
 
-/// KWin の zkde_screencast での 1 つの出力の取り込みと、fake_input での入力。KWin は、この 2 つを確認画面なしで
-/// クライアントに公開している（KWin 6.8 で確かめた）。落とすと終える。
+/// KWin の `zkde_screencast` での1つの出力の取り込みと、`fake_input` での入力。KWin は、この2つを確認画面なしで
+/// クライアントに公開している（KWin 6.8で確認済み）。落とすと終える。
 pub(crate) struct Cast {
     input: FakeInput,
     screencast: ZkdeScreencastUnstableV1,
@@ -502,7 +502,7 @@ impl Cast {
                 None => {}
             }
         };
-        // wl_output の release は版 3 から。版 1 で束縛したので、接続を閉じるまで残す。
+        // `wl_output` の `release` はバージョン3から。バージョン1で束縛したので、接続を閉じるまで残す。
         Some(node.map(|node| Self {
             input,
             screencast,
@@ -583,14 +583,14 @@ impl Dispatch<ZkdeScreencastStreamUnstableV1, ()> for State {
 }
 
 /// フォーカスのある所へ、evdev のキーコード `codes` を順に押し、`hold` の後に逆順に離す。
-/// fake_input（キーは版 4 から）が無い KWin では `None`。
+/// `fake_input`（キーはバージョン4から）が無い KWin では `None`。
 /// 修飾キーの後に置く間。
 const MODIFIER_SETTLE: Duration = Duration::from_millis(5);
 
 pub(super) fn chord(app: &str, codes: &[u16], hold: Duration) -> Option<std::io::Result<()>> {
     let mut input = FakeInput::new(app, "paste text into a game")?;
     let mut send = || -> std::io::Result<()> {
-        // 1 つずつ届け、間を置く。KWin は、修飾キーの直後のキーを、前の修飾子の状態のままアプリへ送ることがある
+        // 1つずつ届け、間を置く。KWin は、修飾キーの直後のキーを、前の修飾子の状態のままアプリへ送ることがある
         // （desktop の VR のキーボードと同じ扱い）。
         let mut pressed = 0;
         let mut result = Ok(());

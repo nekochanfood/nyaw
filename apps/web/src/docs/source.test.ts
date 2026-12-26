@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { docsPagePaths, source } from "@/docs/source";
 import { locales } from "@/i18n/config";
 
-/** ルートの「はじめに」に続くページ。目次の順に並べる（カテゴリの中は URL に含めない） */
+/** ルートの「はじめに」に続くページ。目次の順に並べる（カテゴリー内は URL に含めない） */
 const PAGES = [
   "/installation",
   "/usage",
@@ -51,7 +51,7 @@ const PAGES = [
   "/brand-guidelines",
 ];
 
-/** 目次の項目を、カテゴリの中も含めて上から並べる */
+/** 目次の項目を、カテゴリー内も含めて上から並べる */
 const flatten = (nodes: Node[]): Node[] =>
   nodes.flatMap((node) => (node.type === "folder" ? [node, ...flatten(node.children)] : [node]));
 

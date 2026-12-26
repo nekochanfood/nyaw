@@ -20,7 +20,7 @@ fn stack_op<V: 'static, P: 'static + Copy>(
     }
 }
 
-/// 画面のスタック（[`components::navigation`]）をテストする画面 [`NavTest`] の 1 ページ。
+/// 画面のスタック（[`components::navigation`]）をテストする画面 [`NavTest`] の1ページ。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NavPage {
     /// 最下層。項目（`nav-item-0..`）をクリックすると [`NavPage::Detail`] をプッシュする。
@@ -31,10 +31,10 @@ pub enum NavPage {
     Deep(usize),
 }
 
-/// 画面の積み重ね（push 遷移とスワイプバック）を試す画面（`nav-test`）。設定画面の中身と同じ部品。
+/// 画面の積み重ね（push 遷移とスワイプバック）を試す画面（`nav-test`）。設定画面の内容と同じコンポーネント。
 /// - 項目を押すと右から次の画面が入り、`nav-back` か、押したまま右から左へ動かす（スワイプバック）と戻る。
 /// - スワイプして離した所のボタン（`nav-tap`）は押されない。スライダー（`nav-slider`）のハンドルを左へ動かしても戻らない。
-/// - パネルを掴んでいる手のポインタは無視する（掴みながらトリガーで動かしても戻らず、もう一方の手ではスワイプできる）。
+/// - パネルをグラブしている手のポインターは無視する（グラブしながらトリガーで動かしても戻らず、もう一方の手ではスワイプできる）。
 #[derive(Default)]
 pub struct NavTest {
     pub stack: Vec<NavPage>,

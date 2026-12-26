@@ -35,11 +35,11 @@ const useSupportedOS = () =>
   );
 
 /**
- * 見出しとボタン（[data-landing-item]）を後ろ（md 以上では右）から順に下から上へ、その後ろのグラデーション
- * （[data-landing-fade]）を滑らかに出す。動きが始まるまでは styles.css の .motion が隠す。
- * ページ全体のフェードイン（PageTransition）が始まってから、ロゴが置き場所へ移る動きと同じ時間（SLIDE_MS）と緩急で動かす
- * （ページが透明な間に動くと、見えないうちに終わる）。
- * イントロから開いたときは、読み込み画面が本文のカードの形に縮む間に、写し（introGhosts.ts）が出して済ませるので動かさない
+ * 見出しとボタン（`[data-landing-item]`）を後ろ（md 以上では右）から順に下から上へ、背後のグラデーション
+ * （`[data-landing-fade]`）を滑らかに表示する。アニメーション開始までは `styles.css` の `.motion` で隠す。
+ * ページ全体のフェードイン（`PageTransition`）が始まってから、ロゴが配置先へ移動するのと同じ再生時間（`SLIDE_MS`）とイージングで動かす
+ * （ページが透明な間に動くと見えないうちに終了する）。
+ * イントロから開いたときは、読み込み画面が本文カードの形に縮む間にゴースト（`introGhosts.ts`）が演出を終えるため動かさない
  */
 function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
   const loaded = useLoadingDone();
@@ -78,13 +78,13 @@ function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
 }
 
 /**
- * ランディングページ。フルロゴをカードの中央に置き、その下の領域に見出しとボタンを置く。最初に開いたときは、読み込み画面の
- * イントロがロゴの置き場所へ移る。
- * - nyaw が動く OS（User-Agent で見る）では、ダウンロード（プライマリカラー）の左に、通常の色の「nyaw とは？」を置く。
- *   動かない OS では、「nyaw とは？」だけをプライマリカラーで置く。どちらも機能紹介へ移る。
- * - md 以上では、見出しを左、ボタンを右に並べる。余白は styles.css の --corner-margin-x、-y（カードが 3:2 のときは横と縦が 3:2）。
- *   md 未満では、左端にそろえ、見出しの下にボタンを横に並べる。
- * - 後ろには、丸を弱めるグラデーションを敷く。
+ * ランディングページ。フルロゴをカード中央に配置し、その下部に見出しとボタンを置く。初回表示時は読み込み画面の
+ * イントロがロゴの配置先へ移動する。
+ * - nyaw が動作する OS（User-Agent で判定）では、ダウンロード（プライマリカラー）の左に通常色の「nyaw とは？」を置く。
+ *   非対応 OS では「nyaw とは？」のみをプライマリカラーで置く。どちらも機能紹介へ遷移する。
+ * - md 以上では見出しを左、ボタンを右に並べる。余白は `styles.css` の `--corner-margin-x`、`--corner-margin-y`（カードが3:2のときは横と縦が3:2）。
+ *   md 未満では左端に揃え、見出しの下にボタンを横並びにする。
+ * - 背面には背景の円を弱めるグラデーションを敷く。
  */
 function Landing() {
   const pending = useIntroPending();
@@ -95,7 +95,7 @@ function Landing() {
   const bottom = useRef<HTMLDivElement>(null);
   useRiseIn(bottom, pending);
   usePrepareAbout(locale, pending);
-  // 2 つのボタンで共通の指定
+  // 2つのボタンで共通のプロパティー
   const common = {
     "data-landing-item": true,
     params: { locale },
@@ -119,7 +119,7 @@ function Landing() {
         data-landing-bottom
         className="isolate row-start-3 flex flex-col items-start gap-6 self-end px-(--corner-margin-x) pt-8 pb-(--corner-margin-y) md:flex-row md:items-end md:justify-between md:pt-16"
       >
-        {/* 後ろは、丸と色が紛れるので、カードの地の色へ溶かして丸を弱める（アプリのセットアップと同じ）。入れ物の下から、ボタンと下の余白の高さだけ敷く。ロゴは前に置く（z-10）ので、重なっても隠れない */}
+        {/* 背面は背景の円と色が紛れるため、カードの背景色へフェードさせて円を弱める（アプリのセットアップ画面と同じ）。コンテナ下端からボタンと下余白の高さ分だけ敷く。ロゴは前面（`z-10`）にあるため重なっても隠れない */}
         <div
           aria-hidden
           data-landing-fade

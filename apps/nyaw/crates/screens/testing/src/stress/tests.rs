@@ -16,7 +16,7 @@ fn stress_fill_stops_at_limit_and_commands_reach_spawned(cx: &mut TestAppContext
     let spawns = cx.update(|_, cx| std::mem::take(&mut cx.default_global::<PanelControl>().spawns));
     assert_eq!(spawns.len(), 5);
 
-    // 生成済みとして登録する（ビルド時に追加される ID の代替）。1 枚は閉じ済み。
+    // 生成済みとして登録する（ビルド時に追加される ID の代替）。1枚は閉じ済み。
     view.update(cx, |s, _| s.spawned.borrow_mut().extend([1, 2, 3]));
     cx.update(|_, cx| {
         let c = cx.default_global::<PanelControl>();

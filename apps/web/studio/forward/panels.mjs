@@ -65,7 +65,7 @@ function box(ctx, x, y, w, h, r, color) {
   ctx.fill();
 }
 
-// beam/src/dock.rs, bracket.rs。設定の 24 px の影を除く面から 18 px 外側。
+// `beam/src/dock.rs`、`bracket.rs`。設定パネルの24px の影を除く領域から18px 外側。
 function dockHint(theme, icon, index) {
   const ctx = surface(1012, 828);
   const strong = index !== 1;
@@ -96,8 +96,8 @@ function dockHint(theme, icon, index) {
   return plate(ctx.canvas, 1.012, 0.828, 1);
 }
 
-// 動く行のみを更新。design/src/components/slider.rs と同じ 6 px の溝、
-// 黄金比のハンドル、ホバー中とドラッグ中の 5 px の輪。
+// 動く行のみを更新。`design/src/components/slider.rs` と同じ6px の溝、
+// 黄金比のハンドル、ホバー中とドラッグ中の5px のリング。
 function sliderPlate(image, theme) {
   const ctx = surface(1024, 768);
   ctx.drawImage(image, 0, 0);
@@ -225,14 +225,14 @@ async function createController(renderer) {
   return { aim, pose };
 }
 
-// つまみを中央でつかみ、右、左、中央の順に溝に沿って動かす。
+// つまみを中央でドラッグし、右、左、中央の順に溝に沿って動かす。
 function sliderTarget(t) {
   const x = 672 + 208 * pulse(t, 0.3, 1.18, 1.4, 2.8) - 178 * pulse(t, 1.4, 2.8, 3, 3.72);
   return new V(x, 235, 0);
 }
 
-// 撮影カメラと操作する人の頭は別。立位で頭を原点に置き、+Z の面を頭に向ける。
-// libpanther/kernel/overlay/src/geometry.rs の facing と approach。
+// レンダリングカメラと操作するユーザーの頭は別。立位で頭を原点に置き、+Z 側の面を頭に向ける。
+// `libpanther/kernel/overlay/src/geometry.rs` の `facing` と `approach`。
 const eye = new V();
 const up = new V(0, 1, 0);
 const follow = 1 - (1 - 0.3) ** (120 / FPS);
@@ -240,7 +240,7 @@ const facing = (p) =>
   new THREE.Quaternion().setFromRotationMatrix(new THREE.Matrix4().lookAt(eye, p, up));
 const track = (fn) => buildPeriodicSpringTrack(fn, shotSeconds * FPS, FPS, 100, 20);
 
-// gestures/src/dock_magnet.rs と同じく、目標の位置と向きの両方に磁石を適用する。
+// `gestures/src/dock_magnet.rs` と同じく、目標の位置と向きの両方にマグネット吸着を適用する。
 function magnet(slot) {
   let stuck = true,
     jump,
@@ -276,7 +276,7 @@ function magnet(slot) {
   };
 }
 
-// 片手で面の中心をつかむ。先に手と入力を決め、そこから光線と面の姿勢を求める。
+// 片手でパネルの中心をグラブする。先に手と入力を決め、そこからレーザーとパネルの姿勢を求める。
 // タイムラインを順に積分しておき、プレビューのシークでも同じ結果を使う。
 function gesture(kind, slot) {
   const dock = kind === "dock",
@@ -334,7 +334,7 @@ function gesture(kind, slot) {
       .addScaledVector(initial, travel);
     const dir = initial.clone().applyAxisAngle(up, -0.329 * pull + sway);
     if (resize && trigger > 0.5) {
-      // hand.rs: 前進量だけ光線を短くし、位置を保って大きさだけ変える。
+      // `hand.rs`: 前進量だけレーザーを短くし、位置を保って大きさだけ変える。
       const delta = hand.clone().sub(prev).dot(dir);
       scale *= Math.exp(3 * delta);
       length -= delta;
@@ -356,7 +356,7 @@ function gesture(kind, slot) {
   });
 }
 
-// 転送動画のブラウザと同じ余白で、本文だけをスクロールする。
+// 転送動画のブラウザーと同じ余白で、本文だけをスクロールする。
 async function mirror(theme, layout) {
   const [photo, navImg] = await Promise.all([
     loadImage("./jellyfish.webp"),
@@ -418,8 +418,8 @@ export async function createPanelScene({ canvas, theme, variant }) {
       const { headSwayX, headSwayY } = headSway(t, duration);
       camera.position.set(0.11 + headSwayX, 0.155 + headSwayY, -0.07);
       camera.lookAt(sampleLoopTrack(gaze, t));
-      // pointers.rs の hide_laser。Motion::Exit（200 ms、InCubic）と
-      // Motion::Return（150 ms、OutCubic）は押下状態とは別に進む。
+      // `pointers.rs` の `hide_laser`。`Motion::Exit`（200ms、`InCubic`）と
+      // `Motion::Return`（150ms、`OutCubic`）は押下状態とは別に進む。
       const press = 0.06,
         release = 4.03;
       const held = t >= press && t < release;
@@ -495,7 +495,7 @@ export async function createPanelScene({ canvas, theme, variant }) {
       group.position.copy(pos);
       group.quaternion.copy(rotation);
       panel.scale.setScalar(scale);
-      // place_nav_bars: 下端に追従し、非固定時は目からの距離で見かけの大きさを保つ。
+      // `place_nav_bars`: 下端に追従し、非固定時は目からの距離で見かけの大きさを保つ。
       const bottom = -halfHeight * scale;
       const anchor = new V(0, bottom, 0).applyQuaternion(rotation).add(pos);
       const distance = anchor.distanceTo(eye);
@@ -554,7 +554,7 @@ export async function createPanelScene({ canvas, theme, variant }) {
     const index = slider ? 0 : Math.floor(t / shotSeconds),
       local = slider ? t : t % shotSeconds;
     renderShot(local, index, 1);
-    // 最後の 0.4 秒は次の導入に重ねる。2 カット目から先頭へも同じフェード。
+    // 最後の0.4秒は次の導入に重ねる。2カット目から先頭へも同じフェード。
     if (!slider && local > fadeStart)
       renderShot(local - shotSeconds, 1 - index, smoothstep(fadeStart, shotSeconds, local));
   }

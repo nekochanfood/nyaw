@@ -1,11 +1,11 @@
-//! プラグインのテーマ（`themes/<ID>.toml`）。nyaw の画面全体のテーマで、1 つのファイルが 1 つのテーマになる。ファイルには
-//! 名前、明暗、パーソナルカラーを使うか、種類、役割の色（tokens.json の名前）を書く。書かなかった役割は、明暗が同じ
-//! 組み込みのテーマの色のまま。色の組み合わせは検査しない（どんな配色にするかは、テーマの作者に任せる）。ファイルの形の
-//! 誤り（知らない役割、色の書き方など）だけを、読み込みの失敗にする。
+//! プラグインのテーマ（`themes/<ID>.toml`）。nyaw の画面全体のテーマで、1つのファイルが1つのテーマになる。ファイルには
+//! 名前、明暗、パーソナルカラーを使うか、グループ、役割の色（`tokens.json` の名前）を書く。省略した役割は明暗が同じ
+//! 組み込みテーマの色になる。色の組み合わせは検査しない（配色はテーマ作者に委ねる）。ファイルの形式の
+//! 誤り（未知の役割、色の書式など）のみを読み込み失敗にする。
 
 use design::{Mode, Scheme};
 
-/// 1 つのプラグインが持てるテーマのファイルの数と、テーマの ID と名前（種類の名前も）の長さ（バイト）。
+/// 1つのプラグインが持てるテーマファイル数と、テーマ ID・名前（グループ名も含む）の長さ上限（バイト）。
 const MAX_THEMES: usize = 32;
 const MAX_ID: usize = 64;
 const MAX_NAME: usize = 256;
@@ -17,7 +17,7 @@ pub struct PluginTheme {
     pub id: String,
     /// 選ぶ画面に出す名前。
     pub name: String,
-    /// 種類の名前。選ぶ画面で、同じ種類のテーマを 1 つの見出しにまとめる。
+    /// グループ名。選択画面で同じグループのテーマを1つの見出しにまとめる。
     pub group: Option<String>,
     pub scheme: Scheme,
 }
@@ -44,7 +44,7 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginTheme>, Stri
         if ids.len() >= MAX_THEMES {
             return Err(format!("too many themes (at most {MAX_THEMES})"));
         }
-        // パッケージの中で、違う項目が同じパスになることがあるので、同じ ID は 1 つに限る。
+        // パッケージ内で異なるエントリーが同じパスになり得るため、同じ ID は1つに限る。
         if ids.contains(&id) {
             return Err(format!("{path}: the theme id {id:?} is used twice"));
         }
@@ -58,8 +58,8 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginTheme>, Stri
     Ok(themes)
 }
 
-/// ファイル 1 つを読む。以前の形式（`[dark]` と `[light]` に色を書く）なら、ダーク（`<ID>`）とライト（`<ID>-light`）の
-/// 2 つのテーマになる。
+/// ファイル1つを読む。以前の形式（`[dark]` と `[light]` に色を書く）なら、ダーク（`<ID>`）とライト（`<ID>-light`）の
+/// 2つのテーマになる。
 fn parse(id: &str, text: &str) -> Result<Vec<PluginTheme>, String> {
     let table: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
     let string = |key: &str| match table.get(key) {
@@ -180,7 +180,7 @@ mod tests {
         assert!(themes[0].scheme.personal_color);
     }
 
-    /// 以前の形式（ダークとライトを 1 つのファイルに書く）は、2 つのテーマになる。
+    /// 以前の形式（ダークとライトを1つのファイルに書く）は、2つのテーマになる。
     #[test]
     fn the_former_format_becomes_two_themes() {
         let text = "name = \"Ocean\"\n[dark]\nbackground = \"#0a1420\"\n";
@@ -228,8 +228,8 @@ mod tests {
         }
     }
 
-    /// 同梱のテーマは、組み込みのテーマと同じ規則（tokens.json）で見分けられる。文字の下限は 4.5 まで緩める。元の配色のまま
-    /// 使う色（`KEPT`）どうしの組は見ない。
+    /// 同梱テーマは組み込みテーマと同じ規則（`tokens.json`）で判別できる。文字の下限は4.5まで緩める。元の配色のまま
+    /// 使う色（`KEPT`）同士のペアは見ない。
     #[test]
     fn the_bundled_themes_are_legible() {
         const KEPT: [&str; 5] = [
@@ -255,7 +255,7 @@ mod tests {
             for kind in ["contrast", "surface", "distinct"] {
                 for rule in tokens[kind].as_array().unwrap() {
                     let (fg, bg) = (rule["fg"].as_str().unwrap(), rule["bg"].as_str().unwrap());
-                    // キーの地は、背景がほぼ黒のテーマでは背景より暗くできない。
+                    // キーの背景は、背景がほぼ黒のテーマでは背景より暗くできない。
                     let kept = KEPT.contains(&fg) && KEPT.contains(&bg);
                     if kept || (fg, bg) == ("key-deck", "background") {
                         continue;
@@ -272,7 +272,7 @@ mod tests {
         assert!(bad.is_empty(), "{}", bad.join("\n"));
     }
 
-    /// 色の組み合わせは検査しない（文字と同じ色の地でも読み込む）。
+    /// 色の組み合わせは検査しない（文字と同じ色の背景でも読み込む）。
     #[test]
     fn colors_are_not_checked_for_contrast() {
         let same = format!(

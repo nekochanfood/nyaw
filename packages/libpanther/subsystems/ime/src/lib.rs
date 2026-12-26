@@ -2,7 +2,7 @@
 //! OS の IME やほかのアプリの入力には関わらない。
 //!
 //! 変換エンジンは OS ごとに異なる（[`Backend`] の実装）。Linux では、このアプリ専用に起動した fcitx5 を使う。Windows では、
-//! 同梱の mozc（日本語）、Rime（中国語）、libhangul（韓国語）を使う。
+//! 同梱の Mozc（日本語）、Rime（中国語）、libhangul（韓国語）を使う。
 //! エンジンとのやり取りはワーカースレッドが行い、呼び出し側は [`Command`] を送り、[`Event`] を後で受け取る。
 
 use std::{
@@ -40,7 +40,7 @@ use windows as platform;
 use settings::Store;
 pub use settings::{Choice, Dictionary, Edit, Learning, OFF, ON, Reading, Settings, Word};
 
-/// 変換エンジン（日本語の mozc、中国語の拼音など）。
+/// 変換エンジン（日本語の Mozc、中国語の拼音など）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Engine {
     /// エンジンの ID（設定に保存し、[`Command::Begin`] に渡す）。OS ごとに異なる。
@@ -53,7 +53,7 @@ pub struct Engine {
     pub letters: &'static str,
 }
 
-/// 利用者がデスクトップの入力メソッドに登録している項目。
+/// ユーザーがデスクトップの入力メソッドに登録している項目。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Registered {
     /// 変換エンジン（[`Engine::id`]）。配列だけの項目では `None`。
@@ -62,13 +62,13 @@ pub struct Registered {
     pub layout: (String, String),
 }
 
-/// 利用者がデスクトップの fcitx5 に登録しているキーボードと変換エンジン。登録の順に並べる。設定のファイルを読むだけで、変えない。
+/// ユーザーがデスクトップの fcitx5 に登録しているキーボードと変換エンジン。登録の順に並べる。設定のファイルを読むだけで、変えない。
 /// fcitx5 を使っていないか、読めなければ空。
 pub fn registered() -> Vec<Registered> {
     platform::registered()
 }
 
-/// エンジンに渡す打鍵。物理キーは含めないので、キーの並びを持たない入力（フリックなど）からも作れる。
+/// エンジンに渡すキー入力。物理キーは含めないので、キーの並びを持たない入力（フリックなど）からも作れる。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Key {
     /// 修飾キーを反映した X11 の keysym（[`keysym`]）。文字のキーは [`keysym::of_char`] で得る。
@@ -77,16 +77,16 @@ pub struct Key {
     pub control: bool,
     pub alt: bool,
     pub super_key: bool,
-    /// 呼び出し側が打鍵ごとに付ける番号。エンジンが使わなかった打鍵を [`Update::unused`] で返すときに使う。
+    /// 呼び出し側がキー入力ごとに付ける番号。エンジンが使わなかったキー入力を [`Update::unused`] で返すときに使う。
     pub serial: u64,
 }
 
-/// ワーカーへの依頼。送った順に処理する。
+/// ワーカーへの要求。送った順に処理する。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
     /// 使えるエンジンを調べる（[`Event::Engines`] を返す）。
     List,
-    /// 入力 `session` を始め、以後の打鍵をエンジン `engine` で変換する。前の入力の変換中の文字列は捨てる。
+    /// 入力 `session` を始め、以後のキー入力をエンジン `engine` で変換する。前の入力の変換中の文字列は捨てる。
     Begin {
         session: u64,
         engine: String,
@@ -96,7 +96,7 @@ pub enum Command {
     Key(Key),
     /// [`State::candidates`] の、位置 `index` の候補を選ぶ。`serial` は [`Key::serial`] と共通の番号。
     ///
-    /// `candidate` には、選んだときに表示していた候補の文字列を渡す。先に送った打鍵で一覧が変わり、その位置の候補が
+    /// `candidate` には、選んだときに表示していた候補の文字列を渡す。先に送ったキー入力で一覧が変わり、その位置の候補が
     /// 違っていれば、選ばずに今の状態を返す。古い一覧から選んだ位置で、別の候補を確定しないためである。
     Select {
         index: usize,
@@ -105,7 +105,7 @@ pub enum Command {
     },
     /// 続きの候補を読み足す（[`State::more`]）。
     More,
-    /// 入力を終え、変換中の文字列を捨てる。以後の打鍵は、次の [`Command::Begin`] まで変換しない。
+    /// 入力を終え、変換中の文字列を捨てる。以後のキー入力は、次の [`Command::Begin`] まで変換しない。
     ///
     /// 終える前に、エンジンが後から変えた結果（[`Update::serial`] の無いもの）があれば、それを届けてから、`serial` を
     /// 付けた [`Update::ended`] を届ける。呼び出し側は、それを受け取ってから変換中の文字列を入力欄へ入れれば、後から
@@ -114,13 +114,13 @@ pub enum Command {
         serial: u64,
     },
     /// エンジンを終了し、このアプリに保存した学習の内容を、すべてのエンジンについて消す。変換中の文字列は確定する。以後の
-    /// 打鍵は、次の [`Command::Begin`] まで変換しない。
+    /// キー入力は、次の [`Command::Begin`] まで変換しない。
     Forget,
     /// エンジン `engine` の設定を調べる（[`Event::Settings`] を返す）。
     Settings {
         engine: String,
     },
-    /// エンジン `engine` の設定を変える。変えた後の設定が [`Event::Settings`] で届く。変換中の文字列と以後の打鍵の扱いは
+    /// エンジン `engine` の設定を変える。変えた後の設定が [`Event::Settings`] で届く。変換中の文字列と以後のキー入力の扱いは
     /// [`Command::Forget`] と同じ。
     Edit {
         engine: String,
@@ -141,16 +141,16 @@ pub struct Segment {
 pub struct State {
     pub preedit: Vec<Segment>,
     pub candidates: Vec<String>,
-    /// 候補の説明（mozc の「今日の日付」、漢字の意味など）。`candidates` と同じ位置の候補のもので、無い候補は空。
+    /// 候補の説明（Mozc の「今日の日付」、漢字の意味など）。`candidates` と同じ位置の候補のもので、無い候補は空。
     /// 説明を出さないエンジンでは、候補より短い（空の）こともある。
     pub notes: Vec<String>,
     /// 選んでいる候補の位置。予測の候補のように、まだ選んでいなければ `None`。
     pub selected: Option<usize>,
     /// [`Command::More`] で読み足せる候補がある。
     pub more: bool,
-    /// 変換中の文字列（[`State::text`]）の中の、カーソルの位置（バイト単位）。エンジンが知らせなければ `None`。
+    /// 変換中の文字列（[`State::text`]）の中の、カーソルの位置（バイト単位）。エンジンが通知しなければ `None`。
     pub cursor: Option<usize>,
-    /// エンジンが候補の一覧を開いている。mozc は、変換しただけでは開かず、もう一度スペースを押すと開く。ほかのエンジンでは、
+    /// エンジンが候補の一覧を開いている。Mozc は、変換しただけでは開かず、もう一度スペースを押すと開く。ほかのエンジンでは、
     /// 候補があるあいだ開いている。
     pub listing: bool,
 }
@@ -171,16 +171,16 @@ pub struct Mode {
     pub direct: bool,
 }
 
-/// 依頼を 1 つ処理した結果。変換中は、依頼が無くてもエンジンが後から変えた結果（打った後に進む変換など）が届く。
+/// 要求を1つ処理した結果。変換中は、要求が無くてもエンジンが後から変えた結果（打った後に進む変換など）が届く。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Update {
     /// [`Command::Begin`] の番号。入力欄を移った後に届いた古い結果を捨てるのに使う。
     pub session: u64,
     /// 確定した文字列。入力欄へ入れる。
     pub commit: String,
-    /// 打鍵か候補の選択の結果なら、その番号（[`Key::serial`]）。どこまで結果が届いたかが分かる。
+    /// キー入力か候補の選択の結果なら、その番号（[`Key::serial`]）。どこまで結果が届いたかが分かる。
     pub serial: Option<u64>,
-    /// エンジンが使わなかった打鍵の [`Key::serial`]。`commit` を入れた後に、呼び出し側が処理する。
+    /// エンジンが使わなかったキー入力の [`Key::serial`]。`commit` を入れた後に、呼び出し側が処理する。
     pub unused: Option<u64>,
     pub state: State,
     /// [`Command::End`] への応答。このセッションの結果は、これより後には届かない。`state` は使わない（前に届いた
@@ -204,11 +204,11 @@ pub enum Event {
     Settings(Settings),
 }
 
-/// 1 回の呼び出しの結果（[`Update`] のうち、エンジンが決めるもの）。
+/// 1回の呼び出しの結果（[`Update`] のうち、エンジンが決めるもの）。
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Outcome {
     commit: String,
-    /// 打鍵をエンジンが使った。
+    /// キー入力をエンジンが使った。
     used: bool,
     state: State,
 }
@@ -216,12 +216,12 @@ struct Outcome {
 pub type Error = Box<dyn std::error::Error + Send + Sync>;
 pub type Result<T> = std::result::Result<T, Error>;
 
-/// 打鍵の結果は受け取ったが、その後でエンジンが応答しなくなった（[`Backend::key`] の `Err`）。受け取った分は返す。
+/// キー入力の結果は受け取ったが、その後でエンジンが応答しなくなった（[`Backend::key`] の `Err`）。受け取った分は返す。
 #[derive(Debug)]
 struct Interrupted {
     commit: String,
     used: bool,
-    /// 打鍵の結果に含まれていた、変換中の文字列。含まれていなければ `None`（前の表示のまま）。
+    /// キー入力の結果に含まれていた、変換中の文字列。含まれていなければ `None`（前の表示のまま）。
     preedit: Option<String>,
 }
 
@@ -235,9 +235,9 @@ impl std::error::Error for Interrupted {}
 
 /// エンジンとのやり取り。どの呼び出しもワーカースレッドから行い、結果が出るまで戻らない。`Err` はエンジンを続けて使えない
 /// 異常（落ちた、応答しない）を表し、呼び出し側は実装を破棄して（[`Backend::recovers`] を除く）、次に必要になったときに
-/// 起動し直す。
+/// 再起動する。
 trait Backend {
-    /// エンジンがまだ動いている。終了していれば、ワーカーは次の `Begin` で起動し直す。
+    /// エンジンがまだ動いている。終了していれば、ワーカーは次の `Begin` で再起動する。
     fn alive(&mut self) -> bool {
         true
     }
@@ -272,7 +272,7 @@ trait Backend {
         Err(format!("{engine} cannot set {id} to {value}").into())
     }
     /// `Err` を返した後も使える。いくつかのエンジンを別々のプロセスで動かす実装は、異常のあったプロセスだけを捨て、ほかの
-    /// エンジンを使い続ける（次に使うときに、捨てたものを起動し直す）。
+    /// エンジンを使い続ける（次に使うときに、捨てたものを再起動する）。
     fn recovers(&mut self) -> bool {
         false
     }
@@ -312,14 +312,14 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
                 return Store::remove(dir, key, word);
             }
             let word = dictionary.word(&word.text, &word.reading, &word.kind);
-            // エンジンの辞書に書けない単語は、登録できたように見せない（失敗を画面に知らせる）。
+            // エンジンの辞書に書けない単語は、登録できたように見せない（失敗を画面に通知する）。
             let word = word.filter(|w| platform::writable(key, w));
             Store::add(dir, key, word.ok_or("the word cannot be registered")?)
         }
         (Edit::Forget, engine) => {
-            // 画面が消せると示したエンジンだけ（ワーカーがエンジンに尋ねて確かめる）。ほかの ID では、学習でないものを
+            // 画面が消せると示したエンジンだけ（ワーカーがエンジンに照会して確認する）。ほかの ID では、学習でないものを
             // 消し得る。学習するかを選べる表形式のエンジン（Linux の五筆など）は、まだ学習した内容が無くても画面が消せると
-            // 示す（エンジンに尋ねて分かる）。置き場が名前で決まるエンジンは、置き場に何も無ければ、消すものも無い
+            // 示す（エンジンに照会して分かる）。置き場が名前で決まるエンジンは、置き場に何も無ければ、消すものも無い
             // （`learning` が `Own` でないのは、置き場に何も無いとき）。置き場を持たない ID と共有するエンジンは断る。
             if let Some(engine) = engine {
                 let own = match platform::learning(dir, engine) {
@@ -345,7 +345,7 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
             let learned = platform::learned(dir, engine)?;
             // エンジンが自分でもロックを取る保存先（Windows の同梱のエンジン）は、アプリが落ちた後もエンジンが学習を書き出して
             // いることがある。書き出し終えるまで、どれも消さない。ロックのファイルは残す（開いたまま消すと、フォルダーを
-            // 消せない）。1 つのエンジンの学習だけを消すときは、学習がその保存先の中にあるので、学習を含むフォルダーも調べる。
+            // 消せない）。1つのエンジンの学習だけを消すときは、学習がその保存先の中にあるので、学習を含むフォルダーも調べる。
             let mut saving: Vec<(PathBuf, File)> = Vec::new();
             for path in &learned {
                 for at in path
@@ -393,17 +393,17 @@ pub struct Ime {
     commands: Sender<Command>,
     events: Receiver<Event>,
     worker: Option<thread::JoinHandle<()>>,
-    /// ドロップした。ワーカーは、残っている依頼を処理せずにエンジンを終了する。
+    /// ドロップした。ワーカーは、残っている要求を処理せずにエンジンを終了する。
     stop: Arc<AtomicBool>,
-    /// ワーカーに届かなかった依頼に、エンジンが無いときと同じ結果を返すための送信側。
+    /// ワーカーに届かなかった要求に、エンジンが無いときと同じ結果を返すための送信側。
     fallback: Sender<Event>,
-    /// 始めている入力（[`Command::Begin`]）。ワーカーに届かなかった依頼の結果に付ける。
+    /// 始めている入力（[`Command::Begin`]）。ワーカーに届かなかった要求の結果に付ける。
     session: Mutex<Option<u64>>,
 }
 
 impl Drop for Ime {
     fn drop(&mut self) {
-        // 未処理の依頼よりも、エンジンの終了（辞書の書き出し）を先にする。
+        // 未処理の要求よりも、エンジンの終了（辞書の書き出し）を先にする。
         self.stop.store(true, Ordering::Relaxed);
         self.commands = mpsc::channel().0;
         let deadline = Instant::now() + STOP_TIMEOUT;
@@ -423,7 +423,7 @@ impl Ime {
         Self::start_at(os::config_dir().map(|d| d.join("ime")))
     }
 
-    /// [`Ime::start`] と同じだが、学習した内容と設定を利用者の設定の保存先ではなく `dir` に置く。試験で、利用者の学習や
+    /// [`Ime::start`] と同じだが、学習した内容と設定をユーザーの設定の保存先ではなく `dir` に置く。テストで、ユーザーの学習や
     /// 辞書を使ったり変えたりしないようにする。
     pub fn start_in(dir: PathBuf) -> Self {
         Self::start_at(Some(dir))
@@ -466,7 +466,7 @@ impl Ime {
         let (sender, events) = mpsc::channel();
         let fallback = sender.clone();
         let stopping = stop.clone();
-        // 起動できなければ、受信側ごと捨てられ、依頼は `send` がその場で返す。
+        // 起動できなければ、受信側ごと捨てられ、要求は `send` がその場で返す。
         let worker = thread::Builder::new()
             .name("ime".into())
             .spawn(move || run(start, change, received, sender, &stopping));
@@ -482,7 +482,7 @@ impl Ime {
         }
     }
 
-    /// エンジンを使わず、`Sender` に送った [`Event`] をそのまま返す（E2E・見本用）。依頼は `Receiver` に届く。
+    /// エンジンを使わず、`Sender` に送った [`Event`] をそのまま返す（E2E・サンプル用）。要求は `Receiver` に届く。
     /// [`Command::End`] には、[`Update::ended`] をすぐに返す。
     pub fn fixed() -> (Self, Receiver<Command>, Sender<Event>) {
         let (commands, received) = mpsc::channel();
@@ -498,7 +498,7 @@ impl Ime {
         (ime, received, sender)
     }
 
-    /// 依頼をワーカーへ送る（待たない）。ワーカーが動いていなければ、エンジンが無いときと同じ結果をすぐ返す。
+    /// 要求をワーカーへ送る（待たない）。ワーカーが動いていなければ、エンジンが無いときと同じ結果をすぐ返す。
     pub fn send(&self, command: Command) {
         let mut session = self.session.lock().unwrap_or_else(|e| e.into_inner());
         let ended = match &command {
@@ -510,7 +510,7 @@ impl Ime {
             Command::End { serial } => Some(*serial),
             _ => None,
         };
-        // 見本（[`Ime::fixed`]）にはワーカーが無いので、入力を終えたことは自分で返す。
+        // サンプル（[`Ime::fixed`]）にはワーカーが無いので、入力を終えたことは自分で返す。
         let command = match self.commands.send(command) {
             Ok(()) if self.worker.is_some() => return,
             Ok(()) => match end {
@@ -589,15 +589,15 @@ fn unavailable(engine: &str) -> Settings {
     }
 }
 
-/// 学習した内容（`dir`）を使うプロセスを 1 つにするロックの、ファイルの名前。
+/// 学習した内容（`dir`）を使うプロセスを1つにするロックの、ファイルの名前。
 const LOCK: &str = "lock";
 
 /// `dir` に置く学習した内容を、このプロセスだけが使えるようにする。返したファイルを閉じるまでロックを持つ。
 ///
-/// 同じ利用者がアプリを 2 つ起動すると、エンジンも 2 つ起動し、後から終了した方が、先に終了した方の書き出した内容を
+/// 同じユーザーがアプリを2つ起動すると、エンジンも2つ起動し、後から終了した方が、先に終了した方の書き出した内容を
 /// 上書きする。そのため、後から起動した方は `Err` を返し、エンジンを起動しない（変換せずに入力する）。ロックは OS が
 /// 管理するので、アプリが落ちたときも残らない。アプリが落ちた後もエンジンは学習を書き出すので、エンジンが終わるまでは
-/// エンジンもロックを持つ（Linux では fcitx5 の子の番のプロセスがこのファイルを持ち、Windows では mozc が保存先に自分のロックを取る）。
+/// エンジンもロックを持つ（Linux では fcitx5 の子の番のプロセスがこのファイルを持ち、Windows では Mozc が保存先に自分のロックを取る）。
 fn lock(dir: &Path) -> Result<File> {
     std::fs::create_dir_all(dir)?;
     lock_file(&dir.join(LOCK))
@@ -627,8 +627,8 @@ fn lock_file(path: &Path) -> Result<File> {
 ///
 /// 学習を消すとき、保存先そのものがほかの場所へのリンクなら、消さずに `Err` を返す。
 ///
-/// `held` は、終了したエンジンが持っていたロック。外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスが
-/// エンジンを使い、消すように頼んだ後に覚えた内容まで消すことがあるためである。
+/// `held` は、終了したエンジンが持っていたロック。外さずに引き継ぐ。外してから再取得すると、その間にほかのプロセスが
+/// エンジンを使い、消すように要求した後に記録した内容まで消すことがあるためである。
 fn change_alone(dir: &Path, engine: Option<&str>, edit: &Edit, held: Option<File>) -> Result<()> {
     // まだ何も無ければ、消すものも無い（ロックのためにフォルダーを作らない）。調べられなかった（親を読めないなど）
     // ときは、消せたことにしない。
@@ -718,7 +718,7 @@ fn discard(backend: &mut Option<Box<dyn Backend>>, kept: &mut Option<File>) -> b
     true
 }
 
-/// 今のモードを、前に知らせたものと比べ、変わっていれば [`Event::Mode`] で知らせる。
+/// 今のモードを、前に通知したものと比べ、変わっていれば [`Event::Mode`] で通知する。
 fn report_mode(
     backend: &Option<Box<dyn Backend>>,
     mode: &mut Option<Mode>,
@@ -730,7 +730,7 @@ fn report_mode(
     }
 }
 
-/// ワーカーの本体。[`Ime`] がドロップされるまで、依頼を順に処理する。
+/// ワーカーの本体。[`Ime`] がドロップされるまで、要求を順に処理する。
 fn run(
     mut start: impl FnMut() -> Result<Box<dyn Backend>>,
     mut change: impl FnMut(Option<&str>, &Edit, Option<File>) -> Result<()>,
@@ -742,14 +742,14 @@ fn run(
     // 始めている入力と、最後に返した状態。
     let mut session: Option<u64> = None;
     let mut shown = State::default();
-    // 最後に知らせた入力モード。
+    // 最後に通知した入力モード。
     let mut mode: Option<Mode> = None;
-    // 使っていたエンジンが落ちた。次の `Begin` まで起動し直さない。
+    // 使っていたエンジンが落ちた。次の `Begin` まで再起動しない。
     let mut failed = false;
-    // 落ちたエンジンが持っていたロック（[`stop_engine`]）。エンジンを起動し直すか、学習を消すまで持つ。
+    // 落ちたエンジンが持っていたロック（[`stop_engine`]）。エンジンを再起動するか、学習を消すまで持つ。
     let mut kept: Option<File> = None;
     loop {
-        // 変換中だけ、依頼を待つ間にも、エンジンが後から変えた結果を受け取る。
+        // 変換中だけ、要求を待つ間にも、エンジンが後から変えた結果を受け取る。
         let received = match session.is_some() && shown != State::default() {
             true => commands.recv_timeout(POLL_INTERVAL),
             false => commands.recv().map_err(RecvTimeoutError::from),
@@ -762,16 +762,16 @@ fn run(
         if stop.load(Ordering::Relaxed) {
             return;
         }
-        // エンジンを起動するのは、一覧、入力の開始、設定だけにする。落ちたエンジンを打鍵のたびに起動し直さない。一覧は、
-        // 落ちた後には起動し直さない（起動を待つ間、後の打鍵の結果が遅れる）。1 つのエンジンの学習を消すときも、
-        // 消せるか（学習の置き場）をエンジンに尋ねるので、先に起動する。
+        // エンジンを起動するのは、一覧、入力の開始、設定だけにする。落ちたエンジンをキー入力のたびに再起動しない。一覧は、
+        // 落ちた後には再起動しない（起動を待つ間、後のキー入力の結果が遅れる）。1つのエンジンの学習を消すときも、
+        // 消せるか（学習の置き場）をエンジンに照会するので、先に起動する。
         let starts = match &command {
             Some(Command::Begin { .. } | Command::Settings { .. }) => true,
             Some(Command::Edit { edit, .. }) => matches!(edit, Edit::Set { .. } | Edit::Forget),
             Some(Command::List) => !failed,
             _ => false,
         };
-        // 入力の開始の前に終了していたエンジンは、その開始で起動し直す（使ってから落ちたと分かるのを待たない）。
+        // 入力の開始の前に終了していたエンジンは、その開始で再起動する（使ってから落ちたと分かるのを待たない）。
         if matches!(command, Some(Command::Begin { .. }))
             && backend.as_mut().is_some_and(|b| !b.alive())
         {
@@ -785,7 +785,7 @@ fn run(
         };
         if backend.is_none() && starts {
             failed = false;
-            // 起動するエンジンが、自分でロックを取り直す。
+            // 起動するエンジンが、自分でロックを再取得する。
             drop(kept.take());
             backend = start();
         }
@@ -817,7 +817,7 @@ fn run(
                 }
             }
         }
-        // このあいだにエンジンを止めて起動し直した（入力を始めていなくても、モードを知らせ直す）。
+        // このあいだにエンジンを止めて再起動した（入力を始めていなくても、モードを通知し直す）。
         let mut restarted = false;
         let outcome = match (&mut backend, command) {
             (Some(b), None) => match b.poll().transpose() {
@@ -880,7 +880,7 @@ fn run(
                     failed |= discard(backend, &mut kept);
                 }
                 shown = State::default();
-                // エンジンが止まったなら、終えたことを知らせる前に、モードが無くなったことを知らせる。
+                // エンジンが止まったなら、終えたことを通知する前に、モードが無くなったことを通知する。
                 if backend.is_none() {
                     report_mode(backend, &mut mode, &events);
                 }
@@ -916,7 +916,7 @@ fn run(
             (backend, Some(Command::Edit { engine, edit })) => {
                 // 変換中の文字列は確定するので、エンジンにも残さない（好みを変えられなかったときも）。
                 let mut stopped = false;
-                // 学習は、画面が消せると示したのと同じ区分（エンジンに尋ねた学習の置き場）で消すかを決める。置き場が
+                // 学習は、画面が消せると示したのと同じ区分（エンジンに照会した学習の置き場）で消すかを決める。置き場が
                 // 名前で決まるエンジンでは、ない ID も、置き場に何も無いだけに見えるためである。
                 let learns = matches!(edit, Edit::Forget)
                     && ask(backend, &engine).0.learning == Learning::Own;
@@ -944,13 +944,13 @@ fn run(
                     discard(backend, &mut kept);
                 }
                 if backend.is_none() {
-                    // 起動するエンジンが、自分でロックを取り直す。
+                    // 起動するエンジンが、自分でロックを再取得する。
                     drop(kept.take());
                     *backend = start();
                     restarted = true;
                 }
-                // 変更の成否と、その後にエンジンを起動し直せたか（`unavailable`）は分けて返す。保存や消去は、
-                // 起動し直せなくても済んでいる。
+                // 変更の成否と、その後にエンジンを再起動できたか（`unavailable`）は分けて返す。保存や消去は、
+                // 再起動できなくても済んでいる。
                 let (mut settings, stopped) = ask(backend, &engine);
                 settings.failed |= edited.is_err();
                 let _ = events.send(Event::Settings(settings));
@@ -969,7 +969,7 @@ fn run(
                     index, candidate, ..
                 }),
             ) if session.is_some() => {
-                // 表示していた一覧と違えば選ばない。今の状態を返し、呼び出し側に一覧を描き直させる。
+                // 表示していた一覧と違えば選ばない。今の状態を返し、呼び出し側に一覧を再描画させる。
                 if shown.candidates.get(index) == Some(&candidate) {
                     Some(b.select(index))
                 } else {
@@ -987,7 +987,7 @@ fn run(
             Some(Err(e)) => {
                 logger::warn!("the input method engine stopped", error = e);
                 failed |= discard(&mut backend, &mut kept);
-                // 打鍵の結果を受け取った後に止まったなら、その結果は使う。
+                // キー入力の結果を受け取った後に止まったなら、その結果は使う。
                 if let Some(partial) = e.downcast_ref::<Interrupted>() {
                     let preedit = partial.preedit.clone().unwrap_or_else(|| shown.text());
                     Outcome {
@@ -1010,8 +1010,8 @@ fn run(
             ..outcome
         };
         shown = outcome.state.clone();
-        // 結果より先に知らせ、結果を受け取った時点で、その打鍵の後のモードが分かるようにする。入力を始めていない
-        // ときも、エンジンが止まるか起動し直したなら知らせる（学習の消去や設定の変更、一覧での異常）。
+        // 結果より先に通知し、結果を受け取った時点で、そのキー入力の後のモードが分かるようにする。入力を始めていない
+        // ときも、エンジンが止まるか再起動したなら通知する（学習の消去や設定の変更、一覧での異常）。
         if session.is_some() || backend.is_none() || restarted {
             report_mode(&backend, &mut mode, &events);
         }
@@ -1031,8 +1031,8 @@ fn run(
     }
 }
 
-/// 止まったエンジンを終了させ、持っていたロックは `kept` に残す（[`Backend::release`]）。外すと、次にエンジンを起動し直す
-/// か学習を消すまでの間に、ほかのプロセスが同じ学習を使って書き出すことがあり、その後で消すと、そのプロセスが覚えた
+/// 止まったエンジンを終了させ、持っていたロックは `kept` に残す（[`Backend::release`]）。外すと、次にエンジンを再起動する
+/// か学習を消すまでの間に、ほかのプロセスが同じ学習を使って書き出すことがあり、その後で消すと、そのプロセスが記録した
 /// 内容まで消すためである。
 fn stop_engine(backend: &mut Option<Box<dyn Backend>>, kept: &mut Option<File>) {
     if let Some(engine) = backend.take() {

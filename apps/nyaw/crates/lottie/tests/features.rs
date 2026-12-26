@@ -1,8 +1,8 @@
-//! Lottie のすべての機能を使った 1 つのファイル（`features.json`）を再生し、機能ごとに画素を確かめる。
+//! Lottie のすべての機能を使った1つのファイル（`features.json`）を再生し、機能ごとにピクセルを確認する。
 //!
-//! `features.json` は、1 つの機能だけを使う 40 × 40 のプリコンポを並べた、普通の Lottie である（lottie-web でも再生できる）。
-//! [`CASES`] は、プリコンポの名前ごとに、効いているときの画素の色と、その機能を外す変更を持つ。外したファイルでは
-//! 同じ検査が落ちることも確かめるので、機能が効いていないのに通る検査は書けない。機能を増やすときは、`features.json` の
+//! `features.json` は、1つの機能だけを使う40×40のプリコンポを並べた、普通の Lottie である（`lottie-web` でも再生できる）。
+//! [`CASES`] は、プリコンポの名前ごとに、効いているときのピクセルの色と、その機能を外す変更を持つ。外したファイルでは
+//! 同じ検査が落ちることも確認するので、機能が効いていないのに通る検査は書けない。機能を増やすときは、`features.json` の
 //! `assets` と `layers`、[`CASES`]、必要なら [`INVENTORY`] に足す。
 
 use std::collections::{BTreeSet, HashMap};
@@ -23,7 +23,7 @@ const WHITE: Color = [1.; 4];
 const BLACK: Color = [0., 0., 0., 1.];
 const CLEAR: Color = [0.; 4];
 
-/// 機能の名前、確かめる画素（フレーム、x、y、色）、機能を外す変更（JSON の場所と、入れる値。空なら消す）。
+/// 機能の名前、確認するピクセル（フレーム、x、y、色）、機能を外す変更（JSON の場所と、入れる値。空なら消す）。
 type Case = (
     &'static str,
     &'static [(f64, u32, u32, Color)],
@@ -299,7 +299,7 @@ const CASES: &[Case] = &[
     ("expression-text", &[(0., 15, 20, RED), (10., 15, 20, CLEAR), (10., 5, 20, RED)], &[("layers/0/t/d/x", "")]),
 ];
 
-/// 1 つの機能の大きさ。
+/// 1つの機能の大きさ。
 const CELL: u32 = 40;
 
 /// 違う色とみなす、成分の差。
@@ -314,7 +314,7 @@ fn is_part(asset: &Value) -> bool {
     asset["id"].as_str().unwrap().starts_with("part-")
 }
 
-/// `(x, y)` から始まる 1 つの機能で、期待と違う画素。
+/// `(x, y)` から始まる1つの機能で、期待と違うピクセル。
 fn wrong(
     at: &[(f64, u32, u32, Color)],
     corner: (u32, u32),
@@ -330,7 +330,7 @@ fn wrong(
         .collect()
 }
 
-/// 全機能のファイルを 1 回で再生し、どの機能も効いていることを確かめる。
+/// 全機能のファイルを1回で再生し、どの機能も効いていることを確認する。
 #[test]
 fn every_feature_shows_in_the_file() {
     let file = read();
@@ -403,7 +403,7 @@ fn patch(root: &mut Value, path: &str, value: &str) {
     }
 }
 
-/// ファイルの機能と検査が、1 つずつ対応する。
+/// ファイルの機能と検査が、1つずつ対応する。
 #[test]
 fn every_feature_in_the_file_has_a_check() {
     let file = read();
@@ -420,7 +420,7 @@ fn every_feature_in_the_file_has_a_check() {
     assert_eq!(placed, checked, "並べた機能と検査が合わない");
 }
 
-/// Lottie の仕様（lottie-spec と lottie-docs）で選べる値。物の種類、項目の名前、値の並び。
+/// Lottie の仕様（`lottie-spec` と `lottie-docs`）で選べる値。物の種類、項目の名前、値の並び。
 #[rustfmt::skip]
 const INVENTORY: &[(&str, &str, &str)] = &[
     ("layer", "ty", r#"[0, 1, 2, 3, 4, 5, 6, 13, 15]"#),
@@ -627,7 +627,7 @@ fn unsupported_features_are_rejected() {
     }
 }
 
-/// 外のファイルの画像は、呼び出し側が中身を渡せば描ける。
+/// 外のファイルの画像は、呼び出し側が内容を渡せば描ける。
 #[test]
 fn outside_images_are_loaded_by_the_caller() {
     let file = read();
@@ -663,7 +663,7 @@ fn decode(text: &str) -> Vec<u8> {
     out
 }
 
-/// 古い書き出し元の、色が 0〜255 で、パスを閉じるかどうかが外に書かれたファイルも読む。
+/// 古い書き出し元の、色が0〜255で、パスを閉じるかどうかが外に書かれたファイルも読む。
 #[test]
 fn old_files_are_upgraded() {
     let json = json!({

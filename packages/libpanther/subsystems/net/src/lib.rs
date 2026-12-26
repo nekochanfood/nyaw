@@ -1,6 +1,6 @@
 //! Layer 1 Subsystems: プラグインの通信（HTTP(S)、WebSocket、OSCQuery）。上位層（`plugins`）は通信の API を直接使わず、ここの関数を呼ぶ。
-//! どの名前へつないでよいかの判断は呼び出し側が行い、ここは渡された 1 回の通信を、決まった上限の中で行う。名前を解決した
-//! アドレスへつないでよいかは、ここで確かめる（`address`）。
+//! どの名前へつないでよいかの判断は呼び出し側が行い、ここは渡された1回の通信を、決まった上限の中で行う。名前を解決した
+//! アドレスへつないでよいかは、ここで確認する（`address`）。
 
 use std::time::Duration;
 
@@ -11,7 +11,7 @@ pub mod websocket;
 
 /// 送る本文と受け取る本文の大きさの上限（バイト）。
 pub const MAX_BODY: usize = 1 << 20;
-/// 1 回の通信の時間の上限。
+/// 1回の通信の時間の上限。
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 
 /// HTTP の要求。
@@ -79,7 +79,7 @@ mod tests {
     use std::io::{Read, Write};
     use std::net::TcpListener;
 
-    /// 1 回だけ `reply` を返す、ループバックの HTTP サーバー。受け取った要求の先頭を返す。
+    /// 1回だけ `reply` を返す、ループバックの HTTP サーバー。受け取った要求の先頭を返す。
     fn serve(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         let url = format!("http://{}", listener.local_addr().unwrap());

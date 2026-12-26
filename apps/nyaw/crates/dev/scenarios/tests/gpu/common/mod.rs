@@ -84,7 +84,7 @@ impl VrBackend for SharedMock {
             .unwrap()
             .submit_overlay_pixels(id, width, height, rgba)
     }
-    /// 明るさは画素を暗くして送らせる。GPU の画像のときだけは画素に触れないので、モックが受け持つ。
+    /// 明るさはピクセルを暗くして送信させる。GPU 画像のときだけはピクセルに触れないため、モックが受け持つ。
     fn set_overlay_tint(&mut self, id: OverlayId, brightness: f32) -> bool {
         let mut mock = self.0.lock().unwrap();
         mock.gpu.is_some() && mock.set_overlay_tint(id, brightness)
@@ -101,7 +101,7 @@ impl VrBackend for SharedMock {
     }
 }
 
-/// 終了を要求し、15 秒経過しても完了しなければプロセスを終了する。
+/// 終了を要求し、15秒経過しても完了しなければプロセスを終了する。
 pub fn quit(remote: &Sender<ui::Remote>, ok: bool) {
     let _ = remote.send(Box::new(|cx| {
         cx.default_global::<ui::PanelControl>().quit = true;

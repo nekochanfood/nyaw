@@ -31,7 +31,7 @@ export function negotiateLocale(
     .find((part) => part.startsWith(`${LOCALE_COOKIE}=`))
     ?.slice(LOCALE_COOKIE.length + 1);
   if (isLocale(cookie)) return cookie;
-  // q を省いた言語は 1。同じ優先度ならヘッダーの並び順を使う。
+  // `q` を省略した言語の品質値は1。同じ優先度ならヘッダーの記述順を使う。
   let preferred = defaultLocale;
   let bestQuality = 0;
   const ranges: { lang: string; quality: number }[] = [];

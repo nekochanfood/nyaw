@@ -1,6 +1,6 @@
-//! アクセシビリティの見た目検証: 文字サイズ倍率と太字化を切り替えながら、設定画面の各カテゴリ・色作成ダイアログ・wrist の文字盤
+//! アクセシビリティの見た目検証: 文字サイズ倍率と太字化を切り替えながら、設定画面の各カテゴリー・色作成ダイアログ・`wrist` の文字盤
 //! プレビューを実 GPU で描画し、`target/tmp/look-a11y-*.bmp` に書き出す（詳細な見た目は画像を目視確認する）。検査対象は、倍率・太字化で
-//! 文字のインクが増加すること、等幅書体も崩れないこと、適用対象外の文字（`.text_exact()` の文字盤）が 1 ピクセルも変化しないこと。
+//! 文字のインクが増加すること、等幅フォントも崩れないこと、適用対象外の文字（`.text_exact()` の文字盤）が1ピクセルも変化しないこと。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -10,7 +10,7 @@ use ui::{PanelControl, capture, open_panel_window};
 
 use crate::look::{FACES_PX, Faces, save};
 
-/// 白地に黒い文字（既定の書体と、ウェイトが 1 種類のみの等幅書体）。インク量を比較する。
+/// 白地に黒い文字（既定のフォントと、ウェイトが1種類のみの等幅フォント）。インク量を比較する。
 struct Lines(bool);
 
 const LINES_PX: (u32, u32) = (900, 120);
@@ -45,7 +45,7 @@ const STATES: [(&str, f32, bool); 5] = [
     ("large-bold", preferences::TEXT_SCALE_MAX, true),
 ];
 
-/// 設定画面のカテゴリ・その上に表示する詳細画面・書き出す名前。
+/// 設定画面のカテゴリー・その上に表示する詳細画面・書き出す名前。
 const PAGES: [(Category, Option<Page>, &str); 9] = [
     (Category::General, None, "general"),
     (Category::General, Some(Page::About), "about"),
@@ -65,7 +65,7 @@ pub fn main() {
     let shots = Rc::new(RefCell::new(Vec::new()));
     let out = shots.clone();
     ui::application().run(move |cx| {
-        // `PanelRoot` の包み方（書体など）は、本番と同じ nyaw の動作にする。
+        // `PanelRoot` の包み方（フォントなど）は、本番と同じ nyaw の動作にする。
         ui::install(cx);
         design::font::install(cx);
         design::corner::install();
@@ -193,7 +193,7 @@ pub fn main() {
                     design::font::set_text(scale, bold, cx);
                 });
                 for (name, window, width) in &windows {
-                    // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
+                    // リードバックは1フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
                     let mut last = None;
                     for _ in 0..6 {
                         cx.background_executor()
@@ -244,10 +244,10 @@ pub fn main() {
         assert!(large <= both, "{name}: bold never thins the text");
         assert!(base <= bold, "{name}: bold never thins the text");
     }
-    // 複数ウェイトを持つ既定の書体は、太字化で明確に濃くなる。
+    // 複数ウェイトを持つ既定のフォントは、太字化で明確に濃くなる。
     assert!(ink("base", "lines") < ink("bold", "lines"));
     assert!(ink("large", "lines") < ink("large-bold", "lines"));
-    // 文字盤は画像。グローバル設定では 1 ピクセルも変化しない。
+    // 文字盤は画像。グローバル設定では1ピクセルも変化しない。
     for (state, ..) in STATES {
         assert!(
             frame(state, "faces") == frame("base", "faces"),

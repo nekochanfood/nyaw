@@ -1,7 +1,7 @@
-//! OS の通知（トースト）を読み取り、押下されたら OS と同じ経路でアプリへ配信する。一覧の取得方法と、押したときに何をするか
+//! OS の通知（トースト）を読み取り、押下されたら OS と同じ経路でアプリへ配送する。一覧の取得方法と、押したときに何をするか
 //! （[`Plan`]）の決定・実行は OS ごとのバックエンド（[`Backend`]）が担い、このファイルは OS に依存しない。
 //! Windows は `UserNotificationListener`（通知センターの一覧）と、通知の元の XML（ボタンと押したときの引数）を使う。
-//! Linux は D-Bus の監視で通知を取得し、押下の配信と削除は通知サーバーが対応する範囲で行う。
+//! Linux は D-Bus の監視で通知を取得し、押下の配送と削除は通知サーバーが対応する範囲で行う。
 //! 問い合わせ・アイコンの読み込み・押したときの呼び出しはワーカーが行い、メインスレッドは最新の一覧を受け取るだけ
 //! （[`Notifications::now`]）。押下（[`Notifications::activate`]）もワーカーへ送信するのみで待機しない。
 
@@ -44,7 +44,7 @@ pub struct App {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Action {
     pub label: String,
-    /// 押下すると開く URL（画面がユーザーに確認してから開く）。`None` であれば [`Notifications::activate`] でアプリへ配信する。
+    /// 押下すると開く URL（画面がユーザーに確認してから開く）。`None` であれば [`Notifications::activate`] でアプリへ配送する。
     pub url: Option<String>,
 }
 
@@ -55,12 +55,12 @@ pub struct Notification {
     pub id: u32,
     pub app: App,
     pub title: String,
-    /// 本文（2 行目から。行は `\n` でつなぐ）。
+    /// 本文（2行目から。行は `\n` でつなぐ）。
     pub body: String,
     pub arrived: SystemTime,
     /// 本文を押すと開く URL。`None` なら [`Notifications::activate`] でアプリへ届ける（開く）。
     pub url: Option<String>,
-    /// 押下可能なボタン（配信不可のものは含めない）。
+    /// 押下可能なボタン（配送不可のものは含めない）。
     pub actions: Vec<Action>,
 }
 
@@ -100,17 +100,17 @@ enum Plan {
     Launch,
 }
 
-/// OS の 1 件分の問い合わせ結果。
+/// OS の1件分の問い合わせ結果。
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 struct Raw {
     id: u32,
     app_id: String,
     app_name: String,
-    /// 通知の文字（1 つ目が見出し）。
+    /// 通知の文字（1つ目が見出し）。
     texts: Vec<String>,
     arrived: SystemTime,
-    /// 同じ ID の通知の内容や、押下時の処理が変わるたびに増える値。変わらなければ 0。
+    /// 同じ ID の通知の内容や、押下時の処理が変わるたびに増える値。変わらなければ0。
     revision: u32,
 }
 
@@ -128,7 +128,7 @@ trait Backend {
     fn plans(&mut self, raw: &Raw) -> (Plan, Vec<(String, Plan)>);
     /// 通知 `raw` を出したアプリのアイコン（一辺 [`ICON_PX`] 以内）。
     fn icon(&mut self, raw: &Raw) -> Option<Image>;
-    /// 通知 `id`（アプリ `app`）の押下を、`plan` に従ってアプリへ配信する。[`Plan::Url`] は渡されない。配信成功時は `true`。
+    /// 通知 `id`（アプリ `app`）の押下を、`plan` に従ってアプリへ配送する。[`Plan::Url`] は渡されない。配送成功時は `true`。
     fn activate(&mut self, id: u32, app: &str, plan: &Plan) -> bool;
     /// 通知センターから削除する。
     fn remove(&mut self, id: u32);
@@ -151,7 +151,7 @@ struct State {
     /// `None` はまだ一度も読み取っていない。
     seen: Option<HashSet<u32>>,
     live: Vec<Entry>,
-    /// アプリごとのアイコン（読めなかったものも覚える）。
+    /// アプリごとのアイコン（読めなかったものもキャッシュする）。
     icons: HashMap<String, Option<Image>>,
 }
 
@@ -239,7 +239,7 @@ impl State {
             Some(a) => e.actions.get(a),
         };
         let done = match plan {
-            // URL は画面が確かめてから開く（ここには来ない）。
+            // URL は画面が確認してから開く（ここには来ない）。
             Some(Plan::Url(_)) | None => false,
             Some(plan) => backend.activate(id, &e.note.app.id, plan),
         };
@@ -250,7 +250,7 @@ impl State {
         done
     }
 
-    /// 通知 `id` を通知センターから消し、一覧からも落とす（押さずに片付けた）。無ければ `false`。
+    /// 通知 `id` を通知センターから消し、一覧からも落とす（押さずにクリアした）。無ければ `false`。
     fn remove(&mut self, id: u32, backend: &mut dyn Backend) -> bool {
         let Some(i) = self.live.iter().position(|e| e.note.id == id) else {
             return false;
@@ -265,7 +265,7 @@ impl State {
     }
 }
 
-/// 画像のファイルの中身を読み、一辺 [`ICON_PX`] に収める（バックエンドがアイコンを返すときに使う）。
+/// 画像のファイルの内容を読み、一辺 [`ICON_PX`] に収める（バックエンドがアイコンを返すときに使う）。
 #[cfg_attr(not(windows), allow(dead_code))]
 fn decode(bytes: &[u8]) -> Option<Image> {
     let image = image::load_from_memory(bytes).ok()?;
@@ -345,7 +345,7 @@ impl Notifications {
         }
     }
 
-    /// OS を見ずに、決まった一覧 `list` を届いたものとして返す（E2E・見本用）。頼みごと（押した・出した）は受け口に届く。
+    /// OS を見ずに、決まった一覧 `list` を届いたものとして返す（E2E・サンプル用）。要求（押した・出した）は受け口に届く。
     pub fn fixed(list: Vec<Notification>) -> (Self, mpsc::Receiver<Request>) {
         let (requests, received) = mpsc::channel();
         let list: Arc<[Arc<Notification>]> = list.into_iter().map(Arc::new).collect();
@@ -375,7 +375,7 @@ impl Notifications {
         let _ = self.requests.send(Request::Send(toast));
     }
 
-    /// 通知 `id` を押さずに片付ける: OS の通知センターから消す（待たない。消えた通知は一覧から落ちる）。
+    /// 通知 `id` を押さずにクリアする: OS の通知センターから消す（待たない。消えた通知は一覧から落ちる）。
     pub fn remove(&self, id: u32) {
         let _ = self.requests.send(Request::Remove(id));
     }
@@ -400,10 +400,10 @@ fn backend() -> Option<Box<dyn Backend>> {
 mod tests {
     use super::*;
 
-    /// 押下時の処理の組（本文、表示名付きのボタン）。
+    /// 押下時の処理のペア（本文、表示名付きのボタン）。
     type Plans = (Plan, Vec<(String, Plan)>);
 
-    /// 決まった一覧を返す問い合わせ先。届けた・消した・アイコンを読んだ回数を覚える。
+    /// 決まった一覧を返す問い合わせ先。配送・削除・アイコン読み込みの回数を記録する。
     #[derive(Default)]
     struct Fake {
         raws: Vec<Raw>,
@@ -575,7 +575,7 @@ mod tests {
         assert!(state.list().is_empty());
     }
 
-    /// 片付けると、アプリへは届けずに通知センターから消し、一覧からも落とす。
+    /// クリアすると、アプリへは配送せずに通知センターから消し、一覧からも落とす。
     #[test]
     fn removing_clears_without_delivering() {
         let mut fake = Fake::default();

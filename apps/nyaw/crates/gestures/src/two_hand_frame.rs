@@ -1,5 +1,5 @@
 //! 両手のグリップで出す枠。両手を何も無い所で握ると、両手のあいだに枠が出て、手に合わせて位置と大きさが変わる。
-//! どちらかを放すと、そのときの枠の中を写し取るよう、カーネルに依頼する（[`kernel::overlay::Snapshot`]。QR コードリーダーが使う）。
+//! どちらかを放すと、そのときの枠の中を写し取るよう、カーネルに要求する（[`kernel::overlay::Snapshot`]。QR コードリーダーが使う）。
 //! 枠を出している間、その両手はレーザーもパネルの操作もしない。
 
 use std::time::Instant;
@@ -12,7 +12,7 @@ use kernel::{Hand, Pose, Vec2, VrBackend};
 
 /// 枠の辺の長さの下限（m。両手が近すぎても、枠が潰れないように）。
 const FRAME_MIN: f32 = 0.05;
-/// 枠の線の太さ（m）と、絵の 1m あたりの画素数・一辺の上限。枠は手元（頭から 0.5m ほど）に出るので、0.9m 先の
+/// 枠の線の太さ（m）と、画像の 1m あたりのピクセル数・一辺の上限。枠は手元（頭から 0.5m ほど）に出るので、0.9m 先の
 /// パネル（1200px/m）の倍ほどの密度で描く（粗いと線の縁がぼやける）。
 const FRAME_LINE_M: f32 = 0.0075;
 const FRAME_PX_PER_M: f32 = 2400.0;
@@ -30,18 +30,18 @@ fn between(a: Vec3, b: Vec3, eye: Vec3, up: Vec3) -> Area {
     Area { pose, size }
 }
 
-/// 枠の表示（CPU で描く線の絵と、最後に送った絵の画素数と線の太さ）。
+/// 枠の表示（CPU で描画する線の画像と、最後に送った画像のピクセル数と線の太さ）。
 #[derive(Debug)]
 struct FrameView {
     surface: Surface,
     height: f32,
-    /// 最後に送った絵の画素数と線の太さ（px）。
+    /// 最後に送った画像のピクセル数と線の太さ（px）。
     sent: Option<((u32, u32), u32)>,
-    /// 出具合（枠を出すと 1 へ、消すと 0 へフェードする）。
+    /// 表示具合（枠を出すと1へ、消すと0へフェードする）。
     shown: Transition,
     /// 最後に置いた枠。消えきるまで、この形のまま薄くする。
     shape: Area,
-    /// 今出している枠を、少しでも見える不透明度で送ったか（フェードインは 0 から始まるので、作った tick にはまだ
+    /// 今出している枠を、少しでも見える不透明度で送ったか（フェードインは0から始まるので、作った tick にはまだ
     /// 見えていない）。見せる前に放した枠は写し取らない。
     seen: bool,
     flash: bool,
@@ -86,7 +86,7 @@ impl TwoHandFrame {
         }
     }
 
-    /// 両手の入力から枠を出す・動かす・決める。決まったら、写し取る枠を返す。
+    /// 左右のコントローラー入力から枠を出す・動かす・決める。決まったら、写し取る枠を返す。
     fn update(&mut self, overlay: &mut Overlay, frame: &Frame) -> Option<Area> {
         let find = |hand| frame.controllers.iter().find(|c| c.hand == hand);
         let (Some(left), Some(right)) = (find(Hand::Left), find(Hand::Right)) else {
@@ -94,7 +94,7 @@ impl TwoHandFrame {
             self.framing = None;
             return None;
         };
-        // 頭の追跡か、枠を握っている手の握りの入力が途絶えたときも、放したのではないので写し取らない。
+        // 頭の追跡か、枠を握っている手のグリップ入力が途絶えたときも、放したのではないので写し取らない。
         if frame.hmd_lost || self.framing.is_some() && !(left.grab_active && right.grab_active) {
             self.framing = None;
             return None;
@@ -110,7 +110,7 @@ impl TwoHandFrame {
                 self.framing = Some(shape);
                 return None;
             }
-            // どちらかを放した: 最後に見せた枠（前の tick の形）で決める。放す間に手が動いても、利用者が見た範囲の
+            // どちらかを放した: 最後に見せた枠（前の tick の形）で決める。放す間に手が動いても、ユーザーが見た範囲の
             // 外は写し取らない。握ったままの手は、放すまで新しく掴まない。枠の線を出せなかったか、フェードインで
             // 見える不透明度になる前に放したなら、見えない範囲を写し取らない。
             self.framing = None;
@@ -128,7 +128,7 @@ impl TwoHandFrame {
             return None;
         }
         self.framing = Some(shape);
-        // 前の枠の消えかけの表示を使い回すときも、この枠はまだ見せていない。
+        // 前の枠の消えかけの表示を再利用するときも、この枠はまだ見せていない。
         if let Some(view) = &mut self.view {
             view.seen = false;
             if view.flash {
@@ -209,9 +209,9 @@ impl Gesture for TwoHandFrame {
             return;
         }
         let shape = view.shape;
-        // 線の太さ（m）が変わらないよう、枠の大きさに合わせた画素数で描き直す（変わったときだけ）。
+        // 線の太さ（m）が変わらないよう、枠の大きさに合わせたピクセル数で再描画する（変わったときだけ）。
         let (px, line) = raster(shape.size);
-        // 画素数が同じでも、線の太さが変われば描き直す（上限にかかると、枠の大きさで 1m あたりの画素数が変わる）。
+        // ピクセル数が同じでも、線の太さが変われば再描画する（上限にかかると、枠の大きさで 1m あたりのピクセル数が変わる）。
         let upload = view.sent != Some((px, line));
         if upload {
             let pixels = if view.flash {
@@ -224,7 +224,7 @@ impl Gesture for TwoHandFrame {
         }
         view.surface
             .show(vr, true, Some(shape.size.x), shape.size.x);
-        // 画素数に上限がかかっても、表示面は枠の実寸に合わせる。
+        // ピクセル数に上限がかかっても、表示面は枠の実寸に合わせる。
         if view.height != shape.size.y {
             view.surface.set_height(vr, shape.size.y);
             view.height = shape.size.y;
@@ -262,7 +262,7 @@ fn flash_pixels((w, h): (u32, u32), line: u32) -> Vec<u8> {
     pixels
 }
 
-/// 大きさ `size`（m）の枠を描く絵の画素数と線の太さ（px）。上限を超えるときは、縦横を同じ割合で縮める（縦横比を保つ）。
+/// 大きさ `size`（m）の枠を描画する画像のピクセル数と線の太さ（px）。上限を超えるときは、縦横を同じ割合で縮める（縦横比を保つ）。
 fn raster(size: Vec2) -> ((u32, u32), u32) {
     let per_m = FRAME_PX_PER_M.min(FRAME_MAX_PX as f32 / size.x.max(size.y));
     let line = ((FRAME_LINE_M * per_m).round() as u32).max(2);
@@ -273,7 +273,7 @@ fn raster(size: Vec2) -> ((u32, u32), u32) {
     (px, line)
 }
 
-/// 枠の四隅の L 字の線の形（画素の大きさ。四隅は同じ形なので、左上の隅で表す）。
+/// 枠の四隅の L 字の線の形（ピクセルの大きさ。四隅は同じ形なので、左上の隅で表す）。
 struct Corner {
     half: f32,
     /// 辺に沿った線の中心（隅からの距離）。
@@ -288,7 +288,7 @@ struct Corner {
 }
 
 impl Corner {
-    /// `w`×`h` の絵に、太さ `line` で描く形。小さい枠でも、四隅の線どうしが重ならない。
+    /// `w`×`h` の画像に、太さ `line` で描画する形。小さい枠でも、四隅の線どうしが重ならない。
     fn new(w: u32, h: u32, line: u32) -> Self {
         let half = line as f32 / 2.0;
         let short = w.min(h) as f32;
@@ -306,7 +306,7 @@ impl Corner {
         }
     }
 
-    /// 左上の隅へ折り返した点 (`x`, `y`) の塗り具合（0 から 1。縁は 1px でなめらかにする）。
+    /// 左上の隅へ折り返した点 (`x`, `y`) の塗り具合（0から1。縁は 1px でなめらかにする）。
     fn coverage(&self, x: f32, y: f32) -> f32 {
         let distance = if x <= self.center && y <= self.center {
             // 角の丸み（四分円）。
@@ -321,26 +321,26 @@ impl Corner {
         (self.half - distance + 0.5).clamp(0.0, 1.0)
     }
 
-    /// 辺に沿って、隅から線の届く範囲（画素数）: 腕の中心線の端（`arm + half`）に、端の丸みの半径（`half`）と、
+    /// 辺に沿って、隅から線の届く範囲（ピクセル数）: 腕の中心線の端（`arm + half`）に、端の丸みの半径（`half`）と、
     /// なめらかにする 1px を足す。
     fn reach(&self) -> u32 {
         (self.arm + 2.0 * self.half + 1.0).ceil() as u32
     }
 
-    /// 辺から内側へ、線の届く幅（画素数）: 角の丸みの正方形か、辺に沿った線（太さとなめらかにする分）の広い方。
+    /// 辺から内側へ、線の届く幅（ピクセル数）: 角の丸みの正方形か、辺に沿った線（太さとなめらかにする分）の広い方。
     fn band(&self) -> u32 {
         (self.center.max(self.edge + self.half + 0.5)).ceil() as u32 + 1
     }
 }
 
-/// 枠の四隅だけを、角を丸めた L 字の線で白く描いた絵（事前乗算アルファの RGBA。ほかは透明）。線の端は丸める。四隅は
-/// 同じ形なので、画素を左上の隅へ折り返し、左上の L 字の中心線からの距離で塗る（[`Corner::coverage`]）。
-/// 線の届かない所は透明のまま触らない（枠の大きさが変わるたびに描き直すので、辺に沿った細い帯だけを塗る。
-/// 塗る画素の値は、全画素を調べたときと同じ）。
+/// 枠の四隅だけを、角を丸めた L 字の線で白く描いた画像（事前乗算アルファの RGBA。ほかは透明）。線の端は丸める。四隅は
+/// 同じ形なので、ピクセルを左上の隅へ折り返し、左上の L 字の中心線からの距離で塗る（[`Corner::coverage`]）。
+/// 線の届かない所は透明のまま触らない（枠の大きさが変わるたびに再描画するので、辺に沿った細い帯だけを塗る。
+/// 塗るピクセルの値は、全ピクセルを調べたときと同じ）。
 fn outline((w, h): (u32, u32), line: u32) -> Vec<u8> {
     let corner = Corner::new(w, h, line);
     let (reach, band) = (corner.reach(), corner.band());
-    // 辺 `n` の両端から `k` 画素の範囲（両端の範囲が重なれば全部）。
+    // 辺 `n` の両端から `k` ピクセルの範囲（両端の範囲が重なれば全部）。
     let near = |n: u32, k: u32| -> Vec<u32> {
         if k * 2 >= n {
             (0..n).collect()
@@ -351,13 +351,13 @@ fn outline((w, h): (u32, u32), line: u32) -> Vec<u8> {
     let in_band = |n: u32, i: u32| band * 2 >= n || i < band || i >= n - band;
     let mut out = vec![0; (w * h * 4) as usize];
     let mut paint = |px: u32, py: u32| {
-        // 画素の中心を、左上の隅へ折り返す。
+        // ピクセルの中心を、左上の隅へ折り返す。
         let x = (px as f32 + 0.5).min(w as f32 - px as f32 - 0.5);
         let y = (py as f32 + 0.5).min(h as f32 - py as f32 - 0.5);
         let coverage = corner.coverage(x, y);
         if coverage > 0.0 {
             // 両 VR バックエンドは事前乗算アルファで合成するので、色にも不透明度を掛ける（掛けないと縁の
-            // 半透明の画素が白く光り、線がギザギザに見える）。
+            // 半透明のピクセルが白く光り、線がギザギザに見える）。
             let a = (230.0 * coverage).round() as u8;
             let i = ((py * w + px) * 4) as usize;
             out[i..i + 4].copy_from_slice(&[a, a, a, a]);

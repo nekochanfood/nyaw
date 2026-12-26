@@ -11,7 +11,7 @@ local RETRY_SECONDS = 10
 local IDENTIFY_SECONDS = 10
 -- 応答を待つ要求の数（応答を返さない相手に、待つ関数をためない）。
 local MAX_WAITING = 64
--- 結果を待つ利用者の操作の数（状態の読み直しとは別に数える。押した数だけなので、ふつうは超えない）。
+-- 結果を待つユーザー操作の数（状態のリロードとは別にカウントする。押下回数分のみのため通常は超えない）。
 local MAX_ACTIONS = 32
 -- obs-websocket のイベントの種類（General、Scenes、Inputs、Outputs）。
 local EVENTS = 1 + 4 + 8 + 64
@@ -41,7 +41,7 @@ local current: string? = nil
 local inputs: { Input } = {}
 local waiting: { [string]: (ok: boolean, data: any) -> () } = {}
 local waiting_count = 0
--- 結果を待っている利用者の操作（要求の ID）。受け付けられなければ、ページに出す。
+-- 結果を待っているユーザー操作（要求 ID）。拒否された場合はページに表示する。
 local actions: { [string]: boolean } = {}
 local actions_count = 0
 -- この接続で、名乗り（Identify）を送ったか（送る前の Identified は受け付けない）。
@@ -75,9 +75,9 @@ local function request(kind: string, data: any?, done: ((ok: boolean, data: any)
 	send(6, { requestType = kind, requestId = id, requestData = data })
 end
 
--- 部品に出せる名前か（空でなく、長すぎない文字列）。接続先が返した名前は、描く前にここで確かめる。
+-- UI 要素に表示可能な名前か（空でなく、長すぎない文字列）。接続先が返した名前は描画前にここで検証する。
 local MAX_NAME = 256
--- 並べるシーンと音声の入力の数（描画木の部品の数の上限に収めるため）。
+-- 表示するシーンと音声入力の数（UI ツリーの要素数上限に収めるため）。
 local MAX_ITEMS = 64
 -- 問い合わせる入力の数（音声の無い入力も含む。メモリーと問い合わせの数を抑える）。
 local MAX_INPUTS = 512
@@ -85,11 +85,11 @@ local function name_ok(name: any): boolean
 	return type(name) == "string" and name ~= "" and #name <= MAX_NAME
 end
 
--- 利用者の操作を頼む。OBS が受け付けなければ、ページに出す。
+-- ユーザー操作を要求する。OBS に拒否された場合はページに表示する。
 local function act(kind: string, data: any?)
-	-- 拒否の表示は、次の操作を頼むまで残す（ほかの操作の成功で消さない）。
+	-- 拒否表示は次の操作を要求するまで維持する（他の操作の成功で消さない）。
 	refused = false
-	-- 利用者の操作（録画の停止など）は、状態の読み直しの要求の数にかかわらず送り、結果は ID で別に待つ。
+	-- ユーザー操作（録画停止等）は状態リロードの要求数にかかわらず送信し、結果は ID で別に待機する。
 	request(kind, data, nil, true)
 end
 
@@ -124,8 +124,8 @@ local function refresh_inputs()
 				table.insert(names, input.inputName)
 			end
 		end
-		-- 消音できる（音声のある）入力だけを並べる。1 回の呼び出しで送れる数には上限があるので、応答を受けてから
-		-- 次の入力を問い合わせる。一覧を取り直したら、古い一覧への問い合わせはやめる。
+		-- ミュート可能な（音声のある）入力のみ列挙する。1回の呼び出しで送信できる件数に上限があるため、応答を受けてから
+		-- 次の入力を問い合わせる。一覧を再取得したら、古い一覧への問い合わせを打ち切る。
 		local function ask(i: number)
 			local name = names[i]
 			-- 並べるのは、消音できた（音声のある）入力を MAX_ITEMS 個まで。
@@ -169,7 +169,7 @@ local function on_event(kind: string, data: any)
 	if type(data) ~= "table" then
 		return
 	end
-	-- 状態は真偽値のときだけ変える（違う型なら、最後に確かめた状態のままにする）。
+	-- 状態は真偽値のときのみ更新する（異なる型なら最後に確認した状態を維持する）。
 	local active = data.outputActive
 	if type(active) ~= "boolean" then
 		active = nil
@@ -226,7 +226,7 @@ local function forget_state()
 	nyaw.bar.visible(nil)
 end
 
--- obs-websocket のメッセージを 1 つ扱う（`secret_word` はつなぐときのパスワード）。
+-- obs-websocket のメッセージを1件処理する（`secret_word` は接続時のパスワード）。
 local function handle(secret_word: string, message: any)
 	local op, d = message.op, message.d
 	if op == 0 then
@@ -251,7 +251,7 @@ local function handle(secret_word: string, message: any)
 	elseif op == 5 then
 		on_event(d.eventType, d.eventData)
 	elseif op == 7 then
-		-- 応答の形を確かめてから、待っている関数を外す（形の違う応答では外さず、後から届く正しい応答を待つ）。
+		-- 応答の形式を検証してから待機中のハンドラーを解除する（不正な形式では解除せず、後続の正しい応答を待つ）。
 		local status = d.requestStatus
 		if type(status) ~= "table" or type(status.result) ~= "boolean" then
 			return
@@ -467,7 +467,7 @@ local function settings()
 end
 
 local function controls()
-	-- 頼む操作は、描くときの状態で決めて、ボタンの表示と同じものを使う。
+	-- 要求する操作は描画時の状態で確定し、ボタン表示と一致させる。
 	local record_request = if recording then "StopRecord" else "StartRecord"
 	local stream_request = if streaming then "StopStream" else "StartStream"
 	local outputs: any = {
@@ -477,7 +477,7 @@ local function controls()
 			icon = "record",
 			label = if recording then nyaw.t("stop_recording") else nyaw.t("start_recording"),
 			variant = if recording then "danger" else "default",
-			-- 切り替えではなく、描いたときの表示どおりに頼む（描いた後に状態が変わってから押しても、逆のことをしない）。
+			-- トグルではなく描画時の表示どおりに要求する（描画後に状態が変わってから押しても逆操作にならない）。
 			on_press = function()
 				act(record_request)
 			end,
@@ -529,7 +529,7 @@ local function controls()
 				ui.switch({
 					id = `mute-{i}`,
 					on = not input.muted,
-					-- 反転ではなく、選んだ状態を頼む（その間にほかで消音を変えられても、逆にしない）。
+					-- 反転ではなく選択した状態を要求する（その間に他所でミュート状態が変わっても逆操作にならない）。
 					on_change = function(on)
 						act("SetInputMute", { inputName = input.name, inputMuted = not on })
 					end,

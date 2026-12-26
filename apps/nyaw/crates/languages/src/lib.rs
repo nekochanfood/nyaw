@@ -29,7 +29,7 @@ impl Language {
         all
     };
 
-    /// 言語のコード（`en`、`ja`）。翻訳のディレクトリ名と設定の値になる。
+    /// 言語のコード（`en`、`ja`）。翻訳のディレクトリー名と設定の値になる。
     pub const fn code(self) -> &'static str {
         ENTRIES[self.0 as usize].0
     }

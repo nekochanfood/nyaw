@@ -1,12 +1,12 @@
 //! 案内（`ui::tour`）が強調する要素の位置。UI 層が強調したい ID を [`want`] で渡すと、その ID のボタン
 //! （[`crate::components::Button`]）と [`mark`] を置いた要素が、描画のたびにウィンドウの上の範囲を書き込む。
-//! UI 層は同じ描画の中でそれを読み（[`take`]）、輪を描いて、ほかの要素への入力を止める。
+//! UI 層は同じ描画の中でそれを読み（[`take`]）、リングを描いて他の要素への入力を止める。
 
 use std::collections::HashMap;
 
 use gpui::{App, Bounds, IntoElement, Pixels, SharedString, Window, WindowId, canvas, prelude::*};
 
-/// 見つかった要素 1 つ: ID と、ウィンドウの上の範囲と、角丸の半径。
+/// 見つかった要素1つ: ID、ウィンドウ上の範囲、角丸の半径。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Spot {
     pub id: SharedString,
@@ -48,7 +48,7 @@ pub fn take(window: &Window, cx: &mut App) -> Vec<Spot> {
         .unwrap_or_default()
 }
 
-/// 要素 `id` の範囲を書き込む印。強調したい要素の子として置く（親いっぱいに広がり、何も描かない）。
+/// 要素 `id` の範囲を書き込むマーカー。強調したい要素の子として配置する（親いっぱいに広がり、何も描画しない）。
 /// `id` が強調する ID でなければ何も置かない。
 pub fn mark(id: impl Into<SharedString>, radius: Pixels, cx: &App) -> Option<impl IntoElement> {
     let id = id.into();

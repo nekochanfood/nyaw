@@ -1,4 +1,4 @@
-//! Steam Audio（phonon）の最小限 FFI バインディング。ライブラリは実行時に動的読み込みし、不在時は呼び出し側がパンニングにフォールバックする。
+//! Steam Audio（phonon）の最小限 FFI バインディング。ライブラリーは実行時に動的読み込みし、不在時は呼び出し側がパンニングにフォールバックする。
 //! bindgen（clang）をビルド要件にしないため、使用する型と関数のみを `phonon.h`（4.8）から転記している。
 
 use glam::Vec3;
@@ -89,7 +89,7 @@ type BinauralApply = unsafe extern "system" fn(
     *mut AudioBuffer,
 ) -> i32;
 
-/// 読み込み済みの Steam Audio ライブラリおよびコンテキスト・HRTF。
+/// 読み込み済みの Steam Audio ライブラリーおよびコンテキスト・HRTF。
 pub(crate) struct Phonon {
     context: Handle,
     hrtf: Handle,
@@ -100,7 +100,7 @@ pub(crate) struct Phonon {
     binaural_release: Release,
     binaural_reset: BinauralReset,
     binaural_apply: BinauralApply,
-    // 関数ポインタより後に解放される（フィールド宣言順に Drop が実行される）。
+    // 関数ポインターより後に解放される（フィールド宣言順に Drop が実行される）。
     _lib: Library,
 }
 
@@ -108,14 +108,14 @@ pub(crate) struct Phonon {
 // Phonon はミキサーが排他的に所有し、常に単一スレッドからのみアクセスする。
 unsafe impl Send for Phonon {}
 
-/// 音源 1 つ分の HRTF 畳み込み状態。[`Phonon::binaural`] で生成し、同一 `Phonon` に返却して解放する。
+/// 音源1つ分の HRTF 畳み込み状態。[`Phonon::binaural`] で生成し、同一 `Phonon` に返却して解放する。
 pub(crate) struct Binaural(Handle);
 
 // SAFETY: Phonon と同じ。
 unsafe impl Send for Binaural {}
 
-/// ライブラリの検索名。`PANTHER_PHONON` 環境変数でパスを指定可能。未設定時は OS の既定の検索順序に従う（Windows は実行ファイルと同一ディレクトリが最優先）。
-/// Linux の `dlopen` は実行ファイルのディレクトリを探索しないため、そこに同梱したライブラリがあればそのパスを指定する。
+/// ライブラリーの検索名。`PANTHER_PHONON` 環境変数でパスを指定可能。未設定時は OS の既定の検索順序に従う（Windows は実行ファイルと同一ディレクトリーが最優先）。
+/// Linux の `dlopen` は実行ファイルのディレクトリーを探索しないため、そこに同梱したライブラリーがあればそのパスを指定する。
 fn library_name() -> std::ffi::OsString {
     if let Some(path) = std::env::var_os("PANTHER_PHONON") {
         return path;
@@ -147,7 +147,7 @@ unsafe extern "system" fn log(level: i32, message: *const c_char) {
 }
 
 impl Phonon {
-    /// Steam Audio を読み込み、既定の HRTF を作成する。`frame_size` は [`Self::apply`] に渡す 1 回分のサンプル数。
+    /// Steam Audio を読み込み、既定の HRTF を作成する。`frame_size` は [`Self::apply`] に渡す1回分のサンプル数。
     pub(crate) fn load(sampling_rate: u32, frame_size: usize) -> Result<Self, String> {
         Self::load_from(
             std::path::Path::new(&library_name()),
@@ -156,13 +156,13 @@ impl Phonon {
         )
     }
 
-    /// `name` の Steam Audio を読み込む。テストが偽のライブラリを直接指定するために使う。
+    /// `name` の Steam Audio を読み込む。テストがフェイクのライブラリーを直接指定するために使う。
     fn load_from(
         name: &std::path::Path,
         sampling_rate: u32,
         frame_size: usize,
     ) -> Result<Self, String> {
-        // SAFETY: Steam Audio ライブラリの読み込みのみ（初期化時に副作用のある処理は実行されない）。
+        // SAFETY: Steam Audio ライブラリーの読み込みのみ（初期化時に副作用のある処理は実行されない）。
         let lib = unsafe { Library::new(name) }
             .map_err(|e| format!("{}: {e}", name.to_string_lossy()))?;
         // SAFETY: シンボルの型は phonon.h の宣言と一致する。
@@ -292,14 +292,14 @@ impl Phonon {
             num_samples: n as i32,
             data: out_ptrs.as_mut_ptr(),
         };
-        // SAFETY: バッファは frame_size 分の長さがあり、呼び出し期間中のみ借用する。
+        // SAFETY: バッファーは `frame_size` 分の長さがあり、呼び出し期間中のみ借用する。
         unsafe { (self.binaural_apply)(effect.0, &mut params, &mut inb, &mut outb) };
     }
 }
 
 impl Drop for Phonon {
     fn drop(&mut self) {
-        // SAFETY: 生成した順序の逆順に 1 回ずつ解放する。エフェクトは事前に返却済み。
+        // SAFETY: 生成した順序の逆順に1回ずつ解放する。エフェクトは事前に返却済み。
         unsafe {
             (self.hrtf_release)(&mut self.hrtf);
             (self.context_release)(&mut self.context);
@@ -313,7 +313,7 @@ mod tests {
     use std::path::PathBuf;
     use std::process::Command;
 
-    /// 偽の phonon。`ipl*` の 8 記号を実装し、受け取った設定と呼び出しを検証用の記号で読めるようにする。
+    /// フェイクの phonon。`ipl*` の8記号を実装し、受け取った設定と呼び出しを検証用の記号で読めるようにする。
     /// variant は `-D` で切り替える（`FAKE_FAIL_CONTEXT` / `FAKE_FAIL_HRTF` / `FAKE_FAIL_BINAURAL` は
     /// 失敗ステータス、`FAKE_OMIT_APPLY` は `iplBinauralEffectApply` を欠く）。
     const FAKE: &str = r#"
@@ -466,7 +466,7 @@ EXPORT int fake_release_len(void) { return release_seq_len; }
 EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_seq_len) ? release_seq[index] : -1; }
 "#;
 
-    /// 検証専用の一時ディレクトリを排他的に作る。既存のディレクトリには書き込まない。
+    /// 検証専用の一時ディレクトリーを排他的に作成する。既存のディレクトリーには書き込まない。
     fn fresh_dir(variant: &str) -> PathBuf {
         for attempt in 0..100u32 {
             let nanos = std::time::SystemTime::now()
@@ -494,9 +494,9 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
         panic!("cannot create a fresh directory for the fake phonon")
     }
 
-    /// 偽の phonon をビルドして読み込む（`FAKE_PHONON_<VARIANT>` があればそれを使う）。
-    /// 返した `Library` は検証の間保持する。保持しないと `Phonon` の解放でライブラリが
-    /// アンロードされ、偽の側に記録された状態が読めなくなる。
+    /// フェイクの phonon をビルドして読み込む（`FAKE_PHONON_<VARIANT>` があればそれを使う）。
+    /// 返した `Library` は検証の間保持する。保持しないと `Phonon` の解放でライブラリーが
+    /// アンロードされ、フェイク側に記録された状態が読めなくなる。
     fn fake_library(variant: &str, defines: &[&str]) -> (PathBuf, Library) {
         let env_name = format!("FAKE_PHONON_{}", variant.to_uppercase());
         let path = match std::env::var_os(&env_name) {
@@ -542,12 +542,12 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
                 built.expect("no C compiler (cc/gcc/clang) found to build the fake phonon")
             }
         };
-        // SAFETY: 偽のライブラリであり、読み込み時の初期化は検証用の記録だけである。
+        // SAFETY: フェイクのライブラリーであり、読み込み時の初期化は検証用の記録だけである。
         let library = unsafe { Library::new(&path) }.expect("load the fake phonon");
         (path, library)
     }
 
-    /// 偽のライブラリにある検証専用の記号を呼ぶ。
+    /// フェイクのライブラリーにある検証専用の記号を呼ぶ。
     fn fake_value<T>(library: &Library, name: &[u8]) -> T
     where
         T: Copy,
@@ -583,7 +583,7 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
     #[test]
     #[ignore = "builds a fake phonon with a C compiler and exercises Phonon load/apply/release"]
     fn fake_phonon_load_apply_release_and_failures() {
-        // 正常系: 設定の受け渡し、apply のバッファ配線、解放の順序。
+        // 正常系: 設定の受け渡し、`apply` のバッファー配線、解放の順序。
         let (path, fake) = fake_library("normal", &[]);
         let phonon = Phonon::load_from(&path, 48_000, 256).expect("load the fake phonon");
         assert_eq!(fake_value::<u32>(&fake, b"fake_context_version\0"), VERSION);
@@ -630,7 +630,7 @@ EXPORT int fake_release_at(int index) { return (index >= 0 && index < release_se
         assert_eq!(count(&fake, b"fake_out_channels\0"), 2);
         assert_eq!(count(&fake, b"fake_out_samples\0"), 256);
         assert_eq!(count(&fake, b"fake_apply_count\0"), 1);
-        // 偽の apply はモノラル入力を左右へそのまま写す。音響特性ではなくバッファの配線を確かめる。
+        // フェイクの `apply` はモノラル入力を左右へそのまま写す。音響特性ではなくバッファーの配線を確認する。
         assert_eq!(left, input);
         assert_eq!(right, input);
 

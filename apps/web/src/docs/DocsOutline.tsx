@@ -10,7 +10,7 @@ import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { buttonClass, cx, textIconClass } from "@/ui/variants";
 
-/** 読み進めた割合（0 から 1）を示す輪 */
+/** 読み進めた割合（0から1）を示すリング */
 function ProgressRing({ value }: { value: number }) {
   const length = 2 * Math.PI * 7;
   return (
@@ -31,7 +31,7 @@ function ProgressRing({ value }: { value: number }) {
         strokeLinecap="round"
         strokeDasharray={length}
         strokeDashoffset={length * (1 - value)}
-        // 長さ 0 の線も端の丸みが見えるので、読み始める前は隠す。visibility も遷移させて、空に戻るときは
+        // 長さ0の線も端の丸みが見えるので、読み始める前は隠す。visibility も遷移させて、空に戻るときは
         // 線が縮みきってから隠す
         className={cx(
           "stroke-progress transition-[stroke-dashoffset,visibility] duration-(--duration-normal) motion-reduce:transition-none",
@@ -42,9 +42,9 @@ function ProgressRing({ value }: { value: number }) {
   );
 }
 
-/** 名前を押し出す緩急（ease-out の quint） */
+/** 名前を押し出すイージング（ease-out の quint） */
 const PUSH_EASING = "cubic-bezier(0.22, 1, 0.36, 1)";
-/** ボタンと凹みの幅を変える緩急 */
+/** ボタンとノッチの幅を変えるイージング */
 const WIDTH_EASING = "cubic-bezier(0.45, 0, 0.15, 1)";
 
 /**
@@ -53,7 +53,7 @@ const WIDTH_EASING = "cubic-bezier(0.45, 0, 0.15, 1)";
  */
 function PushLabel({ id, order, text }: { id: string; order: number; text: ReactNode }) {
   const [label, setLabel] = useState({ id, order, text, previous: null as ReactNode, side: 1 });
-  // 名前は要素のこともあり、描画のたびに作り直されうるので、変わったかは id と順番で見る
+  // 名前は要素のこともあり、描画のたびに再生成されうるので、変わったかは id と順番で判定する
   if (label.id !== id || label.order !== order) {
     const side = order < label.order ? -1 : 1;
     setLabel({ id, order, text, previous: label.text, side });
@@ -98,7 +98,7 @@ function PushLabel({ id, order, text }: { id: string; order: number; text: React
     } as const;
     const side = label.side * 100;
     previous.style.width = `${settled}px`;
-    // 伸びる途中で次の見出しへ移ると、前の名前は箱の端で切られる。狭い箱に省略記号だけが残るのを防ぐ
+    // 伸びる途中で次の見出しへ移ると、前の名前はコンテナの端で切られる。狭いコンテナに省略記号だけが残るのを防ぐ
     previous.style.textOverflow = settled > shown + 1 ? "clip" : "";
     resizing.current = true;
     const fit = el.animate(
@@ -119,7 +119,7 @@ function PushLabel({ id, order, text }: { id: string; order: number; text: React
     };
   }, [label.id, label.order, label.previous, label.side]);
 
-  // 2 つの名前を同じ場所に重ね、右の輪の側にそろえる。幅は今の名前だけで決まる
+  // 2つの名前を同じ場所に重ね、右のリング側に整列させる。幅は現在の名前だけで決まる
   return (
     <span
       ref={box}
@@ -137,7 +137,7 @@ function PushLabel({ id, order, text }: { id: string; order: number; text: React
 }
 
 /**
- * 右に見出しの列が出ない幅で、右上の角（OutlineCorner）に置くボタン。読んでいる見出しの名前と、読み進めた割合の輪を示す。
+ * 右に見出しの列が出ない幅で、右上の角（OutlineCorner）に置くボタン。読んでいる見出しの名前と、読み進めた割合のリングを示す。
  * 押すと、ボタンが広がって見出しの一覧になる
  */
 export function DocsOutline({ headings, reading }: { headings: Heading[]; reading: Reading }) {
@@ -164,7 +164,7 @@ export function DocsOutline({ headings, reading }: { headings: Heading[]; readin
         <span className="flex w-full min-w-0 items-baseline justify-end gap-2 ps-5 pe-4 text-sm font-bold">
           {/* 読み上げには、何の一覧かも伝える */}
           {current >= 0 && <span className="sr-only">{t("toc")}: </span>}
-          {/* 幅が変わる名前を左端に置き、輪は右に置く */}
+          {/* 幅が変わる名前を左端に置き、リングは右に置く */}
           <PushLabel
             id={headings[current]?.id ?? ""}
             order={current}

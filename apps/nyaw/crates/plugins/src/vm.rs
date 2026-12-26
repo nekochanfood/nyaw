@@ -1,5 +1,5 @@
-//! Luau の VM（1 つのプラグインに 1 つ）と、プラグインに渡す API（`nyaw`）。API の型は `apps/nyaw/plugins/nyaw.d.luau`。
-//! 呼び出しはメインスレッドで行い、1 回の時間とメモリーに上限を設ける（AGENT.md の「実行モデル」）。
+//! Luau の VM（1つのプラグインに1つ）と、プラグインに渡す API（`nyaw`）。API の型は `apps/nyaw/plugins/nyaw.d.luau`。
+//! 呼び出しはメインスレッドで行い、1回の時間とメモリーに上限を設ける（AGENT.md の「実行モデル」）。
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -12,33 +12,33 @@ use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value,
 
 use crate::{http, media, osc, storage, ws};
 
-/// 呼び出し 1 回（描画、ハンドラ、タイマー）の時間の上限。超えたら打ち切ってエラーにする。
-/// 時間は実時間で測るので、OS がメインスレッドを止めた分も含む。止まった分で正しいプラグインを止めないよう、
+/// 呼び出し1回（描画、ハンドラー、タイマー）の時間上限。超過したら打ち切ってエラーにする。
+/// 時間は実時間で計測するため、OS がメインスレッドを止めた分も含む。停止分で正常なプラグインを止めないよう、
 /// 無限ループと見なせる長さにする。
 pub const CALL_BUDGET: Duration = Duration::from_millis(50);
-/// 呼び出し 1 回がこれより長ければ、フレームを落としうるので記録に残す。
+/// 呼び出し1回がこれより長ければ、フレームを落とし得るため記録に残す。
 pub const SLOW_CALL: Duration = Duration::from_millis(4);
-/// 読み込み（`init.luau` の実行）の時間の上限。
+/// 読み込み（`init.luau` の実行）の時間上限。
 pub const LOAD_BUDGET: Duration = Duration::from_millis(200);
 /// VM が使えるメモリーの上限（バイト）。
 pub const MEMORY_LIMIT: usize = 32 << 20;
 /// 繰り返すタイマーの最短の間隔。
 const MIN_INTERVAL: f64 = 0.01;
-/// 1 回の呼び出しで `print` できる行の数と、1 行の長さ（バイト）。
+/// 1回の呼び出しで `print` できる行数と、1行の長さ（バイト）。
 const MAX_PRINTS: u32 = 100;
 const MAX_PRINT: usize = 1024;
-/// 1 つのプラグインが同時に動かせるタイマーの数（ホストがタイマーごとにタスクで待つため）。
+/// 1つのプラグインが同時に動かせるタイマー数（ホストがタイマーごとにタスクで待つため）。
 const MAX_TIMERS: usize = 256;
-/// 1 つのプラグインが登録できる文字盤の数と、文字盤の ID の長さ（バイト）。
+/// 1つのプラグインが登録できる文字盤数と、文字盤 ID の長さ（バイト）。
 const MAX_FACES: usize = 16;
 const MAX_FACE_ID: usize = 64;
 /// 文字盤の名前の長さ（バイト。選ぶ画面に出すたびに複製するので、上限を設ける）。
 const MAX_FACE_NAME: usize = 256;
 
-/// `nyaw.ui` の部品を作る関数。部品はただのテーブルで、ホストが検査して描く（`tree.rs`）。
+/// `nyaw.ui` の要素を生成する関数。要素はただのテーブルで、ホストが検査して描画する（`tree.rs`）。
 const UI: &str = include_str!("ui.luau");
 
-/// タイマー、HTTP の要求、WebSocket の ID。読み直したプラグインのタイマーと混ざらないよう、全プラグインで通しの番号にする。
+/// タイマー、HTTP リクエスト、WebSocket の ID。リロードしたプラグインのタイマーと混ざらないよう、全プラグインで通し番号にする。
 pub(crate) static NEXT_TIMER: AtomicU64 = AtomicU64::new(1);
 
 /// プラグインが登録したページ。
@@ -64,17 +64,17 @@ pub struct Face {
 #[derive(Debug, Clone, PartialEq)]
 pub struct FaceTime {
     pub hour: u32,
-    /// 設定（12 時間か 24 時間か）に合わせた、時の数字。
+    /// 設定（12時間か24時間か）に合わせた時の数字。
     pub clock_hour: u32,
-    /// 12 時間の設定なら `AM` か `PM`。
+    /// 12時間の設定なら `AM` か `PM`。
     pub period: Option<&'static str>,
     pub minute: u32,
     pub second: u32,
     /// 今の言語での日付。
     pub date: String,
-    /// 0 が AOD、1 が通常の表示。
+    /// 0が AOD、1が通常の表示。
     pub awake: f32,
-    /// 時針、分針、秒針の向き（12 時から時計回りの周の割合。時針は分で、分針は秒で進む）。
+    /// 時針、分針、秒針の向き（12時から時計回りの周の割合。時針は分で、分針は秒で進む）。
     pub turns: [f32; 3],
 }
 
@@ -120,7 +120,7 @@ pub struct Vm {
 }
 
 impl Vm {
-    /// `init.luau` を実行してプラグインを動かす。`plugin` はログに載せる ID、`files` はプラグインのフォルダーの中身、
+    /// `init.luau` を実行してプラグインを動かす。`plugin` はログに載せる ID、`files` はプラグインのディレクトリーの内容、
     /// `lang` は今の言語のコード、`permissions` は宣言した権限（その権限の API だけを入れる）。
     pub fn start(
         plugin: &str,
@@ -182,7 +182,7 @@ impl Vm {
         let tostring: Function = globals.get("tostring")?;
         let id = plugin.to_string();
         let shared = self.shared.clone();
-        // ログはメインスレッドで書くので、1 回の呼び出しで出せる行と 1 行の長さに上限を設ける。
+        // ログはメインスレッドで書くため、1回の呼び出しで出せる行数と1行の長さに上限を設ける。
         let print = lua.create_function(move |_, args: mlua::Variadic<Value>| {
             let printed = shared.printed.get();
             if printed >= MAX_PRINTS {
@@ -271,7 +271,7 @@ impl Vm {
         http::install(self, &nyaw, permissions)?;
         ws::install(self, &nyaw, permissions)?;
         osc::install(self, &nyaw, permissions)?;
-        // sandbox は標準ライブラリとグローバルだけを読み取り専用にするので、API の表は自分で閉じる。
+        // サンドボックスは標準ライブラリーとグローバルのみ読み取り専用にするため、API の表は自分で閉じる。
         for pair in nyaw.pairs::<String, Value>() {
             if let (_, Value::Table(t)) = pair? {
                 t.set_readonly(true);
@@ -380,7 +380,7 @@ impl Vm {
         result
     }
 
-    /// この VM の文字列（ハンドラに渡す。メモリーの上限に達していれば失敗する）。
+    /// この VM の文字列（ハンドラーに渡す。メモリー上限に達していれば失敗する）。
     pub fn text(&self, text: &str) -> mlua::Result<Value> {
         Ok(Value::String(self.lua.create_string(text)?))
     }
@@ -484,12 +484,12 @@ impl Vm {
         self.lua.load(code).into_function().unwrap()
     }
 
-    /// タイマー `id` が動いているか（止めたか、1 回限りで呼び終えたものは `false`）。
+    /// タイマー `id` が動いているか（停止したか、1回限りで呼び終えたものは `false`）。
     pub fn has_timer(&self, id: u64) -> bool {
         self.shared.timers.borrow().contains_key(&id)
     }
 
-    /// 時間が来たタイマー `id` の関数（止めたか、1 回限りで呼び終えたものは `None`）。
+    /// 時間が来たタイマー `id` の関数（停止したか、1回限りで呼び終えたものは `None`）。
     pub fn timer(&self, id: u64) -> Option<Function> {
         let mut timers = self.shared.timers.borrow_mut();
         let (f, repeat) = timers.get(&id).cloned()?;
@@ -512,7 +512,7 @@ impl Shared {
 }
 
 /// 入れ子のテーブルを、`a.b` のようにドットでつないだキーにする。
-/// 文字盤の ID: 英小文字、数字、ハイフンで 1〜[`MAX_FACE_ID`] バイト（`wrist.design` に `<プラグインの ID>/<文字盤の ID>` で書く）。
+/// 文字盤の ID: 英小文字、数字、ハイフンで1〜[`MAX_FACE_ID`]バイト（`wrist.design` に `<プラグイン ID>/<文字盤 ID>` で書く）。
 fn valid_face_id(id: &str) -> bool {
     !id.is_empty()
         && id.len() <= MAX_FACE_ID
@@ -530,9 +530,9 @@ fn texts(files: &[(String, Vec<u8>)]) -> Result<HashMap<String, HashMap<String, 
     Ok(texts)
 }
 
-/// `code` が Luau のバイトコードか（[`Vm::start`] は読み込まない）。インストールの前に確かめ、読み込めない版で動いて
-/// いる版を置き換えないために使う。見分け方は、読み込むときに mlua が使う `luaL_isbytecode`（mlua-sys）と同じにする:
-/// 先頭のバイトが版の番号（上限 `BYTECODE_VERSION_MAX`）で、版が 9 以上なら次のバイトが型の情報の版。
+/// `code` が Luau のバイトコードか（[`Vm::start`] は読み込まない）。インストール前に確認し、読み込めないバージョンで動作中の
+/// バージョンを置き換えないために使う。判別方法は、読み込み時に `mlua` が使う `luaL_isbytecode`（`mlua-sys`）と同じにする:
+/// 先頭バイトがバージョン番号（上限 `BYTECODE_VERSION_MAX`）で、バージョンが9以上なら次のバイトが型情報のバージョン。
 pub(crate) fn is_bytecode(code: &[u8]) -> bool {
     match code {
         [version, ..] if *version < b'\t' => true,
@@ -582,8 +582,8 @@ fn flatten(prefix: &str, table: &toml::Table, out: &mut HashMap<String, String>)
     }
 }
 
-/// `nyaw.hash` と `nyaw.base64` に渡せる大きさの上限（バイト）。ネイティブの処理は時間の上限で止められないので、
-/// 1 回の呼び出しが呼び出しの時間の上限に収まる大きさにする。
+/// `nyaw.hash` と `nyaw.base64` に渡せるサイズの上限（バイト）。ネイティブ処理は時間上限で止められないため、
+/// 1回の呼び出しが呼び出し時間の上限に収まるサイズにする。
 const MAX_DIGEST: usize = 1 << 20;
 
 fn check_size(data: &mlua::LuaString) -> mlua::Result<()> {
@@ -595,7 +595,7 @@ fn check_size(data: &mlua::LuaString) -> mlua::Result<()> {
     Ok(())
 }
 
-/// `nyaw.hash`: 要約（今は SHA-256 だけ。obs-websocket の認証などに使う）。戻り値は 32 バイトの生のバイト列。
+/// `nyaw.hash`: 要約（現状は SHA-256 のみ。obs-websocket の認証などに使う）。戻り値は32バイトの生のバイト列。
 fn hash(lua: &Lua) -> mlua::Result<Table> {
     use sha2::Digest;
     let t = lua.create_table()?;

@@ -15,7 +15,7 @@ export function Steps({ children }: { children?: ReactNode }) {
   );
 }
 
-/** `<Steps>` の中の 1 手順。見出しは本文より一回り大きくして、見出しと本文を見分けられるようにする */
+/** `<Steps>` 内の1手順。見出しは本文より一回り大きくして、見出しと本文を判別しやすくする */
 export function Step({
   title,
   n = 1,

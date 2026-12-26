@@ -1,4 +1,4 @@
-//! 3 次元の変形。点は行ベクトルで、変形は左から順に掛ける（lottie-web と同じ）。z は手前が正。
+//! 3次元の変形。点は行ベクトルで、変形は左から順に掛ける（`lottie-web` と同じ）。z は手前が正。
 
 use kurbo::{Affine, Point};
 
@@ -182,7 +182,7 @@ mod tests {
         let center = Point::new(50., 50.);
         let at = |z: f64| Projection::new(&Matrix::IDENTITY.translate([0., 0., z]), 100., center);
         assert_eq!(at(0.).apply(10., 20.), Some(Point::new(10., 20.)));
-        // 視点から 2 倍の距離にあるものは、半分の大きさになる
+        // 視点から2倍の距離にあるものは、半分の大きさになる
         assert_eq!(at(-100.).apply(10., 20.), Some(Point::new(30., 35.)));
         assert_eq!(at(100.).apply(10., 20.), None);
         let slanted = Projection::new(&turned(), 100., center).then(Affine::scale(2.));

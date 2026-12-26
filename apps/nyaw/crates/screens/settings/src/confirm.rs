@@ -1,4 +1,4 @@
-//! 元に戻せない操作などの前に確かめるダイアログ。
+//! 元に戻せない操作などの前に確認するダイアログ。
 
 use std::rc::Rc;
 
@@ -8,7 +8,7 @@ use gpui::{App, Context, Render, SharedString, Window, prelude::*};
 use kernel::{PanelCommand, PanelId, Vec2};
 use ui::{PanelControl, PanelSpec};
 
-/// 確かめてから実行するダイアログ。主操作で `action` を実行し、どちらのボタンでも閉じる。
+/// 確認してから実行するダイアログ。主操作で `action` を実行し、どちらのボタンでも閉じる。
 pub(crate) struct Confirm {
     pub(crate) icon: &'static design::Icon,
     pub(crate) title: SharedString,

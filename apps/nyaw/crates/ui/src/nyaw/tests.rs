@@ -3,7 +3,7 @@ use crate::test_util::*;
 use kernel::vr::{Quat, RawController, Vec3, mock::MockBackend};
 use preferences::{Preference, ThemeChoice};
 
-/// 右手で頭（原点）から `to` 方向を照準し、掴み・解放を 60 tick 継続する。
+/// 右手で頭（原点）から `to` 方向を照準し、グラブ・解放を60 tick 継続する。
 fn hand(kernel: &mut Kernel<MockBackend>, to: Vec3, grab: bool) {
     kernel.subsystems.backend.frame.controllers = vec![RawController {
         hand: Hand::Right,
@@ -21,7 +21,7 @@ fn hand(kernel: &mut Kernel<MockBackend>, to: Vec3, grab: bool) {
 }
 
 /// ドック中の画面を手で引き抜き、再び近づけて離すとドック状態の記録（[`docked`]）が追従する。
-/// 着脱音は、掴んだまま抜けた・吸い付いたときに画面から鳴る（吸い付けては引き抜き直すたびに鳴り、離したときは鳴らない）。
+/// 着脱音は、グラブしたまま抜けた・吸着したときにパネルから鳴る（吸着しては引き抜き直すたびに鳴り、離したときは鳴らない）。
 /// まだ描いていない画面を [`dock`] で装着したとき（開いたばかりの画面をはめる）は鳴らない。
 #[gpui::test]
 fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut TestAppContext) {
@@ -67,7 +67,7 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
     hand(&mut kernel, away, true);
     assert_eq!(kernel.panel(screen).parent, None);
     assert_eq!(sync(&mut kernel, cx), (None, sound(UNDOCK_SOUND)));
-    // 掴んだまま吸い付けると鳴り、そのまま引き抜き直すとまた鳴る（記録は離すまで変わらない）。
+    // グラブしたまま吸着させると鳴り、そのまま引き抜き直すとまた鳴る（記録は離すまで変わらない）。
     hand(&mut kernel, slot, true);
     assert_eq!(sync(&mut kernel, cx), (None, sound(DOCK_SOUND)));
     hand(&mut kernel, away, true);
@@ -77,14 +77,14 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
     hand(&mut kernel, away, true);
     hand(&mut kernel, slot, true);
     assert_eq!(sync(&mut kernel, cx), (None, sound(DOCK_SOUND)));
-    // 離すとはまるが、音は吸い付いたときに鳴らしたので鳴らさない。
+    // 離すとドッキングされるが、音は吸着したときに鳴らしたので鳴らさない。
     hand(&mut kernel, slot, false);
     assert_eq!(kernel.panel(screen).parent.map(|p| p.panel), Some(bar));
     assert_eq!(sync(&mut kernel, cx), (Some(screen), vec![]));
 }
 
 /// 独立した画面を、バーのボタンで呼び戻す（[`dock`]）と、手やメニューではめたときと同じく装着音がその画面から鳴る。
-/// 格納して隠していた画面を出し直すとき（バーのボタンによる画面の切り替え）は鳴らない。
+/// ドッキングを解除して隠していた画面を出し直すとき（バーのボタンによる画面の切り替え）は鳴らない。
 #[gpui::test]
 fn calling_a_free_screen_back_to_the_dock_plays_the_dock_sound(cx: &mut TestAppContext) {
     cx.update(crate::install);
@@ -98,7 +98,7 @@ fn calling_a_free_screen_back_to_the_dock_plays_the_dock_sound(cx: &mut TestAppC
         .unwrap();
     kernel.apply(screen, PanelCommand::Animated(false));
     kernel.apply(screen, PanelCommand::Dockable(true));
-    // 依頼を反映し、そこで起きた着脱を受け取るまで 2 回反映して、画面へキューイングされた着脱音を返す。
+    // 要求を反映し、そこで起きた着脱を受け取るまで2回反映して、画面へキューイングされた着脱音を返す。
     let sync = |kernel: &mut Kernel<MockBackend>, cx: &mut TestAppContext| {
         cx.update(|cx| {
             let mut sounds = Vec::new();
@@ -132,7 +132,7 @@ fn calling_a_free_screen_back_to_the_dock_plays_the_dock_sound(cx: &mut TestAppC
     cx.update(|cx| dock(screen, cx));
     assert_eq!(sync(&mut kernel, cx), vec![DOCK_SOUND]);
     assert_eq!(cx.update(|cx| docked(cx)), Some(screen));
-    // 隠してから外し（格納）、はめ直してから出す（バーのボタンで出し直す）ときは鳴らない。
+    // 隠してからドッキング解除し、ドッキングし直してから出す（バーのボタンで出し直す）ときは鳴らない。
     cx.update(|cx| {
         command(screen, PanelCommand::Hide(true), cx);
         undock(screen, cx);
@@ -223,7 +223,7 @@ fn the_close_button_clicks_like_other_buttons(cx: &mut TestAppContext) {
     cx.simulate_resize(gpui::size(px(2400.), px(1200.)));
     cx.run_until_parked();
     let at = cx.debug_bounds("close-keyboard").unwrap().center();
-    // 入力を 1 つ配送し、キーボードのパネル（1）への操作要求を返す。
+    // 入力を1つ配送し、キーボードのパネル（1）への操作要求を返す。
     let send = |cx: &mut gpui::VisualTestContext, input: PlatformInput| {
         // 同じ種類の音は続けて鳴らさない（`Cue::min_gap`）ため、その間隔分だけ時計を進めてから操作する。
         design::drive::advance(std::time::Duration::from_millis(100));

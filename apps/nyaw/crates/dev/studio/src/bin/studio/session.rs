@@ -1,4 +1,4 @@
-//! 台本の手順の実行: 写し取ったパネルの姿勢から指す位置を決めてエミュレーターを操作し、設定を変え、書き出す。
+//! シナリオ手順の実行: 写し取ったパネルの姿勢から指す位置を決めてエミュレーターを操作し、設定を変え、書き出す。
 //! 手順を足すときは、`studio::script::Step` に足して、[`Session::step`] に実行を書く。
 
 use std::path::PathBuf;
@@ -20,12 +20,12 @@ use studio::{Image, Panel, Panels, media, scene};
 
 use crate::stage::{Emu, Shared, TIMEOUT};
 
-/// パネルの並びを書き出す画素の倍率。論理サイズは変えずに画素だけを増やす。
+/// パネルの並びを書き出すピクセル倍率。論理サイズは変えずにピクセルだけを増やす。
 const DENSITY: u32 = 2;
-/// セットアップの「次へ」（どのページも右下。余白 24 + 内側の余白 24、幅は 135px 以上）と、novr で「完了」の前にあるページ数。
+/// セットアップの「次へ」（どのページも右下。余白24 + 内側の余白24、幅は135px 以上）と、novr で「完了」の前にあるページ数。
 const WIZARD_NEXT: [f32; 2] = [1040.0 / 1152.0, (864.0 - 75.0) / 864.0];
 const SETUP_PAGES: usize = 5;
-/// チュートリアルの案内の「次へ」（右下。余白 24 + 内側の余白 24、幅は 135px 以上、高さ 54px）。
+/// チュートリアルの案内の「次へ」（右下。余白24 + 内側の余白24、幅は135px 以上、高さ54px）。
 const COACH_NEXT: [f32; 2] = [(640.0 - 98.0) / 640.0, (640.0 - 75.0) / 640.0];
 
 pub struct Session<'a> {
@@ -35,7 +35,7 @@ pub struct Session<'a> {
     script: &'a Script,
     shot: usize,
     roles: Roles,
-    /// この回で書き出す見た目。2 つ以上なら、書き出すたびに切り替える
+    /// この回で書き出す見た目。2つ以上なら、書き出すたびに切り替える
     looks: Vec<Look>,
     film: Option<Recording<'a>>,
     /// `open_plugin` で直前に開いたプラグインのパネル（次に別のページを開く前に閉じる）
@@ -75,7 +75,7 @@ impl<'a> Session<'a> {
     fn step(&mut self, step: &'a Step) {
         match step {
             Step::Setup => {
-                // 最初のページは、ロゴのあと（読み込みから約 4 秒）まで「次へ」を隠す。
+                // 最初のページは、ロゴのあと（読み込みから約4秒）まで「次へ」を隠す。
                 std::thread::sleep(Duration::from_secs(6));
                 for _ in 0..SETUP_PAGES {
                     self.click(&Target::At {
@@ -251,7 +251,7 @@ impl<'a> Session<'a> {
             .unwrap_or_else(|e| panic!("{e}"))
     }
 
-    /// すべてのパネルを描き直させ、`wait` だけ待つ。
+    /// すべてのパネルを再描画させ、`wait` だけ待つ。
     fn refresh(&self, wait: Duration) {
         let _ = self.remote.send(Box::new(|cx| cx.refresh_windows()));
         std::thread::sleep(wait);
@@ -290,7 +290,7 @@ impl<'a> Session<'a> {
         self.refresh(Duration::from_millis(if fades { 1500 } else { 500 }));
     }
 
-    /// 書き出す見た目ごとに `f` を呼ぶ。2 つ以上なら、その見た目にしてから呼ぶ。
+    /// 書き出す見た目ごとに `f` を呼ぶ。2つ以上なら、その見た目にしてから呼ぶ。
     fn each_look(&self, mut f: impl FnMut(&Self, &Look)) {
         let switch = |look: &Look| {
             self.set(&Settings {
@@ -300,7 +300,7 @@ impl<'a> Session<'a> {
             })
         };
         if let [first, _, ..] = &self.looks[..] {
-            // 最初の見た目と必ず違う状態にしてから切り替え、すべてのパネルを描き直させる。
+            // 最初の見た目と必ず違う状態にしてから切り替え、すべてのパネルを再描画させる。
             let other = if first.theme == "dark" {
                 "light"
             } else {
@@ -331,7 +331,7 @@ impl<'a> Session<'a> {
 
     /// 役割が `role` のパネルを、動き終わる（姿勢、幅、不透明度が変わらなくなる）のを待って返す。見つからなければ、見えているパネルを並べて止める。
     fn settled(&self, role: &str) -> Panel {
-        // アプリのフレームは遅いと 50ms ほど空くので、その 2 つ分変わらなければ動き終わったとする
+        // アプリのフレームは遅いと 50ms ほど空くため、その2つ分変わらなければ動き終わったとみなす
         const STILL: Duration = Duration::from_millis(100);
         let deadline = Instant::now() + TIMEOUT;
         let mut last: Option<(Panel, Instant)> = None;
@@ -366,7 +366,7 @@ impl<'a> Session<'a> {
         self.on(&self.settled(target.role()), target.at())
     }
 
-    /// パネルの左上を 0、右下を 1 とした位置 `[u, v]` の、エミュレーターの画面の位置。
+    /// パネルの左上を0、右下を1とした位置 `[u, v]` の、エミュレーターの画面の位置。
     fn on(&self, panel: &Panel, [u, v]: [f32; 2]) -> Vec2 {
         let height = panel.height().expect("the panel has a picture");
         let local = Vec3::new((u - 0.5) * panel.width_m, (0.5 - v) * height, 0.0);
@@ -523,38 +523,38 @@ fn button_of(name: &str) -> Button {
     }
 }
 
-/// 台本の名前（`dark` など）を、設定の値にする。
+/// シナリオの名前（`dark` など）を、設定の値にする。
 fn parse<T: DeserializeOwned>(name: &str) -> T {
     toml::Value::String(name.into())
         .try_into()
         .unwrap_or_else(|e| panic!("{name}: {e}"))
 }
 
-/// 録画で書き出すもの: 目から見た動画（`record`）か、1 枚のパネルの絵の移り変わり（`strip`）。
+/// 録画で書き出すもの: 目から見た動画（`record`）か、1枚のパネルの画像の遷移（`strip`）。
 enum Film<'a> {
     Picture(&'a Picture),
     Strip(&'a Strip, Capture),
 }
 
 /// 録画の途中。`record` は、舞台がアプリのフレームごとにオーバーレイの状態を写し取る（[`crate::stage::Board::tape`]）。
-/// `strip` は、別のスレッドがパネルのウィンドウを読み戻し続ける（[`Capture`]）。
+/// `strip` は、別のスレッドがパネルのウィンドウをリードバックし続ける（[`Capture`]）。
 struct Recording<'a> {
     film: Film<'a>,
     board: Shared,
 }
 
-/// パネルの絵: 見えているかと、ウィンドウを [`DENSITY`] 倍で読み戻した絵。
+/// パネルの画像: 見えているかと、ウィンドウを [`DENSITY`] 倍でリードバックした画像。
 type Frames = Vec<(Instant, Option<Arc<Image>>)>;
 
-/// `strip` の読み戻し。オーバーレイの絵は、案内が暗くしたものなので使わず、ウィンドウを直接、[`DENSITY`] 倍で描いて
-/// 読み戻す。パネルが見えていない間は描かない（隠れている間に描くと、出し直したことにならず、出る動きが無くなる）。
+/// `strip` のリードバック。オーバーレイの画像は、案内が暗くしたものなので使わず、ウィンドウを直接 [`DENSITY`] 倍で描画して
+/// リードバックする。パネルが見えていない間は描画しない（隠れている間に描画すると、出し直したことにならず、表示アニメーションが無くなる）。
 struct Capture {
     stop: Arc<AtomicBool>,
     thread: JoinHandle<Frames>,
 }
 
 impl Capture {
-    /// 役割が `role` のパネルのウィンドウ（絵と同じ大きさのもの）を読み戻し始める。
+    /// 役割が `role` のパネルのウィンドウ（画像と同じ大きさのもの）のリードバックを開始する。
     fn start(session: &Session, role: &str) -> Self {
         let size = (session.panels.lock().unwrap().panels.values())
             .rfind(|p| session.roles.of(p) == Some(role))
@@ -590,7 +590,7 @@ impl Capture {
                             {
                                 return None;
                             }
-                            // 読み戻しは 1 回遅れのため、2 回描いて今の絵を受け取る。
+                            // リードバックは1回遅れのため、2回描画して現在の画像を受け取る。
                             let _ = ui::capture(window, cx);
                             ui::capture(window, cx).ok()
                         });
@@ -632,8 +632,8 @@ impl<'a> Recording<'a> {
         Self { film, board }
     }
 
-    /// `record`: 写し取った状態を 1 秒に fps コマに並べ直して描き、動画（と最後のコマの画像）に書き出す。
-    /// `strip`: 読み戻した絵の、変わっている間を縦に並べて書き出す。
+    /// `record`: 写し取った状態を1秒あたり `fps` フレームに並べ直して描画し、動画（と最終フレームの画像）に書き出す。
+    /// `strip`: リードバックした画像の、変化している区間を縦に並べて書き出す。
     fn finish(self, session: &Session, look: &Look) {
         let picture = match self.film {
             Film::Picture(picture) => picture,
@@ -736,8 +736,8 @@ fn rescale(remote: &Sender<ui::Remote>, scale: f32) {
     std::thread::sleep(Duration::from_millis(500));
 }
 
-/// すべてのパネルのウィンドウを [`DENSITY`] 倍の画素で描いて読み戻す。フレームループは寸法の違う絵を捨てるので、
-/// ここで直接読み戻し、終えたら等倍に戻す。
+/// すべてのパネルのウィンドウを [`DENSITY`] 倍のピクセルで描画してリードバックする。フレームループは寸法の違う画像を捨てるため、
+/// ここで直接リードバックし、完了後に等倍に戻す。
 fn sharp(remote: &Sender<ui::Remote>) -> Vec<Image> {
     rescale(remote, DENSITY as f32);
     let (tx, rx) = channel();
@@ -745,7 +745,7 @@ fn sharp(remote: &Sender<ui::Remote>) -> Vec<Image> {
         use gpui::AppContext as _;
         let frames = cx.windows().into_iter().filter_map(|handle| {
             cx.update_window(handle, |_, window, cx| {
-                // 読み戻しは 1 回遅れのため、2 回描いて今の絵を受け取る。
+                // リードバックは1回遅れのため、2回描画して現在の画像を受け取る。
                 let _ = ui::capture(window, cx);
                 ui::capture(window, cx).ok()
             })

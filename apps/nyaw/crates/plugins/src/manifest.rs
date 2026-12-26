@@ -4,12 +4,12 @@ use std::fmt;
 
 use serde::Deserialize;
 
-/// nyaw が対応するプラグインの API の版。
+/// nyaw が対応するプラグイン API のバージョン。
 pub const API: u32 = 1;
-/// 同梱プラグインのために予約した ID の名前空間。利用者のプラグインには使わせない。
+/// 同梱プラグイン用に予約した ID の名前空間。ユーザーのプラグインには使わせない。
 pub const RESERVED: &str = "net.chanfoo.nyaw";
-/// 予約した名前空間のうち、同梱しない例とテスト用のプラグインが使うもの（`apps/nyaw/plugins/examples` と
-/// テスト用のプラグイン。同梱するのは再生中の画面だけ）。
+/// 予約された名前空間のうち、同梱しないサンプルとテスト用プラグインが使うもの（`apps/nyaw/plugins/examples` と
+/// テスト用プラグイン。同梱するのは再生中の画面のみ）。
 pub const SAMPLES: &[&str] = &["net.chanfoo.nyaw.example.", "net.chanfoo.nyaw.test."];
 /// つなぐ先の権限の頭（`connect:<オリジン>`。[`Manifest::connect`] から作る）。
 pub const CONNECT: &str = "connect:";
@@ -21,7 +21,7 @@ pub const OSC_SEND: &str = "oscquery:";
 pub const PERMISSIONS: &[&str] = &[crate::media::PERMISSION];
 /// ID の長さの上限（バイト）。
 const MAX_ID: usize = 128;
-/// プラグインの名前の長さ（バイト。一覧や、テーマの選択肢に添えるたびに複製するので、上限を設ける）。
+/// プラグイン名の長さ上限（バイト。一覧やテーマの選択肢に添えるたびに複製するため上限を設ける）。
 const MAX_NAME: usize = 256;
 
 #[derive(Debug, Clone, PartialEq, Deserialize)]
@@ -31,7 +31,7 @@ pub struct Manifest {
     pub id: String,
     pub name: String,
     pub version: String,
-    /// 対応する API の版（[`API`]）。
+    /// 対応する API のバージョン（[`API`]）。
     pub api: u32,
     /// 使う権限。宣言していない権限の API は呼べない。読み込むと、[`Self::connect`] の各ホストも `connect:<オリジン>`
     /// の権限として加える（許可と確認の画面は、ほかの権限と同じに扱う）。
@@ -50,12 +50,12 @@ pub struct Manifest {
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OscQuery {
-    /// 送ってよい OSC の受け口の、mDNS のサービス名（`VRChat-Client-*` のように、末尾にだけ `*` を書ける）。
+    /// 送信を許可する OSC 受信口の mDNS サービス名（`VRChat-Client-*` のように末尾にのみ `*` を書ける）。
     #[serde(default)]
     pub send: Vec<String>,
 }
 
-/// サービス名 `name` が、送り先の宣言 `pattern`（末尾の `*` は前方一致）に合うか。
+/// サービス名 `name` が、送信先の宣言 `pattern`（末尾の `*` は前方一致）に合うか。
 pub fn service_matches(pattern: &str, name: &str) -> bool {
     match pattern.strip_suffix('*') {
         Some(prefix) => name.starts_with(prefix),
@@ -63,7 +63,7 @@ pub fn service_matches(pattern: &str, name: &str) -> bool {
     }
 }
 
-/// 送り先の宣言として正しいか（1〜63 バイト、制御文字なし、`*` は末尾にだけ）。
+/// 送信先の宣言として正しいか（1〜63バイト、制御文字なし、`*` は末尾のみ）。
 fn valid_service(pattern: &str) -> bool {
     let body = pattern.strip_suffix('*').unwrap_or(pattern);
     !pattern.is_empty()
@@ -74,7 +74,7 @@ fn valid_service(pattern: &str) -> bool {
 
 /// つなぐ先として書ける通信の種類。
 const SCHEMES: &[&str] = &["http", "https", "ws", "wss"];
-/// 1 つのプラグインが書けるつなぐ先の数。
+/// 1つのプラグインが書ける接続先の数。
 const MAX_CONNECT: usize = 32;
 
 /// 権限 `permissions` のつなぐ先（オリジン）のうち、`schemes`（`https://` など）のもの。
@@ -86,9 +86,9 @@ pub(crate) fn origins(permissions: &[String], schemes: &[&str]) -> Vec<String> {
         .collect()
 }
 
-/// URL かつなぐ先の、オリジン（`<種類>://<ホスト>:<ポート>`。ホストは小文字、ポートは省けば種類の既定）。種類が
-/// [`SCHEMES`] に無いか、ホストかポートが読めなければ `None`。`path_ok` が偽なら、オリジンの後に `/` 以外が続くものも
-/// `None`（つなぐ先の宣言はオリジンだけを書く）。
+/// URL または接続先のオリジン（`<種類>://<ホスト>:<ポート>`。ホストは小文字、ポート省略時は種類の既定値）。種類が
+/// [`SCHEMES`] に無いか、ホストかポートが読めなければ `None`。`path_ok` が `false` なら、オリジンの後に `/` 以外が続くものも
+/// `None`（接続先の宣言はオリジンのみを書く）。
 pub fn origin(url: &str, path_ok: bool) -> Option<String> {
     let (scheme, rest) = url.split_once("://")?;
     let scheme = scheme.to_ascii_lowercase();
@@ -225,7 +225,7 @@ impl Manifest {
     }
 }
 
-/// 逆ドメインの ID か: ドットで区切った 3 つ以上の部分で、各部分は英小文字・数字・ハイフン（先頭と末尾を除く）。
+/// 逆ドメインの ID か: ドットで区切った3つ以上の部分で、各部分は英小文字・数字・ハイフン（先頭と末尾を除く）。
 pub fn valid_id(id: &str) -> bool {
     let part = |s: &str| {
         !s.is_empty()
@@ -376,7 +376,7 @@ mod tests {
         );
     }
 
-    /// `[oscquery]` は、サーバーを開く権限と、送り先ごとの権限になる。送り先の名前は末尾の `*` だけを許す。
+    /// `[oscquery]` はサーバーを開く権限と、送信先ごとの権限になる。送信先の名前は末尾の `*` だけを許す。
     #[test]
     fn oscquery_becomes_permissions() {
         let parse = |rest: &str| Manifest::parse(&manifest("a.b.c", rest), false);

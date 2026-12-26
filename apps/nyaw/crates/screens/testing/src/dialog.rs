@@ -16,7 +16,7 @@ fn dialog_sized(
     spec.sized(Vec2::new(w as f32 / 1000.0, h as f32 / 1000.0), (w, h))
 }
 
-/// 親子関係をテストする画面（`dialog-test`）。ダイアログ（[`Dialog`]）を子として開く 2 種類のボタンがある。
+/// 親子関係をテストする画面（`dialog-test`）。ダイアログ（[`Dialog`]）を子として開く2種類のボタンがある。
 /// - `open-dialog`: 外側（この画面など）をクリックすると閉じる（既定）。
 /// - `open-modal-dialog`: 外側をクリックしても閉じない（`PanelSpec::without_dismiss`）。`dialog-ok` / `dialog-cancel` で応答するまで残る。
 ///
@@ -98,7 +98,7 @@ impl Render for DialogTest {
                                         me,
                                         &design::icons::WARNING,
                                         "dialog.required_title",
-                                        // 意図的に長いテキスト。3 行を超える分はテキスト側のみスクロールし、ボタンは固定される。
+                                        // 意図的に長いテキスト。3行を超える分はテキスト側のみスクロールし、ボタンは固定される。
                                         "dialog.required_body",
                                     )
                                 })

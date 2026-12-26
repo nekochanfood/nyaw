@@ -1,6 +1,6 @@
-//! 配信しながらのドラッグ＆ドロップの受け渡しを、本物のウィンドウ（RichEdit、シェルのファイルのドラッグ、
-//! `WM_DROPFILES` の受け手）で確かめる。テストの名前は、受け渡しの組み合わせを表す。2 つの画面をまたぐ
-//! `case1` は画面が 2 つ要るので、画面が 1 つの CI のランナーでは飛ばす（`--skip case1`）。実デスクトップのマウスとキーを使うので、`--ignored` を
+//! ミラーリングしながらのドラッグ＆ドロップの受け渡しを、本物のウィンドウ（RichEdit、シェルのファイルのドラッグ、
+//! `WM_DROPFILES` の受け手）で確認する。テストの名前は、受け渡しの組み合わせを表す。2つの画面をまたぐ
+//! `case1` は画面が2つ必要なので、画面が1つの CI ランナーではスキップする（`--skip case1`）。実デスクトップのマウスとキーを使うので、`--ignored` を
 //! 指定した場合にだけ実行する: `cargo test -p desktop --test windows_drag -- --ignored --test-threads=1`
 #![cfg(windows)]
 
@@ -191,7 +191,7 @@ fn on_screen(area: RECT, point: POINT) -> (f32, f32) {
     )
 }
 
-/// ウィンドウを持つ子プロセスにする指定（`text`、`two`（移動先を 2 つ目の画面に置く）、`files`）。
+/// ウィンドウを持つ子プロセスにする指定（`text`、`two`（移動先を2つ目の画面に置く）、`files`）。
 const HOST: &str = "PANTHER_DRAG_HOST";
 
 struct Windows {
@@ -200,11 +200,11 @@ struct Windows {
     /// 選択した文字の上の位置と、移動先の入力欄の中の位置。
     from: (f32, f32),
     to: (f32, f32),
-    /// 画面の中の、同じ 2 つの位置（取得元は主ディスプレイ、移動先は `two` なら 2 つ目の画面）。
+    /// 画面の中の、同じ2つの位置（取得元は主ディスプレイ、移動先は `two` なら2つ目の画面）。
     screen: [(f32, f32); 2],
 }
 
-/// 文字の入力欄を 2 つ開く。返すのは [`Windows`] の中身。
+/// 文字の入力欄を2つ開く。返すのは [`Windows`] の内容。
 unsafe fn text_windows(target_x: i32) -> ([HWND; 2], POINT, POINT) {
     let none = WINDOW_EX_STYLE(0);
     unsafe {
@@ -220,7 +220,7 @@ unsafe fn text_windows(target_x: i32) -> ([HWND; 2], POINT, POINT) {
             Some(LPARAM(TEXT.len() as isize)),
         );
         let mut at = POINT::default();
-        // 3 文字目の位置（RichEdit は、座標を書く場所を WPARAM で受け取る）。
+        // 3文字目の位置（RichEdit は、座標を書く場所を `WPARAM` で受け取る）。
         SendMessageW(
             source,
             EM_POSFROMCHAR,
@@ -275,7 +275,7 @@ fn host() {
         assert_ne!(RegisterClassW(&class), 0);
         let areas = monitors();
         let near = primary(&areas);
-        // 移動先を置く画面。2 つ目の画面のテストでなければ、主ディスプレイ。
+        // 移動先を置く画面。2つ目の画面のテストでなければ、主ディスプレイ。
         let far = if kind == "two" {
             (0..areas.len()).find(|&i| i != near).expect("two monitors")
         } else {
@@ -286,7 +286,7 @@ fn host() {
             "two" => text_windows(areas[far].left + 100),
             _ => text_windows(600),
         };
-        // 画面の中の位置（0〜1）も書き出す。ディスプレイの配信で使う。
+        // 画面の中の位置（0〜1）も書き出す。ディスプレイのミラーリングで使う。
         let screen = [on_screen(areas[near], at), on_screen(areas[far], inside)];
         let root = |edit| GetAncestor(edit, GA_ROOT);
         let from_window = if kind == "files" {
@@ -329,7 +329,7 @@ impl Drop for Host {
 }
 
 fn windows(kind: &str) -> (Host, Windows) {
-    // SAFETY: このスレッドの座標を、取り込みと同じ物理画素にする。
+    // SAFETY: このスレッドの座標を、キャプチャーと同じ物理ピクセルにする。
     unsafe { SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2) };
     let mut child = Command::new(std::env::current_exe().unwrap())
         .args(["--exact", "host", "--ignored", "--nocapture"])
@@ -397,7 +397,7 @@ fn start_drag(from: &Stream, at: (f32, f32), by: f32) {
     thread::sleep(Duration::from_millis(200));
 }
 
-/// 押している配信から、別の配信の `at` へ運んで離す。
+/// 押しているミラーリングから、別のミラーリングの `at` へ運んで離す。
 fn carry(from: &Stream, onto: &Stream, at: (f32, f32)) {
     for point in [at, (at.0 + 0.01, at.1)] {
         from.drag_to(touch(TouchPhase::Move, point), onto).unwrap();
@@ -486,7 +486,7 @@ fn clipboard_text() -> Option<String> {
             let memory = HGLOBAL(handle.0);
             // SAFETY: 得た `HGLOBAL` を、大きさの範囲で読む。
             let size = unsafe { GlobalSize(memory) };
-            // SAFETY: 得たメモリをロックする。
+            // SAFETY: 得たメモリーをロックする。
             let locked = unsafe { GlobalLock(memory) };
             if locked.is_null() {
                 return None;
@@ -514,16 +514,16 @@ fn set_clipboard_text(text: &str) {
     open_clipboard();
     // SAFETY: 開いたクリップボードを空にする。
     unsafe { EmptyClipboard() }.unwrap();
-    // SAFETY: 移せるメモリを確保して、文字を写す。
+    // SAFETY: 移せるメモリーを確保して、文字を写す。
     let memory = unsafe { GlobalAlloc(GMEM_MOVEABLE, wide.len()) }.unwrap();
-    // SAFETY: 得たメモリをロックし、文字の長さだけ写す。
+    // SAFETY: 得たメモリーをロックし、文字の長さだけ写す。
     let locked = unsafe { GlobalLock(memory) };
     unsafe { std::ptr::copy_nonoverlapping(wide.as_ptr(), locked.cast::<u8>(), wide.len()) };
     // SAFETY: ロックを解く。
     let _ = unsafe { GlobalUnlock(memory) };
     // SAFETY: 開いたクリップボードに置く。成功したら所有権はシステムに移る。
     if unsafe { SetClipboardData(u32::from(CF_UNICODETEXT.0), Some(HANDLE(memory.0))) }.is_err() {
-        // SAFETY: 置けなかったメモリは、まだ自分のものである。
+        // SAFETY: 置けなかったメモリーは、まだ自分のものである。
         let _ = unsafe { GlobalFree(Some(memory)) };
         panic!("cannot set the clipboard text");
     }

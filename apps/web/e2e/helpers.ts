@@ -1,6 +1,6 @@
 import { expect, type Page } from "@playwright/test";
 
-/** ページの例外とコンソールのエラーを集め、呼び出したときに何もなかったことを確かめる */
+/** ページの例外とコンソールエラーを収集し、呼び出し時にエラーがないことを検証する */
 export function watchErrors(page: Page) {
   const errors: string[] = [];
   page.on("pageerror", (e) => errors.push(e.message));
@@ -26,10 +26,10 @@ export async function gotoStill(page: Page, path: string) {
 let fontsUnanswered = false;
 
 /**
- * Adobe Fonts の書体が当たるまで待つ。当たると文字の幅が変わって並びがずれるので、押してから離すまでの間にずれると、
- * 押した所と離した所が別の要素になってクリックが届かない（メニューは開いた直後に閉じる）。スクリプトを読み込めなければ
- * すぐ `wf-inactive` が付く（src/fonts.ts）。読み込みが終わらないときは 10 秒で待つのをやめ、それからは待たない
- * （ページを開くたびに待つと、何度も開くテストが期限を超える）
+ * Adobe Fonts のフォントが適用されるまで待つ。適用時に文字幅が変わってレイアウトがずれるため、押下から解放までの間にずれると、
+ * 押した位置と離した位置が別の要素になってクリックが成立しない（メニューは開いた直後に閉じる）。スクリプトを読み込めなければ
+ * すぐ `wf-inactive` が付く（`src/fonts.ts`）。読み込みが終わらないときは10秒で待機を打ち切り、それ以降は待たない
+ * （ページを開くたびに待つと、何度も開くテストがタイムアウトする）
  */
 export async function waitForFonts(page: Page) {
   if (fontsUnanswered) return;
@@ -52,17 +52,17 @@ export async function waitForFonts(page: Page) {
 }
 
 /**
- * 画面の中の移動で、移る先のページのコードを読み込み終え、表示するまで待つ（path は言語を除いたパス）。URL と
- * ヘッダーの点は読み込みの前に変わる。読み込みの途中で次の `page.goto` を呼ぶと、Firefox がモジュールの読み込みを
- * 中断し、ルーターがそれを配布の更新とみなして元のページを読み込み直すので、`goto` が NS_BINDING_ABORTED で失敗する。
+ * ページ内遷移で、遷移先ページのコードを読み込み終えて表示するまで待つ（`path` は言語を除いたパス）。URL と
+ * ヘッダーのドットは読み込み前に変わる。読み込み途中で次の `page.goto` を呼ぶと、Firefox がモジュールの読み込みを
+ * 中断し、ルーターがそれを配布更新とみなして元のページを再読み込みするため、`goto` が `NS_BINDING_ABORTED` で失敗する。
  */
 export async function waitForShown(page: Page, path: string) {
   await expect(page.locator("[data-page]")).toHaveAttribute("data-page", path);
 }
 
 /**
- * 以後の描画の時刻を、実際の間隔にかかわらず一定の刻みで進める。実際の時刻で動かすと、遅い実行環境
- * ではコマが飛び、途中の状態や長さが現れない。ページの中で実行する（`fixFrameTime`、`page.addInitScript`）
+ * 以後の描画時刻を、実際の経過時間にかかわらず一定の刻みで進める。実時刻で動かすと、遅い実行環境では
+ * フレームが飛び、途中の状態や再生時間が現れない。ページ内で実行する（`fixFrameTime`、`page.addInitScript`）
  */
 export function stepFrames(stepMs: number) {
   const frame = window.requestAnimationFrame.bind(window);
@@ -77,7 +77,7 @@ export function stepFrames(stepMs: number) {
       callback(time);
     });
   performance.now = () => time;
-  // anime.js は、読み込んだ時の Date.now で時刻を計る
+  // anime.js は、読み込んだ時の `Date.now` で時刻を計測する
   Date.now = () => Math.round(epoch + time);
 }
 

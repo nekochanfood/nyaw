@@ -1,4 +1,4 @@
-//! フレームループ（[`run`] / [`pump`]）: カーネルを進行させ、パネルウィンドウの開閉を管理し、入力を配送して描画を読み戻す。
+//! フレームループ（[`run`] / [`pump`]）: カーネルを進行させ、パネルウィンドウの開閉を管理し、入力を配送して描画をリードバックする。
 
 use requests::{InputSource, Motion, tooltip::Tooltips};
 
@@ -8,10 +8,10 @@ use std::{collections::HashSet, sync::Arc};
 
 /// ホバーのみの入力で再描画する間隔の下限（約 40Hz）。
 const HOVER_REDRAW: Duration = Duration::from_millis(25);
-/// 描く理由（入力・状態や設定の変化・共有の状態の変化・ビューの通知・部品の動き）がないパネルは描き直さない。
+/// 描画理由（入力・状態や設定の変化・共有の状態の変化・ビューの通知・コンポーネントのアニメーション）がないパネルは再描画しない。
 /// その再描画間隔（[`Slots::idle`]）。
 const IDLE_NEVER: Duration = Duration::MAX;
-/// 読み戻しに失敗し続けるパネルの再描画間隔の上限（絵が届くまで再試行する）。他のパネルの描き直しを頼むときに、前回の
+/// リードバックに失敗し続けるパネルの再描画間隔の上限（画像が届くまで再試行する）。他のパネルの再描画を要求する際に、前回の
 /// 描画をこれだけ古いことにする長さでもある。
 const RETRY_MAX: Duration = Duration::from_secs(1);
 
@@ -56,8 +56,8 @@ pub fn sync_tooltips<B: VrBackend>(
     changed
 }
 
-/// 1 フレーム分の処理: 下位パイプラインを実行し、パネル宛てイベントを GPUI 入力に変換して返す。
-/// 本番の [`run`] とテスト用 testkit が共通で通る経路。
+/// 1フレーム分の処理: 下位パイプラインを実行し、パネル宛てイベントを GPUI 入力に変換して返す。
+/// 本番の [`run`] とテスト用 `testkit` が共通で通る経路。
 pub fn pump<B: VrBackend>(
     kernel: &mut Kernel<B>,
     bridges: &mut HashMap<(PanelId, Hand), PointerBridge>,
@@ -77,10 +77,10 @@ pub fn pump<B: VrBackend>(
         };
         let input = bridge.translate(event, mode);
         if bridge.held() {
-            // 長押しでドラッグに遷移した。他パネルへ移動可能にするため、オーバーレイのキャプチャを解除する。
+            // 長押しでドラッグに遷移した。他パネルへ移動可能にするため、オーバーレイのキャプチャーを解除する。
             kernel.release_capture(e.hand);
         }
-        // GPUI のマウスはウィンドウに 1 つ。この手が移動させたため、同じパネルのもう一方の手は、次の押下（押下中なら
+        // GPUI のマウスはウィンドウに1つ。この手が移動させたため、同じパネルのもう一方の手は、次の押下（押下中なら
         // 次の移動）の前に位置を再送出する（再送出しないと、押下がもう一方の手の位置に届いて押せない場合があった）。
         if !input.is_empty() {
             for (&(panel, hand), b) in bridges.iter_mut() {
@@ -96,8 +96,8 @@ pub fn pump<B: VrBackend>(
         gpui.extend(input.into_iter().map(|input| (e.panel, e.hand, input)));
     }
     for (&(panel, hand), b) in bridges.iter_mut() {
-        // パネルを隠すと Overlay が hover を直接外すため、次の tick に Leave が届かない。
-        // GPUI 側も退出させ、別の面を指したときに元のツールチップが残らないようにする。
+        // パネルを隠すと Overlay がホバーを直接外すため、次の tick に Leave が届かない。
+        // GPUI 側も退出させ、別のパネルを指したときに元のツールチップが残らないようにする。
         if kernel.panel(panel).hidden || kernel.desktop_streaming(panel) {
             if b.on_panel() || b.pressed || b.touch.is_some() {
                 gpui.extend(
@@ -121,7 +121,7 @@ pub fn pump<B: VrBackend>(
 pub struct Hooks {
     /// 毎フレーム、メインスレッドで `App` にアクセスする処理を受け取る（別スレッドのテストが GPUI を操作する）。
     pub remote: Option<std::sync::mpsc::Receiver<Remote>>,
-    /// 計測は実行するがプロファイラパネルは表示しない（ベンチマーク自身の描画が計測を汚染しないようにする）。
+    /// 計測は実行するがプロファイラーパネルは表示しない（ベンチマーク自身の描画が計測を汚染しないようにする）。
     pub hide_profiler: bool,
 }
 
@@ -134,10 +134,10 @@ pub fn application() -> gpui::Application {
 }
 
 /// メインスレッドを占有する。GPUI のイベントループがランタイムのフレームループも駆動する。
-/// どのランタイム（OpenVR / OpenXR / novr）でも同一の経路を通る（周期は `poll` が vsync まで待機して生成する）。
-/// 終了シグナルの登録と、終了時の後始末は呼び出し側（カーネルの起動とアプリ層）が担う（[`Kernel::quit_requested`]）。
+/// どのランタイム（OpenVR / OpenXR / novr）でも同一の経路を通る（周期は `poll` が VSync まで待機して生成する）。
+/// 終了シグナルの登録と、終了時のクリーンアップは呼び出し側（カーネルの起動とアプリ層）が担う（[`Kernel::quit_requested`]）。
 /// アプリの動作は `shell`、パネルに載せる画面は `panels` で受け取る。基盤はどの画面かを関知しない。
-/// `profiler` を指定すると起動時から計測を開始し（`PanelControl::profiling`）、段階ごとの所要時間をプロファイラパネルにグラフ表示する。
+/// `profiler` を指定すると起動時から計測を開始し（`PanelControl::profiling`）、段階ごとの所要時間をプロファイラーパネルにグラフ表示する。
 pub fn run_shell(
     shell: impl Shell,
     mut kernel: Kernel,
@@ -158,7 +158,7 @@ pub fn run_shell(
         // 画面生成時から実際の設定を参照可能にするため、パネルを開く前に一度反映する。
         // トランジション有効化前のため、起動時のアプリの設定はアニメーションなしで確定する。
         sync_settings(&mut kernel, cx);
-        // 部品のトランジションを有効化する（テストキットでは設定しない）。
+        // コンポーネントのトランジションを有効化する（`testkit` では設定しない）。
         cx.set_global(Motion::driven());
         self::shell(cx).start(cx);
         if let Some(p) = profiler {
@@ -176,20 +176,20 @@ pub fn run_shell(
         cx.spawn(async move |cx| {
             let mut bridges = HashMap::new();
             let mut warned = false;
-            // 描いた絵を読み戻さずに渡す GPU。渡せなければ（描く GPU がランタイムと違うなど）、以後は読み戻して送る。
+            // 描画した画像をリードバックせずに渡す GPU。渡せなければ（描画する GPU がランタイムと異なるなど）、以後はリードバックして送信する。
             let mut adapter = kernel.shared_adapter();
             // ホバーのみの Move を受け取ったが、まだ再描画していないパネル。
             let mut hover_pending = std::collections::HashSet::new();
-            // 描画して読み戻しを発行したが、まだ結果を受け取っていないパネル。
+            // 描画してリードバックを発行したが、まだ結果を受け取っていないパネル。
             let mut collecting = std::collections::HashSet::new();
-            // 読み戻しを発行して、まだ受け取っていない絵が何枚目に描き始めた絵か（[`PanelState::received`] を数える）。
-            // GPUI は前に発行した読み戻しを次の描画か `collect` で返す。前のものがなければ、開いた直後と大きさを変えた
-            // 直後はいま描いた絵を返し、それ以外は発行だけして何も返さない。
+            // リードバックを発行して、まだ受け取っていない画像が何枚目に描き始めた画像か（[`PanelState::received`] をカウントする）。
+            // GPUI は前に発行したリードバックを次の描画か `collect` で返す。前のものがなければ、開いた直後と大きさを変えた
+            // 直後はいま描画した画像を返し、それ以外は発行だけして何も返さない。
             let mut pending = HashMap::new();
-            // 読み戻しに失敗し、残ったかもしれない読み戻しをまだ捨てていないパネル。失敗した反復では待たず（後続の
-            // パネルを止めない）、次に描く前か、描かない反復で受け取って捨てる。
+            // リードバックに失敗し、残ったかもしれないリードバックをまだ破棄していないパネル。失敗した反復では待たず（後続の
+            // パネルを止めない）、次に描画する前か、描画しない反復で受け取って破棄する。
             let mut discarding = std::collections::HashSet::new();
-            // 読み戻しの失敗が続いているパネル。続けて失敗する間は、毎フレームではなくふだんの間隔で描き直す。
+            // リードバックの失敗が続いているパネル。続けて失敗する間は、毎フレームではなく通常の間隔で再描画する。
             let mut failing = HashSet::new();
             let mut render_sizes = HashMap::new();
             let mut draw_budget = DrawBudget::default();
@@ -198,14 +198,14 @@ pub fn run_shell(
                 .map_or(MAX_PANELS, |m| m.min(MAX_PANELS));
             // ドラッグ中の手と、ドラッグの見た目を描画するパネル。
             let mut drag: Option<(Hand, PanelId)> = None;
-            // VR では poll がブロックして周期を生成する。待機前に一度 GPUI へ制御を返す。
-            // 0 だとこのループが即座に再スケジュールされ、後続の GPUI タスクが実行されない。
-            // 途中で開いたパネルのリサイズ（SetWindowPos はタスクで実行される）が反映されず、1x1 のまま表示されなかった。
-            // poll は次の vsync までの残り時間を待機するため、ここで 1ms 譲っても周期に影響しない。
+            // VR では `poll` がブロックして周期を生成する。待機前に一度 GPUI へ制御を返す。
+            // 0だとこのループが即座に再スケジュールされ、後続の GPUI タスクが実行されない。
+            // 途中で開いたパネルのリサイズ（`SetWindowPos` はタスクで実行される）が反映されず、1x1 のまま表示されなかった。
+            // `poll` は次の VSync までの残り時間を待機するため、ここで 1ms 譲っても周期に影響しない。
             let wait = Duration::from_millis(1);
             loop {
                 let begin = Instant::now();
-                // GPUI のタイマーは Windows では粗い（1ms を要求しても 6〜12ms 掛かり、フレームレートが 60fps 台で頭打ちになる）。
+                // GPUI のタイマーは Windows では粗い（1ms を要求しても6〜12ms 掛かり、フレームレートが 60fps 台で頭打ちになる）。
                 // バックグラウンドスレッドで待機してから復帰する（std の sleep は高精度）。
                 cx.background_executor()
                     .spawn(async move { std::thread::sleep(wait) })
@@ -219,7 +219,7 @@ pub fn run_shell(
                 cx.update(|cx| sync_press(&mut bridges, cx));
                 let gpui_inputs = pump(&mut kernel, &mut bridges);
                 cx.update(|cx| sync_held(&bridges, cx));
-                // アニメーションの描き直しの間隔は、ランタイムの待ち（vsync）が明けたこの時刻から数える。
+                // アニメーションの再描画間隔は、ランタイムの待機（VSync）が明けたこの時刻からカウントする。
                 cx.update(|cx| {
                     cx.global_mut::<Motion>()
                         .begin_frame(requests::drive::now())
@@ -268,7 +268,7 @@ pub fn run_shell(
                             .map(|input| (Hand::Right, input)),
                     );
                 }
-                // wait = ランタイムの待機時間（VR は vsync、novr はエミュレーターの周期）。オーバーレイ層と合成は別途計測する。
+                // wait = ランタイムの待機時間（VR は VSync、novr はエミュレーターの周期）。オーバーレイ層と合成は別途計測する。
                 let timing = kernel.timing();
                 let mut stages = Stages {
                     wait: begin
@@ -288,7 +288,7 @@ pub fn run_shell(
                 }
                 // WindowHandle::update はルートビューを借用したままにするため、draw やクリック処理で
                 // ビューを更新すると二重借用でパニックする。AnyWindowHandle 経由で借用を回避する。
-                // アイドル状態のパネルの再描画は 1 フレームに 1 枚まで（同一フレームに重なると読み戻しの待機が積み上がる）。
+                // アイドル状態のパネルの再描画は1フレームに1枚まで（同一フレームに重なるとリードバックの待機が積み上がる）。
                 let mut idle_slot = true;
                 draw_budget.begin(
                     kernel.display_interval(),
@@ -310,15 +310,15 @@ pub fn run_shell(
                         });
                         continue;
                     }
-                    // 出し直したオーバーレイが共有の絵を断った。描き直し、読み戻した絵を送る。
+                    // 復元したオーバーレイが共有テクスチャーの画像を拒否した。再描画し、リードバックした画像を送信する。
                     if kernel.shared_refused(panel) {
                         if adapter.is_some() {
                             stop_sharing(&mut adapter, &"a restored overlay refused the picture");
                         }
                         slots.drawn[panel] = None;
                     }
-                    // 描画と読み戻し（GPU 完了待ちを含む）は高コストのため、入力・状態の変化があった場合と、
-                    // 前回描画から idle[panel] 経過した場合（1 フレームに 1 枚）のみ実行する。
+                    // 描画とリードバック（GPU 完了待ちを含む）は高コストのため、入力・状態の変化があった場合と、
+                    // 前回描画から `idle[panel]` 経過した場合（1フレームに1枚）のみ実行する。
                     // 非表示パネル（他パネルに遮蔽・視野外）はアイドル時に再描画しない（カリング）。
                     let visible = kernel.panel_seen(panel);
                     if visible && !slots.seen[panel] {
@@ -326,7 +326,7 @@ pub fn run_shell(
                     }
                     slots.seen[panel] = visible;
                     // ボタン非押下の Move のみの場合、変化し得るのはホバーの見た目のみ（カーソルは別パネルで毎フレーム移動する）。
-                    // 再描画を HOVER_REDRAW ごとに間引き、間引いた分は後続フレームで描画する（読み戻しはゲーム中 1 回数 ms 掛かる）。
+                    // 再描画を `HOVER_REDRAW` ごとに間引き、間引いた分は後続フレームで描画する（リードバックはゲーム中1回数 ms 掛かる）。
                     let hover_only = !inputs.is_empty()
                         && inputs.iter().all(|(_, i)| match i {
                             PlatformInput::MouseMove(m) => m.pressed_button.is_none(),
@@ -340,8 +340,8 @@ pub fn run_shell(
                     let forced = (!inputs.is_empty() && !hover_only)
                         || hover_due
                         || slots.drawn[panel].is_none();
-                    // ホバーの移動のためだけに描くフレーム。配送しても何も描き直しを頼まなければ（同じボタンの中で手ブレした
-                    // だけなど）、描かない（キーボードを指したまま毎フレーム全体を描き直していた）。
+                    // ホバー移動のためだけに描画するフレーム。配送しても再描画要求がなければ（同じボタン内で手ブレした
+                    // だけなど）、描画しない（キーボードを指したまま毎フレーム全体を再描画していた）。
                     let hover_forced = hover_due
                         && (inputs.is_empty() || hover_only)
                         && slots.drawn[panel].is_some();
@@ -350,9 +350,9 @@ pub fn run_shell(
                     }
                     // 遠距離（LOD1 以上）のパネルはフレームを間引いて描画する。
                     let due = kernel.panel_frame_due(panel);
-                    // 配信中のパネルは GPUI で描画せず描画時刻が進まないため、1 枚の枠を毎フレーム消費させない。
-                    // 間隔が来たパネル（読み戻しに失敗し続けるパネルの再試行と、他のパネルの状態が変わったときの描き直し）。
-                    // 1 フレームに 1 枚まで。
+                    // ミラーリング中のパネルは GPUI で描画せず描画時刻が進まないため、1枚の枠を毎フレーム消費させない。
+                    // 間隔が来たパネル（リードバックに失敗し続けるパネルの再試行と、他のパネルの状態が変わったときの再描画）。
+                    // 1フレームに1枚まで。
                     let idle_ready = visible
                         && !kernel.desktop_showing(panel)
                         && due
@@ -363,14 +363,14 @@ pub fn run_shell(
                     let mut changed = false;
                     let mut asked = false;
                     let mut others = false;
-                    // 返った絵が何枚目に描き始めた絵か。
+                    // 返った画像が何枚目に描き始めた画像か。
                     let mut from = None;
-                    // 発行した読み戻しを受け取れなかったか。
+                    // 発行したリードバックを受け取れなかったか。
                     let mut lost = false;
-                    // 頼まれた描き直しを、このフレームでは描かずに後へ回したか。
+                    // 要求された再描画を、このフレームでは描画せずに後へ回したか。
                     let mut deferred = false;
-                    // 操作しているパネル（指している、入力が届いた）、カーソルなどのポインタ、ドラッグの見た目は、描き直しの上限
-                    // （`DrawBudget`）によらず描く。
+                    // 操作しているパネル（指している、入力が届いた）、カーソルなどのポインター、ドラッグの見た目は、再描画の上限
+                    // （`DrawBudget`）によらず描画する。
                     let urgent = !inputs.is_empty()
                         || kernel.panel(panel).pointer.is_some()
                         || drag.is_some_and(|(_, p)| p == panel);
@@ -381,8 +381,8 @@ pub fn run_shell(
                         for (hand, input) in inputs {
                             dispatch_input(panel, hand, input, window, cx);
                         }
-                        // ふだんの間隔の描き直し（読み戻しの再試行を含む）の期限が来ていれば、ホバーのためのフレームを
-                        // そのまま描く（アイドルの枠の空きは問わない。他のパネルに枠を取られて再試行が遅れないように）。
+                        // 通常間隔の再描画（リードバックの再試行を含む）の期限が来ていれば、ホバー用のフレームを
+                        // そのまま描画する（アイドルの枠の空きは問わない。他のパネルに枠を取られて再試行が遅れないように）。
                         if hover_forced && !idle_ready && !window.is_dirty() {
                             redraw = false;
                         }
@@ -395,7 +395,7 @@ pub fn run_shell(
                         let reveal_started = kernel.panel(panel).reveal_started;
                         if slots.reveal_started[panel] != reveal_started {
                             slots.reveal_started[panel] = reveal_started;
-                            // 出し直す前の絵は、次の描画や回収で返ってきても送らない。
+                            // 復元前の画像は、次の描画や回収で返ってきても送信しない。
                             pending.remove(&panel);
                             if collecting.remove(&panel) {
                                 discarding.insert(panel);
@@ -408,9 +408,9 @@ pub fn run_shell(
                         let status = kernel.status(panel);
                         others = changed
                             && before.is_none_or(|b| crate::control::shared_change(&b, &status));
-                        // 部品のアニメーションは要求した時刻に、アプリが指定する間（テーマの切り替え中など）は毎フレーム
+                        // コンポーネントのアニメーションは要求した時刻に、アプリが指定する間（テーマの切り替え中など）は毎フレーム
                         // 再描画する。
-                        // 部品の要求で描くときは、頼んだビューだけを描く直前に通知する（`Motion::drawing`）。
+                        // コンポーネントの要求で描画するときは、要求したビューだけを描画直前に通知する（`Motion::drawing`）。
                         let due_motion = cx.has_global::<Motion>()
                             && cx
                                 .global_mut::<Motion>()
@@ -425,10 +425,10 @@ pub fn run_shell(
                                 .get_mut(&panel)
                                 .is_some_and(|s| std::mem::take(&mut s.redraw));
                         redraw |= asked && visible;
-                        // ビューの `cx.notify()` や `refresh` は、ウィンドウを「描き直しが必要」にする。それを見て描く
+                        // ビューの `cx.notify()` や `refresh` は、ウィンドウを「再描画が必要」にする。それを見て描画する
                         // （タイマーや非同期の結果で更新したビューが、`ui::notify` を呼ばなくても反映される）。
-                        // GPUI が自身のフレーム（`request_animation_frame` のコールバック）で描いた絵は、そのフレームで
-                        // 「描き直しが必要」が消えるため、読み戻されていなければ描き直して届ける（`take_unread`）。
+                        // GPUI が自身のフレーム（`request_animation_frame` のコールバック）で描画した画像は、そのフレームで
+                        // 「再描画が必要」が消えるため、リードバックされていなければ再描画して届ける（`take_unread`）。
                         redraw |= visible && (window.is_dirty() || take_unread(window));
                         if visible
                             && (transitioning
@@ -437,7 +437,7 @@ pub fn run_shell(
                                     .and_then(|c| c.panels.get(&panel))
                                     .is_some_and(|s| s.live))
                         {
-                            // ビューが描画ごとに変化する。GPUI が再描画するよう無効化する。アプリが全体を描き直す間（テーマの
+                            // ビューが描画ごとに変化する。GPUI が再描画するよう無効化する。アプリが全体を再描画する間（テーマの
                             // フェード）は、キャッシュしたビュー（Markdown・設定画面の子など）も色が変わるので `refresh` する。
                             // それ以外は、`refresh` だと共有ビューまで再描画するため、ルートのみ無効化する。
                             match window.root::<PanelRoot>().flatten() {
@@ -470,12 +470,12 @@ pub fn run_shell(
                             window.remove_window();
                             return None;
                         }
-                        // 配信画像はカーネルが直接送出する。GPUI の描画・読み戻しで毎フレーム GPU を待機しない。
-                        // 配信が止まった後も最後の画像を出し続けている間は、画面の描画（「閉じました」など）を送らない。
+                        // ミラーリング画像はカーネルが直接転送する。GPUI の描画・リードバックで毎フレーム GPU を待機しない。
+                        // ミラーリング停止後も最後の画像を表示し続けている間は、画面の描画（「閉じました」など）を送らない。
                         if kernel.desktop_showing(panel) {
                             return None;
                         }
-                        // 間引かれたフレームと、描き直しの上限に収まらないフレームでは描かない。次に描画可能なフレームで必ず描画する。
+                        // 間引かれたフレームと、再描画の上限に収まらないフレームでは描画しない。次に描画可能なフレームで必ず描画する。
                         let asked = redraw;
                         redraw = due
                             && draw_budget.allows(
@@ -495,7 +495,7 @@ pub fn run_shell(
                                 let views = cx
                                     .global_mut::<Motion>()
                                     .drawing(window.window_handle().window_id());
-                                // 描き直しを頼んだビュー（とその祖先）だけを組み直し、ほかのキャッシュしたビューは使い回す。
+                                // 再描画を要求したビュー（とその祖先）だけを再構築し、ほかのキャッシュ済みビューは再利用する。
                                 for view in views {
                                     match view {
                                         Some(view) => window.redraw_view(view),
@@ -524,12 +524,12 @@ pub fn run_shell(
                                 return Some(picture.map(|p| Some(Picture::Shared(p.into()))));
                             }
                             let previous = pending.remove(&panel);
-                            // 読み戻しは GPU 完了を待たず 1 フレーム遅れで返す。描画結果は次のフレームで受け取る。
-                            // 前の結果を受け取り済みなら、この描画で返る絵はない（`None`）。
+                            // リードバックは GPU 完了を待たず1フレーム遅れで返す。描画結果は次のフレームで受け取る。
+                            // 前の結果を受け取り済みなら、この描画で返る画像はない（`None`）。
                             let frame = read_back(window);
                             if frame.is_err() {
-                                // 失敗では、前の読み戻しが残ったか、いまの描画の読み戻しが積まれたかが分からない。
-                                // 残った読み戻しは後で受け取って捨て、次に届く絵と描画の番号をずらさない。
+                                // 失敗では、前のリードバックが残ったか、いまの描画のリードバックがエンキューされたかが分からない。
+                                // 残ったリードバックは後で受け取って破棄し、次に届く画像と描画の番号をずらさない。
                                 collecting.remove(&panel);
                                 discarding.insert(panel);
                             } else {
@@ -555,7 +555,7 @@ pub fn run_shell(
                             let frame = collect(window);
                             from = pending.remove(&panel);
                             stages.render += t.elapsed();
-                            // 発行した読み戻しを受け取れなかった（GPU の待機や写しの失敗）。失敗として描き直す。
+                            // 発行したリードバックを受け取れなかった（GPU の待機やコピーの失敗）。失敗として再描画する。
                             lost = frame.is_none() && from.is_some();
                             frame.map(|f| Ok(Some(Picture::Read(f))))
                         } else {
@@ -568,7 +568,7 @@ pub fn run_shell(
                         continue;
                     };
                     if kernel.panel(panel).closed {
-                        // 閉じたパネルの最終描画（1 枚約 2MB）を解放する。
+                        // 閉じたパネルの最終描画（1枚約 2MB）を解放する。
                         slots.last[panel] = None;
                     }
                     if others {
@@ -590,26 +590,26 @@ pub fn run_shell(
                             slots.drawn[panel] = None;
                         }
                         // ピクセルが変化した場合のみ送出する（GPU 書き込みと完了待ちを省略する）。
-                        // 返る絵がない描画は、直前の絵から変わっていないとみなす（結果は次のフレームで判定する）。
+                        // 返る画像がない描画は、直前の画像から変わっていないとみなす（結果は次のフレームで判定する）。
                         Some(Ok(f)) => {
-                            // 絵を受け取るまでは、失敗が続いているとみなす（発行だけの描画や回収の失敗では解かない）。
+                            // 画像を受け取るまでは、失敗が続いているとみなす（発行だけの描画や回収の失敗では解かない）。
                             if f.is_some() {
                                 failing.remove(&panel);
                             }
                             slots.drawn[panel] = Some(Instant::now());
                             let mut arrived = f.is_some();
-                            // 共有テクスチャの絵は CPU から比べられない。GPU の中で写すだけなので、同じでも送る。
+                            // 共有テクスチャーの画像は CPU から比較できない。GPU 上でコピーするだけなので、同じでも送信する。
                             let same = match &f {
                                 Some(Picture::Read(f)) => slots.last[panel].as_ref() == Some(f),
                                 Some(Picture::Shared(_)) => false,
                                 None => true,
                             };
-                            // 次に描くのは、描く理由があったときだけ。読み戻しの失敗が続くパネルは、絵が届くまで間隔を置いて
-                            // 描き直す（`retry`）。
+                            // 次に描画するのは、描画理由があったときだけ。リードバックの失敗が続くパネルは、画像が届くまで間隔を置いて
+                            // 再描画する（`retry`）。
                             if !failing.contains(&panel) {
                                 slots.idle[panel] = IDLE_NEVER;
                             }
-                            // 出し直した後の絵は、前と同じでも待機を解くために送る。
+                            // 復元後の画像は、前と同じでも待機を解くために送信する。
                             if let Some(f) = f.filter(|_| !same || kernel.panel_awaiting(panel)) {
                                 let t = Instant::now();
                                 match f {
@@ -627,8 +627,8 @@ pub fn run_shell(
                                 }
                                 stages.upload += t.elapsed();
                             }
-                            // 大きさの合う絵が届いた。読み戻しに失敗した絵や、ランタイムが断った絵があっても、後の絵が届けば
-                            // 数えが進む。
+                            // 大きさの合う画像が届いた。リードバックに失敗した画像や、ランタイムが拒否した画像があっても、後の画像が届けば
+                            // カウントが進む。
                             if let Some(from) = from.filter(|_| arrived) {
                                 cx.update(|cx| {
                                     if let Some(state) =
@@ -644,8 +644,8 @@ pub fn run_shell(
                             slots.drawn[panel] = None;
                         }
                         Some(Err(e)) => {
-                            // 失敗した描画の絵は捨てたため、次のフレームで描き直して最新の絵を出す（時刻の更新まで
-                            // 再描画しないパネルでも、古い絵を残さない）。続けて失敗する間は、ふだんの間隔に任せる。
+                            // 失敗した描画の画像は破棄したため、次のフレームで再描画して最新の画像を表示する（時刻の更新まで
+                            // 再描画しないパネルでも、古い画像を残さない）。続けて失敗する間は、通常の間隔に任せる。
                             retry(&mut failing, &mut slots.drawn, &mut slots.idle, panel);
                             if !warned {
                                 logger::error!("cannot get panel render", error = e, panel = panel);
@@ -657,7 +657,7 @@ pub fn run_shell(
                         }
                         None => {}
                     }
-                    // 後へ回した描き直しは、前に描いた絵の受け取りやその失敗で上の時刻が進んでも、次のフレームで改めて頼む。
+                    // 後へ回した再描画は、前に描画した画像の受け取りやその失敗で上の時刻が進んでも、次のフレームで改めて要求する。
                     if deferred {
                         slots.drawn[panel] = None;
                     }
@@ -665,7 +665,7 @@ pub fn run_shell(
                         draw_budget.drew(panel, stages.panels() - before_panel);
                     }
                 }
-                // 閉じたウィンドウへの描き直しの要求は、描かずに閉じた分も捨てる（以後描かないため、残すと溜まる）。
+                // 閉じたウィンドウへの再描画の要求は、描画せずに閉じた分も破棄する（以後描画しないため、残すと溜まる）。
                 let closed: Vec<_> = slots
                     .windows
                     .iter()
@@ -740,11 +740,11 @@ pub fn run_shell(
     });
 }
 
-/// 描いた 1 枚の絵。
+/// 描画した1枚の画像。
 enum Picture {
-    /// 読み戻した画素。
+    /// リードバックしたピクセル。
     Read(Frame),
-    /// GPU にあるままの絵。
+    /// GPU 上にあるままの画像。
     Shared(Arc<ExternalImage>),
 }
 
@@ -757,13 +757,13 @@ impl Picture {
     }
 }
 
-/// 描いた絵を読み戻さずに渡すのをやめる（[`share`] か [`Kernel::submit_shared`] が失敗した）。
+/// 描画した画像をリードバックせずに渡すのをやめる（[`share`] か [`Kernel::submit_shared`] が失敗した）。
 fn stop_sharing(adapter: &mut Option<kernel::vr::GpuId>, error: &dyn std::fmt::Display) {
     logger::warn!("panels are read back from the GPU", error = error);
     *adapter = None;
 }
 
-/// 読み戻しに失敗した `panel` を描き直す。最初の失敗は次のフレームで、続く失敗は `IDLE_REDRAW` から `RETRY_MAX` の間隔で。
+/// リードバックに失敗した `panel` を再描画する。最初の失敗は次のフレームで、続く失敗は `IDLE_REDRAW` から `RETRY_MAX` の間隔で。
 fn retry(
     failing: &mut HashSet<PanelId>,
     drawn: &mut [Option<Instant>],
@@ -778,8 +778,8 @@ fn retry(
     }
 }
 
-/// 状態は任意のパネルに表示されうるため、`panel` の状態が変わったら他パネルも再描画する（1 フレームに 1 枚ずつ）。
-/// 読み戻しの失敗が続くパネル（`failing`）は、再試行の間隔（`retry`）を保つため描き直しを早めない。
+/// 状態は任意のパネルに表示されうるため、`panel` の状態が変わったら他パネルも再描画する（1フレームに1枚ずつ）。
+/// リードバックの失敗が続くパネル（`failing`）は、再試行の間隔（`retry`）を保つため再描画を早めない。
 fn redraw_others(
     open: &[PanelId],
     drawn: &mut [Option<Instant>],
@@ -807,8 +807,8 @@ fn flush_config(kernel: &Kernel) {
     }
 }
 
-/// フレームループがパネルごとに保持する状態。`windows` 以外の添字は PanelId（カーネルが開いた順に 0 から割り当てる）。
-/// カーネルが自分で開くパネル（配信しているウィンドウのメニュー）にはウィンドウが無いので、その PanelId は欠番になる。
+/// フレームループがパネルごとに保持する状態。`windows` 以外の添字は `PanelId`（カーネルが開いた順に0から割り当てる）。
+/// カーネルが自分で開くパネル（ミラーリング中のウィンドウのメニュー）にはウィンドウがないため、その `PanelId` は欠番になる。
 #[derive(Default)]
 pub(crate) struct Slots {
     /// 開いたウィンドウ（PanelId の順）。
@@ -819,10 +819,10 @@ pub(crate) struct Slots {
     last: Vec<Option<Frame>>,
     /// 最後に描画した時刻（None = 次のフレームで必ず描画する）。
     pub(crate) drawn: Vec<Option<Instant>>,
-    /// 読み戻しを捨てた最後の出し直しの時刻。
+    /// リードバックを破棄した最後の復元の時刻。
     reveal_started: Vec<Option<Instant>>,
-    /// 描く理由がなくても再描画する間隔。ふだんは `IDLE_NEVER`（描かない）。読み戻しの失敗が続くパネルの再試行と、他のパネルの
-    /// 状態が変わったときの描き直し（0）だけが、この間隔で 1 フレームに 1 枚描く。
+    /// 描画理由がなくても再描画する間隔。通常は `IDLE_NEVER`（描画しない）。リードバックの失敗が続くパネルの再試行と、他のパネルの
+    /// 状態が変わったときの再描画（0）だけが、この間隔で1フレームに1枚描画する。
     idle: Vec<Duration>,
     /// 前フレームで表示されていたか（遮蔽・視野外だったパネルは表示された瞬間に再描画する）。
     seen: Vec<bool>,
@@ -870,8 +870,8 @@ impl Slots {
     }
 }
 
-/// 終了する。プロファイル実行中であれば集計をログに出力する。コピーで持ち続けたクリップボードは、終えた後も貼り付け
-/// られるよう、先に手放す（`desktop::release_clipboard`）。
+/// 終了する。プロファイル実行中であれば集計をログに出力する。コピーで持ち続けたクリップボードは、終了後も貼り付け
+/// られるよう、先に解放する（`desktop::release_clipboard`）。
 pub(crate) fn quit(cx: &mut App) {
     log_summary(cx);
     kernel::desktop::release_clipboard();

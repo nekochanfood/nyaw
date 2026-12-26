@@ -1,4 +1,4 @@
-//! 撮影の台本（`apps/web/studio/*.toml`）の形と、読み込みと検査。書き方の説明は `apps/web/studio/README.md`。
+//! 撮影シナリオ（`apps/web/studio/*.toml`）の構造と、読み込みと検査。書き方の説明は `apps/web/studio/README.md`。
 //!
 //! 読み込むと（[`load`]、[`parse`]）、手順のまとまり（`run`）を展開し、アプリを起動する前に分かる誤り（ない役割、
 //! ない見え方、録画の始めと終わりの対応、書き出す先の重なりなど）をすべて調べる。
@@ -28,7 +28,7 @@ pub const THEMES: [&str; 2] = ["dark", "light"];
 #[derive(Deserialize, Debug)]
 #[serde(deny_unknown_fields)]
 pub struct Script {
-    /// 書き出し先（台本のフォルダから）。`out` はどれもここから
+    /// 書き出し先（シナリオのディレクトリーから）。`out` はどれもここから
     pub out_dir: PathBuf,
     /// 撮る見た目（テーマと言語）
     pub looks: Vec<Look>,
@@ -45,7 +45,7 @@ pub struct Script {
     pub sequences: BTreeMap<String, Vec<Step>>,
     #[serde(rename = "shot")]
     pub shots: Vec<Shot>,
-    /// 台本のフォルダ（読み込んだ後に入れる）
+    /// シナリオのディレクトリー（読み込んだ後に入れる）
     #[serde(skip)]
     pub dir: PathBuf,
 }
@@ -80,34 +80,34 @@ pub struct Shot {
     /// アプリの設定ファイルに書く値（`[setup] done = true` など）。空なら初めての起動（セットアップの画面から始まる）
     #[serde(default)]
     pub config: toml::Table,
-    /// 見た目ごとにアプリを起動し直して、その見た目で始めから撮る。録画を含む撮影は、いつもそうする
+    /// 見た目ごとにアプリを再起動して、その見た目で始めから撮る。録画を含む撮影は、いつもそうする
     #[serde(default)]
     pub each_look: bool,
-    /// この撮影だけで撮る見た目（省くと台本の `looks`）
+    /// この撮影だけで撮る見た目（省略するとシナリオの `looks`）
     pub looks: Option<Vec<Look>>,
-    /// 通知センターに並べる見本の通知（省くと空）
+    /// 通知センターに並べるサンプルの通知（省略すると空）
     #[serde(default)]
     pub notifications: Vec<SampleNotification>,
-    /// 再生中パネルとバーに表示する見本のメディア（省くとなし）
+    /// 再生中パネルとバーに表示するサンプルのメディア（省略するとなし）
     #[serde(default)]
     pub media: Option<SampleMedia>,
-    /// ランチャーの「すべてのアプリ」に並べる見本のアプリ（省くと OS の一覧）
+    /// ランチャーの「すべてのアプリ」に並べるサンプルのアプリ（省略すると OS の一覧）
     #[serde(default)]
     pub apps: Option<Vec<SampleApp>>,
-    /// ランチャーの「実行中のアプリ」に並べる見本のウィンドウ（省くと OS の一覧）
+    /// ランチャーの「実行中のアプリ」に並べるサンプルのウィンドウ（省略すると OS の一覧）
     #[serde(default)]
     pub windows: Option<Vec<SampleWindow>>,
-    /// 撮影に使う見本のプラグイン（台本のフォルダからの相対パス）
+    /// 撮影に使うサンプルのプラグイン（シナリオのディレクトリーからの相対パス）
     #[serde(default)]
     pub plugins: Vec<SamplePlugin>,
     pub steps: Vec<Step>,
 }
 
-/// 撮影に使う見本のプラグイン。
+/// 撮影に使うサンプルのプラグイン。
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SamplePlugin {
-    /// プラグインのフォルダー（`plugin.toml` を置く場所。台本のフォルダからの相対パス）
+    /// プラグインのディレクトリー（`plugin.toml` を置く場所。シナリオのディレクトリーからの相対パス）
     pub path: PathBuf,
     /// インストール済みのプラグインを有効にした状態で始めるか
     #[serde(default)]
@@ -120,7 +120,7 @@ pub struct SamplePlugin {
     pub dev: bool,
 }
 
-/// 通知センターに並べる見本の通知。
+/// 通知センターに並べるサンプルの通知。
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SampleNotification {
@@ -128,12 +128,12 @@ pub struct SampleNotification {
     pub title: String,
     #[serde(default)]
     pub body: String,
-    /// 現在の時計から何分前に届いたか（省くと 0）
+    /// 現在の時計から何分前に届いたか（省略すると0）
     #[serde(default)]
     pub minutes_ago: u64,
 }
 
-/// ランチャーの「すべてのアプリ」に並べる見本のアプリ。
+/// ランチャーの「すべてのアプリ」に並べるサンプルのアプリ。
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SampleApp {
@@ -142,7 +142,7 @@ pub struct SampleApp {
     pub exe: Option<String>,
 }
 
-/// ランチャーの「実行中のアプリ」に並べる見本のウィンドウ。
+/// ランチャーの「実行中のアプリ」に並べるサンプルのウィンドウ。
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SampleWindow {
@@ -151,7 +151,7 @@ pub struct SampleWindow {
     pub app: Option<String>,
 }
 
-/// 再生中パネルに表示する見本のメディア。
+/// 再生中パネルに表示するサンプルのメディア。
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SampleMedia {
@@ -169,7 +169,7 @@ pub struct SampleMedia {
     pub playing: bool,
     #[serde(default = "default_sessions")]
     pub sessions: usize,
-    /// ジャケット画像（台本のフォルダからの相対パス）
+    /// ジャケット画像（シナリオのディレクトリーからの相対パス）
     #[serde(default)]
     pub art: Option<String>,
 }
@@ -196,7 +196,7 @@ impl Shot {
     }
 }
 
-/// 台本の 1 行。何もない操作は文字列（`"setup"`）、値のある操作は 1 つの鍵の表（`{ wait = 500 }`）で書く。
+/// シナリオの1行。何もない操作は文字列（`"setup"`）、値のある操作は1つのキーの表（`{ wait = 500 }`）で書く。
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Step {
@@ -210,11 +210,11 @@ pub enum Step {
     Press(String),
     /// 読み込んだプラグインのページを開く（プラグインの ID）
     OpenPlugin(String),
-    /// パネルの 1 点を指す
+    /// パネルの1点を指す
     Point(Target),
-    /// パネルの 1 点をトリガーで押す
+    /// パネルの1点をトリガーで押す
     Click(Target),
-    /// 同じパネルのキーを等間隔で打つ。`ms` は打鍵全体の所要時間の下限。
+    /// 同じパネルのキーを等間隔で入力する。`ms` はキー入力全体の所要時間の下限。
     Type {
         on: String,
         at: Vec<[f32; 2]>,
@@ -243,25 +243,25 @@ pub enum Step {
     Set(Settings),
     /// 文言を差し替える（鍵と文言の表）
     Text(BTreeMap<String, String>),
-    /// 見えているパネル（鍵、役割、幅、画素数）を表示する（役割の決まりを書く手がかり）
+    /// 見えているパネル（キー、役割、幅、ピクセル数）を表示する（役割のルールを書く手がかり）
     Panels,
     /// 名前を付けた手順のまとまりを差し込む（読み込むときに展開する）
     Run(String),
-    /// 見えているパネルの並び（姿勢と大きさの `scene.json` と、絵の PNG）を、見た目ごとに書き出す
+    /// 見えているパネルの配置（姿勢と大きさの `scene.json` と、画像の PNG）を、見た目ごとに書き出す
     Scene(SceneShot),
-    /// 1 枚のパネルの絵を、見た目ごとに PNG で書き出す
+    /// 1枚のパネルの画像を、見た目ごとに PNG で書き出す
     Panel(PanelShot),
-    /// 目から見た 1 枚の絵を、見た目ごとに書き出す（拡張子で PNG か WebP）
+    /// 目から見た1枚の画像を、見た目ごとに書き出す（拡張子で PNG か WebP）
     Still(Picture),
     /// 録画を始める（`stop` までを動画にする）
     Record(Picture),
-    /// 1 枚のパネルの絵の移り変わりを写し始める（`stop` までの、絵が変わっている間を、縦に並べた 1 枚にする）
+    /// 1枚のパネルの画像の遷移を記録開始する（`stop` までの、画像が変わっている間を、縦に並べた1枚にする）
     Strip(Strip),
     /// 録画か `strip` を終えて書き出す
     Stop,
 }
 
-/// 指す所: 役割の名前だけならパネルの中央。`{ on = "dashboard", at = [0.25, 0.5] }` はパネルの左上を 0、右下を 1 と
+/// 指す所: 役割の名前だけならパネルの中央。`{ on = "dashboard", at = [0.25, 0.5] }` はパネルの左上を0、右下を1と
 /// した位置。
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(untagged, deny_unknown_fields)]
@@ -323,11 +323,11 @@ pub struct Settings {
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct SceneShot {
-    /// 書き出すフォルダ（`{look}` などを埋める）
+    /// 書き出すディレクトリー（`{look}` などを埋める）
     pub out: String,
     /// 書き出す前に指すもの。指して初めて出たパネル（はめた画面のナビゲーションバーなど）も書き出す
     pub hover: Option<String>,
-    /// 絵（可逆の WebP）を書き出すパネル（役割の名前）。`scene.json` には、見えているパネルをすべて書く
+    /// 画像（可逆の WebP）を書き出すパネル（役割の名前）。`scene.json` には、見えているパネルをすべて書く
     #[serde(default)]
     pub images: Vec<String>,
 }
@@ -339,12 +339,12 @@ pub struct PanelShot {
     pub role: String,
     /// 書き出す WebP（可逆。`{look}` などを埋める）
     pub out: String,
-    /// 長いほうの辺の画素数（縦横比は保つ）。省くと描いた大きさのまま
+    /// 長い方の辺のピクセル数（縦横比は保つ）。省略すると描画した大きさのまま
     pub size: Option<u32>,
 }
 
-/// 1 枚のパネルの絵の移り変わり（[`crate::film::strip`]）。パネルのウィンドウを 2 倍の画素で描いて読み戻し続け
-/// （案内が暗くしたオーバーレイの絵は使わない）、見えている間の、絵が変わっている所を縦に並べる。ウェブで 1 コマずつ
+/// 1枚のパネルの画像の遷移（[`crate::film::strip`]）。パネルのウィンドウを2倍のピクセルで描画してリードバックし続け
+/// （案内が暗くしたオーバーレイの画像は使わない）、見えている間の、画像が変わっている区間を縦に並べる。ウェブで1フレームずつ
 /// 見せて、アプリの中の動きを再現する。
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -353,7 +353,7 @@ pub struct Strip {
     pub role: String,
     /// 書き出す先（`.webp`。`{look}` などを埋める）
     pub out: String,
-    /// 1 秒あたりのコマ数（省くと 60）
+    /// 1秒あたりのフレーム数（省略すると60）
     pub fps: Option<u32>,
 }
 
@@ -363,17 +363,17 @@ impl Strip {
     }
 }
 
-/// 目から見た絵（`still` の 1 枚と、`record` の動画）。
+/// 目から見た画像（`still` の1枚と、`record` の動画）。
 #[derive(Deserialize, Clone, Debug, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Picture {
     /// 書き出す先（`{look}` などを埋める）。`still` は `.png` か `.webp`、`record` は `.webm`
     pub out: String,
-    /// 最後のコマを書き出す画像（WebP。動画の前に見せる絵）。`record` だけ
+    /// 最後のフレームを書き出す画像（WebP。動画の前に見せる画像）。`record` のみ
     pub poster: Option<String>,
-    /// 1 秒あたりのコマ数（省くと 30）。`record` だけ
+    /// 1秒あたりのフレーム数（省略すると30）。`record` のみ
     pub fps: Option<u32>,
-    /// 画素の幅と高さ
+    /// ピクセルの幅と高さ
     pub size: [u32; 2],
     /// 目（原点）から見る範囲。`[views]` の名前か、その場で書いた見え方
     pub view: Option<ViewRef>,
@@ -383,10 +383,10 @@ pub struct Picture {
     /// 写すパネルの役割
     #[serde(default)]
     pub panels: Vec<String>,
-    /// 役割ごとに、描いた絵の代わりに写す画像（台本のフォルダから）。角を丸め、影を付ける
+    /// 役割ごとに、描画した画像の代わりに写す画像（シナリオのディレクトリーから）。角を丸め、影を付ける
     #[serde(default)]
     pub replace: BTreeMap<String, PathBuf>,
-    /// テーマごとの地の色（`#rrggbb`）
+    /// テーマごとの背景色（`#rrggbb`）
     pub background: BTreeMap<String, String>,
 }
 
@@ -412,7 +412,7 @@ pub struct View {
     pub width: f32,
 }
 
-/// 撮る 1 回: 撮影の番号と、見た目の番号（`None` なら、すべての見た目を 1 回で撮る）。
+/// 撮る1回: 撮影の番号と、見た目の番号（`None` なら、すべての見た目を1回で撮る）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Run {
     /// `<台本の名前>/<撮影の名前>`（見た目ごとなら、後ろに ` (dark-en)`）
@@ -733,7 +733,7 @@ pub fn clock(text: &str) -> Result<(u32, u32, u32), String> {
     }
 }
 
-/// 台本を読み、展開して調べる。`dir` は台本のフォルダ（書き出し先と画像のパスの基準）。
+/// シナリオを読み込み、展開して検査する。`dir` はシナリオのディレクトリー（書き出し先と画像のパスの基準）。
 pub fn parse(text: &str, dir: &Path) -> Result<Script, String> {
     let mut script: Script = toml::from_str(text).map_err(|e| e.to_string())?;
     script.dir = dir.to_path_buf();
@@ -752,7 +752,7 @@ pub fn load(path: &Path) -> Result<Script, String> {
         .map_err(|e| format!("{}:\n{e}", path.display()))
 }
 
-/// フォルダの台本（`*.toml`）を、名前の順に。
+/// ディレクトリー内のシナリオ（`*.toml`）を、名前順に読む。
 pub fn scripts(dir: &Path) -> Result<Vec<PathBuf>, String> {
     let entries = std::fs::read_dir(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut paths: Vec<PathBuf> = entries
@@ -776,7 +776,7 @@ struct PluginManifest {
     permissions: Vec<String>,
 }
 
-/// `plugin.toml` の書式を、`plugins::Manifest::parse` と同じ規則で確かめる（`studio` のライブラリは `plugins` に依存しないため）。
+/// `plugin.toml` の書式を、`plugins::Manifest::parse` と同じ規則で確認する（`studio` のライブラリーは `plugins` に依存しないため）。
 fn check_plugin_manifest(text: &str) -> Result<String, String> {
     const API: u32 = 1;
     const RESERVED: &str = "net.chanfoo.nyaw";
@@ -1326,7 +1326,7 @@ steps = [{{ open_plugin = "com.example.typo" }}]
         );
     }
 
-    /// 実際の台本（apps/web/studio）が読めて、誤りがない。
+    /// 実際のシナリオ（`apps/web/studio`）が読めて、エラーがない。
     #[test]
     fn the_site_scripts_are_valid() {
         let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../web/studio");

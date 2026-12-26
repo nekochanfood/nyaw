@@ -1,16 +1,16 @@
-//! studio: ウェブサイトなどに載せる UI の絵と動画を、nyaw を起動して台本（`apps/web/studio/*.toml`）のとおりに操作して
+//! `studio`: ウェブサイトなどに載せる UI の画像と動画を、nyaw を起動してシナリオ（`apps/web/studio/*.toml`）のとおりに操作して
 //! 撮る。書き方は `apps/web/studio/README.md`。
 //!
 //! ```text
-//! cargo run -p studio                    # すべての台本のすべての撮影を撮る
-//! cargo run -p studio -- about/hero   # <台本の名前>/<撮影の名前> の頭で絞る
+//! cargo run -p studio                    # すべてのシナリオのすべての撮影を撮る
+//! cargo run -p studio -- about/hero   # <シナリオ名>/<撮影名> の先頭で絞る
 //! cargo run -p studio -- --list          # 撮る回を並べる（撮らない）
-//! cargo run -p studio -- --check         # 台本を調べるだけ（撮らない。nyaw も起動しない）
+//! cargo run -p studio -- --check         # シナリオを検査するだけ（撮らない。nyaw も起動しない）
 //! ```
 //!
-//! 撮る回（撮影ごと。見た目ごとに撮り直す撮影は、見た目ごと）に、このコマンドが自分を子プロセスとして起動し直す
-//! （GPUI のアプリは 1 プロセスで 1 回しか起動できない）。子は novr のエミュレーターで nyaw を起動し（[`stage`]）、
-//! 台本の手順を実行する（[`session`]）。描画の倍率を変えられる Windows でだけ撮れる。ffmpeg を PATH に置く。
+//! 撮る回（撮影ごと。見た目ごとに撮り直す撮影は、見た目ごと）に、このコマンドが自分を子プロセスとして再起動する
+//! （GPUI のアプリは1プロセスで1回しか起動できない）。子は novr のエミュレーターで nyaw を起動し（[`stage`]）、
+//! シナリオの手順を実行する（[`session`]）。描画倍率を変えられる Windows でのみ撮れる。`ffmpeg` を `PATH` に置く。
 
 mod session;
 mod stage;
@@ -20,9 +20,9 @@ use std::process::{Command, ExitCode};
 
 use studio::script;
 
-/// 撮る 1 回（台本のファイル、撮影の番号、見た目の番号か `all`）を子プロセスに渡す環境変数。
+/// 撮る1回（シナリオファイル、撮影の番号、見た目の番号か `all`）を子プロセスに渡す環境変数。
 const RUN: &str = "NYAW_STUDIO_RUN";
-/// 台本のフォルダ。
+/// シナリオのディレクトリー。
 const SCRIPTS: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../../web/studio");
 
 fn main() -> ExitCode {
@@ -73,7 +73,7 @@ fn main() -> ExitCode {
         eprintln!("studio: no shot starts with {filter:?}");
         return ExitCode::FAILURE;
     }
-    // 描画の倍率を変えられるのは Windows の GPUI だけ。ほかでは 2 倍の画素のパネルが得られない。
+    // 描画の倍率を変えられるのは Windows の GPUI だけ。他では2倍のピクセルのパネルが得られない。
     if cfg!(not(windows)) {
         eprintln!("studio: shooting needs Windows (the render scale can be changed only there)");
         return ExitCode::FAILURE;
@@ -107,7 +107,7 @@ fn main() -> ExitCode {
     }
 }
 
-/// すべての台本を読み、調べる。誤りはすべてまとめて返す。
+/// すべてのシナリオを読み込み、検査する。エラーはすべてまとめて返す。
 fn load(dir: &Path) -> Result<Vec<(PathBuf, script::Script)>, String> {
     let mut scripts = Vec::new();
     let mut errors = Vec::new();

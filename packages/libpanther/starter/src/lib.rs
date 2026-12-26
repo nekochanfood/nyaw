@@ -1,7 +1,7 @@
-//! MIT OR Apache-2.0 のクレートだけで作る最小の VR アプリ。パネルを 1 枚開き、ボタンで数を増やすか、終了する。
+//! MIT OR Apache-2.0 のクレートだけで作る最小の VR アプリ。パネルを1枚開き、ボタンで数を増やすか、終了する。
 //!
 //! アプリが用意するのは、画面（GPUI のビュー）、パネルの起動仕様（[`panels::PanelSpec`]）、アプリの動作
-//! （[`panels::Shell`]）の 3 つである。起動は `src/main.rs` を参照する。
+//! （[`panels::Shell`]）の3つである。起動は `src/main.rs` を参照する。
 
 use gpui::{AnyElement, AnyView, App, Context, Window, div, prelude::*, px, rgb};
 use kernel::vr::{Quat, Vec3};

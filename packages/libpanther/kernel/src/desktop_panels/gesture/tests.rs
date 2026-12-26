@@ -32,7 +32,7 @@ impl StreamGesture for KeepInside {
     }
 }
 
-/// 差し込んだ操作が受け取った入力は取得元へ届かず、操作が接点を動かせる。配信を替えると途中の操作を捨てさせる。
+/// 差し込んだジェスチャーが受け取った入力はキャプチャー元へ届かず、ジェスチャーが接点を動かせる。ミラーリングを切り替えると途中の操作を破棄させる。
 #[test]
 fn a_gesture_takes_inputs_before_the_source() {
     let (mut kernel, panel, control) = setup();

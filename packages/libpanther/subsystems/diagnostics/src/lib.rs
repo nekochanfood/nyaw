@@ -1,7 +1,7 @@
-//! 起動時の診断情報。アプリの版と配布形式、OS・カーネル・ウィンドウマネージャ・CPU・GPU・
-//! グラフィックス API、VR ランタイムとデバイスを、利用者がバグ報告に貼れる 1 つの塊として
+//! 起動時の診断情報。アプリのバージョンと配布形式、OS・カーネル・ウィンドウマネージャー・CPU・GPU・
+//! グラフィックス API、VR ランタイムとデバイスを、ユーザーがバグ報告に貼れる1つのブロックとして
 //! ログに出力する。情報の収集は各サブシステムの API（配布形式は `update`、デバイス名は
-//! `vr`、コントローラの機種名は `input`）から行い、OS ごとの取得はプラットフォーム側に閉じる。
+//! `vr`、コントローラーの機種名は `input`）から行い、OS ごとの取得はプラットフォーム側に閉じる。
 //!
 //! ```text
 //! Version:        v2026.0.5-beta.1
@@ -19,7 +19,7 @@
 //! Audio:          USB Audio Device (48000 Hz, 2ch)
 //! Spatializer:    SteamAudio
 //! ```
-//! （実際はタブで列を揃える。値の無い項目は行ごと省く。コントローラは 1 台につき 1 行。）
+//! （実際はタブで列を揃える。値の無い項目は行ごと省く。コントローラーは1台につき1行。）
 
 #[cfg(target_os = "linux")]
 mod linux;
@@ -30,7 +30,7 @@ use std::path::Component;
 
 use vr::{DeviceNames, Hand, Pose, RawController, Runtime};
 
-/// 1 回の起動で集めた診断情報。
+/// 1回の起動で集めた診断情報。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Info {
     /// 表示用の版（`v` 接頭辞を含む形で呼び出し側が渡す）。
@@ -41,7 +41,7 @@ pub struct Info {
     pub distribution: String,
     pub os: Option<String>,
     pub kernel: Option<String>,
-    /// ウィンドウマネージャ（Linux）/ DWM（Windows）。
+    /// ウィンドウマネージャー（Linux）/ DWM（Windows）。
     pub wm: Option<String>,
     pub cpu: Option<String>,
     pub gpu: Option<String>,
@@ -50,7 +50,7 @@ pub struct Info {
     pub runtime: Option<String>,
     /// HMD の名前。
     pub device: Option<String>,
-    /// コントローラの名前（1 台分が 1 要素）。
+    /// コントローラーの名前（1台分が1要素）。
     pub controllers: Vec<String>,
     /// 音声出力デバイス（名前と形式）。
     pub audio: Option<String>,
@@ -143,7 +143,7 @@ impl Info {
         lines.join("\n")
     }
 
-    /// 見出し行とともに塊としてログに出力する（貼り付けてそのまま使える形にする）。
+    /// 見出し行とともにブロックとしてログに出力する（貼り付けてそのまま使える形にする）。
     pub fn log(&self) {
         logger::info_block!("device and environment information", self.format());
     }
@@ -205,7 +205,7 @@ fn distribution() -> String {
 }
 
 /// ソースからビルドした成果物を実行中か。Windows は配布形式の判別が常にインストーラーになるため、
-/// ビルド出力（`target` の下）か開発ビルドで見分ける。
+/// ビルド出力（`target` の下）か開発ビルドかで判別する。
 fn is_source_build() -> bool {
     if cfg!(debug_assertions) {
         return true;
@@ -216,7 +216,7 @@ fn is_source_build() -> bool {
     })
 }
 
-/// ホスト環境の収集は GPU ドライバや外部コマンドを呼ぶため、返らない場合に備えて別スレッドで待ち時間を区切る
+/// ホスト環境の収集は GPU ドライバーや外部コマンドを呼ぶため、返らない場合に備えて別スレッドで待ち時間を区切る
 /// （更新の確認など、後続の起動処理を止めない）。間に合わなければ空にする。
 fn collect_host() -> Host {
     let (tx, rx) = std::sync::mpsc::channel();
@@ -241,7 +241,7 @@ fn sanitize(value: &str) -> String {
     value.chars().filter(|c| !c.is_control()).collect()
 }
 
-/// `label` の後にタブを付け、値の開始列を 16 に揃える（タブ幅は 8 の倍数として数える）。
+/// `label` の後にタブを付け、値の開始列を16に揃える（タブ幅は8の倍数として数える）。
 fn tabbed(label: &str, value: &str) -> String {
     let mut out = String::with_capacity(label.len() + value.len() + 2);
     out.push_str(label);
@@ -257,13 +257,13 @@ fn tabbed(label: &str, value: &str) -> String {
     out
 }
 
-/// HMD の名前からドライバの前置き（`{steamvr}` など）を外す。
+/// HMD の名前からドライバーの前置き（`{steamvr}` など）を外す。
 fn format_hmd_name(name: &str) -> Option<String> {
     let name = name.rsplit('}').next().unwrap_or(name).trim();
     (!name.is_empty()).then(|| name.to_owned())
 }
 
-/// コントローラの生の名前を、機種名と手の組に整える。
+/// コントローラーの生の名前を、機種名と手のペアに整える。
 fn format_controllers(controllers: &[(Hand, String)]) -> Vec<String> {
     controllers
         .iter()
@@ -324,7 +324,7 @@ fn unquote(value: &str) -> String {
         .to_owned()
 }
 
-/// `/proc/sys/kernel/osrelease` の中身に `Linux` を付ける。
+/// `/proc/sys/kernel/osrelease` の内容に `Linux` を付ける。
 #[cfg(any(target_os = "linux", test))]
 fn parse_kernel_release(release: &str) -> Option<String> {
     let release = release.trim();
@@ -338,8 +338,8 @@ fn parse_kernel_release(release: &str) -> Option<String> {
     })
 }
 
-/// 環境変数からウィンドウマネージャ／デスクトップセッションの名前（小文字）。
-/// コンポジタ固有の変数（Hyprland・sway・i3）を優先し、次にセッション名を見る。
+/// 環境変数からウィンドウマネージャー／デスクトップセッションの名前（小文字）。
+/// コンポジター固有の変数（Hyprland・sway・i3）を優先し、次にセッション名を見る。
 #[cfg(any(target_os = "linux", test))]
 fn wm_from_env(var: impl Fn(&str) -> Option<String>) -> Option<String> {
     for (key, name) in [
@@ -421,7 +421,7 @@ fn format_direct3d(level: u32) -> String {
     format!("Direct3D 11.0 [level {text}]")
 }
 
-/// `Vulkan` の API 版（32 ビットの詰め方）から表示形を作る。
+/// `Vulkan` の API バージョン（32ビットの詰め方）から表示形を作る。
 #[cfg(any(target_os = "linux", test))]
 fn format_vulkan_version(version: u32) -> String {
     format!(
@@ -524,7 +524,7 @@ b[31mc"
 
     #[test]
     fn labels_wide_and_narrow_reach_the_same_column() {
-        // タブ stops: "OS:" はタブ 2 つ、"Controller:" は 1 つでどちらも 16 列目に揃う。
+        // タブ stops: "OS:" はタブ2つ、"Controller:" は1つでどちらも16列目に揃う。
         assert_eq!(tabbed("OS:", "x"), "OS:\t\tx");
         assert_eq!(tabbed("Controller:", "x"), "Controller:\tx");
         assert_eq!(tabbed("Distribution:", "x"), "Distribution:\tx");
@@ -690,7 +690,7 @@ b[31mc"
         }
     }
 
-    /// この環境で実際に集められること（形だけ確かめる。値は環境による）。
+    /// この環境で実際に集められること（形だけ確認する。値は環境による）。
     #[test]
     fn collecting_on_this_machine_does_not_panic() {
         let info = Info::collect("vtest".into(), Some(1), None, &DeviceNames::default(), None);

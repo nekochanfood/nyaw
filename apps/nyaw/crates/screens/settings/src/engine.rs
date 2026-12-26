@@ -26,20 +26,20 @@ pub struct Opened {
     pub name: SharedString,
     /// 選択肢を開いている行。
     menu: Option<SharedString>,
-    /// 変えるように頼んだ好みの値と、その変更の番号（項目の ID ごと）。その変更の結果が届くまでは、画面はこの値を見せ、
-    /// 次の操作もこの値から決める（結果を待つ間にスイッチを 2 回押しても、同じ値を 2 回送らない）。届いた後は、届いた
+    /// 変更を要求した好みの値と、その変更の番号（項目の ID ごと）。その変更の結果が届くまでは、画面はこの値を見せ、
+    /// 次の操作もこの値から決める（結果を待つ間にスイッチを2回押しても、同じ値を2回送らない）。届いた後は、届いた
     /// 設定の値を使う（変えられなかったときは元の値に戻る。後でほかの変更を待つ間も、この値には戻らない）。
     sent: HashMap<String, (u64, String)>,
     text: Field,
     reading: Field,
     /// 単語の種類（[`Dictionary::kinds`] の位置）。
     kind: usize,
-    /// 登録を頼んで、結果を待っている単語。
+    /// 登録を要求して、結果を待っている単語。
     adding: Option<Adding>,
     pub(crate) scroll: UniformListScrollHandle,
 }
 
-/// 登録を頼んだ単語と、その変更の番号（[`edit_engine`]）、そのときの欄の文字列。
+/// 登録を要求した単語と、その変更の番号（[`edit_engine`]）、そのときの欄の文字列。
 struct Adding {
     word: Word,
     edit: u64,
@@ -73,9 +73,9 @@ impl Settings {
     }
 }
 
-/// 登録を頼んだ単語の結果が届いていれば、登録できたときだけ欄を空にする。登録できなかったときは、打ち直さずに
+/// 登録を要求した単語の結果が届いていれば、登録できたときだけ欄を空にする。登録できなかったときは、打ち直さずに
 /// 登録し直せるように残す。待つ間に欄を打ち直していれば、新しく打った方は消さない。成否は、その登録への結果で決める
-/// （待つ間に頼んだ削除などの結果では決めない）。
+/// （待つ間に要求した削除などの結果では決めない）。
 pub(crate) fn settle_added(s: &mut Settings, cx: &App) {
     let Some(adding) = &s.engine.adding else {
         return;
@@ -83,7 +83,7 @@ pub(crate) fn settle_added(s: &mut Settings, cx: &App) {
     let Some(settings) = engine_answer(adding.edit, cx) else {
         return;
     };
-    // 保存できた後にエンジンを起動し直せなかったときは、単語の一覧が届かないが、登録はできている。
+    // 保存できた後にエンジンを再起動できなかったときは、単語の一覧が届かないが、登録はできている。
     let words = settings.dictionary.as_ref().map(|d| &d.words);
     let added = !settings.failed
         && (settings.unavailable || words.is_some_and(|words| words.contains(&adding.word)));
@@ -95,7 +95,7 @@ pub(crate) fn settle_added(s: &mut Settings, cx: &App) {
     s.engine.adding = None;
 }
 
-/// エンジンの `kind`（項目、値、単語の種類）の翻訳。翻訳が無いもの（Linux で利用者が入れたエンジンなど）は `name` のまま出す。
+/// エンジンの `kind`（項目、値、単語の種類）の翻訳。翻訳が無いもの（Linux でユーザーが導入したエンジンなど）は `name` のまま出す。
 fn named(kind: &str, id: &str, name: &str, cx: &App) -> SharedString {
     let text = i18n::get(i18n::current(cx), &format!("settings.engine.{kind}.{id}"));
     text.map_or_else(|| name.to_owned().into(), SharedString::new_static)
@@ -202,7 +202,7 @@ fn option(
     let id = format!("engine-option-{}", choice.id);
     let label = named("option", &choice.id, &choice.name, cx);
     let glyph = &design::icons::SLIDERS_HORIZONTAL;
-    // 結果を待っている間は、最後に頼んだ値を示す（続けて押すと、その値から変える）。結果が届いた値は使わない。
+    // 結果を待っている間は、最後に要求した値を示す（続けて押すと、その値から変える）。結果が届いた値は使わない。
     let sent = s.engine.sent.get(&choice.id);
     let sent = sent.filter(|(edit, _)| !engine_answered(*edit, cx));
     let now = sent.map_or(&choice.value, |(_, value)| value);

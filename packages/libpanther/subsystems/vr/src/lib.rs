@@ -3,12 +3,12 @@
 //! libmonado の操作だけは共通トレイトに置かず [`MonadoControl`] に分け、`VrBackend::monado` が返すときだけ使える。
 //! novr もデスクトップのウィンドウで VR をエミュレートするエミュレーター（[`novr::Emulator`]）なので、上位層から見た違いは無い。
 //!
-//! 語彙は OpenXR に揃える: コントローラのプロファイルは `"vendor/name"`（例 `"valve/index_controller"`）、
+//! 語彙は OpenXR に揃える: コントローラーのプロファイルは `"vendor/name"`（例 `"valve/index_controller"`）、
 //! 入力は `"component/feature"`（例 `"trigger/value"`）。OpenVR バックエンドはこれに翻訳する。
 
 #[cfg(feature = "novr")]
 mod compositor;
-// openvr と openxr で使用する部分が異なるため、片方のみのビルドでは未使用になる。
+// `openvr` と `openxr` で使用する部分が異なるため、片方のみのビルドでは未使用になる。
 #[cfg(any(feature = "openvr", feature = "openxr"))]
 // Windows の OpenVR は D3D11 で渡すため、一部は Linux の OpenVR だけが使う。
 #[cfg_attr(
@@ -78,7 +78,7 @@ impl Pose {
     pub fn panel_up(&self) -> Vec3 {
         let (up, right) = (self.orientation * Vec3::Y, self.orientation * Vec3::X);
         // 頭の上が真上から倒れた角度のうち、俯きの分を除いたもの。見上げと横の傾きを合わせて測るので、
-        // 仰向けで首を横へ回しても（両方が 45° になる）仰臥のまま変わらない。
+        // 仰向けで首を横へ回しても（両方が45°になる）仰臥のまま変わらない。
         let tilt = (self.forward().y.max(0.0).hypot(right.y))
             .clamp(0.0, 1.0)
             .asin();
@@ -129,19 +129,19 @@ pub enum Hand {
     Right,
 }
 
-/// グラブ中パネルの拡縮（-1..1、+ で拡大）を直接伝達する入力名。実機のコントローラには存在せず、
+/// グラブ中パネルの拡縮（-1..1、+ で拡大）を直接伝達する入力名。実機のコントローラーには存在せず、
 /// novr のエミュレーターが PageUp / PageDown で生成する（テスト用。手の前後移動が不可能なため）。
 pub const RESIZE_INPUT: &str = "virtual/resize";
 
-/// ショートカットのダブルプレスを、ランタイムがカウントして 1 フレームのみ 1 を立てる入力名。SteamVR ではバインドの「ダブルタップ」がカウントするため、
+/// ショートカットのダブルプレスを、ランタイムがカウントして1フレームのみ1を立てる入力名。SteamVR ではバインドの「ダブルタップ」がカウントするため、
 /// ボタンの押下そのもの（`x/click` 等）は出力しない。他のランタイムは出力せず、`kernel` が押下間隔からカウントする。
 pub const DOUBLE_PRESS_INPUT: &str = "virtual/double_press";
 
-/// ショートカットのボタンを押している間 1 になる入力名（長押しと、`kernel` が数える二回押しの判定用）。SteamVR はボタンの押下そのもの（`x/click` 等）を
+/// ショートカットのボタンを押している間1になる入力名（長押しと、`kernel` が数える2回押しの判定用）。SteamVR はボタンの押下そのもの（`x/click` 等）を
 /// 出さないので、バインドの「クリック」をこの名前で出す。他のランタイムは出力せず、入力層がボタンの押下から判定する。
 pub const SHORTCUT_HOLD_INPUT: &str = "virtual/shortcut_hold";
 
-/// ランタイム非依存・バインド前のコントローラのスナップショット。解釈は入力層の仕事。
+/// ランタイム非依存・バインド前のコントローラーのスナップショット。解釈は入力層の仕事。
 #[derive(Debug, Clone, PartialEq)]
 pub struct RawController {
     pub hand: Hand,
@@ -159,8 +159,8 @@ impl RawController {
 }
 
 /// 手の関節の数。並びは OpenXR（XR_EXT_hand_tracking）の `XrHandJointEXT` に揃える:
-/// 0 手のひら、1 手首、2〜5 親指（中手骨・基節・末節・先端）、6〜10 人差し指（中手骨・基節・中節・末節・先端）、
-/// 11〜15 中指、16〜20 薬指、21〜25 小指。OpenVR のボーン（`eBone_*`）も 1〜25 は同じ並び。
+/// 0手のひら、1手首、2〜5親指（中手骨・基節・末節・先端）、6〜10人差し指（中手骨・基節・中節・末節・先端）、
+/// 11〜15中指、16〜20薬指、21〜25小指。OpenVR のボーン（`eBone_*`）も1〜25は同じ並び。
 pub const JOINT_COUNT: usize = 26;
 pub const PALM: usize = 0;
 pub const WRIST: usize = 1;
@@ -178,7 +178,7 @@ pub const fn joint_parent(joint: usize) -> Option<usize> {
     }
 }
 
-/// 片手の骨格（スケルタル入力）。関節の姿勢はトラッキング空間（[`Pose`] と同じ）。
+/// 片手の骨格（ハンドトラッキング入力）。関節の姿勢はトラッキング空間（[`Pose`] と同じ）。
 /// 向きの軸はランタイムのまま（OpenXR は -Z が指先の向き・+Y が手の甲の外。OpenVR はボーンごとに違う）。
 // ponytail: OpenVR の関節の向きは OpenXR の軸に直していない。向きで判定するものが要るなら eBone ごとの回転を掛けて揃える。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -192,11 +192,11 @@ pub struct HandSkeleton {
 /// 骨格の指をどの程度実際に追跡しているか（OpenVR の `EVRSkeletalTrackingLevel` に揃える）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FingerTracking {
-    /// 指は追跡しておらず、ボタン等から推定した形状（Vive のコントローラ）。
+    /// 指は追跡しておらず、ボタン等から推定した形状（Vive のコントローラー）。
     Estimated,
-    /// コントローラを握ったまま、一部の指を追跡している（Index・Touch の静電容量）。
+    /// コントローラーを握ったまま、一部の指を追跡している（Index・Touch の静電容量）。
     Partial,
-    /// 指を全部追跡している（光学式のハンドトラッキング・グローブ）。コントローラを握っていない手で、ランタイムがコントローラとして
+    /// 指を全部追跡している（光学式のハンドトラッキング・グローブ）。コントローラーを握っていない手で、ランタイムがコントローラーとして
     /// 提示していても（Steam Link・Virtual Desktop はピンチをトリガーに変換する）骨格で操作する。
     Full,
 }
@@ -208,8 +208,8 @@ pub enum Facing {
     Back,
 }
 
-/// 手首の関節から見た、握ったコントローラの tip（[`HandSkeleton::grip`] の元。grip の座標系。m）: 指の方へ 12cm、
-/// 親指の側（コントローラの天面）へ 4cm。逆に tip から見た手首の関節は後ろへ 12cm・下へ 4cm で、手首の時計
+/// 手首の関節から見た、握ったコントローラーの tip（[`HandSkeleton::grip`] の元。`grip` の座標系。m）: 指の方へ 12cm、
+/// 親指の側（コントローラーの天面）へ 4cm。逆に tip から見た手首の関節は後ろへ 12cm・下へ 4cm で、手首の時計
 /// （`wrist::watch_offset`）はここから決める。
 // ponytail: Touch / Index を握った際の目分量。機種ごとの握りの差はこの値の調整で合わせる。
 pub const GRIP_FROM_WRIST: Vec3 = Vec3::new(0.0, 0.04, -0.12);
@@ -232,7 +232,7 @@ impl HandSkeleton {
         n.normalize_or_zero()
     }
 
-    /// 手のひらを `eye` へどの程度向けているか（なす角の cos。1 で正面に手のひら、-1 で手の甲）。
+    /// 手のひらを `eye` へどの程度向けているか（なす角の cos。1で正面に手のひら、-1で手の甲）。
     pub fn palm_toward(&self, eye: Vec3) -> f32 {
         let to_eye = (eye - self.joints[PALM].position).normalize_or_zero();
         self.palm_normal().dot(to_eye)
@@ -247,9 +247,9 @@ impl HandSkeleton {
         }
     }
 
-    /// この手でコントローラを握った際の `/pose/tip` に相当する姿勢: 前方（-Z）は手首から中指の付け根への向き、上（+Y）は
-    /// 親指側（コントローラの天面）、+X は右手なら手の甲・左手なら手のひら側。原点は手首から [`GRIP_FROM_WRIST`]。
-    /// コントローラに取り付けたパネル（手首の時計等）を、骨格のみの手にも同じ相対姿勢で付与するため。
+    /// この手でコントローラーを握った際の `/pose/tip` に相当する姿勢: 前方（-Z）は手首から中指の付け根への向き、上（+Y）は
+    /// 親指側（コントローラーの天面）、+X は右手なら手の甲・左手なら手のひら側。原点は手首から [`GRIP_FROM_WRIST`]。
+    /// コントローラーに取り付けたパネル（手首の時計等）を、骨格のみの手にも同じ相対姿勢でアタッチするため。
     // ponytail: 前腕は追跡していないため、手首を曲げると手首の時計も手と一緒に傾く。
     pub fn grip(&self) -> Pose {
         let p = |i: usize| self.joints[i].position;
@@ -278,13 +278,13 @@ pub struct Frame {
     /// HMD の追跡を失っていて、[`Self::hmd`] は実際の姿勢ではない。
     pub hmd_lost: bool,
     pub controllers: Vec<RawController>,
-    /// 骨格が取得できている手（スケルタル入力。ランタイムが未対応であれば空）。
+    /// 骨格が取得できている手（ハンドトラッキング入力。ランタイムが未対応であれば空）。
     pub hands: Vec<HandSkeleton>,
-    /// 手ごとの、ランタイムが追跡しているその手のデバイスの姿勢（[`Device::Controller`] への取り付け基準。コントローラなら
+    /// 手ごとの、ランタイムが追跡しているその手のデバイスの姿勢（[`Device::Controller`] へのアタッチ基準。コントローラーなら
     /// [`RawController::aim`] と同一）。ハンドトラッキングでもランタイムが手をデバイスとして提示していれば存在する
     /// （Virtual Desktop の `vd_hand_controller`）。存在しなければ骨格の手は骨格から配置する。
     pub hand_devices: Vec<(Hand, Pose)>,
-    /// コントローラ以外のトラッカー（腰・足など）。ID はランタイムが決める（OpenVR はシリアル番号）。
+    /// コントローラー以外のトラッカー（腰・足など）。ID はランタイムが決める（OpenVR はシリアル番号）。
     pub trackers: Vec<(String, Pose)>,
     /// 電池の残量を報告しているデバイス（OpenVR と、libmonado を持つ OpenXR ランタイムのみ。
     /// OpenXR の標準 API には手段が存在しない）。
@@ -327,7 +327,7 @@ pub struct Battery {
 pub struct DeviceNames {
     /// HMD の名前（ランタイムの申告そのまま。整形は診断層が行う）。
     pub hmd: Option<String>,
-    /// コントローラの名前（手と名前の組。名前の形式はランタイムによる）。
+    /// コントローラーの名前（手と名前のペア。名前の形式はランタイムによる）。
     pub controllers: Vec<(Hand, String)>,
 }
 
@@ -335,7 +335,7 @@ pub struct DeviceNames {
 /// [`Frame::trackers`] などから取る。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeviceInfo {
-    /// ランタイムが知らせる名前。
+    /// ランタイムが通知する名前。
     pub name: String,
     /// この名前の分類。役目のはっきりしないデバイスは [`Device::Tracker`]（名前を ID とする）。
     pub device: Device,
@@ -359,12 +359,12 @@ pub struct TrackingOrigin {
     pub offset: Option<Pose>,
 }
 
-/// パススルー（主アプリの背景）へのクロマキー。HSV はどれも 0〜1 で、色相は 1 で一周する。
+/// パススルー（主アプリの背景）へのクロマキー。HSV はどれも0〜1で、色相は1で一周する。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ChromaKey {
     pub min: [f32; 3],
     pub max: [f32; 3],
-    /// 透明度への落とし方の強さ。0 で無効。
+    /// 透明度への落とし方の強さ。0で無効。
     pub curve: f32,
     /// こぼれ色の除去の強さ（0〜1）。
     pub despill: f32,
@@ -377,8 +377,8 @@ pub enum Eye {
     Right,
 }
 
-/// 片目の見え方: 頭から見た目の姿勢と、投影の端の正接（視線の正面を 0 とし、右と上が正。`left` と `down` は
-/// ふつう負）。ランタイムの合成の絵（[`VrBackend::mirror`]）の、空間の点がどこに映るかを求めるのに使う。
+/// 片目の見え方: 頭から見た目の姿勢と、投影の端の正接（視線の正面を0とし、右と上が正。`left` と `down` は
+/// ふつう負）。ランタイムの合成画像（[`VrBackend::mirror`]）の、空間の点がどこに映るかを求めるのに使う。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct EyeView {
     pub to_head: Pose,
@@ -388,7 +388,7 @@ pub struct EyeView {
     pub down: f32,
 }
 
-/// ランタイムが合成した片目の絵（RGBA8。上の行から）。
+/// ランタイムが合成した片目の画像（RGBA8。上の行から）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MirrorImage {
     pub width: u32,
@@ -406,7 +406,7 @@ pub struct Fov {
 }
 
 impl Fov {
-    /// ランタイムが提供しない場合に想定する視野（市販 HMD の中で狭いもの。両目の重なりが片側 40°）。
+    /// ランタイムが提供しない場合に想定する視野（市販 HMD の中で狭いもの。両目の重なりが片側40°）。
     pub const NARROW: Fov = Fov::even(40.0_f32.to_radians(), 40.0_f32.to_radians());
 
     /// 左右・上下が対称な視野（片側の角度）。
@@ -419,7 +419,7 @@ impl Fov {
         }
     }
 
-    /// 2 つの視野の重なり（両目に映る範囲）。
+    /// 2つの視野の重なり（両目に映る範囲）。
     pub fn overlap(self, other: Fov) -> Fov {
         Fov {
             left: self.left.min(other.left),
@@ -442,7 +442,7 @@ impl Fov {
         }
     }
 
-    /// 角度がすべて 0 より大きく直角より小さい（ランタイムが返した値を信頼可能）。
+    /// 角度がすべて0より大きく直角より小さい（ランタイムが返した値を信頼可能）。
     pub fn valid(self) -> bool {
         [self.left, self.right, self.up, self.down]
             .iter()
@@ -452,7 +452,7 @@ impl Fov {
 
 /// HUD を置いてよい範囲（[`Fov::safe`]）に使う、視野の片側のうちの割合。
 pub const SAFE_SHARE: f32 = 0.4;
-/// HUD を配置可能な範囲の上限（左右 15°・上下 12°。目を少し動かすだけで判読可能な位置）。
+/// HUD を配置可能な範囲の上限（左右15°・上下12°。目を少し動かすだけで判読可能な位置）。
 pub const SAFE_MAX: Fov = Fov::even(15.0_f32.to_radians(), 12.0_f32.to_radians());
 
 /// トラッキングされるデバイス。オーバーレイを取り付ける先として使う。
@@ -495,18 +495,18 @@ impl fmt::Display for VrError {
 
 impl std::error::Error for VrError {}
 
-/// GPU からの読み出し待ちと画素変換を別スレッドで実行する。
+/// GPU からのリードバック待ちとピクセル変換を別スレッドで実行する。
 pub type MirrorRead = Box<dyn FnOnce() -> Result<(MirrorImage, [f32; 4]), String> + Send>;
 
 /// 上位層が呼ぶ唯一のインターフェース。各メソッドは [`connect`] が返したバックエンドに応じて
 /// 「OpenVR のやり方」「OpenXR のやり方」「novr のやり方」で実行される。
 pub trait VrBackend {
     fn runtime(&self) -> Runtime;
-    /// OpenVR / OpenXR はここでランタイムの vsync（次フレーム）まで待つ。novr は待たない（呼び出し側が周期を決める）。
-    /// ランタイムのイベントを処理し、このフレームの姿勢と生のコントローラ入力を返す。
+    /// OpenVR / OpenXR はここでランタイムの VSync（次フレーム）まで待つ。novr は待たない（呼び出し側が周期を決める）。
+    /// ランタイムのイベントを処理し、このフレームの姿勢と生のコントローラー入力を返す。
     fn poll(&mut self) -> Frame;
     fn create_overlay(&mut self, key: &str, width_m: f32) -> Result<OverlayId, VrError>;
-    /// 同時に作成可能なオーバーレイ数の上限（OpenXR は 1 フレームに出力可能なレイヤー数、OpenVR はランタイム全体の数）。
+    /// 同時に作成可能なオーバーレイ数の上限（OpenXR は1フレームに出力可能なレイヤー数、OpenVR はランタイム全体の数）。
     /// 存在しない・不明であれば `None`。超過分の [`create_overlay`](Self::create_overlay) はエラーになる。
     fn max_overlays(&self) -> Option<usize> {
         None
@@ -523,21 +523,21 @@ pub trait VrBackend {
     ) -> bool {
         false
     }
-    /// 幅（m）。高さはテクスチャの縦横比で決まる。
+    /// 幅（m）。高さはテクスチャーの縦横比で決まる。
     fn set_overlay_width(&mut self, id: OverlayId, width_m: f32);
-    /// 高さ（m）を幅・テクスチャの縦横比と無関係に固定する（伸縮するレーザーの太さを維持するため）。
+    /// 高さ（m）を幅・テクスチャーの縦横比と無関係に固定する（伸縮するレーザーの太さを維持するため）。
     fn set_overlay_height(&mut self, id: OverlayId, height_m: f32);
     /// 作成直後は表示されている。ランタイムが受け付けなければ `false`。
     fn set_overlay_visible(&mut self, id: OverlayId, visible: bool) -> bool;
-    /// 不透明度（0〜1）をランタイムで合成する。未対応であれば `false`（呼び出し側が画素を減衰させる）。
+    /// 不透明度（0〜1）をランタイムで合成する。未対応であれば `false`（呼び出し側がピクセルを減衰させる）。
     fn set_overlay_alpha(&mut self, _id: OverlayId, _alpha: f32) -> bool {
         false
     }
-    /// 色の明るさ（1 = そのまま 〜 0 = 黒）をランタイムで乗算する。透明度は変更しない。未対応であれば `false`（呼び出し側が画素を暗くする）。
+    /// 色の明るさ（1 = そのまま 〜 0 = 黒）をランタイムで乗算する。透明度は変更しない。未対応であれば `false`（呼び出し側がピクセルを暗くする）。
     fn set_overlay_tint(&mut self, _id: OverlayId, _brightness: f32) -> bool {
         false
     }
-    /// 重なった際の描画順。値が大きいほど手前に描画される（既定 0）。奥行きでは決定されない。
+    /// 重なった際の描画順。値が大きいほど手前に描画される（既定0）。奥行きでは決定されない。
     fn set_overlay_sort(&mut self, id: OverlayId, order: u32);
     /// RGBA8、行間にパディングなし。送れなければ `false`。
     fn submit_overlay_pixels(
@@ -552,7 +552,7 @@ pub trait VrBackend {
     fn import_formats(&self) -> Option<ImportFormats> {
         None
     }
-    /// 外部の画像（表示サーバーの画面や、UI の共有テクスチャ）を GPU 上で取り込み、RGBA に並べ替えて表示する。`image` は GPU が読み終えるまで保持する。
+    /// 外部の画像（表示サーバーの画面や、UI の共有テクスチャー）を GPU 上で取り込み、RGBA に並べ替えて表示する。`image` は GPU が読み終えるまで保持する。
     /// [`import_formats`](Self::import_formats) の形式でも取り込めないことがある。その場合はエラーを返し、呼び出し側は
     /// RGBA の経路へ切り替える。
     fn submit_overlay_external(
@@ -565,25 +565,25 @@ pub trait VrBackend {
     /// オーバーレイを破棄してリソースを返却する。以降 `id` は使用しない。閉じたパネルが蓄積しないよう、既定は何もしない。
     fn destroy_overlay(&mut self, _id: OverlayId) {}
     /// 直前の [`poll`](Self::poll) でランタイムがアプリのスレッドで合成・表示に要した時間（待機は含まない）。
-    /// 合成をランタイム（別プロセス）が実行する場合は 0（novr のエミュレーターのみが返す）。プロファイラ用。
+    /// 合成をランタイム（別プロセス）が実行する場合は0（novr のエミュレーターのみが返す）。プロファイラー用。
     fn compositor_time(&self) -> std::time::Duration {
         std::time::Duration::ZERO
     }
-    /// フレームの周期が確定していれば返す（novr のエミュレーター）。VR ランタイムは vsync で決定され不明のため `None`。
-    /// プロファイラがドロップをカウントする基準に使用する。
+    /// フレームの周期が確定していれば返す（novr のエミュレーター）。VR ランタイムは VSync で決定され不明のため `None`。
+    /// プロファイラーがドロップをカウントする基準に使用する。
     fn frame_interval(&self) -> Option<std::time::Duration> {
         None
     }
-    /// tick が実時間の周期で進むか。`false` なら、オーバーレイは経過時間によらず 1 tick を基準の 1 フレームとして
+    /// tick が実時間の周期で進むか。`false` なら、オーバーレイは経過時間によらず1 tick を基準の1フレームとして
     /// 扱う（テスト用の模擬ランタイム）。
     fn realtime(&self) -> bool {
         true
     }
-    /// 画面の表示周期。画面の配信は、これより短い間隔で取り込まない。分からなければ `None`。
+    /// 画面の表示周期。画面のミラーリングは、これより短い間隔でキャプチャーしない。分からなければ `None`。
     fn display_interval(&self) -> Option<std::time::Duration> {
         self.frame_interval()
     }
-    /// 直前に合成したフレームで、オーバーレイの画面上の領域が 1 画素でも他のオーバーレイに遮蔽されずに存在したか
+    /// 直前に合成したフレームで、オーバーレイの画面上の領域が1ピクセルでも他のオーバーレイに遮蔽されずに存在したか
     /// （他のパネルに遮蔽された・視野外であれば `false`。自身の透明度は問わない）。
     /// ランタイムが提供しなければ `None`（呼び出し側が視野で推定する）。非可視パネルの再描画を省略するために使用する。
     fn overlay_seen(&self, _id: OverlayId) -> Option<bool> {
@@ -594,13 +594,13 @@ pub trait VrBackend {
     /// （`openxr_scene` の背景のスレッドが設定する）。libmonado は手を区別できないので、どちらかの手をブロックする間は
     /// 両手とも止まる。ほかのランタイムと主アプリとしての起動では何もしない。
     fn block_app_input(&mut self, _left: bool, _right: bool) {}
-    /// 実行中のシーンのアプリ（ゲーム）のプロセス ID。ゲームが無い場合と、ランタイムが知らせない場合は `None`
-    /// （知らせるのは OpenVR だけ。OpenXR と novr には知る手段が無い）。
+    /// 実行中のシーンアプリ（ゲーム）のプロセス ID。ゲームが無い場合と、ランタイムが通知しない場合は `None`
+    /// （通知するのは OpenVR だけ。OpenXR と novr には知る手段が無い）。
     fn scene_app(&mut self) -> Option<u32> {
         None
     }
-    /// 実行中のゲーム（主アプリ）の候補のプロセス ID。ランタイムが 1 つに決めて知らせる場合は [`Self::scene_app`] だけ。
-    /// OpenXR は知らせないので、ランタイムのライブラリを読み込んでいるプロセスから推定する（ほかのオーバーレイも含む。
+    /// 実行中のゲーム（主アプリ）の候補のプロセス ID。ランタイムが1つに決めて通知する場合は [`Self::scene_app`] だけ。
+    /// OpenXR は通知しないため、ランタイムのライブラリーを読み込んでいるプロセスから推定する（ほかのオーバーレイも含む。
     /// 主アプリの名前が分かれば絞る）。呼び出し側が、ウィンドウを持つものなどにさらに絞る。
     fn scene_apps(&mut self) -> Vec<u32> {
         self.scene_app().into_iter().collect()
@@ -622,7 +622,7 @@ pub trait VrBackend {
     fn fov(&self) -> Option<Fov> {
         None
     }
-    /// 起動時の診断出力用のデバイス名（HMD とコントローラ）。ランタイムが名前を知らなければ空。
+    /// 起動時の診断出力用のデバイス名（HMD とコントローラー）。ランタイムが名前を知らなければ空。
     fn device_names(&mut self) -> DeviceNames {
         DeviceNames::default()
     }
@@ -632,7 +632,7 @@ pub trait VrBackend {
     }
     /// 自動起動を切り替える。有効にすると、ランタイム起動時にこの実行ファイルが起動する。切り替え不可であれば何もしない。
     fn set_auto_launch(&mut self, _on: bool) {}
-    /// 疎通確認用: ランタイムへ送信した最後の画像（幅, 高さ, RGBA）を読み戻す。読み戻し不可の実装は `None`。
+    /// 疎通確認用: ランタイムへ送信した最後の画像（幅, 高さ, RGBA）をリードバックする。リードバック不可の実装は `None`。
     /// OpenVR は [`openvr_overlay_image`] でランタイム側の画像を読み戻せるため、これは OpenXR 用。
     fn overlay_image(&mut self, _id: OverlayId) -> Option<(u32, u32, Vec<u8>)> {
         None
@@ -641,21 +641,21 @@ pub trait VrBackend {
     fn eye_view(&self, _eye: Eye) -> Option<EyeView> {
         None
     }
-    /// 片目の絵を [`Self::begin_mirror`] で読めるか。
+    /// 片目の画像を [`Self::begin_mirror`] で読めるか。
     fn can_mirror(&self) -> bool {
         false
     }
-    /// 合成画像が更新されるよう、読み出す前から左目の共有テクスチャを保持する。
+    /// 合成画像が更新されるよう、読み出す前から左目の共有テクスチャーを保持する。
     fn prepare_mirror(&mut self, _active: bool) {}
     /// ミラーに自アプリが写り込まないよう一時的に表示を抑える。
     fn hide_for_capture(&mut self, _hide: bool) {}
-    /// 現在の絵のコピーを開始し、CPU で読む処理を返す。
+    /// 現在の画像のコピーを開始し、CPU で読む処理を返す。
     fn begin_mirror(&mut self, eye: Eye, region: [f32; 4]) -> Result<MirrorRead, String> {
         let image = self.mirror(eye, region)?;
         Ok(Box::new(move || Ok(image)))
     }
-    /// ランタイムが最後に合成した目 `eye` の絵（ほかのアプリの絵も含む）のうち、範囲 `region`（絵の幅と高さに対する
-    /// 割合。左、上、右、下）と、画素の境に合わせて実際に読んだ範囲（同じ割合）。読めなければ理由。QR コードリーダーの
+    /// ランタイムが最後に合成した目 `eye` の画像（ほかのアプリの画像も含む）のうち、範囲 `region`（画像の幅と高さに対する
+    /// 割合。左、上、右、下）と、ピクセル境界に合わせて実際に読んだ範囲（同じ割合）。読めなければ理由。QR コードリーダーの
     /// 写し取りに使う。
     fn mirror(&mut self, _eye: Eye, _region: [f32; 4]) -> Result<(MirrorImage, [f32; 4]), String> {
         Err("the runtime cannot read its composed image".into())
@@ -667,7 +667,7 @@ pub trait VrBackend {
 pub trait MonadoControl {
     /// ランタイムが認識しているデバイスの一覧（名前と分類）。姿勢は含まない。知る手段が無ければ空。
     fn devices(&mut self) -> Vec<DeviceInfo>;
-    /// ローカル空間の位置の基準を、いまの向きで取り直す（リセンター）。成功したら `true`。
+    /// ローカル空間の位置の基準を、いまの向きで再取得する（リセンター）。成功したら `true`。
     fn recenter(&mut self) -> bool;
     /// 位置の基準 `space` の現在の補正。未対応であれば `None`。
     fn reference_space_offset(&mut self, space: ReferenceSpace) -> Option<Pose>;
@@ -679,7 +679,7 @@ pub trait MonadoControl {
     /// 成功したら `true`。
     fn set_tracking_origin_offset(&mut self, index: u32, offset: Pose) -> bool;
     /// プロセス `pid`（[`VrBackend::scene_apps`] の候補）を主アプリにする。成功したら `true`。
-    /// プロセスとクライアントの対応づけは名前で行うため、名前がちょうど 1 つに一致するときに限る。
+    /// プロセスとクライアントの対応づけは名前で行うため、名前がちょうど1つに一致するときに限る。
     fn set_primary_app(&mut self, pid: u32) -> bool;
     /// プロセス `pid` のクライアントをフォーカスする。成功したら `true`。対応づけの条件は
     /// [`set_primary_app`](Self::set_primary_app) と同じ。
@@ -689,7 +689,7 @@ pub trait MonadoControl {
 }
 
 /// `Box<dyn VrBackend>` もそのままバックエンドとして使用可能（カーネルが具象型・動的型の両方を保持できるように）。
-/// 転送を書き忘れたメソッドは、中身ではなく既定の実装が呼ばれるので、Clippy で落とす。
+/// 転送を書き忘れたメソッドは、内容ではなく既定の実装が呼ばれるため、Clippy で落とす。
 #[deny(clippy::missing_trait_methods)]
 impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     fn runtime(&self) -> Runtime {
@@ -917,7 +917,7 @@ mod tests {
     #[test]
     fn the_hud_safe_area_fits_every_headset() {
         let deg = f32::to_radians;
-        // 狭いもの（両目の重なりが片側 35°）・Quest 2 くらい・Index くらい・広いもの（Pimax くらい）。
+        // 狭いもの（両目の重なりが片側35°）・Quest 2程度・Index 程度・広いもの（Pimax 程度）。
         let headsets = [
             Fov::even(deg(35.0), deg(35.0)),
             Fov {
@@ -993,7 +993,7 @@ mod tests {
             Quat::from_rotation_z(FRAC_PI_2),
             Quat::from_rotation_x(FRAC_PI_2),
             Quat::from_rotation_x(FRAC_PI_2) * Quat::from_rotation_z(0.5),
-            // 仰向けで首を横へ 45° 回す（見上げと横の傾きが半分ずつ）。
+            // 仰向けで首を横へ45°回す（見上げと横の傾きが半分ずつ）。
             Quat::from_rotation_x(FRAC_PI_2) * Quat::from_rotation_y(FRAC_PI_2 / 2.0),
         ] {
             assert!(
@@ -1166,7 +1166,7 @@ mod tests {
                 steps += 1;
             }
             assert_eq!(at, WRIST, "{j}");
-            // 親指は 4 本、ほかの指は 5 本の骨で手首まで。
+            // 親指は4本、ほかの指は5本の骨で手首まで。
             assert!(steps <= 5, "{j}");
         }
         assert_eq!(joint_parent(PALM), None);
@@ -1191,7 +1191,7 @@ mod tests {
         }
     }
 
-    /// 手のひらを下にした手の姿勢は、握ったコントローラと同じく指の向きが前方（-Z）、親指の側が上（+Y）、
+    /// 手のひらを下にした手の姿勢は、握ったコントローラーと同じく指の向きが前方（-Z）、親指の側が上（+Y）、
     /// +X は右手なら手の甲（上）・左手なら手のひら（下）。元は手首から指の方へ 12cm・親指の側へ 4cm。
     #[test]
     fn grip_is_held_like_a_controller() {

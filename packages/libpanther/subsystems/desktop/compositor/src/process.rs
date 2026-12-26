@@ -1,8 +1,8 @@
-//! コンポジタに依存して動くアプリのプロセス。起動したものを記録し、このプロセスが終了する前に終了させる。
+//! コンポジターに依存して動くアプリのプロセス。起動したものを記録し、このプロセスが終了する前に終了させる。
 //!
-//! 対象は、ウィンドウを出しているクライアントと、[`spawn`] で起動したプロセスグループのうち表示先がこのコンポジタの
+//! 対象は、ウィンドウを出しているクライアントと、[`spawn`] で起動したプロセスグループのうち表示先がこのコンポジターの
 //! ままのプロセスである。ウィンドウの無いアプリ（起動の途中、常駐）は後者で拾う。自分で新しいセッションを作る常駐
-//! プロセス（tmux のサーバーなど）はグループから外れるので、終了させない。
+//! プロセス（tmux のサーバーなど）はグループから外れるため、終了させない。
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -80,17 +80,17 @@ pub(super) fn peer_pidfd(stream: &UnixStream) -> Option<OwnedFd> {
 
 /// 起動したアプリのプロセスグループ（先頭のプロセスの ID）と、起動に使った名前。
 static LAUNCHED: Mutex<Vec<(u32, String)>> = Mutex::new(Vec::new());
-/// xwayland-satellite のプロセス ID。X11 のアプリのウィンドウはこのプロセスのクライアントになるので、アプリとしては
-/// 終了させない（終了させると、すべての X11 のアプリが表示先を失う）。[`shutdown`] が最後に止める。
+/// `xwayland-satellite` のプロセス ID。X11 アプリのウィンドウはこのプロセスのクライアントになるため、アプリとしては
+/// 終了させない（終了させると、すべての X11 アプリが表示先を失う）。[`shutdown`] が最後に止める。
 pub(super) static SATELLITE: AtomicU32 = AtomicU32::new(0);
-/// 終了したコンポジタの表示先（Wayland のソケット名と X ディスプレイ）。作り直し後も、旧表示先を頼るプロセスを見つけられるよう残す。
+/// 終了したコンポジターの表示先（Wayland のソケット名と X ディスプレイ）。再生成後も、旧表示先に依存するプロセスを見つけられるよう残す。
 static RETIRED: Mutex<Vec<DisplayTarget>> = Mutex::new(Vec::new());
-/// 退役したコンポジタでウィンドウを出していたクライアントの pidfd。
+/// 退役したコンポジターでウィンドウを出していたクライアントの `pidfd`。
 static RETIRED_CLIENTS: Mutex<BTreeMap<u32, Process>> = Mutex::new(BTreeMap::new());
 /// 置き換えられた satellite のプロセス ID（グループ）。終了時にまとめて止める。
 static RETIRED_SATELLITES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 
-/// 終了したコンポジタの表示先と、ウィンドウを出していたクライアントを記録する。
+/// 終了したコンポジターの表示先と、ウィンドウを出していたクライアントを記録する。
 pub(super) fn retire(handle: &Handle) {
     let windows = handle.shared.windows.lock().unwrap();
     let mut clients = RETIRED_CLIENTS.lock().unwrap();
@@ -126,7 +126,7 @@ pub(super) fn forget_satellite(pid: u32) {
     RETIRED_SATELLITES.lock().unwrap().retain(|&p| p != pid);
 }
 
-/// プロセスグループに satellite（本体か Xwayland）が残っているか。番号だけでは所有者を特定できないため、名前で確かめる。
+/// プロセスグループに satellite（本体または Xwayland）が残っているか。番号だけでは所有者を特定できないため、名前で確認する。
 fn satellite_group_alive(group: u32) -> bool {
     let Ok(entries) = std::fs::read_dir("/proc") else {
         return false;
@@ -148,7 +148,7 @@ fn satellite_group_alive(group: u32) -> bool {
         if pgid.as_raw_nonzero().get() as u32 != group {
             return false;
         }
-        // comm は 15 文字で切られる。
+        // `comm` は15文字で切られる。
         matches!(
             std::fs::read_to_string(format!("/proc/{pid}/comm"))
                 .map(|c| c.trim().to_owned())
@@ -158,7 +158,7 @@ fn satellite_group_alive(group: u32) -> bool {
     })
 }
 
-/// 環境変数がこのコンポジタを表示先にしているか。
+/// 環境変数がこのコンポジターを表示先にしているか。
 fn targets(environ: &[u8], socket: &str, x11: Option<&str>) -> bool {
     environ.split(|&b| b == 0).any(|variable| {
         variable.strip_prefix(b"WAYLAND_DISPLAY=") == Some(socket.as_bytes())
@@ -166,9 +166,9 @@ fn targets(environ: &[u8], socket: &str, x11: Option<&str>) -> bool {
     })
 }
 
-/// カーネルのスレッドはグループ ID が 0 なので、正の ID だけを扱う rustix の変換を通さない。
+/// カーネルのスレッドはグループ ID が0なので、正の ID だけを扱う `rustix` の変換を通さない。
 fn raw_group(pid: Pid) -> rustix::io::Result<u32> {
-    // SAFETY: 正の PID を渡す。ポインタや呼び出し側のメモリは使わない。
+    // SAFETY: 正の PID を渡す。ポインターや呼び出し側のメモリーは使わない。
     let group = unsafe { libc::getpgid(pid.as_raw_nonzero().get()) };
     if group < 0 {
         Err(
@@ -366,7 +366,7 @@ pub fn launched() -> Vec<(String, Vec<Process>)> {
         .collect()
 }
 
-/// このコンポジタに依存して動いているプロセス。
+/// このコンポジターに依存して動いているプロセス。
 fn dependents() -> Vec<Process> {
     windows()
         .into_iter()
@@ -395,9 +395,9 @@ fn process(pid: u32) -> Option<Pid> {
         .flatten()
 }
 
-/// このプロセスが終了する前に、コンポジタに依存するアプリを終了させ、続けて xwayland-satellite を止める。アプリは、まず全
-/// ウィンドウを閉じるよう頼んで `close_wait` まで待ち、残ったプロセスには SIGTERM を送って `term_wait` まで待つ。
-/// 強制終了はしない。呼び出し元のスレッドを止める。
+/// このプロセスが終了する前に、コンポジターに依存するアプリを終了させ、続けて `xwayland-satellite` を止める。アプリは、まず全
+/// ウィンドウを閉じるよう要求して `close_wait` まで待ち、残ったプロセスには SIGTERM を送って `term_wait` まで待つ。
+/// 強制終了はしない。呼び出し元のスレッドをブロックする。
 pub fn shutdown(close_wait: Duration, term_wait: Duration) {
     close_apps(close_wait, term_wait);
     // X11 のアプリは satellite を表示先にしているので、アプリの後に止める。
@@ -428,7 +428,7 @@ fn close_apps(close_wait: Duration, term_wait: Duration) {
 /// xwayland-satellite の終了を待つ時間。
 const SATELLITE_WAIT: Duration = Duration::from_secs(2);
 
-/// xwayland-satellite を、Xwayland を含むプロセスグループごと終了させる。コンポジタの接続が先に切れると、satellite は
+/// `xwayland-satellite` を、Xwayland を含むプロセスグループごと終了させる。コンポジターの接続が先に切れると、satellite は
 /// パニックする。Xwayland は SIGTERM を受けると、X のソケットとロックファイルを消して終わる。
 fn stop_satellite() {
     let current = SATELLITE.load(Ordering::Relaxed);
@@ -460,7 +460,7 @@ fn stop_satellite() {
     }
 }
 
-/// `done` が真になるまで、`timeout` を上限に待つ。真になったら `true`。
+/// `done` が `true` になるまで、`timeout` を上限に待つ。`true` になったら `true`。
 fn wait_until(timeout: Duration, done: impl Fn() -> bool) -> bool {
     let deadline = Instant::now() + timeout;
     loop {

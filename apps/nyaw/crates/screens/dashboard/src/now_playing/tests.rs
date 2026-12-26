@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_util::*;
 
-/// 再生中の画面を、ウィンドウの一覧 `windows` で開く（パネル 2）。
+/// 再生中の画面を、ウィンドウの一覧 `windows` で開く（パネル2）。
 fn open(
     cx: &mut TestAppContext,
     media: media::NowPlaying,
@@ -48,11 +48,11 @@ fn now_playing_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
         matches!(last, Some(Request::Media(_, media::Command::Seek(d))) if d > Duration::from_secs(190)),
         "{last:?}"
     );
-    // セッションが 1 つなら、メディアの切り替えは出さない。
+    // セッションが1つなら、メディアの切り替えは出さない。
     assert!(cx.debug_bounds("now-playing-next-media").is_none());
 }
 
-/// 描いた後、描き直す前に短い曲へ替わってから押されたシークは、今の曲の長さに収めて送る。
+/// 描画後、再描画前に短い曲へ替わってから押されたシークは、現在の曲の長さに収めて送信する。
 #[gpui::test]
 fn seek_fits_the_song_that_plays_now(cx: &mut TestAppContext) {
     let (_, cx) = open(cx, (*playing()).clone(), Vec::new());
@@ -91,7 +91,7 @@ fn media_switch_shows_only_with_several_sessions(cx: &mut TestAppContext) {
     );
 }
 
-/// アプリのウィンドウがあれば、アプリのボタンでその配信を開く。
+/// アプリのウィンドウがあれば、アプリのボタンでそのミラーリングを開く。
 #[gpui::test]
 fn the_app_button_mirrors_the_app_window(cx: &mut TestAppContext) {
     let window = Source::test_window("Spotify Premium", "Spotify.exe", 7);
@@ -102,7 +102,7 @@ fn the_app_button_mirrors_the_app_window(cx: &mut TestAppContext) {
     assert_eq!(take_requests(cx), []);
 }
 
-/// ウィンドウが無く、プレイヤーに前面化も頼めなければ、アプリのボタンは押せない。
+/// ウィンドウが無く、プレイヤーに前面化も要求できなければ、アプリのボタンは押せない。
 #[gpui::test]
 fn unavailable_app_window_is_not_clickable(cx: &mut TestAppContext) {
     let (_, cx) = open(cx, (*playing()).clone(), Vec::new());
@@ -112,7 +112,7 @@ fn unavailable_app_window_is_not_clickable(cx: &mut TestAppContext) {
     assert_eq!(take_requests(cx), []);
 }
 
-/// ウィンドウが無くても、プレイヤーに前面化を頼めれば、アプリのボタンで頼む。
+/// ウィンドウが無くても、プレイヤーに前面化を要求できれば、アプリのボタンで要求する。
 #[gpui::test]
 fn the_app_button_raises_the_player_without_a_window(cx: &mut TestAppContext) {
     let mut m = (*playing()).clone();
@@ -139,7 +139,7 @@ fn nothing_playing_says_so(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("now-playing-nothing").is_some());
 }
 
-/// 再生位置と長さは `分:秒`、1 時間以上なら `時:分:秒` で出す。
+/// 再生位置と再生時間は `分:秒`、1時間以上なら `時:分:秒` で出す。
 #[test]
 fn clock_shows_minutes_or_hours() {
     assert_eq!(clock(Duration::from_secs(0)), "0:00");

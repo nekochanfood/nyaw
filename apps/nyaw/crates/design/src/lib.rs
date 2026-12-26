@@ -1,11 +1,11 @@
-//! デザイン層。UI の見た目の責務を 3 層に分離する。
+//! デザイン層。UI の見た目の責務を3層に分離する。
 //!
 //! 1. **Constants**（[`scale`] / [`radius`] / [`spacing`] / [`font_size`] / [`letter_spacing`] / [`duration_ms`]）:
 //!    生の値のみ。色の用途は持たない。個性（スケール・角丸・字間）はここと [`components`] の装飾で表現する。
 //! 2. **Utilities**（[`Theme`]）: 役割（Radix Colors に倣い、`accent` → `blue` のようなスケールの別名、`accent-solid` のような段の用途名、`panel` のようなテーマで変わる名前）→ 色。部品は役割のみを参照する。
-//!    役割の組のコントラスト比は build.rs が検証するため、スケールを変更しても可読性を確保できない組み合わせは作成できない。
+//!    役割のペアのコントラスト比は `build.rs` が検証するため、スケールを変更しても可読性を確保できない組み合わせは作成できない。
 //!
-//! アニメーション（[`animation`]）: 出現・消滅・移動の 3 種の [`animation::Motion`] と、値を時間で遷移させる [`animation::Animation`]。値を動かす仕組みは Panther の `animation` クレート。
+//! アニメーション（[`animation`]）: 出現・消滅・移動の3種の [`animation::Motion`] と、値を時間で遷移させる [`animation::Animation`]。値を補間する仕組みは Panther の `animation` クレート。
 //! 3. **Components**（[`components`]）: ボタン・スイッチ・スライダー。
 //!
 //! アイコンは Phosphor を [`icon`] モジュールで path として描画する（使用するもののみをビルドに含める）。
@@ -44,7 +44,7 @@ pub mod lottie;
 #[cfg(feature = "gpui")]
 pub mod spot;
 
-/// 部品からフレームループへの依頼（`requests` クレート）。
+/// コンポーネントからフレームループへの要求（`requests` クレート）。
 #[cfg(feature = "gpui")]
 pub use requests::{Motion, cue, drive, images, link, press};
 
@@ -64,14 +64,14 @@ include!(concat!(env!("OUT_DIR"), "/icons.rs"));
 
 /// パネルの影のぼかし（ガウスの σ）。オフセットなしで四方へ広がる影により、重なったパネル間の境界を示す。
 pub const PANEL_SHADOW_BLUR: f32 = 8.0;
-/// パネル背景をウィンドウ端から離す幅。影はパネルのテクスチャ内に描画するため、この範囲に収める。
-/// GPUI は影を σ の 3 倍まで描画するため、同値にして影が途切れないようにする。
+/// パネル背景をウィンドウ端から離す幅。影はパネルのテクスチャー内に描画するため、この範囲に収める。
+/// GPUI は影を σ の3倍まで描画するため、同値にして影が途切れないようにする。
 pub const PANEL_MARGIN: f32 = 3.0 * PANEL_SHADOW_BLUR;
-/// 角枠（beam の `bracket`。はまる所の見本などが使う、角丸矩形の隅だけを囲む線）の太さ（px）。
+/// 角枠（beam の `bracket`。吸着先のプレビューなどが使う、角丸矩形の隅だけを囲む線）の太さ（px）。
 pub const BRACKET_LINE_PX: f32 = 6.0;
-/// パネル面から角枠の外側までの幅（px）。面と線の間に、線の太さの 2 倍の隙間を空ける。
+/// パネル面から角枠の外側までの幅（px）。面と線の間に、線の太さの2倍の隙間を空ける。
 pub const BRACKET_PAD_PX: f32 = 3.0 * BRACKET_LINE_PX;
-/// 角を囲む線の窓の一辺（px。[`metrics::PanelMetrics::corner_handle`]）。
+/// 角を囲む線のウィンドウの一辺（px。[`metrics::PanelMetrics::corner_handle`]）。
 pub const CORNER_HANDLE_PX: u32 = 240;
 /// オーバーレイ層が配置に使う、パネルの寸法。
 pub const PANEL: metrics::PanelMetrics = metrics::PanelMetrics {
@@ -146,12 +146,12 @@ impl Theme {
         }
     }
 
-    /// テーマが移り変わっている途中か。フレームループはこの間、全パネルを毎フレーム描き直す。
+    /// テーマが遷移中か。フレームループはこの間、全パネルを毎フレーム再描画する。
     pub fn fading(cx: &gpui::App) -> bool {
         Theme::fade_progress(cx).is_some()
     }
 
-    /// 切り替えの進み具合（0..1）。落ち着いていれば `None`。
+    /// 切り替えの進行度（0..1）。完了していれば `None`。
     fn fade_progress(cx: &gpui::App) -> Option<f32> {
         let fade = cx.try_global::<ThemeFade>()?;
         let t = animation::progress(
@@ -175,7 +175,7 @@ impl Theme {
         if accent == Accent::DEFAULT {
             return self;
         }
-        // 直前に作った（ダーク, ライト）の塗り。画面は描くたびに同じ色で引くので、1 つずつ覚えれば足りる。
+        // 直前に生成した（ダーク, ライト）の塗り。画面は描画のたびに同じ色で参照するため、1つずつ保持すれば足りる。
         type Last = [Option<(u32, Accent, Fill)>; 2];
         thread_local! {
             static LAST: std::cell::Cell<Last> = const { std::cell::Cell::new([None; 2]) };
@@ -277,7 +277,7 @@ mod tests {
         assert_eq!(Theme::with(Mode::Dark, Accent::DEFAULT), Theme::DARK);
         let (_, pink) = Accent::PRESETS[2];
         let first = Theme::with(Mode::Light, pink);
-        // 覚えているのは直前の色だけ。ほかの色を挟んでも、同じ色は同じテーマになる。
+        // 保持しているのは直前の色のみ。他の色を挟んでも、同じ色は同じテーマになる。
         assert_ne!(Theme::with(Mode::Light, Accent::PRESETS[5].1), first);
         assert_eq!(Theme::with(Mode::Light, pink), first);
         assert_ne!(first.accent_solid, Theme::LIGHT.accent_solid);

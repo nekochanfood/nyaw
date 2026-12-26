@@ -177,13 +177,13 @@
     "ja": { "use": "画面", "partOfSpeech": "Noun" }
   },
   {
-    "note": "PC の画面やウィンドウを VR に映す機能。配信は、動画の生配信（YouTube、Twitch など）と誤認される。OBS のプラグインの例は、本当に生配信を指すので除く",
+    "note": "PC の画面やウィンドウを VR に映す機能。他の人に画面を見せる「画面共有」と区別する。配信は、動画の生配信（YouTube、Twitch など）と誤認される。OBS のプラグインの例は、本当に生配信を指すので除く",
     "except": ["apps/nyaw/plugins/examples/obs/"],
     "en": { "use": "Screen mirroring / Window mirroring / Mirroring", "avoid": ["\\bstream(s|ed|ing)?\\b(?! services?)", "\\bbroadcast"], "partOfSpeech": "Noun" },
     "ja": { "use": "ミラーリング / 画面ミラーリング", "avoid": ["(?<!動画)配信", "ストリーミング"], "partOfSpeech": "Noun" }
   },
   {
-    "note": "アプリ全体の設定画面",
+    "note": "アプリ全体の設定画面。値を指定する操作には動詞の Set を使う",
     "appKey": "settings.title",
     "en": { "use": "Settings", "partOfSpeech": "Noun" },
     "ja": { "use": "設定", "avoid": ["環境設定"], "avoidInContext": ["オプション"], "partOfSpeech": "Noun" }
@@ -328,7 +328,7 @@
     "ja": { "use": "すべて消去する", "partOfSpeech": "Verb" }
   },
   {
-    "note": "dashboard.clear_search で検索欄の文字を消す",
+    "note": "dashboard.clear_search で検索欄の文字を消す。検索結果に表示されたアプリは削除されない",
     "en": { "use": "Clear search", "partOfSpeech": "Verb" },
     "ja": { "use": "検索をクリアする", "partOfSpeech": "Verb" }
   },
@@ -484,7 +484,7 @@
     "ja": { "use": "リロード", "partOfSpeech": "Verb" }
   },
   {
-    "note": "plugins.remove でプラグインのフォルダーまたはパッケージファイルを削除する",
+    "note": "plugins.remove でプラグインのフォルダーまたはパッケージファイルを削除する。ファイルを残して動作を止める Disable とは区別する",
     "en": { "use": "Remove", "partOfSpeech": "Verb" },
     "ja": { "use": "削除する", "partOfSpeech": "Verb" }
   },
@@ -504,7 +504,7 @@
     "ja": { "use": "再試行する", "partOfSpeech": "Verb" }
   },
   {
-    "note": "変更した設定などを次回も使えるように記録する",
+    "note": "変更した設定などを次回も使えるように記録する。変更を動作に反映するタイミングは別に示す",
     "en": { "use": "Save", "partOfSpeech": "Verb" },
     "ja": { "use": "保存する", "partOfSpeech": "Verb" }
   },
@@ -574,7 +574,7 @@
     "ja": { "use": "自動起動", "avoid": ["自動立ち上げ"], "partOfSpeech": "Noun" }
   },
   {
-    "note": "更新チャンネルの名称。正式リリースだけを案内する",
+    "note": "更新チャンネルの名称。正式リリースだけを案内する。接続などが安定していることを表す形容詞とは区別する",
     "appKey": "update.stable",
     "en": { "use": "Stable", "partOfSpeech": "Noun" },
     "ja": { "use": "安定版", "partOfSpeech": "Noun" }
@@ -600,5 +600,85 @@
     "except": ["locales/", "apps/"],
     "en": { "use": "UI tree", "avoid": ["\\belement tree\\b"], "partOfSpeech": "Noun" },
     "ja": { "use": "UI ツリー", "avoid": ["要素ツリー"], "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "plugins.intro でプラグインが追加する機能。コード上の関数と区別する",
+    "en": { "use": "Feature", "partOfSpeech": "Noun" },
+    "ja": { "use": "機能", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "plugins.intro で既存の画面や機能に新しいものを加える",
+    "en": { "use": "Add", "partOfSpeech": "Verb" },
+    "ja": { "use": "追加する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "dashboard.search_apps で入力した文字に合うアプリを探す",
+    "en": { "use": "Search", "partOfSpeech": "Verb" },
+    "ja": { "use": "検索する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "設定値や名前を別の値に変える。保存されたかどうかは別に示す",
+    "en": { "use": "Change", "partOfSpeech": "Verb" },
+    "ja": { "use": "変更する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "予約語。音量などの項目に特定の値を指定する",
+    "en": { "use": "Set", "partOfSpeech": "Verb" },
+    "ja": { "use": "設定する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "予約語。変更した設定を実際の動作に反映する。再起動が必要ならその旨を添える",
+    "en": { "use": "Apply", "partOfSpeech": "Verb" },
+    "ja": { "use": "反映する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "予約語。利用者が作成したデータ自体を消す。プラグインの削除には Remove を使う",
+    "en": { "use": "Delete", "partOfSpeech": "Verb" },
+    "ja": { "use": "削除する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "予約語。新しいファイルや項目を作る。既存の項目を一覧に加える Add と区別する",
+    "en": { "use": "Create", "partOfSpeech": "Verb" },
+    "ja": { "use": "作成する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "予約語。画面の位置や大きさを少しずつ変えて合わせる",
+    "en": { "use": "Adjust", "partOfSpeech": "Verb" },
+    "ja": { "use": "調整する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "予約語。ファイルや画面の位置を変える。操作方法を指定する場合は Drag などを使う",
+    "en": { "use": "Move", "partOfSpeech": "Verb" },
+    "ja": { "use": "移動する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "予約語。期待どおりに動かない現象を開発者に知らせる",
+    "en": { "use": "Report a bug", "partOfSpeech": "Verb" },
+    "ja": { "use": "不具合を報告する", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "予約語。エラーの概要に続けて原因や対処方法を表示する欄",
+    "en": { "use": "Details", "partOfSpeech": "Noun" },
+    "ja": { "use": "詳細", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "予約語。接続中や切断済みなど、現在の状態を示す欄",
+    "en": { "use": "Status", "partOfSpeech": "Noun" },
+    "ja": { "use": "状態", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "予約語。利用に必要な OS のバージョンや機器などの条件",
+    "en": { "use": "System requirements", "partOfSpeech": "Noun" },
+    "ja": { "use": "動作要件", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "予約語。自分の画面を他の人に見せる機能",
+    "en": { "use": "Screen sharing", "partOfSpeech": "Noun" },
+    "ja": { "use": "画面共有", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "予約語。接続や動作が安定している状態。更新チャンネルの「安定版」と区別する",
+    "en": { "use": "Stable", "partOfSpeech": "Adjective" },
+    "ja": { "use": "安定している", "partOfSpeech": "Verb" }
   }
 ]

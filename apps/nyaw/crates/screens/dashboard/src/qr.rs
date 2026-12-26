@@ -1,8 +1,8 @@
 //! QR コードリーダー（nyaw の機能。バーに常にボタンを置く）。押すとダッシュボードを隠して読み取りを始め、頭にゆるく
-//! 付いてくる 1 枚のパネルに 1 行のガイドを出し、両手のグリップで枠を出せるようにする。枠を放すと、写し取った絵から
-//! QR コードを別のスレッドで読み、同じパネルをガイド → スピナー（読んでいる間）→ 結果と変える（中身はフェードで
+//! 付いてくる1枚のパネルに1行のガイドを出し、両手のグリップで枠を出せるようにする。枠を放すと、キャプチャーした画像から
+//! QR コードを別スレッドで読み取り、同じパネルをガイド → スピナー（読んでいる間）→ 結果と変える（内容はフェードで
 //! 入れ替え、大きさも伸び縮みさせる）。結果は X か、ダッシュボードを開いて閉じると消える。
-//! 枠の中を写し取れないランタイム（`PanelControl::capture_available` が偽）では、ボタンを出さない。
+//! 枠の中をキャプチャーできないランタイム（`PanelControl::capture_available` が `false`）では、ボタンを出さない。
 
 use std::cell::Cell;
 use std::rc::Rc;
@@ -28,7 +28,7 @@ mod rounded;
 /// 頭から保つ距離（m）と、パネルの高さ（頭の高さから下へ。m）。
 const DISTANCE: f32 = 0.9;
 const HEIGHT: f32 = -0.4;
-/// 1 段のパネルの大きさ（px。影の余白を含む）と密度（px/m）。複数件のときだけ文字用の段を追加する。
+/// 1段のパネルの大きさ（px。影の余白を含む）と密度（px/m）。複数件のときだけ文字用の段を追加する。
 const PANEL_PX: (u32, u32) = (
     720,
     (components::NAV_BAR_HEIGHT + 2.0 * components::PANEL_MARGIN) as u32,
@@ -40,14 +40,14 @@ const READING_W: f32 = components::NAV_BAR_HEIGHT;
 const RESULT_W: f32 = PANEL_PX.0 as f32 - 2.0 * components::PANEL_MARGIN;
 /// スピナーの大きさ（px）。
 const SPINNER_PX: f32 = 32.0;
-/// デバッグ用に切り抜いた絵を見せるパネルの、絵の一辺の上限（px）と、結果の面との隙間（m）。
+/// デバッグ用に切り抜いた画像を見せるパネルの、画像の一辺の上限（px）と、結果の面との隙間（m）。
 const DEBUG_IMAGE_PX: f32 = 480.0;
 const DEBUG_GAP: f32 = 0.01;
 /// 枠の伸び縮みで刻み音を鳴らす間隔（対角線の長さ。m）と、音の高さを決める対角線の長さの範囲（m）。
 const STRETCH_STEP: f32 = 0.06;
 const STRETCH_MIN: f32 = 0.07;
 const STRETCH_MAX: f32 = 0.8;
-/// 枠を確定したときのシャッター音。グリップを放す音より 5 dB 大きくした。
+/// 枠を確定したときのシャッター音。グリップを放す音より5 dB 大きくした。
 const SHUTTER_SOUND: &[u8] = include_bytes!("../assets/qr/shutter.wav");
 /// 読めたときと読めなかったときの音（ダッシュボードの開閉音を使ったメロディー。`assets/qr/melody.py` で作る）。
 const SUCCESS_SOUND: &[u8] = include_bytes!("../assets/qr/success.wav");
@@ -59,17 +59,17 @@ pub(crate) struct Reader {
     /// 読み取り中: ガイドのパネルと、始めてからダッシュボードが隠れたのを見たか（隠す前の自分の状態で取り消さない
     /// ため）。
     scan: Option<Scan>,
-    /// 写し取った絵を読んでいる間のパネル（ガイドからスピナーへ変えたもの）。
+    /// キャプチャーした画像を読んでいる間のパネル（ガイドからスピナーへ変えたもの）。
     reading: Option<PanelId>,
     /// 結果を出しているパネルと、出してからダッシュボードが開いたのを見たか（開いて閉じたら消す）。
     result: Option<(PanelId, bool)>,
     /// 開く前に読み取りをやめたパネル（開いたらすぐ閉じる）。
     closing: Vec<PanelId>,
-    /// 読み取りを始めた回数。別のスレッドで読んだ結果が、今の読み取りのものかを確かめる。
+    /// 読み取りを始めた回数。別スレッドで読んだ結果が、現在の読み取りのものかを確認する。
     round: u64,
-    /// 写し取った絵を別のスレッドで読んでいる間。その間にダッシュボードを開いたら、回を進めて結果を出さない。
+    /// キャプチャーした画像を別スレッドで読んでいる間。その間にダッシュボードを開いたら、回を進めて結果を出さない。
     decoding: bool,
-    /// 今の回のパネルの中身。
+    /// 現在の回のパネルの内容。
     view: Option<(PanelId, WeakEntity<QrPanel>)>,
 }
 
@@ -119,7 +119,7 @@ impl Dashboard {
         cx.default_global::<PanelControl>().spawns.push(spec);
     }
 
-    /// フレームループが状態を書き戻すたびに呼ぶ: 読み取りの取り消し、写し取りの結果、結果のパネルの片付け。
+    /// フレームループが状態を書き戻すたびに呼ぶ: 読み取りの取り消し、キャプチャーの結果、結果のパネルのクリーンアップ。
     pub(crate) fn follow_qr(&mut self, cx: &mut Context<Self>) {
         for panel in std::mem::take(&mut self.qr.closing) {
             commands(panel, [PanelCommand::Close], cx);
@@ -168,8 +168,8 @@ impl Dashboard {
             let captures = std::mem::take(&mut cx.global_mut::<PanelControl>().captures);
             if let Some(capture) = captures.into_iter().next_back() {
                 self.end_scan(cx);
-                // デバッグビルドでは、切り抜いた絵を結果から見られるよう残す。GPUI の画像にする（画素を並べ替える）のも、
-                // 読むのと同じ別のスレッドで済ませる（大きな絵をフレームループで変換しない）。
+                // デバッグビルドでは、切り抜いた画像を結果から見られるよう残す。GPUI の画像にする（ピクセルを並べ替える）のも、
+                // 読み取りと同じ別スレッドで済ませる（大きな画像をフレームループで変換しない）。
                 let read = cx.background_executor().spawn(async move {
                     let image = match &capture {
                         Capture::Image(image) if cfg!(debug_assertions) => Cropped::prepare(image),
@@ -287,7 +287,7 @@ impl Dashboard {
         }
     }
 
-    /// パネル `panel` の中身を `stage` へ変える（フェードと大きさの変化でつなぐ）。
+    /// パネル `panel` の内容を `stage` へ変える（フェードと大きさの変化でつなぐ）。
     fn change_view(&mut self, panel: PanelId, stage: Stage, cx: &mut App) {
         let Some((_, view)) = self.qr.view.as_ref().filter(|(p, _)| *p == panel) else {
             return;
@@ -295,7 +295,7 @@ impl Dashboard {
         let _ = view.update(cx, |v, cx| v.change(stage, cx));
     }
 
-    /// 読んでいるパネルを結果へ変え、読めたかどうかのメロディーを鳴らす。`image` は切り抜いた絵（デバッグビルドだけ。
+    /// 読んでいるパネルを結果へ変え、読めたかどうかのメロディーを鳴らす。`image` は切り抜いた画像（デバッグビルドだけ。
     /// デバッグボタンで見せる）。
     fn show_qr_result(
         &mut self,
@@ -358,7 +358,7 @@ fn qr_spec<V: Render>(
         .lazy_follow(follow)
 }
 
-/// 読めなかった理由（利用者に見せる文言を選ぶ）。
+/// 読めなかった理由（ユーザーに見せるメッセージを選ぶ）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Failure {
     /// 枠の中に QR コードが無かった。
@@ -382,7 +382,7 @@ fn outcome(capture: Capture) -> Result<Vec<String>, Failure> {
     }
 }
 
-/// 絵 `image` の中の QR コードを読む。読めたものを左から順にすべて返す。
+/// 画像 `image` の中の QR コードを読む。読めたものを左から順にすべて返す。
 fn decode(image: &MirrorImage) -> Result<Vec<String>, Failure> {
     let (w, h) = (image.width as usize, image.height as usize);
     let gray: Vec<u8> = image
@@ -422,7 +422,7 @@ fn decode(image: &MirrorImage) -> Result<Vec<String>, Failure> {
     Err(Failure::Unreadable)
 }
 
-/// ブラウザで開ける URL か（`http` と `https` だけ。開く前には確認のダイアログを出す）。
+/// ブラウザーで開ける URL か（`http` と `https` だけ。開く前には確認のダイアログを出す）。
 fn is_url(text: &str) -> bool {
     text.split_once("://").is_some_and(|(scheme, rest)| {
         !rest.is_empty()
@@ -434,9 +434,9 @@ fn is_url(text: &str) -> bool {
 
 /// パネルに出すもの。
 enum Stage {
-    /// 読み取り中のガイド（1 行）。
+    /// 読み取り中のガイド（1行）。
     Guide,
-    /// 写し取った絵を読んでいる間（スピナーだけ）。
+    /// キャプチャーした画像を読んでいる間（スピナーだけ）。
     Reading,
     /// 結果。
     Result(Shown),
@@ -447,11 +447,11 @@ struct Shown {
     outcome: Result<Vec<String>, Failure>,
     selected: usize,
     copied: bool,
-    /// 切り抜いた絵（デバッグビルドで写し取れたときだけ）と、それを見せているパネル。
+    /// 切り抜いた画像（デバッグビルドでキャプチャーできたときだけ）と、それを見せているパネル。
     image: Option<Cropped>,
     debug: Option<PanelId>,
-    /// 切り抜いた絵のパネルを開くよう頼んだ印。頼み（[`PanelSpec`]）が開かれるのを待つ間は、頼みも同じ印を持つので
-    /// 数が 2 以上になる。開けずに捨てられれば 1 に戻る（次に押せば頼み直す）。
+    /// 切り抜いた画像のパネルを開くよう要求したフラグ。要求（[`PanelSpec`]）が開かれるのを待つ間は、要求も同じ `Rc` を持つので
+    /// 数が2以上になる。開けずに破棄されれば1に戻る（次に押せば再要求する）。
     opening: Option<Rc<()>>,
 }
 
@@ -473,15 +473,15 @@ impl Shown {
     }
 }
 
-/// QR コードリーダーのパネル。面（カード）をパネルの中央に置き、段が変わると、前の中身をフェードアウトしてから
-/// 新しい中身をフェードインし、その間に面の幅を新しい段の幅へ伸び縮みさせる。
+/// QR コードリーダーのパネル。面（カード）をパネルの中央に置き、段が変わると、前の内容をフェードアウトしてから
+/// 新しい内容をフェードインし、その間に面の幅を新しい段の幅へ伸び縮みさせる。
 struct QrPanel {
     dashboard: WeakEntity<Dashboard>,
     panel: PanelId,
     stage: Stage,
-    /// 変わる前の段（ガイドかスピナー。フェードアウトする中身）。
+    /// 変わる前の段（ガイドかスピナー。フェードアウトする内容）。
     previous: Option<Stage>,
-    /// 変わる前の面の幅（px）と、変わり具合（0 から 1）。
+    /// 変わる前の面の幅（px）と、変わり具合（0から1）。
     from_width: f32,
     change: Transition,
     /// 直前に描いたガイドの面の幅（px）。
@@ -516,7 +516,7 @@ impl QrPanel {
     fn change(&mut self, stage: Stage, cx: &mut Context<Self>) {
         self.from_width = self.width().0;
         let previous = std::mem::replace(&mut self.stage, stage);
-        // 結果からほかの段へは戻らない。前の中身として描くのはガイドとスピナーだけ。
+        // 結果からほかの段へは戻らない。前の内容として描くのはガイドとスピナーだけ。
         self.previous = (!matches!(previous, Stage::Result(_))).then_some(previous);
         self.change = Transition::rest(0.0);
         self.change
@@ -524,7 +524,7 @@ impl QrPanel {
         ui::notify(self.panel, cx);
     }
 
-    /// デバッグボタン: 切り抜いた絵を、結果の面の上に付けたパネルで見せる。見せていれば閉じる。結果を閉じると一緒に
+    /// デバッグボタン: 切り抜いた画像を、結果の面の上に付けたパネルで見せる。見せていれば閉じる。結果を閉じると一緒に
     /// 閉じる（[`PanelSpec::attached_to`]）。
     fn toggle_debug(&mut self, cx: &mut Context<Self>) {
         let Stage::Result(shown) = &mut self.stage else {
@@ -535,7 +535,7 @@ impl QrPanel {
             ui::notify(self.panel, cx);
             return;
         }
-        // 開くのを待っている間は頼み直さない（同じ tick に両手で押しても、パネルは 1 枚だけ開く）。
+        // 開くのを待っている間は再要求しない（同じ tick に両手で押しても、パネルは1枚だけ開く）。
         if shown
             .opening
             .as_ref()
@@ -558,7 +558,7 @@ impl QrPanel {
         cx.default_global::<PanelControl>().spawns.push(spec);
     }
 
-    /// 段 `stage` の中身。
+    /// 段 `stage` の内容。
     fn content(&self, stage: &Stage, cx: &mut Context<Self>) -> AnyElement {
         let theme = Theme::current(cx);
         let base = div().absolute().inset_0().flex().items_center();
@@ -573,7 +573,7 @@ impl QrPanel {
         }
     }
 
-    /// ガイドの中身。余白と間隔は、フォーカスモードの表示と同じ寸法（[`components::HUD_MARK`]）で決める。
+    /// ガイドの内容。余白と間隔は、フォーカスモードの表示と同じ寸法（[`components::HUD_MARK`]）で決める。
     fn guide(cx: &App) -> gpui::Div {
         div()
             .flex()
@@ -714,7 +714,7 @@ impl QrPanel {
                 components::icon_button(&theme, "qr-copy", glyph, tip, Variant::Default).on_click(
                     // 貼り付け（ゲームなどへの文字の転送）が終わるのを待つことがあるので、別のスレッドで写す。
                     cx.listener(move |_, _, _, cx| {
-                        // 頼んだ順は押した時点で決める（最後に押したコピーの中身を残す）。
+                        // 要求した順は押した時点で決める（最後に押したコピーの内容を残す）。
                         let copy = kernel::desktop::copy_text(copy_text.clone());
                         let copy = cx.background_executor().spawn(async move { copy() });
                         cx.spawn(async move |this, cx| match copy.await {
@@ -735,7 +735,7 @@ impl QrPanel {
                 ),
             );
         }
-        // デバッグ用: 切り抜いた絵を見る（デバッグビルドで写し取れたときだけ。読めなかったときも出す）。
+        // デバッグ用: 切り抜いた画像を見る（デバッグビルドでキャプチャーできたときだけ。読めなかったときも出す）。
         if shown.image.is_some() {
             let variant = if shown.debug.is_some() {
                 Variant::Primary
@@ -779,7 +779,7 @@ impl Render for QrPanel {
         if moving {
             drive::keep_drawing(window, cx);
         }
-        // 前の中身は前半で消し、新しい中身は後半で出す（重ねて見せない）。前の中身がなければ、新しい中身をそのまま出す。
+        // 前の内容は前半で消し、新しい内容は後半で出す（重ねて見せない）。前の内容がなければ、新しい内容をそのまま出す。
         let (fade_out, fade_in) = match self.previous {
             // 読み出し前の最初の描画からスピナーを見せる。
             _ if matches!(self.stage, Stage::Reading) => (0.0, 1.0),
@@ -864,14 +864,14 @@ impl Render for QrPanel {
     }
 }
 
-/// デバッグ用の、切り抜いた絵（GPUI の画像にしたものと、その画素数）。
+/// デバッグ用の、切り抜いた画像（GPUI の画像にしたものと、そのピクセル数）。
 struct Cropped {
     image: Arc<RenderImage>,
     size: (u32, u32),
 }
 
 impl Cropped {
-    /// 写し取った絵を GPUI の画像にする（画素を並べ替えるので、フレームループの外で呼ぶ）。
+    /// キャプチャーした画像を GPUI の画像にする（ピクセルを並べ替えるので、フレームループの外で呼ぶ）。
     fn prepare(image: &MirrorImage) -> Option<Self> {
         let rendered = ui::render_image(image.width, image.height, image.rgba.clone())?;
         Some(Self {
@@ -881,8 +881,8 @@ impl Cropped {
     }
 }
 
-/// 切り抜いた絵 `cropped` を見せるパネル。結果のパネル `result` の上に付ける。開いたら `owner` に覚えさせる。
-/// `opening` は頼んだ印で、この頼みが開かれるか捨てられるまで持つ（[`Shown::opening`]）。
+/// 切り抜いた画像 `cropped` を見せるパネル。結果のパネル `result` の上に付ける。開いたら `owner` に保持させる。
+/// `opening` は要求したフラグで、この要求が開かれるか破棄されるまで持つ（[`Shown::opening`]）。
 fn debug_spec(
     result: PanelId,
     cropped: &Cropped,
@@ -890,7 +890,7 @@ fn debug_spec(
     owner: WeakEntity<QrPanel>,
     opening: Rc<()>,
 ) -> PanelSpec {
-    // 絵は縦横比を保って一辺 `DEBUG_IMAGE_PX` に収める（小さい絵は等倍のまま）。
+    // 画像は縦横比を保って一辺 `DEBUG_IMAGE_PX` に収める（小さい画像は等倍のまま）。
     let (width, height) = cropped.size;
     let scale = (DEBUG_IMAGE_PX / width.max(height).max(1) as f32).min(1.0);
     let shown = (
@@ -926,7 +926,7 @@ fn debug_spec(
     .without_resize()
 }
 
-/// デバッグ用: QR コードを読むのに使った、切り抜いた絵（枠の外を白く塗り、縮めた後のもの）。
+/// デバッグ用: QR コードを読むのに使った、切り抜いた画像（枠の外を白く塗り、縮めた後のもの）。
 struct CroppedImage {
     image: Arc<RenderImage>,
     /// 見せる大きさ（px）。

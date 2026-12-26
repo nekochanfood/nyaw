@@ -1,14 +1,14 @@
-//! パネルのレイヤー（描画順と重なりの奥行き。`libpanther/kernel/overlay` の `layers.rs`）を確かめる画面（[`LayerTest`]）。
+//! パネルのレイヤー（描画順と重なりの奥行き。`libpanther/kernel/overlay` の `layers.rs`）を確認する画面（[`LayerTest`]）。
 
 use super::*;
 
-/// 面に重ねる子の範囲（親の面を 1 とした `[x, y, 幅, 高さ]`）。出すたびにこの量ずつ右下へずらし、重ねて出す。
-/// ずらす量は、下の見本の閉じるボタンが、上の見本の影の余白（透明でもレーザーを受ける）にも隠れない大きさ。
+/// 前面レイヤーの範囲（親の面を1とした `[x, y, 幅, 高さ]`）。出すたびにこの量ずつ右下へずらし、重ねて出す。
+/// ずらす量は、下のプレビューの閉じるボタンが、上のプレビューの影の余白（透明でもレーザーを受ける）にも隠れない大きさ。
 const OVER_AREA: [f32; 4] = [0.45, 0.5, 0.45, 0.45];
 const OVER_STEP: f32 = 0.18;
 /// ずらすのを最初に戻すまでの枚数。
 const OVER_CYCLE: usize = 3;
-/// 見本のパネルの解像度（px）と、1px の大きさ（m）。
+/// プレビューのパネルの解像度（px）と、1px の大きさ（m）。
 const SAMPLE_PX: (u32, u32) = (360, 220);
 const SAMPLE_M_PER_PX: f32 = 0.001;
 /// HUD は操作のボタンに被らないよう小さくする。
@@ -16,10 +16,10 @@ const HUD_SCALE: f32 = 0.6;
 /// 操作のボタンの上の余白（px）。左上に重ねる HUD がここに収まる。
 const TOP_SPACE: f32 = 150.0;
 
-/// 見本の種類。
+/// プレビューの種類。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum LayerKind {
-    /// 親の面の一部に重ねる子。出すたびに 1 枚増え、重なった分だけ手前にずれる。
+    /// 親の面の一部に重ねる前面レイヤー。出すたびに1枚増え、重なった分だけ手前にずれる。
     Over,
     /// ポップオーバー。親と同じ奥行きを要望するので、ナビゲーションバーより手前にずれる。外を押すと閉じる。
     Popover,
@@ -63,12 +63,12 @@ impl LayerKind {
     }
 }
 
-/// レイヤーを確かめる画面。見本（[`LayerSample`]）を出して、重なり方と、それぞれに表示される確定した描画順・
+/// レイヤーを確認する画面。プレビュー（[`LayerSample`]）を出して、重なり方と、それぞれに表示される確定した描画順・
 /// 手前にずらした量を見る。
 #[derive(Default)]
 pub struct LayerTest {
     panel: PanelId,
-    /// 出した見本（閉じたものも残る）。
+    /// 出したプレビュー（閉じたものも残る）。
     pub samples: Vec<(LayerKind, PanelId)>,
 }
 
@@ -85,13 +85,13 @@ impl LayerTest {
         PanelSpec::spawn(from, |id, _, _| LayerTest::new(id)).titled("testing.open.layers")
     }
 
-    /// 見本 `kind` の起動仕様。`overs` は今までに出した面に重ねる子の数。
+    /// プレビュー `kind` の起動仕様。`overs` は今までに出した前面レイヤーの数。
     fn sample(&self, kind: LayerKind, overs: usize, me: WeakEntity<Self>) -> PanelSpec {
         let panel = self.panel;
         let number = self.samples.iter().filter(|(k, _)| *k == kind).count() + 1;
         let build = move |id, _: &mut Window, cx: &mut Context<LayerSample>| {
             me.update(cx, |t, _| t.samples.push((kind, id))).ok();
-            // 描画順とずらした量は動かすたびに変わるので、毎フレーム描き直す。
+            // 描画順とずらした量は動かすたびに変わるので、毎フレーム再描画する。
             cx.default_global::<PanelControl>()
                 .panels
                 .entry(id)
@@ -184,7 +184,7 @@ impl Render for LayerTest {
     }
 }
 
-/// [`LayerTest`] が出す見本。種類と、確定した描画順（大きいほど手前）・手前にずらした量を表示する。
+/// [`LayerTest`] が出すプレビュー。種類と、確定した描画順（大きいほど手前）・手前にずらした量を表示する。
 pub struct LayerSample {
     panel: PanelId,
     kind: LayerKind,
@@ -208,7 +208,7 @@ impl Render for LayerSample {
                 ("lifted", &format!("{:.1}", layer.lifted * 1000.0)),
             ],
         );
-        // 閉じるボタンは左上に置く（右下へずらして重ねた見本の下になっても、左上は見えて押せる）。
+        // 閉じるボタンは左上に置く（右下へずらして重ねたプレビューの下になっても、左上は見えて押せる）。
         components::card_panel(&theme)
             .flex()
             .flex_col()

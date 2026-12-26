@@ -20,7 +20,7 @@ fn quits_or_cancels(cx: &mut TestAppContext) {
     assert!(click(cx, "quit-confirm").1);
 }
 
-/// `selector` を押し、パネル 7 への操作と、終了の要求を返す。
+/// `selector` を押し、パネル7への操作と、終了の要求を返す。
 fn click(cx: &mut VisualTestContext, selector: &'static str) -> (Vec<PanelCommand>, bool) {
     cx.run_until_parked();
     let at = cx.debug_bounds(selector).expect(selector).center();
@@ -41,7 +41,7 @@ fn quit_requested(cx: &mut VisualTestContext) -> bool {
     cx.update(|_, cx| cx.default_global::<PanelControl>().quit)
 }
 
-/// アプリは 1 つずつ閉じるよう頼み、閉じたら次へ進む。閉じないアプリ（時間切れ、ダイアログが出た）は拒んだと
+/// アプリは1つずつ閉じるよう要求し、閉じたら次へ進む。閉じないアプリ（時間切れ、ダイアログが出た）は拒んだと
 /// みなして次へ進み、最後に終わる。
 #[test]
 fn apps_are_closed_one_at_a_time() {
@@ -101,12 +101,12 @@ fn forced_apps_are_terminated_then_killed() {
     assert_eq!(sequence.step(&apps, at(2)), Step::Wait);
     assert_eq!(sequence.step(&apps, at(3)), Step::Kill("a".into()));
     assert_eq!(sequence.step(&apps, at(4)), Step::Wait);
-    // 残った a は諦め、了承していないアプリは普通に閉じるよう頼む。
+    // 残った a は諦め、了承していないアプリは普通に閉じるよう要求する。
     assert_eq!(sequence.step(&apps, at(6)), Step::Close("new".into()));
     assert_eq!(sequence.step(&[app("a", 1)], at(7)), Step::Done);
 }
 
-/// アプリがあるときは、名前の一覧を出して確認する。閉じないアプリが残ったら強制終了を出し、1 回押すと始める。
+/// アプリがあるときは、名前の一覧を出して確認する。閉じないアプリが残ったら強制終了を出し、1回押すと始める。
 #[gpui::test]
 fn refusing_apps_need_a_confirmed_force_quit(cx: &mut TestAppContext) {
     let (dialog, cx) =
@@ -139,7 +139,7 @@ fn refusing_apps_need_a_confirmed_force_quit(cx: &mut TestAppContext) {
     assert!(quit_requested(cx));
 }
 
-/// 利用者がアプリの画面で保存して閉じたら、普通の確認に戻る（勝手には終了しない）。
+/// ユーザーがアプリの画面で保存して閉じたら、普通の確認に戻る（勝手には終了しない）。
 #[gpui::test]
 fn saving_in_the_app_returns_to_the_question(cx: &mut TestAppContext) {
     let (dialog, cx) =

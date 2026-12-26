@@ -3,11 +3,11 @@ import { describe, expect, it } from "vitest";
 import { BUBBLES } from "@/bubbles/circles";
 import { type Body, type Point, stepBubbles, wave } from "@/bubbles/field";
 
-/** ロゴの座標の 1 を u px にして並べる */
+/** ロゴ座標の1単位を `u` px に換算して配置する */
 const layout = (u: number): Body[] =>
   BUBBLES.map(([x, y, r]) => ({ x: x * u, y: y * u, r: r * u, dx: 0, dy: 0, vx: 0, vy: 0 }));
 
-/** 丸どうしの隙間の最小値 */
+/** 円同士の最小間隔を返す */
 const minGap = (bodies: Body[]) =>
   Math.min(
     ...bodies.flatMap((a, i) =>
@@ -41,7 +41,7 @@ describe.each([
       stepBubbles(bodies, pointer, FRAME);
       worst = Math.min(worst, minGap(bodies));
     }
-    // 繰り返しの回数の分だけ残る誤差は、見えない大きさにする
+    // 反復回数の制限による残留誤差は視覚上気にならない範囲に収める
     expect(worst).toBeGreaterThan(-0.5);
     let moving = true;
     for (let frame = 0; frame < 300; frame++) moving = stepBubbles(bodies, null, FRAME);

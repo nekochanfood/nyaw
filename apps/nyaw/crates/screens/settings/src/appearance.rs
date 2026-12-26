@@ -1,4 +1,4 @@
-//! 外観（`settings-appearance`）: テーマプレビュー、テーマの一覧への行、パーソナルカラー、プラグインの書体。
+//! 外観（`settings-appearance`）: テーマプレビュー、テーマの一覧への行、パーソナルカラー、プラグインのフォント。
 //! テーマの一覧（`settings-theme`）と時計の文字盤（`settings-watch`）は詳細画面に分離。文字盤の下に、見ていない間の
 //! 表示（AOD）から点灯する角度を置く。
 
@@ -80,8 +80,8 @@ fn grouped<T, K: PartialEq>(items: Vec<T>, key: impl Fn(&T) -> K) -> Vec<(K, Vec
 /// 小見出しを付ける。どの区分も見出しを押すと折りたためる（`theme-section-<プラグインの ID>`、
 /// `theme-section-<プラグインの ID>/<種類>`）。
 ///
-/// 見出しとタイルの並びは、区分ごとの箱に入れず 1 つの列に平らに並べる。箱を入れ子にすると、レイアウトの計算が段ごとに
-/// 中のタイルを測り直し、数十個のテーマでは 1 フレームに収まらなくなる。
+/// 見出しとタイルの並びは、区分ごとのコンテナに入れず1つの列に平らに並べる。コンテナを入れ子にすると、レイアウトの計算が段ごとに
+/// 中のタイルを計測し直し、数十個のテーマでは1フレームに収まらなくなる。
 pub(crate) fn themes(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let built_in = ui::prefs::themes(ui::prefs::built_in_themes(cx), cx);
     let title = i18n::t(cx, "settings.appearance.default");
@@ -142,7 +142,7 @@ fn section_header(
     (header, open)
 }
 
-/// 本文の書体の選択行（`setting-plugin-font`）: 標準と、プラグインの書体から選ぶ。選択肢は「名前 — プラグインの名前」と
+/// 本文のフォントの選択行（`setting-plugin-font`）: 標準と、プラグインのフォントから選ぶ。選択肢は「名前 — プラグインの名前」と
 /// 出し、同じ名前が並ぶときは設定に書く名前（どれも違う）を添える。出すものが無く、標準を使っていれば出さない。選んだものの
 /// プラグインが無ければ、その名前を選択肢に残す（組み込みのもので描いている）。
 fn plugin_font(

@@ -1,14 +1,14 @@
 #!/bin/sh
 # IME のスモークテスト（embedded_ime.rs）を、アプリごとに実行する。
 # 使い方: embedded_ime.sh <入力メソッド> <配列> [アプリ...]（既定のアプリは foot）
-#   例: embedded_ime.sh mozc jp foot org.gnome.TextEditor featherpad firefox
-# アプリごとに、IME が学習したデータを消し、fcitx5 をその入力メソッドだけにして始め直してから実行する。
-# 結果は /tmp/ime-<入力メソッド>-<アプリ>.log に残す。PANTHER_SMOKE_SCENARIOS と PANTHER_SMOKE_SHOTS はそのまま渡す。
-# エディターで確かめるには、ホストの表示サーバー（DISPLAY か WAYLAND_DISPLAY）が要る。
+#   例: `embedded_ime.sh mozc jp foot org.gnome.TextEditor featherpad firefox`
+# アプリごとに、IME が学習したデータを消し、fcitx5 をその入力メソッドだけにして再起動してから実行する。
+# 結果は /tmp/ime-<入力メソッド>-<アプリ>.log に残す。`PANTHER_SMOKE_SCENARIOS` と `PANTHER_SMOKE_SHOTS` はそのまま渡す。
+# エディターで確認するには、ホストの表示サーバー（`DISPLAY` か `WAYLAND_DISPLAY`）が必要。
 #
-# デスクトップ環境が起動した fcitx5 で確かめるときは、デスクトップのセッションを止めるコマンドと始めるコマンドを
-# PANTHER_IME_STOP と PANTHER_IME_START に渡す（例: 自動ログインのディスプレイマネージャーを止めて始める）。セッションを
-# 止めてから学習したデータを消し、始め直したセッションの fcitx5 から、表示サーバーと D-Bus の環境変数を引き継ぐ。
+# デスクトップ環境が起動した fcitx5 で確認するときは、デスクトップのセッションを止めるコマンドと始めるコマンドを
+# `PANTHER_IME_STOP` と `PANTHER_IME_START` に渡す（例: 自動ログインのディスプレイマネージャーを止めて始める）。セッションを
+# 止めてから学習したデータを消し、再起動したセッションの fcitx5 から、表示サーバーと D-Bus の環境変数を引き継ぐ。
 set -u
 im=$1
 layout=$2
@@ -64,7 +64,7 @@ for app in "$@"; do
             grep -E '^(DBUS_SESSION_BUS_ADDRESS|WAYLAND_DISPLAY|DISPLAY|XAUTHORITY|XDG_CURRENT_DESKTOP|XDG_SESSION_TYPE)=' |
             sed "s/^/export /; s/=\(.*\)/='\1'/")
         sleep 10
-        # テストの間だけ目印を置く（host_ime.sh は、目印のある間だけデスクトップの入力を確かめる）。
+        # テストの間だけマーカーを置く（`host_ime.sh` は、マーカーのある間だけデスクトップの入力を確認する）。
         touch /tmp/test-ime-running
         (unset WAYLAND_DISPLAY DISPLAY XAUTHORITY; eval "$session"; sh -c "$test")
         rm -f /tmp/test-ime-running

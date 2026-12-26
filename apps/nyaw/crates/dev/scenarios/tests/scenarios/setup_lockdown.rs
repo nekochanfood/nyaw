@@ -13,7 +13,7 @@ fn head(x: f32, y: f32, z: f32, yaw: f32) -> Pose {
     Pose::new(Vec3::new(x, y, z), Quat::from_rotation_y(-yaw))
 }
 
-/// 1 回の収束に必要なフレーム数。時定数を短縮しているため（後述）、この回数で十分追従する。
+/// 1回の収束に必要なフレーム数。時定数を短縮しているため（後述）、この回数で十分追従する。
 const STEPS: usize = 120;
 
 /// パネルが追従し収束するまでフレームを進める。
@@ -68,7 +68,7 @@ fn setup_wizard_is_locked_down_and_lazily_follows_the_user(cx: &mut TestAppConte
     let up = kit.panel_pose().orientation * Vec3::Y;
     assert!(up.abs_diff_eq(Vec3::Y, 1e-3), "パネルは立ったまま: {up}");
 
-    // 大きく向きを変えるとパネルが追従する（右へ 90°）。追従は 2° 手前で停止するため、ずれは距離に比例する。
+    // 大きく向きを変えるとパネルが追従する（右へ90°）。追従は2°手前で停止するため、誤差は距離に比例する。
     settle(&mut kit, head(0.0, 1.6, 0.0, 90f32.to_radians()));
     let p = kit.panel_pose().position;
     assert!(p.abs_diff_eq(Vec3::new(d, 1.6, 0.0), 4e-2 * d), "{p}");
@@ -99,7 +99,7 @@ fn setup_wizard_is_locked_down_and_lazily_follows_the_user(cx: &mut TestAppConte
     assert!(!kit.kernel.panel(0).closed, "二回押すまで開いたまま");
 }
 
-/// 完了画面は、左手で使用中のコントローラを映し、その機種のショートカットのボタンを示す（Index なら A）。
+/// 完了画面は、左手で使用中のコントローラーを映し、その機種のショートカットのボタンを示す（Index なら A）。
 #[gpui::test]
 fn done_page_shows_the_left_controller_in_use(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, cx| {

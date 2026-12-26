@@ -1,8 +1,8 @@
-// キーボードの配列の名前（XKB の一覧の説明）の翻訳を、xkeyboard-config の翻訳（po/<言語>.po）から作る。
-// 使い方: node locales/keyboard-names.mjs <展開した xkeyboard-config のディレクトリ> <版>
-// 版は、同梱の配列データ（packages/libpanther/subsystems/keyboard/data）と同じにする。
-// 出力: locales/<言語>/keyboard-names.toml（言語の一覧は locales/languages.json。翻訳の元の言語には作らない）。表示言語を
-// 足したら作り直す。訳の無い名前は、アプリが英語のまま出す。
+// キーボード配列名（XKB 一覧の説明）の翻訳を、xkeyboard-config の翻訳（po/<言語>.po）から生成する。
+// 使い方: node locales/keyboard-names.mjs <展開した xkeyboard-config のディレクトリー> <バージョン>
+// バージョンは、同梱の配列データ（packages/libpanther/subsystems/keyboard/data）と一致させる。
+// 出力: locales/<言語>/keyboard-names.toml（言語一覧は locales/languages.json。翻訳元の言語には生成しない）。
+// 表示言語を追加したら再生成する。翻訳のない名前は、アプリ側で英語のまま表示する。
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

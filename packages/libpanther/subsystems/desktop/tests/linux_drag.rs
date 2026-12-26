@@ -1,8 +1,8 @@
-//! 配信しながらのドラッグ＆ドロップの受け渡しを、本物の GTK のアプリ（linux_drag/app.py）で確かめる。テストの名前は、
-//! 受け渡しの組み合わせを表す。画面の無い X サーバーか sway が要るので、`linux_drag.sh x11|sway` で実行する。
+//! ミラーリングしながらのドラッグ＆ドロップの受け渡しを、本物の GTK のアプリ（`linux_drag/app.py`）で確認する。テストの名前は、
+//! 受け渡しの組み合わせを表す。画面の無い X サーバーか sway が必要なので、`linux_drag.sh x11|sway` で実行する。
 //!
-//! - ディスプレイ: ホストの画面（X11 か sway の出力）の配信。
-//! - アプリ: 内蔵コンポジタで動くアプリの配信。
+//! - ディスプレイ: ホスト画面（X11 か sway の出力）のミラーリング。
+//! - アプリ: 内蔵コンポジターで動くアプリのミラーリング。
 //! - ゲーム: 受け手のプロセス（`drop_into` と `type_into` の宛先）。sway では Wayland と Xwayland の両方。
 #![cfg(target_os = "linux")]
 
@@ -42,7 +42,7 @@ fn dir() -> PathBuf {
 
     static DIR: OnceLock<PathBuf> = OnceLock::new();
     DIR.get_or_init(|| {
-        // 共有の /tmp で他の利用者が作ったディレクトリは使わない。
+        // 共有の `/tmp` で他のユーザーが作ったディレクトリーは使わない。
         for attempt in 0..100 {
             let dir = std::env::temp_dir()
                 .join(format!("test-linux-drag-{}-{attempt}", std::process::id()));
@@ -89,7 +89,7 @@ impl App {
     }
 }
 
-/// `backend`（GDK_BACKEND）で動く GTK のアプリ。`embedded` なら内蔵コンポジタで動かす。
+/// `backend`（`GDK_BACKEND`）で動く GTK のアプリ。`embedded` なら内蔵コンポジターで動かす。
 fn app(role: &str, backend: &str, title: &str, (x, y): (i32, i32)) -> App {
     let dir = dir();
     let log = dir.join(format!("{title}.log"));
@@ -126,10 +126,10 @@ fn app(role: &str, backend: &str, title: &str, (x, y): (i32, i32)) -> App {
     app
 }
 
-/// 画面の上の位置: （画面の番号, 画面の左上からの画素）。
+/// 画面上の位置: （画面の番号, 画面の左上からのピクセル）。
 type Place = (usize, (i32, i32));
 
-/// ホストの画面の配置。sway は 800x600 の出力が左右に 2 つ、ほかは画面が 1 つ（番号は 0 と同じ画面）。
+/// ホスト画面の配置。sway は 800x600 の出力が左右に2つ、ほかは画面が1つ（番号は0と同じ画面）。
 struct Desk {
     screens: [Stream; 2],
     size: (f32, f32),
@@ -159,7 +159,7 @@ impl Desk {
         let ((first, size), (second, _)) = (screen(0), screen(1));
         Self {
             screens: [first, second],
-            // 画面の大きさは、映した画素の数から決める（倍率は 1 とする）。
+            // 画面の大きさは、映したピクセルの数から決める（倍率は1とする）。
             size,
         }
     }
@@ -208,7 +208,7 @@ fn sources() -> Vec<Source> {
     wait("sources", || pending.poll()).unwrap()
 }
 
-/// 内蔵コンポジタのウィンドウの配信。
+/// 内蔵コンポジターのウィンドウのミラーリング。
 fn window(title: &str) -> Stream {
     let source = wait("the embedded window", || {
         sources()
@@ -241,7 +241,7 @@ fn start_drag(stream: &Stream, at: (f32, f32)) {
     pause();
 }
 
-/// 押している配信から、別の配信の `at` へ運んで離す。
+/// 押しているミラーリングから、別のミラーリングの `at` へ運んで離す。
 fn carry(from: &Stream, onto: &Stream, at: (f32, f32)) {
     for point in [(at.0 - 0.02, at.1), at] {
         from.drag_to(touch(TouchPhase::Move, point), onto).unwrap();
@@ -398,7 +398,7 @@ fn text_is_typed_into_a_game() {
 }
 
 // ブラウザーのリンクのドラッグ（`app.py` の `link`）が、ゲームに文字として入力される。
-// ゲームは X11 だけにする。同じ sway で 2 回目の Wayland のゲームへの入力は、キーマップが届かず失敗する。
+// ゲームは X11 だけにする。同じ sway で2回目の Wayland のゲームへの入力は、キーマップが届かず失敗する。
 const LINK: &str = "http://example.test/link";
 
 #[track_caller]
@@ -425,7 +425,7 @@ fn a_link_from_the_screen_is_typed_into_a_game() {
     let from = &desk.screens[0];
     let (game, _) = desk.target("x11");
     thread::sleep(Duration::from_secs(1));
-    // 利用者と同じく、先に一度押してウィンドウを選ぶ。GNOME の Xwayland は、フォーカスの無い X11 のウィンドウへの
+    // ユーザーと同じく、先に一度押してウィンドウを選ぶ。GNOME の Xwayland は、フォーカスの無い X11 のウィンドウへの
     // 最初の押下を、フォーカスの移動だけに使い、アプリへ渡さない（起動したばかりのセッションで確認）。
     for phase in [TouchPhase::Down, TouchPhase::Up] {
         from.touch(touch(phase, desk.center(SOURCE))).unwrap();

@@ -1,4 +1,4 @@
-//! 時間で変わる値（Lottie のプロパティ）。静止値か、キーフレームの列か、エクスプレッション。
+//! 時間で変わる値（Lottie のプロパティー）。静止値か、キーフレームの列か、エクスプレッション。
 
 use kurbo::{CubicBez, ParamCurve, ParamCurveArclen, Point};
 use serde_json::Value;
@@ -7,12 +7,12 @@ use crate::Error;
 use crate::doc::Cx;
 use crate::expression::Expr;
 
-/// 数値の組で表す値（位置なら [x, y]、角度なら [deg]）。
+/// 数値のペアや配列で表す値（位置なら `[x, y]`、角度なら `[deg]`）。
 #[derive(Clone, Debug)]
 pub(crate) enum Prop {
     Static(Vec<f64>),
     Keyed(Vec<Key>),
-    /// 3 次元の向き（度）のキーフレーム。いちばん短い回り方で補間する。
+    /// 3次元の向き（度）のキーフレーム。いちばん短い回り方で補間する。
     Turning(Vec<Key>),
     Expr(Box<Expr>),
 }
@@ -24,13 +24,13 @@ pub(crate) struct Key {
     hold: bool,
     /// 次のキーフレームでの値。
     e: Vec<f64>,
-    /// 次のキーフレームまでのイージング（3 次ベジェの制御点 (x1, y1, x2, y2)）。成分ごとに 1 本か、全成分で共通の 1 本。
+    /// 次のキーフレームまでのイージング（3次ベジェの制御点 (x1, y1, x2, y2)）。成分ごとに1本か、全成分で共通の1本。
     ease: Vec<[f64; 4]>,
     /// 位置が曲線に沿って動くときの、この点から出る向きと次の点に入る向き（それぞれの点からの相対）。
     path: Option<([f64; 3], [f64; 3])>,
 }
 
-/// 組の `n` 番目の成分。なければ `default`。
+/// 配列の `n` 番目の成分。なければ `default`。
 pub(crate) fn nth(v: &[f64], n: usize, default: f64) -> f64 {
     v.get(n).copied().unwrap_or(default)
 }
@@ -56,7 +56,7 @@ impl Prop {
             Value::Object(o) => o.get("k").ok_or(Error::Format("プロパティに k がない"))?,
             _ => v,
         };
-        // `a` を書かない書き出し元があるので、キーフレームかどうかは中身で見分ける
+        // `a` を書かない書き出し元があるので、キーフレームかどうかは内容で判別する
         match k.as_array() {
             Some(list) if list.iter().any(Value::is_object) => Ok(Prop::Keyed(keys(list)?)),
             Some(list) if list.is_empty() && v.get("a").and_then(Value::as_i64) == Some(1) => {
@@ -66,7 +66,7 @@ impl Prop {
         }
     }
 
-    /// 3 次元の向きを読む。
+    /// 3次元の向きを読む。
     pub(crate) fn turning(cx: Cx, v: &Value) -> Result<Self, Error> {
         Ok(match Self::parse(cx, v)? {
             Prop::Keyed(keys) => Prop::Turning(keys),
@@ -126,7 +126,7 @@ impl Prop {
             .collect()
     }
 
-    /// 1 つ目の成分の、いちばん大きい値。エクスプレッションの結果はわからないので、0 とする。
+    /// 1つ目の成分の、いちばん大きい値。エクスプレッションの結果はわからないので、0とする。
     pub(crate) fn most(&self) -> f64 {
         match self {
             Prop::Static(v) => nth(v, 0, 0.),
@@ -136,7 +136,7 @@ impl Prop {
         }
     }
 
-    /// 1 つ目の成分の、`frame` での値。
+    /// 1つ目の成分の、`frame` での値。
     pub(crate) fn scalar(&self, frame: f64) -> f64 {
         match self {
             Prop::Static(v) => nth(v, 0, 0.),
@@ -197,7 +197,7 @@ pub(crate) fn time(key: &Value) -> Result<f64, Error> {
         .ok_or(Error::Format("キーフレームに t がない"))
 }
 
-/// キーフレームのイージング。成分ごとに違えば `len` 本まで、共通なら 1 本。
+/// キーフレームのイージング。成分ごとに違えば `len` 本まで、共通なら1本。
 pub(crate) fn eases(key: &Value, len: usize) -> Vec<[f64; 4]> {
     let axis = |name: &str, axis: &str| key.get(name).and_then(|e| e.get(axis));
     let nth = |name: &str, a: &str, n: usize, default: f64| {
@@ -407,7 +407,7 @@ mod tests {
         assert_eq!(p.scalar(10.), 1.);
     }
 
-    /// 向きの補間は、端で書かれた角度に戻り、1 つの軸だけなら角度に比例する。
+    /// 向きの補間は、端で書かれた角度に戻り、1つの軸だけなら角度に比例する。
     #[test]
     fn orientations_turn_the_short_way() {
         let near = |got: [f64; 3], want: [f64; 3]| {
@@ -428,7 +428,7 @@ mod tests {
             let only = |v: f64| std::array::from_fn(|n| if n == k { v } else { 0. });
             near(turn(&only(10.), &only(70.), 0.25), only(25.));
         }
-        // 350 度から 10 度へは、0 度を通る
+        // 350度から10度へは、0度を通る
         near(turn(&[350., 0., 0.], &[10., 0., 0.], 0.5), [0.; 3]);
     }
 
@@ -475,7 +475,7 @@ mod tests {
         assert_eq!(Prop::raw(&json!({"k": still})).unwrap().at(5.), [3., 4.]);
     }
 
-    /// 3 次元の向きは、いちばん短い回り方で進む。
+    /// 3次元の向きは、いちばん短い回り方で進む。
     #[test]
     fn orientations_take_the_short_way() {
         let keys = |s: [f64; 3], e: [f64; 3]| {

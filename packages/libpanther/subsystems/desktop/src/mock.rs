@@ -1,4 +1,4 @@
-//! OS のキャプチャ・入力注入を使わず、上位層から本番と同一のインターフェースで検証する。
+//! OS のキャプチャー・入力注入を使わず、上位層から本番と同一のインターフェースで検証する。
 use super::*;
 use std::sync::mpsc::Sender;
 
@@ -62,7 +62,7 @@ pub fn stream() -> (Stream, Controller) {
     stream_of(None)
 }
 
-/// ウィンドウ `window` をキャプチャしているストリーム（[`Stream::window`]）。
+/// ウィンドウ `window` をキャプチャーしているストリーム（[`Stream::window`]）。
 pub fn window_stream(window: u64) -> (Stream, Controller) {
     stream_of(Some(window))
 }
@@ -131,7 +131,7 @@ fn stream_of(window: Option<u64>) -> (Stream, Controller) {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Queued {
     Run,
-    /// 確かめた結果。
+    /// 確認結果。
     Gate(bool),
     Touch(TouchPhase),
     Button(TouchPhase),
@@ -218,12 +218,12 @@ impl Controller {
         }
         asked.len()
     }
-    /// ドラッグ中の中身がファイルか（[`Stream::dragging_item`]）を差し替える。
+    /// ドラッグ中の内容がファイルか（[`Stream::dragging_item`]）を差し替える。
     pub fn set_dragging_item(&self, item: bool) {
         *self.text.dragging_item.lock().unwrap() = item;
     }
 
-    /// ドラッグ中のアプリが出す絵（[`Stream::drag_image`]）を差し替える。
+    /// ドラッグ中のアプリが出す画像（[`Stream::drag_image`]）を差し替える。
     pub fn set_drag_image(&self, image: Option<Icon>) {
         *self.text.drag_image.lock().unwrap() = image;
     }
@@ -263,14 +263,14 @@ impl Controller {
     pub fn set_size_limits(&self, limits: Option<SizeLimits>) {
         *self.size_limits.lock().unwrap() = limits;
     }
-    /// 閉じるよう頼まれた回数（[`Stream::close`]）。
+    /// 閉じるよう要求された回数（[`Stream::close`]）。
     pub fn closes(&self) -> usize {
         self.input
             .try_iter()
             .filter(|input| matches!(input, Input::Close))
             .count()
     }
-    /// 頼まれた大きさ（[`Stream::resize`]）。
+    /// 要求された大きさ（[`Stream::resize`]）。
     pub fn resizes(&self) -> Vec<(u32, u32)> {
         self.input
             .try_iter()
@@ -293,7 +293,7 @@ impl Controller {
     pub fn external_rejected(&self) -> bool {
         self.rejected.load(Ordering::Acquire)
     }
-    /// キャプチャの一時停止が要求されているか（[`Stream::set_paused`]）。
+    /// キャプチャーの一時停止が要求されているか（[`Stream::set_paused`]）。
     pub fn paused(&self) -> bool {
         self.paused.load(Ordering::Acquire)
     }
@@ -338,7 +338,7 @@ mod tests {
         assert_eq!(controller.focuses(), 0);
     }
 
-    /// 本番の検査と同じく、接点の番号が 2 以上や有限でない座標は、入力として送らずに失敗する。
+    /// 本番の検査と同じく、接点番号が2以上や有限でない座標は入力として送らずに失敗する。
     #[test]
     fn invalid_input_is_rejected_and_never_delivered() {
         let (stream, controller) = stream();
@@ -365,7 +365,7 @@ mod tests {
         assert_eq!(controller.min_interval(), Duration::ZERO);
         stream.set_min_interval(Duration::from_millis(33));
         assert_eq!(controller.min_interval(), Duration::from_millis(33));
-        // 初めての通知だけが真になる。
+        // 初めての通知だけが `true` になる。
         assert!(!controller.external_rejected());
         assert!(stream.reject_external());
         assert!(!stream.reject_external());

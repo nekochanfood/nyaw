@@ -1,35 +1,35 @@
-//! 配信から届くポインタの操作を、seat のポインタへ送る。ポインタの状態（指しているウィンドウ、アプリに伝えた位置）は
+//! ミラーリングから届くポインターの操作を、`wl_seat` のポインターへ送信する。ポインターの状態（指しているウィンドウ、アプリに伝えた位置）は
 //! ここで管理する。固定と閉じ込めのプロトコルは [`lock`](super::lock) が扱う。
 //!
-//! VR のポインタは画面上の位置を直接指すので、移動量は指した位置の差にする。固定したアプリが移動量を足していく
-//! カーソルは、指した位置と一致する。SDL はポインタが面に入った後に固定を頼むので、固定を有効にするときに、前の固定の
-//! 間に伝えた位置との差を移動量として送る。送らないと、別のウィンドウへ移って戻ったときに、アプリのカーソルがずれる。
+//! VR のポインターは画面上の位置を直接指すため、移動量は指した位置の差分にする。固定したアプリが移動量を足していく
+//! マウスカーソルは、指した位置と一致する。SDL はポインターがサーフェスに入った後に固定を要求するため、固定を有効にするときに、前の固定の
+//! 間に伝えた位置との差分を移動量として送信する。送信しないと、別のウィンドウへ移って戻ったときにアプリのカーソルがずれる。
 
 use super::*;
 
 /// 面、その左上（`MotionEvent::location` の座標）、面の中の位置。
 type Current = (WlSurface, Point<f64, Logical>, Point<f64, Logical>);
 
-/// ポインタの状態。
+/// ポインターの状態。
 #[derive(Default)]
 pub(super) struct Pointing {
-    /// ポインタが指しているウィンドウ（ダイアログを含む）と、指しているのがメニューか。
+    /// ポインターが指しているウィンドウ（ダイアログを含む）と、指しているのがメニューかどうか。
     over: Option<(u64, bool)>,
-    /// シートのポインタが最後に動いた配信のウィンドウ。
+    /// シートのポインターが最後に動いたミラーリングのウィンドウ。
     window: Option<u64>,
-    /// 配信のウィンドウごとの、最後のポインタの位置。両手が別のウィンドウを指すとき、押す前にシートのポインタを
+    /// ミラーリングのウィンドウごとの、最後のポインターの位置。両手が別のウィンドウを指すとき、押す前にシートのポインターを
     /// そのウィンドウへ戻すために使う。
     last_motion: HashMap<u64, (f32, f32)>,
-    /// ポインタを受け取っている面と、その中の位置。
+    /// ポインターを受け取っているサーフェスと、その中の位置。
     current: Option<Current>,
-    /// 固定している面ごとの、移動量で最後に伝えた位置。
+    /// 固定しているサーフェスごとの、移動量で最後に伝えた位置。
     told: Vec<Told>,
 }
 
 struct Told {
     surface: WlSurface,
     at: Point<f64, Logical>,
-    /// 記録の後で、ポインタが面を離れた。
+    /// 記録の後で、ポインターがサーフェスを離れた。
     left: bool,
 }
 
@@ -83,10 +83,10 @@ impl State {
                 self.move_pointer(focus, &motion, delta);
             }
             PointerEvent::Press(button, down) => {
-                // シートのポインタは一つなので、別の手が別のウィンドウの上で動かしたあとは、そのウィンドウを指して
+                // シートのポインターは1つなので、別の手が別のウィンドウの上で動かしたあとは、そのウィンドウを指して
                 // いる。押す手のウィンドウへ戻してから押す（戻さないと、他方のウィンドウが押される）。
                 if window.is_none() {
-                    // 移動先が閉じていたら、別の面へ落とさずにシートの押下を解放する。
+                    // 移動先が閉じていたら、別のサーフェスへ落とさずにシートの押下を解放する。
                     pointer.motion(
                         self,
                         None,
@@ -129,7 +129,7 @@ impl State {
             }
             PointerEvent::Wheel(vertical, horizontal) => {
                 use smithay::backend::input::{Axis, AxisSource};
-                // 上・右が正の値を、Wayland の軸（下・右が正、1 ノッチは 15）にする。
+                // 上・右が正の値を、Wayland の軸（下・右が正、1ノッチは15）にする。
                 let mut frame = AxisFrame::new(time).source(AxisSource::Wheel);
                 if vertical != 0 {
                     frame = frame
@@ -147,7 +147,7 @@ impl State {
         pointer.frame(self);
     }
 
-    /// ポインタを動かす。面を固定しているアプリには移動量だけを、ほかのアプリには位置と移動量を送る。
+    /// ポインターを動かす。サーフェスを固定しているアプリには移動量だけを、ほかのアプリには位置と移動量を送信する。
     fn move_pointer(
         &mut self,
         focus: Option<(WlSurface, Point<f64, Logical>)>,
@@ -155,9 +155,9 @@ impl State {
         delta: Point<f64, Logical>,
     ) {
         let pointer = self.pointer.clone();
-        // ボタンを押している間、smithay はフォーカスを押した面に保つ。
+        // ボタンを押している間、`smithay` はフォーカスを押したサーフェスに保つ。
         let held = pointer.grab_start_data().and_then(|g| g.focus);
-        // 固定は、固定した面にポインタがあるか、その面で押している間は続く（面を移ると smithay が解除する）。
+        // 固定は、固定したサーフェスにポインターがあるか、そのサーフェスで押している間は続く（サーフェスを移ると `smithay` が解除する）。
         let locked = pointer.current_focus().is_some_and(|s| {
             let on = |f: &Option<(WlSurface, _)>| f.as_ref().is_some_and(|(f, _)| *f == s);
             (on(&focus) || on(&held)) && self.locked(&s)
@@ -165,7 +165,7 @@ impl State {
         if !locked {
             pointer.motion(self, focus.clone(), motion);
         }
-        // 位置は、受け取っている面の座標で覚える（指している面とは限らない）。
+        // 位置は、受け取っているサーフェスの座標で保持する（指しているサーフェスとは限らない）。
         let receiver = pointer.current_focus();
         self.pointing.current = [&focus, &held]
             .into_iter()
@@ -213,7 +213,7 @@ impl State {
         pointer.frame(self);
     }
 
-    /// 固定中の面に伝えた位置を覚える。
+    /// 固定中のサーフェスに伝えた位置を記録する。
     fn remember_locked(&mut self) {
         let Some((surface, _, at)) = self.pointing.current.clone() else {
             return;
@@ -240,7 +240,7 @@ impl State {
         });
     }
 
-    /// ポインタのある面の固定か閉じ込めを有効にする。固定を有効にしたら、前の固定の間に伝えた位置との差を送り、
+    /// ポインターのあるサーフェスの固定または閉じ込めを有効にする。固定を有効にしたら、前の固定の間に伝えた位置との差分を送信し、
     /// `true` を返す。
     pub(super) fn activate_pointer(&mut self) -> bool {
         let Some(surface) = self.pointer.current_focus() else {
@@ -268,8 +268,8 @@ impl State {
     }
 }
 
-/// 0〜1 の座標を、`size` 画素の範囲の位置にする。1 は範囲の最後の画素の中に置く（範囲の外へ出てポインタが離れない
-/// ように）。範囲の外（取得元の外へはみ出したメニューを指す値）は、そのまま外の位置にする。
+/// 0〜1の座標を、`size` ピクセルの範囲の位置にする。1は範囲の最後のピクセルの中に置く（範囲の外へ出てポインターが離れない
+/// ように）。範囲の外（キャプチャー元の外へはみ出したメニューを指す値）は、そのまま外の位置にする。
 fn position(v: f32, size: i32) -> f64 {
     let at = f64::from(v) * f64::from(size);
     if (0.0..=1.0).contains(&v) {

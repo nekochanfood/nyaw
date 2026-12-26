@@ -8,13 +8,13 @@ use gpui::{AppContext, Context, IntoElement, Render, Window, div, prelude::*, px
 use settings::{Category, Page, Settings};
 use ui::{PanelControl, capture, open_panel_window};
 
-/// wrist の文字盤プレビューを背景上に並べた画面（種類ごとに 1 行、デザインを横に配置）。
+/// `wrist` の文字盤プレビューを背景上に並べた画面（種類ごとに1行、デザインを横に配置）。
 pub struct Faces;
 
 pub const FACES_PX: (u32, u32) = (900, 900);
 /// セットアップウィザードのパネルサイズ。
 const SETUP_PX: (u32, u32) = (1152, 864);
-/// ダイアログのサイズ。高さは 1 行のタイトルと 3 行の概要の分（`components::dialog_height` で算出する値）。
+/// ダイアログのサイズ。高さは1行のタイトルと3行の概要の分（`components::dialog_height` で算出する値）。
 const DIALOG_PX: (u32, u32) = (design::components::DIALOG_WIDTH, 376);
 
 impl Render for Faces {
@@ -49,8 +49,8 @@ const STATES: [(&str, Mode, &str, bool); 8] = [
     ("dark-serif", Mode::Dark, "blue", false),
     ("light-serif", Mode::Light, "pink", false),
 ];
-/// 画面の本文の書体を、プラグインの書体に替えて描く状態（書体は Geist Serif を写したプラグインが出す）。ライトは日本語
-/// で描くので、Geist Serif に無い和文が組み込みの書体で描かれることも確かめられる。
+/// 画面の本文のフォントを、プラグインのフォントに替えて描く状態（フォントは Geist Serif を写したプラグインが出す）。ライトは日本語
+/// で描画するため、Geist Serif に無い和文が組み込みのフォントで描画されることも確認できる。
 const SERIF: [&str; 2] = ["dark-serif", "light-serif"];
 const SERIF_FONT: &str = "com.example.look-font/serif";
 
@@ -63,9 +63,9 @@ impl Drop for TempDir {
     }
 }
 
-/// Geist Serif（OFL）を書体として出すプラグインを、一時フォルダーに作って読み込む。フォルダーは、返したものを落とすと消す。
+/// Geist Serif（OFL）をフォントとして出すプラグインを、一時ディレクトリーに作成して読み込む。ディレクトリーは、返り値をドロップすると削除する。
 fn load_serif_plugin(cx: &mut gpui::App) -> TempDir {
-    // 名前に時刻も入れ、新しく作れたフォルダーだけを使う（ほかの誰かが先に置いた中身を読み込まない）。
+    // 名前に時刻も入れ、新しく作成できたディレクトリーだけを使う（他から先に置かれた内容を読み込まない）。
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .unwrap()
@@ -98,7 +98,7 @@ pub fn main() {
     let shots = Rc::new(RefCell::new(Vec::new()));
     let out = shots.clone();
     ui::application().run(move |cx| {
-        // `PanelRoot` の包み方（書体など）は、本番と同じ nyaw の動作にする。
+        // `PanelRoot` の包み方（フォントなど）は、本番と同じ nyaw の動作にする。
         ui::install(cx);
         design::font::install(cx);
         design::corner::install();
@@ -112,7 +112,7 @@ pub fn main() {
         );
         plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
         let font_dir = load_serif_plugin(cx);
-        // 設定画面のカテゴリ `category`（`page` があればその上に詳細画面を表示して）を開いたウィンドウ。
+        // 設定画面のカテゴリー `category`（`page` があればその上に詳細画面を表示して）を開いたウィンドウ。
         let screen = |category: Category, page: Option<Page>, cx: &mut gpui::App| {
             open_panel_window(cx, settings::PX, move |_, cx| {
                 let view = cx.new(|_| {
@@ -144,7 +144,7 @@ pub fn main() {
         })
         .expect("cannot open panel window");
         let accessibility = screen(Category::Accessibility, None, cx);
-        // ダイアログ（概要が 3 行を超えてスクロールするもの）。本番と同様に影の余白の内側に配置する。
+        // ダイアログ（概要が3行を超えてスクロールするもの）。本番と同様に影の余白の内側に配置する。
         let required = open_panel_window(cx, DIALOG_PX, |_, cx| {
             let view = cx.new(|_| {
                 testing::Dialog::new(
@@ -163,7 +163,7 @@ pub fn main() {
         // 描画するウィンドウ: 書き出す名前のプレフィックス、ウィンドウ、塗りの色で描画されているべきピクセル数の下限。
         let mut windows: Vec<(String, gpui::AnyWindowHandle, u32, usize)> = vec![
             (String::new(), appearance.into(), settings::PX.0, 1000),
-            // 塗りは見本のボタン（パーソナルカラーを使うテーマのものだけ）。
+            // 塗りはサンプルのボタン（パーソナルカラーを使うテーマのものだけ）。
             ("themes-".into(), themes.into(), settings::PX.0, 100),
             ("watch-".into(), watch.into(), settings::PX.0, 100),
             // 塗りはスライダーの充填部分とスイッチ。
@@ -194,7 +194,7 @@ pub fn main() {
             ("dialog-".into(), required.into(), DIALOG_PX.0, 100),
             ("faces-".into(), faces.into(), FACES_PX.0, 100),
         ];
-        // セットアップウィザードの画面を手順ごとに 1 枚ずつ描画する。最後に、1 枚目で言語の選択肢を展開したものを追加する。
+        // セットアップウィザードの画面を手順ごとに1枚ずつ描画する。最後に、1枚目で言語の選択肢を展開したものを追加する。
         let pages = (0..setup::STEPS.len()).map(|i| (i, false));
         for (i, languages) in pages.chain([(0, true)]) {
             let page = open_panel_window(cx, SETUP_PX, move |_, cx| {
@@ -211,14 +211,14 @@ pub fn main() {
             let step = format!("{:?}", setup::STEPS[i]).to_lowercase();
             let open = if languages { "-languages" } else { "" };
             let name = format!("setup-{i}-{step}{open}-");
-            // 1 枚目は、ロゴのイントロの間は「はじめる」（塗りの色）を隠す（イントロは `setup_intro` が確かめる）。
+            // 1枚目は、ロゴのイントロの間は「はじめる」（塗りの色）を隠す（イントロは `setup_intro` が確認する）。
             // 展開した選択肢も「はじめる」に重なるため、塗りの色が見えなくてよい。
             let min = if languages || i == 0 { 0 } else { 100 };
             windows.push((name, page.into(), SETUP_PX.0, min));
         }
 
         cx.spawn(async move |cx| {
-            // 書体のプラグインのフォルダーは、描き終えるまで残し、終えたら消す。
+            // フォントのプラグインのディレクトリーは、描画完了まで残し、完了後に削除する。
             let _font_dir = font_dir;
             for (i, (name, mode, color, ocean)) in STATES.into_iter().enumerate() {
                 let accent = preset(color);
@@ -268,11 +268,11 @@ pub fn main() {
                     }
                     // ウィザードの SteamVR 手順は OpenVR 使用時のみ表示されるため、OpenVR として描画する。
                     cx.default_global::<PanelControl>().settings.auto_launch = Some(false);
-                    // 設定が変わったときにフレームループがするのと同じく、キャッシュしたビューも描き直させる。
+                    // 設定が変わったときにフレームループがするのと同じく、キャッシュしたビューも再描画させる。
                     cx.refresh_windows();
                 });
                 for (prefix, window, width, min) in windows.clone() {
-                    // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
+                    // リードバックは1フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
                     let mut last = None;
                     for _ in 0..6 {
                         cx.background_executor()

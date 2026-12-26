@@ -30,13 +30,13 @@ pub const DEFAULTS: [&str; 20] = [
     "1f331",
 ];
 
-/// 目録を読んだ書庫。複製しても、中身と目録は共有される。
+/// 目録を読んだ書庫。複製しても、内容と目録は共有される。
 static ARCHIVE: LazyLock<ZipArchive<Cursor<&'static [u8]>>> = LazyLock::new(|| {
     let bytes: &[u8] = include_bytes!("../../assets/lottie/noto.zip");
     ZipArchive::new(Cursor::new(bytes)).expect("the bundled archive is readable")
 });
 
-/// 一覧の 1 件。
+/// 一覧の1件。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub code: String,

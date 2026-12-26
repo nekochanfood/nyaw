@@ -1,5 +1,5 @@
 # インストーラーを導入して nyaw の起動を確認し、アンインストールする（.github/workflows の windows.yml と release.yml）。
-# 引数: インストーラーのあるディレクトリ。システムを変更するため、使い捨ての環境で実行する
+# 引数: インストーラーのあるディレクトリー。システムを変更するため、使い捨ての環境で実行する
 param([Parameter(Mandatory)][string]$Dist)
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
@@ -73,7 +73,7 @@ if ($open -ne "`"$(Join-Path $app 'nyaw.exe')`" `"%1`"") { throw "unexpected ope
 $icon = (Get-ItemProperty "$classes\nyaw.plugin\DefaultIcon").'(default)'
 if ($icon -ne "$(Join-Path $app 'nyaw.exe'),-3") { throw "unexpected icon: $icon" }
 
-# エミュレーターは自分では終了しないため、30 秒間動き続ければ成功とする。
+# エミュレーターは自分では終了しないため、30秒間動き続ければ成功とする。
 # ランナーには音声の出力デバイスがないが、Steam Audio の読み込みはデバイスを開く前に行う
 Write-Host '== emulator'
 $env:LOCALAPPDATA = Join-Path $work 'localappdata'
@@ -87,7 +87,7 @@ $package = Join-Path $work 'Counter Download.nyawplugin'
 Compress-Archive -Path (Join-Path $PSScriptRoot '..\plugins\examples\counter') -DestinationPath (Join-Path $work 'counter.zip')
 Move-Item (Join-Path $work 'counter.zip') $package
 # CI の Windows は管理者の権限で動き、そのままでは nyaw がプラグインを凍結して、インストールできない旨のダイアログで
-# 止まる。ここではインストールの経路を確かめたいので、凍結しない引数を付ける。
+# 止まる。ここではインストールの経路を確認したいため、凍結しない引数を付ける。
 Invoke-Checked (Join-Path $app 'nyaw.exe') @('--enable-plugins-if-you-know-what-youre-doing', "`"$package`"")
 $installedPackage = Join-Path $env:LOCALAPPDATA 'nyaw\plugins\net.chanfoo.nyaw.example.counter.nyawplugin'
 if (-not (Test-Path $installedPackage)) { throw 'opening the plugin package did not install it' }
@@ -108,7 +108,7 @@ if ($text -notmatch 'emulator compositing on GPU') { throw 'the emulator did not
 if ($text -notmatch 'audio output state') { throw 'the audio thread did not start' }
 if ($text -match 'steam audio unavailable') { throw 'Steam Audio was not loaded' }
 
-# ほかのアプリの入力欄で変換するためのテキスト サービス（desktop-ime）は、Windows のリリースに含めない。管理者でも登録できないことを確かめる
+# ほかのアプリの入力欄で変換するためのテキストサービス（`desktop-ime`）は、Windows のリリースに含めない。管理者でも登録できないことを確認する
 Write-Host '== text service'
 if (Test-Path (Join-Path $app 'panther-tsf')) { throw 'the release build contains the text service' }
 $service = 'HKLM:\Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}'
@@ -121,7 +121,7 @@ Invoke-Checked (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOX
 $installed = Join-Path $app 'nyaw.exe'
 for ($i = 0; $i -lt 60 -and (Test-Path $installed); $i++) { Start-Sleep -Seconds 1 }
 if (Test-Path $installed) { throw 'uninstalling did not remove nyaw.exe' }
-# 関連付けを消すのはアンインストーラーの第 2 段階で、nyaw.exe が消えた後のこともあるので、期限まで待つ
+# 関連付けを消すのはアンインストーラーの第2段階で、`nyaw.exe` が消えた後のこともあるので、期限まで待つ
 $association = "$classes\nyaw.plugin", "$classes\.nyawplugin"
 for ($i = 0; $i -lt 30 -and ($association | Where-Object { Test-Path $_ }); $i++) { Start-Sleep -Seconds 1 }
 if (Test-Path "$classes\nyaw.plugin") { throw 'uninstalling did not remove the plugin package association' }

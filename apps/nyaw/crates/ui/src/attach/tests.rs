@@ -3,7 +3,7 @@ use crate::test_util::*;
 use kernel::vr::Vec3;
 
 /// `panel` にキューイングされた操作を取り出す。呼び出しに従わせる指定（[`PanelCommand::FollowSummon`]）は
-/// [`an_unpinned_panel_follows_the_summon`] で確かめるので除く。
+/// [`an_unpinned_panel_follows_the_summon`] で確認するので除く。
 fn take(panel: PanelId, cx: &mut App) -> Vec<PanelCommand> {
     let ctl = cx.default_global::<PanelControl>();
     std::mem::take(&mut ctl.panels.entry(panel).or_default().commands)
@@ -103,7 +103,7 @@ fn a_pinned_panel_is_grabbable_only_while_summoned(cx: &mut TestAppContext) {
     });
 }
 
-/// 入力をブロック中は、持ち主の中身の入力を止める（掴めるかは変えない）。バーは呼び出していない間だけ素通りさせる。
+/// 入力をブロック中は、持ち主のコンテンツの入力を止める（グラブできるかは変えない）。バーは呼び出していない間だけ素通りさせる。
 #[gpui::test]
 fn a_blocked_panel_takes_no_input_but_can_be_grabbed(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -362,7 +362,7 @@ fn the_menu_docks_and_undocks_the_owner(cx: &mut TestAppContext) {
     dock.run_until_parked();
     let row = dock.debug_bounds("nav-dock").unwrap();
     dock.simulate_click(row.center(), gpui::Modifiers::none());
-    // 装着音はここでは鳴らさない（オーバーレイが知らせる。どこから呼び戻しても同じく鳴るように）。
+    // 装着音はここでは鳴らさない（オーバーレイが通知する。どこから呼び戻しても同じく鳴るように）。
     assert!(matches!(
         dock.update(|_, cx| take(1, cx)).as_slice(),
         [PanelCommand::Parent(Some(p))] if p.panel == 5 && p.docked

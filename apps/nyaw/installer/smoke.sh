@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 作成した配布物を導入して起動を確認する（.github/workflows/linux.yml）。システムを変更するため、使い捨ての環境で実行する。
-# 引数: <形式（appimage / tar / deb / rpm / pacman）> <配布物のあるディレクトリ>
+# 引数: <形式（appimage / tar / deb / rpm / pacman）> <配布物のあるディレクトリー>
 set -euo pipefail
 format=$1
 dist=$(cd "$2" && pwd)
@@ -8,8 +8,8 @@ scripts=$(cd "$(dirname "$0")/../../../packages/libpanther/subsystems/update/src
 sudo=$(command -v sudo || true)
 work=$(mktemp -d)
 
-# 確認に使う道具（GPU のない環境で描画する Vulkan の実装と、仮想ディスプレイ）を導入する。
-# パッケージは依存関係の宣言も確認するため、nyaw が使うライブラリは AppImage と tar.gz の場合にだけ指定する
+# 確認に使うツール（GPU のない環境で描画する Vulkan の実装と、仮想モニター）を導入する。
+# パッケージは依存関係の宣言も確認するため、nyaw が使うライブラリーは AppImage と `tar.gz` の場合にだけ指定する
 # shellcheck disable=SC1091
 . /etc/os-release
 libraries=()
@@ -40,8 +40,8 @@ case $ID in
 esac
 add_packages "${tools[@]}"
 
-one() { # one <ファイル名のパターン>: 一致するファイルが 1 つであることを確認する
-  # $1 はパターンとして展開する
+one() { # one <ファイル名のパターン>: 一致するファイルが1つであることを確認する
+  # `$1` はパターンとして展開する
   # shellcheck disable=SC2206
   local found=("$dist"/$1)
   [ "${#found[@]}" = 1 ] && [ -f "${found[0]}" ] || {
@@ -101,7 +101,7 @@ case $format in
       echo "reinstalling the package did not replace its files" >&2
       exit 1
     fi
-    # パッケージマネージャーが認識する版。プレリリースは同じ番号の正式版より古い版になる表記とする
+    # パッケージマネージャーが認識するバージョン。プレリリースは同じ番号の正式版より古いバージョンになる表記とする
     version=${name#nyaw-}
     version=${version%"-$suffix"}
     case $format in
@@ -125,7 +125,7 @@ case $format in
     ;;
 esac
 
-# ほかのアプリの入力欄で変換するためのアドオン（desktop-ime）。作れなくてもビルドは止まらないので、入っていることを確かめる。
+# ほかのアプリの入力欄で変換するためのアドオン（`desktop-ime`）。作れなくてもビルドは止まらないので、入っていることを確認する。
 # AppImage は、tar.gz と同じビルドから作る
 if [ "$format" != appimage ]; then
   [ -f "$(dirname "$(readlink -f "$nyaw")")/fcitx5-panther-desktop.so" ] || {
@@ -134,7 +134,7 @@ if [ "$format" != appimage ]; then
   }
 fi
 
-# VR ランタイムのない環境では、エラーをログに記録して終了コード 1 で終了する。起動と動的リンクを確認する
+# VR ランタイムのない環境では、エラーをログに記録して終了コード1で終了する。起動と動的リンクを確認する
 echo "== without a VR runtime"
 status=0
 timeout 120 "$nyaw" "${args[@]}" > "$work/no-runtime.log" 2>&1 || status=$?
@@ -142,7 +142,7 @@ cat "$work/no-runtime.log"
 [ "$status" = 1 ]
 grep -q 'cannot show an error dialog' "$work/no-runtime.log"
 
-# エミュレーターは自分では終了しないため、時間切れ（終了コード 124）まで動き続ければ成功とする。
+# エミュレーターは自分では終了しないため、時間切れ（終了コード124）まで動き続ければ成功とする。
 # 音声は出力を破棄する ALSA のデバイスにして、同梱の Steam Audio を読み込めることも確認する
 echo "== emulator"
 export HOME=$work/home XDG_RUNTIME_DIR=$work/runtime

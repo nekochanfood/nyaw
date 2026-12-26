@@ -1,5 +1,5 @@
-//! 入力サブシステム（ドライバ）。VR サブシステムから受け取るデバイスごとの生入力を、
-//! オーバーレイ層が理解する少数のアクションに変換する。コントローラ追加 = [`PROFILES`] に 1 行追加。
+//! 入力サブシステム（ドライバー）。VR サブシステムから受け取るデバイスごとの生入力を、
+//! オーバーレイ層が理解する少数のアクションに変換する。コントローラー追加 = [`PROFILES`] に1行追加。
 //! この層より上でプロファイル名を参照してはならない。
 
 mod frame;
@@ -15,7 +15,7 @@ pub enum ClickButton {
     Right,
 }
 
-/// オーバーレイ処理がどのコントローラからも必要とする状態。
+/// オーバーレイ処理がどのコントローラーからも必要とする状態。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct ControllerState {
     pub hand: Hand,
@@ -28,7 +28,7 @@ pub struct ControllerState {
     pub trigger: f32,
     /// パネルをグラブして移動する。
     pub grab: bool,
-    /// 握りの入力が届いている。ランタイムがアクションを止めると届かず、`grab` は偽になるが、放したのではない。
+    /// 握りの入力が届いている。ランタイムがアクションを止めると届かず、`grab` は `false` になるが、放したのではない。
     pub grab_active: bool,
     pub menu: bool,
     /// ショートカットボタン（左手の下のボタン。Touch は X、Index は左手の A、Vive は左手のトラックパッドのクリック、
@@ -41,13 +41,13 @@ pub struct ControllerState {
     pub scroll: Vec2,
     /// グラブ中パネルの拡縮（-1..1、+ で拡大）。機種の割り当ては無く、[`vr::RESIZE_INPUT`] をそのまま読み取る。
     pub resize: f32,
-    /// ランタイムがカウントしたショートカットの二回押し（[`vr::DOUBLE_PRESS_INPUT`]。SteamVR）。1 フレームのみ真。
+    /// ランタイムがカウントしたショートカットの二回押し（[`vr::DOUBLE_PRESS_INPUT`]。SteamVR）。1フレームのみ `true`。
     pub double_press: bool,
     /// 顔に向けているのが手のひらか手の甲か。骨格のみの手（[`HAND_PROFILE`]）の場合のみ判定可能。
     pub facing: Option<Facing>,
-    /// 骨格だけの手の判定に使った値（確認用）。コントローラでは `None`。
+    /// 骨格だけの手の判定に使った値（確認用）。コントローラーでは `None`。
     pub metrics: Option<HandMetrics>,
-    /// 握っているコントローラの機種と割り当て（操作ガイド用）。骨格だけの手では `None`。
+    /// 握っているコントローラーの機種と割り当て（操作ガイド用）。骨格だけの手では `None`。
     pub controller: Option<Controller>,
 }
 
@@ -77,7 +77,7 @@ const PROFILES: &[Profile] = &[
     SIMPLE,
     Profile {
         id: "valve/index_controller",
-        // OpenVR では軸の種類の宣言が不一致のドライバがあるため、トリガーのボタン（select/click）でも押下可能にする。
+        // OpenVR では軸の種類の宣言が不一致のドライバーがあるため、トリガーのボタン（`select/click`）でも押下可能にする。
         select: &["trigger/value", "select/click"],
         grab: &["squeeze/value"],
         menu: &["b/click"],
@@ -86,14 +86,14 @@ const PROFILES: &[Profile] = &[
     },
     Profile {
         id: "oculus/touch_controller",
-        // OpenVR では軸の種類の宣言が不一致のドライバがあるため、トリガーのボタン（select/click）でも押下可能にする。
+        // OpenVR では軸の種類の宣言が不一致のドライバーがあるため、トリガーのボタン（`select/click`）でも押下可能にする。
         select: &["trigger/value", "select/click"],
         grab: &["squeeze/value"],
         menu: &["menu/click", "y/click", "b/click"],
         shortcut: &["x/click"],
         scroll: Some(("thumbstick/x", "thumbstick/y")),
     },
-    // コントローラの無い手（スケルタル入力。[`hand_controller`] が生成する）。親指と人差し指でピンチするとクリック、握るとグラブ。
+    // コントローラーの無い手（骨格トラッキング。[`hand_controller`] が生成する）。親指と人差し指でピンチするとクリック、握るとグラブ。
     Profile {
         id: HAND_PROFILE,
         select: &["pinch_ext/value"],
@@ -105,7 +105,7 @@ const PROFILES: &[Profile] = &[
     },
     Profile {
         id: "htc/vive_controller",
-        // OpenVR では軸の種類の宣言が不一致のドライバがあるため、トリガーのボタン（select/click）でも押下可能にする。
+        // OpenVR では軸の種類の宣言が不一致のドライバーがあるため、トリガーのボタン（`select/click`）でも押下可能にする。
         select: &["trigger/value", "select/click"],
         grab: &["squeeze/click"],
         menu: &["menu/click"],
@@ -130,15 +130,15 @@ pub const FRAME_PROFILE: &str = "valve/frame_controller";
 
 /// 骨格だけの手のプロファイル（OpenXR の XR_EXT_hand_interaction に揃える）。
 pub const HAND_PROFILE: &str = "ext/hand_interaction_ext";
-/// 骨格だけの手の、親指と小指のつまみの強さ（手のひらを顔に向けていなければ 0）。OpenXR に無いので独自の名前。
+/// 骨格だけの手の、親指と小指のつまみの強さ（手のひらを顔に向けていなければ0）。OpenXR に無いので独自の名前。
 const LITTLE_PINCH_INPUT: &str = "virtual/little_pinch";
 /// 手のひらの向きによらない、親指と小指のつまみの強さ（[`HandMetrics::little`]。判定の確認用）。
 const LITTLE_RAW_INPUT: &str = "virtual/little_raw";
 /// 骨格だけの手が顔へ手のひらを向けている度合い（[`vr::HandSkeleton::palm_toward`]。-1〜1）。
 const PALM_TOWARD_INPUT: &str = "virtual/palm_toward";
 
-/// ピンチ強度が 0〜1 に変化する距離幅（m）と、握り強度が 0〜1 に変化する角度幅（ラジアン）。押下（[`PRESS`]）はこの幅の 6 割の位置、
-/// リリース（`RELEASE`）は 4 割の位置のため、リリースはピンチで押下距離 + 8mm、握りで押下角度 - 16°。
+/// ピンチ強度が0〜1に変化する距離幅（m）と、握り強度が0〜1に変化する角度幅（ラジアン）。押下（[`PRESS`]）はこの幅の6割の位置、
+/// リリース（`RELEASE`）は4割の位置のため、リリースはピンチで押下距離 + 8mm、握りで押下角度 - 16°。
 const PINCH_SPAN_M: f32 = 0.04;
 const GRIP_SPAN_RAD: f32 = 80.0 * std::f32::consts::PI / 180.0;
 
@@ -157,10 +157,10 @@ pub struct HandTuning {
     pub palm_deg: f32,
     /// 手のレーザーの揺れ抑制（0〜1）。大きいほど静止時の揺れが減るが、低速移動時に遅延する（高速移動では追従する）。
     pub smoothing: f32,
-    /// ピンチ開始からリリースまで（グラブ中も）レーザーを鈍化させる強度（0〜1）。1 に近いほどクリック時にカーソルが移動しない。
+    /// ピンチ開始からリリースまで（グラブ中も）レーザーを鈍化させる強度（0〜1）。1に近いほどクリック時にマウスカーソルが移動しない。
     pub click_steady: f32,
     /// クリック中（ピンチ中）、押下瞬間のレーザー位置に固定する範囲（度）。手がこの角度を超えて移動すれば、
-    /// 固定を解除して追従する（ドラッグ・スワイプ）。0 で固定しない。
+    /// 固定を解除して追従する（ドラッグ・スワイプ）。0で固定しない。
     pub click_hold_deg: f32,
 }
 
@@ -220,17 +220,17 @@ fn pinch_strength(d: f32, press: f32) -> f32 {
     ((press + PRESS * PINCH_SPAN_M - d) / PINCH_SPAN_M).clamp(0.0, 1.0)
 }
 
-/// 指（[`TIPS`] の添字）の屈曲角（ラジアン。完全伸展で 0、握りこぶしで 150° 前後）。
+/// 指（[`TIPS`] の添字）の屈曲角（ラジアン。完全伸展で0、握りこぶしで150° 前後）。
 fn curl(skeleton: &HandSkeleton, finger: usize) -> f32 {
     let j = |i: usize| skeleton.joints[i].position;
-    // 指ごとの関節は 中手骨, 基節, 中節, 末節, 先端 の順（先端から 4 つ前が中手骨）。
+    // 指ごとの関節は 中手骨, 基節, 中節, 末節, 先端 の順（先端から4つ前が中手骨）。
     let (metacarpal, proximal, tip) = (TIPS[finger] - 4, TIPS[finger] - 3, TIPS[finger]);
     (j(proximal) - j(metacarpal)).angle_between(j(tip) - j(proximal))
 }
 
-/// コントローラの無い手の骨格を、[`HAND_PROFILE`] の生入力にする（上位からは普通のコントローラに見える）。
+/// コントローラーの無い手の骨格を、[`HAND_PROFILE`] の生入力にする（上位からは通常のコントローラーに見える）。
 /// レーザーの元は親指と人差し指の付け根（基節）の間で、向きは手の向き（手首から中指の付け根へ。[`HandSkeleton::grip`]）。
-/// コントローラと同じく手首を曲げればレーザーが動き、指を曲げてもつまんでも動かない（手首と指の付け根だけで決まる）。
+/// コントローラーと同じく手首を曲げればレーザーが動き、指を曲げてもつまんでも動かない（手首と指の付け根だけで決まる）。
 /// 揺れの抑えは [`HandFilter`]。
 pub fn hand_controller(skeleton: &HandSkeleton, hmd: Pose, tuning: &HandTuning) -> RawController {
     let j = |i: usize| skeleton.joints[i].position;
@@ -277,13 +277,13 @@ fn looking(forward: Vec3, up: Vec3) -> Quat {
 /// 揺れの抑えが最も弱い（`smoothing` = 0）・最も強い（1）ときの、止めている間の遮断周波数（Hz）。
 const CUTOFF_LOOSE_HZ: f32 = 8.0;
 const CUTOFF_TIGHT_HZ: f32 = 0.3;
-/// 速く動かすほど遮断周波数を上げる係数（One Euro フィルタの β。位置は m/s、向きは rad/s あたりの Hz）。
+/// 速く動かすほど遮断周波数を上げる係数（One Euro フィルターの β。位置は m/s、向きは rad/s あたりの Hz）。
 const SPEED_POSITION: f32 = 4.0;
 const SPEED_DIRECTION: f32 = 1.5;
 /// クリックで鈍くしても、遮断周波数をこの割合より下げない（止まりきらないように）。
 const CLICK_FLOOR: f32 = 0.02;
 
-/// 手のレーザーの揺れを抑えるフィルタ（One Euro フィルタ。止めている間は強く抑え、速く動かすほど弱める）。手ごとに 1 つ。
+/// 手のレーザーの揺れを抑えるフィルター（One Euro フィルター。止めている間は強く抑え、速く動かすほど弱める）。手ごとに1つ。
 /// ハンドトラッキングは関節が細かく揺れ、骨格の更新が表示より粗いランタイムでは段になって動くので、ここで滑らかにする。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct HandFilter {
@@ -308,8 +308,8 @@ enum Hold {
 /// 骨格の手に取り付けたもの（手首の時計）の、止めている間の遮断周波数（Hz）。
 const GRIP_CUTOFF_HZ: f32 = 1.5;
 
-/// 骨格の手に取り付けたもの（手首の時計）の姿勢の揺れを抑えるフィルタ（[`HandFilter`] と同じく、止めている間は強く、
-/// 速く動かすほど弱く抑える）。手ごとに 1 つ。
+/// 骨格の手に取り付けたもの（手首の時計）の姿勢の揺れを抑えるフィルター（[`HandFilter`] と同じく、止めている間は強く、
+/// 速く動かすほど弱く抑える）。手ごとに1つ。
 #[derive(Debug, Clone, Copy, Default)]
 pub struct PoseFilter {
     /// 抑えた姿勢と、その速さ（m/s, rad/s）。
@@ -341,7 +341,7 @@ impl PoseFilter {
     }
 }
 
-/// 遮断周波数 `cutoff` の 1 次ローパスで、経過 `dt` 秒に新しい値へ寄せる割合。
+/// 遮断周波数 `cutoff` の1次ローパスで、経過 `dt` 秒に新しい値へ寄せる割合。
 fn alpha(cutoff: f32, dt: f32) -> f32 {
     let tau = 1.0 / (std::f32::consts::TAU * cutoff);
     1.0 / (1.0 + tau / dt)
@@ -407,7 +407,7 @@ pub const PRESS: f32 = 0.6;
 const RELEASE: f32 = 0.4;
 
 impl ControllerState {
-    /// 押下になるまでの進み（0〜1）。ポインタ補正側は押下のしきい値を知らなくてよい。
+    /// 押下になるまでの進み（0〜1）。ポインター補正側は押下のしきい値を知らなくてよい。
     pub fn select_progress(&self) -> f32 {
         (self.trigger / PRESS).clamp(0.0, 1.0)
     }
@@ -497,7 +497,7 @@ pub fn map(raw: &RawController, prev: Option<&ControllerState>) -> ControllerSta
     }
 }
 
-/// コントローラの機種（外観）。操作ガイドが画像とボタンの位置を選ぶのに使う。名前は SteamVR のレンダーモデルに揃える。
+/// コントローラーの機種（外観）。操作ガイドが画像とボタンの位置を選ぶのに使う。名前は SteamVR のレンダーモデルに揃える。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Model {
     Index,
@@ -643,7 +643,7 @@ impl Model {
 
     /// ランタイムが報告したレンダーモデル名（`{indexcontroller}valve_controller_knu_1_0_left` など）の機種。
     pub fn from_render_model(name: &str) -> Option<Model> {
-        // `{ドライバ名}` の前置きは外す。
+        // `{ドライバー名}` の前置きは外す。
         let name = name.rsplit('}').next().unwrap_or(name).to_ascii_lowercase();
         MODELS
             .iter()
@@ -656,7 +656,7 @@ impl Model {
     }
 }
 
-/// 握っているコントローラ: 機種（外観）と、実際に読んでいる割り当て。
+/// 握っているコントローラー: 機種（外観）と、実際に読んでいる割り当て。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Controller {
     pub model: Model,
@@ -824,7 +824,7 @@ mod tests {
         assert_eq!(scroll_source("khr/simple_controller"), None);
     }
 
-    /// どのコントローラにも、左手にショートカット（二回押しでダッシュボード）の入力がある（無いとダッシュボードを開けない）。
+    /// どのコントローラーにも、左手にショートカット（二回押しでダッシュボード）の入力がある（無いとダッシュボードを開けない）。
     #[test]
     fn every_controller_has_a_shortcut() {
         for p in PROFILES.iter().filter(|p| p.id != SIMPLE.id) {
@@ -943,7 +943,7 @@ mod tests {
             open.aim.position,
             h.joints[3].position.lerp(h.joints[7].position, 0.5)
         );
-        // 手首ごと 30° 上へ曲げると、レーザーも 30° 上を向く。
+        // 手首ごと30° 上へ曲げると、レーザーも30° 上を向く。
         let up = Quat::from_rotation_x(30f32.to_radians());
         let bent = state(
             &hand(Hand::Right, RIGHT_WRIST, up, OPEN, None),
@@ -955,8 +955,8 @@ mod tests {
         let pinch = state(&right(OPEN, Some(1)), head(), Some(&open));
         assert!(pinch.select && !pinch.grab);
 
-        // 中指・薬指・小指を軽く握る（関節ごとに約 50°）・握りこぶし（約 80°）で掴む。人差し指と親指は開いたまま。
-        // 少し曲げた（約 35°。力を抜いた手）だけでは掴まない。
+        // 中指・薬指・小指を軽く握る（関節ごとに約50°）・握りこぶし（約80°）でグラブする。人差し指と親指は開いたまま。
+        // 少し曲げた（約35°。力を抜いた手）だけではグラブしない。
         for (deg, grab) in [(20.0f32, false), (35.0, false), (52.0, true), (80.0, true)] {
             let b = deg.to_radians();
             let s = state(&right([0.0, 0.0, b, b, b], None), head(), None);
@@ -1017,7 +1017,7 @@ mod tests {
             })
             .select
         );
-        // 握り: 関節ごとに 45° は既定（88°）で掴まず、しきい値を 70° に下げると掴む。
+        // 握り: 関節ごとに45° は既定（88°）でグラブせず、しきい値を70° に下げるとグラブする。
         let b = 45f32.to_radians();
         let h = hand(
             Hand::Right,
@@ -1081,7 +1081,7 @@ mod tests {
             out[10..].iter().all(|f| f.abs_diff_eq(held, 1e-6)),
             "止まっている"
         );
-        // つまんだまま 30° 動かすと付いていく（ドラッグ）。
+        // つまんだまま30° 動かすと付いていく（ドラッグ）。
         aims.extend((0..90).map(|_| (dir(30.0), 1.0)));
         let out = filtered(aims.clone(), &t);
         assert!(out.last().unwrap().angle_between(dir(30.0)).to_degrees() < 3.0);
@@ -1143,7 +1143,7 @@ mod tests {
         let pinching = spread(&filtered(jitter(0.5), &t));
         assert!(open < 0.3, "{open}°");
         assert!(pinching < open * 0.5, "{pinching}° vs {open}°");
-        // 0.5 秒で 40° 振る: 振り終わって 0.2 秒後には 3° 以内まで追いつく。
+        // 0.5秒で40° 振る: 振り終わって0.2秒後には3° 以内まで追いつく。
         let sweep = (0..63).map(|i| {
             let a = (i.min(45) as f32 / 45.0 * 40.0).to_radians();
             (Quat::from_rotation_y(a) * Vec3::NEG_Z, 0.0)
@@ -1157,7 +1157,7 @@ mod tests {
     #[test]
     fn little_pinch_is_shortcut_only_with_palm_toward_face() {
         let wrist = Vec3::new(-0.15, 1.3, -0.3);
-        // 手首を 180° ひねって手のひらを上（顔の側）へ。
+        // 手首を180° ひねって手のひらを上（顔の側）へ。
         let up = Quat::from_rotation_z(PI);
         let left = |turn, pinch| hand(Hand::Left, wrist, turn, OPEN, pinch);
         let s = state(&left(up, Some(4)), head(), None);
@@ -1176,7 +1176,7 @@ mod tests {
         assert_eq!(s.facing, Some(Facing::Back));
         assert!(!s.shortcut);
         assert!(!state(&left(up, None), head(), None).shortcut);
-        // 右手では数えない。コントローラでは向きが分からない。
+        // 右手では数えない。コントローラーでは向きが分からない。
         let right = hand(Hand::Right, RIGHT_WRIST, up, OPEN, Some(4));
         assert!(!state(&right, head(), None).shortcut);
         assert_eq!(map(&raw("valve/index_controller", &[]), None).facing, None);
@@ -1188,7 +1188,7 @@ mod tests {
         map(&r, None).controller.map(|c| c.model)
     }
 
-    /// SteamVR が報告するレンダーモデル名（ドライバの前置き付き・別名・大文字）から機種が分かる。
+    /// SteamVR が報告するレンダーモデル名（ドライバーの前置き付き・別名・大文字）から機種が分かる。
     #[test]
     fn render_model_names_identify_the_model() {
         let touch = "oculus/touch_controller";
@@ -1222,7 +1222,7 @@ mod tests {
             Some(Model::QuestPlus)
         );
         assert_eq!(identify("acme/mystery", ""), Some(Model::QuestPlus));
-        // 骨格だけの手はコントローラではない。
+        // 骨格だけの手はコントローラーではない。
         assert_eq!(identify(HAND_PROFILE, ""), None);
         // 名前の一部だけ同じ別の機種には当てない。
         assert_eq!(Model::from_render_model("pico_4_controllerx_left"), None);
@@ -1243,7 +1243,7 @@ mod tests {
         );
     }
 
-    /// ガイドの部品は割り当てから引く。実際の割り当て（簡易コントローラなど）が機種の既定より優先される。
+    /// ガイドの部品は割り当てから引く。実際の割り当て（簡易コントローラーなど）が機種の既定より優先される。
     #[test]
     fn parts_follow_the_profile() {
         let index = Controller::of(Model::Index);
@@ -1262,7 +1262,7 @@ mod tests {
         let frame = Controller::of(Model::Frame);
         assert_eq!(frame.parts(Control::Shortcut, Hand::Left), ["dpad_down"]);
         assert_eq!(frame.parts(Control::Menu, Hand::Left), ["dpad_up", "b"]);
-        // PICO を簡易コントローラの割り当てで読んでいる（SteamVR に既定のバインドが無い）。
+        // PICO を簡易コントローラーの割り当てで読んでいる（SteamVR に既定のバインドが無い）。
         let mut r = raw("khr/simple_controller", &[]);
         r.model = "pico_4_controller_right".into();
         let pico = map(&r, None).controller.unwrap();
@@ -1276,7 +1276,7 @@ mod tests {
         assert!(map(&raw("acme/mystery", &[("select/click", 1.0)]), None).select);
     }
 
-    /// トリガーの軸が 0 のままでも、ボタンのビットが立っていれば押せる。
+    /// トリガーの軸が0のままでも、ボタンのビットが立っていれば押せる。
     #[test]
     fn trigger_button_selects_when_axis_is_silent() {
         let r = raw(
@@ -1286,8 +1286,8 @@ mod tests {
         assert!(map(&r, None).select);
     }
 
-    /// コントローラはどの機種も、引き量だけ（SteamVR が押下を報告しない浅い引き）でも、押下の報告だけ
-    /// （軸の宣言が違うドライバ）でも押せる。両方が届く場合は、どちらも離れるまで押したままにする。
+    /// コントローラーはどの機種も、引き量だけ（SteamVR が押下を報告しない浅い引き）でも、押下の報告だけ
+    /// （軸の宣言が違うドライバー）でも押せる。両方が届く場合は、どちらも離れるまで押したままにする。
     #[test]
     fn every_controller_selects_by_pull_or_button() {
         for id in PROFILES

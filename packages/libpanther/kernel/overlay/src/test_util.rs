@@ -23,7 +23,7 @@ impl<B: VrBackend> Subsystems<B> {
 }
 
 impl Overlay {
-    /// 入力を読み、1 フレーム進める。
+    /// 入力を読み、1フレーム進める。
     pub(crate) fn tick<B: VrBackend>(&mut self, vr: &mut Subsystems<B>) -> Vec<UiEvent> {
         let frame = vr.poll();
         self.tick_frame(&mut vr.backend, frame)
@@ -88,7 +88,7 @@ pub(crate) fn controller(vr: &mut Subsystems<MockBackend>, aim: Pose, inputs: &[
         profile: "valve/index_controller".into(),
         model: String::new(),
         aim,
-        // 握りは、握っていなくても 0 が届く。
+        // 握りは、握っていなくても0が届く。
         inputs: [("squeeze/value", 0.0)]
             .iter()
             .filter(|(n, _)| inputs.iter().all(|(m, _)| m != n))
@@ -139,7 +139,7 @@ pub(crate) fn with_child(carry: bool) -> (Subsystems<MockBackend>, Overlay) {
     (vr, ov)
 }
 
-/// 親（ダッシュボードバー）の上端にスロット子（はめ込み画面）を持つ組を返す。親はリサイズ不可。
+/// 親（ダッシュボード）の上端にスロット子（ドッキングパネル）を持つ構成を返す。親はリサイズ不可。
 pub(crate) fn with_slot_child() -> (Subsystems<MockBackend>, Overlay) {
     let (mut vr, mut ov) = with_child(true);
     ov.set_animated(&mut vr.backend, 1, false);
@@ -178,7 +178,7 @@ pub(crate) fn assert_at(ov: &Overlay, vr: &Subsystems<MockBackend>, expected: Ve
     );
 }
 
-/// パネル（z = −1）の手前にレーザーとカーソルを配置し、右手で中心を指す構成を返す。
+/// パネル（`z = -1`）の手前にレーザーとポインターを配置し、右手で中心を指す構成を返す。
 pub(crate) fn with_pointers() -> (Subsystems<MockBackend>, Overlay, PanelId, PanelId) {
     let (mut vr, mut ov) = setup();
     let mut add = |ov: &mut Overlay, part| {

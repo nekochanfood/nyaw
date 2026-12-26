@@ -21,11 +21,11 @@ use std::{
     time::{Duration, Instant},
 };
 
-/// 出力が失効して、開き直した出力の画像をまだ返していないモニター。別の配信からこのモニターへドラッグするときに確かめる。
-/// 切り離した前のワーカーと新しい配信が同じモニターを同時に持つことがあるので、配信ごとに 1 つずつ入れる。
+/// 出力が失効して、開き直した出力の画像をまだ返していないモニター。別のミラーリングからこのモニターへドラッグするときに確認する。
+/// 切り離した前のワーカーと新しいミラーリングが同じモニターを同時に持つことがあるので、ミラーリングごとに1つずつ入れる。
 static STALE: Mutex<Vec<usize>> = Mutex::new(Vec::new());
 
-/// `monitor` を DXGI で映している配信が、失効した出力を開き直して最初の画像を返すまでの間にある。
+/// `monitor` を DXGI で映しているミラーリングが、失効した出力を開き直して最初の画像を返すまでの間にある。
 pub(super) fn stale(monitor: HMONITOR) -> bool {
     let key = monitor.0 as usize;
     STALE.lock().is_ok_and(|stale| stale.contains(&key))
@@ -33,7 +33,7 @@ pub(super) fn stale(monitor: HMONITOR) -> bool {
 
 /// 出力を開けない間に、開き直しを試す間隔。
 const RETRY: Duration = Duration::from_millis(100);
-/// 開始時に、同じ出力を閉じている途中の配信（モニターの入れ替えや FPS の変更で止めた前の配信）の解放を待つ上限。
+/// 開始時に、同じ出力を閉じている途中のミラーリング（モニターの入れ替えや FPS の変更で止めた前のミラーリング）の解放を待つ上限。
 const RELEASE_TIMEOUT: Duration = Duration::from_secs(2);
 /// 失効した出力を開き直せない状態（表示構成の切り替え途中など）を待つ上限。外されたモニターは待ち続けない。
 const LOST_TIMEOUT: Duration = Duration::from_secs(10);
@@ -55,7 +55,7 @@ struct Output {
     gpu: Gpu,
     staging: Option<ID3D11Texture2D>,
     ring: Option<Ring>,
-    /// 画像を 1 枚以上返した。
+    /// 画像を1枚以上返した。
     delivered: bool,
 }
 
@@ -72,7 +72,7 @@ impl OpenError {
         matches!(self, Self::Os(e) if e.code() == E_ACCESSDENIED || e.code() == DXGI_ERROR_SESSION_DISCONNECTED)
     }
 
-    /// 同じ出力をまだ別の配信が開いている（`E_INVALIDARG`）か、複製の数が上限に達している。
+    /// 同じ出力をまだ別のミラーリングが開いている（`E_INVALIDARG`）か、複製の数が上限に達している。
     fn busy(&self) -> bool {
         matches!(self, Self::Os(e) if e.code() == E_INVALIDARG || e.code() == DXGI_ERROR_NOT_CURRENTLY_AVAILABLE)
     }
@@ -95,7 +95,7 @@ impl From<OpenError> for Error {
 }
 
 impl Duplication {
-    /// 保護されたデスクトップの間と、前の配信が同じ出力を解放するまで（[`RELEASE_TIMEOUT`] まで）は、`stop` を確かめながら
+    /// 保護されたデスクトップの間と、前のミラーリングが同じ出力を解放するまで（[`RELEASE_TIMEOUT`] まで）は、`stop` を確認しながら
     /// 開き直す。
     pub(super) fn open(
         monitor: HMONITOR,
@@ -144,7 +144,7 @@ impl Duplication {
             Err(e) if e.code() == DXGI_ERROR_ACCESS_LOST => return self.lose(),
             result => result?,
         }
-        // 読み戻しに失敗した場合も、取得に成功したフレームは必ず返す。
+        // リードバックに失敗した場合も、取得に成功したフレームは必ず返す。
         let result = (|| {
             if info.LastPresentTime == 0 && *delivered {
                 return Ok(None); // カーソルだけの更新
@@ -167,7 +167,7 @@ impl Duplication {
         Ok(frame)
     }
 
-    /// 以後は読み戻す。中身が変わらない画面でも次の画像が届くよう、出力を開き直す（次の [`Self::read`]）。
+    /// 以後はリードバックする。内容が変わらない画面でも次の画像が届くよう、出力を開き直す（次の [`Self::read`]）。
     pub(super) fn stop_sharing(&mut self) {
         self.adapter = None;
         self.output = None;
@@ -203,7 +203,7 @@ impl Duplication {
         self.reopen()
     }
 
-    /// 開き直せない間は画像を返さずに戻り、ワーカーが停止要求を確かめられるようにする。
+    /// 開き直せない間は画像を返さずに戻り、ワーカーが停止要求を確認できるようにする。
     fn reopen(&mut self) -> Result<Option<Frame>, Error> {
         let now = Instant::now();
         let (since, next) = self.lost.get_or_insert((now, now));
@@ -250,7 +250,7 @@ impl Output {
                 let gpu = Gpu::new(Some(&adapter)).map_err(OpenError::Other)?;
                 let output: IDXGIOutput1 = output.cast()?;
                 let duplication = unsafe { output.DuplicateOutput(&gpu.device)? };
-                // 回転した画面は、読み戻して向きを合わせる（[`rotate`]）。回転が変わると出力が失効し、開き直す。
+                // 回転した画面はリードバックして向きを合わせる（[`rotate`]）。回転が変わると出力が失効し、開き直す。
                 let upright = matches!(
                     unsafe { duplication.GetDesc() }.Rotation,
                     DXGI_MODE_ROTATION_UNSPECIFIED | DXGI_MODE_ROTATION_IDENTITY

@@ -1,6 +1,6 @@
-// 図のレビュー用のページを配信する。生成スクリプト、文面、デザイントークン、ウェブサイトの配色を保存すると、
-// 図を作り直してページを更新する。
-// 実行: node license-diagram/review.mjs [ポート]
+// 図のレビュー用ページを提供する。生成スクリプト、文面、デザイントークン、ウェブサイトの配色を保存すると、
+// 図を再生成してページを更新する。
+// 実行: `node license-diagram/review.mjs [ポート]`
 
 import { spawnSync } from "node:child_process";
 import { readdirSync, watch } from "node:fs";
@@ -27,7 +27,7 @@ function build() {
 // ファイル名や生成のエラーを、HTML の文字や属性値として埋め込める形にする
 const escapeHtml = (text) => text.replace(/[&<>"']/g, (char) => `&#${char.charCodeAt(0)};`);
 
-// テーマごとの地の色は、ウェブサイトの本文のカードの色
+// テーマごとの背景色は、ウェブサイトの本文カードの色
 function page() {
   const names = error
     ? []
@@ -105,7 +105,7 @@ const server = createServer(async (req, res) => {
   }
 });
 
-// 保存の途中で何度も通知されるため、少し待ってからまとめて作り直す
+// 保存の途中で何度も通知されるため、少し待ってからまとめて再生成する
 let timer;
 const changed = () => {
   clearTimeout(timer);

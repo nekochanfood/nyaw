@@ -1,7 +1,7 @@
-//! Windows: 同梱の変換エンジンを子プロセスとして起動し、標準入出力で話す。OS の IME と、利用者がインストールした変換エンジンには
+//! Windows: 同梱の変換エンジンを子プロセスとして起動し、標準入出力で話す。OS の IME と、ユーザーがインストールした変換エンジンには
 //! 関わらない。
 //!
-//! 日本語は mozc（[`mozc`]）、中国語と韓国語は Rime と libhangul（[`panther`]）を使う。どちらも使うときまで起動しない。
+//! 日本語は Mozc（[`mozc`]）、中国語と韓国語は Rime と libhangul（[`panther`]）を使う。どちらも使うときまで起動しない。
 
 use std::{
     fs::File,
@@ -30,7 +30,7 @@ mod panther;
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// 起動してから最初の応答を待つ時間の上限。PC の負荷が高いと、起動に時間がかかる。
 const START_TIMEOUT: Duration = Duration::from_secs(30);
-/// 終了を頼んでから、強制的に終了させるまでの時間。エンジンは終了するときに学習した内容を書き出す。
+/// 終了を要求してから、強制的に終了させるまでの時間。エンジンは終了するときに学習した内容を書き出す。
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 /// 応答を待つ間に、[`Program::stop`] を見る間隔。
 const POLL: Duration = Duration::from_millis(20);
@@ -46,7 +46,7 @@ fn engine(id: &str, name: &str, language: &str) -> Engine {
     }
 }
 
-/// `lock` は、学習した内容の保存先のロック（`crate::lock`）。mozc は保存先に自分のロックを取るので、渡さない。
+/// `lock` は、学習した内容の保存先のロック（`crate::lock`）。Mozc は保存先に自分のロックを取るので、渡さない。
 pub(crate) fn backend(dir: &Path, stop: &Arc<AtomicBool>, _: &File) -> Result<Box<dyn Backend>> {
     let mut engines = Engines::new(dir, stop.clone())?;
     // エンジンを同梱していないビルドは、起動しなかったことにする（呼び出し側がロックをすぐ外す。一覧を返しただけで持ち
@@ -156,7 +156,7 @@ pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Result<Vec<PathBuf>> 
     Ok(learned.iter().map(|path| dir.join(path)).collect())
 }
 
-/// 同梱のエンジン。実行ファイルごとに 1 つのプロセスを使う。
+/// 同梱のエンジン。実行ファイルごとに1つのプロセスを使う。
 pub(crate) struct Engines {
     /// アプリの実行ファイルのある場所。
     programs: PathBuf,
@@ -182,7 +182,7 @@ impl Engines {
     pub(crate) fn new(dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
         let program = std::env::current_exe()?;
         let mut programs = program.parent().ok_or("no program directory")?;
-        // 試験の実行ファイルは target/<profile>/deps にあり、build.rs は target/<profile> に置く。配布版では探さない
+        // テストの実行ファイルは `target/<profile>/deps` にあり、`build.rs` は `target/<profile>` に置く。配布版では探さない
         let missing = |dir: &Path| {
             [mozc::PROGRAM, panther::PROGRAM]
                 .iter()
@@ -222,8 +222,8 @@ impl Engines {
         self.checked(result)
     }
 
-    /// 両方のプロセスに終了を頼む。終了を待つのは 1 つずつなので、同じ期限で待つ（両方で Ime の待つ 3 秒に収める）。
-    /// 期限は最初に頼んだ時に決め、後から延ばさない。
+    /// 両方のプロセスに終了を要求する。終了を待つのは1つずつなので、同じ期限で待つ（両方で `Ime` の待つ3秒に収める）。
+    /// 期限は最初に要求した時に決め、後から延ばさない。
     fn ask_to_stop(&mut self) {
         let deadline = Instant::now() + STOP_TIMEOUT;
         let programs = [
@@ -236,12 +236,12 @@ impl Engines {
         }
     }
 
-    /// 始めている入力のエンジンが `Err` を返したら、そのプロセスだけを終了する（次に使うときに起動し直す）。ほかの
+    /// 始めている入力のエンジンが `Err` を返したら、そのプロセスだけを終了する（次に使うときに再起動する）。ほかの
     /// プロセスは、使い続ける（[`Backend::recovers`]）。
     fn checked<T>(&mut self, result: Result<T>) -> Result<T> {
         if result.is_err() {
-            // 止めるよう頼まれて返した `Err` なら、ほかのプロセスも続けて止める。先に両方へ同じ期限を決めておかないと、
-            // 1 つずつ待つ時間が重なり、Ime の待つ時間を超える。
+            // 止めるよう要求されて返した `Err` なら、ほかのプロセスも続けて止める。先に両方へ同じ期限を決めておかないと、
+            // 1つずつ待つ時間が重なり、`Ime` の待つ時間を超える。
             if self.stop.load(Ordering::Relaxed) {
                 self.ask_to_stop();
             }
@@ -268,8 +268,8 @@ impl Engines {
         (self.mozc, self.panther, self.current) = (None, None, None);
     }
 
-    /// `process` だけを終了させる（次に使うときに起動し直す）。終了を待つ間に止めるよう頼まれたら（[`crate::Ime`] の
-    /// ドロップ）、もう一方のプロセスにもすぐ終了を頼む。待つのを 1 つずつにすると、Ime の待つ 3 秒を超える。
+    /// `process` だけを終了させる（次に使うときに再起動する）。終了を待つ間に止めるよう要求されたら（[`crate::Ime`] の
+    /// ドロップ）、もう一方のプロセスにもすぐ終了を要求する。待つのを1つずつにすると、`Ime` の待つ3秒を超える。
     fn stop_one(&mut self, process: Process) {
         let program = match process {
             Process::Mozc => self.mozc.as_mut().map(|m| &mut m.program),
@@ -315,7 +315,7 @@ impl Backend for Engines {
     }
 
     fn begin(&mut self, engine: &str) -> Result<()> {
-        // 前の入力の後に終了したプロセスは、ここで起動し直す（使ってから落ちたと分かるのを待たない）。
+        // 前の入力の後に終了したプロセスは、ここで再起動する（使ってから落ちたと分かるのを待たない）。
         if self.mozc.as_mut().is_some_and(|m| !m.program.alive()) {
             self.mozc = None;
         }
@@ -339,7 +339,7 @@ impl Backend for Engines {
             logger::warn!("the input method engine is missing", engine = engine);
             return Ok(());
         };
-        // 起動できなければ、そのプロセスは無いまま（次の `begin` で起動し直す）。ほかのプロセスはそのまま使える。
+        // 起動できなければ、そのプロセスは無いまま（次の `begin` で再起動する）。ほかのプロセスはそのまま使える。
         match process {
             Process::Mozc if self.mozc.is_none() => {
                 let program = self.programs.join(mozc::PROGRAM);
@@ -400,7 +400,7 @@ impl Backend for Engines {
             values: p.values.iter().map(named).collect(),
         });
         let mut settings = crate::describe(&self.dir, engine, options.collect());
-        // 動いている mozc が、登録した単語を読めていない。
+        // 動いている Mozc が、登録した単語を読めていない。
         settings.failed |=
             engine == mozc::ENGINE && self.mozc.as_ref().is_some_and(|m| !m.dictionary);
         Ok(settings)
@@ -426,7 +426,7 @@ impl Backend for Engines {
     }
 }
 
-/// エンジンのプロセス。依頼も応答も、先頭に 4 バイトの長さ（リトルエンディアン）が付く。
+/// エンジンのプロセス。要求も応答も、先頭に4バイトの長さ（リトルエンディアン）が付く。
 struct Program {
     child: Child,
     /// 閉じると、エンジンは学習した内容を書き出して終了する。
@@ -436,7 +436,7 @@ struct Program {
     timeout: Duration,
     /// [`crate::Ime`] をドロップした。応答を待つのをやめ、すぐに終了へ移る（辞書を書き出す時間を残す）。
     stop: Arc<AtomicBool>,
-    /// 強制的に終了させる時刻。終了を頼んだ時に決める（無ければ、ドロップしてから [`STOP_TIMEOUT`] 後）。
+    /// 強制的に終了させる時刻。終了を要求した時に決める（無ければ、ドロップしてから [`STOP_TIMEOUT`] 後）。
     deadline: Option<Instant>,
 }
 
@@ -483,11 +483,11 @@ impl Program {
         matches!(self.child.try_wait(), Ok(None))
     }
 
-    /// 依頼を送り、応答を待つ。
+    /// 要求を送り、応答を待つ。
     fn call(&mut self, message: &[u8]) -> Result<Vec<u8>> {
         let mut framed = u32::try_from(message.len())?.to_le_bytes().to_vec();
         framed.extend_from_slice(message);
-        // 停止を頼まれたら、次の依頼を送らない（標準入力を閉じて終了させる）
+        // 停止を要求されたら、次の要求を送らない（標準入力を閉じて終了させる）
         self.stopping()?;
         let stdin = self.stdin.as_mut().ok_or("the engine is stopped")?;
         stdin.write_all(&framed)?;
@@ -539,7 +539,7 @@ impl Drop for Program {
     }
 }
 
-/// 長さの付いた応答を 1 つ読む。
+/// 長さの付いた応答を1つ読む。
 fn read(from: &mut impl Read) -> std::io::Result<Vec<u8>> {
     let mut size = [0; 4];
     from.read_exact(&mut size)?;

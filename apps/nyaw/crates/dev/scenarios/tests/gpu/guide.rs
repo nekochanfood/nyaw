@@ -1,4 +1,4 @@
-//! 実 GPU でコントローラガイドを描画する: Testing のガイド画面（ダーク・ライト、割り当てに合わせた強調）と、
+//! 実 GPU でコントローラーガイドを描画する: `Testing` のガイド画面（ダーク・ライト、割り当てに合わせた強調）と、
 //! 全機種・左右の全ボタンを囲んだ一覧、全機種のセットアップの完了画面（左手を寄って映す）を `target/tmp/guide-*.bmp` に
 //! 書き出す（円の見た目と寄り方は画像を目視確認する）。
 //! 検査: 画像が読み込まれて描かれ、見えるボタンの円（アクセント色）が描かれる。
@@ -11,7 +11,7 @@ pub fn main() {
     use testing::{GUIDE_PX, GuideTest, Shown};
     use ui::{PanelRoot, capture, open_panel_window};
 
-    /// 全機種・左右の全ボタン（一覧の 1 枚）。
+    /// 全機種・左右の全ボタン（一覧の1枚）。
     struct Sheet;
     const CELL: f32 = 260.0;
     const COLUMNS: usize = 4;
@@ -49,7 +49,7 @@ pub fn main() {
     let shots = std::rc::Rc::new(std::cell::RefCell::new(Vec::new()));
     let out = shots.clone();
     gpui_platform::application().run(move |cx| {
-        // `PanelRoot` の包み方（書体など）は、本番と同じ nyaw の動作にする。
+        // `PanelRoot` の包み方（フォントなど）は、本番と同じ nyaw の動作にする。
         ui::install(cx);
         design::font::install(cx);
         let open = |cx: &mut gpui::App, setup: fn(&mut GuideTest)| -> gpui::AnyWindowHandle {
@@ -66,7 +66,7 @@ pub fn main() {
             .unwrap()
             .into()
         };
-        // 使用中（コントローラが無いので Quest Touch Plus）・Index の左手で決定を強調・Vive の全ボタン。
+        // 使用中（コントローラーが無いため Quest Touch Plus）・Index の左手で決定を強調・Vive の全ボタン。
         let mut windows = vec![
             ("in-use".to_owned(), open(cx, |_| {})),
             (
@@ -85,7 +85,7 @@ pub fn main() {
                 }),
             ),
         ];
-        // セットアップの完了画面（パネルと同じ 1152 × 864）。開発ビルドのドロップダウンと同じく、映す機種を選ぶ。
+        // セットアップの完了画面（パネルと同じ1152×864）。開発ビルドのドロップダウンと同じく、映す機種を選ぶ。
         for m in Model::ALL {
             let window = open_panel_window(cx, (1152, 864), move |_, cx| {
                 cx.new(|_| {
@@ -142,7 +142,7 @@ pub fn main() {
     );
     for (name, frame) in &shots {
         save(frame, &format!("target/tmp/guide-{name}.bmp"));
-        // コントローラの画像（白〜灰の本体）と、円（アクセントの青）が描かれている。
+        // コントローラーの画像（白〜灰の本体）と、円（アクセントの青）が描画されている。
         let px = frame.rgba.as_chunks::<4>().0;
         let body = px
             .iter()
@@ -153,7 +153,7 @@ pub fn main() {
             .filter(|p| p[2] > 180 && p[0] < 120 && p[2] as i32 - p[0] as i32 > 90)
             .count();
         if name.starts_with("done-") {
-            // 完了画面は寄って映すので、黒いコントローラ（Quest Pro など）でも地と違う画素が広く占める。
+            // 完了画面は寄って映すため、黒いコントローラー（Quest Pro など）でも背景と違うピクセルが広く占める。
             let bg = px[400 * frame.width as usize + 10];
             let drawn = px
                 .iter()

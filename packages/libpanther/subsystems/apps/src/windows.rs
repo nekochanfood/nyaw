@@ -190,7 +190,7 @@ pub(super) fn app_icon(id: &str) -> Option<Icon> {
 }
 
 /// AppUserModelId を指定してアプリを起動する（ストアアプリ・デスクトップアプリとも `shell:AppsFolder` 経由で起動可能）。
-/// 専用スレッド（[`sta`]）は起動を依頼したらすぐ終わるため、起動の処理が終わるまで待つ指定（`SEE_MASK_NOASYNC`）を付ける。
+/// 専用スレッド（[`sta`]）は起動を要求したらすぐ終わるため、起動の処理が終わるまで待つ指定（`SEE_MASK_NOASYNC`）を付ける。
 /// 失敗は呼び出し側が表示するので、OS のエラーダイアログ（VR からは見えない）は出さない（`SEE_MASK_FLAG_NO_UI`）。
 pub(super) fn launch(id: &str) -> Result<(), Error> {
     sta(|| {

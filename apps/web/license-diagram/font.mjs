@@ -1,7 +1,7 @@
-// TrueType フォントを読み、文字列を SVG のパスにする。
-// GitHub の README に貼る SVG は外部のフォントを読めないため、アプリと同じ書体の字形を図に埋め込む。
-// 対応するのは、このリポジトリの Gen Interface JP を描くのに必要な範囲（cmap の format 12、glyf、
-// GPOS の kern）に限る。
+// TrueType フォントを読み込み、文字列を SVG のパスに変換する。
+// GitHub の README に貼る SVG は外部フォントを読めないため、アプリと同じフォントの字形を図に埋め込む。
+// 対応するのは、このリポジトリの Gen Interface JP を描画するのに必要な範囲（`cmap` の format 12、`glyf`、
+// `GPOS` の `kern`）に限る。
 
 import { readFileSync } from "node:fs";
 
@@ -134,7 +134,7 @@ export function loadFont(url) {
     return result;
   };
 
-  // y 軸を下向きにした、パスの d を返す。
+  // y 軸を下向きにした、パスの `d` を返す。
   const pathData = (glyph) =>
     contours(glyph)
       .map((points) => {
@@ -193,7 +193,7 @@ export function loadFont(url) {
     return 0;
   };
 
-  // 表がこの組み合わせを扱わなければ null、扱うなら左の字形の送り幅の調整量を返す
+  // 表がこの組み合わせを扱わなければ `null`、扱うなら左の字形の送り幅の調整量を返す
   const pairAdjust = (table, left, right) => {
     const format = u16(table);
     const index = coverageIndex(table + u16(table + 2), left);

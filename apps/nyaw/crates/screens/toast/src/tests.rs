@@ -183,7 +183,7 @@ fn the_toast_waits_for_its_out_animation(cx: &mut TestAppContext) {
     assert_eq!(place(&view, cx), Place::Wrist);
 }
 
-/// HUD の 1 行の幅は見出しの長さで変わり、長い見出しは上限で止まる。高さと右の余白は、ほかの 1 行の HUD と同じ。
+/// HUD の1行の幅は見出しの長さで変わり、長い見出しは上限で止まる。高さと右の余白は、ほかの1行の HUD と同じ。
 #[gpui::test]
 fn the_hud_pill_fits_its_title_up_to_the_limit(cx: &mut TestAppContext) {
     let (_view, cx) = cx.add_window_view(|_, cx| Toast::new(TOAST, WRIST, cx));
@@ -364,7 +364,7 @@ fn the_more_line_does_not_overlap_the_cards(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| Toast::new(TOAST, WRIST, cx));
     let notes: Vec<_> = (1..=5).map(|id| note(id, None)).collect();
     set(cx, |c| c.notifications = Arc::from(notes));
-    // HUD: 新しい 3 件（5・4・3）の下に「ほか 2 件」。
+    // HUD: 新しい3件（5・4・3）の下に「ほか2件」。
     let (last, more) = (
         cx.debug_bounds("toast-hud-3").unwrap(),
         cx.debug_bounds("toast-more").unwrap(),
@@ -425,7 +425,7 @@ fn cards_swipe_away(cx: &mut TestAppContext) {
     );
     settle(cx);
     assert!(card(cx, 3).is_none(), "大きくドラッグすると非表示になる");
-    // 指: 横のスクロールで右へ少しだけ動かすと戻る。大きく動かすと片付く。
+    // 指: 横のスクロールで右へ少しだけ動かすと戻る。大きく動かすとクリアされる。
     let swipe = |cx: &mut VisualTestContext, id: u32, by: f32| {
         let at = card(cx, id).unwrap().center();
         for (phase, dx) in [

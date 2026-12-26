@@ -1,8 +1,8 @@
 //! novr バックエンド: VR ランタイムを使用せず、デスクトップのウィンドウで VR をエミュレートする（エミュレーター）。
-//! ほかのランタイムと同じく、パネルの描画はテクスチャとして受け取り、固定した頭（原点・前方 -Z）
-//! から見た絵をウィンドウに合成する。重なりは VR と同じく描画順（奥行きではない）。背景は透過がわかるよう灰色の市松模様。
+//! ほかのランタイムと同じく、パネルの描画はテクスチャーとして受け取り、固定した頭（原点・前方 -Z）
+//! から見た画像をウィンドウに合成する。重なりは VR と同じく描画順（奥行きではない）。背景は透過がわかるよう灰色の市松模様。
 //!
-//! 入力は片手のコントローラとしてエミュレートする:
+//! 入力は片手のコントローラーとしてエミュレートする:
 //! - 右手: レイは目からマウスの方向（レーザーは視線と重なるので見えず、カーソルだけが見える）。
 //!   左クリック = トリガー、右クリック = グリップ（掴む）、矢印キー = スティック、ホイール = スティックの縦。
 //! - 左手: 手元で下を向いていてパネルを指さない。WASD = スティック、X キー = X ボタン（二回続けて押すとダッシュボード）。
@@ -32,10 +32,10 @@ const SIZE: (u32, u32) = (1280, 720);
 const FOV_Y: f32 = 1.221_730_5;
 /// これより目に近いものは描画しない（m）。面が目を通過するクアッド（視線に沿ったレーザー）は真横から見えるため描画しない。
 const NEAR: f32 = 0.01;
-/// 市松模様の 1 マス（px）と、無彩色の 2 色。
+/// 市松模様の1マス（px）と、無彩色の2色。
 const CHECKER: u32 = 16;
 const CHECKER_GRAY: [u32; 2] = [0x6b6b6b, 0x8a8a8a];
-/// フレームの周期（約 90Hz）。VR ランタイムの vsync 待ちと同じく、poll はここまで待つ。
+/// フレームの周期（約 90Hz）。VR ランタイムの VSync 待ちと同じく、`poll` はここまで待つ。
 const FRAME: Duration = Duration::from_nanos(1_000_000_000 / 90);
 
 /// エミュレートされたデバイスの電池（固定値。電池を表示する画面を novr でも確認できるように）。
@@ -53,15 +53,15 @@ fn batteries() -> Vec<Battery> {
     })
     .collect()
 }
-/// ホイール 1 刻みで右手のスティックを傾斜させる量（1 フレームのみ）。オーバーレイはスティックの値をそのまま行数として送信するため、
-/// 1 刻み = 3 行（一般的なホイールの既定）になる。
-// ponytail: 刻みの大きさ（Windows は 120 単位、他は OS ごと）は参照せず向きのみ。スムーズスクロールのホイールでは速すぎる可能性がある。
+/// ホイール1刻みで右手のスティックを傾斜させる量（1フレームのみ）。オーバーレイはスティックの値をそのまま行数として送信するため、
+/// 1刻み = 3行（一般的なホイールの既定）になる。
+// ponytail: 刻みの大きさ（Windows は120単位、他は OS ごと）は参照せず向きのみ。スムーズスクロールのホイールでは速すぎる可能性がある。
 const WHEEL: f32 = 3.0;
 /// GPU 描画時に、可視性を判定する CPU 合成の縮小率（縦横をこの値で除算する）。
 const SEEN_SCALE: u32 = 8;
 /// 合成に使用するスレッドの上限（画面を横帯に分割して並行描画する）。
 const MAX_THREADS: usize = 8;
-/// エミュレートするコントローラの機種（トリガー・グリップ・スティックが揃っている）。
+/// エミュレートするコントローラーの機種（トリガー・グリップ・スティックが揃っている）。
 const PROFILE: &str = "valve/index_controller";
 /// 左手の配置位置（頭の少し下・左）。下向きに設定してパネルを指さないようにする。
 const LEFT_HAND: Pose = Pose::new(
@@ -86,11 +86,11 @@ struct Quad {
     width_m: f32,
     height_m: Option<f32>,
     visible: bool,
-    /// 不透明度（0〜1）。テクスチャのアルファに乗算する。
+    /// 不透明度（0〜1）。テクスチャーのアルファに乗算する。
     alpha: f32,
     /// 色に乗算する明るさ。
     tint: f32,
-    /// 直前の合成で 1 画素でも見えた（[`VrBackend::overlay_seen`]）。
+    /// 直前の合成で1ピクセルでも見えた（[`VrBackend::overlay_seen`]）。
     seen: bool,
     sort: u32,
     /// 幅, 高さ, RGBA。
@@ -99,7 +99,7 @@ struct Quad {
 
 /// novr のエミュレーター。本番は [`crate::connect`] がウィンドウ付きで作り、testkit は [`Emulator::headless`] で作る。
 pub struct Emulator {
-    /// GPU コンポジタ。ウィンドウに直接描画する（利用不可の場合は CPU で合成して minifb に渡す）。
+    /// GPU コンポジター。ウィンドウに直接描画する（利用不可の場合は CPU で合成して `minifb` に渡す）。
     /// ウィンドウを使うので、ウィンドウより先に落とす（フィールドはこの順で落ちる）。
     gpu: Option<Gpu>,
     /// `None` かつ `!headless` なら最初の poll で開く。
@@ -114,9 +114,9 @@ pub struct Emulator {
     pixels: Vec<u32>,
     /// 背景の市松模様（`size` の大きさ。変更時に再生成する）。
     background: Vec<u32>,
-    /// GPU 描画時に、可視性を判定するための縮小合成のバッファ。
+    /// GPU 描画時に、可視性を判定するための縮小合成バッファー。
     seen_pixels: Vec<u32>,
-    /// クアッドごとの、GPU へ再アップロードするテクスチャの有無。
+    /// クアッドごとの、GPU へ再アップロードするテクスチャーの有無。
     uploads: Vec<bool>,
     dirty: bool,
     quads: Vec<Quad>,
@@ -229,10 +229,10 @@ impl Emulator {
         (at * k + b).extend(-1.0)
     }
 
-    /// 今の画面（幅, 高さ, RGBA）。ユーザーに見えている絵。
+    /// 今の画面（幅, 高さ, RGBA）。ユーザーに見えている画像。
     pub fn screenshot(&mut self) -> (u32, u32, Vec<u8>) {
         if self.gpu.is_some() {
-            // GPU で描いているときは CPU の絵が無いので、CPU で合成し直す（次のフレームは GPU でも描き直す）。
+            // GPU で描いているときは CPU の画像が無いため、CPU で合成し直す（次のフレームは GPU でも再描画する）。
             self.dirty = true;
             self.render();
             self.dirty = true;
@@ -355,7 +355,7 @@ impl Emulator {
         self.pointer = w.get_mouse_pos(mode).map(|(x, y)| Vec2::new(x, y));
         self.trigger = w.get_mouse_down(MouseButton::Left);
         self.grab = w.get_mouse_down(MouseButton::Right);
-        // 重いフレームの間に押して離した X キーも、押した 1 フレームとして渡す（二回押しを取りこぼさない）。
+        // 重いフレームの間に押して離した X キーも、押した1フレームとして渡す（2回押しを取りこぼさない）。
         self.x = w.is_key_down(Key::X) || self.x_tapped.swap(false, Ordering::Relaxed);
         let stick = |[left, right, down, up]: [Key; 4]| {
             let axis = |neg, pos| {
@@ -412,7 +412,7 @@ impl Emulator {
             return;
         }
         self.dirty = false;
-        // 非表示でも、閉じたパネルの解放用テクスチャを GPU に反映する。
+        // 非表示でも、閉じたパネルの解放用テクスチャーを GPU に反映する。
         if let Some(gpu) = &mut self.gpu {
             for (i, pending) in self.uploads.iter_mut().enumerate() {
                 if std::mem::take(pending)
@@ -483,8 +483,8 @@ impl Emulator {
     }
 
     /// 大きさ `size` の画面に CPU で合成する（`background` が無ければ塗らず、見えたかだけ出す）。
-    /// 手前から奥へ塗り（画素ごとにここまでの不透明度を持ち、不透明になった画素では奥のクアッドを計算しない。重なりのカリング）、
-    /// 画面を横帯に分けて帯ごとに別のスレッドで塗る。クアッドごとに、ほかに隠されていない画素があったかを返す。
+    /// 手前から奥へ塗り（ピクセルごとにここまでの不透明度を持ち、不透明になったピクセルでは奥のクアッドを計算しない。重なりのカリング）、
+    /// 画面を横帯に分けて帯ごとに別のスレッドで塗る。クアッドごとに、ほかに隠されていないピクセルがあったかを返す。
     fn rasterize(
         &self,
         size: (u32, u32),
@@ -557,7 +557,7 @@ impl Emulator {
         if nc.abs() < NEAR || tw == 0 || th == 0 {
             return None;
         }
-        // 4 隅が写る範囲だけを走査する。全部の隅が目の後ろなら写らない。一部が後ろなら全面。
+        // 4隅が写る範囲だけを走査する。全部の隅が目の後ろなら写らない。一部が後ろなら全面。
         let (w, h) = screen;
         let world = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)]
             .map(|(sx, sy)| c + ux * size.x / 2.0 * sx + uy * size.y / 2.0 * sy);
@@ -578,8 +578,8 @@ impl Emulator {
             }
             _ => (0, 0, w, h),
         };
-        // 視線 d = (x*kx + bx, y*ky + by, -1) とクアッドの交点は t = nc / (n·d)。テクスチャ座標は (ux·d) t、(uy·d) t から
-        // 出るので、3 つの内積を行ごとに x について足し込めば、ピクセルごとの計算は割り算 1 回で済む。
+        // 視線 d = (x*kx + bx, y*ky + by, -1) とクアッドの交点は t = nc / (n·d)。テクスチャー座標は (ux·d) t、(uy·d) t から
+        // 出るため、3つの内積を行ごとに x について足し込めば、ピクセルごとの計算は割り算1回で済む。
         let (k, b) = lens_at(screen);
         let dot = |a: Vec3| [a.x * k.x, a.x * b.x - a.z, a.y * k.y, a.y * b.y];
         Some(Raster {
@@ -600,7 +600,7 @@ impl Emulator {
         })
     }
 
-    /// クアッド `i` の大きさ（m）。高さを固定していなければテクスチャの縦横比から。テクスチャが無ければ `None`。
+    /// クアッド `i` の大きさ（m）。高さを固定していなければテクスチャーの縦横比から。テクスチャーが無ければ `None`。
     fn quad_size(&self, i: usize) -> Option<Vec2> {
         let q = &self.quads[i];
         let (tw, th, _) = q.texture.as_ref()?;
@@ -646,7 +646,7 @@ fn under_background(p: u32, bg: u32) -> u32 {
     (mix(r, br) << 16) | (mix(g, bgg) << 8) | mix(b, bb)
 }
 
-/// 1 枚のクアッドを塗るための、フレームごとに決まる値（[`Emulator::raster`]）。
+/// 1枚のクアッドを塗るための、フレームごとに決まる値（[`Emulator::raster`]）。
 struct Raster<'a> {
     /// どのクアッドか（`Emulator::quads` の添字）。
     quad: usize,
@@ -655,7 +655,7 @@ struct Raster<'a> {
     th: u32,
     size: Vec2,
     nc: f32,
-    /// 法線・横・縦の向きと視線の内積を、画面の (x, y) の 1 次式にした係数 [x の係数, 定数, y の係数, y の定数]。
+    /// 法線・横・縦の向きと視線の内積を、画面の (x, y) の1次式にした係数 [x の係数, 定数, y の係数, y の定数]。
     n: [f32; 4],
     u: [f32; 4],
     v: [f32; 4],
@@ -669,7 +669,7 @@ struct Raster<'a> {
 
 impl Raster<'_> {
     /// 画面の行 `band_y0..band_y1` を受け持つ帯 `px`（幅 `w`）の、ここまで手前に塗った分の下に敷く（`px` は乗算済みの ARGB）。
-    /// 手前に隠されていない画素が 1 つでもあれば `true`（自分の透明度は問わない）。
+    /// 手前に隠されていないピクセルが1つでもあれば `true`（自分の透明度は問わない）。
     fn fill(&self, px: &mut [u32], band_y0: u32, band_y1: u32, w: u32) -> bool {
         let mut seen = false;
         let (x0, y0, x1, y1) = self.rect;
@@ -687,7 +687,7 @@ impl Raster<'_> {
                 dv += self.v[0];
                 let dst = &mut px[line + x as usize];
                 let covered = *dst >> 24;
-                // 手前で不透明になった画素は計算しない。
+                // 手前で不透明になったピクセルは計算しない。
                 if covered == 255 || pn.abs() < 1e-9 {
                     continue;
                 }
@@ -703,10 +703,10 @@ impl Raster<'_> {
                 let tx = ((u * tw_f) as u32).min(self.tw - 1);
                 let ty = ((v * th_f) as u32).min(self.th - 1);
                 let s = ((ty * self.tw + tx) * 4) as usize;
-                // 手前に隠されていない画素がある（自分が透明でも、描き直せば見えうるので見えたとする）。
+                // 手前に隠されていないピクセルがある（自分が透明でも、再描画すれば見えうるため見えたとする）。
                 seen = true;
                 let a = u32::from(self.tex[s + 3]) * self.alpha / 255;
-                // この画素へのこのクアッドの寄与（手前で隠れた分を除く）。
+                // このピクセルへのこのクアッドの寄与（手前で隠れた分を除く）。
                 let k = a * (255 - covered) / 255;
                 if k == 0 {
                     continue;
@@ -730,14 +730,14 @@ impl VrBackend for Emulator {
         Runtime::NoVr
     }
 
-    /// 画面に映る範囲（縦は [`FOV_Y`]、横は画面の縦横比から）。目は 1 つなので、そのまま両目の重なり。
+    /// 画面に映る範囲（縦は [`FOV_Y`]、横は画面の縦横比から）。目は1つなので、そのまま両目の重なり。
     fn fov(&self) -> Option<crate::Fov> {
         let t = (FOV_Y / 2.0).tan();
         let aspect = self.size.0 as f32 / self.size.1.max(1) as f32;
         Some(crate::Fov::even((t * aspect).atan(), FOV_Y / 2.0))
     }
 
-    /// ウィンドウ付きでは [`FRAME`] の周期まで待ってから、前のフレームの絵を出して入力を読む。
+    /// ウィンドウ付きでは [`FRAME`] の周期まで待ってから、前のフレームの画像を出して入力を読む。
     fn poll(&mut self) -> Frame {
         if !self.headless {
             let now = Instant::now();
@@ -799,8 +799,8 @@ impl VrBackend for Emulator {
         Ok(OverlayId(self.quads.len() as u64 - 1))
     }
 
-    /// クアッドの添字は `OverlayId` なので詰めず、テクスチャだけ手放して非表示の空き殻にする。
-    // ponytail: 殻（数十バイト）と GPU 側の 1x1 のスロットは残る。数が問題になったら空きを作り直しに使う。
+    /// クアッドの添字は `OverlayId` なので詰めず、テクスチャーだけ解放して非表示の空き殻にする。
+    // ponytail: 殻（数十バイト）と GPU 側の 1x1 のスロットは残る。数が問題になったら空きを再生成に使う。
     fn destroy_overlay(&mut self, id: OverlayId) {
         let q = self.quad(id);
         q.visible = false;
@@ -850,7 +850,7 @@ impl VrBackend for Emulator {
         height: u32,
         rgba: &[u8],
     ) -> bool {
-        // 毎フレーム数 MB を確保し直さないよう、前のバッファを使い回す。
+        // 毎フレーム数 MB を確保し直さないよう、前のバッファーを再利用する。
         match &mut self.quad(id).texture {
             Some((w, h, buf)) => {
                 (*w, *h) = (width, height);
@@ -882,7 +882,7 @@ impl VrBackend for Emulator {
 }
 
 /// minifb はキーの状態を `update` の時点でしか見ないので、その間に押して離したキーは消える。
-/// キーの出来事を受けて、X キーが押されたことを覚えておく。
+/// キーイベントを受けて、X キーが押されたことを保持する。
 struct KeyLatch(Arc<AtomicBool>);
 
 impl InputCallback for KeyLatch {

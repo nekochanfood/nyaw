@@ -6,8 +6,8 @@ import { loadFont } from "./font.mjs";
 
 const DESIGN = new URL("../../nyaw/crates/design/", import.meta.url);
 
-// 角丸の形。アプリの既定（design/src/corner.rs の SUPERELLIPSE）に合わせる。
-// CSS の superellipse(k) と同じく、指数 2^k のスーパー楕円とする
+// 角丸の形。アプリの既定（`design/src/corner.rs` の `SUPERELLIPSE`）に合わせる。
+// CSS の `superellipse(k)` と同じく、指数 `2^k` のスーパー楕円とする
 const SUPERELLIPSE = 1.2;
 
 const fonts = Object.fromEntries(
@@ -77,7 +77,7 @@ export function roundedPath(x, y, width, height, radius) {
   return `M${points.join("L")}Z`;
 }
 
-// 1 枚の図。色の役割名は `color` で解決する。字形は一度だけ定義して使い回す。
+// 1枚の図。色の役割名は `color` で解決する。字形は一度だけ定義して再利用する。
 export function canvas(color) {
   const parts = [];
   const glyphs = new Map();

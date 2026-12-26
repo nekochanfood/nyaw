@@ -1,7 +1,7 @@
 //! tokens.json（唯一の情報源）から Constants と Theme のコードを生成する。
 //! 構成は Radix Colors のエイリアス (https://www.radix-ui.com/colors/docs/overview/aliasing) に倣う:
-//! - scales: 色相ごとの 12 段（段ごとに用途が決まっている）。ライトとダークで別の値。これが Constants。
-//! - aliases: `accent` → `blue` のようにスケールへ役割名を対応付け、各段に用途名（`accent-solid` = 9 段目）を付与する。
+//! - scales: 色相ごとの12段（段ごとに用途が決まっている）。ライトとダークで別の値。これが `Constants`。
+//! - aliases: `accent` → `blue` のようにスケールへ役割名を対応付け、各段に用途名（`accent-solid` = 9段目）を付与する。
 //! - mutable: `panel` のようにテーマによって参照先が変わる名前。
 //!
 //! 役割の組み合わせが WCAG のコントラスト比を満たさない場合、ビルドエラーとする。
@@ -130,7 +130,7 @@ fn main() {
     }
     fields.extend(mutable["light"].as_object().unwrap().keys().cloned());
 
-    // 操作部品の色（`control*`）を追加したとき、地とのコントラストの規則を書き忘れられないようにする。
+    // 操作コンポーネントの色（`control*`）を追加したとき、背景とのコントラスト規則の書き忘れを防ぐ。
     let surfaces = root["surface"].as_array().expect("surface が見つからない");
     for f in fields.iter().filter(|f| f.starts_with("control")) {
         assert!(
@@ -228,7 +228,7 @@ fn main() {
         writeln!(out, "            {0}: f(self.{0}),", field(f)).unwrap();
     }
     out += "        }\n    }\n\n";
-    out += "    /// 役割ごとに `self` と `other` の色を `f` で合成したテーマ（2 テーマ間の補間など）。\n";
+    out += "    /// 役割ごとに `self` と `other` の色を `f` で合成したテーマ（2テーマ間の補間など）。\n";
     out += "    pub fn zip(self, other: Theme, f: impl Fn(u32, u32) -> u32) -> Theme {\n        Theme {\n";
     for f in &fields {
         writeln!(out, "            {0}: f(self.{0}, other.{0}),", field(f)).unwrap();
@@ -251,7 +251,7 @@ fn main() {
     .unwrap();
 }
 
-/// 動きの長さを durations.json（唯一の情報源）の `duration-ms` から生成する。
+/// アニメーションの再生時間を durations.json（唯一の情報源）の `duration-ms` から生成する。
 fn durations() {
     println!("cargo:rerun-if-changed=durations.json");
     let root: Value =

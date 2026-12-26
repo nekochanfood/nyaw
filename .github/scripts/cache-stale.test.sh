@@ -11,7 +11,7 @@ got=$({
   entry 4 refs/pull/7/merge test-Linux-aaaaaaaa-33333333 2026-01-03
   entry 5 refs/pull/8/merge test-Linux-aaaaaaaa-33333333 2026-01-03
 } | bash cache-stale.sh "7" | tr -d '\r' | sort | paste -sd ' ')
-# 1 は新しい版がある。5 は閉じた PR。開いている PR（4）と、ほかの種類（3）は残す
+# 1は新しいバージョンがある。5は閉じた PR。開いている PR（4）と、ほかの種類（3）は残す
 if [ "$got" != "1 5" ]; then
   echo "NG: $got（期待: 1 5）"
   exit 1

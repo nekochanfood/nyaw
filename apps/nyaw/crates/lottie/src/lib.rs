@@ -1,6 +1,6 @@
 //! Lottie の再生。[`Animation::from_json`] で読み、[`Animation::render`] で指定フレームを描き、
 //! [`Animation::hit`] で押した位置にある部品の `cl` を返す。区間の名前（マーカー）は [`Animation::marker`]。
-//! [`bgra`] は、描いた画像を GPUI の画素の並びにする。
+//! [`bgra`] は、描いた画像を GPUI のピクセルの並びにする。
 //! 対応する機能と、対応しないものの扱いは AGENT.md を参照。
 
 mod blend;
@@ -56,7 +56,7 @@ impl std::error::Error for Error {}
 /// JSON に入っていない素材（[`Animation::from_json_with`]）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Resource<'a> {
-    /// 画像のファイル。中身は PNG、JPEG、WebP、GIF のどれか。
+    /// 画像のファイル。内容は PNG、JPEG、WebP、GIF のどれか。
     Image(&'a str),
     /// フォントのファイル（TrueType か OpenType）。文字の形が JSON に入っていないときだけ求める。
     Font {
@@ -88,7 +88,7 @@ pub struct Animation {
     /// 合成の大きさ。
     pub width: f64,
     pub height: f64,
-    /// 1 秒あたりのフレーム数。
+    /// 1秒あたりのフレーム数。
     pub frame_rate: f64,
     /// 最初と最後（含まない）のフレーム。
     pub in_point: f64,
@@ -105,7 +105,7 @@ impl Animation {
         Self::from_json_with(json, &|_| None)
     }
 
-    /// 読み込む。JSON に入っていない素材は、`load` に中身を求める（`None` を返すと断る）。
+    /// 読み込む。JSON に入っていない素材は、`load` に内容を要求する（`None` を返すと断る）。
     pub fn from_json_with(
         json: &str,
         load: &dyn Fn(Resource) -> Option<Vec<u8>>,
@@ -184,7 +184,7 @@ impl Animation {
     }
 
     /// `frame` を `width` × `height` ピクセルに描く（合成の全体をその大きさに合わせる）。
-    /// 画素は乗算済みの RGBA。大きさが 0 なら `None`。
+    /// ピクセルは乗算済みの RGBA。大きさが0なら `None`。
     pub fn render(&self, frame: f64, width: u32, height: u32) -> Option<Pixmap> {
         let mut pixmap = Pixmap::new(width, height)?;
         let base =
@@ -221,8 +221,8 @@ pub fn blacken(pixmap: &mut Pixmap) {
     }
 }
 
-/// 描いた画像の画素を、GPUI の画像の並び（乗算していない BGRA）にする。
-/// 全画素を処理するので、開発ビルドでも最適化するこのクレートに置く。
+/// 描いた画像のピクセルを、GPUI の画像の並び（乗算していない BGRA）にする。
+/// 全ピクセルを処理するので、開発ビルドでも最適化するこのクレートに置く。
 pub fn bgra(pixmap: &Pixmap) -> Vec<u8> {
     let mut out = Vec::with_capacity(pixmap.data().len());
     for p in pixmap.pixels() {

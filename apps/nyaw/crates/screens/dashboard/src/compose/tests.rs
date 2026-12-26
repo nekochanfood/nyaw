@@ -13,7 +13,7 @@ fn set_style(cx: &mut VisualTestContext, style: preferences::DashboardStyle) {
     cx.run_until_parked();
 }
 
-/// コンパクトでは、画面をはめずに独立して開き、もう一度押すと閉じる。
+/// コンパクトでは、画面をドッキングせずに独立して開き、もう一度押すと閉じる。
 #[gpui::test]
 fn compact_opens_screens_on_their_own_and_closes_them_again(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| Dashboard::new(1, summon, summon, cx));
@@ -46,7 +46,7 @@ fn the_launcher_leads_the_top_arc_and_the_menu_the_bottom(cx: &mut TestAppContex
     assert_eq!(first(false), Some(Act::Menu));
 }
 
-/// コンパクトに替えると、はめていた画面をその場で外す。
+/// コンパクトに切り替えると、ドッキングしていた画面をその場でドッキング解除する。
 #[gpui::test]
 fn switching_to_compact_undocks_the_docked_screen(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
@@ -93,7 +93,7 @@ fn compact_reveal_reopens_a_hidden_screen(cx: &mut TestAppContext) {
     assert_eq!(open, Some(3));
 }
 
-/// コンパクトで QR コードを読み始めると、コンポーズモードを終えるよう頼む（イマーシブでバーを隠すのに当たる）。
+/// コンパクトで QR コードを読み始めると、コンポーズモードを終えるよう要求する（イマーシブでバーを隠す操作に当たる）。
 #[gpui::test]
 fn compact_qr_asks_to_end_compose_mode(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| Dashboard::new(1, summon, summon, cx));

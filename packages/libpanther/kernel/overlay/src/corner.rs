@@ -1,27 +1,27 @@
-//! 角を掴んで縦横の解像度を変える（[`Overlay::set_corner_resize`]）。中心は動かさず、手が動いた軸だけ両側へ対称に
-//! 広げる・縮める。1m あたりのピクセル数は保つので、UI の表示領域（ビューポート）が広がる・狭まる。
-//! 掴んでいる間は解像度を変えず（画面に描き直させない）、中身を半透明の黒い板（代わりの板）へフェードで切り替えて板だけを
-//! 伸び縮みさせる。離したときに解像度を変え、新しい大きさの絵が届いたら中身へフェードで戻す。
+//! 角をグラブして縦横の解像度を変更する（[`Overlay::set_corner_resize`]）。中心を固定し、手が動いた軸のみ両側へ対称に
+//! 拡大・縮小する。1m あたりのピクセル数は維持するため、UI の表示領域（ビューポート）が広がる・狭まる。
+//! グラブ中は解像度を変更せず（再描画させない）、コンテンツを半透明の黒い代替プレートへフェードで切り替えてプレートのみを
+//! 伸縮させる。リリース時に解像度を変更し、新しいサイズの画像が届いたらコンテンツへフェードで戻す。
 
 use super::*;
 
-/// 角の線を、パネルの面からどれだけ奥に置くか（m）。同じ面に置くと Z ファイティングする。
+/// 角の線をパネル平面からどれだけ奥に配置するか（m）。同一平面だと Z ファイティングが起きる。
 pub(crate) const LINE_SINK: f32 = 0.01;
 
-/// 角とみなす範囲: パネル面の角から内側へこの幅（px）と、その外側の影の余白。
-// ponytail: 固定の幅。掴みにくい・誤って掴むならここで調整する。
+/// 角とみなす範囲: パネル平面の角から内側へこの幅（px）と、その外側の影の余白。
+// ponytail: 固定の幅。グラブしにくい・誤操作するならここで調整する。
 const ZONE_PX: f32 = 64.0;
-/// 代わりの板の絵の画素数（パネルの画素数に対する割合。板は無地なので粗くてよい）。
+/// 代替プレートの画像のピクセル数（パネルのピクセル数に対する比率。無地のため粗くてよい）。
 const STAND_IN_SCALE: f32 = 0.25;
-/// 離した後、新しい大きさの絵を待つ上限（秒）。絵が届かなくても（隠れている間など）、これを過ぎたら中身へ戻す。
+/// リリース後、新しいサイズの画像を待つ上限（秒）。画像が届かなくても（非表示中など）、これを過ぎたらコンテンツへ戻す。
 const STAND_IN_WAIT: f32 = 1.0;
 
-/// 角を掴んで変えられる解像度の範囲と、縦横比を保つか（[`Overlay::set_corner_resize`]）。
+/// 角のグラブで変更できる解像度の範囲と、縦横比を保持するか（[`Overlay::set_corner_resize`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResizeLimits {
     pub min: (u32, u32),
     pub max: (u32, u32),
-    /// 掴んだときの縦横比のまま大きさを変える。
+    /// グラブ開始時の縦横比のままサイズを変更する。
     pub keep_aspect: bool,
 }
 
@@ -33,27 +33,27 @@ impl ResizeLimits {
     }
 }
 
-/// 角を掴んで大きさを変えている途中の状態。パネルそのものは離すまで変えない。
+/// 角をグラブしてサイズ変更中の状態。パネル自体はリリースまで変更しない。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) struct Stretch {
     pub(crate) panel: PanelId,
-    /// 掴んだ角（パネルローカルの x・y の向き。右上なら (1, 1)）。
+    /// グラブした角（パネルローカルの x・y の向き。右上なら `(1, 1)`）。
     pub(crate) corner: Vec2,
-    /// 掴んだ点から角までの距離（m）。レーザーが面に当たる点にこれを足すと大きさの半分になる（掴んだ角がレーザーに付いてくる）。
+    /// グラブ点から角までの距離（m）。レーザーの交点にこれを足すとサイズの半分になり、角がレーザーに追従する。
     grip: Vec2,
-    /// 補間中の大きさ（m。影の余白を含むパネル全体。解像度に丸める前）。代わりの板と角の線はこの大きさに置く。
+    /// 補間中のサイズ（m。影の余白を含むパネル全体。解像度への丸め前）。代替プレートと角の線はこのサイズで配置する。
     pub(crate) size: Vec2,
-    /// 掴んだときの大きさ（m。縦横比を保つときの比率）。
+    /// グラブ開始時のサイズ（m。縦横比保持の基準比率）。
     start: Vec2,
-    /// 下端を動かさない（はめた画面。下端はダッシュボードのバーに付いている）。縦は上の角だけが動き、横は両側へ
-    /// 対称に広がる。それ以外のパネルは中心を動かさない。
+    /// 下端を固定する（ダッシュボードにドッキング中のパネル）。縦は上角のみが動き、横は両側へ対称に広がる。
+    /// それ以外のパネルは中心を固定する。
     anchored: bool,
-    /// 離したときに使う解像度（`size` を丸めて範囲に収めたもの）。
+    /// リリース時に適用する解像度（`size` を丸めて範囲内にクランプした値）。
     res: (u32, u32),
 }
 
 impl Stretch {
-    /// `p` の角 `corner` を `aim` で掴む。
+    /// `p` の角 `corner` を `aim` でグラブする。
     pub(crate) fn grab(panel: PanelId, p: &Panel, corner: Vec2, aim: &Pose) -> Option<Self> {
         let (local, _) = plane_point(p, aim)?;
         Some(Self {
@@ -67,24 +67,24 @@ impl Stretch {
         })
     }
 
-    /// レーザーが面に当たる点から決まる大きさへ、経過 `dt` 秒分だけ近づける。
-    /// 返すのはレーザーの当たる点（トラッキング空間）とレーザー上の距離。
+    /// レーザーの交点から決まるサイズへ、経過 `dt` 秒分だけ近づける。
+    /// 戻り値はレーザーの交点（トラッキング空間）とレーザー上の距離。
     pub(crate) fn follow(&mut self, p: &Panel, aim: &Pose, dt: f32) -> Option<(Vec3, f32)> {
         let (local, t) = plane_point(p, aim)?;
         let limits = p.corner_resize?;
         let density = density(p);
-        // 範囲の外へは目標ごと止める（範囲の外で手を動かしても、戻すときに遅れない）。
+        // 範囲外へは目標値ごとクランプする（範囲外で手を動かしても戻りが遅れない）。
         let (lo_px, hi_px) = limits.bounds();
         let (lo, hi) = (lo_px / density, hi_px / density);
         let reach = local.truncate() * self.corner + self.grip;
         let goal = if self.anchored {
-            // 下端から掴んだ角までの高さ（上へ動かした分だけ伸びる）。
+            // 下端からグラブした角までの高さ（上へ動かした分だけ伸びる）。
             Vec2::new(reach.x * 2.0, reach.y + self.start.y / 2.0)
         } else {
             reach * 2.0
         };
         let goal = if limits.keep_aspect {
-            // 掴んだときの縦横比の大きさのうち、レーザーの当たる点から決まる大きさに最も近いもの。
+            // グラブ開始時の縦横比を保ちつつ、交点から決まるサイズに最も近い値。
             let s = goal.dot(self.start) / self.start.length_squared();
             let (s_lo, s_hi) = (
                 (lo / self.start).max_element(),
@@ -104,7 +104,7 @@ impl Stretch {
         Some((aim.position + aim.forward() * t, t))
     }
 
-    /// 離したときに、今の大きさの解像度を `p` に反映する。変わったら `true`。
+    /// リリース時に、現在のサイズの解像度を `p` に反映する。変更があれば `true`。
     pub(crate) fn commit(&self, p: &mut Panel) -> bool {
         if self.res == p.resolution {
             return false;
@@ -132,12 +132,12 @@ pub(crate) fn corner_at(p: &Panel, px: Vec2) -> Option<Vec2> {
     Some(Vec2::new(side(px.x, w)?, -side(px.y, h)?))
 }
 
-/// 手ごとの角の線（[`Pointer::Corner`]）の出具合。
+/// 手ごとの角の線（[`Pointer::Corner`]）の表示進行度。
 #[derive(Debug)]
 pub(crate) struct Line {
-    /// 出具合（角を指している・掴んでいる間は 1 へ、外れると 0 へ）。
+    /// 表示進行度（角を指している・グラブ中は1へ、外れると0へ）。
     shown: Transition,
-    /// 最後に置いた角（パネルと角の向き）。外れてから消えきるまで同じ角に置く。
+    /// 最後に配置した角（パネルと角の向き）。外れてからフェードアウト完了まで同じ角に配置する。
     at: Option<(PanelId, Vec2)>,
 }
 
@@ -150,26 +150,26 @@ impl Default for Line {
     }
 }
 
-/// 角を掴んでいる間、中身の代わりに出す半透明の黒い板。
+/// 角をグラブしている間、コンテンツの代わりに表示する半透明の黒い代替プレート。
 #[derive(Debug)]
 pub(crate) struct StandIn {
     surface: Surface,
-    /// 板の出具合（1 で板だけが見える。中身の不透明度は 1 から引いたもの。[`Panel::stand_in`]）。
+    /// プレートの表示進行度（1でプレートのみ表示。コンテンツの不透明度は1から引いた値。[`Panel::stand_in`]）。
     shown: Transition,
-    /// 最後に送った板の絵の画素数。
+    /// 最後に送信したプレート画像のピクセル数。
     sent: Option<(u32, u32)>,
-    /// 離して解像度を変えた後、新しい大きさの絵を待っている（変える前の絵の画素数と、離した時刻）。
+    /// リリース後に解像度を変更した後、新しいサイズの画像を待機中（変更前の画像のピクセル数とリリース時刻）。
     pub(crate) waiting: Option<(Option<(u32, u32)>, Instant)>,
 }
 
 impl Overlay {
-    /// 角で大きさを変えられるようにする（`None` で戻す）。変えた解像度は `limits` の範囲に収める。
+    /// 角のグラブによるリサイズを有効化する（`None` で無効化）。変更後の解像度は `limits` の範囲に収める。
     pub fn set_corner_resize(&mut self, id: PanelId, limits: Option<ResizeLimits>) {
         self.panels[id].corner_resize = limits;
     }
 
-    /// 角を掴んでいる `id` の代わりの板の中心の、パネルの中心からのずれ（m。パネルのローカル座標。出入りの縮みの前）。
-    /// 下端を動かさないパネル（[`Stretch::anchored`]）は、伸ばした高さの半分だけ上にずれる。
+    /// 角をグラブしている `id` の代替プレート中心の、パネル中心からのオフセット（m。パネルローカル座標。トランジション縮小前）。
+    /// 下端固定のパネル（[`Stretch::anchored`]）は、伸ばした高さの半分だけ上方向へオフセットする。
     pub(crate) fn stretch_shift(&self, id: PanelId) -> Vec2 {
         self.hands
             .values()
@@ -179,8 +179,8 @@ impl Overlay {
             })
     }
 
-    /// いずれかの手が `id` の角を掴んで大きさを変えているなら、その大きさ（代わりの板の大きさ。[`Stretch::size`]）。
-    /// ナビゲーションバーと角の線は、パネルの大きさの代わりにこれに合わせる。
+    /// いずれかの手が `id` の角をグラブしてリサイズ中なら、そのサイズ（代替プレートのサイズ。[`Stretch::size`]）。
+    /// ナビゲーションバーと角の線はパネルサイズの代わりにこれに追従する。
     pub(crate) fn stretched(&self, id: PanelId) -> Option<Vec2> {
         self.hands
             .values()
@@ -188,13 +188,13 @@ impl Overlay {
             .map(|s| s.size)
     }
 
-    /// `hand` で角を掴んで大きさを変えている途中か（角の線の色を変える）。
+    /// `hand` で角をグラブしてリサイズ中か（角の線の色変更に使用）。
     pub fn corner_held(&self, hand: Hand) -> bool {
         self.hands.get(&hand).is_some_and(|h| h.stretch.is_some())
     }
 
-    /// 角を掴んでいるパネルの中身を代わりの板へフェードで切り替え、板を掴んでいる大きさに置く。離した後は、新しい大きさの
-    /// 絵が届いたら（[`Overlay::submit`]）中身へ戻し、消えきった板は捨てる。
+    /// 角をグラブ中のパネルのコンテンツを代替プレートへフェードで切り替え、プレートをグラブサイズに配置する。
+    /// リリース後は、新しいサイズの画像が届いたら（[`Overlay::submit`]）コンテンツへ戻し、消えきったプレートを破棄する。
     pub(crate) fn place_stand_ins(&mut self, vr: &mut dyn VrBackend, now: Instant) {
         let held: Vec<Stretch> = self.hands.values().filter_map(|h| h.stretch).collect();
         for s in &held {
@@ -239,7 +239,7 @@ impl Overlay {
                 si.waiting = None;
             }
             let on = !p.closed && (stretch.is_some() || si.waiting.is_some());
-            // 中身が消えて板が出る・中身が戻る。
+            // コンテンツがフェードアウトしてプレートが現れる・コンテンツが戻る。
             let (to, motion) = if on {
                 (1.0, self.style.exit)
             } else {
@@ -255,12 +255,12 @@ impl Overlay {
                 si.surface.release(vr);
                 return false;
             }
-            // 影の余白を除いたパネル面の大きさ。
+            // 影の余白を除いたパネル平面のサイズ。
             let size = stretch.map_or(p.size, |s| s.size);
             let face = size - Vec2::splat(2.0 * face_margin(p));
             let px = (face * density(p) * STAND_IN_SCALE).round().max(Vec2::ONE);
             let px = (px.x as u32, px.y as u32);
-            // 中身のすぐ上。そのパネルに重ねるもの（ナビバーなど）より下（[`Self::place_layers`]）。
+            // コンテンツの直上。このパネルに重ねる前面レイヤー（ナビゲーションバーなど）より下（[`Self::place_layers`]）。
             let sort = p.surface.sort() + 1;
             if si.surface.sort() != sort {
                 si.surface.set_sort(vr, sort);
@@ -278,14 +278,14 @@ impl Overlay {
             si.surface.show(vr, true, Some(face.x), face.x);
             si.surface
                 .present(vr, shown * p.opacity, 1.0 - p.shade, upload);
-            // 中身と同じ面に重ねると、深度で並べるランタイムで中身とちらつくので少し手前に置く。
+            // コンテンツと同一平面だと深度ソートを行うランタイムでフリッカーするため少し手前に配置する。
             let lift = Pose::new(shift.extend(LIFT_STEP / 2.0), Quat::IDENTITY);
             si.surface.place(vr, p.pose * lift, None);
             true
         });
     }
 
-    /// 角を指している手・角を掴んでいる手のパネルに、その角を囲む線（[`Pointer::Corner`]）をフェードで出し入れする。
+    /// 角を指している手・角をグラブしている手のパネルに、その角を囲む線（[`Pointer::Corner`]）をフェード表示する。
     pub(crate) fn place_corners(&mut self, vr: &mut dyn VrBackend, now: Instant) {
         for &id in &self.present {
             let Some((hand, Pointer::Corner)) =
@@ -311,12 +311,12 @@ impl Overlay {
                 .filter(|&(t, _)| (alpha > 0.0 || to > 0.0) && !self.panels[t].closed);
             let placed = at.map(|(target, corner)| {
                 let t = &self.panels[target];
-                // 出入りのアニメーションの縮み。掴んでいる間は代わりの板の大きさに合わせる。
+                // 表示トランジションの縮小率。グラブ中は代替プレートのサイズに合わせる。
                 let k = t.displayed_size().x / t.size.x;
                 let size = self.stretched(target).unwrap_or(t.size) * k;
                 let shift = self.stretch_shift(target) * k;
-                // 線の窓の中心をパネル面の角（丸める前の角）に合わせ、窓 1px をパネル 1px にする。
-                // ナビゲーションバーと重なっても前に出ないよう、操作の目印と同じ帯で少し奥に置く（描画順もパネルの下）。
+                // 線のウィンドウ中心をパネル平面の角（角丸適用前の角）に合わせ、ウィンドウ 1px をパネル 1px にする。
+                // ナビゲーションバーと重なっても手前に出ないよう、操作マーカーと同じ帯で少し奥に配置する（描画順もパネルの下）。
                 let face = size / 2.0 - Vec2::splat(face_margin(t) * k);
                 let roll = corner.y.atan2(corner.x) + std::f32::consts::FRAC_PI_4;
                 let pose = t.pose
@@ -335,7 +335,7 @@ impl Overlay {
             }
             p.surface
                 .show(vr, placed.is_some(), placed.map(|(_, w)| w), p.size.x);
-            // 線の窓の不透明度は出具合にする（窓の絵が届くたびにも同じ値で送る。[`Overlay::submit`]）。
+            // 線のウィンドウの不透明度は表示進行度にする（ウィンドウ画像が届くたびにも同じ値で送信する。[`Overlay::submit`]）。
             if placed.is_some() && p.opacity != alpha {
                 p.opacity = alpha;
                 Self::present(vr, p, false);
@@ -351,7 +351,7 @@ fn rounded_rect((w, h): (u32, u32), r: f32, alpha: f32) -> Vec<u8> {
     let mut out = vec![0; (w * h * 4) as usize];
     for y in 0..h {
         for x in 0..w {
-            // 画素の中心から、近い角の丸みの中心までの距離（角の丸みの外でなければ 0）。
+            // ピクセル中心から近い角の丸み中心までの距離（角丸の外でなければ0）。
             let (cx, cy) = (x as f32 + 0.5, y as f32 + 0.5);
             let dx = (r - cx).max(cx - (fw - r)).max(0.0);
             let dy = (r - cy).max(cy - (fh - r)).max(0.0);

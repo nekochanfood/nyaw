@@ -43,9 +43,9 @@ impl Default for AudioStatus {
     }
 }
 
-/// 点の音声（[`PanelCommand::PlayAt`]）に使用するスピーカーの数（パネルごと）。順に使い回すため、連続して再生しても
+/// 点の音声（[`PanelCommand::PlayAt`]）に使用するスピーカーの数（パネルごと）。順に再利用するため、連続して再生しても
 /// 前の音声の残りは元の点から聞こえる。
-// ponytail: 8 個を超えて同時に鳴らすと、いちばん古い音が新しい点へ移る。足りなければ増やす。
+// ponytail: 8個を超えて同時に鳴らすと、いちばん古い音が新しい点へ移る。足りなければ増やす。
 const POINT_SPEAKERS: u64 = 8;
 
 /// 点の音のスピーカー。パネルのスピーカー（`panel as u64`）とは重ならない。
@@ -72,7 +72,7 @@ impl<B: VrBackend> Kernel<B> {
             return;
         }
         self.speakers.entry(panel).or_default();
-        // 音が届くより先に置き場所を伝える（同じチャンネルなので順に届く）。
+        // 音が届くより先に配置先を通知する（同じチャンネルなので順に届く）。
         self.subsystems
             .audio
             .set_listener(self.hmd().position, self.hmd().orientation);
@@ -84,7 +84,7 @@ impl<B: VrBackend> Kernel<B> {
             .play_sound(panel as u64, sound, looping);
     }
 
-    /// パネルの中の点から再生する。音源はその点 1 箇所（左右をミックス）で、再生開始時の配置位置に固定される（短い音声のため）。
+    /// パネルの中の点から再生する。音源はその点1箇所（左右をミックス）で、再生開始時の配置位置に固定される（短い音声のため）。
     /// `volume` は音量（1 = そのまま。負の値は無音）。
     pub(super) fn play_audio_at(
         &mut self,
@@ -290,7 +290,7 @@ mod tests {
         assert_eq!(k.status(p).audio.playing, 1);
         let (l, r) = render_until_sounding(&mut k);
         assert!(r > l * 10.0, "右のパネルから聞こえる: {l} {r}");
-        // オプトアウトすると置き場所に関係なく左右同じ。
+        // オプトアウトすると配置位置に関係なく左右同じ。
         k.apply(p, PanelCommand::Spatial(false));
         assert!(!k.status(p).audio.spatial);
         let (l, r) = render_until_sounding(&mut k);
@@ -316,7 +316,7 @@ mod tests {
     #[test]
     fn point_sound_comes_from_the_point_in_the_panel() {
         let mut k = Kernel::with_backend(MockBackend::default(), Config::default());
-        // 正面 1m の幅 2m のパネル。左端と右端は頭から左右 45°。
+        // 正面 1m の幅 2m のパネル。左端と右端は頭から左右45°。
         let p = k
             .add_panel(
                 "t",

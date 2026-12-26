@@ -12,7 +12,7 @@ export const ButtonAnchor = forwardRef<HTMLAnchorElement, AnchorProps>(function 
 ) {
   // リンクの見た目のボタンにも波紋を出す（ripple.ts）
   return (
-    // oxlint-disable-next-line jsx-a11y/anchor-has-content -- 中身とラベルは children か aria-label から入る
+    // oxlint-disable-next-line jsx-a11y/anchor-has-content -- 子要素とラベルは children か aria-label から渡される
     <a ref={ref} data-ripple className={buttonClass({ variant, size, className })} {...props} />
   );
 });

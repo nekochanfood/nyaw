@@ -1,5 +1,5 @@
 //! 角丸やドットの QR 用。外周の角から変換を推定しにくいとき、
-//! 3 個の位置検出パターンの中心から各セルの中心を求める。
+//! 3個の位置検出パターンの中心から各セルの中心を求める。
 //! 斜めから撮ったときは位置合わせパターンを使って投影のずれも補う。
 use super::Vec2;
 
@@ -83,14 +83,14 @@ fn finders(gray: &[u8], w: usize, h: usize, threshold: u8) -> Vec<Finder> {
             },
         );
     }
-    // 模様の多い写真でも、三つ組の探索と復号回数を制限する。
+    // 模様の多い写真でも、3点の組み合わせの探索と復号回数を制限する。
     markers.sort_by_key(|f| std::cmp::Reverse(f.hits));
     markers.truncate(24);
     markers
 }
 
 pub(super) fn recover(gray: &[u8], w: usize, h: usize, out: &mut Vec<(Vec2, String)>) {
-    // ぼけた細いドットは明るめの閾値、隣同士がつながったセルは暗めの閾値で拾う。白黒を反転したコードも、反転した絵を
+    // ぼけた細いドットは明るめの閾値、隣同士がつながったセルは暗めの閾値で拾う。白黒を反転したコードも、反転した画像を
     // 同じ閾値で読む（淡いドットは反転しても同じ閾値でしか拾えない）。
     const THRESHOLDS: [u8; 4] = [150, 170, 210, 130];
     for threshold in THRESHOLDS {
@@ -129,7 +129,7 @@ fn read(gray: &[u8], w: usize, h: usize, threshold: u8, out: &mut Vec<(Vec2, Str
                 {
                     continue;
                 }
-                // 一辺 17 + 4 * version セル。両端の目印の中心は外周から 3.5 セル。
+                // 一辺17 + 4 * version セル。両端のマーカーの中心は外周から3.5セル。
                 let pitch = (a.pitch + b.pitch + c.pitch) / 3.;
                 let span = (u.length() + v.length()) / (2. * pitch);
                 let version = ((span - 10.) / 4.).round() as i32;
@@ -158,7 +158,7 @@ fn read(gray: &[u8], w: usize, h: usize, threshold: u8, out: &mut Vec<(Vec2, Str
     }
 }
 
-// 3 個の目印の中心を固定したまま、横・縦の奥行きの変化を探す。
+// 3個のマーカーの中心を固定したまま、横・縦の奥行きの変化を探す。
 // 右下の位置合わせパターン（外周と中央が黒）と、タイミングパターンの
 // 白黒の交互配置に合う候補に限って全セルを読み、誤り訂正まで行う。
 pub(super) fn decode_grid(

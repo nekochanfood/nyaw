@@ -1,5 +1,5 @@
-//! 目から見た絵: 写し取ったパネル（姿勢、大きさ、不透明度、絵）を、目（原点）から見た 1 枚に描く。パネルは平らな
-//! 四角形として透視で貼る（ソフトウェアで描く。コマ数が少ないので速さは要らない）。
+//! 目から見た画像: 写し取ったパネル（姿勢、大きさ、不透明度、画像）を、目（原点）から見た1枚に描画する。パネルは平らな
+//! 四角形として透視で貼る（ソフトウェアで描画する。フレーム数が少ないので速さは要らない）。
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -11,7 +11,7 @@ use crate::roles::Roles;
 use crate::script::{Picture, Script, View};
 use crate::{Image, Panel, Panels};
 
-/// 代わりに写す画像の角の半径（m。パネルの画素数が分からないときだけ使う）と、影のぼかし（m）。
+/// 代わりに写す画像の角の半径（m。パネルのピクセル数が分からないときだけ使う）と、影のぼかし（m）。
 /// ウェブサイトのパネルとそろえる（apps/web/src/features/scene.ts）
 const RADIUS: f32 = 0.024;
 const SHADOW: f32 = 0.016;
@@ -22,7 +22,7 @@ const SHADOW_ALPHA: f32 = 0.25;
 #[derive(Clone, Copy, Debug)]
 pub struct Camera {
     size: (u32, u32),
-    /// 奥行き 1m あたりの画素数
+    /// 奥行き 1m あたりのピクセル数
     focal: f32,
     /// 画面の中央の向き（奥行き 1m での横と縦）
     center: (f32, f32),
@@ -43,7 +43,7 @@ impl Camera {
         self.size
     }
 
-    /// 点を画面の画素の位置にする
+    /// 点を画面のピクセル位置にする
     pub fn project(&self, p: Vec3) -> (f32, f32) {
         let (x, y) = (p.x / -p.z, p.y / -p.z);
         (
@@ -52,7 +52,7 @@ impl Camera {
         )
     }
 
-    /// 画素の中心を通る視線（奥行き 1m で正規化）
+    /// ピクセルの中心を通る視線（奥行き 1m で正規化）
     fn ray(&self, px: u32, py: u32) -> Vec3 {
         let x = (px as f32 + 0.5 - self.size.0 as f32 / 2.0) / self.focal + self.center.0;
         let y = -(py as f32 + 0.5 - self.size.1 as f32 / 2.0) / self.focal + self.center.1;
@@ -60,7 +60,7 @@ impl Camera {
     }
 }
 
-/// 1 枚のパネルの描き方
+/// 1枚のパネルの描画方法
 pub struct Layer<'a> {
     pub panel: &'a Panel,
     pub image: &'a Image,
@@ -68,7 +68,7 @@ pub struct Layer<'a> {
     pub framed: bool,
 }
 
-/// 1 枚を描く（RGBA）。パネルは `sort` の小さい順に重ねる。
+/// 1枚を描画する（RGBA）。パネルは `sort` の小さい順に重ねる。
 pub fn draw(camera: &Camera, layers: &mut [Layer], background: [u8; 3]) -> Vec<u8> {
     let (w, h) = camera.size;
     let mut out: Vec<f32> = (0..w * h).flat_map(|_| background.map(f32::from)).collect();
@@ -129,7 +129,7 @@ fn paint(camera: &Camera, layer: &Layer, out: &mut [f32]) {
             let dst = &mut out[((py * w + px) * 3) as usize..][..3];
             let mut coverage = 1.0;
             if layer.framed {
-                // 1 画素の長さ（m）で縁をぼかす
+                // 1ピクセルの長さ（m）で縁をぼかす
                 let pixel = depth / camera.focal;
                 let edge = rounded(local.x, local.y, half, radius(q).min(half.0.min(half.1)));
                 coverage = (0.5 - edge / pixel).clamp(0.0, 1.0);
@@ -155,9 +155,9 @@ fn paint(camera: &Camera, layer: &Layer, out: &mut [f32]) {
     }
 }
 
-/// 代わりに写す画像の角の半径（m）。アプリのパネルの角は、パネルの画素数で `design::radius::XL`（px）なので、
-/// 密度（1m あたりの画素数）が違うパネル（ミラーリングした画面など）でも、角を囲む線と同心になるようにする。
-/// 代わりの画像の絵は元のパネルの高さのまま写すので、元の絵の高さとの比で密度が分かる。
+/// 代わりに写す画像の角の半径（m）。アプリのパネルの角は、パネルのピクセル数で `design::radius::XL`（`px`）なので、
+/// 密度（1m あたりのピクセル数）が違うパネル（ミラーリングした画面など）でも、角を囲む線と同心になるようにする。
+/// 代わりの画像は元のパネルの高さのまま写すため、元の画像の高さとの比で密度が分かる。
 fn radius(panel: &Panel) -> f32 {
     match (panel.height(), panel.texture.as_deref()) {
         (Some(height), Some(texture)) if height > 0.0 && texture.height > 0 => {
@@ -174,7 +174,7 @@ fn rounded(x: f32, y: f32, half: (f32, f32), radius: f32) -> f32 {
     qx.max(0.0).hypot(qy.max(0.0)) + qx.max(qy).min(0.0) - radius
 }
 
-/// 双線形で 1 点を取る（色はアルファで重み付けして混ぜ、縁に透明な所の色を混ぜない）。
+/// 双線形で1点を取る（色はアルファで重み付けして混ぜ、縁に透明な箇所の色を混ぜない）。
 fn sample(image: &Image, u: f32, v: f32) -> [f32; 4] {
     let (w, h) = (i64::from(image.width), i64::from(image.height));
     let x = u * w as f32 - 0.5;
@@ -203,7 +203,7 @@ fn sample(image: &Image, u: f32, v: f32) -> [f32; 4] {
     [rgb[0], rgb[1], rgb[2], alpha]
 }
 
-/// 台本の 1 枚の絵（`still`、`record`）の描き方: 見る範囲、写す役割、代わりの画像、地の色。
+/// シナリオの1枚の画像（`still`、`record`）の描画設定: 見る範囲、写す役割、代わりの画像、背景色。
 pub struct Composer {
     size: (u32, u32),
     camera: Option<Camera>,
@@ -215,7 +215,7 @@ pub struct Composer {
 }
 
 impl Composer {
-    /// `theme` の地の色で描く。代わりの画像は `load` で読む（台本のフォルダから）。
+    /// `theme` の背景色で描画する。代わりの画像は `load` で読む（シナリオのディレクトリーから）。
     pub fn new(
         script: &Script,
         picture: &Picture,
@@ -249,8 +249,8 @@ impl Composer {
     }
 
     /// 見えているパネルのうち、写す役割のものを描く（RGBA）。
-    /// 代わりの画像は、パネルの高さのまま、画像の縦横比の幅で写す（アプリが中身の縦横比に合わせてパネルの幅を変えても、
-    /// 写す絵は跳ねない）。
+    /// 代わりの画像は、パネルの高さのまま、画像の縦横比の幅で写す（アプリが内容の縦横比に合わせてパネルの幅を変えても、
+    /// 写す画像は跳ねない）。
     pub fn draw(&self, panels: &Panels) -> Vec<u8> {
         let Some(camera) = &self.camera else {
             return self.draw_flat(panels);
@@ -321,9 +321,9 @@ impl Composer {
     }
 }
 
-/// 1 枚のパネルの絵の移り変わりを、縦に並べた 1 枚にする。`frames` はアプリのフレームごとの、始まりからの秒と、その
-/// ときのパネルの絵（見えていなければ `None`）。パネルが見えてからの、1 秒に `fps` コマの等間隔の時刻ごとに、その時刻
-/// までに届いた最後の絵を並べ、始めと終わりの変わらないコマは 1 つにする（絵が変わり始めた所から、変わり終えた所まで）。
+/// 1枚のパネルの画像の遷移を、縦に並べた1枚にする。`frames` はアプリのフレームごとの、始まりからの秒と、その
+/// ときのパネルの画像（見えていなければ `None`）。パネルが見えてからの、1秒あたり `fps` フレームの等間隔の時刻ごとに、その時刻
+/// までに届いた最後の画像を並べ、始めと終わりの変わらないフレームは1つにする（画像が変わり始めた所から、変わり終えた所まで）。
 pub fn strip(frames: &[(f64, Option<Arc<Image>>)], fps: u32) -> Result<Image, String> {
     let shown: Vec<(f64, &Image)> = frames
         .iter()
@@ -363,14 +363,14 @@ pub fn strip(frames: &[(f64, Option<Arc<Image>>)], fps: u32) -> Result<Image, St
     })
 }
 
-/// アプリのフレームごとに写し取ったパネル（始まりからの秒と、そのときの状態）を、1 秒に `fps` コマの等間隔に並べ直す。
-/// コマの時刻の前後のフレームから、位置、向き、大きさ、不透明度を補う（アプリのフレームの間隔がばらついても、動きが
-/// 滑らかになる）。絵と、見えているかどうかは、近いほうのフレームのものにする。
+/// アプリのフレームごとに写し取ったパネル（始まりからの秒と、そのときの状態）を、1秒あたり `fps` フレームの等間隔に並べ直す。
+/// フレーム時刻の前後のフレームから、位置、向き、大きさ、不透明度を補間する（アプリのフレーム間隔がばらついても、アニメーションが
+/// 滑らかになる）。画像と表示状態は、近い方のフレームのものにする。
 pub fn resample(samples: &[(f64, Panels)], fps: u32) -> Vec<Panels> {
     let (Some((start, _)), Some((end, _))) = (samples.first(), samples.last()) else {
         return Vec::new();
     };
-    // 割り切れる長さが浮動小数点で少し短くなっても、最後のコマを落とさない
+    // 割り切れる長さが浮動小数点で少し短くなっても、最後のフレームを落とさない
     let count = ((end - start) * f64::from(fps) + 1e-6).floor() as usize + 1;
     (0..count)
         .map(|i| {
@@ -395,8 +395,8 @@ pub fn resample(samples: &[(f64, Panels)], fps: u32) -> Vec<Panels> {
                     panel.orientation = pa.orientation.slerp(pb.orientation, f);
                     panel.width_m = pa.width_m + (pb.width_m - pa.width_m) * f;
                     panel.alpha = pa.alpha + (pb.alpha - pa.alpha) * f;
-                    // 高さも補う。決めていなければ絵の縦横比から出すので、絵の縦横比が変わる間（ミラーリングの画面が仮の絵から
-                    // 映した絵に替わるときなど）に、幅と近いほうの絵の縦横比から出すと高さが跳ねる
+                    // 高さも補間する。決めていなければ画像の縦横比から出すため、縦横比が変わる間（ミラーリング画面が仮の画像から
+                    // 映した画像に替わるときなど）に、幅と近い方の画像の縦横比から出すと高さが跳ねる
                     if let (Some(ha), Some(hb)) = (pa.height(), pb.height()) {
                         panel.height_m = Some(ha + (hb - ha) * f);
                     }
@@ -528,7 +528,7 @@ mod tests {
     #[test]
     fn framed_images_get_rounded_corners_and_a_shadow() {
         let camera = Camera::new(&VIEW, [200, 200]);
-        // 1m あたり 1000 画素（アプリのパネルと同じ密度）
+        // 1m あたり1000ピクセル（アプリのパネルと同じ密度）
         let screen = panel(0.5, -1.0, Image::filled(500, 500, [255, 255, 255, 255]));
         let mut layers = [Layer {
             panel: &screen,
@@ -548,7 +548,7 @@ mod tests {
 
     #[test]
     fn the_corner_radius_follows_the_panel_density() {
-        // 1m あたり 1000 画素なら、radius::XL（px）がそのまま m になり、密度が倍なら半分になる
+        // 1m あたり1000ピクセルなら、`radius::XL`（`px`）がそのまま m になり、密度が倍なら半分になる
         let sparse = panel(1.0, -1.0, Image::new(1000, 1000));
         let dense = panel(1.0, -1.0, Image::new(2000, 2000));
         assert!((radius(&sparse) - 0.024).abs() < 1e-6);
@@ -620,14 +620,14 @@ steps = [{ still = { out = "a.png", size = [10, 10], view = "front", panels = ["
         );
         let frame = composer.draw(&panels);
         assert_eq!(at(&frame, (10, 10), 5, 5), [0, 255, 0, 255]);
-        // 地の色の誤りと、読めない画像は誤りとして返す
+        // 背景色の誤りと、読めない画像はエラーとして返す
         assert!(Composer::new(&script, picture, "light", green).is_err());
         let fail = |_: &Path| Err("cannot read".to_string());
         assert_eq!(
             Composer::new(&script, picture, "dark", fail).err().unwrap(),
             "cannot read"
         );
-        // 代わりの画像のない役割は、パネルの絵のまま
+        // 代わりの画像のない役割は、パネルの画像のまま
         panels.insert(
             2,
             Panel {
@@ -636,7 +636,7 @@ steps = [{ still = { out = "a.png", size = [10, 10], view = "front", panels = ["
             },
         );
         assert_eq!(at(&composer.draw(&panels), (10, 10), 5, 5), [9, 9, 9, 255]);
-        // 代わりの画像（横長 2:1）は、パネルの高さ（正方形の絵で 0.3m）のまま、画像の縦横比の幅（0.6m）で写す
+        // 代わりの画像（横長 2:1）は、パネルの高さ（正方形の画像で 0.3m）のまま、画像の縦横比の幅（0.6m）で写す
         let wide = |_: &Path| Ok(Image::filled(4, 2, [0, 255, 0, 255]));
         let composer = Composer::new(&script, picture, "dark", wide).unwrap();
         let square = Panels::from([(
@@ -704,7 +704,7 @@ steps = [{ still = { out = "a.webp", size = [4, 4], flat = { screen = [1, 2, 2, 
             frames[2][&1].height_m.map(|h| (h * 1e3).round()),
             Some(2000.0)
         );
-        // 絵は近いほうのフレームのもの
+        // 画像は近い方のフレームのもの
         assert_eq!(frames[2][&1].texture.as_ref().unwrap().pixel(0, 0)[0], 2);
         assert_eq!(frames[3][&1].texture.as_ref().unwrap().pixel(0, 0)[0], 3);
         // 見えていなかったパネルは補わない（現れたら、その位置から）
@@ -715,7 +715,7 @@ steps = [{ still = { out = "a.webp", size = [4, 4], flat = { screen = [1, 2, 2, 
         assert!(resample(&[], 30).is_empty());
         assert_eq!(resample(&samples[..1], 30).len(), 1);
 
-        // 絵の縦横比が替わっても、高さは前後のフレームの間をなめらかに動く（4:3 で高さ 0.75 から、16:9 で 0.8 へ）
+        // 画像の縦横比が替わっても、高さは前後のフレームの間を滑らかに動く（4:3 で高さ 0.75 から、16:9 で 0.8 へ）
         let shaped = |width_m: f32, (w, h): (u32, u32)| {
             Panels::from([(
                 1,
@@ -743,7 +743,7 @@ steps = [{ still = { out = "a.webp", size = [4, 4], flat = { screen = [1, 2, 2, 
     #[test]
     fn strips_keep_only_the_changing_frames() {
         let px = |v: u8| Some(Arc::new(Image::filled(2, 1, [v, 0, 0, 255])));
-        // 見えるまでと、変わり始めるまでと、変わり終えてからは 1 コマに縮める。アプリのフレームの間は前の絵のまま
+        // 見えるまでと、変わり始めるまでと、変わり終えてからは1フレームに縮める。アプリのフレームの間は前の画像のまま
         let frames = [
             (0.0, None),
             (0.5, px(1)),
@@ -757,7 +757,7 @@ steps = [{ still = { out = "a.webp", size = [4, 4], flat = { screen = [1, 2, 2, 
         assert_eq!((sheet.width, sheet.height), (2, 4));
         let column: Vec<u8> = (0..4).map(|y| sheet.pixel(0, y)[0]).collect();
         assert_eq!(column, [1, 2, 2, 3]);
-        // 1 度も見えない、途中で大きさが変わる
+        // 1度も見えない、途中で大きさが変わる
         assert!(strip(&[(0.0, None)], 10).is_err());
         let resized = [(0.0, px(1)), (0.1, Some(Arc::new(Image::new(3, 1))))];
         assert!(strip(&resized, 10).unwrap_err().contains("2x1 to 3x1"));

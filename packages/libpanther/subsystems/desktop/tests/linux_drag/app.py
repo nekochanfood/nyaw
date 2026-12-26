@@ -1,7 +1,7 @@
 # tests/linux_drag.rs の送り手と受け手の GTK アプリ。
 # 使い方: python3 app.py source|link|image|target <タイトル> <x> <y> <ファイル|ログ>
 # link は、ブラウザーのリンクのドラッグと同じ形式（リンク先と、画像のアドレスを持つ HTML）を渡す。
-# image は、ブラウザーの画像のドラッグのように、ファイルの無い PNG の中身だけを渡す。渡す中身をファイルにも書く。
+# `image` は、ブラウザーの画像のドラッグのように、ファイルの無い PNG の内容だけを渡す。渡す内容をファイルにも書く。
 import os
 import sys
 
@@ -57,7 +57,7 @@ else:
         with open(path, "a", encoding="utf-8") as log:
             print(line, file=log)
 
-    # 貼り付けの受け手（ゲームの入力欄）。中身が変わるたびに、全文を記録する。
+    # 貼り付けの受け手（ゲームの入力欄）。内容が変わるたびに、全文を記録する。
     # Entry がウィンドウいっぱいに広がると、URI のドロップを Entry が奪ってしまうので、上部だけに置く。
     entry = Gtk.Entry()
     entry.connect("changed", lambda e: put("text " + e.get_text()))
@@ -70,8 +70,8 @@ else:
     window.connect("drag-data-received", lambda w, c, x, y, data, i, t: put("got " + " ".join(data.get_uris())))
     window.connect("key-press-event", lambda w, event: put("key " + event.string))
     window.connect("map-event", lambda w, event: put("ready"))
-    # PANTHER_FOCUS_SELF があれば、表示したときに自分へフォーカスを移す（ウィンドウマネージャーの無い X サーバーでは、
-    # 利用者がフォーカスを移す手段が無い）。
+    # `PANTHER_FOCUS_SELF` があれば、表示したときに自分へフォーカスを移す（ウィンドウマネージャーの無い X サーバーでは、
+    # ユーザーがフォーカスを移す手段が無い）。
     if os.environ.get("PANTHER_FOCUS_SELF"):
         window.connect("map-event", lambda w, event: w.get_window().focus(Gdk.CURRENT_TIME))
 

@@ -111,8 +111,8 @@ fn opening_shows_nothing_and_buttons_toggle_docked_screens(cx: &mut TestAppConte
     assert_eq!(cx.update(|_, cx| bar.read(cx).current(cx)), None);
 }
 
-/// 画面を開くのを頼んだだけでは、はめている配信をしまわない（枚数の上限で開けなければ、そのまま残る）。開けたときに、
-/// その時点ではまっている配信を、閉じずにしまう。
+/// 画面を開くのを要求しただけでは、ドッキングしているミラーリングをしまわない（枚数の上限で開けなければ、そのまま残る）。開けたときに、
+/// その時点でドッキングしているミラーリングを、閉じずにしまう。
 #[gpui::test]
 fn the_docked_stream_is_stashed_only_when_the_screen_opens(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
@@ -131,7 +131,7 @@ fn the_docked_stream_is_stashed_only_when_the_screen_opens(cx: &mut TestAppConte
         "まだ開いていない"
     );
     assert!(!commands(cx, 4).contains(&PanelCommand::Hide(true)));
-    // 開くのを待つ間に、別の配信をはめた。
+    // 開くのを待つ間に、別のミラーリングをドッキングした。
     bar.update(cx, |d, cx| d.toggle_stream(5, cx));
     open_spawned(cx, 2);
     assert_eq!(cx.update(|_, cx| ui::docked(cx)), Some(2));
@@ -173,7 +173,7 @@ fn undocked_screen_is_docked_again_instead_of_opened_twice(cx: &mut TestAppConte
 }
 
 /// 設定を開いた回数（[`update_button_shows_only_with_a_new_release_and_opens_settings`] 専用）。
-/// 起動時に開くモニター配信（実際の OS 一覧）も `spawns` に積まれるため、スポーン要求数では計測しない。
+/// 起動時に開くモニターミラーリング（実際の OS 一覧）も `spawns` に積まれるため、スポーン要求数では計測しない。
 static SETTINGS_OPENED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
 
 fn counted_settings(from: PanelId, opened: Opened) -> PanelSpec {
@@ -221,7 +221,7 @@ fn update_button_shows_only_with_a_new_release_and_opens_settings(cx: &mut TestA
         cx.update(|_, cx| updater::take_reveal(cx)),
         "アップデート画面の表示を要求するはず"
     );
-    // 設定（パネル 7）がドッキング中に押下すると、クローズも再生成もせず、再描画のみ行う。
+    // 設定（パネル7）がドッキング中に押下すると、クローズも再生成もせず、再描画のみ行う。
     bar.update(cx, |d, cx| d.track(Page::Settings, 7, cx));
     cx.update(|_, cx| ui::dock(7, cx));
     redraw_bar(cx);
@@ -307,7 +307,7 @@ fn press_while_hidden_does_not_hide_the_reshown_dashboard(cx: &mut TestAppContex
     assert!(commands(cx, 1).contains(&PanelCommand::Hide(true)));
 }
 
-/// ダッシュボードを再表示すると、ドッキング中の画面（配信の場合はそのウィンドウ）の前面化を要求する。
+/// ダッシュボードを再表示すると、ドッキング中の画面（ミラーリングの場合はそのウィンドウ）の前面化を要求する。
 #[gpui::test]
 fn showing_the_dashboard_focuses_the_docked_stream(cx: &mut TestAppContext) {
     let (_bar, cx) = cx.add_window_view(|_, cx| {
@@ -321,7 +321,7 @@ fn showing_the_dashboard_focuses_the_docked_stream(cx: &mut TestAppContext) {
 }
 
 /// スライドインアニメーション中の幅計算（クイック設定の自然幅）がアニメーション完了後の実際の幅と一致する。不一致だと完了時にジャンプする。
-/// 通知がある場合は時刻の横に件数を表示する（0 件なら非表示）。
+/// 通知がある場合は時刻の横に件数を表示する（0件なら非表示）。
 #[gpui::test]
 fn quick_settings_width_matches_the_laid_out_button(cx: &mut TestAppContext) {
     for count in [0, 12] {
@@ -358,7 +358,7 @@ fn quick_settings_width_matches_the_laid_out_button(cx: &mut TestAppContext) {
     }
 }
 
-/// 配信が蓄積しても、ボタンは最大 10 個に収まるため、バーは最大幅を超えず横スクロールも不要になる。
+/// ミラーリングが蓄積しても、ボタンは最大10個に収まるため、バーは最大幅を超えず横スクロールも不要になる。
 #[gpui::test]
 fn bar_stays_within_the_max_width_however_many_streams_open(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
@@ -405,8 +405,8 @@ fn bar_fits_its_contents_and_is_centered(cx: &mut TestAppContext) {
     );
 }
 
-/// 開いた配信はバーに蓄積され、押下でドッキングする。ドッキング中の配信はクローズせず非表示にして取り外し、再押下で非表示化する。
-/// クローズ済み配信のボタンは除去される。
+/// 開いたミラーリングはバーに蓄積され、押下でドッキングする。ドッキング中のミラーリングはクローズせず非表示にして取り外し、再押下で非表示化する。
+/// クローズ済みミラーリングのボタンは除去される。
 #[gpui::test]
 fn streams_accumulate_and_switch_without_closing(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
@@ -419,7 +419,7 @@ fn streams_accumulate_and_switch_without_closing(cx: &mut TestAppContext) {
     });
     cx.update(|_, cx| ui::dock(4, cx));
     cx.run_until_parked();
-    // 配信は区切り線の右にクリック可能なボタンとして並ぶ。
+    // ミラーリングは区切り線の右にクリック可能なボタンとして並ぶ。
     assert!(cx.debug_bounds("dashboard-stream-4").is_some());
     click(cx, "dashboard-stream-5");
     assert_eq!(
@@ -442,7 +442,7 @@ fn streams_accumulate_and_switch_without_closing(cx: &mut TestAppContext) {
     // 再押下で非表示化する。
     click(cx, "dashboard-stream-5");
     assert!(commands(cx, 5).contains(&PanelCommand::Hide(true)));
-    // クローズ済み配信のボタンは除去される。
+    // クローズ済みミラーリングのボタンは除去される。
     cx.update(|_, cx| {
         cx.default_global::<PanelControl>()
             .panels
@@ -463,7 +463,7 @@ fn streams_accumulate_and_switch_without_closing(cx: &mut TestAppContext) {
     assert_eq!(streams, [5]);
 }
 
-/// 配信ボタンは最大 10 個（9 個＋一覧ボタン）。10 個までは全部並び、超えた分は一覧ポップオーバーから選べる。
+/// ミラーリングボタンは最大10個（9個＋一覧ボタン）。10個までは全部並び、超えた分は一覧ポップオーバーから選べる。
 #[test]
 fn at_most_ten_stream_buttons_are_shown() {
     let shown: Vec<_> = [0, 1, 9, 10, 11, 30]
@@ -473,7 +473,7 @@ fn at_most_ten_stream_buttons_are_shown() {
     assert_eq!(shown, [0, 1, 9, 10, 10, 10]);
 }
 
-/// テスト用に、配信ボタンの ID を `'static` にして返す。
+/// テスト用に、ミラーリングボタンの ID を `'static` にして返す。
 fn stream_id(id: u64) -> &'static str {
     Box::leak(format!("dashboard-stream-{id}").into_boxed_str())
 }
@@ -499,15 +499,15 @@ fn extra_streams_move_into_the_overflow_popover(cx: &mut TestAppContext) {
         });
         cx.run_until_parked();
     };
-    // ちょうど 10 個なら一覧ボタンは出さず、すべて並ぶ。
+    // ちょうど10個なら一覧ボタンは出さず、すべて並ぶ。
     add(cx, 10..20);
     assert!((10..20).all(|id| cx.debug_bounds(stream_id(id)).is_some()));
     assert!(cx.debug_bounds("dashboard-stream-overflow").is_none());
-    // 11 個目から、9 個＋一覧ボタンになる。
+    // 11個目から、9個＋一覧ボタンになる。
     add(cx, 20..22);
     assert!((10..19).all(|id| cx.debug_bounds(stream_id(id)).is_some()));
     assert!((19..22).all(|id| cx.debug_bounds(stream_id(id)).is_none()));
-    // 一覧ボタンはポップオーバーを開き、あふれた配信（19・20・21）を選ぶとドッキングして閉じる。
+    // 一覧ボタンはポップオーバーを開き、あふれたミラーリング（19・20・21）を選ぶとドッキングして閉じる。
     click(cx, "dashboard-stream-overflow");
     let spec = cx.update(|_, cx| cx.default_global::<PanelControl>().spawns.pop().unwrap());
     assert!(spec.parent().is_some_and(|p| p.panel == 1 && p.dismiss));
@@ -528,7 +528,7 @@ fn extra_streams_move_into_the_overflow_popover(cx: &mut TestAppContext) {
     assert!(commands(mcx, 20).iter().any(docked_to_bar));
 }
 
-/// 手動で取り外して独立させた配信のボタンは残り、クローズ時にのみ除去される。押下でダッシュボードに再ドッキングする。
+/// 手動で取り外して独立させたミラーリングのボタンは残り、クローズ時にのみ除去される。押下でダッシュボードに再ドッキングする。
 #[gpui::test]
 fn undocked_stream_keeps_its_button_until_closed(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
@@ -559,7 +559,7 @@ fn undocked_stream_keeps_its_button_until_closed(cx: &mut TestAppContext) {
     assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 0);
 }
 
-/// 常駐配信は、独立させてもバーに残り、格納するとクローズせず非表示になる。
+/// 常駐ミラーリングは、独立させてもバーに残り、ドッキング解除するとクローズせず非表示になる。
 #[gpui::test]
 fn resident_streams_stay_on_the_bar_and_minimize(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
@@ -595,7 +595,7 @@ fn resident_streams_stay_on_the_bar_and_minimize(cx: &mut TestAppContext) {
     assert!(bar.read_with(cx, |d, _| d.streams[0].stashed));
 }
 
-/// モニターはボタンだけを先に並べ、初めて押したときに配信パネルを作ってドッキングする。ボタンは同じ項目のまま。
+/// モニターはボタンだけを先に並べ、初めて押したときにミラーリングパネルを作ってドッキングする。ボタンは同じ項目のまま。
 #[gpui::test]
 fn screens_open_their_panel_on_the_first_press(cx: &mut TestAppContext) {
     let screen = |name, target| {
@@ -707,7 +707,7 @@ fn the_count_is_of_unread_notifications(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("dashboard-notification-count").is_none());
 }
 
-/// 配信パネルがクローズされたら、定期更新（1 秒）を待たずにボタンが除去される。
+/// ミラーリングパネルがクローズされたら、定期更新（1秒）を待たずにボタンが除去される。
 #[gpui::test]
 fn stream_button_goes_as_soon_as_its_panel_closes(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
@@ -728,7 +728,7 @@ fn stream_button_goes_as_soon_as_its_panel_closes(cx: &mut TestAppContext) {
     assert_eq!(bar.read_with(cx, |d, _| d.streams.len()), 0);
 }
 
-/// 未読通知・メディア再生・追加配信ウィンドウがあっても、bar_button_u が各ボタンの実際の描画中心と一致する。
+/// 未読通知・メディア再生・追加ミラーリングウィンドウがあっても、`bar_button_u` が各ボタンの実際の描画中心と一致する。
 #[gpui::test]
 fn bar_button_u_tracks_actual_layout_with_notifications_media_and_streams(cx: &mut TestAppContext) {
     const PANEL: PanelId = 9001;
@@ -772,7 +772,7 @@ fn load_counter(cx: &mut App) {
     plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
 }
 
-/// プラグインのボタンも、ほかのボタンと同じ並べ方をする: 両隣との間に隙間があり、足すと幅が開いて右を押し広げ、
+/// プラグインのボタンも、ほかのボタンと同じ配置をする: 両隣との間に隙間があり、足すと幅が開いて右を押し広げ、
 /// 外すと滑り出てから消える。
 #[gpui::test]
 fn a_plugin_button_is_spaced_and_animated_like_the_others(cx: &mut TestAppContext) {

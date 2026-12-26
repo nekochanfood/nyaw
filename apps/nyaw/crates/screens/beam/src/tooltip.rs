@@ -53,7 +53,7 @@ impl Default for State {
 }
 
 impl State {
-    /// 1 フレーム分進める。`request` はホバー中の要素のテキスト、`anchor` はアンカー方向、`animated` が偽なら即座に切り替える。
+    /// 1フレーム分進める。`request` はホバー中の要素のテキスト、`anchor` はアンカー方向、`animated` が `false` なら即座に切り替える。
     /// `measure` はテキストのボックス幅を返す。遷移中または猶予カウント中なら `true` を返す（次フレームも再描画が必要）。
     pub fn step(
         &mut self,

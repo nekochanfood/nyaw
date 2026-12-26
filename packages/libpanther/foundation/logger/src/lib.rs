@@ -7,7 +7,7 @@
 //! ```
 //!
 //! 出力先（[`Sink`]）の構成はブートローダー（`main`）のみが行う。ファイル出力と世代ローテーションは [`FileSink`] が担い、保存先は呼び出し側が指定する。
-//! 外部クレートが `log` クレートで出力するログ（gpui など）も [`init`] 以降は同一ロガーに合流する。
+//! 外部クレートが `log` クレートで出力するログ（`gpui` など）も [`init`] 以降は同一ロガーに合流する。
 
 mod file;
 pub use file::{FileSink, create_rotated, prev_log_path};
@@ -71,7 +71,7 @@ impl FromStr for Level {
     }
 }
 
-/// 1 件のログレコード。`fields` は記述順に出力される。
+/// 1件のログレコード。`fields` は記述順に出力される。
 #[derive(Debug, Clone, Copy)]
 pub struct Record<'a> {
     pub level: Level,
@@ -79,15 +79,15 @@ pub struct Record<'a> {
     pub target: &'a str,
     pub msg: &'a str,
     pub fields: &'a [(&'a str, String)],
-    /// ブロックとして出す。`true` では先頭に `msg` を見出しとする logfmt の 1 行
-    /// （タイムスタンプ・レベル・ターゲット付き）を出し、続けて `body` をそのまま複数行で出力する
-    /// （診断情報のように、貼り付けてそのまま使える形で見せたい塊用）。
+    /// ブロックとして出力する。`true` の場合、先頭に `msg` を見出しとする logfmt の1行
+    /// （タイムスタンプ・レベル・ターゲット付き）を出力し、続けて `body` をそのまま複数行で出力する
+    /// （診断情報のように、貼り付けてそのまま使える形で見せたいブロック用）。
     pub block: bool,
     /// ブロックの本体。`block` が `false` では空。
     pub body: &'a str,
 }
 
-/// ログの出力先。`line` は改行を含まない logfmt の 1 行。
+/// ログの出力先。`line` は改行を含まない logfmt の1行。
 pub trait Sink: Send + Sync {
     fn write(&self, line: &str);
     /// 表示用シンクはレコードを独自に整形できる。既定では保存用の logfmt を書き出す。
@@ -176,7 +176,7 @@ impl fmt::Display for AlreadyInitialized {
 
 impl std::error::Error for AlreadyInitialized {}
 
-/// グローバルロガーを設定し、`log` クレートのログも同一ロガーへ合流させる。プロセスで 1 回のみ実行可能。
+/// グローバルロガーを設定し、`log` クレートのログも同一ロガーへ合流させる。プロセスで1回のみ実行可能。
 pub fn init(logger: Logger) -> Result<(), AlreadyInitialized> {
     let min = logger.min;
     GLOBAL.set(logger).map_err(|_| AlreadyInitialized)?;
@@ -192,7 +192,7 @@ pub fn global() -> &'static Logger {
     GLOBAL.get_or_init(|| Logger::new(Level::Info).sink(StderrSink))
 }
 
-/// マクロ用。フィールド構築前にレベルでフィルタリングする。
+/// マクロ用。フィールド構築前にレベルでフィルター処理する。
 #[doc(hidden)]
 pub fn enabled(level: Level) -> bool {
     global().enabled(level)
@@ -204,7 +204,7 @@ pub fn dispatch(record: &Record) {
     global().log(record);
 }
 
-/// `level=info msg=...` のような logfmt の 1 行を生成する。先頭は常に `ts level target msg`、以降 `fields` を順に出力する。
+/// `level=info msg=...` のような logfmt の1行を生成する。先頭は常に `ts level target msg`、以降 `fields` を順に出力する。
 /// ブロック（`block`）では、見出しの行の後に改行と本体を続ける。
 pub fn format(record: &Record, ts: SystemTime) -> String {
     let mut out = String::with_capacity(96);
@@ -286,7 +286,7 @@ fn push_value(out: &mut String, value: &str) {
     out.push('"');
 }
 
-/// UTC の RFC 3339 形式（ミリ秒精度）。`2026-10-13T09:00:00.123Z`。エポック以前は 1970-01-01 にクランプする。
+/// UTC の RFC3339 形式（ミリ秒精度）。`2026-10-13T09:00:00.123Z`。エポック以前は 1970-01-01 にクランプする。
 fn rfc3339_millis(ts: SystemTime) -> String {
     let d = ts.duration_since(UNIX_EPOCH).unwrap_or_default();
     let secs = d.as_secs();
@@ -322,7 +322,7 @@ struct Bridge;
 static BRIDGE: Bridge = Bridge;
 
 /// 内部の都合を info・warn で記録する外部クレート（D-Bus の zbus、クリップボードの arboard など）。error 未満は
-/// debug として扱う。arboard は、Wayland の data-control が無いコンポジタ（GNOME など）で、`Clipboard::new` のたびに
+/// debug として扱う。`arboard` は、Wayland の data-control がないコンポジター（GNOME など）で、`Clipboard::new` のたびに
 /// X11 へ切り替えた旨を warn で記録する。選択の読み取りが押すたびに呼ぶため、そのままでは同じ警告が並ぶ。
 const CHATTY: &[&str] = &["zbus", "arboard"];
 
@@ -387,7 +387,7 @@ fn to_log_filter(l: Level) -> log::LevelFilter {
 // ---- マクロ ----
 
 /// `logger::log!(Level::Info, "msg", key = value, key = ?debug_value)`。
-/// `key = expr` は `Display`、`key = ?expr` は `Debug` で整形する。レベルでフィルタリングされた場合はフィールドを評価しない。
+/// `key = expr` は `Display`、`key = ?expr` は `Debug` で整形する。レベルでフィルター処理された場合はフィールドを評価しない。
 #[macro_export]
 macro_rules! log {
     ($level:expr, $msg:expr $(, $($rest:tt)*)?) => {{

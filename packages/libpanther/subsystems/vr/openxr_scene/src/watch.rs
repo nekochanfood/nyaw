@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-/// 探し直しの間隔。`/proc` を読むため重く、ゲームの起動と終了には 2 秒の遅れで足りる。
+/// 再検索の間隔。`/proc` を読むため重く、ゲームの起動と終了には2秒の遅延で足りる。
 const REFRESH: Duration = Duration::from_secs(2);
 
 /// 停止時に解除を再試行する上限時間。過ぎたら諦めて終わる（次の起動時の残存解除で戻す）。
@@ -135,7 +135,7 @@ fn clear_leftover(probe: &mut Option<Box<dyn PrimaryProbe>>) {
     probe.clear_leftover_input_block();
 }
 
-/// `/proc/<pid>/maps` の本文のうち、ランタイムのライブラリ（`libopenxr_*.so`。ローダーは除く）のパス。
+/// `/proc/<pid>/maps` の本文のうち、ランタイムのライブラリー（`libopenxr_*.so`。ローダーは除く）のパス。
 pub(crate) fn runtime_library(maps: &str) -> Option<PathBuf> {
     maps.lines().find_map(|line| {
         let path = line.split_whitespace().nth(5)?;
@@ -147,7 +147,7 @@ pub(crate) fn runtime_library(maps: &str) -> Option<PathBuf> {
     })
 }
 
-/// `maps` が、ファイル名が `library` のライブラリを読み込んでいるか。
+/// `maps` が、ファイル名が `library` のライブラリーを読み込んでいるか。
 fn maps_library(maps: &str, library: &str) -> bool {
     maps.lines()
         .filter_map(|line| line.split_whitespace().nth(5))

@@ -1,13 +1,13 @@
-//! スクロールバー。パネルの中身があふれた軸（縦・横）にだけ出る。
+//! スクロールバー。パネルのコンテンツがあふれた軸（縦・横）にのみ表示する。
 //!
-//! - 端が丸い丸棒。ふだんは [`scrollbar::THIN`] の細さで端に寄り、カーソルが触れる（トラックの帯の上・ドラッグ中）と
+//! - 端が丸い棒。通常は [`scrollbar::THIN`] の細さで端に寄り、カーソルが触れる（トラック帯の上・ドラッグ中）と
 //!   [`scrollbar::THICK`] まで厚みを取り戻す。
 //! - 色は平常 / ホバー / 押下（ドラッグ）で変わる（`track` → `neutral_solid_hover` → `neutral_text_low`）。
-//! - 中身が端で引っ張られている間（[`elastic`]）、棒が端で押しつぶされて縮み、戻る（[`Scrollbars::pulled_by`]）。
-//! - 棒を掴んで動かす・トラックを押すとその位置へ飛ぶ。
-//! - ふだんは見えない。スクロールした・トラックの帯に触れた・掴んだ・引っ張ったときに現れ、止まって [`LINGER`] 経つと消える。
+//! - コンテンツが端で引っ張られている間（[`elastic`]）、棒が端で押しつぶされて縮み、戻る（[`Scrollbars::pulled_by`]）。
+//! - 棒をドラッグする、またはトラックを押すとその位置へ移動する。
+//! - 通常は非表示。スクロール・トラック帯へのホバー・ドラッグ・オーバースクロール時に現れ、静止して [`LINGER`] 経過すると消える。
 //!
-//! 使い方: スクロールする要素（`overflow_*_scroll` + `track_scroll(&handle)`）と同じ大きさの `relative()` な入れ物に、
+//! 使い方: スクロールする要素（`overflow_*_scroll` + `track_scroll(&handle)`）と同じ大きさの `relative()` なコンテナに、
 //! 兄弟として重ねる。
 //! ```ignore
 //! div().relative().size_full()
@@ -15,8 +15,8 @@
 //!     .child(scrollbars(&theme, "list-bars", &handle))
 //! ```
 //!
-//! 見えている行だけを作る gpui の `list` にも付けられる（`handle` の代わりに `&ListState`。[`Scroll`]）。
-//! そのときは [`elastic`] で `list` を包む（中身ではなく一覧ごと引っ張る）。
+//! 可視行のみを生成する GPUI の `list` にも付けられる（`handle` の代わりに `&ListState`。[`Scroll`]）。
+//! そのときは [`elastic`] で `list` を包む（子要素ではなく一覧ごと引っ張る）。
 
 use std::{
     rc::Rc,
@@ -35,7 +35,7 @@ use super::{Fade, keep_drawing};
 use crate::animation::{Motion as Kind, Transition};
 use crate::{Theme, radius, scrollbar as spec};
 
-/// 中身がこれだけ（px）引っ張られると、棒の押しつぶしが最大になる。
+/// コンテンツがこれだけ（px）引っ張られると、棒の押しつぶしが最大になる。
 const SQUASH_RANGE: f32 = 48.0;
 /// 引っ張りの重さ。伸びるほど重くなり（対数）、上限はない。`PULL_SOFT` は重くなり始める目安（px）、
 /// `PULL_GRIP` は伸び始めの追従（1 = 指と同じだけ動く）。
@@ -45,7 +45,7 @@ const PULL_GRIP: f32 = 0.6;
 const RELEASE_TAU: f32 = 0.11;
 /// ホイールが止まって、これだけ経つと離したとみなす。
 const HOLD_WHEEL: Duration = Duration::from_millis(120);
-/// 終わりの合図が無い指の入力（トラックパッドなど）が止まって、これだけ経つと離したとみなす。
+/// 終了シグナルが無い指の入力（トラックパッド等）が止まって、これだけ経つと離したとみなす。
 const HOLD_PIXELS: Duration = Duration::from_millis(250);
 /// 動きが止まってから棒が消え始めるまで。
 const LINGER: Duration = Duration::from_millis(1000);
@@ -115,12 +115,12 @@ struct Bar {
 #[derive(Clone, Copy)]
 struct State {
     bars: [Bar; 2],
-    /// 直近の描画で出していた軸。レイアウト後に変わったら描き直す。
+    /// 直近の描画で表示していた軸。レイアウト後に変わったら再描画する。
     shown: [bool; 2],
 }
 
-/// スクロールの位置を持つもの: 普通のスクロール要素（`track_scroll` の [`ScrollHandle`]）か、見えている行だけを作る
-/// gpui の `list`（[`ListState`]。縦だけ）。オフセットはどちらも負（中身が上・左へずれた量）。
+/// スクロール位置を保持するもの: 通常のスクロール要素（`track_scroll` の [`ScrollHandle`]）か、可視行のみを生成する
+/// GPUI の `list`（[`ListState`]。縦のみ）。オフセットはどちらも負（コンテンツが上・左へずれた量）。
 #[derive(Clone)]
 pub enum Scroll {
     Handle(ScrollHandle),
@@ -207,14 +207,14 @@ fn set_offset(handle: &Scroll, axis: Axis, v: f32) {
     handle.set_offset(o);
 }
 
-/// 斜めにも滑らかに動くスクロール領域にする。gpui は既定で、縦横が同時に動くとき大きい側の軸だけを使うので、
+/// 斜めにも滑らかに動くスクロール領域にする。GPUI は既定で縦横が同時に動くとき大きい側の軸のみを使うため、
 /// 縦横ともあふれる領域で斜めや円を描くとカクつく。縦横ともスクロールする要素にはこれを通す。
 pub fn free_scroll<E: Styled>(mut element: E) -> E {
     element.style().allow_concurrent_scroll = Some(true);
     element
 }
 
-/// ホイール（や指のスライド）の、軸ごとの動き量（gpui と同じ割り当て: 横だけあふれているときは縦のホイールも横を動かす）。
+/// ホイール（や指のスライド）の軸ごとの移動量（GPUI と同じ割り当て: 横のみあふれているときは縦ホイールも横を動かす）。
 fn axis_deltas(handle: &Scroll, e: &ScrollWheelEvent, window: &Window) -> [f32; 2] {
     let d = e.delta.pixel_delta(window.line_height());
     let (dx, dy) = (f32::from(d.x), f32::from(d.y));
@@ -238,7 +238,7 @@ fn at_edge(handle: &Scroll, axis: Axis, d: f32) -> bool {
     max >= 1.0 && ((off >= -0.5 && d > 0.0) || (off <= -max + 0.5 && d < 0.0))
 }
 
-/// いまの中身の引っ張り量（軸ごとの px。`elastic` の id ごと）。棒の押しつぶしがこれを見る。
+/// 現在のコンテンツの引っ張り量（軸ごとの px。`elastic` の ID ごと）。棒の押しつぶしがこれを参照する。
 #[derive(Default)]
 struct Pulls(std::collections::HashMap<&'static str, [f32; 2]>);
 
@@ -248,18 +248,18 @@ impl gpui::Global for Pulls {}
 #[derive(Clone, Copy)]
 enum Pull {
     /// 引っ張っている。`idle` の間、新しい入力が無ければ離したとみなす
-    /// （マウスのホイールに離す合図は無い。タッチは終わりの合図が来るまで保持する）。
+    /// （マウスのホイールに終了シグナルは無い。タッチは終了シグナルが来るまで保持する）。
     Held {
         value: f32,
         last: Instant,
-        /// `None` は離す合図が来るまで保持する（タッチ）。
+        /// `None` は終了シグナルが来るまで保持する（タッチ）。
         idle: Option<Duration>,
     },
-    /// 戻っている（落ち着いていれば `from` = 0）。`from` は離した時点の伸び（px）。
+    /// 戻っている（収束していれば `from` = 0）。`from` は離した時点の伸び（px）。
     Release { from: f32, start: Instant },
 }
 
-/// 指（ホイール）の動きの積算 `raw` から、中身の伸び（px）を出す。伸びるほど重くなる。
+/// 指（ホイール）の移動量の積算 `raw` から、コンテンツの伸び（px）を求める。伸びるほど重くなる。
 fn stretch(raw: f32) -> f32 {
     raw.signum() * PULL_SOFT * (1.0 + PULL_GRIP * raw.abs() / PULL_SOFT).ln()
 }
@@ -269,7 +269,7 @@ fn unstretch(shown: f32) -> f32 {
     shown.signum() * PULL_SOFT / PULL_GRIP * ((shown.abs() / PULL_SOFT).exp() - 1.0)
 }
 
-/// 離したあとの伸び。速度 0 から動き出し（緩）、加速し（急）、尾を引いて着地する（緩）。振動はしない
+/// 離したあとの伸び。速度0から動き出し（緩）、加速し（急）、尾を引いて着地する（緩）。振動はしない
 /// （過減衰の端、臨界減衰: x(t) = x0 (1 + t/τ) e^(-t/τ)）。
 fn settle(from: f32, secs: f32) -> f32 {
     let u = secs / RELEASE_TAU;
@@ -281,7 +281,7 @@ fn settle(from: f32, secs: f32) -> f32 {
 #[derive(Clone, Copy)]
 struct ElasticState {
     pull: [Pull; 2],
-    /// 指がスライド中（始まりの合図から終わりの合図まで）。この間は手を止めても戻さない。
+    /// 指がスライド中（開始シグナルから終了シグナルまで）。この間は手を止めても戻さない。
     touching: bool,
 }
 
@@ -290,8 +290,8 @@ type OnWheel = Rc<dyn Fn(&ScrollWheelEvent, &mut Window, &mut App)>;
 /// 描画だけを `offset` ずらす。レイアウトは動かないので、スクロールの範囲や位置に影響しない
 /// （`top` などで動かすと、末尾側ではスクロール範囲が縮んで引っ張りが打ち消される）。
 ///
-/// ホイールの受け口もここに置く。中身と一緒にずれる要素に付けると、ポインタが端の空いた所へ出たときに届かなくなり、
-/// それ以上引っ張れなくなる。ずらす前の位置とスクロール領域の範囲で、ポインタが触れているかを見る。
+/// ホイールの受け口もここに置く。子要素と一緒にずれる要素に付けると、ポインターが端の空いた所へ出たときに届かなくなり、
+/// それ以上引っ張れなくなる。ずらす前の位置とスクロール領域の範囲で、ポインターが触れているか判定する。
 struct Shift {
     offset: Point<Pixels>,
     child: AnyElement,
@@ -367,7 +367,7 @@ impl Element for Shift {
         };
         if self.before_child {
             // ponytail: 一覧の中の入れ子のスクロール要素（claim_scroll）より先に受け取るので、一覧が端に着いているときは
-            // 内側を縦にスクロールしても一覧ごと引っ張る。困ったら claim_scroll を捕捉フェーズで印を付ける形にする。
+            // 内側を縦にスクロールしても一覧ごと引っ張る。困ったら `claim_scroll` をキャプチャーフェーズでマーカーを付ける形にする。
             self.child.paint(window, cx);
             register(window);
         } else {
@@ -406,10 +406,10 @@ impl Pull {
     }
 }
 
-/// 端で引っ張られる中身。スクロール要素の直下の子として、中身を包む。端に着いたままさらにスクロールすると、
-/// 中身がどこまでも（伸びるほど重くなりながら）引っ張られ、離す（タッチを離す・ホイールが止まる）と戻る。
+/// 端で引っ張られるコンテンツ。スクロール要素の直下の子として子要素を包む。端に着いたままさらにスクロールすると、
+/// コンテンツがどこまでも（伸びるほど重くなりながら）引っ張られ、離す（タッチを離す・ホイールが止まる）と戻る。
 /// 反対向きにスクロールすれば、引っ張りが先に戻ってからスクロールする。
-/// 中身は少なくともビューポートの大きさになる（どこをポインタが指していても受け取れるように）。
+/// コンテンツは少なくともビューポートの大きさになる（どこをポインターが指していても受け取れるように）。
 #[derive(IntoElement)]
 pub struct Elastic {
     id: &'static str,
@@ -468,7 +468,7 @@ impl RenderOnce for Elastic {
         if moving {
             keep_drawing(window, cx);
         }
-        // 子はホイールを中身より先に受け取る（スクロールする前の状態で見られる）。
+        // 子はホイールを子要素より先に受け取る（スクロールする前の状態で見られる）。
         let on_wheel = Rc::new(
             move |e: &ScrollWheelEvent, window: &mut Window, cx: &mut App| {
                 if !crate::drive::animated(cx) {
@@ -479,7 +479,7 @@ impl RenderOnce for Elastic {
                 let ds = axis_deltas(&handle, e, window);
                 let mut used = false;
                 state.update(cx, |s, _| {
-                    // 指のスライドは始まりと終わりの合図がある。ない入力（ホイール・トラックパッド）は止まったら離したとみなす。
+                    // 指のスライドは開始と終了のシグナルがある。無い入力（ホイール・トラックパッド）は止まったら離したとみなす。
                     match e.touch_phase {
                         TouchPhase::Started => s.touching = true,
                         _ if ended => s.touching = false,
@@ -516,7 +516,7 @@ impl RenderOnce for Elastic {
                     }
                 });
                 if used {
-                    // 引っ張っている間は中身をスクロールさせず、外側にも流さない。
+                    // 引っ張っている間は子要素をスクロールさせず、外側にも伝播させない。
                     cx.stop_propagation();
                     window.refresh();
                 }
@@ -531,9 +531,9 @@ impl RenderOnce for Elastic {
     }
 }
 
-/// 入れ子のスクロール要素のうち、内側の要素にこれを通す。gpui はポインタの下にあるスクロール要素すべてに同じホイールを配るので、
-/// 通さないと内側と外側が同時に動いて操作しづらい。通すと、ポインタが触れている最も内側のあふれる要素だけが受け取る
-/// （内側が端に着いていても外側へは流さない）。`handle` はその要素の `track_scroll` と同じもの。
+/// 入れ子のスクロール要素のうち、内側の要素に適用する。GPUI はポインターの下にあるスクロール要素すべてに同じホイールイベントを配るため、
+/// 適用しないと内側と外側が同時に動いて操作しづらい。適用すると、ポインターが触れている最も内側のあふれる要素のみが受け取る
+/// （内側が端に着いていても外側へは伝播させない）。`handle` はその要素の `track_scroll` と同じもの。
 pub fn claim_scroll<E: InteractiveElement>(element: E, handle: impl Into<Scroll>) -> E {
     let handle = handle.into();
     element.on_scroll_wheel(move |e, window, cx| {
@@ -541,7 +541,7 @@ pub fn claim_scroll<E: InteractiveElement>(element: E, handle: impl Into<Scroll>
         let (dx, dy) = (f32::from(d.x) != 0.0, f32::from(d.y) != 0.0);
         let m = handle.max_offset();
         let (sx, sy) = (f32::from(m.x) >= 1.0, f32::from(m.y) >= 1.0);
-        // 横だけあふれる要素は縦のホイールも横に受ける（gpui と同じ）。
+        // 横だけあふれる要素は縦のホイールも横に受ける（GPUI と同じ）。
         if (dx && sx) || (dy && (sx || sy)) {
             cx.stop_propagation();
         }
@@ -582,7 +582,7 @@ pub fn scrollbars(
 }
 
 impl Scrollbars {
-    /// 中身を包む [`elastic`] の id。中身が端で引っ張られている間、棒が押しつぶされる。
+    /// コンテンツを包む [`elastic`] の ID。コンテンツが端で引っ張られている間、棒が押しつぶされる。
     pub fn pulled_by(mut self, elastic: &'static str) -> Self {
         self.pull = Some(elastic);
         self
@@ -737,7 +737,7 @@ impl RenderOnce for Scrollbars {
                 let (state, handle) = (state.clone(), handle.clone());
                 move |e: &ScrollWheelEvent, window: &mut Window, cx: &mut App| {
                     let ScrollDelta::Pixels(d) = e.delta else {
-                        return; // ホイールの目盛りは中身をスクロールする。
+                        return; // ホイールの目盛りはコンテンツをスクロールする。
                     };
                     let d = f32::from(if v { d.y } else { d.x });
                     match e.touch_phase {
@@ -750,11 +750,11 @@ impl RenderOnce for Scrollbars {
                             if d == 0.0 || free <= 0.0 {
                                 return;
                             }
-                            // 指が d 動くと棒も d 動く。中身はその max / free 倍、逆向きに進む。
+                            // 指が d 動くと棒も d 動く。コンテンツはその max / free 倍、逆向きに進む。
                             set_offset(&handle, axis, (off - d * max / free).clamp(-max, 0.0));
                             state.update(cx, |s, _| s.bars[i].slide = true);
                         }
-                        // 終わり（惰性も含む）。中身を惰性で流さない。
+                        // 終了（惰性も含む）。コンテンツを惰性で流さない。
                         _ => state.update(cx, |s, _| s.bars[i].slide = false),
                     }
                     window.refresh();
@@ -811,7 +811,7 @@ impl RenderOnce for Scrollbars {
             keep_drawing(window, cx);
         }
 
-        // 描画後の仕事: レイアウトで出る軸が変わったら描き直す。掴んでいる間はウィンドウのどこでもカーソルに追従する。
+        // 描画後の処理: レイアウトで表示される軸が変わったら再描画する。ドラッグ中はウィンドウのどこでもカーソルに追従する。
         let watch = {
             let (state, handle) = (state.clone(), handle.clone());
             canvas(
@@ -863,7 +863,7 @@ mod tests {
 
     #[test]
     fn thumb_spans_the_track_in_proportion() {
-        // ビューポート 100、中身 200（あふれ 100）→ 棒は半分。
+        // ビューポート100、コンテンツ200（あふれ100）→ 棒は半分。
         let t = thumb(100.0, 100.0, 0.0, 0.0, 0.0, 0.0).unwrap();
         assert_eq!(t.track, 100.0 - 2.0 * spec::MARGIN);
         assert!((t.len - t.track / 2.0).abs() < 1e-3);

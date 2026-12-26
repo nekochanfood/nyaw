@@ -87,7 +87,7 @@ fn os_cursor_replaces_the_cursor_at_its_hotspot() {
             .position
             .abs_diff_eq(Vec3::new(0.0, 0.0, -1.0 + CURSOR_LIFT), 1e-5)
     );
-    // 1px を 128 倍に拡大。ホットスポット（左上画素の角）がテクスチャ中心に配置される。
+    // 1px を128倍に拡大。ホットスポット（左上ピクセルの角）がテクスチャー中心に配置される。
     let t = os.texture.as_ref().unwrap();
     assert_eq!((t.width, t.height), (512, 512));
     let at = |x: usize, y: usize| &t.rgba[(y * 512 + x) * 4..][..4];
@@ -134,7 +134,7 @@ fn os_cursor_replaces_the_cursor_at_its_hotspot() {
     assert!(!vr.backend.overlays.last().unwrap().visible);
 }
 
-/// 非表示ポインタは最終表示位置に残存しても不可視扱い（再描画しない）。
+/// 非表示ポインターは最終表示位置に残存しても不可視扱い（再描画しない）。
 #[test]
 fn hidden_pointer_is_not_in_view() {
     let (mut vr, mut ov, _, cursor) = with_pointers();
@@ -150,7 +150,7 @@ fn hidden_pointer_is_not_in_view() {
 fn laser_stops_short_of_hit_and_cursor_floats_in_front_of_panel() {
     let (mut vr, mut ov, laser, cursor) = with_pointers();
     controller(&mut vr, Pose::IDENTITY, &[]);
-    // ポインタパネルはレーザー手前にあってもヒット対象外。
+    // ポインターパネルはレーザー手前にあっても交差対象外。
     assert_eq!(
         kinds(&ov.tick(&mut vr)),
         [PointerEvent::Move {
@@ -194,7 +194,7 @@ fn laser_keeps_its_thickness_and_cursor_its_apparent_size() {
     assert_eq!(vr.backend.overlays[laser].height_m, Some(0.02));
     controller(&mut vr, Pose::IDENTITY, &[]);
     ov.tick(&mut vr);
-    // 頭（原点）から 1m 先のカーソルは基準サイズ、2m 先なら 2 倍。
+    // 頭（原点）から 1m 先のポインターは基準サイズ、2m 先なら2倍。
     let near = vr.backend.overlays[cursor].width_m;
     assert!((near - 0.02).abs() < 1e-5, "{near}");
     vr.backend.frame.hmd = at(0.0, 0.0, 1.0);
@@ -271,7 +271,7 @@ fn carry_visual_follows_the_controller_and_hides_the_cursor() {
     // 頭からの距離に比例する。
     let far = c.pose.position.distance(ov.hmd().position);
     assert!(c.visible && (c.width_m - 0.25 * far).abs() < 1e-5);
-    // パネルの面ではなく、コントローラの前（指定の距離）にある。
+    // パネルの面ではなく、コントローラーの前（指定の距離）にある。
     assert!(c.pose.position.abs_diff_eq(Vec3::new(0.0, 0.0, -0.9), 1e-5));
     assert!(!vr.backend.overlays[cursor].visible);
     ov.set_carry(Hand::Right, None);
@@ -279,7 +279,7 @@ fn carry_visual_follows_the_controller_and_hides_the_cursor() {
     assert!(!vr.backend.overlays[carry].visible && vr.backend.overlays[cursor].visible);
 }
 
-/// 別の配信パネルの上では転送表示はその面に張り付き、行き先が無ければ（ゲームへ送るとき）指先に浮く。
+/// 別のミラーリングパネルの上では転送表示はその面に吸着し、行き先が無ければ（ゲームへ送るとき）指先に浮く。
 #[test]
 fn carry_sticks_to_the_destination_panel_and_floats_elsewhere() {
     let (mut vr, mut ov, _, _) = with_pointers();
@@ -302,7 +302,7 @@ fn carry_sticks_to_the_destination_panel_and_floats_elsewhere() {
         )
         .unwrap();
     ov.set_pointer(&mut vr.backend, drag, Hand::Right, Pointer::Drag);
-    // 手は行き先の正面 (x=1.5) から -Z を指す。頭からの距離は行き先面まで 2m。
+    // 手は行き先の正面 (`x=1.5`) から `-Z` を指す。頭からの距離は行き先面まで 2m。
     controller(
         &mut vr,
         Pose::new(Vec3::new(1.5, 0.0, 0.0), Quat::IDENTITY),
@@ -333,7 +333,7 @@ fn carry_sticks_to_the_destination_panel_and_floats_elsewhere() {
         "見かけの大きさは頭からの距離で保つ: {}",
         d.width_m
     );
-    // 行き先が無ければ、コントローラの 1m 前に浮く。
+    // 行き先が無ければ、コントローラーの 1m 前に浮く。
     ov.set_carry(
         Hand::Right,
         Some(Carry {
@@ -455,7 +455,7 @@ fn missing_panel_hides_laser_and_cursor() {
 #[test]
 fn hidden_laser_fades_out_stays_on_its_panel_and_comes_back() {
     let (mut vr, mut ov, laser, cursor) = with_pointers();
-    // 正面は setup の幅 1m のパネル。その右隣にもう 1 枚置き、そちらへ向けた姿勢を作る。
+    // 正面は `setup` の幅 1m のパネル。その右隣にもう1枚置き、そちらへ向けた姿勢を作る。
     let own = 0;
     let other = ov
         .add_panel(

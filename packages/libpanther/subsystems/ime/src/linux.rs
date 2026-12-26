@@ -46,16 +46,16 @@ const CONTEXT: &str = "org.fcitx.Fcitx.InputContext1";
 const CALL_TIMEOUT: Duration = Duration::from_secs(5);
 /// fcitx5 が起動するまで待つ上限。
 const START_TIMEOUT: Duration = Duration::from_secs(30);
-/// 終了を頼んでから、強制的に終了させるまでの時間。fcitx5 は終了するときに辞書を書き出す。
+/// 終了を要求してから、強制的に終了させるまでの時間。fcitx5 は終了するときに辞書を書き出す。
 const STOP_TIMEOUT: Duration = Duration::from_secs(2);
 /// fcitx5 を終了させた後、D-Bus（`dbus-daemon`）を強制的に終了させるまでの時間。D-Bus は書き出すものを持たない。fcitx5 の
-/// [`STOP_TIMEOUT`] と合わせて、[`Ime`](super::Ime) の待つ 3 秒に収める。
+/// [`STOP_TIMEOUT`] と合わせて、[`Ime`](super::Ime) の待つ3秒に収める。
 const BUS_STOP_TIMEOUT: Duration = Duration::from_millis(500);
 /// 起動を待つ間と、応答を待つ呼び出しの間に、[`Ime`](super::Ime) のドロップ（`stop`）と起動の期限を見る間隔。
 const STOP_POLL: Duration = Duration::from_millis(20);
 
 /// fcitx5 に伝える、このアプリができること（fcitx の `CapabilityFlag`）。変換中の文字列（書式付き）と候補を自分で表示し、
-/// 打鍵の結果を打鍵の返答の中で受け取る。
+/// キー入力の結果をキー入力の返答の中で受け取る。
 const CAPABILITIES: u64 = 1 << 1 | 1 << 4 | 1 << 37 | 1 << 39;
 /// 打った字を覚えないよう求める（fcitx の `CapabilityFlag::Sensitive`）。
 const SENSITIVE: u64 = 1 << 36;
@@ -63,18 +63,18 @@ const SENSITIVE: u64 = 1 << 36;
 const HIGHLIGHT: i32 = 1 << 4;
 
 /// 入力モードを受け取るために、専用の D-Bus の中で名乗る名前。fcitx5 の `kimpanel` は、この名前の持ち主がいるときだけ、
-/// 使っているエンジンの様子を [`STATUS`] から知らせる。候補の表示は、今までどおり入力コンテキストに届く。
+/// 使っているエンジンの様子を [`STATUS`] から通知する。候補の表示は、今までどおり入力コンテキストに届く。
 const PANEL: &str = "org.kde.impanel";
 const STATUS: (&str, &str) = ("/kimpanel", "org.kde.kimpanel.inputmethod");
 
-/// 候補の字と説明を分けたまま知らせる fcitx5 のアドオン（`fcitx/panther.cpp`）。build.rs が実行ファイルの隣に置く。
+/// 候補の字と説明を分けたまま通知する fcitx5 のアドオン（`fcitx/panther.cpp`）。`build.rs` が実行ファイルの隣に置く。
 /// fcitx5 は字と説明をつなげて送るので、このアドオンが無ければ、説明は字と一緒に出る。
 const ADDON: &str = "fcitx5-panther";
-/// アドオンが知らせるシグナル（候補ごとに字、説明、間に空白を挟むか）。
+/// アドオンが通知するシグナル（候補ごとに字、説明、間に空白を挟むか）。
 const CANDIDATES: (&str, &str) = ("/candidates", "panther.Candidates");
 
 /// 使わないアドオン。表示とほかのアプリの入力の受け付けは要らない。`cloudpinyin` は、打った字を外部のサーバーへ送る。
-/// 変換エンジンは利用者が入れたものを使うので、使うものではなく使わないものを並べる。
+/// 変換エンジンはユーザーが入れたものを使うので、使うものではなく使わないものを並べる。
 const DISABLED: &str = "classicui,clipboard,cloudpinyin,fcitx4frontend,ibusfrontend,imselector,\
 notificationitem,notifications,virtualkeyboard,wayland,waylandim,xcb,xim";
 
@@ -91,7 +91,7 @@ DeactivateKeys=
 TogglePreedit=
 ";
 
-/// fcitx5 が自分で出す候補の窓や、使わないアドオンの設定。このアプリの表示は変わらないので、好みの項目に出さない。
+/// fcitx5 が自分で出す候補のウィンドウや、使わないアドオンの設定。このアプリの表示は変わらないので、好みの項目に出さない。
 const HIDDEN: [&str; 18] = [
     "BackspaceBehaviorOnPrediction",
     "Candidate Layout",
@@ -120,7 +120,7 @@ const SHARED: [&str; 4] = ["anthy", "chewing", "meltype", "mozc"];
 const DATA: &str = "fcitx5/data";
 
 type Text = Vec<(String, i32)>;
-/// アドオンが知らせる候補: 字、説明、間に空白を挟むか。
+/// アドオンが通知する候補: 字、説明、間に空白を挟むか。
 type Shown = (String, String, bool);
 /// `UpdateClientSideUI`: 変換中の文字列とカーソル、上下の補足、候補（番号と文字列）、選んでいる候補、並べる向き、
 /// 前と次のページの有無。
@@ -136,7 +136,7 @@ type Panel = (
     bool,
 );
 
-/// 起動の結果。ワーカー（[`Fcitx::start`]）と見張りのスレッド（[`watch`]）のうち、先に決めた方だけが起動中から変える。
+/// 起動の結果。ワーカー（[`Fcitx::start`]）と監視スレッド（[`watch`]）のうち、先に決めた方だけが起動中から変える。
 struct Start {
     state: AtomicU8,
     deadline: Instant,
@@ -184,17 +184,17 @@ impl Start {
     }
 }
 
-/// 起動したプロセス。ドロップすると終了させる。終了を頼むスレッド（[`watch`]）と共有する。
+/// 起動したプロセス。ドロップすると終了させる。終了を要求するスレッド（[`watch`]）と共有する。
 struct Process {
     child: Arc<Mutex<Child>>,
-    /// 起動の期限を過ぎて失敗したら、終了を頼まずに強制的に終了させる。
+    /// 起動の期限を過ぎて失敗したら、終了を要求せずに強制的に終了させる。
     start: Option<Arc<Start>>,
-    /// ドロップで終了を頼んでから、強制的に終了させるまでの時間。
+    /// ドロップで終了を要求してから、強制的に終了させるまでの時間。
     grace: Duration,
 }
 
 impl Process {
-    /// `command` を起動する。このアプリが落ちたときは、カーネルが終了させる。ドロップでは終了を頼み、`grace` のうちに
+    /// `command` を起動する。このアプリが落ちたときは、カーネルが終了させる。ドロップでは終了を要求し、`grace` のうちに
     /// 終わらなければ強制的に終了させる。`start` の期限を過ぎて起動に失敗したら、ドロップで待たずに強制的に終了させる。
     fn spawn(
         command: &mut Command,
@@ -267,14 +267,14 @@ unsafe fn keep(fd: RawFd, parent: libc::pid_t) -> ! {
 }
 
 /// `fd` のほかのファイルをすべて閉じる。`close_range`（Linux 5.9 以降）が無ければ、開いているファイルの一覧
-/// （`/proc/self/fd`）を読んで閉じる。一覧も読めなければ、番号の順に 1 つずつ閉じる。
+/// （`/proc/self/fd`）を読んで閉じる。一覧も読めなければ、番号の順に1つずつ閉じる。
 ///
 /// # Safety
 ///
 /// ほかのスレッドの無い、fork した子で呼ぶ。
 unsafe fn close_except(fd: RawFd) {
     let fd = fd as libc::c_uint;
-    // SAFETY: 引数は数だけで、メモリを渡さない。
+    // SAFETY: 引数は数だけで、メモリーを渡さない。
     let range = |first: libc::c_uint, last: libc::c_uint| unsafe {
         first > last || libc::syscall(libc::SYS_close_range, first, last, 0 as libc::c_uint) == 0
     };
@@ -292,15 +292,15 @@ unsafe fn close_except(fd: RawFd) {
     unsafe { close_numbered(fd as RawFd) };
 }
 
-/// `keep` のほかのファイルを、番号の順に 1 つずつ閉じる。番号は、開ける数の上限と、Linux が既定で許す番号の上限
-/// （`fs.nr_open` の既定の 1048576）の大きい方まで試す。上限を下げても、それより大きい番号のファイルは開いたままのためである。
+/// `keep` のほかのファイルを、番号の順に1つずつ閉じる。番号は、開ける数の上限と、Linux が既定で許す番号の上限
+/// （`fs.nr_open` の既定の1048576）の大きい方まで試す。上限を下げても、それより大きい番号のファイルは開いたままのためである。
 ///
 /// # Safety
 ///
 /// ほかのスレッドの無い、fork した子で呼ぶ。
 unsafe fn close_numbered(keep: RawFd) {
     const NR_OPEN: libc::rlim_t = 1 << 20;
-    // SAFETY: `rlimit` は、すべて 0 でも正しい値で、`getrlimit` が書き込む。
+    // SAFETY: `rlimit` は、すべて0でも正しい値で、`getrlimit` が書き込む。
     let mut limit: libc::rlimit = unsafe { std::mem::zeroed() };
     let max = match unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } {
         0 => limit.rlim_cur.max(limit.rlim_max).max(NR_OPEN),
@@ -317,9 +317,9 @@ unsafe fn close_numbered(keep: RawFd) {
 ///
 /// # Safety
 ///
-/// ほかのスレッドの無い、fork した子で呼ぶ。非同期シグナル安全なシステムコールだけを呼び、メモリを確保しない。
+/// ほかのスレッドの無い、fork した子で呼ぶ。非同期シグナル安全なシステムコールだけを呼び、メモリーを確保しない。
 unsafe fn close_listed(keep: RawFd) -> bool {
-    // SAFETY: 終端の 0 を持つ文字列を渡す。
+    // SAFETY: 終端の0を持つ文字列を渡す。
     let dir = unsafe {
         libc::open(
             c"/proc/self/fd".as_ptr(),
@@ -330,9 +330,9 @@ unsafe fn close_listed(keep: RawFd) -> bool {
         return false;
     }
     let mut buf = [0u8; 4096];
-    // 読みながら閉じると一覧が変わるので、閉じるものが無くなるまで、初めから読み直す。
+    // 読みながら閉じると一覧が変わるので、閉じるものが無くなるまで、初めから再読み込みする。
     loop {
-        // SAFETY: 引数は数だけで、メモリを渡さない。
+        // SAFETY: 引数は数だけで、メモリーを渡さない。
         if unsafe { libc::lseek(dir, 0, libc::SEEK_SET) } < 0 {
             // SAFETY: 自分で開いたファイルを閉じる。
             unsafe { libc::close(dir) };
@@ -351,7 +351,7 @@ unsafe fn close_listed(keep: RawFd) -> bool {
                 }
                 break;
             }
-            // `linux_dirent64` は、長さ（16 バイト目から 2 バイト）、種類（18 バイト目）、名前（19 バイト目から、0 で終わる）。
+            // `linux_dirent64` は、長さ（16バイト目から2バイト）、種類（18バイト目）、名前（19バイト目から、0で終わる）。
             let mut at = 0;
             while at + 19 < n as usize {
                 let len = u16::from_ne_bytes([buf[at + 16], buf[at + 17]]) as usize;
@@ -393,7 +393,7 @@ fn lock(child: &Mutex<Child>) -> MutexGuard<'_, Child> {
     child.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// まだ終了していなければ、終了を頼む（SIGTERM）。終了していれば `false`。
+/// まだ終了していなければ、終了を要求する（SIGTERM）。終了していれば `false`。
 fn terminate(child: &mut Child) -> bool {
     if !matches!(child.try_wait(), Ok(None)) {
         return false;
@@ -442,7 +442,7 @@ fn kill(child: &Weak<Mutex<Child>>) {
     }
 }
 
-/// 終了を頼み、`limit` のうちに終了しなければ強制的に終了させる。fcitx5 が応答していなくても（SIGTERM は fcitx5 の
+/// 終了を要求し、`limit` のうちに終了しなければ強制的に終了させる。fcitx5 が応答していなくても（SIGTERM は fcitx5 の
 /// イベントループで処理される）、この時間で終わる。
 fn stop_within(child: &Weak<Mutex<Child>>, limit: Duration) {
     let Some(strong) = child.upgrade() else {
@@ -467,8 +467,8 @@ fn stop_within(child: &Weak<Mutex<Child>>, limit: Duration) {
 /// 応答を待っている途中でも、待っている呼び出しを戻す。終了した fcitx5 を待っていた呼び出しは D-Bus（`dbus-daemon`）から
 /// エラーで返り、閉じた D-Bus を待っていた呼び出しも戻るので、ワーカーは [`CALL_TIMEOUT`] を待たずに次へ進める。
 ///
-/// - `stop` が立ったら、fcitx5 に終了を頼み、[`STOP_TIMEOUT`] のうちに終わらなければ強制的に終了させる。続けて D-Bus にも
-///   終了を頼み、[`BUS_STOP_TIMEOUT`] のうちに終わらなければ強制的に終了させる。D-Bus との接続（認証を含む）を待っている
+/// - `stop` が立ったら、fcitx5 に終了を要求し、[`STOP_TIMEOUT`] のうちに終わらなければ強制的に終了させる。続けて D-Bus にも
+///   終了を要求し、[`BUS_STOP_TIMEOUT`] のうちに終わらなければ強制的に終了させる。D-Bus との接続（認証を含む）を待っている
 ///   呼び出しも、これで戻る。
 /// - 起動を終える前に `start` の期限を過ぎたら、起動をあきらめて fcitx5 と D-Bus を強制的に終了させる。
 ///
@@ -546,7 +546,7 @@ pub(crate) fn learned(dir: &Path, engine: Option<&str>) -> Result<Vec<PathBuf>> 
     Ok(match engine {
         None => vec![data],
         Some("shuangpin") => vec![data.join("pinyin")],
-        // 入力方式ごとの辞書（`build`）は、作り直すのに時間がかかるので残す。
+        // 入力方式ごとの辞書（`build`）は、再生成するのに時間がかかるので残す。
         Some("rime") => {
             let files = match std::fs::read_dir(data.join("rime")) {
                 Ok(files) => files,
@@ -612,7 +612,7 @@ fn choices(values: &Fields, types: &[(String, Vec<Field>)], name: &str, path: &s
             if types.iter().any(|(n, _)| n == kind) && kind != name {
                 return choices(&fields(value), types, kind, &format!("{path}{id}/"));
             }
-            // 選べる値は、0 から始まる番号をキーにして並ぶ。
+            // 選べる値は、0から始まる番号をキーにして並ぶ。
             let list = |note| {
                 let list = notes.get(note).map(fields).unwrap_or_default();
                 let items = (0..).map_while(|i: usize| string(list.get(&i.to_string())?));
@@ -645,7 +645,7 @@ pub(crate) struct Fcitx {
     bus: Connection,
     messages: MessageIterator,
     context: OwnedObjectPath,
-    /// 使っているエンジン。選べなかったときは空で、打鍵をどれも使わない。
+    /// 使っているエンジン。選べなかったときは空で、キー入力をどれも使わない。
     engine: String,
     /// fcitx5 に伝えてある [`CAPABILITIES`]。覚えない入力では [`SENSITIVE`] も付ける。
     capabilities: u64,
@@ -654,7 +654,7 @@ pub(crate) struct Fcitx {
     cursor: i32,
     mode: Option<Mode>,
     panel: Panel,
-    /// アドオンが最後に知らせた候補（[`candidates`]）。
+    /// アドオンが最後に通知した候補（[`candidates`]）。
     words: Vec<Shown>,
     /// 最後の呼び出しの間に `panel` が届いた。
     panel_changed: bool,
@@ -662,7 +662,7 @@ pub(crate) struct Fcitx {
     late: String,
     late_changed: bool,
     late_panel: bool,
-    /// 読み込んだページの候補（候補が無くても 1 ページある）と、fcitx5 が今見せているページ。
+    /// 読み込んだページの候補（候補が無くても1ページある）と、fcitx5 が今見せているページ。
     pages: Vec<Vec<(String, String)>>,
     page: usize,
     /// 読み込んだ最後のページの後に、まだ候補がある。
@@ -681,13 +681,13 @@ pub(crate) fn writable(key: &str, word: &Word) -> bool {
     key != "pinyin" || !(word.text.starts_with('#') && word.text.contains('$'))
 }
 
-/// fcitx5 の拼音の辞書（`customphrase`）の 1 行。書けない単語（[`writable`]）は `None`。
+/// fcitx5 の拼音の辞書（`customphrase`）の1行。書けない単語（[`writable`]）は `None`。
 fn custom_phrase(word: &Word) -> Option<String> {
     if !writable("pinyin", word) {
         logger::warn!("a word starting with # and containing $ cannot be written for fcitx5");
         return None;
     }
-    // `#` で始まる単語は `#` をもう 1 つ付けて、fcitx5 に外された後に元の字が残るようにする。
+    // `#` で始まる単語は `#` をもう1つ付けて、fcitx5 に外された後に元の字が残るようにする。
     let text = match word.text.starts_with('#') {
         true => format!("#{}", word.text),
         false => word.text.clone(),
@@ -710,7 +710,7 @@ impl Fcitx {
         let store = Store::load_or_default(dir);
         let phrases = store.words("pinyin").iter();
         let phrases = phrases.filter_map(custom_phrase);
-        // 書けなくても、拼音の辞書を使わないエンジンは使えるので起動する。拼音と双拼の設定で知らせる。
+        // 書けなくても、拼音の辞書を使わないエンジンは使えるので起動する。拼音と双拼の設定で通知する。
         let phrases = os::replace_private_file(
             &dir.join(DATA).join("pinyin/customphrase"),
             phrases.collect::<String>(),
@@ -750,7 +750,7 @@ impl Fcitx {
         .map_err(|e| format!("dbus-daemon: {e}"))?;
         let stdout = daemon.child().stdout.take();
         let stdout = stdout.ok_or("dbus-daemon has no output")?;
-        // アドレスを出さずに止まった dbus-daemon を待ち続けないよう、別のスレッドで読む。終了させれば、読み取りも終わる。
+        // アドレスを出さずに止まった `dbus-daemon` を待ち続けないよう、別のスレッドで読む。終了させれば、読み取りも終わる。
         let (sender, lines) = mpsc::channel();
         thread::Builder::new()
             .name("ime-dbus".into())
@@ -881,7 +881,7 @@ impl Fcitx {
             }
             late()?;
         }
-        // 見張りのスレッドが先に期限切れを決めていたら、終了させた fcitx5 を返さない。
+        // 監視スレッドが先に期限切れを決めていたら、終了させた fcitx5 を返さない。
         if !start.finish() {
             return Err("fcitx5 did not start in time".into());
         }
@@ -931,7 +931,7 @@ impl Fcitx {
         received
     }
 
-    /// 入力コンテキストのメソッドを呼び、その結果がすべて届くまで待つ。確定した文字列と、fcitx5 が打鍵を使ったかを返す。
+    /// 入力コンテキストのメソッドを呼び、その結果がすべて届くまで待つ。確定した文字列と、fcitx5 がキー入力を使ったかを返す。
     ///
     /// 候補の表示は、メソッドの返答の後にシグナルで届く。fcitx5 は、表示の更新を次の呼び出しより先に処理するため、何もしない
     /// メソッドをもう一度呼び、その返答までに届いたメッセージを受信した順に処理すれば、結果が揃う。
@@ -949,10 +949,10 @@ impl Fcitx {
             .call_method(Some(SERVICE), path, Some(interface), "Version", &())
         {
             Ok(last) => last,
-            // 打鍵の返答は届いている。表示は揃わないが、確定した文字列と打鍵を使ったかは返す。
+            // キー入力の返答は届いている。表示は揃わないが、確定した文字列とキー入力を使ったかは返す。
             Err(e) if method == "ProcessKeyEventBatch" => {
                 logger::warn!("fcitx5 stopped after answering a key", error = e);
-                // 前の呼び出しの間に届いて、まだ返していない確定も、打鍵の結果より先に返す。
+                // 前の呼び出しの間に届いて、まだ返していない確定も、キー入力の結果より先に返す。
                 let mut commit = std::mem::take(&mut self.late);
                 let (used, preedit) = key_reply(&reply, &mut commit)?;
                 let preedit = preedit.map(|(text, _)| text.into_iter().map(|(t, _)| t).collect());
@@ -1023,14 +1023,14 @@ impl Fcitx {
         Ok(())
     }
 
-    /// 届いている表示を、新しい候補の一覧の 1 ページ目にする。
+    /// 届いている表示を、新しい候補の一覧の1ページ目にする。
     fn restart_pages(&mut self) {
         self.pages = vec![candidates(&self.engine, &self.panel, &self.words)];
         self.page = 0;
         self.more = self.panel.8;
     }
 
-    /// 打鍵 `key` の後に届いた表示を、候補の一覧に反映する。選んでいる候補が前後のページへ移っただけなら、読み込んだページを
+    /// キー入力 `key` の後に届いた表示を、候補の一覧に反映する。選んでいる候補が前後のページへ移っただけなら、読み込んだページを
     /// 残す。そうでなければ、新しい候補の一覧として読みなおす。
     fn follow_page(&mut self, key: Key) {
         let shown = candidates(&self.engine, &self.panel, &self.words);
@@ -1091,8 +1091,8 @@ impl Fcitx {
             self.page += 1;
         }
         self.more = self.panel_changed && self.panel.8;
-        // ページを送ると、選んでいる候補をそのページの先頭に変えるエンジンがある（mozc、拼音）。読む前に選んでいた
-        // 候補へ、エンジンの選択も戻す。mozc は自分のキー（↓）で、ほかは fcitx5 の候補を移すキー（Tab）で動かす。
+        // ページを送ると、選んでいる候補をそのページの先頭に変えるエンジンがある（Mozc、拼音）。読む前に選んでいた
+        // 候補へ、エンジンの選択も戻す。Mozc は自分のキー（↓）で、ほかは fcitx5 の候補を移すキー（Tab）で動かす。
         self.turn(page, commit)?;
         let next = match self.engine.as_str() {
             "mozc" => keysym::DOWN,
@@ -1114,7 +1114,7 @@ impl Fcitx {
     }
 
     fn state(&self) -> State {
-        // 変換中の文字列を、入力欄ではなく候補の窓に出すエンジンもある。
+        // 変換中の文字列を、入力欄ではなく候補のウィンドウに出すエンジンもある。
         let (preedit, cursor) = if self.preedit.is_empty() {
             (&self.panel.0, self.panel.1)
         } else {
@@ -1136,7 +1136,7 @@ impl Fcitx {
                 .collect(),
             candidates: shown.iter().map(|(text, _)| text.clone()).collect(),
             notes: shown.into_iter().map(|(_, note)| note).collect(),
-            // 候補が無いときも、位置は 0 で届く。
+            // 候補が無いときも、位置は0で届く。
             selected: usize::try_from(self.panel.5)
                 .ok()
                 .filter(|&i| i < self.pages[self.page].len())
@@ -1152,7 +1152,7 @@ impl Fcitx {
             | u32::from(key.control) << 2
             | u32::from(key.alt) << 3
             | u32::from(key.super_key) << 6;
-        // キーコードは 0 にする。渡すと、fcitx5 が自分の配列で文字に直すことがある。
+        // キーコードは0にする。渡すと、fcitx5 が自分の配列で文字に直すことがある。
         self.call(
             "ProcessKeyEventBatch",
             &(key.keysym, 0u32, state, false, 0u32),
@@ -1160,7 +1160,7 @@ impl Fcitx {
     }
 }
 
-/// `ProcessKeyEventBatch` の返答を読む。確定した文字列を `commit` に足し、打鍵を使ったかと、返答に含まれていた
+/// `ProcessKeyEventBatch` の返答を読む。確定した文字列を `commit` に足し、キー入力を使ったかと、返答に含まれていた
 /// 変換中の文字列とカーソルの位置を返す。
 fn key_reply(message: &Message, commit: &mut String) -> Result<(bool, Option<(Text, i32)>)> {
     let (events, mut used): (Vec<(u32, OwnedValue)>, bool) = message.body().deserialize()?;
@@ -1169,7 +1169,7 @@ fn key_reply(message: &Message, commit: &mut String) -> Result<(bool, Option<(Te
         match kind {
             0 => commit.push_str(&String::try_from(value)?),
             1 => preedit = Some(<(Text, i32)>::try_from(value)?),
-            // 打ったキーをエンジンがアプリへ渡し直した。使わなかった打鍵として扱う。
+            // 打ったキーをエンジンがアプリへ渡し直した。使わなかったキー入力として扱う。
             2 => used = false,
             _ => {}
         }
@@ -1177,8 +1177,8 @@ fn key_reply(message: &Message, commit: &mut String) -> Result<(bool, Option<(Te
     Ok((used, preedit))
 }
 
-/// 変換中の文字列 `preedit` の中の、次に打つ字の入る位置。fcitx5 は、何も変換していないときは 0 を、変換の対象があるときは
-/// その先頭（候補の窓を出す位置）を送る。どちらも字の入る位置ではないので、分からないことにする。
+/// 変換中の文字列 `preedit` の中の、次に打つ字の入る位置。fcitx5 は、何も変換していないときは0を、変換の対象があるときは
+/// その先頭（候補のウィンドウを出す位置）を送る。どちらも字の入る位置ではないので、分からないことにする。
 /// 何も変換していないときに位置を返すと、[`State`] が空にならず、変換していない間もエンジンを問い合わせ続ける。
 fn caret(preedit: &Text, cursor: i32) -> Option<usize> {
     let cursor = usize::try_from(cursor).ok()?;
@@ -1197,7 +1197,7 @@ fn caret(preedit: &Text, cursor: i32) -> Option<usize> {
 fn mode(status: &str, before: Option<Mode>) -> Option<Mode> {
     let mut parts = status.strip_prefix("/Fcitx/im:")?.split(':');
     let icon = parts.nth(1)?;
-    // mozc の字はモードによらず「あ」なので、アイコンの名前で見分ける。ほかのエンジンは字がモードを表す。
+    // Mozc の字はモードによらず「あ」なので、アイコンの名前で判別する。ほかのエンジンは字がモードを表す。
     let script = match icon.rsplit_once("fcitx_mozc_").map(|(_, mode)| mode) {
         Some("hiragana") => 'あ',
         Some("katakana_full") => 'ア',
@@ -1228,10 +1228,10 @@ fn mode(status: &str, before: Option<Mode>) -> Option<Mode> {
     })
 }
 
-/// 候補の字と説明。番号（`1.`）は、押して選ぶので使わない。fcitx5 は字と説明をつなげて送るので、アドオンが知らせた字と説明を
+/// 候補の字と説明。番号（`1.`）は、押して選ぶので使わない。fcitx5 は字と説明をつなげて送るので、アドオンが通知した字と説明を
 /// つなぐと届いた文字列になるときだけ分ける。アドオンが無いか、知らせが別の更新のものなら、分けずに字として出す。
-/// 字の 2 行目からの用例（mozc）は出さない。fcitx5-mozc は mozc の説明を `[説明]` で包んで、複数なら空白でつなぐので、
-/// Windows（mozc から直に受け取る）と同じ説明になるよう、この包みを外す。
+/// 字の2行目からの用例（Mozc）は出さない。`fcitx5-mozc` は Mozc の説明を `[説明]` で包んで、複数なら空白でつなぐので、
+/// Windows（Mozc から直に受け取る）と同じ説明になるよう、この包みを外す。
 fn candidates(engine: &str, panel: &Panel, words: &[Shown]) -> Vec<(String, String)> {
     let unwrap = |note: &str| match engine {
         "mozc" => note
@@ -1271,7 +1271,7 @@ fn candidates(engine: &str, panel: &Panel, words: &[Shown]) -> Vec<(String, Stri
 pub(crate) fn beside_exe(name: &str) -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let beside = exe.parent()?;
-    // 試験の実行ファイルは target/<profile>/deps か target/<profile>/build/<crate>/<hash>/out にあり、build.rs は
+    // テストの実行ファイルは `target/<profile>/deps` か `target/<profile>/build/<crate>/<hash>/out` にあり、`build.rs` は
     // target/<profile> に置く。配布版では探さない
     let profile = beside
         .ancestors()
@@ -1285,7 +1285,7 @@ pub(crate) fn beside_exe(name: &str) -> Option<PathBuf> {
         .find(|path| path.is_file())
 }
 
-/// 候補の字と説明を分けるアドオンを、fcitx5 のデータの置き場 `data` に登録する（アドオンの設定は、ライブラリを絶対パスで
+/// 候補の字と説明を分けるアドオンを、fcitx5 のデータの置き場 `data` に登録する（アドオンの設定は、ライブラリーを絶対パスで
 /// 指す）。アドオンが無ければ、前に登録したものを消す。
 fn place_addon(data: &Path) -> std::io::Result<()> {
     let conf = data.join("addon").join("panther.conf");
@@ -1334,7 +1334,7 @@ pub(crate) fn registered() -> Vec<Registered> {
     }
 }
 
-/// fcitx5 の `profile` に登録してある項目。グループの順、グループの中の順に並べ、同じものは 1 つにする。
+/// fcitx5 の `profile` に登録してある項目。グループの順、グループの中の順に並べ、同じものは1つにする。
 fn read_profile(profile: &str) -> Vec<Registered> {
     // 配列は `us`、変種は `us-intl` のように書く。
     let layout = |name: &str| {
@@ -1466,7 +1466,7 @@ impl Backend for Fcitx {
     }
 
     fn select(&mut self, index: usize) -> Result<Outcome> {
-        // 呼び出し側が確かめた一覧は、遅れて届いた変化より前のもの。選ばずに今の状態を返し、一覧を描き直させる。
+        // 呼び出し側が確認した一覧は、遅れて届いた変化より前のもの。選ばずに今の状態を返し、一覧を再描画させる。
         let (late, changed) = self.take_late();
         if changed {
             return Ok(Outcome {
@@ -1487,7 +1487,7 @@ impl Backend for Fcitx {
         if page < self.pages.len() {
             self.turn(page, &mut commit)?;
             commit += &self.call("SelectCandidate", &(at as i32,))?.0;
-            // mozc は、候補を選んでも変換中のままにする。文節が 1 つなら、ほかに選ぶものは無いので確定する。
+            // Mozc は、候補を選んでも変換中のままにする。文節が1つなら、ほかに選ぶものは無いので確定する。
             if self.engine == "mozc" && commit.is_empty() && self.state().preedit.len() == 1 {
                 let enter = Key {
                     keysym: keysym::RETURN,

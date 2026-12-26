@@ -26,7 +26,7 @@ fn debug_menu() -> bool {
     cfg!(debug_assertions)
 }
 
-/// メニューポップオーバーのサイズと解像度（2 行のリストが収まる）。
+/// メニューポップオーバーのサイズと解像度（2行のリストが収まる）。
 pub(crate) fn menu_px() -> (u32, u32) {
     let rows = if debug_menu() { 3.0 } else { 2.0 };
     (
@@ -59,7 +59,7 @@ pub(crate) fn menu_offset(bar_left: f32) -> Pose {
     popover_offset((size.x - BAR_M.x) / 2.0 + shift, size, res)
 }
 
-/// 配信の一覧ポップオーバーの位置: バーのカプセル右端（ウィンドウ右端から `bar_right_gap` px）に右端を揃える。
+/// ミラーリングの一覧ポップオーバーの位置: バーのカプセル右端（ウィンドウ右端から `bar_right_gap` px）に右端を揃える。
 pub(crate) fn overflow_offset(bar_right_gap: f32, rows: usize) -> Pose {
     let (size, res) = overflow_size(rows);
     let shift = (bar_right_gap - components::PANEL_MARGIN).max(0.0) * BAR_M.x / BAR_PX.0 as f32;
@@ -139,16 +139,16 @@ impl Render for Menu {
     }
 }
 
-/// 配信の一覧ポップオーバー。バーに並べきれない配信と、配信パネルのナビゲーションバーのタイトルから開く、同じ種類の配信の
-/// 切り替え先を表示する。バーから開いた一覧では、選択するとその配信をドッキング（ドッキング中なら非表示化）してクローズする。
-/// タイトルから開いた一覧では、開いた元のパネルのまま選んだ配信に切り替える（[`Dashboard::switch_in`]）。
+/// ミラーリングの一覧ポップオーバー。バーに並べきれないミラーリングと、ミラーリングパネルのナビゲーションバーのタイトルから開く、
+/// 同じ種類のミラーリングの切り替え先を表示する。バーから開いた一覧では、選択するとそのミラーリングをドッキング（ドッキング中なら
+/// 非表示化）してクローズする。タイトルから開いた一覧では、開いた元のパネルのまま選んだミラーリングに切り替える（[`Dashboard::switch_in`]）。
 /// 行が多い（[`ui::BAR_POPOVER_MAX_ROWS`] を超える）ときは、ポップオーバーの高さに収めてスクロールする。
 pub struct StreamMenu {
     pub(crate) panel: PanelId,
     pub(crate) dashboard: WeakEntity<Dashboard>,
-    /// 並べた配信。
+    /// 並べたミラーリング。
     pub(crate) streams: Vec<Stream>,
-    /// タイトルから開いたときの、開いた元の配信パネル。その配信は選択中のしるしを付け、押してもクローズするだけ。
+    /// タイトルから開いたときの、開いた元のミラーリングパネル。そのミラーリングは選択中のマークを付け、押してもクローズするだけ。
     pub(crate) current: Option<PanelId>,
 }
 
@@ -176,7 +176,7 @@ impl Render for StreamMenu {
                 .children(on.then(|| design::icon(&icons::CHECK).size(px(font_size::MD))))
                 .on_click(move |_, _, cx| {
                     close(panel, cx);
-                    // タイトルから開いた一覧は、開いた元のパネルのまま、選んだ配信へ切り替える。
+                    // タイトルから開いた一覧は、開いた元のパネルのまま、選んだミラーリングへ切り替える。
                     match current {
                         Some(_) if on => {}
                         Some(owner) => {

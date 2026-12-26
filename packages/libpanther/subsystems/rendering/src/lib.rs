@@ -1,4 +1,4 @@
-//! カーネル最下部の描画サブシステム。描画先・読み戻し・ランタイムへの転送と能力差を処理する。
+//! カーネル最下部の描画サブシステム。描画先・リードバック・ランタイムへの転送と能力差を処理する。
 //! パネルの配置、入力、アニメーションの進行は overlay が決める。
 
 #[cfg(feature = "gpui")]
@@ -12,7 +12,7 @@ use vr::{Device, ExternalImage, OverlayId, Pose, VrBackend, VrError};
 #[derive(Debug, Clone, PartialEq)]
 enum Texture {
     Pixels(u32, u32, Vec<u8>),
-    /// 外部の画像（[`Surface::store_external`]）。表示サーバーの画像は、書き込み元のバッファを占有しないよう、送信後は
+    /// 外部の画像（[`Surface::store_external`]）。表示サーバーの画像は、書き込み元のバッファーを占有しないよう、送信後は
     /// 保持しない。
     External(u32, u32, Option<Arc<ExternalImage>>),
 }
@@ -22,7 +22,7 @@ enum Texture {
 #[derive(Debug, PartialEq)]
 pub struct Surface {
     id: OverlayId,
-    /// ランタイムのオーバーレイのキー（[`Self::restore`] で作り直すときに使う）。
+    /// ランタイムのオーバーレイのキー（[`Self::restore`] で再生成するときに使う）。
     key: String,
     texture: Option<Texture>,
     released: bool,
@@ -73,7 +73,7 @@ impl Surface {
         self.sort
     }
 
-    /// 最後に受け取った画像の画素数。
+    /// 最後に受け取った画像のピクセル数。
     pub fn texture_size(&self) -> Option<(u32, u32)> {
         self.texture.as_ref().map(|texture| match texture {
             Texture::Pixels(w, h, _) | Texture::External(w, h, _) => (*w, *h),
@@ -100,8 +100,8 @@ impl Surface {
         self.live() && self.visible_ok && self.sent_ok
     }
 
-    /// 持っている外部の画像を、ランタイムが取り込めなかった（[`Self::restore`] での送り直しを含む）。画素の画像を送るまで、
-    /// 絵は出ないか、前のまま。
+    /// 持っている外部の画像を、ランタイムが取り込めなかった（[`Self::restore`] での送り直しを含む）。ピクセルの画像を送るまで、
+    /// 画像は出ないか、前のまま。
     pub fn refused(&self) -> bool {
         self.live() && !self.sent_ok && matches!(self.texture, Some(Texture::External(..)))
     }
@@ -143,7 +143,7 @@ impl Surface {
         Ok(())
     }
 
-    /// `rgba` を複製して保持する。大きさが同じなら、前の画像のバッファに上書きする（パネルの画像は数 MB あり、
+    /// `rgba` を複製して保持する。大きさが同じなら、前の画像のバッファーに上書きする（パネルの画像は数 MB あり、
     /// 送るたびに確保すると、ページフォールトで転送が遅くなる）。
     pub fn store(&mut self, width: u32, height: u32, rgba: &[u8]) {
         match &mut self.texture {
@@ -156,7 +156,7 @@ impl Surface {
         }
     }
 
-    /// [`Self::store`] の、画素を複製せずに受け取る版。大きな画像を毎フレーム送る呼び出し側が使う。
+    /// [`Self::store`] の、ピクセルを複製せずに受け取る版。大きな画像を毎フレーム送る呼び出し側が使う。
     pub fn store_owned(&mut self, width: u32, height: u32, rgba: Vec<u8>) {
         assert_eq!(
             rgba.len(),
@@ -170,7 +170,7 @@ impl Surface {
     }
 
     /// 外部の画像を次の [`Self::present`] で GPU へ取り込ませる。CPU からは読めないため、不透明度・明るさをランタイムが
-    /// 合成できない場合も画素は加工しない。UI の共有テクスチャは保持し、[`Self::restore`] で送り直す。
+    /// 合成できない場合もピクセルは加工しない。UI の共有テクスチャーは保持し、[`Self::restore`] で送り直す。
     // ponytail: 取り込んだ画像は減衰・暗転の代替処理を受けない。OpenVR と color_scale_bias のある OpenXR は合成できる。
     pub fn store_external(&mut self, image: Arc<ExternalImage>) {
         if !self.released {
@@ -181,7 +181,7 @@ impl Surface {
 
     /// ネイティブの追従が無ければ、呼び出し側で計算した絶対姿勢へフォールバックする。
     /// 追従は毎回再要求する（同一であれば送信しないのはバックエンドの責務）。取り付け先のデバイスが消失・入れ替わった
-    /// （ハンドトラッキングとコントローラの持ち替え）フレームは拒否され、当たり判定と同じ `pose` に配置される。
+    /// （ハンドトラッキングとコントローラーの持ち替え）フレームは拒否され、交差判定と同じ `pose` に配置される。
     pub fn place(&mut self, vr: &mut dyn VrBackend, pose: Pose, follow: Option<&(Device, Pose)>) {
         if !self.live() {
             return;
@@ -212,7 +212,7 @@ impl Surface {
         }
     }
 
-    // ponytail: 高さは作り直しで付け直さない（使うのはレーザーだけで、手放さない）。手放すものに使うなら覚えておく。
+    // ponytail: 高さは再生成で付け直さない（使うのはレーザーだけで、パークしない）。パークするものに使うなら保持しておく。
     pub fn set_height(&self, vr: &mut dyn VrBackend, height: f32) {
         if self.live() {
             vr.set_overlay_height(self.id, height);
@@ -255,9 +255,9 @@ impl Surface {
         self.texture = None;
     }
 
-    /// 不透明度 API のないランタイムでは、加工前の画像から画素を減衰させる。
-    /// `dim`（0 = そのまま 〜 1 = 真っ黒）は色のみを黒へ寄せ、透明度は変更しない。ランタイムが明るさを乗算可能であれば画素には触れない
-    /// （フェード中に毎フレーム画素を再生成して送信すると詰まる）。乗算不可の場合のみ、変更時に画素を暗くして再送信する。
+    /// 不透明度 API のないランタイムでは、加工前の画像からピクセルを減衰させる。
+    /// `dim`（0 = そのまま 〜 1 = 真っ黒）は色のみを黒へ寄せ、透明度は変更しない。ランタイムが明るさを乗算可能であればピクセルには触れない
+    /// （フェード中に毎フレームピクセルを再生成して送信すると詰まる）。乗算不可の場合のみ、変更時にピクセルを暗くして再送信する。
     /// 表示サーバーの画像を取り込めなかった場合はログに記録する。
     pub fn present(&mut self, vr: &mut dyn VrBackend, opacity: f32, dim: f32, upload: bool) {
         if let Err(error) = self.try_present(vr, opacity, dim, upload) {
@@ -327,7 +327,7 @@ mod tests {
     use super::*;
     use vr::{Vec3, mock::MockBackend};
 
-    /// UI の共有テクスチャは送った後も持ち、作り直したオーバーレイへ送り直す（描き直しを待たずに見える）。
+    /// UI の共有テクスチャーは送った後も保持し、再生成したオーバーレイへ送り直す（再描画を待たずに見える）。
     #[cfg(windows)]
     #[test]
     fn a_shared_texture_is_sent_again_to_a_restored_overlay() {
@@ -350,7 +350,7 @@ mod tests {
         assert_eq!(vr.overlays[1].external_submissions, 1, "sent again");
         assert!(!surface.refused());
 
-        // 作り直したオーバーレイが取り込めなければ、画素の画像が届くまで断られたままにする。
+        // 再生成したオーバーレイが取り込めなければ、ピクセルの画像が届くまで断られたままにする。
         surface.park(&mut vr);
         vr.reject_external = true;
         surface
@@ -362,7 +362,7 @@ mod tests {
         assert!(!surface.refused());
     }
 
-    /// 保持している画素と、その大きさ。
+    /// 保持しているピクセルと、その大きさ。
     fn pixels(surface: &Surface) -> (u32, u32, &Vec<u8>) {
         match surface.texture.as_ref() {
             Some(Texture::Pixels(width, height, rgba)) => (*width, *height, rgba),
@@ -389,7 +389,7 @@ mod tests {
         surface.store(2, 1, &[2; 8]);
         let (_, _, rgba) = pixels(&surface);
         assert_eq!((rgba.as_ptr(), rgba.as_slice()), (first, &[2; 8][..]));
-        // 大きさが変われば確保し直し、前の大きいバッファは抱えない。
+        // 大きさが変われば確保し直し、前の大きいバッファーは抱えない。
         surface.store(1, 1, &[3; 4]);
         let (width, height, rgba) = pixels(&surface);
         assert_eq!((width, height, rgba.as_slice()), (1, 1, &[3; 4][..]));
@@ -555,7 +555,7 @@ mod tests {
         surface.park(&mut vr);
         assert!(surface.parked() && surface.hidden() && !surface.released());
         assert!(vr.overlays[0].destroyed);
-        // 手放している間はランタイムに何も送らないが、届いた画像は覚えておく。
+        // パークしている間はランタイムに何も送らないが、届いた画像は保持しておく。
         surface.store(1, 1, &[9; 4]);
         surface.present(&mut vr, 1.0, 0.0, true);
         surface.set_width(&mut vr, 3.0);
@@ -572,7 +572,7 @@ mod tests {
         assert_eq!((o.key.as_str(), o.width_m, o.sort), ("bar", 2.0, 5));
         assert_eq!((o.pose, o.alpha), (pose, 0.5));
         assert_eq!(o.texture.as_ref().unwrap().rgba, [9; 4]);
-        // 手放したまま解放しても、捨てたオーバーレイには触らない。
+        // パークしたまま解放しても、破棄したオーバーレイには触らない。
         surface.park(&mut vr);
         surface.release(&mut vr);
         assert!(surface.released() && vr.overlays[1].destroyed);

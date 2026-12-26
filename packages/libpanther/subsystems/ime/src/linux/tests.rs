@@ -1,7 +1,7 @@
 use super::*;
 use std::io::Read;
 
-/// 候補の字と説明は、アドオンが知らせた字と説明をつなぐと届いた文字列になるときだけ分ける。
+/// 候補の字と説明は、アドオンが通知した字と説明をつなぐと届いた文字列になるときだけ分ける。
 #[test]
 fn notes_come_from_the_addon_only_when_they_match() {
     let panel = |shown: &[&str]| {
@@ -14,7 +14,7 @@ fn notes_come_from_the_addon_only_when_they_match() {
     };
     let word = |text: &str, note: &str, space| (text.to_owned(), note.to_owned(), space);
     let pair = |text: &str, note: &str| (text.to_owned(), note.to_owned());
-    // 説明の中の角かっこ（mozc の `[全]`）も、字の中の空白も、そのまま分けられる。mozc の包みは外す。
+    // 説明の中の角かっこ（Mozc の `[全]`）も、字の中の空白も、そのまま分けられる。Mozc の包みは外す。
     let shown = panel(&["ア [[全]カタカナ]", "hello world", "橋\nはし [用例] [人名]"]);
     let words = [
         word("ア", "[[全]カタカナ]", true),
@@ -67,7 +67,7 @@ fn words_keep_their_text_in_the_fcitx_dictionary() {
     let line = |text: &str| custom_phrase(&word(text));
     assert_eq!(line("猫").as_deref(), Some("mao,1=\"猫\"\n"));
     assert_eq!(line(r#"a"\b"#).as_deref(), Some("mao,1=\"a\\\"\\\\b\"\n"));
-    // fcitx5 が `#` を 1 つ外すので、2 つにする。
+    // fcitx5 が `#` を1つ外すので、2つにする。
     assert_eq!(line("#猫").as_deref(), Some("mao,1=\"##猫\"\n"));
     assert_eq!(line("#$猫"), None);
     assert_eq!(line("$猫").as_deref(), Some("mao,1=\"$猫\"\n"));
@@ -124,7 +124,7 @@ fn fresh(name: &str) -> Dir {
         .as_nanos();
     let name = format!("ime-test-{}-{nanos}-{name}", std::process::id());
     let path = std::env::temp_dir().join(name);
-    // 共有の一時フォルダーに、ほかの利用者が先に置いたもの（リンクなど）を使わないよう、新しく作れたときだけ使う。
+    // 共有の一時フォルダーに、ほかのユーザーが先に置いたもの（リンクなど）を使わないよう、新しく作れたときだけ使う。
     std::fs::create_dir(&path).unwrap();
     Dir(path)
 }
@@ -271,7 +271,7 @@ fn the_other_engines_convert_and_unknown_ones_pass_the_keys() {
     let typed = write(&mut f, "nihao").state;
     assert!(typed.candidates.iter().any(|c| c == "你好"), "{typed:?}");
     assert_eq!(f.select(0).unwrap().commit, "你好");
-    // 2 番目の候補を選んでから読み足しても、選んでいる候補は変わらない（拼音はページを送ると先頭を選ぶ）。
+    // 2番目の候補を選んでから読み足しても、選んでいる候補は変わらない（拼音はページを送ると先頭を選ぶ）。
     let typed = write(&mut f, "shi").state;
     assert!(typed.more, "{typed:?}");
     let chosen = tap(&mut f, keysym::TAB).state;
@@ -283,7 +283,7 @@ fn the_other_engines_convert_and_unknown_ones_pass_the_keys() {
 
     f.begin("hangul").unwrap();
     assert_eq!(write(&mut f, "gks").state.text(), "한");
-    // 確定と、使わなかった打鍵が一緒に届く。
+    // 確定と、使わなかったキー入力が一緒に届く。
     let done = tap(&mut f, keysym::RETURN);
     assert_eq!((done.commit.as_str(), done.used), ("한", false));
 
@@ -296,7 +296,7 @@ fn the_other_engines_convert_and_unknown_ones_pass_the_keys() {
     assert_eq!(write(&mut f, "a").state.text(), "あ");
 }
 
-/// 打鍵を続けても、候補が前の打鍵のものとずれない。
+/// キー入力を続けても、候補が前のキー入力のものとずれない。
 #[test]
 fn the_registered_inputs_are_read_from_the_profile() {
     let profile = "[Groups/0]
@@ -349,7 +349,7 @@ Layout=
     assert_eq!(read_profile("broken"), []);
 }
 
-/// キーに併記する字母の表が、エンジンが実際に受け取る字母と一致する。倉頡は、変換中の字が英字のままなので確かめられない。
+/// キーに併記する字母の表が、エンジンが実際に受け取る字母と一致する。倉頡は、変換中の字が英字のままなので確認できない。
 #[test]
 #[ignore = "needs fcitx5 with hangul and chewing"]
 fn the_letters_match_the_engines() {
@@ -371,7 +371,7 @@ fn the_letters_match_the_engines() {
     }
 }
 
-/// 変換の対象の先頭は候補の窓の位置なので、字の入る位置にはしない。
+/// 変換の対象の先頭は候補のウィンドウの位置なので、字の入る位置にはしない。
 #[test]
 fn the_start_of_the_target_is_not_the_caret() {
     let text = |parts: &[(&str, i32)]| parts.iter().map(|(t, f)| ((*t).into(), *f)).collect();
@@ -384,13 +384,13 @@ fn the_start_of_the_target_is_not_the_caret() {
     assert_eq!(caret(&Text::new(), 0), None);
 }
 
-/// 半角/全角やカタカナのキーで替えた入力モードが、その打鍵の結果と一緒に分かる。モードの無いエンジンに替えると無くなる。
+/// 半角/全角やカタカナのキーで替えた入力モードが、そのキー入力の結果と一緒に分かる。モードの無いエンジンに替えると無くなる。
 #[test]
 #[ignore = "needs fcitx5 with mozc and hangul"]
 fn the_input_mode_follows_the_keys() {
     let (_dir, mut fcitx) = fcitx("mode", "mozc");
     let mode = |script, direct| Some(Mode { script, direct });
-    // mozc のモードは fcitx5 が保存しないが、前の操作によらないように、ひらがなにしてから始める。
+    // Mozc のモードは fcitx5 が保存しないが、前の操作によらないように、ひらがなにしてから始める。
     tap(&mut fcitx, 0xff25);
     for (key, after) in [
         (0xff2a, mode('あ', true)),
@@ -448,7 +448,7 @@ fn a_dead_fcitx_is_reported() {
 #[test]
 #[ignore = "needs fcitx5 and engines of several languages"]
 fn engines_of_many_languages_convert() {
-    /// 打つ字、確定するキー（0 なら候補を選ぶ）、確定する文字列。
+    /// 打つ字、確定するキー（0なら候補を選ぶ）、確定する文字列。
     const CASES: [(&str, &str, u32, &str); 23] = [
         ("pinyin", "nihao", 0, "你好"),
         ("shuangpin", "nihk", 0, "你好"),
@@ -489,7 +489,7 @@ fn engines_of_many_languages_convert() {
         }
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut commit = String::new();
-        // Rime は、初めて使うときに辞書を作り終えるまで、打鍵を使わない。
+        // Rime は、初めて使うときに辞書を作り終えるまで、キー入力を使わない。
         while {
             f.begin(engine).unwrap();
             !tap(&mut f, keysym::of_char(typed.chars().next().unwrap())).used
@@ -582,7 +582,7 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     assert_eq!(f.settings("mozc").unwrap().learning, Learning::Shared);
     assert!(f.settings("no-such-engine").unwrap().options.is_empty());
 
-    // 配列を変えると、次の入力から変わる。起動し直しても、fcitx5 が保存できなくても、学習した内容を消しても残る。
+    // 配列を変えると、次の入力から変わる。再起動しても、fcitx5 が保存できなくても、学習した内容を消しても残る。
     assert_eq!(typed(&mut f, "hangul", "k").text(), "ㅏ");
     f.set("hangul", "Keyboard", "Sebeolsik 390").unwrap();
     assert!(f.set("hangul", "Keyboard", "no such layout").is_err());
@@ -590,7 +590,7 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     assert_eq!(typed(&mut f, "hangul", "k").text(), "ㄱ");
     f.set("pinyin", "Learning", OFF).unwrap();
     drop(f);
-    // fcitx5 が保存できなかったとき（保存先のファイルが無いのと同じ）も、起動し直すと残る。
+    // fcitx5 が保存できなかったとき（保存先のファイルが無いのと同じ）も、再起動すると残る。
     std::fs::remove_file(dir.0.join("fcitx5/config/conf/hangul.conf")).unwrap();
     for engine in [Some("pinyin"), None] {
         change(&dir.0, engine, &Edit::Forget).unwrap();
@@ -603,7 +603,7 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
         assert_eq!(learning.value, OFF);
     }
 
-    // どのエンジンの項目も読める。一覧は目で確かめる。
+    // どのエンジンの項目も読める。一覧は目で確認する。
     let mut f = restart();
     for engine in f.engines().unwrap() {
         let settings = f.settings(&engine.id).unwrap();
@@ -635,7 +635,7 @@ fn a_shared_lock_lasts_until_the_child_ends() {
         child.kill().unwrap();
         child.wait().unwrap();
     }
-    // 並べて走るほかの試験が子を起動すると、exec までの間だけファイルを持つことがあるので、少し待つ。
+    // 並べて走るほかのテストが子を起動すると、exec までの間だけファイルを持つことがあるので、少し待つ。
     let deadline = Instant::now() + Duration::from_secs(5);
     while crate::lock(&dir.0).is_err() {
         assert!(Instant::now() < deadline, "the lock outlived the child");
@@ -687,13 +687,13 @@ fn sleeper() -> Process {
 }
 
 /// 止めて、応答しない fcitx5 の代わりにする。止まったプロセスは SIGTERM を処理しない。止まったことを、終了を回収せずに
-/// 確かめてから戻る。
+/// 確認してから戻る。
 fn freeze(process: &Process) {
     let child = process.child();
     let pid = child.id() as libc::pid_t;
     // SAFETY: ロックの中で、まだ終了を回収していない自分の子を指すので、PID は再利用されていない。
     assert_eq!(unsafe { libc::kill(pid, libc::SIGSTOP) }, 0);
-    // SAFETY: `siginfo_t` は、すべて 0 でも正しい値である。
+    // SAFETY: `siginfo_t` は、すべて0でも正しい値である。
     let mut info: libc::siginfo_t = unsafe { std::mem::zeroed() };
     // SAFETY: `info` は自分の持つ値で、`waitid` が書き込む。`WNOWAIT` なので、子の状態は回収しない。
     let waited = unsafe {
@@ -708,7 +708,7 @@ fn freeze(process: &Process) {
     assert_eq!(info.si_code, libc::CLD_STOPPED);
 }
 
-/// `deadline` までに終了したか。終了を確かめた時点でも、期限のうちでなければならない。
+/// `deadline` までに終了したか。終了を確認した時点でも、期限のうちでなければならない。
 fn ends_by(process: &Process, deadline: Instant) -> bool {
     loop {
         if !process.running() {
@@ -750,7 +750,7 @@ fn a_stop_ends_fcitx_that_does_not_answer_in_time() {
     assert!(ends_by(&daemon, deadline + BUS_STOP_TIMEOUT));
 }
 
-/// 認証の途中などで応答しない D-Bus も、止めれば fcitx5 と合わせて `Ime` の待つ 3 秒のうちに終わらせる。
+/// 認証の途中などで応答しない D-Bus も、止めれば fcitx5 と合わせて `Ime` の待つ3秒のうちに終わらせる。
 #[test]
 fn a_stop_ends_a_bus_that_does_not_answer_in_time() {
     let (daemon, fcitx) = (sleeper(), sleeper());
@@ -778,7 +778,7 @@ fn a_late_start_ends_fcitx_and_the_bus_at_the_deadline() {
     assert!(ends_by(&fcitx, deadline));
     assert!(Instant::now() > start.deadline);
     assert!(ends_by(&daemon, deadline));
-    // 見張りのスレッドが先に期限切れを決めたら、ワーカーは起動を終えたことにできない。
+    // 監視スレッドが先に期限切れを決めたら、ワーカーは起動を終えたことにできない。
     assert!(!start.finish());
 }
 
@@ -835,13 +835,13 @@ fn a_stop_ends_a_call_that_fcitx_does_not_answer() {
     let deadline = stopped + STOP_TIMEOUT + STOP_POLL * 5;
     assert!(Instant::now() <= deadline);
     // 呼び出しが戻った後も、同じ期限のうちに fcitx5 が終わる。止めた fcitx5 は SIGTERM を処理しないので、終わらせたのは
-    // 見張りのスレッドの強制終了である。
+    // 監視スレッドの強制終了である。
     assert!(ends_by(&f._fcitx, deadline));
     assert!(killed(&f._fcitx));
 }
 
-/// 見張りのスレッドが止める前にワーカーがドロップしても、応答しない D-Bus を BUS_STOP_TIMEOUT のうちに強制的に終わらせる。
-/// fcitx5 の STOP_TIMEOUT と合わせて、`Ime` の待つ 3 秒に収まる。
+/// 監視スレッドが止める前にワーカーがドロップしても、応答しない D-Bus を `BUS_STOP_TIMEOUT` のうちに強制的に終わらせる。
+/// fcitx5 の `STOP_TIMEOUT` と合わせて、`Ime` の待つ3秒に収まる。
 #[test]
 fn a_dropped_bus_that_does_not_answer_ends_in_its_own_time() {
     use std::os::unix::process::ExitStatusExt;
@@ -932,7 +932,7 @@ fn listed_files_are_closed_except_the_lock() {
             -1 => panic!("{}", std::io::Error::last_os_error()),
             0 => {
                 if !room_for(300) {
-                    // ハードの上限が低く、番号 300 のファイルを開けない環境では試さない。
+                    // ハードの上限が低く、番号300のファイルを開けない環境では試さない。
                     libc::_exit(0);
                 }
                 let keep = libc::dup2(1, 200);
@@ -970,7 +970,7 @@ fn numbered_files_above_the_limit_are_closed_except_the_lock() {
             -1 => panic!("{}", std::io::Error::last_os_error()),
             0 => {
                 if !room_for(300) {
-                    // ハードの上限が低く、番号 300 のファイルを開けない環境では試さない。
+                    // ハードの上限が低く、番号300のファイルを開けない環境では試さない。
                     libc::_exit(0);
                 }
                 let keep = libc::dup2(1, 100);

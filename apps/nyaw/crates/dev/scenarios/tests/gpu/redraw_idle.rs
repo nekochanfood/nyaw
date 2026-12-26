@@ -1,4 +1,4 @@
-//! 触らずに置いたとき、パネルが描き直されないこと（イベントのときだけ描くこと）を確かめる。
+//! 触らずに置いたとき、パネルが再描画されないこと（イベントのときだけ描画すること）を確認する。
 //! `cargo test -p scenarios --test gpu -- --ignored redraw_idle`
 use crate::common;
 
@@ -97,7 +97,7 @@ fn scenario(remote: &Sender<ui::Remote>) {
     for &id in known.keys() {
         names.insert(id, "(startup)".into());
     }
-    // イベントでは描かれること: ビューの `cx.notify()`（`ui::notify` なし）で、すぐ描き直される。
+    // イベントでは描画されること: ビューの `cx.notify()`（`ui::notify` なし）で、すぐ再描画される。
     std::thread::sleep(SETTLE);
     let quiet0 = snapshot(remote);
     std::thread::sleep(Duration::from_millis(500));
@@ -133,10 +133,10 @@ fn scenario(remote: &Sender<ui::Remote>) {
             println!("redraw_idle:   notify -> panel {id}: {n} draws");
         }
     }
-    // 通知したダッシュボード（パネル 0）が描き直されること（ほかのパネルの描画で通らないよう、そのパネルの数で見る）。
+    // 通知したダッシュボード（パネル0）が再描画されること（他のパネルの描画で通らないよう、そのパネルの数で確認する）。
     let bar = after.get(&0).map_or(0, |v| v.0) - before.get(&0).map_or(0, |v| v.0);
     assert!(bar >= 1, "a notified view is redrawn");
-    // 同じ通知を、描き直しの要求つき（`ui::notify` 相当）でも。
+    // 同じ通知を、再描画要求つき（`ui::notify` 相当）でも。
     for label in ["ui::notify-like", "cx.notify() again"] {
         std::thread::sleep(SETTLE);
         let before = snapshot(remote);
@@ -188,7 +188,7 @@ fn scenario(remote: &Sender<ui::Remote>) {
         for (id, (drawn, still, live)) in &b {
             let before = a.get(id).map_or(0, |v| v.0);
             let per_sec = (*drawn - before) as f64 / WINDOW.as_secs_f64();
-            // 触らない間は描かない（動きの終わりの 1 回などは許す）。
+            // 触らない間は描画しない（アニメーション終了時の1回などは許す）。
             assert!(
                 (*drawn - before) <= 2,
                 "{label}: panel {id} [{}] redrew {} times while untouched",

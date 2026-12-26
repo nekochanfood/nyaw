@@ -1,7 +1,7 @@
-//! 撮影: ウェブサイトなどに載せる UI の絵と動画を、アプリを実際に動かして撮る仕組みのうち、アプリに触れない部分。
-//! 台本（[`script`]）、パネルの見分け（[`roles`]）、画像（[`image`]）、パネルの並びの書き出し（[`scene`]）、録画の絵
-//! （[`film`]）、ffmpeg での動画と画像の読み書き（[`media`]）。アプリを動かして台本を実行するのは
-//! `src/bin/studio`。台本の書き方は `apps/web/studio/README.md`。
+//! 撮影: ウェブサイトなどに載せる UI の画像と動画を、アプリを実際に動かして撮る仕組みのうち、アプリに触れない部分。
+//! シナリオ（[`script`]）、パネルの識別（[`roles`]）、画像（[`image`]）、パネルの並びの書き出し（[`scene`]）、録画画像
+//! （[`film`]）、`ffmpeg` での動画と画像の読み書き（[`media`]）。アプリを動かしてシナリオを実行するのは
+//! `src/bin/studio`。シナリオの書き方は `apps/web/studio/README.md`。
 
 pub mod film;
 pub mod image;
@@ -23,7 +23,7 @@ pub struct Panel {
     /// オーバーレイの鍵（`app.panel.3`、`app.veil` など）
     pub key: String,
     pub width_m: f32,
-    /// 高さ（m）。決めていなければ、絵の縦横比から決まる
+    /// 高さ（m）。決めていなければ、画像の縦横比から決まる
     pub height_m: Option<f32>,
     /// 目（原点）から見た位置と向き
     pub position: Vec3,
@@ -57,7 +57,7 @@ impl Panel {
         self.visible && self.alpha > 0.0
     }
 
-    /// 高さ（m）。決めていなければ、絵の縦横比から。絵もなければ `None`
+    /// 高さ（m）。決めていなければ、画像の縦横比から。画像もなければ `None`
     pub fn height(&self) -> Option<f32> {
         self.height_m.or_else(|| {
             let t = self.texture.as_ref()?;

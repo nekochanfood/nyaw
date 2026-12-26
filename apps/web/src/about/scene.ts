@@ -5,52 +5,52 @@ import { useLocale } from "@/i18n/index";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /*
-  About ページの舞台。アプリを動かして撮ったダッシュボードの場面（apps/web/studio/about.toml の hero。
-  public/scene/light-<言語>/mirroring/）から、バーの絵と、バーとパネルの姿勢を読む。バーが出る動きと
-  ナビゲーションバーが開く動きは、同じく撮った移り変わりの絵（hero-motion。motion/）から読む。パネルには、アプリの
-  ミラーリングの画面の代わりにランディングページを映す。長さは mm（アプリはメートル。CSS3DRenderer では
-  1 単位が 1px として描かれるので、パネルの画素と近い大きさの単位にして、ぼやけないようにする）
+  About ページのステージ用シーンデータ。アプリを実行して撮影したダッシュボードのシーン（`apps/web/studio/about.toml` の `hero`、
+  `public/scene/light-<言語>/mirroring/`）から、バー画像とバー・パネルの姿勢を読み込む。バーの表示アニメーションと
+  ナビゲーションバーの展開アニメーションは、同じく撮影したスプライト画像（`hero-motion`、`motion/`）から読み込む。
+  パネルにはアプリのミラーリング画面の代わりにランディングページを表示する。長さの単位は mm（アプリ側はメートル。
+  `CSS3DRenderer` では1単位が1px として描画されるため、パネルのピクセル解像度に近い単位にしてぼやけを防ぐ）
 */
 
-/** 頭（原点）から見た姿勢。位置は mm */
+/** HMD（原点）から見た姿勢。位置の単位は mm */
 export interface Pose {
   position: [number, number, number];
   orientation: [number, number, number, number];
 }
 
-/** 絵（影の余白を含む）と、その大きさ（mm）と位置。正面を向ける */
+/** 画像（影の余白を含む）とそのサイズ（mm）および位置。正面を向ける */
 export interface Plate {
   src: string;
   width: number;
   height: number;
   position: Pose["position"];
-  /** 出る・開くときの絵の移り変わり（1 秒に STRIP_FPS コマ）。読めないときと、流し終えた後は無い */
+  /** 表示・展開時のスプライトアニメーション（1秒あたり `STRIP_FPS` フレーム）。読み込み失敗時と再生完了後は `undefined` */
   strip?: Strip;
 }
 
-/** 移り変わりの絵の、1 秒あたりのコマ数（studio の strip の既定） */
+/** スプライトアニメーションの1秒あたりのフレーム数（`studio` の `strip` の既定値） */
 export const STRIP_FPS = 60;
 
 export interface Scene {
   /**
-   * ダッシュボードのバー。アプリではバーは頭のほうへ傾くが、正面から平行投影で見ると潰れて見えるので、傾きは持たずに
-   * パネルと同じく正面を向ける
+   * ダッシュボードのバー。アプリ実機では HMD 側へ傾いているが、正面からの平行投影では潰れて見えるため、
+   * 傾きを省いてパネルと同様に正面へ向ける
    */
   bar: Plate;
-  /** はめた画面のナビゲーションバー。指したときの、広がった形 */
+  /** ドッキングしたパネルのナビゲーションバー。ホバー時の展開状態 */
   nav: Plate;
-  /** パネルの見える面（影の余白を除き、3:2 にしたもの）の大きさ（mm）と姿勢 */
+  /** パネルの可視領域（影の余白を除いて 3:2 にしたもの）のサイズ（mm）と姿勢 */
   panel: Pose & { width: number; height: number };
 }
 
-/** 絵の四辺にある影の余白。キャプチャの 2 倍の画素で 48px */
+/** 画像の四辺にある影の余白。キャプチャーの2倍解像度で48px */
 const SHADOW_PX = 48;
-/** パネルとバーの絵の影の余白（mm）。どちらも 1mm を 2px で描く */
+/** パネルとバー画像の影の余白（mm）。いずれも1mm を2px で描画する */
 const SHADOW_MM = 24;
-/** ナビゲーションバーの下端とバーの上端の隙間（mm。アプリの overlay の SLOT_GAP） */
+/** ナビゲーションバー下端とバー上端の間隔（mm。アプリの `overlay` の `SLOT_GAP`） */
 const GAP_MM = 20;
 
-/** scene.json の 1 枚。長さはメートル */
+/** `scene.json` の1要素。長さの単位はメートル */
 interface Quad extends Pose {
   role: string;
   width: number;
@@ -60,10 +60,11 @@ interface Quad extends Pose {
 const mm = (v: Pose["position"]) => v.map((x) => x * 1000) as Pose["position"];
 
 /**
- * キャプチャの並び（scene.json）を舞台にする。パネルは下端をそろえたまま 3:2 に縦を縮める。ナビゲーションバーは
- * キャプチャのまま（パネルの下端は動かないので、間もアプリのまま）。バーは横と奥行きをキャプチャのまま、上端を
- * ナビゲーションバーの下端から GAP_MM 下に置く（アプリでは傾いたバーの上端の手前に隙間を取るので、正面にそろえると
- * 位置がずれる）。navPx はナビゲーションバーの絵の幅（2 倍の画素）。1px の長さがパネルと違うので、影の余白をこれで測る
+ * キャプチャーデータ（`scene.json`）をステージ用シーンへ変換する。パネルは下端を揃えたまま 3:2 比率へ縦を縮める。
+ * ナビゲーションバーはキャプチャーの値のまま（パネル下端が動かないため間隔もアプリと同一）。バーは水平・奥行きを
+ * キャプチャーの値のままにし、上端をナビゲーションバー下端から `GAP_MM` 下に配置する（アプリ実機では傾いたバー上端の
+ * 手前に隙間を取るため、正面へ揃えると位置にオフセットが生じる）。`navPx` はナビゲーションバー画像の幅（2倍解像度のピクセル数）。
+ * 1px あたりの物理長がパネルと異なるため、影の余白計算に使用する
  */
 export function toScene(
   quads: Quad[],
@@ -114,10 +115,10 @@ export function toScene(
   };
 }
 
-/** 移り変わりの絵の読み込みと展開を打ち切る */
+/** スプライト画像の読み込みとデコードを中断するためのコントローラー */
 let loads = new AbortController();
 
-/** 移り変わりの絵を読み、ワーカーで展開して 1 コマずつに分ける */
+/** スプライト画像を読み込み、ワーカーでデコードして1フレームずつ分割する */
 async function loadStrip(src: string, still: Promise<Size>): Promise<Strip> {
   const { signal } = loads;
   const response = await fetch(src, { signal });
@@ -136,7 +137,7 @@ async function loadStrip(src: string, still: Promise<Size>): Promise<Strip> {
     });
   } finally {
     worker.terminate();
-    // 登録を残すと、読み終えたコマが signal から参照され続け、手放しても回収されない
+    // リスナー登録を残すと、読み込み済みフレームが `signal` から参照され続けて解放しても GC 回収されない
     done.abort();
   }
 }
@@ -145,11 +146,11 @@ async function loadStrip(src: string, still: Promise<Size>): Promise<Strip> {
 export const PANEL_RADIUS_MM = 24;
 export const PANEL_SHADOW_MM = 16;
 
-/** 言語に合う舞台。読み込むまでは initial（なければ null）。initial は今の言語の舞台で、読み直さない */
+/** 現在のロケールに対応するシーンを返す。読み込み完了までは `initial`（未指定時は `null`）。`initial` は現在ロケールのシーンであり再読み込みしない */
 export function useScene(initial: Scene | null = null) {
   const locale = useLocale();
   const [scene, setScene] = useState(initial);
-  /** scene の言語。読み込んでいる間は null */
+  /** 現在の `scene` のロケール。読み込み中は `null` */
   const shown = useRef(initial ? locale : null);
   useLayoutEffect(() => {
     if (shown.current === locale) return forgetScenes;
@@ -173,7 +174,7 @@ export function useScene(initial: Scene | null = null) {
 
 const cache = new Map<string, Promise<Scene>>();
 
-/** 言語に合う舞台を読み込む。バーとナビゲーションバーの絵は、描けるところまで読んでおく */
+/** ロケールに対応するシーンを読み込む。バーとナビゲーションバーの画像はデコード完了まで事前読み込みする */
 export function loadScene(locale: string) {
   const dir = `/scene/light-${locale}/mirroring`;
   let scene = cache.get(dir);
@@ -184,7 +185,7 @@ export function loadScene(locale: string) {
       const still = image
         .decode()
         .then(() => ({ src: image.src, width: image.naturalWidth, height: image.naturalHeight }));
-      // 移り変わりの絵は無くてもよい（動かさずに出す）。動きを減らす設定では流さないので読まない
+      // スプライト画像は省略可能（アニメーションなしで表示）。アニメーション軽減設定時は再生しないため読み込まない
       const strip = reducedMotion()
         ? undefined
         : loadStrip(`/scene/light-${locale}/motion/${motion}.webp`, still).catch(() => undefined);
@@ -202,7 +203,7 @@ export function loadScene(locale: string) {
         strips: { bar: barStrip, nav: navStrip },
       }),
     );
-    // 失敗したら、次に呼ばれたときに読み直す
+    // 読み込み失敗時は次回呼び出しで再読み込みできるようキャッシュから削除する
     const loading = scene;
     loading.catch(() => cache.get(dir) === loading && cache.delete(dir));
     cache.set(dir, loading);
@@ -210,17 +211,17 @@ export function loadScene(locale: string) {
   return scene;
 }
 
-/** 読んだ舞台を覚えておくのをやめる。使うページを離れるときに呼ぶ（受け渡した舞台は、受け取った側が持ち続ける） */
+/** シーンキャッシュをクリアする。利用ページ離脱時に呼ぶ（ハンドオフ済みシーンは受け取り側が参照を保持し続ける） */
 export const forgetScenes = () => cache.clear();
 
-/** 読みかけの移り変わりの絵を打ち切り、舞台を忘れる。受け取る側がいないときに呼ぶ */
+/** 読み込み中のスプライト画像を中断し、シーンキャッシュをクリアする。受け取り側が存在しないときに呼ぶ */
 export function abandonScenes() {
   forgetScenes();
   loads.abort();
   loads = new AbortController();
 }
 
-/** 流し終えた移り変わりの絵を手放す（展開したコマは合わせて 40MB ほどある）。次に開くときは読み直す */
+/** 再生完了したスプライト画像を解放する（デコード済みフレームは合計40MB ほどある）。次回表示時は再読み込みする */
 export function releaseStrips(scene: Scene) {
   forgetScenes();
   delete scene.bar.strip;

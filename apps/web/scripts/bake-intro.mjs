@@ -1,5 +1,5 @@
-// apps/web で node scripts/bake-intro.mjs を実行。Chrome と ffmpeg が必要。
-// ワイプ開始（WIPE_FROM）からイントロの最終コマまでを透過・可逆でまとめる。
+// `apps/web` で `node scripts/bake-intro.mjs` を実行する。Chrome と `ffmpeg` が必要。
+// ワイプ開始（`WIPE_FROM`）からイントロの最終フレームまでを透過・可逆でまとめる。
 import { chromium } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";
@@ -29,7 +29,7 @@ try {
     window.draw = async (frame) => {
       anim.goToAndStop(frame, true);
       const svg = container.querySelector("svg").cloneNode(true);
-      // Image の固有寸法は Lottie が付けた width / height で決まる。viewBox は元の座標系のままにする。
+      // `Image` の固有寸法は Lottie が付けた `width` / `height` で決まる。`viewBox` は元の座標系のままにする。
       svg.removeAttribute("style");
       svg.setAttribute("width", String(canvas.width));
       svg.setAttribute("height", String(canvas.height));

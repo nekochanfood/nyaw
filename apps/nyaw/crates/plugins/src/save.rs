@@ -1,5 +1,5 @@
-//! 設定やデータのファイルを書く順番。ファイルごとに、まだ書いていない最後の頼みだけを持ち、別のスレッドで 1 つずつ書く。
-//! 頼みが続いても待つのは 1 つで、前の頼みが後の頼みを上書きすることはない。
+//! 設定やデータのファイルの書き込み順序制御。ファイルごとに未書き込みの最後のリクエストのみを保持し、別スレッドで1つずつ書く。
+//! リクエストが連続しても待機は1つで、前のリクエストが後のリクエストを上書きすることはない。
 
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
@@ -11,7 +11,7 @@ use gpui::{App, Global};
 /// 書けなかったときに書き直すまでの間隔。
 const RETRY: Duration = Duration::from_secs(2);
 
-/// 1 回書くたびに、結果を渡す処理。
+/// 1回書くたびに、結果を渡す処理。
 type Done = Box<dyn Fn(Result<(), String>, &mut App)>;
 
 struct Job {
@@ -29,8 +29,8 @@ struct Queue {
 
 impl Global for Queue {}
 
-/// `write` でファイル `path` を書く（丸ごと書き直す処理にする）。まだ始めていない前の頼みは捨てる。書けなければ、後の
-/// 頼みが無い間、`tries` 回まで間を置いて書き直す。`done` には 1 回ごとの結果を、頼んだ順に渡す。
+/// `write` でファイル `path` を書く（丸ごと上書きする処理にする）。未開始の前のリクエストは破棄する。失敗したら、後の
+/// リクエストが無い間、`tries` 回まで間隔を置いて再試行する。`done` には1回ごとの結果を要求順に渡す。
 pub(crate) fn save(
     path: PathBuf,
     tries: u32,
@@ -83,7 +83,7 @@ mod tests {
     use super::*;
     use std::sync::Mutex;
 
-    /// 続けて頼むと、始めていない前の頼みは捨てて最後の頼みを書く。書けなければ、後の頼みが来ない間だけ書き直す。
+    /// 連続して要求すると、未開始の前のリクエストは破棄して最後のリクエストを書く。失敗時は後のリクエストが来ない間のみ再試行する。
     #[gpui::test]
     fn the_last_request_wins_and_failures_are_retried(cx: &mut gpui::TestAppContext) {
         let log = Arc::new(Mutex::new(Vec::new()));

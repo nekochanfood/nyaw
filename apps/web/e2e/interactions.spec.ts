@@ -61,7 +61,7 @@ test("動きがあるときも、読み込み画面、ページの入れ替え�
   // イントロを通しで待つ。描画の遅い環境（ヘッドレスの WebKit）では、並列で流すと標準の期限を超える
   await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
-  // フェードの途中で、空を含むページ全体が縦に動かないことを確かめる
+  // フェードの途中で、空を含むページ全体が縦に動かないことを確認する
   const entrance = await page.evaluateHandle(() => {
     const offsets: number[] = [];
     const bubbles = document.querySelector("[data-card] > .bubbles")!;
@@ -186,7 +186,7 @@ for (const duringExit of [false, true]) {
   });
 }
 
-// 開発サーバーでは動くのに、ビルドしたサイトでは時間が 0 に近くなって一瞬で切り替わる、という不具合を拾う
+// 開発サーバーでは動くのに、ビルド後のサイトでは時間が0に近くなって一瞬で切り替わる不具合を検出する
 test("動きがあるときは、メニューのベールが途中の濃さを経て出入りする", async ({ page }) => {
   await page.goto("/en/about", { waitUntil: "domcontentloaded" });
   await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
@@ -224,7 +224,7 @@ test("動きがあるときは、メニューのベールが途中の濃さを�
 
   await page.getByRole("button", { name: "Open menu" }).click();
   await expect.poll(faded).toBe(true);
-  // 入場が終わってから、退場も確かめる（Escape で記録が始め直される）
+  // 入場が終わってから、退場も確認する（Escape で記録が開始し直される）
   await expect(page.locator(veil)).toHaveCSS("opacity", "1");
   await page.keyboard.press("Escape");
   await expect.poll(faded).toBe(true);
@@ -242,7 +242,7 @@ test("メニューの面が広がり始めるまでボタンを隠さない", as
     const observer = new MutationObserver(() => {
       if (button.style.opacity !== "0") {
         const panel = document.querySelector<HTMLElement>("[data-menu-panel]");
-        // 箱は初めから大きいので、切り抜きの中心にあるアイコンで見えている幅を測る
+        // コンテナは初めから大きいため、クリッピングの中心にあるアイコンで見えている幅を計測する
         const icon = panel?.querySelector("[data-menu-icon]");
         if (panel && icon) {
           const rect = icon.getBoundingClientRect();
@@ -274,7 +274,7 @@ test("動きがあるときに言語を替えても、メニューのリンク�
   await expect(dialog.getByRole("link", { name: "概要" })).toHaveCSS("opacity", "1");
 });
 
-// About ページのパネルは、画面の大きさによらず同じ比率でロゴを映し、はまった後は丸を回さない（描き直し続けない）
+// About ページのパネルは、画面サイズによらず同じ比率でロゴを表示し、収まった後は円を回さない（再描画し続けない）
 for (const from of ["直接開いた", "ランディングページから移った"]) {
   test(`${from} About ページのパネルは、ロゴの比率をそろえ、丸を止める`, async ({ page }) => {
     const strips: string[] = [];
@@ -302,19 +302,19 @@ for (const from of ["直接開いた", "ランディングページから移っ�
     expect((await state()).ratio).toBeCloseTo(0.4, 2);
     // 最初の画面の下の説明は、舞台の動きが終わったら操作がなくても出る
     await expect(page.locator("#highlights")).toBeAttached();
-    // 移り変わりの絵は、先に用意したものを使い、読み直さない
+    // トランジション用の画像は事前に用意したものを使い、再読み込みしない
     expect(strips.toSorted()).toEqual([
       "/scene/light-en/motion/dashboard-trimmed.webp",
       "/scene/light-en/motion/nav-bar.webp",
     ]);
-    // 流し終えた絵の画素は手放す
+    // 再生し終えた画像のピクセルデータは解放する
     const pixels = () =>
       page
         .locator("section canvas")
         .evaluateAll((all) => all.map((el) => (el as HTMLCanvasElement).width));
     await expect.poll(pixels).toEqual([0, 0]);
 
-    // CSS の回転が作り直されても、止まったままになる
+    // CSS の回転アニメーションが再生成されても、停止したままになる
     await layer.evaluate((el: HTMLElement) => {
       el.style.animationName = "none";
       el.getAnimations();
@@ -332,7 +332,7 @@ test("サポートの段落のボタンは、狭い画面では文章の下に�
   const section = page.locator("section[aria-labelledby=support]");
   await expect(section.locator("p").last()).toBeVisible();
   await expect(section.getByRole("link")).toBeVisible();
-  // 文章とボタンは同じ時点で測る。書体や画像の読み込みで上の段落の高さが変わると、別々に測った 2 つの位置がずれる。
+  // 文章とボタンは同じ時点で計測する。フォントや画像の読み込みで上の段落の高さが変わると、別々に計測した2つの位置がずれる。
   const { text, button } = await section.evaluate((el) => {
     const box = (e: Element) => {
       const r = e.getBoundingClientRect();

@@ -54,7 +54,7 @@ const LOCALES = new URL("../../../locales/", import.meta.url);
 
 const fill = (template, values) => template.replace(/\{(\w+)\}/g, (_, name) => values[name]);
 
-// 1 つの言語の文面。キーがなければ、言語とキーを示して失敗する
+// 1つの言語の文面。キーがなければ、言語とキーを示して失敗する
 function locale(language) {
   const messages = JSON.parse(
     readFileSync(new URL(`${language}/license-diagram.json`, LOCALES), "utf8"),
@@ -170,7 +170,7 @@ function rules(view, section, x, y, width) {
   return { width: used, height: top - spacing.sm - y };
 }
 
-// 大きさを測るために、描画を捨てる図
+// 大きさを計測するために、描画を捨てる図
 const measure = (part, section, width) =>
   part(
     canvas(() => "none"),
@@ -183,7 +183,7 @@ const measure = (part, section, width) =>
 // ---- 構図 ----
 
 // 層に積み、アプリが基盤を利用する向きと、ブランド資産が対象外であることを示す。
-// 地の面を描き、図の高さを返す
+// 背景領域を描画し、図の高さを返す
 function draw(view, { sections, msg }) {
   const outer = WIDTH - 2 * spacing.md;
   const split = 380;
@@ -193,11 +193,11 @@ function draw(view, { sections, msg }) {
   const cards = sections.map(
     (s, i) => Math.max(measure(heading, s, left), lists[i].height) + 2 * spacing.lg,
   );
-  // 1 枚目と 2 枚目の間、2 枚目と 3 枚目の間の高さ
+  // 1枚目と2枚目の間、2枚目と3枚目の間の高さ
   const gaps = [44, 52];
   const height = cards.reduce((a, b) => a + b) + gaps[0] + gaps[1] + 2 * spacing.md;
 
-  // 一覧の左右の位置。いちばん幅の広い一覧を右側の領域の中央に置き、ほかの一覧もアイコンの位置をそろえる
+  // 一覧の左右の位置。最も幅の広い一覧を右側領域の中央に配置し、ほかの一覧もアイコンの位置を整列する
   const listLeft = split + (right - Math.max(...lists.map((list) => list.width))) / 2;
 
   view.box(0, 0, WIDTH, height, radius.xl, { fill: "frame" });

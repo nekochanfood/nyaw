@@ -1,6 +1,6 @@
-//! 利用者のデスクトップの fcitx5 に、アドオン（`fcitx/desktop.cpp`）を読み込ませて話す。
+//! ユーザーのデスクトップの fcitx5 に、アドオン（`fcitx/desktop.cpp`）を読み込ませて話す。
 //!
-//! アドオンは利用者の fcitx5 のデータの置き場に登録する（管理者権限は要らない）。動いている fcitx5 は、`Refresh` を頼むと
+//! アドオンはユーザーの fcitx5 のデータの置き場に登録する（管理者権限は要らない）。動いている fcitx5 は、`Refresh` を要求すると
 //! 再起動せずに読み込む。選んでいる入力メソッドと設定は変えない。
 
 use std::{
@@ -35,15 +35,15 @@ const CALL_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// 話す相手と、アドオンの置き場。
 struct Target {
-    /// D-Bus のアドレス。`None` なら、利用者のセッションの D-Bus。
+    /// D-Bus のアドレス。`None` なら、ユーザーのセッションの D-Bus。
     bus: Option<String>,
-    /// アドオンのライブラリを写す場所。
+    /// アドオンのライブラリーを写す場所。
     own: PathBuf,
     /// fcitx5 のデータの置き場。
     data: PathBuf,
 }
 
-/// アドオンを作ってあり、利用者の fcitx5 が動いているか。
+/// アドオンを作ってあり、ユーザーの fcitx5 が動いているか。
 pub(super) fn supported() -> bool {
     library().is_some()
         && connect(None).is_ok_and(|bus| {
@@ -75,8 +75,8 @@ struct Link {
     bus: Connection,
     target: Arc<Target>,
     events: Sender<Event>,
-    /// fcitx5 が終わるか起動し直すたびに（[`Owner`] を変えるのと同じロックの中で）増やす。つながったと知らせるのは、尋ね始めた
-    /// ときから変わっていないときだけにする（尋ねている間に終わって、切れたと知らせた後に、つながったと知らせない）。
+    /// fcitx5 が終わるか再起動するたびに（[`Owner`] を変えるのと同じロックの中で）増やす。つながったと通知するのは、照会を始めた
+    /// ときから変わっていないときだけにする（照会中に終わって、切れたと通知した後に、つながったと通知しない）。
     generation: Arc<AtomicU64>,
     owner: Owner,
     token: Token,
@@ -88,11 +88,11 @@ struct Link {
 /// （同じバスの別のプロセスが、こちらへ直接送ってきたシグナルで入力欄を偽れないように）。
 type Owner = Arc<Mutex<Option<String>>>;
 
-/// アドオンを使う（`Claim`）ともらった合言葉。アドオンは、使っている接続から合言葉を付けて呼んだときだけ働く（同じ利用者のほかの
+/// アドオンを使う（`Claim`）ともらった合言葉。アドオンは、使っている接続から合言葉を付けて呼んだときだけ働く（同じユーザーのほかの
 /// プログラムが、アドオンを通して入力欄に文字を入れないように）。
 type Token = Arc<Mutex<String>>;
 
-/// 入力欄を探す範囲（[`Aim`]）。fcitx5 が起動し直したら、アドオンに伝え直す。アドオンへ送る側は、値を読んでから送り終える
+/// 入力欄を探す範囲（[`Aim`]）。fcitx5 が再起動したら、アドオンに伝え直す。アドオンへ送る側は、値を読んでから送り終える
 /// までロックを持つ（つなぎ直すスレッドが読んだ古い値を、後から送られた新しい値の後に届けない）。
 type Aimed = Arc<Mutex<Aim>>;
 
@@ -129,9 +129,9 @@ impl Link {
         )?;
         let target = Arc::new(target);
         let generation = Arc::new(AtomicU64::new(0));
-        // 持ち主を尋ねる前に受け取り始める（尋ねた後に替わっても、`NameOwnerChanged` で追える）。
+        // 持ち主を照会する前に受け取り始める（照会した後に替わっても、`NameOwnerChanged` で追える）。
         let messages = MessageIterator::from(&bus);
-        // 尋ねられなくても、つながったと知らせる前（`announce`）にもう一度尋ねる。
+        // 照会できなくても、つながったと通知する前（`announce`）にもう一度照会する。
         let owner = Owner::default();
         let token = Token::default();
         let aim = Aimed::default();
@@ -235,11 +235,11 @@ fn announce(
     aim: &Aimed,
 ) {
     let asked = generation.load(Ordering::Acquire);
-    // アドオンの答え（`Changed`）を受け取れるよう、尋ねる前に fcitx5 の名前を確かめる。
+    // アドオンの応答（`Changed`）を受け取れるよう、照会する前に fcitx5 の名前を確認する。
     let known = learn_owner(bus, owner, generation, asked);
     let ensured = known.and_then(|()| ensure(bus, &peer(owner)?, target, token, aim));
     match ensured {
-        // 尋ねている間に fcitx5 が替われば、そのことはもう知らせてある（終わったなら切れたと、起動し直したならその後で）。
+        // 照会している間に fcitx5 が替われば、そのことはもう通知してある（終わったなら切れたと、再起動したならその後で）。
         _ if generation.load(Ordering::Acquire) != asked => {}
         Ok(()) => {
             let _ = events.send(Event::Connected(true));
@@ -251,7 +251,7 @@ fn announce(
     }
 }
 
-/// 今の fcitx5 の一意の名前を尋ねて、`owner` に入れる。尋ね始めたとき（世代 `asked`）から fcitx5 が替わっていれば、古い答えなので
+/// 今の fcitx5 の一意の名前を照会して、`owner` に入れる。照会し始めたとき（世代 `asked`）から fcitx5 が替わっていれば、古い答えなので
 /// 入れない（`NameOwnerChanged` で入れた新しい名前を戻さない）。
 fn learn_owner(bus: &Connection, owner: &Owner, generation: &AtomicU64, asked: u64) -> Result<()> {
     let names = DBusProxy::new(bus)?;
@@ -264,8 +264,8 @@ fn learn_owner(bus: &Connection, owner: &Owner, generation: &AtomicU64, asked: u
     Ok(())
 }
 
-/// アドオンを使い（`Claim`）、今の入力欄を尋ねる（答えは `Changed` で届く）。読み込まれていなければ読み込ませる。登録は、読み込まれて
-/// いるときも、使えたら新しくする（アプリを更新した後に fcitx5 が起動し直すと、新しいアドオンになる）。ほかの接続が使っている
+/// アドオンを使い（`Claim`）、今の入力欄を照会する（応答は `Changed` で届く）。読み込まれていなければ読み込ませる。登録は、読み込まれて
+/// いるときも、使えたら新しくする（アプリを更新した後に fcitx5 が再起動すると、新しいアドオンになる）。ほかの接続が使っている
 /// ときは、登録を書き換えない（使っているほかのプロセスのアドオンを、fcitx5 が次に読み込むものごと差し替えない）。
 fn ensure(
     bus: &Connection,
@@ -274,7 +274,7 @@ fn ensure(
     token: &Token,
     aim: &Aimed,
 ) -> Result<()> {
-    // 起動し直すたびに別のスレッドで尋ねるので、同じファイルを同時に書かないよう一つずつにする。
+    // 再起動するたびに別のスレッドで照会するので、同じファイルを同時に書かないよう一つずつにする。
     static ENSURING: Mutex<()> = Mutex::new(());
     let _ensuring = ENSURING.lock().unwrap_or_else(|e| e.into_inner());
     let claimed = match claim(bus, addon) {
@@ -306,7 +306,7 @@ fn ensure(
     Ok(())
 }
 
-/// 入力欄を探す範囲をアドオンに伝える。内蔵コンポジタの入力欄は、このプロセスの番号で見分ける。
+/// 入力欄を探す範囲をアドオンに伝える。内蔵コンポジターの入力欄は、このプロセスの番号で判別する。
 fn send_aim(bus: &Connection, addon: &str, token: &str, aim: &Aim) -> Result<()> {
     let x11 = aim.x11.as_deref().unwrap_or("");
     let body = (token, aim.embedded, std::process::id(), x11);
@@ -321,8 +321,8 @@ fn claim(bus: &Connection, addon: &str) -> Result<String> {
         .deserialize()?)
 }
 
-/// 今の fcitx5 の一意の名前。fcitx5 への依頼は、この名前に宛てる。`org.fcitx.Fcitx5` に宛てると、動いていないときに
-/// D-Bus が fcitx5 を起動する（ibus を使う利用者のセッションで起動すると、ibus の役を引き継いでしまう）。
+/// 今の fcitx5 の一意の名前。fcitx5 への要求は、この名前に宛てる。`org.fcitx.Fcitx5` に宛てると、動いていないときに
+/// D-Bus が fcitx5 を起動する（ibus を使うユーザーのセッションで起動すると、ibus の役を引き継いでしまう）。
 fn peer(owner: &Owner) -> Result<String> {
     let owner = owner.lock().unwrap_or_else(|e| e.into_inner());
     Ok(owner.clone().ok_or("fcitx5 is not running")?)
@@ -338,7 +338,7 @@ fn call<B: Serialize + DynamicType>(
     Ok(bus.call_method(Some(to), path, Some(interface), method, body)?)
 }
 
-/// `Changed` の中身を読む。
+/// `Changed` の内容を読む。
 fn field(message: &Message) -> Result<Option<Field>> {
     let (present, secret, private, id): (bool, bool, bool, u64) = message.body().deserialize()?;
     Ok(present.then_some(Field {
@@ -392,7 +392,7 @@ fn receive(watched: &Watched, message: &Message) {
                 let _ = events.send(Event::Field(None));
                 let _ = events.send(Event::Connected(false));
             } else {
-                // fcitx5 が起動し直した。受信を止めないよう、別のスレッドで尋ねる。
+                // fcitx5 が再起動した。受信を止めないよう、別のスレッドで照会する。
                 let (bus, target, events) = (bus.clone(), target.clone(), events.clone());
                 let (generation, owner, token) = (generation.clone(), owner.clone(), token.clone());
                 let aim = aim.clone();
@@ -405,12 +405,12 @@ fn receive(watched: &Watched, message: &Message) {
     }
 }
 
-/// 配布物かビルドの置き場にあるアドオンのライブラリ。
+/// 配布物かビルドの置き場にあるアドオンのライブラリー。
 fn library() -> Option<PathBuf> {
     crate::platform::beside_exe(&format!("{LIBRARY}.so"))
 }
 
-/// アドオンを利用者の fcitx5 に登録する。ライブラリは利用者のデータの置き場へ写して、そこを指す。アプリの場所は変わる
+/// アドオンをユーザーの fcitx5 に登録する。ライブラリーはユーザーのデータの置き場へ写して、そこを指す。アプリの場所は変わる
 /// ことがあり（AppImage は起動のたびに違う場所に置かれる）、アプリを消しても fcitx5 が読み込みに失敗しないようにする。
 fn register(Target { own, data, .. }: &Target) -> Result<()> {
     let library = library().ok_or("the fcitx5 addon was not built")?;
@@ -431,7 +431,7 @@ fn register(Target { own, data, .. }: &Target) -> Result<()> {
     Ok(())
 }
 
-/// 利用者の fcitx5 のデータの置き場。
+/// ユーザーの fcitx5 のデータの置き場。
 fn fcitx_data() -> Option<PathBuf> {
     let set = |name: &str| std::env::var_os(name).filter(|v| !v.is_empty());
     set("FCITX_DATA_HOME").map(PathBuf::from).or_else(|| {

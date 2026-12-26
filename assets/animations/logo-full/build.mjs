@@ -1,5 +1,5 @@
 // フルロゴのイントロアニメーションを Lottie の JSON として生成する。
-// 形と色は assets/logos の SVG から読むので、ロゴを描き直したら、このスクリプトを実行し直せば追従する。
+// 形と色は assets/logos の SVG から読み込むため、ロゴを再描画したら本スクリプトを再実行すれば追従する。
 // 実行: node assets/animations/logo-full/build.mjs
 //
 // 不透明度は一度も動かさない。見え隠れはすべて、拡大縮小、トリム、回転、マスク、マットで表す。
@@ -15,7 +15,7 @@ const THEMES = ["Light", "Dark"];
 // ---- 設定 ----
 
 const FPS = 60;
-// 区間。intro はイントロ（3 秒）。twitch-<部品> は完成形のロゴの部品を押したときの反応で、どれも完成形から始まり完成形で終わる。
+// 区間。`intro` はイントロ（3秒）。`twitch-<部品>` は完成形のロゴ部品を押したときの反応で、どれも完成形から始まり完成形で終わる。
 // REACTIONS は反応する部品と区間の長さ（フレーム）で、イントロの後ろにこの順に並べる。
 // 区間は Lottie のマーカー（markers）として書き出すので、プレイヤーは名前で区間を選んで再生できる
 const INTRO = 180;
@@ -26,7 +26,7 @@ for (const [part, length] of Object.entries(REACTIONS)) {
   SEGMENTS[`twitch-${part}`] = [from, from + length];
 }
 const DURATION = Object.values(SEGMENTS).at(-1)[1]; // フレーム数
-// 合成の四辺に足す余白。出現の行き過ぎ、耳の回転、しっぽの揺れで、絵がロゴの外形より外へ出るため。
+// 合成の四辺に追加する余白。出現のオーバーシュート、耳の回転、しっぽの揺れで描画結果がロゴ外形より外へ出るため。
 // プレイヤーは合成の範囲の外を描かないので、余白がないとその部分が欠ける
 const MARGIN = 24;
 
@@ -51,28 +51,28 @@ const EARS = ["earL", "earR"];
 // しっぽ: start で w の裏から滑り出し始め、slide フレームかけて元の位置に着く。伸びるのも start からで、grown で伸びきる。
 // start は、w の出現の拡大が収まったあと（w が小さいうちは、裏に隠したしっぽがはみ出して見える）
 // minScale は出始めの太さ（%）。そこから thicken フレームかけて、イーズインで元の太さに戻す。
-// w と「う」の間を抜けて見え始めるとき（61 フレームごろ）はまだ細めで、輪郭に切り抜かれた丸が目立たず、
+// w と「う」の間を抜けて見え始めるとき（61フレームごろ）はまだ細めで、輪郭に切り抜かれた円が目立たず、
 // 出てきてすぐには十分な太さになる。輪郭の幅は太さによらず一定にする
 const TAIL = { start: 46, slide: 30, grown: 92, minScale: 20, thicken: 20 };
 
 // しっぽ全体の回転（度）。先端を下げた向き（from）から、ばねで完成形の向き（0）へ戻す。
 // release まで（しっぽが w から出てくるまで）は from のまま止めておき、そこで放す。
 // 揺れに強弱を付けるため、ばねの速さを時間とともに落とす。最初の振りは速く鋭く（fast Hz）、そのあとの揺れ返しは
-// ゆっくり穏やかになる（slow Hz へ、時定数 relax 秒で近づく）。damping は減衰比、until で残りの揺れをちょうど 0 にして止める
+// ゆっくり穏やかになる（`slow` Hz へ、時定数 `relax` 秒で近づく）。`damping` は減衰比、`until` で残りの揺れをちょうど0にして止める
 const SWING = { from: 35, release: 62, fast: 1.8, slow: 0.8, relax: 0.35, damping: 0.42, until: 160 };
 
 // ロゴ全体の左右のずれ。しっぽが出るまでは、しっぽを除いた部品（文字と耳）を左右の中央に置き、
 // しっぽが w から出てくるのに合わせて from から to まで左へ動かして、完成形の位置に収める
-// 区間は、しっぽが速く伸びるフレーム（70 前後）が中ほどになるように取る。遅らせると、途中で絵の中心が右へ寄る
+// 区間は、しっぽが速く伸びるフレーム（70前後）が中ほどになるように取る。遅らせると、途中で描画の中心が右へ寄る
 const SHIFT = { from: 56, to: 86 };
 
-// バブル（ロゴの地の円）は、ずれた位置から回り込むように漂って、settle で元の位置に収まる
+// バブル（ロゴ背景の円）は、ずれた位置から回り込むように漂って、`settle` で元の位置に収まる
 const BUBBLES = { settle: 130, drift: 26, turns: 0.6 };
 
 // 幅のある明るい帯が、斜めに左から右へ横切る。動きは circ の in-out（出だしと終わりがゆっくりで、中ほどを一気に抜ける）。
-// 時間は、帯がロゴの上を通る部分がリファレンスと同じ約 0.4 秒になる長さ。circ の in-out は中ほどが速いので、全体はその数倍になる。
-// 帯の中心は、x が fromX から toX まで動く（始めと終わりで、細い帯を含めてどの部品にも掛からない位置）。
-// 色はテーマごとに、塗りより明るい 2 色（太い帯、その後ろを追う細い帯）
+// 時間は、帯がロゴの上を通る部分がリファレンスと同じ約0.4秒になる再生時間。circ の in-out は中ほどが速いため、全体はその数倍になる。
+// 帯の中心は、`x` が `fromX` から `toX` まで動く（始めと終わりで、細い帯を含めてどの部品にも掛からない位置）。
+// 色はテーマごとに、塗りより明るい2色（太い帯、その後ろを追う細い帯）
 const SWEEP = {
   from: 64,
   to: 174,
@@ -105,7 +105,7 @@ function parseSvg(file) {
       classes[key] = { ...classes[key], ...props };
     }
   }
-  // clipPath の中身は、塗りのパスと同じ形なので読み飛ばす
+  // `clipPath` の内容は塗りのパスと同じ形のため読み飛ばす
   const body = src.replace(/<clipPath.*?<\/clipPath>/s, "");
   let outlinePath, fillPath, outline, fill, width;
   const rects = [];
@@ -133,7 +133,7 @@ function parseSvg(file) {
   };
 }
 
-// SVG のパスを、輪郭ごとの 3 次ベジェの並び [p0, c1, c2, p1] にする。
+// SVG のパスを、輪郭ごとの3次ベジェの配列 `[p0, c1, c2, p1]` に変換する。
 // このロゴが使う M, c, s, l, h, v, Z だけを扱う
 function parsePath(d) {
   const tokens = d.match(/[a-zA-Z]|-?(?:\d+\.?\d*|\.\d+)/g);
@@ -229,8 +229,8 @@ function toShape(segs) {
 }
 
 // しっぽは、幅の一定な線を丸い端で太らせた輪郭になっている（下の縁 → 先端の丸み → 上の縁 → 根元の丸み）。
-// 下の縁の各点と、上の縁で一番近い点との中点を芯線の点とし、根元と先端を頂点とする 1 本の 3 次ベジェに当てはめる。
-// 幅は、対にした 2 点の距離の平均とする
+// 下の縁の各点と、上の縁で一番近い点との中点を芯線の点とし、根元と先端を頂点とする1本の3次ベジェに当てはめる。
+// 幅は、対にした2点の距離の平均とする
 function tailSpine(segs) {
   const upper = resample(segs.slice(4, 8), 400);
   const pairs = resample(segs.slice(0, 3), 120).map((p) => [p, upper.reduce((best, q) => (dist(p, q) < dist(p, best) ? q : best))]);
@@ -239,7 +239,7 @@ function tailSpine(segs) {
   return { spine: fitCubic(mids), width };
 }
 
-// 点列を、両端を頂点とする 1 本の 3 次ベジェに当てはめ、Lottie の開いた形にする（Schneider の方法）。
+// 点列を、両端を頂点とする1本の3次ベジェに当てはめ、Lottie の開いた形にする（Schneider の方法）。
 // 両端の接線は端の近くの点から決め、ハンドルの長さだけを最小二乗で求める
 function fitCubic(pts) {
   const [p0, p3] = [pts[0], pts.at(-1)];
@@ -305,9 +305,9 @@ const hex = (c) => [1, 3, 5].map((k) => r2(parseInt(c.slice(k, k + 2), 16) / 255
 const still = (k) => ({ a: 0, k });
 const EASE = { o: { x: [0.33], y: [0] }, i: { x: [0.67], y: [1] } };
 const LINEAR = { o: { x: [0], y: [0] }, i: { x: [1], y: [1] } };
-// CSS の easeInOutCirc に相当する 3 次ベジェ
+// CSS の `easeInOutCirc` に相当する3次ベジェ
 const CIRC_IN_OUT = { o: { x: [0.85], y: [0] }, i: { x: [0.15], y: [1] } };
-// CSS の easeInOutCubic に相当する 3 次ベジェ
+// CSS の `easeInOutCubic` に相当する3次ベジェ
 const CUBIC_IN_OUT = { o: { x: [0.65], y: [0] }, i: { x: [0.35], y: [1] } };
 
 // [フレーム, 値] の並びをキーフレームにする。値は数か配列
@@ -319,14 +319,14 @@ function keys(list, ease = EASE) {
   };
 }
 
-// 関数 f(t) の値を、from から to まで 2 フレームごとに置いた、線形につなぐキーフレーム
+// 関数 `f(t)` の値を、`from` から `to` まで2フレームごとに置いた、線形につなぐキーフレーム
 function sampled(from, to, f) {
   const list = [];
   for (let t = from; t <= to; t += 2) list.push([t, f(t)]);
   return keys(list, LINEAR);
 }
 
-// keyframes の前に、frame 0 から最初のキーフレームまで value のまま止めておくキーフレームを足す（h: 1 は次まで値を変えない）
+// `keyframes` の前に、frame 0から最初のキーフレームまで `value` のまま止めておくキーフレームを追加する（`h: 1` は次まで値を変えない）
 const holdFirst = (value, keyframes) => ({ a: 1, k: [{ t: 0, s: value, h: 1 }, ...keyframes.k] });
 
 function transform({ anchor = [0, 0], position = still(anchor), scale = still([100, 100]), rotation = still(0) } = {}) {
@@ -336,7 +336,7 @@ function transform({ anchor = [0, 0], position = still(anchor), scale = still([1
 const group = (name, items, tr = transform()) => ({ ty: "gr", nm: name, it: [...items, { ty: "tr", ...tr }] });
 const pathItem = (shape) => ({ ty: "sh", ks: shape.a === 1 ? shape : still(shape) });
 const fillItem = (color) => ({ ty: "fl", c: still(hex(color)), o: still(100), r: 1 });
-// lc と lj の 2 は丸い端と丸い角
+// `lc` と `lj` の2は丸い端と丸い角
 // w は数か、キーフレーム
 const strokeItem = (color, w, lc = 2) => ({ ty: "st", c: still(hex(color)), o: still(100), w: typeof w === "number" ? still(w) : w, lc, lj: 2 });
 const rectItem = (center, size) => ({ ty: "rc", d: 1, p: still(roundPts([center])[0]), s: still(size), r: still(0) });
@@ -366,8 +366,8 @@ function layer(nm, props) {
 
 // ---- 部品の動き ----
 
-// 文字は、ステッカーが貼られるように、0 から行き過ぎて戻る。横と縦をずらして、弾む感じを出す。
-// tilt は出だしの傾き（度）、stretch は行き過ぎたときの横の伸び（1 で 118%）。
+// 文字は、ステッカーが貼られるように、0からオーバーシュートして戻る。横と縦をずらして弾む動きにする。
+// `tilt` は出だしの傾き（度）、`stretch` はオーバーシュート時の横の伸び（1で118%）。
 // 押したときの反応（twitch-<name>）では、縦に縮んでから伸び、少し揺れて戻る
 function pop(name, t0, { tilt = 8, stretch = 1 } = {}) {
   const [r] = SEGMENTS[`twitch-${name}`];
@@ -398,7 +398,7 @@ function pop(name, t0, { tilt = 8, stretch = 1 } = {}) {
 }
 
 // 耳は、文字の奥から回りながらせり上がって出てきて、そのあと付け根を中心にぴくっと動く（twitches はその開始フレーム）。
-// 出始めは付け根より下（文字の裏）に置き、小さな大きさから始める。dir は左の耳が 1、右の耳が -1
+// 出始めは付け根より下（文字の裏）に置き、小さなサイズから始める。`dir` は左の耳が1、右の耳が-1
 function ear(t0, dir, twitches) {
   const rotation = [
     [t0, -50 * dir],
@@ -422,7 +422,7 @@ function ear(t0, dir, twitches) {
     rotation.push([t, 0], [t + 4, -16 * dir], [t + 9, 6 * dir], [t + 15, 0]);
     scale.push([t, [100, 100]], [t + 4, [104, 90]], [t + 9, [98, 103]], [t + 15, [100, 100]]);
   }
-  // 出番までは大きさ 0 のまま止めておく
+  // 出番まではサイズ0のまま保持する
   return { rotation: keys(rotation), scale: holdFirst([0, 0], keys(scale)), offset };
 }
 
@@ -439,15 +439,15 @@ const MOTION = {
   earR: ear(46, -1, [120, SEGMENTS["twitch-earR"][0]]),
 };
 
-// しっぽ全体の回転（度）を 2 フレームごとに求める（SWING を参照）。ばねの式を数値積分する
+// しっぽ全体の回転（度）を2フレームごとに求める（SWING を参照）。ばねの式を数値積分する
 function tailSwing() {
-  const STEPS = 8; // 1 フレームを分ける数（積分を安定させる）
+  const STEPS = 8; // 1フレームを分割する数（積分を安定させる）
   const dt = 1 / FPS / STEPS;
   let [angle, vel] = [SWING.from, 0];
   const out = [];
   for (let t = TAIL.start; t <= SWING.until; t++) {
     if ((t - TAIL.start) % 2 === 0 || t === SWING.until) {
-      // 止まるフレームでちょうど 0 になるよう、終わり際だけ緩やかに絞る
+      // 止まるフレームでちょうど0になるよう、終わり際だけ緩やかに絞る
       const fade = 1 - ((t - TAIL.start) / (SWING.until - TAIL.start)) ** 4;
       out.push([t, r2(angle * fade)]);
     }
@@ -462,7 +462,7 @@ function tailSwing() {
   return out;
 }
 
-// しっぽを押したときの反応（twitch-tail）の回転（度）を 2 フレームごとに求める。先端をぴくっと持ち上げ、揺れ返しながら戻す
+// しっぽを押したときの反応（`twitch-tail`）の回転（度）を2フレームごとに求める。先端をぴくっと持ち上げ、揺れ返しながら戻す
 function tailTwitch() {
   const [from, to] = SEGMENTS["twitch-tail"];
   const w = 2 * Math.PI * 2.4;
@@ -479,7 +479,7 @@ function tailTwitch() {
 
 const contoursOf = (svg, name) => PARTS[name].paths.map((k) => svg.contours[k]);
 
-// 部品の回転と拡大の中心。耳は付け根（輪郭の一番下の 2 頂点の中点）、ほかは外接矩形の中心
+// 部品の回転と拡大の中心。耳は付け根（輪郭の一番下の2頂点の中点）、ほかは外接矩形の中心
 function pivot(name, contours) {
   if (name.startsWith("ear")) {
     const [p, q] = contours[0].map((s) => s[0]).sort((p, q) => q[1] - p[1]);
@@ -498,21 +498,21 @@ function partGroup(svg, name, items = []) {
   return group(name, [...contours.map((c) => pathItem(toShape(c))), ...items], transform({ anchor, position, scale, rotation }));
 }
 
-// 押したときの反応を選ぶための、押せる範囲の塗りや線。不透明度 0 に固定して見えなくする（動かさない）。
-// SVG では、透明でも塗りや線があれば押した位置を拾える。lottie-web は、塗りと線の項目の cl を、描く path の class にする。
+// 押したときの反応を選ぶための、押せる範囲の塗りや線。不透明度0に固定して見えなくする（動かさない）。
+// SVG では、透明でも塗りや線があれば押した位置を検出できる。`lottie-web` は、塗りと線の項目の `cl` を描画する `path` の `class` にする。
 // class は "intro-hit <部品>" で、部品の反応の区間は "twitch-<部品>"
 const hitItem = (item, part) => ({ ...item, o: still(0), cl: `intro-hit ${part}` });
 
-// 部品をまとめた 1 つのシェイプレイヤーを作る。kind は "fill"（塗り）か "outline"（輪郭）。
-// 部品はそれぞれグループにし、動きはグループのトランスフォームに持たせる。塗りやストロークは、グループの外に 1 つだけ置き、
-// 全部品にまとめて掛ける。ストロークの幅が部品の拡大の影響を受けず、ロゴ全体の輪郭として一定の幅になる
+// 部品をまとめた1つのシェイプレイヤーを作成する。`kind` は `"fill"`（塗り）または `"outline"`（輪郭）。
+// 部品はそれぞれグループにし、動きはグループのトランスフォームに持たせる。塗りやストロークは、グループの外に1つだけ置き、
+// 全部品にまとめて適用する。ストロークの幅が部品の拡大の影響を受けず、ロゴ全体の輪郭として一定の幅になる
 function partsLayer(svg, names, kind) {
   const groups = names.map((name) => {
     // 補助の矩形は輪郭の隙間を埋めるためのものなので、輪郭の側にだけ入れる
     const rects = kind === "fill" ? [] : (PARTS[name].rects ?? []).map((k) => svg.rects[k]).map(([x, y, w, h]) => rectItem([x + w / 2, y + h / 2], [w, h]));
     return partGroup(svg, name, rects);
   });
-  // 閉じた形に端の形は効かないが、大きさ 0 の形では丸い端が点として描かれてしまうので、平らな端（1）にする
+  // 閉じた形に端の形は効かないが、サイズ0の形では丸い端が点として描かれてしまうため、平らな端（1）にする
   const paint = kind === "fill" ? fillItem(svg.fill) : strokeItem(svg.outline, svg.width, 1);
   return layer(`${names.join(" ")} ${kind === "fill" ? "塗り" : "輪郭"}`, { shapes: [...groups, paint] });
 }
@@ -523,8 +523,8 @@ function tailLayers(svg, theme) {
   const { spine, width } = tailSpine(svg.contours[TAIL_PATH]);
   const root = spine.v[0];
 
-  // 伸び具合（0〜100）。出始めは、丸い端どうしが重なって 1 つの丸に見えるだけの、ごく短い長さにしておく（w の裏に隠れている）。
-  // そこから circ の in-out で伸びきる。出番の前は長さ 0 で何も描かない（丸 1 つ分の長さにしておくと、w が出る前から丸が見える）
+  // 伸び具合（0〜100）。出始めは、丸い端どうしが重なって1つの円に見えるだけの、ごく短い長さにしておく（w の裏に隠れている）。
+  // そこから circ の in-out で伸びきる。出番の前は長さ0で何も描画しない（円1つ分の長さにしておくと、w が出る前から円が見える）
   const DOT = 0.5;
   const growth = (t) => DOT + (100 - DOT) * circInOut(clamp01((t - TAIL.start) / (TAIL.grown - TAIL.start)));
   const trim = { ty: "tm", s: still(0), e: holdFirst([0], sampled(TAIL.start, TAIL.grown, (t) => r2(growth(t)))), o: still(0), m: 1 };
@@ -540,7 +540,7 @@ function tailLayers(svg, theme) {
     position: sampled(TAIL.start, TAIL.start + TAIL.slide, (t) => roundPts([lerp(hidden, root, circInOut(progress(t)))])[0]),
     rotation: keys([...tailSwing(), ...tailTwitch()], LINEAR),
   });
-  // 塗りの線の太さ。イーズイン（3 次）で、前半は細いまま、後半で一気に元の太さになる。
+  // 塗りの線の太さ。イーズイン（3次）で、前半は細いまま、後半で一気に元の太さになる。
   // 層ごと拡大縮小すると輪郭の幅まで変わるので、線の太さだけを動かす。輪郭はこれに、ロゴ共通の輪郭の幅を足した太さにする
   const thickness = (extra) =>
     sampled(TAIL.start, TAIL.start + TAIL.thicken, (t) => {
@@ -559,13 +559,13 @@ function tailLayers(svg, theme) {
   };
 }
 
-// 耳としっぽを、文字の裏に隠れている間に確実に見えなくするマスク。次の 2 つの範囲を合わせた形にする。
-// - 耳の範囲: 文字（n、y、a、w）の上端から REVEAL.below だけ下がった線より上。出始めの耳はこの線より下にあるので、
+// 耳としっぽを、文字の裏に隠れている間に確実に見えなくするマスク。次の2つの範囲を合わせた形にする。
+// - 耳の範囲: 文字（n、y、a、w）の上端から `REVEAL.below` だけ下がった線より上。出始めの耳はこの線より下にあるので、
 //   文字がまだ小さいときや文字の隙間からも見えない。線より下に残る付け根は、完成時には文字に隠れる範囲
-// - しっぽの範囲: w の右端から REVEAL.inset だけ左の線より右。w の裏にある間は見えず、この線を越えたところから現れる
+// - しっぽの範囲: w の右端から `REVEAL.inset` だけ左の線より右。w の裏にある間は見えず、この線を越えたところから現れる
 // マスクは層の座標で固定され、部品の動きとは一緒に動かない。
-// 範囲ごとのマスクに分けず、1 つの形にする。lottie-web の SVG はマスクをパスに持つ clipPath にし、パスが 2 本以上あると、
-// WebKit（Safari、iPad）は線の外側を、太さを含まない外形の箱で切り落とす
+// 範囲ごとのマスクに分けず、1つの形にする。`lottie-web` の SVG はマスクをパスに持つ `clipPath` にし、パスが2本以上あると、
+// WebKit（Safari、iPad）は線の外側を、太さを含まない外形コンテナで切り落とす
 function revealMask(svg) {
   const top = Math.min(...LETTERS.map((n) => bbox(contoursOf(svg, n))[1])) + REVEAL.below;
   const left = bbox(contoursOf(svg, "w"))[2] - REVEAL.inset;
@@ -621,7 +621,7 @@ function bubbleGroups(circles) {
       const size = [];
       for (let t = 0; t <= BUBBLES.settle; t += 4) {
         const u = t / BUBBLES.settle;
-        const left = (1 - u) ** 2; // 残りのずれ。終わりに向けて緩やかに 0 になる
+        const left = (1 - u) ** 2; // 残りのオフセット。終わりに向けて緩やかに0になる
         const ang = k * 2.4 + 2 * Math.PI * BUBBLES.turns * u * (k % 2 ? 1 : -1);
         p.push([t, roundPts([add(c, scale([Math.cos(ang), Math.sin(ang)], BUBBLES.drift * left))])[0]]);
         size.push([t, Array(2).fill(r2(2 * r * (1 - 0.3 * left)))]);
@@ -683,7 +683,7 @@ function build(theme, mono = false) {
       l.tt ? l : { ...l, hasMask: true, masksProperties: [reveal] },
     ),
   ];
-  // 全体を 1 つのプリコンポにまとめ、その層を左右に動かす。マスクと型も一緒に動く
+  // 全体を1つのプリコンポにまとめ、そのレイヤーを左右に動かす。マスクと型も一緒に動く
   assets.push({ id: "scene", nm: "ロゴ全体", layers: mono ? scene.filter((l) => l.nm.endsWith(" 塗り")) : scene });
   return {
     v: "5.12.2",

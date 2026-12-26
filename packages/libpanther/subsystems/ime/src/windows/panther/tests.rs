@@ -40,7 +40,7 @@ fn tap(p: &mut Panther, keysym: u32) -> Outcome {
     p.key(key).unwrap()
 }
 
-/// 打った字と、最後の打鍵の結果。途中で確定した文字列は、最後の結果の前に付ける。
+/// 打った字と、最後のキー入力の結果。途中で確定した文字列は、最後の結果の前に付ける。
 fn write(p: &mut Panther, text: &str) -> Outcome {
     let mut commit = String::new();
     let mut last = Outcome::default();
@@ -117,7 +117,7 @@ fn rime_converts_chinese() {
     assert_eq!(write(&mut p, "wo").state.text(), "wo");
 }
 
-/// `from` の中身を、`to` へそのまま写す。
+/// `from` の内容を、`to` へそのまま写す。
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
     for entry in std::fs::read_dir(from).unwrap() {
@@ -163,7 +163,7 @@ fn hangul_composes_syllables_and_converts_them_to_hanja() {
         ("한", "글".into())
     );
     assert_eq!(tap(&mut p, keysym::BACKSPACE).state.text(), "그");
-    // 確定と、使わなかった打鍵が一緒に届く。
+    // 確定と、使わなかったキー入力が一緒に届く。
     let done = tap(&mut p, keysym::RETURN);
     assert_eq!((done.commit.as_str(), done.used), ("그", false));
     assert!(!tap(&mut p, keysym::BACKSPACE).used);

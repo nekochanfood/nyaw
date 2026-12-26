@@ -4,9 +4,9 @@ use super::*;
 
 /// 親パネルから見たスポーン位置（親の中心から手前 10cm）。
 const SPAWN_GAP: Vec3 = Vec3::new(0.0, 0.0, 0.1);
-/// タイピング位置パネル（[`PanelSpec::typing`]）の照準を目からどれだけ下げるか（m。コントローラ非接続時）。
+/// タイピング位置パネル（[`PanelSpec::typing`]）の照準を目からどれだけ下げるか（m。コントローラー非接続時）。
 const TYPING_AIM_DROP: f32 = 0.15;
-/// タイピング位置パネルの中心を手（コントローラ）の高さからどれだけ上げるか（m）。手を動かさず、
+/// タイピング位置パネルの中心を手（コントローラー）の高さからどれだけ上げるか（m）。手を動かさず、
 /// 手首を少し起こすだけでポイントできる高さ。
 const TYPING_ABOVE_HANDS: f32 = 0.1;
 /// タイピング位置パネルの中心の、目から見た高さ下限（m）。手を完全に下ろして開いても視認できる位置に収める。
@@ -33,7 +33,7 @@ pub type Minimize = std::rc::Rc<dyn Fn(PanelId, &mut App)>;
 /// ナビゲーションバーのタイトルを押したときに呼ぶ処理（[`PanelSpec::title_menu`]）。引数は持ち主パネル。
 pub type TitleMenu = std::rc::Rc<dyn Fn(PanelId, &mut App)>;
 
-/// 画面と VR 空間での配置仕様。異なる画面型を同一の起動リストに格納できる。
+/// 画面と VR 空間での配置仕様。異なる画面型を同一の起動リストに保持できる。
 pub struct PanelSpec {
     pose: Pose,
     from: Option<PanelId>,
@@ -51,7 +51,7 @@ pub struct PanelSpec {
     setup: Vec<PanelCommand>,
     /// 起動時からグラブ不可。
     pub(crate) locked: bool,
-    /// 角を掴んで解像度を変えられる範囲（[`Self::corner_resize`]）と、縦横比を保つか（[`Self::keep_aspect`]）。
+    /// 角をグラブして解像度を変えられる範囲（[`Self::corner_resize`]）と、縦横比を保つか（[`Self::keep_aspect`]）。
     corner_resize: Option<kernel::ResizeLimits>,
     keep_aspect: bool,
     /// グラブ時に手で移動する基準点（[`Self::grab_anchor`]）。
@@ -76,9 +76,9 @@ pub struct PanelSpec {
     minimize: Option<Minimize>,
     /// 閉じるボタンの隣に最小化ボタンを表示する（[`Self::source_minimizable`]）。
     source_minimize: Option<Minimize>,
-    /// 閉じるボタンで、配信しているウィンドウを閉じるようアプリに頼む（[`Self::closes_source`]）。
+    /// 閉じるボタンで、ミラーリング中のウィンドウを閉じるようアプリに要求する（[`Self::closes_source`]）。
     close_source: bool,
-    /// 開く直前に、まだ要るかを確かめる（[`Self::while_wanted`]）。
+    /// 開く直前に、まだ必要か確認する（[`Self::while_wanted`]）。
     wanted: Option<Box<dyn Fn() -> bool>>,
     build: Box<PanelBuilder>,
 }
@@ -151,8 +151,8 @@ impl PanelSpec {
         }
     }
 
-    /// `from` の面の一部 `area`（面を 1 とした `[x, y, 幅, 高さ]`。[`kernel::Parent::over`]）に重ねて表示する。
-    /// `from` を暗転せず入力もブロックしない。位置と大きさは範囲と解像度の縦横比で決まり、掴むと `from` ごと動く。
+    /// `from` のサーフェスの一部 `area`（パネルを1とした `[x, y, 幅, 高さ]`。[`kernel::Parent::over`]）に重ねて表示する。
+    /// `from` を暗転せず入力もブロックしない。位置と大きさは範囲と解像度の縦横比で決まり、グラブすると `from` ごと動く。
     /// ナビゲーションバーは付けない。
     pub fn over<V: Render>(
         from: PanelId,
@@ -212,7 +212,7 @@ impl PanelSpec {
     }
 
     /// `parent` の面に付けて一緒に動かす（面の上の位置は、先に指定した [`Self::offset`] の x・y）。親を暗転せず入力も止めず、子はそれだけを掴んで動かせる。親を閉じる・
-    /// 隠すと一緒に閉じる・隠れる。掴むと親の面に吸い付く（[`kernel::Parent::surface`]）。
+    /// 隠すと一緒に閉じる・隠れる。グラブすると親のサーフェスに吸着する（[`kernel::Parent::surface`]）。
     pub fn attached_to(mut self, parent: PanelId) -> Self {
         self.from = Some(parent);
         // 出た時点から面に付ける（離して出すと、掴んでも吸い付かない）。重なりは描く順で決まる。
@@ -322,7 +322,7 @@ impl PanelSpec {
         self
     }
 
-    /// グラブ移動時の HMD 方向考慮を無効化する（掴んでいるコントローラの位置と回転にだけ従う。[`PanelCommand::GrabFaceHmd`]）。
+    /// グラブ移動時の HMD 方向考慮を無効化する（グラブしているコントローラーの位置と回転にだけ従う。[`PanelCommand::GrabFaceHmd`]）。
     pub fn without_grab_face_hmd(self) -> Self {
         self.with(PanelCommand::GrabFaceHmd(false))
     }
@@ -332,7 +332,7 @@ impl PanelSpec {
         self.with(PanelCommand::Resizable(false))
     }
 
-    /// 角を掴んで縦横の解像度（UI の表示領域）を `min`〜`max` の範囲で変えられるようにする（[`PanelCommand::CornerResize`]）。
+    /// 角をグラブして縦横の解像度（UI の表示領域）を `min`〜`max` の範囲で変えられるようにする（[`PanelCommand::CornerResize`]）。
     /// 中心は動かず、手を動かした軸だけ両側へ広がる・縮む。画面は与えられた大きさに合わせて組む。
     pub fn corner_resize(mut self, min: (u32, u32), max: (u32, u32)) -> Self {
         self.corner_resize = Some(kernel::ResizeLimits {
@@ -354,7 +354,7 @@ impl PanelSpec {
         self.with(PanelCommand::Reach(Some(m)))
     }
 
-    /// 全体設定に依存せず、このパネルでは `mode` でポインタを配送する（キーボードは即座に押下可能なようマウスモード）。
+    /// 全体設定に依存せず、このパネルでは `mode` でポインターを配送する（キーボードは即座に押下可能なようマウスモード）。
     pub fn pointer_mode(self, mode: PointerMode) -> Self {
         self.with(PanelCommand::PointerMode(mode))
     }
@@ -370,7 +370,7 @@ impl PanelSpec {
         self.with(PanelCommand::Animated(false))
     }
 
-    /// 距離によらず最高の精細さ（LOD0）で描く（[`PanelCommand::FullDetail`]）。いつも読ませたいパネル用。
+    /// 距離によらず最高の精細さ（LOD0）で描画する（[`PanelCommand::FullDetail`]）。常に読ませたいパネル用。
     pub fn full_detail(self) -> Self {
         self.with(PanelCommand::FullDetail(true))
     }
@@ -400,7 +400,7 @@ impl PanelSpec {
         self
     }
 
-    /// ナビゲーションバーの中央に表示するタイトル（翻訳しない文字列。配信元のウィンドウ名等、実行時に決まるもの）。
+    /// ナビゲーションバーの中央に表示するタイトル（翻訳しない文字列。キャプチャー元のウィンドウ名等、実行時に決まるもの）。
     pub fn titled_text(mut self, text: impl Into<gpui::SharedString>) -> Self {
         self.title = Some(Title::Text(text.into()));
         self
@@ -420,7 +420,7 @@ impl PanelSpec {
         self
     }
 
-    /// ナビゲーションバーの左端に OS キーボード（打鍵を OS の前面アプリへ送る仮想キーボード）のトグルを表示する。
+    /// ナビゲーションバーの左端に OS キーボード（キー入力を OS の前面アプリへ送る仮想キーボード）のトグルを表示する。
     /// デスクトップ・ウィンドウを映すパネル用。表示中はボタンが強調色になる。
     pub fn with_os_keyboard(mut self) -> Self {
         self.os_keyboard = true;
@@ -441,14 +441,14 @@ impl PanelSpec {
         self
     }
 
-    /// 閉じるボタンの隣に最小化ボタン（マイナス）を表示する。押下時に `minimize` を呼ぶ。配信元ウィンドウは最小化しない。
+    /// 閉じるボタンの隣に最小化ボタン（マイナス）を表示する。押下時に `minimize` を呼ぶ。キャプチャー元ウィンドウは最小化しない。
     pub fn source_minimizable(mut self, minimize: impl Fn(PanelId, &mut App) + 'static) -> Self {
         self.source_minimize = Some(std::rc::Rc::new(minimize));
         self
     }
 
-    /// 閉じるボタンで、配信しているウィンドウを閉じるようアプリに頼む（[`PanelCommand::CloseSource`]）。ウィンドウが
-    /// 閉じると、画面がパネルを閉じる。頼めない配信は、これまでどおりパネルだけを閉じる。
+    /// 閉じるボタンで、ミラーリング中のウィンドウを閉じるようアプリに要求する（[`PanelCommand::CloseSource`]）。ウィンドウが
+    /// 閉じると、画面がパネルを閉じる。要求できないミラーリングは、これまでどおりパネルだけを閉じる。
     pub fn closes_source(mut self) -> Self {
         self.close_source = true;
         self
@@ -544,7 +544,7 @@ impl PanelSpec {
         self.nav_bar_of
     }
 
-    /// 開く直前に `wanted` が偽を返したら開かない（要求の後で要らなくなったもの。開けるパネルの数を使わない）。
+    /// 開く直前に `wanted` が `false` を返したら開かない（要求の後で不要になったもの。開けるパネルの数を使わない）。
     pub fn while_wanted(mut self, wanted: impl Fn() -> bool + 'static) -> Self {
         self.wanted = Some(Box::new(wanted));
         self
@@ -570,7 +570,7 @@ impl PanelSpec {
         if let Some(center) = self.typing.map(|c| c * scale) {
             let hmd = kernel.hmd();
             let up = hmd.panel_up();
-            // 仰臥度（上方向が頭頂側に倒れているほど 1）。起立時は手の高さ、仰臥時は視界の下寄りに遷移する。
+            // 仰臥度（上方向が頭頂側に倒れているほど1）。起立時は手の高さ、仰臥時は視界の下寄りに遷移する。
             let lying = (1. - up.dot(Vec3::Y)).clamp(0., 1.);
             // 起きている間に置いた呼び出し元は、仰臥時には視界から外れている。合わせると見えない所に出るので、頭部の向きで決める。
             let from = self.from.filter(|&p| {
@@ -599,7 +599,7 @@ impl PanelSpec {
             let inverse = head.inverse();
             // 呼び出し元の中心の左右位置にホームポジションを合わせる。
             let lateral = caller.map_or(0., |c| inverse.transform_point(c.position).x);
-            // 手（コントローラ。両手なら中間点）。高さを手に合わせ、面を少し手方向へ向ける。左右・距離は頭部の向きで決定する。
+            // 手（コントローラー。両手なら中間点）。高さを手に合わせ、面を少し手方向へ向ける。左右・距離は頭部の向きで決定する。
             let (sum, count) = kernel
                 .controllers()
                 .iter()
@@ -629,7 +629,7 @@ impl PanelSpec {
                 .reduce(f32::min);
             if let Some(bottom) = bottom {
                 let reach = lateral.hypot(TYPING_AT.z);
-                // 見かけの高さ（の半分）は距離で変動するため、数回の反復で収束させる。真下付近では tan が発散するため 80° で制限する。
+                // 見かけの高さ（の半分）は距離で変動するため、数回の反復で収束させる。真下付近では `tan` が発散するため80°で制限する。
                 let mut limit = height;
                 for _ in 0..3 {
                     let half = half_height.atan2(reach.hypot(limit));

@@ -79,7 +79,7 @@ impl Keycap {
     }
 }
 
-/// Enter が 6 角形（ISO / JIS）か。
+/// Enter が6角形（ISO / JIS）か。
 pub fn stepped_enter(keyboard: &Keyboard) -> bool {
     keyboard.layout.name == "jp" || iso(keyboard)
 }
@@ -88,7 +88,7 @@ fn iso(keyboard: &Keyboard) -> bool {
     !matches!(keyboard.layout.model(), "pc104" | "jp106" | "kr106")
 }
 
-/// `stretch`（1u）は右端を伸ばす量で、[`Keyboard::stretch`] で整える（6 角形の Enter のときだけ伸ばす）。
+/// `stretch`（1u）は右端を伸ばす量で、[`Keyboard::stretch`] で整える（6角形の Enter のときだけ伸ばす）。
 /// メインのキーの右端に並ぶキー（Backspace・Enter・右 Shift・右 Ctrl）を右へ伸ばし、その右のキーを右へずらす。
 /// F キーの段は伸ばさない。
 pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType, stretch: f32) -> Vec<Keycap> {
@@ -174,13 +174,13 @@ pub fn keycaps(keyboard: &Keyboard, kind: KeyboardType, stretch: f32) -> Vec<Key
         add(name, x, y + 4., 1.25, 1.);
     }
     add("RCTL", 13.75, y + 4., right - 13.75, 1.);
-    // F キーの段。どの種類も Esc と F1〜F12 を間を空けずに並べる（F1 は数字の 1 の真上）。余る右端の 2u（伸ばした分も
+    // F キーの段。どの種類も Esc と F1〜F12 を間を空けずに並べる（F1 は数字の1の真上）。余る右端の 2u（伸ばした分も
     // 含む）には、キーボードを操作するボタン（キーボードの一覧、閉じる）を UI が置く。
     add("ESC", 0., 0., 1., 1.);
     for i in 1..=12 {
         add(&format!("FK{i:02}"), i as f32, 0., 1., 1.);
     }
-    // メインのキー・矢印と上の 9 キー・テンキーの塊の間は 0.5u 空ける。段は数字の段（`y`）に揃える。
+    // メインのキー・矢印と上の9キー・テンキーのブロックの間は 0.5u 空ける。段は数字の段（`y`）に揃える。
     if kind != KeyboardType::Compact {
         for (name, x, yy) in [
             ("PRSC", 15.5, 0.),
@@ -302,7 +302,7 @@ mod tests {
         }
     }
 
-    /// 右端を伸ばすと、6 角形の Enter（ISO / JIS）の右側と同じ右端に並ぶキーが伸び、右端が揃ったまま、
+    /// 右端を伸ばすと、6角形の Enter（ISO / JIS）の右側と同じ右端に並ぶキーが伸び、右端が揃ったまま、
     /// その右のキーがずれる。左側と F キーの段は動かない。長方形の Enter（ANSI）では何も変わらない。
     #[test]
     fn stretching_widens_the_stepped_enter_and_the_keys_on_its_right_edge() {

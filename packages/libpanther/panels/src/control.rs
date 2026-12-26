@@ -10,12 +10,12 @@ pub struct PanelState {
     pub status: PanelStatus,
     /// 表示中は毎フレーム再描画する。連続アニメーションを行うビューが設定する。
     pub live: bool,
-    /// 次フレームで 1 回再描画する。タイマー等で自発的に更新するビューが設定し、フレームループが消費する。
-    /// フレームループは、描く理由（入力・状態や設定や共有の状態の変化・ビューの `cx.notify()`・部品の動き）があるときだけ
-    /// 描く。時間の経過では描かないので、時計のように時間で変わる表示は、ビューが自分で頼む。
+    /// 次フレームで1回再描画する。タイマー等で自発的に更新するビューが設定し、フレームループが消費する。
+    /// フレームループは、描画理由（入力・状態や設定や共有の状態の変化・ビューの `cx.notify()`・コンポーネントのアニメーション）があるときだけ
+    /// 描画する。時間の経過では描画しないため、時計のように時間で変わる表示はビューが自分で要求する。
     pub redraw: bool,
     /// このパネルをレーザーで指している手の一覧。フレームループが [`sync_panel`] で毎フレーム更新する（変更時の再描画は不要）。
-    /// コントローラ入力のフィルタ条件として使用（[`PanelControl::controllers`] の絞り込み）。
+    /// コントローラー入力のフィルター条件として使用（[`PanelControl::controllers`] の絞り込み）。
     pub pointing: Vec<Hand>,
     /// 取り付け先から見た相対姿勢（取り付け時のみ有効、掴んで離すと更新）と VR 上の大きさ（m、UI スケール除算済み）。
     /// フレームループが [`sync_panel`] で毎フレーム更新する（変更時の再描画は不要）。配置を記憶する画面が使用する。
@@ -23,17 +23,17 @@ pub struct PanelState {
     pub size: Vec2,
     /// 確定した重なり順と奥行き。毎フレーム更新する（変更時の再描画は不要。表示する検証画面は `live` にする）。
     pub layer: PanelLayer,
-    /// ナビゲーションバーの「…」で切り替える、利用者の指定。`pinned` は位置と大きさを変えさせない（掴む・角で大きさを
-    /// 変える操作を止め、中身の操作はできる）。`blocked` は中身の操作も止める（レーザーが素通りする）。バーが反映する。
+    /// ナビゲーションバーの「…」で切り替える、ユーザーの指定。`pinned` は位置と大きさを変えさせない（グラブ・角で大きさを
+    /// 変える操作を止め、コンテンツの操作はできる）。`blocked` はコンテンツの操作も止める（レーザーが素通りする）。ナビゲーションバーが反映する。
     pub pinned: bool,
     pub blocked: bool,
-    /// 描き始めた絵の数と、読み戻して受け取った（大きさの合う）絵のうち最も新しいものが何枚目に描き始めた絵か（フレーム
-    /// ループが数える。絵が変わらず送出を省いた絵も数える。読み戻しに失敗した絵は数えない）。`received` が描き始める前の
-    /// `drawn` を超えれば、その後に描いた絵が届いている。描画の完了を待つテストが読む。
+    /// 描き始めた画像の数と、リードバックして受け取った（大きさの合う）画像のうち最も新しいものが何枚目に描き始めた画像か（フレーム
+    /// ループがカウントする。画像が変わらず送出を省略した画像もカウントする。リードバックに失敗した画像はカウントしない）。`received` が描き始める前の
+    /// `drawn` を超えれば、その後に描画した画像が届いている。描画の完了を待つテストが参照する。
     pub drawn: u64,
     pub received: u64,
-    /// 最後の再描画時点の全体設定（[`PanelControl::settings`] と、アプリの設定の版 `app_revision`、フレームループが書く
-    /// 共有の状態の版 `data_revision`）。変更があれば再描画する。
+    /// 最後の再描画時点の全体設定（[`PanelControl::settings`] と、アプリの設定のバージョン `app_revision`、フレームループが書く
+    /// 共有の状態のバージョン `data_revision`）。変更があれば再描画する。
     seen: (Settings, u64, u64),
     /// アプリの指定（[`Shell::dims`]）で暗くしている（カーネルに送った [`PanelCommand::Dim`]）。
     dimmed: bool,
@@ -50,16 +50,16 @@ pub struct PanelLayer {
 
 /// ビューとフレームループ間の受け渡し口（GPUI グローバル）。ビューが `commands` にキューイングした操作を、
 /// フレームループが [`sync_panel`] でオーバーレイに反映し `status` を書き戻す。
-/// ビューの型に依存しないため、本番・testkit 共通で利用する。
+/// ビューの型に依存しないため、本番・`testkit` 共通で利用する。
 #[derive(Default)]
 pub struct PanelControl {
     pub panels: HashMap<PanelId, PanelState>,
-    /// カーネルが解釈する全体設定（ポインタ、UI スケールなど）。フレームループが [`sync_settings`] で更新する。
+    /// カーネルが解釈する全体設定（ポインター、UI スケールなど）。フレームループが [`sync_settings`] で更新する。
     pub settings: Settings,
     /// アプリの設定が変わるたびに増える値（[`Shell::sync_settings`]）。
     app_revision: u64,
     /// フレームループが書く共有の状態のうち、ビューが監視せずに読むもの（再生中のメディアの表示・通知の一覧・画面の写し取りの
-    /// 可否・OS のキーボード）が変わるたびに増える値。変わったら全パネルをすぐ描き直す（アイドルの推測再描画に頼らない）。
+    /// 可否・OS のキーボード）が変わるたびに増える値。変わったら全パネルをすぐ再描画する（アイドルの推測再描画に頼らない）。
     data_revision: u64,
     /// ビューがキューイングする全体設定の変更要求（パネル非依存）。フレームループが [`sync_settings`] で反映する。
     pub setting_changes: Vec<Setting>,
@@ -73,17 +73,17 @@ pub struct PanelControl {
     /// 仮想キーボードで押している修飾キー（[`Kernel::set_click_modifiers`]）。アプリが [`Shell::sync_settings`] で書き、
     /// [`sync_settings`] がその後で渡す。
     pub click_modifiers: Vec<u16>,
-    /// 修飾キーを付ける配信パネル（仮想キーボードの入力先）。
+    /// 修飾キーを付けるミラーリングパネル（仮想キーボードの入力先）。
     pub click_target: PanelId,
     /// [`Kernel::click_modifiers_used`] の写し。
     pub click_modifiers_used: bool,
     /// 空間の長方形を写し取った結果（読む側が空にする）。フレームループが書く。
     pub captures: Vec<kernel::Capture>,
     pub spawns: Vec<PanelSpec>,
-    /// プロファイリングの有効・無効。ビューが切り替え、フレームループが計測とプロファイラパネルの開閉を同期する。
+    /// プロファイリングの有効・無効。ビューが切り替え、フレームループが計測とプロファイラーパネルの開閉を同期する。
     /// パネルの閉じるボタンからも無効化される。
     pub profiling: bool,
-    /// 手ごとのタッチ長押し進捗（0〜1、[`PointerBridge::hold_progress`]）。ポインタのリング表示に使用する。
+    /// 手ごとのタッチ長押し進捗（0〜1、[`PointerBridge::hold_progress`]）。ポインターのリング表示に使用する。
     pub hold: HashMap<Hand, f32>,
     /// 長押しを待たずに押下する要素を指している手。入力の配送（[`dispatch_input`]）が書き、[`sync_press`] が読む。
     pub immediate: std::collections::HashSet<(PanelId, Hand)>,
@@ -95,8 +95,8 @@ pub struct PanelControl {
     pub tooltip: HashMap<Hand, gpui::SharedString>,
     pub anchor: HashMap<Hand, Anchor>,
     /// カーネルの今の状態。フレームループが [`sync_settings`] で毎フレーム書く。フィールドは `PanelControl` から直接読める
-    /// （`Deref`）。変わっても描き直さない（必要なビューは `PanelState::live` で毎フレーム描画する）が、[`redraws`] が選ぶ
-    /// ものは変わったら描き直す。
+    /// （`Deref`）。変わっても再描画しない（必要なビューは `PanelState::live` で毎フレーム描画する）が、[`redraws`] が選ぶ
+    /// ものは変わったら再描画する。
     pub readout: Readout,
     /// アプリの終了要求。フレームループがアプリを終了する（テストハーネスも同様）。
     pub quit: bool,
@@ -199,7 +199,7 @@ pub fn offer_dock(owner: PanelId, tilt: f32, cx: &mut App) {
 
 /// ドックの着脱変更（[`Kernel::take_dock_changes`]）を装着記録に反映し、ドック持ち主の
 /// ボタン強調状態と該当画面のナビゲーションバー（取り外し・復帰ボタン）を再描画させる。
-/// 画面がドックに吸い付いた・抜けたとき（[`Kernel::take_dock_snaps`]）は、アプリに知らせる（[`Shell::dock_snapped`]）。
+/// 画面がドックに吸着した・抜けたとき（[`Kernel::take_dock_snaps`]）は、アプリに通知する（[`Shell::dock_snapped`]）。
 fn sync_docking<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) {
     for (panel, docked) in kernel.take_dock_snaps() {
         shell(cx).dock_snapped(panel, docked, cx);
@@ -256,7 +256,7 @@ pub fn commands(panel: PanelId, commands: impl IntoIterator<Item = PanelCommand>
     state.or_default().commands.extend(commands);
 }
 
-/// `panel` の次フレームでの 1 回再描画を要求する（[`PanelState::redraw`]）。
+/// `panel` の次フレームでの1回再描画を要求する（[`PanelState::redraw`]）。
 pub fn redraw(panel: PanelId, cx: &mut App) {
     let state = cx.default_global::<PanelControl>().panels.entry(panel);
     state.or_default().redraw = true;
@@ -328,16 +328,16 @@ pub fn sync_panel<B: VrBackend>(kernel: &mut Kernel<B>, panel: PanelId, cx: &mut
     ctl.seen = seen;
     let after = ctl.status.clone();
     shell.panel_changed(panel, &before, &after, cx);
-    // パネル固有の状態だけが変わったときは、このパネルを描き直すだけでよい（`true` を返すと呼び出し側が描く）。全ウィンドウを
-    // refresh すると、どのパネルでも GPUI がキャッシュしたビューまで組み直す（キーのホバー音の再生と停止のたびに、
-    // キーボードの刻印をすべて組み直していた）。
+    // パネル固有の状態だけが変わったときは、このパネルを再描画するだけでよい（`true` を返すと呼び出し側が描画する）。全ウィンドウを
+    // `refresh` すると、どのパネルでも GPUI がキャッシュしたビューまで再構築する（キーのホバー音の再生と停止のたびに、
+    // キーボードのキーラベルをすべて再構築していた）。
     if shared {
         cx.refresh_windows();
     }
     true
 }
 
-/// `before` から `after` への変化に、ビューが監視せずに読むものが含まれるか（全パネルを描き直す）。
+/// `before` から `after` への変化に、ビューが監視せずに読むものが含まれるか（全パネルを再描画する）。
 fn redraws(before: &Readout, after: &Readout) -> bool {
     !same_media(&before.media, &after.media)
         || *before.notifications != *after.notifications
@@ -370,7 +370,7 @@ fn same_media(
 }
 
 /// `before` から `after` への変化に、他のパネルにも表示されうる状態が含まれるか。描画解像度・レーザーが指しているか・
-/// 角の線・スピーカー・配信の計測値（毎秒変わる）はそのパネル固有の状態で、他のパネルは描き直さなくてよい。
+/// 角の線・スピーカー・ミラーリングの計測値（毎秒変わる）はそのパネル固有の状態で、他のパネルは再描画しなくてよい。
 pub(crate) fn shared_change(before: &PanelStatus, after: &PanelStatus) -> bool {
     PanelStatus {
         lod: after.lod,
@@ -409,7 +409,7 @@ pub fn sync_settings<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) -> bool
     if app_changed {
         ctl.app_revision += 1;
     }
-    // アプリが同じ呼び出しで書いた修飾キーを、同じ tick のうちに渡す（キーボードが最後に描くパネルでも遅れない）。
+    // アプリが同じ呼び出しで書いた修飾キーを、同じ tick のうちに渡す（キーボードが最後に描画するパネルでも遅れない）。
     kernel.set_click_modifiers(ctl.click_target, &ctl.click_modifiers);
     ctl.click_modifiers_used = kernel.click_modifiers_used();
     for event in kernel.take_ime_events() {

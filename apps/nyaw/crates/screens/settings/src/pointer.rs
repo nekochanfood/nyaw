@@ -1,5 +1,5 @@
-//! ポインタ設定（入力カテゴリの `settings-pointer` から開く詳細画面）: カーソルおよびレーザービームの設定。
-//! 上から調整モード（`setting-pointer-tuning`: シンプル / 詳細）、動作パラメータ（シンプルは `setting-steadiness` 1 本、
+//! ポインター設定（入力カテゴリーの `settings-pointer` から開く詳細画面）: カーソルおよびレーザーの設定。
+//! 上から調整モード（`setting-pointer-tuning`: シンプル / 詳細）、動作パラメーター（シンプルは `setting-steadiness` 1本、
 //! 詳細は `setting-smoothing` / `setting-release` / `setting-laser-length`）、カーソル（サイズ・ツールチップ）、
 //! 音（タップ音・ホバー音）。すべてリアルタイムに反映される。
 
@@ -24,7 +24,7 @@ const SPEED: [&design::Icon; 2] = [
 ];
 
 /// シンプルモードのスライダー位置 `at`（0..=1）から手ブレ補正強度とリリース角度（度）を算出する。中央が既定値。
-/// 左半分は強度を既定→0 へ対数変化（1 に近いほど感度変化が大きい）、右半分は角度を既定→上限へ広げる。
+/// 左半分は強度を既定→0へ対数変化（1に近いほど感度変化が大きい）、右半分は角度を既定→上限へ広げる。
 fn steadiness(at: f32) -> (f32, f32) {
     let at = at.clamp(0.0, 1.0);
     if at < 0.5 {
@@ -52,7 +52,7 @@ fn steadiness_at(smoothing: f32, release: f32) -> f32 {
     }
 }
 
-/// ページ本体（グループの並び）。上部に調整モード（シンプル / 詳細）の選択行。ポインタ方式の選択は提供しない
+/// ページ本体（グループの並び）。上部に調整モード（シンプル / 詳細）の選択行。ポインター方式の選択は提供しない
 /// （マウスは廃止予定、全体はタッチ操作）。
 pub(crate) fn page(
     s: &crate::Settings,
@@ -148,7 +148,7 @@ fn body(theme: &Theme, now: Settings, tuning: Button, cx: &App) -> Vec<Div> {
     groups
 }
 
-/// シンプルモード: 1 本のスライダーで手ブレ補正強度とリリース角度を連動して調整する。
+/// シンプルモード: 1本のスライダーで手ブレ補正強度とリリース角度を連動して調整する。
 fn simple(theme: &Theme, now: Settings, cx: &App) -> Div {
     let at = steadiness_at(now.pointer_smoothing, now.pointer_release_deg);
     components::group(
@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(steadiness_at(-1.0, 30.0), 0.0);
     }
 
-    /// ポインタ動作スライダーはカード全幅（両端アイコン分の均等余白あり）に配置され、ハンドルは値に対応する位置にあり、
+    /// ポインター動作スライダーはカード全幅（両端アイコン分の均等余白あり）に配置され、ハンドルは値に対応する位置にあり、
     /// 右端まで操作可能。
     #[gpui::test]
     fn pointer_sliders_span_the_card(cx: &mut TestAppContext) {

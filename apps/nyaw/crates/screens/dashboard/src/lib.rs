@@ -1,4 +1,4 @@
-//! Layer 6 画面: ダッシュボード。左手の X ボタンを二回連続で押すと開閉する
+//! Layer 6画面: ダッシュボード。左手の X ボタンを2回連続で押すと開閉する
 //! （常駐の wrist が [`kernel::PanelStatus::double_press`] を監視して制御する）。表示中は空間全体が暗転する。
 //! ダッシュボードの実体はやや上向きに傾けたバー（[`Dashboard`]）であり、開いた直後には何も表示しない。バーのボタンで、
 //! クイック設定・ランチャー・再生中（[`Screen`]）・デバッグ・設定の各画面（個別のナビゲーションバーを持つ別パネル）を
@@ -75,7 +75,7 @@ const BAR_PX: (u32, u32) = (
     (components::NAV_BAR_HEIGHT + 2.0 * components::PANEL_MARGIN) as u32,
 );
 const BAR_M: Vec2 = Vec2::new(SIZE_M.x, SIZE_M.x * BAR_PX.1 as f32 / BAR_PX.0 as f32);
-/// 高さ設定 0 の基準位置（頭の高さからの相対 m）。ドッキング画面の中心が目の高さよりやや下になる位置。
+/// 高さ設定0の基準位置（頭の高さからの相対 m）。ドッキング画面の中心が目の高さよりやや下になる位置。
 const HEIGHT_ORIGIN: f32 = -0.05;
 /// 画面を開いた直後のドッキング位置（既定の距離・高さにおけるドッキング先。開くと即座にドッキングする）。
 const SCREEN_POSE: Pose = Pose::new(
@@ -92,7 +92,7 @@ const QUICK_TIME_PX: f32 = 48.0;
 pub const OPEN_SOUND: &[u8] = include_bytes!("../assets/dashboard_open.wav");
 pub const CLOSE_SOUND: &[u8] = include_bytes!("../assets/dashboard_close.wav");
 
-/// ダッシュボードから開く外部画面（デバッグ・設定）の起動仕様を生成する。第 1 引数は起動元のパネル
+/// ダッシュボードから開く外部画面（デバッグ・設定）の起動仕様を生成する。第1引数は起動元のパネル
 /// （[`PanelSpec::spawn`] に渡す）。起動後、コールバックで PanelId を通知する（[`spec`] と同じ形式）。
 /// 画面間の直接結合を避けるため、起動対象は main が決定する。
 pub type Summon = fn(PanelId, Opened) -> PanelSpec;
@@ -134,7 +134,7 @@ fn screen_placed(cx: &App) -> Pose {
 }
 
 /// 出した画面とぶつかるパネルを奥へ押すときに空ける間（m）。
-// ponytail: 目分量。奥のパネルが近すぎる・遠すぎればこの値で調整。
+// ponytail: 目分量。背面パネルが近すぎる・遠すぎればこの値で調整。
 const ROOM_GAP: f32 = 0.15;
 
 /// 出した画面 `id` とぶつかる独立したパネルを、奥へ押す（はめる・置き直す操作の後に呼ぶ）。
@@ -147,8 +147,8 @@ struct Active(WeakEntity<Dashboard>);
 
 impl gpui::Global for Active {}
 
-/// ダッシュボード（バー）の起動仕様。`opened` は生成されたパネルの ID を受け取る。`hidden` が真の場合は非表示のまま生成する
-/// （起動時に事前生成し、画面の配信を準備しておく。表示は [`show`] で行う）。
+/// ダッシュボード（バー）の起動仕様。`opened` は生成されたパネルの ID を受け取る。`hidden` が `true` の場合は非表示のまま生成する
+/// （起動時に事前生成し、画面のミラーリングを準備しておく。表示は [`show`] で行う）。
 pub fn spec(
     opened: impl FnOnce(PanelId, &mut App) + 'static,
     settings: Summon,
@@ -182,7 +182,7 @@ pub fn spec(
     .with_veil()
 }
 
-/// ダッシュボードをドッキング画面ごと非表示にする（クローズではない。配信も停止しない）。
+/// ダッシュボードをドッキング画面ごと非表示にする（クローズではない。ミラーリングも停止しない）。
 pub fn hide(dashboard: PanelId, cx: &mut App) {
     commands(
         dashboard,
@@ -194,7 +194,7 @@ pub fn hide(dashboard: PanelId, cx: &mut App) {
     );
 }
 
-/// 非表示のダッシュボードを現在の正面に同じ状態で再表示する。ドッキング中の配信があれば、そのウィンドウを OS 上で前面化する。
+/// 非表示のダッシュボードを現在の正面に同じ状態で再表示する。ドッキング中のミラーリングがあれば、そのウィンドウを OS 上で前面化する。
 pub fn show(dashboard: PanelId, cx: &mut App) {
     if let Some(docked) = ui::docked(cx) {
         commands(docked, [PanelCommand::FocusSource], cx);
@@ -216,7 +216,7 @@ pub enum Page {
     QuickSettings,
     /// 再生中: システム内で再生中のメディアの情報と操作（[`Screen`]）。
     NowPlaying,
-    /// ランチャー: アプリを検索・起動し、そのウィンドウを配信する（[`Screen`]）。
+    /// ランチャー: アプリを検索・起動し、そのウィンドウをミラーリングする（[`Screen`]）。
     Launcher,
     Debug,
     Settings,
@@ -228,20 +228,20 @@ pub enum Page {
 }
 
 /// ダッシュボード（バー）。左からメニュー（デバッグ・設定のポップオーバー）・時刻と電池（クイック設定）・
-/// ランチャー、区切り線を挟んで開いた配信のボタン（最大 10 個。あふれる分は末尾のボタンの一覧ポップオーバーにまとめる）。
-/// 閉じる（非表示にする）操作は X ボタンの二回押しかダッシュボード外の押下。
-/// 現在ドッキング中の画面・配信のボタンは強調色で表示する。
+/// ランチャー、区切り線を挟んで開いたミラーリングのボタン（最大10個。あふれる分は末尾のボタンの一覧ポップオーバーにまとめる）。
+/// 閉じる（非表示にする）操作は X ボタンの2回押しかダッシュボード外の押下。
+/// 現在ドッキング中の画面・ミラーリングのボタンは強調色で表示する。
 pub struct Dashboard {
     panel: PanelId,
     settings: Summon,
     debug: Summon,
-    /// ダッシュボードで開いた配信（画面・ウィンドウ）。押下でドッキングし、他を選択すると閉じずに非表示になる。
+    /// ダッシュボードで開いたミラーリング（画面・ウィンドウ）。押下でドッキングし、他を選択すると閉じずに非表示になる。
     streams: Vec<Stream>,
-    /// ウィンドウが閉じて、再び開くのを待つ間だけバーから外している配信と、もとの位置（[`Self::hold_stream`]）。
+    /// ウィンドウが閉じて、再び開くのを待つ間だけバーから外しているミラーリングと、もとの位置（[`Self::hold_stream`]）。
     held: Vec<(usize, Stream)>,
     /// 開いているメニューのポップオーバー（[`Menu`]）。
     menu: Option<PanelId>,
-    /// 開いた画面（画面種別ごとに 1 つ。取り外して独立させたものも含む。閉じたものは [`Self::page_panel`] で除外される）。
+    /// 開いた画面（画面種別ごとに1つ。取り外して独立させたものも含む。閉じたものは [`Self::page_panel`] で除外される）。
     pages: Vec<(Page, PanelId)>,
     /// 反映した、何も無い所を押した回数（[`kernel::PanelStatus::outside_press`]）と、そのとき隠していたか。
     /// 最初に見た値から数える。
@@ -260,17 +260,17 @@ pub struct Dashboard {
     prev_pins: Vec<plugins::Summary>,
     prev_update: bool,
     prev_sep: bool,
-    /// 開いている配信の一覧ポップオーバー（[`StreamMenu`]）。
+    /// 開いているミラーリングの一覧ポップオーバー（[`StreamMenu`]）。
     overflow_menu: Option<PanelId>,
     /// バーの横スクロール（最大幅を超えたとき）。
     scroll: ScrollHandle,
-    /// 応えた、通知センターを開く頼みの回数（[`ui::notification::Center::asked`]）。
+    /// 応えた、通知センターを開く要求の回数（[`ui::notification::Center::asked`]）。
     center_asked: u32,
-    /// 通知センターを頼まれたときダッシュボードが隠れていた。出てからはめる（隠れている間ははめられない）。
+    /// 通知センターを要求されたときダッシュボードが隠れていた。表示してからドッキングする（隠れている間はドッキングできない）。
     center_waiting: bool,
     /// 進めているチュートリアル（`tutorial.rs`）。
     tutorial: Option<Tutorial>,
-    /// 応えた、案内の頼みの回数（[`ui::tour::Tour::asked`]）と、頼まれたとき隠れていたか（出てから始める）。
+    /// 応えた、案内の要求の回数（[`ui::tour::Tour::asked`]）と、要求されたとき隠れていたか（表示してから始める）。
     tour_asked: u32,
     tour_waiting: bool,
     /// QR コードリーダー（`qr.rs`）。
@@ -288,12 +288,12 @@ pub struct Screen {
     sources: Vec<(Source, Option<Arc<RenderImage>>)>,
     pending: Option<Sources>,
     error: Option<String>,
-    /// ランチャーの中身（見出し・タイルの行を並べた仮想化したリスト。見えている行だけを組み立てる）と、その行。
+    /// ランチャーの内容（見出し・タイルの行を並べた仮想化リスト。見えている行だけを組み立てる）と、その行。
     list: ListState,
     launcher: Launcher,
-    /// アプリ一覧（名前の順）と、そのアイコンの画像。前に読んだもの（[`AppCatalog`]）を出しておき、取り直したら替える。
+    /// アプリ一覧（名前順）と、そのアイコンの画像。以前に読み込んだもの（[`AppCatalog`]）を表示しておき、再取得したら差し替える。
     apps: Vec<(InstalledApp, Option<Arc<RenderImage>>)>,
-    /// アプリ一覧を取り直している最中か。
+    /// アプリ一覧を再取得中か。
     apps_pending: bool,
     /// デスクトップ（nyaw の外）ですでに動いているアプリの ID。押せなくする（[`Screen::check_outside`]）。
     outside: HashSet<String>,
@@ -305,14 +305,14 @@ pub struct Screen {
     notification_hover: Option<u32>,
     notification_focus: Option<u32>,
     notification_icons: ui::notification::Icons,
-    /// スワイプで片付けた通知（OS の通知センターから消えて一覧から落ちるまで並べない）と、左右のスワイプ。
+    /// スワイプでクリアした通知（OS の通知センターから消えて一覧から落ちるまで並べない）と、左右のスワイプ。
     dismissed: HashSet<u32>,
     swipes: ui::swipe::Swipes,
     /// 通知のカードを広げる・たたむ動き。
     expanding: ui::notification::Expanding,
-    /// 「（アプリ）を開く」を押したアプリ（ウィンドウの一覧を取り直してから、映して開く）。
+    /// 「（アプリ）を開く」を押したアプリ（ウィンドウの一覧を再取得してから、ミラーリングして開く）。
     open_after: Option<InstalledApp>,
-    /// 再生中の画面の画像（ジャケット・背景・アプリのアイコン）。元の画像が変わったときだけ作り直す。
+    /// 再生中の画面の画像（ジャケット・背景・アプリのアイコン）。元の画像が変わったときだけ再生成する。
     media_images: Option<MediaImages>,
     /// 再生中のアプリのウィンドウを探して開く（ダッシュボードのものを共有する）。
     media_windows: MediaWindows,

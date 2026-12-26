@@ -1,5 +1,5 @@
 //! パネルの描画順と重なりの奥行き（レイヤー）。ランタイムは奥行きではなく描画順で重ねるため、順位はここだけで決める。
-//! 覚えるのはパネル同士の関係（[`Parent`]・ナビバーの持ち主）だけで、番号は毎 tick 全部振り直す。
+//! 保持するのはパネル同士の関係（[`Parent`]・ナビゲーションバーの持ち主）のみで、番号は毎 tick 全部振り直す。
 //!
 //! 相手の面からどれだけ手前に置くか（相対姿勢の Z）は呼び出し元の要望で、確定値はここで決める。重なる下のパネルより
 //! 手前になければ、[`LIFT_STEP`] 手前までずらす。要望（`offset`）とずらした量（`lift`）は分けて持ち、混ぜない。
@@ -17,7 +17,7 @@ enum Layer {
     Over,
 }
 
-/// まとまりの奥行きを据え置く幅（m）。距離の差がこの 2 倍を超えて動くまで前後を入れ替えない（ちらつき防止）。
+/// まとまりの奥行きを据え置く幅（m）。距離の差がこの2倍を超えて動くまで前後を入れ替えない（ちらつき防止）。
 // ponytail: 固定値。実機で入れ替わりがちらつく・遅れるなら調整する。
 const DEPTH_SLACK: f32 = 0.01;
 /// 手前にずらす量の上限（m）。これより奥を要望したパネルは、離して置いたものとして動かさない。
@@ -105,11 +105,11 @@ fn lies_on(p: &Panel) -> Option<(PanelId, Layer)> {
     Some((q.panel, layer))
 }
 
-/// 描くパネルを下から上の順に並べる。相手に重ねるパネル（[`lies_on`]）は相手と一まとまりにして、層・手前へ出した順（[`raise`]。親の面に吸い付く子）・開いた順に積む
-/// （子の子は子のすぐ上）。まとまりどうしは、根元の中心が `eye` から遠い順。同じ親にはめた画面と積む子（[`Parent::slot`]）は
-/// 移動中に重なるので一つのまとまりにし、退くもの・画面・積む子の順に重ねる。画面をはめた親が開くダイアログ・
-/// ポップオーバー・面に重ねる子は、親から立ち上がって画面にも重なるので、親と画面の両方を積んだ後に積む
-/// （親と画面の前後は距離のまま）。
+/// 描画するパネルを下から上の順に並べる。相手に重ねるパネル（[`lies_on`]）は相手と一まとまりにして、層・手前へ出した順（[`raise`]。親の面に吸着する子）・開いた順に積む
+/// （子の子は子のすぐ上）。まとまりどうしは、根元の中心が `eye` から遠い順。同じ親にドッキングしたパネルと積む子（[`Parent::slot`]）は
+/// 移動中に重なるので1つのまとまりにし、退くもの・パネル・積む子の順に重ねる。パネルをドッキングした親が開くダイアログ・
+/// ポップオーバー・前面レイヤーは、親から立ち上がってパネルにも重なるので、親とパネルの両方を積んだ後に積む
+/// （親とパネルの前後は距離のまま）。
 fn stacking(panels: &mut [Panel], present: &[PanelId], eye: Vec3) -> Vec<PanelId> {
     let mut roots = Vec::new();
     let mut above: HashMap<PanelId, Vec<(Layer, u64, PanelId)>> = HashMap::new();
@@ -159,7 +159,7 @@ fn stacking(panels: &mut [Panel], present: &[PanelId], eye: Vec3) -> Vec<PanelId
                     id,
                 )
             });
-            // 奥行きは出ている画面で測る（退くものは奥へ下がっていく）。
+            // 奥行きは表示中のパネルで計測する（退くものは奥へ下がっていく）。
             let lead = members
                 .iter()
                 .copied()
@@ -198,7 +198,7 @@ fn stacking(panels: &mut [Panel], present: &[PanelId], eye: Vec3) -> Vec<PanelId
     order
 }
 
-/// 本体のパネルと、その面に付くパネル（[`Parent::surface`]）の一式の本体。ナビゲーションバーと面に重ねる子は、持ち主の
+/// 本体のパネルと、その面に付くパネル（[`Parent::surface`]）の一式の本体。ナビゲーションバーと前面レイヤーは、持ち主の
 /// 一式に数える。
 fn surface_family(panels: &[Panel], mut id: PanelId) -> PanelId {
     loop {
@@ -253,7 +253,7 @@ fn pile(
     }
 }
 
-/// `id`（ナビゲーションバーなら持ち主）が親の面に吸い付く子なら、兄弟の中でいちばん手前にする。`raises` は手前へ出した
+/// `id`（ナビゲーションバーなら持ち主）が親の面に吸着する子なら、兄弟の中で最も手前にする。`raises` は手前へ出した
 /// 回数。
 pub(crate) fn raise(panels: &mut [Panel], raises: &mut u64, id: PanelId) {
     let id = panels[id].nav_bar_of.unwrap_or(id);
@@ -264,8 +264,8 @@ pub(crate) fn raise(panels: &mut [Panel], raises: &mut u64, id: PanelId) {
 }
 
 impl Overlay {
-    /// 全パネルの順位と重なりの奥行きを決め、順位が変わったものだけランタイムへ送る。番号は 2 つおきで、すぐ上の空きは
-    /// 代わりの板が使う。掴んでいるパネル（`held`）以外の姿勢が出そろってから呼ぶ。
+    /// 全パネルの順位と重なりの奥行きを決め、順位が変わったもののみランタイムへ送信する。番号は2つおきで、すぐ上の空きは
+    /// 代替プレートが使用する。グラブ中のパネル（`held`）以外の姿勢が出そろってから呼ぶ。
     pub(crate) fn place_layers(&mut self, vr: &mut dyn VrBackend, held: &[PanelId]) {
         let order = stacking(&mut self.panels, &self.present, self.hmd.position);
         lift(&mut self.panels, &order, held);

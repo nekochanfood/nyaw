@@ -1,5 +1,5 @@
 //! OSCQuery: プラグインごとのサーバー（OSC を受け取る UDP と、受け取るアドレスの一覧を返す HTTP。どちらも mDNS で
-//! LAN に知らせる）と、mDNS で見つけた OSC の受け口（`_osc._udp`）への送信。
+//! LAN に通知する）と、mDNS で見つけた OSC の受け口（`_osc._udp`）への送信。
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -17,9 +17,9 @@ use crate::osc::{Arg, decode};
 const OSC_TYPE: &str = "_osc._udp.local.";
 const HTTP_TYPE: &str = "_oscjson._tcp.local.";
 /// 受け取ったメッセージのうち、まだ渡していないものの数の上限（あふれた分は捨てる。UDP なので届かないこともある前提）。
-/// 1 つのメッセージは 8 KiB、引数 64 個までなので、待つ量は 1 MiB に収まる。
+/// 1つのメッセージは `8 KiB`、引数64個までなので、待つ量は `1 MiB` に収まる。
 const RECEIVED: usize = 64;
-/// 止める印を見る間隔。
+/// 止めるフラグを見る間隔。
 const POLL: Duration = Duration::from_millis(100);
 /// HTTP の要求の大きさの上限と、読み書きの時間の上限。
 const MAX_REQUEST: usize = 8 * 1024;
@@ -30,13 +30,13 @@ const MAX_NAME: usize = 63;
 /// 受け取ったメッセージ（アドレスと引数）。
 pub type Message = (String, Vec<Arg>);
 
-/// mDNS（プロセスで 1 つ）と、見つけた OSC の受け口（サービス名 → アドレス）。
+/// mDNS（プロセスで1つ）と、見つけた OSC の受け口（サービス名 → アドレス）。
 struct Mdns {
     daemon: ServiceDaemon,
     found: Arc<Mutex<HashMap<String, SocketAddr>>>,
 }
 
-/// プロセスで 1 つの mDNS。始められなければ、次に呼んだときに始め直す（一時的な失敗から戻れるように）。
+/// プロセスで1つの mDNS。始められなければ、次に呼んだときに始め直す（一時的な失敗から戻れるように）。
 fn mdns() -> Result<&'static Mdns, String> {
     static MDNS: OnceLock<Mdns> = OnceLock::new();
     static STARTING: Mutex<()> = Mutex::new(());
@@ -86,11 +86,11 @@ fn instance(fullname: &str) -> String {
     mdns_sd::instance_name_unescaped(name)
 }
 
-/// 試験用に、待ち受けを 127.0.0.1 だけにし、mDNS で知らせない（LAN に開かず、実機へも届かない）。
+/// テスト用に、待ち受けを 127.0.0.1 だけにし、mDNS で通知しない（LAN に開かず、実機へも届かない）。
 static LOOPBACK_ONLY: AtomicBool = AtomicBool::new(false);
 
-/// 以後に開くサーバーを、127.0.0.1 だけで待ち受け、mDNS で知らせないものにする。mDNS で探すことも、見つけた
-/// 受け口へ送ることもしない（試験用）。
+/// 以後に開くサーバーを、127.0.0.1 だけで待ち受け、mDNS で通知しないものにする。mDNS で探すことも、見つけた
+/// 受け口へ送ることもしない（テスト用）。
 #[doc(hidden)]
 pub fn loopback_only() {
     LOOPBACK_ONLY.store(true, Ordering::Relaxed);
@@ -99,7 +99,7 @@ pub fn loopback_only() {
 /// mDNS で見つけた OSC の受け口のサービス名（名前の順）。見つけ始めるのは、初めてこの関数か [`serve`] か [`send`] を
 /// 呼んだときから。
 pub fn services() -> Vec<String> {
-    // 試験（loopback_only）では、LAN の mDNS を探さない。
+    // テスト（loopback_only）では、LAN の mDNS を探さない。
     if LOOPBACK_ONLY.load(Ordering::Relaxed) {
         return Vec::new();
     }
@@ -136,18 +136,18 @@ pub struct Server {
 }
 
 impl Server {
-    /// サーバーが動いているかを返す関数（落とすと偽になる。別のスレッドで、送る直前に確かめるため）。
+    /// サーバーが動いているかを返す関数（落とすと `false` になる。別のスレッドで、送る直前に確認するため）。
     pub fn alive(&self) -> impl Fn() -> bool + Send + 'static {
         let stop = self.stop.clone();
         move || !stop.load(Ordering::Relaxed)
     }
 
-    /// mDNS で知らせているサービス名。
+    /// mDNS で通知しているサービス名。
     pub fn name(&self) -> &str {
         &self.name
     }
 
-    /// mDNS で LAN に、OSC の受け口と HTTP の両方を知らせられたか（偽なら、見つけてもらえないことがあり、ポートを
+    /// mDNS で LAN に、OSC の受け口と HTTP の両方を通知できたか（`false` なら、見つけてもらえないことがあり、ポートを
     /// 直接指定したときだけ届く）。
     pub fn announced(&self) -> bool {
         self.fullnames.len() == 2
@@ -162,7 +162,7 @@ impl Server {
 impl Drop for Server {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
-        // 知らせていなければ（loopback など）、mDNS に触れない。
+        // 通知していなければ（loopback など）、mDNS に触れない。
         if !self.fullnames.is_empty()
             && let Ok(mdns) = mdns()
         {
@@ -175,7 +175,7 @@ impl Drop for Server {
 
 /// OSCQuery のサーバーを開く。`addresses` は受け取るアドレス（HTTP の一覧に載せる）。サービス名は `name` に OSC の
 /// ポートを付けたもの。受け取ったメッセージ（`addresses` にあるものだけ）は返す受け口に入れる（[`RECEIVED`] まで）。
-/// mDNS が使えなければ、知らせずに開く（ポートを直接指定すれば届く）。
+/// mDNS が使えなければ、通知せずに開く（ポートを直接指定すれば届く）。
 pub fn serve(name: &str, addresses: Vec<String>) -> Result<(Server, Receiver<Message>), String> {
     serve_on(name, addresses, !LOOPBACK_ONLY.load(Ordering::Relaxed))
 }
@@ -215,7 +215,7 @@ fn serve_on(
         name,
         osc_port,
     };
-    // mDNS で知らせる。知らせられなくても、ポートを直接指定すれば届くので、開いたままにする（知らせられた分は、落とす
+    // mDNS で通知する。通知できなくても、ポートを直接指定すれば届くので、開いたままにする（通知した分は、落とす
     // ときに取り下げる）。
     // loopback のときは、mDNS を始めもしない。
     if !local && let Ok(mdns) = mdns() {
@@ -264,7 +264,7 @@ fn receive(udp: &UdpSocket, known: &[String], tx: &SyncSender<Message>, stop: &A
     }
 }
 
-/// OSCQuery の HTTP に答える（止めるまで）。1 つずつ、短い時間の上限で答える。
+/// OSCQuery の HTTP に答える（止めるまで）。1つずつ、短い時間の上限で答える。
 fn answer(http: &TcpListener, name: &str, osc_port: u16, tree: &Value, stop: &AtomicBool) {
     while !stop.load(Ordering::Relaxed) {
         match http.accept() {
@@ -276,7 +276,7 @@ fn answer(http: &TcpListener, name: &str, osc_port: u16, tree: &Value, stop: &At
     }
 }
 
-/// 1 つの接続に答える。読み書きの全体を [`HTTP_TIMEOUT`] までにし、止める頼みも読むたびに見る。
+/// 1つの接続に答える。読み書きの全体を [`HTTP_TIMEOUT`] までにし、停止要求も読むたびに見る。
 fn respond(
     mut stream: TcpStream,
     name: &str,
@@ -403,7 +403,7 @@ mod tests {
     }
 
     /// サーバーを開き、HTTP で一覧と HOST_INFO を返し、知っているアドレスの OSC だけを受け取る。mDNS は LAN の
-    /// 様子で変わるので、ここでは確かめない。
+    /// 様子で変わるので、ここでは確認しない。
     #[test]
     fn serves_http_and_receives_osc() {
         let (server, rx) = serve_on("libpanther-test", vec!["/a/b".into()], false).unwrap();

@@ -1,4 +1,4 @@
-//! 層の描画の細部。画素で確かめる。
+//! 層の描画の細部。ピクセルで確認する。
 
 use lottie::{Animation, Pixmap};
 use serde_json::{Value, json};
@@ -54,7 +54,7 @@ fn fill() -> Value {
     json!({"ty": "fl", "c": {"k": [1, 0, 0]}, "o": {"k": 100}})
 }
 
-/// 2 枚の画像の差が最大の画素。
+/// 2枚の画像の差が最大のピクセル。
 fn difference(a: &Pixmap, b: &Pixmap, shift: u32) -> (u8, (u32, u32)) {
     let mut most = (0, (0, 0));
     for (y, x) in (0..a.height()).flat_map(|y| (0..a.width()).map(move |x| (y, x))) {
@@ -223,7 +223,7 @@ fn bevels_shade_either_side() {
     assert!(pillow[0][0] < 5 && pillow[3][0] > 50, "{pillow:?}");
 }
 
-/// 同じ位置に置いた 2 つの色は、にじまずに切り替わる。
+/// 同じ位置に置いた2つの色は、にじまずに切り替わる。
 #[test]
 fn gradients_can_change_abruptly() {
     let hard = json!({"ty": "gf", "t": 1, "s": {"k": [0, 0]}, "e": {"k": [100, 0]}, "o": {"k": 100},
@@ -296,7 +296,7 @@ fn a_camera_in_front_changes_nothing() {
         let deep = with(layer, "ddd", json!(1));
         let empty = json!({"ty": 3, "ind": 7, "ddd": 1, "ip": 0, "op": 60, "st": 0, "ks": {}});
         let seen = draw(json!([camera, empty, deep]));
-        // 2 倍の細かさで描いて縮めるので、縁の画素は少しだけ変わる
+        // 2倍の細かさで描いて縮めるので、縁のピクセルは少しだけ変わる
         let far = (plain.data().iter().zip(seen.data()))
             .filter(|(a, b)| a.abs_diff(**b) > 24)
             .count();
@@ -385,7 +385,7 @@ fn tonal_blends_keep_black_black() {
     }
 }
 
-/// 1 画素おきに白と黒の並ぶ、`size` 四方の画像を PNG にした data URL。
+/// 1ピクセルおきに白と黒の並ぶ、`size` 四方の画像を PNG にした data URL。
 fn checkers(size: u32) -> String {
     const LETTERS: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut pixmap = Pixmap::new(size, size).unwrap();
@@ -410,7 +410,7 @@ fn checkers(size: u32) -> String {
     out
 }
 
-/// 大きく縮めた画像は、元の画素を平均した色になる（間引くと、細かい模様が崩れる）。
+/// 大きく縮めた画像は、元のピクセルを平均した色になる（間引くと、細かい模様が崩れる）。
 #[test]
 fn shrunken_images_are_averaged() {
     let asset = |p: String| json!([{"id": "image", "w": 80, "h": 80, "u": "", "p": p, "e": 1}]);
@@ -599,7 +599,7 @@ fn angular_gradients_turn_around_the_center() {
     );
     let shade =
         [(90, 51), (50, 90), (10, 50), (50, 10), (90, 49)].map(|(x, y)| at(&pixmap, x, y)[0]);
-    // 半周で真ん中の色になり、1 周の境目で急に戻る
+    // 半周で真ん中の色になり、1周の境目で急に戻る
     assert!(
         shade[2].abs_diff(128) < 6 && shade[0].abs_diff(shade[4]) > 240,
         "{shade:?}"
@@ -632,7 +632,7 @@ fn repeated_gradients_fade() {
     );
 }
 
-/// 動く向きに合わせる回転は、x と y を分けた位置でも、3 次元の変形でも同じ向きになる。
+/// 動く向きに合わせる回転は、x と y を分けた位置でも、3次元の変形でも同じ向きになる。
 #[test]
 fn layers_turn_toward_their_motion() {
     let keys =
@@ -662,7 +662,7 @@ fn layers_turn_toward_their_motion() {
     }
 }
 
-/// 開いた線のオフセットは、両側をひと回りする帯になる。角のつなぎ方は 3 種類ある。
+/// 開いた線のオフセットは、両側をひと回りする帯になる。角のつなぎ方は3種類ある。
 #[test]
 fn offset_lines_become_bands() {
     let corner = json!({"ty": "sh", "ks": {"k": {"c": false, "v": [[10, 80], [80, 80], [80, 10]],
@@ -681,7 +681,7 @@ fn offset_lines_become_bands() {
     let filled = |p: &Pixmap, x: u32, y: u32| at(p, x, y)[3] > 127;
     let [miter, round, bevel] = [1, 2, 3].map(band);
     for (name, p) in [("留め継ぎ", &miter), ("丸", &round), ("斜め", &bevel)] {
-        // 線の両側に 8 ずつ広がり、内側の角は埋まらない
+        // 線の両側に8ずつ広がり、内側の角は埋まらない
         let along = [
             filled(p, 40, 74),
             filled(p, 40, 86),
@@ -702,7 +702,7 @@ fn offset_lines_become_bands() {
     );
 }
 
-/// 長さを 1 つだけ書いた破線では、間も同じ長さになる。
+/// 長さを1つだけ書いた破線では、間も同じ長さになる。
 #[test]
 fn a_single_dash_repeats_evenly() {
     let path = json!({"ty": "sh", "ks": {"k": {"c": false, "v": [[0, 5], [60, 5]], "i": [[0, 0], [0, 0]], "o": [[0, 0], [0, 0]]}}});

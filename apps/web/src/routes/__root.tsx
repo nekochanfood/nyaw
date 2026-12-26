@@ -39,7 +39,7 @@ export const Route = createRootRoute({
 function Shell({ children }: { children: ReactNode }) {
   const { locale } = useParams({ strict: false });
   useRipple();
-  // 操作を受け付けられるようになった印。E2E テストはこれを待ってから操作する
+  // 操作を受け付けられるようになったマーカー。E2E テストはこれが付くまで待機してから操作する
   useEffect(() => {
     document.documentElement.dataset.hydrated = "";
   }, []);
@@ -47,7 +47,7 @@ function Shell({ children }: { children: ReactNode }) {
     // クラスや data 属性は描画の前にスクリプトが付けるので、サーバーの HTML と食い違う
     <html lang={isLocale(locale) ? locale : defaultLocale} suppressHydrationWarning>
       <head>
-        {/* oxlint-disable-next-line react/no-danger -- 環境などを描画の前に反映する。中身は固定の文字列 */}
+        {/* oxlint-disable-next-line react/no-danger -- 環境などを描画前に反映する。内容は固定の文字列 */}
         <script
           dangerouslySetInnerHTML={{
             __html: [envScript, motionScript, bubbleTurnScript].join(";"),
@@ -59,7 +59,7 @@ function Shell({ children }: { children: ReactNode }) {
         {/* Base UI のポップアップを前面に出すため、ページの重なり順を分ける */}
         <LoadingScreen />
         <LoadingProvider>
-          {/* 横のはみ出しは画面の幅で切る（角のボタンの登場前の姿が右へはみ出すと、狭い画面で横にスクロールできてしまい、画面に固定した外枠の右が画面の外へ出る）。切るだけで、スクロールの箱は作らない */}
+          {/* 横のはみ出しは画面幅でクリッピングする（角ボタンの登場前の位置が右へはみ出すと、狭い画面で横スクロールが発生し、固定外枠の右端が画面外へ出る）。クリッピングのみでスクロールコンテナは作らない */}
           <div className="isolate overflow-x-clip">
             {children}
             {/*

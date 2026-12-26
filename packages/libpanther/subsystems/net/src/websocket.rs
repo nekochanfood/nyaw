@@ -15,10 +15,10 @@ use crate::MAX_BODY;
 
 /// 名前の解決からハンドシェイクの終わりまでの時間の上限。
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
-/// 受け取りを待つ間隔（この間隔で、送る文と閉じる頼みを見る）。
+/// 受け取りを待つ間隔（この間隔で、送る文とクローズ要求を見る）。
 const POLL: Duration = Duration::from_millis(50);
-/// まだ送っていない文と、まだ渡していない知らせの数の上限（接続ごと）。1 つの文は [`MAX_BODY`] まであるので、数で
-/// 量も抑える（受け取る側 8、送る側 16 で、接続ごとに 24 MiB まで）。送る側があふれたら閉じる。受け取る側は、
+/// まだ送っていない文と、まだ渡していない通知の数の上限（接続ごと）。1つの文は [`MAX_BODY`] まであるので、数で
+/// 量も抑える（受け取る側8、送る側16で、接続ごとに `24 MiB` まで）。送る側があふれたら閉じる。受け取る側は、
 /// 渡し先が取りに来るまで、つないだ先からの読み取りを止める。
 const RECEIVED: usize = 8;
 const SENDING: usize = 16;
@@ -59,7 +59,7 @@ impl WebSocket {
         }
     }
 
-    /// 閉じる（閉じ終えると [`Event::Closed`] を知らせる）。
+    /// 閉じる（閉じ終えると [`Event::Closed`] を通知する）。
     pub fn close(&self) {
         if self.out.try_send(Outgoing::Close).is_err() {
             self.stop.store(true, Ordering::Relaxed);
@@ -129,7 +129,7 @@ fn run(
         return Ok(());
     }
     loop {
-        // 止める印は、送る文より先に見る（止めたら、送っていない文は捨てる）。
+        // 停止フラグは、送る文より先に見る（止めたら、送っていない文は捨てる）。
         if stop.load(Ordering::Relaxed) {
             let _ = socket.close(None);
             let _ = socket.flush();
@@ -162,7 +162,7 @@ fn run(
                 }
             }
             // 相手が閉じた。こちらの閉じる返事を送り終えてから閉じる。正しく閉じたのでなければ、相手の理由を渡す
-            // （obs-websocket は、認証に失敗すると 4009 と理由を送る）。
+            // （obs-websocket は、認証に失敗すると4009と理由を送る）。
             Ok(Message::Close(frame)) => {
                 let finished = finish(&mut socket);
                 // 受け取った理由は、閉じる手順の後の失敗より先に渡す。
@@ -274,13 +274,13 @@ fn open(url: &str, stop: Arc<AtomicBool>) -> Result<Socket<MaybeTlsStream<TcpStr
     }
     let stream = stream.ok_or(last)?;
     // ハンドシェイクは読み取りを何度も待つので、読み取りごとの時間の上限では全体を抑えられない（相手が少しずつ
-    // 送り続けると終わらない）。読み書きを待たない形でハンドシェイクを進め、待つたびに期限と止める印を見る。
+    // 送り続けると終わらない）。読み書きを待たない形でハンドシェイクを進め、待つたびに期限と停止フラグを見る。
     // 別のスレッドから TCP を閉じて打ち切る形は、Windows で閉じるのが失敗する（WSAENOTCONN）ことがあり、使えない。
     stream.set_nonblocking(true).map_err(|e| e.to_string())?;
     let config = WebSocketConfig::default()
         .max_message_size(Some(MAX_BODY))
         .max_frame_size(Some(MAX_BODY));
-    // ハンドシェイクには、種類を小文字にした URL を使う（つないだ先と、確かめた種類をそろえる）。
+    // ハンドシェイクには、種類を小文字にした URL を使う（つないだ先と、確認した種類をそろえる）。
     let normalized = format!(
         "{scheme}{}",
         &url[url.find("://").ok_or("not a websocket url")?..]
@@ -346,7 +346,7 @@ mod tests {
         rx.recv_timeout(Duration::from_secs(15)).unwrap()
     }
 
-    /// ハンドシェイクの返事をいつまでも終えない相手でも、全体の期限（10 秒）で打ち切る。
+    /// ハンドシェイクの返事をいつまでも終えない相手でも、全体の期限（10秒）で打ち切る。
     #[test]
     fn a_stalled_handshake_times_out() {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();

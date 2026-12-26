@@ -26,7 +26,7 @@ fn main() {
         }
     }
     println!("cargo:rerun-if-env-changed=NYAW_VERSION");
-    // git のない環境（ソースの tarball など）では 0。すべてのリリースが新しいと判定される。
+    // git のない環境（ソースの tarball など）では0。すべてのリリースが新しいと判定される。
     let build: u32 = git(&["rev-list", "--count", "HEAD"])
         .and_then(|n| n.parse().ok())
         .unwrap_or(0);

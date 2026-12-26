@@ -1,5 +1,5 @@
-//! 舞台: novr のエミュレーター（窓なし）で nyaw を本番と同じパネルで起動し、オーバーレイの状態を写し取りながら、
-//! 台本の手順を別のスレッドで実行する。
+//! 舞台: novr のエミュレーター（ウィンドウなし）で nyaw を本番と同じパネルで起動し、オーバーレイの状態を写し取りながら、
+//! シナリオの手順を別のスレッドで実行する。
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -22,7 +22,7 @@ const SCREEN: (u32, u32) = (1280, 720);
 pub const TIMEOUT: Duration = Duration::from_secs(15);
 
 pub type Job = Box<dyn FnOnce(&mut Emulator) + Send>;
-/// 舞台と台本のスレッドで共有する状態。
+/// 舞台とシナリオのスレッドで共有する状態。
 #[derive(Default)]
 pub struct Board {
     /// オーバーレイの ID ごとの最新の状態
@@ -33,12 +33,12 @@ pub struct Board {
 
 pub type Shared = Arc<Mutex<Board>>;
 
-/// エミュレーターを持つ VR のバックエンド。台本のスレッドからの操作は、メインスレッドのポーリングで実行する。
+/// エミュレーターを持つ VR バックエンド。シナリオのスレッドからの操作は、メインスレッドのポーリングで実行する。
 /// nyaw の操作をエミュレーターへそのまま渡しつつ、オーバーレイの状態を [`Shared`] に写す。
 struct Stage {
     emu: Emulator,
     jobs: Receiver<Job>,
-    /// 次のフレームの始まり（窓のあるエミュレーターと同じく、ここまで待つ）
+    /// 次のフレームの始まり（ウィンドウのあるエミュレーターと同じく、ここまで待つ）
     next: Option<Instant>,
     board: Shared,
 }
@@ -61,7 +61,7 @@ impl VrBackend for Stage {
             board.tape.as_mut().unwrap().push((Instant::now(), panels));
         }
         drop(board);
-        // 窓のあるエミュレーターと同じ周期（約 90Hz）。遅れたフレームは取り戻さない。
+        // ウィンドウのあるエミュレーターと同じ周期（約90Hz）。遅れたフレームは取り戻さない。
         let frame = Duration::from_nanos(1_000_000_000 / 90);
         let now = Instant::now();
         let next = self.next.unwrap_or(now);
@@ -146,7 +146,7 @@ impl VrBackend for Stage {
     }
 }
 
-/// 台本のスレッドからエミュレーターを操作する手段。
+/// シナリオのスレッドからエミュレーターを操作する手段。
 pub struct Emu(Sender<Job>);
 
 impl Emu {
@@ -180,7 +180,7 @@ impl Emu {
     }
 }
 
-/// 撮る 1 回: nyaw を起動し、台本の手順を順に実行する。`run` は `<台本のファイル>|<撮影の番号>|<見た目の番号か all>`。
+/// 撮る1回: nyaw を起動し、シナリオの手順を順に実行する。`run` は `<シナリオファイル>|<撮影の番号>|<見た目の番号か all>`。
 pub fn run(run: &str) -> ExitCode {
     let level = std::env::var("NYAW_LOG")
         .ok()
@@ -242,7 +242,7 @@ pub fn run(run: &str) -> ExitCode {
     let mut config = Config::default();
     config.kernel.lod_quality = LodQuality::Off;
     config.app = shot.config.clone();
-    // 見た目ごとに起動し直すときは、その見た目で始める。
+    // 見た目ごとに再起動するときは、その見た目で始める。
     if let [look] = &looks[..] {
         put(&mut config.app, "design", "theme", &look.theme);
         put(&mut config.app, "i18n", "language", &look.lang);
@@ -335,7 +335,7 @@ pub fn run(run: &str) -> ExitCode {
     }
     let saved = preferences::Preferences::load(kernel.app_config());
     setup_plugins(&script.dir, &shot.plugins);
-    // 本番（nyaw の src/main.rs）と同じパネル: wrist（ダッシュボードと通知を含む）、指す絵、初回だけセットアップ。
+    // 本番（nyaw の `src/main.rs`）と同じパネル: `wrist`（ダッシュボードと通知を含む）、指す画像、初回だけセットアップ。
     let mut specs = vec![app_shell::spec(
         &kernel.settings(),
         &saved,
@@ -395,7 +395,7 @@ fn put(table: &mut toml::Table, section: &str, key: &str, value: &str) {
     section.insert(key.into(), value.into());
 }
 
-/// 撮影に使う見本のプラグインを、隔離したインストール先や開発用フォルダーへ配置し、許可とバー固定を書く。
+/// 撮影に使うサンプルのプラグインを、隔離したインストール先や開発用ディレクトリーへ配置し、許可とバー固定を書く。
 fn setup_plugins(script_dir: &Path, list: &[script::SamplePlugin]) {
     if list.is_empty() {
         return;
@@ -430,7 +430,7 @@ fn setup_plugins(script_dir: &Path, list: &[script::SamplePlugin]) {
         if !item.dev && item.enabled {
             let mut grant = toml::Table::new();
             grant.insert("dir".into(), dst.to_string_lossy().into_owned().into());
-            // 許可は中身の指紋と結び付くので、コピーした中身の指紋を記録する（無いと読み込まれない）。
+            // 許可は内容の指紋と結び付くため、コピーした内容の指紋を記録する（無いと読み込まれない）。
             let fingerprint = plugins::content_fingerprint(&dst)
                 .unwrap_or_else(|e| panic!("{}: {e}", dst.display()));
             grant.insert("fingerprint".into(), fingerprint.into());

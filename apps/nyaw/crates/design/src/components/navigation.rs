@@ -1,17 +1,17 @@
 //! 画面の積み重ね（push 遷移）。設定の段階的開示のように、選んだ項目の詳しい画面を右から重ねて出す。
 //!
-//! - 積むと新しい画面が右から入り、今の画面を左へ押し出す（2 枚は隙間なく並んで一緒に動く）。戻すと逆に右へ押し戻す。
-//!   積み下ろしは呼び出し側が自分の `Vec` で行い、部品は前の描画との差（増えた・減った）から動きを決める。
-//! - スワイプバック: 1 枚以上積んでいるとき、押したまま左から右へ動かすと、指に付いて上の画面が右へ抜け、下の画面が左から引っ張られて入ってくる
+//! - 積むと新しい画面が右から入り、現在の画面を左へ押し出す（2枚は隙間なく並んで一緒に動く）。戻すと逆に右へ押し戻す。
+//!   積み下ろしは呼び出し側が自分の `Vec` で行い、コンポーネントは前の描画との差（増減）からアニメーションを決める。
+//! - スワイプバック: 1枚以上積んでいるとき、押したまま左から右へ動かすと、指に付いて上の画面が右へ抜け、下の画面が左から引っ張られて入ってくる
 //!   （戻るボタンと同じ向き。積むと右から入るので、戻すときは右へ払う）。
 //!   幅の半分を越えるか、勢いよく払って離すと `on_back` を呼ぶ（呼び出し側が下ろすと、離した所から右へ抜ける）。
 //!   足りなければ元に戻る。
 //!   - タッチ（指のスライド = ピクセル単位のスクロール）とマウス（押したまま動かす）のどちらでも動く。
 //!   - 中の要素が先に受け取って止めたもの（スライダーのハンドルなど）は奪わない。縦にスクロールする一覧は
 //!     横の動きを縦に読み替えないよう `restrict_scroll_to_axis()` を付ける。
-//!   - スワイプ中は中身を覆い、離したときに下にあったボタンが押されたことにしない。
-//!   - [`Navigation::without_swipe_back`] で切れる（ボタンだけで戻る画面。ウィザードなど）。
-//! - パネルを掴んでいる手（グリップ）のポインタは無視する。オーバーレイは掴み中の手のイベントを送らず、掴んだ瞬間に
+//!   - スワイプ中は子要素を覆い、離したときに下にあったボタンが押されたことにしない。
+//!   - [`Navigation::without_swipe_back`] で無効化できる（ボタンだけで戻る画面。ウィザードなど）。
+//! - パネルをグラブしている手（グリップ）のポインターは無視する。オーバーレイはグラブ中の手のイベントを送らず、グラブした瞬間に
 //!   その手の `MouseExited` だけが届く。ボタンを押していない動き・離脱（別の手のもの）ではスワイプを止めない。
 //! - [`crate::Motion`] が無ければ（テスト）動きは即座に終わる。
 
@@ -30,7 +30,7 @@ use crate::Theme;
 const SLOP: f32 = 12.0;
 /// 離したときにこれ以上進んでいれば戻る（幅に対する割合）。
 const COMMIT: f32 = 0.5;
-/// 離す直前の 1 イベントの右向きの動き（px）がこれ以上なら、半分に届かなくても払ったとみなして戻る。
+/// 離す直前の1イベントの右向きの移動量（px）がこれ以上なら、半分に届かなくても払ったとみなして戻る。
 const FLING: f32 = 8.0;
 
 /// 押してから離すまでのジェスチャ。
@@ -124,7 +124,7 @@ pub struct Navigation<P: Clone + PartialEq + 'static> {
     fade_shift: Option<f32>,
     /// スワイプバックを受け付ける。
     swipe: bool,
-    /// 画面の中身が、時刻で変わっている。
+    /// 画面のコンテンツが時刻によって変化している。
     changing: bool,
 }
 
@@ -141,14 +141,14 @@ impl<P: Clone + PartialEq + 'static> Navigation<P> {
         self
     }
 
-    /// 画面の中身に渡す値（混ぜている途中の色など）が時刻で変わっている間は `true` にする。動いている間も中身を
-    /// 使い回さず、毎フレーム組み立てる（[`super::layer`]）。中身が自分で描き直しを頼むものには要らない。
+    /// 画面の子要素に渡す値（補間中の色など）が時刻によって変化している間は `true` にする。遷移中も子要素を
+    /// 再利用せず、毎フレーム構築する（[`super::layer`]）。子要素が自ら再描画を要求する場合は不要。
     pub fn changing(mut self, changing: bool) -> Self {
         self.changing = changing;
         self
     }
 
-    /// 画面の地の色（既定はパネルの地）。カードの上に置くときはカードの色に。
+    /// 画面の背景色（既定はパネル背景）。カードの上に配置する場合はカードの色を指定する。
     pub fn background(mut self, color: u32) -> Self {
         self.background = color;
         self
@@ -161,7 +161,7 @@ impl<P: Clone + PartialEq + 'static> Navigation<P> {
     }
 }
 
-/// `stack`（先頭が一番下の画面。空にしない）の一番上を見せる。`render` が画面 1 枚の中身を作る。
+/// `stack`（先頭がルート画面。空にしない）の一番上を表示する。`render` が画面1枚の子要素を構築する。
 /// スワイプバックで戻るときに `on_back` が呼ばれるので、呼び出し側は `stack.pop()` する。
 /// 全体は `{id}`、一番上の画面は `{id}-top`、動いている間に隣に並ぶ下の画面は `{id}-below` で指せる。
 pub fn navigation<P: Clone + PartialEq + 'static>(
@@ -266,8 +266,8 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
             (s.width(), s.swiped)
         };
 
-        // 範囲を覚え、ウィンドウ全体で入力を見る。最初の子なので、捕捉の段階では中身より先、
-        // 浮き上がりの段階では中身より後に呼ばれる（中の要素が止めたものは届かない）。
+        // 範囲を保持し、ウィンドウ全体で入力を監視する。最初の子のため、キャプチャー段階では子要素より先、
+        // バブル段階では子要素より後に呼ばれる（子要素が伝播を止めたイベントは届かない）。
         let watch = canvas(
             {
                 let state = state.clone();
@@ -279,7 +279,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                 }
                 let s = state.clone();
                 let back = on_back.clone();
-                // スワイプの続きは画面を動かすだけなので、中身は描き直さない（[`super::layer`]）。
+                // スワイプの継続中は画面を動かすだけなので、子要素は再描画しない（[`super::layer`]）。
                 let view = window.current_view();
                 window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
                     let ScrollDelta::Pixels(d) = e.delta else {
@@ -289,7 +289,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                     let now = crate::drive::now();
                     let gesture = s.read(cx).gesture;
                     match (phase, gesture, e.touch_phase) {
-                        // スワイプ中・離した後の慣性は中身へ流さない。
+                        // スワイプ中・離した後の慣性は子要素へ伝播させない。
                         (DispatchPhase::Capture, Gesture::Swiping { .. }, TouchPhase::Ended) => {
                             cx.stop_propagation();
                             let animated = crate::drive::animated(cx);
@@ -369,7 +369,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                 });
                 let st = state.clone();
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                    // ボタンを押していない動きは別の手のもの（GPUI のマウスは 1 つ）。押しているときだけ見る。
+                    // ボタンを押していない移動は別の手のもの（GPUI のマウスは1つ）。押している間のみ処理する。
                     if phase != DispatchPhase::Capture
                         || e.pressed_button != Some(MouseButton::Left)
                     {
@@ -493,7 +493,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
         let page = |p: &P, level: usize, x: f32, alpha: f32, window: &mut Window, cx: &mut App| {
             let (p, render) = (p.clone(), render.clone());
             let content = super::layer(
-                // 同じビューに積み重ねを 2 つ置いても、画面を取り違えない。
+                // 同じビューに積み重ねを2つ配置しても、画面を取り違えない。
                 (ElementId::from((id, level)), "content"),
                 (moving || swiping) && !changing,
                 move |window, cx| render(&p, window, cx),
@@ -544,7 +544,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
             page(&top, level, top_x, top_a, window, cx).debug_selector(move || format!("{id}-top")),
         );
         if swiping {
-            // スワイプ中は中身を覆う（離したときにボタンの上でもクリックにしない・ホバーを消す）。
+            // スワイプ中は子要素を覆う（離したときにボタンの上でもクリック扱いにせずホバーを消す）。
             root = root.child(div().id("nav-shield").absolute().size_full().occlude());
         }
         root

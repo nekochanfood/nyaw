@@ -192,7 +192,7 @@ fn idle_nav_bar_gives_its_overlay_back_and_comes_back_when_pointed() {
     assert!(vr.backend.overlays[2].alpha > 0.99);
 }
 
-/// 出しておくよう頼まれたバーは、指していなくても消えない。眠っていたバーは出し直し、頼みを外すとまた消える。
+/// 表示維持を要求されたバーは、指していなくても消えない。眠っていたバーは再表示し、要求を外すとまた消える。
 #[test]
 fn a_nav_bar_asked_to_stay_awake_does_not_go_away() {
     let (mut vr, mut ov) = setup();
@@ -561,7 +561,7 @@ fn nav_bar_eases_between_fixed_and_distance_scaling() {
 fn resizing_a_slot_child_keeps_its_bottom_on_the_parent() {
     const RESIZE: &str = vr::RESIZE_INPUT;
     let (mut vr, mut ov) = with_slot_child();
-    // 実際の画素密度でシャドウマージンを計算し、親と子の面が重ならないようにする。
+    // 実際のピクセル密度でシャドウマージンを計算し、親と子の面が重ならないようにする。
     ov.panels[0].resolution = (1000, 1000);
     ov.panels[1].resolution = (400, 400);
     ov.tick(&mut vr);
@@ -715,14 +715,14 @@ fn a_nav_bar_cannot_also_be_a_child_and_a_child_cannot_be_a_nav_bar() {
     controller(&mut vr, aim, &[]);
     ov.tick(&mut vr);
 
-    // 親の表示・非表示や切り離しは、ナビバーの関係に影響しない。
+    // 親の表示・非表示や切り離しは、ナビゲーションバーの関係に影響しない。
     ov.set_hidden(&mut vr.backend, 0, false);
     ov.tick(&mut vr);
     assert!(!ov.panel(bar).hidden && ov.panel(bar).opacity == 1.0);
     ov.set_parent(&mut vr.backend, bar, None);
     assert_eq!(ov.panel(bar).nav_bar_of, Some(1));
 
-    // 逆順でも同じである。子はナビバーになれず、切り離してからになれる。
+    // 逆順でも同じである。子はナビゲーションバーになれず、切り離してからになれる。
     ov.set_hidden(&mut vr.backend, 0, true);
     ov.set_parent(
         &mut vr.backend,
@@ -885,7 +885,7 @@ fn lay_over(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, id: PanelId, are
     );
 }
 
-/// 面に重ねる子は親の面の指定した範囲に置かれ、親の大きさが変わっても付いてくる。親を暗くせず、重なった所を押すと子に届く。
+/// 前面レイヤー（`Parent::over`）は親の面の指定した範囲に配置され、親のサイズが変わっても追従する。親を暗くせず、重なった所を押すと子に届く。
 #[test]
 fn over_child_covers_its_area_of_the_parent_and_takes_input() {
     let (mut vr, mut ov) = with_child(false);
@@ -909,7 +909,7 @@ fn over_child_covers_its_area_of_the_parent_and_takes_input() {
     assert!(events.iter().all(|e| e.panel == 1));
 }
 
-/// 面に重ねる子を掴むと親を掴み、子は親の面の同じ所に付いてくる。
+/// 前面レイヤー（`Parent::over`）をグラブすると親をグラブし、子は親の面の同じ位置に追従する。
 #[test]
 fn grabbing_an_over_child_grabs_the_parent() {
     let (mut vr, mut ov) = with_child(false);
@@ -933,8 +933,8 @@ fn grabbing_an_over_child_grabs_the_parent() {
     assert!(local(&ov).abs_diff_eq(before, 1e-4));
 }
 
-/// キャプチャするパネルを押したまま別のキャプチャするパネルを指すと、入力は押したパネルへ送り、指しているパネルを
-/// `drag_over` で知らせる。
+/// キャプチャーするパネルを押したまま別のキャプチャーするパネルを指すと、入力は押したパネルへ送り、指しているパネルを
+/// `drag_over` で通知する。
 #[test]
 fn a_captured_drag_reports_the_other_captured_panel_it_points_at() {
     let (mut vr, mut ov) = with_child(false);
@@ -949,7 +949,7 @@ fn a_captured_drag_reports_the_other_captured_panel_it_points_at() {
     let events = ov.tick(&mut vr);
     assert!(events.iter().all(|e| e.panel == 0));
     assert_eq!(ov.drag_over(Hand::Right).map(|o| o.0), Some(1));
-    // 離した tick も指している先を知らせる。
+    // 離した tick も指している先を通知する。
     controller(&mut vr, at(0.125, 0.0, 0.0), &[]);
     ov.tick(&mut vr);
     assert_eq!(ov.drag_over(Hand::Right).map(|o| o.0), Some(1));
@@ -973,7 +973,7 @@ fn over_child_fits_its_face_into_the_area_without_stretching() {
     assert!(child.pose.position.abs_diff_eq(center, 1e-5));
 }
 
-/// 同じ親の面に重ねる子どうしは、後から開いたものが描画順も奥行きも上。先の子が閉じたら詰める。枚数に上限はない。
+/// 同じ親の前面レイヤー（`Parent::over`）どうしは、後から開いたものが描画順も奥行きも上。先の子が閉じたら詰める。枚数に上限はない。
 #[test]
 fn later_over_children_stack_above_earlier_ones() {
     let (mut vr, mut ov) = with_child(false);
@@ -1170,7 +1170,7 @@ fn closing_the_parent_closes_its_children_and_cycles_are_refused() {
     assert!(ov.panel(1).closed);
 }
 
-/// 通知のグループ: 親（0 番。バー）・ドック画面（1 番）・別の親（2 番。手首）とロックされた小型通知（3 番。描画済み）。
+/// 通知のグループ: 親（0番。バー）・ドッキングパネル（1番）・別の親（2番。手首）とロックされた小型通知（3番。描画済み）。
 fn with_toast() -> (Subsystems<MockBackend>, Overlay, PanelId) {
     let (mut vr, mut ov) = with_slot_child();
     let wrist = ov
@@ -1288,7 +1288,7 @@ fn a_locked_docked_child_does_not_change_what_a_grab_moves() {
         (2, Pose::IDENTITY)
     );
 }
-/// デバイス追従パネルのナビバーと子（ポップオーバー）も同じデバイスへ相対配置される（ランタイムがルートと
+/// デバイス追従パネルのナビゲーションバーと子（ポップオーバー）も同じデバイスへ相対配置される（ランタイムがルートと
 /// 同じ姿勢で移動するため遅延なし）。ルートが未アタッチなら配置しない。
 #[test]
 fn nav_bar_and_children_follow_the_device_their_root_rides_on() {

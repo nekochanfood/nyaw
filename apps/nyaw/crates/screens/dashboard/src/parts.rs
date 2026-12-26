@@ -1,4 +1,4 @@
-//! 画面間で共用する小部品: 見出し付きセクション・グリッド・タイル・時計、パネルのクローズ・配信開始の操作。
+//! 画面間で共用するコンポーネント: 見出し付きセクション・グリッド・タイル・時計、パネルのクローズ・ミラーリング開始の操作。
 
 use super::*;
 
@@ -17,7 +17,7 @@ pub(crate) fn section(theme: &Theme, title: gpui::SharedString) -> Div {
         .child(title)
 }
 
-/// タイルの高さ。アイコンと 1 行のテキストを格納する領域のため、フォントサイズのスケーリングに追従する。
+/// タイルの高さ。アイコンと1行のテキストを収める領域のため、フォントサイズのスケーリングに追従する。
 pub(crate) fn tile_height() -> gpui::Pixels {
     design::font::scaled(TILE_PX)
 }
@@ -44,7 +44,7 @@ pub(crate) fn tile_icon(glyph: &'static design::Icon) -> gpui::AnyElement {
         .into_any_element()
 }
 
-/// タイルのラベル（1 行。長い場合は省略表示）。
+/// タイルのラベル（1行。長い場合は省略表示）。
 pub(crate) fn tile_label(text: impl Into<gpui::SharedString>) -> Div {
     div()
         .w_full()
@@ -77,7 +77,7 @@ pub(crate) fn fixed_clock(width: gpui::Pixels) -> Div {
         .child(i18n::now().format("%H:%M").to_string())
 }
 
-/// 時計の分が変わったときだけ再描画する（1 秒ごとに見て、変わらなければ描き直さない）。ビューが破棄されると停止する。
+/// 時計の分が変わったときだけ再描画する（1秒ごとに確認し、変わらなければ再描画しない）。ビューが破棄されると停止する。
 pub(crate) fn tick_every_minute<V: 'static>(panel: PanelId, cx: &mut Context<V>) {
     cx.spawn(async move |this, cx| {
         let mut minute = i18n::now().timestamp() / 60;
@@ -102,7 +102,7 @@ pub(crate) fn close(panel: PanelId, cx: &mut App) {
     commands(panel, [PanelCommand::Close], cx);
 }
 
-/// `source` の配信開始コマンド。FPS はグローバル設定（`mirror_frame_rate`）に従う。
+/// `source` のミラーリング開始コマンド。FPS はグローバル設定（`mirror_frame_rate`）に従う。
 pub(crate) fn stream(source: Source, cx: &mut App) -> PanelCommand {
     PanelCommand::Stream(Some(source), ui::settings(cx).mirror_frame_rate)
 }

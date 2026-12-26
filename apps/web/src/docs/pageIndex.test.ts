@@ -22,7 +22,7 @@ describe("docsPageFiles", () => {
   });
 
   it("引いたファイルの題名と説明は、サーバーが返すものと同じ", () => {
-    // サーバーに問い合わせないときは、題名と説明をブラウザのコレクションから取る
+    // サーバーに問い合わせないときは、題名と説明をブラウザーのコレクションから取得する
     for (const locale of locales) {
       for (const page of source.getPages(locale)) {
         const entry = getDocEntry(docsPageFiles(locale)[page.url]);

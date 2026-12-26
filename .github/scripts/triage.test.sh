@@ -20,7 +20,7 @@ check pr "app: web,skip-changelog,size: XS" 'docs/en/index.mdx	2'
 check pr "repo,size: L" '.github/workflows/ci.yml\t250'
 check pr "app: nyaw,size: XS" 'apps/nyaw/Cargo.lock\t5000\npackages/libpanther/vendor/gpui/src/app.rs\t900\napps/nyaw/Cargo.toml\t1'
 check pr "app: nyaw,size: XL" 'apps/nyaw/src/main.rs\t1000'
-# 除外の指定の「.」は、任意の 1 文字ではなく「.」だけに一致する
+# 除外指定の「.」は、任意の1文字ではなく「.」だけに一致する
 check pr "app: nyaw,size: M" 'apps/nyaw/CargoXlock	100'
 check issue "app: nyaw" '## 対象\r\n- [x] nyaw（アプリ）\r\n- [ ] web（ウェブサイト）\r\n'
 check issue "app: nyaw,app: web" '- [X] nyaw\n* [x] web（ウェブサイト）\n'

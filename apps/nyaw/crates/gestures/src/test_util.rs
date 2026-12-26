@@ -4,7 +4,7 @@ use kernel::overlay::{Overlay, Style};
 use kernel::vr::{Quat, RawController, Vec3, mock::MockBackend};
 use kernel::{Hand, Pose, Subsystems, Vec2};
 
-/// 正面 1m にパネル（0 番）が 1 枚ある組。パネルには nyaw の余白がある。
+/// 正面 1m にパネル（0番）が1枚あるペア。パネルには nyaw の余白がある。
 pub(crate) fn setup() -> (Subsystems<MockBackend>, Overlay) {
     let mut vr = Subsystems::with_backend(MockBackend::default());
     let mut ov = Overlay::new();
@@ -23,7 +23,7 @@ pub(crate) fn setup() -> (Subsystems<MockBackend>, Overlay) {
     (vr, ov)
 }
 
-/// 入力を読み、オーバーレイを 1 フレーム進める。
+/// 入力を読み、オーバーレイを1フレーム進める。
 pub(crate) trait Tick {
     fn tick(&mut self, vr: &mut Subsystems<MockBackend>);
 }
@@ -46,7 +46,7 @@ pub(crate) fn controller(vr: &mut Subsystems<MockBackend>, aim: Pose, inputs: &[
         profile: "valve/index_controller".into(),
         model: String::new(),
         aim,
-        // 握りは、握っていなくても 0 が届く。
+        // 握りは、握っていなくても0が届く。
         inputs: [("squeeze/value", 0.0)]
             .iter()
             .filter(|(n, _)| inputs.iter().all(|(m, _)| m != n))
@@ -56,7 +56,7 @@ pub(crate) fn controller(vr: &mut Subsystems<MockBackend>, aim: Pose, inputs: &[
     }];
 }
 
-/// 掴んで動かしたパネルが落ち着くまで、同じ入力で tick を繰り返す。
+/// グラブして動かしたパネルが収束するまで、同じ入力で tick を繰り返す。
 pub(crate) fn settle(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) {
     for _ in 0..60 {
         ov.tick(vr);

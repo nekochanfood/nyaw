@@ -20,10 +20,10 @@ struct Link {
     target: Option<Target>,
     /// 変換中の文字列を出している入力欄（[`Target::id`]）。確定した文字列は、この欄にだけ入れる。
     shown: Option<u64>,
-    /// エンジンへ渡した打鍵（番号）と、打ったときの入力欄。変換中の文字列を出さずに確定した文字列は、答えた打鍵の入力欄にだけ
-    /// 入れる（答えを待つ間に移った先の入力欄へは入れない）。
+    /// エンジンへ渡したキー入力（番号）と、入力時の入力欄。変換中の文字列を出さずに確定した文字列は、応答したキー入力の入力欄にだけ
+    /// 入れる（応答を待つ間に移った先の入力欄へは入れない）。
     typed: VecDeque<(u64, Option<u64>)>,
-    /// 答えが届いた打鍵のうち、最後のものの入力欄。
+    /// 応答が届いたキー入力のうち、最後のものの入力欄。
     answered: Option<u64>,
     /// OS キーボードで nyaw のキーボードを使うので、つないでおく。
     wanted: bool,
@@ -73,7 +73,7 @@ pub(super) fn secret(cx: &App) -> bool {
     target(cx).is_some_and(|t| t.secret)
 }
 
-/// 入力欄が、打った字を覚えないよう求めているか。入力欄が無ければ `None`。
+/// 入力欄が、入力した字を保持しないよう求めているか。入力欄が無ければ `None`。
 pub(super) fn private(cx: &App) -> Option<bool> {
     target(cx).map(|t| t.private)
 }
@@ -120,7 +120,7 @@ pub(super) fn relabel(cx: &mut App) {
     }
 }
 
-/// OS キーボードを閉じたか、OS の設定に合わせることにした。OS 側の部品を放す（Windows では、つないでいる間は利用者の IME の代わりに
+/// OS キーボードを閉じたか、OS の設定に合わせることにした。OS 側の部品を解放する（Windows では、接続中はユーザーの IME の代わりに
 /// 選択しているので、元に戻す）。
 pub(crate) fn closed(cx: &mut App) {
     cx.default_global::<Link>().wanted = false;
@@ -178,8 +178,8 @@ fn serial(cx: &mut App) -> u64 {
     cx.default_global::<Composer>().serial
 }
 
-/// 答えが届いた打鍵を [`Link::typed`] から除き、最後のものの入力欄を [`Link::answered`] にして返す。答えは、エンジンへ
-/// 渡した依頼（今の入力と、終えた入力）から除いてある。
+/// 答えが届いたキー入力を [`Link::typed`] から除き、最後のものの入力欄を [`Link::answered`] にして返す。答えは、エンジンへ
+/// 渡した要求（今の入力と、終えた入力）から除いてある。
 fn settle(cx: &mut App) -> Option<u64> {
     let composer = cx.default_global::<Composer>();
     let waiting: Vec<u64> = composer
@@ -208,7 +208,7 @@ fn attach(panel: PanelId, cx: &mut App) {
     }
 }
 
-/// 変換しない打鍵を送る。文字は入力欄へ直接入れる（キーで送ると、OS 側の IME が変換を始めることがある）。文字の出ないキーと
+/// 変換しないキー入力を送る。文字は入力欄へ直接入れる（キーで送ると、OS 側の IME が変換を始めることがある）。文字の出ないキーと
 /// ショートカットは、キーのまま送る。
 pub(super) fn type_input(panel: PanelId, input: KeyboardInput, cx: &mut App) {
     let stroke = &input.stroke;
@@ -224,7 +224,7 @@ pub(super) fn type_input(panel: PanelId, input: KeyboardInput, cx: &mut App) {
     send_key(panel, input, cx);
 }
 
-/// 打鍵で入る文字。文字の出ないキーとショートカットでは `None`。
+/// キー入力で入る文字。文字の出ないキーとショートカットでは `None`。
 pub(super) fn text(stroke: &Stroke) -> Option<&str> {
     let typed = !stroke.shortcut()
         && !stroke.composing
@@ -239,7 +239,7 @@ fn send_key(panel: PanelId, input: KeyboardInput, cx: &mut App) {
 }
 
 /// 変換して確定した文字列を入れる。出していた変換中の文字列は消える。変換中の文字列を出していた入力欄があればそこへ、無ければ
-/// 答えた打鍵を打ったときの入力欄へ入れる（今の入力欄へは入れない。答えを待つ間に移った先は、打った相手とは限らない）。入れる先が
+/// 応答したキー入力を行ったときの入力欄へ入れる（今の入力欄へは入れない。応答を待つ間に移った先は、入力相手とは限らない）。入れる先が
 /// その後フォーカスを失っていたら、部品は入れない。
 pub(super) fn commit(panel: PanelId, text: String, cx: &mut App) {
     let shown = cx.default_global::<Link>().shown.take();
@@ -248,7 +248,7 @@ pub(super) fn commit(panel: PanelId, text: String, cx: &mut App) {
     }
 }
 
-/// 文字列 `text` を、入力欄 `field` へ入れるよう頼む。
+/// 文字列 `text` を、入力欄 `field` へ入れるよう要求する。
 fn put(panel: PanelId, text: String, field: u64, cx: &mut App) {
     panels::command(
         panel,
@@ -273,7 +273,7 @@ pub(super) fn show(panel: PanelId, state: &State, cx: &mut App) {
     panels::command(panel, PanelCommand::ComposeToOs(preedit), cx);
 }
 
-/// 閉じるパネルから打っていた入力の、変換中の文字列を確定する。パネルへの操作はもう届かないので、直接頼む。入力欄に出していた
+/// 閉じるパネルから入力していた文字列の、変換中の文字列を確定する。パネルへの操作はもう届かないので、直接要求する。入力欄に出していた
 /// ときだけ、その入力欄に入れる（出していなければ、今の入力欄がその相手とは限らない）。
 pub(super) fn deliver(text: String, cx: &mut App) {
     if let Some(field) = cx.default_global::<Link>().shown.take()
@@ -283,7 +283,7 @@ pub(super) fn deliver(text: String, cx: &mut App) {
     }
 }
 
-/// 変換を、入力欄に何も入れずにやめる。終えた入力の答えを待つ間に打った、変換しない打鍵は捨てずに送る。
+/// 変換を、入力欄に何も入れずにやめる。終えた入力の応答を待つ間に行った、変換しないキー入力は捨てずに送る。
 fn cancel(cx: &mut App) {
     let composer = cx.default_global::<Composer>();
     let (gone, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut composer.leaving)
@@ -363,7 +363,7 @@ pub fn event(event: Event, cx: &mut App) {
             }
         }
     }
-    // つながったか切れたら、次の打鍵の前に配列を替える。
+    // 接続したか切れたら、次のキー入力の前に配列を替える。
     let view = cx
         .default_global::<super::super::InputRouting>()
         .view
@@ -371,7 +371,7 @@ pub fn event(event: Event, cx: &mut App) {
     if let Some((_, view)) = view {
         let _ = view.update(cx, |view, cx| view.poll(cx));
     }
-    // 最初の打鍵を待たせないよう、入力欄があればエンジンを先に始めておく。
+    // 最初のキー入力を待たせないよう、入力欄があればエンジンを先に始めておく。
     let session = cx.default_global::<super::super::InputRouting>().active;
     if let Some(session) = session.filter(|s| s.mode == super::super::KeyboardMode::Persistent)
         && converts(cx)

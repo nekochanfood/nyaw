@@ -1,19 +1,19 @@
-//! novr エミュレーターの GPU コンポジタ（wgpu）。パネルを透視投影でテクスチャ付きクアッドとしてウィンドウに直接描画する。
-//! CPU 合成（novr.rs の `rasterize`）と同一の見た目（無彩色の市松模様背景、描画順は遠い順に奥から重ねる、ストレートアルファ）。
-//! 透視投影の割り当てと奥行きクリッピングは GPU が処理する。テクスチャは更新時のみ GPU へアップロードする。
+//! novr エミュレーターの GPU コンポジター（`wgpu`）。パネルを透視投影でテクスチャー付きクアッドとしてウィンドウに直接描画する。
+//! CPU 合成（`novr.rs` の `rasterize`）と同一の見た目（無彩色の市松模様背景、描画順は遠い順に奥から重ねる、ストレートアルファ）。
+//! 透視投影の割り当てと奥行きクリッピングは GPU が処理する。テクスチャーは更新時のみ GPU へアップロードする。
 
 use glam::Vec3;
 use minifb::Window;
 
 use crate::{Pose, Vec2};
 
-/// 市松模様の 1 マスのサイズ（px）と 2 色（0〜1。CPU 合成と同一の値）。
+/// 市松模様の1マスのサイズ（px）と2色（0〜1。CPU 合成と同一の値）。
 const CHECKER: f32 = 16.0;
 const CHECKER_GRAY: [f32; 2] = [0x6b as f32 / 255.0, 0x8a as f32 / 255.0];
 
-/// 1 枚のクアッドの描画データ（毎フレーム novr.rs が供給する）。
+/// 1枚のクアッドの描画データ（毎フレーム `novr.rs` が供給する）。
 pub(crate) struct Draw {
-    /// クアッドのインデックス（GPU 側のテクスチャ所有者）。
+    /// クアッドのインデックス（GPU 側のテクスチャー所有者）。
     pub quad: usize,
     pub pose: Pose,
     /// サイズ（m）。
@@ -24,7 +24,7 @@ pub(crate) struct Draw {
     pub tint: f32,
 }
 
-/// 1 枚のクアッドの GPU 側リソース。
+/// 1枚のクアッドの GPU 側リソース。
 struct Slot {
     texture: wgpu::Texture,
     size: (u32, u32),
@@ -45,7 +45,7 @@ pub(crate) struct Gpu {
     slots: Vec<Option<Slot>>,
 }
 
-/// 1 枚分の uniform（4 隅のクリップ空間座標と不透明度）。
+/// 1枚分の `uniform`（4隅のクリップ空間座標と不透明度）。
 #[repr(C)]
 #[derive(Clone, Copy)]
 struct QuadUniform {
@@ -99,7 +99,7 @@ impl Gpu {
         self.slots.get(quad)?.as_ref().map(|slot| slot.size)
     }
 
-    /// `window` に描画する GPU コンポジタを作成する。利用可能な GPU がなければエラーを返す（呼び出し側は CPU で合成する）。
+    /// `window` に描画する GPU コンポジターを作成する。利用可能な GPU がなければエラーを返す（呼び出し側は CPU で合成する）。
     pub(crate) fn new(window: &Window, size: (u32, u32)) -> Result<Self, String> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
         // SAFETY: サーフェスは Emulator 内でウィンドウより先にドロップする（フィールド順）。ウィンドウは Emulator が所有し続ける。
@@ -269,14 +269,14 @@ impl Gpu {
         self.surface.configure(&self.device, &self.config);
     }
 
-    /// クアッドのテクスチャ・uniform・bind group を解放する（wgpu が GPU の使用完了まで延命する）。
+    /// クアッドのテクスチャー・uniform・bind group を解放する（`wgpu` が GPU の使用完了まで延命する）。
     pub(crate) fn release(&mut self, quad: usize) {
         if let Some(slot) = self.slots.get_mut(quad) {
             *slot = None;
         }
     }
 
-    /// テクスチャをアップロードする（サイズ変更時は再作成する）。
+    /// テクスチャーをアップロードする（サイズ変更時は再作成する）。
     pub(crate) fn upload(&mut self, quad: usize, (w, h, rgba): (u32, u32, &[u8])) {
         if self.slots.len() <= quad {
             self.slots.resize_with(quad + 1, || None);

@@ -12,7 +12,7 @@ fn energy(engine: &mut Engine, frames: usize) -> (f32, f32) {
         .fold((0.0, 0.0), |(l, r), s| (l + s[0] * s[0], r + s[1] * s[1]))
 }
 
-/// 一定振幅のテスト音声（`channels` は 1 または 2。2ch 時は左 `left`、右 `right`）。
+/// 一定振幅のテスト音声（`channels` は1または2。2ch 時は左 `left`、右 `right`）。
 fn tone(left: f32, right: f32, channels: u16, frames: usize) -> Clip {
     let samples: Vec<f32> = (0..frames)
         .flat_map(|i| {
@@ -85,7 +85,7 @@ fn spatial_speaker_is_heard_from_its_side() {
         r > l * 10.0,
         "右側に配置したスピーカーの音は右から聞こえる: {l} {r}"
     );
-    // 頭を 180° 右回転（後方を向く）すると左から聞こえる。
+    // 頭を180° 右回転（後方を向く）すると左から聞こえる。
     e.set_listener(Vec3::ZERO, Quat::from_rotation_y(std::f32::consts::PI));
     let (l, r) = energy(&mut e, 4096);
     assert!(l > r * 10.0, "{l} {r}");
@@ -132,7 +132,7 @@ fn distance_attenuates_beyond_one_meter() {
         (level(0.5) - level(1.0)).abs() < 1e-3,
         "1m 以内では減衰しない"
     );
-    // 2 倍の距離で振幅 1/2 = エネルギー 1/4 となる。
+    // 2倍の距離で振幅 1/2 = エネルギー 1/4 となる。
     assert!((level(2.0) / level(1.0) - 0.25).abs() < 0.01);
 }
 
@@ -232,7 +232,7 @@ fn flooding_position_updates_does_not_stall_playback() {
 
 #[test]
 fn resamples_to_the_output_rate() {
-    // 24kHz の 240 フレーム = 10ms は、48kHz の出力で 480 フレーム鳴る。
+    // 24kHz の240フレーム = 10ms は、48kHz の出力で480フレーム鳴る。
     let samples = vec![0.5; 240];
     let clip = Clip::from_samples(&samples, 1, 24_000).unwrap();
     let mut e = Engine::offline(RATE, false);
@@ -373,7 +373,7 @@ fn stale_play_config_does_not_overwrite_newer_speaker() {
     assert!(out.iter().any(|s| *s != 0.0), "新しい設定（音量1）が勝つ");
 }
 
-/// 大量のデコード依頼でも、ワーカーは固定数で処理され、全て終了として返る。
+/// 大量のデコード要求でも、ワーカーは固定数で処理され、すべて終了として返る。
 #[test]
 fn flooding_decode_requests_all_finish() {
     let mut e = Engine::offline(RATE, false);
@@ -441,7 +441,7 @@ fn steam_audio_spatializes_with_hrtf() {
     energy(&mut e, BLOCK * 4);
     let (l, r) = energy(&mut e, 4096);
     assert!(r > l * 2.0, "{l} {r}");
-    // ステレオスピーカーでも 2 つの音源それぞれが HRTF を通過する。
+    // ステレオスピーカーでも2つの音源それぞれが HRTF を通過する。
     e.set_speaker(2, speaker(Vec3::NEG_Z));
     e.play(2, tone(0.5, 0.0, 2, RATE as usize), true);
     let (l2, r2) = energy(&mut e, 4096);
@@ -449,7 +449,7 @@ fn steam_audio_spatializes_with_hrtf() {
 }
 
 /// 既定の出力デバイスで実際に再生し、コールバックにより再生が完了するまで待機する（音声が出力される）。
-/// `cargo test -p audio -- --ignored output_device`（Steam Audio 使用時は `PANTHER_PHONON` または実行ファイル同一ディレクトリに phonon を配置）
+/// `cargo test -p audio -- --ignored output_device`（Steam Audio 使用時は `PANTHER_PHONON` または実行ファイル同一ディレクトリーに phonon を配置）
 #[test]
 #[ignore]
 fn output_device_plays_to_the_end() {

@@ -1,12 +1,12 @@
-//! `nyaw.storage` の値の読み書き。ファイル（`<設定のフォルダー>/plugin-data/<ID>.json`）は別のスレッドで読み書きする。
+//! `nyaw.storage` の値の読み書き。ファイル（`<設定ディレクトリー>/plugin-data/<ID>.json`）は別スレッドで読み書きする。
 //!
-//! 読む: プラグインのファイルを読むのと同じ別のスレッドで、`plugin.toml` の ID の値を読み（[`read_for`]）、VM を
-//! 動かす前に渡す（`init.luau` から読める）。一度読んだら覚え（[`Stored`]）、読み直しでは覚えた値を渡す。読めなかったか
-//! 形が壊れていたら、その起動の間は書かない（読めなかったファイルを、空から始めた値で上書きしないため）。
+//! 読み込み: プラグインのファイル読み込みと同じ別スレッドで `plugin.toml` の ID の値を読み込み（[`read_for`]）、VM を
+//! 起動する前に渡す（`init.luau` から読める）。一度読んだら保持し（[`Stored`]）、リロード時は保持した値を渡す。読めなかったか
+//! 形式が壊れていたら、その起動中は書かない（読めなかったファイルを空の値で上書きしないため）。
 //!
-//! 書く: 変えた値は、呼び終えてから別のスレッドで、最後の値を書く（[`crate::save`]）。書けなかったら、少し待って
-//! 5 回まで書き直す（VM が止まっていても、値は頼みが持つ）。削除したプラグインの値は、
-//! フォルダーを消せてから消す（[`forget`]）。
+//! 書き込み: 変更した値は、呼び出し終了後に別スレッドで最後の値を書く（[`crate::save`]）。失敗したら少し待って
+//! 5回まで再試行する（VM が停止していても値はリクエストが保持する）。削除したプラグインの値は、
+//! ディレクトリーを削除できてから消す（[`forget`]）。
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};
@@ -21,14 +21,14 @@ use crate::{Change, Plugins};
 
 pub(crate) type Values = BTreeMap<String, String>;
 
-/// 覚えている値。`writable` が偽なら、読めなかったので書かない。
+/// 保持している値。`writable` が `false` なら、読めなかったので書かない。
 #[derive(Debug, Clone, PartialEq)]
 pub(crate) struct Stored {
     pub values: Values,
     pub writable: bool,
 }
 
-/// 読んだプラグインのファイル `files` の `plugin.toml` の ID と、その値（別のスレッドで呼ぶ）。ID が読めなければ `None`。
+/// 読んだプラグインのファイル `files` の `plugin.toml` の ID とその値（別スレッドで呼ぶ）。ID が読めなければ `None`。
 pub(crate) fn read_for(
     dir: &Path,
     files: &[(String, Vec<u8>)],
@@ -58,15 +58,15 @@ pub(crate) fn read(path: &Path) -> Result<Values, String> {
     }
 }
 
-/// 書く頼み（`None` はファイルを消す）。
+/// 書き込みリクエスト（`None` はファイル削除）。
 pub(crate) type Write = Option<Values>;
 
-/// `write` を書く（別のスレッドで呼ぶ）。
+/// `write` を書く（別スレッドで呼ぶ）。
 pub(crate) fn write(path: &Path, write: &Write) -> Result<(), String> {
     match write {
         Some(values) => {
             let text = serde_json::to_string(values).map_err(|e| e.to_string())?;
-            // パスワードも入るので、ほかの利用者に読めないファイルにする。
+            // パスワードも含まれるため、他のユーザーに読めないファイルにする。
             os::replace_private_file(path, text).map_err(|e| e.to_string())
         }
         None => match os::remove_file(path) {
@@ -101,8 +101,8 @@ pub(crate) fn install(vm: &Vm, nyaw: &Table) -> mlua::Result<()> {
 }
 
 impl Vm {
-    /// `nyaw.storage`: プラグインごとに残す文字列（キー 1〜128 バイト、合わせて [`MAX_STORAGE`] まで）。書いた値は、
-    /// 呼び終えてからホストがファイルに書く。
+    /// `nyaw.storage`: プラグインごとに保持する文字列（キー 1〜128バイト、合計 [`MAX_STORAGE`] まで）。書いた値は、
+    /// 呼び出し終了後にホストがファイルに書く。
     fn storage(&self) -> mlua::Result<Table> {
         let lua = &self.lua;
         let storage = lua.create_table()?;
@@ -115,7 +115,7 @@ impl Vm {
         )?;
         let shared = self.shared.clone();
         let set = move |_: &Lua, (key, value): (mlua::LuaString, Option<mlua::LuaString>)| {
-            // 描画の中で変えても、描き終えたときには書かないので、受け付けない。
+            // 描画中に変更しても描画完了時には書き出さないため、受け付けない。
             if shared.rendering.get() {
                 return Err(mlua::Error::runtime(
                     "nyaw.storage.set cannot be called while rendering",
@@ -171,9 +171,9 @@ impl Vm {
     }
 }
 
-/// プラグイン `id` の、VM に渡す `nyaw.storage` の値。覚えていればそれを渡す（ファイルより新しいことがあるため）。
-/// 覚えていなければ、別のスレッドで読んだ値 `disk` を覚えて渡す。書く先がある（`known`）のに読めていなければ、空を渡し、
-/// その起動の間は書かない。
+/// プラグイン `id` の、VM に渡す `nyaw.storage` の値。保持していればそれを渡す（ファイルより新しいことがあるため）。
+/// 保持していなければ、別スレッドで読んだ値 `disk` を保持して渡す。保存先がある（`known`）のに読めていなければ、空を渡し、
+/// その起動中は書かない。
 pub(crate) fn stored_values(
     stored: &mut HashMap<String, Stored>,
     known: bool,
@@ -195,7 +195,7 @@ pub(crate) fn stored_values(
                 writable: false,
             }
         }
-        // 書く先が無ければ（試験）、この起動の間だけ覚える。
+        // 保存先が無ければ（テスト）、この起動中だけ保持する。
         None => Stored {
             values: Values::new(),
             writable: !known,
@@ -206,7 +206,7 @@ pub(crate) fn stored_values(
     values
 }
 
-/// 読んだプラグインのファイルに、その ID の残した値を添える（ファイルを読むので、別のスレッドで呼ぶ）。
+/// 読んだプラグインのファイルに、その ID の保存値を添える（ファイルを読むため別スレッドで呼ぶ）。
 pub(crate) fn attach_disk(changes: &mut [Change], dir: Option<&Path>) {
     let Some(dir) = dir else {
         return;
@@ -223,9 +223,9 @@ pub(crate) fn attach_disk(changes: &mut [Change], dir: Option<&Path>) {
     }
 }
 
-/// プラグイン `key` が `nyaw.storage` を変えていれば、覚えている値を変え、別のスレッドでファイルに書く。書けなければ、
-/// 次の呼び出しでもう一度書く。読んでいる途中なら、読み終えてから読んだ値に重ねて書く。バーに出すかを変えていれば、
-/// 描き直す。
+/// プラグイン `key` が `nyaw.storage` を変更していれば、保持している値を更新し、別スレッドでファイルに書く。失敗したら
+/// 次の呼び出しで再試行する。読み込み中なら読み込み完了後に読んだ値へ重ねて書く。ナビゲーションバーの表示可否を変えていれば
+/// 再描画する。
 pub(crate) fn save(key: &str, cx: &mut App) {
     let changed = cx.try_global::<Plugins>().and_then(|plugins| {
         let plugin = plugins.list.iter().find(|p| p.key() == key)?;
@@ -272,8 +272,8 @@ pub(crate) fn keep(key: &str, values: Option<Values>, bar: bool, cx: &mut App) {
 /// 値のファイルを書いてみる回数。
 const STORAGE_TRIES: u32 = 5;
 
-/// プラグイン `id` の値のファイルを別のスレッドで書く（`None` なら消す）。書けなければ記録に残し、間を置いて書き直す。
-/// VM が止まっていても書けるよう、値は頼みが持つ。
+/// プラグイン `id` の値ファイルを別スレッドで書く（`None` なら削除）。失敗したらログに記録し、間隔を置いて再試行する。
+/// VM が停止していても書けるよう、値はリクエストが保持する。
 fn request_write(id: &str, path: PathBuf, values: Write, cx: &mut App) {
     let id = id.to_string();
     crate::save::save(
@@ -289,8 +289,8 @@ fn request_write(id: &str, path: PathBuf, values: Write, cx: &mut App) {
     );
 }
 
-/// 削除したプラグイン `id` の残した値を空にし、ファイルを消す（後から同じ ID の別のプラグインに渡さないため）。覚えた値は
-/// 空のまま残し、この起動の間はファイルを読み直さない。
+/// 削除したプラグイン `id` の保存値を空にし、ファイルを削除する（後から同じ ID の別のプラグインに渡さないため）。保持した値は
+/// 空のまま残し、この起動中はファイルを再読み込みしない。
 pub(crate) fn forget(id: &str, cx: &mut App) {
     let job = cx.update_global::<Plugins, _>(|plugins, _| {
         let empty = Stored {

@@ -22,8 +22,8 @@ export const Route = createFileRoute("/$locale/docs/$")({
   loader: async ({ params, context }) => {
     const { locale } = context;
     const slugs = toSlugs(params._splat);
-    // ブラウザで、前に受け取ったページの一覧に載っているページなら、サーバーに問い合わせず、本文だけを読み込む。
-    // 問い合わせと本文の読み込みが順に並ぶと、ページを移るたびに往復が 2 回かかる
+    // ブラウザーで過去に受け取ったページ一覧に含まれるページなら、サーバーに問い合わせず本文だけを読み込む。
+    // 問い合わせと本文の読み込みが直列になると、ページ遷移のたびに2回の往復が発生する
     const known = knownPage(locale, slugs);
     if (known) {
       const entry = await preloadBody(known.path);
@@ -41,11 +41,11 @@ export const Route = createFileRoute("/$locale/docs/$")({
   head: async ({ match, loaderData }) => {
     // 存在しないページ（404）にはデータがない
     if (!loaderData) return {};
-    // 最初の表示（ハイドレーション）では、ブラウザで loader が実行されない。描画の前に実行される head でも
-    // 読み込む。待たないと、サーバーが描画した本文がいったん消える
+    // 初回表示（ハイドレーション）ではブラウザー側で loader が実行されない。描画前に実行される head でも
+    // 読み込む。待たないと、サーバーが描画した本文が一瞬消える
     await preloadBody(loaderData.path);
     const { locale, origin } = match.context;
-    // ハイドレーションでは loader が実行されないので、ここで目次とページの一覧を覚える
+    // ハイドレーションでは loader が実行されないため、ここで目次とページ一覧をキャッシュする
     rememberPages(locale, loaderData);
     return seo({
       origin,
@@ -56,7 +56,7 @@ export const Route = createFileRoute("/$locale/docs/$")({
     });
   },
   component: Docs,
-  // loader が投げる 404 をここで受ける。親の $locale に任せると、そのレイアウトごと 404 の表示に置き換わる
+  // loader が投げる404をここで捕捉する。親の `$locale` に任せると、レイアウトごと404表示に置き換わる
   notFoundComponent: NotFound,
 });
 

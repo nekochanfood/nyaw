@@ -8,7 +8,7 @@ pub fn launch_path() -> io::Result<PathBuf> {
 }
 
 /// OS のタイマーの精度を 1ms に設定する（プロセス終了まで有効）。Windows の既定は 15.6ms 刻みで、
-/// フレームループの「1ms 譲る」待機が 1 刻みに丸められてフレームが延長される。
+/// フレームループの「1ms 譲る」待機が1刻みに丸められてフレームが延長される。
 pub fn precise_timers() {
     #[link(name = "winmm")]
     unsafe extern "system" {
@@ -20,7 +20,7 @@ pub fn precise_timers() {
     }
 }
 
-/// OS の表示言語（ISO 639-1 の 2 文字など。`ja`、`fr`）。決まっていなければ `None`。
+/// OS の表示言語（ISO 639-1 の2文字など。`ja`、`fr`）。決まっていなければ `None`。
 pub fn ui_language() -> Option<String> {
     #[link(name = "kernel32")]
     unsafe extern "system" {
@@ -28,19 +28,19 @@ pub fn ui_language() -> Option<String> {
         fn LCIDToLocaleName(locale: u32, name: *mut u16, len: i32, flags: u32) -> i32;
     }
     let mut name = [0u16; 85];
-    // SAFETY: 引数の無い Win32 API と、長さを渡したバッファへの書き込み。
+    // SAFETY: 引数の無い Win32 API と、長さを渡したバッファーへの書き込み。
     let len = unsafe {
         let langid = GetUserDefaultUILanguage();
         LCIDToLocaleName(u32::from(langid), name.as_mut_ptr(), name.len() as i32, 0)
     };
-    // 戻り値は終端の NUL を含む長さ。失敗は 0。
+    // 戻り値は終端の NUL を含む長さ。失敗は0。
     let len = usize::try_from(len).ok()?.checked_sub(1)?;
     crate::primary_language(&String::from_utf16_lossy(&name[..len]))
 }
 
 /// このプロセスの GPU スケジューリングの優先度を引き上げる（プロセス終了まで有効。D3D11 も Vulkan も対象）。
 /// 既定（通常）のままだと、ゲームが GPU を占有している間は小さな描画もゲームのフレームの後ろにキューイングされ、
-/// 読み戻しの完了待機が 1 回 100ms 近くになりフレームループごと停止する。
+/// リードバックの完了待機が1回 100ms 近くになりフレームループごと停止する。
 /// REALTIME は管理者権限が必要なため HIGH を使用する。成功したか返す。
 pub fn high_gpu_priority() -> bool {
     const D3DKMT_SCHEDULINGPRIORITYCLASS_HIGH: i32 = 4;
@@ -52,7 +52,7 @@ pub fn high_gpu_priority() -> bool {
     unsafe extern "system" {
         fn GetCurrentProcess() -> isize;
     }
-    // SAFETY: 自プロセスの疑似ハンドルと整数を渡すだけ。戻り値は NTSTATUS（0 が成功）。
+    // SAFETY: 自プロセスの疑似ハンドルと整数を渡すだけ。戻り値は NTSTATUS（0が成功）。
     unsafe {
         D3DKMTSetProcessSchedulingPriorityClass(
             GetCurrentProcess(),
@@ -100,7 +100,7 @@ pub fn attach_console() {
     }
 }
 
-/// エラーのダイアログを表示し、閉じられるまで待機する（コンソールが無くても利用者に視認可能）。
+/// エラーのダイアログを表示し、閉じられるまで待機する（コンソールが無くてもユーザーに視認可能）。
 pub fn error_dialog(title: &str, text: &str) {
     use windows::Win32::UI::WindowsAndMessaging::{MB_ICONERROR, MB_OK, MessageBoxW};
     use windows::core::HSTRING;
@@ -159,7 +159,7 @@ fn parse_reg_value(out: &str) -> Option<PathBuf> {
     (!value.is_empty()).then(|| PathBuf::from(value))
 }
 
-/// HKLM\SOFTWARE\Khronos\OpenXR\1 の ActiveRuntime。
+/// `HKLM\SOFTWARE\Khronos\OpenXR\1` の `ActiveRuntime`。
 // ponytail: reg.exe を呼び出す（依存を追加しない）。毎回プロセスを起動するため、頻繁に呼び出すなら winreg にする。
 fn active_runtime_from_registry() -> Option<PathBuf> {
     let out = std::process::Command::new("reg")
@@ -180,7 +180,7 @@ mod tests {
 
     #[test]
     fn the_ui_language_is_a_language_code() {
-        // 実行環境に左右されるため、値は確かめず、形だけを確かめる。
+        // 実行環境に左右されるため、値は確認せず、形だけを確認する。
         if let Some(language) = ui_language() {
             assert!(
                 language.chars().all(|c| c.is_ascii_lowercase()),

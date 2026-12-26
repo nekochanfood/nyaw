@@ -32,7 +32,7 @@ const usersCategory = (list: ReturnType<Page["locator"]>) =>
 const usersLine = (list: ReturnType<Page["locator"]>) =>
   usersCategory(list).locator("> [data-category-line]");
 
-/** 閉じているカテゴリを開く */
+/** 閉じているカテゴリーを開く */
 async function openCategory(list: ReturnType<Page["locator"]>, name: string) {
   const category = list.getByRole("button", { name });
   if ((await category.getAttribute("aria-expanded")) !== "true") await category.click();
@@ -70,7 +70,7 @@ for (const [path, heading] of [
     await expect(title(page)).toHaveText(heading);
     await expect(page.getByRole("banner").first()).toBeVisible();
     await expect(page.getByRole("contentinfo")).toBeVisible();
-    // 本文の <main> は 1 つだけ（サイトの枠と fumadocs-ui で重ねない）
+    // 本文の `<main>` は1つだけ（サイトの枠と `fumadocs-ui` で重ねない）
     await expect(page.locator("main")).toHaveCount(1);
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
@@ -81,7 +81,7 @@ for (const [path, heading] of [
 }
 
 test("サーバーが描画した本文は、ハイドレーションの間も消えない", async ({ page }) => {
-  // 本文が出たあとで消えたら印を付ける
+  // 本文が表示されたあとで消えたらフラグを付ける
   await page.addInitScript(() => {
     let shown = false;
     new MutationObserver(() => {
@@ -261,7 +261,7 @@ test("左の目次はカテゴリに分け、折りたためる", async ({ page,
   await expect(list.getByRole("link", { name: "Build from source" })).toBeVisible();
   await development.click();
   await expect(list.getByRole("link", { name: "Build from source" })).toBeHidden();
-  // 閉じているカテゴリのページを開くと、そのカテゴリは開く
+  // 閉じているカテゴリーのページを開くと、そのカテゴリーは開く
   await gotoStill(page, "/en/docs/building");
   list = await openPageList(page, isMobile);
   await expect(list.getByRole("link", { name: "Build from source" })).toBeVisible();
@@ -300,8 +300,8 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
       radius: parseFloat(getComputedStyle(start).borderTopLeftRadius),
     };
   });
-  // 線は、下の項目の面（開いているページの面）より手前に描く。押す操作を通す指定を一時的に外して、
-  // カテゴリの線の上端から開いているページの点まで、いちばん手前の要素が線か点であることを確かめる
+  // 線は、下の項目の背景（開いているページの背景）より手前に描画する。ポインター透過指定を一時的に外して、
+  // カテゴリーの線の上端から開いているページのドットまで、最前面の要素が線かドットであることを確認する
   const hidden = await category.evaluate((el) => {
     const parts = [...el.querySelectorAll<HTMLElement>("span.pointer-events-none")];
     for (const part of parts) part.style.pointerEvents = "auto";
@@ -316,14 +316,14 @@ test("カテゴリの線と点は項目のボタンの中に置き、線の上�
     return covered;
   });
   expect(hidden).toEqual([]);
-  // 「For users」の 5 項目のうち、開いている 2 番目までを塗る
+  // 「For users」の5項目のうち、開いている2番目までを塗る
   expect(layout.states).toEqual(["lit", "current", "next", "ahead", "ahead"]);
   expect(layout.inside).toEqual(layout.states.map(() => true));
   expect(layout.gap).toBeGreaterThanOrEqual(5);
   expect(layout.radius).toBeGreaterThan(0);
 });
 
-/** 最初のカテゴリの線の下端と、開いているページの点の中心の、上下の差（px） */
+/** 最初のカテゴリーの線の下端と、開いているページのドット中心の上下の差（px） */
 const lineEnd = (list: ReturnType<Page["locator"]>) =>
   usersCategory(list).evaluate((el) => {
     const line = el.querySelector(":scope > [data-category-line]")!.getBoundingClientRect();
@@ -337,15 +337,15 @@ test("カテゴリの線は 1 本で、開いているページの点で終わ�
   const items = list.locator("li:has(> [data-dot])");
   await expect(items.locator("> [data-dot]").first()).toHaveAttribute("data-dot", "current");
   await expect(items.locator("> [data-dot]").nth(1)).toHaveAttribute("data-dot", "next");
-  // 区切った線を並べると、丸い端の間に隙間が見えるので、カテゴリごとに 1 本にする
+  // 区切った線を並べると、丸い端の間に隙間が見えるため、カテゴリーごとに1本にする
   const lines = list.locator("[data-category-line]");
-  // 入れ子のカテゴリは線を持たず、いちばん外のカテゴリの線が中の点までつながる
+  // 入れ子のカテゴリーは線を持たず、最も外側のカテゴリーの線が中のドットまでつながる
   const outer = await list
     .locator("button[aria-expanded]")
     .evaluateAll((all) => all.filter((button) => !button.closest("li[data-nav-item]")).length);
   await expect(lines).toHaveCount(outer);
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
-  // 開いているページがないカテゴリには、線を引かない
+  // 開いているページがないカテゴリーには、線を引かない
   await expect(
     list
       .getByRole("button", { name: "For developers" })
@@ -364,7 +364,7 @@ test("カテゴリの外のページへ移ると、点を下から 1 つずつ�
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
   // 線が速く動く中ほどでも、各状態を描画できるよう、時刻を細かく進める
   await fixFrameTime(page, 8);
-  // 「For users」の先頭の 4 つの点の状態を、DOM に反映された順に記録する
+  // 「For users」の先頭の4つのドットの状態を、DOM に反映された順に記録する
   await list.evaluate((el) => {
     const seen: string[] = ((window as unknown as { states: string[] }).states = []);
     const record = () => {
@@ -380,7 +380,7 @@ test("カテゴリの外のページへ移ると、点を下から 1 つずつ�
     });
   });
   await list.getByRole("link", { name: "About nyaw" }).click();
-  // 1 コマを 8ms ずつ進めるため、描画の遅い環境では完了まで実時間がかかる
+  // 1フレームを8ms ずつ進めるため、描画の遅い環境では完了まで実時間がかかる
   await expect(usersLine(list)).toHaveCSS("height", "0px", { timeout: 20_000 });
   const states = () => page.evaluate(() => (window as unknown as { states: string[] }).states);
   await expect
@@ -399,7 +399,7 @@ test("カテゴリを折りたたむと、線はパネルの下端と一緒に�
   await gotoMoving(page, "/en/docs/updates");
   const list = page.locator("#docs-sidebar");
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
-  // 描画のたびに、線の長さとカテゴリの高さを記録する
+  // 描画のたびに、線の長さとカテゴリーの高さを記録する
   await usersCategory(list).evaluate((el) => {
     const line = el.querySelector(":scope > [data-category-line]")!;
     const seen: [number, number][] = ((
@@ -462,7 +462,7 @@ test("左の目次の線は、開いているページが変わると長さを�
   );
   // 途中の長さを経て伸びる
   expect(lengths.some(([, length]) => length > before + 2 && length < after - 2)).toBe(true);
-  // ease-in-out なので、伸び始めてから着くまでの 4 分の 1 の時間ではまだ短く、4 分の 3 ではほぼ伸びきる
+  // `ease-in-out` なので、伸び始めてから着くまでの4分の1の時間ではまだ短く、4分の3ではほぼ伸びきる
   const start = lengths.findLast(([, length]) => length <= before + 0.5)![0];
   const end = lengths.find(([, length]) => length >= after - 0.5)![0];
   const progressAt = (ratio: number) => {
@@ -516,7 +516,7 @@ test("左の目次は、カードの色の面を持つ角丸のパネルにす�
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await gotoStill(page, "/en/docs");
   const list = (await openPageList(page, isMobile)).locator("nav");
-  // 標準の card（ページ全体の地より少し暗い）
+  // 標準の `card`（ページ全体の背景より少し暗い）
   await expect(list).toHaveCSS("background-color", "oklch(0.9551 0 0)");
   // 角は、中の項目の半径に、項目までの余白（8px）を足した同心円にする
   const radii = await list.evaluate((nav) => ({
@@ -570,9 +570,9 @@ test("左の目次のパネルは、目次の終わりで切れず、本文の�
 test("左の目次の上でのホイールは、端まで来てもページを動かさない", async ({ page, isMobile }) => {
   test.skip(isMobile, "左の目次は広い画面だけに出る");
   await page.setViewportSize({ width: 1440, height: 480 });
-  // 動きを減らさない設定で開き、lenis（ページの滑らかなスクロール）が動いている状態で確かめる
+  // アニメーションを有効にして開き、`lenis`（ページの滑らかなスクロール）が動いている状態で確認する
   await gotoMoving(page, "/en/docs/building");
-  // Windows の WebKit は overscroll-behavior に未対応（実機の Safari は 16 から対応）
+  // Windows の WebKit は `overscroll-behavior` に未対応（実機の Safari は16から対応）
   test.skip(!(await page.evaluate(() => CSS.supports("overscroll-behavior", "contain"))));
   await expect(page.locator("html")).toHaveClass(/lenis/);
   const panel = page.locator("#docs-sidebar nav");
@@ -641,7 +641,7 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
       },
       [id, top] as const,
     );
-  // 2 つめの見出しが読む位置を過ぎたら、そこまでの 2 つを塗り、間の線を引ききる
+  // 2つ目の見出しが読む位置を過ぎたら、そこまでの2つを塗り、間の線を引ききる
   await scrollToHeading("packages-for-linux", 40);
   await expect(current).toHaveText("Packages for Linux");
   await expect(lit).toHaveCount(2);
@@ -652,8 +652,8 @@ test("右の見出しの一覧は、読み進めた位置まで点と線を塗�
   await expect(lines.first()).toHaveCSS("stroke-dashoffset", "0px");
   await expect(lines.first()).toHaveCSS("stroke-linecap", "round");
 
-  // 本文の末尾が画面に入れば、下のフッターを送りきる前に、最後の見出しまで塗る。Adobe Fonts の書体などが
-  // 遅れて届くと本文の高さが変わり、末尾が画面の下へ出ることがあるので、末尾を測り直して送り直しながら待つ
+  // 本文の末尾が画面に入れば、下のフッターを送りきる前に、最後の見出しまで塗る。Adobe Fonts のフォントなどが
+  // 遅れて届くと本文の高さが変わり、末尾が画面の下へ出ることがあるため、末尾を再計測して送り直しながら待つ
   const scrollToBodyEnd = () =>
     page.evaluate(() => {
       const body = document.querySelector("#nd-page .prose")!.getBoundingClientRect();
@@ -711,7 +711,7 @@ test("列は、スクロール中は画面に留まり、右の列と右上の�
 }) => {
   if (!isMobile) await page.setViewportSize({ width: 1440, height: 700 });
   await gotoStill(page, "/en/docs/e2e-components");
-  // 左の目次は、パネルが本文の領域の下端で止まる（上へ押し上げられる）ので、末尾では位置を確かめない
+  // 左の目次は、パネルが本文の領域の下端で止まる（上へ押し上げられる）ため、末尾では位置を確認しない
   const columns = isMobile ? ["[data-outline-trigger]"] : ["#docs-sidebar", "#nd-toc"];
   for (const position of [0.5, 1]) {
     await page.evaluate(
@@ -779,8 +779,8 @@ test("右の列は、スクロールの途中で揺れない", async ({ page, is
 
 test("フッターは、ほかのページと同じく本文のカードの下に置く", async ({ page }) => {
   await gotoStill(page, "/en/docs/building");
-  // カードとフッターは同じ時点で測る（別々に測ると、間に読み込みでカードの高さが変わった CI でずれる）。高さが
-  // 落ち着くまで測り直す。
+  // カードとフッターは同じ時点で計測する（別々に計測すると、間に読み込みでカードの高さが変わった CI でずれる）。高さが
+  // 収束するまで再計測する。
   const measure = () =>
     page.getByRole("contentinfo").evaluate((element) => {
       const layout = document.querySelector("#nd-docs-layout")!.getBoundingClientRect();
@@ -832,7 +832,7 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
   for (const first of [title, tocTitle]) {
     expect(Math.abs(first!.y - card!.y - 40)).toBeLessThanOrEqual(2);
   }
-  // 左の目次の 1 行目は、左右の余白と同じ高さから、角の凹みの深さだけ下がって始まる
+  // 左の目次の1行目は、左右の余白と同じ高さから、角のノッチの深さだけ下がって始まる
   const notch = await page.evaluate(() => {
     const probe = document.createElement("div");
     probe.style.height = "var(--notch-depth)";
@@ -842,7 +842,7 @@ test("目次と本文の余白は、サイトの本文の左右の余白にそ�
     return depth;
   });
   expect(Math.abs(sidebarText!.y - card!.y - 32 - notch)).toBeLessThanOrEqual(2);
-  // 見出しの一覧が右上の角のボタンになる幅では、角の凹みの下を 1rem 空ける
+  // 見出しの一覧が右上の角のボタンになる幅では、角のノッチの下を1rem 空ける
   await page.setViewportSize({ width: 1024, height: 800 });
   for (const [selector, top] of [
     ["#docs-sidebar .fd-page-tree-item-name", 32 + notch],
@@ -903,7 +903,7 @@ test("動きがあるときも、ドキュメントの中の移動で目次を�
   test.skip(isMobile, "目次が常に出るのは広い画面だけ");
   const assertNoErrors = watchErrors(page);
   await gotoMoving(page, "/en/docs");
-  // ページ全体の不透明度が下がったら印を付ける
+  // ページ全体の不透明度が下がったらフラグを付ける
   await page.evaluate(() => {
     const el = document.querySelector<HTMLElement>("[data-page]")!;
     new MutationObserver(() => {
@@ -946,7 +946,7 @@ test("狭い画面では、ページ一覧のボタンを左上のメニュー�
   expect([pages.x, pages.y, pages.width]).toEqual([menu.x + menu.width + 8, menu.y, menu.width]);
   expect(width - outline.x - outline.width).toBeCloseTo(menu.x, 0);
   expect([outline.y, outline.height]).toEqual([menu.y, menu.height]);
-  // 2 つの凹み（周りの 8px と、上辺へつなぐ丸み）は重ならない
+  // 2つのノッチ（周囲の8px と、上辺へつなぐ丸み）は重ならない
   expect(outline.x - pages.x - pages.width).toBeGreaterThan(16);
 });
 
@@ -994,7 +994,7 @@ test("角のボタンは、左上、右上、右下の順に登場する", async
   await expect
     .poll(() => page.evaluate(() => (window as unknown as { seen: string[] }).seen))
     .toEqual(["menu", "pages", "outline", "top"]);
-  // 同じコマで一斉に出ていない
+  // 同じフレームで一斉に出ていない
   const frames = await page.evaluate(() => (window as unknown as { frames: number[] }).frames);
   expect(frames.at(-1)).toBeGreaterThan(frames[0]!);
 });
@@ -1018,7 +1018,7 @@ test("並びのボタンの 1 つをパネルにすると、ほかのボタン�
     [1, 0],
   ]) {
     const neighbour = buttons.nth(other);
-    // ポインタが乗ったボタンは大きくなるので、位置は中心で比べる
+    // ポインターが乗ったボタンは大きくなるため、位置は中心で比較する
     const centre = async () => {
       const box = (await neighbour.boundingBox())!;
       return box.y + box.height / 2;
@@ -1043,7 +1043,7 @@ test("並びのボタンの 1 つをパネルにすると、ほかのボタン�
     await page.keyboard.press("Escape");
     await expect.poll(() => neighbour.evaluate((el) => el.style.transform)).toBe("");
     await expect.poll(centre).toBeCloseTo(home, 0);
-    // いきなり現れず、面が縮んでから戻る。描画が遅い環境でも変わらないよう、途中のコマではなく時間で見る
+    // いきなり現れず、パネルが縮んでから戻る。描画が遅い環境でも変わらないよう、途中のフレームではなく時間で判定する
     const returned = await page.evaluate(
       () => (window as unknown as { returned: number }).returned,
     );
@@ -1100,7 +1100,7 @@ test("メニューが閉じ終わる前にページ一覧を開いても、凹�
   await expect(curve).toHaveAttribute("d", "");
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  // 凹みは、ポインタが乗って大きくなったボタンにも合わせるので、外して比べる
+  // ノッチは、ポインターが乗って大きくなったボタンにも合わせるため、外して比較する
   await page.mouse.move(200, 600);
   await expect
     .poll(() => curve.evaluate((el: SVGElement) => el.getAttribute("d") === el.dataset.final))
@@ -1139,7 +1139,7 @@ test("ページ一覧をスクロールして閉じても、ボタンの絵は�
       const box = target.getBoundingClientRect();
       return box.top + box.height / 2;
     };
-    // 箱の下側で切り取られた分を除き、見えている面の中心と比べる
+    // コンテナの下側でクリッピングされた分を除き、見えている領域の中心と比較する
     return middle(el.querySelector("[data-menu-icon]")!) - (middle(el) - cut() / 2);
   });
   expect(Math.abs(gap)).toBeLessThan(1);
@@ -1173,7 +1173,7 @@ test("閉じ終わる前のメニューを、隣の一覧をはさんで開き�
   await expect(buttons).toHaveCount(2);
   await buttons.nth(0).click();
   await expect(page.getByRole("dialog")).toBeVisible();
-  // 閉じる動き（0.66 秒）の間に続けて操作するため、ページの中で押す
+  // 閉じるアニメーション（0.66秒）の間に続けて操作するため、ページ内で押す
   await page.evaluate(async () => {
     const [menu, pages] = document.querySelectorAll<HTMLElement>('[data-corner="top-left"] button');
     const wait = () => new Promise((done) => setTimeout(done, 60));
@@ -1211,7 +1211,7 @@ test("メニューを開いたまま画面を狭めても、増えたボタン�
   const notch = page.locator('[data-notch="top-left"]').first();
   await expect(notch).toHaveAttribute("data-extend", "56");
   const pages = buttons.nth(1);
-  // ボタンは行き過ぎてから止まる。動きの途中でもちょうど定位置を通るコマで data-extend が付くので、止まるまで待つ
+  // ボタンは行き過ぎてから止まる。アニメーション途中でもちょうど定位置を通るフレームで `data-extend` が付くため、止まるまで待つ
   await expect
     .poll(() => pages.evaluate((el) => el.getBoundingClientRect().bottom))
     .toBeLessThanOrEqual(0);
@@ -1344,7 +1344,7 @@ test("目次ボタンは幅を広げてから新しい見出しを見せ、前�
   await gotoMoving(page, "/ja/docs/building");
   const trigger = page.locator("[data-outline-trigger]");
   await expect(trigger).toHaveText("目次");
-  // 2 回目からも動くことを確かめる
+  // 2回目からも動くことを確認する
   for (const name of ["必要なツールと依存パッケージ", "ビルドと起動", "開発向けの起動オプション"]) {
     const transition = await trigger.evaluate(async (button, name) => {
       const heading = [...document.querySelectorAll("#nd-page h2")].find((h) =>
@@ -1434,8 +1434,8 @@ test("見出しへのリンクは、角のボタンの下に見出しを出す",
   const toc = isMobile ? page.getByRole("dialog") : page.locator("#nd-toc");
   const link = toc.getByRole("link", { name: "Build and run" });
   if (isMobile) {
-    // 一覧を開いた直後に自動操作で押すと、操作の前に Playwright がページを送り、lenis の位置の同期より
-    // 先に飛び先を計算する。利用者の操作では起きないので、要素の click を呼ぶ
+    // 一覧を開いた直後に自動操作で押すと、操作の前に Playwright がページを送り、`lenis` の位置同期より
+    // 先に遷移先を計算する。ユーザーの操作では起きないため、要素の `click` を呼ぶ
     await link.evaluate((el: HTMLElement) => el.click());
   } else {
     await link.click();
@@ -1459,7 +1459,7 @@ test("見出しへのリンクは、角のボタンの下に見出しを出す",
     .toBe(true);
 });
 
-/** 「Features」の入れ子のカテゴリ（開閉ボタンの親の親） */
+/** 「Features」の入れ子カテゴリー（開閉ボタンの親の親） */
 const featuresCategory = (list: ReturnType<Page["locator"]>) =>
   list.getByRole("button", { name: "Features", exact: true }).locator("../..");
 
@@ -1482,7 +1482,7 @@ test("入れ子のカテゴリの項目は右へずらさず、点を親と同�
     const line = users.querySelector(":scope > [data-category-line]")!;
     const pad = (node: Element) => getComputedStyle(node).paddingInlineStart;
     return {
-      // 親のカテゴリの項目、入れ子のカテゴリの行、その中の項目の左の余白
+      // 親カテゴリーの項目、入れ子カテゴリーの行、その中の項目の左の余白
       paddings: [
         pad(users.querySelector(":scope > div > ul > li > a")!),
         pad(nested.querySelector(":scope > div > button")!),
@@ -1498,10 +1498,10 @@ test("入れ子のカテゴリの項目は右へずらさず、点を親と同�
   });
   expect(new Set(layout.paddings).size).toBe(1);
   expect(new Set(layout.xs).size).toBe(1);
-  // 入れ子のカテゴリは線を持たず、親の線が入れ子のカテゴリの中の開いているページの点まで届く
+  // 入れ子のカテゴリーは線を持たず、親の線が入れ子カテゴリー内の開いているページのドットまで届く
   expect(layout.nestedLines).toBe(0);
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
-  // 入れ子のカテゴリの点は通り過ぎた点にし、読んでいる点と次の点は 1 つずつにする
+  // 入れ子カテゴリーのドットは通過済みとし、現在のドットと次のドットは1つずつにする
   expect(layout.states.filter((state) => state === "current")).toHaveLength(1);
   expect(layout.states.filter((state) => state === "next")).toHaveLength(1);
 });
@@ -1554,7 +1554,7 @@ test("入れ子のカテゴリを閉じると、線はパネルと一緒にそ�
       return now > stop + 2 && now < full - 2;
     })
     .toBe(true);
-  // 閉じたカテゴリの点で線が終わる
+  // 閉じたカテゴリーのドットで線が終わる
   await expect(category.locator("..").locator("> [data-dot]")).toHaveAttribute(
     "data-dot",
     "current",
@@ -1562,11 +1562,11 @@ test("入れ子のカテゴリを閉じると、線はパネルと一緒にそ�
   await expect.poll(() => lineEnd(list)).toBeLessThanOrEqual(1);
 });
 
-/** 「For users」の線が開いているページの点で止まり、入れ子のカテゴリを開く動きも終わるまで待つ */
+/** 「For users」の線が開いているページのドットで止まり、入れ子のカテゴリーを開くアニメーションも終わるまで待つ */
 async function waitLineStill(page: Page, list: ReturnType<Page["locator"]>) {
   const height = () => usersLine(list).evaluate((el) => el.getBoundingClientRect().height);
-  // 開き始めは、パネルの高さが 0 で線も動かない。混んだ CI ではこの間が 300ms を超え、止まったように見えるので、
-  // パネルが中身の高さまで開ききるのを先に待つ
+  // 開き始めは、パネルの高さが0で線も動かない。高負荷な CI ではこの間が300ms を超え、止まったように見えるため、
+  // パネルがコンテンツの高さまで開ききるのを先に待つ
   await expect
     .poll(() =>
       list
@@ -1651,12 +1651,12 @@ test("上のページから入れ子のカテゴリの中のページへ移る�
   const lengths = (await settledLengths(page, before)).map(([, length]) => length);
   expect(await lineEnd(list)).toBeLessThanOrEqual(1);
   expect(lengths.at(-1)!).toBeGreaterThan(stop + 30);
-  // 1 回の動きで伸び続ける
+  // 1回のアニメーションで伸び続ける
   for (const [index, length] of lengths.entries()) {
     if (index) expect(length).toBeGreaterThanOrEqual(lengths[index - 1]! - 0.5);
   }
-  // 「Features」の点のあたりで速さを落として止まらない。1 本の ease-in-out なら、点の前後 6px を
-  // 1、2 コマで通り過ぎる
+  // 「Features」のドット付近で減速して止まらない。1本の `ease-in-out` なら、ドットの前後6px を
+  // 1、2フレームで通り過ぎる
   expect(lengths.filter((length) => Math.abs(length - stop) <= 6).length).toBeLessThanOrEqual(3);
 });
 
@@ -1717,7 +1717,7 @@ test("対象環境のスイッチャーで選んだ OS・WM・コントローラ
   await page.getByRole("menuitemradio", { name: "GNOME (Wayland)" }).click();
   await expect(article(page).getByText(/nyaw's GNOME extension/)).toBeVisible();
 
-  // コントローラを Valve Index へ切り替えて別ページへ移動しても、環境設定が保たれる
+  // コントローラーを Valve Index へ切り替えて別ページへ移動しても、環境設定が保たれる
   await envBar.locator('[data-env-trigger="device"]').click();
   await page.getByRole("menuitemradio", { name: "Valve Index" }).click();
   await gotoStill(page, "/en/docs/features/dashboard");
@@ -1759,8 +1759,8 @@ test("折りたたみを閉じ終わるときに、中身を開いた高さで�
 test("ドキュメントの中の移動は、本文をフェードして入れ替える", async ({ page, isMobile }) => {
   test.skip(isMobile, "目次が常に出るのは広い画面だけ");
   await gotoMoving(page, "/en/docs/installation");
-  // 本文が入れ替わるか、不透明度が書き換わるたびに、題名と本文の不透明度を記録する。描画のたびに記録すると、
-  // 次の本文の描画でコマが止まる環境では、消え終わったところを取りこぼす
+  // 本文が入れ替わるか、不透明度が書き換わるたびに、見出しと本文の不透明度を記録する。描画のたびに記録すると、
+  // 次の本文の描画でフレームが止まる環境では、消え終わったところを取りこぼす
   await page.evaluate(() => {
     const seen: [string, number][] = ((window as unknown as { seen: [string, number][] }).seen =
       []);

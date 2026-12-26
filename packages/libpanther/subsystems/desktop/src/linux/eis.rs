@@ -1,11 +1,11 @@
-//! libei（EI プロトコル）による入力の送信。portal の RemoteDesktop の `ConnectToEIS` で得た接続を使う。
+//! `libei`（EI プロトコル）による入力の送信。ポータル（`portal`）の `RemoteDesktop` の `ConnectToEIS` で得た接続を使う。
 //!
-//! RemoteDesktop の `NotifyPointerAxisDiscrete` は使わない。KDE Plasma 6.8 は、ノッチ数を換算せずに連続
-//! スクロールの量として送るため、アプリには 1 ノッチが量 1（ホイールの 1 ノッチは 15）で届く。EI はノッチを
-//! 120 を単位とする値で送る。`ConnectToEIS` を呼んだセッションでは Notify* を呼べないため、ポインタとキーボードも
+//! `RemoteDesktop` の `NotifyPointerAxisDiscrete` は使わない。KDE Plasma 6.8 はノッチ数を換算せずに連続
+//! スクロール量として送るため、アプリには1ノッチが量1（ホイールの1ノッチは15）で届く。EI はノッチを
+//! 120単位の値で送る。`ConnectToEIS` を呼んだセッションでは `Notify*` を呼べないため、ポインターとキーボードも
 //! この接続で送る。
 //!
-//! 受信は専用のスレッドが行い、装置の追加と停止を [`State`] に反映する。送信は呼び出し側のスレッドで行う。
+//! 受信は専用スレッドが行い、デバイスの追加・停止を [`State`] に反映する。送信は呼び出し側スレッドで行う。
 
 use std::{
     collections::HashMap,
@@ -43,9 +43,9 @@ pub(super) struct Eis {
     socket: UnixStream,
 }
 
-/// ポインタの移動先。
+/// ポインターの移動先。
 pub(super) struct Target<'a> {
-    /// 画面の配信のストリームと、EI の領域を対応付ける ID（提供されない場合がある）。
+    /// 画面ミラーリングのストリームと EI の領域を対応付ける ID（提供されない場合がある）。
     pub mapping_id: Option<&'a str>,
     /// モニターの左上の位置（論理座標）。
     pub origin: (i32, i32),
@@ -96,8 +96,8 @@ impl Eis {
         Ok(this)
     }
 
-    /// `capability` を持つ装置に `f` の操作を送り、1 フレームとして確定する。該当する装置が無ければ何も送らない
-    /// （画面のロック中など、コンポジタが装置を停止している間は入力を捨てる）。
+    /// `capability` を持つデバイスに `f` の操作を送り、1フレームとして確定する。該当するデバイスがなければ何も送らない
+    /// （画面ロック中など、コンポジターがデバイスを停止している間は入力を破棄する）。
     fn emit<T: ei::Interface>(
         &self,
         capability: DeviceCapability,
@@ -119,7 +119,7 @@ impl Eis {
         }
     }
 
-    /// `target` のモニターの左上を原点とする位置（論理座標）へポインタを動かす。
+    /// `target` のモニター左上を原点とする位置（論理座標）へポインターを移動する。
     pub fn motion(&self, target: &Target, x: f32, y: f32) -> Result<(), Error> {
         let state = lock(&self.shared.0);
         if let Some(reason) = &state.closed {
@@ -225,7 +225,7 @@ fn locate(devices: &[Vec<Area>], target: &Target, x: f32, y: f32) -> Option<(usi
     })
 }
 
-/// ノッチ数（上・右が正）を、EI の離散スクロールの量（水平, 垂直）にする。EI の軸は下・右が正で、1 ノッチは 120。
+/// ノッチ数（上・右が正）を EI の離散スクロール量（水平, 垂直）に変換する。EI の軸は下・右が正で、1ノッチは120。
 fn scroll_amounts(vertical: i32, horizontal: i32) -> (i32, i32) {
     (horizontal * 120, -vertical * 120)
 }

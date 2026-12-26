@@ -1,7 +1,7 @@
 //! チュートリアル: セットアップを終えて開いたダッシュボードで、基本の操作を順に案内する。パネルをまたいで焦点を置く仕組み
 //! （焦点の外を暗くし、強調した要素だけを押せるようにする）は `ui::tour` にあり、ここは手順と、案内のパネル
 //! （[`Coach`]）と、練習用のウィンドウ（[`Practice`]）を持つ。どの手順も「次へ」で進めるので、案内した操作を
-//! しなくてもよい（操作すると自動で次へ進む）。後の手順に要る状態（はめた画面・練習用のウィンドウ）は、その手順に
+//! しなくてもよい（操作すると自動で次へ進む）。後の手順に必要な状態（ドッキングした画面・練習用のウィンドウ）は、その手順に
 //! 入るときに用意する。
 
 use design::Icon;
@@ -130,7 +130,7 @@ impl Step {
         )
     }
 
-    /// 手順 `steps` の中で、開始画面と完了を除いた何番目の手順か（1 から）。
+    /// 手順 `steps` の中で、開始画面と完了を除いた何番目の手順か（1から）。
     fn number(self, steps: &[Step]) -> usize {
         steps.iter().position(|&s| s == self).unwrap_or(0)
     }
@@ -151,7 +151,7 @@ impl Step {
         }
     }
 
-    /// 案内のパネルに、利き手のコントローラの画像で示す操作。
+    /// 案内のパネルに、利き手のコントローラーの画像で示す操作。
     fn controls(self) -> &'static [Control] {
         match self {
             Step::Intro => &[
@@ -278,10 +278,10 @@ pub const COACH_PX: (u32, u32) = (640, 640);
 const COACH_GAP: f32 = 2.0 * std::f32::consts::PI / 180.0;
 /// 画面の下のバーを説明するとき、画面の右に置く案内のパネルを下げる量（m）。
 const COACH_DROP: f32 = 0.2;
-/// 案内のパネルの中身の幅と、コントローラの画像を出す枠の高さ（px）。枠は下の帯の上に固定し、説明の長さで動かさない。
+/// 案内のパネルの内容の幅と、コントローラーの画像を出す枠の高さ（px）。枠は下の帯の上に固定し、説明の長さで動かさない。
 const CONTENT_PX: f32 = COACH_PX.0 as f32 - 2.0 * (components::PANEL_MARGIN + WIZARD_MARGIN);
 const VISUAL_PX: f32 = 260.0;
-/// コントローラの画像の一辺（px。説明の列が左右に半分ずつ付く）と、寄って映す枠の縁を地へ溶かす幅。
+/// コントローラーの画像の一辺（px。説明の列が左右に半分ずつ付く）と、寄って映す枠の縁を背景へフェードさせる幅。
 const GUIDE_PX: f32 = 240.0;
 const ZOOM_EDGE_PX: f32 = 56.0;
 /// 見出しの横のアイコンと、進み具合の今の番号の大きさ（px）。
@@ -289,7 +289,7 @@ const TITLE_ICON_PX: f32 = 40.0;
 const PROGRESS_PX: f32 = 44.0;
 /// 手順を移ったとき、進み具合の番号を滑らせる時間（秒）。
 const PROGRESS_SLIDE_MS: u64 = 300;
-/// 開き方だけを出すときの、寄って映すコントローラの枠の高さ（px）。
+/// 開き方だけを出すときの、寄って映すコントローラーの枠の高さ（px）。
 const HINT_ZOOM_PX: f32 = 440.0;
 
 /// 案内のパネルを置く所。
@@ -306,7 +306,7 @@ pub enum Spot {
 }
 
 /// 頭から見た案内のパネルの姿勢（ダッシュボードの距離・高さの設定が `distance`・`height` のとき。頭は水平に前を向く）。
-/// どの置き場所でも頭からの距離をはめた所と同じにして頭のほうへ向け、見かけの大きさを変えない。
+/// どの配置でも頭からの距離をドッキング位置と同じにして頭のほうへ向け、見かけの大きさを変えない。
 pub fn coach_pose(spot: Spot, distance: f32, height: f32) -> Pose {
     let margin = |size: Vec2, res: (u32, u32)| components::PANEL_MARGIN * size.y / res.1 as f32;
     // バーの上端（[`pose`] と同じ計算）と、案内のパネルの面の高さの半分。
@@ -343,7 +343,7 @@ pub(crate) struct Tutorial {
     pub(crate) step: Step,
     /// コンパクトのスタイルで始めた（手順は [`COMPACT_STEPS`]。途中でスタイルを替えても変えない）。
     compact: bool,
-    /// 手順に入った時刻（コントローラが現れる動きの起点。`design::drive::now` の時計）。
+    /// 手順に入った時刻（コントローラーが現れる動きの起点。`design::drive::now` の時計）。
     entered: Instant,
     /// 案内のパネルと、練習用のウィンドウ（開いたら）。
     pub(crate) coach: Option<PanelId>,
@@ -393,7 +393,7 @@ impl Dashboard {
         }
     }
 
-    /// 案内の頼み（`ui::tour::start`）に応え、案内を進める。頼まれたときに隠れていれば、出てから始める。
+    /// 案内の要求（`ui::tour::start`）に応え、案内を進める。要求されたときに隠れていれば、表示してから始める。
     /// フレームループが状態を書き戻すたびに呼ばれるので、変わっていなければ何もしない。
     pub(crate) fn follow_tutorial(&mut self, cx: &mut Context<Self>) {
         let asked = cx.try_global::<ui::tour::Tour>().map_or(0, |t| t.asked);
@@ -432,7 +432,7 @@ impl Dashboard {
     }
 
     /// 開閉の手順で、ダッシュボードが隠れたら案内のパネルを外して出し直し、セットアップウィザードと同じく頭にゆるく
-    /// 付いてこさせて、開き方だけを出す。ダッシュボードが出たら、付いてこさせるのをやめて元の置き場所へ滑らかに戻す。
+    /// 付いてこさせて、開き方だけを出す。ダッシュボードが出たら、付いてこさせるのをやめて元の配置へ滑らかに戻す。
     /// 案内のパネルはバーより後に開くので、隠すのと出し直すのが同じフレームに入り、消えかけて見えることはない。
     fn follow_hint(&mut self, hidden: bool, cx: &mut Context<Self>) {
         let Some(t) = &mut self.tutorial else {
@@ -447,7 +447,7 @@ impl Dashboard {
         let s = preferences::get(cx);
         let (distance, height) = (s.dashboard_distance, s.dashboard_height);
         let commands = if hidden {
-            // 今の置き場所と同じ距離・高さで付いてこさせる（頭が正面を向いていれば動かない）。コンパクトでは、
+            // 現在の配置と同じ距離・高さで付いてこさせる（頭が正面を向いていれば動かない）。コンパクトでは、
             // コンポーズモードと一緒に隠れないよう、呼び出しに従わせるのをやめる。
             let at = coach_pose(spot, distance, height).position;
             let follow = kernel::LazyFollow::new(Vec2::new(at.x, at.z).length()).at_height(at.y);
@@ -458,7 +458,7 @@ impl Dashboard {
                 PanelCommand::LazyFollow(Some(follow)),
             ]
         } else if compact {
-            // 付いてこさせるのをやめ、今の頭の前の置き場所へ滑らかに戻して、また呼び出しに従わせる。
+            // 付いてこさせるのをやめ、現在の頭の前の配置へ滑らかに戻して、また呼び出しに従わせる。
             vec![
                 PanelCommand::LazyFollow(None),
                 PanelCommand::MoveTo(coach_pose(spot, distance, height)),
@@ -481,8 +481,8 @@ impl Dashboard {
         ui::redraw(coach, cx);
     }
 
-    /// 案内のパネルを、今の手順で説明する所の近くへ動かす（置き場所が変わったときだけ）。開始画面ではダッシュボードに
-    /// はめ、始めると外れて浮かぶ。浮かんでいる間もバーの子なので、ダッシュボードと一緒に動き、一緒に隠れる。
+    /// 案内のパネルを、現在の手順で説明する対象の近くへ動かす（配置が変わったときだけ）。開始画面ではダッシュボードに
+    /// ドッキングし、始めると外れて浮かぶ。浮かんでいる間もバーの子なので、ダッシュボードと一緒に動き、一緒に隠れる。
     fn place_coach(&mut self, cx: &mut Context<Self>) {
         let Some(t) = &self.tutorial else {
             return;
@@ -506,7 +506,7 @@ impl Dashboard {
         }
         let s = preferences::get(cx);
         if compact {
-            // はめる所もバーも無いので、どの置き場所も今の頭から見た姿勢で置く（バーの上とはめた所は、画面が立つ所）。
+            // ドッキングスロットもバーも無いので、どの配置も現在の頭から見た姿勢で置く（バーの上とドッキング位置は、画面が立つ所）。
             let at = coach_pose(spot, s.dashboard_distance, s.dashboard_height);
             ui::command(coach, PanelCommand::MoveTo(at), cx);
             return;
@@ -518,7 +518,7 @@ impl Dashboard {
             return;
         }
         if was == Some(Spot::Docked) {
-            // はめた所から外し、バーの子（はめない）にする。外した所から次の置き場所へ滑らかに動く。
+            // ドッキング位置から外し、バーの子（ドッキングしない）にする。外した位置から次の配置へ滑らかに動く。
             ui::undock(coach, cx);
             let float = kernel::Parent {
                 panel: self.panel,
@@ -533,7 +533,7 @@ impl Dashboard {
     }
 
     /// 案内を始める: はめている画面を外し、開いているポップオーバーを閉じて、案内のパネル（開始画面）をはめて開く。
-    /// コンパクトでは、出ている配信をしまい、ほかの画面を閉じて、案内のパネルを画面が立つ所に開く。
+    /// コンパクトでは、表示中のミラーリングをしまい、ほかの画面を閉じて、案内のパネルを画面が立つ所に開く。
     fn start_tutorial(&mut self, cx: &mut Context<Self>) {
         let compact = compact(cx);
         if compact {
@@ -601,7 +601,7 @@ impl Dashboard {
         })
         .in_view(at)
         .sized(COACH_M, COACH_PX)
-        // 案内の文字は、ダッシュボードの距離や置き場所によらず粗くしない。
+        // 案内の文字は、ダッシュボードの距離や配置によらず粗くしない。
         .full_detail()
         // 案内のパネルは閉じたり動かしたりする対象ではない（終えるときは「終了」ボタン）。
         .without_nav_bar()
@@ -637,8 +637,8 @@ impl Dashboard {
         ui::notify(self.panel, cx);
     }
 
-    /// 手順 `step` に入るときの状態にそろえる。進んでも戻っても同じ状態から始まるので、戻ればその手順の操作を
-    /// やり直せる（後の手順で開いた画面や練習用のウィンドウは閉じる）。
+    /// 手順 `step` に入るときの状態に整える。進んでも戻っても同じ状態から始まるので、戻ればその手順の操作を
+    /// 再試行できる（後の手順で開いた画面や練習用のウィンドウは閉じる）。
     fn prepare(&mut self, step: Step, cx: &mut Context<Self>) {
         // 練習用のウィンドウ: 操作としまう手順では出し、呼び戻す手順と完了ではしまい、それより前では閉じる。
         match step {
@@ -754,7 +754,7 @@ impl Dashboard {
             .is_some_and(|p| placed(p) && !closed(p, cx) && !self.stashed(p))
     }
 
-    /// 配信 `id` をしまってある（バーのボタンだけが残っている）。
+    /// ミラーリング `id` をしまってある（バーのボタンだけが残っている）。
     fn stashed(&self, id: PanelId) -> bool {
         self.streams
             .iter()
@@ -776,7 +776,7 @@ impl Dashboard {
             Step::Launcher => self.showing(Page::Launcher, cx),
             Step::Pick | Step::Recall => self.practice_shown(cx),
             Step::Minimize => self.practice().is_some_and(|p| self.stashed(p)),
-            // 練習用のウィンドウの課題は、終えたときに印を付ける（[`Self::practice_done`]）。
+            // 練習用のウィンドウの課題は、終えたときにマークを付ける（[`Self::practice_done`]）。
             Step::Intro | Step::Bar | Step::Ring | Step::Menu | Step::Operate | Step::Done => false,
         }
     }
@@ -899,7 +899,7 @@ fn closed(id: PanelId, cx: &App) -> bool {
         .is_some_and(|p| p.status.closed)
 }
 
-/// `hand` で使っているコントローラ（無ければ Quest Touch Plus）。
+/// `hand` で使っているコントローラー（無ければ Quest Touch Plus）。
 fn controller(hand: Hand, cx: &App) -> Controller {
     cx.try_global::<PanelControl>()
         .and_then(|c| c.controllers.iter().find(|c| c.hand == hand))
@@ -907,18 +907,18 @@ fn controller(hand: Hand, cx: &App) -> Controller {
         .unwrap_or(Controller::of(Model::QuestPlus))
 }
 
-/// 案内のパネル: 区切りと進み具合、見出しと説明、コントローラの画像、下に「終了」と「次へ」。
+/// 案内のパネル: 区切りと進み具合、見出しと説明、コントローラーの画像、下に「終了」と「次へ」。
 pub(crate) struct Coach {
     panel: PanelId,
     dashboard: WeakEntity<Dashboard>,
 }
 
-/// 進み具合の番号を置く箱の幅（2 桁分）。
+/// 進み具合の番号を置くコンテナの幅（2桁分）。
 fn progress_digits(window: &Window) -> Pixels {
     design::font::width("00", PROGRESS_PX, FontWeight::BOLD, window)
 }
 
-/// 進み具合（番号の箱と全体の数）の幅。見出しの行の右をこれだけ空ける。`steps` は手順の並び。
+/// 進み具合（番号のコンテナと全体の数）の幅。見出しの行の右をこれだけ空ける。`steps` は手順の並び。
 fn progress_width(steps: &[Step], window: &Window) -> Pixels {
     let total = format!("/{}", steps.len() - 2);
     progress_digits(window)
@@ -942,9 +942,9 @@ fn shortcut(cx: &App) -> (Controller, Vec<&'static str>, Option<SharedString>) {
     (left, parts, name)
 }
 
-/// 手順 `step` のページの中身（アイコン・見出し・説明・コントローラの画像）。ページを移ると、ウィザードと同じく
+/// 手順 `step` のページの内容（アイコン・見出し・説明・コントローラーの画像）。ページを移ると、ウィザードと同じく
 /// 横に滑って入れ替わる（[`components::navigation`]）。下の帯と進み具合はページの外に置き、滑らせない。
-/// `entered` は今の手順に入った時刻（寄って映すコントローラが現れる動きの起点。抜けていくページは `None`）。
+/// `entered` は現在の手順に入った時刻（寄って映すコントローラーが現れる動きの起点。抜けていくページは `None`）。
 /// `compact` ならコンパクトのスタイルの文言と手順の並びにする。
 fn page(
     step: Step,
@@ -1018,8 +1018,8 @@ fn page(
     };
     let frame = frame.flex().flex_col().gap(px(spacing::MD));
     match visual {
-        // コントローラの画像がある手順: アイコンと見出しを横に並べ（右は進み具合の分だけ空ける）、説明はその下に
-        // 左端からそろえる。コントローラの枠は下の帯の上に高さを固定し、説明の長さで位置を動かさない。
+        // コントローラーの画像がある手順: アイコンと見出しを横に並べ（右は進み具合の分だけ空ける）、説明はその下に
+        // 左端から整列する。コントローラーの枠は下の帯の上に高さを固定し、説明の長さで位置を動かさない。
         Some(visual) => frame
             .child(
                 div()
@@ -1030,7 +1030,7 @@ fn page(
                     .gap(px(spacing::LG))
                     .child(
                         // 行の高さを進み具合の番号にそろえ、説明が番号のすぐ下に詰まらないようにする。右は進み具合の
-                        // 幅（と間）だけ空ける。見出しは 1 行にし、それでも入らなければ末尾を省く。
+                        // 幅（と間）だけ空ける。見出しは1行にし、それでも入らなければ末尾を省く。
                         div()
                             .min_h(px(PROGRESS_PX))
                             .flex()
@@ -1094,7 +1094,7 @@ impl Render for Coach {
             return div();
         };
         let list = steps(compact);
-        // ダッシュボードを閉じている間は、ボタンを置かず開き方だけを出す（左手のコントローラを寄って映す）。
+        // ダッシュボードを閉じている間は、ボタンを置かず開き方だけを出す（左手のコントローラーを寄って映す）。
         if hint {
             let (left, parts, name) = shortcut(cx);
             let text = match name.as_ref() {
@@ -1163,7 +1163,7 @@ impl Render for Coach {
         if slide.is_some() {
             design::drive::keep_drawing(window, cx);
         }
-        // 番号は右寄せで折り返さず、2 桁分の幅の箱の中で滑らせる（桁が変わっても箱の幅は変わらない）。
+        // 番号は右寄せで折り返さず、2桁分の幅のコンテナの中で滑らせる（桁が変わってもコンテナの幅は変わらない）。
         let digits = progress_digits(window);
         let number = |n: usize, offset: f32, opacity: f32| {
             div()
@@ -1247,7 +1247,7 @@ impl Render for Coach {
             components::wizard_next_muted(&theme, "tutorial-next", i18n::t(cx, "tutorial.next"))
         };
         // 下の帯: 開始画面は左に「スキップ」、完了は左に「戻る」と右に「完了」。ほかは左に終了（開いたドア。
-        // 確かめてから終える）と「戻る」、右に「次へ」。
+        // 確認してから終える）と「戻る」、右に「次へ」。
         let (start, forward) = match step {
             Step::Intro => (
                 vec![
@@ -1284,7 +1284,7 @@ impl Render for Coach {
                 (vec![quit, back], next.on_click(act(go(false))))
             }
         };
-        // ページの中身だけをウィザードと同じく横に滑らせる（手順の番号までを積み、進むと積み、戻ると下ろす）。
+        // ページの内容だけをウィザードと同じく横に滑らせる（手順の番号までを積み、進むと積み、戻ると下ろす）。
         let at = list.iter().position(|&s| s == step).unwrap_or(0);
         let stack: Vec<usize> = (0..=at).collect();
         let pages = components::navigation(
@@ -1331,7 +1331,7 @@ impl Render for Coach {
     }
 }
 
-/// チュートリアルを途中で終えるか確かめるダイアログ（案内のパネル `coach` の子）の起動仕様。
+/// チュートリアルを途中で終えるか確認するダイアログ（案内のパネル `coach` の子）の起動仕様。
 fn quit_dialog(
     coach: PanelId,
     dashboard: WeakEntity<Dashboard>,
@@ -1355,7 +1355,7 @@ fn quit_dialog(
     .without_nav_bar()
 }
 
-/// チュートリアルを途中で終えるか確かめるダイアログ。`tutorial-quit-confirm` で終え、`tutorial-quit-cancel` なら
+/// チュートリアルを途中で終えるか確認するダイアログ。`tutorial-quit-confirm` で終え、`tutorial-quit-cancel` なら
 /// ダイアログだけ閉じて案内を続ける。
 pub(crate) struct QuitTutorial {
     panel: PanelId,
@@ -1433,7 +1433,7 @@ const PRACTICE_ROWS: usize = 12;
 const PRACTICE_ROW_PX: f32 = 48.0;
 
 impl Practice {
-    /// 試せる操作をすべて試したら、案内に知らせる。右・中クリックは、利き手のコントローラにある場合だけ数える。
+    /// 試せる操作をすべて試したら、案内に通知する。右・中クリックは、利き手のコントローラーにある場合だけ数える。
     fn check(&self, cx: &mut Context<Self>) {
         let hand = ui::settings(cx).dominant_hand.hand();
         let own = controller(hand, cx);

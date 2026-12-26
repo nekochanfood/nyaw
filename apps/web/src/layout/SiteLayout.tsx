@@ -27,7 +27,7 @@ export function SiteLayout({ children }: { children: ReactNode }) {
     select: (s) => s.matches.some((m) => m.routeId === "/$locale/download"),
   });
   const branded = landing || download;
-  // ページを移っても <html> は描き直されないので、言語を切り替えたら合わせる
+  // ページを遷移しても <html> は再描画されないため、言語を切り替えたら同期する
   useEffect(() => {
     document.documentElement.lang = locale;
   }, [locale]);
@@ -43,11 +43,11 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       <Header />
       <OutlineCorner />
       {/*
-        本文を載せる箱。幅は frame-x が決め（高さから 3:2 を作れるときは 3:2、幅が足りないときは画面の幅いっぱい）、
-        高さは帯の内側の高さを下限にして、中身が収まらないときは縦に伸びる。
-        どのページも、この箱（角丸のカード）で囲む。ブランドのページは --card、標準のページは --frame を地にする。
-        下端だけを丸め、その先の黒い外枠にフッターが続く。上端の角は、画面に固定した
-        外枠（__root）が丸める。clip は hidden と違いスクロールの箱を作らないので、中の sticky が効いたまま角で切り取れる。
+        本文を載せるコンテナ。幅は frame-x が決め（高さから 3:2 を作れるときは 3:2、幅が足りないときは画面幅いっぱい）、
+        高さは帯の内側の高さを下限にして、コンテンツが収まらないときは縦に伸びる。
+        どのページも、このコンテナ（角丸のカード）で囲む。ブランドのページは --card、標準のページは --frame を背景色にする。
+        下端だけを丸め、その先の黒い外枠にフッターが続く。上端の角は、ビューポートに固定した
+        外枠（__root）が丸める。clip は hidden と違いスクロールコンテナを作らないため、内部の sticky が効いたまま角でクリップできる。
         角はここだけ通常の角丸にし、半径も倍率を掛ける前の値にする
       */}
       <div

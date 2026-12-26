@@ -1,11 +1,11 @@
-//! ホストの fcitx5 が内蔵コンポジタのアプリの IME として働くことを、各言語のキーボードと IME の実際の使い方で確かめる
-//! スモークテスト。読みを打ち、変換し、文節や候補を選び直して確定する流れを繰り返し、アプリに入った文字列を比べる。
+//! ホストの fcitx5 が内蔵コンポジターのアプリの IME として働くことを、各言語のキーボードと IME の実際の使い方で確認する
+//! スモークテスト。読みを入力し、変換し、文節や候補を選び直して確定する流れを繰り返し、アプリに入った文字列を比較する。
 //!
 //! fcitx5（`PANTHER_SMOKE_IME` の入力メソッドを入れたもの）を動かし、`XKB_DEFAULT_LAYOUT` をその言語の配列にして実行
-//! する（`LANGUAGES`）。IME は選んだ候補を学習して次からの順を変えるので、学習したデータを消してから、1 回の実行で
-//! 1 つのアプリ（`PANTHER_SMOKE_APP`、既定は foot）を確かめる。端末（foot）では打ったコマンドの出力を、エディター
-//! （GTK、Qt、Firefox）ではコピーした文字列（ホストの表示サーバーが要る）を確かめる。`PANTHER_SMOKE_SCENARIOS`
-//! （名前の一部、カンマ区切り）で場合を絞れ、`PANTHER_SMOKE_SHOTS` のディレクトリには、変換中のアプリと変換候補の窓の
+//! する（`LANGUAGES`）。IME は選んだ候補を学習して次からの順を変えるので、学習したデータを消してから、1回の実行で
+//! 1つのアプリ（`PANTHER_SMOKE_APP`、既定は `foot`）を確認する。端末（`foot`）では入力したコマンドの出力を、エディター
+//! （GTK、Qt、Firefox）ではコピーした文字列（ホストの表示サーバーが必要）を確認する。`PANTHER_SMOKE_SCENARIOS`
+//! （名前の一部、カンマ区切り）で場合を絞れ、`PANTHER_SMOKE_SHOTS` のディレクトリーには、変換中のアプリと変換候補ウィンドウの
 //! 画像を残す。Firefox は強制終了が続くと起動時に確認画面を出すので、`MOZ_DISABLE_AUTO_SAFE_MODE=1` を付ける。
 //! `cargo test -p desktop --test embedded_ime -- --ignored --nocapture`
 #![cfg(target_os = "linux")]
@@ -21,7 +21,7 @@ use common::*;
 use desktop::Stream;
 use os::keyboard::Watcher;
 
-/// 1 つの使い方。`keys` は打つキー（[`steps`]）で、IME を入れた状態から始め、終わると IME を切る。
+/// 1つの使い方。`keys` は打つキー（[`steps`]）で、IME を入れた状態から始め、終わると IME を切る。
 struct Scenario {
     name: &'static str,
     keys: &'static str,
@@ -46,7 +46,7 @@ const fn s(name: &'static str, keys: &'static str, expected: &'static str) -> Sc
     }
 }
 
-/// 日本語（JIS 配列、mozc）。半角/全角キーで入れ、ローマ字で読みを打つ。
+/// 日本語（JIS 配列、Mozc）。半角/全角キーで入れ、ローマ字で読みを入力する。
 const MOZC: &[Scenario] = &[
     s(
         "単語を変換して確定する",
@@ -74,7 +74,7 @@ const MOZC: &[Scenario] = &[
         "nihongonyuuryoku<Space><Right><F7><Enter>",
         "日本語ニュウリョク",
     ),
-    // かえる の候補は「変える 帰る 買える カエル …」の順。2 回目の変換で候補の窓が出て、2 つ目を選んだ状態になる。
+    // かえる の候補は「変える 帰る 買える カエル …」の順。2回目の変換で候補ウィンドウが出て、2つ目を選んだ状態になる。
     s(
         "候補の窓から矢印で選ぶ",
         "kaeru<Space><Space><?><Down><Enter>",
@@ -154,7 +154,7 @@ const PINYIN: &[Scenario] = &[
         "nihao<Space><C-Space>abc<C-Space>pengyou<Space>",
         "你好abc朋友",
     ),
-    // 候補は「吗 ma 马 …」の順（変換候補の窓の画像で確かめた）。
+    // 候補は「吗 ma 马 …」の順（変換候補ウィンドウの画像で確認した）。
     s("番号で候補を選ぶ", "ma<?>3", "马"),
     s("候補のページを送って選ぶ", "yi<?><Down><?>1", "宜"),
     // 候補は「他 ta 她 …」の順。Tab で選ぶ候補を次へ動かす（左右の矢印は読みの中のカーソルを動かす）。
@@ -189,7 +189,7 @@ const CHEWING: &[Scenario] = &[
     ),
 ];
 
-/// 韓国語（韓国の配列、2 ボル式）。한/영 キーで入れる。IME を切ると、組み立て中の音節も確定する。
+/// 韓国語（韓国の配列、2ボル式）。한/영 キーで入れる。IME を切ると、組み立て中の音節も確定する。
 const HANGUL: &[Scenario] = &[
     s("単語を入力する", "gksrmf", "한글"),
     s("空白を挟んで続ける", "dkssudgktpdy tprP", "안녕하세요 세계"),
@@ -233,17 +233,17 @@ const LANGUAGES: &[Language] = &[
     },
 ];
 
-/// 打つ手順の 1 つ。
+/// 入力手順の1つ。
 #[derive(Debug, PartialEq)]
 enum Step {
     /// 修飾キーを押したままキーを押す（evdev のキーコード）。
     Key(Vec<u16>, u16),
-    /// 変換候補の窓が出るのを待つ。
+    /// 変換候補ウィンドウが出るのを待つ。
     Candidates,
 }
 
 /// キーの書き方を手順にする。文字は US 配列の位置のキー（大文字は Shift と一緒に）。`<名前>` は名前のキーで、
-/// `C-`（Ctrl）と `S-`（Shift）を前に付けられる。`<?>` は変換候補の窓が出るのを待つ。
+/// `C-`（Ctrl）と `S-`（Shift）を前に付けられる。`<?>` は変換候補ウィンドウが出るのを待つ。
 fn steps(keys: &str) -> Vec<Step> {
     let mut out = Vec::new();
     let mut rest = keys;
@@ -363,7 +363,7 @@ fn keys_are_written_as_characters_and_names() {
     );
 }
 
-/// `PANTHER_SMOKE_SHOTS` のディレクトリがあれば、画像を PNG で残す（目で確かめるため）。
+/// `PANTHER_SMOKE_SHOTS` のディレクトリーがあれば、画像を PNG で残す（目視で確認するため）。
 fn shot(name: &str, width: u32, height: u32, rgba: &[u8]) {
     let Some(dir) = std::env::var_os("PANTHER_SMOKE_SHOTS") else {
         return;
@@ -481,7 +481,7 @@ fn input_methods_are_used_as_on_the_desktop() {
     };
     let known = windows();
     launch(&app, &known);
-    // 起動直後に最初のウィンドウを閉じて別のウィンドウを開くアプリ（Firefox で起きた）があるので、落ち着いて
+    // 起動直後に最初のウィンドウを閉じて別のウィンドウを開くアプリ（Firefox で起きた）があるので、安定して
     // から最後に開いたウィンドウを使う。
     thread::sleep(Duration::from_secs(3));
     let source = windows()
@@ -523,7 +523,7 @@ fn input_methods_are_used_as_on_the_desktop() {
                         }
                         thread::sleep(Duration::from_millis(20));
                     }
-                    // 変換候補の窓が描き終わるのを待って、画像を残す。
+                    // 変換候補ウィンドウが描画完了するのを待って、画像を残す。
                     thread::sleep(Duration::from_millis(300));
                     if let Some((w, h, rgba)) = latest_frame(&stream) {
                         shot(
@@ -543,8 +543,8 @@ fn input_methods_are_used_as_on_the_desktop() {
                     }
                 }
             }
-            // 人の打鍵より速い間隔で打つ。30ms では、IME を切って打った文字（キーで届く）と変換した文字列
-            // （文字入力欄に届く）の順が、Firefox で入れ替わることがあった（コンポジタは届いた順にアプリへ送る）。
+            // 人のキー入力より速い間隔で入力する。30ms では、IME を切って入力した文字（キーで届く）と変換した文字列
+            // （文字入力欄に届く）の順が、Firefox で入れ替わることがあった（コンポジターは届いた順にアプリへ送る）。
             thread::sleep(Duration::from_millis(60));
         }
         thread::sleep(Duration::from_millis(300));

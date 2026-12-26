@@ -1,6 +1,6 @@
 //! SteamVR Input（IVRInput）: action manifest と機種ごとの既定バインディングを書き出して登録し、手ごとのアクションを読み取る。
 //! 旧来の `IVRSystem::GetControllerState` は、SteamVR Input が有効だと値が空（0）で返ることがあるため使用しない。
-//! バインディングは SteamVR の「コントローラーのバインド」画面で利用者が変更可能。
+//! バインディングは SteamVR の「コントローラーのバインド」画面でユーザーが変更可能。
 
 use std::ffi::{CString, c_char};
 use std::mem::{MaybeUninit, size_of};
@@ -36,7 +36,7 @@ fn render(template: &str, id: &str, name: &str) -> String {
         .replace("{app}", id)
 }
 
-/// 1 フレーム分の、片手のアクション。
+/// 1フレーム分の、片手のアクション。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub(super) struct HandActions {
     pub select: bool,
@@ -47,19 +47,19 @@ pub(super) struct HandActions {
     pub menu: bool,
     pub middle_touch: bool,
     pub right_touch: bool,
-    /// ショートカットのダブルタップ（バインドがカウントする）。1 フレームのみ真。
+    /// ショートカットのダブルタップ（バインドがカウントする）。1フレームのみ `true`。
     pub shortcut: bool,
     /// ショートカットのボタンを押している（長押しの判定用。バインドの「クリック」）。
     pub shortcut_hold: bool,
     pub scroll: Vec2,
-    /// グラブ中パネルの拡縮（-1..1）。既定のバインドは存在せず、SteamVR の画面で利用者が割り当て可能。
+    /// グラブ中パネルの拡縮（-1..1）。既定のバインドは存在せず、SteamVR の画面でユーザーが割り当て可能。
     pub resize: f32,
 }
 
 pub(super) struct Input {
     table: *const sys::VR_IVRInput_FnTable,
     set: u64,
-    /// 骨格専用のアクションセット。常に優先度 0 で更新し、入力の遮断でも主アプリのハンドトラッキングを奪わない。
+    /// 骨格専用のアクションセット。常に優先度0で更新し、入力の遮断でも主アプリのハンドトラッキングを奪わない。
     skeleton_set: u64,
     aim: u64,
     select: u64,
@@ -72,7 +72,7 @@ pub(super) struct Input {
     shortcut_hold: u64,
     scroll: u64,
     resize: u64,
-    /// 手ごとの骨格（スケルタル入力）のアクション。
+    /// 手ごとの骨格（ハンドトラッキング入力）のアクション。
     skeletons: [(Hand, u64); 2],
     /// 手ごとの入力元（`/user/hand/left` 等）のハンドル。
     hands: [(Hand, u64); 2],
@@ -167,8 +167,8 @@ impl Input {
         unsafe { &*self.table }
     }
 
-    /// このフレームのアクションの状態を取り込む。手ごとの値を読む前に毎フレーム呼ぶ。`left` / `right` が真の手は、
-    /// オーバーレイの全体優先度で更新して、このアクションセットが使うその手の入力をシーンのアプリ（ゲーム）から奪う。
+    /// このフレームのアクションの状態を取り込む。手ごとの値を読む前に毎フレーム呼ぶ。`left` / `right` が `true` の手は、
+    /// オーバーレイの全体優先度で更新して、このアクションセットが使うその手のコントローラー入力をシーンアプリ（ゲーム）から奪う。
     pub fn update(&self, left: bool, right: bool) -> Result<(), VrError> {
         let entry = |set, device, exclusive| sys::VRActiveActionSet_t {
             ulActionSet: set,
@@ -182,8 +182,8 @@ impl Input {
             },
         };
         let [(_, left_hand), (_, right_hand)] = self.hands;
-        // 奪わない手も優先度 0 で渡す（渡さない手はアクションが取れない）。
-        // 骨格のセットは常に優先度 0 とし、遮断がかかっても主アプリのハンドトラッキングを奪わない。
+        // 奪わない手も優先度0で渡す（渡さない手はアクションが取れない）。
+        // 骨格のセットは常に優先度0とし、遮断がかかっても主アプリのハンドトラッキングを奪わない。
         let mut active = [
             entry(self.set, left_hand, left),
             entry(self.set, right_hand, right),
@@ -236,7 +236,7 @@ impl Input {
             .collect()
     }
 
-    /// 骨格の指をどれだけ実際に追っているか。聞けなければ、コントローラを握っているとみなす。
+    /// 骨格の指をどれだけ実際に追っているか。取得できなければ、コントローラーを握っているとみなす。
     fn tracking(&self, action: u64) -> FingerTracking {
         let mut level = sys::EVRSkeletalTrackingLevel_VRSkeletalTracking_Partial;
         let e = unsafe { f(self.t().GetSkeletalTrackingLevel)(action, &mut level) };
@@ -248,7 +248,7 @@ impl Input {
         }
     }
 
-    /// 骨格の根から見たボーン（OpenVR の 31 本）の姿勢。コントローラを握った形に縛らない可動域（WithoutController）で、
+    /// 骨格の根から見たボーン（OpenVR の31本）の姿勢。コントローラーを握った形に縛らない可動域（`WithoutController`）で、
     /// 握りこぶし・指を伸ばしきった形まで出る（握る・つまむの判定に要る）。
     fn bones(&self, action: u64) -> Option<[Pose; 31]> {
         let mut raw: [sys::VRBoneTransform_t; 31] = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -276,7 +276,7 @@ impl Input {
         self.pose(self.aim, source, predict)
     }
 
-    /// 姿勢のアクション（`source` = 0 で手を限らない）の（デバイス番号, 姿勢）。
+    /// 姿勢のアクション（`source` = 0で手を限らない）の（デバイス番号, 姿勢）。
     fn pose(&self, action: u64, source: u64, predict: f32) -> Option<(u32, Pose)> {
         let t = self.t();
         let mut data: sys::InputPoseActionData_t = unsafe { MaybeUninit::zeroed().assume_init() };
@@ -325,10 +325,10 @@ impl Input {
             };
             (e == sys::EVRInputError_VRInputError_None && d.bActive).then_some(d)
         };
-        // `pulse` は押し続けても状態が変わった 1 フレームだけ真（ダブルタップのバインドの出力）。
+        // `pulse` は押し続けても状態が変わった1フレームだけ `true`（ダブルタップのバインドの出力）。
         let digital =
             |action, pulse: bool| read(action).is_some_and(|d| d.bState && (!pulse || d.bChanged));
-        // 割り当てが無ければ 0。
+        // 割り当てが無ければ0。
         let analog = |action| {
             let mut d: sys::InputAnalogActionData_t =
                 unsafe { MaybeUninit::zeroed().assume_init() };
@@ -404,7 +404,7 @@ mod tests {
     }
 
     /// 既定バインディングは manifest に載っていて、出力先はどれも manifest のアクション。
-    /// 利用者が割り当てる `resize` 以外の入力アクション（ショートカットを含む）は、どの機種でも最低限バインドされている。
+    /// ユーザーが割り当てる `resize` 以外の入力アクション（ショートカットを含む）は、どの機種でも最低限バインドされている。
     #[test]
     fn bindings_match_manifest() {
         let manifest = json(MANIFEST);
@@ -644,7 +644,7 @@ mod tests {
         }
     }
 
-    /// 偽の IVRInput の状態。ハンドルは、名前を受け取った順の番号（1 から）。
+    /// フェイクの `IVRInput` の状態。ハンドルは、名前を受け取った順の番号（1から）。
     #[derive(Default)]
     struct Fake {
         names: Vec<String>,
@@ -769,7 +769,7 @@ mod tests {
         OK
     }
 
-    /// デバイス番号は、入力元（ここではアクションのハンドル）に 100 を足したもの。
+    /// デバイス番号は、入力元（ここではアクションのハンドル）に100を足したもの。
     unsafe extern "C" fn origin(
         origin: u64,
         out: *mut sys::InputOriginInfo_t,
@@ -808,7 +808,7 @@ mod tests {
     }
 
     fn table() -> Box<sys::VR_IVRInput_FnTable> {
-        // SAFETY: 欄はすべて `Option` の関数ポインタで、0 は `None`。
+        // SAFETY: 欄はすべて `Option` の関数ポインターで、0は `None`。
         let mut t: Box<sys::VR_IVRInput_FnTable> =
             Box::new(unsafe { MaybeUninit::zeroed().assume_init() });
         t.SetActionManifestPath = Some(set_manifest);
@@ -825,7 +825,7 @@ mod tests {
         t
     }
 
-    /// 一時フォルダーに manifest を書き出して初期化し、書き出したファイルの名前も返す。
+    /// 一時ディレクトリーに manifest を書き出して初期化し、書き出したファイルの名前も返す。
     fn init(table: &sys::VR_IVRInput_FnTable, name: &str) -> (Result<Input, VrError>, Vec<String>) {
         let dir = std::env::temp_dir().join(format!("test-openvr-{name}-{}", std::process::id()));
         let input = Input::init_in(&dir, table);
@@ -860,7 +860,7 @@ mod tests {
         assert!(e.contains("/in/grab"), "{e}");
     }
 
-    /// 入力を奪うのは、指定した手の操作のセットだけ。もう一方の手と骨格のセットは優先度 0。
+    /// 入力を奪うのは、指定した手の操作のセットだけ。もう一方の手と骨格のセットは優先度0。
     #[test]
     fn only_the_blocked_hand_takes_the_global_priority() {
         let table = table();
@@ -885,7 +885,7 @@ mod tests {
         }
     }
 
-    /// 見えている手だけを、その手の入力とともに返す。ダブルタップは、変わったフレームだけ真にする。
+    /// 見えている手だけを、そのコントローラー入力とともに返す。ダブルタップは、変わったフレームだけ `true` にする。
     #[test]
     fn each_visible_hand_reports_its_own_actions() {
         let table = table();

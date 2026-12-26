@@ -33,7 +33,7 @@ const QR_URL: [&str; 25] = [
     "#######.###.##...#....###",
 ];
 
-/// [`QR_URL`] を描いた絵（1 モジュール 4px、余白 4 モジュール）。
+/// [`QR_URL`] を描いた画像（1モジュール 4px、余白4モジュール）。
 fn qr_image() -> MirrorImage {
     draw_code(&QR_URL)
 }
@@ -108,7 +108,7 @@ fn recovers_dotted_cells_without_duplicating_results() {
     assert_eq!(decode(&image), Ok(vec!["https://nyaw.example/a".into()]));
 }
 
-/// 白黒を反転した、淡いドットの QR（閾値 170 でないと形が戻らない濃さ）も読む。
+/// 白黒を反転した、淡いドットの QR（閾値170でないと形が戻らない濃さ）も読む。
 #[test]
 fn recovers_faint_dots_in_inverted_polarity() {
     let mut image = dotted_image_in(166, 170);
@@ -250,7 +250,7 @@ fn only_web_addresses_open_in_the_browser() {
     assert!(!is_url("WIFI:S:home;T:WPA;P:pass;;"));
 }
 
-/// ダッシュボード（パネル 1）の状態 `hidden` を書き戻す（フレームループの代わり。監視を呼ぶ）。
+/// ダッシュボード（パネル1）の状態 `hidden` を書き戻す（フレームループの代わり。監視を呼ぶ）。
 fn set_hidden(cx: &mut VisualTestContext, hidden: bool) {
     cx.update(|_, cx| {
         cx.update_global::<PanelControl, _>(|c, _| {
@@ -270,7 +270,7 @@ fn gesture(cx: &mut VisualTestContext) -> bool {
     cx.update(|_, cx| cx.global::<ui::FrameGesture>().on)
 }
 
-/// 開いたパネルのビュー（フレームループの代わりに持ち続ける。持たないと、パネルの中身を変えられない）。
+/// 開いたパネルのビュー（フレームループの代わりに持ち続ける。持たないと、パネルの内容を変えられない）。
 #[derive(Default)]
 struct Opened(Vec<gpui::AnyView>);
 
@@ -291,7 +291,7 @@ fn open_spawned(cx: &mut VisualTestContext, id: PanelId) {
     open_spawned_at(cx, last, id);
 }
 
-/// 今の回のパネルの段（ガイド 0、スピナー 1、結果 2）。パネルが無ければ `None`。
+/// 現在の回のパネルの段（ガイド0、スピナー1、結果2）。パネルが無ければ `None`。
 fn stage(cx: &mut VisualTestContext, bar: &gpui::Entity<Dashboard>) -> Option<u8> {
     cx.update(|_, cx| {
         let (_, view) = bar.read(cx).qr.view.clone()?;
@@ -304,7 +304,7 @@ fn stage(cx: &mut VisualTestContext, bar: &gpui::Entity<Dashboard>) -> Option<u8
     })
 }
 
-/// 読み取りを始めてガイドをパネル 2 で開き、ダッシュボードが隠れたところまで進める。
+/// 読み取りを始めてガイドをパネル2で開き、ダッシュボードが隠れたところまで進める。
 fn start(cx: &mut TestAppContext) -> (gpui::Entity<Dashboard>, &mut VisualTestContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
         cx.default_global::<PanelControl>().capture_available = true;
@@ -442,7 +442,7 @@ fn a_spinner_shows_while_decoding(cx: &mut TestAppContext) {
     assert!(!commands(cx, 2).contains(&PanelCommand::Close));
 }
 
-/// ガイドは、1 行の HUD に共通の見かけの大きさ（[`components::HUD_PX_PER_RAD`]）で見える。
+/// ガイドは、1行の HUD に共通の見かけの大きさ（[`components::HUD_PX_PER_RAD`]）で見える。
 #[test]
 fn the_guide_looks_as_large_as_the_other_huds() {
     let px_per_rad = PX_PER_M * DISTANCE.hypot(HEIGHT);
@@ -460,12 +460,12 @@ fn the_guide_has_equal_side_margins(cx: &mut TestAppContext) {
     let left = mark.left() + px(components::HUD_GAP) - card.left();
     let right = card.right() - text.right();
     assert!((left - right).abs() <= px(1.0), "{left} {right}");
-    // 描いた幅を、次の段へ変わり始める幅として覚える。
+    // 描いた幅を、次の段へ変わり始める幅として保持する。
     let width = view.read_with(cx, |v, _| v.width().0);
     assert!((px(width) - card.size.width).abs() < px(0.1), "{width}");
 }
 
-/// 段が変わると、前の中身をフェードアウトしてから新しい中身を出し、その間に面の幅を前の段の幅から新しい段の幅へ
+/// 段が変わると、前の内容をフェードアウトしてから新しい内容を出し、その間に面の幅を前の段の幅から新しい段の幅へ
 /// 伸び縮みさせる。
 #[gpui::test]
 fn the_panel_resizes_between_stages(cx: &mut TestAppContext) {
@@ -477,7 +477,7 @@ fn the_panel_resizes_between_stages(cx: &mut TestAppContext) {
     let guide_w = 592.0;
     cx.update(|_, cx| view.read(cx).guide_width.set(guide_w));
     release(cx, Capture::Image(qr_image()));
-    // 変わり始め: 幅はガイドのまま、前の中身（ガイド）を残す。
+    // 変わり始め: 幅はガイドのまま、前の内容（ガイド）を残す。
     let (width, t, moving) = cx.update(|_, cx| view.read(cx).width());
     assert!(
         moving && t < 0.01 && (width - guide_w).abs() < 1.0,
@@ -495,7 +495,7 @@ fn the_panel_resizes_between_stages(cx: &mut TestAppContext) {
     assert!(!moving && (width - READING_W).abs() < 0.01, "{width}");
 }
 
-/// 結果の中身（読めたか、切り抜いた絵があるか、絵のパネル）。
+/// 結果の内容（読めたか、切り抜いた画像があるか、画像のパネル）。
 type DebugState = (Result<Vec<String>, Failure>, bool, Option<PanelId>);
 
 /// 読めなかった結果を出し、そのビューを返す。
@@ -523,8 +523,8 @@ fn spawn_count(cx: &mut VisualTestContext) -> usize {
     cx.update(|_, cx| cx.global::<PanelControl>().spawns.len())
 }
 
-/// デバッグビルドでは、結果から切り抜いた絵を見られる（結果のパネルに付けたパネル。もう一度押すと閉じる）。リリース
-/// ビルドでは絵を残さず、ボタンを押しても何も開かない。
+/// デバッグビルドでは、結果から切り抜いた画像を見られる（結果のパネルに付けたパネル。もう一度押すと閉じる）。リリース
+/// ビルドでは画像を残さず、ボタンを押しても何も開かない。
 #[gpui::test]
 fn the_debug_button_shows_the_cropped_image(cx: &mut TestAppContext) {
     let (view, cx) = debug_result(cx);
@@ -546,8 +546,8 @@ fn the_debug_button_shows_the_cropped_image(cx: &mut TestAppContext) {
     assert_eq!(debug_state(cx, &view).2, None);
 }
 
-/// 開く前に二度押しても（同じ tick に両手で押したなど）、切り抜いた絵のパネルは 1 枚だけ頼む。頼みが開けずに捨て
-/// られたら、次に押せば頼み直す。
+/// 開く前に二度押しても（同じ tick に両手で押したなど）、切り抜いた画像のパネルは1枚だけ要求する。要求が開けずに破棄
+/// されたら、次に押せば再要求する。
 #[cfg(debug_assertions)]
 #[gpui::test]
 fn the_debug_button_opens_one_image_until_it_opens(cx: &mut TestAppContext) {
@@ -561,7 +561,7 @@ fn the_debug_button_opens_one_image_until_it_opens(cx: &mut TestAppContext) {
     assert_eq!(spawn_count(cx), 1);
     open_spawned(cx, 3);
     assert_eq!(debug_state(cx, &view).2, Some(3));
-    // 開いた後に押すと閉じる（頼み直さない）。
+    // 開いた後に押すと閉じる（再要求しない）。
     view.update(cx, |v, cx| v.toggle_debug(cx));
     assert_eq!(spawn_count(cx), 0);
     assert!(commands(cx, 3).contains(&PanelCommand::Close));
@@ -622,7 +622,7 @@ fn the_next_round_closes_the_result(cx: &mut TestAppContext) {
     assert!(gesture(cx));
 }
 
-/// 隠れる前に続けて押しても、ガイドは最後の回の 1 枚だけを残す。
+/// 隠れる前に続けて押しても、ガイドは最後の回の1枚だけを残す。
 #[gpui::test]
 fn pressing_twice_keeps_one_guide(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {

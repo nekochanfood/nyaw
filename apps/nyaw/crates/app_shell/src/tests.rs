@@ -101,7 +101,7 @@ fn double_x_does_nothing_in_lockdown(cx: &mut TestAppContext) {
     );
 }
 
-/// ロックダウンに入ったとき、出ていたダッシュボードは隠れる（1 回だけ。解けても出し直さない）。
+/// ロックダウンに入ったとき、出ていたダッシュボードは隠れる（1回だけ。解けても出し直さない）。
 #[gpui::test]
 fn lockdown_hides_a_visible_dashboard_once(cx: &mut TestAppContext) {
     let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
@@ -191,7 +191,7 @@ fn grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
     assert_eq!(set_hidden(true), [PanelCommand::Lock(true)]);
 }
 
-/// 調停役の中に置いた時計も設定変更に合わせて描き直される。
+/// 調停役の中に置いた時計も設定変更に合わせて再描画される。
 #[gpui::test]
 fn wrist_view_updates_when_the_design_changes(cx: &mut TestAppContext) {
     let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
@@ -207,8 +207,8 @@ fn wrist_view_updates_when_the_design_changes(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("dial-zoom").is_some());
 }
 
-/// ショートカットを 2 秒長押しするとフォーカスモードになり、手首と HUD 以外を隠す。その間は二回押してもダッシュボードを
-/// 出さない。もう一度 2 秒長押しすると戻る。
+/// ショートカットを2秒長押しするとフォーカスモードになり、手首と HUD 以外を隠す。その間は2回押してもダッシュボードを
+/// 出さない。もう一度2秒長押しすると戻る。
 #[gpui::test]
 fn long_press_toggles_focus_mode(cx: &mut TestAppContext) {
     let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));
@@ -253,7 +253,7 @@ fn long_press_toggles_focus_mode(cx: &mut TestAppContext) {
     assert!(take(cx, 0).contains(&PanelCommand::Isolate(None)));
 }
 
-/// ダッシュボードが出ている間を呼び出しとし、出た・隠れたときに一度ずつ知らせる。
+/// ダッシュボードが出ている間を呼び出しとし、出た・隠れたときに一度ずつ通知する。
 #[gpui::test]
 fn the_dashboard_showing_is_the_summon(cx: &mut TestAppContext) {
     let (wrist, cx) = cx.add_window_view(|_, cx| wrist(cx));

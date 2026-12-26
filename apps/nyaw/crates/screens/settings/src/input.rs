@@ -1,5 +1,5 @@
 //! 入力（`settings-input`）: 利き手（主操作手）の選択、パネルを指している間のゲーム入力ブロック。
-//! ポインタとキーボードは詳細画面に分離。キーボードは、外観（`keyboard.rs`）と言語（`keyboards.rs`）の画面への入り口にする。
+//! ポインターとキーボードは詳細画面に分離。キーボードは、外観（`keyboard.rs`）と言語（`keyboards.rs`）の画面への入り口にする。
 
 use design::Theme;
 use design::components;

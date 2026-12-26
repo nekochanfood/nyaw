@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// スクロールバーのテスト画面（`testing-scrollbar`）: 縦方向・横方向・縦横方向の 3 つのオーバーフロー領域。
+/// スクロールバーのテスト画面（`testing-scrollbar`）: 縦方向・横方向・縦横方向の3つのオーバーフロー領域。
 /// 領域は `scrollbar-v` / `scrollbar-h` / `scrollbar-both`、バーは `{領域}-bars-v` / `-h`（`-thumb` 付きがサム）。
 pub struct TestingScrollbar {
     pub vertical: ScrollHandle,
@@ -23,7 +23,7 @@ impl TestingScrollbar {
     }
 }
 
-/// コンテンツの 1 セル（色相で位置を識別可能）。
+/// コンテンツの1セル（色相で位置を識別可能）。
 pub(crate) fn cell(i: usize) -> Div {
     div()
         .flex_none()
@@ -69,7 +69,7 @@ impl Render for TestingScrollbar {
                         .gap_2()
                         .p_2()
                         .child(
-                            // ネストスクロール: ポインタが接触している内側の要素のみスクロールする。
+                            // ネストスクロール: ポインターが接触している内側の要素のみスクロールする。
                             div()
                                 .debug_selector(|| "scrollbar-nested".into())
                                 .relative()

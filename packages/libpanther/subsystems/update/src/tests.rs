@@ -27,7 +27,7 @@ fn the_build_number_hides_in_the_notes_and_installers_are_plain_names() {
     assert!(!setup("app-..\\x-setup.exe"));
 }
 
-/// リリースに添付する各形式のアセット名（`installer/linux.sh`、`installer/app.iss`）は、それぞれ 1 つの形式に対応する。
+/// リリースに添付する各形式のアセット名（`installer/linux.sh`、`installer/app.iss`）は、それぞれ1つの形式に対応する。
 #[test]
 fn each_asset_name_belongs_to_one_package() {
     for (name, package) in [
@@ -187,7 +187,7 @@ fn only_a_loopback_server_can_stand_in_for_github() {
     }
 }
 
-/// 100 件のプレリリースの後に正式版を返す。2 ページ目の失敗も再現する。
+/// 100件のプレリリースの後に正式版を返す。2ページ目の失敗も再現する。
 /// 複数ページを取得した場合は最後に先頭を検証するため、応答は要求のパスで選ぶ。
 #[derive(Clone, Copy)]
 enum SecondPage {
@@ -249,7 +249,7 @@ fn paged_feed(second: SecondPage) -> (Feed, std::sync::mpsc::Receiver<String>) {
             } else if path.contains("page=2") || path.contains("page=5") {
                 ("200 OK", "", serde_json::to_vec(&last).unwrap())
             } else if i > 0 && matches!(second, SecondPage::Changed) {
-                // 検証時の先頭は、取得時より 1 件減っている。
+                // 検証時の先頭は、取得時より1件減っている。
                 ("200 OK", "", serde_json::to_vec(&first[1..]).unwrap())
             } else {
                 (

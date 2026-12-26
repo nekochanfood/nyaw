@@ -10,13 +10,13 @@ pub use crate::animation::Slide;
 use crate::animation::{Motion, Pair};
 use crate::{Theme, radius, spacing};
 
-/// ボタンを 1 つずつ順に出すときの間隔。
+/// ボタンを1つずつ順に出すときの間隔。
 pub const STAGGER: Duration = Duration::from_millis(30);
 /// これだけ描かれなかったら、隠れていた（出し直した）とみなす。
 const IDLE_GAP: Duration = Duration::from_secs(3);
 
 /// ボタンの出方: 下から上へ滑り込む。ダッシュボードを出すときは、左のボタンから [`STAGGER`] ずつ遅れて順に。
-/// ボタンが足されたときは、それに加えて幅が開いて隣を押し広げる（バーは中身の幅に収まるので、幅も滑らかに変わる）。
+/// ボタンが追加されたときは、それに加えて幅が開いて隣を押し広げる（バーは子要素の幅に収まるため、幅も滑らかに変わる）。
 /// 消えるボタンは、下へ滑り出ながら幅を閉じて隣が詰まる（入りの逆）。どちらも少し行き過ぎてから収まる。
 /// また足されたらもう一度滑り込む。
 #[derive(Default)]
@@ -26,17 +26,17 @@ pub struct Entering {
     running: HashMap<SharedString, (Pair, Instant)>,
     /// このフレームに描いたボタン。
     touched: HashSet<SharedString>,
-    /// 消えていくボタン: 出具合（1 から 0 へ）と、前に進めた時刻。
+    /// 消えていくボタン: 出具合（1から0へ）と、前に進めた時刻。
     leaving: HashMap<SharedString, (Pair, Instant)>,
     /// 最後に描いた時刻と、隠れていたか。
     last: Option<Instant>,
     hid: bool,
     /// このフレームは、ダッシュボードを出した直後（全部のボタンが順に出る）。
     revealing: bool,
-    /// このフレームに出ていたボタンのうち一番開いたものの出具合と、前のフレームの分（[`Entering::peak`]）。
+    /// このフレームに出ていたボタンのうち一番開いたものの表示度合いと、前のフレームの分（[`Entering::peak`]）。
     frame_max: f32,
     peak: f32,
-    /// 足されたばかりのボタンが開き終わるまで、それを追いかけてスクロールするための印: そのボタンと、このフレームの位置。
+    /// 追加されたばかりのボタンが開き終わるまで追従スクロールするためのマーカー: そのボタンと、このフレームの位置。
     follow: Option<SharedString>,
     fresh: Option<usize>,
     /// スクロールの行き先（バーの子の番号）と、前に進めた時刻。
@@ -60,8 +60,8 @@ impl Entering {
         }
     }
 
-    /// しばらく（[`IDLE_GAP`]）描かれなくても出し直さない。出たまま描き直さないことがあるもの（出し直すときは自分で
-    /// [`Entering::replay`] か `begin` の `hidden` で知らせる）に。
+    /// しばらく（[`IDLE_GAP`]）描画されなくても再生し直さない。表示されたまま再描画されないことがある要素（再表示時は自分で
+    /// [`Entering::replay`] か `begin` の `hidden` で通知する）に使う。
     pub fn without_idle_replay(mut self) -> Self {
         self.no_idle = true;
         self
@@ -175,7 +175,7 @@ impl Entering {
         true
     }
 
-    /// 消えていくボタンの出具合（1 から 0 へ。終われば忘れる）。
+    /// 消えていくボタンの出具合（1から0へ。終われば忘れる）。
     pub fn progress_out(&mut self, key: &SharedString, now: Instant) -> Slide {
         let s = self.step_out(key, now);
         self.frame_max = self.frame_max.max(s.grow.clamp(0.0, 1.0));
@@ -195,7 +195,7 @@ impl Entering {
     }
 
     /// 足されたばかりのボタンまで、バーを時間をかけてスクロールする（`fit_bar` の `scroll`）。ボタンが開き終わるまで毎フレーム
-    /// 行き先を取り直して追いかける（開く途中は幅が小さいので、行き先も動く）。まだ動いているなら `true`（次のフレームも描く）。
+    /// 行き先を再取得して追いかける（開く途中は幅が小さいため行き先も動く）。まだ動いているなら `true`（次のフレームも描画する）。
     pub fn follow_scroll(&mut self, scroll: &ScrollHandle, now: Instant) -> bool {
         if let Some(ix) = self.fresh.take() {
             self.scroll_to = Some(ix);
@@ -221,13 +221,13 @@ impl Entering {
         self.scroll_to.is_some() || self.follow.is_some()
     }
 
-    /// 直前の [`Entering::finish`] までのフレームで、一番開いていたボタンの出具合（0 から 1）。
-    /// ボタンが 1 つも開いていないうちは 0 で、カプセル自体も開かない（`fit_bar` の `grow`）。
+    /// 直前の [`Entering::finish`] までのフレームで、一番開いていたボタンの表示度合い（0から1）。
+    /// ボタンが1つも開いていないうちは0で、カプセル自体も開かない（`fit_bar` の `grow`）。
     pub fn peak(&self) -> f32 {
         self.peak
     }
 
-    /// 1 フレーム描き終えた。描かなかったボタンは忘れる。動いているものがあるか（次のフレームも描くか）を返す。
+    /// 1フレーム描画し終えた。描画しなかったボタンは忘れる。動作中のものがあるか（次のフレームも描画するか）を返す。
     pub fn finish(&mut self) -> bool {
         self.peak = std::mem::take(&mut self.frame_max);
         let touched = std::mem::take(&mut self.touched);
@@ -265,7 +265,7 @@ pub fn with_leaving<T: Clone>(
     out
 }
 
-/// 縦に行き過ぎた分が切られないよう、箱の上下に取る余白（px。余白の分は負の余白で打ち消す）。
+/// 縦にオーバーシュートした分が切られないよう、コンテナの上下に取る余白（px。余白の分は負の余白で打ち消す）。
 const OVERSHOOT_PAD: f32 = 8.0;
 
 /// 出具合 `s` のボタン（自然な幅 `width` px）を、下から上へ滑り込ませる（`s.rise` が減れば逆に滑り出る。少し行き過ぎてもよい）。
@@ -288,7 +288,7 @@ fn reveal(s: Slide, width: f32, rise: bool, child: impl IntoElement) -> Div {
         .overflow_hidden()
         .py(px(OVERSHOOT_PAD))
         .my(px(-OVERSHOOT_PAD))
-        // 出きったら自然な幅に任せる（中身の幅が変わっても追従する）。
+        // 開ききったら自然な幅に任せる（子要素の幅が変わっても追従する）。
         .when(w < 1.0, |d| d.w(px((width + spacing::SM) * w)))
         .child(
             div()
@@ -298,10 +298,10 @@ fn reveal(s: Slide, width: f32, rise: bool, child: impl IntoElement) -> Div {
                 // 隣との隙間。出きったら自然な幅の一部になり、開く間は枠が狭くて切られる。
                 .mr(px(spacing::SM))
                 .when(rise, |d| d.top(px(BUTTON_HEIGHT * (1.0 - s.rise))))
-                // 中身ごと 1 枚にして薄くする（部品ごとに薄くすると、アイコンの下の地が透けて色が崩れる）。
+                // 子要素ごと1枚にして薄くする（要素ごとに薄くすると、アイコンの下の背景が透けて色が崩れる）。
                 .opacity_group()
-                // 透明度は縦のずれと同じ動き（入りは幅より [`crate::animation::LAG`] 遅れて、出は幅より [`crate::animation::LAG`] 先に）。
-                // 枠がまだ狭いうちは、ボタンの地が細い四角（円の端の切れ端）に見えるので出さない。
+                // 透明度は縦のオフセットと同じ動き（表示時は幅より [`crate::animation::LAG`] 遅れて、非表示時は幅より [`crate::animation::LAG`] 先に）。
+                // 枠がまだ狭いうちは、ボタンの背景が細い四角（円の端の切れ端）に見えるので出さない。
                 .opacity(s.rise.clamp(0.0, 1.0) * ((w - 0.4) / 0.6).clamp(0.0, 1.0))
                 .child(child),
         )
@@ -337,9 +337,9 @@ fn scroll_target(scroll: &ScrollHandle, ix: usize) -> Option<f32> {
     Some(next.clamp(-f32::from(scroll.max_offset().x), 0.0))
 }
 
-/// 中身の幅に収まるカプセルのバー。`grow` はボタンの開き具合（[`Entering::peak`]。開ききったら 1）で、開く前は小さく始まる。中身が `max_width`（px。任意だが、ほぼ指定する）を超えそうなら、そこで頭打ちにして
-/// 横にスクロールでき、スクロールバーが出る。`id` はスクロール要素の id（棒は `{id}-bars-h`）。
-/// 置き場所（中央寄せなど）は呼ぶ側が決める。
+/// 子要素の幅に収まるカプセルのバー。`grow` はボタンの開き具合（[`Entering::peak`]。開ききったら1）で、開く前は小さく始まる。コンテンツが `max_width`（px。任意だが、ほぼ指定する）を超えそうなら、そこで頭打ちにして
+/// 横にスクロールでき、スクロールバーが出る。`id` はスクロール要素の ID（バーは `{id}-bars-h`）。
+/// 配置（中央寄せなど）は呼び出し側が決める。
 pub fn fit_bar(
     theme: &Theme,
     id: &'static str,
@@ -348,14 +348,14 @@ pub fn fit_bar(
     max_width: Option<f32>,
     children: impl IntoIterator<Item = impl IntoElement>,
 ) -> Div {
-    // 縦に行き過ぎた分が切られないよう、スクロールの箱も上下に余白を取る。
+    // 縦にオーバーシュートした分が切られないよう、スクロールのコンテナも上下に余白を取る。
     let body = div()
         .id(id)
         .track_scroll(scroll)
         .min_w_0()
         .flex()
         .items_center()
-        // 左の余白（右の余白は、末尾のボタンの右の隙間）。棒の長さの基準になる箱の中に取る。
+        // 左の余白（右の余白は、末尾のボタンの右の隙間）。バーの長さの基準になるコンテナ内に取る。
         .pl(px(spacing::SM * grow))
         // ボタンの枠（上下に余白つき）がちょうど収まる高さ。縦にはあふれない（縦の棒の分を横の棒が譲らない）。
         .h(px(BUTTON_HEIGHT + 2.0 * OVERSHOOT_PAD))
@@ -369,10 +369,10 @@ pub fn fit_bar(
         .items_center()
         // ナビゲーションバーと同じ高さ（ボタンの上下に余白）にする。
         .py(px((super::NAV_BAR_HEIGHT - BUTTON_HEIGHT) / 2.0))
-        // ボタンが開ききる前（`grow` < 1）は、カプセルも中身に合わせて低く、狭く始まる。
+        // ボタンが開ききる前（`grow` < 1）は、カプセルも子要素に合わせて低く、狭く始まる。
         .self_center()
         .overflow_hidden()
-        // カプセルの丸い端で中身を切る（gpui の改造: vendor/gpui）。
+        // カプセルの丸い端で子要素をクリッピングする（GPUI の改造: `vendor/gpui`）。
         .clip_rounded();
     let bar = if grow < 1.0 {
         bar.h(px(super::NAV_BAR_HEIGHT * grow.max(0.0)))
@@ -481,7 +481,7 @@ mod tests {
         assert_eq!(e.progress(&key("b"), 1, mid).rise, 0.0);
     }
 
-    /// 出し直しを自分で知らせるものは、しばらく描かれなくても出し直さない（消えていく途中のものも続く）。
+    /// 再表示を自分で通知する要素は、しばらく描画されなくても再生し直さない（消えていく途中のものも続く）。
     #[test]
     fn without_idle_replay_a_long_pause_keeps_the_stack() {
         let (mut e, t0) = (Entering::new(false).without_idle_replay(), Instant::now());

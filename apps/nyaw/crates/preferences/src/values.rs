@@ -21,13 +21,13 @@ pub const KEY_GAP_MAX: f32 = 2.0;
 pub const KEY_GAP_RANGE: Range = Range::new(KEY_GAP_MIN, KEY_GAP_MAX, SCALE_STEP);
 /// キーを押した音の音量（[`crate::KeyboardTable::key_sound_volume`]）の範囲と刻み。
 pub const VOLUME_RANGE: Range = Range::new(0.0, 1.0, SCALE_STEP);
-/// 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。[`crate::KeyboardTable::enter_stretch`]）の範囲と刻み。最小（0）が
+/// 6角形の Enter（ISO / JIS）の右側を伸ばす量（1u。[`crate::KeyboardTable::enter_stretch`]）の範囲と刻み。最小（0）が
 /// 標準の幅。伸ばすと右端に並ぶキーも同じだけ伸びる。上限は配置（`keyboard::MAX_STRETCH`）と共有する。
 pub const ENTER_STRETCH_MAX: f32 = kernel::subsystems::keyboard::MAX_STRETCH;
 pub const ENTER_STRETCH_RANGE: Range = Range::new(0.0, ENTER_STRETCH_MAX, 0.25);
 
-/// ダッシュボードの置き場所（[`crate::DashboardTable::distance`] / [`crate::DashboardTable::height`]）の既定・範囲と刻み（m）。
-/// 距離ははめた画面の中心まで。高さは目の高さの 0.05m 下（ダッシュボードの `HEIGHT_ORIGIN`）を 0 とする相対（上が +）。
+/// ダッシュボードの配置（[`crate::DashboardTable::distance`] / [`crate::DashboardTable::height`]）の既定・範囲と刻み（m）。
+/// 距離はドッキングしたパネルの中心まで。高さは目の高さの 0.05m 下（ダッシュボードの `HEIGHT_ORIGIN`）を0とする相対（上が +）。
 pub const DASHBOARD_DISTANCE: f32 = 1.3;
 pub const DASHBOARD_DISTANCE_MIN: f32 = 0.6;
 pub const DASHBOARD_DISTANCE_MAX: f32 = 2.0;
@@ -42,14 +42,14 @@ pub const DASHBOARD_DISTANCE_RANGE: Range = Range::new(
 pub const DASHBOARD_HEIGHT_RANGE: Range =
     Range::new(DASHBOARD_HEIGHT_MIN, DASHBOARD_HEIGHT_MAX, DASHBOARD_STEP);
 
-/// 自分で作ったパーソナルカラーを覚えておく数（[`crate::DesignTable::color_history`]）。
+/// 自分で作ったパーソナルカラーを保持する数（[`crate::DesignTable::color_history`]）。
 pub const COLOR_HISTORY: usize = 8;
 
 /// wrist の大きさの倍率（[`crate::WristTable::scale`]）の範囲。掴んで変えた大きさなので刻みには丸めない。
 pub const WRIST_SCALE_MIN: f32 = 0.5;
 pub const WRIST_SCALE_MAX: f32 = 3.0;
 
-/// 設定画面のポインタの動きの調整方式。シンプルは 1 本のスライダー（手ブレ抑えの強さと緩和角度を連動して変更する）、
+/// 設定画面のポインターの動きの調整方式。シンプルは1本のスライダー（手ブレ抑えの強さと緩和角度を連動して変更する）、
 /// 詳細はそれぞれのスライダー。解釈は設定画面が行う。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -74,7 +74,7 @@ pub struct PersonalColor {
 }
 
 impl PersonalColor {
-    /// 範囲に収める（色相は 0〜360 にラップする。非数値は 0）。
+    /// 範囲に収める（色相は0〜360にラップする。非数値は0）。
     pub fn clamped(self) -> Self {
         let finite = |v: f32| if v.is_finite() { v } else { 0.0 };
         Self {
@@ -85,7 +85,7 @@ impl PersonalColor {
     }
 }
 
-/// wrist を掴んで置き直した姿勢（[`crate::WristTable::offset`]）。取り付け先のコントローラの tip から見た、左手首での値
+/// `wrist` をグラブして再配置した姿勢（[`crate::WristTable::offset`]）。アタッチ先のコントローラーの tip から見た、左手首での値
 /// （右手首には wrist が鏡写しにして付ける）。
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WristOffset {
@@ -96,7 +96,7 @@ pub struct WristOffset {
 }
 
 impl WristOffset {
-    /// 姿勢にする。数でない値・長さ 0 の向きは壊れているので `None`。向きは長さ 1 に直す。
+    /// 姿勢にする。数でない値・長さ0の向きは壊れているので `None`。向きは長さ1に直す。
     pub fn pose(self) -> Option<vr::Pose> {
         let position = vr::Vec3::from_array(self.position);
         let orientation = vr::Quat::from_array(self.orientation);
@@ -114,7 +114,7 @@ impl From<vr::Pose> for WristOffset {
     }
 }
 
-/// wrist（腕時計）の文字盤の種類と、種類ごとのデザインの定義表。ここに 1 行追加すると、選択画面の一覧にも表示される
+/// `wrist`（手首の時計）の文字盤の種類と、種類ごとのデザインの定義表。ここに1行追加すると、選択画面の一覧にも表示される
 /// （描画は `wrist` クレート。追加方法は `crates/screens/wrist/AGENT.md`）。名前は設定ファイルの値と文言のキーに使用する。
 macro_rules! wrist_designs {
     ($($face:ident = $face_key:literal { $($design:ident = $key:literal),+ $(,)? })+) => {
@@ -122,7 +122,7 @@ macro_rules! wrist_designs {
         #[derive(Debug, Clone, Copy, PartialEq, Eq)]
         pub enum WristFace { $($face),+ }
 
-        /// wrist の文字盤のデザイン（`wrist_design`）。どれも 1 つの種類（[`WristDesign::face`]）に属する。
+        /// `wrist` の文字盤のデザイン（`wrist_design`）。どれも1つの種類（[`WristDesign::face`]）に属する。
         #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
         pub enum WristDesign { $($(#[serde(rename = $key)] $design),+),+ }
 
@@ -158,7 +158,7 @@ wrist_designs! {
     Digital = "digital" { Zoom = "zoom", Edge = "edge", Tape = "tape", Sky = "sky", Terminal = "terminal" }
 }
 
-/// 以前の版にあった組み込みのデザインのキー。設定ファイルに残っていたら既定のデザインとして読む（エラーにすると、同じ
+/// 以前のバージョンにあった組み込みのデザインのキー。設定ファイルに残っていたら既定のデザインとして読む（エラーにすると、同じ
 /// `[wrist]` の表にある位置と大きさまで既定に戻ってしまう）。
 const REMOVED_DESIGNS: [&str; 8] = [
     "dots", "ring", "gauge", "lcd", "flip", "minimal", "dress", "railway",
@@ -221,7 +221,7 @@ impl WristChoice {
     }
 }
 
-/// プラグインが出すもの（文字盤やテーマ）の名前の長さの上限（プラグインの ID の 128 文字と、中の ID の 64 文字）。
+/// プラグインが出すもの（文字盤やテーマ）の名前の長さの上限（プラグインの ID の128文字と、中の ID の64文字）。
 const MAX_ITEM_NAME: usize = 128 + 1 + 64;
 
 /// プラグインが出すもの（文字盤やテーマ）の名前 `<プラグインの ID>/<中の ID>` を `'static` にする。名前の形でなければ `None`。
@@ -237,7 +237,7 @@ fn plugin_item(name: &str) -> Option<&'static str> {
         .flatten()
 }
 
-/// 選んだテーマ（`design.theme`）: 組み込みの 3 つか、プラグインのテーマ（`<プラグインの ID>/<テーマの ID>`）。
+/// 選んだテーマ（`design.theme`）: 組み込みの3つか、プラグインのテーマ（`<プラグインの ID>/<テーマの ID>`）。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum ThemeChoice {
     #[default]
@@ -245,8 +245,8 @@ pub enum ThemeChoice {
     Light,
     /// 背景が真っ黒の、暗いテーマ。
     Midnight,
-    /// プラグインのテーマ。プラグインがエラーで止まったり読み直したりしている間は、選んだまま残す（組み込みのテーマで
-    /// 代わりに描く）。利用者がプラグインを無効にしたり消したりしたら、組み込みのテーマに戻す（`plugins`）。
+    /// プラグインのテーマ。プラグインがエラーで止まったりリロードしたりしている間は、選んだまま残す（組み込みのテーマで
+    /// 代わりに描画する）。ユーザーがプラグインを無効にしたり消したりしたら、組み込みのテーマに戻す（`plugins`）。
     Plugin(&'static str),
 }
 
@@ -289,17 +289,17 @@ impl<'de> Deserialize<'de> for ThemeChoice {
     }
 }
 
-/// 画面の本文の書体（`design.plugin_font`）: 組み込み（`standard`）か、プラグインの書体（`<プラグインの ID>/<書体の ID>`）。
+/// 画面の本文のフォント（`design.plugin_font`）: 組み込み（`standard`）か、プラグインのフォント（`<プラグインの ID>/<フォントの ID>`）。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub enum FontChoice {
     #[default]
     Standard,
-    /// プラグインの書体。プラグインが無い間も選んだまま残す（組み込みの書体で代わりに描く）。
+    /// プラグインのフォント。プラグインが無い間も選んだまま残す（組み込みのフォントで代わりに描画する）。
     Plugin(&'static str),
 }
 
 impl FontChoice {
-    /// プラグインの書体 `name`（`<プラグインの ID>/<書体の ID>`）。名前の形でなければ `None`。
+    /// プラグインのフォント `name`（`<プラグインの ID>/<フォントの ID>`）。名前の形でなければ `None`。
     pub fn plugin(name: &str) -> Option<Self> {
         plugin_item(name).map(Self::Plugin)
     }
@@ -333,9 +333,9 @@ impl<'de> Deserialize<'de> for FontChoice {
     }
 }
 
-/// 名前を `'static` にする（[`WristChoice`]、[`ThemeChoice`]、[`FontChoice`] を `Copy` のまま設定に置くため）。同じ名前は 1 回だけ
+/// 名前を `'static` にする（[`WristChoice`]、[`ThemeChoice`]、[`FontChoice`] を `Copy` のまま設定に置くため）。同じ名前は1回だけ
 /// 確保する。確保した名前が [`MAX_INTERNED`] に達したら、新しい名前は確保せずに `None` を返す（選ぶ画面には出さない）。
-// ponytail: 確保した名前は終了まで解放しない。上限までの量（1 つ 193 バイトまで）に抑える。
+// ponytail: 確保した名前は終了まで解放しない。上限までの量（1つ193バイトまで）に抑える。
 fn intern(name: &str) -> Option<&'static str> {
     static NAMES: std::sync::Mutex<Vec<&'static str>> = std::sync::Mutex::new(Vec::new());
     let mut names = NAMES.lock().unwrap_or_else(|e| e.into_inner());
@@ -350,7 +350,7 @@ fn intern(name: &str) -> Option<&'static str> {
     Some(leaked)
 }
 
-/// [`intern`] で確保する名前の数の上限（プラグインを何度も読み直して、違う名前の文字盤やテーマが出続けても増え続けない）。
+/// [`intern`] で確保する名前の数の上限（プラグインを何度もリロードして、違う名前の文字盤やテーマが出続けても増え続けない）。
 const MAX_INTERNED: usize = 4096;
 
 impl Serialize for WristChoice {
@@ -394,7 +394,7 @@ impl DashboardStyle {
 }
 
 /// 通知を視界の端に表示する位置（HUD。`top_left` / `top` / `top_right` / `left` / `right` / `bottom_left` / `bottom` /
-/// `bottom_right`）。視界の上下左右の端と四隅の 8 か所。配置は通知画面が行う。
+/// `bottom_right`）。視界の上下左右の端と四隅の8か所。配置は通知画面が行う。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum NotificationAnchor {
@@ -410,7 +410,7 @@ pub enum NotificationAnchor {
 }
 
 impl NotificationAnchor {
-    /// 選択画面に並べる順（左上から右下へ、中央を除いた 3×3 のグリッド）。
+    /// 選択画面に並べる順（左上から右下へ、中央を除いた3×3のグリッド）。
     pub const ALL: [Self; 8] = [
         Self::TopLeft,
         Self::Top,
@@ -422,7 +422,7 @@ impl NotificationAnchor {
         Self::BottomRight,
     ];
 
-    /// 視界の中での向き（左 -1・中 0・右 1、下 -1・中 0・上 1）。
+    /// 視界の中での向き（左 -1・中0・右1、下 -1・中0・上1）。
     pub fn side(self) -> (f32, f32) {
         match self {
             Self::TopLeft => (-1.0, 1.0),

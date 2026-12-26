@@ -12,7 +12,7 @@ use std::time::Duration;
 use serde::{Deserialize, Serialize};
 use subsystems::{os, vr};
 
-/// 距離 LOD の品質。0 は無効、数字が小さいほど近い距離で解像度を落とす。
+/// 距離 LOD の品質。0は無効、数字が小さいほど近い距離で解像度を落とす。
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(try_from = "u8")]
 pub enum LodQuality {
@@ -94,7 +94,7 @@ pub const UI_SCALE_MAX: f32 = 1.5;
 /// 倍率の刻み。
 pub const SCALE_STEP: f32 = 0.1;
 pub const UI_SCALE_RANGE: Range = Range::new(UI_SCALE_MIN, UI_SCALE_MAX, SCALE_STEP);
-/// UI の明るさ（[`OverlayTable::brightness`]）の範囲と刻み。1 でそのまま（明るくはできない）。
+/// UI の明るさ（[`OverlayTable::brightness`]）の範囲と刻み。1でそのまま（明るくはできない）。
 pub const BRIGHTNESS_MIN: f32 = overlay::BRIGHTNESS_MIN;
 pub const BRIGHTNESS_MAX: f32 = 1.0;
 pub const BRIGHTNESS_STEP: f32 = 0.05;
@@ -112,7 +112,7 @@ pub const CURSOR_SCALE_MIN: f32 = 0.5;
 pub const CURSOR_SCALE_MAX: f32 = 2.0;
 pub const CURSOR_SCALE_RANGE: Range = Range::new(CURSOR_SCALE_MIN, CURSOR_SCALE_MAX, SCALE_STEP);
 
-/// 値を範囲 `min..=max` に収め、`step` の刻みに丸める（数でない値は `fallback`。-0 は 0 にする）。
+/// 値を範囲 `min..=max` に収め、`step` の刻みに丸める（数でない値は `fallback`。`-0` は0にする）。
 /// 刻みの数を `step` で掛けず `1 / step` で割るので、1.3 が 1.3000001 になるような誤差が出ない。
 pub fn snap(value: f32, min: f32, max: f32, step: f32, fallback: f32) -> f32 {
     let value = if value.is_finite() { value } else { fallback };
@@ -148,7 +148,7 @@ impl DominantHand {
 /// `config.toml` の内容。トップレベルにはテーブルだけを置き、値はすべていずれかのテーブルに入れる。テーブルの名前は、
 /// その値を受け取って動作を変えるクレートの名前にする。ここに定義するのは、カーネルとその下位のクレートが読む設定だけで、
 /// アプリの設定はアプリのクレートが定義する。
-/// テーブルごとに構造体を 1 つ定義し、このフィールドにする。値をトップレベルに直接置くと、どのクレートの設定かをキーから
+/// テーブルごとに構造体を1つ定義し、このフィールドにする。値をトップレベルに直接置くと、どのクレートの設定かをキーから
 /// 判別できなくなるためである。この決まりはテスト（`every_top_level_key_is_a_crate_table`）で検査する。
 /// フィールドは `AGENT.md` のクレート一覧と同じ層の順に並べる。すべてのキーは省略可能で、未知のキーは無視する。
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
@@ -187,50 +187,50 @@ impl Default for VrTable {
     }
 }
 
-/// `[input]`: コントローラと手の入力。
+/// `[input]`: コントローラーとハンドトラッキング。
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct InputTable {
-    /// コントローラを持たない手（スケルタル入力）の判定しきい値とレーザーの揺れ抑制（`[input.hand]`）。書いたキーだけが変わり、
+    /// コントローラーを持たない手（骨格トラッキング入力）の判定しきい値とレーザーの揺れ抑制（`[input.hand]`）。書いたキーだけが変わり、
     /// ほかは既定値になる。画面での調整はここへテーブルごと書き戻される。
     pub hand: subsystems::input::HandTuning,
 }
 
-/// `[desktop]`: ミラーリング（デスクトップの画面・ウィンドウの配信）。
+/// `[desktop]`: ミラーリング（デスクトップのモニター・ウィンドウのキャプチャー）。
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct DesktopTable {
     /// 取得の上限 FPS（1〜240）。省略で `desktop::DEFAULT_FRAME_RATE`。画面での切り替えはここへ書き戻される。
     pub frame_rate: Option<u32>,
-    /// Windows のモニターの取り込み方式。
+    /// Windows のモニターのキャプチャー方式。
     pub monitor_capture: subsystems::desktop::MonitorCapture,
 }
 
-/// `[overlay]`: パネルの大きさ、レーザーとカーソル、空間の暗転。
+/// `[overlay]`: パネルのサイズ、レーザーとポインター、空間の暗転。
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct OverlayTable {
-    /// UI スケール: パネルの大きさの倍率（[`UI_SCALE_MIN`]〜[`UI_SCALE_MAX`]）。省略で等倍。画面での切り替えはここへ書き戻される。
+    /// UI スケール: パネルのサイズの倍率（[`UI_SCALE_MIN`]〜[`UI_SCALE_MAX`]）。省略で等倍。画面での切り替えはここへ書き戻される。
     pub ui_scale: Option<f32>,
-    /// レーザーの手ブレ抑え（0 = 抑えない 〜 1 未満。大きいほど強く、遅れる）。省略で既定値。
+    /// レーザーの手ブレ抑え（0 = 抑えない 〜 1未満。大きいほど強く、遅れる）。省略で既定値。
     pub pointer_smoothing: Option<f32>,
     /// 手ブレ抑えを緩める角度（度）。抑えたレーザーが手の向きからこれだけ遅れると抑えが半分になる。省略で既定値。
     pub pointer_release_deg: Option<f32>,
-    /// レーザーの見える長さ（m）。手元からこの長さで消える（カーソルが近ければその手前で消える）。省略で既定値。
+    /// レーザーの見える長さ（m）。手元からこの長さで消える（ポインターが近ければその手前で消える）。省略で既定値。
     pub laser_length: Option<f32>,
-    /// カーソルの大きさの倍率（[`CURSOR_SCALE_MIN`]〜[`CURSOR_SCALE_MAX`]）。省略で等倍。画面での切り替えはここへ書き戻される。
+    /// ポインターサイズの倍率（[`CURSOR_SCALE_MIN`]〜[`CURSOR_SCALE_MAX`]）。省略で等倍。画面での切り替えはここへ書き戻される。
     pub cursor_scale: Option<f32>,
     /// ダッシュボードを閉じている間も、レーザーがパネルを指している間はゲームへの入力を止めるか（ダッシュボードが出ている間は
     /// これによらず止める）。省略で `true`。画面での切り替えはここへ書き戻される。
     pub block_input: Option<bool>,
-    /// 空間全体の暗転幕の濃さ（黒の不透明度）。ダッシュボードの表示中に背景を暗くする度合いで、0 で暗くせず、1 で真っ黒になる。
+    /// 空間全体の暗転幕の濃さ（黒の不透明度）。ダッシュボードの表示中に背景を暗くする度合いで、0で暗くせず、1で真っ黒になる。
     /// 刻みは [`SCALE_STEP`]。省略で `overlay::VEIL`。画面での切り替えはここへ書き戻される。
     pub veil_opacity: Option<f32>,
-    /// 腕時計を見ているとみなす角度（度）。頭の正面から時計までの角度がこれより小さいと、見ていない間の暗い表示（AOD）から
-    /// 戻る。刻みは 5°（15°〜90°）。省略で `overlay::GAZE_ANGLE_DEG`。画面での切り替えはここへ書き戻される。
+    /// 手首の時計を見ているとみなす角度（度）。頭の正面から時計までの角度がこれより小さいと、見ていない間の暗い表示（AOD）から
+    /// 戻る。刻みは5°（15°〜90°）。省略で `overlay::GAZE_ANGLE_DEG`。画面での切り替えはここへ書き戻される。
     pub gaze_angle_deg: Option<f32>,
     /// UI の明るさ: 全パネルの色に掛ける倍率（[`BRIGHTNESS_MIN`]〜[`BRIGHTNESS_MAX`]、刻みは [`BRIGHTNESS_STEP`]）。
-    /// 省略で 1（そのまま）。画面での切り替えはここへ書き戻される。
+    /// 省略で1（そのまま）。画面での切り替えはここへ書き戻される。
     pub brightness: Option<f32>,
 }
 
@@ -242,7 +242,7 @@ pub struct KernelTable {
     pub dominant_hand: DominantHand,
     /// レーザーのエミュレート方式（`mouse` / `touch`）。省略でタッチ。設定画面には無く、書き戻されない。
     pub pointer_mode: Option<PointerMode>,
-    /// 距離 LOD の品質（0 = Off、1 = Low、2 = Mid、3 = High）。省略で 2。画面での切り替えはここへ書き戻される。
+    /// 距離 LOD の品質（0 = Off、1 = Low、2 = Mid、3 = High）。省略で2。画面での切り替えはここへ書き戻される。
     pub lod_quality: LodQuality,
 }
 
@@ -261,7 +261,7 @@ impl std::fmt::Display for Error {
     }
 }
 
-/// 設定ファイルのパス。ディレクトリが決定できなければ `None`。
+/// 設定ファイルのパス。ディレクトリーが決定できなければ `None`。
 pub fn path() -> Option<PathBuf> {
     os::config_dir().map(|d| d.join("config.toml"))
 }
@@ -270,7 +270,7 @@ pub fn parse(text: &str) -> Result<Config, Error> {
     toml::from_str(text).map_err(Error::Parse)
 }
 
-/// 設定ファイルを読み込む。ディレクトリが決定できない場合やファイルが存在しない場合は既定値を返す。
+/// 設定ファイルを読み込む。ディレクトリーが決定できない場合やファイルが存在しない場合は既定値を返す。
 pub fn load() -> Result<Config, Error> {
     let Some(path) = path() else {
         return Ok(Config::default());
@@ -388,10 +388,10 @@ impl Store {
         &self.path
     }
 
-    /// 書き込みを依頼する。実際の I/O はワーカーが行い、ワーカーが使えない場合はこのスレッドで同期的に行う。
+    /// 書き込みを要求する。実際の I/O はワーカーが行い、ワーカーが使えない場合はこのスレッドで同期的に行う。
     pub fn write(&self, table: &str, key: &str, value: impl Into<toml::Value>) {
         let value = value.into();
-        // 送る前に数える。ワーカーが保存を終える前に落ちても、flush が成功と扱わないようにする。
+        // 送る前にカウントする。ワーカーが保存を終える前に落ちても、`flush` が成功と扱わないようにする。
         self.progress.accepted.fetch_add(1, Ordering::SeqCst);
         if self
             .commands
@@ -402,15 +402,15 @@ impl Store {
         } else {
             return;
         }
-        // ワーカーが起動しなかった、または終了済みであれば、依頼したこのスレッドで保存する。
+        // ワーカーが起動しなかった、または終了済みであれば、要求したこのスレッドで保存する。
         if let Err(error) = save_at(&self.path, table, key, value) {
             self.fallback_failed.store(true, Ordering::SeqCst);
             warn_save_failed(&self.path, table, key, error);
         }
     }
 
-    /// それまでの依頼を最大 [`FLUSH_TIMEOUT`] まで待ち、前回の flush 以降に失敗がなければ true を返す。
-    /// ワーカーが応答しない場合は時間切れで false を返し、終了の処理が進むようにする。時間切れの場合、ワーカーに残っていた
+    /// それまでの要求を最大 [`FLUSH_TIMEOUT`] まで待ち、前回の `flush` 以降に失敗がなければ `true` を返す。
+    /// ワーカーが応答しない場合は時間切れで `false` を返し、終了の処理が進むようにする。時間切れの場合、ワーカーに残っていた
     /// 未保存の変更は失われる可能性がある。
     pub fn flush(&self) -> bool {
         self.flush_within(FLUSH_TIMEOUT)
@@ -522,7 +522,7 @@ fn copy_xattrs(destination: &Path, temp_path: &Path) {
 
     let source = c_path(destination);
     let target = c_path(temp_path);
-    // SAFETY: いずれも終端つきのパスで、バッファは呼び出しの間だけ使います。
+    // SAFETY: いずれも終端つきのパスで、バッファーは呼び出しの間だけ使用する。
     let listed = unsafe { libc::listxattr(source.as_ptr().cast(), std::ptr::null_mut(), 0) };
     if listed <= 0 {
         return;
@@ -546,7 +546,7 @@ fn copy_xattrs(destination: &Path, temp_path: &Path) {
     {
         let mut c_name = name.to_vec();
         c_name.push(0);
-        // SAFETY: 名前は一覧から得たもので、バッファは呼び出しの間だけ使います。
+        // SAFETY: 名前は一覧から得たもので、バッファーは呼び出しの間だけ使用する。
         let size = unsafe {
             libc::getxattr(
                 source.as_ptr().cast(),
@@ -560,7 +560,7 @@ fn copy_xattrs(destination: &Path, temp_path: &Path) {
             continue;
         }
         let mut value = vec![0u8; size as usize];
-        // SAFETY: `size` は属性値の大きさで、バッファはその分だけ確保しています。
+        // SAFETY: `size` は属性値の大きさで、バッファーはその分だけ確保している。
         let got = unsafe {
             libc::getxattr(
                 source.as_ptr().cast(),
@@ -574,7 +574,7 @@ fn copy_xattrs(destination: &Path, temp_path: &Path) {
             continue;
         }
         value.truncate(got as usize);
-        // SAFETY: 名前と値は一覧から得たもので、バッファは呼び出しの間だけ使います。
+        // SAFETY: 名前と値は一覧から得たもので、バッファーは呼び出しの間だけ使用する。
         let set = unsafe {
             libc::setxattr(
                 target.as_ptr().cast(),
@@ -612,7 +612,7 @@ fn copy_dacl(destination: &Path, temp_path: &Path) {
     let target = wide(temp_path);
     let mut descriptor = PSECURITY_DESCRIPTOR::default();
     let mut dacl: *mut ACL = std::ptr::null_mut();
-    // SAFETY: いずれも終端つきのパスで、バッファは呼び出しの間だけ使います。
+    // SAFETY: いずれも終端つきのパスで、バッファーは呼び出しの間だけ使用する。
     let result = unsafe {
         GetNamedSecurityInfoW(
             PCWSTR(source.as_ptr()),
@@ -658,7 +658,7 @@ fn copy_dacl(destination: &Path, temp_path: &Path) {
     }
 }
 
-/// `path` の設定ファイルのテーブル `table` の 1 つのキー `key` のみを書き換える（他のキーは保持する。ファイルやテーブルが
+/// `path` の設定ファイルのテーブル `table` の1つのキー `key` のみを書き換える（他のキーは保持する。ファイルやテーブルが
 /// 存在しなければ作成する）。既存のファイルが読み込めない・TOML として不正な場合は、上書きせずにエラーを返す。
 pub fn save_at(
     path: &Path,
@@ -745,7 +745,7 @@ fn write_atomic(
         copy_xattrs(&target, temp.path());
         #[cfg(unix)]
         copy_ownership(&target, temp.path());
-        // 継承された DACL を書き戻すと継承の印が外れ、同じ内容でも別のアクセス制御になる。元と違うときだけ引き継ぐ。
+        // 継承された DACL を書き戻すと継承フラグが外れ、同じ内容でも別のアクセス制御になる。元と違うときだけ引き継ぐ。
         #[cfg(windows)]
         if let Err(error) = access::check(file, temp.as_file()) {
             if error.kind() != io::ErrorKind::PermissionDenied {
@@ -820,7 +820,7 @@ smoothing = 0.2
         );
     }
 
-    /// カーネルが解釈しないテーブルは、中身を調べずに保持してアプリに渡す。
+    /// カーネルが解釈しないテーブルは、内容を調べずに保持してアプリに渡す。
     #[test]
     fn app_tables_are_kept_without_being_read() {
         let c = parse("[design]\ntheme = \"blue\"\n[overlay]\ncursor_scale = 1.5").unwrap();
@@ -929,7 +929,7 @@ key = 1
         let dir = std::env::temp_dir().join(format!("test-config-{}", std::process::id()));
         let path = dir.join("nested").join("config.toml");
         let read = || parse(&fs::read_to_string(&path).unwrap()).unwrap();
-        // ファイルもディレクトリも無くても作る。
+        // ファイルもディレクトリーも無くても作成する。
         save_at(&path, "overlay", "ui_scale", value(0.7f32)).unwrap();
         assert_eq!(read().overlay.ui_scale, Some(0.7));
         fs::write(
@@ -969,7 +969,7 @@ bold_text = true
         let _ = fs::remove_dir_all(&dir);
     }
 
-    /// テスト専用の設定ファイルを、排他的に作成したディレクトリの中に置くパスを返す。
+    /// テスト専用の設定ファイルを、排他的に作成したディレクトリーの中に置くパスを返す。
     fn exclusive_config(name: &str, initial: &str) -> (PathBuf, PathBuf) {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let dir = loop {
@@ -1059,7 +1059,7 @@ bold_text = true
         let (release, released) = mpsc::channel::<()>();
         let (exited_tx, exited) = mpsc::channel::<()>();
         let worker = thread::spawn(move || {
-            // 最初の依頼を受けたあと止まることで、応答しないファイルシステムを代わりに再現する。
+            // 最初のリクエストを受けたあと止まることで、応答しないファイルシステムを代わりに再現する。
             if receiver.recv().is_ok() {
                 let _ = released.recv();
             }
@@ -1224,7 +1224,7 @@ bold_text = true
         let (dir, path) = exclusive_config("xattrs", "[overlay]\nui_scale = 0.7\n");
         let mut c_path = path.as_os_str().as_bytes().to_vec();
         c_path.push(0);
-        // SAFETY: 終端つきのパスと属性名で、バッファは呼び出しの間だけ使います。
+        // SAFETY: 終端つきのパスと属性名で、バッファーは呼び出しの間だけ使用する。
         let set = unsafe {
             libc::setxattr(
                 c_path.as_ptr().cast(),
@@ -1238,7 +1238,7 @@ bold_text = true
             let _ = fs::remove_dir_all(&dir);
             return;
         }
-        // 一時ファイルの既定のグループと異なるグループへ変えられる場合に、引き継ぎを確かめる。
+        // 一時ファイルの既定のグループと異なるグループへ変更できる場合に、引き継ぎを確認する。
         let egid = unsafe { libc::getegid() };
         let status = fs::read_to_string("/proc/self/status").unwrap_or_default();
         let alt_gid = status
@@ -1257,7 +1257,7 @@ bold_text = true
             assert_eq!(fs::metadata(&path).unwrap().gid(), gid);
         }
         let mut value = [0u8; 16];
-        // SAFETY: 終端つきのパスと属性名で、バッファは呼び出しの間だけ使います。
+        // SAFETY: 終端つきのパスと属性名で、バッファーは呼び出しの間だけ使用する。
         let got = unsafe {
             libc::getxattr(
                 c_path.as_ptr().cast(),
@@ -1514,7 +1514,7 @@ bold_text = true
         }
         let path = dir.path().join("config.toml");
         fs::write(&path, "[ui]\ntooltips = true\n").unwrap();
-        // マスクも含めてモードに合わせる（0640 ならマスクは rw-）。
+        // マスクも含めてモードに合わせる（`0640` ならマスクは `rw-`）。
         fs::set_permissions(&path, fs::Permissions::from_mode(0o640)).unwrap();
         save_at(&path, "ui", "tooltips", false).unwrap();
         assert_eq!(

@@ -4,8 +4,8 @@ import { CornerNotch, NOTCH_GAP, type NotchCorner, refreshNotch } from "@/layout
 import { cx } from "@/ui/variants";
 
 /**
- * 角に置くボタンの位置。本文の窓の角から、凹みの円の中心（styles.css の --notch-center）にボタンの中心が来る距離だけ
- * 内側に置く。窓（本文のカード）の角を基準にする親の中に置く
+ * 角に配置するボタンの位置。本文カードの角から、ノッチの円の中心（styles.css の `--notch-center`）にボタンの中心が来る距離だけ
+ * 内側に配置する。本文カードの角を基準にする親要素の中に配置する
  */
 export const CORNER_POSITION: Record<NotchCorner, string> = {
   "top-left":
@@ -17,7 +17,7 @@ export const CORNER_POSITION: Record<NotchCorner, string> = {
 };
 
 /**
- * ホバーで伸びるボタンを包む箱の幅。ボタンの大きさに、伸びた分（--extend。cornerMotion が書く）を足す。大きさの変化の軸は、角の側の円の中心
+ * ホバーで伸びるボタンを包むラッパーの幅。ボタンのサイズに、伸びた分（`--extend`。`cornerMotion` が設定）を足す。サイズ変化の軸は角側の円の中心
  */
 export const STRETCH_SLOT = {
   className: "w-[calc(var(--notch-button)+var(--extend,0px))]",
@@ -25,14 +25,14 @@ export const STRETCH_SLOT = {
 };
 
 /**
- * 角の箱。左上と右上は、画面に固定した本文の窓（外枠 __root と同じ箱）にする。右下は、本文のカードの直後に置いた高さ 0 の箱を、
- * 窓の下端に張り付かせる（sticky）。ページの末尾では、カードの下端で止まり、カードと一緒に上がる
+ * 角のコンテナ。左上と右上は、ビューポートに固定した本文カード領域（外枠 `__root` と同じ領域）にする。右下は、本文カードの直後に配置した高さ0のコンテナを
+ * ビューポートの下端に追従させる（`sticky`）。ページの末尾では、カードの下端で止まり、カードと一緒に上がる
  */
 const BOX: Record<NotchCorner, string> = {
   "top-left": "fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter)",
   "top-right": "fixed inset-x-0 top-(--frame-top) bottom-(--frame-gutter)",
-  // 角の外へ離れた登場前の姿（cornerMotion の SHIFT）は、この箱の外（外枠の上）へも出る。横のはみ出しは、ページ全体を囲む箱
-  // （__root の isolate）が画面の幅で切る。ここで切ると、箱（本文の幅）の端でボタンが見切れる
+  // 角の外へ離れた登場前の位置（cornerMotion の SHIFT）はこのコンテナの外（外枠の上）へも出る。横のはみ出しは、ページ全体を囲むコンテナ
+  // （__root の isolate）がビューポート幅でクリップする。ここでクリップすると、コンテナ（本文の幅）の端でボタンが見切れる
   "bottom-right": "sticky bottom-(--frame-gutter) h-0",
 };
 
@@ -46,8 +46,8 @@ type Props = Omit<ComponentProps<"div">, "ref"> & {
 };
 
 /**
- * 本文の窓の角に、ボタンを 1 つと、その形の凹み（CornerNotch）を置く。幅は本文のカードと同じ。箱の外は操作を通す。
- * 凹みはボタンの下に重ね、ボタンの位置と大きさに合わせて描き直される（cornerMotion）
+ * 本文カードの角に、ボタンを1つとその形状のノッチ（CornerNotch）を配置する。幅は本文カードと同じ。コンテナ外はポインター操作を透過する。
+ * ノッチはボタンの下に重ね、ボタンの位置とサイズに合わせて再描画される（cornerMotion）
  */
 export function CornerSlot({ corner, slotRef, className, row, children, ...rest }: Props) {
   const box = useRef<HTMLDivElement>(null);

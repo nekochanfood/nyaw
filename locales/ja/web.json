@@ -1,7 +1,7 @@
 {
   "meta": {
     "title": "SteamVR と OpenXR のための VR オーバーレイ",
-    "description": "ヘッドセットを着けたまま、ウィンドウをミラーリングして、通知の確認やメディアの操作を行います。",
+    "description": "ヘッドセットを着けたまま、ウィンドウをミラーリングしたり、通知を確認したり、メディアを操作したりできます。",
     "download_title": "ダウンロード",
     "download_description": "nyaw を Windows か Linux にインストールして、SteamVR か OpenXR ランタイムと一緒に起動します。",
     "not_found_title": "ページが見つかりません",
@@ -34,11 +34,11 @@
     "mission_body": "nyaw は誰でも無料で使えます。ソースコードを公開しており、ライセンスに従って改変や再配布もできます。",
     "vision_label": "目指すこと",
     "vision_heading": "使い慣れた環境で VR を楽しめるように",
-    "vision_body": "nyaw は、OS やランタイム、ウィンドウマネージャーの違いにかかわらず、普段使っている PC 環境で VR オーバーレイを使えるようにすることを目指しています。",
+    "vision_body": "普段お使いの OS、ランタイム、ウィンドウマネージャーを変えずに、VR オーバーレイを使えるようにするのが目標です。",
     "platforms": "対応する環境",
     "support_label": "開発への参加",
     "support_heading": "nyaw の開発を支えるには",
-    "support_body": "nyaw は個人で開発しています。不具合の報告や改善の提案、開発への参加、寄付を通じて、開発を支援できます。",
+    "support_body": "nyaw は個人で開発しています。不具合を見つけたら、ぜひお知らせください。改善案もお待ちしています。コードの提供や寄付も歓迎します。",
     "support_more": "寄付する",
     "highlights_heading": "nyaw の主な機能",
     "highlights_prev": "前の特徴",
@@ -50,9 +50,9 @@
     "highlight_wrist_title": "手首で時刻を確認",
     "highlight_wrist_body": "手首を見るだけで、ヘッドセットを着けたまま時刻を確認できます。文字盤のデザインや色は、好みに合わせて選べます。",
     "highlight_forward_title": "ゲームに画像や文字を送る",
-    "highlight_forward_body": "映した画面で文字や画像、ファイルをつかんでパネルの外へ動かし、そのまま VR ゲームへ送れます。",
+    "highlight_forward_body": "ミラーリングした画面で文字や画像、ファイルをつかみ、画面の外へ動かして VR ゲームに送ります。",
     "highlight_plugins_title": "プラグインで機能を追加",
-    "highlight_plugins_body": "プラグインでダッシュボードに新しい画面を追加したり、手首の時計に好きな文字盤を追加したりできます。"
+    "highlight_plugins_body": "プラグインを追加すると、ダッシュボードで新しい画面を使ったり、手首の時計で新しい文字盤を選んだりできます。"
   },
   "footer": {
     "licence": "MPL-2.0 ライセンス",

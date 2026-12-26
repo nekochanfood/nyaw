@@ -16,7 +16,7 @@ export function RowButton({ show, children }: { show: boolean; children: ReactNo
   if (show && kept !== children) setKept(children);
   const present = kept !== null;
   const ref = useRef<HTMLDivElement>(null);
-  // 出ている度合い（0 で上辺の外、1 で定位置）。途中で向きが変わったら、今の所から戻す
+  // 表示の進行度（0で上辺の外、1で定位置）。途中で向きが変わったら、現在の位置から戻す
   const progress = useRef({ shown: 0 });
 
   useLayoutEffect(() => {

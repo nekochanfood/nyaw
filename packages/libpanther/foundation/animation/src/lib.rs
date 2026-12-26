@@ -1,5 +1,5 @@
-//! アニメーションの仕組み。animato をラップし、長さと緩急の組（[`Curve`]）に沿って値を動かす。
-//! 長さや緩急の値は持たない。どの動きにどの値を使うかは、使う側が決める。
+//! アニメーションの仕組み。`animato` をラップし、長さとイージングのペア（[`Curve`]）に沿って値を動かす。
+//! 長さやイージングの値は持たない。どのアニメーションにどの値を使うかは、呼び出し側が決める。
 
 use std::{
     cell::Cell,
@@ -12,9 +12,9 @@ thread_local! {
     static REDUCED: Cell<bool> = const { Cell::new(false) };
 }
 
-/// 動きを止める（このスレッドのみ）。真の間、すべての長さ（[`Curve::duration_ms`]、[`scaled`]）が 0 になり、
-/// [`Animation`]・[`Transition`] は始めた時点で終わった状態になる。長さをこのクレートから受け取る動きは、
-/// 呼び出し側が設定を見なくても止まる。フレームループのスレッドで、設定の値に合わせて呼ぶ。
+/// アニメーションを無効化する（このスレッドのみ）。`true` の間、すべての再生時間（[`Curve::duration_ms`]、[`scaled`]）が0になり、
+/// [`Animation`]・[`Transition`] は開始時点で完了状態になる。再生時間をこのクレートから受け取るアニメーションは、
+/// 呼び出し側が設定を参照しなくても停止する。フレームループのスレッドで、設定値に合わせて呼ぶ。
 pub fn set_reduced(on: bool) {
     REDUCED.set(on);
 }
@@ -24,13 +24,13 @@ pub fn reduced() -> bool {
     REDUCED.get()
 }
 
-/// 長さ `ms`（ミリ秒）を、動きを止めているなら 0 にして返す。[`Curve`] を通さない長さは、これを通す。
+/// 再生時間 `ms`（ミリ秒）を、アニメーション無効時は0にして返す。[`Curve`] を通さない再生時間は、これを通す。
 pub fn scaled(ms: u64) -> u64 {
     if reduced() { 0 } else { ms }
 }
 
-/// 開始から `elapsed` 経った時点の、長さ `ms`（ミリ秒）に対する進行度（0 以上。1 以上で終了）。動きを止めているなら、
-/// 長さが 0 なので常に 1。長さを割る計算を自分で書かず、これを使う。
+/// 開始から `elapsed` 経過時点の、再生時間 `ms`（ミリ秒）に対する進行度（0以上。1以上で完了）。アニメーション無効時は、
+/// 再生時間が0なので常に1。除算を直接書かず、これを使う。
 pub fn progress(elapsed: Duration, ms: u64) -> f32 {
     match scaled(ms) {
         0 => 1.0,
@@ -38,12 +38,12 @@ pub fn progress(elapsed: Duration, ms: u64) -> f32 {
     }
 }
 
-/// 動きの間の待ち時間 `d`（段階的に出すときの間隔など）。動きを止めている間は 0。
+/// アニメーション間の待機時間 `d`（段階的に表示する際の間隔など）。アニメーション無効時は0。
 pub fn scaled_duration(d: Duration) -> Duration {
     if reduced() { Duration::ZERO } else { d }
 }
 
-/// 緩急。名前の由来と形は https://easings.net を参照する。
+/// イージング。名前の由来と形は https://easings.net を参照する。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Ease {
     OutQuad,
@@ -56,7 +56,7 @@ pub enum Ease {
     OutBack,
     /// わずかに引いてから動き出す（[`Ease::OutBack`] の逆再生）。
     InBack,
-    /// 3 次ベジェ曲線（CSS の `cubic-bezier` と同じ 4 つの値）。
+    /// 3次ベジェ曲線（CSS の `cubic-bezier` と同じ4つの値）。
     Bezier(f32, f32, f32, f32),
 }
 
@@ -75,7 +75,7 @@ impl From<Ease> for Easing {
     }
 }
 
-/// 1 つの動きの長さと緩急。
+/// 1つのアニメーションの再生時間とイージング。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Curve {
     ms: u64,
@@ -83,12 +83,12 @@ pub struct Curve {
 }
 
 impl Curve {
-    /// 長さ `ms`（ミリ秒）と緩急 `ease` の動き。
+    /// 再生時間 `ms`（ミリ秒）とイージング `ease` のアニメーション。
     pub const fn new(ms: u64, ease: Ease) -> Self {
         Self { ms, ease }
     }
 
-    /// この動きの長さ（ms）。動きを止めている間（[`set_reduced`]）は 0。
+    /// このアニメーションの再生時間（ms）。アニメーション無効時（[`set_reduced`]）は0。
     pub fn duration_ms(self) -> u64 {
         scaled(self.ms)
     }
@@ -103,7 +103,7 @@ impl Curve {
         progress(elapsed, self.ms)
     }
 
-    /// 進行度 `p`（0..=1）に緩急を適用した値を返す。長さは呼び出し側が管理する（色の遷移や波紋など）。
+    /// 進行度 `p`（0..=1）にイージングを適用した値を返す。再生時間は呼び出し側が管理する（色の遷移や波紋など）。
     pub fn ease(self, p: f32) -> f32 {
         Easing::from(self.ease).apply(p)
     }
@@ -151,7 +151,7 @@ impl Animation {
 }
 
 /// `Animation` と異なり毎フレームの `advance` が不要で、開始時刻と現在時刻から値を算出する。呼び出し側は `Instant::now()` を渡すだけでよい。
-/// 遷移中（`at` の第 2 返り値が `true`）は毎フレームの再描画が必要。
+/// 遷移中（`at` の第2返り値が `true`）は毎フレームの再描画が必要。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Transition {
     from: f32,
@@ -185,7 +185,7 @@ impl Transition {
         self.to
     }
 
-    /// 現在の値から `to` へ `curve` で遷移を開始する。遷移先が同一なら何もしない。`animated` が偽なら即座に完了する。
+    /// 現在の値から `to` へ `curve` で遷移を開始する。遷移先が同一なら何もしない。`animated` が `false` なら即座に完了する。
     pub fn go(&mut self, to: f32, curve: impl Into<Curve>, now: Instant, animated: bool) {
         if self.to == to {
             return;
@@ -257,7 +257,7 @@ mod tests {
         let a = Animation::new(0.0, 1.0, SPRING);
         assert!(a.is_done() && a.value() == 1.0);
 
-        // `animated` が真でも、始まらない。動いている途中のものも、止めた時点で終わる。
+        // `animated` が `true` でも開始しない。遷移途中のものも、無効化した時点で完了する。
         let now = Instant::now();
         let mut t = Transition::rest(0.0);
         t.go(1.0, OUT, now, true);

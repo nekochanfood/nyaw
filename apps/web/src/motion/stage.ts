@@ -1,18 +1,18 @@
 import type { AnyRouter } from "@tanstack/react-router";
 
 /*
-  ページの出入りの順番を支える部品。PageTransition は、読み込み画面 → ページのフェードイン、の順に進め、遷移のときは
-  フェードアウト → 次のページの描画が落ち着くのを待つ（waitSettled）→ フェードイン、と進める。
+  ページ遷移の順序を制御するモジュール。`PageTransition` は、読み込み画面 → ページのフェードインの順に進め、
+  ページ遷移時はフェードアウト → 次ページの描画収束待ち（`waitSettled`）→ フェードインの順に進める。
 */
 
-/** これを超えたら、落ち着いていなくてもフェードインする（読み込みが遅いときに空白のまま待たせない） */
+/** これを超えたら、収束していなくてもフェードインする（読み込みが遅いときに空白のまま待たせない） */
 const MAX_WAIT_MS = 2000;
-/** 平常の間隔のフレームがこれだけ続いたら、落ち着いたとみなす */
+/** 平常の間隔のフレームがこれだけ続いたら、収束したとみなす */
 const QUIET_FRAMES = 3;
 
 /**
- * 次のページの描画が落ち着くまで待つ。ルーターの読み込みが終わり、フレームの間隔が数フレーム続けて
- * 平常に戻ったら解決する。描画し直しや遅延読み込みがフェードインに重なると、フレームが落ちる。
+ * 次のページの描画が収束するまで待つ。ルーターの読み込みが完了し、フレーム間隔が数フレーム続けて
+ * 平常に戻ったら解決する。再描画や遅延読み込みがフェードインに重なると、フレームが落ちる。
  */
 export function waitSettled(router: AnyRouter, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
@@ -22,7 +22,7 @@ export function waitSettled(router: AnyRouter, signal: AbortSignal): Promise<voi
     let quiet = 0;
     const tick = (now: number) => {
       if (signal.aborted) return;
-      // 最初の 1 回は呼び出しからの時間なので、間隔には数えない
+      // 最初の1回は呼び出しからの経過時間なので、フレーム間隔にはカウントしない
       const dt = last < 0 ? Infinity : now - last;
       last = now;
       min = Math.min(min, dt);

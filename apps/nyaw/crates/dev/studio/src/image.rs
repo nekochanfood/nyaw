@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-/// 絵（RGBA。アルファは乗算しない）
+/// 画像（RGBA。アルファは乗算しない）
 #[derive(Clone, Debug, PartialEq)]
 pub struct Image {
     pub width: u32,
@@ -11,12 +11,12 @@ pub struct Image {
 }
 
 impl Image {
-    /// 透明な絵
+    /// 透明な画像
     pub fn new(width: u32, height: u32) -> Self {
         Self::filled(width, height, [0; 4])
     }
 
-    /// 一色の絵
+    /// 一色の画像
     pub fn filled(width: u32, height: u32, rgba: [u8; 4]) -> Self {
         Self {
             width,
@@ -25,7 +25,7 @@ impl Image {
         }
     }
 
-    /// (x, y) の画素
+    /// `(x, y)` のピクセル
     pub fn pixel(&self, x: u32, y: u32) -> [u8; 4] {
         let i = ((y * self.width + x) * 4) as usize;
         self.rgba[i..i + 4].try_into().unwrap()
@@ -36,7 +36,7 @@ impl Image {
         self.rgba[i..i + 4].copy_from_slice(&rgba);
     }
 
-    /// 長いほうの辺を `side` 画素にする（縦横比は保つ）。
+    /// 長い方の辺を `side` ピクセルにする（縦横比は保つ）。
     pub fn fit(&self, side: u32) -> Image {
         let (w, h) = (self.width as f32, self.height as f32);
         let scale = side as f32 / w.max(h);
@@ -90,12 +90,12 @@ impl Image {
         }
     }
 
-    /// 描かれた（透明でない画素のある）いちばん左の列。何も描かれていなければ `None`
+    /// 描画された（透明でないピクセルのある）一番左の列。何も描画されていなければ `None`
     pub fn drawn_left(&self) -> Option<u32> {
         (0..self.width).find(|&x| (0..self.height).any(|y| self.pixel(x, y)[3] > 0))
     }
 
-    /// PNG で書き出す（フォルダがなければ作る）。
+    /// PNG で書き出す（ディレクトリーがなければ作成する）。
     pub fn write_png(&self, path: &Path) -> Result<(), String> {
         let fail = |e: &dyn std::fmt::Display| format!("{}: {e}", path.display());
         if let Some(dir) = path.parent() {
@@ -143,8 +143,8 @@ pub fn color(hex: &str) -> Result<[u8; 3], String> {
     }
 }
 
-/// `frames`（`density` 倍の画素で描いたパネルの絵）のうち、等倍の絵 `texture` と同じ絵。大きさの合うものの中から、
-/// 間引いた画素がいちばん近いものを選ぶ。
+/// `frames`（`density` 倍のピクセルで描画したパネルの画像）のうち、等倍の画像 `texture` と同じ画像。大きさの合うものの中から、
+/// 間引いたピクセルが最も近いものを選ぶ。
 pub fn sharp_of<'a>(frames: &'a [Image], texture: &Image, density: u32) -> Option<&'a Image> {
     let (w, h) = (texture.width, texture.height);
     let sized = frames
@@ -176,7 +176,7 @@ mod tests {
         image.set_pixel(0, 0, [255, 0, 0, 255]);
         image.set_pixel(1, 0, [0, 0, 255, 255]);
         let one = image.shrink(1, 1);
-        // 透明な画素の色（黒）は混ぜない。アルファは面積の平均
+        // 透明なピクセルの色（黒）は混ぜない。アルファは面積の平均
         assert_eq!(one.rgba, vec![128, 0, 128, 128]);
         let empty = Image::new(2, 2).shrink(1, 1);
         assert_eq!(empty.rgba, vec![0, 0, 0, 0]);

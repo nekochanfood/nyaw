@@ -13,7 +13,7 @@ def stick_pivot(path):
     """Touch Plus の motion.center は OBJ の球状の根元とずれる。根元の球を当てはめる。"""
     vertices = np.array([line.split()[1:4] for line in Path(path).read_text().splitlines()
                          if line.startswith("v ")], dtype=float)
-    # 右手の軸は X に直交し、天面の傾きは 53 度。頂点列の隙間で根元とキャップを分ける。
+    # 右手の軸は X に直交し、天面の傾きは53度。頂点列の隙間で根元とキャップを分ける。
     tilt = np.deg2rad(53)
     height = vertices @ [0, np.sin(tilt), -np.cos(tilt)]
     ordered = np.argsort(height)

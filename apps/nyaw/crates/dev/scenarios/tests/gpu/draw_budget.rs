@@ -1,5 +1,5 @@
-//! 描き直しの重いパネルが同時に動くとき、1 フレームに重ねて描かず、どのパネルも動き続けることを、本番のフレームループで
-//! 確かめる。`cargo test -p scenarios --test gpu -- --ignored draw_budget`
+//! 再描画の重いパネルが同時に動くとき、1フレームに重ねて描画せず、どのパネルも動き続けることを、本番のフレームループで
+//! 確認する。`cargo test -p scenarios --test gpu -- --ignored draw_budget`
 use crate::common;
 
 use std::{
@@ -13,10 +13,10 @@ use kernel::{Config, Kernel, Pose, Vec2, VrBackend, vr::Quat, vr::Vec3};
 use ui::PanelSpec;
 
 const PANELS: usize = 4;
-/// 1 枚の描画に掛ける時間。90Hz の 1 フレーム（11.1ms）に 2 枚は収まらない。
+/// 1枚の描画に掛ける時間。90Hz の1フレーム（11.1ms）に2枚は収まらない。
 const COST: Duration = Duration::from_millis(6);
 /// あるパネルが次に描かれるまでに、ほかのパネルが描いてよい回数。時間でなく回数で見るので、遅い PC でも結果は変わらない。
-/// 順番に描けば `PANELS - 1` 回で、遠くの 1 枚は間引かれるフレームの分だけ多い。
+/// 順番に描画すれば `PANELS - 1` 回で、遠くの1枚は間引かれるフレームの分だけ多い。
 const MAX_WAIT: usize = PANELS * 4;
 
 /// 描いたパネルと、描き始めた時刻、何フレーム目か（`common::FRAMES`）。
@@ -31,7 +31,7 @@ impl Render for Heavy {
         design::drive::keep_drawing(window, cx);
         let mut renders = self.1.lock().unwrap();
         renders.push((self.0, start, common::FRAMES.load(Ordering::Relaxed)));
-        // 毎回違う絵にして、読み戻しと送出も通す。
+        // 毎回違う画像にして、リードバックと送出も通す。
         let x = (renders.len() % 300) as f32;
         div()
             .size_full()
@@ -49,7 +49,7 @@ pub fn main() -> ExitCode {
     let renders = Renders::default();
     let panels = (0..PANELS)
         .map(|id| {
-            // 最後の 1 枚は遠くに置き、距離によるフレームの間引きも通す。
+            // 最後の1枚は遠くに置き、距離によるフレームの間引きも通す。
             let away = if id == PANELS - 1 { 5.0 } else { 1.0 };
             let (col, row) = ((id % 2) as f32, (id / 2) as f32);
             let pose = Pose::new(
@@ -86,7 +86,7 @@ pub fn main() -> ExitCode {
 }
 
 fn scenario(renders: &Renders) {
-    // 起動と、時間の見積もりのない最初の描画を除く。ウィンドウは、開いたときに上限によらず 1 回ずつ描かれる。起動に掛かる時間は
+    // 起動と、時間の見積もりのない最初の描画を除く。ウィンドウは、開いたときに上限によらず1回ずつ描画される。起動に掛かる時間は
     // PC によって違うので、どのパネルも数回描かれるまで待つ。
     let start = Instant::now();
     let settled = || {

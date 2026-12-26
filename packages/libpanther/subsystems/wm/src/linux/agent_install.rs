@@ -1,6 +1,6 @@
 //! GNOME Shell のエージェント（`agents/gnome` の拡張）の導入。
 //!
-//! 拡張のファイルはアプリのバイナリに埋め込み、利用者の拡張のディレクトリ（`$XDG_DATA_HOME/gnome-shell/extensions/`）へ
+//! 拡張のファイルはアプリのバイナリに埋め込み、ユーザーの拡張のディレクトリー（`$XDG_DATA_HOME/gnome-shell/extensions/`）へ
 //! 置く。root が要らないので、AppImage と tar.gz でも、パッケージ（deb、rpm、pkg.tar.zst）でも同じ手順になる。
 //! 埋め込むので、アプリと拡張の版は食い違わない。名前はアプリの識別情報から作り、アプリごとに別の拡張になる。
 //!
@@ -17,7 +17,7 @@ use std::{
 use super::{desktop_is, gnome, run_timed, wayland};
 use crate::agent::{Enabled, State};
 
-/// 拡張の名前（`metadata.json` の `uuid`。拡張のディレクトリの名前でもある）。D-Bus の名前から最後の要素を除き、
+/// 拡張の名前（`metadata.json` の `uuid`。拡張のディレクトリーの名前でもある）。D-Bus の名前から最後の要素を除き、
 /// ドメインの順に戻したものを `@` の後に付ける（`io.github.<所有者>.<アプリ>` は `<所有者>.github.io`）。
 fn uuid_of(app: &os::AppInfo) -> String {
     let domain: Vec<_> = app.bus.rsplit('.').skip(1).collect();
@@ -29,7 +29,7 @@ fn uuid() -> &'static str {
     &UUID
 }
 
-/// 拡張のファイル。導入先の `<uuid>/` の直下に置く（拡張は `interface.xml` を自分のディレクトリから読む）。
+/// 拡張のファイル。導入先の `<uuid>/` の直下に置く（拡張は `interface.xml` を自分のディレクトリーから読む）。
 static FILES: LazyLock<[(&str, String); 3]> = LazyLock::new(|| files_of(&os::app()));
 
 fn files_of(app: &os::AppInfo) -> [(&'static str, String); 3] {
@@ -90,14 +90,14 @@ pub(crate) fn state() -> State {
     classify(files, running, enabled)
 }
 
-/// `enabled` は、置いてある拡張が有効になっているか（確かめられなければ `None`）。
+/// `enabled` は、置いてある拡張が有効になっているか（確認できなければ `None`）。
 fn classify(files: Files, running: bool, enabled: Option<bool>) -> State {
     match files {
         Files::Missing => State::NotInstalled,
         Files::Different => State::Outdated { running },
         Files::Current if running => State::Running,
         Files::Current if enabled == Some(false) => State::NotEnabled,
-        // 有効かどうかを確かめられないときは、再ログインを待つ状態として扱う。
+        // 有効かどうかを確認できないときは、再ログインを待つ状態として扱う。
         Files::Current => State::Installed,
     }
 }
@@ -115,7 +115,7 @@ pub(crate) fn install() -> io::Result<Enabled> {
     Ok(enable(&Gsettings))
 }
 
-/// 拡張のディレクトリ。GNOME Shell は `GLib.get_user_data_dir()`（`$XDG_DATA_HOME`）の下を探す。
+/// 拡張のディレクトリー。GNOME Shell は `GLib.get_user_data_dir()`（`$XDG_DATA_HOME`）の下を探す。
 fn extensions_dir() -> Option<PathBuf> {
     extensions_dir_in(std::env::var_os("XDG_DATA_HOME"), std::env::var_os("HOME"))
 }
@@ -151,8 +151,8 @@ fn files_in(dir: &Path) -> Files {
 }
 
 /// `dir` に拡張のファイルを置く。違うファイルだけを、一時ファイルを経て置き換える（読み込み中の Shell が
-/// 書きかけのファイルを読まないようにする）。途中で失敗したら、置き換え済みのファイルを元に戻す（古い版と
-/// 新しい版が混ざった状態を、Shell が読み込まないようにする）。元に戻すときに内容を書き直さなくて済むよう、
+/// 書きかけのファイルを読まないようにする）。途中で失敗したら、置き換え済みのファイルを元に戻す（古いバージョンと
+/// 新しいバージョンが混ざった状態を、Shell が読み込まないようにする）。元に戻すときに内容を書き直さなくて済むよう、
 /// 置き換える前のファイルは、ハードリンク（できなければ複製）のバックアップとして残し、成功したときに消す。
 fn write_files(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)?;
@@ -224,7 +224,7 @@ fn replace(path: &Path, content: &[u8]) -> io::Result<()> {
     })
 }
 
-/// `org.gnome.shell` の設定の読み書き（テストでは、利用者の dconf に触れないよう差し替える）。
+/// `org.gnome.shell` の設定の読み書き（テストでは、ユーザーの dconf に触れないよう差し替える）。
 trait Settings {
     /// `gsettings get org.gnome.shell <key>` の出力。
     fn get(&self, key: &str) -> Option<String>;
@@ -250,7 +250,7 @@ impl Settings for Gsettings {
     }
 }
 
-/// 書いた直後に読み直して、足した名前が残っているかを確かめる回数の上限。
+/// 書いた直後に再読み込みして、足した名前が残っているかを確認する回数の上限。
 const ATTEMPTS: usize = 3;
 
 /// 設定の一覧（`enabled-extensions` など）。読めなければ `None`。
@@ -270,7 +270,7 @@ fn is_enabled(settings: &impl Settings) -> Option<bool> {
 }
 
 /// 一覧の `key` に、名前が入るか（`present`）、外れるように書く。すでにそうなっていれば書かない。
-/// 書いた後に読み直し、ほかの書き手に上書きされていたら、読み直してやり直す
+/// 書いた後に再読み込みし、ほかの書き手に上書きされていたら、再読み込みして再試行する
 /// （`gsettings` は読み書きを一度に行えないので、完全には防げない）。
 fn settle(settings: &impl Settings, key: &str, present: bool) -> bool {
     for _ in 0..ATTEMPTS {
@@ -289,12 +289,12 @@ fn settle(settings: &impl Settings, key: &str, present: bool) -> bool {
             return false;
         }
     }
-    // 最後に書いた結果を確かめる。
+    // 最後に書いた結果を確認する。
     read_list(settings, key).is_some_and(|l| l.iter().any(|n| n == uuid()) == present)
 }
 
 fn enable(settings: &impl Settings) -> Enabled {
-    // 利用者が、ユーザーの拡張をすべて無効にしているときは、その選択を変えない。
+    // ユーザーが、ユーザーの拡張をすべて無効にしているときは、その選択を変えない。
     match settings
         .get("disable-user-extensions")
         .as_deref()
@@ -316,7 +316,7 @@ fn enable(settings: &impl Settings) -> Enabled {
 }
 
 /// GVariant の文字列の配列の文字列表記（`['a', 'b']`、空は `@as []`）を読む。読めなければ `None`
-/// （読めないものを書き戻して、利用者の設定を壊さない）。
+/// （読めないものを書き戻して、ユーザーの設定を壊さない）。
 fn parse_list(text: &str) -> Option<Vec<String>> {
     let text = text.trim();
     let text = text.strip_prefix("@as").map_or(text, str::trim_start);
@@ -415,7 +415,7 @@ mod tests {
         assert!(interface.contains(r#"<interface name="io.github.owner.MyApp.Agent1">"#));
         assert!(!extension.contains("@BUS@") && !interface.contains("@BUS@"));
         let names: Vec<_> = FILES.iter().map(|(n, _)| *n).collect();
-        // 拡張は、ディレクトリの直下の extension.js と metadata.json で読み込まれ、interface.xml を自分で読む。
+        // 拡張は、ディレクトリーの直下の `extension.js` と `metadata.json` で読み込まれ、`interface.xml` を自分で読む。
         assert_eq!(names, ["extension.js", "metadata.json", "interface.xml"]);
     }
 
@@ -508,7 +508,7 @@ mod tests {
             classify(Files::Current, false, Some(true)),
             State::Installed
         );
-        // 確かめられないときは、再ログインを待つ状態として扱う。
+        // 確認できないときは、再ログインを待つ状態として扱う。
         assert_eq!(classify(Files::Current, false, None), State::Installed);
     }
 
@@ -708,8 +708,8 @@ mod tests {
         let root = temp_dir("rollback");
         let dir = root.join(UUID);
         write_files(&dir).unwrap();
-        // 三つとも古い版にして、最後のファイル（interface.xml）の置き換えだけを失敗させる
-        // （同名のディレクトリがあると、置き換えられない）。
+        // 三つとも古いバージョンにして、最後のファイル（`interface.xml`）の置き換えだけを失敗させる
+        // （同名のディレクトリーがあると、置き換えられない）。
         fs::write(dir.join("extension.js"), "old-js").unwrap();
         fs::write(dir.join("metadata.json"), "old-meta").unwrap();
         fs::remove_file(dir.join("interface.xml")).unwrap();

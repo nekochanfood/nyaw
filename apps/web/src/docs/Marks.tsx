@@ -4,28 +4,28 @@ import { Digit } from "@/docs/Digit";
 import { scrollToAnchor } from "@/motion/useSmoothScroll";
 
 /*
-  絵（Shot）に振る番号の部品: 絵の上に重ねる SVG のバッジ（MarkBadge）、尾（MarkTail）、丸（MarkRing）と、
-  それを並べる層（MarkLayer）、本文の中の同じ見た目のバッジ（Mark）
+  画像（Shot）に振る番号のコンポーネント: 画像の上に重ねる SVG のバッジ（MarkBadge）、テール（MarkTail）、リング（MarkRing）と、
+  それを並べるレイヤー（MarkLayer）、本文中の同じ見た目のバッジ（Mark）
 */
 
-/** 番号の丸の色（背景は進み具合の色、数字はカードの色）。絵の上のバッジ（SVG）と本文のバッジ（[`Mark`]）で同じにする */
+/** 番号円の色（背景は進み具合の色、数字はカードの色）。画像上のバッジ（SVG）と本文のバッジ（[`Mark`]）で統一する */
 const MARK_FILL = "var(--progress)";
 const MARK_TEXT = "var(--card)";
 
-/** studio が撮るパネルの絵が、パネルの外に持つ余白（影の分。絵の画素）。バッジはこの余白の中から外側へ置く */
+/** studio が書き出すパネル画像が、パネルの外に持つ余白（影の分。画像のピクセル）。バッジはこの余白の中から外側へ配置する */
 const PANEL_MARGIN = 24;
-/** バッジとパネルの縁との間を空ける幅（絵の画素） */
+/** バッジとパネルの縁との間を空ける幅（画像のピクセル） */
 const MARK_GAP = 10;
-/** パネルの縁から、バッジの内側の端までの位置（絵の画素。絵の縁から内側へ） */
+/** パネルの縁から、バッジの内側の端までの位置（画像のピクセル。画像の縁から内側へ） */
 const EDGE = PANEL_MARGIN - MARK_GAP;
 
 type Side = "top" | "bottom" | "left" | "right";
 
 /**
- * 絵に振る番号: 番号、バッジを置く辺（絵の外側）、その辺に沿った位置（上下の辺は横、左右の辺は縦。絵の画素。左上が原点）、
- * 尾（テール）が指す先の横と縦。バッジは UI に被せず、絵の外側に置く。尾は細い線で、指す先に小さな点を置く。
- * バッジの大きさと外側の余白は絵の幅から決め、バッジも尾も絵と同じ縮尺で縮むので、幅が変わってもずれない。
- * 6 番目に `true` を渡すと、尾が破線になる（裏側にある部品を示すとき用）
+ * 画像に振る番号: 番号、バッジを置く辺（画像の外側）、その辺に沿った位置（上下の辺は横、左右の辺は縦。画像のピクセル。左上が原点）、
+ * テールが指す先の横と縦。バッジは UI に被せず、画像の外側に配置する。テールは細い線で、指す先に小さなドットを置く。
+ * バッジの大きさと外側の余白は画像の幅から決め、バッジもテールも画像と同じ縮尺で縮むため、幅が変わってもずれない。
+ * 6番目に `true` を渡すと、テールが破線になる（裏側にある要素を示すとき用）
  */
 export type Marks = readonly (readonly [
   n: number,
@@ -36,15 +36,15 @@ export type Marks = readonly (readonly [
   dashed?: true,
 ])[];
 
-/** 絵の 1 か所を囲む丸: 中心の横と縦、半径（絵の画素） */
+/** 画像の1か所を囲む円: 中心の横と縦、半径（画像のピクセル） */
 export type Ring = readonly [cx: number, cy: number, r: number];
 
-/** 絵の 1 か所を囲む角丸の四角: 左上の横と縦、幅と高さ、角丸の半径（絵の画素） */
+/** 画像の1か所を囲む角丸矩形: 左上の横と縦、幅と高さ、角丸の半径（画像のピクセル） */
 export type Rect = readonly [x: number, y: number, w: number, h: number, rx?: number];
 
 /**
- * 番号を振る絵の寸法（絵の画素）。バッジの半径は、幅の 2%（本文で 1 辺 20px ほど）を目安にして、読めなくなる小ささを避ける。
- * `pad` は、バッジを絵の外側へ置くために絵のまわりへ足す余白で、バッジが絵の余白（影の分）を越えて出る分
+ * 番号を振る画像の寸法（画像のピクセル）。バッジの半径は幅の2%（本文で1辺20px ほど）を目安にし、読めなくなる小ささを避ける。
+ * `pad` はバッジを画像の外側へ配置するために画像の周囲へ足す余白で、バッジが画像の余白（影の分）を越えて出る分
  */
 export function markMetrics(width: number, marked: boolean) {
   const radius = Math.max(width * 0.021, 14);
@@ -68,7 +68,7 @@ function MarkBadge({ n, x, y, r }: { n: number; x: number; y: number; r: number 
   );
 }
 
-/** SVG の尾: バッジの中心 `(x, y)` から、指す先 `(toX, toY)` まで細い線を引き、先に小さな点を置く。`r` はバッジの半径。`dashed` で破線にする */
+/** SVG のテール: バッジの中心 `(x, y)` から、指す先 `(toX, toY)` まで細い線を引き、先に小さなドットを置く。`r` はバッジの半径。`dashed` で破線にする */
 function MarkTail({
   x,
   y,
@@ -112,12 +112,12 @@ function MarkTail({
   );
 }
 
-/** SVG の丸: 絵の 1 か所を囲んで強調する */
+/** SVG のリング: 画像の1か所を囲んで強調する */
 function MarkRing({ ring: [cx, cy, r] }: { ring: Ring }) {
   return <circle cx={cx} cy={cy} r={r} fill="none" stroke={MARK_FILL} strokeWidth={r * 0.14} />;
 }
 
-/** SVG の角丸四角: 絵の 1 か所を囲んで強調する */
+/** SVG の角丸矩形: 画像の1か所を囲んで強調する */
 function MarkRect({ rect: [x, y, w, h, rx = 0] }: { rect: Rect }) {
   return (
     <rect
@@ -153,8 +153,8 @@ function badgeCenter(
 }
 
 /**
- * 絵（`width` × `height` の画素）の上に重ねる層。尾とバッジ（`marks`）と丸（`ring`）を描く。絵の外側の余白（[`markMetrics`] の
- * `pad`）も含めて、絵と同じ縮尺で、絵を載せた枠いっぱいに広がる。`anchor` を渡すと、番号 `n` のバッジと尾は、
+ * 画像（`width` × `height` のピクセル）の上に重ねるレイヤー。テールとバッジ（`marks`）とリング（`ring`）を描画する。画像の外側の余白（[`markMetrics`] の
+ * `pad`）も含めて、画像と同じ縮尺で、画像を載せた枠いっぱいに広がる。`anchor` を渡すと、番号 `n` のバッジとテールは、
  * 見出しの id `<anchor><n>` へのリンクになる（押すと、その番号の説明へ移る）
  */
 export function MarkLayer({
@@ -237,7 +237,7 @@ export function MarkLayer({
   );
 }
 
-/** 本文の中の番号のバッジ。絵の上のバッジと同じ色で、絵の番号と説明を対応させる。大きさは本文のほかの印（--docs-badge）にそろえる */
+/** 本文中の番号バッジ。画像上のバッジと同じ色で、画像の番号と説明を対応させる。大きさは本文のほかのバッジ（--docs-badge）と統一する */
 export function Mark({ n }: { n: number }) {
   return (
     <span

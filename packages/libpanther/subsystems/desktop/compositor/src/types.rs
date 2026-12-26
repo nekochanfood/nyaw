@@ -1,8 +1,8 @@
-//! コンポジタが外へ渡す型。`desktop` の型には依存せず、`desktop` が自分の型へ変換する。
+//! コンポジターが外部へ公開する型。`desktop` の型には依存せず、`desktop` が自分の型へ変換する。
 
 use std::{fmt, sync::Arc};
 
-/// ウィンドウの一覧の 1 件。アイコンなどアプリの情報は、`app_id` から利用する側が引く。
+/// ウィンドウ一覧の1件。アイコンなどアプリの情報は、`app_id` から利用する側が引く。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WindowInfo {
     /// ほかのウィンドウを親にしたまま、独立して一覧に載せたウィンドウ（Unity の切り離したウィンドウ）。
@@ -10,7 +10,7 @@ pub struct WindowInfo {
     pub id: u64,
     pub title: String,
     pub app_id: String,
-    /// アプリのプロセス。xwayland-satellite を経由する X11 のアプリと、安全にプロセスを特定できないクライアントは `None`。
+    /// アプリのプロセス。`xwayland-satellite` を経由する X11 アプリと、安全にプロセスを特定できないクライアントは `None`。
     pub process: Option<super::Process>,
     /// このウィンドウに重ねて出ているダイアログの数。
     pub dialogs: usize,
@@ -36,7 +36,7 @@ pub struct Image {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Popup {
     pub id: u64,
-    /// ウィンドウの範囲の幅・高さを 1 とした位置と大きさ（x, y, 幅, 高さ）。
+    /// ウィンドウの範囲の幅・高さを1とした位置と大きさ（x, y, 幅, 高さ）。
     pub area: [f32; 4],
     pub image: Image,
 }
@@ -47,7 +47,7 @@ pub struct Cursor {
     pub hotspot: (u32, u32),
 }
 
-/// アプリが申告したウィンドウの大きさの範囲（0 は指定なし）。
+/// アプリが申告したウィンドウの大きさの範囲（0は指定なし）。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SizeLimits {
     pub min: (u32, u32),
@@ -79,10 +79,10 @@ impl fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// 新しい画像が出たときに、配信のワーカーを起こす。
+/// 新しい画像が出たときに、ミラーリングのワーカーを起こす。
 pub type Wake = Arc<dyn Fn() + Send + Sync>;
 
-/// コンポジタが、利用する側（`desktop`）へ頼る処理。
+/// コンポジターが、利用する側（`desktop`）へ依存する処理。
 #[derive(Clone, Copy)]
 pub struct Host {
     /// OS キーボードとして報告する配列（名前, バリアント）。アプリのキーコードをこの配列で解釈する。
@@ -101,7 +101,7 @@ mod tests {
 
     #[test]
     fn size_limits_default_to_unspecified() {
-        // 0 は指定なしを表す。既定値が 0 でなくなると、申告のないアプリの大きさが制限される。
+        // 0は指定なしを表す。既定値が0でなくなると、申告のないアプリの大きさが制限される。
         assert_eq!(
             SizeLimits::default(),
             SizeLimits {

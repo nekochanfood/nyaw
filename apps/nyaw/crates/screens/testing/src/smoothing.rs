@@ -151,7 +151,7 @@ impl Render for SmoothingTest {
                     )),
             )
             .child(
-                // 3 つとも既定値へ戻す（設定ファイルにも既定値が書き戻される）。
+                // 3つとも既定値へ戻す（設定ファイルにも既定値が書き戻される）。
                 row().child(
                     button(
                         &theme,

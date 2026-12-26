@@ -2,6 +2,11 @@
   "name": "nyaw-monorepo",
   "private": true,
   "scripts": {
+    "locales:check": "pnpm --filter web exec vitest run src/i18n/dictionary.test.ts",
+    "comments:check": "node scripts/check-comments.mjs",
+    "comments:check:diff": "node scripts/check-comments.mjs --diff",
+    "comments:summary": "node scripts/check-comments.mjs --summary",
+    "comments:test": "node --test scripts/check-comments.test.mjs",
     "logo:review": "node assets/animations/logo-full/review.mjs",
     "logo:webp": "node assets/animations/logo-full/export.mjs --webp"
   },

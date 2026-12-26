@@ -128,11 +128,11 @@ fn the_date_sits_beside_the_time_on_its_baseline(cx: &mut TestAppContext) {
     );
     assert!(date.left() > time.right(), "{time:?} {date:?}");
     // 下端を揃えた上に持ち上げ分の余白を加算する（持ち上げ量はフォントメトリクスから算出するため、メトリクスのないテスト
-    // 環境では 0。実際の値は実 GPU の `look-a11y-*-quick` で確認する）。
+    // 環境では0。実際の値は実 GPU の `look-a11y-*-quick` で確認する）。
     assert_eq!(date.bottom(), time.bottom(), "{time:?} {date:?}");
 }
 
-/// ホバーで通知のアクションボタンが表示され、押下するとアプリに配信される（本文の押下でも配信される）。
+/// ホバーで通知のアクションボタンが表示され、押下するとアプリに送信される（本文の押下でも送信される）。
 #[gpui::test]
 fn a_notification_in_the_list_opens_from_its_card_or_its_buttons(cx: &mut TestAppContext) {
     let cx = quick_settings(cx, vec![note(1)]);
@@ -334,7 +334,7 @@ fn only_the_list_scrolls(cx: &mut TestAppContext) {
     );
 }
 
-/// 受信時刻の表示: 1 分以内は「今」、以降は「n 分前」「n 時間前」「n 日前」、1 週間超過で日付と時刻。
+/// 受信時刻の表示: 1分以内は「今」、以降は「n 分前」「n 時間前」「n 日前」、1週間超過で日付と時刻。
 #[gpui::test]
 fn the_arrival_time_is_relative_then_absolute(cx: &mut TestAppContext) {
     use chrono::TimeZone;

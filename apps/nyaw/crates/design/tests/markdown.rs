@@ -1,5 +1,5 @@
-//! `components::markdown` を実際に組んで描く: ブロックが縦に並び、見出しは本文より大きく、一覧の文字は印の右に下がり、
-//! 長い行は幅の中で折り返す。書いたリンクも裸の URL も、押すとブラウザで開く依頼になる（直接は開かない）。
+//! `components::markdown` を実際に組んで描画する: ブロックが縦に並び、見出しは本文より大きく、一覧の文字はマーカーの右に下がり、
+//! 長い行は幅の中で折り返す。記述したリンクも裸の URL も、押すとブラウザーで開く要求になる（直接は開かない）。
 
 use design::{Theme, components::markdown};
 use gpui::{
@@ -7,7 +7,7 @@ use gpui::{
     Window, div, point, prelude::*, px,
 };
 
-/// 幅 500px の箱に `source` を描く。
+/// 幅 500px のコンテナに `source` を描画する。
 struct View(&'static str);
 
 impl Render for View {
@@ -59,23 +59,23 @@ fn release_notes_lay_out_as_styled_blocks(cx: &mut TestAppContext) {
         assert!(upper.bottom() <= lower.top(), "{upper:?} / {lower:?}");
     }
     assert!(code.bottom() <= md.bottom());
-    // 見出しは 1 行でも本文の 1 行より高い（大きい文字）。
+    // 見出しは1行でも本文の1行より高い（大きい文字）。
     assert!(
         heading.size.height > para.size.height,
         "{heading:?} / {para:?}"
     );
-    // 一覧の文字は印の右から始まり、一覧の左端より下がる。
+    // 一覧の文字はマーカーの右から始まり、一覧の左端より下がる。
     let (marker, first) = (bounds(cx, "md-1-0-marker"), bounds(cx, "md-1-0-0"));
     assert!(marker.right() <= first.left(), "{marker:?} / {first:?}");
     assert!(first.left() > list.left());
-    // 長い行は箱の幅の中で折り返して、何行にもなる（1 行の段落の倍より高い）。
+    // 長い行はコンテナの幅の中で折り返して、何行にもなる（1行の段落の倍より高い）。
     let long = bounds(cx, "md-1-1-0");
     assert!(long.right() <= md.right(), "{long:?} / {md:?}");
     assert!(
         long.size.height >= para.size.height * 2.0,
         "{long:?} / {para:?}"
     );
-    // コードは地の上に余白を取る（1 行でも本文の 1 行より高い）。
+    // コードは背景の上に余白を取る（1行でも本文の1行より高い）。
     assert!(code.size.height > para.size.height);
 }
 
@@ -87,7 +87,7 @@ fn click_start_of(cx: &mut VisualTestContext, name: &'static str) {
     cx.run_until_parked();
 }
 
-/// 押して依頼されたリンク（`design::link`）を取り出す。開くのは UI 層がユーザーに確かめてからで、ここでは何も開かない。
+/// 押して要求されたリンク（`design::link`）を取り出す。開くのは UI 層がユーザーに確認してからで、ここでは何も開かない。
 fn requested(cx: &mut VisualTestContext) -> Vec<String> {
     assert_eq!(cx.opened_url(), None, "部品はブラウザを直接開かない");
     cx.update(|window, cx| design::link::take(window, cx))
@@ -111,14 +111,14 @@ fn links_and_bare_urls_ask_to_open_in_the_browser(cx: &mut TestAppContext) {
     );
 }
 
-/// 毎フレーム描き直す画面: 描いた絵を同じ高さで使い回し（リンクも押せる）、元の文字が変わったら描き直す。
+/// 毎フレーム再描画する画面: 描画した画像を同じ高さで再利用し（リンクも押せる）、元のテキストが変わったら再描画する。
 #[gpui::test]
 fn redraws_reuse_the_drawing_until_the_source_changes(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, _| View("[the docs](https://example.com/docs)"));
     cx.simulate_resize(gpui::size(px(800.0), px(1200.0)));
     cx.run_until_parked();
     let first = bounds(cx, "md");
-    // 親だけ汚して描く（フレームループと同じ）。1 回目は測った高さで描き直し、2 回目からは使い回す。
+    // 親だけ汚して描画する（フレームループと同じ）。1回目は計測した高さで再描画し、2回目からは再利用する。
     let frame = |cx: &mut VisualTestContext| {
         cx.update(|window, cx| {
             view.update(cx, |_, cx| cx.notify());

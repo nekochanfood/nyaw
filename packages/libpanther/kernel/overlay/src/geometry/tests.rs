@@ -1,6 +1,6 @@
 use super::*;
 
-/// グラブ移動の補間は経過時間に依存: 2 tick 分の時間を 1 回で進めても同じ結果になる。
+/// グラブ移動の補間は経過時間に依存する: 2 tick 分の時間を1回で進めても同じ結果になる。
 #[test]
 fn approach_depends_on_elapsed_time_not_ticks() {
     let (from, to) = (Pose::IDENTITY, Pose::new(Vec3::X, Quat::IDENTITY));

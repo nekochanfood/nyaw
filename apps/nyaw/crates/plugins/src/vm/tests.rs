@@ -1,4 +1,4 @@
-// テストはプラグインのフォルダーを一時ディレクトリに作って読む。
+// テストはプラグインのディレクトリーを一時ディレクトリーに作って読む。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use super::*;
@@ -67,7 +67,7 @@ fn limits_memory() {
     assert!(err.to_lowercase().contains("memory"), "{err}");
 }
 
-/// グローバルと nyaw の API は書き換えられず、OS に触れるライブラリは無い。
+/// グローバルと `nyaw` の API は書き換えられず、OS に触れるライブラリーは無い。
 #[test]
 fn the_sandbox_has_no_os_access() {
     let vm = start("x = 1").unwrap();
@@ -187,7 +187,7 @@ fn rejects_timers_beyond_the_limits() {
     assert!(vm.take_started().is_empty());
 }
 
-/// `print` は 1 回の呼び出しで 100 行まで（ログはメインスレッドで書くため）。次の呼び出しでまた書ける。
+/// `print` は1回の呼び出しで100行まで（ログはメインスレッドで書くため）。次の呼び出しでまた書ける。
 #[test]
 fn print_output_is_bounded() {
     let vm = start(
@@ -293,7 +293,7 @@ fn the_type_definitions_cover_the_api() {
     }
 }
 
-/// 例のプラグイン（文書と CI の型の検査が使う）が読み込めて、描画木が正しい。
+/// 例のプラグイン（文書と CI の型検査が使う）が読み込めて、UI ツリーが正しい。
 #[test]
 fn the_example_plugin_runs() {
     let dir = concat!(
@@ -319,7 +319,7 @@ fn the_example_plugin_runs() {
     crate::tree::Node::parse(tree).unwrap();
 }
 
-/// 計測: 200 個の部品（数字と目盛りの並ぶ計器ほど）を作って検査する 1 回の時間。記録に残す長さ（SLOW_CALL）との差を見る。
+/// 計測: 200個の要素（数字と目盛りの並ぶ計器ほど）を作って検査する1回の時間。記録に残す長さ（`SLOW_CALL`）との差を見る。
 /// `cargo test -p plugins --release -- --ignored --nocapture render_cost`
 #[test]
 #[ignore = "計測"]
@@ -351,8 +351,8 @@ fn render_cost() {
     println!("render + parse: {:?} / call", begin.elapsed() / runs);
 }
 
-/// 描画の中では、値を残すこととバーに出すかを変えることはできない（描き終えたときに書かないため）。ほかのときは書け、
-/// 変えたことを一度だけ知らせる。
+/// 描画中は、値の保存とナビゲーションバーの表示可否の変更ができない（描画完了時に書き出さないため）。それ以外のときは書け、
+/// 変更を一度だけ通知する。
 #[test]
 fn storage_and_bar_are_refused_while_rendering() {
     let vm = start("").unwrap();

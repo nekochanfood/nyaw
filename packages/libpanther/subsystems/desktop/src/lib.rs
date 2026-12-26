@@ -1,4 +1,4 @@
-//! デスクトップの画面・ウィンドウ取得とポインタ入力。OS 資源と待ちはワーカーだけが所有する。
+//! デスクトップの画面・ウィンドウ取得とポインター入力。OS 資源と待ちはワーカーだけが所有する。
 
 use pixels::{ExternalImage, ImportFormats, PixelFormat};
 use std::{
@@ -24,14 +24,14 @@ pub enum MonitorCapture {
     Dxgi,
 }
 
-/// 配信バックエンドが提供する操作。
+/// ミラーリングバックエンドが提供する操作。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Capabilities {
-    /// モニターの取り込み方式を選べる。
+    /// モニターのキャプチャー方式を選べる。
     pub monitor_capture: bool,
     pub hover: bool,
     pub minimize: bool,
-    /// 映しているウィンドウを閉じるようアプリに頼める（[`Stream::close`]）。
+    /// 映しているウィンドウを閉じるようアプリに要求できる（[`Stream::close`]）。
     pub close: bool,
     /// 映しているウィンドウの大きさを変えられる（[`Stream::resize`]）。
     pub resize: bool,
@@ -73,7 +73,7 @@ pub struct Source {
     pub icon: Option<Icon>,
     /// ウィンドウのアプリの実行ファイル名（"Spotify.exe" など。Windows のみ。再生中メディアのアプリと照合する）。
     pub app: Option<String>,
-    /// アプリの本体のウィンドウに付属する、独立して操作するウィンドウ（Linux の内蔵コンポジタ）。
+    /// アプリの本体のウィンドウに付属する、独立して操作するウィンドウ（Linux の内蔵コンポジター）。
     pub floating: bool,
     target: isize,
 }
@@ -108,7 +108,7 @@ impl Source {
         self.concrete() && self.kind == other.kind && self.target == other.target
     }
 
-    /// 内蔵コンポジタのアプリ `id`（[`EmbeddedApp::id`]）のウィンドウか。app_id の無いウィンドウは、ウィンドウごとの識別子で照合する。
+    /// 内蔵コンポジターのアプリ `id`（[`EmbeddedApp::id`]）のウィンドウか。`app_id` の無いウィンドウは、ウィンドウごとの識別子で照合する。
     pub fn belongs_to(&self, id: &str) -> bool {
         self.kind == SourceKind::Window
             && match &self.app {
@@ -117,8 +117,8 @@ impl Source {
             }
     }
 
-    /// 同じアプリのウィンドウか（app_id が一致する。大文字小文字は区別しない。[`InstalledApp::owns`] と同じ規則）。
-    /// どちらかにアプリが分からなければ偽。
+    /// 同じアプリのウィンドウか（`app_id` が一致する。大文字小文字は区別しない。[`InstalledApp::owns`] と同じ規則）。
+    /// どちらかのアプリが分からなければ `false`。
     pub fn same_app(&self, other: &Source) -> bool {
         matches!((&self.app, &other.app), (Some(a), Some(b)) if a.eq_ignore_ascii_case(b))
     }
@@ -166,14 +166,14 @@ pub use pixels::Cursor;
 pub struct Selection {
     /// 取得元で選択されている文字。
     pub text: Option<String>,
-    /// 選択部分の見た目。取れなければ `None`（ホストの画面の配信では、OS の描くドラッグの絵が映像に入る）。
+    /// 選択部分の見た目。取れなければ `None`（ホストの画面のミラーリングでは、OS の描画するドラッグ画像が映像に入る）。
     pub image: Option<Icon>,
     /// 文字の選択ではなく、ファイルや画像などの項目を運ぶ（Windows だけが分かる）。ゲームへは [`Stream::drop_into`]
     /// で落とす。
     pub item: bool,
 }
 
-/// 映しているウィンドウの大きさの範囲（画素）。アプリが申告した最小と最大で、0 はその軸に制限が無い。
+/// 映しているウィンドウの大きさの範囲（ピクセル）。アプリが申告した最小と最大で、0はその軸に制限が無い。
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct SizeLimits {
     pub min: (u32, u32),
@@ -184,9 +184,9 @@ pub struct SizeLimits {
 /// ウィンドウの取り込みは取得元のウィンドウしか映さないため、メニューのウィンドウを別に取り込んで渡す。上位層が映像の上に重ねて描く。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Popup {
-    /// OS のウィンドウ識別子。出ている間は変わらないので、同じメニューを見分けるのに使う。
+    /// OS のウィンドウ識別子。出ている間は変わらないので、同じメニューを識別するのに使う。
     pub id: u64,
-    /// 取得元の左上を原点、取得元の幅・高さを 1 とした左上と大きさ（`[x, y, 幅, 高さ]`）。取得元の外へはみ出すことがある。
+    /// 取得元の左上を原点、取得元の幅・高さを1とした左上と大きさ（`[x, y, 幅, 高さ]`）。取得元の外へはみ出すことがある。
     pub area: [f32; 4],
     /// メニューのウィンドウだけの画像。[`Icon`] と違い事前乗算アルファで、角の外側や影のための余白は透明（後ろのウィンドウは
     /// 写らない）。
@@ -274,7 +274,7 @@ impl Error {
 pub enum Status {
     Starting,
     /// OS の確認画面で、画面の共有の許可を待っている（Linux の xdg-desktop-portal）。許可されれば、そのまま
-    /// [`Status::Starting`] を経て配信が始まる。
+    /// [`Status::Starting`] を経てミラーリングが始まる。
     Permission,
     Streaming,
     Minimized,
@@ -282,12 +282,12 @@ pub enum Status {
     Failed(Error),
 }
 
-/// [`Frame`] の画素。
+/// [`Frame`] のピクセル。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Pixels {
     /// RGBA（事前乗算済み。行間にパディングなし）。
     Rgba(Vec<u8>),
-    /// ランタイムの GPU へ直接取り込む画像。Linux は表示サーバーの画像、Windows は共有テクスチャ（[`Stream::start_with`] で取り込める形式を渡した場合）。
+    /// ランタイムの GPU へ直接取り込む画像。Linux は表示サーバーの画像、Windows は共有テクスチャー（[`Stream::start_with`] で取り込める形式を渡した場合）。
     External(Arc<ExternalImage>),
 }
 
@@ -331,7 +331,7 @@ impl Frame {
         }
     }
 
-    /// RGBA の画素。表示サーバーの画像をそのまま渡すフレームは `None`。
+    /// RGBA のピクセル。表示サーバーの画像をそのまま渡すフレームは `None`。
     pub fn rgba(&self) -> Option<&[u8]> {
         match &self.pixels {
             Pixels::Rgba(rgba) => Some(rgba),
@@ -345,7 +345,7 @@ impl Frame {
         Self::from_pixels(width, height, stride, data, PixelFormat::Bgra)
     }
 
-    /// 行パディングを取り除き、`format` の画素を RGBA にする。透明度の無い形式は不透明にする。
+    /// 行パディングを取り除き、`format` のピクセルを RGBA にする。透明度の無い形式は不透明にする。
     #[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
     fn from_pixels(
         width: u32,
@@ -369,7 +369,7 @@ impl Frame {
         }
         let alpha = if format.opaque() { 0xff00_0000 } else { 0 };
         let swap = format.bgr();
-        // 1 画素を u32 として並べ替え、コピーと同じ 1 回の走査で済ませる（バイト単位の入れ替えはベクトル化されず 3 倍遅い）。
+        // 1ピクセルを `u32` として並べ替え、コピーと同じ1回の走査で済ませる（バイト単位の入れ替えはベクトル化されず3倍遅い）。
         let mut rgba = vec![0; size];
         for (y, dst) in rgba.chunks_exact_mut(row).enumerate() {
             let src = &data[y * stride..y * stride + row];
@@ -407,8 +407,8 @@ pub enum Button {
     Right,
 }
 
-/// 取得元の左上を原点、取得元の幅・高さを 1 とした座標。ID は左右の手に対応する 0 / 1。
-/// 取得元の外へはみ出したメニュー（[`Popup`]）を指せるよう、外側も取得元 1 つ分まで受け付け、それより外は端に留める。
+/// 取得元の左上を原点、取得元の幅・高さを1とした座標。ID は左右の手に対応する0 / 1。
+/// 取得元の外へはみ出したメニュー（[`Popup`]）を指せるよう、外側も取得元1つ分まで受け付け、それより外は端に留める。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Touch {
     pub id: u32,
@@ -445,7 +445,7 @@ static ONE_SCREEN: AtomicBool = AtomicBool::new(false);
 #[cfg(any(test, feature = "test-support"))]
 static SAMPLE_WINDOWS: Mutex<Option<Vec<Source>>> = Mutex::new(None);
 
-/// これ以降の [`Sources`] の画面を 1 台（名前は「Display 1」）にする。撮影（studio）の結果が、撮る PC のモニターの台数と
+/// これ以降の [`Sources`] の画面を1台（名前は「Display 1」）にする。スクリーンショット撮影（`studio`）の結果が、撮る PC のモニター台数と
 /// 製品名で変わらないようにする。
 #[cfg(any(test, feature = "test-support"))]
 pub fn show_one_screen() {
@@ -540,7 +540,7 @@ pub struct InstalledApps(apps::InstalledApps);
 
 impl InstalledApps {
     pub fn refresh() -> Result<Self, Error> {
-        // 一覧を開いた利用者が最初のアプリを押すまでに、コンポジタを起動しておく（Linux）。
+        // 一覧を開いたユーザーが最初のアプリを押すまでに、コンポジターを起動しておく（Linux）。
         #[cfg(target_os = "linux")]
         linux::embedded::warm_up();
         Ok(Self(
@@ -572,7 +572,7 @@ pub fn themed_icon(value: &str) -> Option<Icon> {
     apps::themed_icon(value)
 }
 
-/// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。OpenXR のゲームの候補（ランタイムのライブラリを読み込んでいる
+/// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。OpenXR のゲームの候補（ランタイムのライブラリーを読み込んでいる
 /// プロセス。ほかのオーバーレイも含む）を、ウィンドウを持つものに絞るために使う。Linux の sway と Hyprland への
 /// 問い合わせはワーカーが行い、ここではその結果を返すため、呼び出しは待たない。照会が終わっていないときは
 /// `None` を返すため、呼び出し側は未確認の候補がある間、候補を確定しないこと。
@@ -640,7 +640,7 @@ impl WindowQuery {
 }
 
 /// アプリ（[`InstalledApp::id`] と同じ ID）を起動する（アプリの起動完了は待たない）。どのスレッドからでも呼び出せる。
-/// Linux では、アプリを内蔵コンポジタへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
+/// Linux では、アプリを内蔵コンポジターへ接続させる（ウィンドウは取得元の一覧に [`SourceKind::Window`] で出る）。
 pub fn launch(id: &str) -> Result<(), Error> {
     #[cfg(windows)]
     return apps::launch(id).map_err(|e| Error(e.0));
@@ -655,7 +655,7 @@ pub fn launch(id: &str) -> Result<(), Error> {
     }
 }
 
-/// `apps` のうち、内蔵コンポジタの外（デスクトップ）ですでに動いているアプリの ID。Linux では、すでに動いているアプリを
+/// `apps` のうち、内蔵コンポジターの外（デスクトップ）ですでに動いているアプリの ID。Linux では、すでに動いているアプリを
 /// このプロセスから起動すると、新しいウィンドウがデスクトップ側に開く（ブラウザー、Kate など）。プロセスを調べるので、
 /// フレームループでは呼び出さない。他の OS では空（デスクトップのウィンドウをそのまま映す）。
 pub fn apps_running_outside(apps: &[InstalledApp]) -> std::collections::HashSet<String> {
@@ -668,7 +668,7 @@ pub fn apps_running_outside(apps: &[InstalledApp]) -> std::collections::HashSet<
     }
 }
 
-/// このプロセスが起動したアプリのウィンドウ（Linux の内蔵コンポジタのもの。ダイアログは含まない）。取得元の一覧
+/// このプロセスが起動したアプリのウィンドウ（Linux の内蔵コンポジターのもの。ダイアログは含まない）。取得元の一覧
 /// （[`Sources::refresh`]）と違い、画面を調べないので速い。他の OS では空。
 pub fn embedded_windows() -> Vec<Source> {
     #[cfg(target_os = "linux")]
@@ -677,13 +677,13 @@ pub fn embedded_windows() -> Vec<Source> {
     Vec::new()
 }
 
-/// [`embedded_windows`] を持つ OS か（内蔵コンポジタでアプリのウィンドウを動かせる OS。今は Linux）。持たない OS では、
-/// ウィンドウの出入りを見張る必要がない。
+/// [`embedded_windows`] を持つ OS か（内蔵コンポジターでアプリのウィンドウを動かせる OS。今は Linux）。持たない OS では、
+/// ウィンドウの出入りを監視する必要がない。
 pub fn embedded_windows_supported() -> bool {
     cfg!(target_os = "linux")
 }
 
-/// [`embedded_windows`] が変わった回数（ウィンドウの出入りとタイトルの変化）。変わったときだけ取り直せばよい。
+/// [`embedded_windows`] が変わった回数（ウィンドウの出入りとタイトルの変化）。変わったときだけ再取得すればよい。
 pub fn embedded_windows_changed() -> u64 {
     #[cfg(target_os = "linux")]
     return linux::embedded_windows_changed();
@@ -691,21 +691,21 @@ pub fn embedded_windows_changed() -> u64 {
     0
 }
 
-/// 内蔵コンポジタのソケットの名前（アプリの `WAYLAND_DISPLAY` に渡す値）。始まっていなければ始める。
+/// 内蔵コンポジターのソケットの名前（アプリの `WAYLAND_DISPLAY` に渡す値）。始まっていなければ始める。
 /// [`launch`] で起動したアプリはここへ接続し、そのウィンドウは取得元の一覧に [`SourceKind::Window`] で出る。
 #[cfg(target_os = "linux")]
 pub fn embedded_display() -> Result<String, Error> {
     Ok(linux::embedded::shared()?.socket().to_owned())
 }
 
-/// 内蔵コンポジタに IME をつなぐ接続。この接続のクライアントだけが、input-method-v2 と仮想キーボードを
-/// 使える。ホストで動いている fcitx5 は、コンポジタが始まるときに自動でつなぐ。
+/// 内蔵コンポジターに IME をつなぐ接続。この接続のクライアントだけが、`input-method-v2` と仮想キーボードを
+/// 使える。ホストで動いている fcitx5 は、コンポジターが始まるときに自動でつなぐ。
 #[cfg(target_os = "linux")]
 pub fn embedded_input_method() -> Result<std::os::unix::net::UnixStream, Error> {
     linux::embedded::connect_input_method()
 }
 
-/// 内蔵コンポジタで、ウィンドウを出しているアプリ。このプロセスに画面の出力を頼るので、終了する前に終了
+/// 内蔵コンポジターでウィンドウを出しているアプリ。このプロセスに画面の出力を依存するため、終了する前に終了
 /// させる。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct EmbeddedApp {
@@ -713,11 +713,11 @@ pub struct EmbeddedApp {
     pub id: String,
     pub name: String,
     pub icon: Option<Icon>,
-    /// アプリが出しているダイアログの数。閉じるよう頼んだ後に増えたら、保存の確認などで閉じるのを拒んでいる。
+    /// アプリが出しているダイアログの数。閉じるよう要求した後に増えたら、保存の確認などで閉じるのを拒んでいる。
     pub dialogs: usize,
 }
 
-/// [`EmbeddedApp`] の一覧（最初のウィンドウが出た順）。コンポジタが始まっていないときと、他の OS では空。
+/// [`EmbeddedApp`] の一覧（最初のウィンドウが出た順）。コンポジターが始まっていないときと、他の OS では空。
 pub fn embedded_apps() -> Vec<EmbeddedApp> {
     #[cfg(target_os = "linux")]
     return linux::embedded::apps();
@@ -725,7 +725,7 @@ pub fn embedded_apps() -> Vec<EmbeddedApp> {
     Vec::new()
 }
 
-/// アプリ（[`EmbeddedApp::id`]）の全ウィンドウを閉じるよう頼む。保存の確認などで閉じないことがある。
+/// アプリ（[`EmbeddedApp::id`]）の全ウィンドウを閉じるよう要求する。保存の確認などで閉じないことがある。
 pub fn close_embedded_app(id: &str) {
     #[cfg(target_os = "linux")]
     linux::embedded::close_app(id);
@@ -742,15 +742,15 @@ pub fn terminate_embedded_app(id: &str, force: bool) {
     let _ = (id, force);
 }
 
-/// このプロセスが終了する前に、コンポジタに依存するアプリを終了させる。閉じるよう頼み、残ったプロセスには SIGTERM を送る
-/// （強制終了はしない）。アプリが終了するまで最大 8 秒、呼び出し元のスレッドを止める。依存するアプリが無ければ
+/// このプロセスが終了する前に、コンポジターに依存するアプリを終了させる。閉じるよう要求し、残ったプロセスには `SIGTERM` を送る
+/// （強制終了はしない）。アプリが終了するまで最大8秒、呼び出し元のスレッドを止める。依存するアプリが無ければ
 /// すぐ戻る。
 pub fn shutdown_embedded_apps() {
     #[cfg(target_os = "linux")]
     linux::embedded::shutdown();
 }
 
-/// 終了のシグナル（SIGINT、SIGTERM、SIGHUP）を受けても直ちに終了せず、[`termination_requested`] で知らせる。
+/// 終了のシグナル（`SIGINT`、`SIGTERM`、`SIGHUP`）を受けても直ちに終了せず、[`termination_requested`] で通知する。
 /// 呼び出し側は [`shutdown_embedded_apps`] を呼んでから終了する。Linux 以外では何もしない。
 pub fn handle_termination_signals() {
     #[cfg(target_os = "linux")]
@@ -765,7 +765,7 @@ pub fn termination_requested() -> bool {
     false
 }
 
-/// OS キーボードの宛先が内蔵コンポジタのウィンドウか（そのウィンドウにキーボードのフォーカスがある）。
+/// OS キーボードの宛先が内蔵コンポジターのウィンドウか（そのウィンドウにキーボードのフォーカスがある）。
 pub fn embedded_focused() -> bool {
     #[cfg(target_os = "linux")]
     return compositor::focused().is_some();
@@ -773,7 +773,7 @@ pub fn embedded_focused() -> bool {
     false
 }
 
-/// 内蔵コンポジタの X11 のアプリが使う X ディスプレイ（`:10` など）。
+/// 内蔵コンポジターの X11 のアプリが使う X ディスプレイ（`:10` など）。
 pub fn embedded_x11_display() -> Option<String> {
     #[cfg(target_os = "linux")]
     return compositor::x11_display();
@@ -782,7 +782,7 @@ pub fn embedded_x11_display() -> Option<String> {
 }
 
 /// 仮想キーボードから OS の入力先へキーと文字列を送る監視役（`os::keyboard`）。Linux では表示サーバーとの接続
-/// （portal では画面の配信と同じセッション）を使って送るため、ここで作る。接続は監視のスレッドで最初に行う。
+/// （portal では画面のミラーリングと同じセッション）を使って送るため、ここで作る。接続は監視のスレッドで最初に行う。
 pub fn os_keyboard() -> os::keyboard::Watcher {
     #[cfg(target_os = "linux")]
     return os::keyboard::Watcher::with_host(linux::keyboard());
@@ -790,9 +790,9 @@ pub fn os_keyboard() -> os::keyboard::Watcher {
     os::keyboard::Watcher::new()
 }
 
-/// 中身をファイルにして渡すときに書き出すフォルダ。受け取った側が後で読むので消さず、最近のフォルダーだけを残す。
-/// 利用者ごとのアプリ用ディレクトリを使う。Linux では利用者専用の実行時ディレクトリを優先する。
-/// フォルダーは排他的に作るため、再起動後に連番が戻っても既存のフォルダーを再利用しない。
+/// 内容をファイルにして渡すときに書き出すディレクトリー。受け取った側が後で読むので消さず、最近のディレクトリーだけを残す。
+/// ユーザーごとのアプリ用ディレクトリーを使う。Linux ではユーザー専用の実行時ディレクトリーを優先する。
+/// ディレクトリーは排他的に作るため、再起動後に連番が戻っても既存のディレクトリーを再利用しない。
 pub(crate) fn drop_folder() -> Option<std::path::PathBuf> {
     static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
     #[cfg(target_os = "linux")]
@@ -835,14 +835,14 @@ fn drop_folder_in(
                 sweep_drop_folders(&root, &folder);
                 return Some(folder);
             }
-            // 再起動後など、同じ番号が既にあるときは次の番号を試す（既存の中身を上書きしない）。
+            // 再起動後など、同じ番号が既にあるときは次の番号を試す（既存の内容を上書きしない）。
             Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
             Err(_) => return None,
         }
     }
 }
 
-/// 書き出し用フォルダーの親を作る。既にあるときは、リンクではなく現在の利用者のフォルダーであることを確かめる。
+/// 書き出し用ディレクトリーの親を作る。既にあるときは、リンクではなく現在のユーザーのディレクトリーであることを確認する。
 fn ensure_drop_root(root: &std::path::Path) -> Option<()> {
     match create_drop_dir(root) {
         Ok(()) => Some(()),
@@ -858,7 +858,7 @@ fn ensure_drop_root(root: &std::path::Path) -> Option<()> {
     }
 }
 
-/// フォルダーを一つ作る。Linux では現在の利用者だけが入れる権限にする。
+/// ディレクトリーを1つ作る。Linux では現在のユーザーだけが入れる権限にする。
 fn create_drop_dir(path: &std::path::Path) -> std::io::Result<()> {
     #[cfg(target_os = "linux")]
     {
@@ -869,7 +869,7 @@ fn create_drop_dir(path: &std::path::Path) -> std::io::Result<()> {
     std::fs::create_dir(path)
 }
 
-/// `path` がリンクではなく、現在の利用者のフォルダーか。確かめられないときは偽。
+/// `path` がリンクではなく、現在のユーザーのディレクトリーか。確認できないときは `false`。
 fn own_dir(path: &std::path::Path) -> bool {
     let Ok(metadata) = std::fs::symlink_metadata(path) else {
         return false;
@@ -904,7 +904,7 @@ fn sweep_drop_folders(root: &std::path::Path, keep: &std::path::Path) {
             if path == keep {
                 return None;
             }
-            // リンクや、現在の利用者でないフォルダーは消さない。
+            // リンクや、現在のユーザーでないディレクトリーは消さない。
             let file_type = entry.file_type().ok()?;
             if file_type.is_symlink() || !file_type.is_dir() || !own_dir(&path) {
                 return None;
@@ -945,15 +945,15 @@ enum Input {
     /// 取得元のウィンドウを前に出してフォーカスする（[`Stream::focus`]）。
     Focus,
     Minimize,
-    /// 取得元のウィンドウを閉じるようアプリに頼む（[`Stream::close`]）。
+    /// 取得元のウィンドウを閉じるようアプリに要求する（[`Stream::close`]）。
     Close,
     /// 取得元のウィンドウの大きさを変える（[`Stream::resize`]）。
     Resize(u32, u32),
     /// 前後の入力と順序を保って、ワーカーで実行する（[`Stream::run_in_order`]）。
     Run(Box<dyn FnOnce() + Send>),
-    /// 前後の入力と順序を保って実行し、`false` なら配信を止める（[`Stream::run_in_order_or_stop`]）。
+    /// 前後の入力と順序を保って実行し、`false` ならミラーリングを止める（[`Stream::run_in_order_or_stop`]）。
     RunOrStop(Box<dyn FnOnce() -> bool + Send>),
-    /// 前後の入力と順序を保って確かめ、`false` なら接点 `id` の入力を、その接点が終わるまで捨てる（[`Stream::gate`]）。
+    /// 前後の入力と順序を保って確認し、`false` なら接点 `id` の入力を、その接点が終わるまで捨てる（[`Stream::gate`]）。
     Gate(u32, Box<dyn FnOnce() -> bool + Send>),
     Frame,
 }
@@ -977,7 +977,7 @@ impl Input {
 struct Wake {
     tx: SyncSender<Input>,
     pending: Arc<AtomicBool>,
-    /// 配信の状態の出口（開始前に [`Self::ask`] で許可待ちを知らせる）。
+    /// ミラーリングの状態の出口（開始前に [`Self::ask`] で許可待ちを通知する）。
     update: Arc<Mutex<Option<Update>>>,
     asked: Arc<AtomicBool>,
     /// 取り込みが閉じられた（確認画面の待ちを終えた後に、次の確認画面を出さないため）。
@@ -1005,7 +1005,7 @@ impl Wake {
         (!self.stopped()).then(f)
     }
 
-    /// 取り込みを開始する前に、OS の確認画面で許可を待っていることを知らせる（[`Status::Permission`]）。
+    /// キャプチャーを開始する前に、OS の確認画面で許可を待っていることを通知する（[`Status::Permission`]）。
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     fn ask(&self) {
         if !self.asked.swap(true, Ordering::AcqRel) {
@@ -1061,11 +1061,11 @@ trait Session {
     fn minimize(&mut self) -> Result<(), Error> {
         Ok(())
     }
-    /// 取得元のウィンドウを閉じるようアプリに頼む（[`Capabilities::close`]）。
+    /// 取得元のウィンドウを閉じるようアプリに要求する（[`Capabilities::close`]）。
     fn close(&mut self) -> Result<(), Error> {
         Ok(())
     }
-    /// 取得元のウィンドウの大きさ（画素）を変える（[`Capabilities::resize`]）。
+    /// 取得元のウィンドウの大きさ（ピクセル）を変える（[`Capabilities::resize`]）。
     fn resize(&mut self, _width: u32, _height: u32) -> Result<(), Error> {
         Ok(())
     }
@@ -1083,7 +1083,7 @@ trait Session {
     fn cursor(&mut self) -> Option<Arc<Cursor>> {
         None
     }
-    /// OS のポインタの位置（取り込み元の左上原点、0〜1。取り込み元の外や、表示サーバーが知らせなければ `None`）。
+    /// OS のポインターの位置（キャプチャー元の左上原点、0〜1。キャプチャー元の外や、表示サーバーが通知しなければ `None`）。
     fn pointer(&mut self) -> Option<(f32, f32)> {
         None
     }
@@ -1112,14 +1112,14 @@ pub struct Stream {
     size_limits: Arc<Mutex<Option<SizeLimits>>>,
     /// ウィンドウを映しているとき、そのウィンドウ（OS のウィンドウ識別子）。画面や特定できないものは `None`。
     window: Option<u64>,
-    /// ウィンドウの標準の幅（画素）。これより狭いウィンドウは、パネルも同じ割合で狭くする（Linux の内蔵コンポジタ。
+    /// ウィンドウの標準の幅（ピクセル）。これより狭いウィンドウは、パネルも同じ割合で狭くする（Linux の内蔵コンポジター。
     /// ほかは `None`）。
     standard_width: Option<u32>,
     /// 取得元（[`Self::start_with`] で開いたもの）。
     source: Option<Source>,
     /// 選択部分の読み取りと、ゲームへの貼り付け（[`text`]）。
     text: Arc<dyn text::TextHost>,
-    /// 配信ワーカー。破棄するときに終了を待つ（上限付き。待たなければ、ブロックされたワーカーがセッションごと残る）。
+    /// ミラーリングワーカー。破棄するときに終了を待つ（上限付き。待たなければ、ブロックされたワーカーがセッションごと残る）。
     thread: Option<thread::JoinHandle<()>>,
     /// ワーカー終了の通知。送信は、セッションを解放した後の最後に行う。
     finished: Option<Receiver<()>>,
@@ -1129,7 +1129,7 @@ pub struct Stream {
 const POLL: Duration = Duration::from_millis(8);
 /// 破棄時にワーカーの終了を待つ上限。許可待ち（portal の確認画面）などで返らないワーカーは切り離し、
 /// 呼び出し側（フレームループ）を止めない。切り離したワーカーは、戻ったときにセッションを閉じる。
-/// フレーム内で複数の配信を閉じることがあるため、1 回の待ちは小さくする（通常の終了は POLL 間隔で収まる）。
+/// フレーム内で複数のミラーリングを閉じることがあるため、1回の待ちは小さくする（通常の終了は `POLL` 間隔で収まる）。
 const WORKER_JOIN_TIMEOUT: Duration = Duration::from_millis(20);
 /// メニューを調べ直す間隔の上限。FPS を下げていても、メニューが出た・消えた・指している項目が変わったのを遅れずに映す。
 const POPUP_INTERVAL: Duration = Duration::from_millis(33);
@@ -1154,7 +1154,7 @@ impl Stream {
         Self::start_with_capture(source, frame_rate, import, MonitorCapture::default())
     }
 
-    /// [`Self::start_with`] と同じく配信を始め、Windows のモニターに限り `capture` を使う。
+    /// [`Self::start_with`] と同じくミラーリングを始め、Windows のモニターに限り `capture` を使う。
     pub fn start_with_capture(
         source: Source,
         frame_rate: u32,
@@ -1286,7 +1286,7 @@ impl Stream {
                     }
                     let mut next_frame = Instant::now();
                     let mut inputs: Vec<Input> = Vec::new();
-                    // 確かめられなかった接点（[`Input::Gate`]）。終わるまで、その接点の入力を捨てる。
+                    // 確認できなかった接点（[`Input::Gate`]）。終わるまで、その接点の入力を捨てる。
                     let mut gated: Vec<u32> = Vec::new();
                     let mut minimized = false;
                     let mut shown = None;
@@ -1322,7 +1322,7 @@ impl Stream {
                             Err(mpsc::RecvTimeoutError::Timeout) => None,
                         };
                         // 溜まったタッチを一度に処理し、同じ接点の連続した移動は最新だけ送る。
-                        // 一件ずつだと画像の取得中に移動が溜まり、ポインタが遅れて止まって見え、キューも溢れる。
+                        // 一件ずつだと画像の取得中に移動が溜まり、ポインターが遅れて止まって見え、キューも溢れる。
                         for input in first.into_iter().chain(rx.try_iter()) {
                             match (inputs.last_mut(), input) {
                                 (Some(Input::Touch(last)), Input::Touch(touch))
@@ -1362,7 +1362,7 @@ impl Stream {
                                 Input::Scroll { x, y, dx, dy } => session.scroll(x, y, dx, dy)?,
                                 Input::Over(touch, onto) => session.touch_over(touch, &onto)?,
                                 Input::DropInto(touch, pid) => session.drop_into(touch, pid)?,
-                                // 前に出せなくても配信は続ける（操作のときにもう一度前に出す）。
+                                // 前に出せなくてもミラーリングは続ける（操作のときにもう一度前に出す）。
                                 Input::Focus => {
                                     let _ = session.focus();
                                 }
@@ -1403,7 +1403,7 @@ impl Stream {
                             continue;
                         }
                         let now = Instant::now();
-                        // メニューは映像とは別に取り込む。ウィンドウの中身が変わらず画像が届かない間も、出た・消えたを伝える。
+                        // メニューは映像とは別にキャプチャーする。ウィンドウの内容が変わらず画像が届かない間も、出た・消えたを伝える。
                         if now >= next_popups {
                             next_popups = now + interval.min(POPUP_INTERVAL);
                             let popups = session.popups();
@@ -1413,7 +1413,7 @@ impl Stream {
                             }
                         }
                         if now < next_frame {
-                            // 2 枚の保持枠が埋まると、OS は後から届いた画像を捨てる。待つ間も最新の 1 枚だけを持つ。
+                            // 2枚の保持枠が埋まると、OS は後から届いた画像を捨てる。待つ間も最新の1枚だけを持つ。
                             session.skip()?;
                             continue;
                         }
@@ -1423,7 +1423,7 @@ impl Stream {
                         if let Some(mut frame) = session.frame()? {
                             frame.cost = now.elapsed();
                             // 期限から一定の間隔で進める。取った時刻から数えると、次の画像の到着待ちが毎回足されて
-                            // 上限より遅くなる（60 で 48 になっていた）。止まっていた後は今から数え直す。
+                            // 上限より遅くなる（60で48になっていた）。止まっていた後は今から数え直す。
                             next_frame = (next_frame + interval).max(now);
                             *output.lock().unwrap() = Some(Update {
                                 status: Status::Streaming,
@@ -1467,7 +1467,7 @@ impl Stream {
         })
     }
 
-    /// 見えていない間は画像の取得（GPU からの読み戻し）を止める。入力と終了の検知は続ける。
+    /// 見えていない間は画像の取得（GPU からのリードバック）を止める。入力と終了の検知は続ける。
     pub fn set_paused(&self, paused: bool) {
         self.paused.store(paused, Ordering::Release);
     }
@@ -1494,8 +1494,8 @@ impl Stream {
         self.cursor.lock().ok()?.clone()
     }
 
-    /// OS のポインタの位置（取り込み元の左上原点、0〜1）。取り込み元の外にある場合や、表示サーバーが位置を
-    /// 知らせない場合（Windows、wlroots）は `None`。
+    /// OS のポインターの位置（キャプチャー元の左上原点、0〜1）。キャプチャー元の外にある場合や、表示サーバーが位置を
+    /// 通知しない場合（Windows、wlroots）は `None`。
     pub fn pointer(&self) -> Option<(f32, f32)> {
         *self.pointer.lock().ok()?
     }
@@ -1515,12 +1515,12 @@ impl Stream {
         self.send(Input::Button(touch.validated()?, button))
     }
 
-    /// `run` を、先に送った入力の後、後に送る入力の前にワーカーで実行する。配信が終わっていれば実行せずに破棄する。
+    /// `run` を、先に送った入力の後、後に送る入力の前にワーカーで実行する。ミラーリングが終わっていれば実行せずに破棄する。
     pub fn run_in_order(&self, run: impl FnOnce() + Send + 'static) -> Result<(), Error> {
         self.send(Input::Run(Box::new(run)))
     }
 
-    /// [`Self::run_in_order`] と同じ順序で `run` を実行し、`false` なら配信を止める（その後の入力を送らない）。修飾キーを
+    /// [`Self::run_in_order`] と同じ順序で `run` を実行し、`false` ならミラーリングを止める（その後の入力を送らない）。修飾キーを
     /// 離せなかった後のマウス入力に、修飾を付けないように。
     pub fn run_in_order_or_stop(
         &self,
@@ -1558,19 +1558,19 @@ impl Stream {
     }
 
     /// 取得元の `press`（左上原点、0〜1）を押した所で選択されている部分を読む。結果は受信側に届く。アプリはドラッグ中
-    /// には応答しないことがあるので、押した直後に呼ぶ。画面の配信では、OS の入力フォーカスのあるアプリの選択を読む。
+    /// には応答しないことがあるので、押した直後に呼ぶ。画面のミラーリングでは、OS の入力フォーカスのあるアプリの選択を読む。
     pub fn selection(&self, press: [f32; 2]) -> Receiver<Selection> {
         let (reply, selection) = mpsc::channel();
         self.text.selection(self.source.clone(), press, reply);
         selection
     }
 
-    /// ドラッグ中のアプリが指先に出している絵（Linux の内蔵コンポジタだけが分かる）。待たない。
+    /// ドラッグ中のアプリが指先に出している画像（Linux の内蔵コンポジターだけが分かる）。待たない。
     pub fn drag_image(&self) -> Option<Icon> {
         self.text.drag_image(self.source.as_ref()?)
     }
 
-    /// アプリがドラッグしている中身が、文字ではなくファイルや画像か。このプロセスから起動した Linux のアプリだけが分かる
+    /// アプリがドラッグしている内容が、文字ではなくファイルや画像か。このプロセスから起動した Linux のアプリだけが分かる
     /// （Windows は押した時点の [`Selection::item`] で分かる）。
     pub fn dragging_item(&self) -> bool {
         self.source
@@ -1579,7 +1579,7 @@ impl Stream {
     }
 
     /// この取得元で押した接点を、`onto` の取得元の上の位置 `touch` で動かす・離す。ウィンドウをまたぐドラッグ
-    /// ＆ドロップは、アプリと OS（Linux の内蔵コンポジタのウィンドウはコンポジタ）がそのまま行う。
+    /// ＆ドロップは、アプリと OS（Linux の内蔵コンポジターのウィンドウはコンポジター）がそのまま行う。
     pub fn drag_to(&self, touch: Touch, onto: &Stream) -> Result<(), Error> {
         match &onto.source {
             Some(source) => self.send(Input::Over(touch.validated()?, source.clone())),
@@ -1594,7 +1594,7 @@ impl Stream {
     }
 
     /// プロセス `pid` のウィンドウを前に出して、`text` を文字の入力として送る。待たない。一時的に
-    /// クリップボードを借りて貼り付け、元の中身へ戻す（借りた文字は履歴に残らない）。
+    /// クリップボードを借りて貼り付け、元の内容へ戻す（借りた文字は履歴に残らない）。
     /// 改行は空白にする。
     pub fn type_into(&self, pid: u32, text: &str) {
         self.text.type_text(pid, text.to_owned());
@@ -1609,30 +1609,30 @@ impl Stream {
         self.send(Input::Minimize)
     }
 
-    /// 映しているウィンドウを閉じるようアプリに頼む（[`Capabilities::close`] が無ければ何もしない）。保存の確認などで
+    /// 映しているウィンドウを閉じるようアプリに要求する（[`Capabilities::close`] が無ければ何もしない）。保存の確認などで
     /// 閉じないこともある。閉じれば [`Status::Closed`] になる。
     pub fn close(&self) -> Result<(), Error> {
         self.send(Input::Close)
     }
 
-    /// 映しているウィンドウの大きさを `width`×`height` 画素にするようアプリに頼む（[`Capabilities::resize`] が
+    /// 映しているウィンドウの大きさを `width`×`height` ピクセルにするようアプリに要求する（[`Capabilities::resize`] が
     /// 無ければ何もしない）。変われば、その大きさの画像が届く。
     pub fn resize(&self, width: u32, height: u32) -> Result<(), Error> {
         self.send(Input::Resize(width, height))
     }
 
-    /// 入力が、OS に 1 つのカーソルを動かすか。Linux の内蔵コンポジタのウィンドウだけは、OS のカーソルを使わない。
+    /// 入力が OS に1つのカーソルを動かすか。Linux の内蔵コンポジターのウィンドウだけは、OS のカーソルを使わない。
     pub fn moves_os_cursor(&self) -> bool {
         cfg!(windows)
             || (self.source.as_ref()).is_none_or(|source| source.kind == SourceKind::Screen)
     }
 
-    /// ウィンドウの標準の幅（画素。分かる場合だけ）。
+    /// ウィンドウの標準の幅（ピクセル。分かる場合だけ）。
     pub fn standard_width(&self) -> Option<u32> {
         self.standard_width
     }
 
-    /// 映しているウィンドウの大きさの範囲（分かる場合だけ。Linux の内蔵コンポジタ）。
+    /// 映しているウィンドウの大きさの範囲（分かる場合だけ。Linux の内蔵コンポジター）。
     pub fn size_limits(&self) -> Option<SizeLimits> {
         *self.size_limits.lock().ok()?
     }
@@ -1724,7 +1724,7 @@ mod tests {
         assert_eq!(found(""), names);
     }
 
-    /// 名前 `name`・実行ファイル `app` のウィンドウ（`target` が 0 なら特定のウィンドウを指さない）。
+    /// 名前 `name`・実行ファイル `app` のウィンドウ（`target` が0なら特定のウィンドウを指さない）。
     fn window(name: &str, app: &str, target: isize) -> Source {
         let mut source = mock::with_target(mock::source(name, SourceKind::Window), target);
         source.app = Some(app.into());
@@ -1852,7 +1852,7 @@ mod tests {
         assert!(Frame::new(u32::MAX, u32::MAX, vec![]).is_err());
     }
 
-    /// はみ出したメニューを指せるよう取得元の外も受け付けるが、取得元 1 つ分より外は端に留める。
+    /// はみ出したメニューを指せるよう取得元の外も受け付けるが、取得元1つ分より外は端に留める。
     #[test]
     fn touch_rejects_nonfinite_coordinates_and_unknown_contacts() {
         let touch = Touch {
@@ -1928,7 +1928,7 @@ mod tests {
         let next = std::sync::atomic::AtomicU32::new(0);
         let folder = drop_folder_in(&base, &next).unwrap();
         assert_ne!(folder, previous);
-        // 連番を 0 に戻したとき（再起動後）も、既存のフォルダーを再利用しない。
+        // 連番を0に戻したとき（再起動後）も、既存のディレクトリーを再利用しない。
         let restarted = std::sync::atomic::AtomicU32::new(0);
         let again = drop_folder_in(&base, &restarted).unwrap();
         assert_ne!(again, previous);
@@ -2092,9 +2092,9 @@ mod tests {
         until(|| observer.load(Ordering::Acquire));
     }
 
-    /// 押したまま配信が終わったとき、セッションを落とすことで接点が解放される。
+    /// 押したままミラーリングが終わったとき、セッションを落とすことで接点が解放される。
     /// 実際のセッション（Linux の `Capture` や Windows の `MouseDevice`）は落とすときにボタンを離すため、
-    /// ワーカーがセッションを手放すことがその前提になる。
+    /// ワーカーがセッションを解放することがその前提になる。
     #[test]
     fn dropping_the_stream_drops_the_session_holding_a_contact() {
         struct Holder {
@@ -2206,7 +2206,7 @@ mod tests {
     #[test]
     fn worker_does_not_capture_faster_than_the_minimum_interval() {
         let (tx, _rx) = mpsc::sync_channel(4);
-        // 上限は 240 FPS。下限の間隔を 100ms にすると、毎秒 10 枚になる。
+        // 上限は240 FPS。下限の間隔を 100ms にすると、毎秒10枚になる。
         let stream = Stream::spawn(MAX_FRAME_RATE, move |_, _| {
             Ok(Fake {
                 dropped: Arc::new(AtomicBool::new(false)),
@@ -2227,7 +2227,7 @@ mod tests {
         assert!((2..=8).contains(&frames), "{frames} frames in 600ms");
     }
 
-    /// ランタイムが画像を取り込めなければ、取り込み先を開き直して以後は貸し出さない。開き直しは 1 回だけで、
+    /// ランタイムが画像を取り込めなければ、取り込み先を開き直して以後は貸し出さない。開き直しは1回だけで、
     /// 前の取り込みは次を開いてから閉じる（portal のセッションを閉じない）。
     #[test]
     fn a_rejected_image_reopens_the_session_without_lending() {
@@ -2323,7 +2323,7 @@ mod tests {
         assert_eq!(rx.recv_timeout(Duration::from_secs(3)).unwrap(), "scroll");
     }
 
-    /// 前に出す頼みはワーカーが取得元のセッションに渡す（メインスレッドは待たない）。
+    /// 前に出す要求はワーカーが取得元のセッションに渡す（メインスレッドは待たない）。
     #[test]
     fn worker_delivers_focus() {
         struct Focus(SyncSender<()>);
@@ -2343,7 +2343,7 @@ mod tests {
         let stream = Stream::spawn(DEFAULT_FRAME_RATE, move |_, _| Ok(Focus(tx))).unwrap();
         stream.focus().unwrap();
         rx.recv_timeout(Duration::from_secs(3)).unwrap();
-        // 前に出せなくても配信は続く。
+        // 前に出せなくてもミラーリングは続く。
         stream.focus().unwrap();
         rx.recv_timeout(Duration::from_secs(3)).unwrap();
     }
@@ -2429,7 +2429,7 @@ mod tests {
         });
     }
 
-    /// 開始前に OS の確認画面を待つ間は許可待ちを知らせ、許可されたら再試行なしで配信を始める。
+    /// 開始前に OS の確認画面を待つ間は許可待ちを通知し、許可されたら再試行なしでミラーリングを始める。
     #[test]
     fn worker_reports_waiting_for_permission_then_streams_once_allowed() {
         let (allow, allowed) = mpsc::sync_channel::<()>(1);

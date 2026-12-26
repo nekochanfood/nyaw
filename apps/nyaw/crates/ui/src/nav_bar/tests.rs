@@ -39,7 +39,7 @@ fn source_nav_bar_has_minimize_beside_close(cx: &mut TestAppContext) {
     );
 }
 
-/// 「…」は左端に置き、ほかのボタンは右寄せで、右から閉じる・配信元を最小化・OS キーボードの順に詰めて配置する。
+/// 「…」は左端に置き、ほかのボタンは右寄せで、右から閉じる・キャプチャー元を最小化・OS キーボードの順に詰めて配置する。
 /// 手に持つ・外す・戻すはバーに表示せず、「…」がポップオーバーを展開する。
 #[gpui::test]
 fn more_sits_on_the_left_and_the_rest_on_the_right(cx: &mut TestAppContext) {
@@ -133,7 +133,7 @@ fn title_is_a_button_only_when_asked(cx: &mut TestAppContext) {
     assert_eq!(opened.get(), Some(1));
 }
 
-/// 差し替えたタイトル（配信の切り替え）は、開いたときのタイトルより優先し、バーを描き直す。同じ持ち主に付け直した
+/// 差し替えたタイトル（ミラーリングの切り替え）は、開いたときのタイトルより優先し、バーを再描画する。同じ持ち主に付け直した
 /// バーには引き継がない。
 #[gpui::test]
 fn retitle_replaces_the_title_and_redraws_the_bar(cx: &mut TestAppContext) {

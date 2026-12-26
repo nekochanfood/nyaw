@@ -5,34 +5,34 @@ import { loadScene, type Scene } from "@/about/scene";
 import { type IntroLogo, takeIntroLogo } from "@/layout/IntroLogo";
 
 /*
-  ランディングページから About ページへ移るときの受け渡し。ランディングページの本文のカード（ロゴと丸）を、About ページで
-  ダッシュボードに付いたパネルへ変える（DashboardStage）。ランディングページを出るときに、下の見出しとボタンを下へ
-  フェードし、その間にカードの位置と大きさ、丸の回り具合を測り、移った先の舞台（scene）を読み込んでおく。About ページは
-  これを受け取り、カードと同じ見た目のパネルを同じ位置から動かし始める
+  ランディングページから About ページへ遷移する際のハンドオフ処理。ランディングページの本文カード（ロゴと円）を、
+  About ページでダッシュボード上のパネルへ変形させる（`DashboardStage`）。ランディングページ離脱時に下部の見出しとボタンを
+  下方向へフェードアウトし、その間にカードの位置・サイズと円の回転状態を計測して遷移先のシーン（`scene`）を事前読み込みする。
+  About ページはこれを受け取り、カードと同一見た目のパネルを同じ位置からアニメーション開始する
 */
 
-/** 推移の全体の緩急 */
+/** 遷移全体のイージング */
 export const ease = eases.inOutCirc;
-/** 下の見出しとボタンが下へフェードする時間（ms） */
+/** 下部の見出しとボタンが下方向へフェードアウトする時間（ms） */
 export const OUT_MS = 400;
-/** カードがパネルへ変わる時間（ms）。OUT_MS と合わせて 1〜2 秒に収める */
+/** カードがパネルへ変形する時間（ms）。`OUT_MS` と合わせて1〜2秒に収める */
 export const MORPH_MS = 1200;
 
 export interface Handoff {
-  /** 本文のカードの画面上の位置と大きさ */
+  /** 本文カードの画面上の位置とサイズ */
   card: DOMRect;
-  /** 動きを測った時刻（performance.now()） */
+  /** アニメーション状態を計測した時刻（`performance.now()`） */
   at: number;
-  /** 丸の常時の回転の進み（ms、Animation.currentTime）と、回転の向き */
+  /** 円の常時回転の経過時間（ms、`Animation.currentTime`）と回転方向 */
   spin: { time: number; ccw: boolean } | null;
   /**
-   * 丸ごとの、イントロで動いている途中のトランジション（並びは丸の順）。パネルの丸に同じ動きを同じ進みで掛け、
-   * 途中から続ける
+   * 円ごとのイントロ再生中トランジション一覧（円要素の順）。パネル側の円へ同一アニメーションを同じ経過時間で適用し、
+   * 途中から継続する
    */
   flights: Flight[][];
-  /** 再生中のまま持ち出したロゴ。再生済みか置き場所にまだなかったときは null（パネルには静止画を出す） */
+  /** 再生中のまま移設するロゴ。再生済みまたは未配置の場合は `null`（パネルには静止画を表示する） */
   logo: IntroLogo | null;
-  /** ランディングページのロゴの幅（px）。パネルのロゴはこの大きさから動き出す */
+  /** ランディングページのロゴ幅（px）。パネル側のロゴはこのサイズからアニメーションを開始する */
   logoWidth: number | undefined;
   scene: Scene;
 }
@@ -40,19 +40,19 @@ export interface Handoff {
 export interface Flight {
   keyframes: Keyframe[];
   timing: EffectTiming;
-  /** 測った時点（Handoff の at）の進み（ms） */
+  /** 計測時点（`Handoff.at`）における経過時間（ms） */
   time: number;
 }
 
 let pending: Handoff | null = null;
 
-/** About ページが受け取る。描き直しで何度呼んでもよい */
+/** About ページ側がハンドオフ状態を参照する。再描画で複数回呼んでも安全 */
 export const peekHandoff = () => pending;
 export const clearHandoff = () => {
   pending = null;
 };
 
-/** ランディングページを出る。下の見出しとボタンを下へフェードし、受け渡しを用意する */
+/** ランディングページから離脱する。下部の見出しとボタンを下方向へフェードアウトし、ハンドオフ状態を準備する */
 export async function handOffLanding(locale: string) {
   const bottom = document.querySelector<HTMLElement>("[data-landing-bottom]");
   const card = document.querySelector<HTMLElement>("[data-card]");
@@ -62,7 +62,7 @@ export async function handOffLanding(locale: string) {
   ]);
   if (!card || !scene) return;
   const spin = card.querySelector(".bubble-layer")?.getAnimations()[0];
-  // 丸のイントロの途中の状態は、パネルの丸が引き継ぐ
+  // 円のイントロ途中状態はパネル側の円へ引き継ぐ
   keepBubbles();
   pending = {
     card: card.getBoundingClientRect(),
@@ -90,8 +90,8 @@ export async function handOffLanding(locale: string) {
 }
 
 /**
- * パネルの丸（face の中）を、ランディングページで測った所から、測ってからの時間だけ進めて続ける。常時の回転は進みと向きを
- * 合わせ（つなぎ目で丸が飛ばないように）、イントロの途中の丸には同じ動きを掛ける
+ * パネル内の円（`face` 配下）を、ランディングページで計測した状態から経過時間分だけ進めて継続する。
+ * 常時回転は経過時間と方向を同期させ（遷移時の位置飛びを防ぐ）、イントロ途中の円には同一アニメーションを適用する
  */
 export function resume(face: Element, { at, spin, flights }: Handoff) {
   const elapsed = performance.now() - at;

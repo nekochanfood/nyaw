@@ -3,7 +3,7 @@
 use super::*;
 use crate::keysym;
 
-/// 学習した内容を置く一時フォルダー。日本語と空白を含む場所でも動くことを兼ねて確かめる。
+/// 学習した内容を置く一時ディレクトリー。日本語と空白を含む場所でも動くことを兼ねて確認する。
 pub(super) struct Dir(pub(super) PathBuf);
 
 impl Dir {
@@ -42,7 +42,7 @@ fn only_the_bundled_engines_are_listed() {
     std::fs::write(dir.0.join(mozc::PROGRAM), "").unwrap();
     let listed = engines.engines().unwrap();
     assert_eq!(listed, [engine("mozc", "Mozc", "ja")]);
-    // 起動できなければ、打鍵を使わずに、呼び出し側へ知らせる。
+    // 起動できなければ、キー入力を使わずに、呼び出し側へ通知する。
     assert!(engines.begin("mozc").is_err());
     assert!(!engines.key(Key::default()).unwrap().used);
 }
@@ -137,7 +137,7 @@ fn no_engine_takes_the_shortcuts_and_editing_keys() {
                 continue;
             }
             e.begin(engine).unwrap();
-            // エンジンが自分の操作に使うキー。mozc は全角と半角を替えた空白を入れ、Rime は入力方式を切り替える。
+            // エンジンが自分の操作に使うキー。Mozc は全角と半角を替えた空白を入れ、Rime は入力方式を切り替える。
             let own = match engine.starts_with("rime:") {
                 true => {
                     (keysym, with) == (0xffc1, NONE)
@@ -256,7 +256,7 @@ fn typed(e: &mut Engines, engine: &str, typed: &str) -> crate::State {
     state
 }
 
-/// 覚えない入力で選んだ候補は、次の候補の順に影響しない。覚える入力に戻すと影響する。
+/// 記録しない入力で選んだ候補は、次の候補の順に影響しない。記録する入力に戻すと影響する。
 #[test]
 #[ignore = "needs panther-mozc.exe and panther-ime.exe"]
 fn private_inputs_are_not_learned() {

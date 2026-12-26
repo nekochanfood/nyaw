@@ -3,7 +3,7 @@ import { getRequest } from "@tanstack/react-start/server";
 
 import { type Locale, locales } from "@/i18n/config";
 
-/** 配信しているオリジン。canonical や OGP の画像は絶対 URL で書く */
+/** 公開しているオリジン。canonical や OGP 画像は絶対 URL で指定する */
 export const getOrigin = createServerFn().handler(() => new URL(getRequest().url).origin);
 
 /** ページのタイトル。「（ページ名） / nyaw」 */

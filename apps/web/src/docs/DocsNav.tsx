@@ -33,12 +33,12 @@ const ROW =
   "flex w-full cursor-pointer items-baseline gap-2 rounded-md py-2 pe-3 text-start text-sm leading-5 select-none transition-colors duration-(--duration-slow) ease-out hover:bg-control-on-background [&>span:has(>svg)]:-mt-1.5 [&>span:has(>svg)]:flex [&>span:has(>svg)]:translate-y-[calc(50%-0.37em)] [&_svg]:size-4 [&_svg]:shrink-0";
 
 /**
- * いちばん外のカテゴリの中の点の状態（項目の $id で引く）。入れ子のカテゴリは線を持たず、中の点もいちばん外の
- * カテゴリの 1 本の線で塗る
+ * 最上位カテゴリー内のドットの状態（項目の `$id` で引く）。入れ子のカテゴリーは線を持たず、中のドットも最上位
+ * カテゴリーの1本の線で塗る
  */
 const DotStateContext = createContext<(id: string) => DotState>(() => "ahead");
 
-/** いちばん外のカテゴリの点の位置を測り直す。入れ子のカテゴリを開閉したときに呼ぶ */
+/** 最上位カテゴリーのドット位置を再計測する。入れ子のカテゴリーを開閉したときに呼ぶ */
 const MeasureContext = createContext<() => void>(() => {});
 
 type EntryProps = {
@@ -47,13 +47,13 @@ type EntryProps = {
   onNavigate?: () => void;
   /** 行の左端の余白（px） */
   padding: number;
-  /** カテゴリの深さ */
+  /** カテゴリーの深さ */
   depth: number;
-  /** 項目の行（ページのリンク、カテゴリの開閉ボタン）にポインターが乗った、外れた。中の項目では呼ばない */
+  /** 項目の行（ページのリンク、カテゴリーの開閉ボタン）にポインターが乗った、または外れた。中の項目では呼ばない */
   onHover?: (hovering: boolean) => void;
 };
 
-/** ページとカテゴリの一覧。左の目次と、狭い画面のページ一覧で使う */
+/** ページとカテゴリーの一覧。左の目次と、狭い画面のページ一覧で使う */
 export function PageList({
   nodes,
   url,
@@ -116,8 +116,8 @@ function Entry({ node, url, onNavigate, padding, depth, onHover }: EntryProps) {
 }
 
 /**
- * カテゴリの中の 1 項目と、その点。点の乗せた見た目は、この項目の行だけで決める（中の項目に乗せても変えない）。
- * 線の位置を測るため、項目に $id を付ける（useFlatStops）
+ * カテゴリー内の1項目とそのドット。ホバー時の見た目はこの項目の行だけで決める（中の項目にホバーしても変えない）。
+ * 線の位置を計測するため、項目に `$id` を付ける（`useFlatStops`）
  */
 function Item({ node, ...entry }: Omit<EntryProps, "onHover">) {
   const [hovering, setHovering] = useState(false);
@@ -135,7 +135,7 @@ function Item({ node, ...entry }: Omit<EntryProps, "onHover">) {
         <span
           className={dotClass(
             state,
-            // 乗せた項目の点は、次に開く項目の輪にする
+            // ホバー中の項目のドットは、次に開く項目のリング表示にする
             state === "ahead" && hovering ? "scale-100 bg-transparent" : "",
           )}
         />
@@ -147,7 +147,7 @@ function Item({ node, ...entry }: Omit<EntryProps, "onHover">) {
 type CategoryProps = Omit<EntryProps, "node"> & { folder: Folder };
 
 /**
- * 折りたためるカテゴリの開閉の状態。開いているページを含むカテゴリは開き、ページを移ってそのページが中に
+ * 折りたためるカテゴリーの開閉状態。開いているページを含むカテゴリーは開き、ページを遷移してそのページが中に
  * 入ったときも開く
  */
 function useCategoryOpen(folder: Folder, url: string) {
@@ -162,8 +162,8 @@ function useCategoryOpen(folder: Folder, url: string) {
 }
 
 /**
- * 折りたためるカテゴリ。中の項目には点を並べる。中の項目は深さに応じて右へずらさないので、入れ子のカテゴリの
- * 点は、いちばん外のカテゴリの点と同じ列に並ぶ。`children` は項目の後に置くもの（線）
+ * 折りたためるカテゴリー。中の項目にはドットを並べる。中の項目は深さに応じて右へずらさないので、入れ子のカテゴリーの
+ * ドットは最上位カテゴリーのドットと同じ列に並ぶ。`children` は項目の後に置く要素（線）
  */
 function Category({
   folder,
@@ -230,10 +230,10 @@ function Category({
 }
 
 /**
- * いちばん外のカテゴリ。カテゴリのアイコンから開いているページまでを Blue の線でつなぐ。線と点の形は右の
- * 見出しの一覧（DocsToc）とそろえる。線はこのカテゴリに 1 本だけ置き、入れ子のカテゴリの中の点まで、途中の
- * カテゴリの点で止まらずに 1 本で伸び縮みする（点の並びは、入れ子のカテゴリの中を含めて画面の上からの順）。
- * 閉じた入れ子のカテゴリの中のページを開いているときは、そのカテゴリの点まで引く
+ * 最上位カテゴリー。カテゴリーのアイコンから開いているページまでを Blue の線でつなぐ。線とドットの形状は右の
+ * 見出し一覧（`DocsToc`）と統一する。線はこのカテゴリーに1本だけ置き、入れ子のカテゴリー内のドットまで、途中の
+ * カテゴリーのドットで止まらずに1本で伸び縮みする（ドットの並びは入れ子のカテゴリー内を含めて画面の上からの順）。
+ * 閉じた入れ子のカテゴリー内のページを開いているときは、そのカテゴリーのドットまで引く
  */
 function LinedCategory(props: CategoryProps) {
   const { folder, url } = props;
@@ -281,11 +281,11 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
         className="sticky top-(--fd-docs-row-1) z-20 flex justify-end self-start p-(--docs-panel-gap) pt-[calc(var(--docs-panel-gap)+var(--notch-depth))] [grid-area:sidebar] max-md:hidden md:layout:[--fd-sidebar-width:268px]"
       >
         {/*
-        目次は、本文から独立した角丸のパネルにする。パネルは列の端から --docs-panel-gap だけ内側に置くので、
-        項目の左端（アイコン）はヘッダーのロゴと同じく箱の端から --content-pad-x、1 行目の文字は上端から同じ距離に
-        なるよう、パネルの内側の余白からその分を引く。下の余白は左右と同じにする。角は、項目（rounded-md）の半径に、項目までの余白（0.5rem）を
-        足した同心の半径にする。高さは項目に合わせ、画面に収まらないときだけスクロールさせる。列は右の見出しの一覧
-        （column.ts）と違い、高さを 0 にせず、本文の領域の下端で止まる。下を切り取らせると、ページの末尾でパネルの
+        目次は本文から独立した角丸のパネルにする。パネルは列の端から `--docs-panel-gap` だけ内側に置くので、
+        項目の左端（アイコン）はヘッダーのロゴと同じくコンテナの端から `--content-pad-x`、1行目の文字は上端から同じ距離に
+        なるよう、パネル内側の余白からその分を引く。下の余白は左右と同じにする。角丸は項目（`rounded-md`）の半径に、項目までの余白（0.5rem）を
+        足した同心の半径にする。高さは項目に合わせ、ビューポートに収まらないときだけスクロールさせる。列は右の見出し一覧
+        （column.ts）と違い、高さを0にせず、本文領域の下端で止まる。下をクリッピングさせると、ページの末尾でパネルの
         下が平らに切れて見える
       */}
         <nav
@@ -297,17 +297,17 @@ export function DocsSidebar({ nodes, url }: { nodes: Node[]; url: string }) {
         </nav>
       </div>
       {/*
-        ページの末尾でパネルが上へ押し上げられても、中身を角丸のパネルの形で切り抜いて見せる。パネルの上端の
-        位置に固定した枠で、外側（すき間と上の角の外）を地の色で覆う。スクロールと同時に動き、JavaScript は
-        要らない。グラデーションは重ねない。先頭ではパネルの角にぴったり重なるので、見た目は変わらない。角丸の
-        中の押す操作は、下の項目に通す
+        ページの末尾でパネルが上へ押し上げられても、コンテンツを角丸パネルの形でクリッピングして見せる。パネル上端の
+        位置に固定した枠で、外側（すき間と上の角の外）を背景色で覆う。スクロールと同時に動き、JavaScript は
+        不要。グラデーションは重ねない。先頭ではパネルの角にぴったり重なるので見た目は変わらない。角丸の
+        中のクリック操作は下の項目に通す
       */}
       <div
         aria-hidden
         data-panel-cap
         className="pointer-events-none sticky top-(--fd-docs-row-1) z-20 self-start overflow-hidden px-(--docs-panel-gap) [grid-area:sidebar] max-md:hidden"
       >
-        {/* 角の凹みの分の空き。押し上げられたパネルの中身が、この空きに見えないように地で覆う */}
+        {/* 角のノッチ分の空き。押し上げられたパネルのコンテンツがこの空きに見えないよう背景色で覆う */}
         <div className="pointer-events-auto mx-[calc(-1*var(--docs-panel-gap))] h-(--notch-depth) bg-frame" />
         {/* すき間に隠れた項目は押せないようにする */}
         <div className="pointer-events-auto h-(--docs-panel-gap)" />

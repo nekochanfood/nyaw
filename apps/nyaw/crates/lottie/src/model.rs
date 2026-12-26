@@ -19,7 +19,7 @@ use crate::text::{Fonts, Text};
 use crate::value::{Prop, cubic_bezier, eases, nth, time};
 use crate::{Error, Resource};
 
-/// 位置。x と y（と z）を 1 つの値で持つか、別々の値で持つ。
+/// 位置。x と y（と z）を1つの値で持つか、別々の値で持つ。
 #[derive(Clone, Debug)]
 enum Position {
     Joined(Prop),
@@ -39,7 +39,7 @@ impl Position {
         }
     }
 
-    /// 動いている向き（ラジアン）。止まっていれば 0。
+    /// 動いている向き（ラジアン）。止まっていれば0。
     fn heading(&self, frame: f64) -> f64 {
         let (prop, animated) = match self {
             Position::Joined(p) => (Some(p), p.animated()),
@@ -60,7 +60,7 @@ impl Position {
     }
 }
 
-/// 3 次元の回転（度）。
+/// 3次元の回転（度）。
 #[derive(Clone, Debug)]
 struct Turns {
     x: Prop,
@@ -235,7 +235,7 @@ impl Transform {
         (self.opacity.scalar(frame) / 100.).clamp(0., 1.)
     }
 
-    /// 拡大率と回転を `share` 倍だけ、位置とアンカーの周りに掛けた変形（リピーターの 1 つ分）。`share` は負にもなる。
+    /// 拡大率と回転を `share` 倍だけ、位置とアンカーの周りに掛けた変形（リピーターの1つ分）。`share` は負にもなる。
     fn repeated(&self, frame: f64, share: f64) -> Affine {
         let a = self.anchor.point(frame).to_vec2();
         let [x, y, _] = self.position.at(frame);
@@ -396,7 +396,7 @@ impl ShapeProp {
         Ok(ShapeProp::Keyed(keys))
     }
 
-    /// 頂点の数の、いちばん大きいもの。エクスプレッションの結果はわからないので、0 とする。
+    /// 頂点の数の、いちばん大きいもの。エクスプレッションの結果はわからないので、0とする。
     pub(crate) fn len(&self) -> usize {
         match self {
             ShapeProp::Static(s) => s.v.len(),
@@ -460,7 +460,7 @@ pub(crate) enum Color {
         radial: bool,
         start: Prop,
         end: Prop,
-        /// 色の数。[`Color::Gradient::stops`] の先頭から、位置と RGB の組がこの数だけ並び、残りは位置と不透明度の組。
+        /// 色の数。[`Color::Gradient::stops`] の先頭から、位置と RGB の配列がこの数だけ並び、残りは位置と不透明度のペア。
         count: usize,
         stops: Prop,
         /// 円形のときの、明るい所を中心からずらす割合（%）と向き（度）。
@@ -473,7 +473,7 @@ pub(crate) enum Color {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Blend {
     Mode(BlendMode),
-    /// 成分ごとに、下と足して 1 以上なら 1、それ以外は 0 にする（tiny-skia にない）。
+    /// 成分ごとに、下と足して1以上なら1、それ以外は0にする（tiny-skia にない）。
     HardMix,
 }
 
@@ -513,7 +513,7 @@ impl Blend {
 /// パスの結合の種類。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Merge {
-    /// 形を変えずに、1 つのパスにまとめる。
+    /// 形を変えずに、1つのパスにまとめる。
     Join,
     Add,
     Subtract,
@@ -521,7 +521,7 @@ pub(crate) enum Merge {
     Exclude,
 }
 
-/// シェイプレイヤーの中身の項目。
+/// シェイプレイヤーの内容の項目。
 #[derive(Clone, Debug)]
 pub(crate) enum Item {
     /// 変形は、項目の中の [`Item::Transform`]。
@@ -576,7 +576,7 @@ pub(crate) enum Item {
         start: Prop,
         end: Prop,
         offset: Prop,
-        /// 掛かる形を 1 本につなげたものとして切る（「個別に」）。
+        /// 掛かる形を1本につなげたものとして切る（「個別に」）。
         chained: bool,
     },
     Round(Prop),
@@ -865,14 +865,14 @@ pub(crate) enum LayerKind {
     Shapes(Vec<Item>),
     Precomp {
         id: String,
-        /// 中の時計の速さ（1 より大きいと遅い）。
+        /// 中の時計の速さ（1より大きいと遅い）。
         stretch: f64,
         /// 中の時刻（秒）。あれば、層の時刻と速さの代わりに使う。
         remap: Option<Prop>,
     },
     Image(Arc<Picture>),
     Text(Box<Text>),
-    /// 3 次元の層を見る視点。値は、画面までの距離。
+    /// 3次元の層を見る視点。値は、画面までの距離。
     Camera {
         depth: Prop,
         /// 注視点がある。
@@ -906,7 +906,7 @@ pub(crate) struct Layer {
     pub(crate) motion_blur: bool,
     /// カメラの影響を受ける。
     pub(crate) spatial: bool,
-    /// 中身の範囲の大きさ（平面、画像、プリコンポ）。
+    /// 内容の範囲の大きさ（平面、画像、プリコンポ）。
     pub(crate) size: Option<(f64, f64)>,
     /// 書き出し元で非表示にしてある。
     hidden: bool,
@@ -1066,7 +1066,7 @@ impl Layer {
         (self.in_point..self.out_point).contains(&frame)
     }
 
-    /// 何も描かない（ヌルとカメラ）。エフェクトは、中身がなくても描くことがある。
+    /// 何も描かない（ヌルとカメラ）。エフェクトは、内容がなくても描くことがある。
     pub(crate) fn blank(&self) -> bool {
         match &self.kind {
             LayerKind::Camera { .. } => true,
@@ -1084,7 +1084,7 @@ impl Layer {
         }
     }
 
-    /// 描くときに画素を読む、ほかの層の番号。
+    /// 描くときにピクセルを読む、ほかの層の番号。
     fn sources(&self) -> impl Iterator<Item = usize> {
         let matte = self.matte.map(|(_, source)| source);
         matte
@@ -1164,7 +1164,7 @@ pub(crate) fn comp(reader: &mut Reader, comp: Option<usize>) -> Result<Comp, Err
         .enumerate()
         .map(|(layer, v)| Layer::parse(reader, Scope { comp, layer }, v, by_ind))
         .collect::<Result<_, _>>()?;
-    // 描くときは親を順に辿るので、輪になっていたら読まない
+    // 描くときは親を順に辿るので、循環していたら読まない
     let order = ordered(0..layers.len(), |n| layers[n].parent.into_iter().collect())
         .ok_or(Error::Format("層の参照が輪になっている"))?;
     // 層ごとに、いちばん上の親までの変形を掛ける
@@ -1187,7 +1187,7 @@ pub(crate) fn comp(reader: &mut Reader, comp: Option<usize>) -> Result<Comp, Err
     })
 }
 
-/// `all` と、そこから `next` で辿れるものを、辿る先が先になる順に並べる。輪があれば `None`。
+/// `all` と、そこから `next` で辿れるものを、辿る先が先になる順に並べる。循環があれば `None`。
 fn ordered<T: Copy + Eq + Hash>(
     all: impl IntoIterator<Item = T>,
     next: impl Fn(T) -> Vec<T>,
@@ -1284,7 +1284,7 @@ pub(crate) fn drawable(
             if layers[n].motion_blur {
                 load.layers *= f64::from(samples);
             }
-            // 層の範囲を調べるために、もう 1 回描くことがある
+            // 層の範囲を調べるために、もう1回描くことがある
             if layers[n].styles.iter().any(Style::fits_layer) {
                 load.layers *= 2.;
             }

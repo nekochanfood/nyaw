@@ -33,15 +33,15 @@ fn mode() -> OpenXrMode {
     }
 }
 
-/// 主アプリが無いことを、起動時に確かめる時間。主アプリがあれば、`XR_EXTX_overlay` のセッションが同期した直後
+/// 主アプリが無いことを、起動時に確認する時間。主アプリがあれば、`XR_EXTX_overlay` のセッションが同期した直後
 /// （WiVRn で約 40ms）に、`MainSessionVisibilityChangedEXTX` が届く。
 const MAIN_SESSION_WAIT: std::time::Duration = std::time::Duration::from_millis(1500);
 
 /// 自動の判定で、主アプリが無いときに単独で起動してよいランタイム。主アプリが有るときにこのイベントを送ることを、
-/// 実機で確かめたものに限る。送らないランタイムで単独の起動に切り替えると、起動中のゲームを置き換えてしまう。
+/// 実機で確認したものに限る。送らないランタイムで単独の起動に切り替えると、起動中のゲームを置き換えてしまう。
 const STANDALONE_RUNTIMES: &[&str] = &["WiVRn"];
 
-/// libmonado からデバイスと電池を読み直す間隔（OpenVR の電池と同じ 5 秒）。
+/// `libmonado` からデバイスと電池を再読み込みする間隔（OpenVR の電池と同じ5秒）。
 const MONADO_REFRESH: std::time::Duration = std::time::Duration::from_secs(5);
 
 /// 主アプリとして起動するか。`main_seen` は、主セッションの通知が届いたか。
@@ -78,7 +78,7 @@ pub(crate) fn connect() -> Result<Box<dyn VrBackend>, VrError> {
         backend.wait_for_main_session(MAIN_SESSION_WAIT);
         if standalone_needed(mode, &backend.runtime_name, backend.main_seen) {
             logger::info!("no main OpenXR application, starting as the main application");
-            // オーバーレイのセッションを閉じてから作り直す。ランタイムが片付けるまで、作成に失敗することがある。
+            // オーバーレイのセッションを閉じてから再生成する。ランタイムがクリーンアップするまで、作成に失敗することがある。
             drop(backend);
             return connect_standalone();
         }
@@ -86,7 +86,7 @@ pub(crate) fn connect() -> Result<Box<dyn VrBackend>, VrError> {
     Ok(Box::new(backend))
 }
 
-/// 主アプリとして接続する。直前のセッションをランタイムが片付けるまでの失敗は、少し待って繰り返す。
+/// 主アプリとして接続する。直前のセッションをランタイムがクリーンアップするまでの失敗は、少し待って繰り返す。
 fn connect_standalone() -> Result<Box<dyn VrBackend>, VrError> {
     let mut last = None;
     for _ in 0..10 {
@@ -148,7 +148,7 @@ const BINDINGS: &[(&str, &[&str])] = &[
     ),
 ];
 
-/// その入力がその手のコントローラに存在するか。左右で異なるのは Touch のボタンのみ。
+/// その入力がその手のコントローラーに存在するか。左右で異なるのは Touch のボタンのみ。
 fn on_hand(profile: &str, input: &str, hand: Hand) -> bool {
     match (profile, input) {
         (
@@ -186,7 +186,7 @@ const HANDS: [(Hand, &str); 2] = [(Hand::Left, "left"), (Hand::Right, "right")];
 
 struct Overlay {
     width_m: f32,
-    /// 固定された高さ。未設定の場合はテクスチャの縦横比で決まる。
+    /// 固定された高さ。未設定の場合はテクスチャーの縦横比で決まる。
     height_m: Option<f32>,
     pose: Pose,
     visible: bool,
@@ -217,7 +217,7 @@ pub(crate) struct OpenXrBackend {
     /// xrEndFrame に渡す背景の合成方式。
     blend: xr::EnvironmentBlendMode,
     next_id: u64,
-    /// 1 フレームに出力可能なレイヤー数（`maxLayerCount`）。超過すると xrEndFrame が失敗して何も出力されなくなる。
+    /// 1フレームに出力可能なレイヤー数（`maxLayerCount`）。超過すると `xrEndFrame` が失敗して何も出力されなくなる。
     max_layers: usize,
     stage: xr::Space,
     view: xr::Space,
@@ -252,12 +252,12 @@ pub(crate) struct OpenXrBackend {
     main_seen: bool,
     /// 主アプリとして起動した（オーバーレイのセッションではない）。
     standalone: bool,
-    /// ランタイムのライブラリを読み込んでいるプロセス（実行中のゲームの候補）。
+    /// ランタイムのライブラリーを読み込んでいるプロセス（実行中のゲームの候補）。
     clients: openxr_scene::Clients,
-    /// libmonado への接続（Monado 系のときだけ。デバイス・電池・各種操作に使う）。
-    /// 主アプリの判別は `clients` の背景スレッドの接続で行い、こちらは操作と読み取り用に別に持つ。
+    /// `libmonado` への接続（Monado 系のときだけ。デバイス・電池・各種操作に使う）。
+    /// 主アプリの判別は `clients` のバックグラウンドスレッドの接続で行い、こちらは操作と読み取り用に別に持つ。
     monado: Option<monado::Connection>,
-    /// 最後に libmonado から読んだ時刻と、デバイス一覧・電池（[`MONADO_REFRESH`] ごとに読み直す）。
+    /// 最後に `libmonado` から読んだ時刻と、デバイス一覧・電池（[`MONADO_REFRESH`] ごとに再読み込みする）。
     monado_snapshot: (Option<std::time::Instant>, Vec<DeviceInfo>, Vec<Battery>),
     runtime_name: String,
     /// システム（HMD）の名前。診断出力で使う。
@@ -291,10 +291,10 @@ impl OpenXrBackend {
         extensions.khr_vulkan_enable2 = true;
         extensions.khr_composition_layer_color_scale_bias =
             available.khr_composition_layer_color_scale_bias;
-        // トラッカーは任意。未対応のランタイムでもコントローラのみで動作する。
+        // トラッカーは任意。未対応のランタイムでもコントローラーのみで動作する。
         let has_trackers = available.htcx_vive_tracker_interaction;
         extensions.htcx_vive_tracker_interaction = has_trackers;
-        // 骨格（スケルタル入力）も任意。
+        // 骨格（ハンドトラッキング入力）も任意。
         extensions.ext_hand_tracking = available.ext_hand_tracking;
         let instance = entry
             .create_instance(
@@ -587,7 +587,7 @@ impl OpenXrBackend {
         }
     }
 
-    /// 両目に映る範囲（両目の視野の重なり）。目の位置が取れなければ `None`（次のフレームで読み直す）。
+    /// 両目に映る範囲（両目の視野の重なり）。目の位置が取れなければ `None`（次のフレームで再読み込みする）。
     fn locate_fov(&self, time: xr::Time) -> Option<crate::Fov> {
         let (_, views) = self
             .session
@@ -694,8 +694,8 @@ impl OpenXrBackend {
                     .then(|| HandSkeleton {
                         hand: *hand,
                         joints: joints.map(|j| from_posef(j.pose)),
-                        // ponytail: 骨格の元（光学式かコントローラか）を聞いていない（XR_EXT_hand_tracking_data_source）。
-                        // コントローラのプロファイルが出ている手はコントローラで操作する。
+                        // ponytail: 骨格の元（光学式かコントローラーか）を取得していない（`XR_EXT_hand_tracking_data_source`）。
+                        // コントローラーのプロファイルが出ている手はコントローラーで操作する。
                         tracking: crate::FingerTracking::Partial,
                     })
             })
@@ -773,7 +773,7 @@ impl OpenXrBackend {
             .collect()
     }
 
-    /// libmonado からデバイスの一覧と電池を読み直す（間隔が過ぎたときだけ）。
+    /// `libmonado` からデバイスの一覧と電池を再読み込みする（間隔が過ぎたときだけ）。
     fn refresh_monado_devices(&mut self) {
         if self
             .monado_snapshot
@@ -827,7 +827,7 @@ impl OpenXrBackend {
             .is_none_or(|s| (s.width, s.height) != (width, height))
         {
             if let Some(old) = overlay.swapchain.take() {
-                // 古い画像を GPU がまだ使っているかもしれない。LOD の切り替えなどで作り直すたびに待つ。
+                // 古い画像を GPU がまだ使っているかもしれない。LOD の切り替えなどで再生成するたびに待つ。
                 self.gpu.wait_idle();
                 drop(old);
             }
@@ -901,7 +901,7 @@ impl OpenXrBackend {
                 *sc.acquired.insert(index)
             }
         };
-        // ランタイムは最後に返した画像を合成する。書き込めなかった画像は返さず、前の絵を見せたまま次の送信で使う。
+        // ランタイムは最後に返した画像を合成する。書き込めなかった画像は返さず、前の画像を見せたまま次の送信で使う。
         write(&mut self.gpu, sc.images[index as usize])?;
         (sc.acquired, sc.last) = (None, Some(index as usize));
         sc.handle
@@ -912,7 +912,7 @@ impl OpenXrBackend {
 
 /// ランタイムに Vulkan のインスタンスとデバイスを作らせる（XR_KHR_vulkan_enable2 の決まり）。
 fn create_gpu(instance: &xr::Instance, system: xr::SystemId) -> Result<Gpu, VrError> {
-    // 作成前に要件を問い合わせるのが仕様上の義務。中身は Vulkan 1.1 なら満たす想定で見ない。
+    // 作成前に要件を問い合わせるのが仕様上の義務。内容は Vulkan 1.1 なら満たす想定で見ない。
     instance
         .graphics_requirements::<xr::Vulkan>(system)
         .map_err(xr_err("xrGetVulkanGraphicsRequirements2KHR"))?;
@@ -953,7 +953,7 @@ type SessionParts = (
     xr::FrameStream<xr::Vulkan>,
 );
 
-/// セッションを作る。オーバーレイなら `SessionCreateInfoOverlayEXTX` を繋ぐ。openxr クレートの `create_session` は
+/// セッションを作る。オーバーレイなら `SessionCreateInfoOverlayEXTX` を繋ぐ。`openxr` クレートの `create_session` は
 /// `next` を繋げないので、生の関数を呼んでから包む。
 fn create_session(
     instance: &xr::Instance,
@@ -997,7 +997,7 @@ fn create_session(
 
 /// 不透明度と明るさから、レイヤーの色の拡大率 `[r, g, b, a]` を求める。
 /// 描画は事前乗算アルファなので、RGB も alpha と同じ割合で減らす。alpha だけを減らすと、半透明の間は
-/// RGB が alpha より明るくなり、閉じるフェードの途中で縁や中身が白く乱れる（WiVRn で確認した）。
+/// RGB が alpha より明るくなり、閉じるフェードの途中で縁や内容が白く乱れる（WiVRn で確認した）。
 fn layer_scale(alpha: f32, brightness: f32) -> [f32; 4] {
     let rgb = brightness * alpha;
     [rgb, rgb, rgb, alpha]
@@ -1215,7 +1215,7 @@ impl VrBackend for OpenXrBackend {
     fn poll(&mut self) -> Frame {
         // 前回の poll から今までに送られた画像を載せて、前のフレームを閉じる。
         self.end_frame();
-        // 読み終えた取り込みのバッファを、次の画像を待たずに表示サーバーへ返す。
+        // 読み終えた取り込みのバッファーを、次の画像を待たずに表示サーバーへ返す。
         self.gpu.collect();
         if self.lost {
             return self.idle();
@@ -1394,7 +1394,7 @@ impl VrBackend for OpenXrBackend {
 
     fn overlay_image(&mut self, id: OverlayId) -> Option<(u32, u32, Vec<u8>)> {
         // 最後に書き込んだスワップチェーン画像。submit は acquire した画像へ書いて release するので、
-        // 直近に書いたのは「次に acquire される一つ前」だが、ここでは最後に使った index を覚えている。
+        // 直近に書いたのは「次に acquire される一つ前」だが、ここでは最後に使った index を保持している。
         let sc = self.overlays.get(&id.0)?.swapchain.as_ref()?;
         let image = sc.images[sc.last?];
         let rgba = self
@@ -1438,7 +1438,7 @@ impl VrBackend for OpenXrBackend {
             .gpu
             .import_formats()
             .filter(|_| !self.immutable_swapchains)?;
-        // UI の絵は、不透明度と明るさをランタイムが合成できるときだけ取り込む（できなければ画素を加工して送る）。
+        // UI の画像は、不透明度と明るさをランタイムが合成できるときだけ取り込む（できなければピクセルを加工して送る）。
         let exts = self.instance.exts();
         if exts.khr_composition_layer_color_scale_bias.is_none() {
             formats.gpu = None;
@@ -1539,8 +1539,8 @@ impl Drop for OpenXrBackend {
 mod tests {
     use super::*;
 
-    /// 自動の判定は、通知を確かめたランタイムで主アプリが無いときだけ、単独で起動する。
-    /// 通知を確かめていないランタイムでは、主アプリが有っても通知が届かないかもしれず、ゲームを置き換えてしまう。
+    /// 自動の判定は、通知を確認したランタイムで主アプリが無いときだけ、単独で起動する。
+    /// 通知を確認していないランタイムでは、主アプリが有っても通知が届かないかもしれず、ゲームを置き換えてしまう。
     #[test]
     fn auto_starts_standalone_only_without_a_main_app_on_a_verified_runtime() {
         use OpenXrMode::*;

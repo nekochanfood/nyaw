@@ -1,5 +1,5 @@
 //! キーボードの外観（入力 → キーボード（`settings-keyboard`）から開く `settings-keyboard-looks`）: 上部にプレビュー（入力操作可能・打鍵音あり、テキスト出力なし）、
-//! 下部に種類・サイズ・キー間隔・Enter の右側の幅（Enter が 6 角形の配列のときのみ表示）・打鍵音・音量（打鍵音有効時のみ表示）。
+//! 下部に種類・サイズ・キー間隔・Enter の右側の幅（Enter が6角形の配列のときのみ表示）・打鍵音・音量（打鍵音有効時のみ表示）。
 
 use design::{Theme, components, spacing};
 use gpui::{App, Context, Div, Window, div, prelude::*, px, rgba};
@@ -86,7 +86,7 @@ pub(crate) fn page(
         show: percent,
     }
     .live(theme, Preference::KeyGap);
-    // Enter の右側の幅は、Enter が 6 角形（ISO / JIS）の配列のときだけ効くので、そのときだけ出す。最小（+0u）が標準の幅で、
+    // Enter の右側の幅は、Enter が6角形（ISO / JIS）の配列のときだけ効くので、そのときだけ出す。最小（+0u）が標準の幅で、
     // 伸ばすと右端のキーも伸び、プレビューに即時反映する。
     let stepped = keys.read(cx).stepped_enter();
     let stretch = StepRow {
@@ -207,7 +207,7 @@ mod tests {
         }
     }
 
-    /// Enter の右側の幅の行は、プレビューの配列の Enter が 6 角形（JIS）のときだけ出る。いちばん伸ばすと、プレビューは
+    /// Enter の右側の幅の行は、プレビューの配列の Enter が6角形（JIS）のときだけ出る。いちばん伸ばすと、プレビューは
     /// 伸ばした幅で、行の幅に収まる。
     #[gpui::test]
     fn the_enter_stretch_row_shows_only_for_a_stepped_enter(cx: &mut TestAppContext) {

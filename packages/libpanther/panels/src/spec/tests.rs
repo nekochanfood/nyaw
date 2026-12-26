@@ -294,7 +294,7 @@ fn panel_window_is_hidden_and_matches_panel_resolution(cx: &mut TestAppContext) 
     assert_eq!(vp, gpui::size(px(PANEL_PX.0 as f32), px(PANEL_PX.1 as f32)));
 }
 
-/// 開く直前に要らなくなった（[`PanelSpec::while_wanted`] が偽を返す）要求は開かない。
+/// 開く直前に不要になった（[`PanelSpec::while_wanted`] が `false` を返す）要求は開かない。
 #[test]
 fn a_spec_no_longer_wanted_does_not_open() {
     let kernel = Kernel::with_backend(kernel::vr::mock::MockBackend::default(), Default::default());

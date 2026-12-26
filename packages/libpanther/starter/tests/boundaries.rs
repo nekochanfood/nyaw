@@ -56,7 +56,7 @@ fn the_code_does_not_name_nyaw() {
         .current_dir(root)
         .output()
         .expect("cannot run git grep");
-    // 1 は「見つからない」。それより大きければ失敗
+    // 1は「見つからない」。それより大きければ失敗
     assert!(out.status.code().is_some_and(|c| c <= 1), "{out:?}");
     let named: Vec<_> = String::from_utf8_lossy(&out.stdout)
         .lines()

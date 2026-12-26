@@ -1,7 +1,7 @@
-//! エンジンごとの設定: 変換の好み、利用者の辞書、学習した内容。
+//! エンジンごとの設定: 変換の好み、ユーザーの辞書、学習した内容。
 //!
 //! 辞書の単語と、変えた好みは、`settings.json`（[`Store`]）に保存し、エンジンの起動や入力の開始のときに渡す。好みは、
-//! エンジン自身が保存するもの（Linux の fcitx5）も保存する。fcitx5 は保存に失敗しても知らせないので、起動のたびに渡し直す。
+//! エンジン自身が保存するもの（Linux の fcitx5）も保存する。fcitx5 は保存に失敗しても通知しないので、起動のたびに渡し直す。
 //! エンジンの学習とは別に置くので、学習した内容を消しても残る。
 
 use std::{collections::BTreeMap, path::Path};
@@ -15,20 +15,20 @@ use crate::Result;
 pub struct Settings {
     pub engine: String,
     pub options: Vec<Choice>,
-    /// 利用者の辞書。単語を登録できないエンジンでは `None`。
+    /// ユーザーの辞書。単語を登録できないエンジンでは `None`。
     pub dictionary: Option<Dictionary>,
     pub learning: Learning,
     /// 学習した内容をほかのエンジンと共有していて、[`Edit::Forget`] で、そのエンジンが学習した内容も消える。
     pub learned_together: bool,
-    /// 前の依頼（単語の登録、好みの変更、学習の消去）を反映できなかったか、保存した設定を読めなかった。ほかの値は、
+    /// 前の要求（単語の登録、好みの変更、学習の消去）を反映できなかったか、保存した設定を読めなかった。ほかの値は、
     /// 今の設定のまま。
     pub failed: bool,
-    /// エンジンを起動できず、設定を調べられなかった。`options` と `dictionary` は空で、`failed` とは別に知らせる
-    /// （前の依頼は、保存できていることがある）。
+    /// エンジンを起動できず、設定を調べられなかった。`options` と `dictionary` は空で、`failed` とは別に通知する
+    /// （前の要求は、保存できていることがある）。
     pub unavailable: bool,
 }
 
-/// 変換の好みの 1 項目。
+/// 変換の好みの1項目。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Choice {
     /// エンジンの中で項目を区別する ID。
@@ -44,7 +44,7 @@ pub struct Choice {
 pub const ON: &str = "True";
 pub const OFF: &str = "False";
 
-/// 利用者の辞書。
+/// ユーザーの辞書。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Dictionary {
     pub reading: Reading,
@@ -59,7 +59,7 @@ pub struct Word {
     pub text: String,
     /// 変換の元になる字（[`Reading`]）。
     pub reading: String,
-    /// [`Dictionary::kinds`] の 1 つ。選べないエンジンでは空。
+    /// [`Dictionary::kinds`] の1つ。選べないエンジンでは空。
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub kind: String,
 }
@@ -93,7 +93,7 @@ pub(crate) fn zhuyin_keys(reading: &str) -> String {
     reading.chars().map(key).collect()
 }
 
-/// 単語と読みの長さの上限（UTF-8 のバイト数）。mozc の上限と同じ。
+/// 単語と読みの長さの上限（UTF-8 のバイト数）。Mozc の上限と同じ。
 const MAX_BYTES: usize = 300;
 
 impl Reading {
@@ -256,7 +256,7 @@ impl Store {
         Some(self.0.get(engine)?.options.get(id)?)
     }
 
-    /// 保存した好みを、エンジン、項目、値の組で返す。
+    /// 保存した好みを、エンジン、項目、値のタプルで返す。
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     pub(crate) fn options(&self) -> impl Iterator<Item = (&str, &str, &str)> {
         self.0.iter().flat_map(|(engine, saved)| {

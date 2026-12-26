@@ -8,7 +8,7 @@
 //! - **角（`corner`）**: テンキーの、主と違うもう一方の状態（Num Lock の有無）の字。ふつうは移動の機能（`7` のキーの
 //!   `Home`）だが、通常の水準が文字を入力する配列ではその文字（`fr(mac)` の小数点キーの `,`）。テンキーの主は、
 //!   Num Lock と修飾キーの状態によらず数字。
-//! - **AltGr（`alt_gr`）**: 第 3 水準（AltGr）で入力される文字。ISO 配列のキーボードがキーの右下に刻印するもの。
+//! - **AltGr（`alt_gr`）**: 第3水準（AltGr）で入力される文字。ISO 配列のキーボードがキーの右下に刻印するもの。
 //! - **別の文字体系（`script`、`script_shift`）**: 配列が入力する文字とは別に、その国のキーボードが併記する文字体系。
 //!   日本語の配列（`jp`）はかな（かな入力の配列なら英字）、ラテン文字以外の配列（キリル文字、ギリシャ文字、アラビア文字など）は
 //!   US 配列の英字。`script_shift` は、その文字体系で Shift を切り替えた文字（小書きのかななど）。
@@ -25,7 +25,7 @@ pub struct Legend {
     pub main: String,
     /// Shift を切り替えたときの文字。
     pub shift: Option<String>,
-    /// 今の状態に AltGr を加えたときの文字（ふつうは第 3 水準、Shift 中は第 4 水準）。AltGr が効いている間は主に出るため、
+    /// 今の状態に AltGr を加えたときの文字（ふつうは第3水準、Shift 中は第4水準）。AltGr が効いている間は主に出るため、
     /// 持たない。
     pub alt_gr: Option<String>,
     /// 併記する別の文字体系の文字（かな、英字）。
@@ -62,7 +62,7 @@ pub enum Script {
     /// 英字（かな入力の配列と、ラテン文字以外の配列）。
     Latin,
     /// ハングルの字母（韓国語の配列）。XKB の配列にはハングルの割り当てが無いため、韓国のキーボードの刻印の
-    /// 標準である 2 ボル式（KS X 5002）の表から引く。
+    /// 標準である2ボル式（KS X 5002）の表から引く。
     Hangul,
 }
 
@@ -75,7 +75,7 @@ pub(crate) struct ScriptTable {
     pub script: Script,
 }
 
-/// 2 ボル式（KS X 5002）の配列。英字キー（[`LETTER_KEYS`] の順）ごとの字母と、Shift で打つ字母（濃音・複母音）。
+/// 2ボル式（KS X 5002）の配列。英字キー（[`LETTER_KEYS`] の順）ごとの字母と、Shift で打つ字母（濃音・複母音）。
 pub(crate) const HANGUL: [(&str, &str); 26] = [
     ("ㅂ", "ㅃ"),
     ("ㅈ", "ㅉ"),
@@ -125,14 +125,14 @@ pub enum Latch {
     /// 効いていない。
     #[default]
     Off,
-    /// 次の 1 打だけ効く（Shift の単押し、Ctrl・Alt など）。
+    /// 次の1打だけ効く（Shift の単押し、Ctrl・Alt など）。
     Once,
     /// 解除するまで効き続ける（Shift の二度押し、Caps Lock・Num Lock・Scroll Lock）。
     Locked,
 }
 
 /// そのまま刻印しても見えない文字。制御文字と空白と、Unicode の Default_Ignorable_Code_Point（ゼロ幅の結合子、方向の制御、
-/// 異体字セレクタ、モンゴル文字の自由異体字セレクタ・母音分離記号、ソフトハイフンなど）。出さない。
+/// 異体字セレクター、モンゴル文字の自由異体字セレクター・母音分離記号、ソフトハイフンなど）。出さない。
 fn invisible(c: char) -> bool {
     c.is_control()
         || c.is_whitespace()
@@ -247,7 +247,7 @@ fn dead_glyph(name: &str) -> Option<&'static str> {
 }
 
 /// デッドキーの、結合する記号を点線の丸に付けた形。単独で書ける形（[`dead_glyph`]）が同じキーのほかの水準の字
-/// （tw の `TLDE` の `grave` と AltGr の `dead_grave`）と重なるときだけ、こちらで見分ける。
+/// （tw の `TLDE` の `grave` と AltGr の `dead_grave`）と重なるときだけ、こちらで判別する。
 fn dead_mark(name: &str) -> Option<&'static str> {
     Some(match name.strip_prefix("dead_")? {
         "grave" => "◌̀",
@@ -288,7 +288,7 @@ fn moves(symbol: Keysym) -> bool {
     )
 }
 
-/// 記号 1 つの刻印。文字を入力しない記号（修飾キー、移動キーなど）は `None`。
+/// 記号1つの刻印。文字を入力しない記号（修飾キー、移動キーなど）は `None`。
 pub(crate) fn glyph(symbol: Keysym) -> Option<String> {
     if let Some(dead) = symbol.name().and_then(dead_glyph) {
         return Some(dead.into());
@@ -307,7 +307,7 @@ fn case_pair(a: &str, b: &str) -> bool {
 }
 
 /// 同じキーの Shift の有無の水準どうしで、大きさだけが違う対か。[`case_pair`] に加えて、トルコ語の大文字・小文字の
-/// 対（tr の `ı` と `I`、`i` と `İ`）も対にする。同じキーの Shift で入れ替わるなら、別の字ではなく大文字・小文字の組。
+/// 対（tr の `ı` と `I`、`i` と `İ`）も対にする。同じキーの Shift で入れ替わるなら、別の字ではなく大文字・小文字のペア。
 /// 点の有無が違う `ı` と `İ`（tr(us) の `I` のキー）は別の字。
 fn shift_pair(a: &str, b: &str) -> bool {
     case_pair(a, b) || matches!((a, b), ("ı", "I") | ("I", "ı") | ("i", "İ") | ("İ", "i"))
@@ -323,7 +323,7 @@ pub fn hiragana(text: &str) -> String {
         .collect()
 }
 
-/// 水準 `mods` の割り当てがデッドキー 1 つだけなら、その記号の名前（`dead_grave` 等）。
+/// 水準 `mods` の割り当てがデッドキー1つだけなら、その記号の名前（`dead_grave` 等）。
 fn dead_name(
     table: &LookupTable,
     group: GroupIndex,
@@ -349,7 +349,7 @@ fn glyphs(
     (!text.is_empty()).then_some(text)
 }
 
-/// ラテン文字の範囲（基本ラテン、ラテン 1 補助、拡張 A・B、追加拡張）。
+/// ラテン文字の範囲（基本ラテン、ラテン1補助、拡張 A・B、追加拡張）。
 fn latin(c: char) -> bool {
     c.is_ascii_alphabetic() || matches!(c, '\u{00C0}'..='\u{024F}' | '\u{1E00}'..='\u{1EFF}')
 }
@@ -438,7 +438,7 @@ impl Keyboard {
             return legend;
         }
         // テンキーは、修飾キーの状態によらない刻印にする。AltGr 中に別の字を入力する配列でも、今の水準に字が無くても
-        // （de(neo) の第 5 水準の `KPEQ`）、キーの見た目は変えない。
+        // （de(neo) の第5水準の `KPEQ`）、キーの見た目は変えない。
         // 判定は修飾キーを押していない状態と Num Lock 中の字で行う（fr(mac) の小数点キーは、Num Lock を外すと
         // テンキーの記号ではない `comma` を入力する）。
         // 物理的なテンキー（キーの名前が `KP` で始まる）に限る。de(neo) の `AC07` は Num Lock の水準で `KP_4` を
@@ -511,7 +511,7 @@ impl Keyboard {
         });
         let named = !character && !empty;
         // 今の水準がデッドキーで、その字が同じキーのほかの水準の別の記号と重なるなら、主も結合する記号の形にする（tw の
-        // `TLDE` は AltGr 中に `dead_grave` で、AltGr を外すと `grave`）。補助の字と同じ見分け方で、AltGr を押す前と後で
+        // `TLDE` は AltGr 中に `dead_grave` で、AltGr を外すと `grave`）。補助の字と同じ判別方法で、AltGr を押す前と後で
         // 見え方がそろう。
         if let Some(own) = dead_name(&self.lookup, group, mods, key) {
             let level3 = ModifierMask(mods.0 ^ ModifierMask::MOD5.0);
@@ -648,7 +648,7 @@ impl Keyboard {
             return Some(KeyIcon::Shift);
         }
         // テンキーは修飾キーの状態によらない刻印にするので（[`Self::legend`]）、アイコンも修飾キーを押していない状態か
-        // Num Lock 中の記号で決める（de(neo) の `KPEN` は、第 8 水準に字が無くても Enter のアイコン）。
+        // Num Lock 中の記号で決める（de(neo) の `KPEN` は、第8水準に字が無くても Enter のアイコン）。
         let key = Keycode::from_evdev(u32::from(code));
         let name = if self.keypad(key) {
             [ModifierMask::NONE, ModifierMask::NUM_LOCK]
@@ -695,8 +695,8 @@ impl Keyboard {
     }
 
     /// 角の名前と同じ色・大きさで、下の中央に刻印するキーの名前。ファンクションキー（F1〜F35）と、矢印キーの上の
-    /// 9 キー（PrtSc・ScrLk・Pause・Ins・Home・PgUp・Del・End・PgDn）。テンキーの移動の機能（`KP_Home` など）は含まない。
-    /// キーの種類は修飾を除いた記号で見分け、名前は今の状態の記号から取る（jp で Alt を押すと PrtSc の位置に `Execute`）。
+    /// 9キー（PrtSc・ScrLk・Pause・Ins・Home・PgUp・Del・End・PgDn）。テンキーの移動の機能（`KP_Home` など）は含まない。
+    /// キーの種類は修飾を除いた記号で判別し、名前は今の状態の記号から取る（jp で Alt を押すと PrtSc の位置に `Execute`）。
     pub fn bottom_label(&self, code: u16) -> Option<String> {
         let name = self.base_symbol_name(code)?;
         let function = name
@@ -736,7 +736,7 @@ impl Keyboard {
             )
     }
 
-    /// 修飾キーとロックキーの状態。Shift は単押しで次の 1 打だけ（[`Latch::Once`]）、二度押しで固定（[`Latch::Locked`]）。
+    /// 修飾キーとロックキーの状態。Shift は単押しで次の1打だけ（[`Latch::Once`]）、二度押しで固定（[`Latch::Locked`]）。
     /// ロックキーは、押したかどうかによらず、OS と同期したロックの状態でも固定になる。
     pub fn latch(&self, code: u16) -> Latch {
         // Shift のキーは、Shift を押している間の記号（de(neo) の左 Shift は `Caps_Lock`）によらず Shift の状態を返す。
@@ -799,9 +799,9 @@ mod tests {
                 ..Legend::default()
             }
         );
-        // 英字は大文字・小文字の組を重ねて出さない。
+        // 英字は大文字・小文字のペアを重ねて出さない。
         assert!(!legend(&us, "AC01").has_extras());
-        // ISO のドイツ語配列: AltGr の字（第 3 水準）を併記する。
+        // ISO のドイツ語配列: AltGr の字（第3水準）を併記する。
         let de = keyboard("de", "");
         let q = legend(&de, "AD01");
         assert_eq!((q.main.as_str(), q.alt_gr.as_deref()), ("q", Some("@")));
@@ -828,14 +828,14 @@ mod tests {
         for (key, alt_gr) in [("TLDE", "◌̀"), ("AE06", "◌̂")] {
             assert_eq!(legend(&tw, key).alt_gr.as_deref(), Some(alt_gr), "{key}");
         }
-        // AltGr 中に主に出るデッドキーも同じ形にし、AltGr を外したときの字（`grave`）と見分ける。
+        // AltGr 中に主に出るデッドキーも同じ形にし、AltGr を外したときの字（`grave`）と判別する。
         let mut held = keyboard("tw", "");
         held.click(held.code("RALT").unwrap());
         assert_eq!(legend(&held, "TLDE").main, "◌̀");
         // 重ならないデッドキーは、単独で書ける形のまま（de の `TLDE` の主字の `dead_circumflex`）。
         let de = keyboard("de", "");
         assert_eq!(legend(&de, "TLDE").main, "^");
-        // 上と下に付く同じ記号（de(T3) の第 7 水準の `AD03` のブレーヴェと `AC03` の下付きのブレーヴェ）も見分ける。
+        // 上と下に付く同じ記号（de(T3) の第7水準の `AD03` のブレーヴェと `AC03` の下付きのブレーヴェ）も判別する。
         for (above, below) in [("breve", "belowbreve"), ("diaeresis", "belowdiaeresis")] {
             let glyph = |name: &str| dead_glyph(&format!("dead_{name}"));
             assert!(
@@ -917,7 +917,7 @@ mod tests {
         let biblical = keyboard("il", "biblical");
         let seven = legend(&biblical, "AE07");
         assert_eq!(seven.alt_gr.as_deref(), Some("CGJ"), "{seven:?}");
-        // `cn(mon_trad)` の `AE11` の Shift は U+180E（モンゴル文字の母音分離記号）、`AC11` は自由異体字セレクタ。
+        // `cn(mon_trad)` の `AE11` の Shift は U+180E（モンゴル文字の母音分離記号）、`AC11` は自由異体字セレクター。
         let mongolian = keyboard("cn", "mon_trad");
         let minus = legend(&mongolian, "AE11");
         assert_eq!(minus.shift.as_deref(), Some("MVS"), "{minus:?}");
@@ -1065,14 +1065,14 @@ mod tests {
 
     #[test]
     fn keypad_keys_put_the_digit_in_the_middle_even_where_num_lock_swaps_the_levels() {
-        // de(neo) の `KP7` は、修飾キーを押していない状態で `KP_7`、第 5 水準（LSGT。Num Lock の代わり）で `KP_Home`。
+        // de(neo) の `KP7` は、修飾キーを押していない状態で `KP_7`、第5水準（LSGT。Num Lock の代わり）で `KP_Home`。
         let mut neo = keyboard("de", "neo");
         let kp7 = neo.code("KP7").unwrap();
         for level5 in [false, true] {
             if level5 {
                 neo.click(neo.code("LSGT").unwrap());
             }
-            // 水準が実際に変わったことを先に確かめる。
+            // 水準が実際に変わったことを先に確認する。
             let want = if level5 { "KP_Home" } else { "KP_7" };
             assert_eq!(neo.symbol_name(kp7), Some(want));
             let seven = legend(&neo, "KP7");
@@ -1086,7 +1086,7 @@ mod tests {
             let separator = legend(&neo, "KPDL");
             assert_eq!(separator.corner.as_deref(), Some("Del"), "{separator:?}");
             assert_ne!(separator.main, "Del", "{separator:?}");
-            // `KPEQ` は修飾キーを押していない状態でだけ `KP_Equal` で、第 5 水準には字が無い。どちらでも `=` を中央に置く。
+            // `KPEQ` は修飾キーを押していない状態でだけ `KP_Equal` で、第5水準には字が無い。どちらでも `=` を中央に置く。
             let equal = legend(&neo, "KPEQ");
             assert_eq!(
                 (equal.main.as_str(), equal.corner.as_deref()),
@@ -1098,7 +1098,7 @@ mod tests {
 
     #[test]
     fn a_letter_key_with_a_keypad_level_still_shows_what_it_types() {
-        // de(neo) の `AC07` は `n` を入力し、Num Lock の水準（第 4 水準）でだけ `KP_4` を入力する。
+        // de(neo) の `AC07` は `n` を入力し、Num Lock の水準（第4水準）でだけ `KP_4` を入力する。
         let mut neo = keyboard("de", "neo");
         let n = legend(&neo, "AC07");
         assert_eq!((n.main.as_str(), n.corner.as_deref()), ("n", None), "{n:?}");
@@ -1156,7 +1156,7 @@ mod tests {
 
     #[test]
     fn the_keypad_enter_keeps_its_icon_on_every_level() {
-        // de(neo) の `KPEN` は、第 8 水準（Caps と LSGT と Shift）では何も入力しない。刻印は通常時と同じ Enter のアイコン。
+        // de(neo) の `KPEN` は、第8水準（Caps と LSGT と Shift）では何も入力しない。刻印は通常時と同じ Enter のアイコン。
         let mut neo = keyboard("de", "neo");
         let enter = neo.code("KPEN").unwrap();
         assert_eq!(neo.icon(enter), Some(KeyIcon::Enter));
@@ -1260,7 +1260,7 @@ mod tests {
         for key in ["AC01", "TAB", "INS", "PGUP"] {
             assert_eq!(us.corner_label(us.code(key).unwrap()), None, "{key}");
         }
-        // 1 水準だけの AltGr のロックは角に。ほかの水準に字のある AltGr のラッチは、字を刻印する経路のまま。
+        // 1水準だけの AltGr のロックは角に。ほかの水準に字のある AltGr のラッチは、字を刻印する経路のまま。
         let ogham = keyboard("ie", "ogam_is434");
         assert_eq!(
             ogham.corner_label(ogham.code("CAPS").unwrap()).as_deref(),

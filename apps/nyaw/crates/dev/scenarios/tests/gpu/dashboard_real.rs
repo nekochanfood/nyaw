@@ -1,6 +1,6 @@
-//! E2E: 本番のフレームループ（`ui::run_with`）で実物のダッシュボードを描き、次をキャプチャして確かめる。
+//! E2E: 本番のフレームループ（`ui::run_with`）で実物のダッシュボードを描画し、次をキャプチャーして確認する。
 //! - 隠すフェードアウトの間も、選択中（クイック設定）のボタンが選択色のままか。
-//! - 開き直しのスライドインの途中で、前景（文字・アイコン）が地の下に透けていないか。
+//! - 開き直しのスライドインの途中で、前景（文字・アイコン）が背景の下に透けていないか。
 //!
 //! 画像を `target/tmp/dashboard-real-*.bmp` に書き出す。`--ignored` のときのみ実行する。
 
@@ -112,7 +112,7 @@ pub(crate) fn save(frame: &ui::Frame, path: &str) {
     std::fs::write(path, bmp).unwrap();
 }
 
-/// フレームループのタスクで一定間隔キャプチャする（Remote の中ではパネルを更新中のため描けない）。
+/// フレームループのタスクで一定間隔キャプチャーする（`Remote` の中ではパネルを更新中のため描画できない）。
 fn spawn_captures(
     remote: &Sender<ui::Remote>,
     frames: Arc<Mutex<Vec<ui::Frame>>>,
@@ -137,7 +137,7 @@ fn spawn_captures(
     });
 }
 
-/// `count` 枚たまるか上限（10 秒）まで待つ。
+/// `count` 枚たまるか上限（10秒）まで待つ。
 fn wait_frames(frames: &Mutex<Vec<ui::Frame>>, count: usize) {
     let deadline = std::time::Instant::now() + Duration::from_secs(10);
     while frames.lock().unwrap().len() < count && std::time::Instant::now() < deadline {
@@ -178,7 +178,7 @@ fn scenario(remote: &Sender<ui::Remote>, opened_id: &Mutex<Option<PanelId>>) {
     for (i, f) in fade_frames.iter().enumerate() {
         save(f, &format!("dashboard-real-fade-{i:02}.bmp"));
     }
-    // 出し直しの再生が起きる間（3 秒超）置いてから開き直す。
+    // 出し直しの再生が起きる間（3秒超）置いてから開き直す。
     std::thread::sleep(Duration::from_millis(3200));
     on_app(remote, move |cx| dashboard::show(id, cx));
     let frames = Arc::new(Mutex::new(Vec::new()));

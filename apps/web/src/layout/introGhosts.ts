@@ -1,10 +1,10 @@
 import { easeInOutCubic, SLIDE_MS } from "@/layout/loadingTransition";
 
 /*
-  ランディングページを最初に開いたとき、読み込み画面が本文のカードの形に縮む間は、ページの中身は画面の下に隠れている。
-  下の見出しとボタン（[data-landing-item]）と、その後ろのグラデーション（[data-landing-fade]）は、その間にも出したいので、
-  写しを読み込み画面の上に置き、ロゴが置き場所へ移る動き（loadingTransition の slide）と同じ時間と緩急で出す。
-  動き終えたら、本物を同じ見た目で出して、読み込み画面ごと写しを外す
+  ランディングページを初回表示したとき、読み込み画面が本文カードの形に縮む間は、ページのコンテンツは画面の下に隠れている。
+  下の見出しとボタン（[data-landing-item]）と、その後ろのグラデーション（[data-landing-fade]）はその間も表示したいため、
+  クローンを読み込み画面の上に配置し、ロゴが配置先へ移る動き（loadingTransition の slide）と同じ時間とイージングで表示する。
+  アニメーション完了後に本物を同じ見た目で表示し、読み込み画面ごとクローンを削除する
 */
 
 /** 見出しとボタンが動き出す間隔（ms）。後ろ（右）から順に出す */
@@ -68,7 +68,7 @@ export function createGhosts(screen: HTMLElement, logo: HTMLElement) {
     /** 本物を出して（写しと同じ最後の見た目）、ページ側の登場の動き（useRiseIn）はしないようにする */
     finish() {
       for (const { real } of [...pairs, ...fadePairs]) real.style.opacity = "1";
-      // 動き終える前にランディングページを離れていたら、印を付ける先はない
+      // アニメーション完了前にランディングページを離れていたら、フラグを付ける対象はない
       const bottom = document.querySelector<HTMLElement>("[data-landing-bottom]");
       if (bottom) bottom.dataset.ghosted = "";
       layer.remove();

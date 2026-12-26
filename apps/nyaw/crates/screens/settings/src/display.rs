@@ -1,5 +1,5 @@
 //! 表示（`settings-display`）: ダッシュボードのスタイルと配置・背景の暗さ・通知アンカー位置・距離 LOD 品質・ミラーリング方式・上限 FPS。
-//! いずれも 1〜2 行の設定のため詳細画面には分離せず、見出し付きグループで並べる。
+//! いずれも1〜2行の設定のため詳細画面には分離せず、見出し付きグループで並べる。
 
 use design::Theme;
 use design::components;
@@ -144,7 +144,7 @@ pub(crate) fn page(
         .to_vec(),
         Setting::LodQuality,
     );
-    // ミラーリング: キャプチャ上限 FPS。
+    // ミラーリング: キャプチャー上限 FPS。
     let mirror = s.select(
         theme,
         window,

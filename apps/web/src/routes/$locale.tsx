@@ -7,9 +7,9 @@ import { getOrigin } from "@/seo";
 
 export const Route = createFileRoute("/$locale")({
   beforeLoad: async ({ params }) => {
-    // この段階の notFound は、ここのレイアウトを描けないので、ルート（__root）の 404 に任せる
+    // この段階の `notFound` はこのルートのレイアウトを描画できないため、ルート（`__root`）の404に委譲する
     if (!isLocale(params.locale)) throw notFound({ routeId: rootRouteId });
-    // ブラウザでは自分のオリジンが分かるので、サーバーに問い合わせない
+    // ブラウザーでは自身のオリジンが取得できるため、サーバーに問い合わせない
     const origin = typeof window === "undefined" ? await getOrigin() : location.origin;
     return { locale: params.locale, origin };
   },

@@ -1,4 +1,4 @@
-// テストはプラグインのフォルダーを一時ディレクトリに作って読む。
+// テストはプラグインのディレクトリーを一時ディレクトリーに作って読む。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use super::*;
@@ -10,7 +10,7 @@ const BUNDLED_SAMPLE: &str = "net.chanfoo.nyaw.bundled-sample";
 /// 再生中の画面の例（`apps/nyaw/plugins/examples/now-playing`）の ID。
 const NOW_PLAYING_EXAMPLE: &str = "net.chanfoo.nyaw.example.now-playing";
 
-/// テスト用のプラグインのフォルダー（`name` ごとに別。前回の中身は消す）。
+/// テスト用プラグインのディレクトリー（`name` ごとに別。前回の内容は消す）。
 fn plugin_dir(name: &str, id: &str, code: &str) -> PathBuf {
     let dir = std::env::temp_dir()
         .join(format!("nyaw-plugins-{}", std::process::id()))
@@ -60,7 +60,7 @@ fn open<'a>(cx: &'a mut TestAppContext, dir: &Path, key: &str) -> &'a mut Visual
     cx
 }
 
-/// 一覧で見せている今の中身を有効にする（[`super::enable`] がほかのスレッドで読む今の中身を、ここで読んで渡す）。
+/// 一覧で提示している現在の内容を有効にする（[`super::enable`] が別スレッドで読む現在の内容を、ここで読んで渡す）。
 fn enable(target: Target, permissions: &[String], cx: &mut App) {
     let shown = (list(cx).into_iter())
         .find(|p| p.dir == target.dir)
@@ -69,7 +69,7 @@ fn enable(target: Target, permissions: &[String], cx: &mut App) {
     enable_shown(target, permissions, &shown, cx);
 }
 
-/// 中身の指紋が `shown` だったと見せて有効にする。今の中身は、この場で読む。
+/// 内容の指紋が `shown` だったと見せて有効にする。現在の内容はこの場で読む。
 fn enable_shown(target: Target, permissions: &[String], shown: &str, cx: &mut App) {
     let current = read(target.dir).ok().map(|files| fingerprint(&files));
     let started = Started {
@@ -136,7 +136,7 @@ fn timers_fire_and_redraw(cx: &mut TestAppContext) {
     );
 }
 
-/// ハンドラのエラーでプラグインを止め、理由をページに出す。ファイルを直して読み直すと戻る。
+/// ハンドラーのエラーでプラグインを停止し、理由をページに表示する。ファイルを修正してリロードすると復帰する。
 #[gpui::test]
 fn errors_stop_the_plugin_until_it_is_reloaded(cx: &mut TestAppContext) {
     let dir = plugin_dir("error", "com.example.error", COUNTER);
@@ -183,13 +183,13 @@ fn the_same_id_is_loaded_only_once(cx: &mut TestAppContext) {
             list[1].error.as_deref(),
             Some("another plugin already uses the id \"com.example.dup\"")
         );
-        // 先のプラグインが消えたら、後のフォルダーを次の見張りで読み直す。
+        // 先のプラグインが消えたら、後のディレクトリーを次の監視でリロードする。
         assert!(apply(vec![Change::Removed(a.clone())], cx));
         assert_eq!(cx.global::<Plugins>().list[0].stamp, RELOAD);
     });
 }
 
-/// 見張り: 変わったフォルダーだけを読み、消えたフォルダーを知らせる。
+/// 監視: 変更されたディレクトリーだけを読み、削除されたディレクトリーを通知する。
 #[test]
 fn scanning_reads_only_changed_folders() {
     let root = std::env::temp_dir().join(format!("nyaw-plugin-scan-{}", std::process::id()));
@@ -224,15 +224,15 @@ fn scanning_reads_only_changed_folders() {
     // 親のフォルダーが読めなくても、消えたとは見なさない。
     assert!(scan(&roots, known.clone(), &mut watch).is_empty());
     assert!(watch.failing.contains(&root));
-    // ただし入れ子にしたほかのフォルダーが読めて消えたと分かったものは、読めない親のせいで残さない。
-    // 一覧だけを読めなくする（中には入れる）権限は Unix にしか無いので、Unix で確かめる。
+    // ただし入れ子の他のディレクトリーが読めて削除と判明したものは、読めない親のせいで残さない。
+    // 一覧のみ読めなくする（中には入れる）権限は Unix にしか無いため、Unix で確認する。
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
         let inner = root.join("inner");
         fs::create_dir_all(&inner).unwrap();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o300)).unwrap();
-        // root で動かすと権限を無視して一覧を読めるので、その環境ではこの確認を省く。
+        // root で動かすと権限を無視して一覧を読めるため、その環境ではこの確認を省略する。
         let listable = fs::read_dir(&root).is_ok();
         let nested = vec![(inner.join("gone"), 1)];
         let changes = scan(
@@ -248,7 +248,7 @@ fn scanning_reads_only_changed_folders() {
     }
 }
 
-/// 1 回の見張りで読むフォルダーは 2 つまでで、次の回は前の回に最後に読んだフォルダーの次から読む。
+/// 1回の監視で読むディレクトリーは2つまでで、次回は前回最後に読んだディレクトリーの次から読む。
 #[test]
 fn scanning_reads_a_bounded_batch_in_turn() {
     let root = std::env::temp_dir().join(format!("nyaw-plugin-batch-{}", std::process::id()));
@@ -282,7 +282,7 @@ fn scanning_reads_a_bounded_batch_in_turn() {
     fs::remove_dir_all(&root).unwrap();
 }
 
-/// 読み直した後は、古い VM の関数を呼ばない（呼ぶと mlua がパニックする）。
+/// リロード後は古い VM の関数を呼ばない（呼ぶと `mlua` がパニックする）。
 #[gpui::test]
 fn handlers_of_a_reloaded_plugin_are_not_called(cx: &mut TestAppContext) {
     let dir = plugin_dir("reload", "com.example.reload", COUNTER);
@@ -301,7 +301,7 @@ fn handlers_of_a_reloaded_plugin_are_not_called(cx: &mut TestAppContext) {
     });
 }
 
-/// 止めたタイマーと、読み直したプラグインのタイマーは、待つのをやめる。
+/// 停止したタイマーと、リロードしたプラグインのタイマーは、待機を終了する。
 #[gpui::test]
 fn timer_tasks_end_with_the_timer(cx: &mut TestAppContext) {
     let dir = plugin_dir(
@@ -342,7 +342,7 @@ fn timer_tasks_end_with_the_timer(cx: &mut TestAppContext) {
     });
 }
 
-/// 中身を読めなかったプラグインは、次の見張りで読み直す（印を UNREADABLE にする）。
+/// 内容を読めなかったプラグインは、次の監視でリロードする（フラグを `UNREADABLE` にする）。
 #[gpui::test]
 fn a_plugin_that_could_not_be_read_is_retried(cx: &mut TestAppContext) {
     let dir = plugin_dir("retry", "com.example.retry", COUNTER);
@@ -416,7 +416,7 @@ fn installed_plugins_run_only_when_enabled(cx: &mut TestAppContext) {
             cx,
         );
         assert!(cx.global::<Plugins>().approvals.is_empty(), "許可も消す");
-        // 削除している途中は、有効にし直せない（許可が残らないように）。
+        // 削除している途中は再有効化できない（許可が残らないように）。
         let target = Target {
             key: &broken,
             dir: &dir,
@@ -432,7 +432,7 @@ fn installed_plugins_run_only_when_enabled(cx: &mut TestAppContext) {
     });
 }
 
-/// 確かめた後に、同じ ID の別のフォルダーに替わっていたら、消さない。
+/// 確認後に同じ ID の別ディレクトリーへ替わっていたら削除しない。
 #[gpui::test]
 fn a_changed_target_is_not_removed(cx: &mut TestAppContext) {
     let a = plugin_dir("target-a", "com.example.target", COUNTER);
@@ -454,7 +454,7 @@ fn a_changed_target_is_not_removed(cx: &mut TestAppContext) {
     assert!(b.exists(), "替わった先のフォルダーは消さない");
 }
 
-/// 見張りを始めた後に頼まれた読み直しは、その見張りの結果で消さない（頼む前の中身を読んだかもしれない）。
+/// 監視開始後に要求されたリロードは、その監視結果で消さない（要求前の内容を読んだ可能性がある）。
 #[gpui::test]
 fn a_reload_requested_during_a_scan_is_kept(cx: &mut TestAppContext) {
     let dir = plugin_dir("request", "com.example.request", COUNTER);
@@ -573,7 +573,7 @@ fn freezing_stops_every_way_to_run_a_plugin() {
     );
 }
 
-/// 権限を変えずに中身だけを替えた版は、もう一度有効にするまで動かさない。確かめている間に替わった中身も有効にしない。
+/// 権限を変えずに内容だけを変更したバージョンは、再有効化するまで動かさない。確認中に変更された内容も有効にしない。
 #[gpui::test]
 fn changed_contents_need_another_approval(cx: &mut TestAppContext) {
     let key = "com.example.contents";
@@ -600,7 +600,7 @@ fn changed_contents_need_another_approval(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 許可のファイルを読めずに確かめられなかった確定では、有効にしない（その間にほかの nyaw が無効にしていても分からない）。
+/// 許可ファイルを読めずに確認できなかった確定では有効にしない（その間に他の nyaw が無効化していても分からない）。
 #[gpui::test]
 fn an_unreadable_approval_file_does_not_approve(cx: &mut TestAppContext) {
     let key = "com.example.unreadable";
@@ -623,7 +623,7 @@ fn an_unreadable_approval_file_does_not_approve(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 見張りが読み直す前に替わった中身も、確定のときに（ほかのスレッドで今の中身を読んで）見つけ、有効にしない。
+/// 監視がリロードする前に変更された内容も、確定時に（別スレッドで現在の内容を読んで）検出し有効にしない。
 #[gpui::test]
 fn contents_changed_before_the_next_scan_are_not_approved(cx: &mut TestAppContext) {
     let key = "com.example.unscanned";
@@ -656,7 +656,7 @@ fn contents_changed_before_the_next_scan_are_not_approved(cx: &mut TestAppContex
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 有効にする確定が今の中身を読んでいる間に無効にしたら、遅れて終わった確定では有効にしない。
+/// 有効化の確定が現在の内容を読んでいる間に無効化したら、遅延完了した確定では有効にしない。
 #[gpui::test]
 fn disabling_while_an_approval_is_reading_wins(cx: &mut TestAppContext) {
     let key = "com.example.late";
@@ -701,8 +701,8 @@ fn approvals_without_a_fingerprint_match_nothing() {
     ));
 }
 
-/// 宣言が壊れたまま起動し直しても、削除するとそのフォルダーへの許可を消す（許可にフォルダーを記録してある）。起動時に
-/// 許可のファイルを読めず、許可がファイルにしか無くても消す。
+/// 宣言が壊れたまま再起動しても、削除するとそのディレクトリーへの許可を消す（許可にディレクトリーを記録してある）。起動時に
+/// 許可ファイルを読めず、許可がファイルにしか無くても消す。
 #[gpui::test]
 fn removing_an_unreadable_plugin_after_a_restart_revokes_its_grant(cx: &mut TestAppContext) {
     let dir = plugin_dir("restart", "com.example.restart", COUNTER);
@@ -730,7 +730,7 @@ fn removing_an_unreadable_plugin_after_a_restart_revokes_its_grant(cx: &mut Test
         Approvals::new(),
     ] {
         cx.update(|cx| {
-            // 起動し直した直後: このフォルダーの宣言は読めない。
+            // 再起動直後: このディレクトリーの宣言は読めない。
             cx.set_global(Plugins {
                 approvals: memory,
                 store: Store::File(path.clone()),
@@ -772,7 +772,7 @@ fn a_failure_stays_until_it_is_resolved(cx: &mut TestAppContext) {
     let unsaved = || Err(Notice::new("plugins.disable_unsaved", "denied"));
     cx.update(|cx| {
         cx.set_global(Plugins::default());
-        // 削除（保存 1）の途中で、無効にした保存 2 が失敗し、その後で削除が終わる。
+        // 削除（保存1）の途中で無効化の保存2が失敗し、その後で削除が終わる。
         finished(2, unsaved(), None, None, cx);
         finished(1, Ok(1), Some(dir.clone()), Some(Ok(())), cx);
         assert_eq!(notices(cx).len(), 1, "先の保存の成功では消さない");
@@ -781,7 +781,7 @@ fn a_failure_stays_until_it_is_resolved(cx: &mut TestAppContext) {
             notices(cx).is_empty(),
             "後の保存が成功したら、失敗した変更も書かれている"
         );
-        // 結果が逆の順に届いても同じ（後の保存 8 の成功の後に、先の保存 7 の失敗が届く）。
+        // 結果が逆順に届いても同じ（後の保存8の成功の後に、先の保存7の失敗が届く）。
         finished(8, Ok(8), None, None, cx);
         finished(7, unsaved(), None, None, cx);
         assert!(notices(cx).is_empty(), "もう解けている失敗は知らせない");
@@ -801,7 +801,7 @@ fn a_failure_stays_until_it_is_resolved(cx: &mut TestAppContext) {
     });
 }
 
-/// 許可はファイルに保存され、起動し直すと読み戻せる。ほかの nyaw が変えた許可は書き戻さず、読めないファイルは上書きしない。
+/// 許可はファイルに保存され、再起動すると読み戻せる。他の nyaw が変えた許可は書き戻さず、読めないファイルは上書きしない。
 #[gpui::test]
 fn approvals_are_saved_and_read_back(cx: &mut TestAppContext) {
     let dir = plugin_dir("saved", "com.example.saved", COUNTER);
@@ -849,7 +849,7 @@ fn approvals_are_saved_and_read_back(cx: &mut TestAppContext) {
     assert_eq!(ids, ["com.example.other", "com.example.second"]);
     cx.update(|cx| assert!(notices(cx).is_empty()));
 
-    // 読めないファイルは上書きせず、保存の失敗を知らせる。
+    // 読めないファイルは上書きせず、保存の失敗を通知する。
     fs::write(&path, "broken").unwrap();
     cx.update(|cx| enable(target(), &[], cx));
     cx.run_until_parked();
@@ -861,7 +861,7 @@ fn approvals_are_saved_and_read_back(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&second);
 }
 
-/// 設定のフォルダーが分からなければ、保存の失敗として知らせる（起動し直すと戻るため）。
+/// 設定ディレクトリーが不明なら保存の失敗として通知する（再起動すると戻るため）。
 #[gpui::test]
 fn an_unknown_config_folder_is_a_save_failure(cx: &mut TestAppContext) {
     let dir = plugin_dir("unknown", "com.example.unknown", COUNTER);
@@ -882,7 +882,7 @@ fn an_unknown_config_folder_is_a_save_failure(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 削除が終わった後、見張りが行を外す前に有効にしても、消したフォルダーへの許可は作らない。
+/// 削除完了後、監視が行を外す前に有効にしても、消したディレクトリーへの許可は作らない。
 #[gpui::test]
 fn a_removed_folder_cannot_be_enabled(cx: &mut TestAppContext) {
     let dir = plugin_dir("removed", "com.example.removed", COUNTER);
@@ -1074,7 +1074,7 @@ fn race_child() {
 
 const RACE_ROUNDS: usize = 40;
 
-/// 4 つの nyaw（プロセス）が同じ許可のファイルに同時に保存しても、取り消した許可は戻らず、削除したフォルダーへの許可は
+/// 4つの nyaw（プロセス）が同じ許可ファイルに同時に保存しても、取り消した許可は戻らず、削除したディレクトリーへの許可は
 /// 残らない。
 #[test]
 fn approvals_survive_racing_processes() {
@@ -1122,8 +1122,8 @@ fn approvals_survive_racing_processes() {
     let _ = fs::remove_dir_all(&keep);
 }
 
-/// ほかの nyaw が許可のファイルを変えたら、読み直して反映する。まだ書けていないこの nyaw の変更は保ち、許可が変わった
-/// プラグインは読み直す。
+/// 他の nyaw が許可ファイルを変えたらリロードして反映する。未書き込みのこの nyaw の変更は保ち、許可が変わった
+/// プラグインはリロードする。
 #[gpui::test]
 fn another_instances_changes_are_picked_up(cx: &mut TestAppContext) {
     let dir = plugin_dir("refresh", "com.example.refresh", COUNTER);
@@ -1160,7 +1160,7 @@ fn another_instances_changes_are_picked_up(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 見張りが許可のファイルを読んだ後に取り消しの保存が終わっても、読んだ古い中身で許可を戻さない。
+/// 監視が許可ファイルを読んだ後に取り消しの保存が終わっても、読んだ古い内容で許可を戻さない。
 #[gpui::test]
 fn a_stale_read_does_not_restore_a_revoked_approval(cx: &mut TestAppContext) {
     let dir = plugin_dir("stale", "com.example.stale", COUNTER);
@@ -1178,7 +1178,7 @@ fn a_stale_read_does_not_restore_a_revoked_approval(cx: &mut TestAppContext) {
             p.revoke(id, dir.clone());
             p.save(None).1
         });
-        // 見張りが読んだのは、取り消しを書く前のファイル。
+        // 監視が読んだのは、取り消しを書く前のファイル。
         let read = cx.global::<Plugins>().pending.clone();
         let saved = lock(&read).saved;
         let stale = Approvals::from([(
@@ -1198,7 +1198,7 @@ fn a_stale_read_does_not_restore_a_revoked_approval(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 削除を頼んだ後に中身が新しい版へ置き換わったら、消さない。
+/// 削除要求後に内容が新しいバージョンへ置き換わったら削除しない。
 #[test]
 fn a_replaced_plugin_is_not_removed() {
     let dir = plugin_dir("replaced", "com.example.replaced", COUNTER);
@@ -1311,7 +1311,7 @@ fn a_broken_pin_file_is_an_error() {
     );
 }
 
-/// 同梱のプラグインは止めたり動かしたりできる。止めたことはファイルに書き、起動し直しても止めたままにする。
+/// 同梱プラグインは停止・有効化できる。停止したことはファイルに書き、再起動しても停止のままにする。
 #[gpui::test]
 fn bundled_plugins_can_be_switched_off(cx: &mut TestAppContext) {
     let path = std::env::temp_dir().join(format!("nyaw-bundled-{}.toml", std::process::id()));
@@ -1339,7 +1339,7 @@ fn bundled_plugins_can_be_switched_off(cx: &mut TestAppContext) {
     });
     cx.run_until_parked();
     assert_eq!(read_list(ListKind::Off, &path).unwrap(), [BUNDLED_SAMPLE]);
-    // 起動し直したときも、止めたままにする。
+    // 再起動したときも停止のままにする。
     cx.update(|cx| {
         cx.set_global(Plugins {
             off: SavedList {
@@ -1404,7 +1404,7 @@ fn an_unreadable_bundled_list_keeps_bundled_plugins_off(cx: &mut TestAppContext)
     let _ = fs::remove_file(&path);
 }
 
-/// 止めたまま起動した同梱のプラグインも、起動のときに読んだ値を覚える。動かし直したとき、残した値を渡して書ける。
+/// 停止したまま起動した同梱プラグインも、起動時に読んだ値を保持する。再起動後、保存値を渡して書ける。
 #[gpui::test]
 fn a_bundled_plugin_started_off_keeps_its_stored_values(cx: &mut TestAppContext) {
     let id = BUNDLED_SAMPLE;
@@ -1439,7 +1439,7 @@ fn a_bundled_plugin_started_off_keeps_its_stored_values(cx: &mut TestAppContext)
     let _ = fs::remove_dir_all(&data);
 }
 
-/// 読み直しや、有効・無効の切り替え（同梱のものも）で、一覧の並びを変えない。
+/// リロードや、有効・無効の切り替え（同梱のものも）で一覧の並びを変えない。
 #[gpui::test]
 fn reloading_or_toggling_keeps_the_list_order(cx: &mut TestAppContext) {
     let names = ["order-a", "order-b", "order-c"];
@@ -1563,7 +1563,7 @@ fn requests(cx: &mut VisualTestContext) -> Vec<kernel::Request> {
     cx.update(|_, cx| std::mem::take(&mut cx.default_global::<ui::PanelControl>().requests))
 }
 
-/// `media` の権限があれば、再生中のメディアを読んで描き、ハンドラから頼んだ操作をホストが行う。描画の中で頼んだ操作は捨てる。
+/// `media` 権限があれば再生中のメディアを読んで描画し、ハンドラーから要求した操作をホストが行う。描画中に要求した操作は破棄する。
 #[gpui::test]
 fn a_media_page_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
     use kernel::subsystems::media::Command;
@@ -1599,7 +1599,7 @@ fn a_media_page_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
         matches!(last, Some(kernel::Request::Media(_, Command::Seek(d))) if d > Duration::from_secs(190)),
         "{last:?}"
     );
-    // ウィンドウを探す処理が無ければ、プレイヤーに前面化を頼む。
+    // ウィンドウを探す処理が無ければ、プレイヤーに前面化を要求する。
     click(cx, "app");
     assert_eq!(
         requests(cx),
@@ -1658,7 +1658,7 @@ fn the_media_api_needs_the_permission(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// タイマーとエラーで終わったハンドラが頼んだ操作は行わない。1 回に頼める操作の数には上限がある。
+/// タイマーとエラーで終わったハンドラーが要求した操作は行わない。1回に要求できる操作数には上限がある。
 #[gpui::test]
 fn media_actions_need_a_handler_that_succeeds(cx: &mut TestAppContext) {
     let dir = media_plugin(
@@ -1725,8 +1725,8 @@ end }
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 同梱のプラグインは許可を求めずに動き、その ID は利用者のプラグインに使わせない。読み直しを頼むと、埋め込んだ
-/// ファイルから読み直す。
+/// 同梱プラグインは許可を求めずに動き、その ID はユーザーのプラグインに使わせない。リロードを要求すると、埋め込んだ
+/// ファイルからリロードする。
 #[gpui::test]
 fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
     let dir = plugin_dir(
@@ -1979,7 +1979,7 @@ fn a_failing_watch_face_stops_the_plugin(cx: &mut TestAppContext) {
     assert!(cx.update(|_, cx| list(cx)[0].error.clone()).is_some());
 }
 
-/// 文字盤の ID は英小文字、数字、ハイフンだけで、同じ ID は 2 回登録できない（どちらも読み込みのエラー）。
+/// 文字盤の ID は英小文字、数字、ハイフンだけで、同じ ID は2回登録できない（どちらも読み込みのエラー）。
 #[gpui::test]
 fn bad_watch_face_ids_fail_the_load(cx: &mut TestAppContext) {
     for (name, code) in [
@@ -2003,7 +2003,7 @@ fn bad_watch_face_ids_fail_the_load(cx: &mut TestAppContext) {
     }
 }
 
-/// ページの無いプラグインのページを開いても（読み直してページを外したときなど）、理由を出すだけで、プラグインは止めない
+/// ページの無いプラグインのページを開いても（リロードしてページを外したときなど）、理由を出すだけで、プラグインは停止しない
 /// （文字盤は動き続ける）。
 #[gpui::test]
 fn a_page_without_a_page_does_not_stop_the_plugin(cx: &mut TestAppContext) {
@@ -2041,7 +2041,7 @@ fn watch_faces_cannot_hold_controls(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|cx| faces(cx)), []);
 }
 
-/// 文字盤の一覧が変わったら（プラグインが止まったときも）、頼まれたものを呼ぶ。変わらなければ呼ばない。
+/// 文字盤の一覧が変わったら（プラグインが停止したときも）、登録されたコールバックを呼ぶ。変わらなければ呼ばない。
 #[gpui::test]
 fn face_listeners_hear_when_the_faces_change(cx: &mut TestAppContext) {
     let dir = plugin_dir("face-listen", "com.example.face-listen", FACES);
@@ -2068,7 +2068,7 @@ fn face_listeners_hear_when_the_faces_change(cx: &mut TestAppContext) {
     assert_eq!(heard.get(), 2, "止まって文字盤が消えた");
 }
 
-/// 文字盤の名前は 1〜256 バイト（読み込みのエラー）。
+/// 文字盤の名前は1〜256バイト（読み込みのエラー）。
 #[gpui::test]
 fn watch_face_names_are_bounded(cx: &mut TestAppContext) {
     let code = format!(
@@ -2095,7 +2095,7 @@ fn watch_faces_are_registered_only_while_loading(cx: &mut TestAppContext) {
     assert_eq!(cx.update(|_, cx| faces(cx)), []);
 }
 
-/// 読み込みを始める前に文字盤の変化を頼んでも、読み込みは始まる（[`start`] は [`Plugins`] があれば何もしない）。
+/// 読み込みを始める前に文字盤の変化の監視を登録しても、読み込みは始まる（[`start`] は [`Plugins`] があれば何もしない）。
 #[gpui::test]
 fn listening_before_start_does_not_block_loading(cx: &mut TestAppContext) {
     cx.update(|cx| {
@@ -2104,7 +2104,7 @@ fn listening_before_start_does_not_block_loading(cx: &mut TestAppContext) {
     });
 }
 
-/// 埋め込みのプラグインを先に読み込んでも、設定のテーマの変化を見張る（どの入口でも 1 回だけ登録する）。
+/// 埋め込みプラグインを先に読み込んでも、設定のテーマの変化を監視する（どの入口でも1回だけ登録する）。
 #[gpui::test]
 fn the_theme_is_followed_whichever_loads_first(cx: &mut TestAppContext) {
     let dir = plugin_dir("themed-first", "com.example.themed-first", "");
@@ -2176,7 +2176,7 @@ fn a_chosen_plugin_theme_becomes_the_current_theme(cx: &mut TestAppContext) {
     assert_eq!(choose(ocean, cx), 0x0a1420ff);
 }
 
-/// 利用者がプラグインを無効にしたら、そのプラグインの色のテーマを選んでいたときだけ、組み込みのテーマに戻す。
+/// ユーザーがプラグインを無効にしたら、そのプラグインの色のテーマを選んでいたときだけ組み込みテーマに戻す。
 #[gpui::test]
 fn disabling_a_plugin_returns_its_theme_to_a_built_in_one(cx: &mut TestAppContext) {
     let key = "com.example.theme-off";
@@ -2214,7 +2214,7 @@ fn disabling_a_plugin_returns_its_theme_to_a_built_in_one(cx: &mut TestAppContex
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// プラグインの書体を設定で選ぶと、画面の本文の書体になる（無い文字は組み込みの書体で描く）。組み込みに戻すと戻る。
+/// プラグインのフォントを設定で選ぶと画面の本文フォントになる（無い文字は組み込みフォントで描画する）。組み込みに戻すと戻る。
 #[gpui::test]
 fn a_chosen_plugin_font_becomes_the_ui_font(cx: &mut TestAppContext) {
     let dir = plugin_dir("fonted", "com.example.fonted", "");
@@ -2241,14 +2241,14 @@ fn a_chosen_plugin_font_becomes_the_ui_font(cx: &mut TestAppContext) {
         preferences::FontChoice::plugin("com.example.fonted/mono").unwrap(),
         cx,
     );
-    // 登録するときは、名前表の書体の名前を、プラグインと書体と中身で決まる名前に書き換える。
+    // 登録時は、名前表のフォント名をプラグインとフォントと内容で決まる名前に書き換える。
     assert!(chosen.family.starts_with("nyaw-"), "{}", chosen.family);
     assert!(chosen.fallbacks.is_some(), "無い文字は組み込みの書体で描く");
     let standard = choose(preferences::FontChoice::Standard, cx);
     assert_eq!(standard.family.as_ref(), design::font::FAMILY);
 }
 
-/// 1 回だけ `reply` を返す、ループバックの HTTP サーバー（オリジンと、受け取った要求の先頭）。
+/// 1回だけ `reply` を返すループバックの HTTP サーバー（オリジンと、受け取った要求の先頭）。
 fn http_server(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
     use std::io::{Read, Write};
     let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
@@ -2414,7 +2414,7 @@ nyaw.page { title = "Osc", render = function()
     }
 end }
 "#;
-    // 試験では LAN に開かず、mDNS で見つけた実機へも送らない。
+    // テストでは LAN に開かず、mDNS で見つけた実機へも送らない。
     net::oscquery::loopback_only();
     let dir = plugin_dir("osc", "com.example.osc", code);
     let manifest = "id = \"com.example.osc\"\nname = \"Test\"\nversion = \"1.0.0\"\napi = 1\n[oscquery]\nsend = [\"nyaw-test-none-*\"]\n";
@@ -2450,7 +2450,7 @@ end }
 }
 
 /// 入力欄: 押すと入力でき、打った文字で `on_change` を呼ぶ。伏せた欄は値を出さない。Enter で `on_submit` を呼ぶ。
-/// `nyaw.storage` は読み直しても残り、`nyaw.bar.visible` でバーに出すかを決められる。
+/// `nyaw.storage` はリロードしても残り、`nyaw.bar.visible` でナビゲーションバーに出すかを決められる。
 #[gpui::test]
 fn inputs_storage_and_bar_visibility(cx: &mut TestAppContext) {
     let code = r#"
@@ -2488,7 +2488,7 @@ end }
     cx.simulate_input("pw");
     cx.run_until_parked();
     assert!(cx.debug_bounds("secret-pw").is_some());
-    // 読み直しても、残した値を読める。
+    // リロードしても保存値を読める。
     cx.update(|_, cx| {
         let kept = &cx.global::<Plugins>().stored["com.example.form"];
         assert!(kept.writable);
@@ -2569,8 +2569,8 @@ end }"#,
     let _ = os::remove_tree(&data);
 }
 
-/// obs-websocket（v5）の代わりのサーバー: 認証を求め、名乗りの認証の文字列を確かめ、要求に答える。録画を切り替えたら、
-/// 状態の変化を知らせる。受け取った要求の種類を返す受け口に入れる。
+/// obs-websocket（v5）の代替サーバー: 認証を求め、名乗りの認証文字列を確認し、リクエストに答える。録画を切り替えたら
+/// 状態の変化を通知する。受け取ったリクエストの種類を返す受け口に入れる。
 fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) {
     use ::base64::Engine;
     use sha2::Digest;
@@ -2623,7 +2623,7 @@ fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) 
                                 "scenes": [{ "sceneName": "Break", "sceneIndex": 0 },
                                            { "sceneName": "Main", "sceneIndex": 1 }] }),
                         ),
-                        // 1 回の呼び出しで送れる数（16）より多い入力。
+                        // 1回の呼び出しで送れる数（16）より多い入力。
                         "GetInputList" => {
                             let inputs: Vec<_> = (1..=20)
                                 .map(|i| serde_json::json!({ "inputName": format!("In{i}") }))
@@ -2660,12 +2660,12 @@ fn fake_obs(password: &'static str) -> (u16, std::sync::mpsc::Receiver<String>) 
 }
 
 /// 例の OBS のコントローラーは、残した接続先へつなぎ、認証してから状態を読み、つながっている間だけバーに出る。
-/// シーンは OBS の画面と同じく上から並べ、録画のボタンで録画の開始を頼む。
+/// シーンは OBS の画面と同じく上から並べ、録画ボタンで録画開始を要求する。
 #[gpui::test]
 fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
     let (port, requests) = fake_obs("secret");
     let id = "net.chanfoo.nyaw.example.obs";
-    // 例のファイルを写し、つなぐ先を代わりのサーバーにする（例は、この PC の 4455 だけを書いている）。
+    // 例のファイルをコピーし、接続先を代替サーバーにする（例は、この PC の4455だけを書いている）。
     let example = PathBuf::from(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../plugins/examples/obs"
@@ -2734,7 +2734,7 @@ fn the_obs_controller_connects_and_controls(cx: &mut TestAppContext) {
     assert!(seen.contains(&"GetSceneList".to_string()), "{seen:?}");
 }
 
-/// 例の VRChat のチャットボックスは、読み込めて、送り先が見つからない間はそれを出して描ける（mDNS では探さない）。
+/// 例の VRChat のチャットボックスは、読み込めて、送信先が見つからない間はそれを出して描画できる（mDNS では探さない）。
 #[gpui::test]
 fn the_vrchat_chatbox_example_loads(cx: &mut TestAppContext) {
     net::oscquery::loopback_only();

@@ -1,0 +1,1058 @@
+{
+  "$comment": "コード内コメント（Rust / TypeScript / Luau / Shell 等）向けの用語辞書。利用者向け文言・ドキュメントの辞書は locales/dictionary.json を参照する。",
+  "$source": "Mercari, Inc.「Engineer Vocabulary List in Japanese/English」（https://github.com/mercari/engineer-vocabulary-list 、CC BY 4.0 https://creativecommons.org/licenses/by/4.0/）から用語を選び、nyaw の用途に合わせて訳語と説明を編集。",
+  "rules": {
+    "language": "コメント本文は原則として日本語の常体（だ・である・体言止め）で記述する。コード上の識別子・パス・ブール値リテラル等はバッククォートで囲む。",
+    "katakanaLongVowel": "外来語の語末長音は原則として付ける（例: コントローラー、ポインター、ブラウザー、バッファー、コンポジター、メモリー、ディレクトリー、テクスチャー、キャプチャー）。",
+    "spacing": {
+      "japaneseLatin": "和文と欧文（ASCII 英字・略語・インラインコード）の境界には半角スペースを1つ入れる。句読点（、。）や括弧類（「」、（）、［］）と隣接する場合は入れない。",
+      "japaneseNumber": "和文と数字の間には半角スペースを入れない（例: 2回、1フレーム、16px）。"
+    }
+  },
+  "entries": [
+    {
+      "category": "architecture",
+      "use": "パネル",
+      "note": "Panther / nyaw が管理する3D 空間上の UI 表示単位（`PanelId` で識別）。利用者向けでは「画面」と呼ぶが、コード内では「パネル」を使う",
+      "avoidInContext": ["画面", "面"]
+    },
+    {
+      "category": "architecture",
+      "use": "オーバーレイ",
+      "note": "VR ランタイム（OpenVR / OpenXR / novr）に転送・描画されるレイヤー実体",
+      "avoid": ["オーバレイ"]
+    },
+    {
+      "category": "architecture",
+      "use": "ウィンドウ",
+      "note": "OS が管理するアプリウィンドウ、または GPUI のウィンドウ。紛らわしい場合は「OS ウィンドウ」「GPUI ウィンドウ」と修飾する",
+      "avoid": ["ウインドウ", "(?<![一-龥])窓(?![口])"]
+    },
+    {
+      "category": "architecture",
+      "use": "オフスクリーンウィンドウ",
+      "note": "パネル描画用に GPUI で生成する非表示ウィンドウ",
+      "avoid": ["裏ウィンドウ"],
+      "avoidInContext": ["非表示ウィンドウ"]
+    },
+    {
+      "category": "architecture",
+      "use": "画面",
+      "note": "Layer 5（`screens/*`）の機能画面（設定画面・セットアップ画面等）、または PC の表示画面全体。個々のパネル実体を指すときは「パネル」を使う"
+    },
+    {
+      "category": "architecture",
+      "use": "サーフェス",
+      "note": "Wayland の `wl_surface` や GPU の描画対象面など、グラフィック API 上の面",
+      "avoidInContext": ["面"]
+    },
+    {
+      "category": "architecture",
+      "use": "ダッシュボード",
+      "note": "手前に展開される nyaw の主操作バーと、その上にドッキングするパネル群の総称",
+      "avoidInContext": ["ドック", "バー"]
+    },
+    {
+      "category": "architecture",
+      "use": "ナビゲーションバー",
+      "note": "パネル下部に配置する操作用バー（`nav_bar`）。利用者向け文書では「操作バー」だが、コード内では型名に合わせてこの表記を使う",
+      "avoid": ["ナビバー"],
+      "avoidInContext": ["操作バー", "帯"]
+    },
+    {
+      "category": "architecture",
+      "use": "手首の時計",
+      "note": "手首に常駐する時計パネル全体（`wrist`）",
+      "avoid": ["手首時計"],
+      "avoidInContext": ["腕時計"]
+    },
+    {
+      "category": "architecture",
+      "use": "文字盤",
+      "note": "手首の時計に表示するデザイン（`WatchFace`）",
+      "avoid": ["ウォッチフェイス"]
+    },
+    {
+      "category": "architecture",
+      "use": "クイック設定",
+      "note": "手首の時計やダッシュボードの時計ボタンから開く簡易設定パネル",
+      "avoid": ["簡単設定", "コントロールセンター"]
+    },
+    {
+      "category": "architecture",
+      "use": "通知センター",
+      "note": "OS 通知の一覧を表示するパネル",
+      "avoid": ["通知センタ(?!ー)"]
+    },
+    {
+      "category": "architecture",
+      "use": "トースト",
+      "note": "OS 通知到着時に HUD・手首・ダッシュボード間で表示する一時通知パネル（`toast`）"
+    },
+    {
+      "category": "architecture",
+      "use": "ランチャー",
+      "note": "アプリやデスクトップ・ウィンドウを選んで起動またはミラーリングする一覧",
+      "avoid": ["ランチャ(?!ー)"]
+    },
+    {
+      "category": "architecture",
+      "use": "前面レイヤー",
+      "note": "パネルの前面に重ねて表示する子レイヤー（ポップオーバーやメニュー等）",
+      "avoid": ["面に重ねる子"],
+      "avoidInContext": ["手前の層"]
+    },
+    {
+      "category": "architecture",
+      "use": "背面パネル",
+      "note": "前面レイヤーの背後に配置される親パネル",
+      "avoid": ["奥のパネル"]
+    },
+    {
+      "category": "architecture",
+      "use": "イマーシブ",
+      "note": "ダッシュボードスタイルの1つ。ショートカットの2回押しで正面にダッシュボードを表示する",
+      "avoid": ["没入型"]
+    },
+    {
+      "category": "architecture",
+      "use": "コンパクト",
+      "note": "ダッシュボードスタイルの1つ。ショートカットの2回押しで手首の時計の周囲にボタンを展開する"
+    },
+    {
+      "category": "architecture",
+      "use": "コンポーズモード",
+      "note": "コンパクトスタイルで手首の時計の周囲にボタンを展開している状態",
+      "avoid": ["コンポーズ・モード"]
+    },
+
+    {
+      "category": "interaction",
+      "use": "コントローラー",
+      "note": "VR のモーションコントローラー",
+      "avoid": ["コントローラ(?!ー)", "ゲームパッド"]
+    },
+    {
+      "category": "interaction",
+      "use": "レーザー",
+      "note": "コントローラーまたは手からパネルへ向けて伸ばす光線（`beam`）",
+      "avoid": ["(?<![ァ-ヶー])ビーム"],
+      "avoidInContext": ["光線", "レイ"]
+    },
+    {
+      "category": "interaction",
+      "use": "ポインター",
+      "note": "VR 空間でレーザーがパネルに当たった操作点・ポインティング入力全般。OS 側のマウスカーソルと区別する",
+      "avoid": ["ポインタ(?!ー)"],
+      "avoidInContext": ["カーソル"]
+    },
+    {
+      "category": "interaction",
+      "use": "マウスカーソル",
+      "note": "OS のデスクトップまたはミラーリング対象画面上のマウスカーソル画像・位置。VR の「ポインター」と区別する",
+      "avoidInContext": ["カーソル"]
+    },
+    {
+      "category": "interaction",
+      "use": "トリガー",
+      "note": "クリック操作に使うコントローラーのトリガーボタン",
+      "avoid": ["トリガ(?!ー)"]
+    },
+    {
+      "category": "interaction",
+      "use": "グリップ",
+      "note": "パネルのグラブ操作に使うコントローラーのグリップボタン"
+    },
+    {
+      "category": "interaction",
+      "use": "スティック",
+      "note": "スクロール等に使うコントローラーのサムスティック",
+      "avoid": ["サムスティック"]
+    },
+    {
+      "category": "interaction",
+      "use": "ハンドトラッキング",
+      "note": "手の関節追跡による入力方式。OpenXR / OpenVR の低水準 API 自体を指すときのみ「骨格トラッキング」を使う",
+      "avoid": ["スケルタル", "手の入力"]
+    },
+    {
+      "category": "interaction",
+      "use": "ピンチ",
+      "note": "ハンドトラッキングで親指と人差し指を合わせる操作（`pinch`）。利用者向け文書では「つまむ」を使う",
+      "avoidInContext": ["つまむ", "つまみ"]
+    },
+    {
+      "category": "interaction",
+      "use": "グラブ",
+      "note": "グリップを握ってパネル自体を空間上で掴み移動・サイズ変更する操作。UI 内のドラッグ操作と区別する",
+      "avoid": ["把持"],
+      "avoidInContext": ["掴む", "つかむ"]
+    },
+    {
+      "category": "interaction",
+      "use": "ドラッグ",
+      "note": "UI 要素（スライダー、リスト、ミラーリング画面内のテキスト・ファイル等）を押したまま移動する操作"
+    },
+    {
+      "category": "interaction",
+      "use": "ドッキング / ドッキング解除",
+      "note": "パネルをダッシュボード上部のスロットに結合・分離すること。空間追従の「アタッチ」と区別する",
+      "avoid": ["格納"],
+      "avoidInContext": ["はめる", "外す"]
+    },
+    {
+      "category": "interaction",
+      "use": "アタッチ / デタッチ",
+      "note": "パネルを空間座標系（ワールド / HMD / 手首 / コントローラー / トラッカー / 親パネル）に追従対象として紐づける・外すこと（`AttachTarget`）。「ドッキング」と区別する",
+      "avoidInContext": ["取り付け", "取り外し", "着脱"]
+    },
+    {
+      "category": "interaction",
+      "use": "吸着",
+      "note": "ドッキング時やマグネット操作時にパネルがスロット位置へ引き寄せられてスナップする挙動",
+      "avoid": ["吸い付[くきい]"],
+      "avoidInContext": ["張り付"]
+    },
+    {
+      "category": "interaction",
+      "use": "ポータル",
+      "note": "手に持ったパネルとダッシュボードの間でパネルを受け渡すジェスチャー機能（`gestures`）"
+    },
+    {
+      "category": "interaction",
+      "use": "ピン留め",
+      "note": "ダッシュボードを閉じてもパネルを表示したままにし、閉じている間はグラブ移動を無効化する UI 状態",
+      "avoid": ["アンピン"],
+      "avoidInContext": ["ロック", "固定"]
+    },
+    {
+      "category": "interaction",
+      "use": "ロックダウン",
+      "note": "セットアップウィザード表示中など、他のパネル操作・ダッシュボード開閉をシステム側で排他抑止する状態（`lockdown`）"
+    },
+    {
+      "category": "interaction",
+      "use": "フォーカスモード",
+      "note": "ショートカット長押しで切り替え、手首の時計のみ残してダッシュボードや通知を抑止するモード",
+      "avoid": ["フォーカス・モード", "集中モード"]
+    },
+    {
+      "category": "interaction",
+      "use": "ロック",
+      "note": "`Mutex` / `RwLock` 等のスレッド排他制御、またはカーネル内部の移動禁止フラグ（`SetLocked`）に限定して使用する"
+    },
+    {
+      "category": "interaction",
+      "use": "姿勢",
+      "note": "3D 空間における位置（position）と回転（orientation）の組（`Pose`）",
+      "avoidInContext": ["ポーズ"]
+    },
+    {
+      "category": "interaction",
+      "use": "交差判定",
+      "note": "レーザーとパネル平面の幾何学的な当たり判定（ray-plane intersection）",
+      "avoid": ["ヒットテスト"],
+      "avoidInContext": ["当たり判定"]
+    },
+    {
+      "category": "interaction",
+      "use": "エミュレーター",
+      "note": "VR ハードウェアなしで動作するウィンドウ型ランタイム（`novr`）",
+      "avoid": ["エミュレータ(?!ー)"]
+    },
+    {
+      "category": "interaction",
+      "use": "主アプリ",
+      "note": "OpenXR / SteamVR 上で現在フォアグラウンド実行中の VR ゲーム・シーンアプリ（`openxr_scene` 等の対象）"
+    },
+    {
+      "category": "interaction",
+      "use": "仮想キーボード",
+      "note": "nyaw が VR 空間内に描画するソフトウェアキーボード（`virtual_keyboard`）"
+    },
+    {
+      "category": "interaction",
+      "use": "OS キーボード",
+      "note": "OS の物理キーボードまたは OS 側へのキー入力送信経路",
+      "avoid": ["OSキーボード"]
+    },
+    {
+      "category": "interaction",
+      "use": "変換エンジン",
+      "note": "文字変換を行う IME バックエンド（Mozc / fcitx5 / Windows TSF 等）"
+    },
+    {
+      "category": "interaction",
+      "use": "キーラベル",
+      "note": "仮想キーボードのキートップに表示する文字・記号",
+      "avoidInContext": ["刻印"]
+    },
+    {
+      "category": "interaction",
+      "use": "キー入力",
+      "note": "キーボードからの文字・キーイベント入力。効果音のみ「打鍵音」を許容する",
+      "avoid": ["打鍵(?!音)"]
+    },
+
+    {
+      "category": "mirroring_os",
+      "use": "ミラーリング",
+      "note": "PC のモニターやウィンドウを VR 空間内に映して操作する機能全体。OBS のライブ配信など本来の動画配信を指す場合のみ「動画配信」とする",
+      "except": ["apps/nyaw/plugins/examples/obs/"],
+      "avoid": ["(?<!動画)配信", "ストリーミング"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "キャプチャー",
+      "note": "OS や Wayland コンポジターから画面・ウィンドウの映像フレームを取得する低水準処理（WGC / DXGI / PipeWire / X11）",
+      "avoid": ["キャプチャ(?!ー)"],
+      "avoidInContext": ["取り込み"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "キャプチャー元",
+      "note": "キャプチャー対象となるモニターまたはウィンドウ（ソース）",
+      "avoid": ["配信元"],
+      "avoidInContext": ["取得元"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "送信先",
+      "note": "入力イベントやドラッグ＆ドロップの送信対象となるウィンドウ・アプリ（ターゲット）",
+      "avoid": ["送り先"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "リードバック",
+      "note": "GPU テクスチャーから CPU メモリー（RGBA バイト列）へピクセルデータを読み戻す処理",
+      "avoid": ["読み戻し", "読み戻す"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "転送",
+      "note": "描画結果のピクセルデータまたは共有テクスチャーを VR ランタイムへ渡す処理（`submit`）",
+      "avoidInContext": ["提出"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "共有テクスチャー",
+      "note": "GPU メモリー上でプロセス・API 間に直接受け渡すテクスチャー（D3D11 NT ハンドル、DMA-BUF 等）",
+      "avoid": ["共有テクスチャ(?!ー)"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "コンポジター",
+      "note": "Linux の Wayland コンポジター（外部の KWin / Mutter / wlroots 系、または内蔵の `desktop::compositor`）",
+      "avoid": ["コンポジタ(?!ー)"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "シート",
+      "note": "Wayland プロトコルの入力デバイス群を表すオブジェクト（`wl_seat`）",
+      "avoid": ["(?<![一-龥])席(?=[のをにでがはへ、。])"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "モニター",
+      "note": "物理または仮想のディスプレイ装置（出力画面）",
+      "avoid": ["モニタ(?!ー)", "ディスプレー"],
+      "avoidInContext": ["ディスプレイ"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "ディレクトリー",
+      "note": "ファイルシステム上のディレクトリー（コード・OS・ビルド文脈）。UI 文言やユーザー向け案内を引用するときのみ「フォルダー」を使う",
+      "avoid": ["ディレクトリ(?!ー)", "フォルダ(?!ー)"],
+      "avoidInContext": ["フォルダー"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "プラグイン",
+      "note": "nyaw の機能拡張（Luau スクリプト・パッケージ）",
+      "avoid": ["プラグ・イン"]
+    },
+    {
+      "category": "mirroring_os",
+      "use": "アドオン",
+      "note": "fcitx5 に組み込む `fcitx5-panther` アドオン。nyaw の「プラグイン」と区別する"
+    },
+
+    {
+      "category": "ui_graphics",
+      "use": "画像",
+      "note": "ラスタ画像データ全般（PNG / WebP / RGBA バッファー、アイコン画像等）。GPU 上は「テクスチャー」、画面撮影結果は「スクリーンショット」と書き分ける",
+      "avoid": ["(?<![一-龥ァ-ヶ])絵(?![文画字])"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "テクスチャー",
+      "note": "GPU 上の画像リソース",
+      "avoid": ["テクスチャ(?!ー)"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "スクリーンショット",
+      "note": "テストや撮影機能（`studio`）で書き出す画面キャプチャー画像",
+      "avoidInContext": ["撮影"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "描画 / 再描画",
+      "note": "UI やフレームの描画処理および再描画要求",
+      "avoid": ["描き直[すしせさ]"],
+      "avoidInContext": ["描く", "描い"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "コンポーネント / 要素",
+      "note": "再利用可能な UI 部品（`design::components`、React コンポーネント）を「コンポーネント」、DOM / GPUI ツリー上の個々のノードを「要素」とする",
+      "avoidInContext": ["部品"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "UI ツリー",
+      "note": "GPUI またはプラグインの描画要素の階層構造",
+      "avoid": ["描画木", "部品の木", "要素ツリー"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "コンテナ / ラッパー",
+      "note": "子要素を内包するレイアウト要素を「コンテナ」、別要素を包んで振る舞いを付加する要素を「ラッパー」とする",
+      "avoid": ["(?<![一-龥])箱(?=[のをにでがはへ、。])", "使い回す包み"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "背景 / 背景色",
+      "note": "要素・パネル・ページの背面領域およびその塗りつぶし色",
+      "avoid": ["(?<![一-龥])地(?=[のをにでへと、。])"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "フォント",
+      "note": "文字描画に用いるフォントファミリー・フォントファイル",
+      "avoid": ["書体"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "ピクセル",
+      "note": "画像や画面の画素単位。数値と併記するときは `px`（空白なし、例: `16px`）を使う",
+      "avoid": ["画素"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "テキスト / ラベル / メッセージ",
+      "note": "汎用文字列は「テキスト」、UI の項目名・ボタン名は「ラベル」、通知・エラー・案内文は「メッセージ」とする",
+      "avoid": ["(?<![名一-龥])札(?=[のをにでがはへ、。])"],
+      "avoidInContext": ["文言"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "コンテンツ / 子要素 / 内容",
+      "note": "パネル・カード・コンテナの内部に配置される内容物は「コンテンツ」または「子要素」、データ構造の中身は「内容」または「ペイロード」とする",
+      "avoid": ["中身"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "リング / 円 / ドット",
+      "note": "枠線のみの円は「リング」、塗りつぶし円は「円」、小さな点は「ドット」とする",
+      "avoid": ["(?<![一-龥])輪(?=[のをにでがはへ、。])"],
+      "avoidInContext": ["丸"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "ノッチ",
+      "note": "ウェブサイトの角ボタン周囲の切り欠き形状（`CornerNotch`）、またはスライダーの目盛り刻み",
+      "avoidInContext": ["凹み"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "テール",
+      "note": "操作ガイドや吹き出しから対象を指す引き出し線（`guide`、`Marks`）",
+      "avoidInContext": ["尾"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "プレビュー / サンプル / スウォッチ",
+      "note": "状態確認用の縮小表示は「プレビュー」、例示データは「サンプル」、色見本は「スウォッチ」とする",
+      "avoid": ["見本"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "フラグ / マーカー / シグナル",
+      "note": "真偽状態は「フラグ」、位置や区切りの印は「マーカー」、非同期の開始・終了通知は「シグナル」または「イベント」とする",
+      "avoid": ["(?<![刷一-龥])印(?=[のをにでがはへ、。])", "目印", "合図"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "イージング",
+      "note": "アニメーションの補間曲線（`ease-out-back` 等）",
+      "avoid": ["緩急"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "再生時間 / デュレーション",
+      "note": "アニメーションの所要時間（`durations.json`、`duration_ms`）。空間距離の「長さ」と区別する",
+      "avoidInContext": ["長さ"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "フレーム",
+      "note": "アニメーション・動画・Lottie の1フレーム、およびメインループの1周期",
+      "avoid": ["(?<![ァ-ヶー])コマ(?![ンド])"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "アニメーション / トランジション",
+      "note": "値や図形の連続変化を「アニメーション」、状態間の出入り・切り替えを「トランジション」または「遷移」とする",
+      "avoidInContext": ["動き", "出入り"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "フェード",
+      "note": "不透明度変化による表示・非表示や端のグラデーション透過（フェードイン / フェードアウト）",
+      "avoid": ["溶か[すしせ]"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "収束 / 完了",
+      "note": "アニメーションやレイアウト計算が静止・安定した状態（`settled`）",
+      "avoid": ["落ち着[くきい]"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "スロットル / 間引き",
+      "note": "更新頻度を一定間隔に制限する処理",
+      "avoidInContext": ["間引く"]
+    },
+    {
+      "category": "ui_graphics",
+      "use": "クリッピング",
+      "note": "指定領域外を描画しない処理（`clip` / `overflow: clip`）",
+      "avoidInContext": ["切り抜く", "切る"]
+    },
+
+    {
+      "category": "system_dev",
+      "use": "要件 / 仕様 / 実装 / 挙動",
+      "note": "予約語。満たすべき条件は「要件」、定めた動作は「仕様」、それを実現するコードは「実装」、実際に観察した動作は「挙動」とする"
+    },
+    {
+      "category": "system_dev",
+      "use": "不具合 / 障害 / エラー",
+      "note": "予約語。実装の欠陥は「不具合」、機能やサービスの利用に支障が出ている事象は「障害」、処理が返す失敗は「エラー」とする"
+    },
+    {
+      "category": "system_dev",
+      "use": "状態 / ステータス",
+      "note": "予約語。内部で保持する値の組は「状態」、外部に伝える処理結果や進行状況は「ステータス」とする"
+    },
+    {
+      "category": "system_dev",
+      "use": "処理 / プロセス",
+      "note": "予約語。入力の変換などの作業は「処理」、OS が管理する実行単位は「プロセス」とする"
+    },
+    {
+      "category": "system_dev",
+      "use": "実装 / 導入",
+      "note": "予約語。機能をコードで実現するときは「実装」、既存のライブラリーや仕組みを採用するときは「導入」とする"
+    },
+    {
+      "category": "system_dev",
+      "use": "遅延 / 遅延実行",
+      "note": "予約語。入力から表示までの時間差は「遅延」、必要になるまで処理を開始しない仕組みは「遅延実行」とする"
+    },
+    {
+      "category": "system_dev",
+      "use": "優先順位 / 優先度",
+      "note": "予約語。複数の候補を選ぶ順序は「優先順位」、各候補に割り当てる値は「優先度」とする"
+    },
+    {
+      "category": "system_dev",
+      "use": "原因 / 影響 / 対処",
+      "note": "予約語。失敗時のコメントでは、失敗した理由、影響を受ける機能、復旧のために行う処理を区別する"
+    },
+    {
+      "category": "system_dev",
+      "use": "動作環境 / テスト環境",
+      "note": "予約語。利用時の OS や機器の組み合わせは「動作環境」、検証用に用意した構成は「テスト環境」とする"
+    },
+    {
+      "category": "system_dev",
+      "use": "マージ / 追加",
+      "note": "予約語。複数の変更を統合する場合は「マージ」、既存の集合に項目を加える場合は「追加」とする"
+    },
+    {
+      "category": "system_dev",
+      "use": "ユーザー",
+      "note": "アプリやウェブサイトを利用する人間",
+      "avoid": ["ユーザ(?!ー)", "利用者"]
+    },
+    {
+      "category": "system_dev",
+      "use": "既定",
+      "note": "明示的な指定がない場合に適用される初期値・既定値",
+      "avoid": ["デフォルト"]
+    },
+    {
+      "category": "system_dev",
+      "use": "バージョン",
+      "note": "アプリ・ライブラリー・依存パッケージのバージョン番号（「〜版」と接尾辞で使う安定版・Linux 版等は除く）",
+      "avoid": ["(?:同じ|新しい|古い|前の|次の|依存の|今の)版(?=[のをにでへと、。・）])"],
+      "avoidInContext": ["版"]
+    },
+    {
+      "category": "system_dev",
+      "use": "シナリオ / スクリプト",
+      "note": "E2E テストや `studio` 撮影の手順定義",
+      "avoid": ["台本"]
+    },
+    {
+      "category": "system_dev",
+      "use": "ツール",
+      "note": "開発・ビルド・CI で使用する補助プログラム",
+      "avoid": ["道具"]
+    },
+    {
+      "category": "system_dev",
+      "use": "テスト",
+      "note": "単体テスト・結合テスト・E2E テスト",
+      "avoid": ["試験"]
+    },
+    {
+      "category": "system_dev",
+      "use": "モック / フェイク",
+      "note": "テスト用の代替実装（`MockBackend`、`fake_libmonado` 等）。種別に応じて「モック」「フェイク」「スタブ」を使い分ける",
+      "avoid": ["偽物", "偽の"]
+    },
+    {
+      "category": "system_dev",
+      "use": "バックグラウンドスレッド / ワーカースレッド",
+      "note": "メインスレッド以外で非同期処理を行うスレッド",
+      "avoid": ["背景スレッド"]
+    },
+    {
+      "category": "system_dev",
+      "use": "監視 / ウォッチャー",
+      "note": "ファイル変更・イベント・状態を継続的に監視する仕組み",
+      "avoid": ["見張り", "番人"]
+    },
+    {
+      "category": "system_dev",
+      "use": "`true` / `false`",
+      "note": "真偽値リテラルはバッククォート付きの英語リテラルで書く",
+      "avoid": ["(?<![写一-龥])[真偽](?=[のをにでがはへ、。の間])"]
+    },
+    {
+      "category": "system_dev",
+      "use": "要求 / リクエスト",
+      "note": "コンポーネントからカーネルやフレームループへ送る処理要求（`Request`）、または HTTP リクエスト",
+      "avoid": ["頼[むみん]", "依頼"]
+    },
+    {
+      "category": "system_dev",
+      "use": "解放 / 破棄 / ドロップ",
+      "note": "メモリー・ハンドル・ロック・所有権の解放",
+      "avoid": ["手放[すしせ]"]
+    },
+    {
+      "category": "system_dev",
+      "use": "保持 / キャッシュ / 記録 / 保存",
+      "note": "状態フィールドへの格納は「保持」、計算結果の再利用保存は「キャッシュ」、ログ・履歴への書き込みは「記録」、次回起動時にも使う設定の書き込みは「保存」とする",
+      "avoid": ["覚え[るてた]"]
+    },
+    {
+      "category": "system_dev",
+      "use": "再利用",
+      "note": "生成済みのオブジェクト・画像・パネルを破棄せず使い回すこと",
+      "avoid": ["使い回[すしせ]"]
+    },
+    {
+      "category": "system_dev",
+      "use": "問い合わせ / 照会",
+      "note": "OS・コンポジター・サーバー・API へ状態を確認する処理（クエリ）",
+      "avoid": ["尋ね"]
+    },
+    {
+      "category": "system_dev",
+      "use": "クリーンアップ / クリア",
+      "note": "不要になった状態・一時ファイル・パネルの後処理",
+      "avoid": ["片付[けく]", "後始末", "掃除"]
+    },
+    {
+      "category": "system_dev",
+      "use": "エンキュー / キューに追加",
+      "note": "待ち行列（キュー）へコマンドやイベントを投入すること",
+      "avoidInContext": ["積む", "積ん"]
+    },
+    {
+      "category": "system_dev",
+      "use": "確認 / 動作確認 / 検証 / 検査",
+      "note": "現在の状態を調べるときは「確認」、実際に操作して期待どおりに動くかを調べるときは「動作確認」、妥当性チェックは「検証」、テストや lint による自動チェックは「検査」とする",
+      "avoid": ["確かめ"]
+    },
+    {
+      "category": "system_dev",
+      "use": "判定 / 判別 / 識別",
+      "note": "条件の評価は「判定」、種類の見分けは「判別」、ID 等での特定は「識別」とする",
+      "avoid": ["見分け"]
+    },
+    {
+      "category": "system_dev",
+      "use": "通知 / 送信 / 配送",
+      "note": "コールバックや変更発火は「通知」、IPC・ネットワーク送出は「送信」、イベントルーターの振り分けは「配送」とする",
+      "avoid": ["知らせ[るてた]"],
+      "avoidInContext": ["届ける", "届く"]
+    },
+    {
+      "category": "system_dev",
+      "use": "再起動",
+      "note": "アプリ・プロセス・サービスの再起動。利用者向け文書では「起動し直す」だが、コード内では「再起動」を使う",
+      "avoid": ["起動し直"]
+    },
+    {
+      "category": "system_dev",
+      "use": "リロード / 再読み込み",
+      "note": "プラグインや設定ファイルの再読み込み",
+      "avoid": ["読み直[すしせ]"]
+    },
+    {
+      "category": "system_dev",
+      "use": "再生成 / 再構築 / 再取得 / 再試行",
+      "note": "オブジェクト・ツリー・データの作り直しやリトライ処理を具体名で書く",
+      "avoid": ["作り直[すしせ]", "組み直[すしせ]", "取り直[すしせ]", "やり直[すしせ]"]
+    },
+    {
+      "category": "system_dev",
+      "use": "配列 / リスト / ペア / タプル / ブロック",
+      "note": "データ構造を具体的な型・構造名で書く",
+      "avoid": ["(?<![一-龥])組(?=[のをにでへと、。])", "(?<![一-龥])塊(?=[のをにでへと、。])"],
+      "avoidInContext": ["並び"]
+    },
+    {
+      "category": "system_dev",
+      "use": "配置 / レイアウト",
+      "note": "要素やファイルの配置位置・配置計算",
+      "avoid": ["置き場所", "並べ方"]
+    },
+    {
+      "category": "system_dev",
+      "use": "計測 / 見積もり / カウント",
+      "note": "実際に処理時間などを測る場合は「計測」、実行前に必要なメモリー量などを予測する場合は「見積もり」、件数の集計は「カウント」とする",
+      "avoidInContext": ["測る", "数える"]
+    },
+    {
+      "category": "system_dev",
+      "use": "オフセット / 誤差",
+      "note": "基準位置からの差分は「オフセット」、計算・計測上の差は「誤差」とする",
+      "avoidInContext": ["ずれ", "ズレ"]
+    },
+    {
+      "category": "system_dev",
+      "use": "ジッター / フリッカー",
+      "note": "トラッキング等の微小振動は「ジッター」、描画のちらつきは「フリッカー」または「ちらつき」とする",
+      "avoidInContext": ["ブレ"]
+    },
+    {
+      "category": "system_dev",
+      "use": "同期 / 反映 / 統一 / 整列",
+      "note": "複数の状態を一致させる処理は「同期」、変更を表示や動作に適用する処理は「反映」、仕様・値の一致は「統一」、レイアウト配置は「整列」とする",
+      "avoidInContext": ["揃える", "そろえる"]
+    },
+    {
+      "category": "system_dev",
+      "use": "省略 / スキップ",
+      "note": "処理や引数を省く・実行を飛ばすこと",
+      "avoidInContext": ["省く", "飛ばす"]
+    },
+
+    {
+      "category": "katakana",
+      "use": "ブラウザー",
+      "note": "Web ブラウザー（コードコメントは長音ありで統一）",
+      "avoid": ["ブラウザ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "メモリー",
+      "note": "RAM・VRAM・確保領域（長音ありで統一）",
+      "avoid": ["メモリ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "バッファー",
+      "note": "データの一時格納領域（長音ありで統一）",
+      "avoid": ["バッファ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "カテゴリー",
+      "note": "設定やドキュメントの分類（長音ありで統一）",
+      "avoid": ["カテゴリ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "エントリー",
+      "note": "一覧・テーブル・ディレクトリーの1項目（長音ありで統一）",
+      "avoid": ["エントリ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "レジストリー",
+      "note": "Windows レジストリーや登録簿（長音ありで統一）",
+      "avoid": ["レジストリ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "ライブラリー",
+      "note": "共有ライブラリー・外部ライブラリー（長音ありで統一）",
+      "avoid": ["ライブラリ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "プロパティー",
+      "note": "オブジェクトや CSS の属性（長音ありで統一）",
+      "avoid": ["プロパティ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "ドライバー",
+      "note": "GPU・OS デバイスドライバー（長音ありで統一）",
+      "avoid": ["ドライバ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "ハンドラー",
+      "note": "イベント・シグナルの処理関数（長音ありで統一）",
+      "avoid": ["ハンドラ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "フィルター",
+      "note": "絞り込みや平滑化処理（長音ありで統一）",
+      "avoid": ["フィルタ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "アダプター",
+      "note": "GPU アダプター・変換層（長音ありで統一）",
+      "avoid": ["アダプタ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "セレクター",
+      "note": "CSS セレクター・`debug_selector`（長音ありで統一）",
+      "avoid": ["セレクタ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "マネージャー",
+      "note": "ウィンドウマネージャー・パッケージマネージャー等（長音ありで統一）",
+      "avoid": ["マネージャ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "レンダラー",
+      "note": "描画エンジン（`CSS3DRenderer` 等。長音ありで統一）",
+      "avoid": ["レンダラ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "プロファイラー",
+      "note": "パフォーマンス計測機能（`profiler`。長音ありで統一）",
+      "avoid": ["プロファイラ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "パラメーター",
+      "note": "引数・設定パラメーター（長音ありで統一）",
+      "avoid": ["パラメータ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "パーサー",
+      "note": "構文解析器（長音ありで統一）",
+      "avoid": ["パーサ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "サーバー",
+      "note": "表示サーバー・通知サーバー・HTTP サーバー（長音ありで統一）",
+      "avoid": ["サーバ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "ワーカー",
+      "note": "バックグラウンドワーカー・Web Worker（長音ありで統一）",
+      "avoid": ["ワーカ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "スライダー",
+      "note": "値を連続変更する UI コンポーネント（長音ありで統一）",
+      "avoid": ["スライダ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "レイヤー",
+      "note": "描画層・API Layer（長音ありで統一）",
+      "avoid": ["レイヤ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "タイマー",
+      "note": "周期実行・高精度タイマー（長音ありで統一）",
+      "avoid": ["タイマ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "インストーラー",
+      "note": "配布インストーラー（長音ありで統一）",
+      "avoid": ["インストーラ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "プレイヤー",
+      "note": "メディアプレイヤー（長音ありで統一）",
+      "avoid": ["プレイヤ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "スピーカー",
+      "note": "音声出力デバイス（長音ありで統一）",
+      "avoid": ["スピーカ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "ヘッダー / フッター",
+      "note": "HTTP ヘッダー、ページヘッダー・フッター（長音ありで統一）",
+      "avoid": ["ヘッダ(?!ー)", "フッタ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "ローダー / シェーダー / ルーター",
+      "note": "ローダー・シェーダー・ルーター（長音ありで統一）",
+      "avoid": ["ローダ(?!ー)", "シェーダ(?!ー)", "ルータ(?!ー)"]
+    },
+    {
+      "category": "katakana",
+      "use": "インターフェース",
+      "note": "API・トレイト・通信インターフェース",
+      "avoid": ["インタフェース", "インターフェイス"]
+    },
+    {
+      "category": "katakana",
+      "use": "チャンネル",
+      "note": "更新チャンネルおよびスレッド間通信チャンネル（`mpsc::channel` 等）",
+      "avoid": ["チャネル"]
+    },
+
+    {
+      "category": "proper_nouns",
+      "use": "nyaw",
+      "note": "アプリ名。文頭でも小文字で書く",
+      "avoid": ["\\bNyaw\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "Panther / `libpanther`",
+      "note": "基盤全体は `Panther`、ワークスペースやクレート群のパスを指すときはバッククォート付きで `` `libpanther` `` と書く",
+      "avoid": ["\\bpanther\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "GPUI",
+      "note": "UI フレームワーク名。クレート識別子として書く場合のみバッククォート付きで `` `gpui` `` とする",
+      "avoid": ["\\bgpui\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "OpenXR / OpenVR / SteamVR",
+      "note": "VR API・ランタイムの公式表記。フィーチャー名として書く場合のみバッククォートで囲む",
+      "avoid": ["\\bopenxr\\b", "\\bopenvr\\b", "\\bsteamvr\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "novr",
+      "note": "非 VR エミュレーターのランタイム名。小文字で統一する",
+      "avoid": ["\\bNoVR\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "Wayland / Xwayland",
+      "note": "Wayland と Xwayland の公式表記（freedesktop.org 準拠）",
+      "avoid": ["\\bwayland\\b", "\\bXWayland\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "PipeWire",
+      "note": "Linux の音声・映像基盤の公式表記",
+      "avoid": ["\\bpipewire\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "D-Bus",
+      "note": "Linux のプロセス間通信バスの公式表記",
+      "avoid": ["\\bdbus\\b", "\\bDBus\\b", "\\bd-bus\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "DMA-BUF",
+      "note": "Linux の GPU バッファー共有仕様名",
+      "avoid": ["\\bdmabuf\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "fcitx5",
+      "note": "Linux の入力メソッドフレームワーク名",
+      "avoid": ["\\bFcitx5\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "Mozc",
+      "note": "日本語変換エンジンの製品名。ディレクトリー名・モジュール名はバッククォート付きで `` `mozc` `` とする",
+      "avoid": ["\\bmozc\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "WGC / DXGI",
+      "note": "Windows のキャプチャー API 略称",
+      "avoid": ["\\bwgc\\b", "\\bdxgi\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "Luau",
+      "note": "プラグイン用スクリプト言語名",
+      "avoid": ["\\bluau\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "Lottie",
+      "note": "ベクターアニメーション形式・ライブラリー名。クレート名はバッククォート付きで `` `lottie` `` とする",
+      "avoid": ["\\blottie\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "WebP / WebM",
+      "note": "画像・動画フォーマット名。拡張子表記はバッククォート付きで `` `.webp` `` / `` `.webm` `` とする",
+      "avoid": ["\\bwebp\\b", "\\bwebm\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "RGBA / BGRA / sRGB",
+      "note": "ピクセル形式・色空間の標準表記",
+      "avoid": ["\\brgba\\b", "\\bbgra\\b", "\\bSRGB\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "VSync",
+      "note": "垂直同期信号の略称",
+      "avoid": ["\\bvsync\\b"]
+    },
+    {
+      "category": "proper_nouns",
+      "use": "QR コード",
+      "note": "読み取り対象のコード。和欧文間に半角スペースを入れる",
+      "avoid": ["QRコード"]
+    }
+  ]
+}

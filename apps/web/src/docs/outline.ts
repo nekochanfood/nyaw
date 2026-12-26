@@ -19,16 +19,16 @@ export const outlineHeadings = (items: TOCItemType[]): Heading[] =>
 
 /** 点の半径（px） */
 export const DOT_RADIUS = 5;
-/** 項目の上端から点の中心まで（px）。項目の上の余白 6px と、行の高さ 20px の半分 */
+/** 項目の上端からドットの中心まで（px）。項目の上の余白6px と、行の高さ20px の半分 */
 export const DOT_CENTRE = 16;
 /** 線の端を点の枠の内側へ入れる量（px）。点と線の間に隙間を見せない */
 export const DOT_OVERLAP = 1.5;
-/** 階層 1 つ分の字下げ（px） */
+/** 階層1つ分の字下げ（px） */
 export const INDENT = 14;
 /** 階層が変わる区間の角の丸み（px） */
 const CORNER_RADIUS = 6;
 
-/** 階層 `level`（いちばん浅い見出しが 0）の点の中心の x 座標 */
+/** 階層 `level`（いちばん浅い見出しが0）の点の中心の x 座標 */
 export const dotX = (level: number) => 8 + level * INDENT;
 
 /**

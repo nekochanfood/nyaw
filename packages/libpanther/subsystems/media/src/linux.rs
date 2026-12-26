@@ -128,7 +128,7 @@ impl Session {
     }
 
     fn connect(builder: Builder<'_>) -> zbus::Result<Self> {
-        // 接続を再利用するため、エージェントは 1 つだけ作る。
+        // 接続を再利用するため、エージェントは1つだけ作る。
         let agent = agent();
         Ok(Self {
             bus: builder.method_timeout(CALL_TIMEOUT).build()?,
@@ -198,7 +198,7 @@ impl Session {
     }
 }
 
-/// 一覧に含めるプレイヤー（バス名、状態、`org.mpris.MediaPlayer2` のプロパティ）。
+/// 一覧に含めるプレイヤー（バス名、状態、`org.mpris.MediaPlayer2` のプロパティー）。
 struct Candidate {
     bus_name: String,
     state: State,
@@ -364,7 +364,7 @@ impl Backend for Session {
     }
 }
 
-/// `org.mpris.MediaPlayer2.Player` のプロパティから状態を作る。停止中は `None`。
+/// `org.mpris.MediaPlayer2.Player` のプロパティーから状態を作る。停止中は `None`。
 fn state(player: &Properties) -> Option<State> {
     let playing = match string(player, "PlaybackStatus").as_str() {
         "Playing" => true,
@@ -390,7 +390,7 @@ fn state(player: &Properties) -> Option<State> {
         next: control && boolean(player, "CanGoNext"),
         previous: control && boolean(player, "CanGoPrevious"),
         seek: control && boolean(player, "CanSeek") && track_id.is_some() && duration.is_some(),
-        // `org.mpris.MediaPlayer2` のプロパティで決まる。
+        // `org.mpris.MediaPlayer2` のプロパティーで決まる。
         raise: false,
     };
     Some(State {
@@ -409,7 +409,7 @@ fn state(player: &Properties) -> Option<State> {
     })
 }
 
-/// 値が variant に包まれていれば、中身を返す。
+/// 値が variant に包まれていれば、内容を返す。
 fn inner<'a>(mut value: &'a Value<'a>) -> &'a Value<'a> {
     while let Value::Value(boxed) = value {
         value = boxed;

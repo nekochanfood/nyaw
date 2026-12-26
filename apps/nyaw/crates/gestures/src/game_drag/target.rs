@@ -1,4 +1,4 @@
-//! 運んでいる中身を送る、実行中のゲームを 1 つに決める。
+//! 運んでいる内容を送る、実行中のゲームを1つに決める。
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 
@@ -10,7 +10,7 @@ pub(super) enum PickedGame {
     One(u32),
     None,
     Pending,
-    /// 送り先を特定できないが、離したら案内を出す（GNOME で拡張が動いていない。[`GameDrag::set_blocked`](super::GameDrag::set_blocked)）。
+    /// 送信先を特定できないが、離したら案内を出す（GNOME で拡張が動いていない。[`GameDrag::set_blocked`](super::GameDrag::set_blocked)）。
     /// 特定を待たず、ゲームがあるものとして扱う。
     Blocked,
 }
@@ -31,7 +31,7 @@ pub(super) struct GameQuery {
     windows: Option<desktop::WindowQuery>,
     primary: Option<PrimaryCheck>,
     pub(super) confirmed: Option<u32>,
-    /// ウィンドウの照会が終わり、主アプリを二度目に確かめているか。
+    /// ウィンドウの照会が終わり、主アプリを2度目に確認しているか。
     primary_rechecked: bool,
 }
 
@@ -65,7 +65,7 @@ impl GameQuery {
                     if self.primary_rechecked {
                         return PickedGame::One(current);
                     }
-                    // ウィンドウの照会のあいだに主アプリが変わっていたら止めるため、主アプリをもう一度確かめる。
+                    // ウィンドウの照会のあいだに主アプリが変わっていたら止めるため、主アプリをもう一度確認する。
                     if let Some(candidates) = candidates
                         && let Some(result) = check_primary()
                     {
@@ -116,7 +116,7 @@ impl PrimaryCheck {
     }
 }
 
-/// 転送を確定するときは、候補全体のウィンドウを調べ、主アプリを再確認して同じ PID に決まるか確かめ、ウィンドウを調べ直した後にもう一度主アプリを再確認する。
+/// 転送を確定するときは、候補全体のウィンドウを調べ、主アプリを再確認して同じ PID に決まるか確認し、ウィンドウを調べ直した後にもう一度主アプリを再確認する。
 pub(super) fn picked_game(vr: &mut dyn VrBackend, query: Option<&mut GameQuery>) -> PickedGame {
     if let Some(pid) = vr.scene_app() {
         return PickedGame::One(pid);
@@ -135,8 +135,8 @@ pub(super) fn picked_game(vr: &mut dyn VrBackend, query: Option<&mut GameQuery>)
     )
 }
 
-/// 送り先を特定できないとき（`blocked`）は、特定を待たずに [`PickedGame::Blocked`] にする。特定できたときはそのまま。
-/// 特定できるかを確認している間（`checking`）は、送り先が見つからなくても `Pending` にして、確認が終わるまで離した
+/// 送信先を特定できないとき（`blocked`）は、特定を待たずに [`PickedGame::Blocked`] にする。特定できたときはそのまま。
+/// 特定できるかを確認している間（`checking`）は、送信先が見つからなくても `Pending` にして、確認が終わるまで離した
 /// 操作を保持する（確認が終わってから、案内するか通常の解放かを決める）。
 pub(super) fn blockable(blocked: bool, checking: bool, picked: PickedGame) -> PickedGame {
     match picked {

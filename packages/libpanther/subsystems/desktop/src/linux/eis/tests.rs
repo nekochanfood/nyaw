@@ -1,5 +1,5 @@
-//! 変換の関数の単体テストと、テスト内の EI サーバー（`reis` のサーバー側。コンポジタの役）に接続して、
-//! 送った入力を受け取る検証。
+//! 変換関数の単体テストと、テスト内の EI サーバー（`reis` のサーバー側。コンポジター役）に接続して、
+//! 送信した入力を受け取る検証。
 
 use std::{io::ErrorKind, thread, time::Instant};
 
@@ -210,7 +210,7 @@ fn buttons_and_the_wheel_go_to_the_absolute_device() {
     assert_eq!(pressed(&mut server), ("left".into(), 0x110, true));
     assert_eq!(pressed(&mut server), ("left".into(), 0x111, false));
 
-    // 1 ノッチは 120。上は負。
+    // 1ノッチは120。上は負。
     ok(eis.wheel(1, 0));
     match server.input() {
         (name, EisRequest::ScrollDiscrete(s)) => {

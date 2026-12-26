@@ -37,13 +37,13 @@ describe("toScene", () => {
     const { panel, bar, nav } = toScene(quads as never, files);
     expect(panel.width).toBeCloseTo(952);
     expect(panel.width / panel.height).toBeCloseTo(1.5);
-    // 下端は、キャプチャの下端（-400mm）から影の余白（24mm）だけ上
+    // 下端はキャプチャー下端（-400mm）から影の余白（24mm）だけ上
     expect(panel.position[1] - panel.height / 2).toBeCloseTo(-376);
-    // ナビゲーションバーはキャプチャのまま
+    // ナビゲーションバーはキャプチャーの値のまま
     expect(nav).toEqual({ src: "nav.webp", width: 300, height: 60, position: [0, -420, -1000] });
     expect(bar).toMatchObject({ src: "bar.webp", width: 1000, height: 100 });
-    // バーの上端（影の余白の内側）は、ナビゲーションバーの下端（影の余白 48/600 × 300 = 24mm の内側。-426mm）から
-    // 20mm 下。横と奥行きはキャプチャのまま
+    // バーの上端（影の余白の内側）は、ナビゲーションバーの下端（影の余白 48/600 × 300 = 24mm の内側、-426mm）から
+    // 20mm 下。横と奥行きはキャプチャーの値のまま
     const [x, y, z] = bar.position;
     expect([x, z]).toEqual([0, -1000]);
     expect(y + 100 / 2 - 24).toBeCloseTo(-426 - 20);

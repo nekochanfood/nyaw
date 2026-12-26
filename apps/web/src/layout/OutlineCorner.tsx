@@ -61,7 +61,7 @@ function Slot({
     <CornerSlot
       corner="top-right"
       slotRef={slot}
-      // 狭い画面では、左上の 2 つのボタンの凹みに届かない幅までにする
+      // 狭い画面では、左上の2つのボタンのノッチに届かない幅までに制限する
       className="max-w-[calc(100%-var(--notch-depth)-var(--notch-button)-2.5rem)] md:max-w-72"
       style={{ visibility: "hidden", transformOrigin: STRETCH_SLOT.transformOrigin }}
     >

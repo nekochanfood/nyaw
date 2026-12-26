@@ -1,4 +1,4 @@
-//! 仮想キーボードから OS のフォアグラウンドアプリへの入力（デスクトップキャプチャのタッチと同様、UI はカーネルに委譲するのみ）。
+//! 仮想キーボードから OS のフォアグラウンドアプリへの入力（デスクトップキャプチャーのタッチと同様、UI はカーネルに委譲するのみ）。
 //! フォアグラウンドアプリのレイアウト・IME の監視は OS への定期ポーリングのため、使用開始時に起動する。
 use super::*;
 use std::time::{Duration, Instant};
@@ -14,8 +14,8 @@ impl<B: VrBackend> Kernel<B> {
             .settings()
     }
 
-    /// 配信パネル `panel` を押す間、OS でも押しておく修飾キー（evdev キーコード）。仮想キーボードで押している修飾キーと、
-    /// そのキーボードの入力先のパネルを渡す。ほかの配信パネルのクリックには付けない。
+    /// ミラーリングパネル `panel` を押す間、OS でも押しておく修飾キー（evdev キーコード）。仮想キーボードで押している修飾キーと、
+    /// そのキーボードの入力先のパネルを渡す。ほかのミラーリングパネルのクリックには付けない。
     pub fn set_click_modifiers(&mut self, panel: PanelId, keys: &[u16]) {
         if self.click_modifiers != keys || self.click_target != panel {
             self.click_modifiers = keys.to_vec();
@@ -24,8 +24,8 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// 今の修飾キー（[`Self::set_click_modifiers`] で最後に変えたもの）を付けて、配信を押せたか（修飾キーを OS で
-    /// 押せたものだけ）。修飾キーを変える前のクリックの結果が遅れて届いても、変えた後の修飾キーには数えない。
+    /// 現在の修飾キー（[`Self::set_click_modifiers`] で最後に変更したもの）を付けて、ミラーリングを押せたか（修飾キーを OS で
+    /// 押せたものだけ）。修飾キー変更前のクリック結果が遅れて届いても、変更後の修飾キーには数えない。
     pub fn click_modifiers_used(&self) -> bool {
         self.used_click_generation
             .load(std::sync::atomic::Ordering::Acquire)
@@ -36,7 +36,7 @@ impl<B: VrBackend> Kernel<B> {
     /// フォアグラウンドでなければウィンドウをフォアグラウンドに昇格させ、[`PENDING_TTL`] 間のみ順序付きで待機させる。送信先もそのウィンドウに固定するため、
     /// 配送までにフォアグラウンドが変わっても誤送信しない。
     pub(super) fn type_to_os(&mut self, panel: PanelId, stroke: Stroke, layout: Layout) {
-        // 出し方を決めた監視の状態と同じ宛先へ送る（読み直すと、その間に入力先と配列が変わっていることがある）。
+        // 出し方を決めた監視の状態と同じ宛先へ送る（再読み込みすると、その間に入力先と配列が変わっていることがある）。
         let settings = self.os_keyboard();
         if let Some(output) = os_output(stroke, &layout, &settings) {
             self.send_to_os(panel, OsInput::Keys(output), settings.foreground);
@@ -49,7 +49,7 @@ impl<B: VrBackend> Kernel<B> {
         self.send_to_os(panel, OsInput::Composed(command), foreground);
     }
 
-    /// OS 側の部品への依頼を送る。待機中の変換した文字があれば、それを出し終えてから送る。
+    /// OS 側のコンポーネントへのリクエストを送る。待機中の変換済み文字列があれば、それを出し終えてから送る。
     pub(super) fn flush_desktop_ime(&mut self) {
         let composed = |k: &PendingKey| matches!(k.input, OsInput::Composed(_));
         if self.pending_os_input.iter().any(composed) {
@@ -62,8 +62,8 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// キーの宛先が内蔵コンポジタのウィンドウと、それ以外とで切り替わったら、OS 側の部品へ伝える（どちらの側にも入力欄が
-    /// あるので、伝えないと、キーの宛先でない側の欄へ文字が出る）。
+    /// キーの宛先が内蔵コンポジターのウィンドウとそれ以外で切り替わったら、OS 側のコンポーネントへ通知する（どちらの側にも入力欄が
+    /// あるため、通知しないとキーの宛先でない側の欄へ文字が出る）。
     fn aim_desktop_ime(&mut self) {
         let Some(desktop) = &self.subsystems.desktop_ime else {
             return;
@@ -75,7 +75,7 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// 利用者が OS へのキーの送信を断ったか（今の状態）。
+    /// ユーザーが OS へのキー送信を拒否したか（現在の状態）。
     fn denied(&self) -> bool {
         self.os_keyboard
             .as_ref()
@@ -164,9 +164,9 @@ impl<B: VrBackend> Kernel<B> {
                             logger::warn!("failed to send keys to the OS", error = e);
                         }
                     }
-                    // 利用者が OS へのキーの送信を許さなかった（Wayland の portal で断った）ときは、変換した文字も出さない（OS の
-                    // 部品を通すと、キーの送信の許可によらず入力欄に入れられる）。出していた文字列は消せる。
-                    // 断られたかは、キーを送り終えたのを見た（`delivering` が偽）後に読む（送る間に断られることがある）。
+                    // ユーザーが OS へのキー送信を許可しなかった（Wayland の portal で拒否した）ときは、変換済み文字列も出さない（OS の
+                    // コンポーネントを通すと、キー送信の許可によらず入力欄に入れられる）。表示中の文字列は消せる。
+                    // 拒否されたかは、キー送信完了を確認した（`delivering` が `false`）後に読む（送信中に拒否されることがある）。
                     OsInput::Composed(command) if writes(&command) && self.denied() => {
                         logger::warn!(
                             "dropped composed text because sending keys to the OS was not allowed",
@@ -192,7 +192,7 @@ pub(super) fn aim() -> Aim {
     }
 }
 
-/// 入力欄に文字を出す依頼か（変換中の文字列を消すだけの依頼は含めない）。
+/// 入力欄に文字を出力するリクエストか（変換中文字列を消去するだけのリクエストは含めない）。
 fn writes(command: &Command) -> bool {
     match command {
         Command::Preedit { segments, .. } => segments.iter().any(|s| !s.text.is_empty()),
@@ -207,7 +207,7 @@ enum OsInput {
     Composed(Command),
 }
 
-/// 送信を待機している OS 入力 1 件。
+/// 送信を待機している OS 入力1件。
 pub(super) struct PendingKey {
     panel: PanelId,
     /// パネルがミラーリングしているウィンドウ。フォアグラウンドになるまで待つ。
@@ -224,7 +224,7 @@ const PENDING_TTL: Duration = Duration::from_secs(1);
 /// 待機入力の上限数（フォアグラウンドに昇格できないウィンドウへの蓄積を防止する）。
 const PENDING_MAX: usize = 64;
 
-/// 仮想キーボードの 1 操作を OS 送信形式に変換する。OS と同一レイアウトならキーコードを、異なれば文字列を送信する（OS 側レイアウトでの文字化けを防止）。
+/// 仮想キーボードの1操作を OS 送信形式に変換する。OS と同一レイアウトならキーコードを、異なれば文字列を送信する（OS 側レイアウトでの文字化けを防止）。
 /// 異なるレイアウトでの変換中（未確定文字）は送信しない。
 fn os_output(stroke: Stroke, layout: &Layout, settings: &Settings) -> Option<Output> {
     let native = settings
@@ -445,7 +445,7 @@ mod tests {
         assert!(kernel.pending_desktop_ime.is_empty());
     }
 
-    /// 利用者が OS へのキーの送信を許さなかったときは、変換した文字も入力欄に出さない。出していた文字列は消す。
+    /// ユーザーが OS へのキー送信を拒否したときは、変換済み文字列も入力欄に出さない。表示中の文字列は消す。
     #[test]
     fn composed_text_is_not_written_when_sending_keys_was_denied() {
         use subsystems::ime::{Segment, desktop::Desktop};

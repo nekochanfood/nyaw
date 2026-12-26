@@ -60,7 +60,7 @@ impl Gesture for HandPortal {
             Motion::PortalIn.curve(),
             Motion::Move.curve(),
         );
-        // 消える側の長さを 1 とした進行度（現れる側は 1〜2）。
+        // 消える側の長さを1とした進行度（現れる側は1〜2）。
         let progress = |elapsed: f32| out.progress(Duration::from_secs_f32(elapsed));
         self.0.retain(|&id, g| {
             let before = progress(g.elapsed);

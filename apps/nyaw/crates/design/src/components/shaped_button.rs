@@ -125,9 +125,9 @@ pub struct ShapedButton {
     /// 字とアイコンの色、波紋の色（ふだん・ホバー・押下）。
     inks: [u32; 3],
     selected: bool,
-    /// 呼び出し側が持つホバーと押下（[`ShapedButton::pointer`]）。無ければポインタの位置から自分で判定する。
+    /// 呼び出し側が持つホバーと押下（[`ShapedButton::pointer`]）。無ければポインターの位置から自分で判定する。
     pointer: Option<(bool, bool)>,
-    /// 押せない見本（[`ShapedButton::inert`]）。
+    /// 押せないプレビュー（[`ShapedButton::inert`]）。
     inert: bool,
     /// この描画では塗りを遷移させず、すぐに切り替える（[`ShapedButton::instant`]）。
     instant: bool,
@@ -185,8 +185,8 @@ impl ShapedButton {
         self.inks = [theme.neutral_text, theme.on_danger, theme.on_danger];
         self
     }
-    /// 押せない見本にする（設定のプレビューの閉じるボタンなど）。ホバー・押下・波紋・ツールチップに反応しない。
-    /// 選択中（[`ShapedButton::selected`]）は操作ではなく状態なので、見本でも押下色で描く。
+    /// 押せないプレビューにする（設定プレビューの閉じるボタン等）。ホバー・押下・波紋・ツールチップに反応しない。
+    /// 選択中（[`ShapedButton::selected`]）は操作ではなく状態なので、プレビューでも押下色で描画する。
     pub fn inert(mut self) -> Self {
         self.inert = true;
         self
@@ -206,8 +206,8 @@ impl ShapedButton {
         self.colors = colors;
         self
     }
-    /// ホバーと押下の見た目を呼び出し側が決める。GPUI のマウスはウィンドウに 1 つなので、両手のレーザーのように
-    /// ポインタが複数あるときに、ポインタごとの状態をまとめて渡す。押下・波紋・ツールチップの扱いは変えない。
+    /// ホバーと押下の見た目を呼び出し側が決める。GPUI のマウスはウィンドウに1つなので、両手のレーザーのように
+    /// ポインターが複数あるときに、ポインターごとの状態をまとめて渡す。押下・波紋・ツールチップの扱いは変えない。
     pub fn pointer(mut self, hovered: bool, pressed: bool) -> Self {
         self.pointer = Some((hovered, pressed));
         self
@@ -243,7 +243,7 @@ impl ShapedButton {
     }
 }
 // `InteractiveElement`・`StatefulInteractiveElement` は実装しない。外から登録した `on_click` などのリスナーは、押せない
-// 見本（`inert`）の扱いと輪郭のヒット判定を通らずに呼ばれてしまうため、操作は `on_click`・`on_press`・`on_release` で受ける。
+// プレビュー（`inert`）の扱いと輪郭の内外判定を通らずに呼ばれてしまうため、操作は `on_click`・`on_press`・`on_release` で受ける。
 impl Styled for ShapedButton {
     fn style(&mut self) -> &mut StyleRefinement {
         self.base.style()
@@ -254,7 +254,7 @@ impl RenderOnce for ShapedButton {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| State::default());
         let current = *state.read(cx);
-        // 押せない見本は、ホバーと押下の色にしない。
+        // 押せないプレビューはホバーと押下の色にしない。
         let live = !self.inert;
         let (hovered, pressed) = self.pointer.unwrap_or((current.hover, current.pressed));
         let state_index = if self.selected || (live && pressed) {
@@ -267,12 +267,12 @@ impl RenderOnce for ShapedButton {
         let ink = self.inks[state_index];
         let target = self.colors[state_index];
         let animated = crate::drive::animated(cx);
-        // 押せない見本は動かさない（押下中に見本へ描き直しても、戻りの遷移で描き続けない）。
+        // 押せないプレビューはアニメーションしない（押下中にプレビューへ再描画しても、戻りの遷移で描画し続けない）。
         let instant = state_index == 2 || !animated || !live || self.instant;
         let color = fade_to(&state, state_index, target, instant, window, cx);
         let outline = self.outline.clone();
         let radius = self.radius;
-        // 押せない見本へ描き直したボタンは、押していた間の波紋も描かない（次の描画も頼まない）。
+        // 押せないプレビューへ再描画したボタンは、押していた間の波紋も描かない（次の描画も要求しない）。
         let ripple = current
             .ripple
             .filter(|_| animated && live)
@@ -375,7 +375,7 @@ impl RenderOnce for ShapedButton {
             base = base.child(content);
         }
         if self.inert {
-            // 押せるボタンをホバー中に押せない見本へ描き直したときは、置いていたツールチップとホバーを片付ける。
+            // 押せるボタンをホバー中に押せないプレビューへ再描画したときは、登録済みのツールチップとホバーをクリーンアップする。
             let owner = state.entity_id();
             if let Some(tips) = cx.try_global::<super::Tooltips>()
                 && tips.0.values().any(|(_, _, o)| o.entity_id() == owner)
@@ -402,8 +402,8 @@ impl RenderOnce for ShapedButton {
         let tip = self.tooltip.clone();
         // ツールチップの持ち主（要素が描かれなくなったら要求を消す。`Tooltips::drop_stale`）。
         let owner = state.clone().into_any().downgrade();
-        // ホバーを呼び出し側が持つ（`pointer`）ときは、自分のホバーで描き直さない（両手で指すと GPUI の 1 つのマウスが
-        // 手ごとに飛び、毎フレーム全体を描き直してしまう）。
+        // ホバーを呼び出し側が持つ（`pointer`）ときは、自分のホバーで再描画しない（両手で指すと GPUI の1つのマウスが
+        // 手ごとに飛び、毎フレーム全体を再描画してしまう）。
         let tracks_hover = self.pointer.is_none();
         base = base.on_mouse_move(move |event, window, cx| {
             let bounds = hover_state.read(cx).bounds;
@@ -474,7 +474,7 @@ impl RenderOnce for ShapedButton {
         if let Some(click) = self.click {
             let outline = self.outline;
             base = base.on_click(move |event, window, cx| {
-                // マウスのクリックは、押せる間に輪郭の中で押した分だけを受ける（押せない見本だった間の押下は使わない）。
+                // マウスのクリックは、押せる間に輪郭の中で押した分だけを受ける（押せないプレビューだった間の押下は使わない）。
                 let armed = state.update(cx, |s, _| std::mem::take(&mut s.armed));
                 if matches!(event, gpui::ClickEvent::Mouse(_)) && !armed {
                     return;
@@ -673,7 +673,7 @@ mod tests {
         // 押せる間に押して離すと、クリックになる。
         cx.simulate_click(at, gpui::Modifiers::none());
         assert_eq!(clicks.get(), 1);
-        // 押した後に押せない見本へ描き直し、離す前に押せるボタンへ戻しても、その押下はクリックにしない。
+        // 押した後に押せないプレビューへ再描画し、離す前に押せるボタンへ戻しても、その押下はクリックにしない。
         cx.simulate_mouse_down(at, MouseButton::Left, gpui::Modifiers::none());
         set(true, cx);
         set(false, cx);
@@ -710,7 +710,7 @@ mod tests {
             cx.update(|_, cx| !cx.global::<crate::Motion>().animating.is_empty())
         };
         assert!(animating(cx));
-        // 描き直しの予約は、フレームループの代わりに毎回空にしてから確かめる。
+        // 再描画の予約は、フレームループの代わりに毎回空にしてから確認する。
         let redraw = |inert_now: bool, cx: &mut gpui::VisualTestContext| {
             cx.update(|_, cx| cx.global_mut::<crate::Motion>().animating.clear());
             inert.set(inert_now);
@@ -723,7 +723,7 @@ mod tests {
         redraw(false, cx);
         assert!(!animating(cx));
     }
-    /// ホバーと押下（`pointer`）を切り替えて描き直し、描き続けを頼んだ（色を補間している）かを返す関数を作る。
+    /// ホバーと押下（`pointer`）を切り替えて再描画し、再描画継続を要求した（色を補間している）かを返す関数を作る。
     fn pointer_sample(
         cx: &mut gpui::TestAppContext,
         style: fn(ShapedButton) -> ShapedButton,

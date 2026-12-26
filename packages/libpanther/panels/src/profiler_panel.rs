@@ -1,13 +1,13 @@
-//! プロファイリング中のみ表示するプロファイラパネル。
+//! プロファイリング中のみ表示するプロファイラーパネル。
 
 use super::*;
 
-/// プロファイラパネルのグラフ再描画間隔（約 10Hz）。
+/// プロファイラーパネルのグラフ再描画間隔（約 10Hz）。
 const PROFILER_REDRAW: Duration = Duration::from_millis(100);
-/// プロファイラパネルの配置位置。起動時の頭部正面 1m、やや上方（Testing パネルと重ならないように）。
+/// プロファイラーパネルの配置位置。起動時の頭部正面 1m、やや上方（Testing パネルと重ならないように）。
 const PROFILER_POSE: Pose = Pose::new(Vec3::new(0.0, 0.25, -1.0), Quat::IDENTITY);
 
-/// プロファイリングとプロファイラパネルを [`PanelControl::profiling`] に同期し、今フレームのステージ別時間を記録する。
+/// プロファイリングとプロファイラーパネルを [`PanelControl::profiling`] に同期し、今フレームのステージ別時間を記録する。
 pub(crate) fn sync_profiler(
     kernel: &mut Kernel,
     slots: &mut Slots,
@@ -80,15 +80,15 @@ pub(crate) fn sync_profiler(
         if let Some(p) = *profiler_panel
             && slots.drawn[p].is_none_or(|t| t.elapsed() >= PROFILER_REDRAW)
         {
-            // グラフは毎フレーム変化するが、判読には PROFILER_REDRAW 間隔で十分。毎フレーム描画すると描画・リードバック・
-            // 合成のコストでプロファイリング自体が重くなる（プロファイラウィンドウだけで 1 フレーム約 20ms を要した）。
+            // グラフは毎フレーム変化するが、判読には `PROFILER_REDRAW` 間隔で十分。毎フレーム描画すると描画・リードバック・
+            // 合成のコストでプロファイリング自体が重くなる（プロファイラーウィンドウだけで1フレーム約 20ms を要した）。
             let _ = cx.update_window(slots.window(p), |_, w, _| w.refresh());
             slots.drawn[p] = None;
         }
     });
 }
 
-/// プロファイラパネル。閉じるのはナビゲーションバー経由（閉じるとプロファイリングも停止する）。
+/// プロファイラーパネル。閉じるのはナビゲーションバー経由（閉じるとプロファイリングも停止する）。
 struct ProfilerPanel {
     view: Entity<ProfilerView>,
 }

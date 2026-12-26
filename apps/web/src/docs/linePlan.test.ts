@@ -79,7 +79,7 @@ describe("lineDelays", () => {
     const { delays, durations, total } = lineDelays(tree, "/updates", "/f1");
     expect([...delays.keys()]).toEqual(["users"]);
     expect(delays.get("users")).toBe(0);
-    // /updates（4 番目）から /f1（2 番目）まで、間の点を 1 本の線で戻る
+    // /updates（4番目）から /f1（2番目）まで、間のドットを1本の線で戻る
     expect(durations.get("users")).toBe(lineDuration(-2));
     expect(total).toBe(lineDuration(-2));
   });

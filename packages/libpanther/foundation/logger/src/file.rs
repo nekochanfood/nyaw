@@ -5,15 +5,15 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-/// ログをファイルへ書き出すシンク。1 行ずつ書き切るため、クラッシュ時もそこまでのログが保全される。
-/// 起動ごとに新規ファイルを作成し、前回のログは 1 世代のみ `<名前>-prev.<拡張子>` に保持する。
+/// ログをファイルへ書き出すシンク。1行ずつ書き切るため、クラッシュ時もそこまでのログが保全される。
+/// 起動ごとに新規ファイルを作成し、前回のログは1世代のみ `<名前>-prev.<拡張子>` に保持する。
 pub struct FileSink {
     file: Mutex<File>,
     path: PathBuf,
 }
 
 impl FileSink {
-    /// [`create_rotated`] で新規ファイルを作成する（前回分は 1 世代のみ保持される）。
+    /// [`create_rotated`] で新規ファイルを作成する（前回分は1世代のみ保持される）。
     pub fn create(path: impl AsRef<Path>) -> io::Result<Self> {
         let path = path.as_ref();
         let file = create_rotated(path)?;
@@ -28,8 +28,8 @@ impl FileSink {
     }
 }
 
-/// 新規ファイルを作成する（ログ・プロファイラダンプ共通）。親ディレクトリが存在しなければ作成し、
-/// `path` が既存なら [`prev_log_path`] へ 1 世代のみ退避する（既存の退避先は事前に削除する。Windows の rename は上書き不可のため）。
+/// 新規ファイルを作成する（ログ・プロファイラーダンプ共通）。親ディレクトリーが存在しなければ作成し、
+/// `path` が既存なら [`prev_log_path`] へ1世代のみ退避する（既存の退避先は事前に削除する。Windows の rename は上書き不可のため）。
 pub fn create_rotated(path: impl AsRef<Path>) -> io::Result<File> {
     let path = path.as_ref();
     if let Some(dir) = path.parent() {
@@ -96,11 +96,11 @@ mod tests {
         let prev = dir.join("a").join("test-prev.log");
         let _ = fs::remove_dir_all(&dir);
 
-        // 1 回目: 親ディレクトリごと作成する。退避対象は存在しない
+        // 1回目: 親ディレクトリーごと作成する。退避対象は存在しない
         FileSink::create(&path).unwrap().write("run1");
         assert!(!prev.exists());
 
-        // 2 回目: 前回分が prev に退避され、新規ファイルは空の状態で開始する
+        // 2回目: 前回分が `prev` に退避され、新規ファイルは空の状態で開始する
         let sink = FileSink::create(&path).unwrap();
         sink.write("run2-a");
         sink.write("run2-b");
@@ -109,7 +109,7 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "run2-a\nrun2-b\n");
         assert_eq!(fs::read_to_string(&prev).unwrap(), "run1\n");
 
-        // 3 回目: 既存の prev は削除され、1 世代のみ保持される
+        // 3回目: 既存の `prev` は削除され、1世代のみ保持される
         FileSink::create(&path).unwrap();
         assert_eq!(fs::read_to_string(&path).unwrap(), "");
         assert_eq!(fs::read_to_string(&prev).unwrap(), "run2-a\nrun2-b\n");

@@ -1,5 +1,5 @@
-//! 変換の関数の単体テストと、テスト専用の D-Bus（`dbus-daemon`）に立てた偽のポータルでの検証。利用者のセッション
-//! バスには接続しない。偽のポータルは復元用のトークンを返さないため、利用者の保存した選択も書き換えない。
+//! 変換関数の単体テストと、テスト専用の D-Bus（`dbus-daemon`）に立てたモックのポータルでの検証。ユーザーのセッション
+//! バスには接続しない。モックのポータルは復元用トークンを返さないため、ユーザーの保存した選択も書き換えない。
 
 use std::{
     collections::HashMap,
@@ -59,7 +59,7 @@ impl Drop for Bus {
     }
 }
 
-/// 偽のポータルの振る舞い。
+/// モックのポータルの振る舞い。
 #[derive(Clone, Copy)]
 struct Setup {
     /// RemoteDesktop の版。`None` なら提供しない。
@@ -69,13 +69,13 @@ struct Setup {
     devices: u32,
     /// 共有するモニターの左上の位置。
     streams: &'static [(i32, i32)],
-    /// 2 回目以降の開始の要求で共有するモニター。`None` なら `streams` と同じ。
+    /// 2回目以降の開始要求で共有するモニター。`None` なら `streams` と同じ。
     then_streams: Option<&'static [(i32, i32)]>,
-    /// 開始の要求の応答（0 は成功、1 は取り消し）。
+    /// 開始要求の応答（0は成功、1は取り消し）。
     response: u32,
-    /// 2 回目以降の開始の要求の応答。`None` なら `response` と同じ。
+    /// 2回目以降の開始要求の応答。`None` なら `response` と同じ。
     then: Option<u32>,
-    /// 何回目（0 から）の `SelectSources` の応答で、取り込みが閉じられるか。
+    /// 何回目（0から）の `SelectSources` の応答でキャプチャーが閉じられるか。
     close_on_select: Option<usize>,
     /// 最初の開始の要求の応答で、取り込みが閉じられる。
     close_on_start: bool,
@@ -154,7 +154,7 @@ impl Fake {
         }
     }
 
-    /// 開始の要求の応答（2 回目以降は `then`）と、その結果。
+    /// 開始要求の応答（2回目以降は `then`）とその結果。
     fn start(&self) -> (u32, Results) {
         let setup = &self.setup;
         let first = self.starts.fetch_add(1, Ordering::SeqCst) == 0;
@@ -422,7 +422,7 @@ impl FakeRemoteDesktop {
     }
 }
 
-/// 偽のポータルと、それに接続して開いた結果。`opened` を先に捨てるため、先頭に置く。
+/// モックのポータルと、それに接続して開いた結果。`opened` を先にドロップするため先頭に置く。
 struct Desktop {
     opened: Result<Portal, Error>,
     calls: Calls,
@@ -482,7 +482,7 @@ impl Desktop {
         self.opened.as_ref().unwrap_or_else(|e| panic!("{e}"))
     }
 
-    /// 開いたセッションを取り出す。偽のポータルより先に捨てること（捨てるときにセッションを閉じるため）。
+    /// 開いたセッションを取り出す。モックのポータルより先にドロップすること（ドロップ時にセッションを閉じるため）。
     fn take(&mut self) -> Arc<Portal> {
         let opened = std::mem::replace(&mut self.opened, Err(Error(String::new())));
         Arc::new(opened.unwrap_or_else(|e| panic!("{e}")))
@@ -493,7 +493,7 @@ impl Desktop {
         std::mem::take(&mut *self.calls.lock().unwrap())
     }
 
-    /// libei の偽のサーバー。2 つの装置の使い始めまで読む。
+    /// `libei` のモックサーバー。2つのデバイスの開始まで読む。
     fn eis(&self) -> Server {
         let mut server = self.eis.recv_timeout(Duration::from_secs(5)).unwrap();
         server.started("left");
@@ -702,7 +702,7 @@ fn a_monitor_is_matched_to_its_stream_by_position() {
     });
     assert_eq!(node(&two, 100, 2), Some(41));
     assert_eq!(node(&two, 500, 1), None);
-    // モニターもストリームも 1 つなら、位置が違っても使う。
+    // モニターもストリームも1つなら、位置が異なっていても使う。
     let one = Desktop::open(Setup {
         devices: 0,
         ..SETUP
@@ -711,13 +711,13 @@ fn a_monitor_is_matched_to_its_stream_by_position() {
     assert_eq!(node(&one, 500, 2), None);
 }
 
-/// 論理座標は画素に丸めて送る。小数のまま送ると KWin が切り捨て、1 画素手前に置く。
+/// 論理座標はピクセルに丸めて送る。小数のまま送ると KWin が切り捨て、1ピクセル手前に置く。
 #[test]
 fn positions_are_rounded_to_logical_pixels() {
     assert_eq!(logical_pixel(0.0, 0.0, (1920, 1080)), (0.0, 0.0));
     assert_eq!(logical_pixel(1.0, 1.0, (1920, 1080)), (1919.0, 1079.0));
     assert_eq!(logical_pixel(0.5, 0.5, (101, 101)), (50.0, 50.0));
-    // 範囲の外は端の画素にし、大きさが未取得（0 以下）でも負の画素を作らない。
+    // 範囲外は端のピクセルにし、サイズが未取得（0以下）でも負のピクセルを作らない。
     assert_eq!(logical_pixel(2.0, -1.0, (100, 100)), (99.0, 0.0));
     assert_eq!(logical_pixel(0.7, 0.7, (-5, 0)), (0.0, 0.0));
 }
@@ -1083,7 +1083,7 @@ fn a_replacement_that_cannot_be_connected_is_not_kept() {
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "old-token");
 }
 
-/// 他の配信が差し替えの確認画面を待っていても、共有中のセッションを使える要求は待たない。
+/// 他のミラーリングが差し替えの確認画面を待っていても、共有中のセッションを使える要求は待たない。
 #[test]
 fn a_live_session_is_used_while_another_request_is_asking() {
     let mut desktop = Desktop::open(SETUP);
@@ -1112,7 +1112,7 @@ fn a_restored_session_is_kept_when_the_new_choice_lacks_the_wanted_monitor() {
     assert_eq!(starts.count(), 2, "{calls:?}");
 }
 
-/// OS キーボードのためなら、復元した選択にポインタの許可が無くても確認画面を出し直さない。
+/// OS キーボードのためなら、復元した選択にポインター許可がなくても確認画面を再表示しない。
 #[test]
 fn the_keyboard_does_not_ask_again_for_the_pointer() {
     let setup = Setup {
@@ -1239,7 +1239,7 @@ fn a_closed_capture_does_not_ask_again() {
     );
     assert!(closed.is_err());
 
-    // 開いている間に閉じられたら、結果は共有にも保存した選択にも反映しない。待っていた別の配信が開き直せる。
+    // 開いている間に閉じられたら、結果は共有にも保存した選択にも反映しない。待っていた別のミラーリングが開き直せる。
     let mut late = Desktop::open(SETUP);
     let opened = std::mem::replace(&mut late.opened, Err(denied())).unwrap();
     let path = token_file("closed");
@@ -1262,7 +1262,7 @@ fn a_closed_capture_does_not_ask_again() {
     assert_eq!(state.state().failure, None);
     assert_eq!(std::fs::read_to_string(&path).unwrap(), "old-token");
 
-    // 他の配信が開いている間に閉じられたときも、その完了を待たない。
+    // 他のミラーリングが開いている間に閉じられたときも、その完了を待たない。
     let busy = empty.opening.lock().unwrap();
     let closed = open_in(
         &empty,

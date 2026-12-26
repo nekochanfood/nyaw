@@ -3,7 +3,7 @@ use crate::test_util::Tick;
 use kernel::Subsystems;
 use kernel::vr::{RawController, mock::MockBackend};
 
-/// 正面 1m にパネルが 1 枚あり、枠を出せる状態。
+/// 正面 1m にパネルが1枚あり、枠を出せる状態。
 fn setup() -> (Subsystems<MockBackend>, Overlay) {
     let (vr, mut ov) = crate::test_util::setup();
     ov.snapshot_mut().available = true;
@@ -15,7 +15,7 @@ fn frame(ov: &mut Overlay) -> &mut TwoHandFrame {
     ov.gestures_mut().get()
 }
 
-/// 写し取る依頼（受け取ると空になる）。
+/// 写し取る要求（受け取ると空になる）。
 fn requested(ov: &mut Overlay) -> Option<Area> {
     ov.snapshot_mut().area.take()
 }
@@ -25,8 +25,8 @@ fn overlay_id(ov: &mut Overlay) -> usize {
     frame(ov).view.as_ref().unwrap().surface.id().0 as usize
 }
 
-/// 両手のコントローラを置く（`grip` は左右の握り）。手は下へ向け、パネル（正面）を指さない。右手を正面へ向けるときは
-/// `aim_right` を真にする。
+/// 両手のコントローラーを置く（`grip` は左右の握り）。手は下へ向け、パネル（正面）を指さない。右手を正面へ向けるときは
+/// `aim_right` を `true` にする。
 fn hands_aimed(
     vr: &mut Subsystems<MockBackend>,
     left: Vec3,
@@ -256,7 +256,7 @@ fn a_grabbed_panel_blocks_the_frame() {
     assert!(frame(&mut ov).framing().is_none());
 }
 
-/// 枠の線は四隅だけで、辺の中ほどと内側は透明。角は丸めるので、隅の一番外の画素も透明。
+/// 枠の線は四隅だけで、辺の中ほどと内側は透明。角は丸めるので、隅の一番外のピクセルも透明。
 #[test]
 fn the_frame_draws_only_rounded_corners() {
     let (w, h) = (400u32, 200u32);
@@ -278,13 +278,13 @@ fn the_frame_draws_only_rounded_corners() {
     assert_eq!(alpha(mid, h / 2), 0);
     assert_eq!(alpha(w / 2, h / 2), 0);
     assert_eq!(alpha(0, 0), 0);
-    // 事前乗算アルファ: 色は不透明度を超えない（縁の半透明の画素が白く光らない）。
+    // 事前乗算アルファ: 色は不透明度を超えない（縁の半透明のピクセルが白く光らない）。
     for px in img.as_chunks::<4>().0 {
         assert!(px[0] <= px[3], "{px:?}");
     }
 }
 
-/// 線の届かない所を飛ばしても、全画素を調べて塗ったときと同じ絵になる（腕の端の丸みも欠けない）。
+/// 線の届かない所を飛ばしても、全ピクセルを調べて塗ったときと同じ画像になる（腕の端の丸みも欠けない）。
 #[test]
 fn the_frame_skips_only_untouched_pixels() {
     for ((w, h), line) in [
@@ -317,7 +317,7 @@ fn the_frame_skips_only_untouched_pixels() {
     assert!(img[((3 * 400 + 48) * 4 + 3) as usize] > 0);
 }
 
-/// 絵の画素数が同じでも、線の太さが変われば描き直す（画素数が上限にかかる大きさで、枠を広げていく）。
+/// 画像のピクセル数が同じでも、線の太さが変われば再描画する（ピクセル数が上限にかかる大きさで、枠を広げていく）。
 #[test]
 fn the_frame_redraws_when_the_line_changes() {
     let (mut vr, mut ov) = setup();
@@ -366,7 +366,7 @@ fn the_frame_is_drawn_finely_with_a_steady_line() {
     assert!(texture.width >= 600, "{}", texture.width);
 }
 
-/// フラッシュは枠の線をちょうど覆う（線の塗る画素はすべて塗り、外側の縁の丸みより外は塗らない）。
+/// フラッシュは枠の線をちょうど覆う（線の塗るピクセルはすべて塗り、外側の縁の丸みより外は塗らない）。
 #[test]
 fn flash_covers_the_frame_exactly() {
     for size in [
@@ -393,10 +393,10 @@ fn flash_covers_the_frame_exactly() {
         for (x, y) in [(0, 0), (w - 1, 0), (0, h - 1), (w - 1, h - 1)] {
             assert_eq!(alpha(&flash, x, y), 0, "{size} at ({x}, {y})");
         }
-        // 角の対角線上で、塗り始める画素は線と同じ。
+        // 角の対角線上で、塗り始めるピクセルは線と同じ。
         let first = |pixels: &[u8]| (0..w.min(h)).find(|&i| alpha(pixels, i, i) > 0);
         assert_eq!(first(&flash), first(&frame), "{size}");
-        // フラッシュは黒（全画素の RGB が 0）。
+        // フラッシュは黒（全ピクセルの RGB が0）。
         for px in flash.as_chunks::<4>().0 {
             assert_eq!(&px[..3], &[0, 0, 0], "{size}: {px:?}");
         }

@@ -36,14 +36,15 @@ import {
 } from "@/ui/variants";
 
 /**
- * 特徴。アイコンは段落の飾りのアイコン（decorIconClass）と同じく、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で
- * 決める。絵（art）は枠の中央に置き、選ばれているか（active）で動きを変えられる
+ * 特徴スライド定義。アイコンは段落装飾アイコン（`decorIconClass`）と同様に `viewBox` を形状の外枠へ合わせ、
+ * 幅はそのアスペクト比（`aspect-*`）で決める。ビジュアル（`art`）は枠の中央に配置し、選択状態（`active`）で
+ * アニメーションを切り替えられる
  */
 type Slide = { icon: ReactNode; art?: (active: boolean) => ReactNode; title: string; body: string };
 
 /**
- * 言語が変わるまで同じ配列を返す。スライドは選ばれているかどうかが変わったものだけを描き直し（SlideItem）、入れ替えの
- * たびに全部の絵（文字盤の画像など）を描き直さない
+ * ロケールが変わるまで同一配列を返す。スライドは選択状態が変わった項目のみ再描画し（`SlideItem`）、
+ * 切り替えのたびに全ビジュアル（文字盤の画像等）を再描画しないようにする
  */
 function useSlides(): Slide[] {
   const locale = useLocale();
@@ -73,7 +74,7 @@ function useSlides(): Slide[] {
             className={cx(decorIconClass, "aspect-13/12")}
           />
         ),
-        // ダッシュボードを開き、デスクトップ（KDE Plasma のスクリーンショット）を映す動き
+        // ダッシュボードを開き、デスクトップ（KDE Plasma のスクリーンショット）をミラーリングする動画
         art: (active) => <DesktopFilm active={active} />,
         title: t("highlight_desktop_title"),
         body: t("highlight_desktop_body"),
@@ -87,7 +88,7 @@ function useSlides(): Slide[] {
             className={cx(decorIconClass, "aspect-5/7")}
           />
         ),
-        // デザイン、時刻、色の違う wrist の文字盤を水玉のように並べる
+        // デザイン・時刻・色が異なる手首の時計の文字盤をドット状に並べる
         art: () => <WristDots />,
         title: t("highlight_wrist_title"),
         body: t("highlight_wrist_body"),
@@ -101,7 +102,7 @@ function useSlides(): Slide[] {
             className={cx(decorIconClass, "aspect-square")}
           />
         ),
-        // 映した画面から画像や文字をパネルの外へドラッグして VR ゲームへ送る動き
+        // ミラーリング画面から画像やテキストをパネル外へドラッグして VR ゲームへ送信する動画
         art: (active) => <ForwardFilm active={active} />,
         title: t("highlight_forward_title"),
         body: t("highlight_forward_body"),
@@ -124,18 +125,19 @@ function useSlides(): Slide[] {
 }
 
 /**
- * スライドの幅（列に対する割合）と、前のスライドとの隙間（左の余白）。隙間の分は並びを左へずらして打ち消し、端のスライドの
- * 絵を列の左右の端にそろえる（gapOffset）。下の説明も同じ組で置き、列の左端に止めたスライドと幅をそろえる。狭い画面では
- * 絵を列の幅いっぱいにし、次のスライドは隙間の先からカードの端までだけ見せる
+ * スライド幅（カラムに対する割合）と前スライドとの間隔（左パディング）。間隔分はリストを左へオフセットして打ち消し、
+ * 端のスライドのビジュアルをカラム左右端へ整列する（`gapOffset`）。下部の説明も同一のクラス構成で配置し、
+ * カラム左端に停止したスライドと幅を合わせる。狭い画面ではビジュアルをカラム幅いっぱいにし、
+ * 次スライドは間隔の先からカード端までのみ見せる
  */
 const slideWidth = "w-full pl-4 md:w-[90%] md:pl-8 lg:w-[70%]";
 const gapOffset = "-ml-4 md:-ml-8";
 
 /**
- * 絵の大きさ。縦横比は md 未満で縦長の 4:5、md から lg までは 1:1、lg 以上は 16:9 にする。ただし、見出し、絵、説明が帯の内側
- * （--frame-height）に収まるように、高さは帯の内側から見出しと説明の分と、上下の空き（合わせて 24rem）を引いた
- * 高さまでにし、縦横比のほうを横長へ崩す。崩すのは 2:1（スライドの幅の 50cqw）まで
- * ponytail: 絵を入れたら、崩れた枠に object-cover で合わせる
+ * ビジュアルのサイズ。アスペクト比は `md` 未満で 4:5、`md`〜`lg` は 1:1、`lg` 以上は 16:9 とする。
+ * ただし見出し・ビジュアル・説明がフレーム内側（`--frame-height`）に収まるよう、高さはフレーム内側から見出し・説明および
+ * 上下余白（合計24rem）を差し引いた値を上限とし、アスペクト比を横長側へ緩和する。上限は 2:1（スライド幅の50cqw）まで。
+ * ponytail: ビジュアルを入れたら、変形した枠へ object-cover で合わせる
  */
 const imageSize =
   "aspect-4/5 max-h-[calc(var(--frame-height)-24rem)] min-h-[50cqw] md:aspect-square lg:aspect-video";
@@ -143,10 +145,10 @@ const imageSize =
 type Dir = "prev" | "next";
 const DIRS: readonly Dir[] = ["prev", "next"];
 const CARETS = { prev: CaretLeftIcon, next: CaretRightIcon };
-/** 説明を入れ替えるときに横へ動かす量（px） */
+/** 説明の切り替え時に水平方向へ移動する量（px） */
 const SHIFT = 64;
 
-/** 選ばれているかどうかが変わったときだけ描き直すスライド（絵の枠）。キーボードでは前後のボタンで選ぶので、フォーカスは受けない */
+/** 選択状態が変わったときのみ再描画するスライド（ビジュアル枠）。キーボード操作は前後ボタンで行うためフォーカスは受けない */
 const SlideItem = memo(function SlideItem({
   slide,
   index,
@@ -181,21 +183,22 @@ const SlideItem = memo(function SlideItem({
 });
 
 /**
- * About ページの特徴のカルーセル。見出しの下に、特徴の絵（大きさは imageSize）を横に並べ、選んだものを
- * 列の左端に止める。説明が左にそろうので、最後のスライドも右に空きを出して列の左端に止める（containScroll を切る）。
- * スワイプ、ドラッグ、タッチパッドの横のスワイプは Embla Carousel が受け持ち、スライドごとにぴったり止める（途中で止めず、
- * 飛ばさない）。列の外のスライドは本文のカードの左右の端まで見せて切り、端はカードの地の色へ溶かす（styles.css の .highlights-fade）。選んでいない
- * スライドは薄くし、押すと選ぶ。アイコン、題名、説明は絵の下の左に 1 組だけ置き、選んだスライドのものに替える。前後のボタンは、
- * キーボードとマウスでは見出しの横に、主にタッチで操作する端末（pointer: coarse）では絵の並びの左右の端に重ねて出す。
+ * About ページの特徴カルーセル。見出しの下に特徴ビジュアル（サイズは `imageSize`）を横並びに配置し、選択中のスライドを
+ * カラム左端に停止させる。説明が左揃えになるため、最終スライドも右側に余白を設けてカラム左端に停止させる（`containScroll: false`）。
+ * スワイプ・ドラッグ・タッチパッド横スワイプは Embla Carousel で処理し、スライド単位で確実にスナップさせる（途中停止やスキップなし）。
+ * カラム外のスライドは本文カードの左右端まで表示してクリッピングし、端はカードの背景色へフェードさせる（`styles.css` の `.highlights-fade`）。
+ * 非選択スライドは薄く表示し、クリックで選択できる。アイコン・タイトル・説明はビジュアル下部の左側に1セットだけ配置し、
+ * 選択スライドの内容へ切り替える。前後ボタンはキーボード・マウス環境では見出しの横に、タッチ主体端末（`pointer: coarse`）では
+ * スライド列の左右端に重ねて表示する。
  *
- * 全体を本文のカードの幅に広げ、横にはみ出した分を切る（overflow-x: clip）。入れ替えで横へ動く説明や、端に重ねたボタンがカードの
- * 右の外へ出ると、ページが横に広がる。Android の Chrome は、body が横を切っていても、その幅まで画面を横に動かせるように
- * して、横のスクロールバーを一瞬出す
+ * セクション全体を本文カード幅に広げ、水平方向のはみ出しをクリッピングする（`overflow-x: clip`）。切り替え時に横移動する説明や
+ * 端に重ねたボタンがカード右外へ出るとページ幅が広がる。Android 版 Chrome では `body` に水平クリッピングがあっても、
+ * その幅まで横スクロール可能になり横スクロールバーが一瞬表示されるため
  */
 export function Highlights() {
   const t = useT("about");
   const slides = useSlides();
-  // タッチパッドの横のスワイプ（ホイールの横の動き）でも、ドラッグと同じく動かして止める
+  // タッチパッドの横スワイプ（横ホイール入力）でも、ドラッグと同様に移動してスナップさせる
   const [plugins] = useState(() => [WheelGesturesPlugin({ forceWheelAxis: "x" })]);
   const [viewport, api] = useEmblaCarousel(
     { align: "start", containScroll: false, skipSnaps: false },
@@ -203,7 +206,7 @@ export function Highlights() {
   );
   const [selected, setSelected] = useState(0);
   const [settled, setSettled] = useState<number | null>(0);
-  // 抜けていく途中の説明（動きを減らす設定では出さない）と、進んだ向き（次へ 1、前へ -1）
+  // 退場中の説明インデックス一覧（アニメーション軽減設定時は空）と進行方向（次へ `1`、前へ `-1`）
   const [leaving, setLeaving] = useState<number[]>([]);
   const step = useRef<1 | -1>(1);
   const last = useRef(0);
@@ -234,8 +237,8 @@ export function Highlights() {
       pending = false;
       setSettled(api.selectedScrollSnap());
     };
-    // 完全停止までの微動は長いので、残りがスライド幅の 1% に入ったら再生する。
-    // 等間隔のスナップ位置と進捗だけを使い、移動中に DOM を測らない。
+    // 完全停止までの微動が長いため、残距離がスライド幅の1%以内に入ったら再生を開始する。
+    // 等間隔のスナップ位置と進捗のみを用い、移動中に DOM 計測は行わない
     const scroll = () => {
       if (!pending || dragging) return;
       const snaps = api.scrollSnapList();
@@ -249,7 +252,7 @@ export function Highlights() {
       dragging = false;
     };
     const reset = () => {
-      // 作り直したエンジンは前のドラッグを引き継がない（作り直しでは pointerUp が来ない）
+      // 再初期化したエンジンは前回のドラッグ状態を引き継がない（再初期化時は `pointerUp` が発火しないため）
       dragging = false;
       update();
       settle();
@@ -274,10 +277,11 @@ export function Highlights() {
   }, [api]);
 
   /*
-    説明の入れ替え。前の説明が進んだ向きと逆の側へ抜けて消えてから、新しい説明が進んだ向きの側から入る（重ならないように、
-    入りは抜けの長さだけ遅らせ、それまでは隠す）。抜けた説明は消す。最初の表示と、動きを減らす設定では動かさない。
-    説明はスライドの数だけ最初から置いておき、抜ける間も入る間も同じ要素を使い続け、動きは今の濃さと位置から続ける。続けて
-    入れ替えると、まだ隠れたままの説明が抜ける側に回るが、要素を作り直すと濃さが戻って一瞬見えるので、作り直さない
+    説明の切り替えアニメーション。前の説明が進行方向と逆側へ退場してから、新しい説明を進行方向側から入場させる
+    （重ならないよう、入場は退場のデュレーション分だけ遅延させ、それまでは非表示とする）。退場した説明は非表示に戻す。
+    初回表示とアニメーション軽減設定時はアニメーションしない。
+    説明要素はスライド数分をあらかじめ配置し、退場中も入場中も同一要素を再利用して現在の不透明度と位置から継続する。
+    連続切り替え時に非表示のままの説明が退場側へ回ることがあるが、要素を再生成すると不透明度が初期化されて一瞬見えるため再生成しない
   */
   const nodes = useRef(new Map<number, HTMLDivElement>());
   const anims = useRef(new Map<number, { cancel: () => void }>());
@@ -356,7 +360,7 @@ export function Highlights() {
       </button>
     );
   };
-  // アイコンと文章の大きさは信条の段落（ミッションなど）とそろえる
+  // アイコンとテキストのサイズは信条セクションの段落（ミッション等）と統一する
   const description = (i: number) => (
     <>
       <div className="mt-10 md:mt-12">{slides[i].icon}</div>
@@ -383,9 +387,9 @@ export function Highlights() {
       </div>
       <div className="relative mt-10 md:mt-14">
         {/*
-          並びは列の幅で止め、はみ出した分はカードの左右の端まで見せる。押せる所も端まで広がる。列からカードの端までの余白（--corner-margin-x）の分だけ
-          左右に広げる。スライドは押せるが、ボタンの波紋は出さない。絵は飾りで、
-          中身は下の説明が読み上げるので、並びは読み上げない
+          スライド列はカラム幅に揃えつつ、はみ出した分はカード左右端まで表示する（クリック可能範囲も端まで広げる）。
+          カラムからカード端までの余白（`--corner-margin-x`）分だけ左右に拡張する。スライドは押下可能だがリップル効果は無効化する。
+          ビジュアルは装飾であり、内容は下部の説明が読み上げるためスライド列自体は読み上げ対象外とする
         */}
         <div
           aria-hidden
@@ -408,8 +412,8 @@ export function Highlights() {
           </div>
         </div>
         {/*
-          主にタッチで操作する端末では、前後のボタンを絵の並びの左右の端（列の端）に重ねる。絵の上でも紛れないように、
-          浮いたパネルと同じ縁と影で浮かせる。端まで来た向きのボタンは消し（フェード）、押せなくする
+          タッチ主体端末では、前後ボタンをスライド列の左右端（カラム端）に重ねて配置する。ビジュアル上でも視認できるよう、
+          フローティングパネルと同じ枠線と影を付ける。端に達した方向のボタンはフェードアウトして操作不可にする
         */}
         {DIRS.map((dir) => (
           <div
@@ -426,10 +430,10 @@ export function Highlights() {
         ))}
       </div>
       {/*
-        選んだスライドの説明。切り替わったら読み上げる。幅はスライドの並びと同じ組で測る。切り替えでは、前の説明を進んだ向きと
-        逆へ抜き、新しい説明を進んだ向きから入れる。抜けていくものと入ってくるものは同じ升に重ね、入ってくるものを上に置く。
-        選んでいない説明も最初から隠して置く（高さには数えない）。書体は後から読み込まれることがあり、初めて出す
-        説明を入れ替えのたびに足すと、その場で組み直しが起きて動きが止まる
+        選択中スライドの説明。切り替え時にスクリーンリーダーへ通知する。幅はスライド列と同一のクラス構成で揃える。
+        切り替え時は前の説明を進行方向と逆側へ退場させ、新しい説明を進行方向側から入場させる。退場要素と入場要素は同じグリッドセルに重ね、
+        入場要素を前面に配置する。非選択の説明も初期状態から非表示で配置しておく（高さ計算には含めない）。フォントは遅延読み込みされることがあり、
+        初出の説明を切り替え時に動的追加するとレイアウト再構築が発生してアニメーションが引っかかるため
       */}
       <div aria-live="polite" className={cx("relative grid", gapOffset)}>
         {slides.map((_, i) => (

@@ -1,4 +1,4 @@
-//! カーネルの最下部。OS・ランタイム・コントローラ入力・描画の差を吸収するサブシステム群の入口。
+//! カーネルの最下部。OS・ランタイム・コントローラー入力・描画の差を吸収するサブシステム群の入口。
 //! カーネルが使うサブシステムを再エクスポートし、[`Subsystems`] は VR ランタイムの入力を共通フレームへ変換する。
 //! 音声・メディア・通知などのワーカーも所有し、起動は [`Subsystems::start_workers`] が行う。上位のパネル管理や設定には依存しない。
 //! 新しい環境への対応は各サブシステム内に閉じ、上位層で環境ごとに分岐しない。
@@ -132,7 +132,7 @@ mod tests {
         }
     }
 
-    /// コントローラを持たない手だけが、骨格から作ったコントローラになる（つまむとクリック）。
+    /// コントローラーを持たない手だけが、骨格から作ったコントローラーになる（つまむとクリック）。
     #[test]
     fn bare_hands_become_controllers() {
         let mut systems = Subsystems::with_backend(MockBackend::default());
@@ -170,7 +170,7 @@ mod tests {
             "pinching the bare hand clicks"
         );
         assert_eq!(frame.hands.len(), 2);
-        // 指を全部追っている手は、ランタイムがコントローラとして見せていても骨格で操作する。
+        // 指を全部追っている手は、ランタイムがコントローラーとして見せていても骨格で操作する。
         systems.backend.frame.hands[1].tracking = vr::FingerTracking::Full;
         // 持ち替えの揺れと区別するため、続いてから切り替わる。
         for _ in 1..SOURCE_SWITCH_FRAMES {
@@ -197,7 +197,7 @@ mod tests {
         let grip = frame.hands[1].grip();
         assert_eq!(frame.pose(&Device::Controller(Hand::Right)), Some(grip));
         assert_ne!(grip, right.aim);
-        // ランタイムがその手のデバイスを追っていれば、そのデバイスに付く（コントローラと同じく相対配置で追従できる）。
+        // ランタイムがその手のデバイスを追っていれば、そのデバイスに付く（コントローラーと同じく相対配置で追従できる）。
         let device = Pose::new(Vec3::new(0.3, 1.0, -0.2), Quat::from_rotation_y(0.5));
         systems.backend.frame.hand_devices = vec![(Hand::Right, device)];
         let frame = systems.poll();
@@ -215,7 +215,7 @@ mod tests {
             &[("trigger/value", 1.0)],
         )];
         for i in 0..100 {
-            // 最初はコントローラを握っていて（一部）、ときどき「全部」と申告される。
+            // 最初はコントローラーを握っていて（一部）、ときどき「全部」と申告される。
             let tracking = if i % 3 == 2 {
                 vr::FingerTracking::Full
             } else {
@@ -231,7 +231,7 @@ mod tests {
         }
     }
 
-    /// コントローラが一瞬見えなくなって骨格で操作した手は、コントローラが戻ればすぐコントローラに戻る（クリックはトリガー）。
+    /// コントローラーが一瞬見えなくなって骨格で操作した手は、コントローラーが戻ればすぐコントローラーに戻る（クリックはトリガー）。
     #[test]
     fn controller_dropout_returns_to_the_controller_at_once() {
         let mut systems = Subsystems::with_backend(MockBackend::default());

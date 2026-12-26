@@ -1,4 +1,4 @@
-//! 設定の定義表。1 つの設定を 1 か所に書くと、現在の値（[`Preferences`]）、変更（[`Preference`]）、設定ファイルのテーブル
+//! 設定の定義表。1つの設定を1か所に書くと、現在の値（[`Preferences`]）、変更（[`Preference`]）、設定ファイルのテーブル
 //! （[`Tables`]）、読み込み、反映がそろう。
 
 use kernel::Pose;
@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::*;
 
-/// 設定ファイルに書き込む 1 件（テーブル、キー、値）。
+/// 設定ファイルに書き込む1件（テーブル、キー、値）。
 pub(crate) type Write = (&'static str, &'static str, toml::Value);
 
 /// 掴んで変えた大きさのため、刻みには丸めない。数でない値は等倍。
@@ -142,14 +142,14 @@ preferences! {
             kind => keyboard, Keyboard(KeyboardType) = KeyboardType::default();
             /// 仮想キーボードの大きさの倍率。省略で等倍。
             scale => keyboard_scale, KeyboardScale(f32) = 1.0, in KEYBOARD_SCALE_RANGE;
-            /// 仮想キーボードのキーの間隔の倍率（0 でキーが接する）。省略で等倍。
+            /// 仮想キーボードのキーの間隔の倍率（0でキーが接する）。省略で等倍。
             key_gap => key_gap, KeyGap(f32) = 1.0, in KEY_GAP_RANGE;
-            /// 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u）。右端に並ぶキーも同じだけ伸びる。長方形の Enter の配列では
-            /// 効かない。省略で 0（標準の幅）。
+            /// 6角形の Enter（ISO / JIS）の右側を伸ばす量（1u）。右端に並ぶキーも同じだけ伸びる。長方形の Enter の配列では
+            /// 効かない。省略で0（標準の幅）。
             enter_stretch => enter_stretch, EnterStretch(f32) = 0.0, in ENTER_STRETCH_RANGE;
             /// 仮想キーボードのキーを押した音を鳴らすか。省略で `true`。
             key_sound => key_sound, KeySound(bool) = true;
-            /// キーを押した音の音量（0〜1）。省略で 1。
+            /// キーを押した音の音量（0〜1）。省略で1。
             key_sound_volume => key_sound_volume, KeySoundVolume(f32) = 1.0, in VOLUME_RANGE;
             /// OS キーボードでも、OS の設定に合わせずに nyaw のキーボード（`list` の `selected`）を使うか。地球儀のキーでの選択は
             /// ここへ書き戻される。省略で `false`。
@@ -180,7 +180,7 @@ preferences! {
             bold_text => bold_text, BoldText(bool) = false;
             /// 画面の動き（遷移・フェード・波紋・パネルの出入り）を止め、終わりの状態へ即座に切り替えるか。省略で `false`。
             reduce_motion => reduce_motion, ReduceMotion(bool) = false;
-            /// 画面の本文の書体（`standard` か、プラグインの書体の `<プラグインの ID>/<書体の ID>`）。省略で `standard`。
+            /// 画面の本文のフォント（`standard` か、プラグインのフォントの `<プラグインの ID>/<フォントの ID>`）。省略で `standard`。
             plugin_font => plugin_font, PluginFont(FontChoice) = FontChoice::Standard;
         } + {
             /// テーマ（[`ThemeChoice::key`]。`dark`、`light`、`midnight` か、プラグインのテーマの
@@ -206,7 +206,7 @@ preferences! {
             /// 文字盤のデザイン（[`WristChoice::key`]。組み込みの `chronometer` など、またはプラグインの文字盤の
             /// `<プラグインの ID>/<文字盤の ID>`）。省略で `chronometer`。
             design => wrist_design, WristDesign(WristChoice) = WristChoice::default();
-            /// 時計の時の数字を 12 時間で出すか。省略で `false`（24 時間）。
+            /// 時計の時の数字を12時間で出すか。省略で `false`（24時間）。
             hour12 => wrist_hour12, WristHour12(bool) = false;
             /// wrist の大きさの倍率（[`WRIST_SCALE_MIN`]〜[`WRIST_SCALE_MAX`]）。省略で等倍。掴んで大きさを変えると書き戻される。
             scale => wrist_scale, WristScale(f32) = 1.0, with wrist_scale;
@@ -221,19 +221,19 @@ preferences! {
             anchor => notification_anchor, NotificationAnchor(NotificationAnchor) = NotificationAnchor::default();
         }
 
-        /// `[dashboard]`: ダッシュボードのスタイルと置き場所。
+        /// `[dashboard]`: ダッシュボードのスタイルと配置。
         dashboard: DashboardTable {
             /// ダッシュボードのスタイル（`immersive` / `compact`）。省略で `immersive`。
             style => dashboard_style, DashboardStyle(DashboardStyle) = DashboardStyle::default();
-            /// ダッシュボードの距離（m。はめた画面の中心まで）。省略で [`DASHBOARD_DISTANCE`]。
+            /// ダッシュボードの距離（m。ドッキングしたパネルの中心まで）。省略で [`DASHBOARD_DISTANCE`]。
             distance => dashboard_distance, DashboardDistance(f32) = DASHBOARD_DISTANCE, in DASHBOARD_DISTANCE_RANGE;
-            /// ダッシュボードの高さ（m。目の高さの 0.05m 下を 0 とし、上を正とする）。省略で 0。
+            /// ダッシュボードの高さ（m。目の高さの 0.05m 下を0とし、上を正とする）。省略で0。
             height => dashboard_height, DashboardHeight(f32) = 0.0, in DASHBOARD_HEIGHT_RANGE;
         }
 
         /// `[settings]`: 設定画面の表示。
         settings: SettingsTable {
-            /// ポインタの動きの調整のしかた（`simple` / `detailed`）。省略で `simple`。
+            /// ポインターの動きの調整のしかた（`simple` / `detailed`）。省略で `simple`。
             pointer_tuning => pointer_tuning, PointerTuning(PointerTuning) = PointerTuning::default();
         }
 
@@ -278,7 +278,7 @@ preferences! {
             p.personal_color = Some(c);
             vec![("design", "personal_color", config::value(c))]
         };
-        /// 自作の色をパーソナルカラーに設定し、履歴（`design.color_history`）の先頭に記録する。同じ色は 1 つだけ残し、古いものから削除する。
+        /// 自作の色をパーソナルカラーに設定し、履歴（`design.color_history`）の先頭に記録する。同じ色は1つだけ残し、古いものから削除する。
         CustomColor(PersonalColor) => |p, c| {
             // 選択の反映は `PersonalColor` と同じ（先に書き戻す）。続けて履歴を書き戻す。
             let mut writes = p.apply(Preference::PersonalColor(c));
@@ -314,7 +314,7 @@ impl Preferences {
 }
 
 impl DesignTable {
-    /// 選んだテーマ。以前の版が `plugin_theme` に書いたテーマがあれば、それを引き継ぐ。以前のテーマは 1 つのファイルに
+    /// 選んだテーマ。以前のバージョンが `plugin_theme` に書いたテーマがあれば、それを引き継ぐ。以前のテーマは1つのファイルに
     /// ダークとライトを持ち、明暗は `theme` で決まっていたので、ライトなら、そのライトの色を読み込んだテーマ
     /// （ID の末尾が `-light`。`plugins` の `theme.rs`）を選ぶ。
     pub(crate) fn chosen_theme(&self) -> ThemeChoice {

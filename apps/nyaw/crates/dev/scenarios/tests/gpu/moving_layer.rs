@@ -1,4 +1,4 @@
-//! `Entity::layer`（vendor/gpui）が動いている間に使い回す絵は、その場所で組み立て直した絵と同じである。実プラットフォーム + GPU。
+//! `Entity::layer`（`vendor/gpui`）が動いている間に再利用する画像は、その場所で再構築した画像と同じである。実プラットフォーム + GPU。
 
 pub fn main() {
     use std::{cell::RefCell, rc::Rc, time::Duration};
@@ -10,10 +10,10 @@ pub fn main() {
     use ui::{capture, open_panel_window};
 
     const RES: (u32, u32) = (400, 300);
-    /// 大きい絵文字（40px 四方）の顔が出ていると言える画素の数。
+    /// 大きい絵文字（40px 四方）の顔が出ていると言えるピクセルの数。
     const EMOJI: usize = 500;
 
-    /// 描き方の違うもの（文字、カラーの絵文字、パスのアイコン、影、グループ、角丸で切り抜くスクロール）を 1 つずつ並べる。
+    /// 描画方法の違うもの（文字、カラーの絵文字、パスのアイコン、影、グループ、角丸でクリッピングするスクロール）を1つずつ並べる。
     struct Page {
         renders: usize,
     }
@@ -103,7 +103,7 @@ pub fn main() {
         }
     }
 
-    /// 絵文字の顔の色の画素の数。ページのほかの部品にはない色。
+    /// 絵文字の顔の色のピクセルの数。ページの他要素にはない色。
     fn emoji_pixels(frame: &ui::Frame) -> usize {
         let face = |p: &&[u8]| p[0] > 0xc0 && p[1] > 0x80 && p[2] < 0x70;
         frame.rgba.chunks(4).filter(face).count()
@@ -125,7 +125,7 @@ pub fn main() {
         })
         .expect("cannot open panel window");
         cx.spawn(async move |cx| {
-            // 絵文字の SVG は、描いたあとに別のスレッドで 1 つずつ読み込まれる。出そろう（増えなくなる）まで待つ。
+            // 絵文字の SVG は、描画後に別のスレッドで1つずつ読み込まれる。そろう（増えなくなる）まで待つ。
             let (mut seen, mut steady) = (0, 0);
             for _ in 0..400 {
                 cx.background_executor()
@@ -146,7 +146,7 @@ pub fn main() {
                 cx.update(|cx| cx.quit());
                 return;
             }
-            // 置いて 1 枚描き、その絵と、ここまでに組み立てた回数を返す。
+            // 配置して1枚描画し、その画像と、ここまでに構築した回数を返す。
             let mut shot = |x: f32, y: f32, opacity: f32, moving: bool| {
                 cx.update_window(window.into(), |root, window, cx| {
                     let root = root.downcast::<Root>().expect("root view");
@@ -193,7 +193,7 @@ pub fn main() {
         println!("moving_layer: at ({x}, {y}): {renders} renders, off by {worst:?}, {lit} lit");
         assert!(lit > 100, "something of the page is seen");
         assert_eq!(renders, 0, "the picture is reused");
-        // 透明度を掛ける順番の違いで、丸めが 1 段だけずれることがある。
+        // 透明度を掛ける順番の違いで、丸めが1段だけずれることがある。
         assert!(worst.is_some_and(|d| d <= 1), "at ({x}, {y})");
     }
 }

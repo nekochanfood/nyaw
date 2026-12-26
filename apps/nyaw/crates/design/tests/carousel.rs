@@ -1,4 +1,4 @@
-//! カルーセル（`components::carousel`。並べ方は弧 `arc`）: 押したまま左右に動かして選ぶ（マウス・指のスライド）、端はつながる、
+//! カルーセル（`components::carousel`。レイアウトは弧 `arc`）: 押したまま左右に動かして選ぶ（マウス・指のスライド）、端はループする、
 //! 隣を押すと中央に来る、画面の積み重ねのスワイプバックと取り合わない。
 //! テストでは `Motion` を置かないので、動きは即座に終わる。
 
@@ -11,7 +11,7 @@ use gpui::{
 };
 
 const LEN: usize = 5;
-/// 項目の一辺（どの位置でも同じ）。項目 1 つ分の動きは、その 1.14 倍（114px）。
+/// 項目の一辺（どの位置でも同じ）。項目1つ分の移動量は、その1.14倍（114px）。
 const SIDE: f32 = 100.0;
 const W: f32 = 600.0;
 
@@ -19,7 +19,7 @@ struct View {
     selected: usize,
     /// `on_select` で知らされた項目。
     picks: Vec<usize>,
-    /// 外側の画面の積み重ね（スワイプバックで 1 枚に戻る）。
+    /// 外側の画面の積み重ね（スワイプバックで1枚に戻る）。
     stack: Vec<u8>,
     /// 外側へ届いたスクロール（縦の動きは渡す）。
     scrolled: usize,
@@ -140,7 +140,7 @@ fn dragging_past_half_an_item_selects_the_next_and_a_short_drag_snaps_back(
     cx: &mut TestAppContext,
 ) {
     let (view, cx) = setup(cx);
-    // 左へ 60px（項目 1 つ分は 114px）: 次の項目に収まる。
+    // 左へ 60px（項目1つ分は 114px）: 次の項目に収まる。
     drag(cx, 12, -5.0);
     assert_eq!(state(&view, cx), (1, vec![1]));
     assert_eq!(item(cx, 1).center().x, px(W / 2.0));
@@ -256,7 +256,7 @@ fn vertical_slides_pass_through(cx: &mut TestAppContext) {
 #[gpui::test]
 fn dragging_the_carousel_does_not_swipe_the_page_back(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx);
-    // 画面を 1 枚積んだ上のカルーセルを、左から右へ大きく動かす（スワイプバックと同じ向き）。
+    // 画面を1枚積んだ上のカルーセルを、左から右へ大きく動かす（スワイプバックと同じ向き）。
     drag(cx, 12, 20.0);
     assert_eq!(
         view.read_with(cx, |v, _| v.stack.len()),

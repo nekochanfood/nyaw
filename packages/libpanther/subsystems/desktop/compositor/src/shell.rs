@@ -8,7 +8,7 @@ impl XdgShellHandler for State {
         &mut self.xdg_shell
     }
 
-    /// 新しいウィンドウは、配信の大きさの既定（[`DEFAULT_SIZE`]）で最大化した状態にする。ダイアログ（親を
+    /// 新しいウィンドウは、ミラーリングの大きさの既定値（[`DEFAULT_SIZE`]）で最大化した状態にする。ダイアログ（親を
     /// 指定したウィンドウ）は、アプリが決めた大きさのままにする（[`Self::parent_changed`]）。
     fn new_toplevel(&mut self, surface: ToplevelSurface) {
         surface.with_pending_state(|state| {
@@ -17,8 +17,8 @@ impl XdgShellHandler for State {
             // 装飾はパネルのナビゲーションバーが担う（[`XdgDecorationHandler`]）。
             state.decoration_mode = Some(DecorationMode::ServerSide);
         });
-        // 出力に入ったことは、最初のバッファが付くまで伝えない（[`CompositorHandler::commit`]）。最初のコミットの前に
-        // 伝えると、mpv は初期化の途中で画面の大きさが変わったと見て、まだ決まっていない 0×0 のウィンドウの大きさを
+        // 出力に入ったことは、最初のバッファーが付くまで伝えない（[`CompositorHandler::commit`]）。最初のコミットの前に
+        // 伝えると、mpv は初期化の途中で画面の大きさが変わったと見て、まだ決まっていない0×0のウィンドウの大きさを
         // `wp_viewport` に指定し、プロトコルエラーで切断される。
         let id = NEXT_WINDOW_ID.fetch_add(1, Ordering::Relaxed);
         let satellite = process::SATELLITE.load(Ordering::Relaxed);
@@ -42,7 +42,7 @@ impl XdgShellHandler for State {
         });
     }
 
-    /// ダイアログ（親のあるウィンドウ）は一覧から外し、親の配信に重ねて映す。最大化をやめ、アプリが決めた大きさに
+    /// ダイアログ（親のあるウィンドウ）は一覧から外し、親のミラーリングに重ねて表示する。最大化をやめ、アプリが決めた大きさに
     /// させる。親を外したウィンドウは、一覧に戻して最大化する。
     fn parent_changed(&mut self, surface: ToplevelSurface) {
         let parent = surface
@@ -69,8 +69,8 @@ impl XdgShellHandler for State {
         self.refresh_metadata(surface.wl_surface());
     }
 
-    /// 最小化はこのプロセスが担う。配信に伝え（[`Session::minimized`]）、上位層がパネルをしまう。ダイアログの最小化は、
-    /// 重ねて映している親の最小化にする。
+    /// 最小化はこのプロセスが担う。ミラーリングに伝え（[`Session::minimized`]）、上位層がパネルをしまう。ダイアログの最小化は、
+    /// 重ねて表示している親の最小化にする。
     fn minimize_request(&mut self, surface: ToplevelSurface) {
         let Some(id) = self.managed_by_surface(surface.wl_surface()) else {
             return;
@@ -116,7 +116,7 @@ impl XdgShellHandler for State {
     }
 
     fn popup_destroyed(&mut self, surface: PopupSurface) {
-        // 消えたポップアップを画像から除くため、持ち主のウィンドウを描き直す。
+        // 消えたポップアップを画像から除くため、持ち主のウィンドウを再描画する。
         if let Ok(root) = find_popup_root_surface(&PopupKind::Xdg(surface))
             && let Some(id) = self.managed_by_surface(&root)
         {
@@ -124,12 +124,12 @@ impl XdgShellHandler for State {
         }
     }
 
-    /// メニューの外を押したら閉じるよう、メニューにポインタとキーボードを預ける（xdg_popup.grab）。メニューを開いた
-    /// 押下（`serial`）でポインタを押さえていなければ断る。キーボードは、IME が押さえていれば（文字入力欄に
+    /// メニューの外を押したら閉じるよう、メニューにポインターとキーボードを預ける（`xdg_popup.grab`）。メニューを開いた
+    /// 押下（`serial`）でポインターを押さえていなければ断る。キーボードは、IME が押さえていれば（文字入力欄に
     /// フォーカスがある間、fcitx5 はキーボードを押さえ続ける）フォーカスだけをメニューへ移す。IME の grab は
-    /// フォーカスの移動を通すので、キーはメニューへ届く。IME の grab を置き換えると、IME にキーが届かなくなる。
+    /// フォーカスの移動を通すため、キー入力はメニューへ届く。IME の grab を置き換えると、IME にキーが届かなくなる。
     /// それ以外の grab は置き換える。キーボードの grab が残っていることを理由に断ると、IME が押さえている間は
-    /// メニューを開けない（Kate や cmake-gui で、2 回目からメニューが出なかった）。
+    /// メニューを開けない（Kate や cmake-gui で、2回目からメニューが出なかった）。
     fn grab(&mut self, surface: PopupSurface, _seat: wl_seat::WlSeat, serial: Serial) {
         let kind = PopupKind::Xdg(surface);
         let Ok(root) = find_popup_root_surface(&kind) else {
@@ -222,7 +222,7 @@ impl State {
         };
         let parent = w.parent.take();
         w.listed = None;
-        // 非表示のときは、同じオブジェクトが再表示されたら配信を再開できるようにする。
+        // 非表示のときは、同じオブジェクトが再表示されたらミラーリングを再開できるようにする。
         if destroyed {
             w.view.closed.store(true, Ordering::Release);
             for (_, wake) in &w.subscribers {
@@ -273,8 +273,8 @@ fn set_role_parent(toplevel: &ToplevelSurface, parent: Option<WlSurface>) {
     });
 }
 
-/// 装飾（タイトルバーと、閉じる・最小化のボタン）はパネルのナビゲーションバーが担うので、アプリには描かせない
-/// （xdg-decoration のサーバー側）。対応していないアプリ（GTK 4 など）は、これまでどおり自分で描く。そのボタンの
+/// 装飾（タイトルバーと、閉じる・最小化のボタン）はパネルのナビゲーションバーが担うため、アプリには描かせない
+/// （`xdg-decoration` のサーバー側）。対応していないアプリ（GTK 4など）は、これまでどおり自分で描く。そのボタンの
 /// 閉じる・最小化も、VR のパネルに反映する（[`XdgShellHandler::minimize_request`]）。
 impl XdgDecorationHandler for State {
     fn new_decoration(&mut self, toplevel: ToplevelSurface) {

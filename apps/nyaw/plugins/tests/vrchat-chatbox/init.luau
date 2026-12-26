@@ -5,15 +5,15 @@ local ui = nyaw.ui
 
 -- チャットボックスに出せる文字数（VRChat の上限）。
 local MAX_CHARS = 144
--- 見つけた送り先を出し直す間隔（秒。見つけるのは別のスレッドなので、描き直して出す）。
+-- 検出した送信先を再表示する間隔（秒。検出は別スレッドのため、再描画で反映する）。
 local REFRESH_SECONDS = 2
 
 local text = ""
 local sound = true
 local sent: string? = nil
--- 描いたときに出した送り先（送るのは、画面で見せた相手にする）。
+-- 描画時に表示した送信先（送信は画面上に表示した相手に対して行う）。
 local shown: string? = nil
--- 最後に打っている印を知らせた送り先と、そのときの状態。
+-- 最後にタイピング状態フラグを通知した送信先と、その状態。
 local typing_to: string? = nil
 local typing_on = false
 
@@ -35,15 +35,15 @@ local function fill(key: string, name: string, value: string): string
 	return out
 end
 
--- 送り先（見つけた VRChat のうち最初のもの。見つけていなければ nil）。
+-- 送信先（検出した VRChat のうち最初のもの。未検出なら `nil`）。
 local function target(): string?
 	return nyaw.osc.services()[1]
 end
 
--- 打っている印を、今の送り先へ知らせる（送り先が替わったときも、今の状態を知らせる）。
+-- タイピング状態フラグを現在の送信先へ通知する（送信先が変わった場合も現在状態を通知する）。
 local function tell_typing(to: string?)
 	local on = text ~= ""
-	-- 送り先が替わったら、前の送り先の打っている印は消しておく。
+	-- 送信先が変わったら、前の送信先のタイピング状態フラグをオフにする。
 	if typing_to and typing_to ~= to and typing_on then
 		nyaw.osc.send(typing_to, "/chatbox/typing", { false })
 		typing_to, typing_on = nil, false
@@ -85,7 +85,7 @@ nyaw.page({
 				placeholder = nyaw.t("placeholder"),
 				on_change = function(v)
 					text = clip(v)
-					-- 打っている間は、VRChat の頭の上に打っている印を出す。
+					-- 入力中は VRChat の頭上にタイピング状態を表示する。
 					tell_typing(shown)
 				end,
 				-- Enter では、入力欄に出していた値を送る。
@@ -120,7 +120,7 @@ nyaw.page({
 	end,
 })
 
--- 見つけた送り先は描き直したときに出すので、少しずつ描き直す。送り先が替わったら、打っている印も知らせ直す。
+-- 検出した送信先は再描画時に反映されるため、定期的に再描画する。送信先が変わったらタイピング状態も再通知する。
 nyaw.timer.every(REFRESH_SECONDS, function()
 	tell_typing(shown)
 end)

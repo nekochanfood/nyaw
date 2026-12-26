@@ -24,7 +24,7 @@ mod legend;
 pub use geometry::{KeyShape, KeyboardType, Keycap};
 pub use legend::{KeyIcon, Latch, Legend, Script, hiragana};
 
-/// 6 角形の Enter の右端を伸ばせる上限（1u。[`Keyboard::stretch`]）。設定の上限（`preferences::ENTER_STRETCH_MAX`）と同じ。
+/// 6角形の Enter の右端を伸ばせる上限（1u。[`Keyboard::stretch`]）。設定の上限（`preferences::ENTER_STRETCH_MAX`）と同じ。
 pub const MAX_STRETCH: f32 = 1.;
 
 include!(concat!(env!("OUT_DIR"), "/data.rs"));
@@ -163,9 +163,9 @@ impl Database {
         Ok(root)
     }
 
-    /// `path` と同じディレクトリに、まだ無い名前の別名のファイルを作って `bytes` を書き、その名前を返す。PID が同じ
-    /// 別のプロセス（別の PID 名前空間から同じ設定ディレクトリを使う場合）とも同じファイルを共有しないよう、作るときに
-    /// 既にあれば別の名前で作り直す。書けなければ、途中まで書いたファイルを消して元のエラーを返す。
+    /// `path` と同じディレクトリーに、まだ無い名前の別名のファイルを作って `bytes` を書き、その名前を返す。PID が同じ
+    /// 別のプロセス（別の PID 名前空間から同じ設定ディレクトリーを使う場合）とも同じファイルを共有しないよう、作るときに
+    /// 既にあれば別の名前で再生成する。書けなければ、途中まで書いたファイルを消して元のエラーを返す。
     fn write_partial(path: &Path, bytes: &[u8]) -> io::Result<PathBuf> {
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
@@ -204,7 +204,7 @@ impl Database {
         unreachable!()
     }
 
-    /// テスト用。同梱の配列データ（`data`）をそのまま読み、ユーザーの設定ディレクトリへ展開しない。
+    /// テスト用。同梱の配列データ（`data`）をそのまま読み、ユーザーの設定ディレクトリーへ展開しない。
     #[cfg(any(test, feature = "test-support"))]
     pub fn bundled() -> io::Result<Self> {
         Self::at(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("data"))
@@ -371,7 +371,7 @@ impl Database {
     }
 }
 
-/// 1 回のキー操作。物理キー番号は evdev（XKB の +8 を含まない）。
+/// 1回のキー操作。物理キー番号は evdev（XKB の +8を含まない）。
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Stroke {
     pub code: u16,
@@ -511,19 +511,19 @@ impl Keyboard {
         self.keys.get(name).map(|k| k.to_evdev() as u16)
     }
 
-    /// 種類（`kind`）のキーの並び。Enter が 6 角形（ISO / JIS）なら、右端を `stretch`（1u）だけ伸ばす
+    /// 種類（`kind`）のキーの並び。Enter が6角形（ISO / JIS）なら、右端を `stretch`（1u）だけ伸ばす
     /// （[`Keyboard::stretch`]）。
     pub fn keycaps(&self, kind: KeyboardType, stretch: f32) -> Vec<Keycap> {
         geometry::keycaps(self, kind, stretch)
     }
 
-    /// Enter が 6 角形（ISO / JIS の 2 段の Enter）か。
+    /// Enter が6角形（ISO / JIS の2段の Enter）か。
     pub fn stepped_enter(&self) -> bool {
         geometry::stepped_enter(self)
     }
 
-    /// 右端を伸ばす量（1u）。Enter が 6 角形のときだけ `stretch` を 0〜[`MAX_STRETCH`] に収めた値（数でない値は 0）、
-    /// 長方形の Enter（ANSI）では 0。伸ばすと Enter の右側と、同じ右端に並ぶキー（Backspace・右 Shift・右 Ctrl）が
+    /// 右端を伸ばす量（1u）。Enter が6角形のときだけ `stretch` を0〜[`MAX_STRETCH`] に収めた値（数でない値は0）、
+    /// 長方形の Enter（ANSI）では0。伸ばすと Enter の右側と、同じ右端に並ぶキー（Backspace・右 Shift・右 Ctrl）が
     /// 伸び、その右のキー（矢印・ナビゲーション・テンキー）はその分右へずれる。
     pub fn stretch(&self, stretch: f32) -> f32 {
         if self.stepped_enter() && stretch.is_finite() {
@@ -545,7 +545,7 @@ impl Keyboard {
     }
 
     /// 押している修飾キー（Caps Lock などのロックキーは除く）。マウスの操作に修飾を付けるときに OS で押す。
-    /// ロックキーかは、キーの位置ではなく今の役割（記号）で見分ける（de(neo) の Caps Lock の位置は AltGr）。
+    /// ロックキーかは、キーの位置ではなく今の役割（記号）で判別する（de(neo) の Caps Lock の位置は AltGr）。
     pub fn held_modifiers(&self) -> Vec<u16> {
         self.held
             .iter()
@@ -672,7 +672,7 @@ impl Keyboard {
     }
 
     /// 修飾を除いた状態の記号の名前。Alt などで記号が変わるキー（jp の PrtSc は Alt と押すと `Execute`）も、
-    /// キーの種類はこれで見分ける。
+    /// キーの種類はこれで判別する。
     pub(crate) fn base_symbol_name(&self, code: u16) -> Option<&'static str> {
         self.lookup
             .lookup(
@@ -686,7 +686,7 @@ impl Keyboard {
     }
 
     /// Shift のキーか。Shift を押している間は別の記号になるキーもある（de(neo) の左 Shift は、Shift と押すと
-    /// `Caps_Lock`）ため、Shift を除いた状態の記号で見分ける。押している Shift を離す・固定する判定がこれに従う。
+    /// `Caps_Lock`）ため、Shift を除いた状態の記号で判別する。押している Shift を離す・固定する判定がこれに従う。
     pub fn is_shift(&self, code: u16) -> bool {
         let mods = ModifierMask(self.components.mods.0 & !ModifierMask::SHIFT.0);
         self.lookup
@@ -1122,7 +1122,7 @@ mod tests {
 
     #[test]
     fn a_shift_key_that_turns_into_another_symbol_while_shifted_still_latches() {
-        // de(neo) の左 Shift は、Shift と押すと `Caps_Lock`。それでも単押しは次の 1 打だけ、二度押しは固定にする。
+        // de(neo) の左 Shift は、Shift と押すと `Caps_Lock`。それでも単押しは次の1打だけ、二度押しは固定にする。
         let database = Database::bundled().unwrap();
         for (variant, small, capital) in [("neo", "u", "U"), ("bone", "c", "C")] {
             let mut neo = database.keyboard(&Layout::new("de", variant)).unwrap();
@@ -1157,7 +1157,7 @@ mod tests {
         neo.click(right);
         assert_ne!(neo.components.mods.0 & ModifierMask::LOCK.0, 0);
         assert_eq!(neo.latch(right), Latch::Locked);
-        // 次の 1 打で Shift の単押しが外れた後も、Caps Lock は残る。
+        // 次の1打で Shift の単押しが外れた後も、Caps Lock は残る。
         let a = neo.code("AC01").unwrap();
         neo.click(a);
         assert_eq!(neo.click(a).unwrap().text, "U");

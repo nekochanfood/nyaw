@@ -31,12 +31,12 @@ use crate::{Error, Icon, Selection, Source, SourceKind};
 
 /// 前面化を待つ時間。
 const FOREGROUND_WAIT: Duration = Duration::from_secs(1);
-/// `Ctrl+V` のキーを押している時間。押してすぐ離すと、フレームごとにキーを読むゲーム（VRChat など）は、押されたことに
-/// 気付かない。60ms で、VRChat（Proton）の入力欄に貼り付くことを確かめた。
+/// `Ctrl+V` キーを押したままにする時間。押してすぐ離すと、フレームごとにキーを読むゲーム（VRChat など）は押下に
+/// 気づかない。60ms で VRChat（Proton）の入力欄に貼り付くことを確認した。
 const KEY_HOLD: Duration = Duration::from_millis(60);
 
-/// 選択している文字。内蔵コンポジタのウィンドウは、そのウィンドウの選択を読み、ホストの画面は画面の選択を
-/// 読む。押した所が選択の中かは分からず、ホストの選択はアプリが解除しても残ることがある。
+/// 選択中の文字列。内蔵コンポジターのウィンドウはそのウィンドウの選択を読み、ホスト画面は画面の選択を
+/// 読む。押した箇所が選択内かは分からず、ホストの選択はアプリが解除しても残ることがある。
 pub(crate) fn selected(source: &Source) -> Selection {
     if source.kind == SourceKind::Screen {
         watch_host_drags();
@@ -55,7 +55,7 @@ pub(crate) fn selected(source: &Source) -> Selection {
     }
 }
 
-/// 内蔵コンポジタで、ドラッグ中のアプリが指先に出している絵。
+/// 内蔵コンポジターでドラッグ中のアプリが指先に表示している画像。
 pub(crate) fn drag_image() -> Option<Icon> {
     compositor::drag_icon().map(|i| Icon {
         width: i.width,
@@ -67,7 +67,7 @@ pub(crate) fn drag_image() -> Option<Icon> {
 use super::wlr_drag;
 use super::xdnd::{TEXT, TEXT_SEND, URI_LIST};
 
-/// 中身を持つ形式の名前（ブラウザーが、ドラッグした画像などに付ける）。
+/// 内容を持つ形式の名前（ブラウザーがドラッグした画像などに付ける）。
 fn file_name(mime: &str) -> Option<&str> {
     mime.strip_prefix("application/octet-stream;name=")
         .map(|name| name.trim_matches('"'))
@@ -80,7 +80,7 @@ fn is_item(mime: &str) -> bool {
     mime == URI_LIST || mime == MOZ_URL || file_name(mime).is_some() || mime.starts_with("image/")
 }
 
-/// ドラッグ中の中身がファイルや画像か。内蔵コンポジタのウィンドウはコンポジタに、X11 の画面は XdndSelection に聞く。
+/// ドラッグ中の内容がファイルや画像か。内蔵コンポジターのウィンドウはコンポジターに、X11 の画面は `XdndSelection` に問い合わせる。
 pub(crate) fn drag_is_item(source: &Source) -> bool {
     if source.kind == SourceKind::Window {
         return compositor::drag_types().iter().any(|t| is_item(t));
@@ -103,9 +103,9 @@ fn host_types(pressed: Instant) -> Option<Vec<String>> {
     (*at == pressed).then(|| types.clone())
 }
 
-/// 押した後にホストの X11 のアプリ（Xwayland を含む）が始めたドラッグの中身を、XdndSelection から読んで `read` に
-/// 渡す。Wayland のセッションでも、コンポジタが Wayland のドラッグへ移すのを待たずに読める（KWin は、移す途中で
-/// 中身を落とすことがある）。X11 のドラッグでなければ `None`。
+/// 押下後にホストの X11 アプリ（Xwayland を含む）が開始したドラッグの内容を `XdndSelection` から読んで `read` に
+/// 渡す。Wayland セッションでも、コンポジターが Wayland のドラッグへ移すのを待たずに読める（KWin は移行途中で
+/// 内容を落とすことがある）。X11 のドラッグでなければ `None`。
 pub(super) fn host_x11_dragged<T>(
     read: impl FnOnce(&[String], &dyn Fn(&str) -> Option<Vec<u8>>) -> T,
 ) -> Option<T> {
@@ -134,15 +134,15 @@ pub(super) fn host_link() -> Option<String> {
     })
 }
 
-/// wlroots の画面で最後にポインタを置いた所（出力, x, y）。
+/// wlroots の画面で最後にポインターを置いた位置（出力, x, y）。
 static POINTER: Mutex<Option<(u32, f32, f32)>> = Mutex::new(None);
 
 pub(super) fn pointed_at(output: u32, x: f32, y: f32) {
     *POINTER.lock().unwrap() = Some((output, x, y));
 }
 
-/// ホストの Wayland のドラッグの形式を、別のスレッドで調べる。押した直後はまだドラッグが始まっていないことがあるので、
-/// 見つかるまで、`PROBE_EVERY` ごとに調べ直す（調べる間は、ポインタの下に覆う面を出すため、間を空ける）。
+/// ホストの Wayland ドラッグの形式を別スレッドで調べる。押下直後はまだドラッグが始まっていないことがあるため、
+/// 見つかるまで `PROBE_EVERY` ごとに再調査する（調査中はポインターの下に覆う面を出すため間隔を空ける）。
 fn probe_wayland_drag(pressed: Instant) {
     /// 最後に調べ始めた時刻と、その押下。
     static PROBED: Mutex<Option<(Instant, Instant)>> = Mutex::new(None);
@@ -188,14 +188,14 @@ fn host_drag(pressed: Instant, types: Vec<String>) {
     }
 }
 
-/// 画面の配信で最後に押した時刻と、ホストのアプリが最後に始めたドラッグの時刻と形式。
+/// 画面ミラーリングで最後に押下した時刻と、ホストのアプリが最後に開始したドラッグの時刻と形式。
 static PRESSED: Mutex<Option<Instant>> = Mutex::new(None);
 static HOST_DRAG: Mutex<Option<(Instant, Vec<String>)>> = Mutex::new(None);
-/// X11 のアプリがドラッグを始めた（XdndSelection を所有した）押下。
+/// X11 アプリがドラッグを開始した（`XdndSelection` を所有した）押下。
 static X11_DRAG: Mutex<Option<Instant>> = Mutex::new(None);
 
-/// ホストの X11 のアプリ（Wayland のセッションでは Xwayland のアプリ）がドラッグを始める（XdndSelection を所有する）
-/// のを見張る。X11 が無ければ何もしない。Wayland のアプリのドラッグは `probe_wayland_drag` で分かる。
+/// ホストの X11 アプリ（Wayland セッションでは Xwayland アプリ）がドラッグを開始する（`XdndSelection` を所有する）
+/// のを監視する。X11 がなければ何もしない。Wayland アプリのドラッグは `probe_wayland_drag` で判別する。
 fn watch_host_drags() {
     static WATCH: Once = Once::new();
     if std::env::var_os("DISPLAY").is_none_or(|v| v.is_empty()) {
@@ -205,7 +205,7 @@ fn watch_host_drags() {
         let _ = thread::Builder::new()
             .name("host-drag-watch".into())
             .spawn(|| {
-                // 一時的なエラーで終わらせず、少し待って見張り直す。
+                // 一時的なエラーで終了させず、少し待って監視を再開する。
                 loop {
                     if let Err(error) = host_drags() {
                         logger::info!("cannot watch host drags", error = error);
@@ -223,7 +223,7 @@ fn host_drags() -> Result<(), Error> {
     let selection = atom(&conn, "XdndSelection")?;
     conn.xfixes_select_selection_input(root, selection, SelectionEventMask::SET_SELECTION_OWNER)?;
     conn.flush()?;
-    // 中身を調べる接続は分ける（応答を待つ間に、通知を読み捨てないように）。
+    // 内容を調べる接続は分ける（応答を待つ間に通知を読み捨てないようにするため）。
     let (asking, _) = x11rb::connect(None)?;
     loop {
         if let Event::XfixesSelectionNotify(_) = conn.wait_for_event()? {
@@ -236,7 +236,7 @@ fn host_drags() -> Result<(), Error> {
     }
 }
 
-/// ドラッグ中の中身。ファイルがあればその URI の一覧、無ければ文字。
+/// ドラッグ中の内容。ファイルがあればその URI 一覧、なければ文字列。
 pub(crate) fn dragged_data() -> Option<(&'static [&'static str], Vec<u8>)> {
     let types = compositor::drag_types();
     if types.iter().any(|t| is_item(t)) {
@@ -261,7 +261,7 @@ pub(crate) fn dragged_data() -> Option<(&'static [&'static str], Vec<u8>)> {
     Some((&TEXT_SEND[..], bytes))
 }
 
-/// 内蔵コンポジタで、ドラッグ中のアプリが運んでいるリンクの URL。ドラッグの間に呼ぶ。
+/// 内蔵コンポジターでドラッグ中のアプリが運んでいるリンクの URL。ドラッグ中に呼ぶ。
 pub(crate) fn dragged_link() -> Option<String> {
     link_of(&compositor::drag_types(), compositor::read_drag)
 }
@@ -327,12 +327,12 @@ pub(super) fn uri_list(uris: &[String]) -> Vec<u8> {
         .into_bytes()
 }
 
-/// 内蔵コンポジタで、ドラッグ中の中身を、渡せる URI にする。ドラッグの間に呼ぶ。
+/// 内蔵コンポジターでドラッグ中の内容を渡せる URI に変換する。ドラッグ中に呼ぶ。
 pub(crate) fn dragged_uris() -> Vec<String> {
     uris_of(&compositor::drag_types(), compositor::read_drag)
 }
 
-/// 実ファイルがあればその URI。無ければ、中身を一時ファイルに書き出した URI。どちらも無ければ、ほかの URI（Web の
+/// 実ファイルがあればその URI。なければ内容を一時ファイルに書き出した URI。どちらもなければ他の URI（Web の
 /// アドレスなど）をそのまま渡す。
 pub(super) fn uris_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<String> {
     let list: Vec<String> = types
@@ -370,15 +370,15 @@ pub(super) fn uris_of(types: &[String], read: impl Fn(&str) -> Option<Vec<u8>>) 
     };
     let written = named.or_else(image).and_then(|(mime, name)| {
         let bytes = read(mime).filter(|b| !b.is_empty())?;
-        // 名前は取得元（Web ページなど）が決めるので、フォルダの指定を落とす。
+        // 名前はキャプチャー元（Web ページなど）が決めるため、ディレクトリー指定を落とす。
         let path = crate::drop_folder()?.join(Path::new(&name).file_name()?);
-        // 既存のエントリ（リンクを含む）は追跡せず、新規に作ったファイルにだけ書く。
+        // 既存エントリー（リンクを含む）は追跡せず、新規作成したファイルのみに書く。
         write_new(&path, &bytes).then(|| file_uri(&path))
     });
     written.map_or(list, |uri| vec![uri])
 }
 
-/// `path` を新規に作って `bytes` を書く。既にあるエントリは上書きも追跡もせず、失敗する。
+/// `path` を新規に作成して `bytes` を書く。既存のエントリーは上書きも追跡もせず失敗する。
 fn write_new(path: &Path, bytes: &[u8]) -> bool {
     use std::io::Write as _;
     let Ok(mut file) = std::fs::OpenOptions::new()
@@ -416,12 +416,12 @@ pub(crate) fn has_x11_window(pid: u32) -> bool {
     })
 }
 
-/// プロセス `pid` が、文字や項目を送れるウィンドウを持つか。X11 のウィンドウに加えて、
-/// コンポジタ（[`wm`]）が知る Wayland のウィンドウも数える（`type_text` がそちらへも送れるため）。
-/// 数えなければ、候補が複数あるときに、送れない候補（X11 のウィンドウを持つ別のプロセス）を選びかねない。
-/// コンポジタへの照会は最大数秒かかるため、呼び出し元のスレッド（フレームループ）で
+/// プロセス `pid` が文字や項目を送れるウィンドウを持つか。X11 のウィンドウに加えて、
+/// コンポジター（[`wm`]）が把握している Wayland のウィンドウもカウントする（`type_text` がそちらへも送れるため）。
+/// カウントしなければ、候補が複数あるときに送れない候補（X11 ウィンドウを持つ別プロセス）を選びかねない。
+/// コンポジターへの照会は最大数秒かかるため、呼び出し元スレッド（フレームループ）で
 /// 待たず、ワーカーが調べた結果を返す。照会が終わっていないときは `None` を返し、「ウィンドウなし」と
-/// 区別する（呼び出し側は、未確認の候補がある間は候補を確定しない）。
+/// 区別する（呼び出し側は未確認の候補がある間は候補を確定しない）。
 pub(crate) fn window_presence(pid: u32) -> Option<bool> {
     if has_x11_window(pid) {
         return Some(true);
@@ -451,8 +451,8 @@ pub(crate) fn unique_window_pid(candidates: &[u32]) -> Option<u32> {
     matches.next().is_none().then_some(pid)
 }
 
-/// コンポジタの照会結果を置く場所。問い合わせ中のプロセスも覚え、同じ照会を重ねない。
-/// 値の `None` は前回の照会が失敗したこと（時刻だけ覚え、再照会の間隔を空ける）。
+/// コンポジターの照会結果キャッシュ。問い合わせ中のプロセスも保持し、同じ照会を重ねない。
+/// 値の `None` は前回の照会失敗（時刻のみ保持し、再照会の間隔を空ける）。
 #[derive(Default)]
 struct WindowCache {
     entries: std::collections::HashMap<u32, (Option<bool>, Instant)>,
@@ -463,7 +463,7 @@ struct WindowCache {
 const WAYLAND_WINDOW_TTL: Duration = Duration::from_secs(5);
 
 impl WindowCache {
-    /// `pid` の結果（照会前・照会中・失敗直後は `None`）と、ワーカーへ照会を頼む必要があるか。
+    /// `pid` の結果（照会前・照会中・失敗直後は `None`）と、ワーカーへ照会を要求する必要があるか。
     /// 期限を過ぎた「持つ」結果は前回の結果を返しながら調べ直すが、「持たない」結果は古いと
     /// 未確認として返し、誤って別の候補を唯一の候補にしない。
     fn lookup(&mut self, pid: u32, now: Instant) -> (Option<bool>, bool) {
@@ -505,7 +505,7 @@ impl WindowCache {
 static WAYLAND_WINDOWS: std::sync::LazyLock<Mutex<WindowCache>> =
     std::sync::LazyLock::new(|| Mutex::new(WindowCache::default()));
 
-/// コンポジタの知る Wayland のウィンドウを持つか。照会はワーカーへ頼み、前回の結果をすぐに返す（未照会は `None`）。
+/// コンポジターが把握している Wayland のウィンドウを持つか。照会はワーカーへ要求し、前回の結果を即座に返す（未照会は `None`）。
 fn wayland_window(pid: u32) -> Option<bool> {
     let (cached, ask) = WAYLAND_WINDOWS
         .lock()
@@ -517,7 +517,7 @@ fn wayland_window(pid: u32) -> Option<bool> {
     cached
 }
 
-/// ワーカーに `pid` の照会を頼む。ワーカーはチャンネルで受け取り、結果を置き場所へ戻す。
+/// ワーカーに `pid` の照会を要求する。ワーカーはチャンネルで受け取り、結果をキャッシュへ戻す。
 fn ask_wayland_window(pid: u32) {
     static SENDER: std::sync::OnceLock<std::sync::mpsc::Sender<u32>> = std::sync::OnceLock::new();
     let sender = SENDER.get_or_init(|| {
@@ -553,8 +553,8 @@ pub(crate) fn drop_uris(pid: u32, uris: &[String]) -> Result<(), Error> {
     super::xdnd::drop_data(&conn, root, window, None, &[URI_LIST], &uri_list(uris))
 }
 
-/// 文字入力を直列化する排他制御。フォーカスの移動とクリップボードの借用が要求同士で重ならないようにする。
-/// 中身の `X11` は XTest の送信先。文字を割り当てたキーはアプリが後から読むので、入力した後も割り当てを残す。
+/// 文字入力を直列化する排他制御。フォーカス移動とクリップボード借用が要求同士で重ならないようにする。
+/// 内部の `X11` は XTest の送信先。文字を割り当てたキーはアプリが後から読むため、入力後も割り当てを残す。
 static TYPE_LOCK: Mutex<Option<X11>> = Mutex::new(None);
 
 /// 左 Shift の evdev のキー番号と keysym。
@@ -576,17 +576,17 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
         });
     // フォーカスの移動から貼り付けと復元の終わりまで、ほかの要求と重ねない。
     let mut typing = TYPE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    // Wayland では、コンポジタのフォーカスも移す（Xwayland は、コンポジタのフォーカスが無いウィンドウに入力を渡さない）。
-    // 手段はコンポジタごとに違う（sway と Hyprland は IPC、KWin はスクリプト、GNOME は拡張）ので、wm に頼む。
+    // Wayland ではコンポジターのフォーカスも移す（Xwayland はコンポジターのフォーカスがないウィンドウに入力を渡さない）。
+    // 手段はコンポジターごとに異なる（sway と Hyprland は IPC、KWin はスクリプト、GNOME は拡張）ため `wm` に要求する。
     let moved = wm::focus(pid, FOREGROUND_WAIT);
     if moved {
         thread::sleep(Duration::from_millis(100));
-        // ホスト側へフォーカスを移したら、内蔵コンポジタ側のフォーカス調停も外す。
+        // ホスト側へフォーカスを移したら、内蔵コンポジター側のフォーカス調停も外す。
         super::focus::host_pressed();
     }
     let Ok(Some((conn, root, window))) = x11 else {
-        // Wayland のウィンドウは、コンポジタに `Ctrl+V` を送らせて貼り付ける。
-        // 送る直前に、目的のウィンドウがフォーカスを持っているか確かめる（クリップボードの保存の間に移ることがある）。
+        // Wayland のウィンドウは、コンポジターに `Ctrl+V` を送らせて貼り付ける。
+        // 送る直前に、目的のウィンドウがフォーカスを持っているか確認する（クリップボードの保存中に移ることがある）。
         if !moved {
             return Err(Error("cannot find the game window".into()));
         }
@@ -598,7 +598,7 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     };
     activate(&conn, root, window)?;
     super::focus::host_pressed();
-    // コンポジタが許可の確認なしでキーを送れる（GNOME の拡張、KWin の fake_input）なら、XTest を使わずにそれで送る。
+    // コンポジターが許可の確認なしでキーを送れる（GNOME の拡張、KWin の `fake_input`）なら、XTest を使わずそれで送る。
     // XTest のキーは GNOME の Xwayland のウィンドウに届かず、KDE では「リモートコントロール」の確認画面が出る。
     if moved && wm::chord_available() {
         // Xwayland は、フォーカスが移った後の最初の入力を落とす。害の無いキーを先に打つ。
@@ -654,12 +654,12 @@ pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
             })
         })
     } else {
-        // クリップボードを借りる前に、portal の許可を確認する (確認画面が出る間はまだ借りない)。
-        // セッションとキーコードは貼り付けの間保持する (閉じると許可の確認からやり直しになる)。
+        // クリップボードを借りる前に `portal` の許可を確認する（確認画面が出る間はまだ借りない）。
+        // セッションとキーコードは貼り付けの間保持する（閉じると許可確認から再試行になる）。
         let (portal, codes) =
             super::portal::prepare_keys().map_err(|e| Error(format!("portal: {e}")))?;
-        // portal のキーは Wayland のフォーカス先へ届く。X のフォーカスが合っても、
-        // コンポジタ側で前面になる前に送ると別のアプリに入力してしまうため、状態が付くのを待つ。
+        // `portal` のキーは Wayland のフォーカス先へ届く。X のフォーカスが合っていても、
+        // コンポジター側で前面になる前に送ると別アプリに入力してしまうため、状態が付くのを待つ。
         let since = Instant::now();
         while !wm_focused(&conn, window)? {
             if since.elapsed() > FOREGROUND_WAIT {
@@ -757,11 +757,11 @@ fn visit_windows(
     Ok(())
 }
 
-/// `window` を前に出してフォーカスする。ウィンドウマネージャーには `_NET_ACTIVE_WINDOW` で頼み、無ければ入力の
+/// `window` を前面に出してフォーカスする。ウィンドウマネージャーには `_NET_ACTIVE_WINDOW` で要求し、なければ入力
 /// フォーカスを直接移す。
 fn activate(conn: &RustConnection, root: Window, window: Window) -> Result<(), Error> {
     let active = atom(conn, "_NET_ACTIVE_WINDOW")?;
-    // data[0] = 2 は、ページャーなど利用者の操作を代わりに行うプログラムからの依頼。
+    // `data[0] = 2` は、ページャーなどユーザーの操作を代行するプログラムからの要求。
     let message = ClientMessageEvent::new(32, window, active, [2, 0, 0, 0, 0]);
     conn.send_event(
         false,
@@ -781,7 +781,7 @@ fn activate(conn: &RustConnection, root: Window, window: Window) -> Result<(), E
     Ok(())
 }
 
-/// `window` の `_NET_WM_STATE` に `FOCUSED` が付いているか（コンポジタ側で前面か）。
+/// `window` の `_NET_WM_STATE` に `FOCUSED` が付いているか（コンポジター側で前面か）。
 fn wm_focused(conn: &RustConnection, window: Window) -> Result<bool, Error> {
     let state = atom(conn, "_NET_WM_STATE")?;
     let focused = atom(conn, "_NET_WM_STATE_FOCUSED")?;
@@ -874,13 +874,13 @@ mod tests {
     #[test]
     fn a_drag_becomes_file_uris_or_a_temporary_file() {
         let types = |t: &[&str]| t.iter().map(|t| t.to_string()).collect::<Vec<_>>();
-        // 実ファイルがあれば、中身を読まずにそのまま渡す。
+        // 実ファイルがあれば内容を読まずにそのまま渡す。
         let uris = uris_of(&types(&["text/uri-list", "image/png"]), |mime| {
             assert_eq!(mime, "text/uri-list");
             Some(b"# comment\r\nfile:///tmp/a%20b.png\r\n".to_vec())
         });
         assert_eq!(uris, ["file:///tmp/a%20b.png"]);
-        // ブラウザーの画像は、Web のアドレスと中身を渡すので、中身を書き出す。名前のフォルダの指定は落とす。
+        // ブラウザーの画像は Web のアドレスと内容を渡すため、内容を書き出す。名前のディレクトリー指定は落とす。
         let offered = types(&[
             "text/uri-list",
             "application/octet-stream;name=\"../絵.png\"",
@@ -898,7 +898,7 @@ mod tests {
             uri.starts_with("file://") && uri.ends_with("/%E7%B5%B5.png"),
             "{uri}"
         );
-        // 中身が無ければ、アドレスを渡す。
+        // 内容がなければアドレスを渡す。
         let uris = uris_of(&types(&["text/uri-list"]), |_| {
             Some(b"http://example.com/".to_vec())
         });
@@ -906,9 +906,9 @@ mod tests {
         assert!(!is_item("text/plain;charset=utf-8"));
     }
 
-    /// 照会は一度だけ頼み、「持つ」結果は期限を過ぎても返しながら調べ直す。
-    /// 照会前・照会中と、期限を過ぎた「持たない」結果は未確認（`None`）として返す。
-    /// 照会に失敗した結果は「持たない」として覚えず、期限のあいだ再照会も頼まない。
+    /// 照会は一度だけ要求し、「持つ」結果は期限後も返しつつ再照会する。
+    /// 照会前・照会中と期限切れの「持たない」結果は未確認（`None`）として返す。
+    /// 照会に失敗した結果は「持たない」として保持せず、期限内は再照会も要求しない。
     #[test]
     fn a_wayland_window_check_is_asked_for_once_and_reused_until_it_expires() {
         let mut cache = WindowCache::default();
@@ -925,11 +925,11 @@ mod tests {
         assert_eq!(cache.lookup(7, expired), (Some(true), false));
         cache.store(7, Some(false), expired);
         assert_eq!(cache.lookup(7, expired), (Some(false), false));
-        // 期限を過ぎた「持たない」は未確認として返し、調べ直しを頼む。
+        // 期限切れの「持たない」は未確認として返し、再照会を要求する。
         let stale = expired + WAYLAND_WINDOW_TTL + Duration::from_secs(1);
         assert_eq!(cache.lookup(7, stale), (None, true));
         assert_eq!(cache.lookup(7, stale), (None, false));
-        // 照会の失敗は「持たない」ではない。期限のあいだは頼み直さず、過ぎたら頼む。
+        // 照会失敗は「持たない」ではない。期限内は再要求せず、過ぎたら要求する。
         cache.store(7, None, stale);
         assert_eq!(cache.lookup(7, stale), (None, false));
         let retry = stale + WAYLAND_WINDOW_TTL + Duration::from_secs(1);
@@ -937,7 +937,7 @@ mod tests {
         assert_eq!(cache.lookup(8, retry), (None, true));
     }
 
-    /// 既存のエントリ（リンクを含む）は追跡せず、新規ファイルにだけ書く。
+    /// 既存のエントリー（リンクを含む）は追跡せず、新規ファイルのみに書く。
     #[cfg(unix)]
     #[test]
     fn write_new_never_follows_an_existing_entry() {
@@ -1009,9 +1009,9 @@ x"
         assert_eq!(drag("", "file:///tmp/a.png"), None);
     }
 
-    /// 実機のセッションで、ゲームのウィンドウへ文字が貼り付けられるかを確かめる。
+    /// 実機のセッションでゲームウィンドウへ文字列を貼り付けられるか確認する。
     /// `PANTHER_TEXT_TARGET=x11|wayland` で受け手の種類を選び、`tests/linux_drag.sh gnome|hyprland`
-    /// から実行する。GNOME では X11 の受け手だけを確かめる（Wayland の受け手への送信は未対応）。
+    /// から実行する。GNOME では X11 の受け手のみ確認する（Wayland の受け手への送信は未対応）。
     #[test]
     #[ignore = "manual: needs a real GNOME or Hyprland session"]
     fn manual_text_forward_to_a_game_window() {
@@ -1023,7 +1023,7 @@ x"
         } else {
             "x11"
         };
-        // 受け手のログは、自分だけが入れるディレクトリに置く (共有 /tmp でのすり替えを防ぐ)。
+        // 受け手のログは自分のみがアクセスできるディレクトリーに置く（共有 `/tmp` でのすり替えを防ぐ）。
         let dir = std::env::temp_dir().join(format!(
             "test-text-forward-{backend}-{}",
             std::process::id()

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Linux の配布物を作成する。`cargo build --release` の後に実行する（CI は .github/workflows/linux.yml）。
 # 引数は作成する形式（appimage、tar、deb、rpm、pacman）。省略した場合はすべて作成する。
-# C++17 と Vulkan の開発パッケージが必要。必要なコマンドは curl、tar、objdump（binutils）と、AppImage の場合は mksquashfs（squashfs-tools）、
+# C++17と Vulkan の開発パッケージが必要。必要なコマンドは `curl`、`tar`、`objdump`（`binutils`）と、AppImage の場合は `mksquashfs`（`squashfs-tools`）、
 # zsyncmake（zsync）、readelf。同梱の方針と更新情報は AGENT.md の「Linux の配布」。
 # 出力は target/installer/ の次のファイル:
 #   nyaw-<バージョン>-x86_64.AppImage、同 .AppImage.zsync、同 .tar.gz、同 .rpm、同 .pkg.tar.zst、nyaw-<バージョン>-amd64.deb
@@ -53,8 +53,8 @@ work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$output"
 
-# 明示 API Layer はアプリごとに利用者が有効にする。システムには登録しない。
-# 古いディストリビューションにはローダーとの交渉用のヘッダーがないため版を固定する。
+# 明示 API Layer はアプリごとにユーザーが有効にする。システムには登録しない。
+# 古いディストリビューションにはローダーとの交渉用のヘッダーがないためバージョンを固定する。
 sdk=$tools/OpenXR-SDK-1.1.53.tar.gz
 fetch "$sdk" "https://codeload.github.com/KhronosGroup/OpenXR-SDK/tar.gz/refs/tags/release-1.1.53" \
   3ccd6835e213e3226e828660b80b8e2178f1571ba743f16088c942ebce84f6ef
@@ -75,9 +75,9 @@ install -m644 -t "$files" \
   "$target/release/libphonon.so" "$target/release/steamaudio-THIRDPARTY.md" \
   "$root/LICENSE-BRAND" "$root"/packages/libpanther/LICENSE-{MIT,APACHE} "$installer/nyaw.desktop" "$installer/nyaw-plugin.xml"
 install -m644 "$app/LICENSE" "$files/LICENSE-MPL"
-# fcitx5 のアドオン（libpanther/subsystems/ime の build.rs）。fcitx5-panther は候補の字と説明を分け、nyaw が起動する fcitx5 に
+# fcitx5 のアドオン（`libpanther/subsystems/ime` の `build.rs`）。`fcitx5-panther` は候補の字と説明を分け、nyaw が起動する fcitx5 に
 # 読み込ませる。候補の説明は fcitx5 5.1.9 からあるので、ビルドする環境の fcitx5 がそれより古ければ作られない（説明は字と一緒に出る）。
-# fcitx5-panther-desktop は変換した文字をほかのアプリの入力欄へ出し、利用者の fcitx5 に読み込ませる。どちらも、作れたときだけ含める
+# `fcitx5-panther-desktop` は変換した文字をほかのアプリの入力欄へ出し、ユーザーの fcitx5 に読み込ませる。どちらも、生成されたときだけ含める
 addons=()
 for addon in fcitx5-panther.so fcitx5-panther-desktop.so; do
   if [ -f "$target/release/$addon" ]; then
@@ -87,7 +87,7 @@ for addon in fcitx5-panther.so fcitx5-panther-desktop.so; do
 done
 # アイコンは Logo_Mini_Light.svg の clipPath を、切り抜き済みのパスに置き換えたもの。KDE などのアイコンを描く
 # Qt SVG は clipPath に対応しないので、元のロゴのままでは背景の丸がロゴの外へはみ出す
-# ponytail: 一度だけ手で変換した。ロゴを変えたら作り直す。頻繁に変わるなら、パッケージングの時に生成する
+# ponytail: 一度だけ手で変換した。ロゴを変えたら再生成する。頻繁に変わるなら、パッケージングの時に生成する
 install -m644 "$root/assets/icons/nyaw.svg" "$files/nyaw.svg"
 # プラグインのパッケージ（.nyawplugin）のファイルのアイコン（MIME の型の名前にする）
 install -m644 "$root/assets/icons/nyaw-plugin.svg" "$files/application-x-nyaw-plugin.svg"
@@ -148,10 +148,10 @@ build_appimage() {
   echo "update information (appimage): $update_info"
 }
 
-# 展開した nyaw ディレクトリから起動する。update-info はアプリの更新が参照する
+# 展開した `nyaw` ディレクトリーから起動する。`update-info` はアプリの更新が参照する
 build_tar() {
   mkdir -p "$work/tar/nyaw"
-  # 更新処理は直下のファイル単位で置き換える。空でないディレクトリは置き換えられない。
+  # 更新処理は直下のファイル単位で置き換える。空でないディレクトリーは置き換えられない。
   cp -p "$layer"/* "$work/tar/nyaw/"
   cp -p "$files"/* "$work/tar/nyaw/"
   package_info 'nyaw-*-x86_64.tar.gz' > "$work/tar/nyaw/update-info"
@@ -159,8 +159,8 @@ build_tar() {
   tar -czf "$output/nyaw-$version-x86_64.tar.gz" --owner=0 --group=0 -C "$work/tar" nyaw
 }
 
-# 要求する glibc の版は、ビルドした環境で決まる。導入できても起動できない環境がないよう、バイナリが参照する
-# 最も新しい版を依存関係に記載する
+# 要求する glibc のバージョンは、ビルドした環境で決まる。導入できても起動できない環境がないよう、バイナリが参照する
+# 最も新しいバージョンを依存関係に記載する
 glibc=$(objdump -T "$files/nyaw" | grep -oE 'GLIBC_[0-9]+\.[0-9]+(\.[0-9]+)?' | sed 's/GLIBC_//' | sort -Vu | tail -1)
 
 # build_package <nfpm の形式> <update-info の名前> <アセット名の末尾>
@@ -171,7 +171,7 @@ build_package() {
     "$NFPM_SHA256"
   mkdir -p "$work/nfpm"
   tar -xzf "$nfpm_archive" -C "$work/nfpm" nfpm
-  # nfpm の作業ファイルが tar.gz などに混ざらないよう、形式ごとのディレクトリで作成する
+  # nfpm の作業ファイルが `tar.gz` などに混ざらないよう、形式ごとのディレクトリーで作成する
   local dir=$work/package-$2
   mkdir -p "$dir"
   cp -r "$layer" "$dir/"
@@ -182,7 +182,7 @@ build_package() {
     sed -i "s|^contents:\$|contents:\\n  - src: ./$addon\\n    dst: /usr/lib/nyaw/$addon|" "$dir/nfpm.yaml"
   done
   # nfpm は pacman のパッケージではハイフン以降のプレリリースの表記を除くため、ハイフンを除いて渡す
-  # （pacman は 2026.0.4beta.3 を 2026.0.4 より古い版と判定する）
+  # （pacman は 2026.0.4beta.3 を 2026.0.4 より古いバージョンと判定する）
   local package_version=$version
   if [ "$1" = archlinux ]; then
     package_version=${version//-/}

@@ -1,5 +1,5 @@
-//! `nyaw.ws`: 宣言したつなぐ先への WebSocket。上限、Luau の口、開いて送る処理、知らせを渡すところまでをここに置く。
-//! つないでいるものは [`Plugins::sockets`] が持ち、プラグインを止めたり読み直したりすると閉じる（[`Plugins::prune`]）。
+//! `nyaw.ws`: 宣言した接続先への WebSocket。上限、Luau のインターフェース、接続・送信処理、イベント通知の受け渡しをここに置く。
+//! 接続中のものは [`Plugins::sockets`] が保持し、プラグインを停止・リロードすると閉じる（[`Plugins::prune`]）。
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -11,8 +11,8 @@ use mlua::{Function, Lua, Table, Value};
 use crate::vm::{NEXT_TIMER, Vm};
 use crate::{Plugins, REFUSED_DELAY, SOCKET_EVENTS, SOCKET_POLL, deliver, may_connect};
 
-/// 1 つのプラグインが同時に開ける WebSocket の数と、1 回の呼び出しで頼める送信の数。1 つの文は 1 MiB まであり、
-/// 頼みは Luau のメモリーの上限の外で持つので、数で量も抑える（`net` の送る側の待ち行列と同じ 16 で、16 MiB まで）。
+/// 1つのプラグインが同時に開ける WebSocket 数と、1回の呼び出しで要求できる送信数。1つのメッセージは1 MiB まであり、
+/// リクエストは Luau のメモリー上限外で保持するため、数で容量も抑える（`net` の送信キューと同じ16で、16 MiB まで）。
 const MAX_SOCKETS: usize = 4;
 const MAX_SOCKET_OPS: usize = 16;
 
@@ -24,7 +24,7 @@ struct SocketHandlers {
     on_close: Option<Function>,
 }
 
-/// プラグインが頼んだ WebSocket への操作（呼び終えてからホストが行う）。
+/// プラグインが要求した WebSocket への操作（呼び出し終了後にホストが実行する）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SocketOp {
     Send(u64, String),
@@ -33,14 +33,14 @@ pub enum SocketOp {
 
 #[derive(Default)]
 pub(crate) struct State {
-    /// 開いている WebSocket（ID → 知らせを受ける関数）と、まだホストに渡していない、開く頼み（ID と URL）と操作。
+    /// 開いている WebSocket（ID → イベントを受ける関数）と、まだホストに渡していない接続要求（ID と URL）および操作。
     handlers: RefCell<HashMap<u64, SocketHandlers>>,
     opened: RefCell<Vec<(u64, String)>>,
     ops: RefCell<Vec<SocketOp>>,
 }
 
 impl State {
-    /// まだホストに渡していない、開く頼みと操作を捨てる。
+    /// まだホストに渡していない接続要求と操作を破棄する。
     pub(crate) fn drop_queued(&self) {
         self.ops.take();
         for (id, _) in self.opened.take() {
@@ -59,8 +59,8 @@ pub(crate) fn install(vm: &Vm, nyaw: &Table, permissions: &[String]) -> mlua::Re
 }
 
 impl Vm {
-    /// `nyaw.ws`: 宣言したつなぐ先（`origins`）への WebSocket。開く頼みと送信は、呼び終えてからホストが行い、知らせ
-    /// （つながった、受け取った、閉じた）が来たら、`handlers` の関数を呼ぶ。
+    /// `nyaw.ws`: 宣言した接続先（`origins`）への WebSocket。接続要求と送信は呼び出し終了後にホストが行い、イベント
+    /// （接続、受信、切断）が来たら `handlers` の関数を呼ぶ。
     fn ws(&self, origins: Vec<String>) -> mlua::Result<Table> {
         let lua = &self.lua;
         let ws = lua.create_table()?;
@@ -73,8 +73,8 @@ impl Vm {
                     "{url:?} is not one of the origins in plugin.toml connect"
                 ));
             }
-            // 関数は、`sockets` を借りる前に取り出す（`handlers` の `__index` が WebSocket の操作を呼んでも、
-            // 借りたままにしない）。数の上限は、取り出した後に確かめる。
+            // 関数は `sockets` を借用する前に取り出す（`handlers` の `__index` が WebSocket 操作を呼んでも
+            // 借用し続けない）。数の上限は取り出した後に確認する。
             let get = |name: &str| -> mlua::Result<Option<Function>> {
                 match &handlers {
                     Some(t) => t.get(name),
@@ -109,7 +109,7 @@ impl Vm {
             if !shared.ws.handlers.borrow().contains_key(&id) {
                 return Ok(());
             }
-            // 上限は送信の数だけに数える（閉じる頼みは WebSocket ごとに 1 つで、数は限られる）。
+            // 上限は送信数のみにカウントする（閉じる要求は WebSocket ごとに1つで数が限られる）。
             let mut ops = shared.ws.ops.borrow_mut();
             let sends = ops
                 .iter()
@@ -128,7 +128,7 @@ impl Vm {
         ws.set(
             "close",
             lua.create_function(move |_, id: u64| {
-                // 同じ WebSocket を閉じる頼みは 1 つにまとめる（送信の数の上限には数えない）。
+                // 同じ WebSocket を閉じる要求は1つにまとめる（送信数の上限にはカウントしない）。
                 let open = shared.ws.handlers.borrow().contains_key(&id);
                 let mut ops = shared.ws.ops.borrow_mut();
                 if open && !ops.contains(&SocketOp::Close(id)) {
@@ -140,7 +140,7 @@ impl Vm {
         Ok(ws)
     }
 
-    /// 前回から頼まれた、WebSocket を開く頼み（ID と URL）と操作（ホストが行う）。
+    /// 前回から要求された WebSocket 接続要求（ID と URL）と操作（ホストが実行する）。
     pub fn take_sockets(&self) -> (Vec<(u64, String)>, Vec<SocketOp>) {
         (
             std::mem::take(&mut *self.shared.ws.opened.borrow_mut()),
@@ -177,8 +177,8 @@ impl Vm {
     }
 }
 
-/// プラグイン `key` が頼んだ WebSocket を開き、送信と閉じる頼みを渡す。知らせ（つながった、受け取った、閉じた）は、開いた
-/// 読み込みのまま動いていれば、その関数を呼んで渡す。許可が無ければ開かず、閉じた知らせを（少し待ってから）渡す。
+/// プラグイン `key` が要求した WebSocket を開き、送信と切断の要求を渡す。イベント（接続、受信、切断）は、接続元の
+/// 読み込みのまま動作していればコールバックで渡す。許可が無ければ開かず、切断イベントを（少し待ってから）渡す。
 pub(crate) fn dispatch(key: &str, cx: &mut App) {
     let found = cx.try_global::<Plugins>().and_then(|plugins| {
         let plugin = plugins.list.iter().find(|p| p.key() == key)?;
@@ -203,9 +203,9 @@ pub(crate) fn dispatch(key: &str, cx: &mut App) {
             let _ = tx.send(net::websocket::Event::Closed(reason));
             rx
         };
-        // 知らせは、つないでいるスレッドから起こさず、メインスレッドで [`SOCKET_POLL`] ごとに取りに行く（GPUI のタスクを
-        // ほかのスレッドから起こさない）。1 回に渡すのは [`SOCKET_EVENTS`] 件までにし、入力や描画に戻る。断ったものは、
-        // 少し待ってから閉じた知らせを渡す。
+        // イベントは接続スレッドから起こさず、メインスレッドで [`SOCKET_POLL`] ごとに取得する（GPUI のタスクを
+        // 別スレッドから起こさない）。1回に渡すのは [`SOCKET_EVENTS`] 件までにし、入力や描画へ戻る。拒否したものは
+        // 少し待ってから切断イベントを渡す。
         let owner = key.to_string();
         cx.spawn(async move |cx| {
             if !allowed {
@@ -237,7 +237,7 @@ pub(crate) fn dispatch(key: &str, cx: &mut App) {
     cx.update_global::<Plugins, _>(|plugins, _| {
         for op in ops {
             match op {
-                // 許可が無ければ送らない（閉じる頼みは受け付ける）。
+                // 許可が無ければ送信しない（切断要求は受け付ける）。
                 SocketOp::Send(id, text) if allowed => {
                     if let Some((_, _, socket)) = plugins.sockets.get(&id) {
                         socket.send(text);

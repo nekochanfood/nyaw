@@ -11,7 +11,7 @@ pub const RIGHT: u32 = 0xff53;
 pub const DOWN: u32 = 0xff54;
 pub const PAGE_DOWN: u32 = 0xff56;
 
-/// 文字 `c` を打つキー。ラテン 1 の文字は文字コードがそのまま番号になり、ほかは Unicode の番号に印のビットを付ける。
+/// 文字 `c` を打つキー。ラテン1の文字は文字コードがそのまま番号になり、ほかは Unicode の番号にフラグのビットを付ける。
 pub fn of_char(c: char) -> u32 {
     match c as u32 {
         c @ (0x20..=0x7e | 0xa0..=0xff) => c,

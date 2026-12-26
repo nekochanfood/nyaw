@@ -1,7 +1,7 @@
 use super::*;
 use crate::UpdateInfo;
 
-/// テストごとの空のディレクトリ。
+/// テストごとの空のディレクトリー。
 fn temp(name: &str) -> PathBuf {
     let dir = std::env::temp_dir().join(format!("app-update-{name}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&dir);

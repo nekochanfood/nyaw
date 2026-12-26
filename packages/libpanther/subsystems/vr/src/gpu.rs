@@ -16,7 +16,7 @@ pub(crate) fn vk_err(what: &str) -> impl FnOnce(vk::Result) -> VrError + '_ {
     move |e| VrError::Runtime(format!("{what}: {e}"))
 }
 
-/// オーバーレイのピクセルフォーマット。GPUI の読み戻しは sRGB エンコードされた RGBA。
+/// オーバーレイのピクセルフォーマット。GPUI のリードバックは sRGB エンコードされた RGBA。
 pub(crate) const FORMAT: vk::Format = vk::Format::R8G8B8A8_SRGB;
 
 pub(crate) fn entry() -> Result<ash::Entry, VrError> {
@@ -53,7 +53,7 @@ pub(crate) fn create_instance(
     Ok(unsafe { ash::Instance::load(entry.static_fn(), raw) })
 }
 
-/// グラフィックス用キューを 1 本持つデバイスを `create` に作成させる。`extensions` に加え、表示サーバーの画像の
+/// グラフィックス用キューを1本持つデバイスを `create` に作成させる。`extensions` に加え、表示サーバーの画像の
 /// 取り込み（[`Gpu::convert`]）に使う拡張を、GPU が対応していれば有効にする。
 pub(crate) fn create_device(
     entry: ash::Entry,
@@ -108,7 +108,7 @@ struct Staging {
     mapped: *mut u8,
 }
 
-/// 転送 1 回分のコマンドバッファ・フェンス・ステージングバッファ。順番に再利用する。
+/// 転送1回分のコマンドバッファー・フェンス・ステージングバッファー。順番に再利用する。
 struct Slot {
     cmd: vk::CommandBuffer,
     fence: vk::Fence,
@@ -122,7 +122,7 @@ struct Slot {
 /// GPU へ同時にサブミット可能な転送数。書き込みは完了を待たずに返り、この数だけ後に同じスロットを再利用する際に待機する。
 /// ゲームが GPU を占有している間はフェンス待機が長引き、フレームループ全体が停止していた。
 /// ランタイム（SteamVR / OpenXR）は渡したキューでイメージを読むため、キュー順序により書き込み後に読まれることが保証される。
-// ponytail: 1 フレームの転送がこの数を超えると同一フレームの先行転送を待機する。パネルを大量に同時更新する場合は増やす。
+// ponytail: 1フレームの転送がこの数を超えると同一フレームの先行転送を待機する。パネルを大量に同時更新する場合は増やす。
 const SLOTS: usize = 8;
 
 /// GPU が使い終えるまで破棄を待つ資源。
@@ -146,9 +146,9 @@ pub(crate) struct Gpu {
     retired: Vec<(u64, Retired)>,
     /// 表示サーバーの画像の取り込み（[`Gpu::convert`]）。拡張が無ければ `None`。
     import: Option<import::Importer>,
-    /// 使い回す、外部の画像の取り込み。
+    /// 再利用する、外部の画像の取り込み。
     cache: Vec<import::Cached>,
-    /// Vulkan ライブラリ。関数ポインタの参照先のため、最後に解放する。
+    /// Vulkan ライブラリー。関数ポインターの参照先のため、最後に解放する。
     _entry: ash::Entry,
 }
 
@@ -335,8 +335,8 @@ impl Gpu {
         Ok((i, self.slots[i].cmd))
     }
 
-    /// 完了した転送を待たずに確かめ、使い終えた資源と、使い回す見込みのない取り込みを手放す（取り込んだ画像は書き込み元へ返る）。
-    /// 転送が続かない間もバッファを返すため、毎フレーム呼ぶ。
+    /// 完了した転送を待たずに確認し、使い終えた資源と、再利用する見込みのない取り込みを解放する（取り込んだ画像は書き込み元へ返る）。
+    /// 転送が続かない間もバッファーを返すため、毎フレーム呼ぶ。
     pub fn collect(&mut self) {
         let mut done = 0;
         for slot in &mut self.slots {
@@ -351,12 +351,12 @@ impl Gpu {
             }
         }
         self.release_done(done);
-        // 転送が持っていた分を手放した後に確かめる。ここで外した取り込みは、次の呼び出しで破棄する。
+        // 転送が保持していた分を解放した後に確認する。ここで外した取り込みは、次の呼び出しで破棄する。
         self.forget_unused();
     }
 
     /// シーケンス番号 `done` までの転送が完了した。イメージはランタイムがその後に読むため一つ後の完了を待ち、
-    /// 取り込みの資源は自分の転送だけが読むためすぐに手放す。
+    /// 取り込みの資源は自分の転送だけが読むためすぐに解放する。
     fn release_done(&mut self, done: u64) {
         let finished: Vec<Retired> = self
             .retired
@@ -378,7 +378,7 @@ impl Gpu {
         }
     }
 
-    /// 次のスロットと、`size` 以上の CPU 可視ステージングバッファとその書き込み先ポインタを取得する。
+    /// 次のスロットと、`size` 以上の CPU 可視ステージングバッファーとその書き込み先ポインターを取得する。
     fn slot(
         &mut self,
         size: usize,
@@ -461,8 +461,8 @@ impl Gpu {
     }
 
     /// スロット `i` に記録したコマンドをサブミットする。完了は待機しない（次にそのスロットを使用する際に待機する）。
-    /// `mutex` は、コマンドが読む間だけ取得する D3D11 の共有テクスチャ（keyed mutex。[`pixels::Memory::D3d11`]）。
-    /// `wait` は、コマンドが読む絵を書いた側の、描き終わりの合図（[`pixels::Memory::OpaqueFd`]）。
+    /// `mutex` は、コマンドが読む間だけ取得する D3D11 の共有テクスチャー（keyed mutex。[`pixels::Memory::D3d11`]）。
+    /// `wait` は、コマンドが読む画像を書いた側の、描画完了シグナル（[`pixels::Memory::OpaqueFd`]）。
     fn submit(
         &mut self,
         i: usize,
@@ -591,7 +591,7 @@ impl Gpu {
         self.submit(slot, None, None)
     }
 
-    /// `image`（`layout` 状態）の全体を RGBA で読み戻し、`layout` に復帰させる。テスト用の疎通確認。
+    /// `image`（`layout` 状態）の全体を RGBA でリードバックし、`layout` に復帰させる。テスト用の疎通確認。
     pub fn download(
         &mut self,
         image: vk::Image,
@@ -668,7 +668,7 @@ impl Gpu {
                 .map_err(vk_err("vkEndCommandBuffer"))?;
         }
         self.submit(slot, None, None)?;
-        // 読み戻しは結果が必要なため、ここで完了を待機する。
+        // リードバックは結果が必要なため、ここで完了を待機する。
         self.wait_idle();
         Ok(unsafe { std::slice::from_raw_parts(staging, len) }.to_vec())
     }
@@ -702,7 +702,7 @@ impl Drop for Gpu {
     }
 }
 
-/// C 文字列バッファ（NUL 終端）を `String` に変換する。
+/// C 文字列バッファー（NUL 終端）を `String` に変換する。
 pub(crate) fn c_buf_to_string(buf: &[c_char]) -> String {
     unsafe { CStr::from_ptr(buf.as_ptr()) }
         .to_string_lossy()
@@ -753,7 +753,7 @@ mod tests {
             .collect()
     }
 
-    /// 書き込んだ RGBA がそのまま読み戻せる（大きさが変わるたびにステージングを作り直す場合を含む）。
+    /// 書き込んだ RGBA がそのままリードバックできる（大きさが変わるたびにステージングを再生成する場合を含む）。
     #[test]
     #[ignore = "needs a Vulkan GPU"]
     fn uploaded_pixels_read_back_unchanged() {
@@ -790,7 +790,7 @@ mod tests {
         let mut gpu = gpu();
         let mut images = Vec::new();
         for i in 0..SLOTS + 2 {
-            // 最後の 1 枚だけ大きくし、スロット再利用時のステージング拡張を通す。
+            // 最後の1枚だけ大きくし、スロット再利用時のステージング拡張を通す。
             let (width, height) = if i + 1 == SLOTS + 2 { (8, 4) } else { (2, 2) };
             let image = image(&gpu, width, height);
             let rgba = pattern(width, height, i as u8);

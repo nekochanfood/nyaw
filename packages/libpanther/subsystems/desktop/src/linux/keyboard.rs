@@ -1,6 +1,6 @@
 //! OS キーボード（仮想キーボードから OS の入力先へのキー・文字列の送信）。表示サーバーごとに、X11 は XTest、
-//! wlroots は仮想キーボード（zwp_virtual_keyboard_v1）、その他の Wayland は portal の RemoteDesktop で送る。
-//! 配列は、Wayland ではキーコードを解釈するコンポジタの配列、X11 では `os::keyboard::detect_layout` から得る。
+//! wlroots は仮想キーボード（`zwp_virtual_keyboard_v1`）、その他の Wayland は `portal` の `RemoteDesktop` で送る。
+//! 配列は、Wayland ではキーコードを解釈するコンポジターの配列、X11 では `os::keyboard::detect_layout` から得る。
 
 use std::{
     collections::HashMap,
@@ -50,7 +50,7 @@ enum Sender {
     Wm(wm::Keyboard),
 }
 
-/// 入力先を特定できない表示サーバー（Wayland）で、入力先として報告する値（0 は「送信不可」）。
+/// 入力先を特定できない表示サーバー（Wayland）で入力先として報告する値（0は「送信不可」）。
 const FOCUSED: u64 = 1;
 
 /// X11 と wlroots の接続に失敗してから、接続し直すまでの間隔。
@@ -118,8 +118,8 @@ fn connect(backend: Backend, since: Option<Duration>) -> Option<Result<Sender, S
         {
             Some(keyboard.map(Sender::Wm).map_err(|e| e.to_string()))
         }
-        // 確認画面を繰り返し表示しないよう、セッションを開くのは初回だけにする。失敗した後は、画面の配信が
-        // 開いたセッションがあれば使う。
+        // 確認画面を繰り返し表示しないよう、セッションを開くのは初回のみとする。失敗後は画面ミラーリングが
+        // 開いたセッションがあれば再利用する。
         Backend::Portal => match since {
             None => Some(
                 portal::shared(None)
@@ -139,10 +139,10 @@ fn permitted(portal: Arc<portal::Portal>) -> Result<Sender, String> {
     }
 }
 
-/// portal がキーボードを許さなかったときのエラー。
+/// `portal` がキーボードを許可しなかったときのエラー。
 const NOT_ALLOWED: &str = "the desktop portal did not allow the keyboard";
 
-/// キーコードを解釈する側の配列。Wayland ではコンポジタの配列を使い、読めなければシステムの設定を使う。
+/// キーコードを解釈する側の配列。Wayland ではコンポジターの配列を使い、読めなければシステム設定を使う。
 fn detect_layout(backend: Option<Backend>) -> Option<(String, String)> {
     match backend {
         Some(Backend::Wlr | Backend::Portal) => {
@@ -152,12 +152,12 @@ fn detect_layout(backend: Option<Backend>) -> Option<(String, String)> {
     }
 }
 
-/// OS キーボードとして報告する配列（内蔵コンポジタも、この配列でキーコードを解釈する）。
+/// OS キーボードとして報告する配列（内蔵コンポジターもこの配列でキーコードを解釈する）。
 pub(super) fn system_layout() -> Option<(String, String)> {
     detect_layout(super::backend().ok())
 }
 
-/// コンポジタの最初の配列の名前とバリアント。配列データベースの読み込みを待つ。
+/// コンポジターの最初の配列名とバリアント。配列データベースの読み込みを待つ。
 fn compositor_layout() -> Option<(String, String)> {
     let description = group_name(&compositor_keymap(SeatKeyboard::Required).ok()?)?;
     let database = keyboard::shared().as_ref().ok()?;
@@ -172,7 +172,7 @@ fn group_name(keymap: &str) -> Option<String> {
         .filter(|name| !name.is_empty())
 }
 
-/// 表示名が `description` の配列。配列データの表示名は、コンポジタが通知する配列の名前と同じ xkeyboard-config の値である。
+/// 表示名が `description` の配列。配列データの表示名は、コンポジターが通知する配列名と同じ `xkeyboard-config` の値。
 fn find_layout(layouts: &[keyboard::Layout], description: &str) -> Option<(String, String)> {
     layouts
         .iter()
@@ -221,15 +221,15 @@ impl os::keyboard::Host for Keyboard {
             layout,
             ..Settings::default()
         };
-        // 内蔵コンポジタのウィンドウにフォーカスがあれば、そこが入力先になる（ホストの表示サーバーには接続しない）。
+        // 内蔵コンポジターのウィンドウにフォーカスがあればそこが入力先になる（ホストの表示サーバーには接続しない）。
         if let Some(window) = super::focus::target() {
             return Settings {
                 foreground: window,
                 ..base
             };
         }
-        // portal はセッションを開くと確認画面を出し、答えるまで戻らない。ここ（監視のスレッド）で開くと、その間は
-        // 内蔵コンポジタのウィンドウへの入力も止まるので、OS へ最初に送るとき（`send`）まで開かない。
+        // `portal` はセッションを開くと確認画面を出し、応答まで戻らない。ここ（監視スレッド）で開くとその間は
+        // 内蔵コンポジターのウィンドウへの入力も止まるため、OS へ最初に送る時点（`send`）まで開かない。
         if matches!(self.backend(), Ok(Backend::Portal))
             && self.link.open.is_none()
             && self.link.failed.is_none()
@@ -256,7 +256,7 @@ impl os::keyboard::Host for Keyboard {
                 num_lock: focus.num_lock,
                 ..base
             },
-            // 入力先は 0（送信不可）のままにする。利用者が許さなかったときは、そうと知らせる（変換した文字も出さない）。
+            // 入力先は0（送信不可）のままにする。ユーザーが許可しなかった場合はその旨を通知する（変換した文字も出さない）。
             Err(error) => Settings {
                 denied: error == NOT_ALLOWED || error == crate::failure::DENIED,
                 error: Some(error),
@@ -288,8 +288,8 @@ impl os::keyboard::Host for Keyboard {
                     Output::Text(text) => {
                         let layout = compositor_xkb();
                         let codes = layout.as_ref().and_then(ctrl_v_codes);
-                        // 貼り付けの Ctrl+V も、同じ wm のキーボードで送る（GNOME の拡張が無くても送れる）。
-                        // 配列から Ctrl と V を引けなければ、コンポジタの手段に頼む。
+                        // 貼り付けの `Ctrl+V` も同じ `wm` のキーボードで送る（GNOME の拡張がなくても送れる）。
+                        // 配列から Ctrl と V を引けなければコンポジターの手段に要求する。
                         let ctrl_v = |w: &mut wm::Keyboard| match codes {
                             Some([ctrl, v]) => wm_ctrl_v(w, ctrl, v),
                             None => host_ctrl_v(PASTE_HOLD, || true).unwrap_or_else(|| {
@@ -308,9 +308,9 @@ impl os::keyboard::Host for Keyboard {
     }
 }
 
-/// 配列に無い文字を含む `text` を、クリップボードを借りて貼り付ける。KWin の fake_input は keysym を送れず、
-/// Mutter の NotifyKeyboardKeysym は配列に無い keysym を、成功を返したまま打たない（GNOME 51 で確認）。
-/// `ctrl_v` は、つないでいるキーボードで `Ctrl+V` を押す。
+/// 配列にない文字を含む `text` をクリップボード経由で貼り付ける。KWin の `fake_input` は keysym を送れず、
+/// Mutter の `NotifyKeyboardKeysym` は配列にない keysym を成功を返したまま入力しない（GNOME 51で確認）。
+/// `ctrl_v` は接続中のキーボードで `Ctrl+V` を押す。
 fn paste_unsent(text: &str, ctrl_v: impl FnOnce() -> super::paste::SendResult) -> io::Result<()> {
     if text.is_empty() {
         return Ok(());
@@ -329,8 +329,8 @@ fn wm_ctrl_v(w: &mut wm::Keyboard, ctrl: u16, v: u16) -> super::paste::SendResul
     if pressed.is_ok() {
         std::thread::sleep(PASTE_HOLD);
     }
-    // 押したキーは、途中で失敗しても離す。要求は応答が遅れただけで KWin に届いていることがあるので、
-    // 押す側が失敗しても両方の解放を送り、1 つ目の解放が失敗しても 2 つ目を送る。
+    // 押したキーは途中で失敗しても離す。要求は応答遅延だけで KWin に届いている可能性があるため、
+    // 押下側が失敗しても両方の解放を送り、1つ目の解放が失敗しても2つ目を送る。
     let released_v = w.key(v, false);
     let released = released_v.and(w.key(ctrl, false));
     pressed.and(released).map_err(SendError::possibly_sent)?;
@@ -340,8 +340,8 @@ fn wm_ctrl_v(w: &mut wm::Keyboard, ctrl: u16, v: u16) -> super::paste::SendResul
 /// 貼り付けの `Ctrl+V` を押したままにする間（ゲームはフレームごとにキーを読む）。
 const PASTE_HOLD: Duration = Duration::from_millis(60);
 
-/// 修飾キーの後に置く間。KWin は、修飾キーの直後のキーを、前の修飾子の状態のまま Wayland のアプリへ送ることがある
-/// （「!」の後の「42」が「$@」になった。10 回に 3 回）。
+/// 修飾キーの後に置く待機時間。KWin は修飾キー直後のキーを前の修飾状態のまま Wayland アプリへ送ることがある
+/// （「!」の後の「42」が「$@」になった。10回に3回）。
 const MODIFIER_SETTLE: Duration = Duration::from_millis(5);
 
 /// [`wm::Keyboard`] で `keys` を送る。
@@ -369,7 +369,7 @@ fn wm_keys(w: &mut wm::Keyboard, keys: &[os::keyboard::KeyEvent]) -> io::Result<
     sent
 }
 
-/// コンポジタの配列。
+/// コンポジターの配列。
 fn compositor_xkb() -> Option<Layout> {
     compositor_keymap(SeatKeyboard::Required)
         .ok()
@@ -397,20 +397,20 @@ struct Focus {
     num_lock: bool,
 }
 
-/// [`compositor_keymap`] が、席にキーボードがあることを求めるか。
+/// [`compositor_keymap`] がシート（`wl_seat`）にキーボードの存在を要求するか。
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum SeatKeyboard {
-    /// 席がキーボードを持たなければ、wl_keyboard を作らずに失敗する。配列が無くても困らない所（配列の名前の検出、
-    /// portal の文字列の送信）で使う。GNOME 51 の mutter は、キーボードの無い席で wl_keyboard を作ると、配列を
-    /// 送ろうとして落ちる。
+    /// シート（`wl_seat`）がキーボードを持たなければ `wl_keyboard` を作らず失敗する。配列が不要な箇所（配列名の検出、
+    /// `portal` での文字列送信）で使う。GNOME 51の Mutter は、キーボードのないシート（`wl_seat`）で `wl_keyboard` を作ると配列を
+    /// 送ろうとしてクラッシュする。
     Required,
-    /// 席がキーボードを持たなくても、wl_keyboard を作って配列を読む。wlroots の仮想キーボードは配列が要り、
-    /// wlroots はキーボードの無い席でも配列を送る。
+    /// シート（`wl_seat`）がキーボードを持たなくても `wl_keyboard` を作って配列を読む。wlroots の仮想キーボードは配列が必要で、
+    /// wlroots はキーボードのないシート（`wl_seat`）でも配列を送る。
     Optional,
 }
 
-/// コンポジタの配列（wl_keyboard.keymap）。フォーカスが無くても、wl_keyboard を作ると届く。席がキーボードを持たない
-/// ときの扱いは `keyboard`（[`SeatKeyboard`]）で決める。
+/// コンポジターの配列（`wl_keyboard.keymap`）。フォーカスがなくても `wl_keyboard` を作ると届く。シート（`wl_seat`）がキーボードを持たない
+/// 場合の扱いは `keyboard`（[`SeatKeyboard`]）で決める。
 fn compositor_keymap(keyboard: SeatKeyboard) -> Result<String, String> {
     let conn = Connection::connect_to_env().map_err(|e| e.to_string())?;
     let mut queue = conn.new_event_queue();
@@ -419,7 +419,7 @@ fn compositor_keymap(keyboard: SeatKeyboard) -> Result<String, String> {
     let mut state = WlrState::default();
     queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
     let seat = state.seat.clone().ok_or("the compositor has no seat")?;
-    // 席を結んだ後の往復で、席の能力が届く。
+    // シート（`wl_seat`）をバインドした後のラウンドトリップで能力が届く。
     if state.seat_keyboard.is_none() {
         queue.roundtrip(&mut state).map_err(|e| e.to_string())?;
     }
@@ -448,7 +448,7 @@ pub(super) struct X11 {
     max: u8,
     per: u8,
     keysyms: Vec<u32>,
-    /// 配列に無い文字を割り当てた空きのキーコード（割り当ては残し、同じ文字に使い回す）。
+    /// 配列にない文字を割り当てた空きのキーコード（割り当ては残し、同じ文字に再利用する）。
     assigned: HashMap<u32, u8>,
     spare: Vec<u8>,
     active: xproto::Atom,
@@ -531,7 +531,7 @@ impl X11 {
             .and_then(|r| r.value32().and_then(|mut v| v.next()))
             .filter(|&w| w != 0)
             .or_else(|| {
-                // ウィンドウマネージャが無ければ、入力のフォーカスを入力先とする。
+                // ウィンドウマネージャーがなければ入力フォーカスを入力先とする。
                 let focus = self.conn.get_input_focus().ok()?.reply().ok()?.focus;
                 (focus > 1).then_some(focus)
             })
@@ -569,7 +569,7 @@ impl X11 {
         Ok(())
     }
 
-    /// 配列に無い文字を、空きのキーコードに割り当てる（空きが尽きたら最も古い割り当てを使い回す）。
+    /// 配列にない文字を空きのキーコードに割り当てる（空きが尽きたら最も古い割り当てを再利用する）。
     fn assign(&mut self, keysym: u32) -> io::Result<u8> {
         if let Some(&k) = self.assigned.get(&keysym) {
             return Ok(k);
@@ -577,7 +577,7 @@ impl X11 {
         let Some(keycode) = self.spare.pop() else {
             return Err(io::Error::other("X11: no free keycode for the character"));
         };
-        // 使い終えた番号は先頭へ戻し、尽きたら最も古いものから使い回す。
+        // 使い終えた番号は先頭へ戻し、尽きたら最も古いものから再利用する。
         self.spare.insert(0, keycode);
         self.assigned.retain(|_, k| *k != keycode);
         let syms = vec![keysym; self.per.max(1) as usize];
@@ -702,16 +702,16 @@ const CAPS_LOCK: (u16, u32) = (58, 1 << 1);
 #[derive(Default)]
 struct WlrState {
     seat: Option<wl_seat::WlSeat>,
-    /// 席がキーボードを持つ（wl_seat.capabilities。届くまでは `None`）。
+    /// シート（`wl_seat`）がキーボードを持つ（`wl_seat.capabilities`。届くまでは `None`）。
     seat_keyboard: Option<bool>,
     manager: Option<manager::ZwpVirtualKeyboardManagerV1>,
-    /// コンポジタの配列（wl_keyboard.keymap）。
+    /// コンポジターの配列（`wl_keyboard.keymap`）。
     keymap: Option<String>,
 }
 
-/// 配列で `Ctrl+V` を出すキーコード (evdev、左 Ctrl と v、段なし) の組。どちらかが段なしで出せなければ `None`。
-/// 左 Ctrl は evdev 29 のキーにあり、v は Caps Lock や修飾キーの位置にはないものに限る
-/// (別のキーに割り当てられた Ctrl や、修飾キーの位置にある v では、送る側の修飾子の扱いと合わないため)。
+/// 配列で `Ctrl+V` を出すキーコード（evdev、左 Ctrl と `v`、段なし）のペア。どちらかが段なしで出せなければ `None`。
+/// 左 Ctrl は evdev 29のキーにあり、`v` は Caps Lock や修飾キーの位置にないものに限る
+/// （別のキーに割り当てられた Ctrl や修飾キー位置の `v` では、送信側の修飾子の扱いと合わないため）。
 pub(super) fn ctrl_v_codes(layout: &Layout) -> Option<[u16; 2]> {
     let (Some((ctrl @ 29, 0)), Some((v, 0))) =
         (layout.find(CONTROL_L), layout.find(u32::from('v')))
@@ -724,7 +724,7 @@ pub(super) fn ctrl_v_codes(layout: &Layout) -> Option<[u16; 2]> {
     Some([ctrl, v])
 }
 
-/// コンポジタの配列 (wl_keyboard.keymap) から `Ctrl+V` のキーコードを得る。配列が読めなければ `None`。
+/// コンポジターの配列（`wl_keyboard.keymap`）から `Ctrl+V` のキーコードを得る。配列が読めなければ `None`。
 pub(super) fn compositor_ctrl_v_codes() -> Option<[u16; 2]> {
     let layout = Layout::parse(&compositor_keymap(SeatKeyboard::Required).ok()?)?;
     ctrl_v_codes(&layout)
@@ -746,9 +746,9 @@ key <AB08> {[ v ]};\n\
 };\n\
 };\n";
 
-/// ホストのフォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタが許可の確認なしで送れるなら
-/// （[`wm::chord`]。GNOME の拡張、KWin の fake_input）それを使い、wlroots 系では仮想キーボードで送る。
-/// どちらも無ければ `None`（呼び出し側が XTest か portal で送る）。送る直前に `focused` を確かめる。
+/// ホストのフォーカスがある先へ `Ctrl+V` を `hold` の間押す。コンポジターが許可の確認なしで送れる場合
+/// （[`wm::chord`]。GNOME の拡張、KWin の `fake_input`）はそれを使い、wlroots 系では仮想キーボードで送る。
+/// どちらもなければ `None`（呼び出し側が XTest か `portal` で送る）。送る直前に `focused` を確認する。
 pub(super) fn host_ctrl_v(
     hold: Duration,
     focused: impl FnOnce() -> bool,
@@ -770,9 +770,9 @@ pub(super) fn host_ctrl_v(
     }
 }
 
-/// wlroots 系の仮想キーボードで、フォーカスのある所へ `Ctrl+V` を `hold` のあいだ押す。コンポジタの配列に
-/// （修飾キー無しで）出せる `Ctrl` と `v` があればそのキーを使い、無ければ標準の US 配列に上げ替えて
-/// そのキーを送り、終わったら元の配列に戻す。
+/// wlroots 系の仮想キーボードで、フォーカスがある先へ `Ctrl+V` を `hold` の間押す。コンポジターの配列に
+/// （修飾キーなしで）出せる `Ctrl` と `v` があればそのキーを使い、なければ標準の US 配列に切り替えて
+/// そのキーを送り、完了後に元の配列へ戻す。
 pub(super) fn ctrl_v_wayland(
     hold: Duration,
     focused: impl FnOnce() -> bool,
@@ -786,7 +786,7 @@ struct Wlr {
     conn: Connection,
     queue: EventQueue<WlrState>,
     keyboard: virtual_keyboard::ZwpVirtualKeyboardV1,
-    /// コンポジタの配列（キーはこの配列で送る）。
+    /// コンポジターの配列（キーはこの配列で送る）。
     system: String,
     /// 押している修飾キー（evdev）と、Caps Lock の状態。
     held: Vec<u16>,
@@ -888,7 +888,7 @@ no_events!(
     virtual_keyboard::ZwpVirtualKeyboardV1
 );
 
-/// 配列の文字列を、コンポジタへ渡す memfd にする（NUL で終える）。
+/// 配列文字列をコンポジターへ渡す `memfd` にする（NUL 終端）。
 fn keymap_fd(keymap: &str) -> io::Result<(std::os::fd::OwnedFd, u32)> {
     let fd = fs::memfd_create(c"keymap", fs::MemfdFlags::CLOEXEC)?;
     let mut file = std::fs::File::from(fd);
@@ -1009,8 +1009,8 @@ impl Wlr {
         focused: impl FnOnce() -> bool,
     ) -> super::paste::SendResult {
         use super::paste::SendError;
-        // 配列に無いときは、evdev の 29（左 Ctrl）と 47（v のキー）を出す配列に上げ替える。
-        // キーが数個だけの配列では GTK の入力欄が Ctrl+V に気付けないことがあるので、標準の US 配列を上げる。
+        // 配列にないときは evdev の29（左 Ctrl）と47（`v` のキー）を出す配列に切り替える。
+        // キーが数個だけの配列では GTK の入力欄が `Ctrl+V` を認識できないことがあるため、標準の US 配列を使う。
         let (ctrl, v) = match chord {
             Some([ctrl, v]) => (ctrl, v),
             None => {
@@ -1044,7 +1044,7 @@ impl Wlr {
         sent
     }
 
-    /// 送ったキーをコンポジタへ届け、処理されるのを待つ。
+    /// 送ったキーをコンポジターへ送信し、処理完了を待つ。
     fn flush_keys(&mut self) -> io::Result<()> {
         self.conn.flush().map_err(io::Error::other)?;
         self.queue
@@ -1127,7 +1127,7 @@ mod tests {
         assert_eq!(layout.find(u32::from('v')), Some((47, 0)));
     }
 
-    /// 表示サーバーに接続できないときも、配列の表示は出し、送信先は 0（送信不可）にして原因を伝える。
+    /// 表示サーバーに接続できないときも配列表示は出し、送信先は0（送信不可）にして原因を伝える。
     #[test]
     fn settings_report_the_layout_and_the_reason_input_is_unavailable() {
         use os::keyboard::Host as _;
@@ -1167,7 +1167,7 @@ mod tests {
             )
         };
         let layout = |symbols: &str| Layout::parse(&keymap(symbols)).unwrap();
-        // 標準の配列 (evdev の左 Ctrl は 29、V の位置は 47)。
+        // 標準の配列（evdev の左 Ctrl は29、`v` の位置は47）。
         assert_eq!(
             ctrl_v_codes(&layout(
                 "key <LCTL> { [ Control_L ] }; key <AB04> { [ v ] };"

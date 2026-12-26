@@ -1,8 +1,8 @@
 //! アプリ終了確認ダイアログ（[`QuitDialog`]）。ダッシュボードのメニュー、セットアップの初期画面、アップデートから起動する。
 //!
-//! nyaw の中のコンポジタで他のアプリが動いていれば（`desktop::embedded_apps`。Linux だけ）、それらを一覧にして、一緒に
-//! 終了するかを確認する。了承されたら 1 つずつ閉じるよう頼む。閉じないアプリが残ったら、ボタンを強制終了に替える。
-//! 「強制終了」は 1 回押すと実行する（失う内容は説明に出す）。閉じない理由（未保存の内容など）は nyaw からは分からないので、表示しない。
+//! nyaw の中のコンポジターで他のアプリが動いていれば（`desktop::embedded_apps`。Linux だけ）、それらを一覧にして、一緒に
+//! 終了するかを確認する。了承されたら1つずつ閉じるよう要求する。閉じないアプリが残ったら、ボタンを強制終了に替える。
+//! 「強制終了」は1回押すと実行する（失う内容は説明に出す）。閉じない理由（未保存の内容など）は nyaw からは分からないので、表示しない。
 
 use std::{
     collections::{BTreeSet, HashMap},
@@ -19,9 +19,9 @@ use kernel::{PanelCommand, PanelId, Vec2};
 
 use crate::{PanelControl, PanelSpec};
 
-/// 閉じるよう頼んでから、閉じないアプリとみなすまでの時間。
+/// 閉じるよう要求してから、閉じないアプリとみなすまでの時間。
 const CLOSE_WAIT: Duration = Duration::from_secs(5);
-/// 閉じるよう頼んだ後にダイアログが出ても、この間は閉じるのを待つ（すぐ消えるダイアログがある）。
+/// 閉じるよう要求した後にダイアログが出ても、この間は閉じるのを待つ（すぐ消えるダイアログがある）。
 const DIALOG_WAIT: Duration = Duration::from_secs(1);
 /// 強制終了で SIGTERM を送ってから SIGKILL を送るまでの時間。SIGKILL の後も同じだけ待つ。
 const KILL_WAIT: Duration = Duration::from_secs(3);
@@ -29,7 +29,7 @@ const KILL_WAIT: Duration = Duration::from_secs(3);
 const TICK: Duration = Duration::from_millis(100);
 /// 一覧のうち、スクロールせずに見える行の数。
 const ROWS: usize = 4;
-/// 一覧の 1 行の高さ（px。文字の倍率が 1 のとき）。
+/// 一覧の1行の高さ（px。文字の倍率が1のとき）。
 const ROW_HEIGHT: f32 = 56.0;
 /// 一覧の「開く」ボタンの高さ（px。ダイアログの下のボタンより小さくする）。
 const OPEN_HEIGHT: f32 = 32.0;
@@ -38,7 +38,7 @@ const OPEN_HEIGHT: f32 = 32.0;
 pub type ShowApp = std::rc::Rc<dyn Fn(String, &mut App)>;
 
 /// 終了ダイアログの一覧の「開く」で、nyaw の中のアプリ（識別子は [`EmbeddedApp::id`]）のウィンドウを独立したパネルで
-/// 開く処理（ダッシュボードが登録する）。利用者はそのパネルで保存したり閉じたりする。
+/// 開く処理（ダッシュボードが登録する）。ユーザーはそのパネルで保存したり閉じたりする。
 pub struct ShowEmbeddedApp(pub ShowApp);
 
 impl gpui::Global for ShowEmbeddedApp {}
@@ -50,26 +50,26 @@ enum Step {
     Terminate(String),
     Kill(String),
     Wait,
-    /// 頼めるアプリは残っていない。
+    /// 要求できるアプリは残っていない。
     Done,
 }
 
-/// 閉じるよう頼んで、結果を待っているアプリ。
+/// 閉じるよう要求して、結果を待っているアプリ。
 #[derive(Debug)]
 struct Current {
     id: String,
     since: Instant,
-    /// 頼んだ時点のダイアログの数。
+    /// 要求した時点のダイアログの数。
     dialogs: usize,
     killed: bool,
 }
 
-/// アプリを 1 つずつ終了させる手順。画面と OS から切り離して、状態の変化だけを持つ。
+/// アプリを1つずつ終了させる手順。画面と OS から切り離して、状態の変化だけを持つ。
 #[derive(Debug, Default)]
 struct Sequence {
-    /// 閉じるよう頼んでも閉じなかったアプリ。
+    /// 閉じるよう要求しても閉じなかったアプリ。
     refused: BTreeSet<String>,
-    /// 利用者が強制終了を了承したアプリ。
+    /// ユーザーが強制終了を了承したアプリ。
     forced: BTreeSet<String>,
     /// 強制終了もできなかったアプリ。nyaw の終了で表示先を失う。
     gave_up: BTreeSet<String>,
@@ -145,7 +145,7 @@ pub type QuitDialogBuild =
 
 /// アプリ終了確認ダイアログの起動仕様。表示方法（[`PanelSpec::spawn`] / [`PanelSpec::child`] と配置位置）は
 /// `open` が指定されたファクトリで決定する。サイズはテキストと一覧に合わせ、ナビゲーションバーは付けない（応答後に閉じる
-/// ダイアログ）。`then` は、利用者が了承し、nyaw の中のアプリがすべて終了した後に呼ぶ（終了なら [`quit_app`]）。
+/// ダイアログ）。`then` は、ユーザーが了承し、nyaw の中のアプリがすべて終了した後に呼ぶ（終了なら [`quit_app`]）。
 pub fn quit_dialog(
     window: &Window,
     cx: &App,
@@ -200,9 +200,9 @@ pub struct QuitDialog {
     panel: PanelId,
     then: fn(&mut App),
     apps: Vec<EmbeddedApp>,
-    /// アプリのアイコンの画像（一覧に出たときに 1 回だけ変換する）。
+    /// アプリのアイコンの画像（一覧に出たときに1回だけ変換する）。
     icons: HashMap<String, Option<Arc<RenderImage>>>,
-    /// パネルに頼んだ高さ（px。まだ頼んでいなければ `None`）。
+    /// パネルに要求した高さ（px。まだ要求していなければ `None`）。
     height: Option<u32>,
     sequence: Sequence,
     phase: Phase,
@@ -262,7 +262,7 @@ impl QuitDialog {
                 self.sequence
                     .refused
                     .retain(|id| apps.iter().any(|a| a.id == *id));
-                // 利用者がアプリの画面で保存して閉じたら、普通の確認に戻る。
+                // ユーザーがアプリの画面で保存して閉じたら、普通の確認に戻る。
                 if self.sequence.refused.is_empty() {
                     (self.sequence, self.phase) = (Sequence::default(), Phase::Ask);
                 }

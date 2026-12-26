@@ -1,6 +1,6 @@
 //! 見た目の確認用: nyaw の入力欄のキーボード（候補欄、広げた候補、地球儀の一覧を開いた状態）と、設定のキーボードの画面、キーボードの一覧、足す言語、
 //! 足すキーボード、変換エンジンの設定、ユーザー辞書の各画面を、ダーク（英語）とライト（日本語）で実 GPU で描画し、`target/tmp/look-keyboards-*.bmp` に書き出す。
-//! 一覧を開くとキーボードの絵が変わることだけを検査する。
+//! 一覧を開くとキーボードの画像が変わることだけを検査する。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -45,8 +45,8 @@ fn convert(window: gpui::AnyWindowHandle, state: State, cx: &mut gpui::App) {
         std::mem::take(&mut cx.default_global::<PanelControl>().requests)
     });
     let requests = requests.unwrap();
-    // 前の欄の入力を終える依頼には、エンジンの代わりに終えたと答える。答えるまで、前の欄は後から届く結果を待ち、その間の
-    // 打鍵を後回しにする。
+    // 前の欄の入力を終える要求には、エンジンの代わりに終えたと答える。答えるまで、前の欄は後から届く結果を待ち、その間の
+    // キー入力を後回しにする。
     thread_local!(static LAST: std::cell::Cell<Option<u64>> = const { std::cell::Cell::new(None) });
     for request in &requests {
         if let (kernel::Request::Ime(Command::End { serial }), Some(session)) =
@@ -100,7 +100,7 @@ fn kanji() -> State {
         "かんじの長い候補は省略せずに並べる",
     ];
     let words: Vec<_> = words.iter().cycle().take(90).collect();
-    // 説明（mozc の annotation）は、候補の右下に小さく出る。
+    // 説明（Mozc の annotation）は、候補の右下に小さく出る。
     let note = |w: &str| match w {
         "ｶﾝｼﾞ" => "半角",
         "ＫＡＮＪＩ" => "全角",
@@ -278,7 +278,7 @@ pub fn main() {
                     }
                     if name == "expanded" {
                         cx.update(|cx| convert(window, State::default(), cx));
-                        // 次の押す前に描き直させる。直前に描いた木で押す先が決まるので、広げた候補が残っていると、地球儀の
+                        // 次の押下の前に再描画させる。直前に描画した UI ツリーで押下先が決まるため、広げた候補が残っていると、地球儀の
                         // キーではなく背面の板を押してしまう。
                         cx.background_executor()
                             .timer(Duration::from_millis(300))
@@ -298,7 +298,7 @@ pub fn main() {
         save(frame, &format!("target/tmp/look-keyboards-{name}.bmp"));
     }
     for theme in 0..2 {
-        // 1 枚目が、何も開いていないキーボード。後の 3 枚は、候補か一覧を出したもの。
+        // 1枚目が、何も開いていないキーボード。後の3枚は、候補か一覧を出したもの。
         let shots = &shots[theme * 10..][..10];
         for (name, shot) in &shots[7..] {
             assert!(shots[0].1.rgba != shot.rgba, "{name} changes nothing");

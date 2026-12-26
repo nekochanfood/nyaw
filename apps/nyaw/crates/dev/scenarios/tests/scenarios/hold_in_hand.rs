@@ -189,7 +189,7 @@ fn a_held_panel_follows_only_the_grabbing_controller_until_detached(cx: &mut Tes
         "手に装着中は HMD 方向を考慮しない"
     );
 
-    // 右手で掴んでロール・ピッチ回転させると、HMD 方向を向かずコントローラの回転にだけ従う。
+    // 右手でグラブしてロール・ピッチ回転させると、HMD 方向を向かずコントローラーの回転にだけ従う。
     let res = kit.kernel.panel(OWNER).resolution;
     let center = Vec2::new(res.0 as f32, res.1 as f32) / 2.0;
     kit.panel(OWNER)

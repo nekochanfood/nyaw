@@ -8,7 +8,7 @@ pub(crate) const NAV_BAR_PX: (u32, u32) = (
     design::components::NAV_BAR_HEIGHT as u32 + 2 * design::components::PANEL_MARGIN as u32,
 );
 
-/// ナビゲーションバーの頭部から 1m 先での幅（m）。帯の高さがツールチップの 2 倍に見える縮尺。
+/// ナビゲーションバーの頭部から 1m 先での幅（m）。帯の高さがツールチップの2倍に見える縮尺。
 /// オーバーレイ層が距離に比例して拡大するため、距離によらず見た目のサイズは一定。
 pub(crate) const NAV_BAR_M: f32 = NAV_BAR_PX.0 as f32 * 2.0 * design::components::TOOLTIP_HEIGHT_M
     / design::components::NAV_BAR_HEIGHT;
@@ -60,7 +60,7 @@ struct Retitled(std::collections::HashMap<PanelId, gpui::SharedString>);
 impl gpui::Global for Retitled {}
 
 /// パネル `owner` のナビゲーションバーのタイトルを `text` に差し替える（[`PanelSpec::titled_text`] で開いたタイトルを、
-/// 配信の切り替えなどで実行時に変える）。バーは次のフレームで描き直す。
+/// ミラーリングの切り替えなどで実行時に変える）。バーは次のフレームで再描画する。
 pub fn retitle(owner: PanelId, text: impl Into<gpui::SharedString>, cx: &mut App) {
     cx.default_global::<Retitled>().0.insert(owner, text.into());
     if let Some(&bar) = cx.default_global::<PanelControl>().nav_bars.get(&owner) {
@@ -96,18 +96,18 @@ pub(crate) struct NavBar {
     /// 右端の閉じるボタンを最小化ボタンに置き換える。
     pub(crate) minimize: Option<Minimize>,
     pub(crate) source_minimize: Option<Minimize>,
-    /// 閉じるボタンで、配信しているウィンドウを閉じるようアプリに頼む（[`PanelCommand::CloseSource`]）。
+    /// 閉じるボタンで、ミラーリングしているウィンドウを閉じるようアプリに要求する（[`PanelCommand::CloseSource`]）。
     pub(crate) close_source: bool,
     /// 展開度（0 = 線、1 = 帯）と、目標値・アニメーション状態。
     pub(crate) open: design::animation::Transition,
-    /// 持ち主に送った、掴めなくする・入力を止める状態（[`attach::hold`]）。
+    /// 持ち主に送った、グラブ不可・入力停止の状態（[`attach::hold`]）。
     pub(crate) held: attach::Held,
 }
 
 impl Render for NavBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let now = design::drive::now();
-        // 案内がこのバーのボタンを説明している間は、指していなくても広げておく（畳んだ線の上に輪を描かない）。
+        // 案内がこのバーのボタンを説明している間は、指していなくても広げておく（畳んだ線の上にリングを描かない）。
         let shown = crate::tour::lights(self.id, cx);
         // ポイント状態は `sync_panel` が状態に書き込み、変更時にこのバーを再描画する。
         let state = cx
@@ -173,7 +173,7 @@ impl Render for NavBar {
         } else {
             PanelCommand::Close
         };
-        // 「…」は左端。ほかのボタンは右寄せで、閉じるボタンの左に、左から OS キーボードトグル・配信元最小化ボタンの順に配置。
+        // 「…」は左端。ほかのボタンは右寄せで、閉じるボタンの左に、左から OS キーボードトグル・キャプチャー元最小化ボタンの順に配置。
         let beside_close = self.source_minimize.clone().map(|minimize| {
             design::components::icon_button(
                 &theme,

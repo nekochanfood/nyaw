@@ -35,7 +35,7 @@ fn vulkan() -> (Option<String>, String) {
         return fallback;
     };
     let devices = unsafe { instance.enumerate_physical_devices() }.unwrap_or_default();
-    // 外付け・内蔵より先に単体 GPU を選ぶ（ノートPC で描画に使うのはそちらことが多い）。
+    // 外付け・内蔵より先に単体 GPU を選ぶ（ノート PC で描画に使うのはそちらことが多い）。
     let rank = |t: ash::vk::PhysicalDeviceType| match t {
         ash::vk::PhysicalDeviceType::DISCRETE_GPU => 3,
         ash::vk::PhysicalDeviceType::INTEGRATED_GPU => 2,

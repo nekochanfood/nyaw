@@ -5,8 +5,8 @@ use kernel::{Parent, Pointer, Subsystems};
 
 const GRAB: &[(&str, f32)] = &[("squeeze/value", 1.0)];
 
-/// バー（0 番）の上端に、はめられる画面（1 番。0.4 × 0.3m）がはまっている組。画面は目の高さの正面 1m に立つ。
-/// `nav_bar` なら、画面にナビゲーションバー（2 番）を付ける。
+/// バー（0番）の上端に、ドッキング可能なパネル（1番。0.4 × 0.3m）がドッキングしているペア。パネルは目の高さの正面 1m に立つ。
+/// `nav_bar` なら、パネルにナビゲーションバー（2番）を付ける。
 fn docked(nav_bar: bool) -> (Subsystems<MockBackend>, Overlay) {
     let (mut vr, mut ov) = setup();
     // バーは低く（影の余白が画面の中心に重ならない）。
@@ -75,19 +75,19 @@ fn aim_at(point: Vec3) -> Pose {
     )
 }
 
-/// 掴んだまま `to` の方へ手を向け、落ち着くまで待つ。
+/// グラブしたまま `to` の方へ手を向け、収束するまで待つ。
 fn pull_to(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, to: Vec3) {
     controller(vr, aim_at(to), GRAB);
     settle(vr, ov);
 }
 
-/// 手を離して落ち着くまで待つ（向きはそのまま）。
+/// 手を離して収束するまで待つ（向きはそのまま）。
 fn release(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, to: Vec3) {
     controller(vr, aim_at(to), &[]);
     settle(vr, ov);
 }
 
-/// 画面（1 番）を外して、はまる所から横へ離れた所（頭から 1m）に置く。その場所を返す。
+/// パネル（1番）を外して、スロットから横へ離れた所（頭から1m）に置く。その場所を返す。
 fn undock_aside(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) -> Vec3 {
     ov.set_parent(&mut vr.backend, 1, None);
     let away = Vec3::new(0.6f32.sin(), 0.0, -0.6f32.cos());
@@ -195,7 +195,7 @@ fn a_free_screen_is_drawn_in_catches_and_docks_when_let_go() {
         "{got}"
     );
     assert_eq!(hint(&mut ov), Some(DockHint::Attach));
-    // さらに近づけると吸い付いてはまる所に収まり、離せばはまると分かる一行になる（離すまでは、まだはまっていない）。
+    // さらに近づけると吸着してスロットに収まり、離すとドッキングすると分かる1行になる（離すまでは、まだドッキングしていない）。
     let close = slot.position + Vec3::X * 0.05;
     pull_to(&mut vr, &mut ov, close);
     assert!(ov.panel(1).pose.position.abs_diff_eq(slot.position, 1e-4));
@@ -204,7 +204,7 @@ fn a_free_screen_is_drawn_in_catches_and_docks_when_let_go() {
     assert!(ov.panel(1).parent.is_none());
     assert!(ov.take_dock_changes().is_empty());
     assert_eq!(ov.take_dock_snaps(), vec![(1, true)]);
-    // 離すとはまる（吸い付いたのは離す前なので、吸い付きとしては入らない）。
+    // 離すとドッキングする（吸着したのは離す前なので、吸着としては入らない）。
     release(&mut vr, &mut ov, close);
     let p = ov.panel(1);
     assert_eq!(p.parent, Some(slot_parent()));
@@ -213,11 +213,11 @@ fn a_free_screen_is_drawn_in_catches_and_docks_when_let_go() {
     assert!(ov.take_dock_snaps().is_empty());
 }
 
-/// 掴んだまま吸い付いた画面のナビゲーションバーは、離すのを待たずに固定の大きさになり、抜ければ距離に比例に戻る。
+/// グラブしたまま吸着したパネルのナビゲーションバーは、離すのを待たずに固定の大きさになり、抜ければ距離に比例に戻る。
 #[test]
 fn the_nav_bar_switches_scaling_as_the_held_screen_catches_and_pops_out() {
     let (mut vr, mut ov) = docked(true);
-    // 頭を 1m 下げて、固定（1m 先の大きさ 0.2m）と距離に比例（約 2 倍）を見分ける。
+    // 頭を 1m 下げて、固定（1m 先の大きさ 0.2m）と距離に比例（約2倍）を判定する。
     vr.backend.frame.hmd.position = Vec3::Z;
     let slot = ov.panel(1).pose.position;
     let away = undock_aside(&mut vr, &mut ov);
@@ -233,7 +233,7 @@ fn the_nav_bar_switches_scaling_as_the_held_screen_catches_and_pops_out() {
     assert!(free > 0.35, "{free}");
 }
 
-/// 見えている画面を手で吸い付けて離したときは、吸い付いたときだけ鳴らさせ、離してはまったときは鳴らさせない。
+/// 見えているパネルを手で吸着させて離したときは、吸着したときだけ鳴らさせ、離してドッキングしたときは鳴らさせない。
 #[test]
 fn a_drawn_screen_caught_by_hand_announces_only_the_catch() {
     let (mut vr, mut ov) = docked(false);
@@ -342,7 +342,7 @@ fn a_slot_that_disappears_while_the_screen_is_held_stops_pulling_it() {
     let away = undock_aside(&mut vr, &mut ov);
     controller(&mut vr, aim_at(away), GRAB);
     ov.tick(&mut vr);
-    // はまる所に吸い付かせてから、掴んだままダッシュボードを閉じる。
+    // スロットに吸着させてから、グラブしたままダッシュボードを閉じる。
     let close = slot.position + Vec3::X * 0.05;
     pull_to(&mut vr, &mut ov, close);
     assert_eq!(hint(&mut ov), Some(DockHint::Release));
@@ -352,13 +352,13 @@ fn a_slot_that_disappears_while_the_screen_is_held_stops_pulling_it() {
     assert_eq!(hint(&mut ov), None);
     let got = ov.panel(1).pose.position;
     assert!(got.abs_diff_eq(close.normalize(), 0.01), "{got}");
-    // 開き直すと、また吸い付く。
+    // 開き直すと、また吸着する。
     ov.set_hidden(&mut vr.backend, 0, false);
     settle(&mut vr, &mut ov);
     assert_eq!(hint(&mut ov), Some(DockHint::Release));
 }
 
-/// 見本のパネル（右手）を足す。
+/// プレビューのパネル（右手）を足す。
 fn add_ghost(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) -> PanelId {
     let ghost = ov
         .add_panel(
@@ -373,7 +373,7 @@ fn add_ghost(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) -> PanelId {
     ghost
 }
 
-/// 見本の絵（今の解像度）が届いたことにする。
+/// プレビューの画像（今の解像度）が届いたことにする。
 fn draw_ghost(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, ghost: PanelId) {
     let (w, h) = ov.panel(ghost).resolution;
     ov.submit(&mut vr.backend, ghost, w, h, &vec![0; (w * h * 4) as usize]);
@@ -383,7 +383,7 @@ fn draw_ghost(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, ghost: PanelId
 fn the_ghost_frames_the_slot_without_moving_and_waits_for_its_picture() {
     let (mut vr, mut ov) = docked(true);
     let ghost = add_ghost(&mut vr, &mut ov);
-    // 起動時の絵（前の大きさ）は届いていても、掴んだ画面に合わせた絵が届くまでは出さない（前の絵を一瞬見せない）。
+    // 起動時の画像（前の大きさ）は届いていても、グラブしたパネルに合わせた画像が届くまでは出さない（前の画像を一瞬見せない）。
     draw_ghost(&mut vr, &mut ov, ghost);
     ov.tick(&mut vr);
     assert!(!vr.backend.overlays[ghost].visible);
@@ -399,7 +399,7 @@ fn the_ghost_frames_the_slot_without_moving_and_waits_for_its_picture() {
     std::thread::sleep(std::time::Duration::from_millis(20));
     ov.tick(&mut vr);
     assert!(vr.backend.overlays[ghost].visible);
-    // 地の縁より少し外まで、帯の分だけ上に伸び、Z ファイティングしないよう少し奥にある。
+    // 背景の縁より少し外まで、帯の分だけ上に伸び、Z ファイティングしないよう少し奥にある。
     let margin = design::PANEL.margin * 0.3 / 300.0;
     let rect = Vec2::new(0.4, 0.3) - Vec2::splat(2.0 * margin)
         + Vec2::splat(2.0 * design::PANEL.frame_pad / 1000.0);
@@ -409,7 +409,7 @@ fn the_ghost_frames_the_slot_without_moving_and_waits_for_its_picture() {
         (rect.x * 1000.0).round() as u32,
         (rect.y * 1000.0).round() as u32 + DOCK_HINT_PX,
     );
-    // 引いている間も、抜けて上下・左右に動かしている間も、見本は動かない（外れたナビゲーションバーの大きさに釣られない）。
+    // 引いている間も、抜けて上下・左右に動かしている間も、プレビューは動かない（外れたナビゲーションバーの大きさに釣られない）。
     // 画面がはまる所から遠ざかるとフェードアウトし、近づくとフェードインする。濃さは距離で変えない（近いか遠いかの二択）。
     // 境目の辺り（0.5m）では、それまでの見え方のまま（行き来しない）。
     for (to, near) in [
@@ -454,7 +454,7 @@ fn the_ghost_frames_the_slot_without_moving_and_waits_for_its_picture() {
     assert!(!vr.backend.overlays[ghost].visible);
 }
 
-/// 同じ画面を掴み直すと見本の大きさは変わらず、UI 層は同じ絵を送り直さない。それでも、届いている絵で見本を出す。
+/// 同じパネルをグラブし直すとプレビューの大きさは変わらず、UI 層は同じ画像を送り直さない。それでも、届いている画像でプレビューを出す。
 #[test]
 fn regrabbing_shows_the_ghost_again_without_a_new_picture() {
     let (mut vr, mut ov) = docked(false);
@@ -466,7 +466,7 @@ fn regrabbing_shows_the_ghost_again_without_a_new_picture() {
     let wait = |m: Motion| {
         std::thread::sleep(std::time::Duration::from_millis(m.duration_ms() + 50));
     };
-    // `faded` が真なら、離して見本が消えきってから掴み直す。偽なら、消えかけている間に素早く掴み直す。
+    // `faded` が `true` なら、離してプレビューが消えきってからグラブし直す。`false` なら、消えかけている間に素早くグラブし直す。
     for faded in [false, true, false] {
         ov.tick(&mut vr);
         wait(Motion::Enter);
@@ -490,8 +490,8 @@ fn regrabbing_shows_the_ghost_again_without_a_new_picture() {
     }
 }
 
-/// 手に持った画面を掴んでダッシュボードへ運ぶ間、はまる所と見本ははめた後の大きさ（等倍の空間）で決まる: 吸い付いた位置の
-/// まま、離すと見本どおりの大きさではまる。
+/// 手に持ったパネルをグラブしてダッシュボードへ運ぶ間、スロットとプレビューはドッキング後の大きさ（等倍の空間）で決まる: 吸着した位置の
+/// まま、離すとプレビューどおりの大きさでドッキングする。
 #[test]
 fn a_held_screen_previews_and_lands_at_its_dock_size() {
     let (mut vr, mut ov) = docked(false);
@@ -527,7 +527,7 @@ fn a_held_screen_previews_and_lands_at_its_dock_size() {
         "{held} {}",
         slot.position
     );
-    // 見本ははめた後の面より大きい。
+    // プレビューはドッキング後の面より大きい。
     let hands = &magnet(&mut ov).hands;
     let (_, width) = hands[&Hand::Right].ghost.at.unwrap();
     assert!(width > size.x * 0.9, "{width} {size}");
@@ -543,10 +543,10 @@ fn a_held_screen_previews_and_lands_at_its_dock_size() {
     assert!(got.abs_diff_eq(slot.position, 1e-3), "{got}");
 }
 
-/// 動きを止めている間は、吸い付いても行き過ぎる動きを付けず、その場ではまる所へ移る。
+/// 動きを止めている間は、吸着しても行き過ぎるアニメーションを付けず、その場でスロットへ移る。
 #[test]
 fn reduced_motion_catches_a_screen_in_one_tick() {
-    // 手を近づけていき、吸い付いた tick で画面がはまる所からどれだけ離れているか。
+    // 手を近づけていき、吸着した tick でパネルがスロットからどれだけ離れているか。
     let at_the_catch = |reduced: bool| {
         let (mut vr, mut ov) = docked(false);
         ov.set_reduced_motion(&mut vr.backend, reduced);
@@ -567,7 +567,7 @@ fn reduced_motion_catches_a_screen_in_one_tick() {
     assert!(at_the_catch(false) > 0.01, "{}", at_the_catch(false));
 }
 
-/// 動きを止めている間は、はまる所の見本もフェードインせず、すぐに出る。
+/// 動きを止めている間は、スロットのプレビューもフェードインせず、すぐに出る。
 #[test]
 fn reduced_motion_shows_the_ghost_without_a_fade() {
     let alpha = |reduced: bool| {
@@ -589,7 +589,7 @@ fn reduced_motion_shows_the_ghost_without_a_fade() {
     assert!(alpha(false) < 1.0, "{}", alpha(false));
 }
 
-/// はまる所の見本にも UI の明るさを掛ける。出ている間に明るさを変えても、見本のフェードの不透明度は保つ。
+/// スロットのプレビューにも UI の明るさを掛ける。出ている間に明るさを変えても、プレビューのフェードの不透明度は保つ。
 #[test]
 fn the_ghost_follows_the_ui_brightness() {
     let (mut vr, mut ov) = docked(true);

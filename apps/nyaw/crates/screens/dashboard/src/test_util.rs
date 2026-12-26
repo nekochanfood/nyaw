@@ -4,7 +4,7 @@ use super::*;
 pub(crate) use gpui::{Modifiers, TestAppContext, VisualTestContext};
 pub(crate) use kernel::desktop::DEFAULT_FRAME_RATE;
 
-/// テスト用通知（ID: `id`。タイトル・本文・アクションボタン 1 つ）。
+/// テスト用通知（ID: `id`。タイトル・本文・アクションボタン1つ）。
 pub(crate) fn note(id: u32) -> kernel::subsystems::notifications::Notification {
     use kernel::subsystems::notifications as n;
     n::Notification {

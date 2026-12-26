@@ -25,11 +25,11 @@ const STIFFNESS: f32 = 7.0;
 const GAP: f32 = 4.0;
 /// クリックの波が丸を押す速さ（px/s）。押した位置のすぐ近くで、30px ほど動く。
 const KICK: f32 = 600.0;
-/// 波の強さが約 1/3 になる距離と、波が広がる速さ（px/s）。
+/// 波の強さが約1/3になる距離と、波が広がる速さ（px/s）。
 const WAVE_FALLOFF: f32 = 500.0;
 const WAVE_SPEED: f32 = 1600.0;
 
-/// `from` から丸へ向かう向き（長さ 1）と距離。
+/// `from` から丸へ向かう向き（長さ1）と距離。
 fn away(body: &Body, from: (f32, f32)) -> (f32, f32, f32) {
     let (x, y) = (body.x - from.0, body.y - from.1);
     let distance = x.hypot(y);
@@ -125,7 +125,7 @@ mod tests {
 
     const FRAME: f32 = 1.0 / 60.0;
 
-    /// ロゴの座標の 1 を `u` px にして並べる。
+    /// ロゴの座標の1を `u` px にして並べる。
     fn layout(u: f32) -> Vec<Body> {
         BUBBLES
             .iter()

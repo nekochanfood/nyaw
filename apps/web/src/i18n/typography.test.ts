@@ -5,7 +5,7 @@ import { defaultLocale, locales } from "@/i18n/config";
 
 const css = readFileSync(new URL("../typography.css", import.meta.url), "utf8");
 
-/** 言語のブロックで指定しているプロパティの名前 */
+/** 言語ブロック内で指定している CSS プロパティー名の一覧 */
 const declared = (locale: string) => {
   const body = css.match(new RegExp(`\\[lang\\|="${locale}"\\] \\{([^}]*)\\}`))?.[1] ?? "";
   return [...body.replace(/\/\*[\s\S]*?\*\//g, "").matchAll(/([\w-]+)\s*:/g)]

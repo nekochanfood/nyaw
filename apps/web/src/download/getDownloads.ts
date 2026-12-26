@@ -10,7 +10,7 @@ import {
 } from "@/download/releases";
 
 const API_URL = "https://api.github.com/repos/nekochanfood/nyaw/releases?per_page=100";
-/** 選んだリリースを Workers のキャッシュに保つ時間（秒）。GitHub の API は、認証なしでは 1 時間に 60 回、認証ありでは 5000 回まで */
+/** 選んだリリースを Workers のキャッシュに保持する時間（秒）。GitHub API のレート制限は認証なしで1時間あたり60回、認証ありで5000回 */
 const CACHE_SECONDS = 600;
 // 全ページの取得と本文の読み取りに使う共通の期限（ミリ秒）
 const FETCH_TIMEOUT_MS = 5_000;
@@ -20,7 +20,7 @@ const FETCH_TIMEOUT_MS = 5_000;
  * 失敗もキャッシュし、上限に達したあとや障害の間に、閲覧のたびに問い合わせないようにする
  */
 async function fetchReleases(): Promise<Releases | null> {
-  // キャッシュの鍵は URL にする。中身は API の応答ではなく、選んだ結果（小さい）を置く
+  // キャッシュのキーは URL にする。ペイロードには API 応答全体ではなく、抽出済みの小さな結果を保存する
   const key = new Request(`${API_URL}&picked=v3`);
   const cache = await caches.open("github");
   const hit = await cache.match(key);
@@ -77,7 +77,7 @@ async function fetchReleases(): Promise<Releases | null> {
   return picked;
 }
 
-/** ダウンロードのページの中身。OS はリクエストの User-Agent で決める（ページ内で切り替えられる） */
+/** ダウンロードページ用のデータ。OS はリクエストの User-Agent で判定する（ページ内で切り替え可能） */
 export const getDownloads = createServerFn().handler(async () => ({
   releases: await fetchReleases().catch(() => null),
   os: detectOs(getRequestHeader("user-agent") ?? ""),

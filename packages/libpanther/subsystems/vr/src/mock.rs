@@ -1,4 +1,4 @@
-//! この層より上のすべての層のテスト用、メモリ上のバックエンド。
+//! この層より上のすべての層のテスト用、メモリー上のバックエンド。
 
 use std::sync::Arc;
 
@@ -27,13 +27,13 @@ pub struct MockOverlay {
     /// 外部の画像（[`VrBackend::submit_overlay_external`]）を受け取った回数。
     pub external_submissions: usize,
     pub sort: u32,
-    /// 最後に送られたテクスチャ。
+    /// 最後に転送されたテクスチャー。
     pub texture: Option<MockTexture>,
-    /// 捨てられた（[`VrBackend::destroy_overlay`]）。
+    /// 破棄済み（[`VrBackend::destroy_overlay`]）。
     pub destroyed: bool,
 }
 
-/// モックが受け取ったテクスチャ（RGBA8）。
+/// モックが受け取ったテクスチャー（RGBA8）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct MockTexture {
     pub width: u32,
@@ -52,9 +52,9 @@ impl MockTexture {
 pub struct MockBackend {
     /// 不透明度 API のないランタイムを再現する。
     pub unsupported_alpha: bool,
-    /// 明るさの合成に未対応（画素を暗くして送信させる）。
+    /// 明るさの合成に未対応（ピクセルを暗くして送信させる）。
     pub unsupported_tint: bool,
-    /// 表示と画素の送信を失敗させる。
+    /// 表示とピクセルの送信を失敗させる。
     pub reject_overlays: bool,
     /// 毎回の `poll` で返す値。テストはフレーム間でこの値を書き換えて使用する。
     pub frame: Frame,
@@ -70,7 +70,7 @@ pub struct MockBackend {
     pub fov: Option<crate::Fov>,
     /// 取り込める外部の画像（[`VrBackend::import_formats`]）。`None` なら RGBA だけを受け付ける。
     pub import: Option<ImportFormats>,
-    /// 送られた絵を、ランタイムと同じくこの GPU にも書き込む（[`GpuSink::read`] で読める）。取り込める外部の画像も
+    /// 転送された画像を、ランタイムと同じくこの GPU にも書き込む（[`GpuSink::read`] で読める）。取り込める外部の画像も
     /// この GPU のものになる。
     #[cfg(any(feature = "openvr", feature = "openxr"))]
     pub gpu: Option<GpuSink>,
@@ -84,7 +84,7 @@ pub struct MockBackend {
     pub devices: Vec<DeviceInfo>,
     /// `device_names` が返す HMD の名前。
     pub hmd_name: Option<String>,
-    /// `device_names` が返すコントローラの名前（手と名前の組）。
+    /// `device_names` が返すコントローラーの名前（手と名前のペア）。
     pub controller_names: Vec<(Hand, String)>,
     /// `recenter` を呼ばれた回数。
     pub recenter_calls: usize,
@@ -100,7 +100,7 @@ pub struct MockBackend {
     pub focused_app: Option<u32>,
     /// 最後に設定されたクロマキー。
     pub chroma_key: Option<ChromaKey>,
-    /// 目の見え方（[`VrBackend::eye_view`]）と、合成の絵（[`VrBackend::mirror`]。`None` なら読めない）。
+    /// 目の見え方（[`VrBackend::eye_view`]）と、合成画像（[`VrBackend::mirror`]。`None` なら読めない）。
     pub eye_view: Option<crate::EyeView>,
     pub mirror: Option<crate::MirrorImage>,
 }
@@ -149,7 +149,7 @@ impl VrBackend for MockBackend {
         self.mirror.is_some()
     }
 
-    /// 持っている絵の範囲 `region` を切り出す。
+    /// 保持している画像の範囲 `region` を切り出す。
     fn mirror(
         &mut self,
         _eye: crate::Eye,
@@ -295,7 +295,7 @@ impl VrBackend for MockBackend {
         self.import.clone()
     }
 
-    /// 共有メモリの画像は CPU で RGBA に並べ替えて記録する（GPU の取り込みと同じ結果）。ほかは大きさだけを記録する。
+    /// 共有メモリーの画像は CPU で RGBA に並べ替えて記録する（GPU の取り込みと同じ結果）。ほかは大きさだけを記録する。
     fn submit_overlay_external(
         &mut self,
         id: OverlayId,

@@ -121,7 +121,7 @@ pub fn title(n: &Notification) -> SharedString {
 /// カードの展開状態（[`Expanding::look`]）。トーストのカードは常に [`Expand::default`]（折りたたみ状態）。
 #[derive(Clone, Default)]
 pub struct Expand {
-    /// 展開中の内容（本文 6 行とボタン）を描画する（展開中・展開遷移中・折りたたみ遷移中）。
+    /// 展開中の内容（本文6行とボタン）を描画する（展開中・展開遷移中・折りたたみ遷移中）。
     pub open: bool,
     /// 展開度（0 = 折りたたみ、1 = 展開済み）。ボタンはこの値に応じて表示される。
     pub p: f32,

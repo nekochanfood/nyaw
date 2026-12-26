@@ -1,15 +1,15 @@
 // このアプリで変換した文字列を、ほかのアプリの入力欄へ出すテキスト サービス（TSF）。Windows で ../src/desktop/windows.rs が登録し、
 // OS キーボードで変換している間だけ選択する。
 //
-// 変換も候補の表示もせず、キーも受け取らない。入力欄のあるスレッドごとに読み込まれ、メッセージ専用のウィンドウを 1 つ作って、
-// アプリのウィンドウ（kServer）と WM_COPYDATA でやり取りする。権限の低いプロセスから高いプロセスへは、Windows が送らせない。
+// 変換も候補の表示もせず、キーも受け取らない。入力欄のあるスレッドごとに読み込まれ、メッセージ専用のウィンドウを1つ作って、
+// アプリのウィンドウ（`kServer`）と `WM_COPYDATA` でやり取りする。権限の低いプロセスから高いプロセスへは、Windows が送らせない。
 //
-// WM_COPYDATA は送り手を確かめられないので、次のようにして、アプリのほかからの依頼を受けない。
-// - 入力欄を知らせるのは、登録したアプリの実行ファイル（kHost）のウィンドウだけにする（Trusted）。
-// - 知らせるときに、サービスごとに作った合言葉（token_）を渡す。アプリからの依頼は、合言葉と入力欄の番号が今のものと同じときだけ
-//   受け付ける。合言葉は、知らせた先のアプリにしか渡らない。
+// `WM_COPYDATA` は送り手を確認できないので、次のようにして、アプリのほかからの要求を受けない。
+// - 入力欄を通知するのは、登録したアプリの実行ファイル（`kHost`）のウィンドウだけにする（`Trusted`）。
+// - 通知するときに、サービスごとに作った合言葉（`token_`）を渡す。アプリからの要求は、合言葉と入力欄の番号が今のものと同じときだけ
+//   受け付ける。合言葉は、通知した先のアプリにしか渡らない。
 //
-// ほかの人のプロセスの中で動くので、受け取ったものは長さを確かめてから使い、例外を外へ出さない。
+// ほかの人のプロセスの中で動くので、受け取ったものは長さを確認してから使い、例外を外へ出さない。
 //
 // 番号とメッセージの形は ../src/desktop/windows.rs と揃え、変えたら両方の kProtocol を上げる（登録し直すまで使われない）。
 
@@ -57,7 +57,7 @@ constexpr wchar_t kHost[] = L"Host";
 // アプリへ送る WM_COPYDATA の種類。どれも合言葉（kTokenSize バイト）を含む。
 constexpr ULONG_PTR kField = 1;      // DWORD[3]: 入力欄があるか、伏せる欄か、番号、続けて合言葉
 constexpr ULONG_PTR kCancelled = 2;  // 合言葉: 変換中の文字列が、アプリによらず終わった
-constexpr ULONG_PTR kDone = 3;       // 合言葉、DWORD: 確定を書き終えたか、書けなかった（依頼の番号）
+constexpr ULONG_PTR kDone = 3;       // 合言葉、DWORD: 確定を書き終えたか、書けなかった（要求の番号）
 // アプリから届く WM_COPYDATA の種類。kPreedit と kCommit は、初めに Header を持つ。
 constexpr ULONG_PTR kPreedit = 11;  // DWORD[2]: カーソル、区切りの数、DWORD[2] * 数: 長さ、選択中か、続けて文字列
 constexpr ULONG_PTR kCommit = 12;   // 文字列
@@ -65,7 +65,7 @@ constexpr ULONG_PTR kAsk = 13;      // 入力欄を知らせ直す
 
 constexpr UINT kWork = WM_APP + 1;
 constexpr UINT kReport = WM_APP + 2;
-constexpr UINT kFinished = WM_APP + 3;  // WPARAM: 書き終えた確定の依頼の番号
+constexpr UINT kFinished = WM_APP + 3;  // WPARAM: 書き終えた確定の要求の番号
 constexpr UINT kRelabel = WM_APP + 4;   // アプリから届く: タスクバーに出す字（kLabel）が変わった
 constexpr UINT kSendTimeout = 300;
 constexpr size_t kTokenSize = 16;
@@ -77,11 +77,11 @@ struct Segment {
     DWORD focused;
 };
 
-// アプリからの依頼の初め。
+// アプリからの要求の初め。
 struct Header {
     BYTE token[kTokenSize];
-    DWORD field;   // アプリが入れる先とした入力欄の番号（kField で知らせたもの）
-    DWORD serial;  // 依頼の番号（確定を書き終えたら kDone で返す）
+    DWORD field;   // アプリが入れる先とした入力欄の番号（`kField` で通知したもの）
+    DWORD serial;  // 要求の番号（確定を書き終えたら `kDone` で返す）
 };
 
 struct Work {
@@ -94,7 +94,7 @@ struct Work {
     LONG cursor = 0;
 };
 
-// 長さの同じ 2 つの合言葉が同じか。どこまで同じかで時間が変わらないように比べる。
+// 長さの同じ2つの合言葉が同じか。どこまで同じかで時間が変わらないように比べる。
 bool Same(const BYTE* a, const BYTE* b) {
     BYTE differ = 0;
     for (size_t i = 0; i < kTokenSize; ++i) differ |= a[i] ^ b[i];
@@ -123,7 +123,7 @@ bool Parse(const COPYDATASTRUCT& data, Header* header, Work* work) {
         if (size) memcpy(work->segments.data(), bytes, size);
         bytes += size;
         left -= size;
-        // 区間の長さは、残りの字数から順に引く（足し合わせると、32 ビットでは桁あふれして不正な長さを通しうる）。
+        // 区間の長さは、残りの字数から順に引く（足し合わせると、32ビットでは桁あふれして不正な長さを通しうる）。
         const size_t total = left / sizeof(wchar_t);
         size_t rest = total;
         for (const auto& segment : work->segments) {
@@ -141,7 +141,7 @@ bool Parse(const COPYDATASTRUCT& data, Header* header, Work* work) {
     return true;
 }
 
-// 入力欄を読み書きする処理 1 回分。
+// 入力欄を読み書きする処理1回分。
 template <typename F>
 class Edit : public RuntimeClass<RuntimeClassFlags<ClassicCom>, ITfEditSession> {
 public:
@@ -221,14 +221,14 @@ private:
     ULONG at_ = 0;
 };
 
-// 入力欄の種類。アプリへもこの番号で知らせる（`windows.rs` の `receive`）。
+// 入力欄の種類。アプリへもこの番号で通知する（`windows.rs` の `receive`）。
 enum Kind : DWORD {
     kOpen = 0,
     kSecret = 1,   // パスワードなどの伏せる欄
     kPrivate = 2,  // 打った字を覚えないよう求める欄（ブラウザーのプライベートブラウズなど）
 };
 
-// 字 `text` を、1 辺 `size` の透けたアイコンに描く。タスクバーが明るければ黒、暗ければ白で描く。
+// 字 `text` を、1辺 `size` の透けたアイコンに描く。タスクバーが明るければ黒、暗ければ白で描く。
 HICON DrawLabel(const std::wstring& text, int size, bool light, Kind kind) {
     const HDC dc = CreateCompatibleDC(nullptr);
     if (!dc) return nullptr;
@@ -301,7 +301,7 @@ class Indicator : public RuntimeClass<RuntimeClassFlags<ClassicCom>, ChainInterf
 public:
     explicit Indicator(REFCLSID service) : service_(service) { Read(); }
 
-    // 字か配色が変わっていれば、描き直させる。
+    // 字か配色が変わっていれば、再描画させる。
     void Refresh(Kind kind) {
         const bool changed = kind_ != kind;
         kind_ = kind;
@@ -359,7 +359,7 @@ public:
     }
 
 private:
-    // 字と配色を読み直し、変わったかを返す。
+    // 字と配色を再読み込みし、変わったかを返す。
     bool Read() {
         wchar_t text[8] = {};
         DWORD size = sizeof(text), light = 0, width = sizeof(light);
@@ -642,7 +642,7 @@ private:
         if (data.dwData == kAsk) {
             told_ = false;
             Later();
-            // 知らせ直す予定を立てられなかったら断り、アプリに頼み直させる。
+            // 通知し直す予定を立てられなかったら断り、アプリに再要求させる。
             return waiting_ ? TRUE : FALSE;
         }
         Header header;
@@ -654,11 +654,11 @@ private:
             Later();
             return FALSE;
         }
-        // アプリが見ている入力欄と、今の入力欄が違う（知らせる前にフォーカスが移った）。
+        // アプリが見ている入力欄と、今の入力欄が違う（通知する前にフォーカスが移った）。
         if (work.field != field_) return FALSE;
         work_.push_back(std::move(work));
         if (PostMessageW(window_, kWork, 0, 0)) return TRUE;
-        // 断った依頼は、先に受けた依頼と一緒に処理しない。
+        // 断った要求は、先に受けた要求と一緒に処理しない。
         work_.pop_back();
         return FALSE;
     }
@@ -684,14 +684,14 @@ private:
         }
     }
 
-    // 伏せる欄に書かないなら、出していた変換中の文字列を消して真を返す。知らせた後に伏せる欄になっていたら、変換中の文字列も確定した
-    // 文字列も書かない。伏せる欄と知らせてあれば、確定は変換を通していない字なので書く。
+    // 伏せる欄に書かないなら、出していた変換中の文字列を消して `true` を返す。通知した後に伏せる欄になっていたら、変換中の文字列も確定した
+    // 文字列も書かない。伏せる欄と通知してあれば、確定は変換を通していない字なので書く。
     bool Refuses(const Work& work) {
         const bool known = last_[0] && last_[1] == kSecret && last_[2] == field_;
         if (known && work.commit) return false;
         Leave();
         if (!known) {
-            // 別の入力欄とみなし、知らせる前に頼まれた残りの依頼も書かない。
+            // 別の入力欄とみなし、通知する前に要求された残りの要求も書かない。
             ++field_;
             Later();
         }
@@ -699,7 +699,7 @@ private:
     }
 
     // 確定を書き終えたか、書けなかったか、書かないことにした。アプリは、それまで続けて打たれたキーを待たせている。編集の途中で
-    // アプリへ送らないよう、後で知らせる。
+    // アプリへ送らないよう、後で通知する。
     void Finished(const Work& work) {
         if (!work.commit) return;
         if (!window_ || !PostMessageW(window_, kFinished, work.serial, 0)) Done(work.serial);
@@ -739,7 +739,7 @@ private:
         return kind;
     }
 
-    // Windows の編集コントロールなら、字を伏せるかを `hides` に入れて真を返す。ほかの種類のウィンドウは確かめられない。
+    // Windows の編集コントロールなら、字を伏せるかを `hides` に入れて `true` を返す。ほかの種類のウィンドウは確認できない。
     static bool Control(HWND window, bool* hides) {
         wchar_t name[64] = {};
         if (!window || !RealGetWindowClassW(window, name, ARRAYSIZE(name))) return false;
@@ -749,7 +749,7 @@ private:
         return true;
     }
 
-    // 入力欄を読み書きしている間に確かめる。
+    // 入力欄を読み書きしている間に確認する。
     static Kind KindAt(TfEditCookie cookie, ITfContext* context) {
         TF_SELECTION selection = {};
         ULONG count = 0;
@@ -782,7 +782,7 @@ private:
                 CoTaskMemFree(scopes);
             }
         } else if (FAILED(got)) {
-            // Windows 11 のメモ帳の RichEdit は、種類を付けていないとエラーを返す。
+            // Windows 11のメモ帳の RichEdit は、種類を付けていないとエラーを返す。
             bool hides = false;
             if (Control(GetFocus(), &hides) && !hides) kind = kOpen;
         }
@@ -800,10 +800,10 @@ private:
         }
         ComPtr<Service> self = this;
         // すぐに書けない入力欄では、書けるようになってから書かれる（非同期）。書けたかは書くときに分かるので、書けなかったときの
-        // 後始末もそこで行う。ここで偽を返すのは、書くことを頼めなかったときだけにする。
+        // クリーンアップもそこで行う。ここで `false` を返すのは、書くことを要求できなかったときだけにする。
         auto edit = [self, context, work, order](TfEditCookie cookie) {
             HRESULT result = E_FAIL;
-            // 待つ間に入力欄が変わっていたら、新しい欄には書かない。待つ間に次の依頼が来ていたら、古い変換中の文字列は出さない。
+            // 待つ間に入力欄が変わっていたら、新しい欄には書かない。待つ間に次の要求が来ていたら、古い変換中の文字列は出さない。
             // 待つ間に伏せる欄になっていたら書かない。
             if (work.field == self->field_ && (work.commit || order == self->order_) &&
                 !(KindAt(cookie, context.Get()) == kSecret && self->Refuses(work))) {
@@ -921,8 +921,8 @@ private:
         if (!inputs.empty()) SendInput(static_cast<UINT>(inputs.size()), inputs.data(), sizeof(INPUT));
     }
 
-    // 入力欄を離れた。出していた変換中の文字列を消して変換を終える。取り消しとしては知らせない（アプリは変換を続け、次の入力欄に
-    // 出し直す。離れたことは `Tell` で知らせる）。
+    // 入力欄を離れた。出していた変換中の文字列を消して変換を終える。取り消しとしては通知しない（アプリは変換を続け、次の入力欄に
+    // 出し直す。離れたことは `Tell` で通知する）。
     void Leave() {
         if (!composition_) return;
         ComPtr<ITfComposition> done;
@@ -960,7 +960,7 @@ private:
         if (!waiting_ && window_) waiting_ = PostMessageW(window_, kReport, 0, 0);
     }
 
-    // 今の入力欄を、変わっていればアプリに知らせる。
+    // 今の入力欄を、変わっていればアプリに通知する。
     void Report() {
         if (!window_) return;
         ComPtr<ITfContext> context = active_ ? Focused() : nullptr;
@@ -972,13 +972,13 @@ private:
         } else {
             KillTimer(window_, 1);
         }
-        // Windows のパスワードのコントロールは IME を止めているが、伏せる欄として知らせる。
+        // Windows のパスワードのコントロールは IME を止めているが、伏せる欄として通知する。
         bool hides = false;
         const bool password = active_ && Control(GetFocus(), &hides) && hides;
         const bool accepts = server && (password || Accepts(context.Get())) && !Above(server);
         const Kind kind = !accepts ? kOpen : password ? kSecret : KindOf(context.Get());
         if (active_ && indicator_) indicator_->Refresh(kind);
-        // 入力欄の種類が変わったら、別の入力欄とみなす（知らせる前に頼まれた、変換した字を書かない）。
+        // 入力欄の種類が変わったら、別の入力欄とみなす（通知する前に要求された、変換した字を書かない）。
         if (accepts && last_[0] && last_[2] == field_ && last_[1] != kind) ++field_;
         Tell(accepts, kind);
     }
@@ -997,7 +997,7 @@ private:
     void Tell(bool present, Kind kind) {
         const DWORD field[3] = {present, kind, field_};
         if (told_ && !memcmp(field, last_, sizeof(field))) return;
-        // 一度も知らせていない欄を離れたことは、知らせない。
+        // 一度も通知していない欄を離れたことは、通知しない。
         const bool skip = !told_ && !present && !active_;
         memcpy(last_, field, sizeof(field));
         BYTE message[sizeof(field) + kTokenSize];
@@ -1006,7 +1006,7 @@ private:
         told_ = skip || Send(kField, message, sizeof(message));
     }
 
-    // 確定の依頼 `serial` を書き終えた（か書けなかった）と知らせる。
+    // 確定の要求 `serial` を書き終えた（か書けなかった）と通知する。
     void Done(DWORD serial) {
         BYTE message[kTokenSize + sizeof(DWORD)];
         memcpy(message, token_, kTokenSize);
@@ -1044,11 +1044,11 @@ private:
     std::deque<Work> work_;
     bool active_ = false;   // このスレッドにフォーカスがある
     bool waiting_ = false;  // kReport を送った
-    bool told_ = false;     // last_ をアプリに知らせた
+    bool told_ = false;     // `last_` をアプリに通知した
     DWORD field_ = 0;
-    DWORD order_ = 0;  // 最後に書くことを頼んだ依頼（Write）の番号
+    DWORD order_ = 0;  // 最後に書くことを要求した処理（`Write`）の番号
     DWORD last_[3] = {};
-    BYTE token_[kTokenSize] = {};  // 入力欄を知らせたアプリにだけ渡す合言葉
+    BYTE token_[kTokenSize] = {};  // 入力欄を通知したアプリにだけ渡す合言葉
 };
 
 CoCreatableClass(Service);

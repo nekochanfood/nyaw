@@ -1,12 +1,12 @@
-//! 配信で押したまま、取得元の面の外へ運ぶドラッグ。
+//! ミラーリングで押したまま、キャプチャー元の面の外へ運ぶドラッグ。
 //!
-//! 別の配信の面を指している間は、その取得元の座標へ操作を送る。離せば、アプリと OS のドラッグ＆ドロップがそのまま
-//! 行われる。何も無い所で離すと、実行中のゲームへ送る。選択した文字は、取得元の操作を取り消して
-//! 入力する。ファイルや画像などの項目は、ドラッグしたままゲームのウィンドウへ運んで離す。取得元のドラッグは離すまで
+//! 別のミラーリングの面を指している間は、そのキャプチャー元の座標へ操作を送る。離せば、アプリと OS のドラッグ＆ドロップがそのまま
+//! 行われる。何も無い所で離すと、実行中のゲームへ送る。選択した文字は、キャプチャー元の操作を取り消して
+//! 入力する。ファイルや画像などの項目は、ドラッグしたままゲームのウィンドウへ運んで離す。キャプチャー元のドラッグは離すまで
 //! 保つので、行き先は離した所で決まる。
 //!
 //! アプリはドラッグ中には問い合わせに応答しないことがあるので、選択は押した時点で読んでおく。Linux では、項目かは
-//! 押した時点では分からないので、面の外へ運んでいる間に、アプリのドラッグの中身で確かめる。
+//! 押した時点では分からないので、面の外へ運んでいる間に、アプリのドラッグの内容で確認する。
 
 mod target;
 
@@ -22,7 +22,7 @@ use target::{GameQuery, PickedGame, blockable, picked_game};
 
 /// 面の外へ出たとみなす、面の端からの距離（m）。端の近くまで選択する操作では始めない。
 const MARGIN: f32 = 0.04;
-/// 選択の読み取り中でもドラッグの中身を確認し始めるまでの時間。選択の受信は続ける。
+/// 選択の読み取り中でもドラッグの内容を確認し始めるまでの時間。選択の受信は続ける。
 const READ_WAIT: Duration = Duration::from_secs(1);
 /// 面の外で離してから、選択とゲームの照会を待つ上限。
 const GAME_WAIT: Duration = Duration::from_secs(5);
@@ -30,7 +30,7 @@ const GAME_WAIT: Duration = Duration::from_secs(5);
 const FADE_OUT: Duration = Duration::from_millis(400);
 /// 指先に出す表示の、頭から 1m 先での幅（m）。頭からの距離に比例して大きくする（ナビゲーションバーと同じ）。
 const CARD_WIDTH: f32 = 0.375;
-/// 表示を描くパネルの画素数（`Pointer::Drag` のパネル）。選択部分の絵は、取得元の面と同じ縮尺で出す。
+/// 表示を描画するパネルのピクセル数（`Pointer::Drag` のパネル）。選択部分の画像は、キャプチャー元の面と同じ縮尺で出す。
 const CARD_PX: f32 = 400.0;
 
 /// 指先で運んでいるもの（[`GameDrag::carried`]）。
@@ -43,7 +43,7 @@ pub struct Forwarding {
 }
 
 impl PartialEq for Forwarding {
-    /// 同じ `Arc` の絵は同じ内容とみなす（毎フレーム比べるので、画素まで比べない）。
+    /// 同じ `Arc` の画像は同じ内容とみなす（毎フレーム比べるので、ピクセルまで比べない）。
     fn eq(&self, other: &Self) -> bool {
         let same_image = match (&self.image, &other.image) {
             (Some(a), Some(b)) => Arc::ptr_eq(a, b) || a == b,
@@ -56,7 +56,7 @@ impl PartialEq for Forwarding {
 /// 今離すとどうなるか。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DropTarget {
-    /// ウィンドウの操作がそのまま続く（別の配信へのドロップを含む）。選択部分の複製だけを出す。
+    /// ウィンドウの操作がそのまま続く（別のミラーリングへのドロップを含む）。選択部分の複製だけを出す。
     Window,
     /// ゲームへ送る。
     Game,
@@ -64,12 +64,12 @@ pub enum DropTarget {
     Cancel,
 }
 
-/// 配信から文字やファイルを運ぶドラッグ。
+/// ミラーリングから文字やファイルを運ぶドラッグ。
 #[derive(Debug, Default)]
 pub struct GameDrag {
-    /// 取得元のパネルごとの、押している操作。
+    /// キャプチャー元のパネルごとの、押している操作。
     drags: HashMap<PanelId, Forward>,
-    /// 中身をゲームへ送った取得元（[`Self::take_drops`]）。
+    /// 内容をゲームへ送ったキャプチャー元（[`Self::take_drops`]）。
     drops: Vec<PanelId>,
     /// 手ごとの、指先の表示と、表示をやめた時刻。
     shown: HashMap<Hand, (Carry, Option<Instant>)>,
@@ -80,20 +80,20 @@ pub struct GameDrag {
 #[derive(Debug)]
 struct Forward {
     hand: Hand,
-    /// 押した点と、今指している点（取得元の画素。面の外も含む）。
+    /// 押した点と、今指している点（キャプチャー元のピクセル。面の外も含む）。
     origin: Vec2,
     pos: Vec2,
-    /// ゲームへ送る可能性があるため、取得元に届けていない面外への移動。
+    /// ゲームへ送る可能性があるため、キャプチャー元に通知していない面外への移動。
     held_move: Option<Vec2>,
-    /// 指している別の配信。
+    /// 指している別のミラーリング。
     over: Option<PanelId>,
-    /// 画面の配信から、別の画面の配信を指している。
+    /// 画面のミラーリングから、別の画面のミラーリングを指している。
     between_screens: bool,
-    /// 取得元の外（面の外で、取得元のメニューの上でもない所）を指している。
+    /// キャプチャー元の外（面の外で、キャプチャー元のメニューの上でもない所）を指している。
     beyond: bool,
-    /// 面の外へ出たか、別の配信を指した（ここから、運んでいるものを表示する）。
+    /// 面の外へ出たか、別のミラーリングを指した（ここから、運んでいるものを表示する）。
     crossed: bool,
-    /// 離した時刻と送り先。照会中は送り先がまだ無い。
+    /// 離した時刻と送信先。照会中は送信先がまだ無い。
     released: Option<(Instant, Option<u32>)>,
     lookup: GameQuery,
     state: State,
@@ -123,7 +123,7 @@ struct Carried {
 }
 
 impl Carried {
-    /// ゲームへ送れる中身があるか。行き先は離したときに決める。
+    /// ゲームへ送れる内容があるか。行き先は離したときに決める。
     fn sends(&self) -> bool {
         self.item || self.text.is_some()
     }
@@ -132,7 +132,7 @@ impl Carried {
         self.sends() || self.late.is_some()
     }
 
-    /// ドラッグを始めたアプリの絵と、運んでいる中身がファイルかを取り込む。
+    /// ドラッグを始めたアプリの画像と、運んでいる内容がファイルかを取り込む。
     fn observe(&mut self, stream: &Stream) {
         if self.image.is_none() {
             self.image = stream.drag_image().map(Arc::new);
@@ -159,7 +159,7 @@ impl Forward {
             }
     }
 
-    /// 運んでいる中身（面の外へ出て、中身が分かっているとき）。
+    /// 運んでいる内容（面の外へ出て、内容が分かっているとき）。
     fn carried(&self) -> Option<&Carried> {
         match &self.state {
             State::Read(c) if self.crossed => {
@@ -169,7 +169,7 @@ impl Forward {
         }
     }
 
-    /// 選択を受け取る。送れる中身が今そろったら `Some(true)`、まだ届かなければ `None`。
+    /// 選択を受け取る。送れる内容が今そろったら `Some(true)`、まだ届かなければ `None`。
     fn read_selection(&mut self, stream: &Stream) -> Option<bool> {
         match &mut self.state {
             State::Reading {
@@ -225,7 +225,7 @@ impl Forward {
         }
     }
 
-    /// 1 tick 進める。操作が終わったら `false`。中身をゲームへ送るか、送れずに手放したら `drops` に載せる。
+    /// 1 tick 進める。操作が終わったら `false`。内容をゲームへ送るか、送れずに解放したら `drops` に載せる。
     fn step(
         &mut self,
         source: PanelId,
@@ -242,7 +242,7 @@ impl Forward {
         let Some(sendable) = self.read_selection(stream) else {
             return self.step_unread(source, streams, pick);
         };
-        // 送れる中身が揃うより前に始めた照会の結果では、送り先を確定しない。
+        // 送れる内容が揃うより前に始めた照会の結果では、送信先を確定しない。
         if sendable && matches!(self.released, Some((_, None))) {
             self.lookup = GameQuery::default();
         }
@@ -261,7 +261,7 @@ impl Forward {
             return true;
         };
         if carried.may_send() {
-            // 選択が届く前に確定した送り先は、届いてから新しく照会して同じか確かめる。
+            // 選択が届く前に確定した送信先は、届いてから新しく照会して同じか確認する。
             if game.is_some() && !carried.sends() {
                 return true;
             }
@@ -290,7 +290,7 @@ impl Forward {
         false
     }
 
-    /// 選択がまだ届かない間の 1 tick。操作が終わったら `false`。
+    /// 選択がまだ届かない間の1 tick。操作が終わったら `false`。
     fn step_unread(
         &mut self,
         source: PanelId,
@@ -304,7 +304,7 @@ impl Forward {
             Some((at, None)) => match pick(streams.vr, Some(&mut self.lookup)) {
                 PickedGame::One(pid) => {
                     self.released = Some((at, Some(pid)));
-                    // 選択が届いたら、新しい一覧で同じ送り先かを確認する。
+                    // 選択が届いたら、新しい一覧で同じ送信先かを確認する。
                     self.lookup = GameQuery::default();
                 }
                 PickedGame::Pending | PickedGame::Blocked => {}
@@ -320,7 +320,7 @@ impl Forward {
     }
 }
 
-/// `pos` が、`size` 画素の面から `margin` 画素より外にある。
+/// `pos` が、`size` ピクセルの面から `margin` ピクセルより外にある。
 fn outside(pos: Vec2, size: Vec2, margin: f32) -> bool {
     pos.cmplt(Vec2::splat(-margin)).any() || pos.cmpgt(size + Vec2::splat(margin)).any()
 }
@@ -375,19 +375,19 @@ fn send_to_game(
 }
 
 impl GameDrag {
-    /// 中身をゲームへ送った（送れずに手放した場合を含む）取得元のパネル。取り出すと空になる。画面が、送れない環境で案内を出す。
+    /// 内容をゲームへ送った（送れずに解放した場合を含む）キャプチャー元のパネル。取り出すと空になる。画面が、送れない環境で案内を出す。
     pub fn take_drops(&mut self) -> Vec<PanelId> {
         std::mem::take(&mut self.drops)
     }
 
-    /// 配信を押している操作があるか。
+    /// ミラーリングを押している操作があるか。
     pub fn active(&self) -> bool {
         !self.drags.is_empty()
     }
 
-    /// 送り先のゲームを特定できないか（GNOME で拡張が動いていない）。真の間、運んだ中身はゲームへ送るものとして表示し、
-    /// 離すと送らずに [`Self::take_drops`] へ載せる（画面が案内を出す）。ドラッグの途中で真になったときは、
-    /// 送り先がないと決めていた運び（ゲームの照会は拡張が動いていないと確定しない）も、送るものとして扱い直す。
+    /// 送信先のゲームを特定できないか（GNOME で拡張が動いていない）。`true` の間、運んだ内容はゲームへ送るものとして表示し、
+    /// 離すと送らずに [`Self::take_drops`] へ載せる（画面が案内を出す）。ドラッグの途中で `true` になったときは、
+    /// 送信先がないと決めていた運び（ゲームの照会は拡張が動いていないと確定しない）も、送るものとして扱い直す。
     pub fn set_blocked(&mut self, blocked: bool) {
         if blocked && !self.blocked {
             for f in self.drags.values_mut() {
@@ -400,14 +400,14 @@ impl GameDrag {
         self.blocked = blocked;
     }
 
-    /// 送り先のゲームを特定できるかを確認している間か（GNOME の拡張が動いているかの、最初の確認が終わっていない）。
-    /// 真の間、送り先が見つからなくても、離した操作を捨てずに保持する。結果は [`Self::set_blocked`] で受け取る。
+    /// 送信先のゲームを特定できるかを確認している間か（GNOME の拡張が動いているかの、最初の確認が終わっていない）。
+    /// `true` の間、送信先が見つからなくても、離した操作を捨てずに保持する。結果は [`Self::set_blocked`] で受け取る。
     pub fn set_checking(&mut self, checking: bool) {
         self.checking = checking;
     }
 
-    /// `hand` が指先で運んでいるもの。画面が描く（`Pointer::Drag` のパネル）。
-    /// 画面同士の移動では出さない。OS が描くドラッグの絵がカーソルに追従して映像に入るため、複製は要らない。
+    /// `hand` が指先で運んでいるもの。画面が描画する（`Pointer::Drag` のパネル）。
+    /// 画面同士の移動では出さない。OS が描画するドラッグの画像がマウスカーソルに追従して映像に入るため、複製は要らない。
     pub fn carried(&self, hand: Hand) -> Option<Forwarding> {
         self.carried_from(hand).map(|(_, _, f)| f)
     }
@@ -441,8 +441,8 @@ impl GameDrag {
         let distance = (panel.pose.position - streams.overlay.hmd().position)
             .length()
             .clamp(0.5, 3.0);
-        // 別の配信へ運ぶ選択部分の絵は、取得元の面と同じ縮尺のまま（距離に比例させない）。
-        // 行き先の配信パネルを指していれば表示はその面に張り付き、ゲームへ送るときは指先に浮く。
+        // 別のミラーリングへ運ぶ選択部分の画像は、キャプチャー元の面と同じ縮尺のまま（距離に比例させない）。
+        // 行き先のミラーリングパネルを指していれば表示はその面に吸着し、ゲームへ送るときは指先に浮く。
         let copied = forwarding.target == DropTarget::Window && forwarding.image.is_some();
         Some(Carry {
             width: if copied {
@@ -541,7 +541,7 @@ impl GameDrag {
             }
             return true;
         }
-        // 指している別の配信へ、取得元の接点を運ぶ。
+        // 指している別のミラーリングへ、キャプチャー元の接点を運ぶ。
         let drag_over = |streams: &Streams, phase| {
             if let Some((dest, at)) = input.over
                 && let Some((from, onto)) = streams.stream(source).zip(streams.stream(dest))
@@ -571,7 +571,7 @@ impl GameDrag {
             }
             PointerEvent::Up { pos } => {
                 f.pos = pos;
-                // 別の配信の上で離した。そこへ落とす。
+                // 別のミラーリングの上で離した。そこへ落とす。
                 if input.over.is_some() {
                     drag_over(streams, TouchPhase::Up);
                     streams.take_contact(source, hand);
@@ -579,7 +579,7 @@ impl GameDrag {
                     return true;
                 }
                 if f.crossed && outside(pos, 0.0) {
-                    // 離す直前に、項目かどうかを最新の状態で確かめる。
+                    // 離す直前に、項目かどうかを最新の状態で確認する。
                     if let State::Read(carried) = &mut f.state {
                         carried.observe(stream);
                     }
@@ -626,7 +626,7 @@ impl GameDrag {
                 self.drags.remove(&source);
                 false
             }
-            // 別の配信の上と、ゲームへ送る文字を持って面の外にいる間の、ほかのボタンとスクロールは送らない。
+            // 別のミラーリングの上と、ゲームへ送る文字を持って面の外にいる間の、ほかのボタンとスクロールは送らない。
             _ => input.over.is_some() || (f.holds() && outside(f.pos, margin)),
         }
     }

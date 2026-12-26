@@ -1,5 +1,5 @@
 //! ウィザード: ユーザーに順番に操作させる画面。どこでも使えるよう、状態（[`Wizard`]）と見た目（[`wizard_welcome`] / [`wizard_step`]）を分ける。
-//! 画面は中身だけ（地は無い）。パネルの地（[`wizard_panel`]。背景色）と `navigation`（右から入る遷移・スワイプバック）で包んで使う。
+//! 画面はコンテンツのみ（背景なし）。パネルの背景（[`wizard_panel`]。背景色）と `navigation`（右から入る遷移・スワイプバック）で包んで使う。
 //! 見た目は全画面で揃える: 縁の余白は [`WIZARD_MARGIN`]、内容は上下中央寄せ、ボタンは下の帯（フッター。右が先へ進む操作、左がそのほか）。
 
 use design_prelude::*;
@@ -14,7 +14,7 @@ mod design_prelude {
 
 /// 画面の縁から内容・フッターまでの余白（全画面で共通）。
 pub const WIZARD_MARGIN: f32 = spacing::XL;
-/// 「step」画面の内容（見出しと中身）の最大の幅。横長のパネルでは、この幅の列を左右中央に置く（行が間延びしない）。
+/// 「step」画面の内容（見出しとコンテンツ）の最大幅。横長のパネルでは、この幅の列を左右中央に配置する（行が間延びしない）。
 pub const WIZARD_CONTENT: f32 = 704.0;
 // 見出し（アイコン・タイトル・説明）はダイアログと同じ部品（画面の種類で見た目を揃える）。
 use crate::components::{
@@ -25,7 +25,7 @@ const ARROW: f32 = font_size::LG;
 /// 「次へ」「戻る」の最小の幅。文字が短くても、押しやすい幅を保つ。
 const ARROW_BUTTON_MIN: f32 = BUTTON_HEIGHT * 2.5;
 
-/// ウィザードの進み具合（0 始まりの現在の手順と全体の数）。UI を持たないので単体でテストできる。
+/// ウィザードの進み具合（0始まりの現在の手順と全体の数）。UI を持たないため単体でテストできる。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Wizard {
     step: usize,
@@ -33,7 +33,7 @@ pub struct Wizard {
 }
 
 impl Wizard {
-    /// `len` 個の手順（1 以上）。
+    /// `len` 個の手順（1以上）。
     pub fn new(len: usize) -> Self {
         Self {
             step: 0,
@@ -75,8 +75,8 @@ impl Wizard {
     }
 }
 
-/// ウィザードのパネル: 地（`background`。設定画面の中身の側と同じ）のパネル。画面にはカードや一覧をそのまま並べられる。
-/// 中の画面（[`navigation`](crate::components::navigation) の四角い地）は、パネルの角丸で切る（切らないと角丸を覆う）。
+/// ウィザードのパネル: 背景（`background`。設定画面のコンテンツ側と同じ）のパネル。画面にはカードや一覧をそのまま並べられる。
+/// 中の画面（[`navigation`](crate::components::navigation) の四角い背景）は、パネルの角丸でクリッピングする（しないと角丸を覆う）。
 pub fn wizard_panel(theme: &Theme) -> Div {
     crate::components::panel(theme)
         .p(px(0.0))
@@ -100,7 +100,7 @@ pub fn wizard_next(
     )
 }
 
-/// 色の付かない「次へ」ボタン（[`wizard_next`] と同じ形で、地に置く無彩色）。先に試してほしい操作がまだのときなど、
+/// 色の付かない「次へ」ボタン（[`wizard_next`] と同じ形で、背景上に置く無彩色）。先に試してほしい操作がまだのときなど、
 /// 進めはするが進むことを勧めない場面に使う。
 pub fn wizard_next_muted(
     theme: &Theme,
@@ -129,7 +129,7 @@ pub fn wizard_back(
         label,
         &crate::icons::CARET_LEFT,
         false,
-        // 地に直接置くので、背景用の色。
+        // 背景に直接置くので、背景用の色。
         Variant::OnBackground,
     )
 }

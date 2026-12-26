@@ -1,11 +1,11 @@
-//! テキストの配置。文字の形は、JSON に入っているものと、フォントのファイルから読むものの両方で確かめる。
+//! テキストの配置。文字の形は、JSON に入っているものと、フォントのファイルから読むものの両方で確認する。
 
 use lottie::{Animation, Error, Pixmap, Resource};
 use serde_json::{Value, json};
 
 const FONT: &[u8] = include_bytes!("../../design/fonts/0xProto-Regular.ttf");
 
-/// 1 行のテキストの層を置いた、100×100 の合成。`document` は書式に足す項目、`text` はテキストに足す項目。
+/// 1行のテキストの層を置いた、100×100の合成。`document` は書式に足す項目、`text` はテキストに足す項目。
 fn file(words: &str, document: Value, text: Value) -> Value {
     let mut s = json!({"t": words, "f": "F", "s": 20, "fc": [1, 0, 0], "j": 0});
     s.as_object_mut()
@@ -20,7 +20,7 @@ fn file(words: &str, document: Value, text: Value) -> Value {
         "layers": [{"ty": 5, "ind": 1, "ip": 0, "op": 60, "st": 0, "ks": {"p": {"k": [0, 50, 0]}}, "t": t}],
         "fonts": {"list": [{"fName": "F", "fFamily": "F", "fStyle": "Regular", "fPath": "f.ttf", "ascent": 75}]},
         "chars": [
-            // 幅 60 のうち、左の 50 を塗る。高さは 80
+            // 幅60のうち、左の50を塗る。高さは80
             {"ch": "A", "fFamily": "F", "style": "Regular", "w": 60, "data": {"shapes": [
                 {"ty": "rc", "p": {"k": [25, -40]}, "s": {"k": [50, 80]}}]}},
             {"ch": " ", "fFamily": "F", "style": "Regular", "w": 30, "data": {}},
@@ -55,19 +55,19 @@ fn letters_advance_by_their_width() {
     // 字間は、文字の大きさの 1/1000 で書く
     assert_eq!(row("AA", json!({"tr": 200})), [(0, 10), (16, 26)]);
     assert_eq!(row("AA", json!({"s": 30})), [(0, 15), (18, 33)]);
-    // 結合文字は、前の文字と 1 つのまとまりになる
+    // 結合文字は、前の文字と1つのまとまりになる
     let mut combined = file("e\u{301}A", json!({}), json!({}));
     combined["chars"][2]["ch"] = json!("e\u{301}");
     assert_eq!(spans(&draw(&combined), 45), [(0, 10), (12, 22)]);
 }
 
-/// 揃え方と、最後の行の扱い。折り返す枠の幅は 60。
+/// 揃え方と、最後の行の扱い。折り返す枠の幅は60。
 #[test]
 fn lines_are_justified_in_their_box() {
     let rows = |justify: i64| {
         let boxed = json!({"j": justify, "sz": [60, 90], "ps": [10, -40], "lh": 25});
         let pixmap = draw(&file("AA AA A", boxed, json!({})));
-        // 1 行目と 2 行目の、塗られた範囲
+        // 1行目と2行目の、塗られた範囲
         [20, 45].map(|y| {
             let row = spans(&pixmap, y);
             (row.first().map(|s| s.0), row.last().map(|s| s.1), row.len())
@@ -195,7 +195,7 @@ fn fonts_are_loaded_by_the_caller() {
     };
     let animation = Animation::from_json_with(&file.to_string(), &load).unwrap();
     let pixmap = animation.render(0., 100, 100).unwrap();
-    // 等幅の文字なので、2 文字目は 1 文字目と同じ形を、幅の分だけずらしたものになる。H は縦の線が 2 本ある
+    // 等幅の文字なので、2文字目は1文字目と同じ形を、幅の分だけずらしたものになる。H は縦の線が2本ある
     let row = spans(&pixmap, 45);
     assert_eq!(row.len(), 4, "{row:?}");
     assert_eq!(row[2].0 - row[0].0, row[3].0 - row[1].0);
@@ -301,7 +301,7 @@ fn letters_follow_a_path() {
             .filter(|(x, y)| p.pixel(*x, *y).unwrap().alpha() > 127)
             .collect()
     };
-    // 最初の文字は、横の線の上（y は 30 まで）に並ぶ
+    // 最初の文字は、横の線の上（y は30まで）に並ぶ
     let plain = filled(&followed("AA", 0, json!({}), json!([]), false));
     let right = |all: &[(u32, u32)]| all.iter().map(|p| p.0).max().unwrap();
     let low = |all: &[(u32, u32)]| all.iter().map(|p| p.1).max().unwrap();
@@ -321,7 +321,7 @@ fn letters_follow_a_path() {
         right(&ended)
     );
     assert!(right(&centered) > right(&plain) && low(&centered) < low(&ended));
-    // 字間を広げると、先の文字が進む（左揃えのパスでは、lottie-web と同じく掛からない）
+    // 字間を広げると、先の文字が進む（左揃えのパスでは、`lottie-web` と同じく掛からない）
     let spaced = |justify: i64| {
         let animators = json!([{"a": {"t": {"k": 20}}, "s": {}}]);
         filled(&followed("AA", justify, json!({}), animators, false))
@@ -338,7 +338,7 @@ fn letters_follow_a_path() {
     let ahead = filled(&followed("AA", 0, json!({}), ahead, false));
     let moved: Vec<(u32, u32)> = plain.iter().map(|(x, y)| (x + 20, *y)).collect();
     assert_eq!(ahead, moved);
-    // 線を 1 周した先は、始まりと同じ所になる
+    // 線を1周した先は、始まりと同じ所になる
     let around = 80. + 60. + 80f64.hypot(60.);
     let start = filled(&followed("A", 0, json!({"f": {"k": 0}}), json!([]), true));
     let wrapped = filled(&followed(

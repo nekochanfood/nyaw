@@ -1,5 +1,5 @@
-//! `nyaw.osc`: OSCQuery。上限、Luau の口、送る処理、サーバーを開いて受け取ったものを渡すところまでをここに置く。
-//! 開いているサーバーは [`Plugins::osc_servers`] が持ち、プラグインを止めたり読み直したりすると止まる（[`Plugins::prune`]）。
+//! `nyaw.osc`: OSCQuery。上限、Luau のインターフェース、送信処理、サーバー起動と受信の受け渡しをここに置く。
+//! 起動中のサーバーは [`Plugins::osc_servers`] が保持し、プラグインを停止・リロードすると停止する（[`Plugins::prune`]）。
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -11,13 +11,13 @@ use mlua::{Function, Lua, Table, Value};
 use crate::vm::Vm;
 use crate::{Plugins, SOCKET_EVENTS, SOCKET_POLL, deliver, may_connect};
 
-/// 1 回の呼び出しで送れる OSC のメッセージの数（1 つ 8 KiB までなので、512 KiB まで）と、受け取るアドレスの数。
+/// 1回の呼び出しで送信できる OSC メッセージ数（1つ8 KiB までなので512 KiB まで）と、受信アドレス数。
 const MAX_OSC: usize = 64;
 const MAX_LISTEN: usize = 64;
 
 #[derive(Default)]
 pub(crate) struct State {
-    /// まだホストに渡していないメッセージ（送り先のサービス名と、作ったメッセージ）。
+    /// まだホストに渡していないメッセージ（送信先のサービス名と、生成したメッセージ）。
     queued: RefCell<Vec<(String, Vec<u8>)>>,
     /// 受け取るアドレス（アドレス → 受け取ったら呼ぶ関数）。
     listeners: RefCell<HashMap<String, Function>>,
@@ -48,8 +48,8 @@ impl Vm {
                     "OSC addresses can only be registered while init.luau runs",
                 ));
             }
-            // OSC のアドレスの、パターンに使う文字は書けない（受け取るアドレスそのものを書く）。
-            // 空の区切り（`//` や末尾の `/`）も書けない（HTTP の木に載せる道と、受け取って比べるアドレスをそろえる）。
+            // OSC アドレスのパターンに使う文字は書けない（受信アドレスそのものを書く）。
+            // 空の区切り（`//` や末尾の `/`）も書けない（HTTP ツリーに載せるパスと、受信時に比較するアドレスを統一する）。
             let valid = address.len() > 1
                 && address.len() <= 256
                 && address.starts_with('/')
@@ -93,7 +93,7 @@ impl Vm {
             Option<Table>,
         )| {
             let fail = |m: String| Err(mlua::Error::runtime(m));
-            // 名前とアドレスも、長さを確かめてから写す（サービス名は mDNS の上限の 63 バイトまで）。
+            // 名前とアドレスも長さを確認してからコピーする（サービス名は mDNS の上限の63バイトまで）。
             if service.as_bytes().len() > 63 || address.as_bytes().len() > net::osc::MAX_PACKET {
                 return fail("the service name or the address is too long".into());
             }
@@ -103,10 +103,10 @@ impl Vm {
                     "{service:?} is not one of the services in plugin.toml oscquery.send"
                 ));
             }
-            // 引数を Rust の値に写す前に、メッセージの大きさ（アドレス、種類の並び、引数。埋める分も含む）を数え、上限を
-            // 超えたらやめる（同じ大きな文字列を何度も並べても、上限の分しか写さない）。
+            // 引数を Rust の値にコピーする前に、メッセージサイズ（アドレス、型タグ、引数、パディングを含む）をカウントし、上限を
+            // 超えたら中止する（同じ大きな文字列を何度も並べても、上限分しかコピーしない）。
             let pad = |n: usize| (n / 4 + 1) * 4;
-            // 種類の並びは `,` と引数ごとの 1 文字を、まとめて 4 バイトの境目まで埋める。
+            // 型タグは `,` と引数ごとの1文字を、まとめて4バイト境界までパディングする。
             let mut payload = 0;
             let mut list = Vec::new();
             for value in args.iter().flat_map(|t| t.sequence_values::<Value>()) {
@@ -128,7 +128,7 @@ impl Vm {
                     Value::Integer(n) => net::osc::Arg::Float(n as f32),
                     Value::Boolean(b) => net::osc::Arg::Bool(b),
                     Value::String(s) => net::osc::Arg::Str(s.to_str()?.to_string()),
-                    // `{ int = n }` は 32 ビットの整数（数はすべて浮動小数点数で送るため）。
+                    // `{ int = n }` は32ビット整数（数値はすべて浮動小数点数で送信するため）。
                     Value::Table(t) => {
                         let n: f64 = t.get("int")?;
                         if n.fract() != 0.0 || n < i32::MIN as f64 || n > i32::MAX as f64 {
@@ -184,28 +184,28 @@ impl Vm {
         Ok(Some((f, Value::Table(t))))
     }
 
-    /// 前回から頼まれた OSC のメッセージ（送り先のサービス名と、作ったメッセージ。ホストが別のスレッドで送る）。
+    /// 前回から要求された OSC メッセージ（送信先のサービス名と、生成したメッセージ。ホストが別スレッドで送信する）。
     pub fn take_osc(&self) -> Vec<(String, Vec<u8>)> {
         std::mem::take(&mut *self.shared.osc.queued.borrow_mut())
     }
 }
 
-/// 同時に送っている OSC のまとまりの数（プラグインごと。読み直しをまたいで数える）。
+/// 同時に送信している OSC バッチの数（プラグインごと。リロードをまたいでカウントする）。
 #[derive(Default)]
 struct OscInFlight(HashMap<String, usize>);
 impl Global for OscInFlight {}
 
-/// 1 つのプラグインが同時に送れる OSC のまとまりの数。超えた分は捨てる（UDP なので、届かないこともある前提）。
+/// 1つのプラグインが同時に送信できる OSC バッチの数。超過分は破棄する（UDP のため到達しない前提）。
 const MAX_OSC_IN_FLIGHT: usize = 4;
 
-/// プラグイン `key` が頼んだ OSC のメッセージを、別のスレッドで、mDNS で見つけた受け口へ送る（呼び出し 1 回分を 1 つの
-/// まとまりにする）。許可が無いか、送っているまとまりが多すぎれば捨てる。送れなかったことは、プラグインには知らせない。
+/// プラグイン `key` が要求した OSC メッセージを別スレッドで mDNS 発見先の受信口へ送信する（呼び出し1回分を1つの
+/// バッチにする）。許可が無いか、送信中のバッチが多すぎる場合は破棄する。送信失敗はプラグインには通知しない。
 pub(crate) fn dispatch(key: &str, cx: &mut App) {
     let found = cx.try_global::<Plugins>().and_then(|plugins| {
         let plugin = plugins.list.iter().find(|p| p.key() == key)?;
         let messages = plugin.vm.as_ref()?.take_osc();
-        // 送るのは、このプラグインのサーバーが動いている間だけ（読み直し、停止、許可の取り消しで落とすと、別のスレッドに
-        // 渡した後でも、送る直前にやめる）。
+        // 送るのはこのプラグインのサーバーが動作している間のみ（リロード、停止、許可の取り消しで落とすと、別スレッドに
+        // 渡した後でも送信直前に中止する）。
         let (generation, server) = plugins.osc_servers.get(key)?;
         let alive = (*generation == plugin.generation && may_connect(plugin, plugins))
             .then(|| server.alive())?;
@@ -260,9 +260,9 @@ pub(crate) fn dispatch(key: &str, cx: &mut App) {
     .detach();
 }
 
-/// 読み込んだプラグイン `key` が `[oscquery]` を書いていて、許可されていれば、その OSCQuery のサーバーを開く（受け取る
-/// アドレスは `nyaw.osc.listen` で登録したもの）。受け取ったメッセージは、WebSocket の知らせと同じく、メインスレッドで
-/// [`SOCKET_POLL`] ごとに取りに行き、開いた読み込みのまま動いていれば、登録した関数を呼ぶ。
+/// 読み込んだプラグイン `key` が `[oscquery]` を記載し許可されていれば、OSCQuery サーバーを開く（受信
+/// アドレスは `nyaw.osc.listen` で登録したもの）。受信したメッセージは WebSocket のイベントと同様にメインスレッドで
+/// [`SOCKET_POLL`] ごとに取得し、起動したときの読み込みのまま動作していれば登録した関数を呼ぶ。
 pub(crate) fn serve(key: &str, cx: &mut App) {
     let found = cx.try_global::<Plugins>().and_then(|plugins| {
         let plugin = plugins.list.iter().find(|p| p.key() == key)?;
@@ -311,7 +311,7 @@ pub(crate) fn serve(key: &str, cx: &mut App) {
                     Err(std::sync::mpsc::TryRecvError::Disconnected) => return,
                 };
                 cx.update(|cx| {
-                    // 受け取った後にサーバーを落としていれば（読み直し、停止、許可の取り消し）、渡さない。
+                    // 受信後にサーバーを落としていれば（リロード、停止、許可の取り消し）、渡さない。
                     let open = (cx.try_global::<Plugins>())
                         .and_then(|plugins| plugins.osc_servers.get(&owner))
                         .is_some_and(|(g, _)| *g == generation);

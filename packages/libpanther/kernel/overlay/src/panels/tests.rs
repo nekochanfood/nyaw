@@ -133,7 +133,7 @@ fn locking_mid_grab_undoes_the_grab_of_an_attached_panel() {
     assert_at(&ov, &vr, Vec3::new(0.0, 0.5, -1.0));
 }
 
-/// 手持ちパネルはレーザー射出点の前方に配置され（上面視でコントローラ先端に面がある）、`HAND_TILT` 分手前に起きる。
+/// 手持ちパネルはレーザー射出点の前方に配置され（上面視でコントローラー先端に面がある）、`HAND_TILT` 分手前に起きる。
 /// パネル下端中央は面に沿って射出点から `HAND_GAP` の位置。大きさは手の空間の縮尺（`HAND_SCALE`）になる。
 #[test]
 fn panel_in_hand_lies_ahead_of_the_laser_tilted_toward_the_user() {
@@ -202,7 +202,7 @@ fn the_hand_is_a_smaller_space_and_leaving_it_restores_the_size() {
     }
 }
 
-/// 手からドックへはめると、はめる場所の空間の大きさになる。取り付けたまま独立の指定（格納）を受けても手の空間のまま。
+/// 手からドッキングスロットへ移すと、スロットの空間サイズになる。アタッチしたまま独立指定を受けても手の空間のまま。
 #[test]
 fn docking_a_held_panel_gives_it_the_dock_size() {
     let (mut vr, mut ov) = with_slot_child();

@@ -1,4 +1,4 @@
-//! オーバーレイの絵を Vulkan のイメージで SteamVR へ渡す（Linux）。
+//! オーバーレイの画像を Vulkan のイメージで SteamVR へ転送する（Linux）。
 
 use std::collections::HashMap;
 use std::ffi::{c_char, c_void};
@@ -10,8 +10,8 @@ use super::{check, f, sys};
 use crate::gpu::{self, Gpu, vk_err};
 use crate::{ExternalImage, ImportFormats, VrError};
 
-/// オーバーレイ 1 枚あたりのイメージ数。コンポジタが読み取り中のイメージへの書き込みを避けるため順番に使用する。
-// ponytail: 3 枚あれば足りる想定。絵がちらつく・崩れるなら増やすか、送ったイメージの使用完了を待つ。
+/// オーバーレイ1枚あたりのイメージ数。コンポジターが読み取り中のイメージへの書き込みを避けるため順番に使用する。
+// ponytail: 3枚あれば足りる想定。画像がちらつく・崩れるなら増やすか、転送したイメージの使用完了を待つ。
 const RING: usize = 3;
 
 struct Textures {
@@ -37,7 +37,7 @@ impl Pictures {
         })
     }
 
-    /// 最後に渡した絵の大きさ。
+    /// 最後に転送した画像の大きさ。
     pub(super) fn size(&self, id: u64) -> Option<(u32, u32)> {
         self.textures.get(&id).map(|t| (t.width, t.height))
     }
@@ -50,7 +50,7 @@ impl Pictures {
         self.gpu.collect();
     }
 
-    /// 破棄したオーバーレイの絵を手放す。
+    /// 破棄したオーバーレイの画像を解放する。
     pub(super) fn remove(&mut self, id: u64) {
         if let Some(old) = self.textures.remove(&id) {
             old.images
@@ -59,7 +59,7 @@ impl Pictures {
         }
     }
 
-    /// すべての絵を、GPU が使い終えるのを待って破棄する。
+    /// すべての画像を、GPU が使い終えるのを待って破棄する。
     pub(super) fn clear(&mut self) {
         self.gpu.wait_idle();
         for (_, old) in self.textures.drain() {
@@ -99,7 +99,7 @@ impl Pictures {
         })
     }
 
-    /// `write` がリングの次のイメージを書き、そのイメージをオーバーレイのテクスチャにする。
+    /// `write` がリングの次のイメージを書き、そのイメージをオーバーレイのテクスチャーにする。
     fn submit_with(
         &mut self,
         overlay: &sys::VR_IVROverlay_FnTable,
@@ -134,7 +134,7 @@ impl Pictures {
             .unwrap_or_else(|| self.textures.get_mut(&id).unwrap());
         let image = t.images[t.next].image;
         t.next = (t.next + 1) % RING;
-        // SteamVR は Vulkan のテクスチャを TRANSFER_SRC_OPTIMAL で受け取る。
+        // SteamVR は Vulkan のテクスチャーを `TRANSFER_SRC_OPTIMAL` で受け取る。
         let result = (|| {
             write(&mut self.gpu, image)?;
             let g = &self.gpu;

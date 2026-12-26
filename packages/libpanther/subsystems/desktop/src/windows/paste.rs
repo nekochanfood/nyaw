@@ -1,17 +1,17 @@
-//! 貼り付けでの入力。クリップボードを一時的に借りて、`Ctrl+V` を送り、元の中身へ戻す。
+//! 貼り付けでの入力。クリップボードを一時的に借りて `Ctrl+V` を送り、元の内容へ戻す。
 //!
 //! 借りている間と戻した後は、履歴・クラウド同期・監視の対象外にする形式を付ける
-//! （`ExcludeClipboardContentFromMonitorProcessing`、`CanIncludeInClipboardHistory` の 0、
-//! `CanUploadToCloudClipboard` の 0）。これにより、借りた文字は Windows のクリップボード履歴に
+//! （`ExcludeClipboardContentFromMonitorProcessing`、`CanIncludeInClipboardHistory` の0、
+//! `CanUploadToCloudClipboard` の0）。これにより、借りた文字は Windows のクリップボード履歴に
 //! 残らず、元の文字も履歴に重複して残らない。
 //!
-//! 元の中身は形式ごとに保存する。合計 64MiB を超えるときと、保存できる形式が無いときは、
+//! 元の内容は形式ごとに保存する。合計 64MiB を超えるときと、保存できる形式が無いときは、
 //! クリップボードに触らずに貼り付けない。`CF_BITMAP` などハンドル形式は、変換元の
 //! `CF_DIB` などで保存して戻す。借りている間にほかのアプリがクリップボードの文字を
-//! 差し替えたら、元の中身を戻して上書きしない。
+//! 差し替えたら、元の内容を戻して上書きしない。
 //!
 //! 借りた文字は遅延描画で置き、受け取る側が読んだ（描画を求められた）ことで、戻してよい時を知る。
-//! 固定の時間だけ待つと、反応の遅いゲームが戻した後の中身を読んでしまう。
+//! 固定の時間だけ待つと、反応の遅いゲームが戻した後の内容を読んでしまう。
 
 use std::{
     panic::{AssertUnwindSafe, catch_unwind, resume_unwind},
@@ -55,12 +55,12 @@ use crate::Error;
 const WAIT: Duration = Duration::from_millis(500);
 /// 最低限待った後、借りた文字が読まれるのを待つ上限。読まれなければ（貼り付けを受け付けないゲームなど）戻す。
 const READ_WAIT: Duration = Duration::from_secs(3);
-/// 保存する中身の合計の上限。超えるときは、戻せなくなるのを避けて、貼り付けない。
+/// 保存する内容の合計の上限。超えるときは、戻せなくなるのを避けて貼り付けない。
 const MAX_SAVED: usize = 64 * 1024 * 1024;
 /// ほかのアプリがクリップボードを開いている間、開けるようになるのを待つ時間。
 const OPEN_WAIT: Duration = Duration::from_secs(1);
 
-/// 形式番号と、その中身。
+/// 形式番号とその内容。
 type Saved = Vec<(u32, Vec<u8>)>;
 
 /// 遅延描画で渡す、借りた文字（UTF-16）。`SERIAL` を持つ間だけ書き換える。
@@ -73,7 +73,7 @@ static TARGET: AtomicU32 = AtomicU32::new(0);
 /// 貼り付けの直列化。借用と復元が重なると、戻す内容を取り違える。
 static SERIAL: Mutex<Option<Borrowed>> = Mutex::new(None);
 
-/// 復元に失敗しても、次の貼り付けで再試行できるよう元の中身を保持する。
+/// 復元に失敗しても、次の貼り付けで再試行できるよう元の内容を保持する。
 struct Borrowed {
     saved: Saved,
     excluded: [(u32, u32); 3],
@@ -133,7 +133,7 @@ pub(crate) fn hold() -> impl Sized {
 }
 
 /// プロセス `pid` へ `text` を貼り付ける。`send` は貼り付けを起こすキー（`Ctrl+V`）を送る。クリップボードを
-/// 借りられないときは、クリップボードに触らずにエラーを返す。借りた後は、失敗しても元の中身へ戻す。
+/// 借りられないときは、クリップボードに触らずにエラーを返す。借りた後は、失敗しても元の内容へ戻す。
 pub(super) fn paste(
     pid: u32,
     text: &str,
@@ -172,11 +172,11 @@ fn borrow_and_paste(
                 .collect::<Vec<u8>>(),
         ),
     ];
-    // 保存と借用は、クリップボードを 1 回だけ開く間に行う（開き直しの間に別のコピーを取り込まない）。
+    // 保存と借用はクリップボードを1回だけ開く間に行う（開き直しの間に別のコピーを取り込まない）。
     let owner = owner();
     {
         let _open = open(owner)?;
-        // SAFETY: 開いたクリップボードの中身を保存する。
+        // SAFETY: 開いたクリップボードの内容を保存する。
         let saved = unsafe { save(&excluded_ids) }?;
         if owner.is_some() {
             *TEXT.lock().unwrap_or_else(|e| e.into_inner()) = borrowed[1].1.clone();
@@ -195,9 +195,9 @@ fn borrow_and_paste(
             partial: None,
         };
         if let Err(failure) = result {
-            // SAFETY: 自分が変更したクリップボードを開いたまま元の中身へ戻す。
+            // SAFETY: 自分が変更したクリップボードを開いたまま元の内容へ戻す。
             if let Err(restore) = unsafe { state.restore_open() } {
-                // SAFETY: 開いたままなので、元に戻せなかった中身は自分が置いたもの。
+                // SAFETY: 開いたままなので、元に戻せなかった内容は自分が置いたもの。
                 state.partial = Some(unsafe { GetClipboardSequenceNumber() });
                 *pending = Some(state);
                 return Err(Error(format!(
@@ -264,7 +264,7 @@ fn excluded_formats() -> Result<[(u32, u32); 3], Error> {
 }
 
 fn registered(name: PCWSTR) -> Result<u32, Error> {
-    // SAFETY: 名前から形式番号を得るだけで、クリップボードの中身には触れない。
+    // SAFETY: 名前から形式番号を得るだけで、クリップボードの内容には触れない。
     let format = unsafe { RegisterClipboardFormatW(name) };
     (format != 0)
         .then_some(format)
@@ -284,11 +284,11 @@ unsafe extern "system" fn render(
         if let Ok(memory) = unsafe { alloc_one(&text) } {
             let _ = unsafe { place_one(u32::from(CF_UNICODETEXT.0), NotPlaced(Some(memory))) };
         }
-        // SAFETY: クリップボードを開いている窓を調べるだけ。窓が無いとき（`OpenClipboard(NULL)`）は、貼り付け先とみなす。
+        // SAFETY: クリップボードを開いているウィンドウを調べるだけ。ウィンドウが無いとき（`OpenClipboard(NULL)`）は貼り付け先とみなす。
         let from_target = match unsafe { GetOpenClipboardWindow() } {
             Ok(opener) => {
                 let mut process = 0;
-                // SAFETY: 窓のプロセス番号を調べるだけ。
+                // SAFETY: ウィンドウのプロセス番号を調べるだけ。
                 unsafe { GetWindowThreadProcessId(opener, Some(&mut process)) };
                 process == TARGET.load(Ordering::Acquire)
             }
@@ -303,7 +303,7 @@ unsafe extern "system" fn render(
     unsafe { DefWindowProcW(window, message, wparam, lparam) }
 }
 
-/// 遅延描画の所有者になる窓。専用のスレッドで作り、プロセスの終わりまで残す。作れなければ `None`（その場で描画する）。
+/// 遅延描画の所有者になるウィンドウ。専用のスレッドで作り、プロセスの終わりまで残す。作れなければ `None`（その場で描画する）。
 fn owner() -> Option<HWND> {
     static OWNER: OnceLock<Option<usize>> = OnceLock::new();
     OWNER
@@ -312,7 +312,7 @@ fn owner() -> Option<HWND> {
             thread::Builder::new()
                 .name("clipboard-owner".into())
                 .spawn(move || {
-                    // SAFETY: このスレッドで作った窓を、このスレッドのメッセージループで処理する。
+                    // SAFETY: このスレッドで作ったウィンドウを、このスレッドのメッセージループで処理する。
                     unsafe {
                         let created = (|| {
                             let instance = GetModuleHandleW(None)?.into();
@@ -376,7 +376,7 @@ fn open(owner: Option<HWND>) -> Result<Open, Error> {
     }
 }
 
-/// 開いているクリップボードの中身を、対象外にする形式を除いてすべて保存する。
+/// 開いているクリップボードの内容を、対象外にする形式を除いてすべて保存する。
 ///
 /// # Safety
 /// 呼び出し側はクリップボードを開いておくこと。
@@ -395,13 +395,13 @@ unsafe fn save(excluded: &[u32]) -> Result<Saved, Error> {
             continue;
         }
         // ハンドル形式（`CF_BITMAP` など）は HGLOBAL ではない。合成されて列挙されることもあるため、数えずに省く
-        // （変換元の `CF_DIB` などを保存し、戻すときに Windows が作り直す）。
+        // （変換元の `CF_DIB` などを保存し、戻すときに Windows が再生成する）。
         if [2, 9, 14].contains(&format) {
             continue;
         }
         formats += 1;
         // SAFETY: 開いているクリップボードから形式のデータを得る。遅延描画の形式は、この呼び出しで描画される。
-        // 標準形式（`CF_DIBV5` など）は変換元から合成されるため、読めなくても省く（変換元を保存していれば戻るときに作り直される）。
+        // 標準形式（`CF_DIBV5` など）は変換元から合成されるため、読めなくても省く（変換元を保存していれば戻るときに再生成される）。
         // アプリケーション形式が読めないときは、借用せずにやめる（その形式だけが復元時に失われるため）。
         let handle = match unsafe { GetClipboardData(format) } {
             Ok(handle) => handle,
@@ -409,7 +409,7 @@ unsafe fn save(excluded: &[u32]) -> Result<Saved, Error> {
             Err(_) => return Err(Error("the clipboard cannot be saved".into())),
         };
         let memory = HGLOBAL(handle.0);
-        // SAFETY: `handle` はクリップボードのデータである。ハンドル形式は大きさ 0 になり、この判定で省く。
+        // SAFETY: `handle` はクリップボードのデータである。ハンドル形式は大きさ0になり、この判定で省く。
         let size = unsafe { GlobalSize(memory) };
         if size == 0 {
             continue;
@@ -443,8 +443,8 @@ struct SetFailure {
 }
 
 /// 開いているクリップボードを空にして、`contents` と対象外にする形式を置く。
-/// 置く分のメモリは先にすべて確保する。確保に失敗したときは、クリップボードに触らない。
-/// `delayed` のときは、文字を中身ではなく遅延描画で置く（`TEXT` を先に用意し、所有者を指定して開くこと）。
+/// 置く分のメモリーは先にすべて確保する。確保に失敗したときは、クリップボードに触らない。
+/// `delayed` のときは、文字を内容ではなく遅延描画で置く（`TEXT` を先に用意し、所有者を指定して開くこと）。
 ///
 /// # Safety
 /// 呼び出し側はクリップボードを開いておくこと。
@@ -461,14 +461,14 @@ unsafe fn set(
         .iter()
         .map(|(format, value)| (*format, value.to_le_bytes().to_vec()))
         .collect();
-    // 置く前のメモリは RAII で持ち、途中で失敗しても残りをすべて解放する。
+    // 置く前のメモリーは RAII で持ち、途中で失敗しても残りをすべて解放する。
     let mut handles: Vec<(u32, NotPlaced)> = Vec::new();
     for (format, bytes) in contents.iter().chain(&excluded_bytes) {
         if delayed && *format == u32::from(CF_UNICODETEXT.0) {
             handles.push((*format, NotPlaced(None)));
             continue;
         }
-        // SAFETY: 自分のメモリを確保するだけである。
+        // SAFETY: 自分のメモリーを確保するだけである。
         let memory = unsafe { alloc_one(bytes) }.map_err(unchanged)?;
         handles.push((*format, NotPlaced(Some(memory))));
     }
@@ -484,18 +484,18 @@ unsafe fn set(
     Ok(())
 }
 
-/// 移せるメモリを確保して `bytes` をコピーする。所有権は呼び出し側にある。
+/// 移せるメモリーを確保して `bytes` をコピーする。所有権は呼び出し側にある。
 ///
 /// # Safety
-/// 確保したメモリの解放は呼び出し側の責務である。
+/// 確保したメモリーの解放は呼び出し側の責務である。
 unsafe fn alloc_one(bytes: &[u8]) -> Result<HGLOBAL, Error> {
-    // SAFETY: 移せるメモリを確保する。置くデータが空でも、大きさは 1 バイト以上にする。
+    // SAFETY: 移せるメモリーを確保する。置くデータが空でも、大きさは1バイト以上にする。
     let memory =
         unsafe { GlobalAlloc(GMEM_MOVEABLE, bytes.len().max(1)) }.map_err(clipboard_error)?;
-    // SAFETY: 得たメモリをロックする。
+    // SAFETY: 得たメモリーをロックする。
     let locked = unsafe { GlobalLock(memory) };
     if locked.is_null() {
-        // SAFETY: 自分で確保したメモリである。
+        // SAFETY: 自分で確保したメモリーである。
         let _ = unsafe { GlobalFree(Some(memory)) };
         return Err(Error("clipboard: cannot lock clipboard memory".into()));
     }
@@ -506,13 +506,13 @@ unsafe fn alloc_one(bytes: &[u8]) -> Result<HGLOBAL, Error> {
     Ok(memory)
 }
 
-/// クリップボードへ置く前のメモリ。落とすときに解放し、置けたら所有権を手放す。
+/// クリップボードへ置く前のメモリー。落とすときに解放し、置けたら所有権を解放する。
 struct NotPlaced(Option<HGLOBAL>);
 
 impl Drop for NotPlaced {
     fn drop(&mut self) {
         if let Some(memory) = self.0.take() {
-            // SAFETY: 自分で確保し、まだクリップボードへ渡していないメモリである。
+            // SAFETY: 自分で確保し、まだクリップボードへ渡していないメモリーである。
             let _ = unsafe { GlobalFree(Some(memory)) };
         }
     }
@@ -523,21 +523,21 @@ impl Drop for NotPlaced {
 /// # Safety
 /// 呼び出し側はクリップボードを開いておくこと。
 unsafe fn place_one(format: u32, mut memory: NotPlaced) -> Result<(), Error> {
-    // メモリが無いときは遅延描画で置く（所有者が `WM_RENDERFORMAT` で渡す）。
+    // メモリーが無いときは遅延描画で置く（所有者が `WM_RENDERFORMAT` で渡す）。
     let handle = memory.0.map(|memory| HANDLE(memory.0));
-    // 遅延描画は成功しても NULL を返すので、失敗と見分けるために、先にエラーコードを 0 にする。
+    // 遅延描画は成功しても `NULL` を返すので、失敗と判別するために先にエラーコードを0にする。
     // SAFETY: このスレッドのエラーコードを書き換えるだけ。
     unsafe { SetLastError(WIN32_ERROR(0)) };
-    // SAFETY: 開いているクリップボードに置く。成功したらメモリの所有権はシステムに移る。
+    // SAFETY: 開いているクリップボードに置く。成功したらメモリーの所有権はシステムに移る。
     match unsafe { SetClipboardData(format, handle) } {
         Ok(_) => {
             // 所有権はシステムへ移ったため、落としても解放しない。
             memory.0 = None;
             Ok(())
         }
-        // 遅延描画の NULL の戻り値で、エラーコードが 0 のままなら成功。
+        // 遅延描画の `NULL` の戻り値で、エラーコードが0のままなら成功。
         Err(error) if handle.is_none() && error.code().is_ok() => Ok(()),
-        // 置けなかったメモリは、まだ自分のものである（落とすときに解放される）。
+        // 置けなかったメモリーは、まだ自分のものである（落とすときに解放される）。
         Err(error) => Err(clipboard_error(error)),
     }
 }
@@ -579,7 +579,7 @@ unsafe fn matches_open(format: u32, expected: &[u8]) -> Result<bool, Error> {
 mod tests {
     use super::*;
 
-    /// クリップボードの形式 `format` の中身。
+    /// クリップボードの形式 `format` の内容。
     fn read(format: u32) -> Option<Vec<u8>> {
         let _open = open(None).ok()?;
         // SAFETY: 開いているクリップボードから形式のデータを得る。
@@ -644,7 +644,7 @@ mod tests {
     impl Drop for RestoreTestClipboard {
         fn drop(&mut self) {
             let result = open(None).and_then(|_open| {
-                // SAFETY: 開いたクリップボードに操作前の中身を戻す。
+                // SAFETY: 開いたクリップボードに操作前の内容を戻す。
                 unsafe { set(&self.0, &[], false) }.map_err(|failure| failure.error)
             });
             if let Err(error) = result {
@@ -658,7 +658,7 @@ mod tests {
     }
 
     /// 実機: 本物のクリップボードを借りて貼り付け、借りている間は対象外の形式が付き、
-    /// 終わると元の中身（文字と `CF_DIB`）へ戻ることを確かめる。操作中の中身は最後に戻す。
+    /// 終わると元の内容（文字と `CF_DIB`）へ戻ることを確認する。操作中の内容は最後に戻す。
     /// `cargo test -p desktop --lib windows::paste::tests -- --ignored --nocapture`
     #[test]
     #[ignore = "manual: changes the real clipboard (restored afterwards)"]
@@ -668,7 +668,7 @@ mod tests {
         let excluded_ids: Vec<u32> = excluded.iter().map(|(f, _)| *f).collect();
         let current = {
             let _open = open(None).unwrap();
-            // SAFETY: 開いたクリップボードの中身を保存する。保存できなければ、触る前に失敗させる。
+            // SAFETY: 開いたクリップボードの内容を保存する。保存できなければ、触る前に失敗させる。
             unsafe { save(&excluded_ids) }.unwrap()
         };
         let restore = RestoreTestClipboard(current);
@@ -736,7 +736,7 @@ mod tests {
         drop(restore);
     }
 
-    /// 実機: 貼り付けを送ってから 1 秒以上遅れて読むゲームでも、借りた文字を読めて、読んだ後に元の中身へ戻る。
+    /// 実機: 貼り付けを送ってから1秒以上遅れて読むゲームでも、借りた文字を読めて、読んだ後に元の内容へ戻る。
     /// `cargo test -p desktop --lib windows::paste::tests -- --ignored --nocapture`
     #[test]
     #[ignore = "manual: changes the real clipboard (restored afterwards)"]
@@ -749,7 +749,7 @@ mod tests {
             .collect();
         let current = {
             let _open = open(None).unwrap();
-            // SAFETY: 開いたクリップボードの中身を保存する。
+            // SAFETY: 開いたクリップボードの内容を保存する。
             unsafe { save(&excluded_ids) }.unwrap()
         };
         let restore = RestoreTestClipboard(current);

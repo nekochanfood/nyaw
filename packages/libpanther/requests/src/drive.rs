@@ -1,40 +1,40 @@
-//! アニメーション駆動。部品は `Instant::now()` を直接読まず、再描画も自ら要求せず、ここを経由する。
+//! アニメーション駆動。コンポーネントは `Instant::now()` を直接読まず、再描画も自ら要求せず、ここを経由する。
 //!
 //! アニメーションが参照する時計は [`now`] だけで、テストは [`advance`] で進める（実際の待機なし。[`hold`] で時計を
-//! 止めると、進み方は [`advance`] だけになる）。描き直しは、遷移の間は
-//! [`keep_drawing`]、表示している間ずっと続く装飾のくり返しは [`keep_drawing_decor`]（[`DECOR_INTERVAL`] 以上空ける）、
-//! くり返しの合間は [`draw_at`]、描画の外（非同期処理の完了）からは [`redraw`] で頼む。
+//! 止めると、進み方は [`advance`] だけになる）。再描画は、遷移の間は
+//! [`keep_drawing`]、表示している間ずっと続く装飾の繰り返しは [`keep_drawing_decor`]（[`DECOR_INTERVAL`] 以上空ける）、
+//! 繰り返しの合間は [`draw_at`]、描画の外（非同期処理の完了）からは [`redraw`] で要求する。
 //!
-//! 要求は [`Motion`] で VR のフレームループに伝える。パネルのウィンドウは非表示で GPUI の次フレームの通知が届かないため、
+//! 要求は [`Motion`] で VR のフレームループへ伝える。パネルのウィンドウはオフスクリーンウィンドウで GPUI の次フレーム通知が届かないため、
 //! フレームループが駆動している間は通知を要求しない（要求すると、実行されないまま溜まる）。
 
 use std::{cell::Cell, time::Duration, time::Instant};
 
 use gpui::{App, EntityId, Window, WindowId};
 
-/// 装飾のくり返し（スピナー、波紋、案内の輪）を描き直す間隔の下限。フレーム単位に切り上がるので、表示周期 72〜144Hz では
-/// 30〜45Hz になる。90Hz の 2 フレーム（22.2ms）が少し短く揺れても 3 フレームに延びないよう、22.2ms より短くする。
+/// 装飾の繰り返し（スピナー、波紋、案内のリング）を再描画する間隔の下限。フレーム単位に切り上がるため、表示周期72〜144Hz では
+/// 30〜45Hz になる。90Hz の2フレーム（22.2ms）が少し短く揺れても3フレームに延びないよう、22.2ms より短くする。
 pub const DECOR_INTERVAL: Duration = Duration::from_micros(21_700);
 
-/// 部品のトランジションを有効にする GPUI のグローバル（置いたときだけ動く。テストは置かないので即座に切り替わる）。
-/// 描き直してほしいウィンドウと時刻を `animating` に積む。フレームループは時刻の来たウィンドウを描き直す。
+/// コンポーネントのトランジションを有効にする GPUI のグローバル（配置時のみ動作。テストは配置しないので即座に切り替わる）。
+/// 再描画が必要なウィンドウと時刻を `animating` にエンキューする。フレームループは時刻の来たウィンドウを再描画する。
 #[derive(Default)]
 pub struct Motion {
     pub animating: std::collections::HashMap<WindowId, Instant>,
-    /// 描き直しを頼んだビュー（ウィンドウごと）。`None` はビューの分からない要求（[`redraw`]）。フレームループは描く直前に
-    /// これらだけを通知し（[`Motion::drawing`]）、GPUI はほかのキャッシュしたビューを組み直さずに使い回す。
+    /// 再描画を要求したビュー（ウィンドウごと）。`None` はビュー不明の要求（[`redraw`]）。フレームループは描画直前に
+    /// これらだけを通知し（[`Motion::drawing`]）、GPUI は他のキャッシュ済みビューを再構築せずに再利用する。
     views: std::collections::HashMap<WindowId, Vec<Option<EntityId>>>,
-    /// 動きのための描き直しの要求（[`keep_drawing`]・[`keep_drawing_decor`]・[`draw_at`]）の回数。動きを止めている間は
-    /// 増えないことを、テストが確かめる。
+    /// アニメーション用の再描画要求（[`keep_drawing`]・[`keep_drawing_decor`]・[`draw_at`]）の回数。アニメーション無効時は
+    /// 増えないことをテストで確認する。
     pub asked: u32,
-    /// フレームループが描き直しを駆動している場合の、今のフレームの時刻。
+    /// フレームループが再描画を駆動している場合の、現在のフレーム時刻。
     frame: Option<Instant>,
 }
 
 impl gpui::Global for Motion {}
 
-/// 動きを止める設定（`design.reduce_motion`）を反映する。実体は `animation` クレートのスレッド単位の値で、長さを
-/// そこから受け取る動きは、呼び出し側が何も知らなくても止まる。変わったときは全ウィンドウを描き直し、`true` を返す。
+/// アニメーション無効化設定（`design.reduce_motion`）を反映する。実体は `animation` クレートのスレッド単位の値で、再生時間を
+/// そこから受け取るアニメーションは呼び出し側が意識しなくても停止する。変更時は全ウィンドウを再描画し、`true` を返す。
 pub fn set_reduced(on: bool, cx: &mut App) -> bool {
     if animation::reduced() == on {
         return false;
@@ -49,13 +49,13 @@ pub fn reduced() -> bool {
     animation::reduced()
 }
 
-/// 部品の遷移を動かすか。[`Motion`] があり、動きを止める設定（[`set_reduced`]）が無効のときだけ動かす。
+/// コンポーネントの遷移をアニメーションさせるか。[`Motion`] があり、無効化設定（[`set_reduced`]）が無効のときのみ動作する。
 pub fn animated(cx: &App) -> bool {
     driven(cx) && !reduced()
 }
 
-/// 描き直しを駆動するもの（[`Motion`]）があるか。テストでは無い。動きを止める設定は含まないので、その設定を自分で見る部品
-/// （`animation` クレートの長さを使うもの）が、作るときに確かめるために使う。ほかは [`animated`] を使う。
+/// 再描画の駆動元（[`Motion`]）があるか。テストには存在しない。無効化設定は含まないため、設定を自身で参照するコンポーネント
+/// （`animation` クレートの再生時間を使うもの）が生成時に確認するために使う。その他は [`animated`] を使う。
 pub fn driven(cx: &App) -> bool {
     cx.has_global::<Motion>()
 }
@@ -93,7 +93,7 @@ pub fn not_before<T>(wait: Duration, work: impl FnOnce() -> T) -> impl FnOnce() 
 }
 
 impl Motion {
-    /// フレームループが描き直しを駆動する場合の値。
+    /// フレームループが再描画を駆動する場合の値。
     pub fn driven() -> Self {
         Self {
             frame: Some(now()),
@@ -106,7 +106,7 @@ impl Motion {
         self.frame = Some(at);
     }
 
-    /// `window` を描き直す時刻が来ていれば、要求を取り出して `true`。
+    /// `window` を再描画する時刻が来ていれば、要求を取り出して `true`。
     pub fn take_due(&mut self, window: WindowId) -> bool {
         let frame = self.frame();
         let due = self.animating.get(&window).is_some_and(|&at| at <= frame);
@@ -116,16 +116,16 @@ impl Motion {
         due
     }
 
-    /// `window` を描く直前に呼び、描き直しを頼んだビューを返す（呼び出し側が通知する。`None` はルートを通知する）。
-    /// 残っている要求は捨て、この描画で改めて出してもらう（残すと、入力などで描いた分に古い要求の分が重なり、装飾の
-    /// 頻度が上限を超える）。時刻の来ていない要求のビューも返すのは、通知しないとキャッシュから描かれて要求を出し直さず、
-    /// 動きが止まるため。
+    /// `window` を描画する直前に呼び、再描画を要求したビューを返す（呼び出し側が通知する。`None` はルートを通知する）。
+    /// 残っている要求は破棄し、この描画で改めて要求してもらう（残すと、入力などで描画した分に古い要求の分が重なり、装飾の
+    /// 頻度が上限を超える）。時刻未到達の要求のビューも返すのは、通知しないとキャッシュから描画されて再要求されず、
+    /// アニメーションが停止するため。
     pub fn drawing(&mut self, window: WindowId) -> Vec<Option<EntityId>> {
         self.animating.remove(&window);
         self.views.remove(&window).unwrap_or_default()
     }
 
-    /// 閉じた `window` への要求（時刻と頼んだビュー）を捨てる。閉じたウィンドウは以後描かず、[`Motion::drawing`] で
+    /// 閉じた `window` への要求（時刻と要求元ビュー）を破棄する。閉じたウィンドウは以後描画されず、[`Motion::drawing`] で
     /// 取り出されないため、残すと開閉のたびに溜まる。
     pub fn forget(&mut self, window: WindowId) {
         self.animating.remove(&window);
@@ -136,7 +136,7 @@ impl Motion {
         self.frame.unwrap_or_else(now)
     }
 
-    /// `window` を `at` に描き直す。複数の要求は早いほうを取る。`view` は頼んだビュー。
+    /// `window` を `at` に再描画する。複数の要求は早い方を採用する。`view` は要求元ビュー。
     fn wake(&mut self, window: WindowId, at: Instant, view: Option<EntityId>) {
         let views = self.views.entry(window).or_default();
         if !views.contains(&view) {
@@ -152,21 +152,21 @@ pub fn keep_drawing(window: &mut Window, cx: &mut App) {
     request(window, cx, |frame| frame);
 }
 
-/// 装飾のくり返し（スピナーなど）の描き直し。頻度に上限がある（[`DECOR_INTERVAL`]）。
+/// 装飾の繰り返し（スピナーなど）の再描画。頻度に上限がある（[`DECOR_INTERVAL`]）。
 pub fn keep_drawing_decor(window: &mut Window, cx: &mut App) {
-    // 動きを止めているときは、くり返しの装飾は描き直さない（その場の見た目のまま止まる）。
+    // アニメーション無効時は繰り返しの装飾を再描画しない（その場の見た目のまま停止する）。
     if reduced() {
         return;
     }
     request(window, cx, |frame| frame + DECOR_INTERVAL);
 }
 
-/// `at` まで描き直さなくてよい（動きの合間）。
+/// `at` まで再描画不要（アニメーションの合間）。
 pub fn draw_at(at: Instant, window: &mut Window, cx: &mut App) {
     request(window, cx, |_| at);
 }
 
-/// 描画の外から `window` を次のフレームで描き直す（バックグラウンドで作った画像の差し替えなど）。ビューの notify と併せて呼ぶ。
+/// 描画の外から `window` を次フレームで再描画する（バックグラウンドで生成した画像の差し替えなど）。ビューの `notify` と併せて呼ぶ。
 pub fn redraw(window: WindowId, cx: &mut App) {
     if cx.has_global::<Motion>() {
         let motion = cx.global_mut::<Motion>();
@@ -187,7 +187,7 @@ fn request(window: &mut Window, cx: &mut App, due: impl FnOnce(Instant) -> Insta
             return;
         }
     }
-    // フレームループの無いウィンドウ（部品のカタログ、テスト）は、GPUI の次フレームで描き直す。
+    // フレームループのないウィンドウ（カタログ、テスト）は、GPUI の次フレームで再描画する。
     window.request_animation_frame();
 }
 
@@ -213,7 +213,7 @@ mod tests {
         assert!(start.elapsed() >= wait);
     }
 
-    /// 表示周期 `hz`（揺れ ±0.4ms）のフレームを 10 秒進め、要求を出し続けたウィンドウを描いた毎秒の回数。
+    /// 表示周期 `hz`（揺れ ±0.4ms）のフレームを10秒進め、要求を出し続けたウィンドウを描画した毎秒の回数。
     fn draws_per_second(hz: f64, interval: Duration) -> f64 {
         let window = WindowId::default();
         let start = Instant::now();
@@ -273,7 +273,7 @@ mod tests {
         let mut motion = Motion::driven();
         motion.begin_frame(start);
         motion.wake(window, start, None);
-        // 時刻の来た要求を取り出したフレームでウィンドウが閉じても、頼んだビューの記録が残らない。
+        // 時刻の来た要求を取り出したフレームでウィンドウが閉じても、要求元ビューの記録が残らない。
         assert!(motion.take_due(window));
         motion.forget(window);
         assert!(motion.animating.is_empty());
@@ -326,7 +326,7 @@ mod tests {
         }
     }
 
-    /// `reduced` のもとで装飾のくり返しを描いたあと、描き直しの要求が積まれているか。
+    /// `reduced` のもとで装飾の繰り返しを描画したあと、再描画の要求が登録されているか。
     fn decor_requests_a_redraw(reduced: bool, cx: &mut TestAppContext) -> bool {
         cx.update(|cx| {
             cx.set_global(Motion::driven());

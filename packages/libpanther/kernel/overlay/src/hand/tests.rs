@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_util::*;
 
-/// レーザーを素通りさせたパネルでは、その面に重ねた子（配信元のメニューなど）も素通りする。
+/// レーザーを素通りさせたパネルでは、その前面レイヤー（キャプチャー元のメニューなど）も素通りする。
 #[test]
 fn a_child_over_a_pass_through_parent_lets_the_laser_through() {
     let (mut vr, mut ov) = setup();
@@ -31,7 +31,7 @@ fn a_child_over_a_pass_through_parent_lets_the_laser_through() {
     assert!(!ov.pointed(popup) && !ov.pointed(0));
 }
 
-/// レーザーを素通りさせたパネルとその面に重ねた子は、キャプチャするパネルを押したまま運ぶ先（`drag_over`）にもならない。
+/// レーザーを素通りさせたパネルとその前面レイヤーは、キャプチャーするパネルを押したまま運ぶ先（`drag_over`）にもならない。
 #[test]
 fn a_captured_drag_skips_pass_through_panels() {
     let (mut vr, mut ov) = setup();
@@ -272,7 +272,7 @@ fn released_capture_lets_the_pointer_move_to_another_panel() {
     .unwrap();
     controller(&mut vr, Pose::IDENTITY, &[("trigger/value", 1.0)]);
     ov.tick(&mut vr);
-    // ドラッグに切り替わった（キャプチャを外した）ので、押したまま隣のパネルへ移れる。
+    // ドラッグに切り替わった（キャプチャーを外した）ので、押したまま隣のパネルへ移れる。
     ov.release_capture(Hand::Right);
     let over_right = Pose::new(Vec3::new(1.2, 0.0, 0.0), Quat::IDENTITY);
     controller(&mut vr, over_right, &[("trigger/value", 1.0)]);
@@ -327,7 +327,7 @@ fn pointing_hands_are_those_aiming_at_the_panel_itself() {
         )
         .unwrap();
     ov.set_nav_bar(&mut vr.backend, bar, 0);
-    // バーが持ち主の下に付くまで 1 回回す。
+    // バーが持ち主の下に付くまで1回回す。
     ov.tick(&mut vr);
     assert!(ov.pointing_hands(0).is_empty());
     controller(&mut vr, Pose::IDENTITY, &[]);
@@ -444,7 +444,7 @@ fn pointing_at_a_panel_blocks_app_input_unless_turned_off() {
     assert_eq!(vr.backend.app_input_blocked, (false, true));
 }
 
-/// 止めるのはパネルを指している手だけで、もう一方の手の入力はゲームへ通す。
+/// 止めるのはパネルを指している手だけで、もう一方のハンドトラッキング入力はゲームへ通す。
 #[test]
 fn only_the_pointing_hand_is_blocked() {
     let (mut vr, mut ov) = setup();
@@ -523,7 +523,7 @@ fn smoothing_steadies_hits_and_pointer_together() {
     ov.set_laser_length(LASER_MAX);
     controller(&mut vr, Pose::IDENTITY, &[]);
     ov.tick(&mut vr);
-    // 右へ向けると、ヒット（クリック位置）もポインタも途中から追う。
+    // 右へ向けると、交点（クリック位置）もポインターも途中から追う。
     let turned = Pose::new(Vec3::ZERO, Quat::from_rotation_y(-0.3));
     let target = hit_test(ov.panel(0), &turned).unwrap().0.x;
     controller(&mut vr, turned, &[]);
@@ -554,7 +554,7 @@ fn smoothing_steadies_hits_and_pointer_together() {
 #[test]
 fn grabbed_panel_faces_head_and_stays_level() {
     let (mut vr, mut ov) = setup();
-    // 手ブレ抑えが効くと掴んだパネルは抑えたレーザーに付いて遅れるので、ここでは向きだけを確かめる。
+    // 手ブレ抑えが効くとグラブしたパネルは抑えたレーザーに追従して遅れるので、ここでは向きのみ確認する。
     ov.set_pointer_smoothing(0.0);
     controller(&mut vr, Pose::IDENTITY, &[("squeeze/value", 1.0)]);
     ov.tick(&mut vr);
@@ -993,7 +993,7 @@ fn an_input_blocked_panel_is_pointed_at_and_grabbed_but_takes_no_input() {
     );
 }
 
-/// 親の面に吸い付く子は、面の近くで掴むと面に沿って動き、手前へ引くか面の外へ出すと離れる。着脱の通知は出さない。
+/// 親の面に吸着する子は、面の近くでグラブすると面に沿って動き、手前へ引くか面の外へ出すと分離する。ドッキング通知は出さない。
 #[test]
 fn a_surface_child_sticks_to_its_parent_until_pulled_away() {
     let (mut vr, mut ov) = setup();
@@ -1034,7 +1034,7 @@ fn a_surface_child_sticks_to_its_parent_until_pulled_away() {
     // 手前へ引くと離れる。
     let pulled = hold(&mut vr, &mut ov, 0.3, 0.2);
     assert!(pulled.z > -0.9, "{pulled}");
-    // 戻すと吸い付き、面の外まで運ぶと離れる。
+    // 戻すと吸着し、面の外まで運ぶと分離する。
     let back = hold(&mut vr, &mut ov, 0.3, 0.0);
     assert!((back.z + 0.985).abs() < 1e-3, "{back}");
     hold(&mut vr, &mut ov, 0.9, 0.0);
@@ -1044,7 +1044,7 @@ fn a_surface_child_sticks_to_its_parent_until_pulled_away() {
     assert!(ov.take_dock_snaps().is_empty());
 }
 
-/// 親の裏側から掴んだ子は、面に吸い付かない。
+/// 親の裏側からグラブした子は、面に吸着しない。
 #[test]
 fn a_hand_behind_the_parent_does_not_stick() {
     let (_, ov) = setup();
@@ -1099,7 +1099,7 @@ fn a_child_spawned_on_the_surface_follows_it_from_the_first_grab() {
     assert!(pose.orientation.angle_between(Quat::IDENTITY) < 1e-3);
 }
 
-/// 親の面に吸い付く兄弟は、後に付けたものが手前になる。後ろのパネルを押すと、そのパネルが手前に出る。
+/// 親の面に吸着する兄弟は、後に付けたものが手前になる。後ろのパネルを押すと、そのパネルが手前に出る。
 #[test]
 fn pressing_a_surface_child_brings_it_to_the_front() {
     let (mut vr, mut ov) = setup();
@@ -1226,7 +1226,7 @@ fn input_blocked_while_pressed_keeps_the_gesture_until_release() {
 }
 
 /// `grab_face_hmd` が既定では `true` であり、`false` にすると HMD の位置や向きを考慮せず、
-/// 掴んでいるコントローラの位置と回転にだけ従う。スティックでの前後移動でも回転を維持し、`true` に戻すと再び頭を向く。
+/// グラブ中のコントローラーの位置と回転にのみ従う。スティックでの前後移動でも回転を維持し、`true` に戻すと再び頭を向く。
 #[test]
 fn grabbed_panel_follows_only_the_controller_when_grab_face_hmd_is_disabled() {
     let (mut vr, mut ov) = setup();
@@ -1241,7 +1241,7 @@ fn grabbed_panel_follows_only_the_controller_when_grab_face_hmd_is_disabled() {
     controller(&mut vr, start_aim, &[("squeeze/value", 1.0)]);
     ov.tick(&mut vr);
 
-    // HMD を大きく移動・傾け、コントローラも位置と回転（ヨー・ピッチ・ロール）を動かす。
+    // HMD を大きく移動・傾け、コントローラーも位置と回転（ヨー・ピッチ・ロール）を動かす。
     vr.backend.frame.hmd = Pose::new(Vec3::new(0.8, 0.5, 0.4), Quat::from_rotation_z(0.6));
     let moved_aim = Pose::new(
         Vec3::new(0.3, -0.2, 0.1),
@@ -1284,7 +1284,7 @@ fn grabbed_panel_follows_only_the_controller_when_grab_face_hmd_is_disabled() {
             < 1e-4
     );
 
-    // スティックで押し引きしても回転はコントローラ基準のまま維持される。
+    // スティックで押し引きしても回転はコントローラー基準のまま維持される。
     controller(
         &mut vr,
         moved_aim,
@@ -1315,8 +1315,8 @@ fn grabbed_panel_follows_only_the_controller_when_grab_face_hmd_is_disabled() {
     assert!(normal.abs_diff_eq(to_head, 1e-4), "{normal} {to_head}");
 }
 
-/// 手にアタッチされたパネルで `grab_face_hmd` を無効にして掴み回転させて離すと、
-/// HMD に引き戻されず掴んだコントローラの回転がそのまま新しいアタッチオフセットとして保存される。
+/// 手にアタッチされたパネルで `grab_face_hmd` を無効にしてグラブ・回転させて離すと、
+/// HMD に引き戻されずグラブしたコントローラーの回転がそのまま新しいアタッチオフセットとして保存される。
 #[test]
 fn hand_attached_panel_saves_controller_driven_rotation_on_release() {
     let (mut vr, mut ov) = setup();
@@ -1384,8 +1384,8 @@ fn hand_attached_panel_saves_controller_driven_rotation_on_release() {
     );
 }
 
-/// `grab_face_hmd` を無効にした面に吸い付く子は、回転を持つグラブ基準があっても、手を回さずに面から引き離したとき
-/// 基準の回転が足されない（吸い付いた時点の持ち方も、掴み始め・持ち直しと同じくグラブ基準で保存する）。
+/// `grab_face_hmd` を無効にした面に吸着する子は、回転を持つグラブ基準があっても、手を回さずに面から引き離したとき
+/// 基準の回転が足されない（吸着時点の持ち方も、グラブ開始・持ち直しと同じくグラブ基準で保存する）。
 #[test]
 fn a_surface_child_does_not_turn_when_pulled_away_without_facing_the_hmd() {
     let (mut vr, mut ov) = setup();
@@ -1436,8 +1436,8 @@ fn a_surface_child_does_not_turn_when_pulled_away_without_facing_the_hmd() {
     );
 }
 
-/// 位置を持つグラブ基準の面に吸い付く子は、吸い付いた後に手を止めていれば中心が動かない
-/// （面の処理に渡す点と、吸い付いた時点で保存する持ち方の座標が揃っている）。
+/// 位置を持つグラブ基準の面に吸着する子は、吸着後に手を止めていれば中心が動かない
+/// （面の処理に渡す点と、吸着時点で保存する持ち方の座標が揃っている）。
 #[test]
 fn a_surface_child_with_an_offset_anchor_stays_put_after_sticking() {
     let (mut vr, mut ov) = setup();
@@ -1480,7 +1480,7 @@ fn a_surface_child_with_an_offset_anchor_stays_put_after_sticking() {
     assert!(later.abs_diff_eq(first, 1e-4), "{first} -> {later}");
 }
 
-/// 左右の手（コントローラ）に取り付けている間は、`grab_face_hmd` の指定によらず頭へ向けない。外すとパネルの指定に戻り、
+/// 左右の手（コントローラー）にアタッチしている間は、`grab_face_hmd` の指定によらず頭へ向けない。デタッチするとパネルの指定に戻り、
 /// 取り付け中に指定を書き換えることもない（`false` にしたパネルは外しても `false` のまま）。
 #[test]
 fn a_panel_in_a_hand_does_not_face_the_hmd_and_keeps_its_own_setting() {
@@ -1505,7 +1505,7 @@ fn a_panel_in_a_hand_does_not_face_the_hmd_and_keeps_its_own_setting() {
     assert!(!ov.panel(0).grab_faces_hmd(), "外してもパネルの指定のまま");
 }
 
-/// 左右のコントローラを置く（右手の入力だけ `inputs`）。
+/// 左右のコントローラーを配置する（右手のみ `inputs` を適用）。
 fn both_hands(vr: &mut Subsystems<MockBackend>, left: Pose, right: Pose, inputs: &[(&str, f32)]) {
     vr.backend.frame.controllers = [(Hand::Left, left, &[][..]), (Hand::Right, right, inputs)]
         .into_iter()
@@ -1519,7 +1519,7 @@ fn both_hands(vr: &mut Subsystems<MockBackend>, left: Pose, right: Pose, inputs:
         .collect();
 }
 
-/// 手に取り付けたパネルは、取り付けた直後の掴みからコントローラの位置と回転にだけ従う（指定を送り直さなくてよい）。
+/// 手にアタッチしたパネルは、アタッチ直後のグラブからコントローラーの位置と回転にのみ従う（指定を送り直さなくてよい）。
 #[test]
 fn a_panel_attached_to_a_hand_follows_the_controller_from_the_first_grab() {
     let (mut vr, mut ov) = setup();
@@ -1609,7 +1609,7 @@ fn attaching_mid_grab_keeps_the_panel_where_it_is() {
     );
 }
 
-/// 握りの入力が途絶えても放したとはみなさず、パネルはその場で待つ。また届けば掴み続け、0 が届けば放す。
+/// 握りの入力が途絶えても放したとはみなさず、パネルはその場で待つ。また届けばグラブを続け、0が届けば放す。
 #[test]
 fn losing_the_grip_input_does_not_let_go_of_the_panel() {
     let (mut vr, mut ov) = setup();

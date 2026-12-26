@@ -120,7 +120,7 @@ static bool responds(XrSwapchainSubImage before, XrSwapchainSubImage after) {
     views[0].subImage = after;
     capture.retry = Clock::time_point::max();
     capture.submitted(frame);
-    // 返しても返さなくても、1 接続につき 1 枚で切る。
+    // 返しても返さなくても、1接続につき1枚で切断する。
     assert(capture.peer.fd < 0 && capture.image.fd < 0 && !capture.request);
     const bool sent = received(pair[1]);
     close(pair[1]);

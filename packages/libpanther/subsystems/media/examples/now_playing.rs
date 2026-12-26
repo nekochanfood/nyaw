@@ -1,6 +1,6 @@
 //! 再生中のメディアを OS から取得し、操作できるか検証する。
-//! `cargo run -p media --example now_playing [秒] [操作…]`（既定 5 秒。1 秒ごとに取得した内容を出力する）。
-//! 操作は 2 秒ごとに 1 つずつ順に送る: `switch`、`playpause`、`next`、`previous`、`seek=<秒>`、`raise`、`wait`（何もしない）。
+//! `cargo run -p media --example now_playing [秒] [操作…]`（既定5秒。1秒ごとに取得した内容を出力する）。
+//! 操作は2秒ごとに1つずつ順に送る: `switch`、`playpause`、`next`、`previous`、`seek=<秒>`、`raise`、`wait`（何もしない）。
 
 use std::time::Duration;
 

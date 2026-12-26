@@ -32,14 +32,14 @@ pub use overlay::{
 pub use subsystems::ControllerState;
 pub use vr::{Device, Fov, Hand, Pose, Runtime, Vec2, VrBackend, VrError};
 
-/// [`Kernel::tick`] 1 回の内訳。
+/// [`Kernel::tick`] 1回の内訳。
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct TickTiming {
-    /// ランタイムの poll（vsync 待ち・合成を含む）。
+    /// ランタイムの `poll`（VSync 待ち・合成を含む）。
     pub poll: Duration,
-    /// オーバーレイ層（追従・ヒット判定・ポインタの配置・アニメーション）。
+    /// オーバーレイ層（追従・交差判定・ポインターの配置・アニメーション）。
     pub overlay: Duration,
-    /// poll のうち、ランタイムがこのスレッドで合成・表示にかけた時間（novr のエミュレーターだけ）。
+    /// `poll` のうち、ランタイムがこのスレッドで合成・表示にかけた時間（novr のエミュレーターのみ）。
     pub compositor: Duration,
 }
 
@@ -47,109 +47,109 @@ pub struct TickTiming {
 #[derive(Debug, Clone, PartialEq)]
 pub enum PanelCommand {
     Attach(Device, Pose),
-    /// その手のコントローラに、レーザーの射出点から前方へ伸ばして取り付ける（手を起こすと立って見える。大きければ縮小する。
+    /// その手のコントローラーに、レーザーの射出点から前方へ伸ばしてアタッチする（手を起こすと立って見える。大きければ縮小する。
     /// `Overlay::attach_to_hand`）。
     AttachToHand(Hand),
     Detach,
     Lock(bool),
-    /// 頭の向き（左右だけ）と歩きにゆるく追従する（[`overlay::LazyFollow`]。`None` で外す）。
+    /// 頭の向き（左右だけ）と歩きに緩く追従する（[`overlay::LazyFollow`]。`None` で外す）。
     LazyFollow(Option<LazyFollow>),
     /// このパネルがロックダウンを取得・解放する。取得中のパネルは自ら解放するまで閉じられず（[`PanelCommand::Close`] は無視される）、
     /// カーネルはロックダウン状態（[`Settings::lockdown`]）となる。シェル（ダッシュボードなど）はこの状態を参照して開閉を控える。
     /// 取得元は複数パネルでもよく、全パネルが解放（または閉鎖）するまでロックダウンは継続する。閉じる前に解放する場合は、同一パネルのコマンドに
-    /// `Lockdown(false)`、`Close` の順で積む。設定ファイルには永続化しない。
+    /// `Lockdown(false)`、`Close` の順でエンキューする。設定ファイルには永続化しない。
     Lockdown(bool),
     /// 表示をこのパネルと指定したパネル（とその子）に限る（`None` で戻す。`Overlay::set_isolation`）。限っている間は、
-    /// ほかのパネルを隠し、残したパネルも含めてレーザー、パネルの操作、差し込まれた操作を止める。後から送った方で置き換える。
+    /// ほかのパネルを隠し、残したパネルも含めてレーザー、パネルの操作、差し込まれたジェスチャーを止める。後から送った方で置き換える。
     /// 設定ファイルには永続化しない。
     Isolate(Option<Vec<PanelId>>),
     /// 呼び出しを始める・終える（`Overlay::set_summoned`。どのパネルから送っても同じ）。終えると、呼び出しに従うパネル
-    /// （[`PanelCommand::FollowSummon`]）を隠し、始めると今の頭の前に同じ並びで出す。設定ファイルには永続化しない。
+    /// （[`PanelCommand::FollowSummon`]）を隠し、始めると今の頭の前に同じ配置で出す。設定ファイルには永続化しない。
     Summon(bool),
     /// このパネルを、呼び出しに従うパネルにする（`Overlay::set_follow_summon`）。
     FollowSummon(bool),
-    /// 掴んで大きさを変えられるか（`Overlay::set_resizable`）。
+    /// グラブしてサイズを変更できるか（`Overlay::set_resizable`）。
     Resizable(bool),
-    /// 角を掴んで縦横の解像度を変えられるようにする（`Overlay::set_corner_resize`。`None` で戻す）。
-    /// 1m あたりのピクセル数を保つので、UI の表示領域が変わる。変えた解像度は範囲に収める。
+    /// 角をグラブして縦横の解像度を変更できるようにする（`Overlay::set_corner_resize`。`None` で戻す）。
+    /// 1m あたりのピクセル数を保つので、UI の表示領域が変わる。変更後の解像度は範囲に収める。
     CornerResize(Option<ResizeLimits>),
-    /// このパネルの上端を、画面をドッキングするスロットにする（上端からの傾斜角度。`None` で解除。`Overlay::set_dock_slot`）。
+    /// このパネルの上端を、パネルをドッキングするスロットにする（上端からの傾斜角度。`None` で解除。`Overlay::set_dock_slot`）。
     DockSlot(Option<f32>),
-    /// ドッキングスロットから掴んで取り外せる・近づけて離すとドッキングする画面にする（`Overlay::set_dockable`）。
+    /// ドッキングスロットからグラブしてドッキング解除・近づけて離すとドッキングするパネルにする（`Overlay::set_dockable`）。
     Dockable(bool),
-    /// 取り付けたまま掴んで動かせる、取り付け先からの距離の上限（m。`Overlay::set_reach`。`None` で限らない）。
+    /// アタッチしたままグラブして動かせる、アタッチ先からの距離上限（m。`Overlay::set_reach`。`None` で無制限）。
     Reach(Option<f32>),
-    /// このパネルだけ、全体の設定によらずこの方式でポインタを流す（[`Kernel::panel_pointer_mode`]）。
+    /// このパネルだけ、全体設定によらずこの方式でポインターを流す（[`Kernel::panel_pointer_mode`]）。
     PointerMode(PointerMode),
     /// このパネルには右・中クリックもそのまま流す（[`Kernel::panel_mouse_buttons`]）。
     MouseButtons,
-    /// 掴んだとき、手で動かして頭へ向ける基準（このパネルから見た姿勢。`Overlay::set_grab_anchor`）。
+    /// グラブ時に、手で動かして頭へ向ける基準（このパネルから見た姿勢。`Overlay::set_grab_anchor`）。
     GrabAnchor(Option<Pose>),
-    /// 掴んで動かすときに表面を HMD（頭）方向へ向けるか（`Overlay::set_grab_face_hmd`。既定は `true`）。
-    /// `false` のときは HMD の方向を考慮せず、掴んでいるコントローラの位置と回転にだけ従う。左右の手に取り付けている間は、
+    /// グラブして動かすときに表面を HMD（頭）方向へ向けるか（`Overlay::set_grab_face_hmd`。既定は `true`）。
+    /// `false` のときは HMD の方向を考慮せず、グラブ中のコントローラーの位置と回転にのみ従う。左右の手にアタッチしている間は、
     /// この指定によらず考慮しない。
     GrabFaceHmd(bool),
-    /// 掴む基準を、パネルの今の大きさに対する位置（中心から右・上へ、幅と高さに対する割合）へ付け替え、今の基準（無ければ
-    /// 中心）のあった所に新しい基準が来るようにパネルを動かす（`Overlay::move_grab_anchor_across`）。中身を組み直して基準の点
-    /// （キーボードのホームポジション）が動いたときに使う。手で大きさを変えた後でも、中身の同じ点を指す。
+    /// グラブ基準を、パネルの現在のサイズに対する位置（中心から右・上へ、幅と高さに対する割合）へ付け替え、今の基準（無ければ
+    /// 中心）のあった所に新しい基準が来るようにパネルを動かす（`Overlay::move_grab_anchor_across`）。コンテンツを再構築して基準点
+    /// （キーボードのホームポジション）が動いたときに使う。手でサイズを変更した後でも、コンテンツの同じ点を指す。
     MoveGrabAnchorAcross(Vec2),
     /// このパネルのイン・アウトアニメーションを有効化・無効化する。
     Animated(bool),
-    /// このパネルが出ている間、空間全体を暗くする（`Overlay::set_veil`）。
+    /// このパネルが表示されている間、空間全体を暗くする（`Overlay::set_veil`）。
     Veil(bool),
     /// 子が開いているときと同じ暗さにする（`Overlay::set_dimmed`。入力は止めない）。案内（`ui::tour`）が、対象でないパネルを暗くする。
     Dim(bool),
-    /// 子の、親から見た姿勢を変え、今の位置から滑らかに移す（`Overlay::set_offset`。等倍のつもりの値）。
+    /// 子の、親から見た姿勢を変え、今の位置から滑らかに遷移させる（`Overlay::set_offset`。等倍設計値）。
     Offset(Pose),
-    /// ナビゲーションバーを、指していなくても消さずに出しておく（`Overlay::set_stay_awake`）。案内がバーのボタンを
+    /// ナビゲーションバーを、指していなくても消さずに表示しておく（`Overlay::set_stay_awake`）。案内がバーのボタンを
     /// 説明している間。
     StayAwake(bool),
-    /// 距離によらず最高の精細さ（LOD0）で描く（[`Kernel::panel_lod`]）。チュートリアルの案内のパネルのように、いつも
+    /// 距離によらず最高の精細さ（LOD0）で描画する（[`Kernel::panel_lod`]）。チュートリアルの案内パネルのように、常に
     /// 読ませたいもの。
     FullDetail(bool),
     /// レーザーを透過させる（`Overlay::set_pass_through`。視界の端に配置する表示専用のパネル向け）。
     PassThrough(bool),
-    /// 上端からこの高さ（px）まで、レーザーを素通りさせる（`Overlay::set_open_top`。中身の高さだけが変わるパネル向け）。
+    /// 上端からこの高さ（px）まで、レーザーを素通りさせる（`Overlay::set_open_top`。コンテンツの高さだけが変わるパネル向け）。
     OpenTop(f32),
-    /// レーザーが当たるのを、面に内接する円（楕円）の中だけにする（`Overlay::set_round`。円の周りにボタンを並べる
+    /// レーザーが交差するのを、面に内接する円（楕円）の中だけにする（`Overlay::set_round`。円の周りにボタンを並べる
     /// パネルのように、角に何も描かないもの向け）。
     Round(bool),
-    /// 中身の入力を止める（`Overlay::set_input_blocked`。レーザーは指し、掴む・角で大きさを変える操作はできる）。
+    /// コンテンツの入力を止める（`Overlay::set_input_blocked`。レーザーは指し、グラブ・角のリサイズ操作はできる）。
     BlockInput(bool),
     /// 表示・非表示の遷移を不透明度のみで行う（`Overlay::set_fade_only`。アニメーションはパネル自身が描画する）。
     FadeOnly(bool),
     Close,
-    /// 非表示・再表示を切り替える（`Overlay::set_hidden`。閉じずにビュー・配信・音声を維持する）。
+    /// 非表示・再表示を切り替える（`Overlay::set_hidden`。閉じずにビュー・ミラーリング・音声を維持する）。
     Hide(bool),
-    /// その手のレーザーを描画するパネルにする（ヒット判定の対象外となり、配置はオーバーレイ層が決定する）。
+    /// その手のレーザーを描画するパネルにする（交差判定の対象外となり、配置はオーバーレイ層が決定する）。
     Pointer(Hand, Pointer),
-    /// 解像度（UI の論理ピクセル）を変更する。1m あたりのピクセル数を維持するため VR 上の大きさも変化する。
+    /// 解像度（UI の論理ピクセル）を変更する。1m あたりのピクセル数を維持するため VR 上のサイズも変化する。
     Resize(u32, u32),
     /// 現在の縦横比のまま、VR 上の高さだけを揃える。
     FitHeight(f32),
-    /// 今の頭から見た相対姿勢（`ui::PanelSpec::in_view` と同じく頭の傾きは無視）へ置き直す。取り付けは外す。
-    /// 姿勢は等倍のつもりの値で、掴む基準があれば基準がその所に来る（`Overlay::place`）。
+    /// 今の頭から見た相対姿勢（`ui::PanelSpec::in_view` と同じく頭の傾きは無視）へ再配置する。アタッチは解除する。
+    /// 姿勢は等倍設計値で、グラブ基準があれば基準がその位置に来る（`Overlay::place`）。
     Place(Pose),
-    /// [`PanelCommand::Place`] と同じ所へ、今の位置から滑らかに移す（`Overlay::move_to`）。
+    /// [`PanelCommand::Place`] と同じ位置へ、今の位置から滑らかに遷移させる（`Overlay::move_to`）。
     MoveTo(Pose),
-    /// このパネルとぶつかる独立したパネルを、奥へ滑らかに押す（`Overlay::make_room`）。値は、ぶつかるとみなす奥行きの間
-    /// であり、押した後に空ける間でもある（m。等倍のつもりの値）。
+    /// このパネルとぶつかる独立したパネルを、奥へ滑らかに押し出す（`Overlay::make_room`）。値は、ぶつかるとみなす奥行きの間
+    /// であり、押した後に空ける間でもある（m。等倍設計値）。
     MakeRoom(f32),
     /// 親子関係を設定する（`None` で独立）。子は親に追従し、子が開いている間の親は暗くなって入力を受けない。
     Parent(Option<Parent>),
-    /// このパネルを、その持ち主のナビゲーションバーにする（持ち主の下端に付き、頭から見た大きさを保つ）。
+    /// このパネルを、その持ち主のナビゲーションバーにする（持ち主の下端に付き、頭から見たサイズを保つ）。
     NavBar(PanelId),
-    /// デスクトップの配信を開始・停止する。第2引数は取得の上限 FPS（1〜240）。
+    /// デスクトップのミラーリングを開始・停止する。第2引数は取得の上限 FPS（1〜240）。
     Stream(Option<desktop::Source>, u32),
-    /// 配信中のウィンドウを OS 上で前面化してフォーカスする（OS のキーボード・マウス操作が届くようにする）。
-    /// ウィンドウ配信の開始時はカーネルが自動的に前面化するため、非表示にしていた配信を再表示する場合などに使用する。
+    /// ミラーリング中のウィンドウを OS 上で前面化してフォーカスする（OS のキーボード・マウス操作が届くようにする）。
+    /// ウィンドウミラーリングの開始時はカーネルが自動的に前面化するため、非表示にしていたミラーリングを再表示する場合などに使用する。
     FocusSource,
-    /// 配信中のウィンドウを OS 上で最小化する。
+    /// ミラーリング中のウィンドウを OS 上で最小化する。
     MinimizeSource,
-    /// 配信中のウィンドウを閉じるようアプリに頼み、閉じたらパネルも閉じる（ナビゲーションバーの閉じるボタン）。頼めない
-    /// 配信（[`desktop::Capabilities::close`] が無い、配信していない、前に頼んでも閉じなかった）は、パネルだけを閉じる。
+    /// ミラーリング中のウィンドウを閉じるようアプリに要求し、閉じたらパネルも閉じる（ナビゲーションバーの閉じるボタン）。要求できない
+    /// ミラーリング（[`desktop::Capabilities::close`] が無い、未開始、前に要求しても閉じなかった）は、パネルのみを閉じる。
     CloseSource,
-    /// その手のレーザーを、トリガーを離すまで描かない（つまみをつかんでいる間）。
+    /// その手のレーザーを、トリガーを離すまで描画しない（スライダーのつまみをドラッグしている間）。
     HideLaser(Hand),
     /// このパネルのスピーカーで音声を再生する（`true` でループ再生）。読み込みは別スレッドで行い、複数同時に再生できる。
     Play(audio::Sound, bool),
@@ -202,7 +202,7 @@ pub enum Request {
     RemoveNotification(u32),
     /// 入力欄に打った文字を変換する。結果は [`Kernel::take_ime_events`] で受け取る。
     Ime(subsystems::ime::Command),
-    /// 変換した文字を OS の入力欄へ出す部品を調べる、つなぐ、切る。結果は [`Kernel::take_desktop_ime_events`] で受け取る。
+    /// 変換した文字を OS の入力欄へ出すコンポーネントを調べる、接続する、切断する。結果は [`Kernel::take_desktop_ime_events`] で受け取る。
     /// 入力欄へ出すのは [`PanelCommand::ComposeToOs`]。
     DesktopIme(subsystems::ime::desktop::Command),
 }
@@ -215,12 +215,12 @@ pub enum Setting {
     /// ランタイムの起動と同時に開くか（`VrBackend::set_auto_launch`）。値はランタイムが持つので設定ファイルには書かない。
     AutoLaunch(bool),
     // `[input]`
-    /// コントローラを持たない手の調整値（`[input.hand]`）。範囲の外の値は範囲に収める。
+    /// コントローラーを持たない手の調整値（`[input.hand]`）。範囲の外の値は範囲に収める。
     Hand(subsystems::input::HandTuning),
     // `[desktop]`
-    /// ミラーリングの取得の上限 FPS（`desktop.frame_rate`。1〜240 に収める）。配信中のミラーもこの FPS でかけ直す。
+    /// ミラーリングの取得の上限 FPS（`desktop.frame_rate`。1〜240に収める）。動作中のミラーリングもこの FPS で再開する。
     MirrorFrameRate(u32),
-    /// Windows のモニターの取り込み方式。配信中のモニターにも反映する。
+    /// Windows のモニターのキャプチャー方式。動作中のモニターにも反映する。
     MonitorCapture(desktop::MonitorCapture),
     // `[overlay]`
     /// UI スケール: パネルの VR 上の大きさの倍率（`overlay.ui_scale`。範囲に収め、刻みに丸める）。開いているパネルもその場で変わる。
@@ -231,22 +231,22 @@ pub enum Setting {
     PointerRelease(f32),
     /// レーザーの見える長さ（m。`overlay.laser_length`）。
     LaserLength(f32),
-    /// カーソルの大きさの倍率（`overlay.cursor_scale`。範囲に収め、刻みに丸める）。
+    /// ポインターサイズの倍率（`overlay.cursor_scale`。範囲に収め、刻みに丸める）。
     CursorScale(f32),
     /// レーザーがパネルを指している手の、ゲームへの入力をブロックするか（`overlay.block_input`）。ダッシュボード表示中は常に
     /// 両手ともブロックする。
     BlockInput(bool),
-    /// 背景の暗幕（[`overlay::Overlay::set_veil`]）の濃さ（`overlay.veil_opacity`）。0 で暗くせず、1 で真っ黒になる。範囲に収め、刻みに丸める。
+    /// 背景の暗幕（[`overlay::Overlay::set_veil`]）の濃さ（`overlay.veil_opacity`）。0で暗くせず、1で真っ黒になる。範囲に収め、刻みに丸める。
     /// 表示中に変更した場合も即座に反映される。
     VeilOpacity(f32),
-    /// 腕時計を見ているとみなす角度（度。`overlay.gaze_angle_deg`）。頭の正面から時計までの角度がこれより小さいと、
+    /// 手首の時計を見ているとみなす角度（度。`overlay.gaze_angle_deg`）。頭の正面から時計までの角度がこれより小さいと、
     /// 見ている（[`PanelStatus::gazed`]）。範囲に収め、刻みに丸める。
     GazeAngle(f32),
-    /// UI の明るさ（`overlay.brightness`）: 全パネルの色に掛ける倍率。1 でそのまま、[`BRIGHTNESS_MIN`] まで暗くできる。
+    /// UI の明るさ（`overlay.brightness`）: 全パネルの色に掛ける倍率。1でそのまま、[`BRIGHTNESS_MIN`] まで暗くできる。
     /// 範囲に収め、刻み（[`BRIGHTNESS_STEP`]）に丸める。開いているパネルもその場で変わる。
     Brightness(f32),
     /// UI の明るさを試しに掛ける（[`Setting::Brightness`] と同じく収めて全パネルに掛けるが、設定ファイルには書き戻さない）。
-    /// 明るさのダイアログで、確定前の値を見せるのに使う。確定しないまま終了しても、次の起動では保存済みの値に戻る。
+    /// 明るさのダイアログで、確定前のプレビュー表示に使う。確定しないまま終了しても、次の起動では保存済みの値に戻る。
     BrightnessPreview(f32),
     // `[kernel]`
     /// 利き手（`kernel.dominant_hand`）。カーネルは値を保持するのみで、パネルの配置は変更しない（解釈は左右で動作が変わる側が行う）。
@@ -260,7 +260,7 @@ pub enum Setting {
 /// 画面が読む、カーネルの今の状態（[`Kernel::readout`]）。
 #[derive(Debug, Clone, Default)]
 pub struct Readout {
-    /// 最後の tick で骨格が取れていた手（スケルタル入力）。
+    /// 最後の tick で骨格が取れていた手（骨格トラッキング入力）。
     pub hands: Vec<vr::HandSkeleton>,
     /// 最後の tick の HMD の姿勢。
     pub hmd: Pose,
@@ -298,12 +298,12 @@ pub struct Settings {
     pub pointer_smoothing: f32,
     pub pointer_release_deg: f32,
     pub laser_length: f32,
-    /// カーソルの大きさの倍率（等倍 = 1）。
+    /// ポインターサイズの倍率（等倍 = 1）。
     pub cursor_scale: f32,
     pub block_input: bool,
     /// 背景の暗幕の濃さ（黒の不透明度、0〜1）。
     pub veil_opacity: f32,
-    /// 腕時計を見ているとみなす角度（度）。
+    /// 手首の時計を見ているとみなす角度（度）。
     pub gaze_angle_deg: f32,
     /// UI の明るさ（1 = そのまま）。
     pub brightness: f32,
@@ -347,20 +347,20 @@ pub struct PanelStatus {
     pub attached: Option<Device>,
     pub locked: bool,
     pub animated: bool,
-    /// 見えているトラッカーの ID（取り付け先の候補）。
+    /// 見えているトラッカーの ID（アタッチ先の候補）。
     pub trackers: Vec<String>,
     /// メニューボタンを押している。
     pub menu: bool,
-    /// ショートカットボタン（左手の X）を二回続けて押した回数（全パネル共通。起動から数える）。
-    /// 押した瞬間を取りこぼさないようカーネルが毎 tick 数え、何をするかは画面が決める（wrist はダッシュボードを開く・閉じる）。
+    /// ショートカットボタン（左手の X）を2回続けて押した回数（全パネル共通。起動からカウント）。
+    /// 押した瞬間を取りこぼさないようカーネルが毎 tick カウントし、何をするかは画面が決める（`wrist` はダッシュボードを開く・閉じる）。
     pub double_press: u32,
     /// ショートカットのボタン（骨格だけの手では親指と小指）を押し始めた時刻。押していなければ `None`。何秒で何をするかは
-    /// 画面が決める。二回押しが成立した押下は、押し続けても長押しに数えないので `None` のままにする。
+    /// 画面が決める。2回押しが成立した押下は、押し続けても長押しに数えないので `None` のままにする。
     pub shortcut_since: Option<Instant>,
-    /// どのパネルにも当たっていない所でトリガーを押した回数（全パネル共通。起動から数える）。何をするかは画面が決める
+    /// どのパネルにも当たっていない所でトリガーを押した回数（全パネル共通。起動からカウント）。何をするかは画面が決める
     /// （ダッシュボードは出ていれば隠す）。
     pub outside_press: u32,
-    /// パネルを掴んでいる。
+    /// パネルをグラブしている。
     pub grabbed: bool,
     /// 閉じられた。
     pub closed: bool,
@@ -372,14 +372,14 @@ pub struct PanelStatus {
     pub parent: Option<PanelId>,
     /// レーザーが指している（`Overlay::pointed`。ナビゲーションバーは持ち主を指していても）。
     pub pointed: bool,
-    /// 見ている（`Overlay::gazed`。頭の正面に近く、面がこちらを向いている。腕時計を見る構え）。
+    /// 見ている（`Overlay::gazed`。頭の正面に近く、面がこちらを向いている。手首の時計を見る構え）。
     pub gazed: bool,
     pub desktop: Option<desktop::Status>,
-    /// 配信中なら、直近一秒の統計（最初の一秒は `None`）。
+    /// ミラーリング中なら、直近1秒の統計（最初の1秒は `None`）。
     pub desktop_stats: Option<DesktopStats>,
     /// このパネルのスピーカー。
     pub audio: AudioStatus,
-    /// 角の線（[`Pointer::Corner`]）の場合、その手で角を掴んで大きさを変えている途中か（`Overlay::corner_held`）。
+    /// 角の線（[`Pointer::Corner`]）の場合、その手で角をグラブしてサイズ変更中か（`Overlay::corner_held`）。
     pub corner_held: bool,
 }
 
@@ -402,7 +402,7 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     /// パネルごとの LOD（[`Self::panel_lod`]）。tick ごとに前の値から決める。
     lods: Vec<u8>,
     desktop_panels: std::collections::HashMap<PanelId, desktop_panels::DesktopPanel>,
-    /// 配信に差し込まれた操作。
+    /// ミラーリングに差し込まれたジェスチャー。
     stream_gestures: StreamGestures,
     /// 音声を再生・設定したパネルのスピーカー。
     speakers: std::collections::HashMap<PanelId, audio_panels::SpeakerConfig>,
@@ -410,7 +410,7 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     point_slots: std::collections::HashMap<PanelId, u64>,
     /// 閉じるときに再生する音声（[`PanelCommand::CloseSound`]）。
     close_sounds: std::collections::HashMap<PanelId, audio::Sound>,
-    /// 全体の設定によらないポインタの方式（[`PanelCommand::PointerMode`]）。
+    /// 全体設定によらないポインターの方式（[`PanelCommand::PointerMode`]）。
     pointer_modes: std::collections::HashMap<PanelId, PointerMode>,
     /// 右・中クリックを受け取るパネル（[`PanelCommand::MouseButtons`]）。
     mouse_buttons: std::collections::BTreeSet<PanelId>,
@@ -432,25 +432,25 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     shortcut_hold: Hold,
     /// OS の前面アプリのキーボードの監視と入力（[`Kernel::os_keyboard`]。使用開始まで初期化しない）。
     os_keyboard: Option<os::keyboard::Watcher>,
-    /// 配信中のウィンドウが前面化するのを待つ OS への入力（[`os_keyboard::PendingKey`]）。
+    /// ミラーリング中のウィンドウが前面化するのを待つ OS への入力（[`os_keyboard::PendingKey`]）。
     pending_os_input: Vec<os_keyboard::PendingKey>,
     /// 次の [`Kernel::tick`] から、待機中の変換した文字を出し終えた後に送る（[`Request::DesktopIme`]）。
     pending_desktop_ime: Vec<subsystems::ime::desktop::Command>,
     /// OS キーボードのキーの宛先の側（[`os_keyboard::aim`] で調べる。テストでは差し替える）。
     desktop_ime_aim: fn() -> subsystems::ime::desktop::Aim,
-    /// OS 側の部品へ最後に伝えた側。
+    /// OS 側のコンポーネントへ最後に通知した側。
     desktop_ime_aimed: subsystems::ime::desktop::Aim,
     /// [`Kernel::set_click_modifiers`]。
     click_modifiers: Vec<u16>,
-    /// 修飾キーを付ける配信パネル（[`Kernel::set_click_modifiers`]）。
+    /// 修飾キーを付けるミラーリングパネル（[`Kernel::set_click_modifiers`]）。
     click_target: PanelId,
     /// [`Kernel::set_click_modifiers`] で修飾キーを変えるたびに増える世代。
     click_generation: u64,
-    /// 修飾キーを押せたクリックの世代に 1 を足した値（0 は無し。[`Kernel::click_modifiers_used`]）。配信のワーカーが書く。
+    /// 修飾キーを押せたクリックの世代に1を足した値（0は無し。[`Kernel::click_modifiers_used`]）。ミラーリングのワーカーが書く。
     used_click_generation: std::sync::Arc<std::sync::atomic::AtomicU64>,
     /// 最後の tick の電池（[`Readout::batteries`]）。
     batteries: Vec<vr::Battery>,
-    /// 破棄するときに、内蔵コンポジタで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
+    /// 破棄するときに、内蔵コンポジターで動くアプリを終了させるか（[`Drop`]）。`boot` のみが立てる。
     stop_embedded_on_drop: bool,
 }
 
@@ -593,7 +593,7 @@ impl<B: VrBackend> Kernel<B> {
     pub fn with_backend(vr: B, config: Config) -> Self {
         // フレームの周期を作る短い待ちが丸められないように。
         os::precise_timers();
-        // ゲームが GPU を使い切っていても、パネルの描画と読み戻しが後回しにされないように。
+        // ゲームが GPU を使い切っていても、パネルの描画とリードバックが後回しにされないように。
         if !os::high_gpu_priority() {
             logger::warn!("cannot raise GPU scheduling priority");
         }
@@ -602,7 +602,7 @@ impl<B: VrBackend> Kernel<B> {
         let mut overlay = Overlay::new();
         let saved = config.overlay.clone();
         let pointer_mode = config.kernel.pointer_mode.unwrap_or_default();
-        // タッチではスライドがパネルからはみ出しても続くよう、押している間はポインタを掴んでおく。
+        // タッチではスライドがパネルからはみ出しても続くよう、押している間はポインターをキャプチャーしておく。
         overlay.set_capture(pointer_mode == PointerMode::Touch);
         let mut kernel = Self {
             pointer_mode,
@@ -664,7 +664,7 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.backend.runtime()
     }
 
-    /// レーザーのエミュレート方式。UI がポインタイベントをマウス・タッチのどちらとして流すかを決める。
+    /// レーザーのエミュレート方式。UI がポインターイベントをマウス・タッチのどちらとして流すかを決める。
     pub fn pointer_mode(&self) -> PointerMode {
         self.pointer_mode
     }
@@ -718,7 +718,7 @@ impl<B: VrBackend> Kernel<B> {
         self.overlay.scale()
     }
 
-    /// ミラーリングの取得の上限 FPS（設定ファイルの値を 1〜240 に収めたもの）。
+    /// ミラーリングの取得の上限 FPS（設定ファイルの値を1〜240に収めたもの）。
     fn mirror_frame_rate(&self) -> u32 {
         self.config
             .desktop
@@ -888,8 +888,8 @@ impl<B: VrBackend> Kernel<B> {
         })
     }
 
-    /// 距離による描画解像度の段階（LOD0〜3）。Mid は 2 / 4 / 8 m で切り替える（下げるのは [`LOD_HYSTERESIS`] だけ近づいてから）。
-    /// 距離は密度で換算する（[`LOD_PX_PER_M`]）。2 倍に拡大したパネルは半分の距離として扱う。
+    /// 距離による描画解像度の段階（LOD0〜3）。Mid は 2/4/8m で切り替える（下げるのは [`LOD_HYSTERESIS`] だけ近づいてから）。
+    /// 距離は密度で換算する（[`LOD_PX_PER_M`]）。2倍に拡大したパネルは半分の距離として扱う。
     /// [`Self::tick`] で決めた値（まだ tick していないパネルはその場で求める）。
     pub fn panel_lod(&self, id: PanelId) -> u8 {
         self.lods
@@ -899,7 +899,7 @@ impl<B: VrBackend> Kernel<B> {
     }
 
     /// 前の段階 `prev` から、距離で次の段階を決める。境目の前後で行き来しないよう、下げる側は閾値を縮める。
-    /// レーザーが指している（操作しようとしている）パネルとカーソル（長押しのリングの進みを毎フレーム描く）・ツールチップ、操作の目印、角の線、最高の精細さを頼まれた
+    /// レーザーが指している（操作しようとしている）パネルとポインター（長押しのリングの進みを毎フレーム描く）・ツールチップ、操作マーカー、角の線、最高の精細さを要求された
     /// パネル（[`PanelCommand::FullDetail`]）は、距離によらず LOD0。
     fn lod_for(&self, id: PanelId, prev: Option<u8>) -> u8 {
         if self.overlay.pointed(id)
@@ -920,8 +920,8 @@ impl<B: VrBackend> Kernel<B> {
             LodQuality::High => 4.0,
         };
         let p = self.panel(id);
-        // 配信の解像度は取り込み元で決まるので、見かけの大きさ（横幅 1m を基準）で換算する。
-        // 画素の密度で換算すると、高解像度のモニターは近くで見ていても間引かれる。
+        // ミラーリングの解像度はキャプチャー元で決まるので、見かけの大きさ（横幅 1m を基準）で換算する。
+        // ピクセル密度で換算すると、高解像度のモニターは近くで見ていても間引かれる。
         let density = if self.desktop_streaming(id) {
             1.0 / p.size.x
         } else {
@@ -942,8 +942,8 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// このフレームでパネルを描き直してよいか。LOD0 は毎フレーム、LOD n は 2^n フレームに 1 回。
-    /// パネルごとにずらし、間引いたパネルの描き直しが同じフレームに重ならないようにする。
+    /// このフレームでパネルを再描画してよいか。LOD0 は毎フレーム、LOD `n` は `2^n` フレームに1回。
+    /// パネルごとにずらし、間引いたパネルの再描画が同じフレームに重ならないようにする。
     pub fn panel_frame_due(&self, id: PanelId) -> bool {
         (self.frame + id as u64).is_multiple_of(1 << self.panel_lod(id))
     }
@@ -953,7 +953,7 @@ impl<B: VrBackend> Kernel<B> {
         self.shortcut.count + self.hand_shortcut.count + self.runtime_double_press
     }
 
-    /// 1 フレーム進める。ランタイムを poll し、パネルの追従・掴み移動とレーザーのヒット判定を行って UI イベントを返す。
+    /// 1フレーム進める。ランタイムを `poll` し、パネルの追従・グラブ移動とレーザーの交差判定を行って UI イベントを返す。
     pub fn tick(&mut self) -> Vec<UiEvent> {
         let t = Instant::now();
         self.frame += 1;
@@ -970,7 +970,7 @@ impl<B: VrBackend> Kernel<B> {
                 .any(|c| c.shortcut_hold && c.facing.is_some() == hand)
         };
         let before = self.double_press();
-        // SteamVR は、押下と、バインドが数えた二回押しの両方を出す。利用者がバインドを変えて押下が届かないこともあるので
+        // SteamVR は、押下と、バインドが数えた2回押しの両方を出す。ユーザーがバインドを変えて押下が届かないこともあるので
         // 両方を見て、先に数えた方だけを採る。
         let recent = |t: Option<Instant>| t.is_some_and(|t| polled - t <= DOUBLE_PRESS);
         let count = self.shortcut.count;
@@ -1000,7 +1000,7 @@ impl<B: VrBackend> Kernel<B> {
         self.step_capture(hmd_lost);
         self.route_desktop(&mut events);
         self.update_audio();
-        // 段階が変わるとパネルの描き直し・描画先とランタイムのテクスチャの作り直しが走るので、境目で行き来させない。
+        // 段階が変わるとパネルの再描画・描画先とランタイムのテクスチャーの再生成が走るので、境目で行き来させない。
         let old_len = self.lods.len();
         self.lods.resize(self.overlay.len(), 0);
         for &id in self.overlay.present_ids() {
@@ -1017,12 +1017,12 @@ impl<B: VrBackend> Kernel<B> {
         events
     }
 
-    /// 最後の [`tick`](Self::tick) の内訳（プロファイラ用）。
+    /// 最後の [`tick`](Self::tick) の内訳（プロファイラー用）。
     pub fn timing(&self) -> TickTiming {
         self.timing
     }
 
-    /// フレームの周期が決まっていれば（novr）その長さ。プロファイラがドロップを数える基準に使う。
+    /// フレームの周期が決まっていれば（novr）その長さ。プロファイラーがドロップを数える基準に使う。
     pub fn frame_interval(&self) -> Option<Duration> {
         self.subsystems.backend.frame_interval()
     }
@@ -1032,13 +1032,13 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.backend.display_interval()
     }
 
-    /// `hand` が押している間のポインタのキャプチャを外す（タッチの長押しでドラッグになったとき。ほかのパネルへ運べるように）。
+    /// `hand` が押している間のポインターのキャプチャーを外す（タッチの長押しでドラッグになったとき。ほかのパネルへ運べるように）。
     pub fn release_capture(&mut self, hand: Hand) {
         self.overlay.release_capture(hand);
     }
 
     /// パネルが見えているか（ほかのパネルに隠れていない・視野の中）。ランタイムが直前の合成から教えてくれればそれ（novr）、
-    /// 無ければ頭の向きと視野で見積もる。見えないパネルの描き直しを省く（カリング）のに使う。
+    /// 無ければ頭の向きと視野で見積もる。見えないパネルの再描画を省略する（カリング）のに使う。
     pub fn panel_seen(&self, panel: PanelId) -> bool {
         let p = self.overlay.panel(panel);
         !p.closed
@@ -1049,8 +1049,8 @@ impl<B: VrBackend> Kernel<B> {
                 .unwrap_or_else(|| self.overlay.in_view(panel))
     }
 
-    /// 出し直したパネルが、見せる前に新しい絵を待っている（[`overlay::Panel::awaiting`]）。待っている間は、
-    /// 前と同じ絵でも送る。
+    /// 再表示したパネルが、表示前に新しい画像を待っている（[`overlay::Panel::awaiting`]）。待っている間は、
+    /// 前と同じ画像でも送る。
     pub fn panel_awaiting(&self, panel: PanelId) -> bool {
         self.overlay.panel(panel).awaiting.is_some()
     }
@@ -1081,7 +1081,7 @@ impl<B: VrBackend> Kernel<B> {
         self.pending_capture.is_some() || self.readback.is_some()
     }
 
-    // 操作の依頼（[`overlay::Snapshot`]）に従って写し取る。`prepare` の間にミラーの更新を始める。長方形が決まったら、
+    // ジェスチャーのリクエスト（[`overlay::Snapshot`]）に従って写し取る。`prepare` の間にミラーの更新を始める。長方形が決まったら、
     // UI を隠して合成の更新を待ち、その長方形を読み出し時の頭の姿勢で投影する。
     fn step_capture(&mut self, hmd_lost: bool) {
         let snapshot = self.overlay.snapshot_mut();
@@ -1121,7 +1121,7 @@ impl<B: VrBackend> Kernel<B> {
         }
         if let Some((area, _)) = self.pending_capture.take() {
             let backend = &mut self.subsystems.backend;
-            // 頭の姿勢が無ければ、長方形が絵のどこに当たるか分からない。
+            // 頭の姿勢が無ければ、長方形が画像のどこに当たるか分からない。
             let read = if hmd_lost {
                 Err(Capture::Failed("the headset is not tracked".into()))
             } else {
@@ -1168,7 +1168,7 @@ impl<B: VrBackend> Kernel<B> {
         self.subsystems.notifications = Some(notifications);
     }
 
-    /// 再生中のメディアの監視を差し替える（`boot` は OS の監視を初期化する。見本・テスト用は固定状態 `Media::fixed`）。
+    /// 再生中のメディアの監視を差し替える（`boot` は OS の監視を初期化する。サンプル・テスト用は固定状態 `Media::fixed`）。
     pub fn set_media(&mut self, media: subsystems::media::Media) {
         self.subsystems.media = Some(media);
     }
@@ -1181,7 +1181,7 @@ impl<B: VrBackend> Kernel<B> {
             .map_or_else(Vec::new, |ime| ime.take_events())
     }
 
-    /// 文字の変換を差し替える（`boot` は OS の変換エンジンを使う。E2E・見本用は `Ime::fixed`）。
+    /// 文字の変換を差し替える（`boot` は OS の変換エンジンを使う。E2E・サンプル用は `Ime::fixed`）。
     pub fn set_ime(&mut self, ime: subsystems::ime::Ime) {
         self.subsystems.ime = Some(ime);
     }
@@ -1207,8 +1207,8 @@ impl<B: VrBackend> Kernel<B> {
         self.overlay.take_dock_changes()
     }
 
-    /// 着脱音を鳴らす画面（[`Overlay::take_dock_snaps`]）。掴んだまま、はまる所から抜けた（`false`）・吸い付いた（`true`）
-    /// ときと、見えている独立した画面か手に持った画面を掴まずにはめた（`true`）とき。受け取ると空になる。
+    /// ドッキング音を鳴らすパネル（[`Overlay::take_dock_snaps`]）。グラブしたままスロットから抜けた（`false`）・吸着した（`true`）
+    /// ときと、表示中の独立パネルか手に持ったパネルをグラブせずにドッキングした（`true`）とき。取り出すと空になる。
     pub fn take_dock_snaps(&mut self) -> Vec<(PanelId, bool)> {
         self.overlay.take_dock_snaps()
     }
@@ -1242,12 +1242,12 @@ impl<B: VrBackend> Kernel<B> {
             .submit(&mut self.subsystems.backend, panel, width, height, rgba)
     }
 
-    /// パネルの描画結果を、CPU へ読み戻さずに渡せる GPU（[`vr::ImportFormats::gpu`]）。
+    /// パネルの描画結果を、CPU へリードバックせずに渡せる GPU（[`vr::ImportFormats::gpu`]）。
     pub fn shared_adapter(&self) -> Option<vr::GpuId> {
         self.subsystems.backend.import_formats()?.gpu
     }
 
-    /// [`Self::submit`] の、GPU にある画像を渡す版。取り込めなければエラーを返す（呼び出し側は読み戻した画像を送る）。
+    /// [`Self::submit`] の、GPU にある画像を渡す版。取り込めなければエラーを返す（呼び出し側はリードバックした画像を送る）。
     pub fn submit_shared(
         &mut self,
         panel: PanelId,
@@ -1260,8 +1260,8 @@ impl<B: VrBackend> Kernel<B> {
             .submit_external(&mut self.subsystems.backend, panel, image, false)
     }
 
-    /// `panel` の、GPU にある画像（[`Self::submit_shared`]）をランタイムが取り込めなかった。オーバーレイを作り直したときの
-    /// 送り直しで断られた場合も含む。読み戻した画像を送るまで続く。
+    /// `panel` の、GPU にある画像（[`Self::submit_shared`]）をランタイムが取り込めなかった。オーバーレイを再生成したときの
+    /// 再送で拒否された場合も含む。リードバックした画像を送るまで続く。
     pub fn shared_refused(&self, panel: PanelId) -> bool {
         !self.desktop_showing(panel) && self.overlay.panel(panel).refused()
     }
@@ -1609,7 +1609,7 @@ mod tests {
         x(&mut k, false);
     }
 
-    /// 利き手を替えても、カーネルは手に付いたパネルを動かさない（従うかは画面が決める）。FPS は 1〜240 に収める。
+    /// 利き手を替えても、カーネルは手に付いたパネルを動かさない（従うかは画面が決める）。FPS は1〜240に収める。
     #[test]
     fn dominant_hand_leaves_attached_panels_and_frame_rate_clamps() {
         let (mut k, p) = kernel();
@@ -1644,7 +1644,7 @@ mod tests {
             }];
             k.tick();
         }
-        // 1 フレームだけ立つ入力なので、実際には 2 回目の 1.0 は別のダブルタップ。
+        // 1フレームだけ立つ入力なので、実際には2回目の `1.0` は別のダブルタップ。
         assert_eq!(k.status(p).double_press, 2);
     }
 
@@ -1780,7 +1780,7 @@ mod tests {
         }
     }
 
-    /// 境目の前後で行き来しない: 上げるのは閾値で、下げるのは閾値の 9 割を割ってから。
+    /// 境目の前後で行き来しない: 上げるのは閾値で、下げるのは閾値の9割を割ってから。
     #[test]
     fn lockdown_protects_only_its_holders_and_lasts_until_all_release() {
         let (mut k, _) = lod_kernel();
@@ -1798,7 +1798,7 @@ mod tests {
         assert!(!k.panel(a).closed);
         k.apply(other, PanelCommand::Close);
         assert!(k.panel(other).closed);
-        // 1 枚放しても、もう 1 枚が取っている間は続く。放したパネルは閉じられる。
+        // 1枚放しても、もう1枚が取っている間は続く。放したパネルは閉じられる。
         k.apply(a, PanelCommand::Lockdown(false));
         assert!(k.lockdown());
         k.apply(a, PanelCommand::Close);
@@ -1840,9 +1840,9 @@ mod tests {
         assert_eq!(k.settings().auto_launch, Some(true));
     }
 
-    /// ダッシュボードの背景の暗さの既定値は `overlay::VEIL`。設定した値は 0〜1 の範囲と刻みに収めたうえで、暗転の幕の
+    /// ダッシュボードの背景の暗さの既定値は `overlay::VEIL`。設定した値は0〜1の範囲と刻みに収めたうえで、暗転の幕の
     /// 濃さになる。設定ファイルから読んだ値も同様に収める。
-    /// 見ているとみなす角度は、範囲に収めて 5° に丸め、判定と設定ファイルに反映する。設定ファイルの値で起動する。
+    /// 見ているとみなす角度は、範囲に収めて5°に丸め、判定と設定ファイルに反映する。設定ファイルの値で起動する。
     #[test]
     fn gaze_angle_drives_the_watch_gaze_and_stays_in_range() {
         let (mut k, _) = lod_kernel();
@@ -2004,7 +2004,7 @@ mod tests {
         }
     }
 
-    /// 基準の密度（[`LOD_PX_PER_M`]）のパネルを 1 枚。
+    /// 基準の密度（[`LOD_PX_PER_M`]）のパネルを1枚。
     fn lod_kernel() -> (Kernel<MockBackend>, PanelId) {
         let mut k = Kernel::with_backend(MockBackend::default(), Config::default());
         let p = k
@@ -2018,7 +2018,7 @@ mod tests {
     fn scaled_up_panel_gets_a_finer_lod_at_the_same_distance() {
         let (mut k, p) = lod_kernel();
         k.config.kernel.lod_quality = LodQuality::Low;
-        // 同じ解像度のまま 4 倍に拡大したパネル（密度 1/4）を同じ所に。
+        // 同じ解像度のまま4倍に拡大したパネル（密度 `1/4`）を同じ所に。
         let big = k
             .add_panel("big", Pose::IDENTITY, Vec2::splat(4.0), (1000, 1000))
             .unwrap();
@@ -2037,7 +2037,7 @@ mod tests {
         assert_eq!(k.panel_lod(p), 0);
     }
 
-    /// 最高の精細さを頼まれたパネルは、遠くても LOD0。頼みを外せば距離の段階に戻る。
+    /// 最高の精細さを要求されたパネルは、遠くても LOD0。要求を外せば距離の段階に戻る。
     #[test]
     fn full_detail_panel_keeps_full_resolution_when_far_from_the_head() {
         let (mut k, p) = lod_kernel();
@@ -2050,7 +2050,7 @@ mod tests {
         assert_eq!(k.panel_lod(p), 3);
     }
 
-    /// 操作の目印に描いた文字が、距離で粗くならない。
+    /// 操作マーカーに描いた文字が、距離で粗くならない。
     #[test]
     fn gesture_mark_keeps_full_resolution_when_far_from_the_head() {
         let (mut k, p) = lod_kernel();
@@ -2082,7 +2082,7 @@ mod tests {
         assert_eq!(k.panel_lod(p), 3);
     }
 
-    /// 長押しのリングはカーソルのパネルに描く。距離で間引くとリングの進みが数フレームに 1 回しか更新されないので、遠くても LOD0。
+    /// 長押しのリングはポインターのパネルに描く。距離で間引くとリングの進みが数フレームに1回しか更新されないので、遠くても LOD0。
     #[test]
     fn cursor_keeps_full_resolution_when_far_from_the_head() {
         let (mut k, p) = lod_kernel();
@@ -2217,7 +2217,7 @@ mod tests {
     }
 
     /// テスト用のカーネルは終了シグナルを登録しないため終了要求は来ない。
-    /// 破棄時の終了は `boot` のカーネルだけが行う。ここでは旗を立てて、始まっていないコンポジタへの終了要求が無事に返ることも見る。
+    /// 破棄時の終了は `boot` のカーネルだけが行う。ここでは旗を立てて、始まっていないコンポジターへの終了要求が無事に返ることも見る。
     #[test]
     fn termination_and_drop_stay_inert_for_test_kernels() {
         let (mut k, _) = kernel();

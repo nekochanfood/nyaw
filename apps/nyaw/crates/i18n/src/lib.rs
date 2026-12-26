@@ -4,7 +4,7 @@
 //! 画面は `render` で [`t`] / [`tf`] を呼び出す。言語は GPUI のグローバル [`Lang`] で、切り替えると全ウィンドウが再描画される
 //! （`ui::sync_panel` が設定から反映する）。定義表に存在しないキーは翻訳の元の言語にフォールバックし、そこにも存在しなければキーそのものを返す。
 //!
-//! キーは `i18n::t(cx, "…")` / `i18n::tf(cx, "…", …)` の第 2 引数に文字列リテラルで直接記述する。テストがソースを走査して、
+//! キーは `i18n::t(cx, "…")` / `i18n::tf(cx, "…", …)` の第2引数に文字列リテラルで直接記述する。テストがソースを走査して、
 //! 使用されているキーがすべての言語の定義表に存在するかを検証する。
 
 use std::collections::{BTreeMap, HashMap};
@@ -120,7 +120,7 @@ fn overrides() -> &'static std::sync::RwLock<HashMap<String, &'static str>> {
     OVERRIDES.get_or_init(Default::default)
 }
 
-/// どの言語でも `key` を `text` として返す（テスト用。次に描き直したときから反映される）。
+/// どの言語でも `key` を `text` として返す（テスト用。次に再描画したときから反映される）。
 #[cfg(feature = "test-support")]
 pub fn set_override(key: &str, text: &'static str) {
     overrides().write().unwrap().insert(key.to_owned(), text);
@@ -164,7 +164,7 @@ fn fixed_now() -> &'static std::sync::RwLock<Option<chrono::DateTime<chrono::Loc
     NOW.get_or_init(Default::default)
 }
 
-/// [`now`] を今日の `(時, 分, 秒)` に固定する。`None` で実際の時刻に戻す（テスト用。次に描き直したときから反映される）。
+/// [`now`] を今日の `(時, 分, 秒)` に固定する。`None` で実際の時刻に戻す（テスト用。次に再描画したときから反映される）。
 #[cfg(feature = "test-support")]
 pub fn set_now(at: Option<(u32, u32, u32)>) {
     use chrono::Timelike;
@@ -316,7 +316,7 @@ mod tests {
             for entry in std::fs::read_dir(&dir).unwrap().flatten() {
                 let path = entry.path();
                 if path.is_dir() {
-                    // この crate のテストは見本のキーを書いているので除く。
+                    // このクレートのテストはサンプルのキーを書いているので除く。
                     if !path.ends_with("target") && !path.ends_with("i18n") {
                         stack.push(path);
                     }
@@ -341,7 +341,7 @@ mod tests {
         }
     }
 
-    /// `i18n::t(` / `i18n::tf(` の直後の最初の文字列リテラル（第 2 引数のキー）。
+    /// `i18n::t(` / `i18n::tf(` の直後の最初の文字列リテラル（第2引数のキー）。
     fn used_keys(src: &str) -> Vec<String> {
         let mut keys = Vec::new();
         for call in ["i18n::t(", "i18n::tf("] {

@@ -1,4 +1,4 @@
-//! 配信を映すパネル（[`Mirror`]）と、ランチャーから起動したアプリのウィンドウを待つ画面。
+//! ミラーリングを表示するパネル（[`Mirror`]）と、ランチャーから起動したアプリのウィンドウを待つ画面。
 
 use super::*;
 
@@ -6,20 +6,20 @@ use super::*;
 const LAUNCH_WAIT: Duration = Duration::from_secs(20);
 /// 起動済みアプリのウィンドウをポーリングする間隔。
 const LAUNCH_POLL: Duration = Duration::from_millis(500);
-/// 映していたウィンドウが閉じてから、同じアプリが出し直したウィンドウを待つ時間。過ぎたらパネルを閉じる。X11 のアプリは
-/// ウィンドウを作り直すことがあり、作り直したウィンドウは同じパネルで映し直す。
+/// 表示していたウィンドウが閉じてから、同じアプリが出し直したウィンドウを待つ時間。過ぎたらパネルを閉じる。X11 のアプリは
+/// ウィンドウを再生成することがあり、再生成したウィンドウは同じパネルで再表示する。
 const REOPEN_WAIT: Duration = Duration::from_secs(2);
-/// 配信を映すパネル。画像はカーネルが直接送るため、描画するのは開始前・終了後の状態と、起動済みアプリのウィンドウ
-/// 待機中（[`launch_spec`]）のみ。配信元ウィンドウがクローズされるとパネルもクローズする。
+/// ミラーリングを表示するパネル。画像はカーネルが直接送信するため、描画するのは開始前・終了後の状態と、起動済みアプリのウィンドウ
+/// 待機中（[`launch_spec`]）のみ。キャプチャー元ウィンドウがクローズされるとパネルもクローズする。
 pub(crate) struct Mirror {
     panel: PanelId,
-    /// 配信元ソース（ウィンドウ待機中は `None`）。
+    /// キャプチャー元ソース（ウィンドウ待機中は `None`）。
     source: Option<Source>,
     /// 起動済みアプリのウィンドウ出現を待機中。
     waiting: Option<Waiting>,
-    /// 配信開始時にボタンを追加し、最小化時に格納するダッシュボード。
+    /// ミラーリング開始時にボタンを追加し、最小化時にドッキング解除してバーに保持するダッシュボード。
     dashboard: Option<WeakEntity<Dashboard>>,
-    /// 配信の再接続先を探索中（状態書き戻しごとの重複実行を防止）。
+    /// ミラーリングの再接続先を探索中（状態書き戻しごとの重複実行を防止）。
     ending: bool,
     watch_generation: u64,
     /// 閉じたウィンドウを待つ回（[`Self::close_unless_reopened`]）。映し直すと進め、待っていたパネルを閉じない。
@@ -27,7 +27,7 @@ pub(crate) struct Mirror {
     close_generation: u64,
     /// 閉じたウィンドウを待つ間、パネルを隠した（映し直すときに出す）。
     hidden_for_close: bool,
-    /// ウィンドウの最小化でバーにしまった（`true` は、隠れたのを見た）。隠れたのを見てから出したら、配信を始め直す
+    /// ウィンドウの最小化でバーにしまった（`true` は、非表示を確認済み）。非表示を確認してから再表示したら、ミラーリングを再開始する
     /// （ウィンドウを戻す）。隠す指示が反映される前に出たとみなさないよう、隠れたのを見るまで待つ。
     minimized: Option<bool>,
 }
@@ -64,7 +64,7 @@ impl Mirror {
             minimized: None,
         };
         if let Some(waiting) = &this.waiting {
-            // nyaw の中のコンポジタに出たウィンドウは、ダッシュボードの見張り（[`windows_opened`]）が渡す。
+            // nyaw の中のコンポジターに出たウィンドウは、ダッシュボードの監視（[`windows_opened`]）が渡す。
             expect_window(
                 panel,
                 Expected::App(waiting.app.clone()),
@@ -78,8 +78,8 @@ impl Mirror {
         this
     }
 
-    /// 配信の状態に合わせる。映していたウィンドウが閉じたらパネルを閉じ（同じアプリがすぐ出し直したウィンドウは映し
-    /// 直す）、最小化されたらバーにしまう（出したら配信を始め直してウィンドウを戻す）。
+    /// ミラーリングの状態に合わせる。表示していたウィンドウが閉じたらパネルを閉じ（同じアプリがすぐ出し直したウィンドウは再表示
+    /// する）、最小化されたらバーにしまう（出したらミラーリングを再開始してウィンドウを戻す）。
     fn follow_status(&mut self, cx: &mut Context<Self>) {
         let Some((status, hidden)) = cx
             .global::<PanelControl>()
@@ -198,7 +198,7 @@ impl Mirror {
         self.watch_successor(cx);
     }
 
-    /// このパネルのまま `source` の配信に切り替える（ナビゲーションバーのタイトルの一覧。[`Dashboard::switch_in`]）。
+    /// このパネルのまま `source` のミラーリングに切り替える（ナビゲーションバーのタイトルの一覧。[`Dashboard::switch_in`]）。
     /// 起動を待っていたパネルなら、待つのをやめる。ダッシュボードの更新の最中に呼ぶので、ダッシュボードには触れない。
     pub(crate) fn switch_source(&mut self, source: Source, cx: &mut Context<Self>) {
         self.waiting = None;
@@ -224,7 +224,7 @@ impl Mirror {
     }
 
     /// 起動直後にメインウィンドウが別ウィンドウへ遷移するアプリを追跡する。既存の他ウィンドウは候補としない。
-    /// 後継を探す価値のないウィンドウ（[`kernel::desktop::Capabilities::successor`]。nyaw の中のコンポジタのもの）は
+    /// 後継を探す価値のないウィンドウ（[`kernel::desktop::Capabilities::successor`]。nyaw の中のコンポジターのもの）は
     /// 追わない（同じアプリの別のウィンドウを後継と取り違える）。
     fn watch_successor(&mut self, cx: &mut Context<Self>) {
         if !kernel::desktop::capabilities().successor {
@@ -288,7 +288,7 @@ impl Mirror {
         .detach();
     }
 
-    /// 起動済みアプリのウィンドウをポーリングし、検出したら配信を開始する。[`LAUNCH_WAIT`] 内に出現しなければ中止する。
+    /// 起動済みアプリのウィンドウをポーリングし、検出したらミラーリングを開始する。[`LAUNCH_WAIT`] 内に出現しなければ中止する。
     fn wait_for_window(&self, cx: &mut Context<Self>) {
         let Some(app) = self.waiting.as_ref().map(|w| w.app.clone()) else {
             return;
@@ -333,9 +333,9 @@ impl Mirror {
         .detach();
     }
 
-    /// 待機中のウィンドウ `source` が出現した: このパネルで配信を開始し、ダッシュボードに配信ボタンを追加する。
+    /// 待機中のウィンドウ `source` が出現した: このパネルでミラーリングを開始し、ダッシュボードにミラーリングボタンを追加する。
     pub(crate) fn found(&mut self, source: Source, cx: &mut Context<Self>) {
-        // ダッシュボードの見張りとポーリングの両方が見つけることがある。先に見つけたほうだけを使う。
+        // ダッシュボードの監視とポーリングの両方が見つけることがある。先に見つけたほうだけを使う。
         let Some(waiting) = self.waiting.take() else {
             return;
         };
@@ -374,7 +374,7 @@ impl Render for Mirror {
     }
 }
 
-/// パネル `panel` で `source` の配信を開始する: ミラー一覧に登録し、配信を要求し、`dashboard` があれば配信ボタンを追加する。
+/// パネル `panel` で `source` のミラーリングを開始する: ミラー一覧に登録し、ミラーリングを要求し、`dashboard` があればミラーリングボタンを追加する。
 fn start_mirror(
     panel: PanelId,
     source: Source,
@@ -410,7 +410,7 @@ fn start_mirror(
 }
 
 /// 起動済みアプリ `app` の画面仕様: 生成時はアイコン・名前・「起動中」を表示して待機し、ウィンドウ出現後に
-/// 配信を開始する（[`Mirror::wait_for_window`]）。`dashboard` があればドッキングして開く（ランチャーと入れ替わる）。
+/// ミラーリングを開始する（[`Mirror::wait_for_window`]）。`dashboard` があればドッキングして開く（ランチャーと入れ替わる）。
 pub(crate) fn launch_spec(
     app: InstalledApp,
     icon: Option<Arc<RenderImage>>,
@@ -467,8 +467,8 @@ pub(crate) fn launch_spec(
     }
 }
 
-/// ナビゲーションバーのタイトルを押すと、ダッシュボードの同じ種類（`kind`。ディスプレイかアプリ）の配信の一覧を開く
-/// （[`Dashboard::open_stream_menu`]）。ダッシュボードのバーに並ぶ配信だけが対象で、付属するウィンドウなどは押せない。
+/// ナビゲーションバーのタイトルを押すと、ダッシュボードの同じ種類（`kind`。ディスプレイかアプリ）のミラーリングの一覧を開く
+/// （[`Dashboard::open_stream_menu`]）。ダッシュボードのバーに並ぶミラーリングだけが対象で、付属するウィンドウなどは押せない。
 fn with_stream_menu(
     spec: PanelSpec,
     dashboard: WeakEntity<Dashboard>,
@@ -479,19 +479,19 @@ fn with_stream_menu(
     })
 }
 
-/// 配信中パネルの一覧とそのソース・常駐フラグ。同一画面・ウィンドウは 1 枚のみ配信する（[`mirror_of`]）。
+/// ミラーリング中パネルの一覧とそのソース・常駐フラグ。同一画面・ウィンドウは1枚のみミラーリングする（[`mirror_of`]）。
 #[derive(Default)]
 struct Mirrors(Vec<(Source, PanelId, bool)>);
 
 impl gpui::Global for Mirrors {}
 
-/// 配信パネルのビュー（[`Mirror`]。パネルごと）。タイトルの一覧で、開いた元のパネルの配信を切り替えるのに使う。
+/// ミラーリングパネルのビュー（[`Mirror`]。パネルごと）。タイトルの一覧で、開いた元のパネルのミラーリングを切り替えるのに使う。
 #[derive(Default)]
 struct MirrorViews(std::collections::HashMap<PanelId, WeakEntity<Mirror>>);
 
 impl gpui::Global for MirrorViews {}
 
-/// 配信パネル `panel` のビュー（閉じていれば `None`）。
+/// ミラーリングパネル `panel` のビュー（閉じていれば `None`）。
 pub(crate) fn mirror_view(panel: PanelId, cx: &App) -> Option<WeakEntity<Mirror>> {
     let closed = cx
         .try_global::<PanelControl>()
@@ -503,7 +503,7 @@ pub(crate) fn mirror_view(panel: PanelId, cx: &App) -> Option<WeakEntity<Mirror>
     cx.try_global::<MirrorViews>()?.0.get(&panel).cloned()
 }
 
-/// 配信パネル `panel` が映している取得元（起動を待っている間や、閉じたパネルは `None`）。
+/// ミラーリングパネル `panel` が表示している取得元（起動を待っている間や、閉じたパネルは `None`）。
 pub(crate) fn source_of(panel: PanelId, cx: &App) -> Option<Source> {
     let closed = cx
         .try_global::<PanelControl>()
@@ -519,7 +519,7 @@ pub(crate) fn source_of(panel: PanelId, cx: &App) -> Option<Source> {
         .map(|(source, ..)| source.clone())
 }
 
-/// 配信パネル `panel` を閉じる（別のパネルが同じ取得元を映すため）。閉じたのが反映される前でも、その取得元を映している
+/// ミラーリングパネル `panel` を閉じる（別のパネルが同じ取得元を表示するため）。閉じたのが反映される前でも、その取得元を表示している
 /// パネルとして扱わないよう、すぐに一覧から外す。そのパネル向けの OS キーボードも解除する。
 pub(crate) fn close_mirror(panel: PanelId, cx: &mut App) {
     if let Some(mirrors) = cx.try_global::<Mirrors>()
@@ -546,8 +546,8 @@ pub(crate) fn close_mirror(panel: PanelId, cx: &mut App) {
     commands(panel, [PanelCommand::Close], cx);
 }
 
-/// `source` を配信中でクローズされていないパネルと、常駐（起動時に生成された画面）かどうか。
-// ponytail: 生成は次フレームのため、同一フレームで 2 回押下すると 2 枚開く。問題になれば生成前の分も計上する。
+/// `source` をミラーリング中でクローズされていないパネルと、常駐（起動時に生成された画面）かどうか。
+// ponytail: 生成は次フレームのため、同一フレームで2回押下すると2枚開く。問題になれば生成前の分も計上する。
 pub(crate) fn mirror_of(source: &Source, cx: &App) -> Option<(PanelId, bool)> {
     let panels = &cx.try_global::<PanelControl>()?.panels;
     cx.try_global::<Mirrors>()?
@@ -559,7 +559,7 @@ pub(crate) fn mirror_of(source: &Source, cx: &App) -> Option<(PanelId, bool)> {
         .map(|&(_, id, resident)| (id, resident))
 }
 
-/// `source` と同じアプリのウィンドウを配信している、閉じていないパネル。
+/// `source` と同じアプリのウィンドウをミラーリングしている、閉じていないパネル。
 pub(crate) fn mirror_of_app(source: &Source, cx: &App) -> Option<PanelId> {
     let panels = &cx.try_global::<PanelControl>()?.panels;
     cx.try_global::<Mirrors>()?
@@ -589,7 +589,7 @@ pub(crate) fn main_mirror_of(source: &Source, cx: &App) -> Option<(PanelId, usiz
 
 /// 付属するウィンドウ `source` を映すパネル。本体のパネル `main` の面に付き（[`PanelSpec::attached_to`]）、
 /// ナビゲーションバーには閉じるボタン（ウィンドウに無いことがある）と OS キーボードのトグルだけを出し、最小化と
-/// ドックのボタン、ダッシュボードのバーのボタンは持たない。`n` 枚目（0 が最初）は右下へずらす。
+/// ドックのボタン、ダッシュボードのバーのボタンは持たない。`n` 枚目（0が最初）は右下へずらす。
 pub(crate) fn attached_spec(
     source: Source,
     icon: Option<Arc<RenderImage>>,
@@ -612,11 +612,11 @@ pub(crate) fn attached_spec(
     window_controls(spec)
 }
 
-/// `source` を配信するパネルの起動仕様。`docked` ならランチャーと入れ替わりにドッキングし、
+/// `source` をミラーリングするパネルの起動仕様。`docked` ならランチャーと入れ替わりにドッキングし、
 /// そうでなければ起動元画面 `from` の手前に重ねて開く。
-/// `resident`（`dashboard` がある場合）は常駐配信: 非表示で開き、`docked` なら続けてドッキングして表示する。
-/// ナビゲーションバーではクローズせず格納する。
-/// タイトルはソース名で、ナビゲーションバーでクローズすると配信も停止する。
+/// `resident`（`dashboard` がある場合）は常駐ミラーリング: 非表示で開き、`docked` なら続けてドッキングして表示する。
+/// ナビゲーションバーではクローズせずドッキング解除して非表示にする。
+/// タイトルはソース名で、ナビゲーションバーでクローズするとミラーリングも停止する。
 pub(crate) fn mirror_spec(
     source: Source,
     icon: Option<Arc<RenderImage>>,
@@ -658,12 +658,12 @@ pub(crate) fn mirror_spec(
         }),
         None => spec,
     };
-    // 配信は横幅を維持してアスペクト比を合わせるため、幅をドッキング画面と揃える。
+    // ミラーリングは横幅を維持してアスペクト比を合わせるため、幅をドッキング画面と揃える。
     let spec = spec
         .sized(SIZE_M, RES_PX)
         .titled_text(source_title)
         .dockable()
-        // 配信中のデスクトップ・ウィンドウへ入力できるよう、ナビゲーションバーの左端に OS キーボードのトグルを表示する。
+        // ミラーリング中のデスクトップ・ウィンドウへ入力できるよう、ナビゲーションバーの左端に OS キーボードのトグルを表示する。
         .with_os_keyboard();
     match stash {
         Some(dashboard) => {
@@ -683,7 +683,7 @@ pub(crate) fn mirror_spec(
     }
 }
 
-/// ウィンドウの配信の操作: 閉じるボタンでウィンドウを閉じ（[`PanelSpec::closes_source`]）、角でパネルの大きさを
+/// ウィンドウのミラーリングの操作: 閉じるボタンでウィンドウを閉じ（[`PanelSpec::closes_source`]）、角でパネルの大きさを
 /// 変えるとウィンドウの大きさも変える（[`PanelCommand::CornerResize`]）。OS が対応している場合だけ。
 fn window_controls(spec: PanelSpec) -> PanelSpec {
     let capabilities = kernel::desktop::capabilities();
@@ -699,12 +699,12 @@ fn window_controls(spec: PanelSpec) -> PanelSpec {
     }
 }
 
-/// 角で変えられるウィンドウの大きさ（画素）。
+/// 角で変えられるウィンドウの大きさ（ピクセル）。
 const WINDOW_MIN_PX: (u32, u32) = (320, 240);
 const WINDOW_MAX_PX: (u32, u32) = (3840, 2160);
 
-/// ウィンドウを待っている配信パネル（[`expect_window`]）。nyaw の中のコンポジタに出たウィンドウを、ダッシュボードの
-/// 見張りが新しいパネルより先に渡す。
+/// ウィンドウを待っているミラーリングパネル（[`expect_window`]）。nyaw の中のコンポジターに出たウィンドウを、ダッシュボードの
+/// 監視が新しいパネルより先に渡す。
 #[derive(Default)]
 pub(crate) struct Expecting(Vec<(PanelId, Expected, WeakEntity<Mirror>)>);
 

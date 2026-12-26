@@ -1,6 +1,6 @@
-//! PipeWire の映像ストリームの受信（portal が渡すノード）。ランタイムが DMA-BUF を取り込めればその修飾子で交渉し、
-//! 受け取ったバッファを CPU で触らずに渡す。取り込めなければ共有メモリで受け取り、RGBA に並べ替えて渡す。
-//! PipeWire のループは専用のスレッドで回し、ランタイムが読み終えたバッファはチャンネルで返却する。
+//! PipeWire の映像ストリーム受信（`portal` が渡すノード）。ランタイムが DMA-BUF を取り込めればその修飾子で交渉し、
+//! 受け取ったバッファーを CPU で触らずに渡す。取り込めなければ共有メモリーで受け取り、RGBA に並べ替えて渡す。
+//! PipeWire のループは専用スレッドで回し、ランタイムが読み終えたバッファーはチャンネルで返却する。
 
 use std::{
     collections::HashMap,
@@ -44,7 +44,7 @@ fn pixel_format(format: VideoFormat) -> Option<PixelFormat> {
 }
 
 enum Message {
-    /// ランタイムが読み終えたバッファ（`pw_buffer` のアドレス）を返却する。
+    /// ランタイムが読み終えたバッファー（`pw_buffer` のアドレス）を返却する。
     Release(usize),
     Stop,
 }
@@ -119,17 +119,17 @@ impl Stream {
         self.shared.closed.load(Ordering::Acquire)
     }
 
-    /// 交渉した画像の大きさ（画素）。
+    /// 交渉した画像サイズ（ピクセル）。
     pub fn size(&self) -> Option<(u32, u32)> {
         *self.shared.size.lock().unwrap()
     }
 
-    /// 表示サーバーが知らせた OS のカーソル（隠れていれば `None`）。
+    /// 表示サーバーから通知された OS のマウスカーソル（非表示なら `None`）。
     pub fn cursor(&self) -> Option<Arc<Cursor>> {
         self.shared.cursor.lock().unwrap().clone()
     }
 
-    /// 表示サーバーが知らせた OS のポインタの位置（0〜1。画面の外なら `None`）。
+    /// 表示サーバーから通知された OS のポインター位置（0〜1。画面外なら `None`）。
     pub fn pointer(&self) -> Option<(f32, f32)> {
         *self.shared.pointer.lock().unwrap()
     }
@@ -171,7 +171,7 @@ struct Data {
     format: Option<Negotiated>,
     /// 最後に届いたカーソルの画像（画像は変わったときだけ届く）。
     bitmap: Option<Icon>,
-    /// memfd のバッファ（`pw_buffer` のアドレス）ごとの写像。取り込める境界に揃っていなければ `None`。
+    /// `memfd` のバッファー（`pw_buffer` のアドレス）ごとの写像。取り込める境界に揃っていなければ `None`。
     mappings: HashMap<usize, Option<Arc<Mapping>>>,
 }
 
@@ -182,7 +182,7 @@ fn serialize(value: Value) -> Vec<u8> {
         .into_inner()
 }
 
-/// 受け取れる映像の形式。`modifiers` があれば DMA-BUF で、無ければ共有メモリで受け取る形式。
+/// 受け取れる映像形式。`modifiers` があれば DMA-BUF、なければ共有メモリーで受け取る形式。
 fn format_pod(format: VideoFormat, modifiers: Option<&[u64]>) -> Vec<u8> {
     let mut properties = vec![
         Property::new(
@@ -270,7 +270,7 @@ fn format_pods(import: Option<&ImportFormats>) -> Vec<Vec<u8>> {
     dmabuf.chain(shm).collect()
 }
 
-/// バッファの種類と数。DMA-BUF を交渉した場合は DMA-BUF のみ、それ以外は memfd か CPU のメモリ。
+/// バッファーの種類と数。DMA-BUF を交渉した場合は DMA-BUF のみ、それ以外は `memfd` か CPU メモリー。
 fn buffers_pod(dmabuf: bool) -> Vec<u8> {
     let types = if dmabuf {
         1 << spa::buffer::DataType::DmaBuf.as_raw()
@@ -307,7 +307,7 @@ fn buffers_pod(dmabuf: bool) -> Vec<u8> {
     }))
 }
 
-/// `n`×`n` 画素までのカーソルを載せるメタデータの大きさ。
+/// `n`×`n` ピクセルまでのカーソルを載せるメタデータの大きさ。
 fn cursor_meta_size(n: usize) -> i32 {
     (size_of::<spa::sys::spa_meta_cursor>() + size_of::<spa::sys::spa_meta_bitmap>() + n * n * 4)
         as i32
@@ -338,7 +338,7 @@ fn cursor_meta_pod() -> Vec<u8> {
     }))
 }
 
-/// カーソルの画像（`format` の画素、`stride` バイト/行）をストレートアルファの RGBA にする。全画素で色が透明度以下なら
+/// カーソル画像（`format` のピクセル、`stride` バイト/行）をストレートアルファの RGBA に変換する。全ピクセルで色が透明度以下なら
 /// 事前乗算とみなして戻す。
 fn cursor_icon(
     format: VideoFormat,
@@ -389,7 +389,7 @@ fn cursor_icon(
     })
 }
 
-/// バッファのカーソルのメタデータを読み、カーソルと位置を更新する。
+/// バッファーのカーソルメタデータを読み、カーソルと位置を更新する。
 unsafe fn read_cursor(spa_buffer: &spa::sys::spa_buffer, data: &mut Data, shared: &Shared) {
     if spa_buffer.metas.is_null() {
         return;
@@ -405,7 +405,7 @@ unsafe fn read_cursor(spa_buffer: &spa::sys::spa_buffer, data: &mut Data, shared
     };
     let base = meta.data as *const u8;
     let cursor = unsafe { &*(base as *const spa::sys::spa_meta_cursor) };
-    // 0 は「新しいカーソルの情報なし」。
+    // 0は「新しいカーソルの情報なし」。
     if cursor.id == 0 {
         return;
     }
@@ -430,7 +430,7 @@ unsafe fn read_cursor(spa_buffer: &spa::sys::spa_buffer, data: &mut Data, shared
                 );
                 visible = data.bitmap.is_some();
             } else {
-                // 画像の位置が 0 なら、カーソルは見えない。
+                // 画像の位置が0ならカーソルは非表示。
                 visible = false;
             }
         }
@@ -628,13 +628,13 @@ fn run(
         Message::Stop => stopping.quit(),
     });
     mainloop.run();
-    // 返却を待っているバッファはここで捨てる（取り込んだ側は写像と fd を自分で持っている）。
+    // 返却待ちのバッファーはここで破棄する（取り込んだ側は写像と `fd` を自前で保持している）。
     shared.latest.lock().unwrap().take();
     let _ = stream.disconnect();
     Ok(())
 }
 
-/// memfd のバッファを写像する。ランタイムが取り込める境界に揃わなければ `None`（CPU で並べ替える）。
+/// `memfd` のバッファーを写像する。ランタイムが取り込める境界に揃わなければ `None`（CPU で並べ替える）。
 unsafe fn map_memfd(
     buffer: *mut pw::sys::pw_buffer,
     import: Option<&ImportFormats>,
@@ -666,7 +666,7 @@ unsafe fn map_memfd(
     import.host(ptr, len).then_some(mapping)
 }
 
-/// 届いたバッファを最新の画像にする。ランタイムへ渡すバッファは読み終えるまで返却しない。
+/// 届いたバッファーを最新画像にする。ランタイムへ渡すバッファーは読み終えるまで返却しない。
 unsafe fn process(
     stream: &pw::stream::Stream,
     data: &mut Data,
@@ -684,7 +684,7 @@ unsafe fn process(
     let (Some(format), Some(spa_buffer)) = (data.format, unsafe { (*raw).buffer.as_ref() }) else {
         return requeue();
     };
-    // カーソルだけが動いた更新も、画像を持たないバッファで届く。
+    // カーソルのみが移動した更新も、画像を持たないバッファーで届く。
     unsafe { read_cursor(spa_buffer, data, shared) };
     if spa_buffer.n_datas < 1 {
         return requeue();
@@ -693,7 +693,7 @@ unsafe fn process(
     let Some(chunk) = (unsafe { d.chunk.as_ref() }) else {
         return requeue();
     };
-    // カーソルだけの更新や壊れたバッファは画像を持たない。
+    // カーソルのみの更新や破損バッファーは画像を持たない。
     if chunk.size == 0 || chunk.flags & spa::sys::SPA_CHUNK_FLAG_CORRUPTED as i32 != 0 {
         return requeue();
     }
@@ -703,7 +703,7 @@ unsafe fn process(
         format.width * 4
     };
     let (width, height) = (format.width, format.height);
-    // 貸し出した画像は、返却のメッセージを受けるまでバッファを書き込み元へ戻さない。
+    // 貸し出した画像は、返却メッセージを受けるまでバッファーを書き込み元へ戻さない。
     let lend = |memory: Memory, mapping: Option<Arc<Mapping>>| {
         let sender = sender.clone();
         let release = raw as usize;
@@ -731,7 +731,7 @@ unsafe fn process(
         }
     } else if let Some(Some(mapping)) = data.mappings.get(&(raw as usize)) {
         let mapping = mapping.clone();
-        // SAFETY: 写像は返却の処理が `mapping` を持つ間有効で、返却までバッファは書き込み元へ戻らない。
+        // SAFETY: 写像は返却処理が `mapping` を保持している間有効で、返却までバッファーは書き込み元へ戻らない。
         let memory =
             unsafe { HostMemory::new(mapping.ptr, mapping.len, chunk.offset as usize, stride) };
         lend(Memory::Host(memory), Some(mapping))
@@ -749,7 +749,7 @@ unsafe fn process(
     match frame {
         Ok(mut frame) => {
             frame.captured = arrived;
-            // 取りに来なかった前の画像は破棄して、そのバッファを返却する。
+            // 取得されなかった前の画像は破棄し、そのバッファーを返却する。
             shared.latest.lock().unwrap().replace(frame);
             wake.wake();
         }
@@ -797,7 +797,7 @@ mod tests {
     /// カーソルの画像は RGBA の並びに直し、事前乗算されていればストレートアルファに戻す。
     #[test]
     fn cursor_bitmaps_become_straight_rgba() {
-        // BGRA、2×1、行末に 4 バイトの余白。1 画素目は半透明の事前乗算。
+        // BGRA、2×1、行末に4バイトの余白。1ピクセル目は半透明の事前乗算。
         let data = [0, 0, 64, 128, 0, 0, 0, 0, 9, 9, 9, 9];
         let icon = cursor_icon(VideoFormat::BGRA, 2, 1, 12, &data).unwrap();
         assert_eq!(&*icon.rgba, [127, 0, 0, 128, 0, 0, 0, 0]);
@@ -839,7 +839,7 @@ mod tests {
         object
     }
 
-    /// 交渉した形式は、PipeWire の形式と画素の並びが 1 対 1 で結ばれていなければならない。
+    /// 交渉した形式は PipeWire の形式とピクセル配列が1対1で対応していなければならない。
     #[test]
     fn every_offered_format_maps_back_to_its_pixel_format() {
         for (pixel, format) in FORMATS {
@@ -848,7 +848,7 @@ mod tests {
         assert_eq!(pixel_format(VideoFormat::NV12), None);
     }
 
-    /// DMA-BUF を交渉したときは DMA-BUF だけを、そうでなければ CPU から読めるバッファだけを求める。
+    /// DMA-BUF を交渉したときは DMA-BUF のみを、そうでなければ CPU から読めるバッファーのみを要求する。
     #[test]
     fn buffer_types_follow_the_negotiated_transport() {
         let types = |dmabuf| {
@@ -867,7 +867,7 @@ mod tests {
         assert_ne!(cpu & (1 << spa::buffer::DataType::MemPtr.as_raw()), 0);
     }
 
-    /// カーソルのメタデータの大きさは、256×256 の画像まで載せられる範囲を申告する。
+    /// カーソルメタデータのサイズは256×256の画像まで載せられる範囲を申告する。
     #[test]
     fn the_cursor_metadata_range_covers_the_largest_accepted_cursor() {
         assert!(cursor_meta_size(256) > cursor_meta_size(64));
@@ -895,14 +895,14 @@ mod tests {
     /// ARGB・ABGR の並びも RGBA に直し、大きすぎる画像、行が短い画像、データが足りない画像は読まない。
     #[test]
     fn cursor_bitmaps_are_reordered_and_bounded() {
-        // 色が透明度以下なので事前乗算とみなされないよう、赤を 200、透明度を 100 にする。
+        // 色が透明度以下だと事前乗算と判定されないよう、赤を200、透明度を100にする。
         let argb = cursor_icon(VideoFormat::ARGB, 1, 1, 4, &[100, 200, 10, 20]).unwrap();
         assert_eq!(&*argb.rgba, [200, 10, 20, 100]);
         let abgr = cursor_icon(VideoFormat::ABGR, 1, 1, 4, &[100, 20, 10, 200]).unwrap();
         assert_eq!(&*abgr.rgba, [200, 10, 20, 100]);
         assert!(cursor_icon(VideoFormat::RGBA, 0, 1, 4, &[]).is_none());
         assert!(cursor_icon(VideoFormat::RGBA, 257, 1, 1028, &[0; 1028]).is_none());
-        // 行（4 画素 = 16 バイト）より短い stride。
+        // 行（4ピクセル = 16バイト）より短い `stride`。
         assert!(cursor_icon(VideoFormat::RGBA, 4, 1, 12, &[0; 16]).is_none());
         // 最後の行は stride の余白を含まなくてよい。
         assert!(cursor_icon(VideoFormat::RGBA, 1, 2, 8, &[0; 12]).is_some());

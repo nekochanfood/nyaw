@@ -1,4 +1,4 @@
-//! ウィンドウ、メニュー、カーソルの画像を作る。共有メモリと DMA-BUF の画像を CPU で重ねる。
+//! ウィンドウ、メニュー、カーソルの画像を作る。共有メモリーと DMA-BUF の画像を CPU で重ねる。
 
 use super::*;
 use smithay::{
@@ -16,7 +16,7 @@ use smithay::{
 };
 
 impl Managed {
-    /// 画像を作って配信に渡す。`dialogs` は重ねて映すダイアログ（[`State::dialogs`]）。
+    /// 画像を作ってミラーリングに渡す。`dialogs` は重ねて表示するダイアログ（[`State::dialogs`]）。
     pub(super) fn publish_frame(
         &self,
         dialogs: &[(Window, Point<i32, Logical>)],
@@ -34,7 +34,7 @@ impl Managed {
     }
 }
 
-/// ポップアップの識別子。プロトコルの ID（`protocol_id`）はクライアントごとにしか一意でなく、変換候補の窓（IME の
+/// ポップアップの識別子。プロトコルの ID（`protocol_id`）はクライアントごとにしか一意でなく、変換候補ウィンドウ（IME の
 /// クライアント）とアプリのメニューが同じ値を持ちうる。クライアントも含むオブジェクトの ID から作る。
 fn popup_id(surface: &WlSurface) -> u64 {
     use std::hash::{DefaultHasher, Hash, Hasher};
@@ -44,7 +44,7 @@ fn popup_id(surface: &WlSurface) -> u64 {
 }
 
 /// ウィンドウを、ウィンドウの範囲（xdg の window geometry）の RGBA の画像にする。メニューは含めない（[`render_popups`]）。
-// ponytail: 重ね合わせは CPU で行う。DMA-BUF は GPU から読み戻す（[`blend_dmabuf`]）。
+// ponytail: 重ね合わせは CPU で行う。DMA-BUF は GPU からリードバックする（[`blend_dmabuf`]）。
 fn render(window: &Window) -> Option<Frame> {
     let canvas = draw(window.toplevel()?.wl_surface(), window.geometry())?;
     Some(Frame {
@@ -57,8 +57,8 @@ fn render(window: &Window) -> Option<Frame> {
 /// 重ねて映す面と、その範囲（面の座標）を置く位置（ウィンドウの範囲の左上から）。
 type Part = (WlSurface, Point<i32, Logical>, Rectangle<i32, Logical>);
 
-/// ウィンドウの手前に出ているメニュー（xdg_popup）、ダイアログ（`dialogs`。[`State::dialogs`]）とそのメニュー、
-/// IME の変換候補の窓を、1 つずつ画像にする（手前のものから順に）。位置と大きさは、ウィンドウの範囲の幅・高さを 1 と
+/// ウィンドウの手前に出ているメニュー（`xdg_popup`）、ダイアログ（`dialogs`。[`State::dialogs`]）とそのメニュー、
+/// IME の変換候補ウィンドウを、1つずつ画像にする（手前のものから順に）。位置と大きさは、ウィンドウの範囲の幅・高さを1と
 /// した値。
 pub(super) fn render_popups(
     window: &Window,
@@ -102,7 +102,7 @@ pub(super) fn render_popups(
         // Smithay は入力判定と同じく、ポップアップを手前から返す。この層も奥から並べる。
         parts[first..].reverse();
     }
-    // 変換候補の窓は、文字のカーソル（アプリが伝えた矩形）の真下に出す。
+    // 変換候補ウィンドウは、文字カーソル（アプリが伝えた矩形）の真下に出す。
     // ponytail: 文字入力欄がサブサーフェスにある場合、その位置のずれは足さない（GTK、Qt、ブラウザーは最上位の面に描く）。
     if let Some(p) = ime.filter(|p| p.alive() && mapped(p.wl_surface()))
         && let Some(parent) = p.get_parent()
@@ -141,7 +141,7 @@ pub(super) fn render_popups(
 /// `surface` とその子を、`area`（`surface` の座標）の範囲の画像にする。
 fn draw(surface: &WlSurface, area: Rectangle<i32, Logical>) -> Option<Canvas> {
     let (width, height) = (area.size.w, area.size.h);
-    // 配信の画像の上限（`desktop` の `Frame::new` の 256MB）を超える大きさは描かない。
+    // ミラーリングの画像の上限（`desktop` の `Frame::new` の256MB）を超える大きさは描画しない。
     if width <= 0 || height <= 0 || i64::from(width) * i64::from(height) > 64 << 20 {
         return None;
     }
@@ -236,7 +236,7 @@ fn draw_tree(canvas: &mut Canvas, surface: &WlSurface, origin: Point<i32, Logica
             };
             let sample = (!sample.identity()).then_some(&sample);
             let shared = shm::with_buffer_contents(buffer, |ptr, len, info| {
-                // SAFETY: smithay が `len` バイトの共有メモリを、この呼び出しの間だけ写像している。
+                // SAFETY: `smithay` が `len` バイトの共有メモリーを、この呼び出しの間だけ写像している。
                 let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
                 blend(canvas, bytes, info, at, sample);
             });
@@ -251,7 +251,7 @@ fn draw_tree(canvas: &mut Canvas, surface: &WlSurface, origin: Point<i32, Logica
 }
 
 /// NVIDIA のブロックリニア（`DRM_FORMAT_MOD_NVIDIA_BLOCK_LINEAR_2D(c = 0, s = 1, g = 2, k = 6, h)`）の modifier。
-/// Turing 以降の GPU が、圧縮の無い 32 ビットの画像に使う。`h` はブロックの高さの GOB 数の 2 を底とする対数
+/// Turing 以降の GPU が、圧縮の無い32ビットの画像に使う。`h` はブロックの高さの GOB 数の2を底とする対数
 /// （0〜5）。
 fn nvidia_block_linear(h: u32) -> Modifier {
     Modifier::from(0x03 << 56 | 1 << 22 | 2 << 20 | 6 << 12 | 0x10 | u64::from(h))
@@ -263,11 +263,11 @@ fn block_height(modifier: Modifier) -> Option<u32> {
     (0..=5).find(|&h| value == u64::from(nvidia_block_linear(h)))
 }
 
-/// 主デバイスが NVIDIA の GPU か。NVIDIA のドライバは、LINEAR を示してもブロックリニアで描くので、見せる modifier を
+/// 主デバイスが NVIDIA の GPU か。NVIDIA のドライバーは、LINEAR を示してもブロックリニアで描画するため、見せる modifier を
 /// 分ける（[`dmabuf_formats`]）。
 static NVIDIA: AtomicBool = AtomicBool::new(false);
 
-/// dmabuf で渡せる形式。CPU で読める、4 バイトの形式だけにする。NVIDIA ではブロックリニア、それ以外では LINEAR。
+/// DMA-BUF で渡せる形式。CPU で読める4バイトの形式だけにする。NVIDIA ではブロックリニア、それ以外では LINEAR。
 fn dmabuf_formats() -> Vec<Format> {
     let modifiers: Vec<_> = if NVIDIA.load(Ordering::Relaxed) {
         (0..=5).map(nvidia_block_linear).collect()
@@ -288,8 +288,8 @@ fn dmabuf_formats() -> Vec<Format> {
         .collect()
 }
 
-/// ブロックリニア（GOB は 64 バイト × 8 行、ブロックは縦に `1 << h` 個の GOB）の画像で、行 `y` の `x` バイト目の
-/// 位置。GOB の中は、x の下位 4 ビット、y の下位 2 ビット、x の 4 ビット目、y の 2 ビット目、x の 5 ビット目の順。
+/// ブロックリニア（GOB は64バイト × 8行、ブロックは縦に `1 << h` 個の GOB）の画像で、行 `y` の `x` バイト目の
+/// 位置。GOB の中は、x の下位4ビット、y の下位2ビット、x の4ビット目、y の2ビット目、x の5ビット目の順。
 fn block_linear_offset(x: i64, y: i64, pitch: i64, h: u32) -> i64 {
     let rows = 1_i64 << h;
     let gobs = pitch / 64;
@@ -333,7 +333,7 @@ pub(super) fn dmabuf_state(dh: &DisplayHandle) -> Option<(DmabufState, DmabufGlo
     Some((state, global))
 }
 
-/// dmabuf の画像を `at` の位置に重ねる。GPU で読み戻し、できなければメモリへの写像を CPU で読む。
+/// DMA-BUF の画像を `at` の位置に重ねる。GPU でリードバックし、できなければメモリーへの写像を CPU で読む。
 fn blend_dmabuf(
     canvas: &mut Canvas,
     dmabuf: &Dmabuf,
@@ -346,7 +346,7 @@ fn blend_dmabuf(
 }
 
 thread_local! {
-    /// 読み戻しに使うレンダラー（コンポジタのスレッドで、最初の dmabuf のときに作る）。作れなければ `None`。
+    /// リードバックに使うレンダラー（コンポジターのスレッドで、最初の DMA-BUF のときに作る）。作れなければ `None`。
     static READER: std::cell::RefCell<Option<Option<GlesRenderer>>> = const { std::cell::RefCell::new(None) };
 }
 
@@ -356,14 +356,14 @@ fn reader() -> Option<GlesRenderer> {
     let device = EGLDevice::enumerate()
         .ok()?
         .find(|d| d.render_device_path().is_ok_and(|p| p == node))?;
-    // SAFETY: EGLDevice のディスプレイは、ほかの EGL の利用者（ホストの表示サーバー）のものを引き継がない。
+    // SAFETY: `EGLDevice` のディスプレイは、ほかの EGL のユーザー（ホストの表示サーバー）のものを引き継がない。
     let display = unsafe { EGLDisplay::new(device) }.ok()?;
     let context = EGLContext::new(&display).ok()?;
     // SAFETY: コンテキストは作ったばかりで、このスレッドだけが使う。
     unsafe { GlesRenderer::new(context) }.ok()
 }
 
-/// dmabuf を GPU のテクスチャとして取り込み、ホストのメモリへ読み戻して重ねる。失敗したら `false`。
+/// DMA-BUF を GPU のテクスチャーとして取り込み、ホストのメモリーへリードバックして重ねる。失敗したら `false`。
 fn read_back(
     canvas: &mut Canvas,
     dmabuf: &Dmabuf,
@@ -380,7 +380,7 @@ fn read_back(
         }) else {
             return false;
         };
-        // 破棄されたバッファのテクスチャと、前の読み戻しのバッファを解放する。
+        // 破棄されたバッファーのテクスチャーと、前のリードバックのバッファーを解放する。
         let _ = renderer.cleanup_texture_cache();
         let size = dmabuf.size();
         let Ok(texture) = renderer.import_dmabuf(dmabuf, None) else {
@@ -399,7 +399,7 @@ fn read_back(
             stride: i64::from(size.w.max(0)) * 4,
             offset: 0,
             opaque: matches!(dmabuf.format().code, Fourcc::Xrgb8888 | Fourcc::Xbgr8888),
-            // 読み戻した画素は、元の形式によらず R, G, B, A の順になる。
+            // リードバックしたピクセルは、元の形式によらず R, G, B, A の順になる。
             swapped: true,
             block: None,
         };
@@ -408,8 +408,8 @@ fn read_back(
     })
 }
 
-/// dmabuf をメモリに写像して読む。GPU が書き込み中の内容を読むので、読む間は同期を取る。
-// ponytail: 専用 GPU のメモリは CPU からの読み出しが非常に遅い（NVIDIA では 1 フレームに数百 ms）。GPU で読めない場合だけ使う。
+/// DMA-BUF をメモリーに写像して読む。GPU が書き込み中の内容を読むため、読む間は同期を取る。
+// ponytail: 専用 GPU のメモリーは CPU からの読み出しが非常に遅い（NVIDIA では1フレームに数百 ms）。GPU で読めない場合だけ使う。
 fn blend_mapped(
     canvas: &mut Canvas,
     dmabuf: &Dmabuf,
@@ -443,13 +443,13 @@ fn blend_mapped(
     // SAFETY: `map_plane` が `length` バイトを、`mapping` が生きている間だけ写像している。
     let mapped =
         unsafe { std::slice::from_raw_parts(mapping.ptr().cast::<u8>(), mapping.length()) };
-    // GPU のメモリは、画素ごとに読むと遅く（4 MB で数秒かかり、コンポジタのスレッドが止まる）、一括で読んでから処理する。
+    // GPU のメモリーは、ピクセルごとに読むと遅く（4MB で数秒かかり、コンポジターのスレッドが止まる）、一括で読んでから処理する。
     let bytes = mapped.to_vec();
     let _ = dmabuf.sync_plane(0, DmabufSyncFlags::END | DmabufSyncFlags::READ);
     blend_layout(canvas, &bytes, layout, at, sample);
 }
 
-/// ウィンドウの論理座標から、共有メモリまたは DMA-BUF 内の画素を引く。
+/// ウィンドウの論理座標から、共有メモリーまたは DMA-BUF 内のピクセルを引く。
 struct Sample {
     src: Rectangle<f64, Logical>,
     dst: smithay::utils::Size<i32, Logical>,
@@ -467,7 +467,7 @@ impl Sample {
     }
 
     fn pixel(&self, x: i64, y: i64) -> (i64, i64) {
-        // 出力画素の中心でサンプルする。回転や反転では画素の境界ではなく中心を変換する。
+        // 出力ピクセルの中心でサンプルする。回転や反転ではピクセルの境界ではなく中心を変換する。
         let point = self.src.loc
             + Point::from((
                 (x as f64 + 0.5) * self.src.size.w / f64::from(self.dst.w),
@@ -478,7 +478,7 @@ impl Sample {
     }
 }
 
-/// 4 バイトの画素の並び。
+/// 4バイトのピクセルの並び。
 struct Layout {
     width: i64,
     height: i64,
@@ -492,7 +492,7 @@ struct Layout {
     block: Option<u32>,
 }
 
-/// 共有メモリの画像を `at` の位置に重ねる（source over）。対応する形式は ARGB8888 と XRGB8888。
+/// 共有メモリーの画像を `at` の位置に重ねる（source over）。対応する形式は ARGB8888 と XRGB8888。
 fn blend(
     canvas: &mut Canvas,
     bytes: &[u8],
@@ -546,7 +546,7 @@ fn blend_layout(
     for y in (-top).max(0)..dst_height.min(i64::from(canvas.height) - top) {
         let cy = top + y;
         let row = offset + y * stride;
-        // 不透明で線形の画像は、はみ出さない範囲を行ごとにまとめて並べ替える（画素ごとの計算より大幅に速い）。
+        // 不透明で線形の画像は、はみ出さない範囲を行ごとにまとめて並べ替える（ピクセルごとの計算より大幅に速い）。
         if sample.is_none() && opaque && block.is_none() {
             let Some(src) = bytes.get((row + from * 4) as usize..(row + to * 4) as usize) else {
                 return;
@@ -602,7 +602,7 @@ impl DmabufHandler for State {
     }
 
     fn dmabuf_imported(&mut self, _: &DmabufGlobal, dmabuf: Dmabuf, notifier: ImportNotifier) {
-        // 取り込みは、描画のたびに CPU で読む（[`blend_dmabuf`]）ので、ここでは読める形かだけを確かめる。
+        // 取り込みは、描画のたびに CPU で読む（[`blend_dmabuf`]）ため、ここでは読める形式かだけを確認する。
         if dmabuf.num_planes() == 1 && dmabuf_formats().contains(&dmabuf.format()) {
             // クライアントが既に切断していれば失敗するが、見せる相手がいないので何もしない。
             let _ = notifier.successful::<State>();
@@ -636,18 +636,18 @@ mod tests {
         }
     }
 
-    /// 画素ごとの合成は、最適化なしでは 1920x1080 の 1 フレームに 70 ms 以上かかる。失敗した場合は、ワークスペースの
-    /// `Cargo.toml` の `[profile.dev.package.compositor]` を確かめる。合成を別のクレートへ移す場合は、そのクレートにも
-    /// 指定とこの検査が要る。
+    /// ピクセルごとの合成は、最適化なしでは 1920x1080の1フレームに70ms 以上かかる。失敗した場合は、ワークスペースの
+    /// `Cargo.toml` の `[profile.dev.package.compositor]` を確認する。合成を別のクレートへ移す場合は、そのクレートにも
+    /// 指定とこの検査が必要。
     #[test]
     fn built_with_optimization() {
         assert_ne!(env!("PANTHER_OPT_LEVEL"), "0");
     }
 
-    /// 不透明な画像を行ごとにまとめて並べ替える経路でも、左右と上下のはみ出しを切り落とし、画素の順を保つ。
+    /// 不透明な画像を行ごとにまとめて並べ替える経路でも、左右と上下のはみ出しを切り落とし、ピクセルの順を保つ。
     #[test]
     fn opaque_rows_are_clipped_on_both_sides() {
-        // 4×2 の画像の画素 n は [n, 100 + n, 200, 0]。
+        // 4×2の画像のピクセル n は [n, 100 + n, 200, 0]。
         let bytes: Vec<u8> = (0..8).flat_map(|n| [n, 100 + n, 200, 0]).collect();
         for swapped in [false, true] {
             let mut c = canvas(2, 2);
@@ -673,7 +673,7 @@ mod tests {
         }
     }
 
-    /// R, G, B, A の順の画素（ABGR8888 と XBGR8888）は、赤と青を入れ替えて RGBA にする。
+    /// R, G, B, A の順のピクセル（ABGR8888 と XBGR8888）は、赤と青を入れ替えて RGBA にする。
     #[test]
     fn swapped_pixels_are_reordered() {
         let mut c = canvas(1, 1);
@@ -690,10 +690,10 @@ mod tests {
         assert_eq!(c.rgba, [10, 20, 30, 255]);
     }
 
-    /// ブロックリニアの位置は、GOB（64 バイト × 8 行）の中で重ならず、ブロックの高さの分だけ縦に並ぶ。
+    /// ブロックリニアの位置は、GOB（64バイト × 8行）の中で重ならず、ブロックの高さの分だけ縦に並ぶ。
     #[test]
     fn block_linear_offsets_cover_the_surface_once() {
-        // 幅 128 バイト（GOB 2 つ）、高さ 32 行、ブロックは 2 GOB。
+        // 幅128バイト（GOB 2つ）、高さ32行、ブロックは2 GOB。
         let mut seen = std::collections::HashSet::new();
         for y in 0..32 {
             for x in 0..128 {
@@ -702,19 +702,19 @@ mod tests {
         }
         assert_eq!(seen.len(), 128 * 32);
         assert_eq!(seen.iter().max(), Some(&(128 * 32 - 1)));
-        // 同じ GOB の行は 16 バイトずつ、次の GOB 行は 512 バイト先に並ぶ。
+        // 同じ GOB の行は16バイトずつ、次の GOB 行は512バイト先に並ぶ。
         assert_eq!(block_linear_offset(0, 1, 128, 1), 16);
         assert_eq!(block_linear_offset(0, 8, 128, 1), 512);
-        // ブロックを越えると、右の GOB（ブロックの高さ 2 × 512 バイト先）に移る。
+        // ブロックを越えると、右の GOB（ブロックの高さ2 × 512バイト先）に移る。
         assert_eq!(block_linear_offset(64, 0, 128, 1), 1024);
         assert_eq!(block_linear_offset(0, 16, 128, 1), 2048);
     }
 
-    /// 共有メモリの BGRA を RGBA にし、範囲の外は切り落とす。透明度の無い形式は不透明にする。
+    /// 共有メモリーの BGRA を RGBA にし、範囲の外は切り落とす。透明度の無い形式は不透明にする。
     #[test]
     fn buffers_are_placed_and_clipped() {
         let mut c = canvas(2, 2);
-        // 1×2 の画像を (1, 1) に置くと、下の画素ははみ出す。
+        // 1×2の画像を (1, 1) に置くと、下のピクセルははみ出す。
         let bytes = [1, 2, 3, 0, 9, 9, 9, 9];
         blend(
             &mut c,
@@ -737,7 +737,7 @@ mod tests {
             scale: 2.0,
             transform: Transform::_90,
         };
-        // 論理座標の右半分は、回転したバッファの下半分に当たる。
+        // 論理座標の右半分は、回転したバッファーの下半分に当たる。
         let bytes: Vec<u8> = (1..=8).flat_map(|r| [0, 0, r, 0]).collect();
         blend(
             &mut c,

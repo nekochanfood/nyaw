@@ -99,18 +99,18 @@ const BATTERY_INTERVAL: Duration = Duration::from_secs(5);
 
 pub(crate) struct OpenVrBackend {
     system: *const sys::VR_IVRSystem_FnTable,
-    /// 合成の絵（[`VrBackend::mirror`]）を読むための関数表。
+    /// 合成画像（[`VrBackend::mirror`]）を読むための関数表。
     compositor: *const sys::VR_IVRCompositor_FnTable,
-    /// 合成の絵を写す D3D11 のデバイス（Windows。初めて読むときに作る）。
+    /// 合成画像をコピーする D3D11 デバイス（Windows。初めて読むときに作成する）。
     #[cfg(windows)]
     mirror: Option<mirror::Mirror>,
-    /// 利用不可であれば（manifest を登録できない等）コントローラは無し。
+    /// 利用不可であれば（manifest を登録できない等）コントローラーは無し。
     input: Option<Input>,
     /// SteamVR のアプリとしての登録と自動起動（[`VrBackend::auto_launch`]）。
     app: Option<App>,
     overlay: *const sys::VR_IVROverlay_FnTable,
     /// 最後の poll で見えていたデバイスの番号と、その生の姿勢から [`Frame::pose`] の姿勢への相対姿勢
-    /// （コントローラは `/pose/tip`）。相対配置をランタイムに任せるため。
+    /// （コントローラーは `/pose/tip`）。相対配置をランタイムに任せるため。
     devices: HashMap<Device, (u32, Pose)>,
     /// デバイスの番号 → 入力のアクションで最後に分かった、本体から見た tip（[`role_device`]）。
     tips: HashMap<u32, Pose>,
@@ -132,7 +132,7 @@ pub(crate) struct OpenVrBackend {
     restore_global_priority: Option<(*const sys::VR_IVRSettings_FnTable, bool)>,
     /// 最後に電池を読み取った時刻と、その結果（[`BATTERY_INTERVAL`] ごとに再読み取りする）。
     batteries: (Option<Instant>, Vec<Battery>),
-    /// SteamVR へ渡した絵。
+    /// SteamVR へ転送した画像。
     pictures: Pictures,
     /// SteamVR との接続。関数表の持ち主なので最後に破棄する。
     client: Client,
@@ -154,11 +154,11 @@ impl OpenVrBackend {
         }
     }
 
-    /// 次の vsync まで待機し、このフレームで送信する姿勢が表示されるまでの秒数（姿勢の予測に使用する）を返す。
-    /// オーバーレイアプリは WaitGetPoses でフレームを進められないので、直前の vsync からの経過時間と
-    /// 表示周波数から残りを計算して眠る。
-    /// 経過時間が 1 フレームを超えて返るドライバ（Quest 系で実測）があるので、周期で割った余りを使う。
-    /// そうしないと待たずに空回りし、毎回全パネルを描き直してフレームレートを落とす。
+    /// 次の VSync まで待機し、このフレームで送信する姿勢が表示されるまでの秒数（姿勢の予測に使用する）を返す。
+    /// オーバーレイアプリは `WaitGetPoses` でフレームを進められないので、直前の VSync からの経過時間と
+    /// 表示周波数から残りを計算して待機する。
+    /// 経過時間が1フレームを超えて返るドライバー（Quest 系で実測）があるため、周期で割った余りを使う。
+    /// そうしないと待たずに空回りし、毎回全パネルを再描画してフレームレートを落とす。
     fn wait_vsync(&self) -> f32 {
         let hz = self.hmd_float(sys::ETrackedDeviceProperty_Prop_DisplayFrequency_Float);
         let (mut since, mut counter) = (0.0f32, Default::default());
@@ -171,7 +171,7 @@ impl OpenVrBackend {
     }
 
     /// 高さを固定したオーバーレイの見た目の高さを、テクセルの縦横比（横 / 縦）で合わせる。
-    /// 表示の高さ = 幅 × テクスチャの高さ / テクスチャの幅 / テクセルの縦横比。
+    /// 表示の高さ = 幅 × テクスチャーの高さ / テクスチャーの幅 / テクセルの縦横比。
     fn apply_height(&self, id: u64) {
         let (Some(&(w, h)), Some((width, height))) = (self.fixed.get(&id), self.pictures.size(id))
         else {
@@ -282,10 +282,10 @@ impl OpenVrBackend {
 const MIN_DISPLAY_HZ: f32 = 10.0;
 const MAX_DISPLAY_HZ: f32 = 1000.0;
 
-/// 次の vsync までの待機秒数と、このフレームで送出する姿勢が表示されるまでの秒数（姿勢の予測に使用する）。
-/// `hz` は表示周波数、`since` は直前の vsync からの経過秒数（取得できなければ `None`）、`photons` は vsync から表示までの秒数。
-/// ドライバによっては表示周波数として範囲外の値を返す（Linux の null ドライバで実測）。そのような値は使わず、周波数は 90Hz、
-/// 待機は 1 周期、表示までの遅れは 0 とみなす。
+/// 次の VSync までの待機秒数と、このフレームで送出する姿勢が表示されるまでの秒数（姿勢の予測に使用する）。
+/// `hz` は表示周波数、`since` は直前の VSync からの経過秒数（取得できなければ `None`）、`photons` は VSync から表示までの秒数。
+/// ドライバーによっては表示周波数として範囲外の値を返す（Linux の null ドライバーで実測）。そのような値は使わず、周波数は 90Hz、
+/// 待機は1周期、表示までの遅れは0とみなす。
 fn vsync_timing(hz: f32, since: Option<f32>, photons: f32) -> (f32, f32) {
     // ponytail: 周波数を取得できない場合は 90Hz とみなす。
     let period = if (MIN_DISPLAY_HZ..=MAX_DISPLAY_HZ).contains(&hz) {
@@ -298,7 +298,7 @@ fn vsync_timing(hz: f32, since: Option<f32>, photons: f32) -> (f32, f32) {
         .map(|s| period - s.rem_euclid(period))
         .filter(|left| *left > 0.0 && *left <= period)
         .unwrap_or(period);
-    // ここから描画して送出した画像は、コンポジタの次のフレームで表示される。
+    // ここから描画して送出した画像は、コンポジターの次のフレームで表示される。
     let photons = if (0.0..=1.0).contains(&photons) {
         photons
     } else {
@@ -419,7 +419,7 @@ impl VrBackend for OpenVrBackend {
 
     fn poll(&mut self) -> Frame {
         let predict = self.wait_vsync();
-        // 読み終えた取り込みのバッファを、次の画像を待たずに表示サーバーへ返す。
+        // 読み終えた取り込みのバッファーを、次の画像を待たずに表示サーバーへ返す。
         self.pictures.collect();
         let s = self.system();
         let mut quit = false;
@@ -441,7 +441,7 @@ impl VrBackend for OpenVrBackend {
 
         let mut poses: [sys::TrackedDevicePose_t; MAX_DEVICES] =
             unsafe { MaybeUninit::zeroed().assume_init() };
-        // 表示される時刻の姿勢を予測させる（0 だと今の姿勢で、表示時には 1〜2 フレーム遅れて見える）。
+        // 表示される時刻の姿勢を予測させる（0だと今の姿勢で、表示時には1〜2フレーム遅れて見える）。
         unsafe {
             f(s.GetDeviceToAbsoluteTrackingPose)(
                 sys::ETrackingUniverseOrigin_TrackingUniverseStanding,
@@ -467,7 +467,7 @@ impl VrBackend for OpenVrBackend {
         }
         for (device, pose) in poses.iter().enumerate().skip(1) {
             let device = device as u32;
-            // 切断されていても「姿勢は有効」と申告するドライバがある（standable のボディトラッキング）。
+            // 切断されていても「姿勢は有効」と申告するドライバーがある（standable のボディトラッキング）。
             if !pose.bPoseIsValid || !pose.bDeviceIsConnected {
                 continue;
             }
@@ -773,7 +773,7 @@ impl VrBackend for OpenVrBackend {
     }
 }
 
-/// 疎通確認用: オーバーレイが今ランタイム側で持っている画像（幅, 高さ, RGBA）を読み戻す。Windows で共有テクスチャ
+/// 疎通確認用: オーバーレイが今ランタイム側で保持している画像（幅, 高さ, RGBA）をリードバックする。Windows で共有テクスチャー
 /// （[`crate::Memory::D3d11`]）を渡したオーバーレイは、B・G・R・A の順で返る。
 /// 同じプロセスで OpenVR に接続済みであること。
 pub fn overlay_image(id: OverlayId) -> Result<(u32, u32, Vec<u8>), VrError> {
@@ -781,7 +781,7 @@ pub fn overlay_image(id: OverlayId) -> Result<(u32, u32, Vec<u8>), VrError> {
     let overlay =
         unsafe { &*client.interface::<sys::VR_IVROverlay_FnTable>(sys::IVROverlay_Version)? };
     let (mut w, mut h) = (0, 0);
-    // まず大きさだけ問い合わせる（バッファが小さいと ArrayTooSmall で大きさが返る）。
+    // まず大きさだけ問い合わせる（バッファーが小さいと `ArrayTooSmall` で大きさが返る）。
     unsafe { f(overlay.GetOverlayImageData)(id.0, std::ptr::null_mut(), 0, &mut w, &mut h) };
     let mut buf = vec![0u8; (w * h * 4) as usize];
     check("GetOverlayImageData", unsafe {
@@ -796,7 +796,7 @@ pub fn overlay_image(id: OverlayId) -> Result<(u32, u32, Vec<u8>), VrError> {
     Ok((w, h, buf))
 }
 
-/// 実ランタイムテスト用: 最後に設定された（幅, 不透明度, 表示）を読み戻す。
+/// 実ランタイムテスト用: 最後に設定された（幅, 不透明度, 表示）をリードバックする。
 pub fn overlay_state(id: OverlayId) -> Result<(f32, f32, bool), VrError> {
     let client = Client::load()?;
     let overlay =
@@ -932,7 +932,7 @@ fn role_device(tips: &HashMap<u32, Pose>, device: u32, raw: Pose) -> ((u32, Pose
     ((device, tip), raw * tip)
 }
 
-/// `HmdMatrix34_t`（行優先の 3x4。左 3 列が回転、右端の列が平行移動）から姿勢へ。
+/// `HmdMatrix34_t`（行優先の 3x4。左3列が回転、右端の列が平行移動）から姿勢へ。
 fn pose_from(m: &[[f32; 4]; 3]) -> Pose {
     let col = |c: usize| Vec3::new(m[0][c], m[1][c], m[2][c]);
     let rotation = Mat3::from_cols(col(0), col(1), col(2));
@@ -950,7 +950,7 @@ fn matrix_from(pose: Pose) -> [[f32; 4]; 3] {
 
 #[cfg(test)]
 mod tests {
-    /// SteamVR が動いていれば、左目の見え方と合成の絵を読める（Windows）。`cargo test -p vr -- --ignored reads_the`。
+    /// SteamVR が動いていれば、左目の見え方と合成画像を読める（Windows）。`cargo test -p vr -- --ignored reads_the`。
     #[test]
     #[ignore = "needs SteamVR running with a headset"]
     fn reads_the_composed_image() {
@@ -984,7 +984,7 @@ mod tests {
         assert_eq!(role_device(&tips, 4, raw).0, (4, Pose::IDENTITY));
     }
 
-    /// 直前の vsync からの経過時間を周期で割った余りだけ待つ。ドライバが有限でない値を返しても待機は 1 周期以内で、
+    /// 直前の VSync からの経過時間を周期で割った余りだけ待つ。ドライバーが有限でない値を返しても待機は1周期以内で、
     /// 姿勢の予測も有限の値になる。
     #[test]
     fn vsync_timing_survives_bad_driver_values() {
@@ -992,7 +992,7 @@ mod tests {
         let close = |a: f32, b: f32| (a - b).abs() < 1e-5;
         let (left, predict) = vsync_timing(90.0, Some(0.004), 0.01);
         assert!(close(left, period - 0.004) && close(predict, period + 0.01));
-        // 経過時間が 1 周期を超えて返るドライバ（Quest 系）では、余りを使う。
+        // 経過時間が1周期を超えて返るドライバー（Quest 系）では、余りを使う。
         let (left, _) = vsync_timing(90.0, Some(period * 3.0 + 0.002), 0.0);
         assert!(close(left, period - 0.002));
         for (hz, since, photons) in [

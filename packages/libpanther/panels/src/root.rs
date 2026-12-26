@@ -1,8 +1,8 @@
-//! パネルの中身を包むルートビュー（[`PanelRoot`]）。
+//! パネルのコンテンツを包むルートビュー（[`PanelRoot`]）。
 
 use super::*;
 
-/// パネルの中身を包むルートビュー。包み方はアプリが決める（[`Shell::root`]）。
+/// パネルのコンテンツを包むルートビュー。包み方はアプリが決める（[`Shell::root`]）。
 pub struct PanelRoot(AnyView, Option<PanelId>);
 
 impl PanelRoot {

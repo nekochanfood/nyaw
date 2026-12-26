@@ -10,9 +10,9 @@ import { RowButton } from "@/layout/RowButton";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
- * メニューのボタンのヘッダー。本文のカードの左上の角をえぐった所（CornerNotch）にボタンを置く。ドキュメントの狭い画面では、
- * その右にページの一覧のボタンを並べる（RowButton）。
- * ページへのリンク、GitHub、言語はすべてメニューに入れる。箱は、窓の上の外枠の分の高さだけを取る
+ * メニューボタンのヘッダー。本文カードの左上の角をえぐった領域（CornerNotch）にボタンを配置する。ドキュメントの狭い画面では、
+ * その右にページ一覧のボタンを並べる（RowButton）。
+ * ページへのリンク、GitHub、言語はすべてメニューに入れる。コンテナはビューポート上部の外枠分の高さだけを取る
  */
 export function Header() {
   const slot = useRef<HTMLDivElement>(null);

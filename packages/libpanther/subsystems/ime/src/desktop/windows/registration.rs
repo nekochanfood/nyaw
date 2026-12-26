@@ -1,7 +1,7 @@
 //! テキスト サービスの登録。PC 全体の設定なので、管理者の許可が要る。
 //!
 //! 実行ファイルの隣の `panther-tsf/` に置いた DLL を、管理者だけが書ける所に写してから登録する。登録した DLL は権限の高いアプリの
-//! プロセスにも読み込まれるので、利用者の権限で書き換えられる所（アプリのインストール先）のものは直接登録しない。ほかのアプリが
+//! プロセスにも読み込まれるので、ユーザーの権限で書き換えられる所（アプリのインストール先）のものは直接登録しない。ほかのアプリが
 //! 読み込んでいる DLL は書き換えられないので、写しておけば、アプリの更新も妨げない。
 
 use std::{
@@ -66,7 +66,7 @@ const CATEGORIES: [GUID; 5] = [
     GUID_TFCAT_TIPCAP_UIELEMENTENABLED,
 ];
 
-/// DLL と、それを登録するレジストリーの見え方（64 ビットと 32 ビット）。
+/// DLL と、それを登録するレジストリーの見え方（64ビットと32ビット）。
 const LIBRARIES: [(&str, REG_SAM_FLAGS); 2] = [
     ("panther-tsf-x64.dll", KEY_WOW64_64KEY),
     ("panther-tsf-x86.dll", KEY_WOW64_32KEY),
@@ -77,21 +77,21 @@ const READ_VIEWS: [REG_ROUTINE_FLAGS; 2] = [RRF_SUBKEY_WOW6464KEY, RRF_SUBKEY_WO
 /// 登録した取り決めの版（[`PROTOCOL`]）を書く値。
 const VERSION: &str = "Protocol";
 /// 登録を解き始めたときに [`VERSION`] に書く値。解き終えられなかった登録は使わないが、登録しているとみなし（設定のスイッチは
-/// 入ったまま）、利用者が解き直せるようにする。
+/// 入ったまま）、ユーザーが解き直せるようにする。
 const UNREGISTERING: u32 = 0;
-/// 登録したアプリの実行ファイルを書く値。サービスは、この実行ファイルのウィンドウにだけ入力欄を知らせる。
+/// 登録したアプリの実行ファイルを書く値。サービスは、この実行ファイルのウィンドウにだけ入力欄を通知する。
 const HOST: &str = "Host";
 /// 登録と解除を、プロセスをまたいで一度に一つずつ行うためのもの（設定とアンインストーラーが同時に動くことがある）。
 const LOCK: &str = r"Global\PantherImeRegistration";
 
-/// アプリに付属する DLL のディレクトリ（`build.rs` とインストーラーが、実行ファイルの隣に置く）。フィーチャー `desktop` が無いか、
+/// アプリに付属する DLL のディレクトリー（`build.rs` とインストーラーが、実行ファイルの隣に置く）。フィーチャー `desktop` が無いか、
 /// DLL が揃っていなければ `None`（登録できない）。フィーチャーも見るのは、前のビルドが置いた DLL が残っていることがあるためである。
 fn bundled() -> Option<PathBuf> {
     if !cfg!(feature = "desktop") {
         return None;
     }
     let exe = std::env::current_exe().ok()?;
-    // 試験の実行ファイルは target/<profile> の下（場所は Cargo の版で違う）にあり、build.rs は target/<profile> に置くので、
+    // テストの実行ファイルは `target/<profile>` の下（場所は Cargo のバージョンで違う）にあり、`build.rs` は `target/<profile>` に置くので、
     // 上の階層も探す。配布版では隣だけを見る
     let depth = if cfg!(debug_assertions) {
         usize::MAX
@@ -119,14 +119,14 @@ fn class_key() -> String {
 }
 
 /// 登録しているか。付属する DLL（[`bundled`]）が無ければ `None`。使える登録（[`usable`]）のほかに、解き終えられ
-/// なかった登録も、登録しているとみなす（利用者が解き直せるように）。
+/// なかった登録も、登録しているとみなす（ユーザーが解き直せるように）。
 pub(in super::super) fn registered() -> Option<bool> {
     bundled()?;
     let unregistering = version() == Some(UNREGISTERING);
     Some(unregistering || usable())
 }
 
-/// 今の版で登録していて、使えるか。64 ビットと 32 ビットの DLL のどちらかが消えていれば、登録し直すまで使わない。版が同じなら、
+/// 今のバージョンで登録していて、使えるか。64ビットと32ビットの DLL のどちらかが消えていれば、登録し直すまで使わない。バージョンが同じなら、
 /// 付属する DLL と内容が違っても使い続ける（登録し直すたびに管理者の許可が要るので、DLL を直しただけでは頼まない。古い DLL を
 /// 使い続けさせない直しでは [`PROTOCOL`] を上げる）。別の場所の実行ファイルで登録したものも使わない（DLL は、
 /// 登録した実行ファイルにしか入力欄を知らせない）。
@@ -165,7 +165,7 @@ fn string(key: &str, name: &str, view: REG_ROUTINE_FLAGS) -> Option<String> {
     String::from_utf16(&units).ok()
 }
 
-/// 管理者の許可を求めて、このアプリを起動し直し、[`run`] を行わせる。終わるまで待つ。
+/// 管理者の許可を求めて、このアプリを再起動し、[`run`] を行わせる。終わるまで待つ。
 pub(in super::super) fn request(on: bool) -> Result<()> {
     let exe = HSTRING::from(std::env::current_exe()?.as_path());
     let arguments = HSTRING::from(format!("{REGISTER} {}", if on { "on" } else { "off" }));
@@ -194,7 +194,7 @@ pub(in super::super) fn request(on: bool) -> Result<()> {
 
 /// 登録するか、登録を解く。管理者として動いているプロセスで呼ぶ。
 pub(in super::super) fn run(on: bool) -> Result<()> {
-    // ほかのプロセス（アンインストーラーや、もう 1 つの設定の操作）が登録を変えている間は待つ。
+    // ほかのプロセス（アンインストーラーや、もう1つの設定の操作）が登録を変えている間は待つ。
     let lock = unsafe { CreateMutexW(None, false, &HSTRING::from(LOCK)) }?;
     let waited = unsafe { WaitForSingleObject(lock, INFINITE) };
     // 前に持っていたプロセスが落ちていても（`WAIT_ABANDONED`）、持てている。
@@ -221,12 +221,12 @@ fn register() -> Result<()> {
         fs::read(bundled.join(LIBRARIES[1].0))?,
     ];
     let place = place()?;
-    // 読み込まれている DLL は書き換えられないので、内容ごとに別のディレクトリに置く。
+    // 読み込まれている DLL は書き換えられないので、内容ごとに別のディレクトリーに置く。
     let mut hash = DefaultHasher::new();
     bundled.hash(&mut hash);
     let directory = directory(&place, hash.finish(), &bundled)?;
     let host = std::env::current_exe()?;
-    // 登録し直す間は、登録していないとみなす（途中で失敗したときに、前の版の印で書き換えかけの登録を使わない）。版は最後に書く。
+    // 登録し直す間は、登録していないとみなす（途中で失敗したときに、前のバージョンのマーカーで書き換えかけの登録を使わない）。版は最後に書く。
     let (key, version) = (HSTRING::from(class_key()), HSTRING::from(VERSION));
     let gone = unsafe { RegDeleteKeyValueW(HKEY_LOCAL_MACHINE, &key, &version) };
     if gone != ERROR_FILE_NOT_FOUND {
@@ -287,8 +287,8 @@ fn register() -> Result<()> {
     Ok(())
 }
 
-/// DLL を写すディレクトリ（内容 `hash` ごと）を用意し、付属する DLL の内容（`bundled`）を書く。読み込まれていて書き換えられない DLL が
-/// 同じ内容なら、今の登録が指しているディレクトリに限ってそのまま使う。ほかに残っているディレクトリは使わない（登録を解いたときの
+/// DLL を写すディレクトリー（内容 `hash` ごと）を用意し、付属する DLL の内容（`bundled`）を書く。読み込まれていて書き換えられない DLL が
+/// 同じ内容なら、今の登録が指しているディレクトリーに限ってそのまま使う。ほかに残っているディレクトリーは使わない（登録を解いたときの
 /// DLL は、次に Windows を起動したときに消える予約をしてあるので（[`remove_libraries`]）、書き直しても消える）。
 fn directory(place: &Path, hash: u64, bundled: &[Vec<u8>; 2]) -> Result<PathBuf> {
     let current =
@@ -329,7 +329,7 @@ fn directory(place: &Path, hash: u64, bundled: &[Vec<u8>; 2]) -> Result<PathBuf>
 }
 
 fn unregister() -> Result<()> {
-    // 解けなかったものがあっても残りを解き、最後に知らせる（アンインストーラーは終了コードを見る）。既に無いものは解けたとみなす。
+    // 解けなかったものがあっても残りを解き、最後に通知する（アンインストーラーは終了コードを見る）。既に無いものは解けたとみなす。
     // 解けなかったものがあれば、CLSID の鍵（登録した入力言語を含む）と DLL は残す。次に解くとき（アンインストーラーは CLSID の
     // 鍵があるかで決める）に、解けなかった入力言語も解き直せる。
     // 解き始めたら、解き終えるまで使わない（途中で失敗したら、残った登録で選び直さない）。解き直せるよう、登録しているとはみなす。
@@ -422,7 +422,7 @@ pub(super) fn languages() -> Vec<u16> {
     languages
 }
 
-/// DLL を写す先。`%ProgramFiles%` は利用者が環境変数で変えられるので、Windows に尋ねる。
+/// DLL を写す先。`%ProgramFiles%` はユーザーが環境変数で変えられるので、Windows に問い合わせる。
 fn place() -> Result<PathBuf> {
     let path = unsafe { SHGetKnownFolderPath(&FOLDERID_ProgramFiles, KF_FLAG_DEFAULT, None) }?;
     let programs = unsafe { path.to_string() };
@@ -533,7 +533,7 @@ pub(super) fn previous() -> Option<TF_INPUTPROCESSORPROFILE> {
     })
 }
 
-/// 終わりの 0 を含めた UTF-16 の並び。
+/// 終わりの0を含めた UTF-16 の並び。
 fn wide(text: impl AsRef<std::ffi::OsStr>) -> Vec<u8> {
     let units = text.as_ref().encode_wide().chain([0]);
     units.flat_map(u16::to_ne_bytes).collect()
@@ -577,7 +577,7 @@ fn set(
     }
 }
 
-/// 64 ビットの見え方で値を読む。無ければ `None`。
+/// 64ビットの見え方で値を読む。無ければ `None`。
 fn read(root: HKEY, key: &str, name: &str, kind: REG_ROUTINE_FLAGS) -> Option<Vec<u8>> {
     read_in(root, key, name, kind, RRF_SUBKEY_WOW6464KEY)
 }

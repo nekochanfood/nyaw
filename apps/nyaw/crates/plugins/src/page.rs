@@ -1,4 +1,4 @@
-//! プラグインのページ（[`PluginPage`]）。描くたびにプラグインの `render` を呼び、失敗したら理由を出す。
+//! プラグインのページ（[`PluginPage`]）。描画のたびにプラグインの `render` を呼び、失敗したら理由を表示する。
 
 use design::components;
 use design::{Theme, font, font_size, spacing};
@@ -19,16 +19,16 @@ use crate::{Plugins, tree};
 pub struct PluginPage {
     key: Rc<str>,
     panel: PanelId,
-    /// 開いたときのプラグインのフォルダー（同じ ID を後から別のフォルダーが使っても、このページには出さない）。
+    /// 開いた時点のプラグインのディレクトリー（同じ ID を後から別のディレクトリーが使っても、このページには出さない）。
     dir: PathBuf,
-    /// 入力欄ごとのフォーカス（ID → フォーカス。描き直しをまたいで同じものを使う）。
+    /// 入力欄ごとのフォーカス（ID → フォーカス。再描画をまたいで再利用する）。
     inputs: Rc<RefCell<HashMap<String, FocusHandle>>>,
     /// 余白を取るページの本体のスクロール（パネルに収まらないときに縦にスクロールする）。
     scroll: gpui::ScrollHandle,
 }
 
-/// パネル `from` の隣に、フォルダー `dir` のプラグイン `key` のページを開く（[`crate::Summary`] の値）。
-/// `title` はナビゲーションバーの題名。開くまでに同じ ID を別のフォルダーが使っても、そのプラグインは出さない。
+/// パネル `from` の隣に、ディレクトリー `dir` のプラグイン `key` のページを開く（[`crate::Summary`] の値）。
+/// `title` はナビゲーションバーの題名。開くまでに同じ ID を別のディレクトリーが使っても、そのプラグインは出さない。
 /// 開いたら、そのパネルを `opened` に渡す。
 pub fn page_spec(
     from: PanelId,
@@ -53,7 +53,7 @@ pub fn page_spec(
     .titled_text(title)
 }
 
-/// ハンドラの呼び先（プラグインと、描画木を作った読み込みの番号、ページのパネル、入力欄のフォーカス）。
+/// ハンドラーの呼び出し先（プラグインと、UI ツリーを生成した読み込みの番号、ページのパネル、入力欄のフォーカス）。
 #[derive(Clone)]
 struct Invoke(
     Rc<str>,
@@ -112,7 +112,7 @@ impl Render for PluginPage {
             Err(e) => error(&theme, i18n::t(cx, "plugins.error"), e),
         };
         // 余白を取るページは、パネルに収まらなければ縦にスクロールする（ページ全体に重ねる `ui.layers` は、
-        // パネルいっぱいに描くのでスクロールしない）。
+        // パネルいっぱいに描画するのでスクロールしない）。
         let body = if padded {
             div()
                 .relative()
@@ -140,7 +140,7 @@ impl Render for PluginPage {
     }
 }
 
-/// 止まったプラグインの理由（ファイルの名前と行を含む）。ファイルを直すと読み直して消える。
+/// 停止したプラグインの理由（ファイル名と行番号を含む）。ファイルを修正するとリロードされて消える。
 fn error(theme: &Theme, title: gpui::SharedString, message: String) -> gpui::AnyElement {
     div()
         .debug_selector(|| "plugin-error".into())

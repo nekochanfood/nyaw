@@ -1,5 +1,5 @@
-//! wlroots 系のコンポジタ（sway、Hyprland、river、labwc など）: 取り込みは wlr-screencopy、入力は wlr の仮想ポインタで行う。
-//! 取り込みは専用のスレッドがイベントを処理し、画面が変化したとき（`copy_with_damage`）だけ共有メモリへ写させる。
+//! wlroots 系のコンポジター（sway、Hyprland、river、labwc など）: キャプチャーは `wlr-screencopy`、入力は wlr の仮想ポインターで行う。
+//! キャプチャーは専用スレッドがイベントを処理し、画面が変化したとき（`copy_with_damage`）のみ共有メモリーへコピーさせる。
 
 use std::{
     sync::{
@@ -37,7 +37,7 @@ use super::{
 };
 use crate::SourceKind;
 
-/// 写し先の共有メモリの数（コンポジタが書き込み中・最新・ランタイムが転送中）。
+/// コピー先の共有メモリーの数（コンポジターが書き込み中・最新・ランタイムが転送中）。
 const SHM_COUNT: usize = 3;
 
 /// 写し終えた画像。
@@ -51,13 +51,13 @@ struct Done {
     captured: Instant,
 }
 
-/// 取り込みのスレッドとワーカーが共有する状態。
+/// キャプチャースレッドとワーカーが共有する状態。
 #[derive(Default)]
 struct Shared {
     latest: Mutex<Option<Done>>,
-    /// 画像の大きさ（仮想ポインタの座標の範囲）。
+    /// 画像サイズ（仮想ポインターの座標範囲）。
     size: Mutex<(u32, u32)>,
-    /// 後継の ext-image-copy-capture のカーソル用セッションが知らせるカーソルと位置。
+    /// 後継の `ext-image-copy-capture` のカーソル用セッションが通知するカーソルと位置。
     cursor: Mutex<Option<Arc<Cursor>>>,
     pointer: Mutex<Option<(f32, f32)>>,
     closed: AtomicBool,
@@ -83,9 +83,9 @@ struct State {
     shm: Option<wl_shm::WlShm>,
     manager: Option<zwlr_screencopy_manager_v1::ZwlrScreencopyManagerV1>,
     pointers: Option<zwlr_virtual_pointer_manager_v1::ZwlrVirtualPointerManagerV1>,
-    /// 共有メモリと、それを指す wl_buffer。
+    /// 共有メモリーと、それを指す `wl_buffer`。
     ring: Vec<(Arc<Shm>, wl_buffer::WlBuffer, Layout)>,
-    /// 写している最中のフレームの候補と、使っている共有メモリ。
+    /// コピー中のフレームの候補と、使用中の共有メモリー。
     offered: Option<Layout>,
     copying: Option<(Arc<Shm>, Layout)>,
     flipped: bool,
@@ -183,7 +183,7 @@ impl State {
         Some((shm, buffer))
     }
 
-    /// 候補が揃ったら共有メモリへ写させる。
+    /// 候補が揃ったら共有メモリーへコピーさせる。
     fn copy(&mut self, frame: &frame::ZwlrScreencopyFrameV1, qh: &QueueHandle<Self>) {
         let Some(layout) = self.offered.take() else {
             frame.destroy();
@@ -219,7 +219,7 @@ impl State {
             .and_then(|shown| {
                 let now = rustix::time::clock_gettime(rustix::time::ClockId::Monotonic);
                 let now = Duration::new(now.tv_sec as u64, now.tv_nsec as u32);
-                // 提示時刻を CLOCK_MONOTONIC 以外で送るコンポジタ（ShojiWM）もある。1 秒より古ければ信用しない。
+                // 提示時刻を `CLOCK_MONOTONIC` 以外で送るコンポジター（ShojiWM）もある。1秒より古ければ信用しない。
                 let age = now
                     .checked_sub(shown)
                     .filter(|a| *a < Duration::from_secs(1))?;
@@ -295,7 +295,7 @@ impl State {
         self.pending = true;
     }
 
-    /// カーソルの画像を写させる（形が変わるまでコンポジタが待つ）。
+    /// カーソルの画像をコピーさせる（形状が変わるまでコンポジターが待つ）。
     fn capture_cursor(&mut self, qh: &QueueHandle<Self>) {
         let (Some(layout), Some(session)) =
             (self.ext.layout[Role::Cursor as usize], &self.ext.cursor)
@@ -581,7 +581,7 @@ impl Dispatch<frame::ZwlrScreencopyFrameV1, ()> for State {
                         stride,
                     });
                 }
-                // 第 3 版より前は buffer_done が無く、buffer が届いた時点で写させる。
+                // バージョン3より前は `buffer_done` がなく、`buffer` が届いた時点でコピーさせる。
                 if proxy.version() < 3 {
                     state.copy(proxy, qh);
                 }
@@ -634,7 +634,7 @@ ignore_events!(
     zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
 );
 
-/// コンポジタのイベントを処理し、画面の変化を待って写させ続ける。
+/// コンポジターのイベントを処理し、画面の変化を待ってコピーさせ続ける。
 fn run(conn: &Connection, mut queue: EventQueue<State>, mut state: State) {
     let qh = queue.handle();
     let timeout = Timespec {
@@ -679,7 +679,7 @@ fn run(conn: &Connection, mut queue: EventQueue<State>, mut state: State) {
             && room
             && let (Some(manager), Some(output)) = (&state.manager, &state.output)
         {
-            // カーソルは映像に含めない（VR のポインタが代わりに示す）。
+            // カーソルは映像に含めない（VR のポインターが代わりに示す）。
             manager.capture_output(0, output, &qh, ());
             state.pending = true;
         }
@@ -722,9 +722,9 @@ pub(super) struct Capture {
     shared: Arc<Shared>,
     pointer: Option<zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1>,
     buttons: Pointer,
-    /// 取り込み元の出力。
+    /// キャプチャー元の出力。
     output: u32,
-    /// 別の画面やウィンドウへ動かすポインタ。最初に使うときに作る。
+    /// 別画面やウィンドウへ移動するポインター。初回使用時に作成する。
     roam: Option<wlr_drag::Roam>,
     import: Option<ImportFormats>,
     started: Instant,
@@ -761,7 +761,7 @@ impl Capture {
         let Some(output) = state.output.clone() else {
             return Err(Error(crate::failure::NO_PIXELS.into()));
         };
-        // 画面の取り込みより先に作る。マウスの無い環境では、これで席がポインタを持ち、カーソルの取り込みに使える。
+        // 画面キャプチャーより先に作成する。マウスのない環境ではこれによりシート（`wl_seat`）がポインターを持ち、カーソルキャプチャーに使える。
         let pointer = match (&state.pointers, &state.seat) {
             (Some(manager), seat) if manager.version() >= 2 => Some(
                 manager.create_virtual_pointer_with_output(seat.as_ref(), Some(&output), &qh, ()),
@@ -889,7 +889,7 @@ impl Session for Capture {
         result
     }
 
-    // ボタンは席で 1 つなので、押したまま別の画面へ動かせば、ドラッグ＆ドロップはコンポジタとアプリがそのまま行う。
+    // ボタンはシート（`wl_seat`）で1つなので、押したまま別画面へ移動すればドラッグ＆ドロップはコンポジターとアプリがそのまま処理する。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
         if self.buttons.cancel_pending {
             return Ok(());
@@ -912,8 +912,8 @@ impl Session for Capture {
         result
     }
 
-    // ホストのアプリが始めたドラッグは、ポインタをゲームのウィンドウの中央へ運んで離せば、そこに落ちる。ただし
-    // Xwayland のウィンドウへは届かないアプリがあるので（GTK で確認）、いったん受け取って XDND で渡す。
+    // ホストのアプリが開始したドラッグは、ポインターをゲームウィンドウの中央へ移動して離せばドロップされる。ただし
+    // Xwayland のウィンドウへは届かないアプリがあるため（GTK で確認）、いったん受け取って XDND で渡す。
     fn drop_into(&mut self, _: Touch, pid: u32) -> Result<(), Error> {
         if self.buttons.cancel_pending {
             return Ok(());
@@ -939,7 +939,7 @@ impl Session for Capture {
             if done { self.lift() } else { self.abandon() }
         });
         self.roam = Some(roam);
-        // 渡せなくても、配信は続ける。
+        // 渡せなくてもミラーリングは続ける。
         if let Err(error) = result {
             logger::warn!("cannot drop onto the game window", pid = pid, error = error);
         }
@@ -976,7 +976,7 @@ impl Drop for Capture {
     }
 }
 
-/// 取り込み元の出力に結び付けた仮想ポインタ。座標は出力の左上原点の画素。
+/// キャプチャー元の出力に紐づけた仮想ポインター。座標は出力の左上原点のピクセル。
 struct VirtualPointer<'a> {
     conn: &'a Connection,
     pointer: &'a zwlr_virtual_pointer_v1::ZwlrVirtualPointerV1,
@@ -1007,12 +1007,12 @@ fn evdev_button(button: Button) -> u32 {
 
 impl Inject for VirtualPointer<'_> {
     fn motion(&mut self, x: f32, y: f32) -> Result<(), Error> {
-        // 大きさが分からないうちは 10000 画素とみなす（出力に対する割合で解釈される）。
+        // サイズが不明なうちは10000ピクセルとみなす（出力に対する割合で解釈される）。
         let (w, h) = match self.size {
             (0, _) | (_, 0) => (10_000, 10_000),
             size => size,
         };
-        // 画素の中心を指す（範囲を 2 倍にして 2x+1 を送る）。左上の角を送ると、出力の向きによっては隣の画素に入る。
+        // ピクセルの中心を指す（範囲を2倍にして `2x+1` を送る）。左上の角を送ると出力の向きによっては隣のピクセルに入る。
         let px = super::pixel(x, w) as u32 * 2 + 1;
         let py = super::pixel(y, h) as u32 * 2 + 1;
         self.pointer
@@ -1036,7 +1036,7 @@ impl Inject for VirtualPointer<'_> {
     fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error> {
         let time = self.time();
         self.pointer.axis_source(wl_pointer::AxisSource::Wheel);
-        // Wayland の軸は下・右が正。1 ノッチを 15 として送る（libinput の既定）。
+        // Wayland の軸は下・右が正。1ノッチを15として送る（libinput の既定）。
         for (axis, steps) in [
             (wl_pointer::Axis::VerticalScroll, -vertical),
             (wl_pointer::Axis::HorizontalScroll, horizontal),
@@ -1055,7 +1055,7 @@ impl Inject for VirtualPointer<'_> {
 mod tests {
     use super::*;
 
-    /// wl_shm の形式名は 32 ビット整数としての並びで、メモリ上のバイト順は逆になる（Argb8888 は B, G, R, A の順）。
+    /// `wl_shm` の形式名は32ビット整数としての並びで、メモリー上のバイト順は逆になる（`Argb8888` は B, G, R, A の順）。
     #[test]
     fn shm_formats_map_to_their_byte_order() {
         assert_eq!(

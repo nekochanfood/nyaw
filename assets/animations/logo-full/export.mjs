@@ -1,10 +1,10 @@
-// イントロを MP4 かアニメーション WebP に書き出す。ヘッドレスの Chrome で export.html を開いて 1 フレームずつ PNG にし、ffmpeg でまとめる。
-// 実行: node assets/animations/logo-full/export.mjs [light|dark] [--webp] [--scale n] [--bg #rrggbb]
-// README の WebP を作り直すだけなら: node --run logo:webp
-// 書き出す前に build.mjs で JSON を作り直すので、古い JSON から書き出すことはない。
-// テーマを省くと、MP4 は両方、WebP は README が使う light だけを書き出す。MP4 の出力は assets/animations/logo-full/out/logo-full-<テーマ>.mp4。
-// --webp は透過の logo-full-<テーマ>.webp を、このディレクトリに書き出す（1 回だけ再生し、完成形で止まる）。
-// 倍率の既定は MP4 が 2 倍、WebP は容量を抑えるため 1.5 倍
+// イントロを MP4 またはアニメーション WebP に書き出す。ヘッドレス Chrome で export.html を開いて1フレームずつ PNG にし、ffmpeg で結合する。
+// 実行: `node assets/animations/logo-full/export.mjs [light|dark] [--webp] [--scale n] [--bg #rrggbb]`
+// README の WebP を再生成する場合: `node --run logo:webp`
+// 書き出す前に build.mjs で JSON を再生成するため、古い JSON から書き出すことはない。
+// テーマを省略すると、MP4 は両方、WebP は README が使う light のみを書き出す。MP4 の出力は assets/animations/logo-full/out/logo-full-<テーマ>.mp4。
+// `--webp` は透過の `logo-full-<テーマ>.webp` を、このディレクトリーに書き出す（1回だけ再生し、完成形で止まる）。
+// 倍率の既定は MP4 が2倍、WebP は容量を抑えるため1.5倍。
 // Chrome と ffmpeg が要る。Chrome の場所は環境変数 CHROME で変えられる。
 // MP4 は透明を持てないので、背景色を敷く（既定はレビューのページと同じ色）
 
@@ -53,7 +53,7 @@ function run(command, args) {
   });
 }
 
-// 1 つのテーマを、frames に PNG として書き出す。ページが全フレームを送り終えたら返る
+// 1つのテーマを、`frames` に PNG として書き出す。ページが全フレームを送信し終えたら返る
 async function renderFrames(theme, background, frames) {
   let finish;
   const done = new Promise((resolve) => (finish = resolve));
@@ -97,7 +97,7 @@ for (const theme of themes) {
     const encode = values.webp
       ? ["-c:v", "libwebp_anim", "-pix_fmt", "yuva420p", "-quality", "75", "-loop", "1"]
       : [
-          // H.264 の 4:2:0 は縦横が偶数でないと書けないので、奇数なら背景色で 1 ピクセル足す
+          // H.264 の 4:2:0 は縦横が偶数でないとエンコードできないため、奇数なら背景色で1ピクセル追加する
           "-vf", `pad=ceil(iw/2)*2:ceil(ih/2)*2:color=${background}`,
           "-c:v", "libx264",
           "-pix_fmt", "yuv420p",

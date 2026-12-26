@@ -308,7 +308,7 @@ fn open(
         let manager = state.primary.clone().expect("primary selection is offered");
         let primary = manager.get_device(&seat, &qh, ());
         let compositor = state.compositor.clone().unwrap();
-        // ウィンドウの画像の後ろに、ドラッグの絵を置く（どちらも白）。
+        // ウィンドウの画像の後ろに、ドラッグの画像を置く（どちらも白）。
         let window_len = SIZE.0 * SIZE.1 * 4;
         let total = window_len + ICON * ICON * 4;
         let fd = fs::memfd_create(c"test-drag", fs::MemfdFlags::CLOEXEC).unwrap();
@@ -401,7 +401,7 @@ fn open(
     events
 }
 
-/// 取得元で押して、移動先の上へ運んで離すと、移動先に文字が届く。運んでいる間は、選択した文字とドラッグの絵が読める。
+/// 取得元で押して、移動先の上へ運んで離すと、移動先に文字が届く。運んでいる間は、選択した文字とドラッグの画像が読める。
 pub fn between_windows(display: &str) {
     let source = open(display, "test-drag-source", Some("test-drag-parent"), true);
     let target = open(display, "test-drag-target", None, false);
@@ -461,7 +461,7 @@ pub fn between_windows(display: &str) {
         has(&target, "dropped dragged").then_some(())
     });
 
-    // A target that disappears before release must not strand the active drag in the seat.
+    // 離す前に移動先が消えても、進行中のドラッグがシートに残ってはならない。
     from.touch(touch(TouchPhase::Down, 0.25, 0.5)).unwrap();
     wait("the next drag to start", Duration::from_secs(5), || {
         (source

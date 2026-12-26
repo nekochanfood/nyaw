@@ -13,7 +13,7 @@ const MOVED: Record<string, string> = {
 const ALIASES: Record<string, Locale> = { jp: "ja" };
 
 /**
- * 言語のないページのパス（`/`、`/download`）を、訪問者の言語のパスへ 308 で転送する。
+ * 言語プレフィックスのないページのパス（`/`、`/download`）を、訪問者の言語パスへ308で転送する。
  * 国コードのパス（`/jp/docs`）は、対応する言語のパス（`/ja/docs`）へ転送する。
  * 名前を変えたページの古いパス（`/en/features`、`/features` など）は、新しいパスへ直接転送する。
  * ファイル（拡張子のあるパス）と Vite・TanStack Start の内部のパスは対象外。

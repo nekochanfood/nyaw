@@ -1,19 +1,19 @@
-//! 1 フレームで描き直すパネルの上限（[`DrawBudget`]）。
+//! 1フレームで再描画するパネルの上限（[`DrawBudget`]）。
 
 use std::{collections::HashMap, time::Duration};
 
 use kernel::PanelId;
 
-/// 表示周期のうち、パネルの描き直しに使う割合。残りは、姿勢の更新、周期の待ちの揺れ、見積もりの誤差のために空けておく。
+/// 表示周期のうち、パネルの再描画に使う割合。残りは、姿勢の更新、周期の待ちの揺れ、見積もりの誤差のために空けておく。
 const SHARE: f32 = 0.7;
 /// 表示周期が分からないランタイムで仮定する周期（90Hz）。
 const PERIOD: Duration = Duration::from_nanos(1_000_000_000 / 90);
 
-/// 1 フレームで描き直すパネルを、時間で制限する。動くパネルが同じフレームに重なっても表示周期を超えないように、収まらない
-/// パネルは次のフレームへ回す。動きは時刻で進むため、回したパネルは描く回数だけが減り、速さは変わらない。
+/// 1フレームで再描画するパネルを、時間で制限する。アニメーション中のパネルが同じフレームに重なっても表示周期を超えないように、収まらない
+/// パネルは次のフレームへ回す。アニメーションは時刻で進むため、回したパネルは描画回数だけが減り、速度は変わらない。
 ///
-/// 描き直しに掛かる時間は、そのパネルの前回の時間で見積もる（まだ描いていなければ、最も重いパネルと同じとみなす）。
-/// 待っているパネルのうち最も長く待ったものは次のフレームで必ず描くので、重いパネルが並んでも、待つフレーム数は
+/// 再描画に掛かる時間は、そのパネルの前回の時間で見積もる（まだ描画していなければ、最も重いパネルと同じとみなす）。
+/// 待っているパネルのうち最も長く待ったものは次のフレームで必ず描画するため、重いパネルが並んでも、待つフレーム数は
 /// 待っているパネルの数を超えない。
 #[derive(Default)]
 pub(crate) struct DrawBudget {
@@ -21,11 +21,11 @@ pub(crate) struct DrawBudget {
     frame: u64,
     /// 次へ回したパネルと、最初に回したフレーム。
     waiting: HashMap<PanelId, u64>,
-    /// このフレームで必ず描くパネル。順番が来るまでは、その時間を空けておく。
+    /// このフレームで必ず描画するパネル。順番が来るまでは、その時間を空けておく。
     next: Option<PanelId>,
-    /// いま処理しているパネルが、必ず描くパネルか。
+    /// いま処理しているパネルが、必ず描画するパネルか。
     turn: bool,
-    /// 前回の描き直しに掛かった時間。
+    /// 前回の再描画に掛かった時間。
     cost: HashMap<PanelId, Duration>,
     /// このフレームで描いたか。
     drew: bool,
@@ -33,7 +33,7 @@ pub(crate) struct DrawBudget {
 
 impl DrawBudget {
     /// フレームの始めに呼ぶ。`period` は表示周期、`used` は同じスレッドで先に使った時間（オーバーレイ層と合成）。
-    /// `ready` は、このフレームで描き直せるパネルか（間引き中のパネルを待って、ほかのパネルを止めない）。
+    /// `ready` は、このフレームで再描画できるパネルか（間引き中のパネルを待って、ほかのパネルを止めない）。
     pub(crate) fn begin(
         &mut self,
         period: Option<Duration>,
@@ -51,7 +51,7 @@ impl DrawBudget {
             .map(|(&panel, _)| panel);
     }
 
-    /// `panel` の処理の始めに呼ぶ。順番がここで終わるので、描かずに抜けても（閉じた、配信中など）ほかのパネルを止めない。
+    /// `panel` の処理の始めに呼ぶ。順番がここで終わるので、描かずに抜けても（閉じた、ミラーリング中など）ほかのパネルを止めない。
     pub(crate) fn enter(&mut self, panel: PanelId) {
         self.turn = self.next == Some(panel);
         if self.turn {
@@ -59,9 +59,9 @@ impl DrawBudget {
         }
     }
 
-    /// 描き直しを頼まれた（`asked`）`panel` を、このフレームで描いてよいか。`spent` は、このフレームでパネルの処理に使った時間。
-    /// `urgent`（操作しているパネルなど）は、上限によらず描く。頼まれたのに `false` なら、呼び出し側が次のフレームで改めて頼む。
-    /// 頼まれていないパネルも渡す（待つ理由のなくなったパネルに、次の順番を回さないようにする）。
+    /// 再描画を要求された（`asked`）`panel` を、このフレームで描画してよいか。`spent` は、このフレームでパネルの処理に使った時間。
+    /// `urgent`（操作しているパネルなど）は、上限によらず描画する。要求されたのに `false` なら、呼び出し側が次のフレームで改めて要求する。
+    /// 要求されていないパネルも渡す（待つ理由のなくなったパネルに、次の順番を回さないようにする）。
     pub(crate) fn allows(
         &mut self,
         panel: PanelId,
@@ -87,7 +87,7 @@ impl DrawBudget {
         allowed
     }
 
-    /// `panel` の描き直しに `took` 掛かった。
+    /// `panel` の再描画に `took` 掛かった。
     pub(crate) fn drew(&mut self, panel: PanelId, took: Duration) {
         self.drew = true;
         self.cost.insert(panel, took);
@@ -108,7 +108,7 @@ mod tests {
     /// 上限が 7ms になる周期。
     const PERIOD_10MS: Option<Duration> = Some(Duration::from_millis(10));
 
-    /// 毎フレーム描き直しを頼む `panels`（ID、描き直しの時間、操作中か）を `frames` フレーム進め、フレームごとに描いた ID を返す。
+    /// 毎フレーム再描画を要求する `panels`（ID、再描画の時間、操作中か）を `frames` フレーム進め、フレームごとに描画した ID を返す。
     fn run(
         budget: &mut DrawBudget,
         panels: &[(PanelId, Duration, bool)],
@@ -196,7 +196,7 @@ mod tests {
 
     #[test]
     fn a_thinned_panel_does_not_hold_the_others_back() {
-        // パネル 0 は 4 フレームに 1 回だけ描ける（遠いパネルの間引き）。
+        // パネル0は4フレームに1回だけ描画できる（遠いパネルの間引き）。
         let ready = |frame: usize, panel| panel != 0 || frame.is_multiple_of(4);
         let panels = [(0, 6 * MS, false), (1, 6 * MS, false), (2, 6 * MS, false)];
         let frames = run(&mut DrawBudget::default(), &panels, 80, ready);
@@ -227,7 +227,7 @@ mod tests {
         let panels = [(0, 6 * MS, false), (1, 6 * MS, false), (2, 6 * MS, false)];
         run(&mut budget, &panels, 3, |_, _| true);
         assert!(!budget.waiting.is_empty());
-        // 以後はパネル 0 だけが頼む。
+        // 以後はパネル0だけが要求する。
         for frame in 0..10 {
             budget.begin(PERIOD_10MS, Duration::ZERO, |_| true);
             budget.enter(0);
@@ -247,7 +247,7 @@ mod tests {
         run(&mut budget, &panels, 1, |_, _| true);
         budget.begin(PERIOD_10MS, Duration::ZERO, |_| true);
         assert_eq!(budget.next, Some(1));
-        // パネル 1 は、描くかを尋ねずに抜ける（処理の途中で閉じた）。
+        // パネル1は、描画するか確認せずに抜ける（処理の途中で閉じた）。
         budget.enter(1);
         budget.enter(0);
         assert!(budget.allows(0, true, false, Duration::ZERO));

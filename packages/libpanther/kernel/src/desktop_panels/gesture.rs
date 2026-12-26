@@ -1,44 +1,44 @@
-//! 配信を押して動かす間の入力に、アプリの操作（[`StreamGesture`]）を差し込む。
+//! ミラーリングを押して動かす間の入力に、アプリのジェスチャー（[`StreamGesture`]）を差し込む。
 
 use super::*;
 use desktop::SourceKind;
 use std::any::Any;
 
-/// 配信を押して動かす間の入力に割り込む、アプリの操作。状態は、実装する型が持つ。
+/// ミラーリングを押して動かす間の入力に割り込む、アプリのジェスチャー。状態は、実装する型が持つ。
 pub trait StreamGesture: Any + std::fmt::Debug {
-    /// 配信への入力を、取得元へ送る前に受け取る。`true` を返した入力は、取得元へ送らない。
+    /// ミラーリングへの入力を、キャプチャー元へ送る前に受け取る。`true` を返した入力は、キャプチャー元へ送らない。
     fn input(&mut self, streams: &mut Streams, input: &StreamInput) -> bool;
 
-    /// 毎 tick、配信の新しい状態を読んだ後。パネルを動かす前に呼ぶ。
+    /// 毎 tick、ミラーリングの新しい状態を読んだ後。パネルを動かす前に呼ぶ。
     fn step(&mut self, streams: &mut Streams);
 
-    /// `panel` の途中の操作を捨てる（配信が止まったか替わった、もう片方の手で押した）。接点はカーネルが取り消す。
+    /// `panel` の途中の操作を破棄する（ミラーリングが停止または切替、もう片方の手で押下）。接点はカーネルが取り消す。
     fn interrupted(&mut self, panel: PanelId);
 
-    /// `panel` の上に、取得元のカーソルを出さない。
+    /// `panel` の上に、キャプチャー元のマウスカーソルを出さない。
     fn hides_cursor(&self, panel: PanelId) -> bool {
         let _ = panel;
         false
     }
 }
 
-/// 配信への入力（[`StreamGesture::input`]）。
+/// ミラーリングへの入力（[`StreamGesture::input`]）。
 #[derive(Debug, Clone, Copy)]
 pub struct StreamInput {
-    /// 取得元のパネルへの入力。メニューへの入力も、取得元のパネルの画素にする。位置は面の外のこともある。
+    /// キャプチャー元のパネルへの入力。メニューへの入力も、キャプチャー元のパネルのピクセル座標にする。位置は面の外のこともある。
     pub event: UiEvent,
-    /// 押したまま指している別の配信と、その位置（面の幅・高さは 1。面の外に出たメニューの上なら、その範囲の外）。
+    /// 押したまま指している別のミラーリングと、その位置（面の幅・高さは1。面の外に出たメニューの上なら、その範囲の外）。
     pub over: Option<(PanelId, Vec2)>,
-    /// 取得元を指している（面の外に出たメニューを含む）。
+    /// キャプチャー元を指している（面の外に出たメニューを含む）。
     pub on_source: bool,
 }
 
-/// 差し込まれた操作。同じ入力に割り込むので、1 つだけ差し込める。
+/// 差し込まれたジェスチャー。同じ入力に割り込むので、1つだけ差し込める。
 #[derive(Debug, Default)]
 pub struct StreamGestures(Option<Box<dyn StreamGesture>>);
 
 impl StreamGestures {
-    /// 操作 `G`。まだなければ差し込む（ほかの操作が差し込まれていれば、置き換える）。
+    /// ジェスチャー `G`。まだなければ差し込む（ほかのジェスチャーが差し込まれていれば、置き換える）。
     pub fn get<G: StreamGesture + Default>(&mut self) -> &mut G {
         let found = (self.0.as_deref()).is_some_and(|g| (g as &dyn Any).is::<G>());
         if !found {
@@ -61,7 +61,7 @@ impl StreamGestures {
     }
 }
 
-/// 操作から見た、開いている配信。接点は、取得元で押したままにしている点（パネルの画素）。
+/// ジェスチャーから見た、開いているミラーリング。接点は、キャプチャー元で押したままにしている点（パネルのピクセル座標）。
 pub struct Streams<'a> {
     panels: &'a mut std::collections::HashMap<PanelId, DesktopPanel>,
     pub overlay: &'a mut Overlay,
@@ -69,23 +69,23 @@ pub struct Streams<'a> {
 }
 
 impl Streams<'_> {
-    /// `panel` に流れている配信。
+    /// `panel` に流れているミラーリング。
     pub fn stream(&self, panel: PanelId) -> Option<&Stream> {
         let p = self.panels.get(&panel)?;
         p.stream.as_ref().filter(|_| p.status == Status::Streaming)
     }
 
-    /// `panel` の取得元の種類。
+    /// `panel` のキャプチャー元の種類。
     pub fn kind(&self, panel: PanelId) -> Option<SourceKind> {
         Some(self.panels.get(&panel)?.source.as_ref()?.kind)
     }
 
-    /// `panel` の取得元を操作している手。
+    /// `panel` のキャプチャー元を操作している手。
     pub fn hand(&self, panel: PanelId) -> Option<Hand> {
         self.panels.get(&panel).map(|p| p.active)
     }
 
-    /// `panel` の面の大きさ（画素）。
+    /// `panel` の面のサイズ（ピクセル）。
     pub fn size(&self, panel: PanelId) -> Vec2 {
         let (w, h) = self.overlay.panel(panel).resolution;
         Vec2::new(w as f32, h as f32)
@@ -96,7 +96,7 @@ impl Streams<'_> {
         self.panels.get(&panel)?.contacts[index(hand)]
     }
 
-    /// `hand` の接点を、取得元へ何も送らずに手放す。この後の操作は、受け取った側が送る。
+    /// `hand` の接点を、キャプチャー元へ何も送らずに解放する。この後の操作は、受け取った側が送る。
     pub fn take_contact(&mut self, panel: PanelId, hand: Hand) -> Option<Vec2> {
         self.panels.get_mut(&panel)?.contacts[index(hand)].take()
     }
@@ -137,7 +137,7 @@ impl Streams<'_> {
     }
 }
 
-/// 取得元の位置 `at`（幅・高さは 1。面の外も含む）での、`hand` の接点。
+/// キャプチャー元の位置 `at`（幅・高さは1。面の外も含む）での、`hand` の接点。
 pub fn touch(hand: Hand, phase: TouchPhase, at: Vec2) -> Touch {
     Touch {
         id: index(hand) as u32,
@@ -148,17 +148,17 @@ pub fn touch(hand: Hand, phase: TouchPhase, at: Vec2) -> Touch {
 }
 
 impl<B: VrBackend> Kernel<B> {
-    /// 配信に差し込む操作。
+    /// ミラーリングに差し込むジェスチャー。
     pub fn stream_gestures_mut(&mut self) -> &mut StreamGestures {
         &mut self.stream_gestures
     }
 
-    /// 開いている配信。
+    /// 開いているミラーリング。
     pub fn streams(&mut self) -> Streams<'_> {
         self.gesture_and_streams().1
     }
 
-    /// `panel` の取得元を `source` とみなす（取得元の種類で動作を分ける操作のテスト用）。
+    /// `panel` のキャプチャー元を `source` とみなす（キャプチャー元の種類で動作を分けるジェスチャーのテスト用）。
     #[cfg(any(test, feature = "test-support"))]
     pub fn set_desktop_source(&mut self, panel: PanelId, source: desktop::Source) {
         self.desktop_panels.get_mut(&panel).expect("配信中").source = Some(source);
@@ -180,7 +180,7 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// 配信への入力を、差し込まれた操作に渡す。`true` の入力は取得元へ送らない。位置を面の中に収める前に呼ぶ。
+    /// ミラーリングへの入力を、差し込まれたジェスチャーに渡す。`true` の入力はキャプチャー元へ送らない。位置を面の中に収める前に呼ぶ。
     pub(super) fn route_stream_gesture(&mut self, event: &UiEvent) -> bool {
         if self.stream_gestures.0.is_none() {
             return false;
@@ -188,7 +188,7 @@ impl<B: VrBackend> Kernel<B> {
         let Some((source, area)) = self.desktop_panel_at(event.panel) else {
             return false;
         };
-        // メニューは押している間の入力を受け続けるので、その面の中にいれば取得元を指している。
+        // メニューは押下中の入力を受け続けるので、その面の中にいればキャプチャー元を指している。
         let on_menu = area.is_some()
             && match event.event {
                 PointerEvent::Move { pos } | PointerEvent::Up { pos } => {

@@ -1,32 +1,32 @@
-//! 親子関係（ダイアログ・ポップオーバー・ドックスロット）とナビバーの配置。
+//! 親子関係（ダイアログ・ポップオーバー・ドッキングスロット）とナビゲーションバーの配置。
 
 use super::*;
 
-/// 表示専用子（[`Parent::hud`]）とナビバーを親面からどれだけ手前（m）に配置するか。
-/// その上を指したカーソル（[`CURSOR_LIFT`]）より奥にする。
+/// 表示専用の子パネル（[`Parent::hud`]）とナビゲーションバーを親平面からどれだけ手前（m）に配置するか。
+/// その上を指したポインター（[`CURSOR_LIFT`]）より奥にする。
 const HUD_LIFT: f32 = LIFT_STEP;
-/// スロット子をアンドックしたとき、離脱を明示するために面の法線方向（頭側）へ移動する距離（m）。
+/// スロット子をドッキング解除したとき、離脱を明示するために平面の法線方向（頭側）へ移動する距離（m）。
 const UNDOCK_PULL: f32 = 0.2;
 /// スタック子（[`Parent::stack`]）が変化した配置先へ追従する時定数（秒）。
 const STACK_FOLLOW: f32 = 0.12;
-/// 持ち主もバーも非ポイント状態になってからナビバー（縮んだ線）がフェードアウト開始するまでの待機時間。
+/// 持ち主もバーも非ポイント状態になってからナビゲーションバー（縮んだ線）がフェードアウト開始するまでの待機時間。
 // ponytail: 固定値。早すぎる・遅すぎればここを調整する。
 const NAV_BAR_LINGER: std::time::Duration = std::time::Duration::from_millis(1500);
 
 impl Overlay {
-    /// `id` を `parent` の子にする（`None` で独立）。現在位置を保持し以降は親に追従する。取り付けは解除される。
+    /// `id` を `parent` の子にする（`None` で独立）。現在位置を保持し以降は親に追従する。アタッチは解除される。
     /// 自分自身・子孫・閉じたパネルは親に指定不可（何もしない）。
     /// ナビゲーションバーには親を付けない。親と持ち主の両方に追従させると、配置と表示状態の決め方が衝突する（何もしない）。
     ///
-    /// 見えている独立した画面をはまる所へ移すとき（ダッシュボードのバーやナビゲーションバーのメニューで呼び戻す）は、
-    /// 呼び出し元によらず装着音を鳴らさせる（[`Overlay::take_dock_snaps`]）。隠れている・まだ描いていない画面（格納した
-    /// 配信を出し直す、開いたばかりの画面をはめる）は、目に見えて移らないので鳴らさない。
+    /// 表示中の独立パネルをドッキングスロットへ移すとき（ダッシュボードやナビゲーションバーのメニューで呼び戻す）は、
+    /// 呼び出し元によらず装着音を鳴らすよう通知する（[`Overlay::take_dock_snaps`]）。非表示・未描画のパネル
+    /// （ドッキング中のミラーリングを再表示する、開いた直後のパネルをドッキングする）は視覚的に移動しないため通知しない。
     pub fn set_parent(&mut self, vr: &mut dyn VrBackend, id: PanelId, parent: Option<Parent>) {
         self.reparent(vr, id, parent, true);
     }
 
-    /// [`Self::set_parent`] の本体。`announce` が偽なら、独立した画面をはめても装着音を鳴らさせない（手で吸い付けて離した
-    /// とき。音は吸い付いたときに鳴らしている）。
+    /// [`Self::set_parent`] の本体。`announce` が `false` なら、独立パネルをドッキングしても装着音を通知しない
+    /// （手で吸着させて離したとき。音は吸着時に鳴らしている）。
     pub(crate) fn reparent(
         &mut self,
         vr: &mut dyn VrBackend,
@@ -47,8 +47,8 @@ impl Overlay {
             return;
         }
         let at = parent.map(|p| self.panels[p.panel].pose);
-        // ドック・アンドック時は可視ならトランジションで移動する。どちらも少し行き過ぎてから収まり（[`Style::dock`]）、
-        // アンドック時は離脱を示すため手前へ飛び出す。グラブ中は手に追従するため移動しない。
+        // ドッキング / ドッキング解除時は可視ならトランジションで移動する。どちらも少し行き過ぎてから収束し（[`Style::dock`]）、
+        // ドッキング解除時は離脱を示すため手前へ飛び出す。グラブ中は手に追従するため移動しない。
         let held = self.grabbed(id);
         let q = &self.panels[id];
         let (was_slot, to_slot) = (
@@ -60,7 +60,7 @@ impl Overlay {
         } else {
             self.style.shift
         };
-        // 手からはめるときは、移る間の見せ方を操作に任せられる（[`Gesture::jumped`]）。
+        // 手からドッキングするときは、移動中の見せ方をジェスチャーに任せられる（[`Gesture::jumped`]）。
         let from_hand = q.parent.is_none()
             && q.attached
                 .as_ref()
@@ -88,7 +88,7 @@ impl Overlay {
         }
         let rest = self.rest_pose(id);
         let q = &mut self.panels[id];
-        // 呼び出しの外で、隠れた親から外れた: 呼び出しに従うパネルだけが残って見えないよう、次の呼び出しまで隠しておく。
+        // 呼び出しの外で、隠れた親からデタッチされた場合: 呼び出しに従うパネルだけが残らないよう、次の呼び出しまで隠しておく。
         if parent.is_none()
             && q.parent.is_some()
             && q.hidden
@@ -101,13 +101,13 @@ impl Overlay {
         q.parent = parent;
         if let Some(at) = at {
             q.attached = None;
-            // 姿勢はずらしたまま残す（次の順位決めまでの当たり判定がずれないように）。要望にはずらす前を使う。
+            // 姿勢はオフセットを維持したまま残す（次の順位決めまでの交差判定がずれないように）。要望にはオフセット前を使う。
             q.offset = at.inverse() * q.unlifted();
         } else {
             // 独立したら、今の位置がそのまま要望になる。
             q.lift = 0.0;
         }
-        // 子は親のいる空間に入る。独立したら、取り付けた（手に持った）ままでなければ等倍の空間に戻る。
+        // 子は親のいる空間に入る。独立したら、アタッチ（手に持った）状態でなければ等倍の空間に戻る。
         let space = match parent {
             Some(p) => (!p.popover()).then(|| self.panels[p.panel].space),
             None => self.panels[id].attached.is_none().then_some(1.0),
@@ -121,7 +121,7 @@ impl Overlay {
         if snap {
             self.dock_snaps.push((id, true));
         }
-        // 見せ方を引き受けた操作は、着いたように見えるときに自分で知らせる（[`Self::snap_dock`]）。
+        // 見せ方を引き受けたジェスチャーは、着いたように見えるタイミングで自身で通知する（[`Self::snap_dock`]）。
         if jump && !self.jump(id) {
             self.glide_to(id, None, self.style.dock);
             self.dock_snaps.push((id, true));
@@ -129,7 +129,7 @@ impl Overlay {
         self.cover(vr, id);
     }
 
-    /// 親の面の一部に重ねる子（[`Parent::over`]）の面をその範囲に収め、親の 1 段手前を要望する（子どうしの前後と奥行きは
+    /// 親パネルの面の一部に重ねる子（[`Parent::over`]）の領域をその範囲に収め、親の1段手前を要望する（子どうしの前後と奥行きは
     /// [`Overlay::place_layers`] が決める）。
     fn cover(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
         let Some(Parent {
@@ -152,7 +152,7 @@ impl Overlay {
         );
         let pose = outer.pose * offset;
         let p = &mut self.panels[id];
-        // 子の面の画素数。ランタイムは幅と画素の縦横比で描くので、比は変えずに範囲へ収める。
+        // 子の面のピクセル数。ランタイムは幅とピクセルの縦横比で描画するため、比率は変えずに範囲へ収める。
         let res = Vec2::new(p.resolution.0 as f32, p.resolution.1 as f32);
         let margin = if p.capture { 0.0 } else { p.margin };
         let inner = (res - Vec2::splat(2.0 * margin)).max(Vec2::ONE);
@@ -167,7 +167,7 @@ impl Overlay {
     /// 親子の姿勢を同期する。グラブ中の子は carry なら親を子に合わせ、そうでなければ親との相対位置を再計算する。
     /// その後、非グラブの子を親（浅い順）に合わせる。親がグラブされてもデバイス追従で動いても子はここで追従する。
     // ponytail: 親のリサイズでは子の相対位置を変えない（子はそのサイズのまま）。
-    /// 操作が置き場所を決めている子（`steered`。[`Steer`]）は親を連れず、親との位置関係も変更しない。
+    /// ジェスチャーが配置先を決めている子（`steered`。[`Steer`]）は親を連れず、親との位置関係も変更しない。
     pub(crate) fn settle_family(
         &mut self,
         vr: &mut dyn VrBackend,
@@ -220,7 +220,7 @@ impl Overlay {
                             to
                         };
                 } else if parent.hud {
-                    // 親のアスペクト比はキャプチャ元に合わせて変わるため、角からの位置を毎 tick 再計算する。
+                    // 親のアスペクト比はキャプチャー元に合わせて変わるため、角からの位置を毎 tick 再計算する。
                     let (outer, inner) = (self.panels[parent.panel].size, self.panels[id].size);
                     self.panels[id].offset = Pose::new(
                         Vec3::new(
@@ -238,7 +238,7 @@ impl Overlay {
         }
     }
 
-    /// 親・持ち主に追従するもの（子・ナビバー）は、ルートパネルがデバイス追従中（`follow`）なら
+    /// 親・持ち主に追従するもの（子・ナビゲーションバー）は、ルートパネルがデバイス追従中（`follow`）なら
     /// 同じデバイスへの相対配置にする。ルートはランタイムが合成直前の姿勢で移動するため、毎 tick の姿勢で配置すると遅延が見える。
     pub(crate) fn follow_roots(&mut self) {
         let follows: Vec<_> = self
@@ -273,7 +273,7 @@ impl Overlay {
         self.panels[id].offset = scaled;
     }
 
-    /// `id` を現在位置から `to`（`None` なら毎 tick 算出のドック位置）へ `motion` で移動する（[`Glide`]）。非表示ならその場で移動。
+    /// `id` を現在位置から `to`（`None` なら毎 tick 算出のドッキング位置）へ `motion` で移動する（[`Glide`]）。非表示ならその場で移動。
     pub(crate) fn glide_to(&mut self, id: PanelId, to: Option<Pose>, motion: Curve) {
         let q = &mut self.panels[id];
         if q.animates() && q.surface.has_texture() && !q.hidden {
@@ -315,10 +315,10 @@ impl Overlay {
         });
     }
 
-    /// ナビバーを持ち主の下端へ配置する。持ち主面の下端（影の余白 [`PanelMetrics::margin`] の内側）の左右中央を
+    /// ナビゲーションバーを持ち主の下端へ配置する。持ち主面の下端（影の余白 [`PanelMetrics::margin`] の内側）の左右中央を
     /// アンカーに、バーの上端の左右中央を合わせる。頭から同じ見かけサイズになるようアンカーまでの距離に比例して拡大する
-    /// （固定した持ち主のバーは 1m 先でのサイズ固定。切り替えは [`Style::morph`] で移す）。
-    /// 持ち主の出入りアニメーション（75%〜100%）で縮んだ下端にも追従する。
+    /// （固定した持ち主のバーは 1m 先でのサイズ固定。切り替えは [`Style::morph`] で遷移させる）。
+    /// 持ち主の表示トランジション（75%〜100%）で縮んだ下端にも追従する。
     /// 持ち主もバーも非ポイント状態で [`NAV_BAR_LINGER`] 経過するとフェードアウトし（[`Style::fade`]）、完了後に
     /// ランタイムのオーバーレイを解放する（[`Surface::park`]。パネル・ビュー・最終画像は保持）。
     /// ポイントされたら再生成して出現する（[`Style::enter`]）。
@@ -334,16 +334,16 @@ impl Overlay {
             let o = &self.panels[owner];
             let (opacity, dim) = (o.opacity * o.view.map_or(1.0, |v| v.bar), o.dim);
             let up = o.pose.orientation * Vec3::Y;
-            // キャプチャ中のパネルはシャドウマージンなし。マージンありとして内側に配置するとバーが描画に食い込む（face_margin）。
-            // 角を掴んで大きさを変えている間は、代わりの板の下端に付ける。
+            // キャプチャー中のパネルはシャドウマージンなし。マージンありとして内側に配置するとバーが描画に食い込む（`face_margin`）。
+            // 角をグラブしてサイズ変更している間は、代替プレートの下端に付ける。
             let k = o.displayed_size().y / o.size.y;
             let height = self.stretched(owner).map_or(o.size.y, |s| s.y) * k;
             let shift = self.stretch_shift(owner).y * k;
             let anchor = o.pose.position + up * (shift - (height / 2.0 - face_margin(o) * k));
             let rotation = o.pose.orientation;
             let eye = self.hmd.position;
-            // ドック子（ダッシュボードにはめた画面）のバーは頭からの距離でサイズ変更しない（1m 先でのサイズ固定。
-            // ダッシュボードと一体の部品として画面との比率を維持する）。掴んだまま吸い付いた画面も、離すのを待たずにはめた扱い。
+            // スロット子（ダッシュボードにドッキングしたパネル）のバーは頭からの距離でサイズ変更しない（1m 先でのサイズ固定。
+            // ダッシュボードと一体のコンポーネントとして画面との比率を維持する）。グラブしたまま吸着したパネルも、リリースを待たずドッキング扱い。
             let docked = o.parent.is_some_and(|q| q.docked) || self.steered_to_dock(owner);
             let leaving = o.hidden || o.closed;
             let p = &mut self.panels[id];
@@ -352,7 +352,7 @@ impl Overlay {
                 p.pinned = None;
                 p.size
             } else {
-                // 固定（1）と距離に比例（0）の混ぜ具合。切り離し・はめ込みで一瞬で大きさが飛ばないように移す。
+                // 固定（1）と距離に比例（0）の補間係数。切り離し・ドッキングでサイズが瞬時に飛ばないように遷移させる。
                 // 見えていないバーはその場で切り替える。
                 let to = if docked { 1.0 } else { 0.0 };
                 let animated = p.animates() && p.surface.has_texture();
@@ -429,7 +429,7 @@ pub(crate) fn slot_offset_in(
         .iter()
         .find(|&&b| panels[b].nav_bar_of == Some(id))
         .map_or(0.0, |&b| panels[b].nav_bar_size.y);
-    // 隙間も UI スケールに合わせ、組を相似に保つ。
+    // 隙間も UI スケールに合わせ、全体を相似に保つ。
     let lift = SLOT_GAP * scale + bar + (inner.size.y / 2.0 - face_margin(inner)) / inner.space;
     let below = inner.parent.filter(|p| p.stack).and_then(|_| {
         present.iter().copied().find(|&c| {
@@ -460,7 +460,7 @@ pub(crate) fn has_child(panels: &[Panel], present: &[PanelId], id: PanelId) -> b
         .any(|q| !q.closed && !q.hidden && q.parent.is_some_and(|p| p.panel == id && p.blocks()))
 }
 
-/// `id` を掴んだときに掴むパネル。ナビゲーションバーなら持ち主、親の面に重ねる子（[`Parent::over`]）なら親。
+/// `id` をグラブしたときにグラブ対象となるパネル。ナビゲーションバーなら持ち主、前面レイヤー（[`Parent::over`]）なら親。
 pub(crate) fn held(panels: &[Panel], id: PanelId) -> PanelId {
     let p = &panels[id];
     p.nav_bar_of
@@ -491,7 +491,7 @@ pub(crate) fn ancestors(panels: &[Panel], id: PanelId) -> Vec<PanelId> {
     v
 }
 
-/// 親とナビバーの持ち主を両方たどり、`id` が `target` 自身かその従属物か調べる。
+/// 親とナビゲーションバーの持ち主を両方たどり、`id` が `target` 自身かその従属物か調べる。
 pub(crate) fn depends_on(panels: &[Panel], id: PanelId, target: PanelId) -> bool {
     let mut pending = vec![id];
     let mut seen = Vec::new();

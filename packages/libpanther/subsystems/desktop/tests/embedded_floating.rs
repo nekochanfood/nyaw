@@ -1,5 +1,5 @@
-//! X11 のアプリが追加で開く、親のあるウィンドウの扱いを、内蔵コンポジタと xwayland-satellite で確かめる。
-//! xwayland-satellite が無ければ何もしない。
+//! X11 のアプリが追加で開く、親のあるウィンドウの扱いを、内蔵コンポジターと `xwayland-satellite` で確認する。
+//! `xwayland-satellite` が無ければ何もしない。
 #![cfg(target_os = "linux")]
 
 use std::{

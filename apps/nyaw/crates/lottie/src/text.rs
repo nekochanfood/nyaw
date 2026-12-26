@@ -1,5 +1,5 @@
 //! テキストの層。文字の形は、JSON に書き出してある形（`chars`）か、呼び出し側が渡すフォントのファイルから作る。
-//! 文字は 1 つずつ並べる（合字や、文字の組による詰めはしない。lottie-web と同じ）。
+//! 文字は1つずつ並べる（合字や、文字のペアによる詰めはしない。`lottie-web` と同じ）。
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use crate::{Error, Resource};
 #[derive(Debug, Default)]
 pub(crate) struct Fonts {
     list: Vec<Font>,
-    /// 書き出してある文字の形。文字、書体、フォントの順の組で引く。
+    /// 書き出してある文字の形。文字、スタイル、フォント名の順のタプルで引く。
     chars: HashMap<(String, String, String), Glyph>,
 }
 
@@ -27,12 +27,12 @@ struct Font {
     name: String,
     family: String,
     style: String,
-    /// 文字の大きさを 100 としたときの、並び線から上端までの高さ。
+    /// 文字の大きさを100としたときの、並び線から上端までの高さ。
     ascent: f64,
     file: Option<Vec<u8>>,
 }
 
-/// 書き出してある 1 文字。大きさ 100 での形で持つ。
+/// 書き出してある1文字。大きさ100での形で持つ。
 #[derive(Debug)]
 struct Glyph {
     width: f64,
@@ -54,7 +54,7 @@ pub(crate) struct GlyphComp {
     pub(crate) stretch: f64,
 }
 
-/// 1 文字の形。
+/// 1文字の形。
 pub(crate) enum Outline<'a> {
     Items(&'a [Item]),
     Path(BezPath),
@@ -125,7 +125,7 @@ impl Fonts {
         Ok(Fonts { list, chars })
     }
 
-    /// `font` 番目のフォントの文字 `c` の、大きさ 100 での幅と形。
+    /// `font` 番目のフォントの文字 `c` の、大きさ100での幅と形。
     fn glyph(&self, font: usize, c: &str) -> Option<(f64, Outline<'_>)> {
         let font = &self.list[font];
         if let Some(file) = &font.file {
@@ -139,7 +139,7 @@ impl Fonts {
             let path = Affine::scale_non_uniform(scale, -scale) * pen.0;
             return Some((width, Outline::Path(path)));
         }
-        // ponytail: 探すたびに文字列を写す。1 フレームに数百文字を描くようになったら、文字の番号で引く
+        // ponytail: 探すたびに文字列を写す。1フレームに数百文字を描くようになったら、文字の番号で引く
         let key = (c.to_owned(), font.style.clone(), font.family.clone());
         let glyph = self.chars.get(&key)?;
         let outline = match &glyph.kind {
@@ -244,7 +244,7 @@ struct Selector {
     shape: i64,
     /// 範囲を割合（%）ではなく文字の番号で表す。
     by_index: bool,
-    /// 数える単位（1 は文字、2 は空白を除く文字、3 は単語、4 は行）。
+    /// 数える単位（1は文字、2は空白を除く文字、3は単語、4は行）。
     based: i64,
     shuffled: bool,
 }
@@ -382,7 +382,7 @@ pub(crate) struct Text {
     follow: Option<Follow>,
     /// 変形の中心を、まとまりの幅と高さに対してずらす割合（%）。
     align: Prop,
-    /// 変形の中心を決めるまとまり（1 は文字、2 は単語、3 は行、4 は全体）。
+    /// 変形の中心を決めるまとまり（1は文字、2は単語、3は行、4は全体）。
     grouping: i64,
 }
 
@@ -461,7 +461,7 @@ fn is_break(c: &str) -> bool {
     matches!(c, "\r" | "\n" | "\u{3}")
 }
 
-/// 文字列を、1 つの文字として扱うまとまりに分ける。2 つ目は、文字の大きさに掛ける倍率（小型の大文字）。
+/// 文字列を、1つの文字として扱うまとまりに分ける。2つ目は、文字の大きさに掛ける倍率（小型の大文字）。
 fn clusters(document: &Document) -> Vec<(String, f64)> {
     let regional = |c: char| ('\u{1F1E6}'..='\u{1F1FF}').contains(&c);
     let attached = |c: char| {
@@ -489,7 +489,7 @@ fn clusters(document: &Document) -> Vec<(String, f64)> {
     out
 }
 
-/// 並べる途中の 1 文字。
+/// 並べる途中の1文字。
 struct Slot {
     text: String,
     scale: f64,
@@ -505,10 +505,10 @@ struct Slot {
     counts: Vec<usize>,
 }
 
-/// 置く場所の決まった 1 文字。
+/// 置く場所の決まった1文字。
 pub(crate) struct Letter<'a> {
     pub(crate) outline: Outline<'a>,
-    /// 大きさ 100 での形に掛ける倍率。
+    /// 大きさ100での形に掛ける倍率。
     pub(crate) scale: f64,
     /// 文字の座標から、層の座標への変形。
     pub(crate) place: Affine,
@@ -680,7 +680,7 @@ impl Text {
                 };
                 count += usize::from(step);
             }
-            // 単語と行は、区切りの後ろにも 1 つある
+            // 単語と行は、区切りの後ろにも1つある
             let open = slots.last().is_some_and(|s| !s.newline && s.text != " ");
             if matches!(animator.selector.based, 3 | 4) && open {
                 count += 1;
@@ -753,7 +753,7 @@ impl Text {
         for (n, slot) in slots.iter().enumerate() {
             if slot.newline {
                 x = 0.;
-                // 1 行目の後だけ 1 広いのは、lottie-web と同じ
+                // 1行目の後だけ1広いのは、`lottie-web` と同じ
                 y += d.line_height + if first_line { 1. } else { 0. };
                 if let Some(next) = slots.get(n + 1) {
                     y += (values(next, "ls").iter())
@@ -824,7 +824,7 @@ impl Text {
                     .rotate_z(-turn("r") - turn("rz"))
                     .rotate_y(turn("ry"))
                     .rotate_x(turn("rx"));
-                // 割合を 2 回掛けるのは、lottie-web と同じ
+                // 割合を2回掛けるのは、`lottie-web` と同じ
                 if let Some(o) = one("o") {
                     opacity += (o / 100. * w - opacity) * w;
                 }
@@ -911,7 +911,7 @@ impl Text {
         out
     }
 
-    /// 枠の中での揃え方。行の左端の位置と、空白 1 つを広げる長さ。
+    /// 枠の中での揃え方。行の左端の位置と、空白1つを広げる長さ。
     fn justify(
         &self,
         d: &Document,
@@ -948,7 +948,7 @@ impl Text {
     }
 }
 
-/// 0 から `count` までを並べ替えたもの。毎回同じ順にする（フレームごとに変わらないように）。
+/// 0から `count` までを並べ替えたもの。毎回同じ順にする（フレームごとに変わらないように）。
 fn shuffled(count: usize, seed: usize) -> Vec<usize> {
     let mut order: Vec<usize> = (0..count).collect();
     let mut state = seed as u64 ^ 0x9E37_79B9_7F4A_7C15;
@@ -961,7 +961,7 @@ fn shuffled(count: usize, seed: usize) -> Vec<usize> {
     order
 }
 
-/// 色相、彩度、明度（どれも 0〜1）を足す。
+/// 色相、彩度、明度（どれも0〜1）を足す。
 fn shift_hsv([r, g, b]: [f64; 3], hue: f64, saturation: f64, value: f64) -> [f64; 3] {
     let (max, min) = (r.max(g).max(b), r.min(g).min(b));
     let d = max - min;
@@ -1034,7 +1034,7 @@ impl Track {
 mod tests {
     use super::*;
 
-    /// 色相を 1/3 周ずつ回すと、赤、緑、青の値が入れ替わる。0 と 1 周では変わらない。
+    /// 色相を1/3周ずつ回すと、赤、緑、青の値が入れ替わる。0と1周では変わらない。
     #[test]
     fn hues_rotate_every_color() {
         let steps = || (0..=4).map(|n| f64::from(n) / 4.);

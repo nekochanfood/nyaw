@@ -1,4 +1,4 @@
-//! パスを変える項目（トリムを除く）。どれも、パスの座標のまま計算する（入れ子のグループの変形より先に掛かる。lottie-web と同じ）。
+//! パスを変える項目（トリムを除く）。どれも、パスの座標のまま計算する（入れ子のグループの変形より先に掛かる。`lottie-web` と同じ）。
 
 use i_overlay::core::fill_rule::FillRule;
 use i_overlay::core::overlay_rule::OverlayRule;
@@ -7,7 +7,7 @@ use kurbo::{BezPath, CubicBez, ParamCurve, ParamCurveDeriv, PathEl, Point, Vec2}
 
 use crate::model::{Join, Merge};
 
-/// 円弧を 3 次ベジェで近似するときの、制御点の長さの割合。
+/// 円弧を3次ベジェで近似するときの、制御点の長さの割合。
 pub(crate) const ROUND: f64 = 0.5519;
 
 /// 頂点と、そこに入る制御点、出る制御点。
@@ -170,7 +170,7 @@ fn spread(mut c: CubicBez) -> CubicBez {
     c
 }
 
-/// 曲線の、`t` での向き（長さ 1）。
+/// 曲線の、`t` での向き（長さ1）。
 fn tangent(c: &CubicBez, t: f64) -> Vec2 {
     let d = c.deriv().eval(t).to_vec2();
     let d = if d.hypot() > 1e-12 { d } else { c.p3 - c.p0 };
@@ -313,7 +313,7 @@ pub(crate) fn offset(c: &Contour, amount: f64, join: Join, miter: f64) -> Contou
     contours(&path).swap_remove(0)
 }
 
-/// 2 つの曲線の間を、角の種類に合わせてつなぐ。
+/// 2つの曲線の間を、角の種類に合わせてつなぐ。
 fn link(path: &mut BezPath, a: &CubicBez, b: &CubicBez, join: Join, miter: f64) {
     let (from, to) = (a.p3, b.p0);
     if from.distance(to) < 1e-6 {
@@ -395,7 +395,7 @@ fn cut_crossing(a: &mut [CubicBez], b: &mut [CubicBez]) {
     if last.p3.distance(first.p0) < 1e-6 {
         return;
     }
-    // ponytail: 交点は、折れ線にして探す（曲線どうしの交点を解かない）。1 本を 32 に分けた細かさまでしか合わない
+    // ponytail: 交点は、折れ線にして探す（曲線どうしの交点を解かない）。1本を32に分けた細かさまでしか合わない
     const PARTS: usize = 32;
     let step = |n: usize| n as f64 / PARTS as f64;
     let ends = |c: &CubicBez| (0..=PARTS).map(|n| c.eval(step(n))).collect::<Vec<_>>();
@@ -417,10 +417,10 @@ fn cut_crossing(a: &mut [CubicBez], b: &mut [CubicBez]) {
     }
 }
 
-/// パスを重ねて、1 つの形にする。`tolerance` は、曲線を折れ線にするときの誤差。
+/// パスを重ねて、1つの形にする。`tolerance` は、曲線を折れ線にするときの誤差。
 pub(crate) fn merge(paths: &[BezPath], how: Merge, tolerance: f64) -> BezPath {
     let tolerance = tolerance.max(coarsest(paths));
-    // 1 つだけなら、重ねる相手がない
+    // 1つだけなら、重ねる相手がない
     if how == Merge::Join || paths.len() < 2 {
         return paths.iter().flat_map(BezPath::iter).collect();
     }
@@ -506,7 +506,7 @@ mod tests {
     /// 直線だけの形をずらすと、へこんだ角も含めて、どの辺も同じ距離だけ動く。
     #[test]
     fn offsets_move_every_edge_by_the_same_distance() {
-        // 60×60 から、右上の 30×30 を除いた L 字
+        // 60×60から、右上の30×30を除いた L 字
         // 同じ点を続けて書いた、長さのない辺は、結果に影響しない
         let corners = [
             (0., 0.),

@@ -1,7 +1,7 @@
 //! Linux のキー配列（XKB）の検出。X11 のサーバー、またはシステムの設定が示す配列を返す。
-//! Wayland ではコンポジタの配列がキーコードを解釈するため、`desktop` はコンポジタの配列を優先する。
+//! Wayland ではコンポジターの配列がキーコードを解釈するため、`desktop` はコンポジターの配列を優先する。
 
-/// XKB の（配列, バリアント）を `XKB_DEFAULT_LAYOUT` > `setxkbmap -query`（X11 / XWayland） > `localectl status` の順に探索する。
+/// XKB の（配列, バリアント）を `XKB_DEFAULT_LAYOUT` > `setxkbmap -query`（X11 / Xwayland） > `localectl status` の順に探索する。
 /// 外部コマンドを実行するため、繰り返し呼び出さない。
 pub fn detect_layout() -> Option<(String, String)> {
     if let Ok(layout) = std::env::var("XKB_DEFAULT_LAYOUT")
@@ -79,7 +79,7 @@ mod tests {
             first_layout("jp,us", "OADG109A,dvorak"),
             Some(("jp".into(), "OADG109A".into()))
         );
-        // バリアントが先頭だけ空なら、2 番目の配列のバリアントを使わない。
+        // バリアントが先頭だけ空なら、2番目の配列のバリアントを使わない。
         assert_eq!(
             first_layout("jp,us", ",dvorak"),
             Some(("jp".into(), String::new()))

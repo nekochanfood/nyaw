@@ -24,7 +24,7 @@ static TOUCHES: Mutex<Vec<u32>> = Mutex::new(Vec::new());
 static TARGETS: Mutex<Vec<isize>> = Mutex::new(Vec::new());
 static NATIVE_INPUT: Mutex<()> = Mutex::new(());
 
-// ウィンドウのテストはどちらの設定でも WGC のままであることを確かめる。
+// ウィンドウのテストはどちらの設定でも WGC のままであることを確認する。
 macro_rules! capture_tests {
     ($($case:ident),+ $(,)?) => {
         mod wgc {
@@ -129,7 +129,7 @@ fn captures_each_monitor_and_updates_pixels(method: MonitorCapture) {
         .collect();
     assert!(!screens.is_empty());
     assert_eq!(screens.len(), monitors.len());
-    // 一覧と同じ列挙順で、対象モニターだけに小さな色見本を表示する。
+    // 一覧と同じ列挙順で、対象モニターだけに小さなスウォッチを表示する。
     for (screen, rect) in screens.into_iter().zip(monitors) {
         let window = TestWindow(Some(unsafe {
             CreateWindowExW(
@@ -180,7 +180,7 @@ unsafe extern "system" fn procedure(
     wparam: WPARAM,
     lparam: LPARAM,
 ) -> LRESULT {
-    // Windows の配信は SendInput でマウスを動かす。押す前の移動をドラッグと数えない。
+    // Windows のミラーリングは `SendInput` でマウスを動かす。押す前の移動をドラッグと数えない。
     if matches!(message, WM_LBUTTONDOWN | WM_LBUTTONUP)
         || (message == WM_MOUSEMOVE && wparam.0 & MK_LBUTTON.0 as usize != 0)
     {
@@ -603,7 +603,7 @@ fn context_menu_is_captured_apart_from_the_window_and_takes_clicks(method: Monit
         popup.image.rgba.chunks(4).any(|p| p[..3] != [0, 0, 0]),
         "menu pixels are captured"
     );
-    // 2 つ目の項目（下寄り）を押す。
+    // 2つ目の項目（下寄り）を押す。
     for phase in [TouchPhase::Down, TouchPhase::Up] {
         stream
             .touch(Touch {
@@ -715,7 +715,7 @@ fn popup_arrives_with_its_own_alpha_and_nothing_behind_it(method: MonitorCapture
     drop(window);
 }
 
-/// レイヤードウィンドウに画素ごとの透過を持つ絵（事前乗算の BGRA）を設定する。
+/// レイヤードウィンドウにピクセルごとの透過を持つ画像（事前乗算の BGRA）を設定する。
 unsafe fn paint_layered(hwnd: HWND, width: i32, height: i32, pixels: &[u32]) {
     unsafe {
         let screen = GetDC(None);

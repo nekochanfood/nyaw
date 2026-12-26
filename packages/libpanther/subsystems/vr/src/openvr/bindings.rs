@@ -1,11 +1,11 @@
-//! SteamVR の機種ごとの既定バインディング。コントローラを足すには、[`CONTROLLERS`] に表を 1 つ足し、`actions.json` の
-//! `default_bindings` に載せる（入力層の `PROFILES` にも 1 行）。
+//! SteamVR の機種ごとの既定バインディング。コントローラーを追加するには、[`CONTROLLERS`] に表を1つ追加し、`actions.json` の
+//! `default_bindings` に載せる（入力層の `PROFILES` にも1行）。
 
 const BOTH: &[&str] = &["left", "right"];
 const LEFT: &[&str] = &["left"];
 const RIGHT: &[&str] = &["right"];
 
-/// 部品 1 つの割り当て: 手、部品（`/user/hand/<手>/input/` 以下）、モード、入力とアクションの組。使わない部品も `blocker`
+/// 要素1つの割り当て: 手、入力部品（`/user/hand/<手>/input/` 以下）、モード、入力とアクションのペア。使わない入力部品も `blocker`
 /// に割り当てる（割り当てた部品だけを、ダッシュボードの表示中にゲームへ流さないようにできる）。
 type Source = (
     &'static [&'static str],

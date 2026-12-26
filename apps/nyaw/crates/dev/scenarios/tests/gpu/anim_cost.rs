@@ -1,6 +1,6 @@
 //! アニメーション中のパネルを本番のフレームループで描き、パネルごとの描画回数を測る。装飾のくり返し（スピナー・波紋・
-//! 案内の輪）は上限の頻度で、遷移はフレームごとに、イントロは画像が変わるときに描き直す。表示されないウィンドウに GPUI の
-//! 次フレームの通知を溜めないことも確かめる。`cargo test -p scenarios --test gpu -- --ignored anim_cost`
+//! 案内のリング）は上限の頻度で、遷移はフレームごとに、イントロは画像が変わるときに再描画する。表示されないウィンドウに GPUI の
+//! 次フレームの通知を溜めないことも確認する。`cargo test -p scenarios --test gpu -- --ignored anim_cost`
 
 use crate::common;
 
@@ -137,7 +137,7 @@ fn scenario(
     renders: &Arc<[AtomicUsize; 6]>,
     remote: &std::sync::mpsc::Sender<ui::Remote>,
 ) {
-    // 案内の輪を出すため、そのパネルだけを焦点にする。ほかはそのまま。
+    // 案内のリングを出すため、そのパネルだけを焦点にする。他はそのまま。
     let _ = remote.send(Box::new(|cx| {
         ui::tour::set(
             Some(ui::tour::Focus {
@@ -160,7 +160,7 @@ fn scenario(
     let sleep_until = |s: f32| {
         std::thread::sleep(Duration::from_secs_f32(s).saturating_sub(t0.elapsed()));
     };
-    // イントロ（3 秒）の読み込みと再生を含む区間。
+    // イントロ（3秒）の読み込みと再生を含む区間。
     sleep_until(4.5);
     let intro = snapshot();
     sleep_until(5.0);
@@ -205,7 +205,7 @@ fn scenario(
 
     // 通知は溜まらない。
     assert!(pending < 20, "next-frame callbacks pile up: {pending}");
-    // 遷移はフレームごと（このモックは約 80〜90Hz）。
+    // 遷移はフレームごと（このモックは約80〜90Hz）。
     assert!(rate[EVERY].0 > 60.0, "transitions run every frame");
     // 装飾は上限（45Hz）の付近まで。止まらない。
     for i in [SPINNER, RING] {
@@ -228,7 +228,7 @@ fn scenario(
         "ripple keeps moving: {}",
         rate[RIPPLE].1
     );
-    // イントロは動き、描き直しは画像の更新とほぼ同じ回数で、終わったら止まる。
+    // イントロは動き、再描画は画像の更新とほぼ同じ回数で、終わったら止まる。
     assert!(
         intro[INTRO].submits > 40,
         "the intro plays: {}",

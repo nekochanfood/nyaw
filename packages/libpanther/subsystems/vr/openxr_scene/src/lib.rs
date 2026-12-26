@@ -1,9 +1,9 @@
 //! OpenXR の実行中のゲーム（主アプリ）の候補。OpenXR には主アプリのプロセスを知る API が無いので、推定する。
 //!
-//! このクレートは、どのランタイムにも共通の部分を持つ。使用中のランタイムのライブラリ（`libopenxr_wivrn.so`、
+//! このクレートは、どのランタイムにも共通の部分を持つ。使用中のランタイムのライブラリー（`libopenxr_wivrn.so`、
 //! `libopenxr_monado.so` など）を読み込んでいる、自分以外のプロセスを探す。主アプリのほか、ほかのオーバーレイも含まれる。
 //!
-//! ランタイムが主アプリの有無や名前を知らせる手段を持つなら、[`PrimaryProbe`] を実装したクレートを [`Opener`] として
+//! ランタイムが主アプリの有無や名前を通知する手段を持つなら、[`PrimaryProbe`] を実装したクレートを [`Opener`] として
 //! [`Clients::watch`] へ渡すと、候補を絞り込める（例: Monado 系は `monado` クレート）。ランタイム別の処理は、このクレートに
 //! 入れない。最終的にウィンドウを持つものへ絞るのは呼び出し側が行う。
 
@@ -14,7 +14,7 @@ use std::path::Path;
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::time::{Duration, Instant};
 
-/// ランタイムが知らせる、主アプリの状態。
+/// ランタイムが通知する、主アプリの状態。
 #[derive(Clone, Debug, PartialEq, Eq, Default)]
 pub enum Primary {
     /// ランタイムに問い合わせる手段が無いか、問い合わせに失敗した。
@@ -54,10 +54,10 @@ pub trait PrimaryProbe: Send {
     fn clear_leftover_input_block(&mut self) {}
 }
 
-/// 使用中のランタイムのライブラリのパスから、そのランタイム用の [`PrimaryProbe`] を作る。対応しないランタイムなら `None`。
+/// 使用中のランタイムのライブラリーのパスから、そのランタイム用の [`PrimaryProbe`] を作る。対応しないランタイムなら `None`。
 pub type Opener = fn(runtime_library: &Path) -> Option<Box<dyn PrimaryProbe>>;
 
-/// ランタイムのライブラリを読み込んでいるプロセスと、その名前（`/proc/<pid>/comm`）。
+/// ランタイムのライブラリーを読み込んでいるプロセスと、その名前（`/proc/<pid>/comm`）。
 pub(crate) type Processes = Vec<(u32, String)>;
 
 #[derive(Default)]
@@ -91,7 +91,7 @@ impl BlockState {
     }
 
     /// いま処理すべき要求があるか（待機せずに次へ進むかの判定）。
-    /// 停止中でも、保留中の操作の再試行期限前は真にしない（期限まで待機し、空回りしないため）。
+    /// 停止中でも、保留中の操作の再試行期限前は `true` にしない（期限まで待機し、空回りしないため）。
     fn due(&self, now: Instant) -> bool {
         if let Some(want) = self.pending {
             return want != self.desired || self.retry_in(now).is_some_and(|d| d.is_zero());
@@ -249,9 +249,9 @@ pub struct Clients {
 }
 
 impl Clients {
-    /// 自分が読み込んだランタイムのライブラリを調べ、候補を探し続ける。ライブラリが見つからなければ、候補は常に空になる。
+    /// 自分が読み込んだランタイムのライブラリーを調べ、候補を探し続ける。ライブラリーが見つからなければ、候補は常に空になる。
     /// `openers` は先頭から試し、最初に作れた [`PrimaryProbe`] を使う。
-    /// `handle_block` が真のときだけ入力の遮断を扱う（主アプリとして起動しているときは対象が自分自身になるため偽にする）。
+    /// `handle_block` が `true` のときだけ入力の遮断を扱う（主アプリとして起動しているときは対象が自分自身になるため `false` にする）。
     pub fn watch(openers: &[Opener], handle_block: bool) -> Self {
         let shared = Arc::new(Mutex::new(Shared::default()));
         let block = Arc::new(BlockControl::default());
@@ -269,7 +269,7 @@ impl Clients {
         }
     }
 
-    /// 候補のプロセス ID。主アプリが無ければ空。主アプリの名前が分かり、ちょうど 1 つのプロセスに一致すれば、そのプロセスだけ。
+    /// 候補のプロセス ID。主アプリが無ければ空。主アプリの名前が分かり、ちょうど1つのプロセスに一致すれば、そのプロセスだけ。
     pub fn pids(&self) -> Vec<u32> {
         let Ok(shared) = self.shared.lock() else {
             return Vec::new();
@@ -348,8 +348,8 @@ pub(crate) fn narrow(processes: &[(u32, String)], primary: &Primary) -> Vec<u32>
     }
 }
 
-/// このプロセスが読み込んだランタイムのライブラリ（`libopenxr_*.so`）のパス。Linux 以外では `None`。
-/// ランタイム専用のクレートが、そばの管理用ライブラリ（libmonado など）を探すために使う。
+/// このプロセスが読み込んだランタイムのライブラリー（`libopenxr_*.so`）のパス。Linux 以外では `None`。
+/// ランタイム専用のクレートが、同じディレクトリーの管理用ライブラリー（`libmonado` など）を探すために使う。
 pub fn loaded_runtime_library() -> Option<std::path::PathBuf> {
     #[cfg(target_os = "linux")]
     {
@@ -363,7 +363,7 @@ pub fn loaded_runtime_library() -> Option<std::path::PathBuf> {
     }
 }
 
-/// アプリ名とプロセス名（`comm`。15 文字で切られる）が同じアプリを指すか。大文字小文字と、末尾の `.exe` は区別しない。
+/// アプリ名とプロセス名（`comm`。15文字で切られる）が同じアプリを指すか。大文字小文字と、末尾の `.exe` は区別しない。
 pub fn same_app(name: &str, comm: &str) -> bool {
     let name = normalize(name);
     let comm = normalize(comm);
@@ -416,7 +416,7 @@ mod tests {
 
     #[test]
     fn watching_without_a_runtime_finds_no_candidates() {
-        // ランタイムが読み込まれていないため、候補は空のまま終わる（背景スレッドの入口も通る）。
+        // ランタイムが読み込まれていないため、候補は空のまま終わる（バックグラウンドスレッドの入口も通る）。
         let clients = Clients::watch(&[], true);
         assert!(clients.pids().is_empty());
     }
@@ -588,7 +588,7 @@ mod tests {
         control.confirm(false, BlockOutcome::Retry);
         control.request_stop();
         // 停止中でも再試行期限までは待機し、期限後に解除を配送する。
-        // 最初の待機が即座に戻っていないことをここで確かめる（ループで繰り返すと、
+        // 最初の待機が即座に戻っていないことをここで確認する（ループで繰り返すと、
         // 即時復帰する回帰でも期限後に配送されてしまうため検出できない）。
         control.wait(Duration::from_secs(5));
         assert!(start.elapsed() >= Duration::from_millis(100));
@@ -609,7 +609,7 @@ mod tests {
         control.set_desired(true);
         assert_eq!(control.tick(false), Some(true));
         control.confirm(true, BlockOutcome::Retry);
-        // 期限までは待機し、空回りしない（起床しても期限前ならtickはNoneを返す）。
+        // 期限までは待機し、空回りしない（起床しても期限前なら `tick` は `None` を返す）。
         let start = Instant::now();
         loop {
             if let Some(blocked) = control.tick(false) {

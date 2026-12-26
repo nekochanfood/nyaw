@@ -85,7 +85,7 @@ impl Shell for Recorder {
     }
 }
 
-/// 右手で頭（原点）から `to` 方向を照準し、掴み・解放を 60 tick 継続する。
+/// 右手で頭（原点）から `to` 方向を照準し、グラブ・解放を60 tick 継続する。
 fn hand(kernel: &mut Kernel<MockBackend>, to: Vec3, grab: bool) {
     kernel.subsystems.backend.frame.controllers = vec![RawController {
         hand: Hand::Right,
@@ -121,8 +121,8 @@ impl Gesture for DockByHand {
     }
 }
 
-/// アプリの操作がドックの画面を着脱すると、ドック状態の記録（[`docked`]）が追従し、操作が知らせた着脱をアプリに知らせる。
-/// [`dock`] で装着したときは知らせない。
+/// アプリの操作がドックの画面を着脱すると、ドック状態の記録（[`docked`]）が追従し、操作が通知した着脱をアプリに通知する。
+/// [`dock`] で装着したときは通知しない。
 #[gpui::test]
 fn docking_by_a_gesture_updates_docked(cx: &mut TestAppContext) {
     let recorder = Recorder::default();
@@ -170,7 +170,7 @@ fn docking_by_a_gesture_updates_docked(cx: &mut TestAppContext) {
     assert_eq!(sync(&mut kernel, cx), (Some(screen), snapped(true)));
 }
 
-/// パネルの状態が変わると前後の状態をアプリに知らせ、アプリの設定が変わると全パネルを描き直す。
+/// パネルの状態が変わると前後の状態をアプリに通知し、アプリの設定が変わると全パネルを再描画する。
 #[gpui::test]
 fn sync_panel_reports_changes_to_the_app(cx: &mut TestAppContext) {
     let recorder = Recorder::default();
@@ -322,7 +322,7 @@ fn media(
     }))
 }
 
-/// 再生中のメディアは、表示が変わったときだけ「変わった」とみなす（再生位置が進むだけでは全パネルを描き直さない）。
+/// 再生中のメディアは、表示が変わったときだけ「変わった」とみなす（再生位置が進むだけでは全パネルを再描画しない）。
 #[test]
 fn media_changes_ignore_the_playback_position() {
     assert!(same_media(&None, &None));
@@ -331,7 +331,7 @@ fn media_changes_ignore_the_playback_position() {
     assert!(!same_media(&media("a", 0), &media("b", 0)));
 }
 
-/// 画面が頼んだ変換はワーカーへ届き、その結果は届いた順に一度だけアプリへ渡る。
+/// 画面が要求した変換はワーカーへ届き、その結果は届いた順に一度だけアプリへ渡る。
 #[gpui::test]
 fn ime_requests_and_results_pass_between_the_views_and_the_worker(cx: &mut gpui::TestAppContext) {
     use kernel::subsystems::ime::{Command, Event, Ime, Update};
@@ -389,7 +389,7 @@ fn composed_text_and_os_fields_pass_between_the_views_and_the_worker(
     assert_eq!(app.take(), [format!("{event:?}")]);
 }
 
-/// 配信の計測値は毎秒変わるが、他のパネルは描き直さない。配信の状態が変われば描き直す。
+/// ミラーリングの計測値は毎秒変わるが、他のパネルは再描画しない。ミラーリングの状態が変われば再描画する。
 #[test]
 fn stream_stats_do_not_redraw_the_other_panels() {
     let before = PanelStatus::default();

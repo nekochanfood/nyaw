@@ -1,20 +1,20 @@
-//! Layer 5 画面: Testing パネル。UI 層（`ui`）上の画面の一つで、各種機能を単一画面で検証するためのテスト画面。
+//! Layer 5画面: Testing パネル。UI 層（`ui`）上の画面の1つで、各種機能を単一画面で検証するためのテスト画面。
 //! E2E テストもこの画面を操作して検証する。
 //!
 //! - VR: クリック回数・HMD / コントローラー / トラッカーへのアタッチ・デタッチ・ロック・メニューボタンとグラブの表示
 //! - GPUI: トグル・押下中の外観・ドラッグ＆ドロップ・スクロール可能なリスト・フォーカスとテキスト入力・ポップアップメニュー
-//! - ポインタ方式: [`PointerTest`] でマウス・タッチエミュレーションを切り替える
+//! - ポインター方式: [`PointerTest`] でマウス・タッチエミュレーションを切り替える
 //! - レーザー: [`SmoothingTest`] でレーザーの手ブレ抑制強度と線の長さを調整し、小さなターゲットで揺れと遅延を確認する
 //! - ツールチップ: [`TooltipTest`] で、カーソルに追従する説明表示（方向・遅延・テキスト差し替え・幅の伸縮）を確認する
 //! - ナビゲーションスタック: [`NavTest`] で、右から入る画面（push 遷移）と、押したまま右から左へスワイプして戻るスワイプバック（設定画面と共通の部品）
 //! - 親子関係: [`DialogTest`] がダイアログ（[`Dialog`]）を子として表示する。表示中の親は暗転し、子をグラブすると親も追従する
 //! - 描画: [`TestingAnim`]（毎フレーム更新）・[`TestingLod`]（現在の LOD を拡大表示）・[`TestingFont`]（フォントサンプル）・[`TestingScrollbar`]（縦・横・双方向スクロールバー）
-//! - スケルタル入力: [`SkeletonTest`] で、手の関節をギズモ描画し、親指と他の指によるピンチ判定を確認する
+//! - ハンドトラッキング入力: [`SkeletonTest`] で、手の関節をギズモ描画し、親指と他の指によるピンチ判定を確認する
 //! - 通知: [`NotificationTest`] で、OS に実際の通知を送信し、トースト（HUD → 手首 → ダッシュボード）と通知一覧を検証する
 //! - 音声: [`AudioTest`] で、パネルスピーカーからの空間音響（同時再生・空間化の無効化・モノラル / ステレオ）を検証する
-//! - 角でのサイズ変更: [`ResizeTest`] の角を掴んで動かし、解像度（表示領域）が範囲内で変わり中身が組み直されるのを確認する
-//! - 操作ガイド: [`GuideTest`] で、使用中のコントローラの判定と、画像の上で操作部分を囲む円・テール・説明を確認する
-//! - レイヤー: [`LayerTest`] で、面に重ねる子・ポップオーバー・ダイアログ・HUD・奥のパネルを出し、重なり方と確定した描画順・奥行きを確認する
+//! - 角でのサイズ変更: [`ResizeTest`] の角を掴んで動かし、解像度（表示領域）が範囲内で変わり内容が再構築されるのを確認する
+//! - 操作ガイド: [`GuideTest`] で、使用中のコントローラーの判定と、画像の上で操作部分を囲む円・テール・説明を確認する
+//! - レイヤー: [`LayerTest`] で、前面レイヤー・ポップオーバー・ダイアログ・HUD・背面パネルを出し、重なり方と確定した描画順・奥行きを確認する
 //! - 負荷: [`StressTest`] で上限までパネルを生成し、閉じる・ランダム配置・整列を行う
 //! - Lottie: [`LottieTest`] で Lottie を並べてループ再生し、描画の速さを測る。奥に Noto Animated Emoji の全件の一覧がある
 //!
@@ -107,7 +107,7 @@ const THEME: Theme = Theme::of(Mode::Dark);
 const fn rgb24(rgba: u32) -> u32 {
     rgba >> 8
 }
-/// カード 1 枚構成のパネルで使用する背景色。
+/// カード1枚構成のパネルで使用する背景色。
 pub const PANEL_BG: u32 = rgb24(THEME.card);
 /// Testing パネルのカード外側の背景色。
 pub const PANEL_GROUND_BG: u32 = rgb24(THEME.background);
@@ -145,7 +145,7 @@ pub fn spec(from: PanelId, opened: impl FnOnce(PanelId, &mut gpui::App) + 'stati
 pub struct SetupWizardSpawn(pub fn(PanelId) -> PanelSpec);
 impl gpui::Global for SetupWizardSpawn {}
 
-/// スクロール可能なリストの行数と 1 行の高さ。
+/// スクロール可能なリストの行数と1行の高さ。
 pub const LIST_ROWS: usize = 30;
 const ROW_PX: f32 = 24.0;
 #[derive(Default)]
@@ -179,7 +179,7 @@ impl Testing {
 /// ドラッグ＆ドロップで搬送する値。
 struct Chip;
 
-/// ドラッグ中にポインタに追従するプレビュー。
+/// ドラッグ中にポインターに追従するプレビュー。
 struct ChipPreview;
 
 impl Render for ChipPreview {
@@ -215,7 +215,7 @@ fn command(
     move |_, _, cx| ui::command(panel, c.clone(), cx)
 }
 
-/// クリック時にグローバル設定の変更をキューイングするハンドラ。
+/// クリック時にグローバル設定の変更をキューイングするハンドラー。
 fn change<C: Change>(c: C) -> impl Fn(&ClickEvent, &mut Window, &mut App) + 'static {
     move |_, _, cx| c.queue(cx)
 }

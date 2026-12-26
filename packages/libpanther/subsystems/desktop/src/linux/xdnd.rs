@@ -43,7 +43,7 @@ x11rb::atom_manager! {
 }
 
 pub(super) const URI_LIST: &str = "text/uri-list";
-/// 取得元から文字を読む候補の形式。コンポジタ側の `TEXT_TYPES` と揃える。
+/// キャプチャー元から文字列を読む候補の形式。コンポジター側の `TEXT_TYPES` と統一する。
 /// 読んだバイト列の符号化は形式によって異なるため、受け手に提示する形式は [`TEXT_SEND`] で分ける。
 pub(super) const TEXT: [&str; 5] = [
     "text/plain;charset=utf-8",
@@ -58,9 +58,9 @@ pub(super) const TEXT_SEND: [&str; 3] = ["text/plain;charset=utf-8", "UTF8_STRIN
 
 /// 相手の返事を待つ上限。
 const REPLY_WAIT: Duration = Duration::from_secs(3);
-/// 読み取る中身の上限（バイト）。大きすぎる中身は、メモリを圧迫する前に諦める。
+/// 読み取る内容の上限（バイト）。大きすぎるデータはメモリーを圧迫する前に諦める。
 const MAX_DATA: usize = 256 << 20;
-/// 形式の一覧（TARGETS）の上限（バイト）。一覧は利用者の操作なしに調べるため、中身の上限とは別に小さくする。
+/// 形式一覧（`TARGETS`）の上限（バイト）。一覧はユーザーの操作なしに調べるため、内容の上限とは別に小さくする。
 const MAX_TARGETS_DATA: usize = 64 << 10;
 /// 形式の一覧の件数の上限と、名前を調べる時間の上限。
 const MAX_TARGETS: usize = 1024;
@@ -139,7 +139,7 @@ pub(super) fn drop_data(
         .map(|t| atom(conn, t))
         .collect::<Result<Vec<_>, _>>()?;
     let source = window(conn, root)?;
-    // 途中で失敗しても、送信元の窓は必ず破棄する。
+    // 途中で失敗しても、送信元のウィンドウは必ず破棄する。
     let result = (|| {
         conn.change_property32(
             PropMode::REPLACE,
@@ -183,8 +183,8 @@ fn window(conn: &RustConnection, root: Window) -> Result<Window, Error> {
     Ok(window)
 }
 
-/// XdndSelection の `target` を求めて、その値を読む。持ち主が答えなければ `None`。
-/// 大きい中身は、属性を少しずつ読み切る（64KiB で途中で切らない）。
+/// `XdndSelection` の `target` を要求して値を読む。持ち主が応答しなければ `None`。
+/// 大きいデータはプロパティーを少しずつ読み切る（64KiB で途中で切らない）。
 fn convert(
     conn: &RustConnection,
     root: Window,
@@ -193,7 +193,7 @@ fn convert(
     convert_within(conn, root, target, MAX_DATA)
 }
 
-/// `limit` バイトを超える中身は読まず、`None` を返す（属性の読み取りが終わらない事態を防ぐ）。
+/// `limit` バイトを超える内容は読まず、`None` を返す（プロパティーの読み取りが終わらない事態を防ぐ）。
 fn convert_within(
     conn: &RustConnection,
     root: Window,
@@ -202,7 +202,7 @@ fn convert_within(
 ) -> Result<Option<Vec<u8>>, Error> {
     let atoms = Atoms::new(conn)?.reply()?;
     let requestor = window(conn, root)?;
-    // 途中で失敗しても、要求元の窓は必ず破棄する。
+    // 途中で失敗しても、要求元のウィンドウは必ず破棄する。
     let result = convert_inner(conn, &atoms, requestor, target, limit);
     let _ = conn.destroy_window(requestor);
     let _ = conn.flush();
@@ -239,7 +239,7 @@ fn convert_inner(
                         .reply()?;
                     let advance = (reply.value.len() as u32).div_ceil(4);
                     if advance == 0 {
-                        // 最初から空のプロパティ（要素数0の TARGETS など）は空として扱い、監視を続ける。
+                        // 最初から空のプロパティー（要素数0の `TARGETS` など）は空として扱い、監視を続ける。
                         if data.is_empty() && reply.bytes_after == 0 {
                             return Ok(Some(data));
                         }
@@ -265,7 +265,7 @@ fn convert_inner(
 
 /// ホストのアプリがドラッグで渡している形式（XdndSelection の TARGETS）。分からなければ空。
 pub(super) fn offered(conn: &RustConnection, root: Window) -> Result<Vec<String>, Error> {
-    // 一覧は見張りスレッドが利用者の中身を読む前に調べるため、大きさ・件数・時間に上限を付ける。
+    // 一覧は監視スレッドがユーザーのデータを読む前に調べるため、サイズ・件数・時間に上限を設ける。
     let targets: Vec<u32> = convert_within(conn, root, |atoms| atoms.TARGETS, MAX_TARGETS_DATA)?
         .unwrap_or_default()
         .as_chunks::<4>()
@@ -285,7 +285,7 @@ pub(super) fn offered(conn: &RustConnection, root: Window) -> Result<Vec<String>
     Ok(names)
 }
 
-/// ホストのアプリがドラッグで渡している、`mime` 形式の中身。
+/// ホストのアプリがドラッグで渡している `mime` 形式の内容。
 pub(super) fn read(
     conn: &RustConnection,
     root: Window,
@@ -332,7 +332,7 @@ impl Drag<'_> {
         for (slot, t) in first.iter_mut().zip(&self.types) {
             *slot = *t;
         }
-        // 3 つを超える形式は、XdndTypeList を読ませる。
+        // 3つを超える形式は `XdndTypeList` を読ませる。
         let more = u32::from(self.types.len() > 3);
         self.send(
             self.atoms.XdndEnter,
@@ -367,7 +367,7 @@ impl Drag<'_> {
         }
         self.send(self.atoms.XdndDrop, [0, x11rb::CURRENT_TIME, 0, 0])?;
         // 完了の成功／失敗も見る（失敗したドロップを成功として扱わない）。
-        // 成功フラグはバージョン 5 以降の定義であり、バージョン 4 の受け手は付けない。
+        // 成功フラグはバージョン5以降の定義であり、バージョン4の受け手は付けない。
         let finished = self.wait(self.atoms.XdndFinished)?;
         if version >= 5 && finished[1] & 1 == 0 {
             return Err(Error("the drop was not accepted".into()));

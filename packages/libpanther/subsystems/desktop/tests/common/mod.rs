@@ -1,4 +1,4 @@
-//! 実際のアプリを使うスモークテスト（`embedded_apps.rs`、`embedded_ime.rs`）に共通する道具。
+//! 実際のアプリを使うスモークテスト（`embedded_apps.rs`、`embedded_ime.rs`）に共通するツール。
 #![allow(dead_code)]
 
 use std::{
@@ -20,10 +20,10 @@ pub const KEY_C: u16 = 46;
 pub const KEY_L: u16 = 38;
 pub const KEY_V: u16 = 47;
 
-/// ホストのクリップボードを読み書きする道具の候補（先に試すものから）。Wayland のデスクトップでは wl-clipboard
-/// （data-control）を使い、使えなければ（GNOME）Xwayland の X11 のクリップボードを xclip で使う。KDE Plasma は
-/// Wayland のクリップボードを Xwayland へすぐには写さないので、Wayland を先に試す。data-control の無い GNOME では
-/// wl-clipboard が戻らないので、時間を区切る。
+/// ホストのクリップボードを読み書きするツールの候補（先に試すものから）。Wayland のデスクトップでは `wl-clipboard`
+/// （`data-control`）を使い、使えなければ（GNOME）Xwayland の X11 クリップボードを `xclip` で使う。KDE Plasma は
+/// Wayland のクリップボードを Xwayland へすぐには写さないので、Wayland を先に試す。`data-control` の無い GNOME では
+/// `wl-clipboard` が戻らないので、タイムアウトを設ける。
 fn clipboard_tools(write: bool) -> Vec<Command> {
     let mut tools = Vec::new();
     if std::env::var_os("WAYLAND_DISPLAY").is_some() {
@@ -44,8 +44,8 @@ fn clipboard_tools(write: bool) -> Vec<Command> {
     tools
 }
 
-/// 道具（wl-clipboard、xclip）が導入されていないときに使う、このプロセスのクリップボード（arboard）。Linux では、
-/// 置いた文字列はクリップボードを手放すまでしか残らないので、プロセスの終わりまで持つ。
+/// ツール（`wl-clipboard`、`xclip`）が導入されていないときに使う、このプロセスのクリップボード（`arboard`）。Linux では、
+/// 置いた文字列はクリップボードを解放するまでしか残らないので、プロセス終了まで保持する。
 fn arboard() -> Option<std::sync::MutexGuard<'static, arboard::Clipboard>> {
     static CLIPBOARD: std::sync::OnceLock<Option<std::sync::Mutex<arboard::Clipboard>>> =
         std::sync::OnceLock::new();
@@ -101,7 +101,7 @@ pub fn set_host_clipboard(text: &str) {
         return;
     }
     let mut written = false;
-    // 書けた道具で止める（data-control の無い Wayland では wl-copy が失敗する）。
+    // 書き込めたツールで止める（`data-control` の無い Wayland では `wl-copy` が失敗する）。
     for mut command in clipboard_tools(true) {
         let Ok(mut child) = command
             .stdin(Stdio::piped())
@@ -214,7 +214,7 @@ pub fn kill(id: &str) {
         "org.kde.konsole" => "konsole",
         other => other,
     };
-    // プロセス名（15 文字までに切られる）で完全一致させる。コマンドラインで照合すると、名前を含む別のコマンドも終わる。
+    // プロセス名（15文字までに切られる）で完全一致させる。コマンドラインで照合すると、名前を含む別のコマンドも終了する。
     let name: String = name.chars().take(15).collect();
     let _ = Command::new("pkill").args(["-KILL", "-x", &name]).status();
 }

@@ -50,7 +50,7 @@ pub fn main() {
     let result = Rc::new(RefCell::new(None));
     let out = result.clone();
     ui::application().run(move |cx| {
-        // `PanelRoot` の包み方（書体など）は、本番と同じ nyaw の動作にする。
+        // `PanelRoot` の包み方（フォントなど）は、本番と同じ nyaw の動作にする。
         ui::install(cx);
         design::font::install(cx);
         let window = open_panel_window(cx, (440, 400), |_, cx| {

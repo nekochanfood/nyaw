@@ -201,7 +201,7 @@ mod tests {
             "スライドアウト中は同じ位置に描画を維持する"
         );
         settle(cx);
-        // 完了フレームは幅 0 で残存描画され、次フレームで除去される。
+        // 完了フレームは幅0で残存描画され、次フレームで除去される。
         cx.update(|window, _| window.refresh());
         cx.run_until_parked();
         assert!(

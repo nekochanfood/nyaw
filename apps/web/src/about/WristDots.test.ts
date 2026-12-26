@@ -20,7 +20,7 @@ describe("WristDots", () => {
       for (let j = i + 1; j < ROWS * COLS; j++) {
         const a = place(i);
         const b = place(j);
-        // 隣どうしは、中心の間がちょうど 1
+        // 隣接セルは中心間距離がちょうど1
         if (Math.abs(Math.hypot(a.x - b.x, a.y - b.y) - 1) > 1e-9) continue;
         expect(DESIGNS[CELLS[i]], `${i} と ${j}`).not.toBe(DESIGNS[CELLS[j]]);
       }

@@ -1,8 +1,8 @@
-//! 実際のアプリを内蔵コンポジタで起動し、利用の流れどおりに使えることを確かめるスモークテスト。
+//! 実際のアプリを内蔵コンポジターで起動し、利用の流れどおりに使えることを確認するスモークテスト。
 //! アプリが導入された Linux で `cargo test -p desktop --test embedded_apps -- --ignored --test-threads=1` を実行する。
 //! 対象のアプリは `PANTHER_SMOKE_APPS`（`.desktop` のファイル名をカンマで区切る）で変えられる。導入されていないアプリは
-//! 飛ばす。ホストの表示サーバーは要らないが、あれば（Xvfb、ヘッドレスの sway など）ホストとのクリップボードの共有も
-//! 確かめる（xclip か wl-clipboard が要る）。端末に打つ文字列を確かめるので、UTF-8 のロケール（`LANG=C.UTF-8` など）で
+//! スキップする。ホストの表示サーバーは不要だが、あれば（Xvfb、ヘッドレスの sway など）ホストとのクリップボード共有も
+//! 確認する（`xclip` か `wl-clipboard` が必要）。端末に入力する文字列を確認するので、UTF-8 のロケール（`LANG=C.UTF-8` など）で
 //! 実行する。
 #![cfg(target_os = "linux")]
 
@@ -19,14 +19,14 @@ use std::{
 use common::*;
 use desktop::{InstalledApp, Status, Stream, Touch, TouchPhase};
 
-/// 既定の対象。端末、GTK 4、GTK 3、Qt 6（電卓とエディター）、ブラウザー 2 つ、X11 専用の端末（xwayland-satellite を
-/// 通す）、Vulkan で描く Blender（dmabuf のバッファで画面を渡す）。
+/// 既定の対象。端末、GTK 4、GTK 3、Qt 6（電卓とエディター）、ブラウザー2つ、X11 専用の端末（`xwayland-satellite` を
+/// 通す）、Vulkan で描画する Blender（DMA-BUF のバッファーで画面を渡す）。
 const APPS: &str = "foot,org.gnome.Calculator,org.gnome.TextEditor,org.xfce.mousepad,org.kde.kcalc,featherpad,firefox,chromium,xterm,blender";
 
-/// GPU で描き、dmabuf で画面を渡すアプリ。
+/// GPU で描画し、DMA-BUF で画面を渡すアプリ。
 const GPU_APPS: [&str; 1] = ["blender"];
 
-/// 打つ文字列。US 配列に無い文字（é）、日本語、絵文字（4 バイト）を含む。
+/// 入力する文字列。US 配列に無い文字（é）、日本語、絵文字（4バイト）を含む。
 const TEXT: &str = "test é日本語😀";
 
 /// 文字を入力する欄があり、全選択（Ctrl+A）とコピー（Ctrl+C）で打った文字列を取り出せるアプリ。
@@ -63,8 +63,8 @@ fn colors(rgba: &[u8]) -> usize {
         .len()
 }
 
-/// `stream` の次の画像を `PANTHER_SMOKE_SHOTS` のディレクトリに残す（指定が無ければ何もしない）。失敗した時点の画面を
-/// 見るのに使う。
+/// `stream` の次の画像を `PANTHER_SMOKE_SHOTS` のディレクトリーに残す（指定が無ければ何もしない）。失敗した時点の画面を
+/// 確認するのに使う。
 fn save_frame(stream: &Stream, name: &str) {
     let Some(dir) = std::env::var_os("PANTHER_SMOKE_SHOTS") else {
         return;
@@ -94,8 +94,8 @@ fn tap(stream: &Stream, x: f32, y: f32) {
     }
 }
 
-/// 対象のアプリをすべて起動して同時に開いたまま、それぞれを配信し、押す・スクロールする・文字を打つ。
-/// 端末では打ったコマンドが実行されること（ファイルができること）まで確かめる。
+/// 対象のアプリをすべて起動して同時に開いたまま、それぞれをミラーリングし、押下・スクロール・文字入力を行う。
+/// 端末では入力したコマンドが実行されること（ファイルが作成されること）まで確認する。
 #[test]
 #[ignore = "starts real apps"]
 fn real_apps_can_be_used_side_by_side() {
@@ -121,8 +121,8 @@ fn real_apps_can_be_used_side_by_side() {
         );
         assert!(w >= 100 && h >= 100, "{}: {w}x{h}", app.id);
         if GPU_APPS.contains(&app.id.as_str()) {
-            // GPU で描くアプリは、起動の直後は何も描いていない（単色）ことがある。dmabuf のバッファから、画面の内容が
-            // 正しく読めること（色が増えること）を確かめる。
+            // GPU で描画するアプリは、起動直後は何も描画していない（単色）ことがある。DMA-BUF のバッファーから、画面の内容が
+            // 正しく読めること（色が増えること）を確認する。
             let started = Instant::now();
             while colors(&rgba) < 8 {
                 assert!(
@@ -136,18 +136,18 @@ fn real_apps_can_be_used_side_by_side() {
         open.push((app, source, stream));
     }
 
-    // すべてを開いたまま、順に操作する。操作すると描き直された画像が届く。
+    // すべてを開いたまま、順に操作する。操作すると再描画された画像が届く。
     for (app, _, stream) in &open {
         tap(stream, 0.5, 0.5);
         stream.scroll(0.5, 0.5, 0.0, -6.0).unwrap();
         next_frame(stream, &format!("a frame of {} after the pointer", app.id));
     }
-    // 打った文字列（日本語と絵文字を含む）がそのまま届く。端末では打ったコマンドの出力を、エディターではコピーした
-    // 文字列（ホストのクリップボードがあるとき）を確かめる。
+    // 入力した文字列（日本語と絵文字を含む）がそのまま届く。端末ではコマンドの出力を、エディターではコピーした
+    // 文字列（ホストのクリップボードがあるとき）を確認する。
     let marker = std::env::temp_dir().join(format!("test-smoke-{}", std::process::id()));
     let _ = std::fs::remove_file(&marker);
     let host = host_clipboard().is_some();
-    // エディターは前回の内容を後から読み込むことがあるので、今回打った文字列が末尾にあることを確かめる。
+    // エディターは前回の内容を後から読み込むことがあるので、今回入力した文字列が末尾にあることを確認する。
     let typed = format!("{TEXT} {}", std::process::id());
     for (app, _, stream) in &open {
         if app.id == "foot" || app.id == "xterm" {
@@ -200,7 +200,7 @@ fn real_apps_can_be_used_side_by_side() {
         }
     }
 
-    // ほかのウィンドウを操作している間も、それぞれの配信は続く。
+    // ほかのウィンドウを操作している間も、それぞれのミラーリングは続く。
     for (app, _, stream) in &open {
         tap(stream, 0.3, 0.3);
         next_frame(stream, &format!("a frame of {} at the end", app.id));
@@ -210,7 +210,7 @@ fn real_apps_can_be_used_side_by_side() {
     }
 }
 
-/// アプリを短時間に大量に起動し、すべてを配信してから強制終了する。コンポジタが止まらず、その後も起動できること。
+/// アプリを短時間に大量に起動し、すべてをミラーリングしてから強制終了する。コンポジターが止まらず、その後も起動できること。
 #[test]
 #[ignore = "starts real apps"]
 fn many_launches_and_kills_do_not_break_the_compositor() {
@@ -238,7 +238,7 @@ fn many_launches_and_kills_do_not_break_the_compositor() {
         next_frame(stream, &format!("a frame of window {i}"));
         tap(stream, 0.5, 0.5);
     }
-    // 配信中に強制終了する（アプリが異常終了した場合と同じ）。
+    // ミラーリング中に強制終了する（アプリが異常終了した場合と同じ）。
     kill("foot");
     for (i, stream) in streams.iter().enumerate() {
         wait(
@@ -256,7 +256,7 @@ fn many_launches_and_kills_do_not_break_the_compositor() {
         || (windows().len() <= before).then_some(()),
     );
     drop(streams);
-    // その後も起動して配信できる。
+    // その後も起動してミラーリングできる。
     let source = launch(&foot, &[]);
     let stream = Stream::start(source).unwrap();
     next_frame(&stream, "a frame after the kills");
@@ -264,7 +264,7 @@ fn many_launches_and_kills_do_not_break_the_compositor() {
 }
 
 /// 起動中のブラウザーをもう一度起動すると、デスクトップと同じく、起動中のブラウザーが新しいウィンドウを開く。
-/// そのウィンドウも内蔵コンポジタの中に出て、どちらのウィンドウも配信できる。
+/// そのウィンドウも内蔵コンポジターの中に出て、どちらのウィンドウもミラーリングできる。
 #[test]
 #[ignore = "starts real apps"]
 fn launching_a_running_browser_opens_another_window() {
@@ -293,13 +293,13 @@ fn launching_a_running_browser_opens_another_window() {
     }
 }
 
-/// クリップボードを確かめる端末とエディター（導入されているもの）。端末は打ったコマンドの出力で貼り付けた文字列を
-/// 確かめ、エディターは打った文字列をコピーする。
+/// クリップボードを確認する端末とエディター（導入されているもの）。端末は入力したコマンドの出力で貼り付けた文字列を
+/// 確認し、エディターは入力した文字列をコピーする。
 const TERMINALS: [&str; 2] = ["foot", "org.kde.konsole"];
 const CLIPBOARD_EDITORS: [&str; 2] = ["org.gnome.TextEditor", "org.kde.kate"];
 
-/// 内蔵コンポジタの端末とエディターを開く。起動中のものは、もう一度起動しても新しいウィンドウを開かないことがあるので、
-/// 先に終わらせる。
+/// 内蔵コンポジターの端末とエディターを開く。起動中のものは、もう一度起動しても新しいウィンドウを開かないことがあるので、
+/// 先に終了させる。
 fn open_clipboard_apps(keyboard: &os::keyboard::Watcher) -> (String, Stream, String, Stream) {
     let pick = |ids: &[&str]| {
         ids.iter()
@@ -347,7 +347,7 @@ fn copy_in_editor(keyboard: &os::keyboard::Watcher, editor: &Stream, text: &str)
     thread::sleep(Duration::from_secs(1));
 }
 
-/// 端末に貼り付けた文字列を、コマンドの出力で確かめる。
+/// 端末に貼り付けた文字列を、コマンドの出力で確認する。
 fn paste_into_terminal(keyboard: &os::keyboard::Watcher, terminal: &Stream, expected: &str) {
     let marker = std::env::temp_dir().join(format!("test-clipboard-{}", std::process::id()));
     let _ = std::fs::remove_file(&marker);
@@ -377,8 +377,8 @@ fn paste_into_terminal(keyboard: &os::keyboard::Watcher, terminal: &Stream, expe
     let _ = std::fs::remove_file(&marker);
 }
 
-/// 内蔵コンポジタのアプリとホストの間で、両方向にコピーと貼り付けができる。Wayland のアプリ（端末とエディター）と、
-/// 導入されていれば X11 のアプリ（xterm の X ディスプレイにつないだ xclip）で確かめる。
+/// 内蔵コンポジターのアプリとホストの間で、両方向にコピーと貼り付けができる。Wayland のアプリ（端末とエディター）と、
+/// 導入されていれば X11 のアプリ（`xterm` の X ディスプレイにつないだ `xclip`）で確認する。
 #[test]
 #[ignore = "starts real apps"]
 fn the_clipboard_is_shared_with_the_host() {
@@ -389,11 +389,11 @@ fn the_clipboard_is_shared_with_the_host() {
     let keyboard = desktop::os_keyboard();
     let (terminal_id, terminal, editor_id, editor) = open_clipboard_apps(&keyboard);
 
-    // ホストでコピーした文字列を、内蔵コンポジタの端末に貼り付ける。
+    // ホストでコピーした文字列を、内蔵コンポジターの端末に貼り付ける。
     set_host_clipboard("ホストから é😀");
     paste_into_terminal(&keyboard, &terminal, "ホストから é😀");
 
-    // 内蔵コンポジタのエディターでコピーした文字列が、ホストのクリップボードに入る。
+    // 内蔵コンポジターのエディターでコピーした文字列が、ホストのクリップボードに入る。
     copy_in_editor(&keyboard, &editor, "エディターから é😀");
     let mut seen = None;
     let deadline = Instant::now() + Duration::from_secs(10);
@@ -402,7 +402,7 @@ fn the_clipboard_is_shared_with_the_host() {
         thread::sleep(Duration::from_millis(100));
         seen = host_clipboard();
     }
-    // 内蔵コンポジタのほかのアプリにも貼り付けられる。
+    // 内蔵コンポジターのほかのアプリにも貼り付けられる。
     paste_into_terminal(&keyboard, &terminal, "エディターから é😀");
 
     // X11 のアプリ（xwayland-satellite 経由）も、同じクリップボードを読み書きする。
@@ -469,8 +469,8 @@ fn the_clipboard_is_shared_with_the_host() {
     }
 }
 
-/// ホストの表示サーバーが無いときも、内蔵コンポジタのアプリどうしでコピーと貼り付けができる（ホストへは置かず、
-/// コンポジタの中で受け渡す）。`WAYLAND_DISPLAY` と `DISPLAY` を外して実行する。
+/// ホストの表示サーバーが無いときも、内蔵コンポジターのアプリどうしでコピーと貼り付けができる（ホストへは置かず、
+/// コンポジターの中で受け渡す）。`WAYLAND_DISPLAY` と `DISPLAY` を外して実行する。
 #[test]
 #[ignore = "starts real apps"]
 fn the_clipboard_works_inside_the_compositor_without_a_host() {

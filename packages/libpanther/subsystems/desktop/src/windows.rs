@@ -15,7 +15,7 @@ pub(super) const CAPABILITIES: Capabilities = Capabilities {
     monitor_capture: true,
     hover: true,
     minimize: true,
-    // Windows のバックエンドは、ウィンドウを閉じる操作を持たない。デスクトップのアプリのウィンドウは、利用者が
+    // Windows のバックエンドは、ウィンドウを閉じる操作を持たない。デスクトップのアプリのウィンドウは、ユーザーが
     // デスクトップでも使っているので、閉じる操作をあえて実装していない（パネルの閉じるボタンの扱いはカーネルが決める）。
     close: false,
     resize: false,
@@ -383,7 +383,7 @@ unsafe fn process_path(hwnd: HWND) -> Option<Vec<u16>> {
     Some(path[..len as usize].to_vec())
 }
 
-/// アイコン・カーソルを RGBA として読み出し、ホットスポットとともに返す。アルファチャネルを持たない旧形式はマスクから透明領域を生成する。
+/// アイコン・カーソルを RGBA として読み出し、ホットスポットとともに返す。アルファチャンネルを持たない旧形式はマスクから透明領域を生成する。
 unsafe fn icon_rgba(icon: HICON) -> Option<(Icon, (u32, u32))> {
     let mut info = ICONINFO::default();
     unsafe { GetIconInfo(icon, &mut info) }.ok()?;
@@ -408,7 +408,7 @@ unsafe fn icon_rgba(icon: HICON) -> Option<(Icon, (u32, u32))> {
             .flat_map(|i| match (m[i * 4] != 0, m[(n + i) * 4] != 0) {
                 (true, false) => [0, 0, 0, 0],
                 (false, true) => [255; 4],
-                // ponytail: 反転ピクセル（AND・XOR ともに 1）は背景色が不明なため黒で代替する。視認性が不足する場合は縁取りを追加する
+                // ponytail: 反転ピクセル（AND・XOR ともに1）は背景色が不明なため黒で代替する。視認性が不足する場合は縁取りを追加する
                 _ => [0, 0, 0, 255],
             })
             .collect();
@@ -533,7 +533,7 @@ impl Gpu {
         (width <= desc.Width && height <= desc.Height).then_some((width, height))
     }
 
-    /// 画像を取り出す。`ring` があれば GPU の中で共有テクスチャへ写し、なければ（写せなければ、以後も）読み戻す。
+    /// 画像を取り出す。`ring` があれば GPU の中で共有テクスチャーへコピーし、なければ（コピーできなければ、以後も）リードバックする。
     fn take(
         &self,
         texture: &ID3D11Texture2D,
@@ -561,7 +561,7 @@ impl Gpu {
         self.read(texture, staging, content)
     }
 
-    /// GPU の画像を読み戻す。WGC は表示領域と透明度を保ち、DXGI は出力全体を不透明にする。
+    /// GPU の画像をリードバックする。WGC は表示領域と透明度を保ち、DXGI は出力全体を不透明にする。
     fn read(
         &self,
         texture: &ID3D11Texture2D,
@@ -621,11 +621,11 @@ impl Gpu {
     }
 }
 
-/// 大きさが変わって画像を捨てた後、次の画像を待つ長さ。中身が変わらないウィンドウでは次が来ないことがあるので、過ぎたら
-/// 取り込みを始め直す（[`Grab::restart`]）。大きさを変えている間は次々に届くので、始め直さない。
+/// 大きさが変わって画像を捨てた後、次の画像を待つ長さ。内容が変わらないウィンドウでは次が来ないことがあるので、過ぎたら
+/// キャプチャーを再開始する（[`Grab::restart`]）。大きさを変えている間は次々に届くので、再開始しない。
 const RESIZED_WAIT: Duration = Duration::from_millis(100);
 
-/// 1 つの取り込み対象（取得元か、その手前のメニュー）の WGC セッションと、届いた画像の読み出し。
+/// 1つのキャプチャー対象（キャプチャー元か、その手前のメニュー）の WGC セッションと、届いた画像の読み出し。
 struct Grab {
     direct: IDirect3DDevice,
     session: GraphicsCaptureSession,
@@ -636,12 +636,12 @@ struct Grab {
     /// 大きさが変わって画像を捨てた時刻。新しい大きさの画像が届けば `None`（[`RESIZED_WAIT`]）。
     resized: Option<Instant>,
     staging: Option<ID3D11Texture2D>,
-    /// 一時停止中に保持した最新フレーム（[`Session::skip`]）。プール内の 1 スロットを占有するが、残りの 1 スロットで次フレームを受信できる。
+    /// 一時停止中に保持した最新フレーム（[`Session::skip`]）。プール内の1スロットを占有するが、残りの1スロットで次フレームを受信できる。
     held: Option<::windows::Graphics::Capture::Direct3D11CaptureFrame>,
     ready: Arc<AtomicBool>,
 }
 
-/// 出ているメニュー 1 つの取り込み。
+/// 出ているメニュー1つのキャプチャー。
 struct Menu {
     hwnd: HWND,
     /// 取り込みを始められなかったメニューは `None`（出ている間は試し直さない）。
@@ -654,7 +654,7 @@ enum Backend {
     Wgc {
         grab: Grab,
         gpu: Gpu,
-        /// ランタイムの GPU へ渡す共有テクスチャ。渡せなければ `None`（読み戻す）。
+        /// ランタイムの GPU へ渡す共有テクスチャー。渡せなければ `None`（リードバックする）。
         ring: Option<share::Ring>,
         closed: Arc<AtomicBool>,
     },
@@ -729,7 +729,7 @@ impl Capture {
             RoInitialize(RO_INIT_MULTITHREADED)?;
         }
         let apartment = Apartment;
-        // 取り込みとポインタ入力の双方をデバイスピクセルで処理し、異なる DPI のモニター間でも座標を統一する
+        // キャプチャーとポインター入力の双方をデバイスピクセルで処理し、異なる DPI のモニター間でも座標を統一する
         unsafe {
             SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
         }
@@ -851,11 +851,11 @@ impl Grab {
             Ok(())
         }))?;
         let session = pool.CreateCaptureSession(&item)?;
-        // 既定では OS がリフレッシュレートより粗くフレームを間引く。毎 vsync でフレームを生成させ、FPS 上限はワーカー側で制御する
-        // （上限間隔を指定すると vsync の倍数に切り上げられ、143Hz モニターで 60fps を指定すると 48fps になる）。
+        // 既定では OS がリフレッシュレートより粗くフレームを間引く。毎 VSync でフレームを生成させ、FPS 上限はワーカー側で制御する
+        // （上限間隔を指定すると VSync の倍数に切り上げられ、143Hz モニターで 60fps を指定すると 48fps になる）。
         // Windows 11 24H2 より前にはこの API が存在しないため、失敗時は既定動作のまま続行する
         let _ = session.SetMinUpdateInterval(TimeSpan { Duration: 10_000 });
-        // カーソルはキャプチャ映像に含めず、上位レイヤーがポインタとして描画する（Windows 10 2004 より前ではこの設定は無効）
+        // カーソルはキャプチャー映像に含めず、上位レイヤーがポインターとして描画する（Windows 10 2004より前ではこの設定は無効）
         let _ = session.SetIsCursorCaptureEnabled(false);
         session.StartCapture()?;
         Ok(Self {
@@ -872,7 +872,7 @@ impl Grab {
         })
     }
 
-    /// 取り込みを今の大きさで開き直す。始めた直後には、中身が変わらないウィンドウの画像も届く。
+    /// キャプチャーを今の大きさで開き直す。始めた直後には、内容が変わらないウィンドウの画像も届く。
     fn restart(&mut self, gpu: &Gpu) -> Result<(), Error> {
         let new = Self::open(gpu, self.item.clone(), self.size, self.wake.clone())?;
         // 枠の設定（[`Self::window`]）を引き継ぐ。
@@ -907,7 +907,7 @@ impl Grab {
         if !self.ready.swap(false, Ordering::AcqRel) {
             return Ok(latest);
         }
-        // プール容量は 2 フレームのため、低 FPS や一時停止で蓄積された古いフレームを破棄し最新のみ保持する
+        // プール容量は2フレームのため、低 FPS や一時停止で蓄積された古いフレームを破棄し最新のみ保持する
         while let Some(newer) = self.next_frame()? {
             if let Some(older) = latest.replace(newer) {
                 older.Close()?;
@@ -916,7 +916,7 @@ impl Grab {
         Ok(latest)
     }
 
-    /// 新しい画像が届いていれば取り出す（[`Gpu::take`]）。画素は事前乗算アルファで、透明な所はそのまま透明になる。
+    /// 新しい画像が届いていれば取り出す（[`Gpu::take`]）。ピクセルは事前乗算アルファで、透明な所はそのまま透明になる。
     fn read(&mut self, gpu: &Gpu, ring: &mut Option<share::Ring>) -> Result<Option<Frame>, Error> {
         let Some(frame) = self.latest()? else {
             if self.resized.is_some_and(|at| at.elapsed() >= RESIZED_WAIT) {
@@ -1113,7 +1113,7 @@ impl Session for Capture {
                     image: None,
                 },
             };
-            // 読み出せなかったメニューは最後の画像のままにし、取得元の配信は止めない（閉じる途中のメニューは失敗しうる）。
+            // 読み出せなかったメニューは最後の画像のままにし、キャプチャー元のミラーリングは止めない（閉じる途中のメニューは失敗しうる）。
             if let Some(Ok(Some(frame))) = menu.grab.as_mut().map(|g| g.read(gpu, &mut None))
                 && let Pixels::Rgba(rgba) = frame.pixels
             {
@@ -1157,7 +1157,7 @@ impl Session for Capture {
     }
 
     fn stop_lending(&mut self) -> Result<bool, Error> {
-        // 中身が変わらない取得元でも次の画像が届くよう、取り込みを始め直す。
+        // 内容が変わらないキャプチャー元でも次の画像が届くよう、キャプチャーを再開始する。
         match &mut self.backend {
             Backend::Wgc {
                 grab, gpu, ring, ..
@@ -1198,7 +1198,7 @@ impl Session for Capture {
                 if elevated::held_back() {
                     elevated::request();
                 }
-                // 他ウィンドウへの誤入力を防止する。前面化できないクリックのみ破棄し、フレーム配信は継続する
+                // 他ウィンドウへの誤入力を防止する。前面化できないクリックのみ破棄し、フレームのミラーリングは継続する
                 return Ok(());
             };
             point
@@ -1208,7 +1208,7 @@ impl Session for Capture {
         self.mouse.send(touch.id, touch.phase, point, button)
     }
 
-    // マウスは 1 台なので、移動先の座標へ動かせば、ドラッグ＆ドロップは OS とアプリがそのまま行う。
+    // マウスは1台なので、移動先の座標へ動かせば、ドラッグ＆ドロップは OS とアプリがそのまま行う。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
         if touch.phase == TouchPhase::Up && self.mouse.pressed_by != Some(touch.id) {
             return Ok(());
@@ -1270,7 +1270,7 @@ impl Session for Capture {
                 logger::warn!("the dragged item has no file to hand over", pid = pid);
                 return Ok(());
             }
-            // 渡せなくても、配信は続ける。
+            // 渡せなくてもミラーリングは続ける。
             if let Err(error) = drop::post(window, &files) {
                 logger::warn!("cannot drop onto the game window", pid = pid, error = error);
             }
@@ -1402,19 +1402,19 @@ fn main_windows(candidates: &[u32]) -> Option<std::collections::HashMap<u32, (i6
 
 #[derive(Default)]
 struct MouseDevice {
-    // ponytail: Windows デスクトップはマウス 1 台として操作する。マルチタッチジェスチャーが必要になったらタッチ注入を併用する
+    // ponytail: Windows デスクトップはマウス1台として操作する。マルチタッチジェスチャーが必要になったらタッチ注入を併用する
     pressed_by: Option<u32>,
     /// 受理した押下の位置と、その点にあった最上位ウィンドウ。
     pressed_at: Option<(POINT, HWND)>,
     button: Option<Button>,
-    /// 受理した押下の番号（[`elevated::pressed`]）。預けた解放が、後の押下を離さないよう見分ける。
+    /// 受理した押下の番号（[`elevated::pressed`]）。預けた解放が、後の押下を離さないよう識別する。
     press: u64,
-    /// 1 ノッチ未満のホイール量の蓄積値（縦, 横）。
+    /// 1ノッチ未満のホイール量の蓄積値（縦, 横）。
     wheel: [f32; 2],
 }
 
 /// スティック入力量を蓄積し、送信可能なノッチ数（`WHEEL_DELTA` の倍数）を返す。
-/// 120 未満の量を整数除算で切り捨てるアプリが存在する（コンソールターミナル、Win32 スライダー等）。
+/// 120未満の量を整数除算で切り捨てるアプリが存在する（コンソールターミナル、Win32 スライダー等）。
 fn wheel_notches(acc: &mut f32, delta: f32) -> i32 {
     const WHEEL_DELTA: f32 = 120.0;
     let amount = delta * 40.0;
@@ -1523,7 +1523,7 @@ impl MouseDevice {
     }
 
     /// 遮断されている間に離す。移動も解放も届かないので、解放を預けてタスクビューを開かせ、開けたら Esc でドラッグを
-    /// 取り消して離させる。この配信の次の押下は待たずに受け付ける。
+    /// 取り消して離させる。このミラーリングの次の押下は待たずに受け付ける。
     fn hold_release(&mut self) {
         elevated::hold(
             Self::flags(self.button.unwrap_or(Button::Left)).1,
@@ -1603,7 +1603,7 @@ impl Drop for MouseDevice {
         if let Some(button) = self.button {
             let up = Self::flags(button).1;
             if elevated::blocked() {
-                // 終わった配信の後片付けなので、タスクビューは開かない。開くと、利用者が操作を移した次の配信の
+                // 終わったミラーリングのクリーンアップなので、タスクビューは開かない。開くと、ユーザーが操作を移した次のミラーリングの
                 // フォーカスを奪い、すべてのウィンドウを最小化することもある。今送っても捨てられるので、解放を預けて
                 // 次にタスクビューを開いたときに送らせる。
                 elevated::hold(up, self.press);
@@ -1624,7 +1624,7 @@ impl Drop for MouseDevice {
     }
 }
 
-/// Esc キーの押下（`flags` が 0）または解放（`KEYEVENTF_KEYUP`）。
+/// Esc キーの押下（`flags` が0）または解放（`KEYEVENTF_KEYUP`）。
 fn escape_key(flags: KEYBD_EVENT_FLAGS) -> INPUT {
     INPUT {
         r#type: INPUT_KEYBOARD,
@@ -1753,7 +1753,7 @@ mod tests {
         assert!(crate::launch("test.no-such-app").is_err());
     }
 
-    /// 中身が変わらないウィンドウを開き、`run` を呼んで閉じる。`run` の 2 つ目の引数は、ウィンドウのメッセージを処理して少し待つ。
+    /// 内容が変わらないウィンドウを開き、`run` を呼んで閉じる。`run` の2つ目の引数は、ウィンドウのメッセージを処理して少し待つ。
     fn with_still_window(run: impl FnOnce(HWND, &dyn Fn())) {
         // SAFETY: このスレッドで開いたウィンドウを、このスレッドで動かして閉じる。
         unsafe {
@@ -1782,7 +1782,7 @@ mod tests {
                 std::thread::sleep(Duration::from_millis(5));
             };
             let _ = ShowWindow(hwnd, SW_SHOWNOACTIVATE);
-            // 開いたときの描画が終わり、中身が変わらなくなるまで待つ（描画が残っていると、その画像が届いてしまう）。
+            // 開いたときの描画が終わり、内容が変わらなくなるまで待つ（描画が残っていると、その画像が届いてしまう）。
             let shown = Instant::now();
             while shown.elapsed() < Duration::from_millis(500) {
                 pump();
@@ -1810,7 +1810,7 @@ mod tests {
         }
     }
 
-    /// 取り込みを始めた後に大きさが変わっても、中身の変わらないウィンドウの画像が届く（捨てた画像の次が来なければ開き直す）。
+    /// キャプチャーを始めた後に大きさが変わっても、内容の変わらないウィンドウの画像が届く（捨てた画像の次が来なければ開き直す）。
     #[test]
     #[ignore = "opens a real window"]
     fn a_still_window_is_captured_after_its_size_changed() {
@@ -1831,8 +1831,8 @@ mod tests {
         });
     }
 
-    /// 共有テクスチャで渡した画像が、別のデバイスから見て、読み戻した画像と一致する。渡した先が返した後は同じテクスチャを
-    /// 使い回し、返すまでは書き換えない。
+    /// 共有テクスチャーで渡した画像が、別のデバイスから見てリードバックした画像と一致する。渡した先が返した後は同じテクスチャーを
+    /// 再利用し、返すまでは書き換えない。
     #[test]
     #[ignore = "opens a real window"]
     fn a_shared_image_is_the_one_read_back() {
@@ -1912,7 +1912,7 @@ mod tests {
         });
     }
 
-    /// 共有テクスチャの画像を断られたら、中身が変わらない取得元でも、同じ大きさの画像を RGBA で渡し直す。
+    /// 共有テクスチャーの画像を断られたら、内容が変わらないキャプチャー元でも、同じ大きさの画像を RGBA で渡し直す。
     fn a_rejected_image_is_read_back(source: Source, method: MonitorCapture, pump: &dyn Fn()) {
         let import = pixels::ImportFormats {
             gpu: share::luid(&Gpu::new(None).unwrap()),

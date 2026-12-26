@@ -2,7 +2,7 @@ import { useSyncExternalStore } from "react";
 
 import type { OsId } from "@/ui/osLogos";
 
-/** ドキュメントで内容が分岐する 4 つの環境軸 */
+/** ドキュメントで内容が分岐する4つの環境軸 */
 export const ENV_AXES = ["os", "wm", "runtime", "device"] as const;
 export type EnvAxis = (typeof ENV_AXES)[number];
 

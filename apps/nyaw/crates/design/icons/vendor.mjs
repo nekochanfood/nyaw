@@ -1,6 +1,6 @@
-// Phosphor Icons (@phosphor-icons/core, MIT) の SVG を、ウェイトごとの 1 ファイルにまとめ直す。
-// 使い方: node icons/vendor.mjs <展開した @phosphor-icons/core のディレクトリ>
-// 1 行 = `名前<TAB>d<TAB>d...`。`~` で始まる d は duotone の薄い面（opacity 0.2）。
+// Phosphor Icons (@phosphor-icons/core, MIT) の SVG を、ウェイトごとの1ファイルにまとめる。
+// 使い方: node icons/vendor.mjs <展開した @phosphor-icons/core のディレクトリー>
+// 1行 = `名前<TAB>d<TAB>d...`。`~` で始まる d は duotone の薄い面（opacity 0.2）。
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

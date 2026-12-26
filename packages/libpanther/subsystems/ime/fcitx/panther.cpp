@@ -1,14 +1,14 @@
-// fcitx5 のアドオン。候補の字と説明を、分けたまま D-Bus のシグナルで知らせる。
+// fcitx5 のアドオン。候補の字と説明を、分けたまま D-Bus のシグナルで通知する。
 //
-// fcitx5 の入力コンテキスト（dbusfrontend）は、候補の字と説明をつなげた 1 つの文字列で送る（`textWithComment`）。説明の形は
+// fcitx5 の入力コンテキスト（`dbusfrontend`）は、候補の字と説明をつなげた1つの文字列で送る（`textWithComment`）。説明の形は
 // エンジンごとに違い、字にも空白や角かっこが入るので、つながった文字列からは分けられない。fcitx5 の中では、候補は字と説明を
 // 別々に持っている。このアドオンは、候補の表示を更新するたびに、候補ごとの字・説明・間に空白を挟むかを送る。
 //
-// シグナル: パス `/candidates`、インターフェース `panther.Candidates`、名前 `Update`、中身 `a(ssb)`。並びは dbusfrontend が
-// 送る候補と同じ（仮の候補は飛ばす）。dbus モジュールの接続から送るので、同じ更新の候補の表示より後には届かない。
+// シグナル: パス `/candidates`、インターフェース `panther.Candidates`、名前 `Update`、内容 `a(ssb)`。並びは `dbusfrontend` が
+// 送る候補と同じ（仮の候補はスキップする）。D-Bus モジュールの接続から送るので、同じ更新の候補の表示より後には届かない。
 // 受け取る側は、字・空白・説明をつないだものが、届いた候補の文字列と一致するときだけ分ける。
 //
-// 候補の説明（`CandidateWord::comment`）は fcitx5 5.1.9 からある（それより前の版では作らない。build.rs）。間に空白を
+// 候補の説明（`CandidateWord::comment`）は fcitx5 5.1.9 からある（それより前のバージョンでは作らない。`build.rs`）。間に空白を
 // 挟むかの指定（`spaceBetweenComment`）は 5.1.20 からで、それより前の dbusfrontend はいつも空白を挟む。build.rs は、
 // 5.1.20 以上なら `PANTHER_SPACE_BETWEEN_COMMENT` を定める。
 

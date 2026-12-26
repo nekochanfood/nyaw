@@ -9,8 +9,8 @@ use kernel::wm::agent::Enabled;
 
 pub use kernel::wm::agent::State;
 
-/// 状態を確認し直す間隔。利用者が GNOME の側で拡張を有効にしたり無効にしたりしても、表示が追いつくようにする
-/// （確認は別スレッドで行い、この画面を描いているあいだだけ行う）。
+/// 状態を再確認する間隔。ユーザーが GNOME 側で拡張を有効・無効にしても表示が追いつくようにする
+/// （確認は別スレッドで行い、この画面を描画している間だけ行う）。
 const RECHECK: Duration = Duration::from_secs(5);
 
 /// 導入の操作の結果。
@@ -18,7 +18,7 @@ const RECHECK: Duration = Duration::from_secs(5);
 pub enum Outcome {
     /// 置いて、有効にした。ログインし直すと動く。
     Done,
-    /// 利用者が、ユーザーの拡張をすべて無効にしている。
+    /// ユーザーが、ユーザー拡張をすべて無効にしている。
     UserExtensionsDisabled,
     /// 置いたが、有効にできなかった。
     Unavailable,
@@ -40,7 +40,7 @@ pub struct Snapshot {
 /// ゲームへ送るために、拡張が足りないときの案内。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Missing {
-    /// 拡張が置かれていないか、置いてある古い版が動いていない。設定から入れる。
+    /// 拡張が置かれていないか、配置済みの古いバージョンが動いていない。設定から入れる。
     NotInstalled,
     /// 置いてあるが、有効になっていない。設定から有効にする。
     NotEnabled,
@@ -80,8 +80,8 @@ pub fn snapshot(cx: &mut App) -> Snapshot {
     snapshot
 }
 
-/// ゲームへ送れない理由が、拡張にあるか。GNOME で、使える拡張が動いていないときだけ `Some`（古い版でも、
-/// 動いていれば送れるので、案内しない）。確認が終わるまでは `None`。
+/// ゲームへ送れない理由が拡張にあるか。GNOME で使える拡張が動いていないときだけ `Some`（古いバージョンでも
+/// 動いていれば送れるので案内しない）。確認が終わるまでは `None`。
 pub fn missing(cx: &mut App) -> Option<Missing> {
     match snapshot(cx).state? {
         State::NotInstalled | State::Outdated { running: false } => Some(Missing::NotInstalled),
@@ -177,7 +177,7 @@ mod tests {
             (None, None),
             (Some(State::NotApplicable), None),
             (Some(State::Running), None),
-            // 古い版でも、動いていれば送れる。動いていなければ、入れ直すまで送れない。
+            // 古いバージョンでも動いていれば送れる。動いていなければ再インストールするまで送れない。
             (Some(State::Outdated { running: true }), None),
             (
                 Some(State::Outdated { running: false }),

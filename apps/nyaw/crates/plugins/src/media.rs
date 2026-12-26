@@ -1,6 +1,6 @@
-//! 再生中のメディアの API（`nyaw.media`。`media` の権限）と、`ui.image` に出す画像。
-//! プラグインは描画とハンドラの中で読み、操作を頼む。ホストは呼ぶ前に今の状態を渡し（[`Snapshot`]）、呼んだ後に頼まれた
-//! 操作を行う（[`Call`]）。VM の中からは `App` に触れないため。
+//! 再生中のメディアの API（`nyaw.media`。`media` 権限）と、`ui.image` に表示する画像。
+//! プラグインは描画とハンドラーの中で読み込み、操作を要求する。ホストは呼び出し前に現在の状態を渡し（[`Snapshot`]）、呼び出し後に
+//! 要求された操作を実行する（[`Call`]）。VM 内からは `App` に触れられないため。
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -18,7 +18,7 @@ use crate::vm::{Shared, Vm};
 
 /// `nyaw.media` を使う権限。
 pub const PERMISSION: &str = "media";
-/// 1 回の呼び出しで頼める `nyaw.media` の操作の数。
+/// 1回の呼び出しで要求できる `nyaw.media` の操作数。
 const MEDIA_CALLS: usize = 8;
 
 /// プラグインに見せる、呼んだ時点の再生中のメディア。
@@ -27,11 +27,11 @@ pub struct Snapshot {
     pub now: Arc<media::NowPlaying>,
     /// 呼んだ時点の再生位置（[`media::NowPlaying::position_now`]）。
     pub position: Duration,
-    /// アプリのウィンドウを開けるか（ウィンドウがあるか、プレイヤーに前面化を頼める）。
+    /// アプリのウィンドウを開けるか（ウィンドウがあるか、プレイヤーに前面化を要求できる）。
     pub can_open: bool,
 }
 
-/// プラグインが頼んだ操作。
+/// プラグインが要求した操作。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Call {
     Command(media::Command),
@@ -55,7 +55,7 @@ pub(crate) fn install(vm: &Vm, nyaw: &Table, permissions: &[String]) -> mlua::Re
 }
 
 impl Vm {
-    /// `nyaw.media`: 再生中のメディアを読み、操作を頼む（操作は呼び終えてからホストが行う）。
+    /// `nyaw.media`: 再生中のメディアを読み、操作を要求する（操作は呼び出し終了後にホストが実行する）。
     fn media(&self) -> mlua::Result<Table> {
         use media::Command;
         let lua = &self.lua;
@@ -90,7 +90,7 @@ impl Vm {
                 Ok(Value::Table(t))
             })?,
         )?;
-        // 1 回の呼び出しで頼める操作は MEDIA_CALLS 件まで（超えるとエラー）。
+        // 1回の呼び出しで要求できる操作は `MEDIA_CALLS` 件まで（超過するとエラー）。
         let push = |shared: &Rc<Shared>, call: Call| {
             let mut calls = shared.media.calls.borrow_mut();
             if calls.len() >= MEDIA_CALLS {
@@ -137,8 +137,8 @@ impl Vm {
         Ok(media)
     }
 
-    /// 次の呼び出しで `nyaw.media.current` が返す、再生中のメディア。呼び出しの前に呼び、前の呼び出し（読み込みを含む）で
-    /// 頼まれて残った操作を捨てる。操作は、頼んだ呼び出しのものとして扱うためである。
+    /// 次の呼び出しで `nyaw.media.current` が返す再生中のメディア。呼び出し前に設定し、前の呼び出し（読み込みを含む）で
+    /// 要求されて残った操作を破棄する。操作は要求元の呼び出しのものとして扱うためである。
     pub fn set_media(&self, media: Option<Snapshot>) {
         *self.shared.media.now.borrow_mut() = media;
         self.shared.media.calls.borrow_mut().clear();
@@ -155,8 +155,8 @@ pub struct AppWindow {
     pub icon: Option<Arc<RenderImage>>,
 }
 
-/// 再生中のアプリのウィンドウを探して開く処理。ウィンドウの配信はダッシュボードが持つので、ダッシュボードが入れる
-/// （[`set_apps`]）。入っていなければ、ウィンドウは無いものとし、開くときはプレイヤーに前面化を頼む。
+/// 再生中のアプリのウィンドウを探して開く処理。ウィンドウのミラーリングはダッシュボードが持つため、ダッシュボードが登録する
+/// （[`set_apps`]）。未登録ならウィンドウは無いものとし、開くときはプレイヤーに前面化を要求する。
 pub trait MediaApps {
     /// `app` のウィンドウ。
     fn window(&self, app: &media::App, cx: &mut App) -> Option<AppWindow>;
@@ -216,7 +216,7 @@ fn snapshot(cx: &mut App) -> Option<Snapshot> {
     })
 }
 
-/// プレイヤーが受け付けると示した操作だけを通す（ダッシュボードの画面が出すのと同じ範囲）。シークは曲の長さに収める。
+/// プレイヤーが受け付けると示した操作のみを通す（ダッシュボードの画面が表示するのと同じ範囲）。シークは曲の再生時間に収める。
 fn allowed(command: media::Command, m: &media::NowPlaying) -> Option<media::Command> {
     use media::Command::*;
     let c = &m.controls;
@@ -230,9 +230,9 @@ fn allowed(command: media::Command, m: &media::NowPlaying) -> Option<media::Comm
     }
 }
 
-/// メディアの操作を、今の再生中のメディアで確かめてから送る。押した後に曲や受け付ける操作が替わっていれば、
-/// 今の状態に合わせる（できない操作は送らず、シークは今の曲の長さに収める）。`session` は操作を見せたときのセッションで、
-/// 替わっていれば送らない。ダッシュボードの再生中の画面も使う。
+/// メディアの操作を現在の再生中のメディアで確認してから送信する。押下後に曲や受け付ける操作が変わっていれば、
+/// 現在の状態に合わせる（不可能な操作は送らず、シークは現在の曲の再生時間に収める）。`session` は操作を表示したときのセッションで、
+/// 変わっていれば送らない。ダッシュボードの再生中の画面からも使用する。
 pub fn send(session: &media::Session, command: media::Command, cx: &mut App) {
     if let Some(m) = now(cx).filter(|m| m.session == *session)
         && let Some(command) = allowed(command, &m)
@@ -241,7 +241,7 @@ pub fn send(session: &media::Session, command: media::Command, cx: &mut App) {
     }
 }
 
-/// 頼まれた操作を行う。`from` は操作したページのパネル（タイマーからなら `None`）。
+/// 要求された操作を実行する。`from` は操作したページのパネル（タイマーからなら `None`）。
 pub(crate) fn dispatch(calls: Vec<Call>, from: Option<PanelId>, cx: &mut App) {
     for call in calls {
         match call {
@@ -263,8 +263,8 @@ pub(crate) fn dispatch(calls: Vec<Call>, from: Option<PanelId>, cx: &mut App) {
     }
 }
 
-/// 画像を GPUI の画像にしたもの。元の画像が替わったときだけ作り直す。元の画像を持っておき、同じものかを `Arc` で比べる
-/// （位置だけを覚えると、元の画像が解放された後に同じ位置に置かれた別の画像を、同じものと見なしてしまう）。
+/// 画像を GPUI の画像に変換したもの。元画像が変わったときのみ再生成する。元画像を保持しておき、同一性を `Arc` で比較する
+/// （アドレスのみを保持すると、元画像が解放された後に同じ領域に配置された別画像を同一と誤認してしまう）。
 #[derive(Default)]
 struct Cache {
     sources: [Option<Arc<[u8]>>; 3],

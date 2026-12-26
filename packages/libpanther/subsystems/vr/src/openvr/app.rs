@@ -70,7 +70,7 @@ impl App {
         app
     }
 
-    /// 実行中のシーンのアプリのプロセス ID（無ければ SteamVR は 0 を返す）。
+    /// 実行中のシーンアプリのプロセス ID（無ければ SteamVR は0を返す）。
     pub fn scene_app(&self) -> Option<u32> {
         let pid = unsafe { f((*self.table).GetCurrentSceneProcessId)() };
         (pid != 0).then_some(pid)
@@ -178,7 +178,7 @@ mod tests {
     /// 切り替えたらすぐスイッチに出る（SteamVR が直後に前の値を返しても）。切り替えに失敗したら前の値のまま。
     #[test]
     fn switching_shows_at_once_though_steamvr_still_reads_the_old_value() {
-        // 関数ポインタの Option はゼロで None になる（呼ばない関数は空のまま）。
+        // 関数ポインターの `Option` はゼロで `None` になる（呼ばない関数は未設定のまま）。
         let mut table: sys::VR_IVRApplications_FnTable = unsafe { std::mem::zeroed() };
         table.IsApplicationInstalled = Some(yes);
         table.IdentifyApplication = Some(identify);

@@ -36,7 +36,7 @@ use windows::{
 
 use super::{Backend, Image, Plan, Raw, decode};
 
-/// Windows 時刻（1601 年基点、100ns 単位）と UNIX 時刻の差分（100ns 単位）。
+/// Windows 時刻（1601年基点、100ns 単位）と UNIX 時刻の差分（100ns 単位）。
 const EPOCH_DIFF: i64 = 116_444_736_000_000_000;
 
 pub(crate) struct Listener {
@@ -77,7 +77,7 @@ impl Listener {
             .or_insert_with(|| registered(app).or_else(|| shortcut(app)))
     }
 
-    /// 通知 `id` のアプリのロゴ（画像のファイルの中身）。ストアのアプリの通知だけが持つ。
+    /// 通知 `id` のアプリのロゴ（画像のファイルの内容）。ストアのアプリの通知だけが持つ。
     fn logo(&mut self, id: u32) -> Option<Vec<u8>> {
         let logo = self
             .notes
@@ -244,7 +244,7 @@ fn invoke(clsid: GUID, app: &str, args: &str) -> windows::core::Result<()> {
 /// 通知の元の XML（トーストの XML）から、本文を押したときとボタンを押したときにすることを読む。`invoke` はアプリが通知の
 /// 受け口を持っているか（無ければ引数を渡せないので、本文はアプリを開くだけ・引数で動くボタンは出さない）。
 /// 右クリックのメニュー（`placement`）・文字を打つ欄の横のボタン（`hint-inputId`）・OS のボタン（`system`）・
-/// ウェブ以外の URL は出さない（URL は確かめてから開く決まりで、`http` / `https` しか開けない）。
+/// ウェブ以外の URL は出さない（URL は確認してから開く決まりで、`http` / `https` しか開けない）。
 fn parse(xml: &str, invoke: bool) -> (Plan, Vec<(String, Plan)>) {
     let Ok(doc) = roxmltree::Document::parse(xml.trim_start_matches('\u{feff}')) else {
         return (Plan::Launch, Vec::new());
@@ -276,13 +276,13 @@ fn parse(xml: &str, invoke: bool) -> (Plan, Vec<(String, Plan)>) {
     (launch, actions)
 }
 
-/// ブラウザで開く URL か。
+/// ブラウザーで開く URL か。
 fn web(url: &str) -> bool {
     let scheme = url.split_once(':').map_or("", |(s, _)| s);
     scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
 }
 
-/// レジストリに登録された通知アクティベーター（`AppUserModelId\<ID>\CustomActivator`。Firefox・Office 等）。
+/// レジストリーに登録された通知アクティベーター（`AppUserModelId\<ID>\CustomActivator`。Firefox・Office 等）。
 fn registered(app: &str) -> Option<GUID> {
     let key = HSTRING::from(format!("AppUserModelId\\{app}"));
     let mut buf = [0u16; 64];
@@ -304,7 +304,7 @@ fn registered(app: &str) -> Option<GUID> {
 }
 
 /// スタートメニューのショートカット（.lnk）に記録された通知アクティベーター（`System.AppUserModel.ToastActivatorCLSID`。
-/// Chrome・Edge・Discord 等）。スタートメニューの項目（`shell:AppsFolder`）には格納されないため、ショートカットファイルを検索する。
+/// Chrome・Edge・Discord 等）。スタートメニューの項目（`shell:AppsFolder`）には保存されないため、ショートカットファイルを検索する。
 /// シェルは STA で読み込むため、呼び出し側スレッドに依存しないよう別スレッドで実行する。結果はアプリごとにキャッシュする（[`Listener::activator`]）。
 fn shortcut(app: &str) -> Option<GUID> {
     std::thread::scope(|s| {
@@ -493,9 +493,9 @@ mod tests {
         }
     }
 
-    /// 押下が OS と同一経路でアプリの通知アクティベーター（COM ローカルサーバー）に到達する: レジストリの
+    /// 押下が OS と同一経路でアプリの通知アクティベーター（COM ローカルサーバー）に到達する: レジストリーの
     /// `AppUserModelId\<ID>\CustomActivator` からアクティベーターを解決し、AppUserModelId と通知引数を渡す。
-    /// アクティベーターはこのプロセスに登録し（`CoRegisterClassObject`）、レジストリには一時キーを HKCU に作成・削除する。
+    /// アクティベーターはこのプロセスに登録し（`CoRegisterClassObject`）、レジストリーには一時キーを HKCU に作成・削除する。
     #[test]
     fn a_click_reaches_the_apps_activator() {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };

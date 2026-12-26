@@ -13,7 +13,7 @@ use gpui::{
 
 /// 開ききったときに、内容が下がる量（px）。
 pub(crate) const HEIGHT: f32 = 112.0;
-/// 入力がこれだけ途切れると、止まったとみなす（ホイールとスティックに離す合図は無い）。
+/// 入力がこれだけ途切れると、止まったとみなす（ホイールとスティックに離すシグナルは無い）。
 const IDLE: Duration = Duration::from_millis(150);
 
 #[derive(Clone, Copy)]
@@ -28,7 +28,7 @@ struct State {
     passed: bool,
 }
 
-/// 1 画面ぶんの開き具合。複製は同じ値を指す（[`ScrollHandle`] と同じ）。
+/// 1画面ぶんの開き具合。複製は同じ値を指す（[`ScrollHandle`] と同じ）。
 #[derive(Clone)]
 pub(crate) struct Hero(Rc<Cell<State>>);
 
@@ -68,7 +68,7 @@ impl Hero {
         self.0.get().open.at(drive::now()).0
     }
 
-    /// 描くたびに呼ぶ。止まっていれば近いほうへ寄せ、動いている間は描き直しを頼む。返す値は [`Self::open`]。
+    /// 描画するたびに呼ぶ。止まっていれば近いほうへ寄せ、動いている間は再描画を要求する。返す値は [`Self::open`]。
     pub(crate) fn tick(&self, window: &mut Window, cx: &mut App) -> f32 {
         let mut s = self.0.get();
         let now = drive::now();
@@ -93,8 +93,8 @@ impl Hero {
         open
     }
 
-    /// ホイールと指のスライドの受け口。`scroll` は内容のスクロール位置。gpui は後に描いたものから入力を渡すので、
-    /// `inner` は内容より先に受け取る所（スクロールする要素の子か、一覧の後ろ）に、もう 1 つは画面全体の一番後ろに置く
+    /// ホイールと指のスライドの受け口。`scroll` は内容のスクロール位置。GPUI は後に描いたものから入力を渡すので、
+    /// `inner` は内容より先に受け取る所（スクロールする要素の子か、一覧の後ろ）に、もう1つは画面全体の一番後ろに置く
     /// （見出しなど、内容の外を指しているとき用）。
     pub(crate) fn receiver(
         &self,
@@ -158,7 +158,7 @@ impl Hero {
                 scroll.set_offset(point(at.x, at.y + px(rest)));
             }
         }
-        // 指を離したら、寄せ始めるために描き直す。
+        // 指を離したら、寄せ始めるために再描画する。
         let released = was_touching && !s.touching && s.moved.is_some();
         let used = pulled.is_some() || released;
         s.passed = inner && !used;

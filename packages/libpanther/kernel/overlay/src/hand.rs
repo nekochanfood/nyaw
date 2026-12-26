@@ -1,20 +1,20 @@
-//! 手ごとの入力: レーザーのヒット判定とポインタイベント、手ブレ抑え、パネルを掴んで動かす・大きさを変える。
+//! 手ごとの入力: レーザーの交差判定とポインターイベント、手ブレ抑制、パネルのグラブ移動・リサイズ。
 
 use super::*;
 
-/// トリガーを引き切る直前（押下になる直前）の手ブレ抑え。引き始めからこれへ向けて強める。
-/// 押下と判定される前の、トリガーを引く動きでクリック位置がずれないように（押した後は [`CLICK_SLOP`]）。
+/// トリガーを引き切る直前（押下になる直前）の手ブレ抑制。引き始めからこれへ向けて強める。
+/// 押下判定前のトリガー操作でクリック位置がずれないようにする（押した後は [`CLICK_SLOP`]）。
 const TRIGGER_STEADY: f32 = 0.97;
-/// 掴み中のスティックを倒し切ったとき、距離が変わる速さ（m/s。距離によらず一定）と、効き始める倒し量。
+/// グラブ中のスティックを倒し切ったとき、距離が変わる速さ（m/s。距離によらず一定）と、効き始める倒し量。
 const PUSH: f32 = 2.0;
 const PUSH_DEADZONE: f32 = 0.2;
-/// 掴んだパネルを手から離せる距離（m）。
+/// グラブしたパネルを手から離せる距離（m）。
 const GRAB_MIN: f32 = 0.15;
 const GRAB_MAX: f32 = 10.0;
-/// 掴み中にトリガーを押しながら手を 1m 前へ出したときの拡大率の指数（e^SCALE_RATE 倍）。後ろへ引くと縮む。
+/// グラブ中にトリガーを押しながら手を 1m 前へ出したときの拡大率の指数（`e^SCALE_RATE` 倍）。後ろへ引くと縮む。
 const SCALE_RATE: f32 = 3.0;
-/// 掴み中の拡大縮小の入力（`ControllerState::resize`）を倒し切ったときの、1 tick あたりの拡大率の指数。
-// ponytail: tick 単位なので速さはフレームレート次第（90Hz で毎秒約 2.5 倍）。テスト用の入力なので時間では割らない。
+/// グラブ中の拡大縮小入力（`ControllerState::resize`）を倒し切ったときの、1 tick あたりの拡大率の指数。
+// ponytail: tick 単位なので速さはフレームレート次第（90Hz で毎秒約 2.5倍）。テスト用の入力なので時間では割らない。
 const RESIZE_STEP: f32 = 0.01;
 /// パネルの幅の範囲（m。等倍の空間の値。手の空間では縮尺を掛ける）。
 pub(crate) const SCALE_MIN: f32 = 0.05;
@@ -55,7 +55,7 @@ impl Overlay {
                 q.slerp(c.aim.orientation, 1.0 - s)
             }),
         );
-        // 運んでいるものの表示は、掴んだパネルと同じく、コントローラの少し前に置いて頭を向け、なめらかに追う。
+        // 運んでいるものの表示は、グラブしたパネルと同じく、コントローラーの少し前に置いて頭を向け、滑らかに追従する。
         st.drag_pose = st.carry.map(|carry| {
             let at = aim.transform_point(Vec3::NEG_Z * carry.distance);
             let target = Pose::new(
@@ -81,8 +81,8 @@ impl Overlay {
         st.menu = c.menu;
         st.corner = None;
 
-        // 角を掴んでいる間は、レーザーが面に当たる点に合わせて大きさを決める（パネルは動かさない）。
-        // 解像度は離したときに変える。それまでは代わりの板だけが伸び縮みする（place_stand_ins）。
+        // 角をグラブしている間は、レーザーの交点に合わせてサイズを決める（パネルは動かさない）。
+        // 解像度はリリース時に変更する。それまでは代替プレートのみが伸縮する（`place_stand_ins`）。
         if let Some(mut s) = st.stretch {
             let p = &mut self.panels[s.panel];
             if c.grab && !p.closed && !p.hidden {
@@ -98,7 +98,7 @@ impl Overlay {
                 return;
             }
             st.stretch = None;
-            // 新しい大きさの絵が届くまで、代わりの板を出したままにする。
+            // 新しいサイズの画像が届くまで、代替プレートを表示したままにする。
             let before = p.surface.texture_size();
             if s.commit(p)
                 && let Some(stand_in) = self.stand_ins.get_mut(&s.panel)
@@ -143,7 +143,7 @@ impl Overlay {
                     width
                 };
                 if width != p.size.x {
-                    // 基準は中身の決まった点（キーボードのホームポジション）なので、大きさに合わせて動かす。
+                    // 基準はコンテンツ上の決まった点（キーボードのホームポジション）なので、サイズに合わせて動かす。
                     if let Some(anchor) = &mut p.grab_anchor {
                         let before = anchor.inverse();
                         anchor.position *= width / p.size.x;
@@ -164,16 +164,16 @@ impl Overlay {
                 }
                 let new_len = new_len.clamp(GRAB_MIN, GRAB_MAX);
                 offset.position += Vec3::NEG_Z * (new_len - len);
-                // 掴んでいる途中で掴み方が変わった（手に取り付けた・外した、指定を変えた）ら、今の姿勢から持ち直す
-                // （掴み始めの相対回転へ跳ねず、跳ねた姿勢が離したときの取り付けオフセットにもならない）。
+                // グラブ途中で向き合わせの方式が変わった（手へのアタッチ / デタッチ、設定変更）ら、今の姿勢から持ち直す
+                // （グラブ開始時の相対回転へ跳ねず、跳ねた姿勢がリリース時のアタッチオフセットにもならない）。
                 let faces = p.grab_faces_hmd();
                 if faces != st.facing {
                     st.facing = faces;
                     offset = aim.inverse() * (p.pose * pivot.inverse());
                 }
                 st.dragging = Some((id, offset, new_len, pivot, resize));
-                // 頭へ向ける掴み方（[`Panel::grab_faces_hmd`]）なら手に付いて動き頭の方を向く（頭を傾けてもパネルは水平にスナップし、
-                // 寝転がっている間は首の傾きに付いてくる）。無効なら HMD を考慮せず掴んでいるコントローラの位置と回転にだけ従う。
+                // 頭へ向けるグラブ方式（[`Panel::grab_faces_hmd`]）なら手に付いて動き頭の方を向く（頭を傾けてもパネルは水平にスナップし、
+                // 寝転がっている間は首の傾きに追従する）。無効なら HMD を考慮せずグラブ中のコントローラーの位置と回転にのみ従う。
                 let at = aim.transform_point(offset.position);
                 let target = if faces {
                     let reference = p.pose * pivot.inverse();
@@ -186,8 +186,8 @@ impl Overlay {
                     (aim * offset) * pivot
                 };
                 let animated = !self.reduced_motion;
-                // 親の面に吸い付く子は、面の近くでは面に沿って動かす。大きさを変えている間は変えない。
-                // 面の処理はパネルの中心を置くので、グラブ基準の点ではなく、目標の姿勢の中心を渡す。
+                // 親の面に吸着する子は、面の近くでは面に沿って動かす。サイズ変更中は変更しない。
+                // 面の処理はパネル中心を配置するため、グラブ基準点ではなく目標姿勢の中心を渡す。
                 let parent = self.panels[id].parent.filter(|q| q.surface && !resizing);
                 let attached = parent.and_then(|q| {
                     surface::on_surface(
@@ -205,7 +205,7 @@ impl Overlay {
                     } else {
                         want
                     };
-                    // 吸い付いた時点で、掴んでいる点を面の上に合わせ直す（手前へ引いた量をここから測る）。
+                    // 吸着した時点で、グラブ点を面上に合わせ直す（手前へ引いた量をここから計測する）。
                     if st.surface.is_none() {
                         let len = aim.position.distance(want.position);
                         // 掴み始め・持ち直しと同じく、グラブ基準の姿勢で持つ（離れた後に基準の回転が足されない）。
@@ -227,7 +227,7 @@ impl Overlay {
                     st.drawn = Some(aim.orientation);
                     return;
                 }
-                // 差し込まれた操作が置き場所を決めなければ、手に付いて動く。
+                // 差し込まれたジェスチャーが配置先を決めなければ、手に付いて動く。
                 let direct = st.direct;
                 let steer = self.steer(Drag {
                     hand: c.hand,
@@ -249,7 +249,7 @@ impl Overlay {
                     let offset = aim.inverse() * held;
                     st.dragging = Some((id, offset, new_len, pivot, resize));
                 }
-                // 取り付け先から届く範囲の外へは出さない。
+                // アタッチ先から届く範囲の外へは出さない。
                 if let (Some(reach), Some((device, _))) = (p.reach, &p.attached)
                     && let Some(dp) = frame.pose(device)
                 {
@@ -270,7 +270,7 @@ impl Overlay {
             st.surface = None;
             st.steer = None;
             self.released.push((c.hand, id));
-            // 取り付け中なら、離した位置を新しいオフセットにする。
+            // アタッチ中なら、リリース位置を新しいオフセットにする。
             for q in std::iter::once(id).chain(carried(&self.panels, id)) {
                 let p = &mut self.panels[q];
                 if let Some((device, offset)) = &mut p.attached
@@ -284,12 +284,12 @@ impl Overlay {
             }
         }
 
-        // キャプチャが有効なら、押している間は押したパネルの面を指し続ける（はみ出しても離すまでそのパネルへ送る）。
-        // 離したフレームも押していたパネルへ送り、Up を届ける。ドラッグ＆ドロップでほかのパネルへ運ぶときは外す（release_capture）。
+        // キャプチャーが有効なら、押下中は押したパネルの面を指し続ける（はみ出してもリリースまでそのパネルへ送る）。
+        // リリースフレームも押していたパネルへ送り、`Up` を配送する。ドラッグ＆ドロップで他パネルへ運ぶときは解除する（`release_capture`）。
         let captured = st
             .hover
             .filter(|&id| {
-                // つまみをつかんでいる間（レーザーを隠している間）も固定し、ほかのパネルが反応しないようにする。
+                // スライダーのつまみをドラッグ中（レーザーを隠している間）も固定し、他パネルが反応しないようにする。
                 (self.capture || self.panels[id].capture || st.hide_laser)
                     && !st.free
                     && st.select
@@ -297,8 +297,8 @@ impl Overlay {
                     && !self.panels[id].hidden
             })
             .and_then(|id| plane_hit(&self.panels[id], &aim).map(|(pos, t)| (id, pos, t)));
-        // そうでなければ、レーザー上で最も近いパネル。この手のコントローラに付いているもの（手に持ったパネルとその子・
-        // ナビゲーションバー）は指さない（レーザーと一緒に動くので指しても意味が無く、根元の近くで誤って当たる）。
+        // そうでなければ、レーザー上で最も近いパネル。この手のコントローラーにアタッチされたもの（手に持ったパネルとその子・
+        // ナビゲーションバー）は指さない（レーザーと一緒に動くため意味がなく、根元付近で誤って交差する）。
         let own = Device::Controller(c.hand);
         let hit = captured.or_else(|| {
             self.present
@@ -331,8 +331,8 @@ impl Overlay {
                 }
             }
         }
-        // キャプチャするパネルを押したまま、別のキャプチャするパネルを指しているか。取得元の面より手前か、取得元の面を
-        // 外れていれば、レーザーとカーソルはそちらに出す（入力は押したパネルへ送り続ける）。
+        // キャプチャーするパネルを押したまま、別のキャプチャーするパネルを指しているか。キャプチャー元の面より手前か、
+        // 外れていれば、レーザーとポインターはそちらに表示する（入力は押したパネルへ送り続ける）。
         let over = captured
             .filter(|&(from, ..)| self.panels[from].capture)
             .and_then(|(from, pos, t)| {
@@ -369,8 +369,8 @@ impl Overlay {
             hit: Some((id, aim.position + aim.forward() * t)),
         });
         st.drawn = st.ray.map(|r| r.aim.orientation);
-        // 角で大きさを変えられるパネルなら、指している角を覚える（線を出し、掴めば大きさを変える）。
-        // トリガーを押している間（中身をドラッグしている間）は出さない。
+        // 角でリサイズ可能なパネルなら、指している角を保持する（線を表示し、グラブすればリサイズする）。
+        // トリガーを押している間（コンテンツをドラッグしている間）は表示しない。
         st.corner = hit
             .filter(|&(id, ..)| {
                 !c.select
@@ -378,8 +378,8 @@ impl Overlay {
                     && !has_child(&self.panels, &self.present, id)
             })
             .and_then(|(id, pos, _)| Some((id, corner_at(&self.panels[id], pos)?)));
-        // ロック中・ゆるく追従中のパネルは掴めない（掴みボタンは無視して普通に指す）。
-        // つまみをつかんでいる間は、グリップで画面を掴まない。
+        // ロック中・緩追従中のパネルはグラブ不可（グリップは無視して通常通り指す）。
+        // スライダーのつまみをドラッグ中は、グリップでパネルをグラブしない。
         let grab_started = grab_started
             && !st.hide_laser
             && hit.is_some_and(|h| {
@@ -389,7 +389,7 @@ impl Overlay {
                     .all(|q| self.panels[q].grabbable())
             });
 
-        // 押した・掴んだパネルを手前へ出す（親の面に吸い付く子は、同じ面で重なる）。
+        // 押下・グラブしたパネルを手前へ出す（親の面に吸着する子は、同じ面で重なる）。
         if (press || grab_started)
             && let Some((id, ..)) = hit
         {
@@ -403,8 +403,8 @@ impl Overlay {
                 event,
             })
         };
-        // 子が開いている親（とそのナビゲーションバー）は入力を受けない（掴むことはできる）。HUD の子は塞がない。
-        // 入力を止める前に押し始めた操作（キャプチャ中）は、離すまで送り続ける（途中で切らない）。
+        // 子が開いている親（とそのナビゲーションバー）は入力を受けない（グラブは可能）。HUD の子は塞がない。
+        // 入力を止める前に開始した操作（キャプチャー中）は、リリースまで送り続ける（途中で切らない）。
         let blocked = |id| {
             has_child(&self.panels, &self.present, id)
                 || (captured.is_none() && blocks_input(&self.panels, id))
@@ -438,7 +438,7 @@ impl Overlay {
                 }
             }
             let t = hit.map_or(0.0, |h| h.2);
-            // ナビゲーションバーを掴むと持ち主を、親の面に重ねる子を掴むと親を掴む（バーは持ち主に、子は親に付いてくる）。
+            // ナビゲーションバーをグラブすると持ち主を、前面レイヤーをグラブすると親をグラブする（バーは持ち主に、子は親に付いてくる）。
             let grabbed = held(&self.panels, id);
             let (id, pivot) = grab_target(&self.panels, &self.present, grabbed, frame);
             // 大きさを変えるのは、掴んだものそのものを動かすときだけ（ダッシュボードのバーを掴んで上の画面を変えない）。
@@ -533,7 +533,7 @@ fn steadiness(base: f32, moved: f32, release: f32, c: &ControllerState) -> f32 {
     s.max(TRIGGER_STEADY * c.select_progress())
 }
 
-/// レーザーが素通りするか（[`Panel::pass_through`]）。親の面に重ねた子（[`Parent::over`]。配信元のメニューなど）は
+/// レーザーが素通りするか（[`Panel::pass_through`]）。親の面に重ねた子（[`Parent::over`]。キャプチャー元メニューなど）は
 /// 親の一部なので、親が素通りなら素通りする。指す先にも、押したまま運ぶ先にもならない。
 fn passes_through(panels: &[Panel], id: PanelId) -> bool {
     let p = &panels[id];
@@ -542,7 +542,7 @@ fn passes_through(panels: &[Panel], id: PanelId) -> bool {
             .is_some_and(|q| q.over.is_some() && panels[q.panel].pass_through)
 }
 
-/// 中身が入力を受けないか（[`Panel::input_blocked`]）。親の面に重ねた子は親と同じ。掴む操作は受ける。
+/// コンテンツが入力を受けないか（[`Panel::input_blocked`]）。親の面に重ねた子は親と同じ。グラブ操作は受ける。
 pub(crate) fn blocks_input(panels: &[Panel], id: PanelId) -> bool {
     let p = &panels[id];
     p.input_blocked
@@ -550,10 +550,10 @@ pub(crate) fn blocks_input(panels: &[Panel], id: PanelId) -> bool {
             .is_some_and(|q| q.over.is_some() && panels[q.panel].input_blocked)
 }
 
-/// `grabbed` を掴んだとき、実際に手で動かすパネルと、基準（手で動かして頭へ向けるもの）から見たそのパネルの姿勢。
-/// 固定した子（[`Parent::docked`]）でつながったもの（ダッシュボードのバー・そこにはめた画面・キーボード）は、どれを掴んでも
-/// 上にはめた画面を基準に動かす（頭に向けて垂直に立て、ほかは付いてくる）。はめた画面が無ければ、根元の
-/// [`Panel::grab_anchor`]（画面が立つ所）を基準にする。それも無ければ根元を今の傾きのまま動かす。
+/// `grabbed` をグラブしたとき、実際に手で動かすパネルと、基準（手で動かして頭へ向けるもの）から見たそのパネルの姿勢。
+/// 固定した子（[`Parent::docked`]）でつながったもの（ダッシュボード・そこにドッキングしたパネル・キーボード）は、どれをグラブしても
+/// 上にドッキングしたパネルを基準に動かす（頭に向けて垂直に立て、ほかは追従する）。ドッキングパネルが無ければ、根元の
+/// [`Panel::grab_anchor`]（パネルが立つ位置）を基準にする。それも無ければ根元を今の傾きのまま動かす。
 pub(crate) fn grab_target(
     panels: &[Panel],
     present: &[PanelId],

@@ -1,8 +1,8 @@
 //! Layer 4: プラグイン。Luau で書いたプラグインを読み込み、メインスレッドで動かし、ページを描く。
 //!
-//! プラグインは 1 つのフォルダー（`plugin.toml`、任意で `init.luau`、`locales/<言語>.toml`、`themes/<ID>.toml`）。インストール先
-//! （[`installed_dir`]）と [`set_dev_dirs`] で指定したフォルダーの下の各フォルダーを読み、ファイルが変わったら読み直す。
-//! インストールしたプラグインは、利用者が有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
+//! プラグインは1つのディレクトリー（`plugin.toml`、任意で `init.luau`、`locales/<言語>.toml`、`themes/<ID>.toml`）。インストール先
+//! （[`installed_dir`]）と [`set_dev_dirs`] で指定したディレクトリー配下の各ディレクトリーを読み込み、ファイル変更時にリロードする。
+//! インストールしたプラグインは、ユーザーが有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
 
 mod font;
 mod freeze;
@@ -45,36 +45,36 @@ use storage::Stored;
 use tree::Node;
 use vm::{Timer, Vm};
 
-/// フォルダーの変更を調べる間隔。
+/// ディレクトリーの変更を調べる間隔。
 const POLL: Duration = Duration::from_millis(500);
-/// 1 つのプラグインのファイルの大きさの合計の上限（バイト）。和文の書体はウェイトごとに数 MB あるので、書体を入れられる
+/// 1つのプラグインのファイルサイズ合計の上限（バイト）。和文フォントはウェイトごとに数 MB あるため、フォントを入れられる
 /// 大きさにする。
 pub const SIZE_LIMIT: u64 = 64 << 20;
-/// 1 回の見張りで読むフォルダーの数（残りは次の見張りで読む）。読んだ中身は描画のスレッドに渡るまで持つので、
-/// 持つ量を SIZE_LIMIT の 2 倍までに抑える。
+/// 1回の監視で読むディレクトリー数（残りは次の監視で読む）。読んだ内容は描画スレッドに渡るまで保持するため、
+/// 保持量を `SIZE_LIMIT` の2倍までに抑える。
 const READS_PER_SCAN: usize = 2;
 
 static DEV_DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
-/// 読み込みの通し番号。古い VM の関数を新しい VM で呼ばないよう、ハンドラが持つ。
+/// 読み込みの通し番号。古い VM の関数を新しい VM で呼ばないよう、ハンドラーが保持する。
 static NEXT_GENERATION: AtomicU64 = AtomicU64::new(1);
-/// 更新時刻を調べられなかったフォルダーの印（調べられるまで、読み直しを繰り返さない）。
+/// 更新時刻を調べられなかったディレクトリーのフラグ（調べられるまでリロードを繰り返さない）。
 const UNREADABLE: u64 = u64::MAX;
-/// 次の見張りで読み直させる印。
+/// 次の監視でリロードさせるフラグ。
 const RELOAD: u64 = u64::MAX - 1;
 
-/// 開発用に読み込むフォルダー（`--plugins=<dir>`。下の各フォルダーが 1 つのプラグイン）。[`start`] より前に一度だけ指定する。
+/// 開発用に読み込むディレクトリー（`--plugins=<dir>`。配下の各ディレクトリーが1つのプラグイン）。[`start`] より前に一度だけ指定する。
 pub fn set_dev_dirs(dirs: Vec<PathBuf>) {
     let _ = DEV_DIRS.set(dirs);
 }
 
-/// プラグインのインストール先（データの保存先の `plugins`。下の各フォルダーが 1 つのプラグイン）。
+/// プラグインのインストール先（データの保存先の `plugins`。配下の各ディレクトリーが1つのプラグイン）。
 pub fn installed_dir() -> Option<PathBuf> {
     Some(os::data_dir()?.join("plugins"))
 }
 
-/// どの許可で動かすかを書いたファイルの名前（設定の保存先に置く）。中身の指紋と結び付けた許可を、指紋を見ない
-/// 前の版の nyaw が読む `plugins.toml` とは別のファイルに書く。前の版に戻したり、前の版と同時に動かしたりしても、
-/// 前の版はこの許可を使えず（どのプラグインも動かさない）、前の版が書き直してもこの許可は消えない。
+/// どの許可で動かすかを書いたファイル名（設定の保存先に置く）。内容の指紋と結び付けた許可を、指紋を見ない
+/// 旧バージョンの nyaw が読む `plugins.toml` とは別ファイルに書く。旧バージョンに戻したり同時に動かしたりしても、
+/// 旧バージョンはこの許可を使えず（どのプラグインも動かさない）、旧バージョンが書き直してもこの許可は消えない。
 pub const APPROVALS_FILE: &str = "plugin-approvals.toml";
 
 /// どの許可で動かすかを書いたファイル（[`APPROVALS_FILE`]）。
@@ -82,24 +82,24 @@ fn approvals_path() -> Option<PathBuf> {
     Some(os::config_dir()?.join(APPROVALS_FILE))
 }
 
-/// 利用者が決めた ID の並び（[`ListKind`]）を保存する先。
+/// ユーザーが定めた ID リスト（[`ListKind`]）の保存先。
 #[derive(Debug, Clone, Default)]
 enum ListStore {
     /// 保存しない（テスト）。
     #[default]
     Memory,
     File(PathBuf),
-    /// 書けない（設定のフォルダーが分からないか、ファイルを読めなかった）。読めなかったファイルを、空から始めた並びで
+    /// 書き込み不可（設定ディレクトリーが不明か、ファイルを読めなかった）。読めなかったファイルを空のリストで
     /// 上書きしないため、保存は失敗にする。
     Broken(String),
 }
 
-/// 利用者が決めた ID の並びの種類。それぞれ設定の保存先の別のファイルに書く。
+/// ユーザーが定めた ID リストの種類。それぞれ設定保存先の別ファイルに書く。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ListKind {
-    /// バーに固定したプラグイン（`plugin-pins.toml` の `pinned` に、並べる順）。
+    /// ナビゲーションバーに固定したプラグイン（`plugin-pins.toml` の `pinned` に並び順）。
     Pins,
-    /// 利用者が止めた同梱のプラグイン（`plugin-bundled.toml` の `disabled`）。同梱のプラグインは既定で動く。
+    /// ユーザーが停止した同梱プラグイン（`plugin-bundled.toml` の `disabled`）。同梱プラグインは既定で動作する。
     Off,
 }
 
@@ -148,7 +148,7 @@ impl ListKind {
     }
 }
 
-/// 利用者が決めた ID の並びと、それを書く先。
+/// ユーザーが定めた ID リストとその保存先。
 #[derive(Debug, Default)]
 struct SavedList {
     ids: Vec<String>,
@@ -200,7 +200,7 @@ impl SavedList {
         self.ids.iter().any(|k| k == key)
     }
 
-    /// `key` を足す（`on` が偽なら外す）。足すときは末尾に置く。
+    /// `key` を追加する（`on` が `false` なら外す）。追加時は末尾に置く。
     fn set(&mut self, key: &str, on: bool) {
         self.ids.retain(|k| k != key);
         if on {
@@ -216,11 +216,11 @@ pub enum Source {
     Bundled,
     /// `--plugins=<dir>` で指定した開発中のもの。起動した人が指定したので、許可を求めずに動かす。
     Dev,
-    /// インストール先に置いたもの。利用者が有効にするまで動かさない。
+    /// インストール先に置いたもの。ユーザーが有効にするまで動かさない。
     Installed,
 }
 
-/// 埋め込んだファイル（フォルダーの中の場所と中身）。
+/// 埋め込んだファイル（ディレクトリー内の相対パスと内容）。
 type Files = &'static [(&'static str, &'static [u8])];
 
 /// `theme-pack` のフォルダーのファイル `$path` を並べる。
@@ -333,7 +333,7 @@ pub fn load_bundled(cx: &mut App) {
     apply(bundled(None), cx);
 }
 
-/// 読み直しを頼まれた埋め込みのプラグインを読み直す（見張りはフォルダーを読むので、埋め込みのものはここで読む）。
+/// リロードを要求された埋め込みプラグインをリロードする（監視はディレクトリーを読むため、埋め込みのものはここで読む）。
 fn reload_bundled(cx: &mut App) {
     let dirs: Vec<PathBuf> = (cx.global::<Plugins>().list.iter())
         .filter(|p| p.source == Source::Bundled && p.stamp == RELOAD)
@@ -347,12 +347,12 @@ fn reload_bundled(cx: &mut App) {
 /// 有効にしたプラグイン（ID → 許可）。[`APPROVALS_FILE`] の `[enabled]`。
 type Approvals = BTreeMap<String, Grant>;
 
-/// 1 つのプラグインへの許可。許可したフォルダーにある、許可したときと同じ中身のプラグインだけを動かす。フォルダーを
-/// 記録するのは、宣言を読めなくなったプラグインを（起動し直した後でも）削除するときに、その許可を消すためでもある。
+/// 1つのプラグインへの許可。許可したディレクトリーにあり、許可時と同じ内容のプラグインのみ動かす。ディレクトリーを
+/// 記録するのは、宣言を読めなくなったプラグインを（再起動後も）削除する際にその許可を消すためでもある。
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 struct Grant {
     dir: PathBuf,
-    /// 許可した中身の指紋（[`fingerprint`]）。指紋を記録しない版の nyaw が書いた許可では空で、どの中身にも合わない。
+    /// 許可した内容の指紋（[`fingerprint`]）。指紋を記録しないバージョンの nyaw が書いた許可では空で、どの内容にも一致しない。
     #[serde(default)]
     fingerprint: String,
     #[serde(default)]
@@ -372,7 +372,7 @@ enum Store {
     #[default]
     Memory,
     File(PathBuf),
-    /// 設定のフォルダーが分からない。保存は失敗にする（起動し直すと戻ることを知らせるため）。
+    /// 設定ディレクトリーが不明。保存は失敗にする（再起動すると元に戻ることを通知するため）。
     Unknown,
 }
 
@@ -395,17 +395,17 @@ pub struct Plugin {
     vm: Option<Vm>,
     error: Option<String>,
     stamp: u64,
-    /// 読んだ中身の指紋（[`fingerprint`]）。
+    /// 読んだ内容の指紋（[`fingerprint`]）。
     fingerprint: String,
     generation: u64,
-    /// ほかのプラグインが使っていたので読み込まなかった ID（そのプラグインが消えたら読み直す）。
+    /// 他のプラグインが使用していたため読み込まなかった ID（そのプラグインが消えたらリロードする）。
     wanted: Option<String>,
-    /// 利用者が有効にしていないので動かしていない。
+    /// ユーザーが有効にしていないため動かしていない。
     disabled: bool,
-    /// プラグインのテーマと書体（読み込めたときだけ）。
+    /// プラグインのテーマとフォント（読み込めたときのみ）。
     themes: Vec<PluginTheme>,
     fonts: Vec<PluginFont>,
-    /// 読み直しを頼まれた番号（[`Plugins::requests`]）。頼まれる前に始まった見張りの結果では、頼みを消さない。
+    /// リロード要求番号（[`Plugins::requests`]）。要求前に開始した監視の結果では要求を消さない。
     requested: u64,
 }
 
@@ -418,7 +418,7 @@ impl Plugin {
         }
     }
 
-    /// 止める。エラーはページに出し、タイマーは次に時間が来たときに止まる（ファイルを直すと読み直す）。
+    /// 停止する。エラーはページに表示し、タイマーは次回の発火時に停止する（ファイルを修正するとリロードする）。
     fn fail(&mut self, error: String) {
         logger::warn!("plugin stopped", plugin = self.key(), error = error);
         self.error = Some(error);
@@ -435,16 +435,16 @@ impl Plugin {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Summary {
     pub key: String,
-    /// プラグインのフォルダー（ページを開くときに [`page_spec`] に渡す）。
+    /// プラグインのディレクトリー（ページを開くときに [`page_spec`] に渡す）。
     pub dir: PathBuf,
     pub source: Source,
     pub name: String,
-    /// 宣言を読めたときの版と、使う権限。
+    /// 宣言を読めたときのバージョンと使用権限。
     pub version: Option<String>,
     pub permissions: Vec<String>,
-    /// 中身の指紋（[`enable`] に渡す）。
+    /// 内容の指紋（[`enable`] に渡す）。
     pub fingerprint: String,
-    /// 利用者が有効にしていないので動かしていない（[`enable`]）。
+    /// ユーザーが有効にしていないため動かしていない（[`enable`]）。
     pub disabled: bool,
     /// ページの題名（ページを登録していなければ `None`）。
     pub page: Option<String>,
@@ -457,8 +457,8 @@ pub struct Summary {
     pub error: Option<String>,
 }
 
-/// 文字盤の一覧が変わったら呼ぶもの（[`on_faces_changed`]）と、最後に知らせた一覧の名前。[`Plugins`] とは別に持つ
-/// （[`start`] は [`Plugins`] があれば何もしないので、読み込みを始める前に頼まれても、[`Plugins`] を作らないため）。
+/// 文字盤一覧が変更されたときに呼ぶリスナー（[`on_faces_changed`]）と、最後に通知した一覧の名前。[`Plugins`] とは別に保持する
+/// （[`start`] は [`Plugins`] があれば何もしないため、読み込み開始前に登録されても [`Plugins`] を生成しないように）。
 #[derive(Default)]
 struct FaceListeners {
     listeners: Vec<FaceListener>,
@@ -483,26 +483,26 @@ pub struct Plugins {
     pending: Arc<Mutex<Pending>>,
     /// バーに固定したプラグインの ID（並べる順）と、それを書く先。
     pins: SavedList,
-    /// 利用者が止めた同梱のプラグインの ID と、それを書く先。
+    /// ユーザーが停止した同梱プラグインの ID と保存先。
     off: SavedList,
-    /// 最後に読んだ許可のファイルの中身（ほかの nyaw が変えたら、読み直して反映する）。
+    /// 最後に読んだ許可ファイルの内容（他の nyaw が変更したらリロードして反映する）。
     on_disk: Option<Approvals>,
-    /// インストール先。削除はこの直下のフォルダーに限る。
+    /// インストール先。削除はこの直下のディレクトリーに限る。
     installed_root: Option<PathBuf>,
-    /// 読み直しの頼みの通し番号。
+    /// リロード要求の通し番号。
     requests: u64,
-    /// 管理の操作の失敗と、それが解けたと分かる出来事。設定の画面に出す。
+    /// 管理操作の失敗と、その解消が分かる出来事。設定画面に表示する。
     notices: Vec<(Notice, Clears)>,
-    /// ファイルに書けたと分かった変更の番号の最大（それまでの変更の保存の失敗は、もう解けているので知らせない）。
+    /// ファイルに書けたと分かった変更番号の最大値（そこまでの変更の保存失敗は解消済みのため通知しない）。
     written: u64,
-    /// 削除している途中のフォルダー（終わるまで、ほかの操作を受け付けない）。
+    /// 削除処理中のディレクトリー（完了まで他の操作を受け付けない）。
     removing: HashSet<PathBuf>,
-    /// フォルダーごとの、無効にしたり消したりした回数（ほかの nyaw がしたものも含む）。有効にする確定が今の中身を
-    /// 読んでいる間に無効にされたら、その確定では有効にしない（遅れて終わった確定で、利用者が無効にしたものを戻さない
+    /// ディレクトリーごとの無効化・削除回数（他の nyaw によるものも含む）。有効化の確定が現在の内容を
+    /// 読んでいる間に無効化されたら、その確定では有効にしない（遅延完了した確定で、ユーザーが無効にしたものを戻さない
     /// ため）。
     revoked: HashMap<PathBuf, u64>,
-    /// ID ごとの、今の許可をこの nyaw で与えた変更の番号（[`Pending`]）。保存で書かなかった確定を取り消すときに、その
-    /// 確定が与えた許可だけを外す（同じ中身を後で有効にし直して書けた許可は残す）。
+    /// ID ごとの、現在の許可をこの nyaw で与えた変更番号（[`Pending`]）。保存で書かなかった確定を取り消す際に、その
+    /// 確定が与えた許可のみ外す（同じ内容を後で再有効化して書けた許可は残す）。
     granted_by: HashMap<String, u64>,
     /// 開いている WebSocket（ID → 開いたプラグインと読み込み、つないでいるもの）。落とすと閉じる。
     sockets: HashMap<u64, (String, u64, net::websocket::WebSocket)>,
@@ -511,7 +511,7 @@ pub struct Plugins {
     /// `nyaw.storage` を書く先（`None` なら書かず、この起動の間だけ残す）と、読んだ値（プラグインの ID → 値）。
     data_dir: Option<PathBuf>,
     stored: HashMap<String, Stored>,
-    /// 削除しているフォルダーと、そのプラグインの ID（フォルダーを消せたら、残した値も消す）。
+    /// 削除中のディレクトリーと、そのプラグインの ID（ディレクトリーを削除できたら保存値も消す）。
     forget: HashMap<PathBuf, (String, Option<Stored>)>,
 }
 
@@ -529,7 +529,7 @@ impl Plugins {
         self.list.iter_mut().find(|p| p.key() == key)
     }
 
-    /// 次の見張りでプラグイン `key` を読み直させる。
+    /// 次の監視でプラグイン `key` をリロードさせる。
     fn request_reload(&mut self, key: &str) {
         self.requests += 1;
         let n = self.requests;
@@ -539,7 +539,7 @@ impl Plugins {
         }
     }
 
-    /// 止めたタイマーと、止めたり読み直したりしたプラグイン `key` のタイマーのタスクを捨てる。
+    /// 停止したタイマーと、停止またはリロードしたプラグイン `key` のタイマータスクを破棄する。
     fn prune(&mut self, key: &str) {
         let plugin = self.list.iter().find(|p| p.key() == key);
         self.tasks.retain(|id, (k, _)| {
@@ -548,7 +548,7 @@ impl Plugins {
                     .and_then(|p| p.vm.as_ref())
                     .is_some_and(|vm| vm.has_timer(*id))
         });
-        // 読み直したり止めたりしたプラグインの WebSocket は閉じる（落とすと閉じる）。
+        // リロードまたは停止したプラグインの WebSocket は閉じる（ドロップすると閉じる）。
         let running = plugin.filter(|p| p.vm.is_some()).map(|p| p.generation);
         self.sockets
             .retain(|_, (k, generation, _)| k != key || running == Some(*generation));
@@ -558,8 +558,8 @@ impl Plugins {
     }
 }
 
-/// 読み込みを始める（2 回目以降は何もしない）。[`set_dev_dirs`] のフォルダーを見張る。凍結していれば（[`freeze`]）、
-/// 読み込みも見張りもしない。
+/// 読み込みを開始する（2回目以降は何もしない）。[`set_dev_dirs`] のディレクトリーを監視する。凍結していれば（[`freeze`]）、
+/// 読み込みも監視もしない。
 pub fn start(cx: &mut App) {
     if cx.has_global::<Plugins>() {
         return;
@@ -574,7 +574,7 @@ pub fn start(cx: &mut App) {
         Store::File(path) => Some(path.clone()),
         _ => None,
     };
-    // 読めなければ、どのプラグインも動かさない（保存のときに読み直すので、ファイルの許可は消えない）。
+    // 読めなければどのプラグインも動かさない（保存時にリロードするため、ファイルの許可は消えない）。
     let on_disk = file.as_deref().map(read_approvals).and_then(|read| {
         read.inspect_err(|e| logger::warn!("cannot read the plugin approvals", error = e))
             .ok()
@@ -591,7 +591,7 @@ pub fn start(cx: &mut App) {
     });
     let installed = installed_dir();
     if let Some(dir) = &installed {
-        // 利用者がファイルを置けるよう、先に作っておく。
+        // ユーザーがファイルを置けるよう、先に作っておく。
         if let Err(e) = os::create_dir(dir) {
             logger::warn!(
                 "cannot create the plugin folder",
@@ -610,7 +610,7 @@ pub fn start(cx: &mut App) {
     }
     let data_dir = cx.global::<Plugins>().data_dir.clone();
     cx.spawn(async move |cx| {
-        // 埋め込んだプラグインを先に読み、その ID を利用者のプラグインに使わせない（残した値は別のスレッドで読んでから）。
+        // 同梱プラグインを先に読み込み、その ID をユーザーのプラグインに使わせない（保存値は別スレッドで読んでから）。
         let dir = data_dir.clone();
         let changes = cx
             .background_executor()
@@ -625,7 +625,7 @@ pub fn start(cx: &mut App) {
         loop {
             let (known, since) = cx.update(|cx| {
                 let p = cx.global::<Plugins>();
-                // 埋め込んだプラグインはフォルダーに無いので、見張りに渡さない（渡すと消えたものとして扱う）。
+                // 同梱プラグインはディレクトリーに無いため、監視対象に渡さない（渡すと消えたものと扱われる）。
                 let known = (p.list.iter())
                     .filter(|p| p.source != Source::Bundled)
                     .map(|p| (p.dir.clone(), p.stamp))
@@ -661,15 +661,15 @@ pub fn start(cx: &mut App) {
     .detach();
 }
 
-/// 読み直した許可のファイル `on_disk` を反映する（ほかの nyaw が変えたとき）。まだ書けていないこの nyaw の変更は、その
-/// 上に当てて保つ。許可が変わったインストール済みのプラグインは、次の見張りで読み直す（取り消されたら止まる）。
+/// リロードした許可ファイル `on_disk` を反映する（他の nyaw が変更した場合）。未書き込みのこの nyaw の変更は、その
+/// 上に適用して保つ。許可が変わったインストール済みプラグインは、次の監視でリロードする（取り消されたら停止する）。
 ///
-/// `saved` はファイルを読む直前の [`Pending::saved`]。読んだ後にこの nyaw の保存が終わっていたら、`on_disk` は保存前の
-/// 中身かもしれず、書けた変更はもう列に無いので、当てると取り消した許可が戻る。反映せずに、次の見張りで読み直す。
+/// `saved` はファイル読み込み直前の [`Pending::saved`]。読み込み後にこの nyaw の保存が完了していたら、`on_disk` は保存前の
+/// 内容かもしれず、書けた変更はもうキューに無いため、適用すると取り消した許可が戻る。反映せず次の監視でリロードする。
 fn refresh_approvals(on_disk: Approvals, saved: u64, cx: &mut App) {
     cx.update_global::<Plugins, _>(|plugins, _| {
         let pending = plugins.pending.clone();
-        // 確かめてから当てるまでの間に、保存に変更を外させない。
+        // 確認してから適用するまでの間に、保存で変更を外させない。
         let pending = lock(&pending);
         if pending.saved != saved {
             return;
@@ -701,7 +701,7 @@ fn refresh_approvals(on_disk: Approvals, saved: u64, cx: &mut App) {
         for key in changed {
             plugins.request_reload(&key);
         }
-        // 許可を取り消したプラグインの WebSocket は、読み直すのを待たずに閉じる（落とすと閉じる）。
+        // 許可を取り消したプラグインの WebSocket は、リロードを待たずに閉じる（ドロップすると閉じる）。
         let list = &plugins.list;
         let approvals = &plugins.approvals;
         plugins.sockets.retain(|_, (key, _, _)| {
@@ -773,22 +773,22 @@ pub fn bar(cx: &App) -> Vec<Summary> {
     pinned.chain(asked).filter(shown).cloned().collect()
 }
 
-/// アイコンの名前 `name` の絵（[`ICONS`] に無ければ `None`）。
+/// アイコン名 `name` の画像（[`ICONS`] に無ければ `None`）。
 pub fn icon(name: &str) -> Option<&'static design::Icon> {
     tree::icon(name).ok()
 }
 
-/// プラグイン `key` をバーに固定する（`on` が偽なら外す）。固定したものは末尾に足す。保存に失敗したら、設定の画面に
-/// 出す（固定は今回の起動の間は効く）。
+/// プラグイン `key` をナビゲーションバーに固定する（`on` が `false` なら外す）。固定したものは末尾に追加する。保存に失敗したら設定画面に
+/// 表示する（固定はこの起動中は有効）。
 pub fn pin(key: &str, on: bool, cx: &mut App) {
     cx.update_global::<Plugins, _>(|plugins, _| plugins.pins.set(key, on));
     cx.refresh_windows();
     save_list(ListKind::Pins, cx);
 }
 
-/// 同梱のプラグイン `key` を動かす（`on` が偽なら止める）。止めるときはすぐに止め（そのプラグインのテーマを選んでいたら
-/// 組み込みのテーマに戻す）、動かすときはすぐに読み込み直す。
-/// 止めたことは設定の保存先に書き、起動し直しても止めたままにする（保存に失敗したら、設定の画面に出す）。同梱でない
+/// 同梱プラグイン `key` を有効にする（`on` が `false` なら停止する）。停止時は即座に止め（そのプラグインのテーマを選択中なら
+/// 組み込みテーマに戻す）、有効化時は即座にリロードする。
+/// 停止したことは設定の保存先に書き、再起動しても停止のままにする（保存に失敗したら設定画面に表示する）。同梱でない
 /// プラグインには何もしない（インストールしたものは [`enable`] と [`disable`]）。
 pub fn set_bundled(key: &str, on: bool, cx: &mut App) {
     let dir = cx.update_global::<Plugins, _>(|plugins, _| {
@@ -818,7 +818,7 @@ pub fn set_bundled(key: &str, on: bool, cx: &mut App) {
     save_list(ListKind::Off, cx);
 }
 
-/// 並び `kind` を今の中身で保存する（ファイルの操作なので別のスレッドで）。
+/// リスト `kind` を現在の内容で保存する（ファイル操作のため別スレッドで）。
 fn save_list(kind: ListKind, cx: &mut App) {
     let list = cx.global_mut::<Plugins>().saved_list(kind);
     let text = kind.to_text(&list.ids).map_err(|e| e.to_string());
@@ -835,8 +835,8 @@ fn save_list(kind: ListKind, cx: &mut App) {
     }
 }
 
-/// 並び `kind` の保存の結果を反映する。前の保存の失敗の通知は、書けたら解けたので（保存は並びをすべて書く）、また
-/// 失敗したら同じ通知を重ねないために消す。
+/// リスト `kind` の保存結果を反映する。前回の保存失敗通知は、書けたら解消済みのため（保存はリスト全体を書く）、再失敗時に
+/// 同じ通知を重ねないよう消す。
 fn list_saved(kind: ListKind, result: Result<(), String>, cx: &mut App) {
     let notices = &mut cx.global_mut::<Plugins>().notices;
     notices.retain(|(_, c)| *c != Clears::Saved(kind));
@@ -871,19 +871,19 @@ enum Change {
     Removed(PathBuf),
 }
 
-/// 見張りが次の回に持ち越す状態。
+/// 監視が次回へ持ち越す状態。
 #[derive(Default)]
 struct Watch {
-    /// 読めなかった親のフォルダー（読めなくなったときと戻ったときだけ記録に残す）。
+    /// 読めなかった親ディレクトリー（読めなくなったときと復旧したときだけ記録する）。
     failing: HashSet<PathBuf>,
-    /// 前の回に最後に読んだフォルダー（次の回はその次から読み、後ろのフォルダーを待たせ続けない）。
+    /// 前回最後に読んだディレクトリー（次回はその次から読み、後ろのディレクトリーを待たせ続けない）。
     last: Option<PathBuf>,
 }
 
-/// 変わったフォルダーを読む（ファイルを読むので、別のスレッドで呼ぶ）。`known` は読み込み済みのフォルダーと印。
-/// 消えたフォルダーを先に並べる（フォルダーの名前を変えたとき、同じ ID の新しいフォルダーを読み込めるように）。
-/// 1 回に読むのは [`READS_PER_SCAN`] 個までで、残りは次の回に読む。
-/// プラグインはフォルダーか、パッケージ（[`package`]）のファイルとして置く。
+/// 変更されたディレクトリーを読む（ファイル読み込みのため別スレッドで呼ぶ）。`known` は読み込み済みのディレクトリーとフラグ。
+/// 削除されたディレクトリーを先に並べる（リネーム時に、同じ ID の新しいディレクトリーを読み込めるように）。
+/// 1回に読むのは [`READS_PER_SCAN`] 個までで、残りは次回に読む。
+/// プラグインはディレクトリーか、パッケージ（[`package`]）ファイルとして配置する。
 fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Watch) -> Vec<Change> {
     let mut candidates = Vec::new();
     let mut seen = Vec::new();
@@ -908,8 +908,8 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
                         error = e
                     );
                 }
-                // 読めないだけで消えたとは限らないので、このフォルダーの直下の読み込み済みのものは残す
-                // （入れ子にしたほかのフォルダーが読めて、消えたと分かったものまでは残さない）。
+                // 読めないだけで削除されたとは限らないため、このディレクトリー直下の読み込み済み項目は残す
+                // （入れ子の他のディレクトリーが読めて削除と判明したものまでは残さない）。
                 seen.extend(
                     known
                         .iter()
@@ -939,7 +939,7 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
         .filter(|(dir, _)| !seen.contains(dir))
         .map(|(dir, _)| Change::Removed(dir))
         .collect();
-    // 1 つのフォルダーは SIZE_LIMIT までしか読まないので、1 回に読む量（失敗した読み取りを含む）は数で抑えられる。
+    // 1つのディレクトリーは `SIZE_LIMIT` までしか読まないため、1回に読む量（失敗した読み込みを含む）は数で抑えられる。
     for (dir, source, stamp, failed) in candidates.into_iter().take(READS_PER_SCAN) {
         let files = match failed {
             Some(e) => Err(e),
@@ -958,8 +958,8 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
     changes
 }
 
-/// プラグインの中身（相対パスとファイルの中身）の指紋（SHA-256 の 16 進）。有効にしたときの中身から替わっていないかを
-/// 見る。パスと中身の境目をずらした別の中身が同じ指紋にならないよう、それぞれの長さも含める。
+/// プラグインの内容（相対パスとファイル内容）の指紋（SHA-256 の16進）。有効化時の内容から変わっていないかを
+/// 確認する。パスと内容の境界をずらした別内容が同じ指紋にならないよう、それぞれの長さも含める。
 fn fingerprint(files: &[(String, Vec<u8>)]) -> String {
     use sha2::Digest;
     let mut hasher = sha2::Sha256::new();
@@ -972,8 +972,8 @@ fn fingerprint(files: &[(String, Vec<u8>)]) -> String {
         .collect()
 }
 
-/// プラグインのフォルダーかパッケージ `path` の、今の中身の指紋（許可に記録する値）。撮影用の見本など、許可の
-/// ファイルを外から書くときに使う。
+/// プラグインのディレクトリーまたはパッケージ `path` の、現在の内容の指紋（許可に記録する値）。スクリーンショット用のサンプルなど、許可
+/// ファイルを外部から書く際に使用する。
 pub fn content_fingerprint(path: &Path) -> Result<String, String> {
     read(path).map(|files| fingerprint(&files))
 }
@@ -992,7 +992,7 @@ fn stamp(path: &Path) -> std::io::Result<u64> {
     }
 }
 
-/// プラグインのフォルダーかパッケージ `path` のファイル（相対パスと中身）。
+/// プラグインのディレクトリーかパッケージ `path` のファイル（相対パスと内容）。
 fn read(path: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     freeze::check()?;
     if packed(path) {
@@ -1011,10 +1011,10 @@ fn exists(path: &Path) -> bool {
     }
 }
 
-/// プラグインのフォルダーかパッケージ `path` を消す。
+/// `path` のプラグインを消す。
 ///
-/// `shown`（[`Plugin::fingerprint`]）は、削除を頼んだときの中身の指紋。頼んだ後にインストールで新しい版に置き換わって
-/// いたら、利用者が見ていない版なので消さずに失敗にする。確かめてから消すまでの間は、[`package::install`] を待たせる。
+/// `shown`（[`Plugin::fingerprint`]）は削除要求時の内容の指紋。要求後にインストールで新しいバージョンに置き換わって
+/// いたら、ユーザーが見ていないバージョンのため消さずに失敗にする。確認から削除までは [`package::install`] を待たせる。
 fn remove_entry(path: &Path, shown: &str) -> std::io::Result<()> {
     package::locked(path.parent().unwrap_or(path), || {
         if exists(path) && (read(path).as_deref().map(fingerprint)).unwrap_or_default() != shown {
@@ -1030,17 +1030,17 @@ fn remove_entry(path: &Path, shown: &str) -> std::io::Result<()> {
     })
 }
 
-/// 変更を一覧に当てる（見張りを始めた後の読み直しの頼みは無い）。
+/// 変更を一覧に適用する（監視開始後のリロード要求は無い）。
 fn apply(changes: Vec<Change>, cx: &mut App) -> bool {
     let since = cx.try_global::<Plugins>().map_or(0, |p| p.requests);
     apply_scan(changes, since, cx)
 }
 
-/// 見張りの結果を一覧に当てる。`since` は見張りを始めたときの読み直しの頼みの番号で、それより後の頼みは、この結果で
-/// 消さずに次の見張りへ残す（頼む前の中身を読んだかもしれないため）。変わったものがあれば、開いているページと
-/// ウィンドウを描き直して `true` を返す。
+/// 監視結果を一覧に適用する。`since` は監視開始時のリロード要求番号で、それ以降の要求はこの結果で
+/// 消さずに次の監視へ残す（要求前の内容を読んだ可能性があるため）。変更があれば開いているページと
+/// ウィンドウを再描画して `true` を返す。
 fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
-    // 凍結していれば、コードだけでなく、テーマと書体も読み込まない。
+    // 凍結していれば、コードだけでなくテーマとフォントも読み込まない。
     if changes.is_empty() || frozen() {
         return false;
     }
@@ -1066,8 +1066,8 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                     files,
                     disk,
                 } => {
-                    // 中身を読めなかったときは印を UNREADABLE にし、次の見張りで読み直す（一時的に読めなかっただけなら戻る）。
-                    // 同じ理由で失敗し続ける間は、記録と描き直しを繰り返さない。
+                    // 内容を読めなかったときはフラグを `UNREADABLE` にし、次の監視でリロードする（一時的に読めなかっただけなら復旧する）。
+                    // 同じ理由で失敗し続ける間は、ログ記録と再描画を繰り返さない。
                     let stamp = if files.is_err() { UNREADABLE } else { stamp };
                     if let Err(e) = &files
                         && let Some(p) = plugins.list.iter().find(|p| p.dir == dir)
@@ -1111,7 +1111,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                     if let Some(vm) = &plugin.vm {
                         started.push((key.clone(), vm.take_started()));
                     }
-                    // 読み直したものは元の位置に戻す（一覧の並びを、読み直しや有効・無効の切り替えで変えない）。
+                    // リロードしたものは元の位置に戻す（一覧の順序をリロードや有効・無効の切り替えで変えない）。
                     match old {
                         Some(i) => plugins.list.insert(i.min(plugins.list.len()), plugin),
                         None => plugins.list.push(plugin),
@@ -1127,14 +1127,14 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
         http::dispatch(&key, cx);
         ws::dispatch(&key, cx);
         storage::save(&key, cx);
-        // 送るのはサーバーが動いている間だけなので、init.luau の中で頼んだ分も送れるよう、先にサーバーを開く。
+        // 送るのはサーバーが動いている間のみのため、`init.luau` 内で要求した分も送れるよう先にサーバーを開く。
         osc::serve(&key, cx);
         osc::dispatch(&key, cx);
     }
     if touched.is_empty() {
         return false;
     }
-    // ID が重なって読み込まなかったフォルダーは、その ID が空いたら次の見張りで読み直す。
+    // ID が重複して読み込まなかったディレクトリーは、その ID が空いたら次の監視でリロードする。
     cx.update_global::<Plugins, _>(|plugins, _| {
         let taken: Vec<String> = plugins
             .list
@@ -1156,8 +1156,8 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
 }
 
 /// 読んだファイルからプラグインを作る。失敗しても一覧に残し、理由を出す。`taken` は読み込み済みの ID。
-/// インストールしたプラグインは、同じ中身に宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。同梱のプラグインは、
-/// 利用者が止めたもの（`off`）を除いて動かす。
+/// インストールしたプラグインは、同じ内容に宣言した権限をすべて許可して有効にしたときだけ動かす（`approvals`）。同梱プラグインは
+/// ユーザーが停止したもの（`off`）を除いて動かす。
 #[allow(clippy::too_many_arguments)]
 fn load(
     dir: PathBuf,
@@ -1208,7 +1208,7 @@ fn load(
             return Ok(None);
         }
         if source == Source::Bundled && off.contains(&manifest.id) {
-            // 起動のときに読んだ値を覚えておく（有効にし直すときはファイルを読まないため）。
+            // 起動時に読んだ値を保持しておく（再有効化時はファイルを読まないため）。
             storage(&manifest.id);
             return Ok(None);
         }
@@ -1255,8 +1255,8 @@ fn load(
     plugin
 }
 
-/// フォルダー `dir` の、中身の指紋が `fingerprint` のプラグインを有効にしてあり、宣言した権限をすべて許可しているか
-/// （中身が替わったら、もう一度有効にしてもらう。別のフォルダーに置いた同じ ID のプラグインにも、もう一度求める）。
+/// ディレクトリー `dir` の、内容の指紋が `fingerprint` のプラグインを有効にしてあり、宣言した権限をすべて許可しているか
+/// （内容が変わったら再度有効にしてもらう。別のディレクトリーに置いた同じ ID のプラグインにも再度求める）。
 fn approved(manifest: &Manifest, dir: &Path, fingerprint: &str, approvals: &Approvals) -> bool {
     approvals.get(&manifest.id).is_some_and(|grant| {
         grant.dir == dir
@@ -1268,14 +1268,14 @@ fn approved(manifest: &Manifest, dir: &Path, fingerprint: &str, approvals: &Appr
     })
 }
 
-/// 管理の操作の対象: 一覧（[`list`]）で利用者に見せたプラグイン。見せた後に一覧が変わっていたら（同じ ID の別の
-/// フォルダーに替わった、権限が増えたなど）、操作せずに失敗を返す。
+/// 管理操作の対象: 一覧（[`list`]）でユーザーに見せたプラグイン。提示後に一覧が変わっていたら（同じ ID の別
+/// ディレクトリーへ替わった、権限が増えたなど）、操作せず失敗を返す。
 pub struct Target<'a> {
     pub key: &'a str,
     pub dir: &'a Path,
 }
 
-/// 管理の操作の失敗。`key` は文言のキー（`plugins.*`）で、`{error}` に `error` を入れて出す。
+/// 管理操作の失敗。`key` はメッセージキー（`plugins.*`）で、`{error}` に `error` を入れて表示する。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Notice {
     pub key: &'static str,
@@ -1296,9 +1296,9 @@ fn changed() -> Notice {
     Notice::new("plugins.changed", "")
 }
 
-/// インストールしたプラグインを、見せた権限 `permissions` を許可して有効にし、次の見張りで読み直す。`shown` は
-/// 見せたときの中身の指紋（[`Summary::fingerprint`]）で、今の中身と違えば有効にしない。今の中身は、読むのに時間が
-/// かかるのでほかのスレッドで読み、読み終えてから有効にする。
+/// インストールしたプラグインを、提示した権限 `permissions` を許可して有効にし、次の監視でリロードする。`shown` は
+/// 提示時の内容の指紋（[`Summary::fingerprint`]）で、現在の内容と違えば有効にしない。現在の内容は読み込みに時間が
+/// かかるため別スレッドで読み、読み込み完了後に有効にする。
 pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App) {
     let key = target.key.to_string();
     let dir = target.dir.to_path_buf();
@@ -1348,29 +1348,29 @@ pub fn enable(target: Target, permissions: &[String], shown: &str, cx: &mut App)
 
 /// 確定を読み始めたときの様子。
 struct Started {
-    /// [`revoked_count`]（読んでいる間に、この nyaw で無効にされたら有効にしない）。
+    /// [`revoked_count`]（読み込み中にこの nyaw で無効化されたら有効にしない）。
     revoked: u64,
-    /// この nyaw が知っていた、この ID への許可。読んだファイルの許可（[`OnFile::Read`]）と違えば、読み始めるまでの
-    /// 間にほかの nyaw が替えたので、有効にしない。
+    /// この nyaw が知っていたこの ID への許可。読んだファイルの許可（[`OnFile::Read`]）と違えば、読み込み開始までの
+    /// 間に他の nyaw が変更したため有効にしない。
     before: Option<Grant>,
-    /// 許可のファイルにあった、この ID への許可（[`on_file`]）。
+    /// 許可ファイルにあったこの ID への許可（[`on_file`]）。
     on_file: OnFile,
 }
 
-/// 確定を読み始めたときの、許可のファイルでのこの ID への許可。
+/// 確定を読み始めたときの、許可ファイルでのこの ID への許可。
 #[derive(Debug)]
 enum OnFile {
-    /// ファイルに保存しない（確かめない）。
+    /// ファイルに保存しない（確認しない）。
     Unchecked,
-    /// 読めた許可。保存のときにこれと違えば、ほかの nyaw がその間に無効にしたり替えたりしたので、この許可は書かない
+    /// 読めた許可。保存時にこれと違えば、他の nyaw がその間に無効化または変更したため、この許可は書かない
     /// （[`Edit::GrantIf`]）。
     Read(Option<Grant>),
-    /// 読めなかった。確かめられないので、有効にしない（その間にほかの nyaw が無効にしていても分からないため）。
+    /// 読めなかった。確認できないため有効にしない（その間に他の nyaw が無効化していても分からないため）。
     Unreadable(String),
 }
 
-/// 許可のファイルにある ID `id` への許可に、この nyaw のまだ書いていない変更を当てたもの。この nyaw の保存とは重ならない
-/// ように読む（変更を書いて列から外す途中を見ない）。ファイルが無ければ、許可は無い。
+/// 許可ファイルにある ID `id` への許可に、この nyaw の未書き込みの変更を当てたもの。この nyaw の保存とは重ならない
+/// ように読む（変更を書いてキューから外す途中を見ない）。ファイルが無ければ許可は無い。
 fn on_file(store: &Store, pending: &Mutex<Pending>, id: &str) -> OnFile {
     let Store::File(path) = store else {
         return OnFile::Unchecked;
@@ -1390,7 +1390,7 @@ fn revoked_count(dir: &Path, cx: &App) -> u64 {
     (cx.global::<Plugins>().revoked.get(dir).copied()).unwrap_or(0)
 }
 
-/// [`enable`] の続き。`current` は今の中身の指紋（読めなければ `None`）、`started` は読み始めたときの様子。
+/// [`enable`] の続き。`current` は現在の内容の指紋（読めなければ `None`）、`started` は読み込み開始時の様子。
 fn enable_read(
     target: Target,
     permissions: &[String],
@@ -1408,8 +1408,8 @@ fn enable_read(
         "plugins.enable_unsaved",
         cx,
         move |plugins, manifest| {
-            // 消したフォルダーの行が一覧に残っていても、そのフォルダーへの許可は作らない。見張りがまだ読み直して
-            // いなくても、見せた後に中身が替わっていたら許可しない。
+            // 消したディレクトリーの行が一覧に残っていても、そのディレクトリーへの許可は作らない。監視がまだリロードして
+            // いなくても、提示後に内容が変わっていたら許可しない。
             let same = unchanged
                 && plugins.revoked.get(&dir).copied().unwrap_or(0) == started.revoked
                 && (plugins.list.iter()).any(|p| p.dir == dir && p.fingerprint == fingerprint)
@@ -1454,8 +1454,8 @@ pub fn disable(target: Target, cx: &mut App) {
     }
 }
 
-/// 利用者がプラグイン `id` を止めたり消したりしたときに呼ぶ。そのプラグインのテーマを選んでいたら、明暗が同じ組み込みの
-/// テーマ（ダークかライト）に戻す（設定に書く）。エラーで止まったときや読み直しの間は呼ばない（選んだまま残し、動いたら戻る）。
+/// ユーザーがプラグイン `id` を停止・削除したときに呼ぶ。そのプラグインのテーマを選択中なら、明暗が同じ組み込み
+/// テーマ（ダークかライト）に戻す（設定に書く）。エラーで停止したときやリロード中は呼ばない（選択を残し、復帰したら戻る）。
 fn forget_theme(id: &str, cx: &mut App) {
     let ours = |name: &str| {
         name.strip_prefix(id)
@@ -1484,8 +1484,8 @@ fn position(plugins: &Plugins, target: &Target) -> Result<usize, Notice> {
         .ok_or_else(changed)
 }
 
-/// 対象のプラグインの許可を `change` で変え、止めてから次の見張りで読み直させ、許可を保存する。保存に失敗したら
-/// `unsaved` の文言で知らせる。変えられたら、そのプラグインの ID を返す。
+/// 対象のプラグインの許可を `change` で変え、停止してから次の監視でリロードさせ、許可を保存する。保存に失敗したら
+/// `unsaved` のメッセージで通知する。変更できたら、そのプラグインの ID を返す。
 fn manage(
     target: Target,
     unsaved: &'static str,
@@ -1497,7 +1497,7 @@ fn manage(
         let i = position(plugins, &target)?;
         let manifest = plugins.list[i].manifest.clone().ok_or_else(changed)?;
         change(plugins, &manifest)?;
-        // 無効にするときは、保存を待たずにすぐ止める。有効にするときは、読み直して動かす。
+        // 無効化時は保存を待たずに即停止する。有効化時はリロードして動かす。
         let plugin = &mut plugins.list[i];
         plugin.vm = None;
         plugin.disabled = true;
@@ -1519,16 +1519,16 @@ fn manage(
     }
 }
 
-/// インストールしたプラグインを止め、許可を消してから、フォルダーごと消す（見張りが一覧から外す）。宣言を読めなく
-/// なったプラグインも、許可に記録したフォルダーで分かるので消せる。許可の保存に失敗したら、フォルダーは消さない。
-/// 終わるまで、このプラグインへのほかの操作（有効にし直すなど）は受け付けない。
+/// インストールしたプラグインを停止し、許可を消してからディレクトリーごと消す（監視が一覧から外す）。宣言を読めなく
+/// なったプラグインも、許可に記録したディレクトリーから特定できるため削除できる。許可の保存に失敗したらディレクトリーは消さない。
+/// 完了まで、このプラグインへの他の操作（再有効化など）は受け付けない。
 pub fn remove(target: Target, cx: &mut App) {
     let dir = target.dir.to_path_buf();
     let result = cx.update_global::<Plugins, _>(|plugins, _| {
         plugins.notices.retain(|(_, c)| *c != Clears::NextAction);
         let i = position(plugins, &target)?;
-        // ponytail: 直下のフォルダーかはパスで確かめるだけで、インストール先の親をリンクへ差し替える競合は防いでいない。
-        // インストール先の親を差し替えられる人は、利用者のファイルを自由に消せる。
+        // ponytail: 直下のディレクトリーかはパスで確認するだけで、インストール先の親をリンクへ差し替える競合は防いでいない。
+        // インストール先の親を差し替えられる人は、ユーザーのファイルを自由に消せる。
         let inside = plugins
             .installed_root
             .as_deref()
@@ -1536,9 +1536,9 @@ pub fn remove(target: Target, cx: &mut App) {
         if !inside {
             return Err(Notice::new("plugins.outside", dir.display()));
         }
-        // 残した値は、フォルダーを消せてから消す（`finished`）。ID は宣言から、読めなければこのフォルダーへの許可から
-        // 引く（フォルダーのパスは ID に使わない）。消し終えるまでの間も、同じ ID の別のプラグインには空の値を渡し、
-        // 書かない。それまで覚えていた値は、削除をやめたら戻す。
+        // 保存値はディレクトリー削除後に消す（`finished`）。ID は宣言から、読めなければこのディレクトリーへの許可から
+        // 引く（ディレクトリーパスは ID に使わない）。削除完了までの間も、同じ ID の別プラグインには空の値を渡し、
+        // 書かない。それまで保持していた値は、削除を中止したら戻す。
         let declared = plugins.list[i].manifest.as_ref().map(|m| m.id.clone());
         let id = declared.clone().or_else(|| {
             (plugins.approvals.iter())
@@ -1565,8 +1565,8 @@ pub fn remove(target: Target, cx: &mut App) {
             let before = plugins.stored.insert(id.clone(), hidden);
             plugins.forget.insert(dir.clone(), (id.clone(), before));
         }
-        // このフォルダーへの許可も消す（ファイルにだけある許可も、保存で消す）。後から同じフォルダーに同じ ID の
-        // 別のプラグインを置かれても、許可を求めずに動かさないため。
+        // このディレクトリーへの許可も消す（ファイルにだけある許可も保存で消す）。後から同じディレクトリーに同じ ID の
+        // 別プラグインを置かれても、許可を求めずに動かさないため。
         plugins.approvals.retain(|_, grant| grant.dir != dir);
         lock(&plugins.pending).push(Edit::Removed(dir.clone()));
         *plugins.revoked.entry(dir.clone()).or_default() += 1;
@@ -1591,17 +1591,17 @@ pub fn remove(target: Target, cx: &mut App) {
 /// 失敗の通知が解けたと分かる出来事。ほかの操作が成功しても、関係のない失敗の通知は消さない。
 #[derive(Debug, Clone, PartialEq)]
 enum Clears {
-    /// 次の操作（確かめた対象が替わっていたなど、その場の失敗）。
+    /// 次の操作（確認した対象が変わっていたなど、その場の失敗）。
     NextAction,
-    /// この番号までの変更を書けた保存の成功（保存は、まだ書けていない変更をすべて書くので、失敗した変更も書かれる）。
+    /// この番号までの変更を書けた保存の成功（保存は未書き込みの変更をすべて書くため、失敗した変更も書かれる）。
     Written(u64),
-    /// このフォルダーの削除の成功。
+    /// このディレクトリーの削除成功。
     Removed(PathBuf),
     /// この並びの、次の保存。
     Saved(ListKind),
 }
 
-/// 許可を保存し、`remove` があればそのフォルダーを消す（ファイルの操作なので別のスレッドで）。結果は設定の画面に出す。
+/// 許可を保存し、`remove` があればそのディレクトリーを消す（ファイル操作のため別スレッドで）。結果は設定画面に出す。
 fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut App) {
     let (upto, write) = save;
     cx.spawn(async move |cx| {
@@ -1614,7 +1614,7 @@ fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut 
         let removed = removed.map(|r| r.map_err(|e| Notice::new("plugins.remove_failed", e)));
         cx.update(|cx| {
             finished(upto, written, remove, removed, cx);
-            // 有効にしてから書くまでの間にフォルダーが無くなったら、有効にしたことは書いていない。
+            // 有効にしてから書くまでの間にディレクトリーが無くなったら、有効にしたことは書いていない。
             if !gone.is_empty() {
                 let notice = Notice::new("plugins.enable_gone", gone.join(", "));
                 add_notice(notice, Clears::NextAction, cx);
@@ -1629,11 +1629,11 @@ fn persist(save: Save, unsaved: &'static str, remove: Option<PathBuf>, cx: &mut 
     .detach();
 }
 
-/// 保存で書かなかった有効 `dropped`（変更の番号と ID、許可）を取り消す。今の許可がその変更で与えたもののままなら外し
-/// （同じ中身を後で有効にし直して書けた許可や、ほかの nyaw が書いた許可は残す）、今の許可で動かせないインストール済みの
-/// プラグインは、すぐに止める（[`manage`] で
-/// 無効にするのと同じ手順）。許可は次の見張りでファイルから作り直す（書いた時点のファイルは、ほかの保存が後で終わると
-/// 古いので使わない。見張りがもうそのファイルを読んでいても作り直すよう、前に読んだファイルは忘れる）。
+/// 保存で書かなかった有効化 `dropped`（変更番号と ID、許可）を取り消す。現在の許可がその変更で与えたもののままなら外し
+/// （同じ内容を後で再有効化して書けた許可や、他の nyaw が書いた許可は残す）、現在の許可で動かせないインストール済み
+/// プラグインは即座に停止する（[`manage`] で
+/// 無効にするのと同じ手順）。許可は次の監視でファイルから再構築する（書いた時点のファイルは、他の保存が後で終わると
+/// 古いため使わない。監視が既にそのファイルを読んでいても再構築するよう、前に読んだファイルは忘れる）。
 fn withdraw(dropped: Vec<Dropped>, cx: &mut App) {
     let keys: Vec<String> = cx.update_global::<Plugins, _>(|plugins, _| {
         plugins.on_disk = None;
@@ -1677,7 +1677,7 @@ fn finished(
     }
     let plugins = cx.global_mut::<Plugins>();
     match (written, &dir) {
-        // 削除をやめた失敗は、後の保存で許可の取り消しが書かれても、フォルダーを消すまで残す。
+        // 削除を中止した失敗は、後の保存で許可の取り消しが書かれても、ディレクトリー削除まで残す。
         (Err(e), Some(dir)) => add_notice(e, Clears::Removed(dir.clone()), cx),
         (Ok(w), _) => {
             plugins.written = plugins.written.max(w);
@@ -1685,14 +1685,14 @@ fn finished(
                 .notices
                 .retain(|(_, c)| !matches!(c, Clears::Written(m) if *m <= w));
         }
-        // ほかの保存がこの変更をもう書いていたら、この失敗は解けている（結果は頼んだ順に届くとは限らない）。
+        // 他の保存がこの変更を既に書いていれば、この失敗は解消済み（結果は要求順に届くとは限らない）。
         (Err(_), None) if plugins.written >= upto => {}
         (Err(e), None) => add_notice(e, Clears::Written(upto), cx),
     }
     let forget = dir
         .as_ref()
         .and_then(|d| cx.global_mut::<Plugins>().forget.remove(d));
-    // フォルダーを残したら、値も削除の前に戻す（覚えていなければ、次に読み込むときにファイルから読む）。
+    // ディレクトリーを残したら、値も削除前に戻す（保持していなければ、次の読み込み時にファイルから読む）。
     let restore = |forget: Option<(String, Option<Stored>)>, cx: &mut App| {
         if let Some((id, before)) = forget {
             let stored = &mut cx.global_mut::<Plugins>().stored;
@@ -1739,8 +1739,8 @@ pub fn notices(cx: &App) -> Vec<Notice> {
         .unwrap_or_default()
 }
 
-/// 許可を書く処理: [`Written`] と、フォルダーを消した結果（消すように頼んだときだけ）、条件が合わずに書かなかった
-/// 有効（書けなかったときも）を返す。
+/// 許可を書く処理: [`Written`] と、ディレクトリーを削除した結果（削除を要求したときのみ）、条件が合わずに書かなかった
+/// 有効化（書けなかったときも）を返す。
 type Write = Box<
     dyn FnOnce() -> (
             std::io::Result<Written>,
@@ -1749,13 +1749,13 @@ type Write = Box<
         ) + Send,
 >;
 
-/// 書けた変更の番号の上限と、フォルダーが無くて書かなかった有効の ID。
+/// 書けた変更の番号の上限と、ディレクトリーが無くて書かなかった有効化の ID。
 type Written = (u64, Vec<String>);
 
-/// 条件が合わずに書かなかった有効（[`Edit::GrantIf`]）の、変更の番号と ID、許可。
+/// 条件が合わずに書かなかった有効化（[`Edit::GrantIf`]）の、変更番号と ID、許可。
 type Dropped = (u64, String, Grant);
 
-/// 頼んだ時点の変更の番号と、許可を書く処理。
+/// 要求時点の変更番号と、許可を書く処理。
 type Save = (u64, Write);
 
 /// 許可の変更。
@@ -1763,17 +1763,17 @@ type Save = (u64, Write);
 enum Edit {
     /// ID にこの許可を与える。
     Grant(String, Grant),
-    /// 保存するときに、ファイル（とこの nyaw の先の変更）でのこの ID への許可が 3 つ目のままなら、ID にこの許可を
-    /// 与える。確定を読んでいる間に、ほかの nyaw が無効にしたり替えたりしていたら書かない。
+    /// 保存時にファイル（とこの nyaw の先の変更）でのこの ID への許可が3つ目のままなら、ID にこの許可を
+    /// 与える。確定を読み込んでいる間に他の nyaw が無効化・変更していたら書かない。
     GrantIf(String, Grant, Option<Grant>),
-    /// ID のこのフォルダーへの許可を消す（同じ ID でも、別のフォルダーへの許可は残す）。
+    /// ID のこのディレクトリーへの許可を消す（同じ ID でも別ディレクトリーへの許可は残す）。
     Revoke(String, PathBuf),
-    /// このフォルダーへの許可を、すべて消す（削除）。
+    /// このディレクトリーへの許可をすべて消す（削除）。
     Removed(PathBuf),
 }
 
-/// まだファイルに書けていない許可の変更。保存はこれを読み直したファイルに当て、書けた分だけを外す。失敗した変更は
-/// 残るので、次の保存で書く。
+/// 未書き込みの許可変更。保存はこれを再読み込みしたファイルに適用し、書けた分だけを外す。失敗した変更は
+/// 残るため、次の保存で書く。
 #[derive(Debug, Clone, Default)]
 struct Pending {
     /// 変更の通し番号。
@@ -1789,14 +1789,14 @@ impl Pending {
         self.changes.push((self.n, change));
     }
 
-    /// 許可 `enabled` に、変えた順に当てる。無くなったフォルダーへの許可は書かない（ほかの nyaw が、このフォルダーを
-    /// 確かめた後で消した場合）。書かなかった許可のうち、後の変更で取り消されていないものの ID を返す。
+    /// 許可 `enabled` に変更順で適用する。無くなったディレクトリーへの許可は書かない（他の nyaw がこのディレクトリーを
+    /// 確認後に削除した場合）。書かなかった許可のうち、後の変更で取り消されていないものの ID を返す。
     fn apply(&self, enabled: &mut Approvals) -> Vec<String> {
         self.apply_with(enabled, None)
     }
 
-    /// 読み直したファイル `enabled` に当てて書く（[`Edit::GrantIf`] の条件を確かめる）。条件が合わずに書かなかった
-    /// 有効の、変更の番号と ID、許可も返す。
+    /// 再読み込みしたファイル `enabled` に当てて書く（[`Edit::GrantIf`] の条件を確認する）。条件が合わずに書かなかった
+    /// 有効化の変更番号と ID、許可も返す。
     fn write_to(&self, enabled: &mut Approvals) -> (Vec<String>, Vec<Dropped>) {
         let mut dropped = Vec::new();
         let gone = self.apply_with(enabled, Some(&mut dropped));
@@ -1856,8 +1856,8 @@ fn lock<T>(mutex: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     mutex.lock().unwrap_or_else(|e| e.into_inner())
 }
 
-/// この nyaw の保存は 1 つずつ（書けた変更を列から外すまでを、ほかの保存と混ぜないため）。ほかの nyaw とは、ロックの
-/// ファイルで取り合う。
+/// この nyaw の保存は1つずつ（書けた変更をキューから外すまでを他の保存と混ぜないため）。他の nyaw とはロック
+/// ファイルで排他制御する。
 static WRITING: Mutex<()> = Mutex::new(());
 
 impl Plugins {
@@ -1888,10 +1888,10 @@ impl Plugins {
         lock(&self.pending).push(Edit::Revoke(id.to_string(), dir));
     }
 
-    /// 許可を保存する処理（グローバルを借りている間は書かないので、返して別のスレッドで呼ぶ）。どの保存も、その時点で
-    /// 書けていない変更をすべて書くので、頼んだ順に終わらなくても、最後に終わった保存の内容が新しい。`remove` があれば、
-    /// 許可を書けた後に、同じロックの中でそのフォルダーを消す（ほかの nyaw が、その間にこのフォルダーへの許可を
-    /// 書かないように）。`remove` はフォルダーと、消してよい中身の指紋（[`remove_entry`]）。
+    /// 許可を保存する処理（グローバル借用中は書かないため、返して別スレッドで呼ぶ）。どの保存もその時点で
+    /// 未書き込みの変更をすべて書くため、要求順に終わらなくても最後に終わった保存内容が最新になる。`remove` があれば、
+    /// 許可を書き終えた後に同じロック内でそのディレクトリーを消す（他の nyaw がその間にこのディレクトリーへの許可を
+    /// 書かないように）。`remove` はディレクトリーと、消してよい内容の指紋（[`remove_entry`]）。
     fn save(&mut self, remove: Option<(PathBuf, String)>) -> Save {
         let pending = self.pending.clone();
         let upto = lock(&pending).n;
@@ -1914,16 +1914,16 @@ impl Plugins {
                 }
                 Store::File(path) => path,
             };
-            // ほかの nyaw が同じファイルを書いていても、その変更を戻さないよう、読み直してから、この nyaw の変更だけを
-            // 当てる。読み直してから書くまでは、ほかの nyaw にも書かせない。
+            // 他の nyaw が同じファイルを書いていてもその変更を戻さないよう、再読み込みしてからこの nyaw の変更のみを
+            // 適用する。再読み込みから書き込みまでは、他の nyaw にも書かせない。
             let mut removed = None;
             let mut dropped = Vec::new();
             let written = os::locked(&path.with_extension("lock"), || {
                 let mut enabled = read_approvals(&path).map_err(std::io::Error::other)?;
                 let (gone, rejected) = snapshot.write_to(&mut enabled);
                 dropped = rejected;
-                // 消すフォルダーへの許可は、ここで必ず消す（取り消しの変更をほかの保存が先に書いた後で、ほかの nyaw が
-                // このフォルダーへの許可を書いていることがある）。
+                // 消すディレクトリーへの許可はここで必ず消す（取り消し変更を他の保存が先に書いた後に、他の nyaw が
+                // このディレクトリーへの許可を書いていることがある）。
                 if let Some((dir, _)) = &remove {
                     enabled.retain(|_, grant| grant.dir != *dir);
                 }
@@ -1933,8 +1933,8 @@ impl Plugins {
                 removed = (remove.as_ref()).map(|(dir, shown)| remove_entry(dir, shown));
                 Ok((snapshot.n, gone))
             });
-            // 条件が合わずに書かなかった確定は、書けなかったときも列から外す（読み直したファイルで、もう条件が合わないと
-            // 分かったので、次の保存で書いたり、見張りが当て直したりしない）。
+            // 条件が合わずに書かなかった確定は、書けなかったときもキューから外す（再読み込みしたファイルで既に条件が合わないと
+            // 分かったため、次の保存で書いたり監視が再適用したりしない）。
             if !dropped.is_empty() {
                 let numbers: Vec<u64> = dropped.iter().map(|(n, _, _)| *n).collect();
                 lock(&pending).changes.retain(|(n, _)| !numbers.contains(n));
@@ -1948,12 +1948,12 @@ impl Plugins {
     }
 }
 
-/// プラグイン `key` を次の見張りで読み直す（ファイルの更新時刻が変わらない差し替えにも使う）。
+/// プラグイン `key` を次の監視でリロードする（ファイルの更新時刻が変わらない差し替えにも使う）。
 pub fn reload(key: &str, cx: &mut App) {
     cx.update_global::<Plugins, _>(|plugins, _| plugins.request_reload(key));
 }
 
-/// インストール先を OS のファイルマネージャーで開く（利用者がプラグインのフォルダーを置く）。
+/// インストール先を OS のファイルマネージャーで開く（ユーザーがプラグインのディレクトリーを置く）。
 pub fn open_installed_dir() {
     let Some(dir) = installed_dir() else { return };
     if let Err(e) = os::create_dir(&dir).and_then(|_| os::open_folder(&dir)) {
@@ -1965,10 +1965,10 @@ pub fn open_installed_dir() {
     }
 }
 
-/// プラグイン `key` の関数を呼ぶ（ハンドラとタイマー）。`generation` は関数を作った読み込みで、読み直した後に古い関数は呼ばない
-/// （古い VM の関数を呼ぶと mlua がパニックする）。エラーなら止め、開いているページを描き直す。`from` は操作したページの
-/// パネル（タイマーなら `None`）。`nyaw.media` の操作は、ページの操作から呼んで、エラーなく終わったときだけ行う。タイマー
-/// から頼めると、利用者の操作と関係なく、プラグインが再生の操作を送り続けられるためである。
+/// プラグイン `key` の関数を呼ぶ（ハンドラーとタイマー）。`generation` は関数を生成した読み込み番号で、リロード後に古い関数は呼ばない
+/// （古い VM の関数を呼ぶと `mlua` がパニックする）。エラーなら停止し、開いているページを再描画する。`from` は操作したページの
+/// パネル（タイマーなら `None`）。`nyaw.media` の操作は、ページの操作から呼んでエラーなく終わったときだけ行う。タイマー
+/// から要求できると、ユーザー操作と無関係にプラグインが再生操作を送り続けられるためである。
 pub(crate) fn call(
     key: &str,
     generation: u64,
@@ -2031,15 +2031,15 @@ pub(crate) fn call_text(
     }
 }
 
-/// ページの描画木と、それを作った読み込みの番号（ハンドラに渡す）、`ui.image` に出す画像。描画中に呼ぶので、ほかのページは
-/// 描き直さない。`dir` はページを開いたときのプラグインのフォルダー。同じ ID を別のフォルダーのプラグインが使っても、そのページ
-/// には出さない。描画の中で頼まれた `nyaw.media` の操作は捨てる（描くたびに操作が起きないよう、操作はハンドラから頼む）。
+/// ページの UI ツリーと、それを生成した読み込み番号（ハンドラーに渡す）、`ui.image` に出す画像。描画中に呼ぶため、他のページは
+/// 再描画しない。`dir` はページを開いた時点のプラグインのディレクトリー。同じ ID を別のディレクトリーのプラグインが使っても、そのページ
+/// には出さない。描画中に要求された `nyaw.media` の操作は破棄する（描画のたびに操作が起きないよう、操作はハンドラーから要求する）。
 pub(crate) fn render(
     key: &str,
     dir: &Path,
     cx: &mut App,
 ) -> Result<(Node, u64, tree::Images), String> {
-    // ページが無いのは、読み直してページを外したときなど。開いたままのページには理由を出すが、プラグインは止めない。
+    // ページが無いのは、リロードしてページを外したときなど。開いたままのページには理由を出すが、プラグインは停止しない。
     let call = |vm: &Vm, lang| {
         (vm.page())
             .map(|p| vm.call::<Value>(&p.render, (), lang))
@@ -2116,7 +2116,7 @@ pub fn face(
         .into_any_element())
 }
 
-/// 操作を受け付けない描画木のハンドラ（文字盤）。
+/// 操作を受け付けない UI ツリーのハンドラー（文字盤）。
 #[derive(Clone)]
 struct Inert;
 
@@ -2129,9 +2129,9 @@ impl tree::Handler for Inert {
     fn edit(&self, _: &gpui::FocusHandle, _: bool, _: &mut gpui::Window, _: &mut App) {}
 }
 
-/// プラグイン `key` の VM で `call` を呼び、戻り値を `parse` で描画木にする（[`render`] と [`face`]）。`dir` があれば、
-/// そのフォルダーのプラグインに限る。呼ぶものが無ければ（`call` が `None`）、`missing` を返し、プラグインは止めない。
-/// 呼んだ関数のエラーと、描画木の誤りでは、プラグインを止める。
+/// プラグイン `key` の VM で `call` を呼び、戻り値を `parse` で UI ツリーにする（[`render`] と [`face`]）。`dir` があれば、
+/// そのディレクトリーのプラグインに限る。呼ぶものが無ければ（`call` が `None`）、`missing` を返し、プラグインは停止しない。
+/// 呼んだ関数のエラーと UI ツリーの誤りではプラグインを停止する。
 fn run(
     key: &str,
     dir: Option<&Path>,
@@ -2177,14 +2177,14 @@ fn run(
     });
     start_timers(key, timers, cx);
     if result.is_err() {
-        // 止めたプラグインの文字盤は一覧から外れるので、腕時計に知らせる。
+        // 止めたプラグインの文字盤は一覧から外れるため、腕時計に通知する。
         faces_changed(cx);
     }
     result
 }
 
-/// プラグインが今つないでよいか（インストールしたものは、今の許可で有効になっていること。ほかの nyaw が許可を
-/// 取り消し、読み直す前の VM が頼んだ通信はしない）。凍結した後は、どの出どころのものもつながない。
+/// プラグインが今接続してよいか（インストールしたものは、現在の許可で有効になっていること。他の nyaw が許可を
+/// 取り消し、リロード前の VM が要求した通信はしない）。凍結した後は、どの出どころのものも接続しない。
 fn may_connect(plugin: &Plugin, plugins: &Plugins) -> bool {
     !frozen() && allowed_by(plugin, &plugins.approvals)
 }
@@ -2196,9 +2196,9 @@ fn allowed_by(plugin: &Plugin, approvals: &Approvals) -> bool {
             .is_some_and(|m| approved(m, &plugin.dir, &plugin.fingerprint, approvals))
 }
 
-/// 届いた知らせ（HTTP の応答、WebSocket と OSC の受信）を、プラグイン `key` の関数に渡す。`event` は、呼ぶ関数と引数を
-/// VM から引く（`None` なら呼ばない）。頼んだ読み込み（`generation`）のまま動いているときだけ渡す。知らせを Luau の値に
-/// できなければ（メモリーの上限など）、プラグインを止めて理由を出す。
+/// 届いたイベント（HTTP 応答、WebSocket と OSC の受信）をプラグイン `key` の関数に渡す。`event` は呼ぶ関数と引数を
+/// VM から引く（`None` なら呼ばない）。要求元の読み込み（`generation`）のまま動作しているときだけ渡す。イベントを Luau の値に
+/// できなければ（メモリー上限など）、プラグインを停止して理由を出す。
 fn deliver(
     key: &str,
     generation: u64,
@@ -2220,20 +2220,20 @@ fn deliver(
     });
     match reply {
         Some(Ok(Some((f, args)))) => call(key, generation, &f, args, None, cx),
-        // 止めたことを、開いているページと文字盤に知らせる。
+        // 止めたことを、開いているページと文字盤に通知する。
         Some(Err(_)) => notify(key, cx),
         _ => {}
     }
 }
 
-/// WebSocket と OSC の知らせを取りに行く間隔と、1 回に渡す知らせの数。
+/// WebSocket と OSC のイベントを取りに行く間隔と、1回に渡すイベント数。
 const SOCKET_POLL: Duration = Duration::from_millis(30);
 const SOCKET_EVENTS: usize = 32;
 
-/// 送らずに断った要求に失敗を渡すまでの間（すぐ頼み直すプラグインが、メインスレッドを使い続けないため）。
+/// 送らずに拒否したリクエストに失敗を渡すまでの間隔（すぐ再要求するプラグインがメインスレッドを占有し続けないため）。
 const REFUSED_DELAY: Duration = Duration::from_millis(250);
 
-/// 動き始めたタイマーを待つ。プラグインを止めたり読み直したりしたら、タスクを捨てて待つのをやめる（[`Plugins::prune`]）。
+/// 動き始めたタイマーを待つ。プラグインを停止・リロードしたらタスクを破棄して待機を終了する（[`Plugins::prune`]）。
 fn start_timers(key: &str, timers: Vec<Timer>, cx: &mut App) {
     for timer in timers {
         // 呼んだ関数がエラーでプラグインを止めていたら、待たない。
@@ -2264,7 +2264,7 @@ fn start_timers(key: &str, timers: Vec<Timer>, cx: &mut App) {
     }
 }
 
-/// 時間が来たタイマーを呼ぶ。止めたタイマーと、読み直したり止めたりしたプラグインのタイマーは `false`。
+/// 時間が来たタイマーを呼ぶ。停止したタイマーと、リロードまたは停止したプラグインのタイマーは `false`。
 fn fire(key: &str, id: u64, cx: &mut App) -> bool {
     let found = cx.try_global::<Plugins>().and_then(|plugins| {
         let plugin = plugins.list.iter().find(|p| p.key() == key)?;
@@ -2279,7 +2279,7 @@ fn fire(key: &str, id: u64, cx: &mut App) -> bool {
     }
 }
 
-/// プラグイン `key` の開いているページを描き直す（閉じたページは忘れる）。
+/// プラグイン `key` の開いているページを再描画する（閉じたページは忘れる）。
 fn notify(key: &str, cx: &mut App) {
     let views: Vec<_> = cx.update_global::<Plugins, _>(|plugins, _| {
         plugins.views.retain(|(_, _, v)| v.upgrade().is_some());
@@ -2297,24 +2297,24 @@ fn notify(key: &str, cx: &mut App) {
     sync_looks(cx);
 }
 
-/// 設定で選んだ色のテーマと書体を、今のものにする。
+/// 設定で選んだ色のテーマとフォントを現在のものにする。
 fn sync_looks(cx: &mut App) {
     sync_theme(cx);
     sync_font(cx);
 }
 
-/// 選べるプラグインの書体（[`fonts`]）。
+/// 選べるプラグインのフォント（[`fonts`]）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct FontInfo {
-    /// `<プラグインの ID>/<書体の ID>`（設定の `design.plugin_font` の値）。
+    /// `<プラグイン ID>/<フォント ID>`（設定の `design.plugin_font` の値）。
     pub name: String,
-    /// 書体の名前（選ぶ画面に出す）。
+    /// フォント名（選択画面に表示する）。
     pub family: String,
-    /// 書体を出したプラグインの名前。
+    /// フォントを提供したプラグインの名前。
     pub plugin: String,
 }
 
-/// 読み込めたプラグインの書体（プラグインの並び順、ID の順）。無効にしたプラグインのものは出さない。
+/// 読み込めたプラグインのフォント（プラグインの並び順、ID の順）。無効にしたプラグインのものは出さない。
 pub fn fonts(cx: &App) -> Vec<FontInfo> {
     let Some(plugins) = cx.try_global::<Plugins>() else {
         return Vec::new();
@@ -2333,17 +2333,17 @@ pub fn fonts(cx: &App) -> Vec<FontInfo> {
         .collect()
 }
 
-/// テキストシステムに登録した書体（登録した名前。[`PluginFont::registered_family`]）。登録したものは外せないので、
+/// テキストシステムに登録したフォント（登録した名前。[`PluginFont::registered_family`]）。登録したものは外せないため、
 /// 同じものを何度も登録しない。
 #[derive(Default)]
 struct RegisteredFonts(HashSet<String>);
 
 impl Global for RegisteredFonts {}
 
-/// 設定で選んだ書体（`design.plugin_font`）を画面の本文の書体にする。選んだときに初めて、その書体のファイルを、名前表の
-/// 書体の名前を登録用の名前に書き換えてテキストシステムに登録する（登録できたものだけを覚え、失敗したら次に選んだときに
-/// やり直す）。そのプラグインが無ければ、組み込みの書体で描く（選んだ書体は設定に残す）。
-// ponytail: 登録した書体は外せない（GPUI に外す手段が無い）。中身が変わった書体を選ぶたびに増える。
+/// 設定で選んだフォント（`design.plugin_font`）を画面の本文フォントにする。選択時に初めてそのフォントファイルの
+/// 名前表のフォント名を登録用の名前に書き換えてテキストシステムに登録する（登録できたもののみ保持し、失敗したら次回選択時に
+/// 再試行する）。そのプラグインが無ければ組み込みフォントで描画する（選択したフォントは設定に残す）。
+// ponytail: 登録したフォントは外せない（GPUI に外す手段が無い）。内容が変わったフォントを選ぶたびに増える。
 fn sync_font(cx: &mut App) {
     let chosen = match preferences::get(cx).plugin_font {
         preferences::FontChoice::Standard => None,
@@ -2390,7 +2390,7 @@ pub struct ThemeInfo {
     pub name: String,
     /// 選ぶ画面に出す名前。
     pub title: String,
-    /// 種類の名前（選ぶ画面で、同じ種類のテーマを 1 つの見出しにまとめる）。
+    /// グループ名（選択画面で同じグループのテーマを1つの見出しにまとめる）。
     pub group: Option<String>,
     /// テーマを出したプラグインの ID と名前（選ぶ画面で、プラグインごとに分ける）。
     pub key: String,
@@ -2421,8 +2421,8 @@ pub fn themes(cx: &App) -> Vec<ThemeInfo> {
         .collect()
 }
 
-/// 選んだテーマが変わったら、今のテーマにする（プラグインの読み込みや停止では `notify` から）。プラグインを読み込む入口
-/// （[`start`]、[`load_bundled`]、[`load_now`]）がどれも呼び、見張りは 1 回だけ登録する。
+/// 選んだテーマが変わったら現在のテーマにする（プラグインの読み込みや停止では `notify` から）。プラグインを読み込む入口
+/// （[`start`]、[`load_bundled`]、[`load_now`]）がどれも呼び、監視は1回だけ登録する。
 fn follow_theme(cx: &mut App) {
     if cx.has_global::<FollowingTheme>() {
         return;
@@ -2431,7 +2431,7 @@ fn follow_theme(cx: &mut App) {
     cx.observe_global::<preferences::State>(sync_looks).detach();
 }
 
-/// 設定のテーマの見張りを登録した印（[`follow_theme`]）。
+/// 設定のテーマの監視を登録したフラグ（[`follow_theme`]）。
 struct FollowingTheme;
 
 impl Global for FollowingTheme {}
@@ -2449,14 +2449,14 @@ fn sync_theme(cx: &mut App) {
     scheme.set(cx);
 }
 
-/// 文字盤の一覧（[`faces`]）が変わったら `f` を呼ぶ（腕時計が、選んだ文字盤のプラグインが止まったり戻ったりしたときに描き直す
-/// のに使う）。プラグインの描画中にも呼ぶので、`f` は描いているビューを更新せず、描き直しを頼むだけにする。
+/// 文字盤の一覧（[`faces`]）が変わったら `f` を呼ぶ（腕時計が、選んだ文字盤のプラグインが停止または復帰したときに再描画する
+/// のに使う）。プラグインの描画中にも呼ぶため、`f` は描画中のビューを更新せず、再描画を要求するだけにする。
 pub fn on_faces_changed(cx: &mut App, f: impl Fn(&mut App) + 'static) {
     let listeners = cx.default_global::<FaceListeners>();
     listeners.listeners.push(std::rc::Rc::new(f));
 }
 
-/// 文字盤の一覧が前に知らせたときと違えば、[`on_faces_changed`] で頼まれたものを呼ぶ。
+/// 文字盤の一覧が前回通知時と異なれば、[`on_faces_changed`] で登録されたコールバックを呼ぶ。
 fn faces_changed(cx: &mut App) {
     let names: Vec<String> = faces(cx).into_iter().map(|f| f.name).collect();
     let state = cx.default_global::<FaceListeners>();
@@ -2470,7 +2470,7 @@ fn faces_changed(cx: &mut App) {
     }
 }
 
-/// テストと検証用: フォルダー `dir` のプラグインを、出どころ `source` としてすぐに読み込む（見張りはしない）。
+/// テストと検証用: ディレクトリー `dir` のプラグインを、出どころ `source` として即座に読み込む（監視はしない）。
 /// インストールしたものとして読み込むときは、`dir` の親をインストール先とする（まだ決まっていなければ）。
 pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
     if !cx.has_global::<Plugins>() {

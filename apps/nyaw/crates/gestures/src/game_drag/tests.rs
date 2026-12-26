@@ -10,7 +10,7 @@ fn setup() -> (Kernel<MockBackend>, PanelId, mock::Controller) {
     (kernel, panel, control)
 }
 
-/// 正面 1m に幅 1m・高さ 0.5m の配信パネルがあるカーネル。
+/// 正面 1m に幅 1m・高さ 0.5m のミラーリングパネルがあるカーネル。
 fn mirror() -> (Kernel<MockBackend>, PanelId, mock::Controller) {
     let mut config = Config::default();
     config.overlay.pointer_smoothing = Some(0.0);
@@ -73,7 +73,7 @@ fn target(kernel: &mut Kernel<MockBackend>) -> Option<DropTarget> {
     drag(kernel).carried(Hand::Right).map(|f| f.target)
 }
 
-/// 100×100 画素のメニュー（取得元の幅・高さを 1 とした `area` に出ている）。
+/// 100×100ピクセルのメニュー（キャプチャー元の幅・高さを1とした `area` に出ている）。
 fn popup(id: u64, area: [f32; 4]) -> desktop::Popup {
     desktop::Popup {
         id,
@@ -127,8 +127,8 @@ fn selected_text_released_off_the_panel_is_typed_into_the_game() {
     }
 }
 
-/// 送り先のゲームを特定できないとき（GNOME で拡張が動いていない）は、ゲームへ送るものとして表示し、離すと、
-/// 入力せずに取得元の操作だけを取り消して、離したことを知らせる。特定できるときと違い、特定を待たない。
+/// 送信先のゲームを特定できないとき（GNOME で拡張が動いていない）は、ゲームへ送るものとして表示し、離すと、
+/// 入力せずにキャプチャー元の操作だけを取り消して、離したことを通知する。特定できるときと違い、特定を待たない。
 #[test]
 fn a_release_without_a_findable_game_is_reported_not_typed() {
     for blocked in [false, true] {
@@ -156,7 +156,7 @@ fn a_release_without_a_findable_game_is_reported_not_typed() {
     }
 }
 
-/// 送り先を特定できるかの最初の確認が終わる前に離しても、操作を捨てずに保持し、確認の結果で案内するか決める。
+/// 送信先を特定できるかの最初の確認が終わる前に離しても、操作を捨てずに保持し、確認の結果で案内するか決める。
 #[test]
 fn a_release_before_the_first_check_is_held_for_the_result() {
     for blocked in [false, true] {
@@ -283,7 +283,7 @@ fn dragging_off_with_nothing_to_send_keeps_the_drag() {
     }
 }
 
-/// 別の配信の面へ運んで離すと、取得元の接点をその取得元の座標で動かして離す。ゲームへは送らない。
+/// 別のミラーリングの面へ運んで離すと、キャプチャー元の接点をそのキャプチャー元の座標で動かして離す。ゲームへは送らない。
 #[test]
 fn dragging_onto_another_mirror_drops_there() {
     let (mut kernel, _, control) = setup();
@@ -350,7 +350,7 @@ fn a_drop_between_popups_stays_with_their_desktop_streams() {
     assert!(control.drops().is_empty());
 }
 
-/// 押した時点では何も出さず、面を出たら、アプリのドラッグの絵（Linux の nyaw の中のコンポジタ）を運ぶ。
+/// 押した時点では何も出さず、面を出たら、アプリのドラッグの画像（Linux の nyaw の中のコンポジター）を運ぶ。
 #[test]
 fn the_app_drag_image_is_carried_once_off_the_panel() {
     let (mut kernel, _, control) = setup();
@@ -387,7 +387,7 @@ fn an_item_released_off_the_panel_is_dropped_into_the_game() {
     assert_eq!(target(&mut kernel), None);
 }
 
-/// 運んでいる中身がファイルと分かったら（Linux）、残っていた選択の文字は入力せず、ファイルをドロップする。
+/// 運んでいる内容がファイルと分かったら（Linux）、残っていた選択の文字は入力せず、ファイルをドロップする。
 #[test]
 fn a_file_drag_wins_over_a_leftover_selection() {
     let (mut kernel, _, control) = setup();
@@ -404,7 +404,7 @@ fn a_file_drag_wins_over_a_leftover_selection() {
     assert_eq!(control.typed(), []);
 }
 
-/// 最後の Move のあとに項目と分かった中身も、離すときに拾ってゲームへ落とす。
+/// 最後の Move のあとに項目と分かった内容も、離すときに拾ってゲームへ落とす。
 #[test]
 fn releasing_after_the_contents_turn_into_a_file_still_drops_it() {
     let (mut kernel, _, control) = setup();
@@ -422,7 +422,7 @@ fn releasing_after_the_contents_turn_into_a_file_still_drops_it() {
     assert_eq!(control.typed(), []);
 }
 
-/// 面の外で運んでいる間に配信が止まったら、取得元へ残した接点を取り消す。
+/// 面の外で運んでいる間にミラーリングが止まったら、キャプチャー元へ残した接点を取り消す。
 #[test]
 fn stopping_the_stream_cancels_the_held_contact() {
     let (mut kernel, _, control) = setup();
@@ -460,7 +460,7 @@ impl Rig {
         Self::pressed_at(game, Vec2::splat(0.5))
     }
 
-    /// 操作には、`origin`（面の幅・高さは 1）を押したと伝える。
+    /// 操作には、`origin`（面の幅・高さは1）を押したと伝える。
     fn pressed_at(game: PickedGame, origin: Vec2) -> Self {
         let (kernel, id, control) = mirror();
         Self::press(kernel, id, control, game, origin)
@@ -511,7 +511,7 @@ impl Rig {
         self.input(game, input)
     }
 
-    /// 別の配信 `dest` の中央を指している入力。
+    /// 別のミラーリング `dest` の中央を指している入力。
     fn send_over(&mut self, dest: PanelId, event: PointerEvent) -> bool {
         let event = UiEvent {
             panel: self.id,
@@ -556,7 +556,7 @@ impl Rig {
     }
 }
 
-/// 離した後の照会で送り先が決まるまで待ち、離したときに決まっていた送り先と違えば送らない。
+/// 離した後の照会で送信先が決まるまで待ち、離したときに決まっていた送信先と違えば送らない。
 #[test]
 fn a_deferred_release_uses_only_the_game_picked_at_release() {
     for (at_release, current, expired, selection_first) in [
@@ -595,7 +595,7 @@ fn a_deferred_release_uses_only_the_game_picked_at_release() {
             rig.touch(TouchPhase::Cancel, rig.origin),
         ];
         if selection_first {
-            // 選択が届いたその照会で確定したばかりの送り先へ、もう一周させずに送る。
+            // 選択が届いたその照会で確定したばかりの送信先へ、もう1周させずに送る。
             assert!(!rig.drag.active());
             assert_eq!(rig.contact(), None);
             assert_eq!(rig.control.touches(), typed);
@@ -704,7 +704,7 @@ fn a_lookup_started_before_the_selection_arrived_is_not_trusted() {
     assert_eq!(rig.control.typed(), [(42, "hello".into())]);
 }
 
-/// 送り先を特定できず（案内の対象）、選択が上限を超えて遅れている間に離しても、届くまで待ってから案内する。
+/// 送信先を特定できず（案内の対象）、選択が上限を超えて遅れている間に離しても、届くまで待ってから案内する。
 #[test]
 fn a_blocked_release_waits_for_a_late_selection() {
     let mut rig = Rig::pressed(PickedGame::Blocked);
@@ -796,7 +796,7 @@ fn late_text_preview(item: bool, expected_text: Option<&str>, release: Option<Pi
     }
 }
 
-/// 別の配信パネルの上では、表示の行き先としてそのパネルを渡す（面に張り付けるため）。別のパネルにも、中身の分からない
+/// 別のミラーリングパネルの上では、表示の行き先としてそのパネルを渡す（面に張り付けるため）。別のパネルにも、内容の分からない
 /// 押したままの操作がある。
 #[test]
 fn the_carry_names_the_destination_panel_it_is_over() {

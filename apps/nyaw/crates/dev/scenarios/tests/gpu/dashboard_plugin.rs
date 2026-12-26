@@ -1,6 +1,6 @@
 //! E2E: 本番のフレームループ（`ui::run_with`）で実物のダッシュボードを描き、バーに固定したプラグイン（例の数を数えるページ）の
-//! ボタンを押したときと同じくページをはめて、バーとページを実 GPU で描けることを確かめる。続けて、
-//! 再生中の画面（nyaw の機能）を、見本の曲で開いて描く。
+//! ボタンを押したときと同じくページをはめて、バーとページを実 GPU で描画できることを確認する。続けて、
+//! 再生中の画面（nyaw の機能）を、サンプルの曲で開いて描画する。
 //!
 //! 画像を `target/tmp/dashboard-plugin-*.bmp` に書き出す。`--ignored` のときのみ実行する。
 
@@ -27,7 +27,7 @@ pub fn main() -> ExitCode {
     let (backend, _emu) = Driven::headless(SCREEN.0, SCREEN.1);
     let mut kernel =
         Kernel::with_backend(Box::new(backend) as Box<dyn VrBackend>, Default::default());
-    // フレームループは毎フレーム、再生中のメディアを Kernel から写すので、見本の曲は Kernel に固定する。
+    // フレームループは毎フレーム、再生中のメディアを Kernel から写すため、サンプルの曲は Kernel に固定する。
     let (media, _commands) = kernel::subsystems::media::Media::fixed(Some((*song()).clone()));
     kernel.set_media(media);
     let summon: dashboard::Summon = |from, opened| {
@@ -90,7 +90,7 @@ fn dashboard(cx: &mut gpui::App) -> gpui::Entity<Dashboard> {
         .expect("the dashboard")
 }
 
-/// バーとページの窓（見つかったものだけ）。ページは、`screen` ならダッシュボードの画面（再生中）、でなければプラグインの
+/// バーとページのウィンドウ（見つかったものだけ）。ページは、`screen` ならダッシュボードの画面（再生中）、でなければプラグインの
 /// ページ。
 fn windows(cx: &mut gpui::App, screen: bool) -> Vec<(&'static str, gpui::AnyWindowHandle)> {
     let roots: Vec<_> = (cx.windows().into_iter())
@@ -115,7 +115,7 @@ fn windows(cx: &mut gpui::App, screen: bool) -> Vec<(&'static str, gpui::AnyWind
     found
 }
 
-/// フレームループのタスクで、バーとページを 1 枚ずつ撮る（Remote の中ではパネルを更新中のため描けない）。`screen` は
+/// フレームループのタスクで、バーとページを1枚ずつ撮る（`Remote` の中ではパネルを更新中のため描画できない）。`screen` は
 /// [`windows`] と同じ。
 fn capture(remote: &Sender<ui::Remote>, screen: bool) -> Vec<(&'static str, ui::Frame)> {
     let shots = Arc::new(Mutex::new(Vec::new()));
@@ -189,7 +189,7 @@ fn scenario(remote: &Sender<ui::Remote>) {
     save(capture(remote, true), "dashboard-now-playing");
 }
 
-/// 見本の曲（ジャケットは色の段階）。
+/// サンプルの曲（ジャケットは色の段階）。
 fn song() -> Arc<kernel::subsystems::media::NowPlaying> {
     use kernel::subsystems::media;
     let size = 64u32;
@@ -233,7 +233,7 @@ fn song() -> Arc<kernel::subsystems::media::NowPlaying> {
     })
 }
 
-/// バーとページの画像を `<prefix>-<名前>.bmp` に書き出し、何か描けていることを確かめる。
+/// バーとページの画像を `<prefix>-<名前>.bmp` に書き出し、何か描画できていることを確認する。
 fn save(shots: Vec<(&'static str, ui::Frame)>, prefix: &str) {
     let names: Vec<_> = shots.iter().map(|(n, _)| *n).collect();
     assert!(
@@ -242,7 +242,7 @@ fn save(shots: Vec<(&'static str, ui::Frame)>, prefix: &str) {
     );
     for (name, frame) in &shots {
         crate::dashboard_real::save(frame, &format!("{prefix}-{name}.bmp"));
-        // 何か描けている（地の色だけではない）。
+        // 何か描画されている（背景色だけではない）。
         let first = &frame.rgba[..4];
         let varied = frame.rgba.as_chunks::<4>().0.iter().any(|p| p != first);
         assert!(varied, "{name} is blank");

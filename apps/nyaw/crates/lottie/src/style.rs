@@ -1,5 +1,5 @@
 //! 層のスタイル（影、光彩、ベベル、塗り重ねなど）。エフェクトとマスクを掛けた後の層の形から作る。
-//! lottie-web は描かないので、値の意味は After Effects の説明に合わせてある。
+//! `lottie-web` は描かないので、値の意味は After Effects の説明に合わせてある。
 
 use kurbo::{Affine, Point, Rect, Vec2};
 use serde_json::Value;
@@ -39,7 +39,7 @@ pub(crate) struct Place {
     pub(crate) frame: f64,
     /// 合成の座標から、画像の座標への変形。長さと向きは、層の変形に影響されない。
     pub(crate) transform: Affine,
-    /// 画像の座標での、層の中身の範囲。画像に収まっているなら `None`。
+    /// 画像の座標での、層の内容の範囲。画像に収まっているなら `None`。
     pub(crate) whole: Option<Rect>,
 }
 
@@ -117,7 +117,7 @@ impl Style {
         }
     }
 
-    /// 層の中身の範囲に合わせるので、[`Place::whole`] を使う。
+    /// 層の内容の範囲に合わせるので、[`Place::whole`] を使う。
     pub(crate) fn fits_layer(&self) -> bool {
         self.kind == Kind::GradientOverlay
     }
@@ -160,7 +160,7 @@ impl Style {
             soft
         };
         let moved = |s: &mut Plane, by: Vec2| s.warp(|s, p| s.sample(p - by));
-        // ノイズは、画素ごとに濃さをばらつかせる
+        // ノイズは、ピクセルごとに濃さをばらつかせる
         let noise = (number("no", 0.) / 100.).clamp(0., 1.) as f32;
         let grain = |n: usize, a: f32| {
             let r =
@@ -294,7 +294,7 @@ impl Style {
                         .map(|(s, m)| (s[3] * sign * 2.).clamp(0., 1.) * alpha * keep(*m))
                         .collect()
                 };
-                // 1 は外側、2 は内側、3 は両側、4 は外側が内側と逆の向き
+                // 1は外側、2は内側、3は両側、4は外側が内側と逆の向き
                 let kind = number("bs", 2.) as i64;
                 let sides = [
                     (1., color("hc", WHITE), share("ho"), blend("hm")),
@@ -386,7 +386,7 @@ impl Style {
     }
 }
 
-/// 乗算済みの画素 `c` に、その濃さの範囲で、色 `color` を割合 `alpha` で重ねる（画素の濃さは変えない）。
+/// 乗算済みのピクセル `c` に、その濃さの範囲で、色 `color` を割合 `alpha` で重ねる（ピクセルの濃さは変えない）。
 fn over(c: [f32; 4], color: [f32; 3], alpha: f32, blend: Blend) -> [f32; 4] {
     let a = c[3];
     if a <= 0. || alpha <= 0. {

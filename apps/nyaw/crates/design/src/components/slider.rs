@@ -1,17 +1,17 @@
 //! スライダー。軸（既定は横、[`Slider::vertical`] で縦）に沿ってハンドルをつかんで動かす。値は 0..=1。
 //!
-//! - つかんだら、ポインタがスライダーやパネルの外へ出ても離すまで追従する（ウィンドウ全体で動きとボタンの離しを見る）。
-//!   離したのに知らせが来なかったときは、ボタンを押していない動きが来た時点で離したとみなす。
-//! - VR では、つかんだ手の入力だけで追従して離す。その手がパネルを指せなくなった（追跡が切れた等）ときも離す。
-//! - ハンドルを押すと値は動かさずにつかむ。溝を押すとハンドルがそこへ移り、そのままつかむ。値はポインタの絶対位置から
-//!   決まり、相対的な動き量では動かさない。
-//! - タッチ操作でも長押しを待たずに押下する（`press::immediate`）。つかんでいる間は、その手のレーザーを隠し、
-//!   同じウィンドウのほかの要素はポインタに反応しない。
+//! - グラブしたら、ポインターがスライダーやパネルの外へ出ても離すまで追従する（ウィンドウ全体で移動とボタン離しを監視する）。
+//!   離したのに通知が来なかったときは、ボタンを押していない移動イベントが来た時点で離したとみなす。
+//! - VR ではハンドトラッキングやコントローラーの入力のうち、グラブした側（左右いずれか）の入力だけで追従・解放する。その手がパネルを指せなくなった（追跡が切れた等）ときも解放する。
+//! - ハンドルを押すと値は動かさずにグラブする。溝を押すとハンドルがそこへ移り、そのままグラブする。値はポインターの絶対位置から
+//!   決まり、相対的な移動量では動かさない。
+//! - タッチ操作でも長押しを待たずに押下する（`press::immediate`）。グラブ中は、その手のレーザーを隠し、
+//!   同じウィンドウの他の要素はポインターに反応しない。
 //! - 指のスライド: 押下より先にスクロールとして届く入力（届く位置は押した所に固定）は、ハンドルの上で始まったものだけが
 //!   ハンドルを動かし、外側のスクロールやスクロールバーへは流さない。動き量は始点からの合計を指の位置とみなし、
 //!   ハンドルが指に付いてくる（行き過ぎても指が戻れば戻る）。ハンドル以外の場所のスクロールはそのままページへ流れる。
 //! - ハンドルは端が半円の横長で、幅は高さの黄金比倍（縦のスライダーでも向きは同じ）。
-//! - ハンドルに触れるかつかんでいる間は、ハンドルの周りに輪を出す。輪は太さが変わって、ハンドルの縁から外へ広がり、
+//! - ハンドルにホバーしているかグラブしている間は、ハンドルの周囲にリングを表示する。リングは太さが変わって、ハンドルの縁から外へ広がり、
 //!   縁へ引っ込む。
 //! - 効果音（`design::cue`）: ハンドルに触れるとホバー音、つかむ・離すでそれぞれの音、動かして目盛りを越えるたびに刻み音。
 //! - 埋まった側（始点からハンドルまで）は `accent_solid`、残りは色を付けない。
@@ -40,24 +40,24 @@ pub(super) const HANDLE_WIDTH: f32 = HANDLE * std::f32::consts::GOLDEN_RATIO;
 pub(super) const MIN_LENGTH: f32 = HANDLE_WIDTH * 2.0;
 /// 溝の太さ。
 const GROOVE: f32 = 6.0;
-/// 触れている・つかんでいるハンドルの周りの輪の太さ。
+/// ホバー中・グラブ中のハンドルの周囲のリングの太さ。
 const HALO: f32 = 5.0;
 
 #[derive(Clone, Copy)]
 struct State {
     /// 直近の描画での、スライダー全体の範囲。
     bounds: Bounds<Pixels>,
-    /// つかんでいる（ハンドルの中心からポインタまでの px）。
+    /// グラブ中（ハンドルの中心からポインターまでの px）。
     grab: Option<f32>,
     /// つかんだ手（[`source`]）。
     hand: Option<u8>,
     /// 指のスライド中: (始めたときのハンドルの中心, 始点からの指の移動量の合計)。
     slide: Option<(f32, f32)>,
-    /// 今の値（同じフレームで続けて届く入力が、描き直し前の値に戻らないように持つ）。
+    /// 現在の値（同一フレーム内で連続して届く入力が、再描画前の値に戻らないよう保持する）。
     value: f32,
     /// ハンドルに触れている。
     hovered: bool,
-    /// 輪の出具合 0..=1。
+    /// リングの出具合 0..=1。
     halo: Transition,
 }
 
@@ -94,7 +94,7 @@ pub fn slider(
         length: Some(200.0),
         groove: theme.groove,
         fill: theme.accent_solid,
-        // つまみはどのテーマでも白（カードの色に紛れないよう、影で縁取る）。触れてもつかんでも色は変えず、周りの輪で示す。
+        // つまみはどのテーマでも白（カードの色に紛れないよう、影で縁取る）。ホバー時もグラブ時も色は変えず、周囲のリングで示す。
         knob: crate::scale::WHITE,
         on_change: Rc::new(on_change),
         on_release: None,
@@ -102,7 +102,7 @@ pub fn slider(
 }
 
 impl Slider {
-    /// 縦にする（値 0 が下）。
+    /// 縦にする（値0が下）。
     pub fn vertical(mut self) -> Self {
         self.vertical = true;
         self
@@ -120,8 +120,8 @@ impl Slider {
         self
     }
 
-    /// ハンドルを離したときに呼ぶ（つかんで動かしたとき・指のスライドのどちらでも、1 回の操作に 1 回）。動かしている間は
-    /// 見せるだけにして、離したときに決めたい値に使う（決めると自分の置き場所が変わってしまうものなど）。
+    /// ハンドルを離したときに呼ぶ（グラブ操作・指スライドのどちらでも、1回の操作に1回）。ドラッグ中は
+    /// 表示のみ更新し、確定した値を離したときに反映したい場合に使う（確定すると配置が変わる要素など）。
     pub fn on_release(mut self, on_release: impl Fn(&mut Window, &mut App) + 'static) -> Self {
         self.on_release = Some(Rc::new(on_release));
         self
@@ -137,7 +137,7 @@ fn span(b: &Bounds<Pixels>, vertical: bool) -> f32 {
     })
 }
 
-/// スライダーの始点（横は左端、縦は下端）から測ったポインタの位置。
+/// スライダーの始点（横は左端、縦は下端）から測ったポインターの位置。
 fn along(b: &Bounds<Pixels>, vertical: bool, p: Point<Pixels>) -> f32 {
     if vertical {
         f32::from(b.origin.y + b.size.height - p.y)
@@ -184,7 +184,7 @@ impl RenderOnce for Slider {
             on_change,
             on_release,
         } = self;
-        // 離した（つかんでいた・滑らせていたのが終わった）ことを知らせる。
+        // 離した（グラブ・スライドが終了した）ことを通知する。
         let released = move |window: &mut Window, cx: &mut App| {
             cue::emit(Cue::Release, window, cx);
             if let Some(on_release) = &on_release {
@@ -218,7 +218,7 @@ impl RenderOnce for Slider {
             drive::keep_drawing(window, cx);
         }
 
-        // 値を変える（変わったときだけ知らせる）。
+        // 値を変える（変わったときだけ通知する）。
         let set = {
             let (state, on_change) = (state.clone(), on_change.clone());
             move |v: f32, window: &mut Window, cx: &mut App| {
@@ -234,8 +234,8 @@ impl RenderOnce for Slider {
             }
         };
 
-        // つかみ始める（ハンドルの中心からポインタまでが `offset` px）。つかんでいる間の押下は受けない（同じ tick に両手が
-        // 押すと、覆いが描かれる前に 2 つ目が届く）。始めたら `true`。
+        // グラブを開始する（ハンドルの中心からポインターまでが `offset` px）。グラブ中の押下は受けない（同じ tick に両手が
+        // 押すと、覆いが描かれる前に2つ目が届く）。開始したら `true`。
         let begin = {
             let state = state.clone();
             move |offset: f32, window: &mut Window, cx: &mut App| {
@@ -251,7 +251,7 @@ impl RenderOnce for Slider {
                 true
             }
         };
-        // ハンドルを掴む。ポインタがハンドルの中心からずれていた分は保つ（掴んだ瞬間に値は動かない）。
+        // ハンドルをグラブする。ポインターがハンドルの中心からずれていた分は保つ（グラブした瞬間に値は動かない）。
         let press = {
             let (state, begin) = (state.clone(), begin.clone());
             move |e: &MouseDownEvent, window: &mut Window, cx: &mut App| {
@@ -307,7 +307,7 @@ impl RenderOnce for Slider {
                         set(value_at(length, vertical, base + moved), window, cx);
                     }
                     _ => {
-                        // 離した後の惰性でも届くので、滑らせていたときだけ知らせる。
+                        // 離した後の惰性でも届くので、滑らせていたときだけ通知する。
                         if state.update(cx, |s, _| s.slide.take()).is_some() {
                             released(window, cx);
                         }
@@ -344,7 +344,7 @@ impl RenderOnce for Slider {
         let rest = relative(1.0 - shown);
         let cross = if vertical { HANDLE_WIDTH } else { HANDLE };
         let groove = (cross - GROOVE) / 2.0;
-        // ハンドルの外側の輪。影の広がりは角の丸みが追従せず、全体の角丸もスーパーエリプスなので、円の枠で描く。
+        // ハンドル外側のリング。影の広がりは角丸が追従せず、全体の角丸もスーパーエリプスなので、円の枠で描画する。
         // 内側の縁はハンドルの縁に付けたまま、太さだけを変える。
         let spread = HALO * halo;
         let ring = (spread > 0.0).then(|| {
@@ -409,7 +409,7 @@ impl RenderOnce for Slider {
             handle = handle.top_0().right(-half);
         }
 
-        // 範囲を覚え、つかんでいる間はウィンドウのどこでもポインタに追従する（パネルの外でも維持）。
+        // 範囲を保持し、グラブ中はウィンドウのどこでもポインターに追従する（パネルの外でも維持）。
         let watch = {
             let state = state.clone();
             canvas(
@@ -420,7 +420,7 @@ impl RenderOnce for Slider {
                 move |_, _, window, _| {
                     let (s, set, lost) = (state.clone(), set.clone(), released.clone());
                     let handle_id = handle_id.clone();
-                    // つかんでいる手の入力のときだけ、つかんでいる位置を返す（もう一方の手の移動や離しは無視する）。
+                    // VR ではハンドトラッキングの入力を含め、グラブ中の側（左右いずれか）の入力時のみ位置を返す（もう一方の手の移動や離しは無視する）。
                     let held =
                         |state: &State, cx: &App| state.grab.filter(|_| state.hand == source(cx));
                     window.on_mouse_event(move |e: &MouseMoveEvent, _, window, cx| {
@@ -433,7 +433,7 @@ impl RenderOnce for Slider {
                             window.refresh();
                             return;
                         }
-                        // ハンドルはポインタに遅れて付いてくるので、ホバー音を繰り返さないよう指したままにする。
+                        // ハンドルはポインターに遅れて追従するため、ホバー音を繰り返さないよう指したままにする。
                         cue::hold(&handle_id, window, cx);
                         let b = s.read(cx).bounds;
                         let p = along(&b, vertical, e.position);
@@ -497,7 +497,7 @@ mod tests {
 
     #[test]
     fn value_spans_the_handle_travel() {
-        // ハンドルの中心が端から軸に沿った長さの半分だけ内側にあるとき、0 と 1。
+        // ハンドルの中心が端から軸に沿った長さの半分だけ内側にあるとき、0と1。
         for vertical in [false, true] {
             let half = extent(vertical) / 2.0;
             assert_eq!(value_at(200.0, vertical, half), 0.0);

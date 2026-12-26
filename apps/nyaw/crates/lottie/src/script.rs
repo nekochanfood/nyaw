@@ -15,7 +15,7 @@ pub(crate) enum Expr {
     Member(Box<Expr>, String),
     Index(Box<Expr>, Box<Expr>),
     Call(Box<Expr>, Vec<Expr>),
-    /// 代入。2 つ目は、代入の前に掛ける計算（`+=` の `+`）。
+    /// 代入。2つ目は、代入の前に掛ける計算（`+=` の `+`）。
     Assign(Box<Expr>, Option<&'static str>, Box<Expr>),
     /// 前置と後置の `++` と `--`。最後は、変える前の値を返すか。
     Step(Box<Expr>, f64, bool),
@@ -39,11 +39,11 @@ pub(crate) enum Statement {
         test: Option<Expr>,
         step: Option<Expr>,
         body: Vec<Statement>,
-        /// 中身を 1 回通してから条件を見る。
+        /// 内容を1回通してから条件を見る。
         after: bool,
     },
     Block(Vec<Statement>),
-    /// 失敗したら 2 つ目を実行する。
+    /// 失敗したら2つ目を実行する。
     Try(Vec<Statement>, Vec<Statement>),
     Return(Option<Expr>),
     Break,
@@ -69,7 +69,7 @@ const MARKS: [&str; 46] = [
 /// 入れ子の深さの上限。読むときと評価するときのスタックを使い切らないようにする。
 const DEEPEST: usize = 120;
 
-/// 1 つの文の中で、演算、参照、呼び出しをつなげられる数の上限。つながりは入れ子の式になるので、長すぎると、片付けるときの
+/// 1つの文の中で、演算、参照、呼び出しをつなげられる数の上限。つながりは入れ子の式になるので、長すぎると、ドロップするときの
 /// 再帰でスタックを使い切る。
 const LONGEST: usize = 2_000;
 
@@ -119,7 +119,7 @@ fn tokens(source: &str) -> Result<Vec<(Token, bool)>> {
             rest = &rest[end..];
             Token::Name(name)
         } else if matches!(c, '"' | '\'') {
-            // 絵文字などは 2 つの `\u` に分けて書かれるので、UTF-16 のまま集める
+            // 絵文字などは2つの `\u` に分けて書かれるので、UTF-16 のまま集める
             let mut units: Vec<u16> = Vec::new();
             let push = |units: &mut Vec<u16>, c: char| {
                 units.extend_from_slice(c.encode_utf16(&mut [0; 2]));
@@ -269,7 +269,7 @@ impl Parser {
         }
     }
 
-    /// 入れ子を 1 段深くして読む。
+    /// 入れ子を1段深くして読む。
     fn deeper<T>(&mut self, read: impl FnOnce(&mut Self) -> Result<T>) -> Result<T> {
         self.depth += 1;
         if self.depth > DEEPEST {
@@ -280,7 +280,7 @@ impl Parser {
         out
     }
 
-    /// 式を 1 つつなげる。
+    /// 式を1つつなげる。
     fn link(&mut self) -> Result<()> {
         self.links += 1;
         match self.links > LONGEST {

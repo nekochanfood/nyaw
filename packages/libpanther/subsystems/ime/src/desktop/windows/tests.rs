@@ -14,7 +14,7 @@ fn segment(text: &str, focused: bool) -> Segment {
     }
 }
 
-/// 長さとカーソルは、UTF-16 で数える（BMP の外の字は 2 つ）。
+/// 長さとカーソルは、UTF-16 で数える（BMP の外の字は2つ）。
 #[test]
 fn the_preedit_is_measured_in_utf16() {
     let segments = [segment("𠮷野", true), segment("家", false)];
@@ -39,7 +39,7 @@ fn field(present: u32, kind: u32, number: u32, token: u8) -> Vec<u8> {
     bytes
 }
 
-/// 前の入力欄が後から「離れた」「取り消した」と知らせても、今の入力欄には影響しない。今の入力欄を名乗っても、合言葉が違えば
+/// 前の入力欄が後から「離れた」「取り消した」と通知しても、今の入力欄には影響しない。今の入力欄を名乗っても、合言葉が違えば
 /// 影響しない。
 #[test]
 fn only_the_current_field_can_leave_or_cancel() {
@@ -101,7 +101,7 @@ fn a_failure_on_an_old_field_keeps_the_new_one() {
     assert_eq!(received.try_iter().last(), Some(Event::Field(None)));
 }
 
-/// 確定は、今の入れる先のサービスが書き終えたと知らせるまで待つ。ほかから届いた知らせでは終えない。
+/// 確定は、今の入れる先のサービスが書き終えたと通知するまで待つ。ほかから届いた通知では終えない。
 #[test]
 fn commits_wait_until_the_service_has_written_them() {
     let (events, _received) = mpsc::channel();
@@ -133,7 +133,7 @@ struct App {
 }
 
 impl App {
-    /// 入力欄 `kind` を出す。`system` は PowerShell のある `System32`（64 ビット）か `SysWOW64`（32 ビット）。
+    /// 入力欄 `kind` を出す。`system` は PowerShell のある `System32`（64ビット）か `SysWOW64`（32ビット）。
     fn start(system: &str, kind: &str) -> Self {
         let dir = std::env::temp_dir();
         let (script, out) = (dir.join("panther-field.ps1"), dir.join("panther-field.txt"));
@@ -242,7 +242,7 @@ fn the_text_service_writes_into_other_apps() {
         };
         assert_eq!(shown.secret, kind == "scoped", "{name}");
         assert_eq!(shown.private, kind == "private", "{name}");
-        // タスクバーの字は、入力欄のプロセスの中で描き直される。
+        // タスクバーの字は、入力欄のプロセスの中で再描画される。
         desktop.send(Command::Label("한".into()));
         desktop.send(Command::Preedit {
             segments: vec![segment("きょうは", true), segment("はれ", false)],
@@ -270,7 +270,7 @@ fn the_text_service_writes_into_other_apps() {
         }
         assert_eq!(app.text(), "今日は晴れ。𠮷", "{name}");
     }
-    // Windows が IME を止めるパスワードのコントロールも、伏せる欄として知らせる。
+    // Windows が IME を止めるパスワードのコントロールも、伏せる欄として通知する。
     let app = App::start("System32", "secret");
     field(
         "the secret field",

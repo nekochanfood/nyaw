@@ -17,7 +17,7 @@ pub use update::{Feed, Installer, Release, start_installer};
 // `VERSION`（表示用バージョン。`2026.0.1-beta.1` など）と `BUILD`（ビルド番号 = HEAD までのコミット数）。build.rs が生成する。
 include!(concat!(env!("OUT_DIR"), "/version.rs"));
 
-/// 再確認間隔（ダッシュボードが起動時およびこの間隔で確認する）。GitHub の API は認証なしで 1 時間に 60 回まで。
+/// 再確認間隔（ダッシュボードが起動時およびこの間隔で確認する）。GitHub の API は認証なしで1時間に60回まで。
 pub const RECHECK: Duration = Duration::from_secs(6 * 60 * 60);
 
 /// `releases` のうち `channel` で受け入れるもの（安定版はプレリリースを除外）で、ビルド番号が `build` より大きいもののうち
@@ -45,7 +45,7 @@ pub struct Updater {
     /// チャンネルを切り替えると再確認なしで即座に反映される。
     pub found: Vec<Release>,
     pub step: Step,
-    /// 1 回以上確認完了済み。
+    /// 1回以上確認完了済み。
     pub checked: bool,
     /// 最後のエラー。
     pub error: Option<String>,
@@ -212,7 +212,7 @@ pub fn install(cx: &mut App) {
         let result = match download.await {
             Ok(path) => {
                 cx.update(|cx| cx.default_global::<Updater>().step = Step::Applying);
-                // 記録・起動・失敗時の記録削除は背景で行う（フレームループをファイルI/Oで止めない）。
+                // 記録・起動・失敗時の記録削除はバックグラウンドで行う（フレームループをファイル I/O で止めない）。
                 // 起動してアプリが終了すると記録は残り、次回起動時に完了していないことが分かる。
                 // 記録できない場合は起動せず、その場で失敗にする（記録なしでは完了を検出できない）。
                 cx.background_executor()

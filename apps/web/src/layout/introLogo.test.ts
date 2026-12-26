@@ -82,7 +82,7 @@ describe("イントロのロゴ", () => {
     );
   });
 
-  // lottie-web は層のマスクをまとめて 1 つの clipPath にする。パスが 2 本以上あると、WebKit は線の外側を切り落とす
+  // `lottie-web` はレイヤーのマスクをまとめて1つの clipPath にする。パスが2本以上あると、WebKit は線の外側を切り落とす
   it("層のマスクは 1 つまでにする", () => {
     const layers: Layer[] = [data, ...data.assets].flatMap((c) => c.layers as Layer[]);
     const split = layers.filter((l) => (l.masksProperties?.length ?? 0) > 1);
