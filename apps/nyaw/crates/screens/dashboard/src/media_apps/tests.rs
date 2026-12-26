@@ -3,7 +3,7 @@ use crate::test_util::*;
 use gpui::AnyView;
 use std::path::Path;
 
-/// ページをウィンドウに出すための入れ物。
+/// ページをウィンドウに出すためのコンテナ。
 struct Host(AnyView);
 
 impl Render for Host {
@@ -19,7 +19,7 @@ const EXAMPLE: &str = concat!(
     "/../../../plugins/examples/now-playing"
 );
 
-/// 再生中の画面の例のプラグインのページを、ウィンドウの一覧 `windows` で開く（パネル 2）。
+/// 再生中の画面の例のプラグインのページを、ウィンドウの一覧 `windows` で開く（パネル2）。
 fn open(
     cx: &mut TestAppContext,
     media: media::NowPlaying,
@@ -76,7 +76,7 @@ fn now_playing_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
         matches!(last, Some(Request::Media(_, media::Command::Seek(d))) if d > Duration::from_secs(190)),
         "{last:?}"
     );
-    // セッションが 1 つなら、メディアの切り替えは出さない。
+    // セッションが1つなら、メディアの切り替えは出さない。
     assert!(cx.debug_bounds("now-playing-next-media").is_none());
 }
 
@@ -97,7 +97,7 @@ fn media_switch_shows_only_with_several_sessions(cx: &mut TestAppContext) {
     );
 }
 
-/// アプリのウィンドウがあれば、アプリのボタンでその配信を開く。
+/// アプリのウィンドウがあれば、アプリのボタンでそのミラーリングを開く。
 #[gpui::test]
 fn the_app_button_mirrors_the_app_window(cx: &mut TestAppContext) {
     let window = Source::test_window("Spotify Premium", "Spotify.exe", 7);
@@ -108,7 +108,7 @@ fn the_app_button_mirrors_the_app_window(cx: &mut TestAppContext) {
     assert_eq!(take_requests(cx), []);
 }
 
-/// ウィンドウが無く、プレイヤーに前面化も頼めなければ、アプリのボタンは押せない。
+/// ウィンドウが無く、プレイヤーに前面化も要求できなければ、アプリのボタンは押せない。
 #[gpui::test]
 fn unavailable_app_window_is_not_clickable(cx: &mut TestAppContext) {
     let cx = open(cx, (*playing()).clone(), Vec::new());
@@ -130,7 +130,7 @@ fn nothing_playing_says_so(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("now-playing-title").is_none());
 }
 
-/// ウィンドウが無くても、プレイヤーに前面化を頼めれば、アプリのボタンで頼む。
+/// ウィンドウが無くても、プレイヤーに前面化を要求できれば、アプリのボタンで要求する。
 #[gpui::test]
 fn the_app_button_raises_the_player_without_a_window(cx: &mut TestAppContext) {
     let mut m = (*playing()).clone();
@@ -146,7 +146,7 @@ fn the_app_button_raises_the_player_without_a_window(cx: &mut TestAppContext) {
     );
 }
 
-/// 部品に渡せる長さを超える曲名でも、切り詰めて出し、プラグインは止まらない（文字の途中では切らない）。
+/// コンポーネントに渡せる長さを超える曲名でも切り詰めて表示し、プラグインは停止しない（文字の途中では切らない）。
 #[gpui::test]
 fn very_long_titles_are_clipped(cx: &mut TestAppContext) {
     let mut m = (*playing()).clone();

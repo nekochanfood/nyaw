@@ -1,5 +1,5 @@
-//! VR のゲームへの転送を、ゲームを模した受け手（linux_drag/vrchat.py、linux_drag/resonite.py）で確かめる。
-//! 送り手は内蔵コンポジタのアプリなので、ホストの画面の配信は要らず、どのデスクトップでも同じケースを
+//! VR のゲームへの転送を、ゲームを模した受け手（`linux_drag/vrchat.py`、`linux_drag/resonite.py`）で確認する。
+//! 送り手は内蔵コンポジターのアプリなので、ホスト画面のミラーリングは不要で、どのデスクトップでも同じケースを
 //! 実行できる。`vr_games.sh x11|sway|hyprland` でデスクトップを画面の無いモードで起動して、`vr_games.sh session` で
 //! 実行中のデスクトップ（GNOME、KDE Plasma など）の中で実行する。
 //!
@@ -20,7 +20,7 @@ use std::{
 
 use desktop::{SourceKind, Sources, Stream, Touch, TouchPhase};
 
-/// 落とすファイルの中身。
+/// 落とすファイルの内容。
 const CONTENT: &str = "test dropped this file";
 
 #[track_caller]
@@ -35,7 +35,7 @@ fn wait<T>(what: &str, mut f: impl FnMut() -> Option<T>) -> T {
     }
 }
 
-/// テストごとの、自分だけが入れるディレクトリ（共有の /tmp でのすり替えを防ぐ）。
+/// テストごとの、自分だけが入れるディレクトリー（共有の `/tmp` でのすり替えを防ぐ）。
 fn dir(name: &str) -> PathBuf {
     use std::os::unix::fs::DirBuilderExt;
 
@@ -95,12 +95,12 @@ fn game(name: &str, backend: &str, dir: &std::path::Path) -> App {
     wait("the game window", || {
         game.read().contains("ready").then_some(())
     });
-    // 表示された直後は、コンポジタがまだウィンドウを一覧に載せていないことがある。
+    // 表示された直後は、コンポジターがまだウィンドウを一覧に載せていないことがある。
     thread::sleep(Duration::from_secs(1));
     game
 }
 
-/// 内蔵コンポジタで動く送り手（app.py の `role`）。`path` は送るファイルか、送る中身を書く先。
+/// 内蔵コンポジターで動く送り手（`app.py` の `role`）。`path` は送るファイルか、送る内容を書く先。
 fn sender(role: &str, title: &str, path: &std::path::Path) -> (App, Stream) {
     let app = App {
         child: Command::new("python3")
@@ -158,7 +158,7 @@ fn sha256(path: &std::path::Path) -> String {
     String::from_utf8(out.stdout).unwrap()[..64].to_owned()
 }
 
-/// 1 つの受け手の種類で確かめ、失敗をまとめて報告する（どの種類で失敗したかを残す）。
+/// 1つの受け手の種類で確認し、失敗をまとめて報告する（どの種類で失敗したかを残す）。
 fn each_backend(case: impl Fn(&str)) {
     let failed: Vec<String> = backends()
         .into_iter()
@@ -211,7 +211,7 @@ fn the_vr_keyboard_types_into_the_focused_app() {
             // GTK の入力メソッドを使わない（XSETTINGS の無い環境では、GTK は動いていない ibus へつなごうとして、
             // キーを入力欄へ渡さない）。ゲームは入力メソッドを通さずにキーを読む。
             .env("GTK_IM_MODULE", "gtk-im-context-simple");
-        // ウィンドウマネージャーの無い X11 では、利用者がフォーカスを移す手段が無いので、アプリが自分で移す。
+        // ウィンドウマネージャーの無い X11 では、ユーザーがフォーカスを移す手段が無いので、アプリが自分で移す。
         if wm::backend().is_none() {
             command.env("PANTHER_FOCUS_SELF", "1");
         }
@@ -223,7 +223,7 @@ fn the_vr_keyboard_types_into_the_focused_app() {
             app.read().contains("ready").then_some(())
         });
         thread::sleep(Duration::from_secs(1));
-        // 利用者がアプリを選ぶのと同じく、コンポジタにフォーカスを移させる。
+        // ユーザーがアプリを選ぶのと同じく、コンポジターにフォーカスを移させる。
         if wm::backend().is_some() {
             assert!(
                 wm::focus(app.pid(), Duration::from_secs(2)),
@@ -270,7 +270,7 @@ fn resonite_imports_a_dropped_file() {
 #[test]
 #[ignore = "needs a desktop session (vr_games.sh)"]
 fn resonite_imports_a_dropped_image() {
-    // ブラウザーの画像のように、ファイルの無い中身だけのドラッグ。`desktop` がファイルに書き出してから渡す。
+    // ブラウザーの画像のように、ファイルの無い内容だけのドラッグ。`desktop` がファイルに書き出してから渡す。
     let dir = dir("resonite-image");
     let png = dir.join("offered.png");
     let (_app, stream) = sender("image", "test-image", &png);

@@ -4,6 +4,8 @@
 
 文書やロケールを追加・変更・レビューするときは、[共通の執筆ルール](locales/GUIDELINES.md)と対象言語のガイドラインに従う。先に機能の動作と差し込み値を確認し、新しい用語は[用語辞書](locales/dictionary.json)に登録する。
 
+コード内のコメントを追加・変更・レビューするときは、[コメント用語辞書](comment-dictionary.json)に従う。開発者向けの標準的な技術用語を日本語の常体で使い、外来語の語末長音は原則として付ける。和欧文間には半角スペースを入れ、和数間には入れない（例: `2回`）。新しい概念を導入したときは同辞書に登録する。変更分のコメントは `pnpm run comments:check:diff`（全体集計は `pnpm run comments:summary`）で検査できる。
+
 ## 構成
 
 | 場所 | 内容 | ドキュメント |
@@ -13,6 +15,7 @@
 | `packages/libpanther/` | VR アプリを作るための、再利用できる基盤（Cargo ワークスペース）。`apps/nyaw/` が使う | [`packages/libpanther/README.md`](packages/libpanther/README.md) |
 | `assets/` | ロゴとアイコン（パッケージ間で共有する） | — |
 | `locales/` | アプリとウェブサイトの翻訳。言語の一覧（`languages.json`）と、言語ごとの文言 | [`locales/GUIDELINES.md`](locales/GUIDELINES.md) |
+| `comment-dictionary.json` | コード内コメント向けの用語辞書と表記ルール（常体・長音あり・スペース規則） | — |
 | `docs/` | 利用者と開発者向けの文書（MDX。言語ごとのディレクトリ） | [`docs/GUIDELINES.md`](docs/GUIDELINES.md) |
 | `.github/` | CI、リリース、Issue テンプレート | — |
 

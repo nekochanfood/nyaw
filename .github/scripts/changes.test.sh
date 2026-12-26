@@ -18,7 +18,7 @@ check true false packages/libpanther/kernel/src/lib.rs
 check true false clippy.toml
 check true false .cargo/config.toml
 check true false apps/nyaw/Cargo.lock .github/workflows/ci.yml
-# 撮影の台本はアプリのテスト（studio）が調べ、書き出したものはウェブサイトが読む
+# 撮影スクリプトはアプリのテスト（studio）が検証し、書き出した成果物はウェブサイトが読み込む
 check true true apps/web/studio/about.toml
 check true true apps/nyaw/crates/design/tokens.json
 check true true apps/nyaw/crates/design/durations.json
@@ -29,15 +29,15 @@ check true true locales/ja/web.json locales/languages.json
 check true true apps/nyaw/plugins/examples/counter/locales/ja.toml
 check false true docs/en/index.mdx
 check true true .github/workflows/changes.yml
-# CI の補助スクリプトは、それぞれのテストで確かめる（判定の規則は changes ジョブが毎回テストする）
+# CI の補助スクリプトは、それぞれのテストで検証する（判定規則は changes ジョブが毎回テストする）
 check false false .github/scripts/triage.sh .github/scripts/triage.test.sh .github/workflows/triage.yml
 check false false .github/scripts/changes.sh .github/scripts/changes.test.sh
-# vendor のテストの手順は、アプリのテストで確かめる
+# vendor のテスト手順は、アプリのテストで検証する
 check true false .github/scripts/vendor-tests.sh
 check true false .github/scripts/linux-deps.sh
 check true true apps/web/package.json apps/nyaw/src/main.rs
 check false false README.md AGENT.md .github/workflows/release.yml
-# 文書だけの変更は、アプリやウェブサイトのディレクトリの中でも検査しない
+# 文書だけの変更は、アプリやウェブサイトのディレクトリー内でも検査しない
 check false false apps/nyaw/AGENT.md apps/nyaw/crates/design/GUIDELINES.md apps/web/AGENT.md assets/renders/acknowledgements.md
 check true false apps/nyaw/AGENT.md apps/nyaw/src/main.rs
 # ビルドが読む Markdown は検査する

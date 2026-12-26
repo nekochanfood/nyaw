@@ -1,6 +1,6 @@
 //! 全域の文字の大きさの倍率と太字化（`design::font::set_text`）。掛けるのはテキストシステム（文字を組む所）なので、
 //! 画面のコードは等倍の大きさ・太さを書くだけで、要素の文字にも、自前で組んだ文字にも、アイコン・絵文字にも効く。
-//! `.text_exact()` の部分木だけが従わない。倍率と太字化は独立で、どの組でも両方が効く。
+//! `.text_exact()` の部分木だけが従わない。倍率と太字化は独立で、どの組み合わせでも両方が効く。
 
 use std::{cell::RefCell, rc::Rc};
 
@@ -26,7 +26,7 @@ type Log = Rc<RefCell<Vec<(&'static str, Seen)>>>;
 
 struct View(Log);
 
-/// その場所で見えているものを `name` で書き留める、中身の無い要素。
+/// その場所で見えているものを `name` で記録する、子要素の無い要素。
 fn probe(name: &'static str, log: &Log) -> impl IntoElement {
     let log = log.clone();
     canvas(
@@ -52,7 +52,7 @@ fn probe(name: &'static str, log: &Log) -> impl IntoElement {
     )
 }
 
-/// 既存の画面と同じ書き方の中身: 大きさ・太さは定数で決め、倍率のことは何も知らない。
+/// 既存の画面と同じ書き方のコンテンツ: 大きさ・太さは定数で決め、倍率のことは何も知らない。
 fn content(log: &Log, tag: [&'static str; 6]) -> Div {
     div()
         .flex()
@@ -105,7 +105,7 @@ impl Render for View {
         self.0.borrow_mut().clear();
         div()
             .child(content(&self.0, PLAIN))
-            // 絵の中の文字は、全域の設定に従わない。
+            // 画像の中の文字は、全域の設定に従わない。
             .child(content(&self.0, EXACT).text_exact())
     }
 }
@@ -230,7 +230,7 @@ fn bold_reaches_every_text_and_keeps_sizes(cx: &mut TestAppContext) {
     assert_eq!(d.size("icon"), base.size("icon"));
 }
 
-/// 倍率と太字化は対等で、互いに依らない。どの組でも両方がそのまま効く。
+/// 倍率と太字化は対等で、互いに依存しない。どの組み合わせでも両方がそのまま効く。
 #[gpui::test]
 fn scale_and_bold_combine_at_any_values(cx: &mut TestAppContext) {
     let base = draw(cx, 1.0, false);
@@ -253,7 +253,7 @@ fn scale_and_bold_combine_at_any_values(cx: &mut TestAppContext) {
     }
 }
 
-/// 設定の入口: 同じ値なら描き直さず、数でない・0 以下の倍率は等倍。文字ではない寸法を合わせる `scaled` も同じ倍率。
+/// 設定の入口: 同じ値なら再描画せず、数でない・0以下の倍率は等倍。文字ではない寸法を合わせる `scaled` も同じ倍率。
 #[gpui::test]
 fn set_text_reports_changes_and_sanitizes(cx: &mut TestAppContext) {
     cx.update(|cx| {

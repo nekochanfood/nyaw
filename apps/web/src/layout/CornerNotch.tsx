@@ -14,13 +14,13 @@ export const NOTCH_FILLET = 12;
 const OVERDRAW = 40;
 const f = (n: number) => n.toFixed(2);
 
-/** 上辺から降りてくる途中の、並びの最後のボタン。`step` は左隣の円の中心からの横の距離、`y` は円の中心の高さ（上辺が 0） */
+/** 上辺から降りてくる途中の、並びの最後のボタン。`step` は左隣の円の中心からの横の距離、`y` は円の中心の高さ（上辺が0） */
 type Drop = { step: number; y: number };
 
 /**
- * 降りてくるボタンの円の凹み。左隣の円 `prev` とは、2 つの円に下から接する円弧でなめらかにつなぐ。つなぐ円弧は、降りるほど大きくして、
- * 降りきると平らな直線にする（隣と同じ高さでは、横に長い凹みの下辺と同じ）。`pocket` は、左隣の円を上辺へつなぐ円弧の中心。
- * 円がまだこの円弧に届いていない間は、離れた凹み（`apart`）にする。上辺から出ていなければ null
+ * 降りてくるボタンの円のノッチ。左隣の円 `prev` とは、2つの円に下から接する円弧で滑らかにつなぐ。つなぐ円弧は、降りるほど大きくして、
+ * 降りきると平らな直線にする（隣と同じ高さでは、横に長いノッチの下辺と同じ）。`pocket` は、左隣の円を上辺へつなぐ円弧の中心。
+ * 円がまだこの円弧に届いていない間は、離れたノッチ（`apart`）にする。上辺から出ていなければ null
  */
 function dropPath(
   prev: [number, number],
@@ -44,7 +44,7 @@ function dropPath(
   const tail =
     `${arc}${f(x + (reach * radius) / k)} ${f(y + ((end - y) * radius) / k)} ` +
     `A${f(end)} ${f(end)} 0 0 1 ${f(x + reach)} 0 L${f(x + reach)} ${-OVERDRAW} Z`;
-  // 2 つの円の中心を結ぶ向きと、下向きの法線
+  // 2つの円の中心を結ぶ向きと、下向きの法線
   const d = Math.hypot(step, y - prev[1]);
   const [ux, uy] = [step / d, (y - prev[1]) / d];
   const [nx, ny] = [-uy, ux];
@@ -60,12 +60,12 @@ function dropPath(
 }
 
 /**
- * 円（中心が左辺と上辺から対角線上に `center` の所、半径 `radius`）を囲む凹みの曲線。`fillet` は左辺と上辺へつなぐ円弧の半径。
- * 円が角から離れているとき（center が 0 に近い、または負）は、つなぐ円弧が作れないので、円が左辺と上辺を切る形になる。
- * `fillet` に 0 を渡すとその形になるので、呼び出し側は center に合わせて fillet を 0 から増やせば、形が途切れずに変わる。
- * `extend` が正のときは、円を上辺に沿って `extend` だけ引き伸ばした角丸の長い形（円と同じ半径の半円を両端に持つ）にする（ホバーで伸びるボタンの凹み）。
- * `drop` は、その右に上から降りてくるボタン（dropPath）。
- * 円が窓に届いていないときは空の文字列
+ * 円（中心が左辺と上辺から対角線上に `center` の位置、半径 `radius`）を囲むノッチの曲線。`fillet` は左辺と上辺へつなぐ円弧の半径。
+ * 円が角から離れているとき（`center` が0に近い、または負）は、つなぐ円弧が作れないため、円が左辺と上辺を切る形になる。
+ * `fillet` に0を渡すとその形になるため、呼び出し側は `center` に合わせて `fillet` を0から増やせば、形が途切れずに変化する。
+ * `extend` が正のときは、円を上辺に沿って `extend` だけ引き伸ばした角丸の長い形（円と同じ半径の半円を両端に持つ）にする（ホバーで伸びるボタンのノッチ）。
+ * `drop` は、その右に上から降りてくるボタン（`dropPath`）。
+ * 円がカード領域に届いていないときは空文字列を返す
  */
 export function notchPath(
   center: number,
@@ -104,20 +104,20 @@ export function notchPath(
       `A${f(radius)} ${f(radius)} 0 0 0 ${f(extend + y1)} ${f(x1)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(extend + y)} 0 L${f(extend + y)} ${-OVERDRAW} Z`
     );
   }
-  // 左と上の外側へ OVERDRAW だけはみ出して描く。外側は黒い外枠なので、はみ出しても見えず、窓の縁に隙間を出さない
+  // 左と上の外側へ OVERDRAW だけはみ出して描画する。外側は黒い外枠なので、はみ出しても見えず、カードの縁に隙間を出さない
   return (
     `M${-OVERDRAW} ${-OVERDRAW} L${-OVERDRAW} ${f(y)} L0 ${f(y)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(x1)} ${f(y1)} ` +
     `A${f(radius)} ${f(radius)} 0 0 0 ${f(y1)} ${f(x1)} A${f(fillet)} ${f(fillet)} 0 0 1 ${f(y)} 0 L${f(y)} ${-OVERDRAW} Z`
   );
 }
 
-/** 凹みの曲線だけ（左辺に着く点から上辺に着く点まで）の path。曲線をたどって点を取るために使う。窓に届かないときは空の文字列 */
+/** ノッチの曲線だけ（左辺に着く点から上辺に着く点まで）の path。曲線をたどって点を取得するために使う。カード領域に届かないときは空文字列 */
 export function notchCurve(center: number, radius: number, fillet: number, extend = 0): string {
   const d = notchPath(center, radius, fillet, extend);
   return d && `M${d.slice(d.indexOf("L0 ") + 1, d.lastIndexOf(" L"))}`;
 }
 
-/** 角の凹み（md 未満と md 以上の 2 つ）の曲線と、描いたボタンの大きさ */
+/** 角のノッチ（md 未満と md 以上の2つ）の曲線と、描画したボタンのサイズ */
 export function cornerNotches(corner: NotchCorner) {
   return [...document.querySelectorAll<SVGElement>(`[data-notch="${corner}"]`)].map((notch) => ({
     notch,
@@ -131,7 +131,7 @@ export function cornerNotches(corner: NotchCorner) {
 /** 凹みを上辺に沿って伸ばす長さ（px）。角のボタンが円より横に長いときや、横に並ぶときに伸ばす（setNotchExtend） */
 export const notchExtend = (notch: SVGElement) => Number(notch.dataset.extend ?? 0);
 
-/** 並びの最後のボタンが降りている度合い（0 で上辺の外、1 で定位置）。降りきったボタンは notchExtend に含める */
+/** 並びの最後のボタンが降りている度合い（0で上辺の外、1で定位置）。降りきったボタンは notchExtend に含める */
 const notchDrop = (notch: SVGElement) =>
   notch.dataset.drop === undefined ? undefined : Number(notch.dataset.drop);
 
@@ -162,7 +162,7 @@ export function rowNotchPath(
   );
 }
 
-/** 定位置の凹みの形を、ボタンの大きさと並びから決め直す。メニューが描いている間（data-held）は、形だけを覚える */
+/** 定位置のノッチ形状を、ボタンのサイズと並びから再計算する。メニューが描画している間（data-held）は、形状だけを保持する */
 export function refreshNotch(notch: SVGElement) {
   const path = notch.querySelector("path")!;
   const r = Number(notch.dataset.button) / 2 + NOTCH_GAP;
@@ -182,7 +182,7 @@ export function setNotchExtend(corner: NotchCorner, extend: number, drop?: numbe
 
 export type NotchCorner = "top-left" | "top-right" | "bottom-right";
 
-/** 左上のほかの凹みは、左上の形を反転して使う（凹みの箱の中心を軸に反転するので、箱をその角に置けばよい） */
+/** 左上以外のノッチは、左上の形状を反転して使う（ノッチのコンテナの中心を軸に反転するため、コンテナをその角に配置すればよい） */
 const CORNER_CLASS: Record<NotchCorner, string> = {
   "top-left": "top-0 left-0",
   "top-right": "top-0 right-0 -scale-x-100",

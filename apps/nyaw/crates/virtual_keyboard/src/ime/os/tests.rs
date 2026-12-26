@@ -40,7 +40,7 @@ fn applied(cx: &mut App) {
     preferences::sync(&Default::default(), None, cx);
 }
 
-/// エンジンへ送られた依頼。
+/// エンジンへ送られた要求。
 fn sent(cx: &mut TestAppContext) -> Vec<Command> {
     cx.update(|cx| {
         let requests = &mut cx.default_global::<panels::PanelControl>().requests;
@@ -83,7 +83,7 @@ fn tap(name: &str, cx: &mut TestAppContext) {
     cx.run_until_parked();
 }
 
-/// 最後の打鍵までの結果を届ける。
+/// 最後のキー入力までの結果を返す。
 fn answer(cx: &mut TestAppContext, commit: &str, preedit: &str, used: bool) {
     cx.update(|cx| {
         let composer = cx.global::<Composer>();
@@ -194,7 +194,7 @@ fn the_os_shows_the_chosen_keyboard(cx: &mut TestAppContext) {
     };
     open(cx);
     cx.update(|cx| {
-        // `open` で送った字は、依頼を読み捨てているので、つなぎ直して確かめる。
+        // `open` で送った字は、要求を読み捨てているので、接続し直して確認する。
         event(Event::Connected(true), cx);
         event(FIELD, cx);
     });
@@ -266,7 +266,7 @@ fn secret_and_missing_fields_never_reach_the_engine(cx: &mut TestAppContext) {
     }
 }
 
-/// 入力欄の文字列が消えたら、確定せずにやめて、次の打鍵から変換し直す。
+/// 入力欄の文字列が消えたら、確定せずにやめて、次のキー入力から変換し直す。
 #[gpui::test]
 fn a_cancelled_preedit_is_not_committed(cx: &mut TestAppContext) {
     open(cx);
@@ -325,7 +325,7 @@ fn leaving_a_shown_field_keeps_converting_for_the_next_field(cx: &mut TestAppCon
     answer(cx, "", "あ", true);
     outputs(cx);
     sent(cx);
-    // 部品は離れた欄の文字列を消し、入力欄が無くなったと知らせる。
+    // コンポーネントは離れた欄の文字列を消し、入力欄が無くなったと通知する。
     cx.update(|cx| event(Event::Field(None), cx));
     assert!(outputs(cx).is_empty());
     let next = Event::Field(Some(Target {
@@ -378,7 +378,7 @@ fn commits_without_a_preedit_go_to_the_field_that_was_typed_in(cx: &mut TestAppC
     assert_eq!(committed_to(cx), [1]);
 }
 
-/// 答えを待つ間に移った入力欄で次のキーを打っても、先の打鍵の確定は、先の打鍵を打った入力欄の番号で送る。
+/// 応答を待つ間に移った入力欄で次のキーを打っても、先のキー入力の確定は、先のキー入力を打った入力欄の番号で送る。
 #[gpui::test]
 fn each_answer_commits_to_the_field_its_key_was_typed_in(cx: &mut TestAppContext) {
     open(cx);
@@ -396,7 +396,7 @@ fn each_answer_commits_to_the_field_its_key_was_typed_in(cx: &mut TestAppContext
         );
     });
     tap("AC02", cx);
-    // 先の打鍵にだけ答える。
+    // 先のキー入力にだけ応答する。
     cx.update(|cx| {
         let composer = cx.global::<Composer>();
         let update = Update {
@@ -458,7 +458,7 @@ fn ended(cx: &mut TestAppContext) {
     cx.update(|cx| super::super::event(super::super::Event::Update(update), cx));
 }
 
-/// OS 側の部品への依頼。
+/// OS 側の部品への要求。
 fn requests(cx: &mut TestAppContext) -> Vec<Output> {
     cx.update(|cx| {
         let requests = &mut cx.default_global::<panels::PanelControl>().requests;

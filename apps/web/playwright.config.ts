@@ -1,6 +1,6 @@
 import { defineConfig, devices } from "@playwright/test";
 
-// 通常の vite preview (4173) を再利用しないよう、E2E 専用のポートを使う
+// 通常の `vite preview` (4173) を再利用しないよう、E2E 専用のポートを使う
 const port = 4174;
 
 export default defineConfig({
@@ -20,8 +20,8 @@ export default defineConfig({
     screenshot: "only-on-failure",
   },
   webServer: {
-    // 開発サーバーはページごとにモジュールを変換し直して遅いので、ビルドしたものを配信する。
-    // Windows のコマンドプロンプトからも動くよう、pnpm を介さずに起動する
+    // 開発サーバーはページごとにモジュールを変換し直して遅いので、ビルド済み成果物を提供する。
+    // Windows のコマンドプロンプトからも動くよう、`pnpm` を介さずに起動する
     command: `node scripts/tokens.mjs && npx vite build --mode e2e && npx vite preview --host 127.0.0.1 --port ${port} --strictPort`,
     url: `http://127.0.0.1:${port}/robots.txt`,
     reuseExistingServer: !process.env.CI,

@@ -10,7 +10,7 @@ import {
   use,
 } from "react";
 
-/** Q&A の印（Q は問い、A は答え）。形と色は styles.css の .docs-qa-badge */
+/** Q&A のバッジ（Q は問い、A は答え）。形と色は styles.css の .docs-qa-badge */
 export function QABadge({ kind }: { kind: "Q" | "A" }) {
   return <span className="docs-qa-badge" data-kind={kind} aria-hidden />;
 }
@@ -31,7 +31,7 @@ export function pageIcons(nodes: Node[]): Map<string, ReactNode> {
 type Parent = ReactElement<{ children?: ReactNode; href?: string }>;
 
 /**
- * Q&A の質問の一覧。中の箇条書き（Markdown のリスト）の点の代わりに、問いの印（Q）を並べる。
+ * Q&A の質問の一覧。中の箇条書き（Markdown のリスト）の点の代わりに、問いのバッジ（Q）を並べる。
  * 質問ではないページ（機能の説明など）へのリンクには、そのページのアイコンを置く
  */
 export function Questions({ children }: { children: ReactNode }) {
@@ -40,7 +40,7 @@ export function Questions({ children }: { children: ReactNode }) {
     if (!isValidElement(item)) return item;
     const link = (item as Parent).props.children;
     const href = isValidElement(link) ? (link as Parent).props.href?.split("#")[0] : undefined;
-    // 質問のページ（support/<カテゴリ>/<質問>）は Q のまま
+    // 質問のページ（support/<カテゴリー>/<質問>）は Q のまま
     if (!href || /\/docs\/support\/[^/]+\/[^/]+$/.test(href) || !icons.get(href)) return item;
     return cloneElement(
       item as Parent,
@@ -66,7 +66,7 @@ export function Questions({ children }: { children: ReactNode }) {
   );
 }
 
-/** Q&A の 1 問の答え。答えの印（A）を横に置く。補足の説明もこの中に書く */
+/** Q&A の1問の答え。答えのバッジ（A）を横に置く。補足の説明もこの中に書く */
 export function Answer({ children }: { children: ReactNode }) {
   return (
     <div className="docs-answer">
@@ -76,7 +76,7 @@ export function Answer({ children }: { children: ReactNode }) {
   );
 }
 
-/** 答えの下に並べる、確かめることや解決策の 1 つ。見出しの左に電球の印を置き、隣の項目と見分ける */
+/** 答えの下に並べる、確認事項や解決策の1つ。見出しの左に電球アイコンを置き、隣の項目と判別しやすくする */
 export function Check({ title, children }: { title: ReactNode; children?: ReactNode }) {
   return (
     <section className="docs-check">

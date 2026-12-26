@@ -27,7 +27,7 @@ pub struct Settings {
     pub layout: Option<(String, String)>,
     pub input_method: String,
     pub layout_description: Option<String>,
-    /// OS の入力送信先ウィンドウ。0 は取得不可の場合。
+    /// OS の入力送信先ウィンドウ。0は取得不可の場合。
     pub foreground: u64,
     pub own_process: bool,
     pub caps_lock: bool,
@@ -39,7 +39,7 @@ pub struct Settings {
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct KeyEvent {
-    /// 配列データで使用する evdev キーコード（XKB の +8 を含まない）。
+    /// 配列データで使用する evdev キーコード（XKB の +8を含まない）。
     pub code: u16,
     pub down: bool,
 }
@@ -55,8 +55,8 @@ enum Command {
         target: u64,
         output: Output,
     },
-    /// 修飾キーを押したままにする（[`Held::press`]）。修飾キーの状態は OS 全体で 1 つのため、入力先を指定せずに送る。
-    /// ただし `target`（0 以外）が入力先になるまで [`FOREGROUND_WAIT`] まで待ち、ならなければ押さない（別のアプリに
+    /// 修飾キーを押したままにする（[`Held::press`]）。修飾キーの状態は OS 全体で1つのため、入力先を指定せずに送る。
+    /// ただし `target`（0以外）が入力先になるまで [`FOREGROUND_WAIT`] まで待ち、ならなければ押さない（別のアプリに
     /// キーだけが届かないように）。`cancelled` が立っていれば押さない。押せたかを `done` に返す。
     Hold {
         id: u64,
@@ -73,11 +73,11 @@ enum Command {
     },
 }
 
-/// 押下・解放の完了を待つ上限。監視スレッドが詰まっていても、配信のワーカーを止め続けない。
+/// 押下・解放の完了を待つ上限。監視スレッドが詰まっていても、送信のワーカーを止め続けない。
 const HOLD_WAIT: Duration = Duration::from_millis(200);
 /// 修飾キーを押す前に、対象のウィンドウが入力先になるのを待つ上限（前面化の要求は非同期のため）。
 const FOREGROUND_WAIT: Duration = Duration::from_millis(200);
-/// 入力先になるのを待つ間に確かめる間隔。
+/// 入力先になるのを待つ間に確認する間隔。
 const FOREGROUND_POLL: Duration = Duration::from_millis(10);
 
 /// 修飾キーを押したままにする間（[`Watcher::hold`]）。[`Self::press`] で押し、[`Self::release`] か破棄で離す。
@@ -86,7 +86,7 @@ pub struct Held {
     commands: mpsc::Sender<Command>,
     id: u64,
     keys: Vec<u16>,
-    /// 押す前に入力先であることを確かめるウィンドウ（0 は確かめない）。
+    /// 押す前に入力先であることを確認するウィンドウ（0は確認しない）。
     target: u64,
     released: AtomicBool,
 }
@@ -160,7 +160,7 @@ struct Holders {
 
 impl Holders {
     /// `id` が `keys` を押す。ほかの保持者が押していないキー（送るべき押下）を返す。離せずに残っているキーも、OS で
-    /// 押したままかどうか分からない（一部だけ離せたこともある）ため、押し直して確かめる。
+    /// 押したままかどうか分からない（一部だけ離せたこともある）ため、押し直して確認する。
     fn to_press(&self, keys: &[u16]) -> Vec<u16> {
         let mut press: Vec<u16> = Vec::new();
         for &key in keys {
@@ -308,7 +308,7 @@ impl Watcher {
                                 None => Ok(()),
                             }
                         };
-                        // 送った後の状態を取り直してから知らせ、その後で送り終えたことにする（送る間に、OS が送信を断った
+                        // 送った後の状態を再取得してから通知し、その後で送り終えたことにする（送る間に、OS が送信を断った
                         // ことが分かることがある。呼び出し側は、送り終えたと見てから状態を読む）。
                         let mut updated = backend.settings();
                         last_error = result.err().map(|e| e.to_string());
@@ -337,7 +337,7 @@ impl Watcher {
                             false
                         } else if leftover
                             && ((target != 0 && backend.settings().foreground != target)
-                                // 入力先を確かめている間の取り消しも拾うよう、確かめた後で読む。
+                                // 入力先を確認している間の取り消しも拾うよう、確認した後で読む。
                                 || cancelled.load(Ordering::Acquire))
                         {
                             // 離している間に取り消されたか、入力先が変わっていれば押さない。
@@ -397,8 +397,8 @@ impl Watcher {
         self.state.lock().unwrap().clone()
     }
 
-    /// 修飾キー `keys`（evdev キーコード）を押したままにするための [`Held`]。`target`（0 以外）は、押す前に入力先で
-    /// あることを確かめるウィンドウ（[`Settings::foreground`] と同じ識別子。ミラーリング中のウィンドウ）。
+    /// 修飾キー `keys`（evdev キーコード）を押したままにするための [`Held`]。`target`（0以外）は、押す前に入力先で
+    /// あることを確認するウィンドウ（[`Settings::foreground`] と同じ識別子。ミラーリング中のウィンドウ）。
     pub fn hold(&self, keys: &[u16], target: u64) -> Held {
         static NEXT: AtomicU64 = AtomicU64::new(0);
         Held {
@@ -420,7 +420,7 @@ impl Watcher {
             })
     }
 
-    /// 頼んだ入力を、まだ OS へ送り終えていない。
+    /// 要求した入力を、まだ OS へ送り終えていない。
     pub fn busy(&self) -> bool {
         self.left.load(Ordering::Acquire) > 0
     }
@@ -667,7 +667,7 @@ mod tests {
         assert_eq!(sent.try_recv().unwrap(), [(29, true)]);
         fail.store(true, Ordering::Release);
         assert!(!held.release(), "離せなかったことを返す");
-        // 離せないまま次に押す保持者は、Ctrl を押し直して確かめ、その保持者が離すときに離す。
+        // 離せないまま次に押す保持者は、Ctrl を押し直して確認し、その保持者が離すときに離す。
         let next = watcher.hold(&[29], 0);
         assert!(!next.press(), "押し直せなければ失敗する");
         fail.store(false, Ordering::Release);

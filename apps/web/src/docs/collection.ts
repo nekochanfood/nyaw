@@ -12,7 +12,7 @@ import { DOC_ICON_NAMES } from "@/docs/iconNames";
 export const docs = defineDocs({
   dir: "../../docs",
   docs: {
-    // ルートの docs/GUIDELINES.md など補助文書を除き、言語ディレクトリの MDX だけを対象にする
+    // ルートの docs/GUIDELINES.md など補助文書を除き、言語ディレクトリーの MDX だけを対象にする
     files: ["**/*.mdx"],
     // 本文はページを開くときに読み込む
     async: true,
@@ -33,7 +33,7 @@ export const docs = defineDocs({
         .optional(),
     }),
   },
-  // meta.json は、目次の並びと、カテゴリ（ディレクトリ）の名前、アイコン、開閉の初期状態を持つ
+  // meta.json は、目次の並びと、カテゴリー（ディレクトリー）の名前、アイコン、開閉の初期状態を持つ
   meta: { schema: metaSchema.extend({ icon: z.enum(DOC_ICON_NAMES).optional() }) },
 });
 

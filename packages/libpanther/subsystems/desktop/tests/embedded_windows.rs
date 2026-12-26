@@ -1,7 +1,7 @@
-//! 実際のアプリのウィンドウの扱い（メニュー、ダイアログ、最小化、閉じる、大きさ）を、内蔵コンポジタで確かめる
+//! 実際のアプリのウィンドウの扱い（メニュー、ダイアログ、最小化、閉じる、大きさ）を、内蔵コンポジターで確認する
 //! スモークテスト。アプリが導入された Linux で
 //! `cargo test -p desktop --test embedded_windows -- --ignored --test-threads=1` を実行する。導入されていないアプリは
-//! 飛ばす。`PANTHER_SMOKE_SHOTS` のディレクトリには、確かめた時点の画像を残す。
+//! スキップする。`PANTHER_SMOKE_SHOTS` のディレクトリーには、確認した時点の画像を残す。
 #![cfg(target_os = "linux")]
 
 mod common;
@@ -48,7 +48,7 @@ fn no_popups(stream: &Stream, what: &str) {
     });
 }
 
-/// メニューバーのメニューは、何度開いても出る（Qt のアプリで、2 回目から出なくなっていた）。開いたメニューは、
+/// メニューバーのメニューは、何度開いても出る（Qt のアプリで、2回目から出なくなっていた）。開いたメニューは、
 /// 外を押すか項目を選ぶと閉じる。
 #[test]
 #[ignore = "starts real apps"]
@@ -92,7 +92,7 @@ fn menus_open_every_time() {
     }
 }
 
-/// ダイアログ（親を指定したウィンドウ）は、新しいパネルにならず（取得元の一覧に出ず）、親の配信の中央に重なって映る。
+/// ダイアログ（親を指定したウィンドウ）は、新しいパネルにならず（取得元の一覧に出ず）、親のミラーリングの中央に重なって映る。
 /// キーも届き、Esc で閉じると重ならなくなる。
 #[test]
 #[ignore = "starts real apps"]
@@ -144,9 +144,9 @@ fn dialogs_show_over_their_window() {
     kill(id);
 }
 
-/// デスクトップで動いているアプリは「内蔵コンポジタの外で動いている」に入り、内蔵コンポジタで起動したものだけなら入らない
-/// （ランチャーはデスクトップで動いているアプリを押せなくする）。xterm をホストの表示サーバーと内蔵コンポジタで起動して
-/// 確かめる。ホストの表示サーバーが要る。
+/// デスクトップで動いているアプリは「内蔵コンポジターの外で動いている」に入り、内蔵コンポジターで起動したものだけなら入らない
+/// （ランチャーはデスクトップで動いているアプリを押せなくする）。`xterm` をホストの表示サーバーと内蔵コンポジターで起動して
+/// 確認する。ホストの表示サーバーが必要。
 #[test]
 #[ignore = "starts real apps"]
 fn apps_running_on_the_desktop_are_found() {
@@ -168,7 +168,7 @@ fn apps_running_on_the_desktop_are_found() {
     );
     let outside =
         |app: &desktop::InstalledApp| desktop::apps_running_outside(std::slice::from_ref(app));
-    // 内蔵コンポジタで起動したものは数えない。
+    // 内蔵コンポジターで起動したものはカウントしない。
     let source = launch(&app, &windows());
     assert!(
         outside(&app).is_empty(),
@@ -191,8 +191,8 @@ fn apps_running_on_the_desktop_are_found() {
     kill(id);
 }
 
-/// 閉じるよう頼んでも（ナビゲーションバーの閉じるボタン）、未保存の内容があるアプリは保存の確認のダイアログを出して
-/// 閉じない。ダイアログは配信に重なり、取り消せばウィンドウは残る。Kate で確かめる。
+/// 閉じるよう要求しても（ナビゲーションバーの閉じるボタン）、未保存の内容があるアプリは保存の確認ダイアログを出して
+/// 閉じない。ダイアログはミラーリングに重なり、取り消せばウィンドウは残る。Kate で確認する。
 #[test]
 #[ignore = "starts real apps"]
 fn closing_an_app_with_unsaved_changes_asks_first() {
@@ -246,7 +246,7 @@ fn closing_an_app_with_unsaved_changes_asks_first() {
 }
 
 /// VR での使い方をなぞっても、アプリのウィンドウが閉じない（落ちない）。パネルが見えない間の一時停止、バーにしまって
-/// 配信を止める、始め直す、ポインタを動かしてスクロールする、右クリックのメニューを出す（項目は押さない）。
+/// ミラーリングを止める、再起動する、ポインターを動かしてスクロールする、右クリックのメニューを出す（項目は押さない）。
 /// 対象は `PANTHER_SMOKE_APP`（既定は spotify-launcher。Spotify は X11 で動き、右クリックで落ちていた）。
 /// `PANTHER_SMOKE_SIMPLE` を指定すると、一時停止と停止を飛ばして、すぐ右クリックする。
 #[test]
@@ -301,7 +301,7 @@ fn an_app_survives_vr_use() {
             thread::sleep(Duration::from_millis(100));
             continue;
         }
-        // クリックはせず、ポインタを動かして（ツールチップなどが出る）スクロールする。
+        // クリックはせず、ポインターを動かして（ツールチップなどが出る）スクロールする。
         let _ = stream.touch(Touch {
             id: 0,
             phase: TouchPhase::Move,

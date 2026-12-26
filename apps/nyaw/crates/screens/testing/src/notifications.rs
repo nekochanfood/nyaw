@@ -118,7 +118,7 @@ mod tests {
     use super::*;
     use gpui::{Modifiers, TestAppContext};
 
-    /// ボタン押下で OS への通知送信を要求する（バースト 3 件なら 3 通知）。リンク先は Web ページのみ（アプリは起動しない）。
+    /// ボタン押下で OS への通知送信を要求する（バースト3件なら3通知）。リンク先は Web ページのみ（アプリは起動しない）。
     #[gpui::test]
     fn buttons_send_test_notifications(cx: &mut TestAppContext) {
         let (_view, cx) = cx.add_window_view(|_, _| NotificationTest);

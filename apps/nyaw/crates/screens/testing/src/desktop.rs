@@ -6,7 +6,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use ui::mirror::{MirrorState, mirror_screen};
 
-/// キャプチャソースを選択し、独立パネルへの配信・停止・再接続を検証する。
+/// キャプチャー元を選択し、独立パネルへのミラーリング・停止・再接続を検証する。
 pub struct DesktopTest {
     panel: PanelId,
     sources: Vec<Source>,
@@ -91,12 +91,12 @@ impl Render for DesktopViewer {
 const STATS_SIZE: Vec2 = Vec2::new(0.16, 0.1);
 const STATS_RESOLUTION: (u32, u32) = (160, 100);
 
-/// 配信パネルの左上隅にオーバーレイする統計（FPS・レイテンシ・キャプチャ・転送・解像度）。行ごとに半透明の背景を敷く。
+/// ミラーリングパネルの左上隅にオーバーレイする統計（FPS・レイテンシ・キャプチャー・転送・解像度）。行ごとに半透明の背景を敷く。
 struct StreamStats {
     shown: Option<DesktopStats>,
 }
 impl StreamStats {
-    /// `panel` の配信の統計。統計が変わってもフレームループはほかのパネルを描き直さないので、自分で見張って描き直す。
+    /// `panel` のミラーリングの統計。統計が変わってもフレームループはほかのパネルを再描画しないので、自分で監視して再描画する。
     fn new(panel: PanelId, cx: &mut Context<Self>) -> Self {
         cx.observe_global::<PanelControl>(move |this, cx| {
             let panels = &cx.global::<PanelControl>().panels;
@@ -238,7 +238,7 @@ impl Render for DesktopTest {
                                 })
                                 // ソース一覧（起動元）を隠さないよう、手前ではなく右側に配置する。
                                 .in_view(Pose::new(Vec3::new(0.75, 0.0, -1.2), Quat::IDENTITY))
-                                // 配信パネルはソース名をタイトルに設定し、ナビゲーションバーで閉じる（配信も停止する）。
+                                // ミラーリングパネルはソース名をタイトルに設定し、ナビゲーションバーで閉じる（ミラーリングも停止する）。
                                 .titled_text(title)
                                 // ミラー先のデスクトップ・ウィンドウへ入力できるよう、バーの左端に OS キーボードトグルを表示する。
                                 .with_os_keyboard(),
@@ -462,8 +462,8 @@ mod tests {
 }
 
 /// ミラーリング画面（[`ui::mirror`]）の全状態を比較する画面。操作用の [`MirrorTest`] と、実物と同一表示の [`MirrorPreview`] の
-/// 2 枚のパネルで構成される（重複なし）。[`spawn_mirror_test`] が両方を生成する。
-/// 操作パネルの上段は状態選択、下段は「キャプチャ失敗」の理由別表示（理由の分類は `kernel::desktop::Reason`）。
+/// 2枚のパネルで構成される（重複なし）。[`spawn_mirror_test`] が両方を生成する。
+/// 操作パネルの上段は状態選択、下段は「キャプチャー失敗」の理由別表示（理由の分類は `kernel::desktop::Reason`）。
 #[derive(Default)]
 pub struct MirrorShared {
     pub(crate) state: RefCell<Option<MirrorState>>,

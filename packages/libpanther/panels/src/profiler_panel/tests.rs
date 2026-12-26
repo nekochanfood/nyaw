@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_util::*;
 
-/// `sync_profiler` を 1 回呼ぶ（予算は付けず、ステージ別の時間は 0）。
+/// `sync_profiler` を1回呼ぶ（予算は付けず、ステージ別の時間は0）。
 fn sync(
     kernel: &mut Kernel,
     slots: &mut Slots,

@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: MIT
--- nyaw のプラグインの API（版 1）の型。luau-lsp に `--definitions=@nyaw=<このファイル>` で渡す。
+-- nyaw プラグイン API（バージョン1）の型定義。`luau-lsp` に `--definitions=@nyaw=<このファイル>` で渡す。
 -- 実装は crates/plugins。API を変えたら、この定義も変える（crates/plugins のテストが名前の漏れを検査する）。
 
 type Size = "sm" | "md" | "lg" | "xl" | "xxl"
@@ -101,10 +101,10 @@ type Media = {
 	app: { name: string, can_open: boolean },
 	controls: { play_pause: boolean, next: boolean, previous: boolean, seek: boolean },
 }
--- 文字盤を描く時刻。awake は AOD（見ていない間の暗い表示）から通常の表示へどこまで移ったか（0 が AOD、1 が通常）。
--- AOD は時と分だけを出し、秒や日付は出さない（AOD の間は分が変わったときだけ描き直す）。0 から 1 へ移る間に残りを出す。
--- turns は時針、分針、秒針の向き（12 時から時計回りの周の割合。時針は分で、分針は秒で進む）。ui.hand の turn に渡せる。
--- clock_hour は、12 時間か 24 時間かの設定に合わせた、時の数字。period は、12 時間なら "AM" か "PM"、24 時間なら nil。
+-- 文字盤を描画する時刻。`awake` は AOD（非注視時の暗表示）から通常表示への遷移度（0が AOD、1が通常）。
+-- AOD では時と分のみ表示し、秒や日付は省略する（AOD 中は分が変わったときのみ再描画する）。0から1へ遷移する間に残りを表示する。
+-- `turns` は時針・分針・秒針の向き（12時から時計回りの周の割合。時針は分で、分針は秒で進む）。`ui.hand` の `turn` に渡せる。
+-- `clock_hour` は12時間制・24時間制の設定に合わせた時の数字。`period` は12時間制なら `"AM"` / `"PM"`、24時間制なら `nil`。
 type FaceTime = {
 	hour: number,
 	clock_hour: number,
@@ -115,9 +115,9 @@ type FaceTime = {
 	awake: number,
 	turns: { hour: number, minute: number, second: number },
 }
--- 文字盤の図形（文字盤でだけ使える）。文字盤全体（ui.layers の中なら、その範囲）に重ねて描く。方向（turn、from、to）は
--- 12 時から時計回りの周の割合、中心からの距離（from、to、reach）は半径に対する割合（負は反対側）、太さと半径は px。
--- 針や目盛り: 方向 turn の、中心からの距離 from（既定 0）〜 to（既定 1）の線。rounded なら両端を丸める。
+-- 文字盤の図形（文字盤専用）。文字盤全体（`ui.layers` 内ならその範囲）に重ねて描画する。方向（`turn`、`from`、`to`）は
+-- 12時から時計回りの周の割合、中心からの距離（`from`、`to`、`reach`）は半径に対する割合（負は反対側）、太さと半径は px。
+-- 針や目盛り: 方向 `turn` の、中心からの距離 `from`（既定0）〜 `to`（既定1）の線。`rounded` なら両端を丸める。
 type HandProps = {
 	turn: number,
 	from: number?,
@@ -129,7 +129,7 @@ type HandProps = {
 }
 -- 方向 turn・距離 reach を中心とする円。
 type DotProps = { turn: number?, reach: number?, radius: number?, color: Color?, opacity: number? }
--- 距離 reach（既定 1）の円周の、方向 from（既定 0）から to（既定 1）までの円弧。
+-- 距離 `reach`（既定1）の円周の、方向 `from`（既定0）から `to`（既定1）までの円弧。
 type ArcProps = {
 	from: number?,
 	to: number?,
@@ -152,12 +152,12 @@ type SocketHandlers = {
 	on_message: ((text: string) -> ())?,
 	on_close: ((reason: string) -> ())?,
 }
--- OSC の引数: 数は 32 ビットの浮動小数点数、{ int = n } は 32 ビットの整数、真偽値は T か F、文字列は s で送る。
+-- OSC 引数: 数値は32ビット浮動小数点数、`{ int = n }` は32ビット整数、真偽値は `T` / `F`、文字列は `s` で送信する。
 type OscArg = number | boolean | string | { int: number }
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
 type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
--- 文字の入力欄。値はプラグインが持つ（打つたびに on_change に新しい値を渡すので、それを value に入れて描き直す）。
--- 押すと仮想キーボードが出る。secret なら打った文字を伏せて出す。Enter で on_submit に今の値を渡す。値は 1024 バイトまで。
+-- テキスト入力欄。値はプラグイン側で保持する（入力ごとに `on_change` に新しい値を渡すため、`value` に反映して再描画する）。
+-- 押すと仮想キーボードが開く。`secret` なら入力文字を伏字にする。Enter で `on_submit` に現在値を渡す。値は1024バイトまで。
 type InputProps = {
 	id: string,
 	value: string?,
@@ -168,11 +168,11 @@ type InputProps = {
 }
 
 declare nyaw: {
-	-- ページを登録する。render は描き直すたびに呼ばれ、部品の木を返す。icon はランチャーとバーのボタンのアイコン。
+	-- ページを登録する。`render` は再描画ごとに呼ばれ、UI ツリーを返す。`icon` はランチャーとバーのボタンのアイコン。
 	page: (spec: { title: string, icon: IconName?, render: () -> Element }) -> (),
 	watch: {
-		-- 腕時計の文字盤を登録する（16 個まで。init.luau を実行している間だけ）。id は英小文字、数字、ハイフンで、設定では <プラグインの ID>/<id> で選ぶ。
-		-- render は 400px 四方の文字盤を描く木を返し、実際の大きさへ縮めて描く。地の色は nyaw が塗り、文字盤は操作を受け付けない。
+		-- 手首の時計の文字盤を登録する（16個まで。`init.luau` 実行中のみ）。`id` は英小文字・数字・ハイフンで、設定では `<プラグイン ID>/<id>` で選ぶ。
+		-- `render` は400px 四方の文字盤の UI ツリーを返し、実際のサイズへ縮小して描画する。背景色は nyaw が塗り、文字盤は操作を受け付けない。
 		face: (spec: { id: string, name: string, render: (time: FaceTime) -> Element }) -> (),
 	},
 	-- プラグインの locales/<言語>.toml の文言。無ければ英語、それも無ければキーそのもの。
@@ -181,7 +181,7 @@ declare nyaw: {
 		encode: (value: any) -> string,
 		decode: (text: string) -> any,
 	},
-	-- 要約。sha256 は 32 バイトの生のバイト列を返す（obs-websocket の認証などに使う）。
+	-- 要約。`sha256` は32バイトの生のバイト列を返す（`obs-websocket` の認証などに使用）。
 	hash: {
 		sha256: (data: string) -> string,
 	},
@@ -190,7 +190,7 @@ declare nyaw: {
 		encode: (data: string) -> string,
 		decode: (text: string) -> string?,
 	},
-	-- プラグインごとに残す文字列（nyaw を終えても残る）。キーは 1〜128 バイトで、キーと値を合わせて 64 KiB まで。
+	-- プラグインごとの永続文字列（nyaw 終了後も保持）。キーは1〜128バイト、キーと値の合計は64 KiB まで。
 	-- set に nil を渡すと消す。書いたものは、呼び終えてからファイルに書く。暗号化はしない。
 	storage: {
 		get: (key: string) -> string?,
@@ -202,14 +202,14 @@ declare nyaw: {
 		visible: (visible: boolean?) -> (),
 	},
 	timer: {
-		-- seconds 秒後に 1 回呼ぶ。戻り値は cancel に渡す ID。
+		-- `seconds` 秒後に1回呼ぶ。戻り値は `cancel` に渡す ID。
 		after: (seconds: number, callback: () -> ()) -> number,
-		-- seconds 秒ごとに呼ぶ（最短 0.01 秒）。
+		-- `seconds` 秒ごとに呼ぶ（最短0.01秒）。
 		every: (seconds: number, callback: () -> ()) -> number,
 		cancel: (id: number) -> (),
 	},
-	-- media の権限が要る。操作は、ページの操作（ハンドラ）から頼み、ハンドラがエラーなく終わってから行う。
-	-- render、タイマー、読み込みの中で頼んだ操作は行わない。1 回の呼び出しで頼める操作は 8 件まで。
+	-- `media` 権限が必要。操作はページのイベントハンドラーから要求し、ハンドラーがエラーなく終了した後に実行する。
+	-- `render`・タイマー・読み込み中に要求した操作は実行しない。1回の呼び出しで要求できる操作は8件まで。
 	media: {
 		-- 再生中のメディア（何も再生していなければ nil）。
 		current: () -> Media?,
@@ -222,32 +222,32 @@ declare nyaw: {
 		-- 再生中のアプリのウィンドウを開く。
 		open_app: () -> (),
 	},
-	-- plugin.toml の connect に書いた http か https のオリジンへの要求（connect に http(s) を書いたときだけある）。
-	-- 要求は別のスレッドで送り、応答か失敗が来たら callback を呼ぶ。同時に 4 つまで、本文は 1 MiB まで、15 秒で失敗に
-	-- する。リダイレクトはたどらない（3xx をそのまま返す）。Host ヘッダーは指定できない。
-	-- インターネットの名前がこの PC や LAN のアドレスを指していたら失敗にする（ws も同じ）。render の中で頼んだ要求は送らない。戻り値は要求の ID。
+	-- `plugin.toml` の `connect` に記載した http / https オリジンへの要求（`connect` に http(s) がある場合のみ存在）。
+	-- 要求は別スレッドで送信し、応答または失敗時に `callback` を呼ぶ。同時4件まで、本文は1 MiB まで、15秒でタイムアウトする。
+	-- リダイレクトは追従しない（3xx をそのまま返す）。`Host` ヘッダーは指定できない。
+	-- ホスト名がこの PC や LAN アドレスを指す場合は失敗する（ws も同様）。`render` 中の要求は送信しない。戻り値は要求 ID。
 	http: {
 		request: (spec: HttpRequest, callback: (response: HttpResponse) -> ()) -> number,
 	},
-	-- plugin.toml の connect に書いた ws か wss のオリジンへの WebSocket（connect に ws(s) を書いたときだけある）。
-	-- connect は開く頼みの ID を返す。つながったら on_open、文を受け取ったら on_message、閉じたら on_close（理由。
-	-- こちらから閉じたか相手が正しく閉じたなら空）を呼ぶ。同時に 4 つまで、1 つのメッセージは 1 MiB まで（文だけ）。
-	-- 読み直したり止めたりすると閉じる。render の中で開く頼みは行わない。
+	-- `plugin.toml` の `connect` に記載した ws / wss オリジンへの WebSocket（`connect` に ws(s) がある場合のみ存在）。
+	-- `connect` は接続要求の ID を返す。接続時に `on_open`、メッセージ受信時に `on_message`、切断時に `on_close`（理由。
+	-- 正常終了時は空）を呼ぶ。同時4件まで、1メッセージは1 MiB まで（テキストのみ）。
+	-- リロードまたは停止時に切断する。`render` 中の接続要求は行わない。
 	ws: {
 		connect: (url: string, handlers: SocketHandlers?) -> number,
 		send: (socket: number, text: string) -> (),
 		close: (socket: number) -> (),
 	},
-	-- OSCQuery（plugin.toml に [oscquery] を書いたときだけある）。このプラグインの OSCQuery のサーバーを LAN に開く。
+	-- OSCQuery（`plugin.toml` に `[oscquery]` がある場合のみ存在）。このプラグインの OSCQuery サーバーを LAN に開く。
 	osc: {
-		-- 受け取るアドレスと、受け取ったら呼ぶ関数を登録する（init.luau を実行している間だけ。64 個まで）。
-		-- args は引数の配列（整数も数になる）。
+		-- 受信アドレスとコールバックを登録する（`init.luau` 実行中のみ。64個まで）。
+		-- `args` は引数の配列（整数も数値になる）。
 		listen: (address: string, callback: (args: { number | boolean | string }) -> ()) -> (),
-		-- mDNS で見つけた OSC の受け口のうち、[oscquery] の send に書いた名前に合うもの。
+		-- mDNS で検出した OSC 受信先のうち、`[oscquery]` の `send` に一致するもの。
 		services: () -> { string },
-		-- service へ OSC のメッセージを送る（send に書いた名前に合うものだけ）。address は / で始める。1 つのメッセージは
-		-- 8 KiB まで、1 回の呼び出しで 64 件まで。送るのは呼び終えてからで、届いたかどうかは分からない。render の中で
-		-- 頼んだメッセージは送らない。
+		-- `service` へ OSC メッセージを送信する（`send` に一致するもののみ）。`address` は `/` で始める。1メッセージは
+		-- 8 KiB まで、1回の呼び出しで64件まで。送信は呼び出し終了後に行い、到達確認は行わない。`render` 中に
+		-- 要求したメッセージは送信しない。
 		send: (service: string, address: string, args: { OscArg }?) -> (),
 	},
 	ui: {

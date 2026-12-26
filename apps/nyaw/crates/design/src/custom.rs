@@ -3,7 +3,7 @@
 
 use crate::{Accent, Mode, Theme};
 
-/// 2 色の WCAG のコントラスト比（1〜21。不透明度は見ない）。
+/// 2色の WCAG コントラスト比（1〜21。不透明度は見ない）。
 pub fn contrast(a: u32, b: u32) -> f32 {
     let (la, lb) = (luminance(a), luminance(b));
     let (hi, lo) = if la > lb { (la, lb) } else { (lb, la) };
@@ -47,11 +47,11 @@ impl Theme {
     }
 }
 
-/// 選べるテーマ 1 つ。GPUI のグローバルに置いたものが今のテーマになる（置かれていなければダーク）。
+/// 選べるテーマ1つ。GPUI のグローバルに置いたものが現在のテーマになる（未設定時はダーク）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Scheme {
     pub colors: Theme,
-    /// 明暗。ロゴなど、明るい地と暗い地で絵を替えるものが使う。
+    /// 明暗。ロゴなど、明るい背景と暗い背景で画像を切り替える要素が使う。
     pub mode: Mode,
     /// パーソナルカラーを使うか。使わないテーマでは、選んだ色を当てない。
     pub personal_color: bool,
@@ -111,7 +111,7 @@ impl Scheme {
         }
         Theme::begin_fade(cx);
         cx.set_global(self);
-        // 動きを止めている（移り変わりが始まらない）ときも、描画の後に変わったことがあるので、すぐに描き直す。
+        // アニメーション無効時（遷移が始まらない）も、描画後に変更されたことがあるため即座に再描画する。
         cx.refresh_windows();
     }
 }
@@ -139,7 +139,7 @@ mod tests {
         assert!(contrast(t.accent_solid_active, t.track) >= 1.05);
     }
 
-    /// 暗い `track` に合わせて押下色をずらしても、上の文字は 3 状態すべてで読める（ずらしてから文字色を選ぶ）。
+    /// 暗い `track` に合わせて押下色をずらしても、上の文字は3状態すべてで読める（ずらしてから文字色を選ぶ）。
     #[test]
     fn the_pressed_accent_is_moved_before_the_text_color_is_chosen() {
         for track in [0x202020ff, 0x303030ff, 0x404040ff, 0x505050ff, 0x606060ff] {
@@ -157,7 +157,7 @@ mod tests {
         }
     }
 
-    /// プラグインのテーマの塗りがホバーで明るくなるものでも、パーソナルカラーを当てた後の 3 状態すべてで、上の文字が
+    /// プラグインのテーマの塗りがホバーで明るくなるものでも、パーソナルカラーを当てた後の3状態すべてで、上の文字が
     /// 読める（3:1）。
     #[test]
     fn the_accent_text_stays_readable_on_every_state() {

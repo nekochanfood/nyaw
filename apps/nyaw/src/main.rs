@@ -1,4 +1,4 @@
-//! ブートローダー: ロガーを構成し、カーネルを初期化して、メインスレッドと表示する画面（wrist・ビーム）を UI 層に引き渡す。それ以外の責務は持たない。
+//! ブートローダー: ロガーを構成し、カーネルを初期化して、メインスレッドと表示する画面（`wrist`・`beam`）を UI 層に引き渡す。それ以外の責務は持たない。
 // リリースビルドではコンソールウィンドウを非表示にする（ログは `--console` で端末または新規コンソールに出力する）。
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -13,7 +13,7 @@ use preferences::Preferences;
 fn main() -> ExitCode {
     // 保存先やランタイムへの登録に使うため、ほかの処理より先に指定する。
     os::set_app(identity::NYAW);
-    // 設定から、管理者として起動し直されたとき。登録だけをして終わる。
+    // 設定から、管理者として再起動されたとき。登録だけをして終わる。
     let args: Vec<String> = std::env::args().skip(1).collect();
     match kernel::subsystems::ime::desktop::run_registration(&args) {
         Some(true) => return ExitCode::SUCCESS,
@@ -53,8 +53,8 @@ fn main() -> ExitCode {
         } else {
             install_packages(&args.packages);
         }
-        // 動いている nyaw があれば、その見張りが一覧に出すので、画面は起動しない（更新や SteamVR の自動起動の切り替えも
-        // 頼まれていれば、それに進む）。
+        // 動いている nyaw があれば、そのウォッチャーが一覧に出すので、画面は起動しない（更新や SteamVR の自動起動の切り替えも
+        // 要求されていれば、それに進む）。
         if copy_only && !args.update && args.steamvr_autostart.is_none() {
             return ExitCode::SUCCESS;
         }
@@ -102,7 +102,7 @@ fn main() -> ExitCode {
         },
         |from, opened| settings::spec(from, opened),
     )];
-    // novr もコントローラをエミュレートするため、すべてのランタイムでビームを登録する（novr のレーザーは視線と重なり視認できない）。
+    // novr もコントローラーをエミュレートするため、すべてのランタイムでレーザーを登録する（novr のレーザーは視線と重なり視認できない）。
     panels.extend(beam::specs());
     // 初回起動時（セットアップ未完了）はセットアップウィザードを表示する。
     if !saved.setup_done {
@@ -119,7 +119,7 @@ fn is_package_arg(a: &str) -> bool {
 }
 
 /// パッケージ（`.nyawplugin`。ファイルの関連付けで開かれたもの）を検査して、インストール先に写す。一覧に出すのは
-/// プラグインの見張り（動いている nyaw があればその nyaw、無ければこれから起動する nyaw）。有効にするのは利用者。
+/// プラグインのウォッチャー（動いている nyaw があればその nyaw、無ければこれから起動する nyaw）。有効にするのはユーザー。
 fn install_packages(packages: &[PathBuf]) {
     let Some(root) = plugins::installed_dir() else {
         os::error_dialog(
@@ -149,8 +149,8 @@ fn install_packages(packages: &[PathBuf]) {
     }
 }
 
-/// 起動時の診断情報（版・配布形式・環境・ランタイム・デバイス）を 1 つの塊として記録する。
-/// 版はリリース時の表示形（`updater::VERSION`）を使い、`v` を付ける。
+/// 起動時の診断情報（バージョン・配布形式・環境・ランタイム・デバイス）を1つのブロックとして記録する。
+/// バージョンはリリース時の表示形（`updater::VERSION`）を使い、`v` を付ける。
 fn log_diagnostics(
     runtime: Option<kernel::vr::Runtime>,
     devices: &kernel::vr::DeviceNames,
@@ -166,7 +166,7 @@ fn log_diagnostics(
 }
 
 /// `--update`: 画面を起動せずに更新する。適用した場合は、`--update` とパッケージ（もうインストールしたので、更新の間に
-/// 入れた新しい版を古い版で置き換えないよう）を除いた引数で、更新後の版が起動する。
+/// 入れた新しいバージョンを古いバージョンで置き換えないよう）を除いた引数で、更新後のバージョンが起動する。
 fn update(channel: preferences::UpdateChannel) -> ExitCode {
     let relaunch = std::env::args()
         .skip(1)
@@ -280,7 +280,7 @@ impl Args {
     }
 }
 
-/// プロファイラを初期化する。出力先の既定は `os::log_dir()/profile.csv`（前回分は `profile-prev.csv`）。
+/// プロファイラーを初期化する。出力先の既定は `os::log_dir()/profile.csv`（前回分は `profile-prev.csv`）。
 /// ファイルの作成に失敗しても計測と表示は行う。
 fn start_profiler(path: Option<PathBuf>) -> profiler::Profiler {
     let path = path.or_else(|| os::log_dir().map(|d| d.join("profile.csv")));
@@ -305,7 +305,7 @@ fn start_profiler(path: Option<PathBuf>) -> profiler::Profiler {
 }
 
 /// 標準エラー出力と `os::log_dir()/nyaw.log` に出力するロガーを初期化する。レベルの優先順位は `NYAW_LOG` > 設定ファイルの `logger.level`（既定 info）。
-/// `to_file` が偽なら、ログのファイルには書かない（標準エラーだけ）。
+/// `to_file` が `false` なら、ログのファイルには書かない（標準エラーだけ）。
 fn init_logger(from_config: Option<String>, to_file: bool) {
     let requested = std::env::var("NYAW_LOG")
         .ok()

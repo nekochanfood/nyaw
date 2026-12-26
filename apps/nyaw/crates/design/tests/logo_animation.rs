@@ -114,7 +114,7 @@ fn stays_centered_before_and_after_the_tail() {
 fn hit_finds_parts_after_the_intro() {
     let anim = load(LIGHT);
     let end = anim.marker("intro").unwrap().end();
-    // 合成の座標（SVG の座標に余白 24 を足したもの）
+    // 合成の座標（SVG の座標に余白24を足したもの）
     let cases = [
         ((86., 50.), Some("intro-hit earL")),
         ((182., 50.), Some("intro-hit earR")),

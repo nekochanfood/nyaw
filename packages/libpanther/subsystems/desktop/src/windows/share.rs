@@ -1,4 +1,4 @@
-//! 取り込んだ画像を、CPU へ読み戻さずにランタイムの GPU へ渡す共有テクスチャ（[`Memory::D3d11`]）。
+//! キャプチャーした画像を CPU へリードバックせずにランタイムの GPU へ渡す共有テクスチャー（[`Memory::D3d11`]）。
 use super::{Error, Frame, Gpu};
 use ::windows::{
     Win32::{
@@ -20,8 +20,8 @@ use std::{
     sync::Arc,
 };
 
-/// 順に使う共有テクスチャ。どれも同じ大きさ。
-// ponytail: 枚数に上限はない。受け取った側が返すまで増えるが、表示中・受け渡し中・書き込み中の 3〜4 枚で止まる。
+/// 順に使う共有テクスチャー。どれも同じ大きさ。
+// ponytail: 枚数に上限はない。受け取った側が返すまで増えるが、表示中・受け渡し中・書き込み中の3〜4枚で止まる。
 pub(super) struct Ring {
     size: (u32, u32),
     targets: Vec<Target>,
@@ -37,7 +37,7 @@ struct Target {
 
 impl Ring {
     /// `gpu` がランタイムの GPU（`adapter`。[`pixels::ImportFormats::gpu`]）でなければ `None`。
-    // ponytail: GPU が 2 つある PC で、取り込む GPU とランタイムの GPU が違えば読み戻す。ランタイムの GPU で取り込めば渡せる。
+    // ponytail: GPU が2つある PC で、キャプチャー元 GPU とランタイム GPU が違えばリードバックする。ランタイム GPU でキャプチャーすれば渡せる。
     pub(super) fn new(gpu: &Gpu, adapter: pixels::GpuId) -> Option<Self> {
         (luid(gpu)? == adapter).then_some(Self {
             size: (0, 0),
@@ -45,7 +45,7 @@ impl Ring {
         })
     }
 
-    /// `source` の左上から `size` の範囲を、空いている共有テクスチャへ写す。GPU の完了は待たない（読む側の keyed mutex の
+    /// `source` の左上から `size` の範囲を空いている共有テクスチャーへコピーする。GPU の完了は待たない（読む側の keyed mutex の
     /// 取得が GPU の上で待つ）。
     pub(super) fn share(
         &mut self,
@@ -75,7 +75,7 @@ impl Ring {
             ..Default::default()
         };
         unsafe {
-            // 読む側は返す前に手放しているので、待たずに取得できる。時間切れと、相手のデバイスの喪失は、失敗ではない値で
+            // 読む側は返す前に解放しているため、待たずに取得できる。時間切れと相手のデバイス喪失は失敗ではない値で
             // 返る（`IDXGIKeyedMutex::AcquireSync` は成功とみなす）ので、値を直接見る。
             let acquired = (target.mutex.vtable().AcquireSync)(target.mutex.as_raw(), 0, 0);
             if acquired != S_OK {

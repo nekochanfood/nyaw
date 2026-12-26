@@ -1,7 +1,7 @@
-//! 内蔵コンポジタに依存するアプリを、このプロセスが終了する前に終了させることを、実際のプロセスで確かめる。ランチャー
+//! 内蔵コンポジターに依存するアプリを、このプロセスが終了する前に終了させることを、実際のプロセスで確認する。ランチャー
 //! と同じ起動（`desktop::launch`）で、このテストのバイナリを Wayland のクライアントとして子プロセスで動かす。一覧、閉じる
-//! 要求、ダイアログを出して閉じないアプリ、強制終了、終了時の後始末（ウィンドウの無いプロセスを含む）、終了のシグナル。
-//! ホストの表示サーバーは要らない。コンポジタはプロセスに 1 つで、環境変数も書き換えるので、テストは 1 つだけにする。
+//! 要求、ダイアログを出して閉じないアプリ、強制終了、終了時のクリーンアップ（ウィンドウの無いプロセスを含む）、終了シグナル。
+//! ホストの表示サーバーは不要。コンポジターはプロセスに1つで、環境変数も書き換えるので、テストは1つだけにする。
 #![cfg(target_os = "linux")]
 
 use std::{
@@ -22,7 +22,7 @@ use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_ba
 /// `stubborn` はそのうえ SIGTERM も無視する。
 const MODE: &str = "PANTHER_QUIT_CLIENT";
 const SIDE: i32 = 64;
-/// ウィンドウの無いアプリの代わり。ほかのプロセスと見分けられる秒数にする。
+/// ウィンドウの無いアプリの代わり。ほかのプロセスと判別できる秒数にする。
 const SLEEP: &str = "3601.25";
 
 #[test]
@@ -47,7 +47,7 @@ fn apps_are_closed_before_the_process_quits() {
         );
     }
     entry("sleeper", format!("sleep {SLEEP}"));
-    // SAFETY: このプロセスのテストは 1 つで、他のスレッドを始める前に書き換える。
+    // SAFETY: このプロセスのテストは1つで、他のスレッドを始める前に書き換える。
     unsafe { std::env::set_var("XDG_DATA_HOME", &data) };
 
     assert!(desktop::embedded_apps().is_empty());
@@ -78,14 +78,14 @@ fn apps_are_closed_before_the_process_quits() {
     desktop::terminate_embedded_app("stubborn", true);
     wait_apps(|apps| apps.is_empty());
 
-    // 終了時の後始末: 閉じるアプリは閉じ、閉じないアプリとウィンドウの無いプロセスには SIGTERM を送る。
+    // 終了時のクリーンアップ: 閉じるアプリは閉じ、閉じないアプリとウィンドウの無いプロセスには SIGTERM を送る。
     for id in ["closes", "unsaved"] {
         desktop::launch(id).expect(id);
     }
     wait_apps(|apps| apps.len() == 2);
     assert!(!processes(&["sleep", SLEEP]).is_empty());
     desktop::shutdown_embedded_apps();
-    // xwayland-satellite（導入されていれば）も、コンポジタより先に終了する。
+    // `xwayland-satellite`（導入されていれば）も、コンポジターより先に終了する。
     assert_eq!(satellites(&socket), Vec::<u32>::new());
     assert_eq!(desktop::embedded_apps(), []);
     assert_eq!(processes(&["sleep", SLEEP]), Vec::<u32>::new());
@@ -94,7 +94,7 @@ fn apps_are_closed_before_the_process_quits() {
         Vec::<u32>::new()
     );
 
-    // 終了のシグナルは、直ちに終了させずに知らせる。
+    // 終了シグナルは、直ちに終了させずに通知する。
     desktop::handle_termination_signals();
     assert!(!desktop::termination_requested());
     // SAFETY: 受け取る処理を登録した後で、自分にシグナルを送る。
@@ -123,7 +123,7 @@ fn satellites(socket: &str) -> Vec<u32> {
         .flatten()
         .filter_map(|entry| {
             let pid: u32 = entry.file_name().to_str()?.parse().ok()?;
-            // `comm` は 15 文字に切られる。
+            // `comm` は15文字に切られる。
             let comm = fs::read_to_string(entry.path().join("comm")).ok()?;
             let environ = fs::read(entry.path().join("environ")).ok()?;
             (comm.trim() == "xwayland-satell"
@@ -156,7 +156,7 @@ struct Client {
     compositor: Option<wl_compositor::WlCompositor>,
     shm: Option<wl_shm::WlShm>,
     wm: Option<xdg_wm_base::XdgWmBase>,
-    /// 描き直しを待っている面（親とダイアログ）。
+    /// 再描画を待っているサーフェス（親とダイアログ）。
     configured: Vec<wl_surface::WlSurface>,
     close: bool,
 }

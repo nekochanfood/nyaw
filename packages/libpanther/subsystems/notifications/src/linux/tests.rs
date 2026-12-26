@@ -1,5 +1,5 @@
-//! テスト専用の D-Bus（`dbus-daemon`）に模擬の通知サーバーとアプリを立て、監視から押下の配信と削除までを検証する。
-//! 利用者のセッションバスには接続しない。
+//! テスト専用の D-Bus（`dbus-daemon`）に模擬の通知サーバーとアプリを立て、監視から押下の配送と削除までを検証する。
+//! ユーザーのセッションバスには接続しない。
 
 use std::{
     io::{BufRead, BufReader},
@@ -715,7 +715,7 @@ fn file_uris_become_paths() {
     assert_eq!(local_path("file:///a%2"), None);
 }
 
-/// ワーカーを通して、一覧への反映、押下の配信、削除を行う。
+/// ワーカーを通して、一覧への反映、押下の配送、削除を行う。
 #[test]
 fn the_worker_lists_and_activates_notifications() {
     let bus = Bus::start();

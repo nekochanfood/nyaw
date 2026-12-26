@@ -6,7 +6,7 @@ use kernel::subsystems::{
 };
 use preferences::{KeyboardForm, LanguageKeyboard};
 
-/// 2 つの入力欄。Enter は値に `⏎` を足す。
+/// 2つの入力欄。Enter は値に `⏎` を足す。
 struct Form {
     fields: [(FocusHandle, String); 2],
     secret: Option<bool>,
@@ -74,7 +74,7 @@ fn focus_on(form: &gpui::Entity<Form>, i: usize, secret: bool, cx: &mut VisualTe
     cx.run_until_parked();
 }
 
-/// US 配列のキーの文字 `text` を打ち、エンジンへ送られた依頼を返す。
+/// US 配列のキーの文字 `text` を打ち、エンジンへ送られた要求を返す。
 fn tap(text: &str, cx: &mut VisualTestContext) -> Vec<Command> {
     let db = crate::view::database().as_ref().unwrap();
     let mut keys = db.keyboard(&Layout::new("us", "")).unwrap();
@@ -107,7 +107,7 @@ fn sent(cx: &mut VisualTestContext) -> Vec<Command> {
     })
 }
 
-/// 最後の打鍵までの結果を届ける。
+/// 最後のキー入力までの結果を届ける。
 fn answer(cx: &mut VisualTestContext, update: Update) {
     let (session, serial) = cx.update(|_, cx| {
         let composer = cx.global::<Composer>();
@@ -158,7 +158,7 @@ fn values(form: &gpui::Entity<Form>, cx: &mut VisualTestContext) -> [String; 2] 
     cx.update(|_, cx| form.read(cx).fields.clone().map(|f| f.1))
 }
 
-/// 確定した文字列だけが入力欄に入り、エンジンが使わなかった打鍵は、その後に入力欄へ届く。
+/// 確定した文字列だけが入力欄に入り、エンジンが使わなかったキー入力は、その後に入力欄へ届く。
 #[gpui::test]
 fn commits_and_unused_keys_reach_the_field_in_order(cx: &mut TestAppContext) {
     let (form, cx) = open(cx);
@@ -300,7 +300,7 @@ fn results_that_arrive_late_go_to_the_field_they_were_typed_in(cx: &mut TestAppC
     assert!(cx.update(|_, cx| cx.global::<Composer>().leaving.is_empty()));
 }
 
-/// 候補を選んだ直後に欄を移ると、選んだ候補が元の欄に入る。打鍵の結果を待つ間は、古い一覧の候補を選べない。
+/// 候補を選んだ直後に欄を移ると、選んだ候補が元の欄に入る。キー入力の結果を待つ間は、古い一覧の候補を選べない。
 #[gpui::test]
 fn a_picked_candidate_survives_leaving_the_field(cx: &mut TestAppContext) {
     let (form, cx) = open(cx);
@@ -374,7 +374,7 @@ fn plain_keys_wait_for_the_results_before_them(cx: &mut TestAppContext) {
     assert_eq!(values(&form, cx), ["あbb", ""]);
 }
 
-/// 結果を待つ間に欄からフォーカスが離れたら、打鍵を預からず、直接打つときと同じく断る。
+/// 結果を待つ間に欄からフォーカスが離れたら、キー入力を預からず、直接入力するときと同じく断る。
 #[gpui::test]
 fn plain_keys_for_an_unfocused_field_are_refused_while_waiting(cx: &mut TestAppContext) {
     let (form, cx) = open(cx);
@@ -408,8 +408,8 @@ fn plain_keys_for_an_unfocused_field_are_refused_while_waiting(cx: &mut TestAppC
     assert_eq!(values(&form, cx), ["あ", ""]);
 }
 
-/// 結果を待つ間に画面が閉じても、見えていた文字列と、後に打った Enter は失わない。後から届く結果は捨てる。閉じたことが
-/// その画面を描き直す途中で分かったとき（`during_draw`）も、描き直しの外で分かったときも同じ。
+/// 結果を待つ間に画面が閉じても、見えていた文字列と、後に行ったキー入力は失わない。後から届く結果は捨てる。閉じたことが
+/// その画面を再描画する途中で分かったとき（`during_draw`）も、再描画の外で分かったときも同じ。
 fn closing_the_panel_delivers(during_draw: bool, cx: &mut TestAppContext) {
     let (form, cx) = open(cx);
     focus_on(&form, 0, false, cx);
@@ -463,7 +463,7 @@ fn closing_the_panel_between_draws_delivers_what_was_waiting(cx: &mut TestAppCon
 }
 
 /// 変換中に結果を待ったまま画面が閉じても、見えていた文字列は失わない。入力は閉じるときに終わるので、終えたときに待っていた
-/// 打鍵も、閉じた画面の欄へ入れる。後から届く結果は捨てる。
+/// キー入力も、閉じた画面の欄へ入れる。後から届く結果は捨てる。
 fn closing_the_panel_while_converting_delivers(during_draw: bool, cx: &mut TestAppContext) {
     let (form, cx) = open(cx);
     focus_on(&form, 0, false, cx);
@@ -655,7 +655,7 @@ fn an_empty_engine_list_is_checked_again(cx: &mut TestAppContext) {
     assert_eq!(lists(cx), 0, "エンジンがあれば調べなおさない");
 }
 
-/// 画面から取り除いた入力欄の結果は、どこにも入れない。描かれていない欄へ送ると、打鍵がウィンドウのルートに届くため。
+/// 画面から取り除いた入力欄の結果は、どこにも入れない。描かれていない欄へ送ると、キー入力がウィンドウのルートに届くため。
 #[gpui::test]
 fn results_for_a_removed_field_go_nowhere(cx: &mut TestAppContext) {
     let (form, cx) = open(cx);
@@ -700,7 +700,7 @@ fn results_for_a_removed_field_go_nowhere(cx: &mut TestAppContext) {
     assert!(focused);
 }
 
-/// 入力欄を移るとき、エンジンが後から変えた結果（打鍵の結果とは別に届く）がまだ届いていなくても、入力を終えたと
+/// 入力欄を移るとき、エンジンが後から変えた結果（キー入力の結果とは別に届く）がまだ届いていなくても、入力を終えたと
 /// 答えるまで待ち、その結果を元の欄に入れる。
 #[gpui::test]
 fn late_changes_from_the_engine_survive_leaving_the_field(cx: &mut TestAppContext) {
@@ -814,8 +814,8 @@ fn caret_blink_cycles_between_visible_fade_and_hidden() {
     );
 }
 
-/// フォーカスのある入力欄はカーソルの点滅を描き直し、文字入力で点滅を頭に戻す。
-/// 動きを減らす設定とフォーカス解除では描き直しを止める。
+/// フォーカスのある入力欄はカーソルの点滅を再描画し、文字入力で点滅を頭に戻す。
+/// 動きを減らす設定とフォーカス解除では再描画を止める。
 #[gpui::test]
 fn focused_field_blinks_and_stops_when_dismissed_or_reduced(cx: &mut TestAppContext) {
     design::drive::hold();
@@ -838,21 +838,21 @@ fn focused_field_blinks_and_stops_when_dismissed_or_reduced(cx: &mut TestAppCont
         })
     };
 
-    // フォーカス前: カーソルは描かず、描き直しも頼まない。
+    // フォーカス前: カーソルは描画せず、再描画も要求しない。
     assert_eq!(draw(cx), None);
 
-    // フォーカス直後（空の入力欄）: 点灯維持の終わり（BLINK_HOLD_ON 後）に描き直しを予約する。
+    // フォーカス直後（空の入力欄）: 点灯維持の終わり（`BLINK_HOLD_ON` 後）に再描画を予約する。
     focus_on(&form, 0, false, cx);
     let t0 = design::drive::now();
     assert_eq!(draw(cx), Some(t0 + BLINK_HOLD_ON));
 
-    // フェードアウトの途中: 装飾の頻度（DECOR_INTERVAL）で描き直す。
+    // フェードアウトの途中: 装飾の頻度（`DECOR_INTERVAL`）で再描画する。
     let fade = Duration::from_millis(BLINK_FADE.duration_ms());
     design::drive::advance(BLINK_HOLD_ON + fade / 2);
     let t1 = design::drive::now();
     assert_eq!(draw(cx), Some(t1 + design::drive::DECOR_INTERVAL));
 
-    // 消灯維持の始まり: 消灯維持の終わり（BLINK_HOLD_OFF 後）まで描き直さない。
+    // 消灯維持の始まり: 消灯維持の終わり（`BLINK_HOLD_OFF` 後）まで再描画しない。
     design::drive::advance(fade - fade / 2);
     let t2 = design::drive::now();
     assert_eq!(draw(cx), Some(t2 + BLINK_HOLD_OFF));
@@ -865,7 +865,7 @@ fn focused_field_blinks_and_stops_when_dismissed_or_reduced(cx: &mut TestAppCont
     let t3 = design::drive::now();
     assert_eq!(draw(cx), Some(t3 + BLINK_HOLD_ON));
 
-    // 動きを減らす設定では点滅させず（描き直しを頼まない）、戻すと再開する。
+    // 動きを減らす設定では点滅させず（再描画を要求しない）、戻すと再開する。
     cx.update(|_, cx| {
         design::drive::set_reduced(true, cx);
     });
@@ -895,7 +895,7 @@ fn focused_field_blinks_and_stops_when_dismissed_or_reduced(cx: &mut TestAppCont
 fn shown_caret_counts_from_the_end_of_truncated_text() {
     // 省いていなければそのまま。
     assert_eq!(shown_caret("abc", 1, "abc"), 1);
-    // 頭を省いた字: 末尾、末尾から 2 字目、省いた部分。
+    // 頭を省いた字: 末尾、末尾から2字目、省いた部分。
     let text = "きょうはいいてんきですね";
     let shown = "…てんきですね";
     assert_eq!(shown_caret(text, text.len(), shown), shown.len());
@@ -906,8 +906,8 @@ fn shown_caret_counts_from_the_end_of_truncated_text() {
     assert_eq!(shown_caret(text, "きょう".len(), shown), '…'.len_utf8());
 }
 
-/// 欄を離れて戻ると、文字列と位置が同じでも点滅を頭（点灯維持）から始める。離れた欄が描き直されなくても、最後に描いて
-/// から 1 周期以上空いていれば頭に戻す。
+/// 欄を離れて戻ると、文字列と位置が同じでも点滅を頭（点灯維持）から始める。離れた欄が再描画されなくても、最後に描画して
+/// から1周期以上空いていれば頭に戻す。
 #[gpui::test]
 fn caret_blink_restarts_after_leaving_the_field(cx: &mut TestAppContext) {
     design::drive::hold();
@@ -935,7 +935,7 @@ fn caret_blink_restarts_after_leaving_the_field(cx: &mut TestAppContext) {
     let t0 = design::drive::now();
     assert_eq!(draw(cx), Some(t0 + BLINK_HOLD_ON));
 
-    // 描かれないまま 1 周期を超えて空いた後（欄を離れていた）: 消灯維持の途中ではなく、点灯維持から始める。
+    // 描画されないまま1周期を超えて空いた後（欄を離れていた）: 消灯維持の途中ではなく、点灯維持から始める。
     design::drive::advance(blink_period() * 2 + BLINK_HOLD_ON + fade + Duration::from_millis(10));
     let t1 = design::drive::now();
     assert_eq!(draw(cx), Some(t1 + BLINK_HOLD_ON));

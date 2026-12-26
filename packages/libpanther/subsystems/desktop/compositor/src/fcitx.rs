@@ -1,11 +1,11 @@
-//! ホストの fcitx5 を、コンポジタの IME につなぐ（D-Bus）。
+//! ホストの fcitx5 を、コンポジターの IME につなぐ（D-Bus）。
 
 use super::*;
 
-/// ホストで動いている fcitx5 を、コンポジタにもつなぐ（D-Bus で接続を渡す）。fcitx5 はホストの表示サーバーと
-/// 同時に、コンポジタの IME（input-method-v2）として働き、変換候補の窓をコンポジタの中に出す。X11 のアプリ向けに、
-/// xwayland-satellite の X ディスプレイにも XIM を開かせ、その XIM のサーバー名を返す。ibus は input-method-v2 に
-/// 対応していないので、つながない。
+/// ホストで動いている fcitx5 を、コンポジターにもつなぐ（D-Bus で接続を渡す）。fcitx5 はホストの表示サーバーと
+/// 同時に、コンポジターの IME（`input-method-v2`）として働き、変換候補のウィンドウをコンポジター内に出す。X11 アプリ向けに、
+/// `xwayland-satellite` の X ディスプレイにも XIM を開かせ、その XIM サーバー名を返す。ibus は `input-method-v2` に
+/// 対応していないため、つながない。
 pub(super) fn connect_fcitx(
     commands: &channel::Sender<Command>,
     x11: Option<&str>,

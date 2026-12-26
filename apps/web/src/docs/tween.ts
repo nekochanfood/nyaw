@@ -3,12 +3,12 @@ import { reducedMotion } from "@/motion/reducedMotion";
 /** 右の見出しの一覧の点を順に点灯、消灯させる時間（ms）。移る点の数が多いほど長くし、上限を置く */
 export const outlineDuration = (steps: number) => Math.min(700, 150 + 120 * Math.abs(steps));
 
-/** 左の目次の線を伸び縮みさせる時間（ms）。ease-in-out の緩急がわかる長さにする */
+/** 左の目次の線を伸び縮みさせる再生時間（ms）。ease-in-out のイージングがわかる長さにする */
 export const MAX_LINE_DURATION = 900;
 export const lineDuration = (steps: number) =>
   Math.min(MAX_LINE_DURATION, 380 + 120 * Math.abs(steps));
 
-/** 時間の割合（0 から 1）を、進み具合の割合にする */
+/** 時間の割合（0から1）を、進み具合の割合に変換する */
 type Ease = (progress: number) => number;
 
 export const linear: Ease = (progress) => progress;
@@ -19,8 +19,8 @@ export const easeInOutCirc: Ease = (progress) =>
     : (1 + Math.sqrt(1 - (2 - 2 * progress) ** 2)) / 2;
 
 /**
- * `from` から `to` まで値を `ease` の緩急で送り、描画のたびに `show` に渡す。着いたら `done` を呼ぶ。
- * 動きを減らす設定では、次の描画ですぐに `to` にする。戻り値を呼ぶと止める
+ * `from` から `to` まで値を `ease` のイージングで補間し、描画のたびに `show` に渡す。完了したら `done` を呼ぶ。
+ * 動きを減らす設定では、次の描画ですぐに `to` にする。戻り値を呼ぶと停止する
  */
 export function tween(
   from: number,

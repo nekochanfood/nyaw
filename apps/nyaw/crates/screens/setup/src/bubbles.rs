@@ -22,7 +22,7 @@ use gpui::{
 
 use field::{Body, Kick};
 
-/// 丸 1 つ。座標はフルロゴ（`assets/logos/Logo_Full_*.svg`）の SVG のもの。
+/// 円1つ。座標はフルロゴ（`assets/logos/Logo_Full_*.svg`）の SVG のもの。
 pub(crate) struct Bubble {
     pub x: f32,
     pub y: f32,
@@ -56,21 +56,21 @@ pub(crate) const BUBBLES: [Bubble; 14] = [
 /// フルロゴの viewBox の大きさと、ロゴの中心（並びはここをパネルの中央に合わせる）。
 const VIEW_BOX: (f32, f32) = (352.49, 150.19);
 const CENTER: (f32, f32) = (176.245, 75.095);
-/// 濃さ（地の上に透かす不透明度、0〜255）。20% と 10%。
+/// 濃さ（背景上に透かす不透明度、0〜255）。20% と10%。
 const STRONG: u8 = 51;
 const SOFT: u8 = 26;
-/// イントロで丸が集まり始める所の、置き場所から外向きの距離（ロゴの座標）。
+/// イントロで円が集まり始める位置の、配置位置から外向きの距離（ロゴの座標）。
 const TRAVEL: f32 = 300.0;
-/// イントロで、中央に近い丸から順に遅らせる時間。
+/// イントロで、中央に近い円から順に遅らせる時間。
 const STAGGER: Duration = Duration::from_millis(50);
-/// 常時の回転の 1 周（秒）。
+/// 常時の回転の1周（秒）。
 const TURN_SECS: f32 = 120.0;
 
 fn from_center(b: &Bubble) -> f32 {
     (b.x - CENTER.0).hypot(b.y - CENTER.1)
 }
 
-/// イントロで入る順番。中央に近い丸が先で、0 から数える。
+/// イントロで入る順番。中央に近い円が先で、0から数える。
 fn order(b: &Bubble) -> u32 {
     let distance = from_center(b);
     BUBBLES
@@ -92,9 +92,9 @@ fn rotate((x, y): (f32, f32), angle: f32) -> (f32, f32) {
     (x * cos - y * sin, x * sin + y * cos)
 }
 
-/// 丸の層の状態。画面を置き直すと作り直し、回る向きも決め直す。
+/// 円の層の状態。画面を再配置すると再生成し、回る向きも再決定する。
 struct Layer {
-    /// 回る向き。1 が時計回り。
+    /// 回る向き。1が時計回り。
     turn: f32,
     /// 置いた時刻（常時の回転の起点）。
     since: Instant,
@@ -140,8 +140,8 @@ impl Layer {
         (x + center.0, y + center.1)
     }
 
-    /// `now` まで進め、丸ごとの描く位置（中心と半径。描く範囲の左上から）を返す。2 つ目は毎フレーム描き直すか。
-    /// `entered` はイントロを始めてからの時間（`None` は始める前）。`still` なら置き場所で止める。
+    /// `now` まで進め、円ごとの描画位置（中心と半径。描画範囲の左上から）を返す。2つ目は毎フレーム再描画するか。
+    /// `entered` はイントロを始めてからの時間（`None` は始める前）。`still` なら配置位置で止める。
     fn advance(
         &mut self,
         area: (f32, f32),
@@ -156,7 +156,7 @@ impl Layer {
             .min(1.0 / 30.0);
         self.last = now;
         self.area = area;
-        // 並びはロゴの座標の 1 を `u` px にして、描く範囲を覆うまで拡大し、中央を合わせる（はみ出した分は切れる）
+        // 並びはロゴの座標の1を `u` px にして、描画範囲を覆うまで拡大し、中央を合わせる（はみ出した分はクリップされる）
         let u = (area.0 / VIEW_BOX.0).max(area.1 / VIEW_BOX.1);
         let center = (area.0 / 2.0, area.1 / 2.0);
         for (body, b) in self.bodies.iter_mut().zip(&BUBBLES) {
@@ -178,7 +178,7 @@ impl Layer {
         let spin = if still { 0.0 } else { self.spin(now) };
         let pointer = self
             .pointer
-            // 動きを止めている間は、ポインタに押されて丸が動くこともない。
+            // 動きを止めている間は、ポインターに押されて円が動くこともない。
             .filter(|_| self.ready && !design::animation::reduced())
             .map(|p| self.to_layer(p, spin));
         let moving = field::step(&mut self.bodies, pointer, dt);
@@ -187,7 +187,7 @@ impl Layer {
             let (b, body) = (&BUBBLES[i], self.bodies[i]);
             let mut at = (body.x - center.0, body.y - center.1);
             if !still {
-                // イントロ: 外向きに離れた位置から集まりながら、中央を軸に、常時の回転と同じ向きに 90 度回り込む
+                // イントロ: 外向きに離れた位置から集まりながら、中央を軸に、常時の回転と同じ向きに90度回り込む
                 let progress = |motion: Ease| {
                     let waited = entered
                         .unwrap_or_default()
@@ -222,16 +222,16 @@ impl Layer {
     }
 }
 
-/// 背景の丸。親いっぱい（`absolute`）に描くので、中身より先の子にする。
+/// 背景の円。親いっぱい（`absolute`）に描画するので、子要素より先に配置する。
 #[derive(IntoElement)]
 pub(crate) struct Bubbles {
-    /// 丸の色（不透明度は丸ごとの濃さに置き換える）。
+    /// 円の色（不透明度は円ごとの濃さに置き換える）。
     pub color: u32,
     /// イントロを始める時刻。`None` は、まだ外で待つ。
     pub start: Option<Instant>,
-    /// 操作に応えてよい（丸のイントロの間は、この値によらず応えない）。
+    /// 操作に応えてよい（円のイントロの間は、この値によらず応えない）。
     pub interactive: bool,
-    /// ロゴの部品の上の操作は、ロゴのもの。
+    /// ロゴの要素上の操作は、ロゴのもの。
     pub logo: IntroWatch,
 }
 
@@ -250,7 +250,7 @@ impl RenderOnce for Bubbles {
         canvas(
             |_, _, _| (),
             move |bounds: Bounds<Pixels>, _, window, cx| {
-                // 動きのないとき（テスト）は、置き場所で止める
+                // 動きのないとき（テスト）は、配置位置で止める
                 let still = !drive::animated(cx);
                 let now = drive::now();
                 let entered = start
@@ -286,7 +286,7 @@ impl RenderOnce for Bubbles {
                 if busy {
                     drive::keep_drawing(window, cx);
                 } else {
-                    // 常時の回転。1 回の動きはわずかなので、装飾の頻度で足りる
+                    // 常時の回転。1回の動きはわずかなので、装飾の頻度で足りる
                     drive::keep_drawing_decor(window, cx);
                 }
                 listen(window, bounds, state, logo);
@@ -298,7 +298,7 @@ impl RenderOnce for Bubbles {
     }
 }
 
-/// ポインターと押下を丸の層に伝える。丸は中身より先に描くので、ロゴ（[`design::IntroStatus::over_part`] を書く側）
+/// ポインターと押下を円の層に伝える。円は子要素より先に描画するので、ロゴ（[`design::IntroStatus::over_part`] を書く側）
 /// より後に同じイベントを受け取る。
 fn listen(
     window: &mut Window,
@@ -380,7 +380,7 @@ mod tests {
         x + r < 0.0 || y + r < 0.0 || x - r > AREA.0 || y - r > AREA.1
     }
 
-    /// イントロの前は全部の丸が範囲の外で待ち、終われば置き場所（回転の分を除く）に着く。
+    /// イントロの前は全部の円が範囲の外で待ち、終われば配置位置（回転の分を除く）に着く。
     #[test]
     fn the_intro_brings_them_in_from_outside() {
         let t0 = Instant::now();

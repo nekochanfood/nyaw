@@ -1,6 +1,6 @@
 //! ほかのアプリの入力欄への出力。このアプリで変換した文字列を、変換中は下線付きで、確定したら文字として、OS の入力欄に出す。
 //!
-//! 変換はしない。OS 側に置く部品（Linux では利用者の fcitx5 に読み込ませるアドオン `fcitx/desktop.cpp`、Windows ではテキスト
+//! 変換はしない。OS 側に置く部品（Linux ではユーザーの fcitx5 に読み込ませるアドオン `fcitx/desktop.cpp`、Windows ではテキスト
 //! サービス `tsf/desktop.cpp`）へ、変換中の文字列と確定した文字列を送るだけである。候補は送らない（このアプリのキーボードに出す）。
 //!
 //! やり取りはワーカースレッドが行う。呼び出し側は [`Command`] を送り、[`Event`] を後で受け取る。
@@ -55,10 +55,10 @@ mod registration {
 #[cfg(windows)]
 use platform::registration;
 
-/// 管理者として起動し直した実行ファイルに、部品の登録（`on`）か解除（`off`）を頼む引数。
+/// 管理者として再起動した実行ファイルに、部品の登録（`on`）か解除（`off`）を要求する引数。
 const REGISTER: &str = "--register-ime";
 
-/// 起動の引数（実行ファイルの名前を除く）が部品の登録か解除を頼むものなら、それを行い、成功したかを返す。アプリは、ほかの処理より
+/// 起動の引数（実行ファイルの名前を除く）が部品の登録か解除を要求するものなら、それを行い、成功したかを返す。アプリは、ほかの処理より
 /// 先に呼び、値が返ればそのまま終わる。
 pub fn run_registration(args: &[String]) -> Option<bool> {
     let [flag, on] = args else { return None };
@@ -81,7 +81,7 @@ pub fn run_registration(args: &[String]) -> Option<bool> {
 
 /// OS 側の部品との接続。ドロップすると、出していた変換中の文字列を消して切る。
 pub trait Host {
-    /// 部品を使えるようにし、つながったかと今の入力欄を [`Event`] で知らせる。
+    /// 部品を使えるようにし、つながったかと今の入力欄を [`Event`] で通知する。
     fn announce(&self);
     fn preedit(&self, segments: &[Segment], cursor: Option<usize>) -> Result<()>;
     /// `text` を入力欄 `field`（[`Field::id`]）に入れる。今の入力欄が `field` でなければ入れない。
@@ -96,25 +96,25 @@ pub trait Host {
     }
 }
 
-/// 入力欄を探す範囲。アプリが自分のコンポジタ（内蔵コンポジタ）で動かすウィンドウと、それ以外のウィンドウは、それぞれが
+/// 入力欄を探す範囲。アプリが自分のコンポジター（内蔵コンポジター）で動かすウィンドウと、それ以外のウィンドウは、それぞれが
 /// 同時に入力欄を持てる。キーの宛先の側の入力欄にだけ出す。
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Aim {
-    /// キーの宛先が、内蔵コンポジタのウィンドウか。
+    /// キーの宛先が、内蔵コンポジターのウィンドウか。
     pub embedded: bool,
-    /// 内蔵コンポジタの X11 のアプリが使う X ディスプレイ（`:10` など）。
+    /// 内蔵コンポジターの X11 のアプリが使う X ディスプレイ（`:10` など）。
     pub x11: Option<String>,
 }
 
-/// ワーカーへの依頼。送った順に処理する。
+/// ワーカーへの要求。送った順に処理する。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Command {
-    /// この環境で使えるかを調べる（[`Event::Supported`] と [`Event::Registered`]）。利用者の環境には何も置かない。
+    /// この環境で使えるかを調べる（[`Event::Supported`] と [`Event::Registered`]）。ユーザーの環境には何も置かない。
     Check,
     /// 部品を PC に登録するか、登録を解く（Windows）。管理者の許可を求める画面が出る。終わると [`Command::Check`] と同じ
     /// 結果を返す。
     Register(bool),
-    /// OS 側の部品を利用者の環境に置き、つなぐ（[`Event::Connected`]）。つながるまで、入力欄へ出すものは捨てる。
+    /// OS 側の部品をユーザーの環境に置き、つなぐ（[`Event::Connected`]）。つながるまで、入力欄へ出すものは捨てる。
     Connect,
     /// 出していた変換中の文字列を消して切る。
     Disconnect,
@@ -124,7 +124,7 @@ pub enum Command {
         cursor: Option<usize>,
     },
     /// 変換中の文字列を消し、確定した文字列を入力欄 `field`（[`Field::id`]）に入れる。処理するときにフォーカスが別の入力欄へ
-    /// 移っていたら入れない（頼んだ後に移った先へ、利用者が見ていない字を入れない）。
+    /// 移っていたら入れない（要求した後に移った先へ、ユーザーが見ていない字を入れない）。
     Commit { text: String, field: u64 },
     /// 選んでいるキーボードを表す短い字（`あ`、`한`、`EN` など）を、OS の表示（Windows のタスクバー）に出す。
     Label(String),
@@ -162,10 +162,10 @@ pub enum Event {
 pub struct Desktop {
     commands: Sender<Command>,
     events: Receiver<Event>,
-    /// 処理を終えていない依頼の数。
+    /// 処理を終えていない要求の数。
     left: Arc<AtomicUsize>,
     worker: bool,
-    /// ワーカーに渡せなかった依頼の結果を返す先（ワーカーを動かすときだけ）。
+    /// ワーカーに渡せなかった要求の結果を返す先（ワーカーを動かすときだけ）。
     reply: Option<Sender<Event>>,
 }
 
@@ -212,7 +212,7 @@ impl Desktop {
         (this, received, sender)
     }
 
-    /// 依頼を送る（待たない）。ワーカーが動いていなければ、結果を待つ依頼には、使えない・つながらないと返す。
+    /// 要求を送る（待たない）。ワーカーが動いていなければ、結果を待つ要求には、使えない・つながらないと返す。
     pub fn send(&self, command: Command) {
         if self.worker {
             self.left.fetch_add(1, Ordering::AcqRel);
@@ -236,7 +236,7 @@ impl Desktop {
         }
     }
 
-    /// 送った依頼を、まだ処理し終えていない。キーを続けて送るときは、確定した文字列より先に届かないよう、終わるまで待つ。
+    /// 送った要求を、まだ処理し終えていない。キーを続けて送るときは、確定した文字列より先に届かないよう、終わるまで待つ。
     pub fn busy(&self) -> bool {
         self.left.load(Ordering::Acquire) > 0
     }
@@ -247,7 +247,7 @@ impl Desktop {
     }
 }
 
-/// 今の登録と使えるかを知らせる。調べてから知らせるまでを一度に一つずつ行い（登録を変えたスレッドと、`Command::Check` が同時に
+/// 今の登録と使えるかを通知する。調べてから通知するまでを一度に一つずつ行い（登録を変えたスレッドと、`Command::Check` が同時に
 /// 調べることがある）、後で調べた結果を先に調べた結果で上書きしない。
 fn check(events: &Sender<Event>, supported: impl Fn() -> bool) {
     static CHECKING: Mutex<()> = Mutex::new(());
@@ -268,7 +268,7 @@ fn work(
     let mut link: Option<Box<dyn Host>> = None;
     let mut aim = Aim::default();
     // 登録を解いている（管理者の確認を待っている）。その間はつながない（解こうとしているサービスを選び直さない）。解けなかった
-    // ときも自動ではつなぎ直さず、利用者が配列を選び直すのを待つ。
+    // ときも自動ではつなぎ直さず、ユーザーが配列を選び直すのを待つ。
     let unregistering = Arc::new(AtomicUsize::new(0));
     for command in commands {
         let result = match (command, &link) {
@@ -288,7 +288,7 @@ fn work(
                 if !on {
                     unregistering.fetch_add(1, Ordering::AcqRel);
                 }
-                // 利用者が答えるまで戻らないので、ほかの依頼を待たせない。
+                // ユーザーが答えるまで戻らないので、ほかの要求を待たせない。
                 let (sender, asking, waiting) =
                     (events.clone(), supported.clone(), unregistering.clone());
                 let spawned = std::thread::Builder::new()
@@ -418,11 +418,11 @@ mod tests {
         assert!(events.contains(&Event::Connected(false)), "{events:?}");
     }
 
-    /// ワーカーが止まっていても、結果を待つ依頼には、使えない・つながらないと返す。
+    /// ワーカーが止まっていても、結果を待つ要求には、使えない・つながらないと返す。
     #[test]
     fn requests_the_worker_cannot_take_are_answered() {
         let desktop = Desktop::with_host(|| true, |_| Err("unavailable".into()));
-        // ワーカーは、依頼を受け取れなくなったら終わる。
+        // ワーカーは、要求を受け取れなくなったら終わる。
         let (stopped, _) = mpsc::channel();
         let desktop = Desktop {
             commands: stopped,

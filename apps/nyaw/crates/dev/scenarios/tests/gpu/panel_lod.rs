@@ -1,4 +1,4 @@
-//! 本番の GPUI 描画で LOD0〜3〜0 間の解像度・レイアウト・入力を検証する。
+//! 本番の GPUI 描画で LOD0〜3〜0間の解像度・レイアウト・入力を検証する。
 use crate::common;
 use gpui::{Context, IntoElement, Render, Window, div, prelude::*, px, rgb};
 use kernel::{Config, Kernel, PointerMode, Pose, VrBackend, vr::Quat};

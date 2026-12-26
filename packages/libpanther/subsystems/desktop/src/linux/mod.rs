@@ -1,6 +1,6 @@
-//! Linux の画面の取り込みと入力注入。表示サーバーに応じて X11（XSHM / XTest）、wlroots（wlr-screencopy /
-//! 仮想ポインタ）、その他の Wayland（xdg-desktop-portal の ScreenCast・RemoteDesktop と PipeWire）を使い分ける。
-//! 取り込んだ画像は、ランタイムが取り込める限り CPU で並べ替えずに GPU へ渡す（`pixels::ExternalImage`）。
+//! Linux の画面キャプチャーと入力注入。表示サーバーに応じて X11（XSHM / XTest）、wlroots（`wlr-screencopy` /
+//! 仮想ポインター）、その他の Wayland（`xdg-desktop-portal` の `ScreenCast`・`RemoteDesktop` と PipeWire）を使い分ける。
+//! キャプチャーした画像は、ランタイムがインポートできる限り CPU で並べ替えずに GPU へ渡す（`pixels::ExternalImage`）。
 
 pub(super) mod apps;
 mod eis;
@@ -38,13 +38,13 @@ pub(super) const CAPABILITIES: Capabilities = Capabilities {
     monitor_capture: false,
     hover: true,
     minimize: false,
-    // 映すウィンドウは内蔵コンポジタのものだけなので、閉じる・大きさを変えるを頼める。
+    // 映すウィンドウは内蔵コンポジターのものだけなので、閉じる・サイズ変更を要求できる。
     close: true,
     resize: true,
     successor: false,
 };
 
-/// 取り込みに使う表示サーバーの仕組み。
+/// キャプチャーに使う表示サーバーの仕組み。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Backend {
     X11,
@@ -52,13 +52,13 @@ enum Backend {
     Portal,
 }
 
-/// 環境変数 `CAPTURE`（接頭辞は [`os::env`]）の `portal` で portal を指定したか（KDE と GNOME でも、コンポジタ自身の取り込みを使わない）。
+/// 環境変数 `CAPTURE`（接頭辞は [`os::env`]）の `portal` でポータル（`portal`）を指定したか（KDE と GNOME でもコンポジター自身のキャプチャーを使わない）。
 fn forced_portal() -> bool {
     os::env("CAPTURE").as_deref() == Some("portal")
 }
 
-/// 環境変数 `CAPTURE`（`x11` / `wlr` / `portal`。接頭辞は [`os::env`]）で選ぶ。指定が無ければ、Wayland で wlr-screencopy を
-/// 提供していれば wlroots、提供していなければ portal、Wayland でなければ X11 を使う。
+/// 環境変数 `CAPTURE`（`x11` / `wlr` / `portal`。接頭辞は [`os::env`]）で選ぶ。指定がなければ Wayland で `wlr-screencopy` を
+/// 提供していれば wlroots、そうでなければ `portal`、Wayland でなければ X11 を使う。
 fn backend() -> Result<Backend, Error> {
     match os::env("CAPTURE").as_deref() {
         Some("x11") => return Ok(Backend::X11),
@@ -85,17 +85,17 @@ pub(super) fn keyboard() -> keyboard::Keyboard {
     keyboard::Keyboard::new()
 }
 
-/// 内蔵コンポジタのウィンドウ（[`crate::embedded_windows`]）。
+/// 内蔵コンポジターのウィンドウ（[`crate::embedded_windows`]）。
 pub(super) fn embedded_windows() -> Vec<Source> {
     embedded::sources()
 }
 
-/// 内蔵コンポジタのウィンドウの一覧が変わった回数（[`crate::embedded_windows_changed`]）。
+/// 内蔵コンポジターのウィンドウ一覧が変化した回数（[`crate::embedded_windows_changed`]）。
 pub(super) fn embedded_windows_changed() -> u64 {
     embedded::generation()
 }
 
-/// 画面と、内蔵コンポジタのウィンドウ。表示サーバーが無くても、ウィンドウがあれば一覧を返す。
+/// 画面と内蔵コンポジターのウィンドウ。表示サーバーがなくてもウィンドウがあれば一覧を返す。
 pub(super) fn sources() -> Result<Vec<Source>, Error> {
     let screens = backend().and_then(|backend| match backend {
         Backend::X11 => x11::sources(),
@@ -112,7 +112,7 @@ pub(super) fn sources() -> Result<Vec<Source>, Error> {
     }
 }
 
-/// 配信が使っている portal のセッション。画像の形式だけを変えて開き直すときに、同じセッションを使う。
+/// ミラーリングが使用中の `portal` セッション。画像形式だけを変更して開き直す際に同じセッションを再利用する。
 pub(super) type PortalRef = std::sync::Weak<portal::Portal>;
 
 pub(super) fn open(
@@ -121,18 +121,18 @@ pub(super) fn open(
     import: Option<ImportFormats>,
     portal: &mut PortalRef,
 ) -> Result<Box<dyn Session>, Error> {
-    // Linux のウィンドウは、内蔵コンポジタのものだけである。
+    // Linux のウィンドウは内蔵コンポジターのもののみ。
     if source.kind == super::SourceKind::Window {
         return Ok(Box::new(embedded::Capture::new(source, wake)?));
     }
     Ok(match backend()? {
         Backend::X11 => Box::new(x11::Capture::new(source, wake, import)?),
         Backend::Wlr => Box::new(wlr::Capture::new(source, wake, import)?),
-        // 環境変数での portal の指定は、その方式を必ず使う。
+        // 環境変数での `portal` 指定は必ずその方式を使う。
         Backend::Portal if forced_portal() => {
             Box::new(portal::Capture::new(source, wake, import, portal)?)
         }
-        // コンポジタ自身の取り込み（KDE と GNOME）が使えれば、確認画面を出さずに配信する。使えなければ portal を使う。
+        // コンポジター自身のキャプチャー（KDE と GNOME）が使えれば確認画面を出さずにミラーリングする。使えなければ `portal` を使う。
         Backend::Portal => match native::Capture::new(&source, wake.clone(), import.clone()) {
             Some(Ok(capture)) => Box::new(capture),
             outcome => {
@@ -145,7 +145,7 @@ pub(super) fn open(
     })
 }
 
-/// 内蔵コンポジタのウィンドウからドラッグした `data` を、ホストの画面 `onto` の位置（0〜1）へ落とす。
+/// 内蔵コンポジターのウィンドウからドラッグした `data` を、ホスト画面 `onto` の位置（0〜1）へドロップする。
 fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) -> Result<(), Error> {
     match backend()? {
         Backend::X11 => {
@@ -156,7 +156,7 @@ fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) ->
                 .ok_or_else(|| Error("nothing there accepts drops".into()))?;
             xdnd::drop_data(&conn, root, target, Some(at), types, data)
         }
-        // wlroots は仮想ポインタで、KDE と GNOME は wm のポインタで、ホストのドラッグを始める（`wlr_drag::Roam`）。
+        // wlroots は仮想ポインターで、KDE と GNOME は `wm` のポインターでホストのドラッグを開始する（`wlr_drag::Roam`）。
         backend @ (Backend::Wlr | Backend::Portal) => {
             if matches!(backend, Backend::Portal) && wm::Pointer::new(os::app().name).is_none() {
                 return Err(Error(
@@ -170,17 +170,17 @@ fn drop_on_screen(onto: &Source, x: f32, y: f32, types: &[&str], data: &[u8]) ->
             if let Some(dropped) = drop_on_x11_at(at, types, data) {
                 return dropped;
             }
-            // 画面へのドロップは、利用者が指した場所が宛先なので、宛先の再確認はしない。
+            // 画面へのドロップはユーザーが指した場所が宛先のため、宛先の再確認は行わない。
             roam.drop_data(at, types, data, &|| true)
         }
     }
 }
 
-/// Wayland のデスクトップで、`at`（論理座標）の最も手前のウィンドウが Xwayland のものなら、XDND で直接渡す。
-/// Wayland のドラッグから Xwayland のウィンドウへの受け渡しは、コンポジタによっては届かない（Hyprland で確認）。
-/// X11 のウィンドウでなければ `None`。X11 は Wayland のウィンドウを知らないので、X11 で `at` にあるウィンドウが、
-/// コンポジタの言う最も手前のウィンドウと同じプロセスのものであるときだけ渡す（手前の Wayland のウィンドウの
-/// 後ろにある、別のアプリの X11 のウィンドウへ渡さない）。
+/// Wayland デスクトップで、`at`（論理座標）の最前面ウィンドウが Xwayland のものなら XDND で直接渡す。
+/// Wayland のドラッグから Xwayland のウィンドウへの受け渡しは、コンポジターによっては届かない（Hyprland で確認）。
+/// X11 ウィンドウでなければ `None`。X11 は Wayland のウィンドウを知らないため、X11 で `at` にあるウィンドウが、
+/// コンポジターが返す最前面ウィンドウと同じプロセスの場合のみ渡す（手前の Wayland ウィンドウの
+/// 後ろにある別アプリの X11 ウィンドウへ誤って渡さない）。
 fn drop_on_x11_at(at: (i32, i32), types: &[&str], data: &[u8]) -> Option<Result<(), Error>> {
     let top = wm::window_at(at)?;
     if !text::has_x11_window(top.pid) {
@@ -197,16 +197,16 @@ fn drop_on_x11_at(at: (i32, i32), types: &[&str], data: &[u8]) -> Option<Result<
     Some(xdnd::drop_data(&conn, root, target, Some(at), types, data))
 }
 
-/// 内蔵コンポジタのウィンドウからドラッグしたファイルを、プロセス `pid` のウィンドウへ落とす。X11（Xwayland を含む）の
-/// ウィンドウには XDND で、Wayland のウィンドウには sway の上でホストのドラッグとして渡す。
+/// 内蔵コンポジターのウィンドウからドラッグしたファイルを、プロセス `pid` のウィンドウへドロップする。X11（Xwayland を含む）の
+/// ウィンドウには XDND で、Wayland ウィンドウには sway 上でホストのドラッグとして渡す。
 fn drop_on_window(pid: u32, uris: &[String]) -> Result<(), Error> {
     let x11 = text::drop_uris(pid, uris);
     if x11.is_ok() {
         return x11;
     }
-    // Wayland の送信元には受信先が通知されないので、wm がウィンドウの重なりを知っている環境でだけ、座標で配送する。
+    // Wayland の送信元には受信先が通知されないため、`wm` がウィンドウの重なりを知っている環境でのみ座標で配送する。
     match wm::drop_point(pid) {
-        // 照会と解放の間に別のウィンドウが中心を覆っていないか、離す直前にも確かめる。
+        // 照会と解放の間に別ウィンドウが中心を覆っていないか、離す直前にも確認する。
         Some(at) => wlr_drag::Roam::new()?.drop_data(
             at,
             &[xdnd::URI_LIST],
@@ -256,7 +256,7 @@ fn edid_name(edid: &[u8]) -> Option<String> {
         .filter(|s| !s.is_empty())
 }
 
-/// 書き込み元（表示サーバー）と共有するメモリ。ランタイムがこの領域を読み終えるまで（[`ExternalImage`] の破棄まで）
+/// 書き込み元（表示サーバー）と共有するメモリー。ランタイムがこの領域を読み終えるまで（[`ExternalImage`] の破棄まで）
 /// 次の書き込みに使わない。
 struct Shm {
     fd: OwnedFd,
@@ -312,7 +312,7 @@ impl Shm {
         self.free.load(Ordering::Acquire)
     }
 
-    /// `width`×`height`（`stride` バイト/行）の `format` の画像をフレームにする。ランタイムが共有メモリを取り込めれば
+    /// `width`×`height`（`stride` バイト/行）の `format` の画像をフレームにする。ランタイムが共有メモリーを取り込めれば
     /// そのまま渡し（読み終えるまで書き込みに使わない）、取り込めなければ RGBA へ並べ替える。
     fn frame(
         self: &Arc<Self>,
@@ -350,19 +350,19 @@ impl Drop for Shm {
     }
 }
 
-/// OS へポインタの操作を送る手段（表示サーバーごと）。座標は取り込み元の左上原点、0〜1。
+/// OS へポインター操作を送る手段（表示サーバーごと）。座標はキャプチャー元の左上原点、0〜1。
 trait Inject {
     fn motion(&mut self, x: f32, y: f32) -> Result<(), Error>;
     fn press(&mut self, button: Button, down: bool) -> Result<(), Error>;
     /// ホイールのノッチ数（上・右が正）。
     fn wheel(&mut self, vertical: i32, horizontal: i32) -> Result<(), Error>;
-    /// ホストの画面への操作（既定）。内蔵コンポジタのウィンドウへの操作は偽にする（[`focus`]）。
+    /// ホスト画面への操作（既定）。内蔵コンポジターのウィンドウへの操作は `false` にする（[`focus`]）。
     fn host(&self) -> bool {
         true
     }
 }
 
-/// 左右の手の接点を、OS のマウス 1 台の操作に変換する（Windows の `MouseDevice` と同じ規則）。先に押した手だけが
+/// 左右の手の接点を OS のマウス1台の操作に変換する（Windows の `MouseDevice` と同じ規則）。先に押した手だけが
 /// ボタンを持ち、離すまでもう片方の手の押下は送らない。
 #[derive(Debug, Default)]
 struct Pointer {
@@ -371,7 +371,7 @@ struct Pointer {
     /// 押した位置（0〜1）。
     pressed_at: Option<(f32, f32)>,
     cancel_pending: bool,
-    /// 1 ノッチ未満のホイール量の蓄積値（縦, 横）。
+    /// 1ノッチ未満のホイール量の蓄積値（縦, 横）。
     wheel: [f32; 2],
 }
 
@@ -447,7 +447,7 @@ impl Pointer {
         }
     }
 
-    /// 中止用の面へ動かし、ドラッグの受信か通常のポインタ入力がその面に届いた後にだけ離す。
+    /// 中止用の面へ移動し、ドラッグの受信か通常のポインター入力がその面に届いた後にだけ離す。
     fn discard(&mut self, out: &mut dyn Inject, confirmed: bool) -> Result<(), Error> {
         if confirmed {
             if let Some(button) = self.button {
@@ -464,7 +464,7 @@ impl Pointer {
     }
 }
 
-/// スティックの入力量を蓄積し、送るノッチ数を返す（3 で 1 ノッチ。Windows の `wheel_notches` と同じ量）。
+/// スティックの入力量を蓄積し、送信するノッチ数を返す（3で1ノッチ。Windows の `wheel_notches` と同じ量）。
 fn wheel_notches(acc: &mut f32, delta: f32) -> i32 {
     let amount = delta / 3.0;
     // 方向が反転した場合、逆方向の蓄積値を即座に破棄する
@@ -477,12 +477,12 @@ fn wheel_notches(acc: &mut f32, delta: f32) -> i32 {
     notches as i32
 }
 
-/// 0〜1 の座標を、`size` 画素の範囲の画素の位置にする（右端・下端は最後の画素）。
+/// 0〜1の座標を `size` ピクセルの範囲のピクセル位置に変換する（右端・下端は最後のピクセル）。
 fn pixel(v: f32, size: u32) -> i32 {
     (size.saturating_sub(1) as f32 * v.clamp(0.0, 1.0)).round() as i32
 }
 
-/// 取り込み元の画素の位置 (`x`, `y`) を 0〜1 にする（[`pixel`] の逆）。範囲の外なら `None`。
+/// キャプチャー元のピクセル位置 (`x`, `y`) を0〜1に正規化する（[`pixel`] の逆）。範囲外なら `None`。
 fn normalized(x: i32, y: i32, width: u32, height: u32) -> Option<(f32, f32)> {
     let inside = |v: i32, size: u32| v >= 0 && (v as u32) < size;
     if !inside(x, width) || !inside(y, height) {
@@ -567,7 +567,7 @@ mod tests {
         );
     }
 
-    /// 中止用の面が確かめられるまで、通常の解放でもボタンを離さない。
+    /// 中止用の面が確認されるまで、通常の解放でもボタンを離さない。
     #[test]
     fn an_abandoned_drag_waits_for_receiver_confirmation() {
         let (mut p, mut out) = (Pointer::default(), Recorder::default());
@@ -634,7 +634,7 @@ mod tests {
         assert_eq!(pixel(0.0, 1920), 0);
         assert_eq!(pixel(1.0, 1920), 1919);
         assert_eq!(pixel(2.0, 1080), 1079);
-        // 位置へ戻すと同じ画素を指す。範囲の外は無い。
+        // 位置へ戻すと同じピクセルを指す。範囲外は `None`。
         let (x, y) = normalized(1919, 540, 1920, 1080).unwrap();
         assert_eq!((pixel(x, 1920), pixel(y, 1080)), (1919, 540));
         assert_eq!(normalized(-1, 0, 1920, 1080), None);
@@ -679,7 +679,7 @@ mod tests {
         assert_eq!(&*icon.rgba, [127, 63, 31, 128, 0, 0, 0, 0]);
     }
 
-    /// 取り込めない共有メモリは RGBA に並べ替え、透明度の無い形式は不透明に、上下反転は戻す。
+    /// 取り込めない共有メモリーは RGBA に並べ替え、透明度なし形式は不透明に、上下反転は戻す。
     #[test]
     fn shared_memory_becomes_rgba_without_an_importer() {
         let shm = Shm::new(16, None).unwrap();
@@ -691,7 +691,7 @@ mod tests {
         assert!(shm.free());
     }
 
-    /// 取り込める共有メモリはそのまま渡し、ランタイムが手放すまで次の書き込みに使わない。
+    /// 取り込める共有メモリーはそのまま渡し、ランタイムが解放するまで次の書き込みに使わない。
     #[test]
     fn shared_memory_is_lent_to_the_runtime_until_it_is_dropped() {
         let import = ImportFormats {

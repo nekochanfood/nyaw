@@ -1,5 +1,5 @@
-//! 文字盤（円）の上に、線、円、円弧を描く道具（[`Pen`]）。方向は 12 時から時計回りの周の割合、中心からの距離は半径に対する
-//! 割合（負は反対側）、太さと半径は文字盤の基準の寸法（実際の大きさへは `k` 倍する）。組み込みの文字盤（`wrist`）と、
+//! 文字盤（円）の上に、線・円・円弧を描画するユーティリティ（[`Pen`]）。方向は12時から時計回りの周の割合、中心からの距離は半径に対する
+//! 割合（負は反対側）、太さと半径は文字盤の基準寸法（実際のサイズへは `k` 倍する）。組み込みの文字盤（`wrist`）と、
 //! プラグインの文字盤（`plugins` の図形）が使う。
 
 use std::f32::consts::TAU;
@@ -27,7 +27,7 @@ impl<'a> Pen<'a> {
         }
     }
 
-    /// 太さ `width` の線。`round` なら両端を丸める（端の円を重ねずに 1 本の線で描くので、半透明でも重なりが濃くならない）。
+    /// 太さ `width` の線。`round` なら両端を丸める（端の円を重ねずに1本の線で描画するため、半透明でも重なりが濃くならない）。
     fn line(&self, width: f32, round: bool) -> PathBuilder {
         let options = StrokeOptions::default().with_line_width(width * self.k);
         let cap = if round { LineCap::Round } else { LineCap::Butt };
@@ -83,7 +83,7 @@ impl<'a> Pen<'a> {
 
     /// 文字盤の全体を、上端・中央・下端の色 `[top, middle, bottom]` の縦のグラデーションで塗る。
     pub fn backdrop(&mut self, [top, middle, bottom]: [u32; 3]) {
-        // GPUI のグラデーションは 2 色までなので、中央から下端への円の上に、上端の色が中央へ向けて透ける円を重ねる。パスの
+        // GPUI のグラデーションは2色までなので、中央から下端への円の上に、上端の色が中央へ向けて透ける円を重ねる。パスの
         // グラデーションは、傾けても色の向きが変わらず、端で切れると縮む（文字盤を選ぶ画面で崩れる）ので、四角形で塗る。
         let side = px(self.radius * 2.0);
         let area = Bounds::centered_at(self.center, size(side, side));
@@ -129,7 +129,7 @@ impl<'a> Pen<'a> {
         self.shape(&[std::iter::once((0.0, 0.0)).chain(rim).collect()], color);
     }
 
-    /// ドットの並び `rows`（1 行 1 文字列。`#` が点）を、方向 `turn`・距離 `reach` の点を中央にして、一辺 `dot` の正方形で描く。
+    /// ドット列 `rows`（1行1文字列。`#` が点）を、方向 `turn`・距離 `reach` の点を中央にして、一辺 `dot` の正方形で描画する。
     pub fn dots(&mut self, turn: f32, reach: f32, rows: &[&str], dot: f32, color: u32) {
         let dot = px(dot * self.k);
         let columns = rows.iter().map(|r| r.len()).max().unwrap_or(0);
@@ -139,7 +139,7 @@ impl<'a> Pen<'a> {
                 dot * (rows.len() as f32 / 2.0),
             );
         for (y, row) in rows.iter().enumerate() {
-            // 横に続く点は 1 つの四角にまとめる（継ぎ目が出ない）。
+            // 横に連続するドットは1つの四角形にまとめる（継ぎ目が出ない）。
             let mut x = 0;
             for run in row.split_inclusive(' ') {
                 let lit = run.trim_end().len();
@@ -169,9 +169,9 @@ impl<'a> Pen<'a> {
         if span <= 0.0 {
             return;
         }
-        // 1 周を 96 本の線で近似する（文字盤の大きさでは折れ目が見えない）。
+        // 1周を96本の線分で近似する（文字盤サイズでは折れ目が見えない）。
         let steps = ((span * 96.0).ceil() as usize).max(1);
-        // 1 周なら輪として閉じる（終わりを始まりに重ねて描くと、半透明のとき継ぎ目が濃くなる）。
+        // 1周ならリングとして閉じる（終端を始点に重ねて描画すると、半透明時に継ぎ目が濃くなる）。
         let ring = span >= 1.0;
         let mut path = self.line(width, round && !ring);
         let last = if ring { steps - 1 } else { steps };

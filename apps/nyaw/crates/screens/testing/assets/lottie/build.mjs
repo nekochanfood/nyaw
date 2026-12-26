@@ -7,7 +7,7 @@ const CATALOG = "https://googlefonts.github.io/noto-emoji-animation/data/api.jso
 const FILES = "https://fonts.gstatic.com/s/e/notoemoji/latest";
 const folder = process.argv[2];
 
-/** 取得した中身。配布元の一覧にあってもファイルがないもの（404）は null */
+/** 取得した内容。配布元の一覧にあってもファイルがないもの（404）は `null` */
 async function get(name, url) {
   if (folder) return readFile(`${folder}/${name}`).catch((e) => (e.code === "ENOENT" ? null : Promise.reject(e)));
   const response = await fetch(url);
@@ -45,7 +45,7 @@ const directory = [];
 let offset = 0;
 for (const { name, data } of entries) {
   const packed = deflateRawSync(data, { level: 9 });
-  // 版 2.0、フラグなし、deflate、時刻、日付、CRC、圧縮後と元の大きさ、名前の長さ、拡張の長さ
+  // バージョン2.0、フラグなし、deflate、時刻、日付、CRC、圧縮後と元の大きさ、名前の長さ、拡張の長さ
   const common = Buffer.alloc(26);
   common.writeUInt16LE(20, 0);
   common.writeUInt16LE(8, 4);
@@ -55,7 +55,7 @@ for (const { name, data } of entries) {
   common.writeUInt32LE(data.length, 18);
   common.writeUInt16LE(name.length, 22);
   body.push(Buffer.from("PK\x03\x04"), common, Buffer.from(name), packed);
-  // 目録の項目は、上の項目に、作った版と、ファイルの位置などを足したもの
+  // 目録の項目は、上の項目に、作成したバージョンと、ファイルの位置などを足したもの
   const rest = Buffer.alloc(14);
   rest.writeUInt32LE(offset, 10);
   directory.push(Buffer.from("PK\x01\x02\x14\x00"), common, rest, Buffer.from(name));

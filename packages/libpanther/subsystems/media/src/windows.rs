@@ -19,7 +19,7 @@ use windows::{
 
 use super::{Backend, Command, Controls, Image, Raw, fallback_name, icon_from_file, picked};
 
-/// Windows 時刻（1601 年基点、100ns 単位）と UNIX 時刻の差分（100ns 単位）。
+/// Windows 時刻（1601年基点、100ns 単位）と UNIX 時刻の差分（100ns 単位）。
 const EPOCH_DIFF: i64 = 116_444_736_000_000_000;
 
 pub(crate) struct Session {
@@ -145,7 +145,7 @@ impl Backend for Session {
     }
 
     fn app(&mut self, id: &str) -> (String, Option<Image>, Option<String>) {
-        // ストアアプリ（および登録済みアプリ）は AppInfo から名前とロゴを取得可能。ブラウザのような ID を持つ
+        // ストアアプリ（および登録済みアプリ）は AppInfo から名前とロゴを取得可能。ブラウザーのような ID を持つ
         // デスクトップアプリ（"Chrome"、Firefox の "308046B0AF4A39CB" 等）はスタートメニューから解決する。
         // "Spotify.exe" のように ID が実行ファイル名のものはどちらでも解決できないため、ID から名前を生成する
         // （アイコンは画面側がウィンドウのものを使用する）。

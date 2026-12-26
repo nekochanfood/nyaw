@@ -55,7 +55,7 @@ fn apps_list_marks_running_apps_and_filters_by_search(cx: &mut TestAppContext) {
 }
 
 /// ランチャーの再描画コスト計測（通常は実行しない: `cargo test -p dashboard --lib launcher_redraw_cost -- --ignored --nocapture`）。
-/// アプリ 450 個・ウィンドウ 30 個の条件で、1 回の再描画にかかる平均時間を計測する。
+/// アプリ450個・ウィンドウ30個の条件で、1回の再描画にかかる平均時間を計測する。
 #[gpui::test]
 #[ignore]
 fn launcher_redraw_cost(cx: &mut TestAppContext) {
@@ -95,7 +95,7 @@ fn launcher_redraw_cost(cx: &mut TestAppContext) {
 }
 
 /// 未起動のアプリを開くと、即座にドッキングして待機画面（名前と「起動しています」）を表示し、ウィンドウが出現したら
-/// その画面で配信を開始してバーに配信ボタンが追加される。
+/// その画面でミラーリングを開始してバーにミラーリングボタンが追加される。
 #[gpui::test]
 fn launching_app_opens_a_waiting_screen_that_starts_mirroring(cx: &mut TestAppContext) {
     let bar = cx
@@ -267,7 +267,7 @@ fn choosing_a_source_docks_its_mirror_without_closing_the_dashboard(cx: &mut Tes
     let c = commands(cx, 4);
     assert_eq!(c[0], PanelCommand::Stream(Some(source), DEFAULT_FRAME_RATE));
     assert!(docked_to_bar(&c[1]));
-    // 一覧は入れ替わりにクローズされ、ダッシュボードは開いたまま。バーに配信ボタンが追加される。
+    // 一覧は入れ替わりにクローズされ、ダッシュボードは開いたまま。バーにミラーリングボタンが追加される。
     assert!(commands(cx, 2).contains(&PanelCommand::Close));
     assert!(!commands(cx, 1).contains(&PanelCommand::Close));
     let streams = cx.update(|_, cx| {

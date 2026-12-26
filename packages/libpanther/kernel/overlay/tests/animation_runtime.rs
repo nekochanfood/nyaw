@@ -1,4 +1,4 @@
-//! 起動済み SteamVR にテスト専用パネルを作り、実画像のイン・アウトを読み戻す。
+//! 起動済み SteamVR にテスト専用パネルを作成し、実画像のイン・アウトをリードバックする。
 //! `cargo test -p overlay --test animation_runtime -- --ignored`
 
 use std::time::{Duration, Instant};

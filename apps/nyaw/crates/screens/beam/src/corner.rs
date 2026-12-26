@@ -1,5 +1,5 @@
 //! 角を囲む線（[`Pointer::Corner`]）。角で大きさを変えられるパネルの角を指している間と、掴んで大きさを変えている間に出る。
-//! はまる所の見本と同じ角枠（[`crate::bracket`]）で、パネル面から同じだけ離して角を囲む。掴んでいる間は強調色にする。
+//! ドッキング先のプレビューと同じ角枠（[`crate::bracket`]）で、パネル面から同じだけ離して角を囲む。グラブ中は強調色にする。
 //! 描くのは右下の角だけで、配置・回転（ほかの角）・フェードはオーバーレイ層が決める。
 
 use design::{BRACKET_PAD_PX, CORNER_HANDLE_PX, Theme};
@@ -20,7 +20,7 @@ pub fn spec(hand: Hand) -> PanelSpec {
         .pointer(hand, Pointer::Corner)
 }
 
-/// 窓の中心がパネル面の角（丸める前の角）に来る。その右下の角を囲む線を描く。
+/// ウィンドウの中心がパネル面の角（丸める前の角）に来る。その右下の角を囲む線を描く。
 pub struct CornerHandle {
     panel: PanelId,
 }
@@ -32,7 +32,7 @@ impl Render for CornerHandle {
             .and_then(|c| c.panels.get(&self.panel))
             .is_some_and(|s| s.status.corner_held);
         let color = bracket::color(&Theme::current(cx), held);
-        // 右下の隅が、窓の中心（パネル面の角）から外へ BRACKET_PAD_PX の所に来る角丸矩形。
+        // 右下の隅が、ウィンドウの中心（パネル面の角）から外へ `BRACKET_PAD_PX` の位置に来る角丸矩形。
         let at = CORNER_HANDLE_PX as f32 / 2.0 + BRACKET_PAD_PX - FRAME_PX;
         div().size_full().child(
             bracket::frame(&[Corner::BottomRight], color)

@@ -1,7 +1,7 @@
 //! GPUI の論理座標を維持したまま、非表示ウィンドウの描画密度を変更する。
 use gpui::{App, Window, px, size};
 
-/// LOD0〜3 の描画密度設定。ウィンドウのスケールを 1/2^lod にして、論理サイズ `resolution` を維持したまま描画解像度のみを低下させる。
+/// LOD0〜3の描画密度設定。ウィンドウのスケールを 1/2^lod にして、論理サイズ `resolution` を維持したまま描画解像度のみを低下させる。
 /// スケール設定の API（`with_render_scale`）は vendor/ の gpui_windows（Windows）と `super::linux`（Linux）に追加してある。
 /// どちらの OS でも、resize と同様に次のイベント処理時に反映される。
 // shortcut: Windows は WM_SIZE で論理サイズを「描画先サイズ ÷ スケール」で再計算するため、割り切れないサイズでは丸め誤差が生じる。

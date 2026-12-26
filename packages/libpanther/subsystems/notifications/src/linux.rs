@@ -1,4 +1,4 @@
-//! Linux: 通知は D-Bus の監視（`monitor`）で取得し、`store` が一覧にする。押下の配信と削除は、通知サーバーごとの
+//! Linux: 通知は D-Bus の監視（`monitor`）で取得し、`store` が一覧にする。押下の配送と削除は、通知サーバーごとの
 //! D-Bus の API を使う。サーバーごとの対応範囲は AGENT.md を参照。
 
 mod monitor;

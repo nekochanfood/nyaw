@@ -10,7 +10,7 @@ fn click(cx: &mut gpui::VisualTestContext, id: &'static str) {
     cx.run_until_parked();
 }
 
-/// 開くと既定の 20 個が並んで描かれる。`+20` で増え、上限で止まり、消すと空になる。
+/// 開くと既定の20個が並んで描画される。`+20` で増え、上限で止まり、消すと空になる。
 #[gpui::test]
 fn sprites_are_drawn_added_and_cleared(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, _| LottieTest::new(0));
@@ -39,7 +39,7 @@ fn the_catalog_is_nested_and_adds_to_the_stage(cx: &mut TestAppContext) {
     let (visible, images) = view.read_with(cx, |v, _| (v.visible.len(), v.images.len()));
     assert!(visible > 0 && visible < 100, "{visible}");
     assert!(images > 0, "{images}");
-    // 描いたフレームを覚えるのは、見えている絵文字だけ
+    // 描画したフレームを保持するのは、見えている絵文字だけ
     let kept = view.read_with(cx, |v, _| {
         let drawn = |frames: &Vec<_>| frames.iter().filter(|f: &&Option<_>| f.is_some()).count();
         v.loops.values().map(drawn).collect::<Vec<_>>()

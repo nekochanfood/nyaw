@@ -279,13 +279,13 @@ fn parse(source: &str) -> Vec<Block> {
     }
 }
 
-/// 描いた Markdown。解析した結果と、前に描いたときの中身の高さを覚えておく。
+/// 描画済み Markdown。解析結果と、前回描画時のコンテンツ高さを保持する。
 struct Markdown {
     id: SharedString,
     source: String,
     blocks: Vec<Block>,
     theme: Theme,
-    /// 分かるまでは使い回さずに描いて測る（使い回す包みは中身から高さを測れず、高さを先に決める必要がある）。
+    /// 高さが判明するまでは再利用せず描画して計測する（キャッシュ用ラッパーは子要素から高さを計測できないため、高さを先に確定する必要がある）。
     height: Option<Pixels>,
 }
 
@@ -301,8 +301,8 @@ impl Render for Markdown {
     }
 }
 
-/// `source` の Markdown を縦に並べる。リンクは押すとブラウザで開く。`id` は覚えておく状態とリンクを持つ文字の要素の ID の頭。
-/// 解析した結果と描いた絵は `source`・`theme`・置き場所が変わるまで使い回す（落としている間など毎フレーム描き直す画面向け）。
+/// `source` の Markdown を縦に並べる。リンクを押すとブラウザーで開く。`id` は保持状態とリンク付きテキスト要素の ID 接頭辞。
+/// 解析結果と描画画像は `source`・`theme`・配置が変わるまで再利用する（ドロップ中など毎フレーム再描画する画面向け）。
 pub fn markdown(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -330,7 +330,7 @@ pub fn markdown(
             cx.notify();
         }
     });
-    // ponytail: 幅が変わったフレームは前の高さのまま描き、測り直した高さは次に描くときに効く。ずれが目立つなら測ってすぐ描き直す。
+    // ponytail: 幅が変わったフレームは前の高さのまま描画し、再計測した高さは次回描画で反映する。誤差が目立つ場合は計測後すぐ再描画する。
     match view.read(cx).height {
         Some(h) => view
             .cached(StyleRefinement::default().w_full().h(h))
@@ -350,7 +350,7 @@ fn blocks(theme: &Theme, id: &str, list: &[Block]) -> Div {
         }))
 }
 
-/// ブロック 1 つ。中のブロックの `debug_selector` は `{id}-{添字}`（一覧の項目の中は `{id}-{項目}-{添字}`、印は `{id}-{項目}-marker`）。
+/// ブロック1つ。子ブロックの `debug_selector` は `{id}-{添字}`（一覧項目内は `{id}-{項目}-{添字}`、マーカーは `{id}-{項目}-marker`）。
 fn block(theme: &Theme, id: &str, b: &Block) -> Div {
     let low = rgba(theme.neutral_text_low);
     match b {

@@ -1,5 +1,5 @@
-//! コンポジタ自身の取り込み（KDE の zkde_screencast、GNOME の Mutter の ScreenCast）での画面の配信。portal と違い、
-//! 確認画面を出さない。手段は wm が選び、ここは PipeWire のストリームを受け取って、入力を wm へ渡す。
+//! コンポジター自身のキャプチャー機能（KDE の `zkde_screencast`、GNOME の Mutter の `ScreenCast`）による画面ミラーリング。`portal` と異なり、
+//! 確認画面を出さない。方式は `wm` が選択し、ここでは PipeWire ストリームを受け取って入力を `wm` へ渡す。
 
 use std::{os::unix::net::UnixStream, path::PathBuf, sync::Arc};
 
@@ -18,11 +18,11 @@ pub(super) struct Capture {
     output: u32,
     logical: (i32, i32, i32, i32),
     pointer: Pointer,
-    /// ほかの画面へ運ぶときと、ホストのドラッグを受け取るときに使う（wm のポインタで動かす）。
+    /// 他の画面へドラッグするときと、ホストのドラッグを受け取るときに使用する（`wm` のポインターで移動する）。
     roam: Option<wlr_drag::Roam>,
 }
 
-/// 利用者の PipeWire のデーモンのソケット。
+/// ユーザーの PipeWire デーモンのソケット。
 fn pipewire_socket() -> PathBuf {
     let dir = std::env::var_os("PIPEWIRE_RUNTIME_DIR")
         .or_else(|| std::env::var_os("XDG_RUNTIME_DIR"))
@@ -73,7 +73,7 @@ impl Capture {
     }
 }
 
-/// 0〜1 の座標を、出力の論理座標にして wm へ送る。
+/// 0〜1の座標を出力の論理座標に変換して `wm` へ送る。
 struct Out<'a> {
     cast: &'a mut wm::Cast,
     size: (i32, i32),
@@ -139,8 +139,8 @@ impl Capture {
         Ok(self.roam.as_mut().expect("just set"))
     }
 
-    /// 配置の論理座標 `at` へ動かす。この出力の中なら取り込みのセッションで、外なら wm のポインタで動かす
-    /// （Mutter は、セッションの外の位置へは動かさない）。
+    /// 配置の論理座標 `at` へ移動する。この出力内ならキャプチャーセッション、外なら `wm` のポインターで移動する
+    /// （Mutter はセッション外の位置へは動かさない）。
     fn move_to(&mut self, (x, y): (i32, i32)) -> Result<(), Error> {
         let (left, top, w, h) = self.logical;
         if (left..left + w).contains(&x) && (top..top + h).contains(&y) {
@@ -185,7 +185,7 @@ impl super::Session for Capture {
         self.with_pointer(|pointer, out| pointer.send(out, touch, button))
     }
 
-    // ボタンは席で 1 つなので、押したまま別の画面へ動かせば、ドラッグ＆ドロップはコンポジタとアプリがそのまま行う。
+    // ボタンはシート（`wl_seat`）で1つなので、押したまま別の画面へ移動すればドラッグ＆ドロップはコンポジターとアプリがそのまま処理する。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
         if self.pointer.cancel_pending {
             return Ok(());
@@ -236,7 +236,7 @@ impl super::Session for Capture {
             if done { self.lift() } else { self.abandon() }
         });
         self.roam = Some(roam);
-        // 渡せなくても、配信は続ける。
+        // 渡せなくてもミラーリングは続ける。
         if let Err(error) = result {
             logger::warn!("cannot drop onto the game window", pid = pid, error = error);
         }

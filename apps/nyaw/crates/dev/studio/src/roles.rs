@@ -1,28 +1,28 @@
-//! パネルの役割: オーバーレイの鍵は番号（`app.panel.3`）なので、大きさと絵の画素数で見分ける。台本の `[[role]]` で
+//! パネルの役割: オーバーレイのキーは番号（`app.panel.3`）のため、大きさと画像のピクセル数で識別する。シナリオの `[[role]]` で
 //! 足した決まりを先に、[`DEFAULTS`] を後に、上から順に調べて最初に合ったものにする。
 
 use serde::Deserialize;
 
 use crate::Panel;
 
-/// 決まりの 1 つ。書いた条件をすべて満たすパネルが、この役割になる（条件を書かなければ、どのパネルも合う）。
+/// ルールの1つ。書いた条件をすべて満たすパネルがこの役割になる（条件を書かなければ、どのパネルも一致する）。
 #[derive(Deserialize, Clone, Debug, Default, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct Role {
-    /// 役割の名前（台本の `point`、`panel`、`panels` などで使う）
+    /// 役割の名前（シナリオの `point`、`panel`、`panels` などで使う）
     pub name: String,
-    /// 書き出さないもの（指したときの絵、暗転の幕など）。どこにも写さない
+    /// 書き出さないもの（指したときの画像、暗転の幕など）。どこにも写さない
     #[serde(default)]
     pub skip: bool,
     /// オーバーレイの鍵がこの文字列を含む
     pub key: Option<String>,
-    /// 絵の画素数（幅、高さ）がこのどれか
+    /// 画像のピクセル数（幅、高さ）がこのどれか
     pub pixels: Option<Vec<[u32; 2]>>,
     /// 幅（m）がこの範囲（下限を含み、上限を含まない）
     pub width: Option<[f32; 2]>,
     /// 高さ（m）がこの範囲（下限を含み、上限を含まない）
     pub height: Option<[f32; 2]>,
-    /// 絵が横長の帯（幅が高さの 3 倍より大きい）か
+    /// 画像が横長の帯（幅が高さの3倍より大きい）か
     pub wide: Option<bool>,
 }
 
@@ -121,7 +121,7 @@ impl Roles {
         Self(extra.iter().cloned().chain(defaults.role).collect())
     }
 
-    /// パネルの役割。絵がない、写さないもの（`skip`）、どれにも合わないなら `None`。
+    /// パネルの役割。画像がない、写さないもの（`skip`）、どれにも合わないなら `None`。
     pub fn of(&self, panel: &Panel) -> Option<&str> {
         panel.texture.as_ref()?;
         let role = self.0.iter().find(|r| r.matches(panel))?;
@@ -156,7 +156,7 @@ mod tests {
 
     #[test]
     fn the_app_panels_are_told_apart_by_size() {
-        // 実際のアプリで見えるパネル（鍵、幅、画素数）
+        // 実際のアプリで見えるパネル（キー、幅、ピクセル数）
         let roles = Roles::new(&[]);
         let cases = [
             (panel("app.panel.0", 0.112, (448, 448)), Some("wrist")),

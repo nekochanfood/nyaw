@@ -1,11 +1,11 @@
 #!/bin/sh
-# panther-mozc.exe（main.cc）を mozc のソースからビルドする（Windows。Git Bash で実行）。cargo build が build.rs から呼び出す。
-# 必要なもの: Visual Studio 2022（C++ と ATL）。Python と bazelisk は、下の版を作業ディレクトリにダウンロードする。
-# 使い方: build.sh <作業ディレクトリ> <出力先>
-#   作業ディレクトリには mozc のソースと Bazel の中間ファイル（数 GB）を置く。パスは短いほうがよい。
+# panther-mozc.exe（main.cc）を Mozc のソースからビルドする（Windows。Git Bash で実行）。cargo build が build.rs から呼び出す。
+# 必要なもの: Visual Studio 2022（C++ と ATL）。Python と bazelisk は、下のバージョンを作業ディレクトリーにダウンロードする。
+# 使い方: build.sh <作業ディレクトリー> <出力先>
+#   作業ディレクトリーには Mozc のソースと Bazel の中間ファイル（数 GB）を置く。パスは短いほうがよい。
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-# 版を上げるときは、両方を変える。タグは付け替えられるので、コミットが同じことを確かめる。
+# バージョンを上げるときは、両方を変える。タグは付け替えられるので、コミットが同じことを確認する。
 version=3.35.6354
 commit=0136c35782536cb43d710575c311cd4185982738
 mkdir -p "$1" "$2"
@@ -27,7 +27,7 @@ fetch() {
         mv "$3.partial" "$3"
     fi
 }
-# 取得したものは SHA-256 ごとに分けて置く。失敗した作業ディレクトリを続きから使うときも、版を上げていれば取り直す。
+# 取得したものは SHA-256 ごとに分けて置く。失敗した作業ディレクトリーを続きから使うときも、バージョンを上げていれば再取得する。
 bazelisk_sha=19ec714cfaae7bffbf9379c4f19cf7f7b22fce7f2573950f6815cb0da977e398
 python_sha=0eb85c2dfccccf1b17352de4c397f69194035b7d37149eacc16f1147d93de3b8
 bazelisk=$work/bazelisk-$bazelisk_sha.exe
@@ -46,11 +46,11 @@ fi
 PATH=$python/tools:$PATH
 BAZELISK_HOME=$(cygpath -m "$work/bh")
 BAZEL_SH=$(cygpath -m /usr/bin/bash.exe)
-# Bazel は指定がなければ最新の Visual Studio を使う。新しい版が並んで入っていても、確かめた 2022 を使わせる
+# Bazel は指定がなければ最新の Visual Studio を使う。新しいバージョンが並んで入っていても、確認した2022を使わせる
 BAZEL_VC=$(cygpath -m "$vs")/VC
 export PATH BAZELISK_HOME BAZEL_SH BAZEL_VC
 
-# 版を上げたときは、前の版の取得したものを使わずに取り直す
+# バージョンを上げたときは、前のバージョンの取得したものを使わずに再取得する
 if [ -d "$work/mozc" ] && [ "$(git -C "$work/mozc" rev-parse HEAD 2>/dev/null)" != "$commit" ]; then
     rm -rf "$work/mozc"
 fi
@@ -63,15 +63,15 @@ src=$work/mozc/src
 mkdir -p "$src/panther"
 cp "$here/main.cc" "$here/BUILD.bazel" "$src/panther/"
 cd "$src"
-# Qt、WiX、Ninja は mozc の設定画面とインストーラーにだけ要る。
+# Qt、WiX、Ninja は Mozc の設定画面とインストーラーにだけ要る。
 python build_tools/update_deps.py --noqt --nowix --noninja --nondk
-# SessionHandler は mozc の外のパッケージに公開されていないため、公開範囲の検査を外す。
-# MSYS_NO_PATHCONV: Git Bash が //panther をパスとして書き換えないようにする。
-# --batch: 常駐するサーバーを残さない。残ると、作業ディレクトリを消せない。
+# SessionHandler は Mozc の外のパッケージに公開されていないため、公開範囲の検査を外す。
+# MSYS_NO_PATHCONV: Git Bash が `//panther` をパスとして書き換えないようにする。
+# --batch: 常駐するサーバーを残さない。残ると、作業ディレクトリーを消せない。
 MSYS_NO_PATHCONV=1 "$bazelisk" --batch --output_user_root="$(cygpath -m "$work/b")" build //panther:panther-mozc \
     --config release_build --features=static_link_msvcrt --check_visibility=false
 cp -f bazel-bin/panther/panther-mozc.exe "$out/"
 # Bazel の出力は読み取り専用なので、次に上書きできるようにする。
 chmod 755 "$out/panther-mozc.exe"
-# 配布時に添付する、mozc、辞書、静的にリンクしたライブラリのライセンス。
+# 配布時に添付する、Mozc、辞書、静的にリンクしたライブラリーのライセンス。
 cp -f data/installer/credits_en.html "$out/panther-mozc-THIRDPARTY.html"

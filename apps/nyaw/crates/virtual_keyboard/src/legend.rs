@@ -14,7 +14,7 @@ pub const SUB_SIZE: f32 = 12.;
 /// 補助の字が読める最小の大きさ（同上）。これより縮めなければ収まらない場合は刻印しない
 /// （マラヤーラム文字の幅の広い母音記号など）。
 pub const SUB_MIN: f32 = 7.;
-/// 主字が読める最小の大きさ（同上）。全配列の主字がこれ以上に収まることをテストで確かめる。
+/// 主字が読める最小の大きさ（同上）。全配列の主字がこれ以上に収まることをテストで確認する。
 #[cfg(test)]
 pub const MAIN_MIN: f32 = 9.;
 /// キーの縁から刻印までの余白（同上）。横は角丸に掛からないよう広めに取る。
@@ -32,7 +32,7 @@ pub enum Role {
     Main,
     /// Shift で打つ字。
     Shift,
-    /// AltGr（第 3 段）で打つ字。
+    /// AltGr（第3段）で打つ字。
     AltGr,
     /// 別の文字体系の字（かな・ラテン文字）。
     Script,
@@ -56,7 +56,7 @@ impl Role {
     }
 }
 
-/// 配置した 1 字。座標はキーの外接矩形の左上を原点とする px（大きさ・座標ともに縮尺済み）。
+/// 配置した1字。座標はキーの外接矩形の左上を原点とする px（大きさ・座標ともに縮尺済み）。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Glyph {
     pub role: Role,
@@ -128,9 +128,9 @@ fn fit(
     (size, width)
 }
 
-/// 補助の字を [`fit`] で縮める。比例で縮める計算は字形によって行き過ぎることがある（Windows の書体のマラヤーラム文字の
+/// 補助の字を [`fit`] で縮める。比例で縮める計算は字形によって行き過ぎることがある（Windows のフォントのマラヤーラム文字の
 /// 母音記号など）ので、読める大きさ `floor` で収まるならそれより小さくしない。逆に詰め切れずに幅を超えたまま終わった
-/// ときも `floor` を試し、それでも収まらなければ大きさ 0（読める大きさ未満なので `arrange` が落とす）を返す。
+/// ときも `floor` を試し、それでも収まらなければ大きさ0（読める大きさ未満なので `arrange` が落とす）を返す。
 fn fit_sub(
     text: &str,
     base: f32,
@@ -362,18 +362,18 @@ pub fn corner(
     }
 }
 
-/// 名前 `text` を下の中央に置く（ファンクションキーと矢印キーの上の 9 キー）。字の色と大きさは角の名前と同じ。収まらなければ縮める。
+/// 名前 `text` を下の中央に置く（ファンクションキーと矢印キーの上の9キー）。字の色と大きさは角の名前と同じ。収まらなければ縮める。
 pub fn bottom_center(text: &str, width: f32, height: f32, k: f32, measure: &mut Measure) -> Glyph {
     let mut glyph = corner(text, width, height, k, true, measure);
     glyph.left = (width - glyph.width) / 2.;
     glyph
 }
 
-/// 文字のキーの塊（Esc から右 Ctrl まで）の幅（キー単位）。移動キーとテンキーはこの右に並ぶ。
+/// 文字のキーのブロック（Esc から右 Ctrl まで）の幅（キー単位）。移動キーとテンキーはこの右に並ぶ。
 const MAIN_BLOCK_WIDTH: f32 = 15.;
 
-/// アイコンを置く角。文字のキーの塊の左半分のキーは左下、右半分のキーと移動キー・テンキーは右下（キーの中心で判定）。
-/// フルサイズでもスペースの右の Alt・AltGr が右下になるよう、キーボード全体ではなく文字のキーの塊で分ける。
+/// アイコンを置く角。文字のキーのブロックの左半分のキーは左下、右半分のキーと移動キー・テンキーは右下（キーの中心で判定）。
+/// フルサイズでもスペースの右の Alt・AltGr が右下になるよう、キーボード全体ではなく文字のキーのブロックで分ける。
 pub fn icon_on_left(key_center_x: f32) -> bool {
     key_center_x < MAIN_BLOCK_WIDTH / 2.
 }
@@ -383,7 +383,7 @@ fn side_left(on_left: bool, inset: f32, width: f32, size: f32) -> f32 {
     if on_left { inset } else { width - inset - size }
 }
 
-/// キーに置く刻印の 1 つ。
+/// キーに置くキーラベルの1つ。
 #[derive(Clone, Debug, PartialEq)]
 pub enum Mark {
     /// 名前の代わりのアイコン（Tab・Shift 等）。`on` は効いている間（塗りにする）。
@@ -407,7 +407,7 @@ pub struct Placed {
 }
 
 /// 全角/半角のキーの刻印。今のモードの字を主字として中央に、もう一方を、ほかのキーの併記する字と同じく中央の下に置く。直接入力は
-/// `A`。モードを切り替えると 2 つの字が上下に入れ替わり、[`super::swap`] がその間を動かす。
+/// `A`。モードを切り替えると2つの字が上下に入れ替わり、[`super::swap`] がその間を動かす。
 fn input_mode(mode: Mode, width: f32, height: f32, k: f32, measure: &mut Measure) -> Vec<Placed> {
     let (script, direct) = (mode.script.to_string(), "A".to_owned());
     let (now, other) = match mode.direct {
@@ -415,7 +415,7 @@ fn input_mode(mode: Mode, width: f32, height: f32, k: f32, measure: &mut Measure
         false => (script, direct),
     };
     let legend = Legend {
-        // 変換して半角の英字を入れるモードは、直接入力と同じ字になる。2 つ並べても見分けられないので、今のモードだけを出す。
+        // 変換して半角の英字を入れるモードは、直接入力と同じ字になる。2つ並べても判別できないので、今のモードだけを出す。
         script: Some(other).filter(|other| *other != now),
         main: now,
         scripted: true,
@@ -442,7 +442,7 @@ impl Placed {
     pub fn bottom(&self) -> f32 {
         self.top + self.height
     }
-    /// 2 つの矩形が重なるか（接するだけなら重ならない）。
+    /// 2つの矩形が重なるか（接するだけなら重ならない）。
     pub fn overlaps(&self, other: &Placed) -> bool {
         self.left < other.right()
             && other.left < self.right()
@@ -459,7 +459,7 @@ impl Placed {
 }
 
 /// キー `key`（見た目の大きさ `width`×`height`、縮尺 `k`）に置く刻印のすべて。描画（`keycap::key_legend`）はこのとおりに
-/// 置き、配置の検証もこれを確かめる。アイコン・角の名前・下の中央の名前・字（[`arrange`]）・固定の点を返す。全角/半角の
+/// 置き、配置の検証もこれを確認する。アイコン・角の名前・下の中央の名前・字（[`arrange`]）・固定の点を返す。全角/半角の
 /// キーには、`sign` があれば入力モードの字か南京錠を返す（置き方は ui の AGENT.md の「キートップの刻印」）。
 pub fn decorate(
     keyboard: &Keyboard,
@@ -555,8 +555,8 @@ pub fn readable_subs_left_out(
     let (x0, x1, y0) = (pad_x, width - pad_x, pad_y);
     let y1 = placed(Role::Corner).map_or(height - pad_y, |g| g.top - gap);
     let inner = (x1 - x0).max(0.);
-    // 主字が空のキー（`af` の `TLDE` など）は主字が残らないが、`arrange` は幅 0 の主字を同じ高さに置いて上下の帯を
-    // 決めるので、その位置で確かめる。
+    // 主字が空のキー（`af` の `TLDE` など）は主字が残らないが、`arrange` は幅0の主字を同じ高さに置いて上下の帯を
+    // 決めるので、その位置で確認する。
     let (main_top, main_bottom) = placed(Role::Main).map_or_else(
         || {
             let size = (MAIN_SIZE * k).min(y1 - y0).max(0.);
@@ -602,7 +602,7 @@ pub fn readable_subs_left_out(
 }
 
 #[cfg(test)]
-/// `mark` が、キー（見た目の大きさ `width`×`height`、縮尺 `k`、隙間 `gap`）の輪郭の内側にあるか。6 角形の Enter は、
+/// `mark` が、キー（見た目の大きさ `width`×`height`、縮尺 `k`、隙間 `gap`）の輪郭の内側にあるか。6角形の Enter は、
 /// 下の段の左の切り欠きに掛からない。
 pub fn inside(key: &Keycap, mark: &Placed, width: f32, height: f32, k: f32, gap: f32) -> bool {
     let unit = super::view::KEY_UNIT * k;
@@ -618,7 +618,7 @@ pub fn inside(key: &Keycap, mark: &Placed, width: f32, height: f32, k: f32, gap:
 mod tests {
     use super::*;
 
-    /// 1 字を大きさの 0.6 倍の幅とみなす（太字は 0.65 倍）。
+    /// 1字を大きさの 0.6 倍の幅とみなす（太字は 0.65 倍）。
     fn approx(text: &str, size: f32, bold: bool) -> f32 {
         text.chars().count() as f32 * size * if bold { 0.65 } else { 0.6 }
     }
@@ -630,7 +630,7 @@ mod tests {
         }
     }
 
-    /// 入力モードの 2 つの字は、どのモードでも中央と中央の下にあってキーに収まり、切り替えると場所が入れ替わる。
+    /// 入力モードの2つの字は、どのモードでも中央と中央の下にあってキーに収まり、切り替えると場所が入れ替わる。
     #[test]
     fn the_input_mode_swaps_its_two_letters() {
         let marks = |script, direct| {
@@ -658,7 +658,7 @@ mod tests {
                 assert!(mark.top >= 0. && mark.top + mark.height <= 60.);
             }
         }
-        // 半角の英字を変換するモードは、直接入力と字が同じなので 1 つだけ出す。
+        // 半角の英字を変換するモードは、直接入力と字が同じなので1つだけ出す。
         assert_eq!(marks('A', false).len(), 1);
     }
 
@@ -763,7 +763,7 @@ mod tests {
 
     #[test]
     fn a_sub_glyph_still_too_wide_after_shrinking_tries_the_readable_size_or_is_left_out() {
-        // 7px で幅 13、それより大きいと幅 14 になる字形（縮めても幅が変わらず、詰め切れない）。
+        // 7px で幅13、それより大きいと幅14になる字形（縮めても幅が変わらず、詰め切れない）。
         let mut stepped = |_: &str, size: f32, _: bool| if size <= 7. { 13. } else { 14. };
         assert!(fit("x", false, 12., false, 13.2, 60., &mut stepped).1 > 13.2);
         assert_eq!(fit_sub("x", 12., 7., 13.2, 60., &mut stepped), (7., 13.));
@@ -791,7 +791,7 @@ mod tests {
 
     #[test]
     fn a_sub_glyph_that_fits_just_at_the_readable_size_is_checked_at_that_size() {
-        // 幅 56 のキーの右の置き場は 13.2。字幅が大きさの 2 乗に比例する字は、7 で 12.25 なので収まる。
+        // 幅56のキーの右の置き場は 13.2。字幅が大きさの2乗に比例する字は、7で 12.25 なので収まる。
         let mut squared = |_: &str, size: f32, _: bool| size * size / 4.;
         let mut l = legend("a");
         l.alt_gr = Some("x".into());

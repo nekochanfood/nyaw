@@ -1,5 +1,5 @@
 //! 名前を解決して得たアドレスへ、つないでよいかの判断。インターネットの名前がこの PC や LAN のアドレスを指していたら
-//! つながない。呼び出し側が許すのは名前なので、その名前の持ち主が解決先を変えるだけで、利用者が許していない PC の中や
+//! つながない。呼び出し側が許すのは名前なので、その名前の持ち主が解決先を変えるだけで、ユーザーが許していない PC の中や
 //! LAN のサービスに届いてしまうためである（DNS リバインディング）。
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
@@ -43,7 +43,7 @@ fn scope_v4(ip: Ipv4Addr) -> Scope {
 }
 
 /// IPv6 のアドレスに埋め込んだ IPv4 のアドレス（`::ffff:a.b.c.d` と、NAT64 の `64:ff9b::/96` と `64:ff9b:1::/96`
-/// の末尾の 4 バイト）。
+/// の末尾の4バイト）。
 fn embedded_v4(ip: Ipv6Addr) -> Option<Ipv4Addr> {
     if let Some(v4) = ip.to_ipv4_mapped() {
         return Some(v4);
@@ -98,7 +98,7 @@ fn allowed_with(host: &str, ip: IpAddr, mine: impl Fn(IpAddr) -> bool) -> bool {
     match scope(ip) {
         Scope::Loopback => false,
         // 名前からは、LAN 側でもインターネット側でも、この PC のアドレスにはつながない。
-        // 64:ff9b:1::/48 のうち /96 でない形は、どの IPv4 に変換するかが分からず、この PC か確かめられないので、
+        // 64:ff9b:1::/48 のうち /96 でない形は、どの IPv4 に変換するかが分からず、この PC か確認できないので、
         // 名前からはつながない（IP アドレスで書けばつなぐ）。
         Scope::Private => local && !opaque_nat64(ip) && !mine(ip),
         Scope::Public => !mine(ip),
@@ -138,13 +138,13 @@ pub(crate) fn refused(host: &str) -> String {
     )
 }
 
-/// 名前を解決し、[`allowed`] のアドレスだけを返す。ureq はここで返したアドレスへつなぐので、確かめた後に解決先が
-/// 変わっても、確かめていないアドレスへはつながない。
-// shortcut: 環境変数の HTTP プロキシを使うときは、プロキシが名前を解決するので確かめられない。プロキシ越しでも防ぐなら、
+/// 名前を解決し、[`allowed`] のアドレスだけを返す。`ureq` はここで返したアドレスへつなぐので、確認した後に解決先が
+/// 変わっても、確認していないアドレスへはつながない。
+// shortcut: 環境変数の HTTP プロキシを使うときは、プロキシが名前を解決するので確認できない。プロキシ越しでも防ぐなら、
 // プロキシを使わない設定にする。
 #[derive(Debug)]
 pub(crate) struct Guard {
-    /// 要求の URL のホスト（プロキシの名前を解決するときは確かめないため）。
+    /// 要求の URL のホスト（プロキシの名前を解決するときは確認しないため）。
     pub host: String,
 }
 
@@ -170,7 +170,7 @@ impl Resolver for Guard {
     }
 }
 
-/// `addrs` のうち、[`allowed`] のもの。1 つも無ければ理由を返す。
+/// `addrs` のうち、[`allowed`] のもの。1つも無ければ理由を返す。
 pub(crate) fn filter(host: &str, mut addrs: Vec<SocketAddr>) -> Result<Vec<SocketAddr>, String> {
     let resolved = !addrs.is_empty();
     addrs.retain(|a| allowed(host, a.ip()));
@@ -235,7 +235,7 @@ mod tests {
         assert!(!check("2130706433", "127.0.0.1"));
     }
 
-    /// LAN の中の名前でも、この PC の LAN 側のアドレスにはつながない（そのアドレスが無い環境では確かめない）。
+    /// LAN の中の名前でも、この PC の LAN 側のアドレスにはつながない（そのアドレスが無い環境では確認しない）。
     #[test]
     fn lan_names_do_not_reach_this_pc() {
         let mine = (if_addrs::get_if_addrs().unwrap_or_default().into_iter())

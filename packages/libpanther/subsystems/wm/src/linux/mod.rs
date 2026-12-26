@@ -1,4 +1,4 @@
-//! Linux のコンポジタごとの手段の選択。sway と Hyprland は IPC（`swaymsg`、`hyprctl`）、KWin はスクリプトの注入と
+//! Linux のコンポジターごとの手段の選択。sway と Hyprland は IPC（`swaymsg`、`hyprctl`）、KWin はスクリプトの注入と
 //! fake_input、GNOME は Shell の拡張（`agents/gnome`。セッションバスの `<AppInfo::bus>.Agent`）を使う。
 
 pub(crate) mod agent_install;
@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 
 use super::{Chord, Window};
 
-/// 今のセッションのコンポジタと、それに頼む手段。
+/// 今のセッションのコンポジターと、それに要求する手段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Host {
     Sway,
@@ -31,7 +31,7 @@ fn wayland() -> bool {
     std::env::var_os("WAYLAND_DISPLAY").is_some_and(|v| !v.is_empty())
 }
 
-/// 環境変数とセッションバスから、今のコンポジタを決める。決められない（X11 や、手段の無いコンポジタ）ときは `None`。
+/// 環境変数とセッションバスから、今のコンポジターを決める。決められない（X11 や、手段の無いコンポジター）ときは `None`。
 /// GNOME の拡張は後から有効にされることがあるので、毎回調べる。
 fn host() -> Option<Host> {
     if sway::available() {
@@ -68,7 +68,7 @@ pub(crate) fn windows() -> Option<Vec<Window>> {
 
 pub(crate) fn focus(pid: u32, wait: Duration) -> bool {
     retry(Instant::now() + wait, move |deadline| {
-        // 問い合わせのたびに期限を確かめ、期限の後には何も頼まない（呼び出し側はもう諦めている）。
+        // 問い合わせのたびに期限を確認し、期限の後には何も要求しない（呼び出し側はもう諦めている）。
         let late = || Instant::now() >= deadline;
         let host = host()?;
         if late() {
@@ -85,8 +85,8 @@ pub(crate) fn focus(pid: u32, wait: Duration) -> bool {
 }
 
 /// `deadline` まで `ask` を繰り返し、`Some(true)` を返したら `true`。`None`（手段の無い環境）なら `false`。応答しない
-/// コンポジタでも期限を超えないよう、`ask` は別のスレッドで実行して期限までだけ待つ。`ask` には期限を渡すので、
-/// 期限の後に何かを頼む前にそれを確かめる。
+/// コンポジターでも期限を超えないよう、`ask` は別のスレッドで実行して期限までだけ待つ。`ask` には期限を渡すので、
+/// 期限の後に何かを要求する前にそれを確認する。
 fn retry(deadline: Instant, ask: impl Fn(Instant) -> Option<bool> + Send + Copy + 'static) -> bool {
     while Instant::now() < deadline {
         match within(deadline, move || ask(deadline)) {
@@ -132,7 +132,7 @@ pub(crate) fn chord_available() -> bool {
     }
 }
 
-/// 許可の確認画面を出さずに動かすポインタ。wlroots 系は desktop の仮想ポインタを使うので持たない。
+/// 許可の確認画面を出さずに動かすポインター。wlroots 系は `desktop` の仮想ポインターを使うので持たない。
 pub(crate) enum Pointer {
     Kwin(kwin::FakeInput),
     Gnome,
@@ -159,7 +159,7 @@ impl Pointer {
     pub(crate) fn button(&mut self, down: bool) -> std::io::Result<()> {
         match self {
             Self::Kwin(input) => input.button(BTN_LEFT, down),
-            // Clutter のボタンの番号は X11 と同じで、1 が左。
+            // Clutter のボタンの番号は X11 と同じで、1が左。
             Self::Gnome => gnome::button(1, down),
         }
     }
@@ -193,9 +193,9 @@ impl Keyboard {
     }
 }
 
-/// 確認画面を出さずに取り込む、1 つの出力の PipeWire のストリームと、その出力への入力。
+/// 確認画面を出さずに取り込む、1つの出力の PipeWire のストリームと、その出力への入力。
 pub(crate) enum Cast {
-    // KWin の取り込みは Wayland の接続を持ち、Mutter の何倍も大きいので、箱に入れる。
+    // KWin の取り込みは Wayland の接続を持ち、Mutter の何倍も大きいので、ボックスに入れる。
     Kwin(Box<kwin::Cast>),
     Mutter(mutter::Cast),
 }
@@ -252,7 +252,7 @@ impl Cast {
     }
 }
 
-/// 外部コマンドを `wait` まで実行する。応答しない道具で、呼び出し側のスレッドが滞留しないようにする。
+/// 外部コマンドを `wait` まで実行する。応答しないツールで、呼び出し側のスレッドが滞留しないようにする。
 /// 成功したときだけ標準出力を返す。
 fn run_timed(
     program: &str,
@@ -347,7 +347,7 @@ mod tests {
         });
         assert!(!focused);
         assert!(started.elapsed() < Duration::from_millis(250));
-        // 期限の後には新しい問い合わせを始めないので、遅れて終わるのは最初の 1 つだけ。
+        // 期限の後には新しい問い合わせを始めないので、遅れて終わるのは最初の1つだけ。
         std::thread::sleep(Duration::from_millis(500));
         assert_eq!(ASKED_LATE.load(Ordering::SeqCst), 1);
         // 期限を過ぎてから呼べば、問い合わせを始めない。

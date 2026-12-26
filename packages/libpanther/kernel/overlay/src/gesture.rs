@@ -11,7 +11,7 @@ pub trait Gesture: Any + std::fmt::Debug {
         let _ = (overlay, frame);
     }
 
-    /// 掴んでいるパネルの、この tick の置き場所を決める。`None` なら、パネルは手に付いて動く。
+    /// グラブ中のパネルの、この tick の配置先を決める。`None` なら、パネルは手に付いて動く。
     fn drag(&mut self, overlay: &mut Overlay, drag: &Drag) -> Option<Steer> {
         let _ = (overlay, drag);
         None
@@ -40,7 +40,7 @@ pub trait Gesture: Any + std::fmt::Debug {
         let _ = (overlay, vr, now);
     }
 
-    /// パネルを置いた後。操作の目印（[`Surface`] か [`Pointer::Mark`] のパネル）を置く。
+    /// パネルを配置した後。操作マーカー（[`Surface`] か [`Pointer::Mark`] のパネル）を配置する。
     fn place(&mut self, overlay: &mut Overlay, vr: &mut dyn VrBackend, now: Instant) {
         let _ = (overlay, vr, now);
     }
@@ -63,17 +63,17 @@ pub struct Drag {
     pub dt: f32,
 }
 
-/// 掴んでいるパネルの置き場所（[`Gesture::drag`]）。返している間、パネルは親を連れていかない。
+/// グラブ中のパネルの配置先（[`Gesture::drag`]）。返している間、パネルは親を連れていかない。
 #[derive(Debug, Clone, Copy)]
 pub struct Steer {
     pub pose: Pose,
     /// はまっているものとして扱う（ナビゲーションバーを、はまっているときの大きさにする）。
     pub docked: bool,
-    /// 掴んだ点を `pose` に合わせ直す（この後の手の動きを、ここから測る）。
+    /// グラブした点を `pose` に合わせ直す（この後の手の動きを、ここから計測する）。
     pub regrip: bool,
 }
 
-/// 操作の目印のパネル（[`Pointer::Mark`]）の見せ方。
+/// 操作マーカーのパネル（[`Pointer::Mark`]）の見せ方。
 #[derive(Debug, Clone, Copy)]
 pub struct Mark {
     pub pose: Pose,
@@ -88,7 +88,7 @@ pub struct Mark {
 pub struct View {
     /// 見せる姿勢。`None` なら実際の姿勢。
     pub pose: Option<Pose>,
-    /// 見せる姿勢からのずれ（m）。
+    /// 見せる姿勢からのオフセット（m）。
     pub shift: Vec3,
     /// 表示の倍率（1 = 実寸）。
     pub zoom: f32,
@@ -117,30 +117,30 @@ impl Gestures {
     }
 }
 
-/// 空間の長方形の中に見えているものを写し取る依頼。操作が依頼を書き、カーネルが処理して状態を返す。
+/// 空間の長方形の中に見えているものを写し取るリクエスト。ジェスチャーがリクエストを書き、カーネルが処理して状態を返す。
 #[derive(Debug, Default)]
 pub struct Snapshot {
-    /// 写し取りを使う。偽にすると、途中の写し取りも捨てる。
+    /// 写し取りを使う。`false` にすると、途中の写し取りも破棄する。
     pub wanted: bool,
-    /// まもなく写し取る。真の間、カーネルは写し取る絵の更新を始めておく。
+    /// まもなく写し取る。`true` の間、カーネルは写し取る画像の更新を始めておく。
     pub prepare: bool,
     /// 写し取る長方形。カーネルが受け取ると `None` に戻る。
     pub area: Option<Area>,
     /// このランタイムで写し取れるか（カーネルが書く）。
     pub available: bool,
-    /// 写し取りの途中か（カーネルが書く）。この間は、次の依頼を受け付けない。
+    /// 写し取りの途中か（カーネルが書く）。この間は、次のリクエストを受け付けない。
     pub busy: bool,
-    /// 写し取った（カーネルが真にし、操作が偽に戻す）。
+    /// 写し取った（カーネルが `true` にし、ジェスチャーが `false` に戻す）。
     pub taken: bool,
 }
 
 impl Overlay {
-    /// 差し込まれた操作。
+    /// 差し込まれたジェスチャー。
     pub fn gestures_mut(&mut self) -> &mut Gestures {
         &mut self.gestures
     }
 
-    /// 写し取りの依頼と状態。
+    /// 写し取りのリクエストと状態。
     pub fn snapshot_mut(&mut self) -> &mut Snapshot {
         &mut self.snapshot
     }
@@ -175,7 +175,7 @@ impl Overlay {
         self.hands.get(&hand).is_some_and(|st| st.grab_held)
     }
 
-    /// 開いている、操作の目印のパネル（[`Pointer::Mark`]）と、その手。
+    /// 開いている操作マーカーのパネル（[`Pointer::Mark`]）と、その手。
     pub fn marks(&self) -> Vec<(PanelId, Hand)> {
         (self.present.iter())
             .filter(|&&id| !self.panels[id].closed)
@@ -186,19 +186,19 @@ impl Overlay {
             .collect()
     }
 
-    /// 目印 `id` の絵の大きさ（ピクセル）を決める。合う絵が届いたかは [`Self::mark_drawn`] で分かる。
+    /// マーカー `id` の画像のサイズ（ピクセル）を決める。合う画像が届いたかは [`Self::mark_drawn`] で分かる。
     pub fn set_mark_resolution(&mut self, id: PanelId, resolution: (u32, u32)) {
         self.panels[id].resolution = resolution;
     }
 
-    /// 目印 `id` に、今の縦横比で描いた絵が届いている（前の大きさの絵を伸ばして見せないために確かめる）。
+    /// マーカー `id` に、現在の縦横比で描画した画像が届いている（前のサイズの画像を伸ばして見せないために確認する）。
     pub fn mark_drawn(&self, id: PanelId) -> bool {
         let p = &self.panels[id];
         let ratio = |(w, h): (u32, u32)| w as f32 / h as f32;
         (p.surface.texture_size()).is_some_and(|s| (ratio(s) - ratio(p.resolution)).abs() < 0.01)
     }
 
-    /// 目印 `id` を見せる（`None` なら隠す）。
+    /// マーカー `id` を表示する（`None` なら隠す）。
     pub fn show_mark(&mut self, vr: &mut dyn VrBackend, id: PanelId, mark: Option<Mark>) {
         let p = &mut self.panels[id];
         let Some(mark) = mark else {
@@ -235,14 +235,14 @@ impl Overlay {
             .collect()
     }
 
-    /// `id` が一瞬で移ったことを操作に知らせる。見せ方を引き受けた操作があれば `true`。
+    /// `id` が瞬時に移動したことをジェスチャーに通知する。見せ方を引き受けたジェスチャーがあれば `true`。
     pub(crate) fn jump(&mut self, id: PanelId) -> bool {
         let mut taken = false;
         self.each_gesture(|g, overlay| taken = taken || g.jumped(overlay, id));
         taken
     }
 
-    /// 掴んでいるパネルの置き場所を操作に決めさせる。最初に決めた操作に従う。
+    /// グラブ中のパネルの配置先をジェスチャーに決めさせる。最初に決めたジェスチャーに従う。
     pub(crate) fn steer(&mut self, drag: Drag) -> Option<Steer> {
         let mut steer = None;
         self.each_gesture(|g, overlay| {
@@ -254,7 +254,7 @@ impl Overlay {
         steer
     }
 
-    /// 操作が置き場所を決めているパネル（親を連れていかない）。
+    /// ジェスチャーが配置先を決めているパネル（親を連れていかない）。
     pub(crate) fn steered(&self) -> Vec<PanelId> {
         self.hands
             .values()
@@ -271,7 +271,7 @@ impl Overlay {
     }
 
     pub(crate) fn each_gesture(&mut self, mut f: impl FnMut(&mut dyn Gesture, &mut Self)) {
-        // 操作が呼んだ処理から、ほかの操作を呼べるよう、1 つずつ取り出す。
+        // ジェスチャーが呼んだ処理から、ほかのジェスチャーを呼べるよう、1つずつ取り出す。
         for i in 0..self.gestures.0.len() {
             if let Some(mut g) = self.gestures.0[i].take() {
                 f(&mut *g, self);

@@ -18,16 +18,16 @@ pub struct PointerBridge {
     pub(crate) pressed: bool,
     button: Option<MouseButton>,
     pub(crate) touch: Option<Touch>,
-    /// スワイプ解放後の慣性（宛先位置と 1 フレームあたりの移動量）。
+    /// スワイプ解放後の慣性（宛先位置と1フレームあたりの移動量）。
     momentum: Option<(Point<Pixels>, Point<Pixels>)>,
     /// この手が最後に送出した位置（パネルから外れたら `None`）。同一位置への Move は送出しない
-    /// （オーバーレイは指している間に毎 tick Move を発行するため、静止時でも再描画と読み戻しが毎フレーム発生する）。
+    /// （オーバーレイは指している間に毎 tick Move を発行するため、静止時でも再描画とリードバックが毎フレーム発生する）。
     sent: Option<Point<Pixels>>,
     /// 次の Move を、位置が同じでも送出する（スクロール・解放で指している要素が変わり得る）。
     pub(crate) rehover: bool,
     /// 同じパネルのもう一方の手が GPUI のマウスを動かした（[`pump`]）。押下と押下中の移動の前に、この手の位置を
-    /// 送り直す。止まって指しているだけの Move は送り直さない（両手で指すと、互いの送り直しが毎フレーム続き、
-    /// 毎フレーム描き直していた）。
+    /// 再送出する。止まって指しているだけの Move は再送出しない（両手で指すと、互いの再送出が毎フレーム続き、
+    /// 毎フレーム再描画していた）。
     pub(crate) displaced: bool,
     /// スワイプと判定する移動量（論理 px）。[`pump`] がパネルの距離と密度から毎フレーム算出する（[`SWIPE_SLOP`] を下回らない）。
     pub slop: f32,
@@ -46,7 +46,7 @@ pub(crate) struct Touch {
     swiping: bool,
     /// 長押しによりマウス押下に遷移済み（以降はマウスと同様に動作する）。
     held: bool,
-    /// スワイプの 1 イベントあたりの移動量（慣性の初速度。直近の値に重みを置いて平滑化する）。
+    /// スワイプの1イベントあたりの移動量（慣性の初速度。直近の値に重みを置いて平滑化する）。
     velocity: Point<Pixels>,
 }
 
@@ -56,7 +56,7 @@ pub const LONG_PRESS: Duration = Duration::from_millis(400);
 /// 長押しでドラッグを開始する際に押下状態のまま移動させる量（論理 px）。GPUI のドラッグ閾値（2px）を超過する値。
 const DRAG_NUDGE: f32 = 3.0;
 
-/// 慣性の 1 フレームあたりの減衰係数（約 90Hz で 1 秒後に約 1% まで減衰）。
+/// 慣性の1フレームあたりの減衰係数（約 90Hz で1秒後に約1% まで減衰）。
 const FRICTION: f32 = 0.95;
 
 /// 慣性がこの速度を下回ったら停止する（論理 px / フレーム）。
@@ -180,10 +180,10 @@ impl PointerBridge {
     }
 
     /// タッチ押下中かつ未移動時の、長押し（[`LONG_PRESS`]）到達までの進捗（0〜1）。非押下・スワイプ中・
-    /// 長押し完了後は `None` を返す。ポインタのリング表示に使用する。
+    /// 長押し完了後は `None` を返す。ポインターのリング表示に使用する。
     pub fn hold_progress(&self) -> Option<f32> {
         let t = self.touch.as_ref().filter(|t| !t.swiping && !t.held)?;
-        // 通常のタップでリングがちらつかないよう、押下直後は非表示とし、残りの時間で 0〜1 まで進行させる。
+        // 通常のタップでリングがちらつかないよう、押下直後は非表示とし、残りの時間で0〜1まで進行させる。
         const RING_DELAY: Duration = Duration::from_millis(150);
         let e = t.at.elapsed().checked_sub(RING_DELAY)?;
         Some((e.as_secs_f32() / (LONG_PRESS - RING_DELAY).as_secs_f32()).min(1.0))
@@ -199,7 +199,7 @@ impl PointerBridge {
         self.touch.as_ref().is_some_and(|t| t.held)
     }
 
-    /// スワイプ解放後の慣性スクロールの 1 フレーム分を返す。慣性が停止していれば `None`。フレームごとに 1 回呼び出す。
+    /// スワイプ解放後の慣性スクロールの1フレーム分を返す。慣性が停止していれば `None`。フレームごとに1回呼び出す。
     pub fn momentum(&mut self) -> Option<PlatformInput> {
         let (position, v) = self.momentum.as_mut()?;
         *v *= FRICTION;
@@ -250,7 +250,7 @@ impl PointerBridge {
             | PointerEvent::Up { pos }
             | PointerEvent::DownButton { pos, .. }
             | PointerEvent::UpButton { pos, .. } => self.sent = Some(at(pos)),
-            // スクロールによりポインタ直下の要素が移動するため、次の Move でホバー対象を再判定する。
+            // スクロールによりポインター直下の要素が移動するため、次の Move でホバー対象を再判定する。
             PointerEvent::Scroll { pos, .. } => {
                 self.sent = Some(at(pos));
                 self.rehover = true;
@@ -321,7 +321,7 @@ impl PointerBridge {
     }
 }
 
-/// 入力配送前にポインタのコンテキストを更新する。本番環境と各 testkit で同一の消去条件を適用する。
+/// 入力配送前にポインターのコンテキストを更新する。本番環境と各 `testkit` で同一の消去条件を適用する。
 pub fn dispatch_input(
     panel: PanelId,
     hand: Hand,
@@ -377,7 +377,7 @@ pub fn dispatch_input(
     shell.after_input(panel, window, cx);
 }
 
-/// 直近の移動で指していた要素が長押しを待たないかを、変換（[`pump`]）の前に写す。本番と testkit で共通。
+/// 直近の移動で指していた要素が長押しを待たないかを、変換（[`pump`]）の前に写す。本番と `testkit` で共通。
 /// 押下と同じ tick の移動は配送済みになった次のフレームで反映される。
 pub fn sync_press(bridges: &mut HashMap<(PanelId, Hand), PointerBridge>, cx: &mut App) {
     let immediate = &cx.default_global::<PanelControl>().immediate;
@@ -386,7 +386,7 @@ pub fn sync_press(bridges: &mut HashMap<(PanelId, Hand), PointerBridge>, cx: &mu
     }
 }
 
-/// タッチの長押しを待ち終えた手を、変換（[`pump`]）のあと配送の前に写す。本番と testkit で共通。
+/// タッチの長押しを待ち終えた手を、変換（[`pump`]）のあと配送の前に写す。本番と `testkit` で共通。
 pub fn sync_held(bridges: &HashMap<(PanelId, Hand), PointerBridge>, cx: &mut App) {
     cx.default_global::<PanelControl>().held = bridges
         .iter()

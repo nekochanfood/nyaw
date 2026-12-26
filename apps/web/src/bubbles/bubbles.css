@@ -1,9 +1,9 @@
 /*
-  ランディングページの本文の後ろの丸（Bubbles.tsx）。styles.css が読み込む。
-  <html> の data-bubbles-in と data-bubbles-ccw は intro.ts を参照
+  ランディングページの本文背後の円（`Bubbles.tsx`）。`styles.css` から読み込む。
+  `<html>` の `data-bubbles-in` と `data-bubbles-ccw` は `intro.ts` を参照
 */
 
-/* 丸を描く範囲。本文のカードいっぱいに広げ、カードの地の色と中身の間に描く */
+/* 円を描画する領域。本文カードいっぱいに広げ、カードの背景色とコンテンツの間に配置する */
 .bubbles {
   position: absolute;
   inset: 0;
@@ -14,22 +14,22 @@
 }
 
 /*
-  読み込み画面の丸は、本文のカードと同じ位置と大きさで並べ、はみ出す分も切らずに画面いっぱいに見せる。読み込み画面を
-  消すときは、丸を動かさず、読み込み画面を本文のカードの形に切り抜く（layout/loadingTransition.ts）。終わりには、
-  下のページの丸と同じ見た目になる
+  ローディング画面の円は本文カードと同じ位置・サイズで配置し、はみ出す分もクリッピングせず画面いっぱいに表示する。
+  ローディング画面を閉じる際は円を動かさず、ローディング画面側を本文カードの形状へクリッピングする（`layout/loadingTransition.ts`）。
+  完了時には下層ページの円と同一の見た目になる
 */
 [data-loading-bubbles] .bubbles {
   overflow: visible;
 }
-/* 丸のイントロがないとき（動きを減らす設定）は、読み込み画面には描かない。スピナーに重なるため */
+/* 円のイントロがない場合（アニメーション軽減設定時）はローディング画面に描画しない（スピナーと重なるため） */
 html:not(.motion) [data-loading-bubbles] {
   display: none;
 }
 
 /*
-  丸の並べ方。ロゴの座標（352.49 × 150.19）の 1 を --u の長さにして、カードを覆うまで拡大し、中央を合わせる
-  （はみ出した分は切れる）。縦長のカードでは x と y を入れ替え、間隔を保ったまま縦に並べる。--x と --y は中央からの
-  位置
+  円のレイアウト。ロゴ座標（352.49 × 150.19）の1単位を `--u` の長さとしてカードを覆うまで拡大し、中央を合わせる
+  （はみ出した部分はクリッピングされる）。縦長カードでは `x` と `y` を入れ替え、間隔を保ったまま縦に配置する。
+  `--x` と `--y` は中央からの座標
 */
 .bubble {
   --u: max(100cqw / 352.49, 100cqh / 150.19);
@@ -41,7 +41,7 @@ html:not(.motion) [data-loading-bubbles] {
   aspect-ratio: 1;
   left: calc(50cqw + (var(--across) - var(--r)) * var(--u));
   top: calc(50cqh + (var(--down) - var(--r)) * var(--u));
-  /* イントロで回り込む軸。箱の左上から見たカードの中央 */
+  /* イントロ回転の基準点。コンテナ左上から見たカード中央 */
   transform-origin: calc((var(--r) - var(--across)) * var(--u))
     calc((var(--r) - var(--down)) * var(--u));
 }
@@ -56,11 +56,11 @@ html:not(.motion) [data-loading-bubbles] {
     --from-x: var(--dy);
     --from-y: var(--dx);
   }
-  /* 縦長のカードでは丸が詰まって見えるので、数を減らす（circles.ts） */
+  /* 縦長カードでは円が密集して見えるため数を減らす（`circles.ts`） */
   .bubble[data-wide-only] {
     display: none;
   }
-  /* 回ったときに入ってくる丸（circles.ts の TALL_BUBBLES） */
+  /* 回転時に画面内へ入ってくる円（`circles.ts` の `TALL_BUBBLES`） */
   .bubble[data-tall-only] {
     display: block;
   }
@@ -73,12 +73,12 @@ html:not(.motion) [data-loading-bubbles] {
 
 @media (prefers-reduced-motion: no-preference) {
   /*
-    常にゆっくり回す。丸ごとではなく層にまとめて掛けるので、丸どうしの位置と大きさは変わらない。イントロの
-    回り込み（減速して止まる）がこの回転に重なるので、勢いのある回転が、この速さまで余韻を残して落ち着く。
+    常に低速で回転させる。個別の円ではなくレイヤー全体に適用するため、円同士の相対位置とサイズは変わらない。
+    イントロの回転（減速停止）がこの回転へ重なることで、勢いのある回転がこの角速度へ滑らかに収束する。
 
-    常に動くので、GPU は更新のたびに画面を合成し直す。更新は毎秒 30 回（120 秒の 1 周を 3600 段）に間引く。毎秒
-    60 回と比べて、GPU の負荷がおよそ半分になる（Intel Iris Xe、1440x900 で計測）。1 段は 0.1 度で、外側の丸でも
-    1px ほどしか動かない
+    常時アニメーションのため GPU は更新ごとに画面を再合成する。更新頻度は毎秒30回（120秒で1周を3600ステップ）に
+    スロットルする。毎秒60回と比べて GPU 負荷がおおよそ半分になる（Intel Iris Xe、1440x900 で計測）。
+    1ステップは0.1度で、外周の円でも移動量は1px 程度にとどまる
   */
   .bubble-layer {
     animation: bubble-spin 120s steps(3600) infinite;
@@ -88,17 +88,17 @@ html:not(.motion) [data-loading-bubbles] {
   }
 
   /*
-    丸のイントロ。最初に開いたランディングページでは、ワイプの中間で丸が見えるよう、画面外から早めに動かす。
+    円のイントロアニメーション。初回表示のランディングページではワイプ中盤で円が見えるよう、画面外から早めに移動開始する。
 
-    移動: 中央から外向きに同じ距離（ロゴの座標で 300）だけ離れたカードの外から、中央に近い丸から順に 50ms ずつ
-    遅れて集まる。内側の丸が先に動けば、外側の丸は常にそれより外にいるので、途中で間隔が置いた位置より狭くなる
-    ことはない（順番は circles.test.ts が確かめる）。緩急は帯（assets/animations/logo-full/build.mjs の SWEEP）と
-    同じ circ の in-out で、ワイプが広がる間に丸が見えてくる。
+    移動: 中央から外向きに一定距離（ロゴ座標で300）離れたカード外から、中央に近い円から順に50ms ずつ遅延して集まる。
+    内側の円が先に移動するため外側の円は常にその外側に位置し、移動中に間隔が最終配置より狭まることはない
+    （順序は `circles.test.ts` で検証）。イージングはスイープ（`assets/animations/logo-full/build.mjs` の `SWEEP`）と
+    同じ circ の in-out で、ワイプ拡大中に円が現れる。
 
-    回り込み: 丸はそれぞれカードの中央を軸に（transform-origin）、常時の回転と同じ向きに 90 度回り込む。丸ごとに
-    自分の順番で始める。緩急は行き過ぎない circ の out で、出だしが速いので、カードに入ってからも回って見えるように
-    2.25 秒かける。回る時刻が丸ごとに違うので、カードの外では重なることがあるが、カードの中では重ならない（時間や
-    順番の間隔を変えたら確かめ直す）
+    回転: 各円はカード中央を軸に（`transform-origin`）、常時回転と同方向へ90度回転しながら進入する。円ごとに
+    自身の順序で開始する。イージングはオーバーシュートしない circ の out で、初速が速いためカード内に入ってからも
+    回転が視認できるよう2.25秒かける。回転開始時刻が円ごとに異なるためカード外では重なる場合があるが、
+    カード内では重ならない（デュレーションや遅延間隔を変更したら再検証する）
   */
   .motion:not([data-bubbles-in]) .bubble,
   .motion [data-bubbles-out] .bubble {
@@ -113,22 +113,23 @@ html:not(.motion) [data-loading-bubbles] {
       transform 1.6s cubic-bezier(0.85, 0, 0.15, 1) calc(var(--order) * 50ms),
       rotate 2.25s cubic-bezier(0, 0.55, 0.45, 1) calc(var(--order) * 50ms);
   }
-  /* ダウンロードへはイントロの逆を倍速で。全部の丸が一斉に、回らずに外へ動く。 */
+  /* ダウンロードページ遷移時はイントロの逆再生を倍速で行う。全円が一斉に回転せず外側へ退場する */
   .motion [data-bubbles-out] .bubble {
     rotate: none;
     transition: transform 800ms cubic-bezier(0.85, 0, 0.15, 1) 325ms;
   }
 }
 /*
-  About ページのパネルに映す丸（about/DashboardStage.tsx）。ランディングページを出ると丸のイントロは戻る（data-bubbles-in が
-  外れる）が、パネルの丸はイントロを済ませた並びのまま置く。上のイントロの指定と同じ詳細度で、後に書いて勝たせる
+  About ページのパネル内に表示する円（`about/DashboardStage.tsx`）。ランディングページ離脱時にイントロ属性はリセットされる
+  （`data-bubbles-in` が外れる）が、パネル内の円はイントロ完了状態の配置を維持する。上のイントロ規則と同一詳細度にし、
+  後置して上書きする
 */
 .motion .bubbles-settled .bubble {
   rotate: none;
   transform: none;
   transition: none;
 }
-/* 直接開いたパネルと、はまって落ち着いたパネルは丸を回さず、描き直さない */
+/* 直接アクセス時のパネルおよびドッキング後に収束したパネルでは円を回転させず、再描画を止める */
 .motion .bubbles-settled .bubble-layer,
 [data-bubble-spin-paused] .bubble-layer {
   animation-play-state: paused;
@@ -139,8 +140,8 @@ html:not(.motion) [data-loading-bubbles] {
   }
 }
 
-/* すべての丸が着地した後は中心からの距離と半径が同じ倍率で変わる。 */
-/* パネルの縦横比が変わっても、丸の配置は固定して層全体にだけ倍率を掛ける。 */
+/* すべての円が収束した後は中心からの距離と半径が同一倍率でスケーリングされる */
+/* パネルのアスペクト比が変わっても円の相対配置を固定し、レイヤー全体にのみスケールを適用する */
 @supports (scale: calc(1px / 1px)) {
   [data-scale-bubbles] .bubble-layer {
     container-type: size;

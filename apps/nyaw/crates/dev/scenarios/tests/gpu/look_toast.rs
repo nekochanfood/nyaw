@@ -46,7 +46,7 @@ pub fn main() {
     ui::application().run(move |cx| {
         design::font::install(cx);
         design::corner::install();
-        // 手首の時計: 1 つ目のトーストのものは注視しておらず（HUD に表示する）、他は注視している（手首に表示する）。
+        // 手首の時計: 1つ目のトーストのものは注視しておらず（HUD に表示する）、他は注視している（手首に表示する）。
         cx.default_global::<preferences::State>()
             .current
             .notification_anchor = NotificationAnchor::TopRight;
@@ -101,7 +101,7 @@ pub fn main() {
                         cx.background_executor()
                             .timer(Duration::from_millis(100))
                             .await;
-                        // 最新（最上部）のカード上にポインタを配置する。
+                        // 最新（最上部）のカード上にポインターを配置する。
                         if name == "wrist-hover" {
                             let at = point(px(210.0), px(toast::RES_PX.1 as f32 - 200.0));
                             let event = PlatformInput::MouseMove(MouseMoveEvent {

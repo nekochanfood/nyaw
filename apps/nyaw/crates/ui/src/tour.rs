@@ -1,15 +1,15 @@
 //! 案内（ツアー）: 複数のパネルにまたがって操作を案内する仕組み。案内する画面（ダッシュボードのチュートリアル）が焦点
 //! （[`Focus`]）を置くと、焦点の外のパネルは暗くなって入力を受けなくなる。焦点のパネルでは、強調する要素
-//! （`design::spot`）を輪で囲み、その要素だけが押せる。手順と文言は案内する画面が持つ。
+//! （`design::spot`）をリングで囲み、その要素だけが押せる。手順と文言は案内する画面が持つ。
 
 use gpui::{AnyElement, Bounds, HitboxBehavior, Pixels, SharedString, canvas, point, quad, size};
 
 use super::*;
 
-/// 強調の輪を要素の縁から離す幅と、線の太さ（px）。
+/// 強調のリングを要素の縁から離す幅と、線の太さ（px）。
 const RING_PAD: f32 = 4.0;
 const RING_W: f32 = 3.0;
-/// 押せる要素の輪の外へ広がって消える光の、1 周期（秒）と広がる幅（px）。隣の要素（ボタンの間は 8px）にかからない幅にする。
+/// 押せる要素のリングの外へ広がって消える光の、1周期（秒）と広がる幅（px）。隣の要素（ボタンの間は 8px）にかからない幅にする。
 const PULSE: f32 = 1.6;
 const PULSE_GROW: f32 = 5.0;
 
@@ -38,7 +38,7 @@ pub struct Focus {
     pub toggle: bool,
 }
 
-/// 案内を頼む（ダッシュボードが表示されたら、チュートリアルが始まる）。
+/// 案内を要求する（ダッシュボードが表示されたら、チュートリアルが始まる）。
 pub fn start(cx: &mut App) {
     cx.default_global::<Tour>().asked += 1;
 }
@@ -58,7 +58,7 @@ pub fn may_toggle(cx: &App) -> bool {
     focus(cx).is_none_or(|f| f.toggle)
 }
 
-/// 焦点を置き換える（`None` で案内を終える）。変われば、すべてのパネルを描き直す。
+/// 焦点を置き換える（`None` で案内を終える）。変われば、すべてのパネルを再描画する。
 pub fn set(focus: Option<Focus>, cx: &mut App) {
     let tour = cx.default_global::<Tour>();
     if tour.focus == focus {
@@ -99,7 +99,7 @@ fn free(f: &Focus, panel: PanelId, cx: &App) -> bool {
     f.free.contains(&panel) || parent.is_some_and(|p| f.free.contains(&p))
 }
 
-/// `panel` のウィンドウに重ねる覆い。焦点のパネルでは強調する要素を輪で囲み、押せる要素の外への入力を止める。
+/// `panel` のウィンドウに重ねる覆い。焦点のパネルでは強調する要素をリングで囲み、押せる要素の外への入力を止める。
 /// 焦点に無いパネルでは、すべての入力を止める。案内の最中でないか、入力をそのまま通すパネルなら `None`。
 pub(crate) fn mask(panel: PanelId, window: &mut Window, cx: &mut App) -> Option<AnyElement> {
     let f = focus(cx)?;
@@ -217,7 +217,7 @@ mod tests {
         let holes = [rect(10.0, 10.0, 20.0, 10.0), rect(60.0, 5.0, 30.0, 60.0)];
         let cells = outside(bounds, &holes);
         let covered: f32 = cells.iter().map(area).sum();
-        // 2 つ目の穴は下へはみ出すので、内側（30 × 45）だけを引く。
+        // 2つ目の穴は下へはみ出すので、内側（30 × 45）だけを引く。
         assert_eq!(covered, 100.0 * 50.0 - 20.0 * 10.0 - 30.0 * 45.0);
         for h in &holes {
             assert!(!cells.iter().any(|c| c.contains(&h.center())));

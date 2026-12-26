@@ -1,4 +1,4 @@
-//! Linux でアプリを起動する（内蔵コンポジタへ接続させる）と、デスクトップ側で動いているアプリを数える。
+//! Linux でアプリを起動し（内蔵コンポジターへ接続）、デスクトップ側で動作中のアプリをカウントする。
 //! アプリ情報の解決は [`apps`] クレートが行う。
 
 use std::{
@@ -9,7 +9,7 @@ use std::{
 
 use crate::{Error, InstalledApp};
 
-/// アプリ（`.desktop` のファイル名）を起動し、内蔵コンポジタへ接続させる。起動の完了は待たない。
+/// アプリ（`.desktop` のファイル名）を起動し、内蔵コンポジターへ接続させる。起動完了は待たない。
 pub(crate) fn launch(id: &str) -> Result<(), Error> {
     let not_found = || Error(format!("no application named {id}"));
     if id.is_empty() || id.contains('/') {
@@ -25,20 +25,20 @@ pub(crate) fn launch(id: &str) -> Result<(), Error> {
     let compositor = super::embedded::shared()?;
     let mut command = Command::new(&args[0]);
     command.args(&args[1..]).stdin(Stdio::null());
-    // 内蔵コンポジタへ接続させる環境変数（表示先、ツールキットの選択、IME）は、コンポジタが決める。
+    // 内蔵コンポジターへ接続させる環境変数（表示先、ツールキットの選択、IME）はコンポジターが決定する。
     compositor.configure_app(&mut command);
     if let Some(dir) = entry.path.as_deref().filter(|d| Path::new(d).is_dir()) {
         command.current_dir(dir);
     }
-    // コンポジタが起動したプロセスを記録し、このプロセスが終了する前に終了させる。
+    // コンポジターが起動したプロセスを記録し、このプロセスの終了前に終了させる。
     compositor::spawn(&mut command, id).map_err(|e| Error(format!("cannot start {}: {e}", args[0])))
 }
 
-/// `apps` のうち、内蔵コンポジタの外（デスクトップ）で動いているアプリの ID。ブラウザーや Kate のように、すでに動いている
-/// プロセスに新しいウィンドウを開かせるアプリは、このプロセスから起動してもデスクトップ側に開く。そのため、ランチャーは
-/// 押せなくする。プロセスは、表示サーバーにつながっていて（`WAYLAND_DISPLAY` か `DISPLAY` がある）、内蔵コンポジタ
-/// のものでないものを数える。アプリとは、`Exec` の最初の語、`StartupWMClass`、ID の最後の語の名前で
-/// 照合する（`/proc/<pid>/comm` は 15 文字に切られている）。
+/// `apps` のうち、内蔵コンポジター外（デスクトップ）で動作中のアプリの ID。ブラウザーや Kate のように、既存
+/// プロセスに新しいウィンドウを開かせるアプリは、このプロセスから起動してもデスクトップ側に開く。そのためランチャーは
+/// 押せない状態にする。対象は表示サーバーに接続しており（`WAYLAND_DISPLAY` か `DISPLAY` がある）、内蔵コンポジター
+/// のものではないプロセスとする。アプリとの照合には `Exec` の最初の語、`StartupWMClass`、ID の末尾の語を使う
+/// （`/proc/<pid>/comm` は15文字に切られている）。
 pub(crate) fn running_outside(apps: &[InstalledApp]) -> HashSet<String> {
     // 起動の前置き（`env` など）は、アプリの名前にならない。
     const WRAPPERS: [&str; 9] = [
@@ -130,7 +130,7 @@ mod tests {
         assert_eq!(::apps::exec_args(r#"broken "quote"#), None);
     }
 
-    /// 一覧には、メニューに表示し、このプロセスから起動できるアプリだけを載せる。ウィンドウとの照合には StartupWMClass を使う。
+    /// 一覧にはメニューに表示され、このプロセスから起動できるアプリのみを載せる。ウィンドウとの照合には `StartupWMClass` を使う。
     #[test]
     fn launching_rejects_paths_and_unknown_apps() {
         for id in ["", "../evil", "/usr/share/applications/x.desktop", "a/b"] {

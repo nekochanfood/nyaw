@@ -25,7 +25,7 @@ pub(crate) fn screen_spec(
 }
 
 impl Screen {
-    /// いまの表示のうち、時間だけで変わるもの。前回と同じなら描き直しても同じ絵になる（毎秒の再描画の判定）。
+    /// 現在の表示のうち、時間だけで変わるもの。前回と同じなら再描画しても同じ画像になる（毎秒の再描画の判定）。
     /// 時計は分、通知は経過時間の文字列、再生中は再生位置の秒（一時停止中も、外部のシークで変わる）、ランチャーはソース
     /// 到着待ちの間だけ毎秒。
     fn time_key(&self, cx: &App) -> (i64, u64, Option<u64>, Option<i64>) {
@@ -57,9 +57,9 @@ impl Screen {
         dashboard: WeakEntity<Dashboard>,
         cx: &mut Context<Self>,
     ) -> Self {
-        // 1 秒ごとに、時間で変わる表示（時計・通知の経過時間・再生位置・ソース到着待ち）が前回と違うときだけ再描画する。
+        // 1秒ごとに、時間で変わる表示（時計・通知の経過時間・再生位置・ソース到着待ち）が前回と違うときだけ再描画する。
         cx.spawn(async move |this, cx| {
-            // 最初の待機の前に、いまの表示を覚える（最初の 1 秒で分が変わっても描き直す）。
+            // 最初の待機の前に現在の表示を保持する（最初の1秒で分が変わっても再描画する）。
             let Ok(mut last) = this.update(cx, |s, cx| Some(s.time_key(cx))) else {
                 return;
             };
@@ -136,7 +136,7 @@ impl Screen {
         this
     }
 
-    /// ソース一覧を再取得する（取得は別スレッドで実行。完了まで 1 秒間隔の再描画でポーリングする）。
+    /// ソース一覧を再取得する（取得は別スレッドで実行。完了まで1秒間隔の再描画でポーリングする）。
     pub(crate) fn refresh(&mut self) {
         match Sources::refresh() {
             Ok(pending) => (self.pending, self.error) = (Some(pending), None),
@@ -173,7 +173,7 @@ impl Render for Screen {
         match self.page {
             Page::Launcher => self.apps_page(&theme, cx),
             Page::NowPlaying => self.now_playing(cx),
-            // デバッグ・設定は main が渡す別画面であり、Screen にはならない。
+            // デバッグ・設定は `main` が渡す別画面であり、`Screen` にはならない。
             _ => {
                 let width = clock_width(window, QUICK_TIME_PX);
                 self.quick_settings(&theme, width, window, cx)

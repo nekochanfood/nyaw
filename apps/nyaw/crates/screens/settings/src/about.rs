@@ -1,5 +1,5 @@
-//! 情報（一般カテゴリの `settings-about` から開く詳細画面）: バージョン表示、ライセンス一覧（`setting-licenses`）、
-//! リポジトリリンク（`setting-source`、ブラウザで開く）。ライセンス一覧は情報画面の上にスタックする。
+//! 情報（一般カテゴリーの `settings-about` から開く詳細画面）: バージョン表示、ライセンス一覧（`setting-licenses`）、
+//! リポジトリリンク（`setting-source`、ブラウザーで開く）。ライセンス一覧は情報画面の上にスタックする。
 
 use design::components;
 use design::{Theme, font_size, spacing};
@@ -61,7 +61,7 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> V
     ]
 }
 
-/// ライセンス一覧: 依存ごとに 1 行を表示し、クリックでリポジトリをブラウザで開く。数百行に及ぶため
+/// ライセンス一覧: 依存ごとに1行を表示し、クリックでリポジトリをブラウザーで開く。数百行に及ぶため
 /// `uniform_list` による仮想化で可視行のみを生成する（行の高さは均一。先頭行の区切り線のみ透明にして高さを維持）。
 pub(crate) fn licenses(s: &Settings, theme: &Theme) -> Vec<Div> {
     let rows = |range: std::ops::Range<usize>, _: &mut Window, cx: &mut App| {
@@ -99,7 +99,7 @@ pub(crate) fn licenses(s: &Settings, theme: &Theme) -> Vec<Div> {
     )]
 }
 
-/// 外部リンク（ブラウザで開く）行の右端に表示するアイコン。
+/// 外部リンク（ブラウザーで開く）行の右端に表示するアイコン。
 fn external_icon(theme: &Theme) -> impl IntoElement {
     design::icon(&design::icons::ARROW_SQUARE_OUT)
         .size(px(font_size::MD))

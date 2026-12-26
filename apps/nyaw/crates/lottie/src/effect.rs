@@ -1,4 +1,4 @@
-//! 層のエフェクト。層の中身を描いた画像に、並びの順に掛ける。長さと向きは層の座標で書かれているので、
+//! 層のエフェクト。層の内容を描いた画像に、並びの順に掛ける。長さと向きは層の座標で書かれているので、
 //! 描く先の座標への変形を掛けてから使う。
 
 use kurbo::{Affine, BezPath, Point, Vec2};
@@ -13,7 +13,7 @@ use crate::render;
 use crate::scene;
 use crate::value::Prop;
 
-/// ぼかしの強さに掛けて、標準偏差にする係数（After Effects の見た目に合わせた、lottie-web の値）。
+/// ぼかしの強さに掛けて、標準偏差にする係数（After Effects の見た目に合わせた、`lottie-web` の値）。
 pub(crate) const BLUR: f64 = 0.3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -40,7 +40,7 @@ enum Kind {
 pub(crate) struct Effect {
     kind: Kind,
     params: Vec<Option<Prop>>,
-    /// 画素を読む、ほかの層の並びでの番号。なければ、自分の画素を読む。
+    /// ピクセルを読む、ほかの層の並びでの番号。なければ、自分のピクセルを読む。
     pub(crate) source: Option<usize>,
 }
 
@@ -59,7 +59,7 @@ pub(crate) struct Place<'a> {
     pub(crate) masks: &'a [Mask],
     /// ほかの層を、合成に置かれたとおりに描いた画像。
     pub(crate) placed: &'a dyn Fn(usize) -> Option<Pixmap>,
-    /// ほかの層の中身を、渡した変形で描いた画像と、その範囲の大きさ。2 つ目の引数は範囲の大きさから変形を決める。
+    /// ほかの層の内容を、渡した変形で描いた画像と、その範囲の大きさ。2つ目の引数は範囲の大きさから変形を決める。
     pub(crate) content: &'a dyn Fn(usize, Fit) -> Option<Pixmap>,
 }
 
@@ -75,7 +75,7 @@ impl Effect {
         }
         let text = |name: &str| v.get(name).and_then(Value::as_str).unwrap_or_default();
         let name = text("mn");
-        // 種類の番号のないものは、After Effects の内部の名前で見分ける
+        // 種類の番号のないものは、After Effects の内部の名前で判別する
         let kind = match (v.get("ty").and_then(Value::as_i64), name) {
             (Some(20), _) => Kind::Tint,
             (Some(21), _) => Kind::Fill,
@@ -124,7 +124,7 @@ impl Effect {
             }
             _ => None,
         };
-        // 自分を参照するものは、自分の画素を使う
+        // 自分を参照するものは、自分のピクセルを使う
         let source = source.filter(|s| *s != cx.scope.layer);
         Ok(Some(Effect {
             kind,
@@ -191,7 +191,7 @@ impl Effect {
         self.kind == Kind::Stroke
     }
 
-    /// 中身の外へにじむか、動く幅（層の座標）。`size` は層の範囲の大きさ。
+    /// 内容の外へにじむか、動く幅（層の座標）。`size` は層の範囲の大きさ。
     pub(crate) fn spread(&self, frame: f64, size: (f64, f64)) -> f64 {
         let number = |n: usize| self.number(n, frame, 0.).abs();
         match self.kind {
@@ -225,7 +225,7 @@ impl Effect {
                 for c in &mut plane.data {
                     let grey = grey(*c);
                     let tinted = [0, 1, 2].map(|k| black[k] + grey * (white[k] - black[k]));
-                    // 元の画素に、灰色にしたものと色を付けたものを重ねる（lottie-web と同じ）
+                    // 元のピクセルに、灰色にしたものと色を付けたものを重ねる（`lottie-web` と同じ）
                     for top in [[grey; 3], tinted] {
                         let a = c[3].min(1.) * share;
                         let below = 1. - a;
@@ -305,7 +305,7 @@ impl Effect {
                     };
                     let inside = |a: f64| (a - from).min(to - a);
                     let depth = inside(angle).max(inside(angle - std::f64::consts::TAU));
-                    // 縁からの距離にして、1 画素（とぼかしの幅）でなだらかにする
+                    // 縁からの距離にして、1ピクセル（とぼかしの幅）でなだらかにする
                     let soft = feather.max(1. / scene::scale(place.transform).max(1e-6));
                     let edge = depth * d.hypot() / soft + 0.5;
                     let keep = match share {
@@ -368,7 +368,7 @@ impl Effect {
                 let edges = number(2, 0.) == 1. && w > 0. && h > 0.;
                 let back = place.transform.inverse();
                 if edges {
-                    // 端の画素を外へ延ばしてからぼかし、範囲の外は後で捨てる
+                    // 端のピクセルを外へ延ばしてからぼかし、範囲の外は後で捨てる
                     let inset = 0.5 / scene::scale(place.transform).max(1e-6);
                     plane.warp(|s, p| {
                         let at = back * p;
@@ -404,7 +404,7 @@ impl Effect {
         plane.write(pixmap);
     }
 
-    /// 画素を動かすエフェクトの、置いた後の点（層の座標）から、元の点を求める式。
+    /// ピクセルを動かすエフェクトの、置いた後の点（層の座標）から、元の点を求める式。
     fn bend(&self, place: &Place, center: Point) -> Box<dyn Fn(Point) -> Point> {
         let frame = place.frame;
         let number = |n: usize, d: f64| self.number(n, frame, d);
@@ -482,7 +482,7 @@ impl Effect {
         let size = number(4, 0.);
         let share = |n: usize, d: f64| (number(n, d) / 100.).clamp(0., 1.);
         let (from, to) = (share(7, 0.), share(8, 100.));
-        // 筆の跡の間隔。0 なら 1 本の線になる
+        // 筆の跡の間隔。0なら1本の線になる
         let gap = size * 2. * share(9, 15.);
         let paths: Vec<BezPath> = (chosen.iter())
             .map(|m| scene::trim(&m.path.at(frame).to_bez(), from.min(to), from.max(to)))
@@ -552,7 +552,7 @@ fn channel_of(c: [f32; 4], channel: i64) -> f32 {
     }
 }
 
-/// 「レベル補正」の 1 つの成分。
+/// 「レベル補正」の1つの成分。
 struct Levels([f64; 5]);
 
 impl Levels {
@@ -578,7 +578,7 @@ impl Levels {
     }
 }
 
-/// 「膨張」で、`p` に見える元の点。式は、After Effects の見た目に合わせた lottie-docs の近似。
+/// 「膨張」で、`p` に見える元の点。式は、After Effects の見た目に合わせた `lottie-docs` の近似。
 fn bulged(p: Point, center: Point, rx: f64, ry: f64, height: f64) -> Point {
     if rx <= 0. || ry <= 0. || height == 0. {
         return p;
@@ -649,7 +649,7 @@ impl Pinned {
         }
     }
 
-    /// 点 `p` の揺れに掛ける割合。縁から `reach` までの間でなだらかに 0 にする。
+    /// 点 `p` の揺れに掛ける割合。縁から `reach` までの間でなだらかに0にする。
     fn share(&self, p: Point, (w, h): (f64, f64), reach: f64) -> f64 {
         let reach = reach.max(1.);
         if self.center {
@@ -669,7 +669,7 @@ mod tests {
 
     use super::*;
 
-    /// 波の形は、どれも -1 から 1 に収まり、決まった所で山と谷になる。
+    /// 波の形は、どれも-1から1に収まり、決まった所で山と谷になる。
     #[test]
     fn waves_have_their_shapes() {
         for kind in 1..=9 {

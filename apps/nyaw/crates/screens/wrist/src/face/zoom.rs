@@ -1,5 +1,5 @@
-//! ズーム: 文字盤の縁ぎりぎりまで大きくした、2x2 の太い数字（書体は、字幅と高さがほぼ等しい Rubik Mono One）。
-//! 数字は文字としてではなく、書体の輪郭を図形として描く。滑らかに拡大でき、大きさごとの文字画像も溜まらない。
+//! ズーム: 文字盤の縁ぎりぎりまで大きくした、2x2の太い数字（フォントは、字幅と高さがほぼ等しい Rubik Mono One）。
+//! 数字は文字としてではなく、フォントの輪郭を図形として描画する。滑らかに拡大でき、大きさごとの文字画像も溜まらない。
 
 use design::font;
 use gpui::{Div, prelude::*};
@@ -27,7 +27,7 @@ const HEIGHT: (f32, f32) = (0.5, 0.7);
 /// 隣り合う数字の隙間（数字の高さに対する割合）。
 const GAP: f32 = 0.06;
 
-/// 時と分の 4 つの数字 `text` を、中央に寄せて 2x2 に並べた輪郭。
+/// 時と分の4つの数字 `text` を、中央に寄せて 2x2 に並べた輪郭。
 fn outlines(text: &str, height: f32) -> Vec<Vec<Vec<Point>>> {
     let face = ttf_parser::Face::parse(font::RUBIK_MONO_DIGITS, 0).expect("embedded font is valid");
     let glyph = |c: char| face.glyph_index(c).unwrap_or(GlyphId(0));
@@ -58,14 +58,14 @@ fn outlines(text: &str, height: f32) -> Vec<Vec<Vec<Point>>> {
     text.chars().enumerate().map(place).collect()
 }
 
-/// 書体の輪郭を、細かい点の並びにする。
+/// フォントの輪郭を、細かい点のリストにする。
 #[derive(Default)]
 struct Outline {
     contours: Vec<Vec<Point>>,
 }
 
 impl Outline {
-    /// 曲線 1 本あたりの点の数。
+    /// 曲線1本あたりの点の数。
     const STEPS: usize = 16;
 
     fn curve(&mut self, at: impl Fn(Point, f32) -> Point) {

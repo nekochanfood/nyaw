@@ -3,7 +3,7 @@
 use super::*;
 use preferences::Preference;
 
-/// ピクセル単位のスクロール（トラックパッド等）を行数に換算する際の 1 行の高さ。
+/// ピクセル単位のスクロール（トラックパッド等）を行数に換算する際の1行の高さ。
 const SCROLL_LINE_PX: f32 = 20.0;
 
 impl Render for Testing {
@@ -133,7 +133,7 @@ impl Render for Testing {
                 button!("detach", i18n::t(cx, "testing.attach.detach"), false)
                     .on_click(command(self.panel, PanelCommand::Detach)),
             );
-        // コントローラ入力のインジケーター（非インタラクティブ）。見出し行に配置する。
+        // コントローラー入力のインジケーター（非インタラクティブ）。見出し行に配置する。
         let input_row = row()
             .child(indicator(
                 &theme,

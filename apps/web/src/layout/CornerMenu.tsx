@@ -7,9 +7,9 @@ import { usePopupPresence } from "@/ui/usePopupPresence";
 import { cx } from "@/ui/variants";
 
 /**
- * 角のボタンが広がって面になるメニュー（menuMotion）。面の色はボタンと同じで、開く前の姿はボタンそのもの（同じ位置と大きさ）。
- * 閉じるのは、外を押す、Esc、中のリンクを選ぶとき。`index` は、角から数えたボタンの順番。`face` はボタンの中の絵で、
- * 縮んだ面にも重ねて見せる。動かす中身には data-menu-item を付ける
+ * 角のボタンが広がって面になるメニュー（menuMotion）。面の色はボタンと同じで、開く前の姿はボタンそのもの（同じ位置とサイズ）。
+ * 閉じるのは、外を押す、Esc、中のリンクを選ぶとき。`index` は角から数えたボタンの順番。`face` はボタン内のアイコン画像で、
+ * 縮んだ面にも重ねて表示する。アニメーション対象のコンテンツには `data-menu-item` を付ける
  */
 export function CornerMenu({
   corner,
@@ -30,7 +30,7 @@ export function CornerMenu({
   setOpen: (open: boolean) => void;
   /** false では、開いている間もページのスクロールを止めない */
   modal?: boolean;
-  /** 中身をぼかした姿から出すか。項目が多い一覧では、描画が重いので使わない */
+  /** コンテンツをぼかした状態から表示するか。項目が多い一覧では描画が重いため使わない */
   blur?: boolean;
   trigger: ComponentProps<typeof Dialog.Trigger> & Record<`data-${string}`, string>;
   face: ReactNode;
@@ -76,8 +76,8 @@ export function CornerMenu({
         {face}
       </Dialog.Trigger>
       <Dialog.Portal>
-        {/* 画面全体にかけるベール。メニューに目が向くよう、背後を暗くする（menuMotion が出し入れする）。操作は通す。
-            メニューの箱は transform を持ち、中の fixed は箱が基準になるので、箱の外に置く */}
+        {/* 画面全体にかけるベール。メニューに視線を向けるため背後を暗くする（menuMotion が表示・非表示を制御する）。ポインター操作は透過する。
+            メニューのコンテナは transform を持ち、内部の fixed はコンテナ基準になるためコンテナの外に配置する */}
         <div
           aria-hidden
           data-menu-veil
@@ -97,7 +97,7 @@ export function CornerMenu({
               CORNER_POSITION[corner],
             )}
           >
-            {/* 閉じた姿のボタンの絵。面の中心に置く。大きさは menuMotion がボタンに合わせる */}
+            {/* 閉じた状態のボタンアイコン画像。面の中心に配置する。サイズは menuMotion がボタンに合わせる */}
             <span
               aria-hidden
               data-menu-icon
@@ -105,7 +105,7 @@ export function CornerMenu({
             >
               {face}
             </span>
-            {/* 移動が終わって transform が外れても、ぼかしの途中で中身のレイヤーが消えないようにする */}
+            {/* 移動が終わって transform が外れても、ぼかしの途中でコンテンツのレイヤーが消えないようにする */}
             <div
               data-menu-content
               className={cx(

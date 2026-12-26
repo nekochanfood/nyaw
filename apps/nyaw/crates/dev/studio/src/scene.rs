@@ -26,7 +26,7 @@ pub fn with_hovered(before: &[u64], after: &Panels, roles: &Roles) -> Vec<u64> {
     ids
 }
 
-/// 見えているパネルの一覧（鍵、役割、幅、画素数）。役割の決まりを書く手がかり。
+/// 見えているパネルの一覧（キー、役割、幅、ピクセル数）。役割のルールを書く手がかり。
 pub fn describe(panels: &Panels, roles: &Roles) -> String {
     let mut out = String::new();
     for p in panels.values().filter(|p| p.shown()) {
@@ -73,8 +73,8 @@ fn resolve_output_dir(dir: &Path) -> Result<std::path::PathBuf, String> {
     Ok(normalized)
 }
 
-/// 見えているパネルを `dir` に書き出す: 並び（`scene.json`。長さはメートル）と、`images` の役割の絵（可逆の WebP。`frames` の
-/// うち、パネルの絵を `density` 倍で描いたもの）。書き出した役割を返す。
+/// 見えているパネルを `dir` に書き出す: 配置（`scene.json`。長さはメートル）と、`images` の役割の画像（可逆の WebP。`frames` の
+/// うち、パネルの画像を `density` 倍で描画したもの）。書き出した役割を返す。
 pub fn write(
     dir: &Path,
     panels: &Panels,
@@ -115,7 +115,7 @@ pub fn write(
                 crate::media::lossless(sharp, &stage.join(format!("{role}.webp")))?;
             }
             let (p, o) = (panel.position, panel.orientation);
-            // ウェブサイトの整形（oxfmt）と同じ形: 鍵を 1 行ずつ、配列は 1 行に
+            // ウェブサイトの整形（`oxfmt`）と同じ形: キーを1行ずつ、配列は1行に
             entries.push(format!(
                 "  {{\n    \"role\": \"{role}\",\n    \"width\": {},\n    \"height\": {height},\n    \
                  \"position\": [{}, {}, {}],\n    \"orientation\": [{}, {}, {}, {}],\n    \"sort\": {}\n  }}",
@@ -233,7 +233,7 @@ mod tests {
         assert_eq!((bar.width, bar.height), (2048, 236));
         assert!(!dir.join("screen.webp").exists());
 
-        // 欲しい役割がない、2 倍の絵がない、同じ役割が 2 つ
+        // 欲しい役割がない、2倍の画像がない、同じ役割が2つ
         let e = write(&dir, &app(), &roles, &["nav-bar".into()], &frames, 2).unwrap_err();
         assert!(e.contains("no nav-bar is shown"), "{e}");
         let e = write(&dir, &app(), &roles, &["screen".into()], &frames, 2).unwrap_err();

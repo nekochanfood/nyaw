@@ -6,16 +6,16 @@ test("ページのハイドレーションが再生より遅れても、イン�
   page,
   browserName,
 }) => {
-  // ヘッダーがなくなって、ルートのハイドレーションの後に残る仕事が減った。Firefox は同じタスクの中でページまで
-  // ハイドレーションしきるので、MessagePort を止めても遅らせられない（Chromium と WebKit は遅らせられる）
+  // ヘッダーがなくなって、ルートのハイドレーション後に残る処理が減った。Firefox は同じタスク内でページまで
+  // ハイドレーションしきるので、`MessagePort` を止めても遅延させられない（Chromium と WebKit は遅延させられる）
   test.skip(
     browserName === "firefox",
     "Firefox では、ページのハイドレーションを遅らせる状況を作れない",
   );
   const assertNoErrors = watchErrors(page);
-  // React は処理の続きを MessagePort で予約する。ルートのハイドレーションが終わった時点でこれを止めて、
-  // 後回しにされるページ（置き場所のある Suspense の中）のハイドレーションを遅らせる。終わった印（data-hydrated）は
-  // 予約する時点で見る（MutationObserver で知らせを待つと、知らせが届くまでの予約が止まらずに通り、ページまで
+  // React は処理の続きを `MessagePort` で予約する。ルートのハイドレーション完了時点でこれを止めて、
+  // 後回しにされるページ（配置先のある `Suspense` 内）のハイドレーションを遅延させる。完了フラグ（`data-hydrated`）は
+  // 予約時点で確認する（`MutationObserver` で通知を待つと、通知が届くまでの予約が止まらずに通り、ページまで
   // ハイドレーションされることがある）
   await page.addInitScript(() => {
     const post = MessagePort.prototype.postMessage;
@@ -36,7 +36,7 @@ test("ページのハイドレーションが再生より遅れても、イン�
   });
   await page.goto("/en");
   await page.locator("[data-intro-ready]").waitFor({ state: "attached" });
-  // 置き場所がまだハイドレーションされていないこと（この状況を作れていること）を確かめる
+  // 配置先がまだハイドレーションされていないこと（この状況を作れていること）を確認する
   expect(
     await page
       .locator("[data-intro-static]")
@@ -53,7 +53,7 @@ test("ページのハイドレーションが再生より遅れても、イン�
 test("別のページからランディングページへ移ったときは、塗り替えを見せず、はじめからブランドの色にする", async ({
   page,
 }) => {
-  // イントロの確認は Adobe Fonts の応答を待たない（書体は fonts.spec.ts で確かめる）
+  // イントロの確認は Adobe Fonts の応答を待たない（フォントは `fonts.spec.ts` で確認する）
   await page.route("https://use.typekit.net/*.js", (route) => route.abort());
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/en/docs", { waitUntil: "domcontentloaded" });
@@ -62,7 +62,7 @@ test("別のページからランディングページへ移ったときは、�
   await page.getByRole("button", { name: "Open menu" }).click();
   await page.getByRole("link", { name: "Home" }).click();
   await expect(page).toHaveURL(/\/en\/?$/);
-  // 再生の始めから、地の色はブランドの色で、塗り替えは進めない
+  // 再生の始めから、背景色はブランドカラーで、塗り替えは進めない
   await expect(root).toHaveAttribute("data-brand-in", "");
   await expect(root).not.toHaveAttribute("data-brand-wiping", "");
 });
@@ -78,7 +78,7 @@ test("タッチ端末のワイプでロゴの大きさを保ち、再生後も�
       const canvas = document.querySelector<HTMLCanvasElement>("#loading-screen [role=img] canvas");
       if (!canvas) return;
       observer.disconnect();
-      // 箱だけが正しい大きさで、絵が左上に縮んでいた不具合を拾う。マスクを掛ける前の絵の広がりを測る。
+      // コンテナだけが正しい大きさで、画像が左上に縮んでいた不具合を検出する。マスクを掛ける前の画像の広がりを計測する。
       const sample = document.createElement("canvas");
       sample.width = 100;
       sample.height = 50;
@@ -111,8 +111,8 @@ test("タッチ端末のワイプでロゴの大きさを保ち、再生後も�
   await expect(logo.locator("svg")).toBeVisible();
   for (const part of ["earL", "earR", "tail"]) {
     const changed = await logo.evaluate(async (el, part) => {
-      // 前の反応の描き替えが止むまで待ってから押す。止まない動きを、押した反応と取り違えないため
-      // 5 秒たっても止まなければ失敗にする
+      // 前の反応の再描画が止むまで待ってから押す。止まないアニメーションを押下の反応と取り違えないため、
+      // 5秒たっても止まなければ失敗にする
       await new Promise<void>((resolve, reject) => {
         let quiet = setTimeout(() => done(), 300);
         const giveUp = setTimeout(() => done(new Error("ロゴの描き替えが止まない")), 5000);
@@ -129,7 +129,7 @@ test("タッチ端末のワイプでロゴの大きさを保ち、再生後も�
           else resolve();
         }
       });
-      // 描き替えは Lottie の次の整数フレームで起きる。混んだ CI では 2 回の requestAnimationFrame では届かないことがある
+      // 再描画は Lottie の次の整数フレームで起きる。高負荷な CI では2回の `requestAnimationFrame` では到達しないことがある
       return new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => {
           observer.disconnect();

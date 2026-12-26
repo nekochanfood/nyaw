@@ -1,11 +1,11 @@
-/* ページの丸を、ポインターとクリック（タップ）に応えさせる */
+/* ページ背景の円をポインターとクリック（タップ）に反応させる */
 import { type RefObject, useEffect } from "react";
 
 import { type Body, type Point, stepBubbles, wave } from "@/bubbles/field";
 import { bubblesEntered } from "@/bubbles/intro";
 import { reducedMotion } from "@/motion/reducedMotion";
 
-/** 画面の位置を、回している層の中の位置にする。丸を描く範囲（container）の外なら null */
+/** 画面座標を回転中のレイヤー内座標へ変換する。描画コンテナ（`container`）外なら `null` */
 function toLayer(container: Element, layer: Element, at: Point): Point | null {
   const box = container.getBoundingClientRect();
   if (at.x < box.left || at.x > box.right || at.y < box.top || at.y > box.bottom) return null;
@@ -19,13 +19,13 @@ function toLayer(container: Element, layer: Element, at: Point): Point | null {
   };
 }
 
-/** ロゴの押せる範囲の上の操作は、ロゴのもの */
+/** ロゴのクリック領域上の操作はロゴ側で処理する */
 const onLogoPart = (e: Event) => e.target instanceof Element && !!e.target.closest(".intro-hit");
 
 /**
- * 丸を、ポインターとクリック（タップ）に応えさせる（動きは field.ts）。マウスを乗せると近くの丸がそっと避け、
- * 押すとその場所から波が広がって丸が少し押される。丸を描く範囲の中だけで働き、ずれは丸の translate に書く。
- * タッチでは、指を置いている間だけ避ける。丸のイントロの間と、ロゴの押せる範囲の上の操作には応えない
+ * 背景の円をポインターとクリック（タップ）に反応させる（物理計算は `field.ts`）。マウスホバー時は近くの円が緩やかに避け、
+ * クリック時はその地点から波紋が広がって円を押し出す。描画コンテナ内でのみ有効で、オフセットは円の `translate` に反映する。
+ * タッチ入力時は指を置いている間だけ避ける。円のイントロ再生中とロゴのクリック領域上の操作は無視する
  */
 export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
   useEffect(() => {
@@ -35,17 +35,17 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
     const items = [...layer.querySelectorAll<HTMLElement>(".bubble")].map((node) => ({
       node,
       body: { x: 0, y: 0, r: 0, dx: 0, dy: 0, vx: 0, vy: 0 } as Body,
-      /** 丸に最後に書いた translate */
+      /** 円要素へ最後に書き込んだ `translate` 値 */
       written: "",
     }));
-    // 画面に出している丸。縦長の画面では出さない丸があり（大きさが 0）、動きの計算に入れない
+    // 表示中の円一覧。縦長画面では非表示の円（サイズ0）があるため物理計算から除外する
     const shown = () => items.map((item) => item.body).filter((body) => body.r > 0);
     let pointer: Point | null = null;
     let waves: { at: number; body: Body; vx: number; vy: number }[] = [];
     let frame = 0;
     let last = 0;
 
-    // 画面の大きさが変わると丸の位置も変わるので、使うたびに配置を読む（transform の影響は受けない）
+    // 画面サイズ変更で円の位置も変わるため、使用ごとにレイアウト座標を読み取る（`transform` の影響を受けない）
     const measure = () => {
       for (const { node, body } of items) {
         body.r = node.offsetWidth / 2;
@@ -53,7 +53,7 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
         body.y = node.offsetTop + body.r;
       }
     };
-    // 読み込み画面の丸が上にある間にページの丸だけを動かすと、ずれて二重に見える
+    // ローディング画面の円が前面にある間にページ側の円だけ動かすと、オフセットが生じて二重に見える
     const ready = () =>
       bubblesEntered() &&
       !document.querySelector('#loading-screen:not([style*="display: none"])') &&
@@ -75,8 +75,8 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
         const translate = `${item.body.dx.toFixed(1)}px ${item.body.dy.toFixed(1)}px`;
         if (translate !== item.written) item.node.style.translate = item.written = translate;
       }
-      // 丸は回り続けるので、ポインターが丸の範囲の中にある間は、丸が止まっていても追う。外にあれば、次に
-      // ポインターが動くまで止まる
+      // 円レイヤーは回転し続けるため、ポインターがコンテナ内にある間は円が静止していてもループを継続する。
+      // コンテナ外に出たら次にポインターが動くまで停止する
       frame = moving || waves.length || local ? requestAnimationFrame(tick) : 0;
     };
     const wake = () => {
@@ -95,7 +95,7 @@ export function useBubbleInteraction(ref: RefObject<HTMLElement | null>) {
     const leave = (e: PointerEvent) => {
       if (!e.relatedTarget) pointer = null;
     };
-    // click はスクロールのための指の動きでは起きない。キーボードで押したとき（detail が 0）は位置がない
+    // `click` はスクロール操作では発火しない。キーボード操作時（`detail` が0）は座標を持たないため無視する
     const press = (e: MouseEvent) => {
       if (!e.detail || onLogoPart(e) || !ready()) return;
       measure();

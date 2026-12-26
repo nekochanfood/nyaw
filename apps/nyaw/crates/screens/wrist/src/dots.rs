@@ -41,14 +41,14 @@ const HOVER: f32 = 0.8;
 const WHITE: u32 = 0xffffffff;
 const BLACK: u32 = 0x000000ff;
 
-/// 点 1 つの、伸び（0 が円、1 が [`PILL`]）と明るさ。
+/// 点1つの、伸び（0が円、1が [`PILL`]）と明るさ。
 struct Dot {
     wide: Transition,
     lit: Transition,
 }
 
 pub(super) struct Dots {
-    /// どこまで出たか（0 が縁の外、1 が定位置）。
+    /// どこまで出たか（0が縁の外、1が定位置）。
     shown: Transition,
     dots: Vec<Dot>,
     /// 指している点。
@@ -78,11 +78,11 @@ impl Dots {
     }
 }
 
-/// 帯と点の並び。方向は 12 時から時計回りの周の割合で、左の項目ほど大きい。
+/// 帯と点の並び。方向は12時から時計回りの周の割合で、左の項目ほど大きい。
 struct Layout {
-    /// 帯の、中心線の長さ（周の割合）。中央は 6 時。
+    /// 帯の、中心線の長さ（周の割合）。中央は6時。
     span: f32,
-    /// 点の縮尺（上限に収まらないときだけ 1 より小さい）。
+    /// 点の縮尺（上限に収まらないときだけ1より小さい）。
     scale: f32,
     /// それぞれの点の範囲。
     dots: Vec<Range<f32>>,
@@ -93,7 +93,7 @@ fn layout(wide: &[f32]) -> Layout {
     let around = TAU * RADIUS;
     let length = |w: f32| DOT + (PILL - DOT) * w;
     let full = 2.0 * MARGIN - GAP + wide.iter().map(|&w| length(w) + GAP).sum::<f32>();
-    // ponytail: 上限を超えたら点を一様に縮める（およそ 12 枚までは等倍）。数十枚を並べるなら、近くの点だけを出す形にする。
+    // ponytail: 上限を超えたら点を一様に縮める（およそ12枚までは等倍）。数十枚を並べるなら、近くの点だけを出す形にする。
     let scale = (MAX_SPAN * around / full).min(1.0);
     let turn = |x: f32| 0.5 + (full / 2.0 - x) * scale / around;
     let mut x = MARGIN;

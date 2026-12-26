@@ -1,10 +1,10 @@
 /**
  * Adobe Fonts のキット（Helvetica LT Pro、ヒラギノ角ゴ ProN、Droog）を読み込むスクリプト。キットの ID は環境変数
- * VITE_ADOBE_FONTS_KIT_ID で渡す（ビルド時に埋め込む）。未設定なら読み込まず、typography.css の後ろの書体に落ちる。
- * JavaScript の埋め込みで読み込む。ページを移るたびに head の
- * スクリプトがまた実行されるので、キットはすでに読み込んでいれば読み込み直さない（読み直すと、移る途中で書体を読み直して
- * 展開し、動きが止まる）。スクリプトを読み込めなかったときは、書体を当てられなかったときの Typekit と同じく html に
- * `wf-inactive` を付ける（E2E テストは、これが付くまで待つ）
+ * `VITE_ADOBE_FONTS_KIT_ID` で渡す（ビルド時に埋め込む）。未設定なら読み込まず、`typography.css` の後続フォントへフォールバックする。
+ * JavaScript の埋め込みで読み込む。ページ遷移のたびに `head` のスクリプトが再実行されるため、
+ * キットがすでに読み込まれていれば再読み込みしない（再読み込みすると遷移中にフォントを再適用してアニメーションが止まる）。
+ * スクリプトを読み込めなかったときは、フォントを適用できなかった場合の Typekit と同様に `html` へ
+ * `wf-inactive` を付与する（E2E テストはこれが付くまで待機する）。
  */
 export const adobeFontsScripts = (kitId: string | undefined) =>
   kitId

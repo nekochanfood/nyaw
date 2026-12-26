@@ -11,7 +11,7 @@ use std::{env, fs};
 /// `src/phonon.rs` の `VERSION` と同じメジャーで、それ以上の版。
 const VERSION: &str = "4.8.1";
 /// SDK（zip の `steamaudio/`）から使うものと、実行ファイルの隣での名前（ビルド対象の OS ごと）。
-/// THIRDPARTY.md は Steam Audio のライブラリに含まれるライブラリの使用許諾で、配布時に添付する。
+/// THIRDPARTY.md は Steam Audio のライブラリーに含まれるライブラリーの使用許諾で、配布時に添付する。
 fn files(os: &str) -> Option<[(&'static str, &'static str); 2]> {
     let lib = match os {
         "windows" => ("lib/windows-x64/phonon.dll", "phonon.dll"),
@@ -63,12 +63,12 @@ fn place(bin: &Path, os: &str, files: [(&str, &str); 2]) -> Result<(), String> {
             fs::copy(&from, &to).map_err(|e| format!("{}: {e}", to.display()))?;
         }
     }
-    // 削除されたら再コピーする（コピーしたライブラリの更新日時は SDK のままのため、コピーしただけでは再実行されない）
+    // 削除されたら再コピーする（コピーしたライブラリーの更新日時は SDK のままのため、コピーしただけでは再実行されない）
     println!("cargo:rerun-if-changed={}", bin.join(files[0].1).display());
     Ok(())
 }
 
-/// SDK を保持するディレクトリの親（`os::data_dir` の親と同じ場所）。ビルドスクリプトは os クレートを使わないため、ここで求める。
+/// SDK を保持するディレクトリーの親（`os::data_dir` の親と同じ場所）。ビルドスクリプトは `os` クレートを使わないため、ここで求める。
 fn data_dir(os: &str) -> Result<PathBuf, String> {
     let var = |key: &str| {
         env::var_os(key)
@@ -108,7 +108,7 @@ fn download(
     let url = format!(
         "https://github.com/ValveSoftware/steam-audio/releases/download/v{VERSION}/steamaudio_{VERSION}.zip"
     );
-    // Windows 10 以降に搭載されている curl.exe と tar.exe（bsdtar。zip も読み取り可能）。Command は PATH より System32 を先に参照するため、
+    // Windows 10以降に搭載されている `curl.exe` と `tar.exe`（bsdtar。zip も読み取り可能）。Command は PATH より System32 を先に参照するため、
     // Git Bash の GNU tar（zip を読み取れない）は参照しない（testkit の runtimes と同じ）
     run(Command::new("curl")
         .args(["-fsSL", "--retry", "3", "--connect-timeout", "30", "-o"])

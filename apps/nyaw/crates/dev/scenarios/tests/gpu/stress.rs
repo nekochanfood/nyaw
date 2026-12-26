@@ -82,7 +82,7 @@ pub fn main() -> ExitCode {
         })
         .unwrap_or_default();
     let kernel = Kernel::with_backend(Box::new(backend) as Box<dyn VrBackend>, config);
-    // GPUI の Testing 8 枚（2 行）と、本番と同一のビーム。
+    // GPUI の `Testing` 8枚（2行）と、本番と同一のレーザー。
     let mut panels: Vec<PanelSpec> = (0..8)
         .map(|i| {
             let (col, row) = ((i % 4) as f32, (i / 4) as f32);

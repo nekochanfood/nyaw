@@ -1,10 +1,10 @@
 import url from "./intro.webp?url";
 import { WIPE_FROM, SWEEP } from "./brandWipe";
 
-// 連番の時計は Lottie に一本化する。WebP は同じ絵を 1 コマにまとめるので、添字ではなく時刻で引く。
-// 先読みは 4 コマまで。間に合わないときや未対応の環境では、その時刻の SVG をそのまま見せる。
+// 連番の時計は Lottie に一本化する。WebP は同じ画像を1フレームにまとめるため、添字ではなく時刻で引く。
+// 先読みは4フレームまで。間に合わないときや未対応の環境では、その時刻の SVG をそのまま表示する。
 export function bakedIntro(stage: HTMLElement, svg: SVGSVGElement) {
-  // 原寸の 3 倍で書き出した画像より表示が大きい場合は、ベクターのまま描く。再生中に画面を回したときも確かめ直す。
+  // 原寸の3倍で書き出した画像より表示が大きい場合は、ベクターのまま描画する。再生中に画面を回転したときも再判定する。
   const fits = () =>
     window.devicePixelRatio > 1 && innerWidth * 0.72 * window.devicePixelRatio <= 352.49 * 3;
   if (!("ImageDecoder" in window) || !matchMedia("(pointer: coarse)").matches || !fits()) return;

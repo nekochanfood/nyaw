@@ -53,9 +53,9 @@ export function pickReleases(list: GitHubRelease[]) {
 export type Releases = ReturnType<typeof pickReleases>;
 
 /**
- * GitHub への問い合わせに失敗したあと、次に問い合わせるまで待つ秒数。応答が指定する時刻（`Retry-After`、
- * 回数を使い切った場合は `x-ratelimit-reset`）に従い、指定がなければ 1 分とする。認証の失敗は、トークンを
- * 直すまで解消しないので 10 分とする。1 分以上、1 時間以下に収める
+ * GitHub への問い合わせに失敗したあと、次回の問い合わせまで待機する秒数。応答が指定する時刻（`Retry-After`、
+ * レート上限に達した場合は `x-ratelimit-reset`）に従い、指定がなければ1分とする。認証エラーはトークンを
+ * 修正するまで解消しないため10分とする。1分以上、1時間以下に収める。
  */
 export function backoffSeconds(res: Pick<Response, "status" | "headers"> | null, now: number) {
   const header = (name: string) => Number(res?.headers.get(name) ?? NaN);
@@ -71,7 +71,7 @@ export function backoffSeconds(res: Pick<Response, "status" | "headers"> | null,
 export const detectOs = (userAgent: string): Os =>
   /Linux/.test(userAgent) && !/Android/.test(userAgent) ? "linux" : "windows";
 
-/** Windows のインストーラー。名前の末尾で見分ける（release.yml の publish が付ける名前） */
+/** Windows のインストーラー。ファイル名の末尾で判別する（`release.yml` の `publish` が付与する名前） */
 export const windowsInstaller = (release: Release) =>
   release.assets.find((a) => a.name.endsWith("-setup.exe"));
 

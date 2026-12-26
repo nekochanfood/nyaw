@@ -326,7 +326,7 @@ fn personal_color_parses_and_clamps() {
     assert_eq!((sane.lightness, sane.chroma, sane.hue), (0.0, 0.0, 0.0));
 }
 
-/// 文字盤のデザインは表の名前で読み書きでき、どれも自分の種類の一覧に 1 度だけ載っている。
+/// 文字盤のデザインは表の名前で読み書きでき、どれも自分の種類の一覧に1度だけ載っている。
 #[test]
 fn wrist_designs_round_trip_and_belong_to_one_face() {
     let mut seen = Vec::new();
@@ -342,7 +342,7 @@ fn wrist_designs_round_trip_and_belong_to_one_face() {
     }
 }
 
-/// wrist の姿勢は `wrist.offset` で読み書きでき、向きは長さ 1 に直す。壊れた値は姿勢にしない。
+/// `wrist` の姿勢は `wrist.offset` で読み書きでき、向きは長さ1に直す。壊れた値は姿勢にしない。
 #[test]
 fn wrist_offset_round_trips_and_rejects_broken_values() {
     assert_eq!(parse("").wrist.offset, None);
@@ -371,7 +371,7 @@ fn wrist_offset_round_trips_and_rejects_broken_values() {
     ));
 }
 
-/// 自分で作った色は選ばれ、履歴の先頭に残る（同じ色は 1 つ、古いものから落ちる）。選ぶだけなら履歴は変わらない。
+/// 自分で作った色は選ばれ、履歴の先頭に残る（同じ色は1つ、古いものから落ちる）。選ぶだけなら履歴は変わらない。
 #[test]
 fn custom_colors_are_selected_and_remembered_newest_first() {
     let mut p = Preferences::default();

@@ -24,7 +24,7 @@ describe("Adobe Fonts", () => {
     run();
     run();
     expect(head.map((s) => s.src)).toEqual(["https://use.typekit.net/abc1234.js"]);
-    // 読み込めなければ、書体を当てられなかった印を付ける
+    // 読み込めなければ、フォントを適用できなかったマーカーを付与する
     (head[0] as { onerror?: () => void }).onerror?.();
     expect(document.documentElement.classList.has("wf-inactive")).toBe(true);
   });

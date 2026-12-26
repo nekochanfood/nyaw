@@ -46,7 +46,7 @@ fn no_ripple_opts_out(cx: &mut TestAppContext) {
     assert!(!animating_after_press(cx, true));
 }
 
-/// ホバーを覚える要素。
+/// ホバーを保持する要素。
 struct Hovered(std::rc::Rc<std::cell::Cell<bool>>);
 
 impl Render for Hovered {
@@ -62,7 +62,7 @@ impl Render for Hovered {
     }
 }
 
-/// ポインタがパネルから離れたら、描き直してもホバーに戻らない（最後の位置の下の要素が光り続けない。中身が動く通知の
+/// ポインターがパネルから離れたら、再描画してもホバーに戻らない（最後の位置の下の要素が光り続けない。子要素が動く通知の
 /// カードで、指していないカードがホバーの色になっていた）。
 #[gpui::test]
 fn leaving_the_window_does_not_rehover_on_redraw(cx: &mut TestAppContext) {

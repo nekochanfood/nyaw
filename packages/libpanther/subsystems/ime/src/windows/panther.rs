@@ -147,7 +147,7 @@ impl Bundled {
     }
 }
 
-/// 入力を始める依頼。エンジンの名前の後に、Rime の項目の値を並べる。
+/// 入力を始める要求。エンジンの名前の後に、Rime の項目の値を並べる。
 fn begin(engine: &Bundled, store: &Store, private: bool) -> String {
     let mut id = engine.id.to_owned();
     let mut options = format!(" private={}", u8::from(private));
@@ -168,7 +168,7 @@ fn begin(engine: &Bundled, store: &Store, private: bool) -> String {
     format!("begin {id}{options}")
 }
 
-/// Rime の辞書のファイルの中身（字、打つキー、優先度）。
+/// Rime の辞書のファイルの内容（字、打つキー、優先度）。
 fn phrases(reading: Reading, store: &Store, engine: &str) -> String {
     // 「# no comment」の後は、# で始まる行も単語として読む。
     let header = "# Rime table\n# coding: utf-8\n#@/db_type\ttabledb\n# no comment\n".to_owned();
@@ -232,7 +232,7 @@ impl Backend for Panther {
 
     fn begin(&mut self, engine: &str) -> Result<()> {
         let found = self::engine(engine).ok_or("an unknown engine")?;
-        // 始められなかった（rime.dll を読み込めない、入力方式が無いなど）ときは、打鍵をそのまま入れずに知らせる
+        // 始められなかった（`rime.dll` を読み込めない、入力方式が無いなど）ときは、キー入力をそのまま入れずに通知する
         match self.call(&begin(found, &self.store, self.private))?.used {
             true => Ok(()),
             false => Err(format!("cannot begin {engine}").into()),

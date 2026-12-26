@@ -1,11 +1,11 @@
-//! Windows のほかのアプリの入力欄への出力。テキスト サービス（`tsf/desktop.cpp`）を、つないでいる間だけ利用者の
-//! キーボードの代わりに選択し、入力欄のあるスレッドで動くサービスのウィンドウと WM_COPYDATA でやり取りする。
+//! Windows のほかのアプリの入力欄への出力。テキスト サービス（`tsf/desktop.cpp`）を、つないでいる間だけユーザーの
+//! キーボードの代わりに選択し、入力欄のあるスレッドで動くサービスのウィンドウと `WM_COPYDATA` でやり取りする。
 //!
 //! 番号とメッセージの形は `tsf/desktop.cpp` と揃え、変えたら [`PROTOCOL`] を上げる。
 //!
-//! WM_COPYDATA は送り手を確かめられないので、入力欄を名乗る知らせは、前面のアプリのスレッドにあるサービスのウィンドウからのもの
-//! だけを受け、文字列もそこにだけ送る（[`in_front`]）。サービスは知らせるときに合言葉を渡し、こちらはそれを付けて送る。合言葉が
-//! 違う依頼は、サービスが断る。
+//! `WM_COPYDATA` は送り手を確認できないので、入力欄を名乗る通知は、前面のアプリのスレッドにあるサービスのウィンドウからのもの
+//! だけを受け、文字列もそこにだけ送る（[`in_front`]）。サービスは通知するときに合言葉を渡し、こちらはそれを付けて送る。合言葉が
+//! 違う要求は、サービスが断る。
 
 use std::{
     sync::{
@@ -61,7 +61,7 @@ pub(super) mod registration;
 #[path = "windows/tests.rs"]
 mod tests;
 
-/// `tsf/desktop.cpp` との取り決めの版。登録したものと違えば、登録し直すまで使わない（利用者は管理者の許可を出し直す）。
+/// `tsf/desktop.cpp` との取り決めの版。登録したものと違えば、登録し直すまで使わない（ユーザーは管理者の許可を出し直す）。
 const PROTOCOL: u32 = 5;
 const CLSID: GUID = GUID::from_u128(0x6e1b3c50_0f0c_4b57_9e0a_5c6b0a7b8f21);
 const PROFILE: GUID = GUID::from_u128(0x6e1b3c51_0f0c_4b57_9e0a_5c6b0a7b8f21);
@@ -76,13 +76,13 @@ const PREEDIT: usize = 11;
 const COMMIT: usize = 12;
 const ASK: usize = 13;
 
-/// 閉じる依頼を置き直す回数と間隔。
+/// 閉じる要求を置き直す回数と間隔。
 const CLOSE_TRIES: u32 = 20;
 const CLOSE_RETRY: Duration = Duration::from_millis(50);
 
-/// サービスを選択し直すように、[`serve`] のスレッドに頼むメッセージ。
+/// サービスを選択し直すように、[`serve`] のスレッドに要求するメッセージ。
 const SELECT: u32 = WM_APP + 1;
-/// キーボードを表す字（[`registration::label`]）が変わったと、サービスのウィンドウに知らせるメッセージ。
+/// キーボードを表す字（[`registration::label`]）が変わったと、サービスのウィンドウに通知するメッセージ。
 const RELABEL: u32 = WM_APP + 4;
 
 const SEND_TIMEOUT: u32 = 500;
@@ -91,7 +91,7 @@ const COMMIT_WAIT: Duration = Duration::from_millis(500);
 /// 合言葉の長さ。
 const TOKEN: usize = 16;
 type Token = [u8; TOKEN];
-/// 応答しなかった入力欄に、今の入力欄を尋ね直す間隔と回数。
+/// 応答しなかった入力欄に、今の入力欄を照会し直す間隔と回数。
 const ASK_AGAIN: Duration = Duration::from_secs(1);
 const ASK_AGAIN_TIMES: u32 = 30;
 /// 入力欄の知らせが来るまで、サービスを選択し直す間隔（ミリ秒）と、それを続ける時間。
@@ -119,24 +119,24 @@ struct Link {
 
 struct Shared {
     events: Sender<Event>,
-    /// 文字を入れる先の入力欄の、サービスのウィンドウ。無ければ 0。
+    /// 文字を入れる先の入力欄の、サービスのウィンドウ。無ければ0。
     field: AtomicIsize,
-    /// 文字を入れる先の入力欄の番号（[`Field::id`]）。無ければ 0。
+    /// 文字を入れる先の入力欄の番号（[`Field::id`]）。無ければ0。
     id: AtomicU64,
-    /// 入れる先を変えて知らせる間、持つ（入力欄からの知らせと送れなかったときの後始末で、番号と知らせの順が入れ違わない）。
+    /// 入れる先を変えて通知する間、持つ（入力欄からの通知と送れなかったときのクリーンアップで、番号と通知の順が入れ違わない）。
     /// 入れる先のサービスの合言葉も持つ。
     changing: Mutex<Token>,
-    /// 入力欄を名乗ったウィンドウが、前面のアプリのものか（[`in_front`]。試験では差し替える）。
+    /// 入力欄を名乗ったウィンドウが、前面のアプリのものか（[`in_front`]。テストでは差し替える）。
     in_front: fn(isize) -> bool,
-    /// 最後に頼んだ確定の番号。
+    /// 最後に要求した確定の番号。
     serial: AtomicU32,
-    /// サービスが書き終えたと知らせた、最後の確定の番号。
+    /// サービスが書き終えたと通知した、最後の確定の番号。
     done: Mutex<u32>,
     finished: Condvar,
 }
 
 impl Link {
-    /// 入力欄からの知らせを受けるウィンドウを作る。`select` なら、サービスを選択する（試験では選択しない）。
+    /// 入力欄からの通知を受けるウィンドウを作る。`select` なら、サービスを選択する（テストでは選択しない）。
     fn open(events: Sender<Event>, select: bool) -> Result<Self> {
         let shared = Arc::new(Shared::new(events, in_front));
         let (opened, ready) = mpsc::channel();
@@ -157,7 +157,7 @@ impl Link {
         }
     }
 
-    /// 今の入力欄に、合言葉と入力欄の番号、依頼の番号 `serial` を付けて送り、送った先のウィンドウを返す。`expected` があれば、
+    /// 今の入力欄に、合言葉と入力欄の番号、要求の番号 `serial` を付けて送り、送った先のウィンドウを返す。`expected` があれば、
     /// 今の入力欄がその番号（[`Field::id`]）のときだけ送る。
     fn send(&self, kind: usize, serial: u32, bytes: &[u8], expected: Option<u64>) -> Result<isize> {
         let (field, id, message) = {
@@ -189,7 +189,7 @@ impl Link {
             return Err("the input field is no longer in front".into());
         }
         let sent = copy_data(self.server, field, kind, &message);
-        // 入力欄のあったプロセスが終わっていたか、応答しなかった。応答しなかっただけなら、間を空けて今の入力欄を尋ね直す
+        // 入力欄のあったプロセスが終わっていたか、応答しなかった。応答しなかっただけなら、間を空けて今の入力欄を照会し直す
         // （同じ入力欄のままでも、サービスは知らせ直さないため）。届かなかった文字列は送り直さない（相手が受け取っていれば、
         // 二重に入る）。送る間に別の入力欄へ移っていたら、その欄は残す。
         if sent.is_err() && self.shared.leave(id) {
@@ -225,7 +225,7 @@ impl Shared {
         }
     }
 
-    /// 入れる先が `current` を満たせば、無くして知らせる。
+    /// 入れる先が `current` を満たせば、無くして通知する。
     fn leave_if(&self, current: impl FnOnce(&Token) -> bool) -> bool {
         let mut known = self.changing.lock().unwrap_or_else(|e| e.into_inner());
         if self.field.load(Ordering::Acquire) == 0 || !current(&known) {
@@ -238,7 +238,7 @@ impl Shared {
         true
     }
 
-    /// 入れる先が、番号 `id`（[`Field::id`]）の入力欄のままなら、無くして知らせる。
+    /// 入れる先が、番号 `id`（[`Field::id`]）の入力欄のままなら、無くして通知する。
     fn leave(&self, id: u64) -> bool {
         self.leave_if(|_| self.id.load(Ordering::Acquire) == id)
     }
@@ -249,7 +249,7 @@ impl Shared {
         self.field.load(Ordering::Acquire) == from && token == known.as_slice()
     }
 
-    /// 入力欄（ウィンドウ `from`）からの知らせ。`from` は送り手が名乗ったものなので、確かめてから使う。
+    /// 入力欄（ウィンドウ `from`）からの通知。`from` は送り手が名乗ったものなので、確認してから使う。
     fn receive(&self, from: isize, kind: usize, bytes: &[u8]) -> bool {
         match kind {
             FIELD => {
@@ -340,7 +340,7 @@ impl Shared {
 }
 
 /// ウィンドウ `window` が、前面のアプリ（キーボードのフォーカスがあるスレッド）のサービスのウィンドウか。送り手が名乗るウィンドウは
-/// 偽れるので、文字列を受け取るウィンドウはここで確かめる。
+/// 偽れるので、文字列を受け取るウィンドウはここで確認する。
 fn in_front(window: isize) -> bool {
     let window = hwnd(window);
     let mut name = [0u16; 32];
@@ -390,7 +390,7 @@ impl Host for Link {
             .serial
             .fetch_add(1, Ordering::AcqRel)
             .wrapping_add(1);
-        // 頼んだ後に別の入力欄へフォーカスが移っていたら入れない。
+        // 要求した後に別の入力欄へフォーカスが移っていたら入れない。
         let window = self.send(COMMIT, serial, &utf16(text), Some(field))?;
         // すぐに書かせない入力欄では、後で書かれる。書き終えるまで戻らず、続けて打たれたキーを先に送らせない。
         self.shared.wait(window, serial);
@@ -415,8 +415,8 @@ fn clients() -> impl Iterator<Item = HWND> {
 impl Drop for Link {
     fn drop(&mut self) {
         let _ = self.preedit(&[], None);
-        // ウィンドウのメッセージの列が一杯だと、閉じる依頼を置けない。少し待って置き直し、置けなければ待たずに切り離す（届かない
-        // 依頼を待ち続けると、ほかの依頼を処理できなくなる）。
+        // ウィンドウのメッセージの列が一杯だと、閉じる要求を置けない。少し待って置き直し、置けなければ待たずに切り離す（届かない
+        // 要求を待ち続けると、ほかの要求を処理できなくなる）。
         let closing = (0..CLOSE_TRIES).any(|attempt| {
             if attempt > 0 {
                 thread::sleep(CLOSE_RETRY);
@@ -455,7 +455,7 @@ fn encode(segments: &[Segment], cursor: Option<usize>) -> Vec<u8> {
     bytes
 }
 
-/// 応答しなかった入力欄（ウィンドウ `field`）に、応答するようになるまで、今の入力欄を知らせ直すよう頼む。
+/// 応答しなかった入力欄（ウィンドウ `field`）に、応答するようになるまで、今の入力欄を通知し直すよう要求する。
 fn ask_again(server: isize, field: isize) {
     for _ in 0..ASK_AGAIN_TIMES {
         thread::sleep(ASK_AGAIN);
@@ -527,7 +527,7 @@ fn serve(shared: &Arc<Shared>, select: bool, opened: &Sender<std::result::Result
                 if tick && Instant::now() >= until {
                     let _ = unsafe { KillTimer(Some(window), 1) };
                 }
-                // 入力欄がある間に選択し直すと、変換中の文字列が打ち切られる。欄が無くなると、`receive` が頼み直す。
+                // 入力欄がある間に選択し直すと、変換中の文字列が打ち切られる。欄が無くなると、`receive` が要求し直す。
                 if (tick || (message.message == SELECT && message.hwnd.is_invalid()))
                     && shared.field.load(Ordering::Acquire) == 0
                     && let Some(selected) = &selected
@@ -551,7 +551,7 @@ fn serve(shared: &Arc<Shared>, select: bool, opened: &Sender<std::result::Result
     }
 }
 
-/// 前面のウィンドウが変わった（[`serve`] のスレッドで呼ばれる）。つないだ後に起動したアプリは、利用者の既定のキーボードで始まるので、
+/// 前面のウィンドウが変わった（[`serve`] のスレッドで呼ばれる）。つないだ後に起動したアプリは、ユーザーの既定のキーボードで始まるので、
 /// サービスを選択し直す。
 extern "system" fn foreground_changed(
     _: HWINEVENTHOOK,
@@ -565,7 +565,7 @@ extern "system" fn foreground_changed(
     select_again(unsafe { GetCurrentThreadId() });
 }
 
-/// [`serve`] のスレッド `thread` に、サービスを選択し直すように頼む。
+/// [`serve`] のスレッド `thread` に、サービスを選択し直すように要求する。
 fn select_again(thread: u32) {
     let _ = unsafe { PostThreadMessageW(thread, SELECT, WPARAM(0), LPARAM(0)) };
 }
@@ -582,7 +582,7 @@ fn window(shared: &Arc<Shared>) -> Result<HWND> {
             lpszClassName: SERVER,
             ..Default::default()
         };
-        // 2 回目からは、前に登録したものを使う。
+        // 2回目からは、前に登録したものを使う。
         RegisterClassW(&class);
         // ウィンドウが動いている間は `serve` が `shared` を持っているので、参照のまま渡す。
         Ok(CreateWindowExW(
@@ -647,7 +647,7 @@ impl Selected {
     fn new() -> Result<Self> {
         let profiles = profiles()?;
         let mut previous = current(&profiles)?;
-        // 前回、選択したまま終わっていた（強制終了など）。そのときに覚えたキーボードを、戻す先にする。
+        // 前回、選択したまま終わっていた（強制終了など）。そのときに保持したキーボードを、戻す先にする。
         if previous.clsid == CLSID {
             previous = registration::previous().ok_or("the keyboard to return to is unknown")?;
         }
@@ -716,7 +716,7 @@ impl Drop for Selected {
             logger::error!("the previous keyboard was not selected again");
             return;
         }
-        // 利用者のキーボードの一覧に残さない。
+        // ユーザーのキーボードの一覧に残さない。
         let _ = unsafe {
             self.profiles.DeactivateProfile(
                 TF_PROFILETYPE_INPUTPROCESSOR,

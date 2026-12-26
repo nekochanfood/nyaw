@@ -766,8 +766,8 @@ on_every_runtime!(
     ui::install
 );
 
-/// 動きを止めている間は、カテゴリの切り替えやスイッチの操作のような画面の変化が、描き直しを要求しない。
-/// 止めていなければ要求する（比較のため）。新しい動きが設定を迂回すると、このテストが失敗する。
+/// アニメーションを止めている間は、カテゴリーの切り替えやスイッチ操作のような画面変化が再描画を要求しない。
+/// 止めていなければ要求する（比較のため）。新しいアニメーションが設定を迂回すると、このテストが失敗する。
 #[gpui::test]
 fn reduced_motion_makes_screen_changes_ask_for_no_redraws(cx: &mut TestAppContext) {
     fn asked(reduced: bool, cx: &mut TestAppContext) -> u32 {

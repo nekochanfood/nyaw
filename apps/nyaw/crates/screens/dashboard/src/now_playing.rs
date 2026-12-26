@@ -13,8 +13,8 @@ const SEEK_BAR_PX: f32 = 6.0;
 const SEEK_HIT_PX: f32 = 32.0;
 const VEIL: u32 = 0x8c;
 
-/// 再生中の画面の画像。`sources` は元の画像（[`kernel::subsystems::media::Image`]）。同じものかは `Arc` で比べる
-/// （位置だけを覚えると、元の画像が解放された後に同じ位置に置かれた別の画像を、同じものと見なしてしまう）。
+/// 再生中の画面の画像。`sources` は元の画像（[`kernel::subsystems::media::Image`]）。同じものかは `Arc` で比較する
+/// （アドレスだけを保持すると、元の画像が解放された後に同じ領域へ置かれた別の画像を同一と見なしてしまう）。
 pub(crate) struct MediaImages {
     sources: [Option<Arc<[u8]>>; 3],
     art: Option<Arc<RenderImage>>,
@@ -22,7 +22,7 @@ pub(crate) struct MediaImages {
     icon: Option<Arc<RenderImage>>,
 }
 
-/// 再生位置・長さを `分:秒` にする（1 時間以上なら `時:分:秒`）。
+/// 再生位置・再生時間を `分:秒` にする（1時間以上なら `時:分:秒`）。
 pub(crate) fn clock(d: Duration) -> String {
     let s = d.as_secs();
     if s >= 3600 {
@@ -78,7 +78,7 @@ impl Screen {
         let low = theme.neutral_text_low;
         // ゴーストのボタンの背景は、背景に埋もれないよう反対のテーマの色を使う（明→暗、暗→明）。
         let contrast = theme.opposite();
-        // アプリのウィンドウ（一覧は別のスレッドで取り直す。古ければここで頼む）。
+        // アプリのウィンドウ（一覧は別スレッドで再取得する。古ければここで要求する）。
         let window = self.media_windows.window(&m.app, cx);
         let can_open_app = window.is_some() || m.controls.raise;
         let icon = (images.icon.clone()).or_else(|| window.and_then(|w| w.icon));
@@ -119,7 +119,7 @@ impl Screen {
                     .into_any_element(),
             })
             .child(m.app.name.clone());
-        // 押したときの一覧で決めるため、取り直してから開く（`MediaWindows::open`）。
+        // 押したときの一覧で決めるため、再取得してから開く（`MediaWindows::open`）。
         let app_button = if can_open_app {
             let windows = self.media_windows.clone();
             let panel = self.panel;
@@ -135,7 +135,7 @@ impl Screen {
         let bounds_in = seek_bounds.clone();
         let radius = px(design::radius::XL);
         components::card_panel(&theme)
-            // 広げた画像は箱からはみ出して描かれるので、ページの角に合わせて丸めた箱で切り抜く。
+            // 広げた画像はコンテナからはみ出して描画されるため、ページの角に合わせて丸めたコンテナでクリッピングする。
             .when_some(images.backdrop.clone(), |d, backdrop| {
                 d.child(
                     div()
@@ -153,7 +153,7 @@ impl Screen {
                         ),
                 )
             })
-            // ぼかしたジャケットの上にベース色を半透明で重ね、文字と部品を読みやすくする。
+            // ぼかしたジャケットの上にベース色を半透明で重ね、文字とコンポーネントを読みやすくする。
             .child(
                 div()
                     .absolute()
@@ -235,7 +235,7 @@ impl Screen {
                             .text_color(rgba(low))
                             .child(m.artist.clone()),
                     )
-                    // 1 行に再生位置・シークバー・曲の長さを置く。
+                    // 1行に再生位置・シークバー・曲の長さを置く。
                     .child(
                         div()
                             .mt(px(spacing::MD))

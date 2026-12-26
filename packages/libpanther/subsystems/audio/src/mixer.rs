@@ -5,9 +5,9 @@ use crate::{Channels, Clip, Spatializer, Speaker, SpeakerId, VoiceId};
 use glam::{Quat, Vec3};
 use std::sync::mpsc::{Receiver, Sender};
 
-/// 1 回に処理するフレーム数（Steam Audio のフレームサイズ）。48kHz で約 5ms。
+/// 1回に処理するフレーム数（Steam Audio のフレームサイズ）。48kHz で約5ms。
 pub const BLOCK: usize = 256;
-/// 同時発音数の上限。HRTF 状態（音源ごとに L / R の 2 つ）を起動時にこの数だけ確保し、
+/// 同時発音数の上限。HRTF 状態（音源ごとに L / R の2つ）を起動時にこの数だけ確保し、
 /// コールバック内での割り当てを回避する。
 /// ponytail: 固定上限。超過分は HRTF を適用せずパンニングで再生する。不足時は値を増やす。
 pub(crate) const MAX_VOICES: usize = 32;
@@ -15,7 +15,7 @@ pub(crate) const MAX_VOICES: usize = 32;
 const MIN_DISTANCE: f32 = 1.0;
 /// 再生開始前にキャンセルされた音の保持数上限。
 const CANCELLED: usize = 1024;
-/// 設定の通し番号を覚えておく上限。超過時は古いものから破棄する（除去の履歴とは別に bounded に保つ）。
+/// 設定の通し番号を保持する上限。超過時は古いものから破棄する（除去の履歴とは別に bounded に保つ）。
 const MAX_APPLIED: usize = 1024;
 
 pub(crate) enum Command {
@@ -72,13 +72,13 @@ pub(crate) struct Mixer {
     phonon: Option<Phonon>,
     /// 未使用の HRTF 状態のプール。
     pool: Vec<Binaural>,
-    /// ブロック途中で出力バッファが満杯になった場合の残余データ（ステレオインターリーブ）。
+    /// ブロック途中で出力バッファーが満杯になった場合の残余データ（ステレオインターリーブ）。
     pending: Vec<f32>,
     pending_at: usize,
     scratch: Scratch,
 }
 
-/// 1 ブロック分の作業バッファ（コールバック内でのメモリ割り当てを避けるため事前確保して再利用する）。
+/// 1ブロック分の作業バッファー（コールバック内でのメモリー割り当てを避けるため事前確保して再利用する）。
 struct Scratch {
     source: [Vec<f32>; 2],
     left: Vec<f32>,
@@ -383,8 +383,8 @@ fn load(rate: u32, steam_audio: bool) -> (Option<Phonon>, Vec<Binaural>) {
     (phonon, pool)
 }
 
-/// 音声データから 1 ブロック分を `channels` 構成で読み出す（出力レートへ線形補間でリサンプリング）。再生完了時は `true` を返す。
-/// ponytail: 線形補間によるリサンプリング。高域がわずかに減衰する。品質が必要な場合は窓付き sinc に変更する。
+/// 音声データから1ブロック分を `channels` 構成で読み出す（出力レートへ線形補間でリサンプリング）。再生完了時は `true` を返す。
+/// ponytail: 線形補間によるリサンプリング。高域がわずかに減衰する。品質が必要な場合はウィンドウ関数付き sinc に変更する。
 fn read(voice: &mut Voice, rate: u32, channels: Channels, out: &mut [Vec<f32>; 2]) -> bool {
     let clip = &voice.clip;
     let frames = clip.frames();

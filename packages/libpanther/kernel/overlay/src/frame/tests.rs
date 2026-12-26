@@ -24,7 +24,7 @@ fn entrance_and_exit_reach_backend_without_new_ui_frames() {
         vr.backend.overlays[0].texture.as_ref().unwrap().pixel(0, 0),
         [70, 35, 18, 112]
     );
-    // UI の次の描画が届いても、インを最初からやり直さない。
+    // UI の次の描画が届いても、インを最初から再試行しない。
     ov.submit(
         &mut vr.backend,
         0,
@@ -48,7 +48,7 @@ fn entrance_and_exit_reach_backend_without_new_ui_frames() {
         vr.backend.overlays[0].texture.as_ref().unwrap().pixel(0, 0),
         [70, 35, 18, 112]
     );
-    // 閉じた UI から遅れて届く描画は、アウトの絵を上書きしない。
+    // 閉じた UI から遅れて届く描画は、アウトの画像を上書きしない。
     ov.submit(&mut vr.backend, 0, 1, 1, &[255; 4]);
     advance(&mut ov, &mut vr, 0.1);
     assert!(!vr.backend.overlays[0].visible);
@@ -250,7 +250,7 @@ fn veil_darkens_the_space_behind_the_panels_while_its_panel_is_open() {
     step(&mut ov, &mut vr, 0.2);
     assert_eq!(veil(&vr).alpha, VEIL);
     assert!(veil(&vr).visible);
-    // 暗転中に濃さを変更すると、新しい濃さへフェードする。範囲外の値は 0〜1 に収め、非数は既定値に戻す。
+    // 暗転中に濃さを変更すると、新しい濃さへフェードする。範囲外の値は0〜1に収め、非数は既定値に戻す。
     ov.set_veil_opacity(0.8);
     ov.tick(&mut vr);
     step(&mut ov, &mut vr, 0.1);
@@ -332,7 +332,7 @@ fn shown_again_panel_stays_invisible_until_a_new_picture_arrives() {
         assert_eq!(ov.animations.contains_key(&0), animated);
         assert_eq!(ov.panel(0).opacity, if animated { 0.0 } else { 1.0 });
 
-        // 絵が届かなくても、待ち切ったら出す。
+        // 画像が届かなくても、待ち切ったら表示する。
         ov.settle(&mut vr.backend, 0);
         ov.set_hidden(&mut vr.backend, 0, true);
         ov.settle(&mut vr.backend, 0);
@@ -378,7 +378,7 @@ fn failed_external_submit_keeps_waiting_for_a_picture() {
     assert_eq!(ov.panel(0).awaiting, awaiting);
     assert_eq!(vr.backend.overlays[0].alpha, 0.0);
 
-    // 失敗した配信の絵は、次に出し直すときも最後の絵として扱わない。
+    // 失敗したミラーリングの画像は、次に再表示するときも最後の画像として扱わない。
     ov.set_hidden(&mut vr.backend, 0, true);
     ov.set_hidden(&mut vr.backend, 0, false);
     assert!(ov.panel(0).awaiting.is_some());
@@ -417,7 +417,7 @@ fn turning_off_animation_keeps_the_panel_invisible_until_submit() {
     }
 }
 
-/// 外部の画像（ミラーリングの絵）を取り込めなかったら、前の絵の明るさに戻す。
+/// 外部の画像（ミラーリング画像）を取り込めなかったら、前の画像の明るさに戻す。
 #[test]
 fn failed_external_submit_keeps_the_brightness_of_the_last_picture() {
     let (mut vr, mut ov) = setup();

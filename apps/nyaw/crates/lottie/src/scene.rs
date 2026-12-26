@@ -10,7 +10,7 @@ use crate::model::{Blend, Cap, Color, Item, Join, Repeat};
 use crate::modify::{self, Contour, Node as Vertex, ROUND};
 use crate::value::Prop;
 
-/// 1 回の塗りか線。
+/// 1回の塗りか線。
 #[derive(Clone, Debug)]
 pub(crate) struct Op {
     /// [`Scene::paths`] での番号。
@@ -76,7 +76,7 @@ pub(crate) enum Paint {
     },
 }
 
-/// 塗る色。RGBA は 0〜1 で、不透明度を掛けた後。
+/// 塗る色。RGBA は0〜1で、不透明度を掛けた後。
 #[derive(Clone, Debug)]
 pub(crate) enum Brush {
     Solid([f64; 4]),
@@ -140,12 +140,12 @@ impl Brush {
     }
 }
 
-/// グラデーションの色の並び。`values` は、位置と RGB の組が `count` 個と、位置と不透明度の組の並び。
+/// グラデーションの色の並び。`values` は、位置と RGB のペアが `count` 個と、位置と不透明度のペアの並び。
 pub(crate) fn gradient_stops(values: &[f64], count: usize, opacity: f64) -> Vec<(f64, [f64; 4])> {
     let (colors, alphas) = values.split_at(count.saturating_mul(4).min(values.len()));
     let colors = colors.as_chunks::<4>().0;
     let alphas = alphas.as_chunks::<2>().0;
-    /// 位置の順に並んだ組を、`at` で補間する。同じ位置に 2 つあれば、`before` なら先のもの、違えば後のものになる。
+    /// 位置の順に並んだペアを、`at` で補間する。同じ位置に2つあれば、`before` なら先のもの、違えば後のものになる。
     fn sample<const N: usize>(list: &[[f64; N]], at: f64, before: bool) -> Option<[f64; N]> {
         let next = list.partition_point(|s| if before { s[0] < at } else { s[0] <= at });
         let (from, to) = (next.checked_sub(1).map(|n| list[n]), list.get(next));
@@ -164,7 +164,7 @@ pub(crate) fn gradient_stops(values: &[f64], count: usize, opacity: f64) -> Vec<
     at.dedup();
     let mut out = Vec::with_capacity(at.len());
     for at in at {
-        // 色が急に変わる所には、前後の色を 1 つずつ置く
+        // 色が急に変わる所には、前後の色を1つずつ置く
         for before in [true, false] {
             let Some([_, r, g, b]) = sample(colors, at, before) else {
                 continue;
@@ -182,7 +182,7 @@ pub(crate) fn gradient_stops(values: &[f64], count: usize, opacity: f64) -> Vec<
 /// 曲線を折れ線にするときの許容誤差（描く先の座標、ピクセル）。
 const TOLERANCE: f64 = 0.05;
 
-/// 1 つの層で、形を増やす項目が作れる線分と描画の数の上限。描き終わらない数を書いた素材でも、止まるようにする。
+/// 1つの層で、形を増やす項目が作れる線分と描画の数の上限。描き終わらない数を書いた素材でも、止まるようにする。
 const MOST: usize = 1_000_000;
 
 /// 組み立てる途中の数の見積もり。
@@ -290,7 +290,7 @@ fn back_to_front(nodes: &mut [Node]) {
     }
 }
 
-/// 形 1 つ。パスは、それを置いたグループの座標のまま持つ。
+/// 形1つ。パスは、それを置いたグループの座標のまま持つ。
 #[derive(Clone)]
 struct Leaf {
     path: BezPath,
@@ -305,7 +305,7 @@ struct Builder {
 }
 
 impl Builder {
-    /// グループの中身を、手前から順に並べる。2 つ目は、このグループより後ろの項目が使う形の番号。
+    /// グループの内容を、手前から順に並べる。2つ目は、このグループより後ろの項目が使う形の番号。
     fn group(&mut self, items: &[Item], parent: Affine, blend: Blend) -> (Vec<Node>, Vec<usize>) {
         let frame = self.frame;
         let (own, opacity) = items
@@ -479,7 +479,7 @@ impl Builder {
         }
     }
 
-    /// `open` の形を、1 本につなげたものとして切る。
+    /// `open` の形を、1本につなげたものとして切る。
     fn trim_chained(&mut self, open: &[usize], (from, to): (f64, f64)) {
         let lengths: Vec<f64> = (open.iter())
             .map(|n| {
@@ -509,7 +509,7 @@ impl Builder {
         }
     }
 
-    /// ここまでの中身（形の `first` 番目から後ろと、`nodes`）を、写しに置き換える。
+    /// ここまでの内容（形の `first` 番目から後ろと、`nodes`）を、写しに置き換える。
     fn repeat(
         &mut self,
         repeat: &Repeat,
@@ -534,7 +534,7 @@ impl Builder {
             + ops.iter().map(|op| op.paths.len() + 1).sum::<usize>();
         let back = m.inverse();
         for n in 0..count {
-            // 1 つ目は、元の形の置き換えなので、数は増えない
+            // 1つ目は、元の形の置き換えなので、数は増えない
             if n > 0 {
                 let Some(left) = self.left.checked_sub(size) else {
                     break;
@@ -571,7 +571,7 @@ fn wrap(mut nodes: Vec<Node>, opacity: f64, blend: Blend) -> Vec<Node> {
         if opacity >= 1. {
             return nodes;
         }
-        // 1 つだけか、見えないなら、色に掛けるのと同じになる
+        // 1つだけか、見えないなら、色に掛けるのと同じになる
         if opacity <= 0. || matches!(nodes[..], [] | [Node::Paint(_)]) {
             Node::visit(&mut nodes, &mut |op| op.brush.fade(opacity));
             return nodes;
@@ -590,7 +590,7 @@ pub(crate) fn scale(m: Affine) -> f64 {
     m.determinant().abs().sqrt()
 }
 
-/// 形の項目の輪郭。lottie-web と同じ点から始め、時計回りにたどる（トリムの始まりが揃うように）。
+/// 形の項目の輪郭。`lottie-web` と同じ点から始め、時計回りにたどる（トリムの始まりが揃うように）。
 fn outline(item: &Item, frame: f64) -> BezPath {
     let (path, reversed) = match item {
         Item::Path { shape, reversed } => (shape.at(frame).to_bez(), reversed),
@@ -722,7 +722,7 @@ pub(crate) fn trim(path: &BezPath, from: f64, to: f64) -> BezPath {
     if total <= 0. {
         return BezPath::new();
     }
-    // 0〜1 を超えた範囲は、長さの上で 2 つに分けて先頭へ回り込ませる
+    // 0〜1を超えた範囲は、長さの上で2つに分けて先頭へ回り込ませる
     let (a, b) = (from.rem_euclid(1.), from.rem_euclid(1.) + (to - from));
     let mut out = BezPath::new();
     for (lo, hi) in [(a, b.min(1.)), (0., (b - 1.).max(0.))] {

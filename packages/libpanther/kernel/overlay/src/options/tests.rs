@@ -46,7 +46,7 @@ fn scale_multiplies_sizes_and_keeps_centers_and_resolution() {
         .unwrap();
     assert!(ov.panel(later).size.abs_diff_eq(Vec2::new(0.6, 0.3), 1e-6));
     assert!((vr.backend.overlays[later].width_m - 0.6).abs() < 1e-6);
-    // レーザーは実寸の面にヒットする: 等倍では外れる 0.6m 右も、1.5 倍の面（半幅 0.75m）上にある。
+    // レーザーは実寸の面に交差する: 等倍では外れる 0.6m 右も、1.5倍の面（半幅 0.75m）上にある。
     controller(&mut vr, at(0.6, 0.0, 0.0), &[]);
     let events = kinds(&ov.tick(&mut vr));
     assert_eq!(
@@ -66,7 +66,7 @@ fn scale_multiplies_sizes_and_keeps_centers_and_resolution() {
     assert!((vr.backend.overlays[0].width_m - 1.0).abs() < 1e-6);
 }
 
-/// グループ（親子・ナビバー・グラブ基準）は UI スケール変更後も相似を維持（子は同率で離れる）。
+/// グループ（親子・ナビゲーションバー・グラブ基準）は UI スケール変更後も相似を維持（子は同率で離れる）。
 #[test]
 fn scale_keeps_a_group_similar() {
     let (mut vr, mut ov) = with_child(true);
@@ -242,7 +242,7 @@ fn brightness_stacks_on_the_dim_of_a_parent() {
     assert!((vr.backend.overlays[0].tint - (1.0 - STYLE.dim) * 0.5).abs() < 1e-6);
 }
 
-/// ランタイムが明るさを乗算できなければ、画素を暗くして送る。
+/// ランタイムが明るさを乗算できなければ、ピクセルを暗くして送信する。
 #[test]
 fn brightness_darkens_pixels_without_runtime_tint() {
     let (mut vr, mut ov) = setup();
@@ -253,19 +253,19 @@ fn brightness_darkens_pixels_without_runtime_tint() {
     assert_eq!(pixel, [100, 50, 25, 255]);
 }
 
-/// 配信の絵には明るさを掛けず、配信の絵を出している間だけ元の明るさになる。UI の絵に戻れば明るさが掛かる。
+/// ミラーリング画像には明るさを掛けず、ミラーリング画像を表示している間のみ元の明るさになる。UI の画像に戻れば明るさが掛かる。
 #[test]
 fn brightness_spares_streamed_pictures() {
     let (mut vr, mut ov) = setup();
     ov.set_brightness(&mut vr.backend, 0.5);
     ov.submit_owned(&mut vr.backend, 0, 1, 1, vec![255; 4]);
     assert_eq!(vr.backend.overlays[0].tint, 1.0);
-    // 配信をやめて UI の絵（配信元を選ぶ画面など）を出すと、明るさが掛かる。
+    // ミラーリングをやめて UI の画像（キャプチャー元を選ぶ画面など）を表示すると、明るさが掛かる。
     ov.submit(&mut vr.backend, 0, 1, 1, &[255; 4]);
     assert!((vr.backend.overlays[0].tint - 0.5).abs() < 1e-6);
     ov.submit_owned(&mut vr.backend, 0, 1, 1, vec![255; 4]);
     assert_eq!(vr.backend.overlays[0].tint, 1.0);
-    // 配信中に明るさを変えても、配信の絵は元の明るさのまま。
+    // ミラーリング中に明るさを変えても、ミラーリング画像は元の明るさのまま。
     ov.set_brightness(&mut vr.backend, 0.3);
     assert_eq!(vr.backend.overlays[0].tint, 1.0);
 }

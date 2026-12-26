@@ -2,9 +2,9 @@
 
 use std::net::{SocketAddr, UdpSocket};
 
-/// 1 つのメッセージの大きさの上限（バイト。IPv4 の UDP で、分けずに送れる大きさに収める）。
+/// 1つのメッセージの大きさの上限（バイト。IPv4 の UDP で、分けずに送れる大きさに収める）。
 pub const MAX_PACKET: usize = 8 * 1024;
-/// 受け取る 1 つのメッセージの引数の数の上限。
+/// 受け取る1つのメッセージの引数の数の上限。
 pub const MAX_ARGS: usize = 64;
 
 /// OSC の引数。
@@ -14,9 +14,9 @@ pub enum Arg {
     Float(f32),
     Str(String),
     Bool(bool),
-    /// 64 ビットの整数（`h`。受け取るときだけ）。
+    /// 64ビットの整数（`h`。受け取るときだけ）。
     Long(i64),
-    /// 64 ビットの浮動小数点数（`d`。受け取るときだけ）。
+    /// 64ビットの浮動小数点数（`d`。受け取るときだけ）。
     Double(f64),
 }
 
@@ -62,7 +62,7 @@ pub fn encode(address: &str, args: &[Arg]) -> Result<Vec<u8>, String> {
     Ok(out)
 }
 
-/// OSC の文字列: NUL で終え、4 バイトの境目まで NUL で埋める。
+/// OSC の文字列: NUL で終え、4バイトの境目まで NUL で埋める。
 fn string(out: &mut Vec<u8>, s: &str) {
     out.extend(s.as_bytes());
     out.extend(std::iter::repeat_n(0, 4 - s.len() % 4));
@@ -106,7 +106,7 @@ fn unpack(packet: &[u8], depth: usize, out: &mut Vec<(String, Vec<Arg>)>) {
         }
         return;
     }
-    // 受け取るときも、1 つのメッセージは送るときと同じ上限まで。
+    // 受け取るときも、1つのメッセージは送るときと同じ上限まで。
     if packet.len() > MAX_PACKET {
         return;
     }
@@ -128,7 +128,7 @@ fn message(packet: &[u8]) -> Option<(String, Vec<Arg>)> {
         // 種類の並びが無い古い形は、引数なしとして読む。
         _ => ",".to_string(),
     };
-    // 受け取るときは、引数を 64 個までにする（真偽値は 1 バイトで書けるので、大きさの上限だけでは数を抑えられない）。
+    // 受け取るときは、引数を64個までにする（真偽値は1バイトで書けるので、大きさの上限だけでは数を抑えられない）。
     if tags.len() > 1 + MAX_ARGS {
         return None;
     }
@@ -157,7 +157,7 @@ fn message(packet: &[u8]) -> Option<(String, Vec<Arg>)> {
     Some((address, args))
 }
 
-/// OSC の文字列（NUL で終わり、4 バイトの境目まで埋めたもの）と、その後ろ。
+/// OSC の文字列（NUL で終わり、4バイトの境目まで埋めたもの）と、その後ろ。
 fn read_string(bytes: &[u8]) -> Option<(String, &[u8])> {
     let end = bytes.iter().position(|&b| b == 0)?;
     let s = std::str::from_utf8(&bytes[..end]).ok()?.to_string();

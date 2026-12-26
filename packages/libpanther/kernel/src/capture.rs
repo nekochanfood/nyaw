@@ -5,7 +5,7 @@ use subsystems::vr::{EyeView, MirrorImage, Pose, Vec2, Vec3};
 /// 枠の中を写し取った結果。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Capture {
-    /// 枠の中の絵（RGBA8）。
+    /// 枠の中の画像（RGBA8）。
     Image(MirrorImage),
     /// このランタイムでは写し取れない。
     Unavailable,
@@ -13,7 +13,7 @@ pub enum Capture {
     Failed(String),
 }
 
-/// キャンセル時は受信側だけを捨て、次の撮影に古い結果を渡さない。
+/// キャンセル時は受信側のみを破棄し、次の取得に古い結果を渡さない。
 pub(super) fn begin(
     backend: &mut dyn subsystems::vr::VrBackend,
     head: Pose,
@@ -48,10 +48,10 @@ pub(super) fn begin(
     Ok(rx)
 }
 
-/// 渡す絵の一辺の上限（画素。大きな枠は縮めて、QR コードを読む時間を抑える）。
+/// 渡す画像の一辺の上限（ピクセル。大きな枠は縮小して、QR コードを読む時間を抑える）。
 const MAX_SIDE: u32 = 2048;
 
-/// 目に投影した枠: 囲む範囲（絵の幅と高さに対する割合。左、上、右、下。絵の外は詰める）と、四隅の位置（同じ割合）。
+/// 目に投影した枠: 囲む範囲（画像の幅と高さに対する割合。左、上、右、下。画像の外は詰める）と、四隅の位置（同じ割合）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Projected {
     pub region: [f32; 4],
@@ -59,7 +59,7 @@ pub struct Projected {
 }
 
 /// 目 `view`（頭の姿勢が `head`）から見た空間の点 `corners`（枠の周りの順）を投影する。どれかの点が目の後ろに
-/// あるか、範囲が絵の外なら `None`。
+/// あるか、範囲が画像の外なら `None`。
 pub fn project(head: Pose, view: &EyeView, corners: &[Vec3]) -> Option<Projected> {
     let to_eye = (head * view.to_head).inverse();
     let (mut x0, mut y0, mut x1, mut y1) = (f32::MAX, f32::MAX, f32::MIN, f32::MIN);
@@ -69,7 +69,7 @@ pub fn project(head: Pose, view: &EyeView, corners: &[Vec3]) -> Option<Projected
         if q.z >= -1e-4 {
             return None;
         }
-        // 正接に直してから、投影の端の正接で割合へ（右と上が正、絵は上の行から）。
+        // 正接に直してから、投影の端の正接で割合へ（右と上が正、画像は上の行から）。
         let (tx, ty) = (q.x / -q.z, q.y / -q.z);
         let u = (tx - view.left) / (view.right - view.left);
         let v = (view.up - ty) / (view.up - view.down);
@@ -83,8 +83,8 @@ pub fn project(head: Pose, view: &EyeView, corners: &[Vec3]) -> Option<Projected
     })
 }
 
-/// 範囲 `region`（画素の境に合わせて実際に読んだ範囲）の絵 `image` のうち、投影した枠 `corners`（凸の四角形）の外を白く塗る（範囲は四角形を囲む
-/// 長方形なので、枠の線の外に見えていた QR コードを読まないため）。
+/// 範囲 `region`（ピクセル境界に合わせて実際に読んだ範囲）の画像 `image` のうち、投影した枠 `corners`（凸四角形）の外を白く塗る（範囲は四角形を囲む
+/// 長方形なので、枠線の外に見えていた QR コードを読まないため）。
 pub fn mask(image: &mut MirrorImage, region: [f32; 4], corners: &[Vec2]) {
     let (w, h) = (image.width as f32, image.height as f32);
     let to_px = |p: Vec2| {
@@ -118,7 +118,7 @@ pub fn mask(image: &mut MirrorImage, region: [f32; 4], corners: &[Vec2]) {
     }
 }
 
-/// 一辺が [`MAX_SIDE`] を超える絵を、縦横比を保って縮める（縮めた画素の中心に当たる画素を拾う）。
+/// 一辺が [`MAX_SIDE`] を超える画像を、縦横比を保って縮小する（縮小後ピクセルの中心に当たるピクセルを拾う）。
 pub fn shrink(image: MirrorImage) -> MirrorImage {
     let longest = image.width.max(image.height);
     if longest <= MAX_SIDE {
@@ -147,7 +147,7 @@ pub fn shrink(image: MirrorImage) -> MirrorImage {
 mod tests {
     use super::*;
 
-    /// 正面の視野 90 度（正接 ±1）、頭と目が原点の目で、正面 1m の ±0.5m の四角は、絵の中央の半分の範囲になる。
+    /// 正面の視野90度（正接 ±1）、頭と目が原点の目で、正面 1m の ±0.5m の四角は、画像の中央の半分の範囲になる。
     #[test]
     fn projects_the_frame() {
         let view = EyeView {
@@ -174,7 +174,7 @@ mod tests {
         };
         let projected = project(Pose::IDENTITY, &asymmetric, &corners).unwrap();
         assert_eq!(projected.region, [0.25, 0.125, 0.75, 0.625]);
-        // 絵の外へはみ出す分は詰める。
+        // 画像の外へはみ出す分は詰める。
         let wide = [Vec3::new(-2.0, 0.5, -1.0), Vec3::new(0.0, -0.5, -1.0)];
         let wide = project(Pose::IDENTITY, &view, &wide).unwrap();
         assert_eq!(wide.region, [0.0, 0.25, 0.5, 0.75]);
@@ -245,12 +245,12 @@ mod tests {
         assert_eq!(px(5, 5), 0);
     }
 
-    /// 大きな絵は、右端と下端まで含めて縮める。
+    /// 大きな画像は、右端と下端まで含めて縮小する。
     #[test]
     fn shrinks_the_whole_image() {
         let (w, h) = (4096u32, 1024u32);
         let mut rgba = vec![0u8; (w * h * 4) as usize];
-        // 右下の画素に印を付ける。
+        // 右下のピクセルにマーカーを付ける。
         let i = (((h - 1) * w + (w - 1)) * 4) as usize;
         rgba[i..i + 4].copy_from_slice(&[255, 0, 0, 255]);
         let out = shrink(MirrorImage {

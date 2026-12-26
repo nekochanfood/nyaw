@@ -8,8 +8,9 @@ import { reducedMotion } from "@/motion/reducedMotion";
 let cancel = () => {};
 
 /**
- * About ページのコードと舞台の絵を、ランディングページが落ち着いてから手の空いたときに用意する。押してから用意すると、
- * カードがパネルに変わる動きに読み込みと展開が重なる。ページを離れたら手放す。通信量を減らす設定と、動きを減らす設定では用意しない
+ * About ページのコードとステージ画像を、ランディングページの初期読み込み完了後のアイドル時に事前読み込みする。
+ * クリック後に読み込みを始めると、カードからパネルへの変形アニメーションに読み込みとデコードが重なるため。
+ * ページ離脱時に解放する。データ節約モードやアニメーション軽減設定時は事前読み込みを行わない
  */
 export function usePrepareAbout(locale: string, pending: boolean) {
   const router = useRouter();
@@ -39,8 +40,8 @@ export function usePrepareAbout(locale: string, pending: boolean) {
 }
 
 /**
- * ランディングページから About 以外へ出始めたら、用意をやめる。読み込みと展開が重なると、WebKit ではページを出る動きが
- * 1 秒ほど止まる
+ * ランディングページから About 以外のページへ遷移開始したら事前読み込みを中断する。
+ * 読み込みとデコードが重なると、WebKit では離脱トランジションが1秒ほど停止するため
  */
 export function stopPreparingAbout() {
   cancel();

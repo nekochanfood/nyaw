@@ -1,6 +1,6 @@
 //! 見た目の確認用: ナビゲーションバーのタイトルを押せる Ghost ボタンにした状態（`PanelSpec::title_menu`）を、
 //! ダーク・ライトの両方で実 GPU で描画し、`target/tmp/look-nav-title-<タイトル>-<テーマ>-<状態>.bmp` に書き出す。
-//! 通常は背景がなく、ホバーすると背景が付く（押せないタイトルは変わらない）ことを、休止とホバーの差で確かめる。
+//! 通常は背景がなく、ホバーすると背景が付く（押せないタイトルは変わらない）ことを、休止とホバーの差で確認する。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -20,12 +20,12 @@ impl Render for Blank {
     }
 }
 
-/// 休止とホバーで、これだけ以上の画素が変わるボタン（ホバーで背景が付く）。
+/// 休止とホバーで、これだけ以上のピクセルが変わるボタン（ホバーで背景が付く）。
 const HOVER_PIXELS: usize = 1500;
 
 /// タイトルの左にある「…」ボタンの分（ボタンと間隔）。タイトルはその右から始まる。
 const LEADING: f32 = design::components::BUTTON_HEIGHT + design::spacing::SM;
-/// タイトルのボタンの中でポインタを置く点（画素）と、背景の色を読む点（文字より左で、ボタンの丸みの内側）。
+/// タイトルのボタンの中でポインターを置く点（ピクセル）と、背景の色を読む点（文字より左で、ボタンの丸みの内側）。
 const TITLE_AT: (f32, f32) = (70.0 + LEADING, 0.0);
 const TITLE_BG_AT: f32 = 44.0 + LEADING;
 /// 「…」ボタンの背景の色を読む点の、ボタンの中心からの距離（記号を避ける）。
@@ -38,7 +38,7 @@ const TEXT_AT: f32 = design::components::PANEL_MARGIN
 /// 短いタイトル（`Display 1`）の文字の幅より小さい値。
 const TEXT_MIN_WIDTH: f32 = 60.0;
 
-/// 「…」ボタンの中心の水平位置（画素）。バーの左端。
+/// 「…」ボタンの中心の水平位置（ピクセル）。バーの左端。
 fn more_at() -> f32 {
     use design::{components::BUTTON_HEIGHT, components::PANEL_MARGIN, spacing};
     PANEL_MARGIN + spacing::SM + BUTTON_HEIGHT / 2.0
@@ -104,7 +104,7 @@ pub fn main() {
                             cx.background_executor()
                                 .timer(Duration::from_millis(150))
                                 .await;
-                            // タイトルの上（左端のボタンの中）、または「…」ボタンの上にポインタを置く。休止は外す。
+                            // タイトルの上（左端のボタンの中）、または「…」ボタンの上にポインターを置く。休止は外す。
                             let at = match state {
                                 "hover" => point(px(TITLE_AT.0), px(res.1 as f32 / 2.0)),
                                 "more" => point(px(more_at()), px(res.1 as f32 / 2.0)),

@@ -21,11 +21,11 @@ const SIZES: [(f32, &str); 3] = [
     (160.0, "lottie-size-160"),
     (256.0, "lottie-size-256"),
 ];
-/// 一覧の列の数、1 件の絵の大きさ（px）と、行の高さ（px）。
+/// 一覧の列の数、1件の画像の大きさ（px）と、行の高さ（px）。
 const COLUMNS: usize = 10;
 const THUMB: f32 = 80.0;
 const ROW: f32 = 128.0;
-/// 並べて再生する画面と一覧の、絵を差し替える頻度（1 秒あたり）。一覧は小さい絵が 70 個ほど並ぶので、半分に抑える。
+/// 並べて再生する画面と一覧の、画像を差し替える頻度（1秒あたり）。一覧は小さい画像が70個ほど並ぶので、半分に抑える。
 const FRAME_RATE: f64 = 60.0;
 const CATALOG_RATE: f64 = 30.0;
 /// この時間描かれなかったら、見えていないとみなして再生を止める。
@@ -46,32 +46,32 @@ enum Load {
     Failed(SharedString),
 }
 
-/// 並べた 1 つ。
+/// 並べた1つ。
 struct Sprite {
     code: SharedString,
-    /// 再生を始めるときのずれ（秒）。同じ絵を並べても、同じフレームばかりにならないようにする。
+    /// 再生を始めるときのオフセット（秒）。同じ画像を並べても、同じフレームばかりにならないようにする。
     phase: f64,
 }
 
-/// 絵を出す場所。
+/// 画像を出す場所。
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 enum Slot {
     Stage(usize),
     Catalog(SharedString),
 }
 
-/// 1 秒ごとに測り直す、再生の実績。
+/// 1秒ごとに計測し直す、再生の実績。
 #[derive(Clone, Copy, Default)]
 struct Rate {
     fps: f64,
-    /// 1 フレーム分の絵を全部描くのにかかった時間（ミリ秒）。
+    /// 1フレーム分の画像を全部描画するのにかかった時間（ミリ秒）。
     draw_ms: f64,
 }
 
 /// Lottie の検証画面（`lottie-test`）。
 ///
-/// 1 フレームごとに、見える絵を全部バックグラウンドスレッドで並列に描き、揃ったらまとめて差し替える。並べて再生する画面は、
-/// 負荷を測るため毎回描く。一覧は、一度描いたフレームを覚えておき、2 周目からは描かない。
+/// 1フレームごとに、見える画像を全部バックグラウンドスレッドで並列に描画し、揃ったらまとめて差し替える。並べて再生する画面は、
+/// 負荷を計測するため毎回描画する。一覧は、一度描画したフレームを保持しておき、2周目からは描画しない。
 pub struct LottieTest {
     pub stack: Vec<LottiePage>,
     sprites: Vec<Sprite>,
@@ -81,8 +81,8 @@ pub struct LottieTest {
     /// 一覧で見えている行。
     visible: Range<usize>,
     images: HashMap<Slot, Arc<RenderImage>>,
-    /// 一覧で見えている絵文字の、描いたフレーム（1 周分。まだ描いていない所は `None`）。
-    // ponytail: 1 個で 2 MB ほど（80 px、2.4 秒）、GPU にも同じだけ使う。見えている分だけに限っている
+    /// 一覧で見えている絵文字の、描画したフレーム（1周分。まだ描画していない所は `None`）。
+    // ponytail: 1個で2MB ほど（80px、2.4秒）、GPU にも同じだけ使う。見えている分だけに限っている
     loops: HashMap<SharedString, Vec<Option<Arc<RenderImage>>>>,
     rendering: bool,
     /// 再生の時計の始まり。
@@ -156,7 +156,7 @@ impl LottieTest {
         &entries[at(self.visible.start)..at(self.visible.end)]
     }
 
-    /// いま見せる絵の、場所、絵文字、再生のずれ（秒）、大きさ（px）。
+    /// いま見せる画像の、場所、絵文字、再生のオフセット（秒）、大きさ（px）。
     fn wanted(&self) -> Vec<(Slot, SharedString, f64, f32)> {
         match self.top() {
             LottiePage::Stage => (self.sprites.iter().enumerate())
@@ -171,8 +171,8 @@ impl LottieTest {
         }
     }
 
-    /// 見せる絵のうち、まだ読んでいないものを読み始める。
-    // ponytail: 読んだアニメーションは、画面を閉じるまで手放さない。全件を見るとメモリーが数百 MB になるなら、見えない
+    /// 見せる画像のうち、まだ読んでいないものを読み始める。
+    // ponytail: 読んだアニメーションは、画面を閉じるまで解放しない。全件を見るとメモリーが数百 MB になるなら、見えない
     // ものから捨てる
     fn load_wanted(
         &mut self,
@@ -206,14 +206,14 @@ impl LottieTest {
         }
     }
 
-    /// 描画のたびに呼ぶ。次のフレームの絵を先に描き、その時刻になってから差し替える。
+    /// 描画のたびに呼ぶ。次のフレームの画像を先に描画し、その時刻になってから差し替える。
     fn tick(&mut self, window: WindowId, scale: f32, cx: &mut Context<Self>) {
         let wanted = self.wanted();
         self.load_wanted(&wanted, window, cx);
         if self.rendering {
             return;
         }
-        // 動きを止めているときは、まだ絵のない所だけを描く
+        // 動きを止めているときは、まだ画像のない所だけを描画する
         let animated = drive::animated(cx);
         let now = drive::now();
         let elapsed = now.saturating_duration_since(self.epoch).as_secs_f64();
@@ -291,7 +291,7 @@ impl LottieTest {
                 }
                 cx.notify();
                 drive::redraw(window, cx);
-                // 描き直しを待たずに続きを描く（待つと、周期が表示周期の整数倍に切り上がる）
+                // 再描画を待たずに続きを描画する（待つと、周期が表示周期の整数倍に切り上がる）
                 if animated && drive::now().saturating_duration_since(v.seen) < UNSEEN {
                     v.tick(window, scale, cx);
                 }
@@ -300,7 +300,7 @@ impl LottieTest {
         .detach();
     }
 
-    /// 描けた絵を差し替え、もう見せない絵を手放す。
+    /// 描画できた画像を差し替え、もう見せない画像を解放する。
     fn show(&mut self, images: Vec<(Slot, Option<Arc<RenderImage>>)>) {
         for (slot, image) in images {
             if let Some(image) = image {
@@ -339,7 +339,7 @@ impl LottieTest {
         }
     }
 
-    /// 絵か、まだ描けていない理由。
+    /// 画像か、まだ描画できていない理由。
     fn picture(&self, slot: &Slot, code: &str, size: f32, theme: &Theme) -> Div {
         let tile = div().size(px(size)).flex_none().overflow_hidden();
         if let Some(image) = self.images.get(slot) {
@@ -482,7 +482,7 @@ impl LottieTest {
         .child(components::scrollbars(&theme, "lottie-list-bars", &bars))
     }
 
-    /// 一覧の 1 行。押した絵文字を、並べて再生する画面に足す。
+    /// 一覧の1行。押した絵文字を、並べて再生する画面に足す。
     fn catalog_row(this: &gpui::Entity<Self>, row: usize, cx: &mut App) -> Div {
         let theme = Theme::current(cx);
         let v = this.read(cx);
@@ -522,10 +522,10 @@ impl LottieTest {
     }
 }
 
-/// 1 周を `rate` で再生するときのフレームの数。
+/// 1周を `rate` で再生するときのフレームの数。
 fn loop_length(anim: &Animation, rate: f64) -> usize {
     let seconds = (anim.out_point - anim.in_point) / anim.frame_rate;
-    // 壊れた素材で数え切れないほど長くならないよう、1 分までにする
+    // 壊れた素材で数え切れないほど長くならないよう、1分までにする
     (seconds * rate).round().clamp(1.0, 60.0 * rate) as usize
 }
 

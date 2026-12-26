@@ -76,7 +76,7 @@ impl Field {
         self.focus() == other.focus()
     }
 
-    /// 入力欄のあるウィンドウを描き直す。
+    /// 入力欄のあるウィンドウを再描画する。
     fn refresh(&self, cx: &mut App) {
         if let Place::Window(window, _) = self.place {
             let _ = cx.update_window(window, |_, window, _| window.refresh());
@@ -84,7 +84,7 @@ impl Field {
     }
 }
 
-/// 結果を待っている依頼の番号と、打鍵ならその入力（候補の選択では `None`）。
+/// 結果を待っている要求の番号と、キー入力ならその入力（候補の選択では `None`）。
 type Pending = VecDeque<(u64, Option<KeyboardInput>)>;
 
 #[derive(Default)]
@@ -100,15 +100,15 @@ struct Composer {
     /// 入力を始めるたびに増やす番号。違う番号の結果は、前の入力のものなので捨てる。
     session: u64,
     serial: u64,
-    /// エンジンに渡して、まだ結果の届いていない打鍵と候補の選択。
+    /// エンジンに渡して、まだ結果の届いていないキー入力と候補の選択。
     pending: Pending,
     state: State,
     /// 入力モード。使っているエンジンにモードが無ければ `None`。
     mode: Option<Mode>,
-    /// 終えた入力のうち、まだ結果の届いていない依頼があるもの。
+    /// 終えた入力のうち、まだ結果の届いていない要求があるもの。
     leaving: Vec<Leaving>,
     forget_failed: bool,
-    /// 設定の画面を開いている変換エンジンの設定（エンジンごとに、最後に届いたもの）。設定の画面が 2 つ開いていても、
+    /// 設定の画面を開いている変換エンジンの設定（エンジンごとに、最後に届いたもの）。設定の画面が2つ開いていても、
     /// 後に開いた画面の結果が、先の画面のエンジンの結果を消さない。
     settings: HashMap<String, Settings>,
     /// 送った設定の問い合わせと変更のうち、結果がまだ届いていないものの数。
@@ -118,7 +118,7 @@ struct Composer {
     settings_answered: u64,
     /// 結果を残しておく変更の番号（[`edit_engine`] が返す）と、届いた結果。後の変更の結果で上書きされない。
     kept: Option<(u64, Option<Settings>)>,
-    /// 閉じる画面の欄へ入れるもののうち、その画面を描き直している最中で入れられなかったもの。[`closed_in`] で入れる。
+    /// 閉じる画面の欄へ入れるもののうち、その画面を再描画している最中で入れられなかったもの。[`closed_in`] で入れる。
     closed: Vec<Leaving>,
     /// 入力欄のカーソルの点滅の起点。フォーカス先・文字列・位置が変わると頭に戻す（打っている間は消えない）。欄を離れたら
     /// 捨て、戻ったときも頭から点滅させる。
@@ -131,7 +131,7 @@ struct Blink {
     text: String,
     at: usize,
     since: Instant,
-    /// 最後にこの欄のカーソルを描いた時刻。点滅の 1 周期より前なら、その間は欄を離れていたので起点を使わない。
+    /// 最後にこの欄のカーソルを描画した時刻。点滅の1周期より前なら、その間は欄を離れていたので起点を使わない。
     seen: Instant,
 }
 
@@ -142,15 +142,15 @@ struct Leaving {
     field: Field,
     pending: Pending,
     state: State,
-    /// 終えた後に、変換せずに同じ欄へ打った打鍵。打った順に入るように、結果が揃ってから押す。
+    /// 終えた後に、変換せずに同じ欄へ入力したキー入力。入力した順に入るように、結果が揃ってから押す。
     after: Vec<KeyboardInput>,
 }
 
-/// 結果 `update` の依頼までを、待っている依頼から除く。使われなかった打鍵があれば返す。
+/// 結果 `update` の要求までを、待っている要求から除く。使われなかったキー入力があれば返す。
 fn answered(pending: &mut Pending, update: &Update) -> Option<KeyboardInput> {
     let at = pending.iter().position(|(s, _)| Some(*s) == update.unused);
     let unused = at.and_then(|i| pending.remove(i)?.1);
-    // 結果は依頼した順に届く。
+    // 結果は要求した順に届く。
     pending.retain(|(s, _)| update.serial.is_none_or(|serial| *s > serial));
     unused
 }
@@ -189,7 +189,7 @@ pub fn forget_learned(cx: &mut App) {
     restart_with(Command::Forget, cx);
 }
 
-/// エンジンを使うのをやめさせる依頼 `command` を送る。打っている入力欄があれば、確定してから変換を始め直す。
+/// エンジンを使うのをやめさせる要求 `command` を送る。入力中の入力欄があれば、確定してから変換を始め直す。
 fn restart_with(command: Command, cx: &mut App) {
     let field = cx.default_global::<Composer>().field.clone();
     finish(cx);
@@ -225,10 +225,10 @@ pub fn edit_engine(engine: String, edit: Edit, cx: &mut App) -> u64 {
     composer.settings_sent
 }
 
-/// 番号 `edit` の変更（[`edit_engine`]）の結果を、後の変更の結果とは別に残す。残すのは最後に頼んだ 1 つだけ。
+/// 番号 `edit` の変更（[`edit_engine`]）の結果を、後の変更の結果とは別に残す。残すのは最後に要求した1つだけ。
 pub fn keep_engine_answer(edit: u64, cx: &mut App) {
     let composer = cx.default_global::<Composer>();
-    // 結果が先に届いていることは無い（同じ処理の中で、届いた結果を受け取るより前に頼む）。
+    // 結果が先に届いていることは無い（同じ処理の中で、届いた結果を受け取るより前に要求する）。
     composer.kept = (edit > composer.settings_answered).then_some((edit, None));
 }
 
@@ -238,7 +238,7 @@ pub fn engine_answer(edit: u64, cx: &App) -> Option<&Settings> {
     answer.as_ref().filter(|_| *kept == edit)
 }
 
-/// 番号 `edit` の変更（[`edit_engine`]）の結果が届いた。結果は頼んだ順に届く。
+/// 番号 `edit` の変更（[`edit_engine`]）の結果が届いた。結果は要求した順に届く。
 pub fn engine_answered(edit: u64, cx: &App) -> bool {
     cx.try_global::<Composer>()
         .is_none_or(|c| c.settings_answered >= edit)
@@ -250,14 +250,14 @@ pub fn engine_settings_settled(cx: &App) -> bool {
         .is_none_or(|c| c.settings_waiting == 0)
 }
 
-/// 入力欄の文字列がまだ決まっていない（変換中の文字列か、結果を待っている打鍵がある）。
+/// 入力欄の文字列がまだ決まっていない（変換中の文字列か、結果を待っているキー入力がある）。
 pub fn composing(cx: &App) -> bool {
     cx.try_global::<Composer>().is_some_and(|c| {
         !c.state.preedit.is_empty() || !c.pending.is_empty() || !c.leaving.is_empty()
     })
 }
 
-/// 送った打鍵か候補の選択の結果を、まだ待っている（待っている間は、候補を押しても選ばない）。
+/// 送ったキー入力か候補の選択の結果を、まだ待っている（待っている間は、候補を押しても選ばない）。
 pub fn awaiting(cx: &App) -> bool {
     cx.try_global::<Composer>()
         .is_some_and(|c| !c.pending.is_empty())
@@ -273,7 +273,7 @@ pub fn candidates(cx: &App) -> Vec<String> {
     state(cx).map_or_else(Vec::new, |s| s.candidates.clone())
 }
 
-/// 変換の状態（候補欄と、変換を確かめる試験が読む）。
+/// 変換の状態（候補欄と、変換を確認するテストが読む）。
 pub fn state(cx: &App) -> Option<&State> {
     cx.try_global::<Composer>().map(|c| &c.state)
 }
@@ -306,7 +306,7 @@ pub(super) fn sign(cx: &App) -> Option<Sign> {
 }
 
 /// 今の入力のモード。変換しないキーボードと、モードの無いエンジンでは `None`。OS の入力欄を離れた
-/// ときも、変換中でなければ `None`（次の打鍵はエンジンに渡らない）。
+/// ときも、変換中でなければ `None`（次のキー入力はエンジンに渡らない）。
 pub(super) fn mode(cx: &App) -> Option<Mode> {
     let composer = cx.try_global::<Composer>()?;
     let left = composer.field.as_ref().is_some_and(Field::is_os) && !os::converts(cx);
@@ -317,7 +317,7 @@ pub(super) fn mode(cx: &App) -> Option<Mode> {
         .and(composer.mode)
 }
 
-/// 入力欄 `field` を選んだ。変換中の欄を選びなおしたときは、変換を続ける（結果を待っている打鍵があるときも）。
+/// 入力欄 `field` を選んだ。変換中の欄を選びなおしたときは、変換を続ける（結果を待っているキー入力があるときも）。
 pub(super) fn focus(field: Field, cx: &mut App) {
     let composer = cx.default_global::<Composer>();
     let current = composer.field.as_ref();
@@ -383,7 +383,7 @@ pub(super) fn switched(cx: &mut App) {
     follow(cx);
 }
 
-/// 入力を終える。変換中の文字列は、打っていた入力欄へそのまま入れる（欄が無くなっていれば捨てる）。結果を待っている打鍵が
+/// 入力を終える。変換中の文字列は、打っていた入力欄へそのまま入れる（欄が無くなっていれば捨てる）。結果を待っているキー入力が
 /// あれば、届いてから入れる（[`Leaving`]）。
 pub(super) fn finish(cx: &mut App) {
     end(false, cx);
@@ -407,7 +407,7 @@ fn end(closing: bool, cx: &mut App) {
     let mut pending = std::mem::take(&mut composer.pending);
     let text = state.text();
     if composer.engine.take().is_some() {
-        // 変換中なら、エンジンが後から変えた結果（打鍵の結果とは別に届く）が、まだ届いていないことがある。入力を終えたと
+        // 変換中なら、エンジンが後から変えた結果（キー入力の結果とは別に届く）が、まだ届いていないことがある。入力を終えたと
         // エンジンが答えるまで待ち、その前に届いた結果を元の欄へ入れる。
         composer.serial += 1;
         let serial = composer.serial;
@@ -448,7 +448,7 @@ fn end(closing: bool, cx: &mut App) {
     }
 }
 
-/// 入力を終えた欄を描き直す（カーソルと変換中の文字列を消す）。
+/// 入力を終えた欄を再描画する（カーソルと変換中の文字列を消す）。
 fn refresh_field(field: &Field, cx: &mut App) {
     panels::redraw(field.panel, cx);
     let field = field.clone();
@@ -493,7 +493,7 @@ pub(super) fn press(field: &Field, input: KeyboardInput, cx: &mut App) -> Result
     Ok(())
 }
 
-/// 打鍵の keysym。文字の出るキーは、打った文字（デッドキーの合成の結果を含む）にする。
+/// キー入力の keysym。文字の出るキーは、入力した文字（デッドキーの合成の結果を含む）にする。
 fn keysym_of(stroke: &Stroke) -> Option<u32> {
     let mut text = stroke.text.chars();
     match (text.next(), text.next()) {
@@ -502,8 +502,8 @@ fn keysym_of(stroke: &Stroke) -> Option<u32> {
     }
 }
 
-/// 候補を選ぶ。`candidate` は、押したボタンが表示していた候補。結果を待っている依頼があるか、今の一覧の同じ位置が別の候補なら、
-/// 見えていた一覧は古いので選ばない。ワーカーも、届いた時点の一覧で同じように確かめる。選んだかを返す。
+/// 候補を選ぶ。`candidate` は、押したボタンが表示していた候補。結果を待っている要求があるか、今の一覧の同じ位置が別の候補なら、
+/// 見えていた一覧は古いので選ばない。ワーカーも、届いた時点の一覧で同じように確認する。選んだかを返す。
 pub(super) fn select(index: usize, candidate: String, cx: &mut App) -> bool {
     let composer = cx.default_global::<Composer>();
     if !composer.pending.is_empty() || composer.state.candidates.get(index) != Some(&candidate) {
@@ -533,7 +533,7 @@ pub fn event(event: Event, cx: &mut App) {
     let update = match event {
         Event::Engines(engines) => {
             cx.default_global::<Composer>().engines = Some(engines.into());
-            // 一覧を出している画面（設定、地球儀の一覧）を描き直す。
+            // 一覧を出している画面（設定、地球儀の一覧）を再描画する。
             cx.refresh_windows();
             return;
         }
@@ -593,11 +593,11 @@ pub fn event(event: Event, cx: &mut App) {
     for panel in keyboard.into_iter().chain([field.panel]) {
         panels::redraw(panel, cx);
     }
-    // 入力欄がキャッシュした子のビューにあっても、変換中の文字列を描き直す。
+    // 入力欄がキャッシュした子のビューにあっても、変換中の文字列を再描画する。
     field.refresh(cx);
 }
 
-/// 画面 `panel` が閉じる。その画面の欄で結果を待っている入力は、待たずに今の文字列を入れ、後に打った打鍵も押す（閉じた後では
+/// 画面 `panel` が閉じる。その画面の欄で結果を待っている入力は、待たずに今の文字列を入れ、後に行ったキー入力も押す（閉じた後では
 /// 入れられないので、閉じる前に打った Enter などを失わないようにする）。後から届く結果は捨てる。
 pub(super) fn closing(panel: PanelId, cx: &mut App) {
     let Some(composer) = cx.try_global::<Composer>() else {
@@ -620,13 +620,13 @@ pub(super) fn closing(panel: PanelId, cx: &mut App) {
             os::deliver(leaving.state.text() + &typed, cx);
             continue;
         };
-        // 画面を閉じたことは、その画面を描き直している最中にも分かる。そのときはウィンドウを借りられないので、同じ描き直しの
+        // 画面を閉じたことは、その画面を再描画している最中にも分かる。そのときはウィンドウを借りられないので、同じ再描画の
         // 中で閉じる前に [`closed_in`] で入れる。
         let mut waiting = Some(leaving);
         let _ = cx.update_window(window, |_, window, cx| {
             deliver(waiting.take().unwrap(), window, cx)
         });
-        // 借りられないのが、ウィンドウがもう無いからなら、描き直しも来ないので残さない。
+        // 借りられないのが、ウィンドウがもう無いからなら、再描画も来ないので残さない。
         if let Some(leaving) = waiting
             && cx.windows().contains(&window)
         {
@@ -636,7 +636,7 @@ pub(super) fn closing(panel: PanelId, cx: &mut App) {
     os::release(cx);
 }
 
-/// 画面 `panel` を描き直す途中で、閉じる画面の欄へまだ入れていないものを、ウィンドウ `window` で入れる。
+/// 画面 `panel` を再描画する途中で、閉じる画面の欄へまだ入れていないものを、ウィンドウ `window` で入れる。
 pub(super) fn closed_in(panel: PanelId, window: &mut Window, cx: &mut App) {
     let Some(composer) = cx.try_global::<Composer>() else {
         return;
@@ -654,7 +654,7 @@ pub(super) fn closed_in(panel: PanelId, window: &mut Window, cx: &mut App) {
     }
 }
 
-/// 閉じる画面の欄へ、終えた入力の今の文字列と、後に打った打鍵を入れる。
+/// 閉じる画面の欄へ、終えた入力の今の文字列と、後に行ったキー入力を入れる。
 fn deliver(leaving: Leaving, window: &mut Window, cx: &mut App) {
     let text = leaving.state.text();
     if !text.is_empty() {
@@ -714,7 +714,7 @@ fn leaving_event(i: usize, update: Update, cx: &mut App) {
     for input in after {
         press(input, cx);
     }
-    // 入力を終えた欄は、確定した字が無くても描き直す（変換中かどうかで変わる表示がある。辞書の「登録」など）。
+    // 入力を終えた欄は、確定した字が無くても再描画する（変換中かどうかで変わる表示がある。辞書の「登録」など）。
     if done {
         field.refresh(cx);
         os::release(cx);
@@ -735,7 +735,7 @@ fn has_focus(field: &Field, cx: &mut App) -> Result<bool, String> {
     .map_err(|e| e.to_string())
 }
 
-/// 打鍵を、入力欄のキーの押下にする。
+/// キー入力を、入力欄のキー押下にする。
 fn type_stroke(field: &Field, input: KeyboardInput, cx: &mut App) -> Result<(), String> {
     let Place::Window(window, focus) = &field.place else {
         os::type_input(field.panel, input, cx);
@@ -771,7 +771,7 @@ fn insert(field: &Field, text: String, cx: &mut App) -> Result<(), String> {
     dispatch_to(field, key, true, cx)
 }
 
-/// 入力欄が画面から消えた（プラグインが欄を取り除いたなど）。消えた欄へ送ると、打鍵はウィンドウのルートに届く。
+/// 入力欄が画面から消えた（プラグインが欄を取り除いたなど）。消えた欄へ送ると、キー入力はウィンドウのルートに届く。
 const GONE: &str = "Input field no longer exists";
 
 /// フォーカスがほかの欄にあっても、入力欄 `field` でキー `key` を押す。欄が画面から消えていれば押さない。
@@ -793,8 +793,8 @@ fn dispatch_in(
     window: &mut Window,
     cx: &mut App,
 ) -> Result<(), String> {
-    // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。フォーカスを移すと描き直すことになるので、
-    // 移してから、打鍵の配送と同じ描き直した画面で欄を探す。
+    // 入力欄を移った後に前の欄へ入れるときは、入れる間だけフォーカスを戻す。フォーカスを移すと再描画することになるので、
+    // 移してから、キー入力の配送と同じ再描画した画面で欄を探す。
     let Some(focus) = field.focus() else {
         return Err(GONE.into());
     };
@@ -880,7 +880,7 @@ const BLINK_FADE: design::animation::Curve = design::animation::Curve::new(
 /// カーソルの点滅で消灯を保つ時間。
 const BLINK_HOLD_OFF: Duration = Duration::from_millis(300);
 
-/// カーソルの点滅の 1 周期。
+/// カーソルの点滅の1周期。
 fn blink_period() -> Duration {
     let fade = Duration::from_millis(BLINK_FADE.duration_ms());
     BLINK_HOLD_ON + fade + BLINK_HOLD_OFF + fade
@@ -932,8 +932,8 @@ fn shown_caret(text: &str, at: usize, shown: &str) -> usize {
 const ELLIPSIS: char = '…';
 
 /// 入力欄の文字。値の後ろに変換中の文字列を続け、変換の前と後、変換の対象の文節、候補を選んでいる間を、背景と下線で
-/// 見分けられるようにする（[`preedit_highlights`]）。フォーカスのある欄には点滅するカーソルを描く（動きを止める設定では
-/// 点滅せず常に表示する）。どちらも無ければ案内を薄く出す。1 行に収め、あふれた分は省略する（打っている間は頭を省いて
+/// 判別できるようにする（[`preedit_highlights`]）。フォーカスのある欄には点滅するカーソルを描く（動きを止める設定では
+/// 点滅せず常に表示する）。どちらも無ければ案内を薄く出す。1行に収め、あふれた分は省略する（打っている間は頭を省いて
 /// カーソルのある末尾を見せる。[`FieldText::wrap`] で折り返す）。
 #[derive(IntoElement)]
 pub struct FieldText {
@@ -973,7 +973,7 @@ impl FieldText {
         self
     }
 
-    /// 伏せる欄かどうか。打っている間に替わったら、その後の打鍵に反映する（伏せる欄の字は変換エンジンに渡さない）。
+    /// 伏せる欄かどうか。入力中に替わったら、その後のキー入力に反映する（伏せる欄の字は変換エンジンに渡さない）。
     pub fn secret(mut self, secret: bool) -> Self {
         self.secret = Some(secret);
         self
@@ -1017,7 +1017,7 @@ impl RenderOnce for FieldText {
             })
             .flatten();
         // 離れた欄と、カーソルを描かない間（文節の変換中に末尾へ移ったとき）の点滅の起点は捨て、再び描くときに頭から
-        // 点滅させる（離れた欄が描き直されないときは `seen` で見分ける）。
+        // 点滅させる（離れた欄が再描画されないときは `seen` で判別する）。
         if (!active || caret.is_none())
             && let Some(focus) = self.focus.as_ref()
             && cx.has_global::<Composer>()

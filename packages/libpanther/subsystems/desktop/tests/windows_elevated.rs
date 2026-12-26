@@ -1,4 +1,4 @@
-//! 権限の高いウィンドウ（タスクマネージャー）が前面にあって入力が捨てられるとき、タスクビューへ抜け出すことを確かめる。
+//! 権限の高いウィンドウ（タスクマネージャー）が前面にあって入力が捨てられるとき、タスクビューへ抜け出すことを確認する。
 //!
 //! 実デスクトップの前面のウィンドウとマウスを動かすので、操作中には実行しない。管理者のアカウントで、UAC を有効にして
 //! 通常の権限で実行する。タスクマネージャーはこの権限では閉じられないので、開いたまま残る。
@@ -44,7 +44,7 @@ fn input_dropped_by_an_elevated_window_opens_task_view() {
     touch(&stream, screen, TouchPhase::Move, center(window));
     wait(Duration::from_millis(200));
 
-    // ポインタの移動は捨てられるだけで、タスクビューは開かない。
+    // ポインターの移動は捨てられるだけで、タスクビューは開かない。
     open_task_manager();
     let before = cursor();
     let away = if before.x > screen.left + 400 {
@@ -101,7 +101,7 @@ fn input_dropped_by_an_elevated_window_opens_task_view() {
     unsafe { DestroyWindow(window) }.unwrap();
 }
 
-/// タスクビューから `window` を押して選び、操作が戻ることを確かめる。
+/// タスクビューから `window` を押して選び、操作が戻ることを確認する。
 #[track_caller]
 fn choose(stream: &Stream, screen: RECT, window: HWND) {
     let mut last = RECT::default();
@@ -241,7 +241,7 @@ fn window() -> HWND {
     }
 }
 
-/// 主モニターの配信と、その範囲。
+/// 主モニターのミラーリングと、その範囲。
 fn primary_screen() -> (Stream, RECT) {
     unsafe extern "system" fn collect(_: HMONITOR, _: HDC, rect: *mut RECT, data: LPARAM) -> BOOL {
         unsafe { (*(data.0 as *mut Vec<RECT>)).push(*rect) };

@@ -1,4 +1,4 @@
-//! テープ: 警告テープのような面と、機器の刻印のような文字で組んだデジタル文字盤。時刻を中央に 1 行で置かず、時と分をずらして
+//! テープ: 警告テープのような面と、機器の刻印のような文字で組んだデジタル文字盤。時刻を中央に1行で置かず、時と分をずらして
 //! 組む。小さく添える文字も、時差と週番号という本物の情報だけにする。
 
 use design::font;
@@ -54,7 +54,7 @@ pub fn tape(f: &Face) -> Div {
     face
 }
 
-/// 刻印の書体の文字。中央を、中心を原点とする位置（半径に対する割合で右と下が正）に置く。
+/// 刻印のフォントの文字。中央を、中心を原点とする位置（半径に対する割合で右と下が正）に置く。
 fn print(x: f32, y: f32, size: f32, text: String, color: u32) -> Text {
     Text {
         font: font::engraved(),
@@ -64,7 +64,7 @@ fn print(x: f32, y: f32, size: f32, text: String, color: u32) -> Text {
 
 /// 上端から下端まで（`rows`）、左端から右端まで（`ends`）の面。文字盤の縁からはみ出す分は、縁に沿って切る。
 fn slab((top, bottom): (f32, f32), (from, to): (f32, f32)) -> Vec<Point> {
-    // 縁の丸みが折れて見えない細かさ（実物の大きさで、1 段がおよそ 4 px）。
+    // 縁の丸みが折れて見えない細かさ（実物の大きさで、1段がおよそ 4px）。
     let steps = ((bottom - top) * BASE / 8.0).ceil().max(1.0) as usize;
     let row = move |i: usize| {
         let y = lerp(top, bottom, i as f32 / steps as f32);

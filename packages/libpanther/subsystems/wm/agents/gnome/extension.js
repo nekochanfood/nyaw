@@ -1,4 +1,4 @@
-// GNOME Shell のエージェント。契約（../interface.xml。導入時に同じディレクトリへ写す）を
+// GNOME Shell のエージェント。契約（`../interface.xml`。導入時に同じディレクトリーへ写す）を
 // セッションバスで公開し、Mutter の内部の API との変換だけを行う。判断はアプリ側で行う。
 // @BUS@ は、導入するときにアプリの識別情報（AppInfo::bus）に置き換わる。
 import Clutter from 'gi://Clutter';
@@ -13,7 +13,7 @@ const NAME = '@BUS@.Agent';
 const PATH = `/${NAME.replaceAll('.', '/')}`;
 const VERSION = 1;
 
-// サンドボックス（Flatpak）の中のアプリには応じない。サンドボックスの外の同じ利用者のプロセスは、
+// サンドボックス（Flatpak）の中のアプリには応じない。サンドボックスの外の同じユーザーのプロセスは、
 // Mutter の RemoteDesktop を許可なしで呼べるので、ここで応じても新たに渡す権限は無い。
 function sandboxed(pid) {
     return GLib.file_test(`/proc/${pid}/root/.flatpak-info`, GLib.FileTest.EXISTS);
@@ -45,9 +45,9 @@ function keyboardFocus() {
 
 class Agent {
     constructor() {
-        // 仮想キーボードは先に作っておく。席にキーボードが無い環境（ヘッドレス）では、作った後でアプリが
+        // 仮想キーボードは先に作っておく。シートにキーボードが無い環境（ヘッドレス）では、作った後でアプリが
         // キーボードを掴むので、送る直前に作ると最初のキーが届かない。
-        // GNOME 45 の Clutter には Actor.get_context が無い（46 から）。
+        // GNOME 45の Clutter には `Actor.get_context` が無い（46から）。
         const backend = global.stage.get_context?.().get_backend() ?? Clutter.get_default_backend();
         const seat = backend.get_default_seat();
         this._keyboard = seat.create_virtual_device(Clutter.InputDeviceType.KEYBOARD_DEVICE);
@@ -56,7 +56,7 @@ class Agent {
         this._held = new Map();
     }
 
-    // 押したままのキーやボタンを覚え、呼び出し元がバスから消えたら（落ちたときも）離す。離さないと、
+    // 押したままのキーやボタンを保持し、呼び出し元がバスから消えたら（落ちたときも）離す。離さないと、
     // 拡張の仮想デバイスは押したままになり、以後のキー入力すべてに修飾キーが付く。
     _hold(sender, id, down, release) {
         let held = this._held.get(sender);
@@ -146,7 +146,7 @@ class Agent {
     }
 }
 
-// 呼び出し元を確かめてから、同期のメソッドを呼ぶ。
+// 呼び出し元を確認してから、同期のメソッドを呼ぶ。
 function guarded(agent, name) {
     return (params, invocation) => {
         try {

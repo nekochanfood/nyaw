@@ -34,9 +34,9 @@ const page = (pathname: string) => (isDocsPath(pathname) ? "/docs" : withoutLoca
 const docsParts = (el: HTMLElement) => el.querySelectorAll<HTMLElement>("#nd-page, #nd-toc");
 
 /**
- * 遷移の進み具合を示す線。画面の上端に、画面の幅いっぱいに出す。`line` は線の場所で、出入りのときに不透明度だけを変える。
- * `bar` は線の幅いっぱいの棒で、左へずらしておき、右へ送って進み具合を見せる。始めは素早く 18% まで出し、
- * そのあとは読み込みが終わるまで 85% へゆっくり近づける。終わったら端まで送り、少し置いて消す
+ * 遷移の進み具合を示す線。画面の上端に、画面幅いっぱいに表示する。`line` は線のコンテナで、出入りのときに不透明度だけを変える。
+ * `bar` は線幅いっぱいのバーで、左へずらしておき、右へ送って進捗を見せる。始めは素早く18%まで出し、
+ * そのあとは読み込みが終わるまで85%へゆっくり近づける。終わったら端まで送り、少し置いて消す
  */
 function progress(line: HTMLElement | null, bar: HTMLElement | null) {
   if (!line || !bar || reducedMotion()) return { finish: () => {} };
@@ -83,7 +83,7 @@ async function leaveLanding(el: HTMLElement) {
 }
 
 /**
- * ページの出入りの動き。遷移の前に今のページをフェードアウトし、次のページの描画が落ち着いてからフェードインする。
+ * ページの遷移アニメーション。遷移前に現在のページをフェードアウトし、次のページの描画が完了してからフェードインする。
  */
 export function PageTransition({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -112,7 +112,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
       duration: duration("normal"),
       ease: "in(2)",
     });
-    // 本文は移るたびに作り直すので、次の本文も現れた時から隠しておく（styles.css）
+    // 本文は遷移のたびに再生成するため、次の本文もマウント時から隠しておく（styles.css）
     el.dataset.docsLeaving = "";
     if (docsExit.current === exit) docsExit.current = null;
   };
@@ -279,7 +279,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
       finishProgress.current();
       anim = createTimeline({ autoplay: false, onComplete: clearTint });
       if (card) {
-        // 入るときは、ランディングのロゴと同じ時間と緩急（circInOut と同じ曲線）で切り替える。出るときは、次のページの出入りと同じ時間で
+        // 入るときは、ランディングのロゴと同じ時間とイージング（circInOut と同じ曲線）で切り替える。出るときは、次ページの遷移と同じ時間で
         card.style.transition =
           tint === "white"
             ? `background-color ${SWEEP_MS}ms cubic-bezier(0.85, 0, 0.15, 1)`

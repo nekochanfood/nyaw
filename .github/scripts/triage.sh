@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Issue と PR に付けるラベルを 1 行 1 件で出力する。
+# Issue と PR に付けるラベルを1行1件で出力する。
 #   triage.sh pr    : 標準入力は変更ファイルの「パス<TAB>変更行数」
 #   triage.sh issue : 標準入力は Issue の本文
 set -euo pipefail

@@ -5,7 +5,7 @@ use crate::test_util::*;
 #[gpui::test]
 fn scrollbar_appears_and_drags(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, _| Testing::default());
-    // リスト（30 行 × 24px）がオーバーフローする高さに設定する。
+    // リスト（30行 × 24px）がオーバーフローする高さに設定する。
     cx.simulate_resize(gpui::size(px(1200.0), px(900.0)));
     cx.run_until_parked();
     // 初回レイアウトで初めてオーバーフローが検出されるため、再描画後に表示される（本番ではフレームループが再描画する）。
@@ -215,7 +215,7 @@ fn nested_scroll_moves_only_the_innermost(cx: &mut TestAppContext) {
     assert_eq!(outer, px(0.0), "外側は不動");
 }
 
-/// スクロールバーのテスト画面では 3 つの領域それぞれにバーが表示される（縦横領域では両方向）。
+/// スクロールバーのテスト画面では3つの領域それぞれにバーが表示される（縦横領域では両方向）。
 #[gpui::test]
 fn scrollbar_screen_shows_bars_for_overflowing_axes(cx: &mut TestAppContext) {
     let (_, cx) = cx.add_window_view(|_, _| TestingScrollbar::new(0));

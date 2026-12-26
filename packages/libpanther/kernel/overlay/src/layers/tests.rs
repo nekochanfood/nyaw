@@ -11,7 +11,7 @@ fn sort(vr: &Subsystems<MockBackend>, key: &str) -> u32 {
     o.unwrap().sort
 }
 
-/// 奥のパネルに付くものは、手前にある無関係なパネルより上に描かない。
+/// 背面パネルに付くものは、手前にある無関係なパネルより上に描かない。
 #[test]
 fn a_far_panels_nav_bar_stays_under_a_nearer_panel() {
     let (mut vr, mut ov) = setup();
@@ -23,7 +23,7 @@ fn a_far_panels_nav_bar_stays_under_a_nearer_panel() {
     assert!(sort(&vr, "bar") < sort(&vr, "main"));
 }
 
-/// 同じ親に付くナビバーとポップオーバーは別の順になり、後から開くポップオーバーが上。
+/// 同じ親に付くナビゲーションバーとポップオーバーは別の順になり、後から開くポップオーバーが上。
 #[test]
 fn a_popover_is_drawn_over_its_siblings_nav_bar() {
     let (mut vr, mut ov) = setup();
@@ -130,7 +130,7 @@ fn front(ov: &Overlay, id: PanelId) -> f32 {
     ov.panel(id).pose.position.z + 1.0
 }
 
-/// 重なる 2 枚が同じ距離を要望すると後の方が 1 段手前になり、下が閉じれば要望に戻る。
+/// 重なる2枚が同じ距離を要望すると後の方が1段手前になり、下が閉じれば要望に戻る。
 #[test]
 fn equal_requests_are_split_and_given_back() {
     let (mut vr, mut ov) = setup();
@@ -254,8 +254,8 @@ fn a_tilted_child_keeps_its_requested_depth() {
     assert!(sort(&vr, "tilted") > sort(&vr, "main"));
 }
 
-/// 親が開いたポップオーバーは、親にはめた画面にも重なるので、親が画面より遠くても画面より上。
-/// 親と画面の前後は変えず、親のナビバーは画面の下のまま。
+/// 親が開いたポップオーバーは、親にドッキングしたパネルにも重なるので、親がパネルより遠くてもパネルより上。
+/// 親とパネルの前後は変えず、親のナビゲーションバーはパネルの下のまま。
 #[test]
 fn a_popover_is_drawn_over_the_screens_docked_to_its_owner() {
     let (mut vr, mut ov) = setup();

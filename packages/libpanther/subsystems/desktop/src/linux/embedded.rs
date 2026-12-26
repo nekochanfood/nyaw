@@ -1,6 +1,6 @@
-//! 内蔵コンポジタ（`compositor` クレート）を、`desktop` の取得元と配信のセッションとして使う。コンポジタの
-//! 型を `desktop` の型（[`Frame`]、[`Icon`] など）に変換し、左右の手の接点をマウス 1 台の操作にまとめる（[`Pointer`]）。
-//! アプリのアイコンのように `desktop` が持つ情報も、ここで補う。
+//! 内蔵コンポジター（`compositor` クレート）を、`desktop` のキャプチャー元およびミラーリングのセッションとして使う。コンポジターの
+//! 型を `desktop` の型（[`Frame`]、[`Icon`] など）に変換し、左右の手の接点をマウス1台の操作にまとめる（[`Pointer`]）。
+//! アプリのアイコンのように `desktop` が持つ情報もここで補う。
 
 use std::{
     collections::HashMap,
@@ -18,7 +18,7 @@ use crate::{
     Source, SourceKind, Touch, TouchPhase, Wake,
 };
 
-/// コンポジタが `desktop` に頼る処理。
+/// コンポジターが `desktop` に依存する処理。
 const HOST: compositor::Host = compositor::Host {
     system_layout: super::keyboard::system_layout,
 };
@@ -38,12 +38,12 @@ fn icon(image: compositor::Image) -> Icon {
     }
 }
 
-/// コンポジタ（無ければ始める）。
+/// コンポジター（未起動なら起動する）。
 pub(crate) fn shared() -> Result<Arc<compositor::Handle>, Error> {
     compositor::shared(HOST).map_err(error)
 }
 
-/// コンポジタをバックグラウンドで始める。アプリの起動を押した時点で UI のスレッドが起動を待たないようにする。
+/// コンポジターをバックグラウンドで起動する。アプリ起動を押した時点で UI スレッドが起動待ちにならないようにする。
 pub(crate) fn warm_up() {
     let _ = std::thread::Builder::new()
         .name("compositor-warm-up".into())
@@ -57,16 +57,16 @@ pub(crate) fn warm_up() {
         });
 }
 
-/// IME をコンポジタにつなぐ接続（テストの IME が使う）。
+/// IME をコンポジターに接続するソケット（テストの IME が使用）。
 pub(crate) fn connect_input_method() -> Result<UnixStream, Error> {
     compositor::connect_input_method(HOST).map_err(error)
 }
 
-/// キャッシュに残すアプリの上限。`app_id` はクライアントの申告であり、種類が際限なく増えても積み上がらないよう、
-/// 超えたらまとめて捨てる（次に引いたときに読み直す）。
+/// キャッシュに残すアプリ数の上限。`app_id` はクライアント申告であり、種類が際限なく増えても溜まらないよう、
+/// 上限を超えたら一括で破棄する（次に参照したときに再読み込みする）。
 const MAX_CACHED_APPS: usize = 128;
 
-/// `app_id` の `.desktop`（アプリの名前とアイコン）。ファイルを読むので、一度引いた結果を覚える。
+/// `app_id` の `.desktop`（アプリ名とアイコン）。ファイル読み込みを避けるため、一度引いた結果をキャッシュする。
 fn installed(app_id: &str) -> Option<InstalledApp> {
     static APPS: Mutex<Option<HashMap<String, Option<InstalledApp>>>> = Mutex::new(None);
     if app_id.is_empty() {
@@ -98,12 +98,12 @@ fn source(w: compositor::WindowInfo) -> Source {
     }
 }
 
-/// コンポジタのウィンドウ（始まっていなければ無い）。
+/// コンポジターのウィンドウ一覧（未起動なら空）。
 pub(super) fn sources() -> Vec<Source> {
     compositor::windows().into_iter().map(source).collect()
 }
 
-/// ウィンドウをまとめるアプリの識別子。app_id の無いウィンドウは、1 つずつを別のアプリにする。
+/// ウィンドウをまとめるアプリの識別子。`app_id` のないウィンドウは1つずつ別のアプリにする。
 fn key(w: &compositor::WindowInfo) -> String {
     if w.app_id.is_empty() {
         format!("window-{}", w.id)
@@ -196,8 +196,8 @@ extern "C" fn request_termination(_: libc::c_int) {
     TERMINATION.store(true, Ordering::Release);
 }
 
-/// SIGINT、SIGTERM、SIGHUP を受けても直ちに終了せず、[`termination_requested`] を真にする。呼び出し側は、アプリを
-/// 終了させてから終わる。同じシグナルをもう一度受けると、既定の動作（終了）になる。
+/// `SIGINT`、`SIGTERM`、`SIGHUP` を受けても直ちに終了せず、[`termination_requested`] を `true` にする。呼び出し側は、アプリを
+/// 終了させてから終わる。同じシグナルをもう一度受けると既定の動作（終了）になる。
 pub(crate) fn handle_termination_signals() {
     for signal in [libc::SIGINT, libc::SIGTERM, libc::SIGHUP] {
         // SAFETY: ハンドラーは、シグナルの中で使えるアトミックの書き込みだけをする。
@@ -227,7 +227,7 @@ pub(super) fn generation() -> u64 {
     compositor::generation()
 }
 
-/// 1 つのウィンドウの配信。
+/// 1つのウィンドウのミラーリング。
 pub(super) struct Capture {
     inner: compositor::Capture,
     pointer: Pointer,
@@ -252,7 +252,7 @@ impl Drop for Capture {
     }
 }
 
-/// 左右の手の接点をまとめた操作を、コンポジタのポインタへ送る。
+/// 左右の手の接点をまとめた操作を、コンポジターのポインターへ送る。
 struct Injector<'a>(&'a compositor::Capture, u64);
 
 impl Inject for Injector<'_> {
@@ -293,9 +293,9 @@ impl Session for Capture {
             .send(&mut Injector(&self.inner, window), touch, button)
     }
 
-    // コンポジタのウィンドウどうしは、押したまま別のウィンドウの座標へ送れば、Wayland のドラッグ＆ドロップになる。
-    // ホストの画面へは、離すときにドラッグの中身を読んで渡す（X11 と wlroots の画面）。
-    // ponytail: ホストの画面からは受け取れない。要るなら、ホストのドラッグをコンポジタのドラッグに橋渡しする。
+    // コンポジターのウィンドウ同士は、押したまま別ウィンドウの座標へ送れば Wayland のドラッグ＆ドロップになる。
+    // ホストの画面へは、離すときにドラッグの内容を読んで渡す（X11 と wlroots の画面）。
+    // ponytail: ホストの画面からは受け取れない。必要になったらホストのドラッグをコンポジターのドラッグに橋渡しする。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
         if onto.kind != SourceKind::Window {
             if touch.phase != TouchPhase::Up {
@@ -306,7 +306,7 @@ impl Session for Capture {
                 phase: TouchPhase::Cancel,
                 ..touch
             })?;
-            // 渡せなくても、配信は続ける。
+            // 渡せなくてもミラーリングは続ける。
             if let Some((types, data)) = data
                 && let Err(error) = super::drop_on_screen(onto, touch.x, touch.y, types, &data)
             {
@@ -314,7 +314,7 @@ impl Session for Capture {
             }
             return Ok(());
         }
-        // 解放時に移動先が閉じていても、コンポジタは移動先なしでシートの押下を解放する。
+        // 解放時に移動先が閉じていても、コンポジターは移動先なしでシート（`wl_seat`）の押下を解放する。
         self.pointer.send(
             &mut Injector(&self.inner, onto.target as u64),
             touch,
@@ -322,7 +322,7 @@ impl Session for Capture {
         )
     }
 
-    // アプリのドラッグは内蔵コンポジタの中だけのもので、ゲームのウィンドウへは持ち出せない。中身を読んで取り消し、XDND で渡す。
+    // アプリのドラッグは内蔵コンポジター内限定で、ゲームのウィンドウへは持ち出せない。内容を読んで取り消し、XDND で渡す。
     fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
         // 離すとドラッグが終わるので、先に読む。
         let link = super::text::dragged_link();
@@ -334,7 +334,7 @@ impl Session for Capture {
         for phase in [TouchPhase::Move, TouchPhase::Cancel] {
             self.touch(Touch { phase, ..touch })?;
         }
-        // 渡せなくても、配信は続ける。
+        // 渡せなくてもミラーリングは続ける。
         if let Some(url) = link {
             if let Err(error) = super::text::type_text(pid, &crate::text::one_line(&url)) {
                 logger::warn!("cannot type into the game", pid = pid, error = error);
@@ -386,7 +386,7 @@ impl Session for Capture {
     }
 
     fn cursor(&mut self) -> Option<Arc<Cursor>> {
-        // 配信は値の比較（`PartialEq`）でカーソルの変化を判定するので、毎回包み直してよい。
+        // ミラーリング側は値比較（`PartialEq`）でカーソル変化を判定するため、毎回ラップし直してよい。
         let cursor = self.inner.cursor()?;
         Some(Arc::new(Cursor {
             image: icon(cursor.image.clone()),
@@ -422,7 +422,7 @@ mod tests {
         }
     }
 
-    /// 同じアプリのウィンドウは 1 件にまとめ、ダイアログを合算する。app_id の無いウィンドウは別々に扱う。
+    /// 同じアプリのウィンドウは1件にまとめ、ダイアログ数を合算する。`app_id` のないウィンドウは別々に扱う。
     #[test]
     fn windows_are_grouped_by_app() {
         let windows = [

@@ -1,5 +1,5 @@
-//! SteamVR が合成した片目の絵を読む（Windows。`IVRCompositor::GetMirrorTextureD3D11`）。SteamVR と同じ GPU に自分の
-//! D3D11 のデバイスを作って共有の絵を受け取り、頼まれた範囲だけを読み出し用のテクスチャへ写して CPU で読む。
+//! SteamVR が合成した片目の画像を読む（Windows。`IVRCompositor::GetMirrorTextureD3D11`）。SteamVR と同じ GPU に自前の
+//! D3D11 デバイスを作成して共有画像を受け取り、要求された範囲だけを読み出し用テクスチャーへコピーして CPU で読む。
 
 use std::ffi::c_void;
 use std::sync::Arc;
@@ -18,7 +18,7 @@ use windows::core::Interface;
 use super::{d3d11, f, sys};
 use crate::MirrorImage;
 
-/// 読む絵の大きさの上限（画素。壊れた大きさで大きな領域を取らないため）。
+/// 読む画像の大きさの上限（ピクセル。不正な大きさで大きな領域を確保しないため）。
 const MAX_SIDE: u32 = 8192;
 
 pub(super) struct Mirror {
@@ -57,7 +57,7 @@ impl Mirror {
         }
     }
 
-    /// 目 `eye` の合成の絵のうち、範囲 `region`（絵の幅と高さに対する割合。左、上、右、下）を読む。
+    /// 目 `eye` の合成画像のうち、範囲 `region`（画像の幅と高さに対する割合。左、上、右、下）を読む。
     pub(super) fn read(
         &mut self,
         compositor: &sys::VR_IVRCompositor_FnTable,
@@ -73,13 +73,13 @@ impl Mirror {
         if err != sys::EVRCompositorError_VRCompositorError_None || view.is_null() {
             return Err(format!("GetMirrorTextureD3D11 failed ({err})"));
         }
-        // 受け取った絵は、コピーを発行したら（失敗しても）必ず返す。
+        // 受け取った画像は、コピーを発行したら（失敗しても）必ず返す。
         let result = unsafe { self.copy(view, eye, region) };
         unsafe { f(compositor.ReleaseMirrorTextureD3D11)(view) };
         result
     }
 
-    /// 共有の絵 `view`（ID3D11ShaderResourceView）のうち、目 `eye` の範囲 `region` を CPU へ読む。画素の境に合わせて
+    /// 共有画像 `view`（`ID3D11ShaderResourceView`）のうち、目 `eye` の範囲 `region` を CPU へ読む。ピクセル境界に合わせて
     /// 実際に読んだ範囲（割合）も返す。
     unsafe fn copy(
         &mut self,
@@ -99,7 +99,7 @@ impl Mirror {
                 desc.Width, desc.Height
             ));
         }
-        // SteamVR の絵は型なし（TYPELESS）で来ることがある（実機で R8G8B8A8_TYPELESS を確かめた）。並びだけを見る。
+        // SteamVR の画像は型なし（`TYPELESS`）で来ることがある（実機で `R8G8B8A8_TYPELESS` を確認済み）。並びだけを見る。
         let bgra = match desc.Format {
             DXGI_FORMAT_B8G8R8A8_UNORM
             | DXGI_FORMAT_B8G8R8A8_UNORM_SRGB
@@ -109,8 +109,8 @@ impl Mirror {
             | DXGI_FORMAT_R8G8B8A8_TYPELESS => false,
             other => return Err(format!("unsupported mirror format {}", other.0)),
         };
-        // ponytail: 横に 1.5 倍より長ければ、両目を左右に並べた 1 枚とみなして片側を使う（目の絵はほぼ正方形か
-        // 縦長）。実機で両目が別の絵で来ると分かれば、この判定は消してよい。
+        // ponytail: 横に1.5倍より長ければ、両目を左右に並べた1枚とみなして片側を使う（片目の画像はほぼ正方形か
+        // 縦長）。実機で両目が別の画像で来ると分かれば、この判定は削除してよい。
         let both = desc.Width * 2 > desc.Height * 3;
         let eye_w = if both { desc.Width / 2 } else { desc.Width };
         let offset = if both && eye == sys::EVREye_Eye_Right {

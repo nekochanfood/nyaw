@@ -2,7 +2,7 @@
 
 use lottie::Animation;
 
-/// 10×10 の合成に、左半分を塗る矩形（`cl` は `left`）を 1 つ置いたアニメーション。
+/// 10×10の合成に、左半分を塗る矩形（`cl` は `left`）を1つ置いたアニメーション。
 const SQUARE: &str = r#"{"w":10,"h":10,"fr":60,"ip":0,"op":2,
 "markers":[{"cm":"intro","tm":0,"dr":2}],
 "layers":[{"ty":4,"ip":0,"op":2,"ks":{},"shapes":[
@@ -20,24 +20,24 @@ fn renders_and_hits_a_shape() {
     assert_eq!(anim.hit(0., 7., 5.), None);
 }
 
-/// 10×10 の合成に `layers` を置いたアニメーション。
+/// 10×10の合成に `layers` を置いたアニメーション。
 fn composition(layers: &str, assets: &str) -> Result<Animation, lottie::Error> {
     Animation::from_json(&format!(
         r#"{{"w":10,"h":10,"fr":60,"ip":0,"op":10,"layers":[{layers}],"assets":[{assets}]}}"#
     ))
 }
 
-/// 左端が 0、幅 4、上下いっぱいの赤い矩形の中身。
+/// 左端が0、幅4、上下いっぱいの赤い矩形の内容。
 const LEFT_BAR: &str = r#""shapes":[{"ty":"rc","p":{"k":[2,5]},"s":{"k":[4,10]}},
     {"ty":"fl","c":{"k":[1,0,0,1]},"o":{"k":100}}]"#;
 
-/// `frame` で、x = 1、4、8 の所の不透明度（0〜255）。
+/// `frame` で、x = 1、4、8の所の不透明度（0〜255）。
 fn alphas(anim: &Animation, frame: f64) -> [u8; 3] {
     let pixmap = anim.render(frame, 10, 10).unwrap();
     [1, 5, 8].map(|x| pixmap.pixel(x, 5).unwrap().alpha())
 }
 
-/// 層の番号が指す先がないものと、輪になっているものは、描く前に断る。
+/// 層の番号が指す先がないものと、循環しているものは、描く前に断る。
 #[test]
 fn broken_references_are_rejected() {
     let nested = r#"{"id":"a","layers":[{"ty":0,"refId":"a","ks":{}}]}"#;
@@ -90,7 +90,7 @@ fn a_translucent_layer_fades_as_a_whole() {
 /// プリコンポの中の時計は、速さ（`sr`）で遅くなり、時刻の指定（`tm`、秒）があればそれに従う。
 #[test]
 fn precomps_can_stretch_and_remap_time() {
-    // 4 フレーム目から見える矩形
+    // 4フレーム目から見える矩形
     let asset =
         format!(r#"{{"id":"a","layers":[{{"ty":4,"ip":4,"op":99,"ks":{{}},{LEFT_BAR}}}]}}"#);
     let shown = |time: &str, frame: f64| {
@@ -185,7 +185,7 @@ fn a_linked_path_follows_its_source() {
     assert_eq!(alphas(&anim, 0.), [0, 0, 255]);
 }
 
-/// GPUI の画素の並びは、乗算していない BGRA。
+/// GPUI のピクセルの並びは、乗算していない BGRA。
 #[test]
 fn pixels_convert_to_straight_bgra() {
     let layer = format!(r#"{{"ty":4,"ks":{{"o":{{"k":50}}}},{LEFT_BAR}}}"#);
@@ -255,7 +255,7 @@ fn alpha_mattes_clip_rendering_without_drawing_the_source_or_clipping_hits() {
     }
 }
 
-/// `keys` のキーフレームで動くパス 1 つを塗るアニメーション（10×10、10 フレーム）。
+/// `keys` のキーフレームで動くパス1つを塗るアニメーション（10×10、10フレーム）。
 fn keyed_path(keys: &str) -> Result<Animation, lottie::Error> {
     Animation::from_json(
         &r#"{"w":10,"h":10,"fr":60,"ip":0,"op":10,"layers":[{"ty":4,"ip":0,"op":10,"ks":{},"shapes":[
@@ -265,7 +265,7 @@ fn keyed_path(keys: &str) -> Result<Animation, lottie::Error> {
     )
 }
 
-/// 左端が `x`、幅 4、上下いっぱいの矩形のパス。
+/// 左端が `x`、幅4、上下いっぱいの矩形のパス。
 fn bar(x: u32) -> String {
     let r = x + 4;
     format!(
@@ -274,11 +274,11 @@ fn bar(x: u32) -> String {
     )
 }
 
-/// 左の三角形（頂点が 3 つ）。
+/// 左の三角形（頂点が3つ）。
 const TRIANGLE: &str =
     r#"{"c":true,"v":[[0,0],[4,0],[0,10]],"i":[[0,0],[0,0],[0,0]],"o":[[0,0],[0,0],[0,0]]}"#;
 
-/// `frame` で、x = 1、4、8 の所にパスがあるか。
+/// `frame` で、x = 1、4、8の所にパスがあるか。
 fn covered(anim: &Animation, frame: f64) -> [bool; 3] {
     [1., 4., 8.].map(|x| anim.hit(frame, x, 2.).is_some())
 }

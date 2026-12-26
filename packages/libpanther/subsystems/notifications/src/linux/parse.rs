@@ -17,7 +17,7 @@ const REPLY_KEY: &str = "inline-reply";
 /// 見出しと本文の長さの上限（文字）。
 const MAX_TITLE: usize = 200;
 const MAX_BODY: usize = 2000;
-/// 書式を取り除く前の本文の長さの上限（文字）。閉じていないタグが多いと、処理時間が長さの 2 乗に比例する。
+/// 書式を取り除く前の本文の長さの上限（文字）。閉じていないタグが多いと、処理時間が長さの2乗に比例する。
 const MAX_MARKUP: usize = 4 * MAX_BODY;
 /// `image-data` の一辺の上限（px）。
 const MAX_IMAGE_SIDE: i32 = 1024;
@@ -195,7 +195,7 @@ fn strings(value: &Value<'_>) -> Vec<String> {
         .collect()
 }
 
-/// 文字列をキーとする辞書の中身。辞書でなければ空。
+/// 文字列をキーとする辞書の内容。辞書でなければ空。
 fn entries<'a, 'v>(value: &'a Value<'v>) -> HashMap<&'a str, &'a Value<'v>> {
     match unwrap(value) {
         Value::Dict(dict) => dict
@@ -464,7 +464,7 @@ mod tests {
 
     #[test]
     fn embedded_images_are_converted_to_rgba() {
-        // 3 チャンネルで行末に 2 バイトの余白があり、最後の行は余白を持たない。
+        // 3チャンネルで行末に2バイトの余白があり、最後の行は余白を持たない。
         let data = vec![1, 2, 3, 0, 0, 4, 5, 6];
         let image = image(&pixels(1, 2, 5, 3, data)).unwrap();
         assert_eq!((image.width, image.height), (1, 2));

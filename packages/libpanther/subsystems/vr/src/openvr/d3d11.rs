@@ -1,8 +1,8 @@
-//! オーバーレイの絵を D3D11 のテクスチャで SteamVR へ渡す（Windows）。
+//! オーバーレイの画像を D3D11 のテクスチャーで SteamVR へ転送する（Windows）。
 //!
-//! Vulkan のイメージで渡すと、SteamVR 2.19 は縮小版付きの共有テクスチャをこちらの Vulkan デバイスに取り込んで絵を写す。
-//! Intel のドライバーでは、大きさによって（448x448 など）この写しが壊れてデバイスが失われ、以後どのオーバーレイも
-//! 更新できなくなる。D3D11 で渡せば取り込みが起きない。
+//! Vulkan のイメージで渡すと、SteamVR 2.19 は縮小版付きの共有テクスチャーをこちらの Vulkan デバイスに取り込んで画像をコピーする。
+//! Intel のドライバーでは、大きさによって（448x448 など）このコピーが壊れてデバイスが失われ、以後どのオーバーレイも
+//! 更新できなくなる。D3D11 で渡せばインポートが起きない。
 
 use std::collections::HashMap;
 use std::os::windows::io::{AsRawHandle, OwnedHandle};
@@ -28,15 +28,15 @@ use crate::{ExternalImage, ImportFormats, Memory, VrError};
 
 struct Picture {
     size: (u32, u32),
-    /// 画素を書き込んだテクスチャ。共有テクスチャを渡したなら無い。
+    /// ピクセルを書き込んだテクスチャー。共有テクスチャーを渡した場合は `None`。
     texture: Option<ID3D11Texture2D>,
     /// 透明度の無い形式の画像を渡した（SteamVR は透明度を見ない）。
     opaque: bool,
 }
 
-/// このデバイスで開いた共有テクスチャ（[`Memory::D3d11`]）。
+/// このデバイスで開いた共有テクスチャー（[`Memory::D3d11`]）。
 struct Shared {
-    /// 書き込み元のハンドル。書き込み元が捨てたら、こちらも手放す。
+    /// 書き込み元のハンドル。書き込み元が破棄したら、こちらも解放する。
     handle: Weak<OwnedHandle>,
     texture: ID3D11Texture2D,
     mutex: IDXGIKeyedMutex,
@@ -46,7 +46,7 @@ pub(super) struct Pictures {
     device: ID3D11Device,
     context: ID3D11DeviceContext,
     pictures: HashMap<u64, Picture>,
-    /// 書き込み元が数枚を順に使うので、一度開いたものを使い回す。
+    /// 書き込み元が数枚を順に使うため、一度開いたものを再利用する。
     shared: Vec<Shared>,
 }
 
@@ -62,12 +62,12 @@ impl Pictures {
         })
     }
 
-    /// 最後に渡した絵の大きさ。
+    /// 最後に転送した画像の大きさ。
     pub(super) fn size(&self, id: u64) -> Option<(u32, u32)> {
         self.pictures.get(&id).map(|p| p.size)
     }
 
-    /// 破棄したオーバーレイの絵を手放す。
+    /// 破棄したオーバーレイの画像を解放する。
     pub(super) fn remove(&mut self, id: u64) {
         self.pictures.remove(&id);
     }
@@ -77,12 +77,12 @@ impl Pictures {
         self.shared.clear();
     }
 
-    /// 書き込み元が捨てた共有テクスチャを手放す。
+    /// 書き込み元が破棄した共有テクスチャーを解放する。
     pub(super) fn collect(&mut self) {
         self.shared.retain(|s| s.handle.strong_count() > 0);
     }
 
-    /// 同じ GPU の D3D11 の共有テクスチャだけを受け取れる。
+    /// 同じ GPU の D3D11 共有テクスチャーだけを受け取れる。
     pub(super) fn import_formats(&self) -> Option<ImportFormats> {
         let device: IDXGIDevice = self.device.cast().ok()?;
         let luid = unsafe { device.GetAdapter().ok()?.GetDesc().ok()? }.AdapterLuid;
@@ -95,8 +95,8 @@ impl Pictures {
         })
     }
 
-    /// `rgba`（行間パディングなし）をオーバーレイの絵にする。SteamVR は `SetOverlayTexture` の中で、このデバイスの
-    /// コンテキストに写す命令を積む。命令は順に実行されるので、同じテクスチャを次の絵にも使える。
+    /// `rgba`（行間パディングなし）をオーバーレイの画像にする。SteamVR は `SetOverlayTexture` の中で、このデバイスの
+    /// コンテキストにコピー命令をエンキューする。命令は順に実行されるため、同じテクスチャーを次の画像にも再利用できる。
     pub(super) fn submit(
         &mut self,
         overlay: &sys::VR_IVROverlay_FnTable,
@@ -119,7 +119,7 @@ impl Pictures {
                 .UpdateSubresource(&texture, 0, None, rgba.as_ptr().cast(), width * 4, 0);
         }
         self.set_texture(overlay, id, &texture, false)?;
-        // 積んだ命令を、次の絵を待たずに GPU へ送る（完了は待たない）。
+        // エンキューした命令を、次の画像を待たずに GPU へ送る（完了は待たない）。
         unsafe { self.context.Flush() };
         let picture = Picture {
             size,
@@ -130,15 +130,15 @@ impl Pictures {
         Ok(())
     }
 
-    /// UI や画面の取り込みの共有テクスチャを、写さずにそのままオーバーレイの絵にする。書いた側の GPU の仕事が終わるのは、keyed mutex で
-    /// GPU の上で待つ。SteamVR が写す命令は `SetOverlayTexture` の中で積まれるので、戻ったら手放してよい。
+    /// UI や画面キャプチャーの共有テクスチャーを、コピーせずにそのままオーバーレイの画像にする。書いた側の GPU の処理完了は、keyed mutex で
+    /// GPU 上で待つ。SteamVR のコピー命令は `SetOverlayTexture` の中でエンキューされるため、戻ったら解放してよい。
     pub(super) fn submit_external(
         &mut self,
         overlay: &sys::VR_IVROverlay_FnTable,
         id: u64,
         image: &ExternalImage,
     ) -> Result<(), VrError> {
-        /// 書いた側が手放すのを待つ上限。
+        /// 書いた側が解放するのを待つ上限。
         const TIMEOUT_MS: u32 = 1000;
         let Memory::D3d11(handle) = image.memory() else {
             return Err(VrError::Runtime(format!("cannot import {image:?}")));
@@ -162,7 +162,7 @@ impl Pictures {
         let opaque = image.format().opaque();
         let sent = self.set_texture(overlay, id, texture, opaque);
         let released = unsafe { mutex.ReleaseSync(0) };
-        // 書き込み元は、画像が返ったらすぐにこのテクスチャを取得する。
+        // 書き込み元は、画像が返ったらすぐにこのテクスチャーを取得する。
         unsafe { self.context.Flush() };
         sent?;
         released.map_err(|e| VrError::Runtime(format!("ReleaseSync: {e}")))?;

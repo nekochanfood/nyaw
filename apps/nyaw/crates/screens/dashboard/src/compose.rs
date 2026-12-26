@@ -1,5 +1,5 @@
 //! コンパクトのスタイルのコンポーズモード: 手首の文字盤の周りに、ダッシュボードのボタンを並べるパネル（[`Compose`]）。
-//! 上の弧にランチャーと配信（モニターと開いているウィンドウ）、下の弧にそれ以外を置く。円から決まる並べ方は
+//! 上の弧にランチャーとミラーリング（モニターと開いているウィンドウ）、下の弧にそれ以外を置く。円から決まる配置は
 //! [`ring`] に分ける。ボタンが使う状態と操作は、ダッシュボードの本体（[`Dashboard`]）のものを使う。
 
 mod ring;
@@ -22,8 +22,8 @@ const RADIUS: f32 = FACE_PX / 2.0 + RIM + BUTTON / 2.0;
 const SIDE: f32 = 2.0 * (RADIUS + BUTTON / 2.0 + GAP);
 /// ウィンドウの一辺（px）。
 pub const RES: u32 = SIDE as u32 + 2 * components::PANEL_MARGIN as u32;
-/// 手首の文字盤の面（直径の正方形）を 1 とした、このパネルの面の範囲（[`kernel::Parent::over`]）。文字盤と中心を
-/// そろえる。
+/// 手首の文字盤の面（直径の正方形）を1とした、このパネルの面の範囲（[`kernel::Parent::over`]）。文字盤と中心を
+/// 整列する。
 const AREA: [f32; 4] = {
     let side = SIDE / FACE_PX;
     let start = (1.0 - side) / 2.0;
@@ -36,7 +36,7 @@ const MENU_LIFT: f32 = 0.01;
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Act {
     Page(Page),
-    /// 配信のボタン（[`Stream::key`]）。
+    /// ミラーリングのボタン（[`Stream::key`]）。
     Stream(SharedString),
     Menu,
     Qr,
@@ -45,20 +45,20 @@ pub(crate) enum Act {
     More(bool),
 }
 
-/// ボタンの絵。
+/// ボタンの画像。
 #[derive(Clone)]
 pub(crate) enum Glyph {
     Icon(&'static design::Icon),
     Image(Arc<RenderImage>),
 }
 
-/// コンポーズモードに並べるボタン 1 つ。
+/// コンポーズモードに並べるボタン1つ。
 #[derive(Clone)]
 pub(crate) struct Entry {
     pub(crate) key: SharedString,
     pub(crate) glyph: Glyph,
     pub(crate) label: SharedString,
-    /// 強調する（開いている画面と配信、開いているメニュー、更新）。
+    /// 強調する（開いている画面とミラーリング、開いているメニュー、更新）。
     pub(crate) primary: bool,
     /// 上の弧に置く。
     pub(crate) top: bool,
@@ -66,14 +66,14 @@ pub(crate) struct Entry {
 }
 
 impl Entry {
-    /// 描き直すかを決めるための中身（絵の画像は見ない。画像が替わるときは名前か識別子も替わる）。
+    /// 再描画するかを決めるための内容（画像のテクスチャーは比較しない。画像が替わるときは名前か識別子も替わる）。
     fn seen(&self) -> (SharedString, SharedString, bool) {
         (self.key.clone(), self.label.clone(), self.primary)
     }
 }
 
 impl Dashboard {
-    /// 見本の配信（モニター）のボタンを足す。撮影・テスト用。
+    /// サンプルのミラーリング（モニター）のボタンを追加する。スクリーンショット撮影・テスト用。
     #[cfg(any(test, feature = "test-support"))]
     pub fn add_sample_stream(&mut self, panel: PanelId, name: &str, cx: &mut Context<Self>) {
         self.add_stream(
@@ -86,8 +86,8 @@ impl Dashboard {
         );
     }
 
-    /// コンポーズモードに並べるボタン。上の弧はランチャーと配信、下の弧はメニュー、クイック設定、再生中（メディアの
-    /// 再生中だけ）、プラグイン、QR コードリーダー（写し取れるときだけ）、更新（新しいリリースがあるときだけ）。
+    /// コンポーズモードに並べるボタン。上の弧はランチャーとミラーリング、下の弧はメニュー、クイック設定、再生中（メディアの
+    /// 再生中だけ）、プラグイン、QR コードリーダー（キャプチャーできるときだけ）、更新（新しいリリースがあるときだけ）。
     /// どちらも左から右の順。
     pub(crate) fn entries(&self, cx: &App) -> Vec<Entry> {
         let ctl = cx.global::<PanelControl>();
@@ -221,17 +221,17 @@ fn popover_offset(at: (f32, f32), size: Vec2, res: (u32, u32)) -> Pose {
     )
 }
 
-/// コンポーズモードを終えてほしいという頼み（[`end_compose`]）の通し番号。コンポーズモードを持つ側（`app_shell`）が、
-/// 前に見た番号から変わったら終える。
+/// コンポーズモードを終えるよう要求する（[`end_compose`]）の通し番号。コンポーズモードを持つ側（`app_shell`）が、
+/// 前回見た番号から変わったら終了する。
 #[derive(Default)]
 pub struct ComposeEnds(pub u64);
 
 impl gpui::Global for ComposeEnds {}
 
-/// コンポーズモードを終えるよう頼む（イマーシブでバーを隠すのに当たる。QR コードを読み始めたときなど）。
+/// コンポーズモードを終えるよう要求する（イマーシブでバーを隠す操作に当たる。QR コードを読み始めたときなど）。
 pub(crate) fn end_compose(cx: &mut App) {
     cx.default_global::<ComposeEnds>().0 += 1;
-    // 状態の書き戻しと同じく、見張っている側に見直させる。
+    // 状態の書き戻しと同じく、監視している側に再確認させる。
     cx.default_global::<PanelControl>();
 }
 
@@ -255,7 +255,7 @@ pub fn compose_spec(
             cx,
         );
         let _ = dashboard.update(cx, |d, _| d.compose = Some(id));
-        // ボタンの並びや強調が変わったときだけ描き直す（状態はフレームループが書き戻すたびに見る）。
+        // ボタンの配列や強調が変わったときだけ再描画する（状態はフレームループが書き戻すたびに確認する）。
         cx.observe_global::<PanelControl>(|this: &mut Compose, cx| {
             let seen = this.seen(cx);
             if seen != this.seen {
@@ -281,12 +281,12 @@ pub fn compose_spec(
 }
 
 /// 手首の文字盤の周りに、ダッシュボードのボタンを並べるパネル（コンポーズモード）。開くとボタンが下の弧から上の弧へ
-/// 時計回りに 1 つずつ滑り出て、閉じると一斉に文字盤へ戻る（動きはバーのボタンと同じ）。ボタンが足される・
-/// 消えるときは、弧に沿って隣を押し広げ、詰める。
+/// 時計回りに1つずつ滑り出て、閉じると一斉に文字盤へ戻る（アニメーションはバーのボタンと同じ）。ボタンが追加・
+/// 削除されるときは、弧に沿って隣を押し広げ、詰める。
 pub struct Compose {
     panel: PanelId,
     dashboard: WeakEntity<Dashboard>,
-    /// 最後に描いたときのコンポーズモードの状態とボタンの中身（[`Entry::seen`]）。
+    /// 最後に描画したときのコンポーズモードの状態とボタンの内容（[`Entry::seen`]）。
     seen: (bool, Vec<(SharedString, SharedString, bool)>),
     /// 開いている「…」の一覧（[`More`]）。
     more: Option<PanelId>,
@@ -393,7 +393,7 @@ impl Render for Compose {
         let mut enter = std::mem::take(&mut self.enter);
         let stagger = design::animation::scaled_duration(design::components::slide::STAGGER);
         if open && !self.open {
-            // 開いた: 全部のボタンを、時計回りに 1 つずつ出し直す。
+            // 開いた: 全部のボタンを時計回りに1つずつ出し直す。
             enter.replay();
             self.hid = false;
             let n = self.layout(cx).len() as u32;

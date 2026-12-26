@@ -16,7 +16,7 @@ impl Render for View {
         let theme = Theme::DARK;
         let no = components::button(&theme, "no", "Cancel", Variant::Default);
         let yes = components::button(&theme, "yes", "OK", Variant::Primary);
-        // 本番と同じく窓いっぱいの箱に載せる（パネルは影の余白の内側に収まる）。
+        // 本番と同じくウィンドウいっぱいのコンテナに載せる（パネルは影の余白の内側に収まる）。
         div().size_full().child(components::dialog(
             &theme,
             "d",
@@ -28,7 +28,7 @@ impl Render for View {
     }
 }
 
-/// ダイアログの幅で、高さ `h` の窓にする。
+/// ダイアログの幅で、高さ `h` のウィンドウにする。
 fn resize(cx: &mut VisualTestContext, h: u32) {
     cx.simulate_resize(gpui::size(px(DIALOG_WIDTH as f32), px(h as f32)));
     cx.run_until_parked();
@@ -52,7 +52,7 @@ fn the_panel_fits_the_text_and_shows_at_most_three_lines(cx: &mut TestAppContext
     assert!((f32::from(body) - three).abs() < 1.0, "{body:?}");
 }
 
-/// 見出し（アイコン・タイトル・概要）は左揃えで、縁の内側の左端に揃う。ボタンは同じ幅・同じ高さで横 1 列に、渡した順に
+/// 見出し（アイコン・タイトル・概要）は左揃えで、縁の内側の左端に揃う。ボタンは同じ幅・同じ高さで横1列に、渡した順に
 /// 左から並ぶ（否定が左、肯定が右端）。パネルは横長。
 #[gpui::test]
 fn the_heading_is_left_aligned_over_one_row_of_buttons(cx: &mut TestAppContext) {
@@ -88,7 +88,7 @@ fn the_panel_grows_with_the_text_scale(cx: &mut TestAppContext) {
     let base = h(cx);
     cx.update(|_, cx| design::font::set_text(1.5, true, cx));
     let large = h(cx);
-    // アイコン（64）・タイトル 1 行・概要 3 行が 1.5 倍になった分だけ高くなる（余白とボタンは変わらない）。
+    // アイコン（64）・タイトル1行・概要3行が1.5倍になった分だけ高くなる（余白とボタンは変わらない）。
     let text = 64.0 + (design::font_size::LG + 3.0 * design::font_size::MD) * 1.4;
     assert!(
         (large as f32 - base as f32 - text * 0.5).abs() <= 1.0,

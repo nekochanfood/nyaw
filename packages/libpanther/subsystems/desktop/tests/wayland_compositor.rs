@@ -1,5 +1,5 @@
-//! 実際の Wayland コンポジタ（wlroots 系、niri など）での取り込み・ポインタ・OS キーボードの検証。
-//! 利用者のデスクトップを操作しないよう、`PANTHER_TEST_WAYLAND` に指定したコンポジタ（入れ子で起動したものなど）だけを使う。
+//! 実際の Wayland コンポジター（wlroots 系、niri など）でのキャプチャー・ポインター・OS キーボードの検証。
+//! ユーザーのデスクトップを操作しないよう、`PANTHER_TEST_WAYLAND` に指定したコンポジター（入れ子で起動したものなど）だけを使う。
 //! `PANTHER_TEST_WAYLAND=wayland-2 cargo test -p desktop --test wayland_compositor -- --ignored`
 #![cfg(target_os = "linux")]
 
@@ -23,7 +23,7 @@ use wayland_client::{
 use wayland_protocols::xdg::shell::client::{xdg_surface, xdg_toplevel, xdg_wm_base};
 use xkbcommon::xkb;
 
-/// テスト用ウィンドウの (x, y) の画素の色（R, G, B）。色から位置を読み戻せる（青の上位 2 ビットが 1 の画素はウィンドウ）。
+/// テスト用ウィンドウの `(x, y)` のピクセル色（R, G, B）。色から位置を読み戻せる（青の上位2ビットが1のピクセルはウィンドウ）。
 fn encode(x: u32, y: u32) -> [u8; 3] {
     [
         x as u8,
@@ -44,7 +44,7 @@ fn decode([r, g, b]: [u8; 3]) -> Option<(u32, u32)> {
 /// テスト用ウィンドウが受け取ったもの。
 #[derive(Default)]
 struct Seen {
-    /// ウィンドウを描いた倍率（画素の位置 ＝ ポインタの位置 × 倍率）と、論理的な大きさ。
+    /// ウィンドウを描画した倍率（ピクセルの位置 ＝ ポインターの位置 × 倍率）と、論理的な大きさ。
     scale: i32,
     size: (i32, i32),
     /// 最後に描いた時刻（これより後に取り込んだ画面に映っている）。
@@ -363,7 +363,7 @@ fn open_window(display: &str) -> Arc<Mutex<Seen>> {
     seen
 }
 
-/// 照合で許す誤差（画素）。
+/// 照合で許す誤差（ピクセル）。
 static SLACK: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 fn until<T>(what: &str, timeout: Duration, mut f: impl FnMut() -> Option<T>) -> T {
@@ -404,9 +404,9 @@ fn a_wayland_compositor_streams_points_and_types() {
     )
     .unwrap();
     let seen = open_window(&display);
-    // 全画面のテスト用ウィンドウが映った画面で、指す点と、そこに映るウィンドウの画素を決める。色を正確に保つ
-    // コンポジタでは色から読み（出力が反転していても合う）、色を変えて描くもの（色管理のある Hyprland）では
-    // 出力上の位置（画素の中心 ÷ 出力の倍率 × ウィンドウの倍率）から求める。
+    // 全画面のテスト用ウィンドウが映った画面で、指す点と、そこに映るウィンドウのピクセルを決める。色を正確に保つ
+    // コンポジターでは色から読み（出力が反転していても合う）、色を変えて描画するもの（色管理のある Hyprland）では
+    // 出力上の位置（ピクセルの中心 ÷ 出力の倍率 × ウィンドウの倍率）から求める。
     // 静止した画面ではフレームが届かないため、最後に届いたものを使い続ける。
     let mut last = None;
     let (size, points) = until("the window on screen", Duration::from_secs(10), || {
@@ -442,7 +442,7 @@ fn a_wayland_compositor_streams_points_and_types() {
             }
             std::fs::write(path, ppm).unwrap();
         }
-        // 4×4 の範囲がすべて位置どおりに並ぶ画素だけを、色の読める画素とする（色の変換で偶然そろうことを除く）。
+        // 4×4の範囲がすべて位置どおりに並ぶピクセルだけを、色の読めるピクセルとする（色の変換で偶然一致することを除く）。
         // 上下が反転した画面では、下へ行くほど位置が減る。
         let exact = |x: u32, y: u32| {
             let l = decode(at(x, y))?;
@@ -479,8 +479,8 @@ fn a_wayland_compositor_streams_points_and_types() {
         // ウィンドウが描かれてから取り込んだ画面を使う（色の読める点が一つでもあるか、少し待つ）。
         let readable = points.iter().any(|(t, l)| exact(t.0, t.1) == Some(*l));
         let settled = drawn.elapsed() > Duration::from_millis(500);
-        // 画像の大きさが出力の大きさ × 倍率と違うコンポジタ（ShojiWM の後継の取り込みは 1 画素大きい）では、
-        // 中身がわずかに伸縮するため 1 画素の誤差を許す。
+        // 画像の大きさが出力の大きさ × 倍率と違うコンポジター（ShojiWM の後継のキャプチャーは1ピクセル大きい）では、
+        // 内容がわずかに伸縮するため1ピクセルの誤差を許す。
         let slack = u32::from(frame.width != (logical.0 * scale) as u32);
         SLACK.store(slack, std::sync::atomic::Ordering::Relaxed);
         if slack > 0 && (readable || settled) {
@@ -492,7 +492,7 @@ fn a_wayland_compositor_streams_points_and_types() {
         (readable || settled).then_some(((frame.width, frame.height), points))
     });
 
-    // マウス: 画面で見えている点を指すと、ウィンドウはその点の位置でポインタを受け取る（出力の向きによらない）。
+    // マウス: 画面で見えている点を指すと、ウィンドウはその点の位置でポインターを受け取る（出力の向きによらない）。
     let (w, h) = (size.0 as f32 - 1.0, size.1 as f32 - 1.0);
     let mut at = Touch {
         id: 0,
@@ -504,8 +504,8 @@ fn a_wayland_compositor_streams_points_and_types() {
         at.x = target.0 as f32 / w;
         at.y = target.1 as f32 / h;
         stream.touch(at).unwrap();
-        // 開いた時点のポインタの位置も届くため、送った点に来るまで待つ。
-        // 色から読むのはウィンドウの画素（倍率倍）の位置。ポインタの位置に倍率を掛けると同じ画素に入る。
+        // 開いた時点のポインターの位置も届くため、送った点に来るまで待つ。
+        // 色から読むのはウィンドウのピクセル（倍率倍）の位置。ポインターの位置に倍率を掛けると同じピクセルに入る。
         let scale = f64::from(seen.lock().unwrap().scale.max(1));
         let slack = f64::from(SLACK.load(std::sync::atomic::Ordering::Relaxed));
         let near = |p: (f64, f64)| {
@@ -528,8 +528,8 @@ fn a_wayland_compositor_streams_points_and_types() {
             "screen {target:?} shows the window's {local:?}; pointing there, the window got {pointer:?}"
         );
     }
-    // カーソル: 後継の ext-image-copy-capture では、画像とホットスポット、指した位置が届く。wlr-screencopy では届かず、
-    // パネルには VR のポインタを表示する。PANTHER_TEST_CURSOR=1 なら届くことを必須にする。
+    // カーソル: 後継の `ext-image-copy-capture` では、画像とホットスポット、指した位置が届く。`wlr-screencopy` では届かず、
+    // パネルには VR のポインターを表示する。`PANTHER_TEST_CURSOR=1` なら届くことを必須にする。
     let last = ((at.x * w).round() as i32, (at.y * h).round() as i32);
     let deadline = Instant::now() + Duration::from_secs(2);
     let cursor = loop {
@@ -548,7 +548,7 @@ fn a_wayland_compositor_streams_points_and_types() {
                 c.image.width, c.image.height, c.hotspot
             );
             assert!(c.hotspot.0 < c.image.width && c.hotspot.1 < c.image.height);
-            // 位置はバッファの画素座標の決まりだが、論理座標で送るコンポジタ（Hyprland）もあるため、記録だけする。
+            // 位置はバッファーのピクセル座標の決まりだが、論理座標で送るコンポジター（Hyprland）もあるため、記録だけする。
             thread::sleep(Duration::from_millis(100));
             eprintln!("cursor reported at {:?} for {last:?}", stream.pointer());
         }
@@ -572,7 +572,7 @@ fn a_wayland_compositor_streams_points_and_types() {
         (p != before).then_some(p)
     })
     .unwrap();
-    // 画面の 10 画素は、ウィンドウの画素（倍率倍）でも 10 画素。
+    // 画面の10ピクセルは、ウィンドウのピクセル（倍率倍）でも10ピクセル。
     let scale = f64::from(seen.lock().unwrap().scale.max(1));
     assert_eq!(
         ((moved.0 - before.unwrap().0) * scale).abs().round(),

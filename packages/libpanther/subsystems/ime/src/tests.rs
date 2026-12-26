@@ -2,7 +2,7 @@ use super::*;
 use std::path::PathBuf;
 use std::time::Duration;
 
-/// 打った字をためる偽のエンジン。Enter で確定し、`!` で落ちる。`?` では、打鍵の結果を返した後に落ちる。打った字が
+/// 打った字をためるモックエンジン。Enter で確定し、`!` で落ちる。`?` では、キー入力の結果を返した後に落ちる。打った字が
 /// 候補になり、選ぶと確定する。
 struct Fake(String);
 
@@ -98,7 +98,7 @@ fn key(keysym: u32, serial: u64) -> Command {
     })
 }
 
-/// 使わなかった打鍵は番号で返り、落ちたエンジンは変換中の字を確定して、次の入力の開始で起動し直す。
+/// 使わなかったキー入力は番号で返り、落ちたエンジンは変換中の字を確定して、次の入力の開始で再起動する。
 #[test]
 fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
     let (started, starts) = mpsc::channel();
@@ -133,14 +133,14 @@ fn unused_keys_come_back_and_a_crash_keeps_the_typed_text() {
     assert_eq!((u[1].state.text().as_str(), u[1].unused), ("a", None));
     assert_eq!((u[2].commit.as_str(), u[2].unused), ("a", None));
     assert_eq!((u[3].commit.as_str(), u[3].unused), ("", Some(12)));
-    // 落ちた打鍵と、その後の打鍵は、使わなかったものとして返る。
+    // 落ちたキー入力と、その後のキー入力は、使わなかったものとして返る。
     assert_eq!((u[5].commit.as_str(), u[5].unused), ("b", Some(14)));
     assert_eq!((u[6].commit.as_str(), u[6].unused), ("", Some(15)));
     assert_eq!((u[8].state.text().as_str(), u[8].session), ("d", 2));
     assert_eq!(starts.try_iter().count(), 2);
 }
 
-/// 変換中は、依頼が無くても、エンジンが後から変えた結果が届く。
+/// 変換中は、要求が無くても、エンジンが後から変えた結果が届く。
 #[test]
 fn late_changes_arrive_without_a_command() {
     struct Live(Fake);
@@ -183,7 +183,7 @@ fn late_changes_arrive_without_a_command() {
     let late = (u[2].state.text(), u[2].serial, u[2].unused);
     assert_eq!(late, ("A".into(), None, None));
 
-    // 入力を終えるときは、後から変えた結果を届けてから、終えたことを知らせる。
+    // 入力を終えるときは、後から変えた結果を届けてから、終えたことを通知する。
     let ime = Ime::spawn(|| Ok(Box::new(Live(Fake(String::new())))), |_, _, _| Ok(()));
     ime.send(Command::Begin {
         session: 2,
@@ -251,7 +251,7 @@ fn late_commits_arrive_before_forgetting_or_editing() {
         for command in [begin(1), key(0x61, 1), last] {
             ime.send(command);
         }
-        // 後から変えた結果を、待つ間に受け取っていても、終える前に受け取っても、確定した字は 1 度だけ届く。
+        // 後から変えた結果を、待つ間に受け取っていても、終える前に受け取っても、確定した字は1度だけ届く。
         let mut commit = String::new();
         while let Ok(event) = ime.events.recv_timeout(Duration::from_millis(500)) {
             if let Event::Update(u) = event {
@@ -324,7 +324,7 @@ fn dropping_waits_for_the_engine_to_stop() {
     assert_eq!(stops.try_recv(), Ok(()));
 }
 
-/// エンジンを起動できなければ一覧は空になり、打鍵は使わずに返す。
+/// エンジンを起動できなければ一覧は空になり、キー入力は使わずに返す。
 #[test]
 fn without_an_engine_every_key_comes_back() {
     let ime = Ime::spawn(|| Err("missing".into()), |_, _, _| Ok(()));
@@ -338,7 +338,7 @@ fn without_an_engine_every_key_comes_back() {
     });
     ime.send(key(0x61, 1));
     assert_eq!(updates(&ime, 2)[1].unused, Some(1));
-    // 候補の選択は打鍵ではないので、使わなかった打鍵としては返さない。
+    // 候補の選択はキー入力ではないので、使わなかったキー入力としては返さない。
     ime.send(Command::Select {
         index: 0,
         candidate: String::new(),
@@ -346,7 +346,7 @@ fn without_an_engine_every_key_comes_back() {
     });
     let chosen = &updates(&ime, 1)[0];
     assert_eq!((chosen.serial, chosen.unused), (Some(2), None));
-    // 入力を終えたことは返し、その後の依頼には、何も返さない。
+    // 入力を終えたことは返し、その後の要求には、何も返さない。
     ime.send(Command::End { serial: 3 });
     let ended = &updates(&ime, 1)[0];
     assert_eq!(
@@ -366,7 +366,7 @@ fn characters_map_to_keysyms() {
     assert_eq!(keysym::of_char('あ'), 0x0100_3042);
 }
 
-/// 学習の内容は、エンジンが終了してから消す。打ちかけの字は確定し、次の入力でエンジンを起動し直す。
+/// 学習の内容は、エンジンが終了してから消す。打ちかけの字は確定し、次の入力でエンジンを再起動する。
 #[test]
 fn forgetting_stops_the_engine_first() {
     struct Dropped(Fake, Sender<&'static str>);
@@ -410,7 +410,7 @@ fn forgetting_stops_the_engine_first() {
     let events: Vec<_> = (0..5)
         .map(|_| ime.events.recv_timeout(Duration::from_secs(5)).unwrap())
         .collect();
-    // 消せたことも知らせる。前に失敗した表示を、後の成功で消せるようにする。
+    // 消せたことも通知する。前に失敗した表示を、後の成功で消せるようにする。
     assert_eq!(events[2], Event::Forgot { failed: false }, "{events:?}");
     let Event::Update(u) = &events[3] else {
         panic!("{events:?}")
@@ -442,7 +442,7 @@ fn a_pick_from_a_stale_list_is_ignored() {
     }
     let shown = updates(&ime, 3);
     assert_eq!(shown[1].state.candidates, ["A"]);
-    // 「A」を表示していた間に選んだが、先に送った打鍵で一覧は「AB」に変わっている。
+    // 「A」を表示していた間に選んだが、先に送ったキー入力で一覧は「AB」に変わっている。
     ime.send(Command::Select {
         index: 0,
         candidate: "A".into(),
@@ -462,7 +462,7 @@ fn a_pick_from_a_stale_list_is_ignored() {
     assert_eq!(updates(&ime, 1)[0].commit, "AB");
 }
 
-/// 打鍵の結果を受け取った後でエンジンが止まったときは、受け取った結果を使い、変換中の文字列を足して確定する。
+/// キー入力の結果を受け取った後でエンジンが止まったときは、受け取った結果を使い、変換中の文字列を足して確定する。
 #[test]
 fn a_crash_after_the_answer_keeps_the_answer() {
     let ime = Ime::spawn(|| Ok(Box::new(Fake(String::new()))), |_, _, _| Ok(()));
@@ -476,7 +476,7 @@ fn a_crash_after_the_answer_keeps_the_answer() {
     );
 }
 
-/// 使っていたエンジンが落ちた後の一覧では起動し直さず、次の入力の開始で起動し直す。
+/// 使っていたエンジンが落ちた後の一覧では再起動せず、次の入力の開始で再起動する。
 #[test]
 fn listing_after_a_crash_does_not_restart_the_engine() {
     let (started, starts) = mpsc::channel();
@@ -503,7 +503,7 @@ fn listing_after_a_crash_does_not_restart_the_engine() {
     assert_eq!(starts.try_iter().count(), 1);
 }
 
-/// ワーカーが動いていなければ、依頼はその場で、エンジンが無いときと同じ結果になる。
+/// ワーカーが動いていなければ、要求はその場で、エンジンが無いときと同じ結果になる。
 #[test]
 fn requests_to_a_stopped_worker_still_come_back() {
     let ime = Ime::spawn(|| panic!("the worker stopped"), |_, _, _| Ok(()));
@@ -537,7 +537,7 @@ fn requests_to_a_stopped_worker_still_come_back() {
     assert_eq!(ime.take_events(), [Event::Update(ended)]);
 }
 
-/// ドロップは、残っている依頼よりもエンジンの終了を先にする。
+/// ドロップは、残っている要求よりもエンジンの終了を先にする。
 #[test]
 fn dropping_skips_the_queued_requests() {
     struct Busy(Sender<u32>);
@@ -575,7 +575,7 @@ fn dropping_skips_the_queued_requests() {
     assert!(keys.try_iter().count() < 100);
 }
 
-/// 入力の開始の前に終了していたエンジンは、その開始で起動し直す。一覧では起動し直さない。
+/// 入力の開始の前に終了していたエンジンは、その開始で再起動する。一覧では再起動しない。
 #[test]
 fn an_engine_that_exited_restarts_on_begin() {
     struct Exited;
@@ -708,7 +708,7 @@ fn settings_are_changed_and_reported() {
     assert_eq!(updates(&ime, 1)[0].commit, "a");
     ime.send(set("what"));
     assert_eq!(settings(), (ON.into(), true));
-    // 設定を変えた後の打鍵は、次に入力を始めるまで変換しない（結果も届かない）。
+    // 設定を変えた後のキー入力は、次に入力を始めるまで変換しない（結果も届かない）。
     ime.send(key(0x62, 2));
     ime.send(Command::Settings {
         engine: "fake".into(),
@@ -728,7 +728,7 @@ fn settings_are_changed_and_reported() {
         ime.send(begin(session));
         updates(&ime, 1);
         ime.send(edit(change));
-        // 起動し直したエンジンの設定が届く。
+        // 再起動したエンジンの設定が届く。
         assert_eq!(settings(), (OFF.into(), failed));
         updates(&ime, 1);
     }
@@ -751,7 +751,7 @@ fn settings_are_changed_and_reported() {
     };
     assert!(s.failed && s.unavailable && s.engine == "fake");
 
-    // 初めの依頼が 1 つのエンジンの学習の消去でも、エンジンを起動して学習の置き場を尋ねてから消す。
+    // 初めの要求が1つのエンジンの学習の消去でも、エンジンを起動して学習の置き場を照会してから消す。
     let (log, logged) = mpsc::channel();
     let starts = log.clone();
     let ime = Ime::spawn(
@@ -772,7 +772,7 @@ fn settings_are_changed_and_reported() {
     let order: Vec<_> = logged.try_iter().collect();
     assert_eq!(order, ["start", "Some(\"fake\") Forget", "start"]);
 
-    // 変更を保存できた後に、エンジンを起動し直せなかったときは、変更の失敗とは分けて知らせる。
+    // 変更を保存できた後に、エンジンを再起動できなかったときは、変更の失敗とは分けて通知する。
     let started = Arc::new(AtomicBool::new(false));
     let ime = Ime::spawn(
         move || match started.swap(true, Ordering::Relaxed) {
@@ -802,10 +802,10 @@ fn settings_are_changed_and_reported() {
     assert_eq!(next(), (true, true));
 }
 
-/// 学習した内容を使うプロセスは 1 つだけで、エンジンが終了してから次のプロセスが使える。
+/// 学習した内容を使うプロセスは1つだけで、エンジンが終了してから次のプロセスが使える。
 #[test]
 fn only_one_process_uses_the_learned_words() {
-    /// ドロップしたときに、ロックがまだ持たれているかを記録する偽のエンジン。
+    /// ドロップしたときに、ロックがまだ持たれているかを記録するモックエンジン。
     struct Probe(PathBuf, Arc<AtomicBool>);
     impl Drop for Probe {
         fn drop(&mut self) {
@@ -870,7 +870,7 @@ fn changes_wait_for_the_other_process() {
     assert!(!dir.exists());
 }
 
-/// 保存した設定が読めなければ、登録した単語が無いようには見せず、読めなかったと知らせる。
+/// 保存した設定が読めなければ、登録した単語が無いようには見せず、読めなかったと通知する。
 #[test]
 fn unreadable_settings_are_reported() {
     let dir = std::env::temp_dir().join(format!("ime-unreadable-{}", std::process::id()));
@@ -919,8 +919,8 @@ fn forgetting_waits_for_the_engine_that_is_saving() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// 1 つのエンジンの学習だけを消すときも、学習を含むフォルダーにあるエンジンのロック（Windows の同梱のエンジンの
-/// プロファイル）を確かめる。学習の置き場そのものにはロックが無い。
+/// 1つのエンジンの学習だけを消すときも、学習を含むフォルダーにあるエンジンのロック（Windows の同梱のエンジンの
+/// プロファイル）を確認する。学習の置き場そのものにはロックが無い。
 #[cfg(windows)]
 #[test]
 fn forgetting_one_engine_waits_for_the_engine_that_is_saving() {
@@ -1006,8 +1006,8 @@ fn a_stopped_engine_keeps_its_lock_until_forgetting() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// 消すときは、終了したエンジンのロックを外さずに引き継ぐ。外してから取り直すと、その間にほかのプロセスがエンジンを使い、
-/// 消すように頼んだ後に覚えた内容まで消すことがある。
+/// 消すときは、終了したエンジンのロックを外さずに引き継ぐ。外してから再取得すると、その間にほかのプロセスがエンジンを使い、
+/// 消すように要求した後に記録した内容まで消すことがある。
 #[test]
 fn forgetting_keeps_the_engine_lock() {
     let dir = fresh_dir("handover");
@@ -1046,7 +1046,7 @@ fn forgetting_keeps_the_engine_lock() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// 試験の間だけ使う、新しく作ったフォルダー。共有の一時フォルダーに前から残っていたもの（PID の再利用など）は使わない。
+/// テストの間だけ使う、新しく作ったフォルダー。共有の一時フォルダーに前から残っていたもの（PID の再利用など）は使わない。
 fn fresh_dir(name: &str) -> std::path::PathBuf {
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1058,7 +1058,7 @@ fn fresh_dir(name: &str) -> std::path::PathBuf {
     dir
 }
 
-/// 見本のワーカーは、入力を終えたことをすぐに返す。ほかの依頼には何も返さない。
+/// サンプルのワーカーは、入力を終えたことをすぐに返す。ほかの要求には何も返さない。
 #[test]
 fn the_fixed_engine_answers_the_end() {
     let (ime, commands, _events) = Ime::fixed();
@@ -1076,7 +1076,7 @@ fn the_fixed_engine_answers_the_end() {
     assert_eq!(commands.try_iter().count(), 3);
 }
 
-/// 別々のプロセスで動くエンジンの 1 つが始められなくても、ほかのエンジンはそのまま使い続ける（起動し直さない）。
+/// 別々のプロセスで動くエンジンの1つが始められなくても、ほかのエンジンはそのまま使い続ける（再起動しない）。
 #[test]
 fn a_failure_in_one_engine_keeps_the_others() {
     struct Engines(Fake);

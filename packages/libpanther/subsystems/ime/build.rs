@@ -1,13 +1,13 @@
 //! Windows の変換エンジンを、実行ファイルの配置先（`target/<profile>`）に置く。`cargo build` だけで変換できるようになる。
-//! Linux では、候補の字と説明を分けて知らせる fcitx5 のアドオン（`fcitx/panther.cpp`）を作って置く（[`linux`]）。
+//! Linux では、候補の字と説明を分けて通知する fcitx5 のアドオン（`fcitx/panther.cpp`）を作って置く（[`linux`]）。
 //!
-//! - `panther-mozc.exe`（日本語）: mozc のソースからビルドする（`mozc/build.sh`。10〜20 分）。`PANTHER_SKIP_MOZC` があれば作らない。
+//! - `panther-mozc.exe`（日本語）: Mozc のソースからビルドする（`mozc/build.sh`。10〜20分）。`PANTHER_SKIP_MOZC` があれば作らない。
 //! - `panther-ime/`（中国語と韓国語）: librime と libhangul から作る（`engines/build.rs`。数分）。`PANTHER_SKIP_IME` があれば作らない。
 //!
 //! - `panther-tsf/`（ほかのアプリの入力欄への出力）: `tsf/desktop.cpp` から作る（数秒）。フィーチャー `desktop` が無いか、
 //!   `PANTHER_SKIP_TSF` があれば作らない。
 //!
-//! どれも、ソースのディレクトリの内容ごとに 1 度だけ作り、`%LOCALAPPDATA%` に保持する（target・worktree ごとには作らない）。
+//! どれも、ソースのディレクトリーの内容ごとに1度だけ作り、`%LOCALAPPDATA%` に保持する（target・worktree ごとには作らない）。
 //! 作れないか置けなくても `cargo build` は停止しない（前に置いたものがあればそれを使い、無ければその変換エンジンが一覧に出ない）。
 //! 置けなかったとき（実行中で上書きできないなど）は、次の `cargo build` で置き直す。
 //! 中間ファイルを分ける `build.build-dir`（`CARGO_BUILD_BUILD_DIR`）では置き場が分からないため、配置しない。
@@ -70,9 +70,9 @@ fn main() {
 }
 
 /// fcitx5 のアドオンを作り、実行ファイルの隣（`target/<profile>`）に置く。候補の説明を分ける `fcitx5-panther.so` と、
-/// デスクトップの入力欄へ出す `fcitx5-panther-desktop.so`（フィーチャー `desktop` があるときだけ）の 2 つである。fcitx5 の開発ファイル（pkg-config の `Fcitx5Core` と
+/// デスクトップの入力欄へ出す `fcitx5-panther-desktop.so`（フィーチャー `desktop` があるときだけ）の2つである。fcitx5 の開発ファイル（pkg-config の `Fcitx5Core` と
 /// `Fcitx5Module`）が要る。`PANTHER_SKIP_FCITX` があれば作らない。作れなくても `cargo build` は停止しない（候補の説明は字と
-/// 一緒に出て、デスクトップの入力欄へは出せなくなる）。候補の説明は fcitx5 5.1.9 からあるので、それより前の版では
+/// 一緒に出て、デスクトップの入力欄へは出せなくなる）。候補の説明は fcitx5 5.1.9 からあるので、それより前のバージョンでは
 /// `fcitx5-panther.so` を作らない（警告も出さない）。配布物には、作れたときだけ `installer/linux.sh` が入れる。
 #[cfg(not(windows))]
 mod linux {
@@ -106,7 +106,7 @@ mod linux {
                 }
             }
         }
-        // 置き終えたときと、作らないと決めたときだけ印を作る。印が無ければ（作れなかったら）、次の `cargo build` で
+        // 置き終えたときと、作らないと決めたときだけマーカーファイルを作る。無ければ（作れなかったら）、次の `cargo build` で
         // また試す（開発ファイルを入れた後など）。
         let done = out.join("fcitx5-panther.done");
         let _ = fs::remove_file(&done);
@@ -121,7 +121,7 @@ mod linux {
             return Err(String::from_utf8_lossy(&flags.stderr).trim().into());
         }
         let flags = String::from_utf8(flags.stdout)?;
-        // fcitx5 を入れ替えたら作り直す。
+        // fcitx5 を入れ替えたら再生成する。
         let dir = Command::new("pkg-config")
             .args(["--variable=pcfiledir", "Fcitx5Core"])
             .output()?;
@@ -136,7 +136,7 @@ mod linux {
         let bin = bin?;
         let build = |name: &str, source: &str, define: Option<&str>| {
             let built = out.join(format!("{name}.so"));
-            // fcitx5 5.1 のヘッダーは C++20 を使う。
+            // fcitx5 5.1 のヘッダーは C++20を使う。
             let status = Command::new(env::var_os("CXX").unwrap_or_else(|| "c++".into()))
                 .args(["-std=c++20", "-O2", "-Wall", "-Wextra", "-fPIC", "-shared"])
                 .args([source, "-o"])
@@ -170,9 +170,9 @@ mod linux {
         mark(&done)
     }
 
-    /// フィーチャー `desktop` を切り替えて戻すと、Cargo は戻した側の構成で前に動いた結果を使い回し、この処理を走らせない。
-    /// そのままでは、もう一方の構成が置いた（または消した）アドオンが残る。そこで構成ごとの印を置き、自分の印は今の日時に
-    /// 更新し、もう一方の構成の印を見張る（もう一方が動いたら、こちらも次のビルドで走り直す）。
+    /// フィーチャー `desktop` を切り替えて戻すと、Cargo は戻した側の構成で前に動いた結果を再利用し、この処理を走らせない。
+    /// そのままでは、もう一方の構成が置いた（または消した）アドオンが残る。そこで構成ごとのマーカーを置き、自分のマーカーは今の日時に
+    /// 更新し、もう一方の構成のマーカーを見張る（もう一方が動いたら、こちらも次のビルドで走り直す）。
     fn watch_switch(bin: &Path) -> Result<(), Box<dyn Error>> {
         let stamp = |desktop: bool| bin.join(format!("fcitx5-panther.desktop-{desktop}.stamp"));
         let other = stamp(!super::desktop());
@@ -206,7 +206,7 @@ mod linux {
         Ok(bin.into())
     }
 
-    /// 印 `done` を作る。cargo はビルドスクリプトの実行より新しいファイルを変更とみなすので、毎回実行し直さないよう古い日時にする
+    /// マーカー `done` を作る。cargo はビルドスクリプトの実行より新しいファイルを変更とみなすので、毎回実行し直さないよう古い日時にする
     fn mark(done: &Path) -> Result<(), Box<dyn Error>> {
         fs::File::create(done)?.set_modified(SystemTime::UNIX_EPOCH)?;
         Ok(())
@@ -226,8 +226,8 @@ mod windows {
 
     pub type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-    /// `sources` から `build`（作業ディレクトリと出力先を受け取る）で作った変換エンジン `name` を、配置先の `to` に置く。
-    /// `files` は、作ったものに必ずあるファイル。これか、作ったときにあったファイルのどれかが欠けていれば作り直す。
+    /// `sources` から `build`（作業ディレクトリーと出力先を受け取る）で作った変換エンジン `name` を、配置先の `to` に置く。
+    /// `files` は、作ったものに必ずあるファイル。これか、作ったときにあったファイルのどれかが欠けていれば再生成する。
     pub fn place(
         skip: &str,
         sources: &str,
@@ -277,7 +277,7 @@ mod windows {
         }
     }
 
-    /// 作った変換エンジンのあるディレクトリ。まだ無ければ作る。
+    /// 作った変換エンジンのあるディレクトリー。まだ無ければ作る。
     fn built(
         sources: &str,
         name: &str,
@@ -287,7 +287,7 @@ mod windows {
         let store =
             PathBuf::from(env::var_os("LOCALAPPDATA").ok_or("LOCALAPPDATA is not set")?).join(name);
         let built = store.join(format!("{:016x}", source_hash(sources)?));
-        // 作ったときのファイルの一覧。必ずあるファイルだけでは、辞書の一部などが消えても気づかないので、すべて確かめる。
+        // 作ったときのファイルの一覧。必ずあるファイルだけでは、辞書の一部などが消えても気づかないので、すべて確認する。
         let manifest = built.with_extension("files");
         let complete = || {
             files.iter().all(|file| built.join(file).is_file())
@@ -304,7 +304,7 @@ mod windows {
         if complete() {
             return Ok(built);
         }
-        // 一部が消えたものは作り直す
+        // 一部が消えたものは再生成する
         let _ = fs::remove_file(&manifest);
         if built.exists() {
             fs::remove_dir_all(&built)?;
@@ -319,7 +319,7 @@ mod windows {
         let partial = built.with_extension("partial");
         copy(&out, &partial)?;
         fs::rename(&partial, &built)?;
-        // 一覧は最後に書く。書く前に止まれば、次のビルドで作り直す。
+        // 一覧は最後に書く。書く前に止まれば、次のビルドで再生成する。
         let mut listed = Vec::new();
         list(&built, Path::new(""), &mut listed)?;
         fs::write(&manifest, listed.join("\n"))?;
@@ -329,7 +329,7 @@ mod windows {
         Ok(built)
     }
 
-    /// ディレクトリの中身を写し、写したものの最も新しい更新日時を返す。実行中のアプリが使っているファイルは上書きできないので、
+    /// ディレクトリーの内容を写し、写したものの最も新しい更新日時を返す。実行中のアプリが使っているファイルは上書きできないので、
     /// 同じものは写さない（更新日時は保たれる）。
     pub fn copy(from: &Path, to: &Path) -> Result<SystemTime> {
         fs::create_dir_all(to)?;
@@ -366,7 +366,7 @@ mod windows {
         Ok(())
     }
 
-    /// ディレクトリの内容のハッシュ（FNV-1a）。Rust の版が変わっても同じ値になるよう、標準ライブラリのものは使わない。
+    /// ディレクトリーの内容のハッシュ（FNV-1a）。Rust のバージョンが変わっても同じ値になるよう、標準ライブラリーのものは使わない。
     fn source_hash(dir: &str) -> Result<u64> {
         let mut files: Vec<_> = fs::read_dir(dir)?
             .map(|e| e.map(|e| e.path()))

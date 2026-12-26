@@ -36,7 +36,7 @@ fn main() {
     for language in root["languages"].as_array().unwrap() {
         let code = language["code"].as_str().unwrap();
         out += "    &[\n";
-        // 無い表のファイルを監視すると、Cargo は毎回変わったとみなして作り直す。言語のフォルダーごと監視すれば、
+        // 無い表のファイルを監視すると、Cargo は毎回変わったとみなして再生成する。言語のディレクトリーごと監視すれば、
         // 表を後から足したときにも気づける。
         println!("cargo:rerun-if-changed={}", locales.join(code).display());
         for (table, name) in [

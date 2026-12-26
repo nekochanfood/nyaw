@@ -5,9 +5,9 @@ import { type Duration, duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
- * 出入りの動き。`axis` 方向に `offset` px ずれた位置からフェードしながら戻る。時間はトークンの名前か ms。
- * 退場は、既定ではすぐに始まり、後半で加速する（`in(3)`。小さなポップアップ向け）。画面を広く覆うものは、
- * `exitEase` と `exitDelay`（ms）で、中身が消えてから下の面がゆっくり見えてくるように変える
+ * 出入りのアニメーション設定。`axis` 方向に `offset` px ずれた位置からフェードしながら戻る。再生時間はトークン名か ms。
+ * 退場は既定では即座に始まり後半で加速する（`in(3)`。小さなポップアップ向け）。画面を広く覆うものは
+ * `exitEase` と `exitDelay`（ms）で、コンテンツが消えてから背面のレイヤーがゆっくり見えるように調整する
  */
 export type Presence = {
   axis: "x" | "y";
@@ -39,11 +39,11 @@ export const DROPDOWN_PRESENCE = slideFrom("bottom", 12, "normal", "quick");
 export const TOOLTIP_PRESENCE = slideFrom("bottom", 8, "quick", "fast");
 
 /**
- * Base UI は閉じたポップアップを `getAnimations()`（WAAPI）が終わるまで残してから外す。anime.js は WAAPI を
- * 使わないので、退場の間だけ中身のない WAAPI のアニメーションを走らせて引き止め、戻り値を呼んで放す。
+ * Base UI は閉じたポップアップを `getAnimations()`（WAAPI）が終わるまで残してから DOM から外す。anime.js は WAAPI を
+ * 使わないため、退場の間だけ空の WAAPI アニメーションを走らせて引き止め、戻り値を呼んで解放する。
  */
 function holdPopup(el: Element) {
-  // ponytail: 放し忘れても 10 秒で外れる
+  // ponytail: 解放し忘れても10秒で外れる
   const hold = el.animate([], { duration: 10_000 });
   return () => hold.finish();
 }

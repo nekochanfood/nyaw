@@ -1,4 +1,4 @@
-//! 日本語の変換エンジン `panther-mozc.exe`（`mozc/`）。1 往復は、mozc の protobuf のメッセージ `Input` を送り、`Output` を
+//! 日本語の変換エンジン `panther-mozc.exe`（`mozc/`）。1往復は、Mozc の protobuf のメッセージ `Input` を送り、`Output` を
 //! 受け取る。使う項目が少ないので、protobuf は自分で読み書きする（[`put`] と [`Fields`]）。
 
 use std::{
@@ -24,7 +24,7 @@ mod input {
 /// 学習するかの好み。
 pub(super) const LEARNING: &str = "learning";
 
-/// 好みの項目。`TAGS` の同じ位置が `Config` の項目の番号で、`values` の順が mozc の列挙の番号になる。
+/// 好みの項目。`TAGS` の同じ位置が `Config` の項目の番号で、`values` の順が Mozc の列挙の番号になる。
 pub(super) const PREFERENCES: [Preference; 8] = [
     Preference {
         id: "punctuation",
@@ -92,10 +92,10 @@ pub(super) const KINDS: [(u64, &str); 13] = [
     (44, "suppression"),
 ];
 
-/// 利用者の辞書のファイル。mozc は起動するときに読む。
+/// ユーザーの辞書のファイル。Mozc は起動するときに読む。
 const DICTIONARY: &str = "user_dictionary.db";
 
-/// 単語を mozc の `UserDictionaryStorage` にする。
+/// 単語を Mozc の `UserDictionaryStorage` にする。
 fn storage(words: &[Word]) -> Vec<u8> {
     let mut dictionary = Vec::new();
     put(&mut dictionary, 1, 1);
@@ -121,29 +121,29 @@ const KEY_ON: u64 = 2;
 
 pub(super) struct Mozc {
     pub(super) program: Program,
-    /// 起動するときに、登録した単語を mozc の辞書に書けた。
+    /// 起動するときに、登録した単語を Mozc の辞書に書けた。
     pub(super) dictionary: bool,
     /// 始めている入力。
     session: Option<u64>,
     state: State,
-    /// [`State::candidates`] の、mozc での番号。
+    /// [`State::candidates`] の、Mozc での番号。
     ids: Vec<u64>,
     mode: Option<Mode>,
-    /// 起動するときに渡した設定（mozc の `Config`）。
+    /// 起動するときに渡した設定（Mozc の `Config`）。
     config: Vec<u8>,
-    /// 次の入力を覚えないか。mozc に渡してある設定がどちらかは `told`。
+    /// 次の入力を覚えないか。Mozc に渡してある設定がどちらかは `told`。
     private: bool,
     told: bool,
 }
 
 impl Mozc {
-    /// `program` の mozc を起動し、`dir` に保存した設定を渡す。学習した内容も `dir` に置く。
+    /// `program` の Mozc を起動し、`dir` に保存した設定を渡す。学習した内容も `dir` に置く。
     pub(super) fn start(program: &Path, dir: &Path, stop: Arc<AtomicBool>) -> Result<Self> {
         let store = Store::load(dir)
             .inspect_err(|e| logger::warn!("cannot read the input method settings", error = e))
             .ok();
         let profile = dir.join(ENGINE);
-        // 辞書を書けなくても、変換は使えるようにする（登録した単語が無いだけ）。設定の画面には失敗を知らせる。前の辞書は
+        // 辞書を書けなくても、変換は使えるようにする（登録した単語が無いだけ）。設定の画面には失敗を通知する。前の辞書は
         // 消す（消した単語を候補に出さない）。前の辞書も消せなければ、起動しない。
         let path = profile.join(DICTIONARY);
         let words = store.as_ref().map_or(&[][..], |s| s.words(ENGINE));
@@ -196,7 +196,7 @@ impl Mozc {
         Ok(())
     }
 
-    /// `Input` を送り、`Output` を待つ。`body` は、種類とセッションの番号を除いた `Input` の中身。
+    /// `Input` を送り、`Output` を待つ。`body` は、種類とセッションの番号を除いた `Input` の内容。
     fn call(&mut self, kind: u64, body: &[u8]) -> Result<Vec<u8>> {
         let mut message = Vec::new();
         put(&mut message, 1, kind);
@@ -255,7 +255,7 @@ impl Backend for Mozc {
         if self.told != self.private {
             self.configure()?;
         }
-        // 入力ごとに作り直すので、前の入力欄の文脈と、無変換キーなどで替えた文字の種類は残らない。
+        // 入力ごとに再生成するので、前の入力欄の文脈と、無変換キーなどで替えた文字の種類は残らない。
         let output = self.call(input::CREATE_SESSION, &[])?;
         for field in Fields(&output) {
             if let (1, Value::Number(id)) = field? {
@@ -296,7 +296,7 @@ impl Backend for Mozc {
         self.mode
     }
 
-    /// mozc は候補を一度にすべて返すので、続きは無い。
+    /// Mozc は候補を一度にすべて返すので、続きは無い。
     fn more(&mut self) -> Result<Outcome> {
         Ok(self.unchanged())
     }
@@ -311,9 +311,9 @@ impl Backend for Mozc {
     }
 }
 
-/// 打鍵を mozc の `KeyEvent` にする。mozc に無いキーは `None`。
+/// キー入力を Mozc の `KeyEvent` にする。Mozc に無いキーは `None`。
 fn event(key: Key) -> Option<Vec<u8>> {
-    // Windows キーとの組み合わせは、mozc では表せない。
+    // Windows キーとの組み合わせは、Mozc では表せない。
     if key.super_key {
         return None;
     }
@@ -340,7 +340,7 @@ fn event(key: Key) -> Option<Vec<u8>> {
     Some(event)
 }
 
-/// 文字でないキーの、mozc の `SpecialKey` の番号。
+/// 文字でないキーの、Mozc の `SpecialKey` の番号。
 fn special(keysym: u32) -> Option<u64> {
     Some(match keysym {
         keysym::SPACE => 4,
@@ -362,7 +362,7 @@ fn special(keysym: u32) -> Option<u64> {
         0xff55 => 31,                                       // Page Up
         0xff56 => 32,                                       // Page Down
         0xff30 => 46,                                       // 英数
-        0xffb0..=0xffb9 => 47 + u64::from(keysym - 0xffb0), // テンキーの 0 から 9
+        0xffb0..=0xffb9 => 47 + u64::from(keysym - 0xffb0), // テンキーの0から9
         0xffaa => 57,                                       // テンキーの *
         0xffab => 58,                                       // テンキーの +
         0xff8d => 59,                                       // テンキーの Enter
@@ -390,7 +390,7 @@ fn mode(output: &[u8]) -> Result<Option<Mode>> {
                 _ => {}
             }
         }
-        // mozc の `CompositionMode`。直接入力の間も、戻ったときの種類が入っている。
+        // Mozc の `CompositionMode`。直接入力の間も、戻ったときの種類が入っている。
         let script = match mode {
             1 => 'あ',
             2 => 'ア',
@@ -444,7 +444,7 @@ fn outcome(output: &[u8]) -> Result<(Outcome, Vec<u64>)> {
                 outcome.state.cursor =
                     cursor.map(|at| text.char_indices().nth(at).map_or(text.len(), |(i, _)| i));
             }
-            // Callback.session_command。確定の取り消し（UNDO）は、確定した字をアプリが消せるときの依頼なので、応じない。
+            // `Callback.session_command`。確定の取り消し（UNDO）は、確定した字をアプリが消せるときの要求なので、応じない。
             (18, Value::Bytes(callback)) => {
                 for field in Fields(callback) {
                     if let (1, Value::Bytes(command)) = field? {
@@ -454,9 +454,9 @@ fn outcome(output: &[u8]) -> Result<(Outcome, Vec<u64>)> {
                     }
                 }
             }
-            // Output.candidates（候補の窓）。届いたら、一覧を開いている。
+            // `Output.candidates`（候補のウィンドウ）。届いたら、一覧を開いている。
             (6, Value::Bytes(_)) => outcome.state.listing = true,
-            // 候補の窓（candidate_window）は 1 ページ分なので、すべての候補（all_candidate_words）を使う。
+            // 候補のウィンドウ（`candidate_window`）は1ページ分なので、すべての候補（`all_candidate_words`）を使う。
             (14, Value::Bytes(list)) => {
                 for field in Fields(list) {
                     match field? {
@@ -526,7 +526,7 @@ fn put_bytes(to: &mut Vec<u8>, tag: u64, value: &[u8]) {
 #[derive(Debug, PartialEq, Eq)]
 enum Value<'a> {
     Number(u64),
-    /// 文字列、入れ子のメッセージ、グループ（中身）。
+    /// 文字列、入れ子のメッセージ、グループ（内容）。
     Bytes(&'a [u8]),
 }
 
@@ -553,7 +553,7 @@ impl<'a> Fields<'a> {
         Some(value)
     }
 
-    /// 項目を 1 つ読む。グループの終わりの印なら、値は `None`。
+    /// 項目を1つ読む。グループの終わりの印なら、値は `None`。
     fn field(&mut self) -> Option<(u64, Option<Value<'a>>)> {
         let key = self.varint()?;
         let tag = key >> 3;
@@ -572,7 +572,7 @@ impl<'a> Fields<'a> {
         Some((tag, Some(value)))
     }
 
-    /// グループ `tag` の中身。長さは書かれていないので、終わりの印まで読み進める。
+    /// グループ `tag` の内容。長さは書かれていないので、終わりの印まで読み進める。
     fn group(&mut self, tag: u64) -> Option<&'a [u8]> {
         let start = self.0;
         loop {

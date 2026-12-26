@@ -34,7 +34,7 @@ fn setup(cx: &mut TestAppContext, welcome: bool) -> (Entity<View>, &mut VisualTe
     setup_sized(cx, welcome, SIZE)
 }
 
-/// 幅 `width`・高さ [`SIZE`] の窓で開く。
+/// 幅 `width`・高さ [`SIZE`] のウィンドウで開く。
 fn setup_sized(
     cx: &mut TestAppContext,
     welcome: bool,
@@ -80,7 +80,7 @@ fn step_keeps_roomy_buttons_in_the_footer_corners(cx: &mut TestAppContext) {
         assert_eq!(b.size.height, px(components::BUTTON_HEIGHT));
         assert!(b.size.width >= px(components::BUTTON_HEIGHT * 2.5), "{b:?}");
     }
-    // 内容（アイコン・タイトル・説明・中身）は、フッターの上の領域の上下中央。
+    // 内容（アイコン・タイトル・説明・コンテンツ）は、フッターの上の領域の上下中央。
     let hero = cx.debug_bounds("w-hero").unwrap();
     assert!(hero.top() > px(WIZARD_MARGIN) && hero.bottom() < next.top());
 }

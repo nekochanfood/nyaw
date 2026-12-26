@@ -1,5 +1,5 @@
-//! バー（[`Dashboard`]）: メニュー・クイック設定・再生中・ランチャー・アップデートのボタンと、開いた配信のボタン。
-//! 押下で画面をドッキングし、再押下でクローズする。配信は蓄積され、選択すると既にドッキング中のものは非表示にして取り外す。
+//! バー（[`Dashboard`]）: メニュー・クイック設定・再生中・ランチャー・アップデートのボタンと、開いたミラーリングのボタン。
+//! 押下で画面をドッキングし、再押下でクローズする。ミラーリングは蓄積され、選択すると既にドッキング中のものは非表示にして取り外す。
 
 use super::*;
 
@@ -59,8 +59,8 @@ fn track_bar_button(
     el.into_any_element()
 }
 
-/// 開いた画面 `id` をはめる。はめていた配信は、閉じずにしまう（ほかの画面は、入れ替わりに閉じる）。
-/// 開くのを頼んだときではなく、パネルができてから呼ぶ。枚数の上限で開けなければ今の画面を残し、待つ間にはめ替えた配信も
+/// 開いた画面 `id` をドッキングする。ドッキングしていたミラーリングは、閉じずにしまう（ほかの画面は、入れ替わりに閉じる）。
+/// 開くのを要求したときではなく、パネルができてから呼ぶ。枚数の上限で開けなければ今の画面を残し、待つ間にドッキングし替えたミラーリングも
 /// 閉じずにしまうため。
 pub(crate) fn dock_opened(dashboard: &WeakEntity<Dashboard>, id: PanelId, cx: &mut App) {
     let _ = dashboard.update(cx, |d, cx| d.stash_docked(cx));
@@ -94,9 +94,9 @@ impl Dashboard {
         // トーストのカードを押下すると通知センター（クイック設定の一覧）を開く（非表示なら表示する）。
         cx.observe_global::<ui::notification::Center>(Self::open_center)
             .detach();
-        // 配信パネルがクローズされたら、1 秒の定期更新を待たずにすぐボタンを除去する。
+        // ミラーリングパネルがクローズされたら、1秒の定期更新を待たずにすぐボタンを除去する。
         cx.observe_global::<PanelControl>(|this, cx| {
-            // 除去してから描き直しを要求する（除去前に要求すると、要求自体がこの監視を呼び続ける）。
+            // 除去してから再描画を要求する（除去前に要求すると、要求自体がこの監視を呼び続ける）。
             let before = this.streams.len();
             this.prune_streams(cx);
             if this.streams.len() != before {
@@ -136,8 +136,8 @@ impl Dashboard {
             Err(e) => logger::warn!("cannot list installed apps", error = e),
         })
         .detach();
-        // モニター一覧の取得完了後、すべてのモニターのボタンをバーに並べる。配信パネルは初めて押したときに作る。
-        // テストでは取得しない（OS 一覧の到着タイミングがテストの同期と競合し、配信の開閉状態が非決定的になる）。
+        // モニター一覧の取得完了後、すべてのモニターのボタンをバーに並べる。ミラーリングパネルは初めて押したときに作る。
+        // テストでは取得しない（OS 一覧の到着タイミングがテストの同期と競合し、ミラーリングの開閉状態が非決定的になる）。
         let preload = if cfg!(test) {
             None
         } else {
@@ -171,8 +171,8 @@ impl Dashboard {
         cx.set_global(ui::ShowEmbeddedApp(std::rc::Rc::new(move |id, cx| {
             show_app(id, dashboard.clone(), cx);
         })));
-        // nyaw の中のコンポジタに出たウィンドウ（起動したアプリが開いた新しいウィンドウ）を、パネルで開く。
-        // テストでは見張らない（[`windows_opened`] を直接呼ぶ）。
+        // nyaw の中のコンポジターに出たウィンドウ（起動したアプリが開いた新しいウィンドウ）を、パネルで開く。
+        // テストでは監視しない（[`windows_opened`] を直接呼ぶ）。
         if !cfg!(test) && kernel::desktop::embedded_windows_supported() {
             watch_windows(cx);
         }
@@ -195,7 +195,7 @@ impl Dashboard {
             prev_sep: false,
             overflow_menu: None,
             scroll: ScrollHandle::new(),
-            // 静止している間は描き直されない（出たままのバーを、次に描いたときに出し直さない）。隠した後の出し直しは `hidden` が担う。
+            // 静止している間は再描画されない（出たままのバーを、次に描画したときに出し直さない）。隠した後の出し直しは `hidden` が担う。
             enter: Entering::new(!design::drive::driven(cx)).without_idle_replay(),
             center_asked: cx
                 .try_global::<ui::notification::Center>()
@@ -263,12 +263,12 @@ impl Dashboard {
         open_popover(self.menu, cx)
     }
 
-    /// 並べきれない配信（[`MAX_STREAM_BUTTONS`] 個を超えた分）。
+    /// 並べきれないミラーリング（[`MAX_STREAM_BUTTONS`] 個を超えた分）。
     fn overflow(&self) -> &[Stream] {
         &self.streams[shown_streams(self.streams.len())..]
     }
 
-    /// 並べきれない配信の一覧ポップオーバーを開閉する（バーの右端に揃える）。
+    /// 並べきれないミラーリングの一覧ポップオーバーを開閉する（バーの右端に揃える）。
     fn toggle_overflow(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = open_popover(self.overflow_menu, cx) {
             close(id, cx);
@@ -296,8 +296,8 @@ impl Dashboard {
         ui::notify(self.panel, cx);
     }
 
-    /// 配信パネル `owner` のナビゲーションバーのタイトルから、同じ種類（`kind`。ディスプレイかアプリ）の配信の一覧を開く。
-    /// 選ぶと `owner` のまま、その配信に切り替わる（[`Self::switch_in`]）。
+    /// ミラーリングパネル `owner` のナビゲーションバーのタイトルから、同じ種類（`kind`。ディスプレイかアプリ）のミラーリングの一覧を開く。
+    /// 選ぶと `owner` のまま、そのミラーリングに切り替わる（[`Self::switch_in`]）。
     pub(crate) fn open_stream_menu(
         &mut self,
         owner: PanelId,
@@ -327,7 +327,7 @@ impl Dashboard {
 
     /// メニューを開閉する。表示中にボタンを押下すると外側押下として扱われ、オーバーレイがクローズする。
     fn toggle_menu(&mut self, cx: &mut Context<Self>) {
-        // バーは内容幅で中央配置され、幅は配信等で変動する。現在のバーの左端に合わせて開く。
+        // バーは内容幅で中央配置され、幅はミラーリング等で変動する。現在のバーの左端に合わせて開く。
         let offset = menu_offset(f32::from(self.scroll.bounds().left()));
         self.toggle_menu_on(self.panel, offset, 1.0, cx);
     }
@@ -361,7 +361,7 @@ impl Dashboard {
         ui::notify(self.panel, cx);
     }
 
-    /// 配信 `panel` を開いた（ドッキング・非表示化は呼び出し側が行う。`resident` なら常駐配信で、非表示で開いた）。バーにボタンを追加する。
+    /// ミラーリング `panel` を開いた（ドッキング・非表示化は呼び出し側が行う。`resident` なら常駐ミラーリングで、非表示で開いた）。バーにボタンを追加する。
     pub(crate) fn add_stream(
         &mut self,
         panel: PanelId,
@@ -402,8 +402,8 @@ impl Dashboard {
         ui::notify(self.panel, cx);
     }
 
-    /// すべてのモニターのボタンを常駐配信としてバーに並べる。配信パネルは作らない（[`Self::activate`]）。
-    /// 起動直後の GPU メモリーとキャプチャを節約する。既に配信中のモニターは並べない。
+    /// すべてのモニターのボタンを常駐ミラーリングとしてバーに並べる。ミラーリングパネルは作らない（[`Self::activate`]）。
+    /// 起動直後の GPU メモリーとキャプチャーを節約する。既にミラーリング中のモニターは並べない。
     fn list_screens(&mut self, mut sources: Vec<Source>, cx: &mut Context<Self>) {
         sources.sort_by(|a, b| a.name.cmp(&b.name));
         let screens = sources
@@ -422,15 +422,15 @@ impl Dashboard {
         ui::notify(self.panel, cx);
     }
 
-    /// まだ配信パネルを作っていない取得元 `source`（モニターや、パネルを譲った取得元）のボタンがバーにあるか。
+    /// まだミラーリングパネルを作っていない取得元 `source`（モニターや、パネルを譲った取得元）のボタンがバーにあるか。
     pub(crate) fn lists_source(&self, source: &Source) -> bool {
         self.streams
             .iter()
             .any(|s| matches!(&s.target, Target::Source(listed) if listed.same_target(source)))
     }
 
-    /// バーの配信ボタン `key` を押した。パネルがあればドッキングと格納を切り替え、まだなければ配信パネルを作ってドッキングする
-    /// （モニターは常駐配信。パネルを譲ったウィンドウは、ほかのウィンドウと同じく常駐しない配信）。
+    /// バーのミラーリングボタン `key` を押した。パネルがあればドッキングとドッキング解除を切り替え、まだなければミラーリングパネルを作ってドッキングする
+    /// （モニターは常駐ミラーリング。パネルを譲ったウィンドウは、ほかのウィンドウと同じく常駐しないミラーリング）。
     pub(crate) fn activate(&mut self, key: &str, cx: &mut Context<Self>) {
         let Some(stream) = self.streams.iter().find(|s| s.key.as_ref() == key) else {
             return;
@@ -447,10 +447,10 @@ impl Dashboard {
         }
     }
 
-    /// 配信パネル `owner` のナビゲーションバーのタイトルの一覧で、配信のボタン `key` を選んだ。新しいパネルを出さず、
-    /// `owner` のまま選んだ取得元に配信を切り替える（はめていても独立していても、パネルはその場に残る）。
+    /// ミラーリングパネル `owner` のナビゲーションバーのタイトルの一覧で、ミラーリングのボタン `key` を選んだ。新しいパネルを出さず、
+    /// `owner` のまま選んだ取得元にミラーリングを切り替える（ドッキングしていても独立していても、パネルはその場に残る）。
     /// - 選んだ取得元をほかのパネルが映していれば、そのパネルは閉じずに、`owner` が映していた取得元を映させて最小化する
-    ///   （同じ取得元を 2 枚で映さない）。バーでは、`owner` が映していた取得元のボタンがそのパネルを指す。
+    ///   （同じ取得元を2枚で映さない）。バーでは、`owner` が映していた取得元のボタンがそのパネルを指す。
     /// - バーでは、選んだ取得元のボタンが `owner` を指す（はめていれば、強調するボタンが移る）。ほかに映しているパネルが
     ///   無ければ、`owner` が映していた取得元のボタンは、パネルを作る前のボタンとしてバーに残す（押せば、また開ける）。
     ///
@@ -485,7 +485,7 @@ impl Dashboard {
             .panel()
             .or_else(|| mirror_of(&source, cx).map(|(id, _)| id))
             .filter(|&id| id != owner);
-        // ほかのパネルは閉じずに、`owner` が映していた取得元と入れ替えて最小化する（同じ取得元を 2 枚で映さない）。
+        // ほかのパネルは閉じずに、`owner` が映していた取得元と入れ替えて最小化する（同じ取得元を2枚で映さない）。
         // 入れ替えるものが無い（起動を待っていた）か、バーにボタンが無いパネルからなら、ほかのパネルを閉じる。
         let minimized = match (replaced, &previous, from) {
             (Some(replaced), Some(previous), Some(from)) => match mirror_view(replaced, cx) {
@@ -540,7 +540,7 @@ impl Dashboard {
         }
     }
 
-    /// ドッキング中の配信を、クローズせず非表示にして取り外す（ボタンで再表示可能）。配信でなければ何もしない
+    /// ドッキング中のミラーリングを、クローズせず非表示にして取り外す（ボタンで再表示可能）。ミラーリングでなければ何もしない
     /// （他の画面は、次にドッキングする画面と入れ替わりにクローズされる）。
     pub(crate) fn stash_docked(&mut self, cx: &mut Context<Self>) {
         if let Some(id) = ui::docked(cx) {
@@ -548,19 +548,19 @@ impl Dashboard {
         }
     }
 
-    /// 常駐配信 `id` を格納する（ナビゲーションバーの格納ボタン）。ドッキング中でも独立状態でも、非表示にしてバーに残す。
+    /// 常駐ミラーリング `id` をドッキング解除して非表示にする（ナビゲーションバーの最小化ボタン）。ドッキング中でも独立状態でも、非表示にしてバーに残す。
     pub(crate) fn minimize(&mut self, id: PanelId, cx: &mut Context<Self>) {
         self.stash(id, cx);
         ui::notify(self.panel, cx);
     }
 
-    /// 配信 `id` を、クローズせず非表示にして取り外す。配信でなければ何もしない。
+    /// ミラーリング `id` を、クローズせず非表示にして取り外す。ミラーリングでなければ何もしない。
     pub(crate) fn stash(&mut self, id: PanelId, cx: &mut Context<Self>) {
         let Some(stream) = self.streams.iter_mut().find(|s| s.panel() == Some(id)) else {
             return;
         };
         stream.stashed = true;
-        // 非表示の配信には入力できないため、その配信向けのキーボードも解除する。
+        // 非表示のミラーリングには入力できないため、そのミラーリング向けのキーボードも解除する。
         if cx
             .try_global::<ui::keyboard::InputRouting>()
             .and_then(|r| r.active)
@@ -573,9 +573,9 @@ impl Dashboard {
         ui::undock(id, cx);
     }
 
-    /// 配信 `id` をドッキングする（ドッキング中の配信は非表示化し、他の画面はクローズする）。既にドッキング済みなら非表示化する。
+    /// ミラーリング `id` をドッキングする（ドッキング中のミラーリングは非表示化し、他の画面はクローズする）。既にドッキング済みなら非表示化する。
     pub fn toggle_stream(&mut self, id: PanelId, cx: &mut Context<Self>) {
-        // コンパクトでは、はめずに独立したパネルのまま出す・しまう。
+        // コンパクトでは、ドッキングせずに独立したパネルのまま表示・非表示にする。
         if compact(cx) {
             if self.stream_shown(id, cx) {
                 self.stash(id, cx);
@@ -587,7 +587,7 @@ impl Dashboard {
         }
         let previous = ui::docked(cx);
         let docked = previous == Some(id);
-        // 配信間の切り替え時は、表示中の OS キーボードをクローズせず次の配信に引き渡す（非表示化する配信と一緒に解除しない）。
+        // ミラーリング間の切り替え時は、表示中の OS キーボードをクローズせず次のミラーリングに引き渡す（非表示化するミラーリングと一緒に解除しない）。
         if !docked
             && let Some(previous) = previous
             && [previous, id]
@@ -602,7 +602,7 @@ impl Dashboard {
             // 非表示のままドッキングしてから表示する。先に表示すると、非表示時の位置（その後ダッシュボードを移動していれば遠方）から
             // ドッキング位置へスライド・回転して入ってくる。
             ui::dock(id, cx);
-            // 配信対象のウィンドウを OS 上で前面化する（そのまま操作できるようにする）。
+            // ミラーリング対象のウィンドウを OS 上で前面化する（そのまま操作できるようにする）。
             commands(
                 id,
                 [
@@ -617,7 +617,7 @@ impl Dashboard {
         ui::notify(self.panel, cx);
     }
 
-    /// 配信 `id` が、しまわずに見えているか。
+    /// ミラーリング `id` が、しまわずに見えているか。
     pub(crate) fn stream_shown(&self, id: PanelId, cx: &App) -> bool {
         let hidden = (cx.global::<PanelControl>().panels.get(&id)).is_some_and(|p| p.status.hidden);
         !hidden
@@ -627,7 +627,7 @@ impl Dashboard {
                 .any(|s| s.panel() == Some(id) && !s.stashed)
     }
 
-    /// しまっていた配信 `id` を、はめずに、画面が立つ所（[`screen_placed`]）へ出す（コンパクト）。
+    /// しまっていたミラーリング `id` を、ドッキングせずに、画面が立つ所（[`screen_placed`]）へ出す（コンパクト）。
     fn reveal_stream(&mut self, id: PanelId, cx: &mut Context<Self>) {
         let Some(stream) = self.streams.iter_mut().find(|s| s.panel() == Some(id)) else {
             return;
@@ -640,7 +640,7 @@ impl Dashboard {
         make_room(id, cx);
     }
 
-    /// 配信 `id` がダッシュボードの配信で、未ドッキングならドッキングする（独立状態のものは移動しない）。
+    /// ミラーリング `id` がダッシュボードのミラーリングで、未ドッキングならドッキングする（独立状態のものは移動しない）。
     /// コンパクトでは、しまっていれば出す。
     pub(crate) fn show_stream(&mut self, id: PanelId, cx: &mut Context<Self>) {
         if compact(cx) {
@@ -655,7 +655,7 @@ impl Dashboard {
         }
     }
 
-    /// 配信 `id` のウィンドウが閉じた。再び開くのを待つ間（[`super::mirror`]）、ボタンだけ先にバーから外す。
+    /// ミラーリング `id` のウィンドウが閉じた。再び開くのを待つ間（[`super::mirror`]）、ボタンだけ先にバーから外す。
     pub(crate) fn hold_stream(&mut self, id: PanelId, cx: &mut Context<Self>) {
         if let Some(at) = self.streams.iter().position(|s| s.panel() == Some(id)) {
             self.held.push((at, self.streams.remove(at)));
@@ -663,7 +663,7 @@ impl Dashboard {
         }
     }
 
-    /// 待っていた配信 `id` のウィンドウが再び開いた。外していたボタンをもとの位置に戻す。
+    /// 待っていたミラーリング `id` のウィンドウが再び開いた。外していたボタンをもとの位置に戻す。
     pub(crate) fn release_stream(&mut self, id: PanelId, cx: &mut Context<Self>) {
         if let Some(held) = self.held.iter().position(|(_, s)| s.panel() == Some(id)) {
             let (at, stream) = self.held.remove(held);
@@ -672,7 +672,7 @@ impl Dashboard {
         }
     }
 
-    /// クローズ済み配信のボタンを除去する。独立状態のものは残す（ボタンで復帰可能）。
+    /// クローズ済みミラーリングのボタンを除去する。独立状態のものは残す（ボタンで復帰可能）。
     fn prune_streams(&mut self, cx: &App) {
         let ctl = cx.global::<PanelControl>();
         self.held.retain(|(_, s)| {
@@ -707,7 +707,7 @@ impl Dashboard {
             .map(|&(_, id)| id)
     }
 
-    /// コンパクトで、`page` の画面を出す。出ていれば描き直すだけにし、無ければ開く。呼び出しの終わりで隠れていれば、
+    /// コンパクトで、`page` の画面を出す。出ていれば再描画するだけにし、無ければ開く。呼び出しの終わりで隠れていれば、
     /// 閉じて開き直す（呼び出しで隠れたパネルは、次の呼び出しまで出せない）。
     pub(crate) fn reveal_page(&mut self, page: Page, cx: &mut Context<Self>) {
         let hidden = |id: PanelId, cx: &App| {
@@ -862,7 +862,7 @@ impl Dashboard {
     ///   見えているパネル（無ければ、はめている画面）の手前に浮かべる。デスクトップで新しいウィンドウが今のウィンドウの
     ///   手前に開くのと同じにする。
     /// - 別のアプリのウィンドウ（ALCOM から Unity を開くなど）: アプリを起動したときと同じく、ダッシュボードが出ていれば
-    ///   はめる（はめていた配信はしまう）。
+    ///   ドッキングする（ドッキングしていたミラーリングはしまう）。
     ///
     /// 本体に付属するウィンドウ（Unity の切り離したウィンドウ）は、本体のパネルに付ける（[`attached_spec`]）。
     ///
@@ -969,9 +969,9 @@ impl Dashboard {
     }
 }
 
-/// nyaw の中のコンポジタに新しいウィンドウ `opened` が出た。待っているパネル（起動したアプリの最初のウィンドウ、
-/// ウィンドウを作り直したアプリ）があればそこで映し、無ければ新しいパネルで開く（[`Dashboard::open_windows`]）。
-/// 待っているパネルはダッシュボードを更新するので、ダッシュボードを更新する前に渡す。ダイアログは親の配信に重ねて
+/// nyaw の中のコンポジターに新しいウィンドウ `opened` が出た。待っているパネル（起動したアプリの最初のウィンドウ、
+/// ウィンドウを再生成したアプリ）があればそこで映し、無ければ新しいパネルで開く（[`Dashboard::open_windows`]）。
+/// 待っているパネルはダッシュボードを更新するので、ダッシュボードを更新する前に渡す。ダイアログは親のミラーリングに重ねて
 /// 映るので、ここには来ない。
 pub(crate) fn windows_opened(opened: Vec<Source>, dashboard: &WeakEntity<Dashboard>, cx: &mut App) {
     let opened: Vec<Source> = opened
@@ -983,7 +983,7 @@ pub(crate) fn windows_opened(opened: Vec<Source>, dashboard: &WeakEntity<Dashboa
     }
 }
 
-/// 終了ダイアログ（視界の中央の 1m 先）の右側の、`n` 枚目（0 が最初）の位置。
+/// 終了ダイアログ（視界の中央の1m 先）の右側の、`n` 枚目（0が最初）の位置。
 fn apart(n: usize) -> Pose {
     let n = n as f32;
     Pose::new(
@@ -992,7 +992,7 @@ fn apart(n: usize) -> Pose {
     )
 }
 
-/// [`Dashboard::open_app_apart`] を、取り直したウィンドウの一覧で呼ぶ。
+/// [`Dashboard::open_app_apart`] を、再取得したウィンドウの一覧で呼ぶ。
 fn show_app(id: String, dashboard: WeakEntity<Dashboard>, cx: &mut App) {
     cx.spawn(async move |cx| {
         let Ok(pending) = Sources::refresh() else {
@@ -1016,8 +1016,8 @@ fn show_app(id: String, dashboard: WeakEntity<Dashboard>, cx: &mut App) {
     .detach();
 }
 
-/// nyaw の中のコンポジタのウィンドウの出入りを見張り、新しく出たウィンドウを [`windows_opened`] に渡す。
-/// 一覧は変わったときだけ（[`kernel::desktop::embedded_windows_changed`]）、別のスレッドで取り直す（アイコンを読む
+/// nyaw の中のコンポジターのウィンドウの出入りを監視し、新しく出たウィンドウを [`windows_opened`] に渡す。
+/// 一覧は変わったときだけ（[`kernel::desktop::embedded_windows_changed`]）、別スレッドで再取得する（アイコンを読む
 /// ことがある）。
 fn watch_windows(cx: &mut Context<Dashboard>) {
     const POLL: Duration = Duration::from_millis(200);
@@ -1061,10 +1061,10 @@ fn watch_windows(cx: &mut Context<Dashboard>) {
     .detach();
 }
 
-/// バーに並べる配信ボタンの最大数（あふれる場合は最後の 1 つを、残りを一覧表示するボタンに充てる）。
+/// バーに並べるミラーリングボタンの最大数（あふれる場合は最後の1つを、残りを一覧表示するボタンに充てる）。
 const MAX_STREAM_BUTTONS: usize = 10;
 
-/// 配信が `n` 個あるとき、バーにボタンとして並べる個数。
+/// ミラーリングが `n` 個あるとき、バーにボタンとして並べる個数。
 fn shown_streams(n: usize) -> usize {
     if n > MAX_STREAM_BUTTONS {
         MAX_STREAM_BUTTONS - 1
@@ -1087,7 +1087,7 @@ pub(crate) fn stream_key(panel: PanelId) -> SharedString {
     format!("dashboard-stream-{panel}").into()
 }
 
-/// バーの最大幅（px）。ウィンドウ幅（[`BAR_PX`]）からシャドウ余白を差し引いた値。配信等が蓄積してこの幅を超える場合、横スクロールする。
+/// バーの最大幅（px）。ウィンドウ幅（[`BAR_PX`]）からシャドウ余白を差し引いた値。ミラーリング等が蓄積してこの幅を超える場合、横スクロールする。
 const MAX_BAR_PX: f32 = BAR_PX.0 as f32 - 2.0 * components::PANEL_MARGIN;
 
 /// 区切り線の自然な幅（線と両脇の余白）。
@@ -1105,7 +1105,7 @@ pub(crate) fn plugin_button_id(key: &str) -> SharedString {
     format!("dashboard-plugin-{key}").into()
 }
 
-/// ダッシュボードで開いた配信。
+/// ダッシュボードで開いたミラーリング。
 #[derive(Clone)]
 pub(crate) struct Stream {
     /// ボタンの識別子。パネルを作る前と後で変わらないので、ボタンが出入りしない。
@@ -1115,12 +1115,12 @@ pub(crate) struct Stream {
     pub(crate) name: SharedString,
     /// ウィンドウのアプリアイコン（取得できなければウィンドウアイコンで代替）。
     pub(crate) icon: Option<Arc<RenderImage>>,
-    /// 他の配信を選択したため非表示にして取り外した状態。
+    /// 他のミラーリングを選択したため非表示にして取り外した状態。
     pub(crate) stashed: bool,
 }
 
 impl Stream {
-    /// 配信パネル。まだパネルを作っていない取得元は `None`。
+    /// ミラーリングパネル。まだパネルを作っていない取得元は `None`。
     pub(crate) fn panel(&self) -> Option<PanelId> {
         match self.target {
             Target::Panel(id) => Some(id),
@@ -1129,11 +1129,11 @@ impl Stream {
     }
 }
 
-/// 配信ボタンが指すもの。
+/// ミラーリングボタンが指すもの。
 #[derive(Clone)]
 pub(crate) enum Target {
     Panel(PanelId),
-    /// まだ配信パネルを作っていない取得元。起動時に並べたモニターと、タイトルの一覧で配信を切り替えたときに
+    /// まだミラーリングパネルを作っていない取得元。起動時に並べたモニターと、タイトルの一覧でミラーリングを切り替えたときに
     /// パネルを譲った元の取得元（[`Dashboard::switch_in`]）。
     Source(Source),
 }
@@ -1164,8 +1164,8 @@ impl Render for Dashboard {
             .get(&self.panel)
             .is_some_and(|p| p.status.hidden);
         enter.begin(hidden, now_at);
-        // ボタンの左からの配置順: メニュー 0・クイック設定 1・再生中・プラグイン・ランチャー・QR コードリーダー・
-        // アップデート・区切り線＋配信。
+        // ボタンの左からの配置順: メニュー0・クイック設定1・再生中・プラグイン・ランチャー・QR コードリーダー・
+        // アップデート・区切り線＋ミラーリング。
         let streams_now = with_leaving(
             self.streams.clone(),
             &self.prev_streams,
@@ -1206,7 +1206,7 @@ impl Render for Dashboard {
         let current = self.current(cx);
         // 選択中の表示は隠している間も変えない（[`ui::docked_panel`]）。
         let docked = ui::docked_panel(cx);
-        // 並べきれない配信は末尾のボタンの一覧ポップオーバーにまとめる（消えていく最中のものは、滑り出るため並べたままにする）。
+        // 並べきれないミラーリングは末尾のボタンの一覧ポップオーバーにまとめる（消えていく最中のものは、滑り出るため並べたままにする）。
         let (mut live, shown) = (0, shown_streams(self.streams.len()));
         let (visible, _): (Vec<_>, Vec<_>) = streams_now.iter().partition(|(_, leaving)| {
             *leaving || {
@@ -1307,7 +1307,7 @@ impl Render for Dashboard {
                 Variant::Default
             }
         };
-        // 時刻の横に未読通知の件数を表示する（一覧はクイック設定。開くと既読になる）。0 件なら非表示。
+        // 時刻の横に未読通知の件数を表示する（一覧はクイック設定。開くと既読になる）。0件なら非表示。
         let count = cx
             .global::<PanelControl>()
             .notifications
@@ -1491,7 +1491,7 @@ impl Render for Dashboard {
             ),
         );
         // 左から: メニュー・クイック設定・再生中（メディア再生時のみ）・プラグイン・ランチャー・QR コードリーダー
-        // （写し取れるときだけ）・アップデート（新規リリース時のみ）・区切り線＋開いた配信。
+        // （写し取れるときだけ）・アップデート（新規リリース時のみ）・区切り線＋開いたミラーリング。
         let mut items: Vec<AnyElement> = vec![menu.into_any_element(), quick.into_any_element()];
         if self.prev_media {
             items.push(now_playing.into_any_element());

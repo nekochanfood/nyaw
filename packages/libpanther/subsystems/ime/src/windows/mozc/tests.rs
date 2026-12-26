@@ -64,7 +64,7 @@ fn an_output_becomes_an_outcome() {
     assert_eq!(ids, [0, -3i64 as u64]);
 }
 
-/// 一時フォルダーに学習する mozc。
+/// 一時ディレクトリーに学習する Mozc。
 fn mozc(dir: &Dir) -> Mozc {
     let mut mozc = Mozc::start(&program(PROGRAM), &dir.0, Arc::default()).unwrap();
     mozc.begin(ENGINE).unwrap();
@@ -94,7 +94,7 @@ fn mozc_converts_and_commits_the_chosen_candidate() {
     let done = tap(&mut m, keysym::RETURN);
     assert_eq!((done.commit.as_str(), done.used), ("日本語", true));
     assert_eq!(done.state, State::default());
-    // 確定した字は入力欄にあり、mozc からは取り消せないので、取り消しのキーも入力欄が使う。
+    // 確定した字は入力欄にあり、Mozc からは取り消せないので、取り消しのキーも入力欄が使う。
     let undo = Key {
         keysym: keysym::BACKSPACE,
         control: true,

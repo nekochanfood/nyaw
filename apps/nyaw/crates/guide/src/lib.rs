@@ -1,4 +1,4 @@
-//! 層 4: 操作ガイド。コントローラのレンダリング画像（[`controller`]）に、操作部分を円で囲み、テールで説明と結ぶ。
+//! 層4: 操作ガイド。コントローラーのレンダリング画像（[`controller`]）に、操作部分を円で囲み、テールで説明と結ぶ。
 //! 画像とボタンの位置はリポジトリルートの `assets/renders`（ビルドに埋め込む）。機種の判定は入力層（`input::Controller`）。
 //! 詳細は `AGENT.md`。
 
@@ -17,13 +17,13 @@ pub use kernel::subsystems::input::{Control, Controller, Model};
 /// 画像の一辺（px）。ボタンの座標はこの大きさの画像の上の値。
 pub const IMAGE_PX: f32 = 1024.0;
 
-/// ボタン 1 つ（`assets/renders/buttons/<手>/<名前>.json` の `buttons`）。座標は画像の px。
+/// ボタン1つ（`assets/renders/buttons/<手>/<名前>.json` の `buttons`）。座標は画像の px。
 #[derive(Debug, Clone, PartialEq, serde::Deserialize)]
 pub struct Part {
     pub id: String,
     pub x: f32,
     pub y: f32,
-    /// 画像上でボタンが占める半径。隠れている部品は 0。
+    /// 画像上でボタンが占める半径。隠れている要素は0。
     #[serde(default)]
     pub radius: f32,
     /// 正面から見えるか（トリガーなど裏側の部品は見えない）。
@@ -80,7 +80,7 @@ const ASSETS: &[Asset] = assets![
     "right" "vr_controller_vive_1_5",
 ];
 
-/// 読み込んだ画像と表（使うときに 1 度だけ。デコードは GPUI のアセットがバックグラウンドで行う）。
+/// 読み込んだ画像と表（使うときに1度だけ。デコードは GPUI のアセットがバックグラウンドで行う）。
 static LOADED: [OnceLock<(Arc<Image>, Vec<Part>)>; ASSETS.len()] =
     [const { OnceLock::new() }; ASSETS.len()];
 
@@ -172,7 +172,7 @@ pub fn part_name(cx: &App, part: &str) -> SharedString {
     }
 }
 
-/// `controller` の `hand` で割り当てのある操作ごとの説明（画像に部品のある操作だけ）。札の ID は `guide-<操作>`。
+/// `controller` の `hand` で割り当てのある操作ごとの説明（画像に部品のある操作だけ）。ラベルの ID は `guide-<操作>`。
 pub fn bindings(cx: &App, controller: Controller, hand: Hand) -> Vec<(Control, Callout)> {
     Control::ALL
         .into_iter()
@@ -212,17 +212,17 @@ pub fn control_id(control: Control) -> &'static str {
     }
 }
 
-/// 説明 1 つ: 囲む部品（[`Controller::parts`]）と、テールの先に出す見出し・説明文。
+/// 説明1つ: 囲む部品（[`Controller::parts`]）と、テールの先に出す見出し・説明文。
 #[derive(Debug, Clone)]
 pub struct Callout {
-    /// 説明の札の `debug_selector`。
+    /// 説明ラベルの `debug_selector`。
     pub id: SharedString,
     pub parts: Vec<&'static str>,
     pub title: SharedString,
     pub detail: Option<SharedString>,
 }
 
-/// コントローラの画像と説明。`controller(model, hand).size(px(400.)).callouts(..)`。
+/// コントローラーの画像と説明。`controller(model, hand).size(px(400.)).callouts(..)`。
 #[derive(IntoElement)]
 pub struct ControllerGuide {
     model: Model,
@@ -263,12 +263,12 @@ impl ControllerGuide {
 
 /// 説明の列の幅（画像の一辺に対する割合）。
 pub const GUTTER: f32 = 0.5;
-/// 説明の札の高さ（px）。札どうしはこれ以上離す。列に入りきらなければ詰め、説明文を省く（[`TITLE_ONLY_H`] 未満）。
+/// 説明ラベルの高さ（px）。ラベルどうしはこれ以上離す。列に入りきらなければ詰め、説明文を省略する（[`TITLE_ONLY_H`] 未満）。
 const LABEL_H: f32 = 52.0;
 const LABEL_GAP: f32 = 16.0;
-/// 札の見出し（操作の名前）と説明文（部品の名前）の間（px）。
+/// ラベルの見出し（操作の名前）と説明文（部品の名前）の間（px）。
 const LABEL_LINE_GAP: f32 = 4.0;
-/// テールの始まりと札の文字の間（px）。
+/// テールの始まりとラベルの文字の間（px）。
 const LABEL_TAIL_GAP: f32 = spacing::SM;
 const TITLE_ONLY_H: f32 = 44.0;
 /// 円をボタンの縁からどれだけ離すか（表示の px）。線の太さ（[`RING_W`]）を引いても隙間が残り、ボタンの形と刻印が見える。
@@ -279,28 +279,28 @@ const RING_MIN: f32 = 7.0;
 /// 握り全体のような大きな部品でも画像を覆わないよう、ボタンの半径をこれ（画像の px）で打ち切る。
 const RING_MAX: f32 = 110.0;
 
-/// 円 1 つ（表示の px。部品が見えないときは無い）。
+/// 円1つ（表示の px。部品が見えないときは無い）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Ring {
     pub center: Point<f32>,
     pub radius: f32,
 }
 
-/// 説明 1 つの配置（表示の px、左上が原点）。
+/// 説明1つの配置（表示の px、左上が原点）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Placed {
     /// 左の列か。
     pub left: bool,
-    /// 札の縦の中心と高さ。
+    /// ラベルの縦の中心と高さ。
     pub y: f32,
     pub h: f32,
     /// 部品ごとの、円（見えない部品は `None`）とテールの終点（円の縁、見えない部品は中心）。
     pub targets: Vec<(Option<Ring>, Point<f32>)>,
 }
 
-/// 画像の一辺 `size`（px）のときの説明の配置。部品が 1 つも無い説明は `None`。
-/// 札は部品の高さに置き、重なる分だけ下へ（下端を越えたら上へ）ずらす。左右は部品が画像のどちら側かで決め、
-/// 片側に偏る分は中央寄りの部品から反対側へ回して、左右の数の差を 1 以内にする。
+/// 画像の一辺 `size`（px）のときの説明の配置。部品が1つも無い説明は `None`。
+/// ラベルは部品の高さに置き、重なる分だけ下へ（下端を越えたら上へ）ずらす。左右は部品が画像のどちら側かで決め、
+/// 片側に偏る分は中央寄りの部品から反対側へ回して、左右の数の差を1以内にする。
 pub fn layout(model: Model, hand: Hand, size: f32, callouts: &[Callout]) -> Vec<Option<Placed>> {
     let scale = size / IMAGE_PX;
     let gutter = size * GUTTER;
@@ -330,7 +330,7 @@ pub fn layout(model: Model, hand: Hand, size: f32, callouts: &[Callout]) -> Vec<
             })
         })
         .collect();
-    // 片側に偏っていれば、中央寄りの部品の札から反対側へ回す（部品の x は円の中心から）。
+    // 片側に偏っていれば、中央寄りの部品のラベルから反対側へ回す（部品の x は円の中心から）。
     let step = LABEL_H + LABEL_GAP;
     let x_of =
         |p: &Placed| p.targets.iter().map(|(_, c)| c.x).sum::<f32>() / p.targets.len() as f32;
@@ -363,7 +363,7 @@ pub fn layout(model: Model, hand: Hand, size: f32, callouts: &[Callout]) -> Vec<
             .filter(|p| p.left == left)
             .collect();
         column.sort_by(|a, b| a.y.total_cmp(&b.y));
-        // それでも入らなければ、札を低くして詰める。
+        // それでも入らなければ、ラベルを低くして詰める。
         let step = step.min(size / column.len().max(1) as f32);
         let h = step - LABEL_GAP;
         let mut floor = h / 2.0;
@@ -378,7 +378,7 @@ pub fn layout(model: Model, hand: Hand, size: f32, callouts: &[Callout]) -> Vec<
             ceiling = p.y - step;
         }
     }
-    // テールは札の脇から画像の余白（折れ点）まで水平に出て、そこから円の縁（見えない部品は中心）へ向かう。
+    // テールはラベルの脇から画像の余白（折れ点）まで水平に出て、そこから円の縁（見えない部品は中心）へ向かう。
     for p in placed.iter_mut().flatten() {
         let bend = elbow(p, size);
         for (ring, end) in &mut p.targets {
@@ -388,7 +388,7 @@ pub fn layout(model: Model, hand: Hand, size: f32, callouts: &[Callout]) -> Vec<
     placed
 }
 
-/// テールの折れ点（画像の余白の中、札と同じ高さ）。
+/// テールの折れ点（画像の余白の中、ラベルと同じ高さ）。
 fn elbow(p: &Placed, size: f32) -> Point<f32> {
     let gutter = size * GUTTER;
     let x = if p.left {
@@ -416,7 +416,7 @@ impl RenderOnce for ControllerGuide {
         let size = f32::from(self.size);
         let gutter = size * GUTTER;
         let placed = layout(self.model, self.hand, size, &self.callouts);
-        // 札の無い側の列は空けない（画像と札をまとめた幅で中央に寄せられるように）。配置は左の列がある前提なので、
+        // ラベルの無い側の列は空けない（画像とラベルをまとめた幅で中央に寄せられるように）。配置は左の列がある前提なので、
         // 左の列が無ければ左へ `gutter` だけずらす。
         let side = |left: bool| placed.iter().flatten().any(|p| p.left == left);
         let (left_w, right_w) = (
@@ -431,8 +431,8 @@ impl RenderOnce for ControllerGuide {
             Some(f) if f != i => 0.3,
             _ => 1.0,
         };
-        // テール（線）は 1 枚のキャンバスに描く。見えない部品へは破線。
-        // (強さ, 札の脇, 折れ点, [(見えない部品か, 終点)])
+        // テール（線）は1枚のキャンバスに描画する。見えない部品へは破線。
+        // (強さ, ラベルの脇, 折れ点, [(見えない部品か, 終点)])
         type Tail = (f32, Point<f32>, Point<f32>, Vec<(bool, Point<f32>)>);
         let tails: Vec<Tail> = placed
             .iter()
@@ -518,7 +518,7 @@ impl RenderOnce for ControllerGuide {
                         .border_color(accent.opacity(alpha)),
                 );
             }
-            // 札は地に直接置く文字だけ（背景・枠は付けない）。画像の側へ寄せる。強調する札の見出しはアクセント色。
+            // ラベルは背景に直接置く文字だけ（背景・枠は付けない）。画像の側へ寄せる。強調するラベルの見出しはアクセント色。
             let id = callout.id.clone();
             let label = div()
                 .debug_selector(move || id.to_string())
@@ -603,7 +603,7 @@ pub fn framing(model: Model, hand: Hand, w: f32, h: f32) -> (f32, Point<f32>) {
     )
 }
 
-/// ダブルタップの 1 周期（秒）と、2 つの波紋の始まり。
+/// ダブルタップの1周期（秒）と、2つの波紋の始まり。
 const TAP_PERIOD: f32 = 1.8;
 const TAPS: [f32; 2] = [0.0, 0.3];
 /// 押す: 波紋がボタンを囲む円の大きさで透明から現れ、内へ沈みながら濃くなる時間（秒）と、沈む割合。
@@ -618,7 +618,7 @@ const RIPPLE_W: f32 = 5.0;
 const ENTER_DELAY: f32 = 0.15;
 const ENTER: f32 = 0.6;
 
-/// 動きを止めている間は 0 になる、待つ時間と上がってくる時間（秒）。
+/// 動きを止めている間は0になる、待つ時間と上がってくる時間（秒）。
 fn enter_delay() -> f32 {
     design::animation::scaled((ENTER_DELAY * 1000.0) as u64) as f32 / 1000.0
 }
@@ -634,7 +634,7 @@ fn rest(t: f32) -> Option<f32> {
     (t - TAPS[1] >= PRESS + RIPPLE).then_some(TAP_PERIOD - t)
 }
 
-/// 周期の中の時刻 `t`（秒）での波紋（大きさ・濃さ。大きさ 1 がボタンを囲む円。出ていなければ濃さ 0）。
+/// 周期の中の時刻 `t`（秒）での波紋（大きさ・濃さ。大きさ1がボタンを囲む円。出ていなければ濃さ0）。
 /// 押すと透明から現れつつ内へ沈み（[`PRESS`]）、離すと外へ広がり、広がる間は濃いまま終わり際に消える（[`RIPPLE`]）。
 pub fn double_tap(t: f32) -> [(f32, f32); 2] {
     let t = t.rem_euclid(TAP_PERIOD);
@@ -663,7 +663,7 @@ pub fn entrance(elapsed: f32) -> f32 {
     Motion::Enter.ease(design::animation::progress(rise, (ENTER * 1000.0) as u64).clamp(0.0, 1.0))
 }
 
-/// コントローラを寄って映し、部品 `parts` をダブルタップの波紋（2 つずつ、押すと沈み、離すと広がって消える）で示す。
+/// コントローラーを寄って映し、部品 `parts` をダブルタップの波紋（2つずつ、押すと沈み、離すと広がって消える）で示す。
 /// 常に出ている円は無い（ボタンと刻印を隠さない）。`enter` を渡すと、その時刻から下から上がりつつ現れ、上がりきってから波紋を出す。
 /// `zoom(model, hand).size(w, h).parts(vec!["x"]).fade(px(160.)).enter(Some(at))`。枠の外は切る。
 #[derive(IntoElement)]
@@ -703,13 +703,13 @@ impl Zoom {
         self
     }
 
-    /// 枠の上端からこの高さ（px）で、画像を地（パネルの背景色）へ溶かす。上に重なる文字と干渉させない。
+    /// 枠の上端からこの高さ（px）で、画像を背景（パネルの背景色）へフェードする。上に重なる文字と干渉させない。
     pub fn fade(mut self, fade: Pixels) -> Self {
         self.fade = f32::from(fade);
         self
     }
 
-    /// 枠の四辺をこの幅（px）で地の色へ溶かす（画像が枠で急に途切れて見えないように）。上端は [`Self::fade`] と広い方。
+    /// 枠の四辺をこの幅（px）で背景色へフェードする（画像が枠で急に途切れて見えないように）。上端は [`Self::fade`] と広い方。
     pub fn edges(mut self, edges: Pixels) -> Self {
         self.edges = f32::from(edges);
         self
@@ -783,7 +783,7 @@ impl RenderOnce for Zoom {
             .h(px(self.h))
             .overflow_hidden()
             .child(
-                // 画像と波紋は一緒に上がってくる（溶かしの帯は枠に留まる）。
+                // 画像と波紋は一緒に上がってくる（フェードの帯は枠に留まる）。
                 div()
                     .absolute()
                     .left_0()
@@ -805,7 +805,7 @@ impl RenderOnce for Zoom {
                             .filter(|(_, a)| *a > 0.0)
                             .map(|&(grow, a)| circle(c, r * grow, RIPPLE_W, accent.opacity(a)))
                             .collect::<Vec<_>>();
-                        // 示す部品の位置（見えない。テストが場所を確かめる）。
+                        // 示す部品の位置（見えない。テストが場所を確認する）。
                         let id = format!("zoom-ring-{}", p.id);
                         let anchor =
                             circle(c, r, 0.0, accent.opacity(0.0)).debug_selector(move || id);
@@ -816,9 +816,9 @@ impl RenderOnce for Zoom {
     }
 }
 
-/// 枠の上端を `top`、ほかの三辺を `edges` の幅（px）で、地の色 `bg` へ溶かす帯（幅 0 の辺には置かない）。
+/// 枠の上端を `top`、ほかの三辺を `edges` の幅（px）で、背景色 `bg` へフェードする帯（幅0の辺には置かない）。
 fn fades(bg: Hsla, top: f32, edges: f32) -> Vec<gpui::Div> {
-    // (グラデーションの向き（度。地の色の側から）, 辺に沿って置く帯)
+    // (グラデーションの向き（度。背景色の側から）, 辺に沿って置く帯)
     let band = |angle: f32, d: gpui::Div| {
         d.absolute().bg(gpui::linear_gradient(
             angle,
@@ -885,7 +885,7 @@ mod tests {
         }
     }
 
-    /// 札は重ならず画像の高さに収まり、見える部品は円で、隠れた部品（トリガー）は円を持たない。円はボタンより大きい。
+    /// ラベルは重ならず画像の高さに収まり、見える部品は円で、隠れた部品（トリガー）は円を持たない。円はボタンより大きい。
     #[test]
     fn layout_rings_visible_parts_and_stacks_labels() {
         let size = 400.0;
@@ -939,7 +939,7 @@ mod tests {
         }
     }
 
-    /// 札は左右どちらかに偏らない（左右の数の差は 1 以内）。部品が片側に寄っている機種でも、中央寄りの部品から反対側へ回す。
+    /// ラベルは左右どちらかに偏らない（左右の数の差は1以内）。部品が片側に寄っている機種でも、中央寄りの部品から反対側へ回す。
     #[test]
     fn labels_are_balanced_between_the_sides() {
         let all = ["trigger", "grip", "a", "b", "thumbstick", "system", "menu"];
@@ -992,7 +992,7 @@ mod tests {
         assert!(max > min * 1.3, "機種ごとに寄り方が違う: {min} {max}");
     }
 
-    /// ダブルタップ: 周期ごとに波紋が 2 つ、押すと沈みながら現れ、離すと外へ広がって消える。2 つ目のあとは何も出ずに待つ。
+    /// ダブルタップ: 周期ごとに波紋が2つ、押すと沈みながら現れ、離すと外へ広がって消える。2つ目のあとは何も出ずに待つ。
     #[test]
     fn double_tap_ripples_twice_then_rests() {
         for (i, at) in TAPS.into_iter().enumerate() {

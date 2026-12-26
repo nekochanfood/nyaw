@@ -28,7 +28,7 @@ MODELS = [
 # SteamVR の OBJ の法線では陰影が崩れるので、形状から計算し直す
 RECOMPUTE_NORMALS = {"oculus_rifts_controller_left", "pico_4_controller_left",
                      "vive_focus3_controller_right", "valve_controller_knu_1_0_right"}
-# 全体の OBJ に含まれない部品。結合して、2 つ目の材質の枠を割り当てる
+# 全体の OBJ に含まれない部品。結合して、2つ目の材質スロットを割り当てる
 EXTRA_PARTS = {"oculus_quest_pro_controller_left": "button_x", "oculus_quest_pro_controller_right": "button_a"}
 
 

@@ -1,34 +1,34 @@
-//! 1 フレームの進行（[`Overlay::tick`]）と、ランタイムへの送り出し・表示のアニメーション・暗転の置き場所。
+//! 1フレームの進行（[`Overlay::tick`]）と、ランタイムへの転送・表示アニメーション・暗転の配置。
 
 use super::*;
 
-/// 暗転の幕は黒い正方形で、毎 tick 頭の正面この距離（m）に置き直す。描画順だけでなく奥行きでもパネルより奥にする
+/// 暗転の幕は黒い正方形で、毎 tick 頭の正面のこの距離（m）に再配置する。描画順だけでなく奥行きでもパネルより奥にする
 /// （SteamVR は頭に相対配置したオーバーレイを描画順に関係なく手前に合成し、パネルが幕の向こうで消えた）。
 // ponytail: 固定の距離。これより遠いパネルは幕の手前に出ない。
 const VEIL_DISTANCE: f32 = 50.0;
-/// 幕の一辺（m）。正面から atan(2500 / 50) ≈ 89° まで覆う。
+/// 幕の一辺（m）。正面から `atan(2500 / 50)` ≈ 89° まで覆う。
 const VEIL_SIZE: f32 = 5000.0;
 
-/// 1 tick の経過の下限・上限（秒）。テストのように続けて tick しても 1 フレーム分は進め、止まった後に飛ばない。
+/// 1 tick の経過の下限・上限（秒）。テストのように連続 tick しても1フレーム分は進め、停止後に飛ばない。
 pub(crate) const TICK_MIN: f32 = 1.0 / 120.0;
 
 pub(crate) const TICK_MAX: f32 = 1.0 / 30.0;
 
-/// スティックのスクロール量の基準の周期（Hz）。スティックを倒しきると、この回数の行を 1 秒間に送る。
+/// スティックのスクロール量の基準の周期（Hz）。スティックを倒しきると、この回数の行を1秒間に送る。
 const SCROLL_RATE: f32 = 90.0;
 
-/// 出し直したパネルが新しい絵を待つ上限。読み戻しの失敗が続くなどで届かなくても消えたままにせず、手元の絵で見せる。
+/// 再表示したパネルが新しい画像を待つ上限。リードバック失敗が続くなどで届かなくても消えたままにせず、手元の画像で表示する。
 pub(crate) const REVEAL_WAIT: std::time::Duration = std::time::Duration::from_millis(100);
 
-/// この tick で送るスティックのスクロール量の倍率。tick の回数によらず、1 秒間の量を同じにする。`elapsed` が
-/// `None`（最初の tick と、実時間で進まないランタイム）なら基準の 1 フレーム分。上限は、止まった後に大きく飛ばない
+/// この tick で送るスティックのスクロール量の倍率。tick の回数によらず、1秒間の量を同じにする。`elapsed` が
+/// `None`（最初の tick と、実時間で進まないランタイム）なら基準の1フレーム分。上限は、停止後に大きく飛ばない
 /// ための [`TICK_MAX`]（30 fps を下回る間は遅くなる）。下限は設けない（[`TICK_MIN`] を使うと、120 Hz を超える画面で
 /// 速くなる）。
 fn scroll_scale(elapsed: Option<f32>) -> f32 {
     elapsed.map_or(1.0, |s| s.min(TICK_MAX) * SCROLL_RATE)
 }
 
-/// RGBA の画素のバイト数が画像の大きさと一致しなければ panic する。閉じたパネルへの送信でも検査する。
+/// RGBA のピクセルのバイト数が画像サイズと一致しなければ panic する。閉じたパネルへの送信でも検査する。
 fn assert_rgba_len(width: u32, height: u32, len: usize) {
     assert_eq!(
         len,
@@ -38,8 +38,8 @@ fn assert_rgba_len(width: u32, height: u32, len: usize) {
 }
 
 impl Overlay {
-    /// `panel` の描画済み UI フレームを VR ランタイムへ送る。
-    /// テクスチャの大きさは `resolution`（ヒット判定用の論理ピクセル）と独立してよい。
+    /// `panel` の描画済み UI フレームを VR ランタイムへ転送する。
+    /// テクスチャーの大きさは `resolution`（交差判定用の論理ピクセル）と独立してよい。
     /// HiDPI では UI が `resolution × 拡大率` で描かれるため。
     pub fn submit(
         &mut self,
@@ -55,7 +55,7 @@ impl Overlay {
         let _ = self.submit_with(vr, panel, |surface| surface.store(width, height, rgba));
     }
 
-    /// [`Self::submit`] の、画素を複製せずに受け取る版（画面の配信）。
+    /// [`Self::submit`] の、ピクセルデータを複製せずに受け取る版（ミラーリング映像）。
     pub fn submit_owned(
         &mut self,
         vr: &mut dyn VrBackend,
@@ -71,7 +71,7 @@ impl Overlay {
         });
     }
 
-    /// 外部の画像（配信の画面か、`streamed` でなければ UI の描画）を、CPU を介さずランタイムの GPU へ取り込ませる
+    /// 外部の画像（ミラーリング映像か、`streamed` が `false` なら UI の描画）を、CPU を介さずランタイムの GPU へ取り込ませる
     /// （[`Self::submit`] と同じ扱い）。取り込めなければエラーを返し、呼び出し側は RGBA の画像を送る。
     pub fn submit_external(
         &mut self,
@@ -80,19 +80,19 @@ impl Overlay {
         image: Arc<vr::ExternalImage>,
         streamed: bool,
     ) -> Result<(), VrError> {
-        // 明るさは送る絵に合わせる（配信の絵を除外する設定）ので、送る前に配信の絵とみなす。取り込めなければ戻す。
+        // 明るさは送る画像に合わせる（ミラーリング映像を除外する設定）ので、送信前にミラーリング画像とみなす。失敗したら戻す。
         let was = self.panels[panel].streamed;
         self.set_streamed(panel, streamed);
         let sent = self.submit_with(vr, panel, |s| s.store_external(image));
         if sent.is_err() {
-            // 送る前に掛けた明るさ（ミラーリングの絵とみなした倍率）を、前の絵の倍率に戻して出し直す。
+            // 送信前に掛けた明るさ（ミラーリング画像とみなした倍率）を、前の画像の倍率に戻して再適用する。
             self.set_streamed(panel, was);
             Self::present(vr, &mut self.panels[panel], false);
         }
         sent
     }
 
-    /// 最後の絵が配信から届いたかを記録し、それに合わせた明るさの倍率にする（送るときに掛かる）。
+    /// 最後の画像がミラーリングから届いたかを記録し、それに合わせた明るさの倍率にする（送信時に掛かる）。
     fn set_streamed(&mut self, panel: PanelId, streamed: bool) {
         let shade = self.shade(streamed);
         let p = &mut self.panels[panel];
@@ -135,7 +135,7 @@ impl Overlay {
         sent
     }
 
-    /// 絵を待っていた（[`Panel::awaiting`]）パネルを見せる。
+    /// 画像を待っていた（[`Panel::awaiting`]）パネルを表示する。
     fn reveal(&mut self, vr: &mut dyn VrBackend, id: PanelId) {
         let p = &mut self.panels[id];
         p.awaiting = None;
@@ -202,7 +202,7 @@ impl Overlay {
         });
     }
 
-    /// 1 フレームの処理。ランタイムの待ち（`poll`）は呼ぶ側が行う（別々に測るため）。
+    /// 1フレームの処理。ランタイムの待ち（`poll`）は呼ぶ側が行う（別々に計測するため）。
     pub fn tick_frame(&mut self, vr: &mut dyn VrBackend, frame: Frame) -> Vec<UiEvent> {
         let now = Instant::now();
         let overdue: Vec<PanelId> = self
@@ -231,15 +231,15 @@ impl Overlay {
         self.trackers = frame.trackers.iter().map(|(id, _)| id.clone()).collect();
         self.skeletons.clone_from(&frame.hands);
         self.controllers.clone_from(&frame.controllers);
-        // 掴み中のパネルは手に従う（離したフレームで update_hand がオフセットを付け直す）。
-        // 取り付け先が見失われたフレームは最後の姿勢のまま。
+        // グラブ中のパネルは手に従う（離したフレームで `update_hand` がオフセットを付け直す）。
+        // アタッチ先が見失われたフレームは最後の姿勢のまま。
         let mut dragged: Vec<PanelId> = self
             .hands
             .values()
             .filter_map(|h| h.dragging)
             .map(|d| d.0)
             .collect();
-        // 子を掴んで親を連れていくときは、親も手に従う。操作が置き場所を決めているパネルは親を連れていかない。
+        // 子をグラブして親を連れていくときは、親も手に従う。ジェスチャーが配置先を決めているパネルは親を連れていかない。
         let steered = self.steered();
         for d in dragged.clone() {
             if steered.contains(&d) {
@@ -251,11 +251,11 @@ impl Overlay {
         for &id in &self.present {
             let p = &mut self.panels[id];
             p.follow = None;
-            // 子は取り付けではなく親に追従する（下の settle_family）。
+            // 子はアタッチ先ではなく親に追従する（下の `settle_family`）。
             if dragged.contains(&id) || p.parent.is_some() || p.nav_bar_of.is_some() {
                 continue;
             }
-            // 頭にゆるく追従するパネルは、取り付けではなく頭の向きと位置から置く（ランタイムには任せず毎 tick 置く）。
+            // 頭に緩く追従するパネルは、アタッチではなく頭の向きと位置から配置する（ランタイムには任せず毎 tick 配置する）。
             if let Some(lazy) = p.lazy_follow.as_mut() {
                 p.pose = lazy.step(&frame.hmd, dt);
                 continue;
@@ -366,7 +366,7 @@ impl Overlay {
                 Self::present(vr, p, false);
             }
         }
-        // バーは持ち主の見せ方（`View::bar`）に従うので、先に決めさせる（後だと 1 フレーム遅れる）。
+        // バーは持ち主の見せ方（`View::bar`）に従うので、先に決めさせる（後だと1フレーム遅れる）。
         self.each_gesture(|g, overlay| g.view(overlay, vr, now));
         self.place_nav_bars(vr, now);
         self.place_layers(vr, &dragged);
@@ -413,8 +413,8 @@ impl Overlay {
         });
         // 暗転中に濃さを変更した場合も（設定画面のスライダーなど）、同じフェードで新しい濃さへ遷移させる。
         let to = if on { self.veil_opacity() } else { 0.0 };
-        // 暗転している間（ダッシュボードが出ている間）は、ゲームへの入力を両手ともいつも止める。それ以外では、レーザーが
-        // パネルを指している・掴んでいる手だけを止める（設定で通せる）。
+        // 暗転中（ダッシュボード表示中）は、ゲームへの入力を両手とも常に遮断する。それ以外では、レーザーが
+        // パネルを指している・グラブしている手だけを遮断する（設定で透過可能）。
         let blocks = |hand| {
             on || (!self.pass_input && self.hands.get(&hand).is_some_and(|h| h.ray.is_some()))
         };

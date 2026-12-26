@@ -36,7 +36,7 @@ fn primary_language(locale: &str) -> Option<String> {
     (!language.is_empty() && language != "c" && language != "posix").then_some(language)
 }
 
-/// `path` に `contents` を書き込む（親ディレクトリが存在しなければ作成する）。内容が同一であれば書き込まない。
+/// `path` に `contents` を書き込む（親ディレクトリーが存在しなければ作成する）。内容が同一であれば書き込まない。
 pub fn write_file(path: &Path, contents: &str) -> io::Result<()> {
     if fs::read_to_string(path).is_ok_and(|old| old == contents) {
         return Ok(());
@@ -53,8 +53,8 @@ pub fn replace_file(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     replace(path, contents.as_ref(), false)
 }
 
-/// [`replace_file`] と同じだが、ファイルを自分だけが読み書きできるものにする（Unix では 0600。パスワードなどを書く
-/// ため）。Windows では、置き場（`%LOCALAPPDATA%`）の利用者ごとの権限に従う。
+/// [`replace_file`] と同じだが、ファイルを自分だけが読み書きできるものにする（Unix では0600。パスワードなどを書く
+/// ため）。Windows では、配置先（`%LOCALAPPDATA%`）のユーザーごとの権限に従う。
 pub fn replace_private_file(path: &Path, contents: impl AsRef<[u8]>) -> io::Result<()> {
     replace(path, contents.as_ref(), true)
 }
@@ -98,7 +98,7 @@ pub fn read_text(path: &Path) -> io::Result<String> {
     fs::read_to_string(path)
 }
 
-/// ロックのファイル `lock` を（ほかのプロセスとも）取り合い、取れている間だけ `f` を呼ぶ。読み直してから書くまでの間に、
+/// ロックのファイル `lock` を（ほかのプロセスとも）取り合い、取れている間だけ `f` を呼ぶ。再読み込みしてから書くまでの間に、
 /// 同じファイルをほかのプロセスに書かせないために使う。
 pub fn locked<T>(lock: &Path, f: impl FnOnce() -> io::Result<T>) -> io::Result<T> {
     if let Some(dir) = lock.parent() {
@@ -119,7 +119,7 @@ pub fn locked<T>(lock: &Path, f: impl FnOnce() -> io::Result<T>) -> io::Result<T
 /// 動いている間だけ持つロック（[`hold_instance`]）。捨てると放す。
 pub struct Instance(#[allow(dead_code)] fs::File);
 
-/// ロックのファイル `lock` を、ほかのプロセスが持っていなければ持つ（同じ利用者のアプリが 1 つだけ動くようにする）。
+/// ロックのファイル `lock` を、ほかのプロセスが持っていなければ持つ（同じユーザーのアプリが1つだけ動くようにする）。
 /// ほかのプロセスが持っていれば `Ok(None)`。プロセスが終わると OS が放すので、落ちても残らない。
 pub fn hold_instance(lock: &Path) -> io::Result<Option<Instance>> {
     if let Some(dir) = lock.parent() {
@@ -150,22 +150,22 @@ pub fn is_file(path: &Path) -> bool {
     path.is_file()
 }
 
-/// `path` がディレクトリか（無ければ偽）。
+/// `path` がディレクトリーか（無ければ `false`）。
 pub fn is_dir(path: &Path) -> bool {
     path.is_dir()
 }
 
-/// ディレクトリ `dir` を（親を含めて）作る。あれば何もしない。
+/// ディレクトリー `dir` を（親を含めて）作る。あれば何もしない。
 pub fn create_dir(dir: &Path) -> io::Result<()> {
     fs::create_dir_all(dir)
 }
 
-/// ディレクトリ `dir` を中身ごと消す。中のシンボリックリンクはたどらず、リンクだけを消す。
+/// ディレクトリー `dir` を内容ごと消す。中のシンボリックリンクはたどらず、リンクだけを消す。
 pub fn remove_tree(dir: &Path) -> io::Result<()> {
     fs::remove_dir_all(dir)
 }
 
-/// ディレクトリ `dir` を OS のファイルマネージャーで開く（Windows はエクスプローラー、Linux は xdg-open）。
+/// ディレクトリー `dir` を OS のファイルマネージャーで開く（Windows はエクスプローラー、Linux は xdg-open）。
 pub fn open_folder(dir: &Path) -> io::Result<()> {
     let program = if cfg!(windows) {
         "explorer.exe"
@@ -177,7 +177,7 @@ pub fn open_folder(dir: &Path) -> io::Result<()> {
 }
 
 /// 通常のファイルとして開く（名前付きパイプなどは、待たずに断る）。調べた後にシンボリックリンクへ差し替えられても、リンクの先は読まない
-/// （Linux は `O_NOFOLLOW`、Windows はリンクそのものを開いて種類を確かめる）。
+/// （Linux は `O_NOFOLLOW`、Windows はリンクそのものを開いて種類を確認する）。
 fn open_regular(path: &Path) -> io::Result<fs::File> {
     let mut options = fs::OpenOptions::new();
     options.read(true);
@@ -204,8 +204,8 @@ fn open_regular(path: &Path) -> io::Result<fs::File> {
     Ok(file)
 }
 
-/// `dir` の下のファイル（サブディレクトリを含む）を、`dir` からの相対パス（区切りは `/`）と中身の組で返す。並びはパスの順。
-/// 大きさの合計が `limit` バイトを超えたら読むのをやめてエラーにする（利用者が置いたフォルダーを読むため）。
+/// `dir` の下のファイル（サブディレクトリーを含む）を、`dir` からの相対パス（区切りは `/`）と内容のペアで返す。並びはパスの順。
+/// 大きさの合計が `limit` バイトを超えたら読むのをやめてエラーにする（ユーザーが置いたディレクトリーを読むため）。
 pub fn read_tree(dir: &Path, limit: u64) -> io::Result<Vec<(String, Vec<u8>)>> {
     use std::io::Read;
     let mut files = Vec::new();
@@ -227,7 +227,7 @@ pub fn read_tree(dir: &Path, limit: u64) -> io::Result<Vec<(String, Vec<u8>)>> {
     Ok(files)
 }
 
-/// `path` のファイルを読む。`limit` バイトを超えたら読むのをやめてエラーにする（利用者が置いたファイルを読むため）。
+/// `path` のファイルを読む。`limit` バイトを超えたら読むのをやめてエラーにする（ユーザーが置いたファイルを読むため）。
 /// シンボリックリンクはたどらない。
 pub fn read_file(path: &Path, limit: u64) -> io::Result<Vec<u8>> {
     use std::io::Read;
@@ -279,7 +279,7 @@ pub fn file_stamp(path: &Path) -> io::Result<u64> {
     Ok(hasher.finish())
 }
 
-/// `dir` の下のファイルの更新時刻と大きさから作る値。ファイルを変える、足す、消すと値が変わる（読み直すかの判定に使う）。
+/// `dir` の下のファイルの更新時刻と大きさから作る値。ファイルを変える、足す、消すと値が変わる（再読み込みするかの判定に使う）。
 pub fn tree_stamp(dir: &Path) -> io::Result<u64> {
     use std::hash::{DefaultHasher, Hash, Hasher};
     let mut entries = Vec::new();
@@ -293,7 +293,7 @@ pub fn tree_stamp(dir: &Path) -> io::Result<u64> {
     Ok(hasher.finish())
 }
 
-/// `dir` の直下のディレクトリ（名前の順）。
+/// `dir` の直下のディレクトリー（名前の順）。
 pub fn subdirs(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
     let mut dirs = Vec::new();
     for entry in fs::read_dir(dir)? {
@@ -306,7 +306,7 @@ pub fn subdirs(dir: &Path) -> io::Result<Vec<std::path::PathBuf>> {
     Ok(dirs)
 }
 
-/// [`read_tree`] と [`tree_stamp`] が 1 つのフォルダーの下で調べる項目（ファイルとフォルダー）の数の上限。
+/// [`read_tree`] と [`tree_stamp`] が1つのディレクトリーの下で調べる項目（ファイルとディレクトリー）の数の上限。
 /// 小さなファイルが大量にあるフォルダーで、調べるだけで時間とメモリーを使い切らないようにする。
 pub const MAX_TREE_ENTRIES: usize = 4096;
 
@@ -370,7 +370,7 @@ mod tests {
         let _ = std::fs::remove_file(&path);
     }
 
-    /// ロックを持てるのは 1 つだけで、放せばまた持てる。
+    /// ロックを持てるのは1つだけで、放せばまた持てる。
     #[test]
     fn only_one_holds_the_instance_lock() {
         let lock = std::env::temp_dir().join(format!("test-os-lock-{}", std::process::id()));
@@ -410,7 +410,7 @@ mod tests {
         let _ = fs::remove_file(&path);
     }
 
-    /// 自分だけのファイルは、Unix では 0600 で作る（元のファイルが広い権限でも、置き換えた後は 0600）。
+    /// 自分だけのファイルは、Unix では0600で作る（元のファイルが広い権限でも、置き換えた後は0600）。
     #[test]
     fn private_files_are_only_for_the_owner() {
         let path = std::env::temp_dir().join(format!("os-private-{}.json", std::process::id()));
@@ -440,7 +440,7 @@ mod tests {
         let _ = fs::remove_file(&lock);
     }
 
-    /// フォルダーの中身を相対パスで読み、変更で値の変わる印を作る。
+    /// ディレクトリーの内容を相対パスで読み、変更で値の変わるマーカーを作る。
     #[test]
     fn reads_a_tree_and_notices_changes() {
         let dir = std::env::temp_dir().join(format!("os-tree-{}", std::process::id()));

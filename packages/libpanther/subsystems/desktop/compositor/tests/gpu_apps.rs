@@ -1,5 +1,5 @@
-//! GPU で描いて dmabuf で画面を渡すアプリの映像が、実用的なフレームレートで届くことを確かめる。描画ノードと
-//! `vkgears` が要る（別のアプリは `PANTHER_TEST_GPU_APP` で指定する）。
+//! GPU で描画して DMA-BUF で画面を渡すアプリの映像が、実用的なフレームレートで取得できることを確認する。描画ノードと
+//! `vkgears` が必要（別のアプリは `PANTHER_TEST_GPU_APP` で指定する）。
 #![cfg(target_os = "linux")]
 
 use std::{
@@ -13,8 +13,8 @@ const HOST: compositor::Host = compositor::Host {
     system_layout: || None,
 };
 
-/// GPU のメモリを CPU で直接読むと 4 fps 程度になる。GPU で読み戻せば、デバッグビルドでも 200 fps を超える
-/// （RTX 4070 Ti SUPER、1920x1080 で計測）。
+/// GPU のメモリーを CPU で直接読むと4fps 程度になる。GPU でリードバックすれば、デバッグビルドでも200fps を超える
+/// （RTX 4070 Ti SUPER、1920x1080で計測）。
 const MIN_FPS: u32 = 30;
 const SECONDS: u32 = 3;
 

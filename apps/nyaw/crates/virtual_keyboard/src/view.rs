@@ -25,7 +25,7 @@ use std::{
 
 pub(super) const KEY_UNIT: f32 = 64.;
 
-/// 配列を構築するデータベース（アプリ全体で共有する [`keyboard::shared`]）。単体テストでは、利用者の設定ディレクトリに
+/// 配列を構築するデータベース（アプリ全体で共有する [`keyboard::shared`]）。単体テストでは、ユーザーの設定ディレクトリーに
 /// 書き込まないよう、同梱のデータを直接読む。
 pub(super) fn database() -> &'static Result<Database, String> {
     #[cfg(not(test))]
@@ -145,9 +145,9 @@ pub struct KeyboardView {
     list_open: bool,
     repeating: Option<(u16, KeyboardInput, u64, Option<usize>)>,
     repeat_id: u64,
-    /// キーごとの刻印の字の入れ替えの動き（キー名ごと）。
+    /// キーごとのキーラベルの字の入れ替えの動き（キー名ごと）。
     swaps: HashMap<String, swap::Swap>,
-    /// 手ごと（左 0・右 1）に指しているキーと押しているキー。GPUI のマウスはウィンドウに 1 つなので、両手で打つときも
+    /// 手ごと（左0・右1）に指しているキーと押しているキー。GPUI のマウスはウィンドウに1つなので、両手で打つときも
     /// それぞれのキーを照らせるよう、ここで手ごとに持つ。
     pointers: [Pointer; 2],
     /// マウスの移動を配送している間に、その手が指していると分かったキー（[`hover_tracker`]）。
@@ -156,15 +156,15 @@ pub struct KeyboardView {
     layers: Option<Layers>,
     /// キーごとの塗りの子のビュー（キー名ごと。描くときに作り、今の種類に無いキーの分は捨てる）。
     fills: HashMap<String, gpui::Entity<KeyFill>>,
-    /// 刻印の層を前回描いたときの条件。違えばその層をキャッシュから描かない（`None` なら次は必ず描き直す）。
+    /// キーラベルの層を前回描いたときの条件。違えばその層をキャッシュから描画しない（`None` なら次は必ず再描画する）。
     drawn_looks: Option<Looks>,
     /// 前回描いたキーのセル（当たり判定）の並び（キーの番号と、面の中の位置と大きさ）。
     drawn_cells: Vec<(u16, [f32; 4])>,
-    /// セルの並びが変わった描画の前に、パネルが描き始めていた絵の数と、変わった時刻（[`Self::settling`]）。
+    /// セルの並びが変わった描画の前に、パネルが描画し始めていた画像の数と、変わった時刻（[`Self::settling`]）。
     settling: Option<(u64, Instant)>,
 }
 
-/// セルの並びが変わってから、新しい並びの絵が届くのを待って押下を止める長さの上限。読み戻しが失敗し続けても、キーボード
+/// セルの並びが変わってから、新しい並びの画像が届くのを待って押下を止める長さの上限。リードバックが失敗し続けても、キーボード
 /// が打てなくなったままにはしない。
 const SETTLE_LIMIT: Duration = Duration::from_secs(1);
 
@@ -175,7 +175,7 @@ struct Pointer {
     press: Option<u16>,
 }
 
-/// 今配送している入力の手（左 0・右 1）。フレームループの外の入力（テスト）は右手とみなし、配送の後に GPUI が
+/// 今配送している入力の手（左0・右1）。フレームループの外の入力（テスト）は右手とみなし、配送の後に GPUI が
 /// 自分で出す移動（どの手の移動でもない）は `None`。
 fn input_hand(window: &Window, cx: &mut App) -> Option<usize> {
     let source = cx.default_global::<components::InputSource>();
@@ -270,7 +270,7 @@ impl KeyboardView {
     }
 
     /// [`Self::preview`] と同じプレビューを、構築済みの `keyboard` で作る。配列の読み込みも OS の配列への追従もしない
-    /// （配列データをユーザーの設定ディレクトリへ展開しない。テスト向け）。
+    /// （配列データをユーザーのディレクトリーへ展開しない。テスト向け）。
     pub fn preview_of(panel: PanelId, keyboard: Keyboard, cx: &mut Context<Self>) -> Self {
         Self {
             preview: true,
@@ -437,7 +437,7 @@ impl KeyboardView {
         }
     }
 
-    /// 種類（`kind`）のキーの並びの幅（1u）。6 角形の Enter の配列では設定（`enter_stretch`）の分だけ右端を伸ばす。
+    /// 種類（`kind`）のキーの並びの幅（1u）。6角形の Enter の配列では設定（`enter_stretch`）の分だけ右端を伸ばす。
     /// 配列を読み込む前は種類の標準の幅。
     pub fn width_for(&self, kind: KeyboardType, cx: &App) -> f32 {
         let stretch = preferences::get(cx).enter_stretch;
@@ -446,7 +446,7 @@ impl KeyboardView {
             .map_or(kind.width(), |k| k.width(kind, stretch))
     }
 
-    /// 読み込んだ配列の Enter が 6 角形（ISO / JIS）か。右端を伸ばす設定はこのときだけ効く。
+    /// 読み込んだ配列の Enter が6角形（ISO / JIS）か。右端を伸ばす設定はこのときだけ効く。
     pub fn stepped_enter(&self) -> bool {
         self.keyboard.as_ref().is_some_and(|k| k.stepped_enter())
     }
@@ -461,7 +461,7 @@ impl KeyboardView {
         if !self.ready() || code == GLOBE_CODE {
             return None;
         }
-        // 押している修飾キーを配信のクリックに使っていたら、離すときに単独のキーとして送らない。修飾キーを変える前の
+        // 押している修飾キーをミラーリングのクリックに使っていたら、離すときに単独のキーとして送らない。修飾キーを変える前の
         // クリックは数えない（[`kernel::Kernel::click_modifiers_used`]）。
         let used = cx
             .try_global::<panels::PanelControl>()
@@ -500,11 +500,11 @@ impl KeyboardView {
         }
     }
 
-    /// 見えている絵と当たり判定の並びがまだ違う（新しい押下を受け付けない）。
+    /// 見えている画像と当たり判定の並びがまだ違う（新しい押下を受け付けない）。
     ///
-    /// 当たり判定は描いたときに新しい並びになるが、パネルに出る絵は読み戻しの分だけ後から届く（幅が変わるときは、
-    /// 大きさの合う絵が届くまでさらに待つ）。その間に押すと、見えているキーとは別のキーが押される（JIS の Full で Enter
-    /// の伸ばし方を変えた直後の Home が PgUp になるなど）。新しい並びを描いた後の絵が届けば（[`panels::PanelControl`]
+    /// 当たり判定は描画したときに新しい並びになるが、パネルに出る画像はリードバックの分だけ後から届く（幅が変わるときは、
+    /// 大きさの合う画像が届くまでさらに待つ）。その間に押すと、見えているキーとは別のキーが押される（JIS の Full で Enter
+    /// の伸ばし方を変えた直後の Home が PgUp になるなど）。新しい並びを描画した後の画像が届けば（[`panels::PanelControl`]
     /// の `received`）解く。押しているキーを離すのは止めない。
     fn settling(&mut self, cx: &App) -> bool {
         let Some((drawn, since)) = self.settling else {
@@ -801,7 +801,7 @@ impl KeyboardView {
         )
     }
 
-    /// 一覧の項目の頭の印。選んでいなくても、名前の位置を揃えるために場所を取る。
+    /// 一覧の項目の頭のマーカー。選んでいなくても、名前の位置を揃えるために場所を取る。
     fn check(selected: bool) -> gpui::Div {
         div()
             .w(px(font_size::MD))
@@ -890,7 +890,7 @@ impl KeyboardView {
         let (gap, corner_radius) = looks.gap_and_radius();
         let size = (keyboard.width(kind, stretch) * unit, kind.height() * unit);
         let layers = self.layers.get_or_insert_with(|| Layers::new(cx)).clone();
-        // 刻印とセルの層はキャッシュから描く。見た目の条件が前回と違うフレームだけ、キャッシュを使わずに描き直す（条件は
+        // キーラベルとセルの層はキャッシュから描く。見た目の条件が前回と違うフレームだけ、キャッシュを使わずに再描画する（条件は
         // 描くときに読むので、通知では伝わらない。キーボードの状態の変化は通知で伝わる。`StaticKeys::new`）。
         let fresh = self.drawn_looks.replace(looks) != Some(looks);
         let static_keys = if fresh {
@@ -909,8 +909,8 @@ impl KeyboardView {
                 .into_any_element()
         };
         // キーの塗りはキーごとの子のビュー（`KeyFill`）でキャッシュから描く。ホバーの色の遷移は、遷移しているキーだけを
-        // 毎フレーム組み直す（描き直しの依頼はビューごと）。形と色の条件が変わったキーは、そのフレームはキャッシュを
-        // 使わずに描き、次のフレームも組み直させる（キャッシュには前の中身が残るため）。
+        // 毎フレーム再構築する（再描画の要求はビューごと）。形と色の条件が変わったキーは、そのフレームはキャッシュを
+        // 使わずに描画し、次のフレームも再構築させる（キャッシュには前の内容が残るため）。
         let view = cx.entity();
         let keycaps = keycaps(keyboard, kind, stretch);
         let mut entities = std::mem::take(&mut self.fills);
@@ -1006,7 +1006,7 @@ impl KeyboardView {
         }
     }
 
-    /// キーの刻印と押す場所（セル）の層（[`StaticKeys`]）の中身。ホバーでは変わらない。
+    /// キーのキーラベルと押す場所（セル）の層（[`StaticKeys`]）の内容。ホバーでは変わらない。
     fn static_keys(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         #[cfg(test)]
         STATIC_DRAWS.set(STATIC_DRAWS.get() + 1);
@@ -1071,7 +1071,7 @@ impl KeyboardView {
             .collect();
         let moving = motion.moving;
         self.swaps = swaps;
-        // 動いている間は、描くたびに次のフレームの描き直しを頼む。頼むのは描いたときだけなので、動きの途中で描かれなく
+        // 動いている間は、描くたびに次のフレームの再描画を要求する。要求するのは描画したときだけなので、動きの途中で描画されなく
         // なった（設定のプレビューのページを離れた）ときも、パネルを描き続けることはない。次のフレームはキャッシュを
         // 使わずに描く。
         if moving {
@@ -1082,8 +1082,8 @@ impl KeyboardView {
             .iter()
             .flat_map(|key| key_cells(key, unit, cx))
             .collect();
-        // セルの並びが変わったら、この描画の前に描き始めていた絵の数を覚え、その後の絵が届くまで新しい押下を止める
-        // （[`Self::settling`]）。フレームループが絵を数えていない（まだ 1 枚も描いていない）ときは止めない。
+        // セルの並びが変わったら、この描画の前に描画し始めていた画像の数を保持し、その後の画像が届くまで新しい押下を止める
+        // （[`Self::settling`]）。フレームループが画像を数えていない（まだ1枚も描画していない）ときは止めない。
         let placed: Vec<_> = keys
             .iter()
             .flat_map(|key| {
@@ -1116,16 +1116,16 @@ impl KeyboardView {
             .into_any_element()
     }
 
-    /// 指しているキー・押しているキーが変わった。塗りだけが変わるので、刻印の層（[`StaticKeys`]）は描き直さない。
+    /// 指しているキー・押しているキーが変わった。塗りだけが変わるので、キーラベルの層（[`StaticKeys`]）は再描画しない。
     /// このビューを通知すると層も通知される（[`StaticKeys::new`]）ため、子のビュー（[`HoverTracker`]）を通知して、
-    /// その祖先であるこのビューを描き直させる。
+    /// その祖先であるこのビューを再描画させる。
     fn pointer_changed(&mut self, cx: &mut Context<Self>) {
         if self.layers.is_none() {
             cx.notify();
             return;
         }
-        // 指している・押している見た目が描いたときと変わったキーの塗りだけを描き直す（キーボードを通知すると、刻印の層と
-        // すべてのキーの塗りを組み直す）。
+        // 指している・押している見た目が描画したときと変わったキーの塗りだけを再描画する（キーボードを通知すると、キーラベルの層と
+        // すべてのキーの塗りを再構築する）。
         let changed: Vec<_> = self
             .fills
             .values()
@@ -1153,9 +1153,9 @@ impl KeyboardView {
 
 #[cfg(test)]
 thread_local! {
-    /// 刻印の層を組んだ回数（テストが、ホバーで描き直していないことを確かめる）。
+    /// キーラベルの層を組んだ回数（テストが、ホバーで再描画していないことを確認する）。
     static STATIC_DRAWS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
-    /// キーの塗りを組んだ回数（テストが、ホバーで見た目の変わるキーだけを描き直すことを確かめる）。
+    /// キーの塗りを組んだ回数（テストが、ホバーで見た目の変わるキーだけを再描画することを確認する）。
     static FILL_DRAWS: std::cell::Cell<u32> = const { std::cell::Cell::new(0) };
 }
 
@@ -1208,9 +1208,9 @@ impl Layers {
     }
 }
 
-/// キーの刻印と押す場所（セル）の層（[`KeyboardView::static_keys`]）。ホバーの色の遷移はキーの塗りだけを毎フレーム
-/// 描き直す。この層はキーの数だけ字を組むので重く、毎フレーム描き直すとフレームが落ちる。そこで GPUI のキャッシュ
-/// から描き、キーボードが通知されたときだけ描き直す。
+/// キーのキーラベルと押す場所（セル）の層（[`KeyboardView::static_keys`]）。ホバーの色の遷移はキーの塗りだけを毎フレーム
+/// 再描画する。この層はキーの数だけ字を組むので重く、毎フレーム再描画するとフレームが落ちる。そこで GPUI のキャッシュ
+/// から描画し、キーボードが通知されたときだけ再描画する。
 struct StaticKeys(gpui::WeakEntity<KeyboardView>);
 
 impl StaticKeys {
@@ -1228,7 +1228,7 @@ impl Render for StaticKeys {
     }
 }
 
-/// キー 1 つの塗りを描く条件（形と色）。描くときに読む指す・押すの状態と、選ばれているか（修飾キーの点灯）は含めない。
+/// キー1つの塗りを描く条件（形と色）。描くときに読む指す・押すの状態と、選ばれているか（修飾キーの点灯）は含めない。
 #[derive(Clone, PartialEq)]
 struct FillSpec {
     name: String,
@@ -1239,8 +1239,8 @@ struct FillSpec {
     character: bool,
 }
 
-/// キー 1 つの塗りを描く子のビュー。GPUI のキャッシュから描き、ホバーの色が遷移しているキー・指す押すの見た目が
-/// 変わったキー（[`KeyboardView::pointer_changed`]）・キーボードが通知されたとき（キーの状態の変化）だけ組み直す。
+/// キー1つの塗りを描く子のビュー。GPUI のキャッシュから描画し、ホバーの色が遷移しているキー・指す押すの見た目が
+/// 変わったキー（[`KeyboardView::pointer_changed`]）・キーボードが通知されたとき（キーの状態の変化）だけ再構築する。
 struct KeyFill {
     view: gpui::WeakEntity<KeyboardView>,
     spec: FillSpec,
@@ -1394,7 +1394,7 @@ fn key_colors(theme: &Theme, character: bool) -> [u32; 3] {
 }
 
 /// 手ごとのホバーを決める見えない要素。マウスの移動ごとに、捕捉段階でその手の「今指しているキー」を空にし、キーの
-/// セルが指されていれば入れ（[`key_cells`]）、最後（バブル段階の末尾）に確定させる。変わったときだけ描き直す。
+/// セルが指されていれば入れ（[`key_cells`]）、最後（バブル段階の末尾）に確定させる。変わったときだけ再描画する。
 fn hover_tracker(view: gpui::WeakEntity<KeyboardView>) -> gpui::AnyElement {
     gpui::canvas(
         |_, _, _| {},
@@ -1419,7 +1419,7 @@ fn hover_tracker(view: gpui::WeakEntity<KeyboardView>) -> gpui::AnyElement {
                 if phase != gpui::DispatchPhase::Bubble {
                     return;
                 }
-                // 押したまま外れた（コントローラの切断など）ときは解放が届かないため、その手の押下も解く。もう一方の
+                // 押したまま外れた（コントローラーの切断など）ときは解放が届かないため、その手の押下も解く。もう一方の
                 // 手の状態は残す。
                 if let Some(hand) = input_hand(window, cx) {
                     left.update(cx, |this, cx| {
@@ -1734,7 +1734,7 @@ mod tests {
         assert!(caps(cx));
     }
 
-    /// キー間隔は全体設定（`key_gap`）の倍率で種類の既定隙間に乗算される（0 でキー同士が接する）。
+    /// キー間隔は全体設定（`key_gap`）の倍率で種類の既定隙間に乗算される（0でキー同士が接する）。
     #[gpui::test]
     fn the_key_gap_setting_scales_the_gap_between_keys(cx: &mut TestAppContext) {
         let db = Database::bundled().unwrap();
@@ -1852,7 +1852,7 @@ mod tests {
         cx.run_until_parked();
         let a = cx.debug_bounds("key-AC01").unwrap();
         let s = cx.debug_bounds("key-AC02").unwrap();
-        // 開いた直後のポインタ（左上）が指すボタンの要求を捨て、最短間隔を過ぎさせる。残すと、実行の速さで数が変わる。
+        // 開いた直後のポインター（左上）が指すボタンの要求を捨て、最短間隔を過ぎさせる。残すと、実行の速さで数が変わる。
         cx.update(|window, cx| design::cue::take(window, cx));
         design::drive::advance(Duration::from_millis(100));
         let mut hovers = |at| {
@@ -1871,7 +1871,7 @@ mod tests {
         assert_eq!(hovers(s.center()), 1);
     }
 
-    /// 両手で指すと、GPUI のマウスは 1 つでも、手ごとに指したキーを照らす。手を離れた移動（GPUI が自分で出す移動）は
+    /// 両手で指すと、GPUI のマウスは1つでも、手ごとに指したキーを照らす。手を離れた移動（GPUI が自分で出す移動）は
     /// どちらの手のホバーも変えない。
     #[gpui::test]
     fn each_hand_hovers_its_own_key(cx: &mut TestAppContext) {
@@ -1905,7 +1905,7 @@ mod tests {
         assert_eq!(hovers(cx), [None, Some(code_l)]);
     }
 
-    /// 指すキーが変わっても刻印の層は描き直さず（塗りだけを描き直す）、キーを押して状態が変わると描き直す。
+    /// 指すキーが変わってもキーラベルの層は再描画せず（塗りだけを再描画する）、キーを押して状態が変わると再描画する。
     #[gpui::test]
     fn hovering_redraws_only_the_fills(cx: &mut TestAppContext) {
         let db = Database::bundled().unwrap();
@@ -1923,14 +1923,14 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(cx.update(|_, cx| view.read(cx).pointers[1].hover), Some(31));
         assert_eq!(STATIC_DRAWS.get(), drawn);
-        // 塗りも、離れたキーと指したキーの 2 つだけを描き直す。
+        // 塗りも、離れたキーと指したキーの2つだけを再描画する。
         assert_eq!(FILL_DRAWS.get() - fills, 2);
         cx.simulate_mouse_down(s, gpui::MouseButton::Left, gpui::Modifiers::none());
         cx.run_until_parked();
         assert!(STATIC_DRAWS.get() > drawn);
     }
 
-    /// 押したまま外れた手（コントローラの切断など、解放が届かない）は、ホバーと押下の両方を解く。もう一方の手は残す。
+    /// 押したまま外れた手（コントローラーの切断など、解放が届かない）は、ホバーと押下の両方を解く。もう一方の手は残す。
     #[gpui::test]
     fn a_hand_that_leaves_while_pressing_lets_go_of_its_key(cx: &mut TestAppContext) {
         let db = Database::bundled().unwrap();
@@ -2002,7 +2002,7 @@ mod tests {
         assert!(cx.update(|_, cx| view.read(cx).repeating.is_none()));
     }
 
-    /// Enter の伸ばし方を変えてキーの並びが動いたら、新しい並びの絵が届くまで新しい押下を受け付けない（まだ見えている
+    /// Enter の伸ばし方を変えてキーの並びが動いたら、新しい並びの画像が届くまで新しい押下を受け付けない（まだ見えている
     /// 前の並びの Home を押して PgUp が送られないように）。押しているキーを離すのは止めない。
     #[gpui::test]
     fn presses_wait_for_the_picture_of_a_moved_layout(cx: &mut TestAppContext) {
@@ -2037,7 +2037,7 @@ mod tests {
         cx.run_until_parked();
         let code = pressed(cx);
         assert!(code.is_some());
-        // フレームループが 5 枚描き、5 枚目まで受け取っている。そこで Enter を伸ばすのをやめると並びが左へ詰まる。
+        // フレームループが5枚描き、5枚目まで受け取っている。そこで Enter を伸ばすのをやめると並びが左へ詰まる。
         counts(5, 5, cx);
         cx.update(|_, cx| {
             cx.default_global::<preferences::State>()
@@ -2050,12 +2050,12 @@ mod tests {
         cx.simulate_mouse_up(home, gpui::MouseButton::Left, gpui::Modifiers::none());
         cx.run_until_parked();
         assert_eq!(pressed(cx), None);
-        // 前の並びの絵が見えている間は、もとの Home の位置（今は別のキー）を押しても押されない。
+        // 前の並びの画像が見えている間は、もとの Home の位置（今は別のキー）を押しても押されない。
         cx.simulate_mouse_down(home, gpui::MouseButton::Left, gpui::Modifiers::none());
         cx.run_until_parked();
         assert_eq!(pressed(cx), None);
         cx.simulate_mouse_up(home, gpui::MouseButton::Left, gpui::Modifiers::none());
-        // 新しい並びで描いた絵（6 枚目）が届いたら押せる。
+        // 新しい並びで描いた画像（6枚目）が届いたら押せる。
         counts(6, 6, cx);
         let moved = cx.debug_bounds("key-HOME").unwrap().center();
         cx.simulate_mouse_move(moved, None, gpui::Modifiers::none());
@@ -2172,7 +2172,7 @@ mod tests {
             cx.simulate_mouse_down(at, gpui::MouseButton::Left, gpui::Modifiers::none());
             cx.simulate_mouse_up(at, gpui::MouseButton::Left, gpui::Modifiers::none());
             cx.run_until_parked();
-            // 単押しの Shift（次の 1 打だけ）: アイコンが塗りになり、固定の点は消灯のまま。
+            // 単押しの Shift（次の1打だけ）: アイコンが塗りになり、固定の点は消灯のまま。
             assert!(cx.debug_bounds("icon-LFSH-fill").is_some());
             assert!(cx.debug_bounds("latch-LFSH").is_none());
             assert!(cx.debug_bounds("latch-off-LFSH").is_some());
@@ -2274,7 +2274,7 @@ mod tests {
                     "{layout}: {name}"
                 );
             }
-            // ファンクションキーと矢印キーの上の 9 キーの名前は下の中央（アイコンは置かない）。
+            // ファンクションキーと矢印キーの上の9キーの名前は下の中央（アイコンは置かない）。
             for (name, mark) in [
                 ("key-FK01", "corner-FK01-F1"),
                 ("key-FK12", "corner-FK12-F12"),
@@ -2376,8 +2376,8 @@ mod tests {
         }
     }
 
-    /// 1 つのキーの刻印（[`legend::decorate`] の置き方）の決まりを確かめ、外れたものを返す。`width`×`height` は
-    /// 見た目の大きさ（縮尺 1）。
+    /// 1つのキーのキーラベル（[`legend::decorate`] の置き方）の決まりを確認し、外れたものを返す。`width`×`height` は
+    /// 見た目の大きさ（縮尺1）。
     fn decoration_failures(
         keyboard: &Keyboard,
         key: &Keycap,
@@ -2432,7 +2432,7 @@ mod tests {
                 fail(format!("{g:?} is not a square caret"));
             }
         }
-        // 点: 点のあるキーには上の角（左半分のキーは左上、右半分のキーと移動キー・テンキーは右上）に 1 つ（固定して
+        // 点: 点のあるキーには上の角（左半分のキーは左上、右半分のキーと移動キー・テンキーは右上）に1つ（固定して
         // いる間だけ点灯）、それ以外のキーにはない。
         match (keyboard.has_lock_indicator(code), &dots[..]) {
             (false, []) => {}
@@ -2490,7 +2490,7 @@ mod tests {
                 _ => fail(format!("corner-label key shows {marks:?}")),
             }
         } else if keyboard.bottom_label(code).is_some() {
-            // ファンクションキーと矢印キーの上の 9 キー: 名前だけを下の中央に。
+            // ファンクションキーと矢印キーの上の9キー: 名前だけを下の中央に。
             match &texts[..] {
                 [g] if icons == 0 => {
                     if (g.left + g.right() - width).abs() > 0.5
@@ -2502,7 +2502,7 @@ mod tests {
                 _ => fail(format!("bottom-label key shows {marks:?}")),
             }
         } else {
-            // 文字のキー: 主字が 1 つだけ（補助の字はいくつでも。今の水準に字の無いキーは主字なし）。アイコンはない。
+            // 文字のキー: 主字が1つだけ（補助の字はいくつでも。今の水準に字の無いキーは主字なし）。アイコンはない。
             let mains = texts.iter().filter(|g| g.role == Role::Main).count();
             let want = usize::from(!keyboard.legend(code).main.is_empty());
             if icons > 0 || mains != want {
@@ -2521,9 +2521,9 @@ mod tests {
         failures
     }
 
-    /// 全配列・全種類（6 角形の Enter は右端をいちばん伸ばした並びも）・Shift の有無と固定で、キーの刻印のすべて
+    /// 全配列・全種類（6角形の Enter は右端をいちばん伸ばした並びも）・Shift の有無と固定で、キーのキーラベルのすべて
     /// （主字・補助の字・かな・AltGr、角と下の中央の名前、アイコン、固定の点、キャレット）が決まりどおりに置かれる
-    /// （[`decoration_failures`]）。字は実際の書体の字幅で測る。
+    /// （[`decoration_failures`]）。字は実際のフォントの字幅で測る。
     #[test]
     fn legends_fit_inside_their_keys_on_every_layout() {
         // headless のプラットフォームの文字処理は字幅を一律にする代替のため、パネルの描画と同じ文字処理で測る。
@@ -2544,7 +2544,7 @@ mod tests {
                     design::font::width(text.to_string(), size, weight, window)
                 }))
             };
-            // 実際の書体で測っている（字ごとに幅が違う）ことを確かめる。
+            // 実際のフォントで測っている（字ごとに幅が違う）ことを確認する。
             assert!(
                 measure("W", 19., true) > measure("i", 19., true) * 1.5,
                 "the text system does not measure real fonts"
@@ -2570,7 +2570,7 @@ mod tests {
                     failures.push(format!("{place}: no left Shift"));
                     continue;
                 };
-                // そのまま・Shift（次の 1 打だけ）・Shift の固定。押すたびに、その状態に変わったことを確かめる。
+                // そのまま・Shift（次の1打だけ）・Shift の固定。押すたびに、その状態に変わったことを確認する。
                 for (state, want) in [
                     ("", Latch::Off),
                     (" +Shift", Latch::Once),
@@ -2667,7 +2667,7 @@ mod tests {
         );
     }
 
-    /// 描画は置き方（[`legend::decorate`]）のとおり: 代表的な配列（ANSI・JIS・ISO・韓国・キリル）と 3 種類、Shift の有無で、
+    /// 描画は置き方（[`legend::decorate`]）のとおり: 代表的な配列（ANSI・JIS・ISO・韓国・キリル）と3種類、Shift の有無で、
     /// 刻印のすべてが計画した場所に描かれ、計画にない刻印は描かれない。
     #[gpui::test]
     fn the_drawn_legends_follow_the_plan(cx: &mut TestAppContext) {
@@ -2813,7 +2813,7 @@ mod tests {
                                 drawn.len(),
                                 planned.len()
                             );
-                            // 大きさは描画で画素に丸められるので 1px まで許す。
+                            // 大きさは描画でピクセルに丸められるので 1px まで許す。
                             for m in &planned {
                                 assert!(
                                     drawn.iter().any(|d| {
@@ -2864,7 +2864,7 @@ mod tests {
     }
 
     /// Shift で主字と補助の字が入れ替わるとき、字は元の場所から新しい場所へ、大きさを変えながら ease-in-out で動く
-    /// （かなのキーのように 3 字以上あるキーも、動き終えると計画どおりに収まる）。
+    /// （かなのキーのように3字以上あるキーも、動き終えると計画どおりに収まる）。
     #[gpui::test]
     fn shift_swaps_the_main_and_sub_glyphs_with_a_morph(cx: &mut TestAppContext) {
         design::drive::hold();
@@ -2884,7 +2884,7 @@ mod tests {
                 cx.run_until_parked();
             };
             let (main, sub) = (bounds(cx, "legend-AE01-1"), bounds(cx, "shift-AE01-!"));
-            // 日本語の配列は、かなも添えた 3 字のキー。
+            // 日本語の配列は、かなも添えた3字のキー。
             let kana = (layout == "jp").then(|| bounds(cx, "script-AE01-ぬ"));
             let at = bounds(cx, "key-LFSH").center();
             cx.simulate_click(at, gpui::Modifiers::none());

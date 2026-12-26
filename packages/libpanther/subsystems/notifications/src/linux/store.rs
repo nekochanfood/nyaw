@@ -50,7 +50,7 @@ pub(super) struct Post {
 /// 通知を送信したインターフェース。
 #[derive(Debug)]
 pub(super) enum Origin {
-    /// `org.freedesktop.Notifications`。`replaces` は置き換える通知の ID（なければ 0）。
+    /// `org.freedesktop.Notifications`。`replaces` は置き換える通知の ID（なければ0）。
     Fdo { replaces: u32 },
     /// `org.gtk.Notifications`。
     Gtk { app: String, id: String },
@@ -133,7 +133,7 @@ impl Store {
                 let key = Key::Fdo { server, id };
                 let Some(i) = self.position(&key) else { return };
                 let record = &mut self.records[i];
-                // 利用者がまだ読んでいない可能性があるため、期限切れの通知は残す。
+                // ユーザーがまだ読んでいない可能性があるため、期限切れの通知は残す。
                 if reason == REASON_EXPIRED && !record.content.transient {
                     if !record.expired {
                         record.expired = true;
@@ -347,7 +347,7 @@ mod tests {
         apply(&mut store, [closed(1, 1), closed(1, 1), closed(2, 2)]);
         assert_eq!(list(&store), [(1, 1, "n"), (3, 0, "n")]);
         assert!(store.get(1).unwrap().expired);
-        // 期限切れの後で利用者が消した通知は一覧から除く。別のサーバーの信号は無視する。
+        // 期限切れの後でユーザーが消した通知は一覧から除く。別のサーバーの信号は無視する。
         apply(
             &mut store,
             [

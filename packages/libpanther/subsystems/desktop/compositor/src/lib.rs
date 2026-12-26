@@ -1,8 +1,8 @@
-//! このプロセスの中で動く Wayland コンポジタ。ランチャーから起動したアプリはここへ接続し、ウィンドウを画面に出さずに
-//! 配信の取得元にする（`desktop` が [`Capture`] を配信のセッションとして包む）。画像は配信が取り込むたびにアプリへ次の描画を許し（フレーム
-//! コールバック）、ポインタとキーは seat から直接送る。表示サーバー（X11、Wayland）の種類によらず動く。
+//! このプロセスの中で動く Wayland コンポジター。ランチャーから起動したアプリはここへ接続し、ウィンドウを画面に出さずに
+//! ミラーリングのキャプチャー元にする（`desktop` が [`Capture`] をミラーリングのセッションとして包む）。画像はミラーリングが取得するたびにアプリへ次の描画を許可し（フレーム
+//! コールバック）、ポインターとキー入力は `wl_seat` から直接送信する。表示サーバー（X11、Wayland）の種類によらず動く。
 //!
-//! コンポジタはプロセスに 1 つで、最初に使うときに専用のスレッドで始める。このプロセスは終了する前に、接続しているアプリを
+//! コンポジターはプロセスに1つで、最初に使うときに専用のスレッドで起動する。このプロセスは終了する前に、接続しているアプリを
 //! 終了させる（[`shutdown`]）。
 
 #![cfg(target_os = "linux")]
@@ -127,20 +127,20 @@ use smithay::{
     },
 };
 
-/// ウィンドウの最初の大きさ（論理画素）。
+/// ウィンドウの最初の大きさ（論理ピクセル）。
 pub const DEFAULT_SIZE: (i32, i32) = (1280, 800);
 /// ウィンドウの ID の始まり。OS キーボードの入力先（`keyboard::FOCUSED` など小さな値）と重ならないようにする。
 const FIRST_ID: u64 = 1 << 32;
 /// ウィンドウ ID の採番。再起動をまたいで一意にする（旧セッションの ID と衝突させない）。
 static NEXT_WINDOW_ID: AtomicU64 = AtomicU64::new(FIRST_ID);
-/// コンポジタの起動世代。再起動のたびに増え、世代番号と合わせて一覧の変更を表す。
+/// コンポジターの起動世代。再起動のたびに増え、世代番号と合わせて一覧の変更を表す。
 static NEXT_EPOCH: AtomicU64 = AtomicU64::new(1);
 /// アプリへ送るキーの繰り返しの遅延と速さ。キーは押下と解放を続けて送るので、繰り返しは起きない。
 const REPEAT: (i32, i32) = (600, 25);
 
-/// コンポジタへの要求。配信のワーカー、OS キーボード、起動から送る。
+/// コンポジターへの要求。ミラーリングのワーカー、OS キーボード、起動処理から送る。
 enum Command {
-    /// `window` の画像を受け取る。受け取った時点の画像も描き直して渡す。
+    /// `window` の画像を受け取る。受け取った時点の画像も再描画して渡す。
     Subscribe {
         window: u64,
         id: u64,
@@ -150,7 +150,7 @@ enum Command {
         window: u64,
         id: u64,
     },
-    /// 配信が画像を取り込んだ。アプリに次の描画を許す。
+    /// ミラーリングが画像を取得した。アプリに次の描画を許可する。
     Presented {
         window: u64,
     },
@@ -164,19 +164,19 @@ enum Command {
     },
     /// フォーカスを外す（ホストの画面を操作した）。
     Blur,
-    /// 親のある `window` はダイアログではないので、独立したウィンドウにする（[`State::float`]）。
+    /// 親のある `window` はダイアログではないため、独立したウィンドウにする（[`State::float`]）。
     Float {
         window: u64,
     },
-    /// 最小化を頼んだ `window` を戻す（[`State::restore`]）。
+    /// 最小化を要求した `window` を戻す（[`State::restore`]）。
     Restore {
         window: u64,
     },
-    /// `window` を閉じるようアプリに頼む（xdg_toplevel.close）。保存の確認などで閉じないこともある。
+    /// `window` を閉じるようアプリに要求する（`xdg_toplevel.close`）。保存の確認などで閉じないこともある。
     Close {
         window: u64,
     },
-    /// `window` の大きさ（論理画素）を変えるようアプリに頼む。
+    /// `window` の大きさ（論理ピクセル）を変えるようアプリに要求する。
     Resize {
         window: u64,
         width: i32,
@@ -184,9 +184,9 @@ enum Command {
     },
     Keys(Vec<KeyEvent>),
     Text(String),
-    /// アプリがコピーした（`n` 回目の選択）。中身を読んでホストのクリップボードに置く。
+    /// アプリがコピーした（`n` 回目の選択）。内容を読んでホストのクリップボードに置く。
     CopyToHost(u64),
-    /// `n` 回目の選択の中身をホストに置いた。以後の貼り付けはホストのクリップボードから読む。
+    /// `n` 回目の選択の内容をホストに置いた。以後の貼り付けはホストのクリップボードから読む。
     OfferHost(u64),
     /// IME（input-method と仮想キーボードを使えるクライアント）をつなぐ。
     AddInputMethod(UnixStream),
@@ -195,7 +195,7 @@ enum Command {
         window: u64,
         reply: mpsc::Sender<Option<String>>,
     },
-    /// ドラッグ中のアプリから、`mime` の中身を読んで返す。
+    /// ドラッグ中のアプリから、`mime` の内容を読んで返す。
     ReadDrag {
         mime: String,
         reply: mpsc::Sender<Option<Vec<u8>>>,
@@ -218,24 +218,24 @@ enum PointerEvent {
     Wheel(i32, i32),
 }
 
-/// ウィンドウの一覧（取得元の一覧に使う）と、配信のワーカーが読む画像。
+/// ウィンドウの一覧（キャプチャー元の一覧に使う）と、ミラーリングのワーカーが読む画像。
 struct Shared {
     windows: Mutex<Vec<Listed>>,
     focused: AtomicU64,
-    /// ドラッグ＆ドロップ中のアプリの絵（[`drag_icon`]）。
+    /// ドラッグ＆ドロップ中のアプリの画像（[`drag_icon`]）。
     drag_icon: Mutex<Option<Image>>,
     /// ドラッグ＆ドロップ中のアプリが渡せる形式（[`drag_types`]）。
     drag_types: Mutex<Vec<String>>,
     pending_blurs: AtomicU64,
-    /// ポインタが最後に指したウィンドウ。カーソルはこのウィンドウの配信にだけ渡す。
+    /// ポインターが最後に指したウィンドウ。マウスカーソルはこのウィンドウのミラーリングにだけ渡す。
     pointed: AtomicU64,
-    /// アプリが指定したカーソル（隠していれば `None`）。
+    /// アプリが指定したマウスカーソル（隠していれば `None`）。
     cursor: Mutex<Option<Arc<Cursor>>>,
-    /// 取得元の一覧が変わった回数（[`generation`]）。
+    /// キャプチャー元の一覧が変わった回数（[`generation`]）。
     generation: AtomicU64,
-    /// このコンポジタの起動世代（再起動をまたぐ比較に使う）。
+    /// このコンポジターの起動世代（再起動をまたぐ比較に使う）。
     epoch: u64,
-    /// イベントループが終了した。真の間は死んだコンポジタとして扱い、次に使うときに作り直す。
+    /// イベントループが終了した。`true` の間は死んだコンポジターとして扱い、次に使うときに再生成する。
     stopped: AtomicBool,
 }
 
@@ -250,15 +250,15 @@ struct Listed {
     view: Arc<View>,
 }
 
-/// 配信のワーカーとコンポジタのスレッドが共有する、1 つのウィンドウの状態。
+/// ミラーリングのワーカーとコンポジターのスレッドが共有する、1つのウィンドウの状態。
 #[derive(Default)]
 struct View {
-    /// まだ取り込まれていない最新の画像。
+    /// まだ取得されていない最新のフレーム。
     frame: Mutex<Option<Frame>>,
     /// 手前に出ているメニュー（手前のものから順に）。
     popups: Mutex<Vec<Popup>>,
     closed: AtomicBool,
-    /// アプリが最小化を頼んだ（xdg_toplevel.set_minimized）。配信を始め直すと戻す。
+    /// アプリが最小化を要求した（`xdg_toplevel.set_minimized`）。ミラーリングを再開すると戻す。
     minimized: AtomicBool,
     /// アプリが申告した大きさの範囲（xdg_toplevel.set_min_size・set_max_size）。
     limits: Mutex<SizeLimits>,
@@ -266,25 +266,25 @@ struct View {
 
 pub struct Handle {
     socket: String,
-    /// X11 のアプリが接続する、xwayland-satellite の X ディスプレイ（`:10` など）。
+    /// X11 アプリが接続する、`xwayland-satellite` の X ディスプレイ（`:10` など）。
     x11: Option<String>,
-    /// fcitx5 をつないだ（アプリには、ホストの IME へ直接つながず、コンポジタを通して使わせる）。
+    /// fcitx5 をつないだ（アプリには、ホストの IME へ直接つながず、コンポジターを通して使わせる）。
     fcitx: bool,
-    /// X11 のアプリ向けに、fcitx5 が xwayland-satellite の X ディスプレイに開いた XIM のサーバー名。
+    /// X11 アプリ向けに、fcitx5 が `xwayland-satellite` の X ディスプレイに開いた XIM のサーバー名。
     xim: Option<String>,
     commands: channel::Sender<Command>,
     shared: Arc<Shared>,
     subscribers: AtomicU64,
 }
 
-/// 始まっているコンポジタ。始めるのに失敗したときは入れず、次に使うときにもう一度始める（一時的な失敗、たとえば
+/// 起動しているコンポジター。起動に失敗したときは保持せず、次に使うときに再試行する（一時的な失敗、たとえば
 /// `XDG_RUNTIME_DIR` がまだ使えない場合に、プロセスを再起動するまで使えなくならないようにする）。
-/// イベントループが死んだら取り除き、次に使うときに作り直す（プロセスの再起動を待たない）。
+/// イベントループが終了したら取り除き、次に使うときに再生成する（プロセスの再起動を待たない）。
 static HANDLE: Mutex<Option<Arc<Handle>>> = Mutex::new(None);
-/// 始めている間だけ持つ（コンポジタを 2 つ始めない）。始まっているかの確認（[`running`]）は、これを待たない。
+/// 起動中だけ保持する（コンポジターを2つ起動しない）。起動済みかどうかの確認（[`running`]）は、これを待たない。
 static STARTING: Mutex<()> = Mutex::new(());
 
-/// コンポジタ（無ければ始める）。`host` は、始めるときだけ使う。
+/// コンポジター（無ければ起動する）。`host` は起動するときだけ使う。
 pub fn shared(host: Host) -> Result<Arc<Handle>, Error> {
     if let Some(handle) = running() {
         return Ok(handle);
@@ -301,12 +301,12 @@ pub fn shared(host: Host) -> Result<Arc<Handle>, Error> {
     Ok(handle)
 }
 
-/// 始まっていれば、そのコンポジタ。イベントループが終了したものは取り除いてなしとして返す。
+/// 起動していれば、そのコンポジター。イベントループが終了したものは取り除いて `None` として返す。
 fn running() -> Option<Arc<Handle>> {
     running_slot().clone()
 }
 
-/// 終了済みを退役させ、コンポジタの入れ替えを防ぐためのロックを返す。
+/// 終了済みを退役させ、コンポジターの入れ替えを防ぐためのロックを返す。
 fn running_slot() -> std::sync::MutexGuard<'static, Option<Arc<Handle>>> {
     let mut slot = HANDLE.lock().unwrap_or_else(|e| e.into_inner());
     if slot
@@ -332,7 +332,7 @@ impl Handle {
     }
 }
 
-/// コンポジタのスレッドを始め、ソケットができるまで待つ。
+/// コンポジターのスレッドを起動し、ソケットができるまで待つ。
 fn start(host: Host) -> Result<Handle, String> {
     let (ready, started) = mpsc::sync_channel(1);
     let shared = Arc::new(Shared {
@@ -354,7 +354,7 @@ fn start(host: Host) -> Result<Handle, String> {
         .spawn(move || {
             let mut event_loop = match setup(state_shared, host) {
                 Ok((event_loop, state, socket, commands)) => {
-                    // 待つ側が時間切れで離れていたら、誰にも使われないコンポジタを動かし続けない。
+                    // 待つ側が時間切れで離れていたら、誰にも使われないコンポジターを動かし続けない。
                     if ready.send(Ok((socket, commands))).is_err() {
                         mark_stopped.stopped.store(true, Ordering::Release);
                         return;
@@ -410,7 +410,7 @@ fn start(host: Host) -> Result<Handle, String> {
     })
 }
 
-/// IME をつなぐ接続を作る。片方の端をコンポジタのクライアント（input-method と仮想キーボードを使える）にし、もう
+/// IME をつなぐ接続を作る。片方の端をコンポジターのクライアント（`input-method` と仮想キーボードを使える）にし、もう
 /// 片方を返す。
 fn input_method_stream(commands: &channel::Sender<Command>) -> Result<UnixStream, Error> {
     let (ours, theirs) = UnixStream::pair().map_err(|e| Error::Failed(e.to_string()))?;
@@ -420,7 +420,7 @@ fn input_method_stream(commands: &channel::Sender<Command>) -> Result<UnixStream
     Ok(theirs)
 }
 
-/// IME をコンポジタにつなぐ接続（テストの IME が使う）。
+/// IME をコンポジターにつなぐ接続（テストの IME が使う）。
 pub fn connect_input_method(host: Host) -> Result<UnixStream, Error> {
     input_method_stream(&shared(host)?.commands)
 }
@@ -563,25 +563,25 @@ fn add_keyboard(seat: &mut Seat<State>, host: Host) -> Result<KeyboardHandle<Sta
     .map_err(|e| e.to_string())
 }
 
-/// コンポジタのウィンドウ。
+/// コンポジターのウィンドウ。
 struct Managed {
     id: u64,
     window: Window,
     view: Arc<View>,
-    /// 画像を受け取る配信（[`Command::Subscribe`] の ID と起こし方）。
+    /// 画像を受け取るミラーリング（[`Command::Subscribe`] の ID と起こし方）。
     subscribers: Vec<(u64, Wake)>,
-    /// アプリが描き直した後、まだ画像にしていない。
+    /// アプリが再描画した後、まだ画像にしていない。
     dirty: bool,
-    /// 取得元の一覧に載せたタイトルと app_id（[`listing`]）。
+    /// キャプチャー元の一覧に載せたタイトルと `app_id`（[`listing`]）。
     listed: Option<(String, String)>,
-    /// 親のウィンドウ（xdg_toplevel.set_parent。ダイアログなど）。親のあるウィンドウは一覧に載せず、親の配信に
-    /// メニューと同じく重ねて映す（[`State::dialogs`]）。
+    /// 親のウィンドウ（`xdg_toplevel.set_parent`。ダイアログなど）。親のあるウィンドウは一覧に載せず、親のミラーリングに
+    /// メニューと同じく重ねて表示する（[`State::dialogs`]）。
     parent: Option<u64>,
     /// 親があるが、独立したウィンドウとして一覧に載せた（[`State::float`]）。
     floating: bool,
     /// アプリのプロセス（[`WindowInfo::process`]）。
     process: Option<Process>,
-    /// 出力に入ったことを伝えた（`wl_surface.enter`）。最初のバッファが付いて、画面に出るときに伝える。
+    /// 出力に入ったことを伝えた（`wl_surface.enter`）。最初のバッファーが付いて、画面に出るときに伝える。
     entered: bool,
 }
 
@@ -595,13 +595,13 @@ struct State {
     dmabuf: Option<(DmabufState, DmabufGlobal)>,
     _outputs: OutputManagerState,
     /// xwayland-satellite が要る。
-    // ponytail: 画像を重ねるときに、viewport による拡大縮小と切り抜きは反映しない（倍率 1 の出力では使われない）。
+    // ponytail: 画像を重ねるときに、`viewport` による拡大縮小と切り抜きは反映しない（倍率1の出力では使われない）。
     _viewporter: ViewporterState,
     data_device: DataDeviceState,
     primary_selection: PrimarySelectionState,
     /// 最後に文字を選択（primary selection）したウィンドウの ID。
     primary_owner: Option<u64>,
-    /// ドラッグ＆ドロップ中のアプリが指定した絵のサーフェス。
+    /// ドラッグ＆ドロップ中のアプリが指定した画像のサーフェス。
     drag_surface: Option<WlSurface>,
     drag_frame_timer: bool,
     loop_handle: smithay::reexports::calloop::LoopHandle<'static, State>,
@@ -627,17 +627,17 @@ struct State {
     _input_method: InputMethodManagerState,
     /// IME が、処理しなかったキーをアプリへ返すのに使う。
     _virtual_keyboard: VirtualKeyboardManagerState,
-    /// IME の変換候補の窓。フォーカスのあるウィンドウのメニューとして配信に渡す。
+    /// IME の変換候補ウィンドウ。フォーカスのあるウィンドウのメニューとしてミラーリングに渡す。
     ime_popup: Option<ImePopup>,
     /// IME が変換中の文字列を出している（確定済みの値と、次の確定で反映する値）。
     preedit: (bool, Option<bool>),
-    /// 文字を足す前の配列（最初に文字列を送るときに覚える）。
+    /// 文字を足す前の配列（最初に文字列を送るときに保持する）。
     base_keymap: Option<String>,
     /// 配列の空いたキーに足した文字（[`os::keyboard::xkb::extend_keymap`]）。
     extra_chars: Vec<char>,
     /// ホストのクリップボードと結ぶ（ホストの表示サーバーがある）。
     host_clipboard: bool,
-    /// アプリがコピーした回数。古いコピーの中身で、新しいコピーを上書きしないようにする。
+    /// アプリがコピーした回数。古いコピーの内容で、新しいコピーを上書きしないようにする。
     selections: Arc<AtomicU64>,
     commands: channel::Sender<Command>,
 }
@@ -653,7 +653,7 @@ impl State {
 
     /// `id` の親をたどった、親の無いウィンドウ（親が閉じていれば、そこで止める）。
     fn root_of(&self, mut id: u64) -> u64 {
-        // 親子が輪になっていても止まるよう、ウィンドウの数だけたどる。
+        // 親子関係が循環していても止まるよう、ウィンドウの数だけたどる。
         for _ in 0..self.windows.len() {
             match self
                 .windows
@@ -706,7 +706,7 @@ impl State {
             .map_or(root, |w| w.id)
     }
 
-    /// 最小化を頼んだウィンドウを戻す。xdg-shell には最小化の状態が無いので、アプリは自分で最小化したつもりのまま
+    /// 最小化を要求したウィンドウを戻す。`xdg-shell` には最小化の状態が無いため、アプリは自分で最小化したつもりのまま
     /// 描画を止めていることがある（Qt）。configure を送ると、アプリは送った状態（最小化を含まない）に合わせ直す。
     fn restore(&mut self, id: u64) {
         let Some(w) = self.window(id) else {
@@ -719,7 +719,7 @@ impl State {
         }
     }
 
-    /// 親のあるウィンドウを一覧に載せ、親の配信に重ねるのをやめる。大きさはアプリが決めたままにする。
+    /// 親のあるウィンドウを一覧に載せ、親のミラーリングに重ねるのをやめる。大きさはアプリが決めたままにする。
     fn float(&mut self, id: u64) {
         let Some(w) = self.window(id) else {
             return;
@@ -733,8 +733,8 @@ impl State {
         self.redrawn(id);
     }
 
-    /// 出たダイアログが xwayland-satellite を通した X11 のウィンドウなら、独立したウィンドウかを別のスレッドで
-    /// 確かめる（X サーバーの応答をコンポジタのスレッドで待つと、Xwayland と待ち合いになりうる）。
+    /// 出たダイアログが `xwayland-satellite` を通した X11 のウィンドウなら、独立したウィンドウかを別のスレッドで
+    /// 確認する（X サーバーの応答をコンポジターのスレッドで待つと、Xwayland と待ち合いになりうる）。
     fn check_independent(&self, id: u64, window: &Window, title: String) {
         let satellite = process::SATELLITE.load(Ordering::Relaxed);
         let from_satellite = window
@@ -848,7 +848,7 @@ impl State {
     }
 
     /// アプリがコピーしたテキストを読んでホストに置き、以後の貼り付けをホストから読むようにする。テキストの無い
-    /// コピー（画像など）はホストへ渡さず、内蔵コンポジタのアプリの間でだけ貼り付けられる。
+    /// コピー（画像など）はホストへ渡さず、内蔵コンポジターのアプリの間でだけ貼り付けられる。
     fn copy_to_host(&self, n: u64) {
         let Ok((mut reader, writer)) = std::io::pipe() else {
             return;
@@ -932,7 +932,7 @@ impl State {
     }
 
     /// 文字列を、IME が受け持っている文字入力欄（text-input-v3）へ確定した文字列として送る。欄が無ければ `false`。
-    /// IME が無いときは、アプリが欄を有効にしてもコンポジタには伝わらない（smithay は IME へ中継するだけ）ので、
+    /// IME が無いときは、アプリが欄を有効にしてもコンポジターには伝わらない（`smithay` は IME へ中継するだけ）ため、
     /// キーで送る。
     fn commit_text(&mut self, text: &str) -> bool {
         // IME が変換中なら、IME より先に文字列が届いて順が入れ替わらないよう、キーで送って IME に順に処理させる
@@ -952,7 +952,7 @@ impl State {
         sent
     }
 
-    /// IME の変換候補の窓を出している、フォーカスのあるウィンドウを描き直す。
+    /// IME の変換候補ウィンドウを出している、フォーカスのあるウィンドウを再描画する。
     fn redraw_ime_parent(&mut self, popup: &ImePopup) {
         let Some(parent) = popup.get_parent() else {
             return;
@@ -985,8 +985,8 @@ impl State {
             .map(|w| w.id)
     }
 
-    /// 配信が画像を取り込んだ（か、配信が始まった）。描き直しがあれば画像にし、アプリに次の描画を許す（重ねて
-    /// 映すダイアログにも）。
+    /// ミラーリングが画像を取得した（またはミラーリングが始まった）。再描画があれば画像にし、アプリに次の描画を許可する（重ねて
+    /// 表示するダイアログにも）。
     fn present(&mut self, id: u64) {
         let time = Duration::from_millis(self.time().into());
         let output = self.output.clone();
@@ -1002,7 +1002,7 @@ impl State {
         send_frames(&w.window, &dialogs, &output, time);
     }
 
-    /// 描き直した `id` のウィンドウ（ダイアログなら、重ねて映す親）。配信が画像を待っていれば（前の画像を取り込み
+    /// 再描画した `id` のウィンドウ（ダイアログなら、重ねて表示する親）。ミラーリングが画像を待っていれば（前の画像を取得
     /// 済みなら）すぐ画像にする。
     fn redrawn(&mut self, id: u64) {
         let time = Duration::from_millis(self.time().into());
@@ -1019,7 +1019,7 @@ impl State {
         }
         let frame_waiting = w.view.frame.lock().unwrap().is_some();
         if frame_waiting {
-            // 映像の取り込みを待つ間も、メニューは描き直す。
+            // 映像の取得を待つ間も、メニューは再描画する。
             *w.view.popups.lock().unwrap() =
                 render::render_popups(&w.window, &dialogs, ime.as_ref());
             return;
@@ -1029,13 +1029,13 @@ impl State {
             // 映像を作れなくても、メニューは更新する。
             *w.view.popups.lock().unwrap() =
                 render::render_popups(&w.window, &dialogs, ime.as_ref());
-            // 画像にできなければ、配信が画像を取り込む通知（`Presented`）は来ない。アプリの描画の許可を止めない。
+            // 画像にできなければ、ミラーリングが画像を取得する通知（`Presented`）は来ない。アプリの描画の許可を止めない。
             send_frames(&w.window, &dialogs, &output, time);
         }
     }
 
-    /// 配信の `id` のウィンドウの、範囲の左上からの位置 `at` にある面。手前のダイアログから順に探す。返すのは、面を
-    /// 持つウィンドウ、面とその左上の位置（`id` の面の座標）、面がメニュー（xdg_popup）か。
+    /// ミラーリングの `id` のウィンドウの、範囲の左上からの位置 `at` にあるサーフェス。手前のダイアログから順に探す。返すのは、サーフェスを
+    /// 持つウィンドウ、サーフェスとその左上の位置（`id` のサーフェスの座標）、サーフェスがメニュー（`xdg_popup`）かどうか。
     fn surface_at(
         &self,
         id: u64,
@@ -1069,7 +1069,7 @@ impl State {
 
     /// キーボードのフォーカスを `id` のウィンドウに移す（`None` で外す）。フォーカスのあるウィンドウを前面にする
     /// （xdg_toplevel の activated）。
-    /// ダイアログにフォーカスがある間も、OS キーボードの入力先としては親（配信しているウィンドウ）を報告する。
+    /// ダイアログにフォーカスがある間も、OS キーボードの入力先としては親（ミラーリングしているウィンドウ）を報告する。
     fn focus(&mut self, id: Option<u64>) {
         let surface = id
             .and_then(|id| self.windows.iter().find(|w| w.id == id))
@@ -1194,7 +1194,7 @@ impl State {
         self.keys(&taps);
     }
 
-    /// 配信に渡すカーソルを、アプリの指定に合わせる。名前で指定したカーソル（cursor-shape）は提供していないので、
+    /// ミラーリングに渡すマウスカーソルを、アプリの指定に合わせる。名前で指定したカーソル（`cursor-shape`）は提供していないため、
     /// 届くのは画像か、隠す指定だけである。
     fn update_drag_icon(&self) {
         let image = self
@@ -1247,14 +1247,14 @@ impl State {
             CursorImageStatus::Hidden | CursorImageStatus::Named(_) => None,
         };
         let mut shared = self.shared.cursor.lock().unwrap();
-        // 変わっていなければ同じ Arc のまま残す（配信のワーカーは変化を比べて伝える）。
+        // 変わっていなければ同じ `Arc` のまま残す（ミラーリングのワーカーは変化を比較して伝える）。
         if shared.as_deref() != cursor.as_deref() {
             *shared = cursor;
         }
     }
 
-    /// ウィンドウの一覧を、配信と取得元の一覧が読む形にする。ダイアログ（親のあるウィンドウ）は親の配信に重ねて
-    /// 映すので、載せない。
+    /// ウィンドウの一覧を、ミラーリングとキャプチャー元の一覧が読む形にする。ダイアログ（親のあるウィンドウ）は親のミラーリングに重ねて
+    /// 表示するため、載せない。
     fn publish(&self) {
         let listed: Vec<Listed> = self
             .windows
@@ -1291,7 +1291,7 @@ impl State {
     }
 }
 
-/// 一覧に載せるタイトルと app_id。まだ何も描いていないウィンドウは、配信できないので載せない（`None`）。
+/// 一覧に載せるタイトルと `app_id`。まだ何も描画していないウィンドウは、ミラーリングできないため載せない（`None`）。
 fn listing(window: &Window) -> Option<(String, String)> {
     let surface = window.toplevel()?.wl_surface();
     if !mapped(surface) {
@@ -1312,7 +1312,7 @@ fn listing(window: &Window) -> Option<(String, String)> {
     }))
 }
 
-/// アプリが申告した大きさの範囲（xdg_toplevel.set_min_size・set_max_size。0 は制限が無い）。
+/// アプリが申告した大きさの範囲（`xdg_toplevel.set_min_size`・`set_max_size`。0は制限なし）。
 fn size_limits(surface: &WlSurface) -> SizeLimits {
     with_states(surface, |states| {
         let mut cached = states.cached_state.get::<SurfaceCachedState>();
@@ -1393,7 +1393,7 @@ impl CompositorHandler for State {
             w.entered = true;
             self.output.enter(toplevel.wl_surface());
         }
-        // 一覧に載せる内容（描いたか、タイトル、app_id）が変わったときだけ、一覧を作り直す。
+        // 一覧に載せる内容（描画済みか、タイトル、`app_id`）が変わったときだけ、一覧を再生成する。
         let listed = listing(&window);
         if listed.is_none() && self.window(id).is_some_and(|w| w.listed.is_some()) {
             self.remove_from_scene(id, false);

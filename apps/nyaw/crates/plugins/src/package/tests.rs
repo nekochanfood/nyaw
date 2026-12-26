@@ -1,11 +1,11 @@
-// テストはパッケージを一時ディレクトリに作る。
+// テストはパッケージを一時ディレクトリーに作る。
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use super::*;
 use std::io::Write;
 use zip::write::SimpleFileOptions;
 
-/// `files`（zip の中のパスと中身）の zip を作る。
+/// `files`（zip 内のパスと内容）の zip を作る。
 pub(crate) fn zip(files: &[(&str, &str)]) -> Vec<u8> {
     let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
@@ -24,7 +24,7 @@ fn names(files: &[(String, Vec<u8>)]) -> Vec<&str> {
     files.iter().map(|(p, _)| p.as_str()).collect()
 }
 
-/// 一番上に置いても、フォルダー 1 つに包んでも読める。
+/// 最上位に置いても、ディレクトリー1つに包んでも読める。
 #[test]
 fn reads_a_package() {
     let files = unpack(&zip(&[("plugin.toml", MANIFEST), ("init.luau", CODE)])).unwrap();
@@ -36,7 +36,7 @@ fn reads_a_package() {
     );
 }
 
-/// フォルダーの外を指すパスと、zip でないものは拒む。
+/// ディレクトリーの外を指すパスと、zip でないものは拒否する。
 #[test]
 fn rejects_bad_packages() {
     let err = unpack(&zip(&[("../evil.luau", ""), ("plugin.toml", MANIFEST)])).unwrap_err();
@@ -158,7 +158,7 @@ fn installs_under_the_id() {
         manifest(&read(&to).unwrap()).unwrap().id,
         "com.example.other"
     );
-    // 同じ ID のフォルダーがあれば、置き換えずに失敗にする。
+    // 同じ ID のディレクトリーがあれば、置き換えずに失敗にする。
     std::fs::remove_file(&to).unwrap();
     std::fs::create_dir_all(root.join("pack")).unwrap();
     std::fs::write(root.join("pack/plugin.toml"), MANIFEST).unwrap();
@@ -177,7 +177,7 @@ fn installs_under_the_id() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
-/// 今の検査を通らない宣言（空の名前など）の古い版も、同じ ID の版として置き換える（宣言は ID だけを見て探す）。
+/// 現行の検査を通らない宣言（空の名前など）を持つ古いバージョンも、同じ ID の更新として置き換える（宣言は ID のみを見て探す）。
 #[test]
 fn an_old_package_with_a_now_invalid_manifest_is_still_updated() {
     let dir = std::env::temp_dir().join(format!("nyaw-package-old-{}", std::process::id()));

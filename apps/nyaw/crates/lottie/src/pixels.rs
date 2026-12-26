@@ -1,4 +1,4 @@
-//! 画素の処理。エフェクトと層のスタイルが使う。
+//! ピクセルの処理。エフェクトと層のスタイルが使う。
 
 use kurbo::{Point, Rect, Vec2};
 use tiny_skia::{Pixmap, PremultipliedColorU8};
@@ -67,7 +67,7 @@ impl Plane {
         self.data[y as usize * self.width + x as usize]
     }
 
-    /// 点 `p`（画素の中心は 0.5 ずれる）の色を、周りの 4 つの画素から補う。
+    /// 点 `p`（ピクセルの中心は0.5ずれる）の色を、周りの4つのピクセルから補う。
     pub(crate) fn sample(&self, p: Point) -> [f32; 4] {
         let (x, y) = (p.x - 0.5, p.y - 0.5);
         if !x.is_finite() || !y.is_finite() || x.abs() > 1e9 || y.abs() > 1e9 {
@@ -84,7 +84,7 @@ impl Plane {
         std::array::from_fn(|k| a[k] + (b[k] - a[k]) * v)
     }
 
-    /// 横（`across`）と縦（`down`）に 1 つ分の標準偏差だけ離れた向きへ、ガウス分布でぼかす。
+    /// 横（`across`）と縦（`down`）に1つ分の標準偏差だけ離れた向きへ、ガウス分布でぼかす。
     pub(crate) fn blur(&mut self, across: Vec2, down: Vec2) {
         // 画像より広くぼかしても、ほとんど何も残らない
         let most = self.width.max(self.height) as f64;
@@ -138,7 +138,7 @@ impl Plane {
             }
             return;
         }
-        // 太いぼかしは、幅の同じ平均を 3 回掛けて近似する（SVG の feGaussianBlur と同じ）
+        // 太いぼかしは、幅の同じ平均を3回掛けて近似する（SVG の feGaussianBlur と同じ）
         let d = (sigma * 3. * (std::f64::consts::TAU).sqrt() / 4. + 0.5).floor() as isize;
         let half = d / 2;
         let passes = if d % 2 == 1 {
@@ -186,7 +186,7 @@ impl Plane {
         });
     }
 
-    /// 画素の中心ごとに、`f` の返す色に置き換える。
+    /// ピクセルの中心ごとに、`f` の返す色に置き換える。
     pub(crate) fn warp(&mut self, f: impl Fn(&Self, Point) -> [f32; 4]) {
         let mut out = Vec::with_capacity(self.data.len());
         for y in 0..self.height {
@@ -197,7 +197,7 @@ impl Plane {
         self.data = out;
     }
 
-    /// 何か描かれている範囲。端の画素の濃さから、画素より細かく求める。
+    /// 何か描かれている範囲。端のピクセルの濃さから、ピクセルより細かく求める。
     pub(crate) fn drawn(&self) -> Option<Rect> {
         let (mut columns, mut rows) = (vec![0f32; self.width], vec![0f32; self.height]);
         for (y, row) in self.data.chunks_exact(self.width).enumerate() {
@@ -231,7 +231,7 @@ fn kernel(sigma: f64) -> Vec<f32> {
     weights.iter().map(|w| (w / sum) as f32).collect()
 }
 
-/// 乗算済みの色を画素にする。
+/// 乗算済みの色をピクセルにする。
 pub(crate) fn pack(c: [f32; 4]) -> PremultipliedColorU8 {
     let a = (c[3].clamp(0., 1.) * 255. + 0.5) as u8;
     let g = |v: f32| ((v.clamp(0., 1.) * 255. + 0.5) as u8).min(a);
@@ -239,10 +239,10 @@ pub(crate) fn pack(c: [f32; 4]) -> PremultipliedColorU8 {
         .unwrap_or(PremultipliedColorU8::TRANSPARENT)
 }
 
-/// `mask` が半分以上ある所までの距離（画素の数）。縁は、`mask` の濃さで 1 画素より細かく測る。
+/// `mask` が半分以上ある所までの距離（ピクセルの数）。縁は、`mask` の濃さで1ピクセルより細かく測る。
 /// どこにもなければ、すべて無限大。
 pub(crate) fn distance(mask: &[f32], width: usize) -> Vec<f32> {
-    /// 1 列の、2 乗した距離の下側の包絡線（Felzenszwalb と Huttenlocher の方法）。
+    /// 1列の、2乗した距離の下側の包絡線（Felzenszwalb と Huttenlocher の方法）。
     fn pass(f: &mut [f64]) {
         let n = f.len();
         let g = f.to_vec();
@@ -295,7 +295,7 @@ pub(crate) fn distance(mask: &[f32], width: usize) -> Vec<f32> {
         .collect()
 }
 
-/// `mask` を `by`（画素の数）だけ広げる。
+/// `mask` を `by`（ピクセルの数）だけ広げる。
 pub(crate) fn grow(mask: &[f32], width: usize, by: f64) -> Vec<f32> {
     if by <= 0. {
         return mask.to_vec();
@@ -329,7 +329,7 @@ pub(crate) fn hsl([r, g, b]: [f32; 3]) -> [f32; 3] {
 mod tests {
     use super::*;
 
-    /// 中身を式で決めた、アルファだけの画像。
+    /// 内容を式で決めた、アルファだけの画像。
     fn plane(width: usize, height: usize, alpha: impl Fn(usize, usize) -> f32) -> Plane {
         let at = |n: usize| [0., 0., 0., alpha(n % width, n / width)];
         Plane {
@@ -421,13 +421,13 @@ mod tests {
                 });
                 p.blur(across, down);
                 assert!((sum(&p) - 9.).abs() < 0.3, "{name} {sigma}: {}", sum(&p));
-                // 縦の分散は、元の正方形の分（2/3）に、ぼかしの向きごとの縦の成分の 2 乗を足したもの
+                // 縦の分散は、元の正方形の分（2/3）に、ぼかしの向きごとの縦の成分の2乗を足したもの
                 let spread: f64 = (p.alpha().iter().enumerate())
                     .map(|(n, a)| f64::from(*a) * ((n / 101) as f64 - 50.).powi(2))
                     .sum::<f64>()
                     / f64::from(sum(&p));
                 let want = 2. / 3. + across.y.powi(2) + down.y.powi(2);
-                // 平均を重ねる近似は、幅を整数にするので、標準偏差が 1 割近くずれることがある
+                // 平均を重ねる近似は、幅を整数にするので、標準偏差が1割近くずれることがある
                 let ratio = (spread / want).sqrt();
                 assert!(
                     (ratio - 1.).abs() < 0.1,
@@ -485,7 +485,7 @@ mod tests {
         }
     }
 
-    /// 描かれている範囲は、端の画素の濃さの分だけ細かく求める。
+    /// 描かれている範囲は、端のピクセルの濃さの分だけ細かく求める。
     #[test]
     fn drawn_areas_are_measured_below_a_pixel() {
         let p = plane(10, 10, |x, y| match (x, y) {

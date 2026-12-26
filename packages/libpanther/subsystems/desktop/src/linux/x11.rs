@@ -1,4 +1,4 @@
-//! X11: 画面は RandR のモニター、取り込みは MIT-SHM（XShmGetImage）、更新の検知は XDamage、カーソルは XFixes、
+//! X11: 画面は RandR のモニター、キャプチャーは MIT-SHM（`XShmGetImage`）、更新検知は XDamage、カーソルは XFixes、
 //! 入力は XTest で行う。
 
 use std::{
@@ -52,10 +52,10 @@ impl From<x11rb::errors::ReplyOrIdError> for Error {
     }
 }
 
-/// 取り込み先の共有メモリの数。表示中・転送中・書き込み中の 3 枚で足りる。
+/// キャプチャー先の共有メモリーの数。表示中・転送中・書き込み中の3枚で足りる。
 const SHM_COUNT: usize = 3;
 
-/// モニター（取り込み元）。`target` は RandR のモニター名のアトム（RandR が無ければ 1 で画面全体）。
+/// モニター（キャプチャー元）。`target` は RandR のモニター名のアトム（RandR がなければ1で画面全体）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Monitor {
     target: u32,
@@ -112,7 +112,7 @@ fn monitors(
     Ok(found)
 }
 
-/// 画面の取得元 `source` のモニター。
+/// 画面のキャプチャー元 `source` のモニター。
 fn monitor_of(
     conn: &RustConnection,
     root: xproto::Window,
@@ -169,7 +169,7 @@ pub(super) struct Capture {
     conn: Arc<RustConnection>,
     root: xproto::Window,
     monitor: Monitor,
-    /// 画面の変化があったか（XDamage）。XDamage が無ければ常に取り込む。
+    /// 画面の変化があったか（XDamage）。XDamage がなければ常にキャプチャーする。
     dirty: Arc<AtomicBool>,
     damage: Option<damage::Damage>,
     /// カーソルが変わったか（XFixes）。
@@ -191,7 +191,7 @@ impl Capture {
         let conn = Arc::new(conn);
         let root_screen = &conn.setup().roots[screen];
         let root = root_screen.root;
-        // ZPixmap 32bpp・赤が上位の 24/32 ビット深度（B, G, R, X の並び）のみ扱う。
+        // ZPixmap 32bpp・赤が上位の24/32ビット深度（B, G, R, X の並び）のみ扱う。
         let visual = root_screen
             .allowed_depths
             .iter()
@@ -278,7 +278,7 @@ impl Capture {
         })
     }
 
-    /// 使っていない共有メモリ（無ければ `None`）。大きさが変われば X サーバーから切り離して作り直す。
+    /// 未使用の共有メモリー（なければ `None`）。サイズが変わったら X サーバーからデタッチして再生成する。
     fn take(&mut self, size: usize) -> Result<Option<(Arc<Shm>, shm::Seg)>, Error> {
         if self.ring.first().is_some_and(|(s, _)| s.len < size) {
             for (_, seg) in self.ring.drain(..) {
@@ -357,7 +357,7 @@ impl Session for Capture {
         let Some((shm, seg)) = self.take(stride as usize * height as usize)? else {
             return Ok(None);
         };
-        // 取り込む前に下ろし、取り込み中の変化で次の通知が来るようにする。
+        // キャプチャー前に下ろし、キャプチャー中の変化で次の通知が来るようにする。
         if let Some(damage) = self.damage {
             self.dirty.store(false, Ordering::Release);
             self.conn
@@ -375,7 +375,7 @@ impl Session for Capture {
             0,
         )?;
         if let Err(error) = image.reply() {
-            // 解像度の変更中などで範囲が画面からはみ出した。次の確認で位置と大きさを読み直す。
+            // 解像度の変更中などで範囲が画面外にはみ出した。次の確認で位置とサイズを再読み込みする。
             self.checked = Instant::now() - Duration::from_secs(10);
             self.dirty.store(true, Ordering::Release);
             logger::debug!("X11 screen read failed", error = error);
@@ -463,7 +463,7 @@ impl Session for Capture {
         result
     }
 
-    // ポインタは 1 つなので、移動先の画面の座標へ動かせば、ドラッグ＆ドロップは X サーバーとアプリがそのまま行う。
+    // ポインターは1つなので、移動先の画面座標へ動かせばドラッグ＆ドロップは X サーバーとアプリがそのまま処理する。
     fn touch_over(&mut self, touch: Touch, onto: &Source) -> Result<(), Error> {
         if onto.kind != SourceKind::Screen {
             if touch.phase == TouchPhase::Up {
@@ -492,7 +492,7 @@ impl Session for Capture {
         result
     }
 
-    // ホストのアプリが始めたドラッグは、ポインタをゲームのウィンドウの中央へ運んで離せば、そこに落ちる。
+    // ホストのアプリが開始したドラッグは、ポインターをゲームウィンドウの中央へ移動して離すことでドロップする。
     fn drop_into(&mut self, touch: Touch, pid: u32) -> Result<(), Error> {
         // リンクは、URL を文字として入力する。ドラッグは、押した位置で離して終える。
         if let Some(url) = super::text::host_link() {
@@ -579,15 +579,15 @@ impl Drop for Capture {
     }
 }
 
-/// XTest で X サーバーへ直接ポインタの操作を送る。
+/// XTest で X サーバーへ直接ポインター操作を送る。
 struct XTest<'a> {
     conn: &'a RustConnection,
     root: xproto::Window,
     monitor: Monitor,
 }
 
-/// ホイールはボタン 4（上）・5（下）・6（左）・7（右）の押下と解放として送る。ノッチ数（上・右が正）を、
-/// 縦・横の順に（ボタン, 回数）にする。1 回に送るのは 20 回まで。
+/// ホイールはボタン4（上）・5（下）・6（左）・7（右）の押下と解放として送る。ノッチ数（上・右が正）を、
+/// 縦・横の順に（ボタン, 回数）へ変換する。1回に送るのは20回まで。
 fn wheel_clicks(vertical: i32, horizontal: i32) -> [(u8, u32); 2] {
     [(vertical, 4, 5), (horizontal, 7, 6)].map(|(count, positive, negative)| {
         (

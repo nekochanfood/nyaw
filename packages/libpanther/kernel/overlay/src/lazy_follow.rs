@@ -16,17 +16,17 @@ use crate::{Mat3, Pose, Quat, Vec3};
 const DEAD_ZONE: f32 = 0.436;
 /// 追従停止の差（rad、2°）。開始閾値より小さくしてヒステリシスで往復を防止。
 const REST: f32 = 0.035;
-/// 向きが差の 63% を埋める時定数（秒）。
+/// 向きが差の63%を埋める時定数（秒）。
 const TURN_TAU: f32 = 0.6;
-/// 位置（距離・高さ）が差の 63% を埋める時定数（秒）。
+/// 位置（距離・高さ）が差の63%を埋める時定数（秒）。
 const MOVE_TAU: f32 = 0.3;
 
-/// [`crate::Overlay::set_lazy_follow`] で設定する追従パラメータと現在の状態。
+/// [`crate::Overlay::set_lazy_follow`] で設定する追従パラメーターと現在の状態。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct LazyFollow {
     /// 頭から前方（起きている間は水平方向）に保つ距離（m）。
     pub distance: f32,
-    /// 頭の高さからの上下のずれ（m。上が正）。既定は 0（HMD と同じ高さ）。寝転がっている間は頭の上方向を上とする。
+    /// 頭の高さからの上下のオフセット（m。上が正）。既定は0（HMD と同じ高さ）。寝転がっている間は頭の上方向を上とする。
     pub height: f32,
     /// 向きの不感帯（rad）。
     pub dead_zone: f32,
@@ -34,7 +34,7 @@ pub struct LazyFollow {
     pub turn_tau: f32,
     /// 位置追従の時定数（秒）。
     pub move_tau: f32,
-    /// 面を頭の位置へ向ける（上下にも傾ける）。偽なら上下には傾けず、頭の方を向く。
+    /// 面を頭の位置へ向ける（上下にも傾ける）。`false` なら上下には傾けず、頭の方を向く。
     pub facing_head: bool,
     state: Option<State>,
     hud: bool,
@@ -45,7 +45,7 @@ pub struct LazyFollow {
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct State {
     position: Vec3,
-    /// 頭から見たパネルの方向（前方 -Z）と、パネルを立てる上方向（+Y）。[`Pose::leveled`] の向きを追う。
+    /// 頭から見たパネルの方向（前方 `-Z`）と、パネルを立てる上方向（`+Y`）。[`Pose::leveled`] の向きを追う。
     frame: Quat,
     /// 向きの追従中（不感帯を出てからほぼ追従完了まで）。
     chasing: bool,
@@ -115,7 +115,7 @@ impl LazyFollow {
         self
     }
 
-    /// 1 フレーム進めてパネルの新しい姿勢を返す。初回は追従せず頭の正面に即座に配置する。
+    /// 1フレーム進めてパネルの新しい姿勢を返す。初回は追従せず頭の正面に即座に配置する。
     pub fn step(&mut self, head: &Pose, dt: f32) -> Pose {
         if self.hud {
             return self.step_hud(head, dt);
@@ -230,7 +230,7 @@ mod tests {
             "{:?}",
             p.position
         );
-        // 表面（+Z）が頭の方（+Z）を向く。
+        // 表面（`+Z`）が頭の方（`+Z`）を向く。
         assert!((p.orientation * Vec3::Z).abs_diff_eq(Vec3::Z, 1e-4));
     }
 
@@ -285,7 +285,7 @@ mod tests {
         );
         let p = settle(&mut lf, &tilted);
         assert!(p.position.abs_diff_eq(flat.position, 1e-2));
-        // パネルは直立を維持（上が +Y）。
+        // パネルは直立を維持（上が `+Y`）。
         assert!((p.orientation * Vec3::Y).abs_diff_eq(Vec3::Y, 1e-4));
     }
 
@@ -352,10 +352,10 @@ mod tests {
     fn turns_the_shortest_way_round() {
         let mut lf = LazyFollow::new(1.0);
         let start = lf.step(&head(0.0, 0.0, 0.0, 170f32.to_radians()), 0.011);
-        // 170° → -170° は 20° の差（不感帯内）で、逆回りの 340° を取らない。
+        // 170° → -170° は20°の差（不感帯内）で、逆回りの340°を取らない。
         let p = settle(&mut lf, &head(0.0, 0.0, 0.0, -170f32.to_radians()));
         assert!(p.position.abs_diff_eq(start.position, 1e-4), "{p:?}");
-        // 170° → -130° は 60° の差。180° を越える近い方を回り、正面（-Z）側を通らない。
+        // 170° → -130° は60°の差。180°を越える近い方を回り、正面（`-Z`）側を通らない。
         for _ in 0..500 {
             let p = lf.step(&head(0.0, 0.0, 0.0, -130f32.to_radians()), 0.011);
             assert!(p.position.z > 0.5, "{p:?}");

@@ -8,7 +8,7 @@ use gpui::{App, Window, WindowId};
 struct Requests(Vec<(WindowId, String)>);
 impl gpui::Global for Requests {}
 
-/// `url` をブラウザで開くよう要求する。開く方法と、開く前の確認はフレームループが決める。
+/// `url` をブラウザーで開くよう要求する。開く方法と、開く前の確認はフレームループが決める。
 pub fn open(url: impl Into<String>, window: &Window, cx: &mut App) {
     let id = window.window_handle().window_id();
     cx.default_global::<Requests>().0.push((id, url.into()));

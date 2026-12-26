@@ -1,4 +1,4 @@
-//! Wayland の出力（モニター）の列挙。wlroots と portal の両方で、取り込み元の一覧に使う。
+//! Wayland の出力（モニター）の列挙。wlroots と `portal` の両方で、キャプチャー元の一覧に使う。
 
 use wayland_client::{
     Connection, Dispatch, QueueHandle,
@@ -23,7 +23,7 @@ impl From<wayland_client::DispatchError> for Error {
 /// Wayland の出力。
 #[derive(Debug, Clone, Default, PartialEq)]
 pub(super) struct Output {
-    /// レジストリのグローバル名（[`Source`] の `target`）。
+    /// レジストリーのグローバル名（[`Source`] の `target`）。
     pub global: u32,
     /// コネクタ名（"DP-1" など）。
     pub connector: String,
@@ -154,7 +154,7 @@ pub(super) fn outputs() -> Result<(Vec<Output>, bool), Error> {
     let qh = queue.handle();
     conn.display().get_registry(&qh, ());
     let mut state = State::default();
-    // 1 回目でグローバルを束縛し、2 回目で出力の情報が届く。
+    // 1回目でグローバルを束縛し、2回目で出力の情報が届く。
     queue.roundtrip(&mut state)?;
     queue.roundtrip(&mut state)?;
     if let Some(xdg) = state.xdg.clone() {

@@ -4,9 +4,9 @@
 #[cfg(target_os = "linux")]
 const UPDATE_INFO: &str = "update-info";
 
-/// 配布物に同梱する更新情報。AppImage の更新情報と同じく `|` で区切った 1 行で、
+/// 配布物に同梱する更新情報。AppImage の更新情報と同じく `|` で区切った1行で、
 /// `gh-releases|<所有者>|<リポジトリ>|<latest / latest-all>|<アセット名のパターン>` の形式とする。
-/// 4 番目は対象のリリースの範囲である。アプリの更新は、これではなく利用者の設定（更新チャンネル）に従う。
+/// 4番目は対象のリリースの範囲である。アプリの更新は、これではなくユーザーの設定（更新チャンネル）に従う。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UpdateInfo {
     /// GitHub のリポジトリ（`<所有者>/<リポジトリ>`）。
@@ -51,7 +51,7 @@ pub enum Package {
     /// Windows のインストーラー（Inno Setup）。
     WindowsSetup,
     AppImage,
-    /// 利用者が展開して配置する tar.gz。
+    /// ユーザーが展開して配置する tar.gz。
     Tar,
     Deb,
     Rpm,

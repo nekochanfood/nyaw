@@ -1,4 +1,4 @@
-// Linux 専用の明示 API Layer。主アプリの Vulkan セッション 1 つを扱う。
+// Linux 専用の明示 API Layer。主アプリの Vulkan セッション1つを扱う。
 #define XR_USE_GRAPHICS_API_VULKAN
 #include <vulkan/vulkan.h>
 #include <openxr/openxr.h>
@@ -297,7 +297,7 @@ struct Capture {
             return;
         }
         const auto &rect = view->imageRect;
-        // 解放時点では直前の提出しか分からない。今回も同じ左目であることを確かめる。
+        // 解放時点では直前の転送しか分からない。今回も同じ左目であることを確認する。
         if (image.fd >= 0) {
             if (left.swapchain == view->swapchain && left.imageArrayIndex == view->imageArrayIndex &&
                 !memcmp(&left.imageRect, &rect, sizeof rect))

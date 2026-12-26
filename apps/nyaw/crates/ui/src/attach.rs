@@ -1,5 +1,5 @@
-//! ナビゲーションバーの「…」から開くポップオーバー（[`NavMenu`]。ピン留め・入力のブロック・配置）と、その配置の
-//! メニュー（[`PlaceMenu`]。手への装着・ドックからの着脱）、それらの状態の反映（[`hold`]）。
+//! ナビゲーションバーの「…」から開くポップオーバー（[`NavMenu`]。ピン留め・入力のブロック・配置）と、その配置
+//! メニュー（[`PlaceMenu`]。手へのアタッチ・ダッシュボードへのドッキング / ドッキング解除）、それらの状態の反映（[`hold`]）。
 
 use super::*;
 use design::{Theme, components, font_size, icons, spacing};
@@ -7,8 +7,8 @@ use std::{cell::Cell, rc::Rc};
 
 /// ポップオーバーのウィンドウ幅（px、バーと同一密度）。「ダッシュボードから外す」が省略なく収まる幅。
 const MENU_WIDTH: f32 = 380.0;
-/// ポップオーバーを持ち主の面（とバー）よりどれだけ手前に浮かせるか（m、1m 先での値で距離に応じて拡大）。
-/// 持ち主と重なる位置に表示するため、同一面ではめり込みが生じる。
+/// ポップオーバーを持ち主のパネル（とバー）よりどれだけ手前に浮かせるか（m、1m 先での値で距離に応じて拡大）。
+/// 持ち主と重なる位置に表示するため、同一平面ではめり込みが生じる。
 const MENU_LIFT: f32 = 0.03;
 
 /// `panel` を保持している手を返す（手に装着されていなければ `None`）。
@@ -23,9 +23,9 @@ pub(crate) fn in_hand(panel: PanelId, cx: &App) -> Option<Hand> {
 /// ナビゲーションバーが持ち主に送った状態（[`hold`]）。
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
 pub(crate) struct Held {
-    /// 持ち主を掴めなくしている（[`PanelCommand::Lock`]）。
+    /// 持ち主をグラブできなくしている（[`PanelCommand::Lock`]）。
     locked: bool,
-    /// 持ち主の中身の入力を止めている（[`PanelCommand::BlockInput`]）。
+    /// 持ち主のコンテンツの入力を止めている（[`PanelCommand::BlockInput`]）。
     blocked: bool,
     /// 持ち主のナビゲーションバーを操作できなくしている（[`PanelCommand::PassThrough`]。指しても広げない）。
     pub(crate) bar_blocked: bool,
@@ -42,18 +42,18 @@ pub(crate) fn attached_to_dock(owner: PanelId, cx: &App) -> bool {
     parent.is_some() && parent == ctl.dock.map(|(o, _)| o)
 }
 
-/// 持ち主 `owner` に、掴めるか・中身が入力を受けるかを反映する。`held` は送った状態（変わった分だけ送る）。
+/// 持ち主 `owner` に、グラブ可否・コンテンツが入力を受けるかを反映する。`held` は送った状態（変わった分だけ送る）。
 /// 持ち主のナビゲーションバーが状態変化するたびに呼び出す。
 ///
 /// 「呼び出し中」は、ダッシュボードを出している間とコンポーズモードの間（[`PanelControl::summoned`]）。
 ///
 /// - ダッシュボードにアタッチされている間はピン留めも入力のブロックも使えない（指定は外す）。
-/// - ピン留めしていなければ、呼び出しに従わせる（呼び出しを終えると隠れ、次の呼び出しで頭の前に出る）。はめた画面と
+/// - ピン留めしていなければ、呼び出しに従わせる（呼び出しを終えると隠れ、次の呼び出しで頭の前に出る）。ドッキングしたパネルと
 ///   手に保持しているパネルは、カーネルが隠さない。
-/// - ピン留め中（[`PanelState::pinned`]）と、手に保持している間は、呼び出し中でなければ掴めなくする（位置・
-///   向き・大きさを変えさせない）。掴んでいる最中にロックすると、ロックがその掴みを取り消して元に戻す（wrist と同一動作）。
-/// - 入力をブロック中（[`PanelState::blocked`]）は中身の入力を止める。レーザーは指し、掴むことはできる
-///   （掴めなくするのはピン留め）。
+/// - ピン留め中（[`PanelState::pinned`]）と、手に保持している間は、呼び出し中でなければグラブできなくする（位置・
+///   向き・大きさを変えさせない）。グラブ中にロックすると、ロックがそのグラブを取り消して元に戻す（`wrist` と同一動作）。
+/// - 入力をブロック中（[`PanelState::blocked`]）はコンテンツの入力を止める。レーザーは指し、グラブすることはできる
+///   （グラブできなくするのはピン留め）。
 /// - ピン留め中と入力をブロック中は、呼び出し中でなければ、バーをレーザーが素通りする（押すことも指すこともできない）。
 pub(crate) fn hold(owner: PanelId, held: &mut Held, cx: &mut App) {
     let shows = cx.try_global::<PanelControl>().is_some_and(|c| c.summoned);
@@ -137,7 +137,7 @@ pub(crate) fn menu_spec(owner: PanelId, dockable: bool, docked: bool) -> PanelSp
 /// 「配置…」のメニューの起動仕様。「…」メニュー `menu`（VR 上の大きさ `menu_size`、m）の子のポップオーバーとして、
 /// カードの右に `SM` 空けて並べ、下端をそろえて開く（「…」メニューは帯の左端に開くので、空いているのは右）。
 /// 同じ密度で描く。`dockable` の場合はドック着脱行も表示する（操作可能な場合のみ）。
-/// `opened` には開いたメニューのパネルを入れる。開く前に `opened` を手放していれば（もう要らない）、開かない。
+/// `opened` には開いたメニューのパネルを入れる。開く前に `opened` を解放していれば（もう不要）、開かない。
 pub(crate) fn place_spec(
     owner: PanelId,
     menu: PanelId,
@@ -156,7 +156,7 @@ pub(crate) fn place_spec(
         MENU_WIDTH - 2.0 * components::PANEL_MARGIN + spacing::SM,
         (height - menu_size.y / m) / 2.0,
     );
-    // 開く要求（このクロージャ）と `NavMenu` が持つ。`NavMenu` が手放したら要らない。
+    // 開く要求（このクロージャ）と `NavMenu` が持つ。`NavMenu` が解放したら不要。
     let wanted = Rc::downgrade(&opened);
     PanelSpec::popover(menu, move |panel, _, _| {
         opened.set(Some(panel));
@@ -241,7 +241,7 @@ pub struct NavMenu {
 
 impl NavMenu {
     /// パネル `panel` に置く、持ち主 `owner` の「…」メニュー。`dockable` は配置のメニューに渡す。
-    /// ふだんは [`menu_spec`] がバーの上に開く。主パネルに置けば、どのランタイムでも同じ操作を確かめられる（シナリオ）。
+    /// ふだんは [`menu_spec`] がバーの上に開く。主パネルに置けば、どのランタイムでも同じ操作を確認できる（シナリオ）。
     pub fn new(panel: PanelId, owner: PanelId, dockable: bool, cx: &mut Context<Self>) -> Self {
         // 指している所はフレームループが状態に書き込む（変わると通知される）。
         cx.observe_global::<PanelControl>(Self::follow_pointer)
@@ -262,7 +262,7 @@ impl NavMenu {
     }
 
     /// 配置のメニューを開く。開いているか開こうとしていれば何もしない。外を押して閉じていれば、また、開く要求が
-    /// 捨てられていれば（開けるパネルの数の上限。要求ごと `opened` が手放される）開き直す。開いたか返す。
+    /// 捨てられていれば（開けるパネル数の上限。要求ごと `opened` が解放される）開き直す。開いたか返す。
     fn open_place(&mut self, cx: &mut App) -> bool {
         let ctl = cx.default_global::<PanelControl>();
         let closed = |id: PanelId| ctl.panels.get(&id).is_some_and(|p| p.status.closed);
@@ -318,7 +318,7 @@ impl NavMenu {
             .panels
             .get(&self.panel)
             .is_some_and(|p| p.status.pointed);
-        // 開き終えるまでは待つ（指していないことを確かめる前に閉じない）。
+        // 開き終えるまでは待つ（指していないことを確認する前に閉じない）。
         let opened = self.place.as_ref().is_some_and(|p| p.get().is_some());
         if opened && !pointed && self.close_place(cx) {
             cx.notify();
@@ -460,7 +460,7 @@ impl Render for PlaceMenu {
                     undock(owner, cx);
                     dock_sound(owner, false, cx);
                 } else {
-                    // 装着音は、どこから呼び戻しても同じく鳴るよう、オーバーレイが知らせる（[`Shell::dock_snapped`]）。
+                    // 装着音は、どこから呼び戻しても同じく鳴るよう、オーバーレイが通知する（[`Shell::dock_snapped`]）。
                     dock(owner, cx);
                 }
                 command(panel, PanelCommand::Close, cx);

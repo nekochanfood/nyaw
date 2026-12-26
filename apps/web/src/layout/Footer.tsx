@@ -38,7 +38,7 @@ function External({ href, children }: { href: string; children: ReactNode }) {
   );
 }
 
-/** しゃがんでから跳び上がって 1 回転し、着地でぷにっと弾む。動いている間の押下は無視する */
+/** しゃがんでから跳び上がって1回転し、着地で弾む。アニメーション中の押下は無視する */
 function spin(button: HTMLElement) {
   const body = button.firstElementChild as HTMLElement;
   if (reducedMotion() || "spinning" in button.dataset) return;

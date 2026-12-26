@@ -7,8 +7,8 @@ import { reducedMotion } from "@/motion/reducedMotion";
 let current: Lenis | null = null;
 
 /**
- * 時間を指定して戻るときの曲線。ゆっくり動き出し、ゆっくり止まる（3 次の ease-in-out）。lenis の既定の曲線
- * （expo の ease-out）は最初の数フレームで大半を進むので、短い距離では一瞬で飛んだように見える
+ * 再生時間を指定して戻るときのイージング曲線。ゆっくり動き出し、ゆっくり止まる（3次の ease-in-out）。Lenis の既定の曲線
+ * （expo の ease-out）は最初の数フレームで大半を進むため、短い距離では一瞬で飛んだように見える
  */
 const easeInOutCubic = (t: number) => (t < 0.5 ? 4 * t ** 3 : 1 - (-2 * t + 2) ** 3 / 2);
 
@@ -44,11 +44,11 @@ export function useSmoothScroll() {
     let destroy = () => {};
     void import("lenis").then(({ default: Lenis }) => {
       if (destroyed) return;
-      // ページ内リンクも滑らかに移動する。飛び先は、ブラウザと同じく scroll-padding-top（styles.css）と
-      // 見出しの scroll-margin-top だけ下がる（lenis が読む）。中でスクロールする要素（長いコードなど）の上では、
-      // その要素を先にスクロールする。data-own-scroll を付けた要素（ドキュメントのページ一覧）は、スクロールできる
-      // 間は lenis が手を出さず、端でもページへ抜けないよう、要素の側で overscroll-behavior を contain にする。
-      // allowNestedScroll はスクロールできるかを 2 秒覚えるので、一覧は開いた直後でも判定できる prevent で見る
+      // ページ内リンクも滑らかに移動する。移動先はブラウザーと同じく `scroll-padding-top`（`styles.css`）と
+      // 見出しの `scroll-margin-top` の分だけ下がる（Lenis が読み取る）。内部スクロールする要素（長いコードなど）の上では、
+      // その要素を先にスクロールする。`data-own-scroll` を付けた要素（ドキュメントのページ一覧）は、スクロール可能な間は
+      // Lenis が介入せず、端でもページへ貫通しないよう要素側で `overscroll-behavior: contain` にする。
+      // `allowNestedScroll` はスクロール可否を2秒間キャッシュするため、一覧は開いた直後でも判定できる `prevent` で制御する
       const lenis = new Lenis({
         autoRaf: true,
         anchors: true,

@@ -33,7 +33,7 @@ fn source(mode: Mode) -> &'static str {
 /// 左耳が2回動いた後、右耳が動き始めるフレーム。
 pub const RIGHT_EAR_FRAME: f64 = 120.0;
 
-/// 背景の丸と同じ緩急で1秒かけて塗り替える。
+/// 背景の円と同じイージングで1秒かけて塗り替える。
 pub fn intro_wipe(elapsed: Duration) -> f32 {
     use crate::animation::Motion;
     Motion::Gather.ease(elapsed.as_secs_f32().min(1.0))
@@ -159,7 +159,7 @@ impl Playback {
         self.segment = Some(Segment {
             from: marker.start,
             // 終端のフレームは再生し終えたあとも表示する。最後の区間の終端は合成の外（`out_point`）で何も描かれないので、
-            // その 1 フレーム手前で止める。
+            // その1フレーム手前で止める。
             to: marker.end().min(anim.out_point - 1.0),
             since: now,
             intro: false,
@@ -218,7 +218,7 @@ fn mask(result: &mut [u8], full: &[u8], w: usize, radius: f32) {
     }
 }
 
-/// 描いた画像の内容（同じなら描き直さない）。
+/// 描画済みの画像の内容（同じなら再描画しない）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Key {
     frame: i64,
@@ -237,7 +237,7 @@ struct Player {
     wiping: bool,
     mono: Option<Arc<RenderImage>>,
     rendering: Option<Key>,
-    /// 直近の `tick` の引数。画像が出来たとき、描き直しを待たずに続きを作るのに使う。
+    /// 直近の `tick` の引数。画像が出来たとき、再描画を待たずに次フレームを生成するのに使う。
     last: Option<(Mode, (u32, u32), bool)>,
     /// 合成の画像を置いた範囲（ウィンドウの座標）。押した位置を合成の座標にするのに使う。
     stage: Bounds<Pixels>,
@@ -260,7 +260,7 @@ impl Player {
         }
     }
 
-    /// 毎回の描画で呼ぶ。読み込みと描画を必要に応じて始め、画像を差し替えるときに `window` の描き直しを頼む。
+    /// 毎回の描画で呼ぶ。読み込みと描画を必要に応じて始め、画像を差し替えるときに `window` の再描画を要求する。
     /// 再生中は次のフレームの画像を先に作り、その時刻になってから差し替える。
     fn tick(
         &mut self,
@@ -312,7 +312,7 @@ impl Player {
         let mut wait = Duration::ZERO;
         if playing && self.image.is_some() {
             // 表示中の画像が今のフレームと同じかどうかによらず、次のフレームを先に作る。今のフレームを作ると、画像が
-            // 出来て表示される頃には次のフレームの時刻になっていて、常に 1 フレーム遅れ、作り直しが続いてしまう。
+            // 出来て表示される頃には次のフレームの時刻になっていて、常に1フレーム遅れ、再生成が続いてしまう。
             key.frame += 1;
             wait = self.playback.until(key.frame as f64, anim.frame_rate, now);
         } else if self.image.as_ref().is_some_and(|(_, shown)| *shown == key) {
@@ -338,8 +338,8 @@ impl Player {
                 }
                 cx.notify();
                 drive::redraw(window, cx);
-                // 次のフレームは、画面が描き直されるのを待たずに、ここから作り始める。描き直しを待つと、画像が出来て
-                // から次の描き直しまでの待ちの分だけ周期が延び、表示周期の整数倍に切り上がって半分ほどの
+                // 次のフレームは、画面が再描画されるのを待たずにここから生成を開始する。再描画を待つと、画像が出来て
+                // から次の再描画までの待ちの分だけ周期が延び、表示周期の整数倍に切り上がって半分ほどの
                 // フレームレートになる。
                 if let Some((mode, size, animated)) = p.last {
                     p.tick(mode, size, animated, window, cx);
@@ -611,11 +611,11 @@ mod tests {
         let mut p = Playback::default();
         p.start(&anim, true, t0);
         assert!(!p.ready());
-        // イントロの途中（2 秒）では耳がもう見えているが、押しても反応しない
+        // イントロの途中（2秒）では耳がもう見えているが、押しても反応しない
         let mid = t0 + Duration::from_secs(2);
         assert!(p.advance(anim.frame_rate, mid));
         assert!(!p.press(&anim, EAR.0, EAR.1, mid));
-        // イントロ（3 秒）を過ぎたら反応する
+        // イントロ（3秒）を過ぎたら反応する
         let end = t0 + Duration::from_millis(3100);
         assert!(!p.advance(anim.frame_rate, end));
         assert!(p.ready());
@@ -649,7 +649,7 @@ mod tests {
         assert!(p.press(&anim, EAR.0, EAR.1, t0), "解除すれば反応する");
     }
 
-    /// 待つ時間のとおりに進めると、イントロの全フレームを 1 枚ずつ飛ばさず通り、合成の長さで終わる。
+    /// 待機時間のとおりに進めると、イントロの全フレームを1枚ずつスキップせず通り、合成の長さで終わる。
     #[test]
     fn waiting_until_each_frame_steps_through_every_frame() {
         let anim = anim();
@@ -679,7 +679,7 @@ mod tests {
         let anim = anim();
         let intro_end = anim.marker("intro").unwrap().end();
         let whole = anim.render(intro_end, 401, 199).unwrap();
-        // 部品ごとに、押せる位置を 1 つ探す
+        // コンポーネントごとに、押せる位置を1つ探す
         let mut parts = std::collections::BTreeMap::new();
         for y in (0..199).step_by(3) {
             for x in (0..401).step_by(3) {

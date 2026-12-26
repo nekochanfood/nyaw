@@ -1,5 +1,5 @@
 //! リンクオープンのゲート。部品・画面からの要求（`design::link::open`）を入力配送直後に取り出し、
-//! URL 確認ダイアログを要求元パネルの子として表示する。ブラウザを開くのは確認後のみ（[`open`]）。
+//! URL 確認ダイアログを要求元パネルの子として表示する。ブラウザーを開くのは確認後のみ（[`open`]）。
 
 use design::{Theme, components, components::Variant, icons};
 use gpui::{App, Context, Render, Window, prelude::*};
@@ -7,7 +7,7 @@ use kernel::{PanelCommand, PanelId, Vec2};
 
 use crate::{PanelControl, PanelSpec};
 
-/// ブラウザで開くべき URL か判定する。`http` / `https` のみ許可。他のスキーム（`file:` 等）は OS がファイルやアプリを起動するため除外する。
+/// ブラウザーで開くべき URL か判定する。`http` / `https` のみ許可。他のスキーム（`file:` 等）は OS がファイルやアプリを起動するため除外する。
 fn browsable(url: &str) -> bool {
     url.split_once("://").is_some_and(|(scheme, rest)| {
         !rest.is_empty()
@@ -40,13 +40,13 @@ pub(crate) fn flush(panel: PanelId, window: &Window, cx: &mut App) {
     }
 }
 
-/// ゲートの出口: ユーザーが確認した URL をブラウザで開く。`App::open_url` の呼び出しはここに限定する（`clippy.toml`）。
+/// ゲートの出口: ユーザーが確認した URL をブラウザーで開く。`App::open_url` の呼び出しはここに限定する（`clippy.toml`）。
 #[allow(clippy::disallowed_methods)]
 fn open(url: &str, cx: &App) {
     cx.open_url(url);
 }
 
-/// URL のブラウザオープン確認ダイアログ。URL を省略せず全文表示し、`link-open` で開いて閉じる。
+/// URL のブラウザーオープン確認ダイアログ。URL を省略せず全文表示し、`link-open` で開いて閉じる。
 /// `link-cancel` または外側クリックで開かずに閉じる。
 struct LinkDialog {
     panel: PanelId,
@@ -102,7 +102,7 @@ mod tests {
         assert!(!browsable("C:\\Windows\\notepad.exe"));
     }
 
-    /// 要求は直接開かず、要求元パネルの子として確認ダイアログを起動する。ブラウザ対象外の URL では何も起動しない。
+    /// 要求は直接開かず、要求元パネルの子として確認ダイアログを起動する。ブラウザー対象外の URL では何も起動しない。
     #[gpui::test]
     fn requests_open_a_confirmation_instead_of_the_browser(cx: &mut TestAppContext) {
         let (_, cx) = cx.add_window_view(|_, _| gpui::Empty);
@@ -138,7 +138,7 @@ mod tests {
         })
     }
 
-    /// キャンセルはブラウザを開かず閉じ、「開く」は表示した URL をブラウザで開いて閉じる。
+    /// キャンセルはブラウザーを開かず閉じ、「開く」は表示した URL をブラウザーで開いて閉じる。
     #[gpui::test]
     fn the_dialog_opens_only_what_it_shows(cx: &mut TestAppContext) {
         let url = "https://github.com/nekochanfood/nyaw/releases/tag/v2026.0.2";

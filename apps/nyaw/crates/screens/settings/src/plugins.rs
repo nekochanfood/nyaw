@@ -1,6 +1,6 @@
 //! プラグイン（一般から開く詳細画面）: 同梱のもの、インストールしたもの、開発中のもののプラグインの一覧。同梱のものと
-//! インストールしたものは、スイッチで有効と無効を切り替えられる。読み直し、バーへの固定、削除（インストールしたものだけ）は、
-//! スイッチの右の「…」のメニューにまとめる。インストールしたものを有効にするときと削除するときは、ダイアログで確かめる。
+//! インストールしたものは、スイッチで有効と無効を切り替えられる。リロード、バーへの固定、削除（インストールしたものだけ）は、
+//! スイッチの右の「…」のメニューにまとめる。インストールしたものを有効にするときと削除するときは、ダイアログで確認する。
 //! インストールは、プラグインのフォルダーをインストール先に置くこと（「フォルダーを開く」で開く）。
 
 use std::rc::Rc;
@@ -83,7 +83,7 @@ pub(crate) fn page(
         .collect()
 }
 
-/// プラグイン 1 つの行: 名前、版と ID、止まった理由（エラーのときだけ）、有効と無効のスイッチ、操作のメニュー（「…」）。
+/// プラグイン1つの行: 名前、バージョンと ID、止まった理由（エラーのときだけ）、有効と無効のスイッチ、操作のメニュー（「…」）。
 fn row(
     s: &Settings,
     theme: &Theme,
@@ -173,7 +173,7 @@ fn row(
         menu_id,
         &design::icons::DOTS_THREE,
         i18n::t(cx, "plugins.more"),
-        // 隣のスイッチより目立たないよう、地を出さない（押せる範囲はほかのアイコンボタンと同じ）。
+        // 隣のスイッチより目立たないよう、背景を出さない（押せる範囲はほかのアイコンボタンと同じ）。
         Variant::Ghost,
     )
     .relative()
@@ -182,7 +182,7 @@ fn row(
         cx.notify();
     }))
     .child(popover);
-    // 同梱のものは、確かめずにすぐ切り替える（nyaw の一部で、権限を見せるまでもないため）。インストールしたものは、
+    // 同梱のものは、確認せずにすぐ切り替える（nyaw の一部で、権限を見せるまでもないため）。インストールしたものは、
     // 宣言を読めなかったら何を許可するのか分からないので有効にできない。開発中のものは、いつも動かす。
     let toggle = match p.source {
         Source::Bundled => {
@@ -238,7 +238,7 @@ fn row(
         .child(menu)
 }
 
-/// 権限の名前を、利用者に分かる言葉にする（知らない名前はそのまま）。つなぐ先（`connect:<オリジン>`）と OSC の送り先
+/// 権限の名前を、ユーザーに分かる言葉にする（知らない名前はそのまま）。つなぐ先（`connect:<オリジン>`）と OSC の送信先
 /// （`oscquery:<サービス名>`）は、どこへつなぐかをそのまま見せる。
 fn permission(name: &str, cx: &App) -> String {
     if let Some(origin) = name.strip_prefix("connect:") {
@@ -254,7 +254,7 @@ fn permission(name: &str, cx: &App) -> String {
     }
 }
 
-/// 有効にする前に、何が動くのかと、使う権限を示して確かめる。
+/// 有効にする前に、何が動くのかと、使う権限を示して確認する。
 fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App) {
     let permissions = if p.permissions.is_empty() {
         i18n::t(cx, "plugins.no_permissions")
@@ -265,7 +265,7 @@ fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
         i18n::tf(cx, "plugins.permissions", &[("list", &names.join(", "))])
     };
     let body = format!("{}\n\n{permissions}", i18n::t(cx, "plugins.enable_body"));
-    // 見せたフォルダーと権限と中身で有効にする（開いている間に替わっていたら、有効にしない）。
+    // 見せたフォルダーと権限と内容で有効にする（開いている間に替わっていたら、有効にしない）。
     let (key, dir, shown) = (p.key.clone(), p.dir.clone(), p.permissions.clone());
     let fingerprint = p.fingerprint.clone();
     let confirm = Confirm {
@@ -289,7 +289,7 @@ fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
     confirm.open(panel, window, cx);
 }
 
-/// 削除する前に確かめる（元に戻せない）。
+/// 削除する前に確認する（元に戻せない）。
 fn confirm_remove(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App) {
     // 見せたフォルダーを消す（開いている間に替わっていたら、消さない）。
     let (key, dir) = (p.key.clone(), p.dir.clone());

@@ -119,7 +119,7 @@ fn grab_follows_outside_the_window_until_release(cx: &mut TestAppContext) {
         Modifiers::none(),
     );
     assert_eq!(view.read_with(cx, |v, _| v.0), held);
-    // 離した知らせは、動かしている間は来ず、離したときに 1 回だけ。
+    // 離した通知は、ドラッグ中は来ず、離したときに1回だけ。
     assert_eq!(view.read_with(cx, |v, _| v.1), 1);
 }
 
@@ -131,7 +131,7 @@ fn only_the_grabbing_hand_releases(cx: &mut TestAppContext) {
     let from = |cx: &mut gpui::VisualTestContext, hand: u8| {
         cx.update(|_, cx| cx.set_global(InputSource(Some(hand), Default::default())));
     };
-    // 手 1 の押下の後、描き直し（覆い）より先に届いたもう一方の手の押下は、つかんだ手を替えず、値も動かさない。
+    // 手1の押下の後、再描画（覆い）より先に届いたもう一方の手の押下は、グラブ中の手を替えず、値も動かさない。
     let s = cx.debug_bounds("s").unwrap();
     cx.update(|window, cx| {
         for (hand, x) in [(1, at.x), (0, s.origin.x + px(1.0))] {
@@ -214,7 +214,7 @@ fn touch_slide_on_the_handle_follows_the_finger(cx: &mut TestAppContext) {
     // 終わったら次のスライドは今の位置から。
     assert_eq!(view.read_with(cx, |v, _| v.1), 0, "滑らせている間は来ない");
     cx.simulate_event(slide(at, 0.0, TouchPhase::Ended));
-    // 離した後の惰性（同じ段階の入力）が続いても、離した知らせは 1 回。
+    // 離した後の惰性（同じ段階の入力）が続いても、離した通知は1回。
     cx.simulate_event(slide(at, 3.0, TouchPhase::Ended));
     assert_eq!(view.read_with(cx, |v, _| v.1), 1);
     let now = cx.debug_bounds("s-handle").unwrap().center();
@@ -236,7 +236,7 @@ fn touch_slide_off_the_handle_does_nothing(cx: &mut TestAppContext) {
 fn grabbing_does_not_move_the_value(cx: &mut TestAppContext) {
     let (view, cx) = setup(cx);
     let b = cx.debug_bounds("s-handle").unwrap();
-    // ハンドルの端を掴んでも値は動かない。ポインタの絶対位置 − 掴んだずれ が値になる。
+    // ハンドルの端をグラブしても値は動かない。ポインターの絶対位置 − グラブしたオフセット が値になる。
     let edge = point(b.origin.x + px(2.0), b.center().y);
     cx.simulate_mouse_down(edge, MouseButton::Left, Modifiers::none());
     assert_eq!(view.read_with(cx, |v, _| v.0), 0.5);
@@ -292,7 +292,7 @@ fn halo_spreads_from_the_golden_ratio_handle_and_draws_back(cx: &mut TestAppCont
     let handle = cx.debug_bounds("s-handle").unwrap();
     let ratio = f32::from(handle.size.width) / f32::from(handle.size.height);
     assert!((ratio - 1.618).abs() < 0.05, "{ratio}");
-    // 輪がハンドルの上へはみ出す量。
+    // リングがハンドルの上へはみ出す量。
     let spread = |cx: &mut gpui::VisualTestContext| {
         cx.run_until_parked();
         cx.update(|w, _| w.refresh());

@@ -9,7 +9,7 @@ const PITCH = 30;
 const PERIOD = 1200;
 const RADIUS = 10;
 
-// 手前の建物は、窓の列数と高さ。幅は窓の列数と角丸から決まる。
+// 手前の建物は、小窓の列数と高さ。幅は小窓の列数と角丸半径から決まる。
 const nearColumns = [
   [3, 198],
   [4, 105],
@@ -32,7 +32,7 @@ const near = nearColumns.map(([columns, height], i) => [
   columns,
 ]);
 
-// 左端、幅、高さ。横幅 1200 の奥の街は窓を持たない。
+// 左端、幅、高さ。横幅1200の奥の街には小窓を配置しない。
 const far = [
   [0, 143, 122],
   [140, 73, 176],
@@ -51,7 +51,7 @@ const far = [
 
 function Block({ columns, height, index }: { columns: number; height: number; index: number }) {
   const width = 2 * RADIUS + PANE + (columns - 1) * PITCH;
-  // 建物の縁から窓までの余白は、上も左右も角丸の半径に等しい。登場時に行き過ぎて見える下の部分（height + 50）にも窓を置く。
+  // 建物の縁から小窓までの余白は、上も左右も角丸の半径に等しい。登場時のオーバーシュートで見える下部（`height + 50`）にも小窓を配置する。
   const left = RADIUS;
   const top = RADIUS;
   const rows = Math.ceil((height + 50 - top) / PITCH);
@@ -143,12 +143,12 @@ export function useCityIntro() {
         });
       });
     }
-    // 同じ並びを 2 周分描き、1 周進んだところで先頭に戻す。動きを減らす設定では自動では流さず、操作のときだけ動かす。
-    // 横のスワイプ・ドラッグ・横スクロールは、この流れの時刻を進め戻しして動かす（折り返しは流れが受け持つので、並びの外は見えない）。
-    // 上（空）と下（街）は別々に動かす。つかんだ場所が街より上なら空、街の中なら街。
+    // 同じ並びを2周分描画し、1周進んだところで先頭に戻す。視差効果を減らす設定では自動スクロールしない。
+    // 横のスワイプ・ドラッグ・横スクロールは、このアニメーションの現在時刻を進め戻しして操作する（折り返しはループ処理に任せるため、端の外は見えない）。
+    // 上（空）と下（街）は別々に動かす。ポインターを押した位置が街より上なら空、街の中なら街を対象にする。
     type Scroll = { anim: ReturnType<typeof animate>; duration: number; speed: number };
     const scrolls: Scroll[] = [];
-    // 動きを減らす設定では流さず、操作でも動かさない（作ると transform が残り、静止した街の描画が変わる）。
+    // 視差効果を減らす設定では自動スクロールせず、操作でも動かさない（アニメーションを作ると `transform` が残り、静止した街の描画が変わる）。
     const build = () => {
       scrolls.length = 0;
       if (reducedMotion()) return;
@@ -172,11 +172,11 @@ export function useCityIntro() {
       });
     };
     build();
-    rebuild = build; // 通常設定に戻ったときも操作できるよう作り直す
+    rebuild = build; // 通常設定に戻ったときも操作できるよう再構築する
     type Group = Scroll[];
     const city = el.querySelector(".city")!;
     const inTown = (y: number) => y >= city.getBoundingClientRect().top;
-    // 作り直しのあとでも使えるよう、つかんだ時点では街か空かだけを覚え、動かすときに取り出す。
+    // 再構築のあとでも使えるよう、操作開始時点では街か空かだけを保持し、動かすときに対象グループを取得する。
     const groupOf = (town: boolean) => (town ? scrolls.slice(0, 2) : scrolls.slice(2));
     const pan = (group: Group, dx: number) => {
       if (reducedMotion()) return;
@@ -246,7 +246,7 @@ export function useCityIntro() {
       }
       const dx = e.clientX - drag.x;
       pan(groupOf(drag.town), dx);
-      // 直近の速さに寄せて測る（止まってから放したときは慣性を付けない）
+      // 直近の速度に寄せて計測する（停止してから離したときは慣性を付けない）
       drag.v = 0.6 * (dx / Math.max(1, e.timeStamp - drag.t)) + 0.4 * drag.v;
       drag.x = e.clientX;
       drag.t = e.timeStamp;

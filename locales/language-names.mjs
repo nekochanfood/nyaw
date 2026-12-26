@@ -1,7 +1,7 @@
-// 言語の名前（キーボードを足す画面などで、言語のコードから引く）を、Unicode CLDR の cldr-localenames-full から作る。
-// 使い方: node locales/language-names.mjs <展開した cldr-localenames-full のディレクトリ> <CLDR の版>
-// 出力: locales/<言語>/language-names.toml（言語の一覧は locales/languages.json）。表示言語を足したら作り直す。
-// 言語ごとに、CLDR にある名前をすべて書く。無い名前は、アプリが英語の名前で出す。
+// 言語名（キーボード追加画面などで言語コードから引く）を、Unicode CLDR の cldr-localenames-full から生成する。
+// 使い方: node locales/language-names.mjs <展開した cldr-localenames-full のディレクトリー> <CLDR のバージョン>
+// 出力: locales/<言語>/language-names.toml（言語一覧は locales/languages.json）。表示言語を追加したら再生成する。
+// 言語ごとに、CLDR にある名前をすべて出力する。翻訳のない名前は、アプリ側で英語名を表示する。
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 

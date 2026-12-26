@@ -29,7 +29,7 @@ const BACKDROP_BLUR: f32 = 6.0;
 const BACKDROP_OUT_PX: u32 = 512;
 /// アプリアイコンの一辺（px）。
 const ICON_PX: u32 = 64;
-/// 背景の平均輝度（相対輝度 0〜1）がこの値を超える場合、前景テキストを暗色にする。白色テキストと黒色テキストのコントラストが均衡する閾値。
+/// 背景の平均輝度（相対輝度0〜1）がこの値を超える場合、前景テキストを暗色にする。白色テキストと黒色テキストのコントラストが均衡する閾値。
 const LIGHT_LUMINANCE: f32 = 0.18;
 
 /// 画像データ（RGBA、ストレートアルファ）。
@@ -48,7 +48,7 @@ pub struct App {
     /// 表示名（"Spotify" など）。
     pub name: String,
     pub icon: Option<Image>,
-    /// 実行ファイル名（"chrome.exe" 等）。ID が実行ファイル名と異なるアプリ（ブラウザ等）のウィンドウ検索に使用する。
+    /// 実行ファイル名（"chrome.exe" 等）。ID が実行ファイル名と異なるアプリ（ブラウザー等）のウィンドウ検索に使用する。
     /// ID から解決できた場合のみ設定される（Windows のみ）。
     pub exe: Option<String>,
 }
@@ -85,7 +85,7 @@ pub struct NowPlaying {
     pub controls: Controls,
     /// このメディアのセッション。操作と一緒に [`Media::send`] へ渡す。
     pub session: Session,
-    /// 再生中・一時停止中のメディアセッション数。2 以上の場合は [`Command::Switch`] で切り替え可能。
+    /// 再生中・一時停止中のメディアセッション数。2以上の場合は [`Command::Switch`] で切り替え可能。
     pub sessions: usize,
 }
 
@@ -115,11 +115,11 @@ pub enum Command {
     Switch(bool),
 }
 
-/// セッションの識別子: アプリの ID と、同一 ID のセッション中でのインデックス（ブラウザはタブごとに生成される）。
-// ponytail: 同じ ID のセッションが閉じると後ろの番号が繰り上がり、別のタブを同じものと見なす。GSMTC にタブを見分ける ID は無い。
+/// セッションの識別子: アプリの ID と、同一 ID のセッション中でのインデックス（ブラウザーはタブごとに生成される）。
+// ponytail: 同じ ID のセッションが閉じると後ろの番号が繰り上がり、別のタブを同じものと見なす。GSMTC にタブを判別する ID は無い。
 pub type Session = (String, usize);
 
-/// OS への 1 回の問い合わせ結果（画像は読み込み前の状態）。
+/// OS への1回の問い合わせ結果（画像は読み込み前の状態）。
 #[derive(Debug, Clone, PartialEq)]
 struct Raw {
     title: String,
@@ -145,7 +145,7 @@ impl Raw {
         (id.clone(), nth)
     }
 
-    /// 次（`forward`）または前のセッションを返す。セッションが 1 つのみの場合は `None`。
+    /// 次（`forward`）または前のセッションを返す。セッションが1つのみの場合は `None`。
     fn switched(&self, forward: bool) -> Option<Session> {
         let n = self.sessions.len();
         if n < 2 {
@@ -237,7 +237,7 @@ impl Media {
                     .clone()
                     .map(|raw| Arc::new(cache.resolve(raw, backend.as_mut())));
                 *out.lock().unwrap() = now;
-                // 操作が来たらすぐ読み直して、押した結果をすぐ見せる。
+                // 操作が来たらすぐ再読み込みして、押した結果をすぐ見せる。
                 match rx.recv_timeout(POLL) {
                     Ok(command) => pending.push(command),
                     Err(mpsc::RecvTimeoutError::Timeout) => {}
@@ -255,7 +255,7 @@ impl Media {
         }
     }
 
-    /// OS を見ずに、決まった再生情報 `now` をそのまま返す（E2E・見本用）。操作は受け口に届く。
+    /// OS を見ずに、決まった再生情報 `now` をそのまま返す（E2E・サンプル用）。操作は受け口に届く。
     pub fn fixed(now: Option<NowPlaying>) -> (Self, mpsc::Receiver<(Session, Command)>) {
         let (commands, received) = mpsc::channel();
         let media = Self {
@@ -293,14 +293,14 @@ fn backend() -> Option<Box<dyn Backend>> {
     None
 }
 
-/// 画像は変わったときだけ読み直す。
+/// 画像は変わったときだけ再読み込みする。
 #[derive(Default)]
 struct Cache {
     art: Option<(String, Option<Image>, Option<Image>)>,
     app: Option<App>,
 }
 
-/// 画像からジャケット・ぼかし背景・背景の明暗を作る（本番・見本共通）。
+/// 画像からジャケット・ぼかし背景・背景の明暗を作る（本番・サンプル共通）。
 fn prepare_artwork(decoded: &image::DynamicImage) -> (Image, Image, bool) {
     let art = to_image(fit(decoded, ART_PX));
     let small = decoded.resize_exact(
@@ -308,7 +308,7 @@ fn prepare_artwork(decoded: &image::DynamicImage) -> (Image, Image, bool) {
         BACKDROP_PX,
         image::imageops::FilterType::Triangle,
     );
-    // 小さいまま渡すと、表示で引き伸ばすときに縁の半画素が外（透明）と混ざって暗い帯になる。
+    // 小さいまま渡すと、表示で引き伸ばすときに縁の半ピクセルが外（透明）と混ざって暗い帯になる。
     // ぼかした後なので、大きくしても見た目は変わらない。
     let backdrop = to_image(blur_mirrored(&small).resize_exact(
         BACKDROP_OUT_PX,
@@ -319,7 +319,7 @@ fn prepare_artwork(decoded: &image::DynamicImage) -> (Image, Image, bool) {
     (art, backdrop, light)
 }
 
-/// RGBA 画像からジャケット・ぼかし背景・背景の明暗を作る（見本・テスト用。本番と同じ処理を通す）。
+/// RGBA 画像からジャケット・ぼかし背景・背景の明暗を作る（サンプル・テスト用。本番と同じ処理を通す）。
 pub fn artwork_from_rgba(width: u32, height: u32, rgba: Vec<u8>) -> Option<(Image, Image, bool)> {
     let image = image::DynamicImage::ImageRgba8(image::RgbaImage::from_raw(width, height, rgba)?);
     Some(prepare_artwork(&image))
@@ -407,7 +407,7 @@ fn fit(image: &image::DynamicImage, max: u32) -> image::DynamicImage {
     }
 }
 
-/// 周りを鏡写しに広げてからぼかし、元の大きさに切り戻す。そのままぼかすと端の画素の引き伸ばしで縁にすじが残る。
+/// 周りを鏡写しに広げてからぼかし、元の大きさに切り戻す。そのままぼかすと端のピクセルの引き伸ばしで縁にすじが残る。
 fn blur_mirrored(image: &image::DynamicImage) -> image::DynamicImage {
     let src = image.to_rgba8();
     let (w, h) = src.dimensions();
@@ -533,7 +533,7 @@ mod tests {
         assert_eq!(now.position_now(), Duration::from_secs(200));
     }
 
-    /// 切り替えは前後に一周し、同じアプリのセッション（ブラウザのタブ）も何番目かで見分ける。
+    /// 切り替えは前後に一周し、同じアプリのセッション（ブラウザーのタブ）も何番目かで判別する。
     #[test]
     fn switching_cycles_through_sessions_of_the_same_app() {
         let mut r = raw("A");

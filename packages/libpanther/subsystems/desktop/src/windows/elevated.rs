@@ -45,18 +45,18 @@ pub(super) fn blocked() -> bool {
     static OWN: OnceLock<Option<u32>> = OnceLock::new();
     let own = *OWN.get_or_init(|| integrity(std::process::id()));
     let mut pid = 0;
-    // SAFETY: 出力先は呼び出しの間有効。前面のウィンドウが無ければ `pid` は 0 のまま。
+    // SAFETY: 出力先は呼び出しの間有効。前面のウィンドウが無ければ `pid` は0のまま。
     unsafe { GetWindowThreadProcessId(GetForegroundWindow(), Some(&mut pid)) };
     pid != 0 && own.is_some_and(|own| integrity(pid).is_some_and(|level| level > own))
 }
 
-/// タスクビューを開くよう頼む。開くのは専用のスレッドで、呼び出し元は待たない。配信のワーカーが待つと、その間に
-/// 入力が溜まり、過負荷として配信が止まるため。開いている最中の依頼は、終わった後にもう一度だけ確かめる。
+/// タスクビューを開くよう要求する。開くのは専用のスレッドで、呼び出し元は待たない。ミラーリングのワーカーが待つと、その間に
+/// 入力が溜まり、過負荷としてミラーリングが止まるため。開いている最中の要求は、終わった後にもう一度だけ確認する。
 pub(super) fn request() {
     let (requested, wake) = &REQUESTS;
     *requested.lock().unwrap_or_else(|error| error.into_inner()) = true;
     wake.notify_one();
-    // 起動できなかったときや、COM を初期化できずに終わったときは、次の依頼で起動し直す。
+    // 起動できなかったときや、COM を初期化できずに終わったときは、次の要求で再起動する。
     if !RUNNING.swap(true, Ordering::AcqRel)
         && let Err(error) = std::thread::Builder::new()
             .name("desktop-elevated-escape".into())
@@ -69,7 +69,7 @@ pub(super) fn request() {
 
 /// 遮断されて届かなかったボタンの解放を預ける。`press` はその解放が対応する押下の番号（[`pressed`]）。次に
 /// タスクビューを開けたとき、Esc でドラッグを取り消してから送る。同じボタンがその後にもう一度押されていれば、
-/// そちらの押下と解放に任せて送らない（後の配信の押下を途中で離さないため）。ボタンごとに預かる。
+/// そちらの押下と解放に任せて送らない（後のミラーリングの押下を途中で離さないため）。ボタンごとに預かる。
 pub(super) fn hold(release: MOUSE_EVENT_FLAGS, press: u64) {
     let mut held = held();
     let slot = &mut held[slot(release)];
@@ -96,7 +96,7 @@ pub(super) fn pressed(down: MOUSE_EVENT_FLAGS) -> u64 {
     PRESSES[slot(down)].fetch_add(1, Ordering::AcqRel) + 1
 }
 
-/// 依頼の有無と、それを知らせる条件変数。
+/// 要求の有無と、それを通知する条件変数。
 static REQUESTS: (Mutex<bool>, Condvar) = (Mutex::new(false), Condvar::new());
 /// タスクビューを開くスレッドが動いている。
 static RUNNING: AtomicBool = AtomicBool::new(false);
@@ -105,7 +105,7 @@ static HELD: Mutex<[Option<u64>; 3]> = Mutex::new([None; 3]);
 /// 左・中・右のボタンごとの、押下の回数。
 static PRESSES: [AtomicU64; 3] = [const { AtomicU64::new(0) }; 3];
 static ESCAPING: AtomicBool = AtomicBool::new(false);
-/// Esc の押下だけが届き、解放の再送も捨てられた。Esc が押されたまま残っているので、次の依頼で離す。
+/// Esc の押下だけが届き、解放の再送も捨てられた。Esc が押されたまま残っているので、次の要求で離す。
 static ESCAPE_DOWN: AtomicBool = AtomicBool::new(false);
 static SENDING: Mutex<()> = Mutex::new(());
 /// [`HELD`] と [`PRESSES`] の並びに合わせた、ボタンを離す入力。
@@ -179,7 +179,7 @@ fn work() {
                 Err(error) => logger::warn!("cannot open Task View", error = error),
             }
         } else {
-            // 前の依頼で開いたタスクビューが前面にあり、もう届く。その後に預けられた解放をここで送る。
+            // 前の要求で開いたタスクビューが前面にあり、もう届く。その後に預けられた解放をここで送る。
             release_held();
         }
         ESCAPING.store(false, Ordering::Release);
@@ -187,7 +187,7 @@ fn work() {
 }
 
 /// 預けた解放を送る。離す位置へは移動できずドロップ先を保証できないので、Esc でドラッグを取り消してから離す。
-/// Esc と解放は 1 回の `SendInput` で送り、タスクビューが Esc で閉じる前にどちらも届くようにする。
+/// Esc と解放は1回の `SendInput` で送り、タスクビューが Esc で閉じる前にどちらも届くようにする。
 fn release_held() {
     {
         let _sending = sending();
@@ -232,7 +232,7 @@ fn send_releases(releases: &[(usize, u64)]) {
             sent = sent
         );
         if sent == 1 {
-            // 挿入された Esc の押下に対応する解放を再送する。届かなければ次の依頼で離す。
+            // 挿入された Esc の押下に対応する解放を再送する。届かなければ次の要求で離す。
             ESCAPE_DOWN.store(true, Ordering::Release);
             release_escape();
         }
@@ -241,7 +241,7 @@ fn send_releases(releases: &[(usize, u64)]) {
     }
 }
 
-/// 押されたまま残った Esc を離す。遮断されている間は捨てられるので送らず、次の依頼に回す。
+/// 押されたまま残った Esc を離す。遮断されている間は捨てられるので送らず、次の要求に回す。
 fn release_escape() {
     if !ESCAPE_DOWN.load(Ordering::Acquire) || blocked() {
         return;
@@ -299,8 +299,8 @@ fn open_task_view() -> Result<(), super::Error> {
         if freed() {
             return Ok(());
         }
-        // 最後に入力が届いてから時間が経つと、タスクビューは開かない（実測では 4 秒後は開き、28 秒後は開かなかった）。
-        // 遮断された入力は数えられないので、すべて最小化して抜け出し、動かない移動を 1 つ届けてから開き直す。
+        // 最後に入力が届いてから時間が経つと、タスクビューは開かない（実測では4秒後は開き、28秒後は開かなかった）。
+        // 遮断された入力は数えられないので、すべて最小化して抜け出し、動かない移動を1つ届けてから開き直す。
         shell.MinimizeAll()?;
         if !freed() {
             return Err(super::Error("the elevated window stays in front".into()));
@@ -335,7 +335,7 @@ fn integrity(pid: u32) -> Option<u32> {
         let opened = OpenProcessToken(process, TOKEN_QUERY, &mut token);
         let _ = CloseHandle(process);
         opened.ok()?;
-        // TOKEN_MANDATORY_LABEL と、それが指す SID（最大 68 バイト）が入る大きさ。u64 でポインタの境界に揃える。
+        // `TOKEN_MANDATORY_LABEL` と、それが指す SID（最大68バイト）が入る大きさ。`u64` でポインターの境界に整列する。
         let mut buffer = [0u64; 16];
         let mut written = 0;
         let read = GetTokenInformation(

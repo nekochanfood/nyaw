@@ -41,7 +41,7 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     kit.kernel.apply(0, PanelCommand::Close);
     assert!(!kit.kernel.panel(0).closed);
 
-    // 1 ページ目: 言語は左下のドロップダウンで選択し、即座に反映される（「次へ」の押下を待たない）。
+    // 1ページ目: 言語は左下のドロップダウンで選択し、即座に反映される（「次へ」の押下を待たない）。
     assert_eq!(kit.read(|v| v.step()), Step::Welcome);
     kit.click("setup-language");
     assert!(kit.read(|v| v.language_open));
@@ -62,7 +62,7 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     kit.click("setup-next").click("setup-next");
     assert_eq!(kit.kernel.settings().dominant_hand, DominantHand::Left);
 
-    // アクセシビリティ: 外観の前に視認性を設定する（設定画面と共通の部品。上段にプレビュー、下段に同等の 3 項目）。
+    // アクセシビリティ: 外観の前に視認性を設定する（設定画面と共通のコンポーネント。上段にプレビュー、下段に同等の3項目）。
     assert_eq!(kit.read(|v| v.step()), Step::Accessibility);
     let [sample, text, ui, bold] = [
         "a11y-preview",
@@ -84,7 +84,7 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     assert!(!kit.app(|cx| preferences::get(cx)).bold_text);
     kit.click("setup-next");
 
-    // 外観: テーマとパーソナルカラーを 1 ページで設定する（設定画面と共通の部品。上からテーマの一覧・色）。
+    // 外観: テーマとパーソナルカラーを1ページで設定する（設定画面と共通のコンポーネント。上からテーマの一覧・色）。
     assert_eq!(kit.read(|v| v.step()), Step::Appearance);
     let [dark, midnight, colors] = [
         "setting-theme-dark",
@@ -126,12 +126,12 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     );
     kit.click("setup-next");
 
-    // スタイル: 選び方は `choosing_a_dashboard_style`（どちらのランタイムでも確かめる）。
+    // スタイル: 選び方は `choosing_a_dashboard_style`（どちらのランタイムでも確認する）。
     assert_eq!(kit.read(|v| v.step()), Step::Style);
     // novr モードでは SteamVR のステップは表示されず、スタイルの次が完了画面になる（戻る際も省略される）。
     kit.click("setup-next");
 
-    // 完了画面: 「完了」ボタンは無く、左下の「戻る」だけ。下に左手のコントローラを映し、ショートカット（novr は Index
+    // 完了画面: 「完了」ボタンは無く、左下の「戻る」だけ。下に左手のコントローラーを映し、ショートカット（novr は Index
     // として報告し、X キーが左手の A）を示す。この画面ではロックダウンを解き、ダッシュボードを開けるようにする。
     assert!(kit.read(|v| v.wizard.is_last()));
     assert!(kit.try_bounds("setup-finish").is_none());

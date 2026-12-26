@@ -1,4 +1,4 @@
-//! はめた画面を掴んで引っこ抜く・近づけてはめる磁石と、はまる所の見本（[`Pointer::Mark`] のパネル）。
+//! ドッキングしたパネルをグラブしてドッキング解除・近づけてドッキングする磁石と、スロットのプレビュー（[`Pointer::Mark`] のパネル）。
 //! はめる場所に出入りできる画面（[`Overlay::can_dock`]）そのものを掴んだときだけ効く（バー・キーボードを掴めば
 //! ダッシュボードごと動く）。
 
@@ -10,34 +10,34 @@ use kernel::overlay::{Drag, Gesture, Mark, Overlay, Steer, approach};
 use kernel::vr::Vec3;
 use kernel::{Hand, PanelId, Pose, Vec2, VrBackend};
 
-/// はまっている（吸い付いている）画面を、はまる所から手をこれだけ離すと抜ける（m）。それまで画面ははまる所から動かない。
+/// ドッキング中（吸着している）パネルを、スロットから手をこれだけ離すと抜ける（m）。それまでパネルはスロットから動かない。
 const TEAR: f32 = 0.18;
-/// 外れた画面がはまる所に引かれ始める距離と、吸い付く距離（m）。吸い付く距離は抜ける距離より短い（境目で行き来しない）。
-// ponytail: 距離はどれも目分量。抜けにくい・吸い付きすぎると感じたらここで合わせる。
+/// 外れたパネルがスロットに引かれ始める距離と、吸着する距離（m）。吸着する距離は抜ける距離より短い（境目で行き来しない）。
+// ponytail: 距離はどれも目分量。抜けにくい・吸着しすぎると感じたらここで合わせる。
 const ATTRACT: f32 = 0.35;
 const CATCH: f32 = 0.1;
-/// 吸い付く直前に、手の位置からはまる所へ寄せる割合。
+/// 吸着する直前に、手の位置からスロットへ寄せる割合。
 const PULL: f32 = 0.5;
 
-/// 見本の上に足す帯（「引っ張って外す」などの一行）の高さ（px）。帯の中身は上の層の画面が描く。
+/// プレビューの上に足す帯（「引っ張って外す」などの1行）の高さ（px）。帯のコンテンツは上の層の画面が描画する。
 pub const DOCK_HINT_PX: u32 = 72;
-/// 見本の長い辺のピクセル数の上限（大きな配信でも窓を大きくしすぎない）。
+/// プレビューの長い辺のピクセル数の上限（大きなミラーリングでもウィンドウを大きくしすぎない）。
 const GHOST_MAX_PX: f32 = 1024.0;
-/// 見本を、はまる所からどれだけ奥に置くか（m）。同じ面に置くと、はまった画面と Z ファイティングする。
+/// プレビューを、スロットからどれだけ奥に置くか（m）。同じ面に置くと、ドッキングしたパネルと Z ファイティングする。
 const GHOST_SINK: f32 = 0.01;
-/// 掴んでいる画面がはまる所にこれより近づくと見本をフェードインし、これより遠ざかるとフェードアウトする（m）。
+/// グラブしているパネルがスロットにこれより近づくとプレビューをフェードインし、これより遠ざかるとフェードアウトする（m）。
 /// 濃さは距離で変えず、近いか遠いかの二択。境目で行き来しないよう、消える距離を少し遠くする。
 const GHOST_SHOW: f32 = 0.45;
 const GHOST_HIDE: f32 = 0.55;
 
-/// 見本に出す一行。離すとはまるか（[`DockHint::docks`]）で、上の層は枠の色も変える。
+/// プレビューに出す1行。離すとドッキングするか（[`DockHint::docks`]）で、上の層は枠の色も変える。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DockHint {
-    /// はまっている画面を掴んでいる（引っ張って外す）。離してもはまったまま。
+    /// ドッキング中のパネルをグラブしている（引っ張って外す）。離してもドッキングしたまま。
     Pull,
-    /// 外れた画面が吸い付いている（離してくっつける）。離すとはまる。
+    /// 外れたパネルが吸着している（離してくっつける）。離すとドッキングする。
     Release,
-    /// 外れた画面を掴んでいる（近づけてくっつける）。離すと独立したまま。
+    /// 外れたパネルをグラブしている（近づけてくっつける）。離すと独立したまま。
     Attach,
 }
 
@@ -48,26 +48,26 @@ impl DockHint {
     }
 }
 
-/// 抜けた・吸い付いたときの動き。どちらも少し行き過ぎてから収まる。
+/// 抜けた・吸着したときのアニメーション。どちらも少し行き過ぎてから収まる。
 const JUMP: Motion = Motion::Pop;
 
-/// 掴んでいるはめられる画面と、はまる所の間の磁石。
+/// グラブしているドッキング可能なパネルと、スロットの間の磁石。
 #[derive(Debug, Default)]
 struct Magnet {
-    /// はまる所に付いている（はまっていた画面を掴んだ・近づけて吸い付いた）。抜けるまで、はまる所から動かない。
+    /// スロットに付いている（ドッキングしていたパネルをグラブした・近づけて吸着した）。抜けるまで、スロットから動かない。
     stuck: bool,
-    /// 抜けた・吸い付いたときの動き（始めた姿勢、経過秒、長さと緩急）。終わるまで、置きたい所へ向かう。
+    /// 抜けた・吸着したときのアニメーション（始めた姿勢、経過秒、再生時間とイージング）。終わるまで、目標位置へ向かう。
     jump: Option<(Pose, f32, Curve)>,
 }
 
-/// 見本の出具合。置き場所が分かるよう、出入りのフェードのほかは動かさない。
+/// プレビューの表示具合。配置が分かるよう、出入りのフェードのほかは動かさない。
 #[derive(Debug)]
 struct Ghost {
-    /// 出具合（掴んでいる間は 1 へ、離すと 0 へ）。
+    /// 表示具合（グラブしている間は1へ、離すと0へ）。
     shown: Transition,
-    /// 掴んでいる画面がはまる所に近い（[`GHOST_SHOW`] / [`GHOST_HIDE`]）。近い間だけ出す。
+    /// グラブしているパネルがスロットに近い（[`GHOST_SHOW`] / [`GHOST_HIDE`]）。近い間だけ出す。
     near: bool,
-    /// 最後の置き場所と幅（離した後、薄れて消えるまでそこに留める）。
+    /// 最後の配置と幅（離した後、フェードアウトするまでそこに留める）。
     at: Option<(Pose, f32)>,
 }
 
@@ -88,7 +88,7 @@ struct HandState {
     ghost: Ghost,
 }
 
-/// `edge0` で 0、`edge1` で 1 になる滑らかな段（`edge0 > edge1` でもよい）。
+/// `edge0` で0、`edge1` で1になる滑らかな段（`edge0 > edge1` でもよい）。
 fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     let t = ((x - edge0) / (edge1 - edge0)).clamp(0.0, 1.0);
     t * t * (3.0 - 2.0 * t)
@@ -97,7 +97,7 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
 impl Magnet {
     /// 手が置きたい所 `target` と、はまる所 `slot` から、この tick の画面の姿勢（今は `cur`）。
     /// はまる所に付いている間ははまる所から動かず、抜けると手へ飛び出す。外れている間は近づくほどはまる所へ引き寄せ、
-    /// 吸い付くとはまる所へ飛び込む。どちらも少し行き過ぎてから収まる。抜けた・吸い付いたら `Some(stuck)`。
+    /// 吸着するとスロットへ飛び込む。どちらも少し行き過ぎてから収まる。抜けた・吸着したら `Some(stuck)`。
     /// `jump` はそのときの動き。`None` なら動きを付けずに、その場で `want` へ移る。
     fn follow(
         &mut self,
@@ -156,7 +156,7 @@ pub struct DockMagnet {
 }
 
 impl DockMagnet {
-    /// 見本のパネルと、それに出す一行。はめられる画面を掴んでいない手の見本は含まない。
+    /// プレビューのパネルと、それに出す1行。ドッキング可能なパネルをグラブしていない手のプレビューは含まない。
     pub fn hints(&self) -> &[(PanelId, DockHint)] {
         &self.hints
     }
@@ -172,13 +172,13 @@ impl DockMagnet {
         })
     }
 
-    /// 見本 `ghost` を、掴んでいる画面 `held` のはまる所の少し奥に、地より少し大きく置く（上に一行の帯を足す）。
+    /// プレビュー `ghost` を、グラブしているパネル `held` のスロットの少し奥に、背景より少し大きく置く（上に1行の帯を足す）。
     fn frame_slot(h: &mut Ghost, overlay: &mut Overlay, ghost: PanelId, held: PanelId) {
         let Some(slot) = overlay.dock_pose(held) else {
             return;
         };
         let target = overlay.panel(held);
-        // 見本は離した後の大きさ。手に持ったまま運んでいる画面は、はまると等倍の空間の大きさになる。
+        // プレビューは離した後の大きさ。手に持ったまま運んでいるパネルは、ドッキングすると等倍の空間の大きさになる。
         let size = target.size / target.space();
         let face = target.face_size() / target.space();
         let density = (target.resolution.0 as f32 / size.x).min(GHOST_MAX_PX / face.max_element());
@@ -187,7 +187,7 @@ impl DockMagnet {
             (rect.x * density).round().max(1.0) as u32,
             (rect.y * density).round().max(1.0) as u32 + DOCK_HINT_PX,
         );
-        // 帯の分だけ上に伸ばし（枠の部分がはまる所に重なる）、少し奥へ下げる。
+        // プレビューの帯の分だけ上に伸ばし（枠の部分がスロットに重なる）、少し奥へ下げる。
         let up = Vec3::Y * (DOCK_HINT_PX as f32 / density / 2.0);
         let at = slot.transform_point(up - Vec3::Z * GHOST_SINK);
         h.at = Some((Pose::new(at, slot.orientation), rect.x));
@@ -200,8 +200,8 @@ impl DockMagnet {
 impl Gesture for DockMagnet {
     fn drag(&mut self, overlay: &mut Overlay, drag: &Drag) -> Option<Steer> {
         let h = self.hands.entry(drag.hand).or_default();
-        // はめる場所は掴んだ後に出入りする（掴んだままダッシュボードを開閉する）ので、消えたら磁石を外し、磁石が無い間は
-        // 毎 tick 作り直す。
+        // スロットはグラブした後に出入りする（グラブしたままダッシュボードを開閉する）ので、消えたら磁石を外し、磁石が無い間は
+        // 毎 tick 再生成する。
         if drag.started || overlay.dock_owner().is_none() {
             h.magnet = None;
         }
@@ -232,7 +232,7 @@ impl Gesture for DockMagnet {
         );
         if let Some(stuck) = flipped {
             overlay.snap_dock(drag.panel, stuck);
-            // 抜けたら、その場で親から外す（手に付いて動き続ける）。吸い付いただけなら、離すまで親は変わらない。
+            // 抜けたら、その場で親から外す（手に付いて動き続ける）。吸着しただけなら、離すまで親は変わらない。
             if !stuck {
                 overlay.undock(drag.panel);
             }
@@ -244,7 +244,7 @@ impl Gesture for DockMagnet {
         })
     }
 
-    /// はまる所に付けたまま離した画面をはめる（はまっていれば何もしない）。吸い付いた所に収まる。
+    /// スロットに吸着したまま離したパネルをドッキングする（ドッキング済みなら何もしない）。吸着した所に収まる。
     fn released(
         &mut self,
         overlay: &mut Overlay,
@@ -258,8 +258,8 @@ impl Gesture for DockMagnet {
         }
     }
 
-    /// 見本を置く。置き場所が分かるよう動かさない: 画面がはまる所に近づくとフェードインし、離れるとフェードアウトする。
-    /// 見本の大きさが変わったときは、新しい大きさで描いた絵が届いてからフェードインする。
+    /// プレビューを置く。配置が分かるよう動かさない: パネルがスロットに近づくとフェードインし、離れるとフェードアウトする。
+    /// プレビューの大きさが変わったときは、新しい大きさで描画した画像が届いてからフェードインする。
     fn place(&mut self, overlay: &mut Overlay, vr: &mut dyn VrBackend, now: Instant) {
         self.hints.clear();
         for (id, hand) in overlay.marks() {

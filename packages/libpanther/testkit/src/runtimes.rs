@@ -2,7 +2,7 @@
 //! `npx playwright install` ([`install`]) and `webServer` ([`Launched`] returned by [`launch`]).
 //!
 //! ランタイムの準備は現在 Windows 向け。保存先は環境変数 `PANTHER_RUNTIMES_PATH`（未指定時はアプリのデータ保存先の
-//! `runtimes`）。testkit はこのディレクトリ内のみを管理する。
+//! `runtimes`）。`testkit` はこのディレクトリー内のみを管理する。
 //! - SteamVR is managed by Steam, so testkit neither installs nor removes it (it only locates it and gives guidance).
 //! - Only one real runtime can run on a machine, so tests run one at a time (like Playwright's `workers: 1`).
 //!
@@ -216,7 +216,7 @@ fn run(cmd: &mut Command) -> Result<(), String> {
 fn open_url(url: &str) -> Result<(), String> {
     #[cfg(windows)]
     {
-        // `start` の第 1 引数はウィンドウタイトル。
+        // `start` の第1引数はウィンドウタイトル。
         run(Command::new("cmd").args(["/C", "start", "", url]))
     }
     #[cfg(target_os = "linux")]

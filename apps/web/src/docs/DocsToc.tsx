@@ -17,8 +17,8 @@ import { useT } from "@/i18n/index";
 import { cx, quietTextClass, textIconClass } from "@/ui/variants";
 
 /**
- * 点の下の線。上から `progress`（0 から 1）の分だけ引き、先端は丸くする。読んでいない区間には線を
- * 引かない。角の丸みが歪まないよう、実際の高さを測って px のまま描く
+ * ドットの下の線。上から `progress`（0から1）の分だけ引き、先端は丸くする。読んでいない区間には線を
+ * 引かない。角の丸みが歪まないよう、実際の高さを計測して px のまま描画する
  */
 function Segment({
   from,
@@ -60,7 +60,7 @@ function Segment({
         height={height}
         className="block overflow-visible fill-none stroke-progress"
       >
-        {/* 切り抜くと先端が平らになるので、長さを 1 とした破線の指定で、引く分だけを描く */}
+        {/* クリッピングすると先端が平らになるので、長さを1とした破線の指定で、引く分だけを描画する */}
         {progress > 0 && (
           <path
             data-line
@@ -78,9 +78,9 @@ function Segment({
 }
 
 /**
- * 見出しを点として並べ、読み進めた位置まで点を Blue で塗って線でつなぐ。点の形は、読んだ見出しが塗り、
- * 次の見出しが輪、その先が小さな丸、読んでいる見出しは周りを薄く光らせる。`mirrored` では点と線を右に
- * 置き、見出しを右にそろえる
+ * 見出しをドットとして並べ、読み進めた位置までドットを Blue で塗って線でつなぐ。ドットの形状は、読んだ見出しが塗り、
+ * 次の見出しがリング、その先が小さな円、読んでいる見出しは周囲を薄く光らせる。`mirrored` ではドットと線を右に
+ * 置き、見出しを右揃えにする
  */
 export function OutlineList({
   headings,
@@ -93,7 +93,7 @@ export function OutlineList({
   onNavigate?: () => void;
   mirrored?: boolean;
 }) {
-  // いちばん浅い見出しの階層を 0 にそろえる
+  // いちばん浅い見出しの階層を0に正規化する
   const shallowest = Math.min(...headings.map((heading) => heading.depth));
   const levels = headings.map((heading) => heading.depth - shallowest);
   const lineWidth = dotX(Math.max(...levels)) + 2;
@@ -164,7 +164,7 @@ export function DocsToc({ headings, reading }: { headings: Heading[]; reading: R
   return (
     <div
       id="nd-toc"
-      // 1 行目は、題名と同じ高さ（--docs-pad-top）にする
+      // 1行目は、題名と同じ高さ（--docs-pad-top）にする
       className={cx(
         columnClass,
         "w-(--fd-toc-width) flex-col pe-(--content-pad-x) pt-(--docs-pad-top) pb-(--content-pad-x) [grid-area:toc] max-xl:hidden xl:layout:[--fd-toc-width:268px]",
@@ -177,7 +177,7 @@ export function DocsToc({ headings, reading }: { headings: Heading[]; reading: R
         <TextAlignLeft aria-hidden className={cx(textIconClass, "size-4")} />
         {t("toc")}
       </h3>
-      {/* 点の周りの光が切れないよう、左右に余白を持つ箱でスクロールする */}
+      {/* ドットの周りの光が切れないよう、左右に余白を持つコンテナでスクロールする */}
       <nav aria-labelledby="toc-title" className="-mx-2 min-h-0 overflow-y-auto px-2 py-1">
         <OutlineList headings={headings} reading={reading} />
       </nav>

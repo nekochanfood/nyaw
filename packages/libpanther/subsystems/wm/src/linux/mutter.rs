@@ -1,6 +1,6 @@
 //! Mutter の D-Bus（`org.gnome.Mutter.ScreenCast` と `org.gnome.Mutter.RemoteDesktop`）での画面の取り込みと入力。
 //! xdg-desktop-portal の GNOME の実装が使う、Mutter 自身の API である。portal と違い、確認画面を出さない
-//! （GNOME 51 で確かめた）。Shell の拡張（エージェント）は要らない。
+//! （GNOME 51で確認済み）。Shell の拡張（エージェント）は要らない。
 
 use std::{collections::HashMap, io, time::Duration};
 
@@ -32,7 +32,7 @@ pub(super) fn available() -> bool {
         .unwrap_or(false)
 }
 
-/// 論理モニターの一覧の 1 件（`org.gnome.Mutter.DisplayConfig.GetCurrentState`）。
+/// 論理モニターの一覧の1件（`org.gnome.Mutter.DisplayConfig.GetCurrentState`）。
 type LogicalMonitor = (
     i32,
     i32,
@@ -65,8 +65,8 @@ type Monitor = (
 );
 
 /// コネクタが `connector` のモニターの、論理座標からストリームの座標への倍率。Mutter は、論理の配置
-/// （layout-mode が 1。Wayland の既定）ではストリームの座標をモニターの倍率で割って論理座標にする。
-/// 物理の配置では、論理座標が画素なので 1。読めなければ 1 とする。
+/// （`layout-mode` が1。Wayland の既定）ではストリームの座標をモニターの倍率で割って論理座標にする。
+/// 物理の配置では、論理座標がピクセルなので1。読めなければ1とする。
 fn stream_scale(bus: &Connection, connector: &str) -> f64 {
     let state = || -> zbus::Result<DisplayState> {
         Proxy::new(
@@ -157,7 +157,7 @@ impl Drop for Remote {
     }
 }
 
-/// 1 つのモニターの取り込みと、そのモニターへの入力のセッション。落とすと終える。
+/// 1つのモニターの取り込みと、そのモニターへの入力のセッション。落とすと終える。
 pub(crate) struct Cast {
     remote: Remote,
     stream: OwnedObjectPath,

@@ -15,22 +15,22 @@ import { easeInOutCirc, lineDuration, tween } from "@/docs/tween";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /*
-  目次の線の動かし方。線はいちばん外のカテゴリごとに 1 本で、入れ子のカテゴリの中の項目の点まで、途中で
-  止まらずに伸び縮みする。ページを移るときは、カテゴリの線が動き出すまでの待ち時間で順番をつける（同じときに
-  2 本が動かない）
+  目次の線の動かし方。線は最上位カテゴリーごとに1本で、入れ子のカテゴリー内の項目のドットまで、途中で
+  止まらずに伸び縮みする。ページを遷移するときは、カテゴリーの線が動き出すまでの待ち時間で順番をつける（同時に
+  2本が動かない）
 */
 
 type Plan = { delays: Map<string, number>; durations: Map<string, number> };
 
-/** ページを移る間の、各カテゴリの線が動き出すまでの待ち時間と動く時間（ms。カテゴリの $id で引く） */
+/** ページ遷移中の、各カテゴリーの線が動き出すまでの待ち時間と再生時間（ms。カテゴリーの `$id` で引く） */
 const PlanContext = createContext<Plan>({ delays: new Map(), durations: new Map() });
 
 /** 余裕として、動きが終わってから待つ時間（ms） */
 const SETTLE = 100;
 
 /**
- * 一覧の中のカテゴリへ、ページを移るときの線の順番（linePlan.ts）を渡す。ページを移ったら前のページとの間で
- * 順番を決め、動きが終わったら外す（そのあとの開閉の操作を待たせない）
+ * 一覧内のカテゴリーへ、ページ遷移時の線の順番（linePlan.ts）を渡す。ページを遷移したら前のページとの間で
+ * 順番を決め、アニメーション完了後に外す（そのあとの開閉操作を待たせない）
  */
 export function LineMotionProvider({
   nodes,
@@ -76,12 +76,12 @@ export function LineMotionProvider({
 }
 
 /**
- * カテゴリの線の先の位置（整数部は `ids` の並びの点の番号。-1 は線の始まり）。`ids` はカテゴリの中で点を持つ
- * 項目の並び（入れ子のカテゴリの中を含む）、`tip` は線の先の点の番号。
+ * カテゴリーの線の先の位置（整数部は `ids` の並びのドットの番号。-1 は線の始まり）。`ids` はカテゴリー内でドットを持つ
+ * 項目の並び（入れ子のカテゴリー内を含む）、`tip` は線の先のドットの番号。
  *
- * ページを移ったとき（`url` が変わる）と、線の始まりから伸ばすとき（カテゴリを開く）は、前の位置から送る。
- * 動き出すのは、linePlan.ts の順番で前のカテゴリの線が動き終わってから。入れ子のカテゴリの開閉で並びだけが
- * 変わったときは送らず、同じ点を指す位置にそのまま移す（開閉の動きの間の点の位置は、カテゴリの側で
+ * ページを遷移したとき（`url` が変わる）と、線の始まりから伸ばすとき（カテゴリーを開く）は、前の位置からアニメーションさせる。
+ * 動き出すのは、linePlan.ts の順番で前のカテゴリーの線が動き終わってから。入れ子のカテゴリーの開閉で並びだけが
+ * 変わったときはアニメーションさせず、同じドットを指す位置にそのまま移す（開閉中のドットの位置は、カテゴリー側で
  * パネルの下端に合わせる）
  */
 export function useLineTip(id: string, ids: readonly string[], tip: number, url: string) {
@@ -132,7 +132,7 @@ export function useLineTip(id: string, ids: readonly string[], tip: number, url:
       const { delay: wait, planned: duration } = readPlan();
       run(wait, duration ?? lineDuration(tip - shown.current));
     } else if (moving.current && (reordered || tip !== previous.tip)) {
-      // 動いている間に並びが変わったら（ページを移って入れ子のカテゴリが開いた）、待ち時間と残りの時間を
+      // 動いている間に並びが変わったら（ページを遷移して入れ子のカテゴリーが開いた）、待ち時間と残りの時間を
       // 保ったまま行き先まで送り直す
       const now = performance.now();
       const { start, end } = moving.current;

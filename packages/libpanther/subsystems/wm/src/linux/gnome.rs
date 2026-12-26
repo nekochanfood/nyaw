@@ -1,6 +1,6 @@
 //! GNOME Shell のエージェント（`agents/gnome` の拡張）。契約は `agents/interface.xml` で、ここは呼ぶだけにする。
 //! GNOME の Wayland では、ほかのアプリのウィンドウを知る手段も、フォーカスを移す手段もクライアントに無いので、
-//! Shell の中で動く拡張に頼む。キーは拡張が Clutter の仮想キーボードで送り、許可の確認画面は出ない。
+//! Shell の中で動く拡張に要求する。キーは拡張が Clutter の仮想キーボードで送り、許可の確認画面は出ない。
 
 use std::{collections::HashMap, sync::OnceLock, time::Duration};
 
@@ -48,7 +48,7 @@ fn owner(bus: &Connection, name: &str) -> zbus::Result<String> {
 }
 
 /// エージェントの名前が、GNOME Shell の接続のものであるときだけ、その一意名を返す。拡張は Shell の接続で名前を
-/// 持つので、別の接続が同じ名前を持っていれば、偽のエージェントである。
+/// 持つので、別の接続が同じ名前を持っていれば、不正なエージェントである。
 fn trusted(agent: &str, shell: &str) -> Option<String> {
     (agent == shell).then(|| agent.to_owned())
 }
@@ -59,7 +59,7 @@ where
 {
     let bus = bus().ok_or_else(|| zbus::Error::Failure("no session bus".into()))?;
     let name = agent_name();
-    // 持ち主を確かめた一意名へ送る。名前のまま送ると、確かめた後に持ち主が替わった場合に、別の接続へ届く。
+    // 持ち主を確認した一意名へ送る。名前のまま送ると、確認した後に持ち主が替わった場合に、別の接続へ届く。
     let destination = trusted(&owner(bus, &name)?, &owner(bus, SHELL)?)
         .ok_or_else(|| zbus::Error::Failure("the agent is not owned by GNOME Shell".into()))?;
     bus.call_method(
@@ -82,7 +82,7 @@ fn capabilities() -> Option<Vec<String>> {
 }
 
 /// 拡張が動いていて、この版の契約で `names` の機能をすべて持つか。古い拡張には無い機能があるので、
-/// 使う前に機能の名前を確かめる。
+/// 使う前に機能の名前を確認する。
 fn has(names: &[&str]) -> bool {
     capabilities().is_some_and(|c| names.iter().all(|name| c.iter().any(|c| c == name)))
 }
@@ -92,7 +92,7 @@ pub(super) fn running() -> bool {
     capabilities().is_some()
 }
 
-/// 拡張がウィンドウの一覧と前面化を持つか（GNOME をコンポジタとして選ぶ条件）。
+/// 拡張がウィンドウの一覧と前面化を持つか（GNOME をコンポジターとして選ぶ条件）。
 pub(super) fn available() -> bool {
     has(&["windows", "activate"])
 }
@@ -102,7 +102,7 @@ pub(super) fn keys_available() -> bool {
     has(&["keys"])
 }
 
-/// 拡張がポインタを動かせるか（`pointer` の機能は、契約の版 1 の途中で足した）。
+/// 拡張がポインターを動かせるか（`pointer` の機能は、契約のバージョン1の途中で足した）。
 pub(super) fn pointer_available() -> bool {
     has(&["pointer"])
 }
@@ -113,7 +113,7 @@ pub(super) fn motion(x: i32, y: i32) -> std::io::Result<()> {
         .map_err(std::io::Error::other)
 }
 
-/// ボタン（1 が左）を押すか離す。
+/// ボタン（1が左）を押すか離す。
 pub(super) fn button(button: u32, down: bool) -> std::io::Result<()> {
     call("Button", &(button, down))
         .map(drop)
@@ -126,7 +126,7 @@ pub(super) fn windows() -> Option<Vec<Window>> {
     Some(entries.iter().filter_map(window).collect())
 }
 
-/// 一覧の 1 件。知らない鍵は読み飛ばし、要る鍵が無いものと最小化したものは除く。
+/// 一覧の1件。知らない鍵は読み飛ばし、要る鍵が無いものと最小化したものは除く。
 fn window(entry: &HashMap<String, OwnedValue>) -> Option<Window> {
     let get = |key: &str| -> Option<Value<'static>> {
         Some(Value::from(entry.get(key)?.try_clone().ok()?))
@@ -172,7 +172,7 @@ pub(super) fn chord(keysyms: &[u32], hold: Duration) -> std::io::Result<()> {
     if result.is_ok() {
         std::thread::sleep(hold);
     }
-    // 押したキーは、途中で失敗しても、離すのに 1 つ失敗しても、すべて離す（押したままにしない）。
+    // 押したキーは、途中で失敗しても、離すのに1つ失敗しても、すべて離す（押したままにしない）。
     let mut released = Ok(());
     for &keysym in pressed.iter().rev() {
         let next = key(keysym, false);

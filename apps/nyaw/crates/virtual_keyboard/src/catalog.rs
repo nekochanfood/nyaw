@@ -1,5 +1,5 @@
 //! nyaw のキーボードの一覧（[`preferences::Keyboards`]）に足せるものと、その呼び方。言語ごとに、その言語で使う XKB の配列と、
-//! それで打った字を変換するエンジンの組を出す。
+//! それで打った字を変換するエンジンのペアを出す。
 use super::{ime, system_keyboard};
 use gpui::{App, SharedString};
 use kernel::subsystems::{
@@ -21,10 +21,10 @@ fn database() -> Option<&'static Database> {
     }
 }
 
-/// XKB の言語（ISO 639-3）の、一覧での言語のコード。ISO 639-1 の 2 文字のコードがあればそれにする。中国語は文字体系で
+/// XKB の言語（ISO 639-3）の、一覧での言語コード。ISO 639-1 の2文字のコードがあればそれにする。中国語は文字体系で
 /// 分ける（`locales/GUIDELINES.md`）。
 fn language_code(layout: &Layout, iso639_3: &str) -> String {
-    // 注音の刻印を持つ配列（`tw`）は、XKB の一覧では中国語になっていない。
+    // 注音のキーラベルを持つ配列（`tw`）は、XKB の一覧では中国語になっていない。
     match (layout.name.as_str(), iso639_3) {
         ("tw", "fox") | ("hk", "zho") => return "zh-Hant".into(),
         (_, "zho") => return "zh-Hans".into(),
@@ -51,7 +51,7 @@ fn translated(code: &str, lang: i18n::Lang) -> Option<SharedString> {
     i18n::name(lang, "language", code).map(SharedString::new_static)
 }
 
-/// 言語のコードの、ISO 639 の英語の名前。
+/// 言語コードの、ISO 639の英語の名前。
 fn english(code: &str) -> Option<&'static str> {
     let iso = code.split('-').next().unwrap_or(code);
     let language =
@@ -248,7 +248,7 @@ fn xkb(language: &str, layout: &Layout) -> LanguageKeyboard {
     }
 }
 
-/// キーボードの種類の名前（一覧の 2 行目）。XKB の配列の名前と、変換するなら変換エンジンの名前。
+/// キーボードの種類の名前（一覧の2行目）。XKB の配列の名前と、変換するなら変換エンジンの名前。
 pub fn form_name(keyboard: &LanguageKeyboard, cx: &mut App) -> SharedString {
     let layout = layout_name(keyboard, i18n::current(cx));
     let Some(id) = &keyboard.engine else {
@@ -411,7 +411,7 @@ mod tests {
         let signs = ["ko", "zh-Hans", "zh-Hant", "en", "ru"].map(language_sign);
         assert_eq!(signs, ["한", "简", "繁", "EN", "RU"]);
         assert!(find("zh-Hant").matches("繁体中国語") && find("zh-Hant").matches("繁體中文"));
-        // 1 つの配列を複数の言語で使うなら、どの言語にも出す。
+        // 1つの配列を複数の言語で使うなら、どの言語にも出す。
         let shared = database().unwrap().layouts.iter();
         let shared = shared.filter(|l| l.languages.len() > 1).count();
         assert!(shared > 0);
@@ -472,7 +472,7 @@ mod tests {
             assert_eq!(&*language_name("de", cx), "ドイツ語");
             let ja = names(cx);
             assert!(at(&ja, "アイスランド語") < at(&ja, "ドイツ語"));
-            // 日本語の名前が無いものは ISO 639 の英語の名前（英字で始まる）で出し、日本語の名前のあるもの（かなか漢字で
+            // 日本語の名前が無いものは ISO 639の英語の名前（英字で始まる）で出し、日本語の名前のあるもの（かなか漢字で
             // 始まる）の後に置く。
             let latin = |n: &String| n.starts_with(|c: char| c.is_ascii());
             let first = ja.iter().position(latin).unwrap();

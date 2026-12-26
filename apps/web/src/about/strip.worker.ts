@@ -1,8 +1,8 @@
 import { type Size, type Strip, stripLayout } from "@/about/strip";
 
 /*
-  縦に並べた移り変わりの絵を展開し、1 コマずつに分ける。WebKit の createImageBitmap は、切り分けるたびに呼んだスレッドを
-  数十 ms 止める（1 枚で合わせて 1 秒を超える）ので、ワーカーで行う
+  縦結合スプライト画像をデコードし、1フレームずつ分割する。WebKit の `createImageBitmap` は切り出しのたびに
+  呼び出し元スレッドを数十 ms ブロックする（1枚で合計1秒を超える）ため、ワーカーで実行する
 */
 async function split(sheetBlob: Blob, full: Size): Promise<Strip> {
   const sheet = await createImageBitmap(sheetBlob);
@@ -20,7 +20,7 @@ async function split(sheetBlob: Blob, full: Size): Promise<Strip> {
 addEventListener("message", ({ data }: MessageEvent<{ sheet: Blob; full: Size }>) => {
   split(data.sheet, data.full).then(
     (strip) => postMessage(strip, { transfer: strip.frames }),
-    // 呼んだ側の error イベントには、Promise の失敗は届かない
+    // 呼び出し元の `error` イベントには Promise の reject が伝播しない
     () => postMessage(null),
   );
 });

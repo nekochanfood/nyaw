@@ -1,7 +1,7 @@
 import { MarkLayer, type Marks, markMetrics, type Rect, type Ring } from "@/docs/Marks";
 import { cx } from "@/ui/variants";
 
-/** 絵を出す */
+/** 画像を表示する */
 export function ShotImage({
   name,
   alt,
@@ -23,22 +23,22 @@ export function ShotImage({
       height={height}
       loading="lazy"
       decoding="async"
-      // 本文の img に付く上下の余白で絵がずれ、重ねたバッジや丸の位置と合わなくなるので、余白は付けない
+      // 本文の img に付く上下の余白で画像がずれ、重ねたバッジやリングの位置と合わなくなるため、余白は付けない
       className={cx("m-0! h-auto w-full", className)}
     />
   );
 }
 
 /**
- * nyaw の実際の UI の絵。studio（`studio/features.toml`）が撮った絵（`public/features/<名前>-light.webp`）
- * を、カードの中に載せて見せ、本文の左右の中央に置く（絵の地の色はカードの色にそろえてある）。
- * 絵は英語で固定する。`width` と `height` は絵の画素数で、読み込む前に場所を確保するために使う。絵はスクロールさせず、
- * 常に本文の幅に収まるよう縮める。
- * - `marks`: 絵の外側に、番号のバッジと尾を描く（部品は Marks.tsx。本文の説明は `Mark` で同じバッジを付けて対応させる）
- * - `anchor`: 番号 `n` のバッジを、見出しの id `<anchor><n>` へのリンクにする
- * - `ring`: 絵のその位置を丸で囲んで強調する
- * - `rect`: 絵のその位置を角丸の四角で囲んで強調する
- * - `bleed`: 絵の下端をカードの下端に揃え、はみ出す分をカードの角丸で切る（ズームして途中で切れる絵を、カードの縁で切るため）
+ * nyaw の実際の UI スクリーンショット。studio（`studio/features.toml`）で書き出した画像（`public/features/<名前>-light.webp`）
+ * をカード内に載せて表示し、本文の左右中央に配置する（画像の背景色はカードの色に統一してある）。
+ * 画像は英語で固定する。`width` と `height` は画像のピクセル数で、読み込み前に領域を確保するために使う。画像はスクロールさせず、
+ * 常に本文の幅に収まるよう縮小する。
+ * - `marks`: 画像の外側に番号バッジとテールを描画する（コンポーネントは Marks.tsx。本文の説明は `Mark` で同じバッジを付けて対応させる）
+ * - `anchor`: 番号 `n` のバッジを見出しの id `<anchor><n>` へのリンクにする
+ * - `ring`: 画像の指定位置をリングで囲んで強調する
+ * - `rect`: 画像の指定位置を角丸矩形で囲んで強調する
+ * - `bleed`: 画像の下端をカードの下端に揃え、はみ出す分をカードの角丸でクリッピングする（ズームして途中で切れる画像をカードの縁で切るため）
  */
 export function Shot({
   name,

@@ -12,7 +12,7 @@ use openvr_bindings as sys;
 use crate::VrError;
 
 /// `vr::IVRClientCore`（ivrclientcore.h）の仮想関数テーブル。順序が ABI そのもの。
-/// x64 では Windows と Linux（System V）のいずれでも、メンバ関数は `this` を第 1 引数とする C 呼び出し規約と同一。
+/// x64 では Windows と Linux（System V）のいずれでも、メンバー関数は `this` を第1引数とする C 呼び出し規約と同一。
 #[repr(C)]
 struct CoreVtbl {
     init: unsafe extern "C" fn(
@@ -122,7 +122,7 @@ impl Drop for Client {
     }
 }
 
-/// SteamVR のパス。`VR_OVERRIDE` が設定されていればそれを使用し、なければ `openvrpaths.vrpath` の `runtime` の先頭エントリを返す。
+/// SteamVR のパス。`VR_OVERRIDE` が設定されていればそれを使用し、なければ `openvrpaths.vrpath` の `runtime` の先頭エントリーを返す。
 pub fn runtime_path() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("VR_OVERRIDE").filter(|v| !v.is_empty()) {
         return Some(p.into());
@@ -131,8 +131,8 @@ pub fn runtime_path() -> Option<PathBuf> {
     first_string(&json, "runtime").map(PathBuf::from)
 }
 
-/// `"key" : [ "値", ... ]` の最初の文字列を抽出する。openvrpaths.vrpath の読み込みに特化した最小限の JSON パーサ。
-// ponytail: 配列の最初の文字列のみ参照する。他のキーも必要になったら JSON パーサライブラリを導入する。
+/// `"key" : [ "値", ... ]` の最初の文字列を抽出する。`openvrpaths.vrpath` の読み込みに特化した最小限の JSON パーサー。
+// ponytail: 配列の最初の文字列のみ参照する。他のキーも必要になったら JSON パーサーライブラリーを導入する。
 fn first_string(json: &str, key: &str) -> Option<String> {
     let rest = &json[json.find(&format!("\"{key}\""))? + key.len() + 2..];
     let rest = &rest[rest.find('[')? + 1..];

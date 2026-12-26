@@ -1,8 +1,8 @@
 use super::*;
 use crate::test_util::*;
 
-/// バー（0 番）の上端に、はめられる画面（1 番。0.4 × 0.3m）がはまっている組。画面は目の高さの正面 1m に立つ。
-/// `nav_bar` なら、画面にナビゲーションバー（2 番）を付ける。
+/// ダッシュボード（0番）の上端にドッキング可能なパネル（1番、0.4 × 0.3m）がドッキングされた構成。パネルは目の高さの正面 1m に配置される。
+/// `nav_bar` が `true` ならパネルにナビゲーションバー（2番）を付与する。
 fn docked(nav_bar: bool) -> (Subsystems<MockBackend>, Overlay) {
     let (mut vr, mut ov) = setup();
     // バーは低く（影の余白が画面の中心に重ならない）。
@@ -50,7 +50,7 @@ fn slot_parent() -> Parent {
     }
 }
 
-/// 画面（1 番）を外して、はまる所から横へ離れた所（頭から 1m）に置く。その場所を返す。
+/// パネル（1番）をドッキング解除し、スロットから横へ離れた位置（頭部から 1m）へ配置してその座標を返す。
 fn undock_aside(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) -> Vec3 {
     ov.set_parent(&mut vr.backend, 1, None);
     let away = Vec3::new(0.6f32.sin(), 0.0, -0.6f32.cos());
@@ -59,8 +59,8 @@ fn undock_aside(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) -> Vec3 {
     away
 }
 
-/// ダッシュボードから呼び出してはめる（バーやナビゲーションバーのボタン。[`Overlay::set_parent`]）ときも、手ではめるときと
-/// 同じく、はまる所を少し行き過ぎてから収まる（[`Style::dock`]）。
+/// ダッシュボードから呼び出してドッキングする（ダッシュボードやナビゲーションバーのボタン。[`Overlay::set_parent`]）場合も、
+/// 手でドッキングする場合と同様に、スロットを少し行き過ぎてから収束する（[`Style::dock`]）。
 #[test]
 fn docking_from_the_dashboard_overshoots_and_settles() {
     let (mut vr, mut ov) = docked(false);
@@ -72,7 +72,7 @@ fn docking_from_the_dashboard_overshoots_and_settles() {
     ov.set_pose(1, at(0.6, 0.0, -1.0));
     let toward = (slot - ov.panel(1).pose.position).normalize();
     ov.set_parent(&mut vr.backend, 1, Some(slot_parent()));
-    // 動きの時間を 20ms ずつ進め、はまる所へ向かう向きにどれだけ行き過ぎたかを測る。最後ははまる所に着く。
+    // 再生時間を 20ms ずつ進め、スロットへ向かう向きにどれだけ行き過ぎたかを計測する。最後はスロットに収束する。
     let mut past = 0.0f32;
     for _ in 0..30 {
         if let Some(g) = ov.glides.get_mut(&1) {
@@ -87,9 +87,9 @@ fn docking_from_the_dashboard_overshoots_and_settles() {
     assert!(last < 1e-4, "{last}");
 }
 
-/// 見えている独立した画面を、掴まずにはめる（ダッシュボードのバーやナビゲーションバーのメニューで呼び戻す）と、
-/// 呼び出し元によらず装着音を鳴らさせる。隠れている画面（格納した配信）と、まだ描いていない画面（開いたばかり）は、
-/// 目に見えて移らないので鳴らさせない。
+/// 表示中の独立パネルをグラブせずにドッキングする（ダッシュボードやナビゲーションバーのメニューから呼び戻す）と、
+/// 呼び出し元によらず装着音を鳴らすよう通知する。非表示のパネル（ドッキング中のミラーリング）と、未描画のパネル
+/// （開いた直後）は視覚的に移動しないため通知しない。
 #[test]
 fn docking_a_visible_free_screen_without_holding_it_announces_the_snap() {
     let (mut vr, mut ov) = docked(false);
@@ -109,7 +109,7 @@ fn docking_a_visible_free_screen_without_holding_it_announces_the_snap() {
     // はまっているものを付け直しても鳴らない。
     ov.set_parent(&mut vr.backend, 1, Some(slot_parent()));
     assert!(ov.take_dock_snaps().is_empty());
-    // 隠してから外してはめる（格納した配信を出し直す）なら鳴らない。
+    // 非表示にしてからドッキング解除して再ドッキングする（非表示にしたミラーリングを再表示する）場合は鳴らない。
     ov.set_hidden(&mut vr.backend, 1, true);
     ov.set_parent(&mut vr.backend, 1, None);
     ov.set_parent(&mut vr.backend, 1, Some(slot_parent()));

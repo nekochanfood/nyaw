@@ -5,7 +5,7 @@ use super::legend::{Mark, Placed, Role};
 use design::animation::{Motion, Transition};
 use std::time::Instant;
 
-/// 描く 1 字の見た目（動きの途中を含む）。座標はキーの外接矩形の左上を原点とする px。
+/// 描く1字の見た目（動きの途中を含む）。座標はキーの外接矩形の左上を原点とする px。
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ink {
     pub role: Role,
@@ -20,10 +20,10 @@ pub struct Ink {
     pub caret: bool,
     /// 太さ（400〜700）。
     pub weight: f32,
-    /// 字の色の濃さ（0 で補助の字の色、1 で主字の色。入れ替えの途中は間）。色そのものは描くときにテーマから求めるので、
+    /// 字の色の濃さ（0で補助の字の色、1で主字の色。入れ替えの途中は間）。色そのものは描くときにテーマから求めるので、
     /// 動いている途中にテーマが変わっても、ほかの字と同じ色に移る。
     pub tone: f32,
-    /// 不透明度（出入りの途中は 1 未満）。
+    /// 不透明度（出入りの途中は1未満）。
     pub opacity: f32,
 }
 
@@ -115,10 +115,10 @@ pub fn inks(marks: &[Placed]) -> Vec<Ink> {
         .collect()
 }
 
-/// `from` から `to` へ `t`（0〜1。イージング済み）だけ進めた字。`t` が 1 なら `to` そのもの。
+/// `from` から `to` へ `t`（0〜1。イージング済み）だけ進めた字。`t` が1なら `to` そのもの。
 ///
 /// 動く字どうしがまっすぐ動くと途中で重なるとき（Shift で主字と補助の字が位置を交換する `1` と `!`）は、それぞれの字を
-/// 進む向きを画面の上で時計回りに 90° 回した側へふくらませて動かし、重ならずにすれ違わせる。向きが逆の 2 字は反対側へ
+/// 進む向きを画面の上で時計回りに90°回した側へふくらませて動かし、重ならずにすれ違わせる。向きが逆の2字は反対側へ
 /// ふくらむ。両端の位置と大きさは変えない。
 pub fn blend(from: &[Ink], to: &[Ink], t: f32) -> Vec<Ink> {
     if t >= 1. {
@@ -213,7 +213,7 @@ fn halfway(from: &Ink, to: &Ink) -> Ink {
     }
 }
 
-/// 2 字の矩形（幅 × 大きさ）が重なるか。
+/// 2字の矩形（幅 × 大きさ）が重なるか。
 fn meets(a: &Ink, b: &Ink) -> bool {
     a.left < b.left + b.width
         && b.left < a.left + a.width
@@ -221,7 +221,7 @@ fn meets(a: &Ink, b: &Ink) -> bool {
         && b.top < a.top + a.size
 }
 
-/// 1 つのキーの字の入れ替えの状態。
+/// 1つのキーの字の入れ替えの状態。
 #[derive(Clone, Debug)]
 pub struct Swap {
     /// 動きの始まりの見た目と、行き先の見た目。
@@ -332,7 +332,7 @@ mod tests {
         }
     }
 
-    /// 途中では、大きさ・太さ・色がどれも両端の間にある。位置を交換する 2 字は、重ならずにすれ違う。
+    /// 途中では、大きさ・太さ・色がどれも両端の間にある。位置を交換する2字は、重ならずにすれ違う。
     #[test]
     fn halfway_each_glyph_is_between_its_two_places() {
         let mid = blend(&plain(), &shifted(), 0.5);
@@ -444,7 +444,7 @@ mod tests {
         // 大きさが変わったら（キーボードの種類の変更）動かさずに置き直す。
         let (shown, moving) = Swap::show(&mut swap, shifted(), (70., 70., 1.1), end, true);
         assert_eq!((shown, moving), (shifted(), false));
-        // 動かさない設定（`animated` が偽）なら、すぐに行き先になる。
+        // 動かさない設定（`animated` が `false`）なら、すぐに行き先になる。
         let (shown, moving) = Swap::show(&mut swap, plain(), (70., 70., 1.1), end, false);
         assert_eq!((shown, moving), (plain(), false));
     }

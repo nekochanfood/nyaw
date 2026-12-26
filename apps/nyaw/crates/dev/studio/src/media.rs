@@ -6,7 +6,7 @@ use std::process::{Command, Stdio};
 
 use crate::Image;
 
-/// 同じ大きさのコマ（RGBA）を、ffmpeg で `out` に書き出す。`args` は書き出し方（コーデックなど）。
+/// 同じ大きさのフレーム（RGBA）を、`ffmpeg` で `out` に書き出す。`args` は書き出し方（コーデックなど）。
 fn ffmpeg(
     size: (u32, u32),
     fps: u32,
@@ -43,7 +43,7 @@ fn ffmpeg(
     Ok(())
 }
 
-/// コマを VP9 の WebM にする。
+/// フレームを VP9 の WebM にする。
 pub fn webm(
     size: (u32, u32),
     fps: u32,
@@ -60,7 +60,7 @@ pub fn webm(
     ffmpeg(size, fps, frames, &args, out)
 }
 
-/// 1 枚の絵（RGBA）を書き出す。拡張子で形式を決める（`.png` か `.webp`）。
+/// 1枚の画像（RGBA）を書き出す。拡張子で形式を決める（`.png` か `.webp`）。
 pub fn still(size: (u32, u32), frame: Vec<u8>, out: &Path) -> Result<(), String> {
     match out.extension().and_then(|e| e.to_str()) {
         Some("png") => Image {
@@ -77,7 +77,7 @@ pub fn still(size: (u32, u32), frame: Vec<u8>, out: &Path) -> Result<(), String>
     }
 }
 
-/// 絵を可逆の WebP にする（透明度も保つ）。
+/// 画像を可逆の WebP にする（透明度も保つ）。
 pub fn lossless(image: &Image, out: &Path) -> Result<(), String> {
     #[rustfmt::skip]
     let args = ["-frames:v", "1", "-c:v", "libwebp", "-lossless", "1", "-compression_level", "6"];
@@ -128,7 +128,7 @@ mod tests {
         std::fs::remove_dir_all(&dir).unwrap();
     }
 
-    /// ffmpeg で書いて読み戻す（CI では ffmpeg を入れて実行する）。
+    /// `ffmpeg` で書いてリードバックする（CI では `ffmpeg` を入れて実行する）。
     #[test]
     fn videos_and_webp_go_through_ffmpeg() {
         if Command::new("ffmpeg").arg("-version").output().is_err() {
@@ -159,7 +159,7 @@ mod tests {
         let rgb = decode(&dir.join("rgb.png")).unwrap();
         assert_eq!(rgb.pixel(0, 0), [10, 20, 30, 255]);
         assert_eq!(rgb.pixel(1, 0), [40, 50, 60, 255]);
-        // 読めない画像と、大きさの合わないコマは誤りとして返す
+        // 読めない画像と、大きさの合わないフレームはエラーとして返す
         std::fs::write(dir.join("bad.webp"), b"nope").unwrap();
         assert!(decode(&dir.join("bad.webp")).is_err());
         let wrong = std::iter::once(vec![0u8; 3]);

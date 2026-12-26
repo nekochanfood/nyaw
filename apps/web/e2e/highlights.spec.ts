@@ -1,18 +1,18 @@
 import { expect, type Page, test } from "@playwright/test";
 
 /*
-  About ページの特徴のカルーセル（src/about/Highlights.tsx）。動きがあるときの入れ替えで、ページが横にはみ出したり、
-  見えていなかった説明が一瞬出たりしないことを確かめる。Android の Chrome は、はみ出した分だけ画面を横に動かせるようにし、
-  横のスクロールバーを一瞬出す（モバイルのエミュレーションでは、ページの幅の広がりとして現れる）
+  About ページの特徴カルーセル（`src/about/Highlights.tsx`）。アニメーションありでの切り替え時に、ページが横にはみ出したり、
+  非表示だった説明が一瞬表示されたりしないことを確認する。Android の Chrome は、はみ出した分だけ画面を横スクロール可能にし、
+  横スクロールバーを一瞬出す（モバイルエミュレーションでは、ページ幅の拡大として現れる）
 */
 
 const section = (page: Page) => page.locator("section[aria-labelledby=highlights]");
-/** 前後のボタン。見出しの横と絵の並びの端に 1 つずつあり、端末に合う方だけが見える */
+/** 前後のボタン。見出しの横と画像一覧の端に1つずつあり、端末に合う方だけが表示される */
 const caret = (page: Page, name: string) =>
   section(page).getByRole("button", { name, exact: true }).filter({ visible: true });
 /**
- * 見えている説明（アイコン、題名、文章の組）。入れ替えの間は、抜けていくものと入ってくるものが重なる。選んでいない説明も
- * 隠して置いてあるので、見えているものだけを数える
+ * 表示中の説明（アイコン、見出し、本文のセット）。切り替え中は、退場する要素と入場する要素が重なる。非選択の説明も
+ * 非表示で配置してあるため、見えている要素だけをカウントする
  */
 const descriptions = (page: Page) =>
   section(page).locator("[aria-live] > div").filter({ visible: true });
@@ -34,8 +34,8 @@ async function settled(page: Page) {
 
 test("特徴のカルーセルを動かしている間も、ページは横にはみ出さない", async ({ page }) => {
   await openCarousel(page);
-  // フレームごとに、ページの横のはみ出し（スクロールできる幅と見える幅の差）と画面の幅の最大値を記録する。デスクトップでは、
-  // 画面の幅いっぱいの要素が縦のスクロールバーの分だけはみ出す（body が切る）ので、動かす前の値と比べる
+  // フレームごとに、ページの横のはみ出し（スクロール可能な幅と可視幅の差）と画面幅の最大値を記録する。デスクトップでは、
+  // 画面幅いっぱいの要素が縦スクロールバーの分だけはみ出す（`body` がクリッピングする）ので、操作前の値と比較する
   await page.evaluate(() => {
     const root = document.scrollingElement!;
     const over = () => root.scrollWidth - root.clientWidth;
@@ -47,7 +47,7 @@ test("特徴のカルーセルを動かしている間も、ページは横に�
         sample.over = now;
         // 失敗したときに、どの要素がはみ出したかを示す
         sample.offenders = [...document.querySelectorAll("section[aria-labelledby=highlights] *")]
-          // 絵の並びは、その外側の箱が切るので除く
+          // 画像の列は外側のコンテナがクリッピングするため除外する
           .filter(
             (el) =>
               !el.closest(".highlights-fade") &&
@@ -88,7 +88,7 @@ test("スライドは本文のカードの外に出ない", async ({ page }) => 
 
 test("説明を続けて入れ替えても、まだ見えていない説明は出てこない", async ({ page }) => {
   await openCarousel(page);
-  // 2 つ目の説明（デスクトップ）が、フレームごとにどれだけ濃く見えたかを記録する
+  // 2つ目の説明（デスクトップ）が、フレームごとにどれだけ不透明に表示されたかを記録する
   await page.evaluate((title) => {
     const max = { opacity: 0 };
     Object.assign(window, { secondMax: max });
@@ -105,7 +105,7 @@ test("説明を続けて入れ替えても、まだ見えていない説明は�
     };
     requestAnimationFrame(tick);
   }, "VR でデスクトップを操作");
-  // 2 つ目の説明が入ってくる前（前の説明が抜けている間）に、続けて 3 つ目へ進む
+  // 2つ目の説明が入場する前（前の説明が退場している間）に、続けて3つ目へ進む
   const next = caret(page, "次の特徴");
   await next.evaluate((button: HTMLButtonElement) => {
     button.click();

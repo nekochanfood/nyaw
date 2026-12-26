@@ -12,7 +12,7 @@ const stable = {
   })),
 };
 
-// GitHub の配布状況に依存しないよう、ページを移るときの getDownloads の応答を置き換える
+// GitHub の配布状況に依存しないよう、ページ遷移時の `getDownloads` の応答を差し替える
 async function openDownload(page: Page, os: Os, releases: Releases | null = { stable }) {
   await page.route("**/_serverFn/**", (route) =>
     route.fulfill({ json: { result: { os, releases } } }),
@@ -53,7 +53,7 @@ test("ダウンロードページは安定版の配布物を表示する", async
       .last()
       .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
   await linux.click();
-  // メニューはクリックの後に挿入されて位置が決まるので、出るまで待ってから測る
+  // メニューはクリック後に挿入されて位置が決まるため、表示されるまで待ってから計測する
   await expect(page.getByRole("menu")).toBeVisible();
   const centers = () =>
     page.locator(".download-action, .download-platform, .linux-menu").evaluateAll((els) =>
@@ -86,8 +86,8 @@ test("安定版がないときは GitHub に案内する", async ({ page }) => {
 
 test("直接開くとカードが白からブランドの色へ切り替わり、雲が一つずつ現れる", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  // 色の切り替えと雲の登場が重なるのは 0.2 秒ほどで、混んだ CI ではその間に 1 コマも描かれなかったり、開いてから
-  // 待ち始めるまでに過ぎたりする。時刻を一定の刻みで進め、開く前から描画のたびに確かめる
+  // 色の切り替えと雲の登場が重なるのは0.2秒ほどで、高負荷な CI ではその間に1フレームも描画されなかったり、開いてから
+  // 待ち始めるまでに通過してしまったりする。時刻を一定の刻みで進め、開く前から描画のたびに確認する
   await page.addInitScript(stepFrames, 16);
   await page.addInitScript(() => {
     const check = () => {
@@ -188,7 +188,7 @@ test("画面幅によらず窓は正方形で、広い建物ほど列が増え�
         return {
           width: block.getBoundingClientRect().width,
           columns: new Set(windows.map((w) => w.left)).size,
-          // Firefox では矩形の端を 1/60 px 単位で丸める。
+          // Firefox では矩形の端を1/60px 単位で丸める。
           square: windows.every((w) => Math.abs(w.width - w.height) < 0.05),
         };
       }),

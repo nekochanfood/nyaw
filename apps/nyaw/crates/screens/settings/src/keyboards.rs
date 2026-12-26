@@ -1,5 +1,5 @@
-//! キーボードの言語（入力 → キーボード（`settings-keyboard`）から開く `settings-keyboards`）: nyaw の入力欄に出すキーボード。1 項目は言語と
-//! キーボードの種類の組で、1 行目に言語、2 行目に種類を出す。行の「…」のメニューで並べ替えと削除をし、変換するキーボードなら変換エンジンの設定を開く。追加は、言語を選ぶ
+//! キーボードの言語（入力 → キーボード（`settings-keyboard`）から開く `settings-keyboards`）: nyaw の入力欄に出すキーボード。1項目は言語と
+//! キーボードの種類のペアで、1行目に言語、2行目に種類を出す。行の「…」のメニューで並べ替えと削除をし、変換するキーボードなら変換エンジンの設定を開く。追加は、言語を選ぶ
 //! 画面（[`Page::AddKeyboard`]）と、その言語のキーボードを選ぶ画面（[`Page::AddKeyboardForm`]）の順に進む。
 
 use design::components::{self, Button, Variant};
@@ -39,7 +39,7 @@ impl Adding {
     }
 }
 
-/// 配列のデータベースを読み込み終える前に開いたときは、終わってから描きなおす（言語の一覧と配列の名前が揃う）。
+/// 配列のデータベースを読み込み終える前に開いたときは、終わってから再描画する（言語の一覧と配列の名前が揃う）。
 pub(crate) fn redraw_when_loaded(cx: &mut Context<Settings>) {
     use kernel::subsystems::keyboard;
     if keyboard::loaded().is_some() {
@@ -72,7 +72,7 @@ pub(crate) fn page(
         this.keyboard_menu = None;
         cx.notify();
     });
-    // 掴んでいる間に、行のメニューなどで並びが替わったら、掴みを取り消す（離すときにも確かめる）。
+    // グラブしている間に、行のメニューなどで並びが替わったら、グラブを取り消す（離すときにも確認する）。
     let order = |cx: &mut gpui::App| {
         use std::hash::{BuildHasher, BuildHasherDefault, DefaultHasher};
         BuildHasherDefault::<DefaultHasher>::default().hash_one(ui::keyboard::keyboards(cx).list())
@@ -136,7 +136,7 @@ pub(crate) fn page(
     page
 }
 
-/// 学習した内容を消す前に確かめる（元に戻せない）。
+/// 学習した内容を消す前に確認する（元に戻せない）。
 fn confirm_forget(panel: kernel::PanelId, window: &mut Window, cx: &mut gpui::App) {
     let confirm = Confirm {
         icon: &design::icons::TRASH,
@@ -458,7 +458,7 @@ fn search(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> impl IntoE
     )
 }
 
-/// 1 行の入力欄。打った字を `edit` の返す文字列に反映する（打つたびに呼ぶ）。
+/// 1行の入力欄。打った字を `edit` の返す文字列に反映する（打つたびに呼ぶ）。
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn text_field(
     id: &'static str,

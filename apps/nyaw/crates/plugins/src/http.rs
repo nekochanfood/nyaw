@@ -1,4 +1,4 @@
-//! `nyaw.http`: 宣言したつなぐ先への HTTP(S) の要求。上限、Luau の口、送る処理、応答を渡すところまでをここに置く。
+//! `nyaw.http`: 宣言した接続先への HTTP(S) リクエスト。上限、Luau のインターフェース、送信処理、応答の受け渡しをここに置く。
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -10,20 +10,20 @@ use mlua::{Function, Lua, Table, Value};
 use crate::vm::{NEXT_TIMER, Vm};
 use crate::{Plugins, REFUSED_DELAY, deliver, may_connect};
 
-/// 1 つのプラグインが同時に送れる HTTP の要求の数と、要求のヘッダーの数と長さ（バイト）。
+/// 1つのプラグインが同時に送れる HTTP リクエスト数と、ヘッダー数および長さの上限（バイト）。
 const MAX_REQUESTS: usize = 4;
 const MAX_HEADERS: usize = 32;
 const MAX_HEADER: usize = 4096;
 
 #[derive(Default)]
 pub(crate) struct State {
-    /// 応答を待っている要求（ID → 応答で呼ぶ関数）と、まだホストに渡していない要求。
+    /// 応答待ちのリクエスト（ID → 応答で呼ぶ関数）と、まだホストに渡していないリクエスト。
     waiting: RefCell<HashMap<u64, Function>>,
     queued: RefCell<Vec<(u64, net::Request)>>,
 }
 
 impl State {
-    /// まだホストに渡していない要求を捨てる。
+    /// まだホストに渡していないリクエストを破棄する。
     pub(crate) fn drop_queued(&self) {
         for (id, _) in self.queued.take() {
             self.waiting.borrow_mut().remove(&id);
@@ -31,7 +31,7 @@ impl State {
     }
 }
 
-/// HTTP(S) のつなぐ先を宣言したプラグインにだけ、`nyaw.http` を入れる。
+/// HTTP(S) の接続先を宣言したプラグインにだけ、`nyaw.http` を入れる。
 pub(crate) fn install(vm: &Vm, nyaw: &Table, permissions: &[String]) -> mlua::Result<()> {
     let origins = crate::manifest::origins(permissions, &["http://", "https://"]);
     if origins.is_empty() {
@@ -41,8 +41,8 @@ pub(crate) fn install(vm: &Vm, nyaw: &Table, permissions: &[String]) -> mlua::Re
 }
 
 impl Vm {
-    /// `nyaw.http`: 宣言したつなぐ先（`origins`。オリジン）への HTTP(S) の要求。要求は呼び終えてからホストが別の
-    /// スレッドで送り、応答（か失敗）が来たら、渡された関数を呼ぶ。
+    /// `nyaw.http`: 宣言した接続先（`origins`。オリジン）への HTTP(S) リクエスト。呼び出し終了後にホストが別
+    /// スレッドで送信し、応答（または失敗）が届いたら渡された関数を呼ぶ。
     fn http(&self, origins: Vec<String>) -> mlua::Result<Table> {
         let lua = &self.lua;
         let http = lua.create_table()?;
@@ -65,7 +65,7 @@ impl Vm {
             if let Some(table) = spec.get::<Option<Table>>("headers")? {
                 for pair in table.pairs::<String, String>() {
                     let (name, value) = pair?;
-                    // Host を変えると、許したオリジンのサーバーに、別のサイトへの要求として扱わせられる。
+                    // `Host` を変更すると、許可したオリジンのサーバーに別サイトへのリクエストとして扱わせられる。
                     if name.eq_ignore_ascii_case("host") {
                         return fail("the Host header cannot be set".into());
                     }
@@ -100,12 +100,12 @@ impl Vm {
         Ok(http)
     }
 
-    /// 前回から頼まれた HTTP の要求（ホストが別のスレッドで送る）。
+    /// 前回から要求された HTTP リクエスト（ホストが別スレッドで送信する）。
     pub fn take_requests(&self) -> Vec<(u64, net::Request)> {
         std::mem::take(&mut *self.shared.http.queued.borrow_mut())
     }
 
-    /// 要求 `id` の結果を渡して呼ぶ関数と引数（`{ status, headers, body }` か `{ error }`）。もう待っていなければ `None`。
+    /// リクエスト `id` の結果を渡して呼ぶ関数と引数（`{ status, headers, body }` か `{ error }`）。待機中でなければ `None`。
     pub fn response(
         &self,
         id: u64,
@@ -131,19 +131,19 @@ impl Vm {
     }
 }
 
-/// プラグインごとの、送っていて応答を待っている HTTP の要求の数（読み直しをまたいで数える）。
+/// プラグインごとの送信中・応答待ちの HTTP リクエスト数（リロードをまたいでカウントする）。
 #[derive(Default)]
 struct InFlight(HashMap<String, usize>);
 
 impl Global for InFlight {}
 
-/// プラグイン `key` が頼んだ HTTP の要求を、別のスレッドで送る。応答（か失敗）が来たら、頼んだ読み込みのまま動いていれば、
-/// 渡された関数を呼ぶ（読み直したり止めたりしたら呼ばない）。
+/// プラグイン `key` が要求した HTTP リクエストを別スレッドで送信する。応答（または失敗）が届いたら、要求元の読み込みが
+/// そのまま動いていれば渡された関数を呼ぶ（リロードや停止をした場合は呼ばない）。
 pub(crate) fn dispatch(key: &str, cx: &mut App) {
     let found = cx.try_global::<Plugins>().and_then(|plugins| {
         let plugin = plugins.list.iter().find(|p| p.key() == key)?;
         let requests = plugin.vm.as_ref()?.take_requests();
-        // 送る直前に、今の許可を確かめる（ほかの nyaw が許可を取り消し、読み直す前の VM が頼んだ要求は送らない）。
+        // 送信直前に現在の許可を確認する（他の nyaw が許可を取り消し、リロード前の VM が要求したものは送らない）。
         let allowed = may_connect(plugin, plugins);
         Some((requests, plugin.generation, allowed))
     });
@@ -151,7 +151,7 @@ pub(crate) fn dispatch(key: &str, cx: &mut App) {
         return;
     };
     for (id, request) in requests {
-        // 同時に送れる数は、読み直しをまたいでプラグインごとに数える（古い読み込みの通信も、終わるまで数に入れる）。
+        // 同時送信数はリロードをまたいでプラグインごとにカウントする（古い読み込みの通信も完了まで含める）。
         let busy = cx
             .default_global::<InFlight>()
             .0
@@ -166,8 +166,8 @@ pub(crate) fn dispatch(key: &str, cx: &mut App) {
             None
         };
         if let Some(reason) = refused {
-            // 断った失敗も、この呼び出しの中では渡さない（渡した関数がすぐ頼み直すと、同じ呼び出しの中で送る処理に
-            // 戻り続けるため）。少し待ってから、ほかの応答と同じく、頼んだ読み込みのまま動いているときに渡す。
+            // 拒否した失敗もこの呼び出しの中では渡さない（コールバックが即座に再要求すると、同じ呼び出しの中で送信処理に
+            // 戻り続けるため）。少し待ってから、他の応答と同様に要求元の読み込みが動作中であれば渡す。
             let owner = key.to_string();
             cx.spawn(async move |cx| {
                 cx.background_executor().timer(REFUSED_DELAY).await;

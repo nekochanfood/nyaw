@@ -1,4 +1,4 @@
-//! 表示されたキーをレーザーまたは novr ポインタで押下し、入力欄への文字入力を検証する。
+//! 表示されたキーをレーザーまたは novr ポインターで押下し、入力欄への文字入力を検証する。
 use gpui::Context;
 use kernel::subsystems::keyboard::{self, Database, KeyboardType, Layout};
 use preferences::{KeyboardForm, LanguageKeyboard};
@@ -220,7 +220,7 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
         let commit = commit.into();
         let update = Update {
             session,
-            // これまでの依頼の結果をすべて返したことにする。
+            // これまでの要求の結果をすべて返したことにする。
             serial: Some(u64::MAX),
             commit,
             state,
@@ -264,7 +264,7 @@ fn candidates_are_picked_from_the_bar_above_the_keys(cx: &mut gpui::TestAppConte
     assert_eq!(key, closed);
     assert_eq!(kit.kernel.panel(1).open_top, 0.);
 
-    // 広げると、続きを 1 度だけ頼む。
+    // 広げると、続きを1度だけ要求する。
     kit.click("candidates-toggle").settle();
     let asked: Vec<_> = commands.try_iter().collect();
     assert_eq!(asked, [Command::More]);
@@ -395,7 +395,7 @@ fn the_os_keyboard_converts_into_the_os_field(cx: &mut gpui::TestAppContext) {
     assert_eq!(left, [desktop::Command::Disconnect]);
 }
 
-/// エンジンが起動して最初に応答するまで待つ時間。エンジンの起動の上限（30 秒）と、応答を待つ上限（5 秒）を足したもの。
+/// エンジンが起動して最初に応答するまで待つ時間。エンジンの起動上限（30秒）と応答待ちの上限（5秒）を足した値。
 const STARTING: std::time::Duration = std::time::Duration::from_secs(35);
 /// 起動した後の変換を待つ時間。
 const RUNNING: std::time::Duration = std::time::Duration::from_secs(5);
@@ -422,7 +422,7 @@ fn wait(
     panic!("expected {done:?}, got {typed:?}");
 }
 
-/// 送った打鍵の結果がすべて届き（待っている間は、押しても選ばない）、候補欄が出そろうのを待つ。候補欄のパネルを選んで返る。
+/// 送信したキー入力の結果がすべて届き（待っている間は、押しても選択しない）、候補欄がそろうのを待つ。候補欄のパネルを選択して返す。
 fn settle_candidates(kit: &mut impl Driver<KeyboardTest>) {
     let deadline = std::time::Instant::now() + RUNNING;
     while kit.app(|cx| ui::keyboard::awaiting(cx)) {
@@ -445,8 +445,8 @@ fn settle_candidates(kit: &mut impl Driver<KeyboardTest>) {
 fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
     use kernel::subsystems::ime::Ime;
     keyboard::shared().as_ref().unwrap();
-    // 学習した内容を消すので、利用者の保存先は使わない。試験の終わりに消すよう、`kit` より先に宣言する（後にドロップ
-    // され、エンジンが終了してから消える）。
+    // 学習した内容を消すため、ユーザーの保存先は使わない。テスト終了時に消すよう、`kit` より先に宣言する（後にドロップ
+    // され、エンジン終了後に消える）。
     let learned = Learned::new();
     let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
     kit.kernel.set_ime(Ime::start_in(learned.0.clone()));
@@ -478,8 +478,8 @@ fn the_real_engine_converts_what_the_keys_type(cx: &mut gpui::TestAppContext) {
     wait(&mut kit, "日本語\nあ", true, STARTING);
 }
 
-/// 実際の変換エンジンが学習と設定（登録した単語など）を置く、この試験だけが使う新しいフォルダー。ドロップすると消す。
-/// 利用者やほかの実行の学習と辞書を変えず、並べて走る試験とも保存先のロック（`ime/lock`）を取り合わない。
+/// 実際の変換エンジンが学習と設定（登録した単語など）を置く、このテスト専用の新しいディレクトリー。ドロップすると削除する。
+/// ユーザーや他の実行の学習と辞書を変えず、並列テストとも保存先のロック（`ime/lock`）を取り合わない。
 struct Learned(std::path::PathBuf);
 
 impl Learned {
@@ -489,7 +489,7 @@ impl Learned {
             .unwrap()
             .as_nanos();
         let name = format!("ime-scenario-{}-{nanos}", std::process::id());
-        // 作れたときだけ片付けを任せる（先にあったフォルダーは、この試験のものではない）。
+        // 作成できたときだけクリーンアップを任せる（先にあったディレクトリーは、このテストのものではない）。
         let path = std::env::temp_dir().join(name);
         std::fs::create_dir(&path).unwrap();
         Self(path)
@@ -539,7 +539,7 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
     kit.click("candidate-0");
     wait(kit, "你好", false, RUNNING);
 
-    // 地球儀の一覧で韓国語に替えて、gksrmf。確定と改行が、1 回の Enter の結果として届く。
+    // 地球儀の一覧で韓国語に替えて、gksrmf。確定と改行が、1回の Enter の結果として届く。
     kit.app(|cx| preferences::edit_keyboards(cx, |k| k.select(1)));
     kit.step().step();
     for key in ["AC05", "AC08", "AC02", "AD04", "AB07", "AC04"] {
@@ -581,7 +581,7 @@ fn the_real_engines_of_other_languages_convert(kit: &mut impl Driver<KeyboardTes
         kit.app(|cx| ui::keyboard::engine_settings(pinyin, cx).cloned())
     });
     let settings = settings.expect("the settings did not arrive");
-    // 前から辞書にある単語は消さないので、数ではなく、登録した単語があるかを確かめる。
+    // 前から辞書にある単語は消さないので、数ではなく登録した単語があるかを確認する。
     let words = settings.dictionary.unwrap().words;
     assert!(
         words
@@ -601,12 +601,12 @@ on_every_runtime!(
     ui::install
 );
 
-/// 候補欄が出てから、候補を押せる所に落ち着くまで進めるフレーム数。
+/// 候補欄が出てから、候補を押せる状態に収束するまで進めるフレーム数。
 const CANDIDATES_SETTLE: usize = 60;
 
 /// 変換エンジンの機能を使い切って、決めた文章を打ち終えるシナリオ。日本語と韓国語は、Windows の同梱エンジンと
 /// Linux の fcitx5 のどちらでも同じ操作で打てる。キーボードのキーと候補欄を
-/// 押すだけで操作し、途中の変換の状態（文節、変換の対象、選んでいる候補、カーソル）も確かめる。
+/// 押すだけで操作し、途中の変換状態（文節、変換対象、選択中の候補、カーソル）も確認する。
 mod sentences {
     use super::*;
     use kernel::subsystems::ime::Ime;
@@ -627,8 +627,8 @@ mod sentences {
         panic!("no key for {c:?}")
     }
 
-    /// キー `keys`（`key-` を除いた名前）を順に押し、結果がすべて届くまで待つ。最初の打鍵はエンジンを起動するので、
-    /// `within` に起動の時間を含める。
+    /// キー `keys`（`key-` を除いた名前）を順に押し、結果がすべて届くまで待つ。最初のキー入力はエンジンを起動するため、
+    /// `within` に起動時間を含める。
     fn press(
         kit: &mut impl Driver<KeyboardTest>,
         keys: &[&'static str],
@@ -693,7 +693,7 @@ mod sentences {
     /// 候補欄を広げて、候補 `text` を押す。
     fn pick(kit: &mut impl Driver<KeyboardTest>, text: &str) {
         let state = state(kit);
-        // Linux の mozc は、候補の後ろに説明（` [全]` など）を付ける。
+        // Linux の Mozc は、候補の後ろに説明（` [全]` など）を付ける。
         let same = |c: &String| c.split(' ').next() == Some(text);
         let i = state.candidates.iter().position(same);
         let i = i.unwrap_or_else(|| panic!("{text:?} is not in {:?}", state.candidates));
@@ -716,12 +716,12 @@ mod sentences {
         learned
     }
 
-    /// 日本語（Mozc、日本語配列）: 「今日は良い天気ですね。nyawでネコと感情。」
+    /// 日本語（Mozc、日本語配列）: 「今日は良い天気ですね。nyaw でネコと感情。」
     ///
     /// 変換前のカーソル移動、文節の伸縮と移動、スペースでの候補送りと ↑ での戻り、半角/全角での直接入力との切り替え、
     /// F6 から F10 での字種の変換、Esc での変換の取り消し、Backspace、Tab での予測変換、候補欄からの選択を使う。
     ///
-    /// Linux の mozc は学習をデスクトップと共有するので、前の学習で候補の順が変わり得る。実行するたびに新しい
+    /// Linux の Mozc は学習をデスクトップと共有するため、前の学習で候補の順が変わり得る。実行するたびに新しい
     /// `XDG_CONFIG_HOME` を渡し、動いている `mozc_server` は止めておく。
     fn japanese_sentence_with_every_mozc_operation(kit: &mut impl Driver<KeyboardTest>) {
         let learned = start(
@@ -745,15 +745,15 @@ mod sentences {
         // スペースで変換すると、先頭の文節が変換の対象になる。Shift と ← → で、対象の文節を縮めて戻す。
         press(kit, &["SPCE"], RUNNING);
         assert_eq!(shown(kit), "[今日は]|いい天気ですね");
-        // 変換しただけでは、候補の一覧を開かない（Linux の mozc は、開くまで候補も送らない）。
+        // 変換しただけでは、候補の一覧を開かない（Linux の Mozc は、開くまで候補も送らない）。
         assert_eq!(state(kit).selected, cfg!(windows).then_some(0));
         assert!(!state(kit).listing);
         press(kit, &["LFSH", "LEFT"], RUNNING);
-        // 残りの区切り方は、mozc の版で異なる。
+        // 残りの区切り方は、Mozc のバージョンで異なる。
         assert!(shown(kit).starts_with("[今日]|は"), "{}", shown(kit));
         press(kit, &["LFSH", "RGHT"], RUNNING);
         assert_eq!(shown(kit), "[今日は]|いい天気ですね");
-        // → で次の文節へ移り、スペースを押すたびに次の候補へ進む。↑ で 1 つ戻る。
+        // → で次の文節へ移り、スペースを押すたびに次の候補へ進む。↑ で1つ戻る。
         press(kit, &["RGHT"], RUNNING);
         assert_eq!(shown(kit), "今日は|[いい天気ですね]");
         press(kit, &["SPCE"], RUNNING);
@@ -802,7 +802,7 @@ mod sentences {
         press(kit, &["FK07", "RTRN"], RUNNING);
         wait(kit, "今日は良い天気ですね。nyawでネコ", false, RUNNING);
 
-        // 変換した字を Esc で 2 回取り消すと、何も入らない。
+        // 変換した字を Esc で2回取り消すと、何も入らない。
         type_text(kit, "aiueo", RUNNING);
         press(kit, &["SPCE", "ESC", "ESC"], RUNNING);
         assert_eq!(shown(kit), "");
@@ -967,9 +967,9 @@ mod sentences {
         ui::install
     );
 
-    /// 韓国語（libhangul の 2 ボル式）: 「한글 韓國語」
+    /// 韓国語（`libhangul` の2ボル式）: 「한글 韓國語」
     ///
-    /// 字母を音節に組み立てる、Backspace で字母 1 つずつ戻す、次の音節を打つと前の音節が確定する、F9（漢字のキー）で
+    /// 字母を音節に組み立てる、Backspace で字母1つずつ戻す、次の音節を打つと前の音節が確定する、F9（漢字のキー）で
     /// 音節を漢字にする、Esc で漢字の候補を閉じる、を使う。
     fn korean_sentence_with_every_hangul_operation(kit: &mut impl Driver<KeyboardTest>) {
         let learned = start(
@@ -1002,7 +1002,7 @@ mod sentences {
         if cfg!(windows) {
             assert_eq!(shown(kit), "한");
         } else {
-            // エンジンが使わなかった Esc は、試験用の入力欄にはその字のまま入る。
+            // エンジンが使わなかった Esc は、テスト用の入力欄にはその文字のまま入る。
             wait(kit, "한글 한\u{1b}", false, RUNNING);
             press(kit, &["BKSP", "BKSP"], RUNNING);
             wait(kit, "한글 ", false, RUNNING);
@@ -1073,7 +1073,7 @@ fn settings_adds_moves_and_removes_keyboards(cx: &mut gpui::TestAppContext) {
         .click("settings-keyboard")
         .click("settings-keyboards")
         .settle();
-    // 最後の 1 つには、操作のメニューが無い。
+    // 最後の1つには、操作のメニューが無い。
     assert!(kit.try_bounds("keyboard-row-0").is_some());
     assert!(kit.try_bounds("keyboard-menu-0").is_none());
 
@@ -1135,7 +1135,7 @@ fn settings_reorders_the_keyboards_by_dragging<K: Driver<Settings>>(kit: &mut K)
     assert_eq!(list(kit), [de.clone(), jp.clone(), us.clone()]);
     kit.down("keyboard-list-handle-0").step().up().settle();
     assert_eq!(list(kit), [de.clone(), jp.clone(), us.clone()]);
-    // 掴んでいる間に（描き直す前に）ほかの操作で並びが替わったら、離しても古い位置の行を動かさない。
+    // グラブ中に（再描画前に）他の操作で並びが替わったら、離しても古い位置の行を動かさない。
     kit.down("keyboard-list-handle-0")
         .step()
         .hover("keyboard-add")
@@ -1167,7 +1167,7 @@ fn settings_reorders_the_keyboards_by_holding_a_row<K: Driver<Settings>>(kit: &m
     let hold = |kit: &mut K, selector| {
         kit.down(selector).step();
         std::thread::sleep(design::components::REORDER_HOLD + std::time::Duration::from_millis(50));
-        // 本番のフレームループは長押しの時刻に描き直す。テストのキットは時刻で描き直さないので、代わりに描き直す。
+        // 本番のフレームループは長押しの時刻に再描画する。テストキットは時刻で再描画しないため、代わりに再描画する。
         kit.app(|cx| cx.refresh_windows());
         kit.step().step();
     };
@@ -1223,7 +1223,7 @@ fn touch_grabs_the_keyboard_handle_at_once(cx: &mut gpui::TestAppContext) {
     );
 }
 
-/// タッチ操作で行を長押しすると、押下になった時点で掴む（長押しを 2 回待たない。待ち終えてすぐ動かしても並べ替わる）。
+/// タッチ操作で行を長押しすると、押下になった時点でグラブする（長押しを2回待たない。待ち終えてすぐ動かしても並べ替わる）。
 #[gpui::test]
 fn touch_grabs_a_held_keyboard_row_without_waiting_again(cx: &mut gpui::TestAppContext) {
     keyboard::shared().as_ref().unwrap();
@@ -1251,7 +1251,7 @@ fn touch_grabs_a_held_keyboard_row_without_waiting_again(cx: &mut gpui::TestAppC
     );
 }
 
-/// デスクトップの入力メソッドに登録してあるキーボードを、推奨言語に並べ、1 回押すだけで足せる。使えないエンジンは出さない。
+/// デスクトップの入力メソッドに登録してあるキーボードを推奨言語に並べ、1回押すだけで追加できる。使えないエンジンは出さない。
 #[gpui::test]
 fn settings_offers_the_keyboards_of_the_desktop(cx: &mut gpui::TestAppContext) {
     use kernel::subsystems::ime::{Engine, Event, Ime, Registered};
@@ -1358,7 +1358,7 @@ fn settings_clears_the_learned_words_after_a_confirmation(cx: &mut gpui::TestApp
         let asked = commands.try_iter().any(|c| c == Command::Forget);
         assert_eq!(asked, forgotten, "{button}");
     }
-    // 消せなければ、押しなおせるボタンの下で知らせる。
+    // 消せなければ、再試行できるボタンの下に通知を表示する。
     kit.panel(0).settle();
     assert!(kit.try_bounds("keyboard-forget-failed").is_none());
     events.send(Event::Forgot { failed: true }).unwrap();
@@ -1466,7 +1466,7 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     kit.click("engine-option-full_shape");
     assert_eq!(edited(&mut *kit), [set("full_shape", OFF)]);
     answer(&mut *kit, &|s| s.options[0].value = OFF.into());
-    // 結果を待つ間にもう一度押すと、頼んだ値から次の値を決める（同じ値を 2 回送らない）。
+    // 結果を待つ間にもう一度押すと、要求した値から次の値を決める（同じ値を2回送らない）。
     kit.click("engine-option-full_shape");
     assert_eq!(edited(&mut *kit), [set("full_shape", ON)]);
     kit.click("engine-option-full_shape");
@@ -1530,11 +1530,11 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     assert_eq!(edited(&mut *kit), []);
     kit.click("engine-word-remove-0");
     assert_eq!(edited(&mut *kit), [Edit::Remove(word.clone())]);
-    // 保存できなければ知らせる。
+    // 保存できなければ通知する。
     assert!(kit.try_bounds("engine-failed").is_none());
     answer(&mut *kit, &|s| s.failed = true);
     assert!(kit.try_bounds("engine-failed").is_some());
-    // 削除し直して保存できたが、エンジンを起動し直せなかったことは、保存の失敗とは分けて知らせる。
+    // 削除し直して保存できたがエンジンを再起動できなかったことは、保存の失敗とは分けて通知する。
     kit.click("engine-word-remove-0");
     assert_eq!(edited(&mut *kit), [Edit::Remove(word)]);
     answer(&mut *kit, &|s| {
@@ -1546,7 +1546,7 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     assert!(kit.try_bounds("engine-word-0").is_none());
     kit.click("settings-back").settle();
 
-    // 学習した内容は、確かめてから消す。
+    // 学習した内容は、確認してから消す。
     kit.click("engine-forget").step();
     assert_eq!(edited(&mut *kit), []);
     let confirm = kit.find("confirm-ok").unwrap();

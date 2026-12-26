@@ -1,13 +1,13 @@
-//! Layer 5 横断: アプリケーションプロファイラ。`--profile` で起動した場合のみ動作し、通常時は存在しない。
+//! `Layer 5` 横断: アプリケーションプロファイラー。`--profile` で起動した場合のみ動作し、通常時は存在しない。
 //! UI 層のフレームループが段階ごとの所要時間を [`Profiler::record`] に渡し、本モジュールで
 //! 1. 直近 [`CAPACITY`] フレームを保持して OS ウィンドウ（[`ProfilerView`]）にグラフと数値で表示し、
-//! 2. 1 フレーム 1 行の CSV（[`CSV_HEADER`]）にダンプする（pandas / Excel / gnuplot 等でそのまま読み込み可能）。
+//! 2. 1フレーム1行の CSV（[`CSV_HEADER`]）にダンプする（`pandas` / Excel / `gnuplot` 等でそのまま読み込み可能）。
 //!
 //! CPU / GPU の区分（GPUI は GPU タイマーを公開していないため、同期待ち段階の実時間で計測する）:
 //! - CPU = `input`（入力の配送とパネル操作の反映）+ `draw`（GPUI のレイアウトとシーン構築）+ `overlay`（オーバーレイ層）
-//! - GPU = `render`（GPU 描画と CPU への読み戻し）+ `upload`（VR ランタイムへのテクスチャ転送）
+//! - GPU = `render`（GPU 描画と CPU へのリードバック）+ `upload`（VR ランタイムへのテクスチャー転送）
 //!   + `compositor`（novr エミュレーターの合成と表示）
-//! - `wait` = 次フレームまでの待機（VR では vsync、novr ではエミュレーターの周期）。アイドル時間。
+//! - `wait` = 次フレームまでの待機（VR では VSync、novr ではエミュレーターの周期）。アイドル時間。
 
 use std::{
     collections::VecDeque,
@@ -22,16 +22,16 @@ use gpui::{
 
 /// 保持してグラフに表示するフレーム数。
 pub const CAPACITY: usize = 900;
-/// グラフの 1 列の幅（px）。この幅に収まるフレームは平均して 1 本にまとめて描画する。
+/// グラフの1列の幅（px）。この幅に収まるフレームは平均して1本にまとめて描画する。
 const COLUMN_PX: f32 = 2.0;
 /// 統計値（平均・p99 など）を算出する直近のフレーム数。
 pub const WINDOW: usize = 90;
-/// フレーム予算（1 フレームの目標時間）のこの倍を超えたフレームをドロップと判定する。
+/// フレーム予算（1フレームの目標時間）のこの倍を超えたフレームをドロップと判定する。
 pub const DROP_FACTOR: f64 = 1.5;
 /// CSV の列定義。時間はすべてミリ秒単位。`t_ms` は計測開始からの経過時間。
 pub const CSV_HEADER: &str = "frame,t_ms,interval_ms,wait_ms,input_ms,draw_ms,render_ms,upload_ms,profiler_ms,overlay_ms,compositor_ms,cpu_ms,gpu_ms,budget_ms,dropped";
 
-/// 1 フレームの各段階の所要時間。
+/// 1フレームの各段階の所要時間。
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct Stages {
     pub wait: Duration,
@@ -39,11 +39,11 @@ pub struct Stages {
     pub draw: Duration,
     pub render: Duration,
     pub upload: Duration,
-    /// プロファイラウィンドウ自身の描画（render + paint）。待機中に main スレッドで実行されるため wait から差し引く。
+    /// プロファイラーウィンドウ自身の描画（render + paint）。待機中に main スレッドで実行されるため wait から差し引く。
     pub profiler: Duration,
-    /// オーバーレイ層（追従・ヒットテスト・ポインタ配置・アニメーション）。
+    /// オーバーレイ層（追従・交差判定・ポインター配置・アニメーション）。
     pub overlay: Duration,
-    /// ランタイムがこのスレッドで合成・表示に費やした時間（novr エミュレーター。VR ランタイムでは 0）。
+    /// ランタイムがこのスレッドで合成・表示に費やした時間（novr エミュレーター。VR ランタイムでは0）。
     pub compositor: Duration,
 }
 
@@ -118,12 +118,12 @@ pub struct Summary {
 pub struct Profiler {
     start: Instant,
     last: Option<Instant>,
-    /// 既知のフレーム予算（novr のタイマー周期）。`None` の場合は間隔から推定する（VR では vsync で決定される）。
+    /// 既知のフレーム予算（novr のタイマー周期）。`None` の場合は間隔から推定する（VR では VSync で決定される）。
     budget: Option<Duration>,
     samples: VecDeque<Sample>,
     frames: u64,
     dropped: u64,
-    /// 前回の `record` 以降にプロファイラウィンドウの描画に費やした時間。
+    /// 前回の `record` 以降にプロファイラーウィンドウの描画に費やした時間。
     self_time: Duration,
     out: Option<Box<dyn Write>>,
 }
@@ -131,7 +131,7 @@ pub struct Profiler {
 impl gpui::Global for Profiler {}
 
 impl Profiler {
-    /// `out` が指定されていれば CSV ヘッダーを書き出し、以降 1 フレーム 1 行ずつ書き込む。予算は間隔から推定する。
+    /// `out` が指定されていれば CSV ヘッダーを書き出し、以降1フレーム1行ずつ書き込む。予算は間隔から推定する。
     pub fn new(out: Option<Box<dyn Write>>) -> io::Result<Self> {
         let mut out = out;
         if let Some(w) = out.as_mut() {
@@ -150,14 +150,14 @@ impl Profiler {
         })
     }
 
-    /// フレーム予算（1 フレームの目標時間）が既知の場合（novr のタイマー周期）に指定する。
+    /// フレーム予算（1フレームの目標時間）が既知の場合（novr のタイマー周期）に指定する。
     pub fn with_budget(mut self, budget: Duration) -> Self {
         self.budget = Some(budget);
         self
     }
 
     /// フレーム終了時（`now`）に呼び出す。初回は間隔が不明なため段階の合計を間隔とする。
-    /// プロファイラウィンドウの描画時間を加算する。次の `record` で `Stages::profiler` に計上され、wait から差し引かれる。
+    /// プロファイラーウィンドウの描画時間を加算する。次の `record` で `Stages::profiler` に計上され、wait から差し引かれる。
     pub fn add_self_time(&mut self, d: Duration) {
         self.self_time += d;
     }
@@ -196,8 +196,8 @@ impl Profiler {
         }
     }
 
-    /// 1 フレームの目標時間。既知でなければ保持中の間隔の下位 10 パーセンタイル（= vsync 周期）で推定する。
-    // ponytail: 恒常的に vsync に間に合わない場合、推定値が膨張しドロップを過小計上する。必要なら VrBackend に表示周波数を追加する。
+    /// 1フレームの目標時間。既知でなければ保持中の間隔の下位10パーセンタイル（= VSync 周期）で推定する。
+    // ponytail: 恒常的に VSync に間に合わない場合、推定値が膨張しドロップを過小計上する。必要なら `VrBackend` に表示周波数を追加する。
     pub fn budget(&self) -> Duration {
         self.budget.unwrap_or_else(|| {
             let v: Vec<Duration> = self.samples.iter().map(|s| s.interval).collect();
@@ -263,7 +263,7 @@ const DIM: u32 = 0x8a8f9c;
 const BUDGET: u32 = 0xf2b134;
 const DROP: u32 = 0xe5484d;
 
-/// グラフの 1 積み上げ層。
+/// グラフの1積み上げ層。
 struct Layer {
     name: &'static str,
     color: u32,
@@ -320,7 +320,7 @@ fn ms(d: Duration) -> String {
     format!("{:.2} ms", d.as_secs_f64() * 1e3)
 }
 
-/// プロファイラウィンドウ。フレームループが毎フレーム再描画を要求する。
+/// プロファイラーウィンドウ。フレームループが毎フレーム再描画を要求する。
 #[derive(Default)]
 pub struct ProfilerView;
 
@@ -385,7 +385,7 @@ impl Render for ProfilerView {
     }
 }
 
-/// 積み上げ棒グラフ（1 フレーム 1 本、右端が最新）と凡例。縦軸はフレーム予算の 2 倍まで。
+/// 積み上げ棒グラフ（1フレーム1本、右端が最新）と凡例。縦軸はフレーム予算の2倍まで。
 fn chart(
     title: &'static str,
     samples: &[Sample],
@@ -417,8 +417,8 @@ fn chart(
             for i in 1..4 {
                 hline(window, y_of(top * i as f64 / 4.0), rgb(GRID).into());
             }
-            // 1 フレーム 1 本だと幅 1px 未満の矩形が数千個になり描画負荷が高い。COLUMN_PX ごとの列に平均して集約する
-            // （ドロップは列内に 1 つでもあればマーカーを付ける）。最新が右端。
+            // 1フレーム1本だと幅 1px 未満の矩形が数千個になり描画負荷が高い。`COLUMN_PX` ごとの列に平均して集約する
+            // （ドロップは列内に1つでもあればマーカーを付ける）。最新が右端。
             let columns = (f32::from(b.size.width) / COLUMN_PX).floor().max(1.0) as usize;
             let per = CAPACITY.div_ceil(columns).max(1);
             let w = b.size.width / columns as f32;
@@ -544,7 +544,7 @@ mod tests {
         for at in [10, 20, 36, 50, 80] {
             p.record(p.start + MS * at, stages(8, 1, 1));
         }
-        // 間隔: 初回は段階の合計 10、以降 10, 16, 14, 30 → 15ms 超過は 16 と 30
+        // 間隔: 初回は段階の合計10、以降10, 16, 14, 30 → 15ms 超過は16と30
         let s = p.summary();
         assert_eq!((s.frames, s.dropped), (5, 2));
         assert_eq!(s.frame_max, 30 * MS);
@@ -565,7 +565,7 @@ mod tests {
         let mut p = Profiler::new(None).unwrap();
         let mut t = Instant::now();
         for i in 0..100 {
-            // ほとんど 11ms、たまに 2 周期分かかる
+            // ほとんど 11ms、たまに2周期分かかる
             t += if i % 10 == 9 { 22 * MS } else { 11 * MS };
             p.record(t, Stages::default());
         }

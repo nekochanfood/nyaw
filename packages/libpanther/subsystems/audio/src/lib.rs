@@ -1,8 +1,8 @@
 //! 音声サブシステム。OS の出力デバイス（cpal）・音声ファイルの読み込み・
 //! Steam Audio による空間音響（HRTF）の差異を抽象化する。
 //!
-//! 音は「スピーカー」（音源）から再生される。スピーカーは位置・向き・幅を持ち、モノラルなら中央の 1 点、
-//! ステレオなら幅の両端の 2 点から聞こえる。空間音響（`Speaker::spatial`）を無効にすると、位置に関係なくそのまま出力される。
+//! 音は「スピーカー」（音源）から再生される。スピーカーは位置・向き・幅を持ち、モノラルなら中央の1点、
+//! ステレオなら幅の両端の2点から聞こえる。空間音響（`Speaker::spatial`）を無効にすると、位置に関係なくそのまま出力される。
 //! 出力・ミキシング・空間音響処理は別スレッド（オーディオコールバック）で実行し、メインスレッドはコマンド送信のみで待機しない。
 
 mod mixer;
@@ -23,24 +23,24 @@ use std::sync::{Arc, Mutex};
 const COMMAND_QUEUE: usize = 512;
 /// 停止・除去のキューの上限。満杯のときは保持して再送する（落とすと、意図せず鳴り続ける）。
 const LIFECYCLE_QUEUE: usize = 64;
-/// デコードワーカーの数とキュー上限。1 音ごとにスレッドを作らない（連打してもスレッド数が増えない）。
+/// デコードワーカーの数とキュー上限。1音ごとにスレッドを作らない（連打してもスレッド数が増えない）。
 const DECODE_WORKERS: usize = 2;
 const DECODE_QUEUE: usize = 64;
 
-/// デコードワーカーへの依頼。完了は出力スレッドへの再生コマンドか、終了通知で返す。
+/// デコードワーカーへの要求。完了は出力スレッドへの再生コマンドか、終了通知で返す。
 struct DecodeJob {
     sound: Sound,
     pitch: f32,
     id: VoiceId,
     speaker: SpeakerId,
-    /// 依頼時点の設定。デコード完了後の再生に同梱する。
+    /// 要求時点の設定。デコード完了後の再生に同梱する。
     config: Option<(u64, Speaker)>,
     looping: bool,
     commands: SyncSender<Command>,
     done: Sender<Done>,
 }
 
-/// デコードワーカーを起動する。1 つも起動できなければ `None`。
+/// デコードワーカーを起動する。1つも起動できなければ `None`。
 fn spawn_decode_workers() -> Option<SyncSender<DecodeJob>> {
     let (tx, rx): (SyncSender<DecodeJob>, Receiver<DecodeJob>) = mpsc::sync_channel(DECODE_QUEUE);
     let rx = Arc::new(std::sync::Mutex::new(rx));
@@ -111,10 +111,10 @@ impl std::error::Error for Error {}
 /// 再生チャンネル数。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Channels {
-    /// 1ch。スピーカー中央の 1 点から再生する。
+    /// 1ch。スピーカー中央の1点から再生する。
     #[default]
     Mono,
-    /// 2ch。スピーカーの左端・右端の 2 点から再生する。
+    /// 2ch。スピーカーの左端・右端の2点から再生する。
     Stereo,
 }
 
@@ -144,7 +144,7 @@ impl Layout {
 #[derive(Clone)]
 pub struct Clip {
     samples: Arc<[f32]>,
-    /// 1 か 2。
+    /// 1か2。
     channels: u16,
     sample_rate: u32,
 }
@@ -173,7 +173,7 @@ impl Clip {
         })
     }
 
-    /// WAV ファイルを読み込む（整数 8〜32bit・浮動小数点 32bit 対応）。
+    /// WAV ファイルを読み込む（整数8〜32bit・浮動小数点32bit 対応）。
     pub fn from_wav(reader: impl std::io::Read) -> Result<Self, Error> {
         let err = |e: hound::Error| Error(e.to_string());
         let mut wav = hound::WavReader::new(reader).map_err(err)?;
@@ -319,7 +319,7 @@ impl Spatializer {
     }
 }
 
-/// メインスレッドから使用するエントリポイント。コマンドはチャンネル経由で出力スレッドへ送信し、待機しない。
+/// メインスレッドから使用するエントリーポイント。コマンドはチャンネル経由で出力スレッドへ送信し、待機しない。
 pub struct Engine {
     commands: SyncSender<Command>,
     done_tx: Sender<Done>,
@@ -334,7 +334,7 @@ pub struct Engine {
     offline: Option<Mixer>,
     /// ドロップすると出力スレッドが停止する。
     _stop: Option<Sender<()>>,
-    /// デコードワーカーへの依頼口。ドロップすると、キューを処理し終えてからワーカーが停止する。
+    /// デコードワーカーへの要求口。ドロップすると、キューを処理し終えてからワーカーが停止する。
     decode: Option<SyncSender<DecodeJob>>,
     /// 停止と除去の送信口。位置更新とは別のキューで、満杯でも落とさない。
     lifecycle: SyncSender<Lifecycle>,
@@ -696,7 +696,7 @@ mod device {
                 config,
                 move |out, _| {
                     let frames = out.len() / channels;
-                    // 最初の数回のみリサイズが発生する（デバイスのバッファサイズは一定）。
+                    // 最初の数回のみリサイズが発生する（デバイスのバッファーサイズは一定）。
                     stereo.resize(frames * 2, 0.0);
                     lock(&mixer).render(&mut stereo);
                     for (o, s) in out

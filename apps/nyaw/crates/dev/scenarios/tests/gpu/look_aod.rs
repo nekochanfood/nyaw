@@ -1,7 +1,7 @@
-//! 見た目の確認用: wrist の文字盤が AOD から通常の表示へ移る途中を、デザインごとに 5 段階（`awake` が 0・0.25・0.5・0.75・1）
-//! 並べて実 GPU で描画し、`target/tmp/look-aod-<テーマ>.bmp` に書き出す。1 行にデザインを 2 つ並べ、それぞれ左端が AOD。
+//! 見た目の確認用: `wrist` の文字盤が AOD から通常の表示へ移る途中を、デザインごとに5段階（`awake` が0・0.25・0.5・0.75・1）
+//! 並べて実 GPU で描画し、`target/tmp/look-aod-<テーマ>.bmp` に書き出す。1行にデザインを2つ並べ、それぞれ左端が AOD。
 //! 組み込みのデザインの後ろは、例のプラグインの文字盤（大きな数字と、図形で描く針と輪）。その後ろは、時刻で変わるもの
-//! （スカイの空の色と、ズームの数字の形）。一番下は、選ぶ画面と同じ並べ方で傾けたスカイ（空の色も一緒に傾くこと）。
+//! （スカイの空の色と、ズームの数字の形）。一番下は、選ぶ画面と同じ配置で傾けたスカイ（空の色も一緒に傾くこと）。
 //! AOD の地がどのテーマでも黒く、アクセントカラーが無いことを検査し、通常の表示の黒・白・アクセントカラーの面積の割合を出力する（配分の目安は
 //! wrist の AGENT.md。動きと見た目は画像を目視確認する）。
 
@@ -15,7 +15,7 @@ const STAGES: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 /// 文字盤の直径と間隔。
 const D: f32 = 160.0;
 const GAP: f32 = 8.0;
-/// 1 行に並べるデザインの数、デザインの数（組み込みの 10 個と、例のプラグインの文字盤）、時刻を変えた文字盤も含めた行の数。
+/// 1行に並べるデザインの数、デザインの数（組み込みの10個と、例のプラグインの文字盤）、時刻を変えた文字盤も含めた行の数。
 const ACROSS: usize = 2;
 const FACES: usize = 12;
 const ROWS: usize = 7;
@@ -78,7 +78,7 @@ impl Render for Stages {
     }
 }
 
-/// `column` 列 `row` 行の文字盤（円の中）で、黒・白・アクセントカラー（色味のある画素）が占める割合（%）。
+/// `column` 列 `row` 行の文字盤（円の中）で、黒・白・アクセントカラー（色味のあるピクセル）が占める割合（%）。
 fn shares(frame: &ui::Frame, column: usize, row: usize) -> [f32; 3] {
     // モニターの表示倍率の分だけ、画像は大きい。
     let k = frame.width as f32 / PX.0 as f32;
@@ -129,7 +129,7 @@ pub fn main() {
         cx.spawn(async move |cx| {
             for mode in [Mode::Dark, Mode::Light] {
                 cx.update(|cx| cx.set_global(design::Scheme::of(mode)));
-                // 読み戻しは 1 フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
+                // リードバックは1フレーム遅れのため、間隔を空けて複数回描画し、最後の画像を使用する。
                 let mut last = None;
                 for _ in 0..6 {
                     cx.background_executor()
@@ -152,7 +152,7 @@ pub fn main() {
     for (mode, frame) in shots {
         let name = format!("{mode:?}").to_lowercase();
         crate::look::save(&frame, &format!("target/tmp/look-aod-{name}.bmp"));
-        // AOD の文字盤の、縁に近い地の色（目盛りや文字の無い 7 時半の方向）。
+        // AOD の文字盤の、縁に近い背景色（目盛りや文字の無い7時半の方向）。
         for i in 0..FACES {
             let (column, row) = (i % ACROSS * STAGES.len(), i / ACROSS);
             let center = |i: usize| GAP + i as f32 * (D + GAP) + D / 2.0;

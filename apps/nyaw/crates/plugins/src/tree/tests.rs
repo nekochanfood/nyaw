@@ -1,7 +1,7 @@
 use super::*;
 use mlua::Lua;
 
-/// `code` が返す描画木を検査する（`nyaw.ui` と同じ部品の関数を使う）。
+/// `code` が返す UI ツリーを検査する（`nyaw.ui` と同じ要素生成関数を使う）。
 fn parse(code: &str) -> Result<Node, String> {
     parse_with(code, Node::parse)
 }
@@ -13,7 +13,7 @@ fn parse_with(code: &str, parse: fn(Value) -> Result<Node, String>) -> Result<No
     parse(lua.load(code).eval::<Value>().unwrap())
 }
 
-/// 文字盤の図形は文字盤でだけ使える。省いた値は既定（線は中心から縁まで、円弧は縁の 1 周、太さと半径は 4px、不透明）。
+/// 文字盤の図形は文字盤でのみ使用可能。省略値は既定（線は中心から縁まで、円弧は縁の1周、太さと半径は4px、不透明）。
 #[test]
 fn shapes_are_read_only_in_watch_faces() {
     let code = r#"return ui.layers {
@@ -81,7 +81,7 @@ fn shapes_are_read_only_in_watch_faces() {
     let nested = r#"return ui.column { ui.dot { radius = 6 } }"#;
     let nested = parse_with(nested, Node::parse_face).unwrap_err();
     assert!(nested.contains("placed directly in ui.layers"), "{nested}");
-    // 大きな値は、方向を 1 周の中へ、距離を半径の 4 倍までに、円弧の長さを 1 周までに収める。
+    // 大きな値は、方向を1周内へ、距離を半径の4倍までに、円弧の長さを1周までに収める。
     let huge = r#"return ui.layers {
         ui.hand { turn = 1e300 + 0.25, from = -1e300, to = 1e300 },
         ui.arc { from = 2.25, to = 1e300 },
@@ -308,7 +308,7 @@ fn limits_the_size_of_a_tree() {
     assert_eq!(deep.unwrap_err(), "ui elements nested deeper than 32");
     let long = parse("return ui.text(string.rep('x', 5000))");
     assert_eq!(long.unwrap_err(), "text: text is longer than 4096 bytes");
-    // 同じ文字列を使い回しても、合計で数える。
+    // 同じ文字列を再利用しても、合計でカウントする。
     let shared = parse(
         "local s = string.rep('x', 4000) local c = ui.column {} for i = 1, 100 do c[i] = ui.text(s) end return c",
     );
@@ -352,8 +352,8 @@ fn secret_inputs_show_dots() {
     assert_eq!(shown_text("", true), "");
 }
 
-/// 広げた画像は、縦横比の違う画像でも箱と同じ大きさで描く。画像の縦横比のまま箱より高く描くと、はみ出した下の角が
-/// 箱で四角く切られ、角丸が下の角にだけ効かない。
+/// 広げた画像は、縦横比の異なる画像でもコンテナと同じ大きさで描画する。画像の縦横比のままコンテナより高く描画すると、はみ出した下の角が
+/// コンテナで四角く切られ、角丸が下の角にだけ効かない。
 #[gpui::test]
 fn a_filling_image_fits_its_box_whatever_its_aspect(cx: &mut gpui::TestAppContext) {
     struct Page(Arc<RenderImage>);
@@ -371,7 +371,7 @@ fn a_filling_image_fits_its_box_whatever_its_aspect(cx: &mut gpui::TestAppContex
                 .child(element(node, &Theme::DARK, &crate::Inert, &images))
         }
     }
-    // 横長の窓に、正方形の画像を広げる。
+    // 横長のウィンドウに、正方形の画像を広げる。
     let square = ui::render_image(64, 64, vec![0; 64 * 64 * 4]).unwrap();
     let (_, cx) = cx.add_window_view(move |_, _| Page(square));
     cx.simulate_resize(gpui::size(px(400.0), px(200.0)));

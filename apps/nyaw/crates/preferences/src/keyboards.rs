@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::{State, Write};
 
-/// 一覧の 1 項目。言語とキーボードの種類、変換エンジンの組。
+/// 一覧の1項目。言語とキーボードの種類、変換エンジンのペア。
 #[derive(Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct LanguageKeyboard {
     /// 言語のコード（`ja`、`en`、`zh-Hans`）。
@@ -36,12 +36,12 @@ pub enum KeyboardForm {
 pub struct Keyboards {
     list: Vec<LanguageKeyboard>,
     selected: usize,
-    /// 読み取れない項目（新しい版で足した種類など）。使わずに、書き戻すときに残す。
+    /// 読み取れない項目（新しいバージョンで足した種類など）。使わずに、書き戻すときに残す。
     pub(crate) unknown: Vec<toml::Value>,
 }
 
 impl Keyboards {
-    /// 末尾に `list` を足した一覧。同じ項目は 1 つにする。
+    /// 末尾に `list` を足した一覧。同じ項目は1つにする。
     pub fn with(mut self, list: impl IntoIterator<Item = LanguageKeyboard>) -> Self {
         for keyboard in list {
             self.add(keyboard);
@@ -108,7 +108,7 @@ impl Keyboards {
         self.selected = i.min(self.list.len().saturating_sub(1));
     }
 
-    /// `i` 番目を外す。最後の 1 つは外さない（キーボードの無い状態を作らない）。選んでいる項目は変えず、選んでいるものを外したら
+    /// `i` 番目を外す。最後の1つは外さない（キーボードの無い状態を作らない）。選んでいる項目は変えず、選んでいるものを外したら
     /// その次を選ぶ。
     pub fn remove(&mut self, i: usize) {
         if self.list.len() > 1 && i < self.list.len() {

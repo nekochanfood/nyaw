@@ -38,7 +38,7 @@ fn ansi_iso_jis_rows_sizes_and_clusters_match_the_fixtures() {
                     x += width;
                 }
             }
-            // F キーの段は組の間を空けずに並び、どのキーも 1u（F12 の右端は 13u、その右の 2u はパネルのボタン）。
+            // F キーの段はグループの間を空けずに並び、どのキーも 1u（F12 の右端は 13u、その右の 2u はパネルのボタン）。
             let find = |name: &str| caps.iter().find(|k| k.name == name).unwrap();
             let (escape, f1, f12) = (find("ESC"), find("FK01"), find("FK12"));
             assert_eq!((escape.x, escape.y, escape.width), (0., 0., 1.));

@@ -3,7 +3,7 @@ use design::icons;
 
 const STEPS: usize = 4;
 
-/// ウィザードのテスト画面: ようこそ → ステップ 1 → ステップ 2 → 完了。`wizard-next` / `wizard-back` / `wizard-restart`。
+/// ウィザードのテスト画面: ようこそ → ステップ1 → ステップ2 → 完了。`wizard-next` / `wizard-back` / `wizard-restart`。
 /// 画面は `navigation` のスタック（右からスライドイン。長押し状態で右から左へ移動するとスワイプバック）。
 pub struct WizardTest {
     pub wizard: components::Wizard,

@@ -6,8 +6,8 @@ import { docIcon } from "@/docs/icons";
 import { defaultLocale, locales } from "@/i18n/config";
 
 /**
- * ドキュメントのページと目次。URL は `/<言語>/docs/…`。言語ごとのファイルはディレクトリで分ける。
- * 訳のないページは英語で代用せず、存在しないページとする（訳が揃っていることはテストが確かめる）
+ * ドキュメントのページと目次。URL は `/<言語>/docs/…`。言語ごとのファイルはディレクトリーで分ける。
+ * 訳のないページは英語で代用せず、存在しないページとする（訳が揃っていることはテストで検証する）
  */
 const config = {
   baseUrl: "/docs",
@@ -26,6 +26,6 @@ export const fixtureSource = e2eDocs && loader({ ...config, source: e2eDocs.toFu
 export const docsPagePaths = () =>
   source.getPages(defaultLocale).map((page) => page.url.slice(`/${defaultLocale}`.length));
 
-/** 言語のページの URL と本文のファイル（コレクションのパス）。ブラウザは、これで次のページを引く（pageIndex.ts） */
+/** 言語のページの URL と本文ファイル（コレクションのパス）。ブラウザーはこれで次のページを引く（pageIndex.ts） */
 export const docsPageFiles = (locale: string): Record<string, string> =>
   Object.fromEntries(source.getPages(locale).map((page) => [page.url, page.path]));

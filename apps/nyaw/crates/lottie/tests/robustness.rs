@@ -26,7 +26,7 @@ fn solid() -> Value {
     json!({"ty": 1, "ind": 1, "ip": 0, "op": 60, "st": 0, "sw": 40, "sh": 40, "sc": "#ff0000", "ks": {}})
 }
 
-/// 読み込んで、1 フレームを描く。スタックが標準の大きさ（2 MiB）のスレッドで行い、30 秒で終わらなければ失敗にする。
+/// 読み込んで、1フレームを描く。スタックが標準の大きさ（2 MiB）のスレッドで行い、30秒で終わらなければ失敗にする。
 fn play(file: Value) -> Result<Vec<u8>, String> {
     let (done, wait) = mpsc::channel();
     let thread = std::thread::Builder::new()
@@ -37,7 +37,7 @@ fn play(file: Value) -> Result<Vec<u8>, String> {
                     .map(|p| p.data().to_vec())
                     .unwrap_or_default()
             });
-            // 大きな JSON を片付ける時間は含めない
+            // 大きな JSON を解放する時間は含めない
             done.send(drawn.map_err(|e| match e {
                 Error::Unsupported(why) => format!("対応していない: {why}"),
                 other => other.to_string(),
@@ -94,7 +94,7 @@ fn multiplying_compositions_are_refused() {
     let plain = json!({});
     drawn(nested(6, 2, plain.clone()));
     refused(nested(40, 2, plain.clone()));
-    // 1 回ずつの参照は、上限の深さまで描ける
+    // 1回ずつの参照は、上限の深さまで描ける
     drawn(nested(95, 1, plain.clone()));
     drawn(nested(95, 1, json!({"ks": {"o": {"k": 99}}, "bm": 1})));
     drawn(nested(
@@ -103,7 +103,7 @@ fn multiplying_compositions_are_refused() {
         json!({"ef": [{"ty": 29, "ef": [{"v": {"k": 1}}]}]}),
     ));
     refused(nested(2_000, 1, plain));
-    // 画面からはみ出すグラデーションオーバーレイは、入れ子のたびに 2 回描く
+    // 画面からはみ出すグラデーションオーバーレイは、入れ子のたびに2回描く
     let shade =
         json!({"ty": 8, "o": {"k": 100}, "gf": {"p": 2, "k": {"k": [0, 1, 0, 0, 1, 0, 0, 1]}}});
     let shaded = json!({"sy": [shade], "ks": {"s": {"k": [110, 110, 100]}}});
@@ -149,7 +149,7 @@ fn long_chains_of_layers_are_bounded() {
     refused(chain(1_000, &matte));
     drawn(chain(300, &parent));
     refused(chain(20_000, &parent));
-    // 輪は、どこから始まっても見つける
+    // 循環は、どこから始まっても見つける
     let mut looped = chain(3_000, &parent);
     looped["layers"][2_999]["parent"] = json!(1_500);
     assert!(matches!(
@@ -273,7 +273,7 @@ fn long_texts_wrap_in_time() {
     assert!(play(file).is_ok());
 }
 
-/// 値を 1 か所ずつ壊したファイルは、断るか描くかのどちらかになり、落ちない。
+/// 値を1か所ずつ壊したファイルは、断るか描くかのどちらかになり、落ちない。
 #[test]
 fn damaged_files_never_panic() {
     let whole: Value = serde_json::from_str(include_str!("features.json")).unwrap();

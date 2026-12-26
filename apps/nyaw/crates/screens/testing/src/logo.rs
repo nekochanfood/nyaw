@@ -2,7 +2,7 @@ use super::*;
 use design::{Logo, Mode};
 
 /// ロゴの読み込みと、サイズごとの表示を確認する画面。
-/// 行は 16〜256 px（アイコンに埋め込むサイズ）、列はライト用・ダーク用（それぞれの背景色上に配置する）。
+/// 行は16〜256px（アイコンに埋め込むサイズ）、列はライト用・ダーク用（それぞれの背景色上に配置する）。
 #[derive(Default)]
 pub struct LogoTest {
     scroll: ScrollHandle,

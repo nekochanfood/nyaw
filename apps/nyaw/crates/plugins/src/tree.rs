@@ -1,5 +1,5 @@
-//! 描画木: プラグインの `render` が返すテーブルを検査して [`Node`] にし、`design` の部品で描く。
-//! プラグインの値は実行時には型が保証されないので、ここで種類・属性・大きさを確かめる。
+//! UI ツリー: プラグインの `render` が返すテーブルを検査して [`Node`] にし、`design` のコンポーネントで描画する。
+//! プラグインの値は実行時に型が保証されないため、ここで種類・属性・サイズを確認する。
 
 use std::sync::Arc;
 
@@ -12,10 +12,10 @@ use gpui::{
 };
 use mlua::{Function, Table, Value};
 
-/// 1 つの木の部品の数の上限と、入れ子の深さの上限。
+/// 1つのツリーの要素数上限と、入れ子の深さ上限。
 const MAX_NODES: usize = 2000;
 const MAX_DEPTH: usize = 32;
-/// 1 つの文字列の属性の長さの上限と、木の文字列の合計の上限（バイト）。
+/// 1つの文字列属性の長さ上限と、ツリーの文字列合計上限（バイト）。
 const MAX_STRING: usize = 4096;
 const MAX_BYTES: usize = 256 << 10;
 /// 大きさの属性（`width`、`size`）の上限（px）。
@@ -30,7 +30,7 @@ const DIM: u32 = 0x8c;
 /// `glass` のボタンを押したときなどに付く背景の濃さ。画像の上でも見えるよう、反対のテーマの色を使う。
 const GLASS_OPACITY: f32 = 0.125;
 
-/// 並べる部品の、横（`row`）または縦（`column`）と直交する向きの揃え方と、並べる向きの詰め方。
+/// 並べる要素の、横（`row`）または縦（`column`）と直交する向きの揃え方と、並べる向きの配置方法。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Align {
     Start,
@@ -127,7 +127,7 @@ pub enum Node {
         dim: bool,
         /// 画像が無いときに代わりに出すアイコン（省くと何も出さない）。
         fallback: Option<&'static design::Icon>,
-        /// 角の丸みと代わりのアイコンの大きさに掛ける倍率（文字盤を縮めて描くとき。ページでは 1）。
+        /// 角丸と代替アイコンのサイズに掛ける倍率（文字盤を縮小描画するとき。ページでは1）。
         scale: f32,
     },
     /// 進み具合のバー。`on_seek` があれば、押した位置（0..=1）を渡す。
@@ -164,7 +164,7 @@ pub enum Node {
         value: f32,
         on_change: Option<Function>,
     },
-    /// 文字の入力欄。値はプラグインが持ち、打つたびに新しい値を `on_change` に渡す（描き直すと、渡した値が出る）。
+    /// 文字の入力欄。値はプラグインが持ち、入力のたびに新しい値を `on_change` に渡す（再描画すると渡した値が出る）。
     Input {
         id: String,
         value: String,
@@ -175,7 +175,7 @@ pub enum Node {
         /// Enter を押したとき、今の値を渡す。
         on_submit: Option<Function>,
     },
-    /// 文字盤の図形（文字盤でだけ使える）。文字盤全体（`ui.layers` の中なら、その範囲）に重ねて描く。
+    /// 文字盤の図形（文字盤でのみ使用可能）。文字盤全体（`ui.layers` 内なら、その範囲）に重ねて描画する。
     Shape {
         shape: Shape,
         color: Color,
@@ -186,7 +186,7 @@ pub enum Node {
     },
 }
 
-/// 文字盤の図形（[`design::dial::Pen`] で描く）。方向は 12 時から時計回りの周の割合、中心からの距離は半径に対する割合、
+/// 文字盤の図形（[`design::dial::Pen`] で描画する）。方向は12時から時計回りの周の割合、中心からの距離は半径に対する割合、
 /// 太さと半径は文字盤の座標（400px 四方）での px。
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub enum Shape {
@@ -244,7 +244,7 @@ impl Color {
     }
 }
 
-/// プラグインが名前で選べるアイコン。ここに書いたものは `design` の icons/used.txt にも足す。
+/// プラグインが名前で選べるアイコン。ここに書いたものは `design` の `icons/used.txt` にも追加する。
 pub const ICONS: &[(&str, &design::Icon)] = &[
     ("app-window", &icons::APP_WINDOW),
     ("arrow-clockwise", &icons::ARROW_CLOCKWISE),
@@ -318,8 +318,8 @@ struct Parser {
     bytes: usize,
     /// 文字盤の木。操作を受け付ける部品と、大きさが決まっている部品（進み具合のバー）を拒む。
     face: bool,
-    /// 次に読む部品の親が、図形を置ける所か（文字盤の一番外か `ui.layers`）。図形は親いっぱいに重ねて描くので、
-    /// 子の大きさで大きさが決まる `ui.column` や `ui.row` の中では、文字盤を覆えない。
+    /// 次に読む要素の親が図形を置ける場所か（文字盤の最上位か `ui.layers`）。図形は親いっぱいに重ねて描画するため、
+    /// 子要素のサイズで大きさが決まる `ui.column` や `ui.row` の中では文字盤を覆えない。
     shapes_here: bool,
 }
 
@@ -489,7 +489,7 @@ impl Parser {
                     .unwrap_or(Color::NeutralText),
             },
             "hand" | "dot" | "arc" => {
-                // 方向は 1 周の中へ、距離は半径の 4 倍までに収める（大きな値は座標の計算で有限でなくなるため）。
+                // 方向は1周内へ、距離は半径の4倍までに収める（大きな値は座標計算で有限でなくなるため）。
                 let turn = |key: &str, or: f64| -> Result<f32, String> {
                     Ok(number(&t, key, k)?.unwrap_or(or).rem_euclid(1.0) as f32)
                 };
@@ -514,7 +514,7 @@ impl Parser {
                         radius: length(&t, "radius", k)?.unwrap_or(4.0),
                     },
                     _ => {
-                        // 円弧は始まりを 1 周の中へ、長さを 0〜1 周に収める。
+                        // 円弧は始点を1周内へ、長さを0〜1周に収める。
                         let from = number(&t, "from", k)?.unwrap_or(0.0);
                         let span = number(&t, "to", k)?.unwrap_or(1.0) - from;
                         let from = from.rem_euclid(1.0);
@@ -618,7 +618,7 @@ impl Parser {
         Ok(children)
     }
 
-    /// 文字列の属性。Rust に写す前に、1 つの長さと木の合計の長さを確かめる（同じ長い文字列を多くの部品で使い回せるため）。
+    /// 文字列の属性。Rust へコピーする前に、1要素の長さとツリー全体の合計長を確認する（同じ長い文字列を多数の要素で再利用できるため）。
     fn string(&mut self, t: &Table, key: &str, kind: &str) -> Result<Option<String>, String> {
         let s = match raw(t, key, kind)? {
             Value::Nil => return Ok(None),
@@ -705,7 +705,7 @@ fn number(t: &Table, key: &str, kind: &str) -> Result<Option<f64>, String> {
     Ok(Some(n))
 }
 
-/// 大きさの属性（px。0 から [`MAX_LENGTH`] に収める）。
+/// 大きさの属性（px。0から [`MAX_LENGTH`] に収める）。
 fn length(t: &Table, key: &str, kind: &str) -> Result<Option<f32>, String> {
     Ok(number(t, key, kind)?.map(|n| n.clamp(0.0, MAX_LENGTH) as f32))
 }
@@ -719,7 +719,7 @@ fn raw(t: &Table, key: &str, kind: &str) -> Result<Value, String> {
     t.raw_get(key).map_err(|e| format!("{kind}: {key}: {e}"))
 }
 
-/// 真偽の属性。真偽と nil だけを受け付ける（mlua の変換は、どの値も真偽にするため）。
+/// 真偽値の属性。真偽値と `nil` のみ受け付ける（`mlua` の変換はあらゆる値を真偽値にするため）。
 fn flag(t: &Table, key: &str, kind: &str) -> Result<bool, String> {
     match raw(t, key, kind)? {
         Value::Nil => Ok(false),
@@ -930,8 +930,8 @@ fn build(
                         .rounded(radius);
                     match size {
                         Some(s) => i.size(px(s)),
-                        // `img` は縦横比を画像のものにするため、`size_full` だけでは高さが幅から決まり、箱からはみ出す
-                        // （はみ出した下の角は箱で四角く切られ、角丸が見えない）。四辺を箱に合わせて大きさを決める。
+                        // `img` は画像の縦横比を維持するため、`size_full` だけでは高さが幅から決まりコンテナからはみ出す
+                        // （はみ出した下の角はコンテナで四角く切られ、角丸が見えない）。四辺をコンテナに合わせて大きさを決める。
                         None => i
                             .absolute()
                             .inset_0()
@@ -954,7 +954,7 @@ fn build(
                     .into_any_element(),
                 (None, None) => sized(div()).into_any_element(),
             };
-            // 広げた画像（`Cover`）は箱からはみ出して描かれるので、箱で切り抜く。
+            // 広げた画像（`Cover`）はコンテナからはみ出して描画されるため、コンテナでクリッピングする。
             sized(div().relative().overflow_hidden())
                 .child(picture)
                 .when(dim, |d| {

@@ -1,4 +1,4 @@
-//! 層を tiny-skia で描く。層のマスクと型（トラックマット）による切り抜きは、1 枚のマスクに掛け合わせて、描くときに渡す
+//! 層を tiny-skia で描く。層のマスクと型（トラックマット）による切り抜きは、1枚のマスクに掛け合わせて、描くときに渡す
 //! （層ごとに別の画像へ描いて重ねるより速い）。別の画像に描くのは、型の層と、まとめて透ける層や、合成の種類、エフェクト、
 //! スタイル、奥行きを持つ層だけ。
 
@@ -22,13 +22,13 @@ use crate::style::{self, Style};
 use crate::text::{Letter, Outline, Text};
 use crate::value::Prop;
 
-/// 1 回の線で分ける破線の数の上限。分けきれない数を書いた素材でも、止まるようにする。
+/// 1回の線で分ける破線の数の上限。分けきれない数を書いた素材でも、止まるようにする。
 const MOST_DASHES: f64 = 100_000.;
 
 /// シャッターの開いている間の設定。
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Shutter {
-    /// 開いている長さと、開き始め（どちらも 1 フレームを 360 度とした角度）。
+    /// 開いている長さと、開き始め（どちらも1フレームを360度とした角度）。
     pub(crate) angle: f64,
     pub(crate) phase: f64,
     /// 開いている間に描く回数。
@@ -243,7 +243,7 @@ fn isolated(
 ) -> Vec<Piece> {
     let this = &comp.layers[i];
     let times = moments(ctx, this, frame);
-    // 描く先の外にある中身も、にじんで入ってくるので、その分だけ広く描く。スタイルの長さは、合成の座標で書かれている
+    // 描く先の外にある内容も、にじんで入ってくるので、その分だけ広く描く。スタイルの長さは、合成の座標で書かれている
     let screen = Rect::new(0., 0., f64::from(ctx.width), f64::from(ctx.height));
     let most = screen.width().max(screen.height());
     let size = this.size.unwrap_or(comp.size);
@@ -359,15 +359,15 @@ fn shot(ctx: &Ctx, comp: &Comp, i: usize, frame: f64, m: Affine, base: Affine) -
     Some(pixmap)
 }
 
-/// `times` のどれかで、エフェクトを掛ける前の中身が描かれる範囲。`place` は時刻ごとの変形。
+/// `times` のどれかで、エフェクトを掛ける前の内容が描かれる範囲。`place` は時刻ごとの変形。
 fn extents(layer: &Layer, times: &[f64], place: &dyn Fn(f64) -> Affine) -> Option<Rect> {
     let all: Option<Vec<Rect>> = times.iter().map(|t| extent(layer, *t, place(*t))).collect();
     all?.into_iter().reduce(|a, b| a.union(b))
 }
 
-/// エフェクトを掛ける前の中身が描かれる範囲。`m` は層の座標から描く先の座標への変形。決められなければ `None`。
+/// エフェクトを掛ける前の内容が描かれる範囲。`m` は層の座標から描く先の座標への変形。決められなければ `None`。
 fn extent(layer: &Layer, frame: f64, m: Affine) -> Option<Rect> {
-    // マスクの線を描くエフェクトは、中身の外にも描く
+    // マスクの線を描くエフェクトは、内容の外にも描く
     if layer.effects.iter().any(|e| e.draws_masks()) {
         return None;
     }
@@ -444,7 +444,7 @@ fn projected(
     let Some(back) = projection.inverse() else {
         return Vec::new();
     };
-    // 画面に映る範囲を、層の座標で求める。視点の後ろまで続く面は、合成の 4 倍の広さまでで打ち切る
+    // 画面に映る範囲を、層の座標で求める。視点の後ろまで続く面は、合成の4倍の広さまでで打ち切る
     const GRID: u32 = 16;
     let far = 4. * w.max(h).max(1.);
     let limit = Rect::new(-far, -far, far, far);
@@ -489,7 +489,7 @@ fn projected(
     if seen.width() <= 0. || seen.height() <= 0. {
         return Vec::new();
     }
-    // 画面の 2 倍の細かさで描き、縮めながら写す
+    // 画面の2倍の細かさで描き、縮めながら写す
     let near = |p: Point| {
         let (a, b, c) = (
             projection.apply(p.x, p.y)?,
@@ -628,12 +628,12 @@ fn masks(ctx: &Ctx, layer: &Layer, frame: f64, m: Affine) -> Option<Mask> {
     Some(total)
 }
 
-/// 0〜255 を 0〜1 とみなした積。
+/// 0〜255を0〜1とみなした積。
 fn times(a: u8, b: u8) -> u8 {
     ((u16::from(a) * u16::from(b) + 127) / 255) as u8
 }
 
-/// 2 つの切り抜きを掛け合わせる（両方に入る範囲だけを残す）。
+/// 2つの切り抜きを掛け合わせる（両方に入る範囲だけを残す）。
 fn combine(a: Option<Mask>, b: Option<&Mask>) -> Option<Mask> {
     match (a, b) {
         (Some(mut a), Some(b)) => {
@@ -655,7 +655,7 @@ fn inner_frame(frame_rate: f64, frame: f64, start: f64, stretch: f64, remap: Opt
     }
 }
 
-/// 層の中身を、切り抜き `clip` を掛けて描く。`m` は層の座標から描く先の座標への変形。
+/// 層の内容を、切り抜き `clip` を掛けて描く。`m` は層の座標から描く先の座標への変形。
 fn draw(ctx: &Ctx, layer: &Layer, frame: f64, m: Affine, target: &mut Pixmap, clip: Option<&Mask>) {
     match &layer.kind {
         LayerKind::Shapes(items) => {
@@ -686,7 +686,7 @@ fn covers(edge: Rect, m: Affine, ctx: &Ctx) -> bool {
     }
     let back = m.inverse();
     let (w, h) = (f64::from(ctx.width), f64::from(ctx.height));
-    // 割り切れない拡大率の誤差は、画素の 1/100 まで許す
+    // 割り切れない拡大率の誤差は、ピクセルの1/100まで許す
     let edge = edge.inflate(0.01 / scene::scale(m), 0.01 / scene::scale(m));
     [(0., 0.), (w, 0.), (0., h), (w, h)]
         .iter()
@@ -706,7 +706,7 @@ fn picture_at(picture: &Picture, m: Affine, target: &mut Pixmap, clip: Option<&M
             (size.width - w * cover) / 2.,
             (size.height - h * cover) / 2.,
         )) * Affine::scale(cover);
-    // 半分より小さく縮めるときは、先に画素を平均しておく（飛び飛びの画素を拾わないように）
+    // 半分より小さく縮めるときは、先にピクセルを平均しておく（飛び飛びのピクセルを拾わないように）
     let every = (1. / scene::scale(fit).max(1e-3)).floor().min(w.min(h)) as u32;
     let small = (every > 1).then(|| picture.shrunk(every)).flatten();
     if small.is_some() {
@@ -738,7 +738,7 @@ fn picture_at(picture: &Picture, m: Affine, target: &mut Pixmap, clip: Option<&M
     }
 }
 
-/// 文字を 1 つずつ描く。
+/// 文字を1つずつ描く。
 fn letters(
     ctx: &Ctx,
     text: &Text,
@@ -770,7 +770,7 @@ fn letters(
     }
 }
 
-/// 1 文字の塗りと線。
+/// 1文字の塗りと線。
 pub(crate) fn glyph_scene(letter: &Letter, frame: f64, place: Affine, glyph: Affine) -> Scene {
     let mut scene = match &letter.outline {
         Outline::Items(items) => scene::build(items, frame, glyph),
@@ -938,7 +938,7 @@ fn paint_at(
     } else {
         Affine::IDENTITY
     };
-    // 拡大率が 0 の部品は、全部の点が重なる。端が butt の線は何も描かれず、tiny-skia は輪郭を作れないと警告するので足さない。
+    // 拡大率が0の部品は、全部の点が重なる。端が butt の線は何も描かれず、tiny-skia は輪郭を作れないと警告するので足さない。
     let butt = matches!(op.paint, scene::Paint::Stroke { cap: Cap::Butt, .. });
     let mut builder = PathBuilder::new();
     for p in op.paths.iter().map(|n| &paths[*n]) {
@@ -1001,7 +1001,7 @@ fn paint_at(
                     Join::Bevel => LineJoin::Bevel,
                 },
                 dash: dash.as_ref().and_then(|(lengths, offset)| {
-                    // 細かすぎる破線は、実線と見分けが付かず、分けきれない
+                    // 細かすぎる破線は、実線と判別が付かず、分けきれない
                     let turn: f64 = lengths.iter().sum::<f64>() * grown;
                     let long: f64 = (op.paths.iter()).map(|n| paths[*n].perimeter(1.)).sum();
                     if long / turn > MOST_DASHES {
@@ -1021,7 +1021,7 @@ fn paint_at(
     }
 }
 
-/// 円を円に写す変形（拡大率が縦横で同じで、歪みがない）。大きさを画素に丸めたときの、1% ほどの比のずれは同じとみなす。
+/// 円を円に写す変形（拡大率が縦横で同じで、歪みがない）。大きさをピクセルに丸めたときの、1%ほどの比のずれは同じとみなす。
 fn even(m: Affine) -> bool {
     const SLACK: f64 = 0.02;
     let [a, b, c, d, ..] = m.as_coeffs();
@@ -1034,7 +1034,7 @@ fn skia(m: Affine) -> Transform {
     Transform::from_row(a, b, c, d, e, f)
 }
 
-/// 塗る色。`transform` は、グラデーションの点の座標から描く先の座標への変形。描けないグラデーション（大きさが 0 の形など）は
+/// 塗る色。`transform` は、グラデーションの点の座標から描く先の座標への変形。描けないグラデーション（大きさが0の形など）は
 /// `None`。
 fn shader(brush: &Brush, transform: Affine) -> Option<Shader<'static>> {
     let color = |c: &[f64; 4]| {

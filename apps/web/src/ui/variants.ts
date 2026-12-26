@@ -1,6 +1,6 @@
 /*
-  見た目の variant をまとめる場所。同じクラスの組み合わせが 2 か所以上に出てきたら、ここに名前を付けて足す。
-  呼び出し側の className は最後に足すだけで、ここの値を上書きしない。配置や幅など、variant が持たない性質だけを渡す。
+  見た目の variant をまとめる場所。同じクラスの組み合わせが2か所以上に出てきたら、ここに名前を付けて追加する。
+  呼び出し側の `className` は末尾に追加するだけで、ここの値を上書きしない。配置や幅など variant が持たない性質だけを渡す。
 */
 
 export const cx = (...classes: (string | false | null | undefined)[]) =>
@@ -28,7 +28,7 @@ export const BUTTON_VARIANTS = {
    */
   onFrame: `hover:bg-neutral-text/8 data-popup-open:bg-neutral-text/8 ${FADE}`,
   /**
-   * 帯と同じ色の地に置く、通常の色のボタン。本文のカードの色で塗り、地から一段だけ浮かせる。ホバーで本文色を
+   * 帯と同色の背景に置く通常色のボタン。本文カードの色で塗り、背景から一段だけ浮かせる。ホバーで本文色を
    * 少し混ぜる
    */
   card: `bg-card hover:bg-[color-mix(in_oklab,var(--card),var(--neutral-text)_8%)] ${FADE}`,
@@ -47,7 +47,7 @@ export const BUTTON_SIZES = {
   iconXl: "size-[48px] md:size-[56px] inline-flex items-center justify-center",
   /** 文字のボタン（md、xl）のラベルは太字にする */
   md: "h-10 px-4 text-sm font-bold inline-flex items-center gap-2",
-  /** ランディングページの主役のボタン。md 未満は 1 段小さい（狭い画面で、2 つを横に並べるため） */
+  /** ランディングページの主ボタン。md 未満では1段小さくする（狭い画面で2つを横並びにするため） */
   xl: "h-12 px-6 text-base font-bold inline-flex items-center gap-2 md:h-14 md:px-8 md:text-lg",
 } as const;
 
@@ -100,15 +100,15 @@ export const menuItemClass =
   "flex w-full items-center gap-3 rounded-lg px-3 py-2 text-sm outline-none cursor-pointer transition-colors duration-(--duration-normal) data-highlighted:bg-control-on-background";
 
 /**
- * 文字と並べるアイコン。親は items-baseline にする。枠の中央にそろえると、フォントによって文字の描かれる
- * 高さが違い、上下にずれて見える。中心を文字のベースラインの 0.37em 上（漢字と大文字の中央あたり）に置く。
- * 上の負の余白は、文字より背の高いアイコンがベースラインを押し下げて、中身が下に寄るのを防ぐ
+ * テキストと並べるアイコン。親は `items-baseline` にする。枠の中央に揃えるとフォントによって文字の描画
+ * 高さが異なり上下にずれて見えるため、中心を文字ベースラインの0.37em 上（漢字と大文字の中央付近）に配置する。
+ * 上の負マージンは、文字より背の高いアイコンがベースラインを押し下げてコンテンツが下に寄るのを防ぐ
  */
 export const textIconClass = "-mt-1.5 self-baseline translate-y-[calc(50%-0.37em)]";
 
 /**
- * 段落の飾りのアイコン（About ページ）。ビジョンのロゴ（about/Platforms.tsx）と同じ高さと色にする。Phosphor の
- * アイコンは 256 の枠に余白を持つので、viewBox を形の外枠に合わせ、幅はその縦横比（aspect-*）で決める
+ * 段落の装飾アイコン（About ページ）。ビジョンのロゴ（`about/Platforms.tsx`）と同じ高さと色にする。Phosphor の
+ * アイコンは256の枠内に余白を持つため、`viewBox` を図形の外枠に合わせ、幅はその縦横比（`aspect-*`）で決める
  */
 export const decorIconClass = "block h-6 w-auto text-neutral-text-low md:h-8";
 /** 概要ページの段落の見出しと文章。ダウンロードページも同じ見出しを使う */

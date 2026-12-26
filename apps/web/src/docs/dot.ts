@@ -18,7 +18,7 @@ const SHAPES: Record<DotState, string> = {
 /** 点の半径（px） */
 export const DOT_RADIUS = 5;
 
-/** 線の先が点の縁に届いたとみなす、点の手前の距離（点の間隔を 1 とする） */
+/** 線の先が点の縁に届いたとみなす、点の手前の距離（点の間隔を1とする） */
 const DOT_REACH = 0.1;
 
 /**
@@ -47,7 +47,7 @@ export const dotState = (index: number, current: number): DotState =>
         ? "next"
         : "ahead";
 
-/** 目次と見出しの一覧の点（直径 10px）の見た目 */
+/** 目次と見出しの一覧の点（直径10px）の見た目 */
 export const dotClass = (state: DotState, className?: string) =>
   cx(
     "block size-2.5 shrink-0 rounded-full border-2 transition-[background-color,border-color,scale,box-shadow] duration-(--duration-quick) motion-reduce:transition-none",

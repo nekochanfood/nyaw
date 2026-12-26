@@ -1,4 +1,4 @@
-//! nyaw の [`Shell`]: フレームループに、nyaw の書体、テーマと言語、ナビゲーションバー、効果音、仮想キーボード、案内を差し込む。
+//! nyaw の [`Shell`]: フレームループに、nyaw のフォント、テーマと言語、ナビゲーションバー、効果音、仮想キーボード、案内を差し込む。
 
 use kernel::StreamGestures;
 use kernel::overlay::{Area, Gestures, Style};
@@ -26,26 +26,26 @@ pub struct FrameGesture {
 
 impl gpui::Global for FrameGesture {}
 
-/// はまる所の見本のパネルと、それに出す一行（[`gestures::DockMagnet::hints`]）。フレームループが書く。
+/// ドッキング先のプレビューパネルと、それに出す1行（[`gestures::DockMagnet::hints`]）。フレームループが書く。
 #[derive(Default)]
 pub struct DockHints(Vec<(PanelId, gestures::DockHint)>);
 
 impl gpui::Global for DockHints {}
 
 impl DockHints {
-    /// 見本 `ghost` に出す一行。
+    /// プレビュー `ghost` に出す1行。
     pub fn of(ghost: PanelId, cx: &App) -> Option<gestures::DockHint> {
         let hints = &cx.try_global::<Self>()?.0;
         hints.iter().find(|h| h.0 == ghost).map(|h| h.1)
     }
 }
 
-/// 配信から運んでいるもの（[`gestures::GameDrag`]）。フレームループが、変わったときだけ書く。
+/// ミラーリングから運んでいるもの（[`gestures::GameDrag`]）。フレームループが、変わったときだけ書く。
 #[derive(Default)]
 pub struct Dragged {
     /// 左手と右手が運んでいるもの。
     carried: [Option<gestures::Forwarding>; 2],
-    /// 中身をゲームへ送った配信パネル。案内を出すか決めるまで残す。
+    /// 内容をゲームへ送ったミラーリングパネル。案内を出すか決めるまで残す。
     drops: Vec<PanelId>,
 }
 
@@ -136,13 +136,13 @@ impl Shell for Nyaw {
 
     fn sync_stream_gestures(&self, gestures: &mut StreamGestures, cx: &mut App) {
         let drag = gestures.get::<gestures::GameDrag>();
-        // 拡張が動いているかの確認は、配信の中身を運んでいる間だけ行う（確認は別スレッドで、D-Bus を待つ）。
+        // 拡張が動いているかの確認は、ミラーリングの内容を運んでいる間だけ行う（確認は別スレッドで、D-Bus を待つ）。
         drag.set_blocked(drag.active() && agent::missing(cx).is_some());
         // 初めての確認が終わるまでは、離した操作を保持する（確認を始めるのは `missing` なので、その後に問う）。
         drag.set_checking(drag.active() && agent::checking(cx));
         let carried = [Hand::Left, Hand::Right].map(|hand| drag.carried(hand));
         let drops = drag.take_drops();
-        // 変わったときだけ書く（書くたびに、表示が描き直す）。
+        // 変わったときだけ書く（書くたびに、表示が再描画される）。
         let before = cx.try_global::<Dragged>();
         if !drops.is_empty() || before.map_or(&[None, None], |d| &d.carried) != &carried {
             let dragged = cx.default_global::<Dragged>();
@@ -163,7 +163,7 @@ impl Shell for Nyaw {
         design::Theme::fading(cx)
     }
 
-    /// 全パネル共通のフォント設定（子要素が継承する）と、案内（[`crate::tour`]）の覆い。覆いは中身の後に置く
+    /// 全パネル共通のフォント設定（子要素が継承する）と、案内（[`crate::tour`]）の覆い。覆いはコンテンツの後に置く
     /// （後の要素ほど上になり、先に入力を受ける）。
     fn root(
         &self,
@@ -288,11 +288,11 @@ pub fn run_with(kernel: Kernel, panels: Vec<PanelSpec>, profiler: Option<Profile
     kernel::desktop::shutdown_embedded_apps();
 }
 
-/// 着脱した `panel` から、装着音（`docked` が真）か取り外し音を再生する。
-/// 装着音は、オーバーレイが知らせたとき（[`Shell::dock_snapped`]）に鳴らす。手で掴んだ画面がはまる所に吸い付いたとき
-/// （離したときではない）と、見えている独立した画面や手に持った画面を、バーのボタンやメニューで呼び戻したとき。
-/// どこから呼び戻しても鳴るよう、[`dock`] を呼ぶ側では鳴らさない。隠れている画面（格納した配信）や開いたばかりの画面を
-/// はめるとき（バーのボタンによる画面の切り替え）は、オーバーレイが知らせないので無音になる。
+/// ドッキング / ドッキング解除した `panel` から、装着音（`docked` が `true`）か取り外し音を再生する。
+/// 装着音は、オーバーレイが通知したとき（[`Shell::dock_snapped`]）に鳴らす。手でグラブしたパネルがスロットに吸着したとき
+/// （離したときではない）と、見えている独立したパネルや手に持ったパネルを、バーのボタンやメニューで呼び戻したとき。
+/// どこから呼び戻しても鳴るよう、[`dock`] を呼ぶ側では鳴らさない。隠れているパネル（ドッキング解除して隠したミラーリング）や開いたばかりのパネルを
+/// ドッキングするとき（バーのボタンによる画面の切り替え）は、オーバーレイが通知しないので無音になる。
 /// 取り外し音は、掴んで抜いたときと、メニューで取り外したときに鳴らす（[`undock`] 自体は鳴らさない）。
 pub(crate) fn dock_sound(panel: PanelId, docked: bool, cx: &mut App) {
     let wav = if docked { DOCK_SOUND } else { UNDOCK_SOUND };

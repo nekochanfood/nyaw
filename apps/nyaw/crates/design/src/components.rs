@@ -76,9 +76,9 @@ impl Fade {
         }
     }
 
-    /// 目標を状態 `state` の色 `to` にする。目標が変わったら、今の色から遷移をやり直す（`animated` でなければ即座に変える）。
+    /// 目標を状態 `state` の色 `to` にする。目標が変わったら現在の色から遷移を開始し直す（`animated` でなければ即座に変える）。
     /// ただし、状態が同じままテーマの切り替え中（`theme_fading`）に変わったなら、テーマの補間で色が動いているだけなので、
-    /// 目標だけを差し替える。毎フレームやり直すと、周りの色より遅れて変わる。
+    /// 目標だけを差し替える。毎フレームリセットすると周囲の色より遅れて変わる。
     pub(crate) fn toward(
         self,
         state: usize,
@@ -128,7 +128,7 @@ fn contrast(ink: Hsla, background: Rgba) -> f32 {
 
 /// 背景色の遷移中に表示する前景色（文字・アイコン）。
 ///
-/// 遷移先の背景色との組ではコントラストが保たれる色でも、遷移中の背景色では保たれないため、
+/// 遷移先の背景色との組み合わせではコントラストが保たれる色でも、遷移中の背景色では保たれないため、
 /// `target` が今の背景に対して 3:1 以上（太字の大きい文字の要件）か、`shown` より強い
 /// コントラストになるまでは `shown` を保つ。ただし次の場合は判定せず `target` を表示する。
 ///
@@ -154,7 +154,7 @@ fn scale_alpha(color: u32, opacity: f32) -> u32 {
     color & !0xff | alpha
 }
 
-/// 0xRRGGBBAA を OKLab 空間で混色する（アルファは線形補間）。`t` は 0〜1 に収め、NaN は 0（`a` のまま）として扱う。
+/// 0xRRGGBBAA を OKLab 空間で混色する（アルファは線形補間）。`t` は0〜1に収め、NaN は0（`a` のまま）として扱う。
 pub fn mix(a: u32, b: u32, t: f32) -> u32 {
     let t = if t.is_nan() { 0.0 } else { t.clamp(0.0, 1.0) };
     let lab = |c: u32| -> Oklab {
@@ -200,7 +200,7 @@ fn clamp_corners(c: [f32; 4], width: f32, height: f32) -> [f32; 4] {
     c.map(|r| r.clamp(0.0, max))
 }
 
-/// 半径 `r` の角丸において、辺から `d` の高さの水平線が角丸により内側へ食い込む長さ。`d >= r` なら 0。
+/// 半径 `r` の角丸において、辺から `d` の高さの水平線が角丸により内側へ食い込む長さ。`d >= r` なら0。
 fn corner_inset(r: f32, d: f32) -> f32 {
     if d >= r {
         return 0.0;
@@ -251,7 +251,7 @@ impl Button {
         self
     }
 
-    /// 押せないボタンにする。ホバー・押下で色は変わらず、波紋も効果音も出ない。中身を薄く表示する。押せない理由は
+    /// 押せないボタンにする。ホバー・押下で色は変わらず、波紋も効果音も出ない。子要素を薄く表示する。押せない理由は
     /// ツールチップ（[`Self::tooltip`]）で伝える。押下時の処理は付与しない。
     pub fn disabled(self) -> Self {
         let mut b = inert(self);
@@ -266,8 +266,8 @@ impl Button {
         self
     }
 
-    /// [`Variant::Ghost`] のホバー・押下時の背景不透明度（0..=1。範囲外はクランプ）。未指定時は 100%。
-    /// 通常時は透明のため影響しない。Ghost 以外の種類では効果なし。要素全体の `opacity`（文字や中身も影響を受ける）とは別。
+    /// [`Variant::Ghost`] のホバー・押下時の背景不透明度（0..=1。範囲外はクランプ）。未指定時は100%。
+    /// 通常時は透明のため影響しない。Ghost 以外の種類では効果なし。要素全体の `opacity`（文字や子要素も影響を受ける）とは別。
     pub fn background_opacity(mut self, opacity: f32) -> Self {
         self.background_opacity = if opacity.is_finite() {
             opacity.clamp(0.0, 1.0)
@@ -307,7 +307,7 @@ impl Button {
     }
 
     /// [`Variant::Ghost`] と同じく、通常時の背景を透明にし、ホバー・押下でだけ `hover`・`active` の色を付ける（カードの上など、
-    /// Ghost の既定の色が合わない場所用）。通常時の色は、ホバー色の不透明度を 0 にしたものにする（別の色の透明にすると、
+    /// Ghost の既定の色が合わない場所用）。通常時の色は、ホバー色の不透明度を0にしたものにする（別の色の透明にすると、
     /// 背景の出入りの途中で色相がずれる）。
     fn into_ghost(mut self, hover: u32, active: u32) -> Self {
         (self.rest, self.hover, self.active) = (hover & !0xff, hover, active);
@@ -335,7 +335,7 @@ pub fn button(
     b
 }
 
-/// 押せないボタン（[`Button::disabled`]）の中身の不透明度。
+/// 押せないボタン（[`Button::disabled`]）の子要素の不透明度。
 pub const DISABLED_OPACITY: f32 = 0.4;
 
 /// 無効化ボタン: 現在の状態（「設定中」等）をボタンの位置に表示する。塗りのない枠線のみのカプセルに、
@@ -377,14 +377,14 @@ pub fn icon_button(
     )
 }
 
-/// 中身のない横長ボタン（文字ボタンと同じ高さ・角丸・状態色。左右パディングは控えめ）。中身（アイコンと文字等）は呼び出し側が追加する。
+/// コンテンツのない横長ボタン（文字ボタンと同じ高さ・角丸・状態色。左右パディングは控えめ）。子要素（アイコンと文字等）は呼び出し側が追加する。
 pub fn content_button(theme: &Theme, id: impl Into<SharedString>, variant: Variant) -> Button {
     let mut b = base_button(theme, id.into(), variant);
     b.base = b.base.px(px(spacing::LG)).gap(px(spacing::SM));
     b
 }
 
-/// 中身のない丸型ボタン（アイコンボタンと同じ寸法・状態色・必須ツールチップ）。中身（アプリアイコンの画像等）は呼び出し側が追加する。
+/// コンテンツのない丸型ボタン（アイコンボタンと同じ寸法・状態色・必須ツールチップ）。子要素（アプリアイコンの画像等）は呼び出し側が追加する。
 pub fn round_button(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -412,7 +412,7 @@ pub fn emoji_button(
     b
 }
 
-/// 高さ・角丸・色・文字のみを設定したボタンの基底。中身と横幅は呼び出し側が追加する。
+/// 高さ・角丸・色・文字のみを設定したボタンの基底。子要素と横幅は呼び出し側が追加する。
 fn base_button(theme: &Theme, id: SharedString, variant: Variant) -> Button {
     let (bg, hover, active, fg) = match variant {
         Variant::Default => (
@@ -554,7 +554,7 @@ impl RenderOnce for Button {
             state.update(cx, |s, _| s.ink = ink);
         }
 
-        // ポインタの状態を更新し再描画を要求する。
+        // ポインターの状態を更新し再描画を要求する。
         let press = state.clone();
         // ツールチップの所有者。このボタンが描画されなくなり状態が破棄されると、要求も消滅する。
         let owner = state.clone().into_any().downgrade();
@@ -582,7 +582,7 @@ impl RenderOnce for Button {
         let disabled = self.disabled;
         let (down, up) = (set(None, Some(true)), set(None, Some(false)));
         let up_out = set(None, Some(false));
-        // ボタンごとに異なる角丸（`rounded*` で上書き済みのものを含む）。未指定の角は 0。
+        // ボタンごとに異なる角丸（`rounded*` で上書き済みのものを含む）。未指定の角は0。
         let rem = window.rem_size();
         let corners = {
             let c = &self.base.style().corner_radii;
@@ -712,7 +712,7 @@ impl RenderOnce for Button {
 pub use crate::drive::keep_drawing;
 
 /// プログレスリング: 一辺 `size` px・太さ `stroke` px の円弧。溝（`groove`）の上に、上から時計回りに `progress`（0〜1）
-/// 分だけアクセント色で描画する。中身（残り時間等）は呼び出し側が `relative` の親で重ねる。
+/// 分だけアクセント色で描画する。コンテンツ（残り時間等）は呼び出し側が `relative` の親で重ねる。
 pub fn progress_ring(theme: &Theme, size: f32, stroke: f32, progress: f32) -> impl IntoElement {
     let (track, fill) = (theme.groove, theme.accent_solid);
     let progress = if progress.is_finite() {
@@ -755,8 +755,8 @@ pub fn progress_ring(theme: &Theme, size: f32, stroke: f32, progress: f32) -> im
     .size(px(size))
 }
 
-/// 読み込み中スピナー。一辺 `size` px の溝（`groove`）の上を、1/4 周の丸端弧（`accent_solid`）が 0.5 秒で一周する。
-/// ciel / website_V3 のスピナーと同一形状（半径 20・線幅 6・弧は周の 1/4）および速度。時刻は全部品で共通のため、
+/// 読み込み中スピナー。一辺 `size` px の溝（`groove`）の上を、1/4周の丸端弧（`accent_solid`）が0.5秒で1周する。
+/// ciel / website_V3 のスピナーと同一形状（半径20・線幅6・弧は周の1/4）および速度。時刻は全部品で共通のため、
 /// 複数配置しても同じ角度で回転する。
 pub fn spinner(theme: &Theme, size: f32) -> impl IntoElement {
     let (track, fill) = (theme.groove, theme.accent_solid);
@@ -883,7 +883,7 @@ pub fn status_icon(glyph: &'static crate::Icon, size: f32) -> impl IntoElement {
 ///
 /// 形はスライダー（[`slider()`]）のハンドルにそろえて黄金比で決める。
 /// - ノブはスライダーのハンドルと同じ、高さ 20px、幅は高さの黄金比倍の、端が半円の横長。
-/// - ノブが動く範囲（全体からノブの周りの余白を除いた部分）の幅は、ノブの幅の黄金比倍。φ² = φ + 1 のため、
+/// - ノブが動く範囲（全体からノブの周りの余白を除いた部分）の幅は、ノブの幅の黄金比倍。`φ² = φ + 1` のため、
 ///   移動距離はノブの高さと等しい。
 /// - ノブは `{id}-knob` で指せる。
 pub fn switch(theme: &Theme, id: impl Into<SharedString>, on: bool) -> Stateful<Div> {
@@ -1032,7 +1032,7 @@ pub fn raised_shadow(outline: u32) -> Vec<gpui::BoxShadow> {
 }
 
 /// パネル全体の背景。角丸 `XL`、内部との間隔 `MD`（12）のため、内部カードの角丸は同心の `XL − MD = LG`。
-/// カードを複数配置する画面でのみ使用し、中身は [`card`] に入れる。カードが 1 枚なら [`card_panel`]。
+/// カードを複数配置する画面でのみ使用し、コンテンツは [`card`] に入れる。カードが1枚なら [`card_panel`]。
 pub fn panel(theme: &Theme) -> Div {
     panel_base(div())
         .p(px(spacing::MD))
@@ -1049,12 +1049,12 @@ pub fn card(theme: &Theme) -> Div {
         .text_color(rgba(theme.neutral_text))
 }
 
-/// 中身の幅に収まるカードパネル（[`card_panel`] の、ウィンドウ全体に広がらない版）。配置は呼び出し側が決定する。
+/// 子要素の幅に収まるカードパネル（[`card_panel`] の、ウィンドウ全体に広がらない版）。配置は呼び出し側が決定する。
 pub fn card_panel_fit(theme: &Theme) -> Div {
     card(theme).rounded(px(radius::XL)).shadow(panel_shadow())
 }
 
-/// カード 1 枚のみの画面: 背景（[`panel`]）を敷かず、カードがパネル全体を占める。角丸はパネルの `XL`。
+/// カード1枚のみの画面: 背景（[`panel`]）を敷かず、カードがパネル全体を占める。角丸はパネルの `XL`。
 pub fn card_panel(theme: &Theme) -> Div {
     panel_base(card(theme)).rounded(px(radius::XL))
 }
@@ -1062,14 +1062,14 @@ pub fn card_panel(theme: &Theme) -> Div {
 /// ナビゲーションバーの高さ（ボタン + 上下 `SM`）。カプセル形のため、ボタン（`FULL`）の角丸はバーの角丸と同心。
 pub const NAV_BAR_HEIGHT: f32 = BUTTON_HEIGHT + 2.0 * spacing::SM;
 
-/// 1 行の HUD（アイコンと短い文言のカプセル。高さは [`NAV_BAR_HEIGHT`]）の、アイコンの大きさと、アイコンを中央に置く
+/// 1行の HUD（アイコンと短い文言のカプセル。高さは [`NAV_BAR_HEIGHT`]）の、アイコンの大きさと、アイコンを中央に置く
 /// 正方形の枠の一辺（px）。枠はカプセルの端から `SM` 内側に置く。アイコンだけのときは、カプセルが円になる。
 pub const HUD_ICON: f32 = 28.0;
 pub const HUD_MARK: f32 = NAV_BAR_HEIGHT - 2.0 * spacing::SM;
 /// 枠の中でアイコンの左右に残る幅（px）。枠の右に文言を続けて置くと、これがアイコンと文言の間隔になる。文言の右にも
 /// 同じ幅を足して、カプセルの左右の余白（これと `SM` の和）をそろえる。
 pub const HUD_GAP: f32 = (HUD_MARK - HUD_ICON) / 2.0;
-/// 1 行の HUD の、頭から見た 1 ラジアンあたりの px。1m あたりの px は「これ ÷ 頭からの距離（m）」にし、距離の違う
+/// 1行の HUD の、頭から見た1ラジアンあたりの px。1m あたりの px は「これ ÷ 頭からの距離（m）」にし、距離の違う
 /// HUD でも文字やアイコンを同じ大きさに見せる。QR コードのガイド（1200px/m、約 0.985m 先）に合わせた値。
 pub const HUD_PX_PER_RAD: f32 = 1182.0;
 
@@ -1106,14 +1106,14 @@ impl NavTitle {
 /// ナビゲーションバー: パネル下部に配置し、パネルを操作する帯。左端に `leading` のボタン、その右にタイトル（左寄せ）、
 /// 右端に閉じるボタン（アイコンのみ、
 /// id は `nav-close`）。`minimize` 指定時は最小化ボタン（マイナス、id は `nav-minimize`）に差し替わる。
-/// カード 1 枚の帯で角丸 `FULL`。押下時の処理（閉じる・最小化）は `on_close` で受け取る。
+/// カード1枚の帯で角丸 `FULL`。押下時の処理（閉じる・最小化）は `on_close` で受け取る。
 /// ボタンはすべて右寄せ: `trailing`（パネル固有の操作）は閉じるボタンの左に、指定順で左から配置する。
 /// バーはウィンドウ縁から [`PANEL_MARGIN`] 内側に配置し（影の余白）、高さは [`NAV_BAR_HEIGHT`]。
 ///
 /// `open`（0〜1）は展開度。0（非ホバー時）はボタンもタイトルも表示しない丸い線で、バー上端に寄せる。
 /// 展開時はまず線がバーの上下中央へ降り、そこを中心に上下左右へ広がる（縮小時は逆に、縮んでから上がる）。
 /// 配置アンカー（バー上端の左右中央。所有者に付与・先頭からの距離で拡大に使用）とは別に、
-/// 展開アンカー（バーの中心）を持つ。中身はバー内に配置してバーと連動し、展開後半で不透明度のみで出現する。
+/// 展開アンカー（バーの中心）を持つ。子要素はバー内に配置してバーと連動し、展開後半で不透明度のみで出現する。
 #[allow(clippy::too_many_arguments)]
 pub fn nav_bar(
     theme: &Theme,
@@ -1154,7 +1154,7 @@ pub fn nav_bar(
             .flex()
             .child({
                 // 背景のないボタン: 通常は文字だけで、ホバー・押下時に背景が付く。ホバー・押下の色は、カードの上に置くバーの
-                // ほかのボタン（`Default`）と同じにする（`Ghost` の色は、背景の上に置くものでカードの上では 1 段ずれる）。
+                // ほかのボタン（`Default`）と同じにする（`Ghost` の色は、背景の上に置くものでカードの上では1段ずれる）。
                 content_button(theme, "nav-title", Variant::Default)
                     .into_ghost(theme.control_hover, theme.control_active)
                     .min_w_0()
@@ -1303,7 +1303,7 @@ pub fn menu_item_with(
 
 /// タイル: 押下可能なカード。グリッドに配置する（ダッシュボードのソース・クイック設定）。背景（[`panel`]）に直接配置し、
 /// 静止時はカードと同色、ホバー・押下で `control-hover` / `control-active`。有効トグルは `.selected(true)`。
-/// 中身は縦に中央揃えで積む。サイズと中身（アイコン・文字）は呼び出し側が追加する。
+/// コンテンツは縦に中央揃えで積む。サイズと子要素（アイコン・文字）は呼び出し側が追加する。
 pub fn tile(theme: &Theme, id: impl Into<SharedString>) -> Button {
     let mut b = base_button(theme, id.into(), Variant::Default);
     (b.rest, b.hover, b.active) = (theme.card, theme.control_hover, theme.control_active);
@@ -1321,9 +1321,9 @@ pub fn tile(theme: &Theme, id: impl Into<SharedString>) -> Button {
 const CHOICE_RING: f32 = 3.0;
 const CHOICE_BADGE: f32 = 24.0;
 
-/// 選択カード: 複数の中から 1 つ選ぶ、見本や画像を載せたカード（背景上に配置。[`tile`] と同様カード色で、ホバー・押下で変化）。
+/// 選択カード: 複数の中から1つ選ぶ、プレビューや画像を載せたカード（背景上に配置。[`tile`] と同様カード色で、ホバー・押下で変化）。
 /// 選択中のカードはアクセント色の枠で囲み、右上にチェックバッジを表示する（色の差異のみに依存しない）。
-/// 中身 `content` は中央に配置する（バッジは中身の上に重ねるため、中身はここで受け取る）。高さは中身に合わせ、幅は呼び出し側が追加する。
+/// コンテンツ `content` は中央に配置する（バッジは上に重ねるため、ここで受け取る）。高さはコンテンツに合わせ、幅は呼び出し側が追加する。
 pub fn choice(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -1392,10 +1392,10 @@ pub const SIDEBAR_INDICATOR: (f32, f32) = (24.0, 4.0);
 /// インジケーターと行左端の間隔。行の背景（丸い端）内に収め、アイコンとも `MD` 離す。
 pub const SIDEBAR_INDICATOR_INSET: f32 = spacing::SM;
 
-/// サイドバー行: 左にアイコンと文字。サイドバーの地（`sidebar`）上に配置する前提で、通常時は透明、
+/// サイドバー行: 左にアイコンと文字。サイドバーの背景（`sidebar`）上に配置する前提で、通常時は透明、
 /// ホバー・押下で `control-on-background-*`。
 /// 選択行（`selected`）は文字が `neutral-text`（ダークでは白。左端インジケーターは [`sidebar`] が行ごとに描画・アニメーション）。非選択行は
-/// `neutral-text-low`（選択行より薄いが、地とのコントラスト比 4.5 を維持）。高さはボタンと同一。
+/// `neutral-text-low`（選択行より薄いが、背景とのコントラスト比 4.5 を維持）。高さはボタンと同一。
 pub fn sidebar_item(
     theme: &Theme,
     id: &'static str,
@@ -1501,7 +1501,7 @@ pub fn sidebar(
         .children(marks)
 }
 
-/// 行（[`list_item`]）をカード 1 枚に縦に並べ、行間に 1px の区切り線を描画する。
+/// 行（[`list_item`]）をカード1枚に縦に並べ、行間に 1px の区切り線を描画する。
 /// 先頭・末尾の行はカードの角丸（`LG`）に合わせて丸める（行の塗りがカードの角からはみ出さない）。
 pub fn list(theme: &Theme, items: impl IntoIterator<Item = Button>) -> Div {
     let items: Vec<Button> = items.into_iter().collect();
@@ -1619,7 +1619,7 @@ pub fn slider_item(
 /// 選択肢ポップオーバーが開く際の降下距離（px）。
 pub const SELECT_POPOVER_RISE: f32 = spacing::SM;
 
-/// 選択肢ポップオーバーの最小幅（px）。幅は中身（最長の選択肢）に合わせ、短い場合のみこの値まで拡張する。
+/// 選択肢ポップオーバーの最小幅（px）。幅はコンテンツ（最長の選択肢）に合わせ、短い場合のみこの値まで拡張する。
 pub const SELECT_POPOVER_MIN_WIDTH: f32 = 200.0;
 
 /// 選択肢の行（[`select_popover`] 内に配置）: 文字のみで、選択中の行は右端にチェックマークを表示する。
@@ -1643,7 +1643,7 @@ pub fn select_option(
 }
 
 /// ドロップダウンボタン: 現在の値と開閉キャレット（[`select`] と同じ `caret-up-down`）を表示する。行内ではなく単独で配置する、
-/// 複数から 1 つ選ぶ操作（行内なら [`select`]）。`glyph` 指定時は値の左に表示する。押下時に呼び出し側が [`dropdown_popover`] を
+/// 複数から1つ選ぶ操作（行内なら [`select`]）。`glyph` 指定時は値の左に表示する。押下時に呼び出し側が [`dropdown_popover`] を
 /// `.child` で付与して選択肢を開く。
 pub fn dropdown(
     theme: &Theme,
@@ -1799,7 +1799,7 @@ fn popover(
         .id("select-popover")
         .occlude()
         .min_w(px(SELECT_POPOVER_MIN_WIDTH))
-        // 項目が多くて窓に収まらなければ、中でスクロールする。
+        // 項目が多くてウィンドウに収まらなければ、中でスクロールする。
         .max_h(viewport.height - px(2.0 * PANEL_MARGIN))
         .overflow_y_scroll()
         .opacity(shown)
@@ -1876,7 +1876,7 @@ pub fn heading(
 /// 隠している要素が現れる途中の見え方。配置は変えない（場所は現れる前から取っておく）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Reveal {
-    /// 不透明度（0..=1）。0 でも押せるので、押させたくない間は呼び出し側が覆う。
+    /// 不透明度（0..=1）。0でも押せるので、押させたくない間は呼び出し側が覆う。
     pub opacity: f32,
     /// 置く位置から下へのずれ（px）。
     pub rise: f32,
@@ -1937,7 +1937,7 @@ pub(crate) fn heading_revealing(
                 .id(SharedString::from(description_id.clone()))
                 .debug_selector(move || description_id)
                 .when(has_title, |d| d.mt(px(HEADING_GAP)))
-                // 中身がスクロール枠の場合、見出し列が低い際に説明部分のみが縮小される。
+                // コンテンツがスクロール枠の場合、見出し列が低い際に説明部分のみが縮小される。
                 .min_h_0()
                 .flex()
                 .flex_col()
@@ -1948,7 +1948,7 @@ pub(crate) fn heading_revealing(
         }))
 }
 
-/// ダイアログパネルの幅（px。影の余白を含む。1px = 1mm）。ボタンを横に並べ、テキストは 1 行約 24 文字。
+/// ダイアログパネルの幅（px。影の余白を含む。1px = 1mm）。ボタンを横に並べ、テキストは1行約24文字。
 pub const DIALOG_WIDTH: u32 = 560;
 /// 説明の表示行数上限。超過分はスクロールする。
 const DIALOG_LINES: usize = 3;
@@ -2037,7 +2037,7 @@ impl Dialog {
 }
 
 /// ダイアログ（子パネル）の内容。上に見出し（アイコン・タイトル・説明。ウィザードの画面と共通の [`heading`]。左揃え）、
-/// 下にボタンを均等幅で横 1 列に配置する。間隔は固定値で、全体を上下中央に配置する（余った高さは上下の縁に分配）。
+/// 下にボタンを均等幅で横1列に配置する。間隔は固定値で、全体を上下中央に配置する（余った高さは上下の縁に分配）。
 /// 説明は [`DIALOG_LINES`] 行まで表示し、超過分やパネルに収まらない分は説明のみスクロールする（`{id}-body`、バーは `{id}-bars`）。
 /// パネルは幅 [`DIALOG_WIDTH`]、高さ [`dialog_height`]。
 /// ボタンは渡した順に左から配置: 肯定（主操作）を右端に、否定（キャンセル・閉じる）を左に。`id` はパネル内で一意とする。
@@ -2125,15 +2125,15 @@ impl RenderOnce for Dialog {
     }
 }
 
-/// テーマプレビューの窓 1 枚のサイズと、手前の窓を奥の窓からずらすオフセット（px）。
+/// テーマプレビューのウィンドウ1枚のサイズと、手前のウィンドウを奥のウィンドウからずらすオフセット（px）。
 const PREVIEW_WINDOW: (f32, f32) = (176.0, 120.0);
 const PREVIEW_SHIFT: (f32, f32) = (96.0, 44.0);
 
-/// テーマの見本（テキストなしの図示）: 重なった 2 枚の窓。手前の窓にテキストを模した線とアクセント色のボタンを配置する。
+/// テーマのプレビュー（テキストなしの図示）: 重なった2枚のウィンドウ。手前のウィンドウにテキストを模した線とアクセント色のボタンを配置する。
 /// 背景は付けない。`k` は大きさの倍率。
 ///
-/// 一覧には数十個が並び、ホバーやスクロールのたびに組み直す。線や窓を子の要素にするとレイアウトの計算が 1 フレームに
-/// 収まらなくなるので、1 つの要素の中に直接描く。
+/// 一覧には数十個が並び、ホバーやスクロールのたびに再構築する。線やウィンドウを子要素にするとレイアウト計算が1フレームに
+/// 収まらなくなるので、1つの要素の中に直接描画する。
 fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
     let theme = *theme;
     // 寸法はそれぞれ整数に丸める。端数が残ると、線の太さが 1px ずつばらつく。
@@ -2143,11 +2143,11 @@ fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
     canvas(
         |_, _, _| (),
         move |area, _, window, cx| {
-            // スクロールで隠れている見本は描かない。
+            // スクロールで隠れているプレビューは描画しない。
             if !area.intersects(&window.content_mask().bounds) {
                 return;
             }
-            // 見本の左上から (`x`, `y`) に、大きさ `w` × `h` の `style` を描く。
+            // プレビューの左上から (`x`, `y`) に、大きさ `w` × `h` の `style` を描画する。
             let mut paint = |x: f32, y: f32, w: f32, h: f32, style: StyleRefinement| {
                 let bounds = Bounds::new(area.origin + point(px(x), px(y)), size(px(w), px(h)));
                 gpui::Style::default()
@@ -2164,7 +2164,7 @@ fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
                 (0.0, 0.0, [56.0, 96.0, 72.0]),
                 (dx, dy, [72.0, 132.0, 108.0]),
             ] {
-                // 窓は影で背景から浮かせる（枠線は使用しない）。
+                // ウィンドウは影で背景から浮かせる（枠線は使用しない）。
                 let card = StyleRefinement::default()
                     .rounded(px(radius::LG * k))
                     .shadow_md()
@@ -2179,7 +2179,7 @@ fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
                     paint(x + pad, y + top, n(width), line, pill(color));
                 }
             }
-            // 手前の窓の右下のボタン。上に載る色（`on-accent`）も短い線で表現する。
+            // 手前のウィンドウの右下のボタン。上に載る色（`on-accent`）も短い線で表現する。
             let (bw, bh, lw, lh) = (n(52.0), n(22.0), n(24.0), n(4.0));
             let (x, y) = (dx + w - pad - bw, dy + h - pad - bh);
             let button = pill(theme.accent_solid).circular_corners();
@@ -2193,7 +2193,7 @@ fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
     .h(px(h + dy))
 }
 
-/// テーマプレビュー（`theme-preview`）: 背景の上に置いた、テーマの見本（[`theme_windows`]）。
+/// テーマプレビュー（`theme-preview`）: 背景の上に置いた、テーマのプレビュー（[`theme_windows`]）。
 /// テーマやパーソナルカラーの選択画面で、`theme` 適用結果を表示する。サイズは固定で、配置は呼び出し側が決定する。
 pub fn theme_preview(theme: &Theme) -> Div {
     div()
@@ -2205,10 +2205,10 @@ pub fn theme_preview(theme: &Theme) -> Div {
         .child(theme_windows(theme, 1.0))
 }
 
-/// テーマの一覧（[`theme_grid`]）の見本の倍率。
+/// テーマの一覧（[`theme_grid`]）のプレビュー倍率。
 const THEME_TILE_SCALE: f32 = 0.6;
 
-/// テーマの一覧の 1 つ: 見本 `shown` と名前。選択中は文字色の枠で囲み、右上にチェックバッジを表示する。
+/// テーマの一覧の1つ: プレビュー `shown` と名前。選択中は文字色の枠で囲み、右上にチェックバッジを表示する。
 /// 名前は折り返さず、収まらなければ省略する。
 pub fn theme_tile(
     theme: &Theme,
@@ -2251,7 +2251,7 @@ pub fn theme_tile(
     b
 }
 
-/// テーマの一覧（[`theme_tile`] を並べる）。名前が収まるよう、文字が大きいときは 3 列から 2 列に減らす。
+/// テーマの一覧（[`theme_tile`] を並べる）。名前が収まるよう、文字が大きいときは3列から2列に減らす。
 pub fn theme_grid(tiles: impl IntoIterator<Item = Button>, text_scale: f32) -> Div {
     let columns = if text_scale > 1.1 { 2 } else { 3 };
     div()
@@ -2261,7 +2261,7 @@ pub fn theme_grid(tiles: impl IntoIterator<Item = Button>, text_scale: f32) -> D
         .children(tiles.into_iter().map(|t| t.w_full()))
 }
 
-/// グループ: 小見出しの下に中身（カードやリスト）を配置する。設定項目のグルーピングに使用する。
+/// グループ: 小見出しの下にコンテンツ（カードやリスト）を配置する。設定項目のグルーピングに使用する。
 pub fn group(theme: &Theme, title: impl Into<SharedString>, body: impl IntoElement) -> Div {
     div()
         .flex()
@@ -2277,8 +2277,8 @@ pub fn group(theme: &Theme, title: impl Into<SharedString>, body: impl IntoEleme
         .child(body)
 }
 
-/// 折りたためる区分の見出し（背景上に置く）。左のキャレットで、中身を展開しているか（`open`）を示す。`large` は大きな区分の
-/// 見出し、そうでなければその中の小見出し。押したときの開閉と、中身を出すかどうかは呼び出し側が決める。
+/// 折りたためる区分の見出し（背景上に置く）。左のキャレットで、コンテンツを展開しているか（`open`）を示す。`large` は大きな区分の
+/// 見出し、そうでなければその中の小見出し。押したときの開閉と、コンテンツを表示するかどうかは呼び出し側が決める。
 pub fn disclosure(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -2404,7 +2404,7 @@ mod tests {
     #[test]
     fn dark_layers_get_lighter_towards_the_front() {
         let t = &Theme::DARK;
-        // 無彩色なので、1 チャンネルの大小が明度の大小。
+        // 無彩色なので、1チャンネルの大小が明度の大小。
         let layers = [
             t.background,
             t.card,
@@ -2505,7 +2505,7 @@ mod tests {
         assert!(corner_inset(10.0, 0.5) > corner_inset(10.0, 5.0));
         assert_eq!(corner_inset(10.0, 10.0), 0.0);
         assert_eq!(corner_inset(0.0, 0.5), 0.0);
-        // 円の方程式に従う（半径 10、辺から 5 の行は 10 - sqrt(75)）。
+        // 円の方程式に従う（半径10、辺から5の行は `10 - sqrt(75)`）。
         assert!((corner_inset(10.0, 5.0) - (10.0 - 75f32.sqrt())).abs() < 1e-5);
         // 過大な角丸（カプセル形）は高さの半分にクランプされる。
         assert_eq!(

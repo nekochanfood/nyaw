@@ -25,7 +25,7 @@ struct View {
     no_swipe: bool,
 }
 
-/// 画面 1 枚: 左上に `push`（次の画面を積む）、その下に幅いっぱいの `tap`（押した回数）、`slider`。
+/// 画面1枚: 左上に `push`（次の画面を積む）、その下に幅いっぱいの `tap`（押した回数）、`slider`。
 fn page(this: &Entity<View>, n: u8, cx: &mut App) -> gpui::AnyElement {
     this.update(cx, |v, _| v.renders += 1);
     let (push, tap, set) = (this.clone(), this.clone(), this.clone());
@@ -395,7 +395,7 @@ fn another_hands_release_does_not_end_the_swipe(cx: &mut TestAppContext) {
     from_hand(cx, 0);
     let from = left_of(cx, "tap");
     let mut at = drag_right(cx, from, 6, 20.0);
-    // もう一方の手がパネルを押して離す（外れる）。手 0 のスワイプはそのまま続く。
+    // もう一方の手がパネルを押して離す（外れる）。手0のスワイプはそのまま続く。
     from_hand(cx, 1);
     let other = point(px(10.0), px(280.0));
     cx.simulate_mouse_down(other, MouseButton::Left, Modifiers::none());
@@ -417,7 +417,7 @@ fn another_hands_release_does_not_end_the_swipe(cx: &mut TestAppContext) {
     assert_eq!(depth(&view, cx), 0);
 }
 
-/// 2 枚目の画面に並べ替えの一覧（2 行）を置く。
+/// 2枚目の画面に並べ替えの一覧（2行）を置く。
 struct Listed(Vec<u8>);
 
 impl Render for Listed {
@@ -474,7 +474,7 @@ fn a_held_row_leaves_the_swipe_to_the_other_hand(cx: &mut TestAppContext) {
     cx.run_until_parked();
     cx.update(|w, _| w.refresh());
     cx.run_until_parked();
-    // 手 0 が行を押したまま動かさずに待って掴む（掴むまでスワイプの候補でもある）。
+    // 手0が行を押したまま動かさずに待ってグラブする（グラブするまでスワイプの候補でもある）。
     from_hand(cx, 0);
     let row = cx.debug_bounds("row-1").unwrap().center();
     cx.simulate_mouse_down(row, MouseButton::Left, Modifiers::none());
@@ -528,16 +528,16 @@ fn with_motion_push_then_swipe_back(cx: &mut TestAppContext) {
     assert_eq!(depth(&view, cx), 0);
 }
 
-/// 動いている間は、中身を組み立て直さずに動かす。中身が変わったときと、止まったときは組み立て直す。
+/// 動いている間は、子要素を再構築せずに移動する。子要素が変わったときと、停止したときは再構築する。
 #[gpui::test]
 fn a_moving_page_is_not_rendered_again(cx: &mut TestAppContext) {
     drive::hold();
     cx.update(|cx| cx.set_global(design::Motion::default()));
     let (view, cx) = setup(cx, vec![0]);
     let duration = design::animation::Motion::Page.duration_ms();
-    // 動き始めは 1 画素も進まないので、毎回はっきり進む間隔にする。
+    // 動き始めは1ピクセルも進まないので、毎回はっきり進む間隔にする。
     let step = std::time::Duration::from_millis(duration / 4);
-    // 本番のフレームループと同じく、動きを頼んだビューだけを描き直す。
+    // 本番のフレームループと同じく、再描画を要求したビューだけを再描画する。
     let frame = |cx: &mut VisualTestContext| {
         let before = view.read_with(cx, |v, _| v.renders);
         cx.update(|window, _| window.redraw_view(view.entity_id()));
@@ -546,7 +546,7 @@ fn a_moving_page_is_not_rendered_again(cx: &mut TestAppContext) {
     };
     let at = cx.debug_bounds("push").unwrap().center();
     cx.simulate_click(at, Modifiers::none());
-    // ポインタの下を画面の部品が通ると組み立て直すので、部品のない所へ外しておく。
+    // ポインターの下を画面の要素が通ると再構築するため、要素のない所へ外しておく。
     let away = point(px(W / 2.0), px(280.0));
     cx.simulate_mouse_move(away, None, Modifiers::none());
     frame(cx);
@@ -578,7 +578,7 @@ fn a_moving_page_is_not_rendered_again(cx: &mut TestAppContext) {
     assert_eq!(view.read_with(cx, |v, _| v.renders), before, "only moved");
 }
 
-/// `push` を押し、入ってくる画面を `advance` のたびに動かせる状態にする。返すのは 1 コマ進めて描く関数。
+/// `push` を押し、入ってくる画面を `advance` のたびに動かせる状態にする。返すのは1フレーム進めて描画する関数。
 fn push_slowly(
     view: &Entity<View>,
     cx: &mut VisualTestContext,
@@ -589,7 +589,7 @@ fn push_slowly(
     cx.simulate_click(at, Modifiers::none());
     move |cx| {
         drive::advance(step);
-        // 本番のフレームループと同じく、動きを頼んだビューだけを描き直す。
+        // 本番のフレームループと同じく、再描画を要求したビューだけを再描画する。
         cx.update(|window, cx| {
             window.redraw_view(id);
             window.draw(cx).clear(cx);
@@ -630,7 +630,7 @@ fn a_slider_on_a_moving_page_is_pressed_where_it_is(cx: &mut TestAppContext) {
     cx.simulate_mouse_up(p, MouseButton::Left, Modifiers::none());
 }
 
-/// 案内の輪で囲む要素の範囲は、画面が動いている間も毎回の描画で書き込まれる。
+/// 案内のリングで囲む要素の範囲は、画面が動いている間も毎回の描画で書き込まれる。
 #[gpui::test]
 fn a_spot_on_a_moving_page_is_found_in_every_frame(cx: &mut TestAppContext) {
     drive::hold();
@@ -649,7 +649,7 @@ fn a_spot_on_a_moving_page_is_found_in_every_frame(cx: &mut TestAppContext) {
     }
 }
 
-/// 同じビューに 2 つ置いても、それぞれの画面を出す。
+/// 同じビューに2つ置いても、それぞれの画面を表示する。
 #[gpui::test]
 fn two_navigations_in_a_view_keep_their_own_pages(cx: &mut TestAppContext) {
     struct Two;
@@ -719,7 +719,7 @@ fn moving_page_is_clipped_to_the_fixed_right_corners(cx: &mut TestAppContext) {
     let assert_clip = |cx: &mut VisualTestContext| {
         assert!(top_x(cx) > frame.origin.x);
         let (quads, scale) = cx.update(|window, _| (window.painted_quads(), window.scale_factor()));
-        // フェードで色が薄まるので、色相だけで見分ける。
+        // フェードで色が薄まるので、色相だけで判定する。
         let is_page = |q: &&gpui::Quad| {
             q.background
                 .as_solid()

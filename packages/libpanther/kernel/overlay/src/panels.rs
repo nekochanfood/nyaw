@@ -1,17 +1,17 @@
-//! パネルの追加・クローズ・非表示とパネル単位の設定（アタッチ・ロック・配置・サイズ・ポインタ・キャプチャ）。
+//! パネルの追加・クローズ・非表示とパネル単位の設定（アタッチ・ロック・配置・サイズ・ポインター・キャプチャー）。
 
 use super::*;
 
-/// ハンドアタッチパネル（[`Overlay::attach_to_hand`]）の面下端とレーザー発射点との隙間（m）。下部のナビバー
-/// （腕の先端で約 2cm）がコントローラに重ならず収まる距離。
-// ponytail: 目分量。バーがコントローラに重なる・離れすぎて見えればこの値で調整。
+/// ハンドアタッチパネル（[`Overlay::attach_to_hand`]）の面下端とレーザー発射点との隙間（m）。下部のナビゲーションバー
+/// （腕の先端で約 2cm）がコントローラーに重ならず収まる距離。
+// ponytail: 目分量。バーがコントローラーに重なる・離れすぎて見えればこの値で調整。
 const HAND_GAP: f32 = 0.03;
-/// 手の空間の縮尺。ダッシュボードや切り離した空間を 1 とした、手に持ったパネルがいる世界の大きさ
+/// 手の空間の縮尺。ダッシュボードや切り離した空間を1とした、手に持ったパネルがいる世界のサイズ
 /// （[`Overlay::attach_to_hand`]。腕の先端では、等倍のままだと視界からはみ出す）。どのパネルも同じ比率なので、
-/// パネル同士の大きさの比は変わらず、手の中で変えた大きさは外へ出ても比率のまま残る。
-// ponytail: 目分量（ダッシュボードの画面（幅 1.024m）が手の中で約 0.41m になる）。大きすぎる・小さすぎればこの値で調整。
+/// パネル同士のサイズ比は変わらず、手の中で変えたサイズは外へ出ても比率のまま残る。
+// ponytail: 目分量（ダッシュボードのパネル（幅 1.024m）が手の中で約 0.41m になる）。大きすぎる・小さすぎればこの値で調整。
 pub(crate) const HAND_SCALE: f32 = 0.4;
-/// ハンドアタッチパネルをコントローラ面から手前（天面側）へ起こす角度。手首を完全に起こさなくても表面が見える。
+/// ハンドアタッチパネルをコントローラー面から手前（天面側）へ起こす角度。手首を完全に起こさなくても表面が見える。
 const HAND_TILT: f32 = std::f32::consts::FRAC_PI_4;
 
 impl Overlay {
@@ -93,7 +93,7 @@ impl Overlay {
         Ok(id)
     }
 
-    /// プレス中のポインタキャプチャ（はみ出してもスライド継続）の有効化。タッチ方式で使用する。
+    /// プレス中のポインターキャプチャー（はみ出してもスライド継続）の有効化。タッチ方式で使用する。
     pub fn set_capture(&mut self, capture: bool) {
         self.capture = capture;
     }
@@ -102,13 +102,13 @@ impl Overlay {
         self.panels[id].capture = capture;
     }
 
-    /// キャプチャ元の解像度に合わせてパネルの幅を維持しアスペクト比のみ変更する（スロット画面は高さを維持）。
+    /// キャプチャー元の解像度に合わせてパネルの幅を維持しアスペクト比のみ変更する（スロットパネルは高さを維持）。
     pub fn set_content_resolution(&mut self, id: PanelId, resolution: (u32, u32)) {
         assert!(resolution.0 > 0 && resolution.1 > 0);
         let p = &mut self.panels[id];
         p.resolution = resolution;
         let aspect = resolution.1 as f32 / resolution.0 as f32;
-        // スロット画面（ダッシュボードにドックしたもの）は高さを揃えるため、縦を保って横を合わせる。
+        // スロットパネル（ダッシュボードにドッキングしたもの）は高さを統一するため、縦を保って横を合わせる。
         if p.parent.is_some_and(|q| q.slot.is_some()) {
             p.size.x = p.size.y / aspect;
         } else {
@@ -117,7 +117,7 @@ impl Overlay {
     }
 
     /// 解像度を変えずに、幅を `factor` 倍にする。高さは次の [`Overlay::set_content_resolution`] で縦横比に合わせる。
-    /// はめ込み画面は、高さを揃えるので変えない。
+    /// ドッキングパネルは高さを統一するため変更しない。
     pub fn scale_width(&mut self, vr: &mut dyn VrBackend, id: PanelId, factor: f32) {
         let p = &mut self.panels[id];
         if factor == 1.0 || p.parent.is_some_and(|q| q.slot.is_some()) || p.surface.released() {
@@ -141,7 +141,7 @@ impl Overlay {
         p.surface.set_width(vr, p.displayed_size().x);
     }
 
-    /// `hand` のプレス中キャプチャを解除する（ドラッグ＆ドロップで他パネルへ搬送可能にする）。リリースで復帰。
+    /// `hand` のプレス中キャプチャーを解除する（ドラッグ＆ドロップで他パネルへ搬送可能にする）。リリースで復帰。
     pub fn release_capture(&mut self, hand: Hand) {
         self.hands.entry(hand).or_default().free = true;
     }
@@ -185,7 +185,7 @@ impl Overlay {
             anchor.position *= ratio;
         }
         p.surface.set_width(vr, p.displayed_size().x);
-        // 掴んでいる手が覚えている長さ（基準から見た位置と、取り消しで戻す大きさ）も同じ空間にする。
+        // グラブしている手が保持している長さ（基準から見た位置と、取り消しで戻すサイズ）も同じ空間にする。
         for h in self.hands.values_mut() {
             if let Some((_, _, _, pivot, _)) = h.dragging.as_mut().filter(|d| d.0 == id) {
                 pivot.position *= ratio;
@@ -204,7 +204,7 @@ impl Overlay {
     /// アタッチ中のパネルをグラブして移動するとリリース位置でオフセットが再計算される。
     /// 大きさと `offset` は等倍の空間の値（手の空間に入るのは [`Self::attach_to_hand`] だけ）。
     // 追従はランタイムに委譲可能なら委譲する（`VrBackend::set_overlay_pose_relative`）。
-    // ponytail: 委譲不可（OpenXR）の場合は tick の姿勢を送るため 1 フレーム遅延する。
+    // ponytail: 委譲不可（OpenXR）の場合は tick の姿勢を送るため1フレーム遅延する。
     pub fn attach(&mut self, vr: &mut dyn VrBackend, id: PanelId, device: Device, offset: Pose) {
         if self.panels[id].parent.is_none() {
             self.set_space(vr, id, 1.0, self.style.shift);
@@ -214,14 +214,14 @@ impl Overlay {
 
     fn follow_device(&mut self, id: PanelId, device: Device, offset: Pose) {
         self.panels[id].attached = Some((device, offset));
-        // ドック解除時のトランジションが残っていれば中止し、即座にアタッチ先に配置する。
+        // ドッキング解除時のトランジションが残っていれば中止し、即座にアタッチ先に配置する。
         self.glides.remove(&id);
     }
 
-    /// パネルを `hand` のコントローラにアタッチする。レーザー発射点を根元に前方へ伸ばし（上から見るとコントローラ先端に
+    /// パネルを `hand` のコントローラーにアタッチする。レーザー発射点を根元に前方へ伸ばし（上から見るとコントローラー先端に
     /// 面がある）、手前へ [`HAND_TILT`] 起こす。手を起こすと直立して表面が見える。面下端の左右中央が面に沿って
     /// 根元から [`HAND_GAP`] の位置に来る。パネルは手の空間（[`HAND_SCALE`]）に入り、手から出る（[`Self::detach`]・
-    /// 親へはめる）と等倍の空間の大きさに戻る。
+    /// 親へドッキングする）と等倍の空間のサイズに戻る。
     pub fn attach_to_hand(&mut self, vr: &mut dyn VrBackend, id: PanelId, hand: Hand) {
         let device = Device::Controller(hand);
         let p = &self.panels[id];
@@ -229,7 +229,7 @@ impl Overlay {
             && (p.space != HAND_SCALE || p.attached.as_ref().is_none_or(|(d, _)| *d != device));
         self.set_space(vr, id, HAND_SCALE, self.style.shift);
         let p = &self.panels[id];
-        // 表面（+Z）をコントローラ天面（+Y）へ、上（+Y）を前方（-Z）へ向けてから上を天面側へ起こす。
+        // 表面（`+Z`）をコントローラー天面（`+Y`）へ、上（`+Y`）を前方（`-Z`）へ向けてから上を天面側へ起こす。
         let lay = Quat::from_rotation_x(HAND_TILT - std::f32::consts::FRAC_PI_2);
         let reach = p.size.y / 2.0 - face_margin(p) + HAND_GAP;
         let offset = Pose::new(lay * Vec3::Y * reach, lay);
@@ -258,7 +258,7 @@ impl Overlay {
         self.set_space(vr, id, 1.0, self.style.shift);
     }
 
-    /// `id` を `owner` のナビバーにする。以降は毎 tick 持ち主の下端左右中央にバーの上端左右中央を
+    /// `id` を `owner` のナビゲーションバーにする。以降は毎 tick 持ち主の下端左右中央にバーの上端左右中央を
     /// 合わせて配置する。現在の `size` を頭から 1m 先でのサイズとし、距離に比例して拡大する（ツールチップと同様）。
     /// 自分自身・クローズ済みパネル・親を持つパネルは持ち主に指定不可（何もしない）。
     /// 親と持ち主の両方に追従させると、配置と表示状態の決め方が衝突する。
@@ -295,7 +295,7 @@ impl Overlay {
     /// 等倍設計の姿勢 `pose` にパネルを配置する。グラブ基準（[`Self::set_grab_anchor`]）があれば基準が等倍時と
     /// 同じ位置に来るよう配置する（[`anchored`]）。無ければ [`Self::set_pose`] と同じ。
     pub fn place(&mut self, id: PanelId, pose: Pose) {
-        // 置き直した姿勢へ向かう動きは打ち切る（取り外してすぐ置く）。
+        // デタッチした姿勢へ向かうトランジションは打ち切る。
         self.glides.remove(&id);
         self.panels[id].pose = self.placed(id, pose);
     }
@@ -344,7 +344,7 @@ impl Overlay {
     }
 
     /// グラブ時にパネル本体ではなく `anchor`（パネルローカルの姿勢）を手で移動して頭方向を向け、パネルはそこに追従する。
-    /// ダッシュボードのバーはドック画面がなくても画面の立ち位置を基準に移動する。`anchor` の位置は等倍設計値で
+    /// ダッシュボードはドッキングパネルがなくてもパネルの立ち位置を基準に移動する。`anchor` の位置は等倍設計値で
     /// UI スケールが適用される。
     pub fn set_grab_anchor(&mut self, id: PanelId, anchor: Option<Pose>) {
         let scale = self.length_scale(id);
@@ -352,7 +352,7 @@ impl Overlay {
     }
 
     /// グラブ移動時に表面を HMD（頭）方向へ向けるかを設定する（既定は `true`）。
-    /// `false` にすると HMD の方向を考慮せず、掴んでいるコントローラの位置と回転にだけ従う。
+    /// `false` にすると HMD の方向を考慮せず、グラブ中のコントローラーの位置と回転にのみ従う。
     pub fn set_grab_face_hmd(&mut self, id: PanelId, face_hmd: bool) {
         self.panels[id].grab_face_hmd = face_hmd;
     }
@@ -365,8 +365,8 @@ impl Overlay {
         self.put_grab_anchor(id, anchor);
     }
 
-    /// [`Self::move_grab_anchor`] と同じく基準を付け替える。基準は、パネルの今の大きさに対する割合 `across`
-    /// （中心から右・上へ）の位置。手で大きさを変えたパネルでも、中身の同じ点（キーボードのホームポジション）になる。
+    /// [`Self::move_grab_anchor`] と同じく基準を付け替える。基準は、パネルの現在のサイズに対する割合 `across`
+    /// （中心から右・上へ）の位置。手でサイズを変えたパネルでも、コンテンツ上の同じ点（キーボードのホームポジション）になる。
     /// 基準の向きは今の基準のまま（無ければ回転なし）。
     pub fn move_grab_anchor_across(&mut self, id: PanelId, across: Vec2) {
         let p = &self.panels[id];
@@ -400,7 +400,7 @@ impl Overlay {
         }
     }
 
-    /// グラブでリサイズ可能か（ダッシュボードのバーのようにサイズ固定のものは `false`）。
+    /// グラブでリサイズ可能か（ダッシュボードのようにサイズ固定のものは `false`）。
     pub fn set_resizable(&mut self, id: PanelId, resizable: bool) {
         self.panels[id].resizable = resizable;
     }
@@ -435,7 +435,7 @@ impl Overlay {
         self.dims.remove(&id);
         let p = &mut self.panels[id];
         p.dim = p.dim_to;
-        // 絵を待っている間は、アニメーションを止めても見せない。
+        // 画像を待っている間は、アニメーションを止めても表示しない。
         p.opacity = if p.closed || p.hidden || p.awaiting.is_some() {
             0.0
         } else {
@@ -465,30 +465,30 @@ impl Overlay {
         self.panels[id].pass_through = pass;
     }
 
-    /// 上端から `height`（px）までを、レーザーが素通りする空きにする。大きさを変えずに、中身の高さだけが変わるパネル
-    /// （候補欄を出し入れするキーボード）で、何も描いていない所に当たらないようにする。
+    /// 上端から `height`（px）までを、レーザーが素通りする空きにする。サイズを変えずに、コンテンツの高さだけが変わるパネル
+    /// （候補欄を出し入れするキーボード）で、何も描いていない所に交差しないようにする。
     pub fn set_open_top(&mut self, id: PanelId, height: f32) {
         self.panels[id].open_top = height;
     }
 
-    /// レーザーが当たるのを、面（ウィンドウ全体）に内接する円の中だけにする。角に何も描かないパネルで、角に当たらない
+    /// レーザーが交差するのを、面（ウィンドウ全体）に内接する円の中だけにする。角に何も描かないパネルで、角に交差しない
     /// ようにする。
     pub fn set_round(&mut self, id: PanelId, round: bool) {
         self.panels[id].round = round;
     }
 
-    /// 中身の入力を止める（レーザーは指し、掴む・角で大きさを変える操作はできる。`false` で解除）。
+    /// コンテンツの入力を止める（レーザーは指し、グラブ・角のリサイズ操作は可能。`false` で解除）。
     pub fn set_input_blocked(&mut self, id: PanelId, blocked: bool) {
         self.panels[id].input_blocked = blocked;
     }
 
-    /// 出入り（開く・クローズ・非表示・再表示）を不透明度のみにする（`false` で解除）。サイズを 75%〜100% に変えず
-    /// ドック画面のように後退しない。移動方向はコンテンツ（GPUI）が描画するパネル（通知トースト）に委ねる。
+    /// 出入り（開く・クローズ・非表示・再表示）を不透明度のみにする（`false` で解除）。サイズを75%〜100%に変えず
+    /// ドッキングパネルのように後退しない。移動方向はコンテンツ（GPUI）が描画するパネル（通知トースト）に委ねる。
     pub fn set_fade_only(&mut self, id: PanelId, fade_only: bool) {
         self.panels[id].fade_only = fade_only;
     }
 
-    /// `hand` のレーザーを描画するパネルにする。以降はヒット判定対象外になり毎 tick レーザーに合わせて配置される。
+    /// `hand` のレーザーを描画するパネルにする。以降は交差判定対象外になり毎 tick レーザーに合わせて配置される。
     pub fn set_pointer(&mut self, vr: &mut dyn VrBackend, id: PanelId, hand: Hand, part: Pointer) {
         self.set_animated(vr, id, false);
         let p = &mut self.panels[id];
@@ -500,7 +500,7 @@ impl Overlay {
             Pointer::Tooltip => TOOLTIP_SORT + tooltip_step(hand),
             Pointer::Mark | Pointer::Corner => MARK_SORT,
         };
-        // 目印は、操作が見せるまで出さない。
+        // マーカーは、ジェスチャーが表示するまで出さない。
         if part == Pointer::Mark {
             p.opacity = 0.0;
         }
@@ -511,8 +511,8 @@ impl Overlay {
         }
     }
 
-    /// `id` を手 `hand` でポイント中、その手のカーソルを OS カーソル `cursor`（パネルと同縮尺、ホットスポットをヒット点に）に
-    /// 差し替える（もう片方の手は通常のカーソルのまま）。`None` で復帰。
+    /// `id` を手 `hand` でポイント中、その手のポインターを OS のマウスカーソル `cursor`（パネルと同縮尺、ホットスポットを交点に）に
+    /// 差し替える（もう片方の手は通常のポインターのまま）。`None` で復帰。
     pub fn set_os_cursor(&mut self, id: PanelId, cursor: Option<(Hand, Arc<Cursor>)>) {
         self.panels[id].os_cursor = cursor;
     }
@@ -522,20 +522,19 @@ impl Overlay {
         self.hands.entry(hand).or_default().drag = width_m;
     }
 
-    /// `hand` のレーザーを、トリガーを離すまで描かない（カーソルは出したまま）。離しは手の入力で分かるため、戻す呼び出しは
-    /// 要らない。
+    /// `hand` のレーザーを、トリガーを離すまで描画しない（ポインターは表示したまま）。リリースはハンドトラッキング入力で分かるため、戻す呼び出しは不要。
     pub fn hide_laser(&mut self, hand: Hand) {
         self.hands.entry(hand).or_default().hide_laser = true;
     }
 
-    /// `hand` が運んでいるものを `carry` で表示する（[`Pointer::Drag`] パネル）。`None` で非表示。行き先の配信パネルを
-    /// 指していればその面に張り付き、無ければコントローラの前で頭を向く。張り付き中はカーソルを残し、
-    /// それ以外はカーソルとツールチップを隠す。
+    /// `hand` が運んでいるものを `carry` で表示する（[`Pointer::Drag`] パネル）。`None` で非表示。行き先のミラーリングパネルを
+    /// 指していればその面に吸着し、無ければコントローラーの前で頭を向く。吸着中はポインターを残し、
+    /// それ以外はポインターとツールチップを隠す。
     pub fn set_carry(&mut self, hand: Hand, carry: Option<Carry>) {
         self.hands.entry(hand).or_default().carry = carry;
     }
 
-    /// `hand` がキャプチャするパネルを押したまま指している、別のキャプチャするパネルと、その上の位置（画素）。離した
+    /// `hand` がキャプチャーするパネルを押したまま指している、別のキャプチャーするパネルと、その上の位置（ピクセル）。リリースした
     /// tick も返す。
     pub fn drag_over(&self, hand: Hand) -> Option<(PanelId, Vec2)> {
         self.hands.get(&hand)?.over
@@ -551,7 +550,7 @@ impl Overlay {
         p.closed = true;
         p.awaiting = None;
         self.retreat(id);
-        // 子とナビバーは親と一緒にクローズする。
+        // 子とナビゲーションバーは親と一緒にクローズする。
         let kids: Vec<PanelId> = self
             .present
             .iter()
@@ -612,7 +611,7 @@ impl Overlay {
         );
     }
 
-    /// パネルを隠す・出し直す。閉じずにフェードアウトし（ビュー・配信・音はそのまま）、出し直すとフェードインする。
+    /// パネルを非表示・再表示する。閉じずにフェードアウトし（ビュー・ミラーリング・音声はそのまま）、再表示するとフェードインする。
     /// 隠している間は入力・暗転の対象外。子（固定した画面・ダイアログ）も一緒に隠れ、ナビゲーションバーは持ち主を写す。
     /// 子自身の非表示要求は親と別に保持し、親が表示されても子の要求が残っていれば隠れたままにする。
     pub fn set_hidden(&mut self, vr: &mut dyn VrBackend, id: PanelId, hidden: bool) {
@@ -644,10 +643,10 @@ impl Overlay {
 
     /// 呼び出しの状態を切り替える。`head` は今の頭の向き（起きていれば水平にならした頭の姿勢。`Pose::leveled`）。
     ///
-    /// - 終えるとき: 呼び出しに従うパネル（[`Self::set_follow_summon`]）のうち、独立していて（親も取り付け先も無い）
-    ///   掴まれていないものを隠し、呼び出したときの頭の向きから見た姿勢を覚える。
-    /// - 始めるとき: 隠したパネルを、今の頭の向きから見て覚えた姿勢の所へ置き直してから出す。向きを変えたり寝転がったり
-    ///   してから呼び出しても、前と同じ並びで目の前に出る。
+    /// - 終えるとき: 呼び出しに従うパネル（[`Self::set_follow_summon`]）のうち、独立していて（親もアタッチ先も無い）
+    ///   グラブされていないものを隠し、呼び出したときの頭の向きから見た姿勢を保持する。
+    /// - 始めるとき: 隠したパネルを、今の頭の向きから見て保持していた姿勢の位置へ再配置してから表示する。向きを変えたり寝転がったり
+    ///   してから呼び出しても、前と同じ配置で目の前に出る。
     ///
     /// 隠し方は [`Self::set_hidden`] と同じで、各パネル自身の非表示要求は別に残る。
     pub fn set_summoned(&mut self, vr: &mut dyn VrBackend, on: bool, head: Pose) {
@@ -678,7 +677,7 @@ impl Overlay {
                 {
                     continue;
                 }
-                // 移っている途中なら、行き先を覚える。
+                // 遷移中なら、行き先を保持する。
                 let rel = from.inverse() * self.rest_pose(id);
                 self.panels[id].stashed = Some(rel);
             }
@@ -723,7 +722,7 @@ impl Overlay {
         }
     }
 
-    /// 表示を限っているために隠すパネルか。子は親に従い、ナビゲーションバーとポインタは持ち主と手に従うので、ここでは隠さない。
+    /// 表示を限っているために隠すパネルか。子は親に従い、ナビゲーションバーとポインターは持ち主と手に従うので、ここでは隠さない。
     fn isolated_out(&self, id: PanelId) -> bool {
         let p = &self.panels[id];
         self.isolation.as_ref().is_some_and(|keep| {
@@ -773,7 +772,7 @@ impl Overlay {
             && p.nav_bar_of.is_none()
             && p.surface.has_texture()
         {
-            // すぐにフェードインすると、隠す前の絵が一瞬見える。
+            // すぐにフェードインすると、非表示前の画像が一瞬表示される。
             self.animations.remove(&id);
             p.awaiting = p.reveal_started;
         } else if p.animates() && p.surface.has_texture() {

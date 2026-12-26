@@ -1,16 +1,16 @@
-//! 貼り付けでの入力。クリップボードを一時的に借りて、`Ctrl+V` を送り、元の中身へ戻す。
+//! 貼り付けによる入力。クリップボードを一時的に借りて `Ctrl+V` を送り、元の内容へ戻す。
 //!
-//! キーボードの配列に無い文字（日本語など）も送れる。借りている間も、クリップボードの履歴（KDE の Klipper、CopyQ など、
-//! `x-kde-passwordManagerHint` を見る管理ソフト）には残さない。
+//! キーボード配列にない文字（日本語など）も送信できる。借用中もクリップボード履歴（KDE の Klipper、CopyQ など、
+//! `x-kde-passwordManagerHint` を参照する管理ソフト）には残さない。
 //!
-//! - **Wayland**（`wl-clipboard-rs`。data-control が要る）: 元の中身を、形式ごと（HTML つきの文字、画像、空を含む）に保存して、
-//!   同じ形式で戻す。保存できない形式があるときは、クリップボードに触らずに貼り付けない。
-//! - **X11**（`arboard`）: 元の中身が文字なら文字を、画像なら画像を戻す。それ以外（ファイル一覧など）は戻せないので、
+//! - **Wayland**（`wl-clipboard-rs`。`data-control` が必要）: 元の内容を形式ごと（HTML 付きテキスト、画像、空を含む）に保存し、
+//!   同じ形式で復元する。保存できない形式がある場合はクリップボードに触らず貼り付けない。
+//! - **X11**（`arboard`）: 元の内容がテキストならテキスト、画像なら画像を復元する。それ以外（ファイル一覧など）は復元できないため
 //!   空として扱う。
-//!   Wayland でも、data-control が無い環境（GNOME）ではこちらを使い、Xwayland のウィンドウへ貼り付ける。
+//!   Wayland でも `data-control` がない環境（GNOME）ではこちらを使い、Xwayland のウィンドウへ貼り付ける。
 //!
 //! 貼り付けは直列化する。借用と復元が重なると、戻す内容を取り違える。
-//! 借用中にほかのアプリがクリップボードを差し替えていたら、元の中身を戻して上書きしない（Windows の貼り付けと同じ）。
+//! 借用中に他のアプリがクリップボードを差し替えていたら、元の内容で上書きしない（Windows の貼り付けと同じ）。
 
 use std::{
     collections::HashSet,
@@ -44,9 +44,9 @@ use wl_clipboard_rs::{
 
 use crate::Error;
 
-/// `Ctrl+V` を送ってから、ゲームがクリップボードを読み終えるのを待つ時間。読む前に戻すと、元の中身が貼り付いてしまう。
+/// `Ctrl+V` を送ってから、ゲームがクリップボードを読み終えるのを待つ時間。読む前に戻すと元の内容が貼り付く。
 const WAIT: Duration = Duration::from_millis(500);
-/// 保存する中身の合計の上限。超えるときは、戻せなくなるのを避けて、貼り付けない。
+/// 保存する内容の合計サイズ上限。超える場合は復元不能を避けるため貼り付けない。
 const MAX_SAVED: u64 = 64 * 1024 * 1024;
 /// 形式を列挙した後、パイプから全形式を読み終えるまでの上限。
 const SAVE_WAIT: Duration = Duration::from_secs(2);
@@ -81,10 +81,10 @@ fn still_ours(current: Option<&str>, borrowed: &str) -> bool {
     current == Some(borrowed)
 }
 
-/// Wayland のクリップボードを借りられるか（data-control があるか）。結果は一度だけ覚える。
-/// 確認が通信エラーで失敗したときは覚えずにエラーを返し、次回に調べ直す。
-/// 無い環境（GNOME）では Wayland のクリップボードは借りられず、X11 側（Xwayland）を使う。
-/// 確認画面を出す portal と違い、借りるだけなので利用者の操作は要らない。
+/// Wayland のクリップボードを借りられるか（`data-control` があるか）。結果は一度だけキャッシュする。
+/// 確認が通信エラーで失敗した場合はキャッシュせずエラーを返し、次回再確認する。
+/// ない環境（GNOME）では Wayland のクリップボードは借りられず、X11 側（Xwayland）を使う。
+/// 確認画面を出す `portal` と異なり、借りるだけなのでユーザーの操作は不要。
 pub(super) fn wayland_clipboard() -> Result<bool, Error> {
     static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if let Some(available) = AVAILABLE.get() {
@@ -99,9 +99,9 @@ pub(super) fn wayland_clipboard() -> Result<bool, Error> {
     Ok(available)
 }
 
-/// 貼り付けのキーを portal で送る環境か。Wayland だが data-control が無い環境（GNOME）に限る。
-/// X11 の環境では従来どおり XTest で送る。確認に失敗したときはそのエラーを返し、
-/// 経路を選ぶ前に貼り付けを中止する (確認のやり直しで経路が入れ替わらないように)。
+/// 貼り付けキーを `portal` で送る環境か。Wayland だが `data-control` がない環境（GNOME）に限る。
+/// X11 環境では従来どおり XTest で送る。確認に失敗した場合はそのエラーを返し、
+/// 経路を選ぶ前に貼り付けを中止する（再試行で経路が入れ替わらないようにするため）。
 pub(super) fn portal_keys() -> Result<bool, Error> {
     Ok(wayland() && !wayland_clipboard()?)
 }
@@ -232,7 +232,7 @@ fn clipboard_png(limit: usize) -> Result<Option<Vec<u8>>, Error> {
         },
     };
 
-    // 専用の接続なので、中断時にも切断によって要求元の窓は破棄される。
+    // 専用の接続なので、中断時にも切断によって要求元のウィンドウは破棄される。
     let (conn, screen) = x11rb::connect(None).map_err(clipboard_error)?;
     let atom = |name| {
         conn.intern_atom(false, name)
@@ -420,11 +420,11 @@ fn clipboard_error(error: impl std::fmt::Display) -> Error {
     Error(format!("clipboard: {error}"))
 }
 
-/// 形式（MIME タイプ）と、その中身。履歴に残さない指定は含めない。
+/// 形式（MIME タイプ）とその内容。履歴に残さない指定は含めない。
 type Saved = Vec<(String, Vec<u8>)>;
 
-/// 今のクリップボードの中身を、すべて保存する。空なら空の一覧。
-/// 1 つでも読めなければエラーにする（読めない形式を借用のあとに失わせないため）。
+/// 現在のクリップボードの内容をすべて保存する。空なら空の一覧。
+/// 1つでも読めなければエラーにする（読めない形式を借用後に失わせないため）。
 fn save() -> Result<Saved, Error> {
     save_selection(&Connection::connect_to_env().map_err(clipboard_error)?)
 }
@@ -477,7 +477,7 @@ fn save_selection(conn: &Connection) -> Result<Saved, Error> {
             saved.push((mime, bytes));
         }
     }
-    // 形式一覧だけでは、同じ形式の別のコピーを見分けられない。保存の間の selection イベントを確認する。
+    // 形式一覧だけでは同じ形式の別コピーを識別できない。保存の間の `selection` イベントを確認する。
     queue.roundtrip(&mut snapshot).map_err(clipboard_error)?;
     if snapshot.finished || snapshot.generation != generation {
         return Err(Error("clipboard: selection changed while saving".into()));
@@ -656,8 +656,8 @@ fn wayland_set(text: &str, marker: &str) -> Result<(), Error> {
         .map_err(clipboard_error)
 }
 
-/// 保存した中身を、同じ形式で戻す。戻せなくても、貼り付けた結果は変わらないので、記録だけする。
-/// 空だった場合は、空の文字にする。クリップボードを消しても、Xwayland が、送った文字を提示し続けることがあるため。
+/// 保存した内容を同じ形式で復元する。復元できなくても貼り付け結果は変わらないため、記録のみ行う。
+/// 空だった場合は空文字列にする。クリップボードを消しても Xwayland が送った文字列を提示し続けることがあるため。
 fn restore(saved: Saved) {
     let contents = if saved.is_empty() {
         vec![(MimeType::Text, Vec::new())]
@@ -730,7 +730,7 @@ mod tests {
         );
     }
 
-    /// 借りている間に中身が変わっていたら、元へは戻さない。
+    /// 借用中に内容が変化していたら元へ戻さない。
     #[test]
     fn only_our_text_is_restored_over() {
         assert!(still_ours(Some("ab語"), "ab語"));
@@ -904,7 +904,7 @@ mod tests {
         }
     }
 
-    /// 借用中にほかのアプリがコピーしたら、その内容を元の中身で上書きしない。
+    /// 借用中に他のアプリがコピーしたら、その内容を元の内容で上書きしない。
     #[test]
     #[ignore = "manual: needs an X11 display (Xvfb is enough)"]
     fn x11_paste_keeps_a_newer_copy() {

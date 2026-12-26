@@ -152,7 +152,7 @@ function useEnvOptions() {
   return { osOptions, wmOptions, runtimeOptions, deviceOptions };
 }
 
-/** 軸のチップに添えるアイコン。OS は選んだ OS のロゴ、コントローラは手かコントローラ */
+/** 軸のチップに添えるアイコン。OS は選んだ OS のロゴ、コントローラーは手かコントローラー */
 function axisIcon(axis: EnvAxis, value: string) {
   switch (axis) {
     case "os":
@@ -175,9 +175,9 @@ const CHIP =
   "relative inline-flex min-h-8 items-center gap-1 rounded-full bg-card px-2.5 py-1 text-xs font-semibold whitespace-nowrap text-neutral-text select-none sm:gap-1.5 sm:px-3";
 
 /**
- * ページ内で違いが出る環境軸（OS / WM / VR ランタイム / コントローラ）だけを表示するスイッチャーバー。
+ * ページ内で違いが出る環境軸（OS / WM / VR ランタイム / コントローラー）だけを表示するスイッチャーバー。
  * 選んだ値は `localStorage` に保存され、ドキュメント全体で同期する。
- * WM は Linux を選んだときだけ表示し、Windows 利用者に無関係な選択肢を見せない
+ * WM は Linux を選んだときだけ表示し、Windows ユーザーに無関係な選択肢を見せない
  */
 export function EnvBar({ axes, className }: { axes: readonly EnvAxis[]; className?: string }) {
   const t = useT("docs");
@@ -265,9 +265,9 @@ export function EnvTarget({ target }: { target: Partial<DocEnv> }) {
 }
 
 /**
- * 選択中の対象環境（OS / WM / VR ランタイム / コントローラ）に一致するときだけ表示する領域。
+ * 選択中の対象環境（OS / WM / VR ランタイム / コントローラー）に一致するときだけ表示する領域。
  * 各属性にはスペース区切りで複数値を指定でき（OR 条件）、複数属性の同時指定は AND 条件になる。
- * CSS の属性セレクタで非一致要素を `display: none` にするため、ノイズが一切表示されずちらつきも起きない
+ * CSS の属性セレクターで非一致要素を `display: none` にするため、ノイズが一切表示されずちらつきも起きない
  */
 export function Env({
   os,

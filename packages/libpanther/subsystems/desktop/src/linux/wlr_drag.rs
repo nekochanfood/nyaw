@@ -1,6 +1,6 @@
-//! ホストの Wayland のドラッグ＆ドロップ。ドラッグはポインタの下の自分の面からしか始められず、
-//! ドラッグ中の中身も自分の面の上でしか分からないので、出力を覆う透明な layer-shell の面を、その間だけ出す。
-//! ポインタは、wlroots 系では仮想ポインタ、KDE と GNOME では wm のポインタ（コンポジタに頼んで動かす）を使う。
+//! ホストの Wayland ドラッグ＆ドロップ。ドラッグはポインター下の自サーフェスからしか開始できず、
+//! ドラッグ中の内容も自サーフェス上でしか取得できないため、出力を覆う透明な `layer-shell` サーフェスをその間だけ出す。
+//! ポインターは wlroots 系では仮想ポインター、KDE と GNOME では `wm` のポインター（コンポジターに要求して移動）を使う。
 
 use std::{
     io::Read as _,
@@ -29,12 +29,12 @@ use wayland_protocols_wlr::{
 
 use super::{Error, wayland};
 
-/// コンポジタやドロップ先の応答を待つ時間。
+/// コンポジターやドロップ先の応答を待つ時間。
 const REPLY_WAIT: Duration = Duration::from_secs(2);
 /// ドロップ先がドラッグの通知を処理するのを待つ時間。
 const SETTLE: Duration = Duration::from_millis(100);
 const BTN_LEFT: u32 = 0x110;
-/// 同時に走らせる送信スレッドの上限と、1 回の送信を待つ上限。受け手が読まなければ、期限で打ち切る。
+/// 同時に走らせる送信スレッドの上限と、1回の送信を待つ上限。受け手が読まなければ期限で打ち切る。
 const MAX_SENDS: usize = 4;
 const SEND_WAIT: Duration = Duration::from_secs(10);
 
@@ -49,7 +49,7 @@ impl Drop for SendSlot {
     }
 }
 
-/// ドラッグの中身を、受け手が読むのを待ちながら書き切る。期限を過ぎたら打ち切る。
+/// ドラッグの内容を受け手の読み取りを待ちながら書き切る。期限を過ぎたら打ち切る。
 fn write_payload(file: std::fs::File, data: &[u8]) {
     write_payload_until(file, data, Instant::now() + SEND_WAIT);
 }
@@ -119,16 +119,16 @@ impl Cover {
     }
 }
 
-/// ドラッグに使うポインタ。
+/// ドラッグに使うポインター。
 enum Pointer {
-    /// 出力に結び付けない仮想ポインタ（wlroots 系）。
+    /// 出力に紐づけない仮想ポインター（wlroots 系）。
     Virtual(virtual_pointer::ZwlrVirtualPointerV1),
-    /// コンポジタに頼んで動かすポインタ（KDE と GNOME）。
+    /// コンポジターに要求して移動するポインター（KDE と GNOME）。
     Host(wm::Pointer),
     Capture,
 }
 
-/// 出力の配置の論理座標で指すポインタ。
+/// 出力配置の論理座標で指すポインター。
 pub(super) struct Roam {
     conn: Connection,
     queue: EventQueue<State>,
@@ -148,7 +148,7 @@ struct State {
     has_pointer: bool,
     data: Option<wl_data_device_manager::WlDataDeviceManager>,
     shell: Option<shell::ZwlrLayerShellV1>,
-    /// layer-shell の無いコンポジタ（GNOME）で、覆う面に使う。
+    /// `layer-shell` のないコンポジター（GNOME）で覆うサーフェスに使う。
     xdg: Option<xdg_wm_base::XdgWmBase>,
     pointers: Option<pointers::ZwlrVirtualPointerManagerV1>,
     /// 配置の順に束縛した出力（グローバル名, 出力）。
@@ -156,18 +156,18 @@ struct State {
     configured: Option<(u32, u32)>,
     /// xdg_toplevel の configure で届いた大きさ（xdg_surface の configure で確定する）。
     toplevel_size: Option<(u32, u32)>,
-    /// 通常のポインタ入力を受け取っている面。
+    /// 通常のポインター入力を受け取っているサーフェス。
     pointer_surface: Option<wl_surface::WlSurface>,
-    /// 自分のドラッグを、ポインタの下の受信先が受け取ると答えたか。
+    /// 自分のドラッグをポインター下の受信先が受け取ると応答したか。
     accepted: bool,
-    /// 左ボタンを押したときの番号（ドラッグを始めるのに要る）。
+    /// 左ボタン押下時のシリアル番号（ドラッグ開始に必要）。
     pressed: Option<u32>,
-    /// ほかのアプリのドラッグが面に入ったときの番号と中身、その形式。
+    /// 他アプリのドラッグがサーフェスに入ったときの番号と内容、その形式。
     entered: Option<(u32, wl_data_offer::WlDataOffer)>,
     drag_surface: Option<wl_surface::WlSurface>,
     offered: Vec<String>,
     dropped: bool,
-    /// 自分が始めたドラッグの中身と、終わったか。送信スレッドと共有するため `Arc` で持つ。
+    /// 自分が開始したドラッグの内容と完了状態。送信スレッドと共有するため `Arc` で持つ。
     payload: std::sync::Arc<[u8]>,
     done: Option<bool>,
 }
@@ -228,7 +228,7 @@ impl Roam {
         self.started.elapsed().as_millis() as u32
     }
 
-    /// `at` へ動かす。直前に 1 画素ずれた所を通り、下の面に出入りが届くようにする。
+    /// `at` へ移動する。直前に1ピクセルずれた位置を通り、下のサーフェスに出入りが届くようにする。
     pub(super) fn motion(&mut self, (x, y): (i32, i32)) -> Result<(), Error> {
         let (left, top, w, h) = self.layout;
         if w <= 0 || h <= 0 {
@@ -273,8 +273,8 @@ impl Roam {
         Ok(())
     }
 
-    /// `until` が真になるまで、`at` の上でポインタを少しずつ動かしながら待つ。コンポジタは、ポインタが
-    /// 動いたときに下の面を選び直す。
+    /// `until` が `true` になるまで `at` 上でポインターを少しずつ動かしながら待つ。コンポジターはポインターが
+    /// 動いたときに下のサーフェスを選び直す。
     fn nudge(&mut self, at: (i32, i32), until: impl Fn(&State) -> bool) -> Result<bool, Error> {
         let deadline = Instant::now() + REPLY_WAIT;
         loop {
@@ -288,7 +288,7 @@ impl Roam {
         }
     }
 
-    /// `until` が真になるまで、イベントを `wait` まで処理する。
+    /// `until` が `true` になるまでイベントを `wait` まで処理する。
     fn dispatch(&mut self, wait: Duration, until: impl Fn(&State) -> bool) -> Result<bool, Error> {
         let deadline = Instant::now() + wait;
         let step = Timespec {
@@ -316,8 +316,8 @@ impl Roam {
         }
     }
 
-    /// `at` のある出力を覆う透明な面を出す。返した面・覆い・バッファは、使い終わったら破棄する
-    /// （バッファは代理オブジェクトを落とすだけでは破棄要求が送られない）。
+    /// `at` のある出力を覆う透明なサーフェスを出す。返したサーフェス・覆い・バッファーは使い終わったら破棄する
+    /// （バッファーはプロキシーオブジェクトを落とすだけでは破棄要求が送られない）。
     fn cover(
         &mut self,
         (x, y): (i32, i32),
@@ -372,7 +372,7 @@ impl Roam {
             surface.commit();
             self.dispatch(REPLY_WAIT, |s| s.configured.is_some())?;
             let (w, h) = match self.state.configured.ok_or_else(missing)? {
-                // 大きさを決めないコンポジタには、出力の大きさで出す。
+                // サイズを決めないコンポジターには出力サイズで出す。
                 (0, 0) => (size.0 as u32, size.1 as u32),
                 size => size,
             };
@@ -398,7 +398,7 @@ impl Roam {
         })();
         let shown = setup.and_then(|buffer| {
             self.queue.roundtrip(&mut self.state).map_err(Error::from)?;
-            // ウィンドウは、手前に出てポインタの下に来るまで、押してもドラッグを始められない。
+            // ウィンドウは最前面に出てポインター下に来るまで、押してもドラッグを開始できない。
             if matches!(cover, Cover::Toplevel(..))
                 && !matches!(self.pointer, Pointer::Capture)
                 && !wm::focus(std::process::id(), REPLY_WAIT)
@@ -418,8 +418,8 @@ impl Roam {
         }
     }
 
-    /// 中身を受け取らない自分の面の上でドラッグを終える。通常のポインタ入力が面に戻っていれば、押下だけを終える。
-    /// ポインタは取り込み元で動かすので、別の画面へ動かせるエージェントがなくても中止できる。
+    /// 内容を受け取らない自サーフェス上でドラッグを終える。通常のポインター入力がサーフェスに戻っていれば押下だけを終える。
+    /// ポインターはキャプチャー元で動かすため、別画面へ移動できるエージェントがなくても中止できる。
     pub(super) fn discard(
         output: u32,
         x: f32,
@@ -430,7 +430,7 @@ impl Roam {
         let at = roam
             .point_on(output, x, y)
             .ok_or_else(|| Error("drag output disappeared".into()))?;
-        // 席を束縛した後の capabilities を受け取ってからポインタを作る。
+        // シート（`wl_seat`）をバインドした後の `capabilities` を受け取ってからポインターを作成する。
         roam.queue.roundtrip(&mut roam.state)?;
         let qh = roam.queue.handle();
         let (Some(data), Some(seat)) = (&roam.state.data, &roam.state.seat) else {
@@ -471,7 +471,7 @@ impl Roam {
         result
     }
 
-    /// `at` の上でドラッグ中の、ホストのアプリの中身の形式。ドラッグしていなければ空。
+    /// `at` 上でドラッグ中のホストアプリのデータの形式。ドラッグしていなければ空。
     pub(super) fn offered(&mut self, at: (i32, i32)) -> Result<Vec<String>, Error> {
         let qh = self.queue.handle();
         let (Some(data), Some(seat)) = (&self.state.data, &self.state.seat) else {
@@ -503,8 +503,8 @@ impl Roam {
         })
     }
 
-    /// `at` の上でドラッグ中の、ホストのアプリの中身を受け取る。`release` でボタンを離すと自分の面に落ちるので、
-    /// `read` に形式の一覧と、形式ごとの中身を読む関数を渡す。ドラッグしていなければ `release` だけを呼んで `None`。
+    /// `at` 上でドラッグ中のホストアプリの内容を受け取る。`release` でボタンを離すと自サーフェスに落ちるため、
+    /// `read` に形式一覧と形式ごとの内容を読む関数を渡す。ドラッグしていなければ `release` のみ呼んで `None`。
     /// `release` には、ドラッグが自分の面に入ったことを確認できたかを渡す（`false` なら、ポインターは別の
     /// アプリの上に残っているかもしれない）。
     pub(super) fn take<T>(
@@ -524,7 +524,7 @@ impl Roam {
         self.state.dropped = false;
         self.state.drag_surface = None;
         let (surface, cover, buffer) = self.cover(at).inspect_err(|_| device.release())?;
-        // 失敗しても、面・レイヤー・バッファ・装置は必ず破棄し、`release` は必ず呼ぶ。
+        // 失敗してもサーフェス・レイヤー・バッファー・デバイスは必ず破棄し、`release` は必ず呼ぶ。
         let mut entered = None;
         let step = (|| {
             self.motion(at)?;
@@ -545,7 +545,7 @@ impl Roam {
         let mut result = None;
         let mut dispatch_error = None;
         if confirmed {
-            // 送信の失敗を「届いていない」として握りつぶさず、後始末のあとで呼び出し側へ返す。
+            // 送信失敗を「届いていない」として握りつぶさず、クリーンアップ後に呼び出し側へ返す。
             match self.dispatch(REPLY_WAIT, |s| s.dropped || s.drag_surface.is_none()) {
                 Ok(true)
                     if self.state.dropped
@@ -575,8 +575,8 @@ impl Roam {
         }
     }
 
-    /// `at` へ、`data` を `types` の形式のドラッグ＆ドロップとして渡す。ボタンを離す直前に `still` を呼び、
-    /// 偽なら渡さずに取り消す（照会の後に別のウィンドウが `at` を覆った場合に、そちらへ届くのを防ぐ）。
+    /// `at` へ `data` を `types` 形式のドラッグ＆ドロップとして渡す。ボタンを離す直前に `still` を呼び、
+    /// `false` なら渡さず取り消す（照会後に別ウィンドウが `at` を覆った場合にそちらへ届くのを防ぐ）。
     pub(super) fn drop_data(
         &mut self,
         at: (i32, i32),
@@ -589,13 +589,13 @@ impl Roam {
         let manager = self.state.data.clone().ok_or_else(missing)?;
         let seat = self.state.seat.clone().ok_or_else(missing)?;
         let device = manager.get_data_device(&seat, &qh, ());
-        // 前のポインタの出入りは数えない（覆いを出すとすぐに入ることがあるので、出す前に戻す）。
+        // 前のポインターの出入りはカウントしない（覆いを出すとすぐに入ることがあるため、出す前にリセットする）。
         self.state.pointer_surface = None;
         let pointer = seat.get_pointer(&qh, ());
         let (surface, cover, buffer) = self.cover(at)?;
-        // 失敗しても、面・レイヤー・バッファ・ポインタ・装置は必ず破棄し、ボタンは必ず離す。
+        // 失敗してもサーフェス・レイヤー・バッファー・ポインター・デバイスは必ず破棄し、ボタンは必ず離す。
         let result = (|| {
-            // 覆いがポインタの下に来る前に押すと、下のウィンドウをクリックしてしまう。
+            // 覆いがポインター下に来る前に押すと、下のウィンドウをクリックしてしまう。
             if !self.nudge(at, |s| s.pointer_surface.as_ref() == Some(&surface))? {
                 return Err(Error(
                     "the drag surface did not come under the pointer".into(),
@@ -633,8 +633,8 @@ impl Roam {
                 // 離して受信先に任せる。
                 self.state.accepted = false;
                 self.nudge(at, |s| s.accepted)?;
-                // 離す直前に受信先がまだ `at` を受け取れるか確かめる。変わっていたら、取り消して渡さない
-                // （呼び出し側の後始末が送信元を破棄してドラッグを取り消し、その後にボタンを離す）。
+                // 離す直前に受信先がまだ `at` を受け取れるか確認する。変わっていたら取り消して渡さない
+                // （呼び出し側のクリーンアップが送信元を破棄してドラッグを取り消し、その後にボタンを離す）。
                 if !still() {
                     return Err(Error("the drop target changed".into()));
                 }
@@ -663,7 +663,7 @@ impl Roam {
     }
 }
 
-/// ホストのドラッグから受け取った中身。
+/// ホストのドラッグから受け取った内容。
 enum Dropped {
     Link(String),
     Files(Vec<String>),
@@ -686,8 +686,8 @@ pub(super) fn take_into(
             None => Dropped::Files(super::text::uris_of(types, read)),
         }
     }
-    // Xwayland のアプリのドラッグは、XdndSelection から読む（KWin は、Wayland のドラッグへ移す途中で中身を落とすことが
-    // ある）。どちらでも、ドラッグは自分の面の上で離して終える（ポインターの残る位置で離すと、そこにある別の
+    // Xwayland アプリのドラッグは `XdndSelection` から読む（KWin は Wayland のドラッグへ移す途中で内容を落とすことが
+    // ある）。どちらでもドラッグは自サーフェス上で離して終える（ポインターの残る位置で離すと、そこにある別
     // アプリ（ほかの画面のファイルマネージャーなど）が受け取ってしまう）。
     let x11 = super::text::host_x11_dragged(dropped)
         .filter(|data| !matches!(data, Dropped::Files(files) if files.is_empty()));
@@ -714,7 +714,7 @@ pub(super) fn take_into(
                 super::text::drop_uris(pid, &uris)
             } else {
                 let list = super::text::uri_list(&uris);
-                // 中心が別のウィンドウに覆われていないか、離す直前にも確かめる。
+                // 中心が別ウィンドウに覆われていないか、離す直前にも確認する。
                 roam.drop_data(at, &[super::xdnd::URI_LIST], &list, &move || {
                     wm::drop_point(pid) == Some(at)
                 })
@@ -724,7 +724,7 @@ pub(super) fn take_into(
     })
 }
 
-/// ドラッグの中身を `mime` の形式で読む。応答が無ければ `None`。
+/// ドラッグの内容を `mime` 形式で読む。応答がなければ `None`。
 fn receive(conn: &Connection, offer: &wl_data_offer::WlDataOffer, mime: &str) -> Option<Vec<u8>> {
     let (read, write) = rustix::pipe::pipe_with(rustix::pipe::PipeFlags::CLOEXEC).ok()?;
     offer.receive(mime.into(), write.as_fd());
@@ -984,7 +984,7 @@ impl Dispatch<wl_data_source::WlDataSource, ()> for State {
                 state.accepted = mime_type.is_some_and(|m| !m.is_empty())
             }
             wl_data_source::Event::DndFinished => state.done = Some(true),
-            // 完了の後にも届くコンポジタがある。
+            // 完了後にも届くコンポジターがある。
             wl_data_source::Event::Cancelled => {
                 state.done.get_or_insert(false);
             }

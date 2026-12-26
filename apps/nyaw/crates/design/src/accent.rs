@@ -6,7 +6,7 @@ use palette::{Clamp, FromColor, LinSrgb, Oklch, Srgb};
 
 use crate::{Mode, Theme, scale};
 
-/// アクセントの塗り色（OKLCH。明度 0〜1、彩度 0〜[`Accent::MAX_CHROMA`]、色相は度）。
+/// アクセントの塗り色（OKLCH。明度0〜1、彩度0〜[`Accent::MAX_CHROMA`]、色相は度）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Accent {
     pub lightness: f32,
@@ -64,7 +64,7 @@ impl Accent {
         found.map(|(name, _)| *name)
     }
 
-    /// 色の 16 進表記（`#RRGGBB`）。名前のない色をテキストで伝える用途。
+    /// 色の16進表記（`#RRGGBB`）。名前のない色をテキストで伝える用途。
     pub fn hex(self) -> String {
         format!("#{:06X}", self.color() >> 8)
     }
@@ -75,7 +75,7 @@ impl Accent {
         pack(in_gamut(a.lightness, a.chroma, a.hue))
     }
 
-    /// 有効範囲にクランプする（色相は 0〜360 に周回させる。NaN 等の非数値は既定値で置換する）。
+    /// 有効範囲にクランプする（色相は0〜360に周回させる。NaN 等の非数値は既定値で置換する）。
     pub fn clamped(self) -> Accent {
         let or = |v: f32, default| if v.is_finite() { v } else { default };
         let d = Accent::DEFAULT;
@@ -93,7 +93,7 @@ impl Default for Accent {
     }
 }
 
-/// アクセントの塗りの 3 状態（通常・ホバー・押下）と、その上に載せる色（0xRRGGBBAA）。
+/// アクセントの塗りの3状態（通常・ホバー・押下）と、その上に載せる色（0xRRGGBBAA）。
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Fill {
     pub solid: u32,
@@ -103,7 +103,7 @@ pub struct Fill {
 }
 
 /// 塗りの上の文字に必要なコントラスト比（3:1）と、状態間の弁別に必要な比（1.05:1）。
-/// 8 ビットへの量子化後も下回らないよう、どちらも若干の余裕を持たせる。
+/// 8ビットへの量子化後も下回らないよう、どちらも若干の余裕を持たせる。
 const CLEAR: f32 = 3.1;
 const DISTINCT: f32 = 1.06;
 
@@ -114,7 +114,7 @@ pub fn fill(mode: Mode, accent: Accent) -> Fill {
 
 /// [`fill`] の、スクロールバーのつまみの色 `track` を指定する形（プラグインのテーマは組み込みと違う `track` を持てる）。
 /// ホバーと押下の暗くする比は、プラグインのテーマでも組み込みの `mode` のテーマから取る（プラグインのテーマの塗りは
-/// ホバーが明るいなど比が違いうるが、パーソナルカラーを当てると塗りの 3 状態はすべて置き換わり、文字色はこの比を前提に
+/// ホバーが明るいなど比が違いうるが、パーソナルカラーを当てると塗りの3状態はすべて置き換わり、文字色はこの比を前提に
 /// 選ぶため）。
 pub fn fill_on(mode: Mode, track: u32, accent: Accent) -> Fill {
     let base = Theme::of(mode);
@@ -141,7 +141,7 @@ pub fn fill_on(mode: Mode, track: u32, accent: Accent) -> Fill {
             track * DISTINCT
         };
     }
-    // 上に載せる色は、3 状態すべてで可読性を確保できる方を選ぶ。白で十分なら白（既定と同じ）、不十分なら黒。
+    // 上に載せる色は、3状態すべてで可読性を確保できる方を選ぶ。白で十分なら白（既定と同じ）、不十分なら黒。
     let white = 1.05 / solid.max(active) >= CLEAR;
     if !white {
         // 黒を載せる場合（塗りが明るく、ホバー・押下はそれより暗い）。黒が可読となる明るさの下限を維持する。下限まで
@@ -170,7 +170,7 @@ fn luminance(c: LinSrgb) -> f32 {
     0.2126 * c.red + 0.7152 * c.green + 0.0722 * c.blue
 }
 
-/// 8 ビットへの量子化で値が変わらない範囲であれば、色域内とみなす。
+/// 8ビットへの量子化で値が変わらない範囲であれば、色域内とみなす。
 fn fits(c: Srgb) -> bool {
     [c.red, c.green, c.blue]
         .iter()

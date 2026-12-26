@@ -1,9 +1,9 @@
 //! レビュー用のキーボードの記録。本番の描画ループで、OS の配列（`XKB_DEFAULT_LAYOUT`・`XKB_DEFAULT_VARIANT`）の
-//! キーボードを 3 種類の大きさで描いた画像と、6 角形の Enter なら右端をいちばん伸ばした画像、Shift を押して主字と
-//! 補助の字が入れ替わる動き（押す・固定・離す）の連番画像（60fps）を `target/tmp` に書き出す。`KEYBOARD_SHOTS_THEME`
+//! キーボードを3種類の大きさで描いた画像と、6角形の Enter なら右端をいちばん伸ばした画像、Shift を押して主字と
+//! 補助の字が入れ替わるアニメーション（押す・固定・離す）の連番画像（60fps）を `target/tmp` に書き出す。`KEYBOARD_SHOTS_THEME`
 //! （`light` か `dark`）を指定すると、そのテーマで撮り、名前の後ろにテーマを付ける。
 //!
-//! Wayland ではコンポジタの配列が優先されるため、撮りたい配列は先にコンポジタ側で選んでおく。そのときの
+//! Wayland ではコンポジターの配列が優先されるため、撮りたい配列は先にコンポジター側で選んでおく。そのときの
 //! `XKB_DEFAULT_LAYOUT`・`XKB_DEFAULT_VARIANT` は配列を選ぶ指定ではなく、アプリが受け取った配列が意図した配列と
 //! 一致するかを照合する指定になる（違えば失敗する）。
 //!
@@ -42,7 +42,7 @@ fn resolution(kind: KeyboardType, stretch: f32) -> (u32, u32) {
     )
 }
 
-/// キーを描いた絵か。左上の Esc の中ほど（キーの色）が、カードの上の余白（キーボードの地の色）と違う。
+/// キーを描画した画像か。左上の Esc の中ほど（キーの色）が、カードの上の余白（キーボードの背景色）と違う。
 pub(crate) fn keys_drawn(texture: &kernel::vr::mock::MockTexture) -> bool {
     let key = texture.pixel((INSET + 0.5 * UNIT) as u32, (INSET + 0.5 * UNIT) as u32);
     let deck = texture.pixel(
@@ -52,8 +52,8 @@ pub(crate) fn keys_drawn(texture: &kernel::vr::mock::MockTexture) -> bool {
     key.iter().zip(deck).any(|(a, b)| a.abs_diff(b) > 8)
 }
 
-/// `prepare` を済ませてからキーボードを描き直させ、その絵が届くのを待つ。描き直しを頼む呼び出しの中で、それまでに
-/// 描き始めた絵の数を読むので、頼む前に描いた古い絵で済ませることはない。絵が変わらず送出を省いた描画も、届いたと分かる。
+/// `prepare` を済ませてからキーボードを再描画させ、その画像が届くのを待つ。再描画を要求する呼び出しの中で、それまでに
+/// 描画を開始した画像の数を読むため、要求前に描画した古い画像で済ませることはない。画像が変わらず転送を省略した描画も、届いたと分かる。
 fn redraw(
     remote: &Sender<ui::Remote>,
     what: &str,
@@ -62,13 +62,13 @@ fn redraw(
     redraw_then(remote, what, draw_deadline(), prepare, |_| ());
 }
 
-/// 描き直しを頼んでから、その絵が届くまでの期限。
+/// 再描画を要求してから、その画像が届くまでの期限。
 fn draw_deadline() -> Instant {
     Instant::now() + Duration::from_secs(5)
 }
 
-/// [`redraw`] と同じく描き直させ、絵が届いたと分かった UI の呼び出しの中で `take` を呼んで、その答えを返す。`take` の
-/// 答えにも、描き直しと同じ期限 `deadline` を当てる。
+/// [`redraw`] と同じく再描画させ、画像が届いたと分かった UI の呼び出しの中で `take` を呼び、その返り値を返す。`take` の
+/// 返り値にも、再描画と同じ期限 `deadline` を当てる。
 fn redraw_then<T: Send + 'static>(
     remote: &Sender<ui::Remote>,
     what: &str,
@@ -76,8 +76,8 @@ fn redraw_then<T: Send + 'static>(
     prepare: impl FnOnce(&mut gpui::App) + Send + 'static,
     take: impl Fn(&mut gpui::App) -> T + Clone + Send + 'static,
 ) -> T {
-    // 期限は描き直しを頼む前から数え、頼む呼び出しの答えも、届いたと分かった問い合わせの答えも残り時間しか待たない
-    // （期限を過ぎて届いたコマは使わない）。
+    // 期限は再描画を要求する前から計測し、要求呼び出しの応答も、届いたと分かった問い合わせの応答も残り時間しか待たない
+    // （期限を過ぎて届いたフレームは使わない）。
     let drawn = on_app_within(remote, deadline, move |cx| {
         prepare(cx);
         let state = cx
@@ -112,10 +112,10 @@ fn redraw_then<T: Send + 'static>(
     }
 }
 
-/// [`redraw`] と同じく描き直させ、その描画の絵が届くのを待って、キーボードのテクスチャを写して返す。頼む前と、写すときの
-/// 両方で、キーボードが `layout` を世代 `generation` のまま表示していることを確かめる。写すときの確認と写しは、描画
-/// ループと同じ UI のスレッドの 1 回の呼び出しで行うので、確かめてから写すまでに別の配列の絵が送られることはない。
-/// 途中で別の配列に替わって戻っても世代は戻らないので、別の配列の絵をこの配列の名前で残さない。
+/// [`redraw`] と同じく再描画させ、その描画の画像が届くのを待って、キーボードのテクスチャーを写して返す。要求前と写すときの
+/// 両方で、キーボードが `layout` を世代 `generation` のまま表示していることを確認する。写すときの確認とコピーは、描画
+/// ループと同じ UI スレッドの1回の呼び出しで行うため、確認してから写すまでに別の配列の画像が転送されることはない。
+/// 途中で別の配列に替わって戻っても世代は戻らないため、別の配列の画像をこの配列の名前で残さない。
 fn redraw_in(
     remote: &Sender<ui::Remote>,
     observer: &Arc<Mutex<kernel::vr::mock::MockBackend>>,
@@ -155,8 +155,8 @@ fn shown_layout(cx: &mut gpui::App) -> Option<(String, String)> {
     ui::keyboard::shown_keyboard(cx, |k| (k.layout.name.clone(), k.layout.variant.clone()))
 }
 
-/// キーボードが `want` の配列を表示するまで、`within` の間だけ待つ。問い合わせの答えも残り時間しか待たず、答えが届いた
-/// 時刻でも期限を確かめる（期限を過ぎて届いた一致は使わない）。間に合わなければ、最後に見えた配列を返す。
+/// キーボードが `want` の配列を表示するまで、`within` の間だけ待つ。問い合わせの応答も残り時間しか待たず、応答が届いた
+/// 時刻でも期限を確認する（期限を過ぎて届いた一致は使わない）。間に合わなければ、最後に見えた配列を返す。
 fn wait_for_layout(
     remote: &Sender<ui::Remote>,
     want: &(String, String),
@@ -179,12 +179,12 @@ fn wait_for_layout(
     }
 }
 
-/// キーボードが従う OS の配列（Wayland ではコンポジタの配列）を受け取り、キーボードがそれを読み込み終えるのを待って、
-/// その配列を返す。キーボードは US 配列で始まるので、OS の配列を受け取る前の US 配列を、読み込み終えた配列と取り違えない
-/// よう、受け取るまで（最大 3 秒）待つ。OS の配列が分からなければ `None`（キーボードは US 配列のまま、打てない）。
-/// `XKB_DEFAULT_LAYOUT` で頼んだ配列と違えば、名前と中身が食い違わないよう失敗にする。
+/// キーボードが従う OS の配列（Wayland ではコンポジターの配列）を受け取り、キーボードがそれを読み込み終えるのを待って、
+/// その配列を返す。キーボードは US 配列で始まるため、OS の配列を受け取る前の US 配列を読み込み終えた配列と取り違えない
+/// よう、受け取るまで（最大3秒）待つ。OS の配列が分からなければ `None`（キーボードは US 配列のまま、打てない）。
+/// `XKB_DEFAULT_LAYOUT` で要求した配列と違えば、名前と内容が食い違わないよう失敗にする。
 fn os_layout(remote: &Sender<ui::Remote>) -> Option<(String, String)> {
-    // OS の配列を受け取るまでは、問い合わせの答えも 3 秒の残りしか待たず、答えが届いた時刻でも期限を確かめる。
+    // OS の配列を受け取るまでは、問い合わせの応答も3秒の残りしか待たず、応答が届いた時刻でも期限を確認する。
     let deadline = Instant::now() + Duration::from_secs(3);
     let layout = loop {
         let system = on_app_within(remote, deadline, |cx| {
@@ -221,12 +221,12 @@ fn os_layout(remote: &Sender<ui::Remote>) -> Option<(String, String)> {
     layout
 }
 
-/// `target/tmp` にある、印 `tag` の動きのコマ（`keyboard-swap-{tag}-start.bmp` と `keyboard-swap-{tag}-0000.bmp` の
-/// 連番）を消す。別の印（`us` に対する `us-dark` など）のコマは残す。
+/// `target/tmp` にある、タグ `tag` のアニメーションフレーム（`keyboard-swap-{tag}-start.bmp` と `keyboard-swap-{tag}-0000.bmp` の
+/// 連番）を消す。別のタグ（`us` に対する `us-dark` など）のフレームは残す。
 fn forget_swap_frames(tag: &str) {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/tmp");
     let prefix = format!("keyboard-swap-{tag}-");
-    // 一覧を読めなければ、古いコマが残ったまま撮らないよう失敗にする（出力先がまだ無いだけなら消すものも無い）。
+    // 一覧を読めなければ、古いフレームが残ったまま撮らないよう失敗にする（出力先がまだ無いだけなら消すものも無い）。
     let entries = match std::fs::read_dir(&dir) {
         Ok(entries) => entries,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return,
@@ -247,8 +247,8 @@ fn forget_swap_frames(tag: &str) {
     }
 }
 
-/// `target/tmp` の、印 `tag` の撮影の錠を掛ける（別のプロセスが掛けていれば外れるまで待つ）。返したファイルを閉じる
-/// （落とす）か、プロセスが終わると外れる。
+/// `target/tmp` の、タグ `tag` の撮影ロックを掛ける（別のプロセスが掛けていれば外れるまで待つ）。返したファイルを閉じる
+/// （ドロップする）か、プロセスが終わると外れる。
 fn lock_tag(tag: &str) -> std::fs::File {
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../target/tmp");
     std::fs::create_dir_all(&dir)
@@ -273,7 +273,7 @@ fn us() -> (String, String) {
     ("us".into(), String::new())
 }
 
-/// 画像の名前に使う、配列（とバリアント）とテーマの印。英数字と `-`・`_` 以外（`/` や `..` など）は `_` にし、
+/// 画像の名前に使う、配列（とバリアント）とテーマのタグ。英数字と `-`・`_` 以外（`/` や `..` など）は `_` にし、
 /// `target/tmp` の外に書かない。
 fn file_tag((name, variant): &(String, String), theme: Option<preferences::ThemeChoice>) -> String {
     let mut tag = name.clone();
@@ -360,7 +360,7 @@ pub fn main() -> ExitCode {
             on_app(&remote, |cx| {
                 ui::keyboard::show_keyboard(1, ui::keyboard::KeyboardMode::Persistent, cx)
             });
-            // テーマを切り替えたなら、色が移り終わるのを待つ。問い合わせの答えも 10 秒の期限の残りしか待たず、期限を
+            // テーマを切り替えたなら、色が移り終わるのを待つ。問い合わせの応答も10秒の期限の残りしか待たず、期限を
             // 過ぎて届いた「移り終わった」は使わない。
             let deadline = Instant::now() + Duration::from_secs(10);
             loop {
@@ -376,15 +376,15 @@ pub fn main() -> ExitCode {
             }
             let os = os_layout(&remote);
             let layout = os.clone().unwrap_or_else(us);
-            // 写す間に配列を読み込み直していないことを、読み込みの世代で確かめる。
+            // 写す間に配列をリロードしていないことを、読み込みの世代で確認する。
             let shown = (
                 layout.clone(),
                 on_app(&remote, |cx| ui::keyboard::shown_generation(cx))
                     .expect("the keyboard is shown"),
             );
             let tag = file_tag(&layout, theme);
-            // 同じ印で撮る別のプロセスとは、静止画から連番の書き終わりまで順に撮る（同じ名前のファイルを消し合い、
-            // 書き合わないように）。印ごとの錠は、プロセスが終われば外れる。
+            // 同じタグで撮る別のプロセスとは、静止画から連番の書き終わりまで順に撮る（同じ名前のファイルを消し合い、
+            // 書き合わないように）。タグごとのロックは、プロセスが終われば外れる。
             let _shooting = lock_tag(&tag);
             let size = || {
                 observer
@@ -410,15 +410,15 @@ pub fn main() -> ExitCode {
                     }
                     std::thread::sleep(Duration::from_millis(20));
                 }
-                // 大きさは配列を読み込む前から決まるので、OS の配列を読み込み終えた（読み込みなおしていない）のを
-                // 確かめ、その後に描いた絵が届くのを待つ。
+                // 大きさは配列を読み込む前から決まるため、OS の配列を読み込み終えた（リロードしていない）ことを
+                // 確認し、その後に描画した画像が届くのを待つ。
                 if let Err(shown) = wait_for_layout(&remote, &layout, Duration::from_secs(10)) {
                     panic!("{name}: the keyboard does not show {layout:?} (shows {shown:?})");
                 }
                 redraw(&remote, name, |_| {});
-                // 左上の Esc の中ほどがキーの色になり、キーボードの地（カードの上の余白）の色と違えば描けている。
-                // 色や大きさの動きが済むよう、描けた絵が 0.6 秒変わらなくなるまで待って写す。この待ちの期限は、
-                // 大きさの待ちとは別に、描き直した絵が届いてから数える。
+                // 左上の Esc の中ほどがキーの色になり、キーボードの背景（カードの上の余白）の色と違えば描画できている。
+                // 色やサイズのアニメーションが済むよう、描画した画像が0.6秒変わらなくなるまで待って写す。この待ちの期限は、
+                // サイズ待ちとは別に、再描画した画像が届いてから数える。
                 let settle = Instant::now() + Duration::from_secs(5);
                 let mut last: Option<(Vec<u8>, Instant)> = None;
                 loop {
@@ -441,8 +441,8 @@ pub fn main() -> ExitCode {
                         }
                     };
                     if still {
-                        // OS の配列が遅れて届くと、撮る間に配列が替わりうる。その配列のまま描き直した絵も同じなら、
-                        // 確かめた配列の絵（替わっていれば失敗にし、別の配列の絵をこの配列の名前で残さない）。描き直しの
+                        // OS の配列が遅れて届くと、撮る間に配列が替わりうる。その配列のまま再描画した画像も同じなら、
+                        // 確認した配列の画像（替わっていれば失敗にし、別の配列の画像をこの配列の名前で残さない）。再描画の
                         // 期限にも、この待ちの期限を当てる。
                         let texture = redraw_in(&remote, &observer, &shown, name, settle, |_| {});
                         if last.as_ref().is_some_and(|(rgba, _)| *rgba == texture.rgba) {
@@ -470,7 +470,7 @@ pub fn main() -> ExitCode {
                     size()
                 );
             }
-            // 6 角形の Enter の配列だけが、右端を伸ばすと広がる。
+            // 6角形の Enter の配列だけが、右端を伸ばすと広がる。
             let max = preferences::ENTER_STRETCH_MAX;
             let stepped = on_app(&remote, |cx| {
                 ui::keyboard::shown_keyboard(cx, |k| k.stepped_enter())
@@ -489,11 +489,11 @@ pub fn main() -> ExitCode {
                 );
             }
             println!("keyboard_shots: {tag} stretched: {stepped}");
-            // 前回この印で撮った動きのコマを消す（撮らない実行や、コマ数が減った実行に古いコマを混ぜない）。
+            // 前回このタグで撮ったアニメーションのフレームを消す（撮らない実行や、フレーム数が減った実行に古いフレームを混ぜない）。
             forget_swap_frames(&tag);
             // OS の配列が分からなければ、キーボードはキーを受け付けない（押した字が OS の配列とずれるため）。
-            // Shift を押しても変わらないので、動きは撮らない。待つ期限を過ぎてから OS が表示中と同じ配列を知らせた
-            // （US 配列のまま読み込み直さない）なら打てるので、ここで読み直す。
+            // Shift を押しても変わらないため、アニメーションは撮らない。待つ期限を過ぎてから OS が表示中と同じ配列を通知した
+            // （US 配列のままリロードしない）なら打てるため、ここでリロードする。
             let late = os.is_none()
                 && on_app(&remote, |cx| ui::keyboard::system_keyboard(cx).layout)
                     .is_some_and(|late| late == layout);
@@ -506,7 +506,7 @@ pub fn main() -> ExitCode {
                 return;
             }
 
-            // 動き: コンパクトで左の Shift を 3 回押す（次の 1 打だけ → 固定 → 解除）。
+            // アニメーション: コンパクトで左の Shift を3回押す（次の1打だけ → 固定 → 解除）。
             assert!(shoot(
                 KeyboardType::Compact,
                 0.,
@@ -533,11 +533,11 @@ pub fn main() -> ExitCode {
             // ホバーの色の変化が終わるまで待つ。
             std::thread::sleep(Duration::from_millis(700));
             // 描画の速さ（ソフトウェアの GPU では遅い）に左右されない動画にするため、アニメーションの時計を止め、
-            // 1 コマ（1/60 秒）ずつ進めては、その時刻の描画を待って写す。
+            // 1フレーム（1/60秒）ずつ進めては、その時刻の描画を待って写す。
             on_app(&remote, |_| design::drive::hold());
             let mut frames: Vec<Vec<u8>> = Vec::new();
-            // 時計を 1 コマ進めて描き直させ、その描画の絵が届くのを待って写す（届かなければコマの番号で失敗にする）。
-            // 各コマが撮っている配列の絵であることも確かめる（録る間に配列が替わって戻っても、混ざらない）。
+            // 時計を1フレーム進めて再描画させ、その描画の画像が届くのを待って写す（届かなければフレーム番号で失敗にする）。
+            // 各フレームが撮っている配列の画像であることも確認する（録る間に配列が替わって戻っても、混ざらない）。
             let step = |frames: &mut Vec<Vec<u8>>| {
                 let what = format!("frame {}", frames.len());
                 let texture = redraw_in(&remote, &observer, &shown, &what, draw_deadline(), |_| {
@@ -549,7 +549,7 @@ pub fn main() -> ExitCode {
             // から離す（読まれる前に離すと、押したことが届かない）。
             let click = |hand: &mut common::Vr, want: Latch| {
                 hand.set("trigger/value", 1.);
-                // 問い合わせの答えも残り時間しか待たず、答えが届いた時刻でも期限を確かめる。
+                // 問い合わせの応答も残り時間しか待たず、応答が届いた時刻でも期限を確認する。
                 let deadline = Instant::now() + Duration::from_secs(5);
                 loop {
                     let latch = on_app_within(&remote, deadline, |cx| {
@@ -564,7 +564,7 @@ pub fn main() -> ExitCode {
                     }
                     std::thread::sleep(Duration::from_millis(5));
                 }
-                // 離したことは、続く `step` の描画で読まれる（フレームは入力を読んでから描く）。`step` はその描画の絵が
+                // 離したことは、続く `step` の描画で読まれる（フレームは入力を読んでから描画する）。`step` はその描画の画像が
                 // 届くのを待つので、次に押すまでに離したことが届いている。
                 hand.set("trigger/value", 0.);
             };

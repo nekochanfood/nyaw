@@ -1,4 +1,4 @@
-//! GPUI の非表示描画先・読み戻し・描画密度。
+//! GPUI の非表示描画先・リードバック・描画密度。
 use std::sync::Arc;
 
 use ::gpui::{
@@ -22,7 +22,7 @@ pub fn application() -> ::gpui::Application {
     }
 }
 
-/// パネルの描画と同じ文字処理（[`application`] と同じく、実際の書体で字形と字幅を扱う）。テストで字幅を実測するのに使う。
+/// パネルの描画と同じ文字処理（[`application`] と同じく、実際のフォントで字形と字幅を扱う）。テストで字幅を実測するのに使う。
 ///
 /// # Panics
 ///
@@ -39,7 +39,7 @@ pub fn text_system() -> Arc<dyn ::gpui::PlatformTextSystem> {
     }
 }
 
-/// CPU に読み戻した UI の1フレーム（RGBA8、行間に詰め物なし）。
+/// CPU にリードバックした UI の1フレーム（RGBA8、行間に詰め物なし）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct Frame {
     pub width: u32,
@@ -47,22 +47,22 @@ pub struct Frame {
     pub rgba: Vec<u8>,
 }
 
-/// ウィンドウを再描画し、画面に表示せずにオフスクリーンへ描画して読み戻す。
+/// ウィンドウを再描画し、画面に表示せずにオフスクリーンへ描画してリードバックする。
 /// 大きさはデバイスピクセル（論理サイズ × 拡大率）。
-// ponytail: gpui の `render_to_image` は test-support フィーチャー限定。上流で一般公開されたらフィーチャーを外す。
+// ponytail: `gpui` の `render_to_image` は `test-support` フィーチャー限定。上流で一般公開されたらフィーチャーを外す。
 pub fn capture(window: &mut Window, cx: &mut App) -> gpui::Result<Frame> {
     window.draw(cx).clear(cx);
     let frame = read_back(window)?;
-    // 読み戻しは 1 回遅れのため、いま描画した絵を受け取る（キューイングされていなければ返った絵が現在の絵）。
+    // リードバックは1回遅れのため、いま描画した画像を受け取る（キューイングされていなければ返った画像が現在の画像）。
     collect(window)
         .or(frame)
         .ok_or_else(|| std::io::Error::other("cannot read the drawn picture back").into())
 }
 
-/// 再描画済みのシーンを GPU で描画し、読み戻しをキューイングする（[`capture`] の後半。プロファイラが別々に計測するため分離してある）。
-/// GPU の完了を待機せず、前にキューイングした読み戻しの絵を返す。それを [`collect`] で受け取り済みなら `None`
-/// （直前に返した絵が最新のまま）。いま描画した絵は、次のフレームの [`collect`] か、次の `read_back` で受け取る。
-/// 開いた直後と大きさを変えた直後は、完了を待っていまの絵を返す。
+/// 再描画済みのシーンを GPU で描画し、リードバックをキューイングする（[`capture`] の後半。プロファイラーが別々に計測するため分離してある）。
+/// GPU の完了を待機せず、前にキューイングしたリードバックの画像を返す。それを [`collect`] で受け取り済みなら `None`
+/// （直前に返した画像が最新のまま）。いま描画した画像は、次のフレームの [`collect`] か、次の `read_back` で受け取る。
+/// 開いた直後と大きさを変えた直後は、完了を待っていまの画像を返す。
 pub fn read_back(window: &mut Window) -> gpui::Result<Option<Frame>> {
     match window.render_to_image() {
         Ok(img) => Ok(Some(Frame {
@@ -105,9 +105,9 @@ pub fn share(window: &mut Window, gpu: vr::GpuId) -> gpui::Result<vr::ExternalIm
     }
 }
 
-/// GPUI が自身のフレームでウィンドウを描き、その絵をまだ読み戻していないか（取り出すと未読でなくなる）。フレームの
-/// コールバックで更新したビューは、そのフレームの描画で `Window::is_dirty` が消えるため、これを見て描き直して読み戻す。
-/// Linux の描画ホストだけが、読み戻さずに GPUI のフレームを描く（Windows では常に `false`）。
+/// GPUI が自身のフレームでウィンドウを描画し、その画像をまだリードバックしていないか（取り出すと未読でなくなる）。フレームの
+/// コールバックで更新したビューは、そのフレームの描画で `Window::is_dirty` が消えるため、これを見て再描画してリードバックする。
+/// Linux の描画ホストだけが、リードバックせずに GPUI のフレームを描く（Windows では常に `false`）。
 pub fn take_unread(window: &Window) -> bool {
     #[cfg(target_os = "linux")]
     {
@@ -120,7 +120,7 @@ pub fn take_unread(window: &Window) -> bool {
     }
 }
 
-/// 前の [`read_back`] でキューイングした読み戻しを、再描画せずに受け取る。キューイングされていなければ `None`。
+/// 前の [`read_back`] でキューイングしたリードバックを、再描画せずに受け取る。キューイングされていなければ `None`。
 pub fn collect(window: &mut Window) -> Option<Frame> {
     #[cfg(windows)]
     let img = gpui_windows::collect_readback(|| window.render_to_image());
@@ -133,8 +133,8 @@ pub fn collect(window: &mut Window) -> Option<Frame> {
     })
 }
 
-/// RGBA（行間にパディングなし）の画素を GPUI の画像に変換する（GPUI の画像は BGRA）。画素がサイズに不足であれば `None`。
-/// 画素の並べ替えは画像のサイズに比例して要するため、大きな画像はフレームループの外で生成する。
+/// RGBA（行間にパディングなし）のピクセルを GPUI の画像に変換する（GPUI の画像は BGRA）。ピクセルがサイズに不足であれば `None`。
+/// ピクセルの並べ替えは画像のサイズに比例して要するため、大きな画像はフレームループの外で生成する。
 pub fn render_image(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Arc<RenderImage>> {
     for pixel in rgba.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
@@ -145,7 +145,7 @@ pub fn render_image(width: u32, height: u32, mut rgba: Vec<u8>) -> Option<Arc<Re
 
 /// 指定された表示方針でウィンドウを開く。Windows の非表示ウィンドウのレンダーターゲットは
 /// 1x1 のまま生成されるため、明示的にリサイズして実寸にする（反映は非同期。最初の数フレームは 1x1）。
-/// 描画スケールは、モニターの表示スケールに関わらず 1 にする（描画先の大きさは `resolution` と一致する）。
+/// 描画スケールは、モニターの表示スケールに関わらず1にする（描画先の大きさは `resolution` と一致する）。
 pub fn open_window<V: Render>(
     cx: &mut App,
     mut options: WindowOptions,
@@ -166,7 +166,7 @@ pub fn open_window<V: Render>(
 mod tests {
     use super::render_image;
 
-    /// 赤と青を入れ替えて BGRA にし、画素が大きさに足りなければ画像にしない。
+    /// 赤と青を入れ替えて BGRA にし、ピクセルが大きさに足りなければ画像にしない。
     #[test]
     fn render_image_reorders_rgba_to_bgra() {
         let image = render_image(2, 1, vec![1, 2, 3, 4, 5, 6, 7, 8]).unwrap();

@@ -24,18 +24,18 @@ use gpui_wgpu::{CosmicTextSystem, WgpuHeadlessRenderer};
 thread_local! {
     /// 次回の `resize` で適用する描画スケール（[`with_render_scale`]）。
     static RENDER_SCALE: Cell<Option<f32>> = const { Cell::new(None) };
-    /// 次の `render_to_image` で描画せず、発行済みの読み戻しを回収するか（[`collect_readback`]）。
+    /// 次の `render_to_image` で描画せず、発行済みのリードバックを回収するか（[`collect_readback`]）。
     static COLLECT: Cell<bool> = const { Cell::new(false) };
-    /// 次の `render_to_image` の絵を、読み戻さずに渡す GPU と、渡した絵（[`share`]）。
+    /// 次の `render_to_image` の画像を、リードバックせずに渡す GPU と、渡した画像（[`share`]）。
     static SHARE: Cell<Option<vr::GpuId>> = const { Cell::new(None) };
     static SHARED: RefCell<Option<gpui_wgpu::SharedFrame>> = const { RefCell::new(None) };
-    /// GPUI が自身のフレーム（[`Frames`]）で描き、まだ読み戻していないウィンドウ（[`take_unread`]）。
+    /// GPUI が自身のフレーム（[`Frames`]）で描画し、まだリードバックしていないウィンドウ（[`take_unread`]）。
     static UNREAD: RefCell<HashSet<WindowId>> = RefCell::new(HashSet::new());
 }
 
-/// GPUI が自身のフレームでウィンドウを描き、その絵をまだ読み戻していないか（取り出すと未読でなくなる）。フレームの
-/// コールバック（`request_animation_frame`）で `cx.notify()` したビューは、そのフレームの描画で「描き直しが必要」が
-/// 消えるため、フレームループは `Window::is_dirty` では気づけない。これを見て描き直し、読み戻す。
+/// GPUI が自身のフレームでウィンドウを描画し、その画像をまだリードバックしていないか（取り出すと未読でなくなる）。フレームの
+/// コールバック（`request_animation_frame`）で `cx.notify()` したビューは、そのフレームの描画で「再描画が必要」が
+/// 消えるため、フレームループは `Window::is_dirty` では気づけない。これを見て再描画し、リードバックする。
 pub fn take_unread(id: WindowId) -> bool {
     UNREAD.with_borrow_mut(|unread| unread.remove(&id))
 }
@@ -49,8 +49,8 @@ pub fn with_render_scale<R>(scale: f32, f: impl FnOnce() -> R) -> R {
     r
 }
 
-/// `f`（`Window::render_to_image` を呼び出す）の実行中、再描画せず前回発行した読み戻しを回収する（Windows の
-/// `gpui_windows::collect_readback` に相当）。発行済みの読み戻しが存在しない場合はエラーを返す。
+/// `f`（`Window::render_to_image` を呼び出す）の実行中、再描画せず前回発行したリードバックを回収する（Windows の
+/// `gpui_windows::collect_readback` に相当）。発行済みのリードバックが存在しない場合はエラーを返す。
 pub fn collect_readback<R>(f: impl FnOnce() -> R) -> R {
     COLLECT.set(true);
     let r = f();
@@ -92,7 +92,7 @@ pub fn share<R>(
 /// ヘッドレスの Linux プラットフォーム（イベントループと実行器）に、テキストシステムとオフスクリーンのウィンドウを組み合わせたもの。
 pub struct OffscreenPlatform {
     inner: Rc<dyn Platform>,
-    /// Zed のワークスペースは gpui_linux を表示サーバーの機能（wayland / x11）なしで依存に含めるため、そのヘッドレスの
+    /// Zed のワークスペースは `gpui_linux` を表示サーバーの機能（`wayland` / `x11`）なしで依存に含めるため、そのヘッドレスの
     /// テキストシステムは字形を描画しない（`NoopTextSystem`）。代わりに、表示サーバーに接続する gpui_linux と同じ
     /// テキストシステム（cosmic-text とシステムのフォント）を使用する。
     text_system: Arc<CosmicTextSystem>,
@@ -118,8 +118,8 @@ fn cosmic_text_system() -> Arc<CosmicTextSystem> {
     Arc::new(CosmicTextSystem::new(&system_ui_font()))
 }
 
-/// GPUI のシステム UI 書体（`.SystemUIFont`。書体を指定しない文字に適用される）として、fontconfig が選ぶデスクトップの
-/// sans-serif を返す。Windows の Segoe UI に相当する。gpui_linux は Zed が同梱する IBM Plex Sans を指定するが、このクレートはこれを同梱しない。
+/// GPUI のシステム UI フォント（`.SystemUIFont`。フォントを指定しない文字に適用される）として、fontconfig が選ぶデスクトップの
+/// sans-serif を返す。Windows の Segoe UI に相当する。`gpui_linux` は Zed が同梱する IBM Plex Sans を指定するが、このクレートはこれを同梱しない。
 fn system_ui_font() -> String {
     std::process::Command::new("fc-match")
         .args(["--format=%{family[0]}", "sans-serif"])
@@ -128,7 +128,7 @@ fn system_ui_font() -> String {
         .filter(|o| o.status.success())
         .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_owned())
         .filter(|family| !family.is_empty())
-        // ponytail: fontconfig が存在しない環境では、多くのディストリビューションが収録する書体を指定する。
+        // ponytail: fontconfig が存在しない環境では、多くのディストリビューションが収録するフォントを指定する。
         .unwrap_or_else(|| "DejaVu Sans".into())
 }
 
@@ -339,8 +339,8 @@ impl Platform for OffscreenPlatform {
     }
 }
 
-/// OS のポインタがオフスクリーンのウィンドウ上に存在することはない（入力は `Window::dispatch_event` で直接配送する）。
-/// 座標は vendor/gpui が `MouseExited` の受信時に設定する位置と同じ。
+/// OS のポインターがオフスクリーンのウィンドウ上に存在することはない（入力は `Window::dispatch_event` で直接配送する）。
+/// 座標は `vendor/gpui` が `MouseExited` の受信時に設定する位置と同じ。
 const NO_POINTER: Point<Pixels> = Point {
     x: px(-1.0e6),
     y: px(-1.0e6),
@@ -351,7 +351,7 @@ type ResizeCallback = Rc<RefCell<Option<Box<dyn FnMut(Size<Pixels>, f32)>>>>;
 /// GPUI 自身のフレーム（`on_request_frame` のコールバック）。GPUI はこのコールバックで、再描画が必要なウィンドウの描画と、
 /// 次のフレームのコールバック（`request_animation_frame`。部品はアニメーション中に描画のたびに登録する）の実行を行う。
 /// 呼び出さなければ、入力を伴わない変更（`cx.notify`）はフレームループが次に描画するまで反映されず、次のフレームの
-/// コールバックは実行されないまま蓄積する。一方、読み戻す描画はフレームループが担い、遠いパネルの間引きと隠れたパネルの
+/// コールバックは実行されないまま蓄積する。一方、リードバックする描画はフレームループが担い、遠いパネルの間引きと隠れたパネルの
 /// カリングを行っている。これを無効にしないよう、表示中かつフレームループが描画していないウィンドウにのみ呼び出す
 /// （AGENT.md「GPUI 自身のフレーム」）。
 type FrameCallback = Box<dyn FnMut(RequestFrameOptions)>;
@@ -370,7 +370,7 @@ struct Frames {
     callback: RefCell<Option<FrameCallback>>,
     /// 未処理のフレーム要求を受けた時刻。
     pending: Cell<Option<Instant>>,
-    /// フレームループが最後に描画した（読み戻しを発行した）時刻。
+    /// フレームループが最後に描画した（リードバックを発行した）時刻。
     rendered: Cell<Option<Instant>>,
     /// GPUI のフレームを呼び出している最中か（その間の描画は読み戻されない）。
     in_frame: Cell<bool>,
@@ -441,7 +441,7 @@ struct OffscreenState {
     renderer: WgpuHeadlessRenderer,
 }
 
-/// 表示サーバー上に生成しないウィンドウ。レイアウト・入力・描画は通常のウィンドウと同様に処理し、描画結果は `render_to_image` で読み戻す。
+/// 表示サーバー上に生成しないウィンドウ。レイアウト・入力・描画は通常のウィンドウと同様に処理し、描画結果は `render_to_image` でリードバックする。
 struct OffscreenWindow {
     id: WindowId,
     state: Rc<RefCell<OffscreenState>>,
@@ -653,7 +653,7 @@ impl PlatformWindow for OffscreenWindow {
         false
     }
 
-    // 読み戻す描画はフレームループが `Window::draw` と `render_to_image` で行う。フレームの要求は GPUI 自身の
+    // リードバックする描画はフレームループが `Window::draw` と `render_to_image` で行う。フレームの要求は GPUI 自身の
     // 描画とアニメーションに用いる（[`Frames`]）。入力は直接配送されるため、プラットフォームからの入力と状態変化の通知は発生しない。
     fn on_request_frame(&self, callback: Box<dyn FnMut(RequestFrameOptions)>) {
         *self.frames.callback.borrow_mut() = Some(callback);
@@ -714,9 +714,9 @@ impl PlatformWindow for OffscreenWindow {
         None
     }
 
-    /// GPU の完了を待たず、前回の描画の読み戻しを返す（vendor/gpui_windows と同じく 1 回遅れで、回収済みなら
+    /// GPU の完了を待たず、前回の描画のリードバックを返す（`vendor/gpui_windows` と同じく1回遅れで、回収済みなら
     /// `gpui_wgpu::ReadbackPending`）。
-    /// [`collect_readback`] の実行中は描画せず、発行済みの読み戻しを回収する。[`share`] の実行中は読み戻さず、描いた絵を
+    /// [`collect_readback`] の実行中は描画せず、発行済みのリードバックを回収する。[`share`] の実行中はリードバックせず、描いた画像を
     /// [`SHARED`] に置いてエラーを返す。
     fn render_to_image(&self, scene: &Scene) -> anyhow::Result<image::RgbaImage> {
         let mut state = self.state.borrow_mut();

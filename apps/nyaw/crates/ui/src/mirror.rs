@@ -1,4 +1,4 @@
-//! ミラーリング画面（配信を映すパネル）の、映像非表示時のプレースホルダー。
+//! ミラーリング画面（ミラーリングを映すパネル）の、映像非表示時のプレースホルダー。
 //! いずれの状態でも中央に縦方向で「アイコン・タイトル・理由（該当時）・ボタン（必要時）」を配置する。
 //! 読み込み中はスピナー、OS の確認画面で許可を待つ間は画面共有のアイコン、エラーは X アイコン、切断系の状態は
 //! プラグアイコンを表示する。
@@ -11,7 +11,7 @@ use kernel::desktop::{Error, Reason, Status};
 /// アイコン表示領域の一辺（px）。スピナーおよびアイコンはこの枠内に収まる。
 pub const ICON_PX: f32 = 48.0;
 
-/// 状態画面に表示するボタン。押下時の処理（再配信等）は呼び出し側が設定する。
+/// 状態画面に表示するボタン。押下時の処理（再ミラーリング等）は呼び出し側が設定する。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MirrorAction {
     Retry,
@@ -45,7 +45,7 @@ pub enum MirrorState {
     /// 待機したがウィンドウが検出されなかった。
     LaunchFailed,
     Starting,
-    /// OS の確認画面で、画面の共有の許可を待っている。許可されればそのまま配信が始まる。
+    /// OS の確認画面で、画面の共有の許可を待っている。許可されればそのままミラーリングが始まる。
     Permission,
     Streaming,
     Minimized,
@@ -54,7 +54,7 @@ pub enum MirrorState {
 }
 
 impl MirrorState {
-    /// 配信の状態（未受信であれば `None`）から変換する。
+    /// ミラーリングの状態（未受信であれば `None`）から変換する。
     pub fn from_status(status: Option<Status>) -> Self {
         match status {
             None | Some(Status::Starting) => Self::Starting,
@@ -66,7 +66,7 @@ impl MirrorState {
         }
     }
 
-    /// この状態で表示するボタン。閉じた・失敗時は再試行、最小化時は復元して再配信する。
+    /// この状態で表示するボタン。閉じた・失敗時は再試行、最小化時は復元して再ミラーリングする。
     pub fn action(&self) -> Option<MirrorAction> {
         match self {
             Self::Closed | Self::Failed(_) => Some(MirrorAction::Retry),

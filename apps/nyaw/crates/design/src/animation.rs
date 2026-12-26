@@ -1,5 +1,5 @@
-//! nyaw の動き。用途ごとの長さと緩急（[`Motion`]）を定める。値を動かす仕組みは Panther の `animation` が持つ。
-//! 長さは `duration_ms`（durations.json 由来）、緩急は用途ごとに固定。
+//! nyaw のアニメーション。用途ごとの再生時間とイージング（[`Motion`]）を定める。値を補間する仕組みは Panther の `animation` が持つ。
+//! 再生時間は `duration_ms`（`durations.json` 由来）、イージングは用途ごとに固定。
 
 use std::time::Duration;
 
@@ -27,10 +27,10 @@ const PORTAL_MS: u64 = 250;
 // ponytail: 固定値。体感が合わなければここを調整する。
 const FADE_MS: u64 = 1000;
 
-/// 幅と中身の動きの時間差（表示時は幅が先行、非表示時は中身が先行）。動きを止めている間は [`lag`] が 0 を返す。
+/// 幅と子要素のアニメーションの時間差（表示時は幅が先行、非表示時は子要素が先行）。アニメーション無効時は [`lag`] が0を返す。
 pub const LAG: Duration = Duration::from_millis(80);
 
-/// [`LAG`]。動きを止めている間は 0。
+/// [`LAG`]。アニメーション無効時は0。
 pub fn lag() -> Duration {
     scaled_duration(LAG)
 }
@@ -53,7 +53,7 @@ impl Slide {
     };
 }
 
-/// 縦方向（オーバーシュートあり）と幅方向（オーバーシュートなし）のアニメーションの組。ボタンのスライドイン・スライドアウトに使用する。
+/// 縦方向（オーバーシュートあり）と幅方向（オーバーシュートなし）のアニメーションのペア。ボタンのスライドイン・スライドアウトに使用する。
 pub struct Pair {
     rise: Animation,
     grow: Animation,
@@ -64,7 +64,7 @@ pub struct Pair {
 }
 
 impl Pair {
-    /// `entering` が真の場合は幅が先に広がり、遅れて中身が表示される。偽の場合は中身が先に消え、遅れて幅が閉じる。
+    /// `entering` が `true` の場合は幅が先に広がり、遅れて子要素が表示される。`false` の場合は子要素が先に消え、遅れて幅が閉じる。
     pub fn new(from: f32, to: f32, rise: Motion, entering: bool) -> Self {
         let grow = if entering {
             Motion::Grow
@@ -130,7 +130,7 @@ pub enum Motion {
     HopIn,
     /// トグルスイッチのノブ移動。オーバーシュートなしで滑らかに停止する（ease-out）。
     Toggle,
-    /// ページのプッシュ・ポップ・切り替え。緩急の強い ease-in-out（quint）。
+    /// ページのプッシュ・ポップ・切り替え。イージングの強い ease-in-out（quint）。
     Page,
     /// 非アクティブ要素の緩やかなフェードアウト（ease-in-out。最長の duration）。
     Fade,
@@ -140,20 +140,20 @@ pub enum Motion {
     PortalIn,
     /// 画面のドッキング・切り離し（磁石での吸着・離脱を含む）。即座に動き出し、わずかにオーバーシュートしてから収まる（ease-out-back）。
     Pop,
-    /// イントロの背景の丸が、外から置き場所へ集まる（帯がロゴを横切るのと同じ circ の in-out に近い曲線）。
-    /// ここから下の 4 つはウェブサイトのランディングページの演出（apps/web の bubbles.css、loadingTransition.ts、
-    /// PageTransition.tsx）の写しで、長さと曲線をそろえる。
+    /// イントロの背景の円が、外から配置先へ集まる（帯がロゴを横切るのと同じ circ の in-out に近い曲線）。
+    /// ここから下の4つはウェブサイトのランディングページの演出（`apps/web` の `bubbles.css`、`loadingTransition.ts`、
+    /// `PageTransition.tsx`）の写しで、再生時間と曲線を統一する。
     Gather,
-    /// イントロの背景の丸が、中央を軸に回り込む（行き過ぎない circ の out に近い曲線）。
+    /// イントロの背景の円が、中央を軸に回り込む（行き過ぎない circ の out に近い曲線）。
     Orbit,
-    /// イントロを終えたロゴが、置き場所へ移る。
+    /// イントロを終えたロゴが、配置先へ移動する。
     Settle,
     /// イントロの間に隠していた要素が、下から浮かび上がる。
     Rise,
 }
 
 impl Motion {
-    /// 長さと緩急。
+    /// 再生時間とイージング。
     pub const fn curve(self) -> Curve {
         let ms = match self {
             Motion::Return => duration_ms::QUICK,
@@ -178,7 +178,7 @@ impl Motion {
             Motion::Move | Motion::Morph | Motion::HopIn | Motion::Fade | Motion::Settle => {
                 Ease::InOutCubic
             }
-            // 始点・終点ともに緩やかで、中間が速い強い緩急。
+            // 始点・終点ともに緩やかで、中間が速い強いイージング。
             Motion::Page => Ease::InOutQuint,
             Motion::SlideIn | Motion::Pop | Motion::PortalIn => Ease::OutBack,
             // SlideIn の逆再生（ease-in-back = 1 - ease-out-back(1 - t)）。
@@ -190,7 +190,7 @@ impl Motion {
         Curve::new(ms, ease)
     }
 
-    /// この動きの長さ（ms）。動きを止めている間（[`set_reduced`]）は 0。
+    /// このアニメーションの再生時間（ms）。アニメーション無効時（[`set_reduced`]）は0。
     pub fn duration_ms(self) -> u64 {
         self.curve().duration_ms()
     }
@@ -200,7 +200,7 @@ impl Motion {
         self.curve().progress(elapsed)
     }
 
-    /// 進行度 `p`（0..=1）に緩急を適用した値を返す。長さは呼び出し側が管理する（色の遷移や波紋など）。
+    /// 進行度 `p`（0..=1）にイージングを適用した値を返す。再生時間は呼び出し側が管理する（色の遷移や波紋など）。
     pub fn ease(self, p: f32) -> f32 {
         self.curve().ease(p)
     }
@@ -308,7 +308,7 @@ mod tests {
         }
     }
 
-    /// 入りは幅が先に開いてから中身が出て、出は中身が先に消えてから幅が閉じる。
+    /// 表示時は幅が先に開いてから子要素が出現し、非表示時は子要素が先に消えてから幅が閉じる。
     #[test]
     fn width_leads_when_entering_and_trails_when_leaving() {
         let early = LAG.as_secs_f32() / 2.0;

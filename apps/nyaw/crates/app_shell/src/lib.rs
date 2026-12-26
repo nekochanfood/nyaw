@@ -39,9 +39,9 @@ pub struct AppShell {
     compact: bool,
     /// スタイルをイマーシブに替えてバーを出し、出たと状態に届くのを待っている（その間も呼び出しを続ける）。
     showing: bool,
-    /// 最後に見た、コンポーズモードを終える頼みの通し番号（`dashboard::ComposeEnds`）。
+    /// 最後に見た、コンポーズモードを終える要求の通し番号（`dashboard::ComposeEnds`）。
     compose_ends: u64,
-    /// フォーカスモードの HUD のパネルと中身（開いたら入る）。
+    /// フォーカスモードの HUD パネルとコンテンツ（開いたら入る）。
     hud: Option<(PanelId, WeakEntity<focus::FocusHud>)>,
     /// 仕掛けたタイマーの時刻と世代（次に状態が変わる時刻に見直す。新しく仕掛けたら、古いタイマーは何もしない）。
     wake_at: Option<Instant>,
@@ -132,7 +132,7 @@ impl AppShell {
         }
         self.sync_focus(open.as_ref().map(|(id, s)| (*id, s.clone())), cx);
         let compact = dashboard::compact(cx);
-        // ロックダウン、フォーカスモード、ダッシュボードからの頼み（QR コードを読み始めたなど）では、コンポーズモードを
+        // ロックダウン、フォーカスモード、ダッシュボードからの要求（QR コードを読み始めたなど）では、コンポーズモードを
         // 終える。
         let ends = cx.try_global::<dashboard::ComposeEnds>().map_or(0, |e| e.0);
         let asked = std::mem::replace(&mut self.compose_ends, ends) != ends;
@@ -144,7 +144,7 @@ impl AppShell {
             .is_some_and(|(_, s)| s.as_ref().is_some_and(|s| !s.hidden));
         // スタイルを替えたとき、バーかコンポーズモードが出ていれば、替えた先のもう一方に入れ替える。呼び出しは続けるので、
         // 開いているパネルはその場に残る（はめていた画面は、ダッシュボードがその場で外す）。
-        // 最後に見たスタイルは毎回覚える（イマーシブに戻したことも覚えないと、次にコンパクトへ替えたのを見逃す）。
+        // 最後に見たスタイルは毎回保持する（イマーシブに戻したことも保持しないと、次にコンパクトへ替えたのを見逃す）。
         let was_compact = std::mem::replace(&mut self.compact, compact);
         if compact
             && !was_compact
@@ -183,7 +183,7 @@ impl AppShell {
         if locked || !ui::tour::may_toggle(cx) {
             return;
         }
-        // フォーカスモードの間は開かず、HUD で知らせる。
+        // フォーカスモードの間は開かず、HUD で通知する。
         if self.focus.on {
             self.focus.attempt(Instant::now());
             self.show_focus(cx);
@@ -302,7 +302,7 @@ impl AppShell {
     }
 }
 
-/// ダッシュボードを開く（`hidden` なら隠したまま）。開いたら [`AppShell::dashboard`] に覚える。
+/// ダッシュボードを開く（`hidden` なら隠したまま）。開いたら [`AppShell::dashboard`] に保持する。
 fn open_dashboard(
     settings: dashboard::Summon,
     debug: dashboard::Summon,

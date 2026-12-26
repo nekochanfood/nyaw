@@ -37,7 +37,7 @@ fn every_crate_is_mpl() {
     }
 }
 
-/// クレートの層。上の層から下の層にだけ依存できる。Panther のクレートの層は、その置き場所で決まる。
+/// クレートの層。上の層から下の層にだけ依存できる。Panther のクレートの層は、その配置で決まる。
 fn layer(name: &str, panther: Option<&str>) -> Option<u8> {
     if let Some(dir) = panther {
         return Some(match dir.split('/').next()? {
@@ -145,7 +145,7 @@ fn rejects_reverse_and_unlisted_screen_dependencies() {
     assert!(!allowed("new_crate", "kernel", Some("kernel")));
 }
 
-/// GPUI の版と `[patch]` は、両方のワークスペースの Cargo.toml に書く必要がある（`[patch]` は、ビルドを始めた
+/// GPUI のバージョンと `[patch]` は、両方のワークスペースの `Cargo.toml` に書く必要がある（`[patch]` は、ビルドを始めた
 /// ワークスペースのものだけが使われる）。ずれると、Panther を CI と違う GPUI でビルドすることになる。
 #[test]
 fn gpui_is_the_same_as_in_panther() {

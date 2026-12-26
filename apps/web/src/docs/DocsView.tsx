@@ -30,7 +30,7 @@ import { useProvideCorner } from "@/layout/corners";
 export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage>> }) {
   const locale = useLocale();
   const { path, slugs } = data;
-  // 目次は、同じ言語の中で移る間は同じオブジェクトが届く（pageIndex.ts）。作り直さず、目次の状態を保つ
+  // 目次は、同じ言語の中で移る間は同じオブジェクトが届く（pageIndex.ts）。再生成せず、目次の状態を保持する
   const pageTree = useMemo(() => deserializePageTree(data.pageTree), [data.pageTree]);
   const url = ["", locale, "docs", ...slugs].join("/");
   useProvideCorner("pages", <PageSheet nodes={pageTree.children} url={url} />);
@@ -42,19 +42,19 @@ export function DocsView({ data }: { data: Awaited<ReturnType<typeof getDocsPage
     >
       <DocsLayout tree={pageTree} nav={{ enabled: false }} sidebar={{ enabled: false }}>
         <DocsSidebar nodes={pageTree.children} url={url} />
-        {/* ページを移ったら作り直す。前のページの見出しの状態を残さない */}
+        {/* ページを移ったら再生成する。前のページの見出しの状態を残さない */}
         <Article key={path} path={path} nodes={pageTree.children} question={isQuestion(slugs)} />
       </DocsLayout>
     </RootProvider>
   );
 }
 
-/** Q&A（support/<カテゴリ>/<質問>）の 1 問のページか。題名に質問の印を付ける */
+/** Q&A（support/<カテゴリー>/<質問>）の1問のページか。題名に質問のバッジを付ける */
 const isQuestion = (slugs: string[]) => slugs.length === 3 && slugs[0] === "support";
 
 function Article({ path, nodes, question }: { path: string; nodes: Node[]; question: boolean }) {
   const page = getDocEntry(path);
-  // path はサーバーが同じコレクションから返すので、見つからないのは配信中の版が入れ替わった場合に限る
+  // path はサーバーが同じコレクションから返すので、見つからないのはデプロイ中のバージョンが入れ替わった場合に限る
   if (!page) throw new Error(`missing docs page: ${path}`);
   const { toc } = use(page.load());
   const MDX = page.body;

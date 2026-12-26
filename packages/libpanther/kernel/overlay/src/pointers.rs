@@ -1,24 +1,24 @@
-//! レーザー・カーソル・ツールチップ・ドラッグ表示および OS カーソルの配置。
+//! レーザー・ポインター・ツールチップ・ドラッグ表示および OS のマウスカーソルの配置。
 
 use super::*;
 
-/// レーザークアッドの回転。ローカル +X（テクスチャ右）→ 前方 −Z、法線 +Z → 上 +Y。
+/// レーザークアッドの回転。ローカル `+X`（テクスチャー右）→ 前方 `-Z`、法線 `+Z` → 上 `+Y`。
 const LASER_ROT: Quat = Quat::from_xyzw(-0.5, 0.5, 0.5, 0.5);
-/// OS カーソルの最近傍拡大時の目標辺長（px）。
+/// OS のマウスカーソルの最近傍拡大時の目標辺長（px）。
 const OS_CURSOR_PX: u32 = 256;
-/// ツールチップのパネル面からの浮かせ距離（m）。カーソルより手前に配置。
+/// ツールチップのパネル面からの浮かせ距離（m）。ポインターより手前に配置。
 const TOOLTIP_LIFT: f32 = LIFT_STEP * 3.0;
-/// ドラッグ表示のパネル面からの浮かせ距離（m）。カーソルより奥に配置。
+/// ドラッグ表示のパネル面からの浮かせ距離（m）。ポインターより奥に配置。
 const DRAG_LIFT: f32 = LIFT_STEP;
 
 impl Overlay {
-    /// 今 tick のレーザーに合わせてレーザー・カーソルパネルの配置・伸縮・表示を更新する。
+    /// 今 tick のレーザーに合わせてレーザー・ポインターパネルの配置・伸縮・表示を更新する。
     pub(crate) fn place_pointers(&mut self, vr: &mut dyn VrBackend) {
         // 向きは毎 tick 内積で算出するため、ポインティング中は常に再計算する。
         let eye = self.hmd.position;
         let laser_length = self.laser_length();
         let steadied = self.steadied;
-        // 骨格由来のレーザー手はランタイムのデバイス姿勢と無関係（デバイス相対配置だと先端からずれる）なため、
+        // 骨格トラッキング由来のレーザー手はランタイムのデバイス姿勢と無関係（デバイス相対配置だと先端からずれる）なため、
         // ワールド空間に配置する。
         let skeletal: Vec<Hand> = self
             .controllers
@@ -47,7 +47,7 @@ impl Overlay {
         }
         for &id in &self.present {
             let p = &self.panels[id];
-            // 操作の目印と角の線は、レーザーではなくパネルに付随する（Gesture::place・place_corners）。
+            // 操作マーカーと角の線は、レーザーではなくパネルに付随する（`Gesture::place`・`place_corners`）。
             let Some((hand, part)) = p
                 .pointer
                 .filter(|&(_, part)| !p.closed && !matches!(part, Pointer::Mark | Pointer::Corner))
@@ -63,7 +63,7 @@ impl Overlay {
                 Pointer::Laser => self.hands.get(&hand).map_or(1.0, |h| laser_alpha(h, now)),
                 _ => 1.0,
             };
-            // 行き先の面に張り付いている間は、カーソルの位置が分かるようカーソルを残す。
+            // 行き先の面に吸着している間は、ポインターの位置が分かるようポインターを残す。
             let stuck = carry.is_some_and(|(c, _)| {
                 drawn.is_some_and(|(r, _, _)| stuck_on(&self.panels, &c, &r))
             });
@@ -112,11 +112,11 @@ impl Overlay {
                         (r, pose, width * scale)
                     })
                 }
-                // 運んでいるものの表示は、別の配信パネルの上ではその面に張り付き、それ以外では
-                // コントローラに従う（[`Overlay::update_hand`]）。
+                // 運んでいるものの表示は、別のミラーリングパネルの上ではその面に吸着し、それ以外では
+                // コントローラーに従う（[`Overlay::update_hand`]）。
                 (Pointer::Drag, drawn_now) if carry.is_some() => {
                     carry.map(|(carry, (hand, pose))| {
-                        // 行き先のパネル（その手前のポップアップを含む）を指していれば、その面に張り付く。
+                        // 行き先のパネル（その手前のポップアップを含む）を指していれば、その面に吸着する。
                         if let Some((r, aim, len)) = drawn_now
                             && stuck_on(&self.panels, &carry, &r)
                         {
@@ -158,7 +158,7 @@ impl Overlay {
             }
             .map(|(r, pose, width)| {
                 // レーザーはデバイス相対配置にし、ランタイム追従で手元から離れないようにする。
-                // 面上要素（カーソル等）は手ブレ抑制時にワールド配置する。デバイス追従だと tick 間に
+                // 面上要素（ポインター等）は手ブレ抑制時にワールド配置する。デバイス追従だと tick 間に
                 // ランタイムが手ブレどおりに動かし、次 tick で抑制位置へ戻されてガタつくため。
                 // 手ブレ抑制が無効ならデバイス追従にし、レーザー先端とのずれを防ぐ。
                 self.panels[id].follow = ((part == Pointer::Laser || !steadied)
@@ -249,7 +249,7 @@ fn laser_alpha(h: &HandState, now: Instant) -> f32 {
     h.laser_fade.map_or(1.0, |fade| fade.at(now).0)
 }
 
-/// 運んでいる表示が行き先パネルの面に張り付いているか（その手前のポップアップを含む）。
+/// 運んでいる表示が行き先パネルの面に吸着しているか（その手前のポップアップを含む）。
 fn stuck_on(panels: &[Panel], carry: &Carry, ray: &Ray) -> bool {
     carry.over.is_some_and(|dest| {
         ray.hit
@@ -263,13 +263,13 @@ pub(crate) fn tooltip_step(hand: Hand) -> u32 {
     u32::from(hand == Hand::Right)
 }
 
-/// OS カーソルを収める正方形の辺長（元画素単位）。ホットスポット位置によらず画像全体が収まるサイズ。
+/// OS のマウスカーソルを収める正方形の辺長（元ピクセル単位）。ホットスポット位置によらず画像全体が収まるサイズ。
 fn canvas_px(image: &pixels::Icon) -> u32 {
     image.width.max(image.height).max(1) * 2
 }
 
-/// ホットスポット中心の正方形に画像を配置し、辺長が約 2 × [`OS_CURSOR_PX`] になるまで整数倍に拡大する
-/// （事前乗算アルファ）。ランタイムの双線形補間による拡大前に最近傍拡大を行い、画素境界のぼけを防ぐ。
+/// ホットスポット中心の正方形に画像を配置し、辺長が約2 × [`OS_CURSOR_PX`] になるまで整数倍に拡大する
+/// （事前乗算アルファ）。ランタイムの双線形補間による拡大前に最近傍拡大を行い、ピクセル境界のぼけを防ぐ。
 fn hotspot_canvas(cursor: &Cursor) -> (u32, Vec<u8>) {
     let image = &cursor.image;
     let n = canvas_px(image) as usize;

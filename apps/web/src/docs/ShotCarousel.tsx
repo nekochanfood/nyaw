@@ -14,11 +14,11 @@ const CARET =
   "hidden size-8 shrink-0 items-center justify-center rounded-full text-neutral-text hover:bg-panel sm:inline-flex";
 
 /**
- * 並べた絵を横に切り替える、ドキュメントだけのカルーセル（`Shot` と同じカードに載せる）。絵はスワイプかスクロールで 1 枚ずつ送り
- * （スクロールのスナップ）、下の名前の帯でも選ぶ。sm 以上では、名前の帯の左右の端に前後のボタンを置く（モバイルには出さない）。
- * 前後のボタンは端でもう一方の端へ回る。名前の帯は折り返さず、幅に収まるときは中央に並べ、収まらないときは横へ動かせて、
- * 選んだ名前を中央へ寄せる。
- * 絵は、いちばん幅のある絵を枠いっぱいにした縮尺でそろえて見せる（種類によらず、実物の大きさの違いがそのまま見える）
+ * 並べた画像を横に切り替える、ドキュメント専用のカルーセル（`Shot` と同じカードに載せる）。画像はスワイプかスクロールで1枚ずつ送り
+ * （スクロールスナップ）、下のラベル帯でも選ぶ。sm 以上では、ラベル帯の左右の端に前後のボタンを置く（モバイルには出さない）。
+ * 前後のボタンは端でもう一方の端へ回る。ラベル帯は折り返さず、幅に収まるときは中央に並べ、収まらないときは横へスクロールでき、
+ * 選んだラベルを中央へ寄せる。
+ * 画像は、いちばん幅のある画像を枠いっぱいにした縮尺に統一して表示する（種類によらず、実物の大きさの違いがそのまま見える）
  */
 export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
   const t = useT("docs");
@@ -41,7 +41,7 @@ export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
   );
 
   // 名前が帯に収まらないとき、選んだ名前を帯の中央へ寄せる
-  // oxlint-disable-next-line react-hooks/exhaustive-deps -- smooth は ref を読まない関数で、描画ごとに作り直しても結果は同じ
+  // oxlint-disable-next-line react-hooks/exhaustive-deps -- smooth は ref を読まない関数で、描画ごとに再生成しても結果は同じ
   useEffect(() => {
     const el = strip.current;
     const label = el?.children[index] as HTMLElement | undefined;
@@ -52,7 +52,7 @@ export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
       });
   }, [index]);
 
-  // スクロールの位置から、見えている 1 枚を決める
+  // スクロール位置から、表示中の1枚を決める
   const follow = () => {
     cancelAnimationFrame(frame.current);
     frame.current = requestAnimationFrame(() => {
@@ -70,7 +70,7 @@ export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
     const next = ((to % n) + n) % n;
     heading.current = next;
     setIndex(next);
-    // 着いた合図が来ない場合（すでにそこにいる、動きを減らす設定など）に備えて、選びなおしを再開する
+    // 到着のイベントが来ない場合（すでにそこにいる、動きを減らす設定など）に備えて、選び直しを再開する
     clearTimeout(arrive.current);
     arrive.current = window.setTimeout(() => {
       if (heading.current === null) return;
@@ -92,7 +92,7 @@ export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
         {slides.map((slide) => (
           <div
             key={slide.name}
-            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- カルーセルの 1 枚の標準の書き方（aria-roledescription="slide" を付けた group）
+            // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- カルーセルの1枚の標準の書き方（aria-roledescription="slide" を付けた group）
             role="group"
             aria-roledescription="slide"
             aria-label={slide.label}
@@ -128,7 +128,7 @@ export function ShotCarousel({ slides }: { slides: readonly Slide[] }) {
               className={cx(
                 "mx-0.5 shrink-0 rounded-full px-3 py-1 text-sm font-medium whitespace-nowrap",
                 i === index
-                  ? // 本文のボタンの指定（ホバーの色と、色が 0.3 秒かけて変わる指定。styles.css の #nd-page）に負けず、選んだらすぐ選択の色にする
+                  ? // 本文のボタンの指定（ホバーの色と、色が0.3秒かけて変わる指定。styles.css の #nd-page）に負けず、選んだらすぐ選択の色にする
                     "bg-(--progress)! text-(--card)! transition-none!"
                   : "text-neutral-text hover:bg-panel",
               )}

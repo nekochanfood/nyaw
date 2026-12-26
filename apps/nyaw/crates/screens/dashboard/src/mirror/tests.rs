@@ -1,7 +1,7 @@
 use super::*;
 use crate::test_util::*;
 
-/// 最小化されたウィンドウの画面には「復元」ボタンが表示され、押下すると同一ウィンドウを再配信する（再配信が最小化を復元する）。
+/// 最小化されたウィンドウの画面には「復元」ボタンが表示され、押下すると同一ウィンドウを再ミラーリングする（再ミラーリングが最小化を復元する）。
 #[gpui::test]
 fn mirror_offers_restore_when_its_window_is_minimized(cx: &mut TestAppContext) {
     let source = kernel::desktop::mock::source("Editor", SourceKind::Window);
@@ -29,7 +29,7 @@ fn mirror_offers_restore_when_its_window_is_minimized(cx: &mut TestAppContext) {
     );
 }
 
-/// 配信が終了してもパネルに再試行ボタンを表示する。
+/// ミラーリングが終了してもパネルに再試行ボタンを表示する。
 #[gpui::test]
 fn mirror_offers_retry_when_its_window_closes(cx: &mut TestAppContext) {
     let source = kernel::desktop::mock::source("Editor", SourceKind::Window);
@@ -102,7 +102,7 @@ fn reconnecting_updates_the_mirrored_window_and_stream(cx: &mut TestAppContext) 
 }
 
 /// アプリがウィンドウを最小化すると（OS の操作やウィンドウの最小化ボタン）、デスクトップのタスクバーと同じくバーに
-/// しまう。隠れてからバーのボタンで出すと、配信を始め直してウィンドウを戻す。隠す指示が反映される前には始め直さない。
+/// しまう。隠れてからバーのボタンで出すと、ミラーリングを再開始してウィンドウを戻す。隠す指示が反映される前には始め直さない。
 #[gpui::test]
 fn minimizing_a_window_stashes_it_and_showing_it_restores_the_window(cx: &mut TestAppContext) {
     let source = kernel::desktop::mock::source("Editor", SourceKind::Window);
@@ -144,7 +144,7 @@ fn minimizing_a_window_stashes_it_and_showing_it_restores_the_window(cx: &mut Te
     );
 }
 
-/// nyaw の中のコンポジタのようなウィンドウ（特定のウィンドウで、アプリの ID を持つ）。
+/// nyaw の中のコンポジターのようなウィンドウ（特定のウィンドウで、アプリの ID を持つ）。
 fn window(name: &str, app: &str, target: isize) -> Source {
     let mut source = kernel::desktop::mock::with_target(
         kernel::desktop::mock::source(name, SourceKind::Window),
@@ -171,7 +171,7 @@ fn set_status(
 }
 
 /// 映していたウィンドウが閉じたら、パネルも閉じる。ただし、同じアプリが少しの間にウィンドウを出し直したら（X11 の
-/// アプリはウィンドウを作り直すことがある）、閉じずにそれを映す。別のアプリのウィンドウは映さない。
+/// アプリはウィンドウを再生成することがある）、閉じずにそれを映す。別のアプリのウィンドウは映さない。
 #[gpui::test]
 fn a_closed_window_closes_its_panel_unless_the_app_reopens_it(cx: &mut TestAppContext) {
     let old = window("Doc", "editor", 1);
@@ -351,7 +351,7 @@ fn the_quit_dialog_opens_an_app_apart(cx: &mut TestAppContext) {
 }
 
 /// すでに映しているアプリの「開く」は、新しいパネルを作らず、そのパネルをドックから出して表示し直す。
-/// 登録した処理（[`ui::ShowEmbeddedApp`]）は、ウィンドウの一覧を取り直してから開く。
+/// 登録した処理（[`ui::ShowEmbeddedApp`]）は、ウィンドウの一覧を再取得してから開く。
 #[gpui::test]
 fn opening_a_mirrored_app_apart_moves_its_panel(cx: &mut TestAppContext) {
     let (bar, cx) = cx.add_window_view(|_, cx| {
@@ -378,8 +378,8 @@ fn opening_a_mirrored_app_apart_moves_its_panel(cx: &mut TestAppContext) {
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().spawns.is_empty()));
 }
 
-/// ダッシュボードのバーに並ぶ配信のナビゲーションバーでは、タイトルが押せるボタンになり、押すと同じ種類の配信だけの一覧が
-/// 開く（ディスプレイならディスプレイ、アプリならアプリ）。付属するウィンドウなど、バーに並ばない配信のタイトルは押せない。
+/// ダッシュボードのバーに並ぶミラーリングのナビゲーションバーでは、タイトルが押せるボタンになり、押すと同じ種類のミラーリングだけの一覧が
+/// 開く（ディスプレイならディスプレイ、アプリならアプリ）。付属するウィンドウなど、バーに並ばないミラーリングのタイトルは押せない。
 #[gpui::test]
 fn title_opens_the_streams_of_its_own_kind(cx: &mut TestAppContext) {
     let bar = cx
@@ -448,7 +448,7 @@ fn title_opens_the_streams_of_its_own_kind(cx: &mut TestAppContext) {
         assert!(mcx.debug_bounds(hidden).is_none(), "{hidden}");
     }
 
-    // アプリの配信からは、アプリの一覧が開く。
+    // アプリのミラーリングからは、アプリの一覧が開く。
     let spec = mirror_spec(
         kernel::desktop::mock::source("Editor", SourceKind::Window),
         None,
@@ -480,7 +480,7 @@ fn title_opens_the_streams_of_its_own_kind(cx: &mut TestAppContext) {
     }
     assert!(mcx.debug_bounds("dashboard-stream-4").is_none());
 
-    // ダッシュボードのない配信と付属するウィンドウは、タイトルを押せない。
+    // ダッシュボードのないミラーリングと付属するウィンドウは、タイトルを押せない。
     let main = kernel::desktop::mock::source("Editor", SourceKind::Window);
     let specs = [
         mirror_spec(main.clone(), None, None, 1, false, false),
@@ -510,7 +510,7 @@ fn target(name: &str, kind: SourceKind, n: isize) -> Source {
     kernel::desktop::mock::with_target(kernel::desktop::mock::source(name, kind), n)
 }
 
-/// ダッシュボード（バーはパネル 1。ドックを持つ）。
+/// ダッシュボード（バーはパネル1。ドックを持つ）。
 fn dashboard(cx: &mut TestAppContext) -> gpui::Entity<Dashboard> {
     cx.add_window(|_, cx| {
         cx.default_global::<PanelControl>().dock = Some((1, BAR_TILT));
@@ -520,7 +520,7 @@ fn dashboard(cx: &mut TestAppContext) -> gpui::Entity<Dashboard> {
     .unwrap()
 }
 
-/// パネル `id` で `source` を映し、バーにボタンを足す（`resident` はモニターの常駐配信）。
+/// パネル `id` で `source` を映し、バーにボタンを足す（`resident` はモニターの常駐ミラーリング）。
 fn mirroring(
     cx: &mut TestAppContext,
     bar: &gpui::Entity<Dashboard>,
@@ -579,8 +579,8 @@ fn retitled(cx: &mut TestAppContext, id: PanelId) -> SharedString {
     cx.update(|cx| ui::title_of(id, None, cx))
 }
 
-/// はめているディスプレイの配信で、タイトルの一覧からまだ開いていないディスプレイを選ぶと、新しいパネルを出さずに同じ
-/// パネルで配信を切り替える。強調するボタンは選んだディスプレイに移り、映していたディスプレイのボタンは、パネルを作る
+/// ドッキングしているディスプレイのミラーリングで、タイトルの一覧からまだ開いていないディスプレイを選ぶと、新しいパネルを出さずに同じ
+/// パネルでミラーリングを切り替える。強調するボタンは選んだディスプレイに移り、映していたディスプレイのボタンは、パネルを作る
 /// 前のボタンとして残る。
 #[gpui::test]
 fn switching_from_the_title_reuses_the_docked_panel(cx: &mut TestAppContext) {
@@ -711,7 +711,7 @@ fn switching_the_docked_panel_minimizes_the_standalone_one(cx: &mut TestAppConte
     assert_eq!(cx.update(|cx| ui::docked_panel(cx)), Some(4));
     assert_eq!(button(cx, &bar, &stream_key(4)), (Some(5), None, true));
 
-    // 最小化したパネルは、そのボタンで出せる（はめていた配信はしまう）。
+    // 最小化したパネルは、そのボタンで出せる（ドッキングしていたミラーリングはしまう）。
     bar.update(cx, |d, cx| d.activate(&stream_key(4), cx));
     assert_eq!(cx.update(|cx| ui::docked_panel(cx)), Some(5));
     assert!(queued(cx, 4).contains(&PanelCommand::Hide(true)));
@@ -719,7 +719,7 @@ fn switching_the_docked_panel_minimizes_the_standalone_one(cx: &mut TestAppConte
 }
 
 /// まだパネルを作っていないウィンドウを選ぶと、映していたウィンドウのボタンはパネルを作る前のボタンとして残り、押すと
-/// また開いてはめる（はめていた配信は閉じずにしまう）。
+/// また開いてドッキングする（ドッキングしていたミラーリングは閉じずにしまう）。
 #[gpui::test]
 fn the_window_left_behind_reopens_from_its_button(cx: &mut TestAppContext) {
     let bar = dashboard(cx);

@@ -1,16 +1,16 @@
-//! キーボードのフォーカスの調停。キーの宛先は、内蔵コンポジタのウィンドウ（`compositor`）かホストの画面のどちらか
-//! 一方で、この規則はここにだけ置く。
+//! キーボードフォーカスの調停。キーの送信先は内蔵コンポジターのウィンドウ（`compositor`）かホスト画面のどちらか
+//! 一方で、この規則はここにのみ置く。
 //!
-//! - 内蔵コンポジタのウィンドウにフォーカスがある間は、OS キーボードの入力先（`Settings::foreground`）をそのウィンドウと
+//! - 内蔵コンポジターのウィンドウにフォーカスがある間は、OS キーボードの入力先（`Settings::foreground`）をそのウィンドウと
 //!   報告し、キーと文字列をそのウィンドウへ送る（[`target`]、[`send`]）。
-//! - ホストの画面へポインタを押したら、フォーカスを外してキーをホストへ戻す（[`host_pressed`]）。ポインタを送る
-//!   共通の処理（[`super::Pointer`]）が呼ぶので、取り込みの方式（X11、wlroots、portal）は意識しない。
+//! - ホスト画面へポインターを押したら、フォーカスを外してキーをホストへ戻す（[`host_pressed`]）。ポインターを送る
+//!   共通処理（[`super::Pointer`]）が呼ぶため、キャプチャー方式（X11、wlroots、`portal`）は意識しない。
 
 use std::io;
 
 use os::keyboard::Output;
 
-/// キーボードのフォーカスがある、内蔵コンポジタのウィンドウ。
+/// キーボードフォーカスのある内蔵コンポジターのウィンドウ。
 pub(super) fn target() -> Option<u64> {
     compositor::focused()
 }
@@ -20,7 +20,7 @@ pub(super) fn send(output: Output) -> io::Result<()> {
     compositor::send_keys(output).map_err(|e| io::Error::other(e.to_string()))
 }
 
-/// ホストの画面を押した。内蔵コンポジタのウィンドウからフォーカスを外す。
+/// ホスト画面が押されたため、内蔵コンポジターのウィンドウからフォーカスを外す。
 pub(super) fn host_pressed() {
     compositor::blur();
 }

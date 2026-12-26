@@ -6,7 +6,7 @@ local media = nyaw.media
 
 -- シークバーの行の幅（px）。曲名とアーティストもこの幅で省略する。
 local WIDTH = 560
--- 部品に渡せる文字の長さの上限（バイト）。曲名などがこれより長いと描画木が拒まれ、プラグインが止まる。
+-- 要素に渡せる文字列長の上限（バイト）。曲名などがこれを超えると UI ツリーが拒否され、プラグインが停止する。
 local MAX_TEXT = 4096
 
 -- `s` を MAX_TEXT バイトまでに切り詰める。UTF-8 の文字の途中（続きのバイト 10xxxxxx の手前）では切らない。
@@ -21,7 +21,7 @@ local function clip(s: string): string
 	return string.sub(s, 1, n)
 end
 
--- 秒を「分:秒」（1 時間以上なら「時:分:秒」）にする。
+-- 秒を「分:秒」（1時間以上なら「時:分:秒」）へ整形する。
 local function clock(seconds: number): string
 	local s = math.floor(seconds)
 	if s >= 3600 then
@@ -133,7 +133,7 @@ end
 
 nyaw.page({ title = nyaw.t("title"), icon = "playlist", render = render })
 
--- バーのボタンは、何か再生している間だけ出す。タイマーの後には開いているページを描き直すので、再生位置もこれで進む。
+-- バーのボタンは何か再生している間のみ表示する。タイマー発火後に開いているページを再描画するため、再生位置もこれで進む。
 nyaw.timer.every(1, function()
 	nyaw.bar.visible(media.current() ~= nil)
 end)

@@ -40,7 +40,7 @@ fn enabled(cue: Cue, preferences: &Preferences) -> bool {
     }
 }
 
-/// 入力配送直後に呼び出す。`window` 宛ての効果音要求を、ポインタ位置を音源として `panel` の操作要求にキューイングする。
+/// 入力配送直後に呼び出す。`window` 宛ての効果音要求を、ポインター位置を音源として `panel` の操作要求にキューイングする。
 /// 全体設定で無効化されている種類は破棄する。
 pub(crate) fn flush(panel: PanelId, window: &Window, cx: &mut App) {
     let preferences = preferences::get(cx);
@@ -87,7 +87,7 @@ mod tests {
 
     /// スライダー: ハンドルに触れるとホバー音、つかむ・離すでそれぞれの音、目盛りを越えるたびに位置に応じた高さの刻み音。
     /// つかんで動かしている間と離した直後は、ホバー音を繰り返さない。タッチ操作でも長押しを待たずに押下でき、つかんだら
-    /// その手のレーザーを隠すよう頼む。指のスライドでも同じ音が鳴る。
+    /// その手のレーザーを隠すよう要求する。指のスライドでも同じ音が鳴る。
     #[gpui::test]
     fn a_slider_sounds_on_touch_grab_ticks_and_release(cx: &mut gpui::TestAppContext) {
         cx.update(crate::install);
@@ -120,7 +120,7 @@ mod tests {
         let (_view, cx) = cx.add_window_view(|_, _| View(0.5));
         cx.run_until_parked();
         let at = cx.debug_bounds("s-handle").unwrap().center();
-        // 入力を 1 つ配送して、鳴った (音, 再生速度, 音量) と、レーザーを隠すよう頼んだかを返す。
+        // 入力を1つ配送して、鳴った `(音, 再生速度, 音量)` と、レーザーを隠すよう要求したかを返す。
         let send = |cx: &mut gpui::VisualTestContext, input: PlatformInput| {
             design::drive::advance(std::time::Duration::from_millis(100));
             let sent = cx.update(|window, cx| {
@@ -175,7 +175,7 @@ mod tests {
             "つかむ音とレーザーを隠す依頼"
         );
 
-        // 移動幅は約 167.6px で、18px は値約 0.11 = 目盛り 2 つ。ポインタが先に行ってもホバー音は鳴らない。
+        // 移動幅は約 167.6px で、18px は値約 0.11 = 目盛り2つ。ポインターが先に行ってもホバー音は鳴らない。
         assert_eq!(send(cx, moved(18.0, true)), one(Cue::Tick(12)));
         assert_eq!(send(cx, moved(19.0, true)), silent, "同じ目盛りの中");
         assert_eq!(send(cx, moved(900.0, true)), one(Cue::Tick(TICKS)));
@@ -214,7 +214,7 @@ mod tests {
         assert_eq!(send(cx, slide(0.0, TouchPhase::Ended)), one(Cue::Release));
     }
 
-    /// 押下可能なカード内のボタンは、ポインタ進入時に 1 回だけ鳴る（ポインタの移動を続けても再発音しない）。
+    /// 押下可能なカード内のボタンは、ポインター進入時に1回だけ鳴る（ポインターの移動を続けても再発音しない）。
     /// カードの背景へ戻ると、カードのホバー音が再度鳴る。
     #[gpui::test]
     fn a_button_inside_a_card_sounds_once_per_entry(cx: &mut gpui::TestAppContext) {

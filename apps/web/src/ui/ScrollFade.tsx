@@ -1,8 +1,8 @@
 import { useEffect, useRef } from "react";
 
 /**
- * 標準のページで、スクロールした中身が帯の内側の上端で急に切れないよう、地の色へ
- * 溶かす（styles.css の .scroll-fade）。本文のカードの幅に収める（About のカードは横を切らないので、画面の幅にしない）
+ * 標準ページで、スクロールしたコンテンツが帯の内側上端で急に途切れないよう背景色へ
+ * フェードさせる（`styles.css` の `.scroll-fade`）。本文カードの幅に収める（About のカードは横をクリッピングしないため画面幅にしない）
  */
 export function ScrollFade() {
   const fade = useRef<HTMLDivElement>(null);

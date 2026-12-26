@@ -1,5 +1,5 @@
-//! wlroots の取り込み（wlr-screencopy）と入力（wlr の仮想ポインタ）を、テスト内の最小限のコンポジタで検証する。
-//! 実際の wlroots 系のコンポジタが無くても、クライアントとしての手順（バッファの用意、写させる、仮想ポインタの座標）を確かめられる。
+//! wlroots のキャプチャー（`wlr-screencopy`）と入力（wlr の仮想ポインター）を、テスト内の最小限のコンポジターで検証する。
+//! 実際の wlroots 系のコンポジターが無くても、クライアントとしての手順（バッファーの用意、コピー要求、仮想ポインターの座標）を確認できる。
 #![cfg(target_os = "linux")]
 
 use std::{
@@ -33,8 +33,8 @@ use wayland_server::{
     protocol::{wl_buffer, wl_keyboard, wl_output, wl_seat, wl_shm, wl_shm_pool},
 };
 
-/// コンポジタの配列として送る文字列（仮想キーボードがキーを送るときに、そのまま使い戻されることを確かめる）。
-/// コンポジタの配列。名前（`name[Group1]`）は、システムの設定とは別に OS キーボードの配列として検出される。
+/// コンポジターの配列として送る文字列（仮想キーボードがキーを送るときに、そのまま使い戻されることを確認する）。
+/// コンポジターの配列。名前（`name[Group1]`）は、システムの設定とは別に OS キーボードの配列として検出される。
 const SYSTEM_KEYMAP: &str = r#"xkb_keymap {
     xkb_keycodes "t" { minimum = 8; maximum = 255; <AC01> = 38; <LCTL> = 37; <AB04> = 55; };
     xkb_types "t" { type "ONE_LEVEL" { modifiers = none; level_name[Level1] = "Any"; }; };
@@ -45,7 +45,7 @@ const SYSTEM_KEYMAP: &str = r#"xkb_keymap {
     };
 };"#;
 
-/// 仮想キーボードから受け取った配列の要約（コンポジタの配列か、文字ごとの配列の keysym 名の並び）。
+/// 仮想キーボードから受け取った配列の要約（コンポジターの配列か、文字ごとの配列の keysym 名のリスト）。
 fn keymap_summary(text: &str) -> String {
     if text == SYSTEM_KEYMAP {
         return "keymap system".into();
@@ -61,7 +61,7 @@ fn keymap_summary(text: &str) -> String {
 const WIDTH: u32 = 64;
 const HEIGHT: u32 = 32;
 
-/// 画面の (x, y) の画素（B, G, R, 未使用）。`n` は何枚目の画面か。
+/// 画面の `(x, y)` のピクセル（B, G, R, 未使用）。`n` は何枚目の画面か。
 fn pixel(x: u32, y: u32, n: u8) -> [u8; 4] {
     [x as u8 * 3, y as u8 * 7, n, 0]
 }
@@ -87,7 +87,7 @@ struct Buffer {
 
 #[derive(Default)]
 struct State {
-    /// 受け取った仮想ポインタの操作。
+    /// 受け取った仮想ポインターの操作。
     events: Arc<Mutex<Vec<String>>>,
     frames: u8,
 }
@@ -157,7 +157,7 @@ impl GlobalDispatch<wl_seat::WlSeat, ()> for State {
         _: &(),
         init: &mut DataInit<'_, Self>,
     ) {
-        // キーボードのあるホスト（`desktop` はコンポジタの配列を読む。キーボードの無い席では、配列の名前を OS の設定から
+        // キーボードのあるホスト（`desktop` はコンポジターの配列を読む。キーボードの無いシートでは、配列の名前を OS の設定から
         // 求める）。
         init.init(resource, ())
             .capabilities(wl_seat::Capability::Pointer | wl_seat::Capability::Keyboard);
@@ -485,7 +485,7 @@ impl Dispatch<wl_buffer::WlBuffer, Buffer> for State {
     }
 }
 
-/// 別スレッドで動く最小限のコンポジタ。
+/// 別スレッドで動く最小限のコンポジター。
 struct Compositor {
     name: String,
     events: Arc<Mutex<Vec<String>>>,
@@ -570,7 +570,7 @@ fn wlroots_streams_and_points_through_screencopy_and_a_virtual_pointer() {
     unsafe {
         std::env::set_var("WAYLAND_DISPLAY", &compositor.name);
         std::env::remove_var("APP_CAPTURE");
-        // 配列データの展開先を、利用者の設定の保存先から分ける。
+        // 配列データの展開先を、ユーザーの設定の保存先から分ける。
         std::env::set_var("XDG_CONFIG_HOME", env!("CARGO_TARGET_TMPDIR"));
     }
     let pending = Sources::refresh().unwrap();
@@ -598,7 +598,7 @@ fn wlroots_streams_and_points_through_screencopy_and_a_virtual_pointer() {
             update.frame
         });
         assert_eq!((frame.width, frame.height), (WIDTH, HEIGHT));
-        // 取り込めるなら共有メモリのまま渡し、取り込めなければ RGBA（不透明）に並べ替える。
+        // 取り込めるなら共有メモリーのまま渡し、取り込めなければ RGBA（不透明）に並べ替える。
         let at = |x: u32, y: u32| -> [u8; 4] {
             match &frame.pixels {
                 Pixels::External(image) => {
@@ -653,7 +653,7 @@ fn wlroots_streams_and_points_through_screencopy_and_a_virtual_pointer() {
         compositor.events.lock().unwrap().clear();
     }
 
-    // OS キーボード: キーはコンポジタの配列で送り、修飾キーは修飾子も送る。文字列は文字ごとの配列で送ってから戻す。
+    // OS キーボード: キーはコンポジターの配列で送り、修飾キーは修飾子も送る。文字列は文字ごとの配列で送ってから戻す。
     use os::keyboard::{Output, chord};
     let keyboard = desktop::os_keyboard();
     let settings = until("the keyboard", || {

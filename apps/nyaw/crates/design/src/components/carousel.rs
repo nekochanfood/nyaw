@@ -1,4 +1,4 @@
-//! カルーセル: 横に並ぶ項目を左右に滑らせて 1 つ選ぶ（端はつながって回る）。並べ方（[`Shape`]）は問わない（弧は [`arc`]）。
+//! カルーセル: 横に並ぶ項目を左右に滑らせて1つ選ぶ（端はループする）。レイアウト（[`Shape`]）は問わない（弧は [`arc`]）。
 //! 押したまま動かす・離すと近い項目に収まる・中央でない項目を押す、の操作と、ここで始まった横の動きを外へ渡さないことを持つ。
 //! 責務の分け方は `crates/design/AGENT.md` の「カルーセル」。
 
@@ -19,10 +19,10 @@ use crate::animation::{Motion as Kind, Transition};
 
 /// 動かすと決めるまでのマウスの動き（px）。タッチは UI 層が同じだけ待ってから送ってくる。
 const SLOP: f32 = 12.0;
-/// 離す直前の 1 イベントの動き（px）がこれ以上なら、近い項目ではなく払った向きの先の項目に収まる。
+/// 離す直前の1イベントの移動量（px）がこれ以上なら、近い項目ではなく払った向きの先の項目に収まる。
 const FLING: f32 = 8.0;
 
-/// 項目 1 つの置き場所（px。カルーセルの左右中央・上端が原点）。
+/// 項目1つの配置位置（px。カルーセルの左右中央・上端が原点）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Place {
     /// 中心の位置（右・下が正）。
@@ -30,16 +30,16 @@ pub struct Place {
     pub y: f32,
     /// 一辺の長さ。
     pub side: f32,
-    /// 不透明度。項目は円として、上に地の色を `1 - alpha` で重ねて薄くする（下の [`carousel`]）。
+    /// 不透明度。項目は円として、上に背景色を `1 - alpha` で重ねて薄くする（下の [`carousel`]）。
     pub alpha: f32,
     /// 傾き（ラジアン。時計回りが正）。項目の中心の周りに回して描く（押せる範囲は回さない）。
     pub angle: f32,
 }
 
-/// カルーセルの並べ方。中央から `d` 個ずれた項目（小数は動いている途中）をどこに置くかを決める。
+/// カルーセルのレイアウト。中央から `d` 個ずれた項目（小数は遷移中）の配置位置を決める。
 #[derive(Clone)]
 pub struct Shape {
-    /// 項目 1 つ分の指の動き（px）。
+    /// 項目1つ分の指の移動量（px）。
     pub step: f32,
     /// カルーセルの高さ（px）。
     pub height: f32,
@@ -58,7 +58,7 @@ impl Shape {
         }
     }
 
-    /// 中央から `d` 個ずれた項目の置き場所。
+    /// 中央から `d` 個ずれた項目の配置位置。
     pub fn place(&self, d: f32) -> Place {
         (self.place)(d)
     }
@@ -111,7 +111,7 @@ struct State {
 }
 
 impl State {
-    /// 今の位置と、動いているか。`step` は項目 1 つ分の指の動き（px）。
+    /// 現在の位置と遷移中フラグ。`step` は項目1つ分の指の移動量（px）。
     fn pos(&self, now: Instant, step: f32) -> (f32, bool) {
         match self.gesture {
             Gesture::Dragging { from, moved, .. } => (from - moved / step, false),
@@ -158,9 +158,9 @@ impl Carousel {
     }
 }
 
-/// `len` 個（1 以上）の項目を `shape` の形に並べ、`selected` 番目を中央に置く。`render` が項目 1 つ（番号と、一辺の長さ px の
+/// `len` 個（1以上）の項目を `shape` の形に並べ、`selected` 番目を中央に配置する。`render` が項目1つ（番号と、一辺の長さ px の
 /// 正方形）を作る。動かして収まる項目が変わる・中央でない項目を押すと `on_select` が呼ばれるので、呼び出し側は `selected` を
-/// 変えて描き直す。幅は置いた所いっぱい、高さは `shape` で決まる。全体は `{id}`、項目は `{id}-item-<番号>` で指せる。
+/// 更新して再描画する。幅は配置先いっぱい、高さは `shape` で決まる。全体は `{id}`、項目は `{id}-item-<番号>` で参照できる。
 pub fn carousel(
     id: &'static str,
     len: usize,
@@ -234,8 +234,8 @@ impl RenderOnce for Carousel {
             keep_drawing(window, cx);
         }
 
-        // 範囲を覚え、ウィンドウ全体で入力を見る。最初の子なので、捕捉の段階では中身より先、
-        // 浮き上がりの段階では中身より後（外側の要素よりは先）に呼ばれる。
+        // 範囲を保持し、ウィンドウ全体で入力を監視する。最初の子のため、キャプチャー段階では子要素より先、
+        // バブル段階では子要素より後（外側の要素よりは先）に呼ばれる。
         let watch = canvas(
             {
                 let state = state.clone();
@@ -244,7 +244,7 @@ impl RenderOnce for Carousel {
             {
                 let on_select = on_select.clone();
                 move |_, _, window, _| {
-                    // 離した: 収まる項目が変わっていれば知らせる。
+                    // 離した: 収まる項目が変わっていれば通知する。
                     let release = {
                         let (st, on_select) = (state.clone(), on_select.clone());
                         move |window: &mut Window, cx: &mut App| {
@@ -266,7 +266,7 @@ impl RenderOnce for Carousel {
                         let (dx, dy) = (f32::from(d.x), f32::from(d.y));
                         let gesture = s.read(cx).gesture;
                         match (phase, gesture, e.touch_phase) {
-                            // 動かしている間・離した後の慣性は、中身にも外にも流さない。
+                            // ドラッグ中・離した後の慣性は子要素にも外にも伝播させない。
                             (
                                 DispatchPhase::Capture,
                                 Gesture::Dragging { .. },
@@ -330,7 +330,7 @@ impl RenderOnce for Carousel {
                     });
                     let st = state.clone();
                     window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-                        // ボタンを押していない動きは別の手のもの（GPUI のマウスは 1 つ）。押しているときだけ見る。
+                        // ボタンを押していない移動は別の手のもの（GPUI のマウスは1つ）。押している間のみ処理する。
                         if phase != DispatchPhase::Capture
                             || e.pressed_button != Some(MouseButton::Left)
                         {
@@ -421,8 +421,8 @@ impl RenderOnce for Carousel {
             .filter(|(_, d)| d.abs() < shape.reach)
             .collect();
         shown.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
-        // 項目ごと薄くする: 要素ごとの不透明度では重なった下の部品が透けて見えるので、不透明なまま描いて地の色の円で覆う。
-        // ponytail: 地が `background` の一色で項目が円のときだけ、項目ごと薄くしたのと同じに見える。別の地に置くなら色を渡す。
+        // 項目ごと薄くする: 要素ごとの不透明度では重なった下の子要素が透けて見えるため、不透明なまま描画して背景色の円で覆う。
+        // ponytail: 背景が `background` の単色で項目が円のときのみ、項目ごと薄くしたのと同じに見える。別の背景に置くなら色を渡す。
         let backdrop = Hsla::from(rgba(crate::Theme::current(cx).background));
         let items = shown.into_iter().map(|(i, d)| {
             let place = shape.place(d);
@@ -471,14 +471,14 @@ impl RenderOnce for Carousel {
                     .top_0()
                     .children(items.collect::<Vec<_>>()),
             )
-            // 動かしている間は中身を覆う（離したときに項目の上でもクリックにしない・ホバーを消す）。
+            // ドラッグ中は子要素を覆う（離したときに項目の上でもクリック扱いにせずホバーを消す）。
             .children(
                 dragging.then(|| div().id("carousel-shield").absolute().size_full().occlude()),
             )
     }
 }
 
-/// 中身を自分の中心の周りに `angle`（ラジアン。時計回りが正）だけ回して描く。並べ方と押せる範囲は回さない。
+/// 子要素を自身の中心周りに `angle`（ラジアン。時計回りが正）だけ回転して描画する。レイアウトと当たり判定領域は回転しない。
 struct Rotated {
     angle: f32,
     child: AnyElement,
@@ -585,7 +585,7 @@ mod tests {
             },
             bounds: Bounds::default(),
         };
-        // 項目 1 つ分は 100px。右へ 0.7 個分動かすと、端を越えて最後の項目。
+        // 項目1つ分は 100px。右へ0.7個分動かすと、端を越えて最後の項目。
         let mut s = drag(70.0, 0.0);
         assert_eq!(s.release(100.0, now, false), Some(2));
         assert_eq!(s.pos.at(now), (-1.0, false));

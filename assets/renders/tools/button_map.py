@@ -26,9 +26,9 @@ PROFILES = {
     "pico_": "drivers/vrlink/resources/input/pico_controller_profile.json",
     "vive_focus3": "drivers/vrlink/resources/input/vive_focus3_controller_profile.json",
 }
-# 名前と形状の生成元が違うもの。Index の製品版は knu_1_0 を名乗るが、.blend の形状は EV2
+# 名前と形状の生成元が異なるもの。Index の製品版は `knu_1_0` を名乗るが、.blend の形状は EV2
 SOURCE_MODEL = {f"valve_controller_knu_1_0_{h}": f"valve_controller_knu_ev2_0_{h}" for h in ("left", "right")}
-# 同じ画像を使えるレンダーモデル名 (Rift S と Quest 1 は形状が同じ)
+# 同じ画像を使えるレンダーモデル名（Rift S と Quest 1は形状が同じ）
 ALIASES = {
     **{name: [source] for name, source in SOURCE_MODEL.items()},
     **{f"oculus_rifts_controller_{h}": [f"oculus_quest_controller_{h}"] for h in ("left", "right")},
@@ -177,7 +177,7 @@ def point(center, samples, weights, bvh, proj, always_snap):
         target_seen = screen[np.linalg.norm(screen - target, axis=1).argmin()]
         adjusted = not always_snap
         target = target_seen
-    # 画像上の大きさ: 上面は全体を、見えている面 (グリップなど細長いもの) は 8 割を囲む円の半径
+    # 画像上の大きさ: 上面は全体を、見えている面（グリップなど細長いもの）は8割を囲む円の半径
     screen = proj.pixels(samples if not always_snap else samples[seen]) if len(samples) else np.empty((0, 2))
     spread = np.linalg.norm(screen - target, axis=1)
     radius = float(spread.max() if not always_snap else np.percentile(spread, 80)) if len(spread) else 0.0
@@ -232,7 +232,7 @@ def dpad_arms(center, samples, axis):
     offset = samples - center
     px, py = offset @ right, offset @ up
     radius, angle = np.hypot(px, py), np.arctan2(py, px)
-    # 十字は 90 度ごとに対称なので、半径の高次モーメントの位相が腕の向きになる
+    # 十字は90度ごとに対称なので、半径の高次モーメントの位相が腕の向きになる
     phase = np.angle((radius**8 * np.exp(4j * angle)).sum()) / 4
     arms = {}
     for name, nominal in (("right", 0), ("up", 90), ("left", 180), ("down", 270)):
@@ -288,8 +288,8 @@ def controller(name, hand, mesh, proj):
                 add(f"dpad_{direction}", point(arm, samples[near], weights[near], bvh, proj, False))
         else:
             position = point(center, samples, weights, bvh, proj, False)
-            # 丸いボタンは写った輪郭に合わせる (印の円がボタンにぴったり重なる)。上面の中心が隠れたボタン
-            # (PICO 4 の system はトラッキングリングの陰) は円が合わないので、隠れた部品として扱う
+            # 丸いボタンは写った輪郭に合わせる（マーカー円がボタンに一致する）。上面の中心が隠れたボタン
+            # （PICO 4の system はトラッキングリングの陰）は円が合わないため、隠れた部品として扱う
             if position.get("adjusted"):
                 position["visible"] = False
             ring = None if position.get("adjusted") else outline(
@@ -300,13 +300,13 @@ def controller(name, hand, mesh, proj):
                                 u=round(float(x) / proj.width, 5), v=round(float(y) / proj.height, 5))
             add(part, position, **extra)
 
-    # 同じ物理ボタンを指す部品が 2 つある機種は 1 つにまとめる
+    # 同じ物理ボタンを指す部品が2つある機種は1つにまとめる
     system = next((b for b in buttons if b["id"] == "system"), None)
     menu = next((b for b in buttons if b["id"] == "menu"), None)
     if system and menu and abs(system["x"] - menu["x"]) < 4 and abs(system["y"] - menu["y"]) < 4:
         menu["input"] = menu["input"] or system["input"]
         buttons.remove(system)
-    # 入力名は 1 つのボタンにだけ割り当てる (Vive の左右グリップは同じ入力)。≡ を優先する
+    # 入力名は1つのボタンにのみ割り当てる（Vive の左右グリップは同じ入力）。≡ を優先する
     used = set()
     for b in sorted(buttons, key=lambda b: b["id"] != "menu"):
         if b["input"] in used and not b["id"].startswith("grip_"):

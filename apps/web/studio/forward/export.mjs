@@ -1,13 +1,13 @@
-// 「ゲームに転送」とパネル操作の 3D 合成動画を書き出す。
-// - wide （1280x720）: public/features/mirroring-forward-{dark,light}.{webm,webp}（ドキュメント用）
-// - about（1280x720）: public/about/forward-{dark,light}.{webm,webp}（About ページ用。左右端が切れる 4:5・1:1 枠でも中央に被写体を収める）
-// 事前に `cargo run -p studio -- forward` で UI 素材（plates/）を撮影しておき、このスクリプトで Three.js 合成 → ffmpeg エンコードを行う。
+// 「ゲームに転送」とパネル操作の3D 合成動画を書き出す。
+// - `wide`（1280x720）: `public/features/mirroring-forward-{dark,light}.{webm,webp}`（ドキュメント用）
+// - `about`（1280x720）: `public/about/forward-{dark,light}.{webm,webp}`（About ページ用。左右端が切れる4:5・1:1 の枠でも中央に被写体を収める）
+// 事前に `cargo run -p studio -- forward` で UI 素材（`plates/`）を生成しておき、このスクリプトで Three.js 合成 → `ffmpeg` エンコードを行う。
 //
-// 実行（apps/web/ から）:
-//   node studio/forward/export.mjs                    # wide / about の両方を dark と light で書き出す
-//   node studio/forward/export.mjs --variant panels   # パネルの操作 3 本。1 本だけなら個別の名前を指定する
-//   node studio/forward/export.mjs --variant about    # about のみ書き出す
-//   node studio/forward/export.mjs dark               # dark のみ書き出す
+// 実行（`apps/web/` から）:
+//   node studio/forward/export.mjs                    # `wide` / `about` の両方を `dark` と `light` で書き出す
+//   node studio/forward/export.mjs --variant panels   # パネル操作3本。1本だけなら個別の名前を指定する
+//   node studio/forward/export.mjs --variant about    # `about` のみ書き出す
+//   node studio/forward/export.mjs dark               # `dark` のみ書き出す
 //   node studio/forward/export.mjs --keyframes        # 検証用に代表フレームのみ書き出す（WebM は作らない）
 //   node studio/forward/export.mjs --preview          # 書き出さずにプレビュー用の URL を表示して待機する
 
@@ -121,7 +121,7 @@ function isInside(root, target) {
   return rel !== "" && !rel.startsWith("..") && !isAbsolute(rel);
 }
 
-// SteamVR の部品をローカルの撮影ページだけに渡す。モデルもテクスチャも公開しない。
+// SteamVR のモデル部品をローカルのレンダリングページだけに渡す。モデルもテクスチャーも公開しない。
 async function controllerData() {
   const name = "oculus_quest_plus_controller_right";
   const steam = process.env.STEAMVR_DIR ?? "C:/Program Files (x86)/Steam/steamapps/common/SteamVR";
@@ -392,7 +392,7 @@ try {
           posterTmp,
         ]);
 
-        // 出力は git で管理しているので、コピーの途中で失敗しても git か再実行で戻せる
+        // 出力は `git` で管理しているため、コピーの途中で失敗しても `git` か再実行で戻せる
         await copyFile(webmTmp, webmOut);
         await copyFile(posterTmp, posterOut);
 

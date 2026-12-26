@@ -1,5 +1,5 @@
 //! 手首の時計に登録する再生中の画面: ジャケットを暗くして円いっぱいに敷き、曲名、アーティスト、再生の操作を重ねる。
-//! 再生位置は縁の輪で示すだけにする（横に動かすシークバーは、画面を切り替えるスワイプと区別できない）。
+//! 再生位置は縁のリングで示すだけにする（横に動かすシークバーは、画面を切り替えるスワイプと区別できない）。
 
 use super::*;
 use design::dial::{Pen, fade};
@@ -14,11 +14,11 @@ const GLYPH: f32 = 36.0;
 const PLAY: f32 = 84.0;
 /// ボタンのホバー・押下の背景の不透明度（再生のボタンは、通常時にも付ける）。
 const BUTTON_OPACITY: f32 = 0.25;
-/// 再生位置の輪の、中心からの距離（半径に対する割合）と太さ。
+/// 再生位置のリングの、中心からの距離（半径に対する割合）と太さ。
 const RING: f32 = 0.96;
 const RING_WIDTH: f32 = 6.0;
 
-/// 今のジャケットと、変換した画像。元の画像が同じ（`Arc` で比べる）間は使い回す。
+/// 現在のジャケットと、変換した画像。元の画像が同じ（`Arc` で比較）間は再利用する。
 #[derive(Default)]
 struct Art(Option<(Arc<[u8]>, Arc<RenderImage>)>);
 
@@ -56,7 +56,7 @@ fn draw(d: f32, _: &mut Window, cx: &mut App) -> AnyElement {
     };
     let k = d / BASE;
     let art = art(&m, cx);
-    // 地がいつも暗いので、画面のテーマによらずダークの色を使う。
+    // 背景が常に暗いため、画面のテーマによらずダークの色を使う。
     let theme = Theme::DARK;
     let contrast = theme.opposite();
     let white = 0xffffffff;

@@ -8,7 +8,7 @@ import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
  * 通常の操作では不要な補足・環境固有の制約を折りたたんで収める詳細パネル。
- * 必要な利用者だけが開いて確認でき、本文の見通しを保つ
+ * 必要なユーザーだけが開いて確認でき、本文の見通しを保つ
  */
 export function Details({
   title,
@@ -20,7 +20,7 @@ export function Details({
   children?: ReactNode;
 }) {
   const [open, setOpen] = useState(defaultOpen);
-  // Base UI は CSS の transition/animation が 0 のとき閉じた瞬間に hidden を付けるため、
+  // Base UI は CSS の transition/animation が0のとき閉じた瞬間に hidden を付けるため、
   // anime.js で高さを閉じる間だけ Collapsible の表示を維持し、完了後に隠す
   const [closing, setClosing] = useState(false);
   const caretRef = useRef<HTMLSpanElement>(null);
@@ -68,8 +68,8 @@ export function Details({
       duration: ms,
       ease: "out(3)",
       onComplete: () => {
-        // 閉じたときは高さ 0 を残す。hidden が付くのは次の描画の後になることがあり、先に外すと、中身が 1 フレーム
-        // だけ開いた高さで見える。次に開くときは、この 0 から広げる
+        // 閉じたときは高さ0を残す。`hidden` が付くのは次の描画の後になることがあり、先に外すとコンテンツが1フレーム
+        // だけ開いた高さで表示される。次に開くときは、この0から広げる
         if (open) panel.style.height = "";
         else setClosing(false);
       },

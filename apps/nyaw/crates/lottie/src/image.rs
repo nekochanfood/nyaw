@@ -1,4 +1,4 @@
-//! 画像の素材。JSON に埋め込んだもの（data URL）は自分で読み、外のファイルは呼び出し側に頼む。
+//! 画像の素材。JSON に埋め込んだもの（data URL）は自分で読み、外のファイルは呼び出し側に要求する。
 
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -13,14 +13,14 @@ use crate::{Error, Resource};
 #[derive(Debug)]
 pub(crate) struct Picture {
     pub(crate) pixels: Pixmap,
-    /// 層の座標での大きさ。画素の数と違うときは、比を保って覆うように広げ、はみ出しを切る（lottie-web と同じ）。
+    /// 層の座標での大きさ。ピクセルの数と違うときは、比を保って覆うように広げ、はみ出しを切る（`lottie-web` と同じ）。
     pub(crate) size: Size,
-    /// 最後に作った縮小した画像と、何画素ごとに平均したか。大きさの変わらない画像を、フレームごとに縮めない。
+    /// 最後に作った縮小した画像と、何ピクセルごとに平均したか。大きさの変わらない画像を、フレームごとに縮めない。
     small: Mutex<Option<(u32, Arc<Pixmap>)>>,
 }
 
 impl Picture {
-    /// `every` 画素四方ごとに平均した画像。
+    /// `every` ピクセル四方ごとに平均した画像。
     pub(crate) fn shrunk(&self, every: u32) -> Option<Arc<Pixmap>> {
         let lock = || self.small.lock().unwrap_or_else(PoisonError::into_inner);
         if let Some((_, small)) = lock().as_ref().filter(|(own, _)| *own == every) {
@@ -32,7 +32,7 @@ impl Picture {
     }
 }
 
-/// `every` 画素四方ごとに平均した画像。端で余る画素は捨てる。
+/// `every` ピクセル四方ごとに平均した画像。端で余るピクセルは捨てる。
 fn shrunk(pixels: &Pixmap, every: u32) -> Option<Pixmap> {
     let mut out = Pixmap::new(pixels.width() / every, pixels.height() / every)?;
     let (width, area) = (pixels.width(), u64::from(every).pow(2));

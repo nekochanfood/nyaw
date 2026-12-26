@@ -1,4 +1,4 @@
-//! nyaw ならではの、空間での操作。オーバーレイ層に差し込む（[`kernel::overlay::Gesture`]）か、配信への入力に差し込む
+//! nyaw ならではの、空間での操作。オーバーレイ層に差し込む（[`kernel::overlay::Gesture`]）か、ミラーリングへの入力に差し込む
 //! （[`kernel::StreamGesture`]）。画面との状態の受け渡しは `ui` が行う。
 
 mod dock_magnet;

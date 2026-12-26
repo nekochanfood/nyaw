@@ -12,44 +12,44 @@ use subsystems::{input::ClickButton, os::keyboard::Held};
 
 pub(super) struct DesktopPanel {
     stream: Option<Stream>,
-    /// 配信対象（[`Kernel::start_desktop`] で開始した場合のみ。設定変更時に再起動する）。
+    /// キャプチャー対象（[`Kernel::start_desktop`] で開始した場合のみ。設定変更時に再起動する）。
     source: Option<desktop::Source>,
     pub status: Status,
     contacts: [Option<Vec2>; 2],
     hovered: [Option<Vec2>; 2],
     /// 接点ごとに OS で押している修飾キー。破棄すると離す。
     held: [Option<Arc<Held>>; 2],
-    /// OS のマウスを操作する手。両手で競合しないよう、もう片方の手の入力は送信しない。既定は利き手で、もう片方の手で
-    /// 一度押下するとその手に切り替わる（その押下自体は送信しない）。OS のカーソルは 1 つなので、それを動かす配信
+    /// OS のマウスカーソルを操作する手。両手で競合しないよう、もう片方のハンドトラッキング入力は送信しない。既定は利き手で、もう片方の手で
+    /// 一度押下するとその手に切り替わる（その押下自体は送信しない）。OS のマウスカーソルは1つなので、それを動かすミラーリング
     /// （[`Stream::moves_os_cursor`]）の間では、どのパネルでも同じ手にする（[`Kernel::take_over`]）。
     active: Hand,
     original_resolution: (u32, u32),
     meter: Meter,
     pub stats: Option<DesktopStats>,
-    /// 映している取得元のメニューと、それを映す子パネル（[`sync_popups`]）。配信を差し替えても引き継ぎ、次の tick で合わせる。
+    /// 表示しているキャプチャー元のメニューと、それを表示する子パネル（[`sync_popups`]）。ミラーリングを差し替えても引き継ぎ、次の tick で同期する。
     popups: Vec<(desktop::Popup, PanelId)>,
     /// 最後に合わせたメニューの一覧（[`Stream::popups`] が変わったかを見る）。
     popups_seen: Arc<[desktop::Popup]>,
-    /// ウィンドウを閉じるようアプリに頼んだ（[`PanelCommand::CloseSource`]）。アプリがダイアログ（保存の確認など）を
-    /// 出したら下ろし、次の閉じる操作でまた頼む。頼んだまま閉じなければ、次の閉じる操作でパネルだけを閉じる。
+    /// ウィンドウを閉じるようアプリに要求した（[`PanelCommand::CloseSource`]）。アプリがダイアログ（保存の確認など）を
+    /// 表示したら下ろし、次の閉じる操作で再度要求する。要求したまま閉じなければ、次の閉じる操作でパネルのみを閉じる。
     close_asked: bool,
-    /// 最後に届いた画像の大きさ。角でパネルの大きさを変えたら（解像度がこれと違えば）、ウィンドウの大きさを変える。
+    /// 最後に届いた画像のサイズ。角でパネルのサイズを変更したら（解像度がこれと違えば）、ウィンドウのサイズを変更する。
     frame_size: Option<(u32, u32)>,
-    /// ウィンドウに頼んだ大きさと、頼んだ時刻。その大きさの画像が届くまで（長くても [`RESIZE_WAIT`]）、前の大きさの
-    /// 画像でパネルの大きさを戻さない。
+    /// ウィンドウに要求したサイズと要求時刻。そのサイズの画像が届くまで（最大 [`RESIZE_WAIT`]）、前のサイズの
+    /// 画像でパネルのサイズを戻さない。
     resizing: Option<((u32, u32), Instant)>,
-    /// 画面が指定した、角で変えられる解像度の範囲（配信を始める前の値）。ウィンドウの大きさの範囲（アプリの申告）と
-    /// 重ねた範囲をパネルに設定する。配信を差し替えても引き継ぐ。
+    /// 画面が指定した、角で変更できる解像度の範囲（ミラーリング開始前の値）。ウィンドウのサイズ範囲（アプリの申告）と
+    /// 重ねた範囲をパネルに設定する。ミラーリングを差し替えても引き継ぐ。
     base_limits: Option<ResizeLimits>,
-    /// 配信が止まった後も、最後の画像を出し続ける（[`Kernel::desktop_showing`]）。特定のウィンドウの配信が、閉じた・
+    /// ミラーリングが停止した後も最後の画像を表示し続ける（[`Kernel::desktop_showing`]）。特定ウィンドウのミラーリングが、閉じた・
     /// 最小化された・ウィンドウが無いで止まったとき。画面はパネルを隠すか閉じるか映し直すので、その間に画面の描画
-    /// （「閉じました」などの表示）を一瞬見せない。始め直した配信の最初の画像が届くまで引き継ぐ。
+    /// （「閉じました」などの表示）を一瞬見せない。再開したミラーリングの最初の画像が届くまで引き継ぐ。
     hold: bool,
 }
 
 /// 手の添字（[`DesktopPanel::contacts`]）。
 impl DesktopPanel {
-    /// この配信への入力が、OS に 1 つのカーソルを動かすか。
+    /// このミラーリングへの入力が、OS に1つのマウスカーソルを動かすか。
     fn moves_os_cursor(&self) -> bool {
         self.stream.as_ref().is_some_and(Stream::moves_os_cursor)
     }
@@ -62,7 +62,7 @@ fn index(hand: Hand) -> usize {
     }
 }
 
-/// 画面が指定した範囲 `base` を、アプリが申告したウィンドウの大きさの範囲 `client`（0 は制限が無い）と重ねる。
+/// 画面が指定した範囲 `base` を、アプリが申告したウィンドウのサイズ範囲 `client`（0は制限が無い）と重ねる。
 /// 重ならなければ、アプリの申告を優先する（アプリはその範囲の外の大きさにならない）。
 fn fit_limits(base: ResizeLimits, client: desktop::SizeLimits) -> ResizeLimits {
     let axis = |lo: u32, hi: u32, c_lo: u32, c_hi: u32| {
@@ -85,13 +85,13 @@ fn fit_limits(base: ResizeLimits, client: desktop::SizeLimits) -> ResizeLimits {
     }
 }
 
-/// ウィンドウに大きさを変えるよう頼んでから、その大きさの画像を待つ上限。
+/// ウィンドウにサイズ変更を要求してから、そのサイズの画像を待つ上限。
 const RESIZE_WAIT: Duration = Duration::from_secs(1);
 
-/// 配信パネル `parent` の子パネル `shown` を、取得元の手前に出ているメニュー `popups`（手前から順）に合わせる。
-/// メニューは取得元とは別のウィンドウで映像に含まれないので、親の面の同じ所に重ねる子パネル（[`Parent::over`]）で見せる。
-/// 消えたメニューの子パネルは閉じ、動いた・描き変わったメニューは置き直して送り直す。画像はメニューのウィンドウだけを
-/// 取り込んだもの（透明な所は透ける）なので、加工せずに送る。
+/// ミラーリングパネル `parent` の子パネル `shown` を、キャプチャー元の手前に出ているメニュー `popups`（手前から順）に同期する。
+/// メニューはキャプチャー元とは別のウィンドウで映像に含まれないので、親の前面レイヤー（[`Parent::over`]）として表示する。
+/// 消えたメニューの子パネルは閉じ、移動・再描画されたメニューは再配置して再送信する。画像はメニューのウィンドウのみを
+/// キャプチャーしたもの（透明部分は透過）なので、加工せずに送信する。
 fn sync_popups(
     overlay: &mut Overlay,
     vr: &mut dyn VrBackend,
@@ -151,22 +151,22 @@ fn sync_popups(
     }
 }
 
-/// 配信の直近一秒の統計。表示用。
+/// ミラーリングの直近1秒の統計。表示用。
 #[derive(Debug, Clone, Copy, Default, PartialEq)]
 pub struct DesktopStats {
     /// VR へ渡した画像の数（毎秒）。
     pub fps: f32,
-    /// OS が画面を取り込んでから VR へ渡し終えるまで（ms。平均）。
+    /// OS が画面をキャプチャーしてから VR へ渡し終えるまで（ms。平均）。
     pub latency_ms: f32,
     /// VR への画像の転送にかかった時間（ms。平均）。
     pub upload_ms: f32,
-    /// ワーカーで GPU から読み出して並べ替えるのに掛かった時間（ms。平均）。
+    /// ワーカーで GPU からリードバックして並べ替えるのに掛かった時間（ms。平均）。
     pub capture_ms: f32,
     pub width: u32,
     pub height: u32,
 }
 
-/// 一秒ごとに区切って [`DesktopStats`] にする。
+/// 1秒ごとに区切って [`DesktopStats`] にする。
 struct Meter {
     since: Instant,
     frames: u32,
@@ -193,7 +193,7 @@ impl Meter {
         self.capture += capture;
     }
 
-    /// 1 秒経過していれば区切る。画像が到着しなかった区間（画面が静止している）は、遅延と転送を前の値のまま保持する。
+    /// 1秒経過していれば区切る。画像が到着しなかった区間（画面が静止している）は、遅延と転送を前の値のまま保持する。
     fn roll(
         &mut self,
         now: Instant,
@@ -232,7 +232,7 @@ impl Meter {
 }
 
 impl<B: VrBackend> Kernel<B> {
-    /// テストでも本番と同じ受け渡しで、配信を既存のパネルへ接続する。
+    /// テストでも本番と同じ受け渡しで、ミラーリングを既存のパネルへ接続する。
     pub fn set_desktop_stream(
         &mut self,
         panel: PanelId,
@@ -249,10 +249,10 @@ impl<B: VrBackend> Kernel<B> {
         Ok(())
     }
 
-    /// `panel` の配信を `stream` に差し替える。配信を始める前の解像度と、映しているメニューは引き継ぐ。
+    /// `panel` のミラーリングを `stream` に差し替える。開始前の解像度と表示中のメニューは引き継ぐ。
     fn replace_desktop(&mut self, panel: PanelId, stream: Option<Stream>, status: Status) {
         self.stream_gestures.interrupted(panel);
-        // OS のカーソルを動かす配信がほかにあれば、それを操作している手に合わせる。
+        // OS のマウスカーソルを動かすミラーリングがほかにあれば、それを操作している手に同期する。
         let shares = stream.as_ref().is_some_and(Stream::moves_os_cursor);
         let active = (self.desktop_panels.iter())
             .find(|(id, p)| shares && **id != panel && p.moves_os_cursor())
@@ -294,7 +294,7 @@ impl<B: VrBackend> Kernel<B> {
         );
     }
 
-    /// `panel` の配信しているウィンドウを閉じるようアプリに頼む。頼めなければ `false`（[`PanelCommand::CloseSource`]）。
+    /// `panel` がミラーリングしているウィンドウを閉じるようアプリに要求する。要求できなければ `false`（[`PanelCommand::CloseSource`]）。
     pub(super) fn close_desktop(&mut self, panel: PanelId) -> bool {
         let Some(p) = self.desktop_panels.get_mut(&panel) else {
             return false;
@@ -317,7 +317,7 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// パネルに配信の画像を出している（配信中か、止まった後も最後の画像を出し続けている）。出している間、画面の描画は
+    /// パネルにミラーリング画像を表示している（ミラーリング中か、停止後も最後の画像を表示し続けている）。表示中は画面の描画を
     /// パネルに送らない。
     pub fn desktop_showing(&self, panel: PanelId) -> bool {
         self.desktop_streaming(panel) || self.desktop_panels.get(&panel).is_some_and(|p| p.hold)
@@ -349,7 +349,7 @@ impl<B: VrBackend> Kernel<B> {
                     if let Some(p) = self.desktop_panels.get_mut(&panel) {
                         p.source = Some(source);
                     }
-                    // 配信開始時にウィンドウを前面化する（そのまま操作できるようにする）。
+                    // ミラーリング開始時にウィンドウを前面化する（そのまま操作できるようにする）。
                     if window {
                         self.focus_desktop(panel);
                     }
@@ -375,7 +375,7 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// 設定を変えた種類の配信だけを再起動する（ウィンドウの前面化は行わない）。
+    /// 設定を変更した種類のミラーリングのみを再起動する（ウィンドウの前面化は行わない）。
     pub(super) fn restart_desktops(&mut self, kind: Option<desktop::SourceKind>) {
         let frame_rate = self.mirror_frame_rate();
         let running: Vec<_> = self
@@ -414,7 +414,7 @@ impl<B: VrBackend> Kernel<B> {
                 }
                 Err(error) => {
                     logger::warn!("desktop restart failed", panel = panel, error = error);
-                    // 前の配信を先に閉じていた場合（DXGI）は、取得元を残したまま失敗にする。設定を変えると再試行できる。
+                    // 前のミラーリングを先に閉じていた場合（DXGI）は、キャプチャー元を残したまま失敗にする。設定を変えると再試行できる。
                     if let Some(p) = self.desktop_panels.get_mut(&panel)
                         && p.stream.is_none()
                     {
@@ -430,12 +430,12 @@ impl<B: VrBackend> Kernel<B> {
         }
     }
 
-    /// パネル `panel` が配信中のウィンドウ（画面や未配信時は `None`）。
+    /// パネル `panel` がミラーリング中のウィンドウ（モニターや未開始時は `None`）。
     pub fn mirrored_window(&self, panel: PanelId) -> Option<u64> {
         self.desktop_panels.get(&panel)?.stream.as_ref()?.window()
     }
 
-    /// パネル `panel` で配信中のウィンドウを前面化する。配信中でなければ何もしない。
+    /// パネル `panel` でミラーリング中のウィンドウを前面化する。ミラーリング中でなければ何もしない。
     pub(super) fn focus_desktop(&mut self, panel: PanelId) {
         if let Some(stream) = self
             .desktop_panels
@@ -465,9 +465,9 @@ impl<B: VrBackend> Kernel<B> {
     pub(super) fn poll_desktop(&mut self) {
         self.desktop_panels
             .retain(|id, _| !self.overlay.panel(*id).closed);
-        // 非表示の配信は取得を一時停止する。再表示すると停止中の最新の画像から再開する。
-        // 表示周期より速くは取り込まない。離れた配信は、ほかのパネルの描き直し（[`Kernel::panel_frame_due`]）と
-        // 同じく、LOD n で 2^n フレームに 1 回にする。
+        // 非表示のミラーリングはキャプチャーを一時停止する。再表示すると停止中の最新の画像から再開する。
+        // 表示周期より速くはキャプチャーしない。離れたミラーリングは、ほかのパネルの再描画（[`Kernel::panel_frame_due`]）と
+        // 同じく、LOD `n` で `2^n` フレームに1回にする。
         let display = (!self.desktop_panels.is_empty())
             .then(|| self.subsystems.backend.display_interval())
             .flatten()
@@ -514,7 +514,7 @@ impl<B: VrBackend> Kernel<B> {
                 continue;
             };
             if panel.status != Status::Streaming && update.status == Status::Streaming {
-                // 開始待ちの時間を最初の一秒に混ぜない。
+                // 開始待ちの時間を最初の1秒に混ぜない。
                 panel.meter = Meter::new(now);
             }
             panel.status = update.status;
@@ -536,14 +536,14 @@ impl<B: VrBackend> Kernel<B> {
             if let Some(frame) = update.frame {
                 let size = (frame.width, frame.height);
                 panel.frame_size = Some(size);
-                // 大きさを頼んだ後に届いた前の大きさの画像では、パネルを戻さない（戻すと、変えた大きさから一度戻って見える）。
+                // サイズ変更を要求した後に届いた旧サイズの画像ではパネルを戻さない（戻すと一度戻って見える）。
                 let waiting = panel.resizing.is_some_and(|(asked, at)| {
                     asked != size && now.saturating_duration_since(at) < RESIZE_WAIT
                 });
                 if !waiting {
                     panel.resizing = None;
-                    // 標準より狭いウィンドウは引き伸ばさず、画素の密度を保つ幅にする。角で変えた大きさは、解像度が
-                    // 先に同じになっているので、二重には変えない。配信の最初の画像は、標準の幅からの変化とする。
+                    // 標準より狭いウィンドウは引き伸ばさず、ピクセル密度を保つ幅にする。角で変えたサイズは解像度が
+                    // 先に同じになっているため二重には変更しない。ミラーリングの最初の画像は標準幅からの変化とする。
                     if let Some(standard) = panel.stream.as_ref().and_then(Stream::standard_width) {
                         let shown = self.overlay.panel(id).resolution;
                         let from = if shown == panel.original_resolution {
@@ -558,10 +558,10 @@ impl<B: VrBackend> Kernel<B> {
                     self.overlay.set_content_resolution(id, size);
                 }
                 let started = Instant::now();
-                // 画素は 1 枚で数 MB あるので、取り込んだバッファをそのまま渡す。
+                // ピクセルデータは1枚で数 MB あるため、キャプチャーしたバッファーをそのまま渡す。
                 let frame = Arc::unwrap_or_clone(frame);
                 match frame.pixels {
-                    // GPU にある画像は、ランタイムの GPU が直接取り込む。取り込めなければ、配信に RGBA での受け渡しを求める。
+                    // GPU にある画像は、ランタイムの GPU が直接取り込む。取り込めなければ、ミラーリングに RGBA での受け渡しを求める。
                     Pixels::External(image) => {
                         let sent = self.overlay.submit_external(
                             &mut self.subsystems.backend,
@@ -598,7 +598,7 @@ impl<B: VrBackend> Kernel<B> {
                 panel.status,
                 Status::Closed | Status::Minimized | Status::Failed(_)
             ) {
-                // 配信が止まる前に、押したままの接点を取り消す（消す前に送る。送らずに消すと、取得元に接点が残る）。
+                // ミラーリングが止まる前に、押したままの接点を取り消す（消す前に送る。送らずに消すと、キャプチャー元に接点が残る）。
                 if let Some(stream) = &panel.stream {
                     let (width, height) = self.overlay.panel(id).resolution;
                     for (index, contact) in panel.contacts.iter_mut().enumerate() {
@@ -619,13 +619,13 @@ impl<B: VrBackend> Kernel<B> {
                 self.stream_gestures.interrupted(id);
                 panel.contacts = [None; 2];
                 panel.hovered = [None; 2];
-                // 接点の修飾キーは、配信のワーカーを通さずに破棄して離す。
+                // 接点の修飾キーは、ミラーリングのワーカーを通さずに破棄して解放する。
                 panel.held = [None, None];
                 self.overlay.set_panel_capture(id, false);
             }
         }
         self.step_stream_gesture();
-        // 配信が止まったら（失敗も含む）メニューも消す。
+        // ミラーリングが止まったら（失敗も含む）メニューも消す。
         for (&id, panel) in &mut self.desktop_panels {
             let popups = panel
                 .stream
@@ -635,7 +635,7 @@ impl<B: VrBackend> Kernel<B> {
             let vr = &mut self.subsystems.backend;
             match popups {
                 Some(popups) if !Arc::ptr_eq(&popups, &panel.popups_seen) => {
-                    // 閉じるよう頼んだ後にダイアログ（保存の確認など）が出たら、次の閉じる操作でまた頼む。
+                    // 閉じるよう要求した後にダイアログ（保存の確認など）が出たら、次の閉じる操作で再度要求する。
                     if !popups.is_empty() {
                         panel.close_asked = false;
                     }
@@ -648,7 +648,7 @@ impl<B: VrBackend> Kernel<B> {
                 _ => {}
             }
         }
-        // OS のカーソルは映像に含めず、指している手のカーソルを差し替えて描画する。操作が隠している間は
+        // OS のマウスカーソルは映像に含めず、指している手のポインターを差し替えて描画する。ジェスチャーが隠している間は
         // 差し替えない。
         for (&id, panel) in &self.desktop_panels {
             let cursor = panel
@@ -707,8 +707,8 @@ impl<B: VrBackend> Kernel<B> {
         event.panel = parent;
     }
 
-    /// 配信 `pressed` を操作する手を `hand` に替える。OS のカーソルは 1 つしかなく、別々のパネルを両手で操作すると
-    /// 取り合うので、カーソルを動かすほかの配信もすべて同じ手に替え、前の手の接点を取り消す。
+    /// ミラーリング `pressed` を操作する手を `hand` に替える。OS のマウスカーソルは1つしかなく、別々のパネルを両手で操作すると
+    /// 競合するため、マウスカーソルを動かすほかのミラーリングもすべて同じ手に替え、前の手の接点を取り消す。
     fn take_over(&mut self, pressed: PanelId, hand: Hand) {
         let shared = self.desktop_panels[&pressed].moves_os_cursor();
         for (&id, panel) in &mut self.desktop_panels {
@@ -739,12 +739,12 @@ impl<B: VrBackend> Kernel<B> {
     }
 
     pub(super) fn route_desktop(&mut self, events: &mut Vec<UiEvent>) {
-        // 親の閉鎖や外側クリックによって、この tick 内で閉じられた配信も止める。
+        // 親の閉鎖や外側クリックによって、この tick 内で閉じられたミラーリングも止める。
         self.desktop_panels
             .retain(|id, _| !self.overlay.panel(*id).closed);
         events.retain(|event| !self.route_stream_gesture(event));
-        // メニューの子パネルへの入力は、配信パネルの画素に移して配信パネルへの入力にする（はみ出したメニューは面の外）。
-        // 配信パネルへの入力は面の中に留める（押したまま外へ出たら端を指す）。
+        // メニューの子パネルへの入力は、ミラーリングパネルのピクセル座標に変換してミラーリングパネルへの入力にする（はみ出したメニューは面の外）。
+        // ミラーリングパネルへの入力は面の中に留める（押したまま外へ出たら端を指す）。
         for event in events.iter_mut() {
             let Some((parent, area)) = self.desktop_panel_at(event.panel) else {
                 continue;
@@ -773,7 +773,7 @@ impl<B: VrBackend> Kernel<B> {
             };
             let id = index(event.hand);
             let resolution = self.overlay.panel(event.panel).resolution;
-            // どちらの手も乗っていなかったパネルにポインタが入ったら、そのウィンドウを前に出す（配信元を操作できるように）。
+            // どちらの手も乗っていなかったパネルにポインターが入ったら、そのウィンドウを前に出す（キャプチャー元を操作できるように）。
             if matches!(
                 event.event,
                 PointerEvent::Move { .. }
@@ -802,7 +802,7 @@ impl<B: VrBackend> Kernel<B> {
                         let watcher = self.os_keyboard.get_or_insert_with(desktop::os_keyboard);
                         // ミラーリング中のウィンドウが前面になってから押す（ほかのアプリにキーだけ届かないように）。
                         let target = stream.window().unwrap_or(0);
-                        // レーザーを載せたまま別のアプリが前面になっていても戻せるよう、確かめる前に前面化を頼む
+                        // レーザーを載せたまま別のアプリが前面になっていても戻せるよう、確認前に前面化を要求する
                         // （ふだんのクリックは押下で前面化するが、修飾キーはその押下より先に押す）。
                         if target != 0
                             && let Err(error) = stream.focus()
@@ -887,20 +887,20 @@ impl<B: VrBackend> Kernel<B> {
                     panel.stream = None;
                     panel.contacts = [None; 2];
                     panel.hovered = [None; 2];
-                    // 配信のワーカーを通さずに離す（破棄で離す）。
+                    // ミラーリングのワーカーを通さずに解放する（破棄で解放）。
                     panel.held = [None, None];
                     self.overlay.set_panel_capture(event.panel, false);
                 }
             }
             false
         });
-        // ほかの経路で接点がなくなっていれば（配信が止まった場合など）、修飾キーを離す。
+        // ほかの経路で接点がなくなっていれば（ミラーリングが止まった場合など）、修飾キーを解放する。
         for panel in self.desktop_panels.values_mut() {
             for (contact, held) in panel.contacts.iter().zip(&mut panel.held) {
                 match &panel.stream {
                     Some(stream) if contact.is_none() => release_held(held, stream),
                     Some(_) => {}
-                    // 配信のワーカーが無ければ、破棄して離す。
+                    // ミラーリングのワーカーが無ければ、破棄して解放する。
                     None => *held = None,
                 }
             }
@@ -908,8 +908,8 @@ impl<B: VrBackend> Kernel<B> {
     }
 }
 
-/// 接点の修飾キー `held` を、配信の入力の順序を保って離す（[`Held::release`] で OS へ送り終えるまで次の入力を待たせる）。
-/// 離せなかったら配信を止め、修飾が残ったままの入力を送らない（監視スレッドは離せるまで送り直す）。
+/// 接点の修飾キー `held` を、ミラーリング入力の順序を保って解放する（[`Held::release`] で OS へ送り終えるまで次の入力を待たせる）。
+/// 解放できなければミラーリングを止め、修飾が残ったままの入力を送らない（監視スレッドは解放できるまで再試行する）。
 fn release_held(held: &mut Option<Arc<Held>>, stream: &Stream) {
     if let Some(held) = held.take() {
         let _ = stream.run_in_order_or_stop(move || held.release());
@@ -947,7 +947,7 @@ mod tests {
         (kernel, panel, control)
     }
 
-    /// ウィンドウ（識別子 7）を配信しているパネル。
+    /// ウィンドウ（識別子7）をミラーリングしているパネル。
     fn window_setup() -> (Kernel<MockBackend>, PanelId, mock::Controller) {
         let (mut kernel, panel, _) = setup();
         let (stream, control) = mock::window_stream(7);
@@ -1028,9 +1028,9 @@ mod tests {
         });
     }
 
-    /// 閉じるボタンは、ウィンドウを閉じるようアプリに頼む（パネルは、ウィンドウが閉じたら画面が閉じる）。アプリが
-    /// ダイアログを出したら、次の閉じる操作でまた頼む。頼んでも閉じなければ、次の閉じる操作でパネルだけを閉じる。
-    /// 頼めない OS と、画面の配信は、パネルだけを閉じる。
+    /// 閉じるボタンは、ウィンドウを閉じるようアプリに要求する（パネルはウィンドウが閉じたら画面が閉じる）。アプリが
+    /// ダイアログを出したら、次の閉じる操作で再度要求する。要求しても閉じなければ、次の閉じる操作でパネルのみを閉じる。
+    /// 要求できない OS と、モニターのミラーリングは、パネルのみを閉じる。
     #[test]
     fn closing_asks_the_window_then_closes_only_the_panel() {
         let (mut kernel, panel, control) = window_setup();
@@ -1064,11 +1064,11 @@ mod tests {
         assert!(kernel.panel(screen).closed);
     }
 
-    /// 標準の幅より狭いウィンドウのパネルは、画素の密度を保つ幅にする。標準の幅以上のウィンドウは、幅を変えない。
+    /// 標準の幅より狭いウィンドウのパネルは、ピクセル密度を保つ幅にする。標準の幅以上のウィンドウは、幅を変えない。
     #[test]
     fn narrow_windows_get_narrow_panels() {
         let (mut kernel, ..) = setup();
-        // 配信をまだ始めていないパネル（幅が標準の幅に当たる）。
+        // ミラーリング未開始のパネル（幅が標準幅に当たる）。
         let panel = kernel
             .add_panel(
                 "window",
@@ -1099,7 +1099,7 @@ mod tests {
         assert_eq!(kernel.panel(panel).size.x, resized);
     }
 
-    /// 角でパネルの大きさ（解像度）を変えると、ウィンドウをその大きさにする。前の大きさの画像が届いても、頼んだ大きさの
+    /// 角でパネルサイズ（解像度）を変更すると、ウィンドウをそのサイズにする。旧サイズの画像が届いても、要求サイズの
     /// 画像が届くまではパネルを戻さない。
     #[test]
     fn resizing_the_panel_resizes_the_window() {
@@ -1126,9 +1126,9 @@ mod tests {
         assert!(control.resizes().is_empty());
     }
 
-    /// 特定のウィンドウの配信が閉じた・最小化されたで止まっても、最後の画像を出し続ける（画面の描画を送らない）。
-    /// 始め直した配信は、最初の画像が届くまで出し続ける。ほかの理由で止まった配信と、特定のウィンドウを指さない配信は
-    /// 出し続けない（画面が理由と再試行のボタンを描く）。
+    /// 特定ウィンドウのミラーリングが閉じた・最小化されたで停止しても、最後の画像を表示し続ける（画面の描画を送らない）。
+    /// 再開したミラーリングは、最初の画像が届くまで表示し続ける。ほかの理由で停止したものと、特定ウィンドウを指さないものは
+    /// 表示し続けない（画面が理由と再試行のボタンを描く）。
     #[test]
     fn a_stopped_window_keeps_its_last_picture() {
         let (mut kernel, panel, mut control) = window_setup();
@@ -1155,7 +1155,7 @@ mod tests {
             frame(&next, 4, 2);
             kernel.tick();
             assert!(kernel.desktop_streaming(panel));
-            // 次の周回は、始め直した配信で確かめる。
+            // 次の周回は、再開したミラーリングで確認する。
             control = next;
         }
         let (mut kernel, panel, control) = window_setup();
@@ -1177,7 +1177,7 @@ mod tests {
             keep_aspect: false,
         };
         kernel.apply(panel, PanelCommand::CornerResize(Some(base)));
-        // 範囲を指定してから配信を始め直したことにする（画面は範囲を指定してから配信を始める）。
+        // 範囲を指定してからミラーリングを再開したことにする（画面は範囲を指定してから開始する）。
         let (stream, control) = {
             drop(control);
             mock::window_stream(7)
@@ -1224,7 +1224,7 @@ mod tests {
         assert_eq!(control.min_interval(), display);
     }
 
-    /// 配信の間引きは見かけの大きさで決まる。取り込み元の解像度が高くても、近くで見る間は間引かない。
+    /// ミラーリングの間引きは見かけの大きさで決まる。キャプチャー元の解像度が高くても、近くで見る間は間引かない。
     #[test]
     fn distant_streams_are_captured_less_often_whatever_their_resolution() {
         let (mut kernel, panel, control) = setup();
@@ -1270,7 +1270,7 @@ mod tests {
         assert_eq!(kernel.status(panel).desktop, Some(Status::Streaming));
     }
 
-    /// 幅 `width`・高さ 1 の、共有メモリ上の BGRX の画像。
+    /// 幅 `width`・高さ1の、共有メモリー上の BGRX 画像。
     fn shared_image(
         width: u32,
         pixels: &'static [u8],
@@ -1282,7 +1282,7 @@ mod tests {
         vr::ExternalImage::new(width, 1, vr::PixelFormat::Bgrx, memory, release).unwrap()
     }
 
-    /// 表示サーバーの画像は RGBA に並べ替えずランタイムへ渡し、ランタイムが手放したら書き込み元へ返す。
+    /// 表示サーバーの画像は RGBA に並べ替えずランタイムへ渡し、ランタイムが解放したら書き込み元へ返す。
     #[test]
     fn external_frames_go_to_the_runtime_without_rgba() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1313,7 +1313,7 @@ mod tests {
         assert!(returned.load(Ordering::Acquire));
     }
 
-    /// ランタイムが画像を取り込めなければ、配信に RGBA での受け渡しを求め、画像は書き込み元へ返す。
+    /// ランタイムが画像を取り込めなければ、ミラーリングに RGBA での受け渡しを求め、画像は書き込み元へ返す。
     #[test]
     fn a_rejected_external_frame_asks_the_stream_for_rgba() {
         use std::sync::atomic::{AtomicBool, Ordering};
@@ -1365,7 +1365,7 @@ mod tests {
         assert!(control.touches().iter().any(|t| t.phase == TouchPhase::Up));
     }
 
-    /// 100×100 画素のメニュー（取得元の幅・高さを 1 とした `area` に出ている）。
+    /// `100×100` ピクセルのメニュー（キャプチャー元の幅・高さを1とした `area` に出ている）。
     fn popup(id: u64, area: [f32; 4]) -> desktop::Popup {
         desktop::Popup {
             id,
@@ -1403,21 +1403,21 @@ mod tests {
         down
     }
 
-    /// 取得元の手前にメニューが出たら、配信パネルを親にして面の同じ所に重ねる子パネルを開き、メニューの絵をそのまま送る。子パネルへの
-    /// 入力は取得元の座標（ウィンドウの外へはみ出した所も）で送る。
-    /// メニューが消えたら、また配信が止まったら子パネルを閉じる。
+    /// キャプチャー元の手前にメニューが出たら、ミラーリングパネルを親にして前面レイヤーを開き、メニュー画像をそのまま送る。
+    /// 子パネルへの入力はキャプチャー元の座標（ウィンドウ外へはみ出した箇所も）で送る。
+    /// メニューが消えたら、またはミラーリングが止まったら子パネルを閉じる。
     #[test]
     fn popups_become_child_panels_over_the_stream_and_take_input() {
         let (mut kernel, panel, control) = setup();
-        // 配信パネルのナビバー。下へはみ出すメニューはこれより上に描く。
+        // ミラーリングパネルのナビゲーションバー。下へはみ出すメニューはこれより上に描画する。
         let bar = kernel
             .add_panel("bar", Pose::IDENTITY, Vec2::new(1.0, 0.1), (100, 10))
             .unwrap();
         kernel
             .overlay
             .set_nav_bar(&mut kernel.subsystems.backend, bar, panel);
-        // 配信パネルは幅 1m・高さ 0.5m で、中心が (0, 0)。メニューは右下へはみ出す（取得元の幅・高さを 1 として
-        // x 0.75〜1.25, y 0.5〜1.5。空間では x 0.25〜0.75m, y 0〜-0.5m）。
+        // ミラーリングパネルは幅 1m・高さ 0.5m で、中心が `(0, 0)`。メニューは右下へはみ出す（キャプチャー元の幅・高さを1として
+        // `x 0.75〜1.25, y 0.5〜1.5`。空間では `x 0.25〜0.75m, y 0〜-0.5m`）。
         let menu = popup(9, [0.75, 0.5, 0.5, 1.0]);
         control.set_popups(vec![menu.clone()]);
         kernel.tick();
@@ -1442,13 +1442,13 @@ mod tests {
             menu.image.rgba[..],
             "the menu as captured, nothing added"
         );
-        // メニューの右下寄り（配信パネルの外）を押すと、取得元の外の座標で届く。
+        // メニューの右下寄り（ミラーリングパネルの外）を押すと、キャプチャー元の外の座標で届く。
         let down = press_at(&mut kernel, &control, 0.6, -0.4);
         assert!(
             (down.x - 1.1).abs() < 1e-4 && (down.y - 1.3).abs() < 1e-4,
             "{down:?}"
         );
-        // メニューの左端寄り（配信パネルの上）を押すと、メニューの面がそのまま `area` に重なっている所に届く。
+        // メニューの左端寄り（ミラーリングパネルの上）を押すと、メニューの面がそのまま `area` に重なっている所に届く。
         let down = press_at(&mut kernel, &control, 0.27, -0.1);
         assert!(
             (down.x - 0.77).abs() < 1e-4 && (down.y - 0.7).abs() < 1e-4,
@@ -1467,7 +1467,7 @@ mod tests {
             kernel.panel(child).parent.and_then(|q| q.over),
             Some(submenu.area)
         );
-        // 描画順は下から、配信パネル・ナビバー・メニュー・サブメニュー。
+        // 描画順は下から、ミラーリングパネル・ナビゲーションバー・メニュー・サブメニュー。
         kernel.tick();
         let order = [panel, bar, child - 1, child].map(|id| kernel.panel(id).draw_order());
         assert!(order.is_sorted_by(|a, b| a < b), "{order:?}");
@@ -1603,7 +1603,7 @@ mod tests {
             control.queued();
             pressed
         };
-        // 配信しているウィンドウ（7）が前面にならなければ、修飾キーを押さず、そのクリックも送らない。
+        // ミラーリング中のウィンドウ（7）が前面にならなければ、修飾キーを押さず、そのクリックも送らない。
         let pressed = click(&mut kernel);
         assert!(pressed.contains(&Queued::Gate(false)), "{pressed:?}");
         assert!(!kernel.click_modifiers_used());
@@ -1705,7 +1705,7 @@ mod tests {
         );
     }
 
-    /// ポインタが入ったときに一度だけ、配信しているウィンドウを前に出す。
+    /// ポインターが入ったときに1度だけ、ミラーリング中のウィンドウを前に出す。
     #[test]
     fn pointer_entering_focuses_the_source_once() {
         let (mut kernel, _, control) = setup();
@@ -1779,7 +1779,7 @@ mod tests {
                 .iter()
                 .any(|t| t.id == 0 && t.phase == TouchPhase::Down)
         );
-        // OS のカーソルも操作している手（左）に出す。
+        // OS のマウスカーソルも操作している手（左）に出す。
         let cursor = desktop::Cursor {
             image: desktop::Icon {
                 width: 1,
@@ -1796,7 +1796,7 @@ mod tests {
         );
     }
 
-    /// OS のカーソルは 1 つなので、別々のモニターを両手で操作しても、送るのは最後に押した手だけにする。
+    /// OS のマウスカーソルは1つなので、別々のモニターを両手で操作しても、送るのは最後に押した手だけにする。
     #[test]
     fn both_hands_on_separate_screens_do_not_fight_over_the_cursor() {
         let (mut kernel, _, first) = setup();
@@ -1815,7 +1815,7 @@ mod tests {
             status: Status::Streaming,
             frame: Some(Arc::new(Frame::new(4, 2, vec![128; 32]).unwrap())),
         });
-        // 右手で 1 枚目を押したまま、左手を 2 枚目に向ける。
+        // 右手で1枚目を押したまま、左手を2枚目に向ける。
         hand(&mut kernel, 0.0, true);
         let mut left = kernel.subsystems.backend.frame.controllers[0].clone();
         left.hand = Hand::Left;
@@ -1825,7 +1825,7 @@ mod tests {
         kernel.tick();
         assert!(first.touches().iter().any(|t| t.phase == TouchPhase::Down));
         assert!(second.touches().is_empty(), "右手で操作している");
-        // 左手で 2 枚目を押すと操作する手が替わり、1 枚目の接点を取り消す。
+        // 左手で2枚目を押すと操作する手が替わり、1枚目の接点を取り消す。
         kernel.subsystems.backend.frame.controllers[1].inputs = vec![("select/click".into(), 1.0)];
         kernel.tick();
         assert!(
@@ -1849,14 +1849,14 @@ mod tests {
         );
     }
 
-    /// 掴むと押していた接点を取り消す。
+    /// グラブすると押していた接点を取り消す。
     #[test]
     fn grabbing_cancels_the_contact() {
         let (mut kernel, _, control) = setup();
         hand(&mut kernel, 0.0, true);
         kernel.tick();
         control.touches();
-        // simple_controller の掴み入力は無いため、ここだけ Index の共通アクション変換を通す。
+        // `simple_controller` のグラブ入力は無いため、ここだけ Index の共通アクション変換を通す。
         kernel.subsystems.backend.frame.controllers[0].profile = "valve/index_controller".into();
         kernel.subsystems.backend.frame.controllers[0].inputs =
             vec![("trigger/value".into(), 1.0), ("squeeze/value".into(), 1.0)];
@@ -1869,7 +1869,7 @@ mod tests {
         );
     }
 
-    /// 配信中は OS のカーソルをパネルに渡し、止めたら外す。
+    /// ミラーリング中は OS のマウスカーソルをパネルに渡し、止めたら外す。
     #[test]
     fn os_cursor_follows_the_stream() {
         let (mut kernel, panel, control) = setup();
@@ -1931,7 +1931,7 @@ mod tests {
         assert_eq!(still.latency_ms, stats.latency_ms);
     }
 
-    /// `FocusSource` は配信しているウィンドウを前に出すよう配信に頼む。配信していないパネルでは何もしない。
+    /// `FocusSource` はミラーリング中のウィンドウを前面化するよう要求する。未開始のパネルでは何もしない。
     #[test]
     fn focus_source_asks_the_stream_to_raise_its_window() {
         let (mut kernel, panel, control) = setup();

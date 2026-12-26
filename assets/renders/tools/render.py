@@ -56,13 +56,13 @@ empty = sorted(o.name for name in SIDES for o in bpy.data.collections[name].obje
                if o.type == "MESH" and (o.data.is_missing or not o.data.vertices))
 assert not empty, f"メッシュがない (先に build_models.py を実行する): {empty}"
 
-# .blend のテクスチャの参照先を、この環境の SteamVR に読み替える (.blend は保存しない)
+# .blend のテクスチャーの参照先を、この環境の SteamVR に読み替える（.blend は保存しない）
 for image in bpy.data.images:
     parts = image.filepath.replace("\\", "/").split("SteamVR/", 1)
     if image.source == "FILE" and len(parts) == 2:
         image.filepath = str(button_map.STEAMVR / parts[1])
 
-# テクスチャは SteamVR を直接参照する。欠けるとピンク色のまま出力されるので先に止める
+# テクスチャーは SteamVR を直接参照する。欠けるとピンク色のまま出力されるため先に停止する
 missing = sorted({bpy.path.abspath(i.filepath) for i in bpy.data.images
                   if i.users and i.source == "FILE" and not i.packed_file
                   and not Path(bpy.path.abspath(i.filepath)).is_file()})
@@ -76,7 +76,7 @@ if not args.final:
     r.engine = "BLENDER_WORKBENCH"
     scene.display.shading.light = "STUDIO"
     scene.display.shading.color_type = "TEXTURE"
-    # Workbench はアクティブな画像ノードを表示するので、Base Color のテクスチャに合わせる
+    # Workbench はアクティブな画像ノードを表示するため、Base Color のテクスチャーに合わせる
     for mat in bpy.data.materials:
         if mat.node_tree:
             for link in mat.node_tree.links:
@@ -160,14 +160,14 @@ def pn_mesh(src, segments, max_bend):
         normals = np.array(normals)
         dots = normals @ normals.T
         i, j = np.unravel_index(dots.argmin(), dots.shape)
-        if dots[i, j] > 0.996:                      # 約 5 度以内: 滑らかな辺
+        if dots[i, j] > 0.996:                      # 約5度以内: 滑らかな辺
             n = normals.sum(0)
             n /= np.linalg.norm(n)
             tangent = d - d.dot(n) * n
         else:
             line = np.cross(normals[i], normals[j])
             size = np.linalg.norm(line)
-            # 法線が正反対 (裏表 2 枚の面) だと交線が決まらないので直線にする
+            # 法線が正反対（裏表2枚の面）だと交線が決まらないため直線にする
             tangent = d.dot(line / size) * line / size if size > 1e-6 else d
         # 辺から大きく離れる向きは膨らみの原因になるので直線のままにする
         length = np.linalg.norm(tangent) * np.linalg.norm(d)
@@ -183,7 +183,7 @@ def pn_mesh(src, segments, max_bend):
         for (a, b), ends in edge_normals.items()
     }
 
-    # 3 次ベジェ三角形の制御点: 角 3 + 辺 6 + 中央 1
+    # 3次ベジェ三角形の制御点: 角3 + 辺6 + 中央1
     ctrl = np.empty((len(tri_v), 10, 3))
     ctrl[:, :3] = point[wid]
     for t in range(len(tri_v)):

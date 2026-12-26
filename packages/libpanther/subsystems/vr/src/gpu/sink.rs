@@ -17,7 +17,7 @@ pub struct GpuSink {
     last: (u32, u32),
 }
 
-// SAFETY: ポインタの指す先（ステージングバッファ）はこの値だけが使い、`&mut self` を通してしか触らない。
+// SAFETY: ポインターの指す先（ステージングバッファー）はこの値だけが使い、`&mut self` を通してしか触らない。
 unsafe impl Send for GpuSink {}
 
 impl std::fmt::Debug for GpuSink {
@@ -66,7 +66,7 @@ impl GpuSink {
         Ok(self.targets.entry((width, height)).or_insert(new).image)
     }
 
-    /// ランタイムへ送るときと同じく、画素を GPU へ書き込む（完了は待たない）。
+    /// ランタイムへ転送するときと同じく、ピクセルを GPU へ書き込む（完了は待たない）。
     pub fn upload(&mut self, width: u32, height: u32, rgba: &[u8]) -> Result<(), VrError> {
         let target = self.target(width, height)?;
         self.gpu.upload(target, width, height, rgba, LAYOUT)?;
@@ -82,7 +82,7 @@ impl GpuSink {
         Ok(())
     }
 
-    /// 最後に受け取った絵の RGBA。
+    /// 最後に受け取った画像の RGBA。
     pub fn read(&mut self) -> Result<Vec<u8>, VrError> {
         let (width, height) = self.last;
         match self.targets.get(&self.last) {

@@ -1,6 +1,6 @@
-//! 内蔵コンポジタ（`desktop::embedded_display`）に、テスト内の Wayland クライアントを接続して確かめる。
-//! ウィンドウが取得元の一覧に出ること、配信の画像、ポインタとキーが届くこと、配信が取り込むまで次の描画を待たせること、
-//! ウィンドウを閉じると配信が終わること。ホストの表示サーバーは要らない。
+//! 内蔵コンポジター（`desktop::embedded_display`）に、テスト内の Wayland クライアントを接続して確認する。
+//! ウィンドウが取得元の一覧に出ること、ミラーリングの画像、ポインターとキーが届くこと、ミラーリングが取り込むまで次の描画を待たせること、
+//! ウィンドウを閉じるとミラーリングが終わること。ホストの表示サーバーは不要。
 #![cfg(target_os = "linux")]
 
 #[path = "embedded_compositor/drag.rs"]
@@ -41,7 +41,7 @@ use xkbcommon::xkb;
 const WIDTH: i32 = 64;
 const HEIGHT: i32 = 32;
 
-/// (x, y) の画素の色（R, G, B）。`n` は何枚目の画像か。
+/// `(x, y)` のピクセル色（R, G, B）。`n` は何枚目の画像か。
 fn color(x: i32, y: i32, n: u8) -> [u8; 3] {
     [x as u8 * 3, y as u8 * 7, n]
 }
@@ -54,7 +54,7 @@ struct Client {
     wm: Option<xdg_wm_base::XdgWmBase>,
     seat: Option<wl_seat::WlSeat>,
     text_inputs: Option<zwp_text_input_manager_v3::ZwpTextInputManagerV3>,
-    /// コンポジタが見せたグローバルの名前。
+    /// コンポジターが見せたグローバルの名前。
     globals: Vec<String>,
     /// 最後に受け取った配列での、キーの状態（押したキーを文字にする）。
     xkb: Option<xkb::State>,
@@ -66,7 +66,7 @@ struct Client {
     /// 最後に押したときの serial（メニューの grab に使う）。
     pressed: Option<u32>,
     popup_done: bool,
-    /// 受け取ったポインタとキーの操作。
+    /// 受け取ったポインターとキーの操作。
     events: Arc<Mutex<Vec<String>>>,
     /// 届いたフレームコールバックの数。
     frames: Arc<AtomicU32>,
@@ -373,11 +373,11 @@ struct App {
     frames: Arc<AtomicU32>,
     /// 立てると、ウィンドウを閉じてクライアントを終える。
     quit: Arc<AtomicBool>,
-    /// 立てると、次の画像（`n` を 1 増やした色）を描く。
+    /// 立てると、次の画像（`n` を1増やした色）を描画する。
     redraw: Arc<AtomicBool>,
     /// 立てると、最後に押した位置の操作でメニューを出す（grab する）。
     popup: Arc<AtomicBool>,
-    /// 立てると、文字入力欄を有効にし、コンポジタが受け取ってから "text-input enabled" を記録する。
+    /// 立てると、文字入力欄を有効にし、コンポジターが受け取ってから `"text-input enabled"` を記録する。
     enable_text_input: Arc<AtomicBool>,
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -397,7 +397,7 @@ impl Drop for App {
     }
 }
 
-/// `display` のコンポジタに、`app_id` のウィンドウを開くクライアントを立てる。
+/// `display` のコンポジターに、`app_id` のウィンドウを開くクライアントを立てる。
 fn open_window(display: &str, app_id: &'static str) -> App {
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR"));
     let stream = UnixStream::connect(runtime.join(display)).expect("connect to the compositor");
@@ -450,7 +450,7 @@ fn open_window(display: &str, app_id: &'static str) -> App {
         while state.configured.is_none() {
             queue.blocking_dispatch(&mut state).unwrap();
         }
-        // ウィンドウの 2 枚の画像を交互に使う。その後ろにメニューとカーソルの画像を置く。
+        // ウィンドウの2枚の画像を交互に使う。その後ろにメニューとカーソルの画像を置く。
         let stride = WIDTH * 4;
         let size = (stride * HEIGHT) as usize;
         let popup_at = size * 2;
@@ -481,7 +481,7 @@ fn open_window(display: &str, app_id: &'static str) -> App {
         };
         let [r, g, b] = POPUP_COLOR;
         fill(popup_at, POPUP.0 * POPUP.1, [b, g, r, 255]);
-        // カーソルは半透明（事前乗算で 50% の白）。
+        // カーソルは半透明（事前乗算で50% の白）。
         fill(cursor_at, CURSOR * CURSOR, [128, 128, 128, 128]);
         let popup_buffer = pool.create_buffer(
             popup_at as i32,
@@ -626,7 +626,7 @@ fn open_window(display: &str, app_id: &'static str) -> App {
     }
 }
 
-/// 変換候補の窓の大きさ。
+/// 変換候補ウィンドウの大きさ。
 const IME_POPUP: (i32, i32) = (30, 12);
 
 /// テストの IME（input-method-v2 のクライアント）への指示。
@@ -634,7 +634,7 @@ enum Act {
     Grab,
     Preedit(String),
     Commit(String),
-    /// 変換候補の窓を出す。
+    /// 変換候補ウィンドウを出す。
     Popup,
     HidePopup,
 }
@@ -680,7 +680,7 @@ impl InputMethod {
                 .get_input_method(state.seat.as_ref().unwrap(), &qh, ());
             queue.roundtrip(&mut state).unwrap();
             state.events.lock().unwrap().push("ready".into());
-            // 変換候補の窓の画像。
+            // 変換候補ウィンドウの画像。
             let size = (IME_POPUP.0 * IME_POPUP.1 * 4) as usize;
             let fd = fs::memfd_create(c"test-ime", fs::MemfdFlags::CLOEXEC).unwrap();
             let bgra: Vec<u8> = [50u8, 100, 200, 255].repeat(size / 4);
@@ -884,7 +884,7 @@ fn window(app_id: &str) -> Source {
     })
 }
 
-/// 届いた画像の (x, y) の画素（R, G, B）。
+/// 届いた画像の `(x, y)` のピクセル（R, G, B）。
 fn rgb(stream: &Stream) -> impl FnMut() -> Option<(u32, u32, Vec<u8>)> + '_ {
     move || {
         let update = stream.poll()?;
@@ -910,8 +910,8 @@ fn touch(phase: TouchPhase, x: f32, y: f32) -> Touch {
     Touch { id: 0, phase, x, y }
 }
 
-/// 1 つのテストで、コンポジタの一連の動き（一覧、画像、ポインタ、キー、描画の待たせ方、閉じる）を確かめる。
-/// コンポジタはプロセスに 1 つなので、テストを分けると互いのウィンドウとフォーカスが干渉する。
+/// 1つのテストで、コンポジターの一連の動き（一覧、画像、ポインター、キー、描画の待たせ方、閉じる）を確認する。
+/// コンポジターはプロセスに1つなので、テストを分けると互いのウィンドウとフォーカスが干渉する。
 #[test]
 fn an_app_window_is_streamed_and_operated() {
     let display = desktop::embedded_display().unwrap();
@@ -924,7 +924,7 @@ fn an_app_window_is_streamed_and_operated() {
     let source = window("test-embedded-test");
     assert_eq!(source.name, "test-embedded-test window");
 
-    // 画像: ウィンドウの範囲の画素が RGBA で届く。
+    // 画像: ウィンドウの範囲のピクセルが RGBA で届く。
     let stream = Stream::start(source.clone()).unwrap();
     let id = stream.window().expect("a window stream knows its window");
     let (width, height, rgba) = wait("the first frame", Duration::from_secs(5), rgb(&stream));
@@ -932,7 +932,7 @@ fn an_app_window_is_streamed_and_operated() {
     assert_eq!(at(&rgba, width, 0, 0), color(0, 0, 0));
     assert_eq!(at(&rgba, width, 63, 31), color(63, 31, 0));
 
-    // 描き直すと次の画像が届き、そのたびにアプリへ次の描画を許す。
+    // 再描画すると次の画像が届き、そのたびにアプリへ次の描画を許す。
     let before = app.frames.load(Ordering::Acquire);
     app.redraw.store(true, Ordering::Release);
     let (_, _, rgba) = wait("the redrawn frame", Duration::from_secs(5), rgb(&stream));
@@ -960,7 +960,7 @@ fn an_app_window_is_streamed_and_operated() {
     );
     assert_eq!(at(&rgba, width, 10, 5), color(10, 5, 2));
 
-    // ポインタ: 0〜1 の座標がウィンドウの画素の位置で届き、押すとキーボードのフォーカスも移る。
+    // ポインター: 0〜1の座標がウィンドウのピクセル位置で届き、押すとキーボードのフォーカスも移る。
     stream.touch(touch(TouchPhase::Move, 0.25, 0.5)).unwrap();
     stream.touch(touch(TouchPhase::Down, 0.5, 0.5)).unwrap();
     stream.touch(touch(TouchPhase::Up, 1.0, 1.0)).unwrap();
@@ -1032,7 +1032,7 @@ fn an_app_window_is_streamed_and_operated() {
     );
 
     // IME: このプロセスがつないだ IME（fcitx5 など）は、文字入力欄を有効にしたアプリのキーを受け取り、変換した文字列と
-    // 変換候補の窓をアプリに出す。
+    // 変換候補ウィンドウをアプリに出す。
     let seen = app.events().len();
     let ime = InputMethod::connect();
     let ime_saw = |what: &str| {
@@ -1089,7 +1089,7 @@ fn an_app_window_is_streamed_and_operated() {
         typed_before,
         "IME が取ったキーはアプリに届かない"
     );
-    // 変換候補の窓は、フォーカスのあるウィンドウのメニューとして配信に届く。
+    // 変換候補ウィンドウは、フォーカスのあるウィンドウのメニューとしてミラーリングに届く。
     ime.act(Act::Popup);
     let popups = wait("the candidate window", Duration::from_secs(5), || {
         Some(stream.popups()).filter(|p| !p.is_empty())
@@ -1190,7 +1190,7 @@ fn an_app_window_is_streamed_and_operated() {
     });
     assert!(app.events().iter().any(|e| e == "popup done"));
 
-    // 閉じる: ウィンドウを閉じると配信が終わり、一覧から消える。
+    // 閉じる: ウィンドウを閉じるとミラーリングが終わり、一覧から消える。
     drop(app);
     wait("the stream to close", Duration::from_secs(5), || {
         let update = stream.poll()?;

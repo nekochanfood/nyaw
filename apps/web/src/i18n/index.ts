@@ -31,7 +31,7 @@ export function translate<N extends Namespace>(
   return text.replace(/\{(\w+)\}/g, (all, name: string) => String(vars[name] ?? all));
 }
 
-/** URL の先頭の言語。言語のないページ（404 など）は既定の言語 */
+/** URL 先頭の言語コード。言語プレフィックスのないページ（404など）では既定の言語を返す */
 export function useLocale(): Locale {
   const { locale } = useParams({ strict: false });
   return isLocale(locale) ? locale : defaultLocale;

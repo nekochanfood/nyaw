@@ -1,4 +1,4 @@
-//! 全体設定: UI スケール・手ブレ抑制・レーザー長・カーソルサイズ・ゲーム入力遮断・暗転の濃さ・UI の明るさ。
+//! 全体設定: UI スケール・手ブレ抑制・レーザー長・ポインターサイズ・ゲーム入力遮断・暗転の濃さ・UI の明るさ。
 
 use super::*;
 
@@ -30,10 +30,10 @@ impl Overlay {
         }
     }
 
-    /// UI スケール: 全パネルの VR 上のサイズに掛ける倍率（等倍 = 1。非数・0 以下は等倍）。解像度は不変のため
+    /// UI スケール: 全パネルの VR 上のサイズに掛ける倍率（等倍 = 1。非数・0以下は等倍）。解像度は不変のため
     /// レイアウトは変わらない。[`Self::add_panel`]・[`Self::fit_height`]・[`Self::set_grab_anchor`] に渡す長さは等倍設計で
     /// 記述し、この倍率が適用される（[`Panel::size`] は適用後の実寸）。変更時は既存パネルも中心を維持したまま
-    /// 同率でサイズ変更され、親から見た子の位置も同率で離れる（グループは相似を維持）。詳細は AGENT.md の「UI スケール」。
+    /// 同率でサイズ変更され、親から見た子の位置も同率で離れる（グループは相似を維持）。詳細は `AGENT.md` の「UI スケール」。
     pub fn set_scale(&mut self, vr: &mut dyn VrBackend, scale: f32) {
         let scale = if scale.is_finite() && scale > 0.0 {
             scale
@@ -59,7 +59,7 @@ impl Overlay {
                 }
             }
             match p.pointer {
-                // レーザーの太さは生成時に固定。カーソル・ツールチップの幅は毎 tick `size` から算出。
+                // レーザーの太さは生成時に固定。ポインター・ツールチップの幅は毎 tick `size` から算出。
                 Some((_, Pointer::Laser)) => p.surface.set_height(vr, p.size.y),
                 Some(_) => {}
                 None => p.surface.set_width(vr, p.displayed_size().x),
@@ -88,15 +88,15 @@ impl Overlay {
         !self.pass_input
     }
 
-    /// 暗転の濃さ（黒の不透明度）を設定する。0 で暗転せず、1 で真っ黒になる。範囲外の値は 0〜1 に収め、
+    /// 暗転の濃さ（黒の不透明度）を設定する。0で暗転せず、1で真っ黒になる。範囲外の値は0〜1に収め、
     /// 非数は既定値 [`VEIL`] に戻す。暗転中に変更すると、次の tick から新しい濃さへフェードする。
     pub fn set_veil_opacity(&mut self, opacity: f32) {
         self.veil_opacity = Some(opacity.clamp(0.0, 1.0)).filter(|o| !o.is_nan());
     }
 
-    /// UI の明るさ: 全パネルの色に掛ける倍率（[`BRIGHTNESS_MIN`]〜1。1 でそのまま、非数は 1）。暗いゲームの中で UI が
+    /// UI の明るさ: 全パネルの色に掛ける倍率（[`BRIGHTNESS_MIN`]〜1。1でそのまま、非数は1）。暗いゲームの中で UI が
     /// まぶしくないように下げる。ランタイムが明るさを乗算できればそこで掛け（[`vr::VrBackend::set_overlay_tint`]）、
-    /// できなければ画素を暗くする。開いているパネルにもその場で掛かり、新しく開くパネルにも掛かる。
+    /// できなければピクセルを暗くする。開いているパネルにもその場で適用され、新しく開くパネルにも適用される。
     pub fn set_brightness(&mut self, vr: &mut dyn VrBackend, brightness: f32) {
         let brightness = if brightness.is_finite() {
             brightness.clamp(BRIGHTNESS_MIN, 1.0)
@@ -112,13 +112,13 @@ impl Overlay {
         self.reduced_motion
     }
 
-    /// 現在の UI の明るさ（未設定なら 1）。
+    /// 現在の UI の明るさ（未設定なら1）。
     pub fn brightness(&self) -> f32 {
         self.brightness.unwrap_or(1.0)
     }
 
-    /// 絵を出しているパネルに掛ける明るさの倍率。画面の配信の絵（[`Self::submit_owned`]・[`Self::submit_external`]
-    /// で届いた絵、`streamed`）は常に元の明るさのまま（配信元を選ぶ画面など、UI を出している間は掛ける）。
+    /// 画像を表示しているパネルに掛ける明るさの倍率。ミラーリングの映像（[`Self::submit_owned`]・[`Self::submit_external`]
+    /// で届いた画像、`streamed`）は常に元の明るさのまま（キャプチャー元を選ぶ画面など、UI を表示している間は掛ける）。
     pub(crate) fn shade(&self, streamed: bool) -> f32 {
         if streamed { 1.0 } else { self.brightness() }
     }
@@ -172,12 +172,12 @@ impl Overlay {
         self.laser_length.unwrap_or(LASER_LENGTH)
     }
 
-    /// カーソル（[`Pointer::Cursor`]）のサイズ倍率（等倍 = 1。非数・0 以下は等倍）。次の tick から有効。
+    /// ポインター（[`Pointer::Cursor`]）のサイズ倍率（等倍 = 1。非数・0以下は等倍）。次の tick から有効。
     pub fn set_cursor_scale(&mut self, scale: f32) {
         self.cursor_scale = Some(scale).filter(|s| s.is_finite() && *s > 0.0);
     }
 
-    /// 現在のカーソルサイズ倍率（未設定なら等倍）。
+    /// 現在のポインターサイズ倍率（未設定なら等倍）。
     pub fn cursor_scale(&self) -> f32 {
         self.cursor_scale.unwrap_or(1.0)
     }

@@ -1,4 +1,4 @@
-//! Monado 系の OpenXR ランタイム専用の処理。Monado 本体と、管理用ライブラリ（libmonado の API）を持つ派生（WiVRn など）が
+//! Monado 系の OpenXR ランタイム専用の処理。Monado 本体と、管理用ライブラリー（`libmonado` の API）を持つ派生（WiVRn など）が
 //! 対象で、libmonado から主アプリの有無と名前、クライアントとデバイスの一覧、電池の残量を調べ、位置の基準や
 //! 主アプリの切り替え、パススルーのクロマキーといった操作と、主アプリへの入力の遮断も行う。
 //! ほかのランタイムの処理は入れない。
@@ -17,7 +17,7 @@ const PRIMARY_APP: u32 = 1;
 const SESSION_OVERLAY: u32 = 1 << 4;
 /// 同じく、フォーカス中を示すビット（`MND_CLIENT_SESSION_FOCUSED`）。
 const SESSION_FOCUSED: u32 = 1 << 3;
-/// デバイス情報のプロパティのうち、名前を示すもの（`MND_PROPERTY_NAME_STRING`）。
+/// デバイス情報のプロパティーのうち、名前を示すもの（`MND_PROPERTY_NAME_STRING`）。
 const PROPERTY_NAME: u32 = 0;
 /// 遮断の種類のうち、入力を示すビット（`MND_IO_BLOCK_INPUTS`）。
 const IO_BLOCK_INPUTS: u32 = 1 << 2;
@@ -59,7 +59,7 @@ struct FfiHsv {
     v: f32,
 }
 
-/// ランタイムが知らせるクライアント（実行中のアプリ）。
+/// ランタイムが通知するクライアント（実行中のアプリ）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ClientInfo {
     /// ランタイム内部の識別子。プロセス ID ではない。
@@ -204,19 +204,19 @@ pub struct TrackingOrigin {
     pub offset: Option<Pose>,
 }
 
-/// パススルーのクロマキー。HSV はどれも 0〜1 で、色相は 1 で一周する。
+/// パススルーのクロマキー。HSV はどれも0〜1で、色相は1で一周する。
 #[derive(Debug, Clone, Copy, PartialEq, Default)]
 pub struct ChromaKey {
     pub min: [f32; 3],
     pub max: [f32; 3],
-    /// 透明度への落とし方の強さ。0 で無効。
+    /// 透明度への落とし方の強さ。0で無効。
     pub curve: f32,
     /// こぼれ色の除去の強さ（0〜1）。
     pub despill: f32,
 }
 
 impl ChromaKey {
-    /// 範囲に収めたパラメータ。数値でないものがあれば `None`（送らない）。
+    /// 範囲に収めたパラメーター。数値でないものがあれば `None`（送らない）。
     fn sanitized(&self) -> Option<Self> {
         let all = self
             .min
@@ -243,12 +243,12 @@ impl ChromaKey {
 }
 
 /// `openxr_scene::Opener`。Monado 系のランタイムなら、libmonado に接続した [`PrimaryProbe`] を返す。
-/// ランタイムのライブラリのそばの libmonado（WiVRn は `libmonado_wivrn.so`）か、システムの `libmonado` を読み込む。
+/// ランタイムのライブラリーのそばの `libmonado`（WiVRn は `libmonado_wivrn.so`）か、システムの `libmonado` を読み込む。
 pub fn open(runtime_library: &Path) -> Option<Box<dyn PrimaryProbe>> {
     connect_runtime(runtime_library).map(|c| Box::new(c) as Box<dyn PrimaryProbe>)
 }
 
-/// 使用中のランタイムのライブラリのそばの libmonado か、システムの `libmonado` に接続する。
+/// 使用中のランタイムのライブラリーのそばの `libmonado` か、システムの `libmonado` に接続する。
 /// システムの `libmonado` は Monado 系のランタイムのときだけ使う（別のランタイムで Monado サービスへ書き込まないため）。
 pub fn connect_runtime(runtime_library: &Path) -> Option<Connection> {
     let file_name = runtime_library.file_name()?.to_str()?;
@@ -262,14 +262,14 @@ pub fn connect_runtime(runtime_library: &Path) -> Option<Connection> {
     candidates.iter().find_map(|path| Connection::connect(path))
 }
 
-/// システムの `libmonado` を探してよいランタイムか（Monado 本体と WiVRn のライブラリ名から判定する）。
+/// システムの `libmonado` を探してよいランタイムか（Monado 本体と WiVRn のライブラリー名から判定する）。
 fn system_libmonado_allowed(runtime_library_name: &str) -> bool {
     let lower = runtime_library_name.to_lowercase();
     lower.contains("monado") || lower.contains("wivrn")
 }
 
 /// このプロセスが読み込んだランタイムから libmonado に接続する（Linux のみ。
-/// ほかの環境では、`open` のようにランタイムのライブラリのパスを渡す側で接続する）。
+/// ほかの環境では、`open` のようにランタイムのライブラリーのパスを渡す側で接続する）。
 pub fn connect_loaded() -> Option<Connection> {
     connect_runtime(&openxr_scene::loaded_runtime_library()?)
 }
@@ -285,9 +285,9 @@ pub struct Connection {
     pending_clears: Vec<u32>,
     /// 起動時の残存解除に失敗し、再試行を残しているクライアント。
     leftover: Option<u32>,
-    /// 起動時の残存解除で一覧が読めず、次回に発見からやり直す印。
+    /// 起動時の残存解除で一覧が読めず、次回に発見から再試行するフラグ。
     leftover_unknown: bool,
-    /// 遮断を設定できないことを一度だけ知らせるための印。
+    /// 遮断を設定できないことを一度だけ通知するためのフラグ。
     blocks_warned: bool,
     // `root` を使う関数の持ち主。解放されないよう保持する。
     library: Library,
@@ -298,7 +298,7 @@ unsafe impl Send for Connection {}
 
 impl Connection {
     fn connect(path: &str) -> Option<Self> {
-        // SAFETY: 管理用ライブラリで、読み込み時に実行する初期化処理は、ランタイムの管理用の処理だけである。
+        // SAFETY: 管理用ライブラリーで、読み込み時に実行する初期化処理は、ランタイムの管理用の処理だけである。
         let library = unsafe { Library::new(path) }.ok()?;
         let mut root = std::ptr::null_mut();
         // SAFETY: `mnd_root_create` の宣言は monado.h と同じ。`root` は書き込み先として有効。
@@ -322,7 +322,7 @@ impl Connection {
     ///
     /// # Safety
     ///
-    /// 呼び出し側は、記号名と型 `F` の組が monado.h の宣言と一致することを確かめる。
+    /// 呼び出し側は、シンボル名と型 `F` のペアが `monado.h` の宣言と一致することを確認する。
     unsafe fn symbol<F>(&self, name: &[u8]) -> Option<Symbol<'_, F>> {
         // SAFETY: 呼び出し側の保証により、記号名と型が一致する。
         unsafe { self.library.get(name).ok() }
@@ -398,7 +398,7 @@ impl Connection {
         }
     }
 
-    /// デバイスの名前。新しいプロパティの取得を先に試し、無ければ非推奨の取得に替える。
+    /// デバイスの名前。新しいプロパティーの取得を先に試し、無ければ非推奨の取得に替える。
     fn device_name(&self, index: u32) -> Option<String> {
         let root = self.root;
         // SAFETY: 宣言は monado.h と同じ。戻りの文字列は次の呼び出しまで有効なので複製する。
@@ -474,8 +474,8 @@ impl Connection {
         }
     }
 
-    /// プロセス名（`comm`。15 文字で切られることがある）からクライアントを選び、主アプリにする。
-    /// ちょうど 1 つに一致するときだけ行う（複数に一致する名前では切り替え先を決められないため）。
+    /// プロセス名（`comm`。15文字で切られることがある）からクライアントを選び、主アプリにする。
+    /// ちょうど1つに一致するときだけ行う（複数に一致する名前では切り替え先を決められないため）。
     pub fn set_primary_by_name(&mut self, comm: &str) -> bool {
         self.set_by_name(comm, Connection::set_client_primary)
     }
@@ -492,7 +492,7 @@ impl Connection {
         find_client(&clients, comm).is_some_and(|id| set(self, id))
     }
 
-    /// ローカル空間の位置の基準を、いまの向きで取り直す。成功したら `true`。
+    /// ローカル空間の位置の基準を、いまの向きで再取得する。成功したら `true`。
     pub fn recenter(&mut self) -> bool {
         let root = self.root;
         // SAFETY: 宣言は monado.h と同じ。
@@ -610,7 +610,7 @@ impl Connection {
     }
 
     /// クライアントへ入力の遮断を設定する。すでに立っていれば所有せず、設定したら所有する。
-    /// 失敗しても対象は覚えておき、次に設定し直せるようにする。
+    /// 失敗しても対象は保持しておき、次に設定し直せるようにする。
     fn apply_to(&mut self, client: &ClientInfo) -> BlockOutcome {
         if client.blocked & IO_BLOCK_INPUTS != 0 {
             let mine = self.target == Some(client.id) && self.owned;
@@ -744,7 +744,7 @@ impl Connection {
     }
 
     /// パススルーにクロマキーを掛ける（主アプリに適用される）。成功したら `true`。
-    /// `curve` を 0 にすると無効化できる。
+    /// `curve` を0にすると無効化できる。
     pub fn set_chroma_key(&mut self, key: ChromaKey) -> bool {
         let Some(key) = key.sanitized() else {
             return false;
@@ -802,7 +802,7 @@ impl PrimaryProbe for Connection {
         };
         if !self.pending_clears.is_empty() {
             self.retry_pending_clears(&clients);
-            // 解除した分が混ざった古い一覧で設定を省略しないよう、読み直す。
+            // 解除した分が混ざった古い一覧で設定を省略しないよう、再読み込みする。
             let Some(fresh) = self.clients() else {
                 return Primary::Unknown;
             };
@@ -810,7 +810,7 @@ impl PrimaryProbe for Connection {
         }
         if self.leftover_unknown || self.leftover.is_some() {
             self.retry_leftover(&clients);
-            // 残存解除で変わった一覧で次の判定をしないよう、読み直す。
+            // 残存解除で変わった一覧で次の判定をしないよう、再読み込みする。
             let Some(fresh) = self.clients() else {
                 return Primary::Unknown;
             };
@@ -884,7 +884,7 @@ impl Drop for Connection {
     fn drop(&mut self) {
         // 自分が設定した遮断を残さない（遮断は接続を閉じてもサーバー側に残るため）。
         self.release();
-        // SAFETY: `root` は 1 度だけ解放する。`library` はこの後に破棄される。
+        // SAFETY: `root` は1度だけ解放する。`library` はこの後に破棄される。
         unsafe {
             if let Ok(destroy) = self.library.get::<Destroy>(b"mnd_root_destroy\0") {
                 destroy(&mut self.root);
@@ -902,7 +902,7 @@ fn primary_of(clients: &[ClientInfo]) -> Primary {
     }
 }
 
-/// プロセス名に一致するクライアントがちょうど 1 つあれば、その識別子を返す。
+/// プロセス名に一致するクライアントがちょうど1つあれば、その識別子を返す。
 fn find_client(clients: &[ClientInfo], comm: &str) -> Option<u32> {
     let mut matching = clients
         .iter()
@@ -1017,7 +1017,7 @@ mod tests {
         // 同じ名前のクライアントが複数あるときは選ばない。
         let clients = vec![client(11, "Game", true), client(22, "Game", false)];
         assert_eq!(find_client(&clients, "Game"), None);
-        // プロセス名は 15 文字で切られる。長いアプリ名にも先頭一致で合わせる。
+        // プロセス名は15文字で切られる。長いアプリ名にも先頭一致で合わせる。
         let clients = vec![client(11, "Resonite Platform", true)];
         assert_eq!(find_client(&clients, "resonite platfo"), Some(11));
     }

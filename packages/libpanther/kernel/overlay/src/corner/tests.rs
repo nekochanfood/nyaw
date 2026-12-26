@@ -46,7 +46,7 @@ fn drag(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, from: (f32, f32), to
     ov.tick(vr);
 }
 
-/// 画面が今の解像度で描いた絵を送ってきたことにする。
+/// パネルが現在の解像度で描画した画像を送信したことにする。
 fn draw(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay) {
     let (w, h) = ov.panel(0).resolution;
     ov.submit(&mut vr.backend, 0, w, h, &vec![0; (w * h * 4) as usize]);
@@ -72,7 +72,7 @@ fn grabbing_a_corner_resizes_both_sides_of_the_moved_axis_on_release() {
     ov.tick(&mut vr);
     controller(&mut vr, aim(0.55, -0.2), &GRAB);
     settle(&mut vr, &mut ov);
-    // 掴んでいる間は解像度を変えず（画面に描き直させない）、代わりの板だけが幅 20cm 広がる（左右の両側が 10cm ずつ）。
+    // グラブ中は解像度を変更せず（再描画させない）、代替プレートのみが幅 20cm 広がる（左右両側が 10cm ずつ）。
     assert_eq!(ov.panel(0).resolution, (1000, 500));
     let board = stand_in(&vr).unwrap();
     assert!(board.visible);
@@ -192,7 +192,7 @@ fn the_content_fades_to_a_stand_in_until_it_is_redrawn_at_the_new_size() {
     advance(&mut ov, &mut vr, 1.0);
     let content = |vr: &Subsystems<MockBackend>| vr.backend.overlays[0].alpha;
     assert_eq!(content(&vr), 1.0);
-    // 角を掴むと、中身が消えて半透明の黒い板に切り替わる。
+    // 角をグラブすると、コンテンツがフェードアウトして半透明の黒い代替プレートに切り替わる。
     controller(&mut vr, aim(0.45, -0.2), &GRAB);
     ov.tick(&mut vr);
     assert!(stand_in(&vr).is_some_and(|o| o.visible));
@@ -202,19 +202,19 @@ fn the_content_fades_to_a_stand_in_until_it_is_redrawn_at_the_new_size() {
     assert!(content(&vr) < 1e-6, "{}", content(&vr));
     let board = stand_in(&vr).unwrap();
     assert!((board.alpha - 1.0).abs() < 1e-6);
-    // 板は中身より手前に描く。絵は半透明の黒で、角は丸い。
+    // プレートはコンテンツより手前に描画する。画像は半透明の黒で、角は丸い。
     assert!(board.pose.position.z > -1.0);
     let tex = board.texture.as_ref().unwrap();
     assert_eq!(tex.pixel(tex.width / 2, tex.height / 2), [0, 0, 0, 153]);
     assert_eq!(tex.pixel(0, 0)[3], 0);
-    // 離して解像度を変えても、新しい大きさの絵が届くまでは板のまま（前の大きさの絵を伸ばして見せない）。
+    // リリースして解像度を変更しても、新しいサイズの画像が届くまではプレートのまま（旧サイズの画像を伸ばして見せない）。
     controller(&mut vr, aim(0.55, -0.2), &[]);
     ov.tick(&mut vr);
     assert_eq!(ov.panel(0).resolution, (1200, 500));
     wait(STYLE.enter);
     ov.tick(&mut vr);
     assert!(content(&vr) < 1e-6);
-    // 届いたら中身へ戻り、板は捨てる。
+    // 届いたらコンテンツへ戻り、プレートは破棄する。
     draw(&mut vr, &mut ov);
     ov.tick(&mut vr);
     wait(STYLE.enter);
@@ -285,7 +285,7 @@ fn the_corner_line_fades_in_at_the_pointed_corner() {
     controller(&mut vr, aim(0.0, 0.0), &[]);
     ov.tick(&mut vr);
     assert!(!vr.backend.overlays[line].visible);
-    // 左上の角を指すと、パネル面の角（影の余白の内側）に、窓 1px = パネル 1px の大きさでフェードインする。
+    // 左上の角を指すと、パネル平面の角（影の余白の内側）に、ウィンドウ 1px = パネル 1px のサイズでフェードインする。
     controller(&mut vr, aim(-0.45, 0.2), &[]);
     ov.tick(&mut vr);
     let o = &vr.backend.overlays[line];
@@ -355,7 +355,7 @@ fn the_nav_bar_follows_the_stand_in_while_held() {
     settle(&mut vr, &mut ov);
     assert_eq!(ov.panel(0).resolution, (1000, 500));
     assert!((top(&ov) + 0.35 - MARGIN).abs() < 1e-4, "{}", top(&ov));
-    // 描画順は、中身 < 代わりの板 < ナビゲーションバー。
+    // 描画順は、コンテンツ < 代替プレート < ナビゲーションバー。
     let board = stand_in(&vr).unwrap().sort;
     assert!(vr.backend.overlays[0].sort < board);
     assert!(board < vr.backend.overlays[bar].sort);

@@ -3,8 +3,8 @@
 //!
 //! 本番の描画ループでキーボードを開き、片手・両手（止めたまま／キーの中で小さく揺らす／キーの段を行き来する）でキーを
 //! 指す区間ごとに、
-//! プロファイラの段階ごとの時間とフレーム落ちを集計する（集計は stress と同じ）。GPUI のマウスはウィンドウに 1 つなので、
-//! 両手で指すと手ごとにマウスが飛ぶ。そのたびにキーボード全体を描き直していないかを見る。
+//! プロファイラーの段階ごとの時間とフレーム落ちを集計する（集計は `stress` と同じ）。GPUI のマウスはウィンドウに1つなので、
+//! 両手で指すと手ごとにマウスが飛ぶ。そのたびにキーボード全体を再描画していないかを確認する。
 use crate::{
     common,
     keyboard::{on_app, wait},
@@ -24,7 +24,7 @@ use std::{
 };
 use ui::{PanelControl, PanelSpec};
 
-/// キーボードの絵の大きさ（既定のテンキーレス）と、指すキー（「a」と「l」）の中心。
+/// キーボードの画像の大きさ（既定のテンキーレス）と、指すキー（「a」と「l」）の中心。
 const SIZE: (f32, f32) = (1264., 464.);
 const KEYS: [(f32, f32); 2] = [(184., 264.), (696., 264.)];
 
@@ -81,7 +81,7 @@ pub fn main() -> ExitCode {
                 (m.overlays[2].pose, m.overlays[2].width_m)
             };
             let origins = [Vec3::new(-0.2, -0.3, 0.), Vec3::new(0.2, -0.3, 0.)];
-            // 手（0 左・1 右）が、キーの中心から (dx, dy) ピクセルずれた所を指すコントローラー。
+            // 手（0: 左・1: 右）が、キーの中心から (dx, dy) ピクセルずれた位置を指すコントローラー。
             let aim = |hand: usize, (dx, dy): (f32, f32)| {
                 let (x, y) = KEYS[hand];
                 let target = pose.transform_point(Vec3::new(
@@ -127,7 +127,7 @@ pub fn main() -> ExitCode {
             phase("two-shake", &|f| {
                 vec![aim(0, shake(f, 0)), aim(1, shake(f, 1))]
             });
-            // キーの段を横に行き来し、指すキーが次々と変わる（描き直しが要る）。
+            // キーの段を横に行き来し、指すキーが次々と変わる（再描画が必要）。
             phase("two-sweep", &|f| {
                 let t = f as f32 * 0.05;
                 vec![
@@ -157,7 +157,7 @@ pub fn main() -> ExitCode {
     common::exit_code("keyboard_hands", &result)
 }
 
-/// 区間ごとのフレーム時間と段階ごとの時間（平均 / p95）。`drawn` は区間のうち描き直したフレームの数。
+/// 区間ごとのフレーム時間と段階ごとの時間（平均 / p95）。`drawn` は区間のうち再描画したフレームの数。
 pub(crate) fn report(title: &str, csv: &Shared, phases: &[(&str, Duration, Duration)]) -> String {
     let rows = rows(csv);
     let mut out = String::new();
@@ -186,7 +186,7 @@ pub(crate) fn report(title: &str, csv: &Shared, phases: &[(&str, Duration, Durat
         let frame = col(|r| r.interval);
         let n = r.len().max(1) as f64;
         let drop = r.iter().filter(|r| r.dropped).count() as f64 / n * 100.0;
-        // 描き直したフレームだけの組み立ての時間（1 回の描き直しの重さ）。
+        // 再描画したフレームだけの組み立ての時間（1回の再描画の重さ）。
         let drawn: Vec<f64> = r.iter().map(|x| x.draw).filter(|&d| d > 0.0).collect();
         let fps = if frame.0 > 0.0 { 1000.0 / frame.0 } else { 0.0 };
         let _ = writeln!(

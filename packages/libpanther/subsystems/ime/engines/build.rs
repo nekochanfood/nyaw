@@ -1,6 +1,6 @@
 //! `panther-ime/` を作る（`../build.rs` が呼ぶ）。
 //!
-//! librime は配布されている DLL を使い、libhangul は `main.cc` と一緒にビルドする。Rime の辞書は、利用者の PC で初回に作ると
+//! librime は配布されている DLL を使い、libhangul は `main.cc` と一緒にビルドする。Rime の辞書は、ユーザーの PC で初回に作ると
 //! 変換できるまで待たせるので、ここで作る。
 
 use std::{
@@ -57,7 +57,7 @@ pub fn build(work: &Path, out: &Path) -> Result<()> {
     let shared = work.join("shared");
     fs::create_dir_all(&shared)?;
     for (name, commit) in DATA {
-        // 内容はコミットで決まるので、ハッシュは確かめない。
+        // 内容はコミットで決まるので、ハッシュは確認しない。
         let url = format!("https://codeload.github.com/rime/{name}/tar.gz/{commit}");
         let data = fetch(work, &format!("{name}.tar.gz"), &url, None)?;
         for entry in fs::read_dir(data.join(format!("{name}-{commit}")))? {
@@ -108,7 +108,7 @@ pub fn build(work: &Path, out: &Path) -> Result<()> {
         "hanja.c",
     ];
     let option = |name: &str, path: &Path| format!("{name}{}", path.display());
-    // 末尾の区切りは、出力先がディレクトリであることを示す。
+    // 末尾の区切りは、出力先がディレクトリーであることを示す。
     let objects = option("/Fo", &work.join(""));
     run(compiler
         .to_command()
@@ -138,8 +138,8 @@ pub fn build(work: &Path, out: &Path) -> Result<()> {
     Ok(())
 }
 
-/// 配布物を `work` にダウンロードし、展開したディレクトリを返す。前に展開していれば、それを使う。版を上げたら取り直すよう、
-/// URL と SHA-256 ごとに分けて置く（失敗した作業ディレクトリを続きから使うときも、前の版を使わない）。
+/// 配布物を `work` にダウンロードし、展開したディレクトリーを返す。前に展開していれば、それを使う。バージョンを上げたら再取得するよう、
+/// URL と SHA-256 ごとに分けて置く（失敗した作業ディレクトリーを続きから使うときも、前のバージョンを使わない）。
 fn fetch(work: &Path, name: &str, url: &str, sha256: Option<&str>) -> Result<PathBuf> {
     let key = format!("{url} {}", sha256.unwrap_or_default())
         .bytes()
@@ -151,7 +151,7 @@ fn fetch(work: &Path, name: &str, url: &str, sha256: Option<&str>) -> Result<Pat
     if dir.exists() {
         return Ok(dir);
     }
-    // curl.exe、tar.exe（7z も読める bsdtar）、certutil.exe は、Windows 10 以降に入っている。Command は PATH より System32 を先に探す。
+    // `curl.exe`、`tar.exe`（7z も読める bsdtar）、`certutil.exe` は、Windows 10以降に入っている。`Command` は PATH より System32 を先に探す。
     run(Command::new("curl")
         .args(["-fsSL", "--retry", "3", "--connect-timeout", "30", "-o"])
         .arg(&file)
@@ -185,7 +185,7 @@ fn run(command: &mut Command) -> Result<String> {
     if !output.status.success() {
         let errors = String::from_utf8_lossy(&output.stderr);
         let all = format!("{text}{errors}");
-        // 警告は 1 行しか出せない。
+        // 警告は1行しか出せない。
         let last: Vec<_> = all.lines().rev().take(5).collect();
         let last: Vec<_> = last.into_iter().rev().collect();
         return Err(format!("{name}: {}: {}", output.status, last.join(" / ")).into());

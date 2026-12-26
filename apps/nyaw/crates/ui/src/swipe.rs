@@ -39,7 +39,7 @@ enum Gesture {
         moved: f32,
         start: Option<f32>,
     },
-    /// リリース済み: `from` から `to`（スライドアウトなら ±幅、復帰なら 0）へ遷移中。
+    /// リリース済み: `from` から `to`（スライドアウトなら ±幅、復帰なら0）へ遷移中。
     Settling {
         id: u32,
         from: f32,
@@ -300,7 +300,7 @@ impl Swipes {
         });
         let state = self.0.clone();
         window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
-            // ボタン非押下中の移動は別の手によるもの（GPUI のマウスは 1 つ）。押下中のみ処理する。
+            // ボタン非押下中の移動は別の手によるもの（GPUI のマウスは1つ）。押下中のみ処理する。
             if phase != DispatchPhase::Capture || e.pressed_button != Some(MouseButton::Left) {
                 return;
             }
@@ -377,7 +377,7 @@ mod tests {
         s
     }
 
-    /// 幅の 3 割超を移動してリリースするとその方向へスライドアウト後に高さが折りたたまれ、完了時に一度だけ返す。閾値未満なら復帰する。
+    /// 幅の3割超を移動してリリースするとその方向へスライドアウト後に高さが折りたたまれ、完了時に一度だけ返す。閾値未満なら復帰する。
     #[test]
     fn a_far_enough_swipe_slides_out_then_collapses() {
         let t = Instant::now();

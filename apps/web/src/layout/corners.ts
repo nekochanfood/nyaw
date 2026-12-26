@@ -8,8 +8,8 @@ import {
 } from "react";
 
 /**
- * ページが、角のボタンの並びに足すボタン。`pages` は左上のメニューの右（Header）、`outline` は右上の角（OutlineCorner）。
- * 角の箱はページの外にあり、ページを移っても残るので、増減の動きを出せる。ページの側は要素だけを渡す
+ * ページが角のボタンの並びに追加するボタン。`pages` は左上のメニューの右（Header）、`outline` は右上の角（OutlineCorner）。
+ * 角のコンテナはページの外にあり、ページを遷移しても残るため、増減のアニメーションを出せる。ページ側は要素だけを渡す
  */
 type Name = "pages" | "outline";
 
@@ -58,7 +58,7 @@ export function useMedia(query: string) {
   );
 }
 
-/** ページが角に置くメニューの開閉。角の箱はページを移っても残るので、リンク以外（戻る、進むなど）で移ったときも閉じる */
+/** ページが角に配置するメニューの開閉状態。角のコンテナはページを遷移しても残るため、リンク以外（戻る・進むなど）で遷移したときも閉じる */
 export function useCornerMenu() {
   const path = useLocation({ select: (location) => location.pathname });
   const [state, setState] = useState({ open: false, path });

@@ -1,4 +1,4 @@
-//! 状態照会。上位層が参照するパネル・HMD・コントローラ・ポインティング・グラブ・外側プレスの情報。
+//! 状態照会。上位層が参照するパネル・HMD・コントローラー・ポインティング・グラブ・外側プレスの情報。
 
 use super::*;
 use crate::hand::blocks_input;
@@ -6,7 +6,7 @@ use crate::hand::blocks_input;
 /// [`Overlay::in_view`] 用の視野半角（rad）。実機より広め（70°）に設定。
 const VIEW_HALF_ANGLE: f32 = 1.221_730_5;
 /// [`Overlay::gazed`] 判定の閾値。正面→パネル中心の角度は設定（[`Overlay::set_gaze_angle`]）。ほかは
-/// 面↔頭方向の角度（65°、手首が回りきらない場合を許容）・頭からの距離（m）。腕時計注視姿勢の検出向け。
+/// 面↔頭方向の角度（65°、手首が回りきらない場合を許容）・頭からの距離（m）。手首の時計の注視姿勢の検出向け。
 // ponytail: 頭の向き基準。視線トラッキング対応 HMD なら視線方向で絞れる。
 const GAZE_FACING: f32 = 1.13;
 const GAZE_REACH: f32 = 1.0;
@@ -37,7 +37,7 @@ impl Overlay {
     /// パネルが HMD の向きから視野内にあるかの推定。ランタイムが通知しない場合の代替で、広めの視野円錐とパネル外接球で判定する。
     pub fn in_view(&self, id: PanelId) -> bool {
         let p = &self.panels[id];
-        // 非表示ポインタパネルは最終表示位置に残るため、その方向を向くたびに可視と誤判定される。
+        // 非表示ポインターパネルは最終表示位置に残るため、その方向を向くたびに可視と誤判定される。
         if p.closed || p.hidden || p.surface.hidden() {
             return false;
         }
@@ -51,7 +51,7 @@ impl Overlay {
         off_axis - (radius / d).asin() < VIEW_HALF_ANGLE
     }
 
-    /// パネルを注視しているか判定する。HMD 正面付近・面が頭方向・近距離の三条件で、腕時計注視姿勢を検出する。
+    /// パネルを注視しているか判定する。HMD 正面付近・面が頭方向・近距離の3条件で、手首の時計の注視姿勢を検出する。
     pub fn gazed(&self, id: PanelId) -> bool {
         let p = &self.panels[id];
         let to = p.pose.position - self.hmd.position;
@@ -64,7 +64,7 @@ impl Overlay {
             && (p.pose.orientation * Vec3::Z).angle_between(-to) < GAZE_FACING
     }
 
-    /// `hand` のツールチップの表示位置（カーソルの上下）。頭から見てレーザー入射側に配置する。
+    /// `hand` のツールチップの表示位置（ポインターの上下）。頭から見てレーザー入射側に配置する。
     pub fn tooltip_anchor(&self, hand: Hand) -> Anchor {
         self.hands.get(&hand).map(|h| h.anchor).unwrap_or_default()
     }
@@ -79,12 +79,12 @@ impl Overlay {
         &self.trackers
     }
 
-    /// 直前 tick でスケルタル入力が得られた手の一覧。
+    /// 直前 tick で骨格トラッキング入力が得られた手の一覧。
     pub fn hands(&self) -> &[HandSkeleton] {
         &self.skeletons
     }
 
-    /// 直前 tick の各コントローラ入力状態。
+    /// 直前 tick の各コントローラー入力状態。
     pub fn controllers(&self) -> &[ControllerState] {
         &self.controllers
     }
@@ -99,7 +99,7 @@ impl Overlay {
         self.outside_presses
     }
 
-    /// いずれかの手のレーザーが `id` を指しているか。ナビバーは持ち主またはバー自体を指していれば真
+    /// いずれかの手のレーザーが `id` を指しているか。ナビゲーションバーは持ち主またはバー自体を指していれば `true`
     /// （持ち主→バー間で途切れない）。ポップオーバー（[`Parent::popover`]）を指していれば、その親（たどれる先まで）も
     /// 指している扱い（メニューから子のメニューへ移っても、親のメニューが指されていない瞬間がない）。
     /// 入力を受けない子パネルは指していない扱い。グラブ中も指している扱い。外側を押して子を閉じた押下など、下のパネルへ
@@ -127,7 +127,7 @@ impl Overlay {
         })
     }
 
-    /// `id` 自体（ナビバー・子を除く）をレーザーで指している手の一覧。
+    /// `id` 自体（ナビゲーションバー・子を除く）をレーザーで指している手の一覧。
     pub fn pointing_hands(&self, id: PanelId) -> Vec<Hand> {
         self.hands
             .iter()

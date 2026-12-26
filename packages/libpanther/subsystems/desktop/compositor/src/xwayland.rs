@@ -4,7 +4,7 @@ use std::os::unix::process::CommandExt;
 
 use super::*;
 
-/// xwayland-satellite が動いている間だけ真。
+/// `xwayland-satellite` が動いている間だけ `true`。
 pub(super) static XWAYLAND_RUNNING: AtomicBool = AtomicBool::new(false);
 /// このプロセスが終了するために xwayland-satellite を止めている（終了を異常として記録しない）。
 pub(super) static STOPPING: AtomicBool = AtomicBool::new(false);
@@ -29,8 +29,8 @@ pub(super) fn satellite_exited(pid: u32) {
     process::forget_satellite(pid);
 }
 
-/// X11 のアプリ向けに、xwayland-satellite をコンポジタのクライアントとして始める。Xwayland は、最初の X11 の
-/// アプリが接続したときに xwayland-satellite が始める。導入されていなければ、X11 のアプリは使えない。
+/// X11 アプリ向けに、`xwayland-satellite` をコンポジターのクライアントとして起動する。Xwayland は、最初の X11
+/// アプリが接続したときに `xwayland-satellite` が起動する。導入されていなければ、X11 アプリは使えない。
 pub(super) fn start_xwayland(socket: &str) -> Option<String> {
     let free = |n: &u32| {
         !std::path::Path::new(&format!("/tmp/.X11-unix/X{n}")).exists()
@@ -112,7 +112,7 @@ fn independent(windows: &[Transient], title: &str) -> bool {
     same.peek().is_some() && same.all(|w| w.independent)
 }
 
-/// xwayland-satellite を通したウィンドウは、xdg-shell では親の有無しか分からないので、X ディスプレイの属性で確かめる。
+/// `xwayland-satellite` を通したウィンドウは、`xdg-shell` では親の有無しか分からないため、X ディスプレイの属性で確認する。
 pub(super) fn is_independent(display: &str, title: &str) -> bool {
     transients(display).is_some_and(|windows| independent(&windows, title))
 }

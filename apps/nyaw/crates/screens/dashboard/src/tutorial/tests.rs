@@ -15,8 +15,8 @@ fn steps_go_from_the_intro_to_done_and_back() {
     }
 }
 
-/// コンパクトの手順には、バー・メニュー・はめる・外す手順が無く、代わりに手首の周りのボタンを説明する。開閉は画面を開いた
-/// 後に来る（画面が一緒に隠れて戻るのを見せる）。
+/// コンパクトの手順には、バー・メニュー・ドッキング・ドッキング解除の手順が無く、代わりに手首の周りのボタンを説明する。
+/// 開閉は画面を開いた後に来る（画面が一緒に隠れて戻るのを見せる）。
 #[test]
 fn compact_steps_explain_the_ring_instead_of_the_bar() {
     let list = steps(true);
@@ -28,7 +28,7 @@ fn compact_steps_explain_the_ring_instead_of_the_bar() {
     assert!(at(Step::QuickSettings) < at(Step::Toggle));
 }
 
-/// コンパクトで文言を替える項目には、どれもコンパクト用の文言がある（言語ごとにそろっているかは i18n のテストが見る）。
+/// コンパクトでテキストを切り替える項目には、どれもコンパクト用のテキストがある（言語ごとに一致しているかは `i18n` のテストが検査する）。
 #[test]
 fn compact_texts_exist() {
     for name in COMPACT_TEXTS {
@@ -41,7 +41,7 @@ fn compact_texts_exist() {
     }
 }
 
-/// 開始画面ははめ、ほかは説明する所の近くに浮かべる。バーの説明は画面がはまっていなければバーの上、はまっていれば画面の右。
+/// 開始画面はドッキングし、ほかは説明する位置の近くに浮かべる。バーの説明は画面がドッキングしていなければバーの上、ドッキングしていれば画面の右。
 #[test]
 fn the_coach_goes_near_what_each_step_explains() {
     assert_eq!(Step::Intro.spot(true, false), Spot::Docked);
@@ -54,7 +54,7 @@ fn the_coach_goes_near_what_each_step_explains() {
         Spot::Docked,
         "画面を閉じたら、はめる"
     );
-    // 入った時点で画面が無いだけでは、はめない（入るときに開く画面に押し出されて閉じてしまう）。
+    // 入った時点で画面が無いだけではドッキングしない（入るときに開く画面に押し出されて閉じてしまう）。
     assert_eq!(Step::NavBar.spot(true, false), Spot::Below);
     assert_eq!(Step::Minimize.spot(false, false), Spot::Below);
 }
@@ -72,7 +72,7 @@ const SETTINGS: [(f32, f32); 3] = [
     ),
 ];
 
-/// どの置き場所でも頭からの距離が同じで、見かけの大きさが変わらない。立てたまま、水平には頭のほうへ向く。
+/// どの配置でも頭からの距離が同じで、見かけの大きさが変わらない。立てたまま、水平には頭のほうへ向く。
 #[test]
 fn the_coach_keeps_its_distance_and_faces_the_head() {
     for (distance, height) in SETTINGS {
@@ -180,7 +180,7 @@ fn the_docked_coach_is_where_the_overlay_puts_it() {
     }
 }
 
-/// 練習用のウィンドウの的は、それぞれのボタンでだけ押せる（左の的を右クリックしても印は付かない）。
+/// 練習用のウィンドウのターゲットは、それぞれのボタンでだけ押せる（左のターゲットを右クリックしてもマークは付かない）。
 #[gpui::test]
 fn practice_targets_take_their_own_mouse_button(cx: &mut gpui::TestAppContext) {
     use gpui::{Modifiers, MouseDownEvent, MouseUpEvent};

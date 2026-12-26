@@ -1,4 +1,4 @@
-//! nyaw の設定: カーネルが解釈しない設定（画面の見た目と動作）の定義、読み込み、保存、画面への配信。
+//! nyaw の設定: カーネルが解釈しない設定（画面の見た目と動作）の定義、読み込み、保存、画面への通知。
 //!
 //! 画面は [`get`] で現在の値を読み、[`set`] で変更をキューイングする。フレームループ（`ui::sync_settings`）が [`sync`] で
 //! 反映し、設定ファイルへ書き戻す。カーネルが解釈する設定は `kernel::Settings` と `kernel::Setting` が扱う。
@@ -42,7 +42,7 @@ pub fn set(change: Preference, cx: &mut App) {
     cx.default_global::<State>().changes.push(change);
 }
 
-/// 初回は `app`（`kernel::Kernel::app_config`）から読み込み、キューの変更を反映して `store` に保存を頼む。
+/// 初回は `app`（`kernel::Kernel::app_config`）から読み込み、キューの変更を反映して `store` に保存を要求する。
 /// `store` が `None` のテスト用のカーネルでは書き込まない。初回の読み込みか、値が変わった場合は `true`。
 pub fn sync(app: &toml::Table, store: Option<&config::Store>, cx: &mut App) -> bool {
     let state = cx.default_global::<State>();

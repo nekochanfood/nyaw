@@ -1,10 +1,10 @@
 //! wrist の文字盤。直径 `d` px の円内に描画する（実物はウィンドウ全体、選択画面では小さなプレビュー）。
 //! 色は画面のテーマによらず、黒地に白とパーソナルカラーだけを使う（[`theme`]。配分などの規則は AGENT.md の「デザインのルール」）。
 //!
-//! デザインは 1 つ 1 関数（`fn(&Face) -> Div`）で、文字盤の種類ごとのファイルに配置する。追加方法は AGENT.md の「デザインを足す」。
+//! デザインは1つ1関数（`fn(&Face) -> Div`）で、文字盤の種類ごとのファイルに配置する。追加方法は AGENT.md の「デザインを足す」。
 //!
-//! 見ていない間は常時表示（AOD）の文字盤にする: 時と分だけを簡素に出し、秒は出さない（分が変わるまで描き直さない）。
-//! 通常の表示との間は [`Face::awake`]（0 が AOD、1 が通常）で移る。何がどう動いて
+//! 見ていない間は常時表示（AOD）の文字盤にする: 時と分だけを簡素に出し、秒は出さない（分が変わるまで再描画しない）。
+//! 通常の表示との間は [`Face::awake`]（0が AOD、1が通常）で移る。何がどう動いて
 //! 現れるかはデザインごとに決める。
 
 mod analog;
@@ -33,7 +33,7 @@ pub const BASE: f32 = 400.0;
 /// 通常の表示へどこまで移ったか。
 #[derive(Clone, Copy)]
 pub struct Awake {
-    /// 0 が AOD、1 が通常。
+    /// 0が AOD、1が通常。
     pub at: f32,
     /// AOD へ戻る動きか（通常の表示から始まった移り変わりか）。現れるときと消えるときで動きを変えるデザインが使う。
     pub leaving: bool,
@@ -47,7 +47,7 @@ impl From<f32> for Awake {
 
 /// 組み込みのデザイン `design` の文字盤（背景の丸いカードは呼び出し側が配置する）。
 fn dial(design: WristDesign, f: &Face) -> Div {
-    // デザインを追加したら、ここに 1 行追加する（追加漏れがあるとコンパイルエラーになる）。
+    // デザインを追加したら、ここに1行追加する（追加漏れがあるとコンパイルエラーになる）。
     let face = match design {
         WristDesign::Chronometer => analog::chronometer(f),
         WristDesign::Orbit => analog::orbit(f),
@@ -105,7 +105,7 @@ pub fn draw(
     dial(design, &f).into_any_element()
 }
 
-/// 時刻 `now` の午前か午後か（`AM` / `PM`）。12 時間で出す設定（`hour12`）でなければ `None`。組み込みのデザインは出さない。
+/// 時刻 `now` の午前か午後か（`AM` / `PM`）。12時間で出す設定（`hour12`）でなければ `None`。組み込みのデザインは出さない。
 fn period(now: DateTime<Local>, hour12: bool) -> Option<&'static str> {
     hour12.then(|| if now.hour12().0 { "PM" } else { "AM" })
 }
@@ -142,8 +142,8 @@ pub fn preview(design: WristChoice, d: f32, cx: &mut App) -> Div {
     preview_at(design, d, 1.0, [10, 9, 36], cx)
 }
 
-/// 今日の `[時, 分, 秒]` に、AOD から通常の表示へ `awake`まで移った時点の [`preview`]。見た目を画像で
-/// 確かめるのに使う。
+/// 今日の `[時, 分, 秒]` に、AOD から通常の表示へ `awake` まで移った時点の [`preview`]。見た目を画像で
+/// 確認するのに使う。
 pub fn preview_at(
     design: WristChoice,
     d: f32,
@@ -164,7 +164,7 @@ pub fn preview_at(
         .child(draw(design, &theme, sample, d, awake.into(), cx))
 }
 
-/// 文字盤 1 枚を描画するためのコンテキスト。デザイン関数はこれのみを受け取る。
+/// 文字盤1枚を描画するためのコンテキスト。デザイン関数はこれのみを受け取る。
 /// 寸法は基準の直径（[`BASE`]）を前提に記述し、[`Face::paint`] と [`Face::text`] が実際のサイズに変換する。
 pub(crate) struct Face<'a> {
     pub theme: &'a Theme,
@@ -175,11 +175,11 @@ pub(crate) struct Face<'a> {
     pub date_short: SharedString,
     /// 基準に対する縮尺。
     k: f32,
-    /// 通常の表示へどこまで移ったか（0 が AOD、1 が通常）。デザインはこれで、AOD に無い要素の出し方を決める。
+    /// 通常の表示へどこまで移ったか（0が AOD、1が通常）。デザインはこれで、AOD に無い要素の出し方を決める。
     pub awake: f32,
     /// [`Awake::leaving`]。
     pub leaving: bool,
-    /// 時の数字を 12 時間で出す（[`Self::clock`] が使う）。
+    /// 時の数字を12時間で出す（[`Self::clock`] が使う）。
     pub hour12: bool,
 }
 
@@ -199,7 +199,7 @@ impl Face<'_> {
         ((self.awake - from) / (to - from)).clamp(0.0, 1.0)
     }
 
-    /// 現在の時刻を chrono のフォーマットで取得する（`%H` / `%M` / `%S`）。時（`%H`、`%-H`）は、設定に合わせて 12 時間の数字になる。
+    /// 現在の時刻を chrono のフォーマットで取得する（`%H` / `%M` / `%S`）。時（`%H`、`%-H`）は、設定に合わせて12時間の数字になる。
     pub fn clock(&self, format: &str) -> String {
         if self.hour12 {
             let format = format.replace("%H", "%I").replace("%-H", "%-I");
@@ -208,7 +208,7 @@ impl Face<'_> {
         self.now.format(format).to_string()
     }
 
-    /// 時針・分針・秒針の向き（12 時から時計回りの周の割合）。
+    /// 時針・分針・秒針の向き（12時から時計回りの周の割合）。
     pub fn hands(&self) -> [f32; 3] {
         turns(self.now.hour(), self.now.minute(), self.now.second())
     }
@@ -223,7 +223,7 @@ impl Face<'_> {
         div().absolute().size_full().child(surface.size_full())
     }
 
-    /// 等幅の書体の `text` を、左端 `x`・中央の高さ `y`（中心を原点に、半径に対する割合で右と下が正）に置く。
+    /// 等幅フォントの `text` を、左端 `x`・中央の高さ `y`（中心を原点に、半径に対する割合で右と下が正）に置く。
     pub fn mono(&self, x: f32, y: f32, size: f32, text: &str, color: u32) -> Div {
         self.text(Text {
             font: font::mono(),
@@ -232,7 +232,7 @@ impl Face<'_> {
         })
     }
 
-    /// 文字を 1 か所に描く。`text` は寸法も色も [`Text`] で決める。
+    /// 文字を1か所に描画する。`text` は寸法も色も [`Text`] で決める。
     pub fn text(&self, text: Text) -> Div {
         let k = self.k;
         let surface = canvas(
@@ -240,7 +240,7 @@ impl Face<'_> {
             move |bounds, _, window, cx| {
                 let size = px(text.size * k);
                 let radius = f32::from(bounds.size.width) / 2.0;
-                // 曲げて置くときは 1 文字ずつ、そうでなければ全体を 1 つの塊として置く。
+                // 曲げて置くときは1文字ずつ、そうでなければ全体を1つのブロックとして置く。
                 let pieces: Vec<String> = if text.bend == Bend::None {
                     vec![text.text.to_string()]
                 } else {
@@ -262,7 +262,7 @@ impl Face<'_> {
                 let mut from = -total / 2.0;
                 for line in lines {
                     let width = f32::from(line.width());
-                    // 塊の中央から、この文字の中央までの円周の割合。
+                    // ブロックの中央から、この文字の中央までの円周の割合。
                     let along = (from + width / 2.0) / (radius * text.reach).max(1.0) / TAU;
                     from += width;
                     let (turn, spin) = match text.bend {
@@ -276,7 +276,7 @@ impl Face<'_> {
                     if text.start {
                         center.x += line.width() / 2.0;
                     }
-                    // 大文字と数字の高さの中央を `center` に合わせる（行の中央は、書体の上下の余白の分だけずれる）。
+                    // 大文字と数字の高さの中央を `center` に合わせる（行の中央は、フォントの上下の余白の分だけずれる）。
                     let baseline = (size + line.ascent - line.descent) / 2.0;
                     let origin = point(
                         center.x - line.width() / 2.0,
@@ -292,7 +292,7 @@ impl Face<'_> {
     }
 }
 
-/// 書体の大文字と数字の高さ（フォントサイズに対する割合）。
+/// フォントの大文字と数字の高さ（フォントサイズに対する割合）。
 const CAP_HEIGHT: f32 = 0.73;
 
 /// [`Face::text`] で描く文字。
@@ -308,7 +308,7 @@ pub(crate) struct Text {
     /// 文字の中央を軸に時計回りに回す量（周の割合）。
     pub spin: f32,
     pub bend: Bend,
-    /// 置き場所を、文字の中央ではなく左端に合わせる（曲げない文字だけ）。
+    /// 配置位置を、文字の中央ではなく左端に合わせる（曲げない文字だけ）。
     pub start: bool,
 }
 
@@ -332,7 +332,7 @@ impl Text {
         }
     }
 
-    /// 中心に正立させて置く文字。置き場所と向きは、呼び出し側がほかのフィールドで変える。
+    /// 中心に正立させて置く文字。配置位置と向きは、呼び出し側がほかのフィールドで変える。
     pub fn new(text: impl Into<SharedString>, size: f32, weight: FontWeight, color: u32) -> Self {
         Self {
             text: text.into(),
@@ -359,7 +359,7 @@ pub(crate) fn mono_width(text: &str, size: f32) -> f32 {
 /// 中心を原点とする位置（半径に対する割合で、右と下が正）。
 pub(crate) type Point = (f32, f32);
 
-/// 0xRRGGBB の 2 色を `t`（0〜1）で混ぜる。
+/// `0xRRGGBB` の2色を `t`（0〜1）で混ぜる。
 pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
     [16, 8, 0].into_iter().fold(0, |color, shift| {
         let part = |c: u32| (c >> shift & 0xff) as f32;
@@ -372,7 +372,7 @@ pub(crate) fn lerp(from: f32, to: f32, t: f32) -> f32 {
     from + (to - from) * t
 }
 
-/// 時針・分針・秒針の方向（12 時から時計回りの周の割合 0〜1）。時針は分で、分針は秒でスムーズに進む。
+/// 時針・分針・秒針の方向（12時から時計回りの周の割合0〜1）。時針は分で、分針は秒でスムーズに進む。
 fn turns(hour: u32, minute: u32, second: u32) -> [f32; 3] {
     let second = second as f32 / 60.0;
     let minute = (minute as f32 + second) / 60.0;
@@ -394,7 +394,7 @@ mod tests {
         assert!((hour - want).abs() < 1e-6, "時針は分の分だけ進む");
     }
 
-    /// 12 時間の設定では、時の数字だけが 12 時間になる（0 時台は 12）。午前と午後は、組み込みのデザインには出さず、渡せるだけにする。
+    /// 12時間の設定では、時の数字だけが12時間になる（0時台は12）。午前と午後は、組み込みのデザインには出さず、渡せるだけにする。
     #[test]
     fn hours_follow_the_time_format() {
         let theme = theme(&Theme::of(Mode::Dark));

@@ -1,16 +1,16 @@
 //! 再生中のアプリのウィンドウを探して開く。ダッシュボードの再生中の画面と、プラグインの `nyaw.media`
-//! （[`plugins::MediaApps`]）が使う。ウィンドウの配信はダッシュボードが持つので、ここで行う。
+//! （[`plugins::MediaApps`]）が使う。ウィンドウのミラーリングはダッシュボードが持つので、ここで行う。
 
 use super::*;
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Instant;
 
-/// ウィンドウの一覧を取り直す間隔（再生中の画面は 1 秒ごとに描き直すので、毎回は取り直さない）。
+/// ウィンドウの一覧を再取得する間隔（再生中の画面は1秒ごとに再描画するため、毎回は再取得しない）。
 const REFRESH: Duration = Duration::from_secs(5);
 
-/// 再生中のアプリのウィンドウを探して開く。一覧は別のスレッドで取り直し、届くまでは前の一覧で探す（ボタンの表示だけ。
-/// 開くときは取り直した一覧で決める）。
+/// 再生中のアプリのウィンドウを探して開く。一覧は別スレッドで再取得し、到着までは前回の一覧で探す（ボタンの表示のみ。
+/// 開くときは再取得した一覧で決める）。
 pub(crate) struct MediaWindows {
     dashboard: WeakEntity<Dashboard>,
     /// ダッシュボードのパネル（開いたページのパネルが分からないときに、その手前に開く）。
@@ -23,11 +23,11 @@ struct Windows {
     sources: Vec<(Source, Option<Arc<RenderImage>>)>,
     fetched: Option<Instant>,
     pending: bool,
-    /// 一覧が届いたら開く（押したページのパネル）。待っている間に押されても、開くのは 1 回だけにする。
+    /// 一覧が到着したら開く（押したページのパネル）。待機中に押されても、開くのは1回だけにする。
     open: Option<Option<PanelId>>,
-    /// 取り直しの途中で押された。今の取り直しは押す前に始めたので、終わったらもう一度取り直し、その一覧で開く。
+    /// 再取得の途中で押された。現在の再取得は押す前に開始したため、完了後にもう一度再取得し、その一覧で開く。
     again: bool,
-    /// テスト用: 取り直さない。
+    /// テスト用: 再取得しない。
     #[cfg(test)]
     fixed: bool,
 }
@@ -41,7 +41,7 @@ impl MediaWindows {
         }
     }
 
-    /// テスト用: 取り直さずに、ウィンドウの一覧を `sources` にする。
+    /// テスト用: 再取得せずに、ウィンドウの一覧を `sources` にする。
     #[cfg(test)]
     pub(crate) fn with_sources(self, sources: Vec<Source>) -> Self {
         *self.windows.borrow_mut() = Windows {
@@ -53,7 +53,7 @@ impl MediaWindows {
         self
     }
 
-    /// 一覧を取り直す（`force` でなければ、古いときだけ）。届いたらウィンドウを描き直し、待っている「開く」を行う。
+    /// 一覧を再取得する（`force` でなければ、古いときだけ）。到着したらウィンドウを再描画し、待機中の「開く」を実行する。
     fn refresh(&self, force: bool, cx: &mut App) {
         {
             let mut w = self.windows.borrow_mut();
@@ -70,7 +70,7 @@ impl MediaWindows {
             if !force && w.fetched.is_some_and(|t| t.elapsed() < REFRESH) {
                 return;
             }
-            // 取り直せなくても、次の取り直しまでは待つ（描くたびに頼まない）。
+            // 再取得できなくても、次の再取得までは待機する（描画のたびに要求しない）。
             w.fetched = Some(Instant::now());
         }
         let pending = match Sources::refresh() {
@@ -96,7 +96,7 @@ impl MediaWindows {
             let again = {
                 let mut w = this.windows.borrow_mut();
                 w.pending = false;
-                // 取り直せなければ、古い一覧では開かない（もう再生中のアプリのものではないかもしれない）。
+                // 再取得できなければ、古い一覧では開かない（既に再生中のアプリのものではない可能性がある）。
                 w.sources = match result {
                     Ok(sources) => (sources.into_iter())
                         .filter(|s| s.kind == SourceKind::Window)
@@ -139,9 +139,9 @@ impl MediaWindows {
             .cloned()
     }
 
-    /// 一覧が届いた。待っている「開く」があれば、届いた一覧で行う。配信中なら新しく開かず、ダッシュボードで隠している
-    /// 配信なら出す。ウィンドウが無ければ、プレイヤーに前面化を頼む（頼めるときだけ）。待つ間に押したページが閉じて
-    /// いたら、何もしない（その後に開いた別の画面を、配信で置き換えないように）。
+    /// 一覧が到着した。待機中の「開く」があれば、到着した一覧で実行する。ミラーリング中なら新規に開かず、ダッシュボードで
+    /// 非表示のミラーリングなら表示する。ウィンドウが無ければ、プレイヤーに前面化を要求する（要求できるときだけ）。
+    /// 待機中に押したページが閉じていたら何もしない（その後に開いた別の画面をミラーリングで置き換えないように）。
     fn opened(&self, cx: &mut App) {
         let Some(from) = self.windows.borrow_mut().open.take() else {
             return;
@@ -201,7 +201,7 @@ impl plugins::MediaApps for MediaWindows {
         self.find(app).map(|(_, icon)| plugins::AppWindow { icon })
     }
 
-    /// 押したときの一覧で決めるため、取り直してから開く（[`MediaWindows::opened`]）。
+    /// 押したときの一覧で決めるため、再取得してから開く（[`MediaWindows::opened`]）。
     fn open(&self, from: Option<PanelId>, cx: &mut App) {
         {
             let mut w = self.windows.borrow_mut();

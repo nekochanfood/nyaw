@@ -1,4 +1,4 @@
-//! 配信で運んだ中身をゲームへ送ったときの案内。GNOME で拡張（[`crate::agent`]）が動いていないと、ゲームのウィンドウを
+//! ミラーリングで運んだ内容をゲームへ送ったときの案内。GNOME で拡張（[`crate::agent`]）が動いていないと、ゲームのウィンドウを
 //! 特定できず、送れない。離すまでは何も言わず、離した後に、拡張が要る旨のダイアログを出す。
 
 use design::{Theme, components, components::Variant, icons};
@@ -20,7 +20,7 @@ fn body_key(missing: Missing) -> &'static str {
 const CHECK_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 const CHECK_POLLS: usize = 200;
 
-/// `source`（運び始めた配信のパネル）の子として、案内のダイアログを開く。拡張が足りていなければ（[`agent::missing`]）出し、
+/// `source`（運び始めたミラーリングパネル）の子として、案内のダイアログを開く。拡張が足りていなければ（[`agent::missing`]）出し、
 /// 足りていれば何もしない。拡張の最初の確認が終わっていなければ、終わってから決める。
 pub(crate) fn dropped(source: PanelId, window: &Window, cx: &mut App) {
     if !agent::checking(cx) {

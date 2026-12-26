@@ -51,7 +51,7 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
   const outX = corner === "top-left" ? -1 : 1;
   const outY = corner === "bottom-right" ? 1 : -1;
   const notches = cornerNotches(corner);
-  // move: 位置（0 で外、1 で定位置）、scale: 大きさ（0 で SCALE、1 で元の大きさ）
+  // move: 位置（0で外、1で定位置）、scale: サイズ（0で SCALE、1で元のサイズ）
   // touch: ホバーと押下による倍率
   const state = { move: 0, scale: 0, touch: 1, expand: 0 };
   // 伸び切ったときに足す長さ（px）。伸び始めるたびにラベルの幅を測る
@@ -173,7 +173,7 @@ export function cornerMotion(corner: NotchCorner, slot: HTMLElement) {
   };
   slot.addEventListener("focusin", focusIn);
   slot.addEventListener("focusout", focusOut);
-  // メニューが凹みを返したときやボタンの実寸が変わったときは、描き直す
+  // メニューがノッチを返したときやボタンの実寸が変わったときは再描画する
   const redraw = new MutationObserver(draw);
   for (const { notch } of notches)
     redraw.observe(notch, {

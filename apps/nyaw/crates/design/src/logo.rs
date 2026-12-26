@@ -50,7 +50,7 @@ impl Logo {
 
 struct LogoAsset;
 impl Asset for LogoAsset {
-    /// 種別・モード・描画画素数（幅, 高さ）
+    /// 種別・モード・描画ピクセル数（幅, 高さ）
     type Source = (Logo, Mode, u32, u32);
     type Output = Result<Arc<RenderImage>, ImageCacheError>;
 

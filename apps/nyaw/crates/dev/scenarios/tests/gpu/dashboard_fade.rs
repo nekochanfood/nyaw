@@ -1,5 +1,5 @@
-//! ダッシュボードのバーのボタンについて、実 GPU キャプチャで次を確かめる。
-//! - スライドインの途中で薄くなる間、選択中（Primary）ボタンの前景（アイコン・文字・画像）が地の下に透けないか
+//! ダッシュボードのバーのボタンについて、実 GPU キャプチャーで次を確認する。
+//! - スライドインの途中で薄くなる間、選択中（Primary）ボタンの前景（アイコン・文字・画像）が背景の下に透けないか
 //!   （静止した途中状態と、`Entering` の各フレーム。LOD を下げた描画も含む）。
 //! - 選択の切り替え（Default ↔ Primary）で背景色がフェードする間、前景色とのコントラスト比が落ちないか
 //!   （ライトテーマとダークテーマの両方。前景色が背景色より先に切り替わると、遷移中にコントラストが崩れる）。
@@ -30,7 +30,7 @@ pub fn main() {
         grow: 0.7,
     };
     const SHOWN: design::animation::Slide = design::animation::Slide::SHOWN;
-    /// アニメーションで撮るフレーム数（33ms 間隔で約 1 秒）。
+    /// アニメーションで撮るフレーム数（33ms 間隔で約1秒）。
     const ANIM_FRAMES: usize = 30;
 
     struct Bar {
@@ -89,7 +89,7 @@ pub fn main() {
             }
             let items: Vec<gpui::AnyElement> = match self.kind {
                 5..=7 => {
-                    // 配信ボタンの画像アイコン（中央だけ白く塗った 48px 画像）。
+                    // ミラーリングボタンの画像アイコン（中央だけ白く塗った 48px 画像）。
                     let mut rgba = vec![0u8; 48 * 48 * 4];
                     for y in 12..36 {
                         for x in 12..36 {
@@ -264,7 +264,7 @@ pub fn main() {
             let out = out.clone();
             let window = open_panel_window(cx, RES, move |_, cx| cx.new(|_| Bar::new(kind)))
                 .expect("cannot open panel window");
-            // 種別 6・8 は LOD1、種別 7 は LOD2 で撮る（本番の `set_render_lod` 経由）。
+            // 種別6・8は LOD1、種別7は LOD2 で撮る（本番の `set_render_lod` 経由）。
             let lod: u8 = match kind {
                 6 | 8 => 1,
                 7 => 2,
@@ -399,7 +399,7 @@ pub fn main() {
                 failures.push("icon: default foreground is not the group blend".into());
             }
         }
-        // LOD の小さい画像では前景の全面の画素が少ないため、透けた色より多いことを見る。
+        // LOD の小さい画像では前景の全面のピクセルが少ないため、透けた色より多いことを確認する。
         let (group_px, through_px) = (near_count(f, fg_group), near_count(f, fg_through));
         let ok = if *kind >= 6 {
             group_px >= 3 && group_px > through_px
@@ -480,7 +480,7 @@ pub fn main() {
             f,
             &format!("target/tmp/dashboard-fade-flip-{label}-{i:02}.bmp"),
         );
-        // ボタン中央付近の画素から、地（最頻色）と前景（次点の色）を拾う。
+        // ボタン中央付近のピクセルから、背景（最頻色）と前景（次点の色）を拾う。
         let mut counts: std::collections::HashMap<[u8; 3], usize> =
             std::collections::HashMap::new();
         for y in 95..125u32 {

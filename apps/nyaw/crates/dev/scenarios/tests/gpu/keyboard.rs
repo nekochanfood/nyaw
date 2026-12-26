@@ -120,7 +120,7 @@ pub fn main() -> ExitCode {
             on_app(&remote, |cx| {
                 ui::keyboard::show_keyboard(1, ui::keyboard::KeyboardMode::Persistent, cx)
             });
-            // 初回のローディング画像ではなく、実際のキーを描いた絵が届くまで待つ（配列の読み込みの速さによらない）。
+            // 初回のローディング画像ではなく、実際のキーを描画した画像が届くまで待つ（配列読み込みの速さによらない）。
             wait("keyboard keys drawn", || {
                 observer
                     .lock()
@@ -156,7 +156,7 @@ pub fn main() -> ExitCode {
                 kernel::vr::Vec3::NEG_Z,
                 (key - hand.aim.position).normalize(),
             );
-            // キー「a」の中の、押す位置の近くの画素の明るさ。
+            // キー「a」の中の、押す位置の近くのピクセルの明るさ。
             let shade = || {
                 let m = observer.lock().unwrap();
                 m.overlays[2].texture.as_ref().unwrap().pixel(174, 252)[0]
@@ -171,8 +171,8 @@ pub fn main() -> ExitCode {
             hand.set("trigger/value", 1.);
             // 押している間は押下色（ホバーより沈む）になる。波紋（明るく広がって消える）は明るくするだけなので、
             // 沈んだことで見れば波紋だけでは通らない。押したまま、波紋が過ぎて押下色が見えるまで待つ。
-            // 波紋は数フレームで過ぎ、ソフトウェアの GPU では描く間隔によって写らないので、ここでは押下だけを確かめる
-            // （押すと波紋が始まることは design の `press_starts_a_ripple_unless_opted_out` が確かめる）。写すのも押下中の絵。
+            // 波紋は数フレームで過ぎ、ソフトウェアの GPU では描画間隔によって写らないため、ここでは押下だけを確認する
+            // （押すと波紋が始まることは `design` の `press_starts_a_ripple_unless_opted_out` が確認する）。写すのも押下中の画像。
             wait(&format!("press (hovered shade {hovered})"), || {
                 shade() + 5 < hovered
             });
@@ -184,7 +184,7 @@ pub fn main() -> ExitCode {
                 "keyboard-pressed.bmp",
             );
             hand.set("trigger/value", 0.);
-            // 閉じるボタン（地球儀のキーの右）は、ホバーで赤くなる。X を避けた、ボタンの左寄りの画素で見る。
+            // 閉じるボタン（地球儀のキーの右）は、ホバーで赤くなる。X を避けた、ボタンの左寄りのピクセルで確認する。
             let close = pose.transform_point(kernel::vr::Vec3::new(
                 (968. / 1264. - 0.5) * width_m,
                 (0.5 - 72. / 464.) * 464. / 1264. * width_m,

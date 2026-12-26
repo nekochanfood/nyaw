@@ -1,15 +1,15 @@
 /*
-  書体と文字組みの設定。言語ごとの違いは、このファイルの言語のブロックにまとめる。
+  フォントと文字組みの設定。言語ごとの違いは、このファイルの言語ブロックにまとめる。
 
-  言語のブロックは lang 属性を付けた要素（<html> と、言語メニューの言語の名前など）に当たり、指定は中の要素に継承される。
-  言語の標準に合わせる指定（font-family、line-break、word-break、line-height、letter-spacing、font-feature-settings、
-  text-autospace など）は、ブロックにそのまま書く。
+  言語ブロックは `lang` 属性を付けた要素（`<html>` や言語メニューの言語名など）に適用され、指定は子要素へ継承される。
+  言語の標準に合わせる指定（`font-family`、`line-break`、`word-break`、`line-height`、`letter-spacing`、`font-feature-settings`、
+  `text-autospace` など）は、ブロック内にそのまま記述する。
 
-  言語を増やすときはブロックを 1 つ足す。指定の種類を増やすときは、すべての言語のブロックに書く（書かないと、別の言語の
-  要素の中に置いたときに、外側の言語の指定を継承する）。ブロックと指定の過不足は src/i18n/typography.test.ts が確かめる
+  言語を追加するときはブロックを1つ増やす。指定の種類を増やすときは全言語のブロックに記述する（記述しないと、別言語の
+  要素内に置いたときに外側言語の指定を継承する）。ブロックと指定の過不足は `src/i18n/typography.test.ts` で検証する
 */
 
-/* 等幅の書体は、アプリが埋め込むファイルをそのまま配信する */
+/* 等幅フォントは、アプリに埋め込むフォントファイルをそのまま提供する */
 @font-face {
   font-family: "0xProto";
   font-weight: 400;
@@ -17,7 +17,7 @@
   src: url("../../nyaw/crates/design/fonts/0xProto-Regular.ttf") format("truetype");
 }
 
-/* --font-mono のユーティリティを作る指定。実際の書体は、言語のブロックで上書きする */
+/* `--font-mono` のユーティリティを定義する。実際のフォントは言語ブロックで上書きする */
 @theme {
   --font-mono: "0xProto", ui-monospace, monospace;
 }
@@ -30,9 +30,9 @@
 
 @layer base {
   /*
-    --font-sans は本文の書体。Adobe Fonts（キットは VITE_ADOBE_FONTS_KIT_ID で渡し、src/fonts.ts が読み込む）を先頭に並べ、
-    後ろに言語の標準の書体を並べる。どの言語も欧文は Helvetica LT Pro、和文はヒラギノ角ゴ ProN で組む（Helvetica を
-    先に置く）。キットがないときは後ろの書体になる
+    `--font-sans` は本文フォント。Adobe Fonts（キットは `VITE_ADOBE_FONTS_KIT_ID` で渡し、`src/fonts.ts` が読み込む）を先頭に並べ、
+    後ろに言語の標準フォントを並べる。どの言語も欧文は Helvetica LT Pro、和文はヒラギノ角ゴ ProN で組む（Helvetica を
+    先に置く）。キットがないときは後続のフォントにフォールバックする
   */
   [lang|="en"] {
     --font-sans:
@@ -47,13 +47,13 @@
     --font-sans:
       "helvetica-lt-pro", "hiragino-kaku-gothic-pron", "Hiragino Kaku Gothic ProN", "Hiragino Sans",
       "Noto Sans JP", "Noto Sans CJK JP", Meiryo, sans-serif;
-    /* 0xProto に和文がないので、後ろに本文の和文の書体を並べる（並べないと、Windows では MS ゴシックになる） */
+    /* 0xProto に和文グリフがないため、後続に本文の和文フォントを並べる（並べないと Windows では MS ゴシックになる） */
     --font-mono:
       "0xProto", ui-monospace, "hiragino-kaku-gothic-pron", "Hiragino Kaku Gothic ProN",
       "Hiragino Sans", "Noto Sans JP", "Noto Sans CJK JP", Meiryo, monospace;
     /* 禁則を厳しくする */
     line-break: strict;
-    /* 文節の切れ目で折り返す（対応していないブラウザでは文字の単位） */
+    /* 文節の切れ目で折り返す（非対応ブラウザーでは文字単位） */
     word-break: auto-phrase;
   }
 

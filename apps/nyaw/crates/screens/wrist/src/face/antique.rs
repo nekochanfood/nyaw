@@ -7,15 +7,15 @@ use gpui::{Div, FontWeight, prelude::*};
 
 use super::{BASE, Face, Point, Text, fade};
 
-/// 4 時は、時計の慣習に合わせて IV ではなく IIII と書く。
+/// 4時は、時計の慣習に合わせて IV ではなく IIII と書く。
 const NUMERALS: [&str; 12] = [
     "XII", "I", "II", "III", "IIII", "V", "VI", "VII", "VIII", "IX", "X", "XI",
 ];
 
-/// 縁に分の線路（2 本の細い輪と、その間の目盛り）、内側にローマ数字、6 時側に小さな秒針を置く。
+/// 縁に分の線路（2本の細いリングと、その間の目盛り）、内側にローマ数字、6時側に小さな秒針を置く。
 /// AOD は時針と分針だけ。通常の表示へ移るときは、何も動かさず、数字、線路、秒針の順に静かに浮かび上がる。
 pub fn antique(f: &Face) -> Div {
-    /// 分の線路の、内側と外側の輪の距離。
+    /// 分の線路の、内側と外側のリングの距離。
     const RAILS: (f32, f32) = (0.91, 0.955);
     /// 小さな秒の文字盤の、中心までの距離と、半径。
     const SMALL: (f32, f32) = (0.36, 0.2);
@@ -71,15 +71,15 @@ pub fn antique(f: &Face) -> Div {
     (f.frame().children(numerals)).child(track).child(hands)
 }
 
-/// 時針: 途中に丸い輪が付き、その先は先端まで細くなる。
+/// 時針: 途中に円形のリングが付き、その先は先端まで細くなる。
 fn hour_hand(pen: &mut Pen, turn: f32, color: u32) {
     const LENGTH: f32 = 0.55;
-    /// 輪の中心までの距離、外側の半径、太さ。
+    /// リングの中心までの距離、外側の半径、太さ。
     const EYE: (f32, f32, f32) = (0.31, 0.05, 0.018);
     let (at, radius, width) = EYE;
     let (sin, cos) = (turn * TAU).sin_cos();
     let mut contours = ring((at * sin, -at * cos), radius, width);
-    // 軸と先は、輪の太さの中で終える（穴にはみ出さない）。
+    // 軸と先は、リングの太さの中で終える（穴にはみ出さない）。
     let rim = radius - width / 2.0;
     contours.push(blade(
         (0.0, 0.0),
@@ -131,7 +131,7 @@ fn blade(origin: Point, turn: f32, along: &[(f32, f32)], scale: f32) -> Vec<Poin
     left.chain(right).map(place).collect()
 }
 
-/// `center` を中心とする半径 `radius` の輪。太さ `width` は内側へ取る。
+/// `center` を中心とする半径 `radius` のリング。太さ `width` は内側へ取る。
 fn ring(center: Point, radius: f32, width: f32) -> Vec<Vec<Point>> {
     vec![
         circle(center, radius, false),
@@ -161,7 +161,7 @@ mod tests {
             / 2.0
     }
 
-    /// 針の部品は同じ向きに回り（重なりが抜けない）、輪の穴だけ逆に回る。
+    /// 針の要素は同じ向きに回り（重なりが抜けない）、リングの穴だけ逆に回る。
     #[test]
     fn only_the_hole_winds_backwards() {
         for turn in [0.0, 0.3, 0.8] {

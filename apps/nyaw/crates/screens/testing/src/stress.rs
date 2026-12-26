@@ -2,10 +2,10 @@
 
 use super::*;
 
-/// ストレステストで生成するパネルのサイズ（m）。解像度はデフォルト（800 × 600）。
+/// ストレステストで生成するパネルのサイズ（m）。解像度は既定（800 × 600）。
 pub const STRESS_SIZE: Vec2 = Vec2::new(0.3, 0.225);
 
-/// 1 回の追加で生成する枚数（[`StressTest`] の `stress-add`）。
+/// 1回の追加で生成する枚数（[`StressTest`] の `stress-add`）。
 pub const STRESS_STEP: usize = 10;
 
 /// グリッド配置の列数と間隔（m）、HMD からの距離（m）。
@@ -80,7 +80,7 @@ impl StressTest {
                 // グリッドで数えるため、起動元の手前に重ねずグリッド位置に配置する。
                 spec.in_view(grid_pose(i))
                     .sized(STRESS_SIZE, (800, 600))
-                    // 負荷計測用のフィラーパネルで、一括閉じ（`stress-close`）する。ナビバーを付けると生成可能数が半減する。
+                    // 負荷計測用のフィラーパネルで、一括閉じ（`stress-close`）する。ナビゲーションバーを付けると生成可能数が半減する。
                     .without_nav_bar(),
             );
         }
@@ -93,7 +93,7 @@ impl StressTest {
         }
     }
 
-    /// xorshift64 で 0〜1 の乱数を生成する。
+    /// xorshift64 で0〜1の乱数を生成する。
     fn random(&mut self) -> f32 {
         self.rng ^= self.rng << 13;
         self.rng ^= self.rng >> 7;

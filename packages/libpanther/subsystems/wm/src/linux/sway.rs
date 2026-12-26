@@ -6,7 +6,7 @@ use serde_json::Value;
 
 use crate::{Rect, Window};
 
-/// `swaymsg` の応答を待つ上限。応答しないコンポジタで、呼び出し側のスレッドが滞留しないようにする。
+/// `swaymsg` の応答を待つ上限。応答しないコンポジターで、呼び出し側のスレッドが滞留しないようにする。
 const WAIT: Duration = Duration::from_secs(5);
 
 pub(super) fn available() -> bool {
@@ -68,7 +68,7 @@ fn windows_in(tree: &Value) -> Vec<Window> {
         .collect()
 }
 
-/// プロセス `pid` のウィンドウにフォーカスを移す。`swaymsg` は失敗しても終了コード 0 のことがあるため、
+/// プロセス `pid` のウィンドウにフォーカスを移す。`swaymsg` は失敗しても終了コード0のことがあるため、
 /// 応答 JSON の `success` も見る（読めなければ、終了コードでの判定に戻す）。
 pub(super) fn focus(pid: u32) -> bool {
     run(&[&format!("[pid={pid}] focus")]).is_some_and(|out| focus_ok(&out))

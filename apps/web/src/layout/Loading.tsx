@@ -25,22 +25,22 @@ export const useLoadingDone = () => useContext(LoadingContext).done;
  */
 export const useLoadingSettled = () => useContext(LoadingContext).settled;
 
-/** イントロのロゴを再生中で、これからランディングページの置き場所へ渡すか（その間、置き場所は空けておく） */
+/** イントロのロゴを再生中で、これからランディングページの配置先へ渡すか（その間、配置先は空けておく） */
 export const useIntroPending = () => useContext(LoadingContext).intro;
 
-/** 再生し終えてから、置き場所の登録を待つ上限（ms） */
+/** 再生し終えてから、配置先の登録を待つ上限（ms） */
 const SLOT_LIMIT_MS = 5000;
 
 /**
- * 読み込み画面を進める。ランディングページ（イントロの置き場所があるページ）では、HTML を読み終えた時点
- * （DOMContentLoaded）で、スピナーをフルロゴのイントロに替えて再生する。ロゴの右耳が動くときに半分進むように、読み込み画面の地の色を
- * 外枠と同じ色から、中央から広がる丸でブランドの色に塗り替える（layout/brandWipe.ts）。丸のイントロは、塗り替えの後に始まる。
+ * 読み込み画面を進める。ランディングページ（イントロの配置先があるページ）では、HTML を読み終えた時点
+ * （DOMContentLoaded）で、スピナーをフルロゴのイントロに替えて再生する。ロゴの右耳が動くときに半分進むように、読み込み画面の背景色を
+ * 外枠と同じ色から、中央から広がる円でブランドの色に塗り替える（layout/brandWipe.ts）。丸のイントロは、塗り替えの後に始まる。
  * 背景は、ロゴの再生と丸のイントロの両方が終わるまで残す。
  * 画像やフォントの読み込みは待たない。
  *
- * 両方が終わったら、再生したロゴをそのまま置き場所へ滑らかに移しながら、読み込み画面を画面全体から本文のカードの
- * 形へ変える（背景は透かさず、丸は動かさない）。重なると下のページと同じ見た目になるので、そのまま入れ替える。
- * ほかのページのとき、動きを減らす設定のとき、イントロを読み込めないときは、再生せずに読み込み画面をフェードして消す
+ * 両方が終わったら、再生したロゴをそのまま配置先へ滑らかに移しながら、読み込み画面を画面全体から本文カードの
+ * 形へ変える（背景は透過させず、丸は動かさない）。重なると下のページと同じ見た目になるので、そのまま入れ替える。
+ * ほかのページのとき、動きを減らす設定のとき、イントロを読み込めないときは、再生せずに読み込み画面をフェードアウトする
  */
 export function LoadingProvider({ children }: { children: ReactNode }) {
   const [done, setDone] = useState(false);
@@ -83,8 +83,8 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
         hide();
       };
 
-      // イントロはランディングページだけで出す。置き場所の登録（introSlotElement）はハイドレーション後なので、
-      // この時点では HTML にある置き場所の静止画で見分ける
+      // イントロはランディングページだけで出す。配置先の登録（introSlotElement）はハイドレーション後なので、
+      // この時点では HTML にある配置先の静止画で判別する
       if (reducedMotion() || !document.querySelector("[data-intro-static]")) return plain();
       let logo: IntroLogo;
       try {
@@ -100,12 +100,12 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       await enterBubbles();
       if (cancelled) return;
 
-      // 置き場所は、ページのハイドレーションが終わってから登録される。React はこのハイドレーションを後回しにするので、
-      // 再生より遅れることがある。ここで done を変えると、まだなら React が先に済ませる
+      // 配置先は、ページのハイドレーションが終わってから登録される。React はこのハイドレーションを後回しにするため、
+      // 再生より遅れることがある。ここで done を変えると、未完了なら React が先に処理する
       setDone(true);
       const target = await waitIntroSlot(() => cancelled);
       if (cancelled) return;
-      // 再生中にほかのページへ移ると、置き場所がなくなる
+      // 再生中にほかのページへ遷移すると、配置先がなくなる
       if (!target) {
         await plain();
         logo.destroy();
@@ -126,10 +126,10 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
           ghosts?.update(elapsed);
         },
       );
-      // 再生中にほかのページへ移って戻ったときは、丸がやり直しを待っている
+      // 再生中にほかのページへ遷移して戻ったときは、丸が再実行を待っている
       enterBubbles();
-      // 置き場所へ移したロゴが描かれるまでの 1 フレームは、ロゴが消える。移す間は、同じ位置の写しを読み込み画面に残し、
-      // 下で本物が描かれてから画面を消す。写しも、描かれてから本物と入れ替える
+      // 配置先へ移したロゴが描画されるまでの1フレームは、ロゴが消える。移す間は、同じ位置のクローンを読み込み画面に残し、
+      // 下で本物が描画されてから画面を消す。クローンも、描画されてから本物と入れ替える
       const cover = logo.node.cloneNode(true) as HTMLElement;
       screen.append(cover);
       await frames(2);
@@ -167,7 +167,7 @@ async function frames(count: number) {
 }
 
 /**
- * ランディングページの置き場所が登録されるのを待って返す。ほかのページにいるとき（HTML に置き場所の静止画がない）と、
+ * ランディングページの配置先が登録されるのを待って返す。ほかのページにいるとき（HTML に配置先の静止画がない）と、
  * SLOT_LIMIT_MS を超えたときは null
  */
 function waitIntroSlot(cancelled: () => boolean) {
@@ -187,11 +187,11 @@ function waitIntroSlot(cancelled: () => boolean) {
 }
 
 /*
-  CSS を読み込む前から描けるよう、読み込み画面の見た目はここに直接書く。読み込み画面は外枠と同じく、黒で固定する。
-  地は外枠の黒（#000000）、スピナーの輪の地はそれより一段明るい色（メニューのボタンと同じ #282828）にして、アクセントの色だけは
+  CSS を読み込む前から描画できるよう、読み込み画面の見た目はここに直接記述する。読み込み画面は外枠と同じく黒で固定する。
+  背景色は外枠の黒（#000000）、スピナーのリングの背景色はそれより一段明るい色（メニューボタンと同じ #282828）にし、アクセントカラーだけは
   styles.css の役割（--accent）があればそれを、まだなら標準の値を直接使う。
-  ランディングページでは、塗り替え（styles.css の .brand-wipe）の塗り替える前の色も黒にする。
-  スピナーの指定は直下の SVG に限る（読み込み画面に置くイントロの SVG に当てると、回転してしまう）。
+  ランディングページでは、塗り替え（styles.css の .brand-wipe）の塗り替え前の色も黒にする。
+  スピナーの指定は直下の SVG に限る（読み込み画面に置くイントロの SVG に当てると回転してしまう）。
 */
 const STYLE = `
 #loading-screen{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background-color:#000000}

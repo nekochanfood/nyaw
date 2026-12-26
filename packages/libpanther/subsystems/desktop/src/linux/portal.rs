@@ -1,12 +1,12 @@
-//! xdg-desktop-portal（KDE Plasma、GNOME など）: ScreenCast と RemoteDesktop を 1 つのセッションで開き、確認画面で
-//! 選ばれたモニターを PipeWire で受け取る。入力は RemoteDesktop の `ConnectToEIS` で得た接続に libei で送る
-//! （[`eis`](super::eis)）。接続できないポータルでは、RemoteDesktop の Notify* で送る。
-//! セッションはプロセスで 1 つを共有し、全モニターを一度に選ばせる（確認画面はモニターの数ではなく 1 回だけ出る）。
-//! 選択は復元用のトークンで保存し、次回からは確認画面を出さずに同じモニターを共有する。
-//! 復元した選択に求めるモニターや操作の許可が足りないときは、トークンを使わず確認画面を出し直す。
-//! 操作を許可されなかったセッションのトークンは保存しない（次回も確認画面なしで操作できない状態が続くため）。
-//! 差し替えたセッションが求めるモニターを含まないか、その映像に接続できなければ、共有にもトークンにも反映しない。
-//! 取り込みが閉じられたら、待っていた確認画面の後に次の確認画面を出さない。
+//! `xdg-desktop-portal`（KDE Plasma、GNOME など）: `ScreenCast` と `RemoteDesktop` を1つのセッションで開き、確認画面で
+//! 選ばれたモニターを PipeWire で受け取る。入力は `RemoteDesktop` の `ConnectToEIS` で得た接続に `libei` で送る
+//! （[`eis`](super::eis)）。接続できないポータルでは `RemoteDesktop` の `Notify*` で送る。
+//! セッションはプロセスで1つを共有し、全モニターを一度に選ばせる（確認画面はモニターの数ではなく1回だけ出る）。
+//! 選択は復元用トークンで保存し、次回からは確認画面を出さずに同じモニターを共有する。
+//! 復元した選択に必要なモニターや操作許可が足りない場合は、トークンを使わず確認画面を再表示する。
+//! 操作許可のないセッションのトークンは保存しない（次回も確認画面なしで操作不能な状態が続くため）。
+//! 差し替えたセッションが求めるモニターを含まないか映像に接続できない場合は、共有にもトークンにも反映しない。
+//! キャプチャーが閉じられたら、待機していた確認画面の後に次の確認画面を出さない。
 
 use std::{
     cell::RefCell,
@@ -44,17 +44,17 @@ impl From<ashpd::Error> for Error {
     }
 }
 
-/// ポータルのセッション。RemoteDesktop が無いポータル（xdg-desktop-portal-wlr など）では ScreenCast だけを開き、
+/// ポータルのセッション。`RemoteDesktop` がないポータル（`xdg-desktop-portal-wlr` など）では `ScreenCast` のみを開き、
 /// 入力は送らない。
 enum Kind {
     Remote {
         portal: RemoteDesktop,
         session: Session<RemoteDesktop>,
-        /// ポインタの操作が許可された。
+        /// ポインター操作が許可された。
         pointer: bool,
-        /// キーボードの操作が許可された（OS キーボード。[`Portal::send_keys`]）。
+        /// キーボード操作が許可された（OS キーボード。[`Portal::send_keys`]）。
         keyboard: bool,
-        /// 入力を送る libei の接続。`None` なら Notify* で送る。
+        /// 入力を送る `libei` 接続。`None` なら `Notify*` で送る。
         eis: Option<Eis>,
     },
     Cast(Session<Screencast>),
@@ -78,7 +78,7 @@ pub(crate) struct Portal {
 /// 開始の要求がこの時間で返らなければ、OS の確認画面が出ているとみなす（保存した選択で復元できれば数十 ms で返る）。
 const DIALOG_AFTER: Duration = Duration::from_millis(400);
 
-/// 確認画面の応答を待っている（同じセッションを待つ他の配信も許可待ちを知らせる）。
+/// 確認画面の応答待ち（同じセッションを待つ他のミラーリングも許可待ちを通知する）。
 static ASKING: AtomicBool = AtomicBool::new(false);
 
 /// 最後に失敗した要求の時刻とエラー。モニターを添えたものは、そのモニターを求める要求にだけ返す
@@ -93,7 +93,7 @@ fn closed() -> Error {
 /// 共有中のセッションの状態。
 struct State {
     portal: Weak<Portal>,
-    /// 同時に待っていた他の配信が確認画面を出し直さないよう、最後に失敗した要求を覚える。
+    /// 同時に待っていた他のミラーリングが確認画面を再表示しないよう、最後に失敗した要求を保持する。
     failure: Failure,
     /// 保存に失敗した選択（`Some(None)` は、消せなかった）。この起動中は、保存した選択の代わりに使う。
     unsaved: Option<Option<String>>,
@@ -125,7 +125,7 @@ impl Shared {
 
 static SHARED: Shared = Shared::new();
 
-/// 画面の配信からの要求。OS キーボードからの要求には無い。
+/// 画面ミラーリングからの要求。OS キーボードからの要求にはない。
 #[derive(Clone, Copy)]
 pub(super) struct Screen<'a> {
     wake: &'a Wake,
@@ -133,7 +133,7 @@ pub(super) struct Screen<'a> {
     wanted: &'a dyn Fn(&Portal) -> bool,
 }
 
-/// 共有中のセッション。無ければ開く（確認画面が閉じられるまで待つ）。画面の配信と OS キーボード（`screen` は `None`）が
+/// 共有中のセッション。なければ開く（確認画面が閉じられるまで待つ）。画面ミラーリングと OS キーボード（`screen` は `None`）が
 /// 共有する。
 pub(super) fn shared(screen: Option<Screen<'_>>) -> Result<Arc<Portal>, Error> {
     open_in(
@@ -157,9 +157,9 @@ struct Replace<'a> {
     connect: &'a dyn Fn(&Portal) -> Result<(), Error>,
 }
 
-/// `stale` を共有から外して開き直す（復元した選択に求めるモニターが無かったとき）。
-/// 他の配信が保持する `stale` 自体は閉じない。
-/// `asked` は配信が共有を求め始めた時刻で、それ以降に差し替えが失敗していれば確認画面を出し直さずにその失敗を返す。
+/// `stale` を共有から外して開き直す（復元した選択に求めるモニターがなかったとき）。
+/// 他のミラーリングが保持する `stale` 自体は閉じない。
+/// `asked` はミラーリングが共有を求め始めた時刻で、それ以降に差し替えが失敗していれば確認画面を再表示せずその失敗を返す。
 /// ただし、別のモニターを含まなかっただけの失敗は、`monitor` が同じ要求にだけ返す。
 /// 開き直したセッションが `wanted` を満たさないか `connect` に失敗すれば、共有にも保存した選択にも反映せず、
 /// `NOT_SHARED` か接続のエラーを返す。
@@ -181,7 +181,7 @@ fn shared_replacing(
 }
 
 /// `shared` の共有中のセッションを返す。無ければ（`replace` なら一致するものを外して） `open` で開く。
-/// 共有中のセッションを使える要求は、他の配信が差し替えの確認画面を出していても待たない。
+/// 共有中のセッションを使える要求は、他のミラーリングが差し替えの確認画面を出していても待たない。
 /// 待っている間に取り込みが閉じられたら、確認画面を出さずに終える。
 fn open_in(
     shared: &Shared,
@@ -222,7 +222,7 @@ fn open_in(
         match shared.opening.try_lock() {
             Ok(guard) => break guard,
             Err(TryLockError::Poisoned(e)) => break e.into_inner(),
-            // 他の配信が開いている間に確認画面が出れば、こちらも許可待ちを知らせる。
+            // 他のミラーリングが開いている間に確認画面が出れば、こちらも許可待ちを通知する。
             Err(TryLockError::WouldBlock) => {
                 if stopped() {
                     return Err(closed());
@@ -236,7 +236,7 @@ fn open_in(
             }
         }
     };
-    // 確かめてから開く番が来るまでの間に、他の要求が終わっていることがある。
+    // 確認してから開く順番が来るまでの間に、他の要求が終わっていることがある。
     if let Some(settled) = settled() {
         return settled;
     }
@@ -303,9 +303,9 @@ fn open_in(
         Some(wake) => wake.unless_stopped(publish),
         None => Some(publish()),
     };
-    // 待っている間に閉じられていれば、結果を共有にも保存した選択にも反映しない
-    // （別の配信が、確認画面を含めて開き直せるようにする。この失敗は覚えない）。
-    // ただし、復元に使ったトークンはもう使えないので、更新されたものは保存する。
+    // 待機中に閉じられていれば、結果を共有にも保存した選択にも反映しない
+    // （別のミラーリングが確認画面を含めて開き直せるようにする。この失敗は保持しない）。
+    // ただし、復元に使ったトークンはもう使えないため、更新されたものは保存する。
     published.unwrap_or_else(|| {
         if let Some(token) = refreshed {
             shared.state().unsaved = store_token(token_file, Some(&token));
@@ -414,7 +414,7 @@ impl Portal {
             .available_cursor_modes()
             .await
             .unwrap_or_default();
-        // カーソルは映像に含めず、画像と位置をメタデータで受け取る（VR のポインタの代わりに描く）。
+        // カーソルは映像に含めず、画像と位置をメタデータで受け取る（VR のポインターの代わりに描く）。
         // メタデータが無ければ隠し、隠せなければ焼き込む。
         let cursor = [CursorMode::METADATA, CursorMode::HIDDEN]
             .into_iter()
@@ -524,7 +524,7 @@ impl Portal {
         })
     }
 
-    /// `output` を映しているストリーム。位置で照合し、出力もストリームも 1 つだけならそれを使う。
+    /// `output` を映しているストリーム。位置で照合し、出力もストリームも1つだけならそれを使う。
     fn stream(&self, output: &wayland::Output, outputs: usize) -> Option<&PortalStream> {
         let monitors: Vec<&PortalStream> = self
             .streams
@@ -545,12 +545,12 @@ impl Portal {
         matches!(self.kind, Kind::Remote { keyboard: true, .. })
     }
 
-    /// RemoteDesktop なのに、ポインタかキーボードのどちらかが許可されていない。
+    /// `RemoteDesktop` なのに、ポインターかキーボードのどちらかが許可されていない。
     fn lacks_permissions(&self) -> bool {
         matches!(&self.kind, Kind::Remote { pointer, keyboard, .. } if !(*pointer && *keyboard))
     }
 
-    /// キーを evdev のキーコードで送る（コンポジタの配列で解釈される）。
+    /// キーを evdev のキーコードで送る（コンポジターの配列で解釈される）。
     pub fn keys(&self, keys: &[os::keyboard::KeyEvent]) -> std::io::Result<()> {
         let (portal, session, eis) = self.keyboard_session()?;
         for key in keys {
@@ -570,8 +570,8 @@ impl Portal {
         Ok(())
     }
 
-    /// 配列に無い文字を keysym で送る（コンポジタが配列から探す。見つからなければ何も入力されない）。
-    /// libei には keysym を送る手段が無いため、libei で接続している場合は送らない。
+    /// 配列にない文字を keysym で送る（コンポジターが配列から探す。見つからなければ何も入力されない）。
+    /// `libei` には keysym を送る手段がないため、`libei` 接続時は送らない。
     pub fn keysym(&self, keysym: u32) -> std::io::Result<()> {
         let (portal, session, eis) = self.keyboard_session()?;
         if eis.is_some() {
@@ -590,7 +590,7 @@ impl Portal {
         Ok(())
     }
 
-    /// コンポジタの配列で `Ctrl+V` を出す `codes` を、押して `hold` の間押したままにして送る。
+    /// コンポジターの配列で `Ctrl+V` を出す `codes` を押し、`hold` の間保持して送る。
     /// 途中で送信が失敗しても、解放を試みてからエラーを返す。
     fn send_chord(&self, codes: [u16; 2], hold: Duration) -> Result<(), super::paste::SendError> {
         use super::paste::SendError;
@@ -744,7 +744,7 @@ struct Link {
 }
 
 impl Capture {
-    /// `chosen` は、この配信が前に使っていたセッション（まだ開いていれば使う）。使ったものに更新する。
+    /// `chosen` はこのミラーリングが前に使っていたセッション（まだ開いていれば再利用する）。使用したもので更新する。
     pub fn new(
         source: Source,
         wake: Wake,
@@ -772,7 +772,7 @@ impl Capture {
             })
         };
         let linked = RefCell::new(None);
-        // 形式だけを変えて開き直すときは、共有が別のセッションに替わっていても、配信中のものを使う。
+        // 形式のみを変更して開き直すときは、共有が別セッションに替わっていてもミラーリング中のものを使う。
         let portal = match chosen.upgrade().filter(|p| wanted(p)) {
             Some(portal) => portal,
             None => {
@@ -920,8 +920,8 @@ impl Inject for Libei<'_> {
     }
 }
 
-/// 0〜1 の座標を、ストリームの論理座標の画素の位置にする。他の表示サーバーと同じく画素に丸める
-/// （小数のまま送ると KWin が切り捨て、1 画素手前に置く）。
+/// 0〜1の座標をストリームの論理座標のピクセル位置に変換する。他の表示サーバーと同じくピクセルに丸める
+/// （小数のまま送ると KWin が切り捨て、1ピクセル手前に置く）。
 pub(super) fn logical_pixel(x: f32, y: f32, (w, h): (i32, i32)) -> (f32, f32) {
     (
         super::pixel(x, w.max(0) as u32) as f32,

@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use crate::{Rect, Window};
 
-/// `hyprctl` の応答を待つ上限。応答しないコンポジタで、呼び出し側（貼り付けの送信を含む）が滞留しないようにする。
+/// `hyprctl` の応答を待つ上限。応答しないコンポジターで、呼び出し側（貼り付けの送信を含む）が滞留しないようにする。
 const WAIT: Duration = Duration::from_secs(5);
 
 pub(super) fn available() -> bool {
@@ -130,7 +130,7 @@ fn rect_of(window: &Value) -> Option<Rect> {
 }
 
 fn mapped(window: &Value) -> bool {
-    // 新しい IPC は、入力できない窓や透明な窓を除く visible も返す。
+    // 新しい IPC は、入力できないウィンドウや透明なウィンドウを除く `visible` も返す。
     window["mapped"] == true && window["hidden"] != true && window["visible"] != false
 }
 

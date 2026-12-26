@@ -93,18 +93,18 @@ fn a_state_change_does_not_hurry_a_panel_whose_readback_keeps_failing(cx: &mut T
         slots.push((p, handle));
     }
     let mut failing = HashSet::new();
-    // パネル 1 は 2 回続けて読み戻しに失敗した。
+    // パネル1は2回続けてリードバックに失敗した。
     retry(&mut failing, &mut slots.drawn, &mut slots.idle, 1);
     retry(&mut failing, &mut slots.drawn, &mut slots.idle, 1);
     let at = Instant::now();
     slots.drawn[2] = Some(at);
     slots.idle[2] = IDLE_REDRAW;
     let kept = (slots.drawn[1], slots.idle[1]);
-    // パネル 0 の状態が変わった。
+    // パネル0の状態が変わった。
     redraw_others(&slots.open, &mut slots.drawn, &mut slots.idle, 0, &failing);
     assert_eq!((slots.drawn[1], slots.idle[1]), kept);
     assert!(kept.1 >= IDLE_REDRAW);
-    // ふつうのパネルは、次のフレームで描き直す。
+    // 通常のパネルは、次のフレームで再描画する。
     assert_eq!(
         slots.drawn[2],
         Some(at.checked_sub(RETRY_MAX).unwrap_or(at))

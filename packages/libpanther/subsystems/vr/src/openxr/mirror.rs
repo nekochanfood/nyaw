@@ -1,5 +1,5 @@
 //! Linux の主アプリに読み込ませた API Layer から左目の一部を受け取る。
-//! 1 接続につき 1 枚。古い要求の結果が次の撮影に混ざらないようにする。
+//! 1接続につき1枚。古い要求の結果が次のキャプチャーに混ざらないようにする。
 use std::fs::{self, File};
 use std::io::{self, IoSliceMut, Read, Write};
 use std::mem::MaybeUninit;

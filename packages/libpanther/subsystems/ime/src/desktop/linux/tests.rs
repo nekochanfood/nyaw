@@ -35,7 +35,7 @@ impl Drop for Dir {
     }
 }
 
-/// 使い捨ての D-Bus と fcitx5。利用者の fcitx5 と設定には触れない。
+/// 使い捨ての D-Bus と fcitx5。ユーザーの fcitx5 と設定には触れない。
 struct Session {
     fcitx: Option<Killed>,
     address: String,
@@ -141,7 +141,7 @@ impl Session {
     }
 }
 
-/// 文字を受け取るアプリの役。fcitx5 の入力欄を 1 つ持つ。
+/// 文字を受け取るアプリの役。fcitx5 の入力欄を1つ持つ。
 struct App {
     bus: Connection,
     field: OwnedObjectPath,
@@ -288,7 +288,7 @@ fn preedit_and_commit_reach_the_focused_field() {
     drop(desktop);
 }
 
-/// 物理キーボードで打つと、変換中の文字列は消え、アプリに知らされる。入力欄を離れたときは、入力欄が無くなったとだけ知らせる。
+/// 物理キーボードで打つと、変換中の文字列は消え、アプリに通知される。入力欄を離れたときは、入力欄が無くなったとだけ通知する。
 /// 切ったときも残らない。
 #[test]
 #[ignore = "needs fcitx5"]
@@ -301,7 +301,7 @@ fn other_input_and_disconnecting_clear_the_preedit() {
 
     desktop.send(preedit(&[("あ", false)], None));
     assert!(matches!(app.next(), Shown::Preedit(text, _) if !text.is_empty()));
-    // 物理キーボードの a。利用者の入力メソッドは切り替わっていないので、そのままアプリに返る。
+    // 物理キーボードの a。ユーザーの入力メソッドは切り替わっていないので、そのままアプリに返る。
     let used: bool = app
         .call("ProcessKeyEvent", &(0x61u32, 38u32, 0u32, false, 0u32))
         .body()
@@ -333,7 +333,7 @@ fn other_input_and_disconnecting_clear_the_preedit() {
     assert!(!left.into_iter().any(|s| matches!(s, Shown::Commit(_))));
 }
 
-/// 伏せる欄には変換中の文字列を出さず、伏せる欄だと知らせる。
+/// 伏せる欄には変換中の文字列を出さず、伏せる欄だと通知する。
 #[test]
 #[ignore = "needs fcitx5"]
 fn secret_fields_never_show_the_preedit() {
@@ -353,7 +353,7 @@ fn secret_fields_never_show_the_preedit() {
     assert_eq!(app.next(), Shown::Commit("x".into()));
 }
 
-/// 打った字を覚えないよう求める欄は、伏せずに、そうと知らせる。
+/// 打った字を覚えないよう求める欄は、伏せずに、そうと通知する。
 #[test]
 #[ignore = "needs fcitx5"]
 fn private_fields_show_the_preedit() {
@@ -373,11 +373,11 @@ fn private_fields_show_the_preedit() {
     assert!(matches!(app.next(), Shown::Preedit(..)));
 }
 
-/// 内蔵コンポジタの入力欄とそれ以外の入力欄が同時にフォーカスを持っていても、キーの宛先の側にだけ出す。
+/// 内蔵コンポジターの入力欄とそれ以外の入力欄が同時にフォーカスを持っていても、キーの宛先の側にだけ出す。
 #[test]
 #[ignore = "needs fcitx5 and Xvfb"]
 fn the_aim_keeps_text_on_the_side_that_gets_the_keys() {
-    // 利用者の画面と内蔵コンポジタの役の X ディスプレイ。
+    // ユーザーの画面と内蔵コンポジターの役の X ディスプレイ。
     let session = Session::with_display("aim", Some(Session::x_server()));
     let host = session.display.as_ref().unwrap().1.clone();
     let (_server, x11) = Session::x_server();
@@ -414,7 +414,7 @@ fn the_aim_keeps_text_on_the_side_that_gets_the_keys() {
     aim(false);
     other.call("FocusIn", &());
     let first = field(&|_| true);
-    // 後からフォーカスを得た内蔵コンポジタの欄（パスワード）は、宛先になるまで使わない。
+    // 後からフォーカスを得た内蔵コンポジターの欄（パスワード）は、宛先になるまで使わない。
     embedded.call("SetCapability", &(PREEDIT | PASSWORD,));
     embedded.call("FocusIn", &());
     desktop.send(commit("外", first.id));
@@ -426,7 +426,7 @@ fn the_aim_keeps_text_on_the_side_that_gets_the_keys() {
     desktop.send(commit("内", second.id));
     assert_eq!(embedded.next(), Shown::Commit("内".into()));
 
-    // それ以外の欄が後からフォーカスを得ても、宛先が内蔵コンポジタの間は使わない。
+    // それ以外の欄が後からフォーカスを得ても、宛先が内蔵コンポジターの間は使わない。
     other.call("FocusOut", &());
     other.call("FocusIn", &());
     desktop.send(commit("奥", second.id));
@@ -455,7 +455,7 @@ fn the_aim_keeps_text_on_the_side_that_gets_the_keys() {
     assert!(embedded.shown.try_recv().is_err());
 }
 
-/// fcitx5 が動いていないセッションでは、接続を捨てても D-Bus に fcitx5 を起動させない（ibus を使う利用者のセッションで
+/// fcitx5 が動いていないセッションでは、接続を捨てても D-Bus に fcitx5 を起動させない（ibus を使うユーザーのセッションで
 /// 起動すると、ibus の役を引き継いでしまう）。
 #[test]
 #[ignore = "needs dbus-daemon"]
@@ -507,7 +507,7 @@ fn the_app_never_starts_fcitx() {
     assert!(!started.exists(), "fcitx5 was started through D-Bus");
 }
 
-/// fcitx5 が起動し直しても、アドオンは読み込まれたままで、つなぎ直す。
+/// fcitx5 が再起動しても、アドオンは読み込まれたままで、つなぎ直す。
 #[test]
 #[ignore = "needs fcitx5"]
 fn a_restarted_fcitx_is_connected_again() {
@@ -525,7 +525,7 @@ fn a_restarted_fcitx_is_connected_again() {
     assert_eq!(app.next(), Shown::Commit("猫".into()));
 }
 
-/// アドオンは、先に使い始めた接続だけが使える。ほかの接続は、使っている接続が切れるまで使えず、合言葉の無い依頼で入力欄に
+/// アドオンは、先に使い始めた接続だけが使える。ほかの接続は、使っている接続が切れるまで使えず、合言葉の無い要求で入力欄に
 /// 文字を入れられない。
 #[test]
 #[ignore = "needs fcitx5"]
@@ -563,7 +563,7 @@ fn only_the_connection_that_claimed_the_addon_can_use_it() {
         assert!(Instant::now() < deadline, "the addon was never released");
         thread::sleep(Duration::from_millis(20));
     }
-    // 偽の確定は、入力欄に届いていない。
+    // 不正な確定は、入力欄に届いていない。
     while let Ok(shown) = app.shown.try_recv() {
         assert_ne!(shown, Shown::Commit("偽".into()));
     }

@@ -4,7 +4,7 @@ import { useEffect } from "react";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /*
-  ボタンを押した位置から円が広がる波紋。ルートで useRipple() を 1 回呼べば、document への委譲で全ボタンに付く。
+  ボタンを押した位置から円が広がる波紋。ルートで `useRipple()` を1回呼べば、`document` へのイベント委譲で全ボタンに適用される。
   - <button>、role="button"、メニューの項目（role="menuitem*"）、タブ（role="tab"）は自動で対象になる
   - それ以外（リンクなど）に付けるときは data-ripple を付ける。外すときは要素か祖先に data-no-ripple を付ける
   波紋はホストの末尾に差し込んだコンテナの中に描き、角の形に合わせて切り取る。色は文字色（currentColor）。
@@ -92,7 +92,7 @@ export function spawnRipple(host: HTMLElement, x: number, y: number) {
   };
 }
 
-/** 全ボタンに波紋を付ける。ルートから 1 回だけ呼ぶ */
+/** 全ボタンに波紋を付ける。ルートから1回だけ呼ぶ */
 export function useRipple() {
   useEffect(() => {
     // 押している間だけ広げておき、離したら消す。マルチタッチに備えて pointerId ごとに持つ
@@ -111,7 +111,7 @@ export function useRipple() {
     };
     // タッチでスクロールが始まると pointercancel が来るので、それでも消す
     const end = (e: PointerEvent) => release(e.pointerId);
-    // キーボード（Enter・Space）で押したときは位置がないので、中央から出す。ポインタの click は detail が 1 以上
+    // キーボード（Enter・Space）で押したときは座標がないため中央から出す。ポインターの `click` は `detail` が1以上
     const click = (e: MouseEvent) => {
       if (e.detail !== 0 || reducedMotion()) return;
       const host = findHost(e.target);

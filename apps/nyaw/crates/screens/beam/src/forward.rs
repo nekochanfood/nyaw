@@ -1,7 +1,7 @@
-//! ドラッグの表示。GPUI のドラッグ中は空のコンテナで、GPUI がプレビューをマウス位置（= 中心）に重ねて描く。配信の
+//! ドラッグの表示。GPUI のドラッグ中は空のコンテナで、GPUI がプレビューをマウス位置（= 中心）に重ねて描画する。ミラーリングの
 //! ドラッグを面の外へ運んでいる間（`ui::Dragged`）は、指先に選択部分の複製を出す。ゲームへ送るものを
-//! 持っていれば、パネルの中央に文字（項目なら絵）を白で出し、その後ろに黒いやわらかい影を敷く。文字は 1 行で、
-//! 収まらなければ省略する。下に「離して転送」のラベルを添える。表示は取得元の面の外でだけ出し、出入りはフェードする
+//! 持っていれば、パネルの中央に文字（項目なら画像）を白で出し、その後ろに黒いやわらかい影を敷く。文字は1行で、
+//! 収まらなければ省略する。下に「離して転送」のラベルを添える。表示はキャプチャー元の面の外でだけ出し、出入りはフェードする
 //! （フェードアウトの間は、`gestures::GameDrag` が表示の幅を保つ）。
 
 use std::sync::Arc;
@@ -27,22 +27,22 @@ const SHADOW_BLUR: f32 = 40.0;
 const SHADOW_SPREAD: f32 = 8.0;
 /// 選択部分の複製の不透明度。
 const COPY_ALPHA: f32 = 0.8;
-/// 中身の周りの余白（px）。
+/// 内容の周りの余白（px）。
 const PAD: f32 = 14.0;
-/// 運んでいるものの大きさの上限（px）。影のぼかしがパネルに収まる範囲に合わせる。文字は 1 行、絵は縦横に収める。
+/// 運んでいるものの大きさの上限（px）。影のぼかしがパネルに収まる範囲に合わせる。文字は1行、画像は縦横に収める。
 const CONTENT_W: f32 = 264.0;
 const IMAGE_H: f32 = 120.0;
-/// 下のラベルの高さ（px）と、中身との間隔。中身を中央に保つため、上にも同じ高さを空ける。
+/// 下のラベルの高さ（px）と、内容との間隔。内容を中央に保つため、上にも同じ高さを空ける。
 const LABEL_H: f32 = 18.0;
 const LABEL_GAP: f32 = 8.0;
-/// 別の配信へ運ぶ選択部分の複製の文字の幅（px）と、表示する文字数の上限。
+/// 別のミラーリングへ運ぶ選択部分の複製の文字の幅（px）と、表示する文字数の上限。
 const TEXT_WIDTH: f32 = 240.0;
 const TEXT_CHARS: usize = 40;
 
 pub struct DragLayer {
     hand: Hand,
     panel: PanelId,
-    /// 選択部分の絵と、その画像。
+    /// 選択部分の画像と、その `RenderImage`。
     copy: Option<(Arc<Icon>, Arc<RenderImage>)>,
     /// 表示している内容。フェードアウトが終わるまで残す。
     shown: Option<Forwarding>,
@@ -67,7 +67,7 @@ impl DragLayer {
         }
     }
 
-    /// 1 フレーム進める。`wanted` は出したい内容（無ければ消す）。遷移の途中なら `true`（次のフレームも描く）。
+    /// 1フレーム進める。`wanted` は出したい内容（無ければ消す）。遷移の途中なら `true`（次のフレームも描画する）。
     fn step(&mut self, now: Instant, wanted: Option<Forwarding>, animated: bool) -> bool {
         let dt = self
             .last
@@ -101,7 +101,7 @@ impl DragLayer {
     }
 
     fn copy(&mut self, icon: &Arc<Icon>) -> Option<Arc<RenderImage>> {
-        // 大きさ 0 の絵では、縮尺が無限大や NaN になるため出さない。
+        // 大きさ0の画像では、縮尺が無限大や NaN になるため出さない。
         if icon.width == 0 || icon.height == 0 {
             return None;
         }
@@ -117,7 +117,7 @@ impl DragLayer {
     }
 }
 
-/// 持っている文字の見出し。改行と連続する空白は 1 つの空白にし、長ければ省略する。
+/// 持っている文字の見出し。改行と連続する空白は1つの空白にし、長ければ省略する。
 fn snippet(text: &str) -> String {
     let line = text.split_whitespace().collect::<Vec<_>>().join(" ");
     match line.char_indices().nth(TEXT_CHARS) {
@@ -138,7 +138,7 @@ fn shadow(alpha: f32, blur: f32, spread: f32) -> BoxShadow {
 }
 
 impl DragLayer {
-    /// 別の配信へ運ぶ間の表示。選択部分の複製だけを出す。絵は取得元と同じ縮尺（大きければパネルに収める）。絵が無ければ
+    /// 別のミラーリングへ運ぶ間の表示。選択部分の複製だけを出す。画像はキャプチャー元と同じ縮尺（大きければパネルに収める）。画像が無ければ
     /// 文字を出す。
     fn window_copy(&mut self, forwarding: &Forwarding, vis: f32, theme: &Theme) -> Div {
         let copy = forwarding.image.as_ref().and_then(|icon| {
@@ -184,9 +184,9 @@ impl DragLayer {
             .children(copy)
     }
 
-    /// ゲームへ送る間の表示。文字（無ければ運んでいる項目の絵）を、影の上の箱の中央に出し、下にラベルを添える。
+    /// ゲームへ送る間の表示。文字（無ければ運んでいる項目の画像）を、影の上のコンテナの中央に出し、下にラベルを添える。
     fn game_card(&mut self, forwarding: &Forwarding, vis: f32, label: SharedString) -> Div {
-        // 文字は 1 行で、収まらなければ省略する。絵は収まる大きさに合わせる（小さければ拡大する）。
+        // 文字は1行で、収まらなければ省略する。画像は収まる大きさに合わせる（小さければ拡大する）。
         let content = match (&forwarding.text, &forwarding.image) {
             (Some(text), _) => Some(
                 div()
@@ -211,7 +211,7 @@ impl DragLayer {
             }),
             (None, None) => None,
         };
-        // 影は中身（と余白とラベル）の箱に付ける。上に箱の下のラベルと同じ高さを空けて、中身を中央に保つ。
+        // 影は内容（と余白とラベル）のコンテナに付ける。上にコンテナの下のラベルと同じ高さを空けて、内容を中央に保つ。
         div()
             .size_full()
             .flex()
@@ -402,7 +402,7 @@ mod tests {
         }
     }
 
-    /// `text` と `size` の絵を `target` へ運ぶ間の、中身の大きさ（px）。出さなければ `None`。
+    /// `text` と `size` の画像を `target` へ運ぶ間の、内容の大きさ（px）。出さなければ `None`。
     fn drawn(
         target: DropTarget,
         text: Option<&str>,
@@ -435,7 +435,7 @@ mod tests {
         Some((bounds.size.width.into(), bounds.size.height.into()))
     }
 
-    /// 別の配信へ運ぶ絵は、取得元と同じ大きさで出し、パネルに入らないときだけ縮める。絵があれば文字は出さない。
+    /// 別のミラーリングへ運ぶ画像は、キャプチャー元と同じ大きさで出し、パネルに入らないときだけ縮める。画像があれば文字は出さない。
     #[gpui::test]
     fn a_window_copy_keeps_the_size_of_the_source(cx: &mut gpui::TestAppContext) {
         let to = DropTarget::Window;
@@ -446,12 +446,12 @@ mod tests {
         );
         let (width, _) = drawn(to, Some(&"long text ".repeat(20)), None, cx).unwrap();
         assert!(width <= TEXT_WIDTH + 2.0 * spacing::MD, "{width}");
-        // 出せない絵なら、文字で代える。
+        // 出せない画像なら、文字で代える。
         assert!(drawn(to, Some("text"), Some((0, 0)), cx).is_some());
         assert_eq!(drawn(to, None, None, cx), None);
     }
 
-    /// ゲームへ送る絵は、縦横の上限に収まる大きさへ合わせる（小さければ拡大する）。文字があれば文字を優先する。
+    /// ゲームへ送る画像は、縦横の上限に収まる大きさへ合わせる（小さければ拡大する）。文字があれば文字を優先する。
     #[gpui::test]
     fn a_game_card_fits_the_picture_and_prefers_text(cx: &mut gpui::TestAppContext) {
         let to = DropTarget::Game;

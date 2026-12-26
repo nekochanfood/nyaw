@@ -1,9 +1,9 @@
-//! Layer 6 画面: 常駐パネル「wrist」。利き手の反対（既定は左）の手首に腕時計のようにアタッチする（ダッシュボード表示中のみ
+//! Layer 6画面: 常駐パネル「`wrist`」。利き手の反対（既定は左）の手首に手首の時計のようにアタッチする（ダッシュボード表示中のみ
 //! グラブして、手から [`REACH`] 以内に再配置・リサイズ可能。リリースすると設定に保存し、次回起動でも同一位置・同一サイズでアタッチする。
 //! グラブしたままダッシュボードが非表示になれば元に戻る）。丸い文字盤に日付・時刻を表示する（デザインは設定の `wrist_design`。[`face`]）。
 //! 利き手の設定が変更されれば、自動で反対の手首へ再アタッチする。
-//! 見ていない間（[`kernel::PanelStatus::gazed`] でも、掴んでも指してもいない間）は常時表示（AOD）の暗い文字盤にし、
-//! 分が変わるときだけ描き直す。見ると、デザインごとの動きで通常の表示に戻る。
+//! 見ていない間（[`kernel::PanelStatus::gazed`] でも、グラブもポインティングもしていない間）は常時表示（AOD）の暗い文字盤にし、
+//! 分が変わるときだけ再描画する。見ると、デザインごとの動きで通常の表示に戻る。
 //! ほかの機能が登録した画面（[`ui::WristScreen`]）があれば、文字盤の隣に並べ、左右のスワイプで切り替える（端はつながって
 //! 回る）。目を離して [`RETURN_AFTER`] たったとき、フォーカスモードに入ったときは、文字盤に戻す。
 
@@ -24,16 +24,16 @@ use kernel::{PanelCommand, PanelId, Settings};
 use preferences::{Preference, Preferences};
 use ui::{PanelControl, PanelSpec};
 
-/// `hand` の手首に巻いた腕時計の相対姿勢（コントローラの tip の座標系。-Z が前・+Y が天面（親指の側））。
+/// `hand` の手首に巻いた手首の時計の相対姿勢（コントローラーの tip の座標系。-Z が前・+Y が天面（親指の側））。
 /// 手首の関節（tip から [`kernel::vr::GRIP_FROM_WRIST`] の逆）から腕側へ 3cm・手の甲の側（握った手の外側。左手は -X、
-/// 右手は +X）へ [`LIFT`]。文字盤の表は手の甲の外、12 時は小指の側を向き、3 時は左手なら指先・右手なら肘の側（本物の
-/// 腕時計と同じ）。腕を胸の前で横にして手の甲を顔へ向けると正立して読める。骨格だけの手も、取り付け先の姿勢
-/// （`HandSkeleton::grip`）が握ったコントローラの tip に当たるので、同じ値で手首に来る。
+/// 右手は +X）へ [`LIFT`]。文字盤の表は手の甲の外、12時は小指の側を向き、3時は左手なら指先・右手なら肘の側（本物の
+/// 腕時計と同じ）。腕を胸の前で横にして手の甲を顔へ向けると正立して読める。骨格だけの手も、アタッチ先の姿勢
+/// （`HandSkeleton::grip`）が握ったコントローラーの tip に当たるので、同じ値で手首に来る。
 pub fn watch_offset(hand: Hand) -> Pose {
     let side = if hand == Hand::Left { -1.0 } else { 1.0 };
     Pose::new(
         -kernel::vr::GRIP_FROM_WRIST + Vec3::new(side * LIFT, 0.0, 0.03),
-        // 左手は (1, 0, -1) 軸の半回転（右手はその鏡写し）: 3 時 → -Z、12 時 → -Y、表 → -X。
+        // 左手は (1, 0, -1) 軸の半回転（右手はその鏡写し）: 3時 → -Z、12時 → -Y、表 → -X。
         Quat::from_xyzw(FRAC_1_SQRT_2, 0.0, side * FRAC_1_SQRT_2, 0.0),
     )
 }
@@ -47,7 +47,7 @@ pub fn offset(hand: Hand, preferences: &Preferences) -> Pose {
 }
 
 /// 左手首での姿勢を `hand` の手首での姿勢にする（右手首は X を裏返した鏡写し。[`watch_offset`] の左右と同じ）。
-/// 鏡写しは 2 回で元に戻るので、`hand` の手首での姿勢を左手首での値に直すのにも使う。
+/// 鏡写しは2回で元に戻るので、`hand` の手首での姿勢を左手首での値に直すのにも使う。
 fn mirror(pose: Pose, hand: Hand) -> Pose {
     if hand == Hand::Left {
         return pose;
@@ -60,11 +60,11 @@ fn mirror(pose: Pose, hand: Hand) -> Pose {
 }
 
 /// 手首関節から文字盤までの高さ（手の甲側。m）。実物の腕時計なら 3.5cm 程度だが、手の甲側まで回る
-/// コントローラ（Index のストラップなど）の描画に文字盤がめり込むため、そこから 2cm 浮かせて 5.5cm。
+/// コントローラー（Index のストラップなど）の描画に文字盤がめり込むため、そこから 2cm 浮かせて 5.5cm。
 // ponytail: 機種を問わない目分量。めり込む機種や浮きすぎて見える機種があれば、この値（か機種ごとの値）で合わせる。
 const LIFT: f32 = 0.055;
 
-/// ダッシュボード表示中にグラブして再配置可能な範囲（アタッチ先の手のコントローラから m）。手の甲・前腕・手の周囲に到達する。
+/// ダッシュボード表示中にグラブして再配置可能な範囲（アタッチ先の手のコントローラーから m）。手の甲・前腕・手の周囲に到達する。
 pub const REACH: f32 = 0.3;
 
 /// アタッチ先の手をトラッキングできない間（起動直後・novr のエミュレーター）の配置位置。表示時の頭部から見て左下 0.4m
@@ -98,7 +98,7 @@ pub fn spec_with<V: Render>(
         .reach(REACH)
         .without_grab_face_hmd()
         .without_nav_bar()
-        // 小さく高精細なパネルなので、LOD の距離（密度で換算）は実際の 4 倍になり、腕の長さの 0.5m でも解像度が下がる
+        // 小さく高精細なパネルなので、LOD の距離（密度で換算）は実際の4倍になり、腕の長さの 0.5m でも解像度が下がる
         // （`kernel.lod_quality` が Mid のとき）。手首の時計はいつも読めるよう、距離で解像度を下げない。
         .full_detail()
 }
@@ -113,13 +113,13 @@ pub struct Wrist {
     panel: PanelId,
     /// 付いている手首（利き手の反対。設定が変われば自分で付け替える）。
     hand: Hand,
-    /// 前回見たときに掴まれていたか（離した瞬間に置き場所を覚える）。
+    /// 前回見たときにグラブされていたか（離した瞬間に配置位置を保持する）。
     grabbed: bool,
-    /// 通常の表示へどこまで移ったか（0 が AOD、1 が通常。[`face::Awake::at`]）。
+    /// 通常の表示へどこまで移ったか（0が AOD、1が通常。[`face::Awake::at`]）。
     awake: Transition,
     /// 今の移り変わりを、通常の表示から始めたか（[`face::Awake::leaving`]）。
     leaving: bool,
-    /// 最後に時刻で描き直した時の、0 時からの分。AOD では、これが変わるまで描き直さない。
+    /// 最後に時刻で再描画した時の、0時からの分。AOD では、これが変わるまで再描画しない。
     minute: u32,
     /// 出している画面（[`ui::WristScreen::id`]）。文字盤なら `None`。
     screen: Option<&'static str>,
@@ -167,8 +167,8 @@ impl Wrist {
         })
         .detach();
         cx.set_global(FACE_PREVIEW);
-        // 選んだプラグインの文字盤のプラグインが止まったり戻ったりしたら、AOD の間でも分を待たずに描き直す。描いている最中にも
-        // 呼ばれるので、描き終えてから頼む。
+        // 選んだプラグインの文字盤のプラグインが止まったり戻ったりしたら、AOD の間でも分を待たずに再描画する。描いている最中にも
+        // 呼ばれるので、描画し終えてから要求する。
         let this = cx.weak_entity();
         plugins::on_faces_changed(cx, move |cx| {
             let this = this.clone();
@@ -204,7 +204,7 @@ impl Wrist {
         }
     }
 
-    /// 毎秒の時刻の更新。描き直すなら `true`: 通常の表示（と移っている途中）は毎秒、AOD は分が変わったときだけ。
+    /// 毎秒の時刻の更新。再描画するなら `true`: 通常の表示（と移っている途中）は毎秒、AOD は分が変わったときだけ。
     fn tick(&mut self, now: chrono::DateTime<chrono::Local>) -> bool {
         let minute = now.hour() * 60 + now.minute();
         let changed = std::mem::replace(&mut self.minute, minute) != minute;
@@ -354,7 +354,7 @@ impl Render for Wrist {
                 .child(dots)
                 .into_any_element()
         };
-        // 腕時計の文字盤: 丸いカード 1 枚がパネル全体（地は敷かない）。中身は選んだデザインと、登録された画面。
+        // 手首の時計の文字盤: 丸いカード1枚がパネル全体（背景は敷かない）。内容は選んだデザインと、登録された画面。
         components::card_panel(&theme)
             .rounded(px(radius::FULL))
             // 腕時計の文字盤は正円。全域のスーパーエリプスからは外す。
@@ -363,7 +363,7 @@ impl Render for Wrist {
     }
 }
 
-/// 画面を文字盤の幅ずつ離して、横 1 列に並べる。
+/// 画面を文字盤の幅ずつ離して、横1列に並べる。
 fn side_by_side() -> components::Shape {
     const D: f32 = face::BASE;
     components::Shape::new(D, D, 1.0, |d| components::Place {
@@ -375,7 +375,7 @@ fn side_by_side() -> components::Shape {
     })
 }
 
-/// 中身を文字盤の円に切り抜く（切り替えの途中の画面が、円の外に出ないように）。
+/// 内容を文字盤の円にクリッピングする（切り替えの途中の画面が、円の外に出ないように）。
 fn round(content: AnyElement) -> Div {
     div()
         .relative()
@@ -418,7 +418,7 @@ mod tests {
         assert_eq!(set(DominantHand::Right), [attach(Hand::Left)]);
     }
 
-    /// 掴んで離した瞬間だけ、置き直した姿勢と大きさの倍率を設定に書き戻す。右手首では左手首での値（鏡写し）に直して覚える。
+    /// グラブして離した瞬間だけ、再配置した姿勢と大きさの倍率を設定に書き戻す。右手首では左手首での値（鏡写し）に直して保持する。
     #[gpui::test]
     fn remembers_the_placement_when_released(cx: &mut TestAppContext) {
         let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
@@ -453,7 +453,7 @@ mod tests {
         assert_eq!(saved(grab(false, cx)), mirror(placed, Hand::Right));
     }
 
-    /// 覚えた姿勢が無ければ既定の腕時計の所。あれば左手首ではそのまま、右手首では鏡写しで付ける。
+    /// 保持した姿勢が無ければ既定の手首の時計の位置。あれば左手首ではそのまま、右手首では鏡写しでアタッチする。
     #[test]
     fn the_saved_offset_is_mirrored_onto_the_right_wrist() {
         let eq = |a: Pose, b: Pose| {
@@ -467,7 +467,7 @@ mod tests {
         for hand in [Hand::Left, Hand::Right] {
             assert_eq!(offset(hand, &saved), watch_offset(hand));
         }
-        // 既定の左右も鏡写しどうし（覚えた値を左手首での値にそろえても、既定の所は変わらない）。
+        // 既定の左右も鏡写しどうし（保持した値を左手首での値に同期しても、既定の位置は変わらない）。
         eq(
             mirror(watch_offset(Hand::Left), Hand::Right),
             watch_offset(Hand::Right),
@@ -481,8 +481,8 @@ mod tests {
     }
 
     /// 腕時計を見る姿勢（腕を胸の前で横にし、手の甲を上の顔へ向ける）で、時計は手首の甲の側・腕寄りにあり、表が上を向き、
-    /// 12 時が向こう・3 時が右で正立して読める。骨格だけの手の取り付け先（`grip`）は握ったコントローラの tip に当たるので、
-    /// コントローラの手首も同じく確かめている。
+    /// 12時が向こう・3時が右で正立して読める。骨格だけの手のアタッチ先（`grip`）は握ったコントローラーの tip に当たるので、
+    /// コントローラーの手首も同じく確認している。
     #[test]
     fn the_watch_reads_upright_on_the_back_of_the_wrist() {
         use kernel::vr::{FingerTracking, HandSkeleton, JOINT_COUNT, WRIST};
@@ -570,7 +570,7 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
-    /// 見ている・掴んでいる・指している間だけ通常の表示へ、ほかは AOD へ、動きを付けて移る。動いている間は毎フレーム描き直す。
+    /// 見ている・グラブしている・指している間だけ通常の表示へ、ほかは AOD へ、動きを付けて移る。動いている間は毎フレーム再描画する。
     #[gpui::test]
     fn wakes_while_looked_at_and_fades_back_to_aod(cx: &mut TestAppContext) {
         let (view, cx) = cx.add_window_view(|_, cx| wrist(cx));
@@ -636,7 +636,7 @@ mod tests {
         }
     }
 
-    /// AOD の間は分が変わったときだけ描き直す（通常の表示は毎秒）。
+    /// AOD の間は分が変わったときだけ再描画する（通常の表示は毎秒）。
     #[gpui::test]
     fn aod_redraws_only_when_the_minute_changes(cx: &mut TestAppContext) {
         use chrono::TimeZone;

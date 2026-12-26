@@ -1,4 +1,4 @@
-//! アップデート（一般カテゴリの `settings-update` から開く詳細画面）: 現在バージョンと確認状態、チャンネル（安定版 / ナイトリー）、
+//! アップデート（一般カテゴリーの `settings-update` から開く詳細画面）: 現在バージョンと確認状態、チャンネル（安定版 / ナイトリー）、
 //! 新リリースがあればバージョン・アップデートボタン・リリースノート（Markdown）を表示する。
 //! 確認・ダウンロード・インストールは `updater` クレートに委譲する。自動インストールは行わず、ユーザー操作時のみ実行する。
 
@@ -46,9 +46,9 @@ pub(crate) fn page(
     body(theme, s.panel, channel, window, cx)
 }
 
-/// アップデートする。適用すると nyaw は再起動するので、nyaw の中のコンポジタで他のアプリが動いていれば、先に終了
+/// アップデートする。適用すると nyaw は再起動するので、nyaw の中のコンポジターで他のアプリが動いていれば、先に終了
 /// ダイアログで確認し、すべて終了してから始める。
-// ponytail: ダウンロードの間に起動したアプリは、確認せずに nyaw の終了の処理（閉じるよう頼み、SIGTERM）で終わる。
+// ponytail: ダウンロードの間に起動したアプリは、確認せずに nyaw の終了の処理（閉じるよう要求し、SIGTERM）で終わる。
 fn install(panel: PanelId, window: &mut Window, cx: &mut App) {
     if ui::apps::running(cx).is_empty() {
         updater::install(cx);

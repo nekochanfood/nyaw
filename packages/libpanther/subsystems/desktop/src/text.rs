@@ -180,8 +180,8 @@ mod tests {
         assert_eq!(long.chars().count(), MAX_CHARS);
     }
 
-    /// 実機: Xwayland に `xterm`（入力を 1 バイトずつそのまま書き出す状態）を立ち上げ、`type_text` で送った文字が、そのまま届くか。
-    /// ゲームの代わりに X11 のウィンドウを送り先にして、前面にする手順（KWin、sway）から XTest での入力までを通す。
+    /// 実機: Xwayland に `xterm`（入力を1バイトずつそのまま書き出す状態）を立ち上げ、`type_text` で送った文字がそのまま届くか。
+    /// ゲームの代わりに X11 のウィンドウを送信先にして、前面化の手順（KWin、sway）から XTest での入力までを通す。
     /// デスクトップのウィンドウを前面にし、キー入力を送るので、操作中には実行しない。
     /// `cargo test -p desktop --lib live_typing -- --ignored --nocapture --test-threads=1`
     #[cfg(target_os = "linux")]
@@ -325,7 +325,7 @@ mod tests {
                 .then(|| String::from_utf8_lossy(&output.stdout).into_owned())
         }
 
-        /// 貼り付けで送っても、クリップボードは元の中身に戻り、履歴にも残らない。
+        /// 貼り付けで送っても、クリップボードは元の内容に戻り、履歴にも残らない。
         #[test]
         #[ignore = "manual: needs a desktop session with Xwayland or X11, and xterm"]
         fn the_clipboard_is_restored_and_not_recorded() {
@@ -345,7 +345,7 @@ mod tests {
             }
         }
 
-        /// Wayland のクリップボードの中身を、形式ごとに設定する（空なら消す）。
+        /// Wayland のクリップボードの内容を形式ごとに設定する（空なら消す）。
         fn set_clipboard(contents: &[(&str, &[u8])]) {
             use wl_clipboard_rs::copy::{
                 ClipboardType, MimeSource, MimeType, Options, Seat, Source, clear,
@@ -364,7 +364,7 @@ mod tests {
             Options::new().copy_multi(sources).unwrap();
         }
 
-        /// Wayland のクリップボードの中身（形式、バイト列）を、形式の順に返す。履歴に残さない指定は除く。
+        /// Wayland のクリップボードの内容（形式、バイト列）を形式の順に返す。履歴に残さない指定は除く。
         fn clipboard() -> Vec<(String, Vec<u8>)> {
             use std::io::Read;
             use wl_clipboard_rs::paste::{
@@ -392,7 +392,7 @@ mod tests {
             all
         }
 
-        /// 貼り付けで送っても、元のクリップボードは、形式ごとに元の中身へ戻る（空、HTML つきの文字、画像）。
+        /// 貼り付けで送っても、元のクリップボードは形式ごとに元の内容へ戻る（空、HTML つきの文字、画像）。
         #[test]
         #[ignore = "manual: needs a Wayland session with data-control, and xterm"]
         fn the_clipboard_is_restored_in_every_shape() {
@@ -415,7 +415,7 @@ mod tests {
             ];
             for (index, (name, contents)) in shapes.iter().enumerate() {
                 set_clipboard(contents);
-                // 空は、空の文字に戻る（消さない）ので、中身のある形式だけを比べる。
+                // 空は空の文字に戻る（消さない）ので、内容のある形式だけを比較する。
                 let filled = || -> Vec<_> {
                     clipboard()
                         .into_iter()
@@ -426,13 +426,13 @@ mod tests {
                 let (result, received) = deliver("日本語 and ascii", &format!("shape{index}"));
                 assert!(result.is_ok(), "{name}: {result:?}");
                 assert_eq!(received, one_line("日本語 and ascii").as_bytes(), "{name}");
-                // コンポジタと Xwayland が、戻した中身を反映するまで待つ。
+                // コンポジターと Xwayland が復元後の内容を反映するまで待つ。
                 let since = Instant::now();
                 while filled() != before && since.elapsed() < Duration::from_secs(3) {
                     std::thread::sleep(Duration::from_millis(100));
                 }
                 let after = filled();
-                // KDE の Klipper は、クリップボードが空になると、直前の中身を戻す（履歴に残さない指定の中身も）。
+                // KDE の Klipper は、クリップボードが空になると直前の内容を戻す（履歴に残さない指定の内容も）。
                 // 空だった場合は、空のままか、借りた文字が残ることを許す。
                 let klipper = *name == "empty"
                     && after

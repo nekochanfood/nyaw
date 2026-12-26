@@ -2,7 +2,7 @@
 
 use super::*;
 
-/// ツールチップ方向切替の閾値: 頭から見た手の方向がパネル上下へ水平からこの値（sin。約 12°）を超えると切り替わる。
+/// ツールチップ方向切替の閾値: 頭から見た手の方向がパネル上下へ水平からこの値（sin。約12°）を超えると切り替わる。
 /// ヒステリシス帯域内は前の方向を維持（水平付近での往復を防止）。
 // ponytail: 固定の閾値。切り替わりが敏感・鈍ければここを調整する。
 const ANCHOR_BAND: f32 = 0.2;
@@ -65,7 +65,7 @@ pub(crate) fn smoothing(dt: f32) -> f32 {
     1.0 - (1.0 - SMOOTH).powf(dt / TICK_MIN)
 }
 
-/// パネル面の縁とクアッドの縁の間隔（m。[`PanelMetrics::margin`]）。キャプチャ中は全面に描画するため 0。
+/// パネル平面の縁とクアッドの縁の間隔（m。[`PanelMetrics::margin`]）。キャプチャー中は全面に描画するため0。
 pub(crate) fn face_margin(p: &Panel) -> f32 {
     if p.capture {
         0.0
@@ -81,8 +81,8 @@ pub fn facing(at: Vec3, eye: Vec3, up: Vec3) -> Option<Quat> {
     Some(Quat::from_mat3(&Mat3::from_cols(x, z.cross(x), z)))
 }
 
-/// レイ（aim の前方）とパネル表面（+Z 側）の交差判定。ヒットピクセルとレイ上の距離を返す。裏面と、何も描いていない上端の
-/// 空き（[`Panel::open_top`]）と、丸いパネルの内接円の外（[`Panel::round`]）にはヒットしない。
+/// レイ（`aim` の前方）とパネル表面（`+Z` 側）の交差判定。交点ピクセルとレイ上の距離を返す。裏面と、未描画の上端の
+/// 余白（[`Panel::open_top`]）と、丸いパネルの内接円の外（[`Panel::round`]）には交差しない。
 pub(crate) fn hit_test(p: &Panel, aim: &Pose) -> Option<(Vec2, f32)> {
     if aim.forward().dot(p.pose.orientation * Vec3::Z) >= 0.0 {
         return None;

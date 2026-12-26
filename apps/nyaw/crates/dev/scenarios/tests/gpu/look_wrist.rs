@@ -1,4 +1,4 @@
-//! 見た目の確認用: 手首の時計の再生中の画面、文字盤へ切り替える途中、画面が 5 枚と 30 枚のときのページの点、AOD へ移る途中を実 GPU で描画し、
+//! 見た目の確認用: 手首の時計の再生中の画面、文字盤へ切り替える途中、画面が5枚と30枚のときのページの点、AOD へ移る途中を実 GPU で描画し、
 //! `target/tmp/look-wrist-<名前>.bmp` に書き出す。切り替えの途中の針や目盛りが、円の外にはみ出さないことを検査する。
 
 use std::{cell::RefCell, rc::Rc, sync::Arc, time::Duration};
@@ -12,7 +12,7 @@ use ui::{PanelControl, capture, open_panel_window};
 
 const PX: (u32, u32) = (448, 448);
 
-/// 撮る 1 枚: 名前、送る入力（種類と x）、見ているかの切り替え、撮るまで待つ長さ（ms）。
+/// 撮る1枚: 名前、送る入力（種類と x）、見ているかの切り替え、撮るまで待つ再生時間（ms）。
 type Step = (
     &'static str,
     &'static [(&'static str, f32)],

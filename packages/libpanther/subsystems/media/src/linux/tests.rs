@@ -1,4 +1,4 @@
-//! テスト専用の D-Bus（`dbus-daemon`）に模擬プレイヤーを立て、実際の利用者のプレイヤーに影響を与えずに検証する。
+//! テスト専用の D-Bus（`dbus-daemon`）に模擬プレイヤーを立て、実際のユーザーのプレイヤーに影響を与えずに検証する。
 
 use std::{
     io::{BufRead, BufReader},
@@ -481,7 +481,7 @@ fn the_worker_shows_the_player_and_forwards_commands() {
     wait(&|now| !now.playing);
     assert_eq!(player.calls(), ["PlayPause"]);
 
-    // ジャケットは、曲の情報が同じでも URL が変われば読み直す。
+    // ジャケットは、曲の情報が同じでも URL が変われば再読み込みする。
     player.edit(|m| m.set("mpris:artUrl", "http://example.invalid/art.png"));
     wait(&|now| now.art.is_none());
     drop(player);

@@ -13,7 +13,7 @@ const VIEW_M: f32 = 0.25;
 /// 関節ギズモの軸の長さ（m）。
 const AXIS_M: f32 = 0.012;
 const HAND_PX: f32 = 360.0;
-/// 画面のサイズ（m）と解像度（px）。手の描画 2 つと判定表示を収容する。
+/// 画面のサイズ（m）と解像度（px）。手の描画2つと判定表示を収容する。
 pub const SKELETON_SIZE: Vec2 = Vec2::new(1.1, 1.08);
 pub const SKELETON_PX: (u32, u32) = (1100, 1080);
 /// チューニング画面のサイズ（m）と解像度（px）。
@@ -48,7 +48,7 @@ const CLICK_IDS: [&str; 2] = ["hand-click-left", "hand-click-right"];
 const GRAB_IDS: [&str; 2] = ["hand-grab-left", "hand-grab-right"];
 const SHORTCUT_IDS: [&str; 2] = ["hand-shortcut-left", "hand-shortcut-right"];
 
-/// 親指先端と他の指先端（[`TIPS`] の 1〜4 番目）がピンチ状態かを判定する。
+/// 親指先端と他の指先端（[`TIPS`] の1〜4番目）がピンチ状態かを判定する。
 pub fn pinches(skeleton: &HandSkeleton) -> [bool; 4] {
     std::array::from_fn(|i| skeleton.pinch_distance(TIPS[i + 1]) < PINCH_DISTANCE)
 }
@@ -84,9 +84,9 @@ fn hand_state(cx: &App, hand: Hand) -> Option<ControllerState> {
         .copied()
 }
 
-/// スケルタル入力のテスト画面（`skeleton-test`）。左右の手（`skeleton-left` / `skeleton-right`）の関節を、
+/// ハンドトラッキング入力のテスト画面（`skeleton-test`）。左右の手（`skeleton-left` / `skeleton-right`）の関節を、
 /// HMD 視点で手のひら中心に描画する。関節ごとに方向ギズモ（X: 赤、Y: 緑、Z: 青）、骨は親関節への線で表現する。
-/// 手ごとに操作判定を表示: 入力ソース（`input-source-*`: 骨格のみ / コントローラ / なし）、クリック / グラブ / ショートカット
+/// 手ごとに操作判定を表示: 入力ソース（`input-source-*`: 骨格のみ / コントローラー / なし）、クリック / グラブ / ショートカット
 /// （`hand-click-*` / `hand-grab-*` / `hand-shortcut-*`: 有効中はハイライトし、判定に使用した強度を表示）、
 /// 手のひら / 手の甲の向き（`facing-*`）、指別ピンチ（`pinch-{left,right}-{index,middle,ring,little}`）、
 /// ダッシュボード開閉回数（`double-press-count`: X ボタンのダブルプレスおよび手の長押し）。しきい値は `hand-tuning` で開く [`HandTuningTest`] で調整する。
@@ -149,7 +149,7 @@ impl Render for SkeletonTest {
                     };
                     indicator(&theme, ids[side], label, on)
                 });
-            // 入力ソースと骨格のフィンガートラッキング精度（完全であれば、コントローラとして検出されていても骨格で操作する）。
+            // 入力ソースと骨格のフィンガートラッキング精度（完全であれば、コントローラーとして検出されていても骨格で操作する）。
             let tracking = i18n::t(
                 cx,
                 match skeleton.map(|s| s.tracking) {
@@ -173,7 +173,7 @@ impl Render for SkeletonTest {
                 ),
                 metrics.is_some(),
             );
-            // 強度は判定に使用した値。押下しきい値は [`PRESS`]（60%）。コントローラ・手が存在しなければ状態のみ表示。
+            // 強度は判定に使用した値。押下しきい値は [`PRESS`]（60%）。コントローラー・手が存在しなければ状態のみ表示。
             let strength = |key: &str, v: Option<f32>, on: bool, id: &'static str| {
                 let v = v.map_or_else(|| "-".into(), percent);
                 indicator(
@@ -335,7 +335,7 @@ impl Render for SkeletonTest {
 
 /// 骨格のみの手入力のチューニング画面（`hand-tuning`）。スライダー操作が即座に反映され、設定ファイルの `[input.hand]` に永続化される
 /// （`Setting::Hand`）。`tune-pinch`（クリック距離）・`tune-little`（ショートカット距離）・`tune-grip`（グリップ角度）・
-/// `tune-palm`（手のひら判定角度）・`tune-smoothing`（レーザーブレ抑制）・`tune-click`（クリック時の安定化）・`tune-hold`（クリック中のポインタ固定範囲）。`tune-reset` でデフォルトに復帰する。
+/// `tune-palm`（手のひら判定角度）・`tune-smoothing`（レーザーブレ抑制）・`tune-click`（クリック時の安定化）・`tune-hold`（クリック中のポインター固定範囲）。`tune-reset` で既定値に復帰する。
 pub struct HandTuningTest {}
 
 impl HandTuningTest {
@@ -348,7 +348,7 @@ impl Render for HandTuningTest {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         let now = settings(cx).hand;
-        // 値と範囲から、ラベル・スライダー・設定更新を 1 つの項目にまとめる。
+        // 値と範囲から、ラベル・スライダー・設定更新を1つの項目にまとめる。
         let item = |id: &'static str,
                     label: SharedString,
                     v: f32,
@@ -546,7 +546,7 @@ mod tests {
             ..c
         };
         assert_eq!(lit_fingers(&s, Some(&c)), [true, false, false, false, true]);
-        // 骨格データはあるがコントローラで操作している場合: ピンチ中の指（全関節が同一位置のため全指）。
+        // 骨格データはあるがコントローラーで操作している場合: ピンチ中の指（全関節が同一位置のため全指）。
         assert_eq!(lit_fingers(&s, None), [true; 5]);
     }
 }

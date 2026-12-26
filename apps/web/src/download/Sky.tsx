@@ -23,7 +23,7 @@ export function Sky({ seed }: { seed: number }) {
       (item) => item.getClientRects().length,
     );
     const count = items.length / 2;
-    // 2 周分の順番をそろえ、個数にかかわらず最後の 1 個を 560ms 後に出す。
+    // 2周分の順番を揃え、個数にかかわらず最後の1個を560ms 後に表示する。
     const interval = 560 / Math.max(1, count - 1);
     const enter = animate(items, {
       autoplay: false,
@@ -44,7 +44,7 @@ export function Sky({ seed }: { seed: number }) {
     };
   }, []);
 
-  // loader の種から同じ並びを復元し、描き直しても形を変えない。
+  // loader のシードから同じ配置を復元し、再描画しても形状を変えない。
   const random = utils.createSeededRandom(seed);
   const cloudShapes = clouds.map(([x, y, w]) => {
     const left = random(18, 26);

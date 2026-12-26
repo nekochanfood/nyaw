@@ -50,7 +50,7 @@ hyprland)
   work=$(mktemp -d)
   trap 'rm -rf "$work"' EXIT
   nested "hyprctl dispatch 'hl.dsp.exit()'" >"$work/test.sh"
-  # 画面の無い出力の名前は WAYLAND-1。スケール 1 にしないと、出力の大きさと座標がずれる。
+  # 画面の無い出力の名前は `WAYLAND-1`。スケール1にしないと、出力の大きさと座標に誤差が出る。
   cat >"$work/hyprland.lua" <<CONFIG
 hl.monitor({ output = "WAYLAND-1", mode = "1280x720", position = "0x0", scale = 1 })
 hl.on("hyprland.start", function()
@@ -58,7 +58,7 @@ hl.on("hyprland.start", function()
 end)
 CONFIG
   # Wayland のセッションの中ではネストし、そうでなければ画面の無いモードで起動する。ネストした Hyprland の
-  # Xwayland は、GPU のバッファを渡すと落ちる（wl_surface.attach の引数の誤り）ので、glamor を使わせない。
+  # Xwayland は、GPU のバッファーを渡すと落ちる（`wl_surface.attach` の引数の誤り）ので、glamor を使わせない。
   headless=()
   [ -n "${WAYLAND_DISPLAY-}" ] || headless=(AQ_BACKEND=headless)
   env -u DISPLAY -u SWAYSOCK "${headless[@]}" XWAYLAND_NO_GLAMOR=1 \

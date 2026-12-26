@@ -1,4 +1,4 @@
-//! カタログ: design の全要素（色の段・役割・定数・文字・アイコン・部品・動き）を 1 画面で確認するデバッグ用ビュー。
+//! カタログ: `design` の全要素（色の段・役割・定数・文字・アイコン・コンポーネント・アニメーション）を1画面で確認するデバッグ用ビュー。
 //! `cargo run -p design --example catalog` で単独ウィンドウとして起動する。画面側（VR パネル）にも配置可能。
 //! 右上のスイッチでライト / ダークテーマを切り替える。
 
@@ -24,7 +24,7 @@ pub struct Catalog {
     slider: f32,
     toggle: bool,
     clicks: usize,
-    /// アニメーションの見本（再生済みのもの）。
+    /// アニメーションのプレビュー（再生済みのもの）。
     motions: Vec<(Motion, Animation)>,
     last: Option<Instant>,
 }
@@ -33,7 +33,7 @@ impl Default for Catalog {
     fn default() -> Self {
         Self {
             mode: Mode::Dark,
-            // 未描画の節は高さ 0 として扱われ、スクロールバーの長さが不正確になるため、初回に全節を測定する。
+            // 未描画の節は高さ0として扱われ、スクロールバーの長さが不正確になるため、初回に全節を計測する。
             page: ListState::new(SECTIONS, ListAlignment::Top, px(0.0)).measure_all(),
             scroll: ScrollHandle::new(),
             slider: 0.5,
@@ -54,7 +54,7 @@ fn hex(c: u32) -> String {
     format!("#{c:08x}")
 }
 
-/// 見出しと中身を 1 枚のカードにまとめた節。
+/// 見出しとコンテンツを1枚のカードにまとめた節。
 fn section(t: &Theme, title: &str, body: Div) -> Div {
     div()
         .flex()
@@ -80,7 +80,7 @@ fn caption(t: &Theme, s: impl Into<SharedString>) -> Div {
         .child(s.into())
 }
 
-/// 色見本 1 枚（名前と 16 進表記付き）。
+/// 色スウォッチ1枚（名前と16進表記付き）。
 fn swatch(t: &Theme, name: &str, c: u32) -> Div {
     div()
         .flex()
@@ -103,7 +103,7 @@ fn wrap() -> Div {
     div().flex().flex_wrap().gap(px(spacing::MD))
 }
 
-/// `scale::<mode>` の 3 スケール × 12 段。
+/// `scale::<mode>` の3スケール × 12段。
 macro_rules! scales {
     ($m:ident) => {{
         use scale::$m::*;
@@ -389,7 +389,7 @@ fn scroll_demo(t: &Theme, handle: &ScrollHandle) -> Div {
         .rounded(px(radius::MD))
         .bg(rgba(t.control))
         .child(
-            // ページ内の入れ子スクロール: ポインタが触れている内側のみスクロールする。
+            // ページ内の入れ子スクロール: ポインターが触れている内側のみスクロールする。
             components::claim_scroll(
                 components::free_scroll(div().id("cat-scroll"))
                     .size_full()

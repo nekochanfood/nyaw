@@ -1,4 +1,4 @@
-//! キー 1 つの刻印を描く。置き方は [`legend::decorate`] が決め、ここはそのとおりに描く。
+//! キー1つのキーラベルを描く。置き方は [`legend::decorate`] が決め、ここはそのとおりに描画する。
 use super::{
     ime::Sign,
     legend::{self, Mark, Placed},
@@ -84,7 +84,7 @@ pub(super) fn key_legend(
             // 字はまとめて、入れ替えの動きを通して描く。
             Mark::Text { .. } => {}
             Mark::Dot { lit } => {
-                // 消灯中の点は、ふだんはキーボードの地の色、反転したキーでは薄い刻印の色。
+                // 消灯中の点は、通常はキーボードの背景色、反転したキーでは薄いキーラベルの色。
                 let (background, off) = if toggled {
                     let background = toggled_color(&original);
                     (
@@ -153,7 +153,7 @@ fn icon_mark(
     } else {
         (design::Weight::Regular, theme.neutral_text_low)
     };
-    // テストが描いた太さを確かめられるよう、名前は描く太さから付ける。
+    // テストが描画した太さを確認できるよう、名前は描画する太さから付ける。
     let state = format!(
         "icon-{name}-{}",
         if weight == design::Weight::Fill {
@@ -205,7 +205,7 @@ fn dot_mark(
         .bg(rgba(color))
 }
 
-/// 字 1 つを `color` で描く。移動の機能の矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
+/// 文字1つを `color` で描画する。移動の機能の矢印はキャレットのアイコン（主字は太線、補助の字は細線で薄く）。
 fn ink_mark(ink: swap::Ink, color: u32, name: &str) -> gpui::AnyElement {
     let selector = format!("{}-{name}-{}", ink.role.selector(), ink.text);
     let place = div()
@@ -249,15 +249,15 @@ fn over(color: u32, background: u32) -> u32 {
     channel(24) << 24 | channel(16) << 16 | channel(8) << 8 | 0xff
 }
 
-/// 消灯中の点と見分けられる、点灯中の点の色とのコントラストの下限。
+/// 消灯中の点と判別できる、点灯中の点の色とのコントラストの下限。
 const DOT_LIT_VS_OFF: f32 = 1.5;
 
 /// 固定の点の色。点は押下中の色のキーに載るため、その色と 3:1（WCAG の図形のコントラスト）以上の差がある色を選ぶ。
-/// 単押し（押下中の色で点は消灯）と見分けられるよう、実際に描く消灯中の点の色（`off`。ふだんはキーボードの地の色、
-/// 反転したキーでは薄い刻印の色を塗りに重ねた色）とも差のある色にする。
+/// 単押し（押下中の色で点は消灯）と判別できるよう、実際に描く消灯中の点の色（`off`。通常はキーボードの背景色、
+/// 反転したキーでは薄いキーラベルの色を塗りに重ねた色）とも差のある色にする。
 /// アクセントの塗りの色、アクセントの字の色、キーの字の色の順に試す（パーソナルカラーを無彩色にした場合などは、
-/// キーの字の色になる）。どれも見分けにくいとき（テーマを切り替えている途中など）は、押下中の色との差が大きいほうの
-/// 白か黒から灰色を順に試し（17 刻みで試してから、間の灰色も 1 刻みで試す）、両方の差がある色にする。
+/// キーの字の色になる）。どれも判別しにくいとき（テーマを切り替えている途中など）は、押下中の色との差が大きいほうの
+/// 白か黒から灰色を順に試し（17刻みで試してから、間の灰色も1刻みで試す）、両方の差がある色にする。
 /// それも無ければ、その白か黒にする。
 fn latch_dot_color(theme: &Theme, background: u32, off: u32) -> u32 {
     let visible = |color: u32| {
@@ -298,7 +298,7 @@ mod tests {
     #[test]
     fn the_latch_dot_stays_visible_on_the_pressed_key_whatever_the_accent() {
         for mode in [design::Mode::Light, design::Mode::Dark] {
-            // 既定のアクセントでは、点はアクセントの色のまま、押下中のキーと見分けられる。
+            // 既定のアクセントでは、点はアクセントの色のまま、押下中のキーと判別できる。
             let theme = Theme::of(mode);
             let dot = latch_dot_color(&theme, theme.key_active, theme.key_deck);
             // 既定のテーマでは、消灯中の点との差を見なくても同じ色になる（既定の見た目は変わらない）。
@@ -326,7 +326,7 @@ mod tests {
                 design::contrast(grey.neutral_text, grey.key_active) >= 3.0,
                 "{mode:?}"
             );
-            // どの色も見分けにくい（テーマを切り替えている途中など）ときも、白か黒で 3:1 以上を保つ。
+            // どの色も判別しにくい（テーマを切り替えている途中など）ときも、白か黒で 3:1 以上を保つ。
             let fading = Theme {
                 neutral_text: theme.key_active,
                 ..grey
@@ -347,7 +347,7 @@ mod tests {
             );
             assert!(design::contrast(dot, deck.key_active) >= 3.0, "{mode:?}");
         }
-        // どの候補も消灯中の点と見分けにくく、白でも消灯中の点と同じ色になるときは、両方と差のある灰色にする。
+        // どの候補も消灯中の点と判別しにくく、白でも消灯中の点と同じ色になるときは、両方と差のある灰色にする。
         let theme = Theme::of(design::Mode::Light);
         let pale = Theme {
             key_active: 0x2020_20ff,
@@ -363,7 +363,7 @@ mod tests {
             design::contrast(dot, pale.key_deck) >= DOT_LIT_VS_OFF,
             "{dot:08x}"
         );
-        // 両方と差のある灰色が 17 刻みの間にしか無いときも、その灰色にする（`#959595` の押下色と `#292929` の地では
+        // 両方と差のある灰色が17刻みの間にしか無いときも、その灰色にする（`#959595` の押下色と `#292929` の背景では
         // `#454545`〜`#494949` だけが通る）。
         let narrow = Theme {
             key_active: 0x9595_95ff,
@@ -383,7 +383,7 @@ mod tests {
 
     #[test]
     fn the_latch_dot_stays_visible_on_every_toggled_key() {
-        // 無彩色の暗いアクセント（ライトテーマで点灯色が消灯中の点に近くなる）も含めて、反転したキーの点を確かめる。
+        // 無彩色の暗いアクセント（ライトテーマで点灯色が消灯中の点に近くなる）も含めて、反転したキーの点を確認する。
         let accents = [
             design::Accent::DEFAULT,
             design::Accent::new(0.542, 0.0, 0.0),

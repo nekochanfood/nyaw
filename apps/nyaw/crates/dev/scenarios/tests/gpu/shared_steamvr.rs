@@ -1,4 +1,4 @@
-//! `shared_frames` の SteamVR 版。GPU の中で渡した絵を SteamVR から読み戻し、ウィンドウの絵と比べる。
+//! `shared_frames` の SteamVR 版。GPU の中で転送した画像を SteamVR からリードバックし、ウィンドウの画像と比較する。
 //! SteamVR を null ドライバーで起動し、終わったら止める。導入していないか、すでに動いていれば飛ばす。
 //! `cargo test -p scenarios --test gpu -- --ignored shared_steamvr`
 use crate::{
@@ -21,7 +21,7 @@ use kernel::{Kernel, PanelCommand, Pose, Runtime, Vec2, VrBackend, VrError};
 use testkit::runtimes::{self, Kind, LaunchError};
 use ui::{PanelControl, PanelSpec};
 
-/// カードのオーバーレイと、GPU の画像と画素を受け取った回数。
+/// カードのオーバーレイと、GPU の画像とピクセルを受け取った回数。
 #[derive(Default)]
 struct Seen {
     card: AtomicU64,
@@ -142,10 +142,10 @@ pub fn main() -> ExitCode {
     common::exit_code("shared_steamvr", &result)
 }
 
-/// SteamVR が、ウィンドウを読み戻した絵 `read` を持つまで待つ（合成側は少し遅れて受け取る）。
+/// SteamVR が、ウィンドウをリードバックした画像 `read` を持つまで待つ（コンポジター側は少し遅れて受け取る）。
 fn arrives(seen: &Seen, read: &ui::Frame, what: &str) {
     let id = OverlayId(seen.card.load(Relaxed));
-    // Windows の SteamVR は、共有テクスチャの絵を元の並び（B・G・R・A）のまま返す。Linux では、R・G・B・A の
+    // Windows の SteamVR は、共有テクスチャーの画像を元の並び（B・G・R・A）のまま返す。Linux では、R・G・B・A の
     // オーバーレイのイメージへ書き写してから渡すので、並びは変わらない。
     let mut expected = read.rgba.clone();
     if cfg!(windows) {
@@ -189,7 +189,7 @@ fn scenario(remote: &Sender<ui::Remote>, seen: &Seen) {
         seen.external.load(Relaxed)
     );
 
-    // 大きさを変えるたびに、共有テクスチャも作り直される。
+    // 大きさを変えるたびに、共有テクスチャーも再生成される。
     for n in 0..60u32 {
         let size = (PX.0 + 40 * (n % 5), PX.1 + 40 * (n % 3));
         remote

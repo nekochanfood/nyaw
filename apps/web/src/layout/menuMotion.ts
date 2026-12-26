@@ -13,23 +13,23 @@ import { SCALE, SHIFT } from "@/layout/cornerMotion";
 import { reducedMotion } from "@/motion/reducedMotion";
 
 /**
- * 角のボタンから広がるメニューの開閉（CornerMenu）。左上のメニューとページの一覧、右上の見出しの一覧で使う。ボタンが、
- * メニューの面へ形を変える。ボタンの円は、メニューが現れる位置の中央へ動きながら、大きくなって
- * 角丸の四角になる。動く中心は大きさより先に着き、途中は丸いかたまりが中央へ向かいながら広がる（四辺のどれも角に張り付かない）。
- * 中身は開いた姿の位置に置いたまま、面がその上を動いて見せる（面の動きと逆向きに動かす）。少しぼかした姿から遅れて澄んで現れる。
- * 面は本文のカードを押しのけず、カードの上に前へ出る（影は持たない。背後はベールで暗くする）。ボタンが前に出たら、押し込んでいた凹み（CornerNotch）は、
- * 縮めも薄れさせもせず、曲線の各点を窓の本来の角の丸み（外枠の内側の角）の点へ向かって毎フレーム計算し直して、滑らかに本来の形へ戻す。
- * 閉じるときは、面がボタンの円に近づいてから、凹みが角から押し込まれるように戻る。
- * 閉じるときは、ばね（Material の motion physics と同じく、勢いを持って縮み、ボタンで受け止められて、行き過ぎてから戻る）。
- * 行き過ぎで面が左上へずれるとき、凹みも一緒にずれる。ばねが落ち着くまでの間（CLOSE_MS）は、面を残す。
- * 面（data-menu-panel）は角のボタンの位置に置き、中身の箱（data-menu-content）の大きさが開いた姿の大きさになる。
+ * 角のボタンから広がるメニューの開閉（CornerMenu）。左上のメニューとページ一覧、右上の見出し一覧で使う。ボタンが
+ * メニューの面へ変形する。ボタンの円は、メニューが現れる位置の中央へ移動しながら拡大して
+ * 角丸の矩形になる。移動の中心はサイズより先に着き、途中は丸い形状が中央へ向かいながら広がる（四辺のどれも角に張り付かない）。
+ * コンテンツは開いた状態の位置に置いたまま、面がその上を移動して見せる（面の移動と逆向きに動かす）。少しぼかした状態から遅れて鮮明に現れる。
+ * 面は本文カードを押しのけず、カードの上に前へ出る（影は持たない。背後はベールで暗くする）。ボタンが前に出たら、押し込んでいたノッチ（CornerNotch）は、
+ * 縮めも薄れさせもせず、曲線の各点をカード本来の角の丸み（外枠の内側の角）の点へ向かって毎フレーム再計算し、滑らかに本来の形へ戻す。
+ * 閉じるときは、面がボタンの円に近づいてから、ノッチが角から押し込まれるように戻る。
+ * 閉じるときはばね（Material の motion physics と同じく、勢いを持って縮み、ボタンで受け止められて、行き過ぎてから戻る）。
+ * 行き過ぎで面が左上へずれるとき、ノッチも一緒にずれる。ばねが収束するまでの間（CLOSE_MS）は面を残す。
+ * 面（data-menu-panel）は角のボタンの位置に配置し、コンテンツのコンテナ（data-menu-content）のサイズが開いた状態のサイズになる。
  * 座標は角からの距離で考え、右上の角では左右を反転する
  */
-/** 中心が着くまでの時間。大きさ（OPEN_MS）より先に着くよう、OPEN_MS の 7 割弱にする */
+/** 中心が着くまでの時間。サイズ（OPEN_MS）より先に着くよう、OPEN_MS の7割弱にする */
 export const TRAVEL_MS = 270;
 const closeSpring = (bounce = 0.3) => spring({ bounce, duration: 260 });
 export const CLOSE_MS = Math.ceil(closeSpring().settlingDuration);
-/** 開くときの長さは、閉じるときの見た目の長さ（ばねの動きが見えなくなるまで。約 400ms）にそろえる。CLOSE_MS は尾の細かい揺れまで含む */
+/** 開くときの時間は、閉じるときの見た目の時間（ばねの動きが見えなくなるまで。約400ms）に揃える。CLOSE_MS は末尾の細かい揺れまで含む */
 export const OPEN_MS = 400;
 /** 凹みが本来の形へ戻る時間、閉じるときに凹みが戻り始めるまでの待ちと、戻る時間（ms） */
 const HEAL_MS = 200;
@@ -43,7 +43,7 @@ const OTHERS_DELAY = 200;
 const ITEM_BLUR = 8;
 const ITEM_DELAY = 120;
 const ITEM_STAGGER = 28;
-/** 閉じるとき、中身は縮む前にぼかさず素早く消し、アイコンは面が小さくなってから現れる（重ならないように） */
+/** 閉じるとき、コンテンツは縮む前にぼかさず素早く消し、アイコンは面が小さくなってから現れる（重ならないように） */
 const ITEM_FADE_MS = 90;
 const ICON_DELAY = 140;
 /** 背後のベールが出る時間と、消える時間（ms） */
@@ -61,13 +61,13 @@ type MenuOptions = {
   trigger: HTMLElement;
   /** 角から数えたボタンの順番 */
   index: number;
-  /** 中身をぼかした姿から出すか */
+  /** コンテンツをぼかした状態から表示するか */
   blur: boolean;
 };
 
 /**
- * 凹みの曲線の点 `from`（円 1 つ分）を、窓の本来の角（半径 `corner` の 1/4 円）の同じ割合の点へ、`heal` だけ寄せた点。
- * 横に長い凹み（`extend`）では、円の下端で曲線を 2 つに分け、間の直線だけを縮める。両端の曲線は、長さによらず同じ形になる
+ * ノッチの曲線の点 `from`（円1つ分）を、カード本来の角（半径 `corner` の1/4円）の同じ割合の点へ、`heal` だけ寄せた点。
+ * 横に長いノッチ（`extend`）では、円の下端で曲線を2つに分け、間の直線だけを縮める。両端の曲線は長さによらず同じ形になる
  */
 export function healPoints(from: number[][], corner: number, heal: number, extend = 0) {
   const last = from.length - 1;
@@ -97,7 +97,7 @@ export function menuMotion(
   const panel = popup.querySelector<HTMLElement>("[data-menu-panel]")!;
   const content = panel.querySelector<HTMLElement>("[data-menu-content]")!;
   const items = [...panel.querySelectorAll<HTMLElement>("[data-menu-item]")];
-  // 閉じた姿のボタンの絵（ハンバーガー）。面の中心にあり、開くとすぐ消え、縮む間に現れて戻る
+  // 閉じた状態のボタンアイコン画像（ハンバーガー）。面の中心にあり、開くとすぐ消え、縮む間に現れて戻る
   const icon = panel.querySelector<HTMLElement>("[data-menu-icon]")!;
   // 背後の画面全体のベール。メニューが出ている間、背後を暗くしてメニューに目を向けさせる
   const veil = popup.parentElement!.querySelector<HTMLElement>("[data-menu-veil]")!;
@@ -114,7 +114,7 @@ export function menuMotion(
   const id = String(++lastId);
   const hold = () => {
     for (const { notch } of notches) notch.dataset.held = id;
-    // 先のメニューが、戻す途中で手放したボタンの位置を引き継がない
+    // 先のメニューが、戻す途中で解放したボタンの位置を引き継がない
     trigger.style.transform = "";
   };
   hold();
@@ -123,10 +123,10 @@ export function menuMotion(
   // 凹みの長さ。開いている間に並びやボタンの幅が変わっても合うよう、そのつど読む
   const extend = () => (notches[0] ? notchExtend(notches[0].notch) : 0);
   const hidden = blur ? `blur(${ITEM_BLUR}px)` : "";
-  // w、h: 大きさの広がり具合（0 でボタンの円、1 で開いた姿）、travel: 中心の動き（0 でボタンの中心、1 で開いた姿の中心）、
-  // push: 本文のカードへの押し込み（凹み）の大きさ（1 でボタンの凹み、0 で押し込まない）、
-  // others: 並びのほかのボタンが出ている度合い（0 で凹みの外、1 で定位置）、
-  // heal: 凹みが本来の角の形へ戻った度合い（0 でボタンの凹み、1 で戻りきった）
+  // w、h: サイズの広がり具合（0でボタンの円、1で開いた状態）、travel: 中心の移動（0でボタンの中心、1で開いた状態の中心）、
+  // push: 本文カードへの押し込み（ノッチ）の大きさ（1でボタンのノッチ、0で押し込まない）、
+  // others: 並びのほかのボタンが出ている度合い（0でノッチの外、1で定位置）、
+  // heal: ノッチが本来の角の形へ戻った度合い（0でボタンのノッチ、1で戻りきった）
   const state = { w: 0, h: 0, travel: 0, push: 1, heal: 0, others: 1 };
   const band = document.querySelector<HTMLElement>("[data-frame-band]");
   const corner = band ? parseFloat(getComputedStyle(band).borderTopLeftRadius) || 0 : 0;
@@ -184,7 +184,7 @@ export function menuMotion(
   });
   let bounds = measure();
   let opening = false;
-  /** 面、ハンバーガーのアイコン、中身を置き、面のずれ（tx、ty）を返す */
+  /** 面、ハンバーガーアイコン、コンテンツを配置し、面のオフセット（tx、ty）を返す */
   const drawSurface = () => {
     const { width, height, closedW, closedH, scroll } = bounds;
     const radius = closedH / 2;
@@ -194,13 +194,13 @@ export function menuMotion(
       (Math.min(state.w, 0) * (width - closedW) + Math.min(state.h, 0) * (height - closedH)) / 2;
     const w = lerp(closedW, width, Math.max(state.w, 0)) + dip;
     const h = lerp(closedH, height, Math.max(state.h, 0)) + dip;
-    // 面の中心を、ボタンの中心から開いた姿の中心へ動かす。左上は、窓の角から空き NOTCH_GAP の所が元の位置
+    // 面の中心を、ボタンの中心から開いた状態の中心へ動かす。左上は本文カードの角から余白 NOTCH_GAP の位置が元の位置
     const cx = lerp(NOTCH_GAP + closedX + closedW / 2, NOTCH_GAP + width / 2, state.travel);
     const cy = lerp(NOTCH_GAP + radius, NOTCH_GAP + height / 2, state.travel);
     const tx = cx - w / 2 - NOTCH_GAP;
     const ty = cy - h / 2 - NOTCH_GAP;
     const grown = clamp01((state.w + state.h) / 2);
-    // 開く間は outBack の行き過ぎ（約 3%）まで箱を確保し、切り抜きだけを動かす
+    // 開く間は outBack の行き過ぎ（約3%）までコンテナを確保し、クリッピングだけを動かす
     const scale = opening ? 1.05 : 1;
     const boxW = Math.max(width * scale, w);
     const boxH = Math.max(height * scale, h);
@@ -213,12 +213,12 @@ export function menuMotion(
     panel.style.clipPath =
       dx || dy ? `inset(0 ${right ? 0 : dx}px ${dy}px ${right ? dx : 0}px round ${round}px)` : "";
     panel.style.transform = `translate(${right ? -tx : tx}px, ${ty}px)`;
-    // offsetWidth は端数を丸めるので、中の文字が省略されないよう 1px 足す
+    // offsetWidth は端数を丸めるため、中の文字が省略されないよう1px 足す
     icon.style.width = `${closedW + 1}px`;
     icon.style.height = `${closedH}px`;
     // スクロールしていても切り抜きの中心に置く
     icon.style.transform = `translate(${(right ? dx : -dx) / 2}px, ${scroll - dy / 2}px)`;
-    // 中身は開いた姿の位置に置いたまま、面がその上を動く
+    // コンテンツは開いた状態の位置に置いたまま、面がその上を動く
     const shift = right ? tx + boxW - width : -tx;
     content.style.transform = shift || ty ? `translate(${shift}px, ${-ty}px)` : "";
     return { tx, ty };
@@ -240,7 +240,7 @@ export function menuMotion(
   const drawNotches = ({ tx, ty }: { tx: number; ty: number }) => {
     const { closedH } = bounds;
     const radius = closedH / 2;
-    // 凹みは、角で左辺と上辺に接する円が、角から大きくなる形（push が 1 でボタンの凹み）。行き過ぎで面が左上へずれたら、一緒にずれる
+    // ノッチは、角で左辺と上辺に接する円が角から大きくなる形（push が1でボタンのノッチ）。行き過ぎで面が左上へずれたら一緒にずれる
     const full = radius + NOTCH_GAP;
     const kick = Math.max(0, -(tx + ty) / 2);
     const notchRadius = full * state.push;
@@ -277,7 +277,7 @@ export function menuMotion(
 
   const draw = () => drawNotches(drawSurface());
   /**
-   * 描いたうえで、高さを書いた後のスクロール量でアイコンを置き直す（箱の高さが変わるとスクロール量が狭まることがある）。
+   * 描画したうえで、高さを反映した後のスクロール量でアイコンを配置し直す（コンテナの高さが変わるとスクロール量が狭まることがある）。
    * 開閉の始めとサイズ変更時だけ使い、毎フレームは読まない
    */
   const drawRescrolled = () => {
@@ -341,7 +341,7 @@ export function menuMotion(
       onComplete,
     });
 
-  /** ベール、アイコン、中身の出入り */
+  /** ベール、アイコン、コンテンツのアニメーション */
   const animateDetails = (open: boolean, to: number) => {
     veilAnim = animate(veil, {
       opacity: to,
@@ -388,13 +388,13 @@ export function menuMotion(
     animateDetails(open, to);
   };
 
-  // 開く前の姿（ボタンと同じ円。中身は見えない）
+  // 開く前の状態（ボタンと同じ円。コンテンツは見えない）
   for (const item of items) {
     item.style.opacity = "0";
     item.style.filter = hidden;
   }
   draw();
-  // 画面の大きさ（向き）が変わったら、面の高さを今の窓に収め直す。中身の高さ（折りたたみ）が変わったときも同じ
+  // 画面サイズ（向き）が変わったら、面の高さを現在のビューポートに収め直す。コンテンツの高さ（折りたたみ）が変わったときも同じ
   const resize = new ResizeObserver(() => {
     bounds = measure();
     drawRescrolled();

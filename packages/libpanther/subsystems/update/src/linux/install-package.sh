@@ -4,7 +4,7 @@
 set -eu
 file=$1 name=$2 sha256=$3 format=$4
 
-# 認証を待つ間に利用者の権限でファイルを差し替えられないよう、root だけが書き込める場所に複製してから照合する
+# 認証を待つ間にユーザーの権限でファイルを差し替えられないよう、root だけが書き込める場所に複製してから照合する
 dir=$(mktemp -d /tmp/package-install.XXXXXX)
 trap 'rm -rf "$dir"' EXIT
 cp -- "$file" "$dir/$name"
@@ -21,7 +21,7 @@ case $format in
     DEBIAN_FRONTEND=noninteractive apt-get install -y --reinstall --allow-downgrades "$dir/$name"
     ;;
   rpm)
-    # Fedora 45 以降の rpm は署名のないパッケージを拒否する。dnf はファイルを指定した導入では署名を検査しないため、
+    # Fedora 45以降の rpm は署名のないパッケージを拒否する。dnf はファイルを指定した導入では署名を検査しないため、
     # dnf があれば再導入にも使う（内容は上の SHA-256 で照合済み）
     if command -v dnf > /dev/null; then
       # 名前、バージョン、リリース、アーキテクチャが同じパッケージが導入済みの場合は、再導入する

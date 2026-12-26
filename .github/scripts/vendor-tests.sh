@@ -1,16 +1,16 @@
 #!/usr/bin/env bash
 # ワークスペースに含まれない packages/libpanther/vendor/ のクレートのテストを実行する。
-# 引数: <クレート名（gpui / gpui_windows / gpui_wgpu）> [cargo test に追加する引数...]
+# 引数: <クレート名（`gpui` / `gpui_windows` / `gpui_wgpu`）> [cargo test に追加する引数...]
 set -euo pipefail
 crate=$1
 shift
 root=$(cd "$(dirname "$0")/../../packages/libpanther" && pwd)
 cd "$root/vendor/$crate"
-# 依存の版を揃えるため、ワークスペースの Cargo.lock を起点にする
+# 依存バージョンを統一するため、ワークスペースの Cargo.lock を起点にする
 patch='patch."https://github.com/zed-industries/zed".gpui.path="../gpui"'
 options=(--features test-support)
 if [ "$crate" = gpui ]; then
-  # gpui 自身には patch が要らない。ライブラリのテストだけを実行する（examples は複製していない）
+  # `gpui` 自身には patch が不要。ライブラリーのテストのみ実行する（examples は複製していない）
   options+=(--lib)
 else
   options+=(--config "$patch")
@@ -25,7 +25,7 @@ cleanup() {
 trap cleanup EXIT
 cp ../../Cargo.lock .
 
-# gpui のテストはコンパイル時に上流の素材を読み込む。素材は複製せず、同じ版の cargo の取得先から配置する
+# `gpui` のテストはコンパイル時に上流の素材を読み込む。素材は複製せず、同じバージョンの Cargo の取得先から配置する
 if [ "$crate" = gpui ]; then
   cargo fetch --quiet
   rev=$(sed -n 's|.*zed-industries/zed.*rev = "\([0-9a-f]\{7\}\).*|\1|p; s|^rev = "\([0-9a-f]\{7\}\).*|\1|p' Cargo.toml | head -n 1)

@@ -1,5 +1,5 @@
 //! ランチャー: 起動中のアプリ・全アプリを、見出しとタイル行の仮想化リストに表示する。
-//! 押下するとアプリのウィンドウを配信する（未起動なら起動して待機。`mirror.rs`）。
+//! 押下するとアプリのウィンドウをミラーリングする（未起動なら起動して待機。`mirror.rs`）。
 
 use super::*;
 
@@ -42,7 +42,7 @@ pub(crate) fn fetch_apps(cx: &App) -> Task<Result<AppList, String>> {
     })
 }
 
-/// ランチャーの内容: 行（リストの 1 行）と、行が配置するタイル。
+/// ランチャーの内容: 行（リストの1行）と、行が配置するタイル。
 #[derive(Default)]
 pub(crate) struct Launcher {
     rows: Vec<LauncherRow>,
@@ -67,7 +67,7 @@ impl Launcher {
     }
 }
 
-/// ランチャーリストの 1 行。
+/// ランチャーリストの1行。
 #[derive(Debug, Clone, PartialEq)]
 enum LauncherRow {
     RunningHeader,
@@ -77,11 +77,11 @@ enum LauncherRow {
     /// 読み込み中（スピナー付き注記）。
     Loading(SharedString),
     Separator,
-    /// [`Launcher::tiles`] のこの範囲を 1 行に配置する。
+    /// [`Launcher::tiles`] のこの範囲を1行に配置する。
     Tiles(Range<usize>),
 }
 
-/// ランチャーのタイル。`n` は検索フィルタ後の順序（`debug_selector` の番号）。
+/// ランチャーのタイル。`n` は検索フィルター後の順序（`debug_selector` の番号）。
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Tile {
     /// [`Launcher::running`] のインデックス。
@@ -105,8 +105,8 @@ impl Screen {
         self.sources.iter().find(|(s, _)| s.owned_by(app))
     }
 
-    /// ウィンドウを配信する。既に配信中なら新規に開かず、ダッシュボードで非表示の配信があればそれを表示する。
-    /// 配信対象は、この一覧がドッキング中ならダッシュボードにドッキングし（一覧と入れ替わる）、独立していれば独立して開く。
+    /// ウィンドウをミラーリングする。既にミラーリング中なら新規に開かず、ダッシュボードで非表示のミラーリングがあればそれを表示する。
+    /// ミラーリング対象は、この一覧がドッキング中ならダッシュボードにドッキングし（一覧と入れ替わる）、独立していれば独立して開く。
     fn open_window(&self, source: Source, icon: Option<Arc<RenderImage>>, cx: &mut App) {
         if let Some((id, _)) = mirror_of(&source, cx) {
             let _ = self.dashboard.update(cx, |d, cx| d.show_stream(id, cx));
@@ -144,8 +144,8 @@ impl Screen {
         .detach();
     }
 
-    /// アプリを開く: 起動済みならそのウィンドウを配信する。未起動なら起動し、即座にアプリ画面を開いて待機する
-    /// （[`launch_spec`]。ウィンドウ出現後に配信を開始する）。
+    /// アプリを開く: 起動済みならそのウィンドウをミラーリングする。未起動なら起動し、即座にアプリ画面を開いて待機する
+    /// （[`launch_spec`]。ウィンドウ出現後にミラーリングを開始する）。
     pub(crate) fn launch_app(&mut self, app: InstalledApp, cx: &mut App) {
         if let Some((source, icon)) = self.window_for(&app).cloned() {
             self.open_window(source, icon, cx);
@@ -173,8 +173,8 @@ impl Screen {
     }
 
     /// ランチャー: 上部に検索欄、その下にスクロール可能な単一リストとして起動中アプリ・区切り線・
-    /// 全アプリ（名前順）を配置する。検索すると、名前に入力文字を含むものだけにフィルタされる。
-    /// リストは可視行のみ構築する（アプリは数百個あり、全タイルを毎フレーム構築すると 1 フレームに収まらない）。
+    /// 全アプリ（名前順）を配置する。検索すると、名前に入力文字を含むものだけにフィルターされる。
+    /// リストは可視行のみ構築する（アプリは数百個あり、全タイルを毎フレーム構築すると1フレームに収まらない）。
     pub(crate) fn apps_page(&mut self, theme: &Theme, cx: &mut Context<Self>) -> Div {
         self.poll_sources();
         let launcher = self.layout_launcher(cx);
@@ -262,7 +262,7 @@ impl Screen {
 
         l.rows
             .extend([LauncherRow::Separator, LauncherRow::AllAppsHeader]);
-        // 起動中判定（ドット表示）は、ウィンドウの実行ファイル名・名前を 1 回だけ小文字化して照合する。
+        // 起動中判定（ドット表示）は、ウィンドウの実行ファイル名・名前を1回だけ小文字化して照合する。
         let window_exes: HashSet<String> = self
             .sources
             .iter()
@@ -311,7 +311,7 @@ impl Screen {
 
     /// 起動中のウィンドウを個別に表示する。常駐画面はバーに存在するため除外する。
     fn running_apps(&self, cx: &App) -> Vec<RunningApp> {
-        // 実行ファイル名（小文字・.exe 除去）→ アプリのマップ。ウィンドウごとの全アプリ走査を避けるため事前に 1 回だけ構築する。
+        // 実行ファイル名（小文字・`.exe` 除去）→ アプリのマップ。ウィンドウごとの全アプリ走査を避けるため事前に1回だけ構築する。
         let by_exe: std::collections::HashMap<String, &(InstalledApp, Option<Arc<RenderImage>>)> =
             self.apps
                 .iter()
@@ -592,7 +592,7 @@ fn app_grid() -> Div {
 struct RunningApp {
     name: String,
     icon: Option<Arc<RenderImage>>,
-    /// 配信対象ウィンドウのソースとアイコン。
+    /// ミラーリング対象ウィンドウのソースとアイコン。
     source: Source,
     window_icon: Option<Arc<RenderImage>>,
 }

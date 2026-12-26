@@ -1,6 +1,6 @@
-//! 本番のフレームループが、描いた絵を読み戻さずにランタイムの GPU へ渡し、その絵が読み戻した絵と 1 画素も違わない。
-//! 受け取りを断られたら、その絵から読み戻して送る。
-//! 別のデバイスが描いた絵を Vulkan で取り込める GPU が要る（Windows は D3D11 の共有テクスチャ、Linux は `OPAQUE_FD`）。
+//! 本番のフレームループが、描画した画像をリードバックせずにランタイムの GPU へ渡し、その画像がリードバックした画像と1ピクセルも違わない。
+//! 受け取りを断られたら、その画像からリードバックして送信する。
+//! 別のデバイスが描画した画像を Vulkan で取り込める GPU が要る（Windows は D3D11 の共有テクスチャー、Linux は `OPAQUE_FD`）。
 //! `cargo test -p scenarios --test gpu -- --ignored shared_frames`
 use crate::common::{self, SharedMock};
 
@@ -84,7 +84,7 @@ pub fn main() -> ExitCode {
     common::exit_code("shared_frames", &result)
 }
 
-/// 絵を `n` 番目にしてから（`None` ならそのまま）、パネルのウィンドウを読み戻す。
+/// 画像を `n` 番目にしてから（`None` ならそのまま）、パネルのウィンドウをリードバックする。
 pub fn card(remote: &Sender<ui::Remote>, n: Option<u8>) -> ui::Frame {
     let (tx, rx) = channel();
     remote
@@ -106,7 +106,7 @@ pub fn card(remote: &Sender<ui::Remote>, n: Option<u8>) -> ui::Frame {
                 .expect("window is open")
                 .expect("cannot capture");
             if n.is_some() {
-                // 上の読み戻しで描き終えているので、フレームループにも描かせる。
+                // 上のリードバックで描画し終えているため、フレームループにも描画させる。
                 view.update(cx, |_, cx| cx.notify());
             }
             let _ = tx.send(frame);
@@ -116,7 +116,7 @@ pub fn card(remote: &Sender<ui::Remote>, n: Option<u8>) -> ui::Frame {
         .expect("frame loop answers")
 }
 
-/// 描き始めた絵の数、届いた絵の番号（[`panels::PanelState`]）と、読み戻した絵をランタイムへ送ったか。
+/// 描画を開始した画像の数、届いた画像の番号（[`panels::PanelState`]）と、リードバックした画像をランタイムへ転送したか。
 fn progress(remote: &Sender<ui::Remote>, observer: &Arc<Mutex<MockBackend>>) -> (u64, u64, bool) {
     let (tx, rx) = channel();
     let observer = observer.clone();
@@ -162,7 +162,7 @@ fn scenario(remote: &Sender<ui::Remote>, observer: &Arc<Mutex<MockBackend>>) {
     observer.lock().unwrap().reject_external = true;
     let (before, ..) = progress(remote, observer);
     card(remote, Some(6));
-    // 断られた絵は届いたと数えない（キーボードは、届いた絵を見て押下を受け付ける）。
+    // 断られた画像は届いたとカウントしない（キーボードは、届いた画像を確認して押下を受け付ける）。
     let start = Instant::now();
     loop {
         let (_, received, read_back) = progress(remote, observer);

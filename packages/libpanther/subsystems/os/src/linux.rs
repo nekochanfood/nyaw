@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 /// Linux の `sleep` は hrtimer によりナノ秒単位の精度を持つため、タイマーの精度は変更しない。
 pub fn precise_timers() {}
 
-/// OS の表示言語（ISO 639-1 の 2 文字など。`ja`、`fr`）。決まっていなければ `None`。
+/// OS の表示言語（ISO 639-1 の2文字など。`ja`、`fr`）。決まっていなければ `None`。
 /// 環境変数を glibc と同じ優先順位（`LC_ALL` > `LC_MESSAGES` > `LANG`）で参照し、最初に設定されている値を用いる。
 pub fn ui_language() -> Option<String> {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
@@ -67,7 +67,7 @@ fn appimage_of(exe: &Path) -> Option<PathBuf> {
     containing_appimage(exe, env_path("APPIMAGE"), env_path("APPDIR"))
 }
 
-/// `exe` を収める AppImage。2 つの環境変数は子プロセスにも引き継がれるため、`exe` が `appdir` の下にある場合に限る。
+/// `exe` を収める AppImage。2つの環境変数は子プロセスにも引き継がれるため、`exe` が `appdir` の下にある場合に限る。
 fn containing_appimage(
     exe: &Path,
     appimage: Option<PathBuf>,

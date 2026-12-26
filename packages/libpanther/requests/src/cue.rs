@@ -1,4 +1,4 @@
-//! 効果音の要求。部品は「何が起きたか」（[`Cue`]）をウィンドウに登録するだけで、どの音をどこから再生するかは関知しない。
+//! 効果音の要求。コンポーネントは「何が起きたか」（[`Cue`]）をウィンドウに登録するだけで、どの音をどこから再生するかは関知しない。
 //! フレームループが入力配送の直後に [`take`] で取り出し、そのパネルのスピーカーへ渡す。音の割り当てはアプリが持つ。
 //! 新しい種類は [`Cue`] に追加する。アプリの割り当てを網羅 `match` にしておけば、追加漏れはビルドエラーになる。
 
@@ -16,7 +16,7 @@ use crate::InputSource;
 /// 効果音の種別。
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub enum Cue {
-    /// 操作可能な要素にポインタが進入した。
+    /// 操作可能な要素にポインターが進入した。
     Hover,
     /// 操作可能な要素を押下した。
     Click,
@@ -46,12 +46,12 @@ impl Cue {
 #[derive(Default)]
 struct Cues {
     queue: Vec<(WindowId, Cue, Point<Pixels>)>,
-    /// 種別ごと（[`Cue::Tick`] は目盛りによらず 1 種別）の、直前の要求の時刻。
+    /// 種別ごと（[`Cue::Tick`] は目盛りによらず1種別）の、直前の要求の時刻。
     last: HashMap<Discriminant<Cue>, Instant>,
 }
 impl gpui::Global for Cues {}
 
-/// ポインタの位置から `cue` の再生を要求する。直前の同一種別から [`Cue::min_gap`] 以内の場合は破棄する。
+/// ポインターの位置から `cue` の再生を要求する。直前の同一種別から [`Cue::min_gap`] 以内の場合は破棄する。
 pub fn emit(cue: Cue, window: &Window, cx: &mut App) {
     let now = crate::drive::now();
     let cues = cx.default_global::<Cues>();
@@ -80,7 +80,7 @@ pub fn take(window: &Window, cx: &mut App) -> Vec<(Cue, Point<Pixels>)> {
     mine.into_iter().map(|(_, cue, at)| (cue, at)).collect()
 }
 
-/// ハンドごとのホバー中要素（ウィンドウごと）。GPUI のホバーはウィンドウにつき一つで、片手が押下中の場合等は enter/leave が
+/// ハンドごとのホバー中要素（ウィンドウごと）。GPUI のホバーはウィンドウにつき1つで、片手が押下中の場合等は `enter`/`leave` が
 /// 届かないため、ハンドごとの移動（`on_mouse_move`）で監視する。`now` は今回の移動で指している要素、`prev` は前回の移動のもの。
 /// 前回の移動で指していなかった要素に進入したときのみ再生する。
 #[derive(Default)]
@@ -100,7 +100,7 @@ pub fn begin_hover(window: &Window, hand: u8, cx: &mut App) {
     }
 }
 
-/// 要素 `id` を指したままとして扱う（[`Cue::Hover`] は要求しない）。つまみをつかんで動かしている間は、つまみがポインタに
+/// 要素 `id` を指したままとして扱う（[`Cue::Hover`] は要求しない）。つまみをつかんで動かしている間は、つまみがポインターに
 /// 遅れて付いてくるため、移動のたびに呼んで、再進入とみなされるのを防ぐ。
 pub fn hold(id: &SharedString, window: &Window, cx: &mut App) {
     let w = window.window_handle().window_id();
@@ -110,7 +110,7 @@ pub fn hold(id: &SharedString, window: &Window, cx: &mut App) {
         .insert((w, hand), id.clone());
 }
 
-/// 要素 `id` をポインタが指していることを通知する（入力のたびに呼んでよい）。新規進入時のみ [`Cue::Hover`] を要求する。
+/// 要素 `id` をポインターが指していることを通知する（入力のたびに呼んでよい）。新規進入時のみ [`Cue::Hover`] を要求する。
 pub fn hover(id: &SharedString, window: &Window, cx: &mut App) {
     let w = window.window_handle().window_id();
     let source = cx.default_global::<InputSource>();
@@ -122,7 +122,7 @@ pub fn hover(id: &SharedString, window: &Window, cx: &mut App) {
     let h = cx.default_global::<Hovers>();
     match h.now.get(&key) {
         Some(now) if now == id => return,
-        // 1 回の移動は内側の要素から順に到達する。外側（内部にボタンを含むカード等）で上書きすると、次の移動で内側に
+        // 1回の移動は内側の要素から順に到達する。外側（内部にボタンを含むカード等）で上書きすると、次の移動で内側に
         // 再進入した扱いになり鳴り続けるため、先に受けた内側の要素を維持する。
         Some(_) if hand.is_some() => return,
         _ => {}
@@ -144,7 +144,7 @@ mod tests {
         take(window, cx).into_iter().map(|(cue, _)| cue).collect()
     }
 
-    /// 同じ種別は [`Cue::min_gap`] がたつまで捨てる。目盛りは値が違っても 1 つの種別として数え、別の種別は待たせない。
+    /// 同じ種別は [`Cue::min_gap`] が経過するまで捨てる。目盛りは値が違っても1つの種別として数え、別の種別は待たせない。
     #[gpui::test]
     fn a_repeated_cue_waits_for_its_gap(cx: &mut gpui::TestAppContext) {
         let w = cx.add_empty_window();
@@ -181,7 +181,7 @@ mod tests {
         });
     }
 
-    /// `hand` の 1 回の移動で、内側から順に `ids` を指したときに要求された音。間隔では捨てられないよう、時計を進める。
+    /// `hand` の1回の移動で、内側から順に `ids` を指したときに要求された音。間隔で破棄されないよう、時計を進める。
     fn moved(hand: u8, ids: &[&'static str], window: &Window, cx: &mut App) -> Vec<Cue> {
         advance(Cue::Hover.min_gap());
         cx.default_global::<InputSource>().0 = Some(hand);
@@ -212,7 +212,7 @@ mod tests {
         let w = cx.add_empty_window();
         w.update(|window, cx| {
             assert_eq!(moved(1, &["knob"], window, cx), [Cue::Hover]);
-            // つまみが遅れて付いてきて、ポインタの下に無い移動。
+            // つまみが遅れて付いてきて、ポインターの下にない移動。
             assert!(moved(1, &[], window, cx).is_empty());
             hold(&"knob".into(), window, cx);
             assert!(moved(1, &["knob"], window, cx).is_empty());

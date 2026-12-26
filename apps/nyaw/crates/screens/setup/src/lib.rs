@@ -1,6 +1,6 @@
-//! Layer 5 画面: セットアップウィザード。初回起動およびデバッグからの再実行時に、必要な設定を順に決定する。
-//! 外観と遷移は `design::components` のウィザード（`wizard_*` + `navigation`）。パネルの地は設定画面のコンテンツ側と同じ背景色で、
-//! アクセシビリティ・外観・文字盤は設定画面と同一の部品（`ui::prefs`）をそのまま配置する。選択内容は即座に全体設定へ反映する。
+//! Layer 5画面: セットアップウィザード。初回起動およびデバッグからの再実行時に、必要な設定を順に決定する。
+//! 外観と遷移は `design::components` のウィザード（`wizard_*` + `navigation`）。パネルの背景は設定画面のコンテンツ側と同じ背景色で、
+//! アクセシビリティ・外観・文字盤は設定画面と同一のコンポーネント（`ui::prefs`）をそのまま配置する。選択内容は即座に全体設定へ反映する。
 //! 最初の画面はウェブサイトのランディングページを再現し、ブランド化されたテーマ（[`design::Theme::branded`]）で、
 //! ロゴと背景の丸のイントロ（[`Intro`]）を出す。
 
@@ -25,8 +25,8 @@ use ui::{PanelControl, PanelSpec};
 
 use intro::{Intro, Stage};
 
-/// パネルサイズ（1px = 1mm）。オーバーレイの既定と同じ 4:3 で、最も高さのある文字盤ステップ（見出し・設定画面と同一の
-/// 部品・フッター）が収まるよう、既定（0.8m × 0.6m）より拡大する。
+/// パネルサイズ（1px = 1mm）。オーバーレイの既定と同じ4:3で、最も高さのある文字盤ステップ（見出し・設定画面と同一の
+/// コンポーネント・フッター）が収まるよう、既定（0.8m × 0.6m）より拡大する。
 const SIZE: Vec2 = Vec2::new(1.152, 0.864);
 const PX: (u32, u32) = (1152, 864);
 /// 一枚目のロゴの高さ。サイトのイントロのロゴ（幅 34rem = 544px、縦横比 352.49:150.19）と同じ大きさ。
@@ -36,17 +36,17 @@ const REVEAL_RISE: f32 = 40.0;
 /// 選択カードに配置するアイコンのサイズ。
 const CHOICE_ICON: f32 = 48.0;
 /// 頭部から水平にこの距離（m）を保って追従する。パネルが大きいため、近すぎると視界が覆われ、UI スケール（面サイズ最大
-/// 1.5 倍）を適用すると視野から逸脱する。1.5m なら等倍で横幅が視野の 42°、1.5 倍で 60° 程度。
+/// 1.5倍）を適用すると視野から逸脱する。1.5m なら等倍で横幅が視野の42°、1.5倍で60° 程度。
 const FOLLOW_DISTANCE: f32 = 1.5;
 /// 正面（頭部から [`FOLLOW_DISTANCE`] 先）。
 const IN_FRONT: Pose = Pose::new(Vec3::new(0.0, 0.0, -FOLLOW_DISTANCE), Quat::IDENTITY);
-/// 完了画面で、下に寄って映すコントローラの枠の高さ（画面の高さに対する割合）と、その上端で地へ溶かす高さ（枠に対する割合）。
-/// 文字が大きく見出しが下へ伸びても、溶けた部分に重なるだけで読める。
+/// 完了画面で、下に寄って映すコントローラーの枠の高さ（画面の高さに対する割合）と、その上端で背景へフェードする高さ（枠に対する割合）。
+/// 文字が大きく見出しが下へ伸びても、フェードした部分に重なるだけで読める。
 const ZOOM_H: f32 = 0.68;
 const ZOOM_FADE: f32 = 0.3;
 /// 完了画面の見出しを置く上の帯（画面の高さに対する割合）。
 const DONE_HEAD_H: f32 = 0.34;
-/// 開発ビルドだけ、完了画面の右上にコントローラを切り替えるドロップダウンを出す（機種ごとの映り方を確かめる）。
+/// 開発ビルドだけ、完了画面の右上にコントローラーを切り替えるドロップダウンを出す（機種ごとの映り方を確認する）。
 const CONTROLLER_PICKER: bool = cfg!(debug_assertions);
 
 /// ステップ。[`STEPS`] の順に遷移する。
@@ -119,21 +119,21 @@ pub struct SetupWizard {
     pub language_open: bool,
     /// 文字盤の部品（`ui::prefs`）の状態。
     pub watch: ui::prefs::WatchFaces,
-    /// 完了画面に映すコントローラ（開発ビルドのドロップダウンで選ぶ）。`None` は左手で使用中の機種。
+    /// 完了画面に映すコントローラー（開発ビルドのドロップダウンで選ぶ）。`None` は左手で使用中の機種。
     pub preview: Option<Model>,
     pub preview_open: bool,
     /// 反映したショートカットの二回押しの回数（[`kernel::PanelStatus::double_press`]）。
     presses: u32,
     /// 完了画面でロックダウンを解いている（ダッシュボードを開けるように）。
     unlocked: bool,
-    /// 完了画面に入った時刻（コントローラが下から現れる動きの起点。`design::drive::now` の時計）。
+    /// 完了画面に入室した時刻（コントローラーが下から現れる動きの起点。`design::drive::now` の時計）。
     pub done_at: Option<std::time::Instant>,
     /// 最初の画面のイントロ。
     intro: Intro,
-    /// 画面のテーマの、ブランド化されたテーマの割合（1 で全部）。最初の画面から始めるので、はじめから 1。
+    /// 画面のテーマの、ブランド化されたテーマの割合（1で全部）。最初の画面から始めるので、はじめから1。
     /// 最初の画面では、これにイントロの進み（[`Stage::brand`]）を掛ける。
     brand: Transition,
-    /// ロゴの置き場所の中心から、画面の中央までの下向きの距離（直前の描画で測った値）。
+    /// ロゴの配置位置の中心から、画面の中央までの下向きの距離（直前の描画で測った値）。
     logo_drop: Rc<Cell<f32>>,
 }
 
@@ -211,7 +211,7 @@ fn presses(panel: PanelId, cx: &App) -> u32 {
         .map_or(0, |p| p.status.double_press)
 }
 
-/// 左手で使用中のコントローラ（無ければ Quest Touch Plus）。ショートカットは左手のボタン。
+/// 左手で使用中のコントローラー（無ければ Quest Touch Plus）。ショートカットは左手のボタン。
 fn left_controller(cx: &App) -> Controller {
     cx.try_global::<PanelControl>()
         .and_then(|c| c.controllers.iter().find(|c| c.hand == Hand::Left))
@@ -220,7 +220,7 @@ fn left_controller(cx: &App) -> Controller {
 }
 
 /// 完了を設定に記録し、ロックダウンを解除してからこのパネルを閉じる（同一パネルのコマンドはキュー順に処理される）。
-/// 同じ押下で開くダッシュボードに、チュートリアルを頼む（`ui::tour::start`）。
+/// 同じ押下で開くダッシュボードに、チュートリアルを要求する（`ui::tour::start`）。
 fn finish(panel: PanelId, cx: &mut App) {
     ui::tour::start(cx);
     preferences::set(Preference::SetupDone(true), cx);
@@ -230,7 +230,7 @@ fn finish(panel: PanelId, cx: &mut App) {
     commands.push(PanelCommand::Close);
 }
 
-/// ウィザードの状態を更新して再描画するハンドラを生成する（部品の `set` やクリックハンドラに渡す）。
+/// ウィザードの状態を更新して再描画するハンドラーを生成する（コンポーネントの `set` やクリックハンドラーに渡す）。
 fn update<T: 'static>(
     wizard: &Entity<SetupWizard>,
     apply: fn(&mut SetupWizard, T),
@@ -278,7 +278,7 @@ fn text_choice(
     components::choice(theme, id, selected, content).py(px(spacing::XL))
 }
 
-/// 1 回の描画の見た目。画面の遷移の間に並ぶ 2 枚は、同じ値で描く。
+/// 1回の描画の見た目。画面の遷移の間に並ぶ2枚は、同じ値で描画する。
 #[derive(Clone, Copy)]
 struct Look {
     /// ウィザード全体のテーマ（ブランド化されたテーマと通常のテーマの間）。
@@ -289,7 +289,7 @@ struct Look {
     changing: bool,
 }
 
-/// ステップ `step` の画面 1 枚。現在の設定（[`PanelControl::settings`]）から選択中の項目を示す。
+/// ステップ `step` の画面1枚。現在の設定（[`PanelControl::settings`]）から選択中の項目を示す。
 fn page(
     step: Step,
     look: Look,
@@ -321,7 +321,7 @@ fn page(
             })
         }
     };
-    // 2 枚目以降の画面: アイコン・見出し・説明・選択肢・「戻る」「次へ」。
+    // 2枚目以降の画面: アイコン・見出し・説明・選択肢・「戻る」「次へ」。
     let choose = |glyph: &'static Icon, title: &str, description: &str, body: Div, cx: &App| {
         components::wizard_step(
             &theme,
@@ -417,7 +417,7 @@ fn page(
                         .max(logo_drop.get() * (1.0 - stage.settle)),
                 },
             );
-            // 地の色は、通常のテーマのカードの色から、中央から広がる丸でブランドの色へ塗り替わる。丸はブランドの色の側にだけ見せる
+            // 背景色は、通常のテーマのカードの色から、中央から広がる円でブランドの色へ塗り替わる。円はブランドの色の側にだけ見せる
             let (from, to) = (Theme::current(cx).card, theme.background);
             div()
                 .relative()
@@ -440,7 +440,7 @@ fn page(
                     progress: stage.brand,
                     veil: true,
                 })
-                // 下の帯（電源、言語の選択、「次へ」）の後ろは、丸と色が紛れるので、パネルの地の色へ溶かして丸を弱める
+                // 下の帯（電源、言語の選択、「次へ」）の後ろは、円と色が紛れるので、パネルの背景色へフェードして円を弱める
                 .child(
                     div()
                         .absolute()
@@ -592,7 +592,7 @@ fn page(
             )
         }
         Step::Done => {
-            // 下に左手のコントローラを寄って映し、ショートカットのボタンをダブルタップの波紋で示す。それを押してダッシュボードを
+            // 下に左手のコントローラーを寄って映し、ショートカットのボタンをダブルタップの波紋で示す。それを押してダッシュボードを
             // 開くと完了する（[`SetupWizard::sync`]）。「完了」ボタンは置かない。
             let hand = Hand::Left;
             let controller = preview.map_or_else(|| left_controller(cx), Controller::of);
@@ -666,9 +666,9 @@ fn page(
     }
 }
 
-/// 最初の画面のロゴ。イントロを再生し、再生し終えたら文字や耳やしっぽを押すと反応する。`settle` が 0 の間は画面の
-/// 中央に出し、1 で置き場所に収める。置き場所は変えずに描く位置だけをずらすので、中央までの距離は置き場所を測って
-/// `drop` に覚える（次の描画で使う。イントロの間は背景の丸が描き直し続け、最初のフレームのロゴは空なので、1 回目の
+/// 最初の画面のロゴ。イントロを再生し、再生し終えたら文字や耳やしっぽを押すと反応する。`settle` が0の間は画面の
+/// 中央に出し、1で配置位置に収める。配置位置は変えずに描画位置だけをずらすので、中央までの距離は配置位置を計測して
+/// `drop` に保持する（次の描画で使う。イントロの間は背景の円が再描画し続け、最初のフレームのロゴは空なので、1回目の
 /// ずれがなくても見えない）。
 fn hero(logo: design::IntroWatch, drop: Rc<Cell<f32>>, settle: f32, brand: f32) -> Div {
     let offset = drop.get() * (1.0 - settle);
@@ -693,7 +693,7 @@ fn hero(logo: design::IntroWatch, drop: Rc<Cell<f32>>, settle: f32, brand: f32) 
     )
 }
 
-/// 完了画面に映すコントローラを選ぶドロップダウン（`setup-controller`。開発ビルドのみ）。先頭は使用中の機種、続いて全機種。
+/// 完了画面に映すコントローラーを選ぶドロップダウン（`setup-controller`。開発ビルドのみ）。先頭は使用中の機種、続いて全機種。
 fn controller_picker(
     wizard: &Entity<SetupWizard>,
     preview: Option<Model>,
@@ -746,7 +746,7 @@ fn controller_picker(
 }
 
 impl SetupWizard {
-    /// この描画の見た目を決め、動いていれば描き直しを頼む。
+    /// この描画の見た目を決め、動いていれば再描画を要求する。
     fn look(&mut self, window: &mut Window, cx: &mut App) -> Look {
         let now = drive::now();
         let animated = drive::animated(cx);
@@ -759,7 +759,7 @@ impl SetupWizard {
         let stage = self.intro.stage(now, animated);
         // 最初の画面では、ブランド化されたテーマへ、背景の丸と一緒に移る
         let theme = Theme::current(cx).blend(Theme::branded(mode), brand);
-        // 地の色は、ブランド化されたテーマのまま、丸が広がって塗り替わる（`wipe::Wipe`）
+        // 背景色は、ブランド化されたテーマのまま、円が広がって塗り替わる（`wipe::Wipe`）
         let blending = branded && stage.brand < 1.0 && animated;
         let changing = fading || stage.moving || blending;
         if changing {
@@ -798,19 +798,19 @@ impl Render for SetupWizard {
 mod tests {
     use super::*;
 
-    /// 最初の画面から移る間、画面の中身の色も、枠と同じく毎フレーム混ざっていく。
+    /// 最初の画面から移る間、画面の内容の色も、枠と同じく毎フレーム混ざっていく。
     #[gpui::test]
     fn the_page_fades_with_the_frame_around_it(cx: &mut gpui::TestAppContext) {
         drive::hold();
         let (wizard, cx) = cx.add_window_view(|_, _| SetupWizard::new(0));
-        // 時計を止めたまま待つと、ロゴの再生が次のコマを作り続ける。動かすのは開いた後からにし、以後は待たない。
+        // 時計を止めたまま待つと、ロゴの再生が次のフレームを作り続ける。動かすのは開いた後からにし、以後は待たない。
         cx.update(|_, cx| cx.set_global(design::Motion::default()));
         let step = std::time::Duration::from_millis(40);
         wizard.update(cx, |v, cx| {
             v.go(true, &Settings::default());
             cx.notify();
         });
-        // 本番のフレームループと同じく、動きを頼んだビューだけを描き直す。`refresh` なら全体を組み立て直す。
+        // 本番のフレームループと同じく、再描画を要求したビューだけを再描画する。`refresh` なら全体を組み立て直す。
         let mut colors = |refresh: bool| {
             cx.update(|window, cx| {
                 match refresh {

@@ -65,7 +65,7 @@ fn relaunch_after(
         .map_err(|e| format!("cannot restart {}: {e}", exe.display()))
 }
 
-/// `target` を `new` の内容に置き換える。実行中のファイルは書き換えられないため、同じディレクトリに複製して名前を変える。
+/// `target` を `new` の内容に置き換える。実行中のファイルは書き換えられないため、同じディレクトリーに複製して名前を変える。
 fn replace_file(new: &Path, target: &Path) -> Result<(), String> {
     let name = target
         .file_name()
@@ -80,7 +80,7 @@ fn replace_file(new: &Path, target: &Path) -> Result<(), String> {
     })
 }
 
-/// tar.gz（最上位のディレクトリは 1 つ）を展開し、含まれるファイルを `dir` の同名のファイルと置き換える。
+/// tar.gz（最上位のディレクトリーは1つ）を展開し、含まれるファイルを `dir` の同名のファイルと置き換える。
 /// `dir` のその他のファイルは変更しない。
 fn unpack_over(archive: &Path, dir: &Path) -> Result<(), String> {
     // 名前の変更で置き換えるため、`dir` と同じファイルシステムに展開する。
@@ -96,7 +96,7 @@ fn unpack_over(archive: &Path, dir: &Path) -> Result<(), String> {
             .arg("-C")
             .arg(&staging)
             .arg("--strip-components=1"))?;
-        // 展開の結果が不完全な場合に、実行ファイルのないディレクトリにしない。
+        // 展開の結果が不完全な場合に、実行ファイルのないディレクトリーにしない。
         if !staging.join(app).is_file() {
             return Err(format!("the archive does not contain {app}"));
         }
@@ -132,7 +132,7 @@ fn run(command: &mut Command) -> Result<(), String> {
     if out.status.success() {
         return Ok(());
     }
-    // pkexec は、認証の取り消しで 126、認可できない場合（認証エージェントがない場合を含む）に 127 を返す。
+    // pkexec は、認証の取り消しで126、認可できない場合（認証エージェントがない場合を含む）に127を返す。
     let reason = match (program.as_str(), out.status.code()) {
         ("pkexec", Some(126)) => "authentication was cancelled".to_owned(),
         ("pkexec", Some(127)) => {

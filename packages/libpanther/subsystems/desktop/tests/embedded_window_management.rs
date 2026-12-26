@@ -1,8 +1,8 @@
-//! 内蔵コンポジタ（`desktop::embedded_display`）が、アプリのウィンドウを管理することを、テスト内の Wayland
-//! クライアントで確かめる。装飾をサーバー側にすること、配信からの大きさの変更、文字入力欄の検知、ダイアログを親の配信に
-//! 重ねて映して入力を届けること、ポインタの固定と相対移動、
-//! アプリの最小化の要求と戻し方、閉じる要求。ホストの表示サーバーは要らない。
-//! コンポジタはプロセスに 1 つなので、他のテストと混ざらないよう、別のファイル（別のプロセス）にしてある。
+//! 内蔵コンポジター（`desktop::embedded_display`）が、アプリのウィンドウを管理することを、テスト内の Wayland
+//! クライアントで確認する。装飾をサーバー側にすること、ミラーリングからの大きさの変更、文字入力欄の検知、ダイアログを親のミラーリングに
+//! 重ねて映して入力を届けること、ポインターの固定と相対移動、
+//! アプリの最小化の要求と戻し方、閉じる要求。ホストの表示サーバーは不要。
+//! コンポジターはプロセスに1つなので、他のテストと混ざらないよう、別のファイル（別のプロセス）にしてある。
 #![cfg(target_os = "linux")]
 
 use std::{
@@ -37,14 +37,14 @@ use wayland_protocols::{
 };
 
 const APP_ID: &str = "test-window-management-test";
-/// 共有メモリの大きさ（親のウィンドウの画像 2048×2048 まで）。
+/// 共有メモリーの大きさ（親のウィンドウの画像2048×2048まで）。
 const POOL: usize = 2048 * 2048 * 4 + DIALOG.0 as usize * DIALOG.1 as usize * 4;
 /// ダイアログの大きさと色。
 const DIALOG: (i32, i32) = (200, 100);
 const DIALOG_COLOR: [u8; 3] = [200, 30, 40];
 const WINDOW_COLOR: [u8; 3] = [20, 90, 160];
 
-/// テストからクライアントへの頼み。
+/// テストからクライアントへの要求。
 enum Ask {
     OpenDialog,
     CreateUnmappedDialog,
@@ -53,14 +53,14 @@ enum Ask {
     HideParent,
     Rename,
     Minimize,
-    /// 親のウィンドウの面にポインタを固定し、相対移動を受け取る。
+    /// 親のウィンドウのサーフェスにポインターを固定し、相対移動を受け取る。
     Lock,
-    /// 左上の 100x100 だけを範囲にして固定を頼む。
+    /// 左上の 100x100 だけを範囲にして固定を要求する。
     LockRegion,
     Unlock,
 }
 
-/// クライアントの面（ポインタとキーボードがどちらに入ったか）。
+/// クライアントのサーフェス（ポインターとキーボードがどちらに入ったか）。
 fn name(surface: &wl_surface::WlSurface, main: &Option<wl_surface::WlSurface>) -> &'static str {
     if main.as_ref() == Some(surface) {
         "main"
@@ -80,9 +80,9 @@ struct Client {
     pointer: Option<wl_pointer::WlPointer>,
     constraints: Option<zwp_pointer_constraints_v1::ZwpPointerConstraintsV1>,
     relative: Option<zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1>,
-    /// 親のウィンドウの、最後の configure の大きさ（0 はアプリが決める）。
+    /// 親のウィンドウの、最後の `configure` の大きさ（0はアプリが決める）。
     size: (i32, i32),
-    /// configure を受け取り、まだ描き直していない。
+    /// `configure` を受け取り、まだ再描画していない。
     configured: bool,
     closed: bool,
     events: Arc<Mutex<Vec<String>>>,
@@ -366,7 +366,7 @@ impl App {
 
 impl Drop for App {
     fn drop(&mut self) {
-        // 頼みの口を閉じると、クライアントは終わる。
+        // 要求のチャンネルを閉じると、クライアントは終了する。
         let (dead, _) = mpsc::channel();
         self.asks = dead;
         if let Some(t) = self.thread.take() {
@@ -375,7 +375,7 @@ impl Drop for App {
     }
 }
 
-/// 親のウィンドウを開くクライアントを立てる。configure の大きさで、一色で描き直す。
+/// 親のウィンドウを開くクライアントを立てる。`configure` の大きさで、単色で再描画する。
 fn open_window(display: &str) -> App {
     let runtime = PathBuf::from(std::env::var_os("XDG_RUNTIME_DIR").expect("XDG_RUNTIME_DIR"));
     let stream = UnixStream::connect(runtime.join(display)).expect("connect to the compositor");
@@ -413,7 +413,7 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
         .as_ref()
         .expect("the compositor offers xdg-decoration")
         .get_toplevel_decoration(&toplevel, &qh, ());
-    // アプリ自身で描きたいと頼んでも、サーバー側にされる。
+    // アプリ自身で描画したいと要求しても、サーバー側にされる。
     decoration.set_mode(zxdg_toplevel_decoration_v1::Mode::ClientSide);
     surface.commit();
 
@@ -549,7 +549,7 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
                         locked.destroy();
                         relative.destroy();
                     }
-                    // 解除がコンポジタに届いてから記録する。
+                    // 解除がコンポジターに届いてから記録する。
                     queue.roundtrip(&mut state).unwrap();
                     state.log("unlocked");
                 }
@@ -567,7 +567,7 @@ fn run(stream: UnixStream, events: Arc<Mutex<Vec<String>>>, asks: Receiver<Ask>)
             queue.roundtrip(&mut state).unwrap();
             return;
         }
-        // 届いた分だけ処理する（頼みを待つため、止まらない）。
+        // 届いた分だけ処理する（要求を待つため、止まらない）。
         if let Some(guard) = queue.prepare_read() {
             let _ = guard.read();
         }
@@ -650,7 +650,7 @@ fn assert_host_click_clears_queued_focus(app: &App) {
     assert_eq!(compositor::focused(), None);
     capture.focus().unwrap();
     compositor::blur();
-    // 大きさの変更が届けば、コンポジタはそれより前のコマンドを処理済み。
+    // 大きさの変更が届けば、コンポジターはそれより前のコマンドを処理済み。
     capture.resize(640, 400).unwrap();
     resume.send(()).unwrap();
     app.saw(0, "configure main 640 400 true");
@@ -665,7 +665,7 @@ fn windows_are_managed_like_a_desktop() {
     let display = desktop::embedded_display().unwrap();
     let changed = desktop::embedded_windows_changed();
     let app = open_window(&display);
-    // 装飾: アプリが自分で描きたいと頼んでも、パネルのナビゲーションバーが担うので、サーバー側にする。新しいウィンドウは
+    // 装飾: アプリが自分で描画したいと要求しても、パネルのナビゲーションバーが担うので、サーバー側にする。新しいウィンドウは
     // 既定の大きさで最大化する。
     app.saw(0, "decoration ServerSide");
     app.saw(0, "configure main 1280 800 true");
@@ -702,7 +702,7 @@ fn windows_are_managed_like_a_desktop() {
         },
     );
 
-    // 大きさ: 配信から頼むと、アプリはその大きさ（最大化のまま）で描き直す。
+    // 大きさ: ミラーリングから要求すると、アプリはその大きさ（最大化のまま）で再描画する。
     let seen = app.events().len();
     stream.resize(640, 400).unwrap();
     app.saw(seen, "configure main 640 400 true");
@@ -728,7 +728,7 @@ fn windows_are_managed_like_a_desktop() {
     assert_eq!(dialog_count(), 0);
     app.ask(Ask::CloseDialog);
 
-    // ダイアログ: 親のあるウィンドウは一覧に載せず、親の配信の中央に重ねて映す。出たダイアログにフォーカスが移り、
+    // ダイアログ: 親のあるウィンドウは一覧に載せず、親のミラーリングの中央に重ねて映す。出たダイアログにフォーカスが移り、
     // 押すとダイアログに届く。
     let seen = app.events().len();
     app.ask(Ask::OpenDialog);
@@ -766,7 +766,7 @@ fn windows_are_managed_like_a_desktop() {
             .any(|e| e.starts_with("enter main"))
             .then_some(())
     });
-    // 配信を前に出すと、手前のダイアログにフォーカスが移る。閉じると重ねるのをやめ、フォーカスは親に戻る。
+    // ミラーリングを前に出すと、手前のダイアログにフォーカスが移る。閉じると重ねるのをやめ、フォーカスは親に戻る。
     let seen = app.events().len();
     stream.focus().unwrap();
     app.saw(seen, "keyboard dialog");
@@ -807,11 +807,11 @@ fn windows_are_managed_like_a_desktop() {
     point(0.5, 0.5);
     app.saw(seen, "relative 160 100");
     assert!(!app.events()[seen..].iter().any(|e| e.starts_with("motion")));
-    // SDL は、別の所へ移るときに固定をやめ、ポインタが戻った後に頼み直す（osu!lazer の高精度マウス）。固定を有効に
+    // SDL は、別の所へ移るときに固定をやめ、ポインターが戻った後に再要求する（osu!lazer の高精度マウス）。固定を有効に
     // したときに、前の固定の間に伝えた位置との差を受け取る。
     app.ask(Ask::Unlock);
     let seen = app.events().len();
-    // 配信は続く移動を最新の 1 件にまとめるので、離れたのを確かめてから戻る。
+    // ミラーリングは続く移動を最新の1件にまとめるので、離れたことを確認してから戻る。
     point(1.5, 0.5);
     app.saw(seen, "leave");
     point(0.125, 0.25);
@@ -822,7 +822,7 @@ fn windows_are_managed_like_a_desktop() {
     app.saw(seen, "relative -240 -100");
     // 固定を残したまま移って戻ったときも、同じく差を受け取る。
     let seen = app.events().len();
-    // 配信は続く移動を最新の 1 件にまとめるので、離れたのを確かめてから戻る。
+    // ミラーリングは続く移動を最新の1件にまとめるので、離れたことを確認してから戻る。
     point(1.5, 0.5);
     app.saw(seen, "leave");
     point(0.5, 0.25);
@@ -848,7 +848,7 @@ fn windows_are_managed_like_a_desktop() {
     point(0.5, 0.5);
     app.saw(seen, "relative -160 0");
     assert_eq!(relatives(&app, seen), ["relative -160 0"]);
-    // 固定中に大きさが変わっても、移動量はアプリに伝えた位置（画素）との差にする。
+    // 固定中に大きさが変わっても、移動量はアプリに伝えた位置（ピクセル）との差にする。
     let resize = |width: u32, height: u32| {
         let seen = app.events().len();
         stream.resize(width, height).unwrap();
@@ -892,7 +892,7 @@ fn windows_are_managed_like_a_desktop() {
     app.saw(seen, "relative -640 0");
     button(TouchPhase::Up, 0.5);
     unlock();
-    // 範囲を指定した固定は、ポインタが範囲に入るまで有効にしない。
+    // 範囲を指定した固定は、ポインターが範囲に入るまで有効にしない。
     let seen = app.events().len();
     point(0.25, 0.25);
     app.saw(seen, "motion 160 100");
@@ -907,8 +907,8 @@ fn windows_are_managed_like_a_desktop() {
     app.saw(seen, "locked");
     unlock();
 
-    // 最小化: アプリが頼むと配信が最小化を伝えて止まる（上位層がパネルをしまう）。配信を始め直すと、アプリに
-    // configure を送り直して戻す（Qt は、送り直すまで描画を止める）。
+    // 最小化: アプリが要求するとミラーリングが最小化を伝えて止まる（上位層がパネルをしまう）。ミラーリングを再開すると、アプリに
+    // `configure` を送り直して戻す（Qt は、送り直すまで描画を止める）。
     app.ask(Ask::Minimize);
     wait("the minimized status", Duration::from_secs(5), || {
         (stream.poll()?.status == Status::Minimized).then_some(())
@@ -919,7 +919,7 @@ fn windows_are_managed_like_a_desktop() {
     app.saw(seen, "configure main 640 400 true");
     next_frame(&stream, "a frame after the restore");
 
-    // 閉じる: 配信から頼むとアプリに close が届き、アプリが閉じると配信が終わる。
+    // 閉じる: ミラーリングから要求するとアプリに `close` が届き、アプリが閉じるとミラーリングが終わる。
     stream.close().unwrap();
     app.saw(0, "close main");
     wait("the stream to close", Duration::from_secs(5), || {

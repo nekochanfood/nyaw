@@ -1,4 +1,4 @@
-//! コントローラガイドの検証画面（[`GuideTest`]）: 使用中のコントローラの判定と、画像の上の円・テール・説明を確かめる。
+//! コントローラーガイドの検証画面（[`GuideTest`]）: 使用中のコントローラーの判定と、画像の上の円・テール・説明を確認する。
 
 use super::*;
 use ::guide::{Callout, Control, Controller, Model};
@@ -27,12 +27,12 @@ const MODEL_IDS: [&str; Model::ALL.len()] = [
 /// 表示する機種。
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Shown {
-    /// その手で使用中のコントローラ（無ければ Quest Touch Plus）。
+    /// その手で使用中のコントローラー（無ければ Quest Touch Plus）。
     InUse,
     Model(Model),
 }
 
-/// コントローラガイドの検証画面（`guide-test`）。
+/// コントローラーガイドの検証画面（`guide-test`）。
 ///
 /// - `guide-detected-left` / `-right`: 手ごとに判定した機種（ランタイムが報告したレンダーモデル名から）。
 /// - `guide-in-use` と `guide-model-*`: 表示する機種。`guide-hand-left` / `-right`: 表示する手。
@@ -69,7 +69,7 @@ impl GuideTest {
         }
     }
 
-    /// 表示中のコントローラ。
+    /// 表示中のコントローラー。
     pub fn controller(&self, cx: &App) -> Controller {
         match self.shown {
             Shown::InUse => detected(cx, self.hand).unwrap_or(Controller::of(Model::QuestPlus)),
@@ -78,7 +78,7 @@ impl GuideTest {
     }
 }
 
-/// `hand` で判定したコントローラ。
+/// `hand` で判定したコントローラー。
 fn detected(cx: &App, hand: Hand) -> Option<Controller> {
     cx.try_global::<PanelControl>()?
         .controllers
@@ -94,7 +94,7 @@ fn hand_name(cx: &App, hand: Hand) -> SharedString {
     }
 }
 
-/// 割り当ての一覧の 1 行: `debug_selector`、表示、強調する説明の添字（割り当てが無ければ `None`）。
+/// 割り当ての一覧の1行: `debug_selector`、表示、強調する説明の添字（割り当てが無ければ `None`）。
 type Row = (SharedString, SharedString, Option<usize>);
 
 impl Render for GuideTest {

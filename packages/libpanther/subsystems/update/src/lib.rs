@@ -52,7 +52,7 @@ pub struct Installer {
     pub name: String,
     pub url: String,
     pub size: u64,
-    /// GitHub が提供する SHA-256（16 進。アセットの `digest`）。未提供の場合は検証不可のため、推奨も実行もしない。
+    /// GitHub が提供する SHA-256（16進。アセットの `digest`）。未提供の場合は検証不可のため、推奨も実行もしない。
     pub sha256: String,
 }
 
@@ -133,7 +133,7 @@ fn loopback(url: String) -> Option<String> {
     (!port.is_empty() && port.bytes().all(|b| b.is_ascii_digit())).then_some(url)
 }
 
-/// 更新の取得元。リリース一覧と、そこから取得するアセットの配布形式を組にする。
+/// 更新の取得元。リリース一覧と、そこから取得するアセットの配布形式をペアにする。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Feed {
     url: String,
@@ -198,7 +198,7 @@ fn page_url(base: Option<&str>, url: &str, size: usize, page: usize) -> String {
     url
 }
 
-/// 1 ページを取得する（次ページの有無と、最大表示分より 1 バイト多いところまで読んだ本文）。
+/// 1ページを取得する（次ページの有無と、最大表示分より1バイト多いところまで読んだ本文）。
 /// クールダウン中と全体の期限を超過した場合は取得せずにエラーを返す。失敗応答でも、使える
 /// リセット時刻があればクールダウンを記録する。
 fn fetch_page(
@@ -287,7 +287,7 @@ fn check_pages(feed: &Feed, cooldown: &Mutex<Option<SystemTime>>) -> Result<Vec<
         let (next, body) = fetch_page(cooldown, deadline, &url)?;
         if body.len() as u64 > MAX_LIST {
             if base.is_some() && size > 1 {
-                // 読み込み済みの件数を保ち、同じ開始位置から小さいページでやり直す。
+                // 読み込み済みの件数を保ち、同じ開始位置から小さいページで再試行する。
                 let smaller = match size {
                     100 => 25,
                     25 => 5,
@@ -416,7 +416,7 @@ pub fn installer_args(pid: u32, relaunch: impl IntoIterator<Item = String>) -> V
     args
 }
 
-/// Windows のインストーラーがログを書く先（ダウンロードしたインストーラーと同じディレクトリ）。
+/// Windows のインストーラーがログを書く先（ダウンロードしたインストーラーと同じディレクトリー）。
 fn installer_log(path: &Path) -> PathBuf {
     match path.parent() {
         Some(dir) if !dir.as_os_str().is_empty() => dir.join("installer.log"),
@@ -511,7 +511,7 @@ pub fn pending_attempt(dir: &Path, current: u32) -> Option<u32> {
     }
 }
 
-/// インストーラーの既定のダウンロード先。Linux の一時ディレクトリは利用者間で共有されるため、利用者のデータの下にする。
+/// インストーラーの既定のダウンロード先。Linux の一時ディレクトリーはユーザー間で共有されるため、ユーザーのデータの下にする。
 pub fn download_dir() -> PathBuf {
     #[cfg(target_os = "linux")]
     if let Some(dir) = os::data_dir() {

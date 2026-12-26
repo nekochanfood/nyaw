@@ -44,14 +44,14 @@ export const Route = createFileRoute("/$locale/about")({
 const RISE_MS = 600;
 
 /**
- * 機能のページ。最初の画面は、帯と同じ色の地の前に three.js で組んだダッシュボード（DashboardStage）を置き、下に
- * 「これが nyaw です。」と、その下の説明へ移るボタンを置く。余白はランディングページの下の見出しとボタンと同じ
- * （--corner-margin-x、-y）。ランディングページから移ってきたときは、本文のカードがパネルに変わり、それが落ち着く頃に
- * 見出しとボタンが下から出てくる。その下に説明（#details）が続く
+ * 機能紹介ページ。ファーストビューでは枠と同色の背景の前に three.js で構成したダッシュボード（`DashboardStage`）を配置し、
+ * 下部に「これが nyaw です。」と詳細セクションへ移動するボタンを置く。余白はランディングページ下部の見出しとボタンに合わせる
+ * （`--corner-margin-x`、`--corner-margin-y`）。ランディングページから遷移してきたときは、本文カードがパネルへ変形し、
+ * 収束する頃に見出しとボタンが下から現れる。その下に詳細（`#details`）が続く
  */
 function AboutPage() {
   const t = useT("about");
-  // ランディングページからの受け渡し。描き直しても同じものを使う
+  // ランディングページからの引き継ぎ情報。再描画しても同じ値を保持する
   const [handoff] = useState(peekHandoff);
   useLayoutEffect(clearHandoff, []);
   // ランディングページから移ってきたときは、最初の画面の下の説明を、舞台の動きが終わるか、操作が始まって
@@ -178,9 +178,9 @@ function Details() {
 }
 
 /**
- * 説明の段落（ミッション、ビジョン、サポート）。小見出し、見出し、文章。幅に余裕があれば、文章を右の列に置き、見出しの
- * 下端から 1 段下げて始める。aside は文章の上の枠に、見出しの下端とそろえて置く（狭い画面では見出しと文章の間）。
- * action は文章の下に置く（幅に余裕があれば、見出しの下、文章の左に、文章の 1 行目とそろえる）
+ * 説明セクション（ミッション、ビジョン、サポート）。小見出し、見出し、本文で構成する。幅に余裕があれば本文を右列に置き、
+ * 見出し下端から1段下げて始める。`aside` は本文の上枠に見出し下端と揃えて配置する（狭い画面では見出しと本文の間）。
+ * `action` は本文の下に配置する（幅に余裕があれば見出しの下・本文の左に、本文の1行目と揃えて配置する）
  */
 function Statement({
   id,
@@ -202,7 +202,7 @@ function Statement({
       <div>
         <p className="text-sm font-bold tracking-widest text-neutral-text-low uppercase">{label}</p>
         <h2 id={id} className={cx("mt-3", sectionHeadingClass)}>
-          {/* 読点の後で必ず改行する（「A free & open application,」と「now and always.」の 2 行など） */}
+          {/* 読点の後で必ず改行する（「A free & open application,」と「now and always.」の2行など） */}
           {heading.split(/(?<=[,、])\s*/).map((phrase, i) => (
             <Fragment key={i}>
               {i > 0 && <br />}

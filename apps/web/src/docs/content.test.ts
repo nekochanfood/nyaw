@@ -25,7 +25,7 @@ function prose(mdx: string) {
   return (
     mdx
       .replace(/^```[\s\S]*?^```/gm, "")
-      // コードは英字の 1 語とみなし、前後の半角スペースの規則を当てる
+      // コードは英字の1語とみなし、前後の半角スペースの規則を適用する
       .replace(/`[^`\n]*`/g, "x")
       .replace(/\]\([^)]*\)/g, "]")
       // タグは、表示される title の値だけを残す
@@ -64,7 +64,7 @@ describe("ドキュメントの本文", () => {
   it("どのディレクトリの meta.json も、中のページとカテゴリをすべて並べる", () => {
     for (const locale of locales) {
       const all = files(locale);
-      // ページのあるディレクトリ（先頭は空文字列）
+      // ページのあるディレクトリー（先頭は空文字列）
       const directories = new Set(all.map((file) => file.slice(0, file.lastIndexOf("/") + 1)));
       for (const directory of directories) {
         const meta = `${directory}meta.json`;

@@ -17,7 +17,7 @@ impl Backend {
     }
 
     pub fn settings(&mut self) -> Settings {
-        // SAFETY: OS から借用したハンドルのみを使用し、固定長バッファを API に渡す。
+        // SAFETY: OS から借用したハンドルのみを使用し、固定長バッファーを API に渡す。
         unsafe {
             // GetKeyState の監視スレッド側状態をメッセージキューと同期する。
             let _ = PeekMessageW(&mut MSG::default(), None, 0, 0, PM_NOREMOVE);

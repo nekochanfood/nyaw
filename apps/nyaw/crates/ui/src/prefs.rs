@@ -73,7 +73,7 @@ pub fn built_in(choice: ThemeChoice) -> Option<Scheme> {
     found.map(|(_, scheme, _)| *scheme)
 }
 
-/// テーマの一覧（[`themes`]）に並べる 1 つ。
+/// テーマの一覧（[`themes`]）に並べる1つ。
 pub struct ThemeItem {
     pub choice: ThemeChoice,
     pub name: SharedString,
@@ -91,7 +91,7 @@ pub fn built_in_themes(cx: &App) -> Vec<ThemeItem> {
         .into()
 }
 
-/// テーマの一覧（`setting-theme-<設定の値>`）。押すとすぐにそのテーマに切り替わる。見本には、パーソナルカラーを使う
+/// テーマの一覧（`setting-theme-<設定の値>`）。押すとすぐにそのテーマに切り替わる。プレビューには、パーソナルカラーを使う
 /// テーマなら、今のパーソナルカラーを当てる。
 pub fn themes(items: impl IntoIterator<Item = ThemeItem>, cx: &App) -> Div {
     let theme = Theme::current(cx);
@@ -136,7 +136,7 @@ pub fn personal_colors(panel: PanelId, cx: &mut App) -> Option<Div> {
     ))
 }
 
-/// カラー作成ダイアログのサイズ（px。1px = 1mm）。縦に見出し・プレビュー・スライダー 3 本・ボタン 2 個（横 1 列）を配置する。
+/// カラー作成ダイアログのサイズ（px。1px = 1mm）。縦に見出し・プレビュー・スライダー3本・ボタン2個（横1列）を配置する。
 pub const COLOR_DIALOG_PX: (u32, u32) = (480, 674);
 
 /// カラー作成ダイアログを `from` の子パネルとして開く起動仕様。`accent` を初期値として編集を開始する。
@@ -213,7 +213,7 @@ impl Render for ColorDialog {
             .justify_center()
             .gap(px(spacing::XL))
             .p(px(spacing::XL))
-            // 見出しは左揃え、ボタンは横 1 列でキャンセルを左・OK を右に配置（`components::dialog` と同様）。
+            // 見出しは左揃え、ボタンは横1列でキャンセルを左・OK を右に配置（`components::dialog` と同様）。
             .child(
                 div()
                     .self_start()
@@ -380,7 +380,7 @@ fn text_sample(theme: &Theme, zoom: f32, cx: &App) -> Div {
         )
 }
 
-/// アクセシビリティ: 上にテキストサンプル（`a11y-preview` コンテナ内に `a11y-sample`）、下に 5 つの対等な項目。テキストサイズ
+/// アクセシビリティ: 上にテキストサンプル（`a11y-preview` コンテナ内に `a11y-sample`）、下に5つの対等な項目。テキストサイズ
 /// （`setting-text-size`）は操作時に即座に反映する。UI スケール（`setting-ui-scale`）は確定時にパネル自体のサイズが変わるため、
 /// 操作中はサンプルのみを拡縮して表示し、解放時に確定する。太字（`setting-bold-text`）と動きを減らす（`setting-reduce-motion`）はスイッチ。
 /// 明るさ（`setting-brightness`）は今の値を示し、押して明るさの調整ダイアログ（[`BrightnessDialog`]）を `panel` の子パネルとして開く。
@@ -473,16 +473,16 @@ pub fn accessibility(panel: PanelId, window: &mut Window, cx: &mut App) -> Div {
         ))
 }
 
-/// 明るさの調整ダイアログのサイズ（px。1px = 1mm）。縦に見出し・見本・説明・項目 1 行・ボタン 2 個（横 1 列）を配置する。
+/// 明るさの調整ダイアログのサイズ（px。1px = 1mm）。縦に見出し・サンプル・説明・項目1行・ボタン2個（横1列）を配置する。
 pub const BRIGHTNESS_DIALOG_PX: (u32, u32) = (480, 556);
 /// 明るさのダイアログのスライダーの長さ（px）。ダイアログの幅に行が収まるよう、設定画面（[`ROW_SLIDER`]）より短くする。
 const BRIGHTNESS_SLIDER: f32 = 180.0;
-/// 明るさの見本の高さ（px）。
+/// 明るさのサンプルの高さ（px）。
 const BRIGHTNESS_SAMPLE_HEIGHT: f32 = 168.0;
-/// 明るさの見本に並べる猫の色（sRGB の灰色の値）。左から、暗い所でかろうじて見える濃さ、中間、まぶしさを確かめる白。
-/// 見本の地は黒（暗いゲームの場面）で、テーマによらず同じ色にする。ダイアログ自体にも明るさが掛かるので、見え方がそのまま確かめられる。
+/// 明るさのサンプルに並べる猫の色（sRGB の灰色の値）。左から、暗い所でかろうじて見える濃さ、中間、まぶしさを確認する白。
+/// サンプルの背景は黒（暗いゲームの場面）で、テーマによらず同じ色にする。ダイアログ自体にも明るさが掛かるので、見え方をそのまま確認できる。
 pub const BRIGHTNESS_MARKS: [u8; 3] = [0x22, 0x66, 0xff];
-/// 明るさの見本の猫の大きさ（px）。
+/// 明るさのサンプルの猫の大きさ（px）。
 const BRIGHTNESS_MARK: f32 = 72.0;
 
 /// 明るさの調整ダイアログを `from` の子パネルとして開く起動仕様。
@@ -494,7 +494,7 @@ fn brightness_dialog(from: PanelId) -> PanelSpec {
         .without_nav_bar()
 }
 
-/// 明るさの見本（`brightness-sample`）: 黒い地（暗いゲームの場面）に、[`BRIGHTNESS_MARKS`] の濃さの猫を左から暗い順に並べる。
+/// 明るさのサンプル（`brightness-sample`）: 黒い背景（暗いゲームの場面）に、[`BRIGHTNESS_MARKS`] の濃さの猫を左から暗い順に並べる。
 fn brightness_sample() -> Div {
     let mark = |gray: u8| {
         let gray = u32::from(gray);
@@ -516,9 +516,9 @@ fn brightness_sample() -> Div {
         .children(BRIGHTNESS_MARKS.map(mark))
 }
 
-/// 明るさの調整ダイアログ（[`accessibility`] の `setting-brightness` から開く子パネル）。ゲームの明るさの調整と同じく、見本の猫の
-/// 見え方を確かめながらスライダー（`brightness-slider`）で UI の明るさを合わせる。動かした時点で全パネルに試しに掛け
-/// （[`Setting::BrightnessPreview`]。ダイアログ自体にも掛かるので、見本の見え方がそのまま確かめられる）、`brightness-ok` で確定して
+/// 明るさの調整ダイアログ（[`accessibility`] の `setting-brightness` から開く子パネル）。ゲームの明るさの調整と同じく、サンプルの猫の
+/// 見え方を確認しながらスライダー（`brightness-slider`）で UI の明るさを合わせる。動かした時点で全パネルに試しに掛け
+/// （[`Setting::BrightnessPreview`]。ダイアログ自体にも掛かるので、サンプルの見え方をそのまま確認できる）、`brightness-ok` で確定して
 /// 保存する（[`Setting::Brightness`]）。`brightness-cancel` か外側のクリックで閉じると、開いたときの値に戻す。設定ファイルには
 /// 確定した値しか書かないので、ダイアログを開いたまま終了しても次の起動では保存済みの値に戻る。
 pub struct BrightnessDialog {
@@ -611,7 +611,7 @@ impl Render for BrightnessDialog {
             .justify_center()
             .gap(px(spacing::XL))
             .p(px(spacing::XL))
-            // 見出しは左揃え、ボタンは横 1 列でキャンセルを左・OK を右に配置（カラー作成ダイアログと同様）。
+            // 見出しは左揃え、ボタンは横1列でキャンセルを左・OK を右に配置（カラー作成ダイアログと同様）。
             .child(
                 div()
                     .self_start()
@@ -681,7 +681,7 @@ const FACE_RING_GAP: f32 = 6.0;
 /// [`watch_faces`] の内部状態。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WatchFaces {
-    /// フィルタする種類（`None` = 全種類）。
+    /// フィルターする種類（`None` = 全種類）。
     pub face: Option<WristFace>,
     /// 中央に表示中の文字盤（`None` = 現在使用中のもの）。
     pub at: Option<WristChoice>,
@@ -690,7 +690,7 @@ pub struct WatchFaces {
 }
 
 impl WatchFaces {
-    /// 表示する文字盤の一覧（種類でフィルタ済み。組み込みのデザインを定義順に並べ、すべての種類を出すときは後ろにプラグインの
+    /// 表示する文字盤の一覧（種類でフィルター済み。組み込みのデザインを定義順に並べ、すべての種類を出すときは後ろにプラグインの
     /// 文字盤 `plugins` を並べる）。
     pub fn designs(&self, plugins: &[WristChoice]) -> Vec<WristChoice> {
         let kinds = WristFace::ALL.iter();
@@ -700,7 +700,7 @@ impl WatchFaces {
         builtin.chain(plugins).collect()
     }
 
-    /// 中央に表示する文字盤: 閲覧中のもの。一覧にない場合（フィルタ変更時）は使用中の `used`、それもなければ先頭。
+    /// 中央に表示する文字盤: 閲覧中のもの。一覧にない場合（フィルター変更時）は使用中の `used`、それもなければ先頭。
     pub fn shown(&self, used: WristChoice, plugins: &[WristChoice]) -> WristChoice {
         let designs = self.designs(plugins);
         let wanted = [self.at, Some(used)].into_iter().flatten();
@@ -709,7 +709,7 @@ impl WatchFaces {
     }
 }
 
-/// 文字盤プレビュー 1 つ（一辺 `side` の正方形。`watch-face-<設定の値>`）。使用中のものは控えめなテキスト色のリングで囲む（ライトは
+/// 文字盤プレビュー1つ（一辺 `side` の正方形。`watch-face-<設定の値>`）。使用中のものは控えめなテキスト色のリングで囲む（ライトは
 /// 濃い灰、ダークは明るい灰。塗り色だと文字盤デザインの一部に見えるものがあり、テキスト色そのままでは文字盤より目立つ）。
 fn face(design: WristChoice, used: bool, side: f32, theme: &Theme, cx: &mut App) -> Div {
     let k = side / FACE_PX;
@@ -731,14 +731,14 @@ fn face(design: WristChoice, used: bool, side: f32, theme: &Theme, cx: &mut App)
         .items_center()
         .justify_center()
         .rounded(px(radius::FULL))
-        // 輪は正円（全域のスーパーエリプスからは外す）。
+        // リングは正円（全域のスーパーエリプスからは外す）。
         .circular_corners()
         .border(px(ring))
         .border_color(rgba(color))
         .child(dial)
 }
 
-/// wrist の文字盤: 上から種類フィルタ（`watch-kind` → `watch-kind-all` / `-<種類>`）、弧状に並ぶプレビュー（`watch-faces`。押下したまま
+/// wrist の文字盤: 上から種類フィルター（`watch-kind` → `watch-kind-all` / `-<種類>`）、弧状に並ぶプレビュー（`watch-faces`。押下したまま
 /// 左右に移動。端はループする）、中央のデザイン名（左右の `watch-prev` / `watch-next` でも切替可能）、`watch-set`（押下で該当
 /// デザインに設定。使用中デザインでは無効表示で「設定中」）。使用中デザインのプレビューはリングで囲む。
 pub fn watch_faces(
@@ -759,7 +759,7 @@ pub fn watch_faces(
     let at = designs.iter().position(|&d| d == shown).unwrap_or(0);
     let len = designs.len();
 
-    // 種類のフィルタ。
+    // 種類のフィルター。
     let kind = |face: Option<WristFace>, cx: &App| match face {
         Some(f) => i18n::t(cx, &format!("watch.face.{}", f.key())),
         None => i18n::t(cx, "watch.all"),

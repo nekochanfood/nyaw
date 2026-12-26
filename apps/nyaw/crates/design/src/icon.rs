@@ -1,4 +1,4 @@
-//! Phosphor アイコン。SVG の path を gpui の `Path` に変換して描画するため、色・グラデーション・不透明度・回転・反転を自由に適用できる。
+//! Phosphor アイコン。SVG の `path` を GPUI の `Path` に変換して描画するため、色・グラデーション・不透明度・回転・反転を自由に適用できる。
 //!
 //! ```ignore
 //! icon(&icons::HEART).weight(Weight::Fill).size(px(20.)).color(rgba(theme.danger_solid))
@@ -6,7 +6,7 @@
 //!
 //! - アイコンは `icons::HEART` のような定数（build.rs が生成）。**ソースで使用されているもののみ**がビルドに含まれる。
 //!   Phosphor に存在しない名前はビルドエラーになる。
-//! - ウェイトは Phosphor の 6 種類すべて（[`Weight`]）。同様にソースに記述されたもののみが含まれる
+//! - ウェイトは Phosphor の6種類すべて（[`Weight`]）。同様にソースに記述されたもののみが含まれる
 //!   （含まれていないウェイトは描画されない）。実行時に選択する場合は `Weight::ALL` をどこかに記述すれば全種類含まれる。
 //! - 色を省略すると周囲の文字色（SVG の `currentColor`）。[`IconView::color`] は [`Background`] を受け取るため、
 //!   グラデーション等の塗りでアイコン形状をマスクすることも可能。duotone の薄い面は塗りの不透明度 0.2 倍。
@@ -16,7 +16,7 @@ use gpui::{
     canvas, point, prelude::*, px,
 };
 
-/// path の 1 セグメント。座標は Phosphor の 256×256 座標系。
+/// path の1セグメント。座標は Phosphor の `256×256` 座標系。
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Seg {
     M(f32, f32),
@@ -26,7 +26,7 @@ pub enum Seg {
     Z,
 }
 
-/// 1 枚の塗りレイヤー。duotone の薄い面は `opacity` が 0.2。
+/// 1枚の塗りレイヤー。duotone の薄い面は `opacity` が0.2。
 #[derive(Clone, Copy, Debug)]
 pub struct Layer {
     pub opacity: f32,
@@ -55,7 +55,7 @@ impl Weight {
     ];
 }
 
-/// 生成された 1 アイコン分のデータ。ウェイトごとに [`Layer`] の列を保持する（未使用ウェイトは空）。
+/// 生成された1アイコン分のデータ。ウェイトごとに [`Layer`] の列を保持する（未使用ウェイトは空）。
 #[derive(Debug)]
 pub struct Icon {
     pub name: &'static str,
@@ -146,7 +146,7 @@ impl IconView {
     }
 
     /// 左上が `origin` のときの塗り（`Path` とその不透明度）。描画と同一のデータを返す。
-    // ponytail: 描画のたびに三角形分割する（アイコン 1 個あたり数十 µs）。数百個を毎フレーム描画するなら (アイコン, サイズ, 回転) で Path をキャッシュする。
+    // ponytail: 描画のたびに三角形分割する（アイコン1個あたり数十 µs）。数百個を毎フレーム描画するなら (アイコン, サイズ, 回転) で `Path` をキャッシュする。
     pub fn paths(&self, origin: Point<Pixels>) -> Vec<(Path<Pixels>, f32)> {
         let size = f32::from(self.size);
         let s = size / VIEW_BOX;
@@ -166,7 +166,7 @@ impl IconView {
             .layers(self.weight)
             .iter()
             .filter_map(|layer| {
-                // 塗りルールは SVG デフォルトの nonzero（lyon のデフォルトは evenodd）
+                // 塗りルールは SVG 既定の nonzero（lyon の既定は evenodd）
                 let mut b =
                     PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::non_zero()));
                 for seg in layer.segs {

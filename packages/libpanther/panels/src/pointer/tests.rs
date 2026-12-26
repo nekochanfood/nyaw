@@ -60,8 +60,8 @@ fn modified_click_uses_the_requested_button_in_touch_mode() {
     assert!(matches!(&up[..], [PlatformInput::MouseUp(e)] if e.button == MouseButton::Right));
 }
 
-/// 一方の手がマウスを移動させると、もう一方の手は次の押下の前に位置を再送出する（GPUI のマウスは 1 つのため）。
-/// 止まって指しているだけでは再送出しない（両手の再送出が毎フレーム続き、毎フレーム描き直さないように）。
+/// 一方の手がマウスを移動させると、もう一方の手は次の押下の前に位置を再送出する（GPUI のマウスは1つのため）。
+/// 止まって指しているだけでは再送出しない（両手の再送出が毎フレーム続き、毎フレーム再描画しないように）。
 #[test]
 fn one_hand_moving_the_mouse_makes_the_other_resend_its_position_before_pressing() {
     let mut kernel =

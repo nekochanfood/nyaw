@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # ドラッグ＆ドロップの受け渡しのテスト（linux_drag.rs）を、画面の無い X サーバー、sway、Hyprland で実行する。
-# 文字の転送だけなら、実行中の GNOME でも確かめられる。
+# 文字の転送だけなら、実行中の GNOME でも確認できる。
 # 使い方（packages/libpanther で）: bash subsystems/desktop/tests/linux_drag.sh x11|sway|gnome|hyprland
 # 要るもの: python3 の GTK 3（gi）、xvfb-run（x11）、sway と Xwayland と wtype（sway）。
 # gnome は実行中の GNOME セッション（WAYLAND_DISPLAY と DISPLAY が入っていること）の中で実行する。
@@ -17,7 +17,7 @@ text_run=("${text_test[@]}" -- --ignored --nocapture)
 
 case "${1-}" in
 x11)
-  # 画面が 1 つの環境なので、2 つの画面が要る case1 は sway で確かめる。
+  # 画面が1つの環境なので、2つの画面が必要な `case1` は sway で確認する。
   env -u WAYLAND_DISPLAY -u SWAYSOCK -u HYPRLAND_INSTANCE_SIGNATURE -u XDG_CURRENT_DESKTOP APP_CAPTURE=x11 \
     timeout 600 xvfb-run -a -s "-screen 0 1280x800x24" "${run[@]}" --skip case1
   ;;
@@ -67,7 +67,7 @@ text=\$?
 echo \$((drag != 0 || text != 0)) >"$work/status"
 hyprctl dispatch 'hl.dsp.exit()'
 SCRIPT
-  # 出力の名前は WAYLAND-1。スケール 1 にしないと、出力の大きさと座標がずれる。
+  # 出力の名前は `WAYLAND-1`。スケール1にしないと、出力の大きさと座標に誤差が出る。
   # ウィンドウは、linux_drag.rs が決めた位置に浮かべる。
   cat >"$work/hyprland.lua" <<CONFIG
 hl.monitor({ output = "WAYLAND-1", mode = "1280x800", position = "0x0", scale = 1 })
@@ -79,7 +79,7 @@ hl.on("hyprland.start", function()
 end)
 CONFIG
   # Wayland のセッションの中ではネストし、そうでなければ画面の無いモードで起動する。ネストした Hyprland の
-  # Xwayland は、GPU のバッファを渡すと落ちる（wl_surface.attach の引数の誤り）ので、glamor を使わせない。
+  # Xwayland は、GPU のバッファーを渡すと落ちる（`wl_surface.attach` の引数の誤り）ので、glamor を使わせない。
   headless=()
   [ -n "${WAYLAND_DISPLAY-}" ] || headless=(AQ_BACKEND=headless)
   env -u DISPLAY -u SWAYSOCK -u APP_CAPTURE "${headless[@]}" XWAYLAND_NO_GLAMOR=1 \

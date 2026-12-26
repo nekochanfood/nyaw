@@ -20,11 +20,11 @@ use crate::script::{self, Expr as Syntax, Function, Statement};
 use crate::text::Text;
 use crate::value::{Prop, cubic_bezier, nth};
 
-/// 1 回の評価で計算する式の数の上限。
+/// 1回の評価で計算する式の数の上限。
 const MOST_STEPS: u32 = 200_000;
-/// ほかの値のエクスプレッションの分も含めた、入れ子の深さの上限。1 は、スタックの 220 バイトほどにあたる（合わせて 800 KB）。
+/// ほかの値のエクスプレッションの分も含めた、入れ子の深さの上限。1は、スタックの220バイトほどにあたる（合わせて800 KB）。
 const DEEPEST: u32 = 3_600;
-/// 入れ子の 1 段で増える深さ。使うスタックの量を測って決めた。
+/// 入れ子の1段で増える深さ。使うスタックの量を計測して決めた。
 const EVAL: u32 = 5;
 const BLOCK: u32 = 3;
 const CALL: u32 = 12;
@@ -82,11 +82,11 @@ const FUNCTIONS: &[&str] = &[
     "Boolean",
     "isNaN",
 ];
-/// 層の範囲を 1 回調べるのに使う計算の回数。
+/// 層の範囲を1回調べるのに使う計算の回数。
 const MEASURE_STEPS: usize = 1_000;
 
 thread_local! {
-    /// 層の範囲を調べている間の、残りの計算の回数と、入れ子の深さ。調べるために読み直した層の式も、
+    /// 層の範囲を調べている間の、残りの計算の回数と、入れ子の深さ。調べるために再読み込みした層の式も、
     /// 調べ始めた式と同じ数から引く。
     static SHARED: Cell<Option<(u32, u32)>> = const { Cell::new(None) };
 }
@@ -127,7 +127,7 @@ pub(crate) struct Expr {
 }
 
 /// 評価している途中の値。自分自身や、互いを参照する値は、途中の値をもう一度評価せず、書き出したときの値で読む
-/// （lottie-web と同じ）。
+/// （`lottie-web` と同じ）。
 #[derive(Clone, Copy)]
 struct Open<'a> {
     at: usize,
@@ -271,7 +271,7 @@ enum Val<'a> {
     List(Vec<Val<'a>>),
     Dict(Vec<(String, Val<'a>)>),
     Function(&'a Function),
-    /// 組み込みの関数。2 つ目は、ドットの前にあった値。
+    /// 組み込みの関数。2つ目は、ドットの前にあった値。
     Builtin(String, Box<Val<'a>>),
     Comp(Option<usize>),
     Layer(Scope),
@@ -285,7 +285,7 @@ fn list<'a>(v: impl IntoIterator<Item = f64>) -> Val<'a> {
     Val::List(v.into_iter().map(Val::Number).collect())
 }
 
-/// 値の大きさ（数 1 つを 1 とする）。
+/// 値の大きさ（数1つを1とする）。
 fn weight(v: &Val, deep: u32) -> Result<usize> {
     let inner: &mut dyn Iterator<Item = &Val> = match v {
         Val::List(list) => &mut list.iter(),
@@ -315,7 +315,7 @@ fn element<'a>(list: &[Val<'a>], at: f64) -> Val<'a> {
     found.flatten().cloned().unwrap_or(Val::Undefined)
 }
 
-/// 1 つの数なら数、組なら配列にする。
+/// 1つの数なら数、ペアや配列なら配列にする。
 fn tuple<'a>(v: Vec<f64>) -> Val<'a> {
     match v[..] {
         [one] => Val::Number(one),
@@ -1007,7 +1007,7 @@ impl<'a> Machine<'a> {
         })
     }
 
-    // ---- 名前と、その中身
+    // ---- 名前と、その内容
 
     fn own(&self) -> Val<'a> {
         let own = Property {
@@ -1061,7 +1061,7 @@ impl<'a> Machine<'a> {
         })
     }
 
-    /// `of` の、名前 `name` の中身。
+    /// `of` の、名前 `name` の内容。
     fn member(&mut self, of: Val<'a>, name: &str) -> Result<Val<'a>> {
         let missing = || Err(format!("項目 {name}"));
         let method = |of: Val<'a>| Ok(Val::Builtin(name.to_owned(), Box::new(of)));
@@ -1203,7 +1203,7 @@ impl<'a> Machine<'a> {
         json: &'a Value,
         name: &str,
     ) -> Result<Val<'a>> {
-        // 「ADBE Vector Rect Size」のような内部の名前も、最後の語で見分ける
+        // 「ADBE Vector Rect Size」のような内部の名前も、最後の語で判別する
         let short: String = (name.replace("ADBE", "").replace("Vector", ""))
             .chars()
             .filter(|c| c.is_alphanumeric())
@@ -1245,7 +1245,7 @@ impl<'a> Machine<'a> {
                     "anchorpoint" | "anchor" => "a",
                     "position" => "p",
                     "scale" => "s",
-                    // 3 次元の層では、z の回転が別の名前になる
+                    // 3次元の層では、z の回転が別の名前になる
                     "rotation" | "zrotation" | "rotationz" | "rotatez"
                         if json.get("rz").is_some() =>
                     {
@@ -1335,18 +1335,18 @@ impl<'a> Machine<'a> {
             Kind::Items | Kind::Effects | Kind::Masks if name == "numProperties" => {
                 return Ok(Val::Number(json.as_array().map_or(0, Vec::len) as f64));
             }
-            // `content("a").content("b")` の 2 つ目は、同じ並びから探す
+            // `content("a").content("b")` の2つ目は、同じ並びから探す
             Kind::Items if name == "content" => return Ok(Val::Object(kind, scope, json)),
             _ => return Err(format!("項目 {name}")),
         };
         self.property(scope, json, key)
     }
 
-    /// `of[at]` と、`of(at)` のうち中身を名前か番号で引くもの。
+    /// `of[at]` と、`of(at)` のうち内容を名前か番号で引くもの。
     fn index(&mut self, of: Val<'a>, at: Val<'a>) -> Result<Val<'a>> {
         match self.plain(of)? {
             Val::List(list) => Ok(element(&list, self.number(&at)?)),
-            // 1 次元の値も、配列として読まれることがある
+            // 1次元の値も、配列として読まれることがある
             Val::Number(n) => Ok(match self.number(&at)? {
                 0. => Val::Number(n),
                 _ => Val::Undefined,
@@ -1364,7 +1364,7 @@ impl<'a> Machine<'a> {
         }
     }
 
-    /// 並び `json` の中の、名前か番号（1 から）が `which` の項目。
+    /// 並び `json` の中の、名前か番号（1から）が `which` の項目。
     fn child(&self, json: &'a Value, which: &Val<'a>) -> Result<&'a Value> {
         let items = json.as_array().map_or(&[][..], Vec::as_slice);
         let found = match which {
@@ -1430,7 +1430,7 @@ impl<'a> Machine<'a> {
                 self.property(scope, param, "v")
             }
             Val::Object(kind @ (Kind::Item | Kind::Transform | Kind::Mask), scope, json) => {
-                // グループの中身は、名前でも引ける
+                // グループの内容は、名前でも引ける
                 if kind == Kind::Item
                     && let Some(items) = json.get("it")
                     && let Ok(found) = self.child(items, &first)
@@ -1458,7 +1458,7 @@ impl<'a> Machine<'a> {
             Val::Undefined => {}
             Val::Comp(comp) if name == "layer" => {
                 let found = self.find_layer(*comp, &self.plain(arg(0))?)?;
-                // 2 つ目の引数は、見つけた層からの並びのずれ
+                // 2つ目の引数は、見つけた層からの並びのずれ
                 let Val::Layer(scope) = found else {
                     return Ok(found);
                 };
@@ -1506,7 +1506,7 @@ impl<'a> Machine<'a> {
             }
             "linear" | "ease" | "easeIn" | "easeOut" => {
                 let t = number(0, 0.)?;
-                // 範囲を省くと、0 から 1 になる
+                // 範囲を省くと、0から1になる
                 let (from, to, a, b) = match given(3) {
                     true => (number(1, 0.)?, number(2, 1.)?, vector(3)?, vector(4)?),
                     false => (0., 1., vector(1)?, vector(2)?),
@@ -1597,7 +1597,7 @@ impl<'a> Machine<'a> {
                     .map(|(k, high)| {
                         let mut u = self.random();
                         if name == "gaussRandom" {
-                            // 9 割が範囲に入る正規分布
+                            // 9割が範囲に入る正規分布
                             let v = self.random();
                             let r =
                                 (-2. * (1. - u).ln()).sqrt() * (v * std::f64::consts::TAU).cos();
@@ -2192,7 +2192,7 @@ impl<'a> Machine<'a> {
         Err("層の親が輪になっている".into())
     }
 
-    /// 層の中身の範囲（層の座標）。
+    /// 層の内容の範囲（層の座標）。
     fn source_rect(&self, scope: Scope, frame: f64) -> Result<Rect> {
         thread_local! {
             /// 範囲を調べている層の数。範囲を使う値が自分の範囲を変えていると、調べ終わらない。
@@ -2283,8 +2283,8 @@ fn fixed(n: f64, digits: usize) -> String {
     if !n.is_finite() || n.abs() >= 1e21 {
         return number_text(n);
     }
-    // ちょうど真ん中の数は、0 から遠い方に丸める（Rust の書式は、偶数の方に丸める）。
-    // 2 進数の小数がちょうど真ん中になるのは、2 の `digits + 1` 乗を掛けて奇数になるとき
+    // ちょうど真ん中の数は、0から遠い方に丸める（Rust の書式は、偶数の方に丸める）。
+    // 2進数の小数がちょうど真ん中になるのは、2の `digits + 1` 乗を掛けて奇数になるとき
     let halves = n.abs() * 2f64.powi(digits as i32 + 1);
     let n = match halves % 2. == 1. {
         true => n.abs().next_up().copysign(n),
@@ -2299,7 +2299,7 @@ fn in_radix(n: f64, radix: f64) -> Option<String> {
     let (mut left, radix) = (whole(n, 9e15)?.unsigned_abs(), whole(radix, 36.)? as u32);
     let mut out = Vec::new();
     loop {
-        // 2 より小さい基数では書けない
+        // 2より小さい基数では書けない
         let digit = left.checked_rem(u64::from(radix)).filter(|_| radix >= 2)?;
         out.push(char::from_digit(digit as u32, radix)?);
         left /= u64::from(radix);
@@ -2360,7 +2360,7 @@ fn scramble(v: u64) -> u64 {
     v ^ (v >> 31)
 }
 
-/// 0 以上 1 未満にする。
+/// 0以上1未満にする。
 fn unit(v: u64) -> f64 {
     (v >> 11) as f64 / (1u64 << 53) as f64
 }

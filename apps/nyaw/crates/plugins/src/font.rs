@@ -1,32 +1,32 @@
-//! プラグインの書体（`fonts/<ID>/` の `.ttf` と `.otf`）。1 つのフォルダーが 1 つの書体（ウェイトごとのファイルを
-//! 並べてよい）で、書体の名前はファイルの名前表から読む。画面の本文の書体として選べる（等幅、セリフ、文字盤の数字の
-//! 書体は組み込みのまま）。
+//! プラグインのフォント（`fonts/<ID>/` の `.ttf` と `.otf`）。1つのディレクトリーが1つのフォント（ウェイトごとのファイルを
+//! 並べてよい）で、フォント名はファイルの名前表から読む。画面の本文のフォントとして選べる（等幅、セリフ、文字盤の数字の
+//! フォントは組み込みのまま）。
 
 use std::sync::Arc;
 
-/// 1 つのプラグインが出せる書体の数と、1 つの書体のファイルの数。書体の ID と名前の長さ（バイト）。
+/// 1つのプラグインが提供できるフォントの数と、1つのフォントのファイル数。フォント ID と名前の長さ（バイト）。
 const MAX_FONTS: usize = 8;
 const MAX_FILES: usize = 8;
 const MAX_ID: usize = 64;
 const MAX_FAMILY: usize = 128;
 
-/// プラグインの書体。
+/// プラグインのフォント。
 #[derive(Debug, Clone, PartialEq)]
 pub struct PluginFont {
-    /// プラグインの中での ID（フォルダーの名前。英小文字、数字、ハイフン）。
+    /// プラグイン内での ID（ディレクトリー名。英小文字、数字、ハイフン）。
     pub id: String,
-    /// 書体の名前（ファイルの名前表の、書体のまとまりの名前。選ぶ画面に出す）。
+    /// フォント名（ファイルの名前表のファミリー名。選択画面に表示する）。
     pub family: String,
-    /// 書体のファイルの中身（選んだときに、テキストシステムへ登録する）。
+    /// フォントファイルの内容（選択時にテキストシステムへ登録する）。
     pub files: Vec<Arc<[u8]>>,
-    /// ファイルの中身の指紋（読み込みのときに一度だけ求める）。登録するときの書体の名前に使う。
+    /// ファイル内容の指紋（読み込み時に一度だけ算出）。登録時のフォント名に使用する。
     pub fingerprint: u64,
 }
 
 impl PluginFont {
-    /// テキストシステムに登録するときの書体の名前（`nyaw-<指紋>`）。プラグインの書体は、名前表の書体の名前をこれに
-    /// 書き換えて登録する（[`renamed`]）。組み込みの書体やほかのプラグインの書体と同じ名前で登録すると、本文のほかの
-    /// 書体（等幅や文字盤の数字）にまで選ばれたり、別の版の面が混ざったりするため。
+    /// テキストシステムに登録する際のフォント名（`nyaw-<指紋>`）。プラグインのフォントは、名前表のフォント名をこれに
+    /// 書き換えて登録する（[`renamed`]）。組み込みのフォントや他のプラグインのフォントと同じ名前で登録すると、本文以外の
+    /// フォント（等幅や文字盤の数字）にまで選ばれたり、別バージョンのグリフが混ざったりするため。
     pub fn registered_family(&self, plugin: &str) -> String {
         let mut hasher = std::collections::hash_map::DefaultHasher::new();
         std::hash::Hash::hash(&(plugin, &self.id, self.fingerprint), &mut hasher);
@@ -34,7 +34,7 @@ impl PluginFont {
     }
 }
 
-/// プラグインのファイル `files` のうち、`fonts/<ID>/` の直下の `.ttf` と `.otf` を書体として読む（ID の順）。
+/// プラグインのファイル `files` のうち、`fonts/<ID>/` の直下の `.ttf` と `.otf` をフォントとして読む（ID の順）。
 pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginFont>, String> {
     let mut fonts: Vec<PluginFont> = Vec::new();
     for (path, bytes) in files {
@@ -59,8 +59,8 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginFont>, Strin
             ));
         }
         let family = family(bytes).ok_or_else(|| format!("{path}: not a readable font"))?;
-        // 画面の本文の書体にするので、欧文の基本の文字を持ち、登録用の名前に書き換えられるものに限る（選んでから
-        // 初めて失敗が分からないよう、読み込みとインストールの前に確かめる）。
+        // 画面の本文のフォントにするので、欧文の基本文字を持ち、登録用の名前に書き換えられるものに限る（選択後に
+        // 初めて失敗が分からないよう、読み込みとインストールの前に確認する）。
         if !has_latin(bytes) {
             return Err(format!("{path}: the font has no basic Latin letters"));
         }
@@ -111,15 +111,15 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginFont>, Strin
     Ok(fonts)
 }
 
-/// 書体のファイル `bytes`（TrueType か OpenType。コレクションは除く）の名前表の、書体のまとまりの名前（name ID 1 と
-/// 16）を `family` にしたもの。WWS の名前（21 と 22）は外す。名前表は作り直してファイルの末尾に置き、表の目録と
-/// 書体全体のチェックサムを直す。読めなければ `None`。
+/// フォントファイル `bytes`（TrueType か OpenType。コレクションは除く）の名前表のファミリー名（name ID 1と
+/// 16）を `family` にしたもの。WWS の名前（21と22）は外す。名前表を再生成してファイル末尾に置き、表の目録と
+/// フォント全体のチェックサムを更新する。読めなければ `None`。
 pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
     let (record, tables, table) = name_table(bytes, family)?;
     let u32_at =
         |b: &[u8], at: usize| Some(u32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?));
     let mut out = bytes.to_vec();
-    // 作り直した名前表を末尾に置く。
+    // 再生成した名前表を末尾に置く。
     while !out.len().is_multiple_of(4) {
         out.push(0);
     }
@@ -138,7 +138,7 @@ pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
     out[record + 4..record + 8].copy_from_slice(&checksum.to_be_bytes());
     out[record + 8..record + 12].copy_from_slice(&at.to_be_bytes());
     out[record + 12..record + 16].copy_from_slice(&u32::try_from(table.len()).ok()?.to_be_bytes());
-    // 書体全体のチェックサム（head の checkSumAdjustment）を直す。
+    // フォント全体のチェックサム（`head` の `checkSumAdjustment`）を更新する。
     if let Some(head) = (0..tables)
         .map(|i| 12 + 16 * i)
         .find(|&r| out.get(r..r + 4) == Some(b"head"))
@@ -151,8 +151,8 @@ pub fn renamed(bytes: &[u8], family: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// 書体のファイル `bytes` の、書体のまとまりの名前を `family` にした名前表と、表の目録での名前表の位置、表の数。書体全体は
-/// 複製しない（書き換えられるかを確かめるだけのときに使う）。作れなければ `None`。
+/// フォントファイル `bytes` の、ファミリー名を `family` にした名前表と、表の目録での名前表の位置、表の数。フォント全体は
+/// 複製しない（書き換えられるか確認するだけのときに使う）。作れなければ `None`。
 fn name_table(bytes: &[u8], family: &str) -> Option<(usize, usize, Vec<u8>)> {
     let u16_at =
         |b: &[u8], at: usize| Some(u16::from_be_bytes(b.get(at..at + 2)?.try_into().ok()?));
@@ -167,8 +167,8 @@ fn name_table(bytes: &[u8], family: &str) -> Option<(usize, usize, Vec<u8>)> {
         u32_at(bytes, record + 12)? as usize,
     );
     let name = bytes.get(start..start + len)?;
-    // 書体全体のチェックサムを直す先（最初の head の checkSumAdjustment）が、ファイルの中にあること（[`renamed`] が
-    // 書き換えるのと同じ head を見る）。書き換えるときに初めて失敗しないよう、ここで確かめる。
+    // フォント全体のチェックサムの更新先（最初の `head` の `checkSumAdjustment`）がファイル内にあること（[`renamed`] が
+    // 書き換えるのと同じ `head` を参照）。書き換え時に初めて失敗しないよう、ここで確認する。
     let head = (0..tables)
         .map(|i| 12 + 16 * i)
         .find(|&r| bytes.get(r..r + 4) == Some(b"head"));
@@ -178,9 +178,9 @@ fn name_table(bytes: &[u8], family: &str) -> Option<(usize, usize, Vec<u8>)> {
     }
     let (count, storage) = (usize::from(u16_at(name, 2)?), usize::from(u16_at(name, 4)?));
     // (platform, encoding, language, name ID, 文字列)
-    // 元の文字列は借りたまま持ち、書き換える名前だけを作る。名前表の文字列の位置は 16 ビットなので、作る名前表の文字列の
-    // 合計は 64 KiB 未満でなければならない。複製する前に合計を数えて、超えるものは拒む（同じ文字列を多くのレコードが指す
-    // 書体で、大量に複製しないため）。
+    // 元の文字列は借用のまま保持し、書き換える名前のみ生成する。名前表の文字列オフセットは16ビットなので、生成する名前表の
+    // 文字列合計は64 KiB 未満でなければならない。複製前に合計をカウントし、超過するものは拒否する（同じ文字列を多くのレコードが
+    // 指すフォントで、大量に複製しないため）。
     let utf16: Vec<u8> = family.encode_utf16().flat_map(u16::to_be_bytes).collect();
     let mut records: Vec<([u16; 4], &[u8])> = Vec::new();
     let mut total = 0usize;
@@ -198,7 +198,7 @@ fn name_table(bytes: &[u8], family: &str) -> Option<(usize, usize, Vec<u8>)> {
         );
         let text: &[u8] = match ids[3] {
             21 | 22 => continue,
-            // Unicode と Windows は UTF-16BE、ほかは 1 バイト（名前は ASCII なので、どちらでも同じ文字）。
+            // Unicode と Windows は UTF-16BE、その他は1バイト（名前は ASCII のため、どちらでも同じ文字）。
             1 | 16 if ids[0] == 0 || ids[0] == 3 => &utf16,
             1 | 16 => family.as_bytes(),
             _ => name.get(storage + offset..storage + offset + length)?,
@@ -210,7 +210,7 @@ fn name_table(bytes: &[u8], family: &str) -> Option<(usize, usize, Vec<u8>)> {
         records.push((ids, text));
     }
     records.sort_by_key(|(ids, _)| *ids);
-    // 文字列の領域の始まり（レコードの列の後）も 16 ビットに収まらなければならない。
+    // 文字列領域の先頭オフセット（レコード配列の直後）も16ビットに収まらなければならない。
     let header = u16::try_from(6 + 12 * records.len()).ok()?;
     let mut table = Vec::new();
     table.extend_from_slice(&0u16.to_be_bytes());
@@ -229,13 +229,13 @@ fn name_table(bytes: &[u8], family: &str) -> Option<(usize, usize, Vec<u8>)> {
     Some((record, tables, table))
 }
 
-/// 欧文の基本の文字（`m` など）を持つか。持たない書体は、描画の基盤が本文の書体の候補から外すことがある。
+/// 欧文の基本文字（`m` など）を持つか。持たないフォントは、描画基盤が本文フォントの候補から外すことがある。
 fn has_latin(bytes: &[u8]) -> bool {
     ttf_parser::Face::parse(bytes, 0)
         .is_ok_and(|face| "mnoaeA0".chars().all(|c| face.glyph_index(c).is_some()))
 }
 
-/// 書体のファイルの、書体のまとまりの名前（名前表の Typographic Family、無ければ Family）。読めなければ `None`。
+/// フォントファイルのファミリー名（名前表の Typographic Family、無ければ Family）。読めなければ `None`。
 fn family(bytes: &[u8]) -> Option<String> {
     let face = ttf_parser::Face::parse(bytes, 0).ok()?;
     let names = face.names();
@@ -252,7 +252,7 @@ fn family(bytes: &[u8]) -> Option<String> {
 mod tests {
     use super::*;
 
-    /// 組み込みの書体のファイル（名前表は "Gen Interface JP"）。
+    /// 組み込みのフォントファイル（名前表は "Gen Interface JP"）。
     const REGULAR: &[u8] = include_bytes!("../../design/fonts/GenInterfaceJP-Regular.ttf");
     const BOLD: &[u8] = include_bytes!("../../design/fonts/GenInterfaceJP-Bold.ttf");
     const MONO: &[u8] = include_bytes!("../../design/fonts/0xProto-Regular.ttf");
@@ -280,7 +280,7 @@ mod tests {
         assert_ne!(fonts[0].fingerprint, 0);
     }
 
-    /// 名前表の書体の名前を書き換えても、書体として読める（名前は書き換えたもの）。
+    /// 名前表のフォント名を書き換えても、フォントとして読める（名前は書き換えたもの）。
     #[test]
     fn renames_the_family() {
         for bytes in [REGULAR, MONO] {
@@ -290,7 +290,7 @@ mod tests {
             assert!(face.number_of_glyphs() > 0);
         }
         assert_eq!(renamed(b"not a font", "x"), None);
-        // 最初の head が範囲の外を指す書体は、事前の検査（名前表だけを作る）でも拒む。
+        // 最初の `head` が範囲外を指すフォントは、事前の検査（名前表のみの生成）でも拒否する。
         let mut broken = REGULAR.to_vec();
         let tables = usize::from(u16::from_be_bytes([broken[4], broken[5]]));
         let first = (0..tables).map(|i| 12 + 16 * i).next().unwrap();
@@ -300,7 +300,7 @@ mod tests {
         assert_eq!(renamed(&broken, "x"), None);
     }
 
-    /// 登録するときの名前は、プラグインと書体と中身で決まる（中身が変われば変わる）。
+    /// 登録時の名前は、プラグインとフォントと内容で決まる（内容が変われば変化する）。
     #[test]
     fn registered_names_follow_the_contents() {
         let one = &read(&files(&[("fonts/a/a.ttf", REGULAR)])).unwrap()[0];

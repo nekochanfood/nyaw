@@ -7,7 +7,7 @@ import { locales } from "@/i18n/config";
 import { SPACED_NUMBER, TOUCHING_LATIN } from "@/i18n/textRules";
 
 const root = fileURLToPath(new URL("../../../../", import.meta.url));
-/** 1 つの概念。言語コードの項目のほかに、説明（`note`）と、検査から除くパスの前方一致（`except`）を持つ */
+/** 1つの概念。言語コードの項目のほかに、説明（`note`）と、検査から除外するパスの前方一致（`except`）を持つ */
 type Entry = { note: string; appKey?: string; except?: string[] } & { [locale: string]: unknown };
 type Term = { use: string; avoid?: string[] };
 
@@ -39,8 +39,8 @@ const files = (directory: string, pattern: RegExp) =>
     .filter((file) => pattern.test(file));
 
 /**
- * 利用者が読む文章だけを残す。行番号は変えない
- * （改行を消さないよう、行頭の空白は `[ \t]` だけに当てる）
+ * ユーザーが読む文章だけを抽出する。行番号は変えない
+ * （改行を消さないよう、行頭の空白は `[ \t]` だけに一致させる）
  */
 function visible(file: string, text: string) {
   if (file.endsWith(".toml")) {

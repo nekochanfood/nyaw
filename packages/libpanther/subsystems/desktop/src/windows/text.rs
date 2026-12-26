@@ -33,14 +33,14 @@ const FOREGROUND_WAIT: Duration = Duration::from_secs(1);
 const KEY_HOLD: Duration = Duration::from_millis(60);
 /// リンクで囲まれた要素から、リンクの要素をさかのぼる回数の上限。
 const LINK_ANCESTORS: usize = 6;
-/// ブラウザーが要素を作るのを、読み直して待つ回数の上限。
+/// ブラウザーが要素を作るのを、再取得して待つ回数の上限。
 const WARM_TRIES: usize = 4;
 /// フォーカスのある要素から、文字を扱える親をさかのぼる回数の上限。
 const ANCESTORS: usize = 16;
 
 /// アプリが問い合わせに応じて情報を作るのを待つ時間。
 const WARM_UP: Duration = Duration::from_millis(150);
-/// 写し取る範囲の大きさの上限（画素）。
+/// 写し取る範囲の大きさの上限（ピクセル）。
 const IMAGE_LIMIT: (i32, i32) = (640, 360);
 
 /// 押した所の、選択している部分。ドラッグが始まるとアプリが応答しなくなることがあるので、押した直後に読む。文字は
@@ -63,13 +63,13 @@ pub(crate) fn selected(source: &Source, press: [f32; 2], max_chars: usize) -> Se
         let at = super::normalized_point(bounds, press[0], press[1]);
         // 押した所が選択範囲の中でなければ、ドラッグするのはその選択ではない（別の所の古い選択や、これから選び直す
         // 選択）。
-        // Chromium などは、問い合わせられてから文字と矩形の情報を作るので、見つからなければ一度だけ読み直す。
+        // Chromium などは、問い合わせられてから文字と矩形の情報を作るので、見つからなければ一度だけ再取得する。
         let found = text_selection(&uia, max_chars, at).or_else(|| {
             thread::sleep(WARM_UP);
             text_selection(&uia, max_chars, at)
         });
         let (text, area) = found.unwrap_or_default();
-        // ブラウザーは、問い合わせの後で要素と値を作る（Firefox は数回かかる）ので、揃うまで読み直す。
+        // ブラウザーは問い合わせの後で要素と値を作る（Firefox は数回かかる）ので、揃うまで再取得する。
         let (mut link, mut item) = (None, None);
         if text.is_none() {
             for _ in 0..=WARM_TRIES {
@@ -77,7 +77,7 @@ pub(crate) fn selected(source: &Source, press: [f32; 2], max_chars: usize) -> Se
                 item = item_at(&uia, at);
                 let settled = match (&link, &item) {
                     (Some(link), _) => link.url.is_some(),
-                    // ファイルや一覧の項目は、読み直しても変わらない。
+                    // ファイルや一覧の項目は、再取得しても変わらない。
                     (None, Some((_, kind))) => {
                         ![UIA_ImageControlTypeId, UIA_HyperlinkControlTypeId].contains(kind)
                     }
@@ -210,7 +210,7 @@ unsafe fn item_at(uia: &IUIAutomation, point: POINT) -> Option<(RECT, UIA_CONTRO
     unsafe {
         let walker = uia.ControlViewWalker().ok()?;
         let mut element = uia.ElementFromPoint(point).ok()?;
-        // 一覧の項目は、中の絵や文字を指すので、親もたどる。
+        // 一覧の項目は、中の画像や文字を指すので親もたどる。
         for _ in 0..3 {
             let kind = element.CurrentControlType().ok()?;
             if [
@@ -250,7 +250,7 @@ fn screen_image(area: RECT) -> Option<Icon> {
         },
         ..Default::default()
     };
-    // SAFETY: 作った DC とビットマップはこの中で解放する。`bits` はビットマップが持つ width × height × 4 バイトの領域で、
+    // SAFETY: 作った DC とビットマップはこの中で解放する。`bits` はビットマップが持つ `width * height * 4` バイトの領域で、
     // 解放する前に写す。
     unsafe {
         let screen = GetDC(None);
@@ -294,7 +294,7 @@ fn screen_image(area: RECT) -> Option<Icon> {
 }
 
 /// プロセス `pid` のウィンドウを前に出して、`text` を貼り付けで入力する。クリップボードを一時的に借りて
-/// 文字を入れ、`Ctrl+V` を送り、元の中身へ戻す（[`super::paste`]）。前に出せないか、貼り付けの直前に
+/// 文字を入れ、`Ctrl+V` を送り、元の内容へ戻す（[`super::paste`]）。前に出せないか、貼り付けの直前に
 /// ほかのウィンドウが前に出ていたら、ほかのアプリに入力しないようにやめる。
 pub(crate) fn type_text(pid: u32, text: &str) -> Result<(), Error> {
     let window = super::main_window(pid).ok_or_else(|| Error("the game has no window".into()))?;

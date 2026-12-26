@@ -7,7 +7,7 @@ fn portals(ov: &mut Overlay) -> &mut HashMap<PanelId, Portal> {
     &mut ov.gestures_mut().get::<HandPortal>().0
 }
 
-/// パネルの絵が届き、現れ終わった状態にする。
+/// パネルの画像が届き、現れ終わった状態にする。
 fn visible(vr: &mut Subsystems<MockBackend>, ov: &mut Overlay, id: PanelId) {
     ov.submit(&mut vr.backend, id, 1, 1, &[200, 100, 50, 255]);
     ov.set_animated(&mut vr.backend, id, false);

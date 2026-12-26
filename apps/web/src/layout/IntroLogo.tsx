@@ -8,9 +8,9 @@ import { reducedMotion } from "@/motion/reducedMotion";
 import { cx } from "@/ui/variants";
 
 /*
-  フルロゴのイントロ（assets/animations/logo-full）。最初に開いたときは読み込み画面の中央で再生し、ランディングページでは
-  再生した DOM をそのままページのロゴの置き場所（IntroLogoSlot）へ移して使い続ける。この流れは Loading.tsx が進める。
-  別のページからランディングページへ移ってきたときは、置き場所が自分でイントロを再生する。
+  フルロゴのイントロ（assets/animations/logo-full）。初回表示時は読み込み画面の中央で再生し、ランディングページでは
+  再生した DOM をそのままページのロゴ配置先（IntroLogoSlot）へ移して継続利用する。この流れは Loading.tsx が制御する。
+  別ページからランディングページへ遷移した場合は、配置先自身がイントロを再生する。
 */
 
 /** フルロゴの viewBox の大きさ（assets/logos の SVG） */
@@ -19,14 +19,14 @@ const VIEW_BOX = { w: 352.49, h: 150.19 };
 const MARGIN = 24;
 
 /**
- * イントロのロゴの大きさ。読み込み画面とランディングページの置き場所で同じにし、移るときに大きさが変わらないようにする。
- * ページの主役として見える大きさにしつつ、狭い画面では幅の 72% に収める
+ * イントロロゴのサイズ。読み込み画面とランディングページの配置先で統一し、移行時にサイズが変わらないようにする。
+ * ページの主役として見える大きさにしつつ、狭い画面では幅の72%に収める
  */
 export const introLogoClass = "relative aspect-[352.49/150.19] w-[min(34rem,72vw)]";
 
 /** 再生の準備ができたイントロのロゴ */
 export interface IntroLogo {
-  /** ロゴの外形の大きさの箱（introLogoClass）。合成の余白の分は、中で外側へはみ出す */
+  /** ロゴの外形サイズのコンテナ（introLogoClass）。合成余白の分は内部で外側へはみ出す */
   node: HTMLDivElement;
   readonly playing: boolean;
   /**
@@ -50,7 +50,7 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
   node.className = introLogoClass;
   node.setAttribute("role", "img");
   node.setAttribute("aria-label", "nyaw");
-  // 合成は、ロゴの外形の四辺に余白を足した大きさ。余白の分だけ外側へ広げ、ロゴの外形を箱に合わせる
+  // 合成はロゴ外形の四辺に余白を足したサイズ。余白の分だけ外側へ広げ、ロゴ外形をコンテナに合わせる
   const stage = document.createElement("div");
   Object.assign(stage.style, {
     position: "absolute",
@@ -67,8 +67,8 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
     autoplay: false,
     animationData,
   });
-  // lottie-web は既定で、画面の更新ごとに小数のフレームでも描き直す。Lottie は 60fps なので、90Hz や 120Hz の画面（Android に多い）では
-  // 同じ絵を描き直すだけになり、SVG の更新が無駄に増えてフレームレートが落ちる。整数のフレームだけを描く
+  // `lottie-web` は既定で画面更新ごとに小数フレームでも再描画する。Lottie は60fps なので、90Hz・120Hz の画面（Android に多い）では
+  // 同じ画像を再描画するだけになり、SVG 更新が無駄に増えてフレームレートが落ちる。整数フレームだけを描画する
   anim.setSubframe(false);
   const outside = stage.cloneNode(false) as HTMLDivElement;
   const silhouette =
@@ -102,15 +102,15 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
     if (!hit || !("introReady" in node.dataset)) return;
     anim.playSegments(segment(animationData, `twitch-${hit.classList[1]}`), true);
   });
-  // lottie-web は SVG に translate3d を付けて、独立した描画の層にする。外側の要素の位置が変わると、この層が端数のピクセル位置で
-  // 描き直され、箱の端に古い画素が残る。層を分けず、外側の要素と一緒に描かせる
+  // `lottie-web` は SVG に translate3d を付けて独立した描画レイヤーにする。外側要素の位置が変わると、このレイヤーが端数のピクセル位置で
+  // 再描画され、コンテナの端に古いピクセルが残る。レイヤーを分けず、外側要素と一緒に描画させる
   const svg = stage.querySelector("svg")!;
   svg.style.transform = "none";
   const baked = wipe ? bakedIntro(stage, svg) : undefined;
   if (wipe) stage.style.visibility = "hidden";
-  // 代わりに、ロゴの外形の箱（node）を独立した層にする。層を分けないと、再生中に毎フレーム塗り替わる背景（brandWipe.ts）や丸と
-  // 同じ層にロゴの SVG が描かれ、塗り替えのたびに SVG ごと描き直される。Android ではこの描き直しが間に合わず、ロゴが点滅して
-  // フレームレートが落ちる。箱ごと動かすので、SVG の層だけが端数の位置にずれることはない。置き場所へ渡すときに外れる（IntroLogoSlot）
+  // 代わりにロゴ外形のコンテナ（node）を独立したレイヤーにする。レイヤーを分けないと、再生中に毎フレーム塗り替わる背景（brandWipe.ts）や丸と
+  // 同じレイヤーにロゴの SVG が描画され、塗り替えのたびに SVG ごと再描画される。Android ではこの再描画が間に合わず、ロゴが点滅して
+  // フレームレートが落ちる。コンテナごと動かすため、SVG レイヤーだけが端数の位置にずれることはない。配置先へ渡すときに外れる（IntroLogoSlot）
   node.style.willChange = "transform";
   return {
     node,
@@ -119,7 +119,7 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
     },
     play: (onSweep) =>
       new Promise((resolve) => {
-        // 塗り替え中は単色版を時計にする。カラー版の SVG は見えるコマで連番がない場合だけ進める。
+        // 塗り替え中は単色版を時計にする。カラー版の SVG は可視フレームで連番がない場合だけ進める。
         const clock = silhouette ?? anim;
         let swept = false;
         let previous = -1;
@@ -178,19 +178,19 @@ function segment(
   return [marker.tm, marker.tm + marker.dr];
 }
 
-/** ランディングページの置き場所。イントロを受け取れるのは、今表示している 1 つだけ */
+/** ランディングページのロゴ配置先。イントロを受け取れるのは現在表示している1つだけ */
 let slot: ((logo: IntroLogo) => void) | null = null;
 let slotHost: HTMLElement | null = null;
 
-/** 今のページにイントロの置き場所があれば、その要素（ロゴの外形の箱）を返す */
+/** 現在のページにイントロの配置先があれば、その要素（ロゴ外形のコンテナ）を返す */
 export const introSlotElement = () => slotHost;
 
-/** 置き場所に今あるイントロのロゴ。置き場所が外れるときに片付ける。持ち出されたら（takeIntroLogo）片付けない */
+/** 配置先に現在あるイントロのロゴ。配置先のアンマウント時に破棄する。持ち出された場合（takeIntroLogo）は破棄しない */
 let placed: IntroLogo | null = null;
 
 /**
- * 置き場所のイントロのロゴを、再生中のまま持ち出す（About ページのパネルへ移す。about/handoff.ts）。持ち出したロゴは、
- * 持ち出した側が置き直して片付ける
+ * 配置先のイントロロゴを、再生中のまま持ち出す（About ページのパネルへ移す。about/handoff.ts）。持ち出したロゴは、
+ * 持ち出した側が再配置して破棄する
  */
 export function takeIntroLogo() {
   // 完成形はパネルの静止画で描く。耳やしっぽが動いている間は DOM ごと引き継ぐ。
@@ -200,7 +200,7 @@ export function takeIntroLogo() {
   return logo;
 }
 
-/** 置き場所へイントロのロゴを渡す。置き場所がなければ false を返す */
+/** 配置先へイントロのロゴを渡す。配置先がなければ false を返す */
 export function adoptIntroLogo(logo: IntroLogo) {
   if (!slot) return false;
   slot(logo);
@@ -208,22 +208,22 @@ export function adoptIntroLogo(logo: IntroLogo) {
 }
 
 /**
- * ランディングページのロゴの置き場所。イントロを受け取ったらそれを、受け取っていなければ静止画のロゴを出す。
- * - `pending` の間（最初に開いたときで、読み込み画面のイントロがこれから渡される）は、静止画も出さずに場所だけを取っておく。
- * - 別のページから移ってきたとき（置いた時点で `pending` でない）は、自分でイントロを読み込み、ページが見え始めたら再生する。
- *   読み込む間は場所だけを取っておき、動きを減らす設定のときと、読み込めないときは静止画を出す。
+ * ランディングページのロゴ配置先。イントロを受け取ったらそれを、受け取っていなければ静止画のロゴを表示する。
+ * - `pending` の間（初回表示時で、読み込み画面のイントロがこれから渡される）は、静止画も出さずに領域だけを確保しておく。
+ * - 別ページから遷移してきたとき（マウント時点で `pending` でない）は、自身でイントロを読み込み、ページが見え始めたら再生する。
+ *   読み込む間は領域だけを確保しておき、動きを減らす設定のときと読み込めないときは静止画を表示する。
  */
 export function IntroLogoSlot({ pending }: { pending: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [adopted, setAdopted] = useState<IntroLogo | null>(null);
-  // 今入れ物にあるイントロ。置き場所が外れるときに片付ける
+  // 現在コンテナにあるイントロ。配置先のアンマウント時に破棄する
   const current = useRef<IntroLogo | null>(null);
   // サーバーと、最初に開いたときのハイドレーションでは pending が true なので、どちらでも false になり食い違わない
   const [selfPlay] = useState(() => !pending && !reducedMotion());
   const [failed, setFailed] = useState(false);
 
-  // 入れ物のイントロを logo に替える。箱の大きさは置き場所が決めるので、ロゴの中身だけを置き場所の箱いっぱいに広げる
+  // コンテナのイントロを logo に差し替える。コンテナのサイズは配置先が決めるため、ロゴのコンテンツだけを配置先コンテナいっぱいに広げる
   const adopt = useCallback((logo: IntroLogo) => {
     logo.node.removeAttribute("style");
     logo.node.className = "absolute inset-0";
@@ -265,7 +265,7 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
       cancelled = true;
       slot = null;
       slotHost = null;
-      // 持ち出されていなければ片付ける
+      // 持ち出されていなければ破棄する
       if (current.current === placed) {
         current.current?.destroy();
         destroyed = true;

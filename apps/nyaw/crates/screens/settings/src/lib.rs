@@ -1,7 +1,7 @@
-//! Layer 5 画面: 設定画面。GNOME 設定風のツートーン構成で、左サイドバー（背景色 `sidebar`）にカテゴリ一覧、
-//! 右側（背景色 `background`）に選択カテゴリの設定を表示する。内容はカテゴリ・詳細画面ごとにファイル分割する
+//! Layer 5画面: 設定画面。GNOME 設定風のツートーン構成で、左サイドバー（背景色 `sidebar`）にカテゴリー一覧、
+//! 右側（背景色 `background`）に選択カテゴリーの設定を表示する。内容はカテゴリー・詳細画面ごとにファイル分割する
 //! （[`general`] / [`appearance`] / [`input`] / [`display`] / [`pointer`] / [`keyboard`] / [`keyboards`] / [`update`] / [`plugins`] / [`about`]）。
-//! 本ファイルは画面の骨格（サイドバー・ナビゲーションスタック・遷移アニメーション）と共通部品（選択行・詳細画面遷移行）のみを持つ。
+//! 本ファイルは画面の骨格（サイドバー・ナビゲーションスタック・遷移アニメーション）と共通コンポーネント（選択行・詳細画面遷移行）のみを持つ。
 
 use design::components::{self, Variant};
 use design::{Mode, Theme, font_size, radius, spacing};
@@ -38,7 +38,7 @@ const SIDEBAR_PX: f32 = 320.0;
 const PAGE_SHIFT: f32 = 0.5;
 /// 本体の見出しの、内容をまったく見せない部分の高さ（px）。内容はこの下端から下でスクロールする。
 const HEADER_SOLID: f32 = 54.0;
-/// [`HEADER_SOLID`] の下で、内容が背景へ溶けていく部分の高さ（px）。
+/// [`HEADER_SOLID`] の下で、内容が背景へフェードしていく部分の高さ（px）。
 const HEADER_FADE: f32 = 54.0;
 /// フェードが現れきるまでのスクロール量（px）。一番上では、内容の先頭を薄くしない。
 const HEADER_FADE_IN: f32 = 32.0;
@@ -46,7 +46,7 @@ const HEADER_FADE_IN: f32 = 32.0;
 const HERO_TEXT: f32 = 40.0;
 const HERO_LINE: f32 = 56.0;
 const HERO_GAP: f32 = 20.0;
-/// フェードを描く帯の数。GPUI のグラデーションは 2 色の直線なので、曲線は短い帯をつないで描く。
+/// フェードを描く帯の数。GPUI のグラデーションは2色の直線なので、曲線は短い帯をつないで描画する。
 const HEADER_FADE_STRIPS: usize = 9;
 
 /// 色は `design` のダークテーマのセマンティックトークンから取得する（`color_at` は 0xRRGGBB のためアルファを除去）。
@@ -57,7 +57,7 @@ pub const SIDEBAR_BG: u32 = THEME.sidebar >> 8;
 pub const SIDEBAR_INDICATOR: u32 = THEME.accent_solid >> 8;
 pub use design::components::SIDEBAR_INDICATOR_INSET;
 
-/// 設定のカテゴリ（サイドバーに表示、定義順に並ぶ）。段階的開示の原則に従い、頻用する設定のみ直接表示し、
+/// 設定のカテゴリー（サイドバーに表示、定義順に並ぶ）。段階的開示の原則に従い、頻用する設定のみ直接表示し、
 /// 関連設定群は詳細画面（[`Page`]）に分離してリスト行から遷移する。
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Category {
@@ -111,15 +111,15 @@ impl Category {
     }
 }
 
-/// カテゴリ内の詳細画面（サブカテゴリ）。ナビゲーションスタック（[`components::navigation`]）に右から積み、
-/// 戻るボタン（`settings-back`）またはスワイプバックでポップする。サイドバーでカテゴリを選択すると全画面をポップする。
+/// カテゴリー内の詳細画面（サブカテゴリー）。ナビゲーションスタック（[`components::navigation`]）に右から積み、
+/// 戻るボタン（`settings-back`）またはスワイプバックでポップする。サイドバーでカテゴリーを選択すると全画面をポップする。
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Page {
     /// 外観 → テーマの一覧。
     Theme,
     /// 外観 → 時計の文字盤。
     Watch,
-    /// 入力 → ポインタ（カーソルとビーム）。
+    /// 入力 → ポインター（カーソルとレーザー）。
     Pointer,
     /// 入力 → キーボード（外観と言語の画面への入り口）。
     Keyboard,
@@ -181,7 +181,7 @@ impl Page {
                 &design::icons::GLOBE,
                 "settings.category.keyboards",
             ),
-            // 追加の 2 画面は一覧から開く。種類の画面の見出しは、選んだ言語の名前にする（[`Settings::page_of`]）。
+            // 追加の2画面は一覧から開く。種類の画面の見出しは、選んだ言語の名前にする（[`Settings::page_of`]）。
             Self::AddKeyboard | Self::AddKeyboardForm => (
                 "keyboard-add",
                 &design::icons::PLUS,
@@ -234,17 +234,17 @@ pub fn spec(from: PanelId, opened: impl FnOnce(PanelId, &mut gpui::App) + 'stati
 
 /// 設定画面。サイドバー行（`components::sidebar_item`）は選択中のもののみテキストが濃く、左端にインジケーターが付く。
 /// 本体はカードを縦に配置する。選択式設定は `components::select` 行で、クリックでポップオーバーを開き、
-/// 選択するとグローバル設定（`Setting`）に即時反映する。外観と時計は `ui::prefs` の共通部品を使用。
-/// 関連設定群は詳細画面（[`Page`]）として、カテゴリ内のリスト行（`components::list_item`）からスタックに積んで遷移する。
+/// 選択するとグローバル設定（`Setting`）に即時反映する。外観と時計は `ui::prefs` の共通コンポーネントを使用。
+/// 関連設定群は詳細画面（[`Page`]）として、カテゴリー内のリスト行（`components::list_item`）からスタックに積んで遷移する。
 #[derive(Default)]
 pub struct Settings {
     /// このパネルの ID（カラーピッカーダイアログを子パネルとして開く際に使用）。
     panel: PanelId,
-    /// 現在選択中のカテゴリ。
+    /// 現在選択中のカテゴリー。
     pub category: Category,
-    /// カテゴリ上に積んだ詳細画面のスタック（先頭が底）。空の場合はカテゴリ本体を表示する。
+    /// カテゴリー上に積んだ詳細画面のスタック（先頭が底）。空の場合はカテゴリー本体を表示する。
     pub pages: Vec<Page>,
-    /// 外観・時計の共通部品の状態。
+    /// 外観・時計の共通コンポーネントの状態。
     pub watch: ui::prefs::WatchFaces,
     /// キーボードプレビュー（キーボード画面の初回遷移時に生成し、画面が閉じるまで保持する）。
     pub keyboard_preview: std::cell::OnceCell<gpui::Entity<ui::keyboard::KeyboardView>>,
@@ -260,21 +260,21 @@ pub struct Settings {
     pub adding: keyboards::Adding,
     /// 設定を開いている変換エンジン。
     pub engine: engine::Opened,
-    /// スクロールハンドル（スクロールバー用）: カテゴリ本体、詳細画面（プッシュごとに先頭にリセット）、ライセンス一覧。
-    /// スタック遷移中は 2 画面を同時に描画するため、カテゴリと詳細画面でハンドルを分離する。
+    /// スクロールハンドル（スクロールバー用）: カテゴリー本体、詳細画面（プッシュごとに先頭にリセット）、ライセンス一覧。
+    /// スタック遷移中は2画面を同時に描画するため、カテゴリーと詳細画面でハンドルを分離する。
     scroll: ScrollHandle,
     page_scroll: ScrollHandle,
     licenses_scroll: gpui::UniformListScrollHandle,
-    /// 大きな見出しの開き具合（`None` はカテゴリ本体）。遷移中は 2 画面を同時に描くため、画面ごとに持つ。
+    /// 大きな見出しの開き具合（`None` はカテゴリー本体）。遷移中は2画面を同時に描くため、画面ごとに持つ。
     heroes: std::cell::RefCell<std::collections::HashMap<Option<Page>, hero::Hero>>,
-    /// カテゴリ切替直後の遷移アニメーション: 切替前のカテゴリ、その見出しの開き具合（px）、進捗（0→1）。
+    /// カテゴリー切替直後の遷移アニメーション: 切替前のカテゴリー、その見出しの開き具合（px）、進捗（0→1）。
     swap: Option<(Category, f32, design::animation::Transition)>,
     /// サイドバーと本体を描く子のビュー（[`Part`]。初めて描くときに作る）。
     parts: Option<[gpui::Entity<Part>; 2]>,
 }
 
-/// 設定画面のサイドバーか本体を描く子のビュー。GPUI のキャッシュから描くため、片方のホバーの色の遷移などで描き直すとき、
-/// もう片方は組み直さない。中身は [`Settings`] が持ち、設定画面が通知されたら両方を描き直す（[`Part::new`]）。
+/// 設定画面のサイドバーか本体を描く子のビュー。GPUI のキャッシュから描くため、片方のホバーの色の遷移などで再描画するとき、
+/// もう片方は再構築しない。内容は [`Settings`] が持ち、設定画面が通知されたら両方を再描画する（[`Part::new`]）。
 pub struct Part {
     settings: gpui::WeakEntity<Settings>,
     body: bool,
@@ -427,7 +427,7 @@ impl Settings {
             .child(popover)
     }
 
-    /// カテゴリ本体（グループの並び）。頻用する設定を直接配置し、関連設定群は詳細画面への遷移行とする。
+    /// カテゴリー本体（グループの並び）。頻用する設定を直接配置し、関連設定群は詳細画面への遷移行とする。
     fn category_page(
         &self,
         theme: &Theme,
@@ -478,7 +478,7 @@ impl Settings {
     }
 }
 
-/// クリックでグローバル設定の変更を適用するハンドラ。
+/// クリックでグローバル設定の変更を適用するハンドラー。
 fn change<C: Change>(c: C) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) + 'static {
     move |_, _, cx| c.queue(cx)
 }
@@ -509,7 +509,7 @@ fn header_fade_strength(offset: f32) -> f32 {
     (-offset / HEADER_FADE_IN).clamp(0.0, 1.0)
 }
 
-/// 内容の上端 `top`（px）で、内容を背景色 `color` へ溶かすフェード。濃さは描くときの `scroll` の位置で決める。
+/// 内容の上端 `top`（px）で、内容を背景色 `color` へフェードする。濃さは描画するときの `scroll` の位置で決める。
 fn header_fade(color: u32, top: f32, scroll: &ScrollHandle) -> impl IntoElement {
     let scroll = scroll.clone();
     canvas(
@@ -562,7 +562,7 @@ impl Render for Settings {
             })
             .clone();
         // 描いている途中に状態を変えたフレームは、通知では伝わらないので子をキャッシュから描かない。キャッシュには前の
-        // 中身が残るため、次に描くときも組み直させる。
+        // 内容が残るため、次に描画するときも再構築させる。
         if revealed {
             for part in [&sidebar, &body] {
                 part.update(cx, |_, cx| cx.notify());
@@ -597,7 +597,7 @@ impl Render for Settings {
 }
 
 impl Settings {
-    /// サイドバー（[`Part`]）の中身。
+    /// サイドバー（[`Part`]）の内容。
     fn sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         let theme = Theme::current(cx);
         let categories = Category::ALL
@@ -612,7 +612,7 @@ impl Settings {
                     category == self.category,
                 )
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    // 選択したカテゴリの本体に戻る（現在のカテゴリでも、積まれた詳細画面をすべてポップする）。
+                    // 選択したカテゴリーの本体に戻る（現在のカテゴリーでも、積まれた詳細画面をすべてポップする）。
                     if category != this.category {
                         let mut t = design::animation::Transition::rest(0.0);
                         let animated = design::drive::animated(cx);
@@ -653,11 +653,11 @@ impl Settings {
             .into_any_element()
     }
 
-    /// 本体（[`Part`]）の中身。
+    /// 本体（[`Part`]）の内容。
     fn body(&mut self, _: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         engine::settle_added(self, cx);
         let theme = Theme::current(cx);
-        // ナビゲーションスタック: 最下層がカテゴリ本体（`None`）、その上に詳細画面を積むと右からスライドインする。
+        // ナビゲーションスタック: 最下層がカテゴリー本体（`None`）、その上に詳細画面を積むと右からスライドインする。
         let this = cx.entity();
         let stack: Vec<Option<Page>> = std::iter::once(None)
             .chain(self.pages.iter().copied().map(Some))
@@ -690,8 +690,8 @@ impl Settings {
             .into_any_element()
     }
 
-    /// スタック内の 1 画面: 見出し下にカテゴリ本体（`None`）または詳細画面を表示する。
-    /// カテゴリ切替直後は前カテゴリの画面と上下スライドで遷移する（サイドバーで下の行を選ぶと上へ、上の行なら下へ）。
+    /// スタック内の1画面: 見出し下にカテゴリー本体（`None`）または詳細画面を表示する。
+    /// カテゴリー切替直後は前カテゴリーの画面と上下スライドで遷移する（サイドバーで下の行を選ぶと上へ、上の行なら下へ）。
     fn page(&self, page: Option<Page>, window: &mut Window, cx: &mut Context<Self>) -> Div {
         if page.is_some() {
             return self.page_of(page, self.category, None, window, cx);
@@ -735,9 +735,9 @@ impl Settings {
             .child(slot(dir * (1.0 - t), t, new))
     }
 
-    /// 画面 1 枚の描画。`leaving` は遷移アニメーションで退出中の側の、見出しの開き具合（退出中はスクロール追跡とスクロールバーを持たない）。
+    /// 画面1枚の描画。`leaving` は遷移アニメーションで退出中の側の、見出しの開き具合（退出中はスクロール追跡とスクロールバーを持たない）。
     /// 詳細画面は見出しの左に戻るボタン（`settings-back`）を配置する。ライセンス一覧は独自のスクロールを持つ。
-    /// 見出しは上に固定し、内容はその下でスクロールして、見出しの手前で背景へ溶ける（[`header_fade`]）。内容の先頭からさらに
+    /// 見出しは上に固定し、内容はその下でスクロールして、見出しの手前で背景へフェードする（[`header_fade`]）。内容の先頭からさらに
     /// 引くと、内容が下がって大きなタイトルが現れる（[`hero`]）。
     fn page_of(
         &self,

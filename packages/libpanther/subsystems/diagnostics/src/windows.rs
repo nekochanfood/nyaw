@@ -1,5 +1,5 @@
-//! Windows のホスト情報。レジストリを `reg.exe` で読み（`os` のランタイム検出と同じ）、
-//! GPU 名と Direct3D の feature level は DXGI のアダプタで実際にデバイスを作って確かめる。
+//! Windows のホスト情報。レジストリーを `reg.exe` で読み（`os` のランタイム検出と同じ）、
+//! GPU 名と Direct3D の feature level は DXGI のアダプターで実際にデバイスを作って確認する。
 use windows::Win32::Graphics::Dxgi::DXGI_ADAPTER_FLAG_SOFTWARE;
 
 use super::{Host, format_cpu, format_direct3d, parse_reg_value};
@@ -21,8 +21,8 @@ pub fn host() -> Host {
     }
 }
 
-/// DXGI のアダプタ（ソフトウェアレンダラを除く）で D3D11 デバイスを作り、
-/// 実際に得られた feature level とアダプタの名前を返す。作れなければ両方 `None`。
+/// DXGI のアダプター（ソフトウェアレンダラーを除く）で D3D11 デバイスを作り、
+/// 実際に得られた feature level とアダプターの名前を返す。作れなければ両方 `None`。
 fn direct3d() -> (Option<String>, Option<String>) {
     use windows::Win32::{
         Foundation::HMODULE,
@@ -156,7 +156,7 @@ fn cpu_name() -> Option<String> {
 }
 
 fn gpu_name() -> Option<String> {
-    // 表示アダプタの列挙は 0000 から順にあり、先頭が通常の主アダプタ。
+    // 表示アダプターの列挙は0000から順にあり、先頭が通常の主アダプター。
     for i in 0..16 {
         if let Some(desc) = reg_string(&format!(r"{DISPLAY_CLASS}\{i:04}"), "DriverDesc") {
             return Some(desc);

@@ -1,17 +1,17 @@
-//! 式の結果を、数か文字列として確かめる。
+//! 式の結果を、数か文字列として確認する。
 
 use serde_json::json;
 
 use super::*;
 use crate::text::Fonts;
 
-/// 100×50、10 fps、20 フレームの合成。式は、最初の層の値に付ける。
+/// 100×50、10 fps、20フレームの合成。式は、最初の層の値に付ける。
 ///
-/// - `main`: シェイプの層。回転に 0〜10 フレームで 0 から 100 まで動くキーフレームがある。
+/// - `main`: シェイプの層。回転に0〜10フレームで0から100まで動くキーフレームがある。
 /// - `child`: `main` の子の平面で、x と y を分けた位置を持つ。
-/// - `inner`: 層を 2 つ持つプリコンポ。
+/// - `inner`: 層を2つ持つプリコンポ。
 /// - `words`: テキスト。
-/// - `deep`: 3 次元のヌル。
+/// - `deep`: 3次元のヌル。
 fn file() -> Value {
     let shapes = json!([
         {"ty": "gr", "nm": "group", "it": [
@@ -132,7 +132,7 @@ fn near(x: &str, frame: f64, want: &[f64]) {
     all_match([differs(x, frame, want)].into_iter());
 }
 
-/// JavaScript の式と、`String()` で文字列にした結果。どの行も、Node.js 24 で実行した結果と同じになる。
+/// JavaScript の式と、`String()` で文字列にした結果。どの行も、Node.js 24で実行した結果と同じになる。
 const SCRIPTS: &[(&str, &str)] = &[
     // 演算と、その順
     ("1 + 2 * 3 - 4 / 2", "5"),
@@ -407,7 +407,7 @@ fn vector_and_interpolation_functions() {
         ("linear(20, 10, 0, 1, 2)", &[1.]),
         ("linear(5, 5, 5, 1, 2)", &[1.]),
         ("linear(6, 5, 5, 1, 2)", &[2.]),
-        // 制御点が (0.33, 0) と (0.667, 1) なので、真ん中は 5 より少し進む
+        // 制御点が (0.33, 0) と (0.667, 1) なので、真ん中は5より少し進む
         ("ease(0.5, 0, 1, 0, 10)", &[5.017]),
         ("easeIn(0, 0, 1, 3, 10)", &[3.]),
         ("easeOut(1, 0, 1, 3, 10)", &[10.]),
@@ -457,7 +457,7 @@ fn values_are_read_over_time() {
         ("nearestKey(0.8).index + nearestKey(0.8).time", 0., 3.),
         ("smooth(0.4, 5)", 5., 50.),
         ("smooth(0.4, 1)", 5., 50.),
-        // 前後 0.2 秒の 5 回の平均。キーフレームの前は、最初の値になる
+        // 前後0.2秒の5回の平均。キーフレームの前は、最初の値になる
         ("smooth()", 0., 6.),
         ("thisProperty.length", 5., 1.),
         ("thisLayer.transform.scale.length", 0., 3.),
@@ -694,7 +694,7 @@ fn effects_masks_and_shapes_are_reachable() {
     all_match(cases.iter().map(|(x, want)| differs(x, 0., &[*want])));
 }
 
-/// 層の座標と合成の座標の変換。位置 (10, 20)、中心 (1, 2)、拡大率 (200, 100) の層で確かめる。
+/// 層の座標と合成の座標の変換。位置 (10, 20)、中心 (1, 2)、拡大率 (200, 100) の層で確認する。
 #[test]
 fn coordinates_convert_between_layers_and_the_composition() {
     let cases = [
@@ -707,7 +707,7 @@ fn coordinates_convert_between_layers_and_the_composition() {
         // 親の変形も掛かる。親の中での位置は (3, 4)
         ("thisComp.layer('child').toComp([0, 0])", &[14., 22.]),
         ("thisComp.layer('child').fromComp([14, 22])", &[0., 0.]),
-        // 1 秒後には、親の回転が 100 度になっている
+        // 1秒後には、親の回転が100度になっている
         ("length(toComp([2, 2], 1), position)", &[2.]),
         ("thisComp.layer('inner').toComp([1, 0])", &[0., 1.]),
     ];
@@ -805,7 +805,7 @@ fn random_values_change_by_frame_but_not_by_run() {
         all("seedRandom(1); random()"),
         all("seedRandom(2); random()")
     );
-    // 2 つ目の引数が真なら、時刻によらない
+    // 2つ目の引数が `true` なら、時刻によらない
     let still = all("seedRandom(3, true); [random(), random()]");
     assert!(
         still.windows(2).all(|w| w[0] == w[1]) && still[0][0] != still[0][1],
@@ -844,7 +844,7 @@ fn wiggles_are_smooth_and_independent() {
             .map(|n| numbers(x, f64::from(n))[0] - base(n))
             .collect();
         assert!(sway.iter().all(|v| v.abs() <= 40.), "{x}: {sway:?}");
-        // 1 秒に 1 回の揺れの、0.1 秒の間の動き
+        // 1秒に1回の揺れの、0.1秒の間の動き
         assert!(
             sway.windows(2).all(|w| (w[0] - w[1]).abs() < 15.),
             "{x}: {sway:?}"
@@ -994,7 +994,7 @@ fn impossible_expressions_are_refused() {
     }));
 }
 
-/// どれだけ計算しても終わらない式と、メモリやスタックを使い切る式は、断る。
+/// どれだけ計算しても終わらない式と、メモリーやスタックを使い切る式は、断る。
 #[test]
 fn endless_and_growing_expressions_are_refused() {
     for (x, why) in [
@@ -1029,7 +1029,7 @@ fn endless_and_growing_expressions_are_refused() {
             "var a = 'xx'; for (;;) { a = a.replace('x', a); }".into(),
             "文字列が長すぎる",
         ),
-        // 1 段ずつ深くなる値
+        // 1段ずつ深くなる値
         (
             "var a = [1]; for (;;) { a = [a]; }".into(),
             "配列の入れ子が深すぎる",
@@ -1085,7 +1085,7 @@ fn endless_and_growing_expressions_are_refused() {
 /// 上限は、ふつうの式を断らない。
 #[test]
 fn ordinary_loads_are_accepted() {
-    // 1,000 個の配列を作って、足し合わせる
+    // 1,000個の配列を作って、足し合わせる
     let sum = "var a = []; for (var i = 0; i < 1000; i++) { a.push(i); }
         var s = 0; for (var i = 0; i < a.length; i++) { s += a[i]; } s";
     near(sum, 0., &[499_500.]);
@@ -1116,7 +1116,7 @@ fn long_chains_of_followers_are_evaluated() {
     let delayed = "thisComp.layer(index - 1).transform.position.valueAtTime(time - 0.1)";
     let got = chain(80, delayed).unwrap();
     assert!((got[0] - 20.).abs() < 1e-3, "{got:?}");
-    // 計算の量は、層の数に比例する（1 段ごとに倍になると、計算の上限を超える）
+    // 計算の量は、層の数に比例する（1段ごとに倍になると、計算の上限を超える）
     let summed = "thisComp.layer(index - 1).transform.position + [1, 0]";
     let got = chain(60, summed).unwrap();
     assert!((got[0] - 158.).abs() < 1e-3, "{got:?}");
@@ -1156,7 +1156,7 @@ fn paths_are_read_through_their_expressions() {
     assert_eq!(expr.shape(5.).v, [[5., 1.]]);
 }
 
-/// 添字、名前、真偽の、値の種類ごとの読み方。
+/// 添字、名前、真偽値（`true` / `false`）の、値の種類ごとの読み方。
 #[test]
 fn values_convert_between_kinds() {
     let cases = [
@@ -1199,7 +1199,7 @@ fn unsupported_features_are_found_at_three_frames() {
         let x = format!("timeToFrames(time) == {frame} ? missing : 1");
         attach(&doc(file()), 0, "r", &x).is_err()
     };
-    // 層は 0 から 20 まで
+    // 層は0から20まで
     assert_eq!([0, 10, 19].map(used_at), [true; 3]);
     assert_eq!([5, 20, 21].map(used_at), [false; 3]);
 }

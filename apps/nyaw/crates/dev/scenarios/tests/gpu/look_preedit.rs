@@ -1,6 +1,6 @@
 //! 見た目の確認用: nyaw の入力欄で変換していないとき（カーソルだけ）、変換の前（カーソルが途中にある）、変換した直後、
-//! 候補の一覧を開いた後、カーソルを戻して前の部分だけを変換しているところ（Rime）の 5 つの状態で、ダークとライトで実 GPU で
-//! 描画し、`target/tmp/look-preedit-*.bmp` に書き出す。状態ごとに絵が変わることだけを検査する。
+//! 候補の一覧を開いた後、カーソルを戻して前の部分だけを変換しているところ（Rime）の5つの状態で、ダークとライトで実 GPU で
+//! 描画し、`target/tmp/look-preedit-*.bmp` に書き出す。状態ごとに画像が変わることだけを検査する。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -12,7 +12,7 @@ use ui::{PanelControl, Shell, capture, keyboard, open_panel_window};
 
 use crate::look::save;
 
-/// 1 つの入力欄。
+/// 1つの入力欄。
 struct Field(FocusHandle);
 
 impl Render for Field {
@@ -123,7 +123,7 @@ pub fn main() {
             cx.new(|cx| Field(cx.focus_handle()))
         })
         .expect("cannot open panel window");
-        // 欄を選ぶと、変換を始める依頼が出る。エンジンの返事は、その入力に宛てて届ける。
+        // 欄を選ぶと、変換を始める要求が出る。エンジンの返事は、その入力に宛てて届ける。
         let focus = window.read(cx).unwrap().0.clone();
         let window: gpui::AnyWindowHandle = window.into();
         let session = cx

@@ -68,7 +68,7 @@ fn panel_speaker_plays_from_the_panel_edges(cx: &mut TestAppContext) {
     let (l, r) = heard(&mut kit);
     assert!(l > r * 1.5, "{l} {r}");
     settle(&mut kit);
-    // 左右同一の音源は自動的にモノラル（中央 1 点）に変換され、正面配置では左右均等になる。
+    // 左右同一の音源は自動的にモノラル（中央1点）に変換され、正面配置では左右均等になる。
     press(&mut kit, "audio-centre", 1);
     let (l, r) = heard(&mut kit);
     assert!(l > 0.0 && (l - r).abs() < l * 0.05, "{l} {r}");
@@ -135,7 +135,7 @@ fn drain(kit: &mut VrKit<'_, Settings>) -> f32 {
     energy
 }
 
-/// 設定画面のキーボードプレビューのキーは、打鍵音設定に従って発音する。音量 50% で振幅が半分になり、オフでは無音になる。
+/// 設定画面のキーボードプレビューのキーは、打鍵音設定に従って発音する。音量50%で振幅が半分になり、オフでは無音になる。
 #[gpui::test]
 fn preview_key_sound_is_as_loud_as_the_volume_setting(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, cx| {
@@ -174,7 +174,7 @@ fn preview_key_sound_is_as_loud_as_the_volume_setting(cx: &mut TestAppContext) {
     let half = heard(&mut kit, Some(Preference::KeySoundVolume(0.5)));
     let off = heard(&mut kit, Some(Preference::KeySound(false)));
     assert!(full > 0.0, "既定設定では発音される");
-    // 二乗和は音量の二乗に比例する。打鍵ごとにピッチが 1 ± 0.1 で変動し、その分だけ持続時間（二乗和）も変化する。
+    // 二乗和は音量の二乗に比例する。キー入力ごとにピッチが1 ± 0.1で変動し、その分だけ持続時間（二乗和）も変化する。
     let ratio = half / full;
     assert!((0.15..0.4).contains(&ratio), "{half} / {full} = {ratio}");
     assert_eq!(off, 0.0, "オフ設定では無音");

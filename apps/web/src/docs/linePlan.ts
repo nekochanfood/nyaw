@@ -2,7 +2,7 @@ import type { Node } from "fumadocs-core/page-tree";
 
 import { lineDuration, MAX_LINE_DURATION } from "@/docs/tween";
 
-/** `node` が `url` のページ、または `url` のページを含むカテゴリか */
+/** `node` が `url` のページ、または `url` のページを含むカテゴリーか */
 export const contains = (node: Node, url: string): boolean =>
   node.type === "page"
     ? node.url === url
@@ -17,8 +17,8 @@ export function pathTo(nodes: Node[], url: string): string[] {
 }
 
 /**
- * カテゴリの中で点を持つ項目の `$id` を、画面の上からの順（入れ子のカテゴリの項目は、そのカテゴリの直後）に
- * 並べる。`isOpen` は入れ子のカテゴリが開いているか
+ * カテゴリー内でドットを持つ項目の `$id` を、画面の上からの順（入れ子のカテゴリーの項目はそのカテゴリーの直後）に
+ * 並べる。`isOpen` は入れ子のカテゴリーが開いているか
  */
 export function flatIds(nodes: Node[], isOpen: (folder: Node) => boolean): string[] {
   return nodes.flatMap((node) => [
@@ -28,8 +28,8 @@ export function flatIds(nodes: Node[], isOpen: (folder: Node) => boolean): strin
 }
 
 /**
- * 線の先の点。`ids`（flatIds の並び）のうち、`url` のページへ向かう道筋でいちばん深いものの番号。閉じた
- * カテゴリの中のページなら、そのカテゴリの点。道筋がこの中になければ -1（線の始まり）
+ * 線の先のドット。`ids`（flatIds の並び）のうち、`url` のページへ向かう道筋でいちばん深いものの番号。閉じた
+ * カテゴリー内のページなら、そのカテゴリーのドット。道筋がこの中になければ -1（線の始まり）
  */
 export function tipIndex(nodes: Node[], ids: readonly string[], url: string) {
   const path = pathTo(nodes, url);
@@ -41,9 +41,9 @@ export function tipIndex(nodes: Node[], ids: readonly string[], url: string) {
 }
 
 /**
- * 項目の並びが `previous` から `next` に変わったとき（入れ子のカテゴリの開閉）、線の位置 `position`（整数部は
- * 点の番号。-1 は線の始まり）を、同じ点を指す新しい並びの位置にする。なくなった項目（閉じたカテゴリの中）は、
- * その前にある残った項目（閉じたカテゴリ）の点にする
+ * 項目の並びが `previous` から `next` に変わったとき（入れ子のカテゴリーの開閉）、線の位置 `position`（整数部は
+ * ドットの番号。-1 は線の始まり）を、同じドットを指す新しい並びの位置にする。なくなった項目（閉じたカテゴリー内）は、
+ * その前にある残った項目（閉じたカテゴリー）のドットにする
  */
 export function remapPosition(
   previous: readonly string[],
@@ -63,14 +63,14 @@ export function remapPosition(
 }
 
 /**
- * ページを `from` から `to` に移すとき、各カテゴリ（いちばん外）の線が動き出すまでの待ち時間と、動く時間（ms。
- * カテゴリの `$id` で引く）。入れ子のカテゴリは線を持たず、いちばん外のカテゴリの線が中の項目の点まで
- * 1 本で伸び縮みする。線を 1 本のつながりとしてたどるため、動きを 1 つずつ順に行う。縮む動き（開いている
- * ページが前へ移る、カテゴリから出る）を先に、伸びる動き（後ろへ移る、カテゴリに入る）を後に行う。動かない
- * カテゴリは含まない。動く時間は、移る点の数から決める（入れ子のカテゴリは、どちらかのページを含むか、
+ * ページを `from` から `to` に遷移するとき、各カテゴリー（最上位）の線が動き出すまでの待ち時間と再生時間（ms。
+ * カテゴリーの `$id` で引く）。入れ子のカテゴリーは線を持たず、最上位カテゴリーの線が中の項目のドットまで
+ * 1本で伸び縮みする。線を1本のつながりとしてたどるため、アニメーションを1つずつ順に行う。縮む動き（開いている
+ * ページが前へ移る、カテゴリーから出る）を先に、伸びる動き（後ろへ移る、カテゴリーに入る）を後に行う。動かない
+ * カテゴリーは含まない。再生時間は移るドットの数から決める（入れ子のカテゴリーは、どちらかのページを含むか、
  * 最初から開くものを開いているとみなす）。
  *
- * 前の移動で動いたまま target が変わらずに動き続けるカテゴリがある場合は、それが終わってから始める
+ * 前の移動で動いたまま target が変わらずに動き続けるカテゴリーがある場合は、それが終わってから始める
  */
 export function lineDelays(
   nodes: Node[],

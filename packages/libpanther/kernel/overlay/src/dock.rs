@@ -1,4 +1,4 @@
-//! はめる場所（ドック）: 画面をはめる所の登録、着脱、着脱の記録。掴んで着脱する動きは、アプリが [`Gesture`] で差し込む。
+//! ドッキングスロットの登録、ドッキング / ドッキング解除、状態変更の記録。グラブによるドッキング操作は、アプリが [`Gesture`] で差し込む。
 
 use super::*;
 
@@ -89,19 +89,19 @@ impl Overlay {
         }
     }
 
-    /// 画面 `id` がはめる場所に付いた（`docked` が真）か、離れたように見えることを知らせる（[`Self::take_dock_snaps`]）。
+    /// パネル `id` がドッキングスロットに付いた（`docked` が `true`）か離れた演出を通知する（[`Self::take_dock_snaps`]）。
     pub fn snap_dock(&mut self, id: PanelId, docked: bool) {
         self.dock_snaps.push((id, docked));
     }
 
-    /// [`Self::undock`] で外した（`false`）・[`Self::dock`] ではめた（`true`）画面。受け取ると空になる（上の層が、はまっている
-    /// 画面の記録を合わせる）。
+    /// [`Self::undock`] で解除した（`false`）・[`Self::dock`] でドッキングした（`true`）パネル。取り出すと空になる（上位層が
+    /// ドッキング中のパネル記録を同期する）。
     pub fn take_dock_changes(&mut self) -> Vec<(PanelId, bool)> {
         std::mem::take(&mut self.dock_changes)
     }
 
-    /// 着脱音を鳴らす画面。受け取ると空になる。操作が知らせたもの（[`Self::snap_dock`]）のほか、見えている独立した画面か
-    /// 手に持った画面をはめた（[`Self::set_parent`]）ときに `true` で入る。
+    /// ドッキング音を鳴らすパネル。取り出すと空になる。ジェスチャーが通知したもの（[`Self::snap_dock`]）のほか、表示中の独立した
+    /// パネルまたは手に持ったパネルをドッキングした（[`Self::set_parent`]）ときに `true` で追加される。
     pub fn take_dock_snaps(&mut self) -> Vec<(PanelId, bool)> {
         std::mem::take(&mut self.dock_snaps)
     }
