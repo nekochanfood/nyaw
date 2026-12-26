@@ -1,5 +1,6 @@
 //! Lottie の再生。[`Animation::from_json`] で読み、[`Animation::render`] で指定フレームを描き、
 //! [`Animation::hit`] で押した位置にある部品の `cl` を返す。区間の名前（マーカー）は [`Animation::marker`]。
+//! [`bgra`] は、描いた画像を GPUI の画素の並びにする。
 //! 対応する機能と、対応しないものの扱いは AGENT.md を参照。
 
 mod model;
@@ -140,4 +141,22 @@ impl Animation {
             Point::new(x, y),
         )
     }
+}
+
+/// 描いた画像の色だけを黒にする（透け方はそのまま）。
+pub fn blacken(pixmap: &mut Pixmap) {
+    for pixel in pixmap.data_mut().as_chunks_mut::<4>().0 {
+        pixel[..3].fill(0);
+    }
+}
+
+/// 描いた画像の画素を、GPUI の画像の並び（乗算していない BGRA）にする。
+/// 全画素を処理するので、開発ビルドでも最適化するこのクレートに置く。
+pub fn bgra(pixmap: &Pixmap) -> Vec<u8> {
+    let mut out = Vec::with_capacity(pixmap.data().len());
+    for p in pixmap.pixels() {
+        let c = p.demultiply();
+        out.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
+    }
+    out
 }
