@@ -1,5 +1,6 @@
 //! 時間で変わる値（Lottie のプロパティ）。静止値か、キーフレームの列。
 
+use kurbo::{CubicBez, ParamCurve, ParamCurveArclen, Point};
 use serde_json::Value;
 
 use crate::Error;
@@ -16,8 +17,10 @@ pub(crate) struct Key {
     t: f64,
     s: Vec<f64>,
     hold: bool,
-    /// 次のキーフレームまでのイージング（3 次ベジェの制御点 (x1, y1, x2, y2)）。
-    ease: [f64; 4],
+    /// 次のキーフレームまでのイージング（3 次ベジェの制御点 (x1, y1, x2, y2)）。成分ごとに 1 本か、全成分で共通の 1 本。
+    ease: Vec<[f64; 4]>,
+    /// 位置が曲線に沿って動くときの、この点から出る向きと次の点に入る向き（それぞれの点からの相対）。
+    path: Option<([f64; 2], [f64; 2])>,
 }
 
 impl Prop {
@@ -39,27 +42,44 @@ impl Prop {
                         key.get("s")
                             .ok_or(Error::Format("キーフレームに s がない"))?,
                     )?;
-                    let first = |name: &str, axis: &str, default: f64| {
-                        key.get(name)
-                            .and_then(|e| e.get(axis))
-                            .and_then(|a| {
-                                a.as_array()
-                                    .and_then(|a| a.first())
-                                    .and_then(Value::as_f64)
-                                    .or_else(|| a.as_f64())
+                    let axis = |name: &str, axis: &str| key.get(name).and_then(|e| e.get(axis));
+                    let nth = |name: &str, a: &str, n: usize, default: f64| {
+                        axis(name, a)
+                            .and_then(|a| match a.as_array() {
+                                Some(list) => list.get(n).or(list.first()),
+                                None => Some(a),
                             })
+                            .and_then(Value::as_f64)
                             .unwrap_or(default)
                     };
+                    let curves = [("o", "x"), ("o", "y"), ("i", "x"), ("i", "y")]
+                        .iter()
+                        .filter_map(|(name, a)| axis(name, a)?.as_array().map(Vec::len))
+                        .max()
+                        .unwrap_or(1)
+                        .clamp(1, s.len().max(1));
+                    let tangent = |name: &str| {
+                        let v = key.get(name)?.as_array()?;
+                        Some([v.first()?.as_f64()?, v.get(1)?.as_f64()?])
+                    };
+                    let path = tangent("to")
+                        .zip(tangent("ti"))
+                        .filter(|(to, ti)| to.iter().chain(ti).any(|v| *v != 0.));
                     Ok(Key {
                         t,
                         s,
                         hold: key.get("h").and_then(Value::as_i64) == Some(1),
-                        ease: [
-                            first("o", "x", 0.),
-                            first("o", "y", 0.),
-                            first("i", "x", 1.),
-                            first("i", "y", 1.),
-                        ],
+                        ease: (0..curves)
+                            .map(|n| {
+                                [
+                                    nth("o", "x", n, 0.),
+                                    nth("o", "y", n, 0.),
+                                    nth("i", "x", n, 1.),
+                                    nth("i", "y", n, 1.),
+                                ]
+                            })
+                            .collect(),
+                        path,
                     })
                 })
                 .collect::<Result<Vec<_>, Error>>()?;
@@ -88,11 +108,25 @@ impl Prop {
                 if key.hold {
                     return key.s.clone();
                 }
-                let u = cubic_bezier(key.ease, (frame - key.t) / (to.t - key.t));
+                let x = (frame - key.t) / (to.t - key.t);
+                let first = cubic_bezier(key.ease[0], x);
+                if let (Some((leave, enter)), [ax, ay, ..], [bx, by, ..]) =
+                    (key.path, &key.s[..], &to.s[..])
+                {
+                    let p = along([*ax, *ay], leave, enter, [*bx, *by], first);
+                    return vec![p.x, p.y];
+                }
                 key.s
                     .iter()
                     .zip(&to.s)
-                    .map(|(a, b)| a + (b - a) * u)
+                    .enumerate()
+                    .map(|(n, (a, b))| {
+                        let u = match key.ease.get(n) {
+                            Some(ease) if n > 0 => cubic_bezier(*ease, x),
+                            _ => first,
+                        };
+                        a + (b - a) * u
+                    })
                     .collect()
             }
         }
@@ -102,6 +136,22 @@ impl Prop {
     pub(crate) fn scalar(&self, frame: f64) -> f64 {
         self.at(frame).first().copied().unwrap_or(0.)
     }
+}
+
+/// `from` から `to` への曲線の、長さの割合 `u` の点。
+fn along(from: [f64; 2], leave: [f64; 2], enter: [f64; 2], to: [f64; 2], u: f64) -> Point {
+    let at = |p: [f64; 2], d: [f64; 2]| Point::new(p[0] + d[0], p[1] + d[1]);
+    let curve = CubicBez::new(
+        at(from, [0.; 2]),
+        at(from, leave),
+        at(to, enter),
+        at(to, [0.; 2]),
+    );
+    let length = curve.arclen(1e-2);
+    if length <= 0. {
+        return curve.p0;
+    }
+    curve.eval(curve.inv_arclen(length * u.clamp(0., 1.), 1e-2))
 }
 
 /// 数か数の配列を読む。
@@ -138,6 +188,35 @@ mod tests {
         let mid = p.at(5.);
         assert!((mid[0] - 5.).abs() < 1e-6 && (mid[1] - 15.).abs() < 1e-6);
         assert_eq!(p.at(99.), vec![10., 20.]);
+    }
+
+    /// 成分ごとのイージングでは、成分が別々に進む。
+    #[test]
+    fn components_can_ease_separately() {
+        let p = Prop::parse(&json!({"a": 1, "k": [
+            {"t": 0, "s": [0, 0], "o": {"x": [0, 1], "y": [0, 0]}, "i": {"x": [1, 1], "y": [1, 0]}},
+            {"t": 10, "s": [10, 10]}
+        ]}))
+        .unwrap();
+        let mid = p.at(5.);
+        assert!((mid[0] - 5.).abs() < 1e-3 && mid[1] < 2., "{mid:?}");
+    }
+
+    /// 向きのある位置のキーフレームは、曲線の上を長さの割合で進む。
+    #[test]
+    fn positions_follow_their_curve() {
+        let p = Prop::parse(&json!({"a": 1, "k": [
+            {"t": 0, "s": [0, 0, 0], "to": [0, 10, 0], "ti": [0, 10, 0],
+             "o": {"x": 0, "y": 0}, "i": {"x": 1, "y": 1}},
+            {"t": 10, "s": [10, 0, 0]}
+        ]}))
+        .unwrap();
+        let mid = p.at(5.);
+        assert!(
+            (mid[0] - 5.).abs() < 0.05 && (mid[1] - 7.5).abs() < 0.05,
+            "{mid:?}"
+        );
+        assert_eq!(p.at(10.)[..2], [10., 0.]);
     }
 
     #[test]
