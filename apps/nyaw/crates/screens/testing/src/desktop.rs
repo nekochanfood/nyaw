@@ -1,4 +1,5 @@
 use super::*;
+use kernel::DesktopStats;
 use kernel::desktop::Error;
 use kernel::desktop::{DEFAULT_FRAME_RATE, MAX_FRAME_RATE, Source, SourceKind, Sources, Status};
 use std::cell::{Cell, RefCell};
@@ -92,16 +93,27 @@ const STATS_RESOLUTION: (u32, u32) = (160, 100);
 
 /// 配信パネルの左上隅にオーバーレイする統計（FPS・レイテンシ・キャプチャ・転送・解像度）。行ごとに半透明の背景を敷く。
 struct StreamStats {
-    panel: PanelId,
+    shown: Option<DesktopStats>,
+}
+impl StreamStats {
+    /// `panel` の配信の統計。統計が変わってもフレームループはほかのパネルを描き直さないので、自分で見張って描き直す。
+    fn new(panel: PanelId, cx: &mut Context<Self>) -> Self {
+        cx.observe_global::<PanelControl>(move |this, cx| {
+            let panels = &cx.global::<PanelControl>().panels;
+            let now = panels.get(&panel).and_then(|s| s.status.desktop_stats);
+            if this.shown != now {
+                this.shown = now;
+                cx.notify();
+            }
+        })
+        .detach();
+        Self { shown: None }
+    }
 }
 impl Render for StreamStats {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::DARK;
-        let stats = cx
-            .try_global::<PanelControl>()
-            .and_then(|c| c.panels.get(&self.panel))
-            .and_then(|s| s.status.desktop_stats);
-        let lines = match stats {
+        let lines = match self.shown {
             None => vec![i18n::t(cx, "testing.desktop.stats_measuring")],
             Some(s) => vec![
                 i18n::tf(
@@ -213,8 +225,8 @@ impl Render for DesktopTest {
                                     ui::command(panel, command, cx);
                                     if !closed {
                                         cx.default_global::<PanelControl>().spawns.push(
-                                            PanelSpec::child(panel, true, move |_, _, _| {
-                                                StreamStats { panel }
+                                            PanelSpec::child(panel, true, move |_, _, cx| {
+                                                StreamStats::new(panel, cx)
                                             })
                                             .hud()
                                             // 統計は表示専用の子パネル。ナビゲーションバーは不要。

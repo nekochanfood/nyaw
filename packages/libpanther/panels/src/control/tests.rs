@@ -388,3 +388,16 @@ fn composed_text_and_os_fields_pass_between_the_views_and_the_worker(
     });
     assert_eq!(app.take(), [format!("{event:?}")]);
 }
+
+/// 配信の計測値は毎秒変わるが、他のパネルは描き直さない。配信の状態が変われば描き直す。
+#[test]
+fn stream_stats_do_not_redraw_the_other_panels() {
+    let before = PanelStatus::default();
+    let mut after = PanelStatus {
+        desktop_stats: Some(Default::default()),
+        ..before.clone()
+    };
+    assert!(!shared_change(&before, &after));
+    after.desktop = Some(kernel::desktop::Status::Streaming);
+    assert!(shared_change(&before, &after));
+}
