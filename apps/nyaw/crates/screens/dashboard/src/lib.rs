@@ -48,6 +48,7 @@ mod wrist_screen;
 #[cfg(any(test, feature = "test-support"))]
 pub use bar::bar_button_u;
 use bar::*;
+use compose::{Act, Entry, Glyph};
 pub use compose::{Compose, ComposeEnds, RES as COMPOSE_PX, compose_spec};
 use launcher::*;
 use media_apps::*;

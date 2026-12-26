@@ -55,17 +55,6 @@ pub(crate) fn clockwise(i: usize, n: usize, top: bool, before: usize) -> usize {
     before + if top { i } else { n - 1 - i }
 }
 
-/// 位置 `at`（円の中心から見たボタンの中心）のボタンから開くポップオーバーの中心。円の中心からボタンへ向かう向き
-/// （放射状の向き）に、ボタンの縁から `clearance` 離して、ポップオーバー（半分の大きさ `half`）の縁が来るように置く。
-pub(crate) fn popover_at(at: (f32, f32), half: (f32, f32), clearance: f32) -> (f32, f32) {
-    let len = (at.0 * at.0 + at.1 * at.1).sqrt().max(f32::EPSILON);
-    let (dx, dy) = (at.0 / len, at.1 / len);
-    // その向きで、ポップオーバーの中心から縁までの距離。
-    let reach = dx.abs() * half.0 + dy.abs() * half.1;
-    let d = clearance + reach;
-    (at.0 + dx * d, at.1 + dy * d)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -135,18 +124,5 @@ mod tests {
         let bottom: Vec<_> = (0..2).map(|i| clockwise(i, 2, false, 0)).collect();
         let top: Vec<_> = (0..3).map(|i| clockwise(i, 3, true, 2)).collect();
         assert_eq!((bottom, top), (vec![1, 0], vec![2, 3, 4]));
-    }
-
-    /// ポップオーバーは放射状の向きに、縁をボタンから離して置く: 真上のボタンなら真上に、真右なら真右に。
-    #[test]
-    fn popovers_open_outwards_from_their_button() {
-        let (half, clear) = ((100.0, 40.0), 10.0);
-        let up = popover_at((0.0, -R), half, clear);
-        assert!(
-            up.0.abs() < 1e-3 && (up.1 + R + clear + 40.0).abs() < 1e-3,
-            "{up:?}"
-        );
-        let right = popover_at((R, 0.0), half, clear);
-        assert!((right.0 - (R + clear + 100.0)).abs() < 1e-3 && right.1.abs() < 1e-3);
     }
 }

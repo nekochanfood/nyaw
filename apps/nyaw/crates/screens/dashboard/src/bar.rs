@@ -329,31 +329,20 @@ impl Dashboard {
     fn toggle_menu(&mut self, cx: &mut Context<Self>) {
         // バーは内容幅で中央配置され、幅はミラーリング等で変動する。現在のバーの左端に合わせて開く。
         let offset = menu_offset(f32::from(self.scroll.bounds().left()));
-        self.toggle_menu_on(self.panel, offset, 1.0, cx);
-    }
-
-    /// メニューを、パネル `from` のポップオーバーとして `offset` に開く（開いていれば閉じる）。`scale` はバーに出すときの
-    /// 大きさに対する倍率。
-    pub(crate) fn toggle_menu_on(
-        &mut self,
-        from: PanelId,
-        offset: Pose,
-        scale: f32,
-        cx: &mut Context<Self>,
-    ) {
+        let bar = self.panel;
         if let Some(id) = self.open_menu(cx) {
             close(id, cx);
             self.menu = None;
         } else {
             let dashboard = cx.weak_entity();
-            let spec = PanelSpec::popover(from, move |id, _, cx: &mut Context<Menu>| {
+            let spec = PanelSpec::popover(bar, move |id, _, cx: &mut Context<Menu>| {
                 let _ = dashboard.update(cx, |d, _| d.menu = Some(id));
                 Menu {
                     panel: id,
                     dashboard,
                 }
             })
-            .sized(menu_m() * scale, menu_px())
+            .sized(menu_m(), menu_px())
             .offset(offset)
             .without_resize();
             cx.default_global::<PanelControl>().spawns.push(spec);

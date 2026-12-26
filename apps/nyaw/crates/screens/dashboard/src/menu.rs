@@ -85,6 +85,41 @@ pub(crate) fn overflow_size(rows: usize) -> (Vec2, (u32, u32)) {
     (Vec2::new(res.0 as f32 * scale, res.1 as f32 * scale), res)
 }
 
+/// メニューの項目: デバッグ（開発ビルドだけ）・設定と、末尾にアプリ終了。
+pub(crate) fn menu_entries(cx: &App) -> Vec<Entry> {
+    let entry = |key: &'static str, icon, label, act| Entry {
+        key: key.into(),
+        glyph: Glyph::Icon(icon),
+        label: i18n::t(cx, label),
+        primary: false,
+        top: false,
+        act,
+    };
+    let page = |key, icon, label, page| entry(key, icon, label, Act::Page(page));
+    let debug =
+        debug_menu().then(|| page("menu-debug", &icons::BUG, "dashboard.debug", Page::Debug));
+    (debug.into_iter())
+        .chain([
+            page(
+                "menu-settings",
+                &icons::GEAR,
+                "dashboard.settings",
+                Page::Settings,
+            ),
+            entry("menu-quit", &icons::POWER, "quit.label", Act::Quit),
+        ])
+        .collect()
+}
+
+/// アプリ終了の確認ダイアログを開く。起動元のパネル `from` のメニューは即座にクローズするため、その子ではなく視界の
+/// 中央に配置する。
+pub(crate) fn confirm_quit(from: PanelId, window: &Window, cx: &mut App) {
+    let spec = ui::quit_dialog(window, cx, ui::quit_app, |build| {
+        PanelSpec::spawn(from, build).in_view(QUIT_DIALOG_POSE)
+    });
+    cx.default_global::<PanelControl>().spawns.push(spec);
+}
+
 /// メニューポップオーバー: デバッグ・設定（選択するとその画面をドッキングする）と、末尾にアプリ終了（確認ダイアログを表示）。
 /// 選択するとクローズする。背景は描画せず、リストのカードがそのままポップオーバーとなる。
 pub struct Menu {
@@ -95,47 +130,20 @@ pub struct Menu {
 impl Render for Menu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let item = |id, glyph, key, page: Page| {
+        let items = menu_entries(cx).into_iter().map(|e| {
             let (dashboard, panel) = (self.dashboard.clone(), self.panel);
-            components::menu_item(&theme, id, glyph, i18n::t(cx, key)).on_click(move |_, _, cx| {
-                close(panel, cx);
-                let _ = dashboard.update(cx, |d, cx| d.toggle(page.clone(), cx));
-            })
-        };
-        let panel = self.panel;
-        let quit = components::menu_item(
-            &theme,
-            "menu-quit",
-            &icons::POWER,
-            i18n::t(cx, "quit.label"),
-        )
-        .text_color(rgba(theme.danger_text))
-        .on_click(move |_, window, cx| {
-            close(panel, cx);
-            // 起動元のメニューは即座にクローズするため、その子ではなく視界の中央に配置する。
-            let spec = ui::quit_dialog(window, cx, ui::quit_app, |build| {
-                PanelSpec::spawn(panel, build).in_view(QUIT_DIALOG_POSE)
-            });
-            cx.default_global::<PanelControl>().spawns.push(spec);
+            let quit = e.act == Act::Quit;
+            components::menu_item_with(&theme, e.key, e.glyph.draw(font_size::LG), e.label)
+                .when(quit, |b| b.text_color(rgba(theme.danger_text)))
+                .on_click(move |_, window, cx| {
+                    close(panel, cx);
+                    let act = e.act.clone();
+                    let _ = dashboard.update(cx, |d, cx| d.act(act, panel, window, cx));
+                })
         });
         components::card_panel(&theme)
             .rounded(px(components::MENU_RADIUS))
-            .child(components::menu(
-                &theme,
-                [
-                    debug_menu()
-                        .then(|| item("menu-debug", &icons::BUG, "dashboard.debug", Page::Debug)),
-                    Some(item(
-                        "menu-settings",
-                        &icons::GEAR,
-                        "dashboard.settings",
-                        Page::Settings,
-                    )),
-                    Some(quit),
-                ]
-                .into_iter()
-                .flatten(),
-            ))
+            .child(components::menu(&theme, items))
     }
 }
 
