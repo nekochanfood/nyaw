@@ -16,6 +16,7 @@
 //! - 操作ガイド: [`GuideTest`] で、使用中のコントローラの判定と、画像の上で操作部分を囲む円・テール・説明を確認する
 //! - レイヤー: [`LayerTest`] で、面に重ねる子・ポップオーバー・ダイアログ・HUD・奥のパネルを出し、重なり方と確定した描画順・奥行きを確認する
 //! - 負荷: [`StressTest`] で上限までパネルを生成し、閉じる・ランダム配置・整列を行う
+//! - Lottie: [`LottieTest`] で Lottie を並べてループ再生し、描画の速さを測る。奥に Noto Animated Emoji の全件の一覧がある
 //!
 //! すべての要素に `debug_selector` で名前が付与されている（名前 = `id`）。
 
@@ -42,6 +43,8 @@ mod wizard;
 pub use wizard::WizardTest;
 mod logo;
 pub use logo::LogoTest;
+mod lottie;
+pub use lottie::{LOTTIE_LIMIT, LottiePage, LottieTest};
 mod superellipse;
 pub use superellipse::SuperellipseTest;
 mod keyboard;

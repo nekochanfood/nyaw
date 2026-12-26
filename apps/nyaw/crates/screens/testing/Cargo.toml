@@ -12,9 +12,12 @@ guide.workspace = true
 i18n.workspace = true
 gpui.workspace = true
 kernel.workspace = true
+net.workspace = true
 plugins.workspace = true
 settings.workspace = true
 ui.workspace = true
+# Noto Animated Emoji の一覧を読む
+serde_json = "1"
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

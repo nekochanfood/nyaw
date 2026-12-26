@@ -210,6 +210,16 @@ impl Render for Testing {
                 )),
             )
             .child(
+                button!("lottie-test", i18n::t(cx, "testing.open.lottie"), false).on_click({
+                    let panel = self.panel;
+                    move |_, _, cx| {
+                        cx.default_global::<PanelControl>()
+                            .spawns
+                            .push(LottieTest::spec(panel));
+                    }
+                }),
+            )
+            .child(
                 button!(
                     "superellipse-test",
                     i18n::t(cx, "testing.open.superellipse"),
