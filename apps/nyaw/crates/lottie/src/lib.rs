@@ -123,6 +123,7 @@ impl Animation {
             Affine::scale_non_uniform(width as f64 / self.width, height as f64 / self.height);
         let ctx = render::Ctx {
             assets: &self.assets,
+            frame_rate: self.frame_rate,
             width,
             height,
         };
@@ -135,6 +136,7 @@ impl Animation {
     pub fn hit(&self, frame: f64, x: f64, y: f64) -> Option<String> {
         render::hit(
             &self.assets,
+            self.frame_rate,
             &self.layers,
             frame,
             Affine::IDENTITY,
