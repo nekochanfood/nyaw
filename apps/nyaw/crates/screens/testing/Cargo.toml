@@ -15,6 +15,8 @@ kernel.workspace = true
 plugins.workspace = true
 settings.workspace = true
 ui.workspace = true
+# 同梱した Noto Animated Emoji の書庫を読む（plugins と同じ版）
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

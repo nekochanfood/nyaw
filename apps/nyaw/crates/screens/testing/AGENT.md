@@ -18,6 +18,7 @@ TooltipTest;         // ツールチップのオーバーフロー・追従検�
 SmoothingTest;       // レーザー手振れ補正係数の動的調整検証
 WizardTest;          // ウィザードコンポーネント（welcome, step, done）の検証
 LogoTest;            // 各種サイズ・テーマ下におけるロゴ描画の検証
+LottieTest;          // Lottie を並べたループ再生の負荷と、Noto Animated Emoji の一覧
 SuperellipseTest;    // スーパーエリプス角丸パラメータ（k値）の検証
 ResizeTest;          // 角を掴んだサイズ変更（解像度の変更）の検証
 LayerTest;           // パネルの重なり（描画順と奥行き）の検証
@@ -37,6 +38,7 @@ GuideTest;           // コントローラガイド（機種の判定と、操�
 | `resize.rs` | `ResizeTest` | 角を掴んだサイズ変更（表示領域の変化と組み直し、範囲、縦横比の固定）の検証。 |
 | `layers.rs` | `LayerTest` | パネルの重なりの検証。見本ごとに確定した描画順と、手前にずらした距離（mm）を表示する。 |
 | `guide.rs` | `GuideTest` | 使用中のコントローラの判定（手ごと）と、[`guide`](../../guide/AGENT.md) の表示。左に機種の一覧（`guide-in-use`・`guide-model-*`）と手（`guide-hand-*`）、右にガイドと割り当ての一覧（`guide-bind-<操作>`。ホバーで強調）。`guide-all-parts` で画像のすべてのボタンを囲む。 |
+| `lottie.rs` | `LottieTest` | Lottie のループ再生と描画の負荷の検証。`lottie/noto.rs` が素材を読む。 |
 | `stress.rs` | `StressTest` | パネルの大量生成と破棄による負荷・スタッター検証。 |
 | `plugin_list.rs` | （欄） | 読み込んだプラグイン（`--plugins=<dir>`）の一覧。ページを持つものは `plugin-open-<ID>` で隣に開き、止まったものは理由を出す（[`plugins`](../../plugins/AGENT.md)）。 |
 
@@ -56,6 +58,7 @@ GuideTest;           // コントローラガイド（機種の判定と、操�
 - `layer-test`: レイヤー検証画面（`LayerTest`）の展開。`layer-over`（面に重ねる子。押すたびに右下へずらして重ねる）・`layer-popover`・`layer-dialog`・`layer-hud`・`layer-far`（30cm 奥の独立パネル）で見本を出し、`layer-clear` でまとめて閉じる。各見本の `layer-readout` に確定した描画順とずらした距離が出る。
 - `guide-test`: コントローラガイドの検証画面（`GuideTest`）の展開。
 - `tutorial`: ダッシュボードのチュートリアルを始める（`ui::tour::start`。はめていたこの画面は閉じる）。
+- `lottie-test`: Lottie の検証画面（`LottieTest`）の展開。同梱した Noto Animated Emoji（`assets/lottie/noto.zip`、CC BY 4.0）のうち 20 個をループ再生し、個数、1 秒あたりのフレーム数、1 フレーム分の絵を描く時間を `lottie-status` に出す。`lottie-add` で 20 個ずつ足し（400 個まで）、`lottie-size-*` で大きさを変え、`lottie-clear` で消す。負荷を測るため、この画面は毎フレーム描く。`lottie-catalog` で、奥に全件の一覧を重ねる。書庫からは見えた絵文字だけを取り出し、通信はしない。30fps で再生し、描いたフレームを見えている間だけ覚えて、2 周目からは描かない。押した絵文字（`lottie-pick-<コードポイント>`）は、並べて再生する画面に加わる。
 - `nav-test`: 画面スタック検証画面（`NavTest`）の展開。プッシュ遷移およびスワイプバックの閾値判定。
 - `audio-test`: 空間音響検証画面（`AudioTest`）の展開。2ch 再生、ループ再生、立体音響の有効/無効切り替え。
 - `skeleton-test`: ハンドトラッキング検証画面（`SkeletonTest`）の展開。関節ギズモの描画、ピンチジェスチャー判定。

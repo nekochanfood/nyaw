@@ -1062,6 +1062,48 @@ fn pressing_outside_the_child_closes_it_unless_blocked() {
     );
 }
 
+/// 外側を押してポップオーバーを閉じた押下の間も、レーザーが当たっている親とナビゲーションバーは指している扱い
+/// （バーが縮まない）。親の入力を止める子がまだ開いていれば、押している間も指していない扱いのまま。
+#[test]
+fn the_press_that_closes_a_popover_keeps_the_nav_bar_pointed() {
+    for dialog in [false, true] {
+        let (mut vr, mut ov) = with_child(true);
+        let mut add = |ov: &mut Overlay, name, x| {
+            ov.add_panel(
+                &mut vr.backend,
+                name,
+                at(x, 0.0, -1.0),
+                Vec2::splat(0.2),
+                (20, 20),
+            )
+            .unwrap()
+        };
+        let bar = add(&mut ov, "bar", 0.0);
+        let beside = add(&mut ov, "beside", 3.0);
+        ov.set_nav_bar(&mut vr.backend, bar, 0);
+        let popover = ov.panels[1].parent.as_mut().unwrap();
+        (popover.docked, popover.dismiss) = (true, true);
+        if dialog {
+            let parent = Parent {
+                panel: 0,
+                ..Default::default()
+            };
+            ov.set_parent(&mut vr.backend, beside, Some(parent));
+        }
+        // 親の上で、ポップオーバーの外側。
+        for (step, trigger) in [0.0, 1.0, 1.0, 0.0].into_iter().enumerate() {
+            controller(&mut vr, at(0.45, 0.0, 0.0), &[("trigger/value", trigger)]);
+            ov.tick(&mut vr);
+            assert_eq!(ov.panel(1).closed, step > 0);
+            assert_eq!(
+                (ov.pointed(0), ov.pointed(bar)),
+                (!dialog, !dialog),
+                "dialog = {dialog}, step {step}"
+            );
+        }
+    }
+}
+
 #[test]
 fn pressing_a_nested_child_keeps_its_parent_dialog() {
     let (mut vr, mut ov) = with_child(false);

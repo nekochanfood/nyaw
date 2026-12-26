@@ -72,7 +72,7 @@ pub(crate) fn connect() -> Result<Box<dyn VrBackend>, VrError> {
         shown: HashSet::new(),
         dashboard: false,
         capturing: false,
-        block_input: false,
+        block_input: (false, false),
         settings: client
             .interface(sys::IVRSettings_Version)
             .inspect_err(|e| logger::warn!("SteamVR settings unavailable", error = e))
@@ -124,8 +124,8 @@ pub(crate) struct OpenVrBackend {
     /// 最後の poll で SteamVR のダッシュボードが表示されていたか。
     dashboard: bool,
     capturing: bool,
-    /// シーンのアプリ（ゲーム）への入力をブロック中（[`VrBackend::block_app_input`]）。
-    block_input: bool,
+    /// シーンのアプリ（ゲーム）への入力をブロック中の手（左, 右。[`VrBackend::block_app_input`]）。
+    block_input: (bool, bool),
     /// SteamVR の設定（入力ブロック機能を有効化する）。使用後は `None` にして、以降は変更しない。
     settings: Option<*const sys::VR_IVRSettings_FnTable>,
     /// この接続で設定を有効化した場合のみ、終了時に元の値へ復元する。
@@ -484,7 +484,8 @@ impl VrBackend for OpenVrBackend {
         }
         if let Some(input) = &self.input {
             // SteamVR のメニューが開いている間は奪わない（奪うとメニューを操作できない）。
-            if let Err(e) = input.update(self.block_input && !self.dashboard) {
+            let (left, right) = self.block_input;
+            if let Err(e) = input.update(left && !self.dashboard, right && !self.dashboard) {
                 logger::warn!("failed to sync SteamVR Input state", error = e);
             }
             for (hand, device, aim, actions) in input.hands(predict) {
@@ -554,9 +555,9 @@ impl VrBackend for OpenVrBackend {
         frame
     }
 
-    fn block_app_input(&mut self, block: bool) {
-        self.block_input = block;
-        if block
+    fn block_app_input(&mut self, left: bool, right: bool) {
+        self.block_input = (left, right);
+        if (left || right)
             && let Some(settings) = self.settings.take()
             && let Some(was_set) = enable_global_action_set_priority(unsafe { &*settings })
         {

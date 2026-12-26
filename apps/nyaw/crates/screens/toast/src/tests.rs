@@ -459,10 +459,45 @@ fn cards_swipe_away(cx: &mut TestAppContext) {
     assert_eq!(left, 3, "通知一覧からは削除しない");
 }
 
-/// コンパクトのコンポーズモードの間は、時計を注視していても、注視をやめた直後でも手首に出さない（上の弧のボタンと
-/// 重なるため）。終えれば手首へ移る。
+/// コンポーズモードの間は、手首ではなくボタンのパネルの上端に出す（上の弧のボタンと重ならないように）。注視していない間に
+/// 届いた通知は HUD に出し、終えれば手首へ戻る。
 #[gpui::test]
-fn the_toast_stays_off_the_wrist_while_composing(cx: &mut TestAppContext) {
+fn the_toast_stands_on_the_buttons_while_composing(cx: &mut TestAppContext) {
+    const RING: PanelId = 8;
+    let (view, cx) = cx.add_window_view(|_, cx| Toast::new(TOAST, WRIST, cx));
+    let parent = |cx: &mut VisualTestContext| {
+        view.read_with(cx, |t, _| match t.target {
+            Some(Target::Parent(p)) => Some(p.panel),
+            _ => None,
+        })
+    };
+    cx.update(|_, cx| {
+        cx.default_global::<preferences::State>()
+            .current
+            .dashboard_style = preferences::DashboardStyle::Compact;
+        cx.set_global(ui::ComposeRing(RING));
+    });
+    set(cx, |c| {
+        c.notifications = Arc::from([note(1, None)]);
+        c.panels.entry(WRIST).or_default().status.gazed = true;
+        c.panels.entry(RING).or_default().status.hidden = true;
+    });
+    assert_eq!(parent(cx), Some(WRIST));
+    set(cx, |c| {
+        c.summoned = true;
+        c.panels.entry(RING).or_default().status.hidden = false;
+    });
+    finish_out(&view, cx);
+    assert_eq!((place(&view, cx), parent(cx)), (Place::Wrist, Some(RING)));
+    // 終えると、ボタンのパネルが隠れる前に離れて、手首へ戻る。
+    set(cx, |c| c.summoned = false);
+    finish_out(&view, cx);
+    assert_eq!((place(&view, cx), parent(cx)), (Place::Wrist, Some(WRIST)));
+}
+
+/// コンポーズモードの間も、時計を注視していなければ、新しい通知は HUD に出す。
+#[gpui::test]
+fn a_new_notification_shows_on_the_hud_while_composing(cx: &mut TestAppContext) {
     let (view, cx) = cx.add_window_view(|_, cx| Toast::new(TOAST, WRIST, cx));
     cx.update(|_, cx| {
         cx.default_global::<preferences::State>()
@@ -470,26 +505,8 @@ fn the_toast_stays_off_the_wrist_while_composing(cx: &mut TestAppContext) {
             .dashboard_style = preferences::DashboardStyle::Compact;
     });
     set(cx, |c| {
-        c.notifications = Arc::from([note(1, None)]);
-        c.panels.entry(WRIST).or_default().status.gazed = true;
-    });
-    assert_eq!(place(&view, cx), Place::Wrist);
-    // 注視をやめた直後（手首に残す間）にコンポーズモードを開いても、手首から退く（手首で見た通知は HUD には戻さない）。
-    set(cx, |c| {
         c.summoned = true;
-        c.panels.entry(WRIST).or_default().status.gazed = false;
+        c.notifications = Arc::from([note(1, None)]);
     });
-    finish_out(&view, cx);
-    assert_eq!(place(&view, cx), Place::Hidden);
-    set(cx, |c| {
-        c.panels.entry(WRIST).or_default().status.gazed = true
-    });
-    assert_eq!(
-        place(&view, cx),
-        Place::Hidden,
-        "注視しても手首には出さない"
-    );
-    set(cx, |c| c.summoned = false);
-    finish_out(&view, cx);
-    assert_eq!(place(&view, cx), Place::Wrist, "終えたら手首へ移る");
+    assert_eq!(place(&view, cx), Place::Hud);
 }

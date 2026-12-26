@@ -413,14 +413,17 @@ impl Overlay {
         });
         // 暗転中に濃さを変更した場合も（設定画面のスライダーなど）、同じフェードで新しい濃さへ遷移させる。
         let to = if on { self.veil_opacity() } else { 0.0 };
-        // 暗転している間（ダッシュボードが出ている間）は、ゲームへの入力をいつも止める。それ以外でも、レーザーがパネルを
-        // 指している・掴んでいる間は止める（設定で通せる）。
-        let block = on || (!self.pass_input && self.hands.values().any(|h| h.ray.is_some()));
+        // 暗転している間（ダッシュボードが出ている間）は、ゲームへの入力を両手ともいつも止める。それ以外では、レーザーが
+        // パネルを指している・掴んでいる手だけを止める（設定で通せる）。
+        let blocks = |hand| {
+            on || (!self.pass_input && self.hands.get(&hand).is_some_and(|h| h.ray.is_some()))
+        };
+        let block = (blocks(Hand::Left), blocks(Hand::Right));
         let still = self.reduced_motion;
         let v = &mut self.veil;
         if v.blocked != block {
             v.blocked = block;
-            vr.block_app_input(block);
+            vr.block_app_input(block.0, block.1);
         }
         if v.to != to {
             v.to = to;

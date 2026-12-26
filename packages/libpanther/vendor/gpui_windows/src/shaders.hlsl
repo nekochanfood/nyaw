@@ -1058,6 +1058,8 @@ struct PathRasterizationSprite {
     float2 st_position;
     Background color;
     Bounds bounds;
+    // PANTHER: to read the rounded part (the rect is already in `bounds`).
+    ContentMask content_mask;
 };
 
 StructuredBuffer<PathRasterizationSprite> path_rasterization_sprites: register(t1);
@@ -1110,6 +1112,7 @@ float4 path_rasterization_fragment(PathFragmentInput input): SV_Target {
 
     float4 color = gradient_color(background, input.position.xy, bounds,
         gradient.solid, gradient.color0, gradient.color1);
+    alpha *= round_clip(input.position.xy, sprite.content_mask);
     return float4(color.rgb * color.a * alpha, alpha * color.a);
 }
 

@@ -370,13 +370,14 @@ fn same_media(
 }
 
 /// `before` から `after` への変化に、他のパネルにも表示されうる状態が含まれるか。描画解像度・レーザーが指しているか・
-/// 角の線・スピーカーはそのパネル固有の状態で、他のパネルは描き直さなくてよい。
+/// 角の線・スピーカー・配信の計測値（毎秒変わる）はそのパネル固有の状態で、他のパネルは描き直さなくてよい。
 pub(crate) fn shared_change(before: &PanelStatus, after: &PanelStatus) -> bool {
     PanelStatus {
         lod: after.lod,
         pointed: after.pointed,
         corner_held: after.corner_held,
         audio: after.audio,
+        desktop_stats: after.desktop_stats,
         ..before.clone()
     } != *after
 }

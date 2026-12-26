@@ -16,12 +16,14 @@ pub mod prefs;
 mod quit;
 pub mod swipe;
 pub mod tour;
+mod wrist_screen;
 pub use attach::{BAR_POPOVER_MAX_ROWS, BarSide, NavMenu, bar_popover};
 pub use cue::{TICK_SOUND, TICK_VOLUME};
 pub use nav_bar::*;
 pub use nyaw::*;
 pub use quit::{QuitDialog, QuitDialogBuild, ShowApp, ShowEmbeddedApp, quit_app, quit_dialog};
 pub use virtual_keyboard as keyboard;
+pub use wrist_screen::{WristScreen, register_wrist_screen, wrist_screens};
 
 use std::time::Instant;
 
@@ -42,4 +44,23 @@ impl gpui::Global for FocusMode {}
 /// フォーカスモード中か。この間は手首の時計だけを表示し、ダッシュボードと通知を出さない。保存せず、起動するとオフで始まる。
 pub fn focus_mode(cx: &App) -> bool {
     cx.try_global::<FocusMode>().is_some_and(|f| f.0)
+}
+
+/// コンポーズモードのボタンのパネル（[`compose_ring`]）。開いた app_shell が書き、ほかの画面は読むだけにする。
+#[derive(Debug)]
+pub struct ComposeRing(pub PanelId);
+
+impl gpui::Global for ComposeRing {}
+
+/// コンポーズモードの間か（コンパクトのスタイルで呼び出している間）。
+pub fn compose_mode(cx: &App) -> bool {
+    preferences::get(cx).dashboard_style == preferences::DashboardStyle::Compact
+        && cx.try_global::<PanelControl>().is_some_and(|c| c.summoned)
+}
+
+/// コンポーズモードの間に出ている、手首の文字盤の周りのボタンのパネル。
+pub fn compose_ring(cx: &App) -> Option<PanelId> {
+    let ring = cx.try_global::<ComposeRing>()?.0;
+    let status = &cx.try_global::<PanelControl>()?.panels.get(&ring)?.status;
+    (compose_mode(cx) && !status.hidden && !status.closed).then_some(ring)
 }

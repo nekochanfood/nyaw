@@ -14,7 +14,7 @@ use gpui::{
     MouseExitEvent, MouseMoveEvent, Pixels, RenderImage, RenderOnce, Window, WindowId, canvas, div,
     img, prelude::*, px,
 };
-use lottie::Animation;
+pub use lottie::Animation;
 
 use crate::{Logo, Mode, drive};
 
@@ -194,9 +194,7 @@ fn silhouette(key: Key) -> Option<lottie::Pixmap> {
         .as_ref()?;
     let mut mono = anim.render(key.frame as f64, key.width, key.height)?;
     if key.mode == Mode::Light {
-        for pixel in mono.data_mut().as_chunks_mut::<4>().0 {
-            pixel[..3].fill(0);
-        }
+        lottie::blacken(&mut mono);
     }
     Some(mono)
 }
@@ -390,15 +388,9 @@ impl Player {
     }
 }
 
-/// 乗算済みの RGBA を、GPUI の画像（乗算していない BGRA）にする。
-fn to_image(pixmap: &lottie::Pixmap) -> Option<Arc<RenderImage>> {
-    let (w, h) = (pixmap.width(), pixmap.height());
-    let mut bgra = Vec::with_capacity((w * h * 4) as usize);
-    for p in pixmap.pixels() {
-        let c = p.demultiply();
-        bgra.extend_from_slice(&[c.blue(), c.green(), c.red(), c.alpha()]);
-    }
-    render_image(w, h, bgra)
+/// 描いた画像を、GPUI の画像にする。
+pub fn to_image(pixmap: &lottie::Pixmap) -> Option<Arc<RenderImage>> {
+    render_image(pixmap.width(), pixmap.height(), lottie::bgra(pixmap))
 }
 
 fn render_image(w: u32, h: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {

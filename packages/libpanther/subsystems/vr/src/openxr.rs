@@ -1195,11 +1195,12 @@ impl VrBackend for OpenXrBackend {
         Some(self)
     }
 
-    fn block_app_input(&mut self, block: bool) {
+    fn block_app_input(&mut self, left: bool, right: bool) {
         // 主アプリとして動いているときは遮断の対象が自分自身になるため行わない。
         // 実際の設定は背景のスレッドが行う（libmonado の呼び出しは IPC で待機するため）。
+        // libmonado はクライアント単位でしか遮断できないため、片手だけの要求でも両手を止める。
         if !self.standalone {
-            self.clients.set_blocked(block);
+            self.clients.set_blocked(left || right);
         }
     }
 

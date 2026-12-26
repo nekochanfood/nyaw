@@ -167,30 +167,27 @@ impl Input {
         unsafe { &*self.table }
     }
 
-    /// このフレームのアクションの状態を取り込む。手ごとの値を読む前に毎フレーム呼ぶ。
-    /// アクションの状態を読み直す。`exclusive` なら、オーバーレイの全体優先度で更新して、このアクションセットが使う入力を
-    /// シーンのアプリ（ゲーム）から奪う。
-    pub fn update(&self, exclusive: bool) -> Result<(), VrError> {
+    /// このフレームのアクションの状態を取り込む。手ごとの値を読む前に毎フレーム呼ぶ。`left` / `right` が真の手は、
+    /// オーバーレイの全体優先度で更新して、このアクションセットが使うその手の入力をシーンのアプリ（ゲーム）から奪う。
+    pub fn update(&self, left: bool, right: bool) -> Result<(), VrError> {
+        let entry = |set, device, exclusive| sys::VRActiveActionSet_t {
+            ulActionSet: set,
+            ulRestrictedToDevice: device,
+            ulSecondaryActionSet: 0,
+            unPadding: 0,
+            nPriority: if exclusive {
+                sys::k_nActionSetOverlayGlobalPriorityMax
+            } else {
+                0
+            },
+        };
+        let [(_, left_hand), (_, right_hand)] = self.hands;
+        // 奪わない手も優先度 0 で渡す（渡さない手はアクションが取れない）。
         // 骨格のセットは常に優先度 0 とし、遮断がかかっても主アプリのハンドトラッキングを奪わない。
         let mut active = [
-            sys::VRActiveActionSet_t {
-                ulActionSet: self.set,
-                ulRestrictedToDevice: 0,
-                ulSecondaryActionSet: 0,
-                unPadding: 0,
-                nPriority: if exclusive {
-                    sys::k_nActionSetOverlayGlobalPriorityMax
-                } else {
-                    0
-                },
-            },
-            sys::VRActiveActionSet_t {
-                ulActionSet: self.skeleton_set,
-                ulRestrictedToDevice: 0,
-                ulSecondaryActionSet: 0,
-                unPadding: 0,
-                nPriority: 0,
-            },
+            entry(self.set, left_hand, left),
+            entry(self.set, right_hand, right),
+            entry(self.skeleton_set, 0, false),
         ];
         check("UpdateActionState", unsafe {
             f(self.t().UpdateActionState)(
@@ -660,7 +657,8 @@ mod tests {
         /// 姿勢が取れているアクション（末尾の名前、入力元の手、位置）。
         posed: Vec<(&'static str, &'static str, [f32; 3])>,
         level: sys::EVRSkeletalTrackingLevel,
-        sets: Vec<(u64, i32)>,
+        /// 最後の更新で渡されたセット（セット、限った手、優先度）。
+        sets: Vec<(u64, u64, i32)>,
     }
 
     thread_local! {
@@ -714,7 +712,10 @@ mod tests {
         assert_eq!(size as usize, size_of::<sys::VRActiveActionSet_t>());
         let sets = unsafe { std::slice::from_raw_parts(sets, count as usize) };
         FAKE.with_borrow_mut(|fake| {
-            fake.sets = sets.iter().map(|s| (s.ulActionSet, s.nPriority)).collect();
+            fake.sets = sets
+                .iter()
+                .map(|s| (s.ulActionSet, s.ulRestrictedToDevice, s.nPriority))
+                .collect();
         });
         OK
     }
@@ -859,19 +860,27 @@ mod tests {
         assert!(e.contains("/in/grab"), "{e}");
     }
 
-    /// 入力を奪うのは操作のセットだけで、骨格のセットは常に優先度 0。
+    /// 入力を奪うのは、指定した手の操作のセットだけ。もう一方の手と骨格のセットは優先度 0。
     #[test]
-    fn only_the_action_set_takes_the_global_priority() {
+    fn only_the_blocked_hand_takes_the_global_priority() {
         let table = table();
         let input = init(&table, "priority").0.unwrap();
-        for (exclusive, priority) in [
-            (false, 0),
-            (true, sys::k_nActionSetOverlayGlobalPriorityMax),
+        let [(_, left_hand), (_, right_hand)] = input.hands;
+        let max = sys::k_nActionSetOverlayGlobalPriorityMax;
+        for (left, right, priorities) in [
+            (false, false, (0, 0)),
+            (true, false, (max, 0)),
+            (false, true, (0, max)),
+            (true, true, (max, max)),
         ] {
-            input.update(exclusive).unwrap();
+            input.update(left, right).unwrap();
             assert_eq!(
                 FAKE.with_borrow(|fake| fake.sets.clone()),
-                [(input.set, priority), (input.skeleton_set, 0)]
+                [
+                    (input.set, left_hand, priorities.0),
+                    (input.set, right_hand, priorities.1),
+                    (input.skeleton_set, 0, 0)
+                ]
             );
         }
     }

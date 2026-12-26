@@ -165,17 +165,18 @@ pub(crate) struct Cached {
 }
 
 impl Cached {
-    /// 書き込み元がもう使わない絵か（閉じたパネルや、大きさが変わる前のもの）。
-    fn abandoned(&self) -> bool {
+    /// もう使われないとみなして手放すか。別のデバイスが描いた絵は、書き込み元が捨てたか（閉じたパネルや、大きさが変わる前のもの）で
+    /// 分かるので、間が空いただけでは手放さない（配信の予備のテクスチャを、使うたびに取り込み直していた）。
+    fn expired(&self, now: Instant) -> bool {
         #[cfg(any(target_os = "linux", windows))]
         if let Some(handle) = &self.handle {
             return Arc::strong_count(handle) == 1;
         }
-        false
+        now.duration_since(self.used) > UNUSED
     }
 }
 
-/// 使い回す取り込みの上限と、使われなくなってから手放すまでの時間。
+/// 使い回す取り込みの上限と、使われなくなってから手放すまでの時間（別のデバイスが描いた絵を除く。[`Cached::expired`]）。
 const CACHE: usize = 64;
 const UNUSED: Duration = Duration::from_secs(2);
 
@@ -665,10 +666,7 @@ impl Gpu {
     /// 絵を手放す。
     pub(super) fn forget_unused(&mut self) {
         let now = Instant::now();
-        let unused: Vec<Cached> = self
-            .cache
-            .extract_if(.., |c| now.duration_since(c.used) > UNUSED || c.abandoned())
-            .collect();
+        let unused: Vec<Cached> = self.cache.extract_if(.., |c| c.expired(now)).collect();
         for cached in unused {
             self.retire_cached(cached);
         }
@@ -1654,6 +1652,10 @@ mod tests {
             assert_eq!(read, rgba, "round {round}");
         }
         assert_eq!(gpu.cache.len(), 1, "imported once");
+        // 書き込み元が持っている間は、しばらく使われなくても残す。
+        gpu.cache[0].used -= UNUSED * 2;
+        gpu.collect();
+        assert_eq!(gpu.cache.len(), 1, "kept while the writer has it");
         // 書き込み元が捨てたテクスチャは、使い回しにも残さない。
         drop(shared);
         gpu.wait_idle();

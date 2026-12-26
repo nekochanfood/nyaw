@@ -51,6 +51,7 @@ emoji = "Emoji"
 setup = "Setup wizard (run again)"
 wizard = "Wizard"
 logo = "Logo"
+lottie = "Lottie"
 superellipse = "Superellipse"
 scrollbar = "Scrollbar"
 pointer = "Pointer"
@@ -233,6 +234,12 @@ fill = "Fill to limit"
 close_all = "Close all"
 scatter = "Scatter"
 grid = "Grid"
+
+[testing.lottie]
+catalog = "All emoji"
+catalog_title = "All emoji ({count} added)"
+clear = "Clear all"
+status = "{count} playing / {fps} fps / {ms} ms to draw"
 
 [testing.locale]
 title = "Localisation"

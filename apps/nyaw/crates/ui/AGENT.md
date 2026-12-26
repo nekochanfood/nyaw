@@ -34,6 +34,7 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 <!-- /coderabbit-ai-generated:v1 -->
 - `ui::tour::{start, set, running, may_toggle}`: チュートリアルの案内（後述の「案内（ツアー）」）の依頼と焦点の設定。
 - `ui::focus_mode` / `ui::FocusMode`: フォーカスモード中か（[`app_shell`](../app_shell/AGENT.md) の「フォーカスモード」）。切り替えるのは app_shell で、ほかの画面は読むだけにする。
+- `ui::compose_mode` / `ui::compose_ring`: コンポーズモードの間か（コンパクトのスタイルで呼び出している間）と、その間に出ているボタンのパネル。パネルは app_shell が `ui::ComposeRing` に書く。
 
 ## ファイル構成と責務
 
@@ -50,6 +51,7 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 | `quit.rs` | 終了確認ダイアログ（`QuitDialog`）の実装。 |
 | `notification.rs` | OS 通知カードの描画、アプリアイコン取得、展開アニメーション、通知センター連携。 |
 | `swipe.rs` | 通知カード等のリスト項目における水平スワイプ消去アニメーション（`Swipes`）。 |
+| `wrist_screen.rs` | 手首の時計に並ぶ画面の登録先（`WristScreen`、`register_wrist_screen`）。並べるのは [`wrist`](../screens/wrist/AGENT.md)。 |
 | `tour.rs` | 案内（ツアー）の状態（`Tour` / `Focus`）と、各パネルに重ねる覆い（強調の輪と入力の遮断）。 |
 
 ## 終了確認ダイアログ

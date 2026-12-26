@@ -136,6 +136,7 @@ impl State {
 
 type Render = Rc<dyn Fn(usize, f32, &mut Window, &mut App) -> AnyElement>;
 type OnSelect = Rc<dyn Fn(usize, &mut Window, &mut App)>;
+type OnSlide = Rc<dyn Fn(&mut Window, &mut App)>;
 
 /// [`carousel`] で作る。
 #[derive(IntoElement)]
@@ -146,6 +147,15 @@ pub struct Carousel {
     shape: Shape,
     render: Render,
     on_select: OnSelect,
+    on_slide: Option<OnSlide>,
+}
+
+impl Carousel {
+    /// 押したまま動かしている間、動くたびに呼ぶ（選ぶ項目が変わらなくても呼ぶ）。
+    pub fn on_slide(mut self, on_slide: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+        self.on_slide = Some(Rc::new(on_slide));
+        self
+    }
 }
 
 /// `len` 個（1 以上）の項目を `shape` の形に並べ、`selected` 番目を中央に置く。`render` が項目 1 つ（番号と、一辺の長さ px の
@@ -167,6 +177,7 @@ pub fn carousel(
         shape,
         render: Rc::new(render),
         on_select: Rc::new(on_select),
+        on_slide: None,
     }
 }
 
@@ -179,7 +190,14 @@ impl RenderOnce for Carousel {
             shape,
             render,
             on_select,
+            on_slide,
         } = self;
+        let slid = move |window: &mut Window, cx: &mut App| {
+            if let Some(f) = &on_slide {
+                f(window, cx);
+            }
+            window.refresh();
+        };
         let animated = crate::drive::animated(cx);
         let now = crate::drive::now();
         let step = shape.step.max(1.0);
@@ -240,6 +258,7 @@ impl RenderOnce for Carousel {
                         }
                     };
                     let (s, lift) = (state.clone(), release.clone());
+                    let slide = slid.clone();
                     window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
                         let ScrollDelta::Pixels(d) = e.delta else {
                             return;
@@ -268,7 +287,7 @@ impl RenderOnce for Carousel {
                                         *velocity = *velocity * 0.5 + dx * 0.5;
                                     }
                                 });
-                                window.refresh();
+                                slide(window, cx);
                             }
                             (DispatchPhase::Capture, Gesture::Coasting, TouchPhase::Ended) => {
                                 cx.stop_propagation();
@@ -291,7 +310,7 @@ impl RenderOnce for Carousel {
                                         start: None,
                                     }
                                 });
-                                window.refresh();
+                                slide(window, cx);
                             }
                             _ => {}
                         }
@@ -339,7 +358,9 @@ impl RenderOnce for Carousel {
                                         Gesture::Pressed(e.position)
                                     }
                                 });
-                                window.refresh();
+                                if matches!(st.read(cx).gesture, Gesture::Dragging { .. }) {
+                                    slid(window, cx);
+                                }
                             }
                             Gesture::Dragging {
                                 moved,
@@ -357,7 +378,7 @@ impl RenderOnce for Carousel {
                                         *m = next;
                                     }
                                 });
-                                window.refresh();
+                                slid(window, cx);
                             }
                             _ => {}
                         }

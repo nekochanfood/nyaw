@@ -57,6 +57,7 @@ impl AppShell {
     ) -> Self {
         let wrist = cx.new(|cx| wrist::Wrist::new(panel, cx));
         plugins::start(cx);
+        dashboard::register_wrist_screen(cx);
         cx.observe_global::<PanelControl>(Self::sync_dashboard)
             .detach();
         open_dashboard(settings, debug, true, cx);
@@ -224,6 +225,7 @@ impl AppShell {
                 let shell = cx.entity();
                 let opened = move |id, cx: &mut gpui::App| {
                     ui::commands(id, [play], cx);
+                    cx.set_global(ui::ComposeRing(id));
                     shell.update(cx, |s, _| s.compose = Some(id));
                 };
                 if let Some(spec) = dashboard::compose_spec(self.panel, opened, cx) {

@@ -221,11 +221,6 @@ fn popover_offset(at: (f32, f32), size: Vec2, res: (u32, u32)) -> Pose {
     )
 }
 
-/// コンポーズモードの間か（コンパクトで呼び出している間。閉じると、ボタンが順に消えてからパネルが隠れる）。
-pub(crate) fn composing(cx: &App) -> bool {
-    compact(cx) && cx.try_global::<PanelControl>().is_some_and(|c| c.summoned)
-}
-
 /// コンポーズモードを終えてほしいという頼み（[`end_compose`]）の通し番号。コンポーズモードを持つ側（`app_shell`）が、
 /// 前に見た番号から変わったら終える。
 #[derive(Default)]
@@ -317,7 +312,10 @@ impl Compose {
 
     fn seen(&self, cx: &App) -> (bool, Vec<(SharedString, SharedString, bool)>) {
         let entries = self.entries(cx);
-        (composing(cx), entries.iter().map(Entry::seen).collect())
+        (
+            ui::compose_mode(cx),
+            entries.iter().map(Entry::seen).collect(),
+        )
     }
 
     /// 弧 `top` に並べるボタンと、入りきらずに「…」の一覧に回すボタン。
@@ -389,7 +387,7 @@ impl Render for Compose {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         let now = design::drive::now();
-        let open = composing(cx);
+        let open = ui::compose_mode(cx);
         let hidden =
             (cx.global::<PanelControl>().panels.get(&self.panel)).is_some_and(|p| p.status.hidden);
         let mut enter = std::mem::take(&mut self.enter);

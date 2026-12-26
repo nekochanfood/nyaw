@@ -51,6 +51,7 @@ emoji = "絵文字"
 setup = "セットアップウィザード（やり直し）"
 wizard = "ウィザード"
 logo = "ロゴ"
+lottie = "Lottie"
 superellipse = "スーパーエリプス"
 scrollbar = "スクロールバー"
 pointer = "ポインタ"
@@ -233,6 +234,12 @@ fill = "上限まで生成"
 close_all = "すべて閉じる"
 scatter = "ランダム配置"
 grid = "整列配置"
+
+[testing.lottie]
+catalog = "すべての絵文字"
+catalog_title = "すべての絵文字（追加済み: {count}個）"
+clear = "すべて消去"
+status = "{count}個 / {fps} fps / 描画 {ms} ms"
 
 [testing.locale]
 title = "ローカライズ"
