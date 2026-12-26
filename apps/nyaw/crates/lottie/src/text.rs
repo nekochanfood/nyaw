@@ -125,14 +125,6 @@ impl Fonts {
         Ok(Fonts { list, chars })
     }
 
-    /// 文字の形として使うプリコンポ。
-    pub(crate) fn comps(&self) -> impl Iterator<Item = &str> {
-        self.chars.values().filter_map(|g| match &g.kind {
-            GlyphKind::Comp(comp) => Some(comp.id.as_str()),
-            GlyphKind::Shapes(_) => None,
-        })
-    }
-
     /// `font` 番目のフォントの文字 `c` の、大きさ 100 での幅と形。
     fn glyph(&self, font: usize, c: &str) -> Option<(f64, Outline<'_>)> {
         let font = &self.list[font];
@@ -537,6 +529,32 @@ struct Lines {
 }
 
 impl Text {
+    /// 文字の形として使うプリコンポと、使う回数。
+    pub(crate) fn comps(&self) -> Vec<(&str, f64)> {
+        // 式で決める文字列には、どの文字も現れうる
+        if self.source.is_some() {
+            let all = self.fonts.chars.values().filter_map(|g| match &g.kind {
+                GlyphKind::Comp(comp) => Some((comp.id.as_str(), 1.)),
+                GlyphKind::Shapes(_) => None,
+            });
+            return all.collect();
+        }
+        let mut most: HashMap<&str, f64> = HashMap::new();
+        for (_, document) in &self.documents {
+            let mut own: HashMap<&str, f64> = HashMap::new();
+            for (c, _) in clusters(document) {
+                if let Some((_, Outline::Comp(comp))) = self.fonts.glyph(document.font, &c) {
+                    *own.entry(&comp.id).or_default() += 1.;
+                }
+            }
+            for (id, count) in own {
+                let most = most.entry(id).or_default();
+                *most = most.max(count);
+            }
+        }
+        most.into_iter().collect()
+    }
+
     fn document(&self, frame: f64) -> Document {
         let next = self.documents.partition_point(|(t, _)| *t <= frame);
         let mut document = self.documents[next.saturating_sub(1)].1.clone();
@@ -548,35 +566,37 @@ impl Text {
 
     /// 折り返しを入れた文字の並び。
     fn wrapped(&self, d: &Document) -> Vec<(String, f64)> {
-        let mut text = clusters(d);
+        let text = clusters(d);
         let Some((limit, _)) = d.wrap else {
             return text;
         };
         let spacing = d.tracking / 1000. * d.size;
+        let mut out: Vec<(String, f64)> = Vec::with_capacity(text.len());
+        // `space` は、行の最後の空白の、`text` と `out` での番号
         let (mut width, mut space, mut n) = (0., None, 0);
-        while n < text.len() {
-            let (c, scale) = &text[n];
+        while let Some((c, scale)) = text.get(n) {
             let len = self.fonts.glyph(d.font, c).map_or(0., |g| g.0) * d.size / 100. * scale;
             if is_break(c) {
                 (width, space) = (0., None);
-            } else if c == " " {
-                space = Some(n);
-                width += len + spacing;
-            } else if width + len > limit && width > 0. {
-                match space {
-                    Some(at) => {
-                        text[at].0 = "\r".into();
-                        n = at;
-                    }
-                    None => text.insert(n, ("\r".into(), 1.)),
+            } else if c != " " && width + len > limit && width > 0. {
+                // 最後の空白か、なければこの文字の前で改行し、その後から並べ直す
+                if let Some((from, to)) = space {
+                    n = from + 1;
+                    out.truncate(to);
                 }
+                out.push(("\r".into(), 1.));
                 (width, space) = (0., None);
+                continue;
             } else {
+                if c == " " {
+                    space = Some((n, out.len()));
+                }
                 width += len + spacing;
             }
+            out.push((c.clone(), *scale));
             n += 1;
         }
-        text
+        out
     }
 
     fn lines(&self, d: &Document) -> Lines {
@@ -1007,5 +1027,30 @@ impl Track {
         let ((l0, p0), (l1, p1)) = (self.points[next - 1], self.points[next]);
         let p = p0 + (p1 - p0) * ((along - l0) / (l1 - l0));
         (p, (p1 - p0).atan2())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 色相を 1/3 周ずつ回すと、赤、緑、青の値が入れ替わる。0 と 1 周では変わらない。
+    #[test]
+    fn hues_rotate_every_color() {
+        let steps = || (0..=4).map(|n| f64::from(n) / 4.);
+        for r in steps() {
+            for (g, b) in steps().flat_map(|g| steps().map(move |b| (g, b))) {
+                for (hue, want) in [
+                    (0., [r, g, b]),
+                    (1., [r, g, b]),
+                    (1. / 3., [b, r, g]),
+                    (-1. / 3., [g, b, r]),
+                ] {
+                    let got = shift_hsv([r, g, b], hue, 0., 0.);
+                    let near = got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-9);
+                    assert!(near, "{:?} {hue}: {got:?}", [r, g, b]);
+                }
+            }
+        }
     }
 }

@@ -158,14 +158,17 @@ impl Animation {
             pictures: HashMap::new(),
             fonts,
         };
+        let root = model::comp(&mut reader, None)?;
+        let assets = model::assets(&mut reader)?;
+        model::drawable(&root, &assets, shutter.map_or(1, |s| s.samples))?;
         Ok(Animation {
             width,
             height,
             frame_rate,
             in_point,
             out_point,
-            root: model::comp(&mut reader, None)?,
-            assets: model::assets(&mut reader)?,
+            root,
+            assets,
             shutter,
             markers,
         })

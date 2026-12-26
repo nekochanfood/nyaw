@@ -126,6 +126,16 @@ impl Prop {
             .collect()
     }
 
+    /// 1 つ目の成分の、いちばん大きい値。エクスプレッションの結果はわからないので、0 とする。
+    pub(crate) fn most(&self) -> f64 {
+        match self {
+            Prop::Static(v) => nth(v, 0, 0.),
+            _ => (self.keys().iter().flat_map(|k| [&k.s, &k.e]))
+                .map(|v| nth(v, 0, 0.))
+                .fold(0., f64::max),
+        }
+    }
+
     /// 1 つ目の成分の、`frame` での値。
     pub(crate) fn scalar(&self, frame: f64) -> f64 {
         match self {
@@ -334,7 +344,11 @@ fn numbers(v: &Value) -> Result<Vec<f64>, Error> {
 
 /// CSS の cubic-bezier と同じイージング。進み具合 `x`（0〜1）に対する値を返す。
 /// 式は animato のものを使う（イージングの式を手で書かない。animation クレートの境界のテストを参照）。
+/// 直線（どちらの制御点も対角線の上にある）は、そのまま返す。傾きを差分で求めるときに、近似の誤差が大きく出るため。
 pub(crate) fn cubic_bezier([x1, y1, x2, y2]: [f64; 4], x: f64) -> f64 {
+    if x1 == y1 && x2 == y2 {
+        return x.clamp(0., 1.);
+    }
     animato::easing::cubic_bezier(x as f32, x1 as f32, y1 as f32, x2 as f32, y2 as f32) as f64
 }
 
@@ -393,6 +407,31 @@ mod tests {
         assert_eq!(p.scalar(10.), 1.);
     }
 
+    /// 向きの補間は、端で書かれた角度に戻り、1 つの軸だけなら角度に比例する。
+    #[test]
+    fn orientations_turn_the_short_way() {
+        let near = |got: [f64; 3], want: [f64; 3]| {
+            let far = |(a, b): (f64, f64)| ((a - b + 180.).rem_euclid(360.) - 180.).abs() > 1e-6;
+            assert!(!got.into_iter().zip(want).any(far), "{got:?} ≠ {want:?}");
+        };
+        let all = [
+            [10., 20., 30.],
+            [-70., 45., 160.],
+            [120., -60., -35.],
+            [0., 80., -100.],
+        ];
+        for (from, to) in all.iter().flat_map(|a| all.iter().map(move |b| (*a, *b))) {
+            near(turn(&from, &to, 0.), from);
+            near(turn(&from, &to, 1.), to);
+        }
+        for k in 0..3 {
+            let only = |v: f64| std::array::from_fn(|n| if n == k { v } else { 0. });
+            near(turn(&only(10.), &only(70.), 0.25), only(25.));
+        }
+        // 350 度から 10 度へは、0 度を通る
+        near(turn(&[350., 0., 0.], &[10., 0., 0.], 0.5), [0.; 3]);
+    }
+
     #[test]
     fn easing_hits_ends_and_is_monotonic() {
         let ease = [0.33, 0., 0.67, 1.];
@@ -404,5 +443,102 @@ mod tests {
             assert!(v >= last);
             last = v;
         }
+    }
+    /// 奥行きのある曲線も、長さの割合で進む。
+    #[test]
+    fn curves_with_depth_move_at_a_constant_speed() {
+        let p = Prop::raw(&json!({"a": 1, "k": [
+            {"t": 0, "s": [0, 0, 0], "to": [0, 10, 5], "ti": [0, 10, -5]},
+            {"t": 10, "s": [30, 0, 30]}
+        ]}))
+        .unwrap();
+        let all: Vec<Vec<f64>> = (0..=10).map(|n| p.at(f64::from(n))).collect();
+        let far = |a: &[f64], b: &[f64]| (0..3).map(|k| (a[k] - b[k]).powi(2)).sum::<f64>().sqrt();
+        let steps: Vec<f64> = all.windows(2).map(|w| far(&w[0], &w[1])).collect();
+        let (low, high) = steps
+            .iter()
+            .fold((f64::MAX, 0f64), |(l, h), s| (l.min(*s), h.max(*s)));
+        assert!(high / low < 1.05, "{steps:?}");
+        assert!(far(&all[10], &[30., 0., 30.]) < 1e-6 && all[5][2] > 10.);
+    }
+
+    /// 行って戻る曲線では、両端が同じ位置でも動く。
+    #[test]
+    fn a_loop_moves_between_equal_ends() {
+        let keys = |to: Value| {
+            let k = json!([{"t": 0, "s": [0, 0], "to": to, "ti": [10, 0]}, {"t": 10, "s": [0, 0]}]);
+            Prop::raw(&json!({"a": 1, "k": k})).unwrap().at(5.)
+        };
+        assert!(keys(json!([10, 10]))[0] > 5.);
+        let still =
+            json!([{"t": 0, "s": [3, 4], "to": [0, 0], "ti": [0, 0]}, {"t": 10, "s": [3, 4]}]);
+        assert_eq!(Prop::raw(&json!({"k": still})).unwrap().at(5.), [3., 4.]);
+    }
+
+    /// 3 次元の向きは、いちばん短い回り方で進む。
+    #[test]
+    fn orientations_take_the_short_way() {
+        let keys = |s: [f64; 3], e: [f64; 3]| {
+            let v = json!({"k": [{"t": 0, "s": s}, {"t": 10, "s": e}]});
+            let Prop::Keyed(keys) = Prop::raw(&v).unwrap() else {
+                panic!()
+            };
+            Prop::Turning(keys).at(5.)
+        };
+        for (from, to, want) in [
+            ([0., 0., 0.], [0., 0., 90.], [0., 0., 45.]),
+            ([0., 0., 350.], [0., 0., 10.], [0., 0., 0.]),
+            ([20., 0., 0.], [20., 0., 0.], [20., 0., 0.]),
+        ] {
+            let got = keys(from, to);
+            assert!(
+                got.iter().zip(want).all(|(a, b)| (a - b).abs() < 1e-6),
+                "{from:?} {to:?}: {got:?}"
+            );
+        }
+    }
+
+    /// 傾きは、直線の区間では正確に求まる。
+    #[test]
+    fn linear_easing_is_exact() {
+        for ease in [[0., 0., 1., 1.], [0.167, 0.167, 0.833, 0.833]] {
+            assert_eq!(cubic_bezier(ease, 0.9999), 0.9999);
+            assert_eq!((cubic_bezier(ease, -1.), cubic_bezier(ease, 2.)), (0., 1.));
+        }
+    }
+
+    #[test]
+    fn plain_and_broken_values_are_told_apart() {
+        let read = |v: Value| Prop::raw(&v).map(|p| p.at(0.));
+        assert_eq!(read(json!(5)).unwrap(), [5.]);
+        assert_eq!(read(json!({"k": true})).unwrap(), [1.]);
+        assert_eq!(read(json!({"a": 0, "k": []})).unwrap(), Vec::<f64>::new());
+        for broken in [
+            json!({"a": 1, "k": []}),
+            json!({"a": 1}),
+            json!({"k": "x"}),
+            json!({"k": [1, "x"]}),
+            json!({"k": [{"t": 0}]}),
+            json!({"k": [{"s": [1]}]}),
+        ] {
+            assert!(
+                matches!(read(broken.clone()), Err(Error::Format(_))),
+                "{broken}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_largest_value_covers_every_key() {
+        let most = |v: Value| Prop::raw(&v).unwrap().most();
+        assert_eq!(most(json!({"k": 7})), 7.);
+        assert_eq!(
+            most(json!({"k": [{"t": 0, "s": [2], "e": [9]}, {"t": 5}]})),
+            9.
+        );
+        assert_eq!(
+            most(json!({"k": [{"t": 0, "s": [-2]}, {"t": 5, "s": [-3]}]})),
+            0.
+        );
     }
 }

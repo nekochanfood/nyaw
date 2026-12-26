@@ -145,12 +145,14 @@ pub(crate) fn gradient_stops(values: &[f64], count: usize, opacity: f64) -> Vec<
     let (colors, alphas) = values.split_at(count.saturating_mul(4).min(values.len()));
     let colors = colors.as_chunks::<4>().0;
     let alphas = alphas.as_chunks::<2>().0;
-    /// 位置の順に並んだ組を、`at` で補間する。
-    fn sample<const N: usize>(list: &[[f64; N]], at: f64) -> Option<[f64; N]> {
-        let next = list.partition_point(|s| s[0] <= at);
-        let (a, b) = (list.get(next.saturating_sub(1))?, list.get(next));
-        let Some(b) = b.filter(|b| next > 0 && b[0] > a[0]) else {
-            return Some(*a);
+    /// 位置の順に並んだ組を、`at` で補間する。同じ位置に 2 つあれば、`before` なら先のもの、違えば後のものになる。
+    fn sample<const N: usize>(list: &[[f64; N]], at: f64, before: bool) -> Option<[f64; N]> {
+        let next = list.partition_point(|s| if before { s[0] < at } else { s[0] <= at });
+        let (from, to) = (next.checked_sub(1).map(|n| list[n]), list.get(next));
+        let (a, b) = match (from, to) {
+            (Some(a), Some(b)) if b[0] > at => (a, *b),
+            (_, Some(b)) => return Some(*b),
+            (a, None) => return a,
         };
         let u = (at - a[0]) / (b[0] - a[0]);
         Some(std::array::from_fn(|k| a[k] + (b[k] - a[k]) * u))
@@ -160,20 +162,94 @@ pub(crate) fn gradient_stops(values: &[f64], count: usize, opacity: f64) -> Vec<
         .collect();
     at.sort_by(f64::total_cmp);
     at.dedup();
-    at.into_iter()
-        .filter_map(|at| {
-            let [_, r, g, b] = sample(colors, at)?;
-            let alpha = sample(alphas, at).map_or(1., |a| a[1]);
-            Some((at, [r, g, b, alpha * opacity]))
-        })
-        .collect()
+    let mut out = Vec::with_capacity(at.len());
+    for at in at {
+        // 色が急に変わる所には、前後の色を 1 つずつ置く
+        for before in [true, false] {
+            let Some([_, r, g, b]) = sample(colors, at, before) else {
+                continue;
+            };
+            let alpha = sample(alphas, at, before).map_or(1., |a| a[1]);
+            let stop = (at, [r, g, b, alpha * opacity]);
+            if out.last() != Some(&stop) {
+                out.push(stop);
+            }
+        }
+    }
+    out
 }
 
 /// 曲線を折れ線にするときの許容誤差（描く先の座標、ピクセル）。
 const TOLERANCE: f64 = 0.05;
 
-/// リピーターで増やせる形の数の上限。描き終わらない数を書いた素材でも、止まるようにする。
-const MOST_PATHS: usize = 5_000;
+/// 1 つの層で、形を増やす項目が作れる線分と描画の数の上限。描き終わらない数を書いた素材でも、止まるようにする。
+const MOST: usize = 1_000_000;
+
+/// 組み立てる途中の数の見積もり。
+#[derive(Clone, Copy, Default)]
+struct Size {
+    lines: f64,
+    shapes: f64,
+    paints: f64,
+}
+
+/// 項目の並びが、上限を超えずに組み立てられるか。数を決めるエクスプレッションの結果はわからないので、組み立てるときにも調べる。
+pub(crate) fn fits(items: &[Item]) -> bool {
+    fn walk(items: &[Item], made: &mut f64) -> Size {
+        let mut all = Size::default();
+        for item in items {
+            let lines = match item {
+                Item::Group { items, .. } => {
+                    let inner = walk(items, made);
+                    all.lines += inner.lines;
+                    all.shapes += inner.shapes;
+                    all.paints += inner.paints;
+                    continue;
+                }
+                Item::Fill { .. } | Item::Stroke { .. } => {
+                    all.paints += 1. + all.shapes;
+                    continue;
+                }
+                Item::Repeat(repeat) => {
+                    // 形がなければ、写しても増えない
+                    if all.shapes > 0. {
+                        let count = repeat.copies.most().ceil().max(0.);
+                        all.lines *= count;
+                        all.shapes *= count;
+                        all.paints *= count;
+                        *made += all.lines + all.shapes + all.paints;
+                    }
+                    continue;
+                }
+                Item::ZigZag { ridges, .. } => {
+                    all.lines *= ridges.most().clamp(0., MOST_RIDGES) + 2.;
+                    *made += all.lines;
+                    continue;
+                }
+                Item::Twist { .. } => {
+                    all.lines *= modify::PARTS as f64;
+                    *made += all.lines;
+                    continue;
+                }
+                Item::Path { shape, .. } => shape.len() as f64 + 2.,
+                Item::Ellipse { .. } | Item::Rect { .. } => 10.,
+                Item::Star { points, .. } => 2. * points.most().clamp(0., MOST_POINTS) + 2.,
+                _ => continue,
+            };
+            all.lines += lines;
+            all.shapes += 1.;
+        }
+        all
+    }
+    let mut made = 0.;
+    walk(items, &mut made);
+    made <= MOST as f64
+}
+
+/// 頂点と頂点の間の、ジグザグの山の数の上限。
+const MOST_RIDGES: f64 = 1_000.;
+/// 星と多角形の頂点の数の上限。
+const MOST_POINTS: f64 = 5_000.;
 
 /// 組み立てた形と描画。
 #[derive(Debug, Default)]
@@ -191,6 +267,7 @@ pub(crate) fn build(items: &[Item], frame: f64, parent: Affine) -> Scene {
     let mut builder = Builder {
         frame,
         leaves: Vec::new(),
+        left: MOST,
     };
     let (mut nodes, open) = builder.group(items, parent, Blend::NORMAL);
     back_to_front(&mut nodes);
@@ -223,6 +300,8 @@ struct Leaf {
 struct Builder {
     frame: f64,
     leaves: Vec<Leaf>,
+    /// あと何個まで増やせるか。
+    left: usize,
 }
 
 impl Builder {
@@ -305,19 +384,19 @@ impl Builder {
                     if *chained {
                         self.trim_chained(&open, range);
                     } else {
-                        self.modify(&open, |p| trim(p, range.0, range.1));
+                        self.modify(&open, 1, |p| trim(p, range.0, range.1));
                     }
                 }
                 Item::Round(radius) => {
                     let radius = radius.scalar(frame);
                     if radius > 0. {
-                        self.modify(&open, |p| modify::each(p, |c| modify::round(c, radius)));
+                        self.modify(&open, 2, |p| modify::each(p, |c| modify::round(c, radius)));
                     }
                 }
                 Item::Pucker(amount) => {
                     let amount = amount.scalar(frame) / 100.;
                     if amount != 0. {
-                        self.modify(&open, |p| modify::each(p, |c| modify::pucker(c, amount)));
+                        self.modify(&open, 1, |p| modify::each(p, |c| modify::pucker(c, amount)));
                     }
                 }
                 Item::ZigZag {
@@ -326,10 +405,10 @@ impl Builder {
                     kind,
                 } => {
                     let amplitude = amplitude.scalar(frame);
-                    let ridges = ridges.scalar(frame).round().clamp(0., 1000.) as usize;
+                    let ridges = ridges.scalar(frame).round().clamp(0., MOST_RIDGES) as usize;
                     let smooth = kind.scalar(frame) == 2.;
                     if amplitude != 0. {
-                        self.modify(&open, |p| {
+                        self.modify(&open, ridges + 2, |p| {
                             modify::each(p, |c| modify::zigzag(c, amplitude, ridges, smooth))
                         });
                     }
@@ -341,7 +420,8 @@ impl Builder {
                 } => {
                     let (amount, miter) = (amount.scalar(frame), miter.scalar(frame));
                     if amount != 0. {
-                        self.modify(&open, |p| {
+                        // 曲がり方の変わる所で分け、角をつなぎ、閉じていない線は両側をたどる
+                        self.modify(&open, 14, |p| {
                             modify::each(p, |c| modify::offset(c, amount, *join, miter))
                         });
                     }
@@ -349,7 +429,7 @@ impl Builder {
                 Item::Twist { angle, center } => {
                     let (angle, center) = (angle.scalar(frame), center.point(frame));
                     if angle != 0. {
-                        self.modify(&open, |p| {
+                        self.modify(&open, modify::PARTS, |p| {
                             modify::each(p, |c| modify::twist(c, angle, center))
                         });
                     }
@@ -382,9 +462,20 @@ impl Builder {
         (wrap(nodes, opacity, blend), open)
     }
 
-    fn modify(&mut self, open: &[usize], f: impl Fn(&BezPath) -> BezPath) {
+    /// `open` の形を変える。線分の数は、多くて `most` 倍になる。上限を超えるなら、変えない。
+    fn modify(&mut self, open: &[usize], most: usize, f: impl Fn(&BezPath) -> BezPath) {
+        let lines = |all: &Self| -> usize {
+            let lines = |n: &usize| all.leaves[*n].path.elements().len();
+            open.iter().map(lines).sum()
+        };
+        if most > 1 && lines(self).saturating_mul(most) > self.left {
+            return;
+        }
         for n in open {
             self.leaves[*n].path = f(&self.leaves[*n].path);
+        }
+        if most > 1 {
+            self.left = self.left.saturating_sub(lines(self));
         }
     }
 
@@ -429,15 +520,26 @@ impl Builder {
     ) {
         let count = repeat.copies.scalar(self.frame).ceil().max(0.) as usize;
         let (source, shapes) = (std::mem::take(nodes), std::mem::take(open));
-        // つぶれた変形の中の形は、写しても見えない
-        if m.determinant() == 0. {
+        // 形がないか、つぶれた変形の中にあれば、写しても見えない
+        if self.leaves.len() == first || m.determinant() == 0. {
             return;
         }
         let leaves = self.leaves[first..].to_vec();
+        let mut ops = Vec::new();
+        Node::ops(&source, &mut ops);
+        let size = (leaves
+            .iter()
+            .map(|l| l.path.elements().len() + 1)
+            .sum::<usize>())
+            + ops.iter().map(|op| op.paths.len() + 1).sum::<usize>();
         let back = m.inverse();
         for n in 0..count {
-            if self.leaves.len() + leaves.len() > MOST_PATHS {
-                break;
+            // 1 つ目は、元の形の置き換えなので、数は増えない
+            if n > 0 {
+                let Some(left) = self.left.checked_sub(size) else {
+                    break;
+                };
+                self.left = left;
             }
             let (own, opacity) = repeat.copy(self.frame, n, count);
             let shift = m * own * back;
@@ -518,7 +620,7 @@ fn outline(item: &Item, frame: f64) -> BezPath {
             reversed,
         } => {
             let pair = |(r, round): &(Prop, Prop)| (r.scalar(frame), round.scalar(frame) / 100.);
-            let count = points.scalar(frame).floor().clamp(0., 5000.) as usize;
+            let count = points.scalar(frame).floor().clamp(0., MOST_POINTS) as usize;
             let turn = rotation.scalar(frame).to_radians();
             // 逆にたどっても、始点の角は変わらない
             let turn = if *reversed { -turn } else { turn };
@@ -738,7 +840,7 @@ pub(crate) fn push_skia(builder: &mut tiny_skia::PathBuilder, path: &BezPath) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use kurbo::Line;
+    use kurbo::{Line, Rect, Vec2};
 
     fn line(len: f64) -> BezPath {
         Line::new((0., 0.), (len, 0.)).to_path(0.1)
@@ -753,6 +855,55 @@ mod tests {
         assert!((length(&trim(&line(100.), 0.2, 0.7)) - 50.).abs() < 1e-6);
         assert!(trim(&line(100.), 0.5, 0.5).elements().is_empty());
         assert!((length(&trim(&line(100.), 0., 1.)) - 100.).abs() < 1e-6);
+    }
+
+    /// 楕円と角丸の長方形は、どの角も同じ形で、面積が円弧のものと一致する。
+    #[test]
+    fn round_shapes_match_circular_arcs() {
+        use std::f64::consts::PI;
+        let at = Point::new(3., -7.);
+        for (name, path, (w, h), area) in [
+            ("楕円", ellipse(at, 30., 20.), (30., 20.), PI * 600.),
+            ("長方形", rect(at, 30., 20., 0.), (30., 20.), 2400.),
+            (
+                "角丸",
+                rect(at, 30., 20., 8.),
+                (30., 20.),
+                2400. - (4. - PI) * 64.,
+            ),
+            // 半径は、短い辺の半分までになる
+            (
+                "両端が半円",
+                rect(at, 30., 20., 99.),
+                (30., 20.),
+                2400. - (4. - PI) * 400.,
+            ),
+        ] {
+            let corner = |x: f64, y: f64| {
+                let quarter = Rect::from_points(at, at + Vec2::new(x * w, y * h));
+                // 四半分の中の点の数で、角の形を比べる
+                (0..400)
+                    .map(|n| (f64::from(n % 20) + 0.5, f64::from(n / 20) + 0.5))
+                    .map(|(i, j)| at + Vec2::new(x * w * i / 20., y * h * j / 20.))
+                    .filter(|p| quarter.contains(*p) && path.contains(*p))
+                    .count()
+            };
+            let corners = [(1., 1.), (-1., 1.), (-1., -1.), (1., -1.)].map(|(x, y)| corner(x, y));
+            assert!(
+                corners.iter().all(|n| *n == corners[0]),
+                "{name}: {corners:?}"
+            );
+            assert!(
+                (path.area().abs() / area - 1.).abs() < 1e-3,
+                "{name}: {}",
+                path.area()
+            );
+            assert_eq!(
+                path.bounding_box(),
+                Rect::from_center_size(at, (2. * w, 2. * h)),
+                "{name}"
+            );
+        }
     }
 
     /// 色と不透明度の位置が違うグラデーションは、両方の位置で値を補う。

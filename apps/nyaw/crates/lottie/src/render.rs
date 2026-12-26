@@ -18,7 +18,7 @@ use crate::matrix::{Matrix, Projection};
 use crate::model::{Blend, Cap, Comp, Join, Layer, LayerKind, MaskMode};
 use crate::pixels::Plane;
 use crate::scene::{self, Brush, Node, Op, Scene};
-use crate::style;
+use crate::style::{self, Style};
 use crate::text::{Letter, Outline, Text};
 use crate::value::Prop;
 
@@ -159,6 +159,9 @@ fn shown(
     clip: Option<&Mask>,
 ) {
     let this = &comp.layers[i];
+    if this.blank() {
+        return;
+    }
     let (own, faded) = local(this, frame);
     let opacity = this.transform.opacity(frame) * faded;
     if opacity <= 0. {
@@ -239,16 +242,7 @@ fn isolated(
     place: &dyn Fn(f64) -> Affine,
 ) -> Vec<Piece> {
     let this = &comp.layers[i];
-    // 描く時刻。シャッターが開いている間は、何度も描いて平均する
-    let times: Vec<f64> = match ctx.shutter.filter(|_| this.motion_blur) {
-        Some(shutter) => (0..shutter.samples)
-            .map(|n| {
-                let open = (f64::from(n) + 0.5) / f64::from(shutter.samples);
-                frame + (shutter.phase + shutter.angle * open) / 360.
-            })
-            .collect(),
-        None => vec![frame],
-    };
+    let times = moments(ctx, this, frame);
     // 描く先の外にある中身も、にじんで入ってくるので、その分だけ広く描く。スタイルの長さは、合成の座標で書かれている
     let screen = Rect::new(0., 0., f64::from(ctx.width), f64::from(ctx.height));
     let most = screen.width().max(screen.height());
@@ -257,8 +251,8 @@ fn isolated(
         + styles_spread(this, frame) * scene::scale(base);
     let spread = spread.ceil().clamp(0., most) + 1.;
     let mut area = screen.inflate(spread, spread);
-    let extents: Option<Vec<Rect>> = times.iter().map(|t| extent(this, *t, place(*t))).collect();
-    if let Some(own) = extents.and_then(|all| all.into_iter().reduce(|a, b| a.union(b))) {
+    let own = extents(this, &times, place);
+    if let Some(own) = own {
         area = area.intersect(own.inflate(spread, spread).expand());
     }
     let wide = Ctx {
@@ -267,60 +261,108 @@ fn isolated(
         ..*ctx
     };
     let shift = Affine::translate(-area.origin().to_vec2());
-    let shot = |t: f64| -> Option<Pixmap> {
-        let m = shift * place(t);
-        let mut pixmap = wide.canvas()?;
-        draw(&wide, this, t, m, &mut pixmap, None);
-        let spot = effect::Place {
-            frame: t,
-            time: t / ctx.frame_rate,
-            transform: m,
-            size,
-            masks: &this.masks,
-            // ponytail: カメラで見る層では、参照する層を遠近なしで重ねる。組み合わせた素材が出たら、写像を渡す
-            placed: &|n| {
-                let mut out = wide.canvas()?;
-                if comp.layers[n].within(t) {
-                    shown(&wide, comp, n, t, shift * base, &mut out, None);
-                }
-                Some(out)
-            },
-            content: &|n, fit| {
-                let mut out = wide.canvas()?;
-                let source = &comp.layers[n];
-                let m = fit(source.size.unwrap_or(comp.size));
-                draw(&wide, source, t, m, &mut out, None);
-                Some(out)
-            },
-        };
-        for effect in &this.effects {
-            effect.apply(&mut pixmap, &spot);
-        }
-        if !this.effects.iter().any(|e| e.drops_masks(t))
-            && let Some(mask) = masks(&wide, this, t, m)
-        {
-            pixmap.apply_mask(&mask);
-        }
-        Some(pixmap)
-    };
-    let Some(mut whole) = average(times.iter().filter_map(|t| shot(*t))) else {
+    let shots =
+        (times.iter()).filter_map(|t| shot(&wide, comp, i, *t, shift * place(*t), shift * base));
+    let Some(mut whole) = average(shots) else {
         return Vec::new();
     };
+    // 層の範囲に合わせるスタイルのために、描く先の外へ続く層は、小さく描いて範囲を調べる
+    let cut = own.filter(|own| area.intersect(*own) != *own);
+    let measured = (cut.filter(|_| this.styles.iter().any(Style::fits_layer))).and_then(|own| {
+        const SMALL: f64 = 256.;
+        let shrink = (SMALL / own.width().max(own.height())).min(1.);
+        let small = Ctx {
+            width: (own.width() * shrink).ceil() as u32 + 2,
+            height: (own.height() * shrink).ceil() as u32 + 2,
+            ..*ctx
+        };
+        let onto = Affine::translate((1., 1.))
+            * Affine::scale(shrink)
+            * Affine::translate(-own.origin().to_vec2());
+        let pixels = shot(&small, comp, i, frame, onto * place(frame), onto * base)?;
+        let drawn = Plane::new(&pixels).drawn()?;
+        Some((shift * onto.inverse()).transform_rect_bbox(drawn))
+    });
     let spot = style::Place {
         frame,
         transform: shift * base,
+        whole: measured,
     };
     let at = (area.x0 as i32, area.y0 as i32);
     let mut pieces: Vec<Piece> = (this.styles.iter())
         .filter_map(|s| s.apply(&mut whole, &spot))
         .map(|(pixels, blend)| Piece { pixels, at, blend })
         .collect();
+    // 縁取りなどは、層とまとめてから透けさせる（別々に透けさせると、重なった縁が濃くなる）
+    while this.blend == Blend::NORMAL
+        && let Some(under) = pieces.pop_if(|p| p.blend == Blend::NORMAL)
+    {
+        let top = std::mem::replace(&mut whole, under.pixels);
+        blend::draw(&mut whole, &top, (0, 0), 1., Blend::NORMAL, None);
+    }
     pieces.push(Piece {
         pixels: whole,
         at,
         blend: this.blend,
     });
     pieces
+}
+
+/// 描く時刻。シャッターが開いている間は、何度も描いて平均する。
+fn moments(ctx: &Ctx, layer: &Layer, frame: f64) -> Vec<f64> {
+    let Some(shutter) = ctx.shutter.filter(|_| layer.motion_blur) else {
+        return vec![frame];
+    };
+    (0..shutter.samples)
+        .map(|n| {
+            let open = (f64::from(n) + 0.5) / f64::from(shutter.samples);
+            frame + (shutter.phase + shutter.angle * open) / 360.
+        })
+        .collect()
+}
+
+/// 層を描き、エフェクトとマスクを掛けた画像。`m` は層の座標から、`base` は合成の座標から、描く先の座標への変形。
+fn shot(ctx: &Ctx, comp: &Comp, i: usize, frame: f64, m: Affine, base: Affine) -> Option<Pixmap> {
+    let this = &comp.layers[i];
+    let mut pixmap = ctx.canvas()?;
+    draw(ctx, this, frame, m, &mut pixmap, None);
+    let spot = effect::Place {
+        frame,
+        time: frame / ctx.frame_rate,
+        transform: m,
+        size: this.size.unwrap_or(comp.size),
+        masks: &this.masks,
+        // ponytail: カメラで見る層では、参照する層を遠近なしで重ねる。組み合わせた素材が出たら、写像を渡す
+        placed: &|n| {
+            let mut out = ctx.canvas()?;
+            if comp.layers[n].within(frame) {
+                shown(ctx, comp, n, frame, base, &mut out, None);
+            }
+            Some(out)
+        },
+        content: &|n, fit| {
+            let mut out = ctx.canvas()?;
+            let source = &comp.layers[n];
+            let m = fit(source.size.unwrap_or(comp.size));
+            draw(ctx, source, frame, m, &mut out, None);
+            Some(out)
+        },
+    };
+    for effect in &this.effects {
+        effect.apply(&mut pixmap, &spot);
+    }
+    if !this.effects.iter().any(|e| e.drops_masks(frame))
+        && let Some(mask) = masks(ctx, this, frame, m)
+    {
+        pixmap.apply_mask(&mask);
+    }
+    Some(pixmap)
+}
+
+/// `times` のどれかで、エフェクトを掛ける前の中身が描かれる範囲。`place` は時刻ごとの変形。
+fn extents(layer: &Layer, times: &[f64], place: &dyn Fn(f64) -> Affine) -> Option<Rect> {
+    let all: Option<Vec<Rect>> = times.iter().map(|t| extent(layer, *t, place(*t))).collect();
+    all?.into_iter().reduce(|a, b| a.union(b))
 }
 
 /// エフェクトを掛ける前の中身が描かれる範囲。`m` は層の座標から描く先の座標への変形。決められなければ `None`。
@@ -334,6 +376,22 @@ fn extent(layer: &Layer, frame: f64, m: Affine) -> Option<Rect> {
         (LayerKind::Shapes(items), None) => {
             let scene = scene::build(items, frame, m);
             Some(bounds(&scene.nodes, &scene.paths).unwrap_or(Rect::ZERO))
+        }
+        (LayerKind::Text(text), None) => {
+            let mut all: Option<Rect> = None;
+            for letter in text.letters(frame, &layer.masks) {
+                if matches!(letter.outline, Outline::Comp(_)) {
+                    return None;
+                }
+                let place = m * letter.place;
+                let scene = glyph_scene(&letter, frame, place, place * Affine::scale(letter.scale));
+                let soft = 3. * letter.blur * scene::scale(place);
+                if let Some(own) = bounds(&scene.nodes, &scene.paths) {
+                    let own = own.inflate(soft, soft);
+                    all = Some(all.map_or(own, |all| all.union(own)));
+                }
+            }
+            Some(all.unwrap_or(Rect::ZERO))
         }
         _ => None,
     }
@@ -406,9 +464,27 @@ fn projected(
     let Some(mut seen) = seen else {
         return Vec::new();
     };
-    if let Some((w, h)) = this.size {
-        let spread = effects_spread(this, frame, (w, h)) + styles_spread(this, frame);
-        seen = seen.intersect(Rect::new(0., 0., w, h).inflate(spread + 1., spread + 1.));
+    // 動いている間のぶれは、平らな画像の上での動きとして描く
+    let own = |t: f64| local(this, t).0;
+    let center = extent(this, frame, own(frame)).map_or(seen.center(), |r| r.center());
+    let drift = |t: f64| {
+        let a = through(t);
+        let moved = |x: f64, y: f64| {
+            let p = a.apply(center.x + x, center.y + y)?;
+            back.apply(p.x, p.y)
+        };
+        let (o, x, y) = (moved(0., 0.)?, moved(1., 0.)?, moved(0., 1.)?);
+        let m = Affine::new([x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y, o.x, o.y]);
+        Some(m * Affine::translate(-center.to_vec2()))
+    };
+    let moved = |t: f64| match t == frame {
+        true => own(t),
+        false => drift(t).unwrap_or(Affine::IDENTITY) * own(t),
+    };
+    if let Some(all) = extents(this, &moments(ctx, this, frame), &moved) {
+        let size = this.size.unwrap_or(comp.size);
+        let spread = effects_spread(this, frame, size) + styles_spread(this, frame) + 1.;
+        seen = seen.intersect(all.inflate(spread, spread));
     }
     if seen.width() <= 0. || seen.height() <= 0. {
         return Vec::new();
@@ -445,37 +521,29 @@ fn projected(
     let onto = Affine::translate((1., 1.))
         * Affine::scale(fine)
         * Affine::translate(-seen.origin().to_vec2());
-    // 動いている間のぶれは、平らな画像の上での動きとして描く
-    let place = |t: f64| {
-        let own = local(this, t).0;
-        if t == frame {
-            return onto * own;
-        }
-        let drift = || {
-            let (a, b) = (through(t), seen.center());
-            let moved = |x: f64, y: f64| {
-                let p = a.apply(b.x + x, b.y + y)?;
-                back.apply(p.x, p.y)
-            };
-            let (o, x, y) = (moved(0., 0.)?, moved(1., 0.)?, moved(0., 1.)?);
-            let m = Affine::new([x.x - o.x, x.y - o.y, y.x - o.x, y.y - o.y, o.x, o.y]);
-            Some(m * Affine::translate(-b.to_vec2()))
-        };
-        onto * drift().unwrap_or(Affine::IDENTITY) * own
+    // 描く先での範囲。視点の後ろまで続く面なら、描く先の全体にする
+    let screen = Rect::new(0., 0., f64::from(ctx.width), f64::from(ctx.height));
+    let edges = corners.map(|p| projection.apply(p.x, p.y));
+    let area = match edges.into_iter().collect::<Option<Vec<Point>>>() {
+        Some(edges) => (edges.into_iter().map(|p| Rect::from_points(p, p)))
+            .reduce(|a, b| a.union(b))
+            .map_or(screen, |r| r.inflate(1., 1.).expand().intersect(screen)),
+        None => screen,
     };
+    let place = |t: f64| onto * moved(t);
     let mut pieces = isolated(&flat, comp, i, frame, onto, &place);
     for piece in &mut pieces {
         let source = Plane::new(&piece.pixels);
         let corner = Affine::translate((-f64::from(piece.at.0), -f64::from(piece.at.1)));
         let onto = corner * onto;
-        let Some(mut out) = ctx.canvas() else {
+        let Some(mut out) = Pixmap::new(area.width() as u32, area.height() as u32) else {
             return Vec::new();
         };
         let mut plane = Plane::new(&out);
         plane.warp(|_, p| {
             let mut sum = [0.; 4];
             for (dx, dy) in [(-0.25, -0.25), (0.25, -0.25), (-0.25, 0.25), (0.25, 0.25)] {
-                if let Some(at) = back.apply(p.x + dx, p.y + dy) {
+                if let Some(at) = back.apply(area.x0 + p.x + dx, area.y0 + p.y + dy) {
                     let c = source.sample(onto * at);
                     (0..4).for_each(|k| sum[k] += c[k] / 4.);
                 }
@@ -483,7 +551,7 @@ fn projected(
             sum
         });
         plane.write(&mut out);
-        (piece.pixels, piece.at) = (out, (0, 0));
+        (piece.pixels, piece.at) = (out, (area.x0 as i32, area.y0 as i32));
     }
     pieces
 }
@@ -640,13 +708,11 @@ fn picture_at(picture: &Picture, m: Affine, target: &mut Pixmap, clip: Option<&M
         )) * Affine::scale(cover);
     // 半分より小さく縮めるときは、先に画素を平均しておく（飛び飛びの画素を拾わないように）
     let every = (1. / scene::scale(fit).max(1e-3)).floor().min(w.min(h)) as u32;
-    let small = (every > 1)
-        .then(|| shrunk(&picture.pixels, every))
-        .flatten();
+    let small = (every > 1).then(|| picture.shrunk(every)).flatten();
     if small.is_some() {
         fit *= Affine::scale(every.into());
     }
-    let pixels = small.as_ref().unwrap_or(&picture.pixels);
+    let pixels = small.as_deref().unwrap_or(&picture.pixels);
     let paint = Paint {
         shader: Pattern::new(
             pixels.as_ref(),
@@ -670,26 +736,6 @@ fn picture_at(picture: &Picture, m: Affine, target: &mut Pixmap, clip: Option<&M
             clip,
         );
     }
-}
-
-/// `every` 画素四方ごとに平均した画像。端で余る画素は捨てる。
-fn shrunk(pixels: &Pixmap, every: u32) -> Option<Pixmap> {
-    let mut out = Pixmap::new(pixels.width() / every, pixels.height() / every)?;
-    let (width, area) = (pixels.width(), every * every);
-    let source = pixels.data().as_chunks::<4>().0;
-    let columns = out.width();
-    for (n, p) in (out.data_mut().as_chunks_mut::<4>().0.iter_mut()).enumerate() {
-        let (x, y) = (n as u32 % columns * every, n as u32 / columns * every);
-        let mut sum = [0u32; 4];
-        for row in y..y + every {
-            let from = (row * width + x) as usize;
-            for c in &source[from..from + every as usize] {
-                (0..4).for_each(|k| sum[k] += u32::from(c[k]));
-            }
-        }
-        *p = sum.map(|s| (s / area) as u8);
-    }
-    Some(out)
 }
 
 /// 文字を 1 つずつ描く。
@@ -784,17 +830,18 @@ fn nodes(
 ) {
     for node in list {
         match node {
-            Node::Paint(op) if op.blend != Blend::HardMix => {
+            Node::Paint(op) if !blend::by_formula(op.blend) => {
                 paint_at(op, paths, origin, target, clip);
             }
-            // tiny-skia にない重ね方は、別の画像に描いてから重ねる
+            // tiny-skia に任せられない重ね方は、別の画像に描いてから重ねる
             Node::Paint(op) => {
+                let blend = op.blend;
                 let op = Op {
                     blend: Blend::NORMAL,
                     ..op.clone()
                 };
                 let node = [Node::Paint(op)];
-                together(&node, paths, origin, target, clip, 1., Blend::HardMix, 0.);
+                together(&node, paths, origin, target, clip, 1., blend, 0.);
             }
             Node::Group {
                 nodes,
