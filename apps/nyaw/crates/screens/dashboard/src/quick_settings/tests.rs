@@ -77,6 +77,29 @@ fn the_shown_list_marks_its_notifications_read(cx: &mut TestAppContext) {
     assert_eq!(read(cx), [true, true]);
 }
 
+/// コンパクトでは画面をはめないので、コンポーズモードの間に出ている一覧の通知を既読にする。閉じている間と、ピン留めした
+/// 一覧では、未読のまま。
+#[gpui::test]
+fn compact_marks_the_list_read_while_composing(cx: &mut TestAppContext) {
+    let cx = quick_settings(cx, vec![note(1)]);
+    let step = |cx: &mut VisualTestContext, summoned: bool, pinned: bool| {
+        cx.update(|window, cx| {
+            cx.default_global::<preferences::State>()
+                .current
+                .dashboard_style = preferences::DashboardStyle::Compact;
+            let c = cx.default_global::<PanelControl>();
+            c.summoned = summoned;
+            c.panels.entry(2).or_default().pinned = pinned;
+            window.refresh();
+        });
+        cx.run_until_parked();
+        cx.update(|_, cx| ui::notification::is_read(1, cx))
+    };
+    assert!(!step(cx, false, false), "コンポーズモードでない");
+    assert!(!step(cx, true, true), "ピン留めしている");
+    assert!(step(cx, true, false));
+}
+
 /// 通知がなければ、空き領域の中央にチェックマークと「通知はありません」を表示する。
 #[gpui::test]
 fn quick_settings_says_when_there_are_no_notifications(cx: &mut TestAppContext) {

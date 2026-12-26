@@ -252,7 +252,7 @@ impl Dashboard {
     /// ダッシュボードを閉じているか。イマーシブではバーが隠れている間、コンパクトではコンポーズモードでない間。
     pub(crate) fn closed_now(&self, cx: &App) -> bool {
         if compact(cx) {
-            !compose::composing(cx)
+            !ui::compose_mode(cx)
         } else {
             self.hidden(cx)
         }
