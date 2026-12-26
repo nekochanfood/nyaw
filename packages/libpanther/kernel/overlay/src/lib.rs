@@ -583,7 +583,7 @@ pub struct Overlay {
     release_deg: Option<f32>,
     /// カーソルサイズ倍率（[`Overlay::set_cursor_scale`]）。`None` で等倍。
     cursor_scale: Option<f32>,
-    /// レーザーがパネルを指している間もゲームへの入力を通す（[`Overlay::set_block_input`]）。既定（`false`）は遮断する。
+    /// レーザーがパネルを指している間も、その手のゲームへの入力を通す（[`Overlay::set_block_input`]）。既定（`false`）は遮断する。
     /// 暗転中はこの値によらず遮断する。
     pass_input: bool,
     /// 暗転の濃さ（[`Overlay::set_veil_opacity`]）。`None` で既定値 [`VEIL`]。
@@ -651,6 +651,6 @@ struct Veil {
     opacity: f32,
     to: f32,
     fade: Option<(Animation, Instant)>,
-    /// ゲームへの入力を現在遮断中か（バックエンドへ最後に送信した値）。
-    blocked: bool,
+    /// ゲームへの入力を遮断中の手（左, 右。バックエンドへ最後に送信した値）。
+    blocked: (bool, bool),
 }
