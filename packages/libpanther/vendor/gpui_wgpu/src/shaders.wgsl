@@ -1148,6 +1148,8 @@ struct PathRasterizationVertex {
     st_position: vec2<f32>,
     color: Background,
     bounds: Bounds,
+    // PANTHER: to read the rounded part (the rect is already in `bounds`).
+    content_mask: ContentMask,
 }
 
 
@@ -1202,6 +1204,7 @@ fn fs_path_rasterization(input: PathRasterizationVarying) -> @location(0) vec4<f
     );
     let color = gradient_color(background, input.position.xy, bounds,
         prepared_gradient.solid, prepared_gradient.color0, prepared_gradient.color1);
+    alpha *= round_clip(input.position.xy, v.content_mask);
     return vec4<f32>(color.rgb * color.a * alpha, color.a * alpha);
 }
 
