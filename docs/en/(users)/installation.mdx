@@ -76,31 +76,59 @@ Check the requirements for your OS and VR runtime, then download the package for
     </Tab>
 
     <Tab value="Debian / Ubuntu (.deb)">
-      ```bash
-      sudo apt install ./nyaw-*.deb
-      ```
+      <Steps>
+        <Step title="Download the package">
+          Download `nyaw-<version>-amd64.deb` from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
+        </Step>
+        <Step title="Install">
+          ```bash
+          sudo apt install ./nyaw-*.deb
+          ```
+        </Step>
+      </Steps>
     </Tab>
 
     <Tab value="Fedora (.rpm)">
-      ```bash
-      sudo dnf install ./nyaw-*.rpm
-      ```
+      <Steps>
+        <Step title="Download the package">
+          Download `nyaw-<version>-x86_64.rpm` from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
+        </Step>
+        <Step title="Install">
+          ```bash
+          sudo dnf install ./nyaw-*.rpm
+          ```
+        </Step>
+      </Steps>
     </Tab>
 
     <Tab value="Arch Linux (.pkg.tar.zst)">
-      ```bash
-      sudo pacman -U ./nyaw-*.pkg.tar.zst
-      ```
+      <Steps>
+        <Step title="Download the package">
+          Download `nyaw-<version>-x86_64.pkg.tar.zst` from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
+        </Step>
+        <Step title="Install">
+          ```bash
+          sudo pacman -U ./nyaw-*.pkg.tar.zst
+          ```
+        </Step>
+      </Steps>
     </Tab>
 
     <Tab value="Archive (.tar.gz)">
-      Extract to a directory and run `nyaw`. In-app updates remain available via the bundled `update-info` file.
+      <Steps>
+        <Step title="Download the archive">
+          Download `nyaw-<version>-x86_64.tar.gz` from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
+        </Step>
+        <Step title="Extract and launch">
+          Extract to a directory and run `nyaw`. In-app updates remain available via the bundled `update-info` file.
 
-      ```bash
-      tar -xzf nyaw-*.tar.gz
-      cd nyaw
-      ./nyaw
-      ```
+          ```bash
+          tar -xzf nyaw-*.tar.gz
+          cd nyaw
+          ./nyaw
+          ```
+        </Step>
+      </Steps>
     </Tab>
   </Tabs>
 

@@ -76,31 +76,59 @@ OS と VR ランタイムの動作要件を確認してから、[GitHub Releases
     </Tab>
 
     <Tab value="Debian / Ubuntu (.deb)">
-      ```bash
-      sudo apt install ./nyaw-*.deb
-      ```
+      <Steps>
+        <Step title="パッケージを取得する">
+          [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から `nyaw-<バージョン>-amd64.deb` をダウンロードします。
+        </Step>
+        <Step title="インストールする">
+          ```bash
+          sudo apt install ./nyaw-*.deb
+          ```
+        </Step>
+      </Steps>
     </Tab>
 
     <Tab value="Fedora (.rpm)">
-      ```bash
-      sudo dnf install ./nyaw-*.rpm
-      ```
+      <Steps>
+        <Step title="パッケージを取得する">
+          [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から `nyaw-<バージョン>-x86_64.rpm` をダウンロードします。
+        </Step>
+        <Step title="インストールする">
+          ```bash
+          sudo dnf install ./nyaw-*.rpm
+          ```
+        </Step>
+      </Steps>
     </Tab>
 
     <Tab value="Arch Linux (.pkg.tar.zst)">
-      ```bash
-      sudo pacman -U ./nyaw-*.pkg.tar.zst
-      ```
+      <Steps>
+        <Step title="パッケージを取得する">
+          [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から `nyaw-<バージョン>-x86_64.pkg.tar.zst` をダウンロードします。
+        </Step>
+        <Step title="インストールする">
+          ```bash
+          sudo pacman -U ./nyaw-*.pkg.tar.zst
+          ```
+        </Step>
+      </Steps>
     </Tab>
 
     <Tab value="アーカイブ (.tar.gz)">
-      任意のディレクトリへ展開し、中の `nyaw` を実行します。展開したディレクトリ内の `update-info` によりアプリ内更新にも対応します。
+      <Steps>
+        <Step title="アーカイブを取得する">
+          [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) から `nyaw-<バージョン>-x86_64.tar.gz` をダウンロードします。
+        </Step>
+        <Step title="展開して起動する">
+          任意のディレクトリへ展開し、中の `nyaw` を実行します。展開したディレクトリ内の `update-info` によりアプリ内更新にも対応します。
 
-      ```bash
-      tar -xzf nyaw-*.tar.gz
-      cd nyaw
-      ./nyaw
-      ```
+          ```bash
+          tar -xzf nyaw-*.tar.gz
+          cd nyaw
+          ./nyaw
+          ```
+        </Step>
+      </Steps>
     </Tab>
   </Tabs>
 
