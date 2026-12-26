@@ -106,7 +106,9 @@ pub fn main() -> ExitCode {
     };
     let backend = runtime.connect().expect("connect to SteamVR");
     if backend.import_formats().and_then(|f| f.gpu).is_none() {
-        println!("shared_steamvr: skipped (this GPU cannot import D3D11 textures)");
+        println!(
+            "shared_steamvr: skipped (this GPU cannot import pictures drawn by another device)"
+        );
         return ExitCode::SUCCESS;
     }
     let seen = Arc::new(Seen::default());
@@ -143,23 +145,26 @@ pub fn main() -> ExitCode {
 /// SteamVR が、ウィンドウを読み戻した絵 `read` を持つまで待つ（合成側は少し遅れて受け取る）。
 fn arrives(seen: &Seen, read: &ui::Frame, what: &str) {
     let id = OverlayId(seen.card.load(Relaxed));
-    // SteamVR は、共有テクスチャの絵を元の並び（B・G・R・A）のまま返す。
-    let mut bgra = read.rgba.clone();
-    for p in bgra.as_chunks_mut::<4>().0 {
-        p.swap(0, 2);
+    // Windows の SteamVR は、共有テクスチャの絵を元の並び（B・G・R・A）のまま返す。Linux では、R・G・B・A の
+    // オーバーレイのイメージへ書き写してから渡すので、並びは変わらない。
+    let mut expected = read.rgba.clone();
+    if cfg!(windows) {
+        for p in expected.as_chunks_mut::<4>().0 {
+            p.swap(0, 2);
+        }
     }
     let start = Instant::now();
     loop {
         let got = openvr_overlay_image(id);
         if let Ok((w, h, rgba)) = &got
             && (*w, *h) == (read.width, read.height)
-            && *rgba == bgra
+            && *rgba == expected
         {
             return;
         }
         if start.elapsed() > Duration::from_secs(5) {
             let got = got.map(|(w, h, rgba)| {
-                let differ = rgba.iter().zip(&bgra).filter(|(a, b)| a != b).count();
+                let differ = rgba.iter().zip(&expected).filter(|(a, b)| a != b).count();
                 (w, h, differ)
             });
             panic!(
