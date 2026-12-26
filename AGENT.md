@@ -2,7 +2,7 @@
 
 本リポジトリは nyaw のモノレポである。この文書はリポジトリ全体の構成と共有の規約だけを扱う。各パッケージの設計と規約は、それぞれの `AGENT.md` に記載する。
 
-文書やロケールを追加・変更・レビューするときは、[共通の執筆ルール](locales/GUIDELINES.md)と対象言語のガイドラインに従う。先に機能の動作と差し込み値を確認し、新しい用語は[用語辞書](locales/dictionary.json)に登録する。
+文書やロケールを追加・変更・レビューするときは、[共通の執筆ルール](locales/GUIDELINES.md)と対象言語のガイドラインに従う。先に機能の動作と差し込み値を確認し、新しい用語は[用語辞書](locales/dictionary.json)に登録する。CI の `locale-terms` は文書、Web、nyaw、プラグインの翻訳を検査する。ローカルでは `pnpm run locales:check` で再現できる。
 
 コード内のコメントを追加・変更・レビューするときは、[コメント用語辞書](comment-dictionary.json)に従う。開発者向けの標準的な技術用語を日本語の常体で使い、外来語の語末長音は原則として付ける。和欧文間には半角スペースを入れ、和数間には入れない（例: `2回`）。新しい概念を導入したときは同辞書に登録する。変更分のコメントは `pnpm run comments:check:diff`（全体集計は `pnpm run comments:summary`）で検査できる。 CI の `comment-terms` は辞書の整合性と対象ファイル全体を検査する。ローカルでは `pnpm run comments:test` と `pnpm run comments:check` で再現できる。
 

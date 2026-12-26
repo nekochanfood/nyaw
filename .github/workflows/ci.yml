@@ -53,20 +53,6 @@ defaults:
     working-directory: apps/nyaw
 
 jobs:
-  comment-terms:
-    timeout-minutes: 5
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: .
-    steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-node@v7
-        with:
-          node-version: 24
-      - run: node --test scripts/check-comments.test.mjs
-      - run: node scripts/check-comments.mjs
-
   changes:
     uses: ./.github/workflows/changes.yml
 
