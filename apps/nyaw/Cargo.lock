@@ -6868,8 +6868,10 @@ dependencies = [
  "guide",
  "i18n",
  "kernel",
+ "net",
  "plugins",
  "preferences",
+ "serde_json",
  "settings",
  "ui",
 ]
