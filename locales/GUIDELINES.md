@@ -15,6 +15,23 @@
 
 チュートリアルの `tutorial.try` と `tutorial.did` に限り、気軽に操作を促し、成功を一緒に喜ぶフレンドリーな語調を保つ。
 
+## 場面に応じた言い回し
+
+[メルカリの日英用語集](https://github.com/mercari/engineer-vocabulary-list/tree/master/csv)の例文を参考に、動詞と一緒に「何を」「いつ」「どうしたか」を確認する。会話では省ける対象や条件も、画面や前後の文から分からなければ補う。以下は nyaw 向けに書き起こした例。
+
+| 場面 | 書き方 | 日本語 | English |
+| --- | --- | --- | --- |
+| Web で機能を紹介する | 利用する場面と、そこでできることを結ぶ | ヘッドセットを着けたまま、手首で通知を確認できます。 | Read notifications on your wrist without taking off your headset. |
+| 手順を案内する | 操作を実行する順に並べる | 表示された行を確認し、問題を修正してファイルを保存します。 | Check the indicated line, fix the problem and save the file. |
+| 動作を確認する | 操作の後に何が見えれば成功かを示す | プラグインの一覧に名前が表示されることを確認します。 | Check that the plugin appears in the list. |
+| 変更の反映を説明する | 何がいつ変わるかを書く | 変更はミラーリング中のモニターにもすぐに反映されます。 | The change takes effect immediately, even on monitors you are already mirroring. |
+| 保存に失敗したとき | 保存できなかった対象と、次回起動時の影響を伝える | プラグインの設定を保存できませんでした。nyaw を起動し直すとプラグインは無効になります。 | Couldn't save the plugin settings. The plugin will be disabled when nyaw restarts. |
+| 不具合の報告を依頼する | 原因の特定を求めず、操作と期待した結果、実際の結果を尋ねる | 何をしましたか。どんな結果を期待しましたか。実際には何が起きましたか。 | What did you do? What did you expect to happen? What actually happened? |
+
+「変更する」「保存する」「反映する」は別々に確かめる。設定値を変えても保存に失敗することがあり、保存後にアプリを起動し直す必要がある場合もある。英訳では、値を変えるなら `change`、次回も使えるように残すなら `save`、変更が効き始めるなら `take effect` を使う。画面の変化を直接示せるときは「一覧が更新されます」のように書く。
+
+アプリの短いラベルには操作名だけを置き、取り消せない結果や次の手順は確認画面やメッセージに書く。文書では、同じ操作を試した読者が結果を見分けられるところまで説明する。
+
 ## 書式と用語
 
 - 和文と欧文の境界には半角スペースを1つ入れる。和文と数字の間、句読点や括弧のすぐ内側には入れない。差し込み後の表示にも適用する（`PC の画面を VR に表示`、`最大3件`）。
@@ -22,6 +39,10 @@
 - 読者に定着した専門用語を優先する。自然な訳語がある機能名や操作名は訳す（Dashboard → ダッシュボード）。製品名、識別子、広く使われる略語は原表記を保つ（SteamVR、VR）。説明のために長い直訳を作らない。
 - 認知度が分からない語には、初出で直後に括弧で短い説明を添える（ミラーリング（PC の画面を VR に映す機能））。短いラベルに収まらない場合は、隣の説明文で補う。
 - 新しい用語は同じ変更で辞書に登録する。訳す語は各言語の訳語を、原表記を保つ語は各言語に同じ表記を登録し、意味と判断の理由を `note` に残す。レビューでは辞書の検査に加え、文脈に応じた使い分け、補足の要否、実際の表示を確認する。
+
+辞書の「予約語」は、今後同じ概念を扱うときに使う表記を示す。機能の提供予定を示すものではない。
+
+利用者向けの辞書と執筆ルールでは、Mercari, Inc. の [Engineer Vocabulary List in Japanese/English](https://github.com/mercari/engineer-vocabulary-list)（[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)）から用語を選び、nyaw の用途に合わせて訳語と説明を編集した。
 
 ### 辞書での品詞と意味の分け方
 

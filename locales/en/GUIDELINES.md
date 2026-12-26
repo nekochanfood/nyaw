@@ -34,6 +34,10 @@ When guiding the user through steps, use clear, connected imperatives. Keep the 
 - `Point at a screen and squeeze the grip to grab it. Pull towards you to detach it from the dashboard.`
 - `Press {button} on the left controller twice to toggle the dashboard.`
 
+For [actions and outcomes](../GUIDELINES.md#場面に応じた言い回し), use an imperative for the reader’s step and a statement for an automatic result. “Save the file. The plugin restarts automatically.” makes it clear who does what.
+
+Translate the outcome of 反映する in context. Use “Apply” for a button, “The change takes effect immediately” for timing and “The list updates automatically” for a visible result.
+
 ### 2.2 Technical terms
 
 Use the [term dictionary](../dictionary.json) for both translated terms and names kept in their original form. Prefer technical terms familiar to the intended audience. If familiarity is uncertain, add a short explanation in parentheses on first use. Omit implementation details unless readers need them.

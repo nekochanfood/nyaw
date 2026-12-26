@@ -34,11 +34,11 @@
     "mission_body": "nyaw is an open-source application. Anyone can use it for free, read its source code, and modify or redistribute it under the terms of its licence.",
     "vision_label": "Vision",
     "vision_heading": "Use nyaw in the environment you prefer",
-    "vision_body": "Our goal is to let you use a VR overlay on your PC with the operating system, runtime and window manager you prefer.",
+    "vision_body": "Our goal is to let you use a VR overlay without changing your operating system, runtime or window manager.",
     "platforms": "Supported environments",
     "support_label": "Get involved",
     "support_heading": "Help improve nyaw",
-    "support_body": "nyaw is a personal project. You can support development by reporting bugs, suggesting improvements, contributing code or making a donation.",
+    "support_body": "I develop nyaw independently. You can help by reporting bugs or suggesting improvements. Code contributions and donations are welcome too.",
     "support_more": "Donate",
     "highlights_heading": "What you can do with nyaw",
     "highlights_prev": "Previous feature",
@@ -50,9 +50,9 @@
     "highlight_wrist_title": "Check the time on your wrist",
     "highlight_wrist_body": "Glance at your wrist to check the time without taking off your headset. Pick the watch face design and colour you like.",
     "highlight_forward_title": "Send content to your game",
-    "highlight_forward_body": "Drag selected text, files, or images off a mirrored screen to send them straight into your VR game.",
+    "highlight_forward_body": "To send text, images or files to your VR game, drag them out of the mirrored screen.",
     "highlight_plugins_title": "Add features with plugins",
-    "highlight_plugins_body": "Plugins let you add screens to your dashboard and choose new watch faces for the wrist clock."
+    "highlight_plugins_body": "With plugins, you can add screens to the dashboard and choose new faces for your wrist clock."
   },
   "footer": {
     "licence": "Licensed under MPL-2.0",
