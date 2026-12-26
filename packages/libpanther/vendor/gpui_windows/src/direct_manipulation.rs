@@ -22,7 +22,7 @@ pub(crate) struct DirectManipulationHandler {
     manager: IDirectManipulationManager,
     update_manager: IDirectManipulationUpdateManager,
     viewport: IDirectManipulationViewport,
-    _handler_cookie: u32,
+    handler_cookie: u32,
     window: HWND,
     scale_factor: Rc<Cell<f32>>,
     pending_events: Rc<RefCell<Vec<PlatformInput>>>,
@@ -82,7 +82,7 @@ impl DirectManipulationHandler {
                 manager,
                 update_manager,
                 viewport,
-                _handler_cookie: handler_cookie,
+                handler_cookie,
                 window,
                 scale_factor,
                 pending_events,
@@ -118,15 +118,18 @@ impl DirectManipulationHandler {
 
 impl Drop for DirectManipulationHandler {
     fn drop(&mut self) {
-        // DestroyWindow 後にウィンドウの状態は破棄済みとなる。ビューポートもウィンドウと共に解放されるため、
-        // 破棄済みハンドルで呼び出すと "Invalid window handle. (0x80070578)" がログに記録される。
-        if !unsafe { IsWindow(Some(self.window)) }.as_bool() {
-            return;
-        }
+        // PANTHER: ウィンドウの状態は DestroyWindow の後に破棄される。ビューポートはウィンドウと共には解放されず、受け口
+        // （`DirectManipulationEventHandler`）を持ち続けるので、ウィンドウが破棄済みでも必ず外して手放す。
         unsafe {
+            self.viewport
+                .RemoveEventHandler(self.handler_cookie)
+                .log_err();
             self.viewport.Stop().log_err();
             self.viewport.Abandon().log_err();
-            self.manager.Deactivate(self.window).log_err();
+            // 破棄済みのハンドルを渡すと "Invalid window handle. (0x80070578)" がログに記録される。
+            if IsWindow(Some(self.window)).as_bool() {
+                self.manager.Deactivate(self.window).log_err();
+            }
         }
     }
 }
