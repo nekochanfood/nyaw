@@ -43,6 +43,7 @@ mod qr;
 mod quick_settings;
 mod screen;
 mod tutorial;
+mod wrist_screen;
 
 #[cfg(any(test, feature = "test-support"))]
 pub use bar::bar_button_u;
@@ -58,6 +59,7 @@ pub use qr::hud_spot;
 use screen::*;
 use tutorial::*;
 pub use tutorial::{COACH_M, COACH_PX, Spot as CoachSpot, coach_pose};
+pub use wrist_screen::register_wrist_screen;
 
 #[cfg(test)]
 mod test_util;
