@@ -12,12 +12,11 @@ guide.workspace = true
 i18n.workspace = true
 gpui.workspace = true
 kernel.workspace = true
-net.workspace = true
 plugins.workspace = true
 settings.workspace = true
 ui.workspace = true
-# Noto Animated Emoji の一覧を読む
-serde_json = "1"
+# 同梱した Noto Animated Emoji の書庫を読む（plugins と同じ版）
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }

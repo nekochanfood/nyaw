@@ -1,21 +1,13 @@
-//! Noto Animated Emoji（<https://googlefonts.github.io/noto-emoji-animation/>）の入手。既定の 20 個は同梱し、ほかは配布元から
-//! 読む。通信と読み込みは、呼んだスレッドを止める。
+//! 同梱した Noto Animated Emoji（<https://googlefonts.github.io/noto-emoji-animation/>。`assets/lottie`）を読む。
 
-use std::sync::Arc;
+use std::io::{Cursor, Read};
+use std::sync::{Arc, LazyLock};
 
 use design::lottie::Animation;
+use zip::ZipArchive;
 
-const CATALOG: &str = "https://googlefonts.github.io/noto-emoji-animation/data/api.json";
-const FILES: &str = "https://fonts.gstatic.com/s/e/notoemoji/latest";
-
-macro_rules! bundled {
-    ($($code:literal),+ $(,)?) => {
-        /// 同梱する絵文字のコードポイントと Lottie。
-        pub const BUNDLED: &[(&str, &str)] =
-            &[$(($code, include_str!(concat!("../../assets/lottie/", $code, ".json")))),+];
-    };
-}
-bundled![
+/// 既定で並べる絵文字のコードポイント。
+pub const DEFAULTS: [&str; 20] = [
     "1f416",
     "1f422",
     "1f425",
@@ -38,6 +30,12 @@ bundled![
     "1f331",
 ];
 
+/// 目録を読んだ書庫。複製しても、中身と目録は共有される。
+static ARCHIVE: LazyLock<ZipArchive<Cursor<&'static [u8]>>> = LazyLock::new(|| {
+    let bytes: &[u8] = include_bytes!("../../assets/lottie/noto.zip");
+    ZipArchive::new(Cursor::new(bytes)).expect("the bundled archive is readable")
+});
+
 /// 一覧の 1 件。
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
@@ -45,53 +43,33 @@ pub struct Entry {
     pub name: String,
 }
 
-/// 配布元の一覧を読む。
-pub fn catalog() -> Result<Vec<Entry>, String> {
-    parse_catalog(&get(CATALOG)?)
-}
-
-fn parse_catalog(json: &str) -> Result<Vec<Entry>, String> {
-    let root: serde_json::Value = serde_json::from_str(json).map_err(|e| e.to_string())?;
-    let icons = root["icons"].as_array().ok_or("the catalog has no icons")?;
-    Ok(icons
-        .iter()
-        .filter_map(|icon| {
-            let code = icon["codepoint"].as_str()?;
-            // URL に入れるので、コードポイントの形のものだけを使う
-            let valid = |c: char| c.is_ascii_hexdigit() || c == '_';
-            if code.is_empty() || !code.chars().all(valid) {
-                return None;
-            }
-            let name = icon["tags"][0].as_str().unwrap_or(code);
-            Some(Entry {
-                code: code.to_owned(),
-                name: name.trim_matches(':').to_owned(),
-            })
+/// 全件の一覧。
+pub fn catalog() -> Vec<Entry> {
+    let index = read("index.tsv").expect("the bundled archive has an index");
+    index
+        .lines()
+        .filter_map(|line| line.split_once('\t'))
+        .map(|(code, name)| Entry {
+            code: code.to_owned(),
+            name: name.to_owned(),
         })
-        .collect())
+        .collect()
 }
 
-/// `code` の絵文字を読む。
+/// `code` の絵文字を読む。展開と読み込みに数ミリ秒かかるので、バックグラウンドスレッドで呼ぶ。
 pub fn load(code: &str) -> Result<Arc<Animation>, String> {
-    let bundled = BUNDLED.iter().find(|(c, _)| *c == code);
-    let anim = match bundled {
-        Some((_, json)) => Animation::from_json(json),
-        None => Animation::from_json(&get(&format!("{FILES}/{code}/lottie.json"))?),
-    };
-    anim.map(Arc::new).map_err(|e| e.to_string())
+    let json = read(&format!("{code}.json"))?;
+    Animation::from_json(&json)
+        .map(Arc::new)
+        .map_err(|e| e.to_string())
 }
 
-fn get(url: &str) -> Result<String, String> {
-    let response = net::http(&net::Request {
-        method: "GET".into(),
-        url: url.into(),
-        headers: Vec::new(),
-        body: Vec::new(),
-    })?;
-    if response.status != 200 {
-        return Err(format!("HTTP {}", response.status));
-    }
-    String::from_utf8(response.body).map_err(|e| e.to_string())
+fn read(name: &str) -> Result<String, String> {
+    let mut archive = ARCHIVE.clone();
+    let mut file = archive.by_name(name).map_err(|e| e.to_string())?;
+    let mut text = String::new();
+    file.read_to_string(&mut text).map_err(|e| e.to_string())?;
+    Ok(text)
 }
 
 #[cfg(test)]
@@ -99,8 +77,8 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_bundled_file_loads_and_draws() {
-        for (code, _) in BUNDLED {
+    fn every_default_draws_something() {
+        for code in DEFAULTS {
             let anim = load(code).unwrap_or_else(|e| panic!("{code}: {e}"));
             // 途中のどこかでは、必ず何かが見える
             let seen = (0..8).any(|n| {
@@ -112,15 +90,15 @@ mod tests {
         }
     }
 
+    /// 一覧の全件が書庫にあり、対応していない機能を使う 3 件のほかは読める。
     #[test]
-    fn the_catalog_keeps_only_code_points() {
-        let json = r#"{"icons":[
-            {"codepoint":"1f416","tags":[":pig:"]},
-            {"codepoint":"2744_fe0f","tags":[]},
-            {"codepoint":"../x","tags":[":bad:"]}]}"#;
-        let entries = parse_catalog(json).unwrap();
-        let names: Vec<_> = entries.iter().map(|e| (&*e.code, &*e.name)).collect();
-        assert_eq!(names, [("1f416", "pig"), ("2744_fe0f", "2744_fe0f")]);
-        assert!(parse_catalog("{}").is_err());
+    fn the_whole_catalog_loads_except_known_gaps() {
+        let entries = catalog();
+        assert_eq!(entries.len(), 879);
+        let failed: Vec<_> = (entries.iter())
+            .filter(|e| load(&e.code).is_err())
+            .map(|e| e.code.as_str())
+            .collect();
+        assert_eq!(failed, ["1f4bb", "1f48e", "1f48d"]);
     }
 }

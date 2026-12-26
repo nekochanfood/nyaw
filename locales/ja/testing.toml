@@ -240,7 +240,6 @@ catalog = "すべての絵文字"
 catalog_title = "すべての絵文字（追加済み: {count}個）"
 clear = "すべて消去"
 status = "{count}個 / {fps} fps / 描画 {ms} ms"
-failed = "一覧を読み込めませんでした: {reason}"
 
 [testing.locale]
 title = "ローカライズ"
