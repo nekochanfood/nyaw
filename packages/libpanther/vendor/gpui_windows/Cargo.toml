@@ -6,6 +6,7 @@
 # - ウィンドウの描画スケールを `with_render_scale` で変更可能にする（パネル LOD 用。従来の DPI 偽装を廃止）。
 # - GPUI 以外のウィンドウ（novr エミュレーター）宛ての WM_KEYDOWN を、ショートカット問い合わせで消費しない。
 # - `Scene` のグループ（vendor/gpui の `opacity_group`）を、別の描画先に描いてから合成する。
+# - ウィンドウを閉じたとき、DirectManipulation のビューポートを必ず手放す（閉じるたびに受け口とビューポートが残っていた）。
 # Zed を更新する際は、新リビジョンを複製し直して PANTHER: の箇所を再適用する。
 [package]
 name = "gpui_windows"
