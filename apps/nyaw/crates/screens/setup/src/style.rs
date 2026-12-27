@@ -1,4 +1,4 @@
-//! スタイル選択用の縮図。選んだ配色で Lottie を組み、開閉の間だけコマを更新する。
+//! スタイル選択用の縮図。選んだ配色で Lottie を組み、開閉の間だけフレームを更新する。
 use design::{
     Theme, drive,
     lottie::{Animation, to_image},
@@ -221,7 +221,7 @@ fn animation(style: DashboardStyle, theme: Theme) -> Animation {
             }
             face.push(shape(0x000000ff, 0., 0., 108., 108., 54., 0.));
             layers.push(layer(face, origin, None));
-            // compose/ring.rs と同じ弦長と時計回りの順序。文字盤の直径は 300 → 108。
+            // compose/ring.rs と同じ弦長と時計回りの順序。文字盤の直径は300から108に縮小する。
             let step = 2. * (62_f32 / 378.).asin();
             for i in 0..6 {
                 let angle = if i < 3 {
