@@ -121,6 +121,7 @@ impl Overlay {
             p.opacity = 0.0;
         }
         store(&mut p.surface);
+        p.drawn_width = None;
         let sent = Self::try_present(vr, p, true);
         if entering && !p.hidden {
             // 初回の GPU 転送が終わってから時計を始める。
@@ -159,7 +160,7 @@ impl Overlay {
             return Ok(());
         }
         if p.pointer.is_none() {
-            p.surface.set_width(vr, p.displayed_size().x);
+            p.surface.set_width(vr, p.overlay_width());
         }
         if p.closed && p.opacity == 0.0 {
             p.surface.release(vr);
@@ -297,7 +298,7 @@ impl Overlay {
                 && self.hands[&c.hand].scaling.is_some()
             {
                 let p = &self.panels[id];
-                p.surface.set_width(vr, p.displayed_size().x);
+                p.surface.set_width(vr, p.overlay_width());
             }
         }
         // 見えなくなった手（電源が切れた・novr のマウスが画面の外へ出た）は、指していたパネルから離れる。

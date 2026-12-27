@@ -62,7 +62,7 @@ impl Overlay {
                 // レーザーの太さは生成時に固定。ポインター・ツールチップの幅は毎 tick `size` から算出。
                 Some((_, Pointer::Laser)) => p.surface.set_height(vr, p.size.y),
                 Some(_) => {}
-                None => p.surface.set_width(vr, p.displayed_size().x),
+                None => p.surface.set_width(vr, p.overlay_width()),
             }
         }
         // グラブ中なら基準から見たパネル位置も同率で変更（リリース時のジャンプを防止）。
