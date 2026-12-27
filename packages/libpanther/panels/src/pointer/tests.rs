@@ -292,9 +292,11 @@ fn touch_taps_or_swipes() {
         },
         PointerMode::Mouse,
     );
-    let [PlatformInput::ScrollWheel(e)] = &swipe[..] else {
+    let [PlatformInput::ScrollWheel(e), PlatformInput::MouseMove(m)] = &swipe[..] else {
         panic!("{swipe:?}")
     };
+    assert_eq!(m.position, Point::new(px(10.0), px(40.0)), "hover follows");
+    assert_eq!(m.pressed_button, None);
     assert_eq!(e.delta.pixel_delta(px(1.0)), Point::new(px(0.0), px(30.0)));
     assert_eq!(e.touch_phase, TouchPhase::Started);
     assert_eq!(
@@ -313,20 +315,52 @@ fn touch_taps_or_swipes() {
     );
     assert!(!b.pressed);
     // 解放後も慣性で同方向に滑り続け、徐々に減速して停止する。
-    let Some(PlatformInput::ScrollWheel(first)) = b.momentum() else {
-        panic!("no momentum")
+    // 止まったままの手でも、毎回この手の位置へ戻す。
+    let mut glide = || {
+        assert!(b.sliding());
+        let out = b.momentum();
+        match &out[..] {
+            [] => None,
+            [PlatformInput::ScrollWheel(e), PlatformInput::MouseMove(m)] => {
+                assert_eq!(e.position, Point::new(px(10.0), px(10.0)));
+                assert_eq!(m.position, Point::new(px(10.0), px(40.0)));
+                Some(e.clone())
+            }
+            _ => panic!("{out:?}"),
+        }
     };
+    let first = glide().expect("no momentum");
     let dy = |e: &ScrollWheelEvent| f32::from(e.delta.pixel_delta(px(1.0)).y);
     assert!(dy(&first) > 0.0);
     let mut last = dy(&first);
     let mut frames = 0;
-    while let Some(PlatformInput::ScrollWheel(e)) = b.momentum() {
+    while let Some(e) = glide() {
         assert!(dy(&e) < last);
         last = dy(&e);
         frames += 1;
     }
     assert!(frames > 10, "does not stop immediately ({frames})");
-    assert!(b.momentum().is_none());
+    assert!(!b.sliding() && b.momentum().is_empty());
+}
+
+/// 慣性で滑っている間にパネルから外れたら、押下位置にホバーを残さない。
+#[test]
+fn momentum_after_leaving_keeps_the_mouse_outside() {
+    let touch = PointerMode::Touch;
+    let mut b = PointerBridge::default();
+    let (from, to) = (Vec2::new(10.0, 10.0), Vec2::new(10.0, 90.0));
+    b.translate(PointerEvent::Down { pos: from }, touch);
+    b.translate(PointerEvent::Move { pos: to }, touch);
+    b.translate(PointerEvent::Up { pos: to }, touch);
+    b.translate(PointerEvent::Leave, touch);
+    let out = b.momentum();
+    assert!(
+        matches!(
+            &out[..],
+            [PlatformInput::ScrollWheel(_), PlatformInput::MouseExited(_)]
+        ),
+        "{out:?}"
+    );
 }
 
 #[test]
@@ -378,7 +412,7 @@ fn touch_long_press_becomes_mouse_press_for_drag() {
         touch,
     );
     assert!(matches!(up[..], [PlatformInput::MouseUp(_)]), "{up:?}");
-    assert!(b.momentum().is_none(), "drag has no momentum");
+    assert!(b.momentum().is_empty(), "drag has no momentum");
 }
 
 #[test]

@@ -103,10 +103,9 @@ impl PointerBridge {
                     }
                     let delta = pos - last;
                     t.velocity = t.velocity * 0.5 + delta * 0.5;
-                    self.pos = pos;
-                    self.sent = Some(t.start);
+                    self.sent = Some(pos);
                     // コンテンツが指に追従する方向（下方移動で上方スクロール）。スクロール対象位置は押下位置に固定する。
-                    return vec![PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    let scroll = PlatformInput::ScrollWheel(ScrollWheelEvent {
                         position: t.start,
                         delta: ScrollDelta::Pixels(pos - last),
                         modifiers: Default::default(),
@@ -116,7 +115,8 @@ impl PointerBridge {
                         } else {
                             TouchPhase::Started
                         },
-                    })];
+                    });
+                    return self.scrolled(scroll);
                 }
                 PointerEvent::Up { .. } if t.held => {
                     self.touch = None;
@@ -127,14 +127,13 @@ impl PointerBridge {
                     if t.swiping {
                         // 解放後も慣性で滑り続ける（フレームごとの momentum）。GPUI のマウスカーソルは解放位置に移動する。
                         self.momentum = Some((t.start, t.velocity));
-                        let mut out = vec![PlatformInput::ScrollWheel(ScrollWheelEvent {
+                        self.sent = Some(at(pos));
+                        return self.scrolled(PlatformInput::ScrollWheel(ScrollWheelEvent {
                             position: t.start,
                             delta: ScrollDelta::Pixels(Point::default()),
                             modifiers: Default::default(),
                             touch_phase: TouchPhase::Ended,
-                        })];
-                        out.extend(self.mouse(PointerEvent::Move { pos }));
-                        return out;
+                        }));
                     }
                     // タップ: 押下→解放のシーケンスを送出する。
                     let mut out = self.mouse(PointerEvent::Move { pos });
@@ -199,21 +198,45 @@ impl PointerBridge {
         self.touch.as_ref().is_some_and(|t| t.held)
     }
 
-    /// スワイプ解放後の慣性スクロールの1フレーム分を返す。慣性が停止していれば `None`。フレームごとに1回呼び出す。
-    pub fn momentum(&mut self) -> Option<PlatformInput> {
-        let (position, v) = self.momentum.as_mut()?;
+    /// スワイプ中、または解放後の慣性で滑っている。
+    pub fn sliding(&self) -> bool {
+        self.momentum.is_some() || self.touch.as_ref().is_some_and(|t| t.swiping)
+    }
+
+    /// スワイプ解放後の慣性スクロールの1フレーム分を返す。慣性が停止していれば空。フレームごとに1回呼び出す。
+    pub fn momentum(&mut self) -> Vec<PlatformInput> {
+        let Some((position, v)) = &mut self.momentum else {
+            return Vec::new();
+        };
         *v *= FRICTION;
         if f32::from(v.x).hypot(f32::from(v.y)) < MOMENTUM_STOP {
             self.momentum = None;
-            return None;
+            return Vec::new();
         }
-        Some(PlatformInput::ScrollWheel(ScrollWheelEvent {
+        let scroll = PlatformInput::ScrollWheel(ScrollWheelEvent {
             position: *position,
             delta: ScrollDelta::Pixels(*v),
             modifiers: Default::default(),
             // 指を離した後の惰性スクロール（指のスライド操作そのものではない）。
             touch_phase: TouchPhase::Ended,
-        }))
+        });
+        self.scrolled(scroll)
+    }
+
+    /// 押下位置に宛てたスクロールの後に、GPUI のマウスをこの手の実際の位置へ戻す（パネルから外れていれば退出させる）。
+    /// GPUI はスクロールの宛先をマウスの位置としても記録するため、戻さないと押下位置の要素がホバーされたままになる。
+    fn scrolled(&mut self, scroll: PlatformInput) -> Vec<PlatformInput> {
+        let mut out = vec![scroll];
+        out.extend(match self.sent {
+            Some(p) => {
+                self.rehover = true;
+                self.mouse(PointerEvent::Move {
+                    pos: Vec2::new(p.x.into(), p.y.into()),
+                })
+            }
+            None => self.mouse(PointerEvent::Leave),
+        });
+        out
     }
 
     /// マウスイベントとして変換する。
@@ -343,7 +366,14 @@ pub fn dispatch_input(
         cx.default_global::<Tooltips>()
             .0
             .retain(|&(window, hand), _| window != id || hand != source);
-        requests::cue::begin_hover(window, source, cx);
+        // スライド中は内容の方が動く。指している要素が入れ替わるたびにホバー音を鳴らさないよう、進入として数えない。
+        if !cx
+            .default_global::<PanelControl>()
+            .sliding
+            .contains(&(panel, hand))
+        {
+            requests::cue::begin_hover(window, source, cx);
+        }
     }
     let moved = matches!(
         input,
@@ -386,9 +416,15 @@ pub fn sync_press(bridges: &mut HashMap<(PanelId, Hand), PointerBridge>, cx: &mu
     }
 }
 
-/// タッチの長押しを待ち終えた手を、変換（[`pump`]）のあと配送の前に写す。本番と `testkit` で共通。
+/// タッチの長押しを待ち終えた手とスライド中の手を、変換（[`pump`]）のあと配送の前に写す。本番と `testkit` で共通。
 pub fn sync_held(bridges: &HashMap<(PanelId, Hand), PointerBridge>, cx: &mut App) {
-    cx.default_global::<PanelControl>().held = bridges
+    let ctl = cx.default_global::<PanelControl>();
+    ctl.sliding = bridges
+        .iter()
+        .filter(|(_, b)| b.sliding())
+        .map(|(&key, _)| key)
+        .collect();
+    ctl.held = bridges
         .iter()
         // 長押しを待たない要素（スライダーなど）で押した手は、待ち終えたのではない。
         .filter(|(_, b)| b.held() && !b.immediate)

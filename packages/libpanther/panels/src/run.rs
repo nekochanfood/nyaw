@@ -109,9 +109,7 @@ pub fn pump<B: VrBackend>(
             *b = PointerBridge::default();
             continue;
         }
-        if let Some(input) = b.momentum() {
-            gpui.push((panel, hand, input));
-        }
+        gpui.extend(b.momentum().into_iter().map(|input| (panel, hand, input)));
     }
     gpui
 }

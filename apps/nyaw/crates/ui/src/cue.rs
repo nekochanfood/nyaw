@@ -265,5 +265,17 @@ mod tests {
         );
         assert_eq!(hovers(cx, inner + point(px(4.0), px(0.0))), 0);
         assert_eq!(hovers(cx, body), 1, "カード背景へ復帰");
+        // スワイプや慣性で要素の方が動いてきても鳴らさず、止まった後の移動で進入として数える。
+        let sliding = |cx: &mut gpui::VisualTestContext, on: bool| {
+            cx.update(|_, cx| {
+                let hands = &mut cx.default_global::<PanelControl>().sliding;
+                hands.clear();
+                hands.extend(on.then_some((0, kernel::vr::Hand::Right)));
+            })
+        };
+        sliding(cx, true);
+        assert_eq!(hovers(cx, inner), 0, "スライド中");
+        sliding(cx, false);
+        assert_eq!(hovers(cx, inner), 1, "スライド後");
     }
 }

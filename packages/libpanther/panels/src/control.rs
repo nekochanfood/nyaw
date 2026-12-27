@@ -90,6 +90,9 @@ pub struct PanelControl {
     /// タッチの長押しを待ち終えて、マウスの押下になっている手。変換（[`pump`]）のあとに [`sync_held`] が書き、入力の配送
     /// （[`dispatch_input`]）が [`requests::press::Held`] に写す。
     pub held: std::collections::HashSet<(PanelId, Hand)>,
+    /// スワイプ中か慣性で滑っている手（[`PointerBridge::sliding`]）。[`sync_held`] が書き、入力の配送（[`dispatch_input`]）が
+    /// ホバー音を抑えるために読む。
+    pub sliding: std::collections::HashSet<(PanelId, Hand)>,
     /// 手ごとのツールチップ文字列（ポイント先の要素が [`requests::tooltip::Tooltips`] に設定した内容）と、
     /// カーソルに対する表示位置（上下）。フレームループが [`sync_tooltips`] で書き込み、ツールチップパネルが描画する。
     pub tooltip: HashMap<Hand, gpui::SharedString>,
