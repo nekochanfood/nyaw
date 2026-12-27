@@ -10,8 +10,7 @@ use kernel::{
     desktop::{self, MonitorCapture},
 };
 use preferences::{
-    DASHBOARD_DISTANCE_RANGE, DASHBOARD_HEIGHT_RANGE, DashboardStyle, NotificationAnchor,
-    Preference,
+    DASHBOARD_DISTANCE_RANGE, DASHBOARD_HEIGHT_RANGE, NotificationAnchor, Preference,
 };
 use ui::prefs::{StepRow, percent};
 
@@ -35,29 +34,7 @@ pub(crate) fn page(
     let now = ui::settings(cx);
     let saved = preferences::get(cx);
     // スタイル: 正面にバーを出す（イマーシブ）か、手首の周りにボタンを出す（コンパクト）か。
-    let style = s.select(
-        theme,
-        window,
-        cx,
-        "setting-dashboard-style",
-        &design::icons::LAYOUT,
-        i18n::t(cx, "settings.dashboard.style"),
-        saved.dashboard_style,
-        DashboardStyle::ALL
-            .map(|style| {
-                let (id, key) = match style {
-                    DashboardStyle::Immersive => ("setting-style-immersive", "immersive"),
-                    DashboardStyle::Compact => ("setting-style-compact", "compact"),
-                };
-                (
-                    id,
-                    i18n::t(cx, &format!("settings.dashboard.styles.{key}")),
-                    style,
-                )
-            })
-            .to_vec(),
-        Preference::DashboardStyle,
-    );
+    let style = ui::prefs::dashboard_styles(window, cx);
     // ダッシュボード: 距離と高さ（頭部基準の相対値）、背景の暗さ。距離と高さは変更するとこの画面自体が移動するため、リリース時に確定する。
     let (distance, _) = StepRow {
         id: "setting-dashboard-distance",
@@ -179,10 +156,8 @@ pub(crate) fn page(
         components::group(theme, i18n::t(cx, key), components::list(theme, rows))
     };
     vec![
-        group(
-            "settings.category.dashboard",
-            vec![style, distance, height, dim],
-        ),
+        components::group(theme, i18n::t(cx, "settings.dashboard.style"), style),
+        group("settings.category.dashboard", vec![distance, height, dim]),
         group("settings.category.notifications", vec![anchor]),
         group("settings.category.graphics", vec![lod]),
         group("settings.category.mirroring", mirroring),

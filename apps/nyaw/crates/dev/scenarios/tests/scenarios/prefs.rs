@@ -7,8 +7,9 @@ use gpui::{Context, TestAppContext, px};
 use kernel::subsystems::keyboard::{Database, KeyboardType, Layout};
 use kernel::{PointerMode, Setting};
 use preferences::{
-    DASHBOARD_DISTANCE, DASHBOARD_DISTANCE_MAX, DASHBOARD_HEIGHT_MIN, KEYBOARD_SCALE_MAX,
-    TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeChoice, WristChoice, WristDesign, WristFace,
+    DASHBOARD_DISTANCE, DASHBOARD_DISTANCE_MAX, DASHBOARD_HEIGHT_MIN, DashboardStyle,
+    KEYBOARD_SCALE_MAX, TEXT_SCALE_MAX, TEXT_SCALE_MIN, ThemeChoice, WristChoice, WristDesign,
+    WristFace,
 };
 use settings::{Category, Page, Settings};
 use testkit::{Action, Driver, Vec2, VrKit, on_every_runtime};
@@ -641,9 +642,16 @@ const HEIGHT_SLIDER: (&str, &str) = (
 #[gpui::test]
 fn dashboard_distance_and_height_apply_on_release(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
-    // The dashboard rows are a group of the display category.
+    // The dashboard rows are a group of the display category, below the style (the same part as in the setup wizard).
     kit.click("settings-display");
     assert_eq!(at(&mut kit), (Category::Display, vec![]));
+    for (id, style) in [
+        ("setting-style-compact", DashboardStyle::Compact),
+        ("setting-style-immersive", DashboardStyle::Immersive),
+    ] {
+        kit.click(id);
+        assert_eq!(kit.app(|cx| preferences::get(cx)).dashboard_style, style);
+    }
     let s = kit.app(|cx| preferences::get(cx));
     assert_eq!(
         (s.dashboard_distance, s.dashboard_height),

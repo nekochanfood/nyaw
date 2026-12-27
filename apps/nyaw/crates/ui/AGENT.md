@@ -134,7 +134,8 @@ ui::install(cx); // フレームループを使わずに nyaw の動作を差し
 設定画面とセットアップウィザードで共通利用される UI パーツ群。
 
 - **刻みのある設定の行 (`prefs::StepRow`)**: 設定のスライダー行。範囲と刻みは、設定を丸める側と同じ `Range` を使う。`live` は刻みの境界を越えるたびに、`on_release` は離したときに設定を変える。
-- **テーマの一覧 (`prefs::themes`)**: 重なった 2 枚の窓の見本と名前のタイルを、3 列（文字が大きいときは 2 列）に並べる。タイルのセレクターは `setting-theme-<設定の値>`。並べるテーマは呼び出し側が渡し、組み込みの 3 つは `prefs::built_in_themes` で得る。
+- **テーマの一覧 (`prefs::themes`)**: 重なった 2 枚の窓の見本を図にした選択肢（`components::choice`）を、3 列（文字が大きいとき、プラグインのテーマは 2 列）に並べる。選択肢のセレクターは `setting-theme-<設定の値>`。並べるテーマは呼び出し側が渡し、組み込みの 3 つは `prefs::built_in_themes` で得る。
+- **ダッシュボードのスタイル (`prefs::dashboard_styles`)**: イマーシブ（`setting-style-immersive`）とコンパクト（`setting-style-compact`）の選択肢（`components::choice`）。図の縮図（`prefs/style.rs`）は今のテーマの配色で、設定画面と操作バー、またはクロノメーターと上下 3 個ずつのボタンを描く。操作バーのボタンは常に表示し、設定画面の開閉に合わせて強調色を切り替える。初めは両方の縮図を同期し、押すとその縮図だけを閉じ始めから繰り返し再生する。もう一方は開いた状態で止める。ばねの応答を Lottie のキーフレームにして 4 秒周期で開閉し、動きを減らすときは開いた状態で止める。
 - **テーマカラー (`prefs::personal_colors`)**: アクセントカラーのパレット。今のテーマがパーソナルカラーを使わなければ `None` を返し、画面は見出しごと出さない。カラー作成ダイアログ（`prefs::ColorDialog`）の表示とカスタムカラー追加を内包する。
 - **文字盤設定 (`prefs::watch_faces`)**: 腕時計パネルの文字盤カルーセル。種類別絞り込みとデザイン選択を提供する。
 - **アクセシビリティ設定 (`prefs::accessibility`)**: テキストサイズ（`setting-text-size`）、UI スケール（`setting-ui-scale`）、明るさ（`setting-brightness`。押すと明るさのダイアログ `prefs::BrightnessDialog` を子パネルで開く）、太字切り替え（`setting-bold-text`）、動きを減らす切り替え（`setting-reduce-motion`）のスライダー・スイッチおよびプレビュー表示。

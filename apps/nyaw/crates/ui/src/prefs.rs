@@ -1,6 +1,9 @@
 //! 設定の部品: 設定画面とセットアップウィザードが共有する、全体設定（[`Setting`]）選択用の UI 部品（[`themes`] / [`personal_colors`] /
-//! [`watch_faces`] / [`accessibility`]（明るさの調整ダイアログ [`BrightnessDialog`] を含む） / [`keyboard_preview`]）。現在の設定を表示し、選択時に即座に反映する。背景（`background`）上に配置する。開閉等の小状態は呼び出し側が
+//! [`dashboard_styles`] / [`watch_faces`] / [`accessibility`]（明るさの調整ダイアログ [`BrightnessDialog`] を含む） / [`keyboard_preview`]）。現在の設定を表示し、選択時に即座に反映する。背景（`background`）上に配置する。開閉等の小状態は呼び出し側が
 //! 保持し、変更時は `set` で受け取る（ビューの型を問わない）。詳細は `crates/ui/AGENT.md` の「設定の部品」を参照。
+
+mod style;
+pub use style::dashboard_styles;
 
 use std::cell::Cell;
 
@@ -97,6 +100,10 @@ pub fn themes(items: impl IntoIterator<Item = ThemeItem>, cx: &App) -> Div {
     let theme = Theme::current(cx);
     let now = preferences::get(cx);
     let current = now.personal_color.map_or(Accent::DEFAULT, accent);
+    let items: Vec<ThemeItem> = items.into_iter().collect();
+    // 名前が収まるよう、文字が大きいときは列を減らす。組み込みのテーマは名前が短いので減らさない（ウィザードの1画面に収める）。
+    let short = items.iter().all(|item| built_in(item.choice).is_some());
+    let columns = if now.text_scale > 1.1 && !short { 2 } else { 3 };
     let tiles = items.into_iter().map(|item| {
         let choice = item.choice;
         let id = format!("setting-theme-{}", choice.key());
@@ -104,7 +111,7 @@ pub fn themes(items: impl IntoIterator<Item = ThemeItem>, cx: &App) -> Div {
         components::theme_tile(&theme, id, &shown, item.name, choice == now.theme)
             .on_click(move |_, _, cx| preferences::set(Preference::Theme(choice), cx))
     });
-    components::theme_grid(tiles, now.text_scale)
+    components::choice_grid(&theme, columns, tiles)
 }
 
 /// パーソナルカラー: 履歴（`accent-<名前>`）と、カスタムカラー作成（`accent-custom`）。カラー作成ダイアログは `panel` の

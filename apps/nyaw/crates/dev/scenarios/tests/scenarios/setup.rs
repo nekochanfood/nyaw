@@ -2,7 +2,7 @@ use gpui::{TestAppContext, px};
 use kernel::{DominantHand, PanelCommand};
 use preferences::{Language, TEXT_SCALE_MAX, ThemeChoice, WristDesign};
 use setup::{SetupWizard, Step};
-use testing::{BACKGROUND, SetupWizardSpawn, Testing};
+use testing::{BACKGROUND, DIALOG_BG, SetupWizardSpawn, Testing};
 use testkit::{Action, Button, Driver, NoVrKit, Vec2, VrKit};
 
 /// The style page: choosing a style applies at once, and immersive is the default. Basic clicks, so it runs on every
@@ -17,9 +17,9 @@ fn choosing_a_dashboard_style(kit: &mut impl Driver<SetupWizard>) {
     assert_eq!(kit.read(|v| v.step()), Step::Style);
     let style = |kit: &mut _| Driver::app(kit, |cx| preferences::get(cx)).dashboard_style;
     assert_eq!(style(kit), preferences::DashboardStyle::Immersive);
-    kit.click("setup-style-compact");
+    kit.click("setting-style-compact");
     assert_eq!(style(kit), preferences::DashboardStyle::Compact);
-    kit.click("setup-style-immersive");
+    kit.click("setting-style-immersive");
     assert_eq!(style(kit), preferences::DashboardStyle::Immersive);
 }
 testkit::on_every_runtime!(
@@ -304,10 +304,10 @@ fn wizard_panel_is_the_backdrop_with_the_parts_in_their_own_colors(cx: &mut Test
         .click("setup-next")
         .click("setup-next");
     assert_eq!(kit.read(|v| v.step()), Step::Appearance);
-    // An unselected theme has no ground of its own: the panel's backdrop shows around its graphic.
+    // The themes share one card on the backdrop. Each has no ground of its own: the card shows around its graphic.
     let tile = kit.bounds("setting-theme-light");
     let corner = Vec2::new(f32::from(tile.left()) + 4.0, f32::from(tile.center().y));
-    assert_eq!(kit.vr_color_at_px(corner), BACKGROUND);
+    assert_eq!(kit.vr_color_at_px(corner), DIALOG_BG);
     // The watch faces too: around them is the panel's backdrop.
     kit.click("setup-next");
     let faces = kit.bounds("watch-faces");

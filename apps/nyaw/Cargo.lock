@@ -6357,7 +6357,6 @@ dependencies = [
  "i18n",
  "kernel",
  "preferences",
- "serde_json",
  "ui",
 ]
 
@@ -7304,6 +7303,7 @@ dependencies = [
  "panels",
  "preferences",
  "profiler",
+ "serde_json",
  "toml 1.2.0+spec-1.1.0",
  "virtual_keyboard",
 ]

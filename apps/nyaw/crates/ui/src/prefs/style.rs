@@ -1,10 +1,11 @@
-//! スタイル選択用の縮図。選んだ配色で Lottie を組み、開閉の間だけフレームを更新する。
+//! ダッシュボードのスタイルの選択（[`dashboard_styles`]）と、その図にする縮図。縮図は今の配色で Lottie を組み、開閉の間だけ
+//! フレームを更新する。
 use design::{
-    Theme, drive,
+    Theme, components, drive,
     lottie::{Animation, to_image},
 };
 use gpui::{App, Div, SpringConfig, SpringState, Window, div, img, prelude::*, px};
-use preferences::DashboardStyle;
+use preferences::{DashboardStyle, Preference};
 use serde_json::{Value, json};
 use std::time::{Duration, Instant};
 
@@ -16,21 +17,53 @@ const CLOSE: u32 = 108;
 const OPEN: u32 = 138;
 const REST: u32 = 192;
 
+/// ダッシュボードのスタイルの選択（`setting-style-immersive` / `setting-style-compact`）。押すとすぐに切り替わり、押したほうの
+/// 縮図だけを繰り返し再生する。
+pub fn dashboard_styles(window: &mut Window, cx: &mut App) -> Div {
+    let theme = Theme::current(cx);
+    let now = preferences::get(cx).dashboard_style;
+    let playback = window.use_keyed_state("setting-style-playback", cx, |_, _| Playback::new());
+    let choices = DashboardStyle::ALL.map(|style| {
+        let (id, label) = match style {
+            DashboardStyle::Immersive => (
+                "setting-style-immersive",
+                "settings.dashboard.styles.immersive",
+            ),
+            DashboardStyle::Compact => {
+                ("setting-style-compact", "settings.dashboard.styles.compact")
+            }
+        };
+        let graphic = preview(style, *playback.read(cx), theme, window, cx);
+        let playback = playback.clone();
+        components::choice(&theme, id, now == style, graphic, i18n::t(cx, label)).on_click(
+            move |_, window, cx| {
+                preferences::set(Preference::DashboardStyle(style), cx);
+                playback.update(cx, |p, cx| {
+                    p.replay(style, drive::now());
+                    cx.notify();
+                });
+                window.refresh();
+            },
+        )
+    });
+    components::choice_grid(&theme, 2, choices)
+}
+
 #[derive(Clone, Copy)]
-pub(super) struct Playback {
+struct Playback {
     start: Instant,
     selected: Option<DashboardStyle>,
 }
 
 impl Playback {
-    pub(super) fn new() -> Self {
+    fn new() -> Self {
         Self {
             start: drive::now(),
             selected: None,
         }
     }
 
-    pub(super) fn replay(&mut self, style: DashboardStyle, now: Instant) {
+    fn replay(&mut self, style: DashboardStyle, now: Instant) {
         self.selected = Some(style);
         self.start = now - Duration::from_secs_f64(CLOSE as f64 / FPS as f64);
     }
@@ -43,7 +76,7 @@ impl Playback {
     }
 }
 
-pub(super) fn preview(
+fn preview(
     style: DashboardStyle,
     playback: Playback,
     theme: Theme,
@@ -56,11 +89,16 @@ pub(super) fn preview(
     };
     let state = window.use_keyed_state(id, cx, |_, _| {
         (
+            theme,
             animation(style, theme),
             None::<((u32, f32), std::sync::Arc<gpui::RenderImage>)>,
         )
     });
-    let image = state.update(cx, |(anim, last), cx| {
+    let image = state.update(cx, |(drawn, anim, last), cx| {
+        // 表示したままテーマが変わったら、新しい配色で再生成する。
+        if *drawn != theme {
+            (*drawn, *anim, *last) = (theme, animation(style, theme), None);
+        }
         let mut frame = 0;
         if drive::animated(cx)
             && let Some(start) = playback.start_for(style)
@@ -240,7 +278,7 @@ fn animation(style: DashboardStyle, theme: Theme) -> Animation {
         }
     }
     let source = json!({"v":"5.12.2","w":W,"h":H,"fr":FPS,"ip":0,"op":LOOP,"layers":layers});
-    Animation::from_json(&source.to_string()).expect("setup style Lottie")
+    Animation::from_json(&source.to_string()).expect("dashboard style Lottie")
 }
 
 #[cfg(test)]

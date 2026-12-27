@@ -242,6 +242,8 @@ pub struct Button {
     tooltip: Option<SharedString>,
     /// 無効状態（[`disabled_button`]）。押下時の効果音も抑制する。
     disabled: bool,
+    /// ホバー・押下の色を、ボタンの背景の代わりに付ける丸（[`choice`]）。子要素の最後に置く。
+    mark: Option<ChoiceMark>,
 }
 
 impl Button {
@@ -478,6 +480,7 @@ fn base_button(theme: &Theme, id: SharedString, variant: Variant) -> Button {
         background_opacity: 1.0,
         tooltip: None,
         disabled: false,
+        mark: None,
     }
 }
 
@@ -660,13 +663,18 @@ impl RenderOnce for Button {
                 .size_full(),
             )
         });
+        let base = match self.mark {
+            Some(mark) => {
+                let mark = mark.view(format!("{id}-mark"), color, p.pressed, window, cx);
+                self.base.child(mark)
+            }
+            None => self.base.bg(background),
+        };
         // 案内が強調するボタンなら、範囲を書き込む（`spot`）。
         let spot = crate::spot::mark(id.clone(), px(corners[0]), cx);
         // GPUI の on_hover はウィンドウにつき一つのため、マウス移動ごとに要求を更新する。
         let (move_id, move_tip, move_owner) = (id.clone(), tip.clone(), owner.clone());
-        self.base
-            .bg(background)
-            .text_color(ink)
+        base.text_color(ink)
             .children(wave)
             .children(spot)
             .on_mouse_move(move |_, w, cx| {
@@ -1317,65 +1325,100 @@ pub fn tile(theme: &Theme, id: impl Into<SharedString>) -> Button {
     b
 }
 
-/// 選択カード（[`choice`]）の選択時の枠線太さと、右上チェックバッジの直径（px）。
-const CHOICE_RING: f32 = 3.0;
-const CHOICE_BADGE: f32 = 24.0;
+/// 選択肢（[`choice`]）の下に付ける、選択中かどうかの丸の直径（px）。
+const CHOICE_MARK: f32 = 24.0;
 
-/// 選択カード: 複数の中から1つ選ぶ、プレビューや画像を載せたカード（背景上に配置。[`tile`] と同様カード色で、ホバー・押下で変化）。
-/// 選択中のカードはアクセント色の枠で囲み、右上にチェックバッジを表示する（色の差異のみに依存しない）。
-/// コンテンツ `content` は中央に配置する（バッジは上に重ねるため、ここで受け取る）。高さはコンテンツに合わせ、幅は呼び出し側が追加する。
+/// 選択肢（[`choice`]）の、選択中かどうかの丸。選ぶとアクセント色の円が中央から広がってチェックが現れ、外すと縮んで消える。
+struct ChoiceMark {
+    theme: Theme,
+    selected: bool,
+}
+
+impl ChoiceMark {
+    /// `hover` はボタンのホバー・押下の色（不透明度がホバーの進み具合）。
+    fn view(self, id: String, hover: u32, pressed: bool, window: &mut Window, cx: &mut App) -> Div {
+        use crate::animation::{Motion as Kind, Transition};
+        let Self { theme, selected } = self;
+        let now = crate::drive::now();
+        let animated = crate::drive::animated(cx);
+        let to = f32::from(u8::from(selected));
+        let state = window.use_keyed_state(SharedString::from(id), cx, |_, _| Transition::rest(to));
+        let kind = if selected { Kind::Pop } else { Kind::Exit };
+        state.update(cx, |t, _| t.go(to, kind, now, animated));
+        let (at, moving) = state.read(cx).at(now);
+        if moving {
+            keep_drawing(window, cx);
+        }
+        let circle = |size: f32| {
+            div()
+                .flex_none()
+                .size(px(size))
+                .rounded(px(radius::FULL))
+                .circular_corners()
+                .flex()
+                .items_center()
+                .justify_center()
+        };
+        let accent = if pressed {
+            theme.accent_solid_active
+        } else {
+            theme.accent_solid_hover
+        };
+        let accent = mix(theme.accent_solid, accent, (hover & 0xff) as f32 / 255.0);
+        // 広がるときは少し行き過ぎてから収まる。枠は、円に覆われるまでに消す。
+        let shown = at.clamp(0.0, 1.0);
+        circle(CHOICE_MARK)
+            .border_2()
+            .border_color(rgba(scale_alpha(theme.neutral_text_low, 1.0 - shown)))
+            .bg(rgba(scale_alpha(hover, 1.0 - shown)))
+            .when(at > 0.0, |d| {
+                let check = crate::icon(&crate::icons::CHECK)
+                    .weight(crate::Weight::Bold)
+                    .size(px(font_size::SM * at))
+                    .color(rgba(theme.on_accent));
+                d.child(circle(CHOICE_MARK * at).bg(rgba(accent)).child(check))
+            })
+    }
+}
+
+/// 選択肢: 複数の中から1つ選ぶときの1つ。図 `graphic`、名前、選択中かどうかの丸を縦に並べる。[`choice_grid`] のカードに
+/// 並べる前提で、背景は付けない。選択中の丸はアクセント色で塗ってチェックを入れ、ほかは枠だけにする（色の差異のみに依存しない）。
+/// 押せる範囲は全体だが、ホバー・押下で色が変わるのは丸だけで、波紋も出さない。名前は折り返さず、収まらなければ省略する。
 pub fn choice(
     theme: &Theme,
     id: impl Into<SharedString>,
     selected: bool,
-    content: impl IntoElement,
+    graphic: impl IntoElement,
+    label: impl Into<SharedString>,
 ) -> Button {
-    let mark = selected.then_some((theme.accent_solid, theme.on_accent));
-    choice_with(theme, id, mark, content)
-}
-
-/// [`choice`] の、選択中の枠とバッジの色を指定する版。`mark` は枠とバッジの色と、チェックの色（選択中でなければ `None`）。
-fn choice_with(
-    theme: &Theme,
-    id: impl Into<SharedString>,
-    mark: Option<(u32, u32)>,
-    content: impl IntoElement,
-) -> Button {
-    let mut b = base_button(theme, id.into(), Variant::Default);
-    (b.rest, b.hover, b.active) = (theme.card, theme.control_hover, theme.control_active);
-    let ring = mark.map_or(0, |(ring, _)| ring);
+    let mut b = base_button(theme, id.into(), Variant::Default)
+        .into_ghost(theme.control_hover, theme.control_active)
+        .no_ripple();
+    b.mark = Some(ChoiceMark {
+        theme: *theme,
+        selected,
+    });
     b.base = b
         .base
-        .relative()
         .h_auto()
         .flex_col()
         .gap(px(spacing::SM))
         .p(px(spacing::MD))
-        .rounded(px(radius::LG))
-        .border(px(CHOICE_RING))
-        .border_color(rgba(ring))
+        .rounded(px(radius::MD))
         .font_weight(FontWeight::NORMAL)
-        .child(content);
-    if let Some((ring, on_ring)) = mark {
-        let check = crate::icon(&crate::icons::CHECK)
-            .weight(crate::Weight::Bold)
-            .size(px(font_size::SM))
-            .color(rgba(on_ring));
-        b.base = b.base.child(
-            div()
-                .absolute()
-                .top(px(spacing::SM))
-                .right(px(spacing::SM))
-                .size(px(CHOICE_BADGE))
-                .rounded(px(radius::FULL))
-                .bg(rgba(ring))
-                .flex()
-                .items_center()
-                .justify_center()
-                .child(check),
-        );
-    }
+        .child(graphic)
+        .child(div().w_full().text_center().truncate().child(label.into()));
     b
+}
+
+/// 選択肢（[`choice`]）を1枚のカードに `columns` 列で並べる（幅は均等）。
+pub fn choice_grid(theme: &Theme, columns: u16, choices: impl IntoIterator<Item = Button>) -> Div {
+    card(theme)
+        .grid()
+        .grid_cols(columns)
+        .gap(px(spacing::SM))
+        .p(px(spacing::SM))
+        .children(choices.into_iter().map(|c| c.w_full()))
 }
 
 /// 背景上に配置するタイル（アプリ一覧のアプリ等）: [`tile`] と同様に縦配置だが、カード背景を敷かず、ホバー・押下時のみ
@@ -2130,7 +2173,7 @@ const PREVIEW_WINDOW: (f32, f32) = (176.0, 120.0);
 const PREVIEW_SHIFT: (f32, f32) = (96.0, 44.0);
 
 /// テーマのプレビュー（テキストなしの図示）: 重なった2枚のウィンドウ。手前のウィンドウにテキストを模した線とアクセント色のボタンを配置する。
-/// 背景は付けない。`k` は大きさの倍率。
+/// テーマの背景色の上に描くので、別のテーマのカードに置いても区別できる。`k` は大きさの倍率。
 ///
 /// 一覧には数十個が並び、ホバーやスクロールのたびに再構築する。線やウィンドウを子要素にするとレイアウト計算が1フレームに
 /// 収まらなくなるので、1つの要素の中に直接描画する。
@@ -2140,6 +2183,7 @@ fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
     let n = move |v: f32| (v * k).round();
     let (w, h) = (n(PREVIEW_WINDOW.0), n(PREVIEW_WINDOW.1));
     let (dx, dy) = (n(PREVIEW_SHIFT.0), n(PREVIEW_SHIFT.1));
+    let margin = n(spacing::LG);
     canvas(
         |_, _, _| (),
         move |area, _, window, cx| {
@@ -2147,9 +2191,12 @@ fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
             if !area.intersects(&window.content_mask().bounds) {
                 return;
             }
-            // プレビューの左上から (`x`, `y`) に、大きさ `w` × `h` の `style` を描画する。
+            // 余白の内側の左上から (`x`, `y`) に、大きさ `w` × `h` の `style` を描画する。
             let mut paint = |x: f32, y: f32, w: f32, h: f32, style: StyleRefinement| {
-                let bounds = Bounds::new(area.origin + point(px(x), px(y)), size(px(w), px(h)));
+                let bounds = Bounds::new(
+                    area.origin + point(px(margin + x), px(margin + y)),
+                    size(px(w), px(h)),
+                );
                 gpui::Style::default()
                     .refined(style)
                     .paint(bounds, window, cx, |_, _| {});
@@ -2189,27 +2236,25 @@ fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
         },
     )
     .flex_none()
-    .w(px(w + dx))
-    .h(px(h + dy))
+    .w(px(w + dx + 2.0 * margin))
+    .h(px(h + dy + 2.0 * margin))
+    .rounded(px(radius::LG * k))
+    .bg(rgba(theme.background))
 }
 
-/// テーマプレビュー（`theme-preview`）: 背景の上に置いた、テーマのプレビュー（[`theme_windows`]）。
-/// テーマやパーソナルカラーの選択画面で、`theme` 適用結果を表示する。サイズは固定で、配置は呼び出し側が決定する。
+/// テーマプレビュー（`theme-preview`）: テーマやパーソナルカラーの選択画面で、`theme` の適用結果を表示する。サイズは固定で、
+/// 配置は呼び出し側が決定する。
 pub fn theme_preview(theme: &Theme) -> Div {
     div()
         .debug_selector(|| "theme-preview".into())
         .flex_none()
-        .p(px(spacing::LG))
-        .rounded(px(radius::LG))
-        .bg(rgba(theme.background))
         .child(theme_windows(theme, 1.0))
 }
 
-/// テーマの一覧（[`theme_grid`]）のプレビュー倍率。
-const THEME_TILE_SCALE: f32 = 0.6;
+/// テーマの一覧のプレビュー倍率。3列に並べても収まる大きさにする。
+const THEME_TILE_SCALE: f32 = 0.5;
 
-/// テーマの一覧の1つ: プレビュー `shown` と名前。選択中は文字色の枠で囲み、右上にチェックバッジを表示する。
-/// 名前は折り返さず、収まらなければ省略する。
+/// テーマの一覧の1つ: `shown` のプレビューを図にした選択肢（[`choice`]）。
 pub fn theme_tile(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -2217,48 +2262,8 @@ pub fn theme_tile(
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Button {
-    let content = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(spacing::SM))
-        .child(theme_windows(shown, THEME_TILE_SCALE))
-        .child(
-            div()
-                .w_full()
-                .text_center()
-                .truncate()
-                .text_size(px(font_size::SM))
-                .child(label.into()),
-        );
-    let color = theme.neutral_text;
-    let mut b = choice_with(
-        theme,
-        id,
-        selected.then_some((color, theme.background)),
-        content,
-    )
-    .into_ghost(
-        theme.control_on_background_hover,
-        theme.control_on_background_active,
-    );
-    if selected {
-        b.rest = theme.control_on_background;
-    } else {
-        b.base = b.base.text_color(rgba(theme.neutral_text_low));
-    }
-    b
-}
-
-/// テーマの一覧（[`theme_tile`] を並べる）。名前が収まるよう、文字が大きいときは3列から2列に減らす。
-pub fn theme_grid(tiles: impl IntoIterator<Item = Button>, text_scale: f32) -> Div {
-    let columns = if text_scale > 1.1 { 2 } else { 3 };
-    div()
-        .grid()
-        .grid_cols(columns)
-        .gap(px(spacing::SM))
-        .children(tiles.into_iter().map(|t| t.w_full()))
+    let graphic = theme_windows(shown, THEME_TILE_SCALE);
+    choice(theme, id, selected, graphic, label)
 }
 
 /// グループ: 小見出しの下にコンテンツ（カードやリスト）を配置する。設定項目のグルーピングに使用する。
@@ -2387,18 +2392,13 @@ mod tests {
             ghost_tile(t, "e"),
             sidebar_item(t, "f", icon, "f", true),
             disclosure(t, "g", "g", true, true),
-            theme_tile(t, "h", t, "h", false),
+            choice(t, "h", false, div(), "h"),
+            choice(t, "i", true, div(), "i"),
         ] {
             assert_eq!(b.colors().0 & 0xff, 0, "{}", b.id);
         }
-        // 塗りがカードとして見えるものと、選択中のテーマは塗る。
-        for b in [
-            tile(t, "i"),
-            choice(t, "j", false, div()),
-            theme_tile(t, "k", t, "k", true),
-        ] {
-            assert_eq!(b.colors().0 & 0xff, 0xff, "{}", b.id);
-        }
+        // 塗りがカードとして見えるものは塗る。
+        assert_eq!(tile(t, "j").colors().0 & 0xff, 0xff);
     }
 
     #[test]

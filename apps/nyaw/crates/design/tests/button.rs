@@ -1,6 +1,7 @@
 use design::{
     Motion, Theme,
-    components::{Variant, button},
+    components::{Variant, button, choice},
+    drive,
 };
 use gpui::{
     Context, IntoElement, Modifiers, MouseButton, Render, TestAppContext, Window, div, prelude::*,
@@ -86,4 +87,65 @@ fn leaving_the_window_does_not_rehover_on_redraw(cx: &mut TestAppContext) {
     cx.update(|w, _| w.refresh());
     cx.run_until_parked();
     assert!(!seen.get(), "描き直してもホバーに戻らない");
+}
+
+/// 選択肢1つ。値は選択中かどうか。
+struct Choice(bool);
+
+impl Render for Choice {
+    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+        let graphic = div().size(px(60.0));
+        choice(&Theme::DARK, "c", self.0, graphic, "One").w(px(120.0))
+    }
+}
+
+/// 選択肢は、図の上を指しても色が変わるのは丸だけで、選ぶと丸の中の円が途中の大きさを経て広がる。
+#[gpui::test]
+fn a_choice_reacts_only_in_its_mark(cx: &mut TestAppContext) {
+    drive::hold();
+    cx.update(|cx| cx.set_global(Motion::default()));
+    let (view, cx) = cx.add_window_view(|_, _| Choice(false));
+    // 描画した四角形の幅と色。
+    let quads = |cx: &mut gpui::VisualTestContext| {
+        cx.update(|window, cx| {
+            window.refresh();
+            window.draw(cx).clear(cx);
+            let of = |q: &gpui::Quad| (q.bounds.size.width.as_f32(), q.background.as_solid());
+            window.painted_quads().iter().map(of).collect::<Vec<_>>()
+        })
+    };
+    let settle = || drive::advance(std::time::Duration::from_secs(1));
+    let scale = cx.update(|window, _| window.scale_factor());
+    let rest = quads(cx);
+    let cell = cx.debug_bounds("c").unwrap();
+    let graphic = cell.origin + gpui::point(px(20.0), px(20.0));
+    cx.simulate_mouse_move(graphic, None, Modifiers::none());
+    quads(cx);
+    settle();
+    let hovered = quads(cx);
+    assert_ne!(rest, hovered);
+    let wide = |quads: &[(f32, Option<gpui::Hsla>)]| {
+        let wide = quads.iter().filter(|q| q.0 > 30.0 * scale);
+        wide.filter(|q| q.1.is_some_and(|c| c.a > 0.0)).count()
+    };
+    assert_eq!(
+        (wide(&rest), wide(&hovered)),
+        (0, 0),
+        "no ground of its own"
+    );
+
+    view.update(cx, |v, _| v.0 = true);
+    let start = quads(cx);
+    drive::advance(std::time::Duration::from_millis(60));
+    let middle = quads(cx);
+    settle();
+    let end = quads(cx);
+    // アクセント色の円の幅。
+    let circle = |quads: &[(f32, Option<gpui::Hsla>)]| {
+        let found = quads.iter().find(|q| q.1.is_some_and(|c| c.s > 0.1));
+        found.map_or(0.0, |q| q.0)
+    };
+    assert_eq!(circle(&start), 0.0);
+    assert!(circle(&middle) > 0.0 && circle(&middle) < circle(&end));
+    assert_eq!(circle(&end), 24.0 * scale);
 }

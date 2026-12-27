@@ -156,7 +156,9 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
         .click("setting-theme-light");
     assert_eq!(pages(&mut kit), (Category::Appearance, vec![Page::Theme]));
     assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeChoice::Light);
+    // The mirroring rows are below the fold.
     kit.click("settings-display")
+        .scroll("setting-dashboard-height", -30.0)
         .click("setting-mirror-fps")
         .click("setting-fps-30");
     assert_eq!(kit.kernel.settings().mirror_frame_rate, 30);
@@ -268,7 +270,8 @@ fn settings_sidebar_marks_only_the_selected_category(cx: &mut TestAppContext) {
     assert_eq!(kit.color_at("settings-display"), SIDEBAR_BG);
     assert_eq!(left_edge(&mut kit, "settings-general"), SIDEBAR_INDICATOR);
     assert_eq!(left_edge(&mut kit, "settings-display"), SIDEBAR_BG);
-    kit.click("settings-display").hover("setting-lod-quality");
+    kit.click("settings-display")
+        .hover("setting-dashboard-height");
     assert_eq!(left_edge(&mut kit, "settings-display"), SIDEBAR_INDICATOR);
     assert_eq!(left_edge(&mut kit, "settings-general"), SIDEBAR_BG);
 }

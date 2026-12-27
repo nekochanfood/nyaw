@@ -1,27 +1,26 @@
 //! Layer 5画面: セットアップウィザード。初回起動およびデバッグからの再実行時に、必要な設定を順に決定する。
 //! 外観と遷移は `design::components` のウィザード（`wizard_*` + `navigation`）。パネルの背景は設定画面のコンテンツ側と同じ背景色で、
-//! アクセシビリティ・外観・文字盤は設定画面と同一のコンポーネント（`ui::prefs`）をそのまま配置する。選択内容は即座に全体設定へ反映する。
+//! アクセシビリティ・外観・文字盤・スタイルは設定画面と同一のコンポーネント（`ui::prefs`）をそのまま配置する。選択内容は即座に全体設定へ反映する。
 //! 最初の画面はウェブサイトのランディングページを再現し、ブランド化されたテーマ（[`design::Theme::branded`]）で、
 //! ロゴと背景の丸のイントロ（[`Intro`]）を出す。
 
 mod bubbles;
 mod intro;
-mod style;
 mod wipe;
 
 use std::{cell::Cell, rc::Rc};
 
 use design::animation::{Motion as Ease, Transition};
-use design::components::{self, Button, Reveal, Variant, WIZARD_CONTENT, WIZARD_MARGIN, Wizard};
-use design::{Icon, Theme, drive, font_size, icons, spacing};
+use design::components::{self, Reveal, Variant, WIZARD_CONTENT, WIZARD_MARGIN, Wizard};
+use design::{Icon, Theme, drive, icons, spacing};
 use gpui::{
-    App, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, MouseDownEvent, Render,
-    SharedString, Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, rgba,
+    App, ClickEvent, Context, Div, Entity, IntoElement, MouseDownEvent, Render, SharedString,
+    Window, canvas, div, linear_color_stop, linear_gradient, prelude::*, px, rgba,
 };
 use guide::{Control, Controller, Model};
 use kernel::vr::{Pose, Quat, Vec2, Vec3};
 use kernel::{DominantHand, Hand, LazyFollow, PanelCommand, PanelId, Setting, Settings};
-use preferences::{DashboardStyle, Preference};
+use preferences::Preference;
 use ui::{PanelControl, PanelSpec};
 
 use intro::{Intro, Stage};
@@ -34,7 +33,7 @@ const PX: (u32, u32) = (1152, 864);
 const LOGO_HEIGHT: f32 = 544.0 * 150.19 / 352.49;
 /// イントロの後でほかの要素が現れるときに、下から上がる距離（サイトのページのフェードインと同じ）。
 const REVEAL_RISE: f32 = 40.0;
-/// 選択カードに配置するアイコンのサイズ。
+/// 選択肢（[`components::choice`]）の図にするアイコンのサイズ。
 const CHOICE_ICON: f32 = 48.0;
 /// 頭部から水平にこの距離（m）を保って追従する。パネルが大きいため、近すぎると視界が覆われ、UI スケール（面サイズ最大
 /// 1.5倍）を適用すると視野から逸脱する。1.5m なら等倍で横幅が視野の42°、1.5倍で60° 程度。
@@ -245,40 +244,6 @@ fn update<T: 'static>(
     }
 }
 
-/// 選択カードを横並びに配置する（幅は均等分割）。
-fn row(choices: impl IntoIterator<Item = Button>) -> Div {
-    div()
-        .flex()
-        .gap(px(spacing::MD))
-        .children(choices.into_iter().map(|c| c.flex_1().min_w_0()))
-}
-
-/// テキスト主体の選択カード（大きめの太字テキストの上にアイコン）。
-fn text_choice(
-    theme: &Theme,
-    id: &'static str,
-    selected: bool,
-    picture: impl IntoElement,
-    label: SharedString,
-) -> Button {
-    let content = div()
-        .w_full()
-        .flex()
-        .flex_col()
-        .items_center()
-        .gap(px(spacing::SM))
-        .child(picture)
-        .child(
-            div()
-                .min_w_0()
-                .truncate()
-                .text_size(px(font_size::LG))
-                .font_weight(FontWeight::BOLD)
-                .child(label),
-        );
-    components::choice(theme, id, selected, content).py(px(spacing::XL))
-}
-
 /// 1回の描画の見た目。画面の遷移の間に並ぶ2枚は、同じ値で描画する。
 #[derive(Clone, Copy)]
 struct Look {
@@ -480,7 +445,7 @@ fn page(
             ];
             let choices = hands.map(|(hand, id, label)| {
                 let selected = now.dominant_hand == hand;
-                text_choice(
+                components::choice(
                     &theme,
                     id,
                     selected,
@@ -493,7 +458,7 @@ fn page(
                 &icons::HAND,
                 "setup.hand_title",
                 "setup.hand_description",
-                row(choices),
+                components::choice_grid(&theme, 2, choices),
                 cx,
             )
         }
@@ -536,40 +501,12 @@ fn page(
             )
         }
         Step::Style => {
-            let now = preferences::get(cx).dashboard_style;
-            let styles = [
-                (
-                    DashboardStyle::Immersive,
-                    "setup-style-immersive",
-                    "settings.dashboard.styles.immersive",
-                ),
-                (
-                    DashboardStyle::Compact,
-                    "setup-style-compact",
-                    "settings.dashboard.styles.compact",
-                ),
-            ];
-            let playback =
-                window.use_keyed_state("setup-style-playback", cx, |_, _| style::Playback::new());
-            let choices = styles.map(|(style, id, label)| {
-                let playback = playback.clone();
-                let picture = style::preview(style, *playback.read(cx), theme, window, cx);
-                text_choice(&theme, id, now == style, picture, i18n::t(cx, label)).on_click(
-                    move |_, window, cx| {
-                        preferences::set(Preference::DashboardStyle(style), cx);
-                        playback.update(cx, |p, cx| {
-                            p.replay(style, drive::now());
-                            cx.notify();
-                        });
-                        window.refresh();
-                    },
-                )
-            });
+            let body = ui::prefs::dashboard_styles(window, cx);
             choose(
                 &icons::LAYOUT,
                 "setup.style_title",
                 "setup.style_description",
-                row(choices),
+                body,
                 cx,
             )
         }
@@ -591,7 +528,7 @@ fn page(
                 ),
             ];
             let choices = options.map(|(value, id, glyph, label)| {
-                text_choice(
+                components::choice(
                     &theme,
                     id,
                     on == value,
@@ -608,7 +545,7 @@ fn page(
                 &icons::ROCKET_LAUNCH,
                 "setup.auto_launch_title",
                 "setup.auto_launch_description",
-                row(choices),
+                components::choice_grid(&theme, 2, choices),
                 cx,
             )
         }
