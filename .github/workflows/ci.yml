@@ -184,8 +184,13 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, ubuntu-latest]
-        workspace: [apps/nyaw, packages/libpanther]
+        include:
+          - { os: windows-latest, workspace: apps/nyaw }
+          - { os: windows-latest, workspace: packages/libpanther }
+          - { os: ubuntu-latest, workspace: apps/nyaw }
+          - { os: ubuntu-latest, workspace: packages/libpanther }
+          # 通常のテストと並行して、別のランナーで描画を検証する
+          - { os: ubuntu-latest, workspace: apps/nyaw, suite: gpu }
     runs-on: ${{ matrix.os }}
     defaults:
       run:
@@ -212,8 +217,8 @@ jobs:
           key: ${{ matrix.workspace == 'apps/nyaw' && 'nyaw' || 'libpanther' }}
           # キャッシュキーのプレフィックス（不完全なビルド成果物とのキー衝突を防止）
           prefix-key: v1-rust
-          # 途中キャンセルやテスト失敗時の不完全な target は保存しない（rust-cache は成功したジョブだけ保存する）
-          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
+          # 同じキーを使う描画ジョブは復元だけにし、通常のテストが成功したときに保存する
+          save-if: ${{ matrix.suite != 'gpu' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') }}
       # gpui（vendor/gpui）は毎回コンパイルし直すため、最適化せずにビルドの時間を減らす（テストの実行の時間は変わらない）。
       # 手元のビルドは変えないよう、ここで設定を足す。rust-cache のキーを変えないよう、キャッシュの復元の後に置く
       - run: |
@@ -222,7 +227,8 @@ jobs:
         shell: bash
         # 両方のワークスペースに適用される設定（リポジトリのルート）に足す
         working-directory: .
-      - run: cargo test --locked --workspace --no-fail-fast
+      - if: matrix.suite != 'gpu'
+        run: cargo test --locked --workspace --no-fail-fast
       # 実際の Steam Audio で空間音響を確かめる。SDK の取得に失敗すると build.rs は警告だけを出すため、テストが失敗する。
       # 上のテストが失敗しても実行する
       - name: Test Steam Audio
@@ -249,9 +255,9 @@ jobs:
           cargo test --locked -p vr --lib -- --ignored gpu::tests
         shell: bash
       # パネルの描画（scenarios/tests/gpu のうち、表示サーバーなしで通るケース）を、lavapipe で確かめる（Linux のみ）。
-      # guide と novr_keys は Windows 専用のため含めない。上のテストが失敗しても実行する
+      # guide と novr_keys は Windows 専用のため含めない
       - name: Test GPU rendering
-        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'apps/nyaw' }}
+        if: matrix.suite == 'gpu'
         env:
           # GPU テストのうち同時に実行できるケース（tests/gpu/main.rs の PARALLEL）を、ランナーのコア数まで同時に実行する
           NYAW_GPU_JOBS: 4
@@ -261,7 +267,7 @@ jobs:
         shell: bash
       # GPU の描画のテストが失敗したら、撮った画像（target/tmp の BMP）を残し、どのフレームがどう描かれたかを見られるようにする
       - name: Upload GPU test images
-        if: ${{ failure() && runner.os == 'Linux' && matrix.workspace == 'apps/nyaw' }}
+        if: ${{ failure() && matrix.suite == 'gpu' }}
         uses: actions/upload-artifact@v7
         with:
           name: gpu-test-images

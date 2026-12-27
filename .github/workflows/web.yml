@@ -65,6 +65,10 @@ jobs:
     timeout-minutes: 30
     if: needs.changes.outputs.web == 'true' && (github.event_name != 'pull_request' || !github.event.pull_request.draft)
     runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
         with:
@@ -81,12 +85,12 @@ jobs:
       # Adobe Fonts のキットが読み込めることも確かめる（e2e/fonts.spec.ts）
       - env:
           VITE_ADOBE_FONTS_KIT_ID: ${{ vars.VITE_ADOBE_FONTS_KIT_ID }}
-        run: pnpm --filter web run e2e
+        run: pnpm --filter web run e2e --shard=${{ matrix.shard }}/${{ strategy.job-total }}
       # 失敗したテストのスクリーンショットとトレースを残す
       - if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: playwright-report
+          name: playwright-report-${{ matrix.shard }}
           path: |
             apps/web/playwright-report/
             apps/web/test-results/

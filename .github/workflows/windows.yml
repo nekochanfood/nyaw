@@ -36,7 +36,8 @@ jobs:
     uses: ./.github/workflows/mozc.yml
 
   # ジョブの ID は rust-cache のキーに含まれる。release.yml と揃えて、main が保存したビルドキャッシュを使う
-  installer:
+  windows:
+    name: installer
     needs: mozc
     if: ${{ !github.event.pull_request.draft }}
     runs-on: windows-latest
