@@ -30,6 +30,8 @@ const AREA: [f32; 4] = {
     let start = (1.0 - side) / 2.0;
     [start, start, side, side]
 };
+/// 文字盤の半径の、このパネルに内接する円の半径に対する比。この内側はレーザーを素通りさせ、文字盤を操作できるようにする。
+const HOLE: f32 = FACE_PX / RES as f32;
 
 /// ボタンを押したときにすること。
 #[derive(Clone, Debug, PartialEq)]
@@ -252,11 +254,14 @@ pub fn compose_spec(
     dashboard.upgrade()?;
     let spec = PanelSpec::over(wrist, AREA, move |id, _, cx: &mut Context<Compose>| {
         opened(id, cx);
-        // 角には何も描かないので、レーザーは文字盤を囲む円の中だけで当てる。出入りの動きはボタンが描くので、パネルは
-        // 不透明度だけで出入りする。
+        // 角と文字盤の上には何も描かないので、レーザーは文字盤を囲むリングの中だけで当てる。出入りの動きはボタンが描くので、
+        // パネルは不透明度だけで出入りする。
         ui::commands(
             id,
-            [PanelCommand::Round(true), PanelCommand::FadeOnly(true)],
+            [
+                PanelCommand::Round(Some(HOLE)),
+                PanelCommand::FadeOnly(true),
+            ],
             cx,
         );
         let _ = dashboard.update(cx, |d, _| d.compose = Some(id));
@@ -274,6 +279,7 @@ pub fn compose_spec(
             dashboard,
             seen: (false, Vec::new()),
             list: None,
+            covered: false,
             enter: Entering::new(!design::drive::driven(cx)).without_idle_replay(),
             prev: Vec::new(),
             open: false,
@@ -295,6 +301,8 @@ pub struct Compose {
     seen: (bool, Vec<(SharedString, SharedString, bool)>),
     /// 文字盤の面に開いている一覧。
     list: Option<list::Listing>,
+    /// 開いている一覧のために、文字盤の上でもレーザーを当てているか。
+    covered: bool,
     /// ボタンの出入り。
     enter: Entering,
     /// 前のフレームに並べたボタン（消えていく途中のものも含む）。
@@ -477,6 +485,13 @@ impl Render for Compose {
         }
         self.enter = enter;
         let (list, sliding) = self.draw_list(cx);
+        // 一覧が開いている間だけ、文字盤の上のレーザーを一覧が受ける。
+        let covered = self.list.as_ref().is_some_and(list::Listing::is_open);
+        if covered != self.covered {
+            self.covered = covered;
+            let inner = if covered { 0.0 } else { HOLE };
+            ui::command(self.panel, PanelCommand::Round(Some(inner)), cx);
+        }
         let moving = self.enter.finish() || sliding;
         if moving || self.sweep_until.is_some_and(|t| now < t) {
             components::keep_drawing(window, cx);

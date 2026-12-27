@@ -111,9 +111,9 @@ pub enum PanelCommand {
     PassThrough(bool),
     /// 上端からこの高さ（px）まで、レーザーを素通りさせる（`Overlay::set_open_top`。コンテンツの高さだけが変わるパネル向け）。
     OpenTop(f32),
-    /// レーザーが交差するのを、面に内接する円（楕円）の中だけにする（`Overlay::set_round`。円の周りにボタンを並べる
-    /// パネルのように、角に何も描かないもの向け）。
-    Round(bool),
+    /// レーザーが交差するのを、面に内接する円（楕円）の中で、半径の比がこの値以上の所だけにする（`Overlay::set_round`。
+    /// 円の周りにボタンを並べるパネルのように、角や中央に何も描かないもの向け）。`None` で解除する。
+    Round(Option<f32>),
     /// コンテンツの入力を止める（`Overlay::set_input_blocked`。レーザーは指し、グラブ・角のリサイズ操作はできる）。
     BlockInput(bool),
     /// 表示・非表示の遷移を不透明度のみで行う（`Overlay::set_fade_only`。アニメーションはパネル自身が描画する）。

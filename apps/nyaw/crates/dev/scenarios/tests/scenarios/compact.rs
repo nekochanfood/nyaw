@@ -6,7 +6,7 @@ use app_shell::AppShell as Wrist;
 use gpui::TestAppContext;
 use kernel::PanelCommand;
 use preferences::{DashboardStyle, Preference};
-use testkit::{Button, Driver, NoVrKit, Pose, Quat, Vec3};
+use testkit::{Button, Driver, NoVrKit, Pose, Quat, Vec2, Vec3};
 
 /// Frames for a click to take effect (open a panel, apply its commands, hand the status back).
 fn settle(kit: &mut NoVrKit<Wrist>) {
@@ -96,6 +96,9 @@ fn advance(kit: &mut NoVrKit<Wrist>) {
 #[gpui::test]
 fn the_menu_opens_on_the_watch_face(cx: &mut TestAppContext) {
     let mut kit = compact(&mut *cx);
+    // The kit opens the first panel at the test window's size; give the watch its own, so the buttons surround the face.
+    kit.kernel.apply(0, PanelCommand::Resize(448, 448));
+    settle(&mut kit);
     press_x_twice(&mut kit);
     // The buttons slide out one after another.
     advance(&mut kit);
@@ -126,10 +129,73 @@ fn the_menu_opens_on_the_watch_face(cx: &mut TestAppContext) {
     advance(&mut kit);
     assert!(kit.find("compose-list").is_none(), "starts from the face");
 
+    // Only the open list takes the laser on the face.
+    let middle = kit.select_panel(ring).on_screen("compose");
+    for (open, hit) in [(false, 0), (true, ring), (false, 0)] {
+        if kit.find("compose-list").is_some() != open {
+            press(&mut kit, "dashboard-menu");
+        }
+        kit.move_mouse(Some(middle));
+        settle(&mut kit);
+        assert!(kit.kernel.status(hit).pointed, "list open: {open}");
+        assert!(!kit.kernel.status(ring - hit).pointed, "list open: {open}");
+    }
+
     press(&mut kit, "dashboard-menu");
     press(&mut kit, "menu-quit");
     assert!(kit.find("compose-list").is_none());
     assert!(kit.find("quit-cancel").is_some(), "asks before quitting");
+}
+
+/// The buttons leave the face itself free: in compose mode a swipe on it still switches the watch's screens.
+#[gpui::test]
+fn the_watch_face_swipes_in_compose_mode(cx: &mut TestAppContext) {
+    use gpui::{InteractiveElement, IntoElement, ParentElement, Styled, div, px};
+
+    let mut kit = compact(&mut *cx);
+    // The kit opens the first panel at the test window's size; give the watch its own, so the buttons surround the face.
+    kit.kernel.apply(0, PanelCommand::Resize(448, 448));
+    settle(&mut kit);
+    kit.app(|cx| {
+        let screen = ui::WristScreen {
+            id: "sample",
+            shown: |_| true,
+            draw: |d, _, _| {
+                let label = div()
+                    .debug_selector(|| "wrist-sample".into())
+                    .child("sample");
+                div().size(px(d)).child(label).into_any_element()
+            },
+        };
+        ui::register_wrist_screen(screen, cx);
+    });
+    press_x_twice(&mut kit);
+    let ring = kit.find("compose").expect("the buttons show");
+    // Pointing at the middle of the buttons reaches the face and wakes it.
+    let from = kit.select_panel(ring).on_screen("compose");
+    kit.select_panel(0).move_mouse(Some(from));
+    settle(&mut kit);
+    assert!(kit.kernel.status(0).pointed && !kit.kernel.status(ring).pointed);
+    assert!(kit.try_bounds("wrist-screens").is_some(), "awake");
+    assert!(
+        kit.try_bounds("wrist-sample").is_none(),
+        "starts on the face"
+    );
+
+    kit.press(Button::Trigger);
+    // Swipe from the center toward the left edge of the face, staying on it.
+    let face = kit.bounds("wrist-screens");
+    let left = Vec2::new(face.left().into(), face.center().y.into());
+    let world = kit.kernel.panel(0).pixel_to_world(left);
+    let edge = kit.kernel.subsystems.backend.project(world);
+    let edge = edge.expect("in front of the eye");
+    for part in [0.3, 0.6, 0.9] {
+        kit.move_mouse(Some(from.lerp(edge, part)));
+    }
+    assert!(kit.kernel.status(0).pointed, "still on the face");
+    kit.release(Button::Trigger);
+    settle(&mut kit);
+    assert!(kit.try_bounds("wrist-sample").is_some(), "swiped to it");
 }
 
 /// Every compact step in order, as its `debug_selector` on the coach.
