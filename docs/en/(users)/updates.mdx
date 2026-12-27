@@ -2,7 +2,7 @@
 title: How to update
 description: Update nyaw to the latest version.
 icon: ArrowsClockwise
-env: [os, runtime]
+env: [os]
 ---
 
 You can update nyaw from VR. nyaw checks GitHub Releases for a newer version and restarts automatically after installation.
@@ -52,6 +52,10 @@ Neither channel offers a version older than the one installed. After switching f
 <Details title="Updating from the command line (--update)">
   Run this command to update without opening the UI. After the update, nyaw restarts with the new version.
 
+  <Env os="windows">
+    Quit any other running instance of nyaw first. The installer does not wait for it to exit.
+  </Env>
+
   ```bash
   nyaw --update
   ```
@@ -61,23 +65,10 @@ Neither channel offers a version older than the one installed. After switching f
 
   <Env os="windows">
     - **Arguments containing spaces or double quotes**: nyaw skips these arguments when it restarts. If you need them, launch nyaw again with those arguments after the update.
-    - **Another nyaw already running**: The installer does not wait for that process, so quit it before running the command.
     - **If nyaw does not restart**: The command ends as soon as the installer starts. The reason the update failed is recorded in `%TEMP%\nyaw-update\installer.log`.
   </Env>
 </Details>
 
-## Automatic launch [#autostart]
+## Automatic launch after an update [#autostart]
 
-<Env runtime="steamvr">
-  Turn on **Launch with SteamVR** in **Settings → General**. You can also enable automatic launch by running this command while SteamVR is running.
-
-  ```bash
-  nyaw --steamvr-autostart=on
-  ```
-
-  Pass `off` to disable automatic launch. If you move or rename an AppImage, turn automatic launch off and back on to register the new path.
-</Env>
-
-<Env runtime="openxr">
-  Configure automatic launch in your OpenXR runtime (such as WiVRn or Monado) or your desktop environment’s startup settings. OpenXR has no standard way to register apps for automatic launch.
-</Env>
+If you move or rename nyaw after updating, check your [automatic launch settings](/en/docs/support/startup/autostart).

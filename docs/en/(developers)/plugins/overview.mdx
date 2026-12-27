@@ -4,11 +4,11 @@ description: Explore what plugins can do, how nyaw loads them and which APIs to 
 icon: BookOpen
 ---
 
+Use [Luau](https://luau.org/) to add custom pages to VR panels or design faces for the wrist clock.
+
 <Callout type="warn" title="Work in progress">
   Plugin APIs and behaviour may change.
 </Callout>
-
-Use [Luau](https://luau.org/) to add custom pages to VR panels or design faces for the wrist clock.
 
 Each plugin runs in its own sandboxed Luau virtual machine (VM). The plugin defines a UI tree and nyaw renders it using its native design system.
 
@@ -21,7 +21,7 @@ Each plugin runs in its own sandboxed Luau virtual machine (VM). The plugin defi
 
 ## Key features
 
-- **Luau sandbox**: Excludes file and process APIs and enforces strict time, memory, and element budgets.
+- **Luau sandbox**: Plugins cannot open arbitrary files or start external processes. Execution time, memory and element counts are limited.
 - **Design system integration**: [`nyaw.ui`](/en/docs/plugins/api/ui) uses semantic theme roles so colours adapt automatically to light/dark themes and accent colours.
 - **Permission model**: APIs touching nyaw state require declarations in `plugin.toml` and explicit user approval.
 - **Hot reload**: Saving files reloads the plugin and redraws open pages automatically.
@@ -61,6 +61,8 @@ A plugin is either a single folder or a ZIP archive renamed to `.nyawplugin`. Be
 | [`nyaw.timer`](/en/docs/plugins/api/timer) | Delayed (`after`), repeating (`every`), cancel (`cancel`) | None |
 | [`nyaw.json`](/en/docs/plugins/api/json) | JSON serialisation (`encode`, `decode`) | None |
 | [`nyaw.media`](/en/docs/plugins/api/media) | Playback state (`current`) and controls | `media` |
+| [`nyaw.http` and `nyaw.ws`](/en/docs/plugins/manifest#network) | HTTP requests and WebSocket connections | Origins in `connect` |
+| [`nyaw.osc`](/en/docs/plugins/manifest#network) | Receive and send OSC messages | `[oscquery]` and, for sending, `send` |
 
 Type definitions live in [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) and examples in [`apps/nyaw/plugins/examples`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples). Both are MIT-licensed, so you can copy and adapt them for your own plugins.
 

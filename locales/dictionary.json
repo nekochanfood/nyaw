@@ -596,6 +596,49 @@
     "ja": { "use": "初回セットアップ", "avoid": ["初期セットアップ"], "partOfSpeech": "Noun" }
   },
   {
+    "note": "入力した文字を候補に変換する仕組み。キーボードの設定で使う名称に合わせる",
+    "en": { "use": "Conversion engine", "partOfSpeech": "Noun" },
+    "ja": { "use": "変換エンジン", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "変換した単語と選んだ候補の記録。手動で登録するユーザー辞書と区別する",
+    "en": { "use": "Learned words", "partOfSpeech": "Noun" },
+    "ja": { "use": "学習内容", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "プラグインが利用できる機能を制限する実行環境。Luau の用語に合わせる",
+    "except": ["locales/", "apps/"],
+    "en": { "use": "Sandbox", "partOfSpeech": "Noun" },
+    "ja": { "use": "サンドボックス", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "開発中のファイルを保存すると自動で読み直す機能。手動のリロードと区別する",
+    "except": ["locales/", "apps/"],
+    "en": { "use": "Hot reload", "partOfSpeech": "Noun" },
+    "ja": { "use": "ホットリロード", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "接続先を宣言する通信プロトコル。API の表記を保つ",
+    "en": { "use": "WebSocket", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "WebSocket", "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "時計を見ていない間も時刻を表示する機能。初出では略称の AOD を併記する",
+    "except": ["locales/", "apps/"],
+    "en": { "use": "Always-on display", "partOfSpeech": "Noun" },
+    "ja": { "use": "常時表示", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "プラグインが送受信するメッセージのプロトコル。権限の表示と同じ略称を使う",
+    "en": { "use": "OSC", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "OSC", "partOfSpeech": "Proper noun" }
+  },
+  {
+    "note": "OSC の送受信に使うサービスの情報を公開する仕組み。権限の表示名に合わせる",
+    "en": { "use": "OSCQuery", "partOfSpeech": "Proper noun" },
+    "ja": { "use": "OSCQuery", "partOfSpeech": "Proper noun" }
+  },
+  {
     "note": "プラグイン開発の文書で UI 要素の親子関係を表す構造",
     "except": ["locales/", "apps/"],
     "en": { "use": "UI tree", "avoid": ["\\belement tree\\b"], "partOfSpeech": "Noun" },

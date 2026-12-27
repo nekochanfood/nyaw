@@ -61,6 +61,10 @@ Press a monitor button <Mark n={1} /> on the dashboard bar to show that screen. 
 
 ### <Mark n={2} /> Mirror a window [!toc] [#bar-2]
 
+<Env os="linux">
+  To mirror an existing desktop window, mirror the entire monitor. To open it separately in VR, close the desktop app first and start it from the launcher.
+</Env>
+
 Press the launcher button <Mark n={2} /> on the dashboard bar and select an app from **Running apps** or **All apps**. Selecting an app that is not running launches it and starts mirroring automatically.
 
 <Env os="windows">
@@ -70,11 +74,11 @@ Press the launcher button <Mark n={2} /> on the dashboard bar and select an app 
 <Env os="linux">
   Apps launched from **All apps** open inside nyaw's built-in Wayland compositor in VR only, without a sharing dialog. Dialogs and secondary windows opened by those apps are mirrored as panels too.
 
+  Save your work before exiting the VR runtime. Normal shutdown asks apps to save changes, but exiting the runtime may close them without waiting.
+
   <Details title="Linux limitations and behaviour">
-    - **Existing desktop windows**: Windows already open on the host desktop cannot be mirrored individually. Use screen mirroring instead.
     - **Apps already running on the desktop**: Browsers and editors already open outside nyaw appear disabled with "Open on the desktop". Close the desktop instance first to launch them inside nyaw.
     - **Support scope**: Terminal apps (`Terminal=true`) are hidden from the launcher. X11-only apps require `xwayland-satellite`, and IME input uses the host's `fcitx5` service (`ibus` is not supported). Host clipboard sharing supports text only.
-    - **Exiting**: Normal shutdown prompts built-in apps to save unsaved work, but exiting the VR runtime itself may terminate them without waiting. Save your work before closing the runtime.
   </Details>
 </Env>
 
@@ -217,25 +221,6 @@ Open **Settings → Display → Frame rate** to change the mirroring frame rate 
 
 Drag selected text, a link, a file, or an image past the edge of a mirrored panel to send it to another mirrored panel or to a running VR game.
 
-<Film
-  name="mirroring-forward"
-  alt="Video showing a laser dragging an image and selected text off a 3D mirrored panel in VR space until Release to send appears, then releasing to forward to the game"
-  width={1280}
-  height={720}
-/>
-
-<Steps>
-  <Step title="Select and hold">
-    Point the laser at selected text, a link, a file, or an image in the mirrored panel and hold the trigger down.
-  </Step>
-  <Step title="Drag outside and release">
-    **Release in empty space** to forward to a running VR game (**Release to send** appears). **Release over another mirrored panel** to drop the content directly onto that window.
-  </Step>
-  <Step title="Return inside to cancel">
-    Move the laser back inside the original panel before releasing the trigger to cancel forwarding.
-  </Step>
-</Steps>
-
 Text and links are limited to 1,000 characters and are excluded from clipboard history and cloud sync.
 
 <Env runtime="steamvr">
@@ -260,16 +245,31 @@ Text and links are limited to 1,000 characters and are excluded from clipboard h
 
 <Env os="linux" wm="gnome">
   Forwarding to Xwayland games on GNOME requires nyaw's GNOME extension. Install and enable it under **Settings → General → GNOME extension**, then log out and back in.
-
-  <Details title="Clipboard restoration on GNOME Wayland">
-    After forwarding, clipboard restoration is limited to plain text and PNG images. If the original clipboard contained neither, it is cleared.
-  </Details>
 </Env>
 
 <Env os="linux" wm="x11">
   X11 supports forwarding to both Xwayland and Wayland-native games.
-
-  <Details title="Clipboard restoration on X11">
-    After forwarding, clipboard restoration is limited to plain text and PNG images. If the original clipboard contained neither, it is cleared.
-  </Details>
 </Env>
+
+<Env os="linux" wm="gnome x11">
+  After forwarding, clipboard restoration is limited to plain text and PNG images. If the original clipboard contained neither, it is cleared.
+</Env>
+
+<Film
+  name="mirroring-forward"
+  alt="Video showing a laser dragging an image and selected text off a 3D mirrored panel in VR space until Release to send appears, then releasing to forward to the game"
+  width={1280}
+  height={720}
+/>
+
+<Steps>
+  <Step title="Select and hold">
+    Point the laser at selected text, a link, a file, or an image in the mirrored panel and hold the trigger down.
+  </Step>
+  <Step title="Choose a destination or cancel">
+    To cancel, move the laser back inside the original panel before releasing the trigger. To send, release over one of these destinations.
+
+    - **Empty space** sends to the running VR game when **Release to send** appears.
+    - **Another mirrored panel** drops the content directly onto that window.
+  </Step>
+</Steps>

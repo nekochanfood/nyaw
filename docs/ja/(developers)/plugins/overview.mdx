@@ -4,13 +4,13 @@ description: プラグインで追加できる機能と、必要なファイル�
 icon: BookOpen
 ---
 
+[Luau](https://luau.org/) でプラグインを作ると、VR 空間に独自のページを追加したり、手首の時計に新しい文字盤を追加したりできます。
+
 <Callout type="warn" title="開発中の機能">
   プラグイン API と仕様は変更される場合があります。
 </Callout>
 
-[Luau](https://luau.org/) でプラグインを作ると、VR 空間に独自のページを追加したり、手首の時計に新しい文字盤を追加したりできます。
-
-各プラグインは独立した Luau 仮想マシン（VM）のサンドボックスで動作します。プラグインが UI ツリーを定義し、nyaw が本体と同じデザインシステムで描画します。
+プラグインは UI ツリーを定義し、nyaw が本体と同じデザインシステムで描画します。プラグインごとに独立した Luau 仮想マシン（VM）で動作します。
 
 <Shot
   name="plugins-counter"
@@ -21,7 +21,7 @@ icon: BookOpen
 
 ## 主な特徴
 
-- **Luau サンドボックス**: ファイルの操作やプロセスの起動はできません。実行時間、メモリー、要素数には上限があります。
+- **サンドボックス**: 任意のファイルを開いたり、外部プロセスを起動したりすることはできません。実行時間、メモリー、要素数にも上限があります。
 - **デザインシステム統合**: [`nyaw.ui`](/ja/docs/plugins/api/ui) の色はテーマ役割名で指定するため、ライト / ダークやパーソナルカラーへ自動で追従します。
 - **権限モデル**: 再生中のメディア情報を取得するなど、nyaw の状態にアクセスする API は、`plugin.toml` での宣言と利用者の承認が必要です。
 - **ホットリロード**: ファイルを保存すると自動で読み直され、開いているページが再描画されます。
@@ -63,6 +63,8 @@ icon: BookOpen
 | [`nyaw.timer`](/ja/docs/plugins/api/timer) | 遅延（`after`）、定期（`every`）、停止（`cancel`） | なし |
 | [`nyaw.json`](/ja/docs/plugins/api/json) | JSON の変換（`encode`、`decode`） | なし |
 | [`nyaw.media`](/ja/docs/plugins/api/media) | 再生中メディアの情報取得（`current`）と操作 | `media` |
+| [`nyaw.http`・`nyaw.ws`](/ja/docs/plugins/manifest#network) | HTTP リクエストと WebSocket 接続 | `connect` に接続先を指定 |
+| [`nyaw.osc`](/ja/docs/plugins/manifest#network) | OSC メッセージの送受信 | `[oscquery]`、送信には `send` も指定 |
 
 型定義は [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau)、サンプルは [`apps/nyaw/plugins/examples`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples) にあります。どちらも MIT ライセンスで、複製や改変をして自分のプラグインに使えます。
 

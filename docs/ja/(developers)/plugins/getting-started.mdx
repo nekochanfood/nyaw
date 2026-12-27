@@ -5,7 +5,7 @@ icon: Play
 env: [os]
 ---
 
-「Counter」プラグインを作って nyaw で動かします。ボタンで数を増やしたり0に戻したりでき、スイッチをオンにすると1秒ごとに数が増えます。
+ボタンで数を増やしたり、0に戻したりできる「Counter」を作ります。スイッチをオンにすると、1秒ごとに数が増えます。
 
 完成版は [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter) にあります。
 
@@ -18,7 +18,7 @@ env: [os]
 
 ## 1. フォルダーと `plugin.toml` を作る
 
-親フォルダー（例: `my-plugins/`）の下に `counter/` を作り、`plugin.toml` を置きます。
+`my-plugins/counter/` を作り、その中に `plugin.toml` を保存します。
 
 ```toml title="my-plugins/counter/plugin.toml"
 id = "io.github.example.counter"
@@ -125,14 +125,19 @@ nyaw.page({
 
 <Steps>
   <Step title="--plugins を付けて起動する">
-    [ソースからビルド](/ja/docs/building)した nyaw を `apps/nyaw/` から起動します。VR ヘッドセットがない環境では `--novr` を付けます。
+    `--plugins` で通常のインストール先とは別のフォルダーを指定すると、承認なしでプラグインが動作します。自分で作ったプラグインの親フォルダーを指定してください。
+
+    [ソースからビルド](/ja/docs/building)した nyaw を `apps/nyaw/` から起動します。ヘッドセットを使う場合は `--novr` を外します。
 
     ```sh
     cargo run -- --novr --plugins=/path/to/my-plugins
     ```
   </Step>
   <Step title="ランチャーから開く">
-    `--plugins` に通常のインストール先とは別のフォルダーを指定すると、承認なしでプラグインが動作します。ランチャーの「プラグイン」セクション、またはデバッグビルドの「デバッグ」→「テスト」→「プラグイン」から開きます。
+    ランチャーの「プラグイン」から Counter を開きます。デバッグビルドでは「デバッグ」→「テスト」→「プラグイン」からも開けます。
+  </Step>
+  <Step title="動作を確認する">
+    ボタンで数を増やしてから0に戻します。スイッチをオンにして、1秒ごとに数が増えることを確認します。
   </Step>
 </Steps>
 
@@ -149,7 +154,7 @@ nyaw.page({
 
 nyaw は500 ms ごとにフォルダーを確認し、保存した変更を自動で読み込みます。
 
-構文エラーや実行時エラー、リソースの上限超過でプラグインが停止すると、ページにファイル名と行番号が表示されます。表示された行を確認し、問題を修正してファイルを保存してください。プラグインは自動で起動し直します。
+構文エラー、実行時エラー、上限超過で停止すると、ページにファイル名と行番号が表示されます。該当箇所を修正して保存すると、プラグインが自動で起動し直します。
 
 <Shot
   name="plugins-error"
@@ -177,4 +182,4 @@ nyaw は500 ms ごとにフォルダーを確認し、保存した変更を自�
   ```
 </Env>
 
-インストール後の有効化とバーへのピン留めは、利用者向けの[プラグイン](/ja/docs/features/plugins)を参照してください。
+インストール後に有効にする方法と、バーに固定する手順は[プラグイン](/ja/docs/features/plugins)を参照してください。

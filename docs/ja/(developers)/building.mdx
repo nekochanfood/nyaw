@@ -5,7 +5,7 @@ icon: Hammer
 env: [os]
 ---
 
-nyaw をソースコードからビルドして起動します。VR ヘッドセットがない場合は、デスクトップエミュレーターで動作を確認できます。
+ソースコードから nyaw をビルドし、起動とテストまで進めます。ヘッドセットがなくても、デスクトップエミュレーターで動作を確認できます。
 
 アーキテクチャや開発規約は [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) と [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) を参照してください。
 
@@ -19,11 +19,17 @@ Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパ�
   - CMake
   - [Git for Windows](https://gitforwindows.org/)
 
-  日本語の変換エンジン（Mozc）は、Visual Studio 2022の「C++ ATL」コンポーネントがあると、`cargo build` の中でビルドされます。初回だけ10〜20分かかり、結果は `%LOCALAPPDATA%\panther-mozc` に保存されます。
+  **日本語（Mozc）**
 
-  Mozc のビルドに失敗しても nyaw は起動します。実行ファイルと同じフォルダーに以前ビルドした Mozc があればそれを使い、なければ日本語に変換できません。`$env:PANTHER_SKIP_MOZC = "1"` を指定すると、ビルドを省けます。
+  Visual Studio 2022の「C++ ATL」があれば、`cargo build` で Mozc もビルドします。初回は10〜20分かかり、結果は `%LOCALAPPDATA%\panther-mozc` に保存されます。
 
-  中国語と韓国語の変換エンジン（Rime と libhangul）も `cargo build` の中で作られます。初回だけ部品をダウンロードし、1分ほどで終わります。`$env:PANTHER_SKIP_IME = "1"` で省けます。
+  Mozc のビルドに失敗しても nyaw は起動し、実行ファイルと同じフォルダーにある以前の Mozc を使います。以前の Mozc もない場合は日本語に変換できません。
+
+  ビルドを省くには `$env:PANTHER_SKIP_MOZC = "1"` を指定します。
+
+  **中国語と韓国語（Rime と libhangul）**
+
+  `cargo build` で両方のエンジンをビルドします。初回は依存ファイルのダウンロードに約1分かかります。ビルドを省くには `$env:PANTHER_SKIP_IME = "1"` を指定します。
 </Env>
 
 <Env os="linux">
@@ -74,7 +80,7 @@ Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパ�
     ```
   </Step>
   <Step title="ビルドして起動する">
-    VR ヘッドセットなしで確認するときは `--novr` でデスクトップエミュレーターを起動できます。
+    `cargo run` で起動します。ヘッドセットを使わずに試すには、次のように `--novr` を付けます。
 
     ```bash
     cargo run -- --novr
@@ -87,13 +93,13 @@ Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパ�
     cargo test --workspace
     ```
 
-    対象はアプリ本体だけです。VR の基盤は、`packages/libpanther` で同じコマンドを実行します。
+    この手順はアプリ本体を検査します。VR の基盤も検査するには、`packages/libpanther` で同じコマンドを実行します。
   </Step>
 </Steps>
 
 ## リリースに含まれない機能
 
-ソースからビルドした nyaw には、一般向けのリリースにまだ含めていない機能が入ります。今は、Windows のリリースに含めていない次の1つです。
+Windows では、ソースからビルドすると配布版に含まれない次の機能も使えます。
 
 - **デスクトップの入力欄での変換**（`desktop-ime`）: OS 側の入力欄に、nyaw のキーボードで変換した文字を入れます。設定で有効にすると、管理者の許可を得てテキスト サービスを PC に登録します。Linux のリリースには含まれています。
 
@@ -106,7 +112,7 @@ cargo nyaw build --release --features-exclude="desktop-ime"
 </Env>
 
 <Env os="linux">
-Linux のリリースは、外す機能がないので、そのままビルドします。
+Linux では除外する機能はありません。
 
 ```bash
 cargo build --release
