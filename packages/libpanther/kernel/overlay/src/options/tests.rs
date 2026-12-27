@@ -7,7 +7,8 @@ fn scale_keeps_center_and_hit_coordinates_when_resized() {
     let pose = ov.panel(0).pose;
     ov.submit(&mut vr.backend, 0, 1, 1, &[255; 4]);
     ov.set_resolution(&mut vr.backend, 0, (200, 100));
-    assert_eq!(vr.backend.overlays[0].width_m, 1.5);
+    // 新しい大きさの画像が届くまで、今の画像は引き伸ばさない（交差判定は新しい大きさで行う）。
+    assert_eq!(vr.backend.overlays[0].width_m, 0.75);
     let p = ov.panel(0);
     assert_eq!(p.pixel_to_world(Vec2::new(100.0, 50.0)), pose.position);
     assert_eq!(
@@ -18,6 +19,8 @@ fn scale_keeps_center_and_hit_coordinates_when_resized() {
     assert_eq!(px, Vec2::new(150.0, 50.0));
     assert!(hit_test(p, &at(0.8, 0.0, 0.0)).is_none());
     advance(&mut ov, &mut vr, 0.2);
+    assert_eq!(vr.backend.overlays[0].width_m, 1.0);
+    ov.submit(&mut vr.backend, 0, 2, 1, &[255; 8]);
     assert_eq!(vr.backend.overlays[0].width_m, 2.0);
     assert_eq!(ov.panel(0).pose, pose);
 }

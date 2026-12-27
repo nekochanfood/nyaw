@@ -36,6 +36,7 @@ impl Overlay {
             pose,
             size,
             resolution,
+            drawn_width: None,
             margin: self.style.panel.margin,
             attached: None,
             locked: false,
@@ -106,7 +107,7 @@ impl Overlay {
     pub fn set_content_resolution(&mut self, id: PanelId, resolution: (u32, u32)) {
         assert!(resolution.0 > 0 && resolution.1 > 0);
         let p = &mut self.panels[id];
-        p.resolution = resolution;
+        (p.resolution, p.drawn_width) = (resolution, None);
         let aspect = resolution.1 as f32 / resolution.0 as f32;
         // スロットパネル（ダッシュボードにドッキングしたもの）は高さを統一するため、縦を保って横を合わせる。
         if p.parent.is_some_and(|q| q.slot.is_some()) {
@@ -124,7 +125,7 @@ impl Overlay {
             return;
         }
         p.size.x *= factor;
-        p.surface.set_width(vr, p.displayed_size().x);
+        p.surface.set_width(vr, p.overlay_width());
     }
 
     /// 現在のアスペクト比のまま高さを `height`（m。等倍設計値で UI スケールと今いる空間の縮尺が適用される）に揃える。
@@ -138,7 +139,7 @@ impl Overlay {
             height * p.resolution.0 as f32 / p.resolution.1 as f32,
             height,
         );
-        p.surface.set_width(vr, p.displayed_size().x);
+        p.surface.set_width(vr, p.overlay_width());
     }
 
     /// `hand` のプレス中キャプチャーを解除する（ドラッグ＆ドロップで他パネルへ搬送可能にする）。リリースで復帰。
@@ -184,7 +185,7 @@ impl Overlay {
         if let Some(anchor) = &mut p.grab_anchor {
             anchor.position *= ratio;
         }
-        p.surface.set_width(vr, p.displayed_size().x);
+        p.surface.set_width(vr, p.overlay_width());
         // グラブしている手が保持している長さ（基準から見た位置と、取り消しで戻すサイズ）も同じ空間にする。
         for h in self.hands.values_mut() {
             if let Some((_, _, _, pivot, _)) = h.dragging.as_mut().filter(|d| d.0 == id) {
@@ -330,7 +331,7 @@ impl Overlay {
                 h.scaling = None;
                 let p = &mut self.panels[id];
                 (p.size, p.grab_anchor) = h.before;
-                p.surface.set_width(vr, p.displayed_size().x);
+                p.surface.set_width(vr, p.overlay_width());
             }
             if h.stretch.is_some_and(|s| s.panel == id) {
                 h.stretch = None;
@@ -406,7 +407,8 @@ impl Overlay {
     }
 
     /// パネルの解像度（UI のピクセル数）を変更する。1m あたりのピクセル密度を維持し VR 上のサイズも同率で変更する
-    /// （ウィンドウ拡大時にコンテンツが縮小せずパネルが拡大する）。中心位置は不変。
+    /// （ウィンドウ拡大時にコンテンツが縮小せずパネルが拡大する）。中心位置は不変。新しい大きさの画像が届くまでは、今の画像を
+    /// 元の大きさのまま表示する（[`Panel::overlay_width`]）。
     pub fn set_resolution(&mut self, vr: &mut dyn VrBackend, id: PanelId, resolution: (u32, u32)) {
         let p = &mut self.panels[id];
         let (w, h) = (resolution.0.max(1), resolution.1.max(1));
@@ -417,8 +419,12 @@ impl Overlay {
             p.size.x * w as f32 / p.resolution.0 as f32,
             p.size.y * h as f32 / p.resolution.1 as f32,
         );
+        // ミラーリング映像は、取得元の大きさが変わらず新しい画像が届かないことがあるため、すぐに合わせる。
+        if p.surface.has_texture() && !p.streamed {
+            p.drawn_width.get_or_insert(p.resolution.0);
+        }
         p.resolution = (w, h);
-        p.surface.set_width(vr, p.displayed_size().x);
+        p.surface.set_width(vr, p.overlay_width());
     }
 
     /// パネル単位のアニメーション無効化。再生中に無効化した場合も即座に最終状態にする。

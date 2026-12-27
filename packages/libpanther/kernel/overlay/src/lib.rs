@@ -102,6 +102,8 @@ pub struct Panel {
     pub size: Vec2,
     /// クアッドに貼る UI サーフェスのピクセル数。
     pub resolution: (u32, u32),
+    /// 解像度を変えた後、新しい画像が届くまでの間の、表示中の画像を描いたときの幅（px。[`Panel::overlay_width`]）。
+    drawn_width: Option<u32>,
     /// パネル面をクアッドの縁から離す幅（px。[`PanelMetrics::margin`]）。
     margin: f32,
     /// アタッチ先デバイスとデバイスから見たパネルの相対姿勢。
@@ -415,6 +417,13 @@ impl Panel {
             return self.size * self.zoom;
         }
         self.size * self.zoom * (0.75 + 0.25 * self.opacity)
+    }
+
+    /// ランタイムのオーバーレイの幅（m）。通常は [`Panel::displayed_size`] の幅と同じ。解像度を変えてから新しい画像が届くまでは、
+    /// 表示中の画像を引き伸ばさないよう、その画像を描いたときの幅にする。
+    pub(crate) fn overlay_width(&self) -> f32 {
+        let drawn = self.drawn_width.unwrap_or(self.resolution.0);
+        self.displayed_size().x * drawn as f32 / self.resolution.0 as f32
     }
 
     /// パネル上のピクセル座標（左上原点）をトラッキング空間の点に変換する。交差判定の逆変換。

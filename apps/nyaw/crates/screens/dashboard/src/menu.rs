@@ -51,19 +51,23 @@ pub(crate) fn menu_m() -> Vec2 {
 /// メニューをドッキング画面よりどれだけ手前に配置するか（m）。
 const MENU_LIFT: f32 = 0.03;
 
-/// メニューポップオーバーのバーからの相対位置: バーのカプセル左端（ウィンドウ左端から `bar_left` px）の上に、
-/// ドッキング画面と同じく垂直に立て、画面よりわずかに手前に配置する。
-pub(crate) fn menu_offset(bar_left: f32) -> Pose {
-    let (size, res) = (menu_m(), menu_px());
-    let shift = (bar_left - components::PANEL_MARGIN).max(0.0) * BAR_M.x / BAR_PX.0 as f32;
-    popover_offset((size.x - BAR_M.x) / 2.0 + shift, size, res)
+/// 中央にある幅 `bar_width` px のカプセルと、幅 `width`（m。余白を含む）のポップオーバーの端が揃うときの、中心どうしの間隔（m）。
+fn edge_shift(bar_width: f32, width: f32) -> f32 {
+    let bar = (bar_width + 2.0 * components::PANEL_MARGIN) * BAR_M.x / BAR_PX.0 as f32;
+    (bar - width) / 2.0
 }
 
-/// ミラーリングの一覧ポップオーバーの位置: バーのカプセル右端（ウィンドウ右端から `bar_right_gap` px）に右端を揃える。
-pub(crate) fn overflow_offset(bar_right_gap: f32, rows: usize) -> Pose {
+/// メニューポップオーバーのバーからの相対位置: バーのカプセル（幅 `bar_width` px）の左端の上に、
+/// ドッキング画面と同じく垂直に立て、画面よりわずかに手前に配置する。
+pub(crate) fn menu_offset(bar_width: f32) -> Pose {
+    let (size, res) = (menu_m(), menu_px());
+    popover_offset(-edge_shift(bar_width, size.x), size, res)
+}
+
+/// ミラーリングの一覧ポップオーバーの位置: バーのカプセル（幅 `bar_width` px）の右端に右端を揃える。
+pub(crate) fn overflow_offset(bar_width: f32, rows: usize) -> Pose {
     let (size, res) = overflow_size(rows);
-    let shift = (bar_right_gap - components::PANEL_MARGIN).max(0.0) * BAR_M.x / BAR_PX.0 as f32;
-    popover_offset((BAR_M.x - size.x) / 2.0 - shift, size, res)
+    popover_offset(edge_shift(bar_width, size.x), size, res)
 }
 
 /// バーの上に垂直に立てるポップオーバー（サイズ `size`・解像度 `res`）の、バー中心からの相対位置（`x` は横方向の位置）。

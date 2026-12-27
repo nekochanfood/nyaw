@@ -160,7 +160,7 @@ impl Overlay {
         (p.offset, p.pose, p.lift) = (offset, pose, 0.0);
         if !p.size.abs_diff_eq(size, 1e-6) {
             p.size = size;
-            p.surface.set_width(vr, p.displayed_size().x);
+            p.surface.set_width(vr, p.overlay_width());
         }
     }
 
@@ -393,14 +393,14 @@ impl Overlay {
             if woke
                 && let Err(e) =
                     p.surface
-                        .restore(vr, p.displayed_size().x, p.pose, opacity * awake, dim)
+                        .restore(vr, p.overlay_width(), p.pose, opacity * awake, dim)
             {
                 logger::warn!("ナビバーのオーバーレイを再生成できない", error = ?e, panel = id);
             }
             if (faded && p.surface.has_texture()) || (p.closed && opacity == 0.0) {
                 Self::present(vr, p, false);
             } else if resized {
-                p.surface.set_width(vr, p.displayed_size().x);
+                p.surface.set_width(vr, p.overlay_width());
             }
             if asleep && awake == 0.0 {
                 p.surface.park(vr);

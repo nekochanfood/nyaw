@@ -63,16 +63,11 @@ pixels = [[1152, 864]]
 name = "wrist"
 width = [0.0, 0.2]
 
-# 横長の帯は 2 つ。ダッシュボードのバーは、絵が 1024x118 で、はめた画面と同じ幅（1.024m）。出る間は幅が縮むので、
-# まず絵の画素数で見分ける。はめた画面のナビゲーションバーはバーより狭い
-[[role]]
-name = "dashboard"
-pixels = [[1024, 118]]
-
+# 横長の帯は 2 つ。ダッシュボードのバーは、並ぶボタンの数で幅が変わる。はめた画面のナビゲーションバーは、絵が 528x118 で
+# 一定（遠いものは 1/2、1/4、1/8 で描く）
 [[role]]
 name = "nav-bar"
-wide = true
-width = [0.0, 1.0]
+pixels = [[528, 118], [264, 59], [132, 29], [66, 14]]
 
 [[role]]
 name = "dashboard"
@@ -163,12 +158,13 @@ mod tests {
             (panel("app.panel.7", 0.3, (1024, 64)), None),
             (panel("app.panel.10", 0.47, (640, 256)), None),
             (panel("app.panel.13", 1.024, (1024, 118)), Some("dashboard")),
-            // 出ている途中のバーは幅が縮む
+            // バーの幅はボタンの数で変わり、出ている途中はさらに縮む
             (panel("app.panel.13", 0.8, (1024, 118)), Some("dashboard")),
-            (panel("app.panel.13", 1.024, (1100, 118)), Some("dashboard")),
+            (panel("app.panel.13", 0.45, (450, 118)), Some("dashboard")),
             (panel("app.veil", 5000.0, (1, 1)), None),
             (panel("app.panel.15", 1.365, (1920, 1080)), Some("screen")),
             (panel("app.panel.16", 0.362, (528, 118)), Some("nav-bar")),
+            (panel("app.panel.16", 1.2, (264, 59)), Some("nav-bar")),
             (panel("app.os-cursor.Right", 0.045, (512, 512)), None),
             (panel("app.panel.12", 0.512, (640, 640)), Some("coach")),
             (panel("app.panel.3", 1.152, (1152, 864)), Some("wizard")),
