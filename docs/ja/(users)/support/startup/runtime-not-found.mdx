@@ -7,7 +7,7 @@ env: [runtime]
 
 <Answer>
 
-VR ランタイムを起動してから、nyaw を起動し直してください。同じメッセージが表示される場合は、ランタイムの起動状態と設定を確認します。
+先に VR ランタイムを起動し、nyaw を起動し直してください。メッセージが消えない場合は、次の項目を確認します。
 
 </Answer>
 
@@ -38,7 +38,7 @@ VR ランタイムを起動してから、nyaw を起動し直してください
 
   <Check title="SteamVR の OpenXR を使っていませんか？">
 
-    SteamVR の OpenXR はオーバーレイ（`XR_EXTX_overlay`）に対応していません。SteamVR を使うときは、次のコマンドで OpenVR として起動します。
+    SteamVR の OpenXR はオーバーレイ（`XR_EXTX_overlay`）に対応していません。次のコマンドで OpenVR を指定して nyaw を起動します。
 
     ```bash
     nyaw --openvr

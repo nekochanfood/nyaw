@@ -125,6 +125,8 @@ Interactive components (`button`, `switch`, `slider`, `progress`) require a uniq
 
 <Steps>
   <Step title="Start nyaw with --plugins">
+    Plugins run without approval when `--plugins` points outside the install folder. Specify the parent folder of your own plugin.
+
     Run nyaw [built from source](/en/docs/building) from `apps/nyaw/`. Add `--novr` to use the desktop emulator without a headset.
 
     ```sh
@@ -132,7 +134,10 @@ Interactive components (`button`, `switch`, `slider`, `progress`) require a uniq
     ```
   </Step>
   <Step title="Open from the launcher">
-    Plugins run without approval when `--plugins` points to a folder other than the installation folder. Open your page from **Plugins** in the dashboard launcher, or under **Debug → Testing → Plugins** in debug builds.
+    Open Counter from **Plugins** in the launcher or **Debug → Testing → Plugins** in debug builds.
+  </Step>
+  <Step title="Test the counter">
+    Increment the count and reset it to zero. Turn on the switch and check that the count increases once per second.
   </Step>
 </Steps>
 

@@ -5,7 +5,7 @@ icon: Play
 env: [os, runtime, device]
 ---
 
-初回セットアップを済ませると、VR 空間でダッシュボードや手首の時計を使えます。nyaw より先に VR ランタイムを起動してください。
+VR ランタイム、nyaw の順に起動し、初回セットアップを済ませてダッシュボードを開きます。
 
 <Shot name="dashboard" alt="VR 空間に表示されるダッシュボードのバー" width={1280} height={380} />
 
@@ -29,7 +29,7 @@ env: [os, runtime, device]
     </Env>
   </Step>
   <Step title="初回セットアップを完了する">
-    初回起動時は VR 空間にセットアップウィザードが表示されます。利き手・言語・ダッシュボードのスタイル・基本操作を確認して完了します。[コンパクトのスタイル](/ja/docs/features/dashboard#コンパクトのスタイル)を選んだ場合、次の操作ではバーの代わりに手首の時計の周りにボタンが出ます。
+    VR 空間でウィザードに従い、利き手、言語、ダッシュボードのスタイルを選んで基本操作を試します。
 
     {/* MEDIA-TODO image setup — 初回の利き手選択画面を VR 視点で撮り、左右の選択肢とレーザーの先端を一緒に写す。 */}
   </Step>
@@ -56,14 +56,16 @@ env: [os, runtime, device]
 
 ## ダッシュボードを開いたら
 
-- [ダッシュボード](/ja/docs/features/dashboard)で各ボタンの役割を確認します。
-- PC の画面を表示するには、[画面とウィンドウのミラーリング](/ja/docs/features/mirroring)を参照してください。
-- クリックや移動、サイズ変更の方法は、[パネルの操作](/ja/docs/features/panels)を参照してください。
+[コンパクトのスタイル](/ja/docs/features/dashboard#コンパクトのスタイル)を選んだ場合は、バーの代わりに手首の時計の周りにボタンが表示されます。
+
+- [ダッシュボードのボタンの役割を確認する](/ja/docs/features/dashboard)
+- [PC の画面やウィンドウを VR 空間に表示する](/ja/docs/features/mirroring)
+- [パネルをクリック、移動、サイズ変更する](/ja/docs/features/panels)
 
 ## ランタイムと起動オプション
 
 <Env runtime="steamvr">
-  「設定」→「一般」で「SteamVR と連動して起動」をオンにすると、SteamVR の起動時に nyaw も[自動起動](/ja/docs/updates#autostart)します。
+  次回から SteamVR と一緒に nyaw を起動するには、[自動起動を設定します](/ja/docs/support/startup/autostart)。
 </Env>
 
 <Env runtime="openxr">
@@ -87,7 +89,7 @@ env: [os, runtime, device]
   - コピーに失敗しても、更新や自動起動の設定は続きます。終了コードだけではインストールの成否を判断できません。
   - コピー後に更新が失敗した場合や、管理者認証をキャンセルした場合も、置き換えたパッケージは残ります。
 
-  起動中の nyaw が再読み込み時に以前の承認を使えるのは、プラグインの ID、保存先、ファイルの内容が承認時と一致し、必要な権限がすべて承認済みの場合です。ファイルの内容が変わった場合は[もう一度承認してください](/ja/docs/support/general/plugin-safety)。
+  再読み込み時の[再承認の条件](/ja/docs/support/general/plugin-safety)も確認してください。
 
   更新だけをやり直すには、パッケージのパスを指定せずに `nyaw --update` を実行します。
 </Details>

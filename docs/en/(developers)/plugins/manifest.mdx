@@ -22,7 +22,9 @@ permissions = ["media"]
 | `name` | `string` | Required | Display name in Settings and confirmation dialogs. |
 | `version` | `string` | Required | Version string shown in Settings. |
 | `api` | `integer` | Required | Target plugin API version. Currently only `1` is supported. |
-| `permissions` | `string[]` | Optional | Requested permissions. Defaults to `[]`. |
+| `permissions` | `string[]` | Optional | Use `["media"]` for media access. Defaults to `[]`. |
+| `connect` | `string[]` | Optional | Allowed HTTP and WebSocket origins. |
+| `[oscquery]` | `table` | Optional | OSC reception and permitted destinations. |
 
 ## Plugin ID rules
 
@@ -42,26 +44,20 @@ Without a personal domain, use `io.github.<username>.<plugin-name>`.
 
 ## Permissions
 
-{/* coderabbit-ai-generated:v1 */}
+Declare media access in `permissions` and network access through `connect` or `[oscquery]`. Unknown names in `permissions` fail validation.
 
-To read or control media, include `media` in `permissions`. Unknown permission names fail validation.
-
-{/* /coderabbit-ai-generated:v1 */}
+### Media permission
 
 | Permission | APIs unlocked |
 | --- | --- |
 | `media` | [`nyaw.media`](/en/docs/plugins/api/media), plus `media:*` image sources in [`ui.image`](/en/docs/plugins/api/ui#ui-image) and [`ui.button`](/en/docs/plugins/api/ui#ui-button) |
 
-{/* coderabbit-ai-generated:v1 */}
-
-### Network permissions
+### Network permissions [#network]
 
 - **`connect`**: List HTTP or WebSocket destinations by origin (scheme, host and port). Omit paths and queries. The declared schemes determine whether `nyaw.http` or `nyaw.ws` is available.
 - **`[oscquery]`**: Enables `nyaw.osc` and lets the plugin receive OSC on the local network. List destinations by service name in `send`. A service name can end with a `*` wildcard.
 
-nyaw derives network permissions from these declarations and displays them in the confirmation dialog when an installed plugin is enabled.
-
-{/* /coderabbit-ai-generated:v1 */}
+See [plugin safety](/en/docs/support/general/plugin-safety) for the scope of network access.
 
 ### Approval flow
 
@@ -76,8 +72,8 @@ Newly installed plugins are disabled by default. When a user switches a plugin o
 
 <Details title="How approvals are stored and reset">
   - Approvals are saved in nyaw's config directory (`plugin-approvals.toml`) keyed by plugin ID, with the folder path, a hash of the plugin's files, and the approved permission list. Approvals from earlier versions (`plugins.toml`, without file hashes) are not carried over, and earlier versions do not use these approvals.
-  - Moving a plugin to a different folder, or files that differ from the approved ones, reset it to disabled until approved again (restoring the approved files makes it run again without a new approval). Use `--plugins` while developing to avoid approving every edit.
-  - Plugins loaded via `--plugins` during development and bundled plugins run without a confirmation dialog.
+  - Moving a plugin or changing its files requires approval again. Restoring the approved files to the original location restores the approval.
+  - Bundled plugins and plugins loaded via `--plugins` from outside the install directory run without approval.
 </Details>
 
 ## Localisation files (`locales/<lang>.toml`)

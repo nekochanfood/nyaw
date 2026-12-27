@@ -5,7 +5,7 @@ icon: DownloadSimple
 env: [os, runtime]
 ---
 
-Check the requirements for your OS and VR runtime, then download the package for your OS from [GitHub Releases](https://github.com/nekochanfood/nyaw/releases).
+Check the OS and VR runtime requirements, then choose a package for your system.
 
 ## Requirements
 
@@ -39,7 +39,7 @@ Check the requirements for your OS and VR runtime, then download the package for
       Open the `.exe` and follow the prompts. Administrator privileges are not required.
     </Step>
     <Step title="Verify installation">
-      Launch **nyaw** from the Start menu.
+      Start your VR runtime, then open **nyaw** from the Start menu.
     </Step>
   </Steps>
 
@@ -132,12 +132,15 @@ Check the requirements for your OS and VR runtime, then download the package for
     </Tab>
   </Tabs>
 
-  <Details title="File association and launching X11 apps">
-    - `deb`, `rpm`, and `pkg.tar.zst` (as well as desktop-integrated `AppImage`) register MIME type `application/x-nyaw-plugin` and a `.desktop` entry so opening a `.nyawplugin` file installs it into nyaw (`tar.gz` does not register file associations).
-    - Launching X11-only apps from nyaw's launcher requires `xwayland-satellite` (native Wayland apps work without it).
+  <Details title="Plugin file associations">
+    With `deb`, `rpm`, `pkg.tar.zst` or a desktop-integrated AppImage, open a `.nyawplugin` file in your file manager to install it. With `tar.gz`, [add the plugin manually](/en/docs/features/plugins).
   </Details>
 </Env>
 
 ## Next step
 
 Once installed, continue to [Usage](/en/docs/usage) to run first-time setup and open the dashboard.
+
+<Env os="linux">
+  [Launching X11-only apps](/en/docs/support/mirroring/x11-apps) requires `xwayland-satellite`. Native Wayland apps work without it.
+</Env>

@@ -29,7 +29,7 @@ After first-time setup, you can use the dashboard, mirrored screens and wrist cl
     </Env>
   </Step>
   <Step title="Complete first-time setup">
-    On the first launch, the setup wizard appears in VR. Choose your dominant hand, language and dashboard style, and try the basic pointer gesture. If you choose the [compact style](/en/docs/features/dashboard#compact-style), the next step shows buttons around your watch instead of the bar.
+    On first launch, use the setup wizard in VR to choose your dominant hand, language and dashboard style and try the basic pointer gesture.
 
     {/* MEDIA-TODO image setup — Show the first-run hand selection in VR with both choices and the laser tip visible. */}
   </Step>
@@ -56,6 +56,8 @@ After first-time setup, you can use the dashboard, mirrored screens and wrist cl
 
 ## Once the dashboard is open
 
+With the [compact style](/en/docs/features/dashboard#compact-style), buttons appear around your watch instead of on a bar.
+
 - Find out what each button does in [Dashboard](/en/docs/features/dashboard).
 - Display your PC screen in VR with [Screen and window mirroring](/en/docs/features/mirroring).
 - Learn how to click, move and resize panels in [Panels](/en/docs/features/panels).
@@ -63,7 +65,7 @@ After first-time setup, you can use the dashboard, mirrored screens and wrist cl
 ## Runtime behaviour and CLI options
 
 <Env runtime="steamvr">
-  To enable [automatic launch](/en/docs/updates#autostart), turn on **Launch with SteamVR** in **Settings → General**.
+  To start nyaw with SteamVR next time, [set up automatic launch](/en/docs/support/startup/autostart).
 </Env>
 
 <Env runtime="openxr">
@@ -87,7 +89,7 @@ After first-time setup, you can use the dashboard, mirrored screens and wrist cl
   - If the copy fails, nyaw still proceeds with the update or automatic launch setting. The exit code alone cannot confirm that the plugin was installed.
   - If the update fails or you cancel administrator authentication, the replacement package stays on disk.
 
-  When nyaw reloads the plugin, it can reuse your approval only if the plugin ID, folder and file contents match what you approved and you have granted all requested permissions. If the files have changed, [approve the plugin again](/en/docs/support/general/plugin-safety).
+  Check [when you need to approve the plugin again](/en/docs/support/general/plugin-safety).
 
   To retry just the update, run `nyaw --update` without the package path.
 </Details>

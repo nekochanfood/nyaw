@@ -4,7 +4,7 @@ description: 手首の時計に文字盤を追加し、常時表示と通常表�
 icon: Watch
 ---
 
-`init.luau` の読み込み時に `nyaw.watch.face` を呼び出すと、[手首の時計](/ja/docs/features/wrist)にカスタム文字盤を登録できます。登録した文字盤は「設定」→「外観」→「時計・文字盤」から選べます。
+[手首の時計](/ja/docs/features/wrist)に文字盤を追加するには、`init.luau` の読み込み時に `nyaw.watch.face` を呼び出します。登録した文字盤は「設定」→「外観」→「時計・文字盤」で選べます。
 
 <Shot
   name="plugins-watch-face"
@@ -58,7 +58,8 @@ type FaceTime = {
 ## 描画規則と制約
 
 - **登録タイミング**: `init.luau` の読み込み時にのみ呼べます。タイマーやハンドラーからの呼び出し、重複 ID、17個目の登録はエラーになります。
-- **使用できる UI 要素**: 配置・表示用（`ui.column`、`ui.row`、`ui.layers`、`ui.text`、`ui.icon`、`ui.image`）と[文字盤専用の図形](/ja/docs/plugins/api/ui#watch-shapes)（`ui.hand`、`ui.dot`、`ui.arc`）が利用できます。図形は `render` の戻り値か `ui.layers` の直下にのみ配置でき、操作部品（`ui.button` など）を返すとプラグインが停止します。
+- **配置と表示**: `ui.column`、`ui.row`、`ui.layers`、`ui.text`、`ui.icon`、`ui.image` を使えます。`ui.button` などの操作部品を返すと、プラグインが停止します。
+- **[文字盤専用の図形](/ja/docs/plugins/api/ui#watch-shapes)**: `ui.hand`、`ui.dot`、`ui.arc` は、`render` から直接返すか、`ui.layers` の直下に置きます。
 - **常時表示（AOD）**: `awake == 0` の間は分が変わったときのみ `render` が呼ばれます。AOD では時・分だけをアクセントカラー（`accent_solid`）を使わずに表示し、`awake` が1に近づくにつれて日付や秒も表示してください。
 - **再生中メディアの表示**: `media` 権限を宣言したプラグインは、文字盤の `render` 内でも [`nyaw.media.current()`](/ja/docs/plugins/api/media) や `media:*` 画像を利用できます。
 
@@ -73,6 +74,8 @@ type FaceTime = {
 ### デジタル文字盤（Big Clock）
 
 同梱の [`apps/nyaw/plugins/examples/big-clock`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/big-clock) では、AOD で時と分だけを表示し、手首を見ると日付と秒を段階的に表示します。
+
+{/* MEDIA-TODO video watch-awake — Big Clock の常時表示から手首を上げ、日付と秒が段階的に加わる様子を awake の値と並べて映す。 */}
 
 ```toml title="plugin.toml"
 id = "io.github.example.big-clock"

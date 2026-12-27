@@ -18,14 +18,16 @@ Plugins add screens and [wrist clock](/en/docs/features/wrist) faces to nyaw. Pl
   height={768}
 />
 
-Plugins run in a sandbox and cannot access files or run external programs. If a plugin needs access to nyaw features, nyaw asks you to review its permissions before you enable it.
-
 ## Types of plugins
 
 - **Bundled plugins**: Built into nyaw. Active from the start, and you can turn them off in Settings. nyaw doesn't bundle any plugins at the moment.
 - **Installed plugins**: Added as a folder or `.nyawplugin` package. Disabled by default until you enable them in Settings.
 
 ## Install and enable
+
+Only open packages from sources you trust. nyaw checks the archive structure but does not verify the publisher or signature.
+
+A package with the same ID replaces the installed package even if the filenames differ.
 
 <Steps>
   <Step title="Add the plugin">
@@ -48,10 +50,9 @@ Plugins run in a sandbox and cannot access files or run external programs. If a 
       ```
     </Env>
 
-    <Details title="How opening a package works and update security">
-      - nyaw checks the archive structure (`plugin.toml` and `init.luau`) before copying it to the install folder. This check does not verify the publisher or signature, so only open packages from sources you trust.
-      - On first install, and whenever an update changes its files from the ones you approved, the plugin stays disabled until you approve it in Settings (the same files as before need no new approval).
-      - An existing package with the same ID is replaced even if the filename differs. If a folder shares the same ID, or if `<id>.nyawplugin` is already used by a different plugin, nyaw refuses to overwrite it and shows an error dialog explaining why.
+    <Details title="What happens when you open a package">
+      - nyaw checks the layout of `plugin.toml` and `init.luau` and copies the package to the install folder.
+      - If a folder shares the ID or another plugin uses `<id>.nyawplugin`, nyaw leaves it in place and displays an error.
       - If nyaw is already running, the new process exits after copying the package. The plugin list in Settings updates automatically. You do not need to restart nyaw.
     </Details>
   </Step>
@@ -59,7 +60,7 @@ Plugins run in a sandbox and cannot access files or run external programs. If a 
     Open **Settings → General → Plugins** and toggle the switch for the plugin.
   </Step>
   <Step title="Review permissions and enable">
-    Review the requested permissions in the confirmation dialog and press **Enable**.
+    Review the [requested permissions](/en/docs/support/general/plugin-safety) in the dialog. Press **Enable** to grant them.
   </Step>
 </Steps>
 
@@ -70,7 +71,7 @@ Plugins run in a sandbox and cannot access files or run external programs. If a 
   height={376}
 />
 
-If an update requests additional permissions, nyaw disables the plugin until you review and re-enable it.
+If an update changes the approved files, nyaw disables the plugin. Turn the switch on again to review and approve the permissions.
 
 ## Open a plugin screen
 

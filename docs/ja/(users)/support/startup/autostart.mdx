@@ -10,11 +10,13 @@ env: [runtime]
 
   「設定」→「一般」の「SteamVR と連動して起動」をオンにしてください。次に SteamVR を起動したときから、nyaw も一緒に起動します。
 
-  コマンドで登録する場合は、SteamVR の起動中に次のコマンドを実行します。自動起動を解除するには、`on` を `off` に変更して実行します。
+  コマンドで設定するには、SteamVR の起動中に次のコマンドを実行します。解除するには `on` を `off` に変えて実行します。
 
   ```bash
   nyaw --steamvr-autostart=on
   ```
+
+  AppImage を移動したり名前を変えたりした場合は、[新しいパスを登録し直してください](/ja/docs/support/startup/autostart-not-working)。
 
   </Answer>
 </Env>
@@ -34,6 +36,5 @@ env: [runtime]
 <Questions>
 
 - [SteamVR を起動しても nyaw が自動で起動しない](/ja/docs/support/startup/autostart-not-working)
-- [更新するには？](/ja/docs/updates#autostart)
 
 </Questions>

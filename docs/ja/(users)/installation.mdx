@@ -5,7 +5,7 @@ icon: DownloadSimple
 env: [os, runtime]
 ---
 
-OS と VR ランタイムの動作要件を確認してから、[GitHub Releases](https://github.com/nekochanfood/nyaw/releases) でお使いの OS に合うファイルをダウンロードします。
+OS と VR ランタイムの要件を確認し、環境に合う配布形式を選んで nyaw をインストールします。
 
 ## 動作要件
 
@@ -39,19 +39,19 @@ OS と VR ランタイムの動作要件を確認してから、[GitHub Releases
       ダウンロードした `.exe` を開き、画面の案内に従ってインストールします。管理者権限は不要です。
     </Step>
     <Step title="起動を確認する">
-      スタートメニューから **nyaw** を起動します。
+      VR ランタイムを起動し、スタートメニューから **nyaw** を開きます。
     </Step>
   </Steps>
 
   <Details title=".nyawplugin ファイルの関連付けとアンインストール">
-    インストーラーは現在のユーザー（HKCU）に対して `.nyawplugin` ファイルを nyaw に関連付けます。プラグインパッケージをダブルクリックすると、プラグインをインストールできます。
+    インストールすると、現在のユーザーは `.nyawplugin` ファイルをダブルクリックしてプラグインを追加できます。
 
     Windows の「設定」→「アプリ」から nyaw をアンインストールすると、関連付けも削除されます。
   </Details>
 </Env>
 
 <Env os="linux">
-  ディストリビューションや使い方に合う配布形式を選びます。ダウンロードしたファイルがあるフォルダーでコマンドを実行してください。
+  お使いのディストリビューションに合う形式を選び、ダウンロード先のフォルダーでコマンドを実行してください。
 
   <Tabs items={["AppImage", "Debian / Ubuntu (.deb)", "Fedora (.rpm)", "Arch Linux (.pkg.tar.zst)", "アーカイブ (.tar.gz)"]}>
     <Tab value="AppImage">
@@ -132,12 +132,15 @@ OS と VR ランタイムの動作要件を確認してから、[GitHub Releases
     </Tab>
   </Tabs>
 
-  <Details title="ファイルの関連付けと X11 アプリの起動について">
-    - `deb`・`rpm`・`pkg.tar.zst`（およびデスクトップ統合された `AppImage`）は MIME タイプ `application/x-nyaw-plugin` と `.desktop` エントリを登録します。`.nyawplugin` をファイルマネージャーから開いてプラグインをインストールできます（`tar.gz` は関連付けを登録しません）。
-    - nyaw のランチャーから X11 専用アプリを起動するには、`xwayland-satellite` が必要です。Wayland アプリの起動には必要ありません。
+  <Details title="プラグインのファイルの関連付け">
+    `deb`・`rpm`・`pkg.tar.zst` とデスクトップに統合した AppImage では、`.nyawplugin` をファイルマネージャーから開いてインストールできます。`tar.gz` では[手動で追加します](/ja/docs/features/plugins)。
   </Details>
 </Env>
 
 ## 次のステップ
 
-インストールが終わったら、[使い方](/ja/docs/usage)で初回セットアップとダッシュボードの開き方を確認してください。
+[使い方](/ja/docs/usage)に沿って初回セットアップを済ませ、ダッシュボードを開きます。
+
+<Env os="linux">
+  ランチャーから [X11 専用アプリを開く](/ja/docs/support/mirroring/x11-apps)には、`xwayland-satellite` が必要です。Wayland アプリには不要です。
+</Env>

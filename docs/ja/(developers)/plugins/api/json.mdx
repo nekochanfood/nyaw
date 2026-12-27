@@ -4,7 +4,7 @@ description: encode と decode で Luau の値と JSON 文字列を相互に変�
 icon: BracketsCurly
 ---
 
-Luau の値を JSON 文字列に変換するには `nyaw.json.encode` を使います。JSON 文字列から Luau の値を取得するには `nyaw.json.decode` を使います。
+Luau の値を JSON 文字列にするには `nyaw.json.encode`、JSON 文字列を Luau の値に戻すには `nyaw.json.decode` を使います。
 
 ## 関数一覧
 
@@ -23,7 +23,8 @@ nyaw.json.encode(value: any) -> string
 
 <Details title="変換規則とエラー条件">
   - 1から連番の整数キーのみを持つテーブルは JSON 配列（`[...]`）になります。
-  - 文字列キーのみを持つテーブルは JSON オブジェクト（`{...}`）になります。連番の整数キーと文字列キーが混在すると JSON 配列として扱われ、文字列キーは出力されません。
+  - 文字列キーだけのテーブルは JSON オブジェクト（`{...}`）になります。
+- 連番の整数キーと文字列キーが混在すると、JSON 配列になり、文字列キーは出力されません。
   - 関数、スレッド、循環参照を含むテーブルを渡すと実行時エラーになります。
 </Details>
 
@@ -37,7 +38,7 @@ nyaw.json.decode(text: string) -> any
 
 ### `null` の判定
 
-JSON の `null` を変換すると、専用の `userdata` が返ります。値が `null` かどうかは `nyaw.json.decode("null")` と比較して判定します。キーが存在しない場合の値は `nil` です。
+JSON の `null` は専用の `userdata` に変換されます。`nyaw.json.decode("null")` と比較すると、キーが存在しない場合の `nil` と区別できます。
 
 ```luau
 local JSON_NULL = nyaw.json.decode("null")

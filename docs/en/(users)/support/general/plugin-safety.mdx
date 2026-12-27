@@ -6,26 +6,20 @@ icon: PuzzlePiece
 
 <Answer>
 
-{/* coderabbit-ai-generated:v1 */}
+Only open plugins from sources you trust and review their permissions before running them. nyaw checks the package structure but does not verify the publisher.
 
-Plugins run in an isolated environment inside nyaw (a Luau sandbox). They can save their own data in storage provided by nyaw. No API lets them open arbitrary files or launch external programs.
+Plugins run in a Luau sandbox. They can save their own data in dedicated storage but cannot open arbitrary files or launch external programs.
 
-Review the network permissions in the confirmation dialog before approving a plugin.
+</Answer>
+
+## Before granting network access
+
+Review the destinations in the confirmation dialog.
 
 - **HTTP and WebSocket**: With your approval, a plugin can connect to the destinations it declares.
 - **OSCQuery**: With your approval, a plugin can receive OSC messages at the addresses it registers and send messages to approved services.
 
 nyaw listens for OSC messages on every network interface without checking the sender. Depending on your firewall or router settings, messages can also arrive from outside your local network.
-
-{/* /coderabbit-ai-generated:v1 */}
-
-<Callout type="warning" title="Points to note">
-
-nyaw's package checks do not verify the publisher, so only open files from sources you trust.
-
-</Callout>
-
-</Answer>
 
 ## When plugins can run
 
@@ -35,13 +29,13 @@ Review the permissions the plugin requests. The plugin cannot run until you appr
 
 ### When a plugin is updated
 
-nyaw disables an installed plugin if its files differ from those you approved. Approve the changes to run the updated plugin. Restoring or reinstalling the files you approved requires no further approval.
+Moving a plugin or changing its files disables it until you approve it again. Restoring or reinstalling a plugin requires no further approval if its ID, location and files match the original approval and all requested permissions are already granted.
 
 If a file changes but its size and modification time stay the same, nyaw may miss the change and keep running the approved code. nyaw asks for approval the next time it loads the changed files.
 
 ### Development plugins
 
-Plugins loaded with `--plugins` for development reload after each edit without asking for approval.
+When `--plugins` points to a directory other than the install directory, edits reload without approval.
 
 ### When nyaw runs as administrator
 

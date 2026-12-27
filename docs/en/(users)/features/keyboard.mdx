@@ -10,30 +10,6 @@ Use the virtual keyboard to type in PC apps and nyaw without removing your heads
 - **PC apps**: Open the keyboard from a mirrored monitor to type in the foreground app, or from a mirrored window to type in that window. The keyboard uses your PC's layout and input method.
 - **nyaw text fields**: Select a field such as the launcher search bar to open the keyboard automatically. Choose from the [keyboards registered in nyaw](#choose-the-keyboard-for-nyaw-text-fields).
 
-<Env os="windows">
-  <Details title="How Caps Lock and Num Lock sync">
-    When you toggle Caps Lock or Num Lock on your PC, only that key changes on the virtual keyboard. The other key keeps its current setting.
-
-    On Japanese layouts, the 英数 key lights up when Caps Lock is on. Press Shift and 英数 together to toggle Caps Lock.
-
-    A lock can only sync if the layout has a key for it. Colemak has Backspace in place of Caps Lock, so Caps Lock does not sync.
-  </Details>
-</Env>
-
-<Env os="linux" wm="x11">
-  <Details title="How Caps Lock and Num Lock sync">
-    When you toggle Caps Lock or Num Lock on your PC, only that key changes on the virtual keyboard. The other key keeps its current setting.
-
-    On Japanese layouts, the 英数 key lights up when Caps Lock is on. Press Shift and 英数 together to toggle Caps Lock.
-
-    A lock can only sync if the layout has a key for it. Colemak has Backspace in place of Caps Lock, so Caps Lock does not sync.
-  </Details>
-</Env>
-
-<Env os="linux" wm="kde gnome wlroots">
-  On Wayland paths (wlroots, `xdg-desktop-portal`, and built-in compositor windows), Caps Lock and Num Lock are not synced and are always treated as off.
-</Env>
-
 ## Types of keyboard
 
 Three layouts are available with the same key size. Switch layouts in [Settings](#settings).
@@ -115,7 +91,11 @@ Press to type a character, or hold to repeat it.
 
 Press Shift, Ctrl, Alt, or Super before the next key to press them together. Press Shift twice to lock it on like Caps Lock.
 
-If you [opened the keyboard from a mirrored screen](#show-1), clicking or dragging on that screen while a modifier key is on carries it, so you can Ctrl+click to select several items or Shift+click to select a range. Clicking keeps the key on. When you're done, press the modifier key again to turn it off. If you pressed Shift once, press it twice to turn it off, because the first press locks it. If Shift is locked, press it once.
+On a keyboard [opened from a mirrored screen](#show-1), modifiers also apply to clicks and drags. Ctrl+click selects multiple items and Shift+click selects a range.
+
+Clicking leaves the modifier active. Press it again to turn it off.
+
+If you pressed Shift once, press twice more to lock and then release it. If already locked, press once to release it.
 
 ### <Mark n={4} /> Space bar [!toc] [#key-4]
 
@@ -127,6 +107,8 @@ Japanese layout keys (Han/Zen, 英数, かな, Convert, No conversion), working 
 
 While a nyaw text field converts to Japanese, the Han/Zen key shows あ and A. The larger one is the current input mode: あ for hiragana, A for direct input without conversion. Pressing the key swaps them. When you switch to katakana or another script, あ changes to match. In password fields, the key shows a lock instead. In fields that ask not to remember what you type, such as a browser's private window, a small lock appears at the bottom right of あ.
 
+{/* MEDIA-TODO image ime-lock — Compare the Han/Zen key in hiragana mode, direct input, password fields and fields requesting no learning. */}
+
 ### <Mark n={6} /> Navigation keys [!toc] [#key-6]
 
 Insert, Delete, Home, End, Page Up / Down, and arrow keys (full size and tenkeyless).
@@ -134,6 +116,30 @@ Insert, Delete, Home, End, Page Up / Down, and arrow keys (full size and tenkeyl
 ### <Mark n={7} /> Numeric keypad [!toc] [#key-7]
 
 Numeric entry and Num Lock toggle (full size).
+
+<Env os="windows">
+  <Details title="How Caps Lock and Num Lock sync">
+    When you toggle Caps Lock or Num Lock on your PC, only that key changes on the virtual keyboard. The other key keeps its current setting.
+
+    On Japanese layouts, the 英数 key lights up when Caps Lock is on. Press Shift and 英数 together to toggle Caps Lock.
+
+    A lock can only sync if the layout has a key for it. Colemak has Backspace in place of Caps Lock, so Caps Lock does not sync.
+  </Details>
+</Env>
+
+<Env os="linux" wm="x11">
+  <Details title="How Caps Lock and Num Lock sync">
+    When you toggle Caps Lock or Num Lock on your PC, only that key changes on the virtual keyboard. The other key keeps its current setting.
+
+    On Japanese layouts, the 英数 key lights up when Caps Lock is on. Press Shift and 英数 together to toggle Caps Lock.
+
+    A lock can only sync if the layout has a key for it. Colemak has Backspace in place of Caps Lock, so Caps Lock does not sync.
+  </Details>
+</Env>
+
+<Env os="linux" wm="kde gnome wlroots">
+  On Wayland paths (wlroots, `xdg-desktop-portal`, and built-in compositor windows), Caps Lock and Num Lock are not synced and are always treated as off.
+</Env>
 
 ### <Mark n={8} /> Close button [!toc] [#key-8]
 
@@ -167,7 +173,9 @@ The globe key sits between F12 and the close button. Press it and pick a keyboar
   </Step>
 </Steps>
 
-On Linux, the keyboards registered in fcitx5 appear under **Recommended**. Choose one to add it right away.
+<Env os="linux">
+  On Linux, the keyboards registered in fcitx5 appear under **Recommended**. Choose one to add it right away.
+</Env>
 
 To reorder keyboards, grab the handle on the left of a row, or press and hold anywhere else on the row, and move it up or down. You can also use **…** to reorder or remove keyboards. At least one keyboard is required, so the last one can't be removed.
 
@@ -185,8 +193,13 @@ The text field shows the text being converted like this:
 - The segment being converted: a colored background and a thick underline. The background gets darker while the candidate list is open.
 - Other segments: a thin underline only.
 
-What the keys do depends on the engine. For example, in Mozc, Space converts and moves to the next candidate each time you press it. ← and → move between segments, and Shift with ← or → shortens or lengthens the segment. The Han/Zen key of the Japanese layout switches between hiragana and direct input. F6 to F10 change the text to hiragana, katakana, or Latin letters, and Esc cancels the conversion. In Rime, moving the insertion point back with ← converts only the pinyin before it. Number keys also pick candidates.
+- **Mozc**: Press Space to convert and advance through candidates. Use ← and → to move between segments, or hold Shift with either arrow to change the segment length.
+- **Mozc input modes**: Han/Zen switches between hiragana and direct input on Japanese layouts. F6 to F10 convert to hiragana, katakana or Latin letters. Esc cancels conversion.
+- **Rime**: Move back with ← to convert only the pinyin before the insertion point. Number keys also select candidates.
 
+### Available conversion engines
+
+<Env os="windows">
 On Windows, nyaw includes the conversion engines below. They run separately from the IME set up in Windows, so they don't use that IME's dictionary or history.
 
 | Language | Conversion engine |
@@ -195,26 +208,39 @@ On Windows, nyaw includes the conversion engines below. They run separately from
 | Chinese (Simplified) | Rime Pinyin |
 | Chinese (Traditional) | Rime Bopomofo and Cangjie |
 | Korean | libhangul. It starts with the 2-set layout, and you can switch to others such as 3-set. To convert a syllable to Hanja, type it and press the Hanja key or F9. |
+</Env>
 
+<Env os="linux">
 On Linux, install [fcitx5](https://fcitx-im.org/) and an engine for your language, such as `fcitx5-mozc` for Japanese, `fcitx5-chinese-addons` or `fcitx5-rime` for Chinese, or `fcitx5-hangul` for Korean, and the keyboards become available to add. nyaw starts its own fcitx5, so the input method on your desktop isn't affected. The first time you use Rime, it doesn't convert until its dictionary is ready.
+</Env>
 
-Password fields don't convert text. Fields that ask not to remember what you type, such as a browser's private window, still convert, but nyaw asks the conversion engine not to learn from them. The engines included on Windows don't learn from that typing. On Linux, it depends on the engine.
-
-nyaw remembers the words and choices from your conversions to improve later ones. To delete them, go to **Settings** → **Input** → **Keyboard** → **Languages** and choose **Clear learned words**. On Linux, words learned by some engines, such as Mozc and Anthy, stay because your desktop shares them.
-
-When two copies of nyaw are running, only the one where you first selected a text field or opened the keyboard settings can convert, so they don't overwrite each other's learned words.
-
-### Use these keyboards on the desktop
+<Env os="linux">
+**Use these keyboards on the desktop**
 
 The keyboard you open from a mirrored screen follows your PC's keyboard layout. On Linux, while fcitx5 is running, you can choose a nyaw keyboard instead and convert text in other apps' text fields too.
 
 Press the globe key and pick a nyaw keyboard from the list. The text being converted appears in the app's text field, and candidates appear in a row above the keys. To go back, pick the first item in the list. nyaw remembers your choice the next time it starts.
 
 When you choose a nyaw keyboard, nyaw places an fcitx5 add-on in your home folder. The input method selected on your desktop and its settings stay the same.
+</Env>
+
+### Conversion and learning limits
+
+Password fields do not allow conversion. In private browsing and other fields that request no learning, conversion is still available.
+
+<Env os="windows">
+  The bundled engines do not learn from fields that request no learning.
+</Env>
+
+<Env os="linux">
+  nyaw asks the conversion engine not to learn from these fields. Whether it honours the request depends on the engine.
+</Env>
+
+When two copies of nyaw are running, only the one where you first selected a text field or opened the keyboard settings can convert, so they don't overwrite each other's learned words.
 
 ### Set up a conversion engine
 
-In **Settings** → **Input** → **Keyboard** → **Languages**, open the **…** menu of a keyboard that converts and choose **Conversion settings** to open the settings of its engine. What you can change depends on the engine.
+Open **Settings → Input → Keyboard → Languages**. Choose **…** next to the keyboard, then **Conversion settings**. Available options depend on the engine.
 
 | Conversion engine | Options | User dictionary | Clear learned words |
 | --- | --- | --- | --- |
@@ -223,9 +249,17 @@ In **Settings** → **Input** → **Keyboard** → **Languages**, open the **…
 | libhangul (Windows) | Keyboard layout | No | Doesn't learn |
 | fcitx5 engines (Linux) | The options the engine provides | Pinyin and Shuangpin only | Only words kept by nyaw |
 
-Your dictionary and options stay when you clear the learned words. On Linux, Pinyin and Shuangpin share their dictionary and learned words, so clearing one clears both.
+### Clear learned words
 
-On Linux, engines such as Mozc and Anthy share their dictionary and learned words with the other apps on your desktop. nyaw can't change them, so use the engine's own settings tool.
+nyaw remembers converted words and candidate choices. Clearing them keeps your user dictionary and settings, but cannot be undone.
+
+<Env os="linux">
+  Pinyin and Shuangpin share a dictionary and learned words. Clearing one clears both.
+
+  On Linux, engines such as Mozc and Anthy share their dictionary and learned words with the other apps on your desktop. nyaw can't change them, so use the engine's own settings tool.
+</Env>
+
+In **Settings → Input → Keyboard → Languages**, choose **Clear learned words**.
 
 ## Settings
 
