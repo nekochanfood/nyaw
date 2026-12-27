@@ -6,6 +6,7 @@
 
 mod bubbles;
 mod intro;
+mod style;
 mod wipe;
 
 use std::{cell::Cell, rc::Rc};
@@ -257,7 +258,7 @@ fn text_choice(
     theme: &Theme,
     id: &'static str,
     selected: bool,
-    glyph: &'static Icon,
+    picture: impl IntoElement,
     label: SharedString,
 ) -> Button {
     let content = div()
@@ -266,7 +267,7 @@ fn text_choice(
         .flex_col()
         .items_center()
         .gap(px(spacing::SM))
-        .child(design::icon(glyph).size(px(CHOICE_ICON)))
+        .child(picture)
         .child(
             div()
                 .min_w_0()
@@ -479,8 +480,14 @@ fn page(
             ];
             let choices = hands.map(|(hand, id, label)| {
                 let selected = now.dominant_hand == hand;
-                text_choice(&theme, id, selected, &icons::HAND, i18n::t(cx, label))
-                    .on_click(move |_, _, cx| ui::set(Setting::DominantHand(hand), cx))
+                text_choice(
+                    &theme,
+                    id,
+                    selected,
+                    design::icon(&icons::HAND).size(px(CHOICE_ICON)),
+                    i18n::t(cx, label),
+                )
+                .on_click(move |_, _, cx| ui::set(Setting::DominantHand(hand), cx))
             });
             choose(
                 &icons::HAND,
@@ -534,19 +541,28 @@ fn page(
                 (
                     DashboardStyle::Immersive,
                     "setup-style-immersive",
-                    &icons::LAYOUT,
                     "settings.dashboard.styles.immersive",
                 ),
                 (
                     DashboardStyle::Compact,
                     "setup-style-compact",
-                    &icons::WATCH,
                     "settings.dashboard.styles.compact",
                 ),
             ];
-            let choices = styles.map(|(style, id, glyph, label)| {
-                text_choice(&theme, id, now == style, glyph, i18n::t(cx, label)).on_click(
-                    move |_, _, cx| preferences::set(Preference::DashboardStyle(style), cx),
+            let playback =
+                window.use_keyed_state("setup-style-playback", cx, |_, _| style::Playback::new());
+            let choices = styles.map(|(style, id, label)| {
+                let playback = playback.clone();
+                let picture = style::preview(style, *playback.read(cx), theme, window, cx);
+                text_choice(&theme, id, now == style, picture, i18n::t(cx, label)).on_click(
+                    move |_, window, cx| {
+                        preferences::set(Preference::DashboardStyle(style), cx);
+                        playback.update(cx, |p, cx| {
+                            p.replay(style, drive::now());
+                            cx.notify();
+                        });
+                        window.refresh();
+                    },
                 )
             });
             choose(
@@ -575,13 +591,18 @@ fn page(
                 ),
             ];
             let choices = options.map(|(value, id, glyph, label)| {
-                text_choice(&theme, id, on == value, glyph, i18n::t(cx, label)).on_click(
-                    move |_, _, cx| {
-                        if on != value {
-                            ui::set(Setting::AutoLaunch(value), cx)
-                        }
-                    },
+                text_choice(
+                    &theme,
+                    id,
+                    on == value,
+                    design::icon(glyph).size(px(CHOICE_ICON)),
+                    i18n::t(cx, label),
                 )
+                .on_click(move |_, _, cx| {
+                    if on != value {
+                        ui::set(Setting::AutoLaunch(value), cx)
+                    }
+                })
             });
             choose(
                 &icons::ROCKET_LAUNCH,

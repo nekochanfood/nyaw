@@ -6357,6 +6357,7 @@ dependencies = [
  "i18n",
  "kernel",
  "preferences",
+ "serde_json",
  "ui",
 ]
 
