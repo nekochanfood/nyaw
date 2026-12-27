@@ -29,6 +29,8 @@ const AREA: [f32; 4] = {
     let start = (1.0 - side) / 2.0;
     [start, start, side, side]
 };
+/// 文字盤の半径の、このパネルに内接する円の半径に対する比。この内側はレーザーを素通りさせ、文字盤を操作できるようにする。
+const HOLE: f32 = FACE_PX / RES as f32;
 /// メニューをこのパネルからどれだけ手前に浮かせるか（m）。
 const MENU_LIFT: f32 = 0.01;
 
@@ -247,11 +249,14 @@ pub fn compose_spec(
     dashboard.upgrade()?;
     let spec = PanelSpec::over(wrist, AREA, move |id, _, cx: &mut Context<Compose>| {
         opened(id, cx);
-        // 角には何も描かないので、レーザーは文字盤を囲む円の中だけで当てる。出入りの動きはボタンが描くので、パネルは
-        // 不透明度だけで出入りする。
+        // 角と文字盤の上には何も描かないので、レーザーは文字盤を囲むリングの中だけで当てる。出入りの動きはボタンが描くので、
+        // パネルは不透明度だけで出入りする。
         ui::commands(
             id,
-            [PanelCommand::Round(true), PanelCommand::FadeOnly(true)],
+            [
+                PanelCommand::Round(Some(HOLE)),
+                PanelCommand::FadeOnly(true),
+            ],
             cx,
         );
         let _ = dashboard.update(cx, |d, _| d.compose = Some(id));

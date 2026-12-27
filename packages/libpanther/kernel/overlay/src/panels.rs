@@ -60,7 +60,7 @@ impl Overlay {
             stay_awake: false,
             pass_through: false,
             open_top: 0.0,
-            round: false,
+            round: None,
             input_blocked: false,
             fade_only: false,
             capture: false,
@@ -471,9 +471,9 @@ impl Overlay {
         self.panels[id].open_top = height;
     }
 
-    /// レーザーが交差するのを、面（ウィンドウ全体）に内接する円の中だけにする。角に何も描かないパネルで、角に交差しない
-    /// ようにする。
-    pub fn set_round(&mut self, id: PanelId, round: bool) {
+    /// レーザーが交差するのを、面（ウィンドウ全体）に内接する円の中で、半径の比が `round`（0〜1）以上の所だけにする
+    /// （`None` で解除）。角や中央に何も描かないパネルで、そこを素通りさせて背後のパネルを指せるようにする。
+    pub fn set_round(&mut self, id: PanelId, round: Option<f32>) {
         self.panels[id].round = round;
     }
 

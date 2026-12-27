@@ -156,8 +156,9 @@ pub struct Panel {
     pub pass_through: bool,
     /// 上端からこの高さ（px）までは何も描いていないので、レーザーが素通りする（[`Overlay::set_open_top`]）。
     pub open_top: f32,
-    /// 面に内接する円（楕円）の外は何も描いていないので、レーザーが素通りする（[`Overlay::set_round`]）。
-    pub round: bool,
+    /// 面に内接する円（楕円）の外と、その円を1とした半径がこの値より内側は何も描いていないので、レーザーが素通りする
+    /// （[`Overlay::set_round`]）。`None` なら面全体に交差する。
+    pub round: Option<f32>,
     /// コンテンツが入力を受けない（[`Overlay::set_input_blocked`]）。レーザーは指し、グラブ・角のリサイズ操作は可能。
     /// 面に重ねた子（[`Parent::over`]）も同じ。
     pub input_blocked: bool,

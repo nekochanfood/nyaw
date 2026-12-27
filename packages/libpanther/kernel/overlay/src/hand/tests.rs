@@ -186,9 +186,9 @@ fn a_round_panel_lets_the_laser_through_its_corners() {
         Pose::new(Vec3::new(-0.4, 0.4, 0.0), Quat::IDENTITY),
         &[],
     );
-    ov.set_round(0, true);
+    ov.set_round(0, Some(0.0));
     assert_eq!(kinds(&ov.tick(&mut vr)), []);
-    ov.set_round(0, false);
+    ov.set_round(0, None);
     assert!(matches!(
         kinds(&ov.tick(&mut vr))[..],
         [PointerEvent::Move { .. }]
@@ -204,11 +204,42 @@ fn a_round_panel_is_hit_inside_its_circle() {
         Pose::new(Vec3::new(-0.3, 0.3, 0.0), Quat::IDENTITY),
         &[],
     );
-    ov.set_round(0, true);
+    ov.set_round(0, Some(0.0));
     assert!(matches!(
         kinds(&ov.tick(&mut vr))[..],
         [PointerEvent::Move { .. }]
     ));
+}
+
+/// 中央の空いた丸いパネルを親の面に重ねると、空いた所では親に、その外側では子に当たる。
+#[test]
+fn a_round_panel_lets_the_laser_through_its_center_to_the_parent() {
+    let (mut vr, mut ov) = setup();
+    let ring = ov
+        .add_panel(
+            &mut vr.backend,
+            "ring",
+            at(0.0, 0.0, -1.0),
+            Vec2::splat(1.0),
+            (100, 100),
+        )
+        .unwrap();
+    ov.set_parent(
+        &mut vr.backend,
+        ring,
+        Some(Parent {
+            panel: 0,
+            over: Some([0.0, 0.0, 1.0, 1.0]),
+            ..Default::default()
+        }),
+    );
+    ov.set_round(ring, Some(0.5));
+    for (x, hit) in [(0.0, 0), (0.2, 0), (0.3, ring)] {
+        controller(&mut vr, at(x, 0.0, 0.0), &[]);
+        ov.tick(&mut vr);
+        assert!(ov.pointed(hit), "{x}");
+        assert!(!ov.pointed(ring - hit), "{x}");
+    }
 }
 
 #[test]
