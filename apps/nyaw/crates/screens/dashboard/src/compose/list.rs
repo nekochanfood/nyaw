@@ -1,5 +1,5 @@
-//! 文字盤の面に出す一覧: コンポーズモードの「メニュー」と「…」のボタンが開く。押したボタンの側の縁から円が広がって
-//! 文字盤と入れ替わり、末尾の「戻る」で文字盤に戻る。背景が常に黒いため、画面のテーマによらずダークの色を使う。
+//! 文字盤の面に出す一覧: コンポーズモードの「メニュー」と「…」のボタンが開く。下から滑り上がって文字盤を覆い、
+//! 末尾の「戻る」で文字盤に戻る。背景が常に黒いため、画面のテーマによらずダークの色を使う。
 
 use super::*;
 use design::animation::{Motion, Transition};
@@ -26,9 +26,8 @@ const BAR_WIDTH: f32 = 4.5;
 
 /// 文字盤の面に開いている一覧。
 pub(super) struct Listing {
-    /// 開いたボタン（[`Act::Menu`] か [`Act::More`]）と、文字盤の中心から見たその位置。
+    /// 開いたボタン（[`Act::Menu`] か [`Act::More`]）。
     pub(super) of: Act,
-    at: (f32, f32),
     /// どこまで開いたか（0..=1）。
     shown: Transition,
     scroll: ScrollHandle,
@@ -36,13 +35,12 @@ pub(super) struct Listing {
 
 impl Listing {
     /// `from` は開き始めの [`Self::shown`]。
-    fn open(of: Act, at: (f32, f32), from: f32, cx: &App) -> Self {
+    fn open(of: Act, from: f32, cx: &App) -> Self {
         let mut shown = Transition::rest(from);
         let animated = design::drive::animated(cx);
         shown.go(1.0, Motion::Morph, design::drive::now(), animated);
         Self {
             of,
-            at,
             shown,
             scroll: ScrollHandle::new(),
         }
@@ -113,11 +111,11 @@ fn back_outline() -> Vec<(f32, f32)> {
 }
 
 impl Compose {
-    /// 文字盤の面に一覧を開く: `more` が `None` ならメニュー、`Some(top)` なら弧に入りきらないボタン（ボタンは真下に
-    /// あるものとする）。スクリーンショット撮影用。
+    /// 文字盤の面に一覧を開く: `more` が `None` ならメニュー、`Some(top)` なら弧に入りきらないボタン。
+    /// スクリーンショット撮影用。
     #[cfg(any(test, feature = "test-support"))]
     pub fn show_list(&mut self, more: Option<bool>, cx: &mut Context<Self>) {
-        self.toggle_list(more.map_or(Act::Menu, Act::More), (0.0, super::RADIUS), cx);
+        self.toggle_list(more.map_or(Act::Menu, Act::More), cx);
     }
 
     /// 一覧 `of` が開いているか。
@@ -125,14 +123,14 @@ impl Compose {
         (self.list.as_ref()).is_some_and(|l| l.is_open() && l.of == *of)
     }
 
-    /// 位置 `at` のボタンの一覧 `of` を文字盤の面に開く（開いていれば閉じる）。
-    pub(super) fn toggle_list(&mut self, of: Act, at: (f32, f32), cx: &mut Context<Self>) {
+    /// 一覧 `of` を文字盤の面に開く（開いていれば閉じる）。
+    pub(super) fn toggle_list(&mut self, of: Act, cx: &mut Context<Self>) {
         if self.list_open(&of) {
             self.close_list(cx);
         } else {
             // 別の一覧が開いていれば、文字盤を挟まずに内容だけを替える。
             let open = self.list.as_ref().is_some_and(Listing::is_open);
-            self.list = Some(Listing::open(of, at, f32::from(u8::from(open)), cx));
+            self.list = Some(Listing::open(of, f32::from(u8::from(open)), cx));
             ui::notify(self.panel, cx);
         }
     }
@@ -165,7 +163,7 @@ impl Compose {
             self.list = None;
             return (None, false);
         }
-        let (live, at, scroll) = (list.is_open(), list.at, list.scroll.clone());
+        let (live, scroll) = (list.is_open(), list.scroll.clone());
         let theme = Theme::DARK;
         let height = content_height(entries.len());
         let room = height - FACE_PX;
@@ -286,27 +284,24 @@ impl Compose {
         )
         .size_full();
 
-        // 押したボタンの側の縁に接したまま広がる円。常に文字盤の中に収まるので、クリッピングの円は1つで済む。
-        let away = (1.0 - shown) * RADIUS / at.0.hypot(at.1).max(f32::EPSILON);
-        let (x, y) = (at.0 * away, at.1 * away);
-        let disc = |radius: f32, content: AnyElement| {
-            let r = radius * shown;
+        // クリッピングの円は動かさず、その中でコンテンツだけを下から滑らせる。
+        let drop = (1.0 - shown) * FACE_PX;
+        let disc = |r: f32, content: Div| {
             div()
                 .absolute()
-                .left(px(RADIUS + x - r))
-                .top(px(RADIUS + y - r))
+                .left(px(RADIUS - r))
+                .top(px(RADIUS - r))
                 .size(px(2.0 * r))
                 .rounded(px(r))
                 .circular_corners()
                 .overflow_hidden()
                 .clip_rounded()
                 .child(
-                    div()
+                    content
                         .absolute()
-                        .left(px(r - RADIUS - x))
-                        .top(px(r - RADIUS - y))
-                        .size(px(FACE_PX))
-                        .child(content),
+                        .left(px(r - RADIUS))
+                        .top(px(r - RADIUS + drop))
+                        .size(px(FACE_PX)),
                 )
         };
         let start = px(RES as f32 / 2.0 - RADIUS);
@@ -315,8 +310,11 @@ impl Compose {
             .left(start)
             .top(start)
             .size(px(FACE_PX))
-            .child(disc(RADIUS, bar.into_any_element()).bg(rgba(design::scale::BLACK)))
-            .child(disc(CLIP, content.into_any_element()));
+            .child(disc(
+                RADIUS,
+                div().bg(rgba(design::scale::BLACK)).child(bar),
+            ))
+            .child(disc(CLIP, div().child(content)));
         (Some(view), moving)
     }
 }

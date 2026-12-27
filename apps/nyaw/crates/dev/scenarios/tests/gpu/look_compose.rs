@@ -89,7 +89,7 @@ pub fn main() {
             out.borrow_mut().push(("overflow", last.expect("captured")));
             // 文字盤の面の一覧。(名前, 開閉する一覧, スクロール量, 撮るまでの時間)
             let steps = [
-                ("opening", Some(None), 0.0, 90),
+                ("opening", Some(None), 0.0, 150),
                 ("menu", None, 0.0, 500),
                 ("list-top", Some(Some(true)), 0.0, 500),
                 ("list-middle", None, 90.0, 300),

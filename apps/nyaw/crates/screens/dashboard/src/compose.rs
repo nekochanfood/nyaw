@@ -450,11 +450,9 @@ impl Render for Compose {
                 let button = match e.act.clone() {
                     // 消えていく間のボタンは押せない（閉じた後や、無くなったものを開かないように。バーと同じ）。
                     _ if *leaving => button,
-                    act @ (Act::Menu | Act::More(_)) => {
-                        button.on_click(cx.listener(move |this, _, _, cx| {
-                            this.toggle_list(act.clone(), (x, y), cx)
-                        }))
-                    }
+                    act @ (Act::Menu | Act::More(_)) => button.on_click(
+                        cx.listener(move |this, _, _, cx| this.toggle_list(act.clone(), cx)),
+                    ),
                     act => button.on_click(cx.listener(move |this, _, window, cx| {
                         this.close_list(cx);
                         let (act, panel) = (act.clone(), this.panel);
