@@ -94,6 +94,8 @@ pub fn main() {
                 ("list-top", Some(Some(true)), 0.0, 500),
                 ("list-middle", None, 90.0, 300),
                 ("list-end", None, 2000.0, 300),
+                ("list-back", None, -90.0, 300),
+                ("closing", Some(Some(true)), 0.0, 150),
             ];
             for (name, list, scroll, wait) in steps {
                 let frame = cx
@@ -116,7 +118,7 @@ pub fn main() {
                 for _ in 0..3 {
                     let frame = cx
                         .update_window(window.into(), |_, window, cx| {
-                            if last.is_none() && scroll > 0.0 {
+                            if last.is_none() && scroll != 0.0 {
                                 window.draw(cx).clear(cx);
                                 let center = gpui::px(res.0 as f32 / 2.0);
                                 let wheel = gpui::ScrollWheelEvent {
@@ -142,7 +144,7 @@ pub fn main() {
         .detach();
     });
     let shots = shots.take();
-    assert_eq!(shots.len(), 8);
+    assert_eq!(shots.len(), 10);
     for (name, frame) in shots {
         crate::look::save(&frame, &format!("target/tmp/look-compose-{name}.bmp"));
         let drawn = frame

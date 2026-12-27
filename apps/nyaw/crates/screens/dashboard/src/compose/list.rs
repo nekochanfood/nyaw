@@ -1,4 +1,4 @@
-//! 文字盤の面に出す一覧: コンポーズモードの「メニュー」と「…」のボタンが開く。下から滑り上がって文字盤を覆い、
+//! 文字盤の面に出す一覧: コンポーズモードの「メニュー」と「…」のボタンが開く。丸い面が下から滑り上がって文字盤を覆い、
 //! 末尾の「戻る」で文字盤に戻る。背景が常に黒いため、画面のテーマによらずダークの色を使う。
 
 use super::*;
@@ -169,96 +169,99 @@ impl Compose {
         let room = height - FACE_PX;
         let scrolled = (-f32::from(scroll.offset().y)).clamp(0.0, room);
 
-        let rows = entries.iter().enumerate().map(|(i, e)| {
-            let top = row_top(i);
-            let y = top + BUTTON / 2.0 - scrolled;
-            let k = shrink(y);
-            let (w, h) = (row_width(y, k), BUTTON * k);
-            let row = components::tile(&theme, e.key.clone())
-                .flex_row()
-                .justify_start()
-                .absolute()
-                .left(px(RADIUS - w / 2.0))
-                .top(px(top + (BUTTON - h) / 2.0))
-                .w(px(w))
-                .h(px(h))
-                .p_0()
-                .px(px(21.0 * k))
-                .gap(px(spacing::MD * k))
-                .rounded(px(h / 2.0))
-                .text_size(px(font_size::MD * k))
-                .when(e.act == Act::Quit, |b| {
-                    b.text_color(rgba(theme.danger_text))
-                })
-                .child(e.glyph.draw(font_size::LG * k))
-                .child(div().flex_1().min_w_0().truncate().child(e.label.clone()))
-                .children(
-                    (e.primary).then(|| design::icon(&icons::CHECK).size(px(font_size::MD * k))),
-                );
-            // 閉じていく間の行は押せない（二重に選ばないように）。
-            if !live {
-                return row;
-            }
-            let act = e.act.clone();
-            row.on_click(cx.listener(move |this, _, window, cx| {
-                this.close_list(cx);
-                let (act, panel) = (act.clone(), this.panel);
-                let _ = (this.dashboard).update(cx, |d, cx| d.act(act, panel, window, cx));
-            }))
-        });
-        let back = components::shaped_button(&theme, "compose-back", back_outline(), 0.0)
-            .colors([theme.control, theme.control_hover, theme.control_active])
-            .size_full()
-            .pb(px(9.0))
-            .gap(px(spacing::SM))
-            .font_weight(FontWeight::NORMAL)
-            .content(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap(px(spacing::SM))
-                    .child(design::icon(&icons::ARROW_LEFT).size(px(font_size::LG)))
-                    .child(i18n::t(cx, "common.back")),
-            )
-            .on_press(|_, window, cx| cue::emit(cue::Cue::Click, window, cx))
-            .on_click(cx.listener(|this, _, _, cx| this.close_list(cx)));
-        let content = div()
-            .id("compose-list")
-            .debug_selector(|| "compose-list".into())
-            .size_full()
-            .overflow_y_scroll()
-            .track_scroll(&scroll)
-            .child(
-                div()
-                    .relative()
-                    .flex_shrink_0()
-                    .w_full()
-                    .h(px(height))
-                    .child(
-                        div()
-                            .absolute()
-                            .top(px(TITLE - 10.0))
-                            .left(px(RADIUS - 95.0))
-                            .w(px(190.0))
-                            .text_center()
-                            .truncate()
-                            .text_size(px(font_size::SM))
-                            .line_height(px(20.0))
-                            .font_weight(FontWeight::BOLD)
-                            .text_color(rgba(theme.neutral_text))
-                            .child(title),
-                    )
-                    .children(rows)
-                    .child(
-                        div()
-                            .absolute()
-                            .left_0()
-                            .top(px(back_top(entries.len())))
-                            .w_full()
-                            .h(px(BACK))
-                            .child(back),
-                    ),
-            );
+        let content = |id: &'static str| {
+            let rows = entries.iter().enumerate().map(|(i, e)| {
+                let top = row_top(i);
+                let y = top + BUTTON / 2.0 - scrolled;
+                let k = shrink(y);
+                let (w, h) = (row_width(y, k), BUTTON * k);
+                let row = components::tile(&theme, e.key.clone())
+                    .flex_row()
+                    .justify_start()
+                    .absolute()
+                    .left(px(RADIUS - w / 2.0))
+                    .top(px(top + (BUTTON - h) / 2.0))
+                    .w(px(w))
+                    .h(px(h))
+                    .p_0()
+                    .px(px(21.0 * k))
+                    .gap(px(spacing::MD * k))
+                    .rounded(px(h / 2.0))
+                    .text_size(px(font_size::MD * k))
+                    .when(e.act == Act::Quit, |b| {
+                        b.text_color(rgba(theme.danger_text))
+                    })
+                    .child(e.glyph.draw(font_size::LG * k))
+                    .child(div().flex_1().min_w_0().truncate().child(e.label.clone()))
+                    .children(
+                        (e.primary)
+                            .then(|| design::icon(&icons::CHECK).size(px(font_size::MD * k))),
+                    );
+                // 閉じていく間の行は押せない（二重に選ばないように）。
+                if !live {
+                    return row;
+                }
+                let act = e.act.clone();
+                row.on_click(cx.listener(move |this, _, window, cx| {
+                    this.close_list(cx);
+                    let (act, panel) = (act.clone(), this.panel);
+                    let _ = (this.dashboard).update(cx, |d, cx| d.act(act, panel, window, cx));
+                }))
+            });
+            let back = components::shaped_button(&theme, "compose-back", back_outline(), 0.0)
+                .colors([theme.control, theme.control_hover, theme.control_active])
+                .size_full()
+                .pb(px(9.0))
+                .gap(px(spacing::SM))
+                .font_weight(FontWeight::NORMAL)
+                .content(
+                    div()
+                        .flex()
+                        .items_center()
+                        .gap(px(spacing::SM))
+                        .child(design::icon(&icons::ARROW_LEFT).size(px(font_size::LG)))
+                        .child(i18n::t(cx, "common.back")),
+                )
+                .on_press(|_, window, cx| cue::emit(cue::Cue::Click, window, cx))
+                .on_click(cx.listener(|this, _, _, cx| this.close_list(cx)));
+            div()
+                .id(id)
+                .debug_selector(move || id.into())
+                .size_full()
+                .overflow_y_scroll()
+                .track_scroll(&scroll)
+                .child(
+                    div()
+                        .relative()
+                        .flex_shrink_0()
+                        .w_full()
+                        .h(px(height))
+                        .child(
+                            div()
+                                .absolute()
+                                .top(px(TITLE - 10.0))
+                                .left(px(RADIUS - 95.0))
+                                .w(px(190.0))
+                                .text_center()
+                                .truncate()
+                                .text_size(px(font_size::SM))
+                                .line_height(px(20.0))
+                                .font_weight(FontWeight::BOLD)
+                                .text_color(rgba(theme.neutral_text))
+                                .child(title.clone()),
+                        )
+                        .children(rows)
+                        .child(
+                            div()
+                                .absolute()
+                                .left_0()
+                                .top(px(back_top(entries.len())))
+                                .w_full()
+                                .h(px(BACK))
+                                .child(back),
+                        ),
+                )
+        };
         let bar = canvas(
             |_, _, _| {},
             move |bounds, _, window, _| {
@@ -284,13 +287,13 @@ impl Compose {
         )
         .size_full();
 
-        // クリッピングの円は動かさず、その中でコンテンツだけを下から滑らせる。
+        // 一覧の円が、文字盤の円の中を下から滑ってくる。`circle` はクリッピングの円の、`inner` はその中のコンテンツの位置。
         let drop = (1.0 - shown) * FACE_PX;
-        let disc = |r: f32, content: Div| {
+        let disc = |r: f32, circle: f32, inner: f32, content: Div| {
             div()
                 .absolute()
                 .left(px(RADIUS - r))
-                .top(px(RADIUS - r))
+                .top(px(RADIUS - r + circle))
                 .size(px(2.0 * r))
                 .rounded(px(r))
                 .circular_corners()
@@ -300,21 +303,46 @@ impl Compose {
                     content
                         .absolute()
                         .left(px(r - RADIUS))
-                        .top(px(r - RADIUS + drop))
+                        .top(px(r - RADIUS + inner))
                         .size(px(FACE_PX)),
                 )
         };
+        // 重ねた円のクリッピングは内側の1つしか効かない。2つの円が重なる範囲は、交わる高さより上が一覧の円、下が
+        // 文字盤の円で決まるので、滑っている間は上下に分けて描く。
+        let split = if drop > 0.0 {
+            (RADIUS + drop / 2.0).round()
+        } else {
+            0.0
+        };
+        let part = |id, from: f32, to: f32, circle: f32| {
+            div()
+                .absolute()
+                .left_0()
+                .top(px(from))
+                .w_full()
+                .h(px(to - from))
+                .overflow_hidden()
+                .child(disc(
+                    CLIP,
+                    circle - from,
+                    drop - circle,
+                    div().child(content(id)),
+                ))
+        };
         let start = px(RES as f32 / 2.0 - RADIUS);
+        let black = div()
+            .rounded(px(RADIUS))
+            .circular_corners()
+            .bg(rgba(design::scale::BLACK))
+            .child(bar);
         let view = div()
             .absolute()
             .left(start)
             .top(start)
             .size(px(FACE_PX))
-            .child(disc(
-                RADIUS,
-                div().bg(rgba(design::scale::BLACK)).child(bar),
-            ))
-            .child(disc(CLIP, div().child(content)));
+            .child(disc(RADIUS, 0.0, drop, black))
+            .children((split > 0.0).then(|| part("compose-list-upper", 0.0, split, drop)))
+            .child(part("compose-list", split, FACE_PX, 0.0));
         (Some(view), moving)
     }
 }
