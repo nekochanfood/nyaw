@@ -210,7 +210,24 @@ jobs:
           toolchain: 1.100.1
       # rust-cache はインストール済みの全バージョンをキーに含める。runner の stable を残すと、runner の更新でキーが変わる
       - run: rustup toolchain uninstall stable
+      # Windows のアプリのテストでは、部分一致のとき rust-cache が 1 週間を過ぎた依存を消すと
+      # 再ビルドに十数分かかる。PR では main の成果物をそのまま復元し、再ビルドの判断を Cargo に任せる。
+      # パスの順序と表記は、保存する rust-cache に揃える
+      - id: windows-cache
+        if: github.event_name == 'pull_request' && runner.os == 'Windows' && matrix.workspace == 'apps/nyaw'
+        uses: actions/cache/restore@v6
+        with:
+          key: v1-rust-nyaw-test-Windows_NT-x64-${{ hashFiles('apps/nyaw/Cargo.lock') }}
+          restore-keys: v1-rust-nyaw-test-Windows_NT-x64-
+          path: |
+            ${{ env.CARGO_HOME }}\bin
+            ${{ env.CARGO_HOME }}\.crates.toml
+            ${{ env.CARGO_HOME }}\.crates2.json
+            ${{ env.CARGO_HOME }}\registry
+            ${{ env.CARGO_HOME }}\git
+            ${{ github.workspace }}\apps\nyaw\target
       - uses: Swatinem/rust-cache@v2
+        if: steps.windows-cache.outputs.cache-matched-key == ''
         with:
           workspaces: ${{ matrix.workspace }}
           # もう片方のワークスペースのキャッシュを復元しないよう、キーを分ける
