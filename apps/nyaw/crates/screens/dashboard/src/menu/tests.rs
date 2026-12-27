@@ -37,11 +37,12 @@ fn menu_items_open_screens_and_close_the_menu(cx: &mut TestAppContext) {
     );
 }
 
-/// メニューは中央配置のバーの左端に揃えて開く（バー幅が狭いほど右にずれる）。
+/// メニューは中央配置のバーの左端に揃えて開く（バー幅が 200px 狭いと、左端は 100px 右にずれる）。
 #[test]
 fn menu_follows_the_bar_left_edge() {
-    let full = menu_offset(components::PANEL_MARGIN).position.x;
-    let narrow = menu_offset(components::PANEL_MARGIN + 100.0).position.x;
+    let full = menu_offset(MAX_BAR_PX).position.x;
+    let narrow = menu_offset(MAX_BAR_PX - 200.0).position.x;
+    assert!((full - (menu_m().x - BAR_M.x) / 2.0).abs() < 1e-5);
     assert!((narrow - full - 100.0 * BAR_M.x / BAR_PX.0 as f32).abs() < 1e-5);
 }
 

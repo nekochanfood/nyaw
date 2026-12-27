@@ -194,6 +194,7 @@ impl Dashboard {
             prev_update: false,
             prev_sep: false,
             overflow_menu: None,
+            width: BAR_PX.0,
             scroll: ScrollHandle::new(),
             // 静止している間は再描画されない（出たままのバーを、次に描画したときに出し直さない）。隠した後の出し直しは `hidden` が担う。
             enter: Entering::new(!design::drive::driven(cx)).without_idle_replay(),
@@ -278,7 +279,7 @@ impl Dashboard {
             let (bar, dashboard) = (self.panel, cx.weak_entity());
             let rows = streams.len();
             let (size, res) = overflow_size(rows);
-            let right_gap = BAR_PX.0 as f32 - f32::from(self.scroll.bounds().right());
+            let bar_width = f32::from(self.scroll.bounds().size.width);
             let spec = PanelSpec::popover(bar, move |id, _, cx: &mut Context<StreamMenu>| {
                 let _ = dashboard.update(cx, |d, _| d.overflow_menu = Some(id));
                 StreamMenu {
@@ -289,7 +290,7 @@ impl Dashboard {
                 }
             })
             .sized(size, res)
-            .offset(overflow_offset(right_gap, rows))
+            .offset(overflow_offset(bar_width, rows))
             .without_resize();
             cx.default_global::<PanelControl>().spawns.push(spec);
         }
@@ -328,7 +329,7 @@ impl Dashboard {
     /// メニューを開閉する。表示中にボタンを押下すると外側押下として扱われ、オーバーレイがクローズする。
     fn toggle_menu(&mut self, cx: &mut Context<Self>) {
         // バーは内容幅で中央配置され、幅はミラーリング等で変動する。現在のバーの左端に合わせて開く。
-        let offset = menu_offset(f32::from(self.scroll.bounds().left()));
+        let offset = menu_offset(f32::from(self.scroll.bounds().size.width));
         self.toggle_menu_on(self.panel, offset, 1.0, cx);
     }
 
@@ -1088,10 +1089,26 @@ pub(crate) fn stream_key(panel: PanelId) -> SharedString {
 }
 
 /// バーの最大幅（px）。ウィンドウ幅（[`BAR_PX`]）からシャドウ余白を差し引いた値。ミラーリング等が蓄積してこの幅を超える場合、横スクロールする。
-const MAX_BAR_PX: f32 = BAR_PX.0 as f32 - 2.0 * components::PANEL_MARGIN;
+pub(crate) const MAX_BAR_PX: f32 = BAR_PX.0 as f32 - 2.0 * components::PANEL_MARGIN;
 
 /// 区切り線の自然な幅（線と両脇の余白）。
 const SEPARATOR_W: f32 = 1.0 + 2.0 * spacing::XS;
+
+/// バーのウィンドウの幅（px）: 丸いボタン `buttons` 個と、幅 `quick` のクイック設定、区切り線（`separator`）が出きったときの
+/// カプセルに、シャドウ用の余白を足したもの。何も描かない両脇にレーザーが当たらないよう、カプセルの幅に合わせる。
+/// カプセルの中心がピクセルの境目からずれないよう偶数にする。
+fn bar_window_width(quick: f32, buttons: usize, separator: bool) -> u32 {
+    let items = buttons as f32 * (components::BUTTON_HEIGHT + spacing::SM)
+        + quick
+        + spacing::SM
+        + if separator {
+            SEPARATOR_W + spacing::SM
+        } else {
+            0.0
+        };
+    let width = spacing::SM + items + 2.0 * components::PANEL_MARGIN;
+    ((width / 2.0).ceil() as u32 * 2).min(BAR_PX.0)
+}
 
 /// クイック設定ボタンの自然幅（px）: 左右の余白＋時刻、通知があれば件数表示（ベルアイコン＋数字幅 `count`＋間隔）を加算。
 fn quick_settings_width(time_width: f32, count: Option<f32>) -> f32 {
@@ -1507,7 +1524,14 @@ impl Render for Dashboard {
         }
         items.extend(streams.into_iter().map(IntoElement::into_any_element));
         items.extend(overflow_button.map(IntoElement::into_any_element));
-        // ウィンドウは固定幅だが、バーは内容幅に収めて中央配置する（[`MAX_BAR_PX`] を超える場合は上限固定で横スクロール）。
+        // 出入りの途中のボタンも出きった幅で数えるので、ウィンドウの大きさを変えるのは、増える前と消えた後の1回ずつになる。
+        let buttons = items.len() - 1 - usize::from(self.prev_sep);
+        let width = bar_window_width(quick_w, buttons, self.prev_sep);
+        if self.width != width {
+            self.width = width;
+            commands(self.panel, [PanelCommand::Resize(width, BAR_PX.1)], cx);
+        }
+        // バーは内容幅に収めて中央配置する（[`MAX_BAR_PX`] を超える場合は上限固定で横スクロール）。
         div()
             .absolute()
             .inset(px(components::PANEL_MARGIN))

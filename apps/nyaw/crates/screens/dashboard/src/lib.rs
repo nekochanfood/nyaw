@@ -69,7 +69,8 @@ const BAR_TILT: f32 = std::f32::consts::FRAC_PI_6;
 /// ドッキング画面のサイズと解像度（main が渡す設定画面と共通）。外部から渡される画面も縦をこの高さに統一する。
 const SIZE_M: Vec2 = Vec2::new(1.024, 0.768);
 const RES_PX: (u32, u32) = (1024, 768);
-/// バーのウィンドウサイズ（px）。帯（ナビゲーションバーと同じ高さ）の周囲にシャドウ用の余白を含む。幅は画面と同密度。
+/// バーのウィンドウの最大サイズ（px）。帯（ナビゲーションバーと同じ高さ）の周囲にシャドウ用の余白を含む。幅は画面と同密度で、
+/// 開いた後は並んでいるボタンに合わせて縮める（[`bar_window_width`]）。
 const BAR_PX: (u32, u32) = (
     RES_PX.0,
     (components::NAV_BAR_HEIGHT + 2.0 * components::PANEL_MARGIN) as u32,
@@ -175,7 +176,7 @@ pub fn spec(
     .in_view(default)
     // 閉じる（非表示にする）操作は X ボタンの二回押しかダッシュボード外の押下であり、閉じるボタンは設置しない。
     .without_nav_bar()
-    // サイズはドッキング画面に合わせて固定のためリサイズ不可。
+    // 幅はボタンに、高さは帯に合わせて決まるため、手ではリサイズ不可。
     .without_resize()
     // 画面がドッキングしていなくても、画面が立つ位置を基準に掴んで移動する（ドッキング画面を掴んだときと同じ挙動。距離・高さに依存しない）。
     .grab_anchor(default.inverse() * SCREEN_POSE)
@@ -262,6 +263,8 @@ pub struct Dashboard {
     prev_sep: bool,
     /// 開いているミラーリングの一覧ポップオーバー（[`StreamMenu`]）。
     overflow_menu: Option<PanelId>,
+    /// バーのウィンドウの幅（px。最後に要求した値）。
+    width: u32,
     /// バーの横スクロール（最大幅を超えたとき）。
     scroll: ScrollHandle,
     /// 応えた、通知センターを開く要求の回数（[`ui::notification::Center::asked`]）。

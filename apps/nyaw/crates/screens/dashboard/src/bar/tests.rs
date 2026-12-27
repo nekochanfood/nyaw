@@ -265,7 +265,12 @@ const NOW_PLAYING_BUTTON: &str = "dashboard-now-playing";
 /// 表示中に空領域を押下すると非表示にする（表示開始時点までのカウントでは非表示にしない）。
 #[gpui::test]
 fn pressing_outside_hides_the_dashboard(cx: &mut TestAppContext) {
-    let (_bar, cx) = cx.add_window_view(|_, cx| Dashboard::new(1, summon, summon, cx));
+    let (_bar, cx) = cx.add_window_view(|_, cx| {
+        // フレームループは、最初に描画する前に状態を書き込む。
+        let panel = cx.default_global::<PanelControl>().panels.entry(1);
+        panel.or_default().status.outside_press = 4;
+        Dashboard::new(1, summon, summon, cx)
+    });
     let press = |cx: &mut VisualTestContext, n| {
         cx.update(|_, cx| {
             cx.default_global::<PanelControl>()
@@ -403,6 +408,75 @@ fn bar_fits_its_contents_and_is_centered(cx: &mut TestAppContext) {
         (left - right).abs() <= px(2.0),
         "中央配置のはず: {left:?} / {right:?}"
     );
+}
+
+/// バーのウィンドウは、並んでいるボタンに合わせて幅が変わる。ボタンが増えるときは先に広げ、消えるときは消え終わってから縮める。
+/// どの場合も、カプセルの両脇には影の余白しか残らない（何も無い所にレーザーが当たらない）。
+#[gpui::test]
+fn the_window_is_as_wide_as_its_buttons(cx: &mut TestAppContext) {
+    design::drive::hold();
+    let (bar, cx) = cx.add_window_view(|_, cx| Dashboard::new(1, summon, summon, cx));
+    bar.update(cx, |d, _| d.enter = Entering::new(false));
+    // 直近に要求した幅にウィンドウを変える（実行時はフレームループが行う）。要求が無ければ `None`。
+    let resize = |cx: &mut VisualTestContext| {
+        let (w, h) = take_commands(cx, 1)
+            .into_iter()
+            .rev()
+            .find_map(|c| match c {
+                PanelCommand::Resize(w, h) => Some((w, h)),
+                _ => None,
+            })?;
+        assert_eq!(h, BAR_PX.1);
+        cx.simulate_resize(gpui::size(px(w as f32), px(h as f32)));
+        Some(w)
+    };
+    let settle = |cx: &mut VisualTestContext| {
+        redraw_bar(cx);
+        design::drive::advance(Duration::from_secs(2));
+        redraw_bar(cx);
+        redraw_bar(cx);
+    };
+    let fits = |cx: &mut VisualTestContext, what: &str| {
+        let window = cx.update(|window, _| window.viewport_size().width);
+        let capsule = cx.debug_bounds("dashboard-bar").unwrap();
+        for side in [capsule.left(), window - capsule.right()] {
+            let gap = f32::from(side) - components::PANEL_MARGIN;
+            assert!((-0.5..=1.5).contains(&gap), "{what}: {gap}px");
+        }
+        assert_eq!(bar.read_with(cx, |d, _| d.scroll.max_offset().x), px(0.0));
+    };
+    settle(cx);
+    let first = resize(cx).expect("開いたら縮める");
+    assert!(first < BAR_PX.0);
+    settle(cx);
+    fits(cx, "ボタンだけ");
+
+    bar.update(cx, |d, cx| {
+        d.add_stream(4, SourceKind::Screen, "Display 1".into(), None, false, cx);
+    });
+    redraw_bar(cx);
+    let wide = resize(cx).expect("滑り込む前に広げる");
+    assert!(wide > first);
+    settle(cx);
+    assert_eq!(resize(cx), None, "滑り込む間は変えない");
+    fits(cx, "ミラーリングを足した");
+
+    bar.update(cx, |d, _| d.streams.clear());
+    redraw_bar(cx);
+    assert_eq!(resize(cx), None, "滑り出る間は縮めない");
+    settle(cx);
+    assert_eq!(resize(cx), Some(first), "消えたら元の幅に戻す");
+    settle(cx);
+    fits(cx, "ミラーリングを外した");
+
+    cx.update(|_, cx| {
+        cx.default_global::<PanelControl>().notifications =
+            (0..12).map(|id| Arc::new(note(id))).collect();
+    });
+    redraw_bar(cx);
+    assert!(resize(cx).expect("件数の分だけ広げる") > first);
+    settle(cx);
+    fits(cx, "通知の件数");
 }
 
 /// 開いたミラーリングはバーに蓄積され、押下でドッキングする。ドッキング中のミラーリングはクローズせず非表示にして取り外し、再押下で非表示化する。
