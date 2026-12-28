@@ -76,6 +76,9 @@ impl Kind {
     /// Guidance shown to the user when it is not found.
     pub fn install_hint(self) -> String {
         match self {
+            Kind::Monado if cfg!(target_os = "linux") => {
+                "Install Monado from the distribution's packages (Ubuntu: monado-service and libopenxr1-monado)".into()
+            }
             Kind::Monado => format!(
                 "`cargo runtimes install monado` installs it to {}",
                 root().join("monado").display()
@@ -239,7 +242,15 @@ struct Monado {
 }
 
 fn monado() -> Option<Monado> {
-    monado_in(&root().join("monado"))
+    monado_in(&root().join("monado")).or_else(packaged_monado)
+}
+
+/// Monado installed from the distribution's packages (Ubuntu: `monado-service` and `libopenxr1-monado`).
+fn packaged_monado() -> Option<Monado> {
+    let service = PathBuf::from("/usr/bin/monado-service");
+    let manifest = PathBuf::from("/usr/share/openxr/1/openxr_monado.json");
+    let found = cfg!(target_os = "linux") && service.is_file() && manifest.is_file();
+    found.then_some(Monado { service, manifest })
 }
 
 /// The executable name of Monado's service.
@@ -346,7 +357,16 @@ pub unsafe fn launch(kind: Kind) -> Result<Launched, LaunchError> {
             let err = out
                 .try_clone()
                 .map_err(|e| LaunchError::Io(e.to_string()))?;
-            let child = Command::new(&m.service)
+            let mut command = Command::new(&m.service);
+            if cfg!(target_os = "linux") {
+                // Without a headset or a display: a simulated HMD, and a compositor that accepts frames but draws nothing.
+                // It would also stop at once, because it takes the end of stdin as a request to quit.
+                command
+                    .env("SIMULATED_ENABLE", "1")
+                    .env("XRT_COMPOSITOR_NULL", "1")
+                    .env("XRT_NO_STDIN", "1");
+            }
+            let child = command
                 // The Windows build crashes when showing a quad with compute composition
                 .env("XRT_COMPOSITOR_COMPUTE", "false")
                 .stdin(Stdio::null())

@@ -4,7 +4,8 @@
 //! Real runtimes have no controllers (null driver / simulated), so Testing is operated with the mouse.
 //!
 //! Startup takes several seconds and shows on screen, so like `#[ignore]` it runs only when `--ignored` is passed.
-//! Runtimes that are not installed are skipped (install them with `cargo runtimes`).
+//! Runtimes that are not installed are skipped (install them with `cargo runtimes`), or fail with `PANTHER_REQUIRE_RUNTIMES`
+//! (CI sets it so that a missing runtime does not pass unnoticed).
 //!
 //! ```text
 //! cargo test -p testkit --test runtimes -- --ignored           all
@@ -45,7 +46,9 @@ fn main() -> ExitCode {
         // SAFETY: the main of harness = false is single-threaded
         let mut rt = match unsafe { runtimes::launch(kind) } {
             Ok(rt) => rt,
-            Err(e @ (LaunchError::NotInstalled(_) | LaunchError::AlreadyRunning(_))) => {
+            Err(e @ (LaunchError::NotInstalled(_) | LaunchError::AlreadyRunning(_)))
+                if std::env::var_os("PANTHER_REQUIRE_RUNTIMES").is_none() =>
+            {
                 println!("skipped（{e}）");
                 skipped += 1;
                 continue;

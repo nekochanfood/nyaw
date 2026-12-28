@@ -166,6 +166,13 @@ jobs:
           PANTHER_REQUIRE_GPU_IMPORT: "1"
         run: |
           cargo test --locked -p scenarios --test gpu --no-fail-fast -- --ignored a11y dashboard_fade dashboard_plugin dashboard_real dock_magnet draw_budget emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast moving_layer nav_swipe novr_cursor panel_lod rotation round_clip setup_intro shared_frames stroke_caps superellipse test_panels || true
+      - if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'apps/nyaw' }}
+        continue-on-error: true
+        env:
+          PANTHER_REQUIRE_RUNTIMES: "1"
+        run: |
+          sudo apt-get install -y --no-install-recommends monado-service libopenxr1-monado
+          cargo test --locked -p scenarios --test runtimes -- --ignored monado
       # テストが失敗しても、実行できた範囲の結果を残す
       - name: Report
         if: ${{ !cancelled() }}

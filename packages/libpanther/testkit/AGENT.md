@@ -48,5 +48,5 @@ pub trait Driver<V> {
 
 `testkit::cli::main` は、ランタイムを導入するコマンドの本体である。アプリは、`os::set_app` で自身を指定してからこれを呼ぶバイナリを用意する（導入先はアプリのデータ保存先の `runtimes`）。
 
-- **Monado**: GitLab CI の Windows ビルド成果物を取得し、シミュレーション HMD モードで起動して OpenXR レイヤーの動作を検証する。
+- **Monado**: GitLab CI の Windows ビルド成果物を取得し、シミュレーション HMD モードで起動して OpenXR レイヤーの動作を検証する。Linux では、ディストリビューションのパッケージの Monado（Ubuntu は `monado-service` と `libopenxr1-monado`）を使い、HMD とディスプレイのどちらも無い環境で動くように、模擬の HMD と、合成を省くコンポジタ（null compositor）で起動する。送った画像が正しく表示されたかは、Linux では確かめられない。`ci.yml` は、GPU の代わりに lavapipe を使って実行する。
 - **SteamVR**: null ドライバを有効化した独立の一時設定（`VR_CONFIG_PATH`）を指定して起動し、物理 HMD が接続されていない環境でもオーバーレイ転送と読み戻しを検査する。Linux のコンポジタは HMD を direct mode でのみ駆動するが、null ドライバの HMD には対応するディスプレイがない。そのため一時設定で direct mode を無効にし、ウィンドウへのフォールバック（`allowFallbackMirrorWindowLinux`）を許可する。このフォールバックは X11 でのみ動作するため、起動する SteamVR には `SDL_VIDEODRIVER=x11` を設定し、`WAYLAND_DISPLAY` を外す（XWayland を使用する）。
