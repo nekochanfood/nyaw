@@ -646,6 +646,9 @@ fn dashboard_distance_and_height_apply_on_release(cx: &mut TestAppContext) {
     ] {
         kit.click(id);
         assert_eq!(kit.app(|cx| preferences::get(cx)).dashboard_style, style);
+        // The dashboard group shows only with the immersive style.
+        let shown = kit.find("setting-dashboard-distance").is_some();
+        assert_eq!(shown, style == DashboardStyle::Immersive);
     }
     let s = kit.app(|cx| preferences::get(cx));
     assert_eq!(

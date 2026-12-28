@@ -10,7 +10,7 @@ use gpui::{
     prelude::*, px, rgba,
 };
 use kernel::desktop;
-use preferences::{FontChoice, PointerTuning};
+use preferences::{DashboardStyle, FontChoice, PointerTuning};
 
 use crate::{Category, HEADER_SOLID, Page, SIDEBAR_PX, Settings, header_fade, keyboards};
 
@@ -340,12 +340,14 @@ fn items(s: &Settings, cx: &mut App) -> Vec<Item> {
     at(
         Display,
         &[],
-        &[
-            (
-                "setting-style-immersive",
-                &icons::LAYOUT,
-                "settings.dashboard.style",
-            ),
+        &[(
+            "setting-style-immersive",
+            &icons::LAYOUT,
+            "settings.dashboard.style",
+        )],
+    );
+    if saved.dashboard_style == DashboardStyle::Immersive {
+        let rows = [
             (
                 "setting-dashboard-distance",
                 &icons::PERSPECTIVE,
@@ -361,6 +363,13 @@ fn items(s: &Settings, cx: &mut App) -> Vec<Item> {
                 &icons::SUN_DIM,
                 "settings.dashboard.dim",
             ),
+        ];
+        at(Display, &[], &rows);
+    }
+    at(
+        Display,
+        &[],
+        &[
             (
                 "setting-notification-anchor",
                 &icons::BELL,
@@ -746,14 +755,18 @@ mod tests {
     #[gpui::test]
     fn every_item_leads_to_its_row(cx: &mut TestAppContext) {
         let (settings, cx) = open(cx);
-        for tuning in [PointerTuning::Simple, PointerTuning::Detailed] {
+        for (tuning, style) in [
+            (PointerTuning::Simple, DashboardStyle::Immersive),
+            (PointerTuning::Detailed, DashboardStyle::Compact),
+        ] {
             cx.update(|_, cx| {
-                cx.default_global::<preferences::State>()
-                    .current
-                    .pointer_tuning = tuning
+                let now = &mut cx.default_global::<preferences::State>().current;
+                (now.pointer_tuning, now.dashboard_style) = (tuning, style);
             });
             let items = settings.update(cx, |s, cx| items(s, cx));
             assert!(items.len() > 30);
+            let dashboard = items.iter().any(|i| i.id == "setting-dashboard-distance");
+            assert_eq!(dashboard, style == DashboardStyle::Immersive);
             for item in items {
                 settings.update(cx, |s, cx| {
                     s.reveal(&item, None, cx);

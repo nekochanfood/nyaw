@@ -10,7 +10,8 @@ use kernel::{
     desktop::{self, MonitorCapture},
 };
 use preferences::{
-    DASHBOARD_DISTANCE_RANGE, DASHBOARD_HEIGHT_RANGE, NotificationAnchor, Preference,
+    DASHBOARD_DISTANCE_RANGE, DASHBOARD_HEIGHT_RANGE, DashboardStyle, NotificationAnchor,
+    Preference,
 };
 use ui::prefs::{StepRow, percent};
 
@@ -147,13 +148,18 @@ pub(crate) fn page(
     let group = |key: &str, rows: Vec<components::Button>| {
         components::group(theme, i18n::t(cx, key), components::list(theme, rows))
     };
-    vec![
-        components::group(theme, i18n::t(cx, "settings.dashboard.style"), style),
-        group("settings.category.dashboard", vec![distance, height, dim]),
-        group("settings.category.notifications", vec![anchor]),
-        group("settings.category.graphics", vec![lod]),
-        group("settings.category.mirroring", mirroring),
-    ]
+    let style = components::group(theme, i18n::t(cx, "settings.dashboard.style"), style);
+    // ダッシュボードの設定は、イマーシブのときだけ出す。
+    let dashboard = (saved.dashboard_style == DashboardStyle::Immersive)
+        .then(|| group("settings.category.dashboard", vec![distance, height, dim]));
+    std::iter::once(style)
+        .chain(dashboard)
+        .chain([
+            group("settings.category.notifications", vec![anchor]),
+            group("settings.category.graphics", vec![lod]),
+            group("settings.category.mirroring", mirroring),
+        ])
+        .collect()
 }
 
 /// 通知アンカーの設定値文字列（`top_left` 等）。i18n の `settings.notifications.anchor.*` キーとしても使用する。
