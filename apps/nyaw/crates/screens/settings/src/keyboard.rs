@@ -1,8 +1,8 @@
 //! キーボードの外観（入力 → キーボード（`settings-keyboard`）から開く `settings-keyboard-looks`）: 上部にプレビュー（入力操作可能・打鍵音あり、テキスト出力なし）、
 //! 下部に種類・サイズ・キー間隔・Enter の右側の幅（Enter が6角形の配列のときのみ表示）・打鍵音・音量（打鍵音有効時のみ表示）。
 
-use design::{Theme, components, spacing};
-use gpui::{App, Context, Div, Window, div, prelude::*, px, rgba};
+use design::{Theme, components};
+use gpui::{App, Context, Div, Window, prelude::*};
 use kernel::subsystems::keyboard::KeyboardType;
 use preferences::{
     ENTER_STRETCH_RANGE, KEY_GAP_RANGE, KEYBOARD_SCALE_RANGE, Preference, VOLUME_RANGE,
@@ -23,12 +23,11 @@ pub(crate) fn desktop_switch(theme: &Theme, cx: &App) -> Option<Div> {
         on,
     )
     .on_click(move |_, _, cx| ui::keyboard::register_desktop(!on, cx));
-    let note = div()
-        .px(px(spacing::LG))
-        .pb(px(spacing::MD))
-        .text_color(rgba(theme.neutral_text_low))
-        .child(i18n::t(cx, "settings.keyboard.desktop_ime_note"));
-    Some(components::list(theme, [switch]).child(note))
+    Some(components::noted(
+        theme,
+        components::list(theme, [switch]),
+        i18n::t(cx, "settings.keyboard.desktop_ime_note"),
+    ))
 }
 
 pub(crate) fn page(

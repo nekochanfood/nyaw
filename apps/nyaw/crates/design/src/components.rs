@@ -2272,14 +2272,28 @@ pub fn group(theme: &Theme, title: impl Into<SharedString>, body: impl IntoEleme
         .flex()
         .flex_col()
         .gap(px(spacing::SM))
-        .child(
-            div()
-                .px(px(spacing::LG))
-                .text_size(px(font_size::SM))
-                .text_color(rgba(theme.neutral_text_low))
-                .child(title.into()),
-        )
+        .child(caption(theme, title))
         .child(body)
+}
+
+/// 注釈付きの設定項目: `body`（カードやリスト）の下に、現在値の説明や補足の `note` を配置する。設定項目の注釈はすべてこれで付ける。
+/// 小見出しも付けるときは、これを [`group`] の `body` に渡す。
+pub fn noted(theme: &Theme, body: impl IntoElement, note: impl Into<SharedString>) -> Div {
+    div()
+        .flex()
+        .flex_col()
+        .gap(px(spacing::SM))
+        .child(body)
+        .child(caption(theme, note))
+}
+
+/// カードの外に置く小さな文字（[`group`] の小見出しと [`noted`] の注釈）。左端をカードの中の文字に揃える。
+fn caption(theme: &Theme, text: impl Into<SharedString>) -> Div {
+    div()
+        .px(px(spacing::LG))
+        .text_size(px(font_size::SM))
+        .text_color(rgba(theme.neutral_text_low))
+        .child(text.into())
 }
 
 /// 折りたためる区分の見出し（背景上に置く）。左のキャレットで、コンテンツを展開しているか（`open`）を示す。`large` は大きな区分の

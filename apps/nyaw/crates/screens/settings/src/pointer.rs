@@ -239,7 +239,7 @@ fn detailed(theme: &Theme, now: Settings, cx: &App) -> Vec<Div> {
     ]
 }
 
-/// スライダーカード: スライダーをカード全幅に配置し、現在値の説明をカード下部に表示する。
+/// スライダーカード: スライダーをカード全幅に配置し、現在値の説明を注釈（[`components::noted`]）として付ける。
 /// `ends` 指定時はスライダー両端に意味を示すアイコンを配置する。
 fn setting_slider(
     theme: &Theme,
@@ -256,27 +256,15 @@ fn setting_slider(
         Some([l, r]) => (Some(end(l)), Some(end(r))),
         None => (None, None),
     };
-    div()
+    let card = components::card(theme)
+        .p(px(spacing::LG))
         .flex()
-        .flex_col()
-        .gap(px(spacing::SM))
-        .child(
-            components::card(theme)
-                .p(px(spacing::LG))
-                .flex()
-                .items_center()
-                .gap(px(spacing::MD))
-                .children(left)
-                .child(div().flex_1().child(slider.fill()))
-                .children(right),
-        )
-        .child(
-            div()
-                .px(px(spacing::LG))
-                .text_size(px(font_size::SM))
-                .text_color(rgba(theme.neutral_text_low))
-                .child(value),
-        )
+        .items_center()
+        .gap(px(spacing::MD))
+        .children(left)
+        .child(div().flex_1().child(slider.fill()))
+        .children(right);
+    components::noted(theme, card, value)
 }
 
 #[cfg(test)]
