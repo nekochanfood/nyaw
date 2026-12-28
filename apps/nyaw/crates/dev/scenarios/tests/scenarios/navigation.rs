@@ -177,7 +177,7 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
 }
 
 /// The options open in a panel of their own: a child of the settings, in front of the row that opened it. While it is open
-/// the settings are dimmed and take no input, and the space around is darkened.
+/// the settings are dimmed and take no input; the space around stays as it is.
 #[gpui::test]
 fn settings_popover_is_a_panel_over_the_dimmed_settings(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
@@ -189,7 +189,7 @@ fn settings_popover_is_a_panel_over_the_dimmed_settings(cx: &mut TestAppContext)
     let [nav, row] = ["settings-nav", "setting-language"].map(|s| kit.bounds(s));
     let (settings, panel) = (kit.kernel.panel(0), kit.kernel.panel(popover));
     assert_eq!(panel.parent.map(|p| p.panel), Some(0));
-    assert!(panel.veil, "the space is darkened");
+    assert!(!panel.veil, "the space is not darkened");
     assert!(tint(&kit) < 1.0, "the settings are dimmed");
     // Its card ends at the right edge of the row and starts right below it.
     let at = settings.pose.inverse().transform_point(panel.pose.position);

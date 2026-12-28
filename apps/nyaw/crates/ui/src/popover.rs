@@ -67,7 +67,7 @@ pub enum PopoverAlign {
 }
 
 /// 押すと `items` のポップオーバーを開くボタン。`button` はパネル `panel` の画面に置く。ポップオーバーは `panel` の子パネルで、
-/// 開いている間は `panel` と周囲の空間を暗くし、`panel` への入力を止める。外側を押すと、何も選ばずに閉じる。
+/// 開いている間は `panel` だけを暗くし、`panel` への入力を止める。外側を押すと、何も選ばずに閉じる。
 pub fn popover_button(
     button: components::Button,
     panel: PanelId,
@@ -148,7 +148,6 @@ fn spec(
         .offset(Pose::new(offset.extend(LIFT), Quat::IDENTITY))
         .without_nav_bar()
         .without_resize()
-        .with_veil()
 }
 
 struct Popover {
