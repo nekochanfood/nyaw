@@ -1,7 +1,14 @@
 #!/usr/bin/env bash
 # アプリの Linux のビルドに必要な開発パッケージを導入する（ci.yml と coverage.yml）。
-# `test` を指定すると、テストの実行に必要なものも用意する。
+# `test` を指定すると、テストの実行に必要なものも用意する。`ime` を指定すると、実際の fcitx5 を使うテスト（ime の
+# fcitx/test.sh）に必要なものだけを加える。
 set -euo pipefail
+# fcitx5 があるとほかのテストの動作が変わるため、`test` には含めず、そのテストの直前に入れる
+if [ "${1-}" = ime ]; then
+  sudo apt-get install -y --no-install-recommends \
+    fcitx5 fcitx5-chewing fcitx5-chinese-addons fcitx5-hangul fcitx5-mozc
+  exit
+fi
 # ランナーに含まれる cmake、C++ コンパイラ、pkg-config は除く。
 # libx11-dev は OpenXR ローダーの cmake 構成、libclang-dev は PipeWire のバインディング生成、libfcitx5core-dev と
 # fcitx5-modules-dev は候補の説明を分ける fcitx5 のアドオン（libpanther/subsystems/ime の build.rs）に使用する

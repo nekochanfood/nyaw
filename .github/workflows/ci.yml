@@ -324,6 +324,14 @@ jobs:
         timeout-minutes: 15
         run: bash subsystems/desktop/tests/linux_drag.sh sway
         shell: bash
+      # 実際の fcitx5 と変換エンジンで変換し、入力欄へ出す（Linux のみ）。上のテストが失敗しても実行する
+      - name: Test fcitx5
+        if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
+        timeout-minutes: 15
+        run: |
+          bash ../../.github/scripts/linux-deps.sh ime
+          bash subsystems/ime/fcitx/test.sh
+        shell: bash
       # 同じ受け渡しを、本物のウィンドウと実際のマウス、キーで確かめる（Windows のみ。ランナーの画面は 1 つなので、
       # 画面をまたぐ組み合わせは含まない）。上のテストが失敗しても実行する
       - name: Test drag and drop (Windows)

@@ -135,6 +135,8 @@ jobs:
           PANTHER_X11_SERVER=xvfb cargo test --locked -p desktop --test linux_capture --no-fail-fast -- --ignored --test-threads=1 x11_ || true
           bash subsystems/desktop/tests/linux_drag.sh x11 || true
           bash subsystems/desktop/tests/linux_drag.sh sway || true
+          bash ../../.github/scripts/linux-deps.sh ime || true
+          bash subsystems/ime/fcitx/test.sh || true
       - if: ${{ !cancelled() && runner.os == 'Windows' && matrix.workspace == 'packages/libpanther' }}
         continue-on-error: true
         timeout-minutes: 10
