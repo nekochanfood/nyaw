@@ -3699,7 +3699,7 @@ name = "lottie"
 version = "2026.0.6-dev.0"
 dependencies = [
  "animato",
- "base64 0.22.1",
+ "base64 0.23.1",
  "i_overlay",
  "image",
  "kurbo",

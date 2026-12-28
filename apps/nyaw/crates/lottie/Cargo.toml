@@ -16,6 +16,6 @@ animato = { version = "1.7.2", default-features = false }
 i_overlay = "9.5"
 # 画像の素材。gpui と同じ版
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "gif"] }
-base64 = "0.22"
+base64 = "0.23"
 # 文字の形が JSON に入っていないテキスト
 ttf-parser = "0.25"
