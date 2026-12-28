@@ -18,7 +18,7 @@ const OPEN: u32 = 138;
 const REST: u32 = 192;
 
 /// ダッシュボードのスタイルの選択（`setting-style-immersive` / `setting-style-compact`）。押すとすぐに切り替わり、押したほうの
-/// 縮図だけを繰り返し再生する。
+/// 縮図を閉じる動きから再生し直す。もう片方の再生は続ける。
 pub fn dashboard_styles(window: &mut Window, cx: &mut App) -> Div {
     let theme = Theme::current(cx);
     let now = preferences::get(cx).dashboard_style;
@@ -49,30 +49,36 @@ pub fn dashboard_styles(window: &mut Window, cx: &mut App) -> Div {
     components::choice_grid(&theme, 2, choices)
 }
 
+/// 縮図ごとの再生の開始時刻。
 #[derive(Clone, Copy)]
 struct Playback {
-    start: Instant,
-    selected: Option<DashboardStyle>,
+    immersive: Instant,
+    compact: Instant,
 }
 
 impl Playback {
     fn new() -> Self {
+        // 初めは両方を同期する。
+        let now = drive::now();
         Self {
-            start: drive::now(),
-            selected: None,
+            immersive: now,
+            compact: now,
         }
     }
 
     fn replay(&mut self, style: DashboardStyle, now: Instant) {
-        self.selected = Some(style);
-        self.start = now - Duration::from_secs_f64(CLOSE as f64 / FPS as f64);
+        let start = match style {
+            DashboardStyle::Immersive => &mut self.immersive,
+            DashboardStyle::Compact => &mut self.compact,
+        };
+        *start = now - Duration::from_secs_f64(CLOSE as f64 / FPS as f64);
     }
 
-    // 初めは両方を同期し、押した後はそのカードだけをループする。
-    fn start_for(self, style: DashboardStyle) -> Option<Instant> {
-        self.selected
-            .is_none_or(|s| s == style)
-            .then_some(self.start)
+    fn start_for(self, style: DashboardStyle) -> Instant {
+        match style {
+            DashboardStyle::Immersive => self.immersive,
+            DashboardStyle::Compact => self.compact,
+        }
     }
 }
 
@@ -100,9 +106,8 @@ fn preview(
             (*drawn, *anim, *last) = (theme, animation(style, theme), None);
         }
         let mut frame = 0;
-        if drive::animated(cx)
-            && let Some(start) = playback.start_for(style)
-        {
+        if drive::animated(cx) {
+            let start = playback.start_for(style);
             let elapsed = drive::now().saturating_duration_since(start);
             let total = (elapsed.as_secs_f64() * FPS as f64) as u64;
             frame = (total % LOOP as u64) as u32;
@@ -286,23 +291,21 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_the_last_pressed_card_keeps_looping() {
+    fn pressing_a_card_restarts_only_that_card() {
         use DashboardStyle::{Compact, Immersive};
         let mut playback = Playback::new();
-        let start = playback.start;
+        let start = playback.immersive;
         assert_eq!(playback.start_for(Compact), playback.start_for(Immersive));
         for (i, style) in [Compact, Immersive, Immersive, Compact]
             .into_iter()
             .enumerate()
         {
             let now = start + Duration::from_secs(2 + i as u64);
-            playback.replay(style, now);
             let other = if style == Compact { Immersive } else { Compact };
-            assert_eq!(playback.start_for(other), None);
-            assert_eq!(
-                now - playback.start_for(style).unwrap(),
-                Duration::from_millis(1800)
-            );
+            let before = playback.start_for(other);
+            playback.replay(style, now);
+            assert_eq!(playback.start_for(other), before, "keeps playing");
+            assert_eq!(now - playback.start_for(style), Duration::from_millis(1800));
         }
     }
 
