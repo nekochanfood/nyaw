@@ -29,7 +29,8 @@ trap clean EXIT
 failed=()
 for i in "${!names[@]}"; do
   home="$work/$i"
-  mkdir "$home"
+  # Mozc は、設定の保存先の親ディレクトリーまでは作らない（無いとサーバーが起動せず、呼び出しが時間切れになる）
+  mkdir -p "$home/.config" "$home/.local/share"
   HOME="$home" XDG_CONFIG_HOME="$home/.config" XDG_DATA_HOME="$home/.local/share" \
     timeout 300 "${test[@]}" --exact "${names[$i]}" || failed+=("${names[$i]}")
 done
