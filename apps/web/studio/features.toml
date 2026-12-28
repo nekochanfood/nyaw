@@ -464,6 +464,23 @@ steps = [
   ] } },
   { wait = 800 },
   { panel = { role = "screen", out = "features/settings-display-{theme}.webp", size = 1024 } },
+  # 画面に収まらない下の行（描画品質、フレームレートなど）は、一番下までスクロールして別の絵にする
+  { point = { on = "screen", at = [
+    0.66,
+    0.6,
+  ] } },
+  { stick = [
+    0.0,
+    -1.0,
+  ] },
+  { wait = 1500 },
+  { stick = [
+    0.0,
+    0.0,
+  ] },
+  "release",
+  { wait = 1000 },
+  { panel = { role = "screen", out = "features/settings-display-bottom-{theme}.webp", size = 1024 } },
   { click = { on = "screen", at = [
     0.115,
     0.468,
