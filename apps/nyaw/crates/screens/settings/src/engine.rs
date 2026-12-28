@@ -9,13 +9,14 @@ use std::{cell::OnceCell, collections::HashMap};
 use design::components::{self, Variant};
 use design::{Theme, font_size, spacing};
 use gpui::{
-    App, Context, Div, FocusHandle, SharedString, UniformListScrollHandle, Window, div, prelude::*,
-    px, rgba,
+    App, ClickEvent, Context, Div, FocusHandle, SharedString, UniformListScrollHandle, Window, div,
+    prelude::*, px, rgba,
 };
 use kernel::subsystems::ime::{Choice, Dictionary, Edit, Engine, Learning, OFF, ON, Reading, Word};
 use ui::keyboard::{
     composing, edit_engine, engine_answer, engine_answered, engine_settings, keep_engine_answer,
 };
+use ui::{PopoverAlign, PopoverItem, popover_button};
 
 use crate::{Page, Settings, confirm::Confirm, keyboards};
 
@@ -24,8 +25,6 @@ use crate::{Page, Settings, confirm::Confirm, keyboards};
 pub struct Opened {
     pub id: String,
     pub name: SharedString,
-    /// 選択肢を開いている行。
-    menu: Option<SharedString>,
     /// 変更を要求した好みの値と、その変更の番号（項目の ID ごと）。その変更の結果が届くまでは、画面はこの値を見せ、
     /// 次の操作もこの値から決める（結果を待つ間にスイッチを2回押しても、同じ値を2回送らない）。届いた後は、届いた
     /// 設定の値を使う（変えられなかったときは元の値に戻る。後でほかの変更を待つ間も、この値には戻らない）。
@@ -119,19 +118,14 @@ fn failures(settings: &kernel::subsystems::ime::Settings, theme: &Theme, cx: &Ap
     failed.into_iter().chain(unavailable).collect()
 }
 
-pub(crate) fn page(
-    s: &Settings,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Vec<Div> {
+pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let Some(settings) = engine_settings(&s.engine.id, cx).cloned() else {
         let spinner = components::spinner(theme, font_size::LG);
         return vec![div().flex().justify_center().child(spinner)];
     };
     let mut page = failures(&settings, theme, cx);
     let options = settings.options.iter();
-    let options: Vec<_> = options.map(|o| option(s, theme, o, window, cx)).collect();
+    let options: Vec<_> = options.map(|o| option(s, theme, o, cx)).collect();
     if !options.is_empty() {
         page.push(components::list(theme, options));
     }
@@ -196,7 +190,6 @@ fn option(
     s: &Settings,
     theme: &Theme,
     choice: &Choice,
-    window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> components::Button {
     let id = format!("engine-option-{}", choice.id);
@@ -206,23 +199,26 @@ fn option(
     let sent = s.engine.sent.get(&choice.id);
     let sent = sent.filter(|(edit, _)| !engine_answered(*edit, cx));
     let now = sent.map_or(&choice.value, |(_, value)| value);
-    let set = |row: components::Button, value: &str, cx: &mut Context<Settings>| {
-        let (id, value) = (choice.id.clone(), value.to_owned());
-        row.on_click(cx.listener(move |this, _, _, cx| {
-            let edit = Edit::Set {
-                id: id.clone(),
-                value: value.clone(),
-            };
-            let edit = edit_engine(this.engine.id.clone(), edit, cx);
-            this.engine.sent.insert(id.clone(), (edit, value.clone()));
-            this.engine.menu = None;
-            cx.notify();
-        }))
+    let this = cx.weak_entity();
+    let set = |value: &str| {
+        let (this, id, value) = (this.clone(), choice.id.clone(), value.to_owned());
+        move |_: &ClickEvent, _: &mut Window, cx: &mut App| {
+            let _ = this.update(cx, |this, cx| {
+                let (id, value) = (id.clone(), value.clone());
+                let edit = Edit::Set {
+                    id: id.clone(),
+                    value: value.clone(),
+                };
+                let edit = edit_engine(this.engine.id.clone(), edit, cx);
+                this.engine.sent.insert(id, (edit, value));
+                cx.notify();
+            });
+        }
     };
     if choice.values.is_empty() {
         let on = now == ON;
         let to = if on { OFF } else { ON };
-        return set(components::switch_item(theme, id, glyph, label, on), to, cx);
+        return components::switch_item(theme, id, glyph, label, on).on_click(set(to));
     }
     let name = |(value, name): &(String, String), cx: &App| {
         named(&format!("value.{}", choice.id), value, name, cx)
@@ -233,47 +229,15 @@ fn option(
     let items = choice.values.iter().enumerate().map(|(i, value)| {
         let chosen = value.0 == chosen;
         let id = format!("{id}-{i}");
-        let row = components::select_option(theme, id, name(value, cx), chosen);
-        set(row, &value.0, cx)
+        PopoverItem::option(id, name(value, cx), chosen, set(&value.0))
     });
-    let items: Vec<_> = items.collect();
-    select(s, theme, id.into(), label, now, items, window, cx)
-}
-
-/// 選択肢 `items` を開く行。
-#[allow(clippy::too_many_arguments)]
-fn select(
-    s: &Settings,
-    theme: &Theme,
-    id: SharedString,
-    label: SharedString,
-    now: SharedString,
-    items: Vec<components::Button>,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> components::Button {
-    let open = s.engine.menu.as_ref() == Some(&id);
-    let dismiss = cx.listener(|this: &mut Settings, _, _, cx| {
-        this.engine.menu = None;
-        cx.notify();
-    });
-    let popover = components::menu_popover(theme, window, cx, id.clone(), open, items, dismiss);
-    let glyph = &design::icons::SLIDERS_HORIZONTAL;
-    components::select(theme, id.clone(), glyph, label, now)
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.engine.menu = Some(id.clone());
-            cx.notify();
-        }))
-        .child(popover)
+    let items = items.collect();
+    let row = components::select(theme, id, glyph, label, now);
+    popover_button(row, s.panel, PopoverAlign::End, items)
 }
 
 /// ユーザー辞書の画面。
-pub(crate) fn words_page(
-    s: &Settings,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Vec<Div> {
+pub(crate) fn words_page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let Some(settings) = engine_settings(&s.engine.id, cx).cloned() else {
         return Vec::new();
     };
@@ -281,7 +245,7 @@ pub(crate) fn words_page(
     let Some(dictionary) = settings.dictionary else {
         return failed;
     };
-    let form = form(s, theme, &dictionary, window, cx);
+    let form = form(s, theme, &dictionary, cx);
     let count = dictionary.words.len();
     let list = match count {
         0 => note(theme, "engine-no-words", "settings.engine.no_words", cx),
@@ -350,13 +314,7 @@ fn word(theme: &Theme, dictionary: &Dictionary, i: usize, cx: &mut Context<Setti
 }
 
 /// 単語を登録する欄。登録できない間は、ボタンを押せない。
-fn form(
-    s: &Settings,
-    theme: &Theme,
-    dictionary: &Dictionary,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Div {
+fn form(s: &Settings, theme: &Theme, dictionary: &Dictionary, cx: &mut Context<Settings>) -> Div {
     let reading = match dictionary.reading {
         Reading::Kana => "settings.engine.reading_kana",
         Reading::Letters => "settings.engine.reading_letters",
@@ -399,18 +357,17 @@ fn form(
         let items = dictionary.kinds.iter().enumerate().map(|(i, kind)| {
             let name = named("kind", kind, kind, cx);
             let id = format!("engine-word-kind-{i}");
-            components::select_option(theme, id, name, i == s.engine.kind).on_click(cx.listener(
-                move |this, _, _, cx| {
-                    this.engine.kind = i;
-                    this.engine.menu = None;
-                    cx.notify();
-                },
-            ))
+            let choose = cx.listener(move |this: &mut Settings, _: &ClickEvent, _, cx| {
+                this.engine.kind = i;
+                cx.notify();
+            });
+            PopoverItem::option(id, name, i == s.engine.kind, choose)
         });
         let items = items.collect();
         let label = i18n::t(cx, "settings.engine.word_kind");
-        let id = "engine-word-kind".into();
-        select(s, theme, id, label, now, items, window, cx)
+        let glyph = &design::icons::SLIDERS_HORIZONTAL;
+        let row = components::select(theme, "engine-word-kind", glyph, label, now);
+        popover_button(row, s.panel, PopoverAlign::End, items)
     });
     let kind = kind.unwrap_or_default();
     let word = dictionary.word(&s.engine.text.value, &s.engine.reading.value, &kind);

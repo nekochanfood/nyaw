@@ -67,8 +67,6 @@ pub(crate) fn page(
     // 通知アンカー: HUD 通知の表示位置（上下左右の端および四隅）。
     let anchor = s.select(
         theme,
-        window,
-        cx,
         "setting-notification-anchor",
         &design::icons::BELL,
         i18n::t(cx, "settings.notifications.position"),
@@ -89,8 +87,6 @@ pub(crate) fn page(
     // グラフィックス: 距離 LOD の品質設定。
     let lod = s.select(
         theme,
-        window,
-        cx,
         "setting-lod-quality",
         &design::icons::IMAGE,
         i18n::t(cx, "settings.graphics.lod_quality"),
@@ -124,8 +120,6 @@ pub(crate) fn page(
     // ミラーリング: キャプチャー上限 FPS。
     let mirror = s.select(
         theme,
-        window,
-        cx,
         "setting-mirror-fps",
         &design::icons::GAUGE,
         i18n::t(cx, "settings.mirroring.frame_rate"),
@@ -139,8 +133,6 @@ pub(crate) fn page(
     if desktop::capabilities().monitor_capture {
         mirroring.push(s.select(
             theme,
-            window,
-            cx,
             "setting-monitor-capture",
             &design::icons::MONITOR,
             i18n::t(cx, "settings.mirroring.monitor_capture"),

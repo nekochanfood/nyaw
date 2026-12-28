@@ -3,22 +3,15 @@
 
 use design::Theme;
 use design::components;
-use gpui::{Context, Div, Window, prelude::*};
+use gpui::{Context, Div, prelude::*};
 use kernel::{DominantHand, Setting};
 
 use crate::{Page, Settings, change};
 
-pub(crate) fn page(
-    s: &Settings,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Vec<Div> {
+pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let now = ui::settings(cx);
     let hand = s.select(
         theme,
-        window,
-        cx,
         "setting-dominant-hand",
         &design::icons::HAND,
         i18n::t(cx, "settings.input.dominant_hand"),

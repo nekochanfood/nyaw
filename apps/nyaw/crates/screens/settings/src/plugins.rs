@@ -7,18 +7,14 @@ use std::rc::Rc;
 
 use design::components::{self, Variant};
 use design::{Theme, font_size, spacing};
-use gpui::{App, Context, Div, SharedString, Window, div, prelude::*, px, rgba};
+use gpui::{App, ClickEvent, Context, Div, SharedString, Window, div, prelude::*, px, rgba};
 use kernel::PanelId;
 use plugins::{Source, Summary, Target};
+use ui::{PopoverAlign, PopoverItem, popover_button};
 
 use crate::{Settings, confirm::Confirm};
 
-pub(crate) fn page(
-    s: &Settings,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Vec<Div> {
+pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let low = rgba(theme.neutral_text_low);
     let intro = components::card(theme)
         .p(px(spacing::LG))
@@ -73,7 +69,7 @@ pub(crate) fn page(
     let last = list.len() - 1;
     let mut rows = Vec::new();
     for (i, p) in list.into_iter().enumerate() {
-        rows.push(row(s, theme, p, window, cx));
+        rows.push(row(s, theme, p, cx));
         if i < last {
             rows.push(div().h(px(1.0)).bg(rgba(theme.neutral_border_subtle)));
         }
@@ -84,13 +80,7 @@ pub(crate) fn page(
 }
 
 /// プラグイン1つの行: 名前、バージョンと ID、止まった理由（エラーのときだけ）、有効と無効のスイッチ、操作のメニュー（「…」）。
-fn row(
-    s: &Settings,
-    theme: &Theme,
-    p: Summary,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Div {
+fn row(s: &Settings, theme: &Theme, p: Summary, cx: &mut Context<Settings>) -> Div {
     let panel = s.panel;
     let low = rgba(theme.neutral_text_low);
     let detail = match &p.version {
@@ -108,80 +98,56 @@ fn row(
             .text_color(rgba(theme.danger_text))
             .child(SharedString::from(e))
     });
-    // 操作は「…」のメニューにまとめる。どれを選んでもメニューを閉じる。
-    let close = |this: &mut Settings, cx: &mut Context<Settings>| {
-        this.plugin_menu = None;
-        cx.notify();
-    };
+    // 操作は「…」のメニューにまとめる。
     let key = p.key.clone();
-    let reload = components::menu_item(
-        theme,
+    let reload = PopoverItem::action(
         id("reload"),
         &design::icons::ARROWS_CLOCKWISE,
         i18n::t(cx, "plugins.reload"),
-    )
-    .on_click(cx.listener(move |this, _, _, cx| {
-        plugins::reload(&key, cx);
-        close(this, cx);
-    }));
+        cx.listener(move |_, _: &ClickEvent, _, cx| {
+            plugins::reload(&key, cx);
+            cx.notify();
+        }),
+    );
     // ページのある動いているプラグインは、ダッシュボードのバーに固定できる。
     let running = p.error.is_none() && !p.disabled;
     let pin = (running && p.page.is_some()).then(|| {
         let (key, pinned) = (p.key.clone(), p.pinned);
-        components::menu_item(
-            theme,
+        let label = if pinned {
+            "plugins.unpin"
+        } else {
+            "plugins.pin"
+        };
+        PopoverItem::action(
             id("pin"),
             &design::icons::PUSH_PIN,
-            i18n::t(
-                cx,
-                if pinned {
-                    "plugins.unpin"
-                } else {
-                    "plugins.pin"
-                },
-            ),
+            i18n::t(cx, label),
+            cx.listener(move |_, _: &ClickEvent, _, cx| {
+                plugins::pin(&key, !pinned, cx);
+                cx.notify();
+            }),
         )
-        .on_click(cx.listener(move |this, _, _, cx| {
-            plugins::pin(&key, !pinned, cx);
-            close(this, cx);
-        }))
     });
     // 削除できるのはインストールしたものだけ（同梱のものと開発中のものは消さない）。
-    let installed = p.source == Source::Installed;
-    let remove = installed.then(|| {
+    let remove = (p.source == Source::Installed).then(|| {
         let p = p.clone();
-        components::menu_item(
-            theme,
+        PopoverItem::action(
             id("remove"),
             &design::icons::TRASH,
             i18n::t(cx, "plugins.remove"),
+            move |_, window, cx| confirm_remove(panel, &p, window, cx),
         )
-        .on_click(cx.listener(move |this, _, window, cx| {
-            confirm_remove(panel, &p, window, cx);
-            close(this, cx);
-        }))
     });
-    let items: Vec<_> = pin.into_iter().chain([reload]).chain(remove).collect();
-    let menu_id = id("menu");
-    let open = s.plugin_menu.as_deref() == Some(p.key.as_str());
-    let dismiss = cx.listener(move |this, _, _, cx| close(this, cx));
-    let popover =
-        components::menu_popover(theme, window, cx, menu_id.clone(), open, items, dismiss);
-    let key = p.key.clone();
+    let items = pin.into_iter().chain([reload]).chain(remove).collect();
     let menu = components::icon_button(
         theme,
-        menu_id,
+        id("menu"),
         &design::icons::DOTS_THREE,
         i18n::t(cx, "plugins.more"),
         // 隣のスイッチより目立たないよう、背景を出さない（押せる範囲はほかのアイコンボタンと同じ）。
         Variant::Ghost,
-    )
-    .relative()
-    .on_click(cx.listener(move |this, _, _, cx| {
-        this.plugin_menu = Some(key.clone());
-        cx.notify();
-    }))
-    .child(popover);
+    );
+    let menu = popover_button(menu, panel, PopoverAlign::End, items);
     // 同梱のものは、確認せずにすぐ切り替える（nyaw の一部で、権限を見せるまでもないため）。インストールしたものは、
     // 宣言を読めなかったら何を許可するのか分からないので有効にできない。開発中のものは、いつも動かす。
     let toggle = match p.source {

@@ -3,7 +3,7 @@
 
 use gpui::{Context, Render, TestAppContext, Window};
 use kernel::vr::VrBackend;
-use testkit::{DesktopKit, NoVrKit, VrKit};
+use testkit::{DesktopKit, Driver, NoVrKit, VrKit};
 
 /// nyaw の動作を差し込んだ [`VrKit`]。
 pub fn vr<'a, V: Render>(
@@ -31,4 +31,15 @@ pub fn desktop<'a, V: Render>(
 ) -> DesktopKit<'a, V> {
     cx.update(ui::install);
     DesktopKit::with_backend(cx, vr, build)
+}
+
+/// 今のパネルの `button` を押し、開いたポップオーバー（別のパネル）の `item` を選ぶ。選んだ後は、元のパネルを操作の対象に戻す。
+pub fn choose<V, D: Driver<V>>(kit: &mut D, button: &'static str, item: &'static str) {
+    let from = kit.find(button).expect("the button is on no open panel");
+    kit.select_panel(from).click(button).step().step();
+    let popover = kit.find(item).expect("the popover is not open");
+    assert_ne!(popover, from, "the popover is a panel of its own");
+    kit.select_panel(popover).click(item).step().step();
+    assert_eq!(kit.find(item), None, "choosing closes the popover");
+    kit.select_panel(from);
 }

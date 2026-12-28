@@ -199,19 +199,14 @@ fn watch_faces_turn_loop_filter_and_set(cx: &mut TestAppContext) {
 
     // The category narrows the designs to the built-in ones of that kind. Neither what was shown nor the one in use is
     // among them: the first one shows.
-    kit.click("watch-kind");
-    assert!(kit.read(|v| v.watch.open));
-    kit.click("watch-kind-digital");
-    assert_eq!(
-        kit.read(|v| (v.watch.face, v.watch.open)),
-        (Some(WristFace::Digital), false)
-    );
+    scenarios::choose(&mut kit, "watch-kind", "watch-kind-digital");
+    assert_eq!(kit.read(|v| v.watch.face), Some(WristFace::Digital));
     assert_eq!(shown(&mut kit), WristDesign::Zoom);
     kit.click("watch-set");
     assert_eq!(used(&mut kit), WristDesign::Zoom);
 
     // Among all designs again, holding and moving left brings the next design to the middle; pressing a neighbor does too.
-    kit.click("watch-kind").click("watch-kind-all");
+    scenarios::choose(&mut kit, "watch-kind", "watch-kind-all");
     assert_eq!(shown(&mut kit), b);
     drag(&mut kit, -150.0);
     assert_eq!(shown(&mut kit), WristDesign::Chronometer);
@@ -220,7 +215,7 @@ fn watch_faces_turn_loop_filter_and_set(cx: &mut TestAppContext) {
     assert_eq!(used(&mut kit), WristDesign::Zoom);
 
     // Leaving the page and coming back puts the design in use in the middle again, among all designs.
-    kit.click("watch-kind").click("watch-kind-analog");
+    scenarios::choose(&mut kit, "watch-kind", "watch-kind-analog");
     kit.click("settings-back");
     assert_eq!(at(&mut kit), (Category::Appearance, vec![]));
     kit.click("settings-watch");
@@ -533,7 +528,7 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
         ("setting-keyboard-full", KeyboardType::Full),
         ("setting-keyboard-compact", KeyboardType::Compact),
     ] {
-        kit.click("setting-keyboard").click(option);
+        scenarios::choose(&mut kit, "setting-keyboard", option);
         assert_eq!(kit.app(|cx| preferences::get(cx)).keyboard, chosen);
         fits(&mut kit, chosen);
         assert_eq!(kit.bounds("keyboard-preview"), preview);
@@ -745,7 +740,7 @@ fn the_time_format_sits_below_the_wake_angle(cx: &mut TestAppContext) {
         ("setting-hour-format-12", true),
         ("setting-hour-format-24", false),
     ] {
-        kit.click("setting-hour-format").click(option);
+        scenarios::choose(&mut kit, "setting-hour-format", option);
         assert_eq!(kit.app(|cx| preferences::get(cx)).wrist_hour12, hour12);
     }
 }

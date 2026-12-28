@@ -23,8 +23,6 @@ pub(crate) fn page(
 ) -> Vec<Div> {
     let channel = s.select(
         theme,
-        window,
-        cx,
         "setting-update-channel",
         &design::icons::GIT_BRANCH,
         i18n::t(cx, "update.channel"),

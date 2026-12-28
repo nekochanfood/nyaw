@@ -1097,11 +1097,11 @@ fn settings_adds_moves_and_removes_keyboards(cx: &mut gpui::TestAppContext) {
         [settings::Page::Keyboard, settings::Page::Keyboards]
     );
 
-    kit.click("keyboard-menu-1").settle();
-    kit.click("keyboard-up-1").settle();
+    scenarios::choose(&mut kit, "keyboard-menu-1", "keyboard-up-1");
+    kit.settle();
     assert_eq!(list(&mut kit), [xkb("ja", "jp", ""), xkb("en", "us", "")]);
-    kit.click("keyboard-menu-0").settle();
-    kit.click("keyboard-remove-0").settle();
+    scenarios::choose(&mut kit, "keyboard-menu-0", "keyboard-remove-0");
+    kit.settle();
     assert_eq!(list(&mut kit), [xkb("en", "us", "")]);
 }
 
@@ -1186,7 +1186,7 @@ fn settings_reorders_the_keyboards_by_holding_a_row<K: Driver<Settings>>(kit: &m
     kit.hover("settings-back").up().settle();
     assert_eq!(list(kit), [us, jp, de]);
     assert!(
-        kit.try_bounds("keyboard-remove-0").is_none(),
+        kit.find("keyboard-remove-0").is_none(),
         "the menu stays closed"
     );
     // 長押しで掴んでも、戻るスワイプにはならない。
@@ -1406,10 +1406,13 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     kit.step().settle();
     // 変換するキーボードの「…」のメニューにだけ、そのエンジンの設定が並ぶ。
     kit.click("keyboard-menu-0").settle();
-    assert!(kit.try_bounds("keyboard-engine-0").is_none());
+    assert!(kit.find("keyboard-remove-0").is_some());
+    assert!(kit.find("keyboard-engine-0").is_none());
+    // 開いたまま外側を押すと、閉じるだけになる。
     kit.click("keyboard-menu-0").settle();
-    kit.click("keyboard-menu-1").settle();
-    kit.click("keyboard-engine-1").settle();
+    assert!(kit.find("keyboard-remove-0").is_none());
+    scenarios::choose(kit, "keyboard-menu-1", "keyboard-engine-1");
+    kit.settle();
     let asked = Command::Settings {
         engine: "cat".into(),
     };
@@ -1473,8 +1476,7 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     assert_eq!(edited(&mut *kit), [set("full_shape", OFF)]);
     answer(&mut *kit, &|s| s.options[0].value = ON.into());
     answer(&mut *kit, &|s| s.options[0].value = OFF.into());
-    kit.click("engine-option-Order").settle();
-    kit.click("engine-option-Order-1").settle();
+    scenarios::choose(&mut *kit, "engine-option-Order", "engine-option-Order-1");
     assert_eq!(edited(&mut *kit), [set("Order", "b")]);
     answer(&mut *kit, &|s| s.options[1].value = "b".into());
 
@@ -1490,7 +1492,8 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
     kit.click("engine-word-add");
     assert_eq!(edited(&mut *kit), []);
     kit.click("engine-word-text").step().step();
-    kit.select_panel(1).step().click("key-AC01");
+    let keyboard = kit.find("key-AC01").unwrap();
+    kit.select_panel(keyboard).step().click("key-AC01");
     // 別の欄を押すと、キーボードは新しいパネルで開き直す。
     kit.select_panel(0)
         .click("engine-word-reading")
@@ -1501,8 +1504,7 @@ fn settings_of_an_engine_change_options_words_and_learning<K: Driver<Settings>>(
         kit.select_panel(keyboard).step().click(key);
     }
     kit.select_panel(0).settle();
-    kit.click("engine-word-kind").settle();
-    kit.click("engine-word-kind-1").settle();
+    scenarios::choose(&mut *kit, "engine-word-kind", "engine-word-kind-1");
     // 単語と読みの欄に打った文字列。
     let typed = |kit: &mut K| {
         kit.read(|s| {

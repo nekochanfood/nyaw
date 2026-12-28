@@ -1574,8 +1574,8 @@ pub const MENU_ITEM_HEIGHT: f32 = 48.0;
 /// メニュー行の左右パディング。カードのパディングと合計して、文字がカード縁から `LG` 離れる。
 const MENU_ITEM_PADDING: f32 = spacing::MD;
 
-/// 選択行: メニュー行（[`menu_item`]）の右に現在の値と開閉キャレット（`caret-up-down`）を配置する。押下時に呼び出し側が
-/// [`select_popover`] を `.child` で付与して選択肢を開く（行の右下に右端を揃えて浮遊）。
+/// 選択行: メニュー行（[`menu_item`]）の右に現在の値と開閉キャレット（`caret-up-down`）を配置する。呼び出し側が
+/// `ui::popover_button` に渡し、押すと選択肢を別のパネルで開く。
 pub fn select(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -1665,7 +1665,7 @@ pub const SELECT_POPOVER_RISE: f32 = spacing::SM;
 /// 選択肢ポップオーバーの最小幅（px）。幅はコンテンツ（最長の選択肢）に合わせ、短い場合のみこの値まで拡張する。
 pub const SELECT_POPOVER_MIN_WIDTH: f32 = 200.0;
 
-/// 選択肢の行（[`select_popover`] 内に配置）: 文字のみで、選択中の行は右端にチェックマークを表示する。
+/// 選択肢の行（ポップオーバー内に配置）: 文字のみで、選択中の行は右端にチェックマークを表示する。
 pub fn select_option(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -1686,8 +1686,8 @@ pub fn select_option(
 }
 
 /// ドロップダウンボタン: 現在の値と開閉キャレット（[`select`] と同じ `caret-up-down`）を表示する。行内ではなく単独で配置する、
-/// 複数から1つ選ぶ操作（行内なら [`select`]）。`glyph` 指定時は値の左に表示する。押下時に呼び出し側が [`dropdown_popover`] を
-/// `.child` で付与して選択肢を開く。
+/// 複数から1つ選ぶ操作（行内なら [`select`]）。`glyph` 指定時は値の左に表示する。呼び出し側が `ui::popover_button` に
+/// 渡すか、[`dropdown_popover`] を `.child` で付与して選択肢を開く。
 pub fn dropdown(
     theme: &Theme,
     id: impl Into<SharedString>,
@@ -1713,7 +1713,7 @@ pub fn dropdown(
 /// 選択肢ポップオーバーの表示位置（開いた要素を基準とする）。
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Popover {
-    /// 右下に右端揃えで配置（[`select`] の行）。
+    /// 右下に右端揃えで配置（[`menu_popover`]）。
     BelowEnd,
     /// 下に左右中央揃えで配置（[`dropdown`]）。
     Below,
@@ -1721,7 +1721,7 @@ enum Popover {
     AboveStart,
 }
 
-/// [`dropdown`] の選択肢ポップオーバー: [`select_popover`] と同一で、ボタンの下に左右中央揃えで表示する。`up` の場合は
+/// [`dropdown`] の選択肢ポップオーバー（セットアップウィザード用）: 同じウィンドウの中で、ボタンの下に左右中央揃えで表示する。`up` の場合は
 /// （画面下隅に配置したボタン用に）上に左端揃えで表示する。
 #[allow(clippy::too_many_arguments)]
 pub fn dropdown_popover(
@@ -1742,34 +1742,8 @@ pub fn dropdown_popover(
     popover(theme, window, cx, id, open, place, items, on_dismiss)
 }
 
-/// 選択肢ポップオーバー（[`select`] の子に配置）: 行の右下に右端揃えで、メニューカード（[`menu`]）に影と縁取りを付けて浮遊させる。
-/// 背面にウィンドウ全体（`viewport`）を覆う透明な板を敷き、外部クリック時にそれが受けて `on_dismiss` を呼ぶ（下の要素は押されない。
-/// 開いている行の再クリックでも、閉じてすぐ再度開くことはない）。
-/// 行（`id`）ごとに毎回呼び、`open` で開閉する。開くと [`SELECT_POPOVER_RISE`] 上方から降りながら出現し（`Motion::Enter`）、
-/// 閉じるとその逆で消滅する（`Motion::Exit`）。消滅完了まで描画を継続し、閉じ始めた時点で背面の板は除去する。
-pub fn select_popover(
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut App,
-    id: &'static str,
-    open: bool,
-    items: impl IntoIterator<Item = Button>,
-    on_dismiss: impl Fn(&gpui::MouseDownEvent, &mut Window, &mut App) + 'static,
-) -> Div {
-    popover(
-        theme,
-        window,
-        cx,
-        id,
-        open,
-        Popover::BelowEnd,
-        items,
-        on_dismiss,
-    )
-}
-
-/// 操作のメニュー（[`menu_item`] の並び）のポップオーバー: [`select_popover`] と同一で、開いた要素の右下に右端を揃えて浮遊する。
-/// 一覧の行ごとに置く「…」ボタン（[`icon_button`] と `dots-three`）の子に配置する。行ごとに異なる `id` を渡す。
+/// 操作のメニュー（[`menu_item`] の並び）のポップオーバー: 開いた要素の子に配置し、その右下に右端を揃えて、同じウィンドウの中に
+/// 浮遊させる（仮想キーボードの一覧）。画面のメニューは、別のパネルで開く `ui::popover_button` を使う。
 pub fn menu_popover(
     theme: &Theme,
     window: &mut Window,
@@ -1791,6 +1765,10 @@ pub fn menu_popover(
     )
 }
 
+/// メニューカード（[`menu`]）に影と縁取りを付けて浮遊させる。背面にウィンドウ全体（`viewport`）を覆う透明な板を敷き、外部
+/// クリック時にそれが受けて `on_dismiss` を呼ぶ（下の要素は押されない。開いているボタンの再クリックでも、閉じてすぐ再度開くことはない）。
+/// `id` ごとに毎回呼び、`open` で開閉する。開くと [`SELECT_POPOVER_RISE`] 上方から降りながら出現し（`Motion::Enter`）、
+/// 閉じるとその逆で消滅する（`Motion::Exit`）。消滅完了まで描画を継続し、閉じ始めた時点で背面の板は除去する。
 #[allow(clippy::too_many_arguments)]
 fn popover(
     theme: &Theme,
@@ -1890,6 +1868,20 @@ pub fn menu(theme: &Theme, items: impl IntoIterator<Item = Button>) -> Div {
                 .px(px(MENU_ITEM_PADDING))
                 .rounded(px(MENU_RADIUS - MENU_PADDING))
         }))
+}
+
+/// `rows` 行の [`menu`] の高さ（px）。
+pub fn menu_height(rows: usize) -> f32 {
+    rows as f32 * MENU_ITEM_HEIGHT + 2.0 * MENU_PADDING
+}
+
+/// 文言が `labels` の行を並べた [`menu`] が、どの文言も省略せずに収まる幅（px。[`SELECT_POPOVER_MIN_WIDTH`] 以上）。行に付く
+/// アイコン（[`menu_item`] の左か、[`select_option`] の右のチェックマーク）1つ分を含む。
+pub fn menu_width(window: &Window, labels: impl IntoIterator<Item = SharedString>) -> f32 {
+    let width = |label| crate::font::width(label, font_size::MD, FontWeight::NORMAL, window);
+    let widest = labels.into_iter().map(width).fold(px(0.0), Pixels::max);
+    let around = 2.0 * (MENU_PADDING + MENU_ITEM_PADDING) + font_size::LG + spacing::LG;
+    (f32::from(widest) + around).max(SELECT_POPOVER_MIN_WIDTH)
 }
 
 /// 見出しアイコンのサイズ。

@@ -36,8 +36,11 @@ fn simple_is_one_slider_and_detailed_is_three(cx: &mut TestAppContext) {
         assert!(kit.bounds(id).top() > steadiness.bottom(), "{id}");
     }
 
-    kit.click("setting-pointer-tuning")
-        .click("setting-tuning-detailed");
+    scenarios::choose(
+        &mut kit,
+        "setting-pointer-tuning",
+        "setting-tuning-detailed",
+    );
     assert_eq!(
         kit.app(|cx| preferences::get(cx)).pointer_tuning,
         PointerTuning::Detailed
@@ -45,8 +48,7 @@ fn simple_is_one_slider_and_detailed_is_three(cx: &mut TestAppContext) {
     assert!(!shown(&mut kit, "setting-steadiness"));
     assert!(DETAILED.iter().all(|&id| shown(&mut kit, id)));
 
-    kit.click("setting-pointer-tuning")
-        .click("setting-tuning-simple");
+    scenarios::choose(&mut kit, "setting-pointer-tuning", "setting-tuning-simple");
     assert_eq!(
         kit.app(|cx| preferences::get(cx)).pointer_tuning,
         PointerTuning::Simple

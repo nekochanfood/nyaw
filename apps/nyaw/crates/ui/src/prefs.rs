@@ -10,8 +10,8 @@ use std::cell::Cell;
 use design::components::{self, Variant};
 use design::{Accent, Scheme, Theme, Weight, font_size, icons, radius, spacing};
 use gpui::{
-    App, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, MouseDownEvent, Render,
-    SharedString, Window, div, prelude::*, px, rgba,
+    App, ClickEvent, Context, Div, Entity, FontWeight, IntoElement, Render, SharedString, Window,
+    div, prelude::*, px, rgba,
 };
 use kernel::config::{BRIGHTNESS_RANGE, Range, UI_SCALE_RANGE};
 use kernel::{PanelCommand, PanelId, Setting, Vec2};
@@ -21,6 +21,7 @@ use preferences::{
 
 use crate::keyboard::KeyboardView;
 use crate::{PanelControl, PanelSpec, settings};
+use crate::{PopoverAlign, PopoverItem, popover_button};
 
 /// 画面の操作で変更する値。カーネルの設定（[`Setting`]）と nyaw の設定（[`Preference`]）を、同じ部品で扱うためのもの。
 pub trait Change: Copy + 'static {
@@ -692,8 +693,6 @@ pub struct WatchFaces {
     pub face: Option<WristFace>,
     /// 中央に表示中の文字盤（`None` = 現在使用中のもの）。
     pub at: Option<WristChoice>,
-    /// 種類選択ドロップダウンが展開中。
-    pub open: bool,
 }
 
 impl WatchFaces {
@@ -747,11 +746,12 @@ fn face(design: WristChoice, used: bool, side: f32, theme: &Theme, cx: &mut App)
 
 /// wrist の文字盤: 上から種類フィルター（`watch-kind` → `watch-kind-all` / `-<種類>`）、弧状に並ぶプレビュー（`watch-faces`。押下したまま
 /// 左右に移動。端はループする）、中央のデザイン名（左右の `watch-prev` / `watch-next` でも切替可能）、`watch-set`（押下で該当
-/// デザインに設定。使用中デザインでは無効表示で「設定中」）。使用中デザインのプレビューはリングで囲む。
+/// デザインに設定。使用中デザインでは無効表示で「設定中」）。使用中デザインのプレビューはリングで囲む。`panel` は置くパネル
+/// （種類の選択肢をその子パネルで開く）。
 pub fn watch_faces(
+    panel: PanelId,
     state: WatchFaces,
     set: impl Fn(WatchFaces, &mut Window, &mut App) + Clone + 'static,
-    window: &mut Window,
     cx: &mut App,
 ) -> Div {
     let theme = Theme::current(cx);
@@ -774,46 +774,26 @@ pub fn watch_faces(
     let kinds = [None]
         .into_iter()
         .chain(WristFace::ALL.iter().copied().map(Some));
-    let options: Vec<_> = kinds
+    let options = kinds
         .map(|face| {
             let set = set.clone();
             let id = format!("watch-kind-{}", face.map_or("all", WristFace::key));
-            components::select_option(&theme, id, kind(face, cx), face == state.face).on_click(
-                move |_, window, cx| {
-                    let next = WatchFaces {
-                        face,
-                        open: false,
-                        ..state
-                    };
-                    set(next, window, cx)
-                },
+            PopoverItem::option(
+                id,
+                kind(face, cx),
+                face == state.face,
+                move |_, window, cx| set(WatchFaces { face, ..state }, window, cx),
             )
         })
         .collect();
-    let toggle = |open: bool| {
-        let set = set.clone();
-        move |window: &mut Window, cx: &mut App| set(WatchFaces { open, ..state }, window, cx)
-    };
-    let (show, dismiss) = (toggle(true), toggle(false));
-    let popover = components::dropdown_popover(
-        &theme,
-        window,
-        cx,
-        "watch-kind",
-        state.open,
-        false,
-        options,
-        move |_: &MouseDownEvent, window, cx| dismiss(window, cx),
-    );
     let kinds = components::dropdown(
         &theme,
         "watch-kind",
         Variant::OnBackground,
         None,
         kind(state.face, cx),
-    )
-    .on_click(move |_, window, cx| show(window, cx))
-    .child(popover);
+    );
+    let kinds = popover_button(kinds, panel, PopoverAlign::Center, options);
 
     // 弧状に並ぶプレビュー。中央に表示するデザインの切替は `pick`（引数は一覧内のインデックス）。
     let pick = {

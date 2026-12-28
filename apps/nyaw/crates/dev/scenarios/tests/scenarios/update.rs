@@ -216,18 +216,18 @@ fn the_channel_decides_whether_pre_releases_are_offered(cx: &mut TestAppContext)
         "Stable: the newer pre-release is not offered"
     );
 
-    kit.click("setting-update-channel")
-        .click("setting-channel-nightly")
-        .step();
+    scenarios::choose(
+        &mut kit,
+        "setting-update-channel",
+        "setting-channel-nightly",
+    );
     assert_eq!(
         kit.app(|cx| preferences::get(cx)).update_channel,
         UpdateChannel::Nightly
     );
     kit.bounds("update-version");
 
-    kit.click("setting-update-channel")
-        .click("setting-channel-stable")
-        .step();
+    scenarios::choose(&mut kit, "setting-update-channel", "setting-channel-stable");
     assert!(kit.try_bounds("update-version").is_none());
 }
 

@@ -37,8 +37,8 @@ fn summary<D: Driver<Settings>>(kit: &mut D) -> plugins::Summary {
     kit.app(|cx| plugins::list(cx)[0].clone())
 }
 
-/// The same steps on each runtime. `on` points the kit at a panel (the settings are 0; the dialogs open as its children,
-/// 1 and then 2), and `closed` says whether a panel has closed.
+/// The same steps on each runtime. `on` points the kit at a panel (the settings are 0; the dialogs and menus open as its
+/// children), and `closed` says whether a panel has closed.
 fn scenario<D: Driver<Settings>>(
     kit: &mut D,
     dir: PathBuf,
@@ -72,18 +72,10 @@ fn scenario<D: Driver<Settings>>(
     // item closes the menu.
     on(kit, 0);
     step(kit);
-    kit.click(MENU);
-    step(kit);
-    assert!(kit.read(|s| s.plugin_menu.as_deref() == Some(ID)));
-    kit.click(PIN);
-    step(kit);
+    scenarios::choose(kit, MENU, PIN);
     assert!(summary(kit).pinned);
-    assert!(kit.read(|s| s.plugin_menu.is_none()));
     assert_eq!(kit.app(|cx| plugins::bar(cx).len()), 1);
-    kit.click(MENU);
-    step(kit);
-    kit.click(PIN);
-    step(kit);
+    scenarios::choose(kit, MENU, PIN);
     assert!(!summary(kit).pinned);
 
     // Turning it off stops it at once, without asking.
@@ -94,17 +86,15 @@ fn scenario<D: Driver<Settings>>(
     assert_eq!(summary(kit).page, None);
 
     // Removing asks first, then deletes the folder (on another thread).
-    kit.click(MENU);
-    step(kit);
-    kit.click(REMOVE);
-    step(kit);
+    scenarios::choose(kit, MENU, REMOVE);
     step(kit);
     assert!(dir.exists(), "nothing is deleted before the answer");
-    on(kit, 2);
+    let dialog = kit.find("confirm-ok").expect("the dialog is open");
+    on(kit, dialog);
     kit.click("confirm-ok");
     step(kit);
     step(kit);
-    assert!(closed(kit, 2));
+    assert!(closed(kit, dialog));
     for _ in 0..50 {
         if !dir.exists() {
             break;

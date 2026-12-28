@@ -11,8 +11,8 @@ use gpui::{
 };
 use kernel::PanelId;
 use kernel::vr::Vec2;
-use ui::PanelSpec;
 use ui::prefs::Change;
+use ui::{PanelSpec, PopoverAlign, PopoverItem, popover_button};
 
 mod about;
 mod agent;
@@ -233,12 +233,12 @@ pub fn spec(from: PanelId, opened: impl FnOnce(PanelId, &mut gpui::App) + 'stati
 }
 
 /// 設定画面。サイドバー行（`components::sidebar_item`）は選択中のもののみテキストが濃く、左端にインジケーターが付く。
-/// 本体はカードを縦に配置する。選択式設定は `components::select` 行で、クリックでポップオーバーを開き、
+/// 本体はカードを縦に配置する。選択式設定は `components::select` 行で、クリックでポップオーバーを別のパネルで開き、
 /// 選択するとグローバル設定（`Setting`）に即時反映する。外観と時計は `ui::prefs` の共通コンポーネントを使用。
 /// 関連設定群は詳細画面（[`Page`]）として、カテゴリー内のリスト行（`components::list_item`）からスタックに積んで遷移する。
 #[derive(Default)]
 pub struct Settings {
-    /// このパネルの ID（カラーピッカーダイアログを子パネルとして開く際に使用）。
+    /// このパネルの ID（ダイアログとポップオーバーを子パネルとして開く際に使用）。
     panel: PanelId,
     /// 現在選択中のカテゴリー。
     pub category: Category,
@@ -248,14 +248,8 @@ pub struct Settings {
     pub watch: ui::prefs::WatchFaces,
     /// キーボードプレビュー（キーボード画面の初回遷移時に生成し、画面が閉じるまで保持する）。
     pub keyboard_preview: std::cell::OnceCell<gpui::Entity<ui::keyboard::KeyboardView>>,
-    /// ポップオーバーが開いている選択行の `debug_selector`。
-    pub open: Option<&'static str>,
     /// テーマの一覧で折りたたんでいる区分（最初はすべて展開している）。
     closed_themes: std::collections::HashSet<String>,
-    /// 操作のメニュー（「…」）を開いているプラグインの ID（プラグインの詳細画面）。
-    pub plugin_menu: Option<String>,
-    /// 操作のメニュー（「…」）を開いている、キーボードの一覧の行。
-    pub keyboard_menu: Option<usize>,
     /// キーボードを足す画面の状態。
     pub adding: keyboards::Adding,
     /// 設定を開いている変換エンジン。
@@ -335,9 +329,6 @@ impl Settings {
         // 画面は見出しを畳んだ状態で開く。
         self.heroes.get_mut().remove(&Some(page));
         self.pages.push(page);
-        self.open = None;
-        self.plugin_menu = None;
-        self.keyboard_menu = None;
     }
 
     /// 画面の大きな見出しの開き具合。
@@ -374,13 +365,11 @@ impl Settings {
         components::list(theme, pages.map(|p| self.page_row(theme, p, cx)))
     }
 
-    /// 選択行（`components::select`）。クリックでポップオーバーを開き、選択すると `set` でグローバル設定に反映して閉じる。
+    /// 選択行（`components::select`）。押すと選択肢を別のパネルで開き（[`popover_button`]）、選択すると `set` でグローバル設定に反映する。
     #[allow(clippy::too_many_arguments)]
     fn select<T: Copy + PartialEq + 'static, I: Into<SharedString>, C: Change>(
         &self,
         theme: &Theme,
-        window: &mut Window,
-        cx: &mut Context<Self>,
         id: &'static str,
         glyph: &'static design::Icon,
         label: SharedString,
@@ -393,38 +382,14 @@ impl Settings {
             .find(|(_, _, v)| *v == now)
             .map(|(_, l, _)| l.clone())
             .unwrap_or_default();
-        // 閉じるアニメーションのため、非表示状態でも毎フレーム渡す（完全に消えると描画しない）。
         let items = options
             .into_iter()
             .map(|(oid, l, v)| {
-                components::select_option(theme, oid, l, v == now).on_click(cx.listener(
-                    move |this, _, _, cx| {
-                        set(v).queue(cx);
-                        this.open = None;
-                        cx.notify();
-                    },
-                ))
+                PopoverItem::option(oid, l, v == now, move |_, _, cx| set(v).queue(cx))
             })
-            .collect::<Vec<_>>();
-        let dismiss = cx.listener(|this, _, _, cx| {
-            this.open = None;
-            cx.notify();
-        });
-        let popover = components::select_popover(
-            theme,
-            window,
-            cx,
-            id,
-            self.open == Some(id),
-            items,
-            dismiss,
-        );
-        components::select(theme, id, glyph, label, value)
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.open = Some(id);
-                cx.notify();
-            }))
-            .child(popover)
+            .collect();
+        let row = components::select(theme, id, glyph, label, value);
+        popover_button(row, self.panel, PopoverAlign::End, items)
     }
 
     /// カテゴリー本体（グループの並び）。頻用する設定を直接配置し、関連設定群は詳細画面への遷移行とする。
@@ -436,9 +401,9 @@ impl Settings {
         cx: &mut Context<Self>,
     ) -> Vec<Div> {
         match category {
-            Category::General => general::page(self, theme, window, cx),
-            Category::Appearance => appearance::page(self, theme, window, cx),
-            Category::Input => input::page(self, theme, window, cx),
+            Category::General => general::page(self, theme, cx),
+            Category::Appearance => appearance::page(self, theme, cx),
+            Category::Input => input::page(self, theme, cx),
             Category::Display => display::page(self, theme, window, cx),
             // テキストプレビュー・フォントサイズ・UI スケール・明るさ・太字・動きを減らす（セットアップウィザードと共通部品）。
             Category::Accessibility => vec![ui::prefs::accessibility(self.panel, window, cx)],
@@ -455,23 +420,23 @@ impl Settings {
     ) -> Vec<Div> {
         match page {
             Page::Theme => appearance::themes(self, theme, cx),
-            Page::Watch => appearance::watch(self, window, cx),
-            Page::Pointer => pointer::page(self, theme, window, cx),
+            Page::Watch => appearance::watch(self, cx),
+            Page::Pointer => pointer::page(self, theme, cx),
             Page::Keyboard => {
                 let rows = self.page_rows(theme, [Page::KeyboardLooks, Page::Keyboards], cx);
                 std::iter::once(rows)
                     .chain(keyboard::desktop_switch(theme, cx))
                     .collect()
             }
-            Page::KeyboardLooks => keyboard::page(self, theme, window, cx),
+            Page::KeyboardLooks => keyboard::page(self, theme, cx),
             Page::Keyboards => keyboards::page(self, theme, window, cx),
             Page::AddKeyboard => keyboards::languages_page(self, theme, cx),
             Page::AddKeyboardForm => keyboards::forms_page(self, theme, cx),
-            Page::Engine => engine::page(self, theme, window, cx),
-            Page::EngineWords => engine::words_page(self, theme, window, cx),
+            Page::Engine => engine::page(self, theme, cx),
+            Page::EngineWords => engine::words_page(self, theme, cx),
             Page::Update => update::page(self, theme, window, cx),
             Page::Agent => agent::page(self, theme, window, cx),
-            Page::Plugins => plugins::page(self, theme, window, cx),
+            Page::Plugins => plugins::page(self, theme, cx),
             Page::About => about::page(self, theme, cx),
             Page::Licenses => about::licenses(self, theme),
         }
@@ -623,10 +588,6 @@ impl Settings {
                         this.swap = Some((this.category, open.map_or(0.0, |h| h.open()), t));
                     }
                     this.category = category;
-                    this.open = None;
-                    this.plugin_menu = None;
-                    this.keyboard_menu = None;
-                    this.watch.open = false;
                     this.pages.clear();
                     cx.notify();
                 }))
@@ -672,9 +633,6 @@ impl Settings {
         let swipe_back = move |_: &mut Window, cx: &mut App| {
             this.update(cx, |s, cx| {
                 s.pages.pop();
-                s.open = None;
-                s.plugin_menu = None;
-                s.keyboard_menu = None;
                 cx.notify();
             })
         };
@@ -762,9 +720,6 @@ impl Settings {
                 )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pages.pop();
-                    this.open = None;
-                    this.plugin_menu = None;
-                    this.keyboard_menu = None;
                     cx.notify();
                 }));
                 let title = match p {

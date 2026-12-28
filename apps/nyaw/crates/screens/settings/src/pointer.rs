@@ -5,7 +5,7 @@
 
 use design::components::{self, Button};
 use design::{Theme, font_size, spacing};
-use gpui::{App, Context, Div, SharedString, Window, div, prelude::*, px, rgba};
+use gpui::{App, Context, Div, SharedString, div, prelude::*, px, rgba};
 use kernel::config::CURSOR_SCALE_RANGE;
 use kernel::overlay::{
     LASER_LENGTH_MIN, LASER_MAX, POINTER_RELEASE_DEG, POINTER_RELEASE_DEG_MAX,
@@ -57,14 +57,11 @@ fn steadiness_at(smoothing: f32, release: f32) -> f32 {
 pub(crate) fn page(
     s: &crate::Settings,
     theme: &Theme,
-    window: &mut Window,
     cx: &mut Context<crate::Settings>,
 ) -> Vec<Div> {
     let now = ui::settings(cx);
     let tuning = s.select(
         theme,
-        window,
-        cx,
         "setting-pointer-tuning",
         &design::icons::SLIDERS_HORIZONTAL,
         i18n::t(cx, "settings.pointer.tuning"),

@@ -50,7 +50,7 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 ### リスト・選択メニュー
 
 - **一覧行 (`list`, `list_item`, `menu_item`)**: カード色の行を境界線で区切って並べる一覧。
-- **ポップオーバー選択 (`select_popover`, `dropdown_popover`, `menu_popover`)**: 行末または独立ボタンから展開され、選択肢一覧をカード状にポップオーバー表示する。`menu_popover` は、一覧の行ごとの「…」ボタン（`icon_button` と `DOTS_THREE`）から、操作（`menu_item`）を並べたメニューを開く。
+- **ポップオーバー (`dropdown_popover`, `menu_popover`)**: 選択肢や操作の一覧を、同じウィンドウの中にカード状に浮かべる。`dropdown_popover` はセットアップウィザード、`menu_popover` は仮想キーボードが使う。設定画面の選択肢と「…」のメニューは、別のパネルで開く [`ui::popover_button`](../ui/AGENT.md) を使う。
 - **タイル (`tile`)**: 地の上に配置する、押せるカード。
 - **選択肢 (`choice`, `choice_grid`)**: 複数の中から 1 つを選ぶ部品。`choice` は図・名前・選択中かどうかの丸を縦に並べ、`choice_grid` はそれを 1 枚のカードに横並びにする。選択中の丸はアクセント色で塗ってチェックを入れ、ほかは枠だけにする。選ぶと丸の中の円が中央から弾むように広がってチェックが現れ、外すと縮んで消える。押せる範囲はセル全体だが、ホバーと押下で色が変わるのは丸だけで、波紋は出さない（`Button` の `mark`）。テーマの一覧の 1 つ（`theme_tile`）も `choice` で作る。
 

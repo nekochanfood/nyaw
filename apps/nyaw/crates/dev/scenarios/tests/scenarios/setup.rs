@@ -117,9 +117,8 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
         kit.app(|cx| preferences::get(cx)).wrist_design,
         WristDesign::Orbit
     );
-    kit.click("watch-kind")
-        .click("watch-kind-digital")
-        .click("watch-set");
+    scenarios::choose(&mut kit, "watch-kind", "watch-kind-digital");
+    kit.click("watch-set");
     assert_eq!(
         kit.app(|cx| preferences::get(cx)).wrist_design,
         WristDesign::Zoom

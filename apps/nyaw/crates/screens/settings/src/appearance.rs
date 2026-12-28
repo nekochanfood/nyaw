@@ -11,12 +11,7 @@ use ui::prefs::{StepRow, ThemeItem};
 
 use crate::{Page, Settings};
 
-pub(crate) fn page(
-    s: &Settings,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Vec<Div> {
+pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let chosen = preferences::get(cx).theme;
     let mut items = (ui::prefs::built_in_themes(cx).into_iter())
         .chain(plugin_themes(cx).into_iter().map(|(_, item)| item));
@@ -44,7 +39,7 @@ pub(crate) fn page(
         components::group(theme, style, components::list(theme, [row])),
     ];
     groups.extend(ui::prefs::personal_colors(s.panel, cx));
-    groups.extend(plugin_font(s, theme, window, cx).map(|row| components::list(theme, [row])));
+    groups.extend(plugin_font(s, theme, cx).map(|row| components::list(theme, [row])));
     groups.push(s.page_rows(theme, [Page::Watch], cx));
     groups
 }
@@ -148,7 +143,6 @@ fn section_header(
 fn plugin_font(
     s: &Settings,
     theme: &Theme,
-    window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> Option<components::Button> {
     let id = "setting-plugin-font";
@@ -181,8 +175,6 @@ fn plugin_font(
     }
     Some(s.select(
         theme,
-        window,
-        cx,
         id,
         &design::icons::TEXT_AA,
         i18n::t(cx, "settings.appearance.plugin_font"),
@@ -193,7 +185,7 @@ fn plugin_font(
 }
 
 /// 時計の文字盤選択。選択肢は `kernel` のテーブルから生成される（文字盤追加時もここの変更は不要）。
-pub(crate) fn watch(s: &Settings, window: &mut Window, cx: &mut Context<Settings>) -> Vec<Div> {
+pub(crate) fn watch(s: &Settings, cx: &mut Context<Settings>) -> Vec<Div> {
     let this = cx.entity();
     let set = move |state, _: &mut Window, cx: &mut App| {
         this.update(cx, |v, cx| {
@@ -214,8 +206,6 @@ pub(crate) fn watch(s: &Settings, window: &mut Window, cx: &mut Context<Settings
     .live(&theme, Setting::GazeAngle);
     let hours = s.select(
         &theme,
-        window,
-        cx,
         "setting-hour-format",
         &design::icons::CLOCK,
         i18n::t(cx, "settings.watch.hour_format"),
@@ -235,7 +225,7 @@ pub(crate) fn watch(s: &Settings, window: &mut Window, cx: &mut Context<Settings
         Preference::WristHour12,
     );
     vec![
-        ui::prefs::watch_faces(s.watch, set, window, cx),
+        ui::prefs::watch_faces(s.panel, s.watch, set, cx),
         components::group(
             &theme,
             i18n::t(cx, "settings.watch.display"),

@@ -5,8 +5,8 @@
 use design::components::{self, Button, Variant};
 use design::{Theme, font_size, radius, spacing};
 use gpui::{
-    Context, Div, KeyDownEvent, SharedString, UniformListScrollHandle, Window, div, prelude::*, px,
-    rgba, uniform_list,
+    ClickEvent, Context, Div, KeyDownEvent, SharedString, UniformListScrollHandle, Window, div,
+    prelude::*, px, rgba, uniform_list,
 };
 use preferences::LanguageKeyboard;
 use ui::keyboard::{
@@ -14,6 +14,7 @@ use ui::keyboard::{
     forget_learned, form_name, language_autonym, language_keyboards, language_name,
     languages_by_name, registered_keyboards,
 };
+use ui::{PopoverAlign, PopoverItem, popover_button};
 
 use crate::{Page, Settings, confirm::Confirm};
 
@@ -65,11 +66,10 @@ pub(crate) fn page(
     let count = keyboards.list().len();
     let mut rows = Vec::new();
     for (i, keyboard) in keyboards.list().iter().enumerate() {
-        rows.push(row(s, theme, (i, count), keyboard, window, cx));
+        rows.push(row(s, theme, (i, count), keyboard, cx));
     }
-    let moved = cx.listener(|this: &mut Settings, &(from, to): &(usize, usize), _, cx| {
+    let moved = cx.listener(|_: &mut Settings, &(from, to): &(usize, usize), _, cx| {
         edit_keyboards(cx, |k| k.move_to(from, to));
-        this.keyboard_menu = None;
         cx.notify();
     });
     // グラブしている間に、行のメニューなどで並びが替わったら、グラブを取り消す（離すときにも確認する）。
@@ -155,18 +155,15 @@ fn row(
     theme: &Theme,
     (i, count): (usize, usize),
     keyboard: &LanguageKeyboard,
-    window: &mut Window,
     cx: &mut Context<Settings>,
 ) -> Div {
     let item =
         |what: &str, glyph, label: SharedString, edit: fn(&mut preferences::Keyboards, usize)| {
-            components::menu_item(theme, format!("keyboard-{what}-{i}"), glyph, label).on_click(
-                cx.listener(move |this: &mut Settings, _, _, cx| {
-                    edit_keyboards(cx, |k| edit(k, i));
-                    this.keyboard_menu = None;
-                    cx.notify();
-                }),
-            )
+            let chosen = cx.listener(move |_: &mut Settings, _: &ClickEvent, _, cx| {
+                edit_keyboards(cx, |k| edit(k, i));
+                cx.notify();
+            });
+            PopoverItem::action(format!("keyboard-{what}-{i}"), glyph, label, chosen)
         };
     let up = (i > 0).then(|| {
         item(
@@ -196,35 +193,21 @@ fn row(
     let engine = engine_of(keyboard, cx).map(|engine| {
         let id = format!("keyboard-engine-{i}");
         let label = i18n::t(cx, "settings.keyboards.engine");
-        components::menu_item(theme, id, &design::icons::TRANSLATE, label).on_click(cx.listener(
-            move |this: &mut Settings, _, _, cx| {
-                this.keyboard_menu = None;
-                this.open_engine(engine.clone(), cx);
-            },
-        ))
+        let open = cx.listener(move |this: &mut Settings, _: &ClickEvent, _, cx| {
+            this.open_engine(engine.clone(), cx);
+        });
+        PopoverItem::action(id, &design::icons::TRANSLATE, label, open)
     });
     let items: Vec<_> = [engine, up, down, remove].into_iter().flatten().collect();
     let menu = (!items.is_empty()).then(|| {
-        let id = format!("keyboard-menu-{i}");
-        let open = s.keyboard_menu == Some(i);
-        let dismiss = cx.listener(|this: &mut Settings, _, _, cx| {
-            this.keyboard_menu = None;
-            cx.notify();
-        });
-        let popover = components::menu_popover(theme, window, cx, id.clone(), open, items, dismiss);
-        components::icon_button(
+        let button = components::icon_button(
             theme,
-            id,
+            format!("keyboard-menu-{i}"),
             &design::icons::DOTS_THREE,
             i18n::t(cx, "settings.keyboards.more"),
             Variant::Ghost,
-        )
-        .relative()
-        .on_click(cx.listener(move |this, _, _, cx| {
-            this.keyboard_menu = Some(i);
-            cx.notify();
-        }))
-        .child(popover)
+        );
+        popover_button(button, s.panel, PopoverAlign::End, items)
     });
     div()
         .debug_selector(move || format!("keyboard-row-{i}"))

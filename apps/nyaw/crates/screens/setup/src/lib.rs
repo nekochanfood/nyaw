@@ -491,7 +491,7 @@ fn page(
         }
         Step::Wrist => {
             let set = update(wizard, |v: &mut SetupWizard, state| v.watch = state);
-            let body = ui::prefs::watch_faces(watch, set, window, cx);
+            let body = ui::prefs::watch_faces(panel, watch, set, cx);
             choose(
                 &icons::WATCH,
                 "setup.wrist_title",

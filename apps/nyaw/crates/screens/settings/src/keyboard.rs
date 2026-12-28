@@ -2,7 +2,7 @@
 //! 下部に種類・サイズ・キー間隔・Enter の右側の幅（Enter が6角形の配列のときのみ表示）・打鍵音・音量（打鍵音有効時のみ表示）。
 
 use design::{Theme, components};
-use gpui::{App, Context, Div, Window, prelude::*};
+use gpui::{App, Context, Div, prelude::*};
 use kernel::subsystems::keyboard::KeyboardType;
 use preferences::{
     ENTER_STRETCH_RANGE, KEY_GAP_RANGE, KEYBOARD_SCALE_RANGE, Preference, VOLUME_RANGE,
@@ -30,12 +30,7 @@ pub(crate) fn desktop_switch(theme: &Theme, cx: &App) -> Option<Div> {
     ))
 }
 
-pub(crate) fn page(
-    s: &Settings,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Vec<Div> {
+pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let now = preferences::get(cx);
     let keys = s
         .keyboard_preview
@@ -43,8 +38,6 @@ pub(crate) fn page(
     let preview = ui::prefs::keyboard_preview(keys, cx);
     let kind = s.select(
         theme,
-        window,
-        cx,
         "setting-keyboard",
         &design::icons::KEYBOARD,
         i18n::t(cx, "settings.keyboard.layout"),

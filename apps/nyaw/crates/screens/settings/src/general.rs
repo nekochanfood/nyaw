@@ -3,23 +3,16 @@
 
 use design::Theme;
 use design::components;
-use gpui::{Context, Div, SharedString, Window, prelude::*};
+use gpui::{Context, Div, SharedString, prelude::*};
 use kernel::Setting;
 use preferences::Preference;
 
 use crate::{Page, Settings, change};
 
-pub(crate) fn page(
-    s: &Settings,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Vec<Div> {
+pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
     let now = ui::settings(cx);
     let language = s.select(
         theme,
-        window,
-        cx,
         "setting-language",
         &design::icons::TRANSLATE,
         i18n::t(cx, "settings.general.language"),

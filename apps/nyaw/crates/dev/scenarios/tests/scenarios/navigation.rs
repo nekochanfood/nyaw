@@ -142,14 +142,10 @@ fn the_hand_holding_the_panel_is_ignored(cx: &mut TestAppContext) {
 #[gpui::test]
 fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
-    kit.click("setting-language");
-    assert_eq!(kit.read(|v| v.open), Some("setting-language"));
-    kit.click("setting-lang-ja");
+    scenarios::choose(&mut kit, "setting-language", "setting-lang-ja");
     assert_eq!(kit.app(|cx| preferences::get(cx)).language, Language::JA);
-    assert_eq!(kit.read(|v| v.open), None, "choosing closes the popover");
-    kit.click("settings-input")
-        .click("setting-dominant-hand")
-        .click("setting-hand-left");
+    kit.click("settings-input");
+    scenarios::choose(&mut kit, "setting-dominant-hand", "setting-hand-left");
     assert_eq!(kit.kernel.settings().dominant_hand, DominantHand::Left);
     kit.click("settings-appearance")
         .click("settings-theme")
@@ -158,46 +154,83 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
     assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeChoice::Light);
     // The mirroring rows are below the fold.
     kit.click("settings-display")
-        .scroll("setting-dashboard-height", -30.0)
-        .click("setting-mirror-fps")
-        .click("setting-fps-30");
+        .scroll("setting-dashboard-height", -30.0);
+    scenarios::choose(&mut kit, "setting-mirror-fps", "setting-fps-30");
     assert_eq!(kit.kernel.settings().mirror_frame_rate, 30);
     if kernel::desktop::capabilities().monitor_capture {
         use kernel::desktop::MonitorCapture;
         assert_eq!(kit.kernel.settings().monitor_capture, MonitorCapture::Wgc);
-        kit.click("setting-monitor-capture")
-            .click("setting-monitor-dxgi");
+        scenarios::choose(&mut kit, "setting-monitor-capture", "setting-monitor-dxgi");
         assert_eq!(kit.kernel.settings().monitor_capture, MonitorCapture::Dxgi);
-        assert_eq!(kit.read(|v| v.open), None);
-        kit.click("setting-monitor-capture")
-            .click("setting-monitor-wgc");
+        scenarios::choose(&mut kit, "setting-monitor-capture", "setting-monitor-wgc");
         assert_eq!(kit.kernel.settings().monitor_capture, MonitorCapture::Wgc);
         assert_eq!(kit.kernel.settings().mirror_frame_rate, 30);
     }
     kit.click("settings-input")
         .click("settings-keyboard")
-        .click("settings-keyboard-looks")
-        .click("setting-keyboard")
-        .click("setting-keyboard-compact");
+        .click("settings-keyboard-looks");
+    scenarios::choose(&mut kit, "setting-keyboard", "setting-keyboard-compact");
     assert_eq!(
         kit.app(|cx| preferences::get(cx)).keyboard,
         KeyboardType::Compact
     );
 }
 
+/// The options open in a panel of their own: a child of the settings, in front of the row that opened it. While it is open
+/// the settings are dimmed and take no input, and the space around is darkened.
+#[gpui::test]
+fn settings_popover_is_a_panel_over_the_dimmed_settings(cx: &mut TestAppContext) {
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    let tint = |kit: &VrKit<Settings>| kit.kernel.subsystems.backend.overlays[0].tint;
+    assert_eq!(tint(&kit), 1.0);
+    kit.click("setting-language").settle();
+    assert!(kit.try_bounds("setting-lang-ja").is_none());
+    let popover = kit.find("setting-lang-ja").expect("the popover is open");
+    let [nav, row] = ["settings-nav", "setting-language"].map(|s| kit.bounds(s));
+    let (settings, panel) = (kit.kernel.panel(0), kit.kernel.panel(popover));
+    assert_eq!(panel.parent.map(|p| p.panel), Some(0));
+    assert!(panel.veil, "the space is darkened");
+    assert!(tint(&kit) < 1.0, "the settings are dimmed");
+    // Its card ends at the right edge of the row and starts right below it.
+    let at = settings.pose.inverse().transform_point(panel.pose.position);
+    let width = f32::from(nav.right());
+    let height = f32::from(nav.bottom());
+    let px = width / settings.size.x;
+    let (size, margin) = (panel.size * px, design::PANEL_MARGIN);
+    let right = width / 2.0 + at.x * px + size.x / 2.0 - margin;
+    let top = height / 2.0 - at.y * px - size.y / 2.0 + margin;
+    assert!(at.z > 0.0, "in front of the settings");
+    assert!((right - f32::from(row.right())).abs() < 1.5, "{right}");
+    let gap = top - f32::from(row.bottom());
+    assert!((gap - design::spacing::XS).abs() < 1.5, "{gap}");
+    // Choosing brings the settings back.
+    kit.panel(popover).click("setting-lang-ja");
+    kit.panel(0).settle();
+    assert!(kit.kernel.panel(popover).closed);
+    assert_eq!(tint(&kit), 1.0);
+}
+
 #[gpui::test]
 fn settings_popover_closes_on_outside_press(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
-    // Pressing the open row again closes it (the backdrop takes the press) instead of reopening.
-    kit.click("setting-language").click("setting-language");
-    assert_eq!(kit.read(|v| v.open), None);
+    // Pressing the open row again closes it instead of reopening.
+    kit.click("setting-language").step().step();
+    assert!(kit.find("setting-lang-ja").is_some());
+    kit.click("setting-language").step().step();
+    assert!(kit.find("setting-lang-ja").is_none());
+    // The room around its card for the shadow is part of its panel, but counts as outside.
+    kit.click("setting-language").step().step();
+    let popover = kit.find("setting-lang-ja").expect("the popover is open");
+    let edge = design::PANEL_MARGIN / 2.0;
+    kit.panel(popover).point_at(Vec2::splat(edge));
+    kit.press(Action::Select).release(Action::Select);
+    kit.panel(0).step().step();
+    assert!(kit.kernel.panel(popover).closed);
     // A press outside closes it without reaching what is under it.
-    kit.click("setting-language")
-        .click("settings-accessibility");
-    assert_eq!(
-        kit.read(|v| (v.open, v.category)),
-        (None, Category::General)
-    );
+    kit.click("setting-language").step().step();
+    kit.click("settings-accessibility").step().step();
+    assert!(kit.find("setting-lang-ja").is_none());
+    assert_eq!(kit.read(|v| v.category), Category::General);
 }
 
 fn pages(kit: &mut VrKit<Settings>) -> (Category, Vec<Page>) {
