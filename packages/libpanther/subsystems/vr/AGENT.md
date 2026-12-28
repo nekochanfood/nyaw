@@ -73,6 +73,14 @@ Linux の OpenXR は [明示 API Layer](../../../../apps/nyaw/installer/openxr-q
 
 `VrBackend::mirror(eye, region)` は、ランタイムが最後に合成した片目の絵（ほかのアプリも含む）のうち、範囲 `region`（幅と高さに対する割合）を RGBA で返す。QR コードリーダーの写し取りに使う。読めるかは `can_mirror` が返し、合成画像を読めるのは Windows の OpenVR（`openvr/mirror.rs`）。初めて読むときに、SteamVR が使う GPU（`GetDXGIOutputInfo`。分からなければ既定の GPU）に自分の D3D11 のデバイスを作る。`GetMirrorTextureD3D11` で受け取った共有の絵の範囲だけを読み出し用のテクスチャへ写して CPU で読み、`ReleaseMirrorTextureD3D11` で必ず返す。Linux の SteamVR は OpenGL の口（`GetMirrorTextureGL`）しかないため、読めないことを返す。`eye_view(eye)` は `GetEyeToHeadTransform` と `GetProjectionRaw`（上下の符号を上が正にそろえる）から作る。実機で確かめる無視したテスト `reads_the_composed_image` がある（SteamVR と HMD が要る）。
 
+### フェイクの SteamVR でのテスト
+
+`tests/openvr.rs` は、フェイクの `vrclient`（`examples/fake_vrclient.rs`）を本物と同じ手順（`openvrpaths.vrpath`、`vrclient` の読み込み、`IVRClientCore`、関数表）で読み込み、接続から切断までを通す。`cargo test -p vr` がフェイクも一緒にビルドするので、HMD も SteamVR も要らない。画像は GPU（無ければ WARP か lavapipe）を通して渡す。テストだけを指定して実行する場合は、先に `cargo build -p vr --example fake_vrclient` を実行する。
+
+- **確かめること**: SteamVR に渡す値と呼び出しの順序、読み取った値の解釈、設定を元に戻すこと。
+- **確かめられないこと**: SteamVR 自体の挙動（ダブルタップの判定、入力の優先度、合成の結果など）。フェイクは決まった値を返すだけである。null ドライバの SteamVR を起動するテスト（`cargo test -p scenarios --test runtimes -- --ignored steamvr`）か、実機で確かめる。
+- 新しい OpenVR の関数を呼ぶときは、フェイクの関数表にも足す。足さないと、関数表に無い関数の呼び出しとしてテストがパニックする。
+
 ## 寝転がり
 
 頭の前に置くパネルの上方向と向きは、`Pose::panel_up` と `Pose::leveled` で決める。ワールドの真上（`Vec3::Y`）を直接使うと、寝転がったときにパネルが視界の外に出る。

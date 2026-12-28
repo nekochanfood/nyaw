@@ -47,6 +47,16 @@ windows = { version = "0.62", features = ["Win32_Security"] }
 [dev-dependencies]
 serde_json = "1"
 
+# フェイクの SteamVR。`cargo test` が `tests/openvr.rs` と一緒にビルドする。
+[[example]]
+name = "fake_vrclient"
+crate-type = ["cdylib"]
+required-features = ["openvr"]
+
+[[test]]
+name = "openvr"
+required-features = ["openvr"]
+
 [features]
 # 実ランタイムとエミュレーターは重い依存（wgpu・ash・OpenXR/OpenVR 等）を伴うため、使用側が選択する。
 # 型・トレイトと `connect` は常にある（無効なランタイムは `VrError::NoRuntime`）。
