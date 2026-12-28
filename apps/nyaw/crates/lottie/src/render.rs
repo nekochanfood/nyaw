@@ -563,10 +563,21 @@ fn filled(ctx: &Ctx, path: &BezPath) -> Option<Mask> {
     Some(mask)
 }
 
+/// `transform` で動かしたパスを塗れるか。幅か高さが0の形（拡大率が0の部品など）は、tiny-skia が何も描かずに警告を出すので、
+/// 塗る前に除く。しきい値は tiny-skia と同じ。
+fn has_area(path: &tiny_skia::Path, transform: Transform) -> bool {
+    const NEARLY_ZERO: f32 = 1. / 4096.;
+    (path.bounds().transform(transform))
+        .is_some_and(|b| b.width() > NEARLY_ZERO && b.height() > NEARLY_ZERO)
+}
+
 fn fill(mask: &mut Mask, path: &BezPath) {
     let mut builder = PathBuilder::new();
     scene::push_skia(&mut builder, path);
-    if let Some(path) = builder.finish() {
+    if let Some(path) = builder
+        .finish()
+        .filter(|p| has_area(p, Transform::identity()))
+    {
         mask.fill_path(&path, FillRule::Winding, true, Transform::identity());
     }
 }
@@ -727,7 +738,10 @@ fn picture_at(picture: &Picture, m: Affine, target: &mut Pixmap, clip: Option<&M
     let mut builder = PathBuilder::new();
     let edge = Rect::from_origin_size(Point::ZERO, size).to_path(0.1);
     scene::push_skia(&mut builder, &(m * edge));
-    if let Some(path) = builder.finish() {
+    if let Some(path) = builder
+        .finish()
+        .filter(|p| has_area(p, Transform::identity()))
+    {
         target.fill_path(
             &path,
             &paint,
@@ -973,7 +987,9 @@ fn paint_at(
             } else {
                 FillRule::Winding
             };
-            target.fill_path(&path, &brush, rule, shift, clip);
+            if has_area(&path, shift) {
+                target.fill_path(&path, &brush, rule, shift, clip);
+            }
         }
         scene::Paint::Stroke {
             width,
