@@ -328,7 +328,7 @@ fn items(s: &Settings, cx: &mut App) -> Vec<Item> {
         );
         at(Input, &languages, &[row]);
     }
-    if ui::keyboard::desktop_registered(cx).is_some() {
+    if crate::keyboard::desktop_switch(&Theme::current(cx), cx).is_some() {
         let row = (
             "setting-desktop-ime",
             &icons::APP_WINDOW,
