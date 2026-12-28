@@ -175,7 +175,7 @@ OS 側の部品は、フィーチャー `desktop` があるときだけ作る。
 - `cargo test -p ime` は、偽のエンジンでワーカーの動作（打鍵の順序、落ちたときの扱い）を検証する。
 - `cargo test -p ime --features desktop -- --ignored --test-threads=1` は、実際のエンジンで変換する。
   - Windows では、`panther-mozc.exe` と `panther-ime/` をテストの実行ファイルの親のどれか（`target/debug` など）に置く。`cargo build` が作れば、そこにある。`windows.yml` でも実行する。学習はテストごとの一時フォルダーに置き、テストの後に消す。
-  - Linux では、`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul` が要る。設定は一時フォルダーに置くが、mozc などの学習はデスクトップと共有する。学習の影響を避けるには、`HOME` と `XDG_CONFIG_HOME`、`XDG_DATA_HOME` を一時フォルダーにして実行する（`XDG_CONFIG_HOME` などが設定されていると、`HOME` だけを変えてもデスクトップの学習を使うエンジンがある）。rustup と cargo は `HOME` から探すので、変える前の場所を `RUSTUP_HOME` と `CARGO_HOME` に渡す（例: `RUSTUP_HOME=~/.rustup CARGO_HOME=~/.cargo HOME=$tmp XDG_CONFIG_HOME=$tmp/.config XDG_DATA_HOME=$tmp/.local/share cargo test ...`。`~` は `HOME` を変える前に展開される）。
+  - Linux では、`bash subsystems/ime/fcitx/test.sh`（`packages/libpanther` で）が、`desktop::` を含めた全件を実行する。`ci.yml` と `coverage.yml` でも実行する。`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul` が要る。エンジンは学習した内容を `HOME` に置き、候補の順に使うので、スクリプトはテストごとに新しい `HOME` を使う。`cargo test` を直接実行すると、利用者のデスクトップの学習を使う。
   - `engines_of_many_languages_convert` は、入っているエンジンだけを確かめる。対象には、上のほかに `fcitx5-rime`、`fcitx5-table-extra`、`fcitx5-table-other`、`fcitx5-anthy`、`fcitx5-kkc`、`fcitx5-skk`、`fcitx5-unikey`、`fcitx5-m17n`、`fcitx5-sayura`、Meltype がある。
   - `the_text_service_writes_into_other_apps` は、テキスト サービスを PC に登録し、別のプロセスの入力欄（64 ビットと 32 ビット）に出す。PC の設定を変えるので、`PANTHER_TEST_TSF` を設定した使い捨ての環境（CI、Windows Sandbox）で、管理者として実行する。
   - Linux の `cargo test -p ime --features desktop desktop:: -- --ignored` は、使い捨ての D-Bus と fcitx5 にアドオンを読み込ませ、入力欄を持つアプリの役をして、届いた文字列を確かめる。利用者の fcitx5 と設定には触れない。

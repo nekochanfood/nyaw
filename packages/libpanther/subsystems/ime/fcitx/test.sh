@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # 実際の fcitx5 と変換エンジンを使うテスト（`#[ignore]` を付けたもの）を実行する。エンジンは学習した内容を HOME に置き、
-# 候補の順に使うため、テストごとに新しい HOME で実行する（利用者のデスクトップの学習にも触れない）。
+# 候補の順に使うため、テストごとに新しい HOME で実行する（ユーザーのデスクトップの学習にも触れない）。
 # 使い方（packages/libpanther で）: bash subsystems/ime/fcitx/test.sh
-# 要るもの: fcitx5、fcitx5-mozc、fcitx5-chinese-addons、fcitx5-chewing、fcitx5-hangul、dbus-daemon、Xvfb。
+# 要るもの: `fcitx5`、`fcitx5-mozc`、`fcitx5-chinese-addons`、`fcitx5-chewing`、`fcitx5-hangul`、`dbus-daemon`、`Xvfb`。
 set -euo pipefail
 
 test=(cargo test --locked -p ime --features desktop --lib -- --ignored)
