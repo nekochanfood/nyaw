@@ -160,7 +160,15 @@ fn overlay_reaches_runtime(vr: &mut dyn VrBackend) {
         frames += 1;
         std::thread::sleep(Duration::from_millis(11));
     }
-    assert!(frames > 30, "only {frames} frames sent in 1 second");
+    // The runtime sets the pace (Monado's null compositor runs at 20Hz).
+    let hz = vr
+        .display_interval()
+        .map_or(90.0, |interval| 1.0 / interval.as_secs_f32());
+    let least = (hz / 2.0).min(30.0);
+    assert!(
+        frames as f32 > least,
+        "only {frames} frames sent in 1 second at {hz}Hz"
+    );
 
     // The last image sent must have reached the runtime. OpenXR has no way to read back.
     if vr.runtime() == Runtime::OpenVr {
