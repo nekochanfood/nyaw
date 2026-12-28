@@ -78,6 +78,10 @@ jobs:
       - if: runner.os == 'Linux'
         working-directory: .
         run: bash .github/scripts/linux-deps.sh test
+      # studio のテストは、ffmpeg がないと動画と WebP の読み書きを確かめずに成功する（ci.yml の studio ジョブと同じく入れる）
+      - if: runner.os == 'Linux' && matrix.workspace == 'apps/nyaw'
+        working-directory: .
+        run: sudo apt-get install -y --no-install-recommends ffmpeg
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
@@ -140,7 +144,7 @@ jobs:
         timeout-minutes: 10
         run: |
           cargo test --locked -p desktop --test windows_drag -- --ignored --test-threads=1 --nocapture --skip case1_screen_a || true
-          cargo test --locked -p desktop --lib -- --ignored a_still_window || true
+          cargo test --locked -p desktop --lib -- --ignored --test-threads=1 a_still_window a_shared_image a_rejected_window || true
       - if: ${{ !cancelled() && runner.os == 'Windows' && matrix.workspace == 'packages/libpanther' }}
         continue-on-error: true
         uses: actions/download-artifact@v8
@@ -156,8 +160,12 @@ jobs:
         run: env -u PANTHER_SKIP_IME -u PANTHER_SKIP_TSF cargo test --locked -p ime --features desktop -- --ignored --test-threads=1
       - if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'apps/nyaw' }}
         continue-on-error: true
+        env:
+          # ci.yml の描画のテストと同じ設定
+          NYAW_GPU_JOBS: 4
+          PANTHER_REQUIRE_GPU_IMPORT: "1"
         run: |
-          cargo test --locked -p scenarios --test gpu --no-fail-fast -- --ignored a11y dock_magnet emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast nav_swipe novr_cursor panel_lod rotation round_clip setup_intro stroke_caps superellipse test_panels || true
+          cargo test --locked -p scenarios --test gpu --no-fail-fast -- --ignored a11y dashboard_fade dashboard_plugin dashboard_real dock_magnet draw_budget emoji font_weights gpu_capture group_opacity intro_logo keyboard look look_toast moving_layer nav_swipe novr_cursor panel_lod rotation round_clip setup_intro shared_frames stroke_caps superellipse test_panels || true
       # テストが失敗しても、実行できた範囲の結果を残す
       - name: Report
         if: ${{ !cancelled() }}
