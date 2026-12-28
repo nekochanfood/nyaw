@@ -12,6 +12,11 @@ if [ "${#names[@]}" -eq 0 ]; then
   exit 1
 fi
 
+# Ubuntu のエンジンは古く、一部の機能がない。その部分だけ、古いバージョンの動作になることを確認する（新しくなれば失敗するので、外す）
+if grep -qx 'ID=ubuntu' /etc/os-release; then
+  export PANTHER_OLD_ENGINES=1
+fi
+
 # rustup と cargo は HOME から探すので、変える前の場所を渡す
 export RUSTUP_HOME="${RUSTUP_HOME:-$HOME/.rustup}" CARGO_HOME="${CARGO_HOME:-$HOME/.cargo}"
 work=$(mktemp -d)

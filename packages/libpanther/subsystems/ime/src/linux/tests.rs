@@ -143,6 +143,12 @@ fn fcitx(name: &str, engine: &str) -> (Dir, Fcitx) {
     (dir, fcitx)
 }
 
+/// エンジンが、Ubuntu 26.04 の古いバージョンか（`fcitx/test.sh` が設定する）。Mozc（2.29）は候補の説明を字に含めて返し、拼音（5.1.12）には
+/// 学習を止める設定がない。
+fn old_engines() -> bool {
+    std::env::var_os("PANTHER_OLD_ENGINES").is_some()
+}
+
 fn tap(fcitx: &mut Fcitx, keysym: u32) -> Outcome {
     let key = Key {
         keysym,
@@ -219,12 +225,20 @@ fn mozc_converts_and_pages_through_the_candidates() {
         }
         assert!(state.candidates.len() > 20, "{state:?}");
         // 説明は、アドオンから字と分けて受け取る（`[全]` のような角かっこを含む説明も分かれる）。
-        let katakana = state.candidates.iter().zip(&state.notes);
-        let katakana: Vec<_> = katakana.filter(|(_, n)| n.contains("カタカナ")).collect();
-        assert!(
-            !katakana.is_empty() && katakana.iter().all(|(c, _)| !c.contains(['[', ' '])),
-            "{state:?}"
-        );
+        if old_engines() {
+            let joined = state.candidates.iter().any(|c| c.ends_with(" [カタカナ]"));
+            assert!(
+                joined && state.notes.iter().all(String::is_empty),
+                "{state:?}"
+            );
+        } else {
+            let katakana = state.candidates.iter().zip(&state.notes);
+            let katakana: Vec<_> = katakana.filter(|(_, n)| n.contains("カタカナ")).collect();
+            assert!(
+                !katakana.is_empty() && katakana.iter().all(|(c, _)| !c.contains(['[', ' '])),
+                "{state:?}"
+            );
+        }
         let word = state.candidates[wanted].clone();
         let chosen = f.select(wanted).unwrap();
         // 候補には `[半角]` のような注記が付くことがある。
@@ -588,7 +602,7 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
     assert!(f.set("hangul", "Keyboard", "no such layout").is_err());
     assert!(f.set("hangul", "no such option", ON).is_err());
     assert_eq!(typed(&mut f, "hangul", "k").text(), "ㄱ");
-    f.set("pinyin", "Learning", OFF).unwrap();
+    assert_eq!(f.set("pinyin", "Learning", OFF).is_err(), old_engines());
     drop(f);
     // fcitx5 が保存できなかったとき（保存先のファイルが無いのと同じ）も、再起動すると残る。
     std::fs::remove_file(dir.0.join("fcitx5/config/conf/hangul.conf")).unwrap();
@@ -599,8 +613,9 @@ fn the_settings_reach_the_engines_and_outlive_the_learned_words() {
         shown(&mut f);
         assert_eq!(typed(&mut f, "hangul", "k").text(), "ㄱ");
         let options = f.settings("pinyin").unwrap().options;
-        let learning = options.iter().find(|o| o.id == "Learning").unwrap();
-        assert_eq!(learning.value, OFF);
+        let learning = options.iter().find(|o| o.id == "Learning");
+        let learning = learning.map(|o| o.value.as_str());
+        assert_eq!(learning, (!old_engines()).then_some(OFF));
     }
 
     // どのエンジンの項目も読める。一覧は目で確認する。
