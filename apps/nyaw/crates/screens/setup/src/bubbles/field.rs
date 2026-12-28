@@ -190,4 +190,44 @@ mod tests {
         }
         assert!(bodies[0].dx > 5.0, "{}", bodies[0].dx);
     }
+
+    /// 近づきすぎた2つは半分ずつ離れて [`GAP`] だけ空き、近づく向きの速さがそろう。離れていく速さは変えない。
+    #[test]
+    fn overlapping_bubbles_part_evenly() {
+        let pair = |va: f32, vb: f32| {
+            [(0.0, 45.0, va), (100.0, -45.0, vb)].map(|(x, dx, vx)| Body {
+                x,
+                dx,
+                vx,
+                r: 10.0,
+                ..Default::default()
+            })
+        };
+        let mut meeting = pair(100.0, -60.0);
+        separate(&mut meeting);
+        assert!((min_gap(&meeting) - GAP).abs() < 0.01, "{meeting:?}");
+        assert!((meeting[0].dx + meeting[1].dx).abs() < 0.01, "{meeting:?}");
+        assert_eq!(meeting.map(|b| b.vx), [20.0, 20.0]);
+
+        let mut parting = pair(-5.0, 5.0);
+        separate(&mut parting);
+        assert_eq!(parting.map(|b| b.vx), [-5.0, 5.0]);
+    }
+
+    /// 丸の中心の近くを押しても強く飛ばず、中心では動かない（向きが定まらないため）。
+    #[test]
+    fn pressing_near_the_center_barely_moves_a_bubble() {
+        let body = layout(6.0)[0];
+        let speed = |from_center: f32| {
+            let kick = wave(&body, (body.x - body.r * from_center, body.y));
+            kick.vx.hypot(kick.vy)
+        };
+        assert_eq!(speed(0.0), 0.0);
+        assert!(speed(0.01) < KICK * 0.02, "{}", speed(0.01));
+        assert!(speed(1.0) > KICK * 0.9, "{}", speed(1.0));
+
+        let mut bodies = [body];
+        step(&mut bodies, Some((body.x, body.y)), FRAME);
+        assert_eq!((bodies[0].dx, bodies[0].dy), (0.0, 0.0));
+    }
 }

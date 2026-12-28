@@ -277,3 +277,28 @@ fn confirm_remove(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
     };
     confirm.open(panel, window, cx);
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 有効にする前に見せる権限は、つなぐ先と送信先をそのまま含む文にする。知らない権限は、隠さずに名前のまま出す。
+    #[gpui::test]
+    fn permissions_say_where_they_connect(cx: &mut gpui::TestAppContext) {
+        cx.update(|cx| {
+            for (name, shown) in [
+                ("connect:https://example.com", "https://example.com"),
+                ("oscquery:VRChat-Client", "VRChat-Client"),
+            ] {
+                let text = permission(name, cx);
+                assert!(text.contains(shown) && text != name, "{text}");
+                assert!(!text.starts_with("plugins."), "missing translation: {text}");
+            }
+            for name in ["media", "oscquery"] {
+                let text = permission(name, cx);
+                assert!(text != name && !text.starts_with("plugins."), "{text}");
+            }
+            assert_eq!(permission("camera", cx), "camera");
+        });
+    }
+}

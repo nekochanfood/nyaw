@@ -147,4 +147,23 @@ mod tests {
             assert_eq!(take(cx).len(), usize::from(opens), "{after:?}");
         }
     }
+
+    /// ダイアログの「閉じる」は、そのダイアログのパネルを閉じる。
+    #[gpui::test]
+    fn the_button_closes_the_dialog(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|window, cx| {
+            agent::set_state_for_test(Some(State::NotInstalled), cx);
+            dropped(5, window, cx);
+            let spec = cx.default_global::<PanelControl>().spawns.pop().unwrap();
+            crate::PanelRoot::new(spec.build(7, window, cx))
+        });
+        cx.run_until_parked();
+        let close = cx.debug_bounds("forward-hint-close").unwrap();
+        cx.simulate_click(close.center(), gpui::Modifiers::none());
+        let commands = cx.update(|_, cx| {
+            let panels = &mut cx.default_global::<PanelControl>().panels;
+            std::mem::take(&mut panels.entry(7).or_default().commands)
+        });
+        assert_eq!(commands, [PanelCommand::Close]);
+    }
 }

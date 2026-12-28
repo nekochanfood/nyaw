@@ -178,6 +178,57 @@ fn a_closed_page_does_not_open_the_app(cx: &mut TestAppContext) {
     });
 }
 
+/// 押した後に届いた一覧で開くかを決める。一覧を取得できなければ前の一覧では開かず、同じ名前の画面（ウィンドウでないもの）も
+/// 開かない。
+#[gpui::test]
+fn the_app_opens_from_the_list_that_arrived(cx: &mut TestAppContext) {
+    let window = Source::test_window("Spotify Premium", "Spotify.exe", 7);
+    let mut screen = window.clone();
+    screen.kind = SourceKind::Screen;
+    cx.update(|cx| {
+        cx.default_global::<PanelControl>().media = Some(playing());
+        for (result, spawns) in [
+            (Err(kernel::desktop::Error("no display".into())), 0),
+            (Ok(vec![screen]), 0),
+            (Ok(vec![window.clone()]), 1),
+        ] {
+            let apps =
+                MediaWindows::new(WeakEntity::new_invalid(), 1).with_sources(vec![window.clone()]);
+            {
+                let mut w = apps.windows.borrow_mut();
+                (w.pending, w.open) = (true, Some(None));
+            }
+            apps.received(result.clone(), cx);
+            assert!(!apps.windows.borrow().pending);
+            let got = std::mem::take(&mut cx.default_global::<PanelControl>().spawns).len();
+            assert_eq!(got, spawns, "{result:?}");
+        }
+    });
+}
+
+/// 再取得の途中で押したら、その再取得の一覧では開かず、もう一度再取得してから開く。続けて押しても、開くのは1回だけ。
+#[gpui::test]
+fn pressing_during_a_refresh_waits_for_another_one(cx: &mut TestAppContext) {
+    use plugins::MediaApps as _;
+    let window = Source::test_window("Spotify Premium", "Spotify.exe", 7);
+    cx.update(|cx| {
+        cx.default_global::<PanelControl>().media = Some(playing());
+        let apps = MediaWindows::new(WeakEntity::new_invalid(), 1);
+        apps.windows.borrow_mut().pending = true;
+        apps.open(Some(2), cx);
+        apps.open(Some(3), cx);
+        assert_eq!(apps.windows.borrow().open, Some(Some(2)), "the first press");
+
+        apps.received(Ok(vec![window.clone()]), cx);
+        let spawns = |cx: &mut App| cx.default_global::<PanelControl>().spawns.len();
+        assert_eq!(spawns(cx), 0, "this list was requested before the press");
+        assert!(apps.windows.borrow().pending, "another refresh has started");
+
+        apps.received(Ok(vec![window]), cx);
+        assert_eq!(spawns(cx), 1);
+    });
+}
+
 fn panels_closed(cx: &mut App, closed: bool) {
     let panels = &mut cx.default_global::<PanelControl>().panels;
     panels.entry(2).or_default().status.closed = closed;

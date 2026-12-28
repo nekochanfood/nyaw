@@ -190,4 +190,15 @@ mod tests {
         set_installed_apps(None);
         assert_eq!(got, sample);
     }
+
+    /// 一覧を取得するスレッドが結果を返さずに終わったら、待ち続けずに失敗を返す。
+    #[test]
+    fn a_worker_that_ended_without_a_result_is_an_error() {
+        let (sender, receiver) = mpsc::sync_channel(1);
+        let pending = InstalledApps(receiver);
+        assert_eq!(pending.poll(), None);
+        drop(sender);
+        let error = pending.poll().unwrap().unwrap_err();
+        assert_eq!(error.to_string(), "installed app worker stopped");
+    }
 }

@@ -157,4 +157,27 @@ mod tests {
             assert!(short >= PAD_X * 2.0 && long > short, "{short} {long}");
         });
     }
+
+    /// 幅を超えるテキストでも、流していても、コンテナは指定した幅と高さを保つ。
+    #[gpui::test]
+    fn the_box_keeps_its_size_while_the_text_overflows(cx: &mut gpui::TestAppContext) {
+        struct Shown(Option<f32>);
+        impl gpui::Render for Shown {
+            fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
+                let text = "A tooltip that is much longer than its box".into();
+                div().child(tooltip(text, 120.0, self.0).debug_selector(|| "tooltip".into()))
+            }
+        }
+        for scroll in [None, Some(0.0), Some(30.0)] {
+            let (_, cx) = cx.add_window_view(|_, _| Shown(scroll));
+            cx.run_until_parked();
+            let size = cx.debug_bounds("tooltip").unwrap().size;
+            assert_eq!(f32::from(size.width), 120.0, "{scroll:?}");
+            let height = f32::from(size.height);
+            assert!(
+                (height - TOOLTIP_HEIGHT).abs() <= 1.0,
+                "{scroll:?}: {height}"
+            );
+        }
+    }
 }

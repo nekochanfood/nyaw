@@ -440,6 +440,43 @@ mod tests {
         assert!(get(port, "/zzz").starts_with("HTTP/1.1 404"));
     }
 
+    /// 要求が分かれて遅れて届いても、揃うまで待って答える。停止していれば、答えずに切る。
+    #[test]
+    fn slow_requests_are_answered_unless_stopped() {
+        let ask = |stopped: bool| {
+            let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let server = std::thread::spawn(move || {
+                let (s, _) = listener.accept().unwrap();
+                let t = tree(&["/a/b".into()]);
+                respond(s, "svc", 9001, &t, &AtomicBool::new(stopped)).unwrap();
+            });
+            let mut s = TcpStream::connect(("127.0.0.1", port)).unwrap();
+            let mut out = String::new();
+            if !stopped {
+                s.write_all(b"GET /a/b HT").unwrap();
+                std::thread::sleep(POLL * 2);
+                s.write_all(b"TP/1.1\r\n\r\n").unwrap();
+            }
+            s.read_to_string(&mut out).unwrap();
+            server.join().unwrap();
+            out
+        };
+        assert!(ask(false).contains("\"FULL_PATH\":\"/a/b\""));
+        assert_eq!(ask(true), "");
+    }
+
+    /// 見つけたサービスの名前から種類を除き、mDNS のエスケープを戻す。
+    #[test]
+    fn instance_names_lose_the_type_and_the_escapes() {
+        assert_eq!(
+            instance(&format!("VRChat-Client.{OSC_TYPE}")),
+            "VRChat-Client"
+        );
+        assert_eq!(instance(&format!(r"My\.App.{OSC_TYPE}")), "My.App");
+        assert_eq!(instance("other"), "other");
+    }
+
     /// 実際の mDNS で、開いたサーバーを見つけ、見つけた名前へ送れる（ネットワークの様子に左右されるので、手で走らせる）。
     #[test]
     #[ignore = "uses the real network (mDNS)"]

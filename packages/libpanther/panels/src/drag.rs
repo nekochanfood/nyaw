@@ -49,3 +49,48 @@ pub(crate) fn start_drag(
     kernel.set_drag(hand, Some(width));
     Some((hand, *dp))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_util::*;
+
+    /// ドラッグの表示は、押している手のドラッグ専用パネルに出す。押している手がないか、その手のパネルが閉じていれば出さない。
+    #[gpui::test]
+    fn a_drag_is_shown_on_the_panel_of_the_pressing_hand(cx: &mut TestAppContext) {
+        let mut kernel = Kernel::boot(Some("novr"), Default::default(), false).unwrap();
+        let source = kernel
+            .add_panel("source", Pose::IDENTITY, Vec2::new(0.5, 0.3), (1000, 600))
+            .unwrap();
+        let mut windows = Vec::new();
+        for (i, hand) in [Hand::Left, Hand::Right].into_iter().enumerate() {
+            let spec = PanelSpec::root(Pose::IDENTITY, |_, _, _| Probe::default())
+                .pointer(hand, Pointer::Drag);
+            windows.push(
+                cx.update(|cx| open_panel(&mut kernel, spec, i, cx))
+                    .unwrap(),
+            );
+        }
+        let (left, right) = (windows[0].0, windows[1].0);
+        let mut bridges = HashMap::new();
+        for hand in [Hand::Left, Hand::Right] {
+            bridges.insert((source, hand), PointerBridge::default());
+        }
+        assert_eq!(start_drag(&mut kernel, &bridges, &windows, source), None);
+
+        bridges.get_mut(&(source, Hand::Right)).unwrap().pressed = true;
+        assert_eq!(
+            start_drag(&mut kernel, &bridges, &windows, source),
+            Some((Hand::Right, right))
+        );
+        assert_eq!(
+            start_drag(&mut kernel, &bridges, &windows, left),
+            None,
+            "another panel is pressed"
+        );
+
+        kernel.apply(right, PanelCommand::Animated(false));
+        kernel.apply(right, PanelCommand::Close);
+        assert_eq!(start_drag(&mut kernel, &bridges, &windows, source), None);
+    }
+}

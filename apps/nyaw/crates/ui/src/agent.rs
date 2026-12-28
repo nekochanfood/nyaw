@@ -137,15 +137,18 @@ fn check(cx: &mut App) {
 
 /// 拡張を置いて有効にする（別スレッド）。実行中は何もしない。終わると、状態を確認し直す。
 pub fn install(cx: &mut App) {
+    install_with(kernel::wm::agent::install, cx);
+}
+
+/// `run` で導入する（テストで、ユーザーの環境に置かないよう差し替える）。
+fn install_with(run: impl FnOnce() -> std::io::Result<Enabled> + Send + 'static, cx: &mut App) {
     let agent = cx.default_global::<Agent>();
     if agent.busy {
         return;
     }
     agent.busy = true;
     agent.result = None;
-    let task = cx
-        .background_executor()
-        .spawn(async { kernel::wm::agent::install() });
+    let task = cx.background_executor().spawn(async move { run() });
     cx.spawn(async move |cx| {
         let result = task.await;
         cx.update(|cx| {
@@ -197,6 +200,37 @@ mod tests {
                 missing(cx)
             });
             assert_eq!(got, expected, "{state:?}");
+        }
+    }
+
+    /// 導入の結果を持ち、終わるまでは次の導入を始めない。
+    #[gpui::test]
+    fn installing_keeps_the_result_and_runs_once_at_a_time(cx: &mut gpui::TestAppContext) {
+        type Run = fn() -> std::io::Result<Enabled>;
+        let cases: [(Run, Outcome); 4] = [
+            (|| Ok(Enabled::Yes), Outcome::Done),
+            (
+                || Ok(Enabled::UserExtensionsDisabled),
+                Outcome::UserExtensionsDisabled,
+            ),
+            (|| Ok(Enabled::Unavailable), Outcome::Unavailable),
+            (
+                || Err(std::io::Error::other("disk full")),
+                Outcome::Failed("disk full".into()),
+            ),
+        ];
+        for (run, expected) in cases {
+            cx.update(|cx| {
+                install_with(run, cx);
+                let started = snapshot(cx);
+                assert!(started.busy && started.result.is_none());
+                let again: Run = || unreachable!("another installation is running");
+                install_with(again, cx);
+            });
+            cx.run_until_parked();
+            let ended = cx.update(snapshot);
+            assert!(!ended.busy);
+            assert_eq!(ended.result, Some(expected));
         }
     }
 }

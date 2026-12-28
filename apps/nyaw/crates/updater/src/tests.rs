@@ -255,3 +255,52 @@ fn without_a_feed_checking_reports_that_updates_are_unavailable(cx: &mut gpui::T
         assert_eq!(u.error.as_deref(), Some(NOT_PACKAGED));
     });
 }
+
+/// 一覧を読めないか、インストーラーを取得できなければ、理由を残して再試行できる状態に戻し、アプリを終了しない。
+#[gpui::test]
+fn a_failed_check_or_download_can_be_retried(cx: &mut gpui::TestAppContext) {
+    let (base, files) = fixture();
+    let dir = temp("unreachable");
+    let listing = files.lock().unwrap().clone();
+    files.lock().unwrap().clear();
+    cx.update(|cx| {
+        cx.set_global(Updater {
+            build: 650,
+            feed: Some(fake::feed(&base)),
+            dir: dir.clone(),
+            launch: |_, _| unreachable!("nothing was downloaded"),
+            incomplete_attempt: None,
+            ..Default::default()
+        });
+        cx.default_global::<preferences::State>()
+            .current
+            .update_channel = UpdateChannel::Nightly;
+        check_now(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let u = state(cx);
+        assert!(u.error.is_some() && !u.checked);
+        assert!(matches!(u.step, Step::Idle));
+        // 一覧だけを戻す（インストーラーはまだ取得できない）。
+        *files.lock().unwrap() = listing;
+        files
+            .lock()
+            .unwrap()
+            .retain(|path, _| !path.contains(&fake::installer()));
+        check_now(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(available(cx) && state(cx).error.is_none());
+        install(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        let u = state(cx);
+        assert!(u.error.is_some());
+        assert!(matches!(u.step, Step::Idle));
+        assert!(!cx.default_global::<PanelControl>().quit);
+    });
+    let _ = std::fs::remove_dir_all(dir);
+}

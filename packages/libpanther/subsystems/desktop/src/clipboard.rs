@@ -53,3 +53,18 @@ pub fn release_clipboard() {
     #[cfg(target_os = "linux")]
     compositor::release_host_clipboard();
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 後の要求があるか、解放した後なら、クリップボードに触れずに断る（最後に要求した内容を残し、終了後に再保持しない）。
+    #[test]
+    fn outdated_and_late_copies_do_not_touch_the_clipboard() {
+        let (old, new) = (copy_text("old".into()), copy_text("new".into()));
+        assert!(old().unwrap_err().0.contains("newer copy"));
+        release_clipboard();
+        assert!(new().unwrap_err().0.contains("quitting"));
+        assert!(HELD.lock().unwrap().is_none());
+    }
+}

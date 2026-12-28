@@ -93,35 +93,38 @@ impl MediaWindows {
                     .timer(Duration::from_millis(100))
                     .await;
             };
-            let again = {
-                let mut w = this.windows.borrow_mut();
-                w.pending = false;
-                // 再取得できなければ、古い一覧では開かない（既に再生中のアプリのものではない可能性がある）。
-                w.sources = match result {
-                    Ok(sources) => (sources.into_iter())
-                        .filter(|s| s.kind == SourceKind::Window)
-                        .map(|s| {
-                            let icon = s.icon.as_ref().and_then(render_image);
-                            (s, icon)
-                        })
-                        .collect(),
-                    Err(e) => {
-                        logger::warn!("cannot list windows for now playing", error = e);
-                        Vec::new()
-                    }
-                };
-                std::mem::take(&mut w.again)
-            };
-            cx.update(|cx| {
-                if again {
-                    this.refresh(true, cx);
-                } else {
-                    this.opened(cx);
-                }
-                cx.refresh_windows();
-            });
+            cx.update(|cx| this.received(result, cx));
         })
         .detach();
+    }
+
+    /// 再取得の結果が届いた。待つ間に押されていたら、もう一度再取得し、その一覧で開く。
+    fn received(&self, result: Result<Vec<Source>, kernel::desktop::Error>, cx: &mut App) {
+        let again = {
+            let mut w = self.windows.borrow_mut();
+            w.pending = false;
+            // 再取得できなければ、古い一覧では開かない（既に再生中のアプリのものではない可能性がある）。
+            w.sources = match result {
+                Ok(sources) => (sources.into_iter())
+                    .filter(|s| s.kind == SourceKind::Window)
+                    .map(|s| {
+                        let icon = s.icon.as_ref().and_then(render_image);
+                        (s, icon)
+                    })
+                    .collect(),
+                Err(e) => {
+                    logger::warn!("cannot list windows for now playing", error = e);
+                    Vec::new()
+                }
+            };
+            std::mem::take(&mut w.again)
+        };
+        if again {
+            self.refresh(true, cx);
+        } else {
+            self.opened(cx);
+        }
+        cx.refresh_windows();
     }
 
     /// `app` のウィンドウ（実行ファイル名か、ウィンドウの名前で探す）。

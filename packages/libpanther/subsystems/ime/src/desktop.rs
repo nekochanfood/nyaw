@@ -445,4 +445,117 @@ mod tests {
         );
         assert!(!desktop.busy());
     }
+
+    /// 要求の処理が終わるまで待つ。
+    fn wait(desktop: &Desktop) {
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while desktop.busy() {
+            assert!(Instant::now() < deadline, "still busy");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+
+    /// つなぐ前に選んだ範囲は、つないだときに部品へ渡る。つないだ後の範囲と短い字は、すぐに渡る。つなぐ前の字は捨てる。
+    #[test]
+    fn the_aim_chosen_before_connecting_is_used() {
+        type Calls = Arc<Mutex<Vec<String>>>;
+        struct Recorder(Calls);
+        impl Host for Recorder {
+            fn announce(&self) {
+                self.0.lock().unwrap().push("announce".into());
+            }
+            fn preedit(&self, _: &[Segment], _: Option<usize>) -> Result<()> {
+                Ok(())
+            }
+            fn commit(&self, _: &str, _: u64) -> Result<()> {
+                Ok(())
+            }
+            fn label(&self, text: &str) -> Result<()> {
+                self.0.lock().unwrap().push(format!("label {text}"));
+                Ok(())
+            }
+            fn aim(&self, aim: &Aim) -> Result<()> {
+                self.0.lock().unwrap().push(format!("aim {}", aim.embedded));
+                Ok(())
+            }
+        }
+        let calls = Calls::default();
+        let seen = calls.clone();
+        let desktop = Desktop::with_host(
+            || true,
+            move |_| Ok(Box::new(Recorder(seen.clone())) as Box<dyn Host>),
+        );
+        let aim = |embedded| {
+            Command::Aim(Aim {
+                embedded,
+                x11: None,
+            })
+        };
+        desktop.send(Command::Label("EN".into()));
+        desktop.send(aim(true));
+        desktop.send(Command::Connect);
+        desktop.send(Command::Label("あ".into()));
+        desktop.send(aim(false));
+        wait(&desktop);
+        assert_eq!(
+            *calls.lock().unwrap(),
+            ["aim true", "announce", "label あ", "aim false"]
+        );
+    }
+
+    /// 登録を解く要求は、つないでいた部品を先に放し、解き終えたら今の状態を返す。
+    // Windows では、フィーチャー `desktop` の有無によらず、管理者の許可を求めて実際の登録を解こうとするため、実行しない。
+    #[cfg(not(windows))]
+    #[test]
+    fn unregistering_lets_go_of_the_part_first() {
+        struct Held(Arc<AtomicUsize>);
+        impl Drop for Held {
+            fn drop(&mut self) {
+                self.0.fetch_add(1, Ordering::AcqRel);
+            }
+        }
+        impl Host for Held {
+            fn announce(&self) {}
+            fn preedit(&self, _: &[Segment], _: Option<usize>) -> Result<()> {
+                Ok(())
+            }
+            fn commit(&self, _: &str, _: u64) -> Result<()> {
+                Ok(())
+            }
+        }
+        let dropped = Arc::new(AtomicUsize::new(0));
+        let seen = dropped.clone();
+        let desktop = Desktop::with_host(
+            || true,
+            move |_| Ok(Box::new(Held(seen.clone())) as Box<dyn Host>),
+        );
+        desktop.send(Command::Connect);
+        desktop.send(Command::Register(false));
+        wait(&desktop);
+        assert_eq!(dropped.load(Ordering::Acquire), 1);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut events = Vec::new();
+        while !events.contains(&Event::Supported(true)) {
+            assert!(Instant::now() < deadline, "{events:?}");
+            events.extend(desktop.take_events());
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(
+            events,
+            [
+                Event::Connected(false),
+                Event::Registered(registration::registered()),
+                Event::Supported(true)
+            ]
+        );
+    }
+
+    /// 登録の要求でない引数では何もしない。登録か解除か分からない要求は失敗にする。
+    #[test]
+    fn only_registration_arguments_are_handled() {
+        let args = |args: &[&str]| args.iter().map(|a| a.to_string()).collect::<Vec<_>>();
+        assert_eq!(run_registration(&args(&[])), None);
+        assert_eq!(run_registration(&args(&["--openvr", "on"])), None);
+        assert_eq!(run_registration(&args(&[REGISTER, "maybe"])), Some(false));
+    }
 }
