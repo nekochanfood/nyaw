@@ -383,6 +383,11 @@ sample_caption = "小さな文字はこのように表示されます"
 [settings]
 title = "設定"
 
+[settings.search]
+open = "設定を検索"
+hint = "設定を検索"
+empty = "見つかりませんでした"
+
 [settings.category]
 general = "一般"
 appearance = "外観"

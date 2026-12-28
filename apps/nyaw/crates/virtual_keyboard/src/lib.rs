@@ -21,6 +21,7 @@ mod view;
 pub use catalog::{
     LanguageEntry, edit_keyboards, engine_of, form_name, keyboards, language_autonym,
     language_keyboards, language_name, languages, languages_by_name, registered_keyboards,
+    searchable,
 };
 pub use ime::os::event as desktop_ime_event;
 pub use ime::{

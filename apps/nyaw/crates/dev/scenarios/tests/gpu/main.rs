@@ -28,6 +28,7 @@ mod look_compose_motion;
 mod look_keyboards;
 mod look_nav_title;
 mod look_preedit;
+mod look_settings_search;
 mod look_toast;
 mod look_wrist;
 mod moving_layer;
@@ -103,6 +104,9 @@ const CASES: &[Case] = &[
     ("look_keyboards", || report(look_keyboards::main)),
     ("look_preedit", || report(look_preedit::main)),
     ("look_nav_title", || report(look_nav_title::main)),
+    ("look_settings_search", || {
+        report(look_settings_search::main)
+    }),
     ("look_toast", || report(look_toast::main)),
     ("look_wrist", || report(look_wrist::main)),
     ("moving_layer", || report(moving_layer::main)),

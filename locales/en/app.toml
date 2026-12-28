@@ -383,6 +383,11 @@ sample_caption = "Small text looks like this"
 [settings]
 title = "Settings"
 
+[settings.search]
+open = "Search settings"
+hint = "Search settings"
+empty = "No settings found"
+
 [settings.category]
 general = "General"
 appearance = "Appearance"

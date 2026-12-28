@@ -98,7 +98,7 @@ impl LanguageEntry {
 }
 
 /// 検索で比べる形。英字は小文字に、ひらがなはカタカナにする（「どいつ」で「ドイツ語」が見つかる）。
-fn searchable(text: &str) -> String {
+pub fn searchable(text: &str) -> String {
     let katakana = |c: char| match c {
         // ひらがなとカタカナは、同じ順に 0x60 だけ離れて並ぶ。
         'ぁ'..='ゖ' => char::from_u32(c as u32 + 0x60).unwrap_or(c),

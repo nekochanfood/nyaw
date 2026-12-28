@@ -1,6 +1,6 @@
 //! Layer 5画面: 設定画面。GNOME 設定風のツートーン構成で、左サイドバー（背景色 `sidebar`）にカテゴリー一覧、
 //! 右側（背景色 `background`）に選択カテゴリーの設定を表示する。内容はカテゴリー・詳細画面ごとにファイル分割する
-//! （[`general`] / [`appearance`] / [`input`] / [`display`] / [`pointer`] / [`keyboard`] / [`keyboards`] / [`update`] / [`plugins`] / [`about`]）。
+//! （[`general`] / [`appearance`] / [`input`] / [`display`] / [`pointer`] / [`keyboard`] / [`keyboards`] / [`update`] / [`plugins`] / [`about`]）。設定の検索は [`search`]。
 //! 本ファイルは画面の骨格（サイドバー・ナビゲーションスタック・遷移アニメーション）と共通コンポーネント（選択行・詳細画面遷移行）のみを持つ。
 
 use design::components::{self, Variant};
@@ -27,6 +27,7 @@ mod keyboard;
 pub mod keyboards;
 mod plugins;
 mod pointer;
+mod search;
 mod update;
 
 /// 設定画面の大きさ（m）と解像度（px）。1px = 1mm。
@@ -148,6 +149,21 @@ pub enum Page {
 }
 
 impl Page {
+    /// カテゴリーから順に開ける画面（途中の選択が要る、キーボードの追加と変換エンジンの画面を除く）。
+    const ALL: [Self; 11] = [
+        Self::Theme,
+        Self::Watch,
+        Self::Pointer,
+        Self::Keyboard,
+        Self::KeyboardLooks,
+        Self::Keyboards,
+        Self::Update,
+        Self::Agent,
+        Self::Plugins,
+        Self::About,
+        Self::Licenses,
+    ];
+
     /// 遷移行の `debug_selector`・アイコン・見出しの i18n キー。
     fn row(self) -> (&'static str, &'static design::Icon, &'static str) {
         match self {
@@ -263,6 +279,8 @@ pub struct Settings {
     heroes: std::cell::RefCell<std::collections::HashMap<Option<Page>, hero::Hero>>,
     /// カテゴリー切替直後の遷移アニメーション: 切替前のカテゴリー、その見出しの開き具合（px）、進捗（0→1）。
     swap: Option<(Category, f32, design::animation::Transition)>,
+    /// 設定の検索。
+    search: search::Search,
     /// サイドバーと本体を描く子のビュー（[`Part`]。初めて描くときに作る）。
     parts: Option<[gpui::Entity<Part>; 2]>,
 }
@@ -331,6 +349,19 @@ impl Settings {
         self.pages.push(page);
     }
 
+    /// 詳細画面 `page` に要る情報の読み込みを始めて、スタックに積む。
+    fn enter(&mut self, page: Page, cx: &mut Context<Self>) {
+        if page == Page::Keyboard {
+            ui::keyboard::check_desktop(cx);
+        }
+        if page == Page::Keyboards {
+            keyboards::redraw_when_loaded(cx);
+            // 前に調べたときにエンジンを起動できなかったなら、調べなおす。
+            ui::keyboard::recheck_engines(cx);
+        }
+        self.push(page);
+    }
+
     /// 画面の大きな見出しの開き具合。
     fn hero(&self, page: Option<Page>) -> hero::Hero {
         self.heroes.borrow_mut().entry(page).or_default().clone()
@@ -341,15 +372,7 @@ impl Settings {
         let (id, glyph, key) = page.row();
         components::list_item(theme, id, glyph, i18n::t(cx, key)).on_click(cx.listener(
             move |this, _, _, cx| {
-                if page == Page::Keyboard {
-                    ui::keyboard::check_desktop(cx);
-                }
-                if page == Page::Keyboards {
-                    keyboards::redraw_when_loaded(cx);
-                    // 前に調べたときにエンジンを起動できなかったなら、調べなおす。
-                    ui::keyboard::recheck_engines(cx);
-                }
-                this.push(page);
+                this.enter(page, cx);
                 cx.notify();
             },
         ))
@@ -510,12 +533,13 @@ fn header_fade(color: u32, top: f32, scroll: &ScrollHandle) -> impl IntoElement 
 }
 
 impl Render for Settings {
-    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         // ダッシュボードのアップデートボタンから開いた（または開いていた）場合、アップデート画面を表示する。
         let revealed = updater::take_reveal(cx);
         if revealed {
             (self.category, self.swap) = (Category::General, None);
             self.pages.clear();
+            self.search = Default::default();
             self.push(Page::Update);
         }
         let this = cx.entity();
@@ -533,31 +557,57 @@ impl Render for Settings {
                 part.update(cx, |_, cx| cx.notify());
             }
         }
-        let part = |view: gpui::Entity<Part>, style: gpui::StyleRefinement| match revealed {
-            true => {
-                let mut wrapper = div();
-                *wrapper.style() = style;
-                wrapper.child(view).into_any_element()
+        // 検索画面の広がり。サイドバーの幅が全幅まで広がり、本体は幅を変えずに右へ押し出される。
+        let (t, moving) = self.search.at();
+        if moving {
+            components::keep_drawing(window, cx);
+        }
+        let part = |view: gpui::Entity<Part>, moving: bool| {
+            let style = gpui::StyleRefinement::default().size_full();
+            match revealed {
+                true => div().size_full().child(view).into_any_element(),
+                false if moving => view.layer(style, true).into_any_element(),
+                false => view.cached(style).into_any_element(),
             }
-            false => view.cached(style).into_any_element(),
         };
         let theme = Theme::current(cx);
+        // 境目の位置は「全幅 × t + サイドバーの幅 × (1 − t)」。割合と px は1つの長さに足せないので、割合でずらした全幅の枠の中に
+        // px で置く。
+        let frame = |left: f32| div().absolute().top_0().size_full().left(relative(left));
+        let sidebar = frame(t - 1.0).child(
+            div()
+                .debug_selector(|| "settings-sidebar-area".into())
+                .absolute()
+                .top_0()
+                .h_full()
+                .left(relative(1.0 - t))
+                .right(px(-SIDEBAR_PX * (1.0 - t)))
+                // 幅が変わるので、動いている間も再構築する。
+                .child(part(sidebar, false)),
+        );
+        let body = (t < 1.0).then(|| {
+            frame(t).child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .h_full()
+                    .left(px(SIDEBAR_PX * (1.0 - t)))
+                    .right(px(SIDEBAR_PX * t))
+                    .child(part(body, moving)),
+            )
+        });
         // パネル背景は本体側（`background`）。本体はその内容幅で膨張せず、パネルの残り幅に収める（長いテキストは行内で
         // 省略表示する）。
         components::panel(&theme)
             .p(px(0.0))
-            .flex()
-            .child(part(
-                sidebar,
-                gpui::StyleRefinement::default()
-                    .w(px(SIDEBAR_PX))
-                    .flex_none()
-                    .h_full(),
-            ))
-            .child(part(
-                body,
-                gpui::StyleRefinement::default().flex_1().min_w_0().h_full(),
-            ))
+            // 押し出した本体を、パネルの角丸で切り抜く。
+            .when(moving, |panel| panel.overflow_hidden().clip_rounded())
+            .children(body)
+            .child(sidebar)
+            // 動いている間は、消えていく側のボタンを押せないようにする。
+            .when(moving, |panel| {
+                panel.child(div().absolute().top_0().left_0().size_full().occlude())
+            })
     }
 }
 
@@ -593,24 +643,49 @@ impl Settings {
                 }))
             })
             .collect::<Vec<_>>();
-        // サイドバーのみ `sidebar` で塗り、左角をパネルの角丸に合わせる。
-        div()
-            .size_full()
-            .flex()
-            .flex_col()
-            .gap(px(spacing::MD))
-            .p(px(spacing::MD))
-            .rounded_l(px(radius::XL))
-            .bg(rgba(theme.sidebar))
-            .child(heading(i18n::t(cx, "settings.title"), None))
-            .child(components::sidebar(
+        let (t, moving) = self.search.at();
+        if moving {
+            components::keep_drawing(window, cx);
+        }
+        let (old, new) = search::alphas(t);
+        let list = (t < 1.0).then(|| {
+            components::sidebar(
                 &theme,
                 window,
                 cx,
                 "settings-sidebar",
                 self.category as usize,
                 categories,
-            ))
+            )
+            // 検索画面へ広がる間も、幅を変えない。
+            .w(px(SIDEBAR_PX - 2.0 * spacing::MD))
+            .opacity(old)
+        });
+        let results = (t > 0.0).then(|| {
+            div()
+                .absolute()
+                .top_0()
+                .left_0()
+                .size_full()
+                .opacity(new)
+                .child(self.search_results(&theme, cx))
+        });
+        // サイドバーのみ `sidebar` で塗り、左角をパネルの角丸に合わせる。検索画面が広がりきったら、右角も合わせる。
+        div()
+            .relative()
+            .size_full()
+            .overflow_hidden()
+            .flex()
+            .flex_col()
+            .gap(px(spacing::MD))
+            .p(px(spacing::MD))
+            .rounded_l(px(radius::XL))
+            .when(t == 1.0, |d| d.rounded_r(px(radius::XL)).clip_rounded())
+            .bg(rgba(theme.sidebar))
+            // 検索結果は見出しの下を通って背景へフェードするので、見出しより先に描く。
+            .children(results)
+            .child(self.search_heading(&theme, t, cx))
+            .children(list)
             .into_any_element()
     }
 
@@ -636,13 +711,15 @@ impl Settings {
                 cx.notify();
             })
         };
+        // 検索画面に押し出されている間は、右角がパネルの外にあるので丸めない（パネルの角丸で切り抜く）。
+        let corner = if self.search.at().1 { 0.0 } else { radius::XL };
         div()
             .relative()
             .size_full()
             .child(
                 components::navigation(&theme, "settings-nav", &stack, page, swipe_back)
                     // ページ背景がパネル右側の角丸を覆わないようにする。
-                    .rounded_right(radius::XL)
+                    .rounded_right(corner)
                     .fading(PAGE_SHIFT),
             )
             .into_any_element()
