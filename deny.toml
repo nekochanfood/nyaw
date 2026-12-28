@@ -11,6 +11,9 @@ ignore = [
     # gpui の文字の描画（cosmic-text と fontdb）が使い、書体を登録すると同じファイルをこれで読む。プラグインの書体の名前も
     # これで読む（読むのは gpui と同じファイルなので、読む範囲は増えない）
     { id = "RUSTSEC-2026-0192", reason = "ttf-parser の保守終了。更新先がなく、gpui も依存する" },
+    # zbus は修正済みの 5.19.1 と 6.9.0 を使う。登録されている修正版は 6.9.0 以降だけで、5.19.1 も検出される。
+    # 5.19.1 を加える https://github.com/rustsec/advisory-db/pull/3841 が取り込まれたら、この行を消す
+    { id = "RUSTSEC-2026-0724", reason = "zbus 5.19.1 で修正済み。advisory-db への反映待ち" },
 ]
 
 [licenses]
