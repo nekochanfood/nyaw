@@ -1154,11 +1154,16 @@ pub(crate) fn comp(reader: &mut Reader, comp: Option<usize>) -> Result<Comp, Err
         .get("layers")
         .and_then(Value::as_array)
         .ok_or(Error::Format("層が配列でない"))?;
-    let by_ind = |ind: &Value| {
-        let ind = ind.as_f64()?;
-        list.iter()
-            .position(|l| l.get("ind").and_then(Value::as_f64) == Some(ind))
-    };
+    // 0を足して、-0を0と同じキーにする
+    let key = |ind: &Value| ind.as_f64().map(|ind| (ind + 0.).to_bits());
+    let mut numbers = HashMap::new();
+    for (n, layer) in list.iter().enumerate() {
+        if let Some(ind) = layer.get("ind").and_then(key) {
+            // 番号が重なっていたら、先の層を指す
+            numbers.entry(ind).or_insert(n);
+        }
+    }
+    let by_ind = |ind: &Value| numbers.get(&key(ind)?).copied();
     let layers: Vec<Layer> = list
         .iter()
         .enumerate()
