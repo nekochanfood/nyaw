@@ -1058,6 +1058,30 @@ fn settings_registers_the_ime_for_other_apps(cx: &mut gpui::TestAppContext) {
     }
 }
 
+/// 登録の要らない環境では、使えるときだけスイッチが出て、地球儀のキーでの選択と同じ設定を変える。OS キーボードを出していない間は
+/// つながない。
+#[gpui::test]
+fn settings_chooses_nyaw_keyboards_for_other_apps(cx: &mut gpui::TestAppContext) {
+    use kernel::subsystems::ime::desktop::{Command, Desktop, Event};
+    let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
+    let (os, commands, events) = Desktop::fixed();
+    kit.kernel.set_desktop_ime(os);
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .settle();
+    events.send(Event::Registered(None)).unwrap();
+    events.send(Event::Supported(true)).unwrap();
+    kit.settle();
+    for on in [true, false] {
+        kit.click("setting-desktop-ime").settle();
+        assert_eq!(kit.app(|cx| preferences::get(cx)).os_own_keyboards, on);
+    }
+    assert_eq!(commands.try_iter().collect::<Vec<_>>(), [Command::Check]);
+    events.send(Event::Supported(false)).unwrap();
+    kit.settle();
+    assert!(kit.try_bounds("setting-desktop-ime").is_none());
+}
+
 /// 設定の一覧で、言語を検索して選び、その言語のキーボードを足す。足したものは「…」のメニューで並べ替えて外せる。
 #[gpui::test]
 fn settings_adds_moves_and_removes_keyboards(cx: &mut gpui::TestAppContext) {

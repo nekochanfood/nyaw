@@ -455,9 +455,10 @@ key_gap = "Key spacing"
 enter_stretch = "Enter width on the right"
 key_sound = "Key sounds"
 key_sound_volume = "Key sound volume"
-# Windows only. When on, text can be converted in text fields on the desktop too.
+# When on, text can be converted in text fields on the desktop too. The _note is for Windows, the _choice_note for Linux.
 desktop_ime = "Use nyaw keyboards on the desktop"
 desktop_ime_note = "To change this, approve the administrator prompt that appears on your desktop. After turning it on, press the globe key on the OS keyboard and pick a nyaw keyboard."
+desktop_ime_choice_note = "When this is off, your desktop's input method handles conversion. You can also switch with the globe key on the OS keyboard."
 
 [settings.keyboards]
 add = "Add keyboard"

@@ -11,10 +11,22 @@ use ui::prefs::{StepRow, percent};
 
 use crate::{Settings, change};
 
-/// ほかのアプリの入力欄でも変換できるように、OS 側の部品を PC に登録するスイッチ。登録が要る環境（Windows）だけで出す。管理者の
-/// 許可が下りて登録が済むまで、表示は変わらない。
+/// ほかのアプリの入力欄でも nyaw のキーボードを使うかのスイッチ。登録が要る環境（Windows）では、OS 側の部品を PC に登録する。管理者の
+/// 許可が下りて登録が済むまで、表示は変わらない。登録の要らない環境（Linux）では、地球儀のキーでの選択と同じ設定を変える。使えない
+/// 環境では出さない。
 pub(crate) fn desktop_switch(theme: &Theme, cx: &App) -> Option<Div> {
-    let on = ui::keyboard::desktop_registered(cx)?;
+    let registered = ui::keyboard::desktop_registered(cx);
+    let on = registered.or_else(|| ui::keyboard::desktop_chosen(cx))?;
+    let (set, note): (fn(bool, &mut App), _) = match registered {
+        Some(_) => (
+            ui::keyboard::register_desktop,
+            "settings.keyboard.desktop_ime_note",
+        ),
+        None => (
+            ui::keyboard::choose_desktop,
+            "settings.keyboard.desktop_ime_choice_note",
+        ),
+    };
     let switch = components::switch_item(
         theme,
         "setting-desktop-ime",
@@ -22,11 +34,11 @@ pub(crate) fn desktop_switch(theme: &Theme, cx: &App) -> Option<Div> {
         i18n::t(cx, "settings.keyboard.desktop_ime"),
         on,
     )
-    .on_click(move |_, _, cx| ui::keyboard::register_desktop(!on, cx));
+    .on_click(move |_, _, cx| set(!on, cx));
     Some(components::noted(
         theme,
         components::list(theme, [switch]),
-        i18n::t(cx, "settings.keyboard.desktop_ime_note"),
+        i18n::t(cx, note),
     ))
 }
 

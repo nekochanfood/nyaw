@@ -52,6 +52,22 @@ pub fn register_desktop(on: bool, cx: &mut App) {
     request(Output::Register(on), cx);
 }
 
+/// OS キーボードで nyaw のキーボードを使う設定か。使えない環境では `None`。[`check_desktop`] の後に届く。
+pub fn desktop_chosen(cx: &App) -> Option<bool> {
+    available(cx).then(|| preferences::get(cx).os_own_keyboards)
+}
+
+/// OS キーボードで nyaw のキーボードを使うかを、設定画面から変える。OS キーボードを出していなければ設定だけを変え、次に出すときに
+/// つなぐ（[`opened`]）。
+pub fn choose_desktop(own: bool, cx: &mut App) {
+    let session = cx.default_global::<super::super::InputRouting>().active;
+    if session.is_some_and(|s| s.mode == super::super::KeyboardMode::Persistent) {
+        choose(own, cx);
+    } else {
+        preferences::set(Preference::OsOwnKeyboards(own), cx);
+    }
+}
+
 /// OS キーボードで nyaw のキーボードを使っている。
 pub(crate) fn active(cx: &App) -> bool {
     preferences::get(cx).os_own_keyboards && cx.try_global::<Link>().is_some_and(|l| l.connected)

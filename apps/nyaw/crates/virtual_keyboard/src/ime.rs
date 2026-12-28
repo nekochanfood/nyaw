@@ -19,7 +19,7 @@ use std::{
 };
 
 pub(super) mod os;
-pub use os::{check_desktop, desktop_registered, register_desktop};
+pub use os::{check_desktop, choose_desktop, desktop_chosen, desktop_registered, register_desktop};
 
 /// キーボードで打っている入力欄。
 #[derive(Clone)]

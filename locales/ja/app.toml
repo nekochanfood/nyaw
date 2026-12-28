@@ -455,9 +455,10 @@ key_gap = "キーの間隔"
 enter_stretch = "Enter の右側の幅"
 key_sound = "打鍵音"
 key_sound_volume = "打鍵音の音量"
-# Windows だけ。オンにすると、ほかのアプリの入力欄でも変換できる。
+# オンにすると、ほかのアプリの入力欄でも変換できる。注釈は、_note が Windows、_choice_note が Linux のもの。
 desktop_ime = "デスクトップでも nyaw のキーボードを使う"
 desktop_ime_note = "切り替えるときは、デスクトップに表示される管理者の確認画面で許可してください。オンにした後、OS キーボードの地球儀のキーから nyaw のキーボードを選びます。"
+desktop_ime_choice_note = "オフのときは、デスクトップの入力メソッドで変換します。OS キーボードの地球儀のキーでも切り替えられます。"
 
 [settings.keyboards]
 add = "キーボードを追加"
