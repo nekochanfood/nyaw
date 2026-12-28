@@ -18,7 +18,7 @@ use std::time::{Duration, Instant};
 
 use kernel::desktop::{self, MonitorCapture};
 use kernel::vr::{Device, OverlayId, Pose, Quat, Runtime, Vec3, VrBackend};
-use testing::{BUTTON_ACTIVE_BG, Testing, TestingTransparent};
+use testing::{BUTTON_ACTIVE_BG, TRANSPARENT_BG, Testing, TestingTransparent};
 use testkit::Driver;
 use testkit::runtimes::{self, Kind, LaunchError};
 
@@ -480,33 +480,35 @@ fn home_runs_on_runtime(vr: Box<dyn VrBackend>) {
 }
 
 /// Sends the semi-transparent screen (testing-transparent) to a real runtime; the background must arrive still semi-transparent.
-/// For OpenVR, reads back the runtime-side image; for OpenXR, the swapchain image passed in, from the GPU,
-/// and checks that the background alpha is neither 0 nor 255 (OpenXR compositor output cannot be read).
+/// For OpenVR, reads back the runtime-side image; for OpenXR, the swapchain image passed in, from the GPU
+/// (OpenXR compositor output cannot be read).
 fn transparent_runs_on_runtime(vr: Box<dyn VrBackend>) {
     let runtime = vr.runtime();
     let mut cx = gpui::TestAppContext::single();
     let mut kit = scenarios::desktop(&mut cx, vr, |_, _| TestingTransparent::new(0));
     let id = kit.kernel.panel(kit.panel).overlay_id();
+    // The kit's rasterizer writes straight alpha, unlike the GPU renderer of production.
+    let want = TRANSPARENT_BG.to_be_bytes();
     let start = Instant::now();
     let mut px = None;
     while start.elapsed() < Duration::from_secs(5) {
         kit.step();
+        // The panel fades in as the kernel's clock advances. A runtime that cannot set the opacity of an overlay (Monado
+        // without XR_KHR_composition_layer_color_scale_bias) receives pictures already multiplied by it.
+        kit.kernel.tick();
         let image = match runtime {
             Runtime::OpenVr => kernel::vr::openvr_overlay_image(id).ok(),
             _ => kit.kernel.subsystems.backend.overlay_image(id),
         };
         if let Some((_, _, rgba)) = image {
-            px = Some([rgba[0], rgba[1], rgba[2], rgba[3]]);
-            // With premultiplication RGB would shrink to 0x20 * 160 / 255. It must arrive as straight alpha (the reason for setting UNPREMULTIPLIED_ALPHA on the layer).
-            if matches!(rgba[3], 1..=254) {
-                assert_eq!(rgba[..3], [0x20; 3], "should be straight alpha");
-                eprintln!("  {runtime:?} background pixel = {px:?}");
+            px = rgba.first_chunk::<4>().copied();
+            if px == Some(want) {
                 return;
             }
         }
         std::thread::sleep(Duration::from_millis(50));
     }
-    panic!("did not reach the runtime semi-transparent (background pixel = {px:?})");
+    panic!("the background did not reach the runtime as {want:?} (last pixel = {px:?})");
 }
 
 /// The compositor ingests asynchronously, so wait a little until it arrives. If it never does, returns the last value read.
