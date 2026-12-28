@@ -1,5 +1,8 @@
 # vendor/ は上流のソースを取り込んだもので、このリポジトリでは修正しないため解析対象から外す。
+# テストは製品に含まれず、ダミーのパスワードなどが誤検知になるため外す。
 paths-ignore:
   - packages/libpanther/vendor
   - apps/nyaw/target
   - packages/libpanther/target
+  - "**/tests.rs"
+  - "**/tests/**"
