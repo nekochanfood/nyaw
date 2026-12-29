@@ -5,9 +5,9 @@ use crate::{
     StyleRefinement, TextStyle, WeakEntity,
 };
 use crate::{Empty, Window};
-use crate::{Hitbox, Point, ScaledPixels, px, scene::PaintOperation};
+use crate::{Hitbox, Point, ScaledPixels, px, scene::Recording};
 use anyhow::Result;
-use collections::FxHashSet;
+use gpui_util::collections::FxHashSet;
 use refineable::Refineable;
 use std::mem;
 use std::{
@@ -97,8 +97,16 @@ impl View for AnyView {
         Some(self.entity.entity_id())
     }
 
+    #[cfg(not(gpui_hot_reload))]
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
         (self.render)(&self, window, cx)
+    }
+
+    // The stored function pointer was captured from the original binary, so it must be looked up
+    // in the jump table to reach the patched render.
+    #[cfg(gpui_hot_reload)]
+    fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
+        subsecond::HotFn::current(self.render).call((&self, window, cx))
     }
 }
 
@@ -325,18 +333,12 @@ impl<V: View> ViewElement<V> {
     }
 }
 
-impl<V: View> IntoElement for ViewElement<V> {
-    type Element = Self;
-
-    fn into_element(self) -> Self::Element {
-        self
-    }
-}
-
 struct ViewElementState {
     prepaint_range: Range<PrepaintStateIndex>,
     paint_range: Range<PaintIndex>,
     cache_key: ViewElementCacheKey,
+    /// The entities the view accessed while it was last drawn, in any phase,
+    /// restored when its prepaint is reused so the window stays subscribed.
     accessed_entities: FxHashSet<EntityId>,
 }
 
@@ -352,7 +354,7 @@ struct LayerState {
     /// Without the clip of what is around the layer.
     hitboxes: Vec<Hitbox>,
     /// Without the clip and the opacity of what is around the layer. `None` if it cannot be reused.
-    painted: Option<Vec<PaintOperation>>,
+    painted: Option<Recording>,
     /// Something in it is painted after everything else (a popover), outside `painted`, or has to be prepainted
     /// in every frame ([`Window::pin_layer`]).
     pinned: bool,
@@ -379,6 +381,25 @@ struct ViewElementCacheKey {
     bounds: Bounds<Pixels>,
     content_mask: ContentMask<Pixels>,
     text_style: TextStyle,
+    opacity: f32,
+}
+
+#[cfg(not(gpui_hot_reload))]
+#[inline]
+fn render_view<V: View>(view: V, window: &mut Window, cx: &mut App) -> AnyElement {
+    view.render(window, cx).into_any_element()
+}
+
+/// Every view and component render passes through this hot-patchable boundary, so the
+/// patched code for that render and everything it calls runs on the next frame.
+#[cfg(gpui_hot_reload)]
+fn render_view<V: View>(view: V, window: &mut Window, cx: &mut App) -> AnyElement {
+    #[inline(never)]
+    fn render_view_impl<V: View>(view: V, window: &mut Window, cx: &mut App) -> AnyElement {
+        view.render(window, cx).into_any_element()
+    }
+
+    subsecond::HotFn::current(render_view_impl::<V>).call((view, window, cx))
 }
 
 impl<V: View> Element for ViewElement<V> {
@@ -414,7 +435,7 @@ impl<V: View> Element for ViewElement<V> {
                 self.cached_style.as_ref(),
                 window,
                 cx,
-                &mut |window, cx| view.take().unwrap().render(window, cx).into_any_element(),
+                &mut |window, cx| render_view(view.take().unwrap(), window, cx),
             );
             #[cfg(feature = "profiler")]
             window.window_profiler.end_view(
@@ -426,11 +447,7 @@ impl<V: View> Element for ViewElement<V> {
         } else {
             // Stateless path: isolate subtree via type name (no entity identity).
             request_layout_component(type_name::<V>(), window, cx, &mut |window, cx| {
-                self.view
-                    .take()
-                    .unwrap()
-                    .render(window, cx)
-                    .into_any_element()
+                render_view(self.view.take().unwrap(), window, cx)
             })
         }
     }
@@ -450,7 +467,7 @@ impl<V: View> Element for ViewElement<V> {
             let start = window.window_profiler.begin_view();
             let view = &mut self.view;
             let render = &mut |window: &mut Window, cx: &mut App| {
-                view.take().unwrap().render(window, cx).into_any_element()
+                render_view(view.take().unwrap(), window, cx)
             };
             let prepainted = match self.layer {
                 Some(moving) if element.is_none() => prepaint_layer(
@@ -587,18 +604,22 @@ fn prepaint_view(
             |element_state, window| {
                 let content_mask = window.content_mask();
                 let text_style = window.text_style();
+                let opacity = window.element_opacity();
 
+                // Opacity is compared by bits so that a NaN opacity still matches itself
+                // and the view keeps using its cache.
                 if let Some(mut element_state) = element_state
                     && element_state.cache_key.bounds == bounds
                     && element_state.cache_key.content_mask == content_mask
                     && element_state.cache_key.text_style == text_style
+                    && element_state.cache_key.opacity.to_bits() == opacity.to_bits()
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
                 {
                     let prepaint_start = window.prepaint_index();
                     window.reuse_prepaint(element_state.prepaint_range.clone());
                     cx.entities
-                        .extend_accessed(&element_state.accessed_entities);
+                        .extend_accessed(element_state.accessed_entities.iter().copied());
                     let prepaint_end = window.prepaint_index();
                     element_state.prepaint_range = prepaint_start..prepaint_end;
 
@@ -627,6 +648,7 @@ fn prepaint_view(
                             bounds,
                             content_mask,
                             text_style,
+                            opacity,
                         },
                     },
                 )
@@ -710,7 +732,8 @@ fn prepaint_layer(
             {
                 window.layers_moved |= bounds.origin != state.origin;
                 window.reuse_prepaint(state.prepaint_range.clone());
-                cx.entities.extend_accessed(&state.accessed_entities);
+                cx.entities
+                    .extend_accessed(state.accessed_entities.iter().copied());
                 state.prepaint_range = start..window.prepaint_index();
                 place_hitboxes(
                     window.hitboxes_mut(&state.prepaint_range),
@@ -732,7 +755,13 @@ fn prepaint_layer(
                     element
                 };
                 match moving {
-                    true => window.without_content_mask(prepaint),
+                    // The opacity is that of the painting below, which cached views in it are compared with.
+                    true => {
+                        let opacity = mem::replace(&mut window.element_opacity, 1.0);
+                        let element = window.without_content_mask(prepaint);
+                        window.element_opacity = opacity;
+                        element
+                    }
                     false => prepaint(window),
                 }
             });
@@ -790,7 +819,7 @@ fn paint_layer(
                     window.without_content_mask(|window| element.paint(window, cx));
                     let recorded = mem::replace(&mut window.next_frame.scene, scene);
                     window.element_opacity = opacity;
-                    state.painted = Some(recorded.paint_operations);
+                    state.painted = Some(recorded.into_recording());
                 } else {
                     element.paint(window, cx);
                 }
@@ -841,13 +870,25 @@ fn paint_view(
                     let mut element_state = element_state.unwrap();
 
                     let paint_start = window.paint_index();
+                    let opacity = window.element_opacity();
 
+                    // Prepaint can only predict the opacity paint applies: an ancestor's
+                    // hover or drag-over style depends on this frame's hit test, which
+                    // isn't known until prepaint finishes. The key records what was
+                    // actually painted, and output replayed under a different opacity is
+                    // redrawn on the next frame.
                     if let Some(element) = element {
                         let refreshing = mem::replace(&mut window.refreshing, true);
-                        element.paint(window, cx);
+                        let ((), accessed_entities) =
+                            cx.detect_accessed_entities(|cx| element.paint(window, cx));
+                        element_state.accessed_entities.extend(accessed_entities);
                         window.refreshing = refreshing;
+                        element_state.cache_key.opacity = opacity;
                     } else {
                         window.reuse_paint(element_state.paint_range.clone());
+                        if element_state.cache_key.opacity.to_bits() != opacity.to_bits() {
+                            window.request_animation_frame();
+                        }
                     }
 
                     let paint_end = window.paint_index();
@@ -916,10 +957,11 @@ mod layer_tests {
                     window.with_rotation(bounds.center(), Radians(0.3), |window| {
                         window.paint_quad(quad)
                     });
-                    let mut path = crate::Path::new(bounds.origin);
+                    let mut path = crate::PathBuilder::fill();
+                    path.move_to(bounds.origin);
                     path.line_to(bounds.top_right());
                     path.line_to(bounds.bottom_right());
-                    window.paint_path(path, green());
+                    window.paint_path(path.build().unwrap(), green());
                     let line = crate::UnderlineStyle {
                         thickness: px(1.),
                         color: Some(blue()),
@@ -1039,20 +1081,44 @@ mod layer_tests {
                 .iter()
                 .map(|h| (h.bounds, h.content_mask))
                 .collect();
-            format!("{}\n{hitboxes:.2?}", dump(&frame.scene))
+            rounded(&format!("{}\n{hitboxes:?}", dump(&frame.scene)))
         })
         .unwrap()
     }
 
+    /// `text` with its numbers rounded: what was moved differs from what was painted there in the last bits.
+    fn rounded(text: &str) -> String {
+        let (mut out, mut number) = (String::new(), String::new());
+        for c in text.chars().chain(['\n']) {
+            if c.is_ascii_digit() || c == '.' {
+                number.push(c);
+                continue;
+            }
+            match number.parse::<f32>() {
+                Ok(value) => out.push_str(&format!("{value:.2}")),
+                Err(_) => out.push_str(&number),
+            }
+            number.clear();
+            out.push(c);
+        }
+        out
+    }
+
     fn dump(scene: &crate::Scene) -> String {
+        // As the renderers read them.
+        let (mut paints, mut curves, mut tiles) = (Vec::new(), Vec::new(), Vec::new());
+        for path in &scene.paths {
+            path.append_to(&mut paints, &mut curves, &mut tiles);
+        }
+        let paths = (paints, curves, tiles);
         let groups: Vec<_> = scene
             .groups
             .iter()
             .map(|g| (g.order, g.opacity, g.bounds, dump(&g.scene)))
             .collect();
         format!(
-            "{:.2?}\n{:.2?}\n{:.2?}\n{:.2?}\n{groups:.2?}",
-            scene.quads, scene.shadows, scene.paths, scene.underlines
+            "{:?}\n{:?}\n{:?}\n{:?}\n{groups:?}",
+            scene.quads, scene.shadows, paths, scene.underlines
         )
     }
 

@@ -10,8 +10,8 @@ use std::{rc::Rc, time::Instant};
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId, Hsla,
     InspectorElementId, IntoElement, LayoutId, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, Radians, RenderOnce, ScrollDelta,
-    ScrollWheelEvent, TouchPhase, Window, canvas, div, prelude::*, px, relative, rgba,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, Radians, RenderOnce, ScrollDelta, ScrollEvent,
+    TouchPhase, Window, canvas, div, prelude::*, px, relative, rgba,
 };
 
 use super::keep_drawing;
@@ -259,7 +259,7 @@ impl RenderOnce for Carousel {
                     };
                     let (s, lift) = (state.clone(), release.clone());
                     let slide = slid.clone();
-                    window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+                    window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                         let ScrollDelta::Pixels(d) = e.delta else {
                             return;
                         };
@@ -482,14 +482,6 @@ impl RenderOnce for Carousel {
 struct Rotated {
     angle: f32,
     child: AnyElement,
-}
-
-impl IntoElement for Rotated {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl Element for Rotated {

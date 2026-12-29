@@ -92,7 +92,7 @@ mod tests {
     fn a_slider_sounds_on_touch_grab_ticks_and_release(cx: &mut gpui::TestAppContext) {
         cx.update(crate::install);
         use gpui::{
-            Modifiers, MouseButton, MouseMoveEvent, PlatformInput, ScrollDelta, ScrollWheelEvent,
+            Modifiers, MouseButton, MouseMoveEvent, PlatformInput, ScrollDelta, ScrollEvent,
             TouchPhase, div, point, prelude::*, px,
         };
         use kernel::{PointerEvent, PointerMode, vr::Hand};
@@ -199,11 +199,12 @@ mod tests {
         assert!(!bridges[&(0, Hand::Right)].immediate);
 
         let slide = |dx: f32, touch_phase| {
-            PlatformInput::ScrollWheel(ScrollWheelEvent {
+            PlatformInput::Scroll(ScrollEvent {
                 position: at,
                 delta: ScrollDelta::Pixels(point(px(dx), px(0.0))),
                 modifiers: Modifiers::none(),
                 touch_phase,
+                source: Default::default(),
             })
         };
         let started = send(cx, slide(18.0, TouchPhase::Started));

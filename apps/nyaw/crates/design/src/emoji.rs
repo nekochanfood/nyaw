@@ -125,13 +125,6 @@ pub fn emoji_text(text: impl Into<SharedString>) -> EmojiText {
     }
 }
 
-impl IntoElement for EmojiText {
-    type Element = Self;
-    fn into_element(self) -> Self {
-        self
-    }
-}
-
 impl Element for EmojiText {
     type RequestLayoutState = Vec<(usize, AnyElement)>;
     type PrepaintState = Vec<usize>;

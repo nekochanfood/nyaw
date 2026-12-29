@@ -105,7 +105,7 @@ impl PointerBridge {
                     t.velocity = t.velocity * 0.5 + delta * 0.5;
                     self.sent = Some(pos);
                     // コンテンツが指に追従する方向（下方移動で上方スクロール）。スクロール対象位置は押下位置に固定する。
-                    let scroll = PlatformInput::ScrollWheel(ScrollWheelEvent {
+                    let scroll = PlatformInput::Scroll(ScrollEvent {
                         position: t.start,
                         delta: ScrollDelta::Pixels(pos - last),
                         modifiers: Default::default(),
@@ -115,6 +115,7 @@ impl PointerBridge {
                         } else {
                             TouchPhase::Started
                         },
+                        source: Default::default(),
                     });
                     return self.scrolled(scroll);
                 }
@@ -128,11 +129,12 @@ impl PointerBridge {
                         // 解放後も慣性で滑り続ける（フレームごとの momentum）。GPUI のマウスカーソルは解放位置に移動する。
                         self.momentum = Some((t.start, t.velocity));
                         self.sent = Some(at(pos));
-                        return self.scrolled(PlatformInput::ScrollWheel(ScrollWheelEvent {
+                        return self.scrolled(PlatformInput::Scroll(ScrollEvent {
                             position: t.start,
                             delta: ScrollDelta::Pixels(Point::default()),
                             modifiers: Default::default(),
                             touch_phase: TouchPhase::Ended,
+                            source: Default::default(),
                         }));
                     }
                     // タップ: 押下→解放のシーケンスを送出する。
@@ -146,11 +148,12 @@ impl PointerBridge {
                     let swiped = t.swiping.then_some(t.start);
                     self.touch = None;
                     if let Some(position) = swiped {
-                        let mut out = vec![PlatformInput::ScrollWheel(ScrollWheelEvent {
+                        let mut out = vec![PlatformInput::Scroll(ScrollEvent {
                             position,
                             delta: ScrollDelta::Pixels(Point::default()),
                             modifiers: Default::default(),
                             touch_phase: TouchPhase::Ended,
+                            source: Default::default(),
                         })];
                         out.extend(self.mouse(ev));
                         return out;
@@ -213,12 +216,13 @@ impl PointerBridge {
             self.momentum = None;
             return Vec::new();
         }
-        let scroll = PlatformInput::ScrollWheel(ScrollWheelEvent {
+        let scroll = PlatformInput::Scroll(ScrollEvent {
             position: *position,
             delta: ScrollDelta::Pixels(*v),
             modifiers: Default::default(),
             // 指を離した後の惰性スクロール（指のスライド操作そのものではない）。
             touch_phase: TouchPhase::Ended,
+            source: Default::default(),
         });
         self.scrolled(scroll)
     }
@@ -324,11 +328,12 @@ impl PointerBridge {
             }
             PointerEvent::Scroll { pos, delta } => {
                 self.pos = at(pos);
-                PlatformInput::ScrollWheel(ScrollWheelEvent {
+                PlatformInput::Scroll(ScrollEvent {
                     position: self.pos,
                     delta: ScrollDelta::Lines(Point::new(delta.x, delta.y)),
                     modifiers: Default::default(),
                     touch_phase: Default::default(),
+                    source: Default::default(),
                 })
             }
             PointerEvent::Leave => {

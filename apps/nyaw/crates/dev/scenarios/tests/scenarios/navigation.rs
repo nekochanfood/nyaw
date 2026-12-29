@@ -193,8 +193,8 @@ fn settings_popover_is_a_panel_over_the_dimmed_settings(cx: &mut TestAppContext)
     assert!(tint(&kit) < 1.0, "the settings are dimmed");
     // Its card ends at the right edge of the row and starts right below it.
     let at = settings.pose.inverse().transform_point(panel.pose.position);
-    let width = f32::from(nav.right());
-    let height = f32::from(nav.bottom());
+    let width = f32::from(nav.right()) + design::PANEL_MARGIN;
+    let height = f32::from(nav.bottom()) + design::PANEL_MARGIN;
     let px = width / settings.size.x;
     let (size, margin) = (panel.size * px, design::PANEL_MARGIN);
     let right = width / 2.0 + at.x * px + size.x / 2.0 - margin;

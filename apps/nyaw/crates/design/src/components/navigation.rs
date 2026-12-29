@@ -20,7 +20,7 @@ use std::{rc::Rc, time::Instant};
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, ElementId, IntoElement, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce, ScrollDelta,
-    ScrollWheelEvent, TouchPhase, Window, canvas, div, prelude::*, px, rgba,
+    ScrollEvent, TouchPhase, Window, canvas, div, prelude::*, px, rgba,
 };
 
 use super::keep_drawing;
@@ -281,7 +281,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                 let back = on_back.clone();
                 // スワイプの継続中は画面を動かすだけなので、子要素は再描画しない（[`super::layer`]）。
                 let view = window.current_view();
-                window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+                window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                     let ScrollDelta::Pixels(d) = e.delta else {
                         return;
                     };

@@ -121,7 +121,7 @@ pub fn main() {
                             if last.is_none() && scroll != 0.0 {
                                 window.draw(cx).clear(cx);
                                 let center = gpui::px(res.0 as f32 / 2.0);
-                                let wheel = gpui::ScrollWheelEvent {
+                                let wheel = gpui::ScrollEvent {
                                     position: gpui::point(center, center),
                                     delta: gpui::ScrollDelta::Pixels(gpui::point(
                                         gpui::px(0.0),
@@ -129,7 +129,7 @@ pub fn main() {
                                     )),
                                     ..Default::default()
                                 };
-                                window.dispatch_event(gpui::PlatformInput::ScrollWheel(wheel), cx);
+                                window.dispatch_event(gpui::PlatformInput::Scroll(wheel), cx);
                             }
                             window.refresh();
                             capture(window, cx)

@@ -71,9 +71,9 @@ pub fn read_back(window: &mut Window) -> gpui::Result<Option<Frame>> {
             rgba: img.into_raw(),
         })),
         #[cfg(windows)]
-        Err(e) if e.is::<gpui_windows::ReadbackPending>() => Ok(None),
+        Err(e) if e.is::<gpui_platform_windows::ReadbackPending>() => Ok(None),
         #[cfg(target_os = "linux")]
-        Err(e) if e.is::<gpui_wgpu::ReadbackPending>() => Ok(None),
+        Err(e) if e.is::<gpui_renderer_wgpu::ReadbackPending>() => Ok(None),
         Err(e) => Err(e),
     }
 }
@@ -83,7 +83,7 @@ pub fn read_back(window: &mut Window) -> gpui::Result<Option<Frame>> {
 pub fn share(window: &mut Window, gpu: vr::GpuId) -> gpui::Result<vr::ExternalImage> {
     #[cfg(windows)]
     {
-        let frame = gpui_windows::share_frame(gpu, || window.render_to_image())?;
+        let frame = gpui_platform_windows::share_frame(gpu, || window.render_to_image())?;
         let lease = frame.lease;
         vr::ExternalImage::new(
             frame.width,
@@ -123,7 +123,7 @@ pub fn take_unread(window: &Window) -> bool {
 /// 前の [`read_back`] でキューイングしたリードバックを、再描画せずに受け取る。キューイングされていなければ `None`。
 pub fn collect(window: &mut Window) -> Option<Frame> {
     #[cfg(windows)]
-    let img = gpui_windows::collect_readback(|| window.render_to_image());
+    let img = gpui_platform_windows::collect_readback(|| window.render_to_image());
     #[cfg(target_os = "linux")]
     let img = linux::collect_readback(|| window.render_to_image());
     img.ok().map(|img| Frame {
@@ -155,7 +155,7 @@ pub fn open_window<V: Render>(
     // OS の最小幅に小さな描画先が拡張されないよう枠を除去する。
     options.kind = gpui::WindowKind::PopUp;
     options.window_min_size = Some(size(px(1.), px(1.)));
-    let window = cx.open_window(options, build)?;
+    let window = cx.open_window_sync(options, build)?;
     cx.update_window(window.into(), |_, window, cx| {
         set_render_lod(window, cx, resolution, 0)
     })?;

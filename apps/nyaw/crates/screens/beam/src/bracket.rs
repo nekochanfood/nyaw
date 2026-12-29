@@ -4,10 +4,9 @@
 
 use design::{BRACKET_LINE_PX, Theme, radius};
 use gpui::{
-    Bounds, Canvas, PathBuilder, PathStyle, Pixels, Point, StrokeOptions, Window, canvas, point,
-    px, rgba,
+    Bounds, Canvas, LineCap, PathBuilder, PathStyle, Pixels, Point, StrokeOptions, Window, canvas,
+    point, px, rgba,
 };
-use lyon::tessellation::LineCap;
 
 /// 角の丸みから辺に沿って伸ばす線の長さ（px）。短辺の直線部分の [`ARM_MAX`] 以下に制限する（隣の角の線と接続しないようにする）。
 pub const ARM_PX: f32 = 40.0;
@@ -67,9 +66,11 @@ fn paint(bounds: Bounds<Pixels>, corners: &[Corner], color: u32, window: &mut Wi
     let r = (radius::XL - half).clamp(0.0, w.min(h) / 2.0);
     let edges = Perimeter { x0, y0, w, h, r };
     let (starts, len) = edges.brackets();
-    let style = StrokeOptions::default()
-        .with_line_width(BRACKET_LINE_PX)
-        .with_line_cap(LineCap::Round);
+    let style = StrokeOptions {
+        line_width: BRACKET_LINE_PX,
+        line_cap: LineCap::Round,
+        ..StrokeOptions::default()
+    };
     for &corner in corners {
         let start = starts[corner as usize];
         let steps = (len / 4.0).ceil().max(1.0) as usize;

@@ -27,9 +27,9 @@ use std::time::{Instant, SystemTime};
 use design::components::{self, Variant};
 use design::{Mode, Theme, font_size, radius, spacing};
 use gpui::{
-    App, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, ScrollDelta,
-    ScrollHandle, ScrollWheelEvent, SharedString, Stateful, WeakEntity, Window, anchored, deferred,
-    div, hsla, prelude::*, px, relative, rgb, rgba,
+    App, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, ScrollDelta, ScrollEvent,
+    ScrollHandle, SharedString, Stateful, WeakEntity, Window, anchored, deferred, div, hsla,
+    prelude::*, px, relative, rgb, rgba,
 };
 use kernel::vr::{Device, Hand, Pose, Quat, Vec2, Vec3};
 use kernel::{PanelCommand, PanelId, Request, Setting};

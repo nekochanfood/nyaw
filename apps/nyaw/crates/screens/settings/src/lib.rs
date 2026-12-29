@@ -951,7 +951,7 @@ mod tests {
         assert_eq!(view.top(), heading.top() + px(HEADER_SOLID - spacing::MD));
         assert_eq!(row.top(), heading.bottom() + px(spacing::LG), "at the top");
 
-        cx.simulate_event(gpui::ScrollWheelEvent {
+        cx.simulate_event(gpui::ScrollEvent {
             position: view.center(),
             delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(-60.0))),
             ..Default::default()
@@ -997,7 +997,7 @@ mod tests {
                 f32::from(cx.debug_bounds(first).unwrap().top() - closed)
             };
             let wheel = |cx: &mut gpui::VisualTestContext, at, dy: f32| {
-                cx.simulate_event(gpui::ScrollWheelEvent {
+                cx.simulate_event(gpui::ScrollEvent {
                     position: at,
                     delta: gpui::ScrollDelta::Pixels(point(px(0.0), px(dy))),
                     ..Default::default()

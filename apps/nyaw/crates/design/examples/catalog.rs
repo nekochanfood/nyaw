@@ -8,7 +8,7 @@ fn main() {
         cx.set_global(design::Motion::default());
         design::font::install(cx);
         design::corner::install();
-        cx.open_window(WindowOptions::default(), |_, cx| {
+        cx.open_window_sync(WindowOptions::default(), |_, cx| {
             cx.new(|_| Catalog::default())
         })
         .expect("open window");
