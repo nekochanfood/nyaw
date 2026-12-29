@@ -89,7 +89,8 @@ fn normal_launch_after_exit_uses_the_new_executable() {
     for tar in [false, true] {
         let dir = temp(if tar { "live-tar" } else { "live-appimage" });
         let exe = dir.join("app");
-        fs::copy("/bin/sh", &exe).unwrap();
+        // 並列テストの fork が書き込み中のファイルを引き継がないよう、別プロセスでコピーする。
+        run(Command::new("cp").arg("/bin/sh").arg(&exe)).unwrap();
         let mut old = Command::new(&exe).stdin(Stdio::piped()).spawn().unwrap();
         if tar {
             let source = dir.join("bundle");
