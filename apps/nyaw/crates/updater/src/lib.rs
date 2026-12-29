@@ -1,9 +1,9 @@
-//! アプリの更新。GitHub のリリースから現在より新しいビルドを検出して通知し、ユーザーが選択するとダウンロードしてインストールする
-//! （自動インストールは行わない）。新旧はバージョン文字列（CalVer。書式は不定）ではなく、ビルド番号で比較する（`AGENT.md`）。
+//! アプリの更新。GitHub のリリースから現在より新しいビルドを検出して通知し、既定では自動でダウンロードして適用する。再起動はユーザーの操作を待つ。
+//! 新旧はバージョン文字列（CalVer。書式は不定）ではなく、ビルド番号で比較する（`AGENT.md`）。
 //! 推奨リリースは設定のチャンネル（`update_channel`。安定版はプレリリースを除外）で決定する。
 //! 通信・ダウンロード・インストーラーの起動は `update` サブシステムが行い、このクレートは更新の状態と画面からの操作だけを持つ。
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
@@ -13,6 +13,8 @@ use preferences::UpdateChannel;
 use ui::PanelControl;
 
 pub use update::{Feed, Installer, Release, start_installer};
+#[cfg(windows)]
+pub use update::{cleanup, redirect};
 
 // `VERSION`（表示用バージョン。`2026.0.1-beta.1` など）と `BUILD`（ビルド番号 = HEAD までのコミット数）。build.rs が生成する。
 include!(concat!(env!("OUT_DIR"), "/version.rs"));
@@ -40,7 +42,8 @@ pub struct Updater {
     /// `None` であれば更新を確認しない（配布物から起動していないビルド）。
     pub feed: Option<Feed>,
     pub dir: PathBuf,
-    pub launch: fn(&Path, &Installer) -> Result<(), String>,
+    pub launch: update::Apply,
+    pub downloaded: Option<(Installer, PathBuf)>,
     /// 最後に確認したリリース一覧（チャンネル不問）。推奨リリースは [`latest`] が現在のチャンネルで選択するため、
     /// チャンネルを切り替えると再確認なしで即座に反映される。
     pub found: Vec<Release>,
@@ -70,7 +73,8 @@ impl Default for Updater {
             build: BUILD,
             feed: Feed::installed(),
             dir,
-            launch: update::run_installer,
+            launch: update::apply,
+            downloaded: None,
             found: Vec::new(),
             step: Step::Idle,
             checked: false,
@@ -93,8 +97,8 @@ pub enum Step {
     Downloading(Arc<AtomicU64>),
     /// ダウンロードしたファイルの適用中。Linux のパッケージは、認証とインストールの完了を待つ。
     Applying,
-    /// 適用済み（アプリは直後に終了し、更新後の版が起動する）。
-    Installing,
+    Ready(PathBuf),
+    Restarting,
 }
 
 /// 現在の状態（未初期化であれば既定値）。
@@ -109,6 +113,9 @@ pub fn state(cx: &mut App) -> &Updater {
 /// 現在のチャンネル（設定の `update_channel`）で推奨する新しいリリース（最新版であれば `None`）。
 pub fn latest(cx: &App) -> Option<Release> {
     let u = cx.try_global::<Updater>()?;
+    if matches!(u.step, Step::Applying | Step::Ready(_) | Step::Restarting) {
+        return u.found.first().cloned();
+    }
     newest(&u.found, u.build, preferences::get(cx).update_channel)
 }
 
@@ -119,6 +126,9 @@ pub fn available(cx: &App) -> bool {
 
 /// 新しいリリースの有無を確認する（別スレッド）。処理中であれば何もしない。
 pub fn check_now(cx: &mut App) {
+    if simulating(cx) {
+        return;
+    }
     let u = cx.default_global::<Updater>();
     if !matches!(u.step, Step::Idle) {
         return;
@@ -171,6 +181,7 @@ pub fn check_now(cx: &mut App) {
                         ),
                         None => logger::info!("up to date", build = build),
                     }
+                    auto_update(cx);
                 }
                 Err(e) => {
                     logger::warn!("cannot check for updates", error = e);
@@ -182,68 +193,150 @@ pub fn check_now(cx: &mut App) {
     .detach();
 }
 
-/// 検出済みリリースをダウンロードし、インストーラーを実行してアプリを終了する（インストーラーがファイルを入れ替えて再起動する）。
-/// ユーザーの操作時のみ呼び出す。処理中であれば何もしない。
-pub fn install(cx: &mut App) {
-    let Some(release) = latest(cx) else {
+pub fn auto_update(cx: &mut App) {
+    if !preferences::get(cx).auto_download {
         return;
-    };
+    }
+    let Some(release) = latest(cx) else { return };
+    if !downloaded(cx) {
+        download(cx);
+    } else if cx.global::<Updater>().incomplete_attempt != Some(release.build) {
+        // 前回中断したビルドは自動で繰り返さず、手動での再試行を待つ。
+        install(cx);
+    }
+}
+
+pub fn downloaded(cx: &App) -> bool {
+    latest(cx).is_some_and(|r| {
+        cx.global::<Updater>()
+            .downloaded
+            .as_ref()
+            .is_some_and(|(i, _)| i == &r.installer)
+    })
+}
+
+pub fn download(cx: &mut App) {
+    let Some(release) = latest(cx) else { return };
     let u = cx.default_global::<Updater>();
     if !matches!(u.step, Step::Idle) {
         return;
     }
     let progress = Arc::new(AtomicU64::new(0));
     u.step = Step::Downloading(progress.clone());
+    if u.incomplete_attempt.is_none() {
+        u.error = None;
+    }
+    if simulating(cx) {
+        simulation::download(release.installer, progress, cx);
+        return;
+    }
+    let dir = cx.global::<Updater>().dir.clone();
+    let installer = release.installer.clone();
+    let task = cx
+        .background_executor()
+        .spawn(async move { update::download(&release, &dir, &progress) });
+    cx.spawn(async move |cx| {
+        let result = task.await;
+        cx.update(|cx| {
+            let u = cx.default_global::<Updater>();
+            u.step = Step::Idle;
+            match result {
+                Ok(path) => {
+                    u.downloaded = Some((installer, path));
+                    auto_update(cx);
+                }
+                Err(_) if latest(cx).is_some_and(|r| r.installer != installer) => auto_update(cx),
+                Err(e) => cx.global_mut::<Updater>().error = Some(e),
+            }
+        })
+    })
+    .detach();
+}
+
+pub fn install(cx: &mut App) {
+    let Some(release) = latest(cx) else { return };
+    if !downloaded(cx) {
+        return;
+    }
+    let u = cx.default_global::<Updater>();
+    if !matches!(u.step, Step::Idle) {
+        return;
+    }
+    let Some((_, path)) = u.downloaded.clone() else {
+        return;
+    };
+    let (dir, launch) = (u.dir.clone(), u.launch);
+    let found = std::mem::replace(&mut u.found, vec![release.clone()]);
+    u.step = Step::Applying;
     u.error = None;
     u.incomplete_attempt = None;
-    let (dir, launch) = (u.dir.clone(), u.launch);
-    let attempt_build = release.build;
-    logger::info!(
-        "downloading update",
-        version = release.version,
-        url = release.installer.url
-    );
-    let installer = release.installer.clone();
-    let download_dir = dir.clone();
-    let download = cx
+    if simulating(cx) {
+        simulation::apply(cx);
+        return;
+    }
+    let task = cx
         .background_executor()
-        .spawn(async move { update::download(&release, &download_dir, &progress) });
+        .spawn(async move { update::install(&path, &release, &dir, launch) });
     cx.spawn(async move |cx| {
-        let result = match download.await {
-            Ok(path) => {
-                cx.update(|cx| cx.default_global::<Updater>().step = Step::Applying);
-                // 記録・起動・失敗時の記録削除はバックグラウンドで行う（フレームループをファイル I/O で止めない）。
-                // 起動してアプリが終了すると記録は残り、次回起動時に完了していないことが分かる。
-                // 記録できない場合は起動せず、その場で失敗にする（記録なしでは完了を検出できない）。
-                cx.background_executor()
-                    .spawn(async move {
-                        update::remove_attempt(&dir);
-                        update::record_attempt(&dir, attempt_build)
-                            .map_err(|e| format!("cannot record the update attempt: {e}"))
-                            .and_then(|()| launch(&path, &installer))
-                            .inspect_err(|_| update::remove_attempt(&dir))
-                    })
-                    .await
-            }
-            Err(e) => Err(e),
-        };
+        let result = task.await;
         cx.update(|cx| {
             let u = cx.default_global::<Updater>();
             match result {
-                Ok(()) => {
-                    logger::info!("update applied, quitting to restart");
-                    u.step = Step::Installing;
-                    cx.default_global::<PanelControl>().quit = true;
+                Ok(exe) => {
+                    u.step = Step::Ready(exe);
+                    ui::notification::update_ready(cx);
                 }
-                Err(e) => {
-                    logger::warn!("cannot update", error = e);
+                Err(error) => {
+                    u.found = found;
                     u.step = Step::Idle;
-                    u.error = Some(e);
+                    u.error = Some(match error {
+                        update::InstallError::Download(e) => {
+                            u.downloaded = None;
+                            e
+                        }
+                        update::InstallError::Apply(e) => e,
+                    });
                 }
             }
         })
     })
     .detach();
+}
+
+pub fn ready(cx: &App) -> bool {
+    cx.try_global::<Updater>()
+        .is_some_and(|u| matches!(u.step, Step::Ready(_)))
+}
+
+pub fn request_restart(panel: kernel::PanelId, window: &gpui::Window, cx: &mut App) {
+    if !ready(cx) {
+        return;
+    }
+    if simulating(cx) {
+        simulation::stop(cx);
+    } else if ui::apps::running(cx).is_empty() {
+        restart(cx);
+    } else {
+        let spec = ui::quit_dialog(window, cx, restart, |build| {
+            ui::PanelSpec::child(panel, true, build)
+        });
+        cx.default_global::<PanelControl>().spawns.push(spec);
+    }
+}
+
+fn restart(cx: &mut App) {
+    let u = cx.default_global::<Updater>();
+    let Step::Ready(exe) = &u.step else { return };
+    let args = std::env::args().skip(1).filter(|a| {
+        a != "--update" && (a.starts_with('-') || !a.to_ascii_lowercase().ends_with(".nyawplugin"))
+    });
+    match update::restart(exe, args) {
+        Ok(()) => {
+            u.step = Step::Restarting;
+            cx.default_global::<PanelControl>().quit = true;
+        }
+        Err(e) => u.error = Some(e),
+    }
 }
 
 /// 画面を起動せずに更新する（起動オプション `--update`）。推奨リリースがあればダウンロードして適用し、`relaunch` の引数で
@@ -288,6 +381,9 @@ pub fn take_reveal(cx: &mut App) -> bool {
     cx.try_global::<Updater>().is_some_and(|u| u.reveal)
         && std::mem::take(&mut cx.global_mut::<Updater>().reveal)
 }
+
+mod simulation;
+pub use simulation::{simulate, simulating};
 
 #[cfg(test)]
 mod tests;

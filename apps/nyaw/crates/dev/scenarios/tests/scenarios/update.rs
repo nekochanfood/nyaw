@@ -1,6 +1,6 @@
 //! E2E for updates on the Settings screen (`settings-update`), against a loopback "GitHub": checking finds the newer
-//! build, the page shows its version and release notes (Markdown), and only pressing the update button downloads the
-//! installer and starts it. The page opens from the general category, and opening from the dashboard's button
+//! build, the page shows its version and release notes (Markdown), the package downloads automatically,
+//! and installation leaves the app running until restart. The page opens from the general category, and opening from the dashboard's button
 //! (`updater::reveal`) lands on it. A check started elsewhere shows on the open page. The update
 //! channel decides whether pre-releases are offered.
 
@@ -87,16 +87,14 @@ fn github() -> updater::Feed {
 static LAUNCHED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Stands in for running the installer (the real one would replace this test binary).
-fn launch(path: &Path, _: &updater::Installer) -> Result<(), String> {
+fn launch(path: &Path, _: &updater::Release) -> Result<PathBuf, String> {
     *LAUNCHED.lock().unwrap() = Some(path.to_owned());
-    Ok(())
+    Ok(path.to_owned())
 }
 
-/// The running build is 650; the "GitHub" has 655. Nothing is fetched or installed until the buttons are pressed.
+/// The running build is 650; the "GitHub" has 655. The installer runs before the restart button is shown.
 #[gpui::test]
-fn check_shows_the_new_release_with_its_notes_and_installs_only_on_request(
-    cx: &mut TestAppContext,
-) {
+fn check_installs_automatically_and_shows_notes_and_restart(cx: &mut TestAppContext) {
     let feed = Some(github());
     let dir = std::env::temp_dir().join(format!("nyaw-e2e-update-{}", std::process::id()));
     let download_dir = dir.clone();
@@ -123,7 +121,7 @@ fn check_shows_the_new_release_with_its_notes_and_installs_only_on_request(
     // The newer release: its version and the update button, then the release notes rendered as Markdown.
     let (version, install, notes) = (
         kit.bounds("update-version"),
-        kit.bounds("update-install"),
+        kit.bounds("update-restart"),
         kit.bounds("update-notes"),
     );
     assert!(status.bottom() <= version.top());
@@ -147,13 +145,9 @@ fn check_shows_the_new_release_with_its_notes_and_installs_only_on_request(
         item.right() <= content.right(),
         "notes stay inside the page"
     );
-    assert_eq!(
-        *LAUNCHED.lock().unwrap(),
-        None,
-        "finding an update installs nothing"
-    );
+    assert!(kit.try_bounds("update-install").is_none());
 
-    kit.click("update-install").step().step();
+    assert_eq!(std::fs::read(dir.join(INSTALLER)).unwrap(), BODY);
     let launched = LAUNCHED
         .lock()
         .unwrap()
@@ -161,7 +155,7 @@ fn check_shows_the_new_release_with_its_notes_and_installs_only_on_request(
         .expect("the installer was started");
     assert_eq!(launched, dir.join(INSTALLER));
     assert_eq!(std::fs::read(&launched).unwrap(), BODY);
-    kit.bounds("update-installing");
+    kit.bounds("update-restart");
     let _ = std::fs::remove_dir_all(dir);
 }
 
@@ -175,6 +169,8 @@ fn a_check_started_elsewhere_shows_on_the_open_page(cx: &mut TestAppContext) {
         cx.set_global(updater::Updater {
             build: 650,
             feed,
+            launch: |path, _| Ok(path.to_owned()),
+            dir: std::env::temp_dir().join(format!("nyaw-external-check-{}", std::process::id())),
             incomplete_attempt: None,
             ..Default::default()
         });
@@ -249,22 +245,45 @@ fn opening_from_the_dashboard_button_lands_on_updates(cx: &mut TestAppContext) {
     );
 }
 
-/// Against the real GitHub, run by hand: pretending to be build `NYAW_UPDATE_FROM`, the Settings screen finds the newest
-/// release, and the update button downloads its installer and really starts it. When this test exits, the installer
-/// replaces the user's nyaw without a wizard or UAC and starts it again with `--novr`.
-/// `NYAW_UPDATE_FROM=<build> cargo test -p testkit --test scenarios -- update::real --ignored --nocapture`
+#[gpui::test]
+fn opting_out_keeps_checks_and_manual_downloads(cx: &mut TestAppContext) {
+    let dir = std::env::temp_dir().join(format!("nyaw-opt-out-{}", std::process::id()));
+    let folder = dir.clone();
+    let feed = Some(github());
+    let mut kit = scenarios::novr(cx, move |_, cx| {
+        cx.set_global(updater::Updater {
+            build: 650,
+            feed,
+            dir: folder,
+            incomplete_attempt: None,
+            launch: |_, _| panic!("manual download must not install"),
+            ..Default::default()
+        });
+        Settings::new(0)
+    });
+    kit.click("settings-update")
+        .click("setting-auto-download")
+        .step();
+    assert!(!kit.app(|cx| preferences::get(cx).auto_download));
+    kit.click("update-check").step().step();
+    kit.bounds("update-download");
+    assert!(!dir.join(INSTALLER).exists());
+    kit.click("update-download").step().step();
+    kit.bounds("update-install");
+    assert_eq!(std::fs::read(dir.join(INSTALLER)).unwrap(), BODY);
+    let _ = std::fs::remove_dir_all(dir);
+}
+
 #[gpui::test]
 #[ignore = "talks to GitHub and installs nyaw for real"]
 fn real_github_release_installs_on_request(cx: &mut TestAppContext) {
-    let from: u32 = std::env::var("NYAW_UPDATE_FROM")
-        .ok()
-        .and_then(|b| b.parse().ok())
-        .expect("NYAW_UPDATE_FROM=<build to update from>");
+    let from = std::env::var("NYAW_UPDATE_FROM").unwrap().parse().unwrap();
     let mut kit = scenarios::novr(cx, move |_, cx| {
         cx.set_global(updater::Updater {
             build: from,
-            launch: |path, installer| {
-                updater::start_installer(path, installer, ["--novr".to_owned()])
+            launch: |path, release| {
+                updater::start_installer(path, &release.installer, ["--novr".to_owned()])?;
+                Ok(path.to_owned())
             },
             ..Default::default()
         });
@@ -276,6 +295,5 @@ fn real_github_release_installs_on_request(cx: &mut TestAppContext) {
         .step();
     kit.bounds("update-version");
     kit.bounds("update-notes-0");
-    kit.click("update-install").step().step();
-    kit.bounds("update-installing");
+    kit.bounds("update-restart");
 }

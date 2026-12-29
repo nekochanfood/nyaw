@@ -1,6 +1,6 @@
 //! アップデート（一般カテゴリーの `settings-update` から開く詳細画面）: 現在バージョンと確認状態、チャンネル（安定版 / ナイトリー）、
 //! 新リリースがあればバージョン・アップデートボタン・リリースノート（Markdown）を表示する。
-//! 確認・ダウンロード・インストールは `updater` クレートに委譲する。自動インストールは行わず、ユーザー操作時のみ実行する。
+//! 確認・ダウンロード・インストールは `updater` クレートに委譲する。再起動はユーザーの操作を待つ。
 
 use std::sync::atomic::Ordering;
 
@@ -9,7 +9,7 @@ use design::{Theme, font_size, spacing};
 use gpui::{App, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgba};
 use kernel::PanelId;
 use preferences::{Preference, UpdateChannel};
-use ui::{PanelControl, PanelSpec};
+
 use updater::Step;
 
 use crate::Settings;
@@ -44,20 +44,6 @@ pub(crate) fn page(
     body(theme, s.panel, channel, window, cx)
 }
 
-/// アップデートする。適用すると nyaw は再起動するので、nyaw の中のコンポジターで他のアプリが動いていれば、先に終了
-/// ダイアログで確認し、すべて終了してから始める。
-// ponytail: ダウンロードの間に起動したアプリは、確認せずに nyaw の終了の処理（閉じるよう要求し、SIGTERM）で終わる。
-fn install(panel: PanelId, window: &mut Window, cx: &mut App) {
-    if ui::apps::running(cx).is_empty() {
-        updater::install(cx);
-        return;
-    }
-    let spec = ui::quit_dialog(window, cx, updater::install, |build| {
-        PanelSpec::child(panel, true, build)
-    });
-    cx.default_global::<PanelControl>().spawns.push(spec);
-}
-
 /// ページ本体（グループの並び）。`channel` はチャンネル選択行。
 /// 確認中・ダウンロード中は描画を継続し、完了と進捗を検出する。
 fn body(
@@ -79,6 +65,7 @@ fn body(
     let current = updater::VERSION;
     // 確認結果の表示。エラーは新リリースが存在すればインストール時のもの（下部に表示）、なければ確認時のもの。
     let (status, failed) = match (&step, &latest, &error) {
+        (Step::Ready(_), ..) => (i18n::t(cx, "update.complete"), false),
         (Step::Checking, ..) => (i18n::t(cx, "update.checking"), false),
         (_, None, Some(e)) => (i18n::tf(cx, "update.failed", &[("error", e)]), true),
         (_, Some(_), _) => (i18n::t(cx, "update.available"), false),
@@ -125,11 +112,19 @@ fn body(
                     .on_click(|_, _, cx| updater::check_now(cx)),
                 ),
         );
-    let channel = components::list(theme, [channel]);
+    let on = preferences::get(cx).auto_download;
+    let auto = components::switch_item(
+        theme,
+        "setting-auto-download",
+        &design::icons::ARROW_CIRCLE_UP,
+        i18n::t(cx, "update.auto_download"),
+        on,
+    )
+    .on_click(crate::change(Preference::AutoDownload(!on)));
+    let channel = components::list(theme, [channel, auto]);
     let Some(release) = latest else {
         return vec![summary, channel];
     };
-    // インストール操作: ボタン → ダウンロード中はプログレスリングと進捗率 → インストール実行後は再起動待ちテキスト。
     let action = match &step {
         Step::Downloading(done) => {
             let p = done.load(Ordering::Relaxed) as f32 / release.installer.size.max(1) as f32;
@@ -148,17 +143,36 @@ fn body(
         Step::Applying => div()
             .debug_selector(|| "update-applying".into())
             .child(i18n::t(cx, "update.applying")),
-        Step::Installing => div()
+        Step::Ready(_) => div().child(
+            components::button(
+                theme,
+                "update-restart",
+                i18n::t(cx, "update.restart"),
+                Variant::Primary,
+            )
+            .on_click(move |_, window, cx| updater::request_restart(panel, window, cx)),
+        ),
+        Step::Restarting => div()
             .debug_selector(|| "update-installing".into())
             .child(i18n::t(cx, "update.installing")),
-        _ => div().child(
+        Step::Checking => div(),
+        Step::Idle if !updater::downloaded(cx) => div().child(
+            components::button(
+                theme,
+                "update-download",
+                i18n::t(cx, "update.download"),
+                Variant::Primary,
+            )
+            .on_click(|_, _, cx| updater::download(cx)),
+        ),
+        Step::Idle => div().child(
             components::button(
                 theme,
                 "update-install",
                 i18n::t(cx, "update.install"),
                 Variant::Primary,
             )
-            .on_click(move |_, window, cx| install(panel, window, cx)),
+            .on_click(|_, _, cx| updater::install(cx)),
         ),
     };
     let date = release
@@ -222,11 +236,13 @@ fn body(
                     cx,
                 )),
         );
-    vec![
+    let mut rows = vec![
         summary,
         channel,
         components::group(theme, i18n::t(cx, "update.new_version"), card),
-        components::list(
+    ];
+    if !updater::simulating(cx) {
+        rows.push(components::list(
             theme,
             [components::menu_item(
                 theme,
@@ -235,6 +251,7 @@ fn body(
                 i18n::t(cx, "update.release_page"),
             )
             .on_click(move |_, window, cx| design::link::open(page.clone(), window, cx))],
-        ),
-    ]
+        ));
+    }
+    rows
 }

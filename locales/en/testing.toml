@@ -42,6 +42,9 @@ language = "Language: {language}"
 lock = "Lock"
 
 [testing.open]
+update = "Simulate update"
+stop_update = "End update test"
+update_notes = "This is a simulated update. Nothing will be installed. Select **Restart now** to end the test without restarting nyaw."
 testing = "Testing"
 transparent = "Transparent"
 moving = "Moving"

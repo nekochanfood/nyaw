@@ -110,9 +110,17 @@ impl Screen {
         // スワイプで完全に折り畳まれた通知は OS 通知センターから削除する（一覧から除去されるまで非表示）。
         for id in self.swipes.take_gone(tick) {
             self.dismissed.insert(id);
-            ui::request(Request::RemoveNotification(id), cx);
+            if cx
+                .try_global::<ui::notification::UpdateNotice>()
+                .and_then(|n| n.0.as_ref())
+                .is_some_and(|n| n.id == id)
+            {
+                cx.default_global::<ui::notification::UpdateNotice>().0 = None;
+            } else {
+                ui::request(Request::RemoveNotification(id), cx);
+            }
         }
-        let notes = cx.global::<PanelControl>().notifications.clone();
+        let notes = ui::notification::notes(cx);
         self.dismissed
             .retain(|id| notes.iter().any(|n| n.id == *id));
         let shown: Vec<Arc<Notification>> = notes
@@ -291,11 +299,12 @@ impl Screen {
         let expand = self
             .expanding
             .look(id, expanded, now, design::drive::animated(cx));
-        let open = expand
-            .open
+        let update = ui::notification::is_update(n, cx);
+        let open = (expand.open && !update)
             .then(|| self.open_app_button(theme, n, cx))
             .flatten();
         let note = n.clone();
+        let panel = self.panel;
         let detail = Detail {
             expand,
             stamp: Some(stamp(cx, n.arrived, i18n::now())),
@@ -307,7 +316,15 @@ impl Screen {
             n,
             image,
             detail,
-            move |action, window, cx| ui::notification::open(&note, action, window, cx),
+            move |action, window, cx| {
+                if update {
+                    if action == Some(0) {
+                        updater::request_restart(panel, window, cx);
+                    }
+                } else {
+                    ui::notification::open(&note, action, window, cx);
+                }
+            },
         );
         let look: Look = self.swipes.look(id, now);
         let natural = self

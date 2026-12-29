@@ -13,6 +13,15 @@ use preferences::Preferences;
 fn main() -> ExitCode {
     // 保存先やランタイムへの登録に使うため、ほかの処理より先に指定する。
     os::set_app(identity::NYAW);
+    #[cfg(windows)]
+    match updater::redirect(updater::BUILD) {
+        Ok(true) => return ExitCode::SUCCESS,
+        Ok(false) => {}
+        Err(e) => {
+            os::error_dialog(identity::NYAW.name, &e);
+            return ExitCode::FAILURE;
+        }
+    }
     // 設定から、管理者として再起動されたとき。登録だけをして終わる。
     let args: Vec<String> = std::env::args().skip(1).collect();
     match kernel::subsystems::ime::desktop::run_registration(&args) {
@@ -83,6 +92,8 @@ fn main() -> ExitCode {
     if let Some(on) = args.steamvr_autostart {
         return steamvr_autostart(kernel, on);
     }
+    #[cfg(windows)]
+    updater::cleanup();
     plugins::set_dev_dirs(args.plugins.clone());
     let saved = Preferences::load(kernel.app_config());
     // ダッシュボードのデバッグボタンで開く画面は Testing、設定ボタンで開く画面は Testing の設定画面（内容はプレースホルダー）。

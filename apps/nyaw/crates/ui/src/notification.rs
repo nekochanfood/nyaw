@@ -34,6 +34,46 @@ pub struct Center {
 
 impl gpui::Global for Center {}
 
+#[derive(Default)]
+pub struct UpdateNotice(pub Option<Arc<Notification>>);
+impl gpui::Global for UpdateNotice {}
+
+pub fn update_ready(cx: &mut App) {
+    use kernel::subsystems::notifications as n;
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(u32::MAX);
+    let note = Notification {
+        id: NEXT.fetch_sub(1, std::sync::atomic::Ordering::Relaxed),
+        app: n::App {
+            id: "nyaw".into(),
+            name: "nyaw".into(),
+            icon: None,
+        },
+        title: i18n::t(cx, "update.complete").to_string(),
+        body: i18n::t(cx, "update.restart_hint").to_string(),
+        arrived: std::time::SystemTime::now(),
+        url: None,
+        actions: vec![n::Action {
+            label: i18n::t(cx, "update.restart").to_string(),
+            url: None,
+        }],
+    };
+    cx.set_global(UpdateNotice(Some(Arc::new(note))));
+}
+
+pub fn is_update(note: &Notification, cx: &App) -> bool {
+    cx.try_global::<UpdateNotice>()
+        .and_then(|n| n.0.as_deref())
+        .is_some_and(|n| std::ptr::eq(n, note))
+}
+
+pub fn notes(cx: &App) -> Arc<[Arc<Notification>]> {
+    let notes = &cx.global::<crate::PanelControl>().notifications;
+    match cx.try_global::<UpdateNotice>().and_then(|n| n.0.as_ref()) {
+        Some(note) => notes.iter().chain([note]).cloned().collect(),
+        None => notes.clone(),
+    }
+}
+
 /// 既読通知の集合（GPUI グローバル）。通知センターの一覧に表示されたもの、またはトーストで押下されたもの。
 /// トーストは未読のみ表示し、バーの件数表示も未読数を使用する。
 // ponytail: 消去済み通知の ID も残存する（u32 が漸増するのみ）。長時間稼働で問題になれば一覧から除外された ID を除去する。

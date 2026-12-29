@@ -111,10 +111,24 @@ impl Dashboard {
             }
         })
         .detach();
-        // 新規リリースの有無は起動時と、常駐して開いたままでも検知できるよう定期的に確認する（あればバーにボタンを表示。
-        // インストールはユーザーの明示的な操作のみ）。開発ビルドとテストでは確認しない（設定から手動で実行可能）。
+        // 新規リリースの有無は起動時と、常駐して開いたままでも検知できるよう定期的に確認する（あればバーにボタンを表示）。
+        // 開発ビルドとテストでは確認しない（設定から手動で実行可能）。
         cx.observe_global::<updater::Updater>(|this, cx| ui::notify(this.panel, cx))
             .detach();
+        let mut previous = (
+            preferences::get(cx).update_channel,
+            preferences::get(cx).auto_download,
+        );
+        cx.observe_global::<preferences::State>(move |this, cx| {
+            let p = preferences::get(cx);
+            let next = (p.update_channel, p.auto_download);
+            if next != previous {
+                previous = next;
+                updater::auto_update(cx);
+                ui::notify(this.panel, cx);
+            }
+        })
+        .detach();
         if !cfg!(debug_assertions) {
             cx.spawn(async move |this, cx| {
                 while this.update(cx, |_, cx| updater::check_now(cx)).is_ok() {
@@ -1111,6 +1125,55 @@ pub(crate) fn plugin_button_id(key: &str) -> SharedString {
     format!("dashboard-plugin-{key}").into()
 }
 
+pub(crate) fn update_action(cx: &App) -> (&'static design::Icon, SharedString) {
+    if updater::ready(cx) {
+        (&icons::ARROWS_CLOCKWISE, i18n::t(cx, "update.restart"))
+    } else {
+        (&icons::ARROW_CIRCLE_UP, i18n::t(cx, "dashboard.update"))
+    }
+}
+
+pub(crate) fn update_button(
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut App,
+) -> components::Button {
+    let (icon, label) = update_action(cx);
+    let progress = cx.try_global::<updater::Updater>().and_then(|u| {
+        if let updater::Step::Downloading(bytes) = &u.step {
+            Some(
+                bytes.load(std::sync::atomic::Ordering::Relaxed) as f32
+                    / updater::latest(cx)?.installer.size.max(1) as f32,
+            )
+        } else {
+            None
+        }
+    });
+    let button = components::icon_button(
+        theme,
+        "dashboard-update",
+        icon,
+        label,
+        if progress.is_some() {
+            Variant::Default
+        } else {
+            Variant::Primary
+        },
+    );
+    if let Some(p) = progress {
+        components::keep_drawing(window, cx);
+        button.child(
+            div()
+                .debug_selector(|| "update-edge".into())
+                .absolute()
+                .inset_0()
+                .child(components::button_progress(theme, 3.0, p)),
+        )
+    } else {
+        button
+    }
+}
+
 /// ダッシュボードで開いたミラーリング。
 #[derive(Clone)]
 pub(crate) struct Stream {
@@ -1314,9 +1377,7 @@ impl Render for Dashboard {
             }
         };
         // 時刻の横に未読通知の件数を表示する（一覧はクイック設定。開くと既読になる）。0件なら非表示。
-        let count = cx
-            .global::<PanelControl>()
-            .notifications
+        let count = ui::notification::notes(cx)
             .iter()
             .filter(|n| !ui::notification::is_read(n.id, cx))
             .count();
@@ -1426,14 +1487,9 @@ impl Render for Dashboard {
         let update_button = slide_in(
             t,
             components::BUTTON_HEIGHT,
-            components::icon_button(
-                &theme,
-                update_key.clone(),
-                &icons::ARROW_CIRCLE_UP,
-                i18n::t(cx, "dashboard.update"),
-                Variant::Primary,
-            )
-            .on_click(cx.listener(|this, _, _, cx| this.open_update(cx))),
+            update_button(&theme, window, cx).on_click(
+                cx.listener(|this, _, window, cx| this.act(Act::Update, this.panel, window, cx)),
+            ),
         );
         let menu_t = enter.progress(&"dashboard-menu".into(), 0, now_at);
         let quick_t = enter.progress(&"dashboard-quick-settings".into(), 1, now_at);

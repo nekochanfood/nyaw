@@ -184,3 +184,45 @@ fn plugins_are_listed_and_open_next_to_the_panel(cx: &mut TestAppContext) {
     let spawns = cx.update(|_, cx| cx.global::<PanelControl>().spawns.len());
     assert_eq!(spawns, 1);
 }
+
+#[gpui::test]
+fn update_simulation_applies_automatically_and_never_quits(cx: &mut TestAppContext) {
+    use std::time::Duration;
+    let (_, cx) = cx.add_window_view(|_, _| Testing::default());
+    cx.run_until_parked();
+    let click = |cx: &mut gpui::VisualTestContext| {
+        let at = cx.debug_bounds("update-test").unwrap().center();
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+    };
+    click(cx);
+    cx.update(|_, cx| {
+        assert!(matches!(
+            updater::state(cx).step,
+            updater::Step::Downloading(_)
+        ))
+    });
+    click(cx);
+    cx.update(|_, cx| assert!(!updater::simulating(cx)));
+    click(cx);
+    for _ in 0..100 {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    cx.update(|_, cx| {
+        assert!(updater::downloaded(cx));
+        assert!(!updater::ready(cx));
+        assert!(matches!(updater::state(cx).step, updater::Step::Applying));
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    cx.update(|window, cx| {
+        assert!(updater::ready(cx));
+        assert!(cx.global::<ui::notification::UpdateNotice>().0.is_some());
+        updater::request_restart(0, window, cx);
+        assert!(!updater::simulating(cx));
+        assert!(cx.global::<ui::notification::UpdateNotice>().0.is_none());
+        assert!(!cx.default_global::<PanelControl>().quit);
+    });
+}

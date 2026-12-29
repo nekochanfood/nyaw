@@ -6931,6 +6931,7 @@ dependencies = [
  "preferences",
  "settings",
  "ui",
+ "updater",
  "zip",
 ]
 
@@ -7098,6 +7099,7 @@ dependencies = [
  "logger",
  "preferences",
  "ui",
+ "updater",
 ]
 
 [[package]]

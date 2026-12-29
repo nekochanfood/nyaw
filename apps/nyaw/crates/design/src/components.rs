@@ -722,6 +722,35 @@ pub use crate::drive::keep_drawing;
 /// プログレスリング: 一辺 `size` px・太さ `stroke` px の円弧。溝（`groove`）の上に、上から時計回りに `progress`（0〜1）
 /// 分だけアクセント色で描画する。コンテンツ（残り時間等）は呼び出し側が `relative` の親で重ねる。
 pub fn progress_ring(theme: &Theme, size: f32, stroke: f32, progress: f32) -> impl IntoElement {
+    progress_outline(theme, size, stroke, progress, 2.0)
+}
+
+/// アイコンボタンの輪郭に沿って進捗を表示する。
+pub fn button_progress(theme: &Theme, stroke: f32, progress: f32) -> impl IntoElement {
+    let n = if crate::corner::ENABLED {
+        crate::corner::SUPERELLIPSE.exp2()
+    } else {
+        2.0
+    };
+    progress_outline(theme, BUTTON_HEIGHT, stroke, progress, n)
+}
+
+fn outline_point(angle: f32, n: f32) -> (f32, f32) {
+    let (y, x) = angle.sin_cos();
+    if n == 2.0 {
+        return (x, y);
+    }
+    let scale = (x.abs().powf(n) + y.abs().powf(n)).powf(-1.0 / n);
+    (x * scale, y * scale)
+}
+
+fn progress_outline(
+    theme: &Theme,
+    size: f32,
+    stroke: f32,
+    progress: f32,
+    n: f32,
+) -> impl IntoElement {
     let (track, fill) = (theme.groove, theme.accent_solid);
     let progress = if progress.is_finite() {
         progress.clamp(0.0, 1.0)
@@ -740,7 +769,8 @@ pub fn progress_ring(theme: &Theme, size: f32, stroke: f32, progress: f32) -> im
                 for i in 0..=steps {
                     let a = to * i as f32 / steps as f32 * std::f32::consts::TAU
                         - std::f32::consts::FRAC_PI_2;
-                    let p = point(center.x + r * a.cos(), center.y + r * a.sin());
+                    let (x, y) = outline_point(a, n);
+                    let p = point(center.x + r * x, center.y + r * y);
                     if i == 0 {
                         path.move_to(p)
                     } else {
@@ -2343,6 +2373,18 @@ pub fn surface(theme: &Theme) -> Div {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn button_outline_follows_the_superellipse() {
+        let n = crate::corner::SUPERELLIPSE.exp2();
+        for i in 0..=96 {
+            let a = std::f32::consts::TAU * i as f32 / 96.0;
+            let (x, y) = outline_point(a, n);
+            assert!((x.abs().powf(n) + y.abs().powf(n) - 1.0).abs() < 1e-5);
+            let (x, y) = outline_point(a, 2.0);
+            assert!((x * x + y * y - 1.0).abs() < 1e-5);
+        }
+    }
+
     use super::*;
     use std::time::Duration;
 

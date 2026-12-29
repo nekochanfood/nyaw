@@ -356,6 +356,11 @@ pub fn download(release: &Release, dir: &Path, progress: &AtomicU64) -> Result<P
     if Package::of(&installer.name).is_none() || installer.size > MAX_INSTALLER {
         return Err(format!("refusing to download {}", installer.name));
     }
+    let cached = dir.join(&installer.name);
+    if verify(&cached, installer).is_ok() {
+        progress.store(installer.size, Ordering::Relaxed);
+        return Ok(cached);
+    }
     let mut response = agent(DOWNLOAD_TIMEOUT)
         .get(&installer.url)
         .call()
@@ -364,32 +369,12 @@ pub fn download(release: &Release, dir: &Path, progress: &AtomicU64) -> Result<P
     let path = dir.join(&installer.name);
     let result = (|| {
         let mut file = fs::File::create(&path).map_err(err)?;
-        let mut reader = response.body_mut().as_reader().take(installer.size + 1);
-        let (mut hash, mut buf, mut total) = (Sha256::new(), vec![0; 64 << 10], 0u64);
-        loop {
-            let n = reader.read(&mut buf).map_err(err)?;
-            if n == 0 {
-                break;
-            }
-            hash.update(&buf[..n]);
-            file.write_all(&buf[..n]).map_err(err)?;
-            total += n as u64;
-            progress.store(total, Ordering::Relaxed);
-        }
-        if total != installer.size {
-            return Err(format!(
-                "downloaded {total} bytes, expected {}",
-                installer.size
-            ));
-        }
-        let digest: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
-        let want = &installer.sha256;
-        if want.is_empty() || !want.eq_ignore_ascii_case(&digest) {
-            return Err(format!(
-                "the installer does not match sha256 {want:?} (got {digest})"
-            ));
-        }
-        Ok(())
+        verified_copy(
+            response.body_mut().as_reader(),
+            &mut file,
+            installer,
+            progress,
+        )
     })();
     match result {
         Ok(()) => Ok(path),
@@ -398,6 +383,52 @@ pub fn download(release: &Release, dir: &Path, progress: &AtomicU64) -> Result<P
             Err(e)
         }
     }
+}
+
+/// 保存後の差し替えや破損を検出する。
+fn verify(path: &Path, installer: &Installer) -> Result<(), String> {
+    if installer.size > MAX_INSTALLER
+        || Package::of(&installer.name).is_none()
+        || path.file_name() != Some(installer.name.as_ref())
+    {
+        return Err("invalid installer".into());
+    }
+    let file = fs::File::open(path).map_err(err)?;
+    verified_copy(file, std::io::sink(), installer, &AtomicU64::new(0))
+}
+
+fn verified_copy(
+    reader: impl Read,
+    mut file: impl Write,
+    installer: &Installer,
+    progress: &AtomicU64,
+) -> Result<(), String> {
+    let mut reader = reader.take(installer.size + 1);
+    let (mut hash, mut buf, mut total) = (Sha256::new(), vec![0; 64 << 10], 0u64);
+    loop {
+        let n = reader.read(&mut buf).map_err(err)?;
+        if n == 0 {
+            break;
+        }
+        hash.update(&buf[..n]);
+        file.write_all(&buf[..n]).map_err(err)?;
+        total += n as u64;
+        progress.store(total, Ordering::Relaxed);
+    }
+    if total != installer.size {
+        return Err(format!(
+            "downloaded {total} bytes, expected {}",
+            installer.size
+        ));
+    }
+    let digest: String = hash.finalize().iter().map(|b| format!("{b:02x}")).collect();
+    let want = &installer.sha256;
+    if want.is_empty() || !want.eq_ignore_ascii_case(&digest) {
+        return Err(format!(
+            "the installer does not match sha256 {want:?} (got {digest})"
+        ));
+    }
+    Ok(())
 }
 
 /// インストーラーに渡す引数: ウィザードもメッセージも表示せずにインストールし（ユーザー単位のため UAC も不要）、`pid` のプロセス
@@ -461,6 +492,69 @@ pub fn start_installer(
     }
     #[cfg(not(target_os = "linux"))]
     Err(format!("{} cannot be installed on this OS", installer.name))
+}
+
+#[cfg(windows)]
+use os::side_by_side;
+#[cfg(windows)]
+mod windows;
+
+#[cfg(windows)]
+/// 設定やログを開く前に呼ぶ。新版を起動した場合は true を返すので呼び出し元は終了する。
+pub fn redirect(build: u32) -> Result<bool, String> {
+    windows::redirect(&std::env::current_exe().map_err(err)?, build).map_err(err)
+}
+
+/// 新版が起動した後に、以前のビルドのうち使用中でないものを削除する。
+#[cfg(windows)]
+pub fn cleanup() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = windows::cleanup(&exe);
+    }
+}
+
+#[derive(Debug)]
+pub enum InstallError {
+    Download(String),
+    Apply(String),
+}
+
+pub type Apply = fn(&Path, &Release) -> Result<PathBuf, String>;
+
+/// ダウンロード済みのファイルを再検証してから適用し、次回起動時に確認するビルド番号を記録する。
+/// 成功すると再起動に使うパスを返す。呼び出し元は終了しない。
+pub fn install(
+    path: &Path,
+    release: &Release,
+    dir: &Path,
+    apply: Apply,
+) -> Result<PathBuf, InstallError> {
+    verify(path, &release.installer).map_err(InstallError::Download)?;
+    record_attempt(dir, release.build)
+        .map_err(|e| InstallError::Apply(format!("cannot record the update attempt: {e}")))?;
+    apply(path, release)
+        .inspect_err(|_| remove_attempt(dir))
+        .map_err(InstallError::Apply)
+}
+
+/// `install` に渡す標準の適用処理。
+pub fn apply(path: &Path, release: &Release) -> Result<PathBuf, String> {
+    #[cfg(windows)]
+    return windows::stage(&os::launch_path().map_err(err)?, path, release.build).map_err(err);
+    #[cfg(target_os = "linux")]
+    {
+        let installer = &release.installer;
+        let package = Package::of(&installer.name).ok_or("unknown package")?;
+        linux::apply(package, path, installer)
+    }
+}
+
+/// 現在のプロセスの終了を待ってから起動する。引数の選択はアプリが行う。
+pub fn restart(exe: &Path, args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    #[cfg(windows)]
+    return windows::restart(exe, args).map_err(err);
+    #[cfg(target_os = "linux")]
+    linux::relaunch(exe, args)
 }
 
 fn agent(timeout: Duration) -> ureq::Agent {

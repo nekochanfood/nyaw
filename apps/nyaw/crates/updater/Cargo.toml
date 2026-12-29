@@ -1,6 +1,6 @@
 [package]
 name = "updater"
-description = "アプリの自動更新：GitHub リリースから新しいビルドを検出し、ユーザーの承認後にインストーラーをダウンロードしてサイレント実行する"
+description = "アプリの自動更新：GitHub リリースから新しいビルドを検出し、自動でダウンロードして適用する"
 version.workspace = true
 edition.workspace = true
 license = "MPL-2.0"

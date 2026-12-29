@@ -82,6 +82,8 @@ fn defaults_match_an_empty_file() {
     assert_eq!(d.notification_anchor, NotificationAnchor::Bottom);
     assert_eq!(d.pointer_tuning, PointerTuning::Simple);
     assert_eq!(d.wrist_design, WristChoice::bundled("chronometer"));
+    assert!(d.auto_download);
+    assert!(!load("updater.auto_download = false").auto_download);
     assert_eq!(d.update_channel, UpdateChannel::Stable);
     assert!(!d.setup_done);
     assert_eq!(d.color_history, [None; COLOR_HISTORY]);

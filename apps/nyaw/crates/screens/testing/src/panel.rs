@@ -8,6 +8,10 @@ const SCROLL_LINE_PX: f32 = 20.0;
 
 impl Render for Testing {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.focus.is_none() {
+            cx.observe_global::<updater::Updater>(|this, cx| ui::notify(this.panel, cx))
+                .detach();
+        }
         let st = cx
             .try_global::<PanelControl>()
             .and_then(|c| c.panels.get(&self.panel))
@@ -276,6 +280,33 @@ impl Render for Testing {
                     }),
                 ),
             )
+            .child({
+                let active = updater::simulating(cx);
+                let button = button!(
+                    "update-test",
+                    if active {
+                        i18n::t(cx, "testing.open.stop_update")
+                    } else {
+                        i18n::t(cx, "testing.open.update")
+                    },
+                    active
+                );
+                if !active
+                    && cx
+                        .try_global::<updater::Updater>()
+                        .is_some_and(|u| !matches!(u.step, updater::Step::Idle))
+                {
+                    button.disabled()
+                } else {
+                    button.on_click(|_, _, cx| {
+                        updater::simulate(
+                            i18n::t(cx, "testing.open.update").to_string(),
+                            i18n::t(cx, "testing.open.update_notes").to_string(),
+                            cx,
+                        )
+                    })
+                }
+            })
             .child(
                 button!(
                     "notification-test",

@@ -5,7 +5,7 @@ icon: ArrowsClockwise
 env: [os]
 ---
 
-You can update nyaw from VR. nyaw checks GitHub Releases for a newer version and restarts automatically after installation.
+You can update nyaw from VR. nyaw checks GitHub Releases for a newer version and installs it automatically by default. You choose when to restart.
 
 ## Update inside VR
 
@@ -14,7 +14,12 @@ You can update nyaw from VR. nyaw checks GitHub Releases for a newer version and
     Go to **Settings → General → Updates**. When a newer build is available, a notice also appears on the dashboard.
   </Step>
   <Step title="Download and apply">
-    Select **Check now**. If a new version is available, select **Update and restart**. nyaw downloads the package for your installation, verifies it with SHA-256 and installs it.
+    Downloads start automatically. The edge of the update button on the dashboard and in compose mode shows progress. After verifying the download with SHA-256, nyaw installs the update while you keep working.
+
+    To check for updates only, turn off **Automatically download and install updates**. To update manually, select **Download**, then **Install update**.
+  </Step>
+  <Step title="Start the new version">
+    Select **Restart now** in the notification. If you dismiss it, you can still restart from the dashboard or compose mode. If you keep working, the next launch uses the new version.
   </Step>
 </Steps>
 
@@ -38,15 +43,15 @@ Neither channel offers a version older than the one installed. After switching f
 ## How updates are applied
 
 <Env os="windows">
-  The installer runs in the background and waits for nyaw to exit. It then replaces the files and restarts nyaw.
+  The installer puts the new version in a separate folder while the current version keeps running.
 </Env>
 
 <Env os="linux">
   Updates follow the package format you installed:
 
-  - **AppImage**: nyaw replaces the AppImage in place and restarts. The path stays the same, so automatic launch continues to work.
-  - **tar.gz**: nyaw replaces the files in the extracted folder and restarts.
-  - **deb / rpm / pkg.tar.zst**: When prompted, authenticate as an administrator. The package manager updates nyaw, then nyaw restarts.
+  - **AppImage**: nyaw replaces the AppImage in place. The path stays the same, so automatic launch continues to work.
+  - **tar.gz**: nyaw replaces the files in the extracted folder.
+  - **deb / rpm / pkg.tar.zst**: When prompted, authenticate as an administrator. The package manager updates nyaw.
 </Env>
 
 <Details title="Updating from the command line (--update)">

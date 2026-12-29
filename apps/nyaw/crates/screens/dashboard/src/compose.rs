@@ -190,10 +190,11 @@ impl Dashboard {
             });
         }
         if updater::available(cx) {
+            let (icon, label) = update_action(cx);
             out.push(Entry {
                 key: "dashboard-update".into(),
-                glyph: Glyph::Icon(&icons::ARROW_CIRCLE_UP),
-                label: i18n::t(cx, "dashboard.update"),
+                glyph: Glyph::Icon(icon),
+                label,
                 primary: true,
                 top: false,
                 act: Act::Update,
@@ -208,6 +209,7 @@ impl Dashboard {
             Act::Page(page) => self.toggle(page, cx),
             Act::Stream(key) => self.activate(&key, cx),
             Act::Qr => self.start_qr(cx),
+            Act::Update if updater::ready(cx) => updater::request_restart(from, window, cx),
             Act::Update => self.open_update(cx),
             Act::Quit => confirm_quit(from, window, cx),
             // 一覧はコンポーズモードのパネルが開く（[`Compose::toggle_list`]）。
@@ -266,6 +268,8 @@ pub fn compose_spec(
         );
         let _ = dashboard.update(cx, |d, _| d.compose = Some(id));
         // ボタンの配列や強調が変わったときだけ再描画する（状態はフレームループが書き戻すたびに確認する）。
+        cx.observe_global::<updater::Updater>(|this: &mut Compose, cx| ui::notify(this.panel, cx))
+            .detach();
         cx.observe_global::<PanelControl>(|this: &mut Compose, cx| {
             let seen = this.seen(cx);
             if seen != this.seen {
@@ -443,6 +447,7 @@ impl Render for Compose {
                     Variant::Default
                 };
                 let button = match &e.glyph {
+                    _ if matches!(e.act, Act::Update) => update_button(&theme, window, cx),
                     Glyph::Icon(icon) => components::icon_button(
                         &theme,
                         e.key.clone(),

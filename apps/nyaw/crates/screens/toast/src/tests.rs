@@ -510,3 +510,29 @@ fn a_new_notification_shows_on_the_hud_while_composing(cx: &mut TestAppContext) 
     });
     assert_eq!(place(&view, cx), Place::Hud);
 }
+
+#[gpui::test]
+fn update_toast_offers_restart_without_opening_the_center(cx: &mut TestAppContext) {
+    let (_, cx) = cx.add_window_view(|_, cx| Toast::new(TOAST, WRIST, cx));
+    set(cx, |c| {
+        c.panels.entry(WRIST).or_default().status.gazed = true
+    });
+    cx.update(|_, cx| {
+        updater::simulate("test".into(), "test".into(), cx);
+    });
+    cx.run_until_parked();
+    for _ in 0..100 {
+        cx.executor().advance_clock(Duration::from_millis(100));
+        cx.run_until_parked();
+    }
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    let id = cx.update(|_, cx| ui::notification::notes(cx).last().unwrap().id);
+    let at = cx.debug_bounds_all(&format!("toast-action-{id}-0"))[0].center();
+    cx.simulate_click(at, Modifiers::none());
+    cx.run_until_parked();
+    cx.update(|_, cx| {
+        assert!(!updater::simulating(cx));
+        assert!(!cx.global::<PanelControl>().quit);
+    });
+}

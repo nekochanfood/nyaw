@@ -244,6 +244,7 @@ preferences! {
         updater: UpdaterTable {
             /// アップデートのチャンネル（`stable` / `nightly`）。省略で `stable`。
             channel => update_channel, UpdateChannel(UpdateChannel) = UpdateChannel::default();
+            auto_download => auto_download, AutoDownload(bool) = true;
         }
     }
     special {

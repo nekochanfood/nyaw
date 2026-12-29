@@ -7,6 +7,8 @@ mod app;
 pub use app::{AppInfo, app, env, set_app};
 pub mod keyboard;
 #[cfg(windows)]
+pub mod side_by_side;
+#[cfg(windows)]
 mod windows;
 #[cfg(windows)]
 pub use windows::{

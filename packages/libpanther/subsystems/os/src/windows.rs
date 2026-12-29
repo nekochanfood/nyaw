@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 /// このアプリを次回起動するときに指定するパス（実行ファイル）。
 pub fn launch_path() -> io::Result<PathBuf> {
-    std::env::current_exe()
+    Ok(crate::side_by_side::launcher(std::env::current_exe()?))
 }
 
 /// OS のタイマーの精度を 1ms に設定する（プロセス終了まで有効）。Windows の既定は 15.6ms 刻みで、

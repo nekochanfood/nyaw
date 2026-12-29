@@ -1,6 +1,6 @@
 ; nyaw のインストーラー。`cargo nyaw build --release --features-exclude="..." --bundle-plugins="..."` の後に `iscc installer\nyaw.iss`（CI は release.yml）
 ; インストール先が %LOCALAPPDATA%\nyaw のため、管理者権限なしでユーザー単位にインストールする
-; アプリの更新（crates/updater）は `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<pid> /RELAUNCH=1 "/ARGS=<引数>" /LOG=<ダウンロード先>\installer.log` で実行する
+; 画面からの更新では /STAGE=1 と /DIR を指定する。コマンドラインからの更新は `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<pid> /RELAUNCH=1 "/ARGS=<引数>" /LOG=<ダウンロード先>\installer.log` で実行する
 
 ; バージョンはリリースワークフローがタグから渡す（NYAW_VERSION。`2026.0.1-beta.1` や `2026.0.1-patch.1` など）。未設定であれば Cargo.toml の値。
 ; pkgid は `path+file:///…#2026.0.1`（ディレクトリ名が違うと `#nyaw@2026.0.1`）
@@ -15,6 +15,9 @@
     #define AppVersion Copy(AppVersion, RPos("@", AppVersion) + 1)
   #endif
 #endif
+
+#define PantherApp "nyaw"
+#include "..\..\..\packages\libpanther\subsystems\update\side-by-side.iss"
 
 [Setup]
 ; 変更するとアップデートが別アプリとして扱われる
@@ -80,60 +83,20 @@ Type: files; Name: "{localappdata}\nyaw\openvr\nekochanfood.nyaw.vrmanifest"
 ; 利用者ごとのインストールなので HKCU（HKA）に書く
 [Registry]
 ; 拡張子の既定値は、アンインストールのときに、まだ nyaw の値なら消す（CurUninstallStepChanged。ほかのアプリが後から登録した値は残す）
-Root: HKA; Subkey: "Software\Classes\.nyawplugin"; ValueType: string; ValueName: ""; ValueData: "nyaw.plugin"
-Root: HKA; Subkey: "Software\Classes\nyaw.plugin"; ValueType: string; ValueName: ""; ValueData: "nyaw plugin"; Flags: uninsdeletekey
-Root: HKA; Subkey: "Software\Classes\nyaw.plugin\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\nyaw.exe,-3"
-Root: HKA; Subkey: "Software\Classes\nyaw.plugin\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\nyaw.exe"" ""%1"""
+Root: HKA; Subkey: "Software\Classes\.nyawplugin"; ValueType: string; ValueName: ""; ValueData: "nyaw.plugin"; Check: not Staging
+Root: HKA; Subkey: "Software\Classes\nyaw.plugin"; ValueType: string; ValueName: ""; ValueData: "nyaw plugin"; Flags: uninsdeletekey; Check: not Staging
+Root: HKA; Subkey: "Software\Classes\nyaw.plugin\DefaultIcon"; ValueType: string; ValueName: ""; ValueData: "{app}\nyaw.exe,-3"; Check: not Staging
+Root: HKA; Subkey: "Software\Classes\nyaw.plugin\shell\open\command"; ValueType: string; ValueName: ""; ValueData: """{app}\nyaw.exe"" ""%1"""; Check: not Staging
 
 [Icons]
-Name: "{autoprograms}\nyaw"; Filename: "{app}\nyaw.exe"
+Name: "{autoprograms}\nyaw"; Filename: "{app}\nyaw.exe"; Check: not Staging
 
 [Run]
-Filename: "{app}\nyaw.exe"; Description: "{cm:LaunchProgram,nyaw}"; Flags: nowait postinstall skipifsilent
+Filename: "{app}\nyaw.exe"; Description: "{cm:LaunchProgram,nyaw}"; Flags: nowait postinstall skipifsilent; Check: not Staging
 ; アプリの更新は、インストール完了後にアプリを元の引数（`--novr` など）で再起動する
 Filename: "{app}\nyaw.exe"; Parameters: "{param:ARGS|}"; Flags: nowait; Check: Relaunch
 
 [Code]
-const
-  SYNCHRONIZE = $00100000;
-
-// ponytail: ハンドルを Integer で受けるのは Setup が 32 ビット（Inno Setup 6）だから。64 ビットの Setup にするなら NativeInt に
-
-function OpenProcess(Access: Integer; Inherit: Integer; Pid: Integer): Integer;
-  external 'OpenProcess@kernel32.dll stdcall';
-function WaitForSingleObject(Handle: Integer; Milliseconds: Integer): Integer;
-  external 'WaitForSingleObject@kernel32.dll stdcall';
-function CloseHandle(Handle: Integer): Integer;
-  external 'CloseHandle@kernel32.dll stdcall';
-
-// 起動元が設定を保存中のままなら、ファイルを置き換えない。
-function InitializeSetup: Boolean;
-var
-  Param: String;
-  Pid, Process: Integer;
-begin
-  Param := ExpandConstant('{param:WAITPID|}');
-  Result := Param = '';
-  if Result then Exit;
-  Pid := StrToIntDef(Param, 0);
-  if Pid <= 0 then Exit;
-  Process := OpenProcess(SYNCHRONIZE, 0, Pid);
-  if Process = 0 then
-    // 有効な PID が既に終了していれば ERROR_INVALID_PARAMETER。
-    Result := DLLGetLastError = 87
-  else
-  begin
-    Result := WaitForSingleObject(Process, 60000) = 0;
-    CloseHandle(Process);
-  end;
-  if not Result then Log('Cannot confirm the previous nyaw process exited; aborting update.');
-end;
-
-function Relaunch: Boolean;
-begin
-  Result := ExpandConstant('{param:RELAUNCH|0}') = '1';
-end;
-
 // 設定で登録したテキスト サービスは PC 全体のものなので、ファイルを消す前に、管理者の許可を求めて登録を解く。
 // 解けなければ、もう一度試すかを尋ねる（nyaw.exe を消した後では解けない）。残っても、nyaw が動いていない間は選択されない。CLSID は packages/libpanther/subsystems/ime/src/desktop/windows.rs と同じ
 procedure UnregisterTextService;

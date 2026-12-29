@@ -153,6 +153,8 @@ pub struct Toast {
 impl Toast {
     pub fn new(panel: PanelId, wrist: PanelId, cx: &mut Context<Self>) -> Self {
         cx.observe_global::<PanelControl>(Self::sync).detach();
+        cx.observe_global::<ui::notification::UpdateNotice>(Self::sync)
+            .detach();
         cx.observe_global::<ui::notification::Read>(Self::sync)
             .detach();
         Self {
@@ -206,7 +208,7 @@ impl Toast {
             // 案内の最中も、通知で案内を遮らないよう保留する。フォーカスモードの間も保留する（読んでいない通知として残す）。
             lockdown: ctl.settings.lockdown || ui::tour::running(cx) || ui::focus_mode(cx),
         };
-        let notes = ctl.notifications.clone();
+        let notes = ui::notification::notes(cx);
         let settings = ctl.settings;
         let safe = ctl.fov.unwrap_or(Fov::NARROW).safe();
         // 閲覧済み（通知センターに表示済み・アクティベート済み）の通知は表示対象外とする。
@@ -397,9 +399,15 @@ impl Toast {
             .into_any_element()
     }
 
-    /// 手首・ダッシュボードの1枚（[`ui::notification::card`]、展開なし）。クリックで通知センターが該当通知を展開して開く。
+    /// 手首・ダッシュボードの1枚（[`ui::notification::card`]）。クリックで通知センターが該当通知を展開して開く。
     /// 左右スワイプ中は横方向にオフセットしてフェードする（[`ui::swipe`]）。
-    fn card(&mut self, theme: &Theme, n: &Notification, look: Look) -> AnyElement {
+    fn card(&mut self, theme: &Theme, n: &Notification, look: Look, cx: &gpui::App) -> AnyElement {
+        let panel = self.panel;
+        let mut detail = ui::notification::Detail::default();
+        if ui::notification::is_update(n, cx) {
+            detail.expand.open = true;
+            detail.expand.p = 1.0;
+        }
         let id = n.id;
         let image = self.icons.of(n);
         let card = ui::notification::card(
@@ -407,9 +415,13 @@ impl Toast {
             "toast",
             n,
             image,
-            Default::default(),
-            move |_, _, cx| {
-                ui::notification::show_center(Some(id), cx);
+            detail,
+            move |action, window, cx| {
+                if action == Some(0) {
+                    updater::request_restart(panel, window, cx);
+                } else {
+                    ui::notification::show_center(Some(id), cx);
+                }
             },
         );
         self.swipes.item(
@@ -538,7 +550,7 @@ impl Render for Toast {
                 // 横方向に退出したカードは高さを畳み、下のカードが滑らかに詰まる。
                 let look = self.swipes.look(n.id, now);
                 s.grow *= look.height;
-                self.card(&theme, n, look)
+                self.card(&theme, n, look, cx)
             };
             rows.push(drop_in(s, n.id, &boxes, sy < 0.0, align, content));
         }

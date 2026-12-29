@@ -215,6 +215,17 @@ fn update_button_shows_only_with_a_new_release_and_opens_settings(cx: &mut TestA
     redraw_bar(cx);
     let x = |cx: &mut VisualTestContext, s: &'static str| cx.debug_bounds(s).unwrap().origin.x;
     assert!(x(cx, "dashboard-launcher") < x(cx, "dashboard-update"));
+    cx.update(|_, cx| {
+        cx.global_mut::<updater::Updater>().step = updater::Step::Downloading(Arc::default())
+    });
+    redraw_bar(cx);
+    assert_eq!(
+        cx.debug_bounds("update-edge"),
+        cx.debug_bounds("dashboard-update")
+    );
+    cx.update(|_, cx| cx.global_mut::<updater::Updater>().step = updater::Step::Idle);
+    redraw_bar(cx);
+    assert!(cx.debug_bounds("update-edge").is_none());
     click(cx, "dashboard-update");
     assert_eq!(opened(), 1, "設定をドッキングするはず");
     assert!(

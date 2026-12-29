@@ -2,6 +2,7 @@
 #![allow(clippy::disallowed_methods, clippy::disallowed_types)]
 
 use super::*;
+use std::path::Path;
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use update::fake::{self, fixture};
@@ -35,18 +36,18 @@ fn temp(name: &str) -> PathBuf {
 static LAUNCHED: Mutex<Option<PathBuf>> = Mutex::new(None);
 static FAIL: AtomicBool = AtomicBool::new(false);
 
-fn fake_launch(path: &Path, installer: &Installer) -> Result<(), String> {
-    assert!(path.ends_with(&installer.name));
+fn fake_launch(path: &Path, release: &Release) -> Result<PathBuf, String> {
+    assert!(path.ends_with(&release.installer.name));
     if FAIL.load(Ordering::Relaxed) {
         return Err("cannot start".into());
     }
     *LAUNCHED.lock().unwrap() = Some(path.to_owned());
-    Ok(())
+    Ok(path.to_owned())
 }
 
-/// 確認すると新しいリリースを記録し、ユーザーが選択するとダウンロードしてインストーラーを実行し、アプリを終了する。
+/// 自動更新をオフにした場合の手動適用と失敗後の再試行。
 #[gpui::test]
-fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
+fn manual_update_checks_download_and_waits_for_restart(cx: &mut gpui::TestAppContext) {
     let (base, _files) = fixture();
     let dir = temp("install");
     cx.update(|cx| {
@@ -62,6 +63,7 @@ fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
         cx.default_global::<preferences::State>()
             .current
             .update_channel = UpdateChannel::Nightly;
+        cx.global_mut::<preferences::State>().current.auto_download = false;
         assert!(!available(cx));
         // 確認前にインストールを試みても何もしない。
         install(cx);
@@ -90,6 +92,23 @@ fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
             .current
             .update_channel = UpdateChannel::Nightly;
 
+        download(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(downloaded(cx));
+        std::fs::write(dir.join(fake::installer()), b"tampered").unwrap();
+        install(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(!downloaded(cx));
+        assert!(state(cx).error.is_some());
+        assert!(LAUNCHED.lock().unwrap().is_none());
+        download(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
         FAIL.store(true, Ordering::Relaxed);
         install(cx);
     });
@@ -132,10 +151,16 @@ fn check_then_install_quits_for_the_installer(cx: &mut gpui::TestAppContext) {
     });
     cx.run_until_parked();
     cx.update(|cx| {
-        assert!(matches!(state(cx).step, Step::Installing));
-        assert!(
-            cx.default_global::<PanelControl>().quit,
-            "更新のために終了する"
+        assert!(ready(cx));
+        assert!(!cx.default_global::<PanelControl>().quit);
+        assert_eq!(
+            cx.global::<ui::notification::UpdateNotice>()
+                .0
+                .as_ref()
+                .unwrap()
+                .actions
+                .len(),
+            1
         );
     });
     assert_eq!(
@@ -204,7 +229,7 @@ fn a_stale_attempt_is_cleared_by_the_time_checking_finishes(cx: &mut gpui::TestA
             build: 650,
             feed: Some(fake::feed(&base)),
             dir: dir.clone(),
-            launch: fake_launch,
+            launch: |path, _| Ok(path.to_owned()),
             incomplete_attempt: Some(999),
             ..Default::default()
         });
@@ -218,9 +243,9 @@ fn a_stale_attempt_is_cleared_by_the_time_checking_finishes(cx: &mut gpui::TestA
         let u = state(cx);
         assert_eq!(u.incomplete_attempt, None);
         assert!(u.error.is_none(), "{:?}", u.error);
-        assert!(matches!(u.step, Step::Idle));
+        assert!(matches!(u.step, Step::Ready(_)));
     });
-    assert!(!update::attempt_path(&dir).exists());
+    assert_eq!(update::pending_attempt(&dir, 650), Some(655));
     let _ = std::fs::remove_dir_all(&dir);
 }
 
@@ -292,8 +317,8 @@ fn a_failed_check_or_download_can_be_retried(cx: &mut gpui::TestAppContext) {
     });
     cx.run_until_parked();
     cx.update(|cx| {
-        assert!(available(cx) && state(cx).error.is_none());
-        install(cx);
+        assert!(available(cx) && state(cx).error.is_some());
+        download(cx);
     });
     cx.run_until_parked();
     cx.update(|cx| {
@@ -303,4 +328,80 @@ fn a_failed_check_or_download_can_be_retried(cx: &mut gpui::TestAppContext) {
         assert!(!cx.default_global::<PanelControl>().quit);
     });
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[gpui::test]
+fn disabling_auto_update_during_download_prevents_installation(cx: &mut gpui::TestAppContext) {
+    let (base, _files) = fixture();
+    let dir = temp("disable-during-download");
+    cx.update(|cx| {
+        cx.set_global(Updater {
+            build: 0,
+            found: update::check(&fake::feed(&base)).unwrap(),
+            dir: dir.clone(),
+            launch: |_, _| panic!("automatic install was disabled"),
+            incomplete_attempt: None,
+            ..Default::default()
+        });
+        cx.default_global::<preferences::State>()
+            .current
+            .update_channel = UpdateChannel::Nightly;
+        auto_update(cx);
+        assert!(matches!(state(cx).step, Step::Downloading(_)));
+        cx.global_mut::<preferences::State>().current.auto_download = false;
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(downloaded(cx));
+        assert!(matches!(state(cx).step, Step::Idle));
+        assert!(!update::attempt_path(&dir).exists());
+    });
+    let _ = std::fs::remove_dir_all(dir);
+}
+
+#[cfg(windows)]
+#[gpui::test]
+#[ignore = "run a copy of this test binary named nyaw.exe in an empty test directory with NYAW_TEST_SETUP"]
+fn automatic_update_stages_real_setup_while_running(cx: &mut gpui::TestAppContext) {
+    let exe = std::env::current_exe().unwrap();
+    assert!(exe.ends_with("nyaw.exe"));
+    let root = exe.parent().unwrap();
+    assert_eq!(std::fs::read_dir(root).unwrap().count(), 1);
+    let bytes = std::fs::read(std::env::var_os("NYAW_TEST_SETUP").unwrap()).unwrap();
+    let (base, files) = fixture();
+    let name = fake::installer();
+    let digest = format!("sha256:{}", fake::sha256(&bytes));
+    let listing = fake::release(
+        "v2099.0.1",
+        false,
+        Some(655),
+        &[(&name, bytes.len() as u64, Some(&digest))],
+        &base,
+    );
+    files
+        .lock()
+        .unwrap()
+        .insert("/releases".into(), format!("[{listing}]").into_bytes());
+    files.lock().unwrap().insert(format!("/{name}"), bytes);
+    cx.update(|cx| {
+        cx.set_global(Updater {
+            build: 650,
+            feed: Some(fake::feed(&base)),
+            dir: root.join("download"),
+            incomplete_attempt: None,
+            ..Default::default()
+        });
+        check_now(cx);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert!(ready(cx), "{:?}", state(cx).error);
+        assert!(!cx.default_global::<PanelControl>().quit);
+        assert!(cx.global::<ui::notification::UpdateNotice>().0.is_some());
+        assert_eq!(
+            std::fs::read_to_string(root.join("nyaw-versions/current")).unwrap(),
+            "655"
+        );
+        assert!(root.join("nyaw-versions/655/nyaw.exe").is_file());
+    });
 }

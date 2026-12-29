@@ -13,6 +13,7 @@ on:
       - packages/libpanther/subsystems/audio/**
       - packages/libpanther/subsystems/ime/**
       - .github/workflows/mozc.yml
+      - packages/libpanther/subsystems/os/src/side_by_side.rs
       - packages/libpanther/subsystems/update/**
       - apps/nyaw/crates/updater/**
       - apps/nyaw/src/**
@@ -80,5 +81,7 @@ jobs:
       # Inno Setup コンパイラ（iscc）の環境確認とセットアップ
       - run: command -v iscc || choco install innosetup -y --no-progress
       - run: iscc installer/nyaw.iss
+      - run: ./installer/update-smoke.ps1
+        shell: pwsh
       - run: ./installer/smoke.ps1 target/installer
         shell: pwsh

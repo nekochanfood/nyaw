@@ -42,6 +42,9 @@ language = "言語: {language}"
 lock = "ロック"
 
 [testing.open]
+update = "アップデートをシミュレート"
+stop_update = "アップデートのテストを終了"
+update_notes = "これはテスト用のアップデートです。実際にはインストールしません。「今すぐ再起動」を押すと、nyaw を終了せずにテストを終えます。"
 testing = "テスト"
 transparent = "半透明"
 moving = "移動"

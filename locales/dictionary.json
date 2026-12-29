@@ -5,7 +5,12 @@
     "ja": { "use": "寄付する", "partOfSpeech": "Verb" }
   },
   {
-    "note": "更新の案内で現在より新しいバージョンを示す",
+    "note": "アプリやプラグインの新しいバージョンの適用。一覧の再読み込みは「一覧を更新」とする",
+    "en": { "use": "Update", "partOfSpeech": "Noun" },
+    "ja": { "use": "アップデート", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "アップデートの案内で現在より新しいバージョンを示す",
     "en": { "use": "New", "partOfSpeech": "Adjective" },
     "ja": { "use": "新しい", "partOfSpeech": "Adjective" }
   },
@@ -569,18 +574,18 @@
     "ja": { "use": "完了", "partOfSpeech": "Noun" }
   },
   {
-    "note": "SteamVR などの起動に合わせて nyaw を起動する機能。更新後に再起動する動作と区別する",
+    "note": "SteamVR などの起動に合わせて nyaw を起動する機能。アップデート後に再起動する動作と区別する",
     "en": { "use": "Automatic launch", "avoid": ["\\bauto[- ]launch\\b"], "partOfSpeech": "Noun" },
     "ja": { "use": "自動起動", "avoid": ["自動立ち上げ"], "partOfSpeech": "Noun" }
   },
   {
-    "note": "更新チャンネルの名称。正式リリースだけを案内する。接続などが安定していることを表す形容詞とは区別する",
+    "note": "アップデートチャンネルの名称。正式リリースだけを案内する。接続などが安定していることを表す形容詞とは区別する",
     "appKey": "update.stable",
     "en": { "use": "Stable", "partOfSpeech": "Noun" },
     "ja": { "use": "安定版", "partOfSpeech": "Noun" }
   },
   {
-    "note": "正式リリースに加えてプレリリースも案内する更新チャンネル。英語の設定項目には補足が付く",
+    "note": "正式リリースに加えてプレリリースも案内するアップデートチャンネル。英語の設定項目には補足が付く",
     "en": { "use": "Nightly", "avoidInContext": ["Development"], "partOfSpeech": "Noun" },
     "ja": { "use": "ナイトリー", "avoidInContext": ["開発版"], "partOfSpeech": "Noun" }
   },
@@ -720,7 +725,7 @@
     "ja": { "use": "画面共有", "partOfSpeech": "Noun" }
   },
   {
-    "note": "予約語。接続や動作が安定している状態。更新チャンネルの「安定版」と区別する",
+    "note": "予約語。接続や動作が安定している状態。アップデートチャンネルの「安定版」と区別する",
     "en": { "use": "Stable", "partOfSpeech": "Adjective" },
     "ja": { "use": "安定している", "partOfSpeech": "Verb" }
   }

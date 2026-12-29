@@ -34,8 +34,7 @@ impl Screen {
         let mut stamps = std::collections::hash_map::DefaultHasher::new();
         let control = cx.global::<PanelControl>();
         if !matches!(self.page, Page::Launcher | Page::NowPlaying) {
-            for n in control
-                .notifications
+            for n in ui::notification::notes(cx)
                 .iter()
                 .filter(|n| !self.dismissed.contains(&n.id))
             {
@@ -57,6 +56,8 @@ impl Screen {
         dashboard: WeakEntity<Dashboard>,
         cx: &mut Context<Self>,
     ) -> Self {
+        cx.observe_global::<ui::notification::UpdateNotice>(|this, cx| ui::notify(this.panel, cx))
+            .detach();
         // 1秒ごとに、時間で変わる表示（時計・通知の経過時間・再生位置・ソース到着待ち）が前回と違うときだけ再描画する。
         cx.spawn(async move |this, cx| {
             // 最初の待機の前に現在の表示を保持する（最初の1秒で分が変わっても再描画する）。

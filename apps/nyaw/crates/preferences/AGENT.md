@@ -59,6 +59,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[dashboard]` | `style` | 文字列 (`immersive` / `compact`)<br>`Preference::DashboardStyle` | `immersive` | ショートカットの二回押しで正面にダッシュボードを出すか（イマーシブ）、手首の周りにボタンを出すか（コンパクト）。 |
 | `[settings]` | `pointer_tuning` | `"simple" \| "detailed"`<br>`Preference::PointerTuning` | `"simple"` | 設定画面におけるポインタ調整項目の表示モード。 |
 | `[setup]` | `done` | 真偽値<br>`Preference::SetupDone` | `false` | 初期セットアップウィザードが完了しているかどうか。 |
+| `[updater]` | `auto_download` | `bool` | `true` | 更新のダウンロードと適用を自動で行う。 |
 | `[updater]` | `channel` | `"stable" \| "nightly"`<br>`Preference::UpdateChannel` | `"stable"` | アプリケーションの更新確認チャンネル。 |
 
 並び順は、ルート [`AGENT.md`](../../AGENT.md) のクレート一覧の層の順とする。`tables.rs` の定義表も同じ順に並べる。テーブルの名前がワークスペースのクレート名であることは、テスト `every_table_is_a_crate_table` が検査する。
