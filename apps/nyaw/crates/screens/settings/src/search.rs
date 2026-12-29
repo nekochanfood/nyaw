@@ -122,26 +122,29 @@ fn items(s: &Settings, cx: &mut App) -> Vec<Item> {
         );
         at(General, &[], &[row]);
     }
-    at(General, &[], &[Page::Update.row()]);
-    at(
-        General,
-        &[Page::Update],
-        &[(
-            "setting-update-channel",
-            &icons::GIT_BRANCH,
-            "update.channel",
-        )],
-    );
     at(General, &[], &[Page::Plugins.row()]);
     if crate::agent::applicable(cx) {
         at(General, &[], &[Page::Agent.row()]);
     }
     at(General, &[], &[Page::About.row()]);
+    if updater::available(cx) {
+        at(General, &[Page::About], &[Page::Update.row()]);
+    }
     at(
         General,
         &[Page::About],
         &[
-            ("setting-version", &icons::INFO, "settings.about.version"),
+            ("setting-version", &icons::INFO, "update.current"),
+            (
+                "setting-update-channel",
+                &icons::GIT_BRANCH,
+                "update.channel",
+            ),
+            (
+                "setting-auto-download",
+                &icons::ARROW_CIRCLE_UP,
+                "update.auto_download",
+            ),
             Page::Licenses.row(),
             ("setting-source", &icons::CODE, "settings.about.source_code"),
         ],

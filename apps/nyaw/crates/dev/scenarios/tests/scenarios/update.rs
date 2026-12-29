@@ -1,8 +1,4 @@
-//! E2E for updates on the Settings screen (`settings-update`), against a loopback "GitHub": checking finds the newer
-//! build, the page shows its version and release notes (Markdown), the package downloads automatically,
-//! and installation leaves the app running until restart. The page opens from the general category, and opening from the dashboard's button
-//! (`updater::reveal`) lands on it. A check started elsewhere shows on the open page. The update
-//! channel decides whether pre-releases are offered.
+//! Check, download and apply a release from a loopback feed, then open its details.
 
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
@@ -16,9 +12,9 @@ use preferences::UpdateChannel;
 use settings::{Category, Page, Settings};
 use testkit::{Driver, NoVrKit};
 
-/// The updates page: on the general category (the first in the sidebar).
-fn on_updates(kit: &mut NoVrKit<'_, Settings>) -> bool {
-    kit.read(|v| v.category == Category::General && v.pages == [Page::Update])
+/// Update preferences live on About.
+fn on_about(kit: &mut NoVrKit<'_, Settings>) -> bool {
+    kit.read(|v| v.category == Category::General && v.pages == [Page::About])
 }
 const INSTALLER: &str = "app-2026.0.1-patch.2-setup.exe";
 const BODY: &[u8] = b"MZ fake installer";
@@ -109,27 +105,28 @@ fn check_installs_automatically_and_shows_notes_and_restart(cx: &mut TestAppCont
         });
         Settings::new(0)
     });
-    kit.click("settings-update");
-    assert!(on_updates(&mut kit));
-    let (current, status) = (kit.bounds("update-current"), kit.bounds("update-status"));
-    assert!(
-        current.bottom() <= status.top(),
-        "the current version, then the status"
-    );
-
+    kit.click("settings-about");
+    assert!(on_about(&mut kit));
+    assert!(kit.try_bounds("settings-update").is_none());
+    let check = kit.bounds("update-check");
+    assert!(check.bottom() <= kit.bounds("about-logo").top());
     kit.click("update-check").step().step();
-    // The newer release: its version and the update button, then the release notes rendered as Markdown.
-    let (version, install, notes) = (
-        kit.bounds("update-version"),
+    assert!(kit.bounds("settings-update").bottom() <= kit.bounds("setting-version").top());
+    assert!(kit.try_bounds("update-notes").is_none());
+    assert!(kit.try_bounds("update-restart").is_none());
+    kit.hover("settings-update").step();
+    let hover = kit.app(|cx| design::Theme::current(cx).accent_bg_hover >> 8);
+    assert_eq!(kit.color_at("settings-update"), hover);
+    kit.click("settings-update");
+    assert_eq!(kit.read(|v| v.pages.clone()), [Page::About, Page::Update]);
+    let (heading, install, notes) = (
+        kit.bounds("settings-heading"),
         kit.bounds("update-restart"),
         kit.bounds("update-notes"),
     );
-    assert!(status.bottom() <= version.top());
-    assert!(
-        version.right() <= install.left(),
-        "the button sits right of the version"
-    );
-    assert!(install.bottom() <= notes.top(), "notes below");
+    assert_eq!(install.right(), heading.right());
+    assert!(install.left() > kit.bounds("settings-back").right());
+    assert!(heading.bottom() <= notes.top());
     let (heading, list, item) = (
         kit.bounds("update-notes-0"),
         kit.bounds("update-notes-1"),
@@ -155,8 +152,29 @@ fn check_installs_automatically_and_shows_notes_and_restart(cx: &mut TestAppCont
         .expect("the installer was started");
     assert_eq!(launched, dir.join(INSTALLER));
     assert_eq!(std::fs::read(&launched).unwrap(), BODY);
+    kit.click("settings-back");
+    assert!(on_about(&mut kit));
+    kit.app(updater::reveal);
+    kit.step();
+    assert_eq!(kit.read(|v| v.pages.clone()), [Page::About, Page::Update]);
     kit.bounds("update-restart");
     let _ = std::fs::remove_dir_all(dir);
+}
+
+#[gpui::test]
+fn checking_stays_in_the_header(cx: &mut TestAppContext) {
+    let mut kit = scenarios::novr(cx, |_, cx| {
+        cx.set_global(updater::Updater {
+            step: updater::Step::Checking,
+            ..Default::default()
+        });
+        Settings::new(0)
+    });
+    kit.click("settings-about");
+    let check = kit.bounds("update-check");
+    assert!(check.contains(&kit.bounds("update-checking").center()));
+    assert!(check.bottom() <= kit.bounds("about-logo").top());
+    assert!(kit.try_bounds("update-status").is_none());
 }
 
 /// A check started elsewhere (the dashboard's periodic check) while the updates page stays open and idle: the page
@@ -176,13 +194,13 @@ fn a_check_started_elsewhere_shows_on_the_open_page(cx: &mut TestAppContext) {
         });
         Settings::new(0)
     });
-    kit.click("settings-update").step();
-    assert!(on_updates(&mut kit));
-    assert!(kit.try_bounds("update-version").is_none());
+    kit.click("settings-about").step();
+    assert!(on_about(&mut kit));
+    assert!(kit.try_bounds("settings-update").is_none());
 
     kit.app(updater::check_now);
     kit.step().step().step();
-    kit.bounds("update-version");
+    kit.bounds("settings-update");
 }
 
 /// Stable leaves pre-releases out and Nightly offers them. Switching the channel changes the offer at once, without
@@ -199,7 +217,7 @@ fn the_channel_decides_whether_pre_releases_are_offered(cx: &mut TestAppContext)
         });
         Settings::new(0)
     });
-    kit.click("settings-update")
+    kit.click("settings-about")
         .click("update-check")
         .step()
         .step();
@@ -208,10 +226,11 @@ fn the_channel_decides_whether_pre_releases_are_offered(cx: &mut TestAppContext)
         UpdateChannel::Stable
     );
     assert!(
-        kit.try_bounds("update-version").is_none(),
+        kit.try_bounds("settings-update").is_none(),
         "Stable: the newer pre-release is not offered"
     );
 
+    assert!(kit.try_bounds("update-status").is_none());
     scenarios::choose(
         &mut kit,
         "setting-update-channel",
@@ -221,21 +240,81 @@ fn the_channel_decides_whether_pre_releases_are_offered(cx: &mut TestAppContext)
         kit.app(|cx| preferences::get(cx)).update_channel,
         UpdateChannel::Nightly
     );
-    kit.bounds("update-version");
+    kit.bounds("settings-update");
 
     scenarios::choose(&mut kit, "setting-update-channel", "setting-channel-stable");
-    assert!(kit.try_bounds("update-version").is_none());
+    assert!(kit.try_bounds("settings-update").is_none());
 }
 
-/// The dashboard's update button asks for the updates page; the Settings screen opens on it.
 #[gpui::test]
-fn opening_from_the_dashboard_button_lands_on_updates(cx: &mut TestAppContext) {
+fn download_button_keeps_its_width(cx: &mut TestAppContext) {
+    let mut kit = scenarios::novr(cx, |_, cx| {
+        updater::simulate("Demo".into(), "Notes".into(), cx);
+        Settings::new(0)
+    });
+    kit.click("settings-about").click("settings-update");
+    for lang in [i18n::Lang::JA, i18n::Lang::EN] {
+        kit.app(|cx| {
+            cx.default_global::<preferences::State>().current.language = lang;
+            i18n::set_current(cx, lang);
+            cx.global_mut::<updater::Updater>();
+        });
+        kit.step().step();
+        let button = kit.bounds("update-restart");
+        for percent in [0, 9, 10, 11, 88, 99, 100] {
+            kit.app(|cx| {
+                let updater::Step::Downloading(done) = &cx.global_mut::<updater::Updater>().step
+                else {
+                    panic!("expected a simulated download");
+                };
+                done.store(percent, std::sync::atomic::Ordering::Relaxed);
+            });
+            kit.step();
+            assert_eq!(kit.bounds("update-restart"), button, "{lang:?} {percent}%");
+        }
+    }
+}
+
+#[gpui::test]
+fn ending_the_simulation_returns_to_about(cx: &mut TestAppContext) {
+    let mut kit = scenarios::novr(cx, |_, cx| {
+        let notes = i18n::t(cx, "testing.open.update_notes");
+        updater::simulate("Demo".into(), notes.to_string(), cx);
+        Settings::new(0)
+    });
+    kit.click("settings-about").click("settings-update");
+    kit.bounds("update-notes-1-2-0");
+    let button = kit.bounds("update-restart");
+    let notes = kit.bounds("update-notes");
+    assert!(button.bottom() <= notes.top());
+    assert!(button.contains(&kit.bounds("update-progress").center()));
+    kit.click("update-restart");
+    assert!(kit.app(|cx| updater::simulating(cx)));
+    for _ in 0..100 {
+        kit.advance(std::time::Duration::from_millis(100));
+    }
+    let button = kit.bounds("update-restart");
+    assert!(button.contains(&kit.bounds("update-applying").center()));
+    assert_eq!(kit.bounds("update-notes").top(), notes.top());
+    kit.click("update-restart");
+    assert!(kit.app(|cx| updater::simulating(cx)));
+    kit.advance(std::time::Duration::from_secs(3));
+    assert!(kit.app(|cx| updater::ready(cx)));
+    kit.click("update-restart");
+    kit.step().step();
+    assert!(on_about(&mut kit));
+    kit.bounds("update-check");
+}
+
+/// Without an available release, the dashboard opens About.
+#[gpui::test]
+fn opening_from_the_dashboard_button_lands_on_about(cx: &mut TestAppContext) {
     let mut kit = scenarios::novr(cx, |_, cx| {
         updater::reveal(cx);
         Settings::new(0)
     });
     kit.step();
-    assert!(on_updates(&mut kit));
+    assert!(on_about(&mut kit));
     kit.bounds("update-check");
     // It is taken once: choosing another category afterwards stays there.
     kit.click("settings-appearance").step();
@@ -261,11 +340,12 @@ fn opting_out_keeps_checks_and_manual_downloads(cx: &mut TestAppContext) {
         });
         Settings::new(0)
     });
-    kit.click("settings-update")
+    kit.click("settings-about")
         .click("setting-auto-download")
         .step();
     assert!(!kit.app(|cx| preferences::get(cx).auto_download));
     kit.click("update-check").step().step();
+    kit.click("settings-update");
     kit.bounds("update-download");
     assert!(!dir.join(INSTALLER).exists());
     kit.click("update-download").step().step();
@@ -289,11 +369,12 @@ fn real_github_release_installs_on_request(cx: &mut TestAppContext) {
         });
         Settings::new(0)
     });
-    kit.click("settings-update")
+    kit.click("settings-about")
         .click("update-check")
         .step()
         .step();
-    kit.bounds("update-version");
+    kit.click("settings-update");
+    kit.bounds("settings-heading");
     kit.bounds("update-notes-0");
     kit.bounds("update-restart");
 }

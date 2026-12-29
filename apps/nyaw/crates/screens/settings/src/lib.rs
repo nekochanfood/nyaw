@@ -136,7 +136,7 @@ pub enum Page {
     Engine,
     /// 変換エンジンの設定 → ユーザー辞書。
     EngineWords,
-    /// 一般 → アップデート。
+    /// 一般 → バージョン情報 → アップデートの詳細。
     Update,
     /// 一般 → GNOME 拡張（GNOME の Wayland のセッションだけ）。
     Agent,
@@ -457,10 +457,10 @@ impl Settings {
             Page::AddKeyboardForm => keyboards::forms_page(self, theme, cx),
             Page::Engine => engine::page(self, theme, cx),
             Page::EngineWords => engine::words_page(self, theme, cx),
-            Page::Update => update::page(self, theme, window, cx),
+            Page::Update => update::page(theme, window, cx),
             Page::Agent => agent::page(self, theme, window, cx),
             Page::Plugins => plugins::page(self, theme, cx),
-            Page::About => about::page(self, theme, cx),
+            Page::About => about::page(self, theme, window, cx),
             Page::Licenses => about::licenses(self, theme),
         }
     }
@@ -540,7 +540,10 @@ impl Render for Settings {
             (self.category, self.swap) = (Category::General, None);
             self.pages.clear();
             self.search = Default::default();
-            self.push(Page::Update);
+            self.push(Page::About);
+            if updater::available(cx) {
+                self.push(Page::Update);
+            }
         }
         let this = cx.entity();
         let panel = self.panel;
@@ -692,6 +695,10 @@ impl Settings {
     /// 本体（[`Part`]）の内容。
     fn body(&mut self, _: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
         engine::settle_added(self, cx);
+        // 再確認やシミュレーションの終了で対象がなくなったら、バージョン情報に戻る。
+        if self.pages.last() == Some(&Page::Update) && !updater::available(cx) {
+            self.pages.pop();
+        }
         let theme = Theme::current(cx);
         // ナビゲーションスタック: 最下層がカテゴリー本体（`None`）、その上に詳細画面を積むと右からスライドインする。
         let this = cx.entity();
@@ -802,6 +809,9 @@ impl Settings {
                 let title = match p {
                     Page::AddKeyboardForm => self.adding.title(cx),
                     Page::Engine => self.engine.name.clone(),
+                    Page::Update => updater::latest(cx)
+                        .map(|release| SharedString::from(release.version))
+                        .unwrap_or_else(|| i18n::t(cx, p.row().2)),
                     p => i18n::t(cx, p.row().2),
                 };
                 (title, Some(back.into_any_element()))
@@ -845,6 +855,11 @@ impl Settings {
             .block_mouse_except_scroll()
             .child(
                 heading(div().truncate().opacity(small).child(title.clone()), back)
+                    .children(match page {
+                        Some(Page::About) => Some(update::check(&theme, cx)),
+                        Some(Page::Update) => update::action(&theme, self.panel, window, cx),
+                        _ => None,
+                    })
                     .debug_selector(|| "settings-heading".into()),
             );
         // 内容の先頭は、見出しの下に `LG` を空けた所。大きなタイトルはそのすぐ上に付いて動く。

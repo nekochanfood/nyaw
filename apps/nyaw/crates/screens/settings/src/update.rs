@@ -1,26 +1,18 @@
-//! アップデート（一般カテゴリーの `settings-update` から開く詳細画面）: 現在バージョンと確認状態、チャンネル（安定版 / ナイトリー）、
-//! 新リリースがあればバージョン・アップデートボタン・リリースノート（Markdown）を表示する。
-//! 確認・ダウンロード・インストールは `updater` クレートに委譲する。再起動はユーザーの操作を待つ。
+//! バージョン情報の更新設定と、新しいリリースの詳細画面。
 
 use std::sync::atomic::Ordering;
 
 use design::components::{self, Variant};
 use design::{Theme, font_size, spacing};
-use gpui::{App, Context, Div, FontWeight, SharedString, Window, div, prelude::*, px, rgba};
+use gpui::{App, Context, Div, FontWeight, Window, div, prelude::*, px, rgba};
 use kernel::PanelId;
 use preferences::{Preference, UpdateChannel};
 
 use updater::Step;
 
-use crate::Settings;
+use crate::{Page, Settings};
 
-/// チャンネル選択（安定版は正式リリースのみ、ナイトリーはプレリリースを含む）。
-pub(crate) fn page(
-    s: &Settings,
-    theme: &Theme,
-    window: &mut Window,
-    cx: &mut Context<Settings>,
-) -> Vec<Div> {
+pub(crate) fn preferences(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Div {
     let channel = s.select(
         theme,
         "setting-update-channel",
@@ -41,77 +33,6 @@ pub(crate) fn page(
         ],
         Preference::UpdateChannel,
     );
-    body(theme, s.panel, channel, window, cx)
-}
-
-/// ページ本体（グループの並び）。`channel` はチャンネル選択行。
-/// 確認中・ダウンロード中は描画を継続し、完了と進捗を検出する。
-fn body(
-    theme: &Theme,
-    panel: PanelId,
-    channel: components::Button,
-    window: &mut Window,
-    cx: &mut App,
-) -> Vec<Div> {
-    // 推奨リリースはチャンネルにより異なる（切替時に即時反映、再確認不要）。
-    let latest = updater::latest(cx);
-    let u = updater::state(cx);
-    let (step, error, checked) = (u.step.clone(), u.error.clone(), u.checked);
-    if matches!(step, Step::Checking | Step::Downloading(_) | Step::Applying) {
-        components::keep_drawing(window, cx);
-    }
-    let low = rgba(theme.neutral_text_low);
-    // ビルド番号は新旧比較専用であり、画面にはバージョン文字列のみ表示する。
-    let current = updater::VERSION;
-    // 確認結果の表示。エラーは新リリースが存在すればインストール時のもの（下部に表示）、なければ確認時のもの。
-    let (status, failed) = match (&step, &latest, &error) {
-        (Step::Ready(_), ..) => (i18n::t(cx, "update.complete"), false),
-        (Step::Checking, ..) => (i18n::t(cx, "update.checking"), false),
-        (_, None, Some(e)) => (i18n::tf(cx, "update.failed", &[("error", e)]), true),
-        (_, Some(_), _) => (i18n::t(cx, "update.available"), false),
-        (_, None, None) if checked => (i18n::t(cx, "update.up_to_date"), false),
-        _ => (i18n::t(cx, "update.not_checked"), false),
-    };
-    let row = || {
-        div()
-            .flex()
-            .items_center()
-            .gap(px(spacing::MD))
-            .px(px(spacing::LG))
-            .py(px(spacing::MD))
-    };
-    let summary = components::card(theme)
-        .flex()
-        .flex_col()
-        .child(
-            row()
-                .debug_selector(|| "update-current".into())
-                .child(design::icon(&design::icons::INFO).size(px(font_size::LG)))
-                .child(div().flex_1().child(i18n::t(cx, "update.current")))
-                .child(div().text_color(low).child(current)),
-        )
-        .child(div().h(px(1.0)).bg(rgba(theme.neutral_border_subtle)))
-        .child(
-            row()
-                .child(design::icon(&design::icons::ARROWS_CLOCKWISE).size(px(font_size::LG)))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .debug_selector(|| "update-status".into())
-                        .when(failed, |d| d.text_color(rgba(theme.danger_text)))
-                        .child(status),
-                )
-                .child(
-                    components::button(
-                        theme,
-                        "update-check",
-                        i18n::t(cx, "update.check"),
-                        Variant::Default,
-                    )
-                    .on_click(|_, _, cx| updater::check_now(cx)),
-                ),
-        );
     let on = preferences::get(cx).auto_download;
     let auto = components::switch_item(
         theme,
@@ -121,42 +42,144 @@ fn body(
         on,
     )
     .on_click(crate::change(Preference::AutoDownload(!on)));
-    let channel = components::list(theme, [channel, auto]);
-    let Some(release) = latest else {
-        return vec![summary, channel];
-    };
-    let action = match &step {
-        Step::Downloading(done) => {
-            let p = done.load(Ordering::Relaxed) as f32 / release.installer.size.max(1) as f32;
+    components::group(
+        theme,
+        i18n::t(cx, "update.settings"),
+        components::list(theme, [channel, auto]),
+    )
+}
+
+pub(crate) fn check(theme: &Theme, cx: &mut App) -> components::Button {
+    let button = components::content_button(theme, "update-check", Variant::Ghost)
+        .child(design::icon(&design::icons::ARROWS_CLOCKWISE).size(px(font_size::MD)));
+    let simulation = updater::simulating(cx);
+    match updater::state(cx).step {
+        Step::Checking => button.disabled().child(
             div()
-                .flex()
-                .items_center()
-                .gap(px(spacing::SM))
-                .debug_selector(|| "update-progress".into())
-                .child(components::progress_ring(theme, 24.0, 3.0, p))
-                .child(i18n::tf(
-                    cx,
-                    "update.downloading",
-                    &[("percent", &format!("{:.0}", p * 100.0))],
-                ))
-        }
-        Step::Applying => div()
-            .debug_selector(|| "update-applying".into())
-            .child(i18n::t(cx, "update.applying")),
-        Step::Ready(_) => div().child(
-            components::button(
-                theme,
-                "update-restart",
-                i18n::t(cx, "update.restart"),
-                Variant::Primary,
-            )
-            .on_click(move |_, window, cx| updater::request_restart(panel, window, cx)),
+                .debug_selector(|| "update-checking".into())
+                .child(i18n::t(cx, "update.checking")),
         ),
-        Step::Restarting => div()
-            .debug_selector(|| "update-installing".into())
-            .child(i18n::t(cx, "update.installing")),
-        Step::Checking => div(),
-        Step::Idle if !updater::downloaded(cx) => div().child(
+        Step::Idle if !simulation => button
+            .child(i18n::t(cx, "update.check"))
+            .on_click(|_, _, cx| updater::check_now(cx)),
+        _ => button.disabled().child(i18n::t(cx, "update.check")),
+    }
+}
+
+pub(crate) fn summary(
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Option<Div> {
+    let latest = updater::latest(cx);
+    let u = updater::state(cx);
+    let (step, error) = (u.step.clone(), u.error.clone());
+    if matches!(step, Step::Checking | Step::Downloading(_) | Step::Applying) {
+        components::keep_drawing(window, cx);
+    }
+    let Some(release) = latest else {
+        return error.map(|e| {
+            div()
+                .px(px(spacing::LG))
+                .text_color(rgba(theme.danger_text))
+                .debug_selector(|| "update-status".into())
+                .child(i18n::tf(cx, "update.failed", &[("error", &e)]))
+        });
+    };
+    let label = if matches!(step, Step::Ready(_)) {
+        "update.ready"
+    } else {
+        "update.available"
+    };
+    let (id, glyph, _) = Page::Update.row();
+    let accent = Theme {
+        card: theme.accent_bg,
+        control_hover: theme.accent_bg_hover,
+        control_active: theme.accent_bg_active,
+        ..*theme
+    };
+    let row = components::menu_item_with(
+        &accent,
+        id,
+        design::icon(glyph)
+            .size(px(font_size::LG))
+            .color(rgba(theme.accent_text)),
+        div()
+            .flex()
+            .flex_col()
+            .child(
+                div()
+                    .font_weight(FontWeight::BOLD)
+                    .child(i18n::t(cx, label)),
+            )
+            .child(
+                div()
+                    .text_size(px(font_size::SM))
+                    .text_color(rgba(theme.neutral_text_low))
+                    .child(release.version),
+            ),
+    )
+    .h(px(components::BUTTON_HEIGHT + font_size::MD))
+    .child(design::icon(&design::icons::CARET_RIGHT).size(px(font_size::MD)))
+    .on_click(cx.listener(|this, _, _, cx| {
+        if updater::available(cx) {
+            this.enter(Page::Update, cx);
+            cx.notify();
+        }
+    }));
+    Some(components::list(&accent, [row]))
+}
+
+pub(crate) fn action(
+    theme: &Theme,
+    panel: PanelId,
+    window: &Window,
+    cx: &mut App,
+) -> Option<components::Button> {
+    let release = updater::latest(cx)?;
+    let restart = || components::content_button(theme, "update-restart", Variant::Primary);
+    match updater::state(cx).step.clone() {
+        Step::Downloading(done) => {
+            let p = (done.load(Ordering::Relaxed) as f32 / release.installer.size.max(1) as f32)
+                .min(1.0);
+            // 桁数が変わってもボタンが動かないよう、表示言語とフォントに合わせて幅を確保する。
+            let label = |percent: u32| i18n::tf(cx, "update.downloading", &[("percent", &percent)]);
+            let width = design::font::width(label(100), font_size::MD, FontWeight::BOLD, window);
+            let ring = Theme {
+                accent_solid: theme.on_accent,
+                ..*theme
+            };
+            Some(
+                restart()
+                    .disabled()
+                    .child(components::progress_ring(&ring, 24.0, 3.0, p))
+                    .child(
+                        div()
+                            .debug_selector(|| "update-progress".into())
+                            .w(width.ceil())
+                            .whitespace_nowrap()
+                            .child(label((p * 100.0).round() as u32)),
+                    ),
+            )
+        }
+        Step::Applying => Some(
+            restart()
+                .disabled()
+                .tooltip(i18n::t(cx, "update.authorise"))
+                .child(
+                    div()
+                        .debug_selector(|| "update-applying".into())
+                        .child(i18n::t(cx, "update.installing")),
+                ),
+        ),
+        Step::Restarting => Some(restart().disabled().child(i18n::t(cx, "update.restarting"))),
+        Step::Checking => Some(restart().disabled().child(i18n::t(cx, "update.checking"))),
+        Step::Ready(_) => Some(
+            restart()
+                .child(i18n::t(cx, "update.restart_apply"))
+                .on_click(move |_, window, cx| updater::request_restart(panel, window, cx)),
+        ),
+        Step::Idle if !updater::downloaded(cx) => Some(
             components::button(
                 theme,
                 "update-download",
@@ -165,7 +188,7 @@ fn body(
             )
             .on_click(|_, _, cx| updater::download(cx)),
         ),
-        Step::Idle => div().child(
+        Step::Idle => Some(
             components::button(
                 theme,
                 "update-install",
@@ -174,73 +197,39 @@ fn body(
             )
             .on_click(|_, _, cx| updater::install(cx)),
         ),
+    }
+}
+
+pub(crate) fn page(theme: &Theme, window: &mut Window, cx: &mut Context<Settings>) -> Vec<Div> {
+    let Some(release) = updater::latest(cx) else {
+        return Vec::new();
     };
-    let date = release
-        .published_at
-        .as_deref()
-        .and_then(|d| d.get(..10))
-        .unwrap_or_default();
-    let meta = i18n::tf(cx, "update.published", &[("date", &date)]);
-    let page = release.page.clone();
-    let card = components::card(theme)
-        .flex()
-        .flex_col()
-        .gap(px(spacing::LG))
-        .p(px(spacing::LG))
-        .child(
+    let u = updater::state(cx);
+    let error = u.error.clone();
+    let mut rows = Vec::new();
+    if !matches!(u.step, Step::Idle | Step::Ready(_)) {
+        components::keep_drawing(window, cx);
+    }
+    if let Some(e) = error {
+        rows.push(
             div()
-                .flex()
-                .items_center()
-                .gap(px(spacing::MD))
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .flex()
-                        .flex_col()
-                        .child(
-                            div()
-                                .text_size(px(font_size::LG))
-                                .font_weight(FontWeight::BOLD)
-                                .debug_selector(|| "update-version".into())
-                                .child(SharedString::from(format!("nyaw {}", release.version))),
-                        )
-                        .child(
-                            div()
-                                .text_size(px(font_size::SM))
-                                .text_color(low)
-                                .child(meta),
-                        ),
-                )
-                .child(action),
-        )
-        .children(
-            error
-                .filter(|_| !matches!(step, Step::Downloading(_)))
-                .map(|e| {
-                    div()
-                        .text_color(rgba(theme.danger_text))
-                        .debug_selector(|| "update-error".into())
-                        .child(i18n::tf(cx, "update.install_failed", &[("error", &e)]))
-                }),
-        )
-        .child(div().h(px(1.0)).bg(rgba(theme.neutral_border_subtle)))
-        .child(
-            div()
-                .debug_selector(|| "update-notes".into())
-                .child(components::markdown(
-                    theme,
-                    "update-notes",
-                    &release.notes,
-                    window,
-                    cx,
-                )),
+                .text_color(rgba(theme.danger_text))
+                .debug_selector(|| "update-error".into())
+                .child(i18n::tf(cx, "update.install_failed", &[("error", &e)])),
         );
-    let mut rows = vec![
-        summary,
-        channel,
-        components::group(theme, i18n::t(cx, "update.new_version"), card),
-    ];
+    }
+    rows.push(
+        div()
+            .debug_selector(|| "update-notes".into())
+            .child(components::markdown(
+                theme,
+                "update-notes",
+                &release.notes,
+                window,
+                cx,
+            )),
+    );
+    let page = release.page;
     if !updater::simulating(cx) {
         rows.push(components::list(
             theme,

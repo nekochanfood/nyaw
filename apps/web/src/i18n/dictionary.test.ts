@@ -62,7 +62,7 @@ function visible(file: string, text: string) {
 
 // 経路は表示名を複製せず、各画面が使う翻訳キーで指定する。途中までの経路も認める。
 const settingsPaths = [
-  ["settings.category.general", "settings.category.update", "update.channel"],
+  ["settings.category.general", "settings.category.about", "update.channel"],
   ["settings.category.general", "settings.category.plugins"],
   ["settings.category.general", "settings.category.agent"],
   ["settings.category.general", "settings.general.auto_launch"],

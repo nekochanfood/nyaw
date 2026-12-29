@@ -6,7 +6,7 @@ use design::{Theme, font_size, spacing};
 use gpui::{App, Context, Div, Window, div, prelude::*, px, rgba};
 
 use crate::keyboards::{list_row, long_list};
-use crate::{Page, Settings};
+use crate::{Page, Settings, update};
 
 // 依存ライセンステーブル `LICENSES`: `(名前, バージョン, ライセンス, URL)`。build.rs がビルド時に生成する。
 include!(concat!(env!("OUT_DIR"), "/licenses.rs"));
@@ -14,8 +14,13 @@ include!(concat!(env!("OUT_DIR"), "/licenses.rs"));
 /// 情報画面のロゴの高さ（px）。
 const ABOUT_LOGO_PX: f32 = 144.0;
 
-pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> Vec<Div> {
-    vec![
+pub(crate) fn page(
+    s: &Settings,
+    theme: &Theme,
+    window: &mut Window,
+    cx: &mut Context<Settings>,
+) -> Vec<Div> {
+    let mut rows = vec![
         // 先頭にフルサイズのロゴを配置。上下に均等な余白を確保する。
         div()
             .flex()
@@ -24,13 +29,16 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> V
             .debug_selector(|| "about-logo".into())
             // イントロを再生し、再生し終えたら文字や耳やしっぽを押すと反応する
             .child(design::intro_logo("about-intro-logo").height(px(ABOUT_LOGO_PX))),
+    ];
+    rows.extend(update::summary(theme, window, cx));
+    rows.extend([
         components::list(
             theme,
             [components::menu_item(
                 theme,
                 "setting-version",
                 &design::icons::INFO,
-                i18n::t(cx, "settings.about.version"),
+                i18n::t(cx, "update.current"),
             )
             .child(
                 div()
@@ -40,25 +48,29 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> V
                     .child(updater::VERSION),
             )],
         ),
-        // バージョン行とライセンス・ソースコード行の間の区切り線。
-        div().h(px(1.0)).bg(rgba(theme.neutral_border_subtle)),
-        components::list(
+        update::preferences(s, theme, cx),
+        components::group(
             theme,
-            [
-                s.page_row(theme, Page::Licenses, cx),
-                components::menu_item(
-                    theme,
-                    "setting-source",
-                    &design::icons::CODE,
-                    i18n::t(cx, "settings.about.source_code"),
-                )
-                .child(external_icon(theme))
-                .on_click(|_, window, cx| {
-                    design::link::open(env!("CARGO_PKG_REPOSITORY"), window, cx)
-                }),
-            ],
+            i18n::t(cx, "settings.about.related"),
+            components::list(
+                theme,
+                [
+                    s.page_row(theme, Page::Licenses, cx),
+                    components::menu_item(
+                        theme,
+                        "setting-source",
+                        &design::icons::CODE,
+                        i18n::t(cx, "settings.about.source_code"),
+                    )
+                    .child(external_icon(theme))
+                    .on_click(|_, window, cx| {
+                        design::link::open(env!("CARGO_PKG_REPOSITORY"), window, cx)
+                    }),
+                ],
+            ),
         ),
-    ]
+    ]);
+    rows
 }
 
 /// ライセンス一覧: 依存ごとに1行を表示し、クリックでリポジトリをブラウザーで開く。数百行に及ぶため

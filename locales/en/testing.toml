@@ -44,7 +44,16 @@ lock = "Lock"
 [testing.open]
 update = "Simulate update"
 stop_update = "End update test"
-update_notes = "This is a simulated update. Nothing will be installed. Select **Restart now** to end the test without restarting nyaw."
+update_notes = """
+## What's Changed
+* perf(lottie): Speed up loading animations with many layers by @nekochanfood in https://github.com/nekochanfood/nyaw/pull/739
+* fix(ui): Keep the rest of the view visible when opening a drop-down menu by @nekochanfood in https://github.com/nekochanfood/nyaw/pull/740
+* fix(settings): Fix the preview animation when switching dashboard styles by @nekochanfood in https://github.com/nekochanfood/nyaw/pull/741
+
+**Full Changelog**: https://github.com/nekochanfood/nyaw/compare/v2026.0.6-beta.5...v2026.0.6-beta.6
+
+> This is a simulated update. Nothing will be installed and nyaw will not restart.
+"""
 testing = "Testing"
 transparent = "Transparent"
 moving = "Moving"

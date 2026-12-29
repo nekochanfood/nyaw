@@ -44,7 +44,16 @@ lock = "ロック"
 [testing.open]
 update = "アップデートをシミュレート"
 stop_update = "アップデートのテストを終了"
-update_notes = "これはテスト用のアップデートです。実際にはインストールしません。「今すぐ再起動」を押すと、nyaw を終了せずにテストを終えます。"
+update_notes = """
+## What's Changed
+* perf(lottie): レイヤーの多いアニメーションの読み込みを高速化 by @nekochanfood in https://github.com/nekochanfood/nyaw/pull/739
+* fix(ui): ドロップダウンを開いたときに視界全体が暗くなる問題を修正 by @nekochanfood in https://github.com/nekochanfood/nyaw/pull/740
+* fix(settings): ダッシュボードのスタイルを切り替えたときにプレビューが正しく動くように修正 by @nekochanfood in https://github.com/nekochanfood/nyaw/pull/741
+
+**Full Changelog**: https://github.com/nekochanfood/nyaw/compare/v2026.0.6-beta.5...v2026.0.6-beta.6
+
+> これはテスト用のアップデートです。実際のインストールや再起動は行いません。
+"""
 testing = "テスト"
 transparent = "半透明"
 moving = "移動"

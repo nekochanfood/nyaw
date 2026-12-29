@@ -267,7 +267,7 @@ fn settings_pages_open_from_their_category(cx: &mut TestAppContext) {
     assert_eq!(pages(&mut kit), (Category::General, vec![Page::About]));
     swipe_back(&mut kit, "settings-nav", "setting-version");
     assert_eq!(pages(&mut kit), (Category::General, vec![]));
-    kit.bounds("settings-update");
+    assert!(kit.try_bounds("settings-update").is_none());
 
     kit.click("settings-input").click("settings-pointer");
     assert_eq!(pages(&mut kit), (Category::Input, vec![Page::Pointer]));
