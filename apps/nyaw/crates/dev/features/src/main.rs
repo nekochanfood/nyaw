@@ -1,5 +1,7 @@
-//! `cargo nyaw <cargo の引数>`: cargo をそのまま呼ぶ。次の2つの指定だけは、cargo に渡す前に置き換える。
+//! `cargo nyaw <cargo の引数>`: cargo をそのまま呼ぶ。次の3つの指定だけは、cargo に渡す前に置き換える。
 //!
+//! - `--features-include="A;B"`: `default` に無い、明示したビルドにだけ含めるフィーチャーを足す。cargo の `--features` と違い、
+//!   `--features-exclude` と一緒に使える。
 //! - `--features-exclude="A;B"`: nyaw の `default` のフィーチャーから A と B を外したものを指定して呼ぶ（cargo には、既定の
 //!   フィーチャーを一部だけ外す指定が無い）。
 //! - `--bundle-plugins="A;B"`: 同梱するプラグインのパスを、環境変数で `plugins` のビルドスクリプトに渡す。
@@ -9,7 +11,8 @@ use std::process::{Command, ExitCode};
 
 use serde_json::Value;
 
-const FLAG: &str = "--features-exclude=";
+const INCLUDE: &str = "--features-include=";
+const EXCLUDE: &str = "--features-exclude=";
 const BUNDLE: &str = "--bundle-plugins=";
 /// 同梱するプラグインの絶対パス（`;` 区切り）を渡す環境変数。`plugins` の `build.rs` が読む。
 const BUNDLE_VAR: &str = "NYAW_BUNDLED_PLUGINS";
@@ -60,20 +63,28 @@ fn features() -> Result<Value, String> {
         .ok_or_else(|| "the package nyaw was not found".into())
 }
 
+/// 引数から `flag` を抜き出し、`;` で区切った値を返す（指定が無ければ `None`）。`--` の後ろは、起動するアプリの引数なので見ない。
+fn take(args: &mut Vec<String>, flag: &str) -> Option<Vec<String>> {
+    let end = own_len(args);
+    let flags: Vec<String> = args.extract_if(..end, |a| a.starts_with(flag)).collect();
+    let values = flags.iter().flat_map(|f| f[flag.len()..].split(';'));
+    let values = values.map(str::trim).filter(|v| !v.is_empty());
+    let values = values.map(String::from).collect();
+    (!flags.is_empty()).then_some(values)
+}
+
+/// cargo に渡す引数の数（`--` の手前まで）。
+fn own_len(args: &[String]) -> usize {
+    args.iter().position(|a| a == "--").unwrap_or(args.len())
+}
+
 /// 引数から [`BUNDLE`] を抜き出し、残りの引数と、[`BUNDLE_VAR`] の値を返す（指定が無ければ `None`。値が空なら、何も同梱しない）。
-/// パスは `here` から読んで絶対パスにする。`--` の後ろは、起動するアプリの引数なので見ない。
-fn bundled(args: Vec<String>, here: &Path) -> Result<(Vec<String>, Option<String>), String> {
-    let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
-    let (own, rest) = args.split_at(end);
-    let (flags, mut own): (Vec<_>, Vec<_>) =
-        own.iter().cloned().partition(|a| a.starts_with(BUNDLE));
-    own.extend_from_slice(rest);
-    if flags.is_empty() {
-        return Ok((own, None));
-    }
-    let paths = flags.iter().flat_map(|f| f[BUNDLE.len()..].split(';'));
-    let paths = paths.map(str::trim).filter(|p| !p.is_empty());
-    let paths = paths.map(|p| {
+/// パスは `here` から読んで絶対パスにする。
+fn bundled(mut args: Vec<String>, here: &Path) -> Result<(Vec<String>, Option<String>), String> {
+    let Some(paths) = take(&mut args, BUNDLE) else {
+        return Ok((args, None));
+    };
+    let paths = paths.iter().map(|p| {
         let full = std::path::absolute(here.join(p)).map_err(|e| format!("`{p}`: {e}"))?;
         if !full.is_dir() {
             return Err(format!("`{p}` is not a folder ({})", full.display()));
@@ -81,42 +92,35 @@ fn bundled(args: Vec<String>, here: &Path) -> Result<(Vec<String>, Option<String
         let full = full.to_str().ok_or_else(|| format!("`{p}` is not UTF-8"))?;
         Ok(full.to_string())
     });
-    Ok((
-        own,
-        Some(paths.collect::<Result<Vec<_>, String>>()?.join(";")),
-    ))
+    let paths = paths.collect::<Result<Vec<_>, String>>()?.join(";");
+    Ok((args, Some(paths)))
 }
 
-/// 引数の中の [`FLAG`] を、cargo の引数に置き換える。`--` の後ろは、起動するアプリの引数なので見ない。
+/// 引数の中の [`INCLUDE`] と [`EXCLUDE`] を、cargo の引数に置き換える。
 fn expand(
-    args: Vec<String>,
+    mut args: Vec<String>,
     features: impl FnOnce() -> Result<Value, String>,
 ) -> Result<Vec<String>, String> {
-    let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
-    let (own, rest) = args.split_at(end);
-    let (flags, mut own): (Vec<_>, Vec<_>) = own.iter().cloned().partition(|a| a.starts_with(FLAG));
-    if !flags.is_empty() {
+    let mut enabled = take(&mut args, INCLUDE).unwrap_or_default();
+    let excluded = take(&mut args, EXCLUDE);
+    let end = own_len(&args);
+    let mut own = Vec::new();
+    if let Some(excluded) = excluded {
         // cargo は明示した `--features` を `--no-default-features` があっても有効にするので、外したものが戻りうる。
-        if let Some(enabling) = own.iter().find(|a| enables_features(a)) {
+        if let Some(enabling) = args[..end].iter().find(|a| enables_features(a)) {
             return Err(format!(
-                "`{enabling}` cannot be combined with `--features-exclude` (it could enable an excluded feature)"
+                "`{enabling}` cannot be combined with `--features-exclude` (it could enable an excluded feature); \
+                 use `--features-include` to add a feature"
             ));
         }
-        let excluded: Vec<&str> = flags
-            .iter()
-            .flat_map(|flag| flag[FLAG.len()..].split(';'))
-            .map(str::trim)
-            .filter(|name| !name.is_empty())
-            .collect();
-        let features = features()?;
-        let kept = keep(&features, &excluded)?;
+        enabled = select(&features()?, &excluded, enabled)?;
         own.push("--no-default-features".into());
-        if !kept.is_empty() {
-            own.push(format!("--features={}", kept.join(",")));
-        }
     }
-    own.extend_from_slice(rest);
-    Ok(own)
+    if !enabled.is_empty() {
+        own.push(format!("--features={}", enabled.join(",")));
+    }
+    args.splice(end..end, own);
+    Ok(args)
 }
 
 /// cargo のフィーチャーを有効にする指定（`--features`、`-F`、`--all-features`）。
@@ -127,15 +131,16 @@ fn enables_features(arg: &str) -> bool {
         || arg.starts_with("-F")
 }
 
-/// `default` から `excluded` を外した残り。外したはずの機能が配布物に入らないよう、`default` に無い名前（書き間違い）と、
-/// 残りのフィーチャーが有効にしてしまうものは、エラーにする。
-fn keep<'a>(features: &'a Value, excluded: &[&str]) -> Result<Vec<&'a str>, String> {
-    let enables = |name: &str| -> Vec<&'a str> {
-        let list = features[name].as_array();
-        list.into_iter()
-            .flatten()
-            .filter_map(Value::as_str)
-            .collect()
+/// `default` から `excluded` を外し、`included` を足したもの。外したはずの機能が配布物に入らないよう、nyaw に無い名前
+/// （書き間違い）と、残りのフィーチャーや足したフィーチャーが有効にしてしまうものは、エラーにする。
+fn select(
+    features: &Value,
+    excluded: &[String],
+    included: Vec<String>,
+) -> Result<Vec<String>, String> {
+    let enables = |name: &str| -> Vec<String> {
+        let list = features[name].as_array().into_iter().flatten();
+        list.filter_map(Value::as_str).map(String::from).collect()
     };
     let default = enables("default");
     if let Some(unknown) = excluded.iter().find(|name| !default.contains(name)) {
@@ -144,15 +149,24 @@ fn keep<'a>(features: &'a Value, excluded: &[&str]) -> Result<Vec<&'a str>, Stri
             default.join(", ")
         ));
     }
-    let kept: Vec<&str> = default
-        .into_iter()
-        .filter(|name| !excluded.contains(name))
-        .collect();
-    let mut enabled = kept.clone();
+    // `kernel/desktop-ime` のような依存のフィーチャーも、外したものを有効にしうるので、nyaw のフィーチャーだけを受け付ける。
+    if let Some(unknown) = included
+        .iter()
+        .find(|name| features[name.as_str()].is_null())
+    {
+        return Err(format!("`{unknown}` is not a feature of nyaw"));
+    }
+    if let Some(both) = included.iter().find(|name| excluded.contains(name)) {
+        return Err(format!("`{both}` is both included and excluded"));
+    }
+    let mut selected = default;
+    selected.retain(|name| !excluded.contains(name));
+    selected.extend(included);
+    let mut enabled = selected.clone();
     let mut next = 0;
-    while let Some(&name) = enabled.get(next) {
+    while let Some(name) = enabled.get(next).cloned() {
         next += 1;
-        for other in enables(name) {
+        for other in enables(&name) {
             if excluded.contains(&other) {
                 return Err(format!("`{other}` is still enabled by `{name}`"));
             }
@@ -161,7 +175,7 @@ fn keep<'a>(features: &'a Value, excluded: &[&str]) -> Result<Vec<&'a str>, Stri
             }
         }
     }
-    Ok(kept)
+    Ok(selected)
 }
 
 #[cfg(test)]
@@ -176,6 +190,8 @@ mod tests {
             "c": [],
             "all": ["group"],
             "group": ["c"],
+            "extra": ["kernel/extra"],
+            "extra-b": ["b"],
         });
         expand(args.iter().map(|a| a.to_string()).collect(), || {
             Ok(features)
@@ -197,6 +213,33 @@ mod tests {
             expanded(&["run", "--features-exclude=a;b;c;all", "--", "--novr"]).unwrap(),
             ["run", "--no-default-features", "--", "--novr"]
         );
+    }
+
+    /// 足す指定は、既定のフィーチャーを残したまま足す。外す指定があれば、残りと合わせて並べる。
+    #[test]
+    fn included_features_are_added() {
+        assert_eq!(
+            expanded(&["run", "--features-include=extra; extra-b", "--", "--novr"]).unwrap(),
+            ["run", "--features=extra,extra-b", "--", "--novr"]
+        );
+        let both = ["build", "--features-include=extra", "--features-exclude=a"];
+        assert_eq!(
+            expanded(&both).unwrap(),
+            ["build", "--no-default-features", "--features=b,c,all,extra"]
+        );
+    }
+
+    /// 足したフィーチャーから、外したものが戻らないようにする。
+    #[test]
+    fn included_features_cannot_bring_back_an_excluded_one() {
+        let error = |include: &str| {
+            let include = format!("--features-include={include}");
+            expanded(&["build", &include, "--features-exclude=b"]).unwrap_err()
+        };
+        assert!(error("extra-b").contains("enabled by `extra-b`"));
+        assert!(error("b").contains("both included and excluded"));
+        assert!(error("typo").contains("not a feature"));
+        assert!(error("kernel/b").contains("not a feature"));
     }
 
     /// 指定が無ければ、引数を変えない。`--` の後ろはアプリの引数なので触らない。
