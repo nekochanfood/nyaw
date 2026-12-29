@@ -20,7 +20,9 @@ icon: Watch
 ```luau
 nyaw.watch.face(spec: {
 	id: string,
-	name: string,
+	name: string?,
+	name_key: string?,
+	kind: ("analog" | "digital")?,
 	render: (time: FaceTime) -> Element,
 }) -> ()
 ```
@@ -28,38 +30,54 @@ nyaw.watch.face(spec: {
 | フィールド | 型 | 必須 | 説明 |
 | --- | --- | --- | --- |
 | `id` | `string` | 必須 | プラグイン内で一意の文字盤 ID（1〜64バイト、英小文字・数字・ハイフン）。設定（`wrist.design`）では `<プラグイン ID>/<文字盤 ID>` として保存されます。 |
-| `name` | `string` | 必須 | 設定画面に表示する名前（1〜256バイト）。[`nyaw.t`](/ja/docs/plugins/api/nyaw#nyaw-t) で多言語化できます。 |
+| `name` | `string?` | `name_key` がなければ必須 | 設定画面に表示する名前（1〜256バイト）。 |
+| `name_key` | `string?` | — | 名前に使う `locales/<言語>.toml` のキー。`name` より優先され、表示言語を切り替えると名前も切り替わります。 |
+| `kind` | `string?` | — | `"analog"` か `"digital"`。指定すると、文字盤の一覧を種類で絞り込んだときにも表示されます。 |
 | `render` | `(time: FaceTime) -> Element` | 必須 | 再描画のたびに `FaceTime` を受け取り、[`nyaw.ui`](/ja/docs/plugins/api/ui) の UI ツリーを返す関数。 |
 
 ### `FaceTime` 型
 
 ```luau
 type FaceTime = {
+	year: number,
+	month: number,
+	day: number,
+	weekday: number,
+	week: number,
+	utc_offset: string,
 	hour: number,
 	clock_hour: number,
 	period: string?,
 	minute: number,
 	second: number,
 	date: string,
+	date_short: string,
 	awake: number,
+	leaving: boolean,
 	turns: { hour: number, minute: number, second: number },
 }
 ```
 
 | フィールド | 型 | 説明 |
 | --- | --- | --- |
+| `year` / `month` / `day` | `number` | 現在の年・月（1〜12）・日（1〜31）。 |
+| `weekday` | `number` | 曜日。`1` が日曜、`7` が土曜です。 |
+| `week` | `number` | ISO 8601の週番号（1〜53）。 |
+| `utc_offset` | `string` | UTC との時差（例: `"+09:00"`）。 |
 | `hour` / `minute` / `second` | `number` | 現在の時（0〜23）・分（0〜59）・秒（0〜59）。 |
 | `clock_hour` | `number` | 設定（「時刻の形式」）に合わせた時の数字。24時間なら0〜23、12時間なら1〜12。時刻を数字で表示するときに使います。 |
 | `period` | `string?` | 12時間の設定なら `"AM"` か `"PM"`、24時間なら `nil`。 |
 | `date` | `string` | nyaw の表示言語で書式化された日付文字列。 |
+| `date_short` | `string` | 曜日を含まない短い日付文字列。 |
 | `awake` | `number` | 常時表示（AOD）の `0` から通常表示の `1` への遷移度合い。 |
+| `leaving` | `boolean` | 通常表示から AOD へ戻る遷移なら `true`。現れるときと消えるときで動きを変える場合に使います。 |
 | `turns` | `{ hour, minute, second }` | 時針・分針・秒針の向き（12時基準の時計回りの周の割合。時針は分で、分針は秒で滑らかに進みます）。各フィールド（`time.turns.hour`・`time.turns.minute`・`time.turns.second`）を [`ui.hand`](/ja/docs/plugins/api/ui#watch-shapes) の `turn` にそのまま渡せます。 |
 
 ## 描画規則と制約
 
 - **登録タイミング**: `init.luau` の読み込み時にのみ呼べます。タイマーやハンドラーからの呼び出し、重複 ID、17個目の登録はエラーになります。
 - **配置と表示**: `ui.column`、`ui.row`、`ui.layers`、`ui.text`、`ui.icon`、`ui.image` を使えます。`ui.button` などの操作部品を返すと、プラグインが停止します。
-- **[文字盤専用の図形](/ja/docs/plugins/api/ui#watch-shapes)**: `ui.hand`、`ui.dot`、`ui.arc` は、`render` から直接返すか、`ui.layers` の直下に置きます。
+- **[文字盤専用の図形](/ja/docs/plugins/api/ui#watch-shapes)**: `ui.hand` や `ui.label` などの図形は、`render` から直接返すか、`ui.layers` の直下に置きます。
 - **常時表示（AOD）**: `awake == 0` の間は分が変わったときのみ `render` が呼ばれます。AOD では時・分だけをアクセントカラー（`accent_solid`）を使わずに表示し、`awake` が1に近づくにつれて日付や秒も表示してください。
 - **再生中メディアの表示**: `media` 権限を宣言したプラグインは、文字盤の `render` 内でも [`nyaw.media.current()`](/ja/docs/plugins/api/media) や `media:*` 画像を利用できます。
 

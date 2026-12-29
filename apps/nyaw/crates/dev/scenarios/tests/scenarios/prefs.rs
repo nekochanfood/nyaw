@@ -49,22 +49,29 @@ fn appearance_is_preview_then_theme_then_centered_colors(cx: &mut TestAppContext
     // The row opens the list of themes, a page of its own. Choosing one switches at once and stays on the page.
     kit.click("settings-theme").step().step();
     assert_eq!(at(&mut kit), (Category::Appearance, vec![Page::Theme]));
-    let [dark, light, midnight] = ["dark", "light", "midnight"]
-        .map(|t| kit.bounds(Box::leak(format!("setting-theme-{t}").into_boxed_str())));
+    let [dark, light, midnight] = ["dark", "light", "midnight"].map(|t| {
+        kit.bounds(Box::leak(
+            format!("setting-theme-net.chanfoo.nyaw.theme/{t}").into_boxed_str(),
+        ))
+    });
     assert!(dark.right() < light.left() && light.right() < midnight.left());
     assert_eq!((dark.top(), dark.size), (midnight.top(), midnight.size));
-    kit.click("setting-theme-light");
+    kit.click("setting-theme-net.chanfoo.nyaw.theme/light");
     assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeChoice::Light);
-    kit.click("setting-theme-midnight");
+    kit.click("setting-theme-net.chanfoo.nyaw.theme/midnight");
     assert_eq!(
         kit.app(|cx| preferences::get(cx)).theme,
         ThemeChoice::Midnight
     );
     // A section folds and unfolds with its heading.
     kit.click("theme-section-default").step();
-    assert!(kit.try_bounds("setting-theme-dark").is_none(), "folded");
+    assert!(
+        kit.try_bounds("setting-theme-net.chanfoo.nyaw.theme/dark")
+            .is_none(),
+        "folded"
+    );
     kit.click("theme-section-default").step();
-    kit.bounds("setting-theme-dark");
+    kit.bounds("setting-theme-net.chanfoo.nyaw.theme/dark");
     kit.click("settings-back").step().step();
 
     // Picking a swatch selects it and leaves the row as it is (the history only takes colors made by hand).
@@ -153,7 +160,7 @@ fn shown(kit: &mut VrKit<'_, Settings>) -> WristChoice {
 #[gpui::test]
 fn watch_faces_turn_loop_filter_and_set(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
-    let [_, b] = kit.app(crate::install_plugin_faces);
+    let [chronometer, a, b] = kit.app(crate::install_plugin_faces);
     // The watch faces are a page of the appearance category.
     kit.click("settings-appearance").click("settings-watch");
     assert_eq!(at(&mut kit), (Category::Appearance, vec![Page::Watch]));
@@ -162,12 +169,12 @@ fn watch_faces_turn_loop_filter_and_set(cx: &mut TestAppContext) {
         ["watch-kind", "watch-faces", "watch-name", "watch-set"].map(|s| kit.bounds(s));
     assert!(kind.bottom() <= faces.top() && faces.bottom() <= name.top());
     assert!(name.bottom() <= set.top());
-    let first = kit.bounds("watch-face-chronometer");
+    let first = kit.bounds("watch-face-net.chanfoo.nyaw.extras.watch/chronometer");
     assert!((first.center().x - faces.center().x).abs() < px(1.0));
-    // Its neighbors sit lower along the arc, at the same size, and the ends are joined (the last design is on the left).
+    // Its neighbors sit lower along the arc, at the same size: the built-in designs come first, then those of the plugins.
     let (left, right) = (
-        kit.bounds("watch-face-com.example.faces/b"),
-        kit.bounds("watch-face-orbit"),
+        kit.bounds("watch-face-net.chanfoo.nyaw.watch/ring"),
+        kit.bounds("watch-face-com.example.faces/a"),
     );
     assert!(left.center().x < first.left() && right.center().x > first.right());
     assert!(right.center().y > first.center().y);
@@ -186,33 +193,35 @@ fn watch_faces_turn_loop_filter_and_set(cx: &mut TestAppContext) {
 
     // The button of the face in use cannot be pressed.
     kit.click("watch-set");
-    assert_eq!(used(&mut kit), WristDesign::Chronometer);
+    assert_eq!(used(&mut kit), chronometer);
     // Turning only browses; the button sets what is in the middle.
     kit.click("watch-next");
-    assert_eq!(shown(&mut kit), WristDesign::Orbit);
-    assert_eq!(used(&mut kit), WristDesign::Chronometer);
+    assert_eq!(shown(&mut kit), a);
+    assert_eq!(used(&mut kit), chronometer);
     kit.click("watch-set");
-    assert_eq!(used(&mut kit), WristDesign::Orbit);
-    // Going back past the first design loops to the last.
-    kit.click("watch-prev").click("watch-prev");
+    assert_eq!(used(&mut kit), a);
+    // Going past the last design loops to the first.
+    kit.click("watch-next");
     assert_eq!(shown(&mut kit), b);
+    kit.click("watch-next");
+    assert_eq!(shown(&mut kit), WristDesign::Numbers);
 
-    // The category narrows the designs to the built-in ones of that kind. Neither what was shown nor the one in use is
-    // among them: the first one shows.
+    // The category narrows the designs to those of that kind. Neither what was shown nor the one in use is among them: the
+    // first one shows.
     scenarios::choose(&mut kit, "watch-kind", "watch-kind-digital");
     assert_eq!(kit.read(|v| v.watch.face), Some(WristFace::Digital));
-    assert_eq!(shown(&mut kit), WristDesign::Zoom);
+    assert_eq!(shown(&mut kit), WristDesign::Ring);
     kit.click("watch-set");
-    assert_eq!(used(&mut kit), WristDesign::Zoom);
+    assert_eq!(used(&mut kit), WristDesign::Ring);
 
     // Among all designs again, holding and moving left brings the next design to the middle; pressing a neighbor does too.
     scenarios::choose(&mut kit, "watch-kind", "watch-kind-all");
-    assert_eq!(shown(&mut kit), b);
+    assert_eq!(shown(&mut kit), WristDesign::Numbers);
     drag(&mut kit, -150.0);
-    assert_eq!(shown(&mut kit), WristDesign::Chronometer);
-    kit.click("watch-face-orbit");
-    assert_eq!(shown(&mut kit), WristDesign::Orbit);
-    assert_eq!(used(&mut kit), WristDesign::Zoom);
+    assert_eq!(shown(&mut kit), WristDesign::Ring);
+    kit.click("watch-face-net.chanfoo.nyaw.extras.watch/chronometer");
+    assert_eq!(shown(&mut kit), chronometer);
+    assert_eq!(used(&mut kit), WristDesign::Ring);
 
     // Leaving the page and coming back puts the design in use in the middle again, among all designs.
     scenarios::choose(&mut kit, "watch-kind", "watch-kind-analog");
@@ -220,23 +229,28 @@ fn watch_faces_turn_loop_filter_and_set(cx: &mut TestAppContext) {
     assert_eq!(at(&mut kit), (Category::Appearance, vec![]));
     kit.click("settings-watch");
     assert_eq!(kit.read(|v| v.watch.face), None);
-    assert_eq!(shown(&mut kit), WristDesign::Zoom);
+    assert_eq!(shown(&mut kit), WristDesign::Ring);
 }
 
 #[gpui::test]
 fn watch_faces_follow_a_touch_slide(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, _| Settings::new(0));
-    let [_, b] = kit.app(crate::install_plugin_faces);
+    let [chronometer, a, b] = kit.app(crate::install_plugin_faces);
     kit.kernel.set(Setting::PointerMode(PointerMode::Touch));
     kit.step();
     kit.click("settings-appearance").click("settings-watch");
     // With touch, holding and moving is a finger slide: left for the next design, right back again (and on past the first).
     drag(&mut kit, -150.0);
-    assert_eq!(shown(&mut kit), WristDesign::Orbit);
-    drag(&mut kit, 150.0);
-    assert_eq!(shown(&mut kit), WristDesign::Chronometer);
-    drag(&mut kit, 150.0);
-    assert_eq!(shown(&mut kit), b);
+    assert_eq!(shown(&mut kit), a);
+    for to in [
+        chronometer,
+        WristDesign::Ring.into(),
+        WristDesign::Numbers.into(),
+        b,
+    ] {
+        drag(&mut kit, 150.0);
+        assert_eq!(shown(&mut kit), to);
+    }
     // A tap on the button still presses it.
     kit.click("watch-set");
     assert_eq!(used(&mut kit), b);

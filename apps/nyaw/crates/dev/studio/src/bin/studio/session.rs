@@ -262,13 +262,14 @@ impl<'a> Session<'a> {
             i18n::set_now(Some(studio::script::clock(clock).unwrap()));
         }
         let mut changes = Vec::new();
-        changes.extend(s.theme.as_deref().map(|t| Preference::Theme(parse(t))));
+        changes.extend((s.theme.as_deref()).map(|t| Preference::Theme(parse(&theme_id(t)))));
         changes.extend(s.lang.as_deref().map(|l| Preference::Language(parse(l))));
-        changes.extend(
-            s.wrist_design
-                .as_deref()
-                .map(|d| Preference::WristDesign(parse(d))),
-        );
+        changes.extend(s.wrist_design.as_deref().map(|name| {
+            // 読めない名前は既定の文字盤になるので、書き間違いに気付けるよう検査する。
+            let face: preferences::WristChoice = parse(name);
+            assert_eq!(face.key(), name, "no watch face {name}");
+            Preference::WristDesign(face)
+        }));
         changes.extend(s.color.as_deref().map(|name| {
             let (_, accent) = design::Accent::PRESETS
                 .iter()
@@ -282,6 +283,13 @@ impl<'a> Session<'a> {
         }));
         let _ = self.remote.send(Box::new(move |cx| {
             for change in changes {
+                if let Preference::WristDesign(preferences::WristChoice::Plugin(face)) = &change {
+                    let found = plugins::faces(cx).iter().any(|f| f.name == *face);
+                    assert!(
+                        found,
+                        "{face} is not loaded (bundle it with --bundle-plugins)"
+                    );
+                }
                 preferences::set(change, cx);
             }
         }));
@@ -523,7 +531,12 @@ fn button_of(name: &str) -> Button {
     }
 }
 
-/// シナリオの名前（`dark` など）を、設定の値にする。
+/// シナリオに書くテーマの名前（`dark`、`light`）の、設定ファイルでの値。
+pub fn theme_id(name: &str) -> String {
+    format!("net.chanfoo.nyaw.theme/{name}")
+}
+
+/// シナリオの名前（`ja` など）を、設定の値にする。
 fn parse<T: DeserializeOwned>(name: &str) -> T {
     toml::Value::String(name.into())
         .try_into()
@@ -727,7 +740,7 @@ fn rescale(remote: &Sender<ui::Remote>, scale: f32) {
             let _ = cx.update_window(handle, |_, window, _| {
                 let size = window.viewport_size();
                 #[cfg(windows)]
-                gpui_windows::with_render_scale(scale, || window.resize(size));
+                gpui_platform_windows::with_render_scale(scale, || window.resize(size));
                 #[cfg(not(windows))]
                 let _ = (scale, size);
             });

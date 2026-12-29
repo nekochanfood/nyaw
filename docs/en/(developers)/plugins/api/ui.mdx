@@ -13,7 +13,7 @@ Combine `nyaw.ui` components into a UI tree (`Element`) and return it from `rend
 | Layout | `ui.column`, `ui.row`, `ui.layers` | Vertical stack, horizontal stack, and overlay layers |
 | Display | `ui.text`, `ui.icon`, `ui.image` | Text, built-in icons, and managed images |
 | Controls | `ui.button`, `ui.switch`, `ui.slider`, `ui.progress` | Buttons, toggle switches, sliders, and progress bars |
-| Watch face shapes | `ui.hand`, `ui.dot`, `ui.arc` | Hands/ticks, dots, and arcs ([`nyaw.watch.face`](/en/docs/plugins/api/watch) only) |
+| Watch face shapes | `ui.hand`, `ui.dot`, `ui.arc`, `ui.sector`, `ui.path`, `ui.pixels`, `ui.digit`, `ui.label`, `ui.backdrop` | Hands/ticks, dots, arcs, slices, outlines, pixel art, digits, placed text, and backgrounds ([`nyaw.watch.face`](/en/docs/plugins/api/watch) only) |
 
 ## Layout
 
@@ -268,7 +268,7 @@ nyaw.ui.progress(props: ProgressProps) -> Element
 
 {/* MEDIA-TODO image watch-coordinates — Label clockwise turns from noon. Compare a hand pointing to 3 with an arc from 3 to 6, marking from and to as radial distances for the hand and turns for the arc. */}
 
-`ui.hand`, `ui.dot`, and `ui.arc` are vector shapes available only inside [`nyaw.watch.face`](/en/docs/plugins/api/watch). If a regular `nyaw.page` returns one of these shapes, the plugin loads but stops with an error when nyaw renders the page.
+The following shapes are available only inside [`nyaw.watch.face`](/en/docs/plugins/api/watch). If a regular `nyaw.page` returns one of these shapes, the plugin loads but stops with an error when nyaw renders the page.
 
 Shapes must be returned directly by `render` or placed as direct children of `ui.layers`; placing them inside `ui.column` or `ui.row` raises a render error. They paint overlaid across the watch face (or enclosing `ui.layers` bounds) and clip outside those bounds.
 
@@ -276,7 +276,8 @@ Shapes must be returned directly by `render` or placed as direct children of `ui
   - **Directions (`turn`, `from`, `to`)**: Fraction of a clockwise revolution starting at 12 o'clock (`0` = 12, `0.25` = 3, `0.5` = 6). `turn` and `ui.arc`'s `from` wrap modulo 1 turn, whereas `ui.arc`'s `to` is not wrapped independently—the arc span is computed from `to - from` and clamped to `0`–`1` turn.
   - **Radial distance (`from`, `to`, `reach`)**: Fraction of the face radius (`0` = centre, `1` = edge, negative extends to the opposite side), clamped to `-4`..`4`.
   - **Width and radius (`width`, `radius`)**: Pixels in the 400×400 px watch face coordinate space (clamped to `0`–`4096` px) and scaled proportionally to the watch diameter.
-  - **Shared properties**: `color` (default `"neutral_text"`) and `opacity` (clamped to `0`–`1`, default `1`). Non-finite numbers (`NaN`, infinity) raise a render error.
+  - **Colours (`FaceColor`)**: A `Color` token, `"on_accent"` (black or white, whichever reads on `accent_solid`), `"#rrggbb"`, or a blend such as `{ from = "neutral_text", to = "accent_solid", at = 0.5 }`. Hex colours work only in watch faces, whose background is black in every theme.
+  - **Shared properties**: Every shape except `ui.backdrop` takes `color` (default `"neutral_text"`) and `opacity` (clamped to `0`–`1`, default `1`). Non-finite numbers (`NaN`, infinity) raise a render error.
 </Details>
 
 ### `ui.hand(props)`
@@ -293,7 +294,7 @@ nyaw.ui.hand(props: HandProps) -> Element
 | `from`, `to` | `number?` | `0`, `1` | Start and end distance from centre (radius fraction, `-4` to `4`). |
 | `width` | `number?` | `4` | Stroke width in pixels. |
 | `rounded` | `boolean?` | `false` | Rounds both ends when `true`. |
-| `color`, `opacity` | `Color?`, `number?` | `"neutral_text"`, `1` | Semantic colour role and opacity (`0`–`1`). |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | Colour and opacity (`0`–`1`). |
 
 ### `ui.dot(props)`
 
@@ -307,7 +308,7 @@ nyaw.ui.dot(props: DotProps) -> Element
 | --- | --- | --- | --- |
 | `turn`, `reach` | `number?` | `0`, `0` | Direction and radial distance (omitting centres the dot). |
 | `radius` | `number?` | `4` | Circle radius in pixels. |
-| `color`, `opacity` | `Color?`, `number?` | `"neutral_text"`, `1` | Semantic colour role and opacity (`0`–`1`). |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | Colour and opacity (`0`–`1`). |
 
 ### `ui.arc(props)`
 
@@ -323,7 +324,96 @@ nyaw.ui.arc(props: ArcProps) -> Element
 | `reach` | `number?` | `1` | Distance from centre (radius fraction, `-4` to `4`). |
 | `width` | `number?` | `4` | Stroke width in pixels. |
 | `rounded` | `boolean?` | `false` | Rounds arc ends when `true` (ignored for full-turn rings). |
-| `color`, `opacity` | `Color?`, `number?` | `"neutral_text"`, `1` | Semantic colour role and opacity (`0`–`1`). |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | Colour and opacity (`0`–`1`). |
+
+### `ui.sector(props)`
+
+Fills a pie slice from the centre out to distance `reach`. `from` and `to` behave as in `ui.arc`.
+
+```luau
+nyaw.ui.sector(props: SectorProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `from`, `to` | `number?` | `0`, `1` | Start and end directions. |
+| `reach` | `number?` | `1` | Distance from centre (radius fraction, `-4` to `4`). |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | Colour and opacity (`0`–`1`). |
+
+### `ui.path(props)`
+
+Fills the area inside one or more outlines. Coordinates are radius fractions from the centre of the face, with right and down positive. Outlines that wind the same way merge where they overlap, and an outline that winds the other way cuts a hole.
+
+```luau
+nyaw.ui.path(props: PathProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `contours` | `{ { number } }` | Required | List of outlines, each written as `{ x1, y1, x2, y2, ... }`. A face can hold up to 20,000 points in total. |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | Colour and opacity (`0`–`1`). |
+
+### `ui.pixels(props)`
+
+Draws pixel art made of square dots.
+
+```luau
+nyaw.ui.pixels(props: PixelsProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `rows` | `{ string }` | Required | One string per row, where `#` is a dot and a space is a gap. |
+| `size` | `number?` | `4` | Side length of a dot in pixels. |
+| `turn`, `reach` | `number?` | `0`, `0` | Direction and distance of the centre of the art. |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | Colour and opacity (`0`–`1`). |
+
+### `ui.digit(props)`
+
+Draws a single heavy digit as a shape. Unlike text, its size can change smoothly.
+
+```luau
+nyaw.ui.digit(props: DigitProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `digit` | `number` | Required | Integer from 0 to 9. |
+| `x`, `y` | `number?` | `0`, `0` | Centre of the digit (radius fraction, right and down positive). |
+| `height` | `number?` | `0.5` | Height of the digit (radius fraction). |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | Colour and opacity (`0`–`1`). |
+
+### `ui.label(text, props?)`
+
+Places text at an exact position. Labels can be rotated or bent along a circle.
+
+```luau
+nyaw.ui.label(text: string, props: LabelProps?) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `turn`, `reach` | `number?` | `0`, `0` | Direction and distance of the position. |
+| `x`, `y` | `number?` | — | Position as coordinates (radius fraction, right and down positive). Setting either one overrides `turn` and `reach`. |
+| `anchor` | `string?` | `"center"` | Which part of the text sits on the position. `"start"` uses its left edge. |
+| `spin` | `number?` | `0` | Clockwise rotation (turn fraction). |
+| `bend` | `string?` | — | Bends the text along a circle. `"over"` points the tops of the letters outwards, `"under"` inwards. |
+| `size` | `number?` | `19` | Text size in pixels. |
+| `weight` | `string?` | `"normal"` | `"normal"`, `"medium"`, or `"bold"`. |
+| `font` | `string?` | — | `"mono"`, `"serif"`, or `"engraved"` (instrument lettering). Uses the interface font when omitted. |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | Colour and opacity (`0`–`1`). |
+
+### `ui.backdrop(props)`
+
+Fills the whole face with a vertical gradient.
+
+```luau
+nyaw.ui.backdrop(props: BackdropProps) -> Element
+```
+
+| Property | Type | Default | Description |
+| --- | --- | --- | --- |
+| `top`, `middle`, `bottom` | `FaceColor` | Required | Colours at the top, middle, and bottom. |
 
 ## Shared types and design tokens
 

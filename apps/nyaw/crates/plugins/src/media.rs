@@ -16,8 +16,6 @@ use crate::Plugins;
 use crate::tree::Images;
 use crate::vm::{Shared, Vm};
 
-/// `nyaw.media` を使う権限。
-pub const PERMISSION: &str = "media";
 /// 1回の呼び出しで要求できる `nyaw.media` の操作数。
 const MEDIA_CALLS: usize = 8;
 
@@ -48,7 +46,7 @@ pub(crate) struct State {
 
 /// `media` の権限を宣言したプラグインにだけ、`nyaw.media` を入れる。
 pub(crate) fn install(vm: &Vm, nyaw: &Table, permissions: &[String]) -> mlua::Result<()> {
-    if !permissions.iter().any(|p| p == PERMISSION) {
+    if !permissions.iter().any(|p| p == crate::manifest::MEDIA) {
         return Ok(());
     }
     nyaw.set("media", vm.media()?)
@@ -191,7 +189,7 @@ fn uses(key: &str, cx: &App) -> bool {
         (plugins.list.iter()).any(|p| {
             p.key() == key
                 && (p.manifest.as_ref())
-                    .is_some_and(|m| m.permissions.iter().any(|p| p == PERMISSION))
+                    .is_some_and(|m| m.permissions.iter().any(|p| p == crate::manifest::MEDIA))
         })
     })
 }

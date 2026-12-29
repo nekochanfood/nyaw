@@ -244,7 +244,12 @@ pub fn run(run: &str) -> ExitCode {
     config.app = shot.config.clone();
     // 見た目ごとに再起動するときは、その見た目で始める。
     if let [look] = &looks[..] {
-        put(&mut config.app, "design", "theme", &look.theme);
+        put(
+            &mut config.app,
+            "design",
+            "theme",
+            &crate::session::theme_id(&look.theme),
+        );
         put(&mut config.app, "i18n", "language", &look.lang);
     }
     if let Some(clock) = &script.clock {

@@ -1,8 +1,8 @@
 use design::{Theme, components::slider, drive};
 use gpui::{
     Context, IntoElement, Modifiers, MouseButton, MouseDownEvent, MouseExitEvent, PlatformInput,
-    Render, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase, Window, div, point,
-    prelude::*, px,
+    Render, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, Window, div, point, prelude::*,
+    px,
 };
 use requests::InputSource;
 
@@ -189,12 +189,13 @@ fn pressing_the_groove_moves_the_handle_there_and_grabs_it(cx: &mut TestAppConte
     assert_eq!(view.read_with(cx, |v, _| v.1), 1);
 }
 
-fn slide(at: gpui::Point<gpui::Pixels>, dx: f32, phase: TouchPhase) -> ScrollWheelEvent {
-    ScrollWheelEvent {
+fn slide(at: gpui::Point<gpui::Pixels>, dx: f32, phase: TouchPhase) -> ScrollEvent {
+    ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(point(px(dx), px(0.0))),
         modifiers: Modifiers::none(),
         touch_phase: phase,
+        source: Default::default(),
     }
 }
 

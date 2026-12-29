@@ -10,7 +10,7 @@ license = "MPL-2.0"
 # 部品（Components）・アイコン・テーマのグローバル等、GPUI で描画するもの。
 # 無効にすると値（Constants）と動き（animation）のみとなり、GPUI に依存しない。
 default = ["gpui"]
-gpui = ["dep:gpui", "dep:requests", "dep:pulldown-cmark", "dep:unicode-segmentation", "dep:lottie", "dep:image", "dep:logger"]
+gpui = ["dep:gpui", "dep:requests", "dep:pulldown-cmark", "dep:unicode-segmentation", "dep:lottie", "dep:image", "dep:logger", "dep:ttf-parser"]
 
 [dependencies]
 palette = "0.7"
@@ -25,6 +25,7 @@ pulldown-cmark = { version = "0.13", default-features = false, optional = true }
 lottie = { workspace = true, optional = true }
 image = { version = "0.25", default-features = false, optional = true }
 logger = { workspace = true, optional = true }
+ttf-parser = { version = "0.25", optional = true }
 
 [dev-dependencies]
 gpui_platform = { workspace = true, features = ["test-support"] }

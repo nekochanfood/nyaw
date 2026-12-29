@@ -305,7 +305,7 @@ fn clearing_all_removes_every_notification(cx: &mut TestAppContext) {
 /// 通知が多数あっても、スクロールするのは一覧部分のみ（時刻とヘッダーは固定）。
 #[gpui::test]
 fn only_the_list_scrolls(cx: &mut TestAppContext) {
-    use gpui::{ScrollDelta, ScrollWheelEvent, point};
+    use gpui::{ScrollDelta, ScrollEvent, point};
     let cx = quick_settings(cx, (1..=20).map(note).collect());
     cx.simulate_resize(gpui::size(px(RES_PX.0 as f32), px(RES_PX.1 as f32)));
     cx.run_until_parked();
@@ -320,7 +320,7 @@ fn only_the_list_scrolls(cx: &mut TestAppContext) {
         f32::from(list.bottom()) <= RES_PX.1 as f32,
         "一覧は画面内に収まる"
     );
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: list.center(),
         delta: ScrollDelta::Pixels(point(px(0.0), px(-300.0))),
         ..Default::default()

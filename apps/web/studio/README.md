@@ -9,15 +9,15 @@
 `apps/nyaw/` で次を実行する。Windows と GPU が要る。動画と WebP の読み書きに ffmpeg を使う（PATH に置く）。撮影の間の画面（モニター）は、撮る PC の台数と製品名によらず「Display 1」の 1 台になる。
 
 ```sh
-cargo run -p studio                      # すべての台本のすべての撮影を撮る
-cargo run -p studio -- about/desktop  # <台本の名前>/<撮影の名前> の頭で絞る
-cargo run -p studio -- --list            # 撮る回を並べる（撮らない）
-cargo run -p studio -- --check           # 台本を調べるだけ（nyaw を起動しない）
+cargo studio                             # すべての台本のすべての撮影を撮る
+cargo studio -- about/desktop         # <台本の名前>/<撮影の名前> の頭で絞る
+cargo studio -- --list                   # 撮る回を並べる（撮らない）
+cargo studio -- --check                  # 台本を調べるだけ（nyaw を起動しない）
 ```
 
 nyaw の見た目（ダッシュボード、ナビゲーションバー、文字盤、文言）を変えたら撮り直して、書き出したものをコミットする。台本は、起動する前にすべて調べる（ない役割、ない見え方、録画の始めと終わり、書き出す先の重なりなど）。CI もアプリのテストで同じように調べる。
 
-撮影（`[[shot]]`）ごとに nyaw を起動し直す。録画を含む撮影と `each_look = true` の撮影は、見た目ごとに起動し直して、その見た目で始めから撮る。それ以外は 1 回の起動で進め、書き出すたびに見た目を順に切り替える（テーマの切り替えのフェードを待つ）。
+撮影（`[[shot]]`）ごとに nyaw を再起動する。録画を含む撮影と `each_look = true` の撮影は、見た目ごとに再起動して、その見た目で始めから撮る。それ以外は 1 回の起動で進め、書き出すたびに見た目を順に切り替える（テーマの切り替えのフェードを待つ）。
 
 ## 台本
 
@@ -47,11 +47,11 @@ pixels = [[1200, 400]]
 name = "desktop"
 config = { setup = { done = true } } # nyaw の設定ファイルに書く値。省くと初めての起動（セットアップから始まる）
 looks = [{ theme = "dark", lang = "en" }] # この撮影だけの見た目（省くと上の looks）
-each_look = false # 見た目ごとに起動し直すか
+each_look = false # 見た目ごとに再起動するか
 steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{look}.webp" } }]
 ```
 
-`config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "zoom" }` で文字盤を決める。また、この PC のアプリ・通知・再生中メディア・プラグインが写らないよう、`[[shot]]` には見本の通知（`notifications`）、見本の再生中メディア（`media`）、見本のアプリ一覧（`apps`）、見本の実行中ウィンドウ（`windows`）、見本のプラグイン（`plugins`）を指定できる。
+`config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "net.chanfoo.nyaw.extras.watch/zoom" }` で文字盤を決める。また、この PC のアプリ・通知・再生中メディア・プラグインが写らないよう、`[[shot]]` には見本の通知（`notifications`）、見本の再生中メディア（`media`）、見本のアプリ一覧（`apps`）、見本の実行中ウィンドウ（`windows`）、見本のプラグイン（`plugins`）を指定できる。
 
 ### 手順（`steps`）
 
@@ -75,7 +75,7 @@ steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{loo
 | `{ hide = "dashboard" }`                                                                                | その役割のパネルを隠し、消えるまで待つ（チュートリアルの最中のように X で開け閉めできないときにも使える）                                                                                                                      |
 | `{ show = "dashboard" }`                                                                                | `hide` で隠したパネルを出し、動き終わるまで待つ                                                                                                                                                                                |
 | `{ resizable = "screen" }`                                                                              | その役割のパネルの角を、掴んで大きさを変えられるようにする（ウィンドウを映したパネルと同じ。モニターを映したパネルは本番では変えられないが、角を囲む線を撮るために使う）。`point` で角を指すと、線が出る                       |
-| `{ set = { theme = "light", lang = "ja", wrist_design = "zoom", color = "pink", clock = "06:26:13" } }` | 設定と時計を変える（どれも省ける。`color` は `design::Accent::PRESETS` の名前）                                                                                                                                                |
+| `{ set = { theme = "dark", wrist_design = "net.chanfoo.nyaw.extras.watch/zoom", clock = "06:26:13" } }` | 設定と時計を変える（どれも省ける。`color` は `design::Accent::PRESETS` の名前）                                                                                                                                                |
 | `{ text = { "tutorial.practice_title" = "nyaw" } }`                                                     | 文言を差し替える                                                                                                                                                                                                               |
 | `"panels"`                                                                                              | 見えているパネル（鍵、役割、幅、画素数）を表示する。役割の決まりを書く手がかり                                                                                                                                                 |
 | `{ run = "open_desktop" }`                                                                              | `[sequences]` の手順を差し込む                                                                                                                                                                                                 |
@@ -132,7 +132,7 @@ skip = false # true なら写さない（決まった役割を写さないこと
 
 ### 絵の移り変わり
 
-`strip` は、`stop` までの間、そのパネルのウィンドウを 2 倍の画素で描いて読み戻し続ける（チュートリアルが暗くしたり輪を描いたりしたオーバーレイの絵ではなく、パネルそのものの絵）。パネルが見えている間を `fps`（省くと 60）の等間隔のコマにし、始めと終わりの変わらないコマを除いて、縦に並べた 1 枚の WebP に書き出す。ウェブでは 1 コマずつ見せて、アプリの中の動き（バーが出る、ナビゲーションバーが開くなど）を再現する。`strip` を含む撮影は、見た目ごとに起動し直す。
+`strip` は、`stop` までの間、そのパネルのウィンドウを 2 倍の画素で描いて読み戻し続ける（チュートリアルが暗くしたり輪を描いたりしたオーバーレイの絵ではなく、パネルそのものの絵）。パネルが見えている間を `fps`（省くと 60）の等間隔のコマにし、始めと終わりの変わらないコマを除いて、縦に並べた 1 枚の WebP に書き出す。ウェブでは 1 コマずつ見せて、アプリの中の動き（バーが出る、ナビゲーションバーが開くなど）を再現する。`strip` を含む撮影は、見た目ごとに再起動する。
 
 バーの絵（`scene/{look}/motion/dashboard.webp`）は左右の約 6 割が透明なので、書き出した後に中央の 848px だけを可逆の WebP で `dashboard-trimmed.webp` に切り出す（展開した大きさが 64MB から 26MB に減り、About ページの動き出しで GPU が止まりにくくなる）。ウェブは `dashboard-trimmed.webp` を読み、静止画の幅との比で置く所を決める。元の絵は、公開の前に開いたページが読むので残す。
 
@@ -142,7 +142,7 @@ skip = false # true なら写さない（決まった役割を写さないこと
 
 ### パネルの操作
 
-`panels.mjs` は `forward.toml` の配置を使う。着脱とサイズ変更の動画では、設定画面と影を含む両方のバーを個別に撮った素材を使う。これらの UI を変更したら、`apps/nyaw/` で `cargo run -p studio -- forward/panel-reattach` を実行して素材を撮り直す。
+`panels.mjs` は `forward.toml` の配置を使う。着脱とサイズ変更の動画では、設定画面と影を含む両方のバーを個別に撮った素材を使う。これらの UI を変更したら、`apps/nyaw/` で `cargo studio -- forward/panel-reattach` を実行して素材を撮り直す。
 
 着脱と奥行きの撮影には SteamVR と Blender が必要。`STEAMVR_DIR` で SteamVR のインストール先、`BLENDER` で Blender の実行ファイルを指定できる。Windows の標準のインストール先では SteamVR と Blender 5.1 を自動で見つける。
 
@@ -166,7 +166,7 @@ node studio/forward/export.mjs --variant slider-drag light        # スライダ
 
 ```sh
 # 1. apps/nyaw/ で UI 素材を撮り直す（見た目を変えたとき）
-cargo run -p studio -- forward
+cargo studio -- forward
 
 # 2. apps/web/ で Three.js 3D 合成動画とポスターを書き出す（Playwright Chromium と ffmpeg が要る）
 node studio/forward/export.mjs                  # wide と about の両方を書き出す

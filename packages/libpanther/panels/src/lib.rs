@@ -36,7 +36,7 @@ use std::{
 use gpui::{
     AnyElement, AnyView, AnyWindowHandle, App, Context, Entity, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, PlatformInput, Point, ScrollDelta,
-    ScrollWheelEvent, TouchPhase, Window, div, prelude::*, px, rgb,
+    ScrollEvent, TouchPhase, Window, div, prelude::*, px, rgb,
 };
 use kernel::subsystems::input::ClickButton;
 use kernel::vr::{Hand, Quat, Vec3};

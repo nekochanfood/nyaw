@@ -48,17 +48,17 @@ gpui::{
 
 パネルのウィンドウは、どの OS でも表示サーバー上に表示しない描画先であり、描画結果はピクセルとして読み戻すか、GPU の共有テクスチャのまま渡す。ウィンドウを生成する仕組みは OS ごとに異なる。
 
-- **Windows**: GPUI 標準のプラットフォームが非表示のウィンドウを生成し、Direct3D で描画する。読み戻しの非同期化、共有テクスチャでの受け渡し、描画スケールの変更は vendor/gpui_windows に追加してある。
-- **Linux**: GPUI の Wayland / X11 のウィンドウは `render_to_image` を実装しておらず、非表示にもできない。そのため `gpui::application` は、ヘッドレスの Linux プラットフォームをラップした `OffscreenPlatform`（`src/gpui/linux.rs`）を返す。このプラットフォームはウィンドウの生成のみを差し替え、各ウィンドウを vendor/gpui_wgpu のヘッドレスレンダラ（wgpu のオフスクリーン描画先）で描画する。表示サーバーには接続しないため、SteamVR から表示サーバーなしで起動された場合でも動作する。
+- **Windows**: GPUI 標準のプラットフォームが非表示のウィンドウを生成し、Direct3D で描画する。読み戻しの非同期化と共有テクスチャでの受け渡しは vendor/gpui_renderer_d3d11 に、描画スケールの変更は vendor/gpui_platform_windows に追加してある。
+- **Linux**: GPUI の Wayland / X11 のウィンドウは `render_to_image` を実装しておらず、非表示にもできない。そのため `gpui::application` は、ヘッドレスの Linux プラットフォームをラップした `OffscreenPlatform`（`src/gpui/linux.rs`）を返す。このプラットフォームはウィンドウの生成のみを差し替え、各ウィンドウを vendor/gpui_renderer_wgpu のヘッドレスレンダラ（wgpu のオフスクリーン描画先）で描画する。表示サーバーには接続しないため、SteamVR から表示サーバーなしで起動された場合でも動作する。
 
 Linux の描画ホストは、Windows の描画ホストと同じ振る舞いを次の方法で実現している。
 
-- **共有テクスチャでの受け渡し**: 描画先を、メモリを `OPAQUE_FD` で書き出したイメージへ GPU の中で写し、写し終わりを知らせる `SYNC_FD` を添えて渡す（vendor/gpui_wgpu の `src/shared_frame.rs`）。`VK_KHR_external_semaphore_fd` を足して開いた Vulkan のデバイスが要る。OpenGL で描いている場合や、拡張の無いドライバーでは読み戻す。
-- **描画の互換**: vendor/gpui が拡張したシーン（角丸クリッピング、超楕円の角、回転）は、vendor/gpui_wgpu の WGSL が vendor/gpui_windows の HLSL と同等に描画する。描画先は透明で下塗りし、事前乗算アルファの画素を返す。要素の不透明度のグループ（`Styled::opacity_group()`）は、両レンダラーとも入れ子の深さごとの透明な描画先に描いてから、不透明度を掛けて合成する。
-- **読み戻しと LOD**: 読み戻しは GPU の完了を待たず、前回の描画結果を返す（1 回遅れ）。前回の結果を回収済みの場合は、同じ画像を返し直さず `ReadbackPending` を返し、`read_back` はこれを `None` にする。`ReadbackPending`、`collect_readback`、`with_render_scale` は vendor/gpui_windows の同名の型と関数に相当し、`collect` と `set_render_lod` から OS に応じて呼び分ける。LOD の描画解像度は、フレームループの照合に合わせて `解像度 >> lod`（切り捨て）とする。
-- **テキストシステム**: Zed のワークスペースは gpui_linux を表示サーバーの機能なしで依存に含めるため、ヘッドレスのテキストシステムは字形を描画しない。`OffscreenPlatform` は gpui_wgpu の `CosmicTextSystem` を使用し、書体を指定しない文字（`.SystemUIFont`）には fontconfig が選ぶ sans-serif を割り当てる（Windows の Segoe UI に相当）。同じテキストシステムは `gpui::text_system` でも得られ（Windows は通常のプラットフォームの DirectWrite）、テストで実際の書体の字幅を測るのに使う。
+- **共有テクスチャでの受け渡し**: 描画先を、メモリを `OPAQUE_FD` で書き出したイメージへ GPU の中で写し、写し終わりを知らせる `SYNC_FD` を添えて渡す（vendor/gpui_renderer_wgpu の `src/shared_frame.rs`）。`VK_KHR_external_semaphore_fd` を足して開いた Vulkan のデバイスが要る。OpenGL で描いている場合や、拡張の無いドライバーでは読み戻す。
+- **描画の互換**: vendor/gpui が拡張したシーン（角丸クリッピング、超楕円の角、回転）は、vendor/gpui_renderer_wgpu の WGSL が vendor/gpui_renderer_d3d11 の HLSL と同等に描画する。描画先は透明で下塗りし、事前乗算アルファの画素を返す。要素の不透明度のグループ（`Styled::opacity_group()`）は、透明な描画先に描いてから、不透明度を掛けて合成する（描画先は、Direct3D では入れ子の深さごと、wgpu ではグループごとに持つ）。
+- **読み戻しと LOD**: 読み戻しは GPU の完了を待たず、前回の描画結果を返す（1 回遅れ）。前回の結果を回収済みの場合は、同じ画像を返し直さず `ReadbackPending` を返し、`read_back` はこれを `None` にする。`ReadbackPending`、`collect_readback`、`with_render_scale` は vendor/gpui_platform_windows の同名の型と関数に相当し、`collect` と `set_render_lod` から OS に応じて呼び分ける。LOD の描画解像度は、フレームループの照合に合わせて `解像度 >> lod`（切り捨て）とする。
+- **テキストシステム**: `gpui_platform` は gpui_platform_linux を表示サーバーの機能なしで依存に含めるため、ヘッドレスのテキストシステムは字形を描画しない。`OffscreenPlatform` は gpui_renderer_wgpu の `CosmicTextSystem` を使用し、書体を指定しない文字（`.SystemUIFont`）には fontconfig が選ぶ sans-serif を割り当てる（Windows の Segoe UI に相当）。同じテキストシステムは `gpui::text_system` でも得られ（Windows は通常のプラットフォームの DirectWrite）、テストで実際の書体の字幅を測るのに使う。
 - **URL の起動**: ヘッドレスのプラットフォームは URL を開かないため、`open_url` は xdg-open を呼び出す。
-- **パイプラインの共有**: パネルごとにレンダラを生成するため、シェーダーのパイプラインは同じ GPU デバイス上のレンダラ間で共有する（vendor/gpui_wgpu）。共有しない場合、パネルを開くたびに約 18ms（2 フレーム）を要した。
+- **パイプラインの共有**: パネルごとにレンダラを生成するため、シェーダーのパイプラインは同じ GPU デバイス上のレンダラ間で共有する（vendor/gpui_renderer_wgpu）。共有しない場合、パネルを開くたびに約 18ms（2 フレーム）を要した。
 
 ### GPUI 自身のフレーム
 
@@ -75,4 +75,4 @@ GPUI のフレームでの描画は読み戻さない。描いたウィンドウ
 
 `cargo test -p rendering --all-features` を実行し、ピクセルフォーマット変換、アルファブレンド処理、追従フォールバック、およびリソース解放後の更新抑止ロジックを検証する。
 
-Linux の描画ホストの描画結果は、nyaw の GPU テスト（`apps/nyaw/` で `cargo test -p scenarios --test gpu -- --ignored`）で検証する。シェーダーとレコードのレイアウトは vendor/gpui_wgpu のテストで検証する（vendor はワークスペース外のため、`vendor/gpui_wgpu/Cargo.toml` の先頭の手順で実行する）。
+Linux の描画ホストの描画結果は、nyaw の GPU テスト（`apps/nyaw/` で `cargo test -p scenarios --test gpu -- --ignored`）で検証する。シェーダーとレコードのレイアウトは vendor/gpui_renderer_wgpu のテストで検証する（vendor はワークスペース外のため、`.github/scripts/vendor-tests.sh` で実行する）。

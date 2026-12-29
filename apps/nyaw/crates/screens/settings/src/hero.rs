@@ -7,8 +7,8 @@ use std::{cell::Cell, rc::Rc, time::Duration, time::Instant};
 use design::animation::{Motion, Transition};
 use design::{components, drive};
 use gpui::{
-    App, Bounds, DispatchPhase, HitboxBehavior, IntoElement, ScrollHandle, ScrollWheelEvent,
-    Styled, TouchPhase, Window, canvas, point, px,
+    App, Bounds, DispatchPhase, HitboxBehavior, IntoElement, ScrollEvent, ScrollHandle, Styled,
+    TouchPhase, Window, canvas, point, px,
 };
 
 /// 開ききったときに、内容が下がる量（px）。
@@ -109,7 +109,7 @@ impl Hero {
             },
             move |_, hitbox, window, _| {
                 let view = window.current_view();
-                window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+                window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                     if phase == DispatchPhase::Bubble
                         && hitbox.should_handle_scroll(window)
                         && hero.wheel(e, &scroll, inner, window)
@@ -124,13 +124,7 @@ impl Hero {
     }
 
     /// 入力を受け取ったら `true`。
-    fn wheel(
-        &self,
-        e: &ScrollWheelEvent,
-        scroll: &ScrollHandle,
-        inner: bool,
-        window: &Window,
-    ) -> bool {
+    fn wheel(&self, e: &ScrollEvent, scroll: &ScrollHandle, inner: bool, window: &Window) -> bool {
         let mut s = self.0.get();
         if !inner && std::mem::take(&mut s.passed) {
             self.0.set(s);

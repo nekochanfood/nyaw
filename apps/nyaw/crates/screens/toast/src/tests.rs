@@ -389,7 +389,7 @@ fn the_more_line_does_not_overlap_the_cards(cx: &mut TestAppContext) {
 /// アクティベートとは扱わず、通知センター（クイック設定の一覧）からも削除しない。短いスワイプは元に戻る。
 #[gpui::test]
 fn cards_swipe_away(cx: &mut TestAppContext) {
-    use gpui::{MouseButton, ScrollDelta, ScrollWheelEvent, TouchPhase, point};
+    use gpui::{MouseButton, ScrollDelta, ScrollEvent, TouchPhase, point};
     let (_view, cx) = cx.add_window_view(|_, cx| Toast::new(TOAST, WRIST, cx));
     set(cx, |c| {
         c.notifications = Arc::from([note(1, None), note(2, None), note(3, None)]);
@@ -433,11 +433,12 @@ fn cards_swipe_away(cx: &mut TestAppContext) {
             (TouchPhase::Moved, by),
             (TouchPhase::Ended, 0.0),
         ] {
-            cx.simulate_event(ScrollWheelEvent {
+            cx.simulate_event(ScrollEvent {
                 position: at,
                 delta: ScrollDelta::Pixels(point(px(dx), px(0.0))),
                 modifiers: Modifiers::none(),
                 touch_phase: phase,
+                source: Default::default(),
             });
         }
         settle(cx);

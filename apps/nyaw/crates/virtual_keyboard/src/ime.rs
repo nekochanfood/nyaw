@@ -735,6 +735,14 @@ fn has_focus(field: &Field, cx: &mut App) -> Result<bool, String> {
     .map_err(|e| e.to_string())
 }
 
+/// 欄 `focus` が、キー入力の宛先になる画面にあるか。キー入力の配送と同じく、変わったところがあれば先に再描画する。
+fn is_rendered(focus: &FocusHandle, window: &mut Window, cx: &mut App) -> bool {
+    if window.is_dirty() {
+        window.draw(cx).clear(cx);
+    }
+    focus.is_rendered(window)
+}
+
 /// キー入力を、入力欄のキー押下にする。
 fn type_stroke(field: &Field, input: KeyboardInput, cx: &mut App) -> Result<(), String> {
     let Place::Window(window, focus) = &field.place else {
@@ -749,7 +757,7 @@ fn type_stroke(field: &Field, input: KeyboardInput, cx: &mut App) -> Result<(), 
         if window.focused(cx).as_ref() != Some(focus) {
             return Err(UNFOCUSED.into());
         }
-        if !focus.is_rendered(window, cx) {
+        if !is_rendered(focus, window, cx) {
             return Err(GONE.into());
         }
         dispatch(gpui_key(&stroke), !stroke.shortcut(), window, cx);
@@ -800,7 +808,7 @@ fn dispatch_in(
     };
     let now = window.focused(cx);
     window.focus(focus, cx);
-    let rendered = focus.is_rendered(window, cx);
+    let rendered = is_rendered(focus, window, cx);
     if rendered {
         dispatch(key, character, window, cx);
     }

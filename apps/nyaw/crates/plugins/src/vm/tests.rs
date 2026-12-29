@@ -244,7 +244,7 @@ fn reports_errors_with_the_file_and_line() {
     assert!(err.contains("init.luau:2"), "{err}");
     // `init.luau` が無ければ、何も実行せずに動く（テーマだけのプラグインなど）。
     let vm = Vm::start("a.b.c", &[], "en", &[], Default::default()).unwrap();
-    assert!(vm.page().is_none() && vm.faces().is_empty());
+    assert!(vm.page().is_none() && vm.faces("en").is_empty());
     // コードが無くても、文言のファイルの形は検査する。
     let broken = [("locales/en.toml".to_string(), b"= x".to_vec())];
     assert!(

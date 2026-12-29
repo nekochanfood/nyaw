@@ -1,4 +1,4 @@
-//! Linux の描画ホスト。パネルのウィンドウを表示サーバー上に生成せず、wgpu のオフスクリーン描画先（vendor/gpui_wgpu の
+//! Linux の描画ホスト。パネルのウィンドウを表示サーバー上に生成せず、wgpu のオフスクリーン描画先（vendor/gpui_renderer_wgpu の
 //! `WgpuHeadlessRenderer`）に描画する。Linux の GPUI は Wayland / X11 のウィンドウに `render_to_image` を実装しておらず、
 //! 非表示のウィンドウも生成できない。そのため、ヘッドレスの Linux プラットフォームをラップし、ウィンドウの生成のみを差し替える。
 use std::cell::{Cell, RefCell};
@@ -19,7 +19,7 @@ use gpui::{
     WindowBackgroundAppearance, WindowBounds, WindowControlArea, WindowId, WindowParams,
     WindowVisibility, px,
 };
-use gpui_wgpu::{CosmicTextSystem, WgpuHeadlessRenderer};
+use gpui_renderer_wgpu::{CosmicTextSystem, WgpuHeadlessRenderer};
 
 thread_local! {
     /// 次回の `resize` で適用する描画スケール（[`with_render_scale`]）。
@@ -28,7 +28,7 @@ thread_local! {
     static COLLECT: Cell<bool> = const { Cell::new(false) };
     /// 次の `render_to_image` の画像を、リードバックせずに渡す GPU と、渡した画像（[`share`]）。
     static SHARE: Cell<Option<vr::GpuId>> = const { Cell::new(None) };
-    static SHARED: RefCell<Option<gpui_wgpu::SharedFrame>> = const { RefCell::new(None) };
+    static SHARED: RefCell<Option<gpui_renderer_wgpu::SharedFrame>> = const { RefCell::new(None) };
     /// GPUI が自身のフレーム（[`Frames`]）で描画し、まだリードバックしていないウィンドウ（[`take_unread`]）。
     static UNREAD: RefCell<HashSet<WindowId>> = RefCell::new(HashSet::new());
 }
@@ -41,7 +41,7 @@ pub fn take_unread(id: WindowId) -> bool {
 }
 
 /// `f`（`Window::resize` を呼び出す）の実行中の resize で、ウィンドウの描画スケールを `scale` に設定する（Windows の
-/// `gpui_windows::with_render_scale` に相当）。論理サイズは維持したまま描画解像度のみが変更され、次のタスクの実行時に反映される。
+/// `gpui_platform_windows::with_render_scale` に相当）。論理サイズは維持したまま描画解像度のみが変更され、次のタスクの実行時に反映される。
 pub fn with_render_scale<R>(scale: f32, f: impl FnOnce() -> R) -> R {
     RENDER_SCALE.set(Some(scale));
     let r = f();
@@ -50,7 +50,7 @@ pub fn with_render_scale<R>(scale: f32, f: impl FnOnce() -> R) -> R {
 }
 
 /// `f`（`Window::render_to_image` を呼び出す）の実行中、再描画せず前回発行したリードバックを回収する（Windows の
-/// `gpui_windows::collect_readback` に相当）。発行済みのリードバックが存在しない場合はエラーを返す。
+/// `gpui_platform_windows::collect_readback` に相当）。発行済みのリードバックが存在しない場合はエラーを返す。
 pub fn collect_readback<R>(f: impl FnOnce() -> R) -> R {
     COLLECT.set(true);
     let r = f();
@@ -59,7 +59,7 @@ pub fn collect_readback<R>(f: impl FnOnce() -> R) -> R {
 }
 
 /// `render`（`Window::render_to_image` を呼び出す）の描画結果を、読み戻さずに渡す（Windows の
-/// `gpui_windows::share_frame` に相当）。`gpu` と別の GPU で描いているか、渡せなければエラーを返す。
+/// `gpui_platform_windows::share_frame` に相当）。`gpu` と別の GPU で描いているか、渡せなければエラーを返す。
 pub fn share<R>(
     gpu: vr::GpuId,
     render: impl FnOnce() -> anyhow::Result<R>,
@@ -92,8 +92,8 @@ pub fn share<R>(
 /// ヘッドレスの Linux プラットフォーム（イベントループと実行器）に、テキストシステムとオフスクリーンのウィンドウを組み合わせたもの。
 pub struct OffscreenPlatform {
     inner: Rc<dyn Platform>,
-    /// Zed のワークスペースは `gpui_linux` を表示サーバーの機能（`wayland` / `x11`）なしで依存に含めるため、そのヘッドレスの
-    /// テキストシステムは字形を描画しない（`NoopTextSystem`）。代わりに、表示サーバーに接続する gpui_linux と同じ
+    /// `gpui_platform` は `gpui_platform_linux` を表示サーバーの機能（`wayland` / `x11`）なしで依存に含めるため、そのヘッドレスの
+    /// テキストシステムは字形を描画しない（`NoopTextSystem`）。代わりに、表示サーバーに接続する gpui_platform_linux と同じ
     /// テキストシステム（cosmic-text とシステムのフォント）を使用する。
     text_system: Arc<CosmicTextSystem>,
 }
@@ -119,7 +119,7 @@ fn cosmic_text_system() -> Arc<CosmicTextSystem> {
 }
 
 /// GPUI のシステム UI フォント（`.SystemUIFont`。フォントを指定しない文字に適用される）として、fontconfig が選ぶデスクトップの
-/// sans-serif を返す。Windows の Segoe UI に相当する。`gpui_linux` は Zed が同梱する IBM Plex Sans を指定するが、このクレートはこれを同梱しない。
+/// sans-serif を返す。Windows の Segoe UI に相当する。`gpui_platform_linux` は GPUI のリポジトリが同梱する IBM Plex Sans を指定するが、このクレートはこれを同梱しない。
 fn system_ui_font() -> String {
     std::process::Command::new("fc-match")
         .args(["--format=%{family[0]}", "sans-serif"])
@@ -149,6 +149,9 @@ impl Default for OffscreenPlatform {
 }
 
 impl Platform for OffscreenPlatform {
+    fn platform_info(&self) -> gpui::PlatformInfo {
+        self.inner.platform_info()
+    }
     fn open_window(
         &self,
         handle: AnyWindowHandle,
@@ -714,8 +717,8 @@ impl PlatformWindow for OffscreenWindow {
         None
     }
 
-    /// GPU の完了を待たず、前回の描画のリードバックを返す（`vendor/gpui_windows` と同じく1回遅れで、回収済みなら
-    /// `gpui_wgpu::ReadbackPending`）。
+    /// GPU の完了を待たず、前回の描画のリードバックを返す（`vendor/gpui_platform_windows` と同じく1回遅れで、回収済みなら
+    /// `gpui_renderer_wgpu::ReadbackPending`）。
     /// [`collect_readback`] の実行中は描画せず、発行済みのリードバックを回収する。[`share`] の実行中はリードバックせず、描いた画像を
     /// [`SHARED`] に置いてエラーを返す。
     fn render_to_image(&self, scene: &Scene) -> anyhow::Result<image::RgbaImage> {

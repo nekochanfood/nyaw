@@ -46,7 +46,7 @@ type IconName =
 	| "x"
 
 -- 画面の部品。nyaw.ui の関数で作る。
-type Element = { kind: string }
+export type Element = { kind: string }
 
 -- align は並べる向きと直交する向きの揃え方、justify は並べる向きの詰め方。fill は親の大きさいっぱいに広げる。
 -- theme は中の部品に使うテーマ（背景の画像の明暗に合わせるとき）。
@@ -61,7 +61,7 @@ type StackProps = {
 	[number]: Element,
 }
 -- 子を重ねる（後の子ほど手前）。ページの一番外に置くと、余白を取らずにページ全体に重ねる。
-type LayersProps = { theme: Tone?, [number]: Element }
+export type LayersProps = { theme: Tone?, [number]: Element }
 type TextProps = {
 	id: string?,
 	-- 名前か px（文字盤の大きな数字などに使う）。
@@ -105,18 +105,31 @@ type Media = {
 -- AOD では時と分のみ表示し、秒や日付は省略する（AOD 中は分が変わったときのみ再描画する）。0から1へ遷移する間に残りを表示する。
 -- `turns` は時針・分針・秒針の向き（12時から時計回りの周の割合。時針は分で、分針は秒で進む）。`ui.hand` の `turn` に渡せる。
 -- `clock_hour` は12時間制・24時間制の設定に合わせた時の数字。`period` は12時間制なら `"AM"` / `"PM"`、24時間制なら `nil`。
-type FaceTime = {
+-- `weekday` は1（日曜）〜7（土曜）、`week` は ISO 8601の週番号、`utc_offset` は `"+09:00"` の形の時差。`date` と `date_short`
+-- （曜日なし）は表示言語での日付。`leaving` は AOD へ戻る遷移なら `true`（現れるときと消えるときで動きを変えるときに使う）。
+export type FaceTime = {
+	year: number,
+	month: number,
+	day: number,
+	weekday: number,
+	week: number,
+	utc_offset: string,
 	hour: number,
 	clock_hour: number,
 	period: string?,
 	minute: number,
 	second: number,
 	date: string,
+	date_short: string,
 	awake: number,
+	leaving: boolean,
 	turns: { hour: number, minute: number, second: number },
 }
 -- 文字盤の図形（文字盤専用）。文字盤全体（`ui.layers` 内ならその範囲）に重ねて描画する。方向（`turn`、`from`、`to`）は
 -- 12時から時計回りの周の割合、中心からの距離（`from`、`to`、`reach`）は半径に対する割合（負は反対側）、太さと半径は px。
+-- 文字盤の図形の色。`Color` の名前、`"on_accent"`（`accent_solid` の上に載せる文字の色）、`"#rrggbb"`、または2色を `at`（0〜1）
+-- で混ぜた色。文字盤の背景はテーマによらず黒なので、文字盤に限り生の色を使える。
+export type FaceColor = string | { from: string, to: string, at: number }
 -- 針や目盛り: 方向 `turn` の、中心からの距離 `from`（既定0）〜 `to`（既定1）の線。`rounded` なら両端を丸める。
 type HandProps = {
 	turn: number,
@@ -124,11 +137,11 @@ type HandProps = {
 	to: number?,
 	width: number?,
 	rounded: boolean?,
-	color: Color?,
+	color: FaceColor?,
 	opacity: number?,
 }
 -- 方向 turn・距離 reach を中心とする円。
-type DotProps = { turn: number?, reach: number?, radius: number?, color: Color?, opacity: number? }
+type DotProps = { turn: number?, reach: number?, radius: number?, color: FaceColor?, opacity: number? }
 -- 距離 `reach`（既定1）の円周の、方向 `from`（既定0）から `to`（既定1）までの円弧。
 type ArcProps = {
 	from: number?,
@@ -136,9 +149,52 @@ type ArcProps = {
 	reach: number?,
 	width: number?,
 	rounded: boolean?,
-	color: Color?,
+	color: FaceColor?,
 	opacity: number?,
 }
+-- 中心から距離 `reach`（既定1）までの、方向 `from`（既定0）から `to`（既定1）までの扇形。
+type SectorProps = { from: number?, to: number?, reach: number?, color: FaceColor?, opacity: number? }
+-- 輪郭の中を塗る。`contours` は `{ x1, y1, x2, y2, ... }` の並びで、座標は中心を原点とする半径に対する割合（右と下が正）。
+-- 同じ向きの重なりは塗りつぶし、逆向きに回る輪郭は穴になる。点は1つの文字盤で20000個まで。
+type PathProps = { contours: { { number } }, color: FaceColor?, opacity: number? }
+-- ドット絵。`rows` は1行1文字列で、`#` が一辺 `size`（px、既定4）の正方形、空白が隙間。方向 `turn`・距離 `reach` が中央。
+type PixelsProps = {
+	rows: { string },
+	size: number?,
+	turn: number?,
+	reach: number?,
+	color: FaceColor?,
+	opacity: number?,
+}
+-- 太い数字1つ（0〜9）を、中央の位置 `x`・`y` と高さ `height`（既定0.5）で描く（どれも半径に対する割合）。輪郭を図形として描く
+-- ため、大きさを滑らかに変えられる。
+type DigitProps = {
+	digit: number,
+	x: number?,
+	y: number?,
+	height: number?,
+	color: FaceColor?,
+	opacity: number?,
+}
+-- 位置を決めて置く文字。位置は、方向 `turn` と距離 `reach`、または中心を原点とする `x`・`y`（半径に対する割合、右と下が正）で
+-- 決める（既定は中央）。`anchor` はその位置に合わせる所（既定は文字の中央、`"start"` は左端）。`spin` は時計回りに回す量（周の割合）。
+-- `bend` は円周に沿って曲げる: `"over"` は文字の頭を外側、`"under"` は内側に向ける。`size` は px（既定19）。
+type LabelProps = {
+	turn: number?,
+	reach: number?,
+	x: number?,
+	y: number?,
+	anchor: ("center" | "start")?,
+	spin: number?,
+	bend: ("over" | "under")?,
+	size: number?,
+	weight: ("normal" | "medium" | "bold")?,
+	font: ("mono" | "serif" | "engraved")?,
+	color: FaceColor?,
+	opacity: number?,
+}
+-- 文字盤の全体を塗る、上端・中央・下端の色の縦のグラデーション。
+type BackdropProps = { top: FaceColor, middle: FaceColor, bottom: FaceColor }
 type HttpRequest = {
 	url: string,
 	method: ("GET" | "POST" | "PUT" | "PATCH" | "DELETE" | "HEAD")?,
@@ -173,7 +229,14 @@ declare nyaw: {
 	watch: {
 		-- 手首の時計の文字盤を登録する（16個まで。`init.luau` 実行中のみ）。`id` は英小文字・数字・ハイフンで、設定では `<プラグイン ID>/<id>` で選ぶ。
 		-- `render` は400px 四方の文字盤の UI ツリーを返し、実際のサイズへ縮小して描画する。背景色は nyaw が塗り、文字盤は操作を受け付けない。
-		face: (spec: { id: string, name: string, render: (time: FaceTime) -> Element }) -> (),
+		-- 名前は `name` か、`locales/` の文言のキー `name_key`（表示言語を切り替えると名前も替わる）で書く。`kind` は選ぶ画面の絞り込みに使う。
+		face: (spec: {
+			id: string,
+			name: string?,
+			name_key: string?,
+			kind: ("analog" | "digital")?,
+			render: (time: FaceTime) -> Element,
+		}) -> (),
 	},
 	-- プラグインの locales/<言語>.toml の文言。無ければ英語、それも無ければキーそのもの。
 	t: (key: string) -> string,
@@ -265,5 +328,11 @@ declare nyaw: {
 		hand: (props: HandProps) -> Element,
 		dot: (props: DotProps) -> Element,
 		arc: (props: ArcProps) -> Element,
+		sector: (props: SectorProps) -> Element,
+		path: (props: PathProps) -> Element,
+		pixels: (props: PixelsProps) -> Element,
+		digit: (props: DigitProps) -> Element,
+		label: (text: string, props: LabelProps?) -> Element,
+		backdrop: (props: BackdropProps) -> Element,
 	},
 }

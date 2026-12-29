@@ -1,6 +1,6 @@
 //! E2E for the novr emulator's keyboard on the production `ui::run_with`: every X key press posted to the emulator's
 //! window reaches the kernel, so each double press is counted. GPUI's message loop shares the thread with the
-//! emulator's window and used to drop its WM_KEYDOWN (`translate_accelerator` in vendor/gpui_windows), so double
+//! emulator's window and used to drop its WM_KEYDOWN (`translate_accelerator` in vendor/gpui_platform_windows), so double
 //! presses were counted only by luck. Opens a real window, so it only runs with `--ignored` (Windows only).
 
 // Everything below the entry point is for Windows.

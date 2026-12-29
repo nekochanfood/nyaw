@@ -79,16 +79,17 @@ Write-Host '== emulator'
 $env:LOCALAPPDATA = Join-Path $work 'localappdata'
 # 音声の初期化が終わった時点のログ（debug）で確認する。起動時の診断情報は初期化の完了を待たずに出力される
 $env:NYAW_LOG = 'debug'
-$nyaw = Start-Process -FilePath (Join-Path $app 'nyaw.exe') -ArgumentList '--novr' -PassThru
+# CI の Windows は管理者の権限で動き、そのままでは nyaw がプラグインを凍結する。同梱プラグインの読み込みと、パッケージのインストールを
+# 確認したいため、凍結しない引数を付ける。
+$plugins = '--enable-plugins-if-you-know-what-youre-doing'
+$nyaw = Start-Process -FilePath (Join-Path $app 'nyaw.exe') -ArgumentList $plugins, '--novr' -PassThru
 $null = $nyaw.Handle
 # 動いている nyaw があるときにパッケージを開くと、インストール先に写して、画面を出さずに終わる
 Start-Sleep -Seconds 5
 $package = Join-Path $work 'Counter Download.nyawplugin'
 Compress-Archive -Path (Join-Path $PSScriptRoot '..\plugins\examples\counter') -DestinationPath (Join-Path $work 'counter.zip')
 Move-Item (Join-Path $work 'counter.zip') $package
-# CI の Windows は管理者の権限で動き、そのままでは nyaw がプラグインを凍結して、インストールできない旨のダイアログで
-# 止まる。ここではインストールの経路を確認したいため、凍結しない引数を付ける。
-Invoke-Checked (Join-Path $app 'nyaw.exe') @('--enable-plugins-if-you-know-what-youre-doing', "`"$package`"")
+Invoke-Checked (Join-Path $app 'nyaw.exe') @($plugins, "`"$package`"")
 $installedPackage = Join-Path $env:LOCALAPPDATA 'nyaw\plugins\net.chanfoo.nyaw.example.counter.nyawplugin'
 if (-not (Test-Path $installedPackage)) { throw 'opening the plugin package did not install it' }
 $exited = $nyaw.WaitForExit(25000)
@@ -107,6 +108,10 @@ if ($text -match 'level=error') { throw 'nyaw logged errors' }
 if ($text -notmatch 'emulator compositing on GPU') { throw 'the emulator did not start compositing' }
 if ($text -notmatch 'audio output state') { throw 'the audio thread did not start' }
 if ($text -match 'steam audio unavailable') { throw 'Steam Audio was not loaded' }
+# 同梱するプラグインはビルドの引数で指定する。指定を忘れてもビルドは成功するので、読み込まれたことを確認する
+foreach ($id in 'net.chanfoo.nyaw.extras.watch', 'net.chanfoo.nyaw.extras.theme') {
+    if ($text -notmatch "plugin loaded.*plugin=$([regex]::Escape($id)) ") { throw "$id was not bundled" }
+}
 
 # ほかのアプリの入力欄で変換するためのテキストサービス（`desktop-ime`）は、Windows のリリースに含めない。管理者でも登録できないことを確認する
 Write-Host '== text service'

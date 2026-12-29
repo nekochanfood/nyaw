@@ -25,10 +25,10 @@
 | 手順を案内する | 操作を実行する順に並べる | 表示された行を確認し、問題を修正してファイルを保存します。 | Check the indicated line, fix the problem and save the file. |
 | 動作を確認する | 操作の後に何が見えれば成功かを示す | プラグインの一覧に名前が表示されることを確認します。 | Check that the plugin appears in the list. |
 | 変更の反映を説明する | 何がいつ変わるかを書く | 変更はミラーリング中のモニターにもすぐに反映されます。 | The change takes effect immediately, even on monitors you are already mirroring. |
-| 保存に失敗したとき | 保存できなかった対象と、次回起動時の影響を伝える | プラグインの設定を保存できませんでした。nyaw を起動し直すとプラグインは無効になります。 | Couldn't save the plugin settings. The plugin will be disabled when nyaw restarts. |
+| 保存に失敗したとき | 保存できなかった対象と、次回起動時の影響を伝える | プラグインの設定を保存できませんでした。nyaw を再起動するとプラグインは無効になります。 | Couldn't save the plugin settings. The plugin will be disabled when nyaw restarts. |
 | 不具合の報告を依頼する | 原因の特定を求めず、操作と期待した結果、実際の結果を尋ねる | 何をしましたか。どんな結果を期待しましたか。実際には何が起きましたか。 | What did you do? What did you expect to happen? What actually happened? |
 
-「変更する」「保存する」「反映する」は別々に確かめる。設定値を変えても保存に失敗することがあり、保存後にアプリを起動し直す必要がある場合もある。英訳では、値を変えるなら `change`、次回も使えるように残すなら `save`、変更が効き始めるなら `take effect` を使う。画面の変化を直接示せるときは「一覧が更新されます」のように書く。
+「変更する」「保存する」「反映する」は別々に確かめる。設定値を変えても保存に失敗することがあり、保存後にアプリを再起動する必要がある場合もある。英訳では、値を変えるなら `change`、次回も使えるように残すなら `save`、変更が効き始めるなら `take effect` を使う。画面の変化を直接示せるときは「一覧が更新されます」のように書く。
 
 アプリの短いラベルには操作名だけを置き、取り消せない結果や次の手順は確認画面やメッセージに書く。文書では、同じ操作を試した読者が結果を見分けられるところまで説明する。
 

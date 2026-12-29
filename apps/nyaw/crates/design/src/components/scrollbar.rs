@@ -26,8 +26,8 @@ use std::{
 use gpui::{
     AnyElement, App, Axis, Bounds, DispatchPhase, Div, Element, ElementId, GlobalElementId,
     InspectorElementId, IntoElement, LayoutId, ListState, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce, ScrollDelta, ScrollHandle,
-    ScrollWheelEvent, SharedString, Styled, TouchPhase, Window, canvas, div, point, prelude::*, px,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce, ScrollDelta, ScrollEvent,
+    ScrollHandle, SharedString, Styled, TouchPhase, Window, canvas, div, point, prelude::*, px,
     rgba,
 };
 
@@ -215,7 +215,7 @@ pub fn free_scroll<E: Styled>(mut element: E) -> E {
 }
 
 /// ホイール（や指のスライド）の軸ごとの移動量（GPUI と同じ割り当て: 横のみあふれているときは縦ホイールも横を動かす）。
-fn axis_deltas(handle: &Scroll, e: &ScrollWheelEvent, window: &Window) -> [f32; 2] {
+fn axis_deltas(handle: &Scroll, e: &ScrollEvent, window: &Window) -> [f32; 2] {
     let d = e.delta.pixel_delta(window.line_height());
     let (dx, dy) = (f32::from(d.x), f32::from(d.y));
     let only_x = f32::from(handle.max_offset().y) < 1.0;
@@ -285,7 +285,7 @@ struct ElasticState {
     touching: bool,
 }
 
-type OnWheel = Rc<dyn Fn(&ScrollWheelEvent, &mut Window, &mut App)>;
+type OnWheel = Rc<dyn Fn(&ScrollEvent, &mut Window, &mut App)>;
 
 /// 描画だけを `offset` ずらす。レイアウトは動かないので、スクロールの範囲や位置に影響しない
 /// （`top` などで動かすと、末尾側ではスクロール範囲が縮んで引っ張りが打ち消される）。
@@ -299,14 +299,6 @@ struct Shift {
     /// 子より後に登録して、子より先にホイールを受け取る（`list` を包むとき。`list` は自分の描画でホイールを登録するので、
     /// 先に登録すると一覧が先にスクロールしてしまう）。
     before_child: bool,
-}
-
-impl IntoElement for Shift {
-    type Element = Self;
-
-    fn into_element(self) -> Self {
-        self
-    }
 }
 
 impl Element for Shift {
@@ -359,7 +351,7 @@ impl Element for Shift {
         let visible = bounds.intersect(&window.content_mask().bounds);
         let on_wheel = self.on_wheel.clone();
         let register = move |window: &mut Window| {
-            window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+            window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
                 if phase == DispatchPhase::Bubble && visible.contains(&e.position) {
                     on_wheel(e, window, cx);
                 }
@@ -469,59 +461,57 @@ impl RenderOnce for Elastic {
             keep_drawing(window, cx);
         }
         // 子はホイールを子要素より先に受け取る（スクロールする前の状態で見られる）。
-        let on_wheel = Rc::new(
-            move |e: &ScrollWheelEvent, window: &mut Window, cx: &mut App| {
-                if !crate::drive::animated(cx) {
-                    return;
+        let on_wheel = Rc::new(move |e: &ScrollEvent, window: &mut Window, cx: &mut App| {
+            if !crate::drive::animated(cx) {
+                return;
+            }
+            let now = crate::drive::now();
+            let ended = matches!(e.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled);
+            let ds = axis_deltas(&handle, e, window);
+            let mut used = false;
+            state.update(cx, |s, _| {
+                // 指のスライドは開始と終了のシグナルがある。無い入力（ホイール・トラックパッド）は止まったら離したとみなす。
+                match e.touch_phase {
+                    TouchPhase::Started => s.touching = true,
+                    _ if ended => s.touching = false,
+                    _ => {}
                 }
-                let now = crate::drive::now();
-                let ended = matches!(e.touch_phase, TouchPhase::Ended | TouchPhase::Cancelled);
-                let ds = axis_deltas(&handle, e, window);
-                let mut used = false;
-                state.update(cx, |s, _| {
-                    // 指のスライドは開始と終了のシグナルがある。無い入力（ホイール・トラックパッド）は止まったら離したとみなす。
-                    match e.touch_phase {
-                        TouchPhase::Started => s.touching = true,
-                        _ if ended => s.touching = false,
-                        _ => {}
+                let idle = if s.touching {
+                    None
+                } else {
+                    Some(match e.delta {
+                        ScrollDelta::Lines(_) => HOLD_WHEEL,
+                        ScrollDelta::Pixels(_) => HOLD_PIXELS,
+                    })
+                };
+                for (i, axis) in AXES.into_iter().enumerate() {
+                    if ended {
+                        // 指を離した（惰性も含む）。戻し始める。引っ張りは惰性で増やさない。
+                        s.pull[i].release(now);
+                        continue;
                     }
-                    let idle = if s.touching {
-                        None
-                    } else {
-                        Some(match e.delta {
-                            ScrollDelta::Lines(_) => HOLD_WHEEL,
-                            ScrollDelta::Pixels(_) => HOLD_PIXELS,
-                        })
-                    };
-                    for (i, axis) in AXES.into_iter().enumerate() {
-                        if ended {
-                            // 指を離した（惰性も含む）。戻し始める。引っ張りは惰性で増やさない。
-                            s.pull[i].release(now);
-                            continue;
+                    let (d, cur) = (ds[i], s.pull[i].raw(now));
+                    let reeling = cur != 0.0 && d * cur < 0.0;
+                    if d != 0.0 && (reeling || at_edge(&handle, axis, d)) {
+                        let mut value = cur + d;
+                        if value * cur < 0.0 {
+                            value = 0.0; // 戻しきった
                         }
-                        let (d, cur) = (ds[i], s.pull[i].raw(now));
-                        let reeling = cur != 0.0 && d * cur < 0.0;
-                        if d != 0.0 && (reeling || at_edge(&handle, axis, d)) {
-                            let mut value = cur + d;
-                            if value * cur < 0.0 {
-                                value = 0.0; // 戻しきった
-                            }
-                            s.pull[i] = Pull::Held {
-                                value,
-                                last: now,
-                                idle,
-                            };
-                            used = true;
-                        }
+                        s.pull[i] = Pull::Held {
+                            value,
+                            last: now,
+                            idle,
+                        };
+                        used = true;
                     }
-                });
-                if used {
-                    // 引っ張っている間は子要素をスクロールさせず、外側にも伝播させない。
-                    cx.stop_propagation();
-                    window.refresh();
                 }
-            },
-        );
+            });
+            if used {
+                // 引っ張っている間は子要素をスクロールさせず、外側にも伝播させない。
+                cx.stop_propagation();
+                window.refresh();
+            }
+        });
         Shift {
             offset: point(px(v[1]), px(v[0])),
             child: base.into_any_element(),
@@ -536,7 +526,7 @@ impl RenderOnce for Elastic {
 /// （内側が端に着いていても外側へは伝播させない）。`handle` はその要素の `track_scroll` と同じもの。
 pub fn claim_scroll<E: InteractiveElement>(element: E, handle: impl Into<Scroll>) -> E {
     let handle = handle.into();
-    element.on_scroll_wheel(move |e, window, cx| {
+    element.on_scroll(move |e, window, cx| {
         let d = e.delta.pixel_delta(window.line_height());
         let (dx, dy) = (f32::from(d.x) != 0.0, f32::from(d.y) != 0.0);
         let m = handle.max_offset();
@@ -735,7 +725,7 @@ impl RenderOnce for Scrollbars {
             // （長押しは要らない）。届く位置は押した所に固定されるので、カーソルが外へ出ても続く。
             let slide = {
                 let (state, handle) = (state.clone(), handle.clone());
-                move |e: &ScrollWheelEvent, window: &mut Window, cx: &mut App| {
+                move |e: &ScrollEvent, window: &mut Window, cx: &mut App| {
                     let ScrollDelta::Pixels(d) = e.delta else {
                         return; // ホイールの目盛りはコンテンツをスクロールする。
                     };
@@ -776,7 +766,7 @@ impl RenderOnce for Scrollbars {
                     }
                     zone(on, w, cx)
                 })
-                .on_scroll_wheel(slide)
+                .on_scroll(slide)
                 .on_mouse_down(MouseButton::Left, press);
             let strip = if v {
                 strip.top_0().right_0().bottom(px(reserve)).w(px(band))

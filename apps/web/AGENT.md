@@ -148,14 +148,14 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 サイトに載せる UI の絵と動画は、開発専用のコマンド studio（`apps/nyaw/crates/dev/studio`）が nyaw を起動して操作して撮る。台本は `studio/*.toml`（書き方と撮り方は `studio/README.md`）で、設定（テーマ、言語、時計の時刻、文字盤、色）と操作と書き出しを順に書く。書き出したもの（`public/scene/`、`public/wrist/`、`public/about/`、`public/features/`）はコミットしておく。アプリの見た目（ダッシュボード、ナビゲーションバー、文字盤、文言）を変えたら、`apps/nyaw/` で次を実行して撮り直す（Windows、GPU、ffmpeg が要る）。
 
 ```sh
-cargo run -p studio
+cargo studio
 ```
 
 UI の新しい絵や動画が要るときも、画像を手で作らず、台本に撮影を足して撮る。
 
 「さまざまな機能」の個別のページ（`features/index` を除く）の絵は、MDX の `<Shot name="…" alt="…" width={…} height={…} />` で載せる（作り込む前のページは、本文を置かず絵だけを並べる）。
 
-- 絵は `studio/features.toml` が、ライトで英語に撮った `public/features/<名前>-light.webp` で、`Shot` をカードに載せて左右の中央に表示する（絵の地の色はカードの色にそろえる）。絵を足すときは台本に撮影を足し、`cargo run -p studio -- features` で撮り直す。
+- 絵は `studio/features.toml` が、ライトで英語に撮った `public/features/<名前>-light.webp` で、`Shot` をカードに載せて左右の中央に表示する（絵の地の色はカードの色にそろえる）。絵を足すときは台本に撮影を足し、`cargo studio -- features` で撮り直す。
 - `marks={[[番号, 辺, 辺に沿った位置, 尾の先の横, 尾の先の縦], …]}`: 絵の外側（辺は `top`、`bottom`、`left`、`right`）にバッジを置いて尾で指す。位置は絵の画素で、UI には被せない。本文の同じ番号には `<Mark n={…} />` を付ける。
 - `anchor="key-"`: バッジを、番号つきの見出し（`[#key-1]`）へのリンクにする。
 - `ring={[横, 縦, 半径]}`: 絵の 1 か所を丸で囲む。

@@ -33,6 +33,7 @@ testkit::on_every_runtime!(
 #[gpui::test]
 fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     let mut kit = scenarios::novr(cx, |_, cx| SetupWizard::build(0, cx));
+    let [chronometer, a, _] = kit.app(crate::install_plugin_faces);
     assert!(!kit.app(|cx| preferences::get(cx)).setup_done);
     // 起動仕様（`setup::spec`）と同様に、表示時点からロックダウンを有効にする。表示中は閉じることができない。
     kit.kernel.apply(0, PanelCommand::Lockdown(true));
@@ -87,14 +88,14 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     // 外観: テーマとパーソナルカラーを1ページで設定する（設定画面と共通のコンポーネント。上からテーマの一覧・色）。
     assert_eq!(kit.read(|v| v.step()), Step::Appearance);
     let [dark, midnight, colors] = [
-        "setting-theme-dark",
-        "setting-theme-midnight",
+        "setting-theme-net.chanfoo.nyaw.theme/dark",
+        "setting-theme-net.chanfoo.nyaw.theme/midnight",
         "accent-custom",
     ]
     .map(|s| kit.bounds(s));
     assert_eq!(dark.top(), midnight.top(), "one row");
     assert!(dark.bottom() <= colors.top());
-    kit.click("setting-theme-light");
+    kit.click("setting-theme-net.chanfoo.nyaw.theme/light");
     assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeChoice::Light);
     assert_eq!(kit.app(|cx| preferences::get(cx)).personal_color, None);
     kit.click("accent-pink");
@@ -108,20 +109,14 @@ fn setup_decides_each_setting_and_marks_done(cx: &mut TestAppContext) {
     // 文字盤: 送りボタンだけでは変更されず、「設定する」で確定する。種類での絞り込みも可能。
     assert_eq!(kit.read(|v| v.step()), Step::Wrist);
     kit.click("watch-next");
-    assert_eq!(
-        kit.app(|cx| preferences::get(cx)).wrist_design,
-        WristDesign::Chronometer
-    );
+    assert_eq!(kit.app(|cx| preferences::get(cx)).wrist_design, chronometer);
     kit.click("watch-set");
-    assert_eq!(
-        kit.app(|cx| preferences::get(cx)).wrist_design,
-        WristDesign::Orbit
-    );
+    assert_eq!(kit.app(|cx| preferences::get(cx)).wrist_design, a);
     scenarios::choose(&mut kit, "watch-kind", "watch-kind-digital");
     kit.click("watch-set");
     assert_eq!(
         kit.app(|cx| preferences::get(cx)).wrist_design,
-        WristDesign::Zoom
+        WristDesign::Ring
     );
     kit.click("setup-next");
 
@@ -304,7 +299,7 @@ fn wizard_panel_is_the_backdrop_with_the_parts_in_their_own_colors(cx: &mut Test
         .click("setup-next");
     assert_eq!(kit.read(|v| v.step()), Step::Appearance);
     // The themes share one card on the backdrop. Each has no ground of its own: the card shows around its graphic.
-    let tile = kit.bounds("setting-theme-light");
+    let tile = kit.bounds("setting-theme-net.chanfoo.nyaw.theme/light");
     let corner = Vec2::new(f32::from(tile.left()) + 4.0, f32::from(tile.center().y));
     assert_eq!(kit.vr_color_at_px(corner), DIALOG_BG);
     // The watch faces too: around them is the panel's backdrop.

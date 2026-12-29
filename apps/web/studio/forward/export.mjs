@@ -1,7 +1,7 @@
 // 「ゲームに転送」とパネル操作の3D 合成動画を書き出す。
 // - `wide`（1280x720）: `public/features/mirroring-forward-{dark,light}.{webm,webp}`（ドキュメント用）
 // - `about`（1280x720）: `public/about/forward-{dark,light}.{webm,webp}`（About ページ用。左右端が切れる4:5・1:1 の枠でも中央に被写体を収める）
-// 事前に `cargo run -p studio -- forward` で UI 素材（`plates/`）を生成しておき、このスクリプトで Three.js 合成 → `ffmpeg` エンコードを行う。
+// 事前に `cargo studio -- forward` で UI 素材（`plates/`）を生成しておき、このスクリプトで Three.js 合成 → `ffmpeg` エンコードを行う。
 //
 // 実行（`apps/web/` から）:
 //   node studio/forward/export.mjs                    # `wide` / `about` の両方を `dark` と `light` で書き出す
@@ -97,7 +97,7 @@ for (const theme of themes) {
   const plateDir = join(HERE, "plates", theme);
   if (!existsSync(join(plateDir, "scene.json"))) {
     throw new Error(
-      `Missing studio plates in ${plateDir}. Run "cargo run -p studio -- forward" in apps/nyaw/ first.`,
+      `Missing studio plates in ${plateDir}. Run "cargo studio -- forward" in apps/nyaw/ first.`,
     );
   }
 }

@@ -39,11 +39,12 @@ fn scrollbar_follows_a_touch_slide_without_long_press(cx: &mut TestAppContext) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let at = cx.debug_bounds("scroll-bars-v-thumb").unwrap().center();
-    let wheel = |phase| ScrollWheelEvent {
+    let wheel = |phase| ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(gpui::point(px(0.0), px(30.0))),
         modifiers: gpui::Modifiers::none(),
         touch_phase: phase,
+        source: Default::default(),
     };
     cx.simulate_event(wheel(gpui::TouchPhase::Started));
     let y = view.read_with(cx, |t, _| t.list.offset().y);
@@ -72,11 +73,12 @@ fn content_is_pulled_at_the_edge_and_settles(cx: &mut TestAppContext) {
     let top =
         |cx: &mut gpui::VisualTestContext| cx.debug_bounds("scrollbar-nested").unwrap().origin.y;
     let rest = top(cx);
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: gpui::point(area.center().x, area.bottom() - px(20.0)),
         delta: ScrollDelta::Pixels(gpui::point(px(0.0), px(40.0))),
         modifiers: gpui::Modifiers::none(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: Default::default(),
     });
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -87,11 +89,12 @@ fn content_is_pulled_at_the_edge_and_settles(cx: &mut TestAppContext) {
     );
     // ドラッグを継続すると上限なく引き伸ばせる（復元力はリリース時にのみ作用する）。
     for _ in 0..20 {
-        cx.simulate_event(ScrollWheelEvent {
+        cx.simulate_event(ScrollEvent {
             position: gpui::point(area.center().x, area.bottom() - px(20.0)),
             delta: ScrollDelta::Pixels(gpui::point(px(0.0), px(40.0))),
             modifiers: gpui::Modifiers::none(),
             touch_phase: gpui::TouchPhase::Moved,
+            source: Default::default(),
         });
     }
     cx.update(|window, _| window.refresh());
@@ -102,11 +105,12 @@ fn content_is_pulled_at_the_edge_and_settles(cx: &mut TestAppContext) {
         top(cx)
     );
     // リリースすると復元が開始される。
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: gpui::point(area.center().x, area.bottom() - px(20.0)),
         delta: ScrollDelta::Pixels(gpui::point(px(0.0), px(0.0))),
         modifiers: gpui::Modifiers::none(),
         touch_phase: gpui::TouchPhase::Ended,
+        source: Default::default(),
     });
     std::thread::sleep(std::time::Duration::from_millis(900));
     cx.update(|window, _| window.refresh());
@@ -135,11 +139,12 @@ fn pull_at_the_end_is_unlimited_and_held_while_touching(cx: &mut TestAppContext)
     let top =
         |cx: &mut gpui::VisualTestContext| cx.debug_bounds("scrollbar-nested").unwrap().origin.y;
     let rest = top(cx);
-    let wheel = |dy: f32, phase| ScrollWheelEvent {
+    let wheel = |dy: f32, phase| ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(gpui::point(px(0.0), px(dy))),
         modifiers: gpui::Modifiers::none(),
         touch_phase: phase,
+        source: Default::default(),
     };
     cx.simulate_event(wheel(-40.0, gpui::TouchPhase::Started));
     for _ in 0..20 {
@@ -177,11 +182,12 @@ fn pulling_the_inner_does_not_squash_the_outer_bar(cx: &mut TestAppContext) {
     let outer = cx.debug_bounds("bars-v-v-thumb").unwrap().size.height;
     let inner = cx.debug_bounds("bars-inner-v-thumb").unwrap().size.height;
     let at = cx.debug_bounds("scrollbar-inner").unwrap().center();
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(gpui::point(px(0.0), px(40.0))),
         modifiers: gpui::Modifiers::none(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: Default::default(),
     });
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
@@ -204,11 +210,12 @@ fn nested_scroll_moves_only_the_innermost(cx: &mut TestAppContext) {
     cx.update(|window, _| window.refresh());
     cx.run_until_parked();
     let at = cx.debug_bounds("scrollbar-inner").unwrap().center();
-    cx.simulate_event(ScrollWheelEvent {
+    cx.simulate_event(ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(gpui::point(px(0.0), px(-30.0))),
         modifiers: gpui::Modifiers::none(),
         touch_phase: gpui::TouchPhase::Moved,
+        source: Default::default(),
     });
     let (inner, outer) = view.read_with(cx, |t, _| (t.inner.offset().y, t.vertical.offset().y));
     assert!(inner < px(0.0), "内側がスクロールする: {inner:?}");

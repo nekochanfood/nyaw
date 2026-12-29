@@ -11,7 +11,7 @@ describe("WristDots", () => {
       "utf8",
     );
     const shot = toml.slice(toml.indexOf('name = "wrist"'));
-    const taken = [...shot.matchAll(/wrist_design = "(\w+)"/g)].map((m) => m[1]);
+    const taken = [...shot.matchAll(/wrist_design = "[\w.-]+\/(\w+)"/g)].map((m) => m[1]);
     expect(taken).toEqual(DESIGNS);
   });
 

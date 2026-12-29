@@ -1,11 +1,18 @@
-//! `cargo nyaw <cargo の引数>`: cargo をそのまま呼ぶ。`--features-exclude="A;B"` があれば、nyaw の `default` の
-//! フィーチャーから A と B を外したものを指定して呼ぶ（cargo には、既定のフィーチャーを一部だけ外す指定が無い）。
+//! `cargo nyaw <cargo の引数>`: cargo をそのまま呼ぶ。次の2つの指定だけは、cargo に渡す前に置き換える。
+//!
+//! - `--features-exclude="A;B"`: nyaw の `default` のフィーチャーから A と B を外したものを指定して呼ぶ（cargo には、既定の
+//!   フィーチャーを一部だけ外す指定が無い）。
+//! - `--bundle-plugins="A;B"`: 同梱するプラグインのパスを、環境変数で `plugins` のビルドスクリプトに渡す。
 
+use std::path::Path;
 use std::process::{Command, ExitCode};
 
 use serde_json::Value;
 
 const FLAG: &str = "--features-exclude=";
+const BUNDLE: &str = "--bundle-plugins=";
+/// 同梱するプラグインの絶対パス（`;` 区切り）を渡す環境変数。`plugins` の `build.rs` が読む。
+const BUNDLE_VAR: &str = "NYAW_BUNDLED_PLUGINS";
 
 fn main() -> ExitCode {
     let args = std::env::args().skip(1).collect();
@@ -19,8 +26,14 @@ fn main() -> ExitCode {
 }
 
 fn run(args: Vec<String>) -> Result<u8, String> {
-    let args = expand(args, features)?;
-    let status = cargo().args(args).status().map_err(|e| e.to_string())?;
+    let here = std::env::current_dir().map_err(|e| e.to_string())?;
+    let (args, bundle) = bundled(args, &here)?;
+    let mut cargo = cargo();
+    cargo.args(expand(args, features)?);
+    if let Some(paths) = bundle {
+        cargo.env(BUNDLE_VAR, paths);
+    }
+    let status = cargo.status().map_err(|e| e.to_string())?;
     Ok(status.code().map_or(1, |code| code as u8))
 }
 
@@ -45,6 +58,33 @@ fn features() -> Result<Value, String> {
         .and_then(|all| all.iter().find(|p| p["name"] == "nyaw"))
         .map(|p| p["features"].clone())
         .ok_or_else(|| "the package nyaw was not found".into())
+}
+
+/// 引数から [`BUNDLE`] を抜き出し、残りの引数と、[`BUNDLE_VAR`] の値を返す（指定が無ければ `None`。値が空なら、何も同梱しない）。
+/// パスは `here` から読んで絶対パスにする。`--` の後ろは、起動するアプリの引数なので見ない。
+fn bundled(args: Vec<String>, here: &Path) -> Result<(Vec<String>, Option<String>), String> {
+    let end = args.iter().position(|a| a == "--").unwrap_or(args.len());
+    let (own, rest) = args.split_at(end);
+    let (flags, mut own): (Vec<_>, Vec<_>) =
+        own.iter().cloned().partition(|a| a.starts_with(BUNDLE));
+    own.extend_from_slice(rest);
+    if flags.is_empty() {
+        return Ok((own, None));
+    }
+    let paths = flags.iter().flat_map(|f| f[BUNDLE.len()..].split(';'));
+    let paths = paths.map(str::trim).filter(|p| !p.is_empty());
+    let paths = paths.map(|p| {
+        let full = std::path::absolute(here.join(p)).map_err(|e| format!("`{p}`: {e}"))?;
+        if !full.is_dir() {
+            return Err(format!("`{p}` is not a folder ({})", full.display()));
+        }
+        let full = full.to_str().ok_or_else(|| format!("`{p}` is not UTF-8"))?;
+        Ok(full.to_string())
+    });
+    Ok((
+        own,
+        Some(paths.collect::<Result<Vec<_>, String>>()?.join(";")),
+    ))
 }
 
 /// 引数の中の [`FLAG`] を、cargo の引数に置き換える。`--` の後ろは、起動するアプリの引数なので見ない。
@@ -164,6 +204,32 @@ mod tests {
     fn other_arguments_are_passed_through() {
         let args = ["run", "--release", "--", "--features-exclude=a"];
         assert_eq!(expanded(&args).unwrap(), args);
+    }
+
+    /// 同梱するプラグインのパスは、呼んだ場所から読んだ絶対パスにして渡し、cargo の引数からは除く。無いフォルダーはエラーにする。
+    #[test]
+    fn bundled_plugins_are_passed_as_absolute_paths() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let run = |args: &[&str]| bundled(args.iter().map(|a| a.to_string()).collect(), here);
+        let (args, paths) = run(&["run", "--bundle-plugins=src; ../studio;", "--", "-x"]).unwrap();
+        assert_eq!(args, ["run", "--", "-x"]);
+        let paths = paths.unwrap();
+        let paths: Vec<_> = paths.split(';').map(Path::new).collect();
+        assert_eq!(paths.len(), 2);
+        assert!(paths.iter().all(|p| p.is_absolute() && p.is_dir()));
+        assert!(paths[0].ends_with("features/src"), "{paths:?}");
+
+        assert_eq!(
+            run(&["build", "--bundle-plugins="]).unwrap().1,
+            Some(String::new())
+        );
+        let rest = ["run", "--", "--bundle-plugins=src"];
+        assert_eq!(run(&rest).unwrap(), (rest.map(String::from).to_vec(), None));
+        assert!(
+            run(&["build", "--bundle-plugins=typo"])
+                .unwrap_err()
+                .contains("typo")
+        );
     }
 
     /// 書き間違いと、ほかのフィーチャーから有効になるものは、外れたことにしない。

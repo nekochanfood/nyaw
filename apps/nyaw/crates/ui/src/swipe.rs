@@ -11,7 +11,7 @@ use std::time::Instant;
 use design::animation::Motion;
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, IntoElement, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollWheelEvent, TouchPhase, Window,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, ScrollDelta, ScrollEvent, TouchPhase, Window,
     canvas, div, prelude::*, px,
 };
 use kernel::PanelId;
@@ -247,7 +247,7 @@ impl Swipes {
             window.refresh();
         };
         let state = self.0.clone();
-        window.on_mouse_event(move |e: &ScrollWheelEvent, phase, window, cx| {
+        window.on_mouse_event(move |e: &ScrollEvent, phase, window, cx| {
             let ScrollDelta::Pixels(d) = e.delta else {
                 return;
             };

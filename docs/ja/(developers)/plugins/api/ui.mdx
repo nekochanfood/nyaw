@@ -13,7 +13,7 @@ icon: Layout
 | 配置 | `ui.column`、`ui.row`、`ui.layers` | 縦並び・横並び・重ね合わせ |
 | 表示 | `ui.text`、`ui.icon`、`ui.image` | テキスト・組み込みアイコン・管理画像 |
 | 操作 | `ui.button`、`ui.switch`、`ui.slider`、`ui.progress` | ボタン・スイッチ・スライダー・プログレスバー |
-| 文字盤の図形 | `ui.hand`、`ui.dot`、`ui.arc` | 針や目盛り・円・円弧（[`nyaw.watch.face`](/ja/docs/plugins/api/watch) 専用） |
+| 文字盤の図形 | `ui.hand`、`ui.dot`、`ui.arc`、`ui.sector`、`ui.path`、`ui.pixels`、`ui.digit`、`ui.label`、`ui.backdrop` | 針や目盛り・円・円弧・扇形・多角形・ドット絵・数字・文字・背景（[`nyaw.watch.face`](/ja/docs/plugins/api/watch) 専用） |
 
 ## レイアウト
 
@@ -268,7 +268,7 @@ nyaw.ui.progress(props: ProgressProps) -> Element
 
 {/* MEDIA-TODO image watch-coordinates — 文字盤に12時から時計回りの回転量を記し、3時方向の針と3時から6時の円弧を並べ、針の距離と円弧の角度で from と to の意味が変わることを示す。 */}
 
-`ui.hand`、`ui.dot`、`ui.arc` は [`nyaw.watch.face`](/ja/docs/plugins/api/watch) 専用です。通常のページ（`nyaw.page`）で返すと、読み込み後の描画時にエラーで停止します。
+次の図形は [`nyaw.watch.face`](/ja/docs/plugins/api/watch) 専用です。通常のページ（`nyaw.page`）で返すと、読み込み後の描画時にエラーで停止します。
 
 図形は `render` の戻り値として直接返すか、`ui.layers` の直下にのみ配置できます（`ui.column` や `ui.row` の中に置くと描画エラーになります）。文字盤全体（`ui.layers` 内の場合はその範囲）に重ねて描かれ、範囲外は切り抜かれます。
 
@@ -276,7 +276,8 @@ nyaw.ui.progress(props: ProgressProps) -> Element
   - **方向**: 12時を `0` とし、時計回りに3時を `0.25`、6時を `0.5` とします。`turn` と `ui.arc` の開始位置 `from` は1周の範囲に収めます。
   - **中心からの距離（`from`・`to`・`reach`）**: 文字盤の半径に対する割合（`0` が中心、`1` が縁、負の値は反対側）で指定し、`-4`〜`4`（半径の4倍）に収められます。
   - **太さと半径（`width`・`radius`）**: 400×400 px 座標系での px 数値（0〜4096 px にクランプ）で指定し、実際の時計サイズへ比例縮小されます。
-  - **共通属性**: `color`（既定 `"neutral_text"`）と `opacity`（0〜1にクランプ、既定 `1`）を指定できます。`NaN` や無限大を渡すと描画エラーになります。
+  - **色（`FaceColor`）**: `Color` のトークン名、`"on_accent"`（`accent_solid` の上で読める白か黒）、`"#rrggbb"`、2色を混ぜる `{ from = "neutral_text", to = "accent_solid", at = 0.5 }` のどれかで指定します。文字盤の背景はテーマに関係なく黒なので、文字盤に限り `"#rrggbb"` を使えます。
+  - **共通属性**: `ui.backdrop` 以外の図形には、`color`（既定 `"neutral_text"`）と `opacity`（0〜1にクランプ、既定 `1`）を指定できます。`NaN` や無限大を渡すと描画エラーになります。
 </Details>
 
 ### `ui.hand(props)`
@@ -293,7 +294,7 @@ nyaw.ui.hand(props: HandProps) -> Element
 | `from` / `to` | `number?` | `0` / `1` | 中心からの開始・終了距離（半径比、`-4`〜`4`）。 |
 | `width` | `number?` | `4` | 線の太さ（px）。 |
 | `rounded` | `boolean?` | `false` | `true` で両端を丸めます。 |
-| `color` / `opacity` | `Color?` / `number?` | `"neutral_text"` / `1` | 色の役割名と不透明度（0〜1）。 |
+| `color` / `opacity` | `FaceColor?` / `number?` | `"neutral_text"` / `1` | 色と不透明度（0〜1）。 |
 
 ### `ui.dot(props)`
 
@@ -307,7 +308,7 @@ nyaw.ui.dot(props: DotProps) -> Element
 | --- | --- | --- | --- |
 | `turn` / `reach` | `number?` | `0` / `0` | 中心位置の方向と距離（省略時は文字盤の中央）。 |
 | `radius` | `number?` | `4` | 円の半径（px）。 |
-| `color` / `opacity` | `Color?` / `number?` | `"neutral_text"` / `1` | 色の役割名と不透明度（0〜1）。 |
+| `color` / `opacity` | `FaceColor?` / `number?` | `"neutral_text"` / `1` | 色と不透明度（0〜1）。 |
 
 ### `ui.arc(props)`
 
@@ -326,7 +327,96 @@ nyaw.ui.arc(props: ArcProps) -> Element
 | `reach` | `number?` | `1` | 中心からの距離（半径比、`-4`〜`4`）。 |
 | `width` | `number?` | `4` | 線の太さ（px）。 |
 | `rounded` | `boolean?` | `false` | `true` で両端を丸めます（1周の輪では丸めません）。 |
-| `color` / `opacity` | `Color?` / `number?` | `"neutral_text"` / `1` | 色の役割名と不透明度（0〜1）。 |
+| `color` / `opacity` | `FaceColor?` / `number?` | `"neutral_text"` / `1` | 色と不透明度（0〜1）。 |
+
+### `ui.sector(props)`
+
+中心から距離 `reach` までの扇形を塗ります。`from` と `to` の扱いは `ui.arc` と同じです。
+
+```luau
+nyaw.ui.sector(props: SectorProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `from` / `to` | `number?` | `0` / `1` | 開始・終了の方向。 |
+| `reach` | `number?` | `1` | 中心からの距離（半径比、`-4`〜`4`）。 |
+| `color` / `opacity` | `FaceColor?` / `number?` | `"neutral_text"` / `1` | 色と不透明度（0〜1）。 |
+
+### `ui.path(props)`
+
+輪郭の内側を塗ります。座標は文字盤の中心を原点とし、右と下を正とする半径比です。同じ向きに回る輪郭の重なりは塗りつぶし、逆向きに回る輪郭は穴になります。
+
+```luau
+nyaw.ui.path(props: PathProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `contours` | `{ { number } }` | 必須 | 輪郭の配列。1つの輪郭は `{ x1, y1, x2, y2, ... }` の形で、点は1つの文字盤で合計20,000個までです。 |
+| `color` / `opacity` | `FaceColor?` / `number?` | `"neutral_text"` / `1` | 色と不透明度（0〜1）。 |
+
+### `ui.pixels(props)`
+
+正方形の点を並べたドット絵を描きます。
+
+```luau
+nyaw.ui.pixels(props: PixelsProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `rows` | `{ string }` | 必須 | 1行を1つの文字列で書きます。`#` が点、空白が隙間です。 |
+| `size` | `number?` | `4` | 点の一辺の長さ（px）。 |
+| `turn` / `reach` | `number?` | `0` / `0` | ドット絵の中央の方向と距離。 |
+| `color` / `opacity` | `FaceColor?` / `number?` | `"neutral_text"` / `1` | 色と不透明度（0〜1）。 |
+
+### `ui.digit(props)`
+
+太い数字を1つ、図形として描きます。文字と違い、大きさを滑らかに変えられます。
+
+```luau
+nyaw.ui.digit(props: DigitProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `digit` | `number` | 必須 | 0〜9の整数。 |
+| `x` / `y` | `number?` | `0` / `0` | 数字の中央の位置（半径比。右と下が正）。 |
+| `height` | `number?` | `0.5` | 数字の高さ（半径比）。 |
+| `color` / `opacity` | `FaceColor?` / `number?` | `"neutral_text"` / `1` | 色と不透明度（0〜1）。 |
+
+### `ui.label(text, props?)`
+
+位置を決めて文字を置きます。回したり、円周に沿って曲げたりできます。
+
+```luau
+nyaw.ui.label(text: string, props: LabelProps?) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `turn` / `reach` | `number?` | `0` / `0` | 位置の方向と距離。 |
+| `x` / `y` | `number?` | — | 位置を座標で指定します（半径比。右と下が正）。どちらかを指定すると、`turn` と `reach` は無視されます。 |
+| `anchor` | `string?` | `"center"` | 位置に合わせる箇所。`"start"` で文字の左端になります。 |
+| `spin` | `number?` | `0` | 時計回りに回す量（周の割合）。 |
+| `bend` | `string?` | — | 円周に沿って曲げます。`"over"` は文字の上側を文字盤の外へ、`"under"` は内へ向けます。 |
+| `size` | `number?` | `19` | 文字の大きさ（px）。 |
+| `weight` | `string?` | `"normal"` | `"normal"`・`"medium"`・`"bold"`。 |
+| `font` | `string?` | — | `"mono"`（等幅）・`"serif"`（セリフ体）・`"engraved"`（計器の刻印風）。省略すると画面の本文と同じフォントになります。 |
+| `color` / `opacity` | `FaceColor?` / `number?` | `"neutral_text"` / `1` | 色と不透明度（0〜1）。 |
+
+### `ui.backdrop(props)`
+
+文字盤全体を、縦のグラデーションで塗ります。
+
+```luau
+nyaw.ui.backdrop(props: BackdropProps) -> Element
+```
+
+| 属性 | 型 | 既定値 | 説明 |
+| --- | --- | --- | --- |
+| `top` / `middle` / `bottom` | `FaceColor` | 必須 | 上端・中央・下端の色。 |
 
 ## 共通型とデザイントークン
 

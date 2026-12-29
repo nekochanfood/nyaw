@@ -69,7 +69,7 @@ fn scenario<D: Driver<Settings>>(kit: &mut D, step: impl Fn(&mut D)) {
     for _ in 0..3 {
         step(kit);
     }
-    kit.click("setting-theme-midnight");
+    kit.click("setting-theme-net.chanfoo.nyaw.theme/midnight");
     for _ in 0..3 {
         step(kit);
     }

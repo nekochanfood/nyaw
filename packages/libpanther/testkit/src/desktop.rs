@@ -4,7 +4,7 @@
 
 use gpui::{
     AnyWindowHandle, AppContext, Bounds, Context, Entity, Modifiers, MouseButton, Pixels, Point,
-    Render, ScrollDelta, ScrollWheelEvent, TestAppContext, VisualTestContext, Window,
+    Render, ScrollDelta, ScrollEvent, TestAppContext, VisualTestContext, Window,
 };
 use kernel::subsystems::ime::Ime;
 use kernel::vr::VrBackend;
@@ -201,7 +201,7 @@ impl<V: Render> Driver<V> for DesktopKit<'_, V> {
     fn scroll(&mut self, selector: &'static str, lines: f32) -> &mut Self {
         let c = self.bounds(selector).center();
         self.move_to(c);
-        self.visual().simulate_event(ScrollWheelEvent {
+        self.visual().simulate_event(ScrollEvent {
             position: c,
             delta: ScrollDelta::Lines(Point::new(0.0, lines)),
             ..Default::default()

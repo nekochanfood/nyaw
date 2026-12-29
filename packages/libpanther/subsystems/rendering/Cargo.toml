@@ -8,8 +8,8 @@ license.workspace = true
 gpui = [
     "dep:gpui",
     "dep:gpui_platform",
-    "dep:gpui_windows",
-    "dep:gpui_wgpu",
+    "dep:gpui_platform_windows",
+    "dep:gpui_renderer_wgpu",
     "dep:image",
     "dep:raw-window-handle",
     "dep:futures",
@@ -28,12 +28,12 @@ image = { version = "0.25", default-features = false, optional = true }
 gpui_platform = { workspace = true, features = ["test-support"], optional = true }
 
 [target.'cfg(windows)'.dependencies]
-gpui_windows = { workspace = true, features = ["test-support"], optional = true }
+gpui_platform_windows = { workspace = true, features = ["test-support"], optional = true }
 
 # Linux ではパネルのウィンドウを表示サーバー上に生成せず、wgpu のオフスクリーン描画先に描画する（src/gpui/linux.rs）。
 [target.'cfg(target_os = "linux")'.dependencies]
-# font-kit はウェイトとスタイルによる書体の照合に使用する（表示サーバーに接続する gpui_linux と同じ構成）。
-gpui_wgpu = { workspace = true, features = ["test-support", "font-kit"], optional = true }
+# font-kit はウェイトとスタイルによる書体の照合に使用する（表示サーバーに接続する gpui_platform_linux と同じ構成）。
+gpui_renderer_wgpu = { workspace = true, features = ["test-support", "font-kit"], optional = true }
 raw-window-handle = { version = "0.6", optional = true }
 futures = { version = "0.3", optional = true }
 anyhow = { version = "1", optional = true }

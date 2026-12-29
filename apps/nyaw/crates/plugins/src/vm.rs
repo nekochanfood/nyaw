@@ -7,8 +7,10 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
+use chrono::{DateTime, Datelike, Local, Timelike};
 use mlua::chunk::ChunkMode;
 use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value, VmState};
+use preferences::WristFace;
 
 use crate::{http, media, osc, storage, ws};
 
@@ -57,23 +59,28 @@ pub struct Face {
     pub id: String,
     /// 選ぶ画面に出す名前。
     pub name: String,
+    /// 名前にする文言のキー（あれば `name` より優先し、言語を切り替えると名前も替わる）。
+    pub name_key: Option<String>,
+    /// 種類（選ぶ画面の絞り込みに使う）。
+    pub kind: Option<WristFace>,
     pub render: Function,
 }
 
 /// 文字盤を描く時刻と、AOD から通常の表示へどこまで移ったか（`render` に渡す）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct FaceTime {
-    pub hour: u32,
+    pub now: DateTime<Local>,
     /// 設定（12時間か24時間か）に合わせた時の数字。
     pub clock_hour: u32,
     /// 12時間の設定なら `AM` か `PM`。
     pub period: Option<&'static str>,
-    pub minute: u32,
-    pub second: u32,
-    /// 今の言語での日付。
+    /// 今の言語での日付と、曜日の無い短い日付。
     pub date: String,
+    pub date_short: String,
     /// 0が AOD、1が通常の表示。
     pub awake: f32,
+    /// AOD へ戻る動きか（通常の表示から始まった移り変わりか）。
+    pub leaving: bool,
     /// 時針、分針、秒針の向き（12時から時計回りの周の割合。時針は分で、分針は秒で進む）。
     pub turns: [f32; 3],
 }
@@ -296,14 +303,29 @@ impl Vm {
                     ));
                 }
                 let id: String = spec.get("id")?;
-                let name: String = spec.get("name")?;
+                let name_key: Option<String> = spec.get("name_key")?;
+                let name: Option<String> = spec.get("name")?;
+                let name = match (&name_key, name) {
+                    (Some(key), _) => shared.text(key),
+                    (None, Some(name)) => name,
+                    (None, None) => {
+                        return Err(mlua::Error::runtime("watch face name or name_key is required"));
+                    }
+                };
+                let kind: Option<String> = spec.get("kind")?;
+                let kind = kind.map(|kind| {
+                    let found = WristFace::ALL.iter().copied().find(|f| f.key() == kind);
+                    found.ok_or_else(|| mlua::Error::runtime(format!("unknown watch face kind {kind:?}")))
+                });
+                let kind = kind.transpose()?;
                 let render: Function = spec.get("render")?;
                 if !valid_face_id(&id) {
                     return Err(mlua::Error::runtime(format!(
                         "watch face id {id:?} must be 1 to {MAX_FACE_ID} lowercase letters, digits or hyphens"
                     )));
                 }
-                if name.is_empty() || name.len() > MAX_FACE_NAME {
+                let mut names = shared.texts.values().filter_map(|t| t.get(name_key.as_ref()?));
+                if names.any(|n| n.len() > MAX_FACE_NAME) || name.is_empty() || name.len() > MAX_FACE_NAME {
                     return Err(mlua::Error::runtime(format!(
                         "watch face name must be 1 to {MAX_FACE_NAME} bytes"
                     )));
@@ -315,7 +337,7 @@ impl Vm {
                 if faces.len() >= MAX_FACES {
                     return Err(mlua::Error::runtime(format!("too many watch faces (at most {MAX_FACES})")));
                 }
-                faces.push(Face { id, name, render });
+                faces.push(Face { id, name, name_key, kind, render });
                 Ok(())
             })?,
         )?;
@@ -410,8 +432,16 @@ impl Vm {
         self.shared.page.borrow().clone()
     }
 
-    pub fn faces(&self) -> Vec<Face> {
-        self.shared.faces.borrow().clone()
+    /// 登録した文字盤。`name_key` のある文字盤の名前は、言語 `lang` のものにする。
+    pub fn faces(&self, lang: &'static str) -> Vec<Face> {
+        let mut faces = self.shared.faces.borrow().clone();
+        self.shared.lang.set(lang);
+        for face in &mut faces {
+            if let Some(key) = &face.name_key {
+                face.name = self.shared.text(key);
+            }
+        }
+        faces
     }
 
     /// 文字盤 `id` を、時刻 `at` で描く（`render` の戻り値。その文字盤が無ければ `None`）。
@@ -432,13 +462,21 @@ impl Vm {
             return Ok(None);
         };
         let t = self.lua.create_table()?;
-        t.set("hour", at.hour)?;
+        t.set("year", at.now.year())?;
+        t.set("month", at.now.month())?;
+        t.set("day", at.now.day())?;
+        t.set("weekday", at.now.weekday().number_from_sunday())?;
+        t.set("week", at.now.iso_week().week())?;
+        t.set("utc_offset", at.now.format("%:z").to_string())?;
+        t.set("hour", at.now.hour())?;
         t.set("clock_hour", at.clock_hour)?;
         t.set("period", at.period)?;
-        t.set("minute", at.minute)?;
-        t.set("second", at.second)?;
+        t.set("minute", at.now.minute())?;
+        t.set("second", at.now.second())?;
         t.set("date", at.date.as_str())?;
+        t.set("date_short", at.date_short.as_str())?;
         t.set("awake", at.awake)?;
+        t.set("leaving", at.leaving)?;
         let turns = self.lua.create_table()?;
         let [hour, minute, second] = at.turns;
         turns.set("hour", hour)?;

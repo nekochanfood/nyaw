@@ -30,12 +30,7 @@ fn shapes_are_read_only_in_watch_faces() {
     };
     let shapes: Vec<_> = (children.iter())
         .map(|c| match c {
-            Node::Shape {
-                shape,
-                color,
-                opacity,
-                ..
-            } => (*shape, *color, *opacity),
+            Node::Shape(d) => (d.shape.clone(), d.ink.of(&Theme::DARK), d.opacity),
             other => panic!("{other:?}"),
         })
         .collect();
@@ -50,7 +45,7 @@ fn shapes_are_read_only_in_watch_faces() {
                     width: 8.0,
                     rounded: true
                 },
-                Color::AccentSolid,
+                Theme::DARK.accent_solid,
                 1.0
             ),
             (
@@ -59,7 +54,7 @@ fn shapes_are_read_only_in_watch_faces() {
                     reach: 0.2,
                     radius: 6.0
                 },
-                Color::NeutralText,
+                Theme::DARK.neutral_text,
                 1.0
             ),
             (
@@ -70,7 +65,7 @@ fn shapes_are_read_only_in_watch_faces() {
                     width: 4.0,
                     rounded: false
                 },
-                Color::NeutralText,
+                Theme::DARK.neutral_text,
                 1.0
             ),
         ]
@@ -89,27 +84,102 @@ fn shapes_are_read_only_in_watch_faces() {
     let Node::Layers { children, .. } = parse_with(huge, Node::parse_face).unwrap() else {
         panic!()
     };
-    let Node::Shape {
-        shape: Shape::Hand { turn, from, to, .. },
-        ..
-    } = children[0]
-    else {
+    let shape = |i: usize| match &children[i] {
+        Node::Shape(d) => d.shape.clone(),
+        other => panic!("{other:?}"),
+    };
+    let Shape::Hand { turn, from, to, .. } = shape(0) else {
         panic!()
     };
     assert!((0.0..1.0).contains(&turn), "{turn}");
     assert_eq!((from, to), (-4.0, 4.0));
-    let Node::Shape {
-        shape: Shape::Arc { from, to, .. },
-        ..
-    } = children[1]
-    else {
+    let Shape::Arc { from, to, .. } = shape(1) else {
         panic!()
     };
     assert_eq!((from, to), (0.25, 1.25));
     // 縮めて描くときは、太さと半径も縮める。
     let mut node = parse_with(r#"return ui.dot { radius = 6 }"#, Node::parse_face).unwrap();
     node.scale(0.5);
-    assert!(matches!(node, Node::Shape { scale: 0.5, .. }));
+    assert!(matches!(node, Node::Shape(d) if d.scale == 0.5));
+}
+
+/// 文字盤の図形の色は、役割の名前、`on_accent`、`#rrggbb`、2色の混合で書ける。ほかの書き方は、どの属性の誤りかを示す。
+#[test]
+fn face_colors_accept_roles_hex_and_blends() {
+    let ink = |color: &str| -> Result<u32, String> {
+        let code = format!("return ui.dot {{ color = {color} }}");
+        match parse_with(&code, Node::parse_face)? {
+            Node::Shape(d) => Ok(d.ink.of(&Theme::DARK)),
+            other => panic!("{other:?}"),
+        }
+    };
+    let theme = Theme::DARK;
+    assert_eq!(ink("nil"), Ok(theme.neutral_text));
+    assert_eq!(ink(r#""on_accent""#), Ok(theme.on_accent));
+    assert_eq!(ink(r##""#0a80FF""##), Ok(0x0a80ffff));
+    let blend = |at: &str| format!(r##"{{ from = "#000000", to = "#204060", at = {at} }}"##);
+    assert_eq!(ink(&blend("0.5")), Ok(0x102030ff));
+    assert_eq!(ink(&blend("9")), Ok(0x204060ff));
+    for bad in [
+        r##""#fff""##,
+        r##""#gggggg""##,
+        r##""#+12345""##,
+        r#""red""#,
+        r##"{ from = "#000000" }"##,
+        "3",
+    ] {
+        assert!(ink(bad).unwrap_err().starts_with("dot: "), "{bad}");
+    }
+    // ページの文字には、これまでどおりテーマの役割だけを使える。
+    assert!(parse(r##"return ui.text("a", { color = "#ffffff" })"##).is_err());
+}
+
+/// 新しい図形の値を読み、誤りは属性の名前を添えて断る。点の数には、1つの木の全体で上限がある。
+#[test]
+fn face_shapes_check_their_values() {
+    let shape = |code: &str| -> Result<Shape, String> {
+        match parse_with(&format!("return {code}"), Node::parse_face)? {
+            Node::Shape(d) => Ok(d.shape),
+            other => panic!("{other:?}"),
+        }
+    };
+    assert_eq!(
+        shape("ui.path { contours = { { 0, 0.5, 9, -1 } } }"),
+        Ok(Shape::Path(vec![vec![(0.0, 0.5), (4.0, -1.0)]]))
+    );
+    assert_eq!(
+        shape("ui.digit { digit = 7, x = 0.25, height = 0.5 }"),
+        Ok(Shape::Digit {
+            digit: 7,
+            at: (0.25, 0.0),
+            height: 0.5
+        })
+    );
+    let Ok(Shape::Label(label)) = shape(r#"ui.label("12", { x = 0, y = 0.5, anchor = "start" })"#)
+    else {
+        panic!()
+    };
+    assert!((label.turn - 0.5).abs() < 1e-6 && label.reach == 0.5 && label.start);
+    for (bad, why) in [
+        ("ui.path {}", "contours"),
+        ("ui.path { contours = { 1 } }", "contours"),
+        ("ui.path { contours = { { 1 } } }", "pairs"),
+        ("ui.path { contours = { { 0/0, 1 } } }", "finite"),
+        ("ui.pixels { rows = { 'x' } }", "rows"),
+        ("ui.digit { digit = 10 }", "digit"),
+        ("ui.digit { digit = 1.5 }", "digit"),
+        ("ui.label('a', { font = 'comic' })", "font"),
+        ("ui.backdrop { top = '#000000' }", "middle"),
+    ] {
+        let error = shape(bad).unwrap_err();
+        assert!(error.contains(why), "{bad}: {error}");
+    }
+    let many = r#"(function()
+        local contour = table.create(20000, 0)
+        local path = ui.path { contours = { contour } }
+        return ui.layers { path, path, path }
+    end)()"#;
+    assert!(shape(many).unwrap_err().contains("points"));
 }
 
 #[test]
