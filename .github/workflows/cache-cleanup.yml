@@ -1,12 +1,11 @@
 name: Cache cleanup
 
-# 使われなくなった Actions のキャッシュ（新しい版があるもの、閉じた PR のもの）を、main で保存した後と毎日削除する。
+# 使われなくなった Actions のキャッシュ（新しい版があるもの、閉じた PR のもの）を、main への push のたびと毎日削除する。
 # 容量の超過分は課金され、予算を使い切ると保存できなくなるため、保持期間（最後の利用から 7 日）を待たずに消す。
 # 毎日の実行では、容量と、保存できることも確かめる（保存に失敗しても、各ワークフローは警告を出すだけで成功する）
 on:
-  workflow_run:
-    workflows: [nyaw CI, nyaw Release]
-    types: [completed]
+  # 定期実行が動かなくても古い版がたまらないようにする。この push で保存するキャッシュの古い版は、次の実行で消える
+  push:
     branches: [main]
   schedule:
     - cron: "11 19 * * *"
@@ -42,7 +41,7 @@ jobs:
           done
       # 予算（月 10 ドル）を使い切るのは、月の平均で約 150GB を保存したとき。余裕のあるうちに失敗にして知らせる
       - name: Check the total size
-        if: github.event_name != 'workflow_run'
+        if: github.event_name != 'push'
         env:
           GH_TOKEN: ${{ github.token }}
           MAX_GB: 50
@@ -56,15 +55,15 @@ jobs:
             exit 1
           fi
       # 小さなキャッシュを保存し、一覧に載ることを確かめる。前回のものは、上の削除が新しい版のあるものとして消す
-      - if: ${{ !cancelled() && github.event_name != 'workflow_run' }}
+      - if: ${{ !cancelled() && github.event_name != 'push' }}
         run: date > cache-probe
-      - if: ${{ !cancelled() && github.event_name != 'workflow_run' }}
+      - if: ${{ !cancelled() && github.event_name != 'push' }}
         uses: actions/cache/save@v6
         with:
           path: cache-probe
           key: cache-probe-${{ github.run_id }}
       - name: Check that caches can be saved
-        if: ${{ !cancelled() && github.event_name != 'workflow_run' }}
+        if: ${{ !cancelled() && github.event_name != 'push' }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
