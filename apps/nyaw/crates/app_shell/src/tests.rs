@@ -195,7 +195,7 @@ fn grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
 #[gpui::test]
 fn wrist_view_updates_when_the_design_changes(cx: &mut TestAppContext) {
     let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
-    cx.update(|_, cx| plugins::load_bundled(cx));
+    cx.update(|_, cx| plugins::load_extras(cx));
     cx.run_until_parked();
     let chronometer = "dial-net.chanfoo.nyaw.extras.watch/chronometer";
     assert!(cx.debug_bounds(chronometer).is_some());

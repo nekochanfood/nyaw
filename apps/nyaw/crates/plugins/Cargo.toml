@@ -34,3 +34,8 @@ zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 gpui = { workspace = true, features = ["test-support"] }
 kernel = { workspace = true, features = ["test-support"] }
+
+[build-dependencies]
+# 同梱するプラグインの宣言を、ビルドのときにも検査する（build.rs）
+serde = { version = "1", features = ["derive"] }
+toml = "1.1"

@@ -43,7 +43,7 @@ pub fn main() -> ExitCode {
                 move |id, _, cx| {
                     // テーマの一覧に、同梱のテーマも並べる。
                     if page == Some(Page::Theme) {
-                        plugins::load_bundled(cx);
+                        plugins::load_extras(cx);
                     }
                     let mut settings = Settings::new(id);
                     settings.category = category;

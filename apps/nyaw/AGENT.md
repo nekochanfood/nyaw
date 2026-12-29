@@ -95,7 +95,7 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 | 6 | [`libpanther/starter`](../../packages/libpanther/starter/AGENT.md) | Panther のクレートだけで作る最小の VR アプリ。Panther のクレートの境界の検査を持つ。 |
 | 7 | [`libpanther/testkit`](../../packages/libpanther/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
-| 7 | [`crates/dev/features`](crates/dev/features/AGENT.md) | ビルドから外す機能を選ぶ `cargo nyaw`（開発専用）。 |
+| 7 | [`crates/dev/features`](crates/dev/features/AGENT.md) | 外す機能と同梱するプラグインを選んでビルドする `cargo nyaw`（開発専用）。 |
 | 7 | [`crates/dev/studio`](crates/dev/studio/AGENT.md) | nyaw を起動して台本のとおりに操作し、ウェブサイトなどに載せる UI の絵と動画を撮る（開発専用）。 |
 
 ## ドキュメントの配置方針
@@ -165,6 +165,20 @@ cargo nyaw build --release --features-exclude="desktop-ime"   # 複数は "A;B;C
 - **確認**: `cargo nyaw check --features-exclude="..."` で、外したビルドが通ることを確かめる。CI の clippy は外したビルドを見ない。
 
 今外しているのは、Windows の `desktop-ime` だけである。PC 全体に登録する DLL にコード署名が付くまで外す。Linux のリリースには含める。
+
+#### 同梱するプラグイン
+
+文字盤とテーマのプラグイン（`plugins/bundled`）は、ビルドの引数で指定したときだけ同梱する。指定しないビルドには何も同梱せず、警告を出す。
+
+```bash
+cargo nyaw run --bundle-plugins="plugins/bundled" -- --novr
+cargo nyaw build --release --bundle-plugins="plugins/bundled;../../../my-plugins"
+```
+
+- **パス**: プラグインのフォルダー（`plugin.toml` があるもの）か、プラグインを並べたフォルダーを書く。nyaw のリポジトリの外でもよい。
+- **配布物**: Windows は `release.yml` と `windows.yml`、Linux は `linux.yml` が、`plugins/bundled` を指定する。指定を忘れてもビルドは成功するため、`installer/smoke.ps1` と `installer/smoke.sh` で、読み込まれたことを確かめる。同梱するものを増やしたら、この 2 つの確認にも足す。
+- **同梱しないビルド**: 文字盤はナンバーとリング、テーマは本体の 3 つだけになる。設定で同梱プラグインのものを選んでいたら、本体のもので代わりに描く。
+- **テスト**: 同梱用のプラグインを使うテストは、`plugins::load_extras` でフォルダーから読み込む。ビルドの引数によって結果が変わらないようにするためである。
 
 ## アプリの識別情報
 

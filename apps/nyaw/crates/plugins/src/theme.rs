@@ -211,12 +211,19 @@ mod tests {
         assert_eq!(modes, [Mode::Dark, Mode::Light]);
     }
 
+    /// 同梱のテーマのプラグインのファイル（何を同梱するビルドでも同じものを検査するよう、ディレクトリーから読む）。
+    fn theme_pack() -> Vec<(String, Vec<u8>)> {
+        let dir = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../plugins/bundled/theme-pack"
+        );
+        kernel::subsystems::os::read_tree(std::path::Path::new(dir), crate::SIZE_LIMIT).unwrap()
+    }
+
     /// 同梱のテーマは、すべて読み込めて、すべての役割の色を自分で書いている（組み込みの色で補わない）。
     #[test]
     fn the_bundled_themes_define_every_role() {
-        let files: Vec<_> = (crate::THEME_PACK.iter())
-            .map(|(path, bytes)| (path.to_string(), bytes.to_vec()))
-            .collect();
+        let files = theme_pack();
         assert_eq!(read(&files).unwrap().len(), 30);
         for (path, bytes) in files.iter().filter(|(p, _)| p.starts_with("themes/")) {
             let table: toml::Table = toml::from_str(std::str::from_utf8(bytes).unwrap()).unwrap();
@@ -242,7 +249,7 @@ mod tests {
         let tokens: serde_json::Value =
             serde_json::from_str(include_str!("../../design/tokens.json")).unwrap();
         let mut bad = Vec::new();
-        for (path, bytes) in crate::THEME_PACK {
+        for (path, bytes) in &theme_pack() {
             if !path.starts_with("themes/") {
                 continue;
             }

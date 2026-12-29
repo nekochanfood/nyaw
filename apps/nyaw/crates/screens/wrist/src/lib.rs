@@ -699,7 +699,7 @@ mod tests {
     fn every_design_draws_through_the_fade(cx: &mut TestAppContext) {
         use preferences::{WristChoice, WristFace};
         let (view, cx) = cx.add_window_view(|_, cx| wrist(cx));
-        cx.update(|_, cx| plugins::load_bundled(cx));
+        cx.update(|_, cx| plugins::load_extras(cx));
         let bundled = cx.update(|_, cx| plugins::faces(cx));
         assert_eq!(bundled.len(), 10);
         let bundled = bundled

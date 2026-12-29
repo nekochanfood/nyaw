@@ -153,8 +153,10 @@ printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$HOME/.asou
 # 展開して実行する AppImage では、timeout が親プロセスの終了だけで戻る。nyaw の終了より先に仮想ディスプレイが
 # 閉じると nyaw がパニックするため、出力を cat に渡し、出力先を持つプロセスがすべて終わるまで待つ
 # 引用符の中の変数は、内側の bash が展開する
+# コンテナでは root で動き、そのままでは nyaw がプラグインを凍結する。同梱プラグインの読み込みを確認したいため、凍結しない引数を付ける
 # shellcheck disable=SC2016
-xvfb-run -a bash -c '{ timeout 30 "$@"; echo $? > "$0"; } 2>&1 | cat' "$work/status" "$nyaw" "${args[@]}" --novr \
+xvfb-run -a bash -c '{ timeout 30 "$@"; echo $? > "$0"; } 2>&1 | cat' "$work/status" "$nyaw" "${args[@]}" \
+  --enable-plugins-if-you-know-what-youre-doing --novr \
   > "$work/novr.log" 2>&1
 status=$(cat "$work/status")
 cat "$work/novr.log"
@@ -171,3 +173,10 @@ fi
 # エミュレーターのウィンドウが開き、GPU での合成を開始したこと（画面の内容は確認しない）
 grep -q 'emulator compositing on GPU' "$work/novr.log"
 grep -q 'spatializer=SteamAudio' "$work/novr.log"
+# 同梱するプラグインはビルドの引数で指定する。指定を忘れてもビルドは成功するので、読み込まれたことを確認する
+for id in net.chanfoo.nyaw.extras.watch net.chanfoo.nyaw.extras.theme; do
+  grep -q "plugin loaded.*plugin=$id " "$work/novr.log" || {
+    echo "$id was not bundled" >&2
+    exit 1
+  }
+done

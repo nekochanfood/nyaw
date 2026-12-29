@@ -49,7 +49,7 @@ fn between(color: u32, to: u32) -> bool {
 fn the_watch_dims_until_it_is_looked_at(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, cx| Wrist::new(0, cx));
     kit.app(|cx| {
-        plugins::load_bundled(cx);
+        plugins::load_extras(cx);
         cx.default_global::<preferences::State>()
             .current
             .wrist_design = preferences::WristChoice::bundled("2024");

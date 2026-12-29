@@ -4,6 +4,8 @@
 //! （[`installed_dir`]）と [`set_dev_dirs`] で指定したディレクトリー配下の各ディレクトリーを読み込み、ファイル変更時にリロードする。
 //! インストールしたプラグインは、ユーザーが有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
 
+#[cfg(test)]
+mod bundle;
 mod font;
 mod freeze;
 mod http;
@@ -212,7 +214,7 @@ impl SavedList {
 /// プラグインの出どころ。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Source {
-    /// nyaw に埋め込んだもの（`apps/nyaw/plugins/bundled`）。許可を求めずに動かし、見張らない。
+    /// ビルド時に nyaw へ埋め込んだもの（`BUNDLED`）。許可を求めずに動かし、見張らない。
     Bundled,
     /// `--plugins=<dir>` で指定した開発中のもの。起動した人が指定したので、許可を求めずに動かす。
     Dev,
@@ -223,64 +225,9 @@ pub enum Source {
 /// 埋め込んだファイル（ディレクトリー内の相対パスと内容）。
 type Files = &'static [(&'static str, &'static [u8])];
 
-/// 同梱プラグインのディレクトリー `$dir` のファイル `$path` を並べる。
-macro_rules! bundle {
-    ($dir:literal: $($path:literal),+ $(,)?) => {
-        &[$((
-            $path,
-            include_bytes!(concat!("../../../plugins/bundled/", $dir, "/", $path)),
-        )),+]
-    };
-}
-
-/// 文字盤を足す同梱プラグイン（`apps/nyaw/plugins/bundled/watch-faces`）。ID は [`preferences::WATCH_FACES`]。
+// nyaw に埋め込んだプラグイン `BUNDLED`（ID と、ディレクトリーの中のファイル）。`build.rs` が作る。
 #[cfg(not(test))]
-const WATCH_FACES: Files = bundle![
-    "watch-faces": "plugin.toml",
-    "init.luau",
-    "locales/en.toml",
-    "locales/ja.toml",
-];
-
-/// 色のテーマを足す同梱プラグイン（`apps/nyaw/plugins/bundled/theme-pack`）。
-const THEME_PACK: Files = bundle![
-    "theme-pack": "plugin.toml",
-    "LICENSE",
-    "themes/ayu-dark.toml",
-    "themes/ayu-dark-unbordered.toml",
-    "themes/ayu-light.toml",
-    "themes/ayu-light-unbordered.toml",
-    "themes/ayu-mirage.toml",
-    "themes/ayu-mirage-unbordered.toml",
-    "themes/catppuccin-frappe.toml",
-    "themes/catppuccin-latte.toml",
-    "themes/catppuccin-macchiato.toml",
-    "themes/catppuccin-mocha.toml",
-    "themes/kanagawa-dragon.toml",
-    "themes/kanagawa-lotus.toml",
-    "themes/kanagawa-wave.toml",
-    "themes/nord-dark.toml",
-    "themes/nord-light.toml",
-    "themes/pink-glaze-blossom-rush.toml",
-    "themes/pink-glaze-cherry-blossom.toml",
-    "themes/pink-glaze-classic.toml",
-    "themes/pink-glaze-cotton-candy.toml",
-    "themes/pink-glaze-flamingo-sunset.toml",
-    "themes/pink-glaze-lavender-dreams.toml",
-    "themes/pink-glaze-macaroon.toml",
-    "themes/pink-glaze-mercy-rose.toml",
-    "themes/pink-glaze-peppermint.toml",
-    "themes/pink-glaze-pink-lemonade.toml",
-    "themes/pink-glaze-sassy-rose.toml",
-    "themes/pink-glaze-strawberry-milk.toml",
-    "themes/rose-pine.toml",
-    "themes/rose-pine-dawn.toml",
-    "themes/rose-pine-moon.toml",
-];
-
-/// nyaw に埋め込んだプラグイン（フォルダーの名前と、フォルダーの中のファイル）。
-#[cfg(not(test))]
-const BUNDLED: &[(&str, Files)] = &[("watch-faces", WATCH_FACES), ("theme-pack", THEME_PACK)];
+include!(concat!(env!("OUT_DIR"), "/bundled.rs"));
 
 /// テスト用の同梱プラグイン（ID は `tests::BUNDLED_SAMPLE`）。
 #[cfg(test)]
@@ -309,15 +256,15 @@ fn bundled_ids() -> Vec<String> {
         .collect()
 }
 
-/// 埋め込んだプラグイン `name` の、一覧での場所（実際のフォルダーではない）。
-pub fn bundled_dir(name: &str) -> PathBuf {
-    PathBuf::from(format!("<bundled>/{name}"))
+/// 埋め込んだプラグイン `id` の、一覧での場所（実際のフォルダーではない）。
+pub fn bundled_dir(id: &str) -> PathBuf {
+    PathBuf::from(format!("<bundled>/{id}"))
 }
 
 /// 埋め込んだプラグインを読む変更（`only` を渡せば、その場所のものだけ）。
 fn bundled(only: Option<&Path>) -> Vec<Change> {
     (BUNDLED.iter())
-        .map(|(name, files)| (bundled_dir(name), files))
+        .map(|(id, files)| (bundled_dir(id), files))
         .filter(|(dir, _)| only.is_none_or(|only| only == dir))
         .map(|(dir, files)| Change::Read {
             dir,
@@ -333,13 +280,23 @@ fn bundled(only: Option<&Path>) -> Vec<Change> {
         .collect()
 }
 
-/// 埋め込んだプラグインをすぐに読み込む（[`start`] が呼ぶ。テストでも使う）。
-pub fn load_bundled(cx: &mut App) {
+/// 埋め込んだプラグインをすぐに読み込む。
+#[cfg(test)]
+fn load_bundled(cx: &mut App) {
     if !cx.has_global::<Plugins>() {
         cx.set_global(Plugins::default());
     }
     follow_theme(cx);
     apply(bundled(None), cx);
+}
+
+/// テストと検証用: nyaw のリポジトリにある同梱用のプラグイン（`plugins/bundled`）を、すぐに読み込む。ビルドで何を同梱したかには
+/// よらない。
+pub fn load_extras(cx: &mut App) {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/bundled");
+    for name in ["watch-faces", "theme-pack"] {
+        load_now(&Path::new(root).join(name), Source::Bundled, cx);
+    }
 }
 
 /// リロードを要求された埋め込みプラグインをリロードする（監視はディレクトリーを読むため、埋め込みのものはここで読む）。
@@ -2449,7 +2406,7 @@ pub fn themes(cx: &App) -> Vec<ThemeInfo> {
 }
 
 /// 選んだテーマが変わったら現在のテーマにする（プラグインの読み込みや停止では `notify` から）。プラグインを読み込む入口
-/// （[`start`]、[`load_bundled`]、[`load_now`]）がどれも呼び、監視は1回だけ登録する。
+/// （[`start`] と [`load_now`]）がどちらも呼び、監視は1回だけ登録する。
 fn follow_theme(cx: &mut App) {
     if cx.has_global::<FollowingTheme>() {
         return;

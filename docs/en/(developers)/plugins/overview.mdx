@@ -47,7 +47,7 @@ A plugin is either a single folder or a ZIP archive renamed to `.nyawplugin`. Be
 
 | Source | Location | Activation |
 | --- | --- | --- |
-| **Bundled** | Embedded in nyaw (`apps/nyaw/plugins/bundled`) | Active unless the user turns it off in Settings (reserved namespace `net.chanfoo.nyaw`). nyaw bundles `net.chanfoo.nyaw.extras.watch` (watch faces) and `net.chanfoo.nyaw.extras.theme` (colour themes) |
+| **Bundled** | Embedded in nyaw ([chosen at build time](/en/docs/building#bundled-plugins)) | Active unless the user turns it off in Settings (reserved namespace `net.chanfoo.nyaw`). Public releases bundle `net.chanfoo.nyaw.extras.watch` (watch faces) and `net.chanfoo.nyaw.extras.theme` (colour themes) |
 | **Development** | `--plugins=<dir>` | Runs without approval (unless pointing at the install folder) |
 | **Installed** | OS plugin install folder | Paused until enabled by the user in Settings |
 

@@ -232,8 +232,8 @@ jobs:
       # ライセンス一覧生成のため、開発用依存パッケージを含む全ソースをオフラインビルド前に先行フェッチする
       - run: |
           cargo fetch --locked
-          # Windows のリリースに含めない機能を外す。release.yml と windows.yml で揃える（apps/nyaw/AGENT.md）
-          cargo nyaw build --release --features-exclude="desktop-ime"
+          # Windows のリリースに含めない機能を外し、文字盤とテーマのプラグインを同梱する。release.yml と windows.yml で揃える（apps/nyaw/AGENT.md）
+          cargo nyaw build --release --features-exclude="desktop-ime" --bundle-plugins="plugins/bundled"
       - uses: actions/download-artifact@v8
         with:
           name: panther-mozc

@@ -9,10 +9,10 @@
 `apps/nyaw/` で次を実行する。Windows と GPU が要る。動画と WebP の読み書きに ffmpeg を使う（PATH に置く）。撮影の間の画面（モニター）は、撮る PC の台数と製品名によらず「Display 1」の 1 台になる。
 
 ```sh
-cargo run -p studio                      # すべての台本のすべての撮影を撮る
-cargo run -p studio -- about/desktop  # <台本の名前>/<撮影の名前> の頭で絞る
-cargo run -p studio -- --list            # 撮る回を並べる（撮らない）
-cargo run -p studio -- --check           # 台本を調べるだけ（nyaw を起動しない）
+cargo studio                             # すべての台本のすべての撮影を撮る
+cargo studio -- about/desktop         # <台本の名前>/<撮影の名前> の頭で絞る
+cargo studio -- --list                   # 撮る回を並べる（撮らない）
+cargo studio -- --check                  # 台本を調べるだけ（nyaw を起動しない）
 ```
 
 nyaw の見た目（ダッシュボード、ナビゲーションバー、文字盤、文言）を変えたら撮り直して、書き出したものをコミットする。台本は、起動する前にすべて調べる（ない役割、ない見え方、録画の始めと終わり、書き出す先の重なりなど）。CI もアプリのテストで同じように調べる。
@@ -142,7 +142,7 @@ skip = false # true なら写さない（決まった役割を写さないこと
 
 ### パネルの操作
 
-`panels.mjs` は `forward.toml` の配置を使う。着脱とサイズ変更の動画では、設定画面と影を含む両方のバーを個別に撮った素材を使う。これらの UI を変更したら、`apps/nyaw/` で `cargo run -p studio -- forward/panel-reattach` を実行して素材を撮り直す。
+`panels.mjs` は `forward.toml` の配置を使う。着脱とサイズ変更の動画では、設定画面と影を含む両方のバーを個別に撮った素材を使う。これらの UI を変更したら、`apps/nyaw/` で `cargo studio -- forward/panel-reattach` を実行して素材を撮り直す。
 
 着脱と奥行きの撮影には SteamVR と Blender が必要。`STEAMVR_DIR` で SteamVR のインストール先、`BLENDER` で Blender の実行ファイルを指定できる。Windows の標準のインストール先では SteamVR と Blender 5.1 を自動で見つける。
 
@@ -166,7 +166,7 @@ node studio/forward/export.mjs --variant slider-drag light        # スライダ
 
 ```sh
 # 1. apps/nyaw/ で UI 素材を撮り直す（見た目を変えたとき）
-cargo run -p studio -- forward
+cargo studio -- forward
 
 # 2. apps/web/ で Three.js 3D 合成動画とポスターを書き出す（Playwright Chromium と ffmpeg が要る）
 node studio/forward/export.mjs                  # wide と about の両方を書き出す

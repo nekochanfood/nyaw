@@ -2,10 +2,10 @@
 //! 撮る。書き方は `apps/web/studio/README.md`。
 //!
 //! ```text
-//! cargo run -p studio                    # すべてのシナリオのすべての撮影を撮る
-//! cargo run -p studio -- about/hero   # <シナリオ名>/<撮影名> の先頭で絞る
-//! cargo run -p studio -- --list          # 撮る回を並べる（撮らない）
-//! cargo run -p studio -- --check         # シナリオを検査するだけ（撮らない。nyaw も起動しない）
+//! cargo studio                           # すべてのシナリオのすべての撮影を撮る
+//! cargo studio -- about/hero          # <シナリオ名>/<撮影名> の先頭で絞る
+//! cargo studio -- --list                 # 撮る回を並べる（撮らない）
+//! cargo studio -- --check                # シナリオを検査するだけ（撮らない。nyaw も起動しない）
 //! ```
 //!
 //! 撮る回（撮影ごと。見た目ごとに撮り直す撮影は、見た目ごと）に、このコマンドが自分を子プロセスとして再起動する

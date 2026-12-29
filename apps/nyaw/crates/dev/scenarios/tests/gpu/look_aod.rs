@@ -111,7 +111,7 @@ pub fn main() {
     ui::application().run(move |cx| {
         design::font::install(cx);
         design::corner::install();
-        plugins::load_bundled(cx);
+        plugins::load_extras(cx);
         let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../plugins/examples");
         for name in ["big-clock", "analog"] {
             let dir = std::path::Path::new(examples).join(name);

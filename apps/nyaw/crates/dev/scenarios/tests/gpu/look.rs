@@ -110,7 +110,7 @@ pub fn main() {
         // 本番では wrist が設定する、文字盤プレビューの描画方法。
         cx.set_global(wrist::FACE_PREVIEW);
         // テーマの一覧に並ぶよう、同梱のプラグインと例のプラグインを読み込む。
-        plugins::load_bundled(cx);
+        plugins::load_extras(cx);
         let example = concat!(
             env!("CARGO_MANIFEST_DIR"),
             "/../../../plugins/examples/ocean-theme"

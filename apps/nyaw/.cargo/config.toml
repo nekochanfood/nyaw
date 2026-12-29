@@ -1,8 +1,10 @@
 [alias]
 # E2E テスト用の実ランタイム（Monado / SteamVR）を導入するウィザード。libpanther/testkit/src/cli.rs
 runtimes = "run -q -p scenarios --bin runtimes --"
-# `--features-exclude="A;B"` で機能を外せる cargo（crates/dev/features）
+# `--features-exclude="A;B"` で機能を外し、`--bundle-plugins="A;B"` でプラグインを同梱できる cargo（crates/dev/features）
 nyaw = "run -q -p features --"
+# ウェブサイトの画像の撮影。文字盤とテーマも撮るので、いつも同梱する
+studio = "run -q -p features -- run -p studio --bundle-plugins=plugins/bundled"
 
 # >>> pnpm-managed cargo sources >>>
 [[include]]

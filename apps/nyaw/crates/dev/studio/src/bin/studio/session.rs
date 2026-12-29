@@ -283,6 +283,13 @@ impl<'a> Session<'a> {
         }));
         let _ = self.remote.send(Box::new(move |cx| {
             for change in changes {
+                if let Preference::WristDesign(preferences::WristChoice::Plugin(face)) = &change {
+                    let found = plugins::faces(cx).iter().any(|f| f.name == *face);
+                    assert!(
+                        found,
+                        "{face} is not loaded (bundle it with --bundle-plugins)"
+                    );
+                }
                 preferences::set(change, cx);
             }
         }));

@@ -1,4 +1,5 @@
 //! プラグインの宣言（`plugin.toml`）の読み込みと検査。書式は AGENT.md の「プラグインの宣言」。
+//! ビルドスクリプト（`build.rs`）も読み込むので、このクレートのほかのモジュールは使わない。
 
 use std::fmt;
 
@@ -17,8 +18,10 @@ pub const CONNECT: &str = "connect:";
 /// [`Manifest::oscquery`] から作る。
 pub const OSCQUERY: &str = "oscquery";
 pub const OSC_SEND: &str = "oscquery:";
+/// 再生中のメディアの読み取りと操作の権限（`nyaw.media`）。
+pub const MEDIA: &str = "media";
 /// 宣言できる権限（AGENT.md の「権限」）。
-pub const PERMISSIONS: &[&str] = &[crate::media::PERMISSION];
+pub const PERMISSIONS: &[&str] = &[MEDIA];
 /// ID の長さの上限（バイト）。
 const MAX_ID: usize = 128;
 /// プラグイン名の長さ上限（バイト。一覧やテーマの選択肢に添えるたびに複製するため上限を設ける）。

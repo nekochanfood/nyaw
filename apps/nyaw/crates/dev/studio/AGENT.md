@@ -27,10 +27,10 @@
 ## 実行
 
 ```sh
-cargo run -p studio                    # すべての撮影を撮る（Windows、GPU、ffmpeg が要る）
-cargo run -p studio -- about/hero   # <台本の名前>/<撮影の名前> の頭で絞る
-cargo run -p studio -- --list          # 撮る回を並べる
-cargo run -p studio -- --check         # 台本を調べるだけ
+cargo studio                           # すべての撮影を撮る（Windows、GPU、ffmpeg が要る）
+cargo studio -- about/hero          # <台本の名前>/<撮影の名前> の頭で絞る
+cargo studio -- --list                 # 撮る回を並べる
+cargo studio -- --check                # 台本を調べるだけ
 cargo test -p studio --no-default-features   # ライブラリのテスト（nyaw をビルドしない）
 ```
 
