@@ -6,7 +6,7 @@ on:
     branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # release.yml が公開の前に呼び出す
+  # release.yml が、公開する配布物のビルドと並行して呼び出す
   workflow_call:
     inputs:
       release:
@@ -54,6 +54,11 @@ defaults:
 
 jobs:
   changes:
+    # リリースの PR とそのマージは、release.yml が同じ内容を検査する（ここを省くと、以下のジョブもすべて省かれる）
+    if: >-
+      inputs.release || !(startsWith(github.head_ref, 'release/') ||
+      (github.event.head_commit.author.name == 'github-actions[bot]' &&
+      startsWith(github.event.head_commit.message, 'chore(release): ')))
     uses: ./.github/workflows/changes.yml
 
   # 以下の各ジョブは、ドラフトでない PR の更新と main への push で実行する

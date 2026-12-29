@@ -2,7 +2,7 @@ name: nyaw Prepare release
 
 # リリース準備ワークフロー:
 # 手動実行により指定バージョンのブランチ（release/v<バージョン>）を作成し、バージョン更新コミットと main 宛ての PR を発行する。
-# 同時にインストーラービルドワークフロー（release.yml）をトリガーし、PR マージ時に生成済みインストーラーを正式リリースへ添付する。
+# 同時に release.yml をトリガーして配布物のビルドとテストを行い、PR マージ時に生成済みの配布物を正式リリースへ添付する。
 #
 # - 開発版（-dev.<番号>）の指定時は、リリースを発行せずバージョン更新のみをコミットして即時自動マージする。
 # - プレリリース（alpha/beta 等）を発行する場合は、作成されたブランチに対して release.yml を手動実行する。
@@ -87,8 +87,8 @@ jobs:
           prev=$(git describe --tags --abbrev=0 "${stable[@]}" 2> /dev/null) || true
           notes=$(gh api "repos/$GITHUB_REPOSITORY/releases/generate-notes" \
             -f tag_name="v$NEW" -f target_commitish="release/v$NEW" ${prev:+-f previous_tag_name="$prev"} -q .body)
-          # linux.yml の PR の検査はスキップされるため、Linux のパッケージを確認する場所を本文で案内する
+          # ci.yml、linux.yml、windows.yml の PR の検査はスキップされるため、結果を確認する場所を本文で案内する
           runs="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/workflows/release.yml?query=branch%3Arelease%2Fv$NEW"
-          printf 'Merging this releases v%s with the Windows installer and the Linux packages (AppImage, tar.gz, deb, rpm, pkg.tar.zst) built by the [Release run on this branch](%s).\n\nThe "nyaw Linux packages" check is skipped on this PR. The Release run builds the packages and checks that they start.\n\n%s\n' \
+          printf 'Merging this releases v%s with the Windows installer and the Linux packages (AppImage, tar.gz, deb, rpm, pkg.tar.zst) built by the [Release run on this branch](%s).\n\nThe "nyaw CI", "nyaw Linux packages" and "nyaw Windows installer" checks are skipped on this PR. The Release run tests the app, builds the installer and the packages, and checks that they start. Merge after it succeeds; otherwise everything is built and tested again on main.\n\n%s\n' \
             "$NEW" "$runs" "$notes" > body.md
           gh pr create --base main --head "release/v$NEW" --title "chore(release): $NEW" --body-file body.md
