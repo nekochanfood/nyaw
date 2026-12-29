@@ -4,7 +4,7 @@ use super::*;
 use gpui::FontVariations;
 
 /// 可変フォントの検証画面（`variable-font-test`）。本文フォントの3つの軸と文字の大きさをスライダー
-/// （`variable-font-<軸のタグ>`・`variable-font-size`）で変えると、見本（`variable-font-preview`）に反映する。
+/// （`variable-font-<軸のタグ>`・`variable-font-size`）で変えると、サンプル（`variable-font-preview`）に反映する。
 /// `variable-font-normal`・`-display`・`-micro` で、配布元が名前を付けたオプティカルサイズに合わせる。
 /// 下には、画面と同じ設定のウェイトの一覧（`variable-font-<ウェイト>`）を並べる。
 pub struct VariableFontTest {
@@ -137,7 +137,7 @@ impl Render for VariableFontTest {
                 },
             )
         });
-        // 一覧はスライダーに連動させず、画面と同じ設定で表示する。軸の値が変わるとウェイトの数だけフォントを作り直すことになり、
+        // 一覧はスライダーに連動させず、画面と同じ設定で表示する。軸の値が変わるとウェイトの数だけフォントを再生成することになり、
         // 1つあたり約7ms かかるため
         let weights = (1..=8).map(|n| {
             let weight = n as f32 * 100.0;

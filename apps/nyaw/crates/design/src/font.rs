@@ -1,7 +1,7 @@
 //! フォント。Gen Interface JP（Inter + Noto Sans JP 系の欧文・和文を統合したフォント）を使用する。
 //! フォントはバイナリーに埋め込む（可変フォント、OFL。`fonts/LICENSE-gen-interface-jp`）。
-//! ウェイトは 100〜800 の任意の値を指定できる。オプティカルサイズ（`opsz`）と句読点の幅（`PNWD`）はフォントの既定値
-//! （14 と 83）のままにし、配布元が「Normal」と呼ぶ本文向けの字形で表示する。
+//! ウェイトは100〜800の任意の値を指定できる。オプティカルサイズ（`opsz`）と句読点の幅（`PNWD`）はフォントの既定値
+//! （14と83）のままにし、配布元が「Normal」と呼ぶ本文向けの字形で表示する。
 //! `fonts/` の静的フォント（`GenInterfaceJP-Regular.ttf` など）は `apps/web` の画像の生成に使うもので、アプリには埋め込まない。
 //! 数字を桁揃えで表示する計測表示には等幅の 0xProto（OFL。`fonts/LICENSE-0xproto`）の Regular のみを使用する。
 //! 装飾用フォント（時計の文字盤等）は [`serif`]（Vercel の Geist Serif）、[`segment`]（DSEG7 Classic）、[`engraved`]（Michroma）。いずれも OFL で、
