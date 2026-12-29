@@ -29,7 +29,7 @@ nyaw は、**VR ユーザーが普段使っているデスクトップ環境を�
 
 ### プラグインと拡張の境界
 
-プラグインで拡張できる範囲を広げる場合も、本体の安定性、安全性、デザインの一貫性を損なわない境界を維持します（詳細は [`apps/nyaw/crates/plugins/AGENT.md`](apps/nyaw/crates/plugins/AGENT.md) を参照してください）。
+プラグインで拡張できる範囲を広げる場合も、本体の安定性、安全性、デザインの一貫性を損なわない境界を維持します（型定義や同梱プラグインの構成は [`apps/nyaw/plugins/README.md`](apps/nyaw/plugins/README.md) を参照してください）。
 
 - **サンドボックスと実行予算**: プラグインは Luau のソースコードのみを受け付け（バイトコードは拒否）、読み込み時間・1回の呼び出し時間・メモリ・ファイルサイズに上限を設けてメインスレッドの停止を防ぎます。管理者（Linux では root）権限で起動された場合は、権限悪用を防ぐためプロセス全体でプラグイン機能を凍結します。
 - **明示的な権限と指紋による承認**: 外部通信の接続先オリジンやメディア操作などの権限はマニフェスト（`plugin.toml`）で宣言させ、ファイル内容の SHA-256 指紋が変化した場合は利用者に再承認を求めます。
@@ -37,7 +37,7 @@ nyaw は、**VR ユーザーが普段使っているデスクトップ環境を�
 
 ## 3. 基盤（Panther）とアプリ（nyaw）の分離・ライセンス境界
 
-本リポジトリは、汎用的な VR 基盤である `packages/libpanther/` と、利用者向けアプリである `apps/nyaw/` およびウェブサイト `apps/web/` のモノレポで構成されています（詳細は [`LICENSE.md`](LICENSE.md) と [`AGENT.md`](AGENT.md) を参照してください）。
+本リポジトリは、汎用的な VR 基盤である `packages/libpanther/` と、利用者向けアプリである `apps/nyaw/` およびウェブサイト `apps/web/` のモノレポで構成されています。パッケージ管理には `pnpm` を使用し、Rust 側は `apps/nyaw/` と `packages/libpanther/` の2つの独立した Cargo ワークスペースに分かれています（ライセンス一覧は [`LICENSE.md`](LICENSE.md) を参照してください）。
 
 | 場所 | 役割 | ライセンス |
 |---|---|---|
@@ -52,7 +52,7 @@ nyaw は、**VR ユーザーが普段使っているデスクトップ環境を�
 
 ## 4. レイヤードアーキテクチャと参照方向
 
-アプリケーションと基盤は関心事ごとに8つの層に分割し、原則として **1責務1クレート** で構成します。すべてのクレートはいずれかの層に所属します（全クレートの一覧と詳細は [`apps/nyaw/AGENT.md`](apps/nyaw/AGENT.md) を参照してください）。
+アプリケーションと基盤は関心事ごとに8つの層に分割し、原則として **1責務1クレート** で構成します。すべてのクレートはいずれかの層に所属します（主なクレート構成と開発コマンドは [`apps/nyaw/README.md`](apps/nyaw/README.md) を参照してください）。
 
 | 層 | 名前 | 責務 |
 |---|---|---|
@@ -86,11 +86,11 @@ Subsystems (vr / desktop / os など) ← overlay ← kernel ← panels ← ui �
 情報の重複と乖離を防ぐため、資産と文書の正本を1箇所に定め、他の場所へ複製せず参照またはビルド時生成で扱います。
 
 - **共有資産**: ロゴとアイコンは `assets/`、デザイントークン・フォント・アニメーション時間は `apps/nyaw/crates/design/` を正本とします。
-- **設計文書（`AGENT.md`）**: リポジトリ全体の構成はルートの [`AGENT.md`](AGENT.md)、アプリ全体のアーキテクチャは [`apps/nyaw/AGENT.md`](apps/nyaw/AGENT.md)、各クレート固有の責務・公開 API・内部仕様は該当クレートの `AGENT.md` に記載し、他クレートの仕様は相対リンクで参照します。
+- **開発ガイドと規約文書**: リポジトリ全体の方針は本ファイル（`CONTRIBUTING.md`）、各パッケージの構成と手順はそれぞれの `README.md`、ドキュメントと翻訳の規約は [`docs/GUIDELINES.md`](docs/GUIDELINES.md)・[`locales/GUIDELINES.md`](locales/GUIDELINES.md) を正本とし、内容を複製せずリンクで参照します（なお、各ディレクトリの `AGENT.md` は AI エージェントおよび自動レビュー向けの内部仕様メモです）。
 
 ### コード内コメント
 
-- **言語と分量**: コード内のコメントおよびドキュメンテーションは日本語（常体）で記述します。インラインコメントは原則として1行、必要な場合でも3行以内に収めます。詳細な設計意図や背景は該当クレートの `AGENT.md` に記載し、コードからはその参照を示すにとどめます。
+- **言語と分量**: コード内のコメントおよびドキュメンテーションは日本語（常体）で記述します。インラインコメントは原則として1行、必要な場合でも3行以内に収め、コードを見れば分かる処理の言い換えではなく意図や制約を簡潔に記します。
 - **表記と用語辞書**: 和欧文の間には半角スペースを1つ入れ、和文と数字の間には入れません（例: `VR 空間`、`2回`）。外来語の語末長音や技術用語の統一は [`comment-dictionary.json`](comment-dictionary.json) に従います。新しい概念を導入した際は同辞書にも登録し、`pnpm run comments:check:diff`（全体は `pnpm run comments:check`）で検査します。
 
 ### ドキュメントと中立な国際化
@@ -118,10 +118,11 @@ Subsystems (vr / desktop / os など) ← overlay ← kernel ← panels ← ui �
 
 | 変更対象 | 参照するガイドライン | 主なローカル検査コマンド |
 |---|---|---|
-| リポジトリ全体・CI | [`AGENT.md`](AGENT.md) | `pnpm run comments:check:diff`、`pnpm run locales:check` |
-| アプリ本体（`apps/nyaw/`） | [`apps/nyaw/AGENT.md`](apps/nyaw/AGENT.md) | `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（`apps/nyaw/` で実行） |
-| VR 基盤（`packages/libpanther/`） | [`packages/libpanther/README.md`](packages/libpanther/README.md)、[`apps/nyaw/AGENT.md`](apps/nyaw/AGENT.md) | `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（`packages/libpanther/` で実行） |
-| ウェブサイト（`apps/web/`） | [`apps/web/AGENT.md`](apps/web/AGENT.md) | `pnpm --filter web fmt:check`、`pnpm --filter web lint`、`pnpm --filter web typecheck`、`pnpm --filter web test` |
+| リポジトリ全体・辞書検査 | `CONTRIBUTING.md`（この文書） | `pnpm run comments:check:diff`、`pnpm run locales:check` |
+| アプリ本体（`apps/nyaw/`） | [`apps/nyaw/README.md`](apps/nyaw/README.md) | `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（`apps/nyaw/` で実行） |
+| VR 基盤（`packages/libpanther/`） | [`packages/libpanther/README.md`](packages/libpanther/README.md) | `cargo fmt --check`、`cargo clippy --workspace --all-targets -- -D warnings`、`cargo test --workspace`（`packages/libpanther/` で実行） |
+| プラグイン（`apps/nyaw/plugins/`） | [`apps/nyaw/plugins/README.md`](apps/nyaw/plugins/README.md) | `pnpm run locales:check`、`pnpm run comments:check:diff` |
+| ウェブサイト（`apps/web/`） | [`apps/web/README.md`](apps/web/README.md) | `pnpm --filter web fmt:check`、`pnpm --filter web lint`、`pnpm --filter web typecheck`、`pnpm --filter web test` |
 | ドキュメント（`docs/`） | [`docs/GUIDELINES.md`](docs/GUIDELINES.md) | `pnpm --filter web test`、`pnpm --filter web build` |
 | 翻訳（`locales/`） | [`locales/GUIDELINES.md`](locales/GUIDELINES.md) | `pnpm run locales:check` |
 
