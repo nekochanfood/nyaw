@@ -1127,7 +1127,7 @@ pub(crate) fn plugin_button_id(key: &str) -> SharedString {
 
 pub(crate) fn update_action(cx: &App) -> (&'static design::Icon, SharedString) {
     if updater::ready(cx) {
-        (&icons::ARROWS_CLOCKWISE, i18n::t(cx, "update.restart"))
+        (&icons::CHECK_CIRCLE, i18n::t(cx, "update.complete"))
     } else {
         (&icons::ARROW_CIRCLE_UP, i18n::t(cx, "dashboard.update"))
     }

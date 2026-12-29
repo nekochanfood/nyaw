@@ -240,9 +240,13 @@ fn update_button_shows_only_with_a_new_release_and_opens_settings(cx: &mut TestA
     );
     // 設定（パネル7）がドッキング中に押下すると、クローズも再生成もせず、再描画のみ行う。
     bar.update(cx, |d, cx| d.track(Page::Settings, 7, cx));
-    cx.update(|_, cx| ui::dock(7, cx));
+    cx.update(|_, cx| {
+        ui::dock(7, cx);
+        cx.global_mut::<updater::Updater>().step = updater::Step::Ready(Default::default());
+    });
     redraw_bar(cx);
     click(cx, "dashboard-update");
+    assert!(cx.update(|_, cx| updater::ready(cx)));
     assert_eq!(opened(), 1, "再生成しないはず");
     assert!(!commands(cx, 7).contains(&PanelCommand::Close));
     assert!(cx.update(|_, cx| cx.global::<PanelControl>().panels[&7].redraw));

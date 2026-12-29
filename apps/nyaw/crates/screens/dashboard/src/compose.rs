@@ -209,7 +209,6 @@ impl Dashboard {
             Act::Page(page) => self.toggle(page, cx),
             Act::Stream(key) => self.activate(&key, cx),
             Act::Qr => self.start_qr(cx),
-            Act::Update if updater::ready(cx) => updater::request_restart(from, window, cx),
             Act::Update => self.open_update(cx),
             Act::Quit => confirm_quit(from, window, cx),
             // 一覧はコンポーズモードのパネルが開く（[`Compose::toggle_list`]）。
