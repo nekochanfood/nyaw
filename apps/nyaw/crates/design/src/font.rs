@@ -1,6 +1,8 @@
 //! フォント。Gen Interface JP（Inter + Noto Sans JP 系の欧文・和文を統合したフォント）を使用する。
-//! フォントはバイナリーに埋め込む（静的フォント、OFL。`fonts/LICENSE-gen-interface-jp`）。
-//! 使用するウェイト（NORMAL / MEDIUM / BOLD）のみを同梱する。他のウェイトが必要なら同一配布物から追加する。
+//! フォントはバイナリーに埋め込む（可変フォント、OFL。`fonts/LICENSE-gen-interface-jp`）。
+//! ウェイトは 100〜800 の任意の値を指定できる。オプティカルサイズ（`opsz`）と句読点の幅（`PNWD`）はフォントの既定値
+//! （14 と 83）のままにし、配布元が「Normal」と呼ぶ本文向けの字形で表示する。
+//! `fonts/` の静的フォント（`GenInterfaceJP-Regular.ttf` など）は `apps/web` の画像の生成に使うもので、アプリには埋め込まない。
 //! 数字を桁揃えで表示する計測表示には等幅の 0xProto（OFL。`fonts/LICENSE-0xproto`）の Regular のみを使用する。
 //! 装飾用フォント（時計の文字盤等）は [`serif`]（Vercel の Geist Serif）、[`segment`]（DSEG7 Classic）、[`engraved`]（Michroma）。いずれも OFL で、
 //! 画面の本文には使用しない。追加する際も OFL のものに限り、`fonts/` にライセンスを配置する。
@@ -12,7 +14,7 @@ use gpui::{
     SharedString, TextRun, Window, px,
 };
 
-pub const FAMILY: &str = "Gen Interface JP";
+pub const FAMILY: &str = "Gen Interface JP Variable";
 pub const MONO_FAMILY: &str = "0xProto";
 pub const SERIF_FAMILY: &str = "Geist Serif";
 pub const SEGMENT_FAMILY: &str = "DSEG7 Classic";
@@ -27,9 +29,7 @@ pub const RUBIK_MONO_DIGITS: &[u8] = include_bytes!("../fonts/RubikMonoOne-Digit
 pub fn install(cx: &mut App) {
     cx.text_system()
         .add_fonts(vec![
-            Cow::Borrowed(include_bytes!("../fonts/GenInterfaceJP-Regular.ttf").as_slice()),
-            Cow::Borrowed(include_bytes!("../fonts/GenInterfaceJP-Medium.ttf").as_slice()),
-            Cow::Borrowed(include_bytes!("../fonts/GenInterfaceJP-Bold.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/GenInterfaceJP-Variable.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/0xProto-Regular.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/GeistSerif-Regular.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/DSEG7Classic-Bold.ttf").as_slice()),
