@@ -157,7 +157,7 @@ fn values_parse_and_reject_unknown_names() {
     assert_eq!(face.key(), "io.github.someone.faces/big");
     assert_eq!(face.builtin(), None);
     // 消した組み込みのデザインは既定に読み替え、同じ表のほかの値は残す。
-    let removed = load("[wrist]\ndesign = \"ring\"\nscale = 1.25");
+    let removed = load("[wrist]\ndesign = \"dots\"\nscale = 1.25");
     assert_eq!(
         (removed.wrist_design, removed.wrist_scale),
         (WristDesign::Chronometer.into(), 1.25)
