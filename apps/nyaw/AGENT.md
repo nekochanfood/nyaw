@@ -280,7 +280,7 @@ panels::run_shell
 - **データ並列化の推進**: 画素処理や行単位の走査など、相互に独立した処理はスレッドプールを利用して並列化する。たとえば、novr における画面合成処理は画面を水平帯に分割し、`std::thread::scope` を用いて並列実行することで処理時間を大幅に削減している。
 - **タイマー精度の確保**: フレーム周期の待機には、OS による丸め誤差の影響を受けない手段を用いる。Windows 環境の通常スリープはミリ秒単位の精度が出ないため、`os::precise_timers` を通じてタイマー分解能を 1ms に引き上げ、バックグラウンドスレッドで高精度な待機を行う。
 - **計測に基づく最適化**: 推測による最適化を避け、ストレステスト（`cargo test -p scenarios --test gpu -- --ignored stress`）およびプロファイラ（`--profile`）の実測値に基づいて判断する。改修を行う際は、改修前後の実測数値をコミットメッセージに記録する。
-- **デバッグビルド時のシェーダーコンパイル抑制**: GPUI の Windows 実装は、debug-assertions が有効な場合にウィンドウ生成ごとに HLSL シェーダーを実行時コンパイルするため、1 枚あたり約 180ms の遅延が発生する。これを防ぐため、`Cargo.toml` の `[profile.dev.package.gpui_windows]` において最適化レベルを指定している。
+- **デバッグビルド時のシェーダーの最適化**: GPUI の Direct3D のレンダラーは、debug-assertions が有効な場合に HLSL シェーダーを最適化なしでコンパイルし、Direct3D のデバッグ用の層を使うため、描画が遅くなる。これを防ぐため、`Cargo.toml` の `[profile.dev.package.gpui_renderer_d3d11]` で debug-assertions を無効にしている。
 
 ## 開発規約
 

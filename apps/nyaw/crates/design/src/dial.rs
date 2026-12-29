@@ -33,9 +33,11 @@ impl<'a> Pen<'a> {
 
     /// 太さ `width` の線。`round` なら両端を丸める（端の円を重ねずに1本の線で描画するため、半透明でも重なりが濃くならない）。
     fn line(&self, width: f32, round: bool) -> PathBuilder {
-        let options = StrokeOptions::default().with_line_width(width * self.k);
-        let cap = if round { LineCap::Round } else { LineCap::Butt };
-        PathBuilder::default().with_style(PathStyle::Stroke(options.with_line_cap(cap)))
+        PathBuilder::default().with_style(PathStyle::Stroke(StrokeOptions {
+            line_width: width * self.k,
+            line_cap: if round { LineCap::Round } else { LineCap::Butt },
+            ..StrokeOptions::default()
+        }))
     }
 
     fn at(&self, turn: f32, reach: f32) -> Point<Pixels> {
@@ -105,7 +107,9 @@ impl<'a> Pen<'a> {
     /// 輪郭 `contours`（中心を原点に、半径に対する割合で右と下が正の点の並び）の中を塗る。逆向きに回る輪郭は穴になり、
     /// 同じ向きの重なりは塗りつぶす。
     pub fn shape(&mut self, contours: &[Vec<(f32, f32)>], color: u32) {
-        let rule = FillOptions::default().with_fill_rule(FillRule::NonZero);
+        let rule = FillOptions {
+            fill_rule: FillRule::NonZero,
+        };
         let mut path = PathBuilder::default().with_style(PathStyle::Fill(rule));
         for contour in contours {
             for (i, &(x, y)) in contour.iter().enumerate() {

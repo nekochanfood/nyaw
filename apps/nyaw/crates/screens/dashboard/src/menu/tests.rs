@@ -140,7 +140,7 @@ fn many_streams_keep_their_row_height_and_scroll(cx: &mut TestAppContext) {
         last.bottom() > px(height),
         "9 行目からはポップオーバーに収まらない"
     );
-    mcx.simulate_event(gpui::ScrollWheelEvent {
+    mcx.simulate_event(gpui::ScrollEvent {
         position: first.center(),
         delta: gpui::ScrollDelta::Pixels(gpui::point(px(0.0), px(-300.0))),
         ..Default::default()

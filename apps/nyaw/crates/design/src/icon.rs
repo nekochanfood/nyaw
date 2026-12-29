@@ -12,8 +12,8 @@
 //!   グラデーション等の塗りでアイコン形状をマスクすることも可能。duotone の薄い面は塗りの不透明度 0.2 倍。
 
 use gpui::{
-    App, Background, Bounds, FillOptions, Path, PathBuilder, PathStyle, Pixels, Point, Window,
-    canvas, point, prelude::*, px,
+    App, Background, Bounds, FillOptions, FillRule, Path, PathBuilder, PathStyle, Pixels, Point,
+    Window, canvas, point, prelude::*, px,
 };
 
 /// path の1セグメント。座標は Phosphor の `256×256` 座標系。
@@ -146,8 +146,8 @@ impl IconView {
     }
 
     /// 左上が `origin` のときの塗り（`Path` とその不透明度）。描画と同一のデータを返す。
-    // ponytail: 描画のたびに三角形分割する（アイコン1個あたり数十 µs）。数百個を毎フレーム描画するなら (アイコン, サイズ, 回転) で `Path` をキャッシュする。
-    pub fn paths(&self, origin: Point<Pixels>) -> Vec<(Path<Pixels>, f32)> {
+    // ponytail: 描画のたびに輪郭を再構築する（アイコン1個あたり数十 µs）。数百個を毎フレーム描画するなら (アイコン, サイズ, 回転) で `Path` をキャッシュする。
+    pub fn paths(&self, origin: Point<Pixels>) -> Vec<(Path, f32)> {
         let size = f32::from(self.size);
         let s = size / VIEW_BOX;
         let (sin, cos) = self.rotate.to_radians().sin_cos();
@@ -166,9 +166,10 @@ impl IconView {
             .layers(self.weight)
             .iter()
             .filter_map(|layer| {
-                // 塗りルールは SVG 既定の nonzero（lyon の既定は evenodd）
-                let mut b =
-                    PathBuilder::fill().with_style(PathStyle::Fill(FillOptions::non_zero()));
+                // 塗りルールは SVG 既定の nonzero（GPUI の既定は evenodd）
+                let mut b = PathBuilder::fill().with_style(PathStyle::Fill(FillOptions {
+                    fill_rule: FillRule::NonZero,
+                }));
                 for seg in layer.segs {
                     match *seg {
                         Seg::M(x, y) => b.move_to(at(x, y)),

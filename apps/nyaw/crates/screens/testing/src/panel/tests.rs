@@ -122,6 +122,7 @@ fn test_panel_buttons_spawn_panels(cx: &mut TestAppContext) {
         "spawn-anim",
         "spawn-lod",
         "spawn-font",
+        "variable-font-test",
         "stress-test",
         "keyboard-test",
     ] {
@@ -129,7 +130,7 @@ fn test_panel_buttons_spawn_panels(cx: &mut TestAppContext) {
         cx.simulate_click(c, Modifiers::none());
     }
     let spawns = cx.update(|_, cx| cx.global::<PanelControl>().spawns.len());
-    assert_eq!(spawns, 5);
+    assert_eq!(spawns, 6);
 }
 
 #[gpui::test]
@@ -175,6 +176,8 @@ fn plugins_are_listed_and_open_next_to_the_panel(cx: &mut TestAppContext) {
         plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
         Testing::default()
     });
+    // 既定の高さでは、一覧がウィンドウの下端の外に出る。
+    cx.simulate_resize(gpui::size(gpui::px(1920.0), gpui::px(1400.0)));
     cx.run_until_parked();
     let at = cx
         .debug_bounds("plugin-open-net.chanfoo.nyaw.example.counter")

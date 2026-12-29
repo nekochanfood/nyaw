@@ -104,7 +104,7 @@ fn drag_and_drop(kit: &mut impl Driver<Testing>) {
 }
 on_every_runtime!(drag_and_drop, |_, _| Testing::default(), ui::install);
 
-/// `.on_scroll_wheel()` and `.overflow_y_scroll()`: the scroll amount arrives and the list actually moves.
+/// `.on_scroll()` and `.overflow_y_scroll()`: the scroll amount arrives and the list actually moves.
 fn scroll_moves_list(kit: &mut impl Driver<Testing>) {
     kit.scroll("scroll-list", 1.0).scroll("scroll-list", -3.0);
     assert_eq!(kit.read(|h| h.scrolled), -2.0);

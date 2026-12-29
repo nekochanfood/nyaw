@@ -349,6 +349,22 @@ pub fn main() {
             .filter(|p| (0..3).all(|i| (p[i] as i32 - want[i]).abs() <= 3))
             .count()
     };
+    // `ground` の上に `want` を 3/4 以上の割合で重ねた色のピクセルの数。縮小した細いアイコンでは、輪郭がピクセルの一部しか
+    // 覆わず、`want` そのものの色のピクセルが無いことがある。
+    let covered_count = |f: &ui::Frame, ground: [i32; 3], want: [i32; 3]| -> usize {
+        let mixed = |p: &[u8; 4], covered: f32| {
+            (0..3).all(|i| {
+                let mix = ground[i] as f32 + (want[i] - ground[i]) as f32 * covered;
+                (p[i] as f32 - mix).abs() <= 3.0
+            })
+        };
+        f.rgba
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|p| (15..=20).any(|step| mixed(p, step as f32 / 20.0)))
+            .count()
+    };
     let ground_primary = at(&[(accent, 0.5), (card, 0.5)]);
     let fg_group = at(&[(on, 0.5), (card, 0.5)]);
     let fg_through = at(&[(on, 0.5), (accent, 0.25), (card, 0.25)]);
@@ -400,11 +416,11 @@ pub fn main() {
             }
         }
         // LOD の小さい画像では前景の全面のピクセルが少ないため、透けた色より多いことを確認する。
-        let (group_px, through_px) = (near_count(f, fg_group), near_count(f, fg_through));
         let ok = if *kind >= 6 {
-            group_px >= 3 && group_px > through_px
+            let group_px = covered_count(f, ground_primary, fg_group);
+            group_px >= 3 && group_px > covered_count(f, ground_primary, fg_through)
         } else {
-            group_px >= 20
+            near_count(f, fg_group) >= 20
         };
         if !ok {
             failures.push(format!("{label}: foreground is not the group blend"));

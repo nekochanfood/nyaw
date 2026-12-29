@@ -143,7 +143,7 @@ fn thumbnail() -> Option<RECT> {
             .ok()?;
         (0..items.Length().ok()?).find_map(|i| {
             let item = items.GetElement(i).ok()?;
-            let name = item.CurrentName().ok()?.to_string();
+            let name = String::from_utf16_lossy(&item.CurrentName().ok()?);
             name.contains(TITLE)
                 .then(|| item.CurrentBoundingRectangle().ok())?
         })

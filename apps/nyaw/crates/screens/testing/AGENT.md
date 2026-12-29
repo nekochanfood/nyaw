@@ -19,6 +19,7 @@ SmoothingTest;       // レーザー手振れ補正係数の動的調整検証
 WizardTest;          // ウィザードコンポーネント（welcome, step, done）の検証
 LogoTest;            // 各種サイズ・テーマ下におけるロゴ描画の検証
 LottieTest;          // Lottie を並べたループ再生の負荷と、Noto Animated Emoji の一覧
+VariableFontTest;    // 可変フォントの軸（ウェイト・オプティカルサイズ・句読点の幅）の検証
 SuperellipseTest;    // スーパーエリプス角丸パラメータ（k値）の検証
 ResizeTest;          // 角を掴んだサイズ変更（解像度の変更）の検証
 LayerTest;           // パネルの重なり（描画順と奥行き）の検証
@@ -39,6 +40,7 @@ GuideTest;           // コントローラガイド（機種の判定と、操�
 | `layers.rs` | `LayerTest` | パネルの重なりの検証。見本ごとに確定した描画順と、手前にずらした距離（mm）を表示する。 |
 | `guide.rs` | `GuideTest` | 使用中のコントローラの判定（手ごと）と、[`guide`](../../guide/AGENT.md) の表示。左に機種の一覧（`guide-in-use`・`guide-model-*`）と手（`guide-hand-*`）、右にガイドと割り当ての一覧（`guide-bind-<操作>`。ホバーで強調）。`guide-all-parts` で画像のすべてのボタンを囲む。 |
 | `lottie.rs` | `LottieTest` | Lottie のループ再生と描画の負荷の検証。`lottie/noto.rs` が素材を読む。 |
+| `variable_font.rs` | `VariableFontTest` | 本文フォント（可変フォント）の軸の検証。スライダー（`variable-font-wght`・`-opsz`・`-pnwd`・`-size`）で変えた値を、見本（`variable-font-preview`）に反映する。下のウェイトの一覧は、画面と同じ設定で表示する。 |
 | `stress.rs` | `StressTest` | パネルの大量生成と破棄による負荷・スタッター検証。 |
 | `plugin_list.rs` | （欄） | 読み込んだプラグイン（`--plugins=<dir>`）の一覧。ページを持つものは `plugin-open-<ID>` で隣に開き、止まったものは理由を出す（[`plugins`](../../plugins/AGENT.md)）。 |
 

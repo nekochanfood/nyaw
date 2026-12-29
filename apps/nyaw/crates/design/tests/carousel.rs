@@ -6,8 +6,7 @@ use design::Theme;
 use design::components::{arc, carousel, navigation};
 use gpui::{
     Context, Entity, IntoElement, Modifiers, MouseButton, Pixels, Point, Render, ScrollDelta,
-    ScrollWheelEvent, TestAppContext, TouchPhase, VisualTestContext, Window, div, point,
-    prelude::*, px,
+    ScrollEvent, TestAppContext, TouchPhase, VisualTestContext, Window, div, point, prelude::*, px,
 };
 
 const LEN: usize = 5;
@@ -54,7 +53,7 @@ impl Render for View {
         };
         div()
             .size_full()
-            .on_scroll_wheel(cx.listener(|v, _, _, _| v.scrolled += 1))
+            .on_scroll(cx.listener(|v, _, _, _| v.scrolled += 1))
             .child(navigation(
                 &Theme::DARK,
                 "nav",
@@ -103,12 +102,13 @@ fn drag(cx: &mut VisualTestContext, steps: usize, step: f32) {
     cx.simulate_mouse_up(at, MouseButton::Left, Modifiers::none());
 }
 
-fn slide(at: Point<Pixels>, dx: f32, dy: f32, phase: TouchPhase) -> ScrollWheelEvent {
-    ScrollWheelEvent {
+fn slide(at: Point<Pixels>, dx: f32, dy: f32, phase: TouchPhase) -> ScrollEvent {
+    ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(point(px(dx), px(dy))),
         modifiers: Modifiers::none(),
         touch_phase: phase,
+        source: Default::default(),
     }
 }
 

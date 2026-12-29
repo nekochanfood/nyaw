@@ -740,7 +740,7 @@ fn rescale(remote: &Sender<ui::Remote>, scale: f32) {
             let _ = cx.update_window(handle, |_, window, _| {
                 let size = window.viewport_size();
                 #[cfg(windows)]
-                gpui_windows::with_render_scale(scale, || window.resize(size));
+                gpui_platform_windows::with_render_scale(scale, || window.resize(size));
                 #[cfg(not(windows))]
                 let _ = (scale, size);
             });

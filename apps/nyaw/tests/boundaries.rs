@@ -159,7 +159,7 @@ fn gpui_is_the_same_as_in_panther() {
             .collect()
     };
     let ours = gpui(&root.join("Cargo.toml"));
-    assert!(ours.iter().any(|l| l.contains("rev = ")), "{ours:?}");
+    assert!(ours.iter().any(|l| l.starts_with("gpui = \"=")), "{ours:?}");
     assert!(ours.iter().any(|l| l.contains("vendor/")), "{ours:?}");
     assert_eq!(ours, gpui(&root.join(PANTHER).join("Cargo.toml")));
 }

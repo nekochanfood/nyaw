@@ -8,8 +8,8 @@ use design::{
 };
 use gpui::{
     App, Context, Entity, IntoElement, Modifiers, MouseButton, MouseExitEvent, Pixels, Point,
-    Render, ScrollDelta, ScrollWheelEvent, TestAppContext, TouchPhase, VisualTestContext, Window,
-    div, point, prelude::*, px,
+    Render, ScrollDelta, ScrollEvent, TestAppContext, TouchPhase, VisualTestContext, Window, div,
+    point, prelude::*, px,
 };
 use requests::InputSource;
 
@@ -141,12 +141,13 @@ fn drag_right(
     at
 }
 
-fn slide(at: Point<Pixels>, dx: f32, dy: f32, phase: TouchPhase) -> ScrollWheelEvent {
-    ScrollWheelEvent {
+fn slide(at: Point<Pixels>, dx: f32, dy: f32, phase: TouchPhase) -> ScrollEvent {
+    ScrollEvent {
         position: at,
         delta: ScrollDelta::Pixels(point(px(dx), px(dy))),
         modifiers: Modifiers::none(),
         touch_phase: phase,
+        source: Default::default(),
     }
 }
 

@@ -5,7 +5,14 @@ use std::collections::BTreeSet;
 use std::{fs, path::Path};
 
 use design::{Weight, icon, icons};
-use gpui::{point, px};
+use gpui::{Bounds, ContentMask, PaintedPath, Path as Outline, Primitive, black, point, px, size};
+
+/// 十分に広いクリップの中へ、等倍で描いたパス。
+fn painted(path: &Outline) -> PaintedPath {
+    let everywhere = Bounds::new(point(px(0.), px(0.)), size(px(1000.), px(1000.)));
+    let mask = ContentMask::from_bounds(everywhere);
+    PaintedPath::new(path.clone(), 1.0, mask, black().into())
+}
 
 #[test]
 fn every_weight_of_a_used_icon_builds() {
@@ -15,7 +22,10 @@ fn every_weight_of_a_used_icon_builds() {
             .size(px(32.))
             .paths(point(px(0.), px(0.)));
         assert!(!paths.is_empty(), "{w:?}");
-        assert!(paths.iter().all(|(p, _)| !p.vertices.is_empty()), "{w:?}");
+        assert!(
+            paths.iter().all(|(p, _)| painted(p).tile_count() > 0),
+            "{w:?}"
+        );
     }
 }
 
@@ -38,8 +48,8 @@ fn only_used_icons_are_built_in() {
 fn transform_keeps_the_glyph_inside_its_box() {
     let v = icon(&icons::HEART).size(px(100.)).rotate(90.).flip_x();
     for (p, _) in v.paths(point(px(10.), px(10.))) {
-        let b = p.bounds;
-        let (x, w) = (f32::from(b.origin.x), f32::from(b.size.width));
+        let b = *Primitive::from(painted(&p)).bounds();
+        let (x, w) = (b.origin.x.0, b.size.width.0);
         assert!(x >= 9.0 && x + w <= 111.0, "{b:?}");
     }
 }

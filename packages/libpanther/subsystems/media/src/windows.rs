@@ -61,7 +61,7 @@ impl Session {
 fn app_id(session: &MediaSession) -> String {
     session
         .SourceAppUserModelId()
-        .map(|s| s.to_string())
+        .map(|s| s.to_string_lossy())
         .unwrap_or_default()
 }
 
@@ -84,7 +84,8 @@ impl Backend for Session {
         let info = session.GetPlaybackInfo().ok()?;
         let playing = info.PlaybackStatus().ok()? == Status::Playing;
         let properties = session.TryGetMediaPropertiesAsync().ok()?.join().ok()?;
-        let text = |s: windows::core::Result<HSTRING>| s.map(|s| s.to_string()).unwrap_or_default();
+        let text =
+            |s: windows::core::Result<HSTRING>| s.map(|s| s.to_string_lossy()).unwrap_or_default();
         let (title, artist, album) = (
             text(properties.Title()),
             text(properties.Artist()),
@@ -95,9 +96,9 @@ impl Backend for Session {
         let (mut position, duration) = timeline
             .as_ref()
             .map(|t| {
-                let start = t.StartTime().map_or(0, |d| d.Duration);
-                let end = t.EndTime().map_or(0, |d| d.Duration);
-                let position = t.Position().map_or(0, |d| d.Duration) - start;
+                let start = t.StartTime().map_or(0, |d| d.duration);
+                let end = t.EndTime().map_or(0, |d| d.duration);
+                let position = t.Position().map_or(0, |d| d.duration) - start;
                 (ticks(position), (end > start).then(|| ticks(end - start)))
             })
             .unwrap_or_default();
@@ -107,7 +108,7 @@ impl Backend for Session {
             && let Ok(now) = SystemTime::now().duration_since(UNIX_EPOCH)
         {
             let now = (now.as_nanos() / 100) as i64 + EPOCH_DIFF;
-            position += ticks(now - updated.UniversalTime);
+            position += ticks(now - updated.universal_time);
         }
         let controls = info.Controls().ok();
         let can = |f: fn(
@@ -156,7 +157,7 @@ impl Backend for Session {
         let name = info
             .as_ref()
             .and_then(|d| d.DisplayName().ok())
-            .map(|n| n.to_string())
+            .map(|n| n.to_string_lossy())
             .or_else(|| shell.as_ref().map(|a| a.name.clone()))
             .filter(|n| !n.is_empty())
             .unwrap_or_else(|| fallback_name(id));

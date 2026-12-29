@@ -9,6 +9,7 @@
 //! - ナビゲーションスタック: [`NavTest`] で、右から入る画面（push 遷移）と、押したまま右から左へスワイプして戻るスワイプバック（設定画面と共通の部品）
 //! - 親子関係: [`DialogTest`] がダイアログ（[`Dialog`]）を子として表示する。表示中の親は暗転し、子をグラブすると親も追従する
 //! - 描画: [`TestingAnim`]（毎フレーム更新）・[`TestingLod`]（現在の LOD を拡大表示）・[`TestingFont`]（フォントサンプル）・[`TestingScrollbar`]（縦・横・双方向スクロールバー）
+//! - 可変フォント: [`VariableFontTest`] で、本文フォントのウェイト・オプティカルサイズ・句読点の幅を変え、字形を確認する
 //! - ハンドトラッキング入力: [`SkeletonTest`] で、手の関節をギズモ描画し、親指と他の指によるピンチ判定を確認する
 //! - 通知: [`NotificationTest`] で、OS に実際の通知を送信し、トースト（HUD → 手首 → ダッシュボード）と通知一覧を検証する
 //! - 音声: [`AudioTest`] で、パネルスピーカーからの空間音響（同時再生・空間化の無効化・モノラル / ステレオ）を検証する
@@ -27,9 +28,9 @@ use std::time::{Instant, SystemTime};
 use design::components::{self, Variant};
 use design::{Mode, Theme, font_size, radius, spacing};
 use gpui::{
-    App, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, ScrollDelta,
-    ScrollHandle, ScrollWheelEvent, SharedString, Stateful, WeakEntity, Window, anchored, deferred,
-    div, hsla, prelude::*, px, relative, rgb, rgba,
+    App, ClickEvent, Context, Div, FocusHandle, FontWeight, KeyDownEvent, ScrollDelta, ScrollEvent,
+    ScrollHandle, SharedString, Stateful, WeakEntity, Window, anchored, deferred, div, hsla,
+    prelude::*, px, relative, rgb, rgba,
 };
 use kernel::vr::{Device, Hand, Pose, Quat, Vec2, Vec3};
 use kernel::{PanelCommand, PanelId, Request, Setting};
@@ -80,6 +81,7 @@ mod smoothing;
 mod stress;
 mod tooltip;
 mod transparent;
+mod variable_font;
 pub use anim::*;
 pub use dialog::*;
 pub use font::*;
@@ -94,6 +96,7 @@ pub use smoothing::*;
 pub use stress::*;
 pub use tooltip::*;
 pub use transparent::*;
+pub use variable_font::*;
 #[cfg(test)]
 mod test_util;
 

@@ -246,7 +246,7 @@ fn touch_taps_or_swipes() {
                 PlatformInput::MouseMove(_) => "move",
                 PlatformInput::MouseDown(_) => "down",
                 PlatformInput::MouseUp(_) => "up",
-                PlatformInput::ScrollWheel(_) => "scroll",
+                PlatformInput::Scroll(_) => "scroll",
                 _ => "other",
             })
             .collect::<Vec<_>>()
@@ -292,7 +292,7 @@ fn touch_taps_or_swipes() {
         },
         PointerMode::Mouse,
     );
-    let [PlatformInput::ScrollWheel(e), PlatformInput::MouseMove(m)] = &swipe[..] else {
+    let [PlatformInput::Scroll(e), PlatformInput::MouseMove(m)] = &swipe[..] else {
         panic!("{swipe:?}")
     };
     assert_eq!(m.position, Point::new(px(10.0), px(40.0)), "hover follows");
@@ -321,7 +321,7 @@ fn touch_taps_or_swipes() {
         let out = b.momentum();
         match &out[..] {
             [] => None,
-            [PlatformInput::ScrollWheel(e), PlatformInput::MouseMove(m)] => {
+            [PlatformInput::Scroll(e), PlatformInput::MouseMove(m)] => {
                 assert_eq!(e.position, Point::new(px(10.0), px(10.0)));
                 assert_eq!(m.position, Point::new(px(10.0), px(40.0)));
                 Some(e.clone())
@@ -330,7 +330,7 @@ fn touch_taps_or_swipes() {
         }
     };
     let first = glide().expect("no momentum");
-    let dy = |e: &ScrollWheelEvent| f32::from(e.delta.pixel_delta(px(1.0)).y);
+    let dy = |e: &ScrollEvent| f32::from(e.delta.pixel_delta(px(1.0)).y);
     assert!(dy(&first) > 0.0);
     let mut last = dy(&first);
     let mut frames = 0;
@@ -357,7 +357,7 @@ fn momentum_after_leaving_keeps_the_mouse_outside() {
     assert!(
         matches!(
             &out[..],
-            [PlatformInput::ScrollWheel(_), PlatformInput::MouseExited(_)]
+            [PlatformInput::Scroll(_), PlatformInput::MouseExited(_)]
         ),
         "{out:?}"
     );

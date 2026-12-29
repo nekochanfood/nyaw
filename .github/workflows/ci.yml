@@ -364,19 +364,24 @@ jobs:
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         run: cargo test --locked -p monado --test fake_libmonado -- --ignored
         shell: bash
-      # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_wgpu、Windows は vendor/gpui_windows）はワークスペースに
+      # GPUI（vendor/gpui）とパネル描画（Linux は vendor/gpui_renderer_wgpu、Windows は vendor/gpui_renderer_d3d11 と vendor/gpui_platform_windows）はワークスペースに
       # 含まれないため個別に実行する（packages/libpanther/README.md の「vendor のテスト」）。上のテストが失敗しても実行する
       - name: Test vendor/gpui
         if: ${{ !cancelled() && matrix.workspace == 'packages/libpanther' }}
         timeout-minutes: 30
         run: bash ../../.github/scripts/vendor-tests.sh gpui
         shell: bash
-      - name: Test vendor/gpui_wgpu
+      - name: Test vendor/gpui_renderer_wgpu
         if: ${{ !cancelled() && runner.os == 'Linux' && matrix.workspace == 'packages/libpanther' }}
         timeout-minutes: 20
-        run: bash ../../.github/scripts/vendor-tests.sh gpui_wgpu
-      - name: Test vendor/gpui_windows
+        run: bash ../../.github/scripts/vendor-tests.sh gpui_renderer_wgpu
+      - name: Test vendor/gpui_renderer_d3d11
         if: ${{ !cancelled() && runner.os == 'Windows' && matrix.workspace == 'packages/libpanther' }}
         timeout-minutes: 20
-        run: bash ../../.github/scripts/vendor-tests.sh gpui_windows
+        run: bash ../../.github/scripts/vendor-tests.sh gpui_renderer_d3d11
+        shell: bash
+      - name: Test vendor/gpui_platform_windows
+        if: ${{ !cancelled() && runner.os == 'Windows' && matrix.workspace == 'packages/libpanther' }}
+        timeout-minutes: 20
+        run: bash ../../.github/scripts/vendor-tests.sh gpui_platform_windows
         shell: bash

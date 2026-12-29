@@ -112,12 +112,12 @@ impl Backend for Listener {
             let app_id = app
                 .as_ref()
                 .and_then(|a| a.AppUserModelId().ok())
-                .map(|s| s.to_string())
+                .map(|s| s.to_string_lossy())
                 .unwrap_or_default();
             let app_name = app
                 .and_then(|a| a.DisplayInfo().ok())
                 .and_then(|d| d.DisplayName().ok())
-                .map(|s| s.to_string())
+                .map(|s| s.to_string_lossy())
                 .filter(|s| !s.is_empty())
                 .unwrap_or_else(|| app_id.clone());
             let texts = note
@@ -128,11 +128,11 @@ impl Backend for Listener {
                 .map(|t| {
                     t.into_iter()
                         .filter_map(|t| t.Text().ok())
-                        .map(|t| t.to_string())
+                        .map(|t| t.to_string_lossy())
                         .collect()
                 })
                 .unwrap_or_default();
-            let ticks = note.CreationTime().map_or(0, |t| t.UniversalTime) - EPOCH_DIFF;
+            let ticks = note.CreationTime().map_or(0, |t| t.universal_time) - EPOCH_DIFF;
             let arrived = UNIX_EPOCH + Duration::from_nanos(ticks.max(0) as u64 * 100);
             raws.push(Raw {
                 id,

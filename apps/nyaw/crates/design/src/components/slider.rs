@@ -18,7 +18,7 @@
 
 use gpui::{
     App, Bounds, BoxShadow, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce, ScrollDelta, ScrollWheelEvent,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce, ScrollDelta, ScrollEvent,
     SharedString, TouchPhase, Window, anchored, canvas, deferred, div, prelude::*, px, relative,
     rgba,
 };
@@ -277,7 +277,7 @@ impl RenderOnce for Slider {
         // 指のスライド（ハンドルの上で始まったもの）。ホイールの目盛りはページへ流す。
         let slide = {
             let (state, set, released) = (state.clone(), set.clone(), released.clone());
-            move |e: &ScrollWheelEvent, window: &mut Window, cx: &mut App| {
+            move |e: &ScrollEvent, window: &mut Window, cx: &mut App| {
                 let ScrollDelta::Pixels(d) = e.delta else {
                     return;
                 };
@@ -484,7 +484,7 @@ impl RenderOnce for Slider {
         root.children(shield)
             .on_mouse_down(MouseButton::Left, jump)
             .on_mouse_move(|_, _, cx| press::immediate(cx))
-            .on_scroll_wheel(slide)
+            .on_scroll(slide)
             .child(track)
             .child(travel.child(done.child(filled).child(handle)))
             .child(watch)

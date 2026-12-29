@@ -1,5 +1,5 @@
-//! The embedded font draws each weight we use (NORMAL / MEDIUM / BOLD) with its own face. The weights ship as
-//! separate static files, so a face that fails to register or match silently falls back to another weight.
+//! The embedded variable font draws each weight we use (NORMAL / MEDIUM / BOLD) heavier than the last, and follows its
+//! other axes. A text system that ignores an axis silently draws the font's default, which is Thin.
 //! The GUI event loop must run on the main thread, so this runs in main without the test harness.
 
 #[cfg(any(windows, target_os = "linux"))]
@@ -7,8 +7,8 @@ pub fn main() {
     use std::{cell::RefCell, rc::Rc, time::Duration};
 
     use gpui::{
-        AppContext, Context, FontWeight, IntoElement, ParentElement, Render, Styled, Window, div,
-        rgb,
+        AppContext, Context, FontVariations, FontWeight, IntoElement, ParentElement, Render,
+        Styled, Window, div, rgb,
     };
     use ui::{PanelRoot, capture, open_panel_window};
 
@@ -28,6 +28,22 @@ pub fn main() {
         }
     }
 
+    // the width of `text` and the font it is drawn with
+    let shape = |text: &'static str, axes: &[(&str, f32)], w: &Window| {
+        let run = gpui::TextRun {
+            len: text.len(),
+            font: gpui::Font {
+                variations: FontVariations::new(axes),
+                ..design::font::font()
+            },
+            ..Default::default()
+        };
+        let line = w
+            .text_system()
+            .shape_line(text.into(), gpui::px(24.0), &[run], None);
+        (f32::from(line.width), line.runs[0].font_id)
+    };
+
     let result = Rc::new(RefCell::new(Vec::new()));
     let out = result.clone();
     ui::application().run(move |cx| {
@@ -44,6 +60,26 @@ pub fn main() {
                 .expect("cannot open panel window")
             })
             .collect();
+        windows[0]
+            .update(cx, |_, w, _| {
+                let (normal, font) = shape("Weight 猫、犬。", &[], w);
+                assert_eq!(
+                    shape("Weight 猫、犬。", &[("opsz", 14.0), ("PNWD", 83.0)], w).0,
+                    normal,
+                    "the UI uses the Normal optical size"
+                );
+                let display = shape("Weight", &[("opsz", 32.0)], w).0;
+                assert!(display < shape("Weight", &[], w).0, "Display is tighter");
+                let half = shape("、。", &[("PNWD", 50.0)], w).0;
+                assert!(half < shape("、。", &[], w).0, "half-width punctuation");
+                // laying out more text must not add fonts: glyphs are cached per font
+                for (text, axes) in [("別の文", &[][..]), ("もう一つ", &[])] {
+                    assert_eq!(shape(text, axes, w).1, font, "{text}");
+                }
+                let axes = [("wght", 437.0), ("opsz", 27.0)];
+                assert_eq!(shape("一つ目", &axes, w).1, shape("二つ目", &axes, w).1);
+            })
+            .unwrap();
         cx.spawn(async move |cx| {
             for window in windows {
                 // resizing is applied asynchronously, so wait until the readback has the real size (up to 5 s)

@@ -186,6 +186,21 @@ impl Render for Testing {
                 ),
             )
             .child(
+                button!(
+                    "variable-font-test",
+                    i18n::t(cx, "testing.open.variable_font"),
+                    false
+                )
+                .on_click({
+                    let panel = self.panel;
+                    move |_, _, cx| {
+                        cx.default_global::<PanelControl>()
+                            .spawns
+                            .push(VariableFontTest::spec(panel));
+                    }
+                }),
+            )
+            .child(
                 button!("emoji-test", i18n::t(cx, "testing.open.emoji"), false).on_click(
                     spawn_view(self.panel, "testing.open.emoji", |id, _| EmojiTest::new(id)),
                 ),
@@ -600,7 +615,7 @@ impl Render for Testing {
                 .track_scroll(&self.list)
                 .rounded(px(radius::LG))
                 .bg(rgba(theme.control))
-                .on_scroll_wheel(cx.listener(|this, e: &ScrollWheelEvent, _, cx| {
+                .on_scroll(cx.listener(|this, e: &ScrollEvent, _, cx| {
                     this.scrolled += match e.delta {
                         ScrollDelta::Lines(p) => p.y,
                         ScrollDelta::Pixels(p) => f32::from(p.y) / SCROLL_LINE_PX,

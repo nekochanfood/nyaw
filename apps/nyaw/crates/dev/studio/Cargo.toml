@@ -21,7 +21,7 @@ app = [
     "design/gpui",
     "dep:desktop",
     "dep:gpui",
-    "dep:gpui_windows",
+    "dep:gpui_platform_windows",
     "dep:i18n",
     "dep:kernel",
     "dep:logger",
@@ -60,7 +60,7 @@ ui = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # パネルを高い密度で描画する（描画の倍率を変えられるのは Windows の GPUI だけ）
-gpui_windows = { workspace = true, optional = true }
+gpui_platform_windows = { workspace = true, optional = true }
 
 [[bin]]
 name = "studio"

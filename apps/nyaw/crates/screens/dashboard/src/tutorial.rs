@@ -1580,7 +1580,7 @@ impl Render for Practice {
                     .flex()
                     .flex_col()
                     .children(rows)
-                    .on_scroll_wheel(cx.listener(|this, _, _, cx| {
+                    .on_scroll(cx.listener(|this, _, _, cx| {
                         if !this.scrolled {
                             this.scrolled = true;
                             this.check(cx);
