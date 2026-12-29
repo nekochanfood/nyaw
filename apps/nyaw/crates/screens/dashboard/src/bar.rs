@@ -1139,16 +1139,16 @@ pub(crate) fn update_button(
     cx: &mut App,
 ) -> components::Button {
     let (icon, label) = update_action(cx);
-    let progress = cx.try_global::<updater::Updater>().and_then(|u| {
-        if let updater::Step::Downloading(bytes) = &u.step {
-            Some(
+    let progress = cx
+        .try_global::<updater::Updater>()
+        .and_then(|u| match &u.step {
+            updater::Step::Downloading(bytes) => Some(components::Progress::Fraction(
                 bytes.load(std::sync::atomic::Ordering::Relaxed) as f32
                     / updater::latest(cx)?.installer.size.max(1) as f32,
-            )
-        } else {
-            None
-        }
-    });
+            )),
+            updater::Step::Applying => Some(components::Progress::Spinner),
+            _ => None,
+        });
     let button = components::icon_button(
         theme,
         "dashboard-update",

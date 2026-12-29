@@ -722,11 +722,16 @@ pub use crate::drive::keep_drawing;
 /// プログレスリング: 一辺 `size` px・太さ `stroke` px の円弧。溝（`groove`）の上に、上から時計回りに `progress`（0〜1）
 /// 分だけアクセント色で描画する。コンテンツ（残り時間等）は呼び出し側が `relative` の親で重ねる。
 pub fn progress_ring(theme: &Theme, size: f32, stroke: f32, progress: f32) -> impl IntoElement {
-    progress_outline(theme, size, stroke, progress, 2.0)
+    progress_outline(theme, size, stroke, Progress::Fraction(progress), 2.0)
+}
+
+pub enum Progress {
+    Fraction(f32),
+    Spinner,
 }
 
 /// アイコンボタンの輪郭に沿って進捗を表示する。
-pub fn button_progress(theme: &Theme, stroke: f32, progress: f32) -> impl IntoElement {
+pub fn button_progress(theme: &Theme, stroke: f32, progress: Progress) -> impl IntoElement {
     let n = if crate::corner::ENABLED {
         crate::corner::SUPERELLIPSE.exp2()
     } else {
@@ -748,26 +753,26 @@ fn progress_outline(
     theme: &Theme,
     size: f32,
     stroke: f32,
-    progress: f32,
+    progress: Progress,
     n: f32,
 ) -> impl IntoElement {
     let (track, fill) = (theme.groove, theme.accent_solid);
-    let progress = if progress.is_finite() {
-        progress.clamp(0.0, 1.0)
-    } else {
-        0.0
-    };
     canvas(
         |_, _, _| {},
         move |bounds, _, window, _| {
+            let (from, length) = match progress {
+                Progress::Fraction(p) if p.is_finite() => (0.0, p.clamp(0.0, 1.0)),
+                Progress::Fraction(_) => (0.0, 0.0),
+                Progress::Spinner => (spinner_turns(crate::drive::now()), SPINNER_ARC),
+            };
             let center = bounds.center();
             let r = (bounds.size.width.min(bounds.size.height) - px(stroke)) / 2.0;
             // 円弧を折れ線で近似する（180° 超の弧での方向誤りを回避）。
-            let arc = |to: f32| {
+            let arc = |start: f32, to: f32| {
                 let mut path = gpui::PathBuilder::stroke(px(stroke));
                 let steps = (to * 96.0).ceil().max(1.0) as usize;
                 for i in 0..=steps {
-                    let a = to * i as f32 / steps as f32 * std::f32::consts::TAU
+                    let a = (start + to * i as f32 / steps as f32) * std::f32::consts::TAU
                         - std::f32::consts::FRAC_PI_2;
                     let (x, y) = outline_point(a, n);
                     let p = point(center.x + r * x, center.y + r * y);
@@ -779,11 +784,11 @@ fn progress_outline(
                 }
                 path.build().ok()
             };
-            if let Some(path) = arc(1.0) {
+            if let Some(path) = arc(0.0, 1.0) {
                 window.paint_path(path, rgba(track));
             }
-            if progress > 0.0
-                && let Some(path) = arc(progress)
+            if length > 0.0
+                && let Some(path) = arc(from, length)
             {
                 window.paint_path(path, rgba(fill));
             }
