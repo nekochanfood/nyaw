@@ -38,7 +38,8 @@ pub fn simulate(title: String, notes: String, cx: &mut App) {
     };
     cx.set_global(Updater {
         build: saved.build,
-        feed: None,
+        // 確認もダウンロードも通信しない（`simulating` で分ける）。画面の表示を実際の状態に揃えるために残す。
+        feed: saved.feed.clone(),
         dir: PathBuf::new(),
         launch: |_, _| unreachable!("simulation cannot run an installer"),
         found: vec![release],

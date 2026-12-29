@@ -135,6 +135,17 @@ cat "$work/no-runtime.log"
 [ "$status" = 1 ]
 grep -q 'cannot show an error dialog' "$work/no-runtime.log"
 
+# 更新の機能（`updater`）はビルドの引数で指定する。指定を忘れてもビルドは成功し、その版のユーザーは以後アプリから更新できなくなるので、
+# 更新できるビルドであることを確認する。接続できない取得元を指定し、リリースの一覧を取得しようとして失敗することを見る
+echo "== updater"
+status=0
+NYAW_UPDATE_URL=http://127.0.0.1:1/releases timeout 60 "$nyaw" "${args[@]}" --update > "$work/update.log" 2>&1 || status=$?
+cat "$work/update.log"
+if [ "$status" != 1 ] || ! grep -q 'cannot reach http://127\.0\.0\.1:1/releases' "$work/update.log"; then
+  echo 'the release build cannot update itself (is --features-include="updater" missing?)' >&2
+  exit 1
+fi
+
 # エミュレーターは自分では終了しないため、時間切れ（終了コード124）まで動き続ければ成功とする。
 # 音声は出力を破棄する ALSA のデバイスにして、同梱の Steam Audio を読み込めることも確認する
 echo "== emulator"

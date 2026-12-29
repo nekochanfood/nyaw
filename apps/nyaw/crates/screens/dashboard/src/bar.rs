@@ -112,7 +112,7 @@ impl Dashboard {
         })
         .detach();
         // 新規リリースの有無は起動時と、常駐して開いたままでも検知できるよう定期的に確認する（あればバーにボタンを表示）。
-        // 開発ビルドとテストでは確認しない（設定から手動で実行可能）。
+        // 更新できないビルド、開発ビルド、テストでは確認しない（更新できる開発ビルドでは、設定から手動で実行できる）。
         cx.observe_global::<updater::Updater>(|this, cx| ui::notify(this.panel, cx))
             .detach();
         let mut previous = (
@@ -129,7 +129,7 @@ impl Dashboard {
             }
         })
         .detach();
-        if !cfg!(debug_assertions) {
+        if !cfg!(debug_assertions) && updater::supported(cx) {
             cx.spawn(async move |this, cx| {
                 while this.update(cx, |_, cx| updater::check_now(cx)).is_ok() {
                     cx.background_executor().timer(updater::RECHECK).await;

@@ -91,6 +91,14 @@ Install the Rust toolchain (Cargo 1.95 or later), Git, CMake, and a C++ compiler
   </Step>
 </Steps>
 
+## Features left out of source builds
+
+The following feature is built only when you name it with `--features-include` on `cargo nyaw`. Separate several names with `;`, as in `"A;B"`.
+
+- **Updates** (`updater`): check for new releases, then download and install them. It is off by default so that an official release never replaces the nyaw you built yourself. The update settings are hidden as well.
+
+The next section shows how to build the same configuration as a public release.
+
 ## Features left out of releases
 
 Building from source includes features that public releases do not have yet. There is currently one, left out of the Windows release:
@@ -98,18 +106,18 @@ Building from source includes features that public releases do not have yet. The
 - **Converting text on the desktop** (`desktop-ime`): type into other apps' input fields with nyaw's keyboard and its conversion engines. Turning it on in the settings registers a text service on the PC, which needs administrator permission. The Linux release includes this feature.
 
 <Env os="windows">
-To build the same configuration as the Windows release, pass the features to leave out to `cargo nyaw`. Separate several names with `;`, as in `"A;B"`.
+To build the same configuration as the Windows release, also name the features to leave out with `--features-exclude`.
 
 ```bash
-cargo nyaw build --release --features-exclude="desktop-ime" --bundle-plugins="plugins/extras"
+cargo nyaw build --release --features-include="updater" --features-exclude="desktop-ime" --bundle-plugins="plugins/extras"
 ```
 </Env>
 
 <Env os="linux">
-The Linux release leaves no features out.
+The Linux release leaves no features out. To build the same configuration:
 
 ```bash
-cargo nyaw build --release --bundle-plugins="plugins/extras"
+cargo nyaw build --release --features-include="updater" --bundle-plugins="plugins/extras"
 ```
 </Env>
 

@@ -70,6 +70,11 @@ pub fn main() {
         design::font::install(cx);
         design::corner::install();
         cx.set_global(wrist::FACE_PREVIEW);
+        // 情報の画面に、更新の設定と確認のボタンも出す。
+        cx.set_global(updater::Updater {
+            feed: Some(update::fake::feed("http://127.0.0.1:1")),
+            ..Default::default()
+        });
         plugins::load_extras(cx);
         let mut windows: Vec<(String, gpui::AnyWindowHandle, u32)> = Vec::new();
         let mut open = |name: &str, handle: gpui::AnyWindowHandle, width: u32| {

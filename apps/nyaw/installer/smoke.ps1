@@ -120,6 +120,23 @@ $service = 'HKLM:\Software\Classes\CLSID\{6E1B3C50-0F0C-4B57-9E0A-5C6B0A7B8F21}'
 $register = Start-Process -FilePath (Join-Path $app 'nyaw.exe') -ArgumentList '--register-ime', 'on' -PassThru -Wait
 if ($register.ExitCode -eq 0 -or (Test-Path $service)) { throw 'the release build registered the text service' }
 
+# 更新の機能（`updater`）はビルドの引数で指定する。指定を忘れてもビルドは成功し、その版のユーザーは以後アプリから更新できなくなるので、
+# 更新できるビルドであることを確認する。接続できない取得元を指定し、リリースの一覧を取得しようとして失敗することを見る
+Write-Host '== updater'
+$env:NYAW_UPDATE_URL = 'http://127.0.0.1:1/releases'
+$updating = Start-Process -FilePath (Join-Path $app 'nyaw.exe') -ArgumentList '--update' -PassThru
+$null = $updating.Handle
+if (-not $updating.WaitForExit(60000)) {
+    $updating.Kill()
+    throw 'nyaw --update did not finish'
+}
+$env:NYAW_UPDATE_URL = $null
+$text = Get-Content -Raw $log
+if ($updating.ExitCode -ne 1 -or $text -notmatch 'cannot reach http://127\.0\.0\.1:1/releases') {
+    Write-Host $text
+    throw 'the release build cannot update itself (is --features-include="updater" missing?)'
+}
+
 Write-Host '== uninstall'
 Invoke-Checked (Join-Path $app 'unins000.exe') @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
 # アンインストーラーは自身の複製に処理を引き継いで終了するため、削除の完了を待つ

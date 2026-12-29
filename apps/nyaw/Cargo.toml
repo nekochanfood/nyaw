@@ -81,6 +81,10 @@ default = ["desktop-ime"]
 # ほかのアプリの入力欄で、nyaw のキーボードで変換する。Windows のリリースでは、DLL にコード署名が付くまで外す。
 # Linux のリリースには含める
 desktop-ime = ["kernel/desktop-ime"]
+# 以下は `default` に入れず、`cargo nyaw build --features-include="..."` で指定したビルドにだけ含める機能
+# （AGENT.md の「明示したビルドにだけ含める機能」）
+# アプリの更新。自分でビルドした nyaw が公式のリリースに置き換わらないよう、配布物のビルドでだけ指定する
+updater = ["updater/enabled"]
 
 [dependencies]
 app_shell.workspace = true

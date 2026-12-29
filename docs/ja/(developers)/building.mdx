@@ -99,6 +99,14 @@ Rust ツールチェーン（Cargo 1.95 以降）、Git、CMake、C++ コンパ�
   </Step>
 </Steps>
 
+## ソースからのビルドに含まれない機能
+
+次の機能は、`cargo nyaw` の `--features-include` で指定したビルドにだけ入ります。複数あるときは `"A;B"` のように `;` で区切ります。
+
+- **アップデート**（`updater`）: 新しいリリースを確認し、ダウンロードしてインストールします。自分でビルドした nyaw が公式のリリースに置き換わらないよう、既定では含めません。設定にもアップデートの項目は表示されません。
+
+配布版と同じ構成でビルドする方法は、次の節にあります。
+
 ## リリースに含まれない機能
 
 Windows では、ソースからビルドすると配布版に含まれない次の機能も使えます。
@@ -106,18 +114,18 @@ Windows では、ソースからビルドすると配布版に含まれない次
 - **デスクトップの入力欄での変換**（`desktop-ime`）: OS 側の入力欄に、nyaw のキーボードで変換した文字を入れます。設定で有効にすると、管理者の許可を得てテキスト サービスを PC に登録します。Linux のリリースには含まれています。
 
 <Env os="windows">
-Windows のリリースと同じ構成でビルドするときは、`cargo nyaw` に、外す機能の名前を渡します。複数あるときは `"A;B"` のように `;` で区切ります。
+Windows のリリースと同じ構成でビルドするときは、`--features-exclude` で外す機能も指定します。
 
 ```bash
-cargo nyaw build --release --features-exclude="desktop-ime" --bundle-plugins="plugins/extras"
+cargo nyaw build --release --features-include="updater" --features-exclude="desktop-ime" --bundle-plugins="plugins/extras"
 ```
 </Env>
 
 <Env os="linux">
-Linux では除外する機能はありません。
+Linux では除外する機能はありません。リリースと同じ構成でビルドするときは、次のように指定します。
 
 ```bash
-cargo nyaw build --release --bundle-plugins="plugins/extras"
+cargo nyaw build --release --features-include="updater" --bundle-plugins="plugins/extras"
 ```
 </Env>
 

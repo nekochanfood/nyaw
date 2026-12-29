@@ -264,7 +264,7 @@ fn reveal_is_taken_once(cx: &mut gpui::TestAppContext) {
     });
 }
 
-/// 配布物から起動していないビルドでは、一覧を参照せずに、確認できない理由をエラーとして示す。
+/// 更新できないビルドでは、一覧を参照せずに、確認できない理由をエラーとして示す。
 #[gpui::test]
 fn without_a_feed_checking_reports_that_updates_are_unavailable(cx: &mut gpui::TestAppContext) {
     cx.update(|cx| {
@@ -277,7 +277,8 @@ fn without_a_feed_checking_reports_that_updates_are_unavailable(cx: &mut gpui::T
         let u = state(cx);
         assert!(matches!(u.step, Step::Idle));
         assert!(!u.checked);
-        assert_eq!(u.error.as_deref(), Some(NOT_PACKAGED));
+        assert_eq!(u.error.as_deref(), Some(UNSUPPORTED));
+        assert!(!supported(cx));
     });
 }
 

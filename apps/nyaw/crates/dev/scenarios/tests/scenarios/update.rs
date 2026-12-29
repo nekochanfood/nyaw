@@ -80,6 +80,14 @@ fn github() -> updater::Feed {
     update::fake::feed(&base)
 }
 
+/// A build that can be updated, for tests that never talk to its feed.
+fn updatable() -> updater::Updater {
+    updater::Updater {
+        feed: Some(update::fake::feed("http://127.0.0.1:1")),
+        ..Default::default()
+    }
+}
+
 static LAUNCHED: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 /// Stands in for running the installer (the real one would replace this test binary).
@@ -166,7 +174,7 @@ fn checking_stays_in_the_header(cx: &mut TestAppContext) {
     let mut kit = scenarios::novr(cx, |_, cx| {
         cx.set_global(updater::Updater {
             step: updater::Step::Checking,
-            ..Default::default()
+            ..updatable()
         });
         Settings::new(0)
     });
@@ -278,6 +286,7 @@ fn download_button_keeps_its_width(cx: &mut TestAppContext) {
 #[gpui::test]
 fn ending_the_simulation_returns_to_about(cx: &mut TestAppContext) {
     let mut kit = scenarios::novr(cx, |_, cx| {
+        cx.set_global(updatable());
         let notes = i18n::t(cx, "testing.open.update_notes");
         updater::simulate("Demo".into(), notes.to_string(), cx);
         Settings::new(0)
@@ -310,6 +319,7 @@ fn ending_the_simulation_returns_to_about(cx: &mut TestAppContext) {
 #[gpui::test]
 fn opening_from_the_dashboard_button_lands_on_about(cx: &mut TestAppContext) {
     let mut kit = scenarios::novr(cx, |_, cx| {
+        cx.set_global(updatable());
         updater::reveal(cx);
         Settings::new(0)
     });
@@ -322,6 +332,31 @@ fn opening_from_the_dashboard_button_lands_on_about(cx: &mut TestAppContext) {
         kit.read(|v| (v.category, v.pages.clone())),
         (Category::Appearance, vec![])
     );
+}
+
+/// A build without a feed (built without the `updater` feature, or not installed from a release package) shows its
+/// version, but no update settings and no button to check.
+#[gpui::test]
+fn a_build_that_cannot_update_shows_no_update_controls(cx: &mut TestAppContext) {
+    let mut kit = scenarios::novr(cx, |_, cx| {
+        cx.set_global(updater::Updater {
+            feed: None,
+            ..Default::default()
+        });
+        Settings::new(0)
+    });
+    kit.click("settings-about");
+    assert!(on_about(&mut kit));
+    kit.bounds("setting-version");
+    kit.bounds("setting-source");
+    for id in [
+        "update-check",
+        "update-status",
+        "setting-update-channel",
+        "setting-auto-download",
+    ] {
+        assert!(kit.try_bounds(id).is_none(), "{id}");
+    }
 }
 
 #[gpui::test]
@@ -361,6 +396,7 @@ fn real_github_release_installs_on_request(cx: &mut TestAppContext) {
     let mut kit = scenarios::novr(cx, move |_, cx| {
         cx.set_global(updater::Updater {
             build: from,
+            feed: updater::Feed::installed(),
             launch: |path, release| {
                 updater::start_installer(path, &release.installer, ["--novr".to_owned()])?;
                 Ok(path.to_owned())

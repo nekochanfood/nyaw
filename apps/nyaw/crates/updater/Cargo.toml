@@ -6,6 +6,10 @@ edition.workspace = true
 license = "MPL-2.0"
 repository.workspace = true
 
+[features]
+# このビルドを更新できるようにする（nyaw の `updater` フィーチャーから有効にする）。無いビルドは取得元を持たず、更新しない
+enabled = []
+
 # 通信・ダウンロード・インストーラーの起動は update サブシステムが行う
 [dependencies]
 preferences.workspace = true

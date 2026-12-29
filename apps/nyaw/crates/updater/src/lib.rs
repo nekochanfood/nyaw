@@ -13,8 +13,6 @@ use preferences::UpdateChannel;
 use ui::PanelControl;
 
 pub use update::{Feed, Installer, Release, start_installer};
-#[cfg(windows)]
-pub use update::{cleanup, redirect};
 
 // `VERSION`（表示用バージョン。`2026.0.1-beta.1` など）と `BUILD`（ビルド番号 = HEAD までのコミット数）。build.rs が生成する。
 include!(concat!(env!("OUT_DIR"), "/version.rs"));
@@ -32,14 +30,37 @@ pub fn newest(releases: &[Release], build: u32, channel: UpdateChannel) -> Optio
         .cloned()
 }
 
-/// 配布物から起動していないビルドで、確認の代わりに表示するエラー。
-const NOT_PACKAGED: &str = "this build was not installed from a release package";
+/// 更新できないビルドで、確認の代わりに表示するエラー。
+const UNSUPPORTED: &str = "this build does not support updates (built without the updater feature, or not installed from a release package)";
+
+/// 実行中のビルドの更新の取得元。`enabled` フィーチャーの無いビルドと、配布物から起動していないビルドは `None` であり、更新できない。
+fn installed() -> Option<Feed> {
+    cfg!(feature = "enabled").then(Feed::installed).flatten()
+}
+
+/// 以前の更新で展開した新しいビルドがあれば起動し、`true` を返す（[`update::redirect`]）。`enabled` フィーチャーの無いビルドは、
+/// 自分でビルドしたものの代わりに公式のリリースを起動しないよう、常に自分が起動する。
+#[cfg(windows)]
+pub fn redirect(build: u32) -> Result<bool, String> {
+    if !cfg!(feature = "enabled") {
+        return Ok(false);
+    }
+    update::redirect(build)
+}
+
+/// 以前のビルドを削除する（[`update::cleanup`]）。
+#[cfg(windows)]
+pub fn cleanup() {
+    if cfg!(feature = "enabled") {
+        update::cleanup();
+    }
+}
 
 /// 更新の状態（GPUI のグローバル）。ダッシュボードのボタンと設定のアップデート画面が同一インスタンスを参照する。
 pub struct Updater {
     /// 比較元（現在実行中のビルド）・取得元・ダウンロード先・インストーラーの実行方法。テストが差し替える。
     pub build: u32,
-    /// `None` であれば更新を確認しない（配布物から起動していないビルド）。
+    /// `None` であれば更新できない（[`supported`]）。
     pub feed: Option<Feed>,
     pub dir: PathBuf,
     pub launch: update::Apply,
@@ -71,7 +92,7 @@ impl Default for Updater {
         }
         Self {
             build: BUILD,
-            feed: Feed::installed(),
+            feed: installed(),
             dir,
             launch: update::apply,
             downloaded: None,
@@ -110,6 +131,11 @@ pub fn state(cx: &mut App) -> &Updater {
     cx.global::<Updater>()
 }
 
+/// このビルドを更新できるか。できなければ、画面は更新の設定と操作を出さない。
+pub fn supported(cx: &mut App) -> bool {
+    state(cx).feed.is_some()
+}
+
 /// 現在のチャンネル（設定の `update_channel`）で推奨する新しいリリース（最新版であれば `None`）。
 pub fn latest(cx: &App) -> Option<Release> {
     let u = cx.try_global::<Updater>()?;
@@ -134,7 +160,7 @@ pub fn check_now(cx: &mut App) {
         return;
     }
     let Some(feed) = u.feed.clone() else {
-        u.error = Some(NOT_PACKAGED.into());
+        u.error = Some(UNSUPPORTED.into());
         return;
     };
     u.step = Step::Checking;
@@ -345,7 +371,7 @@ pub fn update_headless(
     channel: UpdateChannel,
     relaunch: Vec<String>,
 ) -> Result<Option<Release>, String> {
-    let feed = Feed::installed().ok_or(NOT_PACKAGED)?;
+    let feed = installed().ok_or(UNSUPPORTED)?;
     let found = update::check(&feed)?;
     let Some(release) = newest(&found, BUILD, channel) else {
         return Ok(None);

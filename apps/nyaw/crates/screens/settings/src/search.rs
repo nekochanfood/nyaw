@@ -133,8 +133,10 @@ fn items(s: &Settings, cx: &mut App) -> Vec<Item> {
     at(
         General,
         &[Page::About],
-        &[
-            ("setting-version", &icons::INFO, "update.current"),
+        &[("setting-version", &icons::INFO, "update.current")],
+    );
+    if updater::supported(cx) {
+        let rows = [
             (
                 "setting-update-channel",
                 &icons::GIT_BRANCH,
@@ -145,6 +147,13 @@ fn items(s: &Settings, cx: &mut App) -> Vec<Item> {
                 &icons::ARROW_CIRCLE_UP,
                 "update.auto_download",
             ),
+        ];
+        at(General, &[Page::About], &rows);
+    }
+    at(
+        General,
+        &[Page::About],
+        &[
             Page::Licenses.row(),
             ("setting-source", &icons::CODE, "settings.about.source_code"),
         ],
@@ -754,15 +763,19 @@ mod tests {
         assert_eq!(cx.debug_bounds("settings-sidebar-area").unwrap(), sidebar);
     }
 
-    /// どの項目も、開いた画面に行がある（詳細画面への行は、その画面が開く）。
+    /// どの項目も、開いた画面に行がある（詳細画面への行は、その画面が開く）。更新の設定は、更新できるビルドにだけある。
     #[gpui::test]
     fn every_item_leads_to_its_row(cx: &mut TestAppContext) {
         let (settings, cx) = open(cx);
-        for (tuning, style) in [
-            (PointerTuning::Simple, DashboardStyle::Immersive),
-            (PointerTuning::Detailed, DashboardStyle::Compact),
+        for (tuning, style, updates) in [
+            (PointerTuning::Simple, DashboardStyle::Immersive, true),
+            (PointerTuning::Detailed, DashboardStyle::Compact, false),
         ] {
             cx.update(|_, cx| {
+                cx.set_global(updater::Updater {
+                    feed: updates.then(|| update::fake::feed("http://127.0.0.1:1")),
+                    ..Default::default()
+                });
                 let now = &mut cx.default_global::<preferences::State>().current;
                 (now.pointer_tuning, now.dashboard_style) = (tuning, style);
             });
@@ -770,6 +783,9 @@ mod tests {
             assert!(items.len() > 30);
             let dashboard = items.iter().any(|i| i.id == "setting-dashboard-distance");
             assert_eq!(dashboard, style == DashboardStyle::Immersive);
+            for id in ["setting-update-channel", "setting-auto-download"] {
+                assert_eq!(items.iter().any(|i| i.id == id), updates, "{id}");
+            }
             for item in items {
                 settings.update(cx, |s, cx| {
                     s.reveal(&item, None, cx);

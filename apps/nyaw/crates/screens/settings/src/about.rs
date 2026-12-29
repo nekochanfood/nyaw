@@ -31,45 +31,45 @@ pub(crate) fn page(
             .child(design::intro_logo("about-intro-logo").height(px(ABOUT_LOGO_PX))),
     ];
     rows.extend(update::summary(theme, window, cx));
-    rows.extend([
+    rows.push(components::list(
+        theme,
+        [components::menu_item(
+            theme,
+            "setting-version",
+            &design::icons::INFO,
+            i18n::t(cx, "update.current"),
+        )
+        .child(
+            div()
+                .min_w_0()
+                .truncate()
+                .text_color(rgba(theme.neutral_text_low))
+                .child(updater::VERSION),
+        )],
+    ));
+    if updater::supported(cx) {
+        rows.push(update::preferences(s, theme, cx));
+    }
+    rows.push(components::group(
+        theme,
+        i18n::t(cx, "settings.about.related"),
         components::list(
             theme,
-            [components::menu_item(
-                theme,
-                "setting-version",
-                &design::icons::INFO,
-                i18n::t(cx, "update.current"),
-            )
-            .child(
-                div()
-                    .min_w_0()
-                    .truncate()
-                    .text_color(rgba(theme.neutral_text_low))
-                    .child(updater::VERSION),
-            )],
+            [
+                s.page_row(theme, Page::Licenses, cx),
+                components::menu_item(
+                    theme,
+                    "setting-source",
+                    &design::icons::CODE,
+                    i18n::t(cx, "settings.about.source_code"),
+                )
+                .child(external_icon(theme))
+                .on_click(|_, window, cx| {
+                    design::link::open(env!("CARGO_PKG_REPOSITORY"), window, cx)
+                }),
+            ],
         ),
-        update::preferences(s, theme, cx),
-        components::group(
-            theme,
-            i18n::t(cx, "settings.about.related"),
-            components::list(
-                theme,
-                [
-                    s.page_row(theme, Page::Licenses, cx),
-                    components::menu_item(
-                        theme,
-                        "setting-source",
-                        &design::icons::CODE,
-                        i18n::t(cx, "settings.about.source_code"),
-                    )
-                    .child(external_icon(theme))
-                    .on_click(|_, window, cx| {
-                        design::link::open(env!("CARGO_PKG_REPOSITORY"), window, cx)
-                    }),
-                ],
-            ),
-        ),
-    ]);
+    ));
     rows
 }
 

@@ -6431,6 +6431,7 @@ dependencies = [
  "preferences",
  "serde_json",
  "ui",
+ "update",
  "updater",
 ]
 

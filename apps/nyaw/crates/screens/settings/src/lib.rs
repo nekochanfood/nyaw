@@ -856,7 +856,9 @@ impl Settings {
             .child(
                 heading(div().truncate().opacity(small).child(title.clone()), back)
                     .children(match page {
-                        Some(Page::About) => Some(update::check(&theme, cx)),
+                        Some(Page::About) => {
+                            updater::supported(cx).then(|| update::check(&theme, cx))
+                        }
                         Some(Page::Update) => update::action(&theme, self.panel, window, cx),
                         _ => None,
                     })

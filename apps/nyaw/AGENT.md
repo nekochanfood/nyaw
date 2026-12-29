@@ -95,7 +95,7 @@ nyaw は、Panther のクレートをパスの依存として使う。逆向き�
 | 6 | [`libpanther/starter`](../../packages/libpanther/starter/AGENT.md) | Panther のクレートだけで作る最小の VR アプリ。Panther のクレートの境界の検査を持つ。 |
 | 7 | [`libpanther/testkit`](../../packages/libpanther/testkit/AGENT.md) | 宣言的な E2E テストの基盤（開発専用）。 |
 | 7 | [`crates/dev/scenarios`](crates/dev/scenarios/AGENT.md) | nyaw の画面を操作する E2E シナリオテストと、実ランタイムの導入コマンド（開発専用）。 |
-| 7 | [`crates/dev/features`](crates/dev/features/AGENT.md) | 外す機能と同梱するプラグインを選んでビルドする `cargo nyaw`（開発専用）。 |
+| 7 | [`crates/dev/features`](crates/dev/features/AGENT.md) | 足す機能、外す機能、同梱するプラグインを選んでビルドする `cargo nyaw`（開発専用）。 |
 | 7 | [`crates/dev/studio`](crates/dev/studio/AGENT.md) | nyaw を起動して台本のとおりに操作し、ウェブサイトなどに載せる UI の絵と動画を撮る（開発専用）。 |
 
 ## ドキュメントの配置方針
@@ -165,6 +165,20 @@ cargo nyaw build --release --features-exclude="desktop-ime"   # 複数は "A;B;C
 - **確認**: `cargo nyaw check --features-exclude="..."` で、外したビルドが通ることを確かめる。CI の clippy は外したビルドを見ない。
 
 今外しているのは、Windows の `desktop-ime` だけである。PC 全体に登録する DLL にコード署名が付くまで外す。Linux のリリースには含める。
+
+#### 明示したビルドにだけ含める機能
+
+配布物にだけ必要で、ソースからのビルドに入ると困る機能は、フィーチャーに分け、`default` には並べない。含めるビルドでは `--features-include` に明示する。`--features-exclude` と一緒に指定できる。
+
+```bash
+cargo nyaw build --release --features-include="updater"   # 複数は "A;B;C"
+```
+
+今あるのは `updater`（アプリの更新）だけである。`update` サブシステムは、Windows のビルドをすべてインストーラーで導入したものとして扱う。更新を常に有効にすると、自分でビルドした nyaw が、新しいリリースが出た後に公式のビルドへ置き換わる。
+
+- **CI**: 配布物を作るワークフロー（`release.yml`、`windows.yml`、`linux.yml`）のビルドには、必ず `updater` を指定する。指定を忘れてもビルドは成功するが、その版の利用者は以後アプリから更新できなくなる。そのため `installer/smoke.ps1` と `installer/smoke.sh` が、配布物で更新を確認できることを確かめる。
+- **コードの分け方**: 無効なビルドでもコードはコンパイルし、`cfg!(feature = "...")` で動作だけを止める。CI の clippy とテストは、フィーチャーを指定しなくても `updater` のコードを検査できる。
+- **無いときの動き**: [`updater`](crates/updater/AGENT.md) の「更新できるビルド」に書く。
 
 #### 同梱するプラグイン
 

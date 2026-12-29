@@ -21,3 +21,5 @@ serde_json = "1"
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support"] }
 kernel = { workspace = true, features = ["test-support"] }
+# 更新できるビルドの画面を確かめるための取得元（update::fake）
+update = { workspace = true, features = ["test-support"] }
