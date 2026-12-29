@@ -416,6 +416,7 @@ impl DirectWriteState {
         &Font {
             ref family,
             ref features,
+            ref variations,
             ref fallbacks,
             weight,
             style,
@@ -448,6 +449,7 @@ impl DirectWriteState {
             let res = maybe!({
                 let font_face_ref = unsafe { font.GetFontFaceReference(index).log_err()? };
                 let font_face = unsafe { font_face_ref.CreateFontFace().log_err()? };
+                let font_face = unsafe { set_variations(font_face, weight, variations).log_err()? };
                 let direct_write_features =
                     unsafe { Self::generate_font_features(factory, features).log_err()? };
                 let fallbacks = fallbacks.as_ref().and_then(|fallbacks| {
@@ -623,6 +625,7 @@ impl DirectWriteState {
                     length: current_text_utf16_length,
                 };
                 layout.SetTypography(&font_info.features, text_range)?;
+                lay_out_variations(&layout, &font_info.font_face, text_range)?;
                 utf16_offset += current_text_utf16_length;
 
                 layout
@@ -661,6 +664,7 @@ impl DirectWriteState {
                 text_layout.SetFontStyle(font_info.font_face.GetStyle(), text_range)?;
                 text_layout.SetFontWeight(font_info.font_face.GetWeight(), text_range)?;
                 text_layout.SetTypography(&font_info.features, text_range)?;
+                lay_out_variations(&text_layout, &font_info.font_face, text_range)?;
 
                 break_ligatures = !break_ligatures;
             }
@@ -1415,6 +1419,14 @@ impl IDWriteTextRenderer_Impl for TextRenderer_Impl {
             .font_info_cache
             .get(&font_face_key)
             .copied()
+            .or_else(|| {
+                // PANTHER: DirectWrite makes a new face for each layout of a variable font, so the address misses even though
+                // the face is one we have. The new face is not kept (its address may be reused), so it is not cached either.
+                let face = variable_face(font_face)?;
+                let fonts = &context.text_system.fonts;
+                let known = |font: &FontInfo| unsafe { face.Equals(&font.font_face).as_bool() };
+                fonts.iter().position(known).map(FontId)
+            })
             // in some circumstances, we might be getting served a FontFace that we did not create ourselves
             // so create a new font from it and cache it accordingly. The usual culprit here seems to be Segoe UI Symbol
             .map_or_else(
@@ -1703,6 +1715,54 @@ fn glyph_utf16_start_indices<'a>(
     glyph_utf16_starts
 }
 
+/// PANTHER: `face` if it is of a variable font (`None` before Windows 10 1803, which has no API for the axes).
+fn variable_face(face: &IDWriteFontFace3) -> Option<IDWriteFontFace5> {
+    let face: IDWriteFontFace5 = face.cast().ok()?;
+    unsafe { face.HasVariations() }.as_bool().then_some(face)
+}
+
+/// PANTHER: `face` with the axes for `weight` and `variations` set, if its font is variable. Matching by weight only finds
+/// the named instances (400, 500...). DirectWrite clamps each value to the axis and ignores the axes the font lacks.
+unsafe fn set_variations(
+    face: IDWriteFontFace3,
+    weight: FontWeight,
+    variations: &FontVariations,
+) -> Result<IDWriteFontFace3> {
+    let Some(variable) = variable_face(&face) else {
+        return Ok(face);
+    };
+    let axes: Vec<_> = variations
+        .axes(weight)
+        .into_iter()
+        .map(|(tag, value)| DWRITE_FONT_AXIS_VALUE {
+            axisTag: DWRITE_FONT_AXIS_TAG(u32::from_le_bytes(tag)),
+            value,
+        })
+        .collect();
+    let resource = unsafe { variable.GetFontResource()? };
+    Ok(unsafe { resource.CreateFontFace(face.GetSimulations(), &axes)? }.cast()?)
+}
+
+/// PANTHER: lays `range` out with the axes of `face`, if its font is variable.
+unsafe fn lay_out_variations(
+    layout: &IDWriteTextLayout,
+    face: &IDWriteFontFace3,
+    range: DWRITE_TEXT_RANGE,
+) -> Result<()> {
+    let Some(face) = variable_face(face) else {
+        return Ok(());
+    };
+    unsafe {
+        let mut axes =
+            vec![DWRITE_FONT_AXIS_VALUE::default(); face.GetFontAxisValueCount() as usize];
+        face.GetFontAxisValues(&mut axes)?;
+        layout
+            .cast::<IDWriteTextLayout4>()?
+            .SetFontAxisValues(&axes, range)?;
+    }
+    Ok(())
+}
+
 fn font_style_to_dwrite(style: FontStyle) -> DWRITE_FONT_STYLE {
     match style {
         FontStyle::Normal => DWRITE_FONT_STYLE_NORMAL,
@@ -1760,6 +1820,7 @@ fn font_face_to_font(font_face: &IDWriteFontFace3, locale: &HSTRING) -> Option<F
     Some(Font {
         family: family_name.into(),
         features: FontFeatures::default(),
+        variations: FontVariations::default(),
         weight: font_weight_from_dwrite(weight),
         style: font_style_from_dwrite(style),
         fallbacks: None,

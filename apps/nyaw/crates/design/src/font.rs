@@ -8,8 +8,8 @@
 use std::borrow::Cow;
 
 use gpui::{
-    App, Font, FontFallbacks, FontFeatures, FontStyle, FontWeight, Pixels, SharedString, TextRun,
-    Window, px,
+    App, Font, FontFallbacks, FontFeatures, FontStyle, FontVariations, FontWeight, Pixels,
+    SharedString, TextRun, Window, px,
 };
 
 pub const FAMILY: &str = "Gen Interface JP";
@@ -111,6 +111,7 @@ pub fn font() -> Font {
     Font {
         family,
         features: FontFeatures::default(),
+        variations: FontVariations::default(),
         fallbacks,
         weight: FontWeight::NORMAL,
         style: FontStyle::Normal,
@@ -123,6 +124,7 @@ fn with_fallback(family: &'static str, weight: FontWeight) -> Font {
         family: family.into(),
         fallbacks: Some(FontFallbacks::from_fonts(vec![FAMILY.into()])),
         features: FontFeatures::default(),
+        variations: FontVariations::default(),
         weight,
         style: FontStyle::Normal,
     }
