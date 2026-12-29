@@ -228,6 +228,7 @@ pub(crate) struct OpenXrBackend {
     tracker_spaces: Vec<(&'static str, xr::Space)>,
     actions: Vec<(String, xr::Action<f32>)>,
     button_actions: Vec<(String, xr::Action<bool>)>,
+    haptic: xr::Action<xr::Haptic>,
     /// レーザーの姿勢。`aim_spaces` の元であるため保持する。
     _aim: xr::Action<xr::Posef>,
     _tracker: Option<xr::Action<xr::Posef>>,
@@ -363,6 +364,9 @@ impl OpenXrBackend {
         let aim = action_set
             .create_action::<xr::Posef>("aim", "aim", &hand_paths)
             .map_err(xr_err("xrCreateAction"))?;
+        let haptic = action_set
+            .create_action::<xr::Haptic>("haptic", "haptic", &hand_paths)
+            .map_err(xr_err("xrCreateAction"))?;
         let mut actions: Vec<(String, xr::Action<f32>)> = Vec::new();
         let mut button_actions: Vec<(String, xr::Action<bool>)> = Vec::new();
         for input in BINDINGS.iter().flat_map(|(_, inputs)| inputs.iter()) {
@@ -392,6 +396,10 @@ impl OpenXrBackend {
                 bindings.push(xr::Binding::new(
                     &aim,
                     path(&format!("/user/hand/{side}/input/aim/pose"))?,
+                ));
+                bindings.push(xr::Binding::new(
+                    &haptic,
+                    path(&format!("/user/hand/{side}/output/haptic"))?,
                 ));
                 for input in inputs.iter().filter(|i| on_hand(profile, i, hand)) {
                     if let Some((_, action)) = button_actions.iter().find(|(n, _)| n == input) {
@@ -489,6 +497,7 @@ impl OpenXrBackend {
             tracker_spaces,
             actions,
             button_actions,
+            haptic,
             _aim: aim,
             _tracker: tracker.map(|(a, _)| a),
             action_set,
@@ -1201,6 +1210,21 @@ impl VrBackend for OpenXrBackend {
         // libmonado はクライアント単位でしか遮断できないため、片手だけの要求でも両手を止める。
         if !self.standalone {
             self.clients.set_blocked(left || right);
+        }
+    }
+
+    fn vibrate(&mut self, hand: Hand, haptic: crate::Haptic) {
+        if !self.running {
+            return;
+        }
+        let hand_path = self.hand_paths[usize::from(hand == Hand::Right)];
+        let vibration = xr::HapticVibration::new()
+            .duration(xr::Duration::from_nanos(haptic.duration.as_nanos() as i64))
+            .frequency(haptic.frequency)
+            .amplitude(haptic.amplitude);
+        if let Err(e) = (self.haptic).apply_feedback(&self.session, hand_path, &vibration) {
+            logger::debug!("failed to vibrate the controller", hand = ?hand, error = e);
+            self.check_lost(e);
         }
     }
 

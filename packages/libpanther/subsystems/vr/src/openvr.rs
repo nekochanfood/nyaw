@@ -565,6 +565,14 @@ impl VrBackend for OpenVrBackend {
         }
     }
 
+    fn vibrate(&mut self, hand: Hand, haptic: crate::Haptic) {
+        if let Some(input) = &self.input
+            && let Err(e) = input.vibrate(hand, haptic)
+        {
+            logger::debug!("failed to vibrate the controller", hand = ?hand, error = e);
+        }
+    }
+
     fn scene_app(&mut self) -> Option<u32> {
         self.app.as_ref().and_then(App::scene_app)
     }

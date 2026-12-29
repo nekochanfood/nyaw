@@ -62,6 +62,8 @@ pub struct MockBackend {
     pub overlays: Vec<MockOverlay>,
     /// シーンのアプリへの入力をブロック中の手（左, 右。[`VrBackend::block_app_input`]）。
     pub app_input_blocked: (bool, bool),
+    /// 振動させた手と、その振動（[`VrBackend::vibrate`]。古い順）。
+    pub vibrated: Vec<(Hand, crate::Haptic)>,
     /// 自動起動（[`VrBackend::auto_launch`]）。`None` は切り替え不可のランタイム。
     pub auto_launch: Option<bool>,
     /// 実行中のゲームのプロセス ID（[`VrBackend::scene_app`]）。
@@ -191,6 +193,10 @@ impl VrBackend for MockBackend {
 
     fn block_app_input(&mut self, left: bool, right: bool) {
         self.app_input_blocked = (left, right);
+    }
+
+    fn vibrate(&mut self, hand: Hand, haptic: crate::Haptic) {
+        self.vibrated.push((hand, haptic));
     }
 
     fn monado(&mut self) -> Option<&mut dyn MonadoControl> {

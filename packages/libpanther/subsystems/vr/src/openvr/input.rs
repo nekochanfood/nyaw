@@ -11,7 +11,7 @@ use openvr_bindings as sys;
 use super::bindings::{CONTROLLERS, template};
 use super::{f, pose_from};
 use crate::{
-    FingerTracking, Hand, HandSkeleton, JOINT_COUNT, PALM, Pose, Quat, Vec2, Vec3, VrError,
+    FingerTracking, Hand, HandSkeleton, Haptic, JOINT_COUNT, PALM, Pose, Quat, Vec2, Vec3, VrError,
 };
 
 const MANIFEST: &str = include_str!("actions.json");
@@ -72,6 +72,7 @@ pub(super) struct Input {
     shortcut_hold: u64,
     scroll: u64,
     resize: u64,
+    haptic: u64,
     /// 手ごとの骨格（ハンドトラッキング入力）のアクション。
     skeletons: [(Hand, u64); 2],
     /// 手ごとの入力元（`/user/hand/left` 等）のハンドル。
@@ -134,6 +135,7 @@ impl Input {
             shortcut_hold: action("shortcut_hold")?,
             scroll: action("scroll")?,
             resize: action("resize")?,
+            haptic: handle(t.GetActionHandle, &format!("{set}/out/haptic"))?,
             skeletons: [
                 (
                     Hand::Left,
@@ -194,6 +196,23 @@ impl Input {
                 active.as_mut_ptr(),
                 size_of::<sys::VRActiveActionSet_t>() as u32,
                 active.len() as u32,
+            )
+        })
+    }
+
+    /// `hand` のコントローラーを、いますぐ1回振動させる。
+    pub fn vibrate(&self, hand: Hand, haptic: Haptic) -> Result<(), VrError> {
+        let Some(&(_, source)) = self.hands.iter().find(|(h, _)| *h == hand) else {
+            return Ok(());
+        };
+        check("TriggerHapticVibrationAction", unsafe {
+            f(self.t().TriggerHapticVibrationAction)(
+                self.haptic,
+                0.0,
+                haptic.duration.as_secs_f32(),
+                haptic.frequency,
+                haptic.amplitude,
+                source,
             )
         })
     }
@@ -438,6 +457,26 @@ mod tests {
                 let full = format!("/actions/{}/in/{need}", os::app().id);
                 assert!(bound.contains(&full), "{name}: {need} unbound");
             }
+            let haptic = format!("/actions/{}/out/haptic", os::app().id);
+            let both = bound.iter().filter(|out| **out == haptic).count();
+            assert_eq!(both, 2, "{name}: haptic unbound");
+        }
+    }
+
+    /// クリックを割り当てた部品は、どれも SteamVR による振動を止めている。
+    #[test]
+    fn steamvr_does_not_vibrate_on_clicks_by_itself() {
+        let set = format!("/actions/{}", os::app().id);
+        for (name, body) in &files()[1..] {
+            let bindings = json(body);
+            for s in bindings["bindings"][set.as_str()]["sources"]
+                .as_array()
+                .unwrap()
+            {
+                if s["inputs"]["click"].is_object() || s["inputs"]["double"].is_object() {
+                    assert_eq!(s["parameters"]["haptic_amplitude"], "0", "{name}: {s}");
+                }
+            }
         }
     }
 
@@ -659,6 +698,8 @@ mod tests {
         level: sys::EVRSkeletalTrackingLevel,
         /// 最後の更新で渡されたセット（セット、限った手、優先度）。
         sets: Vec<(u64, u64, i32)>,
+        /// 振動（アクション、手、長さ、周波数、強さ）。
+        vibrated: Vec<(String, String, [f32; 3])>,
     }
 
     thread_local! {
@@ -807,6 +848,23 @@ mod tests {
         OK
     }
 
+    unsafe extern "C" fn vibrate(
+        action: u64,
+        after: f32,
+        duration: f32,
+        frequency: f32,
+        amplitude: f32,
+        source: u64,
+    ) -> sys::EVRInputError {
+        assert_eq!(after, 0.0);
+        FAKE.with_borrow_mut(|fake| {
+            let (action, hand) = (fake.name(action).into(), fake.name(source).into());
+            fake.vibrated
+                .push((action, hand, [duration, frequency, amplitude]));
+        });
+        OK
+    }
+
     fn table() -> Box<sys::VR_IVRInput_FnTable> {
         // SAFETY: 欄はすべて `Option` の関数ポインターで、0は `None`。
         let mut t: Box<sys::VR_IVRInput_FnTable> =
@@ -822,6 +880,7 @@ mod tests {
         t.GetOriginTrackedDeviceInfo = Some(origin);
         t.GetSkeletalTrackingLevel = Some(level);
         t.GetSkeletalBoneData = Some(bones);
+        t.TriggerHapticVibrationAction = Some(vibrate);
         t
     }
 
@@ -919,6 +978,21 @@ mod tests {
         assert_eq!(*actions, expected);
         FAKE.with_borrow_mut(|fake| fake.pressed = vec![("shortcut", "right", false)]);
         assert!(!input.hands(0.)[0].3.shortcut, "still held");
+    }
+
+    /// 振動は、要求した手のコントローラーだけに、値を変えずに届く。
+    #[test]
+    fn a_vibration_reaches_only_its_hand() {
+        let table = table();
+        let input = init(&table, "vibrate").0.unwrap();
+        let haptic = Haptic {
+            frequency: 230.0,
+            amplitude: 0.5,
+            duration: std::time::Duration::from_millis(500),
+        };
+        input.vibrate(Hand::Left, haptic).unwrap();
+        let sent = FAKE.with_borrow(|fake| fake.vibrated.clone());
+        assert_eq!(sent, [("haptic".into(), "left".into(), [0.5, 230.0, 0.5])]);
     }
 
     /// 関節は骨格の根の姿勢から置き、OpenVR に無い手のひらは中指の付け根の間に補う。

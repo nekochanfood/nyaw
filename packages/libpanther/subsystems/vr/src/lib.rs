@@ -129,6 +129,16 @@ pub enum Hand {
     Right,
 }
 
+/// コントローラーの1回の振動（[`VrBackend::vibrate`]）。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Haptic {
+    /// 周波数（Hz）。出せる範囲は機種によって異なり、範囲外の値はランタイムかドライバーが丸める。
+    pub frequency: f32,
+    /// 強さ（0〜1）。
+    pub amplitude: f32,
+    pub duration: std::time::Duration,
+}
+
 /// グラブ中パネルの拡縮（-1..1、+ で拡大）を直接伝達する入力名。実機のコントローラーには存在せず、
 /// novr のエミュレーターが PageUp / PageDown で生成する（テスト用。手の前後移動が不可能なため）。
 pub const RESIZE_INPUT: &str = "virtual/resize";
@@ -594,6 +604,8 @@ pub trait VrBackend {
     /// （`openxr_scene` の背景のスレッドが設定する）。libmonado は手を区別できないので、どちらかの手をブロックする間は
     /// 両手とも止まる。ほかのランタイムと主アプリとしての起動では何もしない。
     fn block_app_input(&mut self, _left: bool, _right: bool) {}
+    /// その手のコントローラーを1回振動させる。コントローラーを持っていない手と、振動に対応しないランタイム（novr）では何もしない。
+    fn vibrate(&mut self, _hand: Hand, _haptic: Haptic) {}
     /// 実行中のシーンアプリ（ゲーム）のプロセス ID。ゲームが無い場合と、ランタイムが通知しない場合は `None`
     /// （通知するのは OpenVR だけ。OpenXR と novr には知る手段が無い）。
     fn scene_app(&mut self) -> Option<u32> {
@@ -788,6 +800,9 @@ impl<T: VrBackend + ?Sized> VrBackend for Box<T> {
     }
     fn block_app_input(&mut self, left: bool, right: bool) {
         (**self).block_app_input(left, right)
+    }
+    fn vibrate(&mut self, hand: Hand, haptic: Haptic) {
+        (**self).vibrate(hand, haptic)
     }
     fn scene_app(&mut self) -> Option<u32> {
         (**self).scene_app()

@@ -129,15 +129,26 @@ pub(super) fn template(controller: &str, sources: &[Source]) -> String {
             })
             .collect();
         let inputs = inputs.join(", ");
+        // SteamVR は、クリックを割り当てたボタンとトリガーを、既定では押すたびに振動させる。アプリの振動と重なり、アプリの設定でも
+        // 止められないので、振幅を0にする。
+        let parameters = match *mode {
+            "button" | "trigger" => r#""parameters": { "haptic_amplitude": "0" }, "#,
+            _ => "",
+        };
         listed.extend(hands.iter().map(|hand| {
             format!(
-                r#"        {{ "path": "/user/hand/{hand}/input/{part}", "mode": "{mode}", "inputs": {{ {inputs} }} }}"#
+                r#"        {{ "path": "/user/hand/{hand}/input/{part}", "mode": "{mode}", {parameters}"inputs": {{ {inputs} }} }}"#
             )
         }));
     }
     let poses = BOTH.iter().map(|hand| {
         format!(
             r#"        {{ "output": "/actions/{{app}}/in/aim", "path": "/user/hand/{hand}/pose/tip" }}"#
+        )
+    });
+    let haptics = BOTH.iter().map(|hand| {
+        format!(
+            r#"        {{ "output": "/actions/{{app}}/out/haptic", "path": "/user/hand/{hand}/output/haptic" }}"#
         )
     });
     let skeleton = BOTH.iter().map(|hand| {
@@ -156,6 +167,9 @@ pub(super) fn template(controller: &str, sources: &[Source]) -> String {
       "poses": [
 {}
       ],
+      "haptics": [
+{}
+      ],
       "skeleton": [
 {}
       ]
@@ -165,6 +179,7 @@ pub(super) fn template(controller: &str, sources: &[Source]) -> String {
 "#,
         listed.join(",\n"),
         poses.collect::<Vec<_>>().join(",\n"),
+        haptics.collect::<Vec<_>>().join(",\n"),
         skeleton.collect::<Vec<_>>().join(",\n"),
     )
 }
