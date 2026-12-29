@@ -151,6 +151,8 @@ pub enum PanelCommand {
     CloseSource,
     /// その手のレーザーを、トリガーを離すまで描画しない（スライダーのつまみをドラッグしている間）。
     HideLaser(Hand),
+    /// その手のコントローラーを1回振動させる（どのパネルから送っても同じ）。
+    Vibrate(Hand, vr::Haptic),
     /// このパネルのスピーカーで音声を再生する（`true` でループ再生）。読み込みは別スレッドで行い、複数同時に再生できる。
     Play(audio::Sound, bool),
     /// このパネルの中の点（パネルのピクセル、左上原点）から一度だけ音声を再生する。キーボードのキーのように、押した位置から聞こえる。
@@ -362,6 +364,8 @@ pub struct PanelStatus {
     pub outside_press: u32,
     /// パネルをグラブしている。
     pub grabbed: bool,
+    /// グラブしている手。両手でグラブしていれば、どちらか一方。
+    pub grabbed_by: Option<Hand>,
     /// 閉じられた。
     pub closed: bool,
     /// 隠している（[`PanelCommand::Hide`]）。
@@ -402,6 +406,8 @@ pub struct Kernel<B: VrBackend = Box<dyn VrBackend>> {
     /// パネルごとの LOD（[`Self::panel_lod`]）。tick ごとに前の値から決める。
     lods: Vec<u8>,
     desktop_panels: std::collections::HashMap<PanelId, desktop_panels::DesktopPanel>,
+    /// ミラーリング中の画面へ送ったクリック（[`Self::take_desktop_presses`]）。
+    desktop_presses: Vec<(PanelId, Hand)>,
     /// ミラーリングに差し込まれたジェスチャー。
     stream_gestures: StreamGestures,
     /// 音声を再生・設定したパネルのスピーカー。
@@ -617,6 +623,7 @@ impl<B: VrBackend> Kernel<B> {
             frame: 0,
             lods: Vec::new(),
             desktop_panels: Default::default(),
+            desktop_presses: Vec::new(),
             stream_gestures: StreamGestures::default(),
             speakers: Default::default(),
             point_slots: Default::default(),
@@ -1207,6 +1214,11 @@ impl<B: VrBackend> Kernel<B> {
         self.overlay.take_dock_changes()
     }
 
+    /// 前回の呼び出しから後に、ミラーリング中の画面へ送ったクリックの、パネルと手。この入力は画面（ビュー）には届かない。
+    pub fn take_desktop_presses(&mut self) -> Vec<(PanelId, Hand)> {
+        std::mem::take(&mut self.desktop_presses)
+    }
+
     /// ドッキング音を鳴らすパネル（[`Overlay::take_dock_snaps`]）。グラブしたままスロットから抜けた（`false`）・吸着した（`true`）
     /// ときと、表示中の独立パネルか手に持ったパネルをグラブせずにドッキングした（`true`）とき。取り出すと空になる。
     pub fn take_dock_snaps(&mut self) -> Vec<(PanelId, bool)> {
@@ -1401,6 +1413,7 @@ impl<B: VrBackend> Kernel<B> {
                     .set_pointer(&mut self.subsystems.backend, panel, hand, part)
             }
             PanelCommand::HideLaser(hand) => self.overlay.hide_laser(hand),
+            PanelCommand::Vibrate(hand, haptic) => self.subsystems.backend.vibrate(hand, haptic),
             PanelCommand::Resize(w, h) => {
                 self.overlay
                     .set_resolution(&mut self.subsystems.backend, panel, (w, h))
@@ -1478,6 +1491,7 @@ impl<B: VrBackend> Kernel<B> {
             shortcut_since: self.shortcut_hold.since,
             outside_press: self.overlay.outside_presses(),
             grabbed: self.overlay.grabbed(panel),
+            grabbed_by: self.overlay.grabbing_hand(panel),
             closed: p.closed,
             hidden: p.hidden,
             lod: self.panel_lod(panel),

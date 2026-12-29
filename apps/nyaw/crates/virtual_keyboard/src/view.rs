@@ -550,6 +550,7 @@ impl KeyboardView {
         hand: Option<usize>,
         sound: &'static [u8],
         at: kernel::Vec2,
+        window: &Window,
         cx: &mut Context<Self>,
     ) {
         let globe = code == GLOBE_CODE;
@@ -563,7 +564,11 @@ impl KeyboardView {
         // Ctrl・Shift 等のトグルキーは文字を生成しない（状態変更のみ）が、押下フィードバックとして音を再生する。
         // 再生有無・音量は全体設定（`key_sound` / `key_sound_volume`）に従う。
         let preferences = preferences::get(cx);
-        if preferences.key_sound && (input.is_some() || (toggle && ready)) {
+        let struck = input.is_some() || (toggle && ready);
+        if struck {
+            design::cue::emit(design::cue::Cue::Touch, window, cx);
+        }
+        if preferences.key_sound && struck {
             let play = kernel::PanelCommand::PlayAt {
                 sound: kernel::audio::Sound::Wav(sound),
                 at,
@@ -1367,6 +1372,7 @@ fn key_cells(
                             hand,
                             sound,
                             kernel::Vec2::new(f32::from(at.x), f32::from(at.y)),
+                            window,
                             cx,
                         );
                     }),

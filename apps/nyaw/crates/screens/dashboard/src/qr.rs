@@ -10,13 +10,14 @@ use std::sync::Arc;
 
 use design::animation::{Motion, Transition};
 use design::components::{self, Variant};
+use design::cue::Cue;
 use design::{Theme, drive, font_size, icons, spacing};
 use gpui::{
     AnyElement, App, Context, FontWeight, IntoElement, RenderImage, SharedString, WeakEntity,
     Window, canvas, div, img, prelude::*, px,
 };
 use kernel::audio::Sound;
-use kernel::vr::{MirrorImage, Pose, Vec2, Vec3};
+use kernel::vr::{Hand, MirrorImage, Pose, Vec2, Vec3};
 use kernel::{Capture, LazyFollow, PanelCommand, PanelId};
 use ui::{PanelControl, PanelSpec, commands};
 
@@ -162,6 +163,7 @@ impl Dashboard {
                 ],
                 cx,
             );
+            vibrate_both(guide, Cue::Click, 1.0, cx);
             self.change_view(guide, Stage::Reading, cx);
         }
         if self.qr.scan.is_some() && !cx.global::<PanelControl>().captures.is_empty() {
@@ -213,7 +215,7 @@ impl Dashboard {
 
     /// 枠の伸縮と撮影の音は両手の間から鳴らす: 出したらパネルを掴む音、伸び縮みでスライダーの刻み音（大きいほど高い）、写し取らずに
     /// 消えたらパネルを放す音（写し取るときはシャッター音を鳴らす）。段が変わったときだけ鳴らす（鳴らすと
-    /// `PanelControl` が変わり、この監視がまた呼ばれる）。
+    /// `PanelControl` が変わり、この監視がまた呼ばれる）。枠は両手で持つので、音に合わせて両手を振動させる。
     fn sound_frame(&mut self, cx: &mut App) {
         let ctl = cx.global::<PanelControl>();
         let captured = ctl.capture_pending || !ctl.captures.is_empty();
@@ -228,27 +230,34 @@ impl Dashboard {
         };
         let step = size.map(|s| (s.length() / STRETCH_STEP) as i32);
         let sound = match (scan.stretch, step) {
-            (None, Some(_)) => Some(PanelCommand::Play(Sound::Wav(ui::HOLD_SOUND), false)),
+            (None, Some(_)) => {
+                let hold = PanelCommand::Play(Sound::Wav(ui::HOLD_SOUND), false);
+                Some((hold, Cue::Grab, 1.0))
+            }
             (Some(before), Some(now)) if before != now => {
                 let t = size.map_or(0.0, |s| {
                     (s.length() - STRETCH_MIN) / (STRETCH_MAX - STRETCH_MIN)
                 });
-                Some(PanelCommand::PlayAtPoint {
+                // スライダーと同じく、真ん中が等速で、両端で半オクターブずつ。
+                let pitch = (t.clamp(0.0, 1.0) - 0.5).exp2();
+                let tick = PanelCommand::PlayAtPoint {
                     sound: Sound::Wav(ui::TICK_SOUND),
                     position: center,
-                    // スライダーと同じく、真ん中が等速で、両端で半オクターブずつ。
-                    pitch: (t.clamp(0.0, 1.0) - 0.5).exp2(),
+                    pitch,
                     volume: ui::TICK_VOLUME,
-                })
+                };
+                Some((tick, Cue::Tick(0), pitch))
             }
             (Some(_), None) if !captured => {
-                Some(PanelCommand::Play(Sound::Wav(ui::RELEASE_SOUND), false))
+                let release = PanelCommand::Play(Sound::Wav(ui::RELEASE_SOUND), false);
+                Some((release, Cue::Release, 1.0))
             }
             _ => None,
         };
         scan.stretch = step;
-        if let Some(sound) = sound {
+        if let Some((sound, cue, pitch)) = sound {
             commands(guide, [sound], cx);
+            vibrate_both(guide, cue, pitch, cx);
         }
     }
 
@@ -326,6 +335,12 @@ impl Dashboard {
         }
         self.change_view(panel, Stage::Result(shown), cx);
     }
+}
+
+/// 枠を持つ両手を、音 `cue` に合わせて振動させる。`pitch` は音の再生速度。
+fn vibrate_both(panel: PanelId, cue: Cue, pitch: f32, cx: &mut App) {
+    let both = [Hand::Left, Hand::Right].map(|hand| ui::vibrate(cue, pitch, hand, cx));
+    commands(panel, both.into_iter().flatten(), cx);
 }
 
 /// 撮影ガイドだけ HUD にし、枠の確定後は通常の追従に戻す。

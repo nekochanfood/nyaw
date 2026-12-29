@@ -1,7 +1,7 @@
 //! ポインター設定（入力カテゴリーの `settings-pointer` から開く詳細画面）: カーソルおよびレーザーの設定。
 //! 上から調整モード（`setting-pointer-tuning`: シンプル / 詳細）、動作パラメーター（シンプルは `setting-steadiness` 1本、
 //! 詳細は `setting-smoothing` / `setting-release` / `setting-laser-length`）、カーソル（サイズ・ツールチップ）、
-//! 音（タップ音・ホバー音）。すべてリアルタイムに反映される。
+//! 音（タップ音・ホバー音）、振動（`setting-haptics` と、振動させるときの強さ）。すべてリアルタイムに反映される。
 
 use design::components::{self, Button};
 use design::{Theme, font_size, spacing};
@@ -12,7 +12,7 @@ use kernel::overlay::{
     POINTER_RELEASE_DEG_MIN, POINTER_SMOOTHING, POINTER_SMOOTHING_MAX,
 };
 use kernel::{Setting, Settings};
-use preferences::{PointerTuning, Preference};
+use preferences::{Haptics, PointerTuning, Preference, VOLUME_RANGE};
 use ui::prefs::{StepRow, percent};
 
 use crate::change;
@@ -80,7 +80,52 @@ pub(crate) fn page(
         ],
         Preference::PointerTuning,
     );
-    body(theme, now, tuning, cx)
+    let saved = preferences::get(cx);
+    let haptics = s.select(
+        theme,
+        "setting-haptics",
+        &design::icons::VIBRATE,
+        i18n::t(cx, "settings.pointer.haptics_when"),
+        saved.haptics,
+        vec![
+            (
+                "setting-haptics-off",
+                i18n::t(cx, "settings.pointer.haptics_off"),
+                Haptics::Off,
+            ),
+            (
+                "setting-haptics-minimal",
+                i18n::t(cx, "settings.pointer.haptics_minimal"),
+                Haptics::Minimal,
+            ),
+            (
+                "setting-haptics-on",
+                i18n::t(cx, "settings.pointer.haptics_on"),
+                Haptics::On,
+            ),
+        ],
+        Preference::Haptics,
+    );
+    let strength = StepRow {
+        id: "setting-haptics-strength",
+        glyph: &design::icons::WAVE_SINE,
+        label: i18n::t(cx, "settings.pointer.haptics_strength"),
+        range: VOLUME_RANGE,
+        now: saved.haptics_strength,
+        show: percent,
+    }
+    .live(theme, Preference::HapticsStrength);
+    let shown = saved.haptics != Haptics::Off;
+    let mut groups = body(theme, now, tuning, cx);
+    groups.push(components::group(
+        theme,
+        i18n::t(cx, "settings.pointer.haptics"),
+        components::list(
+            theme,
+            [haptics].into_iter().chain(shown.then_some(strength)),
+        ),
+    ));
+    groups
 }
 
 /// `tuning` 行の下に配置する本体（動作・カーソル・音の各グループ）。

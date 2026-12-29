@@ -80,7 +80,7 @@ impl Shell for Recorder {
         self.push(format!("before {panel}"));
     }
 
-    fn after_input(&self, panel: PanelId, _: &mut Window, _: &mut App) {
+    fn after_input(&self, panel: PanelId, _: Hand, _: &mut Window, _: &mut App) {
         self.push(format!("after {panel}"));
     }
 }

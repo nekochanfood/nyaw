@@ -162,7 +162,7 @@ preferences! {
             selected: usize;
         }
 
-        /// `[ui]`: ツールチップと操作音。
+        /// `[ui]`: ツールチップ、操作音、振動。
         ui: UiTable {
             /// 指している要素の説明（ツールチップ）を表示するか。省略で `true`。
             tooltips => tooltips, Tooltips(bool) = true;
@@ -170,6 +170,10 @@ preferences! {
             tap_sound => tap_sound, TapSound(bool) = true;
             /// ホバー時の効果音を再生するか。省略で `true`。
             hover_sound => hover_sound, HoverSound(bool) = true;
+            /// コントローラーを振動させる場面（`off` / `minimal` / `on`）。省略で `on`。
+            haptics => haptics, Haptics(Haptics) = Haptics::default();
+            /// 振動の強さ（0〜1）。省略で0.5。
+            haptics_strength => haptics_strength, HapticsStrength(f32) = 0.5, in VOLUME_RANGE;
         }
 
         /// `[design]`: テーマ、パーソナルカラー、文字。

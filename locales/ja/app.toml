@@ -444,6 +444,12 @@ tooltips = "ツールチップを表示"
 sounds = "効果音"
 tap_sound = "タップ音"
 hover_sound = "ホバー音"
+haptics = "ハプティック"
+haptics_when = "振動"
+haptics_strength = "振動の強さ"
+haptics_off = "オフ"
+haptics_minimal = "最小"
+haptics_on = "オン"
 
 [settings.keyboard]
 layout = "キーボードの種類"

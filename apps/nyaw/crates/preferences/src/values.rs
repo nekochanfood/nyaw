@@ -19,7 +19,8 @@ pub const KEYBOARD_SCALE_RANGE: Range =
 pub const KEY_GAP_MIN: f32 = 0.0;
 pub const KEY_GAP_MAX: f32 = 2.0;
 pub const KEY_GAP_RANGE: Range = Range::new(KEY_GAP_MIN, KEY_GAP_MAX, SCALE_STEP);
-/// キーを押した音の音量（[`crate::KeyboardTable::key_sound_volume`]）の範囲と刻み。
+/// キーを押した音の音量（[`crate::KeyboardTable::key_sound_volume`]）と、振動の強さ（[`crate::UiTable::haptics_strength`]）の範囲と
+/// 刻み。
 pub const VOLUME_RANGE: Range = Range::new(0.0, 1.0, SCALE_STEP);
 /// 6角形の Enter（ISO / JIS）の右側を伸ばす量（1u。[`crate::KeyboardTable::enter_stretch`]）の範囲と刻み。最小（0）が
 /// 標準の幅。伸ばすと右端に並ぶキーも同じだけ伸びる。上限は配置（`keyboard::MAX_STRETCH`）と共有する。
@@ -382,6 +383,17 @@ impl<'de> Deserialize<'de> for WristChoice {
             Self::default()
         }))
     }
+}
+
+/// コントローラーを振動させる場面（`off` / `minimal` / `on`）。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Haptics {
+    Off,
+    /// ホバー、クリック、つかむ・離すだけ。スライダーの刻みやパネルの着脱では振動させない。
+    Minimal,
+    #[default]
+    On,
 }
 
 /// ダッシュボードのスタイル（`immersive` / `compact`）。

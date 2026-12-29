@@ -20,6 +20,8 @@ pub enum Cue {
     Hover,
     /// 操作可能な要素を押下した。
     Click,
+    /// 押した部品が反応した。[`Cue::Click`] と違い、音は鳴らさないか、部品が自分で再生する（音量の設定が別の打鍵音など）。
+    Touch,
     /// つまみをつかんだ。
     Grab,
     /// つかんでいたつまみを離した。
@@ -35,6 +37,8 @@ impl Cue {
     /// 同一種別の音の最短間隔。連続再生すると聴感が悪化するため。
     pub const fn min_gap(self) -> Duration {
         match self {
+            // 両手で続けて打っても、キーごとに反応を返す。
+            Cue::Touch => Duration::ZERO,
             Cue::Hover | Cue::Click | Cue::Grab | Cue::Release => Duration::from_millis(50),
             // 速く動かしても刻みが分かるように、ほかより詰める。
             Cue::Tick(_) => Duration::from_millis(30),

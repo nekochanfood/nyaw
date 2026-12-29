@@ -1,5 +1,6 @@
 //! nyaw の [`Shell`]: フレームループに、nyaw のフォント、テーマと言語、ナビゲーションバー、効果音、仮想キーボード、案内を差し込む。
 
+use design::cue::Cue;
 use kernel::StreamGestures;
 use kernel::overlay::{Area, Gestures, Style};
 
@@ -215,6 +216,23 @@ impl Shell for Nyaw {
             };
             let sound = kernel::audio::Sound::Wav(wav);
             command(panel, PanelCommand::Play(sound, false), cx);
+            let cue = if after.grabbed {
+                Cue::Grab
+            } else {
+                Cue::Release
+            };
+            let hand = after.grabbed_by.or(before.grabbed_by);
+            let vibrate = hand.and_then(|hand| cue::vibrate(cue, 1., hand, cx));
+            commands(panel, vibrate, cx);
+        }
+        // 手に付いた・手から離れたら、その手を振動させる。開くときに付いている（時計など）のは数えない。
+        if before.runtime.is_some() && before.attached != after.attached {
+            for (device, attached) in [(&before.attached, false), (&after.attached, true)] {
+                if let Some(Device::Controller(hand)) = device {
+                    let vibrate = cue::vibrate_attach(attached, *hand, cx);
+                    commands(panel, vibrate, cx);
+                }
+            }
         }
         if after.closed {
             keyboard::panel_closed(panel, cx);
@@ -227,6 +245,12 @@ impl Shell for Nyaw {
 
     fn dock_snapped(&self, panel: PanelId, docked: bool, cx: &mut App) {
         dock_sound(panel, docked, cx);
+    }
+
+    /// クリックの反応を、画面のボタンと揃える（音は、クリックしたアプリが自分で鳴らす）。
+    fn desktop_pressed(&self, panel: PanelId, hand: Hand, cx: &mut App) {
+        let vibrate = cue::vibrate(Cue::Click, 1., hand, cx);
+        commands(panel, vibrate, cx);
     }
 
     fn before_input(&self, panel: PanelId, input: &PlatformInput, cx: &mut App) {
@@ -249,8 +273,8 @@ impl Shell for Nyaw {
         }
     }
 
-    fn after_input(&self, panel: PanelId, window: &mut Window, cx: &mut App) {
-        cue::flush(panel, window, cx);
+    fn after_input(&self, panel: PanelId, hand: Hand, window: &mut Window, cx: &mut App) {
+        cue::flush(panel, hand, window, cx);
         link::flush(panel, window, cx);
     }
 }
@@ -291,7 +315,8 @@ pub fn run_with(kernel: Kernel, panels: Vec<PanelSpec>, profiler: Option<Profile
     kernel::desktop::shutdown_embedded_apps();
 }
 
-/// ドッキング / ドッキング解除した `panel` から、装着音（`docked` が `true`）か取り外し音を再生する。
+/// ドッキング / ドッキング解除した `panel` から、装着音（`docked` が `true`）か取り外し音を再生し、グラブしている手（ボタンや
+/// メニューなら、押した手）を振動させる。
 /// 装着音は、オーバーレイが通知したとき（[`Shell::dock_snapped`]）に鳴らす。手でグラブしたパネルがスロットに吸着したとき
 /// （離したときではない）と、見えている独立したパネルや手に持ったパネルを、バーのボタンやメニューで呼び戻したとき。
 /// どこから呼び戻しても鳴るよう、[`dock`] を呼ぶ側では鳴らさない。隠れているパネル（ドッキング解除して隠したミラーリング）や開いたばかりのパネルを
@@ -301,6 +326,12 @@ pub(crate) fn dock_sound(panel: PanelId, docked: bool, cx: &mut App) {
     let wav = if docked { DOCK_SOUND } else { UNDOCK_SOUND };
     let sound = kernel::audio::Sound::Wav(wav);
     command(panel, PanelCommand::Play(sound, false), cx);
+    let state = cx.default_global::<PanelControl>().panels.get(&panel);
+    let hand = state
+        .and_then(|p| p.status.grabbed_by)
+        .or_else(|| cx.try_global::<cue::LastClick>().map(|p| p.0));
+    let vibrate = hand.and_then(|hand| cue::vibrate_attach(docked, hand, cx));
+    commands(panel, vibrate, cx);
 }
 
 #[cfg(test)]

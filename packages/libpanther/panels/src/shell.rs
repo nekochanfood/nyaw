@@ -128,6 +128,12 @@ pub trait Shell: 'static {
         let _ = (panel, docked, cx);
     }
 
+    /// 手 `hand` で、`panel` にミラーリング中の画面をクリックした（[`Kernel::take_desktop_presses`]）。この入力は
+    /// [`Self::before_input`] と [`Self::after_input`] には届かない。
+    fn desktop_pressed(&self, panel: PanelId, hand: Hand, cx: &mut App) {
+        let _ = (panel, hand, cx);
+    }
+
     /// `panel` に入力を配送する直前に呼ぶ。
     fn before_input(&self, panel: PanelId, input: &PlatformInput, cx: &mut App) {
         let _ = (panel, input, cx);
@@ -138,9 +144,9 @@ pub trait Shell: 'static {
         let _ = (panel, window, cx);
     }
 
-    /// `panel` に入力を配送した直後に呼ぶ。コンポーネントが登録した要求（`requests`）を取り出す。
-    fn after_input(&self, panel: PanelId, window: &mut Window, cx: &mut App) {
-        let _ = (panel, window, cx);
+    /// `panel` に手 `hand` の入力を配送した直後に呼ぶ。コンポーネントが登録した要求（`requests`）を取り出す。
+    fn after_input(&self, panel: PanelId, hand: Hand, window: &mut Window, cx: &mut App) {
+        let _ = (panel, hand, window, cx);
     }
 }
 

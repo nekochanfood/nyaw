@@ -728,5 +728,11 @@
     "note": "予約語。接続や動作が安定している状態。アップデートチャンネルの「安定版」と区別する",
     "en": { "use": "Stable", "partOfSpeech": "Adjective" },
     "ja": { "use": "安定している", "partOfSpeech": "Verb" }
+  },
+  {
+    "note": "操作に合わせたコントローラの振動。設定の名前に使い、説明では「振動する」と書く",
+    "appKey": "settings.pointer.haptics",
+    "en": { "use": "Haptics", "partOfSpeech": "Noun" },
+    "ja": { "use": "ハプティック", "avoid": ["ハプティクス"], "partOfSpeech": "Noun" }
   }
 ]

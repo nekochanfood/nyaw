@@ -19,7 +19,7 @@ pub mod swipe;
 pub mod tour;
 mod wrist_screen;
 pub use attach::{BAR_POPOVER_MAX_ROWS, BarSide, NavMenu, bar_popover};
-pub use cue::{TICK_SOUND, TICK_VOLUME};
+pub use cue::{TICK_SOUND, TICK_VOLUME, vibrate};
 pub use nav_bar::*;
 pub use nyaw::*;
 pub use popover::{PopoverAlign, PopoverItem, popover_button};

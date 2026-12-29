@@ -10,7 +10,7 @@ use gpui::{
     prelude::*, px, rgba,
 };
 use kernel::desktop;
-use preferences::{DashboardStyle, FontChoice, PointerTuning};
+use preferences::{DashboardStyle, FontChoice, Haptics, PointerTuning};
 
 use crate::{Category, HEADER_SOLID, Page, SIDEBAR_PX, Settings, header_fade, keyboards};
 
@@ -21,11 +21,13 @@ const MESSAGE_ICON: f32 = 64.0;
 
 /// 画面の下のほうにあり、開いたままでは隠れることのある項目。検索から選んだときは、一番下までスクロールして開く。
 // ponytail: 標準の大きさの画面で隠れる項目の一覧（テストで確認する）。文字を大きくすると足りないことがある。
-const LOW: [&str; 7] = [
+const LOW: [&str; 9] = [
     "setting-hour-format",
     "setting-tooltips",
     "setting-tap-sound",
     "setting-hover-sound",
+    "setting-haptics",
+    "setting-haptics-strength",
     "setting-lod-quality",
     "setting-mirror-fps",
     "setting-monitor-capture",
@@ -273,8 +275,21 @@ fn items(s: &Settings, cx: &mut App) -> Vec<Item> {
                 &icons::HAND_POINTING,
                 "settings.pointer.hover_sound",
             ),
+            (
+                "setting-haptics",
+                &icons::VIBRATE,
+                "settings.pointer.haptics",
+            ),
         ],
     );
+    if saved.haptics != Haptics::Off {
+        let row = (
+            "setting-haptics-strength",
+            &icons::WAVE_SINE,
+            "settings.pointer.haptics_strength",
+        );
+        at(Input, &[Page::Pointer], &[row]);
+    }
     at(Input, &[], &[Page::Keyboard.row()]);
     let keyboard = [Page::Keyboard];
     at(Input, &keyboard, &[Page::KeyboardLooks.row()]);

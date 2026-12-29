@@ -1,6 +1,6 @@
 ---
 title: Laser and pointer
-description: Adjust laser steadiness, pointer size, tooltips and feedback sounds.
+description: Adjust laser steadiness, pointer size, tooltips, feedback sounds and controller vibration.
 icon: Cursor
 ---
 
@@ -19,6 +19,7 @@ To reduce laser shake or change the size of the pointer on panels, open **Settin
     [4, "right", 445, 982, 445],
     [5, "right", 548, 982, 548],
     [6, "right", 602, 982, 602],
+    [7, "right", 703, 982, 703],
   ]}
 />
 
@@ -47,3 +48,15 @@ Controls play a sound when pressed. Sliders also play a sound when you grab or r
 ### <Mark n={6} /> Hover sound [!toc] [#pointer6]
 
 Plays a sound when moving onto an interactive control, including a slider knob.
+
+### <Mark n={7} /> Vibration [!toc] [#pointer7]
+
+Under **Haptics**, choose when nyaw vibrates the controller in the hand you are using. This works even when **Tap sound** and **Hover sound** are off.
+
+- **Off**: The controller never vibrates.
+- **Minimal**: The controller vibrates when the pointer moves onto a control, when you press a control or type on the keyboard, and when you grab or release a panel or knob.
+- **On**: The controller also vibrates when you move a slider, resize the QR code frame, and attach a panel to the dashboard or your hand or detach it. On sliders and the frame, the vibration gets faster as the sound gets higher.
+
+Use **Vibration strength** below it to set how strongly the controller vibrates. It is hidden when **Vibration** is **Off**.
+
+If you have changed the controller bindings for nyaw in SteamVR, add a binding for **Haptics** or go back to the default bindings.

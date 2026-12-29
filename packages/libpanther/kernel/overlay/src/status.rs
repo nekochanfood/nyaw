@@ -138,9 +138,16 @@ impl Overlay {
 
     /// `id` をいずれかの手でグラブ中か（角を掴んで大きさを変えている間も含む）。
     pub fn grabbed(&self, id: PanelId) -> bool {
-        self.hands.values().any(|h| {
-            h.dragging.is_some_and(|d| d.0 == id) || h.stretch.is_some_and(|s| s.panel == id)
-        })
+        self.grabbing_hand(id).is_some()
+    }
+
+    /// `id` をグラブしている手（[`Self::grabbed`]）。両手でグラブしていれば、どちらか一方。
+    pub fn grabbing_hand(&self, id: PanelId) -> Option<Hand> {
+        (self.hands.iter())
+            .find(|(_, h)| {
+                h.dragging.is_some_and(|d| d.0 == id) || h.stretch.is_some_and(|s| s.panel == id)
+            })
+            .map(|(&hand, _)| hand)
     }
 }
 

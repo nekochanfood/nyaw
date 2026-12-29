@@ -796,6 +796,7 @@ impl<B: VrBackend> Kernel<B> {
                 {
                     *contact = Some(pos);
                     *hovered = Some(pos);
+                    self.desktop_presses.push((event.panel, event.hand));
                     // キーボードで押している修飾キーを、この押下から離すまで OS でも押す（Ctrl+クリックなど）。
                     // 押せなかったら、この接点の押下から離すまでを送らない（修飾の無いクリックにしない）。
                     if !self.click_modifiers.is_empty() && self.click_target == event.panel {
@@ -1744,8 +1745,10 @@ mod tests {
         kernel.subsystems.backend.frame.controllers.push(left);
         kernel.tick();
         assert!(control.touches().iter().all(|t| t.id == 1));
+        assert_eq!(kernel.take_desktop_presses(), [(panel, Hand::Right)]);
         kernel.subsystems.backend.frame.controllers[1].inputs = vec![("select/click".into(), 1.0)];
         kernel.tick();
+        assert_eq!(kernel.take_desktop_presses(), [], "送らない押下");
         let pressed = |touches: Vec<Touch>| -> Vec<Touch> {
             touches
                 .into_iter()
@@ -1779,6 +1782,7 @@ mod tests {
                 .iter()
                 .any(|t| t.id == 0 && t.phase == TouchPhase::Down)
         );
+        assert_eq!(kernel.take_desktop_presses(), [(panel, Hand::Left)]);
         // OS のマウスカーソルも操作している手（左）に出す。
         let cursor = desktop::Cursor {
             image: desktop::Icon {

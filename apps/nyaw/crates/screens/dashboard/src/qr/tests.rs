@@ -693,42 +693,68 @@ fn set_framing(cx: &mut VisualTestContext, size: Option<Vec2>) {
 }
 
 /// 枠を出すとパネルを掴む音、伸ばすと刻み音（大きいほど高い）を、ガイドから鳴らす。放して写し取ると、同じパネルから
-/// シャッター音を鳴らし（閉じない）、読み終えると読めたときのメロディーを鳴らす。
+/// シャッター音を鳴らし（閉じない）、読み終えると読めたときのメロディーを鳴らす。枠の音では、両手が音と同じ比率の高さで振動する。
 #[gpui::test]
 fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
     let (_bar, cx) = start(cx);
     take_commands(cx, 2);
+    // 振動を除いた操作と、両手に共通の振動の周波数（振動しなければ `None`）。
+    let take = |cx: &mut VisualTestContext| {
+        let (felt, rest): (Vec<_>, Vec<_>) = take_commands(cx, 2)
+            .into_iter()
+            .partition(|c| matches!(c, PanelCommand::Vibrate(..)));
+        let frequency = match felt.as_slice() {
+            [] => None,
+            [
+                PanelCommand::Vibrate(kernel::Hand::Left, left),
+                PanelCommand::Vibrate(kernel::Hand::Right, right),
+            ] => {
+                assert_eq!(left, right);
+                Some(left.frequency)
+            }
+            other => panic!("{other:?}"),
+        };
+        (rest, frequency)
+    };
     set_framing(cx, Some(Vec2::new(0.1, 0.1)));
+    let (sounds, felt) = take(cx);
     assert_eq!(
-        take_commands(cx, 2),
+        sounds,
         [PanelCommand::Play(Sound::Wav(ui::HOLD_SOUND), false)]
     );
+    assert!(felt.is_some());
     // 同じ段の中では鳴らさず、段が変わると鳴らす。広げるほど高い。
     set_framing(cx, Some(Vec2::new(0.12, 0.1)));
-    assert!(take_commands(cx, 2).is_empty());
-    let pitch = |commands: Vec<PanelCommand>| match commands.as_slice() {
+    assert_eq!(take(cx), (vec![], None));
+    let pitch = |(commands, felt): (Vec<PanelCommand>, Option<f32>)| match commands.as_slice() {
         [
             PanelCommand::PlayAtPoint {
                 pitch, position, ..
             },
         ] => {
             assert_eq!(*position, CENTER);
-            *pitch
+            (*pitch, felt.unwrap())
         }
         other => panic!("{other:?}"),
     };
     set_framing(cx, Some(Vec2::new(0.2, 0.2)));
-    let low = pitch(take_commands(cx, 2));
+    let low = pitch(take(cx));
     set_framing(cx, Some(Vec2::new(0.5, 0.4)));
-    let high = pitch(take_commands(cx, 2));
-    assert!(high > low, "{low} {high}");
+    let high = pitch(take(cx));
+    assert!(high.0 > low.0, "{low:?} {high:?}");
+    assert!(
+        (high.1 / low.1 - high.0 / low.0).abs() < 1e-3,
+        "{low:?} {high:?}"
+    );
     // 放して写し取ると、両手の間からシャッター音を鳴らす。
     cx.update(|_, cx| {
         cx.default_global::<ui::FrameGesture>().area = None;
         cx.default_global::<PanelControl>().capture_pending = true;
     });
+    let (commands, felt) = take(cx);
+    assert!(felt.is_some());
     assert_eq!(
-        take_commands(cx, 2),
+        commands,
         [
             PanelCommand::LazyFollow(Some(
                 LazyFollow::new(DISTANCE).at_height(HEIGHT).facing_head()

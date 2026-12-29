@@ -532,6 +532,7 @@ impl RenderOnce for IntroLogo {
             .children(image.map(|i| img(i).size_full()))
             .on_mouse_down(MouseButton::Left, move |e: &MouseDownEvent, window, cx| {
                 if state.update(cx, |p, _| p.press(mode, e.position)) {
+                    crate::cue::emit(crate::cue::Cue::Touch, window, cx);
                     window.refresh();
                 }
             });
@@ -548,6 +549,31 @@ impl RenderOnce for IntroLogo {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// ロゴの文字・耳・しっぽを押すと [`crate::cue::Cue::Touch`] を要求し、ロゴの外を押しても何も要求しない。
+    #[gpui::test]
+    fn touching_a_part_requests_a_cue(cx: &mut gpui::TestAppContext) {
+        struct View;
+        impl Render for View {
+            fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+                div().size_full().child(intro_logo("logo").height(px(144.)))
+            }
+        }
+        let (_, cx) = cx.add_window_view(|_, _| View);
+        cx.run_until_parked();
+        let mut press = |x: f32, y: f32| {
+            let at = gpui::point(px(x), px(y));
+            cx.simulate_mouse_down(at, MouseButton::Left, Default::default());
+            cx.update(|window, cx| crate::cue::take(window, cx))
+                .into_iter()
+                .map(|(cue, _)| cue)
+                .collect::<Vec<_>>()
+        };
+        let row: Vec<_> = (0..40).flat_map(|i| press(8. * i as f32, 100.)).collect();
+        assert!(!row.is_empty());
+        assert!(row.iter().all(|cue| *cue == crate::cue::Cue::Touch));
+        assert_eq!(press(600., 400.), []);
+    }
 
     #[test]
     fn wipe_matches_background_on_every_intro_frame() {

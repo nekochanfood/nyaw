@@ -409,7 +409,7 @@ pub fn dispatch_input(
         let commands = &mut ctl.panels.entry(panel).or_default().commands;
         commands.push(PanelCommand::HideLaser(hand));
     }
-    shell.after_input(panel, window, cx);
+    shell.after_input(panel, hand, window, cx);
 }
 
 /// 直近の移動で指していた要素が長押しを待たないかを、変換（[`pump`]）の前に写す。本番と `testkit` で共通。

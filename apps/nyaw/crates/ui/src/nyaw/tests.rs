@@ -41,7 +41,9 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
         cx.update(|cx| {
             // 先にバーを反映すると、着脱の記録が更新され、画面への着脱音がキューイングされる。
             sync_panel(kernel, bar, cx);
-            let queued = &cx.default_global::<PanelControl>().panels[&screen].commands;
+            let queued = cx.default_global::<PanelControl>().panels[&screen]
+                .commands
+                .clone();
             let sounds: Vec<_> = queued
                 .iter()
                 .filter(|c| {
@@ -50,6 +52,14 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
                 })
                 .cloned()
                 .collect();
+            // 着脱音には、グラブしている手の振動が続く。
+            for sound in &sounds {
+                let docked =
+                    *sound == PanelCommand::Play(kernel::audio::Sound::Wav(DOCK_SOUND), false);
+                let at = queued.iter().position(|c| c == sound).unwrap();
+                let felt = cue::vibrate_attach(docked, Hand::Right, cx);
+                assert_eq!(queued.get(at + 1), felt.as_ref());
+            }
             sync_panel(kernel, screen, cx);
             (docked(cx), sounds)
         })
@@ -64,6 +74,7 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
     let slot = kernel.panel(screen).pose.position;
     let away = slot + Vec3::X * 0.5;
     hand(&mut kernel, slot, true);
+    assert_eq!(sync(&mut kernel, cx), (Some(screen), vec![]), "掴んだだけ");
     hand(&mut kernel, away, true);
     assert_eq!(kernel.panel(screen).parent, None);
     assert_eq!(sync(&mut kernel, cx), (None, sound(UNDOCK_SOUND)));
@@ -75,6 +86,7 @@ fn pulling_a_screen_off_by_hand_and_docking_it_again_updates_docked(cx: &mut Tes
     hand(&mut kernel, away, false);
     assert_eq!(sync(&mut kernel, cx), (None, vec![]));
     hand(&mut kernel, away, true);
+    assert_eq!(sync(&mut kernel, cx), (None, vec![]), "掴み直しただけ");
     hand(&mut kernel, slot, true);
     assert_eq!(sync(&mut kernel, cx), (None, sound(DOCK_SOUND)));
     // 離すとドッキングされるが、音は吸着したときに鳴らしたので鳴らさない。
@@ -145,7 +157,7 @@ fn calling_a_free_screen_back_to_the_dock_plays_the_dock_sound(cx: &mut TestAppC
     assert!(sync(&mut kernel, cx).is_empty());
 }
 
-/// パネルを掴むと掴んだ音が、離すと離した音がそのパネルから鳴る。掴み続けている間は鳴らない。
+/// パネルを掴むと掴んだ音が、離すと離した音がそのパネルから鳴り、掴んだ手が振動する。掴み続けている間は何も起きない。
 #[gpui::test]
 fn grabbing_and_releasing_a_panel_plays_its_sounds(cx: &mut TestAppContext) {
     cx.update(crate::install);
@@ -164,15 +176,57 @@ fn grabbing_and_releasing_a_panel_plays_its_sounds(cx: &mut TestAppContext) {
             std::mem::take(&mut ctl.panels.get_mut(&panel).unwrap().commands)
         })
     };
-    let sound = |wav| vec![PanelCommand::Play(kernel::audio::Sound::Wav(wav), false)];
+    let sound = |wav, cue, cx: &mut TestAppContext| {
+        let play = PanelCommand::Play(kernel::audio::Sound::Wav(wav), false);
+        vec![
+            play,
+            cx.update(|cx| vibrate(cue, 1., Hand::Right, cx)).unwrap(),
+        ]
+    };
     assert_eq!(sync(&mut kernel, cx), vec![]);
     hand(&mut kernel, ahead, true);
     assert!(kernel.status(panel).grabbed);
-    assert_eq!(sync(&mut kernel, cx), sound(HOLD_SOUND));
+    assert_eq!(sync(&mut kernel, cx), sound(HOLD_SOUND, Cue::Grab, cx));
     hand(&mut kernel, ahead, true);
     assert_eq!(sync(&mut kernel, cx), vec![]);
     hand(&mut kernel, ahead, false);
-    assert_eq!(sync(&mut kernel, cx), sound(RELEASE_SOUND));
+    assert_eq!(
+        sync(&mut kernel, cx),
+        sound(RELEASE_SOUND, Cue::Release, cx)
+    );
+}
+
+/// 手に付けると、その手が振動し、外すともう一度振動する。開いたときから付いているパネルでは振動しない。
+#[gpui::test]
+fn attaching_a_panel_to_a_hand_vibrates_that_hand(cx: &mut TestAppContext) {
+    cx.update(crate::install);
+    let mut kernel = Kernel::with_backend(MockBackend::default(), Default::default());
+    let left = PanelCommand::Attach(Device::Controller(Hand::Left), Pose::IDENTITY);
+    let mut panel = || {
+        kernel
+            .add_panel("panel", Pose::IDENTITY, Vec2::ONE, (100, 100))
+            .unwrap()
+    };
+    let (watch, panel) = (panel(), panel());
+    kernel.apply(watch, left.clone());
+    let sync = |kernel: &mut Kernel<MockBackend>, panel, cx: &mut TestAppContext| {
+        cx.update(|cx| {
+            sync_panel(kernel, panel, cx);
+            let ctl = cx.default_global::<PanelControl>();
+            std::mem::take(&mut ctl.panels.get_mut(&panel).unwrap().commands)
+        })
+    };
+    let felt = |attached, cx: &mut TestAppContext| {
+        let vibrate = cx.update(|cx| cue::vibrate_attach(attached, Hand::Left, cx));
+        vec![vibrate.unwrap()]
+    };
+    assert_eq!(sync(&mut kernel, watch, cx), vec![]);
+    assert_eq!(sync(&mut kernel, panel, cx), vec![]);
+    kernel.apply(panel, left);
+    assert_eq!(sync(&mut kernel, panel, cx), felt(true, cx));
+    assert_eq!(sync(&mut kernel, panel, cx), vec![], "付いたまま");
+    kernel.apply(panel, PanelCommand::Detach);
+    assert_eq!(sync(&mut kernel, panel, cx), felt(false, cx));
 }
 
 /// フレーム同期は、テーマとパーソナルカラーの設定を全画面に反映する。

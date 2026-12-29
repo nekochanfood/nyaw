@@ -444,6 +444,12 @@ tooltips = "Show tooltips"
 sounds = "Sounds"
 tap_sound = "Tap sound"
 hover_sound = "Hover sound"
+haptics = "Haptics"
+haptics_when = "Vibration"
+haptics_strength = "Vibration strength"
+haptics_off = "Off"
+haptics_minimal = "Minimal"
+haptics_on = "On"
 
 [settings.keyboard]
 layout = "Keyboard type"

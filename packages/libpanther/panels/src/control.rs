@@ -207,6 +207,9 @@ fn sync_docking<B: VrBackend>(kernel: &mut Kernel<B>, cx: &mut App) {
     for (panel, docked) in kernel.take_dock_snaps() {
         shell(cx).dock_snapped(panel, docked, cx);
     }
+    for (panel, hand) in kernel.take_desktop_presses() {
+        shell(cx).desktop_pressed(panel, hand, cx);
+    }
     let changes = kernel.take_dock_changes();
     for &(panel, docked) in &changes {
         let ctl = cx.default_global::<PanelControl>();

@@ -42,6 +42,8 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[ui]` | `tooltips` | 真偽値<br>`Preference::Tooltips` | `true` | UI 要素に対するツールチップ表示の有効化。 |
 | `[ui]` | `tap_sound` | 真偽値<br>`Preference::TapSound` | `true` | ボタン押下時の効果音の有効化。 |
 | `[ui]` | `hover_sound` | 真偽値<br>`Preference::HoverSound` | `true` | ボタンにホバーした際の効果音の有効化。 |
+| `[ui]` | `haptics` | `"off" \| "minimal" \| "on"`<br>`Preference::Haptics` | `"on"` | コントローラを振動させる場面。`minimal` はホバー、クリック、つかむ・離すだけで、スライダーの刻みとパネルの着脱では振動させない。効果音の設定には左右されない。 |
+| `[ui]` | `haptics_strength` | 浮動小数点数 (`0.0`〜`1.0`)<br>`Preference::HapticsStrength` | `0.5` | 振動の強さ（0.1 刻み）。 |
 | `[design]` | `theme` | 文字列（`ThemeChoice`）<br>`Preference::Theme` | `"net.chanfoo.nyaw.theme/dark"` | 色のテーマ。どのテーマとも重ならないよう、必ず `<プラグインの ID>/<テーマの ID>` の形で書く。本体のテーマは `net.chanfoo.nyaw.theme/dark`、`/light`、`/midnight`。この形でない値は既定のテーマとして読む（同じテーブルのほかの値は残す）。 |
 | `[design]` | `personal_color` | `{ lightness, chroma, hue }`<br>`Preference::PersonalColor` | 未設定 (`None`) | ボタンや強調表示に使用するアクセントカラー。未設定時はテーマの既定色を用いる。 |
 | `[design]` | `color_history` | 色の配列（最大 8 件）<br>`Preference::CustomColor` | 空 | ユーザーが作成したカスタムカラーの履歴。新規作成時に先頭へ追加され、重複は除外される。 |
