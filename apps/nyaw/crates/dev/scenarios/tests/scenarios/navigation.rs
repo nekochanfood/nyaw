@@ -149,7 +149,7 @@ fn settings_selects_change_the_settings(cx: &mut TestAppContext) {
     assert_eq!(kit.kernel.settings().dominant_hand, DominantHand::Left);
     kit.click("settings-appearance")
         .click("settings-theme")
-        .click("setting-theme-light");
+        .click("setting-theme-net.chanfoo.nyaw.theme/light");
     assert_eq!(pages(&mut kit), (Category::Appearance, vec![Page::Theme]));
     assert_eq!(kit.app(|cx| preferences::get(cx)).theme, ThemeChoice::Light);
     // The mirroring rows are below the fold.

@@ -1563,6 +1563,7 @@ dependencies = [
  "resvg 0.51.0",
  "serde_json",
  "svgtypes",
+ "ttf-parser",
  "unicode-segmentation",
 ]
 
@@ -5159,6 +5160,7 @@ name = "plugins"
 version = "2026.0.6-dev.0"
 dependencies = [
  "base64 0.23.1",
+ "chrono",
  "design",
  "gpui",
  "i18n",
@@ -8788,7 +8790,6 @@ dependencies = [
  "kernel",
  "plugins",
  "preferences",
- "ttf-parser",
  "ui",
 ]
 

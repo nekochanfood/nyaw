@@ -22,10 +22,22 @@ ui.input = kind("input")
 ui.hand = kind("hand")
 ui.dot = kind("dot")
 ui.arc = kind("arc")
+ui.sector = kind("sector")
+ui.path = kind("path")
+ui.pixels = kind("pixels")
+ui.digit = kind("digit")
+ui.backdrop = kind("backdrop")
 
 function ui.text(text, props)
 	props = props or {}
 	props.kind = "text"
+	props.text = text
+	return props
+end
+
+function ui.label(text, props)
+	props = props or {}
+	props.kind = "label"
 	props.text = text
 	return props
 end

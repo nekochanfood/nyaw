@@ -43,18 +43,30 @@ mod update;
 mod vr_controls;
 mod wizard;
 
-/// 文字盤を選ぶ画面のシナリオで、組み込みのデザインの後ろに並べるプラグインの文字盤。
-fn plugin_faces() -> [preferences::WristChoice; 2] {
-    ["com.example.faces/a", "com.example.faces/b"]
-        .map(|name| preferences::WristChoice::plugin(name).unwrap())
+/// 文字盤を選ぶ画面のシナリオで、組み込みのデザインの後ろに並べるプラグインの文字盤（既定の文字盤、種類を書いていない
+/// もの、デジタルのもの）。
+fn plugin_faces() -> [ui::prefs::PluginFace; 3] {
+    let face = |choice: preferences::WristChoice, kind| ui::prefs::PluginFace {
+        choice,
+        title: choice.key().into(),
+        kind,
+        bundled: false,
+    };
+    let [a, b] = ["com.example.faces/a", "com.example.faces/b"]
+        .map(|name| preferences::WristChoice::plugin(name).unwrap());
+    [
+        face(Default::default(), Some(preferences::WristFace::Analog)),
+        face(a, None),
+        face(b, Some(preferences::WristFace::Digital)),
+    ]
 }
 
 /// [`plugin_faces`] を選べるようにする（プラグインは読み込まず、一覧とプレビューだけを差し込む）。
-fn install_plugin_faces(cx: &mut gpui::App) -> [preferences::WristChoice; 2] {
+fn install_plugin_faces(cx: &mut gpui::App) -> [preferences::WristChoice; 3] {
     use gpui::Styled;
     cx.set_global(ui::prefs::FacePreview {
         draw: |_, d, _| gpui::div().size(gpui::px(d)),
-        plugins: |_| plugin_faces().map(|c| (c, c.key().into())).to_vec(),
+        plugins: |_| plugin_faces().to_vec(),
     });
-    plugin_faces()
+    plugin_faces().map(|f| f.choice)
 }

@@ -49,7 +49,7 @@ icon: BookOpen
 
 | 読み込み元 | 配置先 | 動作条件 |
 | --- | --- | --- |
-| **同梱** | バイナリ内（`apps/nyaw/plugins/bundled`） | 利用者が設定で止めない限り動作（予約名前空間 `net.chanfoo.nyaw`）。現在同梱しているプラグインはありません |
+| **同梱** | バイナリ内（`apps/nyaw/plugins/bundled`） | 利用者が設定で止めない限り動作（予約名前空間 `net.chanfoo.nyaw`）。文字盤の `net.chanfoo.nyaw.extras.watch` と色のテーマの `net.chanfoo.nyaw.extras.theme` を同梱しています |
 | **開発中** | `--plugins=<フォルダー>` 指定先 | 承認なしで動作（インストール先と同パスはインストール済み扱い） |
 | **インストール済み** | OS ごとのインストール先 | 設定で利用者が有効化するまで停止 |
 
@@ -58,7 +58,7 @@ icon: BookOpen
 | 名前空間 | 主な機能 | 必要な権限 |
 | --- | --- | --- |
 | [`nyaw`](/ja/docs/plugins/api/nyaw) | ページ登録（`page`）、翻訳（`t`）、ログ（`print`） | なし |
-| [`nyaw.ui`](/ja/docs/plugins/api/ui) | レイアウト、テキスト、アイコン、画像、ボタン、スイッチ、スライダー、進捗バー、文字盤図形（`hand`・`dot`・`arc`） | なし（`media:*` のみ `media`） |
+| [`nyaw.ui`](/ja/docs/plugins/api/ui) | レイアウト、テキスト、アイコン、画像、ボタン、スイッチ、スライダー、進捗バー、文字盤の図形（`hand`・`arc`・`label` など） | なし（`media:*` のみ `media`） |
 | [`nyaw.watch`](/ja/docs/plugins/api/watch) | 手首の時計のカスタム文字盤（`face`） | なし |
 | [`nyaw.timer`](/ja/docs/plugins/api/timer) | 遅延（`after`）、定期（`every`）、停止（`cancel`） | なし |
 | [`nyaw.json`](/ja/docs/plugins/api/json) | JSON の変換（`encode`、`decode`） | なし |

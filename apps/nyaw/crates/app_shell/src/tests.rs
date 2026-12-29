@@ -195,16 +195,21 @@ fn grabbable_only_while_the_dashboard_shows(cx: &mut TestAppContext) {
 #[gpui::test]
 fn wrist_view_updates_when_the_design_changes(cx: &mut TestAppContext) {
     let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
+    cx.update(|_, cx| plugins::load_bundled(cx));
     cx.run_until_parked();
-    assert!(cx.debug_bounds("dial-chronometer").is_some());
+    let chronometer = "dial-net.chanfoo.nyaw.extras.watch/chronometer";
+    assert!(cx.debug_bounds(chronometer).is_some());
     cx.update(|window, cx| {
         cx.default_global::<preferences::State>()
             .current
-            .wrist_design = preferences::WristDesign::Zoom.into();
+            .wrist_design = preferences::WristDesign::Ring.into();
         window.refresh();
     });
     cx.run_until_parked();
-    assert!(cx.debug_bounds("dial-zoom").is_some());
+    assert!(
+        cx.debug_bounds("dial-net.chanfoo.nyaw.watch/ring")
+            .is_some()
+    );
 }
 
 /// ショートカットを2秒長押しするとフォーカスモードになり、手首と HUD 以外を隠す。その間は2回押してもダッシュボードを

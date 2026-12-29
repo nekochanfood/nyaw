@@ -81,27 +81,10 @@ fn defaults_match_an_empty_file() {
     assert_eq!(d.dashboard_style, DashboardStyle::Immersive);
     assert_eq!(d.notification_anchor, NotificationAnchor::Bottom);
     assert_eq!(d.pointer_tuning, PointerTuning::Simple);
-    assert_eq!(d.wrist_design, WristDesign::Chronometer);
+    assert_eq!(d.wrist_design, WristChoice::bundled("chronometer"));
     assert_eq!(d.update_channel, UpdateChannel::Stable);
     assert!(!d.setup_done);
     assert_eq!(d.color_history, [None; COLOR_HISTORY]);
-}
-
-/// 以前の版が `plugin_theme` に書いたテーマを引き継ぐ。選び直したら、次の起動でも選び直したものを使う。
-#[test]
-fn the_former_plugin_theme_key_is_carried_over() {
-    let theme = |text: &str| load(&format!("[design]\n{text}")).theme;
-    let old = "plugin_theme = \"a.b.themes/ocean\"";
-    assert_eq!(theme(old).key(), "a.b.themes/ocean");
-    let light = format!("theme = \"light\"\n{old}");
-    assert_eq!(theme(&light).key(), "a.b.themes/ocean-light");
-    let standard = "theme = \"light\"\nplugin_theme = \"standard\"";
-    assert_eq!(theme(standard), ThemeChoice::Light);
-    let writes = load(&light).apply(Preference::Theme(ThemeChoice::Midnight));
-    let written: Vec<_> = (writes.iter())
-        .map(|(_, key, value)| format!("{key} = {value}"))
-        .collect();
-    assert_eq!(theme(&written.join("\n")), ThemeChoice::Midnight);
 }
 
 /// 読み取れないテーブルは、そのテーブルだけが既定値になる。
@@ -114,8 +97,19 @@ fn a_broken_table_falls_back_alone() {
 
 #[test]
 fn values_parse_and_reject_unknown_names() {
-    assert_eq!(load("design.theme = \"light\"").theme, ThemeChoice::Light);
-    assert!(rejects("design.theme = \"blue\""));
+    // 組み込みのテーマも、プラグインのテーマと同じ `<ID>/<名前>` の形で書く。
+    for (name, theme) in [
+        ("dark", ThemeChoice::Dark),
+        ("light", ThemeChoice::Light),
+        ("midnight", ThemeChoice::Midnight),
+    ] {
+        let id = format!("net.chanfoo.nyaw.theme/{name}");
+        assert_eq!(theme.key(), id);
+        assert_eq!(load(&format!("design.theme = \"{id}\"")).theme, theme);
+    }
+    // その形でない値は既定のテーマとして読み、同じ表のほかの値は残す。
+    let old = load("[design]\ntheme = \"light\"\nbold_text = true");
+    assert_eq!((old.theme, old.bold_text), (ThemeChoice::Dark, true));
     assert_eq!(parse("").i18n.language, None);
     assert_eq!(load("i18n.language = \"ja\"").language, Language::JA);
     assert_eq!(Language::from_code("ja"), Some(Language::JA));
@@ -133,9 +127,6 @@ fn values_parse_and_reject_unknown_names() {
     let corner = load("toast.anchor = \"bottom_right\"").notification_anchor;
     assert_eq!(corner.side(), (1.0, -1.0));
     assert!(rejects("toast.anchor = \"center\""));
-    assert!(rejects("wrist.design = \"sundial\""));
-    let midnight = load("design.theme = \"midnight\"").theme;
-    assert_eq!(midnight, ThemeChoice::Midnight);
     let ocean = load("design.theme = \"io.github.someone.themes/ocean\"").theme;
     assert_eq!(
         ocean,
@@ -156,14 +147,14 @@ fn values_parse_and_reject_unknown_names() {
     );
     assert_eq!(face.key(), "io.github.someone.faces/big");
     assert_eq!(face.builtin(), None);
-    // 消した組み込みのデザインは既定に読み替え、同じ表のほかの値は残す。
-    let removed = load("[wrist]\ndesign = \"dots\"\nscale = 1.25");
-    assert_eq!(
-        (removed.wrist_design, removed.wrist_scale),
-        (WristDesign::Chronometer.into(), 1.25)
-    );
-    for bad in ["a/", "/b", "A.b/c", "a.b/c.d", "a.b/c/d", "a b/c"] {
-        assert!(rejects(&format!("wrist.design = \"{bad}\"")), "{bad}");
+    // `<ID>/<名前>` の形でない値は既定の文字盤として読み、同じ表のほかの値は残す。
+    for bad in ["zoom", "a/", "/b", "A.b/c", "a.b/c.d", "a.b/c/d", "a b/c"] {
+        let table = load(&format!("[wrist]\ndesign = \"{bad}\"\nscale = 1.25"));
+        assert_eq!(
+            (table.wrist_design, table.wrist_scale),
+            (WristChoice::default(), 1.25),
+            "{bad}"
+        );
     }
     let nightly = load("updater.channel = \"nightly\"").update_channel;
     assert_eq!(nightly, UpdateChannel::Nightly);
@@ -326,20 +317,23 @@ fn personal_color_parses_and_clamps() {
     assert_eq!((sane.lightness, sane.chroma, sane.hue), (0.0, 0.0, 0.0));
 }
 
-/// 文字盤のデザインは表の名前で読み書きでき、どれも自分の種類の一覧に1度だけ載っている。
+/// 組み込みの文字盤も、プラグインの文字盤と同じ `<ID>/<名前>` の形で読み書きでき、どれも自分の種類の一覧に1度だけ載っている。
 #[test]
 fn wrist_designs_round_trip_and_belong_to_one_face() {
     let mut seen = Vec::new();
     for &face in WristFace::ALL {
         for &design in face.designs() {
             assert_eq!(design.face(), face);
-            let text = format!("wrist.design = \"{}\"", design.key());
-            assert_eq!(load(&text).wrist_design, design);
-            assert_eq!(kernel::config::value(design).as_str(), Some(design.key()));
+            let choice = WristChoice::from(design);
+            let id = format!("net.chanfoo.nyaw.watch/{}", design.key());
+            assert_eq!(kernel::config::value(choice).as_str(), Some(id.as_str()));
+            let text = format!("wrist.design = \"{id}\"");
+            assert_eq!(load(&text).wrist_design, choice);
             assert!(!seen.contains(&design.key()), "{} が重複", design.key());
             seen.push(design.key());
         }
     }
+    assert_eq!(WristChoice::default(), WristChoice::bundled("chronometer"));
 }
 
 /// `wrist` の姿勢は `wrist.offset` で読み書きでき、向きは長さ1に直す。壊れた値は姿勢にしない。
@@ -410,7 +404,7 @@ fn custom_colors_are_selected_and_remembered_newest_first() {
 fn sync_applies_queued_changes_and_writes_them_back(cx: &mut TestAppContext) {
     let dir = temp("sync");
     let path = dir.join("config.toml");
-    let text = "[logger]\nlevel = \"debug\"\n[design]\ntheme = \"light\"\nbold_text = true\n";
+    let text = "[logger]\nlevel = \"debug\"\n[design]\ntheme = \"net.chanfoo.nyaw.theme/light\"\nbold_text = true\n";
     kernel::config::save_at(&path, "logger", "level", "debug").unwrap();
     kernel::config::save_at(&path, "design", "bold_text", true).unwrap();
     let store = kernel::config::Store::new(path.clone());

@@ -70,6 +70,7 @@ pub fn main() {
         design::font::install(cx);
         design::corner::install();
         cx.set_global(wrist::FACE_PREVIEW);
+        plugins::load_bundled(cx);
         let mut windows: Vec<(String, gpui::AnyWindowHandle, u32)> = Vec::new();
         let mut open = |name: &str, handle: gpui::AnyWindowHandle, width: u32| {
             windows.push((name.to_owned(), handle, width));

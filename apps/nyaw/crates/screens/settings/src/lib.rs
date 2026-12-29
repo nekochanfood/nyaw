@@ -967,7 +967,10 @@ mod tests {
         assert!(moved.contains(&hidden));
         cx.simulate_click(hidden, gpui::Modifiers::none());
         cx.run_until_parked();
-        assert!(cx.debug_bounds("setting-theme-dark").is_some());
+        assert!(
+            cx.debug_bounds("setting-theme-net.chanfoo.nyaw.theme/dark")
+                .is_some()
+        );
     }
 
     /// 一番上でさらに引くと大きな見出しが開いて内容が下がり、止まると近いほうへ寄る。戻すときは見出しが先に畳まれ、余りで

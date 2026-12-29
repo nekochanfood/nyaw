@@ -41,13 +41,24 @@ impl Change for Preference {
     }
 }
 
-/// wrist の文字盤プレビュー（文字盤と直径 px）を描画する関数と、選べるプラグインの文字盤（文字盤と名前）。画面間で直接依存
+/// 選べるプラグインの文字盤。
+#[derive(Clone, Debug)]
+pub struct PluginFace {
+    pub choice: WristChoice,
+    pub title: SharedString,
+    /// 種類（プラグインが書いていなければ `None`。すべての種類を出すときだけ並べる）。
+    pub kind: Option<WristFace>,
+    /// nyaw に同梱したプラグインの文字盤か（名前の下に、プラグインではなく種類を出す）。
+    pub bundled: bool,
+}
+
+/// wrist の文字盤プレビュー（文字盤と直径 px）を描画する関数と、選べるプラグインの文字盤。画面間で直接依存
 /// しないため、文字盤を持つ wrist が GPUI のグローバルに設定し、選択画面（[`watch_faces`]）が参照する。未設定の場合、
 /// プレビューは背景色の円のみで、プラグインの文字盤は並べない。
 #[derive(Clone, Copy)]
 pub struct FacePreview {
     pub draw: fn(WristChoice, f32, &mut App) -> Div,
-    pub plugins: fn(&App) -> Vec<(WristChoice, SharedString)>,
+    pub plugins: fn(&App) -> Vec<PluginFace>,
 }
 
 impl gpui::Global for FacePreview {}
@@ -696,18 +707,19 @@ pub struct WatchFaces {
 }
 
 impl WatchFaces {
-    /// 表示する文字盤の一覧（種類でフィルター済み。組み込みのデザインを定義順に並べ、すべての種類を出すときは後ろにプラグインの
-    /// 文字盤 `plugins` を並べる）。
-    pub fn designs(&self, plugins: &[WristChoice]) -> Vec<WristChoice> {
+    /// 表示する文字盤の一覧（種類でフィルター済み。組み込みのデザインを定義順に並べ、後ろにプラグインの文字盤 `plugins` を
+    /// 並べる）。
+    pub fn designs(&self, plugins: &[PluginFace]) -> Vec<WristChoice> {
         let kinds = WristFace::ALL.iter();
         let kinds = kinds.filter(|&&f| self.face.is_none_or(|only| only == f));
         let builtin = kinds.flat_map(|f| f.designs().iter().copied().map(WristChoice::from));
-        let plugins = plugins.iter().copied().filter(|_| self.face.is_none());
-        builtin.chain(plugins).collect()
+        let plugins = plugins.iter();
+        let plugins = plugins.filter(|p| self.face.is_none() || p.kind == self.face);
+        builtin.chain(plugins.map(|p| p.choice)).collect()
     }
 
     /// 中央に表示する文字盤: 閲覧中のもの。一覧にない場合（フィルター変更時）は使用中の `used`、それもなければ先頭。
-    pub fn shown(&self, used: WristChoice, plugins: &[WristChoice]) -> WristChoice {
+    pub fn shown(&self, used: WristChoice, plugins: &[PluginFace]) -> WristChoice {
         let designs = self.designs(plugins);
         let wanted = [self.at, Some(used)].into_iter().flatten();
         let found = wanted.into_iter().find(|d| designs.contains(d));
@@ -760,9 +772,9 @@ pub fn watch_faces(
         Some(preview) => (preview.plugins)(cx),
         None => Vec::new(),
     };
-    let choices: Vec<_> = plugins.iter().map(|(c, _)| *c).collect();
-    let designs = state.designs(&choices);
-    let shown = state.shown(used, &choices);
+    let designs = state.designs(&plugins);
+    let shown = state.shown(used, &plugins);
+    let plugin = plugins.iter().find(|p| p.choice == shown);
     let at = designs.iter().position(|&d| d == shown).unwrap_or(0);
     let len = designs.len();
 
@@ -867,10 +879,7 @@ pub fn watch_faces(
                 .font_weight(FontWeight::BOLD)
                 .child(match shown {
                     WristChoice::Builtin(d) => i18n::t(cx, &format!("watch.design.{}", d.key())),
-                    WristChoice::Plugin(_) => (plugins.iter())
-                        .find(|(c, _)| *c == shown)
-                        .map(|(_, title)| title.clone())
-                        .unwrap_or_default(),
+                    WristChoice::Plugin(_) => plugin.map(|p| p.title.clone()).unwrap_or_default(),
                 }),
         )
         .child(
@@ -879,7 +888,10 @@ pub fn watch_faces(
                 .text_color(rgba(theme.neutral_text_low))
                 .child(match shown {
                     WristChoice::Builtin(d) => kind(Some(d.face()), cx),
-                    WristChoice::Plugin(_) => i18n::t(cx, "watch.plugin"),
+                    WristChoice::Plugin(_) => match plugin {
+                        Some(p) if p.bundled && p.kind.is_some() => kind(p.kind, cx),
+                        _ => i18n::t(cx, "watch.plugin"),
+                    },
                 }),
         );
     // プレビューの上下に同じ余白を設ける（上は中央プレビューの上端、下は弧で下がった隣接プレビューの下端から）。
@@ -909,24 +921,30 @@ mod tests {
     #[test]
     fn faces_are_filtered_by_kind_and_keep_what_is_shown() {
         let built_in = |f: WristFace| f.designs().iter().copied().map(WristChoice::from);
-        let digital_only: Vec<_> = built_in(WristFace::Digital).collect();
-        let first = WristChoice::from(WristDesign::Chronometer);
-        let [a, b] =
-            ["a", "b"].map(|id| WristChoice::plugin(&format!("com.example.faces/{id}")).unwrap());
-        let plugins = [a, b];
+        let face = |id: &str, kind| PluginFace {
+            choice: WristChoice::plugin(&format!("com.example.faces/{id}")).unwrap(),
+            title: id.to_string().into(),
+            kind,
+            bundled: false,
+        };
+        let plugins = [face("a", None), face("b", Some(WristFace::Digital))];
+        let [a, b] = [0, 1].map(|i| plugins[i].choice);
+        let first = WristChoice::from(WristDesign::Numbers);
         let all = WatchFaces::default();
-        // プラグインの文字盤は、すべての種類を出すときだけ、組み込みの後ろに並ぶ。
-        let every = built_in(WristFace::Analog).chain(digital_only.iter().copied());
-        let every: Vec<_> = every.chain(plugins).collect();
+        // プラグインの文字盤は、組み込みの後ろに並ぶ。
+        let every = built_in(WristFace::Analog).chain(built_in(WristFace::Digital));
+        let every: Vec<_> = every.chain([a, b]).collect();
         assert_eq!(all.designs(&plugins), every);
         assert_eq!(all.shown(a, &plugins), a, "使用中の文字盤");
         let looking = WatchFaces { at: Some(b), ..all };
         assert_eq!(looking.shown(a, &plugins), b, "閲覧中の文字盤");
-        // 種類で絞ると、その種類のデザインだけが並ぶ。閲覧中のものも使用中のものも一覧に無ければ、先頭を表示する。
+        // 種類で絞ると、その種類のものだけが並ぶ。種類を書いていないプラグインの文字盤は並ばない。閲覧中のものも使用中の
+        // ものも一覧に無ければ、先頭を表示する。
         let digital = WatchFaces {
             face: Some(WristFace::Digital),
-            ..looking
+            at: Some(a),
         };
+        let digital_only: Vec<_> = built_in(WristFace::Digital).chain([b]).collect();
         assert_eq!(digital.designs(&plugins), digital_only);
         assert_eq!(digital.shown(a, &plugins), digital_only[0]);
         // 使っているプラグインの文字盤が一覧に無ければ（プラグインを無効にしたなど）、先頭を表示する。

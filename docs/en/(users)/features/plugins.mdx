@@ -20,7 +20,7 @@ Plugins add screens and [wrist clock](/en/docs/features/wrist) faces to nyaw. Pl
 
 ## Types of plugins
 
-- **Bundled plugins**: Built into nyaw. Active from the start, and you can turn them off in Settings. nyaw doesn't bundle any plugins at the moment.
+- **Bundled plugins**: Built into nyaw. Active from the start, and you can turn them off in Settings. **Watch Faces** adds faces for the [wrist clock](/en/docs/features/wrist), and **Theme Pack** adds colour themes.
 - **Installed plugins**: Added as a folder or `.nyawplugin` package. Disabled by default until you enable them in Settings.
 
 ## Install and enable
@@ -115,7 +115,7 @@ Enabled watch-face plugins appear under **Settings → Appearance → Watch** in
   height={768}
 />
 
-Press **Use** as with any other face. If the plugin is disabled, removed, or hits a render error, nyaw falls back to the default face while remembering your choice so it returns once the plugin is active again.
+Press **Use** as with any other face. If the plugin is disabled, removed, or hits a render error, nyaw falls back to the **Numbers** face while remembering your choice so it returns once the plugin is active again.
 
 ## Manage plugins
 
@@ -129,9 +129,9 @@ Open **Settings → General → Plugins**.
   anchor="setting-"
   marks={[
     [1, "right", 238, 970, 238],
-    [2, "bottom", 460, 460, 528],
-    [3, "bottom", 877, 877, 508],
-    [4, "bottom", 944, 944, 508],
+    [2, "bottom", 460, 460, 607],
+    [3, "bottom", 877, 877, 587],
+    [4, "bottom", 944, 944, 587],
   ]}
 />
 
@@ -147,7 +147,7 @@ Lists bundled and installed plugins with their name, version, and ID. A plugin t
 
 For an installed plugin, turning it on opens the permission dialog, and turning it off stops the plugin immediately. A bundled plugin switches at once without asking, and one you turn off stays off after nyaw restarts.
 
-If you turn off or remove the plugin that provides the colour theme you are using, nyaw switches back to the built-in dark or light theme.
+If you turn off or remove the plugin that provides the colour theme you are using, nyaw switches back to the built-in dark or light theme. If the plugin provides your watch face, the clock shows the **Numbers** face instead. Your choice is kept, and the face returns when you turn the plugin back on.
 
 ### <Mark n={4} /> More actions (…) [!toc] [#setting-4]
 

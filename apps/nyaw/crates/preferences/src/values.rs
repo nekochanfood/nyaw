@@ -123,8 +123,8 @@ macro_rules! wrist_designs {
         pub enum WristFace { $($face),+ }
 
         /// `wrist` の文字盤のデザイン（`wrist_design`）。どれも1つの種類（[`WristDesign::face`]）に属する。
-        #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-        pub enum WristDesign { $($(#[serde(rename = $key)] $design),+),+ }
+        #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+        pub enum WristDesign { $($($design),+),+ }
 
         impl WristFace {
             pub const ALL: &[WristFace] = &[$(Self::$face),+];
@@ -141,9 +141,15 @@ macro_rules! wrist_designs {
         }
 
         impl WristDesign {
-            /// 設定ファイルの値で、文言のキーにも使う名前（`watch.design.<名前>`）。
+            /// 文言のキーに使う名前（`watch.design.<名前>`）。
             pub const fn key(self) -> &'static str {
                 match self { $($(Self::$design => $key),+),+ }
+            }
+
+            /// 設定ファイルの値。プラグインの文字盤と同じ形にし、どの文字盤とも重ならないようにする（`net.chanfoo.nyaw` の下は
+            /// nyaw が予約した ID で、ユーザーのプラグインには使えない）。
+            pub const fn id(self) -> &'static str {
+                match self { $($(Self::$design => concat!("net.chanfoo.nyaw.watch/", $key)),+),+ }
             }
 
             pub const fn face(self) -> WristFace {
@@ -154,25 +160,24 @@ macro_rules! wrist_designs {
 }
 
 wrist_designs! {
-    Analog = "analog" { Chronometer = "chronometer", Orbit = "orbit", Y2024 = "2024", Radar = "radar", Antique = "antique", Numbers = "numbers" }
-    Digital = "digital" { Zoom = "zoom", Edge = "edge", Tape = "tape", Sky = "sky", Terminal = "terminal", Ring = "ring" }
+    Analog = "analog" { Numbers = "numbers" }
+    Digital = "digital" { Ring = "ring" }
 }
 
-/// 以前のバージョンにあった組み込みのデザインのキー。設定ファイルに残っていたら既定のデザインとして読む（エラーにすると、同じ
-/// `[wrist]` の表にある位置と大きさまで既定に戻ってしまう）。
-const REMOVED_DESIGNS: [&str; 7] = [
-    "dots", "gauge", "lcd", "flip", "minimal", "dress", "railway",
-];
+/// 文字盤を足す同梱プラグインの ID。
+pub const WATCH_FACES: &str = "net.chanfoo.nyaw.extras.watch";
+/// 選んでいないときの文字盤（[`WATCH_FACES`] のクロノメーター）。
+const DEFAULT_FACE: &str = "net.chanfoo.nyaw.extras.watch/chronometer";
 
 impl Default for WristDesign {
-    /// 既定は先頭の種類の先頭のデザイン。
+    /// 先頭の種類の先頭のデザイン。選んだプラグインの文字盤を描けないときに、代わりに出す。
     fn default() -> Self {
         WristFace::ALL[0].designs()[0]
     }
 }
 
 /// wrist の文字盤に選んだもの（`wrist.design`）: 組み込みのデザインか、プラグインの文字盤（`<プラグインの ID>/<文字盤の ID>`）。
-/// 設定ファイルには組み込みのデザインのキー（[`WristDesign::key`]）か、プラグインの文字盤の名前を書く。
+/// 設定ファイルには、どちらも `<ID>/<名前>` の形で書く（組み込みのデザインは [`WristDesign::id`]）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum WristChoice {
     Builtin(WristDesign),
@@ -182,7 +187,7 @@ pub enum WristChoice {
 
 impl Default for WristChoice {
     fn default() -> Self {
-        Self::Builtin(WristDesign::default())
+        Self::Plugin(DEFAULT_FACE)
     }
 }
 
@@ -204,10 +209,15 @@ impl WristChoice {
         plugin_item(name).map(Self::Plugin)
     }
 
-    /// 設定ファイルの値（組み込みのデザインのキーか、プラグインの文字盤の名前）。
+    /// 同梱プラグイン [`WATCH_FACES`] の文字盤 `id`。
+    pub fn bundled(id: &str) -> Self {
+        Self::plugin(&format!("{WATCH_FACES}/{id}")).unwrap_or_default()
+    }
+
+    /// 設定ファイルの値。
     pub fn key(self) -> &'static str {
         match self {
-            Self::Builtin(d) => d.key(),
+            Self::Builtin(d) => d.id(),
             Self::Plugin(name) => name,
         }
     }
@@ -256,12 +266,12 @@ impl ThemeChoice {
         plugin_item(name).map(Self::Plugin)
     }
 
-    /// 設定ファイルの値。
+    /// 設定ファイルの値。組み込みのテーマも、プラグインのテーマと同じ形で書く。
     pub fn key(self) -> &'static str {
         match self {
-            Self::Dark => "dark",
-            Self::Light => "light",
-            Self::Midnight => "midnight",
+            Self::Dark => "net.chanfoo.nyaw.theme/dark",
+            Self::Light => "net.chanfoo.nyaw.theme/light",
+            Self::Midnight => "net.chanfoo.nyaw.theme/midnight",
             Self::Plugin(name) => name,
         }
     }
@@ -274,18 +284,15 @@ impl Serialize for ThemeChoice {
 }
 
 impl<'de> Deserialize<'de> for ThemeChoice {
+    /// 読めない名前は、既定のテーマにする。エラーにすると、同じ `[design]` の表にある文字の大きさや太字まで既定に戻ってしまう。
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let name = String::deserialize(d)?;
-        match name.as_str() {
-            "dark" => Ok(Self::Dark),
-            "light" => Ok(Self::Light),
-            "midnight" => Ok(Self::Midnight),
-            _ => Self::plugin(&name).ok_or_else(|| {
-                serde::de::Error::custom(format!(
-                    "`{name}` is neither `dark`, `light`, `midnight` nor `<plugin id>/<id>`"
-                ))
-            }),
-        }
+        let builtin = [Self::Dark, Self::Light, Self::Midnight];
+        let found = builtin.into_iter().find(|t| t.key() == name);
+        Ok(found.or_else(|| Self::plugin(&name)).unwrap_or_else(|| {
+            logger::warn!("unknown theme in settings, using the default", theme = name);
+            Self::default()
+        }))
     }
 }
 
@@ -360,20 +367,20 @@ impl Serialize for WristChoice {
 }
 
 impl<'de> Deserialize<'de> for WristChoice {
+    /// 読めない名前は、既定の文字盤にする。エラーにすると、同じ `[wrist]` の表にある位置と大きさまで既定に戻ってしまう。
     fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
         let name = String::deserialize(d)?;
-        let builtin = WristFace::ALL.iter().flat_map(|f| f.designs());
-        if let Some(&design) = builtin.into_iter().find(|d| d.key() == name) {
+        let mut builtin = WristFace::ALL.iter().flat_map(|f| f.designs());
+        if let Some(&design) = builtin.find(|d| d.id() == name) {
             return Ok(Self::Builtin(design));
         }
-        if REMOVED_DESIGNS.contains(&name.as_str()) {
-            return Ok(Self::default());
-        }
-        Self::plugin(&name).ok_or_else(|| {
-            serde::de::Error::custom(format!(
-                "unknown watch face `{name}` (a built-in design or `<plugin id>/<face id>`)"
-            ))
-        })
+        Ok(Self::plugin(&name).unwrap_or_else(|| {
+            logger::warn!(
+                "unknown watch face in settings, using the default",
+                face = name
+            );
+            Self::default()
+        }))
     }
 }
 

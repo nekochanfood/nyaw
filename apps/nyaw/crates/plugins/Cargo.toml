@@ -9,6 +9,7 @@ repository.workspace = true
 [dependencies]
 # nyaw.base64（obs-websocket の認証などに使う）
 base64 = "0.23"
+chrono.workspace = true
 design.workspace = true
 gpui.workspace = true
 i18n.workspace = true

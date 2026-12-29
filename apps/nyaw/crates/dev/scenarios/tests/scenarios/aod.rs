@@ -32,7 +32,7 @@ const LIT: u32 = 0x8f8f8f;
 /// The middle of that "3" (the bar at its right end): black in the AOD, [`LIT`] when awake. The test rasterizer paints
 /// only rectangles, and those digits are made of them.
 fn digit(kit: &mut VrKit<Wrist>) -> u32 {
-    let b = kit.bounds("dial-2024");
+    let b = kit.bounds("dial-net.chanfoo.nyaw.extras.watch/2024");
     let reach = f32::from(b.size.width) / 2.0 * 0.66;
     kit.vr_color_at_px(Vec2::new(
         f32::from(b.center().x) + reach + 10.0,
@@ -49,9 +49,10 @@ fn between(color: u32, to: u32) -> bool {
 fn the_watch_dims_until_it_is_looked_at(cx: &mut TestAppContext) {
     let mut kit = scenarios::vr(cx, |_, cx| Wrist::new(0, cx));
     kit.app(|cx| {
+        plugins::load_bundled(cx);
         cx.default_global::<preferences::State>()
             .current
-            .wrist_design = preferences::WristDesign::Y2024.into();
+            .wrist_design = preferences::WristChoice::bundled("2024");
     });
     // Fades run as in production (the kit switches instantly without this), on a clock the test moves.
     kit.app(|cx| cx.set_global(design::Motion::default()));

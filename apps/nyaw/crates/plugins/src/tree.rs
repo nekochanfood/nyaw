@@ -4,11 +4,12 @@
 use std::sync::Arc;
 
 use design::components::{self, Variant};
+use design::dial::{Bend, Pen, Text, fade, mix};
 use design::{Theme, font_size, icons, spacing};
 use gpui::{
-    AnyElement, App, FocusHandle, FontWeight, InteractiveElement, IntoElement, KeyDownEvent,
-    ParentElement, RenderImage, StatefulInteractiveElement, Styled, StyledImage, Window, div, img,
-    prelude::FluentBuilder, px, rgba,
+    AnyElement, App, Bounds, FocusHandle, FontWeight, InteractiveElement, IntoElement,
+    KeyDownEvent, ParentElement, Pixels, RenderImage, StatefulInteractiveElement, Styled,
+    StyledImage, Window, div, img, prelude::FluentBuilder, px, rgba,
 };
 use mlua::{Function, Table, Value};
 
@@ -22,6 +23,8 @@ const MAX_BYTES: usize = 256 << 10;
 const MAX_LENGTH: f64 = 4096.0;
 /// 文字盤の図形の、中心からの距離の上限（半径に対する割合）。
 const MAX_REACH: f64 = 4.0;
+/// 1つのツリーの図形（`ui.path`、`ui.pixels`）が持てる点の数の上限。
+const MAX_POINTS: usize = 20_000;
 /// `ui.progress` のトラックの太さと、押せる範囲の高さ（px）。
 const PROGRESS_BAR_PX: f32 = 6.0;
 const PROGRESS_HIT_PX: f32 = 32.0;
@@ -176,19 +179,23 @@ pub enum Node {
         on_submit: Option<Function>,
     },
     /// 文字盤の図形（文字盤でのみ使用可能）。文字盤全体（`ui.layers` 内なら、その範囲）に重ねて描画する。
-    Shape {
-        shape: Shape,
-        color: Color,
-        /// 不透明度（0〜1）。
-        opacity: f32,
-        /// 太さと半径に掛ける倍率（文字盤を縮めて描くとき）。
-        scale: f32,
-    },
+    Shape(Drawing),
+}
+
+/// 文字盤の図形1つと、その塗り方。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Drawing {
+    pub shape: Shape,
+    pub ink: Ink,
+    /// 不透明度（0〜1）。
+    pub opacity: f32,
+    /// 太さと半径に掛ける倍率（文字盤を縮めて描くとき）。
+    pub scale: f32,
 }
 
 /// 文字盤の図形（[`design::dial::Pen`] で描画する）。方向は12時から時計回りの周の割合、中心からの距離は半径に対する割合、
 /// 太さと半径は文字盤の座標（400px 四方）での px。
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, PartialEq)]
 pub enum Shape {
     /// 方向 `turn` の、中心からの距離 `from`〜`to` の線（針や目盛り）。
     Hand {
@@ -208,6 +215,109 @@ pub enum Shape {
         width: f32,
         rounded: bool,
     },
+    /// 中心から距離 `reach` までの、方向 `from` から `to` までの扇形。
+    Sector { from: f32, to: f32, reach: f32 },
+    /// 輪郭の中を塗る。逆向きに回る輪郭は穴になる（[`Pen::shape`]）。
+    Path(Vec<Vec<(f32, f32)>>),
+    /// 一辺 `size` の正方形の点の並び（`#` が点。[`Pen::dots`]）。
+    Pixels {
+        turn: f32,
+        reach: f32,
+        rows: Vec<String>,
+        size: f32,
+    },
+    /// 太い数字1つ（[`Pen::digit`]）。
+    Digit {
+        digit: usize,
+        at: (f32, f32),
+        height: f32,
+    },
+    /// 位置、回転、曲げ方を決めて置く文字。
+    Label(Label),
+    /// 文字盤の全体を塗る、上端・中央・下端の色の縦のグラデーション。
+    Backdrop([Ink; 3]),
+}
+
+/// `ui.label` の文字（[`Text`]。フォントと色は描くときに決める）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct Label {
+    pub text: String,
+    pub font: LabelFont,
+    pub weight: FontWeight,
+    pub size: f32,
+    pub turn: f32,
+    pub reach: f32,
+    pub spin: f32,
+    pub bend: Bend,
+    /// 位置を、文字の中央ではなく左端に合わせる。
+    pub start: bool,
+}
+
+/// `ui.label` で選べるフォント。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum LabelFont {
+    /// 画面の本文のフォント。
+    Body,
+    Mono,
+    Serif,
+    Engraved,
+}
+
+/// 文字盤の図形の色。文字盤の背景はテーマによらず黒なので、テーマの役割のほかに生の色も使える。2色を混ぜることもできる。
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Ink {
+    from: Base,
+    to: Base,
+    at: f32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Base {
+    Role(Color),
+    /// `accent_solid` の上に載せる文字の色。
+    OnAccent,
+    /// `0xRRGGBBff`
+    Rgb(u32),
+}
+
+impl Base {
+    fn parse(name: &str) -> Option<Self> {
+        if name == "on_accent" {
+            return Some(Base::OnAccent);
+        }
+        let Some(hex) = name.strip_prefix('#') else {
+            return Color::parse(name).map(Base::Role);
+        };
+        let ok = hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit());
+        let rgb = ok.then(|| u32::from_str_radix(hex, 16).ok())??;
+        Some(Base::Rgb(rgb << 8 | 0xff))
+    }
+
+    fn of(self, t: &Theme) -> u32 {
+        match self {
+            Base::Role(c) => c.of(t),
+            Base::OnAccent => t.on_accent,
+            Base::Rgb(rgb) => rgb,
+        }
+    }
+}
+
+impl Ink {
+    fn one(base: Base) -> Self {
+        Self {
+            from: base,
+            to: base,
+            at: 0.0,
+        }
+    }
+
+    pub fn of(self, t: &Theme) -> u32 {
+        let from = self.from.of(t);
+        if self.at == 0.0 {
+            return from;
+        }
+        mix(from >> 8, self.to.of(t) >> 8, self.at) << 8 | 0xff
+    }
 }
 
 /// 文字とアイコンの色（テーマの役割）。
@@ -316,6 +426,8 @@ fn gap(name: &str) -> Option<f32> {
 struct Parser {
     nodes: usize,
     bytes: usize,
+    /// 読んだ図形の点の数。
+    points: usize,
     /// 文字盤の木。操作を受け付ける部品と、大きさが決まっている部品（進み具合のバー）を拒む。
     face: bool,
     /// 次に読む要素の親が図形を置ける場所か（文字盤の最上位か `ui.layers`）。図形は親いっぱいに重ねて描画するため、
@@ -357,7 +469,7 @@ impl Node {
                 *scale *= k;
             }
             Node::Icon { size, .. } => *size *= k,
-            Node::Shape { scale, .. } => *scale *= k,
+            Node::Shape(drawing) => drawing.scale *= k,
             Node::Progress { .. }
             | Node::Button { .. }
             | Node::Switch { .. }
@@ -382,6 +494,7 @@ impl Node {
         Parser {
             nodes: 0,
             bytes: 0,
+            points: 0,
             face: false,
             shapes_here: false,
         }
@@ -393,6 +506,7 @@ impl Node {
         Parser {
             nodes: 0,
             bytes: 0,
+            points: 0,
             face: true,
             shapes_here: true,
         }
@@ -420,7 +534,7 @@ impl Parser {
             return Err(format!("{kind} cannot be used in a watch face"));
         }
         let shapes_here = std::mem::replace(&mut self.shapes_here, false);
-        if matches!(kind.as_str(), "hand" | "dot" | "arc") {
+        if SHAPES.contains(&kind.as_str()) {
             if !self.face {
                 return Err(format!("{kind} can only be used in a watch face"));
             }
@@ -488,54 +602,7 @@ impl Parser {
                     .choice(&t, k, "color", Color::parse)?
                     .unwrap_or(Color::NeutralText),
             },
-            "hand" | "dot" | "arc" => {
-                // 方向は1周内へ、距離は半径の4倍までに収める（大きな値は座標計算で有限でなくなるため）。
-                let turn = |key: &str, or: f64| -> Result<f32, String> {
-                    Ok(number(&t, key, k)?.unwrap_or(or).rem_euclid(1.0) as f32)
-                };
-                let reach = |key: &str, or: f64| -> Result<f32, String> {
-                    Ok(number(&t, key, k)?
-                        .unwrap_or(or)
-                        .clamp(-MAX_REACH, MAX_REACH) as f32)
-                };
-                let width = length(&t, "width", k)?.unwrap_or(4.0);
-                let rounded = flag(&t, "rounded", k)?;
-                let shape = match k {
-                    "hand" => Shape::Hand {
-                        turn: turn("turn", 0.0)?,
-                        from: reach("from", 0.0)?,
-                        to: reach("to", 1.0)?,
-                        width,
-                        rounded,
-                    },
-                    "dot" => Shape::Dot {
-                        turn: turn("turn", 0.0)?,
-                        reach: reach("reach", 0.0)?,
-                        radius: length(&t, "radius", k)?.unwrap_or(4.0),
-                    },
-                    _ => {
-                        // 円弧は始点を1周内へ、長さを0〜1周に収める。
-                        let from = number(&t, "from", k)?.unwrap_or(0.0);
-                        let span = number(&t, "to", k)?.unwrap_or(1.0) - from;
-                        let from = from.rem_euclid(1.0);
-                        Shape::Arc {
-                            from: from as f32,
-                            to: (from + span.clamp(0.0, 1.0)) as f32,
-                            reach: reach("reach", 1.0)?,
-                            width,
-                            rounded,
-                        }
-                    }
-                };
-                Node::Shape {
-                    shape,
-                    color: self
-                        .choice(&t, k, "color", Color::parse)?
-                        .unwrap_or(Color::NeutralText),
-                    opacity: number(&t, "opacity", k)?.map_or(1.0, |n| n.clamp(0.0, 1.0) as f32),
-                    scale: 1.0,
-                }
-            }
+            _ if SHAPES.contains(&k) => Node::Shape(self.shape(&t, k)?),
             "icon" => Node::Icon {
                 icon: icon(&self.string(&t, "name", k)?.unwrap_or_default())?,
                 size: self
@@ -604,6 +671,205 @@ impl Parser {
         })
     }
 
+    /// 文字盤の図形（[`SHAPES`]）。
+    fn shape(&mut self, t: &Table, k: &str) -> Result<Drawing, String> {
+        // 方向は1周内へ、距離は半径の4倍までに収める（大きな値は座標計算で有限でなくなるため）。
+        let turn = |key: &str| -> Result<f32, String> {
+            Ok(number(t, key, k)?.unwrap_or(0.0).rem_euclid(1.0) as f32)
+        };
+        let reach = |key: &str, or: f64| -> Result<f32, String> {
+            Ok(within(number(t, key, k)?.unwrap_or(or)))
+        };
+        // 円弧と扇形は始点を1周内へ、長さを0〜1周に収める。
+        let sweep = || -> Result<(f32, f32), String> {
+            let from = number(t, "from", k)?.unwrap_or(0.0);
+            let span = number(t, "to", k)?.unwrap_or(1.0) - from;
+            let from = from.rem_euclid(1.0);
+            Ok((from as f32, (from + span.clamp(0.0, 1.0)) as f32))
+        };
+        let shape = match k {
+            "hand" => Shape::Hand {
+                turn: turn("turn")?,
+                from: reach("from", 0.0)?,
+                to: reach("to", 1.0)?,
+                width: length(t, "width", k)?.unwrap_or(4.0),
+                rounded: flag(t, "rounded", k)?,
+            },
+            "dot" => Shape::Dot {
+                turn: turn("turn")?,
+                reach: reach("reach", 0.0)?,
+                radius: length(t, "radius", k)?.unwrap_or(4.0),
+            },
+            "arc" => {
+                let (from, to) = sweep()?;
+                Shape::Arc {
+                    from,
+                    to,
+                    reach: reach("reach", 1.0)?,
+                    width: length(t, "width", k)?.unwrap_or(4.0),
+                    rounded: flag(t, "rounded", k)?,
+                }
+            }
+            "sector" => {
+                let (from, to) = sweep()?;
+                Shape::Sector {
+                    from,
+                    to,
+                    reach: reach("reach", 1.0)?,
+                }
+            }
+            "path" => Shape::Path(self.contours(t, k)?),
+            "pixels" => Shape::Pixels {
+                turn: turn("turn")?,
+                reach: reach("reach", 0.0)?,
+                rows: self.rows(t, k)?,
+                size: length(t, "size", k)?.unwrap_or(4.0),
+            },
+            "digit" => {
+                let digit = number(t, "digit", k)?.ok_or("digit: digit is required")?;
+                if digit.fract() != 0.0 || !(0.0..10.0).contains(&digit) {
+                    return Err("digit: digit must be an integer from 0 to 9".into());
+                }
+                Shape::Digit {
+                    digit: digit as usize,
+                    at: (reach("x", 0.0)?, reach("y", 0.0)?),
+                    height: reach("height", 0.5)?.max(0.0),
+                }
+            }
+            "label" => Shape::Label(self.label(t, k)?),
+            _ => {
+                let mut ink = |key: &str| {
+                    (self.ink(t, k, key)?).ok_or_else(|| format!("{k}: {key} is required"))
+                };
+                Shape::Backdrop([ink("top")?, ink("middle")?, ink("bottom")?])
+            }
+        };
+        Ok(Drawing {
+            shape,
+            ink: (self.ink(t, k, "color")?).unwrap_or(Ink::one(Base::Role(Color::NeutralText))),
+            opacity: number(t, "opacity", k)?.map_or(1.0, |n| n.clamp(0.0, 1.0) as f32),
+            scale: 1.0,
+        })
+    }
+
+    /// 図形の色: 役割の名前、`#rrggbb`、または2色を混ぜる `{ from, to, at }`。
+    fn ink(&mut self, t: &Table, kind: &str, key: &str) -> Result<Option<Ink>, String> {
+        let Value::Table(blend) = raw(t, key, kind)? else {
+            return Ok(self.choice(t, kind, key, Base::parse)?.map(Ink::one));
+        };
+        let mut base = |end: &str| {
+            (self.choice(&blend, key, end, Base::parse)?)
+                .ok_or_else(|| format!("{kind}: {key}.{end} is required"))
+        };
+        Ok(Some(Ink {
+            from: base("from")?,
+            to: base("to")?,
+            at: number(&blend, "at", key)?.unwrap_or(0.0).clamp(0.0, 1.0) as f32,
+        }))
+    }
+
+    /// `ui.path` の輪郭（`{ x1, y1, x2, y2, ... }` の並び）。
+    fn contours(&mut self, t: &Table, kind: &str) -> Result<Vec<Vec<(f32, f32)>>, String> {
+        let Value::Table(contours) = raw(t, "contours", kind)? else {
+            return Err(format!("{kind}: contours must be an array of point arrays"));
+        };
+        let mut out = Vec::new();
+        for i in 1..=contours.raw_len() {
+            let Value::Table(points) = item(&contours, i, kind)? else {
+                return Err(format!("{kind}: contours must be an array of point arrays"));
+            };
+            let len = points.raw_len();
+            if len % 2 != 0 {
+                return Err(format!("{kind}: a contour must hold pairs of x and y"));
+            }
+            self.count_points(len / 2, kind)?;
+            let at = |i: usize| match item(&points, i, kind)? {
+                Value::Integer(n) => Ok(within(n as f64)),
+                Value::Number(n) if n.is_finite() => Ok(within(n)),
+                _ => Err(format!("{kind}: points must be finite numbers")),
+            };
+            let pairs = (1..=len).step_by(2).map(|i| Ok((at(i)?, at(i + 1)?)));
+            out.push(pairs.collect::<Result<_, String>>()?);
+        }
+        Ok(out)
+    }
+
+    /// `ui.pixels` の行（`#` が点、空白が隙間）。
+    fn rows(&mut self, t: &Table, kind: &str) -> Result<Vec<String>, String> {
+        let Value::Table(rows) = raw(t, "rows", kind)? else {
+            return Err(format!("{kind}: rows must be an array of strings"));
+        };
+        let mut out = Vec::new();
+        for i in 1..=rows.raw_len() {
+            let row = match item(&rows, i, kind)? {
+                Value::String(s) if s.as_bytes().iter().all(|b| matches!(b, b'#' | b' ')) => s,
+                _ => return Err(format!("{kind}: rows may only hold '#' and spaces")),
+            };
+            self.count_points(row.as_bytes().len().max(1), kind)?;
+            out.push(row.to_string_lossy());
+        }
+        Ok(out)
+    }
+
+    fn count_points(&mut self, points: usize, kind: &str) -> Result<(), String> {
+        self.points += points;
+        if self.points > MAX_POINTS {
+            return Err(format!("{kind}: more than {MAX_POINTS} points"));
+        }
+        Ok(())
+    }
+
+    fn label(&mut self, t: &Table, k: &str) -> Result<Label, String> {
+        let at = |key: &str| Ok::<_, String>(number(t, key, k)?.map(within));
+        // 位置は、方向と距離か、中心を原点とする `x` と `y` で決める。
+        let (turn, reach) = match (at("x")?, at("y")?) {
+            (None, None) => (
+                number(t, "turn", k)?.unwrap_or(0.0).rem_euclid(1.0) as f32,
+                at("reach")?.unwrap_or(0.0),
+            ),
+            (x, y) => Text::polar(x.unwrap_or(0.0), y.unwrap_or(0.0)),
+        };
+        Ok(Label {
+            text: self.string(t, "text", k)?.unwrap_or_default(),
+            font: (self.choice(t, k, "font", |f| {
+                Some(match f {
+                    "mono" => LabelFont::Mono,
+                    "serif" => LabelFont::Serif,
+                    "engraved" => LabelFont::Engraved,
+                    _ => return None,
+                })
+            })?)
+            .unwrap_or(LabelFont::Body),
+            weight: (self.choice(t, k, "weight", |w| {
+                Some(match w {
+                    "normal" => FontWeight::NORMAL,
+                    "medium" => FontWeight::MEDIUM,
+                    "bold" => FontWeight::BOLD,
+                    _ => return None,
+                })
+            })?)
+            .unwrap_or(FontWeight::NORMAL),
+            size: length(t, "size", k)?.unwrap_or(font_size::MD),
+            turn,
+            reach,
+            spin: number(t, "spin", k)?.unwrap_or(0.0).rem_euclid(1.0) as f32,
+            bend: (self.choice(t, k, "bend", |b| {
+                Some(match b {
+                    "over" => Bend::Over,
+                    "under" => Bend::Under,
+                    _ => return None,
+                })
+            })?)
+            .unwrap_or(Bend::None),
+            start: (self.choice(t, k, "anchor", |a| match a {
+                "start" => Some(true),
+                "center" => Some(false),
+                _ => None,
+            })?)
+            .unwrap_or(false),
+        })
+    }
+
     /// 配列の部分（子の部品）。
     fn children(&mut self, t: &Table, kind: &str, depth: usize) -> Result<Vec<Node>, String> {
         let mut children = Vec::new();
@@ -666,6 +932,21 @@ impl Parser {
         }
         Ok(id)
     }
+}
+
+/// 文字盤でだけ使える図形の種類。
+const SHAPES: [&str; 9] = [
+    "hand", "dot", "arc", "sector", "path", "pixels", "digit", "label", "backdrop",
+];
+
+/// 中心からの距離や座標を [`MAX_REACH`] に収める。
+fn within(n: f64) -> f32 {
+    n.clamp(-MAX_REACH, MAX_REACH) as f32
+}
+
+/// 配列 `t` の `i` 番目。
+fn item(t: &Table, i: usize, kind: &str) -> Result<Value, String> {
+    t.raw_get(i).map_err(|e| format!("{kind}: {e}"))
 }
 
 fn align(name: &str) -> Option<Align> {
@@ -810,14 +1091,28 @@ fn build(
             tone,
         } => {
             let theme = &toned(theme, tone);
+            // 続けて並ぶ図形は、1つのサーフェスにまとめて描く（目盛りや星のように数が多くても、要素は増えない）。
+            let mut layers = Vec::new();
+            let mut shapes = Vec::new();
+            for node in nodes {
+                match node {
+                    Node::Shape(drawing) => shapes.push(drawing),
+                    node => {
+                        if !shapes.is_empty() {
+                            layers.push(canvas(std::mem::take(&mut shapes), theme));
+                        }
+                        layers.push(build(node, theme, handler, images, false));
+                    }
+                }
+            }
+            if !shapes.is_empty() {
+                layers.push(canvas(shapes, theme));
+            }
+            let layers = layers.into_iter();
             div()
                 .relative()
                 .size_full()
-                .children(
-                    children(nodes, theme)
-                        .into_iter()
-                        .map(|c| div().absolute().inset_0().child(c)),
-                )
+                .children(layers.map(|c| div().absolute().inset_0().child(c)))
                 .into_any_element()
         }
         Node::Text {
@@ -844,62 +1139,7 @@ fn build(
                 .child(text)
                 .into_any_element()
         }
-        Node::Shape {
-            shape,
-            color,
-            opacity,
-            scale,
-        } => {
-            let color = design::dial::fade(color.of(theme), opacity);
-            let paint = gpui::canvas(
-                |_, _, _| {},
-                move |bounds, _, window, _| {
-                    let pen = &mut design::dial::Pen::new(window, bounds, scale);
-                    match shape {
-                        Shape::Hand {
-                            turn,
-                            from,
-                            to,
-                            width,
-                            rounded: true,
-                        } => pen.rounded_spoke(turn, from, to, width, color),
-                        Shape::Hand {
-                            turn,
-                            from,
-                            to,
-                            width,
-                            ..
-                        } => pen.spoke(turn, from, to, width, color),
-                        Shape::Dot {
-                            turn,
-                            reach,
-                            radius,
-                        } => pen.disc(turn, reach, radius, color),
-                        Shape::Arc {
-                            from,
-                            to,
-                            reach,
-                            width,
-                            rounded: true,
-                        } => pen.rounded_arc(from, to, reach, width, color),
-                        Shape::Arc {
-                            from,
-                            to,
-                            reach,
-                            width,
-                            ..
-                        } => pen.arc(from, to, reach, width, color),
-                    }
-                },
-            );
-            // 文字盤（`ui.layers` の中なら、その範囲）の外には描かない（選ぶ画面で隣の文字盤に重ならないように）。
-            div()
-                .absolute()
-                .inset_0()
-                .overflow_hidden()
-                .child(paint.size_full())
-                .into_any_element()
-        }
+        Node::Shape(drawing) => canvas(vec![drawing], theme),
         Node::Icon { icon, size, color } => design::icon(icon)
             .size(px(size))
             .color(rgba(color.of(theme)))
@@ -1113,6 +1353,94 @@ fn build(
             on_change,
             on_submit,
         ),
+    }
+}
+
+/// 図形 `drawings` を、下から順に1つのサーフェスに描く。
+fn canvas(drawings: Vec<Drawing>, theme: &Theme) -> AnyElement {
+    let theme = *theme;
+    let paint = gpui::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, cx| {
+            for drawing in drawings {
+                drawing.paint(&theme, bounds, window, cx);
+            }
+        },
+    );
+    // 文字盤（`ui.layers` の中なら、その範囲）の外には描かない（選ぶ画面で隣の文字盤に重ならないように）。
+    div()
+        .absolute()
+        .inset_0()
+        .overflow_hidden()
+        .child(paint.size_full())
+        .into_any_element()
+}
+
+impl Drawing {
+    fn paint(self, theme: &Theme, bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
+        let color = fade(self.ink.of(theme), self.opacity);
+        let pen = &mut Pen::new(window, bounds, self.scale);
+        match self.shape {
+            Shape::Hand {
+                turn,
+                from,
+                to,
+                width,
+                rounded,
+            } => match rounded {
+                true => pen.rounded_spoke(turn, from, to, width, color),
+                false => pen.spoke(turn, from, to, width, color),
+            },
+            Shape::Dot {
+                turn,
+                reach,
+                radius,
+            } => pen.disc(turn, reach, radius, color),
+            Shape::Arc {
+                from,
+                to,
+                reach,
+                width,
+                rounded,
+            } => match rounded {
+                true => pen.rounded_arc(from, to, reach, width, color),
+                false => pen.arc(from, to, reach, width, color),
+            },
+            Shape::Sector { from, to, reach } => pen.sector(from, to, reach, color),
+            Shape::Path(contours) => pen.shape(&contours, color),
+            Shape::Pixels {
+                turn,
+                reach,
+                rows,
+                size,
+            } => {
+                let rows: Vec<&str> = rows.iter().map(String::as_str).collect();
+                pen.dots(turn, reach, &rows, size, color);
+            }
+            Shape::Digit { digit, at, height } => pen.digit(digit, at, height, color),
+            Shape::Backdrop(colors) => pen.backdrop(colors.map(|c| c.of(theme))),
+            Shape::Label(label) => {
+                let font = match label.font {
+                    LabelFont::Body => design::font::font(),
+                    LabelFont::Mono => design::font::mono(),
+                    LabelFont::Serif => design::font::serif(),
+                    LabelFont::Engraved => design::font::engraved(),
+                };
+                let text = Text {
+                    font: gpui::Font {
+                        weight: label.weight,
+                        ..font
+                    },
+                    turn: label.turn,
+                    reach: label.reach,
+                    spin: label.spin,
+                    bend: label.bend,
+                    start: label.start,
+                    ..Text::new(label.text, label.size, label.weight, color)
+                };
+                text.paint(bounds, self.scale, window, cx);
+            }
+        }
     }
 }
 

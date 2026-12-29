@@ -128,6 +128,7 @@ pub fn main() {
     ui::application().run(move |cx| {
         design::font::install(cx);
         design::corner::install();
+        plugins::load_bundled(cx);
         dashboard::register_wrist_screen(cx);
         // 移る途中も撮るので、動きを付ける。
         cx.set_global(design::Motion::default());

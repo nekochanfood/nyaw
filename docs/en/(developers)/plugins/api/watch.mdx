@@ -20,7 +20,9 @@ Registers a watch face. Each plugin can register up to 16 faces.
 ```luau
 nyaw.watch.face(spec: {
 	id: string,
-	name: string,
+	name: string?,
+	name_key: string?,
+	kind: ("analog" | "digital")?,
 	render: (time: FaceTime) -> Element,
 }) -> ()
 ```
@@ -28,37 +30,53 @@ nyaw.watch.face(spec: {
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
 | `id` | `string` | Required | Unique face ID within the plugin (1–64 bytes; ASCII lowercase letters, digits, hyphens). Saved in `wrist.design` as `<plugin-id>/<face-id>`. |
-| `name` | `string` | Required | Display name shown in **Settings → Appearance → Watch** (1–256 bytes). Supports [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t). |
+| `name` | `string?` | Required without `name_key` | Display name shown in **Settings → Appearance → Watch** (1–256 bytes). |
+| `name_key` | `string?` | — | Key in `locales/<lang>.toml` to use as the name. Takes precedence over `name` and follows the display language when it changes. |
+| `kind` | `string?` | — | `"analog"` or `"digital"`. Faces with a kind stay listed when the picker is filtered by that kind. |
 | `render` | `(time: FaceTime) -> Element` | Required | Receives `FaceTime` on each redraw and returns a UI tree built with [`nyaw.ui`](/en/docs/plugins/api/ui). |
 
 ### `FaceTime` type
 
 ```luau
 type FaceTime = {
+	year: number,
+	month: number,
+	day: number,
+	weekday: number,
+	week: number,
+	utc_offset: string,
 	hour: number,
 	clock_hour: number,
 	period: string?,
 	minute: number,
 	second: number,
 	date: string,
+	date_short: string,
 	awake: number,
+	leaving: boolean,
 	turns: { hour: number, minute: number, second: number },
 }
 ```
 
 | Field | Type | Description |
 | --- | --- | --- |
+| `year`, `month`, `day` | `number` | Current year, month (1–12), and day (1–31). |
+| `weekday` | `number` | Day of the week, from `1` (Sunday) to `7` (Saturday). |
+| `week` | `number` | ISO 8601 week number (1–53). |
+| `utc_offset` | `string` | Offset from UTC, such as `"+09:00"`. |
 | `hour`, `minute`, `second` | `number` | Current hour (0–23), minute (0–59), and second (0–59). |
 | `clock_hour` | `number` | Hour to display, following the **Time format** setting: 0–23 for 24-hour, 1–12 for 12-hour. |
 | `period` | `string?` | `"AM"` or `"PM"` with the 12-hour format, `nil` with the 24-hour format. |
 | `date` | `string` | Date formatted in nyaw's active language. |
+| `date_short` | `string` | Short date without the day of the week. |
 | `awake` | `number` | Transition from always-on display (`0`) to active display (`1`). |
+| `leaving` | `boolean` | `true` while the face returns to the always-on display. Use it to animate differently on the way in and out. |
 | `turns` | `{ hour, minute, second }` | Clockwise turn fractions from 12 o'clock for hour, minute, and second hands (hour advances smoothly with minutes, minute with seconds). Pass `time.turns.hour`, `time.turns.minute`, or `time.turns.second` to [`ui.hand`](/en/docs/plugins/api/ui#watch-shapes)'s `turn`. |
 
 ## Drawing rules and constraints
 
 - **Registration window**: Call only while `init.luau` loads. Calls from timers or handlers, duplicate IDs, and registering more than 16 faces raise an error.
-- **Allowed components**: Layout and display components (`ui.column`, `ui.row`, `ui.layers`, `ui.text`, `ui.icon`, `ui.image`) plus [watch face shapes](/en/docs/plugins/api/ui#watch-shapes) (`ui.hand`, `ui.dot`, `ui.arc`). Shapes must be returned directly by `render` or placed directly inside `ui.layers`; returning interactive controls stops the plugin.
+- **Allowed components**: Layout and display components (`ui.column`, `ui.row`, `ui.layers`, `ui.text`, `ui.icon`, `ui.image`) plus [watch face shapes](/en/docs/plugins/api/ui#watch-shapes) such as `ui.hand` and `ui.label`. Shapes must be returned directly by `render` or placed directly inside `ui.layers`; returning interactive controls stops the plugin.
 - **Always-on display (AOD)**: While `awake == 0`, `render` runs only when the minute changes. Show only hours and minutes in AOD, without the personal colour (`accent_solid`). As `awake` approaches `1`, show the date and seconds as well.
 - **Now-playing media**: Plugins with the `media` permission can call [`nyaw.media.current()`](/en/docs/plugins/api/media) and render `media:*` images inside watch faces.
 

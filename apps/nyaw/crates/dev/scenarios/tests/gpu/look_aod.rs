@@ -1,6 +1,6 @@
 //! 見た目の確認用: `wrist` の文字盤が AOD から通常の表示へ移る途中を、デザインごとに5段階（`awake` が0・0.25・0.5・0.75・1）
 //! 並べて実 GPU で描画し、`target/tmp/look-aod-<テーマ>.bmp` に書き出す。1行にデザインを2つ並べ、それぞれ左端が AOD。
-//! 組み込みのデザインの後ろは、例のプラグインの文字盤（大きな数字と、図形で描く針と輪）。その後ろは、時刻で変わるもの
+//! 組み込みのデザインの後ろは、同梱プラグインの文字盤と、例のプラグインの文字盤（大きな数字と、図形で描く針と輪）。その後ろは、時刻で変わるもの
 //! （スカイの空の色と、ズームの数字の形）。一番下は、選ぶ画面と同じ配置で傾けたスカイ（空の色も一緒に傾くこと）。
 //! AOD の地がどのテーマでも黒く、アクセントカラーが無いことを検査し、通常の表示の黒・白・アクセントカラーの面積の割合を出力する（配分の目安は
 //! wrist の AGENT.md。動きと見た目は画像を目視確認する）。
@@ -15,7 +15,7 @@ const STAGES: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 /// 文字盤の直径と間隔。
 const D: f32 = 160.0;
 const GAP: f32 = 8.0;
-/// 1行に並べるデザインの数、デザインの数（組み込みの12個と、例のプラグインの文字盤）、時刻を変えた文字盤も含めた行の数。
+/// 1行に並べるデザインの数、デザインの数（組み込みの2個、同梱プラグインの10個、例のプラグインの2個）、時刻を変えた文字盤も含めた行の数。
 const ACROSS: usize = 2;
 const FACES: usize = 14;
 const ROWS: usize = 8;
@@ -33,27 +33,25 @@ struct Stages;
 impl Render for Stages {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
-        let designs = preferences::WristFace::ALL.iter().flat_map(|f| f.designs());
-        let plugins = PLUGIN_FACES.map(|f| preferences::WristChoice::plugin(f).unwrap());
-        let choices = designs.map(|&d| d.into()).chain(plugins);
+        let choices = crate::look::faces(cx).into_iter();
         let mut faces: Vec<_> = choices
             .flat_map(|design| {
                 STAGES.map(|awake| wrist::preview_at(design, D, awake, [10, 9, 36], cx))
             })
             .collect();
         assert_eq!(faces.len(), FACES * STAGES.len());
-        use preferences::WristDesign::{Sky, Zoom};
-        let skies = [0, 5, 6, 12, 17, 18, 19].map(|hour| (Sky, [hour, 20, 0]));
-        let digits = [[20, 49, 0], [17, 38, 0], [6, 52, 0]].map(|time| (Zoom, time));
+        let [sky, zoom] = ["sky", "zoom"].map(preferences::WristChoice::bundled);
+        let skies = [0, 5, 6, 12, 17, 18, 19].map(|hour| (sky, [hour, 20, 0]));
+        let digits = [[20, 49, 0], [17, 38, 0], [6, 52, 0]].map(|time| (zoom, time));
         for (design, time) in skies.into_iter().chain(digits) {
-            faces.push(wrist::preview_at(design.into(), D, 1.0, time, cx));
+            faces.push(wrist::preview_at(design, D, 1.0, time, cx));
         }
         let tilted = components::carousel(
             "look-aod-tilted",
             5,
             2,
             components::arc(D),
-            |i, side, _, cx| {
+            move |i, side, _, cx| {
                 let time = [
                     [6, 20, 0],
                     [17, 20, 0],
@@ -61,7 +59,7 @@ impl Render for Stages {
                     [18, 20, 0],
                     [19, 20, 0],
                 ][i];
-                wrist::preview_at(Sky.into(), side, 1.0, time, cx).into_any_element()
+                wrist::preview_at(sky, side, 1.0, time, cx).into_any_element()
             },
             |_, _, _| {},
         );
@@ -113,6 +111,7 @@ pub fn main() {
     ui::application().run(move |cx| {
         design::font::install(cx);
         design::corner::install();
+        plugins::load_bundled(cx);
         let examples = concat!(env!("CARGO_MANIFEST_DIR"), "/../../../plugins/examples");
         for name in ["big-clock", "analog"] {
             let dir = std::path::Path::new(examples).join(name);

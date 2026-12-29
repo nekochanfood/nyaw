@@ -530,7 +530,7 @@ mod tests {
                     window.refresh();
                 });
                 cx.run_until_parked();
-                let dial = format!("dial-{}", design.key()).leak();
+                let dial = format!("dial-{}", design.id()).leak();
                 assert!(cx.debug_bounds(dial).is_some(), "{design:?}");
             }
         }
@@ -553,7 +553,8 @@ mod tests {
         };
         choose("com.example.wrist-face/plain", cx);
         assert!(
-            cx.debug_bounds("dial-chronometer").is_some(),
+            cx.debug_bounds("dial-net.chanfoo.nyaw.watch/numbers")
+                .is_some(),
             "既定のデザインで代わりに描く"
         );
         assert!(cx.debug_bounds("plugin-face").is_none());
@@ -573,7 +574,10 @@ mod tests {
         cx.update(|_, cx| plugins::load_now(&dir, plugins::Source::Dev, cx));
         choose("com.example.wrist-face/plain", cx);
         assert!(cx.debug_bounds("plugin-face").is_some());
-        assert!(cx.debug_bounds("dial-chronometer").is_none());
+        assert!(
+            cx.debug_bounds("dial-net.chanfoo.nyaw.watch/numbers")
+                .is_none()
+        );
         let _ = std::fs::remove_dir_all(&dir);
     }
 
@@ -690,25 +694,30 @@ mod tests {
         assert!(tick(at(10, 10, 2), 0.5));
     }
 
-    /// どのデザインも、AOD から通常の表示までのどの段階でも描ける。
+    /// どの文字盤も（同梱プラグインのものも）、AOD から通常の表示までのどの段階でも描ける。
     #[gpui::test]
     fn every_design_draws_through_the_fade(cx: &mut TestAppContext) {
-        use preferences::WristFace;
+        use preferences::{WristChoice, WristFace};
         let (view, cx) = cx.add_window_view(|_, cx| wrist(cx));
-        for &face in WristFace::ALL {
-            for &design in face.designs() {
-                for awake in [0.0, 0.3, 0.6, 1.0] {
-                    view.update(cx, |w, _| w.awake = Transition::rest(awake));
-                    cx.update(|window, cx| {
-                        cx.default_global::<preferences::State>()
-                            .current
-                            .wrist_design = design.into();
-                        window.refresh();
-                    });
-                    cx.run_until_parked();
-                    let dial = format!("dial-{}", design.key()).leak();
-                    assert!(cx.debug_bounds(dial).is_some(), "{design:?} {awake}");
-                }
+        cx.update(|_, cx| plugins::load_bundled(cx));
+        let bundled = cx.update(|_, cx| plugins::faces(cx));
+        assert_eq!(bundled.len(), 10);
+        let bundled = bundled
+            .iter()
+            .map(|f| WristChoice::plugin(&f.name).unwrap());
+        let builtin = WristFace::ALL.iter().flat_map(|f| f.designs());
+        for design in builtin.map(|&d| d.into()).chain(bundled) {
+            for awake in [0.0, 0.3, 0.6, 1.0] {
+                view.update(cx, |w, _| w.awake = Transition::rest(awake));
+                cx.update(|window, cx| {
+                    cx.default_global::<preferences::State>()
+                        .current
+                        .wrist_design = design;
+                    window.refresh();
+                });
+                cx.run_until_parked();
+                let dial = format!("dial-{}", design.key()).leak();
+                assert!(cx.debug_bounds(dial).is_some(), "{design:?} {awake}");
             }
         }
     }

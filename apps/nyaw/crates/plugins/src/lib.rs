@@ -223,19 +223,28 @@ pub enum Source {
 /// 埋め込んだファイル（ディレクトリー内の相対パスと内容）。
 type Files = &'static [(&'static str, &'static [u8])];
 
-/// `theme-pack` のフォルダーのファイル `$path` を並べる。
-macro_rules! theme_pack {
-    ($($path:literal),+ $(,)?) => {
+/// 同梱プラグインのディレクトリー `$dir` のファイル `$path` を並べる。
+macro_rules! bundle {
+    ($dir:literal: $($path:literal),+ $(,)?) => {
         &[$((
             $path,
-            include_bytes!(concat!("../../../plugins/bundled/theme-pack/", $path)),
+            include_bytes!(concat!("../../../plugins/bundled/", $dir, "/", $path)),
         )),+]
     };
 }
 
+/// 文字盤を足す同梱プラグイン（`apps/nyaw/plugins/bundled/watch-faces`）。ID は [`preferences::WATCH_FACES`]。
+#[cfg(not(test))]
+const WATCH_FACES: Files = bundle![
+    "watch-faces": "plugin.toml",
+    "init.luau",
+    "locales/en.toml",
+    "locales/ja.toml",
+];
+
 /// 色のテーマを足す同梱プラグイン（`apps/nyaw/plugins/bundled/theme-pack`）。
-const THEME_PACK: Files = theme_pack![
-    "plugin.toml",
+const THEME_PACK: Files = bundle![
+    "theme-pack": "plugin.toml",
     "LICENSE",
     "themes/ayu-dark.toml",
     "themes/ayu-dark-unbordered.toml",
@@ -271,7 +280,7 @@ const THEME_PACK: Files = theme_pack![
 
 /// nyaw に埋め込んだプラグイン（フォルダーの名前と、フォルダーの中のファイル）。
 #[cfg(not(test))]
-const BUNDLED: &[(&str, Files)] = &[("theme-pack", THEME_PACK)];
+const BUNDLED: &[(&str, Files)] = &[("watch-faces", WATCH_FACES), ("theme-pack", THEME_PACK)];
 
 /// テスト用の同梱プラグイン（ID は `tests::BUNDLED_SAMPLE`）。
 #[cfg(test)]
@@ -473,6 +482,8 @@ type FaceListener = std::rc::Rc<dyn Fn(&mut App)>;
 #[derive(Default)]
 pub struct Plugins {
     list: Vec<Plugin>,
+    /// 読み込みを始めてから、同梱プラグインを読み込み終えるまで。
+    starting: bool,
     views: Vec<(String, PanelId, WeakEntity<PluginPage>)>,
     /// 時間を待っているタイマー（ID → プラグイン、タスク）。止めたタイマーのタスクは捨てる。
     tasks: HashMap<u64, (String, Task<()>)>,
@@ -583,6 +594,7 @@ pub fn start(cx: &mut App) {
         approvals: on_disk.clone().unwrap_or_default(),
         on_disk,
         store,
+        starting: true,
         pins: SavedList::open(ListKind::Pins),
         off: SavedList::open(ListKind::Off),
         installed_root: installed_dir(),
@@ -620,7 +632,10 @@ pub fn start(cx: &mut App) {
                 changes
             })
             .await;
-        cx.update(|cx| apply(changes, cx));
+        cx.update(|cx| {
+            cx.global_mut::<Plugins>().starting = false;
+            apply(changes, cx);
+        });
         let mut watch = Watch::default();
         loop {
             let (known, since) = cx.update(|cx| {
@@ -2058,6 +2073,11 @@ pub(crate) fn render(
 /// 文字盤を書く座標の一辺（px）。描くときに実際の大きさへ縮める（wrist の組み込みの文字盤と同じ基準）。
 pub const FACE_SIZE: f32 = 400.0;
 
+/// 起動して間もなく、同梱プラグインをまだ読み込んでいないか。その文字盤が無いのは、停止したからではなく、これから読み込むからである。
+pub fn starting(cx: &App) -> bool {
+    cx.try_global::<Plugins>().is_some_and(|p| p.starting)
+}
+
 /// 選べるプラグインの文字盤（[`faces`]）。
 #[derive(Debug, Clone, PartialEq)]
 pub struct FaceInfo {
@@ -2065,6 +2085,10 @@ pub struct FaceInfo {
     pub name: String,
     /// 選ぶ画面に出す名前。
     pub title: String,
+    /// 種類（書いていなければ `None`）。
+    pub kind: Option<preferences::WristFace>,
+    /// nyaw に同梱したプラグインの文字盤か。
+    pub bundled: bool,
 }
 
 /// 動いているプラグインが登録した文字盤（プラグインの並び順、登録した順）。
@@ -2072,13 +2096,16 @@ pub fn faces(cx: &App) -> Vec<FaceInfo> {
     let Some(plugins) = cx.try_global::<Plugins>() else {
         return Vec::new();
     };
+    let lang = i18n::current(cx).code();
     (plugins.list.iter())
         .filter(|p| !p.disabled && p.error.is_none())
-        .filter_map(|p| Some((p.key(), p.vm.as_ref()?.faces())))
-        .flat_map(|(key, faces)| {
+        .filter_map(|p| Some((p, p.vm.as_ref()?.faces(lang))))
+        .flat_map(|(p, faces)| {
             faces.into_iter().map(move |f| FaceInfo {
-                name: format!("{key}/{}", f.id),
+                name: format!("{}/{}", p.key(), f.id),
                 title: f.name,
+                kind: f.kind,
+                bundled: p.source == Source::Bundled,
             })
         })
         .collect()

@@ -8,7 +8,7 @@ use gpui::{AppContext, Context, IntoElement, Render, Window, div, prelude::*, px
 use settings::{Category, Page, Settings};
 use ui::{PanelControl, capture, open_panel_window};
 
-/// `wrist` の文字盤プレビューを背景上に並べた画面（種類ごとに1行、デザインを横に配置）。
+/// `wrist` の文字盤プレビューを背景上に並べた画面（組み込みのデザインの後ろに、同梱プラグインの文字盤）。
 pub struct Faces;
 
 pub const FACES_PX: (u32, u32) = (900, 900);
@@ -20,21 +20,26 @@ const DIALOG_PX: (u32, u32) = (design::components::DIALOG_WIDTH, 376);
 impl Render for Faces {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = design::Theme::current(cx);
-        let rows = preferences::WristFace::ALL.iter().map(|face| {
-            let designs = face.designs().iter();
-            let previews = designs.map(|&design| wrist::preview(design.into(), 268.0, cx));
-            div().flex().gap(px(24.0)).children(previews)
-        });
+        let faces = faces(cx).into_iter();
+        let faces: Vec<_> = faces.map(|f| wrist::preview(f, 200.0, cx)).collect();
         div()
             .size_full()
             .bg(rgba(theme.background))
+            .p(px(24.0))
             .flex()
-            .flex_col()
-            .items_center()
-            .justify_center()
-            .gap(px(24.0))
-            .children(rows.collect::<Vec<_>>())
+            .flex_wrap()
+            .content_start()
+            .gap(px(17.0))
+            .children(faces)
     }
+}
+
+/// 組み込みのデザインと、読み込んだプラグインの文字盤。
+pub fn faces(cx: &gpui::App) -> Vec<preferences::WristChoice> {
+    let builtin = preferences::WristFace::ALL.iter().flat_map(|f| f.designs());
+    let plugins = plugins::faces(cx).into_iter();
+    let plugins = plugins.map(|f| preferences::WristChoice::plugin(&f.name).unwrap());
+    builtin.map(|&d| d.into()).chain(plugins).collect()
 }
 
 /// 書き出す状態: 名前、テーマ、パーソナルカラー（[`Accent::PRESETS`] の名前）、例のプラグインの色のテーマを使うか。

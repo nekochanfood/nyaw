@@ -174,6 +174,9 @@ preferences! {
 
         /// `[design]`: テーマ、パーソナルカラー、文字。
         design: DesignTable {
+            /// テーマ（[`ThemeChoice::key`]。`<プラグインの ID>/<テーマの ID>`。組み込みのテーマの ID は `net.chanfoo.nyaw.theme`）。
+            /// 省略でダーク。
+            theme => theme, Theme(ThemeChoice) = ThemeChoice::Dark;
             /// 文字の大きさの倍率。省略で等倍。
             text_scale => text_scale, TextScale(f32) = 1.0, in TEXT_SCALE_RANGE;
             /// すべての文字を太字にするか。省略で `false`。
@@ -183,12 +186,6 @@ preferences! {
             /// 画面の本文のフォント（`standard` か、プラグインのフォントの `<プラグインの ID>/<フォントの ID>`）。省略で `standard`。
             plugin_font => plugin_font, PluginFont(FontChoice) = FontChoice::Standard;
         } + {
-            /// テーマ（[`ThemeChoice::key`]。`dark`、`light`、`midnight` か、プラグインのテーマの
-            /// `<プラグインの ID>/<テーマの ID>`）。省略で `dark`。
-            theme: ThemeChoice;
-            /// 以前の版がプラグインのテーマを書いていたキー。読むだけに使う（[`DesignTable::theme`]）。テーマを選び直すと
-            /// `standard` を書き、次の起動から `theme` を使わせる。
-            plugin_theme: FontChoice;
             /// パーソナルカラー（`lightness` / `chroma` / `hue` の表）。省略で既定の色。
             personal_color: Option<PersonalColor>;
             /// 自分で作ったパーソナルカラーの履歴（色の表の配列。新しい順で [`COLOR_HISTORY`] 個まで）。省略で空。
@@ -203,8 +200,8 @@ preferences! {
 
         /// `[wrist]`: 腕時計パネル。
         wrist: WristTable {
-            /// 文字盤のデザイン（[`WristChoice::key`]。組み込みの `chronometer` など、またはプラグインの文字盤の
-            /// `<プラグインの ID>/<文字盤の ID>`）。省略で `chronometer`。
+            /// 文字盤（[`WristChoice::key`]。`<プラグインの ID>/<文字盤の ID>`。組み込みのデザインの ID は `net.chanfoo.nyaw.watch`）。
+            /// 省略で同梱プラグインのクロノメーター。
             design => wrist_design, WristDesign(WristChoice) = WristChoice::default();
             /// 時計の時の数字を12時間で出すか。省略で `false`（24時間）。
             hour12 => wrist_hour12, WristHour12(bool) = false;
@@ -250,8 +247,6 @@ preferences! {
         }
     }
     special {
-        /// テーマ。
-        theme: ThemeChoice = |t| t.design.chosen_theme();
         /// パーソナルカラー。選んでいなければ `None`（既定の色味）。
         personal_color: Option<PersonalColor> = |t| t.design.personal_color.map(PersonalColor::clamped);
         /// 自分で作ったパーソナルカラーの履歴（新しい順。空きは `None`）。
@@ -263,15 +258,6 @@ preferences! {
         wrist_offset: Option<Pose> = |t| t.wrist.offset.and_then(WristOffset::pose);
     }
     changes {
-        /// テーマ（`design.theme`）。
-        Theme(ThemeChoice) => |p, t| {
-            p.theme = t;
-            // 以前の版が書いた `plugin_theme` が残っていると、次の起動でそちらが優先されるので、打ち消す。
-            vec![
-                ("design", "theme", config::value(t)),
-                ("design", "plugin_theme", config::value(FontChoice::Standard)),
-            ]
-        };
         /// パーソナルカラー（`design.personal_color`）。範囲の外の値は範囲に収める。
         PersonalColor(PersonalColor) => |p, c| {
             let c = c.clamped();
@@ -310,19 +296,5 @@ impl Preferences {
     /// カーネルが解釈しないテーブル（`kernel::Kernel::app_config`）から読み込む。
     pub fn load(app: &toml::Table) -> Self {
         Self::from_tables(&Tables::read(app))
-    }
-}
-
-impl DesignTable {
-    /// 選んだテーマ。以前のバージョンが `plugin_theme` に書いたテーマがあれば、それを引き継ぐ。以前のテーマは1つのファイルに
-    /// ダークとライトを持ち、明暗は `theme` で決まっていたので、ライトなら、そのライトの色を読み込んだテーマ
-    /// （ID の末尾が `-light`。`plugins` の `theme.rs`）を選ぶ。
-    pub(crate) fn chosen_theme(&self) -> ThemeChoice {
-        let FontChoice::Plugin(name) = self.plugin_theme else {
-            return self.theme;
-        };
-        let light = self.theme == ThemeChoice::Light;
-        let name = format!("{name}{}", if light { "-light" } else { "" });
-        ThemeChoice::plugin(&name).unwrap_or(self.theme)
     }
 }

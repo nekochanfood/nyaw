@@ -7,25 +7,14 @@
 //! 通常の表示との間は [`Face::awake`]（0が AOD、1が通常）で移る。何がどう動いて
 //! 現れるかはデザインごとに決める。
 
-mod analog;
-mod antique;
-mod edge;
+mod numbers;
 mod ring;
-mod sky;
-mod tape;
-mod terminal;
-mod zoom;
-
-use std::f32::consts::TAU;
 
 use chrono::{DateTime, Local, Timelike};
 use design::dial::Pen;
-pub(crate) use design::dial::fade;
-use design::{Mode, Theme, font, radius, scale};
-use gpui::{
-    AnyElement, App, Div, Font, FontWeight, Radians, SharedString, TextAlign, TextRun, canvas, div,
-    point, prelude::*, px, rgba,
-};
+pub(crate) use design::dial::{CAP_HEIGHT, Text, fade, lerp, mix};
+use design::{Mode, Theme, radius, scale};
+use gpui::{AnyElement, App, Div, SharedString, canvas, div, prelude::*, px, rgba};
 use preferences::{WristChoice, WristDesign};
 
 /// 寸法を決定する基準の直径（実物の文字盤）。デザインはこのサイズを前提に記述し、他のサイズには [`Face`] がスケーリングする。
@@ -50,20 +39,10 @@ impl From<f32> for Awake {
 fn dial(design: WristDesign, f: &Face) -> Div {
     // デザインを追加したら、ここに1行追加する（追加漏れがあるとコンパイルエラーになる）。
     let face = match design {
-        WristDesign::Chronometer => analog::chronometer(f),
-        WristDesign::Orbit => analog::orbit(f),
-        WristDesign::Y2024 => analog::y2024(f),
-        WristDesign::Radar => analog::radar(f),
-        WristDesign::Antique => antique::antique(f),
-        WristDesign::Numbers => analog::numbers(f),
-        WristDesign::Zoom => zoom::zoom(f),
-        WristDesign::Edge => edge::edge(f),
-        WristDesign::Tape => tape::tape(f),
-        WristDesign::Sky => sky::sky(f),
-        WristDesign::Terminal => terminal::terminal(f),
+        WristDesign::Numbers => numbers::numbers(f),
         WristDesign::Ring => ring::ring(f),
     };
-    face.debug_selector(move || format!("dial-{}", design.key()))
+    face.debug_selector(move || format!("dial-{}", design.id()))
 }
 
 /// 選んだ文字盤 `choice` を、直径 `d` で描く。`theme` は [`theme`] の色を渡す。プラグインの文字盤は、プラグインが描く。無効に
@@ -80,27 +59,33 @@ pub fn draw(
         theme,
         now,
         date: i18n::date(cx, now).into(),
-        date_short: i18n::date_short(cx, now).into(),
         k: d / BASE,
         awake: awake.at.clamp(0.0, 1.0),
-        leaving: awake.leaving,
         hour12: preferences::get(cx).wrist_hour12,
     };
     let design = match choice {
         WristChoice::Builtin(design) => design,
+        // 起動直後は、まだ読み込んでいないだけなので、代わりの文字盤を一瞬出さずに待つ（読み込むと再描画する）。
+        WristChoice::Plugin(_) if plugins::starting(cx) => {
+            return div().size(px(d)).into_any_element();
+        }
         WristChoice::Plugin(name) => {
             let at = plugins::FaceTime {
-                hour: now.hour(),
+                now,
                 clock_hour: if f.hour12 { now.hour12().1 } else { now.hour() },
                 period: period(now, f.hour12),
-                minute: now.minute(),
-                second: now.second(),
                 date: f.date.to_string(),
+                date_short: i18n::date_short(cx, now),
                 awake: f.awake,
+                leaving: awake.leaving,
                 turns: f.hands(),
             };
             match plugins::face(name, &at, theme, d, cx) {
-                Ok(face) => return face,
+                Ok(face) => {
+                    let face = div().size(px(d)).child(face);
+                    let face = face.debug_selector(move || format!("dial-{name}"));
+                    return face.into_any_element();
+                }
                 Err(_) => WristDesign::default(),
             }
         }
@@ -119,10 +104,18 @@ pub const FACE_PREVIEW: ui::prefs::FacePreview = ui::prefs::FacePreview {
     plugins: plugin_faces,
 };
 
-/// 動いているプラグインの文字盤と、その名前。
-fn plugin_faces(cx: &App) -> Vec<(WristChoice, SharedString)> {
-    (plugins::faces(cx).into_iter())
-        .filter_map(|f| Some((WristChoice::plugin(&f.name)?, f.title.into())))
+/// 動いているプラグインの文字盤。
+fn plugin_faces(cx: &App) -> Vec<ui::prefs::PluginFace> {
+    let faces = plugins::faces(cx).into_iter();
+    faces
+        .filter_map(|f| {
+            Some(ui::prefs::PluginFace {
+                choice: WristChoice::plugin(&f.name)?,
+                title: f.title.into(),
+                kind: f.kind,
+                bundled: f.bundled,
+            })
+        })
         .collect()
 }
 
@@ -174,14 +167,10 @@ pub(crate) struct Face<'a> {
     pub now: DateTime<Local>,
     /// 現在の言語での日付。
     pub date: SharedString,
-    /// 曜日の無い短い日付。
-    pub date_short: SharedString,
     /// 基準に対する縮尺。
     k: f32,
     /// 通常の表示へどこまで移ったか（0が AOD、1が通常）。デザインはこれで、AOD に無い要素の出し方を決める。
     pub awake: f32,
-    /// [`Awake::leaving`]。
-    pub leaving: bool,
     /// 時の数字を12時間で出す（[`Self::clock`] が使う）。
     pub hour12: bool,
 }
@@ -226,153 +215,15 @@ impl Face<'_> {
         div().absolute().size_full().child(surface.size_full())
     }
 
-    /// 等幅フォントの `text` を、左端 `x`・中央の高さ `y`（中心を原点に、半径に対する割合で右と下が正）に置く。
-    pub fn mono(&self, x: f32, y: f32, size: f32, text: &str, color: u32) -> Div {
-        self.text(Text {
-            font: font::mono(),
-            ..Text::new(text.to_string(), size, FontWeight::NORMAL, color)
-                .at(x + mono_width(text, size) / 2.0, y)
-        })
-    }
-
     /// 文字を1か所に描画する。`text` は寸法も色も [`Text`] で決める。
     pub fn text(&self, text: Text) -> Div {
         let k = self.k;
         let surface = canvas(
             |_, _, _| {},
-            move |bounds, _, window, cx| {
-                let size = px(text.size * k);
-                let radius = f32::from(bounds.size.width) / 2.0;
-                // 曲げて置くときは1文字ずつ、そうでなければ全体を1つのブロックとして置く。
-                let pieces: Vec<String> = if text.bend == Bend::None {
-                    vec![text.text.to_string()]
-                } else {
-                    text.text.chars().map(String::from).collect()
-                };
-                let lines = pieces.into_iter().map(|piece| {
-                    let run = TextRun {
-                        len: piece.len(),
-                        font: text.font.clone(),
-                        color: rgba(text.color).into(),
-                        background_color: None,
-                        underline: None,
-                        strikethrough: None,
-                    };
-                    (window.text_system()).shape_line(piece.into(), size, &[run], None)
-                });
-                let lines: Vec<_> = lines.collect();
-                let total: f32 = lines.iter().map(|l| f32::from(l.width())).sum();
-                let mut from = -total / 2.0;
-                for line in lines {
-                    let width = f32::from(line.width());
-                    // ブロックの中央から、この文字の中央までの円周の割合。
-                    let along = (from + width / 2.0) / (radius * text.reach).max(1.0) / TAU;
-                    from += width;
-                    let (turn, spin) = match text.bend {
-                        Bend::None => (text.turn, text.spin),
-                        Bend::Over => (text.turn + along, text.turn + along),
-                        Bend::Under => (text.turn - along, text.turn - along + 0.5),
-                    };
-                    let (sin, cos) = (turn * TAU).sin_cos();
-                    let r = radius * text.reach;
-                    let mut center = bounds.center() + point(px(r * sin), px(-r * cos));
-                    if text.start {
-                        center.x += line.width() / 2.0;
-                    }
-                    // 大文字と数字の高さの中央を `center` に合わせる（行の中央は、フォントの上下の余白の分だけずれる）。
-                    let baseline = (size + line.ascent - line.descent) / 2.0;
-                    let origin = point(
-                        center.x - line.width() / 2.0,
-                        center.y + size * (CAP_HEIGHT / 2.0) - baseline,
-                    );
-                    window.with_rotation(center, Radians(spin * TAU), |window| {
-                        let _ = line.paint(origin, size, TextAlign::Left, None, window, cx);
-                    });
-                }
-            },
+            move |bounds, _, window, cx| text.paint(bounds, k, window, cx),
         );
         div().absolute().size_full().child(surface.size_full())
     }
-}
-
-/// フォントの大文字と数字の高さ（フォントサイズに対する割合）。
-const CAP_HEIGHT: f32 = 0.73;
-
-/// [`Face::text`] で描く文字。
-pub(crate) struct Text {
-    pub text: SharedString,
-    pub font: Font,
-    /// フォントサイズ（基準の寸法）。
-    pub size: f32,
-    pub color: u32,
-    /// 文字の中央の、中心からの方向（周の割合）と距離（半径に対する割合。負は反対側）。
-    pub turn: f32,
-    pub reach: f32,
-    /// 文字の中央を軸に時計回りに回す量（周の割合）。
-    pub spin: f32,
-    pub bend: Bend,
-    /// 配置位置を、文字の中央ではなく左端に合わせる（曲げない文字だけ）。
-    pub start: bool,
-}
-
-/// 文字を円周に沿って曲げるか。
-#[derive(Clone, Copy, PartialEq)]
-pub(crate) enum Bend {
-    None,
-    /// 文字の頭を外側に向け、時計回りに並べる（文字盤の上側で正立する）。
-    Over,
-    /// 文字の頭を内側に向け、反時計回りに並べる（文字盤の下側で正立する）。
-    Under,
-}
-
-impl Text {
-    /// 文字の中央を、中心を原点とする位置（半径に対する割合で右と下が正）に置く。
-    pub fn at(self, x: f32, y: f32) -> Self {
-        Self {
-            turn: x.atan2(-y) / TAU,
-            reach: x.hypot(y),
-            ..self
-        }
-    }
-
-    /// 中心に正立させて置く文字。配置位置と向きは、呼び出し側がほかのフィールドで変える。
-    pub fn new(text: impl Into<SharedString>, size: f32, weight: FontWeight, color: u32) -> Self {
-        Self {
-            text: text.into(),
-            font: Font {
-                weight,
-                ..font::font()
-            },
-            size,
-            color,
-            turn: 0.0,
-            reach: 0.0,
-            spin: 0.0,
-            bend: Bend::None,
-            start: false,
-        }
-    }
-}
-
-/// [`Face::mono`] で並べた `text` の幅（半径に対する割合）。0xProto の字幅は、どの文字もフォントサイズの 0.62 倍。
-pub(crate) fn mono_width(text: &str, size: f32) -> f32 {
-    text.chars().count() as f32 * 0.62 * size / (BASE / 2.0)
-}
-
-/// 中心を原点とする位置（半径に対する割合で、右と下が正）。
-pub(crate) type Point = (f32, f32);
-
-/// `0xRRGGBB` の2色を `t`（0〜1）で混ぜる。
-pub(crate) fn mix(a: u32, b: u32, t: f32) -> u32 {
-    [16, 8, 0].into_iter().fold(0, |color, shift| {
-        let part = |c: u32| (c >> shift & 0xff) as f32;
-        color << 8 | lerp(part(a), part(b), t).round() as u32
-    })
-}
-
-/// `from` から `to` へ `t`（0〜1）だけ進んだ値。
-pub(crate) fn lerp(from: f32, to: f32, t: f32) -> f32 {
-    from + (to - from) * t
 }
 
 /// 時針・分針・秒針の方向（12時から時計回りの周の割合0〜1）。時針は分で、分針は秒でスムーズに進む。
@@ -409,10 +260,8 @@ mod tests {
                 theme: &theme,
                 now,
                 date: "".into(),
-                date_short: "".into(),
                 k: 1.0,
                 awake: 1.0,
-                leaving: false,
                 hour12,
             };
             (face.clock("%H:%M:%S %-H"), period(now, hour12))

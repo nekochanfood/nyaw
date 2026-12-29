@@ -1894,14 +1894,15 @@ impl Render for FaceHost {
 }
 
 fn at(awake: f32) -> FaceTime {
+    use chrono::TimeZone;
     FaceTime {
-        hour: 10,
+        now: (chrono::Local.with_ymd_and_hms(2026, 12, 10, 10, 9, 36)).unwrap(),
         clock_hour: 10,
         period: None,
-        minute: 9,
-        second: 36,
         date: "12/10".into(),
+        date_short: "12/10".into(),
         awake,
+        leaving: false,
         turns: [0.3, 0.16, 0.6],
     }
 }
@@ -1921,11 +1922,15 @@ fn plugin_watch_faces_draw_the_time(cx: &mut TestAppContext) {
         [
             FaceInfo {
                 name: "com.example.faces/big".into(),
-                title: "Big".into()
+                title: "Big".into(),
+                kind: None,
+                bundled: false,
             },
             FaceInfo {
                 name: "com.example.faces/broken".into(),
-                title: "Broken".into()
+                title: "Broken".into(),
+                kind: None,
+                bundled: false,
             },
         ]
     );
@@ -1943,6 +1948,175 @@ fn plugin_watch_faces_draw_the_time(cx: &mut TestAppContext) {
     let aod = cx.debug_bounds("aod").unwrap();
     // 96px の文字を、半分の大きさの文字盤では半分の大きさで描く。
     assert!(aod.size.height < gpui::px(96.0), "{aod:?}");
+}
+
+/// 同梱の文字盤のプラグイン（`BUNDLED` はテスト用のものに替わるので、ディレクトリーから読む）。
+fn load_watch_faces(cx: &mut App) {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/bundled/watch-faces"
+    );
+    load_now(Path::new(dir), Source::Bundled, cx);
+    assert_eq!(list(cx)[0].error, None);
+    assert_eq!(faces(cx).len(), 10);
+}
+
+/// 同梱の文字盤 `id` を `at` で描いた図形。
+fn drawings(id: &str, at: &FaceTime, cx: &mut App) -> Vec<tree::Drawing> {
+    let call = |vm: &Vm, lang| vm.render_face(id, at, lang);
+    let node = run(
+        preferences::WATCH_FACES,
+        None,
+        cx,
+        "missing",
+        Node::parse_face,
+        call,
+    );
+    let (Node::Layers { children, .. }, ..) = node.unwrap_or_else(|e| panic!("{id}: {e}")) else {
+        panic!("{id}: not layers");
+    };
+    let shapes = children.into_iter().map(|c| match c {
+        Node::Shape(d) => d,
+        other => panic!("{id}: {other:?}"),
+    });
+    shapes.collect()
+}
+
+/// `hour` 時 `minute` 分 `second` 秒に、`awake` まで移った時点。
+fn moment([hour, minute, second]: [u32; 3], awake: f32) -> FaceTime {
+    use chrono::TimeZone;
+    let day = chrono::Local.with_ymd_and_hms(2026, 12, 10, hour, minute, second);
+    FaceTime {
+        now: day.unwrap(),
+        clock_hour: hour,
+        ..at(awake)
+    }
+}
+
+/// 同梱の文字盤はどの時刻のどの段階でも描け、AOD にはアクセントカラーを出さない。種類があり、名前はどの言語にもある。
+#[gpui::test]
+fn the_bundled_faces_draw_at_any_time(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        load_watch_faces(cx);
+        let accent = 0x12_34_56_ff;
+        let theme = design::Theme {
+            accent_solid: accent,
+            ..design::Theme::DARK
+        };
+        for face in faces(cx) {
+            assert!(face.kind.is_some() && face.bundled, "{face:?}");
+            let (_, id) = face.name.split_once('/').unwrap();
+            for time in [[0, 0, 0], [5, 20, 1], [12, 34, 56], [23, 59, 59]] {
+                for awake in [0.0, 0.2, 0.5, 0.8, 1.0] {
+                    for leaving in [false, true] {
+                        let at = FaceTime {
+                            leaving,
+                            ..moment(time, awake)
+                        };
+                        let shapes = drawings(id, &at, cx);
+                        let seen = shapes.iter().filter(|d| d.opacity > 0.0);
+                        let tinted = seen.filter(|d| d.ink.of(&theme) == accent).count();
+                        assert!(awake > 0.0 || tinted == 0, "{id}: accent in the AOD");
+                    }
+                }
+            }
+        }
+        let vm = cx.global::<Plugins>().list[0].vm.as_ref().unwrap();
+        for lang in i18n::Lang::ALL {
+            let named = vm.faces(lang.code()).into_iter();
+            let missing = named.filter(|f| f.name == f.id && f.id != "2024");
+            assert_eq!(missing.count(), 0, "{}", lang.code());
+        }
+    });
+}
+
+/// スカイは1日のどの時刻でも、最も下にある秒の下端の空が、白い大きな文字を読める暗さ（コントラスト比3以上）で、日付が変わっても
+/// 色が飛ばない。
+#[gpui::test]
+fn the_sky_keeps_white_digits_readable_all_day(cx: &mut TestAppContext) {
+    let sky = |hour, minute, cx: &mut App| {
+        let shapes = drawings("sky", &moment([hour, minute, 0], 1.0), cx);
+        let tree::Shape::Backdrop(colors) = shapes[0].shape else {
+            panic!("{:?}", shapes[0]);
+        };
+        (
+            colors.map(|c| c.of(&design::Theme::DARK) >> 8),
+            shapes.len(),
+        )
+    };
+    cx.update(|cx| {
+        load_watch_faces(cx);
+        for minute in 0..24 * 60 {
+            let ([_, middle, bottom], _) = sky(minute / 60, minute % 60, cx);
+            let ground = design::dial::mix(middle, bottom, 0.45 + 22.0 / FACE_SIZE);
+            let linear = |shift: u32| {
+                let c = (ground >> shift & 0xff) as f32 / 255.0;
+                ((c + 0.055) / 1.055).powf(2.4)
+            };
+            let light = 0.2126 * linear(16) + 0.7152 * linear(8) + 0.0722 * linear(0);
+            let contrast = 1.05 / (light + 0.05);
+            assert!(contrast >= 3.0, "{minute}: {contrast}");
+        }
+        let (midnight, night) = sky(0, 0, cx);
+        let (before, _) = sky(23, 59, cx);
+        for (a, b) in midnight.into_iter().zip(before) {
+            let near = |shift: u32| (a >> shift & 0xff).abs_diff(b >> shift & 0xff) <= 1;
+            assert!([16, 8, 0].into_iter().all(near), "{a:06x} {b:06x}");
+        }
+        assert_eq!((night, sky(12, 0, cx).1), (74, 4), "星は夜だけ");
+    });
+}
+
+/// 縁まで届く図形は、文字盤の円からはみ出さない: テープの面と、ズームの数字（どの数字をどの場所に置いても、縁の近くまで届く）。
+#[gpui::test]
+fn shapes_that_reach_the_rim_stay_on_the_dial(cx: &mut TestAppContext) {
+    cx.update(|cx| {
+        load_watch_faces(cx);
+        for awake in [0.1, 0.4, 0.7, 1.0] {
+            for shape in drawings("tape", &moment([10, 9, 36], awake), cx) {
+                let tree::Shape::Path(contours) = shape.shape else {
+                    continue;
+                };
+                for (x, y) in contours.into_iter().flatten() {
+                    assert!(x.hypot(y) <= 1.0 + 1e-5, "{x} {y}");
+                }
+            }
+        }
+        let reach = |awake, cx: &mut App| {
+            let shapes = drawings("zoom", &moment([10, 9, 36], awake), cx);
+            let far = shapes.into_iter().flat_map(|d| match d.shape {
+                tree::Shape::Digit { at, height, .. } => {
+                    (0..10).map(move |n| design::dial::digit_reach(n, at, height))
+                }
+                other => panic!("{other:?}"),
+            });
+            far.fold(0.0, f32::max)
+        };
+        assert!(reach(0.0, cx) < 0.75);
+        let awake = reach(1.0, cx);
+        assert!((0.95..0.98).contains(&awake), "{awake}");
+    });
+}
+
+/// アンティークの針の要素は同じ向きに回り（重なりが抜けない）、時針のリングと分針のひし形の穴だけ逆に回る。
+#[gpui::test]
+fn only_the_holes_of_the_antique_hands_wind_backwards(cx: &mut TestAppContext) {
+    // 符号付き面積（右と下が正の座標では、時計回りが正）。
+    let area = |c: &Vec<(f32, f32)>| {
+        let next = c.iter().cycle().skip(1);
+        let cross = c.iter().zip(next).map(|(a, b)| a.0 * b.1 - b.0 * a.1);
+        cross.sum::<f32>()
+    };
+    cx.update(|cx| {
+        load_watch_faces(cx);
+        let shapes = drawings("antique", &moment([3, 40, 0], 0.0), cx);
+        let hands = shapes.iter().filter_map(|d| match &d.shape {
+            tree::Shape::Path(contours) => Some(contours.iter().map(|c| area(c) > 0.0)),
+            _ => None,
+        });
+        let hands: Vec<Vec<bool>> = hands.map(Iterator::collect).collect();
+        assert_eq!(hands, [vec![true, false, true, true], vec![true, false]]);
+    });
 }
 
 /// 描けない文字盤は理由を返してプラグインを止める（止めたプラグインの文字盤は一覧から外す）。無い文字盤も理由を返す。

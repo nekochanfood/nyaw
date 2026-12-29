@@ -139,17 +139,7 @@ analog = "Analogue"
 digital = "Digital"
 
 [watch.design]
-chronometer = "Chronometer"
-orbit = "Orbit"
-2024 = "2024"
-radar = "Radar"
-antique = "Antique"
 numbers = "Numbers"
-zoom = "Zoom"
-edge = "Edge"
-tape = "Tape"
-sky = "Sky"
-terminal = "Terminal"
 ring = "Ring"
 
 [keyboard]
