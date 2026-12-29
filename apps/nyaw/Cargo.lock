@@ -6982,6 +6982,7 @@ dependencies = [
  "plugins",
  "preferences",
  "settings",
+ "ttf-parser",
  "ui",
  "zip",
 ]

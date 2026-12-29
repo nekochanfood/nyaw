@@ -182,6 +182,21 @@ impl Render for Testing {
                 ),
             )
             .child(
+                button!(
+                    "variable-font-test",
+                    i18n::t(cx, "testing.open.variable_font"),
+                    false
+                )
+                .on_click({
+                    let panel = self.panel;
+                    move |_, _, cx| {
+                        cx.default_global::<PanelControl>()
+                            .spawns
+                            .push(VariableFontTest::spec(panel));
+                    }
+                }),
+            )
+            .child(
                 button!("emoji-test", i18n::t(cx, "testing.open.emoji"), false).on_click(
                     spawn_view(self.panel, "testing.open.emoji", |id, _| EmojiTest::new(id)),
                 ),
