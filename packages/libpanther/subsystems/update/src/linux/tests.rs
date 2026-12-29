@@ -85,6 +85,44 @@ fn a_tarball_replaces_its_files_and_keeps_the_others() {
 }
 
 #[test]
+fn normal_launch_after_exit_uses_the_new_executable() {
+    for tar in [false, true] {
+        let dir = temp(if tar { "live-tar" } else { "live-appimage" });
+        let exe = dir.join("app");
+        fs::copy("/bin/sh", &exe).unwrap();
+        let mut old = Command::new(&exe).stdin(Stdio::piped()).spawn().unwrap();
+        if tar {
+            let source = dir.join("bundle");
+            fs::create_dir(&source).unwrap();
+            fs::copy("/bin/true", source.join("app")).unwrap();
+            let archive = dir.join("update.tar.gz");
+            run(Command::new("tar")
+                .arg("-czf")
+                .arg(&archive)
+                .arg("-C")
+                .arg(&dir)
+                .arg("bundle"))
+            .unwrap();
+            unpack_over(&archive, &dir).unwrap();
+        } else {
+            replace_file(Path::new("/bin/true"), &exe).unwrap();
+        }
+        assert!(old.try_wait().unwrap().is_none());
+        use std::io::Write;
+        old.stdin.take().unwrap().write_all(b"exit 42\n").unwrap();
+        assert_eq!(old.wait().unwrap().code(), Some(42));
+        assert!(
+            Command::new(&exe)
+                .args(["-c", "exit 42"])
+                .status()
+                .unwrap()
+                .success()
+        );
+        fs::remove_dir_all(dir).unwrap();
+    }
+}
+
+#[test]
 fn the_relauncher_waits_for_the_caller_to_exit() {
     let dir = temp("relaunch");
     let marker = dir.join("started");

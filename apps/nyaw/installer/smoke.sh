@@ -94,13 +94,6 @@ case $format in
     fi
     [ ! -e /usr/bin/nyaw ]
     $sudo sh "$scripts/install-package.sh" "$package" "$name" "$sha" "$format"
-    # 同じパッケージを再導入すると、ファイルが置き換わること。何もせずに正常終了すると、更新できたと誤って判断される
-    echo changed | $sudo tee /usr/lib/nyaw/update-info > /dev/null
-    $sudo sh "$scripts/install-package.sh" "$package" "$name" "$sha" "$format"
-    if grep -qx changed /usr/lib/nyaw/update-info; then
-      echo "reinstalling the package did not replace its files" >&2
-      exit 1
-    fi
     # パッケージマネージャーが認識するバージョン。プレリリースは同じ番号の正式版より古いバージョンになる表記とする
     version=${name#nyaw-}
     version=${version%"-$suffix"}
@@ -150,6 +143,33 @@ export HOME=$work/home XDG_RUNTIME_DIR=$work/runtime
 export NYAW_LOG=debug
 install -d -m 700 "$HOME" "$XDG_RUNTIME_DIR"
 printf 'pcm.!default { type null }\nctl.!default { type null }\n' > "$HOME/.asoundrc"
+# 実行中に同じパッケージを再導入し、終了後に通常の起動先からもう一度起動する。
+if [[ $format == deb || $format == rpm || $format == pacman ]]; then
+  echo "== live package update"
+  # shellcheck disable=SC2016
+  xvfb-run -a bash -eu -c '
+    "$1" --novr > "$0/live.log" 2>&1 &
+    pid=$!
+    trap "kill $pid 2>/dev/null || true" EXIT
+    shift
+    for _ in {1..300}; do
+      grep -q "emulator compositing on GPU" "$0/live.log" && break
+      sleep 0.1
+    done
+    grep -q "emulator compositing on GPU" "$0/live.log" || { cat "$0/live.log"; exit 1; }
+    "$@"
+    test -e "/proc/$pid/exe"
+    if [[ /proc/$pid/exe -ef /usr/bin/nyaw ]]; then
+      echo "reinstalling the package did not replace the executable" >&2
+      exit 1
+    fi
+    kill "$pid"
+    wait "$pid" || test "$?" -eq 143
+    trap - EXIT
+  ' "$work" "$nyaw" $sudo sh "$scripts/install-package.sh" "$package" "$name" "$sha" "$format"
+  check_info /usr/lib/nyaw/update-info "${suffix//./\.}"
+fi
+
 # 展開して実行する AppImage では、timeout が親プロセスの終了だけで戻る。nyaw の終了より先に仮想ディスプレイが
 # 閉じると nyaw がパニックするため、出力を cat に渡し、出力先を持つプロセスがすべて終わるまで待つ
 # 引用符の中の変数は、内側の bash が展開する

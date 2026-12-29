@@ -40,6 +40,9 @@ fn main() {
     assert_eq!(fs::read_to_string(dir.join("current")).unwrap(), "2");
     assert!(windows::stage(&exe, setup, 2).is_err());
     assert!(!marker.exists());
+    if args.get(1).is_some_and(|arg| arg == "--defer") {
+        return;
+    }
     windows::restart(
         &root,
         [

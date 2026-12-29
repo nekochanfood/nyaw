@@ -27,4 +27,14 @@ if ($LASTEXITCODE) { throw 'iscc failed' }
 if ($LASTEXITCODE) { throw 'live update failed' }
 for ($i = 0; $i -lt 100 -and !(Test-Path "$work\started"); $i++) { Start-Sleep -Milliseconds 100 }
 if (!(Test-Path "$work\started")) { throw 'relaunch failed' }
-Write-Host "Live update and restart passed in $work"
+# 再起動を選ばずに終了し、通常の起動先から新版を開く。
+$deferred = "$work\deferred"
+New-Item -ItemType Directory -Path $deferred | Out-Null
+Copy-Item "$work\nyaw.exe" $deferred
+& "$deferred\nyaw.exe" "$client\target\installer\nyaw-2026.0.2-setup.exe" --defer
+if ($LASTEXITCODE -or (Test-Path "$deferred\started")) { throw 'deferred update failed' }
+& "$deferred\nyaw.exe" --novr 'argument with spaces' "$deferred\started"
+if ($LASTEXITCODE) { throw 'normal launch failed' }
+for ($i = 0; $i -lt 100 -and !(Test-Path "$deferred\started"); $i++) { Start-Sleep -Milliseconds 100 }
+if (!(Test-Path "$deferred\started")) { throw 'next launch failed' }
+Write-Host "Live update, restart and next launch passed in $work"
