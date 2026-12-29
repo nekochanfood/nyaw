@@ -99,30 +99,52 @@ impl RenderOnce for Emoji {
 
 /// 文章を一つのテキストとして組版し、全角スペースで確保した位置に SVG を重ねる。
 /// GPUI のテキストシェーパーを使用するため、日本語・改行・折り返しも通常の文章と同様に処理される。
+///
+/// 改行の規則（UAX #14）は空白の前での改行を認めないため、絵文字と同じく前で改行できるように、ゼロ幅スペースを前に置く。
+/// 絵文字の前でも改行しない文字（始め括弧など）の後には置かない。
 pub struct EmojiText {
     original: SharedString,
     text: StyledText,
     icons: Vec<(usize, usize)>,
 }
 
+/// 絵文字の場所を確保する、文字の大きさと同じ幅の空白。
+const SPACE: char = '\u{2003}';
+
+/// 後で改行しない文字。
+const OPENING: [char; 14] = [
+    '(', '[', '{', '「', '『', '（', '［', '｛', '〈', '《', '【', '〔', '“', '‘',
+];
+
 pub fn emoji_text(text: impl Into<SharedString>) -> EmojiText {
     let original = text.into();
-    let mut shaped = String::new();
-    let mut icons = Vec::new();
-    for grapheme in original.graphemes(true) {
-        match lookup(grapheme) {
-            Some(index) => {
-                icons.push((shaped.len(), index));
-                shaped.push('\u{2003}');
-            }
-            None => shaped.push_str(grapheme),
-        }
-    }
+    let (shaped, icons) = shape(&original);
     EmojiText {
         original,
         text: StyledText::new(shaped),
         icons,
     }
+}
+
+/// 組版する文字列と、絵文字の位置（その中の [`SPACE`] のバイト位置と、画像の番号）。
+fn shape(original: &str) -> (String, Vec<(usize, usize)>) {
+    let mut shaped = String::new();
+    let mut icons = Vec::new();
+    for grapheme in original.graphemes(true) {
+        match lookup(grapheme) {
+            Some(index) => {
+                if shaped.ends_with(|c: char| !c.is_whitespace() || c == SPACE)
+                    && !shaped.ends_with(OPENING)
+                {
+                    shaped.push('\u{200b}');
+                }
+                icons.push((shaped.len(), index));
+                shaped.push(SPACE);
+            }
+            None => shaped.push_str(grapheme),
+        }
+    }
+    (shaped, icons)
 }
 
 impl Element for EmojiText {
@@ -208,7 +230,7 @@ impl Element for EmojiText {
             if let Some(end) = self
                 .text
                 .layout()
-                .position_for_index(*offset + '\u{2003}'.len_utf8())
+                .position_for_index(*offset + SPACE.len_utf8())
             {
                 let row =
                     (f32::from(end.y - bounds.origin.y) / f32::from(line_height)).round() as usize;
@@ -252,6 +274,19 @@ mod tests {
         }
     }
 
+    /// 絵文字の前では、始め括弧の後と行頭を除いて改行できる。
+    #[test]
+    fn a_line_can_break_before_an_emoji() {
+        let shaped = |text: &str| {
+            let (text, _) = shape(text);
+            text.replace(SPACE, "E").replace('\u{200b}', "|")
+        };
+        assert_eq!(shaped("は😀🐈。"), "は|E|E。");
+        assert_eq!(shaped("a 😀\n😀"), "a E\nE");
+        assert_eq!(shaped("「😀」(🐈)"), "「E」(E)");
+        assert_eq!(shaped("😀"), "E");
+    }
+
     #[test]
     fn mixed_text_preserves_unknown_graphemes_and_newlines() {
         let text = emoji_text("日本語 😀👍🏽👩‍💻🇯🇵1️⃣\nABC e\u{301} ❤\u{fe0e}");
@@ -261,7 +296,7 @@ mod tests {
                 .iter()
                 .map(|(offset, _)| *offset)
                 .collect::<Vec<_>>(),
-            [10, 13, 16, 19, 22]
+            [10, 16, 22, 28, 34]
         );
         assert!(
             emoji_text("plain\ntext e\u{301} ❤\u{fe0e}")
