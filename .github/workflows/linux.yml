@@ -121,7 +121,7 @@ jobs:
       - run: |
           cargo fetch --locked
           # 文字盤とテーマのプラグインを同梱する（apps/nyaw/AGENT.md）
-          cargo nyaw build --release --bundle-plugins="plugins/bundled"
+          cargo nyaw build --release --bundle-plugins="plugins/extras"
       - if: ${{ !inputs.cache-only }}
         run: installer/linux.sh ${{ matrix.formats }}
       # 実行する環境に必要なライブラリと glibc の版をログに残す

@@ -101,7 +101,7 @@ Building from source includes features that public releases do not have yet. The
 To build the same configuration as the Windows release, pass the features to leave out to `cargo nyaw`. Separate several names with `;`, as in `"A;B"`.
 
 ```bash
-cargo nyaw build --release --features-exclude="desktop-ime" --bundle-plugins="plugins/bundled"
+cargo nyaw build --release --features-exclude="desktop-ime" --bundle-plugins="plugins/extras"
 ```
 </Env>
 
@@ -109,7 +109,7 @@ cargo nyaw build --release --features-exclude="desktop-ime" --bundle-plugins="pl
 The Linux release leaves no features out.
 
 ```bash
-cargo nyaw build --release --bundle-plugins="plugins/bundled"
+cargo nyaw build --release --bundle-plugins="plugins/extras"
 ```
 </Env>
 
@@ -120,7 +120,7 @@ Most of the watch faces and themes in public releases come from bundled plugins.
 To bundle the same plugins as public releases:
 
 ```bash
-cargo nyaw run --bundle-plugins="plugins/bundled" -- --novr
+cargo nyaw run --bundle-plugins="plugins/extras" -- --novr
 ```
 
 Without the option, nothing is bundled. The only watch faces are **Numbers** and **Ring**, and the only themes are **Dark**, **Light** and **Midnight**.
@@ -128,7 +128,7 @@ Without the option, nothing is bundled. The only watch faces are **Numbers** and
 A plugin folder can be anywhere on your PC. If you name a folder that contains several plugins, all of them are bundled. Separate several folders with `;`.
 
 ```bash
-cargo nyaw build --release --bundle-plugins="plugins/bundled;/path/to/my-plugin"
+cargo nyaw build --release --bundle-plugins="plugins/extras;/path/to/my-plugin"
 ```
 
 Bundled plugins run without asking the user for permission, so name only plugins you trust.

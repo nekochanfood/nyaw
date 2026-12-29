@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Linux の配布物を作成する。`cargo nyaw build --release --bundle-plugins="plugins/bundled"` の後に実行する（CI は .github/workflows/linux.yml）。
+# Linux の配布物を作成する。`cargo nyaw build --release --bundle-plugins="plugins/extras"` の後に実行する（CI は .github/workflows/linux.yml）。
 # 引数は作成する形式（appimage、tar、deb、rpm、pacman）。省略した場合はすべて作成する。
 # C++17と Vulkan の開発パッケージが必要。必要なコマンドは `curl`、`tar`、`objdump`（`binutils`）と、AppImage の場合は `mksquashfs`（`squashfs-tools`）、
 # zsyncmake（zsync）、readelf。同梱の方針と更新情報は AGENT.md の「Linux の配布」。

@@ -213,10 +213,7 @@ mod tests {
 
     /// 同梱のテーマのプラグインのファイル（何を同梱するビルドでも同じものを検査するよう、ディレクトリーから読む）。
     fn theme_pack() -> Vec<(String, Vec<u8>)> {
-        let dir = concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../../plugins/bundled/theme-pack"
-        );
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/extras/theme");
         kernel::subsystems::os::read_tree(std::path::Path::new(dir), crate::SIZE_LIMIT).unwrap()
     }
 

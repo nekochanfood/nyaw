@@ -54,7 +54,7 @@
 | アナログ | `numbers`（代わりに出すもの） | ナンバー。正立した 1〜12 の数字と、数字に重ならない長さの丸い時針と分針。秒針は分針より少し長く、数字の内側の縁まで伸びる。今の時の数字を載せる丸と、秒針がアクセントカラー。 |
 | デジタル | `ring` | リング。日付と大きな時刻を合わせて上下の中央に置き、縁に沿った輪が秒の分だけ埋まる。輪の埋まった側がアクセントカラー。 |
 
-ほかのデザインは、同梱プラグイン `net.chanfoo.nyaw.extras.watch`（[`apps/nyaw/plugins/bundled/watch-faces`](../../../plugins/bundled/watch-faces)）が Luau で描く。本体には、プラグインを止めても時刻が読めるよう、アナログとデジタルを 1 つずつだけ残す。選んでいないときの既定は、このプラグインのクロノメーター（`WristChoice::default`）である。
+ほかのデザインは、同梱プラグイン `net.chanfoo.nyaw.extras.watch`（[`apps/nyaw/plugins/extras/watch`](../../../plugins/extras/watch)）が Luau で描く。本体には、プラグインを止めても時刻が読めるよう、アナログとデジタルを 1 つずつだけ残す。選んでいないときの既定は、このプラグインのクロノメーター（`WristChoice::default`）である。
 
 | 種類 | 文字盤の ID | 特徴 |
 |---|---|---|
@@ -117,7 +117,7 @@ watch_offset(hand);                   // 既定の装着姿勢
 
 ## 新規デザインの追加手順（デザインを足す）
 
-新しい文字盤は、同梱プラグインに足す。`apps/nyaw/plugins/bundled/watch-faces/init.luau` に `FaceTime` を受け取る関数を書いて `FACES` に並べ、`locales/<言語>.toml` に表示名を足す。AOD（`awake` が 0）では時と分だけを出し、0 から 1 へ移る間に残りの要素を出す。出し方はほかのデザインと重ならないものにする。
+新しい文字盤は、同梱プラグインに足す。`apps/nyaw/plugins/extras/watch/init.luau` に `FaceTime` を受け取る関数を書いて `FACES` に並べ、`locales/<言語>.toml` に表示名を足す。AOD（`awake` が 0）では時と分だけを出し、0 から 1 へ移る間に残りの要素を出す。出し方はほかのデザインと重ならないものにする。
 
 本体に足すのは、プラグインが動かないときにも要る文字盤だけとし、次の手順で足す。
 

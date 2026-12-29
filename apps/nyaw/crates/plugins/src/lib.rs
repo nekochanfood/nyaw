@@ -290,11 +290,11 @@ fn load_bundled(cx: &mut App) {
     apply(bundled(None), cx);
 }
 
-/// テストと検証用: nyaw のリポジトリにある同梱用のプラグイン（`plugins/bundled`）を、すぐに読み込む。ビルドで何を同梱したかには
+/// テストと検証用: nyaw のリポジトリにある同梱用のプラグイン（`plugins/extras`）を、すぐに読み込む。ビルドで何を同梱したかには
 /// よらない。
 pub fn load_extras(cx: &mut App) {
-    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/bundled");
-    for name in ["watch-faces", "theme-pack"] {
+    let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/extras");
+    for name in ["watch", "theme"] {
         load_now(&Path::new(root).join(name), Source::Bundled, cx);
     }
 }

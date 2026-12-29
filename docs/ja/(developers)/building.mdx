@@ -109,7 +109,7 @@ Windows では、ソースからビルドすると配布版に含まれない次
 Windows のリリースと同じ構成でビルドするときは、`cargo nyaw` に、外す機能の名前を渡します。複数あるときは `"A;B"` のように `;` で区切ります。
 
 ```bash
-cargo nyaw build --release --features-exclude="desktop-ime" --bundle-plugins="plugins/bundled"
+cargo nyaw build --release --features-exclude="desktop-ime" --bundle-plugins="plugins/extras"
 ```
 </Env>
 
@@ -117,7 +117,7 @@ cargo nyaw build --release --features-exclude="desktop-ime" --bundle-plugins="pl
 Linux では除外する機能はありません。
 
 ```bash
-cargo nyaw build --release --bundle-plugins="plugins/bundled"
+cargo nyaw build --release --bundle-plugins="plugins/extras"
 ```
 </Env>
 
@@ -128,7 +128,7 @@ cargo nyaw build --release --bundle-plugins="plugins/bundled"
 配布版と同じプラグインを同梱するには、次のように指定します。
 
 ```bash
-cargo nyaw run --bundle-plugins="plugins/bundled" -- --novr
+cargo nyaw run --bundle-plugins="plugins/extras" -- --novr
 ```
 
 指定しないと何も同梱されず、文字盤は「ナンバー」と「リング」、テーマは「ダーク」「ライト」「ミッドナイト」だけになります。
@@ -136,7 +136,7 @@ cargo nyaw run --bundle-plugins="plugins/bundled" -- --novr
 プラグインのフォルダーは、どこにあるものでも指定できます。プラグインを並べたフォルダーを指定すると、中のプラグインをすべて同梱します。複数あるときは `;` で区切ります。
 
 ```bash
-cargo nyaw build --release --bundle-plugins="plugins/bundled;/path/to/my-plugin"
+cargo nyaw build --release --bundle-plugins="plugins/extras;/path/to/my-plugin"
 ```
 
 同梱したプラグインは、利用者に許可を求めずに動きます。信頼できるものだけを指定してください。

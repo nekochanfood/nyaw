@@ -1952,10 +1952,7 @@ fn plugin_watch_faces_draw_the_time(cx: &mut TestAppContext) {
 
 /// 同梱の文字盤のプラグイン（`BUNDLED` はテスト用のものに替わるので、ディレクトリーから読む）。
 fn load_watch_faces(cx: &mut App) {
-    let dir = concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../plugins/bundled/watch-faces"
-    );
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/extras/watch");
     load_now(Path::new(dir), Source::Bundled, cx);
     assert_eq!(list(cx)[0].error, None);
     assert_eq!(faces(cx).len(), 10);

@@ -168,15 +168,15 @@ cargo nyaw build --release --features-exclude="desktop-ime"   # 複数は "A;B;C
 
 #### 同梱するプラグイン
 
-文字盤とテーマのプラグイン（`plugins/bundled`）は、ビルドの引数で指定したときだけ同梱する。指定しないビルドには何も同梱せず、警告を出す。
+文字盤とテーマのプラグイン（`plugins/extras`）は、ビルドの引数で指定したときだけ同梱する。指定しないビルドには何も同梱せず、警告を出す。
 
 ```bash
-cargo nyaw run --bundle-plugins="plugins/bundled" -- --novr
-cargo nyaw build --release --bundle-plugins="plugins/bundled;../../../my-plugins"
+cargo nyaw run --bundle-plugins="plugins/extras" -- --novr
+cargo nyaw build --release --bundle-plugins="plugins/extras;../../../my-plugins"
 ```
 
 - **パス**: プラグインのフォルダー（`plugin.toml` があるもの）か、プラグインを並べたフォルダーを書く。nyaw のリポジトリの外でもよい。
-- **配布物**: Windows は `release.yml` と `windows.yml`、Linux は `linux.yml` が、`plugins/bundled` を指定する。指定を忘れてもビルドは成功するため、`installer/smoke.ps1` と `installer/smoke.sh` で、読み込まれたことを確かめる。同梱するものを増やしたら、この 2 つの確認にも足す。
+- **配布物**: Windows は `release.yml` と `windows.yml`、Linux は `linux.yml` が、`plugins/extras` を指定する。指定を忘れてもビルドは成功するため、`installer/smoke.ps1` と `installer/smoke.sh` で、読み込まれたことを確かめる。同梱するものを増やしたら、この 2 つの確認にも足す。
 - **同梱しないビルド**: 文字盤はナンバーとリング、テーマは本体の 3 つだけになる。設定で同梱プラグインのものを選んでいたら、本体のもので代わりに描く。
 - **テスト**: 同梱用のプラグインを使うテストは、`plugins::load_extras` でフォルダーから読み込む。ビルドの引数によって結果が変わらないようにするためである。
 

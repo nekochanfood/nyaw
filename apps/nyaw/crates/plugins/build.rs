@@ -27,7 +27,7 @@ fn main() {
         Err(env::VarError::NotPresent) => {
             println!(
                 "cargo:warning=no plugins are bundled (extra watch faces and themes are missing); \
-                 to bundle them: cargo nyaw run --bundle-plugins=\"plugins/bundled\""
+                 to bundle them: cargo nyaw run --bundle-plugins=\"plugins/extras\""
             );
             Vec::new()
         }
