@@ -73,6 +73,8 @@ pub struct InputRouting {
     pub error: Option<String>,
     /// 出したキーボードのパネルと、その内容（[`shown_keyboard`] が読む）。
     view: Option<(PanelId, gpui::WeakEntity<KeyboardView>)>,
+    /// OS キーボードのパネルと、それを呼び出しに従わせているか（[`sync_summon`] が最後に送った状態）。
+    follows: Option<(PanelId, bool)>,
 }
 impl gpui::Global for InputRouting {}
 
@@ -255,6 +257,35 @@ pub fn dismiss_keyboard(cx: &mut App) {
     ime::os::closed(cx);
 }
 
+/// ピン留めして出しているパネルがある（しまったものは数えない）。
+fn any_pinned(cx: &App) -> bool {
+    cx.try_global::<panels::PanelControl>().is_some_and(|c| {
+        let mut panels = c.panels.values();
+        panels.any(|p| p.pinned && !p.status.closed && !p.status.hidden)
+    })
+}
+
+/// OS キーボードを、ピン留めしていないパネルと同じく呼び出し（`ui::summon`）に従わせる。呼び出しを終えると隠れ、次の呼び出しで
+/// 戻る。ピン留めしたパネルがある間は従わせず、出し続ける。フレームループが毎フレーム呼び、変わったときだけ送る。
+// ponytail: キーボード自身をピン留めするボタンが無いため、ほかのパネルのピン留めで代用する。ボタンを付けたら、その指定に従わせる。
+pub fn sync_summon(cx: &mut App) {
+    let Some(routing) = cx.try_global::<InputRouting>() else {
+        return;
+    };
+    let session = routing.active;
+    let Some(panel) = session
+        .filter(|s| s.mode == KeyboardMode::Persistent)
+        .and_then(|s| s.panel)
+    else {
+        return;
+    };
+    let follows = !any_pinned(cx);
+    if routing.follows != Some((panel, follows)) {
+        cx.global_mut::<InputRouting>().follows = Some((panel, follows));
+        panels::command(panel, PanelCommand::FollowSummon(follows), cx);
+    }
+}
+
 /// `target` へ入力するキーボードを出す。同じ相手のキーボードが見えていれば何もせず、隠れていれば手元に出し直す。
 pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
     if visible_session(cx).is_some_and(|s| s.target == target && s.mode == mode) {
@@ -288,10 +319,6 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
             session.panel = Some(panel);
         } else {
             panels::command(panel, PanelCommand::Close, cx);
-        }
-        // OS キーボードは、ピン留めしていないパネルと同じく、呼び出し（`ui::summon`）を終えると隠れ、次の呼び出しで戻る。
-        if mode == KeyboardMode::Persistent {
-            panels::command(panel, PanelCommand::FollowSummon(true), cx);
         }
         let keyboard = KeyboardPanel::new(panel, target, mode, kind, width, scale, cx);
         if shown {
@@ -402,6 +429,7 @@ pub fn panel_closed(panel: PanelId, cx: &mut App) {
 /// 呼び出し元が非表示になった場合（ダッシュボードごと非表示にしたドック中の画面等）、nyaw の入力欄のキーボードも閉じる。
 /// キーボードは呼び出し元の子ではないため、自動的には非表示にならない。OS キーボードは閉じず、自分が呼び出しに従って隠れる。
 /// 隠れたら、変換中の文字列を確定して OS 側の部品を解放する（隠れている間に実際のキーボードで打つ字を、横取りしない）。
+/// ピン留めしたパネルがあって出し続けるときは、見えないウィンドウへ入力しないよう、隠れた呼び出し元から切り離す。
 pub fn panel_hidden(panel: PanelId, cx: &mut App) {
     let Some(session) = cx.try_global::<InputRouting>().and_then(|r| r.active) else {
         return;
@@ -412,6 +440,9 @@ pub fn panel_hidden(panel: PanelId, cx: &mut App) {
             ime::finish(cx);
             ime::os::closed(cx);
             redraw_nav_bar(session.target, cx);
+        }
+        KeyboardMode::Persistent if session.target == panel && any_pinned(cx) => {
+            detach_os_keyboard(panel, cx);
         }
         _ => {}
     }
@@ -514,6 +545,28 @@ mod tests {
             panel_closed(9, cx);
             let routing = cx.global::<InputRouting>();
             assert!(routing.active.is_none() && routing.receivers.is_empty());
+        });
+    }
+
+    /// ピン留めしたパネルがある間は呼び出しに従わせず、隠れた呼び出し元から切り離す。
+    #[gpui::test]
+    fn a_pinned_panel_keeps_the_os_keyboard_out(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert!(toggle_os_keyboard(5, cx));
+            let session = cx.global_mut::<InputRouting>().active.as_mut();
+            session.unwrap().panel = Some(9);
+            for pinned in [false, true, false, true] {
+                let ctl = cx.global_mut::<panels::PanelControl>();
+                ctl.panels.entry(3).or_default().pinned = pinned;
+                sync_summon(cx);
+                sync_summon(cx);
+                let ctl = cx.global_mut::<panels::PanelControl>();
+                let commands = &mut ctl.panels.entry(9).or_default().commands;
+                let sent = std::mem::take(commands);
+                assert_eq!(sent, [PanelCommand::FollowSummon(!pinned)]);
+            }
+            panel_hidden(5, cx);
+            assert_eq!(cx.global::<InputRouting>().active.unwrap().target, 9);
         });
     }
 
@@ -826,11 +879,6 @@ mod tests {
             (panel.pose * panel.grab_anchor.unwrap()).position
         };
         let fixed = home(&kernel);
-        // 出したときの操作は、大きさを変える操作と比べない。
-        cx.update(|_, cx| {
-            let control = cx.global_mut::<panels::PanelControl>();
-            control.panels.entry(1).or_default().commands.clear();
-        });
         for (kind, scale) in [
             (KeyboardType::Compact, 1.),
             (KeyboardType::Full, 1.),
@@ -1326,7 +1374,7 @@ mod tests {
         cx.update(|_, cx| {
             assert_eq!(
                 cx.global::<panels::PanelControl>().panels[&1].commands,
-                [PanelCommand::FollowSummon(true), PanelCommand::Close]
+                [PanelCommand::Close]
             );
             assert!(!cx.global::<panels::PanelControl>().panels.contains_key(&0));
             panel_closed(1, cx);
