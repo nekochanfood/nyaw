@@ -22,6 +22,11 @@ use preferences::{Language, Preference};
 const SCREEN: (u32, u32) = (1280, 720);
 /// 開き直し後に撮るフレーム数（25ms 間隔）。
 const FRAMES: usize = 40;
+/// 透けているかを判定するフレームの、前景のピクセル数の下限。
+///
+/// 滑り込みの途中では、文字の一部だけが見える。正しく描画していても、1フレームに25個以下のピクセルが
+/// 透けた色として数えられる（CI の23回の実測）。前景のピクセルが少ないと、この誤差で判定が逆転する。
+const MIN_FOREGROUND: usize = 100;
 
 pub fn main() -> ExitCode {
     if !common::should_run("dashboard_real") {
@@ -280,9 +285,9 @@ fn analyze(frames: &[ui::Frame], fade_frames: &[ui::Frame], colors: (u32, u32, u
             "dashboard_real: frame {i:02} {}x{} ground={n_ground} group={n_group} through_only={n_through_only}",
             f.width, f.height
         );
-        // 滑り込みの始めは、ボタンの上の端（地だけ）が見えて文字はまだ枠の下にある。
-        // 前景が見えないフレームは、透けているかを判断できないので数えない。
-        if n_ground < 800 || n_group + n_through_only < 10 {
+        // 滑り込みの始めは、ボタンの上の端が見えていても、文字の大部分はまだ枠の下にある。
+        // 前景が十分に見えないフレームは、透けているかを判断できないので数えない。
+        if n_ground < 800 || n_group + n_through_only < MIN_FOREGROUND {
             continue;
         }
         checked += 1;
