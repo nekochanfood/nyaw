@@ -1,6 +1,6 @@
 //! アクセシビリティの見た目検証: 文字サイズ倍率と太字化を切り替えながら、設定画面の各カテゴリー・色作成ダイアログ・`wrist` の文字盤
 //! プレビューを実 GPU で描画し、`target/tmp/look-a11y-*.bmp` に書き出す（詳細な見た目は画像を目視確認する）。検査対象は、倍率・太字化で
-//! 文字のインクが増加すること、等幅フォントも崩れないこと、適用対象外の文字（`.text_exact()` の文字盤）が1ピクセルも変化しないこと。
+//! 文字のインクが増加すること、等幅フォントも崩れないこと、適用対象外の文字（`.text_exact()` の文字盤）が変化しないこと。
 
 use std::{cell::RefCell, rc::Rc, time::Duration};
 
@@ -248,10 +248,13 @@ pub fn main() {
     // 複数ウェイトを持つ既定のフォントは、太字化で明確に濃くなる。
     assert!(ink("base", "lines") < ink("bold", "lines"));
     assert!(ink("large", "lines") < ink("large-bold", "lines"));
-    // 文字盤は画像。グローバル設定では1ピクセルも変化しない。
+    // 文字盤は画像。グローバル設定では変化しない。設定が同じでも、薄い扇形を40枚重ねるレーダーは約3%のフレームで丸め誤差が
+    // 変わるため、2段階（2/255）までの差は許容する。文字の大きさや太さの変化は、これより大きな差になる。
     for (state, ..) in STATES {
+        let (now, base) = (frame(state, "faces"), frame("base", "faces"));
+        let mut channels = now.rgba.iter().zip(&base.rgba);
         assert!(
-            frame(state, "faces") == frame("base", "faces"),
+            now.rgba.len() == base.rgba.len() && channels.all(|(a, b)| a.abs_diff(*b) <= 2),
             "{state}: the wrist faces changed"
         );
     }
