@@ -166,7 +166,7 @@ if [[ $format == deb || $format == rpm || $format == pacman ]]; then
     kill "$pid"
     wait "$pid" || test "$?" -eq 143
     trap - EXIT
-  ' "$work" "$nyaw" $sudo sh "$scripts/install-package.sh" "$package" "$name" "$sha" "$format"
+  ' "$work" "$nyaw" ${sudo:+"$sudo"} sh "$scripts/install-package.sh" "$package" "$name" "$sha" "$format"
   check_info /usr/lib/nyaw/update-info "${suffix//./\.}"
 fi
 
