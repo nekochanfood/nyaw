@@ -27,6 +27,7 @@
 
 - **利用者と開発者向けの文書**: ルートの `docs/` に集約し（ウェブサイトが読む）、利用者向けと開発者向けのカテゴリに分ける。執筆の規約と書式は [`docs/GUIDELINES.md`](docs/GUIDELINES.md)、ウェブサイト側の実装構成は [`apps/web/AGENT.md`](apps/web/AGENT.md) の「ドキュメント」の節に記載する。アプリの手順、動作の条件、対応状況、ライセンスを変えたら、対応するページを更新する。
 - **ルートの `README.md`**: ロゴ、アプリを説明する一文、バッジ、ウェブサイトへのリンク、コントリビューター、Star History だけを掲載し、手順や説明は追加しない。
+- **ルートの `CONTRIBUTING.md` と `CODE_OF_CONDUCT.md`**: 開発方針、スコープの判断基準、貢献手順は [`CONTRIBUTING.md`](CONTRIBUTING.md)、コミュニティの行動規範は [`CODE_OF_CONDUCT.md`](CODE_OF_CONDUCT.md) に記載する。
 - **各 `AGENT.md`**: 設計と規約を記載する。ドキュメントには複製せず、リンクで参照する。
 
 ## 共有する資産

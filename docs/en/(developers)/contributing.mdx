@@ -1,19 +1,25 @@
 ---
 title: Contributing
-description: Report bugs, propose features and submit changes for review.
+description: Understand feature scope, report bugs, propose changes and submit pull requests.
 icon: GitPullRequest
 ---
 
-Bug reports, feature proposals, code changes, documentation improvements, and translations are all welcome. Please review the [Code of Conduct](https://github.com/nekochanfood/nyaw/blob/main/CODE_OF_CONDUCT.md) before participating.
+Bug reports, feature proposals, code changes, documentation improvements, and translations are all welcome. Review the [Code of Conduct](https://github.com/nekochanfood/nyaw/blob/main/CODE_OF_CONDUCT.md) and [Contributing guide](https://github.com/nekochanfood/nyaw/blob/main/CONTRIBUTING.md) before participating.
+
+## Project scope and feature policy
+
+nyaw acts as middleware for operating your desktop environment from VR across operating systems, VR runtimes, X11 and Wayland, display managers, and window managers.
+
+To avoid feature creep and software bloat, additions to nyaw itself are judged by whether they are essential to core desktop interaction. Features tailored to specific workflows or external services, or features whose place in core is unclear, should be built as [plugins](/en/docs/plugins/overview) instead.
 
 ## Contribution workflow
 
 <Steps>
   <Step title="Check existing issues or open a new one">
-    For larger changes or new features, discuss the approach on [GitHub Issues](https://github.com/nekochanfood/nyaw/issues) first.
+    Search [GitHub Issues](https://github.com/nekochanfood/nyaw/issues) before starting work. For new features or architectural changes, share your plan and why it belongs in core before writing code.
   </Step>
   <Step title="Implement and verify locally">
-    Use the table below to find the guidelines for the area you plan to change. After making your changes, run the formatting checks, linter and tests. Make sure they all pass.
+    Use the table below to find the guidelines for the area you plan to change. Follow the layered architecture boundaries, then run the formatting checks, linter and tests.
   </Step>
   <Step title="Open a pull request">
     Use Conventional Commits (such as `feat:`, `fix:`, `docs:`) for commit messages and PR titles. A pull request is merged into `main` once CI checks pass and a reviewer approves it.
@@ -26,8 +32,9 @@ Refer to the relevant guide for the part of the monorepo you are working on:
 
 | Area | Guide |
 | --- | --- |
+| Project policy, scope and contribution rules | [`CONTRIBUTING.md`](https://github.com/nekochanfood/nyaw/blob/main/CONTRIBUTING.md) |
 | Monorepo layout and CI | [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) |
-| Desktop / VR app (`apps/nyaw/`) | [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) |
+| Desktop / VR app and layered architecture (`apps/nyaw/`) | [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) |
 | Shared VR foundation (`packages/libpanther/`) | [`packages/libpanther/README.md`](https://github.com/nekochanfood/nyaw/blob/main/packages/libpanther/README.md) |
 | Website (`apps/web/`) | [`apps/web/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/web/AGENT.md) |
 | Documentation (`docs/`) | [`docs/GUIDELINES.md`](https://github.com/nekochanfood/nyaw/blob/main/docs/GUIDELINES.md) |

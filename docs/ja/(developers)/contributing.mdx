@@ -1,19 +1,25 @@
 ---
 title: 貢献
-description: バグ報告や機能提案の方法と、変更を提案してからマージされるまでの流れを説明します。
+description: 機能提案の方針、バグ報告の方法、変更を提案してからマージされるまでの流れを説明します。
 icon: GitPullRequest
 ---
 
-不具合の報告、機能の提案、コードやドキュメント、翻訳の改善に参加できます。参加前に[行動規範](https://github.com/nekochanfood/nyaw/blob/main/CODE_OF_CONDUCT.md)を確認してください。
+不具合の報告、機能の提案、コードやドキュメント、翻訳の改善に参加できます。参加前に[行動規範](https://github.com/nekochanfood/nyaw/blob/main/CODE_OF_CONDUCT.md)と[コントリビューション規約](https://github.com/nekochanfood/nyaw/blob/main/CONTRIBUTING.md)を確認してください。
+
+## 開発と機能追加の方針
+
+nyaw は、普段使っている OS、VR ランタイム、X11 / Wayland、ディスプレイマネージャー、ウィンドウマネージャーを変えずに、VR からデスクトップを操作するためのミドルウェアを目指しています。
+
+機能の肥大化を防ぐため、本体への機能追加は「nyaw 本体にとって必須か」を基準に判断します。特定の用途や外部サービス連携向けの機能、または本体に必須かどうか曖昧な機能は、本体への追加ではなく[プラグイン](/ja/docs/plugins/overview)として開発してください。
 
 ## 貢献の流れ
 
 <Steps>
   <Step title="Issue を確認または作成する">
-    [GitHub Issues](https://github.com/nekochanfood/nyaw/issues) で関連する Issue を探します。新機能や大きな変更は、実装前に方針を共有してください。
+    [GitHub Issues](https://github.com/nekochanfood/nyaw/issues) で関連する Issue を探します。新機能やアーキテクチャに関わる変更は、実装前に方針と「本体に必須である理由」を共有してください。
   </Step>
   <Step title="変更を加えてテストする">
-    下の表で変更箇所に対応するガイドラインを確認します。変更後は整形、静的解析、テストを実行してください。
+    下の表で変更箇所に対応するガイドラインを確認します。レイヤードアーキテクチャの参照方向や各パッケージの規約を守り、整形、静的解析、テストを実行してください。
   </Step>
   <Step title="Pull Request を作成する">
     コミットメッセージと Pull Request（PR）のタイトルは Conventional Commits（例: `feat:`、`fix:`、`docs:`）で記述します。CI の成功とレビュー承認後に `main` へマージされます。
@@ -24,8 +30,9 @@ icon: GitPullRequest
 
 | 対象 | ガイドライン |
 | --- | --- |
+| 開発方針・スコープ基準・貢献規約 | [`CONTRIBUTING.md`](https://github.com/nekochanfood/nyaw/blob/main/CONTRIBUTING.md) |
 | リポジトリ全体の構成・CI | [`AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/AGENT.md) |
-| アプリ本体（`apps/nyaw/`） | [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) |
+| アプリ本体と階層アーキテクチャ（`apps/nyaw/`） | [`apps/nyaw/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/AGENT.md) |
 | VR の基盤（`packages/libpanther/`） | [`packages/libpanther/README.md`](https://github.com/nekochanfood/nyaw/blob/main/packages/libpanther/README.md) |
 | ウェブサイト（`apps/web/`） | [`apps/web/AGENT.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/web/AGENT.md) |
 | ドキュメント（`docs/`） | [`docs/GUIDELINES.md`](https://github.com/nekochanfood/nyaw/blob/main/docs/GUIDELINES.md) |
