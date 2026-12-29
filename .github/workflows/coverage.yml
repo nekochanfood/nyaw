@@ -86,13 +86,7 @@ jobs:
         with:
           toolchain: 1.100.1
           components: llvm-tools-preview
-      # rust-cache はインストール済みの全バージョンをキーに含める。runner の stable を残すと、runner の更新でキーが変わる
-      - run: rustup toolchain uninstall stable
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: ${{ matrix.workspace }}
-          prefix-key: v0-coverage-${{ matrix.name }}
-          save-if: ${{ github.ref == 'refs/heads/main' }}
+      # ビルドはキャッシュしない（合わせて 5GB を超え、容量は課金される。1 日 1 回の計測なので、時間がかかってもよい）
       - name: Install cargo-llvm-cov
         env:
           ARCHIVE: ${{ matrix.archive }}
@@ -121,8 +115,6 @@ jobs:
           env=$(cargo llvm-cov show-env --sh "${deps[@]}")
           eval "$env"
           env | grep -E '^(LLVM_PROFILE_FILE|RUSTC_WRAPPER|(__)?CARGO_LLVM_COV\w*)=' >> "$GITHUB_ENV"
-          # キャッシュから復元した、前の実行の記録を混ぜない
-          cargo llvm-cov clean --profraw-only
       - run: cargo test --locked --workspace --no-fail-fast
       # CI の test ジョブと windows.yml が `#[ignore]` を付けて実行するテストも計測に含める
       # （ケースは ci.yml と揃える。tutorial は計測付きの遅い実行で開始が間に合わず失敗するため除く）

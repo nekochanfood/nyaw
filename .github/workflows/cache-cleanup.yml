@@ -1,8 +1,13 @@
 name: Cache cleanup
 
-# 使われなくなった Actions のキャッシュ（新しい版があるもの、閉じた PR のもの）を毎日削除する。
-# 容量の超過分は課金されるため、保持期間（最後の利用から 7 日）を待たずに消す
+# 使われなくなった Actions のキャッシュ（新しい版があるもの、閉じた PR のもの）を、main で保存した後と毎日削除する。
+# 容量の超過分は課金され、予算を使い切ると保存できなくなるため、保持期間（最後の利用から 7 日）を待たずに消す。
+# 毎日の実行では、容量と、保存できることも確かめる（保存に失敗しても、各ワークフローは警告を出すだけで成功する）
 on:
+  workflow_run:
+    workflows: [nyaw CI, nyaw Release]
+    types: [completed]
+    branches: [main]
   schedule:
     - cron: "11 19 * * *"
   workflow_dispatch:
@@ -35,3 +40,38 @@ jobs:
             # 上限による削除などで先に消えていても、残りを続ける
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/actions/caches/$id" || true
           done
+      # 予算（月 10 ドル）を使い切るのは、月の平均で約 150GB を保存したとき。余裕のあるうちに失敗にして知らせる
+      - name: Check the total size
+        if: github.event_name != 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          MAX_GB: 50
+        run: |
+          set -euo pipefail
+          gb=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/caches?per_page=100" -q '.actions_caches[].size_in_bytes' |
+            awk '{ s += $1 } END { printf "%d", s / 1e9 }')
+          echo "caches: $gb GB"
+          if [ "$gb" -gt "$MAX_GB" ]; then
+            echo "::error::the caches use $gb GB after the cleanup (limit: $MAX_GB GB)"
+            exit 1
+          fi
+      # 小さなキャッシュを保存し、一覧に載ることを確かめる。前回のものは、上の削除が新しい版のあるものとして消す
+      - if: ${{ !cancelled() && github.event_name != 'workflow_run' }}
+        run: date > cache-probe
+      - if: ${{ !cancelled() && github.event_name != 'workflow_run' }}
+        uses: actions/cache/save@v6
+        with:
+          path: cache-probe
+          key: cache-probe-${{ github.run_id }}
+      - name: Check that caches can be saved
+        if: ${{ !cancelled() && github.event_name != 'workflow_run' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for _ in 1 2 3 4 5; do
+            n=$(gh api "repos/$GITHUB_REPOSITORY/actions/caches?key=cache-probe-$GITHUB_RUN_ID" -q .total_count)
+            [ "$n" = 0 ] || exit 0
+            sleep 5
+          done
+          echo "::error::caches cannot be saved; check the Actions budget (https://github.com/settings/billing)"
+          exit 1

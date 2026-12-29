@@ -149,9 +149,8 @@ jobs:
           workspaces: ${{ matrix.workspace }}
           # もう片方のワークスペースのキャッシュを復元しないよう、キーを分ける
           key: ${{ matrix.workspace == 'apps/nyaw' && 'nyaw' || 'libpanther' }}
-          # PR でも保存する（キーが完全一致した場合は保存されないため、依存を変える PR だけが保存する）。
-          # 閉じた PR と古い版のキャッシュは cache-cleanup.yml が削除する
-          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
+          # PR では保存しない（容量は課金される。依存を変える PR は、1 件で 10GB を超えることがある）
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # --locked: Cargo.lock の更新漏れを失敗にする
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
 
@@ -180,7 +179,7 @@ jobs:
         with:
           workspaces: apps/nyaw
           prefix-key: v0-studio
-          save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'pull_request' }}
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       # coverage.yml と同じ版と検証
       - name: Install cargo-llvm-cov
         working-directory: ${{ runner.temp }}
@@ -243,7 +242,7 @@ jobs:
           # キャッシュキーのプレフィックス（不完全なビルド成果物とのキー衝突を防止）
           prefix-key: v1-rust
           # 同じキーを使う描画ジョブは復元だけにし、通常のテストが成功したときに保存する
-          save-if: ${{ matrix.suite != 'gpu' && (github.ref == 'refs/heads/main' || github.event_name == 'pull_request') }}
+          save-if: ${{ matrix.suite != 'gpu' && github.ref == 'refs/heads/main' }}
       # gpui（vendor/gpui）は毎回コンパイルし直すため、最適化せずにビルドの時間を減らす（テストの実行の時間は変わらない）。
       # 手元のビルドは変えないよう、ここで設定を足す。rust-cache のキーを変えないよう、キャッシュの復元の後に置く
       - run: |

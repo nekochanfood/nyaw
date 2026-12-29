@@ -89,6 +89,8 @@ jobs:
             vulkan-loader-devel vulkan-headers binutils cmake curl gcc gcc-c++ git make pkgconf-pkg-config unzip \
             alsa-lib-devel clang-devel fcitx5-devel fontconfig-devel freetype-devel libX11-devel libxkbcommon-devel \
             pipewire-devel
+          # 上の導入で libzstd だけが新しくなると、zstd が動作せず、キャッシュを保存できない
+          dnf upgrade -y zstd
       - name: Install the build dependencies (Arch Linux)
         if: matrix.distro == 'arch'
         working-directory: /
