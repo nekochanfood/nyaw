@@ -219,6 +219,8 @@ impl Shell for Nyaw {
             keyboard::panel_closed(panel, cx);
         } else if after.hidden {
             keyboard::panel_hidden(panel, cx);
+        } else if before.hidden {
+            keyboard::panel_shown(panel, cx);
         }
     }
 

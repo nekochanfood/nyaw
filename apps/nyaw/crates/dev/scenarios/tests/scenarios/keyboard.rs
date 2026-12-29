@@ -143,6 +143,23 @@ fn the_globe_key_switches_between_the_registered_keyboards(cx: &mut gpui::TestAp
     assert!(kit.try_bounds("keyboard-list-0").is_none());
 }
 
+/// OS キーボードは、ピン留めしていないパネルと同じく、呼び出し（ダッシュボードかコンポーズモード）を終えると隠れ、次の呼び出しで
+/// 戻る。
+#[gpui::test]
+fn the_os_keyboard_hides_and_returns_with_the_summon(cx: &mut gpui::TestAppContext) {
+    keyboard::shared().as_ref().unwrap();
+    let mut kit = scenarios::vr(cx, |_, cx| KeyboardTest::new(0, cx));
+    kit.app(|cx| ui::summon(0, true, cx));
+    kit.click("keyboard-os-toggle").step().step();
+    for shown in [false, true] {
+        kit.app(|cx| ui::summon(0, shown, cx));
+        kit.step().step();
+        let status = kit.kernel.status(1);
+        assert_eq!((status.closed, status.hidden), (false, !shown));
+        assert_eq!(kit.app(|cx| ui::keyboard::keyboard_visible(0, cx)), shown);
+    }
+}
+
 /// 選んでいる項目の配列を読み込めなくても、US 配列で打て、地球儀のキーでほかの項目に切り替えられる。
 #[gpui::test]
 fn a_keyboard_that_cannot_load_leaves_the_globe_key(cx: &mut gpui::TestAppContext) {

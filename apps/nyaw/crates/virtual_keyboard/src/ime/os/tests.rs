@@ -505,6 +505,22 @@ fn the_close_button_disconnects(cx: &mut TestAppContext) {
     assert_eq!(requests(cx), [Output::Disconnect]);
 }
 
+/// キーボードが隠れている間は OS の入力欄との接続を切り、また出たらつなぎ直す。
+#[gpui::test]
+fn hiding_the_keyboard_disconnects_until_it_returns(cx: &mut TestAppContext) {
+    open(cx);
+    requests(cx);
+    cx.update(|cx| {
+        let routing = cx.default_global::<crate::InputRouting>();
+        routing.active.as_mut().unwrap().panel = Some(7);
+        crate::panel_hidden(7, cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(requests(cx), [Output::Disconnect]);
+    cx.update(|cx| crate::panel_shown(7, cx));
+    assert_eq!(requests(cx), [Output::Check, Output::Connect]);
+}
+
 /// 選ぶまでは、調べるだけでつながない。OS の設定に合わせている間は、キーのまま送る。
 #[gpui::test]
 fn nothing_is_connected_until_chosen(cx: &mut TestAppContext) {

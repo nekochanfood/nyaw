@@ -76,6 +76,19 @@ pub struct InputRouting {
 }
 impl gpui::Global for InputRouting {}
 
+/// `panel` が隠れている（呼び出しを終えた、フォーカスモードに入ったなど）。
+fn hidden(panel: PanelId, cx: &App) -> bool {
+    cx.try_global::<panels::PanelControl>()
+        .and_then(|c| c.panels.get(&panel))
+        .is_some_and(|p| p.status.hidden)
+}
+
+/// 出しているキーボード。隠れていれば `None`。
+fn visible_session(cx: &App) -> Option<Session> {
+    let session = cx.try_global::<InputRouting>()?.active?;
+    (!session.panel.is_some_and(|p| hidden(p, cx))).then_some(session)
+}
+
 /// OS のフォアグラウンドアプリのキーボード状態。フレームループがカーネル（[`kernel::Kernel::os_keyboard`]）から転記する。
 /// 初回呼び出し時にカーネルに監視を開始させる（それまでは既定値）。
 pub fn system_keyboard(cx: &mut App) -> Settings {
@@ -86,9 +99,7 @@ pub fn system_keyboard(cx: &mut App) -> Settings {
 
 /// OS キーボードで押している修飾キーを、その入力先のミラーリングのクリックに付ける（[`panels::PanelControl::click_modifiers`]）。
 pub fn sync_click_modifiers(cx: &mut App) {
-    let target = cx
-        .try_global::<InputRouting>()
-        .and_then(|r| r.active)
+    let target = visible_session(cx)
         .filter(|s| s.mode == KeyboardMode::Persistent)
         .map(|s| s.target);
     let keys = target
@@ -181,6 +192,17 @@ pub fn hand_over_os_keyboard(from: PanelId, to: PanelId, cx: &mut App) -> bool {
     true
 }
 
+/// `panel` 向けの OS キーボードを、閉じずに `panel` から切り離す（切り離したら `true`）。以後はキーボード自身のパネルから
+/// 送信する。何もミラーリングしていないパネルなので、特定のウィンドウを前面化せず、OS のフォアグラウンドアプリに届く。
+pub fn detach_os_keyboard(panel: PanelId, cx: &mut App) -> bool {
+    let keyboard = cx
+        .try_global::<InputRouting>()
+        .and_then(|r| r.active)
+        .filter(|s| s.target == panel)
+        .and_then(|s| s.panel);
+    keyboard.is_some_and(|keyboard| hand_over_os_keyboard(panel, keyboard, cx))
+}
+
 /// `panel` への入力をカーネル経由で OS のフォアグラウンドアプリへ送信する（[`PanelCommand::TypeToOs`]）。nyaw のキーボードを
 /// 選んでいれば、変換してから入力欄へ出す（[`ime::os`]）。
 fn register_os_input(panel: PanelId, cx: &mut App) {
@@ -233,12 +255,9 @@ pub fn dismiss_keyboard(cx: &mut App) {
     ime::os::closed(cx);
 }
 
+/// `target` へ入力するキーボードを出す。同じ相手のキーボードが見えていれば何もせず、隠れていれば手元に出し直す。
 pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
-    if cx
-        .default_global::<InputRouting>()
-        .active
-        .is_some_and(|s| s.target == target && s.mode == mode)
-    {
+    if visible_session(cx).is_some_and(|s| s.target == target && s.mode == mode) {
         return;
     }
     dismiss_keyboard(cx);
@@ -270,6 +289,10 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
         } else {
             panels::command(panel, PanelCommand::Close, cx);
         }
+        // OS キーボードは、ピン留めしていないパネルと同じく、呼び出し（`ui::summon`）を終えると隠れ、次の呼び出しで戻る。
+        if mode == KeyboardMode::Persistent {
+            panels::command(panel, PanelCommand::FollowSummon(true), cx);
+        }
         let keyboard = KeyboardPanel::new(panel, target, mode, kind, width, scale, cx);
         if shown {
             cx.default_global::<InputRouting>().view = Some((panel, keyboard.keyboard.downgrade()));
@@ -292,10 +315,7 @@ pub fn show_keyboard(target: PanelId, mode: KeyboardMode, cx: &mut App) {
 
 /// デスクトップパネルのトグルボタンから呼び出す。フォーカスが移動しても常駐する。
 pub fn toggle_keyboard(target: PanelId, cx: &mut App) -> bool {
-    if cx
-        .default_global::<InputRouting>()
-        .active
-        .is_some_and(|s| s.target == target && s.mode == KeyboardMode::Persistent)
+    if visible_session(cx).is_some_and(|s| s.target == target && s.mode == KeyboardMode::Persistent)
     {
         dismiss_keyboard(cx);
         false
@@ -306,9 +326,7 @@ pub fn toggle_keyboard(target: PanelId, cx: &mut App) -> bool {
 }
 
 pub fn keyboard_visible(target: PanelId, cx: &App) -> bool {
-    cx.try_global::<InputRouting>()
-        .and_then(|r| r.active)
-        .is_some_and(|s| s.target == target)
+    visible_session(cx).is_some_and(|s| s.target == target)
 }
 
 /// 出しているキーボードが読み込み終えた配列（[`Keyboard`]）を `read` で読む。キーボードを出していない間と、
@@ -376,20 +394,37 @@ pub fn panel_closed(panel: PanelId, cx: &mut App) {
         redraw_nav_bar(session.target, cx);
         // キーボードの閉じるボタンは `dismiss_keyboard` を通らないので、ここでも OS 側の部品を放す。
         ime::os::closed(cx);
-    } else if routing.active.is_some_and(|s| s.target == panel) {
+    } else if routing.active.is_some_and(|s| s.target == panel) && !detach_os_keyboard(panel, cx) {
         dismiss_keyboard(cx);
     }
 }
 
-/// 呼び出し元が非表示になった場合（ダッシュボードごと非表示にしたドック中の画面等）、そのキーボードも閉じる。
-/// キーボードは呼び出し元の子ではないため、自動的には非表示にならない。
+/// 呼び出し元が非表示になった場合（ダッシュボードごと非表示にしたドック中の画面等）、nyaw の入力欄のキーボードも閉じる。
+/// キーボードは呼び出し元の子ではないため、自動的には非表示にならない。OS キーボードは閉じず、自分が呼び出しに従って隠れる。
+/// 隠れたら、変換中の文字列を確定して OS 側の部品を解放する（隠れている間に実際のキーボードで打つ字を、横取りしない）。
 pub fn panel_hidden(panel: PanelId, cx: &mut App) {
-    if cx
-        .try_global::<InputRouting>()
-        .and_then(|r| r.active)
-        .is_some_and(|s| s.target == panel)
+    let Some(session) = cx.try_global::<InputRouting>().and_then(|r| r.active) else {
+        return;
+    };
+    match session.mode {
+        KeyboardMode::Transient if session.target == panel => dismiss_keyboard(cx),
+        KeyboardMode::Persistent if session.panel == Some(panel) => {
+            ime::finish(cx);
+            ime::os::closed(cx);
+            redraw_nav_bar(session.target, cx);
+        }
+        _ => {}
+    }
+}
+
+/// 隠れていたパネルがまた出た。OS キーボードなら、[`panel_hidden`] で解放した OS 側の部品につなぎ直す。
+pub fn panel_shown(panel: PanelId, cx: &mut App) {
+    if let Some(session) = cx.try_global::<InputRouting>().and_then(|r| r.active)
+        && session.panel == Some(panel)
+        && session.mode == KeyboardMode::Persistent
     {
-        dismiss_keyboard(cx);
+        ime::os::opened(cx);
+        redraw_nav_bar(session.target, cx);
     }
 }
 
@@ -435,15 +470,15 @@ mod tests {
     use kernel::Vec2;
     use std::cell::RefCell;
 
-    /// 呼び出し元が閉じても隠れても、キーボードは閉じる（子ではないので自分では消えない）。
+    /// 呼び出し元が閉じても隠れても、nyaw の入力欄のキーボードは閉じる（子ではないので自分では消えない）。
     #[gpui::test]
-    fn closing_or_hiding_the_caller_closes_its_keyboard(cx: &mut TestAppContext) {
+    fn closing_or_hiding_the_caller_closes_the_field_keyboard(cx: &mut TestAppContext) {
         cx.update(|cx| {
             for gone in [panel_closed, panel_hidden] {
                 cx.default_global::<InputRouting>().active = Some(Session {
                     target: 5,
                     panel: Some(9),
-                    mode: KeyboardMode::Persistent,
+                    mode: KeyboardMode::Transient,
                     generation: 1,
                 });
                 gone(5, cx);
@@ -452,6 +487,54 @@ mod tests {
                 let commands = &mut ctl.panels.get_mut(&9).unwrap().commands;
                 assert_eq!(std::mem::take(commands), [PanelCommand::Close]);
             }
+        });
+    }
+
+    /// OS キーボードは、呼び出し元が隠れても閉じても残る。隠れただけなら送信先を変えず、閉じたらキーボード自身のパネルから
+    /// 送信する。
+    #[gpui::test]
+    fn the_os_keyboard_outlives_its_caller(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert!(toggle_os_keyboard(5, cx));
+            let session = cx.global_mut::<InputRouting>().active.as_mut();
+            session.unwrap().panel = Some(9);
+            panel_hidden(5, cx);
+            assert_eq!(cx.global::<InputRouting>().active.unwrap().target, 5);
+            panel_closed(5, cx);
+            assert_eq!(cx.global::<InputRouting>().active.unwrap().target, 9);
+            send_key(9, input("a"), cx);
+        });
+        cx.update(|cx| {
+            assert_eq!(cx.global::<InputRouting>().error, None);
+            let commands = &cx.global::<panels::PanelControl>().panels[&9].commands;
+            assert!(
+                matches!(commands[..], [PanelCommand::TypeToOs { .. }]),
+                "{commands:?}"
+            );
+            panel_closed(9, cx);
+            let routing = cx.global::<InputRouting>();
+            assert!(routing.active.is_none() && routing.receivers.is_empty());
+        });
+    }
+
+    /// 隠れている OS キーボードは、閉じていなくても出ているとはみなさない。トグルを押すと、閉じずに出し直す。
+    #[gpui::test]
+    fn toggling_a_hidden_os_keyboard_brings_up_a_new_one(cx: &mut TestAppContext) {
+        cx.update(|cx| {
+            assert!(toggle_os_keyboard(5, cx));
+            let session = cx.global_mut::<InputRouting>().active.as_mut();
+            session.unwrap().panel = Some(9);
+            assert!(keyboard_visible(5, cx));
+            let ctl = cx.global_mut::<panels::PanelControl>();
+            ctl.panels.entry(9).or_default().status.hidden = true;
+            panel_hidden(9, cx);
+            assert!(!keyboard_visible(5, cx));
+            assert!(cx.global::<InputRouting>().active.is_some());
+            assert!(toggle_os_keyboard(5, cx));
+            assert!(keyboard_visible(5, cx));
+            let ctl = cx.global::<panels::PanelControl>();
+            assert_eq!(ctl.spawns.len(), 2);
+            assert_eq!(ctl.panels[&9].commands, [PanelCommand::Close]);
         });
     }
 
@@ -743,6 +826,11 @@ mod tests {
             (panel.pose * panel.grab_anchor.unwrap()).position
         };
         let fixed = home(&kernel);
+        // 出したときの操作は、大きさを変える操作と比べない。
+        cx.update(|_, cx| {
+            let control = cx.global_mut::<panels::PanelControl>();
+            control.panels.entry(1).or_default().commands.clear();
+        });
         for (kind, scale) in [
             (KeyboardType::Compact, 1.),
             (KeyboardType::Full, 1.),
@@ -1238,7 +1326,7 @@ mod tests {
         cx.update(|_, cx| {
             assert_eq!(
                 cx.global::<panels::PanelControl>().panels[&1].commands,
-                [PanelCommand::Close]
+                [PanelCommand::FollowSummon(true), PanelCommand::Close]
             );
             assert!(!cx.global::<panels::PanelControl>().panels.contains_key(&0));
             panel_closed(1, cx);

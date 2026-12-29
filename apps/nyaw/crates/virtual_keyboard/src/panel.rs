@@ -240,11 +240,14 @@ impl Render for KeyboardPanel {
         // 種類か幅（右端の伸ばし）か設定の大きさか候補欄が変わったら、キーがちょうど収まる解像度にパネルを変える。種類か
         // 設定の大きさが変わったときは、その標準の大きさにも戻す。幅（OS の配列が変わって右端の伸ばしが変わった）や
         // 候補欄（変換するキーボードを足した、外した）だけなら、手で変えた大きさ（1 px あたりの長さ）を残す。
-        // ホームポジションは空間で動かさない（打っている手の下からキーが逃げない）。
+        // ホームポジションは空間で動かさない（打っている手の下からキーが逃げない）。隠れている間は変えず、また出たときに
+        // 合わせる（隠れたときの姿勢で戻るので、途中で変えるとホームポジションがずれる）。
         let (kind, scale) = (keyboard_kind(cx), preferences::get(cx).keyboard_scale);
         let width = self.keyboard.read(cx).width_for(kind, cx);
         let above = candidate_space(self.mode, cx);
-        if (kind, width, scale, above) != (self.kind, self.width, self.scale, self.above) {
+        if !super::hidden(panel, cx)
+            && (kind, width, scale, above) != (self.kind, self.width, self.scale, self.above)
+        {
             let standard = (kind, scale) != (self.kind, self.scale);
             let to = panel_resolution(kind, width, above);
             (self.kind, self.width, self.scale, self.above) = (kind, width, scale, above);

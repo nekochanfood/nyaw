@@ -564,14 +564,8 @@ impl Dashboard {
             return;
         };
         stream.stashed = true;
-        // 非表示のミラーリングには入力できないため、そのミラーリング向けのキーボードも解除する。
-        if cx
-            .try_global::<ui::keyboard::InputRouting>()
-            .and_then(|r| r.active)
-            .is_some_and(|s| s.target == id)
-        {
-            ui::keyboard::dismiss_keyboard(cx);
-        }
+        // OS キーボードは残し、しまったウィンドウを前面化して入力しないよう、このミラーリングから切り離す。
+        ui::keyboard::detach_os_keyboard(id, cx);
         // 先に非表示にしてから取り外す（表示したまま取り外すと、離脱アニメーションが見えてしまう）。
         commands(id, [PanelCommand::Hide(true)], cx);
         ui::undock(id, cx);
@@ -591,7 +585,7 @@ impl Dashboard {
         }
         let previous = ui::docked(cx);
         let docked = previous == Some(id);
-        // ミラーリング間の切り替え時は、表示中の OS キーボードをクローズせず次のミラーリングに引き渡す（非表示化するミラーリングと一緒に解除しない）。
+        // ミラーリング間の切り替え時は、表示中の OS キーボードを次のミラーリングに引き渡す（しまうときに切り離される前に行う）。
         if !docked
             && let Some(previous) = previous
             && [previous, id]

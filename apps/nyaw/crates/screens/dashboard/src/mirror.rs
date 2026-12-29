@@ -520,7 +520,7 @@ pub(crate) fn source_of(panel: PanelId, cx: &App) -> Option<Source> {
 }
 
 /// ミラーリングパネル `panel` を閉じる（別のパネルが同じ取得元を表示するため）。閉じたのが反映される前でも、その取得元を表示している
-/// パネルとして扱わないよう、すぐに一覧から外す。そのパネル向けの OS キーボードも解除する。
+/// パネルとして扱わないよう、すぐに一覧から外す。
 pub(crate) fn close_mirror(panel: PanelId, cx: &mut App) {
     if let Some(mirrors) = cx.try_global::<Mirrors>()
         && mirrors.0.iter().any(|(_, id, _)| *id == panel)
@@ -536,13 +536,6 @@ pub(crate) fn close_mirror(panel: PanelId, cx: &mut App) {
         cx.global_mut::<MirrorViews>().0.remove(&panel);
     }
     forget_expected(panel, cx);
-    if cx
-        .try_global::<ui::keyboard::InputRouting>()
-        .and_then(|r| r.active)
-        .is_some_and(|s| s.target == panel)
-    {
-        ui::keyboard::dismiss_keyboard(cx);
-    }
     commands(panel, [PanelCommand::Close], cx);
 }
 
