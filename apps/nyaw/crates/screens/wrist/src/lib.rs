@@ -119,6 +119,8 @@ pub struct Wrist {
     awake: Transition,
     /// 今の移り変わりを、通常の表示から始めたか（[`face::Awake::leaving`]）。
     leaving: bool,
+    /// 最後に描いた時刻。AOD へ戻る間は、この時刻のまま描く。
+    drawn: chrono::DateTime<chrono::Local>,
     /// 最後に時刻で再描画した時の、0時からの分。AOD では、これが変わるまで再描画しない。
     minute: u32,
     /// 出している画面（[`ui::WristScreen::id`]）。文字盤なら `None`。
@@ -182,6 +184,7 @@ impl Wrist {
             grabbed: false,
             awake: Transition::rest(0.0),
             leaving: false,
+            drawn: i18n::now(),
             minute: u32::MAX,
             screen: None,
             leave: None,
@@ -286,8 +289,12 @@ fn off_hand(cx: &gpui::App) -> Hand {
 
 impl Render for Wrist {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let now = i18n::now();
         let (awake, moving) = self.awake.at(drive::now());
+        // AOD へ戻る間は時刻を止める。途中で秒が進むと、縮んでいくリングや秒針が一瞬先へ動く。移り終えたら、今の時刻で再描画する。
+        if !moving || self.awake.target() != 0.0 {
+            self.drawn = i18n::now();
+        }
+        let now = self.drawn;
         if moving {
             drive::keep_drawing(window, cx);
         }
@@ -634,6 +641,29 @@ mod tests {
             set(|_| {}, cx);
             drive::advance(half(SLEEP) * 2);
         }
+    }
+
+    /// AOD へ戻る間は、最後に描いた時刻のまま描き、移り終えたら今の時刻に追い付く。
+    #[gpui::test]
+    fn the_time_stands_still_while_fading_to_aod(cx: &mut TestAppContext) {
+        let (view, cx) = cx.add_window_view(|_, cx| wrist(cx));
+        cx.update(|_, cx| cx.set_global(design::Motion::default()));
+        drive::hold();
+        let past = i18n::now() - chrono::TimeDelta::seconds(90);
+        view.update(cx, |w, _| {
+            w.awake = Transition::rest(1.0);
+            w.drawn = past;
+            w.awake.go(0.0, SLEEP, drive::now(), true);
+        });
+        let mut drawn_after = |step| {
+            drive::advance(step);
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            view.read_with(cx, |w, _| w.drawn)
+        };
+        let half = Duration::from_millis(SLEEP.duration_ms() / 2);
+        assert_eq!(drawn_after(half), past, "戻る途中は時刻が進まない");
+        assert!(drawn_after(half * 2) > past, "移り終えたら今の時刻");
     }
 
     /// AOD の間は分が変わったときだけ再描画する（通常の表示は毎秒）。
