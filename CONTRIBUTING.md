@@ -81,12 +81,12 @@ Subsystems (vr / desktop / os など) ← overlay ← kernel ← panels ← ui �
 
 ## 5. ドキュメント・コメント・国際化（i18n）の規律
 
-### 正本の単一化（Single Source of Truth）
+### 一元管理と複製の禁止（Single Source of Truth）
 
-情報の重複と乖離を防ぐため、資産と文書の正本を1箇所に定め、他の場所へ複製せず参照またはビルド時生成で扱います。
+情報の重複と食い違いを防ぐため、共有資産や規約文書は管理場所を1箇所に絞り、他の場所へ複製せず参照またはビルド時生成で扱います。
 
-- **共有資産**: ロゴとアイコンは `assets/`、デザイントークン・フォント・アニメーション時間は `apps/nyaw/crates/design/` を正本とします。
-- **開発ガイドと規約文書**: リポジトリ全体の方針は本ファイル（`CONTRIBUTING.md`）、各パッケージの構成と手順はそれぞれの `README.md`、ドキュメントと翻訳の規約は [`docs/GUIDELINES.md`](docs/GUIDELINES.md)・[`locales/GUIDELINES.md`](locales/GUIDELINES.md) を正本とし、内容を複製せずリンクで参照します（なお、各ディレクトリの `AGENT.md` は AI エージェントおよび自動レビュー向けの内部仕様メモです）。
+- **共有資産**: ロゴとアイコンは `assets/`、デザイントークン・フォント・アニメーション時間は `apps/nyaw/crates/design/` の1箇所で管理します。
+- **開発ガイドと規約文書**: リポジトリ全体の方針は本ファイル（`CONTRIBUTING.md`）、各パッケージの構成と手順はそれぞれの `README.md`、ドキュメントと翻訳の規約は [`docs/GUIDELINES.md`](docs/GUIDELINES.md)・[`locales/GUIDELINES.md`](locales/GUIDELINES.md) にまとめ、内容を他のファイルへ複製せずリンクで参照します（なお、各ディレクトリの `AGENT.md` は AI エージェントおよび自動レビュー向けの内部仕様メモです）。
 
 ### コード内コメント
 
