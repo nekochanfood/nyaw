@@ -252,6 +252,8 @@ steps = [
   { panel = { role = "wrist", out = "features/wrist-radar-{theme}.webp", size = 256 } },
   { set = { wrist_design = "antique", clock = "10:09:36" } },
   { panel = { role = "wrist", out = "features/wrist-antique-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "numbers", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-numbers-{theme}.webp", size = 256 } },
   { set = { wrist_design = "zoom", clock = "10:09:36" } },
   { panel = { role = "wrist", out = "features/wrist-zoom-{theme}.webp", size = 256 } },
   { set = { wrist_design = "edge", clock = "10:09:36" } },
@@ -262,6 +264,8 @@ steps = [
   { panel = { role = "wrist", out = "features/wrist-sky-{theme}.webp", size = 256 } },
   { set = { wrist_design = "terminal", clock = "10:09:36" } },
   { panel = { role = "wrist", out = "features/wrist-terminal-{theme}.webp", size = 256 } },
+  { set = { wrist_design = "ring", clock = "10:09:36" } },
+  { panel = { role = "wrist", out = "features/wrist-ring-{theme}.webp", size = 256 } },
 ]
 
 # 仮想キーボード: ナビゲーションバーのキーボードのボタンで出す。キーボードのパネルだけを撮る。種類ごとに 1 枚と、ボタンを押した後のナビゲーションバー

@@ -15,10 +15,10 @@ const STAGES: [f32; 5] = [0.0, 0.25, 0.5, 0.75, 1.0];
 /// 文字盤の直径と間隔。
 const D: f32 = 160.0;
 const GAP: f32 = 8.0;
-/// 1行に並べるデザインの数、デザインの数（組み込みの10個と、例のプラグインの文字盤）、時刻を変えた文字盤も含めた行の数。
+/// 1行に並べるデザインの数、デザインの数（組み込みの12個と、例のプラグインの文字盤）、時刻を変えた文字盤も含めた行の数。
 const ACROSS: usize = 2;
-const FACES: usize = 12;
-const ROWS: usize = 7;
+const FACES: usize = 14;
+const ROWS: usize = 8;
 const PX: (u32, u32) = (
     ((ACROSS * STAGES.len()) as f32 * (D + GAP) + GAP) as u32,
     ((ROWS + 2) as f32 * (D + GAP) + GAP) as u32,

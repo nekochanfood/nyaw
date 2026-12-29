@@ -144,11 +144,13 @@ orbit = "オービット"
 2024 = "2024"
 radar = "レーダー"
 antique = "アンティーク"
+numbers = "ナンバー"
 zoom = "ズーム"
 edge = "エッジ"
 tape = "テープ"
 sky = "スカイ"
 terminal = "ターミナル"
+ring = "リング"
 
 [keyboard]
 target = "入力先: パネル{panel}"

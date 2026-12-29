@@ -10,6 +10,7 @@
 mod analog;
 mod antique;
 mod edge;
+mod ring;
 mod sky;
 mod tape;
 mod terminal;
@@ -54,11 +55,13 @@ fn dial(design: WristDesign, f: &Face) -> Div {
         WristDesign::Y2024 => analog::y2024(f),
         WristDesign::Radar => analog::radar(f),
         WristDesign::Antique => antique::antique(f),
+        WristDesign::Numbers => analog::numbers(f),
         WristDesign::Zoom => zoom::zoom(f),
         WristDesign::Edge => edge::edge(f),
         WristDesign::Tape => tape::tape(f),
         WristDesign::Sky => sky::sky(f),
         WristDesign::Terminal => terminal::terminal(f),
+        WristDesign::Ring => ring::ring(f),
     };
     face.debug_selector(move || format!("dial-{}", design.key()))
 }

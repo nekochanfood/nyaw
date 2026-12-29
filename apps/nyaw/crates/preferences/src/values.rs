@@ -154,14 +154,14 @@ macro_rules! wrist_designs {
 }
 
 wrist_designs! {
-    Analog = "analog" { Chronometer = "chronometer", Orbit = "orbit", Y2024 = "2024", Radar = "radar", Antique = "antique" }
-    Digital = "digital" { Zoom = "zoom", Edge = "edge", Tape = "tape", Sky = "sky", Terminal = "terminal" }
+    Analog = "analog" { Chronometer = "chronometer", Orbit = "orbit", Y2024 = "2024", Radar = "radar", Antique = "antique", Numbers = "numbers" }
+    Digital = "digital" { Zoom = "zoom", Edge = "edge", Tape = "tape", Sky = "sky", Terminal = "terminal", Ring = "ring" }
 }
 
 /// 以前のバージョンにあった組み込みのデザインのキー。設定ファイルに残っていたら既定のデザインとして読む（エラーにすると、同じ
 /// `[wrist]` の表にある位置と大きさまで既定に戻ってしまう）。
-const REMOVED_DESIGNS: [&str; 8] = [
-    "dots", "ring", "gauge", "lcd", "flip", "minimal", "dress", "railway",
+const REMOVED_DESIGNS: [&str; 7] = [
+    "dots", "gauge", "lcd", "flip", "minimal", "dress", "railway",
 ];
 
 impl Default for WristDesign {
