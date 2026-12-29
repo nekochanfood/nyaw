@@ -489,9 +489,9 @@
     "ja": { "use": "削除する", "partOfSpeech": "Verb" }
   },
   {
-    "note": "アプリやウィンドウをいったん終了して、もう一度起動すること。「しまう」と同じく和語にする",
+    "note": "アプリやウィンドウをいったん終了して、もう一度起動すること",
     "en": { "use": "Restart", "avoid": ["\\brelaunch"], "partOfSpeech": "Verb" },
-    "ja": { "use": "起動し直す", "avoid": ["再起動"], "partOfSpeech": "Verb" }
+    "ja": { "use": "再起動する", "avoid": ["起動し直"], "partOfSpeech": "Verb" }
   },
   {
     "note": "mirroring.restore でミラーリング対象のウィンドウを再び表示する",
@@ -569,7 +569,7 @@
     "ja": { "use": "完了", "partOfSpeech": "Noun" }
   },
   {
-    "note": "SteamVR などの起動に合わせて nyaw を起動する機能。更新後に起動し直す動作と区別する",
+    "note": "SteamVR などの起動に合わせて nyaw を起動する機能。更新後に再起動する動作と区別する",
     "en": { "use": "Automatic launch", "avoid": ["\\bauto[- ]launch\\b"], "partOfSpeech": "Noun" },
     "ja": { "use": "自動起動", "avoid": ["自動立ち上げ"], "partOfSpeech": "Noun" }
   },
