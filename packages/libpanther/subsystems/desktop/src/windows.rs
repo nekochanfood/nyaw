@@ -854,7 +854,7 @@ impl Grab {
         // 既定では OS がリフレッシュレートより粗くフレームを間引く。毎 VSync でフレームを生成させ、FPS 上限はワーカー側で制御する
         // （上限間隔を指定すると VSync の倍数に切り上げられ、143Hz モニターで 60fps を指定すると 48fps になる）。
         // Windows 11 24H2 より前にはこの API が存在しないため、失敗時は既定動作のまま続行する
-        let _ = session.SetMinUpdateInterval(TimeSpan { Duration: 10_000 });
+        let _ = session.SetMinUpdateInterval(TimeSpan { duration: 10_000 });
         // カーソルはキャプチャー映像に含めず、上位レイヤーがポインターとして描画する（Windows 10 2004より前ではこの設定は無効）
         let _ = session.SetIsCursorCaptureEnabled(false);
         session.StartCapture()?;
@@ -1329,7 +1329,7 @@ fn captured_at(time: TimeSpan) -> Instant {
         let _ = QueryPerformanceFrequency(&mut frequency);
     }
     let now = (now as i128 * 10_000_000 / frequency.max(1) as i128) as i64;
-    let age = Duration::from_nanos(now.saturating_sub(time.Duration).max(0) as u64 * 100);
+    let age = Duration::from_nanos(now.saturating_sub(time.duration).max(0) as u64 * 100);
     Instant::now().checked_sub(age).unwrap_or_else(Instant::now)
 }
 

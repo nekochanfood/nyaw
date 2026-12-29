@@ -1500,7 +1500,7 @@ dependencies = [
  "wayland-protocols-wlr",
  "wayland-server",
  "windows 0.101.0",
- "windows-core 0.62.2",
+ "windows-core 0.101.0",
  "wl-clipboard-rs",
  "wm",
  "x11rb 0.14.0",
@@ -2269,7 +2269,7 @@ dependencies = [
  "log",
  "presser",
  "thiserror 2.0.21",
- "windows 0.61.3",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -3862,7 +3862,7 @@ dependencies = [
  "os",
  "roxmltree 0.21.3",
  "windows 0.101.0",
- "windows-core 0.62.2",
+ "windows-core 0.101.0",
  "zbus 5.19.1",
 ]
 

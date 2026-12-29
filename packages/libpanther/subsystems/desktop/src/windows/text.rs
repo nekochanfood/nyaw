@@ -129,7 +129,9 @@ unsafe fn text_selection(
                 let mut rects = Vec::new();
                 for i in 0..ranges.Length().ok()? {
                     let range = ranges.GetElement(i).ok()?;
-                    text.push_str(&range.GetText(max_chars as i32).ok()?.to_string());
+                    text.push_str(&String::from_utf16_lossy(
+                        &range.GetText(max_chars as i32).ok()?,
+                    ));
                     rects.extend(range_rects(uia, &range));
                 }
                 let pressed = rects.iter().any(|r| {
@@ -190,7 +192,7 @@ unsafe fn link_at(uia: &IUIAutomation, point: POINT) -> Option<Link> {
                 let url = element
                     .GetCurrentPatternAs::<IUIAutomationValuePattern>(UIA_ValuePatternId)
                     .and_then(|pattern| pattern.CurrentValue())
-                    .map(|url| url.to_string())
+                    .map(|url| String::from_utf16_lossy(&url))
                     .ok()
                     .filter(|url| !url.is_empty());
                 return Some(Link {
