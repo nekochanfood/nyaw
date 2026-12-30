@@ -13,16 +13,16 @@ icon: Cube
 | `nyaw.worker.run` | `(file: string, input: any, callback: (result: WorkerResult) -> ()) -> number` | 将 `input` 传给 `file` 返回的函数并运行，返回任务 ID。任务结束后调用 `callback`。不能在 `render` 中调用。 |
 | `nyaw.worker.cancel` | `(id: number) -> ()` | 取消指定 ID 的任务，且不调用 `callback`（ID 不存在时也不会报错）。 |
 
-任务成功时，`WorkerResult` 的 `value` 为返回值；失败时，`error` 为原因。任务失败不会使插件停止。
+任务成功时，`WorkerResult` 的 `value` 为返回值；失败时，`error` 为原因。如果结果过大，超出插件 VM 的内存，也视为失败。任务失败不会使插件停止。
 
-<Spec items={[{ label: "单个任务的耗时", value: "10 秒" }, { label: "单个任务的内存", value: "512 MiB" }, { label: "等待中的任务", value: "8 个" }]} />
+<Spec items={[{ label: "单个任务的耗时", value: "10 秒" }, { label: "单个任务的内存", value: "512 MiB" }, { label: "运行中和等待结果的任务", value: "8 个" }]} />
 
 ## 行为与限制
 
 - **运行顺序**：同一插件的任务按调用顺序逐个运行。
 - **VM**：每个任务都在新的 VM 中运行，结束后即销毁。变量不会保留到下一个任务。
-- **可用的 API**：`nyaw` 中只有 `json`、`hash` 和 `base64`。界面、通信等 API 请在 `callback` 中使用。
-- **可传递的值**：布尔值、数值、字符串、`buffer`，以及由它们组成的表。值会被复制。字符串和 `buffer` 合计不超过 64 MiB，表的条目不超过 20000 个，嵌套不超过 32 层。大量数据请使用 `buffer`。
+- **可用的 API**：`nyaw` 中只有 `json`、`hash` 和 `base64`。`hash` 和 `base64` 只接受不超过 1 MiB 的字符串，不接受 `buffer`。界面、通信等 API 请在 `callback` 中使用。
+- **可传递的值**：布尔值、数值、字符串、`buffer`，以及由它们组成的表。值会被复制。字符串和 `buffer` 合计不超过 32 MiB，表的条目不超过 20000 个，嵌套不超过 32 层。大量数据请使用 `buffer`。
 - **中止**：重新加载或停止插件时，正在运行的任务也会中止。
 
 ## 示例

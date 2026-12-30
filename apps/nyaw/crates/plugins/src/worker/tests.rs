@@ -76,6 +76,41 @@ fn failures_are_reported() {
     assert!(error.contains("binary chunk"), "{error}");
 }
 
+/// 結果を受け取る VM のメモリーが足りなければ、VM を止めるエラーではなく、計算の失敗として渡す。回収できるメモリーがあれば、
+/// 回収して渡す。長い理由は切り詰める。
+#[test]
+fn results_that_do_not_fit_are_failures() {
+    let start = |keep: &str| {
+        let code = format!("{keep} = buffer.create(100 * 1024 * 1024)");
+        let files = [("init.luau".to_string(), code.into_bytes())];
+        let vm = Vm::start("com.example.test", &files, "en", &[], Default::default()).unwrap();
+        let f = vm.function("return 1");
+        vm.shared.worker.waiting.borrow_mut().insert(1, f);
+        vm
+    };
+    let done = |vm: &Vm, result| match vm.job_done(1, result).unwrap() {
+        Some((_, Value::Table(t))) => t,
+        other => panic!("{other:?}"),
+    };
+    let large = || Ok(Data::Buffer(vec![0; MAX_BYTES]));
+    let error: String = done(
+        &start("local kept; function _() return kept end kept"),
+        large(),
+    )
+    .get("error")
+    .unwrap();
+    assert!(error.contains("memory"), "{error}");
+    let value: Value = done(&start("local dropped"), large()).get("value").unwrap();
+    assert!(value.is_buffer());
+
+    let error = run(
+        "return function() error(string.rep('あ', 9999)) end",
+        Data::Nil,
+    )
+    .unwrap_err();
+    assert!(error.len() <= MAX_ERROR && error.contains('あ'));
+}
+
 /// 終わらない計算は、取り消すか、スレッドを落とすと止まる。取り消した後も、次の計算は行える。
 #[test]
 fn endless_jobs_can_be_stopped() {

@@ -1163,6 +1163,12 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
                         plugin.requested = requested;
                     }
                     let key = plugin.key();
+                    // 自動のリロードでまた失敗したら、理由によらず、残りの回数も試す（[`Plugins::restart_stopped`]）。
+                    let retrying = (plugins.restarts.get(&key).and_then(|times| times.last()))
+                        .is_some_and(|t| t.elapsed() < RESTART_WINDOW);
+                    if retrying && plugin.error.is_some() {
+                        plugin.stopped.get_or_insert_with(Instant::now);
+                    }
                     if let Some(vm) = &plugin.vm {
                         started.push((key.clone(), vm.take_started()));
                     }
@@ -1306,7 +1312,8 @@ fn load(
                 path = plugin.dir.display(),
                 error = e
             );
-            // 読み込みの時間切れは、起動の直後で PC が重いときにも起きる。ほかの失敗は、同じ内容なら繰り返す。
+            // 読み込みの時間切れは、起動の直後で PC が重いときにも起きる。初めての読み込みのほかの失敗は、同じ内容なら
+            // 繰り返すので、自動ではリロードしない。
             if e.contains(limit::EXCEEDED) {
                 plugin.stopped = Some(Instant::now());
             }

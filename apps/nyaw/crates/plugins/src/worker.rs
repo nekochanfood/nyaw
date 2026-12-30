@@ -24,11 +24,14 @@ pub const JOB_BUDGET: Duration = Duration::from_secs(10);
 pub const JOB_MEMORY: usize = 512 << 20;
 /// 1つのプラグインが同時に要求できる計算の数（実行中のものと、順番を待つもの）。
 const MAX_JOBS: usize = 8;
-/// 渡す値の上限: 文字列と `buffer` の合計（バイト）、値の数、テーブルの入れ子。値の複製はメインスレッドで行い、時間の上限で
-/// 打ち切れないため、数を抑える。大きなデータは `buffer` で渡す。
-const MAX_BYTES: usize = 64 << 20;
+/// 渡す値の上限: 文字列と `buffer` の合計（バイト）、値の数、テーブルの入れ子。値の複製はメインスレッドで行い、途中で
+/// 打ち切れない。要求するときの複製は呼び出しの時間にも数えるので、遅い PC でも [`crate::CALL_BUDGET`] に収まる量にする
+/// （Ryzen 7 5700X3D のリリースビルドで、32 MiB の `buffer` が約11ms、20000項目の文字列のテーブルが約13ms）。
+const MAX_BYTES: usize = 32 << 20;
 const MAX_VALUES: usize = 20_000;
 const MAX_DEPTH: usize = 32;
+/// 失敗の理由の長さの上限（バイト）。そのまま `ui.text` に出せる長さにする。
+const MAX_ERROR: usize = 4096;
 
 /// VM の間で受け渡す値の複製。
 #[derive(Debug, PartialEq)]
@@ -103,11 +106,11 @@ impl Data {
         })
     }
 
-    fn write(self, lua: &Lua) -> mlua::Result<Value> {
+    fn write(&self, lua: &Lua) -> mlua::Result<Value> {
         Ok(match self {
             Self::Nil => Value::Nil,
-            Self::Boolean(b) => Value::Boolean(b),
-            Self::Number(n) => Value::Number(n),
+            Self::Boolean(b) => Value::Boolean(*b),
+            Self::Number(n) => Value::Number(*n),
             Self::String(s) => Value::String(lua.create_string(s)?),
             Self::Buffer(b) => Value::Buffer(lua.create_buffer(b)?),
             Self::Table(items) => {
@@ -204,7 +207,8 @@ impl Vm {
         (state.queued.take(), state.cancelled.take())
     }
 
-    /// 計算 `id` の結果を渡して呼ぶ関数と引数（`{ value }` か `{ error }`）。取り消していれば `None`。
+    /// 計算 `id` の結果を渡して呼ぶ関数と引数（`{ value }` か `{ error }`）。取り消していれば `None`。結果をこの VM に
+    /// 複製できなければ（メモリーの上限）、計算の失敗として渡す。
     fn job_done(
         &self,
         id: u64,
@@ -213,9 +217,19 @@ impl Vm {
         let Some(f) = self.shared.worker.waiting.borrow_mut().remove(&id) else {
             return Ok(None);
         };
+        let value = result.and_then(|data| {
+            // 回収前のメモリーも上限に数えるので、足りなければ回収してからもう一度試す。
+            let retry = |_| {
+                self.lua.gc_collect()?;
+                data.write(&self.lua)
+            };
+            data.write(&self.lua)
+                .or_else(retry)
+                .map_err(|e| shorten(e.to_string()))
+        });
         let t = self.lua.create_table()?;
-        match result {
-            Ok(value) => t.set("value", value.write(&self.lua)?)?,
+        match value {
+            Ok(value) => t.set("value", value)?,
             Err(e) => t.set("error", e)?,
         }
         Ok(Some((f, Value::Table(t))))
@@ -284,6 +298,12 @@ impl Drop for Worker {
     }
 }
 
+/// 失敗の理由を [`MAX_ERROR`] バイトまでに切り詰める。
+fn shorten(mut error: String) -> String {
+    error.truncate(error.floor_char_boundary(MAX_ERROR));
+    error
+}
+
 /// 計算を1つ行う（計算のスレッドで呼ぶ）。VM はこの中で作って捨てる。
 fn compute(plugin: &str, job: Job, stop: &Mutex<Stop>) -> Result<Data, String> {
     crate::freeze::check()?;
@@ -320,7 +340,7 @@ fn compute(plugin: &str, job: Job, stop: &Mutex<Stop>) -> Result<Data, String> {
         })?;
         Data::read(&output)
     };
-    run().map_err(|e| e.to_string())
+    run().map_err(|e| shorten(e.to_string()))
 }
 
 /// プラグイン `key` が要求した計算をスレッドに渡し、取り消しを伝える。結果は、要求元の読み込みのまま動いていれば渡す。

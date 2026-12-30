@@ -190,6 +190,22 @@ fn stopped_plugins_restart_a_few_times(cx: &mut TestAppContext) {
         assert!(restarts(RESTART_DELAYS[0], cx), "数え直す");
         stop(Source::Dev, cx);
         assert!(!restarts(RESTART_WINDOW * 2, cx));
+
+        // 初めての読み込みの失敗は繰り返さないが、自動のリロードでの失敗なら、残りの回数も試す。
+        reload(key, cx);
+        fs::write(dir.join("init.luau"), "error('init failed')").unwrap();
+        load_now(&dir, Source::Bundled, cx);
+        assert!(!restarts(RESTART_WINDOW / 2, cx));
+        fs::write(dir.join("init.luau"), COUNTER).unwrap();
+        stop(Source::Bundled, cx);
+        assert!(restarts(RESTART_DELAYS[0], cx));
+        fs::write(dir.join("init.luau"), "error('init failed')").unwrap();
+        for delay in &RESTART_DELAYS[1..] {
+            load_now(&dir, Source::Bundled, cx);
+            assert!(restarts(*delay, cx), "{delay:?}");
+        }
+        load_now(&dir, Source::Bundled, cx);
+        assert!(!restarts(RESTART_WINDOW / 2, cx));
     });
 }
 
