@@ -1,4 +1,5 @@
-//! `Window::with_rotation` (vendor/gpui) draws quads rotated clockwise around the given point.
+//! `Window::with_rotation` (vendor/gpui) draws quads rotated clockwise around the given point, and
+//! `Window::with_translation` draws them between device pixels.
 //! Real platform + GPU, so it needs a display. The GUI event loop must run on the main thread, so it has its own main.
 
 pub fn main() {
@@ -24,6 +25,11 @@ pub fn main() {
                         window.with_rotation(center, Radians(FRAC_PI_2), |window| {
                             let bar = bounds(point(px(100.0), px(96.0)), size(px(60.0), px(8.0)));
                             window.paint_quad(fill(bar, rgb(0xff0000)));
+                        });
+                        // Half a pixel to the right of 20..40.
+                        window.with_translation(point(px(0.5), px(0.0)), |window| {
+                            let block = bounds(point(px(20.0), px(20.0)), size(px(20.0), px(20.0)));
+                            window.paint_quad(fill(block, rgb(0xff0000)));
                         });
                     },
                 )
@@ -65,5 +71,13 @@ pub fn main() {
     assert_eq!(at(f, 100, 140), RED, "the bar points down");
     assert_ne!(at(f, 140, 100), RED, "not right (unrotated)");
     assert_ne!(at(f, 100, 60), RED, "not up (counterclockwise)");
+    assert_eq!(at(f, 30, 30), RED, "inside the moved block");
+    for x in [20, 40] {
+        let red = at(f, x, 30)[0];
+        assert!(
+            (0x60..0xd0).contains(&red),
+            "column {x} is half covered: {red:#x}"
+        );
+    }
     println!("rotation: ok");
 }

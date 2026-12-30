@@ -5226,6 +5226,21 @@ impl Window {
         result
     }
 
+    /// PANTHER: paint everything in `f` moved by `offset`, without rounding the offset to device pixels, so that
+    /// slow movement is smooth. What it applies to is the same as for [`Self::with_rotation`].
+    pub fn with_translation<R>(
+        &mut self,
+        offset: Point<Pixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.invalidator.debug_assert_paint();
+        let previous = self.element_transformation;
+        self.element_transformation = previous.translate(offset.scale(self.scale_factor()));
+        let result = f(self);
+        self.element_transformation = previous;
+        result
+    }
+
     /// Perform prepaint on child elements in a "retryable" manner, so that any side effects
     /// of prepaints can be discarded before prepainting again. This is used to support autoscroll
     /// where we need to prepaint children to detect the autoscroll bounds, then adjust the

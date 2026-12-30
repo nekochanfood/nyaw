@@ -696,9 +696,13 @@ float4 quad_fragment_impl(QuadFragmentInput input, Quad quad, float2 pt) {
     bool is_within_inner_straight_border =
         straight_border_inner_corner_to_point.x < -antialias_threshold &&
         straight_border_inner_corner_to_point.y < -antialias_threshold;
+    // PANTHER: the edges of a transformed quad are not on pixel boundaries (`Window::with_rotation`,
+    // `Window::with_translation`), so a pixel closer than this to an edge is only partly covered.
+    bool is_fully_covered = corner_to_point.x <= -antialias_threshold &&
+        corner_to_point.y <= -antialias_threshold;
 
     // Fast path for points that must be part of the background
-    if (is_within_inner_straight_border && !is_near_rounded_corner) {
+    if (is_within_inner_straight_border && is_fully_covered && !is_near_rounded_corner) {
         return background;
     }
 
