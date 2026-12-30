@@ -1,0 +1,7 @@
+title = "VRChat 聊天框"
+found = "发送至：{service}"
+not_found = "未找到 VRChat。请在 VRChat 设置中启用 OSC。"
+placeholder = "聊天框消息（最多 144 个字符）"
+send = "发送"
+sound = "播放通知音"
+sent = "已发送（送达未确认）：{text}"

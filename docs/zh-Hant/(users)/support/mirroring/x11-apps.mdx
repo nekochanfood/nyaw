@@ -1,0 +1,23 @@
+---
+title: X11 專用應用程式無法從啟動器開啟
+description: 在 Linux 上無法於 nyaw 內啟動僅支援 X11 的應用程式時的處理方式。
+icon: AppWindow
+target:
+  os: linux
+---
+
+<Answer>
+
+nyaw 需要 `xwayland-satellite` 才能啟動僅支援 X11 的應用程式。
+
+使用發行版的套件管理工具安裝 `xwayland-satellite`。重新啟動 nyaw，並從啟動器開啟該應用程式。
+
+</Answer>
+
+## 相關資訊
+
+<Questions>
+
+- [儀表板](/zh-Hant/docs/features/dashboard)
+
+</Questions>

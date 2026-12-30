@@ -59,8 +59,8 @@ pub fn sync(app: &toml::Table, store: Option<&config::Store>, cx: &mut App) -> b
         // 言語を決めていなければ、OS の表示言語で始める（決めるまで設定ファイルには書かない）。設定ファイルを使う起動に限り、
         // テストは実行環境の言語に左右されないようにする。
         if store.is_some() && undecided {
-            current.language = os::ui_language()
-                .and_then(|code| Language::from_code(&code))
+            current.language = os::ui_locale()
+                .and_then(|locale| Language::from_locale(&locale))
                 .unwrap_or_default();
         }
         state.current = current;

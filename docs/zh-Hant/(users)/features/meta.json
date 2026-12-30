@@ -1,0 +1,15 @@
+{
+  "title": "功能",
+  "icon": "Sparkle",
+  "pages": [
+    "index",
+    "dashboard",
+    "mirroring",
+    "panels",
+    "wrist",
+    "notifications",
+    "keyboard",
+    "pointer",
+    "plugins"
+  ]
+}

@@ -10,12 +10,33 @@ const DESIGN = new URL("../../nyaw/crates/design/", import.meta.url);
 // CSS の `superellipse(k)` と同じく、指数 `2^k` のスーパー楕円とする
 const SUPERELLIPSE = 1.2;
 
-const fonts = Object.fromEntries(
+const defaultFonts = Object.fromEntries(
   ["Regular", "Medium", "Bold"].map((weight) => [
     weight,
     loadFont(new URL(`fonts/GenInterfaceJP-${weight}.ttf`, DESIGN)),
   ]),
 );
+
+let fonts = defaultFonts;
+let fontCredit = "Gen Interface JP (SIL OFL 1.1)";
+const cjkFonts = new Map();
+
+// 中国語の図は Gen Interface JP に無い字形を避けるため、同梱の Noto Sans SC / TC を使う。
+// 可変フォントの既定アウトラインで組む（ウェイトによる輪郭の差は付けない）。
+export function setFontLocale(locale) {
+  const code = locale === "zh-Hans" ? "SC" : locale === "zh-Hant" ? "TC" : null;
+  if (!code) {
+    fonts = defaultFonts;
+    fontCredit = "Gen Interface JP (SIL OFL 1.1)";
+    return;
+  }
+  if (!cjkFonts.has(code)) {
+    cjkFonts.set(code, loadFont(new URL(`fonts/NotoSans${code}-Variable.ttf`, DESIGN)));
+  }
+  const font = cjkFonts.get(code);
+  fonts = { Regular: font, Medium: font, Bold: font };
+  fontCredit = `Noto Sans ${code} (SIL OFL 1.1)`;
+}
 
 // Phosphor のアイコン。使うウェイトだけを読む
 const icons = Object.fromEntries(
@@ -133,7 +154,7 @@ export function canvas(color) {
       return [
         `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${num(height)}" viewBox="0 0 ${width} ${num(height)}" role="img" aria-labelledby="title desc" xml:lang="${language}">`,
         "<!-- apps/web/license-diagram/build.mjs が生成する。編集しない。 -->",
-        "<!-- Icons: Phosphor Icons (MIT). Text: Gen Interface JP (SIL OFL 1.1). -->",
+        `<!-- Icons: Phosphor Icons (MIT). Text: ${fontCredit}. -->`,
         `<title id="title">${escape(title)}</title>`,
         `<desc id="desc">${escape(description)}</desc>`,
         `<defs>${defs.join("")}</defs>`,

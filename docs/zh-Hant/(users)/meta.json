@@ -1,0 +1,12 @@
+{
+  "title": "面向使用者",
+  "icon": "Users",
+  "defaultOpen": true,
+  "pages": [
+    "installation",
+    "usage",
+    "features",
+    "updates",
+    "support"
+  ]
+}

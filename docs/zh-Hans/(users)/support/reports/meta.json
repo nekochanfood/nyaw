@@ -1,0 +1,9 @@
+{
+  "title": "日志与问题报告",
+  "icon": "ListChecks",
+  "pages": [
+    "logs",
+    "debug-log",
+    "report"
+  ]
+}

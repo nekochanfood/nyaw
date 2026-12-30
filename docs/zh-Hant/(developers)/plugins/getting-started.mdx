@@ -1,0 +1,185 @@
+---
+title: 快速入門
+description: 使用 Luau 建立計數器，檢查型別，試用熱重新載入並安裝外掛程式。
+icon: Play
+env: [os]
+---
+
+建立並執行名為 Counter 的外掛程式。按鈕可增加計數或將其重設為零，開啟切換開關後，計數會每秒增加一次。
+
+完整範例位於 [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter)。
+
+<Shot
+  name="plugins-counter"
+  alt="在 nyaw 中繪製的完成版 Counter 外掛程式"
+  width={1024}
+  height={768}
+/>
+
+## 1. 建立資料夾與 `plugin.toml`
+
+在父資料夾（例如 `my-plugins/`）內建立 `counter/`，並新增 `plugin.toml`。
+
+```toml title="my-plugins/counter/plugin.toml"
+id = "io.github.example.counter"
+name = "Counter"
+version = "1.0.0"
+api = 1
+```
+
+`id` 請使用至少由三個以點分隔的部分組成的反向網域格式。完整規則請參閱[資訊清單與權限](/zh-Hant/docs/plugins/manifest)。
+
+## 2. 設定型別檢查與自動完成功能
+
+將 [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) 傳給 [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp)，用於 API 型別檢查與自動完成功能。
+
+```json title="my-plugins/.luaurc"
+{
+	"languageMode": "strict"
+}
+```
+
+```sh
+luau-lsp analyze --platform=standard --definitions=@nyaw=apps/nyaw/plugins/nyaw.d.luau my-plugins
+```
+
+## 3. 新增本地化字串
+
+在 `locales/` 下放置各語言的 TOML 檔案，讓 [`nyaw.t`](/zh-Hant/docs/plugins/api/nyaw#nyaw-t) 回傳與 nyaw 目前語言相符的字串。
+
+```toml title="my-plugins/counter/locales/en.toml"
+title = "Counter"
+add = "Add"
+reset = "Reset"
+auto = "Count every second"
+```
+
+```toml title="my-plugins/counter/locales/ja.toml"
+title = "カウンター"
+add = "増やす"
+reset = "0 に戻す"
+auto = "1 秒ごとに数える"
+```
+
+## 4. 在 `init.luau` 中註冊頁面
+
+呼叫 `nyaw.page` 並傳入標題、圖示與 `render` 函式。每當事件處理常式更新狀態時，nyaw 會自動再次呼叫 `render`。
+
+```luau title="my-plugins/counter/init.luau"
+--!strict
+local ui = nyaw.ui
+
+local count = 0
+local ticking: number? = nil
+
+nyaw.page({
+	title = nyaw.t("title"),
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "lg",
+			ui.text(tostring(count), { id = "counter-value", size = "xxl", weight = "bold" }),
+			ui.row({
+				ui.button({
+					id = "counter-add",
+					label = nyaw.t("add"),
+					icon = "plus",
+					variant = "primary",
+					on_press = function()
+						count += 1
+					end,
+				}),
+				ui.button({
+					id = "counter-reset",
+					label = nyaw.t("reset"),
+					on_press = function()
+						count = 0
+					end,
+				}),
+			}),
+			ui.row({
+				ui.text(nyaw.t("auto"), { color = "neutral_text_low" }),
+				ui.switch({
+					id = "counter-auto",
+					on = ticking ~= nil,
+					on_change = function(on: boolean)
+						if on then
+							ticking = nyaw.timer.every(1, function()
+								count += 1
+							end)
+						elseif ticking then
+							nyaw.timer.cancel(ticking)
+							ticking = nil
+						end
+					end,
+				}),
+			}),
+		})
+	end,
+})
+```
+
+互動元件（`button`、`switch`、`slider`、`progress`）需要 1 到 64 位元組的唯一 `id`。
+
+## 5. 在 nyaw 中載入並試用
+
+<Steps>
+  <Step title="使用 --plugins 啟動 nyaw">
+    當 `--plugins` 指向安裝資料夾以外的位置時，外掛程式不需要核准即可執行。請指定自己外掛程式的父資料夾。
+
+    從 `apps/nyaw/` 執行[從原始碼建置](/zh-Hant/docs/building)的 nyaw。加上 `--novr` 可在不使用頭顯的情況下使用桌面模擬器。
+
+    ```sh
+    cargo run -- --novr --plugins=/path/to/my-plugins
+    ```
+  </Step>
+  <Step title="從啟動器開啟">
+    從啟動器的「外掛程式」開啟 Counter；偵錯版本組建也可從「偵錯」>「測試」>「外掛程式」開啟。
+  </Step>
+  <Step title="測試計數器">
+    增加計數並將其重設為零。開啟切換開關，確認計數每秒增加一次。
+  </Step>
+</Steps>
+
+<Shot
+  name="plugins-launcher"
+  alt="儀表板啟動器中的外掛程式區塊"
+  width={1024}
+  height={768}
+/>
+
+## 6. 熱重新載入與錯誤復原
+
+{/* MEDIA-TODO video counter-reload — 將編輯器與 Counter 並排顯示，修正報錯的行並儲存，展示無需重新啟動 nyaw 計數器即恢復並可操作的過程。 */}
+
+nyaw 每 500 ms 檢查一次外掛程式資料夾，並自動重新載入已儲存的變更。
+
+如果語法錯誤、執行階段錯誤或資源限制導致外掛程式停止，頁面會顯示檔案名稱與行號。檢查指示的行、修正問題並儲存檔案後，外掛程式會自動重新啟動。
+
+<Shot
+  name="plugins-error"
+  alt="因執行階段錯誤而停止並顯示檔案與行號的外掛程式頁面"
+  width={1024}
+  height={768}
+/>
+
+## 7. 封裝與安裝
+
+若要散布，請將外掛程式資料夾壓縮為 ZIP 壓縮檔，並將副檔名改為 `.nyawplugin`。
+
+若要模擬使用者的安裝方式進行測試，請將資料夾或套件複製到安裝資料夾，或執行 `nyaw <file>.nyawplugin`。
+
+<Env os="windows">
+  ```text title="Install folder (Windows)"
+  %LOCALAPPDATA%\nyaw\plugins
+  ```
+</Env>
+
+<Env os="linux">
+  ```text title="Install folder (Linux)"
+  $XDG_DATA_HOME/nyaw/plugins
+  # Default when unset: ~/.local/share/nyaw/plugins
+  ```
+</Env>
+
+有關啟用與固定已安裝外掛程式的方法，請參閱使用者指南[外掛程式](/zh-Hant/docs/features/plugins)。

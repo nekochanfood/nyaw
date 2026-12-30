@@ -1,0 +1,12 @@
+{
+  "title": "API",
+  "icon": "Code",
+  "pages": [
+    "nyaw",
+    "ui",
+    "watch",
+    "timer",
+    "json",
+    "media"
+  ]
+}

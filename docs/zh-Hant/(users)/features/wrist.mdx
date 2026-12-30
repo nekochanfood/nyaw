@@ -1,0 +1,83 @@
+---
+title: 手腕時鐘
+description: 在手腕上查看時間與日期、選擇錶盤並調整喚醒角度。
+icon: Watch
+---
+
+非慣用手手腕上的時鐘會顯示時間與日期，無需摘下頭顯即可查看。
+
+<ShotCarousel
+  slides={[
+    { name: "wrist-chronometer", label: "精密時計", alt: "精密時計錶盤", width: 256, height: 256 },
+    { name: "wrist-orbit", label: "軌道", alt: "軌道錶盤", width: 256, height: 256 },
+    { name: "wrist-2024", label: "2024", alt: "2024 錶盤", width: 256, height: 256 },
+    { name: "wrist-radar", label: "雷達", alt: "雷達錶盤", width: 256, height: 256 },
+    { name: "wrist-antique", label: "復古", alt: "復古錶盤", width: 256, height: 256 },
+    { name: "wrist-numbers", label: "數字", alt: "數字錶盤", width: 256, height: 256 },
+    { name: "wrist-zoom", label: "縮放", alt: "縮放錶盤", width: 256, height: 256 },
+    { name: "wrist-edge", label: "邊緣", alt: "邊緣錶盤", width: 256, height: 256 },
+    { name: "wrist-tape", label: "膠帶", alt: "膠帶錶盤", width: 256, height: 256 },
+    { name: "wrist-sky", label: "天空", alt: "天空錶盤", width: 256, height: 256 },
+    { name: "wrist-terminal", label: "終端機", alt: "終端機錶盤", width: 256, height: 256 },
+    { name: "wrist-ring", label: "圓環", alt: "圓環錶盤", width: 256, height: 256 },
+  ]}
+/>
+
+## 切換畫面 [#screens]
+
+音樂或影片正在播放或暫停時，時鐘會多出「正在播放」畫面。將雷射指向時鐘，按住扳機並向左或向右移動即可切換。畫面會循環切換，越過最後一個就會回到第一個。
+
+切換時也會在時鐘下緣顯示一排圓點，每個圓點對應一個畫面。選擇圓點或沿著這排圓點拖曳即可切換。幾秒鐘沒有輸入後，圓點就會隱藏。
+
+{/* MEDIA-TODO video wrist-swipe — 從錶盤切換到「正在播放」頁面，再拖動底部圓點返回錶盤。 */}
+
+「正在播放」畫面會顯示標題與藝人名稱，並提供播放、暫停與跳過按鈕。外圈的圓環會顯示播放進度。
+
+移開視線五秒後，或開啟[專注模式](/zh-Hant/docs/features/dashboard)時，時鐘會回到錶盤。
+
+## 永遠顯示 [#wrist]
+
+抬起手腕查看時鐘、抓握時鐘，或將雷射指向時鐘即可喚醒。除了時與分之外，大多數內建錶盤還會顯示秒數、日期或兩者。
+
+移開視線後，時鐘會淡出並切換為永遠顯示（AOD）。黑底上只顯示時與分，每分鐘更新一次。
+
+各個外掛程式決定其錶盤在一般顯示與 AOD 模式下顯示的內容。
+
+### 喚醒角度
+
+{/* MEDIA-TODO image wake-angle — 畫兩幅頭頂俯視圖並畫出正前方與朝向手錶的光線，分別展示手腕位於喚醒角度邊界內側與外側的情形。 */}
+
+在 **設定 → 外觀 → 手錶 → 喚醒角度** 中，調整時鐘偏離視野中心多少角度才會喚醒。當視線與時鐘之間的角度小於此數值時，時鐘就會喚醒。
+
+在 **設定 → 輔助使用** 中啟用**減少動態效果**後，時鐘切換時不會播放動畫。
+
+### 12 小時制或 24 小時制
+
+在 **設定 → 外觀 → 手錶 → 時間格式** 中，選擇數位錶盤顯示小時的方式。內建錶盤不會顯示上午（AM）或下午（PM）。
+
+## 移動與調整時鐘大小 [#placement]
+
+儀表板開啟時，抓握時鐘即可繞著手腕移動或變更大小。nyaw 會在下次啟動時保留位置與大小。
+
+若要復原這些變更，請在 **設定 → 一般 → 重設** 下選擇**重設手腕時鐘的位置與大小**。
+
+## 外掛程式錶盤
+
+已啟用的[外掛程式](/zh-Hant/docs/features/plugins)可以在 **設定 → 外觀 → 手錶** 中加入自訂錶盤，這些錶盤會列在 nyaw 自身的錶盤之後，並標示**外掛程式**。
+
+nyaw 自身的錶盤中，除了**數字**與**圓環**以外，全都來自隨附的 **Watch Faces** 外掛程式。
+
+<Shot
+  name="plugins-watch-settings"
+  alt="在設定的外觀手錶頁面中顯示的外掛程式錶盤"
+  width={1024}
+  height={768}
+/>
+
+外掛程式錶盤同時支援一般顯示與 AOD（每分鐘重新繪製一次）。具有 `media` 權限的外掛程式也能在錶盤上顯示正在播放的資訊。
+
+<Details title="回退行為與設定格式">
+  - 如果提供目前錶盤的外掛程式被停用、移除或在繪製時發生錯誤，nyaw 會回退到**數字**錶盤，確保時間仍然可讀。
+  - 選擇的錶盤會以 `wrist.design = "<plugin-id>/<face-id>"` 的形式保留在偏好設定中，因此重新啟用或修復外掛程式後會自動恢復。
+  - 若要製作自訂錶盤，請參閱 [`nyaw.watch` API](/zh-Hant/docs/plugins/api/watch)。
+</Details>

@@ -1,0 +1,86 @@
+---
+title: 镜像画面中点击和按键无效
+description: 无法操作 VR 中显示的画面或窗口时的排查项。
+icon: Cursor
+env: [os, wm]
+---
+
+<Env os="windows">
+  <Answer>
+
+  以标准用户权限启动要控制的应用。
+
+  nyaw 以普通权限运行，因此无法向以管理员权限运行的应用发送点击或按键输入。
+
+  </Answer>
+
+  <Check title="是否有以管理员权限运行的窗口（如任务管理器）位于最前方？">
+
+    当具有管理员权限的窗口位于最前方时，输入也无法到达其他窗口。
+
+    通过点击或滚动打开任务视图（`Win+Tab`），然后选择要使用的窗口。仅移动指针或输入按键不会打开任务视图。
+
+    {/* MEDIA-TODO video task-view — 在 Windows 中以管理员权限窗口位于前景的状态开始，展示点击打开任务视图、选择普通窗口并成功输入按键的过程。 */}
+
+    如果在按住按钮时输入中断，松开按钮。nyaw 会先打开任务视图再松开按钮。如果正在拖动项目，nyaw 会取消拖动而不会放下该项目。
+
+    仅按住按钮不会打开任务视图，按住时滚动才会打开。
+
+  </Check>
+
+  <Check title="任务视图未能打开，或者窗口消失了？">
+
+    距离上次输入传递到 PC 已过去一段时间时，任务视图可能无法打开。此时 nyaw 会最小化所有窗口，并再次尝试打开任务视图。
+
+    窗口保持最小化状态，已镜像的窗口会从 VR 中消失。
+
+    任务视图无法在用户帐户控制（UAC）提示或锁屏界面上打开。请直接在这台 PC 上操作。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="kde gnome">
+  <Answer>
+
+  nyaw 缺少发送输入的权限，或所需服务未运行。检查共享提示和桌面门户。
+
+  </Answer>
+
+  <Check title="是否在 PC 上的提示中允许了共享？">
+
+    首次镜像画面时，在 PC 上出现的提示中允许共享。
+
+  </Check>
+
+  <Check title="桌面门户是否正在运行？">
+
+    确认 <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> 正在运行。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  <Answer>
+
+  确认合成器已启用虚拟输入协议（`zwlr_virtual_pointer_manager_v1` 和 `zwp_virtual_keyboard_manager_v1`）。
+
+  </Answer>
+</Env>
+
+<Env os="linux" wm="x11">
+  <Answer>
+
+  确认沙盒等没有阻止对 X11 套接字的访问。
+
+  在 X11 上，nyaw 通过 XTest 发送输入。
+
+  </Answer>
+</Env>
+
+## 相关信息
+
+<Questions>
+
+- [画面未镜像或显示为全黑](/zh-Hans/docs/support/mirroring/screen)
+
+</Questions>

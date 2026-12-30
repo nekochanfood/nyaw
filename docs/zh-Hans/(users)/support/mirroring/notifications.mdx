@@ -1,0 +1,68 @@
+---
+title: 通知不显示
+description: PC 通知未在 VR 中显示时的检查事项。
+icon: Bell
+env: [os, wm]
+---
+
+<Env os="windows">
+  <Answer>
+
+  检查 Windows 的通知设置，并用 nyaw 启动后收到的通知进行测试。
+
+  </Answer>
+
+  <Check title="Windows 通知已开启吗？">
+
+    在 Windows 的“设置”>“系统”>“通知”中，检查通知是否已开启、“勿扰”模式是否已关闭。
+
+  </Check>
+
+  <Check title="是否在用 nyaw 启动后收到的通知进行测试？">
+
+    nyaw 会将启动时已存在的通知视为已读，不在 VR 中显示。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="kde">
+  <Answer>
+
+  如果 KDE 通知不显示，请按照[如何报告问题](/zh-Hans/docs/support/reports/report)中的说明进行报告。
+
+  </Answer>
+</Env>
+
+<Env os="linux" wm="gnome">
+  <Answer>
+
+  在 GNOME 上，nyaw 无法为标准通知显示操作按钮，也无法在 PC 上关闭这些通知。
+
+  对于 GTK 应用的通知，nyaw 既能显示操作按钮，也能在 PC 上将其关闭。
+
+  </Answer>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  <Answer>
+
+  确认通知守护进程（如 mako 或 swaync）正在运行。
+
+  </Answer>
+</Env>
+
+<Env os="linux" wm="x11">
+  <Answer>
+
+  确认通知守护进程（如 dunst）正在运行。
+
+  </Answer>
+</Env>
+
+## 相关信息
+
+<Questions>
+
+- [通知](/zh-Hans/docs/features/notifications)
+
+</Questions>

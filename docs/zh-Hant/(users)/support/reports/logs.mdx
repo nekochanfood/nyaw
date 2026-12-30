@@ -1,0 +1,35 @@
+---
+title: 記錄檔在哪裡？
+description: nyaw 存放記錄檔與設定資料夾的位置。
+icon: ListChecks
+env: [os]
+---
+
+<Answer>
+
+記錄檔與設定資料夾位於以下位置。
+
+<Env os="windows">
+  - **記錄檔**：`%LOCALAPPDATA%\nyaw\logs\nyaw.log`
+  - **設定資料夾**：`%LOCALAPPDATA%\nyaw`
+</Env>
+
+<Env os="linux">
+  - **記錄檔**：`$XDG_STATE_HOME/nyaw/logs/nyaw.log`（預設為 `~/.local/state/nyaw/logs/nyaw.log`）
+  - **設定資料夾**：`$XDG_CONFIG_HOME/nyaw`（預設為 `~/.config/nyaw`）
+</Env>
+
+nyaw 會將前一個工作階段的記錄檔以 `nyaw-prev.log` 的名稱儲存在同一資料夾中。
+
+記錄中的檔案路徑與外掛程式路徑可能包含使用者名稱。分享記錄前，請只複製相關的行，並遮蓋含有個人資訊的路徑。
+
+</Answer>
+
+## 相關資訊
+
+<Questions>
+
+- [如何記錄詳細記錄](/zh-Hant/docs/support/reports/debug-log)
+- [如何回報問題](/zh-Hant/docs/support/reports/report)
+
+</Questions>

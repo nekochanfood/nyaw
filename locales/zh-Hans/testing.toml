@@ -1,0 +1,310 @@
+# 仅供测试画面（crates/screens/testing）使用的文案。正式产品的文案放在 app.toml。
+
+[testing]
+title = "测试"
+status = "{runtime} / 附着到：{attached} / {lock}"
+locked = "已锁定"
+unlocked = "未锁定"
+menu_button = "菜单按钮"
+grabbing = "抓取中"
+clicked = "点击次数：{count}"
+toggle = "切换"
+hold = "按住"
+menu = "菜单：{item}"
+drag_me = "拖动我"
+drop_here = "拖放到此处（已拖放 {count} 次）"
+type_hint = "点击后输入文字"
+row = "第 {index} 行（滚动：{scrolled}）"
+frame = "第 {count} 帧"
+
+[testing.common]
+default = "默认"
+none = "无"
+
+[testing.section]
+plugins = "插件"
+this_panel = "此面板"
+open = "在旁边打开"
+interact = "交互"
+
+[testing.label]
+view = "视图"
+attach_to = "附着到"
+press = "点按"
+drag = "拖放"
+type = "输入"
+scroll = "滚动"
+
+[testing.panel]
+animation = "动画"
+theme = "主题：{theme}"
+language = "语言：{language}"
+lock = "锁定"
+
+[testing.open]
+update = "模拟更新"
+stop_update = "结束更新测试"
+update_notes = """
+## 更改内容
+* perf(lottie): Speed up loading animations with many layers by @nekochanfood in https://github.com/nekochanfood/nyaw/pull/739
+* fix(ui): Keep the rest of the view visible when opening a drop-down menu by @nekochanfood in https://github.com/nekochanfood/nyaw/pull/740
+* fix(settings): Fix the preview animation when switching dashboard styles by @nekochanfood in https://github.com/nekochanfood/nyaw/pull/741
+
+**完整更改日志**: https://github.com/nekochanfood/nyaw/compare/v2026.0.6-beta.5...v2026.0.6-beta.6
+
+> 这是一次模拟更新。不会安装任何内容，nyaw 也不会重启。
+"""
+testing = "测试"
+transparent = "透明"
+moving = "移动"
+lod = "LOD"
+font = "字体"
+variable_font = "可变字体"
+emoji = "表情符号"
+setup = "设置向导（再次运行）"
+wizard = "向导"
+logo = "徽标"
+lottie = "Lottie"
+superellipse = "超椭圆"
+scrollbar = "滚动条"
+pointer = "指针"
+laser = "激光"
+tooltip = "工具提示"
+dialog = "对话框"
+stress = "压力测试"
+catalog = "目录"
+localization = "本地化"
+settings = "设置"
+navigation = "导航"
+mirror = "屏幕镜像"
+slide = "按钮滑动"
+resize = "边角缩放"
+guide = "控制器指南"
+resize_aspect = "边角缩放（保持宽高比）"
+layers = "图层"
+tutorial = "教程"
+
+[testing.desktop]
+title = "屏幕与窗口镜像"
+instructions = "选择要镜像的屏幕或窗口。指向并按压即可交互，按住并移动即可拖放和滑动。结束时按“停止镜像”。"
+refresh = "刷新列表"
+stop = "停止镜像"
+frame_rate = "下次帧率上限：{rate} FPS"
+screen = "屏幕"
+window = "窗口"
+idle = "空闲"
+loading = "正在查找屏幕和窗口…"
+empty = "没有可镜像的内容"
+failed = "镜像失败：{error}"
+stats_measuring = "测量中…"
+stats_fps = "FPS：{fps}"
+stats_latency = "延迟：{ms} ms"
+stats_capture = "捕获：{ms} ms"
+stats_upload = "上传：{ms} ms"
+stats_size = "分辨率：{width}×{height}"
+
+[testing.audio]
+title = "空间音频"
+instructions = "声音从此面板的位置播放。移动面板或转动头部会改变声音传来的方向。可同时播放多个声音。"
+left = "左"
+centre = "中"
+right = "右"
+loop = "循环 {n}"
+stop = "全部停止"
+spatial = "空间化"
+layout_auto = "自动"
+layout_mono = "单声道"
+layout_stereo = "立体声"
+status = "{count} 个播放中 · {spatializer}"
+spatializer_starting = "正在准备音频输出…"
+spatializer_steam = "Steam Audio（HRTF）"
+spatializer_panning = "声像平移（未找到 Steam Audio）"
+spatializer_unavailable = "无音频输出"
+
+[testing.skeleton]
+title = "手部追踪"
+instructions = "从当前视角显示手部关节（坐标轴指示器：X 红、Y 绿、Z 蓝）。不使用控制器时：捏合拇指和食指进行点击，收拢其余三指进行抓取；左手掌心朝向面部时，并拢拇指和小指即可打开或关闭仪表板。高亮行表示当前检测到的动作，百分比表示输入强度。"
+left = "左手"
+right = "右手"
+untracked = "未检测到手"
+index = "食指"
+middle = "中指"
+ring = "无名指"
+little = "小指"
+pinch = "{finger}：{mm} mm"
+palm = "掌心朝向自己"
+back = "手背朝向自己"
+source_hand = "输入：手部追踪 · 手指：{tracking}"
+source_controller = "输入：控制器 · 手指：{tracking}"
+source_none = "输入：无 · 手指：{tracking}"
+tracking_full = "完全跟踪"
+tracking_partial = "部分跟踪（正在使用控制器）"
+tracking_estimated = "估算跟踪"
+click = "点击（拇指与食指）：{pct}% / {press}%"
+grab = "抓取（收拢三指）：{pct}% / {press}%"
+shortcut = "快捷操作（拇指与小指）：{pct}% · {palm}"
+palm_ok = "掌心朝向脸部"
+palm_ng = "将掌心转向脸部"
+double_press = "仪表板切换次数：{count}"
+tuning = "手部追踪调整"
+tune_pinch = "拇指与食指间距在 {mm} mm 以内时点击"
+tune_little = "拇指与小指间距在 {mm} mm 以内时触发快捷操作"
+tune_grip = "三根手指弯曲超过 {deg}° 时抓取"
+tune_palm = "掌心朝向与面部的夹角在 {deg}° 以内时视为朝向面部"
+tune_smoothing = "激光稳定度：{pct}%"
+tune_click = "点击时的激光阻尼：{pct}%"
+tune_hold = "点击期间忽略 {deg}° 以内的手部移动"
+
+[testing.attach]
+hmd = "HMD"
+left_hand = "左手"
+right_hand = "右手"
+tracker = "追踪器 {id}"
+tracker_none = "追踪器（无）"
+detach = "解除附着"
+
+[testing.layers]
+over = "表层"
+popover = "弹出层"
+dialog = "对话框"
+hud = "HUD"
+far = "背景面板"
+clear = "全部关闭"
+close = "关闭"
+readout = "绘制顺序：{order} · 向前偏移：{lifted} mm"
+hint = "打开各个图层以检查重叠效果。绘制顺序数值越大，显示位置越靠前。按压弹出层外部即可关闭弹出层。对话框显示在最前方，并压暗其后的面板。"
+
+[testing.resize]
+hint = "拖动边角以更改宽度和高度（{min} 至 {max} px）"
+
+[testing.slide]
+add = "添加至末尾"
+add_first = "添加至开头"
+remove_first = "移除首项"
+remove_last = "移除末项"
+replay = "重播动画"
+
+[testing.wizard]
+welcome_title = "欢迎"
+welcome_description = "按步骤完成初始设置。"
+step_title = "步骤 {n}"
+step_description = "按屏幕上的提示操作，然后继续。"
+form = "输入表单区域"
+done_title = "全部完成"
+done_description = "所有设置已完成"
+back = "返回"
+next = "下一步"
+start = "开始"
+restart = "重新开始"
+
+[testing.logo]
+current = "徽标（跟随当前主题）· Full / Mini"
+sizes = "Mini 徽标尺寸对比（左：浅色模式用，右：深色模式用，各置于对应背景色上）"
+
+[testing.emoji]
+inline = "内联 SVG 表情符号 · 14 / 19 / 24 px"
+icons = "SVG 图标 · 24 / 40 / 64 px"
+favorite = "添加到收藏"
+wrap = "表情符号会与文字一起换行 😀🐈❤️。家庭组合 👨‍👩‍👧‍👦 和旗帜 🇯🇵 不会被拆分。\n换行测试 👩‍💻👍🏽。"
+fallback = "文本样式：❤︎ ☀︎ · 普通文本：ABC 123 # · 组合字符：é"
+
+[testing.pointer]
+tapped = "点按：{count} 次"
+dropped = "拖放：{count} 次"
+swipe_row = "滑动行 {index}"
+
+[testing.laser]
+off = "关闭"
+light = "轻度"
+short = "较短"
+full = "最长"
+reset = "恢复默认"
+
+[testing.tooltip]
+short = "短文本"
+long = "长文本"
+none = "无工具提示"
+overflow = "超长文本"
+overflow_text = "工具提示过长超出框体时，会先暂停，再反复横向滚动以显示完整文字。"
+far = "远端"
+save = "保存"
+panel_settings = "打开此面板的设置"
+settings = "设置"
+favorite = "添加到收藏"
+search = "搜索"
+far_away = "远处的按钮"
+
+[testing.dialog]
+open = "打开对话框"
+open_modal = "打开模态对话框"
+answered = "回答次数：{count}（{answer}）"
+dismiss_title = "点击外部关闭"
+dismiss_body = "选择按钮，或点击对话框外部将其关闭。"
+
+[testing.stress]
+count = "打开中：{open} / 上限：{limit}（已生成：{spawned}）"
+fill = "填满至上限"
+close_all = "全部关闭"
+scatter = "随机散布"
+grid = "网格排列"
+
+[testing.lottie]
+catalog = "全部表情符号"
+catalog_title = "全部表情符号（已添加 {count} 个）"
+clear = "全部清除"
+status = "{count} 个播放中 / {fps} fps / 绘制耗时 {ms} ms"
+
+[testing.locale]
+title = "本地化"
+current = "当前以 {language} 显示"
+missing = "{language} 缺失的键：{count}"
+complete = "所有语言的全部键均已翻译"
+key = "键"
+samples = "示例"
+sample_long = "此显示示例用于检查文本变长时，标签是否正确换行、文本是否超出所在区域，以及按钮是否随之调整尺寸。"
+sample_count = "已选择 {count} 项"
+sample_button = "保存更改"
+
+[testing.nav]
+title = "导航"
+item = "项目 {n}"
+deeper = "显示项目 {n} 的详情"
+deep = "项目 {n} 的详情。按住并向右滑动即可返回。"
+tap = "点按"
+
+[testing.keyboard]
+title = "键盘测试"
+type_hint = "选择此输入框以显示当前面板的键盘。按“OS 键盘”按钮测试向外部应用输入文字。"
+
+[testing.notification]
+title = "通知"
+instructions = "发送测试通知以检查显示效果。通知会显示在视野边缘；看向手表时会移到手腕上，打开仪表板时会移到仪表板上方。也可在快捷设置列表中查看。点击通知进行确认，然后在浏览器中打开相关页面。"
+short = "短通知"
+long = "长正文与按钮"
+burst = "一次三条"
+short_title = "nyaw 测试通知"
+short_body = "已收到通知"
+long_title = "带长正文与按钮的通知"
+long_body = "长正文在手腕和仪表板上会截断为 2 行。悬停后展开至最多 6 行，并显示通知的操作按钮。按按钮进行确认，然后在浏览器中打开对应页面。"
+burst_title = "连续通知 {n}"
+open_repository = "打开仓库"
+open_releases = "打开版本发布列表"
+count = "已收到通知：{count}"
+
+[testing.guide]
+title = "控制器指南"
+detected = "已检测"
+hand_model = "{hand}：{model}"
+hand_none = "{hand}：无"
+hand = "手"
+in_use = "使用中"
+not_connected = "{hand}：未连接控制器，改为显示 {model}。"
+controllers = "控制器"
+bindings = "按键绑定"
+all_parts = "全部按钮"
+hint = "将指针悬停在绑定项上，高亮显示控制器上的对应按钮"
+unbound = "在此控制器上未分配"
+
+[testing.plugins]
+none = "暂无插件。启动时添加 --plugins=<folder> 参数即可加载该文件夹中的插件。"
+open = "打开"

@@ -1,0 +1,41 @@
+{
+  "title": "nyaw 许可证",
+  "uses": "基于以下基础构建",
+  "excluded": "以下资产不适用 MPL、MIT 或 Apache 许可证",
+  "more": "{name} 等",
+  "kind": {
+    "allowed": "允许",
+    "required": "条件",
+    "restricted": "需许可"
+  },
+  "description": {
+    "section": "{licence}（{subject}：{targets}）。{rules}",
+    "separator": "、",
+    "rule": "{kind}：{text}。"
+  },
+  "mpl": {
+    "subject": "应用与网站",
+    "app": "apps/nyaw 应用",
+    "use": "可自由使用、|修改和再分发",
+    "separate": "在独立文件中|新增的代码|可以保持闭源",
+    "source": "分发时以相同许可证|提供 MPL 文件的源代码|（含你的修改）"
+  },
+  "permissive": {
+    "subject": "可复用的基础",
+    "use": "任选一种许可证|即可自由使用、|修改和再分发",
+    "closed": "可集成到闭源软件中",
+    "notice": "分发时须保留|版权声明和|许可证声明"
+  },
+  "brand": {
+    "subject": "名称与徽标",
+    "license": "品牌资产使用条款",
+    "name": "“nyaw”名称",
+    "logo": "徽标",
+    "icon": "图标",
+    "animation": "徽标动画",
+    "official": "未修改的官方版本|可按原样再分发",
+    "refer": "可用于指代 nyaw",
+    "modified": "分发或发布修改版|之前，须先替换|名称和徽标",
+    "modify": "修改徽标或图标前|须取得书面许可"
+  }
+}

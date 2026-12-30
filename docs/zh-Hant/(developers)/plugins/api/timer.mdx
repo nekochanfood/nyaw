@@ -1,0 +1,60 @@
+---
+title: nyaw.timer
+description: 排定回呼在延遲後執行一次或定期重複執行，並可依 ID 取消計時器。
+icon: Timer
+---
+
+使用 `after` 讓回呼在延遲後執行一次，或使用 `every` 定期重複執行。每次回呼無錯誤結束後，nyaw 會自動重新繪製外掛程式已開啟的頁面。
+
+## 函式
+
+| 函式 | 簽章 | 說明 |
+| --- | --- | --- |
+| `nyaw.timer.after` | `(seconds: number, callback: () -> ()) -> number` | 在 `seconds` 秒（有限數值且 `>= 0`）後執行一次 `callback`，並回傳計時器 ID。 |
+| `nyaw.timer.every` | `(seconds: number, callback: () -> ()) -> number` | 每隔 `seconds` 秒（有限數值且 `>= 0`；`[0, 0.01)` 範圍內的值會調升為 0.01 s）執行一次 `callback`，並回傳計時器 ID。 |
+| `nyaw.timer.cancel` | `(id: number) -> ()` | 停止 `id` 對應的計時器（對已結束或未知的 ID 呼叫也安全）。 |
+
+<Spec items={[{ label: "並行上限", value: "256" }, { label: "最小間隔", value: "0.01 s" }, { label: "回呼預算", value: "50 ms" }]} />
+
+## 行為與限制
+
+- **自動重新繪製**：傳入空回呼（`nyaw.timer.every(1, function() end)`）即可重新整理播放進度等依時間變化的顯示內容。
+- **重新載入或發生錯誤時的清理**：重新載入或停止外掛程式時，會自動捨棄前一個 VM 的所有計時器。
+- **無法操作媒體**：在計時器回呼中呼叫 `nyaw.media` 的媒體控制功能不會產生作用；請改從頁面互動處理常式發送這些操作。
+
+## 範例
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+local ticking: number? = nil
+
+nyaw.page({
+	title = "Counter",
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.row({
+				ui.text("Count every second", { color = "neutral_text_low" }),
+				ui.switch({
+					id = "auto-count",
+					on = ticking ~= nil,
+					on_change = function(on: boolean)
+						if on then
+							ticking = nyaw.timer.every(1, function()
+								count += 1
+							end)
+						elseif ticking then
+							nyaw.timer.cancel(ticking)
+							ticking = nil
+						end
+					end,
+				}),
+			}),
+		})
+	end,
+})
+```

@@ -1,0 +1,164 @@
+---
+title: 從原始碼建置
+description: 安裝建置工具，從原始碼執行 nyaw 並測試所做的變更。
+icon: Hammer
+env: [os]
+---
+
+從原始碼建置並執行 nyaw。沒有 VR 頭顯時，可以使用桌面模擬器測試 nyaw。
+
+架構與開發慣例請參閱 [`CONTRIBUTING.md`](https://github.com/nekochanfood/nyaw/blob/main/CONTRIBUTING.md) 與 [`apps/nyaw/README.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/README.md)。
+
+## 事前準備
+
+安裝 Rust 工具鏈（Cargo 1.95 以上版本）、Git、CMake 與 C++ 編譯器。
+
+<Env os="windows">
+  - [Rust](https://www.rust-lang.org/)（`rustup`）
+  - Visual Studio Build Tools（「使用 C++ 的桌面開發」工作負載）
+  - CMake
+  - [Git for Windows](https://gitforwindows.org/)
+
+  如果安裝了 Visual Studio 2022 的「C++ ATL」元件，`cargo build` 也會建置日文轉換引擎（Mozc）。第一次建置需要 10 到 20 分鐘，結果會保留在 `%LOCALAPPDATA%\panther-mozc`。
+
+  如果 Mozc 建置失敗，nyaw 仍可執行。若執行檔旁有先前建置的 Mozc，就會使用該版本，否則無法使用日文轉換。設定 `$env:PANTHER_SKIP_MOZC = "1"` 可略過 Mozc 建置。
+
+  `cargo build` 也會建置中文與韓文轉換引擎（Rime 與 libhangul）。第一次建置會下載所需元件，約需 1 分鐘。設定 `$env:PANTHER_SKIP_IME = "1"` 可略過這些引擎。
+</Env>
+
+<Env os="linux">
+  安裝所使用發行版的開發用函式庫。
+
+  <Tabs items={["Debian / Ubuntu", "Fedora", "Arch Linux"]}>
+    <Tab value="Debian / Ubuntu">
+      ```bash
+      sudo apt update
+      sudo apt install -y build-essential cmake pkg-config \
+        libasound2-dev libclang-dev libfcitx5core-dev fcitx5-modules-dev \
+        libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev
+      ```
+
+      <Callout type="info" title="Debian 12 (Bookworm)">
+        Debian 12 預設的 PipeWire 標頭檔版本過舊，請從 `bookworm-backports` 安裝 `libpipewire-0.3-dev`。
+      </Callout>
+    </Tab>
+
+    <Tab value="Fedora">
+      ```bash
+      sudo dnf install -y cmake gcc gcc-c++ make pkgconf-pkg-config \
+        alsa-lib-devel clang-devel fcitx5-devel fontconfig-devel freetype-devel \
+        libX11-devel libxkbcommon-devel pipewire-devel
+      ```
+    </Tab>
+
+    <Tab value="Arch Linux">
+      ```bash
+      sudo pacman -S --needed base-devel cmake \
+        alsa-lib clang fcitx5 fontconfig freetype2 libx11 libxkbcommon pipewire
+      ```
+    </Tab>
+  </Tabs>
+
+  fcitx5 開發檔案會建置一個附加元件，用來將候選註記（例如「今天的日期」）與候選文字分開顯示。候選註記從 fcitx5 5.1.9 開始提供，因此不會針對較舊版本建置此附加元件。沒有這些開發檔案或使用較舊的 fcitx5 時，建置仍會成功，只是註記會與文字一起顯示。設定 `PANTHER_SKIP_FCITX=1` 可略過此附加元件。
+</Env>
+
+## 建置並執行
+
+<Steps>
+  <Step title="複製儲存庫">
+    ```bash
+    git clone https://github.com/nekochanfood/nyaw.git
+    cd nyaw/apps/nyaw
+    ```
+  </Step>
+  <Step title="建置並啟動">
+    加上 `--novr` 參數，即可在未連接 VR 頭顯的情況下以桌面模擬器執行。
+
+    ```bash
+    cargo run -- --novr
+    ```
+
+    以這種方式建置的 nyaw 沒有額外的錶盤或佈景主題。若要包含它們，請[選擇要隨附的外掛程式](#bundled-plugins)。
+  </Step>
+  <Step title="執行檢查與測試">
+    ```bash
+    cargo fmt --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
+    ```
+
+    這些命令只涵蓋應用程式本身。共用的 VR 基礎架構請在 `packages/libpanther` 中再次執行這些命令。
+  </Step>
+</Steps>
+
+## 原始碼建置預設排除的功能
+
+以下功能只有在 `cargo nyaw` 中透過 `--features-include` 明確指定名稱時才會建置。指定多個名稱時，用 `;` 分隔，例如 `"A;B"`。
+
+- **更新**（`updater`）：檢查新版本，然後下載並安裝。預設關閉此功能，避免官方發行版覆寫自行建置的 nyaw。更新設定也會隱藏。
+
+下一節說明如何建置與公開發行版相同的組態。
+
+## 正式發行版預設排除的功能
+
+從原始碼建置會包含公開發行版尚未提供的功能。目前有一項功能未包含在 Windows 發行版中：
+
+- **在桌面轉換文字**（`desktop-ime`）：使用 nyaw 的鍵盤與轉換引擎，在其他應用程式的輸入欄位中輸入文字。在設定中開啟此功能會在電腦上註冊文字服務，需要系統管理員權限。Linux 發行版包含此功能。
+
+<Env os="windows">
+若要建置與 Windows 發行版相同的組態，也請透過 `--features-exclude` 指定要排除的功能。
+
+```bash
+cargo nyaw build --release --features-include="updater" --features-exclude="desktop-ime" --bundle-plugins="plugins/extras"
+```
+</Env>
+
+<Env os="linux">
+Linux 發行版沒有排除任何功能。若要建置相同的組態：
+
+```bash
+cargo nyaw build --release --features-include="updater" --bundle-plugins="plugins/extras"
+```
+</Env>
+
+## 選擇要隨附的外掛程式 [#bundled-plugins]
+
+公開發行版中的大多數錶盤與佈景主題都來自隨附的外掛程式。從原始碼建置時，只會隨附透過 `cargo nyaw` 的 `--bundle-plugins` 指定的外掛程式。
+
+若要隨附與公開發行版相同的外掛程式：
+
+```bash
+cargo nyaw run --bundle-plugins="plugins/extras" -- --novr
+```
+
+不指定此選項時，不會隨附任何外掛程式。此時可用的錶盤只有 **數字** 與 **圓環**，佈景主題只有 **深色**、**淺色** 與 **午夜**。
+
+外掛程式資料夾可以放在電腦上的任何位置。如果指定包含多個外掛程式的資料夾，所有外掛程式都會被隨附。指定多個資料夾時，用 `;` 分隔。
+
+```bash
+cargo nyaw build --release --bundle-plugins="plugins/extras;/path/to/my-plugin"
+```
+
+隨附的外掛程式執行時不會向使用者要求權限，因此只指定信任的外掛程式。
+
+## 開發者執行階段旗標
+
+| 旗標 | 說明 |
+| --- | --- |
+| `--novr` | 不使用 VR 硬體，啟動桌面視窗模擬器。 |
+| `--plugins=<dir>` | 從獨立於安裝目錄的開發用資料夾載入外掛程式，不顯示核准對話框並啟用熱重新載入（可重複指定；若指向安裝目錄仍需核准）。 |
+| `--enable-plugins-if-you-know-what-youre-doing` | 即使 nyaw 擁有系統管理員權限（Linux 上的 root）也執行外掛程式。未指定此旗標時，提升權限執行的 nyaw 會關閉所有外掛程式。有害的外掛程式可能濫用這些權限，因此除非有明確理由，否則保持關閉。 |
+| `--profile[=<path>]` | 啟用影格時間效能分析並輸出 CSV（預設為記錄目錄中的 `profile.csv`）。 |
+| `--console` | 附加至終端機或主控台視窗，以便在發行版建置中檢視記錄。 |
+
+<Details title="記錄層級與開發環境設定路徑">
+  <Env os="windows">
+    - 除錯建置的設定單獨儲存在 `%LOCALAPPDATA%\nyaw-dev` 下。
+    - 設定 `$env:NYAW_LOG = "debug"`（`trace`、`debug`、`info`、`warn` 或 `error`）來調整記錄詳細程度。
+  </Env>
+
+  <Env os="linux">
+    - 除錯建置的設定單獨儲存在 `$XDG_CONFIG_HOME/nyaw-dev` 下。
+    - 設定 `NYAW_LOG=debug`（`trace`、`debug`、`info`、`warn` 或 `error`）來調整記錄詳細程度。
+  </Env>
+</Details>

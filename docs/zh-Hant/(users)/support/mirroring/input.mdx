@@ -1,0 +1,86 @@
+---
+title: 點擊與按鍵輸入無法送達鏡像畫面
+description: 無法操作 VR 中顯示的畫面或視窗時的檢查項目。
+icon: Cursor
+env: [os, wm]
+---
+
+<Env os="windows">
+  <Answer>
+
+  以標準使用者權限啟動要控制的應用程式。
+
+  nyaw 以一般權限執行，因此無法向以系統管理員權限執行的應用程式傳送點擊或按鍵輸入。
+
+  </Answer>
+
+  <Check title="是否有以系統管理員權限執行的視窗（例如工作管理員）位於最前方？">
+
+    只要以系統管理員權限執行的視窗位於最前方，輸入就無法送達其他視窗。
+
+    點擊或捲動以開啟工作檢視（`Win+Tab`），然後選擇要使用的視窗。只移動指標或打字不會開啟工作檢視。
+
+    {/* MEDIA-TODO video task-view — 在 Windows 中以系統管理員權限視窗位於前景的狀態開始，展示點擊開啟工作檢視、選擇一般視窗並成功輸入按鍵的過程。 */}
+
+    如果按住按鈕時輸入中斷，放開按鈕。nyaw 會先開啟工作檢視，再釋放按鈕。如果正在拖曳項目，nyaw 會取消拖曳而不放置該項目。
+
+    只按住按鈕不會開啟工作檢視，按住時捲動才會開啟。
+
+  </Check>
+
+  <Check title="工作檢視沒有開啟，或視窗消失了嗎？">
+
+    如果距離上次輸入送達電腦已經過了一段時間，工作檢視可能無法開啟。此時 nyaw 會將所有視窗最小化，並嘗試再次開啟工作檢視。
+
+    視窗會維持最小化狀態，鏡像中的視窗也會從 VR 中消失。
+
+    無法在使用者帳戶控制（UAC）提示或鎖定畫面上開啟工作檢視。請直接在電腦上操作。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="kde gnome">
+  <Answer>
+
+  nyaw 沒有傳送輸入的權限，或必要的服務未在執行。檢查共用提示與桌面入口網站服務。
+
+  </Answer>
+
+  <Check title="是否在電腦上出現的提示中允許了共用？">
+
+    第一次鏡像畫面時，電腦上會出現提示，請在該提示中允許共用。
+
+  </Check>
+
+  <Check title="入口網站服務是否正在執行？">
+
+    確認 <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> 正在執行。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  <Answer>
+
+  確認合成器啟用了虛擬輸入協定（`zwlr_virtual_pointer_manager_v1` 與 `zwp_virtual_keyboard_manager_v1`）。
+
+  </Answer>
+</Env>
+
+<Env os="linux" wm="x11">
+  <Answer>
+
+  確認沙盒或類似機制沒有阻擋對 X11 socket 的存取。
+
+  在 X11 上，nyaw 使用 XTest 傳送輸入。
+
+  </Answer>
+</Env>
+
+## 相關資訊
+
+<Questions>
+
+- [畫面未鏡像或顯示為全黑](/zh-Hant/docs/support/mirroring/screen)
+
+</Questions>

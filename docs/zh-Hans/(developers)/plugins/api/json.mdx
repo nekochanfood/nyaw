@@ -1,0 +1,67 @@
+---
+title: nyaw.json
+description: 使用 encode 和 decode 在 Luau 值与 JSON 字符串之间互相转换。
+icon: BracketsCurly
+---
+
+使用 `nyaw.json.encode` 从 Luau 值生成 JSON 字符串，使用 `nyaw.json.decode` 将 JSON 字符串解析为 Luau 值。
+
+## 函数
+
+| 函数 | 签名 | 说明 |
+| --- | --- | --- |
+| `nyaw.json.encode` | `(value: any) -> string` | 将 Luau 值序列化为 JSON。 |
+| `nyaw.json.decode` | `(text: string) -> any` | 将 JSON 字符串解析为 Luau 值。 |
+
+## `nyaw.json.encode(value)`
+
+将表、字符串、数字、布尔值或 `nil` 序列化为 JSON 字符串。
+
+```luau
+nyaw.json.encode(value: any) -> string
+```
+
+<Details title="转换规则与错误">
+  - 具有连续且从 1 开始的整数键的表会编码为 JSON 数组（`[...]`）。
+  - 具有字符串键的表会编码为 JSON 对象（`{...}`）。同时包含两种键的混合表会编码为 JSON 数组，并丢弃字符串键。
+  - 函数、线程和循环引用表会引发运行时错误。
+</Details>
+
+## `nyaw.json.decode(text)`
+
+将 JSON 字符串解析为 Luau 值。格式错误的 JSON 会引发运行时错误，因此需用 `pcall` 包裹不可信输入。
+
+```luau
+nyaw.json.decode(text: string) -> any
+```
+
+### 检查 `null`
+
+JSON 的 `null` 会解码为一种特殊的 `userdata` 值。将字段与 `nyaw.json.decode("null")` 比较，可检查是否为显式的 `null`。缺失字段的 Luau 值为 `nil`。
+
+```luau
+local JSON_NULL = nyaw.json.decode("null")
+local ok, data = pcall(nyaw.json.decode, rawText)
+if not ok then
+	print("failed to decode json:", data)
+elseif type(data) ~= "table" then
+	print("expected a JSON object")
+elseif data.value == nil or data.value == JSON_NULL then
+	print("value is missing or null")
+end
+```
+
+## 示例
+
+```luau title="init.luau"
+--!strict
+local payload = {
+	name = "Counter",
+	count = 42,
+	tags = { "vr", "utility" },
+}
+
+local encoded = nyaw.json.encode(payload)
+local decoded = nyaw.json.decode(encoded)
+print(decoded.name, decoded.count)
+```

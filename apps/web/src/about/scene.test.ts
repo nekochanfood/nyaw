@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, it } from "vitest";
 
+import { mediaLocale } from "@/about/mediaLocale";
 import { toScene } from "@/about/scene";
 import { stripLayout } from "@/about/strip";
 
@@ -15,6 +16,12 @@ const capture = (look: string) =>
 
 describe("toScene", () => {
   const files = { bar: "bar.webp", nav: "nav.webp", navPx: 600 };
+
+  it("撮影素材のない言語は英語の素材にフォールバックする", () => {
+    expect(mediaLocale("ja")).toBe("ja");
+    expect(mediaLocale("zh-Hans")).toBe("en");
+    expect(mediaLocale("zh-Hant")).toBe("en");
+  });
 
   it("パネルを影の余白を除いた 3:2 にし、下端をキャプチャの見える面にそろえる。バーはナビゲーションバーの下に置く", () => {
     const quads = [

@@ -1,0 +1,35 @@
+---
+title: 日志文件在哪里？
+description: nyaw 的日志文件和设置文件夹的位置。
+icon: ListChecks
+env: [os]
+---
+
+<Answer>
+
+日志文件和设置文件夹位于以下位置。
+
+<Env os="windows">
+  - **日志文件**：`%LOCALAPPDATA%\nyaw\logs\nyaw.log`
+  - **设置文件夹**：`%LOCALAPPDATA%\nyaw`
+</Env>
+
+<Env os="linux">
+  - **日志文件**：`$XDG_STATE_HOME/nyaw/logs/nyaw.log`（默认 `~/.local/state/nyaw/logs/nyaw.log`）
+  - **设置文件夹**：`$XDG_CONFIG_HOME/nyaw`（默认 `~/.config/nyaw`）
+</Env>
+
+nyaw 会将上一次会话的日志保存为同一文件夹中的 `nyaw-prev.log`。
+
+日志中的文件和插件路径可能包含用户名。分享日志前，只复制相关的行，并隐藏包含个人信息的路径。
+
+</Answer>
+
+## 相关信息
+
+<Questions>
+
+- [如何记录详细日志](/zh-Hans/docs/support/reports/debug-log)
+- [如何报告错误](/zh-Hans/docs/support/reports/report)
+
+</Questions>

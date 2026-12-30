@@ -179,6 +179,27 @@ describe("用語の辞書（locales/dictionary.json）", () => {
     }
   });
 
+  it("アプリとプラグインの中国語の文言で漢字と半角英数字の間隔を守る", () => {
+    const touching = /([\u3400-\u9fff][A-Za-z0-9]|[A-Za-z0-9][\u3400-\u9fff])/;
+    for (const locale of ["zh-Hans", "zh-Hant"]) {
+      const targets = [
+        `locales/${locale}/app.toml`,
+        `locales/${locale}/testing.toml`,
+        ...files("apps/nyaw/plugins", new RegExp(`/locales/${locale}\\.toml$`)),
+      ];
+      for (const path of targets) {
+        const lines = visible(path, readFileSync(root + path, "utf8")).split("\n");
+        for (const [index, line] of lines.entries()) {
+          const sample = line
+            .replace(/\\[nrt]/g, " ")
+            .replace(/\{[^}]+\}/g, "")
+            .replace(/%-?[a-zA-Z]/g, "");
+          expect(touching.test(sample), `${path}:${index + 1} ${sample}`).toBe(false);
+        }
+      }
+    }
+  });
+
   it("各言語の用語に品詞と使用する表記がある", () => {
     for (const entry of dictionary) {
       const languages = locales.filter((locale) => locale in entry);

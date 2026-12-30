@@ -1,0 +1,146 @@
+---
+title: 安裝
+description: 在 PC 上安裝 nyaw。
+icon: DownloadSimple
+env: [os, runtime]
+---
+
+確認作業系統與 VR 執行環境的需求，然後選擇適合系統的套件。
+
+## 系統需求
+
+<Env os="windows">
+  - Windows 10 或以上版本（64 位元）
+  - 支援 Direct3D / Vulkan 的 GPU
+</Env>
+
+<Env os="linux">
+  - 64 位元 Linux（glibc 2.36 或以上版本）
+  - 支援 Vulkan 與 EGL 的 GPU 驅動程式
+  - PipeWire、ALSA 與 libxkbcommon（由發行版的套件自動安裝）
+</Env>
+
+<Env runtime="steamvr">
+  - **SteamVR（OpenVR）**：透過 Steam 安裝 SteamVR，並確認其能正常啟動。
+</Env>
+
+<Env runtime="openxr">
+  - **OpenXR 執行環境**：使用支援 `XR_EXTX_overlay` 擴充功能的執行環境，例如 Monado 或 WiVRn。SteamVR 的 OpenXR 執行環境缺少此擴充功能，因此需透過 OpenVR 連接至 SteamVR。
+</Env>
+
+## 安裝步驟
+
+<Env os="windows">
+  <Steps>
+    <Step title="下載安裝程式">
+      從 [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) 下載最新的 `nyaw-<version>-setup.exe`。
+    </Step>
+    <Step title="執行安裝程式">
+      開啟 `.exe` 檔案並依照提示操作。不需要系統管理員權限。
+    </Step>
+    <Step title="確認安裝">
+      啟動 VR 執行環境，然後從開始功能表開啟 **nyaw**。
+    </Step>
+  </Steps>
+
+  <Details title=".nyawplugin 檔案關聯與解除安裝 nyaw">
+    安裝程式會針對目前的使用者（HKCU）將 `.nyawplugin` 檔案與 nyaw 建立關聯。按兩下套件檔案即可安裝外掛程式。
+
+    從 Windows 的「設定」>「應用程式」解除安裝 nyaw 也會一併移除檔案關聯。
+  </Details>
+</Env>
+
+<Env os="linux">
+  選擇適合所用發行版的套件格式，並在存放已下載檔案的資料夾中執行指令。
+
+  <Tabs items={["AppImage", "Debian / Ubuntu (.deb)", "Fedora (.rpm)", "Arch Linux (.pkg.tar.zst)", "封存檔 (.tar.gz)"]}>
+    <Tab value="AppImage">
+      <Steps>
+        <Step title="下載 AppImage">
+          從 [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) 下載 `nyaw-<version>-x86_64.AppImage`。
+        </Step>
+        <Step title="賦予執行權限並啟動">
+          將檔案放到任意位置，並標記為可執行檔。
+
+          ```bash
+          chmod +x nyaw-*.AppImage
+          ./nyaw-*.AppImage
+          ```
+        </Step>
+      </Steps>
+
+      <Details title="AppImage 注意事項">
+        - 不需要 `libfuse2`，但掛載時必須有 FUSE 可用。
+        - 支援應用程式內更新，以及使用 `appimageupdatetool` 的差異更新。
+      </Details>
+    </Tab>
+
+    <Tab value="Debian / Ubuntu (.deb)">
+      <Steps>
+        <Step title="下載套件">
+          從 [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) 下載 `nyaw-<version>-amd64.deb`。
+        </Step>
+        <Step title="安裝">
+          ```bash
+          sudo apt install ./nyaw-*.deb
+          ```
+        </Step>
+      </Steps>
+    </Tab>
+
+    <Tab value="Fedora (.rpm)">
+      <Steps>
+        <Step title="下載套件">
+          從 [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) 下載 `nyaw-<version>-x86_64.rpm`。
+        </Step>
+        <Step title="安裝">
+          ```bash
+          sudo dnf install ./nyaw-*.rpm
+          ```
+        </Step>
+      </Steps>
+    </Tab>
+
+    <Tab value="Arch Linux (.pkg.tar.zst)">
+      <Steps>
+        <Step title="下載套件">
+          從 [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) 下載 `nyaw-<version>-x86_64.pkg.tar.zst`。
+        </Step>
+        <Step title="安裝">
+          ```bash
+          sudo pacman -U ./nyaw-*.pkg.tar.zst
+          ```
+        </Step>
+      </Steps>
+    </Tab>
+
+    <Tab value="封存檔 (.tar.gz)">
+      <Steps>
+        <Step title="下載封存檔">
+          從 [GitHub Releases](https://github.com/nekochanfood/nyaw/releases) 下載 `nyaw-<version>-x86_64.tar.gz`。
+        </Step>
+        <Step title="解壓縮並啟動">
+          解壓縮至目錄後執行 `nyaw`。透過隨附的 `update-info` 檔案，仍可進行應用程式內更新。
+
+          ```bash
+          tar -xzf nyaw-*.tar.gz
+          cd nyaw
+          ./nyaw
+          ```
+        </Step>
+      </Steps>
+    </Tab>
+  </Tabs>
+
+  <Details title="外掛程式檔案關聯">
+    使用 `deb`、`rpm`、`pkg.tar.zst` 或已整合至桌面的 AppImage 時，在檔案管理程式中開啟 `.nyawplugin` 檔案即可安裝。使用 `tar.gz` 時則[手動新增外掛程式](/zh-Hant/docs/features/plugins)。
+  </Details>
+</Env>
+
+## 下一步
+
+安裝完成後，繼續前往[使用指南](/zh-Hant/docs/usage)進行初次設定並開啟儀表板。
+
+<Env os="linux">
+  [執行僅支援 X11 的應用程式](/zh-Hant/docs/support/mirroring/x11-apps)需要 `xwayland-satellite`。原生 Wayland 應用程式不需要它即可運作。
+</Env>

@@ -1,0 +1,82 @@
+---
+title: 螢幕未鏡像或顯示黑畫面
+description: PC 螢幕或視窗未在 VR 中顯示時的檢查項目。
+icon: Monitor
+env: [os, wm]
+---
+
+<Env os="windows">
+  <Answer>
+
+  在 Windows 上，串流服務等來源的 DRM 保護影片在鏡像時會顯示為黑畫面。
+
+  如果未受保護的畫面也未顯示，請依照[如何回報問題](/zh-Hant/docs/support/reports/report)說明回報此問題。
+
+  </Answer>
+</Env>
+
+<Env os="linux" wm="kde gnome">
+  <Answer>
+
+  螢幕分享已停用，或所需服務未在執行。請檢查分享提示、桌面入口（portal）與 PipeWire。
+
+  </Answer>
+
+  <Check title="是否已在 PC 上的提示中允許分享？">
+
+    第一次鏡像畫面時，PC 上會出現分享提示。選擇要鏡像的畫面並允許分享。
+
+    {/* MEDIA-TODO image screen-share — 分別擷取 KDE 與 GNOME 上的首次共用提示畫面，突顯畫面選擇框與允許按鈕。 */}
+
+  </Check>
+
+  <Check title="portal 與 PipeWire 正在執行嗎？">
+
+    確認 <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> 與 PipeWire 都在執行。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  <Answer>
+
+  檢查合成器的畫面擷取（screencopy）或 portal 分享功能是否可用。
+
+  在支援 screencopy 的合成器（例如 sway）上，nyaw 會透過 Wayland 直接擷取畫面。
+
+  </Answer>
+
+  <Check title="合成器支援 screencopy 嗎？">
+
+    要直接擷取畫面，合成器必須支援以下其中一種方式。若兩者都支援，nyaw 會優先使用較新的方式。
+
+    - **較新的方式**：`ext_image_copy_capture_manager_v1` 與 `ext_output_image_capture_source_manager_v1`
+    - **較舊的方式**：`zwlr_screencopy_manager_v1`
+
+  </Check>
+
+  <Check title="是否透過 portal 分享？">
+
+    如果是，請確認 `xdg-desktop-portal-wlr`（或所用合成器的 portal）與 PipeWire 正在執行。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="x11">
+  <Answer>
+
+  確認沙箱或類似機制沒有阻擋對 X11 socket 的存取。
+
+  在 X11 上，nyaw 使用 XShm 擷取畫面。
+
+  </Answer>
+</Env>
+
+## 相關資訊
+
+<Questions>
+
+- [點擊與按鍵輸入未傳到鏡像畫面](/zh-Hant/docs/support/mirroring/input)
+- [螢幕與視窗鏡像](/zh-Hant/docs/features/mirroring)
+
+</Questions>

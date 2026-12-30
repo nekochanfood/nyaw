@@ -1,0 +1,185 @@
+---
+title: 快速上手
+description: 使用 Luau 构建计数器，检查类型，试用热重载并安装插件。
+icon: Play
+env: [os]
+---
+
+构建并运行名为 Counter 的插件。其按钮用于增加计数或将其重置为零，打开开关后每秒计数增加一次。
+
+完整示例位于 [`apps/nyaw/plugins/examples/counter`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/counter)。
+
+<Shot
+  name="plugins-counter"
+  alt="在 nyaw 中渲染完成的 Counter 插件"
+  width={1024}
+  height={768}
+/>
+
+## 1. 创建文件夹和 `plugin.toml`
+
+在父文件夹（例如 `my-plugins/`）内创建 `counter/`，并添加 `plugin.toml`。
+
+```toml title="my-plugins/counter/plugin.toml"
+id = "io.github.example.counter"
+name = "Counter"
+version = "1.0.0"
+api = 1
+```
+
+`id` 使用由至少三个以点分隔的部分组成的反向域名格式。完整规则见 [清单文件与权限](/zh-Hans/docs/plugins/manifest)。
+
+## 2. 配置类型检查和自动补全
+
+将 [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) 传给 [luau-lsp](https://github.com/JohnnyMorganz/luau-lsp)，用于 API 类型检查和自动补全。
+
+```json title="my-plugins/.luaurc"
+{
+	"languageMode": "strict"
+}
+```
+
+```sh
+luau-lsp analyze --platform=standard --definitions=@nyaw=apps/nyaw/plugins/nyaw.d.luau my-plugins
+```
+
+## 3. 添加本地化字符串
+
+在 `locales/` 下按语言放置 TOML 文件，使 [`nyaw.t`](/zh-Hans/docs/plugins/api/nyaw#nyaw-t) 返回与 nyaw 当前语言匹配的字符串。
+
+```toml title="my-plugins/counter/locales/en.toml"
+title = "Counter"
+add = "Add"
+reset = "Reset"
+auto = "Count every second"
+```
+
+```toml title="my-plugins/counter/locales/ja.toml"
+title = "カウンター"
+add = "増やす"
+reset = "0 に戻す"
+auto = "1 秒ごとに数える"
+```
+
+## 4. 在 `init.luau` 中注册页面
+
+调用 `nyaw.page` 并传入标题、图标和 `render` 函数。每当事件处理函数更新状态时，nyaw 会自动再次调用 `render`。
+
+```luau title="my-plugins/counter/init.luau"
+--!strict
+local ui = nyaw.ui
+
+local count = 0
+local ticking: number? = nil
+
+nyaw.page({
+	title = nyaw.t("title"),
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "lg",
+			ui.text(tostring(count), { id = "counter-value", size = "xxl", weight = "bold" }),
+			ui.row({
+				ui.button({
+					id = "counter-add",
+					label = nyaw.t("add"),
+					icon = "plus",
+					variant = "primary",
+					on_press = function()
+						count += 1
+					end,
+				}),
+				ui.button({
+					id = "counter-reset",
+					label = nyaw.t("reset"),
+					on_press = function()
+						count = 0
+					end,
+				}),
+			}),
+			ui.row({
+				ui.text(nyaw.t("auto"), { color = "neutral_text_low" }),
+				ui.switch({
+					id = "counter-auto",
+					on = ticking ~= nil,
+					on_change = function(on: boolean)
+						if on then
+							ticking = nyaw.timer.every(1, function()
+								count += 1
+							end)
+						elseif ticking then
+							nyaw.timer.cancel(ticking)
+							ticking = nil
+						end
+					end,
+				}),
+			}),
+		})
+	end,
+})
+```
+
+交互组件（`button`、`switch`、`slider`、`progress`）需要 1 至 64 字节的唯一 `id`。
+
+## 5. 在 nyaw 中加载并试用
+
+<Steps>
+  <Step title="带 --plugins 参数启动 nyaw">
+    当 `--plugins` 指向安装文件夹以外的位置时，插件无需批准即可运行。指定自己插件的父文件夹。
+
+    从 `apps/nyaw/` 运行[从源码构建](/zh-Hans/docs/building)的 nyaw。添加 `--novr` 可在无头显的情况下使用桌面模拟器。
+
+    ```sh
+    cargo run -- --novr --plugins=/path/to/my-plugins
+    ```
+  </Step>
+  <Step title="从启动器打开">
+    从启动器的 **插件** 中打开 Counter，或在调试构建中通过“调试”>“测试”>“插件”打开。
+  </Step>
+  <Step title="测试计数器">
+    增加计数并将其重置为零。打开开关，确认计数每秒增加一次。
+  </Step>
+</Steps>
+
+<Shot
+  name="plugins-launcher"
+  alt="仪表板启动器中的插件部分"
+  width={1024}
+  height={768}
+/>
+
+## 6. 热重载与错误恢复
+
+{/* MEDIA-TODO video counter-reload — 将编辑器与 Counter 并排显示，修正报错的行并保存，展示无需重启 nyaw 计数器即恢复并可操作的过程。 */}
+
+nyaw 每 500 ms 检查一次插件文件夹，并自动重新加载已保存的更改。
+
+如果语法错误、运行时错误或资源限制导致插件停止，页面会显示文件名和行号。检查指定行，修复问题并保存文件，插件会自动重启。
+
+<Shot
+  name="plugins-error"
+  alt="因运行时错误停止并显示文件和行号的插件页面"
+  width={1024}
+  height={768}
+/>
+
+## 7. 打包和安装
+
+分发时，将插件文件夹压缩为 ZIP 归档文件，并将扩展名改为 `.nyawplugin`。
+
+要按用户的方式测试安装，将文件夹或包复制到安装文件夹，或运行 `nyaw <file>.nyawplugin`。
+
+<Env os="windows">
+  ```text title="Install folder (Windows)"
+  %LOCALAPPDATA%\nyaw\plugins
+  ```
+</Env>
+
+<Env os="linux">
+  ```text title="Install folder (Linux)"
+  $XDG_DATA_HOME/nyaw/plugins
+  # Default when unset: ~/.local/share/nyaw/plugins
+  ```
+</Env>
+
+有关启用和固定已安装插件的方法，见用户指南 [插件](/zh-Hans/docs/features/plugins)。

@@ -1,0 +1,167 @@
+---
+title: nyaw.watch
+description: 註冊自訂錶盤，並針對永遠顯示調整其配置。
+icon: Watch
+---
+
+在 `init.luau` 載入期間呼叫 `nyaw.watch.face`，即可為[手腕時鐘](/zh-Hant/docs/features/wrist)註冊自訂錶盤。已註冊的錶盤會顯示在 **設定 → 外觀 → 手錶** 中。
+
+<Shot
+  name="plugins-watch-face"
+  alt="使用 nyaw.watch.face 註冊到 nyaw 的 Big Clock 範例外掛程式錶盤"
+  width={256}
+  height={256}
+/>
+
+## `nyaw.watch.face(spec)`
+
+註冊錶盤。每個外掛程式最多可註冊 16 個錶盤。
+
+```luau
+nyaw.watch.face(spec: {
+	id: string,
+	name: string?,
+	name_key: string?,
+	kind: ("analog" | "digital")?,
+	render: (time: FaceTime) -> Element,
+}) -> ()
+```
+
+| 欄位 | 型別 | 必要 | 說明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必要 | 外掛程式內唯一的錶盤 ID（1–64 位元組；ASCII 小寫字母、數字、連字號）。以 `<plugin-id>/<face-id>` 形式儲存在 `wrist.design` 中。 |
+| `name` | `string?` | 沒有 `name_key` 時必要 | 顯示在 **設定 → 外觀 → 手錶** 中的顯示名稱（1–256 位元組）。 |
+| `name_key` | `string?` | — | 在 `locales/<lang>.toml` 中作為名稱使用的鍵。優先於 `name`，並在顯示語言變更時隨之切換。 |
+| `kind` | `string?` | — | `"analog"` 或 `"digital"`。具有此類型的錶盤，在挑選器依該類型篩選時仍會保留在清單中。 |
+| `render` | `(time: FaceTime) -> Element` | 必要 | 每次重繪時接收 `FaceTime`，並回傳使用 [`nyaw.ui`](/zh-Hant/docs/plugins/api/ui) 建立的 UI 樹。 |
+
+### `FaceTime` 型別
+
+```luau
+type FaceTime = {
+	year: number,
+	month: number,
+	day: number,
+	weekday: number,
+	week: number,
+	utc_offset: string,
+	hour: number,
+	clock_hour: number,
+	period: string?,
+	minute: number,
+	second: number,
+	date: string,
+	date_short: string,
+	awake: number,
+	leaving: boolean,
+	turns: { hour: number, minute: number, second: number },
+}
+```
+
+| 欄位 | 型別 | 說明 |
+| --- | --- | --- |
+| `year`、`month`、`day` | `number` | 目前的年、月（1–12）與日（1–31）。 |
+| `weekday` | `number` | 星期幾，從 `1`（星期日）到 `7`（星期六）。 |
+| `week` | `number` | ISO 8601 週數（1–53）。 |
+| `utc_offset` | `string` | 相對於 UTC 的偏移量，例如 `"+09:00"`。 |
+| `hour`、`minute`、`second` | `number` | 目前的小時（0–23）、分鐘（0–59）與秒數（0–59）。 |
+| `clock_hour` | `number` | 要顯示的小時，遵循**時間格式**設定：24 小時制為 0–23，12 小時制為 1–12。 |
+| `period` | `string?` | 12 小時制時為 `"AM"` 或 `"PM"`，24 小時制時為 `nil`。 |
+| `date` | `string` | 以 nyaw 目前使用語言格式化的日期。 |
+| `date_short` | `string` | 不含星期幾的簡短日期。 |
+| `awake` | `number` | 從永遠顯示（`0`）到一般顯示（`1`）的轉換進度。 |
+| `leaving` | `boolean` | 當錶盤返回永遠顯示時為 `true`。可用它讓進入與退出時呈現不同的動畫。 |
+| `turns` | `{ hour, minute, second }` | 時針、分針與秒針從 12 點鐘方向起算的順時針旋轉比例（時針隨分鐘平滑前進，分針隨秒數平滑前進）。將 `time.turns.hour`、`time.turns.minute` 或 `time.turns.second` 傳給 [`ui.hand`](/zh-Hant/docs/plugins/api/ui#watch-shapes) 的 `turn`。 |
+
+## 繪製規則與限制
+
+- **註冊時機**：只能在 `init.luau` 載入期間呼叫。從計時器或處理常式呼叫、重複的 ID，以及註冊超過 16 個錶盤都會引發錯誤。
+- **允許的元件**：配置與顯示元件（`ui.column`、`ui.row`、`ui.layers`、`ui.text`、`ui.icon`、`ui.image`），以及 `ui.hand`、`ui.label` 等[錶盤圖形](/zh-Hant/docs/plugins/api/ui#watch-shapes)。圖形必須由 `render` 直接回傳，或直接放在 `ui.layers` 內；回傳互動式控制項會停止外掛程式。
+- **永遠顯示（AOD）**：當 `awake == 0` 時，`render` 只會在分鐘變更時執行。AOD 中只顯示時與分，且不使用個人色彩（`accent_solid`）。隨著 `awake` 接近 `1`，再一併顯示日期與秒數。
+- **正在播放的媒體**：具有 `media` 權限的外掛程式可以呼叫 [`nyaw.media.current()`](/zh-Hant/docs/plugins/api/media)，並在錶盤內繪製 `media:*` 圖片。
+
+<Details title="座標空間、縮放與回退">
+  - `render` 在置中的 400×400 px 畫布內進行配置，nyaw 會依比例縮放至時鐘直徑。大型數字請在 `ui.text` 上使用數值像素大小（例如 `size = 120`）。
+  - 無論佈景主題為何，nyaw 都會以 `#000000` 繪製圓形錶盤背景。預設文字色彩（`neutral_text`）是 `#FFFFFF`，而 `accent_solid` 是個人色彩。輔助使用的全域文字大小與粗體設定不會套用，這與內建錶盤一致。
+  - 發生任何 `render` 錯誤或違反限制時，nyaw 會停止外掛程式並回退到預設內建錶盤。已儲存的 `wrist.design` ID 會保留，修正或重新啟用後會自動恢復。
+</Details>
+
+## 範例
+
+### 數位錶盤（Big Clock）
+
+隨附的範例 [`apps/nyaw/plugins/examples/big-clock`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/big-clock) 在 AOD 中只顯示時與分，並隨著手腕轉入視野而顯示日期與秒數。
+
+{/* MEDIA-TODO video watch-awake — 展示手腕抬起使 Big Clock 離開常亮顯示（AOD）的過程，將日期與秒的逐步出現與 awake 的取值對應起來。 */}
+
+```toml title="plugin.toml"
+id = "io.github.example.big-clock"
+name = "Big Clock"
+version = "1.0.0"
+api = 1
+```
+
+```toml title="locales/en.toml"
+name = "Big digits"
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+
+nyaw.watch.face({
+	id = "big",
+	name = nyaw.t("name"),
+	render = function(time)
+		local clock = ui.text(string.format("%02d:%02d", time.clock_hour, time.minute), {
+			id = "big-clock-time",
+			size = 120,
+			weight = "bold",
+		})
+		if time.awake < 0.3 then
+			return clock
+		end
+		local date = ui.text(time.date, { size = 28 })
+		if time.awake < 0.7 then
+			return ui.column({ align = "center", gap = "sm", date, clock })
+		end
+		local second = ui.text(string.format("%02d", time.second), { size = 40, color = "accent_solid" })
+		return ui.column({ align = "center", gap = "sm", date, clock, second })
+	end,
+})
+```
+
+### 指針錶盤（指針與弧線）
+
+隨附的範例 [`apps/nyaw/plugins/examples/analog`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/analog) 結合了 `ui.hand`、`ui.dot`、`ui.arc` 與 `time.turns`，在 AOD 中只顯示時針與分針，抬起手腕時則顯示刻度、秒數圓環與秒針。
+
+```luau title="init.luau (excerpt)"
+--!strict
+local ui = nyaw.ui
+
+nyaw.watch.face({
+	id = "hands",
+	name = nyaw.t("name"),
+	render = function(time)
+		local shown = math.clamp(time.awake * 2 - 0.5, 0, 1)
+		local shapes = {}
+		if shown > 0 then
+			table.insert(shapes, ui.arc({
+				to = time.second / 60,
+				reach = 0.98,
+				width = 6,
+				rounded = true,
+				color = "accent_solid",
+				opacity = shown,
+			}))
+		end
+		table.insert(shapes, ui.hand({ turn = time.turns.hour, to = 0.5, width = 12, rounded = true }))
+		table.insert(shapes, ui.hand({ turn = time.turns.minute, to = 0.75, width = 8, rounded = true }))
+		if shown > 0 then
+			table.insert(shapes, ui.hand({ turn = time.turns.second, from = -0.15, to = 0.82, width = 3, color = "accent_solid", opacity = shown }))
+			table.insert(shapes, ui.dot({ radius = 7, color = "accent_solid", opacity = shown }))
+		end
+		return ui.layers(shapes)
+	end,
+})
+```

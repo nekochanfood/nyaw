@@ -1,0 +1,7 @@
+title = "VRChat 聊天框"
+found = "傳送目標：{service}"
+not_found = "找不到 VRChat。請在 VRChat 設定中啟用 OSC。"
+placeholder = "要顯示在聊天框的訊息（最多 144 字元）"
+send = "傳送"
+sound = "播放通知音效"
+sent = "已傳送（未確認送達）：{text}"

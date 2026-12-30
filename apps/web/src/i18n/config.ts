@@ -1,7 +1,13 @@
 import languages from "@locale/languages.json";
 
+const languageEntries = languages.languages as readonly {
+  code: string;
+  name: string;
+  aliases?: readonly string[];
+}[];
+
 /** 対応している言語。一覧は locales/languages.json にあり、ここには書かない */
-export const locales: readonly string[] = languages.languages.map((language) => language.code);
+export const locales: readonly string[] = languageEntries.map((language) => language.code);
 
 export type Locale = string;
 
@@ -10,7 +16,7 @@ export const defaultLocale: Locale = languages.source;
 
 /** 言語を、その言語自身での名前にする。言語メニューに並べる */
 export const nativeNames: Record<Locale, string> = Object.fromEntries(
-  languages.languages.map((language) => [language.code, language.name]),
+  languageEntries.map((language) => [language.code, language.name]),
 );
 
 /** 言語メニューで選んだ言語。次にルート（`/`）を開いたときの振り分けに使う */
@@ -39,15 +45,15 @@ export function negotiateLocale(
   for (const entry of (acceptLanguage ?? "").split(",")) {
     const [tag, ...parameters] = entry.split(";");
     const range = tag?.trim().toLowerCase();
-    const lang = range?.split("-")[0];
+    const locale = range ? localeForTag(range) : undefined;
     const weight = parameters[0]?.trim().match(/^q=(0(?:\.\d{0,3})?|1(?:\.0{0,3})?)$/i)?.[1];
     if (parameters.length > 1 || (parameters.length === 1 && weight === undefined)) continue;
     const quality = weight === undefined ? 1 : Number(weight);
     if (range === "*") {
       ranges.push({ lang: "*", quality });
-    } else if (isLocale(lang)) {
-      ranges.push({ lang, quality });
-      explicit.add(lang);
+    } else if (locale) {
+      ranges.push({ lang: locale, quality });
+      explicit.add(locale);
     }
   }
   // * は明示されていない言語だけに適用する。q=0 の言語も明示されたものに含める。
@@ -62,6 +68,25 @@ export function negotiateLocale(
     }
   }
   return preferred;
+}
+
+const TAG_PREFIXES = languageEntries
+  .flatMap((language) =>
+    [language.code, ...(language.aliases ?? [])].map((tag) => ({
+      locale: language.code,
+      prefix: tag.toLowerCase(),
+    })),
+  )
+  .sort((a, b) => b.prefix.length - a.prefix.length);
+
+/** Accept-Language の言語範囲を対応言語へ写す。`code` と `aliases` の最長プレフィックス一致（言語ごとの条件分岐は持たない） */
+function localeForTag(range: string): Locale | undefined {
+  const base = range.replace(/_/g, "-").split(/[.@]/)[0] ?? "";
+  const normalized = base.toLowerCase();
+  if (!normalized || normalized === "c" || normalized === "posix") return undefined;
+  return TAG_PREFIXES.find(
+    ({ prefix }) => normalized === prefix || normalized.startsWith(`${prefix}-`),
+  )?.locale;
 }
 
 /** `/ja/download` の言語の部分を `locale` に替える。言語のないパスには前に付ける */

@@ -1,0 +1,46 @@
+---
+title: 參與貢獻
+description: 了解功能範圍、回報錯誤、提出變更並提交 Pull Request。
+icon: GitPullRequest
+---
+
+歡迎回報錯誤、提出功能建議、修改程式碼、改善文件以及提供翻譯。參與之前，請先閱讀[行為準則](https://github.com/nekochanfood/nyaw/blob/main/CODE_OF_CONDUCT.md)與[貢獻指南](https://github.com/nekochanfood/nyaw/blob/main/CONTRIBUTING.md)。
+
+## 專案範圍與功能政策
+
+nyaw 是中介軟體，用於在 VR 中操作桌面環境，涵蓋不同的作業系統、VR 執行環境、X11 與 Wayland、顯示管理程式以及視窗管理程式。
+
+為避免功能範圍過度膨脹與軟體臃腫，nyaw 本身的新增功能會以其對核心桌面互動是否必要作為判斷標準。針對特定工作流程或外部服務的功能，或是否歸屬核心尚不明確的功能，應改為以[外掛程式](/zh-Hant/docs/plugins/overview)實作。
+
+## 貢獻流程
+
+<Steps>
+  <Step title="查看現有 issue 或建立新 issue">
+    開始作業前，先搜尋 [GitHub Issues](https://github.com/nekochanfood/nyaw/issues)。若要新增功能或進行架構變更，請在撰寫程式碼前先分享計畫，並說明為何屬於核心範圍。
+  </Step>
+  <Step title="在本地實作並驗證">
+    使用下表找出計畫修改範圍的相關指南。遵循分層架構的邊界，然後執行格式檢查、linter 與測試。
+  </Step>
+  <Step title="建立 Pull Request">
+    提交訊息與 PR 標題使用 Conventional Commits（例如 `feat:`、`fix:`、`docs:`）。CI 檢查通過且審查者核准後，PR 就會合併到 `main`。
+  </Step>
+</Steps>
+
+## 儲存庫指南
+
+針對正在處理的 monorepo 部分，參閱對應的指南：
+
+| 範圍 | 指南 |
+| --- | --- |
+| 專案政策、monorepo 結構與貢獻規則 | [`CONTRIBUTING.md`](https://github.com/nekochanfood/nyaw/blob/main/CONTRIBUTING.md) |
+| 桌面 / VR 應用程式與分層架構（`apps/nyaw/`） | [`apps/nyaw/README.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/README.md) |
+| 共用 VR 基礎架構（`packages/libpanther/`） | [`packages/libpanther/README.md`](https://github.com/nekochanfood/nyaw/blob/main/packages/libpanther/README.md) |
+| 網站（`apps/web/`） | [`apps/web/README.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/web/README.md) |
+| 文件（`docs/`） | [`docs/GUIDELINES.md`](https://github.com/nekochanfood/nyaw/blob/main/docs/GUIDELINES.md) |
+| 在地化（`locales/`） | [`locales/GUIDELINES.md`](https://github.com/nekochanfood/nyaw/blob/main/locales/GUIDELINES.md) |
+
+## Pull Request 規則
+
+- `main` 分支需要保持線性提交歷史。
+- 變更面向使用者的行為時，在同一個 PR 中一併更新對應的文件與語言檔（`ja` 和 `en`）。
+- 若計畫散布修改後的建置版本或 fork 版本，請先閱讀[品牌指南](/zh-Hant/docs/brand-guidelines)。

@@ -1,0 +1,164 @@
+---
+title: 从源码构建
+description: 安装构建工具，从源码运行 nyaw 并测试更改。
+icon: Hammer
+env: [os]
+---
+
+从源码构建并运行 nyaw。没有 VR 头显时，可以使用桌面模拟器测试 nyaw。
+
+架构和约定请参阅 [`CONTRIBUTING.md`](https://github.com/nekochanfood/nyaw/blob/main/CONTRIBUTING.md) 和 [`apps/nyaw/README.md`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/README.md)。
+
+## 环境准备
+
+安装 Rust 工具链（Cargo 1.95 或更高版本）、Git、CMake 和 C++ 编译器。
+
+<Env os="windows">
+  - [Rust](https://www.rust-lang.org/)（`rustup`）
+  - Visual Studio Build Tools（“使用 C++ 的桌面开发”工作负载）
+  - CMake
+  - [Git for Windows](https://gitforwindows.org/)
+
+  如果安装了 Visual Studio 2022 的“C++ ATL”组件，`cargo build` 还会构建日语转换引擎（Mozc）。首次构建需要 10 到 20 分钟，构建结果保存在 `%LOCALAPPDATA%\panther-mozc`。
+
+  如果 Mozc 构建失败，nyaw 仍可运行。如果可执行文件旁已有之前构建的 Mozc，则会使用该版本；否则日语转换不可用。设置 `$env:PANTHER_SKIP_MOZC = "1"` 可跳过它。
+
+  `cargo build` 还会构建中文和韩语转换引擎（Rime 和 libhangul）。首次构建会下载其组件，耗时约 1 分钟。设置 `$env:PANTHER_SKIP_IME = "1"` 可跳过它们。
+</Env>
+
+<Env os="linux">
+  安装适用于所用发行版的开发库。
+
+  <Tabs items={["Debian / Ubuntu", "Fedora", "Arch Linux"]}>
+    <Tab value="Debian / Ubuntu">
+      ```bash
+      sudo apt update
+      sudo apt install -y build-essential cmake pkg-config \
+        libasound2-dev libclang-dev libfcitx5core-dev fcitx5-modules-dev \
+        libfontconfig1-dev libfreetype-dev libpipewire-0.3-dev libx11-dev libxkbcommon-dev
+      ```
+
+      <Callout type="info" title="Debian 12 (Bookworm)">
+        Debian 12 默认的 PipeWire 头文件过旧；请从 `bookworm-backports` 安装 `libpipewire-0.3-dev`。
+      </Callout>
+    </Tab>
+
+    <Tab value="Fedora">
+      ```bash
+      sudo dnf install -y cmake gcc gcc-c++ make pkgconf-pkg-config \
+        alsa-lib-devel clang-devel fcitx5-devel fontconfig-devel freetype-devel \
+        libX11-devel libxkbcommon-devel pipewire-devel
+      ```
+    </Tab>
+
+    <Tab value="Arch Linux">
+      ```bash
+      sudo pacman -S --needed base-devel cmake \
+        alsa-lib clang fcitx5 fontconfig freetype2 libx11 libxkbcommon pipewire
+      ```
+    </Tab>
+  </Tabs>
+
+  fcitx5 开发文件用于构建一个附加组件，可将候选注释（如“今天的日期”）与候选文本分开显示。候选注释从 fcitx5 5.1.9 开始提供，因此不会针对更早的版本构建该附加组件。如果没有这些文件或使用较旧的 fcitx5，构建仍会成功，注释会与文本一起显示。设置 `PANTHER_SKIP_FCITX=1` 可跳过该附加组件。
+</Env>
+
+## 构建并运行
+
+<Steps>
+  <Step title="克隆仓库">
+    ```bash
+    git clone https://github.com/nekochanfood/nyaw.git
+    cd nyaw/apps/nyaw
+    ```
+  </Step>
+  <Step title="构建并启动">
+    传入 `--novr` 可在未连接 VR 头显的情况下以桌面模拟器运行。
+
+    ```bash
+    cargo run -- --novr
+    ```
+
+    以此方式构建的 nyaw 不包含额外的表盘或主题。要包含它们，请[选择要捆绑的插件](#bundled-plugins)。
+  </Step>
+  <Step title="运行检查和测试">
+    ```bash
+    cargo fmt --check
+    cargo clippy --workspace --all-targets -- -D warnings
+    cargo test --workspace
+    ```
+
+    这些命令仅涵盖主应用。对于共享的 VR 基础库，请在 `packages/libpanther` 中再次运行这些命令。
+  </Step>
+</Steps>
+
+## 源码构建未默认包含的功能
+
+以下功能仅在 `cargo nyaw` 中通过 `--features-include` 指定名称时才会构建。多个名称之间用 `;` 分隔，例如 `"A;B"`。
+
+- **更新**（`updater`）：检查新版本，然后下载并安装。默认关闭此功能，以免官方正式版替换自行构建的 nyaw。更新设置也会被隐藏。
+
+下一节介绍如何构建与公开发布版相同的配置。
+
+## 正式版未包含的功能
+
+从源码构建会包含公开发布版尚未提供的功能。目前有一项功能未包含在 Windows 正式版中：
+
+- **转换桌面上的文字**（`desktop-ime`）：使用 nyaw 的键盘及其转换引擎在其他应用的输入框中输入文字。在设置中开启此功能会在 PC 上注册文本服务，需要管理员权限。Linux 正式版包含此功能。
+
+<Env os="windows">
+要构建与 Windows 正式版相同的配置，还需使用 `--features-exclude` 指定要排除的功能。
+
+```bash
+cargo nyaw build --release --features-include="updater" --features-exclude="desktop-ime" --bundle-plugins="plugins/extras"
+```
+</Env>
+
+<Env os="linux">
+Linux 正式版不排除任何功能。要构建相同的配置：
+
+```bash
+cargo nyaw build --release --features-include="updater" --bundle-plugins="plugins/extras"
+```
+</Env>
+
+## 选择要捆绑的插件 [#bundled-plugins]
+
+公开发布版中的大多数表盘和主题来自捆绑插件。从源码构建时，只会捆绑通过 `cargo nyaw` 的 `--bundle-plugins` 指定的插件。
+
+要捆绑与公开发布版相同的插件：
+
+```bash
+cargo nyaw run --bundle-plugins="plugins/extras" -- --novr
+```
+
+未指定该选项时，不会捆绑任何插件。此时仅有的表盘是 **数字** 和 **圆环**，仅有的主题是 **深色**、**浅色** 和 **午夜**。
+
+插件文件夹可以位于 PC 上的任意位置。如果指定的文件夹包含多个插件，它们都会被捆绑。多个文件夹之间用 `;` 分隔。
+
+```bash
+cargo nyaw build --release --bundle-plugins="plugins/extras;/path/to/my-plugin"
+```
+
+捆绑插件无需征得用户许可即可运行，因此只指定信任的插件。
+
+## 开发者运行时标志
+
+| 标志 | 说明 |
+| --- | --- |
+| `--novr` | 在没有 VR 硬件的情况下启动桌面窗口模拟器。 |
+| `--plugins=<dir>` | 从独立于安装目录的开发目录加载插件，不显示批准对话框并启用热重载（可重复指定；指向安装目录时仍需批准）。 |
+| `--enable-plugins-if-you-know-what-youre-doing` | 即使 nyaw 拥有管理员权限（Linux 上为 root）也运行插件。未指定此标志时，以提升权限运行的 nyaw 会关闭所有插件。恶意插件可能滥用这些权限，因此除非有明确理由，否则保持关闭。 |
+| `--profile[=<path>]` | 启用帧时间性能分析并写出 CSV 输出（默认为日志目录下的 `profile.csv`）。 |
+| `--console` | 附加到终端或控制台窗口，以便在 release 构建中查看日志。 |
+
+<Details title="日志级别与开发配置路径">
+  <Env os="windows">
+    - 调试构建将配置单独保存在 `%LOCALAPPDATA%\nyaw-dev` 下。
+    - 设置 `$env:NYAW_LOG = "debug"`（`trace`、`debug`、`info`、`warn` 或 `error`）以调整日志详细程度。
+  </Env>
+
+  <Env os="linux">
+    - 调试构建将配置单独保存在 `$XDG_CONFIG_HOME/nyaw-dev` 下。
+    - 设置 `NYAW_LOG=debug`（`trace`、`debug`、`info`、`warn` 或 `error`）以调整日志详细程度。
+  </Env>
+</Details>

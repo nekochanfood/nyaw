@@ -1,0 +1,60 @@
+---
+title: nyaw.timer
+description: 安排回调执行一次或按固定间隔重复执行，并按 ID 取消定时器。
+icon: Timer
+---
+
+使用 `after` 可在延迟后运行一次回调，使用 `every` 可按固定间隔重复运行。每次回调正常结束后，nyaw 会自动重绘插件已打开的页面。
+
+## 函数
+
+| 函数 | 签名 | 说明 |
+| --- | --- | --- |
+| `nyaw.timer.after` | `(seconds: number, callback: () -> ()) -> number` | 在 `seconds` 秒（有限数 `>= 0`）后运行一次 `callback`，并返回定时器 ID。 |
+| `nyaw.timer.every` | `(seconds: number, callback: () -> ()) -> number` | 每隔 `seconds` 秒（有限数 `>= 0`；`[0, 0.01)` 内的值会被上调至 0.01 s）运行一次 `callback`，并返回定时器 ID。 |
+| `nyaw.timer.cancel` | `(id: number) -> ()` | 停止 `id` 对应的定时器（对已结束或未知的 ID 调用也安全）。 |
+
+<Spec items={[{ label: "并发上限", value: "256" }, { label: "最短间隔", value: "0.01 s" }, { label: "回调预算", value: "50 ms" }]} />
+
+## 行为与限制
+
+- **自动重绘**：传入空回调（`nyaw.timer.every(1, function() end)`）即可刷新播放进度等基于时间的显示。
+- **重新加载或出错时清理**：重新加载或停止插件时，会自动丢弃上一个 VM 的所有定时器。
+- **无媒体操作**：在定时器回调内调用 `nyaw.media` 控件不会产生效果；请改从页面交互处理函数中派发这些操作。
+
+## 示例
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+local ticking: number? = nil
+
+nyaw.page({
+	title = "Counter",
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.row({
+				ui.text("Count every second", { color = "neutral_text_low" }),
+				ui.switch({
+					id = "auto-count",
+					on = ticking ~= nil,
+					on_change = function(on: boolean)
+						if on then
+							ticking = nyaw.timer.every(1, function()
+								count += 1
+							end)
+						elseif ticking then
+							nyaw.timer.cancel(ticking)
+							ticking = nil
+						end
+					end,
+				}),
+			}),
+		})
+	end,
+})
+```

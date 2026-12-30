@@ -91,6 +91,8 @@ impl Shell for Nyaw {
         let preferences = preferences::get(cx);
         // 文字サイズと太字化は GPUI 側（スレッド単位）に保持する。不整合があれば、設定未変更でも同期する。
         design::font::set_text(preferences.text_scale, preferences.bold_text, cx);
+        // 言語ごとの優先フォント（languages.json の font）を反映する。
+        design::font::set_locale_font(preferences.language.font_family(), cx);
         // 動きを止める設定も GPUI 側（グローバル）に保持する。部品の遷移は `design::drive::animated` が参照する。
         design::drive::set_reduced(preferences.reduce_motion, cx);
         if !changed {

@@ -1,0 +1,73 @@
+---
+title: 概覽
+description: 了解外掛程式能做到什麼、nyaw 如何載入外掛程式，以及該使用哪些 API。
+icon: BookOpen
+---
+
+使用 [Luau](https://luau.org/) 為 VR 面板新增自訂頁面，或設計手腕時鐘的錶盤。
+
+<Callout type="warn" title="開發中">
+  外掛程式 API 與行為可能會變更。
+</Callout>
+
+每個外掛程式都在自己獨立的沙箱 Luau 虛擬機器（VM）中執行。外掛程式定義 UI 樹，nyaw 則使用原生設計系統將其繪製出來。
+
+<Shot
+  name="plugins-counter"
+  alt="以 nyaw UI 繪製的 Counter 範例外掛程式"
+  width={1024}
+  height={768}
+/>
+
+## 主要特色
+
+- **Luau 沙箱**：外掛程式無法開啟任意檔案或啟動外部處理程序。執行時間、記憶體與元素數量都有上限。
+- **整合設計系統**：[`nyaw.ui`](/zh-Hant/docs/plugins/api/ui) 使用語意化的佈景主題角色，因此顏色會自動配合淺色／深色佈景主題與強調色調整。
+- **權限模型**：存取 nyaw 狀態的 API 需要在 `plugin.toml` 中宣告，並取得使用者明確核准。
+- **熱重新載入**：儲存檔案會重新載入外掛程式，並自動重繪已開啟的頁面。
+
+## 資料夾與套件結構
+
+外掛程式可以是單一資料夾，也可以是重新命名為 `.nyawplugin` 的 ZIP 壓縮檔。由於尚未支援 `require`，所有程式碼都放在 `init.luau` 中。
+
+| 檔案 | 必要 | 用途 |
+| --- | --- | --- |
+| `plugin.toml` | 必要 | ID、名稱、版本、API 版本與宣告的權限 |
+| `init.luau` | 必要 | 註冊頁面、錶盤與計時器的進入點腳本 |
+| `locales/<lang>.toml` | 選用 | [`nyaw.t`](/zh-Hant/docs/plugins/api/nyaw#nyaw-t) 使用的已翻譯字串 |
+
+<Details title="套件（.nyawplugin）結構規則">
+  - `.nyawplugin` 副檔名不區分大小寫。
+  - 套件直接在記憶體中讀取，不會解壓縮到磁碟（`.nyawplugin` 檔案本身與解壓縮後的總大小都必須在 8 MiB 以內，且項目數最多 4096 個）。
+  - 將 `plugin.toml` 放在壓縮檔的根目錄，或單一頂層資料夾內。包含 `..`、絕對路徑或符號連結的壓縮檔會被拒絕。
+  - 開發時使用資料夾以便熱重新載入，發布時則使用 `.nyawplugin` 套件。
+</Details>
+
+## 載入來源
+
+| 來源 | 位置 | 啟用方式 |
+| --- | --- | --- |
+| **內建** | 內嵌於 nyaw（[在組建時選擇](/zh-Hant/docs/building#bundled-plugins)） | 除非使用者在設定中關閉，否則保持啟用（保留命名空間 `net.chanfoo.nyaw`）。正式發布版內建 `net.chanfoo.nyaw.extras.watch`（錶盤）與 `net.chanfoo.nyaw.extras.theme`（色彩佈景主題） |
+| **開發用** | `--plugins=<dir>` | 不需核准即可執行（除非指向安裝資料夾） |
+| **已安裝** | OS 外掛程式安裝資料夾 | 在使用者於設定中啟用前保持暫停 |
+
+## API 對照表
+
+| 命名空間 | 用途 | 權限 |
+| --- | --- | --- |
+| [`nyaw`](/zh-Hant/docs/plugins/api/nyaw) | 頁面註冊（`page`）、翻譯（`t`）、記錄日誌（`print`） | 無 |
+| [`nyaw.ui`](/zh-Hant/docs/plugins/api/ui) | 版面配置、文字、圖示、圖片、按鈕、開關、滑桿、進度條、手錶圖形（`hand`、`arc`、`label` 等） | 無（`media:*` 需要 `media`） |
+| [`nyaw.watch`](/zh-Hant/docs/plugins/api/watch) | 自訂錶盤（`face`） | 無 |
+| [`nyaw.timer`](/zh-Hant/docs/plugins/api/timer) | 延遲執行（`after`）、重複執行（`every`）、取消（`cancel`） | 無 |
+| [`nyaw.json`](/zh-Hant/docs/plugins/api/json) | JSON 序列化（`encode`、`decode`） | 無 |
+| [`nyaw.media`](/zh-Hant/docs/plugins/api/media) | 播放狀態（`current`）與播放控制 | `media` |
+| [`nyaw.http` 與 `nyaw.ws`](/zh-Hant/docs/plugins/manifest#network) | HTTP 請求與 WebSocket 連線 | `connect` 中指定的來源 |
+| [`nyaw.osc`](/zh-Hant/docs/plugins/manifest#network) | 接收與傳送 OSC 訊息 | `[oscquery]`，傳送時另需 `send` |
+
+型別定義位於 [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau)，範例位於 [`apps/nyaw/plugins/examples`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples)。兩者皆採用 MIT 授權，因此可以複製並修改後用於自己的外掛程式。
+
+## 下一步
+
+- [開始使用](/zh-Hant/docs/plugins/getting-started)：建立並執行第一個外掛程式
+- [資訊清單與權限](/zh-Hant/docs/plugins/manifest)：`plugin.toml` 欄位與核准流程
+- [執行階段與限制](/zh-Hant/docs/plugins/runtime)：沙箱規則、資源上限與復原

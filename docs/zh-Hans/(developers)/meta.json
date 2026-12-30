@@ -1,0 +1,9 @@
+{
+  "title": "面向开发者",
+  "icon": "Code",
+  "pages": [
+    "building",
+    "plugins",
+    "contributing"
+  ]
+}

@@ -1,0 +1,99 @@
+---
+title: nyaw
+description: 使用 nyaw.page 註冊頁面、使用 nyaw.t 查詢翻譯，並使用 print 記錄訊息。
+icon: Cube
+---
+
+使用全域 `nyaw` 資料表中的函式註冊頁面或查詢翻譯。此資料表是外掛程式 API 的根命名空間，它本身與所有巢狀資料表皆為唯讀。
+
+## `nyaw.page(spec)`
+
+註冊外掛程式頁面，使用者可從啟動器的「外掛程式」區段開啟，或將其固定到儀表板列。
+
+```luau
+nyaw.page(spec: {
+	title: string,
+	icon: IconName?,
+	render: () -> Element,
+}) -> ()
+```
+
+| 欄位 | 型別 | 必填 | 說明 |
+| --- | --- | --- | --- |
+| `title` | `string` | 必填 | 顯示在操作列、啟動器圖磚與列工具提示上的標題。 |
+| `icon` | `IconName?` | 選填 | 啟動器與工具列使用的圖示名稱。預設為 `"puzzle-piece"`（請參閱 [`nyaw.ui`](/zh-Hant/docs/plugins/api/ui#icons)）。 |
+| `render` | `() -> Element` | 必填 | 每次繪製時呼叫，傳回使用 [`nyaw.ui`](/zh-Hant/docs/plugins/api/ui) 建立的 UI 樹。 |
+
+<Details title="註冊與繪製規則">
+  - 每個外掛程式最多註冊一個頁面；再次呼叫 `nyaw.page` 會取代先前的註冊。
+  - 傳入無法辨識的 `icon` 名稱會引發執行階段錯誤。
+  - `render` 會在初次繪製、互動處理常式之後、計時器回呼之後，以及熱重載之後執行。
+  - 以 `ui.layers` 作為根元素傳回時，會移除預設的 24 px 頁面外距，用於延伸至邊緣的滿版配置。
+</Details>
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+
+nyaw.page({
+	title = nyaw.t("title"),
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.button({
+				id = "increment",
+				label = nyaw.t("add"),
+				variant = "primary",
+				on_press = function()
+					count += 1
+				end,
+			}),
+		})
+	end,
+})
+```
+
+## `nyaw.t(key)` [#nyaw-t]
+
+從 `locales/<lang>.toml` 查詢 nyaw 目前顯示語言的本地化字串。
+
+```luau
+nyaw.t(key: string) -> string
+```
+
+| 項目 | 型別 | 說明 |
+| --- | --- | --- |
+| `key` | `string` | 查詢鍵。巢狀 TOML 資料表會以點號展平（例如 `"section.heading"`）。 |
+| 回傳值 | `string` | 依序比對目前語言 → `locales/en.toml` → `key` 本身，取第一個符合的結果。 |
+
+```toml title="locales/en.toml"
+title = "Timer"
+
+[actions]
+start = "Start"
+```
+
+```luau title="init.luau"
+local title = nyaw.t("title")          -- "Timer"
+local start = nyaw.t("actions.start")  -- "Start"
+local missing = nyaw.t("unknown.key")  -- "unknown.key"
+```
+
+在 `render` 內呼叫 `nyaw.t`，讓使用者切換 nyaw 的顯示語言時，頁面文字立即更新。
+
+## `print(...)`
+
+將除錯輸出寫入 nyaw 的結構化日誌（層級 `info`，訊息 `plugin output`）。
+
+```luau
+print(...any) -> ()
+```
+
+<Spec items={[{ label: "每次 VM 呼叫的上限（載入、繪製、處理常式、計時器）", value: "100 行" }, { label: "每行長度上限", value: "1024 位元組" }]} />
+
+```luau
+print("count updated:", count)
+```

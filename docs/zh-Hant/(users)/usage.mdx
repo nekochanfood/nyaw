@@ -1,0 +1,95 @@
+---
+title: 使用方法
+description: 啟動 VR 執行環境與 nyaw、完成初始設定並開啟儀表板。
+icon: Play
+env: [os, runtime, device]
+---
+
+完成初始設定後，即可在 VR 中使用儀表板、鏡像螢幕與手腕時鐘。啟動 nyaw 之前，請先啟動 VR 執行環境。
+
+<Shot name="dashboard" alt="在 VR 中浮動的 nyaw 儀表板工具列" width={1280} height={380} />
+
+## 開始使用
+
+<Steps>
+  <Step title="啟動 VR 執行環境">
+    <Env runtime="steamvr">
+      連接頭顯並啟動 SteamVR。
+    </Env>
+    <Env runtime="openxr">
+      連接頭顯並啟動你的 OpenXR 執行環境（例如 Monado 或 WiVRn）。
+    </Env>
+  </Step>
+  <Step title="啟動 nyaw">
+    <Env os="windows">
+      從開始功能表開啟 **nyaw**。
+    </Env>
+    <Env os="linux">
+      從應用程式功能表啟動 **nyaw**，或在終端機中執行 `nyaw`（或 `.AppImage` 檔案）。
+    </Env>
+  </Step>
+  <Step title="完成初始設定">
+    首次啟動時，在 VR 中使用設定精靈選擇慣用手、語言與儀表板樣式，並嘗試基本的指標手勢。
+
+    {/* MEDIA-TODO image setup — 從 VR 視角展示首次選擇慣用手畫面，同時拍到左右兩個選項與雷射光點。 */}
+  </Step>
+  <Step title="開啟儀表板">
+    <Env device="touch">
+      連按左控制器上的 **X 鍵**兩次。
+    </Env>
+    <Env device="index">
+      連按左控制器上的 **A 鍵**兩次。
+    </Env>
+    <Env device="vive">
+      連按左控制器上的**觸控板**兩次。
+    </Env>
+    <Env device="steam-frame">
+      連按左控制器上的**十字鍵下**兩次。
+    </Env>
+    <Env device="hand">
+      將左手掌心朝向頭部，並將大拇指與小指捏合兩次。
+
+      {/* MEDIA-TODO video hand-toggle — 以本人視角將左手掌心朝向臉部，拇指連續兩次觸碰小指，即時展示儀表板開啟的過程。 */}
+    </Env>
+  </Step>
+</Steps>
+
+## 儀表板開啟後
+
+使用[精簡樣式](/zh-Hant/docs/features/dashboard#compact-style)時，按鈕會出現在手錶周圍，而不是工具列上。
+
+- 在[儀表板](/zh-Hant/docs/features/dashboard)中了解每個按鈕的功能。
+- 透過[螢幕與視窗鏡像](/zh-Hant/docs/features/mirroring)在 VR 中顯示 PC 螢幕。
+- 在[面板](/zh-Hant/docs/features/panels)中了解如何點擊、移動與調整面板大小。
+
+## 執行環境行為與命令列選項
+
+<Env runtime="steamvr">
+  若希望下次隨 SteamVR 一起啟動 nyaw，請[設定自動啟動](/zh-Hant/docs/support/startup/autostart)。
+</Env>
+
+<Env runtime="openxr">
+  在 WiVRn 等執行環境中，當沒有主要的 VR 應用程式在執行時，nyaw 會以獨立工作階段自動啟動。傳入 `--openxr-overlay` 或 `--openxr-standalone` 可強制使用特定模式。
+</Env>
+
+<Details title="命令列選項">
+  | 選項 | 說明 |
+  | --- | --- |
+  | `--openvr` / `--openxr` | 明確選擇特定的 VR 執行環境。 |
+  | `--openxr-overlay` / `--openxr-standalone` | 強制使用 OpenXR 疊加層或獨立工作階段模式。 |
+  | `--update` | 不開啟 UI 直接檢查並套用更新，若有更新則自動重新啟動。 |
+  | `--steamvr-autostart=on\|off` | 不開啟 UI 直接開啟或關閉隨 SteamVR 自動啟動。SteamVR 必須正在執行。 |
+  | `<file>.nyawplugin` | 驗證外掛程式套件並複製到安裝目錄。如果 nyaw 已在執行，指令會在複製後結束，執行中的執行個體會重新整理外掛程式清單。 |
+  | `--console` | 附加至控制台視窗以即時印出記錄輸出。 |
+
+  **搭配其他操作一起安裝外掛程式**
+
+  如果將 `.nyawplugin` 檔案與 `--update` 或 `--steamvr-autostart` 一起傳入，nyaw 會先複製套件。請分開確認兩項操作的結果。
+
+  - 如果複製失敗，nyaw 仍會繼續執行更新或自動啟動設定。僅憑結束代碼無法確認外掛程式是否已安裝。
+  - 如果更新失敗或取消系統管理員身分驗證，替換用的套件仍會留在磁碟上。
+
+  請查看[何時需要再次核准外掛程式](/zh-Hant/docs/support/general/plugin-safety)。
+
+  若只想重試更新，請執行 `nyaw --update` 而不附加套件路徑。
+</Details>

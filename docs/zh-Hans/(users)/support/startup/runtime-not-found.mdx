@@ -1,0 +1,57 @@
+---
+title: "启动时提示“Runtime not found”（未找到运行时）"
+description: nyaw 启动时找不到 VR 运行时需要检查的内容。
+icon: Lifebuoy
+env: [runtime]
+---
+
+<Answer>
+
+先启动 VR 运行时，再重新启动 nyaw。如果仍出现该提示，请检查当前正在使用的运行时。
+
+</Answer>
+
+<Env runtime="steamvr">
+  <Check title="SteamVR 是否正在运行？">
+
+    启动 SteamVR，确认已识别到头显，然后重新启动 nyaw。
+
+  </Check>
+
+  <Check title="是否选择了其他 VR 运行时？">
+
+    如果安装了多个 VR 运行时，使用以下命令通过 SteamVR 启动 nyaw。
+
+    ```bash
+    nyaw --openvr
+    ```
+
+  </Check>
+</Env>
+
+<Env runtime="openxr">
+  <Check title="OpenXR 运行时是否正在运行？">
+
+    启动运行时（如 Monado 或 WiVRn），并确认它已注册为当前活动的运行时。
+
+  </Check>
+
+  <Check title="是否在使用 SteamVR 的 OpenXR 运行时？">
+
+    SteamVR 的 OpenXR 运行时不支持叠加层（`XR_EXTX_overlay`）。要使用 SteamVR，请通过 OpenVR 启动 nyaw：
+
+    ```bash
+    nyaw --openvr
+    ```
+
+  </Check>
+</Env>
+
+## 相关信息
+
+<Questions>
+
+- [nyaw 支持哪些操作系统和 VR 运行时？](/zh-Hans/docs/support/general/requirements)
+- [如何报告问题？](/zh-Hans/docs/support/reports/report)
+
+</Questions>

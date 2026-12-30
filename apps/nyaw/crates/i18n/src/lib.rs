@@ -301,6 +301,12 @@ mod tests {
             set_current(cx, Lang::JA);
             assert_eq!(date(cx, thursday), "11月12日（木）");
             assert_eq!(date_short(cx, thursday), "11/12");
+            set_current(cx, Lang::ZH_HANS);
+            assert_eq!(date(cx, thursday), "11月12日（周四）");
+            assert_eq!(date_short(cx, thursday), "11/12");
+            set_current(cx, Lang::ZH_HANT);
+            assert_eq!(date(cx, thursday), "11月12日（週四）");
+            assert_eq!(date_short(cx, thursday), "11/12");
         });
     }
 

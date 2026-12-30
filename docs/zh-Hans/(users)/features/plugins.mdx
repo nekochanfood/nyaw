@@ -1,0 +1,166 @@
+---
+title: 插件
+description: 安装、启用和管理插件，打开插件页面，选择插件表盘。
+icon: PuzzlePiece
+env: [os]
+---
+
+插件为 nyaw 添加界面和[手腕时钟](/zh-Hans/docs/features/wrist)表盘。插件界面作为标准[面板](/zh-Hans/docs/features/panels)显示在[仪表板](/zh-Hans/docs/features/dashboard)上方。
+
+<Callout type="warn" title="开发中功能">
+  插件 API 和行为可能会发生变化。
+</Callout>
+
+<Shot
+  name="plugins-counter"
+  alt="显示在仪表板上方的 Counter 插件界面"
+  width={1024}
+  height={768}
+/>
+
+## 插件类型
+
+- **内置插件**：内置于 nyaw，默认启用，可在设置中关闭。**Watch Faces** 为[手腕时钟](/zh-Hans/docs/features/wrist)添加表盘，**Theme Pack** 添加配色主题。
+- **已安装插件**：以文件夹或 `.nyawplugin` 包的形式添加。默认停用，在设置中启用后使用。
+
+## 安装并启用
+
+只打开来自可信来源的包。nyaw 会检查归档结构，但不验证发布者或签名。
+
+即使文件名不同，相同 ID 的包也会替换已安装的包。
+
+<Steps>
+  <Step title="添加插件">
+    用 nyaw **打开 `.nyawplugin` 包**，或将**文件夹或包放入**安装文件夹。
+
+    <Env os="windows">
+      通过 Windows 安装程序安装时，`.nyawplugin` 文件已关联到 nyaw，双击包即可安装（也可运行 `nyaw <file>`）。手动安装时，复制到以下目录：
+
+      ```text title="Install folder (Windows)"
+      %LOCALAPPDATA%\nyaw\plugins
+      ```
+    </Env>
+
+    <Env os="linux">
+      通过 `deb`、`rpm` 和 `pkg.tar.zst` 安装（以及桌面集成后的 `AppImage` 安装）时，`.nyawplugin` 文件已关联到 nyaw。对于 `tar.gz` 或未集成的 `AppImage` 文件，运行 `nyaw <file>`（或 `./nyaw-*.AppImage <file>`），或手动复制到以下目录：
+
+      ```text title="Install folder (Linux)"
+      $XDG_DATA_HOME/nyaw/plugins
+      # Default when unset: ~/.local/share/nyaw/plugins
+      ```
+    </Env>
+
+    <Details title="打开包时会发生什么">
+      - nyaw 检查 `plugin.toml` 和 `init.luau` 的结构，并将包复制到安装文件夹。
+      - 如果存在相同 ID 的文件夹，或其他插件正在使用 `<id>.nyawplugin`，nyaw 会保留原文件并显示错误。
+      - 如果 nyaw 已在运行，新进程会在复制包后退出。设置中的插件列表会自动更新，无需重启 nyaw。
+    </Details>
+  </Step>
+  <Step title="在设置中打开开关">
+    打开 **设置 → 常规 → 插件**，切换对应插件的开关。
+  </Step>
+  <Step title="检查权限并启用">
+    在对话框中检查[请求的权限](/zh-Hans/docs/support/general/plugin-safety)，按 **启用** 授予权限。
+  </Step>
+</Steps>
+
+<Shot
+  name="plugins-confirm"
+  alt="启用插件时显示的确认对话框"
+  width={560}
+  height={376}
+/>
+
+如果更新更改了已批准的文件，nyaw 会停用该插件。再次打开开关以检查并批准权限。
+
+## 打开插件界面
+
+### 从启动器打开
+
+按仪表板工具栏上的启动器按钮，选择 **插件** 下的磁贴。也可在搜索框中按名称筛选插件。
+
+<Shot
+  name="plugins-launcher"
+  alt="仪表板启动器中的插件部分"
+  width={1024}
+  height={768}
+  rect={[36, 290, 952, 185, 16]}
+/>
+
+### 固定到仪表板工具栏
+
+在 **设置 → 常规 → 插件** 下，按插件右端的 **…** 并选择 **固定到仪表板工具栏**，即可在仪表板工具栏中添加快捷方式。
+
+<Shot
+  name="plugins-bar"
+  alt="仪表板工具栏上固定的插件按钮"
+  width={498}
+  height={118}
+  anchor="bar-"
+  marks={[[1, "top", 297, 297, 34]]}
+/>
+
+### <Mark n={1} /> 固定的插件按钮 [!toc] [#bar-1]
+
+固定的插件按固定顺序显示在正在播放右侧。按一次在工具栏上方打开界面，再按一次关闭。
+
+## 选择插件表盘
+
+已启用的表盘插件显示在 **设置 → 外观 → 手表** 的 **全部** 列表中，位于内置表盘之后，标注为 **插件**。
+
+<Shot
+  name="plugins-watch-settings"
+  alt="在手表设置中选择插件表盘"
+  width={1024}
+  height={768}
+/>
+
+与其他表盘一样按 **选用**。如果插件被停用、删除或出现渲染错误，nyaw 会回退到 **数字** 表盘，同时记住所选表盘，在插件恢复启用后重新使用。
+
+## 管理插件
+
+打开 **设置 → 常规 → 插件**。
+
+<Shot
+  name="plugins-settings"
+  alt="带有编号控件的插件设置页面"
+  width={1024}
+  height={768}
+  anchor="setting-"
+  marks={[
+    [1, "right", 238, 970, 238],
+    [2, "bottom", 460, 460, 607],
+    [3, "bottom", 877, 877, 587],
+    [4, "bottom", 944, 944, 587],
+  ]}
+/>
+
+### <Mark n={1} /> 打开文件夹 [!toc] [#setting-1]
+
+在电脑的文件管理器中打开插件安装文件夹。
+
+### <Mark n={2} /> 插件列表 [!toc] [#setting-2]
+
+列出内置插件和已安装的插件及其名称、版本和 ID。因错误停止的插件还会显示原因。
+
+### <Mark n={3} /> 启用 / 停用开关 [!toc] [#setting-3]
+
+对于已安装的插件，打开开关会弹出权限对话框，关闭开关会立即停止插件。内置插件会立即切换而无需确认，关闭后在 nyaw 重启后仍保持关闭。
+
+如果关闭或删除当前配色主题所在的插件，nyaw 会切换回内置的深色或浅色主题。如果插件提供当前表盘，时钟会改为显示 **数字** 表盘。所选表盘会保留，重新打开插件后恢复显示。
+
+### <Mark n={4} /> 更多操作（…） [!toc] [#setting-4]
+
+打开包含以下操作的菜单：
+
+- **固定到仪表板工具栏**：将已启用的插件界面固定到仪表板工具栏或取消固定。
+- **重新加载**：重新加载插件文件。内置插件因错误停止时也可通过此操作恢复。
+- **删除**：撤销权限，并在确认后永久删除插件文件夹或包文件。仅对已安装的插件显示。
+
+## 开发插件
+
+如需自行构建插件，请参阅开发者指南：
+
+- [插件概览](/zh-Hans/docs/plugins/overview)：架构、布局和 API 概览
+- [快速上手](/zh-Hans/docs/plugins/getting-started)：创建并运行第一个插件
+- [API 参考（`nyaw`）](/zh-Hans/docs/plugins/api/nyaw)：页面、UI、表盘、定时器、JSON 和媒体

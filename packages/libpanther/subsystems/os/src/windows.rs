@@ -20,8 +20,8 @@ pub fn precise_timers() {
     }
 }
 
-/// OS の表示言語（ISO 639-1 の2文字など。`ja`、`fr`）。決まっていなければ `None`。
-pub fn ui_language() -> Option<String> {
+/// OS の表示言語の言語タグ（`ja`、`zh-CN`、`zh-Hant-TW` など）。決まっていなければ `None`。
+pub fn ui_locale() -> Option<String> {
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetUserDefaultUILanguage() -> u16;
@@ -35,7 +35,12 @@ pub fn ui_language() -> Option<String> {
     };
     // 戻り値は終端の NUL を含む長さ。失敗は0。
     let len = usize::try_from(len).ok()?.checked_sub(1)?;
-    crate::primary_language(&String::from_utf16_lossy(&name[..len]))
+    crate::locale_tag(&String::from_utf16_lossy(&name[..len]))
+}
+
+/// OS の表示言語（ISO 639-1 の2文字など。`ja`、`fr`）。決まっていなければ `None`。
+pub fn ui_language() -> Option<String> {
+    crate::primary_language(&ui_locale()?)
 }
 
 /// このプロセスの GPU スケジューリングの優先度を引き上げる（プロセス終了まで有効。D3D11 も Vulkan も対象）。

@@ -1,0 +1,429 @@
+---
+title: nyaw.ui
+description: 使用布局、文本、图像和交互控件构建插件页面。
+icon: Layout
+---
+
+将 `nyaw.ui` 组件组合为 UI 树（`Element`），并从 `render` 返回。nyaw 会验证每个属性，并使用原生设计系统绘制该树。
+
+## 函数
+
+| 类别 | 函数 | 说明 |
+| --- | --- | --- |
+| 布局 | `ui.column`、`ui.row`、`ui.layers` | 垂直堆叠、水平堆叠和叠加图层 |
+| 显示 | `ui.text`、`ui.icon`、`ui.image` | 文本、内置图标和托管图像 |
+| 控件 | `ui.button`、`ui.switch`、`ui.slider`、`ui.progress` | 按钮、开关、滑块和进度条 |
+| 表盘形状 | `ui.hand`、`ui.dot`、`ui.arc`、`ui.sector`、`ui.path`、`ui.pixels`、`ui.digit`、`ui.label`、`ui.backdrop` | 指针/刻度、圆点、圆弧、扇形切片、轮廓、像素画、数字、定位文本和背景（仅限 [`nyaw.watch.face`](/zh-Hans/docs/plugins/api/watch)） |
+
+## 布局
+
+将子元素放在表的数组部分（`[1]`、`[2]`、`...`），将布局属性放在命名字段中。
+
+<Shot
+  name="plugins-ui-layout"
+  alt="在 nyaw 中渲染的 ui.row 和 ui.column 的 justify、gap 与 align 示例"
+  width={1024}
+  height={768}
+/>
+
+### `ui.column(props)` / `ui.row(props)`
+
+沿垂直方向（`column`）或水平方向（`row`）排列子元素。`ui.row` 默认在垂直方向上将子元素居中。
+
+```luau
+nyaw.ui.column(props: StackProps) -> Element
+nyaw.ui.row(props: StackProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `[number]` | `Element` | 无 | 子元素 |
+| `gap` | `Gap?` | `"md"` | 子元素之间的间距（`"none"`、`"xs"`、`"sm"`、`"md"`、`"lg"`、`"xl"`） |
+| `align` | `Align?` | `column`：无、`row`：`"center"` | 交叉轴对齐（`"start"`、`"center"`、`"end"`） |
+| `justify` | `(Align \| "between")?` | 无 | 主轴分布（`"start"`、`"center"`、`"end"`、`"between"`） |
+| `fill` | `boolean?` | `false` | 扩展以填满父元素的宽度和高度 |
+| `padding` | `Gap?` | `"none"` | 内边距 |
+| `width` | `number?` | 无 | 显式宽度（0–4096 px） |
+| `theme` | `Tone?` | 继承 | 覆盖后代元素的界面主题颜色（`"light"` 或 `"dark"`） |
+
+```luau
+ui.row({
+	justify = "between",
+	width = 560,
+	ui.text("Left"),
+	ui.button({ id = "ok", label = "OK", variant = "primary" }),
+})
+```
+
+### `ui.layers(props)`
+
+将子元素堆叠在同一区域内，后声明的子元素显示在前方。
+
+```luau
+nyaw.ui.layers(props: LayersProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `[number]` | `Element` | 无 | 叠加的子元素（每个都会填满容器） |
+| `theme` | `Tone?` | 继承 | 在图像背景上覆盖主题颜色（`"light"` 或 `"dark"`） |
+
+将 `ui.layers` 作为根元素返回时，会移除默认的 24 px 页面外边距，使背景铺满整个页面。
+
+## 显示组件
+
+### `ui.text(text, props?)`
+
+渲染带样式的文本。
+
+```luau
+nyaw.ui.text(text: string, props: TextProps?) -> Element
+```
+
+<Shot
+  name="plugins-ui-text"
+  alt="在 nyaw 中渲染的 ui.text 字号、字重、主题颜色和截断效果"
+  width={1024}
+  height={768}
+/>
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `text`（第 1 个参数） | `string` | 必填 | 要显示的字符串（最多 4096 字节） |
+| `id` | `string?` | 无 | 用于调试和测试的可选标识符 |
+| `size` | `(Size \| number)?` | `"md"` | 命名令牌（`"sm"`–`"xxl"`）或像素数值（0–4096） |
+| `weight` | `("normal" \| "bold")?` | `"normal"` | 字体粗细 |
+| `color` | `Color?` | `"neutral_text"` | 语义颜色角色 |
+| `truncate` | `boolean?` | `false` | 超出部分裁剪为单行并显示省略号 |
+| `max_width` | `number?` | 无 | 最大宽度（0–4096 px），需与 `truncate = true` 搭配使用 |
+
+### `ui.icon(name, props?)`
+
+按名称渲染 34 种内置图标之一。
+
+```luau
+nyaw.ui.icon(name: IconName, props: IconProps?) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `name`（第 1 个参数） | `IconName` | 必填 | 内置图标名称，未知名称会引发运行时错误 |
+| `size` | `Size?` | `"lg"` | 图标尺寸（`"sm"`–`"xxl"`） |
+| `color` | `Color?` | `"neutral_text"` | 语义颜色角色 |
+
+#### 图标列表 [#icons]
+
+以下全部 34 个名称均可用于 `ui.icon`、`ui.button` 的 `icon`、`ui.image` 的 `fallback` 以及 `nyaw.page` 的 `icon`。
+
+<Shot
+  name="plugins-ui-icons"
+  alt="全部 34 个内置插件图标的图鉴"
+  width={1024}
+  height={768}
+/>
+
+<Details title="全部 34 个图标名称（IconName）">
+```luau
+type IconName =
+	"app-window"
+	| "arrow-clockwise"
+	| "bell"
+	| "broadcast"
+	| "camera"
+	| "caret-left"
+	| "caret-right"
+	| "check"
+	| "clock"
+	| "gear"
+	| "heart"
+	| "house"
+	| "info"
+	| "link"
+	| "microphone"
+	| "minus"
+	| "music-note"
+	| "music-notes"
+	| "palette"
+	| "pause"
+	| "play"
+	| "playlist"
+	| "plus"
+	| "puzzle-piece"
+	| "qr-code"
+	| "record"
+	| "skip-back"
+	| "skip-forward"
+	| "speaker-high"
+	| "star"
+	| "timer"
+	| "video-camera"
+	| "warning"
+	| "x"
+```
+</Details>
+
+### `ui.image(src, props?)` [#ui-image]
+
+渲染由 nyaw 管理的图像（`ImageSource`）。所有 `"media:*"` 来源都需要 `media` 权限。
+
+```luau
+nyaw.ui.image(src: ImageSource, props: ImageProps?) -> Element
+```
+
+<Shot
+  name="plugins-ui-image"
+  alt="ui.layers 叠加变暗的 media:backdrop、圆角与方形的 media:art 以及备用图标"
+  width={1024}
+  height={768}
+/>
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `src`（第 1 个参数） | `ImageSource` | 必填 | `"media:art"`、`"media:backdrop"` 或 `"media:app-icon"` |
+| `size` | `number?` | 无 | 正方形边长（0–4096 px）。省略时按比例裁剪并填满父元素 |
+| `rounded` | `boolean?` | `false` | 圆角（指定 `size` 时为 12 px，填满时为 24 px） |
+| `dim` | `boolean?` | `false` | 添加半透明遮罩，以保持前景文字清晰可读 |
+| `fallback` | `IconName?` | 无 | 图像不可用时的备用图标，居中显示，尺寸为 48 px |
+
+## 交互控件
+
+每个交互控件都需要一个 1 至 64 字节且唯一的 `id`。回调正常返回（无错误）时，nyaw 会自动再次调用 `render`。
+
+### `ui.button(props)` [#ui-button]
+
+至少需要提供 `label`、`icon` 或 `image` 之一。仅提供 `icon` 时会渲染圆形图标按钮。
+
+```luau
+nyaw.ui.button(props: ButtonProps) -> Element
+```
+
+<Shot
+  name="plugins-ui-buttons"
+  alt="在 nyaw 中渲染的全部五种 ui.button 变体、图标按钮和停用状态"
+  width={1024}
+  height={768}
+/>
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 1 至 64 字节的标识符 |
+| `label` | `string?` | 无 | 按钮文本标签 |
+| `icon` | `IconName?` | 无 | 图标名称（当 `image` 不可用时也作为备用图标） |
+| `image` | `ImageSource?` | 无 | 代替 `icon` 显示的图像（需要 `media` 权限） |
+| `variant` | `("default" \| "primary" \| "danger" \| "ghost" \| "glass")?` | `"default"` | 视觉样式。`"glass"` 为半透明样式，适合图像背景 |
+| `tooltip` | `string?` | 无 | 悬停提示文本（建议仅含图标的按钮使用） |
+| `disabled` | `boolean?` | `false` | 使按钮变暗并忽略点击 |
+| `on_press` | `(() -> ())?` | 无 | 按下回调 |
+
+### `ui.switch(props)`
+
+渲染二态开关。
+
+```luau
+nyaw.ui.switch(props: SwitchProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 1 至 64 字节的标识符 |
+| `on` | `boolean?` | `false` | 当前开关状态 |
+| `on_change` | `((on: boolean) -> ())?` | 无 | 接收切换后的布尔值（`not on`） |
+
+### `ui.slider(props)`
+
+渲染用于 0 到 1 之间数值的可拖动滑块。
+
+```luau
+nyaw.ui.slider(props: SliderProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 1 至 64 字节的标识符 |
+| `value` | `number?` | `0` | 当前值（限制在 0–1 范围内） |
+| `on_change` | `((value: number) -> ())?` | 无 | 接收新的 0–1 数值 |
+
+### `ui.progress(props)`
+
+渲染 0 到 1 的进度条。提供 `on_seek` 可接受进度条上的点击跳转。
+
+```luau
+nyaw.ui.progress(props: ProgressProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 1 至 64 字节的标识符 |
+| `value` | `number?` | `0` | 当前进度（限制在 0–1 范围内） |
+| `on_seek` | `((at: number) -> ())?` | 无 | 接收点击位置，范围从 0（左侧）到 1（右侧） |
+
+<Shot
+  name="plugins-ui-controls"
+  alt="在 nyaw 中渲染的 ui.switch、ui.slider 和 ui.progress"
+  width={1024}
+  height={768}
+/>
+
+## 表盘形状（仅限 `nyaw.watch.face`） [#watch-shapes]
+
+{/* MEDIA-TODO image watch-coordinates — 在表盘上标出从12点顺时针旋转的角度，并列展示指向3点的指针和从3点到6点的圆弧，用指针的径向距离与圆弧的转动角度说明 from 和 to 的含义。 */}
+
+以下形状仅在 [`nyaw.watch.face`](/zh-Hans/docs/plugins/api/watch) 内可用。如果普通 `nyaw.page` 返回其中一种形状，插件仍能加载，但 nyaw 渲染该页面时会报错并停止。
+
+形状必须由 `render` 直接返回，或作为 `ui.layers` 的直接子元素放置；放在 `ui.column` 或 `ui.row` 内会引发渲染错误。这些形状叠加绘制在表盘（或外层 `ui.layers` 区域）上，并裁剪超出这些区域的部分。
+
+<Details title="坐标系、数值限制与通用属性">
+  - **方向（`turn`、`from`、`to`）**：从 12 点方向开始顺时针旋转的圈数比例（`0` = 12、`0.25` = 3、`0.5` = 6）。`turn` 和 `ui.arc` 的 `from` 按 1 圈取模，而 `ui.arc` 的 `to` 不单独取模——圆弧跨度由 `to - from` 计算得出，并限制在 `0`–`1` 圈之间。
+  - **径向距离（`from`、`to`、`reach`）**：表盘半径的比例（`0` = 圆心，`1` = 边缘，负数延伸至对侧），限制在 `-4`..`4` 之间。
+  - **宽度与半径（`width`、`radius`）**：400×400 px 表盘坐标空间中的像素值（限制在 `0`–`4096` px），并按表盘直径等比例缩放。
+  - **颜色（`FaceColor`）**：`Color` 令牌、`"on_accent"`（黑色或白色，以在 `accent_solid` 上更清晰者为准）、`"#rrggbb"`，或渐变混合如 `{ from = "neutral_text", to = "accent_solid", at = 0.5 }`。十六进制颜色仅在表盘中可用，因为所有主题下表盘背景均为黑色。
+  - **通用属性**：除 `ui.backdrop` 外的每个形状都接受 `color`（默认 `"neutral_text"`）和 `opacity`（限制在 `0`–`1`，默认 `1`）。非有限数值（`NaN`、无穷大）会引发渲染错误。
+</Details>
+
+### `ui.hand(props)`
+
+沿方向 `turn`，从径向距离 `from` 到 `to` 画一条线（指针或刻度）。
+
+```luau
+nyaw.ui.hand(props: HandProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `turn` | `number` | 必填 | 从 12 点方向起顺时针的圈数比例（接受 `time.turns.hour`、`time.turns.minute` 或 `time.turns.second`） |
+| `from`, `to` | `number?` | `0`, `1` | 距圆心的起点和终点距离（半径比例，`-4` 到 `4`） |
+| `width` | `number?` | `4` | 线条宽度（像素） |
+| `rounded` | `boolean?` | `false` | 为 `true` 时两端呈圆角 |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | 颜色和透明度（`0`–`1`） |
+
+### `ui.dot(props)`
+
+在方向 `turn`、径向距离 `reach` 的位置画一个实心圆。
+
+```luau
+nyaw.ui.dot(props: DotProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `turn`, `reach` | `number?` | `0`, `0` | 方向和径向距离（省略时圆点位于圆心） |
+| `radius` | `number?` | `4` | 圆的半径（像素） |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | 颜色和透明度（`0`–`1`） |
+
+### `ui.arc(props)`
+
+在距离 `reach` 处从 `from` 到 `to` 画一段圆弧。`from` 按 1 圈取模，而 `to` 不单独取模：跨度 `to - from` 限制在 `0`–`1` 圈（例如 `from = 0.25, to = 0.5` 画四分之一圈，而 `from = 0.25, to = 1.5` 限制为整圈），且整圈圆弧会无缝闭合成环，不带圆角端帽。
+
+```luau
+nyaw.ui.arc(props: ArcProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `from`, `to` | `number?` | `0`, `1` | 起点和终点方向（省略时画完整的圆环） |
+| `reach` | `number?` | `1` | 距圆心的距离（半径比例，`-4` 到 `4`） |
+| `width` | `number?` | `4` | 线条宽度（像素） |
+| `rounded` | `boolean?` | `false` | 为 `true` 时圆弧两端呈圆角（整圈圆环忽略此项） |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | 颜色和透明度（`0`–`1`） |
+
+### `ui.sector(props)`
+
+从圆心向外填充到距离 `reach` 的扇形切片。`from` 和 `to` 的行为与 `ui.arc` 相同。
+
+```luau
+nyaw.ui.sector(props: SectorProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `from`, `to` | `number?` | `0`, `1` | 起点和终点方向 |
+| `reach` | `number?` | `1` | 距圆心的距离（半径比例，`-4` 到 `4`） |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | 颜色和透明度（`0`–`1`） |
+
+### `ui.path(props)`
+
+填充一个或多个轮廓内部的区域。坐标为相对于表盘圆心的半径比例，向右和向下为正。绕向相同的轮廓在重叠处合并，绕向相反的轮廓则挖空成孔。
+
+```luau
+nyaw.ui.path(props: PathProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `contours` | `{ { number } }` | 必填 | 轮廓列表，每个轮廓写作 `{ x1, y1, x2, y2, ... }`。一个表盘最多共可容纳 20,000 个点 |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | 颜色和透明度（`0`–`1`） |
+
+### `ui.pixels(props)`
+
+绘制由方形点组成的像素画。
+
+```luau
+nyaw.ui.pixels(props: PixelsProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `rows` | `{ string }` | 必填 | 每行一个字符串，其中 `#` 表示点，空格表示空隙 |
+| `size` | `number?` | `4` | 单个点的边长（像素） |
+| `turn`, `reach` | `number?` | `0`, `0` | 像素画中心的方向和距离 |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | 颜色和透明度（`0`–`1`） |
+
+### `ui.digit(props)`
+
+将单个粗体数字绘制为形状。与文本不同，其大小可以平滑变化。
+
+```luau
+nyaw.ui.digit(props: DigitProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `digit` | `number` | 必填 | 0 到 9 的整数 |
+| `x`, `y` | `number?` | `0`, `0` | 数字的中心位置（半径比例，向右和向下为正） |
+| `height` | `number?` | `0.5` | 数字的高度（半径比例） |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | 颜色和透明度（`0`–`1`） |
+
+### `ui.label(text, props?)`
+
+将文本放置在精确位置。标签可以旋转或沿圆弧弯曲。
+
+```luau
+nyaw.ui.label(text: string, props: LabelProps?) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `turn`, `reach` | `number?` | `0`, `0` | 位置的方向和距离 |
+| `x`, `y` | `number?` | — | 以坐标表示的位置（半径比例，向右和向下为正）。设置其中任意一个都会覆盖 `turn` 和 `reach` |
+| `anchor` | `string?` | `"center"` | 文本的哪一部分位于该位置。`"start"` 使用其左边缘 |
+| `spin` | `number?` | `0` | 顺时针旋转角度（圈数比例） |
+| `bend` | `string?` | — | 使文本沿圆弧弯曲。`"over"` 让字母顶端朝外，`"under"` 让字母顶端朝内 |
+| `size` | `number?` | `19` | 文本大小（像素） |
+| `weight` | `string?` | `"normal"` | `"normal"`、`"medium"` 或 `"bold"` |
+| `font` | `string?` | — | `"mono"`、`"serif"` 或 `"engraved"`（仪表刻字风格）。省略时使用界面字体 |
+| `color`, `opacity` | `FaceColor?`, `number?` | `"neutral_text"`, `1` | 颜色和透明度（`0`–`1`） |
+
+### `ui.backdrop(props)`
+
+用垂直渐变填满整个表盘。
+
+```luau
+nyaw.ui.backdrop(props: BackdropProps) -> Element
+```
+
+| 属性 | 类型 | 默认值 | 说明 |
+| --- | --- | --- | --- |
+| `top`, `middle`, `bottom` | `FaceColor` | 必填 | 顶部、中部和底部的颜色 |
+
+## 共享类型与设计令牌
+
+尺寸、间距和颜色使用语义令牌，自动跟随浅色和深色主题以及个人强调色。
+
+| 令牌 | 值 |
+| --- | --- |
+| `Size` | `"sm"`（14 px）、`"md"`（19 px）、`"lg"`（24 px）、`"xl"`（32 px）、`"xxl"`（48 px） |
+| `Gap` | `"none"`（0 px）、`"xs"`（4 px）、`"sm"`（8 px）、`"md"`（12 px）、`"lg"`（16 px）、`"xl"`（24 px） |
+| `Color` | `"neutral_text"`（主要）、`"neutral_text_low"`（次要）、`"accent_text"`（强调文本）、`"accent_solid"`（实心强调填充）、`"danger_text"`（危险） |
+| `Align` | `"start"`, `"center"`, `"end"` |
+| `Tone` | `"light"`, `"dark"` |
+| `ImageSource` | `"media:art"`, `"media:backdrop"`, `"media:app-icon"` |

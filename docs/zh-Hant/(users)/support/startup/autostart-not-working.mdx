@@ -1,0 +1,51 @@
+---
+title: nyaw 不會隨 SteamVR 自動啟動
+description: 已設定自動啟動但 nyaw 仍未啟動時，需要檢查的項目。
+icon: Lifebuoy
+env: [runtime]
+---
+
+<Env runtime="steamvr">
+  <Answer>
+
+  確認 SteamVR 中已啟用自動啟動，且註冊的路徑仍指向 nyaw。
+
+  </Answer>
+
+  <Check title="SteamVR 的設定中已啟用 nyaw 嗎？">
+
+    在 SteamVR 的設定中，確認 nyaw 已啟用為啟動疊加層應用程式。
+
+    {/* MEDIA-TODO image steamvr-startup — 展示 SteamVR 啟動疊加列表並保留其標題，圈出 nyaw 所在列與開啟狀態的開關。 */}
+
+  </Check>
+
+  <Check title="移動或重新命名了 nyaw 嗎？">
+
+    如果移動或重新命名了 nyaw，請在 SteamVR 執行期間依序執行以下命令來註冊新路徑。
+
+    ```bash
+    nyaw --steamvr-autostart=off
+    nyaw --steamvr-autostart=on
+    ```
+
+  </Check>
+</Env>
+
+<Env runtime="openxr">
+  <Answer>
+
+  確認 nyaw 已註冊在執行階段環境或桌面環境的自動啟動設定中。
+
+  在 OpenXR 上，nyaw 不會自行註冊自動啟動。
+
+  </Answer>
+</Env>
+
+## 相關資訊
+
+<Questions>
+
+- [nyaw 可以隨 SteamVR 自動啟動嗎？](/zh-Hant/docs/support/startup/autostart)
+
+</Questions>

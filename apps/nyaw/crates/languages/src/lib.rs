@@ -49,6 +49,46 @@ impl Language {
         Self::ALL.into_iter().find(|l| l.code() == code)
     }
 
+    /// `Accept-Language` や OS の言語タグを表す `aliases`（文字列の一覧）。
+    pub fn aliases(self) -> &'static [&'static str] {
+        ALIASES[self.0 as usize]
+    }
+
+    /// この言語で優先して使うフォントのファミリー名（`languages.json` の `font`。指定がなければ `None`）。
+    pub const fn font_family(self) -> Option<&'static str> {
+        FONTS[self.0 as usize]
+    }
+
+    /// ブラウザーや OS のロケール名（`zh-CN`、`zh_Hant_TW.UTF-8` など）から対応する言語を求める。
+    /// `code` と `aliases` のうち、ハイフンの区切りで一致する最長のプレフィックスを持つ言語を選ぶ。
+    /// 候補より短い `zh` などの言語だけのタグや未対応言語は `None`（呼び出し側が既定言語を使う）。
+    pub fn from_locale(locale: &str) -> Option<Self> {
+        let base = locale
+            .trim()
+            .split(['.', '@'])
+            .next()?
+            .trim()
+            .replace('_', "-");
+        let tag = base.to_ascii_lowercase();
+        if tag.is_empty() {
+            return None;
+        }
+        let mut best: Option<(usize, Self)> = None;
+        for lang in Self::ALL {
+            for prefix in core::iter::once(lang.code()).chain(lang.aliases().iter().copied()) {
+                let prefix = prefix.to_ascii_lowercase();
+                let matches = tag == prefix
+                    || tag
+                        .strip_prefix(prefix.as_str())
+                        .is_some_and(|rest| rest.starts_with('-'));
+                if matches && best.is_none_or(|(len, _)| prefix.len() > len) {
+                    best = Some((prefix.len(), lang));
+                }
+            }
+        }
+        best.map(|(_, lang)| lang)
+    }
+
     /// 次の言語（一覧の順。最後の次は最初）。
     pub fn next(self) -> Self {
         Self::ALL[(self.index() + 1) % Self::ALL.len()]

@@ -43,6 +43,16 @@ describe("翻訳リソース", () => {
       expect(text, key).not.toMatch(SPACED_NUMBER);
     }
   });
+
+  it("中国語の文言で漢字と半角英数字の間には半角スペースを入れる", () => {
+    const touching = /([\u3400-\u9fff][A-Za-z0-9]|[A-Za-z0-9][\u3400-\u9fff])/;
+    for (const locale of ["zh-Hans", "zh-Hant"]) {
+      for (const [key, text] of entries(locale)) {
+        const prose = text.replace(/\{[^}]+\}/g, "");
+        expect(touching.test(prose), `${locale}:${key} ${text}`).toBe(false);
+      }
+    }
+  });
 });
 
 describe("translate", () => {
@@ -64,6 +74,19 @@ describe("negotiateLocale", () => {
   it("どちらもなければ英語", () => {
     expect(negotiateLocale(null, null)).toBe("en");
     expect(negotiateLocale("", "de")).toBe("en");
+  });
+
+  it("中国語の地域・文字体系タグを対応する文字体系の言語へ解決する", () => {
+    for (const header of ["zh-Hans", "zh-CN", "zh-SG", "zh-CN,zh;q=0.9", "ZH-HANS-CN"]) {
+      expect(negotiateLocale(null, header), header).toBe("zh-Hans");
+    }
+    for (const header of ["zh-Hant", "zh-TW", "zh-HK", "zh-MO", "zh-Hant-TW", "zh-TW,zh;q=0.9"]) {
+      expect(negotiateLocale(null, header), header).toBe("zh-Hant");
+    }
+    expect(negotiateLocale("locale=zh-Hant", "zh-CN")).toBe("zh-Hant");
+    expect(negotiateLocale(null, "zh")).toBe("en");
+    expect(negotiateLocale(null, "zh;q=0, zh-TW;q=0.9")).toBe("zh-Hant");
+    expect(negotiateLocale(null, "zh-TW;q=0.8, zh-CN;q=0.9")).toBe("zh-Hans");
   });
 });
 

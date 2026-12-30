@@ -96,7 +96,7 @@ Subsystems (vr / desktop / os など) ← overlay ← kernel ← panels ← ui �
 ### ドキュメントと中立な国際化
 
 - **言語単位の i18n**: 翻訳の単位は国や地域ではなく「言語」（`ja`、`en` など）とします。国旗の絵文字・アイコンや、特定の国の文化・慣習・通貨・比喩に依存した表現は使いません（詳細は [`locales/GUIDELINES.md`](locales/GUIDELINES.md) を参照してください）。
-- **用語辞書と同時更新**: 利用者・開発者向けの用語は [`locales/dictionary.json`](locales/dictionary.json) で一元管理します。アプリの操作手順、動作条件、対応状況、ライセンスを変更した Pull Request では、[`docs/GUIDELINES.md`](docs/GUIDELINES.md) に従い、同じ PR 内で日英両方のドキュメント（`docs/`）と翻訳（`locales/`）を更新してください。
+- **用語辞書と同時更新**: 利用者・開発者向けの用語は [`locales/dictionary.json`](locales/dictionary.json) で一元管理します。アプリの操作手順、動作条件、対応状況、ライセンスを変更した Pull Request では、[`docs/GUIDELINES.md`](docs/GUIDELINES.md) に従い、同じ PR 内ですべての対応言語（`locales/languages.json` に登録された言語）のドキュメント（`docs/<言語>`）と翻訳（`locales/<言語>`）を更新してください。
 - **UI 素材の自動撮影**: ドキュメントやウェブサイトに掲載する UI のスクリーンショットや動画は手作業で作成せず、`apps/nyaw/crates/dev/studio` の台本を用いてコードから撮影します。
 
 ## 6. テストと品質保証

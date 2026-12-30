@@ -1,3 +1,4 @@
+import { mediaLocale } from "@/about/mediaLocale";
 import { useLocale } from "@/i18n/index";
 
 /**
@@ -95,7 +96,7 @@ export function WristDots() {
         return (
           <img
             key={i}
-            src={`/wrist/light-${locale}/${n}.webp`}
+            src={`/wrist/light-${mediaLocale(locale)}/${n}.webp`}
             alt=""
             draggable={false}
             className="absolute max-w-none"

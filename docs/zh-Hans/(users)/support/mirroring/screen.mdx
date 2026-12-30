@@ -1,0 +1,82 @@
+---
+title: 屏幕未镜像或显示为黑屏
+description: PC 屏幕或窗口未在 VR 中显示时的检查事项。
+icon: Monitor
+env: [os, wm]
+---
+
+<Env os="windows">
+  <Answer>
+
+  在 Windows 上，流媒体服务等来源的 DRM 保护视频在镜像时会显示为黑屏。
+
+  如果未受保护的屏幕也不显示，按[如何报告错误](/zh-Hans/docs/support/reports/report)中的说明进行报告。
+
+  </Answer>
+</Env>
+
+<Env os="linux" wm="kde gnome">
+  <Answer>
+
+  屏幕共享已停用，或所需的服务未在运行。检查共享提示、桌面门户（portal）和 PipeWire。
+
+  </Answer>
+
+  <Check title="已在电脑的提示窗口中允许共享吗？">
+
+    首次镜像屏幕时，电脑会显示共享提示。选择要镜像的屏幕并允许共享。
+
+    {/* MEDIA-TODO image screen-share — 分别截取 KDE 与 GNOME 上首次共享提示画面，突出显示画面选择框与允许按钮。 */}
+
+  </Check>
+
+  <Check title="门户和 PipeWire 正在运行吗？">
+
+    确认 <Env wm="kde" inline>`xdg-desktop-portal-kde`</Env><Env wm="gnome" inline>`xdg-desktop-portal-gnome`</Env> 和 PipeWire 正在运行。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="wlroots">
+  <Answer>
+
+  检查合成器的屏幕捕获（screencopy）功能或门户共享是否可用。
+
+  在支持 screencopy 的合成器（如 sway）上，nyaw 会通过 Wayland 直接捕获屏幕。
+
+  </Answer>
+
+  <Check title="合成器支持 screencopy 吗？">
+
+    要进行直接捕获，合成器必须支持以下方法之一。如果两者都可用，nyaw 会优先使用较新的方法。
+
+    - **较新的方法**：同时具备 `ext_image_copy_capture_manager_v1` 和 `ext_output_image_capture_source_manager_v1`
+    - **较早的方法**：`zwlr_screencopy_manager_v1`
+
+  </Check>
+
+  <Check title="正在通过门户共享吗？">
+
+    如果是，确认 `xdg-desktop-portal-wlr`（或所用合成器对应的门户）和 PipeWire 正在运行。
+
+  </Check>
+</Env>
+
+<Env os="linux" wm="x11">
+  <Answer>
+
+  检查沙盒等机制是否阻止了对 X11 套接字的访问。
+
+  在 X11 上，nyaw 使用 XShm 捕获屏幕。
+
+  </Answer>
+</Env>
+
+## 相关信息
+
+<Questions>
+
+- [点击和按键操作未传递到镜像屏幕](/zh-Hans/docs/support/mirroring/input)
+- [屏幕和窗口镜像](/zh-Hans/docs/features/mirroring)
+
+</Questions>

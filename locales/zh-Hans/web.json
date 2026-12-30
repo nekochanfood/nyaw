@@ -1,0 +1,111 @@
+{
+  "meta": {
+    "title": "适用于 SteamVR 和 OpenXR 的 VR 叠加层",
+    "description": "无需摘下头显，即可镜像窗口、查看通知和控制媒体。",
+    "download_title": "下载",
+    "download_description": "下载 Windows 或 Linux 版 nyaw，随 SteamVR 或 OpenXR 运行时启动。",
+    "not_found_title": "页面未找到",
+    "about_title": "关于",
+    "about_description": "从镜像窗口到手腕通知，了解 nyaw 为 VR 带来的一切。",
+    "donate_title": "捐赠",
+    "donate_description": "通过 GitHub Sponsors 捐赠，帮助 nyaw 保持免费并持续开发。"
+  },
+  "nav": {
+    "about": "关于",
+    "download": "下载",
+    "docs": "文档",
+    "donate": "捐赠",
+    "github": "GitHub",
+    "skip": "跳至主要内容",
+    "language": "更改语言",
+    "open_menu": "打开菜单",
+    "top": "返回顶部",
+    "home": "首页"
+  },
+  "landing": {
+    "heading": "打造“新标准”。",
+    "what_is": "nyaw 是什么？"
+  },
+  "about": {
+    "heading": "这就是 nyaw。",
+    "more": "查看功能",
+    "mission_label": "使命",
+    "mission_heading": "永远免费且开源",
+    "mission_body": "nyaw 是开源应用。任何人都能免费使用、阅读其源代码，并依据许可证条款修改或再分发。",
+    "vision_label": "愿景",
+    "vision_heading": "在偏好的环境中使用 nyaw",
+    "vision_body": "目标是无需更改操作系统、运行时或窗口管理器，也能使用 VR 叠加层。",
+    "platforms": "支持的环境",
+    "support_label": "参与贡献",
+    "support_heading": "帮助改进 nyaw",
+    "support_body": "nyaw 由个人独立开发。欢迎报告错误或提出改进建议，也欢迎贡献代码和捐赠。",
+    "support_more": "捐赠",
+    "highlights_heading": "用 nyaw 能做什么",
+    "highlights_prev": "上一项功能",
+    "highlights_next": "下一项功能",
+    "highlight_rust_title": "使用 Rust 构建",
+    "highlight_rust_body": "本应用基于 Rust 构建，运行速度快且安全性高。",
+    "highlight_desktop_title": "在 VR 中使用桌面",
+    "highlight_desktop_body": "将桌面镜像到 VR 中，无需摘下头显，即可用控制器操作应用。",
+    "highlight_wrist_title": "在手腕上查看时间",
+    "highlight_wrist_body": "看一眼手腕即可查看时间，无需摘下头显。表盘的设计和颜色可按喜好选择。",
+    "highlight_forward_title": "将内容发送到游戏",
+    "highlight_forward_body": "将文字、图片或文件从镜像屏幕中拖出，即可发送到 VR 游戏。",
+    "highlight_plugins_title": "通过插件添加功能",
+    "highlight_plugins_body": "使用插件可为仪表板添加新屏幕，也能为手腕时钟选择新表盘。"
+  },
+  "footer": {
+    "licence": "基于 MPL-2.0 许可证授权",
+    "issues": "报告问题",
+    "releases": "版本发布",
+    "source": "源代码",
+    "title_product": "产品",
+    "title_resources": "资源",
+    "copyright": "© 2026 nekochanfood"
+  },
+  "download": {
+    "title": "跃入自由。",
+    "download_for": "下载 {os} 版",
+    "archive": "归档",
+    "no_packages": "此版本暂无安装包",
+    "no_packages_for": "此版本没有适用于 {os} 的安装包",
+    "unavailable": "无法加载版本信息",
+    "github_download": "从 GitHub 下载",
+    "install_guide": "安装指南",
+    "all_releases": "全部版本"
+  },
+  "docs": {
+    "toc": "本页内容",
+    "next": "下一页",
+    "previous": "上一页",
+    "copy_code": "复制代码",
+    "copied_code": "代码已复制",
+    "copy_anchor": "复制本节链接",
+    "copied_anchor": "链接已复制",
+    "pages": "页面列表",
+    "close_pages": "关闭页面列表",
+    "film_play": "播放",
+    "film_pause": "暂停",
+    "carousel_previous": "上一个",
+    "carousel_next": "下一个",
+    "env_label": "环境",
+    "env_target": "适用环境",
+    "env_os": "操作系统",
+    "env_wm": "桌面环境",
+    "env_runtime": "VR 运行时",
+    "env_device": "控制器",
+    "env_device_touch_short": "Quest / Touch",
+    "env_device_touch": "Meta Quest / PICO / VIVE Focus",
+    "env_device_hand": "手部追踪"
+  },
+  "not_found": {
+    "title": "页面未找到",
+    "home": "返回首页"
+  },
+  "donate": {
+    "heading": "帮助 nyaw 保持免费",
+    "body": "nyaw 是个人项目，由我个人开发和维护。如果 nyaw 让你的 VR 体验更轻松一些，欢迎考虑捐赠，以支持我继续修复问题并添加功能。",
+    "action": "通过 GitHub Sponsors 捐赠",
+    "note": "捐赠完全自愿。所有功能对所有人免费。"
+  }
+}

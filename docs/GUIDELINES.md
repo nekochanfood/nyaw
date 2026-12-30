@@ -2,7 +2,7 @@
 
 利用者向け・開発者向けのページを書くときは、まず[読者の目的に合う構成](#読者の目的に合わせて説明の順序を決める)を選び、[共通の用語辞書](../locales/dictionary.json)で表記を確認してください。このガイドは、人間と AI が共通で使う執筆規約です。
 
-翻訳の基本方針は [`locales/GUIDELINES.md`](../locales/GUIDELINES.md)、言語ごとの文体・用語は `locales/<言語>/GUIDELINES.md`（日本語: [`locales/ja/GUIDELINES.md`](../locales/ja/GUIDELINES.md)、英語: [`locales/en/GUIDELINES.md`](../locales/en/GUIDELINES.md)）を合わせて参照してください。
+翻訳の基本方針は [`locales/GUIDELINES.md`](../locales/GUIDELINES.md)、言語ごとの文体・用語は `locales/<言語>/GUIDELINES.md`（日本語: [`locales/ja/GUIDELINES.md`](../locales/ja/GUIDELINES.md)、英語: [`locales/en/GUIDELINES.md`](../locales/en/GUIDELINES.md)、簡体字中国語: [`locales/zh-Hans/GUIDELINES.md`](../locales/zh-Hans/GUIDELINES.md)、繁体字中国語: [`locales/zh-Hant/GUIDELINES.md`](../locales/zh-Hant/GUIDELINES.md)）を合わせて参照してください。
 
 ---
 
@@ -68,7 +68,7 @@ env: [os, wm, runtime, device]
 
 たとえば自動起動を設定したい人には、[設定手順](./ja/(users)/support/startup/autostart.mdx)を操作順に示します。すでに設定した人には、[自動起動しない場合の確認項目](./ja/(users)/support/startup/autostart-not-working.mdx)を原因ごとに示します。
 
-日英で最初の答え、条件、手順の順番、完了の目印をそろえます。環境を切り替えても、必要な前提が操作より先に読めるようにしてください。操作の可否や権限に関わる注意は折りたたまず、該当する操作の前に置きます。
+すべての言語で最初の答え、条件、手順の順番、完了の目印をそろえます。環境を切り替えても、必要な前提が操作より先に読めるようにしてください。操作の可否や権限に関わる注意は折りたたまず、該当する操作の前に置きます。
 
 ### 既存ページに追記するときの判断手順
 
@@ -88,7 +88,7 @@ env: [os, wm, runtime, device]
 
 **配置例**　プラグインに通信機能を足した場合、開発者が記述する項目は[マニフェストの表と権限](./ja/(developers)/plugins/manifest.mdx)、利用者が許可する範囲は[安全性の Q&A](./ja/(users)/support/general/plugin-safety.mdx)に書きます。[導入手順](./ja/(users)/features/plugins.mdx)では承認する前にその説明へ案内します。
 
-**撮影フラグ**　位置・形・状態の比較には `image`、手の動き・タイミング・画面の遷移には `video` を選びます。第4節の `MEDIA-TODO` に「何を写し、何が分かればよいか」を書き、同じ識別子と種類で日英の同じ箇所に置きます。環境固有なら該当する `<Env>` 内に置きます。素材を掲載したら両言語のフラグを外します。
+**撮影フラグ**　位置・形・状態の比較には `image`、手の動き・タイミング・画面の遷移には `video` を選びます。第4節の `MEDIA-TODO` に「何を写し、何が分かればよいか」を書き、同じ識別子と種類で全言語の同じ箇所に置きます。環境固有なら該当する `<Env>` 内に置きます。素材を掲載したら全言語のフラグを外します。
 
 ### 小さな画面でも読みやすくする
 
@@ -174,7 +174,7 @@ nyaw のドキュメントでは **OS / デスクトップ環境（WM）/ VR ラ
 | `<ShotCarousel slides={[...]} />` | 複数の状態・種類（キーボード配列、文字盤など）の切り替え | カルーセル内の絵には `marks` を付けない |
 | `<Mark n={1} />` | `Shot` の番号と対応する本文・見出しの丸番号バッジ | `### <Mark n={1} /> 名前 [!toc] [#anchor1]` の形式を守る |
 | `<Film name="..." alt="..." width={...} height={...} />` | 動きを見せる短い動画（WebM + WebP） | 操作の連続動作など静止画で伝わりにくい箇所に使う |
-| `{/* MEDIA-TODO video panel-depth — 横からパネルの奥行きの変化を映す。 */}` | 開発サーバーでだけ表示する撮影メモ | 独立した段落に、種類（`image` / `video`）、日英共通の識別子、`—`、撮影内容の順に書く |
+| `{/* MEDIA-TODO video panel-depth — 横からパネルの奥行きの変化を映す。 */}` | 開発サーバーでだけ表示する撮影メモ | 独立した段落に、種類（`image` / `video`）、全言語共通の識別子、`—`、撮影内容の順に書く。撮影内容の説明はそのページの言語の現地語で書く |
 | `<Tabs>` / `<Tab>` | 環境軸以外の切り替え（ディストリビューション別コマンドなど） | OS / WM / ランタイム / デバイスの切り替えには `<Env>` を使う |
 | `<Answer>` / `<Questions>` / `<Check>` | Q&A の答え（A の印）、質問の一覧（Q の印）、確かめることや解決策 | 使い方は「6. Q&A の作り方」 |
 | `<LicenseDiagram locale="..." alt="..." />` | ライセンス構成図 | `apps/web/license-diagram/` で生成したものを使う |
@@ -223,7 +223,7 @@ nyaw のドキュメントでは **OS / デスクトップ環境（WM）/ VR ラ
 
 - 用語の登録先は [`locales/dictionary.json`](../locales/dictionary.json) です。推奨語は `use`、機械的に判定できる表記ゆれは `avoid`、文脈によって判断する語は `avoidInContext` に書きます。
 - 文書だけで使う概念には `"except": ["locales/", "apps/"]` を指定します。たとえば開発者向けの「UI ツリー」の表記ルールはアプリの翻訳に適用しません。
-- 画面上の項目名は各言語の `app.toml` に合わせます。本文では「更新する」と書いても、設定画面の経路は「設定」→「一般」→「アップデート」と書きます。英語では経路全体を `**Settings → General → Updates**` のように太字にします。
+- 画面上の項目名は各言語の `app.toml` に合わせます。本文では「更新する」と書いても、設定画面の経路は「設定」→「一般」→「アップデート」と書きます。英語と中国語では経路全体を `**Settings → General → Updates**`（中国語例: `**设置 → 常规**`）のように太字にします。
 - `apps/web` で `pnpm exec vitest run src/i18n/dictionary.test.ts` を実行すると、辞書の表記ルールと設定経路の表示名・順序を検査できます。
 - 新しい経路を説明するときは、実際の画面で順序を確認し、[辞書テスト](../apps/web/src/i18n/dictionary.test.ts)の `settingsPaths` に翻訳キーを順に登録します。登録済みの経路を途中まで書く場合は追加不要です。
 
@@ -239,6 +239,9 @@ nyaw のドキュメントでは **OS / デスクトップ環境（WM）/ VR ラ
   - **British English** を使います（`colour`, `minimise`, `behaviour`, `centre`, `licence`, `analogue`）。例外は `dialog` と他社製品名です。
   - `I` や `we` は使わず、機能名・製品名（`nyaw`）を主語にするか、手順の命令形で書きます。
   - 見出し・ラベルは Sentence case とします。
+- **簡体字中国語・繁体字中国語**:
+  - [zh-Hans のガイドライン](../locales/zh-Hans/GUIDELINES.md)・[zh-Hant のガイドライン](../locales/zh-Hant/GUIDELINES.md)に従います。主語の「你／您」や過剰な「请／請」を省いた、動詞中心の簡潔で直接的な文体にします。
+  - 句読点・引用符（簡体字は `“…”`、繁体字は `「…」`）、漢字と英数字の間の半角スペース、Q&A の `？` の有無は各言語のガイドラインに従います。
 
 ### 機械検査される日本語の表記規則（必須）
 以下の規則は `apps/web/src/docs/content.test.ts` が自動検証します。
@@ -253,9 +256,9 @@ nyaw のドキュメントでは **OS / デスクトップ環境（WM）/ VR ラ
 
 ドキュメントを作成・更新したら、次を確認してください。
 
-- [ ] `ja` と `en` の両方を更新し、ファイル構成と `meta.json` が一致している
+- [ ] `locales/languages.json` のすべての言語を更新し、ファイル構成と `meta.json` が一致している
 - [ ] 追記先を読者の問いから説明でき、既存の回答・一覧・導線に重複や矛盾がない
-- [ ] 新しい操作の位置や動きが文章と既存の絵で分かる。足りない箇所には日英で対応する `MEDIA-TODO` がある
+- [ ] 新しい操作の位置や動きが文章と既存の絵で分かる。足りない箇所には全言語で対応する `MEDIA-TODO` がある
 - [ ] 同じ目的のページで説明の順序がそろい、冒頭で答えや操作の結果が分かる
 - [ ] 見出し、説明文、リンク、目次の用語が[共通の用語辞書](../locales/dictionary.json)と一致し、画面名やボタン名が各言語の表示と一致している
 - [ ] モバイル幅（390 px 程度）で1段落が長すぎず、見出しと本文の区別が明確である

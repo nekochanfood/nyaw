@@ -1,0 +1,84 @@
+---
+title: 清单文件与权限
+description: 选择插件 ID，在 plugin.toml 中声明权限并提供翻译文件。
+icon: ListChecks
+---
+
+每个插件都必须在文件夹根目录包含 `plugin.toml` 文件。缺少必填字段或包含无法识别的键会导致加载失败。
+
+## `plugin.toml` 结构
+
+```toml title="plugin.toml"
+id = "io.github.example.media-widget"
+name = "Media Widget"
+version = "1.2.0"
+api = 1
+permissions = ["media"]
+```
+
+| 字段 | 类型 | 必填 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 唯一的反向域名格式插件标识符。 |
+| `name` | `string` | 必填 | 在设置和确认对话框中显示的名称。 |
+| `version` | `string` | 必填 | 在设置中显示的版本字符串。 |
+| `api` | `integer` | 必填 | 目标插件 API 版本。目前仅支持 `1`。 |
+| `permissions` | `string[]` | 可选 | 访问媒体时使用 `["media"]`。默认为 `[]`。 |
+| `connect` | `string[]` | 可选 | 允许的 HTTP 和 WebSocket 来源（origin）。 |
+| `[oscquery]` | `table` | 可选 | OSC 接收和允许的目的地。 |
+
+## 插件 ID 规则
+
+nyaw 使用 `id` 标识插件并记录用户批准的权限。ID 必须满足以下所有条件：
+
+- 由至少三个以点（`.`）分隔的部分组成。
+- 仅包含 ASCII 小写字母（`a`–`z`）、数字（`0`–`9`）和连字符（`-`）。
+- 每部分的首尾不能有连字符。
+- 总长度不超过 128 字节。
+
+没有个人域名时，使用 `io.github.<username>.<plugin-name>`。
+
+<Details title="保留命名空间与重复 ID">
+  - **保留命名空间 `net.chanfoo.nyaw`**：`net.chanfoo.nyaw` 和 `net.chanfoo.nyaw.*` 保留给内置插件使用，用户插件中使用会被拒绝。
+  - **重复 ID**：第二个与已加载插件共享 ID 的插件会因报错被拒绝。移除第一个插件后，第二个插件可在下次扫描时加载。
+</Details>
+
+## 权限
+
+在 `permissions` 中声明媒体访问权限，通过 `connect` 或 `[oscquery]` 声明网络访问权限。`permissions` 中未知的名称会导致验证失败。
+
+### 媒体权限
+
+| 权限 | 解锁的 API |
+| --- | --- |
+| `media` | [`nyaw.media`](/zh-Hans/docs/plugins/api/media)，以及 [`ui.image`](/zh-Hans/docs/plugins/api/ui#ui-image) 和 [`ui.button`](/zh-Hans/docs/plugins/api/ui#ui-button) 中的 `media:*` 图像源 |
+
+### 网络权限 [#network]
+
+- **`connect`**：按来源（协议、主机和端口）列出 HTTP 或 WebSocket 目的地，省略路径和查询参数。声明的协议决定可使用 `nyaw.http` 还是 `nyaw.ws`。
+- **`[oscquery]`**：启用 `nyaw.osc`，并允许插件在局域网内接收 OSC。在 `send` 中按服务名列出目的地，服务名末尾可以使用 `*` 通配符。
+
+网络访问的范围见[插件安全性](/zh-Hans/docs/support/general/plugin-safety)。
+
+### 批准流程
+
+新安装的插件默认停用。用户在设置中打开插件开关时，对话框会列出其请求的权限。只有用户批准后，代码才会运行。
+
+<Shot
+  name="plugins-confirm"
+  alt="启用已安装插件时显示的确认对话框"
+  width={560}
+  height={376}
+/>
+
+<Details title="批准的保存与重置方式">
+  - 批准记录保存在 nyaw 配置目录下的 `plugin-approvals.toml` 中，以插件 ID 为键，包含文件夹路径、插件文件的哈希值和已批准的权限列表。旧版本的批准记录（`plugins.toml`，不含文件哈希）不会迁移，旧版本也不会使用这些批准记录。
+  - 移动插件或更改其文件后需要重新批准。将已批准的文件恢复到原位置即可恢复批准状态。
+  - 内置插件以及通过 `--plugins` 从安装目录以外加载的插件无需批准即可运行。
+</Details>
+
+## 本地化文件（`locales/<lang>.toml`）
+
+`locales/` 下的可选 UTF-8 TOML 文件（例如 `en.toml` 和 `ja.toml`）为 [`nyaw.t`](/zh-Hans/docs/plugins/api/nyaw#nyaw-t) 提供字符串。
+
+- 嵌套表会展开为以点分隔的键（例如 `[actions]` 下的 `start` 变为 `"actions.start"`）。
+- `nyaw.t(key)` 按以下顺序解析：nyaw 当前语言、`en.toml`、`key` 本身。包含 `locales/en.toml` 可避免在未翻译的语言中显示原始键名。

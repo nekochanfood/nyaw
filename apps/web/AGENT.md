@@ -39,7 +39,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 ## ページと言語
 
 - ページは言語ごとのパス（`/en/…`、`/ja/…`）に置く。名前を変えたページの古いパス（`/en/features`）は、同じ `localeRedirect.ts` が新しいパスへ転送する。言語のないパス（`/`、`/download` など）は、`src/server/localeRedirect.ts` が cookie（言語メニューで選んだ言語）か Accept-Language で選んだ言語へ 308 で転送する。
-- 対応する言語は、ルートの `locales/languages.json` が一覧を持つ。コードに言語の一覧は書かず、言語を足すときは `locales/<言語>/web.json` を置く（文字組みは `src/typography.css` に言語のブロックを足す）。
+- 対応する言語は、ルートの `locales/languages.json` が一覧を持つ。コードに言語の一覧や言語ごとの条件分岐を書かず、言語を足すときは `locales/<言語>/web.json` を置く（文字組みは `src/typography.css` に言語のブロックを足す）。`Accept-Language` からの言語選択は `languages.json` の `code`・`aliases` の最長プレフィックス一致で行い、言語別の分岐は `config.ts` に書かない。言語ごとのドキュメントや `locales/<言語>/GUIDELINES.md` はその言語の現地語で書く。
 - 文言は `locales/<言語>/web.json` に置き、`useT(名前空間)` で引く。すべての言語でキーと変数が元の言語と揃っていること、国旗の絵文字がないこと、日本語の和欧文の間隔はテストが確かめる。文言は翻訳の方針（ルートの `locales/GUIDELINES.md`）と、言語ごとのガイドライン（`locales/<言語>/GUIDELINES.md`）に従う。
 - ページのタイトルは「（ページ名） / nyaw」。`head` は `src/seo.ts` の `seo` で、canonical、言語ごとの hreflang、OGP（画像を除く）を出す。robots.txt と sitemap.xml は `src/server/seoFiles.ts` が返す。
 
@@ -130,7 +130,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 ## 見た目
 
 - 書体と文字組みは `src/typography.css` で指定する。言語ごとの違い（書体、禁則、折り返しなど）は、言語のブロック（`[lang|="ja"]` など）にまとめ、ほかのファイルに言語ごとの指定を書かない。言語や指定の種類を増やすときの手順は、ファイルの先頭に書く。
-- 書体は Adobe Fonts で統一する。本文はどの言語も欧文が Helvetica LT Pro（300、400、700 と各イタリック）、和文がヒラギノ角ゴ ProN（300、600）で、和文の 400 と 500 は 300、700 は 600 で表示される。ダウンロードの見出しには `font-droog`（Droog、ウェイト 900）を使う。キットの ID は環境変数 `VITE_ADOBE_FONTS_KIT_ID` でビルド時に渡す（手元は `.env`、CI は GitHub の Variables で、渡すのは E2E と公開の `deploy` ジョブ。`src/fonts.ts` がキットのスクリプトを読み込み、`e2e/fonts.spec.ts` が読み込めることを確かめる。ローカルで確かめるときは、環境変数を渡して `pnpm e2e` を実行する）。未設定のときは読み込まず、代わりの書体になる。キットのドメインの制限は設けない。ウェブだけで使い、アプリには入れない。等幅は 0xProto（OFL）で、アプリの `fonts/` のファイルを配信する（`--font-mono`）。和文のページでは、0xProto の後ろに本文と同じ和文の書体を並べる。
+- 日英の書体は Adobe Fonts で統一し、中国語（`zh-Hans`・`zh-Hant`）は Web フォントを読み込まず OS の標準フォントセットで組む。日英の本文は欧文が Helvetica LT Pro（300、400、700 と各イタリック）、和文がヒラギノ角ゴ ProN（300、600）で、和文の 400 と 500 は 300、700 は 600 で表示される。中国語の `--font-sans` は欧文のシステムサンセリフ（`Segoe UI`・`Roboto` 等）の後ろに、簡体字は `PingFang SC`・`Microsoft YaHei`・`Noto Sans SC` 系、繁体字は `PingFang TC`・`Microsoft JhengHei`・`Noto Sans TC` 系を並べる。ダウンロードの見出しには `font-droog`（Droog、ウェイト 900）を使う。キットの ID は環境変数 `VITE_ADOBE_FONTS_KIT_ID` でビルド時に渡す（手元は `.env`、CI は GitHub の Variables で、渡すのは E2E と公開の `deploy` ジョブ。`src/fonts.ts` がキットのスクリプトを読み込み、`e2e/fonts.spec.ts` が読み込めることを確かめる。ローカルで確かめるときは、環境変数を渡して `pnpm e2e` を実行する）。未設定のときは読み込まず、代わりの書体になる。キットのドメインの制限は設けない。ウェブだけで使い、アプリには入れない。等幅は 0xProto（OFL）で、アプリの `fonts/` のファイルを配信する（`--font-mono`）。和文のページでは、0xProto の後ろに本文と同じ和文の書体を並べる。
 - 色は、アプリのデザイントークン（`tokens.json`）のライトを標準にする。`src/styles.css` の `:root` に役割（`card`、`frame`、`neutral-text`、`accent`、`progress` など）の変数を置き、Tailwind にも同じ名前で登録する。ブランドのテーマ（Catppuccin Latte。帯は Crust）は `[data-brand]` で同じ変数を上書きする。適用はオプトインで、要素に `data-brand` を付けるとその中だけに当たる。本文のカードに付けるのはランディングとダウンロードで（`SiteLayout.tsx`）、ほかのページと読み込み画面は標準のテーマである。ランディングページでは、ロゴのイントロの斜めの帯が動き出すのと同時に、読み込み画面の地の色だけが外枠と同じ色から斜めに中央から広がる丸で塗り替わり（`.brand-wipe`。下に隠れているページのカードは、塗り替えを終えるときにまとめて変わる）、塗り替わった後で丸が入ってくる（`bubbles/intro.ts` の `enterBubbles`）。別のページから移ってきたときは塗り替えを見せず、再生の始めからブランドの色にする（`IntroLogoSlot`）。
 - テーマは 2 つの領域で固定する。コンテンツ（本文のカードと、その中から開くポップアップ、ドキュメントの目次の面）はライト、それ以外（外枠、フッター、読み込み画面、角のボタンとそこから広がる面）はダーク。ユーザーが選ぶテーマも OS の設定への追従もなく、保存もしない。色の役割はライトを `:root` に置き、ダークの領域は `.on-outer`（`styles.css`）で置き直す。新しく外枠の黒の上に載せる部品には `.on-outer` を付ける。
 - 角はスーパーエリプス（`corner-shape`）。対応するブラウザでは、トークンの角丸に `--corner-scale` を掛けて広げる。中に項目を並べるパネルは、外側の半径を「中の半径＋余白」にして角を同心にする。

@@ -1,0 +1,99 @@
+---
+title: nyaw
+description: 使用 nyaw.page 注册页面，使用 nyaw.t 查找翻译字符串，并使用 print 输出日志消息。
+icon: Cube
+---
+
+使用全局 `nyaw` 表中的函数注册页面或查找翻译字符串。该表是插件 API 的根命名空间，它本身及所有嵌套表都是只读的。
+
+## `nyaw.page(spec)`
+
+注册插件页面，可从启动器的“插件”部分打开，或固定到仪表板栏。
+
+```luau
+nyaw.page(spec: {
+	title: string,
+	icon: IconName?,
+	render: () -> Element,
+}) -> ()
+```
+
+| 字段 | 类型 | 必需 | 说明 |
+| --- | --- | --- | --- |
+| `title` | `string` | 必需 | 显示在操作栏、启动器磁贴和栏工具提示上的标题。 |
+| `icon` | `IconName?` | 可选 | 启动器和栏使用的图标名称。默认为 `"puzzle-piece"`（参见 [`nyaw.ui`](/zh-Hans/docs/plugins/api/ui#icons)）。 |
+| `render` | `() -> Element` | 必需 | 每次绘制时调用，返回使用 [`nyaw.ui`](/zh-Hans/docs/plugins/api/ui) 构建的 UI 树。 |
+
+<Details title="注册与渲染规则">
+  - 每个插件最多注册一个页面；再次调用 `nyaw.page` 会替换此前的注册。
+  - 传入无法识别的 `icon` 名称会引发运行时错误。
+  - `render` 在首次绘制、交互处理函数执行后、定时器回调执行后以及热重载后运行。
+  - 返回 `ui.layers` 作为根元素时，会移除默认的 24 px 页面外边距，使布局延伸到页面边缘。
+</Details>
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+
+nyaw.page({
+	title = nyaw.t("title"),
+	icon = "timer",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(tostring(count), { size = "xxl", weight = "bold" }),
+			ui.button({
+				id = "increment",
+				label = nyaw.t("add"),
+				variant = "primary",
+				on_press = function()
+					count += 1
+				end,
+			}),
+		})
+	end,
+})
+```
+
+## `nyaw.t(key)` [#nyaw-t]
+
+从 `locales/<lang>.toml` 中查找 nyaw 当前显示语言对应的本地化字符串。
+
+```luau
+nyaw.t(key: string) -> string
+```
+
+| 项目 | 类型 | 说明 |
+| --- | --- | --- |
+| `key` | `string` | 查找键。嵌套的 TOML 表以点号展开（如 `"section.heading"`）。 |
+| 返回值 | `string` | 按当前语言 → `locales/en.toml` → `key` 本身的顺序返回第一个匹配项。 |
+
+```toml title="locales/en.toml"
+title = "Timer"
+
+[actions]
+start = "Start"
+```
+
+```luau title="init.luau"
+local title = nyaw.t("title")          -- "Timer"
+local start = nyaw.t("actions.start")  -- "Start"
+local missing = nyaw.t("unknown.key")  -- "unknown.key"
+```
+
+在 `render` 中调用 `nyaw.t`，使页面文本在切换 nyaw 的显示语言后立即更新。
+
+## `print(...)`
+
+将调试输出写入 nyaw 的结构化日志（级别为 `info`，消息为 `plugin output`）。
+
+```luau
+print(...any) -> ()
+```
+
+<Spec items={[{ label: "单次 VM 调用上限（加载、渲染、处理函数、定时器）", value: "100 行" }, { label: "单行长度上限", value: "1024 字节" }]} />
+
+```luau
+print("count updated:", count)
+```

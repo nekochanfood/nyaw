@@ -1,5 +1,5 @@
-// 図の見た目の値を読む。色はウェブサイトと同じ Catppuccin（ライトは Latte、ダークは Frappé）を
-// src/styles.css から、寸法はアプリのデザイントークン（tokens.json）から読む。
+// 図の見た目の値を読む。色は Catppuccin の Latte・Frappé の固定値（既存の図と同じ配色で、styles.css の
+// oklch 化の影響を受けないようここに持つ）、寸法はアプリのデザイントークン（tokens.json）から読む。
 
 import { readFileSync } from "node:fs";
 
@@ -10,23 +10,32 @@ export function loadTokens() {
   return JSON.parse(readFileSync(TOKENS_URL, "utf8"));
 }
 
-const DECLARATION =
-  /--([\w-]+):\s*(?:light-dark\(\s*(#[\da-f]{6}),\s*(#[\da-f]{6})\s*\)|var\(--([\w-]+)\))\s*;/gi;
+const PALETTE = {
+  light: {
+    frame: "#dce0e8",
+    card: "#eff1f5",
+    "ctp-blue": "#1e66f5",
+    "control-on-background": "#ccd0da",
+    "neutral-border": "#9ca0b0",
+    "neutral-text": "#4c4f69",
+  },
+  dark: {
+    frame: "#232634",
+    card: "#303446",
+    "ctp-blue": "#8caaee",
+    "control-on-background": "#414559",
+    "neutral-border": "#737994",
+    "neutral-text": "#c6d0f5",
+  },
+};
 
-// テーマ（"light" か "dark"）で、styles.css の変数名（"card"、"ctp-blue" など）の色を返す関数を作る。
-// 値が色の組（light-dark）か、ほかの変数の参照である宣言だけを読む。
+// テーマ（"light" か "dark"）で、色の役割名（"card"、"ctp-blue" など）の色を返す関数を作る。
 export function theme(mode) {
-  const declarations = new Map();
-  for (const [, name, light, dark, reference] of readFileSync(STYLES_URL, "utf8").matchAll(
-    DECLARATION,
-  )) {
-    if (!declarations.has(name))
-      declarations.set(name, reference ?? { color: mode === "light" ? light : dark });
-  }
-  const resolve = (name) => {
-    const value = declarations.get(name);
-    if (!value) throw new Error(`styles.css にない色: --${name}`);
-    return typeof value === "string" ? resolve(value) : value.color;
+  const colors = PALETTE[mode];
+  if (!colors) throw new Error(`未知のテーマ: ${mode}`);
+  return (name) => {
+    const value = colors[name];
+    if (!value) throw new Error(`図のパレットにない色: ${name}`);
+    return value;
   };
-  return resolve;
 }

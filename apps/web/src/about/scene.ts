@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from "react";
 
+import { mediaLocale } from "@/about/mediaLocale";
 import type { Size, Strip } from "@/about/strip";
 import { useLocale } from "@/i18n/index";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -176,7 +177,7 @@ const cache = new Map<string, Promise<Scene>>();
 
 /** ロケールに対応するシーンを読み込む。バーとナビゲーションバーの画像はデコード完了まで事前読み込みする */
 export function loadScene(locale: string) {
-  const dir = `/scene/light-${locale}/mirroring`;
+  const dir = `/scene/light-${mediaLocale(locale)}/mirroring`;
   let scene = cache.get(dir);
   if (!scene) {
     const load = (role: string, motion: string) => {
@@ -188,7 +189,9 @@ export function loadScene(locale: string) {
       // スプライト画像は省略可能（アニメーションなしで表示）。アニメーション軽減設定時は再生しないため読み込まない
       const strip = reducedMotion()
         ? undefined
-        : loadStrip(`/scene/light-${locale}/motion/${motion}.webp`, still).catch(() => undefined);
+        : loadStrip(`/scene/light-${mediaLocale(locale)}/motion/${motion}.webp`, still).catch(
+            () => undefined,
+          );
       return Promise.all([still, strip]);
     };
     scene = Promise.all([

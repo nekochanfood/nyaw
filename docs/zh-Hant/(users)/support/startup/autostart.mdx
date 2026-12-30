@@ -1,0 +1,40 @@
+---
+title: nyaw 能隨 SteamVR 自動啟動嗎？
+description: 如何讓 nyaw 隨 VR 執行環境自動啟動。
+icon: Play
+env: [runtime]
+---
+
+<Env runtime="steamvr">
+  <Answer>
+
+  在 **設定 → 一般** 中開啟 **隨 SteamVR 啟動**。下次啟動 SteamVR 時，nyaw 就會自動啟動。
+
+  若要透過命令列啟用自動啟動，在 SteamVR 執行期間執行以下命令。若要停用它，將 `on` 改為 `off` 後再次執行命令。
+
+  ```bash
+  nyaw --steamvr-autostart=on
+  ```
+
+  如果移動或重新命名 AppImage，請[註冊新路徑](/zh-Hant/docs/support/startup/autostart-not-working)。
+
+  </Answer>
+</Env>
+
+<Env runtime="openxr">
+  <Answer>
+
+  將 nyaw 加入執行環境（例如 WiVRn 或 Monado）或桌面環境的自動啟動設定。
+
+  OpenXR 沒有共用的自動啟動註冊位置，因此 nyaw 無法自行註冊。
+
+  </Answer>
+</Env>
+
+## 相關資訊
+
+<Questions>
+
+- [nyaw 不會隨 SteamVR 自動啟動](/zh-Hant/docs/support/startup/autostart-not-working)
+
+</Questions>

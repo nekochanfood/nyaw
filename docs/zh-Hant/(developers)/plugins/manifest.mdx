@@ -1,0 +1,84 @@
+---
+title: 資訊清單與權限
+description: 選擇外掛程式 ID，在 plugin.toml 中宣告權限並提供翻譯。
+icon: ListChecks
+---
+
+每個外掛程式都必須在資料夾根目錄包含 `plugin.toml` 檔案。缺少必填欄位或包含無法辨識的金鑰會導致載入失敗。
+
+## `plugin.toml` 結構
+
+```toml title="plugin.toml"
+id = "io.github.example.media-widget"
+name = "Media Widget"
+version = "1.2.0"
+api = 1
+permissions = ["media"]
+```
+
+| 欄位 | 類型 | 必填 | 說明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 唯一、採反向網域格式的外掛程式識別碼。 |
+| `name` | `string` | 必填 | 在設定與確認對話框中顯示的名稱。 |
+| `version` | `string` | 必填 | 在設定中顯示的版本字串。 |
+| `api` | `integer` | 必填 | 目標外掛程式 API 版本。目前僅支援 `1`。 |
+| `permissions` | `string[]` | 選填 | 媒體存取請使用 `["media"]`。預設值為 `[]`。 |
+| `connect` | `string[]` | 選填 | 允許的 HTTP 與 WebSocket 來源（`origin`）。 |
+| `[oscquery]` | `table` | 選填 | OSC 接收與允許的目的地。 |
+
+## 外掛程式 ID 規則
+
+nyaw 使用 `id` 識別外掛程式，並記錄使用者核准了哪些權限。選擇符合以下所有條件的 ID。
+
+- 至少三個以點（`.`）分隔的部分。
+- 僅包含 ASCII 小寫字母（`a`–`z`）、數字（`0`–`9`）與連字號（`-`）。
+- 各部分開頭與結尾不得為連字號。
+- 總長度最多 128 位元組。
+
+沒有個人網域時，請使用 `io.github.<username>.<plugin-name>`。
+
+<Details title="保留命名空間與重複 ID">
+  - **保留命名空間 `net.chanfoo.nyaw`**：`net.chanfoo.nyaw` 與 `net.chanfoo.nyaw.*` 保留給內建外掛程式使用，使用者外掛程式使用這些 ID 會被拒絕。
+  - **重複 ID**：第二個與已載入外掛程式共用 ID 的外掛程式會因錯誤而被拒絕。移除第一個外掛程式後，第二個外掛程式可在下次掃描時載入。
+</Details>
+
+## 權限
+
+在 `permissions` 中宣告媒體存取權限，並透過 `connect` 或 `[oscquery]` 宣告網路存取權限。`permissions` 中未知的權限名稱會導致驗證失敗。
+
+### 媒體權限
+
+| 權限 | 可使用的 API |
+| --- | --- |
+| `media` | [`nyaw.media`](/zh-Hant/docs/plugins/api/media)，以及 [`ui.image`](/zh-Hant/docs/plugins/api/ui#ui-image) 和 [`ui.button`](/zh-Hant/docs/plugins/api/ui#ui-button) 中的 `media:*` 影像來源 |
+
+### 網路權限 [#network]
+
+- **`connect`**：按來源（通訊協定、主機與連接埠）列出 HTTP 或 WebSocket 目的地。省略路徑與查詢參數。宣告的通訊協定決定可使用 `nyaw.http` 還是 `nyaw.ws`。
+- **`[oscquery]`**：啟用 `nyaw.osc`，並允許外掛程式在區域網路中接收 OSC。在 `send` 中按服務名稱列出目的地。服務名稱結尾可使用 `*` 萬用字元。
+
+有關網路存取的範圍，請參閱[外掛程式安全性](/zh-Hant/docs/support/general/plugin-safety)。
+
+### 核准流程
+
+新安裝的外掛程式預設為停用。使用者在設定中開啟外掛程式的切換開關時，對話框會列出其要求的權限。只有在使用者核准後，程式碼才會執行。
+
+<Shot
+  name="plugins-confirm"
+  alt="啟用已安裝外掛程式時顯示的確認對話框"
+  width={560}
+  height={376}
+/>
+
+<Details title="核准記錄的儲存與重設方式">
+  - 核准記錄會儲存在 nyaw 設定目錄下的 `plugin-approvals.toml`，以外掛程式 ID 為索引鍵，並記錄資料夾路徑、外掛程式檔案的雜湊值與已核准的權限清單。舊版本的核准記錄（`plugins.toml`，不含檔案雜湊值）不會沿用，舊版本也不會使用這些核准記錄。
+  - 移動外掛程式或變更其檔案後需要重新核准。將已核准的檔案還原到原始位置即可恢復核准狀態。
+  - 內建外掛程式，以及透過 `--plugins` 從安裝目錄以外載入的外掛程式，不需要核准即可執行。
+</Details>
+
+## 本地化檔案（`locales/<lang>.toml`）
+
+`locales/` 下選用的 UTF-8 TOML 檔案（例如 `en.toml` 與 `ja.toml`）會為 [`nyaw.t`](/zh-Hant/docs/plugins/api/nyaw#nyaw-t) 提供字串。
+
+- 巢狀表格會展平為以點分隔的金鑰（例如 `[actions]` 下的 `start` 會變成 `"actions.start"`）。
+- `nyaw.t(key)` 會依下列順序解析：nyaw 目前使用的語言、`en.toml`、`key` 本身。包含 `locales/en.toml` 可避免在未翻譯的語言中顯示原始金鑰名稱。

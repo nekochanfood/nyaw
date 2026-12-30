@@ -1,0 +1,83 @@
+---
+title: 手腕时钟
+description: 在手腕上查看时间和日期，选择表盘并调整唤醒角度。
+icon: Watch
+---
+
+无需摘下头显，即可在非惯用手的手腕上通过时钟查看时间和日期。
+
+<ShotCarousel
+  slides={[
+    { name: "wrist-chronometer", label: "计时码表", alt: "计时码表表盘", width: 256, height: 256 },
+    { name: "wrist-orbit", label: "轨道", alt: "轨道表盘", width: 256, height: 256 },
+    { name: "wrist-2024", label: "2024", alt: "2024 表盘", width: 256, height: 256 },
+    { name: "wrist-radar", label: "雷达", alt: "雷达表盘", width: 256, height: 256 },
+    { name: "wrist-antique", label: "复古", alt: "复古表盘", width: 256, height: 256 },
+    { name: "wrist-numbers", label: "数字", alt: "数字表盘", width: 256, height: 256 },
+    { name: "wrist-zoom", label: "缩放", alt: "缩放表盘", width: 256, height: 256 },
+    { name: "wrist-edge", label: "边缘", alt: "边缘表盘", width: 256, height: 256 },
+    { name: "wrist-tape", label: "条带", alt: "条带表盘", width: 256, height: 256 },
+    { name: "wrist-sky", label: "天空", alt: "天空表盘", width: 256, height: 256 },
+    { name: "wrist-terminal", label: "终端", alt: "终端表盘", width: 256, height: 256 },
+    { name: "wrist-ring", label: "圆环", alt: "圆环表盘", width: 256, height: 256 },
+  ]}
+/>
+
+## 切换界面 [#screens]
+
+播放或暂停音乐、视频时，时钟会增加一个“正在播放”界面。将激光对准时钟，按住扳机向左或向右移动即可切换。界面会循环切换，越过最后一个后回到第一个。
+
+切换时还会在时钟下缘显示一排圆点，每个圆点对应一个界面。选择圆点或沿圆点拖动即可切换。几秒无操作后圆点会隐藏。
+
+{/* MEDIA-TODO video wrist-swipe — 从表盘切换到“正在播放”页面，再拖动底部圆点返回表盘。 */}
+
+“正在播放”界面显示曲目名称和艺术家，并提供播放、暂停和跳过按钮。外圈的圆环显示播放位置。
+
+视线离开时钟 5 秒后，或开启[专注模式](/zh-Hans/docs/features/dashboard)时，时钟会返回表盘界面。
+
+## 常亮显示 [#wrist]
+
+抬起手腕看向时钟、抓住时钟或用激光指向时钟即可唤醒。除小时和分钟外，大多数内置表盘还会显示秒数、日期或两者。
+
+视线移开时，时钟渐隐切换到常亮显示（AOD）。黑色背景上仅显示小时和分钟，每分钟更新一次。
+
+插件表盘在活动显示和 AOD 模式下显示的内容由各插件决定。
+
+### 唤醒角度
+
+{/* MEDIA-TODO image wake-angle — 画两幅头顶俯视图并画出正前方与朝向手表的光线，分别展示手腕位于唤醒角度边界内侧与外侧的情形。 */}
+
+在 **设置 → 外观 → 手表 → 唤醒角度** 中调整时钟唤醒时允许偏离视野中心的角度。视线与时钟之间的夹角小于该值时，时钟唤醒。
+
+开启 **设置 → 辅助功能 → 减少动态效果** 后，时钟切换时不使用动画。
+
+### 12 小时制或 24 小时制
+
+在 **设置 → 外观 → 手表 → 时间格式** 中选择数字表盘的小时显示格式。内置表盘不显示 AM 或 PM。
+
+## 移动和调整时钟大小 [#placement]
+
+仪表板打开时，抓住时钟可将其在手腕周围移动或更改大小。下次启动 nyaw 时会保留位置和大小。
+
+在 **设置 → 常规 → 重置** 中选择 **重置手腕时钟的位置和大小** 即可撤销这些更改。
+
+## 插件表盘
+
+已启用的[插件](/zh-Hans/docs/features/plugins)会在 **设置 → 外观 → 手表** 中添加自定义表盘，这些表盘列在 nyaw 自带表盘之后，并带有 **插件** 标签。
+
+除 **数字** 和 **圆环** 外，nyaw 自带的其余表盘均来自随附的 **Watch Faces** 插件。
+
+<Shot
+  name="plugins-watch-settings"
+  alt="手表设置中显示的插件表盘"
+  width={1024}
+  height={768}
+/>
+
+插件表盘同时支持活动显示和 AOD（每分钟重绘一次）。拥有 `media` 权限的插件还可在表盘上显示正在播放的信息。
+
+<Details title="回退行为与配置格式">
+  - 提供当前表盘的插件被停用、删除或在绘制时出错时，nyaw 会回退到 **数字** 表盘，确保时间仍可读取。
+  - 所选表盘会以 `wrist.design = "<plugin-id>/<face-id>"` 的形式保存在首选项中，因此重新启用或修复插件后会自动恢复。
+  - 自定义表盘的制作方法见 [`nyaw.watch` API](/zh-Hans/docs/plugins/api/watch)。
+</Details>

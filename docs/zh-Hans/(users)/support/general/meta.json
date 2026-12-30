@@ -1,0 +1,12 @@
+{
+  "title": "常规",
+  "icon": "BookOpen",
+  "pages": [
+    "requirements",
+    "license",
+    "network",
+    "performance",
+    "plugin-safety",
+    "reset"
+  ]
+}

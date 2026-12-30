@@ -1,0 +1,429 @@
+---
+title: nyaw.ui
+description: 使用版面配置、文字、影像與互動控制項建立外掛程式頁面。
+icon: Layout
+---
+
+組合 `nyaw.ui` 元件成為 UI 樹（`Element`），並從 `render` 回傳。nyaw 會驗證每個屬性，並使用其原生設計系統繪製樹狀結構。
+
+## 函式
+
+| 類別 | 函式 | 摘要 |
+| --- | --- | --- |
+| 版面配置 | `ui.column`、`ui.row`、`ui.layers` | 垂直堆疊、水平堆疊與疊加圖層 |
+| 顯示 | `ui.text`、`ui.icon`、`ui.image` | 文字、內建圖示與受管理的影像 |
+| 控制項 | `ui.button`、`ui.switch`、`ui.slider`、`ui.progress` | 按鈕、切換開關、滑桿與進度條 |
+| 錶盤形狀 | `ui.hand`、`ui.dot`、`ui.arc`、`ui.sector`、`ui.path`、`ui.pixels`、`ui.digit`、`ui.label`、`ui.backdrop` | 指針／刻度、圓點、弧線、扇形切片、輪廓、像素圖、數字、指定位置的文字與背景（僅限 [`nyaw.watch.face`](/zh-Hant/docs/plugins/api/watch)） |
+
+## 版面配置
+
+將子元件放在表格的陣列部分（`[1]`、`[2]`、...），版面配置屬性則放在具名欄位中。
+
+<Shot
+  name="plugins-ui-layout"
+  alt="在 nyaw 中繪製的 ui.row 與 ui.column 的 justify、gap 和 align 範例"
+  width={1024}
+  height={768}
+/>
+
+### `ui.column(props)` / `ui.row(props)`
+
+垂直（`column`）或水平（`row`）排列子元件。`ui.row` 預設會將子元件在垂直方向置中。
+
+```luau
+nyaw.ui.column(props: StackProps) -> Element
+nyaw.ui.row(props: StackProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `[number]` | `Element` | 無 | 子元件。 |
+| `gap` | `Gap?` | `"md"` | 子元件之間的間距（`"none"`、`"xs"`、`"sm"`、`"md"`、`"lg"`、`"xl"`）。 |
+| `align` | `Align?` | `column`：無、`row`：`"center"` | 交叉軸對齊（`"start"`、`"center"`、`"end"`）。 |
+| `justify` | `(Align \| "between")?` | 無 | 主軸分佈方式（`"start"`、`"center"`、`"end"`、`"between"`）。 |
+| `fill` | `boolean?` | `false` | 展開以填滿父元件的寬度與高度。 |
+| `padding` | `Gap?` | `"none"` | 內部留白。 |
+| `width` | `number?` | 無 | 明確指定寬度（0–4096 px）。 |
+| `theme` | `Tone?` | 繼承 | 覆寫後代元件的主題色彩（`"light"` 或 `"dark"`）。 |
+
+```luau
+ui.row({
+	justify = "between",
+	width = 560,
+	ui.text("Left"),
+	ui.button({ id = "ok", label = "OK", variant = "primary" }),
+})
+```
+
+### `ui.layers(props)`
+
+在同一範圍內堆疊子元件，較後面的子元件會顯示在較上層。
+
+```luau
+nyaw.ui.layers(props: LayersProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `[number]` | `Element` | 無 | 疊加的子元件（各自填滿容器）。 |
+| `theme` | `Tone?` | 繼承 | 在影像背景上覆寫主題色彩（`"light"` 或 `"dark"`）。 |
+
+將 `ui.layers` 作為根元件回傳時，會移除預設的 24 px 頁面外側留白，使背景能延伸到底。
+
+## 顯示元件
+
+### `ui.text(text, props?)`
+
+繪製帶樣式的文字。
+
+```luau
+nyaw.ui.text(text: string, props: TextProps?) -> Element
+```
+
+<Shot
+  name="plugins-ui-text"
+  alt="在 nyaw 中繪製的 ui.text 大小、字重、主題色彩與截斷效果"
+  width={1024}
+  height={768}
+/>
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `text`（第 1 個引數） | `string` | 必填 | 要顯示的字串（最多 4096 位元組）。 |
+| `id` | `string?` | 無 | 用於偵錯與測試的選用識別碼。 |
+| `size` | `(Size \| number)?` | `"md"` | 具名權杖（`"sm"`–`"xxl"`）或像素數值（0–4096）。 |
+| `weight` | `("normal" \| "bold")?` | `"normal"` | 字型粗細。 |
+| `color` | `Color?` | `"neutral_text"` | 語意色彩角色。 |
+| `truncate` | `boolean?` | `false` | 將溢出的文字截斷為單行並加上省略號。 |
+| `max_width` | `number?` | 無 | 最大寬度（0–4096 px）。與 `truncate = true` 搭配使用。 |
+
+### `ui.icon(name, props?)`
+
+依名稱繪製 34 個內建圖示之一。
+
+```luau
+nyaw.ui.icon(name: IconName, props: IconProps?) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `name`（第 1 個引數） | `IconName` | 必填 | 內建圖示名稱。未知的名稱會引發執行階段錯誤。 |
+| `size` | `Size?` | `"lg"` | 圖示大小（`"sm"`–`"xxl"`）。 |
+| `color` | `Color?` | `"neutral_text"` | 語意色彩角色。 |
+
+#### 圖示清單 [#icons]
+
+以下全部 34 個名稱都可用於 `ui.icon`、`ui.button` 的 `icon`、`ui.image` 的 `fallback` 以及 `nyaw.page` 的 `icon`。
+
+<Shot
+  name="plugins-ui-icons"
+  alt="全部 34 個內建外掛程式圖示的視覺目錄"
+  width={1024}
+  height={768}
+/>
+
+<Details title="全部 34 個圖示名稱（IconName）">
+```luau
+type IconName =
+	"app-window"
+	| "arrow-clockwise"
+	| "bell"
+	| "broadcast"
+	| "camera"
+	| "caret-left"
+	| "caret-right"
+	| "check"
+	| "clock"
+	| "gear"
+	| "heart"
+	| "house"
+	| "info"
+	| "link"
+	| "microphone"
+	| "minus"
+	| "music-note"
+	| "music-notes"
+	| "palette"
+	| "pause"
+	| "play"
+	| "playlist"
+	| "plus"
+	| "puzzle-piece"
+	| "qr-code"
+	| "record"
+	| "skip-back"
+	| "skip-forward"
+	| "speaker-high"
+	| "star"
+	| "timer"
+	| "video-camera"
+	| "warning"
+	| "x"
+```
+</Details>
+
+### `ui.image(src, props?)` [#ui-image]
+
+繪製由 nyaw 管理的影像（`ImageSource`）。所有 `"media:*"` 來源都需要 `media` 權限。
+
+```luau
+nyaw.ui.image(src: ImageSource, props: ImageProps?) -> Element
+```
+
+<Shot
+  name="plugins-ui-image"
+  alt="ui.layers 搭配調暗的 media:backdrop、圓角與方形的 media:art 以及備援圖示"
+  width={1024}
+  height={768}
+/>
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `src`（第 1 個引數） | `ImageSource` | 必填 | `"media:art"`、`"media:backdrop"` 或 `"media:app-icon"`。 |
+| `size` | `number?` | 無 | 正方形邊長（0–4096 px）。省略時以填滿方式裁切並填滿父元件。 |
+| `rounded` | `boolean?` | `false` | 將四角修圓（指定 `size` 時為 12 px，填滿時為 24 px）。 |
+| `dim` | `boolean?` | `false` | 加上半透明遮罩，使前景文字保持清晰易讀。 |
+| `fallback` | `IconName?` | 無 | 影像無法使用時顯示的置中 48 px 圖示。 |
+
+## 互動控制項
+
+每個互動控制項都需要 1 到 64 位元組的唯一 `id`。當回呼函式無錯誤地回傳時，nyaw 會自動再次呼叫 `render`。
+
+### `ui.button(props)` [#ui-button]
+
+至少需要 `label`、`icon` 或 `image` 其中之一。只提供 `icon` 時會繪製圓形圖示按鈕。
+
+```luau
+nyaw.ui.button(props: ButtonProps) -> Element
+```
+
+<Shot
+  name="plugins-ui-buttons"
+  alt="在 nyaw 中繪製的全部五種 ui.button 樣式、圖示按鈕與停用狀態"
+  width={1024}
+  height={768}
+/>
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 1 到 64 位元組的識別碼。 |
+| `label` | `string?` | 無 | 按鈕文字標籤。 |
+| `icon` | `IconName?` | 無 | 圖示名稱（在 `image` 無法使用時也作為備援）。 |
+| `image` | `ImageSource?` | 無 | 取代 `icon` 顯示的影像（需要 `media` 權限）。 |
+| `variant` | `("default" \| "primary" \| "danger" \| "ghost" \| "glass")?` | `"default"` | 視覺樣式。`"glass"` 為半透明，適合用於影像背景上。 |
+| `tooltip` | `string?` | 無 | 滑鼠懸停提示文字（建議用於純圖示按鈕）。 |
+| `disabled` | `boolean?` | `false` | 將按鈕調暗並忽略按下操作。 |
+| `on_press` | `(() -> ())?` | 無 | 按下時的回呼函式。 |
+
+### `ui.switch(props)`
+
+繪製二元切換開關。
+
+```luau
+nyaw.ui.switch(props: SwitchProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 1 到 64 位元組的識別碼。 |
+| `on` | `boolean?` | `false` | 目前的開啟／關閉狀態。 |
+| `on_change` | `((on: boolean) -> ())?` | 無 | 接收切換後的布林值（`not on`）。 |
+
+### `ui.slider(props)`
+
+繪製可拖動的滑桿，數值範圍為 0 到 1。
+
+```luau
+nyaw.ui.slider(props: SliderProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 1 到 64 位元組的識別碼。 |
+| `value` | `number?` | `0` | 目前數值（限制在 0–1 範圍內）。 |
+| `on_change` | `((value: number) -> ())?` | 無 | 接收新的 0–1 數值。 |
+
+### `ui.progress(props)`
+
+繪製 0 到 1 的進度條。提供 `on_seek` 可接受沿著進度條點擊以移動位置的行為。
+
+```luau
+nyaw.ui.progress(props: ProgressProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 1 到 64 位元組的識別碼。 |
+| `value` | `number?` | `0` | 目前進度（限制在 0–1 範圍內）。 |
+| `on_seek` | `((at: number) -> ())?` | 無 | 接收點擊位置，範圍從 0（左）到 1（右）。 |
+
+<Shot
+  name="plugins-ui-controls"
+  alt="在 nyaw 中繪製的 ui.switch、ui.slider 與 ui.progress"
+  width={1024}
+  height={768}
+/>
+
+## 錶盤形狀（僅限 `nyaw.watch.face`） [#watch-shapes]
+
+{/* MEDIA-TODO image watch-coordinates — 在錶盤上標出從12點順時針旋轉的角度，並列展示指向3點的指針和從3點到6點的圓弧，用指針的徑向距離與圓弧的轉動角度說明 from 和 to 的含義。 */}
+
+以下形狀僅能在 [`nyaw.watch.face`](/zh-Hant/docs/plugins/api/watch) 內使用。如果一般的 `nyaw.page` 回傳其中一種形狀，外掛程式會載入，但在 nyaw 繪製該頁面時因錯誤而停止。
+
+形狀必須由 `render` 直接回傳，或作為 `ui.layers` 的直接子元件放置；若放在 `ui.column` 或 `ui.row` 內會引發繪製錯誤。它們會疊繪在錶盤（或外層 `ui.layers` 的範圍）上，並裁切超出該範圍的部分。
+
+<Details title="座標系統、數值限制與共用屬性">
+  - **方向（`turn`、`from`、`to`）**：從 12 點鐘方向開始順時針旋轉的比例（`0` = 12 點、`0.25` = 3 點、`0.5` = 6 點）。`turn` 與 `ui.arc` 的 `from` 會以 1 圈為模數取餘數，而 `ui.arc` 的 `to` 不會單獨取餘數——弧線跨度由 `to - from` 計算，並限制在 `0`–`1` 圈之間。
+  - **半徑方向距離（`from`、`to`、`reach`）**：佔錶盤半徑的比例（`0` = 圓心、`1` = 邊緣、負值延伸至相反側），限制在 `-4`..`4` 之間。
+  - **寬度與半徑（`width`、`radius`）**：在 400×400 px 錶盤座標空間中的像素值（限制在 `0`–`4096` px），並按手錶直徑等比例縮放。
+  - **色彩（`FaceColor`）**：`Color` 權杖、`"on_accent"`（在 `accent_solid` 上易讀的黑色或白色）、`"#rrggbb"`，或混合色（例如 `{ from = "neutral_text", to = "accent_solid", at = 0.5 }`）。十六進位色彩僅在錶盤中有效，因為錶盤背景在所有主題中都是黑色。
+  - **共用屬性**：除了 `ui.backdrop` 之外，每種形狀都接受 `color`（預設 `"neutral_text"`）與 `opacity`（限制在 `0`–`1`，預設 `1`）。非有限數字（`NaN`、無限大）會引發繪製錯誤。
+</Details>
+
+### `ui.hand(props)`
+
+沿方向 `turn` 從半徑距離 `from` 到 `to` 繪製一條線（指針或刻度）。
+
+```luau
+nyaw.ui.hand(props: HandProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `turn` | `number` | 必填 | 從 12 點鐘方向起算的順時針旋轉比例（接受 `time.turns.hour`、`time.turns.minute` 或 `time.turns.second`）。 |
+| `from`、`to` | `number?` | `0`、`1` | 距離圓心的起點與終點距離（半徑比例，`-4` 到 `4`）。 |
+| `width` | `number?` | `4` | 線條寬度（像素）。 |
+| `rounded` | `boolean?` | `false` | 為 `true` 時將兩端修圓。 |
+| `color`、`opacity` | `FaceColor?`、`number?` | `"neutral_text"`、`1` | 色彩與不透明度（`0`–`1`）。 |
+
+### `ui.dot(props)`
+
+在方向 `turn` 與半徑距離 `reach` 處繪製一個以該點為圓心的實心圓。
+
+```luau
+nyaw.ui.dot(props: DotProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `turn`、`reach` | `number?` | `0`、`0` | 方向與半徑距離（省略時將圓點置於圓心）。 |
+| `radius` | `number?` | `4` | 圓的半徑（像素）。 |
+| `color`、`opacity` | `FaceColor?`、`number?` | `"neutral_text"`、`1` | 色彩與不透明度（`0`–`1`）。 |
+
+### `ui.arc(props)`
+
+在距離 `reach` 處從 `from` 到 `to` 繪製圓弧。`from` 會以 1 圈為模數取餘數，而 `to` 不會單獨取餘數：跨度 `to - from` 會限制在 `0`–`1` 圈之間（例如 `from = 0.25, to = 0.5` 繪製四分之一圈，而 `from = 0.25, to = 1.5` 會被限制為完整一圈），且整圈圓弧會無縫閉合為圓環，不帶圓角端點。
+
+```luau
+nyaw.ui.arc(props: ArcProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `from`、`to` | `number?` | `0`、`1` | 起點與終點方向（省略時繪製完整圓環）。 |
+| `reach` | `number?` | `1` | 距離圓心的距離（半徑比例，`-4` 到 `4`）。 |
+| `width` | `number?` | `4` | 線條寬度（像素）。 |
+| `rounded` | `boolean?` | `false` | 為 `true` 時將圓弧兩端修圓（完整圓環會忽略此設定）。 |
+| `color`、`opacity` | `FaceColor?`、`number?` | `"neutral_text"`、`1` | 色彩與不透明度（`0`–`1`）。 |
+
+### `ui.sector(props)`
+
+從圓心向外到距離 `reach` 填滿扇形切片。`from` 與 `to` 的行為與 `ui.arc` 相同。
+
+```luau
+nyaw.ui.sector(props: SectorProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `from`、`to` | `number?` | `0`、`1` | 起點與終點方向。 |
+| `reach` | `number?` | `1` | 距離圓心的距離（半徑比例，`-4` 到 `4`）。 |
+| `color`、`opacity` | `FaceColor?`、`number?` | `"neutral_text"`、`1` | 色彩與不透明度（`0`–`1`）。 |
+
+### `ui.path(props)`
+
+填滿一或多個輪廓內部的區域。座標是距離錶盤圓心的半徑比例，向右與向下為正值。繞行方向相同的輪廓在重疊處會合併，繞行方向相反的輪廓則會切出孔洞。
+
+```luau
+nyaw.ui.path(props: PathProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `contours` | `{ { number } }` | 必填 | 輪廓清單，每個寫作 `{ x1, y1, x2, y2, ... }`。單一錶盤最多可容納 20,000 個點。 |
+| `color`、`opacity` | `FaceColor?`、`number?` | `"neutral_text"`、`1` | 色彩與不透明度（`0`–`1`）。 |
+
+### `ui.pixels(props)`
+
+繪製由方形點組成的像素圖。
+
+```luau
+nyaw.ui.pixels(props: PixelsProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `rows` | `{ string }` | 必填 | 每行一個字串，其中 `#` 代表點，空格代表間隙。 |
+| `size` | `number?` | `4` | 單個點的邊長（像素）。 |
+| `turn`、`reach` | `number?` | `0`、`0` | 像素圖中心的方向與距離。 |
+| `color`、`opacity` | `FaceColor?`、`number?` | `"neutral_text"`、`1` | 色彩與不透明度（`0`–`1`）。 |
+
+### `ui.digit(props)`
+
+將單個粗體數字繪製為形狀。與文字不同，其大小可以平滑改變。
+
+```luau
+nyaw.ui.digit(props: DigitProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `digit` | `number` | 必填 | 0 到 9 的整數。 |
+| `x`、`y` | `number?` | `0`、`0` | 數字的中心（半徑比例，向右與向下為正值）。 |
+| `height` | `number?` | `0.5` | 數字的高度（半徑比例）。 |
+| `color`、`opacity` | `FaceColor?`、`number?` | `"neutral_text"`、`1` | 色彩與不透明度（`0`–`1`）。 |
+
+### `ui.label(text, props?)`
+
+將文字放置在精確的位置。文字標籤可以旋轉或沿圓彎曲。
+
+```luau
+nyaw.ui.label(text: string, props: LabelProps?) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `turn`、`reach` | `number?` | `0`、`0` | 位置的方向與距離。 |
+| `x`、`y` | `number?` | — | 以座標表示的位置（半徑比例，向右與向下為正值）。設定任一項都會覆寫 `turn` 和 `reach`。 |
+| `anchor` | `string?` | `"center"` | 文字哪一部分位於該位置上。`"start"` 使用其左緣。 |
+| `spin` | `number?` | `0` | 順時針旋轉（圈數比例）。 |
+| `bend` | `string?` | — | 使文字沿圓彎曲。`"over"` 讓字母頂端朝外，`"under"` 則朝內。 |
+| `size` | `number?` | `19` | 文字大小（像素）。 |
+| `weight` | `string?` | `"normal"` | `"normal"`、`"medium"` 或 `"bold"`。 |
+| `font` | `string?` | — | `"mono"`、`"serif"` 或 `"engraved"`（儀器刻字風格）。省略時使用介面字型。 |
+| `color`、`opacity` | `FaceColor?`、`number?` | `"neutral_text"`、`1` | 色彩與不透明度（`0`–`1`）。 |
+
+### `ui.backdrop(props)`
+
+用垂直漸層填滿整個錶盤。
+
+```luau
+nyaw.ui.backdrop(props: BackdropProps) -> Element
+```
+
+| 屬性 | 型別 | 預設值 | 說明 |
+| --- | --- | --- | --- |
+| `top`、`middle`、`bottom` | `FaceColor` | 必填 | 頂部、中間與底部的色彩。 |
+
+## 共用型別與設計權杖
+
+大小、間距與色彩使用語意權杖，會自動跟隨淺色／深色主題與個人強調色。
+
+| 權杖 | 值 |
+| --- | --- |
+| `Size` | `"sm"`（14 px）、`"md"`（19 px）、`"lg"`（24 px）、`"xl"`（32 px）、`"xxl"`（48 px） |
+| `Gap` | `"none"`（0 px）、`"xs"`（4 px）、`"sm"`（8 px）、`"md"`（12 px）、`"lg"`（16 px）、`"xl"`（24 px） |
+| `Color` | `"neutral_text"`（主要文字）、`"neutral_text_low"`（次要文字）、`"accent_text"`（強調文字）、`"accent_solid"`（實色強調填滿）、`"danger_text"`（危險警示） |
+| `Align` | `"start"`、`"center"`、`"end"` |
+| `Tone` | `"light"`、`"dark"` |
+| `ImageSource` | `"media:art"`、`"media:backdrop"`、`"media:app-icon"` |

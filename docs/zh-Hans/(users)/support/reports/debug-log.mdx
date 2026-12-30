@@ -1,0 +1,57 @@
+---
+title: 如何记录详细日志
+description: 如何以详细日志模式启动 nyaw 以排查问题。
+icon: Code
+env: [os]
+---
+
+<Answer>
+
+如果常规日志无法查明原因，将环境变量 `NYAW_LOG` 设为 `debug` 后启动 nyaw。
+
+</Answer>
+
+<Env os="windows">
+  <Steps>
+    <Step title="退出 nyaw">
+      如果 nyaw 正在运行，将其退出。
+    </Step>
+    <Step title="从 PowerShell 启动">
+      在 PowerShell 中执行以下命令。如果更改过安装位置，请调整路径。
+
+      ```powershell
+      $env:NYAW_LOG = "debug"; & "$env:LOCALAPPDATA\Programs\nyaw\nyaw.exe" --console
+      ```
+    </Step>
+    <Step title="重现问题">
+      重复导致问题的操作。nyaw 会将详细日志写入常规日志文件。
+    </Step>
+  </Steps>
+</Env>
+
+<Env os="linux">
+  <Steps>
+    <Step title="退出 nyaw">
+      如果 nyaw 正在运行，将其退出。
+    </Step>
+    <Step title="从终端启动">
+      在终端中执行以下命令。
+
+      ```bash
+      NYAW_LOG=debug nyaw
+      ```
+    </Step>
+    <Step title="重现问题">
+      重复导致问题的操作。nyaw 会将详细日志写入常规日志文件。
+    </Step>
+  </Steps>
+</Env>
+
+## 相关信息
+
+<Questions>
+
+- [日志文件在哪里？](/zh-Hans/docs/support/reports/logs)
+- [如何报告问题](/zh-Hans/docs/support/reports/report)
+
+</Questions>

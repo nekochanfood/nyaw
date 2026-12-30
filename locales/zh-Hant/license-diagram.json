@@ -1,0 +1,41 @@
+{
+  "title": "nyaw 授權條款",
+  "uses": "基於以下基礎建構",
+  "excluded": "以下項目不在 MPL、MIT 或 Apache 授權範圍內",
+  "more": "{name} 等",
+  "kind": {
+    "allowed": "允許",
+    "required": "條件",
+    "restricted": "需許可"
+  },
+  "description": {
+    "section": "{licence}（{subject}：{targets}）。{rules}",
+    "separator": "、",
+    "rule": "{kind}：{text}。"
+  },
+  "mpl": {
+    "subject": "應用程式與網站",
+    "app": "apps/nyaw 應用程式",
+    "use": "可自由使用、|修改及再散布",
+    "separate": "在獨立檔案中|新增的程式碼|可保持閉源",
+    "source": "散布 MPL 檔案|時須以相同授權提供|原始碼（含修改）"
+  },
+  "permissive": {
+    "subject": "可重複使用的基礎",
+    "use": "任選一種授權|即可自由使用、|修改及再散布",
+    "closed": "能夠整合至|閉源軟體中",
+    "notice": "散布時須保留|著作權與授權聲明"
+  },
+  "brand": {
+    "subject": "名稱與標誌",
+    "license": "品牌資產條款",
+    "name": "「nyaw」名稱",
+    "logo": "標誌",
+    "icon": "圖示",
+    "animation": "標誌動畫",
+    "official": "未修改的官方版本|可原樣再散布",
+    "refer": "可用於指稱 nyaw",
+    "modified": "散布或公開修改版前|須先替換名稱與標誌",
+    "modify": "修改標誌或圖示前|須先取得書面許可"
+  }
+}

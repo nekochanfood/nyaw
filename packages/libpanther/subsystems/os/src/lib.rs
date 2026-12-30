@@ -13,7 +13,7 @@ mod windows;
 #[cfg(windows)]
 pub use windows::{
     attach_console, config_dir, data_dir, elevated, error_dialog, high_gpu_priority, launch_path,
-    log_dir, openvr_paths_file, openxr_runtime_manifest, precise_timers, ui_language,
+    log_dir, openvr_paths_file, openxr_runtime_manifest, precise_timers, ui_language, ui_locale,
 };
 
 #[cfg(target_os = "linux")]
@@ -22,20 +22,27 @@ mod linux;
 pub use linux::{
     attach_console, config_dir, data_dir, data_search_dirs, elevated, error_dialog, file_uri_path,
     high_gpu_priority, launch_path, log_dir, openvr_paths_file, openxr_runtime_manifest,
-    precise_timers, running_appimage, ui_language,
+    precise_timers, running_appimage, ui_language, ui_locale,
 };
 
 #[cfg(not(any(windows, target_os = "linux")))]
 compile_error!("no OS backend is implemented for this target");
 
-/// ロケール名（`ja_JP.UTF-8`、`fr-FR` など）の言語部分（`ja`、`fr`。小文字）。地域と文字コードは参照しない。
-/// 言語を指さない名前（`C`、`POSIX`）や空は `None`。
+/// ロケール名（`zh_CN.UTF-8`、`zh-Hant-TW` など）を `-` 区切りの言語タグ（`zh-CN`、`zh-Hant-TW`）に正規化する。
+/// 文字エンコーディング（`.UTF-8`）と修飾子（`@...`）は落とす。`C`・`POSIX`・空は `None`。
+fn locale_tag(locale: &str) -> Option<String> {
+    let base = locale.split(['.', '@']).next()?.trim();
+    if base.is_empty() || base.eq_ignore_ascii_case("c") || base.eq_ignore_ascii_case("posix") {
+        return None;
+    }
+    Some(base.replace('_', "-"))
+}
+
+/// ロケール名の言語部分（`ja`、`fr`。小文字）。文字体系と地域は参照しない。
 fn primary_language(locale: &str) -> Option<String> {
-    let language = locale
-        .split(['_', '.', '@', '-'])
-        .next()?
-        .to_ascii_lowercase();
-    (!language.is_empty() && language != "c" && language != "posix").then_some(language)
+    let tag = locale_tag(locale)?;
+    let language = tag.split('-').next()?.to_ascii_lowercase();
+    (!language.is_empty()).then_some(language)
 }
 
 /// `path` に `contents` を書き込む（親ディレクトリーが存在しなければ作成する）。内容が同一であれば書き込まない。
@@ -409,6 +416,10 @@ mod tests {
         assert_eq!(primary_language("C"), None);
         assert_eq!(primary_language("C.UTF-8"), None);
         assert_eq!(primary_language(""), None);
+        assert_eq!(locale_tag("zh_CN.UTF-8").as_deref(), Some("zh-CN"));
+        assert_eq!(locale_tag("zh_Hant_TW").as_deref(), Some("zh-Hant-TW"));
+        assert_eq!(locale_tag("sr_RS@latin").as_deref(), Some("sr-RS"));
+        assert_eq!(locale_tag("POSIX"), None);
     }
 
     /// 置き換えは、元のファイルがあってもなくても、新しい内容だけを残す。

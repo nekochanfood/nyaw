@@ -1,0 +1,11 @@
+{
+  "title": "外掛程式",
+  "icon": "PuzzlePiece",
+  "pages": [
+    "overview",
+    "getting-started",
+    "manifest",
+    "runtime",
+    "api"
+  ]
+}

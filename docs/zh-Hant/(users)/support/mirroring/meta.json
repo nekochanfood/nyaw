@@ -1,0 +1,10 @@
+{
+  "title": "螢幕鏡像、輸入與通知",
+  "icon": "Monitor",
+  "pages": [
+    "screen",
+    "input",
+    "x11-apps",
+    "notifications"
+  ]
+}

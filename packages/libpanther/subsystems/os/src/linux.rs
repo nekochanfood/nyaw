@@ -7,13 +7,17 @@ use std::path::{Path, PathBuf};
 /// Linux の `sleep` は hrtimer によりナノ秒単位の精度を持つため、タイマーの精度は変更しない。
 pub fn precise_timers() {}
 
-/// OS の表示言語（ISO 639-1 の2文字など。`ja`、`fr`）。決まっていなければ `None`。
-/// 環境変数を glibc と同じ優先順位（`LC_ALL` > `LC_MESSAGES` > `LANG`）で参照し、最初に設定されている値を用いる。
-pub fn ui_language() -> Option<String> {
+/// OS の表示言語の言語タグ（`ja`、`zh-CN`、`zh-Hant-TW` など）。決まっていなければ `None`。
+pub fn ui_locale() -> Option<String> {
     let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
         .into_iter()
         .find_map(|key| std::env::var(key).ok().filter(|v| !v.is_empty()))?;
-    crate::primary_language(&locale)
+    crate::locale_tag(&locale)
+}
+
+/// OS の表示言語（ISO 639-1 の2文字など。`ja`、`fr`）。決まっていなければ `None`。
+pub fn ui_language() -> Option<String> {
+    crate::primary_language(&ui_locale()?)
 }
 
 /// Linux には GPU のスケジューリング優先度をプロセス単位で引き上げる汎用の API がない（Vulkan のキューの優先度は

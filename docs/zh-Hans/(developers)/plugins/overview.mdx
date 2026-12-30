@@ -1,0 +1,73 @@
+---
+title: 概览
+description: 了解插件能做什么、nyaw 如何加载插件以及应使用哪些 API。
+icon: BookOpen
+---
+
+使用 [Luau](https://luau.org/) 为 VR 面板添加自定义页面，或为手腕时钟设计表盘。
+
+<Callout type="warn" title="开发中">
+  插件 API 和行为可能会发生变化。
+</Callout>
+
+每个插件都在各自独立的沙盒 Luau 虚拟机（VM）中运行。插件定义 UI 树，nyaw 使用其原生设计系统进行渲染。
+
+<Shot
+  name="plugins-counter"
+  alt="使用 nyaw UI 渲染的 Counter 示例插件"
+  width={1024}
+  height={768}
+/>
+
+## 主要特性
+
+- **Luau 沙盒**：插件无法打开任意文件或启动外部进程。执行时间、内存和元素数量均有限制。
+- **设计系统集成**：[`nyaw.ui`](/zh-Hans/docs/plugins/api/ui) 使用语义化主题角色，颜色会自动适应浅色/深色主题和强调色。
+- **权限模型**：涉及 nyaw 状态的 API 需要在 `plugin.toml` 中声明并获得用户明确批准。
+- **热重载**：保存文件会自动重新加载插件并重绘已打开的页面。
+
+## 文件夹与包结构
+
+插件可以是单个文件夹，也可以是重命名为 `.nyawplugin` 的 ZIP 压缩包。由于暂不支持 `require`，所有代码都放在 `init.luau` 中。
+
+| 文件 | 必需 | 用途 |
+| --- | --- | --- |
+| `plugin.toml` | 必需 | ID、名称、版本、API 版本以及声明的权限 |
+| `init.luau` | 必需 | 注册页面、表盘和定时器的入口脚本 |
+| `locales/<lang>.toml` | 可选 | 用于 [`nyaw.t`](/zh-Hans/docs/plugins/api/nyaw#nyaw-t) 的翻译字符串 |
+
+<Details title="包（.nyawplugin）结构规则">
+  - `.nyawplugin` 文件扩展名不区分大小写。
+  - 包直接在内存中读取，无需解压到磁盘（`.nyawplugin` 文件本身和解压后的总大小都必须不超过 8 MiB，且条目最多 4096 个）。
+  - 将 `plugin.toml` 放在压缩包根目录或唯一的顶层文件夹内。包含 `..`、绝对路径或符号链接的压缩包会被拒绝。
+  - 开发期间使用文件夹以支持热重载，分发时使用 `.nyawplugin` 包。
+</Details>
+
+## 加载来源
+
+| 来源 | 位置 | 启用方式 |
+| --- | --- | --- |
+| **内置** | 内嵌在 nyaw 中（[在构建时选择](/zh-Hans/docs/building#bundled-plugins)） | 默认启用，除非用户在设置中将其关闭（保留命名空间 `net.chanfoo.nyaw`）。公开版本内置 `net.chanfoo.nyaw.extras.watch`（表盘）和 `net.chanfoo.nyaw.extras.theme`（颜色主题） |
+| **开发** | `--plugins=<dir>` | 无需批准即可运行（除非指向安装文件夹） |
+| **已安装** | 操作系统的插件安装文件夹 | 暂停运行，直到用户在设置中启用 |
+
+## API 一览
+
+| 命名空间 | 用途 | 权限 |
+| --- | --- | --- |
+| [`nyaw`](/zh-Hans/docs/plugins/api/nyaw) | 页面注册（`page`）、翻译（`t`）、日志（`print`） | 无 |
+| [`nyaw.ui`](/zh-Hans/docs/plugins/api/ui) | 布局、文本、图标、图像、按钮、开关、滑块、进度、表盘图形（`hand`、`arc`、`label` 等） | 无（`media:*` 需要 `media`） |
+| [`nyaw.watch`](/zh-Hans/docs/plugins/api/watch) | 自定义表盘（`face`） | 无 |
+| [`nyaw.timer`](/zh-Hans/docs/plugins/api/timer) | 延时（`after`）、重复（`every`）、取消（`cancel`） | 无 |
+| [`nyaw.json`](/zh-Hans/docs/plugins/api/json) | JSON 序列化（`encode`、`decode`） | 无 |
+| [`nyaw.media`](/zh-Hans/docs/plugins/api/media) | 播放状态（`current`）与控制 | `media` |
+| [`nyaw.http` 和 `nyaw.ws`](/zh-Hans/docs/plugins/manifest#network) | HTTP 请求与 WebSocket 连接 | `connect` 中指定的源 |
+| [`nyaw.osc`](/zh-Hans/docs/plugins/manifest#network) | 接收和发送 OSC 消息 | `[oscquery]`，发送还需 `send` |
+
+类型定义位于 [`apps/nyaw/plugins/nyaw.d.luau`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau)，示例位于 [`apps/nyaw/plugins/examples`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples)。两者均采用 MIT 许可证，可以复制并修改用于自己的插件。
+
+## 下一步
+
+- [入门指南](/zh-Hans/docs/plugins/getting-started)：创建并运行第一个插件
+- [清单与权限](/zh-Hans/docs/plugins/manifest)：`plugin.toml` 字段与批准流程
+- [运行时与限制](/zh-Hans/docs/plugins/runtime)：沙盒规则、资源配额与恢复机制

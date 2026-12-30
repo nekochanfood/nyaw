@@ -1,0 +1,95 @@
+---
+title: 使用方法
+description: 启动 VR 运行时和 nyaw，完成首次设置并打开仪表板。
+icon: Play
+env: [os, runtime, device]
+---
+
+完成首次设置后，即可在 VR 中使用仪表板、镜像屏幕和手腕时钟。启动 nyaw 前先启动 VR 运行时。
+
+<Shot name="dashboard" alt="悬浮在 VR 空间中的 nyaw 仪表板栏" width={1280} height={380} />
+
+## 入门
+
+<Steps>
+  <Step title="启动 VR 运行时">
+    <Env runtime="steamvr">
+      连接头显并启动 SteamVR。
+    </Env>
+    <Env runtime="openxr">
+      连接头显并启动 OpenXR 运行时（如 Monado 或 WiVRn）。
+    </Env>
+  </Step>
+  <Step title="启动 nyaw">
+    <Env os="windows">
+      从开始菜单打开 **nyaw**。
+    </Env>
+    <Env os="linux">
+      从应用菜单启动 **nyaw**，或在终端中运行 `nyaw`（或 `.AppImage` 文件）。
+    </Env>
+  </Step>
+  <Step title="完成首次设置">
+    首次启动时，在 VR 中使用设置向导选择惯用手、语言和仪表板样式，并尝试基本的指针手势。
+
+    {/* MEDIA-TODO image setup — 从 VR 视角展示首次选择惯用手的画面，同时拍到左右两个选项与激光光点。 */}
+  </Step>
+  <Step title="打开仪表板">
+    <Env device="touch">
+      按两次左手控制器上的 **X 按钮**。
+    </Env>
+    <Env device="index">
+      按两次左手控制器上的 **A 按钮**。
+    </Env>
+    <Env device="vive">
+      按两次左手控制器上的 **触控板**。
+    </Env>
+    <Env device="steam-frame">
+      按两次左手控制器上的 **十字键下**。
+    </Env>
+    <Env device="hand">
+      将左手手掌朝向头部，拇指与小指并拢两次。
+
+      {/* MEDIA-TODO video hand-toggle — 以本人视角将左手掌心朝向面部，拇指连续两次触碰小指，实时展示仪表板打开的过程。 */}
+    </Env>
+  </Step>
+</Steps>
+
+## 打开仪表板后
+
+使用[紧凑样式](/zh-Hans/docs/features/dashboard#compact-style)时，按钮会显示在手表周围，而不是显示在工具栏上。
+
+- 在[仪表板](/zh-Hans/docs/features/dashboard)中了解每个按钮的功能。
+- 通过[屏幕和窗口镜像](/zh-Hans/docs/features/mirroring)在 VR 中显示 PC 屏幕。
+- 在[面板](/zh-Hans/docs/features/panels)中了解如何点击、移动面板和调整面板大小。
+
+## 运行时行为与命令行选项
+
+<Env runtime="steamvr">
+  要让 nyaw 下次随 SteamVR 一起启动，见[设置自动启动](/zh-Hans/docs/support/startup/autostart)。
+</Env>
+
+<Env runtime="openxr">
+  在 WiVRn 等运行时上，当没有主 VR 应用运行时，nyaw 会自动作为独立会话启动。传入 `--openxr-overlay` 或 `--openxr-standalone` 可强制使用特定模式。
+</Env>
+
+<Details title="命令行选项">
+  | 选项 | 说明 |
+  | --- | --- |
+  | `--openvr` / `--openxr` | 显式选择特定的 VR 运行时。 |
+  | `--openxr-overlay` / `--openxr-standalone` | 强制使用 OpenXR 覆盖层或独立会话模式。 |
+  | `--update` | 检查并应用更新而不打开 UI，如有更新则自动重启。 |
+  | `--steamvr-autostart=on\|off` | 不打开 UI 即可开启或关闭随 SteamVR 自动启动。必须已运行 SteamVR。 |
+  | `<file>.nyawplugin` | 验证插件包并将其复制到安装目录。如果 nyaw 已在运行，命令在复制后退出，运行中的实例会刷新其插件列表。 |
+  | `--console` | 附加到控制台窗口以打印实时日志输出。 |
+
+  **同时安装插件和执行其他操作**
+
+  如果将 `.nyawplugin` 文件与 `--update` 或 `--steamvr-autostart` 一起传入，nyaw 会先复制包。分别检查两项操作的结果。
+
+  - 如果复制失败，nyaw 仍会继续执行更新或自动启动设置。仅凭退出码无法确认插件已安装。
+  - 如果更新失败或取消管理员身份验证，替换用的包仍会保留在磁盘上。
+
+  另请参阅[何时需要再次批准插件](/zh-Hans/docs/support/general/plugin-safety)。
+
+  仅重试更新时，不附带包路径运行 `nyaw --update`。
+</Details>

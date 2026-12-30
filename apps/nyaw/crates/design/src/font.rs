@@ -1,7 +1,9 @@
-//! フォント。Gen Interface JP（Inter + Noto Sans JP 系の欧文・和文を統合したフォント）を使用する。
+//! フォント。既定は Gen Interface JP（Inter + Noto Sans JP 系の欧文・和文を統合したフォント）を使用する。
+//! 言語ごとの優先フォントは `locales/languages.json` の `font` で指定し、[`set_locale_font`] で切り替える
+//! （同梱の Noto Sans SC / TC は `zh-Hans`・`zh-Hant` に割り当てる。OFL、`fonts/LICENSE-noto-sans-sc`・`fonts/LICENSE-noto-sans-tc`）。
 //! フォントはバイナリーに埋め込む（可変フォント、OFL。`fonts/LICENSE-gen-interface-jp`）。
-//! ウェイトは100〜800の任意の値を指定できる。オプティカルサイズ（`opsz`）と句読点の幅（`PNWD`）はフォントの既定値
-//! （14と83）のままにし、配布元が「Normal」と呼ぶ本文向けの字形で表示する。
+//! ウェイトは100〜800の任意の値を指定できる（Noto Sans SC / TC は100〜900）。オプティカルサイズ（`opsz`）と句読点の幅（`PNWD`）は
+//! Gen Interface JP のフォントの既定値（14と83）のままにし、配布元が「Normal」と呼ぶ本文向けの字形で表示する。
 //! `fonts/` の静的フォント（`GenInterfaceJP-Regular.ttf` など）は `apps/web` の画像の生成に使うもので、アプリには埋め込まない。
 //! 数字を桁揃えで表示する計測表示には等幅の 0xProto（OFL。`fonts/LICENSE-0xproto`）の Regular のみを使用する。
 //! 装飾用フォント（時計の文字盤等）は [`serif`]（Vercel の Geist Serif）、[`segment`]（DSEG7 Classic）、[`engraved`]（Michroma）。いずれも OFL で、
@@ -15,6 +17,8 @@ use gpui::{
 };
 
 pub const FAMILY: &str = "Gen Interface JP Variable";
+pub const SC_FAMILY: &str = "Noto Sans SC";
+pub const TC_FAMILY: &str = "Noto Sans TC";
 pub const MONO_FAMILY: &str = "0xProto";
 pub const SERIF_FAMILY: &str = "Geist Serif";
 pub const SEGMENT_FAMILY: &str = "DSEG7 Classic";
@@ -30,6 +34,8 @@ pub fn install(cx: &mut App) {
     cx.text_system()
         .add_fonts(vec![
             Cow::Borrowed(include_bytes!("../fonts/GenInterfaceJP-Variable.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/NotoSansSC-Variable.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/NotoSansTC-Variable.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/0xProto-Regular.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/GeistSerif-Regular.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/DSEG7Classic-Bold.ttf").as_slice()),
@@ -85,6 +91,22 @@ thread_local! {
     /// 画面の本文フォントとして、プラグインが提供したフォントを使うときのファミリー名（[`set_family`]）。`None` なら [`FAMILY`]。
     /// GPUI のアプリはスレッドごとに1つのため、スレッドごとに保持する（並列テストのアプリ同士で混ざらない）。
     static UI_FAMILY: std::cell::RefCell<Option<SharedString>> = const { std::cell::RefCell::new(None) };
+    /// 表示言語に合わせて優先するフォントのファミリー名（[`set_locale_font`]。`languages.json` の `font`）。
+    static LOCALE_FONT_FAMILY: std::cell::RefCell<Option<&'static str>> = const { std::cell::RefCell::new(None) };
+}
+
+/// 表示言語の優先フォント（`languages.json` の `font`、無い言語なら `None`）を設定する。`ui::sync_panel` が表示言語とともに呼ぶ。
+/// 優先フォントを指定した言語では本文フォントをそのフォントにし、共通字が既定フォントの別地域字形で描かれるのを防ぐ。
+pub fn set_locale_font(family: Option<&'static str>, cx: &mut App) -> bool {
+    let changed = LOCALE_FONT_FAMILY.with_borrow_mut(|now| {
+        let changed = *now != family;
+        *now = family;
+        changed
+    });
+    if changed {
+        cx.refresh_windows();
+    }
+    changed
 }
 
 /// 画面の本文フォントを、プラグインが提供したフォント（[`App::text_system`] に登録済みのもの）に設定する（`None` で既定フォントに
@@ -101,12 +123,29 @@ pub fn set_family(family: Option<SharedString>, cx: &mut App) -> bool {
     changed
 }
 
-/// 既定フォント（プラグインのフォントを選択していれば、そのフォント。無い文字は [`FAMILY`] で描画する）。
+/// 既定フォント（言語の優先フォントまたはプラグインのフォントを選択していればそのフォント。無い文字は既定フォントで描画する）。
 pub fn font() -> Font {
-    let chosen = UI_FAMILY.with_borrow(Clone::clone);
-    let (family, fallbacks) = match chosen {
-        Some(family) => (family, Some(FontFallbacks::from_fonts(vec![FAMILY.into()]))),
-        None => (FAMILY.into(), None),
+    font_for(
+        UI_FAMILY.with_borrow(Clone::clone),
+        LOCALE_FONT_FAMILY.with_borrow(|f| *f),
+    )
+}
+
+fn font_for(chosen: Option<SharedString>, locale_font: Option<&'static str>) -> Font {
+    let (family, fallbacks) = match (chosen, locale_font) {
+        (Some(family), Some(locale_font)) => (
+            family,
+            Some(FontFallbacks::from_fonts(vec![
+                locale_font.into(),
+                FAMILY.into(),
+            ])),
+        ),
+        (Some(family), None) => (family, Some(FontFallbacks::from_fonts(vec![FAMILY.into()]))),
+        (None, Some(locale_font)) => (
+            locale_font.into(),
+            Some(FontFallbacks::from_fonts(vec![FAMILY.into()])),
+        ),
+        (None, None) => (FAMILY.into(), None),
     };
     Font {
         family,
@@ -118,11 +157,16 @@ pub fn font() -> Font {
     }
 }
 
-/// 既定フォントへフォールバックするフォント（未収録のグリフは既定フォントで描画する。Windows はシステムフォントからのみフォールバック可能）。
+/// 既定フォントへフォールバックするフォント（未収録のグリフは言語の優先フォント・既定フォントの順で描画する）。
 fn with_fallback(family: &'static str, weight: FontWeight) -> Font {
+    let locale_font = LOCALE_FONT_FAMILY.with_borrow(|f| *f);
+    let list = match locale_font {
+        Some(locale_font) => vec![locale_font.into(), FAMILY.into()],
+        None => vec![FAMILY.into()],
+    };
     Font {
         family: family.into(),
-        fallbacks: Some(FontFallbacks::from_fonts(vec![FAMILY.into()])),
+        fallbacks: Some(FontFallbacks::from_fonts(list)),
         features: FontFeatures::default(),
         variations: FontVariations::default(),
         weight,
@@ -148,4 +192,68 @@ pub fn segment() -> Font {
 /// 計器や機器のラベルのような、横に広い角丸フォント（Michroma。OFL、`fonts/LICENSE-michroma`）。欧文と数字のみ。
 pub fn engraved() -> Font {
     with_fallback(ENGRAVED_FAMILY, FontWeight::NORMAL)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn locale_font_overrides_body_and_fallback_order() {
+        let plain = font_for(None, None);
+        assert_eq!(plain.family, FAMILY);
+        assert!(plain.fallbacks.is_none());
+
+        let sc = font_for(None, Some(SC_FAMILY));
+        assert_eq!(sc.family, SC_FAMILY);
+
+        let plugin = font_for(Some("Plugin Font".into()), Some(TC_FAMILY));
+        assert_eq!(plugin.family, "Plugin Font");
+        assert_eq!(
+            plugin.fallbacks.as_ref().unwrap().fallback_list(),
+            &[TC_FAMILY.to_owned(), FAMILY.to_owned()]
+        );
+
+        LOCALE_FONT_FAMILY.with_borrow_mut(|f| *f = Some(SC_FAMILY));
+        assert_eq!(
+            mono().fallbacks.as_ref().unwrap().fallback_list(),
+            &[SC_FAMILY.to_owned(), FAMILY.to_owned()]
+        );
+        LOCALE_FONT_FAMILY.with_borrow_mut(|f| *f = None);
+    }
+
+    #[test]
+    fn embedded_noto_fonts_have_expected_family_and_script_glyphs() {
+        for (bytes, family, samples) in [
+            (
+                include_bytes!("../fonts/NotoSansSC-Variable.ttf").as_slice(),
+                SC_FAMILY,
+                ['设', '网', '软'],
+            ),
+            (
+                include_bytes!("../fonts/NotoSansTC-Variable.ttf").as_slice(),
+                TC_FAMILY,
+                ['設', '網', '軟'],
+            ),
+        ] {
+            let face = ttf_parser::Face::parse(bytes, 0).expect("embedded font is valid");
+            let typographic_family = face
+                .names()
+                .into_iter()
+                .find(|name| name.name_id == 16)
+                .and_then(|name| name.to_string())
+                .expect("typographic family name present");
+            assert_eq!(typographic_family, family);
+            for ch in samples {
+                assert!(face.glyph_index(ch).is_some(), "{family} missing {ch}");
+            }
+        }
+        // 通常の本文フォントに簡体字専用のグリフがないことを確認し、優先フォントで補う根拠を固定する。
+        let jp = ttf_parser::Face::parse(
+            include_bytes!("../fonts/GenInterfaceJP-Variable.ttf").as_slice(),
+            0,
+        )
+        .unwrap();
+        assert!(jp.glyph_index('设').is_none());
+    }
 }

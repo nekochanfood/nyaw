@@ -1,0 +1,10 @@
+{
+  "title": "启动与自动启动",
+  "icon": "Play",
+  "pages": [
+    "runtime-not-found",
+    "black-background",
+    "autostart",
+    "autostart-not-working"
+  ]
+}

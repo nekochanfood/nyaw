@@ -106,11 +106,24 @@ describe("ドキュメントの本文", () => {
     }
   });
 
-  it("日本語の文の途中で改行しない", () => {
-    // 改行は表示では半角スペースになるので、日本語の文字どうしの間に空きができる
-    const japanese = String.raw`[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]`;
-    for (const { file, text } of pages("ja")) {
-      expect(text, file).not.toMatch(new RegExp(`${japanese}\n[ \t]*${japanese}`));
+  it("日本語・中国語の文の途中で改行しない", () => {
+    // 改行は表示では半角スペースになるので、日本語・中国語の文字どうしの間に空きができる
+    const cjk = String.raw`[\u3000-\u30ff\u3400-\u9fff\uff00-\uffef]`;
+    for (const locale of ["ja", "zh-Hans", "zh-Hant"])
+      for (const { file, text } of pages(locale)) {
+        expect(text, file).not.toMatch(new RegExp(`${cjk}\n[ \t]*${cjk}`));
+      }
+  });
+
+  it("中国語の文書では漢字と半角英数字の間に半角スペースを入れる", () => {
+    const han = String.raw`[\u3400-\u9fff]`;
+    const touching = new RegExp(`(${han}[A-Za-z0-9]|[A-Za-z0-9]${han})`);
+    for (const locale of ["zh-Hans", "zh-Hant"]) {
+      for (const { file, text } of pages(locale)) {
+        for (const line of prose(text).map((l) => l.replace(/\{[^}]+\}/g, "n"))) {
+          expect(touching.test(line), `${file}: ${line}`).toBe(false);
+        }
+      }
     }
   });
 

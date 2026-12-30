@@ -1,0 +1,23 @@
+---
+title: 无法从启动器打开仅支持 X11 的应用
+description: 在 Linux 上无法从启动器启动仅支持 X11 的应用时的处理方法。
+icon: AppWindow
+target:
+  os: linux
+---
+
+<Answer>
+
+nyaw 需要 `xwayland-satellite` 才能启动仅支持 X11 的应用。
+
+使用发行版的包管理器安装 `xwayland-satellite`。重新启动 nyaw，然后从启动器打开该应用。
+
+</Answer>
+
+## 相关信息
+
+<Questions>
+
+- [仪表板](/zh-Hans/docs/features/dashboard)
+
+</Questions>
