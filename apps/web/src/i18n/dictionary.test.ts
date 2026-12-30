@@ -65,6 +65,7 @@ const settingsPaths = [
   ["settings.category.general", "settings.category.about", "update.channel"],
   ["settings.category.general", "settings.category.plugins"],
   ["settings.category.general", "settings.category.agent"],
+  ["settings.category.general", "settings.category.reset"],
   ["settings.category.general", "settings.general.auto_launch"],
   ["settings.category.appearance", "settings.category.watch", "settings.watch.gaze_angle"],
   ["settings.category.appearance", "settings.category.watch", "settings.watch.hour_format"],
