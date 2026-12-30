@@ -6,7 +6,6 @@
 
 mod bubbles;
 mod intro;
-mod wipe;
 
 use std::{cell::Cell, rc::Rc};
 
@@ -131,7 +130,6 @@ pub struct SetupWizard {
     /// 最初の画面のイントロ。
     intro: Intro,
     /// 画面のテーマの、ブランド化されたテーマの割合（1で全部）。最初の画面から始めるので、はじめから1。
-    /// 最初の画面では、これにイントロの進み（[`Stage::brand`]）を掛ける。
     brand: Transition,
     /// ロゴの配置位置の中心から、画面の中央までの下向きの距離（直前の描画で測った値）。
     logo_drop: Rc<Cell<f32>>,
@@ -371,7 +369,7 @@ fn page(
             let welcome = components::wizard_welcome_revealing(
                 &theme,
                 "setup",
-                hero(logo.clone(), logo_drop.clone(), stage.settle, stage.brand),
+                hero(logo.clone(), logo_drop.clone(), stage.settle),
                 i18n::t(cx, "setup.welcome_title"),
                 i18n::t(cx, "setup.welcome_description"),
                 Some(others),
@@ -383,28 +381,14 @@ fn page(
                         .max(logo_drop.get() * (1.0 - stage.settle)),
                 },
             );
-            // 背景色は、通常のテーマのカードの色から、中央から広がる円でブランドの色へ塗り替わる。円はブランドの色の側にだけ見せる
-            let (from, to) = (Theme::current(cx).card, theme.background);
             div()
                 .relative()
                 .size_full()
-                .child(wipe::Wipe {
-                    from,
-                    to,
-                    progress: stage.brand,
-                    veil: false,
-                })
                 .child(bubbles::Bubbles {
                     color: theme.neutral_border,
                     start: stage.bubbles,
                     interactive: !stage.hidden,
                     logo,
-                })
-                .child(wipe::Wipe {
-                    from,
-                    to,
-                    progress: stage.brand,
-                    veil: true,
                 })
                 // 下の帯（電源、言語の選択、「次へ」）の後ろは、円と色が紛れるので、パネルの背景色へフェードして円を弱める
                 .child(
@@ -414,12 +398,10 @@ fn page(
                         .left_0()
                         .w_full()
                         .h(px(WIZARD_MARGIN * 2.0 + components::BUTTON_HEIGHT))
-                        // 塗り替えが四隅に届くころに現れる（地が塗り替わる前に、ブランドの色の帯が見えないように）
-                        .opacity(((stage.brand - 0.9) * 10.0).clamp(0.0, 1.0))
                         .bg(linear_gradient(
                             0.0,
-                            linear_color_stop(rgba(to), 0.0),
-                            linear_color_stop(rgba(to & !0xff), 1.0),
+                            linear_color_stop(rgba(theme.background), 0.0),
+                            linear_color_stop(rgba(theme.background & !0xff), 1.0),
                         )),
                 )
                 .child(welcome)
@@ -628,7 +610,7 @@ fn page(
 /// 中央に出し、1で配置位置に収める。配置位置は変えずに描画位置だけをずらすので、中央までの距離は配置位置を計測して
 /// `drop` に保持する（次の描画で使う。イントロの間は背景の円が再描画し続け、最初のフレームのロゴは空なので、1回目の
 /// ずれがなくても見えない）。
-fn hero(logo: design::IntroWatch, drop: Rc<Cell<f32>>, settle: f32, brand: f32) -> Div {
+fn hero(logo: design::IntroWatch, drop: Rc<Cell<f32>>, settle: f32) -> Div {
     let offset = drop.get() * (1.0 - settle);
     let measure = canvas(
         move |bounds, window, _| {
@@ -645,7 +627,6 @@ fn hero(logo: design::IntroWatch, drop: Rc<Cell<f32>>, settle: f32, brand: f32) 
         div().relative().top(px(offset)).child(
             design::intro_logo("setup-logo")
                 .height(px(LOGO_HEIGHT))
-                .wipe(brand)
                 .watch(logo),
         ),
     )
@@ -715,11 +696,8 @@ impl SetupWizard {
         let (brand, fading) = self.brand.at(now);
         let mode = design::Scheme::current(cx).mode;
         let stage = self.intro.stage(now, animated);
-        // 最初の画面では、ブランド化されたテーマへ、背景の丸と一緒に移る
         let theme = Theme::current(cx).blend(Theme::branded(mode), brand);
-        // 背景色は、ブランド化されたテーマのまま、円が広がって塗り替わる（`wipe::Wipe`）
-        let blending = branded && stage.brand < 1.0 && animated;
-        let changing = fading || stage.moving || blending;
+        let changing = fading || stage.moving;
         if changing {
             drive::keep_drawing(window, cx);
         }

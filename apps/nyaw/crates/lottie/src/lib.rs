@@ -214,14 +214,6 @@ impl Animation {
     }
 }
 
-/// 描いた画像の色だけを指定した灰色にする（透け方はそのまま）。
-pub fn tint_gray(pixmap: &mut Pixmap, gray: u8) {
-    for pixel in pixmap.data_mut().as_chunks_mut::<4>().0 {
-        let value = (u16::from(gray) * u16::from(pixel[3]) + 127) / 255;
-        pixel[..3].fill(value as u8);
-    }
-}
-
 /// 描いた画像のピクセルを、GPUI の画像の並び（乗算していない BGRA）にする。
 /// 全ピクセルを処理するので、開発ビルドでも最適化するこのクレートに置く。
 pub fn bgra(pixmap: &Pixmap) -> Vec<u8> {
