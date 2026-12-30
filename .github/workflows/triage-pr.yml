@@ -4,7 +4,7 @@ name: Triage PR
 # このワークフローは PR 側の内容で実行されるため、権限を与えず、ラベルも操作しない
 on:
   pull_request:
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, edited]
 
 permissions: {}
 

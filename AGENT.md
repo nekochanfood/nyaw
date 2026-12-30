@@ -60,7 +60,7 @@
 - **`main` への push による `release.yml`**: `apps/nyaw/`・`assets/`・`release.yml` の変更だけで実行する。Markdown の扱いは変更の判定と同じで、規則は `release.yml` の `paths` にも書く。
 - **Windows の配布物**: 配布物の構成や依存に関わる PR は `windows.yml` が、公開用のビルドは `release.yml` がインストーラーを作成し、`apps/nyaw/installer/smoke.ps1` で導入と起動を確認する。同梱する変換エンジン（mozc）は、`.github/workflows/mozc.yml` がソースからビルドする。数十分かかるため、結果をキャッシュし、`packages/libpanther/subsystems/ime/mozc/` を変えたときだけビルドし直す。
 - **公開の条件**: `release.yml` は、公開する内容で `ci.yml` のテストが成功した場合に限り公開する。リリースの PR では、そのブランチの `release.yml` の実行が配布物のビルドと並行してテストし、マージ後は同じ内容であれば成果物とともに結果を使う。そのため、リリースの PR とそのマージでは `ci.yml`・`linux.yml`・`windows.yml` を省く。失敗した場合は、原因を直すか失敗したジョブを再実行する。
-- **リリース**: バージョン（CalVer）、タグ、GitHub Releases はアプリ専用とする（アプリの更新確認が参照する）。ウェブサイトだけの PR は `skip-changelog` ラベル（トリアージが付ける）で、リリースノートから除外する（`.github/release.yml`）。
+- **リリース**: バージョン（CalVer）、タグ、GitHub Releases はアプリ専用とする（アプリの更新確認が参照する）。クライアント配布物に影響しない PR や内部変更の PR は `skip-changelog` ラベル（トリアージが自動付与）および Dependabot 除外でリリースノートから除き、種別ラベルでカテゴリ分けする（`.github/release.yml`）。
 - **ビルド番号**: アプリのビルド番号はリポジトリ全体のコミット数のため、他のパッケージのコミットでも増える（大小比較には影響しない）。
 
 ## トリアージ
@@ -69,13 +69,14 @@
 
 | ラベル | 付け方 |
 |---|---|
-| `scope: nyaw` / `scope: panther` / `scope: web` | PR は変更したファイルの場所で判定する（`assets/`・`locales/` は `nyaw` と `web` の両方、`packages/libpanther/` は `panther`）。Issue はテンプレートの「Target / 対象」のチェックで判定する。 |
+| `scope: nyaw` / `scope: panther` / `scope: web` | PR は変更したファイルの場所で判定する（`locales/*/*.toml` は `nyaw`、`locales/*/*.json`・`docs/` は `web`、`assets/`・`locales/languages.json` は両方、`packages/libpanther/` は `panther`）。Issue はテンプレートの「Target / 対象」のチェックで判定する。 |
 | `scope: repo` | PR がどのアプリ・基盤のファイルも変えない場合（CI、ルートの文書など）。 |
 | `size: XS`・`S`・`M`・`L`・`XL` | PR の変更行数が 10 未満・50 未満・250 未満・1000 未満・それ以上。ロックファイル、生成物、`vendor/` は数えない。Issue の規模は機械的に決められないため、手で付ける。 |
-| `skip-changelog` | ウェブサイトのファイルを変え、アプリ・基盤のファイルを変えない PR。 |
+| `breaking`・`enhancement`・`bug`・`perf` | PR の Conventional Commits タイトル（`!`・`feat`・`fix`・`perf`）から自動付与し、リリースノートのカテゴリ分けに使う。 |
+| `skip-changelog` | 本番クライアント配布物（`apps/nyaw/`・`packages/libpanther/` のテスト・開発専用・Markdown を除く、`assets/`、`locales/*/*.toml`、`locales/languages.json`）に影響しない PR、またはタイトルが `feat`・`fix`・`perf`・`revert`（および `!` 破壊的変更）以外、あるいは `(web)`・`(docs)`・`(ci)` 等のクライアント外スコープの PR。手動で `include-changelog` を付けた PR では自動付与を打ち消す。 |
 | `needs-triage` | 「Target / 対象」が選ばれていない Issue。対象を選ぶか `scope:` のラベルを付ける。 |
 
-PR の `scope:`・`size:`・`skip-changelog` は、更新のたびに判定し直す（手で変えても戻る）。パッケージを増やしたら規則とテンプレートに足す。
+PR の `scope:`・`size:`・`skip-changelog`・`breaking`・`enhancement`・`bug`・`perf` は、更新（push・タイトル編集）のたびに判定し直す（手で変えても戻る）。パッケージを増やしたら規則とテンプレートに足す。
 
 ## 規約
 
