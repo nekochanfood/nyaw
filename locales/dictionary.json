@@ -42,7 +42,7 @@
     "zh-Hant": { "use": "自動", "partOfSpeech": "Adverb" }
   },
   {
-    "note": "セットアップやチュートリアルで前の手順に戻る",
+    "note": "セットアップやチュートリアル、メニューなどで前の手順や画面に戻る",
     "en": { "use": "Back", "partOfSpeech": "Adverb" },
     "ja": { "use": "戻る", "partOfSpeech": "Verb" },
     "zh-Hans": { "use": "返回", "partOfSpeech": "Verb" },

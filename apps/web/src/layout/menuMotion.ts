@@ -96,7 +96,7 @@ export function menuMotion(
   const right = at === "top-right";
   const panel = popup.querySelector<HTMLElement>("[data-menu-panel]")!;
   const content = panel.querySelector<HTMLElement>("[data-menu-content]")!;
-  const items = [...panel.querySelectorAll<HTMLElement>("[data-menu-item]")];
+  const currentItems = () => [...panel.querySelectorAll<HTMLElement>("[data-menu-item]")];
   // 閉じた状態のボタンアイコン画像（ハンバーガー）。面の中心にあり、開くとすぐ消え、縮む間に現れて戻る
   const icon = panel.querySelector<HTMLElement>("[data-menu-icon]")!;
   // 背後の画面全体のベール。メニューが出ている間、背後を暗くしてメニューに目を向けさせる
@@ -292,7 +292,7 @@ export function menuMotion(
     state.w = state.h = state.travel = to;
     state.push = 1;
     state.heal = to;
-    for (const item of items) {
+    for (const item of currentItems()) {
       item.style.opacity = String(to);
       item.style.filter = to ? "" : hidden;
     }
@@ -351,6 +351,7 @@ export function menuMotion(
     iconAnim = open
       ? animate(icon, { opacity: 0, duration: 120, ease: "out(2)" })
       : animate(icon, { opacity: [0, 1], duration: 160, delay: ICON_DELAY, ease: "out(2)" });
+    const items = currentItems();
     itemAnim = animate(items, {
       opacity: to,
       ...(open && blur && { filter: "blur(0px)" }),
@@ -389,7 +390,7 @@ export function menuMotion(
   };
 
   // 開く前の状態（ボタンと同じ円。コンテンツは見えない）
-  for (const item of items) {
+  for (const item of currentItems()) {
     item.style.opacity = "0";
     item.style.filter = hidden;
   }

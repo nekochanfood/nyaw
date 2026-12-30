@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { gotoStill, waitForShown, watchErrors } from "./helpers";
+import { fixFrameTime, gotoStill, waitForShown, watchErrors } from "./helpers";
 
 test("メニューで言語を替え、cookie に残し、メニューは開いたままにする", async ({
   page,
@@ -9,6 +9,7 @@ test("メニューで言語を替え、cookie に残し、メニューは開い�
   await gotoStill(page, "/en/about?ref=release%2Fnotes&source=docs#details");
   await page.getByRole("button", { name: "Open menu" }).click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Change language" }).click();
   const japanese = dialog.getByRole("button", { name: "日本語" });
   await japanese.click();
   await expect(page).toHaveURL(/\/ja\/about\?ref=release%2Fnotes&source=docs#details$/);
@@ -17,6 +18,157 @@ test("メニューで言語を替え、cookie に残し、メニューは開い�
   await expect(japanese).toHaveAttribute("aria-pressed", "true");
   const cookie = (await context.cookies()).find((c) => c.name === "locale");
   expect(cookie?.value).toBe("ja");
+});
+
+test("ネストしたメニューは同じパネルに留まり、一覧の先頭の「戻る」で親の一覧に戻る", async ({
+  page,
+}) => {
+  await gotoStill(page, "/en");
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const dialog = page.getByRole("dialog");
+  const panel = page.locator("[data-menu-panel]");
+  await panel.evaluate((el) => {
+    (window as unknown as { menuPanel: Element }).menuPanel = el;
+  });
+  await expect(dialog.getByRole("link", { name: "Home" })).toHaveCSS("opacity", "1");
+
+  await dialog.getByRole("button", { name: "Change language" }).click();
+  const back = dialog.getByRole("button", { name: "Back", exact: true });
+  await expect(back).toBeVisible();
+  await expect(back.locator("svg")).toHaveCount(1);
+  await expect(dialog.getByRole("link", { name: "Home" })).toHaveCount(0);
+  await expect(panel).toHaveCount(1);
+  expect(
+    await page.evaluate(
+      () =>
+        document.querySelector("[data-menu-panel]") ===
+        (window as unknown as { menuPanel: Element }).menuPanel,
+    ),
+  ).toBe(true);
+
+  const tops = await dialog
+    .locator("[data-menu-screen] button")
+    .evaluateAll((els) => els.map((el) => el.getBoundingClientRect().top));
+  expect(tops[0]).toBe(Math.min(...tops));
+
+  await back.click();
+  await expect(dialog.getByRole("link", { name: "Home" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
+
+  await dialog.getByRole("button", { name: "Change language" }).click();
+  await dialog.getByRole("button", { name: "日本語" }).click();
+  await dialog.getByRole("button", { name: "戻る", exact: true }).click();
+  await expect(dialog.getByRole("link", { name: "ホーム" })).toHaveCSS("opacity", "1");
+
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "メニューを開く" }).click();
+  await expect(dialog.getByRole("link", { name: "ホーム" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "戻る", exact: true })).toHaveCount(0);
+});
+
+test("動きがあるとき、ネストしたメニューは面を開いたまま横にスライドする", async ({ page }) => {
+  await page.goto("/en/about", { waitUntil: "domcontentloaded" });
+  await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("link", { name: "About" })).toHaveCSS("opacity", "1");
+  await expect(page.locator("[data-menu-panel]")).toHaveCSS("overflow-y", "auto");
+
+  await fixFrameTime(page, 16);
+  await page.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>("[data-menu-panel]")!;
+    const stack = panel.querySelector<HTMLElement>("[data-menu-stack]")!;
+    const log = {
+      xs: [] as number[],
+      width: stack.clientWidth,
+      panel,
+    };
+    Object.assign(window, { slideLog: log });
+    const record = () => {
+      const screen = stack.querySelector<HTMLElement>('[data-menu-screen="language"]');
+      if (!screen) return;
+      const transform = screen.style.transform;
+      const x = transform ? new DOMMatrixReadOnly(transform).m41 : 0;
+      log.xs.push(x);
+    };
+    record();
+    new MutationObserver(record).observe(stack, {
+      subtree: true,
+      attributes: true,
+      attributeFilter: ["style"],
+    });
+  });
+  await dialog.getByRole("button", { name: "Change language" }).click();
+  await expect(dialog.getByRole("button", { name: "Back", exact: true })).toBeVisible();
+  await expect
+    .poll(() => page.locator('[data-menu-screen="language"]').evaluate((el) => el.style.transform))
+    .toBe("");
+  const result = await page.evaluate(() => {
+    const log = (window as unknown as { slideLog: { xs: number[]; width: number; panel: Element } })
+      .slideLog;
+    return {
+      xs: log.xs,
+      width: log.width,
+      samePanel: document.querySelector("[data-menu-panel]") === log.panel,
+    };
+  });
+  expect(result.samePanel).toBe(true);
+  expect(result.xs[0]).toBeGreaterThan(result.width * 0.8);
+  expect(result.xs.some((x) => x > 0 && x < result.width * 0.8)).toBe(true);
+});
+
+test("ネストした一覧からメニューの外を押して閉じるとき、画面を入れ替えず中身も消える", async ({
+  page,
+}) => {
+  await page.goto("/en/about", { waitUntil: "domcontentloaded" });
+  await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
+  await page.getByRole("button", { name: "Open menu" }).click();
+  const dialog = page.getByRole("dialog");
+  await expect(page.locator("[data-menu-panel]")).toHaveCSS("overflow-y", "auto");
+  await dialog.getByRole("button", { name: "Change language" }).click();
+  await expect(dialog.getByRole("button", { name: "Back", exact: true })).toBeVisible();
+  await expect
+    .poll(() => page.locator('[data-menu-screen="language"]').evaluate((el) => el.style.transform))
+    .toBe("");
+
+  await page.evaluate(() => {
+    const panel = document.querySelector<HTMLElement>("[data-menu-panel]")!;
+    const stack = panel.querySelector<HTMLElement>("[data-menu-stack]")!;
+    const log = { screens: new Set<string>(), maxHeightShift: 0, height: stack.offsetHeight };
+    Object.assign(window, { closeLog: log });
+    const record = () => {
+      if (!stack.isConnected) return;
+      for (const el of panel.querySelectorAll("[data-menu-screen]")) {
+        log.screens.add(el.getAttribute("data-menu-screen")!);
+      }
+      log.maxHeightShift = Math.max(
+        log.maxHeightShift,
+        Math.abs(stack.getBoundingClientRect().height - log.height),
+      );
+    };
+    new MutationObserver(record).observe(panel, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+    });
+  });
+  const box = (await page.locator("[data-menu-panel]").boundingBox())!;
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height + 50);
+  await expect(dialog.getByRole("button", { name: "日本語" })).toHaveCSS("opacity", "0");
+  await expect(dialog).toHaveCount(0);
+  const seen = await page.evaluate(() => {
+    const log = (
+      window as unknown as { closeLog: { screens: Set<string>; maxHeightShift: number } }
+    ).closeLog;
+    return { screens: [...log.screens], maxHeightShift: log.maxHeightShift };
+  });
+  expect(seen.screens).toEqual(["language"]);
+  expect(seen.maxHeightShift).toBeLessThan(1);
+
+  await page.getByRole("button", { name: "Open menu" }).click();
+  await expect(dialog.getByRole("link", { name: "Home" })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
 });
 
 test("狭い画面のメニューからページへ移り、メニューは閉じる", async ({ page, isMobile }) => {
@@ -174,6 +326,10 @@ for (const duringExit of [false, true]) {
       if (duringExit) await expect(bubbles).toHaveAttribute("data-bubbles-out", "");
       else await expect(bottom).toHaveCSS("opacity", "0");
       await page.getByRole("button", { name: "Open menu" }).dispatchEvent("click");
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: "Change language" })
+        .dispatchEvent("click");
       await page.getByRole("dialog").getByRole("button", { name: "日本語" }).dispatchEvent("click");
       await expect(page).toHaveURL(/\/ja$/);
     } finally {
@@ -269,8 +425,10 @@ test("動きがあるときに言語を替えても、メニューのリンク�
   await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
   await page.getByRole("button", { name: "Open menu" }).click();
   const dialog = page.getByRole("dialog");
+  await dialog.getByRole("button", { name: "Change language" }).click();
   await dialog.getByRole("button", { name: "日本語" }).click();
   await expect(page).toHaveURL(/\/ja$/);
+  await dialog.getByRole("button", { name: "戻る", exact: true }).click();
   await expect(dialog.getByRole("link", { name: "概要" })).toHaveCSS("opacity", "1");
 });
 

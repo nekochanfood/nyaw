@@ -1,32 +1,133 @@
+import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
+import { CaretRight } from "@phosphor-icons/react/dist/csr/CaretRight";
+import { Check } from "@phosphor-icons/react/dist/csr/Check";
 import { GithubLogo } from "@phosphor-icons/react/dist/csr/GithubLogo";
 import { List } from "@phosphor-icons/react/dist/csr/List";
+import { Translate } from "@phosphor-icons/react/dist/csr/Translate";
 import { Link } from "@tanstack/react-router";
+import { useState } from "react";
 
 import { locales, nativeNames } from "@/i18n/config";
 import { useLocale, useT } from "@/i18n/index";
 import { CornerMenu } from "@/layout/CornerMenu";
 import { useChangeLocale } from "@/layout/LanguageMenu";
+import { type MenuScreen, MenuStack } from "@/layout/MenuStack";
 import { REPO_URL } from "@/links";
-import { buttonClass } from "@/ui/variants";
+import { buttonClass, cx } from "@/ui/variants";
 import { useNavItems } from "@/layout/nav";
 
 /**
  * サイト全体のメニュー。左上のボタンが広がって面になり（CornerMenu）、ホーム、ページの一覧、GitHub、言語が入る。
- * 開閉の状態はヘッダーが持つ
+ * 言語の変更は面を開いたまま中のスライドで表示するネストした一覧（MenuStack）に入れる。開閉の状態はヘッダーが持つ
  */
 export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: boolean) => void }) {
   const t = useT("nav");
   const locale = useLocale();
   const changeLocale = useChangeLocale();
   const items = useNavItems();
-  const close = () => setOpen(false);
+  const [stack, setStack] = useState<string[]>(["root"]);
+  const handleOpenChange = (next: boolean) => {
+    // 閉じる間は今の画面のまま縮め、次に開くときにルートの一覧へ戻す（閉じる動きとスライドを重ねない）
+    if (next) setStack((s) => (s.length === 1 ? s : ["root"]));
+    setOpen(next);
+  };
+  const close = () => handleOpenChange(false);
+  const push = (id: string) => setStack((s) => [...s, id]);
+  const back = () => setStack((s) => (s.length > 1 ? s.slice(0, -1) : s));
   const rowClass =
     "flex items-center gap-3 rounded-xl px-3 py-2.5 text-lg font-semibold transition-colors hover:bg-[#303030]";
+  const screens: MenuScreen[] = stack.map((id) =>
+    id === "language"
+      ? {
+          id,
+          content: (
+            <div className="flex flex-col px-2 pt-2">
+              <button
+                type="button"
+                data-menu-item
+                onClick={back}
+                className={cx(rowClass, "w-full cursor-pointer text-left")}
+              >
+                <ArrowLeft size={22} />
+                {t("back")}
+              </button>
+              {locales.map((l) => (
+                <button
+                  key={l}
+                  type="button"
+                  data-menu-item
+                  lang={l}
+                  aria-pressed={l === locale}
+                  onClick={() => changeLocale(l)}
+                  className={cx(
+                    rowClass,
+                    "w-full cursor-pointer text-left",
+                    l === locale && "bg-neutral-text/8",
+                  )}
+                >
+                  {nativeNames[l]}
+                  <span className="ml-auto flex w-5 justify-end" aria-hidden>
+                    {l === locale && <Check size={20} weight="bold" />}
+                  </span>
+                </button>
+              ))}
+            </div>
+          ),
+        }
+      : {
+          id: "root",
+          content: (
+            <nav className="flex flex-col px-2 pt-2">
+              <Link
+                data-menu-item
+                to="/$locale"
+                params={{ locale }}
+                onClick={close}
+                className={rowClass}
+              >
+                {t("home")}
+              </Link>
+              {items.map((item) => (
+                <Link
+                  key={item.to}
+                  data-menu-item
+                  to={item.to}
+                  params={item.params}
+                  hash={item.hash}
+                  onClick={close}
+                  className={rowClass}
+                >
+                  {item.label}
+                </Link>
+              ))}
+              <a data-menu-item href={REPO_URL} target="_blank" rel="noopener" className={rowClass}>
+                <GithubLogo size={22} />
+                {t("github")}
+              </a>
+              <button
+                type="button"
+                data-menu-item
+                data-menu-target="language"
+                aria-label={t("language")}
+                onClick={() => push("language")}
+                className={cx(rowClass, "w-full cursor-pointer text-left")}
+              >
+                <Translate size={22} />
+                <span>{t("language")}</span>
+                <span className="ml-auto flex items-center gap-1.5 text-sm font-normal text-[#eeeeee]/70">
+                  <span lang={locale}>{nativeNames[locale]}</span>
+                  <CaretRight size={16} weight="bold" aria-hidden />
+                </span>
+              </button>
+            </nav>
+          ),
+        },
+  );
   return (
     <CornerMenu
       corner="top-left"
       open={open}
-      setOpen={setOpen}
+      setOpen={handleOpenChange}
       trigger={{
         "data-menu-trigger": "",
         "aria-label": t("open_menu"),
@@ -36,49 +137,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
       title={t("open_menu")}
       className="pb-2"
     >
-      <nav className="flex flex-col px-2 pt-2">
-        <Link data-menu-item to="/$locale" params={{ locale }} onClick={close} className={rowClass}>
-          {t("home")}
-        </Link>
-        {items.map((item) => (
-          <Link
-            key={item.to}
-            data-menu-item
-            to={item.to}
-            params={item.params}
-            hash={item.hash}
-            onClick={close}
-            className={rowClass}
-          >
-            {item.label}
-          </Link>
-        ))}
-        <a data-menu-item href={REPO_URL} target="_blank" rel="noopener" className={rowClass}>
-          <GithubLogo size={22} />
-          {t("github")}
-        </a>
-      </nav>
-      <div
-        data-menu-item
-        className="mx-2 mt-2 flex flex-wrap items-center gap-2 border-t border-[#ffffff1a] px-2 pt-3 pb-1"
-      >
-        {locales.map((l) => (
-          <button
-            key={l}
-            type="button"
-            lang={l}
-            aria-pressed={l === locale}
-            onClick={() => changeLocale(l)}
-            className={buttonClass({
-              variant: "card",
-              size: "md",
-              className: l === locale ? "bg-neutral-text/8" : "",
-            })}
-          >
-            {nativeNames[l]}
-          </button>
-        ))}
-      </div>
+      <MenuStack screens={screens} onBack={stack.length > 1 ? back : undefined} />
     </CornerMenu>
   );
 }
