@@ -9,10 +9,11 @@ use std::time::{Duration, Instant};
 
 use chrono::{DateTime, Datelike, Local, Timelike};
 use mlua::chunk::ChunkMode;
-use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value, VmState};
+use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value};
 use preferences::WristFace;
 
-use crate::{http, media, osc, storage, ws};
+use crate::limit::Limit;
+use crate::{http, media, osc, storage, worker, ws};
 
 /// 呼び出し1回（描画、ハンドラー、タイマー）の時間上限。超過したら打ち切ってエラーにする。
 /// 時間は実時間で計測するため、OS がメインスレッドを止めた分も含む。停止分で正常なプラグインを止めないよう、
@@ -22,8 +23,9 @@ pub const CALL_BUDGET: Duration = Duration::from_millis(50);
 pub const SLOW_CALL: Duration = Duration::from_millis(4);
 /// 読み込み（`init.luau` の実行）の時間上限。
 pub const LOAD_BUDGET: Duration = Duration::from_millis(200);
-/// VM が使えるメモリーの上限（バイト）。
-pub const MEMORY_LIMIT: usize = 32 << 20;
+/// メインスレッドの VM が使えるメモリーの上限（バイト）。大きなヒープでは、GC の1回分と VM の破棄がフレームより長くなるので、
+/// 大きなデータを使う計算は別スレッドの VM（`nyaw.worker`）で行う。
+pub const MEMORY_LIMIT: usize = 128 << 20;
 /// 繰り返すタイマーの最短の間隔。
 const MIN_INTERVAL: f64 = 0.01;
 /// 1回の呼び出しで `print` できる行数と、1行の長さ（バイト）。
@@ -106,6 +108,7 @@ pub(crate) struct Shared {
     pub(crate) osc: osc::State,
     pub(crate) storage: storage::State,
     pub(crate) media: media::State,
+    pub(crate) worker: worker::State,
     /// `nyaw.bar.visible` の値（`None` は固定に従う）と、前回から変えたか。
     bar: Cell<Option<bool>>,
     bar_changed: Cell<bool>,
@@ -115,14 +118,14 @@ pub(crate) struct Shared {
     pub(crate) loading: Cell<bool>,
     timers: RefCell<HashMap<u64, (Function, bool)>>,
     started: RefCell<Vec<Timer>>,
-    /// この呼び出しで `print` した行の数。
-    printed: Cell<u32>,
 }
 
 pub struct Vm {
     plugin: String,
     pub(crate) lua: Lua,
-    deadline: Rc<Cell<Option<Instant>>>,
+    limit: Limit,
+    /// この呼び出しで `print` した行の数。
+    printed: Rc<Cell<u32>>,
     pub(crate) shared: Rc<Shared>,
 }
 
@@ -151,17 +154,22 @@ impl Vm {
             lang: Cell::new(lang),
             texts,
             storage: storage::State::new(storage),
+            worker: worker::State::new(files),
             ..Default::default()
         });
-        let deadline = Rc::new(Cell::new(None));
         let lua = Lua::new();
+        // 画面と操作の短い処理は JIT でほとんど速くならず、読み込みが数倍に延びる。
+        lua.enable_jit(false);
+        let printed = Rc::default();
+        let limit = secure(&lua, plugin, MEMORY_LIMIT, &printed).map_err(|e| e.to_string())?;
         let vm = Self {
             plugin: plugin.to_string(),
             lua,
-            deadline,
+            limit,
+            printed,
             shared,
         };
-        vm.prepare(plugin, permissions).map_err(|e| e.to_string())?;
+        vm.prepare(permissions).map_err(|e| e.to_string())?;
         vm.shared.loading.set(true);
         let loaded = vm.with_budget(LOAD_BUDGET, || {
             // ソースだけを受け付ける。形式を指定しないと、mlua はバイトコードも読み込む。Luau はバイトコードを検証せずに
@@ -175,52 +183,10 @@ impl Vm {
         Ok(vm)
     }
 
-    /// 上限を設け、API を入れてから、グローバルを読み取り専用にする。
-    fn prepare(&self, plugin: &str, permissions: &[String]) -> mlua::Result<()> {
-        let lua = &self.lua;
-        lua.set_memory_limit(MEMORY_LIMIT)?;
-        let deadline = self.deadline.clone();
-        lua.set_interrupt(move |_| match deadline.get() {
-            _ if crate::frozen() => Err(mlua::Error::runtime("plugins are frozen")),
-            Some(d) if Instant::now() > d => Err(mlua::Error::runtime("time limit exceeded")),
-            _ => Ok(VmState::Continue),
-        });
-        let globals = lua.globals();
-        let tostring: Function = globals.get("tostring")?;
-        let id = plugin.to_string();
-        let shared = self.shared.clone();
-        // ログはメインスレッドで書くため、1回の呼び出しで出せる行数と1行の長さに上限を設ける。
-        let print = lua.create_function(move |_, args: mlua::Variadic<Value>| {
-            let printed = shared.printed.get();
-            if printed >= MAX_PRINTS {
-                return Ok(());
-            }
-            shared.printed.set(printed + 1);
-            let mut line = Vec::new();
-            for (i, v) in args.into_iter().enumerate() {
-                if i > 0 {
-                    line.push(b'\t');
-                }
-                let text = tostring.call::<mlua::LuaString>(v)?;
-                let room = MAX_PRINT.saturating_sub(line.len());
-                line.extend_from_slice(&text.as_bytes()[..text.as_bytes().len().min(room)]);
-                if line.len() >= MAX_PRINT {
-                    break;
-                }
-            }
-            let text = String::from_utf8_lossy(&line);
-            logger::info!("plugin output", plugin = id, text = text);
-            if printed + 1 == MAX_PRINTS {
-                logger::info!("plugin output suppressed until the next call", plugin = id);
-            }
-            Ok(())
-        })?;
-        globals.set("print", print)?;
-        // mlua の既定の require はファイルシステムを読むので外す。
-        // ponytail: 複数ファイルのプラグインは未対応。プラグインのファイルだけを読む require を足せばよい。
-        globals.set("require", Value::Nil)?;
-        globals.set("nyaw", self.api(permissions)?)?;
-        lua.sandbox(true)
+    /// API を入れてから、グローバルを読み取り専用にする。
+    fn prepare(&self, permissions: &[String]) -> mlua::Result<()> {
+        self.lua.globals().set("nyaw", self.api(permissions)?)?;
+        self.lua.sandbox(true)
     }
 
     fn api(&self, permissions: &[String]) -> mlua::Result<Table> {
@@ -278,13 +244,8 @@ impl Vm {
         http::install(self, &nyaw, permissions)?;
         ws::install(self, &nyaw, permissions)?;
         osc::install(self, &nyaw, permissions)?;
-        // サンドボックスは標準ライブラリーとグローバルのみ読み取り専用にするため、API の表は自分で閉じる。
-        for pair in nyaw.pairs::<String, Value>() {
-            if let (_, Value::Table(t)) = pair? {
-                t.set_readonly(true);
-            }
-        }
-        nyaw.set_readonly(true);
+        worker::install(self, &nyaw)?;
+        close(&nyaw)?;
         Ok(nyaw)
     }
 
@@ -395,11 +356,8 @@ impl Vm {
     ) -> mlua::Result<R> {
         // プラグインの関数は、読み込みも呼び出しもすべてここから実行する。
         crate::freeze::check().map_err(mlua::Error::runtime)?;
-        self.deadline.set(Some(Instant::now() + budget));
-        self.shared.printed.set(0);
-        let result = run();
-        self.deadline.set(None);
-        result
+        self.printed.set(0);
+        self.limit.within(budget, run)
     }
 
     /// この VM の文字列（ハンドラーに渡す。メモリー上限に達していれば失敗する）。
@@ -538,6 +496,64 @@ impl Vm {
     }
 }
 
+/// どの VM にも共通の設定: メモリーと時間の上限、ログに書く `print`。ファイルを読む `require` は外す。`printed` は、
+/// この呼び出しで `print` した行の数（呼び出しごとに0へ戻す）。
+pub(crate) fn secure(
+    lua: &Lua,
+    plugin: &str,
+    memory: usize,
+    printed: &Rc<Cell<u32>>,
+) -> mlua::Result<Limit> {
+    lua.set_memory_limit(memory)?;
+    let limit = Limit::new(lua)?;
+    let globals = lua.globals();
+    let tostring: Function = globals.get("tostring")?;
+    let id = plugin.to_string();
+    let count = printed.clone();
+    // ログに書く量を抑えるため、1回の呼び出しで出せる行数と1行の長さに上限を設ける。
+    let print = lua.create_function(move |_, args: mlua::Variadic<Value>| {
+        let printed = count.get();
+        if printed >= MAX_PRINTS {
+            return Ok(());
+        }
+        count.set(printed + 1);
+        let mut line = Vec::new();
+        for (i, v) in args.into_iter().enumerate() {
+            if i > 0 {
+                line.push(b'\t');
+            }
+            let text = tostring.call::<mlua::LuaString>(v)?;
+            let room = MAX_PRINT.saturating_sub(line.len());
+            line.extend_from_slice(&text.as_bytes()[..text.as_bytes().len().min(room)]);
+            if line.len() >= MAX_PRINT {
+                break;
+            }
+        }
+        let text = String::from_utf8_lossy(&line);
+        logger::info!("plugin output", plugin = id, text = text);
+        if printed + 1 == MAX_PRINTS {
+            logger::info!("plugin output suppressed until the next call", plugin = id);
+        }
+        Ok(())
+    })?;
+    globals.set("print", print)?;
+    // mlua の既定の require はファイルシステムを読むので外す。
+    // ponytail: 複数ファイルのプラグインは未対応。プラグインのファイルだけを読む require を足せばよい。
+    globals.set("require", Value::Nil)?;
+    Ok(limit)
+}
+
+/// API の表 `nyaw` を、中の表も含めて読み取り専用にする（サンドボックスは標準ライブラリーとグローバルのみ閉じる）。
+pub(crate) fn close(nyaw: &Table) -> mlua::Result<()> {
+    for pair in nyaw.pairs::<String, Value>() {
+        if let (_, Value::Table(t)) = pair? {
+            t.set_readonly(true);
+        }
+    }
+    nyaw.set_readonly(true);
+    Ok(())
+}
+
 impl Shared {
     /// 今の言語の文言。無ければ英語、それも無ければキーそのもの。
     fn text(&self, key: &str) -> String {
@@ -634,7 +650,7 @@ fn check_size(data: &mlua::LuaString) -> mlua::Result<()> {
 }
 
 /// `nyaw.hash`: 要約（現状は SHA-256 のみ。obs-websocket の認証などに使う）。戻り値は32バイトの生のバイト列。
-fn hash(lua: &Lua) -> mlua::Result<Table> {
+pub(crate) fn hash(lua: &Lua) -> mlua::Result<Table> {
     use sha2::Digest;
     let t = lua.create_table()?;
     t.set(
@@ -648,7 +664,7 @@ fn hash(lua: &Lua) -> mlua::Result<Table> {
 }
 
 /// `nyaw.base64`: Base64（標準の文字と埋め字）。
-fn base64(lua: &Lua) -> mlua::Result<Table> {
+pub(crate) fn base64(lua: &Lua) -> mlua::Result<Table> {
     use ::base64::Engine;
     use ::base64::engine::general_purpose::STANDARD as engine;
     let t = lua.create_table()?;
@@ -672,7 +688,7 @@ fn base64(lua: &Lua) -> mlua::Result<Table> {
     Ok(t)
 }
 
-fn json(lua: &Lua) -> mlua::Result<Table> {
+pub(crate) fn json(lua: &Lua) -> mlua::Result<Table> {
     let json = lua.create_table()?;
     json.set(
         "encode",

@@ -1,0 +1,64 @@
+---
+title: nyaw.worker
+description: 画像処理などの重い計算を別スレッドで実行し、結果を受け取る方法を説明します。
+icon: Cube
+---
+
+`nyaw.worker` を使うと、`render` やハンドラーの50 ms に収まらない計算を、画面を止めずに実行できます。計算のコードは、プラグインのフォルダーに `init.luau` とは別の `.luau` ファイルとして置きます。
+
+## 関数一覧
+
+| 関数 | シグネチャ | 説明 |
+| --- | --- | --- |
+| `nyaw.worker.run` | `(file: string, input: any, callback: (result: WorkerResult) -> ()) -> number` | `file` が返す関数に `input` を渡して実行し、計算の ID を返します。終わると `callback` を呼びます。`render` 中は呼び出せません。 |
+| `nyaw.worker.cancel` | `(id: number) -> ()` | 指定した ID の計算を取り消します。`callback` は呼ばれません（存在しない ID でもエラーになりません）。 |
+
+`WorkerResult` は、成功すると `value` に戻り値、失敗すると `error` に理由が入ります。計算が失敗しても、プラグインは停止しません。
+
+<Spec items={[{ label: "1件の時間", value: "10秒" }, { label: "1件のメモリー", value: "512 MiB" }, { label: "待てる計算", value: "8件" }]} />
+
+## 動作と制限
+
+- **実行の順序**: 1つのプラグインの計算は、呼び出した順に1件ずつ実行します。
+- **VM**: 計算ごとに新しい VM を作り、終わると破棄します。前の計算の変数は残りません。
+- **使える API**: `nyaw` には `json`、`hash`、`base64` だけがあります。画面や通信などの API は、`callback` の中から使います。
+- **渡せる値**: 真偽値、数値、文字列、`buffer` と、それらを入れたテーブルです。値は複製して渡します。文字列と `buffer` は合計64 MiB、テーブルの項目は20000個、入れ子は32段までです。大きなデータには `buffer` を使ってください。
+- **計算の中止**: プラグインを再読み込みしたときや停止したときは、実行中の計算も中止します。
+
+## 使用例
+
+```luau title="sum.luau"
+--!strict
+return function(data: buffer): number
+	local total = 0
+	for i = 0, buffer.len(data) - 1 do
+		total += buffer.readu8(data, i)
+	end
+	return total
+end
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local shown = "-"
+
+nyaw.page({
+	title = "Worker",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(shown, { size = "xl" }),
+			ui.button({
+				id = "run",
+				label = "Run",
+				on_press = function()
+					nyaw.worker.run("sum.luau", buffer.create(1024 * 1024), function(result)
+						shown = result.error or tostring(result.value)
+					end)
+				end,
+			}),
+		})
+	end,
+})
+```

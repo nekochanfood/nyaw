@@ -154,6 +154,87 @@ fn errors_stop_the_plugin_until_it_is_reloaded(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("count-0").is_some(), "読み直すと動く");
 }
 
+/// 動いている間のエラーで止まったプラグインは、間隔を空けて自動でリロードする。短い間に何度も止まれば止めたままにし、
+/// ユーザーがリロードすると数え直す。開発用のディレクトリーのものは、エラーを読めるよう止めたままにする。
+#[gpui::test]
+fn stopped_plugins_restart_a_few_times(cx: &mut TestAppContext) {
+    let key = "com.example.auto-restart";
+    let dir = plugin_dir("auto-restart", key, COUNTER);
+    let stop = |source: Source, cx: &mut App| {
+        load_now(&dir, source, cx);
+        let plugin = &cx.global::<Plugins>().list[0];
+        let (f, generation) = (
+            plugin.vm.as_ref().unwrap().function("error('boom')"),
+            plugin.generation,
+        );
+        call(key, generation, &f, Value::Nil, None, cx);
+        assert!(list(cx)[0].error.is_some());
+    };
+    // 止まってから `after` が過ぎたときに、リロードを要求したか。
+    let restarts = |after: Duration, cx: &mut App| {
+        let plugins = cx.global_mut::<Plugins>();
+        plugins.restart_stopped(Instant::now() + after);
+        plugins.list[0].stamp == RELOAD
+    };
+    cx.update(|cx| {
+        for delay in RESTART_DELAYS {
+            stop(Source::Bundled, cx);
+            assert!(!restarts(delay - Duration::from_secs(1), cx));
+            assert!(restarts(delay, cx), "{delay:?}");
+        }
+        stop(Source::Bundled, cx);
+        assert!(!restarts(RESTART_WINDOW / 2, cx), "諦める");
+        assert!(!restarts(RESTART_WINDOW * 2, cx), "時間が過ぎても試さない");
+        reload(key, cx);
+        stop(Source::Bundled, cx);
+        assert!(restarts(RESTART_DELAYS[0], cx), "数え直す");
+        stop(Source::Dev, cx);
+        assert!(!restarts(RESTART_WINDOW * 2, cx));
+    });
+}
+
+/// `nyaw.worker` は、プラグインのファイルの計算を別のスレッドで行い、結果を渡して関数を呼ぶ。計算の失敗ではプラグインを
+/// 止めない。
+#[gpui::test]
+fn worker_jobs_run_and_report_back(cx: &mut TestAppContext) {
+    let code = r#"
+local got = "none"
+local function run(file, input)
+    nyaw.worker.run(file, input, function(r) got = if r.error then "failed" else tostring(r.value) end)
+end
+nyaw.page { title = "Work", render = function()
+    return nyaw.ui.column {
+        nyaw.ui.text(got, { id = "got-" .. got }),
+        nyaw.ui.button { id = "sum", label = "Sum", on_press = function() run("sum.luau", { 1, 2, 3 }) end },
+        nyaw.ui.button { id = "fail", label = "Fail", on_press = function() run("sum.luau", nil) end },
+        nyaw.ui.button { id = "missing", label = "Missing", on_press = function() run("init.luau", nil) end },
+    }
+end }
+"#;
+    let dir = plugin_dir("worker", "com.example.worker", code);
+    let sum = "return function(t) local n = 0 for _, v in t do n += v end return n end";
+    fs::write(dir.join("sum.luau"), sum).unwrap();
+    let cx = open(cx, &dir, "com.example.worker");
+    for (button, shown) in [("sum", "got-6"), ("fail", "got-failed")] {
+        click(cx, button);
+        for _ in 0..200 {
+            cx.executor().advance_clock(SOCKET_POLL);
+            cx.run_until_parked();
+            if cx.debug_bounds(shown).is_some() {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        let error = cx.update(|_, cx| list(cx)[0].error.clone());
+        assert!(cx.debug_bounds(shown).is_some(), "{shown}: {error:?}");
+        assert_eq!(error, None);
+    }
+    click(cx, "missing");
+    let error = cx.update(|_, cx| list(cx)[0].error.clone());
+    assert!(error.is_some_and(|e| e.contains("not a .luau file")));
+    cx.update(|_, cx| assert!(cx.global::<Plugins>().workers.is_empty(), "止めたら落とす"));
+}
+
 #[gpui::test]
 fn a_broken_plugin_stays_in_the_list_with_the_reason(cx: &mut TestAppContext) {
     let broken = plugin_dir("broken", "com.example.broken", "this is not luau");

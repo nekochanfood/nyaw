@@ -15,7 +15,8 @@ gpui.workspace = true
 i18n.workspace = true
 kernel.workspace = true
 logger.workspace = true
-mlua = { version = "0.12", features = ["luau", "serde"] }
+# luau-jit: 別スレッドの計算（nyaw.worker）でだけ使う。メインスレッドの VM では切る。
+mlua = { version = "0.12", features = ["luau-jit", "serde"] }
 naga = { version = "31.0.1", features = ["glsl-in", "wgsl-out", "hlsl-out"] }
 net.workspace = true
 preferences.workspace = true

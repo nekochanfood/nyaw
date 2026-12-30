@@ -1,0 +1,64 @@
+---
+title: nyaw.worker
+description: 說明如何在其他執行緒執行影像處理等繁重運算並接收結果。
+icon: Cube
+---
+
+若運算無法在 `render` 或處理常式的 50 ms 內完成，請使用 `nyaw.worker`。運算會在其他執行緒執行，不會使畫面停頓。請將運算的程式碼放在外掛程式資料夾中 `init.luau` 以外的 `.luau` 檔案。
+
+## 函式列表
+
+| 函式 | 簽章 | 說明 |
+| --- | --- | --- |
+| `nyaw.worker.run` | `(file: string, input: any, callback: (result: WorkerResult) -> ()) -> number` | 將 `input` 傳給 `file` 傳回的函式並執行，傳回工作 ID。工作結束後呼叫 `callback`。無法在 `render` 中呼叫。 |
+| `nyaw.worker.cancel` | `(id: number) -> ()` | 取消指定 ID 的工作，且不呼叫 `callback`（ID 不存在時也不會發生錯誤）。 |
+
+工作成功時，`WorkerResult` 的 `value` 為傳回值；失敗時，`error` 為原因。工作失敗不會使外掛程式停止。
+
+<Spec items={[{ label: "單一工作的時間", value: "10 秒" }, { label: "單一工作的記憶體", value: "512 MiB" }, { label: "等待中的工作", value: "8 個" }]} />
+
+## 行為與限制
+
+- **執行順序**：同一外掛程式的工作會依呼叫順序逐一執行。
+- **VM**：每個工作都在新的 VM 中執行，結束後即捨棄。變數不會保留到下一個工作。
+- **可用的 API**：`nyaw` 中只有 `json`、`hash` 與 `base64`。介面、通訊等 API 請在 `callback` 中使用。
+- **可傳遞的值**：布林值、數值、字串、`buffer`，以及由它們組成的表格。值會被複製。字串與 `buffer` 合計不超過 64 MiB，表格的項目不超過 20000 個，巢狀不超過 32 層。大量資料請使用 `buffer`。
+- **中止**：重新載入或停止外掛程式時，執行中的工作也會中止。
+
+## 範例
+
+```luau title="sum.luau"
+--!strict
+return function(data: buffer): number
+	local total = 0
+	for i = 0, buffer.len(data) - 1 do
+		total += buffer.readu8(data, i)
+	end
+	return total
+end
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local shown = "-"
+
+nyaw.page({
+	title = "Worker",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(shown, { size = "xl" }),
+			ui.button({
+				id = "run",
+				label = "Run",
+				on_press = function()
+					nyaw.worker.run("sum.luau", buffer.create(1024 * 1024), function(result)
+						shown = result.error or tostring(result.value)
+					end)
+				end,
+			}),
+		})
+	end,
+})
+```

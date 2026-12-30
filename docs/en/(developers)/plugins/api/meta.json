@@ -6,6 +6,7 @@
     "ui",
     "watch",
     "timer",
+    "worker",
     "json",
     "media"
   ]

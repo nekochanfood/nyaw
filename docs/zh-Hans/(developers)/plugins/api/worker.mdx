@@ -1,0 +1,64 @@
+---
+title: nyaw.worker
+description: 说明如何在其他线程中运行图像处理等繁重计算并接收结果。
+icon: Cube
+---
+
+如果计算无法在 `render` 或处理函数的 50 ms 内完成，请使用 `nyaw.worker`。计算在其他线程中运行，不会使画面停顿。请将计算代码放在插件文件夹中 `init.luau` 以外的 `.luau` 文件里。
+
+## 函数列表
+
+| 函数 | 签名 | 说明 |
+| --- | --- | --- |
+| `nyaw.worker.run` | `(file: string, input: any, callback: (result: WorkerResult) -> ()) -> number` | 将 `input` 传给 `file` 返回的函数并运行，返回任务 ID。任务结束后调用 `callback`。不能在 `render` 中调用。 |
+| `nyaw.worker.cancel` | `(id: number) -> ()` | 取消指定 ID 的任务，且不调用 `callback`（ID 不存在时也不会报错）。 |
+
+任务成功时，`WorkerResult` 的 `value` 为返回值；失败时，`error` 为原因。任务失败不会使插件停止。
+
+<Spec items={[{ label: "单个任务的耗时", value: "10 秒" }, { label: "单个任务的内存", value: "512 MiB" }, { label: "等待中的任务", value: "8 个" }]} />
+
+## 行为与限制
+
+- **运行顺序**：同一插件的任务按调用顺序逐个运行。
+- **VM**：每个任务都在新的 VM 中运行，结束后即销毁。变量不会保留到下一个任务。
+- **可用的 API**：`nyaw` 中只有 `json`、`hash` 和 `base64`。界面、通信等 API 请在 `callback` 中使用。
+- **可传递的值**：布尔值、数值、字符串、`buffer`，以及由它们组成的表。值会被复制。字符串和 `buffer` 合计不超过 64 MiB，表的条目不超过 20000 个，嵌套不超过 32 层。大量数据请使用 `buffer`。
+- **中止**：重新加载或停止插件时，正在运行的任务也会中止。
+
+## 示例
+
+```luau title="sum.luau"
+--!strict
+return function(data: buffer): number
+	local total = 0
+	for i = 0, buffer.len(data) - 1 do
+		total += buffer.readu8(data, i)
+	end
+	return total
+end
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local shown = "-"
+
+nyaw.page({
+	title = "Worker",
+	render = function()
+		return ui.column({
+			gap = "md",
+			ui.text(shown, { size = "xl" }),
+			ui.button({
+				id = "run",
+				label = "Run",
+				on_press = function()
+					nyaw.worker.run("sum.luau", buffer.create(1024 * 1024), function(result)
+						shown = result.error or tostring(result.value)
+					end)
+				end,
+			}),
+		})
+	end,
+})
+```

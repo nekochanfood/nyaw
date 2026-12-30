@@ -210,6 +210,8 @@ type SocketHandlers = {
 }
 -- OSC 引数: 数値は32ビット浮動小数点数、`{ int = n }` は32ビット整数、真偽値は `T` / `F`、文字列は `s` で送信する。
 type OscArg = number | boolean | string | { int: number }
+-- 計算の結果（`value`）か、失敗したときは `error` だけ。
+type WorkerResult = { value: any?, error: string? }
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
 type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
 -- テキスト入力欄。値はプラグイン側で保持する（入力ごとに `on_change` に新しい値を渡すため、`value` に反映して再描画する）。
@@ -312,6 +314,18 @@ declare nyaw: {
 		-- 8 KiB まで、1回の呼び出しで64件まで。送信は呼び出し終了後に行い、到達確認は行わない。`render` 中に
 		-- 要求したメッセージは送信しない。
 		send: (service: string, address: string, args: { OscArg }?) -> (),
+	},
+	-- 画像処理などの重い計算を、別スレッドの VM で行う（画面を止めない）。
+	worker: {
+		-- プラグインの `.luau` ファイル `file`（`init.luau` 以外）を読み、返された関数（`return function(input) ... end`）に
+		-- `input` を渡して呼ぶ。戻り値か失敗を `callback` に渡す。戻り値は計算の ID。
+		-- 計算は要求した順に1つずつ、毎回新しい VM で行う。その VM の `nyaw` には `json`、`hash`、`base64` だけがある。
+		-- 渡せる値は、真偽値、数値、文字列、`buffer` と、それらのテーブル（複製して渡す）。文字列と `buffer` は合計64 MiB、
+		-- テーブルの項目は20000個、入れ子は32段まで。1つの計算は10秒、512 MiB まで。待っている計算は8件まで。
+		-- `render` 中は呼べない。計算が失敗しても、プラグインは止まらない。
+		run: (file: string, input: any, callback: (result: WorkerResult) -> ()) -> number,
+		-- 計算を取り消す（`callback` は呼ばない）。
+		cancel: (id: number) -> (),
 	},
 	ui: {
 		column: (props: StackProps) -> Element,

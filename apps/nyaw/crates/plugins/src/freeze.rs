@@ -6,10 +6,11 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 static FROZEN: AtomicBool = AtomicBool::new(false);
 
-/// プラグインの機能を凍結する。読み込む前に凍結すれば何も読み込まず、動いているプラグインがあれば、次に Luau の割り込みが
-/// 入ったところで実行を打ち切り、その後は呼ばない。
+/// プラグインの機能を凍結する。読み込む前に凍結すれば何も読み込まず、動いているプラグインがあれば、別スレッドの計算も含めて、
+/// 割り込みを入れて実行を打ち切り、その後は呼ばない。
 pub fn freeze() {
     FROZEN.store(true, Ordering::SeqCst);
+    crate::limit::arm_all();
 }
 
 /// 凍結しているか。

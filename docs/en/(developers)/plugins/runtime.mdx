@@ -49,7 +49,8 @@ Every call is bounded in time and memory to keep the main thread responsive.
 | Load time (`init.luau`) | 200 ms | Load fails (plugin stops) |
 | Single call (`render`, handler, timer) | 50 ms | Call aborted (plugin stops) |
 | Slow call warning | 4 ms | Continues; logs `slow plugin call` |
-| VM memory | 32 MiB | Call aborted (plugin stops) |
+| VM memory | 128 MiB | Call aborted (plugin stops) |
+| Time / memory per [`nyaw.worker`](/en/docs/plugins/api/worker) job | 10 s / 512 MiB | Job fails (plugin keeps running) |
 
 Time budgets are enforced in wall-clock time via interrupt hooks, so `pcall` cannot bypass a timeout.
 
@@ -82,7 +83,9 @@ On a syntax error, runtime error, UI validation error, or budget violation, nyaw
   height={768}
 />
 
-Recover in either of two ways:
+When a running plugin stops on an error or a budget violation, nyaw reloads it automatically after 2 seconds. If it stops again, nyaw retries after 10 and then 60 seconds, and leaves it stopped after the fourth stop within 10 minutes. Plugins in development folders passed with `--plugins` are not reloaded automatically, so that you can read the error.
+
+To recover a plugin that stays stopped, use either of two ways:
 
 - **Fix and save**: Saving the corrected file triggers hot reload automatically.
 - **Reload manually**: Under **Settings → General → Plugins**, press **…** at the right end of the plugin and choose **Reload** (also works for bundled plugins).

@@ -56,12 +56,15 @@ fn stops_code_that_runs_too_long() {
     )
     .unwrap();
     assert!(vm.call::<()>(&vm.page().unwrap().render, (), "en").is_err());
+    // 打ち切った呼び出しの割り込みは、次の呼び出しに残らない。
+    let ok = vm.function("local n = 0 for i = 1, 1000 do n += i end return n");
+    assert_eq!(vm.call::<f64>(&ok, (), "en").unwrap(), 500500.0);
 }
 
 #[test]
 fn limits_memory() {
-    // 1 MiB ずつ確保して、時間の上限より先にメモリーの上限に当てる。
-    let err = start("local t = {} for i = 1, 1000 do t[i] = string.rep('x', 1048576) .. i end")
+    // 16 MiB ずつ確保して、時間の上限より先にメモリーの上限に当てる。
+    let err = start("local t = {} for i = 1, 100 do t[i] = buffer.create(16777216) end")
         .err()
         .unwrap();
     assert!(err.to_lowercase().contains("memory"), "{err}");
@@ -195,10 +198,10 @@ fn print_output_is_bounded() {
          for i = 1, 1000 do print(i) end",
     )
     .unwrap();
-    assert_eq!(vm.shared.printed.get(), MAX_PRINTS);
+    assert_eq!(vm.printed.get(), MAX_PRINTS);
     let render = vm.page().unwrap().render;
     vm.call::<Value>(&render, (), "en").unwrap();
-    assert_eq!(vm.shared.printed.get(), 1, "呼び出しごとに数え直す");
+    assert_eq!(vm.printed.get(), 1, "呼び出しごとに数え直す");
 }
 
 #[test]

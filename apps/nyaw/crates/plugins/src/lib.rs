@@ -9,6 +9,7 @@ mod bundle;
 mod font;
 mod freeze;
 mod http;
+mod limit;
 mod manifest;
 mod media;
 mod osc;
@@ -19,6 +20,7 @@ mod storage;
 mod theme;
 mod tree;
 mod vm;
+mod worker;
 mod ws;
 
 pub use font::PluginFont;
@@ -30,13 +32,14 @@ pub use page::{PluginPage, page_spec};
 pub use theme::PluginTheme;
 pub use tree::ICONS;
 pub use vm::{CALL_BUDGET, FaceTime, LOAD_BUDGET, MEMORY_LIMIT, SLOW_CALL};
+pub use worker::{JOB_BUDGET, JOB_MEMORY};
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use gpui::{App, BorrowAppContext, Global, Task, WeakEntity};
 use kernel::PanelId;
@@ -55,6 +58,14 @@ pub const SIZE_LIMIT: u64 = 64 << 20;
 /// 1回の監視で読むディレクトリー数（残りは次の監視で読む）。読んだ内容は描画スレッドに渡るまで保持するため、
 /// 保持量を `SIZE_LIMIT` の2倍までに抑える。
 const READS_PER_SCAN: usize = 2;
+/// エラーで止まったプラグインを自動でリロードするまでの間隔（1回目、2回目、3回目）。[`RESTART_WINDOW`] の間に
+/// これより多く止まったら、止めたままにする。
+const RESTART_DELAYS: [Duration; 3] = [
+    Duration::from_secs(2),
+    Duration::from_secs(10),
+    Duration::from_secs(60),
+];
+const RESTART_WINDOW: Duration = Duration::from_secs(10 * 60);
 
 static DEV_DIRS: OnceLock<Vec<PathBuf>> = OnceLock::new();
 /// 読み込みの通し番号。古い VM の関数を新しい VM で呼ばないよう、ハンドラーが保持する。
@@ -377,6 +388,8 @@ pub struct Plugin {
     manifest: Option<Manifest>,
     vm: Option<Vm>,
     error: Option<String>,
+    /// 動いている間のエラーか、読み込みの時間切れで止まった時刻（自動でリロードする。[`RESTART_DELAYS`]）。
+    stopped: Option<Instant>,
     stamp: u64,
     /// 読んだ内容の指紋（[`fingerprint`]）。
     fingerprint: String,
@@ -405,6 +418,7 @@ impl Plugin {
     fn fail(&mut self, error: String) {
         logger::warn!("plugin stopped", plugin = self.key(), error = error);
         self.error = Some(error);
+        self.stopped = Some(Instant::now());
         self.vm = None;
     }
 
@@ -493,6 +507,10 @@ pub struct Plugins {
     sockets: HashMap<u64, (String, u64, net::websocket::WebSocket)>,
     /// 開いている OSCQuery のサーバー（プラグイン → 開いた読み込みと、サーバー）。落とすと止まる。
     osc_servers: HashMap<String, (u64, net::oscquery::Server)>,
+    /// `nyaw.worker` の計算を行うスレッド（プラグイン → 始めた読み込みと、スレッド）。落とすと計算を打ち切る。
+    workers: HashMap<String, (u64, worker::Worker)>,
+    /// 止まったプラグインを自動でリロードした時刻（プラグイン → 古い順）。
+    restarts: HashMap<String, Vec<Instant>>,
     /// `nyaw.storage` を書く先（`None` なら書かず、この起動の間だけ残す）と、読んだ値（プラグインの ID → 値）。
     data_dir: Option<PathBuf>,
     stored: HashMap<String, Stored>,
@@ -540,6 +558,37 @@ impl Plugins {
         // OSCQuery のサーバーも同じ。
         self.osc_servers
             .retain(|k, (generation, _)| k != key || running == Some(*generation));
+        // 計算のスレッドも同じ（実行中の計算は打ち切る）。
+        self.workers
+            .retain(|k, (generation, _)| k != key || running == Some(*generation));
+    }
+
+    /// 時刻 `now` に、止まってから [`RESTART_DELAYS`] の間隔が過ぎたプラグインのリロードを要求する。PC の負荷で上限を超えた
+    /// だけのプラグインを、ユーザーが直さなくても戻すためのもの。同じエラーで止まり続けるものは、数回で諦める。開発用の
+    /// ディレクトリーのプラグインは、作者がエラーを読んで直せるよう、止めたままにする。
+    fn restart_stopped(&mut self, now: Instant) {
+        let mut due = Vec::new();
+        for p in &mut self.list {
+            let Some(stopped) = p.stopped else { continue };
+            if p.source == Source::Dev || p.disabled || p.stamp == RELOAD {
+                continue;
+            }
+            let times = self.restarts.entry(p.key()).or_default();
+            times.retain(|&t| now.saturating_duration_since(t) < RESTART_WINDOW);
+            match RESTART_DELAYS.get(times.len()) {
+                Some(&delay) if now.saturating_duration_since(stopped) >= delay => {
+                    times.push(now);
+                    due.push(p.key());
+                }
+                Some(_) => {}
+                // 諦めた後は、[`RESTART_WINDOW`] が過ぎても試さない（ユーザーのリロードを待つ）。
+                None => p.stopped = None,
+            }
+        }
+        for key in due {
+            logger::info!("restarting a stopped plugin", plugin = key);
+            self.request_reload(&key);
+        }
     }
 }
 
@@ -643,6 +692,7 @@ pub fn start(cx: &mut App) {
                     refresh_approvals(on_disk, saved, cx);
                 }
                 apply_scan(changes, since, cx);
+                cx.global_mut::<Plugins>().restart_stopped(Instant::now());
                 reload_bundled(cx);
             });
             cx.background_executor().timer(POLL).await;
@@ -1135,6 +1185,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
         // 送るのはサーバーが動いている間のみのため、`init.luau` 内で要求した分も送れるよう先にサーバーを開く。
         osc::serve(&key, cx);
         osc::dispatch(&key, cx);
+        worker::dispatch(&key, cx);
     }
     if touched.is_empty() {
         return false;
@@ -1182,6 +1233,7 @@ fn load(
         manifest: None,
         vm: None,
         error: None,
+        stopped: None,
         stamp,
         fingerprint,
         generation: NEXT_GENERATION.fetch_add(1, Ordering::Relaxed),
@@ -1254,6 +1306,10 @@ fn load(
                 path = plugin.dir.display(),
                 error = e
             );
+            // 読み込みの時間切れは、起動の直後で PC が重いときにも起きる。ほかの失敗は、同じ内容なら繰り返す。
+            if e.contains(limit::EXCEEDED) {
+                plugin.stopped = Some(Instant::now());
+            }
             plugin.error = Some(e);
         }
     }
@@ -1953,9 +2009,13 @@ impl Plugins {
     }
 }
 
-/// プラグイン `key` を次の監視でリロードする（ファイルの更新時刻が変わらない差し替えにも使う）。
+/// プラグイン `key` を次の監視でリロードする（ファイルの更新時刻が変わらない差し替えにも使う）。自動のリロードの回数も
+/// 数え直す。
 pub fn reload(key: &str, cx: &mut App) {
-    cx.update_global::<Plugins, _>(|plugins, _| plugins.request_reload(key));
+    cx.update_global::<Plugins, _>(|plugins, _| {
+        plugins.restarts.remove(key);
+        plugins.request_reload(key);
+    });
 }
 
 /// インストール先を OS のファイルマネージャーで開く（ユーザーがプラグインのディレクトリーを置く）。
@@ -2008,6 +2068,7 @@ pub(crate) fn call(
     http::dispatch(key, cx);
     ws::dispatch(key, cx);
     osc::dispatch(key, cx);
+    worker::dispatch(key, cx);
     media::dispatch(calls, from, cx);
     notify(key, cx);
 }
