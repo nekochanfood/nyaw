@@ -146,24 +146,19 @@ test("スライドの移動は、コンポジターで再生しても Embla の�
   page,
 }) => {
   await openCarousel(page);
-  // Embla が書く位置（インラインの transform）と、上から再生している位置（計算後の transform）を、フレームの処理が終わってから比べる
+  // Embla が書く位置（インラインの transform）と、上から再生している位置（計算後の transform）を、Embla が書いた直後に比べる。
+  // フレームの処理が終わった後は、WebKit ではアニメーションの時計だけが先へ進む
   await page.evaluate(() => {
     const list = document.querySelector<HTMLElement>(".highlights-fade ul")!;
     const x = (transform: string) => new DOMMatrix(transform || "none").m41;
     const sample = { frames: 0, gap: 0 };
     Object.assign(window, { glideSample: sample });
-    const { port1, port2 } = new MessageChannel();
-    port1.onmessage = () => {
+    new MutationObserver(() => {
       if (list.getAnimations().length === 0) return;
       sample.frames++;
       const gap = Math.abs(x(getComputedStyle(list).transform) - x(list.style.transform));
       sample.gap = Math.max(sample.gap, gap);
-    };
-    const tick = () => {
-      port2.postMessage(0);
-      requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
+    }).observe(list, { attributeFilter: ["style"] });
   });
   // 移動の途中で行き先を変えても、位置は飛ばない
   await caret(page, "次の特徴").evaluate((button: HTMLButtonElement) => {
