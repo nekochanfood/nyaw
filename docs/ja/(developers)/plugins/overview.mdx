@@ -49,7 +49,7 @@ icon: BookOpen
 
 | 読み込み元 | 配置先 | 動作条件 |
 | --- | --- | --- |
-| **同梱** | バイナリ内（[ビルド時に指定](/ja/docs/building#bundled-plugins)） | 利用者が設定で止めない限り動作（予約名前空間 `net.chanfoo.nyaw`）。文字盤の `net.chanfoo.nyaw.extras.watch` と色のテーマの `net.chanfoo.nyaw.extras.theme` を配布版に同梱しています |
+| **同梱** | バイナリ内（[ビルド時に指定](/ja/docs/building#bundled-plugins)） | 利用者が設定で止めない限り動作（予約名前空間 `net.chanfoo.nyaw`）。再生中の画面の `net.chanfoo.nyaw.extras.now-playing`、文字盤の `net.chanfoo.nyaw.extras.watch`、色のテーマの `net.chanfoo.nyaw.extras.theme` を配布版に同梱しています |
 | **開発中** | `--plugins=<フォルダー>` 指定先 | 承認なしで動作（インストール先と同パスはインストール済み扱い） |
 | **インストール済み** | OS ごとのインストール先 | 設定で利用者が有効化するまで停止 |
 
@@ -59,11 +59,11 @@ icon: BookOpen
 | --- | --- | --- |
 | [`nyaw`](/ja/docs/plugins/api/nyaw) | ページ登録（`page`）、翻訳（`t`）、ログ（`print`） | なし |
 | [`nyaw.ui`](/ja/docs/plugins/api/ui) | レイアウト、テキスト、アイコン、画像、ボタン、スイッチ、スライダー、進捗バー、文字盤の図形（`hand`・`arc`・`label` など） | なし（`media:*` のみ `media`） |
-| [`nyaw.watch`](/ja/docs/plugins/api/watch) | 手首の時計のカスタム文字盤（`face`） | なし |
+| [`nyaw.watch`](/ja/docs/plugins/api/watch) | 手首の時計のカスタム文字盤（`face`）と画面（`screen`、`visible`） | なし |
 | [`nyaw.timer`](/ja/docs/plugins/api/timer) | 遅延（`after`）、定期（`every`）、停止（`cancel`） | なし |
 | [`nyaw.worker`](/ja/docs/plugins/api/worker) | 別スレッドでの計算（`run`、`cancel`） | なし |
 | [`nyaw.json`](/ja/docs/plugins/api/json) | JSON の変換（`encode`、`decode`） | なし |
-| [`nyaw.media`](/ja/docs/plugins/api/media) | 再生中メディアの情報取得（`current`）と操作 | `media` |
+| [`nyaw.media`](/ja/docs/plugins/api/media) | 再生中メディアの情報取得（`current`）、変化の通知（`on_change`）、操作 | `media` |
 | [`nyaw.http`・`nyaw.ws`](/ja/docs/plugins/manifest#network) | HTTP リクエストと WebSocket 接続 | `connect` に接続先を指定 |
 | [`nyaw.osc`](/ja/docs/plugins/manifest#network) | OSC メッセージの送受信 | `[oscquery]`、送信には `send` も指定 |
 

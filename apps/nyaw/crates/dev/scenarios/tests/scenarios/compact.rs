@@ -150,24 +150,17 @@ fn the_menu_opens_on_the_watch_face(cx: &mut TestAppContext) {
 /// The buttons leave the face itself free: in compose mode a swipe on it still switches the watch's screens.
 #[gpui::test]
 fn the_watch_face_swipes_in_compose_mode(cx: &mut TestAppContext) {
-    use gpui::{InteractiveElement, IntoElement, ParentElement, Styled, div, px};
-
     let mut kit = compact(&mut *cx);
     // The kit opens the first panel at the test window's size; give the watch its own, so the buttons surround the face.
     kit.kernel.apply(0, PanelCommand::Resize(448, 448));
     settle(&mut kit);
     kit.app(|cx| {
-        let screen = ui::WristScreen {
-            id: "sample",
-            shown: |_| true,
-            draw: |d, _, _| {
-                let label = div()
-                    .debug_selector(|| "wrist-sample".into())
-                    .child("sample");
-                div().size(px(d)).child(label).into_any_element()
-            },
-        };
-        ui::register_wrist_screen(screen, cx);
+        let code = r#"
+            nyaw.watch.screen({ id = "sample", render = function()
+                return nyaw.ui.text("sample", { id = "wrist-sample" })
+            end })
+        "#;
+        plugins::load_source("com.example.sample", code, cx);
     });
     press_x_twice(&mut kit);
     let ring = kit.find("compose").expect("the buttons show");

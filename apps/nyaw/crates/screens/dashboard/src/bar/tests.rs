@@ -257,31 +257,43 @@ fn update_button_shows_only_with_a_new_release_and_opens_settings(cx: &mut TestA
     assert!(cx.debug_bounds("dashboard-update").is_none());
 }
 
-/// 再生中の画面のボタンは、メディアを再生している間だけ出し、固定したプラグインより前に並べる。
+/// 同梱の再生中の画面のボタンは、再生中のメディアがある間だけ出し、固定したプラグインより前に並べる。
 #[gpui::test]
 fn now_playing_button_shows_only_while_something_plays(cx: &mut TestAppContext) {
     let (_bar, cx) = cx.add_window_view(|_, cx| {
         load_counter(cx);
         plugins::pin("net.chanfoo.nyaw.example.counter", true, cx);
+        load_now_playing(cx);
         Dashboard::new(1, summon, summon, cx)
     });
-    let tick = |cx: &mut VisualTestContext| {
+    let play = |media, cx: &mut VisualTestContext| {
+        cx.update(|_, cx| cx.default_global::<PanelControl>().media = media);
+        cx.run_until_parked();
+        // 滑り込みと滑り出しが終わるまで進める。
         cx.executor().advance_clock(Duration::from_secs(1));
         redraw_bar(cx);
     };
-    tick(cx);
+    play(None, cx);
     assert!(cx.debug_bounds(NOW_PLAYING_BUTTON).is_none());
-    cx.update(|_, cx| cx.default_global::<PanelControl>().media = Some(playing()));
-    tick(cx);
+    play(Some(playing()), cx);
     let playing_button = cx.debug_bounds(NOW_PLAYING_BUTTON).unwrap();
     let pinned = cx.debug_bounds("dashboard-plugin-net.chanfoo.nyaw.example.counter");
     assert!(playing_button.right() < pinned.unwrap().left());
-    cx.update(|_, cx| cx.default_global::<PanelControl>().media = None);
-    tick(cx);
+    play(None, cx);
     assert!(cx.debug_bounds(NOW_PLAYING_BUTTON).is_none());
 }
 
-const NOW_PLAYING_BUTTON: &str = "dashboard-now-playing";
+const NOW_PLAYING: &str = "net.chanfoo.nyaw.extras.now-playing";
+const NOW_PLAYING_BUTTON: &str = "dashboard-plugin-net.chanfoo.nyaw.extras.now-playing";
+
+/// 同梱の再生中の画面のプラグインを読み込む。
+fn load_now_playing(cx: &mut App) {
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../plugins/extras/now-playing"
+    );
+    plugins::load_now(std::path::Path::new(dir), plugins::Source::Bundled, cx);
+}
 
 /// 表示中に空領域を押下すると非表示にする（表示開始時点までのカウントでは非表示にしない）。
 #[gpui::test]
@@ -832,6 +844,7 @@ fn bar_button_u_tracks_actual_layout_with_notifications_media_and_streams(cx: &m
         control.dock = Some((PANEL, BAR_TILT));
         control.media = Some(playing());
         control.notifications = (0..3).map(|id| Arc::new(note(id))).collect();
+        load_now_playing(cx);
         Dashboard::new(PANEL, summon, summon, cx)
     });
     bar.update(cx, |d, cx| {
@@ -843,7 +856,7 @@ fn bar_button_u_tracks_actual_layout_with_notifications_media_and_streams(cx: &m
     for (name, selector) in [
         ("menu", "dashboard-menu"),
         ("clock", "dashboard-quick-settings"),
-        ("now-playing", NOW_PLAYING_BUTTON),
+        (NOW_PLAYING, NOW_PLAYING_BUTTON),
         ("launcher", "dashboard-launcher"),
     ] {
         let expected = f32::from(cx.debug_bounds(selector).unwrap().center().x) / width;

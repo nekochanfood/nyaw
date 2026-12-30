@@ -1,6 +1,6 @@
 //! E2E: 本番のフレームループ（`ui::run_with`）で実物のダッシュボードを描き、バーに固定したプラグイン（例の数を数えるページ）の
 //! ボタンを押したときと同じくページをはめて、バーとページを実 GPU で描画できることを確認する。続けて、
-//! 再生中の画面（nyaw の機能）を、サンプルの曲で開いて描画する。
+//! 同梱の再生中の画面のプラグインを、サンプルの曲で開いて描画する。
 //!
 //! 画像を `target/tmp/dashboard-plugin-*.bmp` に書き出す。`--ignored` のときのみ実行する。
 
@@ -19,6 +19,7 @@ use kernel::{Kernel, VrBackend};
 
 const SCREEN: (u32, u32) = (1280, 720);
 const COUNTER: &str = "net.chanfoo.nyaw.example.counter";
+const NOW_PLAYING: &str = "net.chanfoo.nyaw.extras.now-playing";
 
 pub fn main() -> ExitCode {
     if !common::should_run("dashboard_plugin") {
@@ -71,10 +72,12 @@ fn on_app<R: Send + 'static>(
         .expect("frame loop answers")
 }
 
-fn counter(cx: &gpui::App) -> Page {
+/// プラグイン `key` のページ。
+fn plugin(key: &'static str, cx: &gpui::App) -> Page {
+    let found = plugins::list(cx).into_iter().find(|p| p.key == key);
     Page::Plugin {
-        key: COUNTER.into(),
-        dir: plugins::list(cx)[0].dir.clone(),
+        key: key.into(),
+        dir: found.expect("the plugin is loaded").dir,
     }
 }
 
@@ -90,9 +93,8 @@ fn dashboard(cx: &mut gpui::App) -> gpui::Entity<Dashboard> {
         .expect("the dashboard")
 }
 
-/// バーとページのウィンドウ（見つかったものだけ）。ページは、`screen` ならダッシュボードの画面（再生中）、でなければプラグインの
-/// ページ。
-fn windows(cx: &mut gpui::App, screen: bool) -> Vec<(&'static str, gpui::AnyWindowHandle)> {
+/// バーとプラグインのページのウィンドウ（見つかったものだけ）。
+fn windows(cx: &mut gpui::App) -> Vec<(&'static str, gpui::AnyWindowHandle)> {
     let roots: Vec<_> = (cx.windows().into_iter())
         .filter_map(|w| w.downcast::<ui::PanelRoot>())
         .collect();
@@ -101,11 +103,7 @@ fn windows(cx: &mut gpui::App, screen: bool) -> Vec<(&'static str, gpui::AnyWind
         let Ok(view) = w.read(cx).map(|r| r.view()) else {
             continue;
         };
-        let page = if screen {
-            view.clone().downcast::<dashboard::Screen>().is_ok()
-        } else {
-            view.clone().downcast::<plugins::PluginPage>().is_ok()
-        };
+        let page = view.clone().downcast::<plugins::PluginPage>().is_ok();
         if view.downcast::<Dashboard>().is_ok() {
             found.push(("bar", w.into()));
         } else if page {
@@ -115,9 +113,8 @@ fn windows(cx: &mut gpui::App, screen: bool) -> Vec<(&'static str, gpui::AnyWind
     found
 }
 
-/// フレームループのタスクで、バーとページを1枚ずつ撮る（`Remote` の中ではパネルを更新中のため描画できない）。`screen` は
-/// [`windows`] と同じ。
-fn capture(remote: &Sender<ui::Remote>, screen: bool) -> Vec<(&'static str, ui::Frame)> {
+/// フレームループのタスクで、バーとページを1枚ずつ撮る（`Remote` の中ではパネルを更新中のため描画できない）。
+fn capture(remote: &Sender<ui::Remote>) -> Vec<(&'static str, ui::Frame)> {
     let shots = Arc::new(Mutex::new(Vec::new()));
     let out = shots.clone();
     on_app(remote, move |cx| {
@@ -125,7 +122,7 @@ fn capture(remote: &Sender<ui::Remote>, screen: bool) -> Vec<(&'static str, ui::
             cx.background_executor()
                 .timer(Duration::from_millis(50))
                 .await;
-            for (name, h) in cx.update(|cx| windows(cx, screen)) {
+            for (name, h) in cx.update(windows) {
                 let shot =
                     cx.update(|cx| cx.update_window(h, |_, window, cx| ui::capture(window, cx)));
                 if let Ok(Ok(f)) = shot {
@@ -152,6 +149,7 @@ fn scenario(remote: &Sender<ui::Remote>) {
         );
         plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
         plugins::pin(COUNTER, true, cx);
+        plugins::load_extras(cx);
         let bar = dashboard(cx);
         bar.update(cx, |_, cx| cx.notify());
     });
@@ -159,34 +157,35 @@ fn scenario(remote: &Sender<ui::Remote>) {
     // バーのボタンを押したときと同じく、ページを開いてはめる。
     on_app(remote, |cx| {
         let bar = dashboard(cx);
-        let page = counter(cx);
+        let page = plugin(COUNTER, cx);
         bar.update(cx, |d, cx| d.toggle(page, cx));
     });
     std::thread::sleep(Duration::from_millis(1500));
     let (current, page) = on_app(remote, |cx| {
         let bar = dashboard(cx);
-        (bar.read(cx).current(cx), counter(cx))
+        (bar.read(cx).current(cx), plugin(COUNTER, cx))
     });
     assert_eq!(current, Some(page), "the page is docked");
-    save(capture(remote, false), "dashboard-plugin");
-    // 再生中のボタンを押したときと同じく、再生中の画面を開く。
+    save(capture(remote), "dashboard-plugin");
+    // 開いているページのボタンをもう一度押したときと同じく、閉じる。続けて、再生中の画面を開く。
     on_app(remote, |cx| {
         let bar = dashboard(cx);
-        bar.update(cx, |d, cx| d.toggle(Page::NowPlaying, cx));
+        let page = plugin(COUNTER, cx);
+        bar.update(cx, |d, cx| d.toggle(page, cx));
+        let page = plugin(NOW_PLAYING, cx);
+        bar.update(cx, |d, cx| d.toggle(page, cx));
     });
     // 滑り込みが収まるまで待つ。
     std::thread::sleep(Duration::from_millis(2500));
     assert!(
-        on_app(remote, |_| dashboard::bar_button_u("now-playing")).is_some(),
+        on_app(remote, |_| dashboard::bar_button_u(NOW_PLAYING)).is_some(),
         "the now playing button is on the bar"
     );
-    let current = on_app(remote, |cx| dashboard(cx).read(cx).current(cx));
-    assert_eq!(
-        current,
-        Some(Page::NowPlaying),
-        "the now playing page is docked"
-    );
-    save(capture(remote, true), "dashboard-now-playing");
+    let (current, page) = on_app(remote, |cx| {
+        (dashboard(cx).read(cx).current(cx), plugin(NOW_PLAYING, cx))
+    });
+    assert_eq!(current, Some(page), "the now playing page is docked");
+    save(capture(remote), "dashboard-now-playing");
 }
 
 /// サンプルの曲（ジャケットは色の段階）。

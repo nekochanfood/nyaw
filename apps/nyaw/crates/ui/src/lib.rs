@@ -19,7 +19,6 @@ pub mod prefs;
 mod quit;
 pub mod swipe;
 pub mod tour;
-mod wrist_screen;
 
 pub use attach::{BAR_POPOVER_MAX_ROWS, BarSide, NavMenu, bar_popover};
 pub use cue::{TICK_SOUND, TICK_VOLUME, vibrate};
@@ -29,7 +28,6 @@ pub use nyaw::*;
 pub use popover::{PopoverAlign, PopoverItem, popover_button};
 pub use quit::{QuitDialog, QuitDialogBuild, ShowApp, ShowEmbeddedApp, quit_app, quit_dialog};
 pub use virtual_keyboard as keyboard;
-pub use wrist_screen::{WristScreen, register_wrist_screen, wrist_screens};
 
 #[cfg(test)]
 mod test_util;

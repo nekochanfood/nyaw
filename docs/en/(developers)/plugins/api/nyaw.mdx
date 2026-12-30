@@ -12,7 +12,8 @@ Registers a plugin page that users can open from the launcher's Plugins section 
 
 ```luau
 nyaw.page(spec: {
-	title: string,
+	title: string?,
+	title_key: string?,
 	icon: IconName?,
 	render: () -> Element,
 }) -> ()
@@ -20,7 +21,8 @@ nyaw.page(spec: {
 
 | Field | Type | Required | Description |
 | --- | --- | --- | --- |
-| `title` | `string` | Required | Title shown on the control bar, launcher tile, and bar tooltip. |
+| `title` | `string?` | Required without `title_key` | Title shown on the control bar, launcher tile, and bar tooltip. |
+| `title_key` | `string?` | — | Key in `locales/<language>.toml` used as the title. Takes precedence over `title` and follows the display language. |
 | `icon` | `IconName?` | Optional | Icon name for the launcher and bar. Defaults to `"puzzle-piece"` (see [`nyaw.ui`](/en/docs/plugins/api/ui#icons)). |
 | `render` | `() -> Element` | Required | Called on each draw to return a UI tree built with [`nyaw.ui`](/en/docs/plugins/api/ui). |
 

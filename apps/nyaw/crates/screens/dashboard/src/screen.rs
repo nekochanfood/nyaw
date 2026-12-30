@@ -1,9 +1,9 @@
-//! ダッシュボード内部画面（[`Screen`]）: クイック設定・ランチャー・再生中。各画面の実装は
-//! `quick_settings.rs` / `launcher.rs` / `now_playing.rs` の `impl Screen` にある。本モジュールは生成とソース一覧の監視のみ。
+//! ダッシュボード内部画面（[`Screen`]）: クイック設定・ランチャー。各画面の実装は
+//! `quick_settings.rs` / `launcher.rs` の `impl Screen` にある。本モジュールは生成とソース一覧の監視のみ。
 
 use super::*;
 
-/// クイック設定・ランチャー・再生中の起動仕様（`page` でいずれかを指定）。開くと `opened` でダッシュボードにドッキングする。
+/// クイック設定・ランチャーの起動仕様（`page` でいずれかを指定）。開くと `opened` でダッシュボードにドッキングする。
 /// クローズはナビゲーションバーまたはバーの同じボタンで行う。
 pub(crate) fn screen_spec(
     from: PanelId,
@@ -13,7 +13,6 @@ pub(crate) fn screen_spec(
 ) -> PanelSpec {
     let title = match page {
         Page::Launcher => "dashboard.launcher",
-        Page::NowPlaying => "dashboard.now_playing",
         _ => "dashboard.quick_settings",
     };
     PanelSpec::spawn(from, move |id, _, cx: &mut Context<Screen>| {
@@ -26,14 +25,12 @@ pub(crate) fn screen_spec(
 
 impl Screen {
     /// 現在の表示のうち、時間だけで変わるもの。前回と同じなら再描画しても同じ画像になる（毎秒の再描画の判定）。
-    /// 時計は分、通知は経過時間の文字列、再生中は再生位置の秒（一時停止中も、外部のシークで変わる）、ランチャーはソース
-    /// 到着待ちの間だけ毎秒。
-    fn time_key(&self, cx: &App) -> (i64, u64, Option<u64>, Option<i64>) {
+    /// 時計は分、通知は経過時間の文字列、ランチャーはソース到着待ちの間だけ毎秒。
+    fn time_key(&self, cx: &App) -> (i64, u64, Option<i64>) {
         use std::hash::{Hash, Hasher};
         let now = i18n::now();
         let mut stamps = std::collections::hash_map::DefaultHasher::new();
-        let control = cx.global::<PanelControl>();
-        if !matches!(self.page, Page::Launcher | Page::NowPlaying) {
+        if self.page != Page::Launcher {
             for n in ui::notification::notes(cx)
                 .iter()
                 .filter(|n| !self.dismissed.contains(&n.id))
@@ -41,13 +38,9 @@ impl Screen {
                 quick_settings::stamp(cx, n.arrived, now).hash(&mut stamps);
             }
         }
-        let position = match self.page {
-            Page::NowPlaying => (control.media.as_ref()).map(|m| m.position_now().as_secs()),
-            _ => None,
-        };
         let waiting =
             (self.page == Page::Launcher && self.pending.is_some()).then(|| now.timestamp());
-        (now.timestamp() / 60, stamps.finish(), position, waiting)
+        (now.timestamp() / 60, stamps.finish(), waiting)
     }
 
     pub(crate) fn new(
@@ -58,7 +51,7 @@ impl Screen {
     ) -> Self {
         cx.observe_global::<ui::notification::UpdateNotice>(|this, cx| ui::notify(this.panel, cx))
             .detach();
-        // 1秒ごとに、時間で変わる表示（時計・通知の経過時間・再生位置・ソース到着待ち）が前回と違うときだけ再描画する。
+        // 1秒ごとに、時間で変わる表示（時計・通知の経過時間・ソース到着待ち）が前回と違うときだけ再描画する。
         cx.spawn(async move |this, cx| {
             // 最初の待機の前に現在の表示を保持する（最初の1秒で分が変わっても再描画する）。
             let Ok(mut last) = this.update(cx, |s, cx| Some(s.time_key(cx))) else {
@@ -78,10 +71,6 @@ impl Screen {
             }
         })
         .detach();
-        // 再生中のアプリのウィンドウの一覧は、ダッシュボードのもの（プラグインと同じ）を使う。
-        let media_windows = (dashboard.upgrade())
-            .map(|d| d.read(cx).media_windows.clone())
-            .unwrap_or_else(|| MediaWindows::new(dashboard.clone(), panel));
         let mut this = Self {
             panel,
             page: page.clone(),
@@ -106,8 +95,6 @@ impl Screen {
             swipes: Default::default(),
             expanding: Default::default(),
             open_after: None,
-            media_images: None,
-            media_windows,
         };
         if page == Page::QuickSettings {
             this.answer_center(panel, cx);
@@ -173,7 +160,6 @@ impl Render for Screen {
         let theme = Theme::current(cx);
         match self.page {
             Page::Launcher => self.apps_page(&theme, cx),
-            Page::NowPlaying => self.now_playing(cx),
             // デバッグ・設定は `main` が渡す別画面であり、`Screen` にはならない。
             _ => {
                 let width = clock_width(window, QUICK_TIME_PX);

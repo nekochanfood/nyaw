@@ -32,6 +32,8 @@ const PROGRESS_HIT_PX: f32 = 32.0;
 const DIM: u32 = 0x8c;
 /// `glass` のボタンを押したときなどに付く背景の濃さ。画像の上でも見えるよう、反対のテーマの色を使う。
 const GLASS_OPACITY: f32 = 0.125;
+/// 直径を決めた丸いボタンの、glass のときの背景の不透明度。
+const SIZED_GLASS_OPACITY: f32 = 0.25;
 
 /// 並べる要素の、横（`row`）または縦（`column`）と直交する向きの揃え方と、並べる向きの配置方法。
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -116,7 +118,11 @@ pub enum Node {
         text: String,
         size: f32,
         bold: bool,
-        color: Color,
+        color: Ink,
+        /// 不透明度（0〜1）。
+        opacity: f32,
+        /// 文字の大きさに対する行の高さ（省くと既定）。
+        line_height: Option<f32>,
         /// 収まらなければ末尾を省く。
         truncate: bool,
         max_width: Option<f32>,
@@ -125,6 +131,8 @@ pub enum Node {
         src: ImageSource,
         /// 一辺の長さ。省くと、親の大きさいっぱいに広げて切り抜く。
         size: Option<f32>,
+        /// 広げたとき、円にする（手首の画面）。
+        circle: bool,
         rounded: bool,
         /// 文字が読めるよう、背景の色を重ねて暗く（明るく）する。
         dim: bool,
@@ -155,6 +163,11 @@ pub enum Node {
         glass: bool,
         tooltip: Option<String>,
         disabled: bool,
+        /// 押した後のように、背景を出したままにする。
+        selected: bool,
+        /// 直径を決めた丸いボタン（アイコンだけのもの）と、そのアイコンの大きさ。
+        size: Option<f32>,
+        icon_size: Option<f32>,
         on_press: Option<Function>,
     },
     Switch {
@@ -428,11 +441,33 @@ struct Parser {
     bytes: usize,
     /// 読んだ図形の点の数。
     points: usize,
-    /// 文字盤の木。操作を受け付ける部品と、大きさが決まっている部品（進み具合のバー）を拒む。
-    face: bool,
-    /// 次に読む要素の親が図形を置ける場所か（文字盤の最上位か `ui.layers`）。図形は親いっぱいに重ねて描画するため、
+    surface: Surface,
+    /// 次に読む要素の親が図形を置ける場所か（文字盤と手首の画面の、最上位か `ui.layers`）。図形は親いっぱいに重ねて描画するため、
     /// 子要素のサイズで大きさが決まる `ui.column` や `ui.row` の中では文字盤を覆えない。
     shapes_here: bool,
+}
+
+/// 木を描く場所。
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Surface {
+    /// ページ。図形を置けない。
+    Page,
+    /// 文字盤。操作を受け付ける部品と、大きさが決まっている部品（進み具合のバー）を拒む。
+    Face,
+    /// 手首の画面。左右の動きは画面の切り替えに使うので、横へ動かす部品と、フォーカスの要る入力欄を拒む。
+    Screen,
+}
+
+impl Surface {
+    /// この場所に置けない部品 `kind` なら、場所の名前（エラーに書く）。
+    fn refuses(self, kind: &str) -> Option<&'static str> {
+        let (refused, name): (&[&str], _) = match self {
+            Self::Page => (&[], ""),
+            Self::Face => (&["progress", "button", "switch", "slider"], "watch face"),
+            Self::Screen => (&["progress", "slider", "input"], "watch screen"),
+        };
+        refused.contains(&kind).then_some(name)
+    }
 }
 
 impl Node {
@@ -470,6 +505,13 @@ impl Node {
             }
             Node::Icon { size, .. } => *size *= k,
             Node::Shape(drawing) => drawing.scale *= k,
+            Node::Button {
+                size, icon_size, ..
+            } if size.is_some() => {
+                for s in size.iter_mut().chain(icon_size) {
+                    *s *= k;
+                }
+            }
             Node::Progress { .. }
             | Node::Button { .. }
             | Node::Switch { .. }
@@ -491,26 +533,28 @@ impl Node {
 
     /// `render` の戻り値を検査する。誤りは、どの部品のどの属性かを示す文にする。
     pub fn parse(value: Value) -> Result<Node, String> {
+        Self::parse_on(Surface::Page, value)
+    }
+
+    fn parse_on(surface: Surface, value: Value) -> Result<Node, String> {
         Parser {
             nodes: 0,
             bytes: 0,
             points: 0,
-            face: false,
-            shapes_here: false,
+            surface,
+            shapes_here: surface != Surface::Page,
         }
         .node(value, 0)
     }
 
     /// 文字盤の `render` の戻り値を検査する（[`Self::parse`] と同じ。ただし操作を受け付ける部品と進み具合のバーは使えない）。
     pub fn parse_face(value: Value) -> Result<Node, String> {
-        Parser {
-            nodes: 0,
-            bytes: 0,
-            points: 0,
-            face: true,
-            shapes_here: true,
-        }
-        .node(value, 0)
+        Self::parse_on(Surface::Face, value)
+    }
+
+    /// 手首の画面の `render` の戻り値を検査する（文字盤と同じ図形と、ボタンを使える）。
+    pub fn parse_screen(value: Value) -> Result<Node, String> {
+        Self::parse_on(Surface::Screen, value)
     }
 }
 
@@ -530,12 +574,12 @@ impl Parser {
         let kind = self
             .string(&t, "kind", "element")?
             .ok_or("ui element without kind")?;
-        if self.face && matches!(kind.as_str(), "progress" | "button" | "switch" | "slider") {
-            return Err(format!("{kind} cannot be used in a watch face"));
+        if let Some(place) = self.surface.refuses(&kind) {
+            return Err(format!("{kind} cannot be used in a {place}"));
         }
         let shapes_here = std::mem::replace(&mut self.shapes_here, false);
         if SHAPES.contains(&kind.as_str()) {
-            if !self.face {
+            if self.surface == Surface::Page {
                 return Err(format!("{kind} can only be used in a watch face"));
             }
             if !shapes_here {
@@ -548,7 +592,10 @@ impl Parser {
         Ok(match k {
             "column" | "row" => Node::Stack {
                 row: k == "row",
-                gap: self.choice(&t, k, "gap", gap)?.unwrap_or(spacing::MD),
+                gap: match raw(&t, "gap", k)? {
+                    Value::Integer(_) | Value::Number(_) => length(&t, "gap", k)?.unwrap_or(0.0),
+                    _ => self.choice(&t, k, "gap", gap)?.unwrap_or(spacing::MD),
+                },
                 children: self.children(&t, k, depth)?,
                 align: self.choice(&t, k, "align", align)?,
                 justify: self.choice(&t, k, "justify", justify)?,
@@ -566,6 +613,7 @@ impl Parser {
                     .choice(&t, k, "src", ImageSource::parse)?
                     .ok_or("image: src is required")?,
                 size: length(&t, "size", k)?,
+                circle: self.surface == Surface::Screen,
                 rounded: flag(&t, "rounded", k)?,
                 dim: flag(&t, "dim", k)?,
                 fallback: self
@@ -598,9 +646,17 @@ impl Parser {
                         _ => None,
                     })?
                     .unwrap_or(false),
-                color: self
-                    .choice(&t, k, "color", Color::parse)?
-                    .unwrap_or(Color::NeutralText),
+                // ページではテーマの役割だけを使い、背景の黒い文字盤と手首の画面では、図形と同じ色も使える。
+                color: match self.surface {
+                    Surface::Page => {
+                        let role = self.choice(&t, k, "color", Color::parse)?;
+                        role.map(|c| Ink::one(Base::Role(c)))
+                    }
+                    Surface::Face | Surface::Screen => self.ink(&t, k, "color")?,
+                }
+                .unwrap_or(Ink::one(Base::Role(Color::NeutralText))),
+                opacity: number(&t, "opacity", k)?.unwrap_or(1.0).clamp(0.0, 1.0) as f32,
+                line_height: number(&t, "line_height", k)?.map(|n| n.clamp(0.5, 4.0) as f32),
             },
             _ if SHAPES.contains(&k) => Node::Shape(self.shape(&t, k)?),
             "icon" => Node::Icon {
@@ -631,6 +687,10 @@ impl Parser {
                 if label.is_empty() && icon.is_none() && image.is_none() {
                     return Err("button: label or icon is required".into());
                 }
+                let size = length(&t, "size", k)?;
+                if size.is_some() && (!label.is_empty() || icon.is_none() || image.is_some()) {
+                    return Err("button: size needs an icon without a label or image".into());
+                }
                 Node::Button {
                     id: self.id(&t, k)?,
                     label,
@@ -640,6 +700,9 @@ impl Parser {
                     glass,
                     tooltip: self.string(&t, "tooltip", k)?,
                     disabled: flag(&t, "disabled", k)?,
+                    selected: flag(&t, "selected", k)?,
+                    size,
+                    icon_size: length(&t, "icon_size", k)?,
                     on_press: function(&t, "on_press", k)?,
                 }
             }
@@ -1121,6 +1184,8 @@ fn build(
             size,
             bold,
             color,
+            opacity,
+            line_height,
             truncate,
             max_width,
         } => {
@@ -1132,7 +1197,8 @@ fn build(
             div()
                 .text_size(px(size))
                 .font_weight(weight)
-                .text_color(rgba(color.of(theme)))
+                .text_color(rgba(fade(color.of(theme), opacity)))
+                .when_some(line_height, |d, h| d.line_height(px(size * h)))
                 .when(truncate, |d| d.min_w_0().truncate())
                 .when_some(max_width, |d, w| d.max_w(px(w)))
                 .when_some(id, |d, id| d.debug_selector(move || id))
@@ -1147,14 +1213,17 @@ fn build(
         Node::Image {
             src,
             size,
+            circle,
             rounded,
             dim,
             fallback,
             scale,
         } => {
-            // 広げた画像は、ページの角に合わせて丸める。
+            // 広げた画像は、ページの角か、手首の画面の円に合わせて丸める。
+            let circle = circle && size.is_none();
             let radius = px(scale
                 * match (rounded, size) {
+                    _ if circle => crate::FACE_SIZE / 2.0,
                     (false, _) => 0.0,
                     (true, Some(_)) => design::radius::LG,
                     (true, None) => design::radius::XL,
@@ -1167,7 +1236,8 @@ fn build(
                 (Some(image), _) => {
                     let i = img(image)
                         .debug_selector(move || format!("image-{src:?}"))
-                        .rounded(radius);
+                        .rounded(radius)
+                        .when(circle, |i| i.circular_corners());
                     match size {
                         Some(s) => i.size(px(s)),
                         // `img` は画像の縦横比を維持するため、`size_full` だけでは高さが幅から決まりコンテナからはみ出す
@@ -1203,6 +1273,7 @@ fn build(
                             .absolute()
                             .inset_0()
                             .rounded(radius)
+                            .when(circle, |d| d.circular_corners())
                             .bg(rgba(theme.background & !0xff | DIM)),
                     )
                 })
@@ -1262,21 +1333,34 @@ fn build(
             glass,
             tooltip,
             disabled,
+            selected,
+            size,
+            icon_size,
             on_press,
         } => {
             let picture = match (image.and_then(|i| images.get(i)), icon) {
                 // 文字も画像も無いアイコンだけのボタンは、丸いボタンにする（ツールチップで何のボタンかを示す）。
                 (None, Some(glyph)) if label.is_empty() => {
-                    let mut b = components::icon_button(
-                        theme,
-                        id,
-                        glyph,
-                        tooltip.unwrap_or_default(),
-                        variant,
-                    );
+                    let tooltip = tooltip.unwrap_or_default();
+                    let mut b = match size {
+                        None => components::icon_button(theme, id, glyph, tooltip, variant),
+                        Some(d) => components::round_button(theme, id, tooltip, variant)
+                            .size(px(d))
+                            .circular_corners()
+                            .child(
+                                design::icon(glyph)
+                                    .weight(design::Weight::Bold)
+                                    .size(px(icon_size.unwrap_or(d / 2.0))),
+                            ),
+                    };
                     if glass {
                         b = glass_button(b, theme);
                     }
+                    if size.is_some() {
+                        // 小さな画面で押せる所が分かるよう、背景を濃くする（glass とゴーストだけに働く）。
+                        b = b.background_opacity(SIZED_GLASS_OPACITY);
+                    }
+                    b = b.selected(selected);
                     if disabled {
                         b = b.disabled();
                     } else if let Some(f) = on_press {
@@ -1302,6 +1386,7 @@ fn build(
             if glass {
                 b = glass_button(b, theme);
             }
+            b = b.selected(selected);
             if let Some(tooltip) = tooltip {
                 b = b.tooltip(tooltip);
             }
@@ -1530,7 +1615,7 @@ fn glass_button(b: components::Button, theme: &Theme) -> components::Button {
 }
 
 /// `tone` を指定した部品の中で使うテーマ。
-fn toned(theme: &Theme, tone: Option<Tone>) -> Theme {
+pub(crate) fn toned(theme: &Theme, tone: Option<Tone>) -> Theme {
     match tone {
         Some(Tone::Light) => Theme::LIGHT,
         Some(Tone::Dark) => Theme::DARK,

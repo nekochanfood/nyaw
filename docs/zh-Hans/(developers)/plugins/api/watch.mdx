@@ -165,3 +165,50 @@ nyaw.watch.face({
 	end,
 })
 ```
+
+## `nyaw.watch.screen(spec)`
+
+注册显示在表盘旁边的画面。用户可通过[左右滑动](/zh-Hans/docs/features/wrist)切换画面。只能在 `init.luau` 运行期间注册，每个插件最多 4 个。
+
+```luau
+nyaw.watch.screen(spec: { id: string, visible: boolean?, render: () -> Element }) -> ()
+nyaw.watch.visible(id: string, visible: boolean) -> ()
+```
+
+| 字段 | 类型 | 必需 | 说明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必需 | 插件内唯一的画面 ID（格式与表盘 ID 相同）。 |
+| `visible` | `boolean?` | — | 注册时是否显示（默认 `true`）。之后可用 `nyaw.watch.visible` 切换（不能在 `render` 中调用）。 |
+| `render` | `() -> Element` | 必需 | 返回画面 UI 树的函数。 |
+
+- **坐标与背景**：与表盘相同，为 400 px 见方，并裁剪为圆形。背景始终为黑色，使用深色主题。
+- **可用元素**：除表盘的元素和图形外，还可使用 [`ui.button`](/zh-Hans/docs/plugins/api/ui#ui-button)。由于左右移动用于切换画面，不能使用 `ui.progress`、`ui.slider` 和 `ui.input`。
+- **重绘**：正常显示期间每秒重绘。按下按钮或定时器运行后也会重绘。
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+
+nyaw.watch.screen({
+	id = "counter",
+	render = function()
+		return ui.column({
+			fill = true,
+			align = "center",
+			justify = "center",
+			ui.text(tostring(count), { size = 96, weight = "bold", color = "#ffffff" }),
+			ui.button({
+				id = "add",
+				icon = "plus",
+				variant = "glass",
+				size = 84,
+				tooltip = "Add",
+				on_press = function()
+					count += 1
+				end,
+			}),
+		})
+	end,
+})
+```

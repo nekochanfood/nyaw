@@ -351,7 +351,7 @@ fn redraws(before: &Readout, after: &Readout) -> bool {
 }
 
 /// 再生中のメディアの表示が同じか。再生位置（`position`・`at`）は比べない（再生中の画面が毎秒自分で見る）。
-fn same_media(
+pub fn same_media(
     a: &Option<std::sync::Arc<kernel::subsystems::media::NowPlaying>>,
     b: &Option<std::sync::Arc<kernel::subsystems::media::NowPlaying>>,
 ) -> bool {

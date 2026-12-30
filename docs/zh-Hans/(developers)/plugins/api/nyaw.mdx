@@ -12,7 +12,8 @@ icon: Cube
 
 ```luau
 nyaw.page(spec: {
-	title: string,
+	title: string?,
+	title_key: string?,
 	icon: IconName?,
 	render: () -> Element,
 }) -> ()
@@ -20,7 +21,8 @@ nyaw.page(spec: {
 
 | 字段 | 类型 | 必需 | 说明 |
 | --- | --- | --- | --- |
-| `title` | `string` | 必需 | 显示在操作栏、启动器磁贴和栏工具提示上的标题。 |
+| `title` | `string?` | 未指定 `title_key` 时必需 | 显示在操作栏、启动器磁贴和栏工具提示上的标题。 |
+| `title_key` | `string?` | — | 用作标题的 `locales/<语言>.toml` 键。优先于 `title`，并随显示语言切换。 |
 | `icon` | `IconName?` | 可选 | 启动器和栏使用的图标名称。默认为 `"puzzle-piece"`（参见 [`nyaw.ui`](/zh-Hans/docs/plugins/api/ui#icons)）。 |
 | `render` | `() -> Element` | 必需 | 每次绘制时调用，返回使用 [`nyaw.ui`](/zh-Hans/docs/plugins/api/ui) 构建的 UI 树。 |
 

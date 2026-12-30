@@ -8,13 +8,13 @@ icon: MusicNotes
   Declare `permissions = ["media"]` in `plugin.toml`. Without it, `nyaw.media` is `nil`.
 </Callout>
 
-Use `nyaw.media.current()` to read information about playing or paused media. Call playback controls from a page interaction handler.
+Use `nyaw.media.current()` to read information about playing or paused media. Call playback controls from an interaction handler of a page or a watch screen.
 
-The example plugin [`examples/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau) uses this API to rebuild nyaw's Now playing screen, shown below.
+The bundled plugin [`extras/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/extras/now-playing/init.luau) uses this API to build the Now playing screen, shown below, and its watch screen.
 
 <Shot
   name="dashboard-now-playing"
-  alt="nyaw's Now playing screen, which the example plugin rebuilds with nyaw.media and nyaw.ui"
+  alt="The Now playing screen, which the bundled plugin builds with nyaw.media and nyaw.ui"
   width={1024}
   height={768}
 />
@@ -29,6 +29,7 @@ The example plugin [`examples/now-playing`](https://github.com/nekochanfood/nyaw
 | `nyaw.media.seek` | `(seconds: number) -> ()` | Seeks to `seconds` in the current track. |
 | `nyaw.media.switch` | `(forward: boolean) -> ()` | Switches to the next (`true`) or previous (`false`) session. |
 | `nyaw.media.open_app` | `() -> ()` | Opens the playing app's window or asks it to raise itself. |
+| `nyaw.media.on_change` | `(callback: (() -> ())?) -> ()` | Registers one function to call when the media changes. Pass `nil` to remove it. |
 
 ## `nyaw.media.current()`
 
@@ -65,11 +66,22 @@ type Media = {
   | `controls.*` | `boolean` | Which playback actions the player supports. |
 </Details>
 
+## `nyaw.media.on_change(callback)`
+
+Calls `callback` right after the plugin loads, when the track, playback state, session, or supported controls change, and after a seek. It is not called just because playback advances. To show the position, redraw with `nyaw.timer.every` while media is playing.
+
+```luau
+nyaw.media.on_change(function()
+	nyaw.bar.visible(nyaw.media.current() ~= nil)
+end)
+```
+
 ## Playback action rules
 
 To prevent background control without user input, playback actions (`play_pause`, `next`, `previous`, `seek`, `switch`, `open_app`) follow strict dispatch rules.
 
 - **Handlers only**: Actions run only when called inside a page interaction handler (`on_press`, `on_seek`, etc.) that returns without error. Calls in `render`, timers, or load time are discarded.
+- **Target**: An action goes to the session that was shown when the screen was drawn. If the session has changed since then, the request is discarded.
 - **At most 8 per call**: A 9th call raises a runtime error; if it propagates out of the handler, all queued actions for that call are discarded.
 - **Clamping and support**: `seek` requires a finite number `>= 0` and clamps to `duration`. Unsupported actions (`controls.* == false`) and `switch` with `sessions <= 1` are ignored.
 

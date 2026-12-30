@@ -8,13 +8,13 @@ icon: MusicNotes
   在 `plugin.toml` 中宣告 `permissions = ["media"]`。未宣告時，`nyaw.media` 為 `nil`。
 </Callout>
 
-使用 `nyaw.media.current()` 讀取正在播放或已暫停媒體的資訊。在頁面互動處理常式中呼叫播放控制函式。
+使用 `nyaw.media.current()` 讀取正在播放或已暫停媒體的資訊。在頁面或手腕畫面的互動處理常式中呼叫播放控制函式。
 
-範例外掛程式 [`examples/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau) 使用此 API 重建 nyaw 的「正在播放」畫面，如下所示。
+內建外掛程式 [`extras/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/extras/now-playing/init.luau) 使用此 API 建立「正在播放」畫面（如下所示）與手腕畫面。
 
 <Shot
   name="dashboard-now-playing"
-  alt="nyaw 的「正在播放」畫面，由範例外掛程式使用 nyaw.media 與 nyaw.ui 重建"
+  alt="內建外掛程式使用 nyaw.media 與 nyaw.ui 建立的「正在播放」畫面"
   width={1024}
   height={768}
 />
@@ -29,6 +29,7 @@ icon: MusicNotes
 | `nyaw.media.seek` | `(seconds: number) -> ()` | 跳至目前曲目的第 `seconds` 秒。 |
 | `nyaw.media.switch` | `(forward: boolean) -> ()` | 切換至下一個（`true`）或上一個（`false`）媒體工作階段。 |
 | `nyaw.media.open_app` | `() -> ()` | 開啟播放中應用程式的視窗，或要求該應用程式將視窗帶到最前。 |
+| `nyaw.media.on_change` | `(callback: (() -> ())?) -> ()` | 註冊媒體變更時呼叫的函式（僅一個，傳入 `nil` 可取消）。 |
 
 ## `nyaw.media.current()`
 
@@ -65,11 +66,22 @@ type Media = {
   | `controls.*` | `boolean` | 播放器支援的播放操作。 |
 </Details>
 
+## `nyaw.media.on_change(callback)`
+
+外掛程式載入後，以及曲目、播放狀態、工作階段或支援的操作變更、跳轉播放位置時，會呼叫 `callback`。僅因播放而使位置前進時不會呼叫。若要顯示播放位置，請在播放期間使用 `nyaw.timer.every` 重繪。
+
+```luau
+nyaw.media.on_change(function()
+	nyaw.bar.visible(nyaw.media.current() ~= nil)
+end)
+```
+
 ## 播放操作規則
 
 為防止在未經使用者操作的情況下於背景控制播放，播放操作（`play_pause`、`next`、`previous`、`seek`、`switch`、`open_app`）會遵循嚴格的派送規則。
 
 - **僅限處理常式**：只有在頁面互動處理常式（`on_press`、`on_seek` 等）內呼叫，且處理常式未發生錯誤而正常回傳時，操作才會執行。在 `render`、計時器或載入期間呼叫的操作會被捨棄。
+- **操作對象**：操作會傳送至繪製畫面時顯示的工作階段。若之後已切換工作階段，要求會被捨棄。
 - **每次呼叫最多 8 個**：第 9 次呼叫會引發執行階段錯誤；若錯誤向外傳播到處理常式之外，該次呼叫排入佇列的所有操作都會被捨棄。
 - **數值限制與支援範圍**：`seek` 需要有限的數值 `>= 0`，並會將數值限制在 `duration` 以內。不支援的操作（`controls.* == false`）以及在 `sessions <= 1` 時的 `switch` 會被忽略。
 

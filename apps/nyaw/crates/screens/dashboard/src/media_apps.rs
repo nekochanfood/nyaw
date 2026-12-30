@@ -1,5 +1,4 @@
-//! 再生中のアプリのウィンドウを探して開く。ダッシュボードの再生中の画面と、プラグインの `nyaw.media`
-//! （[`plugins::MediaApps`]）が使う。ウィンドウのミラーリングはダッシュボードが持つので、ここで行う。
+//! 再生中のアプリのウィンドウを探して開く。プラグインの `nyaw.media` が使う（[`plugins::MediaApps`]）。ウィンドウのミラーリングはダッシュボードが持つので、ここで行う。
 
 use super::*;
 use std::cell::RefCell;
@@ -199,8 +198,10 @@ impl Clone for MediaWindows {
 }
 
 impl plugins::MediaApps for MediaWindows {
-    fn window(&self, app: &media::App, cx: &mut App) -> Option<plugins::AppWindow> {
-        self.refresh(false, cx);
+    fn window(&self, app: &media::App, refresh: bool, cx: &mut App) -> Option<plugins::AppWindow> {
+        if refresh {
+            self.refresh(false, cx);
+        }
         self.find(app).map(|(_, icon)| plugins::AppWindow { icon })
     }
 

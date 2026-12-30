@@ -165,3 +165,50 @@ nyaw.watch.face({
 	end,
 })
 ```
+
+## `nyaw.watch.screen(spec)`
+
+Registers a screen next to the watch face. Users switch between screens by [swiping left or right](/en/docs/features/wrist). You can register up to 4 screens per plugin, only while `init.luau` runs.
+
+```luau
+nyaw.watch.screen(spec: { id: string, visible: boolean?, render: () -> Element }) -> ()
+nyaw.watch.visible(id: string, visible: boolean) -> ()
+```
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `id` | `string` | Required | Screen ID, unique within the plugin (same format as a watch face ID). |
+| `visible` | `boolean?` | — | Whether the screen is listed when registered (default `true`). Change it later with `nyaw.watch.visible`, which cannot be called during `render`. |
+| `render` | `() -> Element` | Required | Function that returns the UI tree of the screen. |
+
+- **Coordinates and background**: A 400 px square like a watch face, clipped to a circle. The background is always black and the theme is dark.
+- **Elements**: Everything a watch face can use, plus [`ui.button`](/en/docs/plugins/api/ui#ui-button). `ui.progress`, `ui.slider`, and `ui.input` are not available because horizontal movement switches screens.
+- **Redrawing**: The screen redraws every second in the active display, and after button presses and timers.
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+
+nyaw.watch.screen({
+	id = "counter",
+	render = function()
+		return ui.column({
+			fill = true,
+			align = "center",
+			justify = "center",
+			ui.text(tostring(count), { size = 96, weight = "bold", color = "#ffffff" }),
+			ui.button({
+				id = "add",
+				icon = "plus",
+				variant = "glass",
+				size = 84,
+				tooltip = "Add",
+				on_press = function()
+					count += 1
+				end,
+			}),
+		})
+	end,
+})
+```

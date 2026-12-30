@@ -69,7 +69,7 @@ nyaw 运行对应控件的处理函数。处理成功后，nyaw 会派发排队�
 </Details>
 
 <Callout type="idea" title="安全截断长字符串">
-  超过 4096 字节的字符串（如过长的媒体标题）会导致 UI 校验失败并停止插件。传给 `ui.text` 或 `ui.button` 之前，按 UTF-8 字符边界将动态文本截断到 4096 字节以内，可参考 [`now-playing` 示例](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau)。
+  超过 4096 字节的字符串（如过长的媒体标题）会导致 UI 校验失败并停止插件。传给 `ui.text` 或 `ui.button` 之前，按 UTF-8 字符边界将动态文本截断到 4096 字节以内，可参考[内置的 `now-playing` 插件](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/extras/now-playing/init.luau)。
 </Callout>
 
 ## 错误与恢复

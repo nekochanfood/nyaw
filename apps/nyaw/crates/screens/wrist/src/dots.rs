@@ -15,7 +15,8 @@ use design::dial::{Pen, fade};
 use design::{drive, press};
 use gpui::{
     Bounds, Context, DispatchPhase, Div, MouseButton, MouseDownEvent, MouseExitEvent,
-    MouseMoveEvent, MouseUpEvent, Pixels, Point, Task, Window, canvas, div, prelude::*,
+    MouseMoveEvent, MouseUpEvent, Pixels, Point, SharedString, Task, Window, canvas, div,
+    prelude::*,
 };
 
 use super::{Wrist, face::BASE};
@@ -32,7 +33,7 @@ const DOT: f32 = 10.0;
 const PILL: f32 = 26.0;
 const GAP: f32 = 10.0;
 const MARGIN: f32 = 12.0;
-/// 帯の長さの上限（周の割合）。これより長いと、再生中の画面のボタンに重なる。
+/// 帯の長さの上限（周の割合）。これより長いと、画面の下の方に置いたボタンに重なる。
 const MAX_SPAN: f32 = 0.26;
 /// 帯の黒と、点の白の濃さ（通常、指している間、出している画面）。
 const GROUND: f32 = 0.6;
@@ -155,7 +156,7 @@ impl Wrist {
     /// 全体の濃さ（AOD へ移る間に消す）。
     pub(super) fn page_dots(
         &mut self,
-        ids: Vec<Option<&'static str>>,
+        ids: Vec<Option<SharedString>>,
         selected: usize,
         strength: f32,
         window: &mut Window,
@@ -230,7 +231,7 @@ impl Wrist {
                                 cx.stop_propagation();
                                 w.reveal_dots(cx);
                                 if let Some(i) = index_at(at(e.position), &spots, true) {
-                                    w.pick(screens[i], cx);
+                                    w.pick(screens[i].clone(), cx);
                                 }
                             }
                             return;
@@ -261,7 +262,7 @@ impl Wrist {
                     let _ = w.update(cx, |w, cx| {
                         w.dots.scrub = true;
                         w.reveal_dots(cx);
-                        w.pick(ids[i], cx);
+                        w.pick(ids[i].clone(), cx);
                     });
                 });
                 let w = wrist.clone();

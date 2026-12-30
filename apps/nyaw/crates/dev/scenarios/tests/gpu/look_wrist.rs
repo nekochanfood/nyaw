@@ -33,15 +33,13 @@ impl Render for Host {
     }
 }
 
-/// 並ぶ画面が文字盤も含めて `count` 枚になるよう、何も描かない画面を足す。
+/// 並ぶ画面が文字盤も含めて `count` 枚になるよう、何も描かない画面のプラグインを足す（1つのプラグインは4枚まで）。
 fn fill_screens(count: usize, cx: &mut gpui::App) {
-    for i in ui::wrist_screens(cx).len() + 1..count {
-        let screen = ui::WristScreen {
-            id: format!("filler-{i}").leak(),
-            shown: |_| true,
-            draw: |_, _, _| gpui::Empty.into_any_element(),
-        };
-        ui::register_wrist_screen(screen, cx);
+    for i in plugins::screens(cx).len() + 1..count {
+        let code = r#"
+            nyaw.watch.screen({ id = "filler", render = function() return nyaw.ui.layers({}) end })
+        "#;
+        plugins::load_source(&format!("com.example.filler-{i}"), code, cx);
     }
 }
 
@@ -129,7 +127,6 @@ pub fn main() {
         design::font::install(cx);
         design::corner::install();
         plugins::load_extras(cx);
-        dashboard::register_wrist_screen(cx);
         // 移る途中も撮るので、動きを付ける。
         cx.set_global(design::Motion::default());
         let look = |on: bool, cx: &mut gpui::App| {

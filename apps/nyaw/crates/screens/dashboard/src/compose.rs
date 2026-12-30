@@ -152,15 +152,6 @@ impl Dashboard {
             Page::QuickSettings,
             false,
         ));
-        if ctl.media.is_some() {
-            out.push(page(
-                "dashboard-now-playing",
-                &icons::PLAYLIST,
-                "dashboard.now_playing",
-                Page::NowPlaying,
-                false,
-            ));
-        }
         for p in plugins::bar(cx) {
             let target = Page::Plugin {
                 key: p.key.clone().into(),

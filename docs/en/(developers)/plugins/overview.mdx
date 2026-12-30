@@ -47,7 +47,7 @@ A plugin is either a single folder or a ZIP archive renamed to `.nyawplugin`. Be
 
 | Source | Location | Activation |
 | --- | --- | --- |
-| **Bundled** | Embedded in nyaw ([chosen at build time](/en/docs/building#bundled-plugins)) | Active unless the user turns it off in Settings (reserved namespace `net.chanfoo.nyaw`). Public releases bundle `net.chanfoo.nyaw.extras.watch` (watch faces) and `net.chanfoo.nyaw.extras.theme` (colour themes) |
+| **Bundled** | Embedded in nyaw ([chosen at build time](/en/docs/building#bundled-plugins)) | Active unless the user turns it off in Settings (reserved namespace `net.chanfoo.nyaw`). Public releases bundle `net.chanfoo.nyaw.extras.now-playing` (the Now playing screen), `net.chanfoo.nyaw.extras.watch` (watch faces), and `net.chanfoo.nyaw.extras.theme` (colour themes) |
 | **Development** | `--plugins=<dir>` | Runs without approval (unless pointing at the install folder) |
 | **Installed** | OS plugin install folder | Paused until enabled by the user in Settings |
 
@@ -57,11 +57,11 @@ A plugin is either a single folder or a ZIP archive renamed to `.nyawplugin`. Be
 | --- | --- | --- |
 | [`nyaw`](/en/docs/plugins/api/nyaw) | Page registration (`page`), translations (`t`), logging (`print`) | None |
 | [`nyaw.ui`](/en/docs/plugins/api/ui) | Layout, text, icons, images, buttons, switches, sliders, progress, watch shapes (`hand`, `arc`, `label` and more) | None (`media` for `media:*`) |
-| [`nyaw.watch`](/en/docs/plugins/api/watch) | Custom watch faces (`face`) | None |
+| [`nyaw.watch`](/en/docs/plugins/api/watch) | Custom watch faces (`face`) and watch screens (`screen`, `visible`) | None |
 | [`nyaw.timer`](/en/docs/plugins/api/timer) | Delayed (`after`), repeating (`every`), cancel (`cancel`) | None |
 | [`nyaw.worker`](/en/docs/plugins/api/worker) | Heavy work on another thread (`run`, `cancel`) | None |
 | [`nyaw.json`](/en/docs/plugins/api/json) | JSON serialisation (`encode`, `decode`) | None |
-| [`nyaw.media`](/en/docs/plugins/api/media) | Playback state (`current`) and controls | `media` |
+| [`nyaw.media`](/en/docs/plugins/api/media) | Playback state (`current`), changes (`on_change`), and controls | `media` |
 | [`nyaw.http` and `nyaw.ws`](/en/docs/plugins/manifest#network) | HTTP requests and WebSocket connections | Origins in `connect` |
 | [`nyaw.osc`](/en/docs/plugins/manifest#network) | Receive and send OSC messages | `[oscquery]` and, for sending, `send` |
 

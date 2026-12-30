@@ -165,3 +165,50 @@ nyaw.watch.face({
 	end,
 })
 ```
+
+## `nyaw.watch.screen(spec)`
+
+註冊顯示在錶盤旁邊的畫面。使用者可透過[左右滑動](/zh-Hant/docs/features/wrist)切換畫面。只能在 `init.luau` 執行期間註冊，每個外掛程式最多 4 個。
+
+```luau
+nyaw.watch.screen(spec: { id: string, visible: boolean?, render: () -> Element }) -> ()
+nyaw.watch.visible(id: string, visible: boolean) -> ()
+```
+
+| 欄位 | 類型 | 必填 | 說明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必填 | 外掛程式內唯一的畫面 ID（格式與錶盤 ID 相同）。 |
+| `visible` | `boolean?` | — | 註冊時是否顯示（預設 `true`）。之後可用 `nyaw.watch.visible` 切換（無法在 `render` 中呼叫）。 |
+| `render` | `() -> Element` | 必填 | 傳回畫面 UI 樹的函式。 |
+
+- **座標與背景**：與錶盤相同，為 400 px 見方，並裁切為圓形。背景一律為黑色，使用深色主題。
+- **可用元素**：除錶盤的元素與圖形外，還可使用 [`ui.button`](/zh-Hant/docs/plugins/api/ui#ui-button)。由於左右移動用於切換畫面，無法使用 `ui.progress`、`ui.slider` 與 `ui.input`。
+- **重繪**：一般顯示期間每秒重繪。按下按鈕或計時器執行後也會重繪。
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+
+nyaw.watch.screen({
+	id = "counter",
+	render = function()
+		return ui.column({
+			fill = true,
+			align = "center",
+			justify = "center",
+			ui.text(tostring(count), { size = 96, weight = "bold", color = "#ffffff" }),
+			ui.button({
+				id = "add",
+				icon = "plus",
+				variant = "glass",
+				size = 84,
+				tooltip = "Add",
+				on_press = function()
+					count += 1
+				end,
+			}),
+		})
+	end,
+})
+```

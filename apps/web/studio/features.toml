@@ -95,7 +95,7 @@ steps = [
   "dashboard",
   { wait = 1500 },
   { panel = { role = "dashboard", out = "features/dashboard-bar-{theme}.webp" } },
-  { press = "now-playing" },
+  { press = "net.chanfoo.nyaw.extras.now-playing" },
   { until = "screen" },
   { wait = 1500 },
   { panel = { role = "screen", out = "features/dashboard-now-playing-{theme}.webp", size = 1024 } },

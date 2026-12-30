@@ -38,7 +38,7 @@ nyaw.ui.row(props: StackProps) -> Element
 | Property | Type | Default | Description |
 | --- | --- | --- | --- |
 | `[number]` | `Element` | None | Child elements. |
-| `gap` | `Gap?` | `"md"` | Spacing between children (`"none"`, `"xs"`, `"sm"`, `"md"`, `"lg"`, `"xl"`). |
+| `gap` | `(Gap \| number)?` | `"md"` | Spacing between children (`"none"`, `"xs"`, `"sm"`, `"md"`, `"lg"`, `"xl"`) or pixels (0–4096). |
 | `align` | `Align?` | `column`: none, `row`: `"center"` | Cross-axis alignment (`"start"`, `"center"`, `"end"`). |
 | `justify` | `(Align \| "between")?` | None | Main-axis distribution (`"start"`, `"center"`, `"end"`, `"between"`). |
 | `fill` | `boolean?` | `false` | Expands to fill the parent's width and height. |
@@ -93,7 +93,8 @@ nyaw.ui.text(text: string, props: TextProps?) -> Element
 | `id` | `string?` | None | Optional identifier for debugging and testing. |
 | `size` | `(Size \| number)?` | `"md"` | Named token (`"sm"`–`"xxl"`) or pixel number (0–4096). |
 | `weight` | `("normal" \| "bold")?` | `"normal"` | Font weight. |
-| `color` | `Color?` | `"neutral_text"` | Semantic colour role. |
+| `color` | `FaceColor?` | `"neutral_text"` | Semantic colour role. Watch faces and watch screens also accept the shape colours. |
+| `opacity`, `line_height` | `number?`, `number?` | `1`, default height | Opacity (`0`–`1`) and line height as a multiple of the text size (0.5–4). |
 | `truncate` | `boolean?` | `false` | Clips overflow to one line with an ellipsis. |
 | `max_width` | `number?` | None | Maximum width (0–4096 px). Pair with `truncate = true`. |
 
@@ -213,6 +214,8 @@ nyaw.ui.button(props: ButtonProps) -> Element
 | `variant` | `("default" \| "primary" \| "danger" \| "ghost" \| "glass")?` | `"default"` | Visual style. `"glass"` is translucent for image backdrops. |
 | `tooltip` | `string?` | None | Hover tooltip text (recommended for icon-only buttons). |
 | `disabled` | `boolean?` | `false` | Dims the button and ignores presses. |
+| `selected` | `boolean?` | `false` | Keeps the background visible, as after a press. |
+| `size`, `icon_size` | `number?`, `number?` | None, half of `size` | Makes a round button of this diameter in pixels. Works with icon-only buttons without a label or image. |
 | `on_press` | `(() -> ())?` | None | Press callback. |
 
 ### `ui.switch(props)`

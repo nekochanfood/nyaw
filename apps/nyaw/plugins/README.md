@@ -4,6 +4,7 @@
 |---|---|---|
 | `nyaw.d.luau` | プラグインの API の型定義 | [MIT](LICENSE-MIT) |
 | `examples/` | プラグインの例 | [MIT](LICENSE-MIT) |
+| `extras/now-playing/` | 同梱の再生中の画面 | [MIT](LICENSE-MIT) |
 | `extras/watch/` | 同梱の腕時計の文字盤 | [MPL-2.0](../LICENSE) |
 | `extras/theme/` | 同梱の色のテーマ | 配色の元のプロジェクトの [MIT](extras/theme/LICENSE) |
 

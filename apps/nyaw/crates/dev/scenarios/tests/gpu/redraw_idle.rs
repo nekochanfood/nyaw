@@ -163,11 +163,10 @@ fn scenario(remote: &Sender<ui::Remote>) {
         println!("redraw_idle: {label} -> panel 0: {n} draws within 1.5s");
         assert!(n >= 1, "{label}: a notified view is redrawn");
     }
-    let steps: [(&str, Option<Page>); 6] = [
+    let steps: [(&str, Option<Page>); 5] = [
         ("bar only", None),
         ("+ QuickSettings", Some(Page::QuickSettings)),
         ("+ Launcher", Some(Page::Launcher)),
-        ("+ NowPlaying", Some(Page::NowPlaying)),
         ("+ Settings", Some(Page::Settings)),
         ("+ Debug", Some(Page::Debug)),
     ];

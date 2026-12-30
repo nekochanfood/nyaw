@@ -26,7 +26,7 @@ mod ws;
 pub use font::PluginFont;
 pub use freeze::{freeze, frozen};
 pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
-pub use media::{AppWindow, MediaApps, send as send_media, set_apps as set_media_apps};
+pub use media::{AppWindow, MediaApps, set_apps as set_media_apps};
 pub use package::{EXTENSION, install, is_package};
 pub use page::{PluginPage, page_spec};
 pub use theme::PluginTheme;
@@ -315,6 +315,7 @@ fn load_bundled(cx: &mut App) {
         cx.set_global(Plugins::default());
     }
     follow_theme(cx);
+    media::follow(cx);
     apply(bundled(None), cx);
 }
 
@@ -322,7 +323,7 @@ fn load_bundled(cx: &mut App) {
 /// よらない。
 pub fn load_extras(cx: &mut App) {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/extras");
-    for name in ["watch", "theme"] {
+    for name in ["now-playing", "watch", "theme"] {
         load_now(&Path::new(root).join(name), Source::Bundled, cx);
     }
 }
@@ -460,11 +461,14 @@ pub struct Summary {
 struct FaceListeners {
     listeners: Vec<FaceListener>,
     names: Vec<String>,
+    /// 手首の画面を並べているプラグインの状態が変わりうるときに呼ぶリスナー（[`on_screen_changed`]）。
+    screens: Vec<ScreenListener>,
 }
 
 impl Global for FaceListeners {}
 
 type FaceListener = std::rc::Rc<dyn Fn(&mut App)>;
+type ScreenListener = std::rc::Rc<dyn Fn(&str, &mut App)>;
 
 /// 読み込んだプラグインと、開いているページ。
 #[derive(Default)]
@@ -603,6 +607,7 @@ pub fn start(cx: &mut App) {
         return;
     }
     follow_theme(cx);
+    media::follow(cx);
     let store = approvals_path().map_or(Store::Unknown, Store::File);
     let file = match &store {
         Store::File(path) => Some(path.clone()),
@@ -762,6 +767,7 @@ pub fn list(cx: &App) -> Vec<Summary> {
     let Some(plugins) = cx.try_global::<Plugins>() else {
         return Vec::new();
     };
+    let lang = i18n::current(cx).code();
     plugins
         .list
         .iter()
@@ -788,7 +794,7 @@ pub fn list(cx: &App) -> Vec<Summary> {
                 },
                 |m| m.name.clone(),
             ),
-            page: page.as_ref().map(|page| page.title.clone()),
+            page: p.vm.as_ref().and_then(|vm| vm.page_title(lang)),
             icon: page.and_then(|page| page.icon),
             pinned: plugins.pins.contains(&p.key()),
             bar: p.vm.as_ref().and_then(|vm| vm.bar()),
@@ -797,7 +803,7 @@ pub fn list(cx: &App) -> Vec<Summary> {
         .collect()
 }
 
-/// バーに並べるプラグイン（固定した順。続けて、固定していないがプラグインが出すと決めたもの）。動いていて、ページを
+/// バーに並べるプラグイン（固定していないがプラグインが出すと決めたもの。続けて、固定した順）。動いていて、ページを
 /// 登録しているものだけ。プラグインが隠したものは、固定していても出さない（`nyaw.bar.visible`）。
 pub fn bar(cx: &App) -> Vec<Summary> {
     let Some(plugins) = cx.try_global::<Plugins>() else {
@@ -805,12 +811,13 @@ pub fn bar(cx: &App) -> Vec<Summary> {
     };
     let list = list(cx);
     let shown = |p: &&Summary| p.page.is_some() && p.error.is_none() && !p.disabled;
-    // 固定した順に並べ、プラグインが隠したものは除く。固定していなくても、プラグインが出すと決めたものは後ろに足す。
+    // 固定していなくても、プラグインが出すと決めたもの（再生中の間だけ出すものなど）を先に並べる。続けて固定した順に並べ、
+    // プラグインが隠したものは除く。
     let pinned = (plugins.pins.ids.iter())
         .filter_map(|key| list.iter().find(|p| &p.key == key))
         .filter(|p| p.bar != Some(false));
     let asked = (list.iter()).filter(|p| !p.pinned && p.bar == Some(true));
-    pinned.chain(asked).filter(shown).cloned().collect()
+    asked.chain(pinned).filter(shown).cloned().collect()
 }
 
 /// アイコン名 `name` の画像（[`ICONS`] に無ければ `None`）。
@@ -1192,6 +1199,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
         osc::serve(&key, cx);
         osc::dispatch(&key, cx);
         worker::dispatch(&key, cx);
+        media::changed(&key, cx);
     }
     if touched.is_empty() {
         return false;
@@ -2046,11 +2054,11 @@ pub(crate) fn call(
     generation: u64,
     f: &Function,
     args: Value,
-    from: Option<PanelId>,
+    from: Option<&Origin>,
     cx: &mut App,
 ) {
     let lang = i18n::current(cx).code();
-    let media = media::snapshot_for(key, cx);
+    let media = media::snapshot_for(key, false, cx);
     let done = cx.update_global::<Plugins, _>(|plugins, _| {
         let plugin = plugins.find_mut(key)?;
         let vm = plugin.running(generation)?;
@@ -2087,7 +2095,7 @@ pub(crate) fn call_text(
     generation: u64,
     f: &Function,
     text: &str,
-    from: Option<PanelId>,
+    from: Option<&Origin>,
     cx: &mut App,
 ) {
     let value = (cx.try_global::<Plugins>())
@@ -2107,11 +2115,7 @@ pub(crate) fn call_text(
 /// ページの UI ツリーと、それを生成した読み込み番号（ハンドラーに渡す）、`ui.image` に出す画像。描画中に呼ぶため、他のページは
 /// 再描画しない。`dir` はページを開いた時点のプラグインのディレクトリー。同じ ID を別のディレクトリーのプラグインが使っても、そのページ
 /// には出さない。描画中に要求された `nyaw.media` の操作は破棄する（描画のたびに操作が起きないよう、操作はハンドラーから要求する）。
-pub(crate) fn render(
-    key: &str,
-    dir: &Path,
-    cx: &mut App,
-) -> Result<(Node, u64, tree::Images), String> {
+pub(crate) fn render(key: &str, dir: &Path, cx: &mut App) -> Result<Drawn, String> {
     // ページが無いのは、リロードしてページを外したときなど。開いたままのページには理由を出すが、プラグインは停止しない。
     let call = |vm: &Vm, lang| {
         (vm.page())
@@ -2183,7 +2187,9 @@ pub fn face(
     let (key, id) = name.rsplit_once('/').unwrap_or_default();
     let missing = format!("no watch face {name:?}");
     let call = |vm: &Vm, lang| vm.render_face(id, at, lang);
-    let (mut node, _, images) = run(key, None, cx, &missing, Node::parse_face, call)?;
+    let Drawn {
+        mut node, images, ..
+    } = run(key, None, cx, &missing, Node::parse_face, call)?;
     node.scale(d / FACE_SIZE);
     Ok(gpui::div()
         // 図形（`ui.hand` など）は文字盤全体に重ねる。
@@ -2201,6 +2207,55 @@ pub fn face(
         .into_any_element())
 }
 
+/// 今並べる手首の画面（`nyaw.watch.screen`）の名前（`<プラグインの ID>/<画面の ID>`。プラグインの並び順、登録した順）。
+pub fn screens(cx: &App) -> Vec<gpui::SharedString> {
+    let Some(plugins) = cx.try_global::<Plugins>() else {
+        return Vec::new();
+    };
+    (plugins.list.iter())
+        .filter(|p| !p.disabled && p.error.is_none())
+        .filter_map(|p| Some((p.key(), p.vm.as_ref()?.screens())))
+        .flat_map(|(key, ids)| ids.into_iter().map(move |id| format!("{key}/{id}").into()))
+        .collect()
+}
+
+/// 手首の画面 `name`（[`screens`]）を、パネル `panel` に直径 `d` の円で描く。文字盤と同じく、[`FACE_SIZE`] の座標で書かれた
+/// ものを縮める。背景が常に黒いので、画面のテーマによらずダークの色を使う。描けなければ理由を返す（描くときのエラーでは
+/// プラグインを止める）。
+pub fn screen(
+    name: &str,
+    panel: PanelId,
+    d: f32,
+    cx: &mut App,
+) -> Result<gpui::AnyElement, String> {
+    use gpui::{IntoElement, ParentElement, Styled};
+    let (key, id) = name.rsplit_once('/').unwrap_or_default();
+    let missing = format!("no watch screen {name:?}");
+    let call = |vm: &Vm, lang| vm.render_screen(id, lang);
+    let mut drawn = run(key, None, cx, &missing, Node::parse_screen, call)?;
+    drawn.node.scale(d / FACE_SIZE);
+    let theme = design::Theme {
+        background: design::scale::BLACK,
+        ..design::Theme::DARK
+    };
+    let origin = Origin {
+        panel,
+        media: drawn.media,
+    };
+    let invoke = page::Invoke::new(key.into(), drawn.generation, origin);
+    Ok(gpui::div()
+        .relative()
+        .flex_none()
+        .size(gpui::px(d))
+        // 円への切り抜きは時計に任せる。ここで丸く切り抜くと時計の切り抜きに置き換わり、切り替えの途中で時計の外に
+        // はみ出す。敷いた画像は、切り替えの途中で四角い端が見えないよう、画像の側で円にする（`tree::Node::Image`）。
+        .overflow_hidden()
+        .text_color(gpui::rgba(theme.neutral_text))
+        .text_exact()
+        .child(tree::element(drawn.node, &theme, &invoke, &drawn.images))
+        .into_any_element())
+}
+
 /// 操作を受け付けない UI ツリーのハンドラー（文字盤）。
 #[derive(Clone)]
 struct Inert;
@@ -2214,7 +2269,22 @@ impl tree::Handler for Inert {
     fn edit(&self, _: &gpui::FocusHandle, _: bool, _: &mut gpui::Window, _: &mut App) {}
 }
 
-/// プラグイン `key` の VM で `call` を呼び、戻り値を `parse` で UI ツリーにする（[`render`] と [`face`]）。`dir` があれば、
+/// 描いた UI ツリーと、それを生成した読み込み番号（ハンドラーに渡す）、`ui.image` に出す画像、描いたときの再生元。
+pub(crate) struct Drawn {
+    node: Node,
+    generation: u64,
+    images: tree::Images,
+    media: Option<kernel::subsystems::media::Session>,
+}
+
+/// 操作した画面: パネルと、その画面を描いたときの再生元（`nyaw.media` の操作の送信先）。
+#[derive(Clone)]
+pub(crate) struct Origin {
+    panel: PanelId,
+    media: Option<kernel::subsystems::media::Session>,
+}
+
+/// プラグイン `key` の VM で `call` を呼び、戻り値を `parse` で UI ツリーにする（[`render`]、[`face`]、[`screen`]）。`dir` があれば、
 /// そのディレクトリーのプラグインに限る。呼ぶものが無ければ（`call` が `None`）、`missing` を返し、プラグインは停止しない。
 /// 呼んだ関数のエラーと UI ツリーの誤りではプラグインを停止する。
 fn run(
@@ -2224,12 +2294,13 @@ fn run(
     missing: &str,
     parse: fn(Value) -> Result<Node, String>,
     call: impl FnOnce(&Vm, &'static str) -> mlua::Result<Option<Value>>,
-) -> Result<(Node, u64, tree::Images), String> {
+) -> Result<Drawn, String> {
     if !cx.has_global::<Plugins>() {
         return Err("the plugin was removed".to_string());
     }
     let lang = i18n::current(cx).code();
-    let media = media::snapshot_for(key, cx);
+    let media = media::snapshot_for(key, true, cx);
+    let session = media.as_ref().map(|m| m.now.session.clone());
     let images = media::images_for(key, cx);
     let (result, timers) = cx.update_global::<Plugins, _>(|plugins, _| {
         let Some(plugin) = (plugins.find_mut(key)).filter(|p| dir.is_none_or(|d| p.dir == d))
@@ -2253,7 +2324,12 @@ fn run(
             Ok(Some(value)) => parse(value),
             Err(e) => Err(e),
         };
-        let result = result.map(|node| (node, plugin.generation, images));
+        let result = result.map(|node| Drawn {
+            node,
+            generation: plugin.generation,
+            images,
+            media: session,
+        });
         if let Err(e) = &result {
             plugin.fail(e.clone());
         }
@@ -2379,6 +2455,10 @@ fn notify(key: &str, cx: &mut App) {
         let _ = view.update(cx, |_, cx| ui::notify(panel, cx));
     }
     faces_changed(cx);
+    let screens = cx.default_global::<FaceListeners>().screens.clone();
+    for f in screens {
+        f(key, cx);
+    }
     sync_looks(cx);
 }
 
@@ -2556,9 +2636,18 @@ pub fn on_faces_changed(cx: &mut App, f: impl Fn(&mut App) + 'static) {
     listeners.listeners.push(std::rc::Rc::new(f));
 }
 
-/// 文字盤の一覧が前回通知時と異なれば、[`on_faces_changed`] で登録されたコールバックを呼ぶ。
+/// プラグインの関数を呼び終えるたびに `f` を呼ぶ（引数はプラグインの ID）。手首に出している画面を再描画するためのもの。
+pub fn on_screen_changed(cx: &mut App, f: impl Fn(&str, &mut App) + 'static) {
+    let listeners = cx.default_global::<FaceListeners>();
+    listeners.screens.push(std::rc::Rc::new(f));
+}
+
+/// 文字盤か手首の画面の一覧が前回通知時と異なれば、[`on_faces_changed`] で登録されたコールバックを呼ぶ。
 fn faces_changed(cx: &mut App) {
-    let names: Vec<String> = faces(cx).into_iter().map(|f| f.name).collect();
+    let faces = faces(cx).into_iter().map(|f| f.name);
+    // 画面は、同じ名前の文字盤と区別する。
+    let screens = (screens(cx).into_iter()).map(|s| format!("screen:{s}"));
+    let names: Vec<String> = faces.chain(screens).collect();
     let state = cx.default_global::<FaceListeners>();
     if state.names == names {
         return;
@@ -2570,6 +2659,27 @@ fn faces_changed(cx: &mut App) {
     }
 }
 
+/// テストと検証用: コード `code` だけのプラグイン `id` を、ファイルを作らずに即座に読み込む。
+pub fn load_source(id: &str, code: &str, cx: &mut App) {
+    if !cx.has_global::<Plugins>() {
+        cx.set_global(Plugins::default());
+    }
+    let manifest = format!("id = {id:?}\nname = {id:?}\nversion = \"1\"\napi = {API}\n");
+    let files = vec![
+        ("plugin.toml".to_string(), manifest.into_bytes()),
+        ("init.luau".to_string(), code.as_bytes().to_vec()),
+    ];
+    let read = Change::Read {
+        dir: Path::new("<source>").join(id),
+        source: Source::Dev,
+        stamp: 0,
+        fingerprint: fingerprint(&files),
+        files: Ok(files),
+        disk: None,
+    };
+    apply(vec![read], cx);
+}
+
 /// テストと検証用: ディレクトリー `dir` のプラグインを、出どころ `source` として即座に読み込む（監視はしない）。
 /// インストールしたものとして読み込むときは、`dir` の親をインストール先とする（まだ決まっていなければ）。
 pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
@@ -2577,6 +2687,7 @@ pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
         cx.set_global(Plugins::default());
     }
     follow_theme(cx);
+    media::follow(cx);
     if source == Source::Installed {
         let plugins = cx.global_mut::<Plugins>();
         if plugins.installed_root.is_none() {
