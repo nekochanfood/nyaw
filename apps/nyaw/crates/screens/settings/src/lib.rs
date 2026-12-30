@@ -17,6 +17,7 @@ use ui::{PanelSpec, PopoverAlign, PopoverItem, popover_button};
 mod about;
 mod agent;
 mod appearance;
+mod city;
 mod confirm;
 mod display;
 pub mod engine;
@@ -290,6 +291,8 @@ pub struct Settings {
     swap: Option<(Category, f32, design::animation::Transition)>,
     /// 設定の検索。
     search: search::Search,
+    /// バージョンの行を続けて押した回数（[`city`] を出す）。
+    version_taps: city::Taps,
     /// サイドバーと本体を描く子のビュー（[`Part`]。初めて描くときに作る）。
     parts: Option<[gpui::Entity<Part>; 2]>,
 }

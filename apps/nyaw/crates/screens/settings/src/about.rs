@@ -4,9 +4,10 @@
 use design::components;
 use design::{Theme, font_size, spacing};
 use gpui::{App, Context, Div, Window, div, prelude::*, px, rgba};
+use ui::PanelControl;
 
 use crate::keyboards::{list_row, long_list};
-use crate::{Page, Settings, update};
+use crate::{Page, Settings, city, update};
 
 // 依存ライセンステーブル `LICENSES`: `(名前, バージョン, ライセンス, URL)`。build.rs がビルド時に生成する。
 include!(concat!(env!("OUT_DIR"), "/licenses.rs"));
@@ -45,7 +46,13 @@ pub(crate) fn page(
                 .truncate()
                 .text_color(rgba(theme.neutral_text_low))
                 .child(updater::VERSION),
-        )],
+        )
+        .on_click(cx.listener(|this, _, _, cx| {
+            if this.version_taps.tap() {
+                let spec = city::spec(this.panel);
+                cx.default_global::<PanelControl>().spawns.push(spec);
+            }
+        }))],
     ));
     if updater::supported(cx) {
         rows.push(update::preferences(s, theme, cx));
