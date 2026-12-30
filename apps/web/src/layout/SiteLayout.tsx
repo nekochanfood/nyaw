@@ -23,10 +23,6 @@ export function SiteLayout({ children }: { children: ReactNode }) {
   });
   const Main = docsPage ? "div" : "main";
   const landing = useBubblesPage();
-  const download = useRouterState({
-    select: (s) => s.matches.some((m) => m.routeId === "/$locale/download"),
-  });
-  const branded = landing || download;
   // ページを遷移しても <html> は再描画されないため、言語を切り替えたら同期する
   useEffect(() => {
     document.documentElement.lang = locale;
@@ -52,13 +48,12 @@ export function SiteLayout({ children }: { children: ReactNode }) {
       */}
       <div
         data-card
-        data-brand={branded ? "" : undefined}
+        data-brand={landing ? "" : undefined}
         className={cx(
           "frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip",
           landing && "brand-wipe",
-          download && "download-sky",
           "rounded-b-(--frame-radius-base) [corner-shape:round]",
-          branded ? "bg-card" : "bg-frame",
+          landing ? "bg-card" : "bg-frame",
         )}
       >
         {landing && <Bubbles />}

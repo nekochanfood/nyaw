@@ -1,5 +1,5 @@
 /**
- * Adobe Fonts のキット（Helvetica LT Pro、ヒラギノ角ゴ ProN、Droog）を読み込むスクリプト。キットの ID は環境変数
+ * Adobe Fonts のキット（Helvetica LT Pro、ヒラギノ角ゴ ProN）を読み込むスクリプト。キットの ID は環境変数
  * `VITE_ADOBE_FONTS_KIT_ID` で渡す（ビルド時に埋め込む）。未設定なら読み込まず、`typography.css` の後続フォントへフォールバックする。
  * JavaScript の埋め込みで読み込む。ページ遷移のたびに `head` のスクリプトが再実行されるため、
  * キットがすでに読み込まれていれば再読み込みしない（再読み込みすると遷移中にフォントを再適用してアニメーションが止まる）。

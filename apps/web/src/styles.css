@@ -167,7 +167,7 @@
 /* ブランドのカードの色 */
 
 /*
-  ブランドテーマ。`data-brand` を付けた要素の中だけに適用する（ランディングとダウンロードの本文カードなど）。
+  ブランドテーマ。`data-brand` を付けた要素の中だけに適用する（ランディングページの本文カードなど）。
   帯は Crust。ランディングページでは、ロゴイントロの右耳が動くときに半分進むよう、
   カードの背景色だけが外枠と同色から中央から広がる円でブランド色へ塗り替わる（下の
   `.brand-wipe`）。背景の円は塗り替わった円の内側にだけ見えるため、コンテンツの色は初めからこのテーマにしてある
@@ -224,13 +224,6 @@
     #000 calc(var(--wipe) * 100%),
     transparent calc(var(--wipe) * 100%)
   );
-}
-/* ダウンロードの出入りでカードの色を切り替える前の色（layout/PageTransition.tsx が data-tint を外して切り替える） */
-[data-card][data-tint="white"] {
-  background-color: oklch(1 0 0);
-}
-[data-card][data-tint="brand"] {
-  background-color: var(--brand-card);
 }
 /* 塗り替えを終えたら、全部ブランドの色。動きを減らす設定（.motion がない）では、塗り替えずにはじめから */
 :root[data-brand-in] .brand-wipe,

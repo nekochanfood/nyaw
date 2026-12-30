@@ -30,7 +30,7 @@ export function enterBubbles() {
 }
 
 /** 個別の円のトランジション完了のみを待機する。レイヤー全体の常時回転は待たない */
-export function waitForBubbles() {
+function waitForBubbles() {
   const moving = [...document.querySelectorAll(".bubble")].flatMap((el) => el.getAnimations());
   return Promise.allSettled(moving.map((animation) => animation.finished));
 }

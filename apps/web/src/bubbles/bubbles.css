@@ -100,8 +100,7 @@ html:not(.motion) [data-loading-bubbles] {
     回転が視認できるよう2.25秒かける。回転開始時刻が円ごとに異なるためカード外では重なる場合があるが、
     カード内では重ならない（デュレーションや遅延間隔を変更したら再検証する）
   */
-  .motion:not([data-bubbles-in]) .bubble,
-  .motion [data-bubbles-out] .bubble {
+  .motion:not([data-bubbles-in]) .bubble {
     rotate: calc(var(--bubble-turn, 1) * -90deg);
     transform: translate(
       calc(var(--from-x) * 300 * var(--u)),
@@ -112,11 +111,6 @@ html:not(.motion) [data-loading-bubbles] {
     transition:
       transform 1.6s cubic-bezier(0.85, 0, 0.15, 1) calc(var(--order) * 50ms),
       rotate 2.25s cubic-bezier(0, 0.55, 0.45, 1) calc(var(--order) * 50ms);
-  }
-  /* ダウンロードページ遷移時はイントロの逆再生を倍速で行う。全円が一斉に回転せず外側へ退場する */
-  .motion [data-bubbles-out] .bubble {
-    rotate: none;
-    transition: transform 800ms cubic-bezier(0.85, 0, 0.15, 1) 325ms;
   }
 }
 /*

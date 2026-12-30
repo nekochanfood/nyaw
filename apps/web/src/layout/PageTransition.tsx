@@ -3,12 +3,10 @@ import { animate, createTimeline } from "animejs";
 import { type ReactNode, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
-import { waitForBubbles } from "@/bubbles/intro";
 import { isDocsPath } from "@/docs/path";
 import { handOffLanding } from "@/about/handoff";
 import { stopPreparingAbout } from "@/about/prepare";
 import { isLocale } from "@/i18n/config";
-import { SWEEP_MS } from "@/layout/brandWipe";
 import { useLoadingDone } from "@/layout/Loading";
 import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -53,32 +51,6 @@ function progress(line: HTMLElement | null, bar: HTMLElement | null) {
         .add(line, { opacity: 0, duration: 200 }, "+=50")
         .set(bar, { x: "-100%" });
     },
-  };
-}
-
-/** ロゴと同時に丸をイントロの軌道で外へ戻し、すべての丸が出るまで次のページを待たせる。 */
-async function leaveLanding(el: HTMLElement) {
-  const card = el.closest<HTMLElement>("[data-card]")!;
-  const bubbles = card.querySelector<HTMLElement>(".bubbles");
-  // 回り込みの途中でも角度が跳ばないよう、今の角度を保ったまま外へ出す（退場は回らない）
-  const held = [...(bubbles?.querySelectorAll<HTMLElement>(".bubble") ?? [])];
-  for (const b of held) b.style.rotate = getComputedStyle(b).rotate;
-  if (bubbles) bubbles.dataset.bubblesOut = "";
-  const exit = animate(el.querySelectorAll("[data-landing-logo]"), {
-    opacity: { to: 0, ease: "inOutSine" },
-    y: -36,
-    duration: 1400,
-    ease: "out(2)",
-  });
-  const motion = matchMedia("(prefers-reduced-motion: reduce)");
-  const finish = () => exit.complete();
-  motion.addEventListener("change", finish);
-  await Promise.all([exit, waitForBubbles()]);
-  motion.removeEventListener("change", finish);
-  return () => {
-    exit.revert();
-    bubbles?.removeAttribute("data-bubbles-out");
-    for (const b of held) b.style.removeProperty("rotate");
   };
 }
 
@@ -136,46 +108,6 @@ export function PageTransition({ children }: { children: ReactNode }) {
           if (el && !reducedMotion()) {
             // フェードアウトと同じ時間をかけて、ページの先頭へ滑らかに戻る。次のページは先頭から始まる
             scrollToTop(FADE_MS);
-            if (
-              page(currentLocation.pathname) === "/" &&
-              page(nextLocation.pathname) === "/download"
-            ) {
-              // 読み込みが遅くても、配布情報を待つ間はロゴと水玉を残す。
-              const locale = nextLocation.pathname.split("/")[1];
-              const bottomExit = animate(el.querySelectorAll("[data-landing-bottom]"), {
-                opacity: 0,
-                y: 40,
-                duration: FADE_MS,
-                ease: "inOutCirc",
-              });
-              await Promise.all([
-                router
-                  .preloadRoute({ to: "/$locale/download", params: { locale } })
-                  .catch(() => {}),
-                bottomExit,
-              ]);
-              const stillLeaving = () => {
-                const location = router.history.location;
-                return (
-                  el.isConnected &&
-                  location.href === currentLocation.href &&
-                  location.state.__TSR_key === currentLocation.state.__TSR_key
-                );
-              };
-              const cancel = (restoreExit?: () => void) => {
-                if (el.isConnected && page(router.history.location.pathname) === "/") {
-                  bottomExit.revert();
-                  restoreExit?.();
-                  if (finishProgress.current === finish) finish();
-                }
-                return true;
-              };
-              if (!stillLeaving()) return cancel();
-              const restoreExit = reducedMotion() ? undefined : await leaveLanding(el);
-              if (!stillLeaving()) return cancel(restoreExit);
-              el.style.opacity = "0";
-              return false;
-            }
             // ランディングページから About ページへは、本文のカードを残したまま下の見出しとボタンだけを下へフェードし、
             // About ページがカードをパネルに変えて引き継ぐ（about/handoff.ts）
             if (
@@ -254,57 +186,21 @@ export function PageTransition({ children }: { children: ReactNode }) {
       finishProgress.current();
       return;
     }
-    // カードの色は、ダウンロードへ入るときは白からブランドの色へ、ダウンロードから出るときはブランドの色から白へ切り替える。
-    // ランディングとの間は、カードの色が同じなので切り替えない。
-    const tint =
-      key === "/download" && from !== "/"
-        ? "white"
-        : from === "/download" && key !== "/"
-          ? "brand"
-          : null;
-    const card = tint ? el.closest<HTMLElement>("[data-card]") : null;
-    if (card) card.dataset.tint = tint!;
-    const clearTint = () => {
-      if (!card) return;
-      delete card.dataset.tint;
-      card.style.removeProperty("transition");
-    };
     el.style.opacity = "0";
     const abort = new AbortController();
-    let anim: ReturnType<typeof createTimeline> | undefined;
+    let anim: ReturnType<typeof animate> | undefined;
     const motion = matchMedia("(prefers-reduced-motion: reduce)");
     const finish = () => anim?.complete();
     motion.addEventListener("change", finish);
     void waitSettled(router, abort.signal).then(() => {
       finishProgress.current();
-      anim = createTimeline({ autoplay: false, onComplete: clearTint });
-      if (card) {
-        // 入るときは、ランディングのロゴと同じ時間とイージング（circInOut と同じ曲線）で切り替える。出るときは、次ページの遷移と同じ時間で
-        card.style.transition =
-          tint === "white"
-            ? `background-color ${SWEEP_MS}ms cubic-bezier(0.85, 0, 0.15, 1)`
-            : `background-color ${FADE_MS}ms ease-out`;
-        delete card.dataset.tint;
-      }
-      // 色が切り替わり始めたところで街と本文を入れる。ページ全体は縦に動かさない。
-      anim.add(
-        el,
-        {
-          opacity: [0, 1],
-          y: [key === "/download" ? 0 : 40, 0],
-          duration: FADE_MS,
-          ease: "out(2)",
-        },
-        tint === "white" ? SWEEP_MS * 0.5 : 0,
-      );
+      anim = animate(el, { opacity: [0, 1], y: [40, 0], duration: FADE_MS, ease: "out(2)" });
       if (motion.matches) anim.complete();
-      else anim.play();
     });
     return () => {
       motion.removeEventListener("change", finish);
       abort.abort();
       anim?.cancel();
-      clearTint();
     };
   }, [key, loaded, router]);
 

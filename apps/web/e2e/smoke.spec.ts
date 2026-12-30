@@ -71,14 +71,12 @@ test("どのページも本文を角丸のカードで囲み、ブランドの�
   page,
 }) => {
   const card = page.locator("div.frame-x[data-card]");
-  for (const path of ["/en", "/en/download"]) {
-    await gotoStill(page, path);
-    await expect(card).toHaveAttribute("data-brand");
-    await expect(card.locator(path === "/en" ? ".bubbles" : ".city")).toBeVisible();
-    await expect(card).not.toHaveCSS("border-bottom-left-radius", "0px");
-    await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  }
-  for (const path of ["/en/about", "/en/donate", "/en/docs"]) {
+  await gotoStill(page, "/en");
+  await expect(card).toHaveAttribute("data-brand");
+  await expect(card.locator(".bubbles")).toBeVisible();
+  await expect(card).not.toHaveCSS("border-bottom-left-radius", "0px");
+  await expect(card).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  for (const path of ["/en/about", "/en/download", "/en/donate", "/en/docs"]) {
     await gotoStill(page, path);
     await expect(card).not.toHaveAttribute("data-brand");
     await expect(card).not.toHaveCSS("border-bottom-left-radius", "0px");

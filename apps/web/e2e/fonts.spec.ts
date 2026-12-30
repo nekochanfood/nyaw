@@ -12,7 +12,6 @@ const loadedFamilies = (page: import("@playwright/test").Page) =>
 
 for (const [path, family] of [
   ["/en", "helvetica-lt-pro"],
-  ["/en/download", "droog"],
   ["/ja", "hiragino-kaku-gothic-pron"],
 ] as const) {
   test(`${path} で ${family} を読み込む`, async ({ page }) => {

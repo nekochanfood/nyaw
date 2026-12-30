@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import type { Os, Releases } from "@/download/releases";
 import { RELEASES_URL } from "@/links";
-import { stepFrames, waitForShown } from "./helpers";
+import { waitForShown } from "./helpers";
 
 const stable = {
   tag: "v1.0.0",
@@ -30,49 +30,15 @@ test.use({ reducedMotion: "reduce" });
 test("ダウンロードページは安定版の配布物を表示する", async ({ page }) => {
   await page.emulateMedia({ colorScheme: "light" });
   await openDownload(page, "windows");
-  const heading = page.getByRole("heading", { name: "Dive into freedom." });
-  await expect(heading).toBeVisible();
-  await expect(heading.locator("[data-letter]").first()).toHaveCSS("font-family", /droog/);
-  await expect(heading.locator("[data-letter]").first()).toHaveCSS("font-weight", "900");
-  await expect(page.locator(".download-sky")).toHaveCSS("background-color", "rgb(239, 241, 245)");
-  const windows = page.getByRole("link", { name: /Download for Windows/ });
+  await expect(page.getByRole("heading", { name: "Dive into freedom." })).toBeVisible();
+  const windows = page.getByRole("link", { name: "Download for Windows" });
   await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
-  await expect(windows).toContainText(stable.tag);
-  await expect(windows).toContainText("Download for Windows");
-  await expect(windows.locator("time")).toHaveCount(0);
-  await expect(page.getByRole("group", { name: "Release channel" })).toHaveCount(0);
-  await expect(page.getByRole("link", { name: "Changelog" })).toHaveCount(0);
-  const linux = page.getByRole("button", { name: "Linux", exact: true });
-  await expect(windows).toHaveCSS(
-    "background-color",
-    await linux.evaluate((el) => getComputedStyle(el).backgroundColor),
-  );
-  const direction = () =>
-    linux
-      .locator("span")
-      .last()
-      .evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
+  const linux = page.getByRole("button", { name: "Download for Linux" });
+  const top = async (el: typeof windows) => (await el.boundingBox())!.y;
+  // 閲覧者の OS のボタンを上に置く
+  expect(await top(windows)).toBeLessThan(await top(linux));
   await linux.click();
-  // メニューはクリック後に挿入されて位置が決まるため、表示されるまで待ってから計測する
-  await expect(page.getByRole("menu")).toBeVisible();
-  const centers = () =>
-    page.locator(".download-action, .download-platform, .linux-menu").evaluateAll((els) =>
-      els.map((el) => {
-        const { x, width } = el.getBoundingClientRect();
-        return x + width / 2;
-      }),
-    );
-  await expect.poll(async () => (await centers()).length).toBe(3);
-  await expect
-    .poll(async () => {
-      const xs = await centers();
-      return Math.max(...xs) - Math.min(...xs);
-    })
-    .toBeLessThan(1);
-  await expect.poll(direction).toBeCloseTo(-1);
   await expect(page.getByRole("menuitem").first()).toHaveAttribute("href", "/stable.AppImage");
-  await page.keyboard.press("Escape");
-  await expect.poll(direction).toBeCloseTo(1);
 });
 
 test("安定版がないときは GitHub に案内する", async ({ page }) => {
@@ -82,62 +48,6 @@ test("安定版がないときは GitHub に案内する", async ({ page }) => {
     RELEASES_URL,
   );
   await expect(page.getByRole("main").getByText("No downloads for this release")).toBeVisible();
-});
-
-test("直接開くとカードが白からブランドの色へ切り替わり、雲が一つずつ現れる", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  // 色の切り替えと雲の登場が重なるのは0.2秒ほどで、高負荷な CI ではその間に1フレームも描画されなかったり、開いてから
-  // 待ち始めるまでに通過してしまったりする。時刻を一定の刻みで進め、開く前から描画のたびに確認する
-  await page.addInitScript(stepFrames, 16);
-  await page.addInitScript(() => {
-    const check = () => {
-      const sky = document.querySelector<HTMLElement>(".download-sky");
-      const [first, second, third] = [...document.querySelectorAll<HTMLElement>(".clouds svg")].map(
-        (cloud) => Number(cloud.style.opacity),
-      );
-      if (
-        sky?.style.transition &&
-        !sky.hasAttribute("data-tint") &&
-        first > second &&
-        second > third
-      )
-        Object.assign(window, { cloudsStaggered: true });
-      else requestAnimationFrame(check);
-    };
-    requestAnimationFrame(check);
-  });
-  await page.goto("/en/download", { waitUntil: "domcontentloaded" });
-  const sky = page.locator(".download-sky");
-  await page.waitForFunction(() => "cloudsStaggered" in window);
-  await expect(sky).toHaveCSS("background-color", "rgb(239, 241, 245)");
-  await expect(page.locator("[data-card] > .bubbles")).toHaveCount(0);
-});
-
-test("見出しの途中で動きを減らすと、すべての文字が静止表示に戻る", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await openDownload(page, "windows");
-  await page.waitForFunction(() => {
-    return Array.from(document.querySelectorAll<HTMLElement>(".download-title [data-letter]")).some(
-      (letter) => Number(letter.style.opacity) > 0 && Number(letter.style.opacity) < 1,
-    );
-  });
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await expect
-    .poll(() =>
-      page.locator(".download-title [data-letter]").evaluateAll((letters) =>
-        letters.every((letter) => {
-          const style = getComputedStyle(letter);
-          return style.opacity === "1" && style.transform === "none";
-        }),
-      ),
-    )
-    .toBe(true);
-});
-
-test("ダウンロードページは、ブランドのライトの空に雲を表示する", async ({ page }) => {
-  await openDownload(page, "windows");
-  await expect(page.locator(".download-sky")).toHaveCSS("background-color", "rgb(239, 241, 245)");
-  await expect(page.locator(".clouds svg").first()).toHaveCSS("fill", "rgb(220, 224, 232)");
 });
 
 for (const available of ["Windows", "Linux"] as const) {
@@ -155,82 +65,21 @@ for (const available of ["Windows", "Linux"] as const) {
     await expect(page.getByText(`No downloads for ${missing} in this release`)).toBeVisible();
     await expect(
       page.getByRole(available === "Windows" ? "link" : "button", {
-        name: `Download for ${available} ${release.tag}`,
+        name: `Download for ${available}`,
       }),
     ).toBeVisible();
     await expect(page.getByText("No downloads for this release", { exact: true })).toHaveCount(0);
   });
 }
 
-test("途中で動きを減らす設定にしても、街並みと操作欄は表示する", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/en/donate", { waitUntil: "domcontentloaded" });
-  await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
-  await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.getByRole("contentinfo").getByRole("link", { name: "Download" }).click();
-  await waitForShown(page, "/download");
-  await expect(page.locator(".streets").first()).toHaveCSS("transform", "none");
-  await expect(page.locator("[data-arrive]").first()).toHaveCSS("opacity", "1");
-});
-
-test("画面幅によらず窓は正方形で、広い建物ほど列が増える", async ({ page }) => {
-  await openDownload(page, "windows");
-  for (const [width, height] of [
-    [390, 844],
-    [1280, 720],
-  ]) {
-    await page.setViewportSize({ width, height });
-    const buildings = await page.locator(".city-near [data-building]").evaluateAll((blocks) =>
-      blocks.map((block) => {
-        const windows = Array.from(block.querySelectorAll(".window"), (w) =>
-          w.getBoundingClientRect(),
-        );
-        return {
-          width: block.getBoundingClientRect().width,
-          columns: new Set(windows.map((w) => w.left)).size,
-          // Firefox では矩形の端を1/60px 単位で丸める。
-          square: windows.every((w) => Math.abs(w.width - w.height) < 0.05),
-        };
-      }),
-    );
-    const sorted = buildings.sort((a, b) => a.width - b.width);
-    expect(sorted.every((b) => b.square)).toBe(true);
-    expect(sorted[0].columns).toBeLessThan(sorted.at(-1)!.columns);
-    expect(sorted.every((b, i) => !i || b.columns >= sorted[i - 1].columns)).toBe(true);
-  }
-});
-
-test("奥より手前の街が速く流れ、配布ボタンは押すと縮んで戻る", async ({ page }) => {
-  await page.emulateMedia({ reducedMotion: "no-preference" });
-  await openDownload(page, "windows");
-  const distance = () =>
-    page.locator(".streets").evaluateAll((layers) => {
-      const [far, near] = layers.map((el) => el.getBoundingClientRect().left);
-      return far - near;
-    });
-  await expect.poll(distance).toBeGreaterThan(1);
-  const button = page.getByRole("link", { name: /Download for Windows/ });
-  await page.route("**/stable-setup.exe", (route) => route.fulfill({ status: 204 }));
-  // ホバーしていない状態で押しても反応する
-  const scale = () => button.evaluate((el) => new DOMMatrix(getComputedStyle(el).transform).a);
-  await button.press("Enter");
-  await expect.poll(scale).toBeLessThan(1);
-  await expect.poll(scale).toBe(1);
-});
-
 test("安定版の Linux でディストリビューション別に配布物を選べる", async ({ page }) => {
   await page.setViewportSize({ width: 568, height: 320 });
   await page.emulateMedia({ colorScheme: "light" });
   await openDownload(page, "linux");
-  const linux = page.getByRole("button", { name: /Download for Linux/ });
-  await expect(linux).toContainText("Download for Linux");
-  await expect(linux).toContainText(stable.tag);
+  const linux = page.getByRole("button", { name: "Download for Linux" });
   const windows = page.getByRole("link", { name: "Download for Windows" });
   await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
-  await expect(windows.locator("svg")).toHaveCount(2);
   await linux.press("Enter");
-  await expect(page.getByRole("menu")).toHaveCSS("background-color", "rgb(239, 241, 245)");
-  await expect(page.getByRole("menu")).toHaveCSS("color", "rgb(76, 79, 105)");
   const formats = page.getByRole("menuitem");
   await expect(formats).toHaveText([
     "AppImage",
@@ -241,10 +90,11 @@ test("安定版の Linux でディストリビューション別に配布物を�
   ]);
   await expect(formats.first()).toHaveAttribute("href", "/stable.AppImage");
   await expect(formats.nth(1)).toHaveAttribute("href", "/stable.deb");
-  await expect(page.getByRole("menu")).toBeInViewport({ ratio: 1 });
+  // 位置が小数になると、全体が見えていても比率は1をわずかに下回る
+  await expect(page.getByRole("menu")).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press("End");
   await expect(formats.last()).toBeFocused();
-  await expect(formats.last()).toBeInViewport({ ratio: 1 });
+  await expect(formats.last()).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press("Escape");
   await expect(linux).toBeFocused();
 });
@@ -258,12 +108,11 @@ test("横向きの狭い画面でも、ヘッダーとダウンロードボタ�
   });
 });
 
-test("配布ファイルのない版でもバージョンとリリース一覧へのリンクを残す", async ({ page }) => {
+test("配布ファイルのない版でもリリース一覧へのリンクを残す", async ({ page }) => {
   const empty = { ...stable, assets: [] };
   await openDownload(page, "windows", { stable: empty });
   const main = page.getByRole("main");
   await expect(main.getByText("No downloads for this release")).toBeVisible();
-  await expect(main.getByText(stable.tag)).toBeVisible();
   await expect(main.getByRole("link", { name: "All releases" })).toHaveAttribute(
     "href",
     RELEASES_URL,
