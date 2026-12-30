@@ -205,7 +205,7 @@ fi
 grep -q 'emulator compositing on GPU' "$work/novr.log"
 grep -q 'spatializer=SteamAudio' "$work/novr.log"
 # 同梱するプラグインはビルドの引数で指定する。指定を忘れてもビルドは成功するので、読み込まれたことを確認する
-for id in net.chanfoo.nyaw.extras.watch net.chanfoo.nyaw.extras.theme; do
+for id in net.chanfoo.nyaw.extras.now-playing net.chanfoo.nyaw.extras.watch net.chanfoo.nyaw.extras.theme; do
   grep -q "plugin loaded.*plugin=$id " "$work/novr.log" || {
     echo "$id was not bundled" >&2
     exit 1

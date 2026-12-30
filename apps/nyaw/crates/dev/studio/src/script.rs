@@ -11,14 +11,12 @@ use serde::Deserialize;
 use crate::roles::{Role, Roles};
 
 /// ダッシュボードのバーのボタンの名前（[`is_bar_button`]）。
-pub const BAR_BUTTONS: [&str; 5] = ["menu", "clock", "now-playing", "launcher", "monitor"];
+pub const BAR_BUTTONS: [&str; 4] = ["menu", "clock", "launcher", "monitor"];
 
-/// `name` がその撮影で押せるバーのボタンかどうかを返す（`now-playing` は `media` 指定時のみ）。
-pub fn is_bar_button(name: &str, has_media: bool) -> bool {
-    match name {
-        "now-playing" => has_media,
-        _ => BAR_BUTTONS.contains(&name),
-    }
+/// `name` がバーのボタンの名前かどうかを返す。プラグインのボタンは ID（ドットを含む）で指す。同梱のプラグインはスクリプトに
+/// 書かないので、並んでいるかは撮影のときに確認する。
+pub fn is_bar_button(name: &str) -> bool {
+    BAR_BUTTONS.contains(&name) || name.contains('.')
 }
 /// コントローラーのボタンの名前（`tap`、`hold`）。
 pub const BUTTONS: [&str; 3] = ["trigger", "grab", "x"];
@@ -575,11 +573,10 @@ impl Script {
                     }
                 }
             }
-            let has_media = shot.media.is_some();
             let mut recording = false;
             for step in &shot.steps {
                 match step {
-                    Step::Press(name) if !is_bar_button(name, has_media) => {
+                    Step::Press(name) if !is_bar_button(name) => {
                         e(format!("no button {name} on the bar"));
                     }
                     Step::OpenPlugin(id) if !known_plugins.contains(id) => {
@@ -1213,12 +1210,12 @@ windows = [
   { title = "nyaw Docs", app = "browser.exe" },
   { title = "Scratchpad" },
 ]
-steps = [{ press = "menu" }, { press = "clock" }, { press = "now-playing" }, { press = "launcher" }, { press = "monitor" }]
+steps = [{ press = "menu" }, { press = "clock" }, { press = "net.chanfoo.nyaw.extras.now-playing" }, { press = "launcher" }, { press = "monitor" }]
 
 [[shot]]
 name = "media-defaults"
 media = { app = "Music", title = "Night Breeze" }
-steps = [{ press = "now-playing" }]
+steps = []
 "##,
         )
         .unwrap();
@@ -1235,13 +1232,10 @@ steps = [{ press = "now-playing" }]
         let defaults = s.shots[1].media.as_ref().unwrap();
         assert!(defaults.playing);
         assert_eq!(defaults.sessions, 1);
-        assert!(is_bar_button("menu", false));
-        assert!(is_bar_button("clock", false));
-        assert!(!is_bar_button("now-playing", false));
-        assert!(is_bar_button("now-playing", true));
-        assert!(is_bar_button("launcher", false));
-        assert!(is_bar_button("monitor", true));
-        assert!(!is_bar_button("unknown", true));
+        for name in ["menu", "clock", "launcher", "monitor", "com.example.plugin"] {
+            assert!(is_bar_button(name), "{name}");
+        }
+        assert!(!is_bar_button("unknown"));
 
         let missing_art = errors(
             r#"
@@ -1251,8 +1245,8 @@ media = { app = "Music", title = "Song", art = "missing.webp" }
 steps = []
 
 [[shot]]
-name = "no-media-press"
-steps = [{ press = "now-playing" }]
+name = "unknown-press"
+steps = [{ press = "unknown" }]
 "#,
         );
         assert!(
@@ -1260,7 +1254,7 @@ steps = [{ press = "now-playing" }]
             "{missing_art}"
         );
         assert!(
-            missing_art.contains("no-media-press: no button now-playing on the bar"),
+            missing_art.contains("unknown-press: no button unknown on the bar"),
             "{missing_art}"
         );
     }

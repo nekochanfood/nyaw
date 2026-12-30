@@ -51,7 +51,8 @@ export type Element = { kind: string }
 -- align は並べる向きと直交する向きの揃え方、justify は並べる向きの詰め方。fill は親の大きさいっぱいに広げる。
 -- theme は中の部品に使うテーマ（背景の画像の明暗に合わせるとき）。
 type StackProps = {
-	gap: Gap?,
+	-- 名前か px。
+	gap: (Gap | number)?,
 	align: Align?,
 	justify: (Align | "between")?,
 	fill: boolean?,
@@ -67,7 +68,11 @@ type TextProps = {
 	-- 名前か px（文字盤の大きな数字などに使う）。
 	size: (Size | number)?,
 	weight: ("normal" | "bold")?,
-	color: Color?,
+	-- 文字盤と手首の画面では、図形と同じ色（`FaceColor`）も使える。
+	color: FaceColor?,
+	opacity: number?,
+	-- 文字の大きさに対する行の高さ（0.5〜4）。
+	line_height: number?,
 	truncate: boolean?,
 	max_width: number?,
 }
@@ -83,6 +88,12 @@ type ButtonProps = {
 	variant: ("default" | "primary" | "danger" | "ghost" | "glass")?,
 	tooltip: string?,
 	disabled: boolean?,
+	-- 押した後のように、背景を出したままにする。
+	selected: boolean?,
+	-- 直径（px）を決めた丸いボタンにする。文字と画像の無い、アイコンだけのボタンに使える。
+	size: number?,
+	-- `size` を決めたボタンの、アイコンの大きさ（px。省くと直径の半分）。
+	icon_size: number?,
 	on_press: (() -> ())?,
 }
 -- 進み具合（0..1）。on_seek を渡すと、押した位置（0..1）で呼ぶ。
@@ -227,7 +238,8 @@ type InputProps = {
 
 declare nyaw: {
 	-- ページを登録する。`render` は再描画ごとに呼ばれ、UI ツリーを返す。`icon` はランチャーとバーのボタンのアイコン。
-	page: (spec: { title: string, icon: IconName?, render: () -> Element }) -> (),
+	-- 題名は `title` か、`locales/` の文言のキー `title_key`（表示言語を切り替えると題名も替わる）で書く。
+	page: (spec: { title: string?, title_key: string?, icon: IconName?, render: () -> Element }) -> (),
 	watch: {
 		-- 手首の時計の文字盤を登録する（16個まで。`init.luau` 実行中のみ）。`id` は英小文字・数字・ハイフンで、設定では `<プラグイン ID>/<id>` で選ぶ。
 		-- `render` は400px 四方の文字盤の UI ツリーを返し、実際のサイズへ縮小して描画する。背景色は nyaw が塗り、文字盤は操作を受け付けない。
@@ -239,6 +251,12 @@ declare nyaw: {
 			kind: ("analog" | "digital")?,
 			render: (time: FaceTime) -> Element,
 		}) -> (),
+		-- 手首の時計に、文字盤の隣に並べてスワイプで切り替える画面を登録する（4個まで。`init.luau` 実行中のみ）。`id` の書き方と
+		-- 400px 四方の座標は文字盤と同じで、円に切り抜き、背景は黒、テーマはダークで描く。文字盤の図形と、`ui.button` を使える。
+		-- 左右の動きは切り替えに使うため、`ui.progress`、`ui.slider`、`ui.input` は使えない。`visible` を省くと並べる。
+		screen: (spec: { id: string, visible: boolean?, render: () -> Element }) -> (),
+		-- 登録した画面 `id` を、並べるか決める（`render` 中は呼べない）。
+		visible: (id: string, visible: boolean) -> (),
 	},
 	-- プラグインの locales/<言語>.toml の文言。無ければ英語、それも無ければキーそのもの。
 	t: (key: string) -> string,
@@ -273,7 +291,7 @@ declare nyaw: {
 		every: (seconds: number, callback: () -> ()) -> number,
 		cancel: (id: number) -> (),
 	},
-	-- `media` 権限が必要。操作はページのイベントハンドラーから要求し、ハンドラーがエラーなく終了した後に実行する。
+	-- `media` 権限が必要。操作はページか手首の画面のイベントハンドラーから要求し、ハンドラーがエラーなく終了した後に実行する。
 	-- `render`・タイマー・読み込み中に要求した操作は実行しない。1回の呼び出しで要求できる操作は8件まで。
 	media: {
 		-- 再生中のメディア（何も再生していなければ nil）。
@@ -286,6 +304,9 @@ declare nyaw: {
 		switch: (forward: boolean) -> (),
 		-- 再生中のアプリのウィンドウを開く。
 		open_app: () -> (),
+		-- 再生中のメディアが変わったら呼ぶ関数を登録する（1つだけ。後から登録したものに替わり、nil で外す）。読み込んだ直後にも
+		-- 1回呼ぶ。曲、再生と停止、再生元、受け付ける操作、シークで呼び、再生に伴って位置が進むだけでは呼ばない。
+		on_change: (callback: (() -> ())?) -> (),
 	},
 	-- `plugin.toml` の `connect` に記載した http / https オリジンへの要求（`connect` に http(s) がある場合のみ存在）。
 	-- 要求は別スレッドで送信し、応答または失敗時に `callback` を呼ぶ。同時4件まで、本文は1 MiB まで、15秒でタイムアウトする。

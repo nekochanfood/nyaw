@@ -69,7 +69,7 @@ nyaw 每 500 ms 檢查最多兩個外掛程式資料夾是否有變更。若有�
 </Details>
 
 <Callout type="idea" title="安全地截斷過長字串">
-  超過 4096 位元組的字串（例如過長的媒體標題）會導致 UI 驗證失敗並使外掛程式停止。在將動態文字傳給 `ui.text` 或 `ui.button` 之前，請在 UTF-8 字元邊界將其截斷為 4096 位元組或以下，作法可參考 [`now-playing` 範例](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau)。
+  超過 4096 位元組的字串（例如過長的媒體標題）會導致 UI 驗證失敗並使外掛程式停止。在將動態文字傳給 `ui.text` 或 `ui.button` 之前，請在 UTF-8 字元邊界將其截斷為 4096 位元組或以下，作法可參考[內建的 `now-playing` 外掛程式](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/extras/now-playing/init.luau)。
 </Callout>
 
 ## 錯誤與復原

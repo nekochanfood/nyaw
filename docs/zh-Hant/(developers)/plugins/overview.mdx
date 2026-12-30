@@ -47,7 +47,7 @@ icon: BookOpen
 
 | 來源 | 位置 | 啟用方式 |
 | --- | --- | --- |
-| **內建** | 內嵌於 nyaw（[在組建時選擇](/zh-Hant/docs/building#bundled-plugins)） | 除非使用者在設定中關閉，否則保持啟用（保留命名空間 `net.chanfoo.nyaw`）。正式發布版內建 `net.chanfoo.nyaw.extras.watch`（錶盤）與 `net.chanfoo.nyaw.extras.theme`（色彩佈景主題） |
+| **內建** | 內嵌於 nyaw（[在組建時選擇](/zh-Hant/docs/building#bundled-plugins)） | 除非使用者在設定中關閉，否則保持啟用（保留命名空間 `net.chanfoo.nyaw`）。正式發布版內建 `net.chanfoo.nyaw.extras.now-playing`（正在播放畫面）、`net.chanfoo.nyaw.extras.watch`（錶盤）與 `net.chanfoo.nyaw.extras.theme`（色彩佈景主題） |
 | **開發用** | `--plugins=<dir>` | 不需核准即可執行（除非指向安裝資料夾） |
 | **已安裝** | OS 外掛程式安裝資料夾 | 在使用者於設定中啟用前保持暫停 |
 
@@ -57,11 +57,11 @@ icon: BookOpen
 | --- | --- | --- |
 | [`nyaw`](/zh-Hant/docs/plugins/api/nyaw) | 頁面註冊（`page`）、翻譯（`t`）、記錄日誌（`print`） | 無 |
 | [`nyaw.ui`](/zh-Hant/docs/plugins/api/ui) | 版面配置、文字、圖示、圖片、按鈕、開關、滑桿、進度條、手錶圖形（`hand`、`arc`、`label` 等） | 無（`media:*` 需要 `media`） |
-| [`nyaw.watch`](/zh-Hant/docs/plugins/api/watch) | 自訂錶盤（`face`） | 無 |
+| [`nyaw.watch`](/zh-Hant/docs/plugins/api/watch) | 自訂錶盤（`face`）與手腕畫面（`screen`、`visible`） | 無 |
 | [`nyaw.timer`](/zh-Hant/docs/plugins/api/timer) | 延遲執行（`after`）、重複執行（`every`）、取消（`cancel`） | 無 |
 | [`nyaw.worker`](/zh-Hant/docs/plugins/api/worker) | 在其他執行緒運算（`run`、`cancel`） | 無 |
 | [`nyaw.json`](/zh-Hant/docs/plugins/api/json) | JSON 序列化（`encode`、`decode`） | 無 |
-| [`nyaw.media`](/zh-Hant/docs/plugins/api/media) | 播放狀態（`current`）與播放控制 | `media` |
+| [`nyaw.media`](/zh-Hant/docs/plugins/api/media) | 播放狀態（`current`、`on_change`）與播放控制 | `media` |
 | [`nyaw.http` 與 `nyaw.ws`](/zh-Hant/docs/plugins/manifest#network) | HTTP 請求與 WebSocket 連線 | `connect` 中指定的來源 |
 | [`nyaw.osc`](/zh-Hant/docs/plugins/manifest#network) | 接收與傳送 OSC 訊息 | `[oscquery]`，傳送時另需 `send` |
 

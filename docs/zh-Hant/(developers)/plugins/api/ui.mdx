@@ -38,7 +38,7 @@ nyaw.ui.row(props: StackProps) -> Element
 | 屬性 | 型別 | 預設值 | 說明 |
 | --- | --- | --- | --- |
 | `[number]` | `Element` | 無 | 子元件。 |
-| `gap` | `Gap?` | `"md"` | 子元件之間的間距（`"none"`、`"xs"`、`"sm"`、`"md"`、`"lg"`、`"xl"`）。 |
+| `gap` | `(Gap \| number)?` | `"md"` | 子元件之間的間距（`"none"`、`"xs"`、`"sm"`、`"md"`、`"lg"`、`"xl"`）或像素數值（0–4096）。 |
 | `align` | `Align?` | `column`：無、`row`：`"center"` | 交叉軸對齊（`"start"`、`"center"`、`"end"`）。 |
 | `justify` | `(Align \| "between")?` | 無 | 主軸分佈方式（`"start"`、`"center"`、`"end"`、`"between"`）。 |
 | `fill` | `boolean?` | `false` | 展開以填滿父元件的寬度與高度。 |
@@ -93,7 +93,8 @@ nyaw.ui.text(text: string, props: TextProps?) -> Element
 | `id` | `string?` | 無 | 用於偵錯與測試的選用識別碼。 |
 | `size` | `(Size \| number)?` | `"md"` | 具名權杖（`"sm"`–`"xxl"`）或像素數值（0–4096）。 |
 | `weight` | `("normal" \| "bold")?` | `"normal"` | 字型粗細。 |
-| `color` | `Color?` | `"neutral_text"` | 語意色彩角色。 |
+| `color` | `FaceColor?` | `"neutral_text"` | 語意色彩角色。錶盤與手腕畫面也可使用圖形的色彩。 |
+| `opacity`、`line_height` | `number?`、`number?` | `1`、預設行高 | 不透明度（`0`–`1`）與相對於文字大小的行高（0.5–4）。 |
 | `truncate` | `boolean?` | `false` | 將溢出的文字截斷為單行並加上省略號。 |
 | `max_width` | `number?` | 無 | 最大寬度（0–4096 px）。與 `truncate = true` 搭配使用。 |
 
@@ -213,6 +214,8 @@ nyaw.ui.button(props: ButtonProps) -> Element
 | `variant` | `("default" \| "primary" \| "danger" \| "ghost" \| "glass")?` | `"default"` | 視覺樣式。`"glass"` 為半透明，適合用於影像背景上。 |
 | `tooltip` | `string?` | 無 | 滑鼠懸停提示文字（建議用於純圖示按鈕）。 |
 | `disabled` | `boolean?` | `false` | 將按鈕調暗並忽略按下操作。 |
+| `selected` | `boolean?` | `false` | 如同按下後一樣保持顯示背景。 |
+| `size`、`icon_size` | `number?`、`number?` | 無、`size` 的一半 | 指定直徑（像素）的圓形按鈕。僅適用於沒有標籤與影像的圖示按鈕。 |
 | `on_press` | `(() -> ())?` | 無 | 按下時的回呼函式。 |
 
 ### `ui.switch(props)`

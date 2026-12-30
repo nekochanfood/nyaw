@@ -7,8 +7,8 @@ use std::fs;
 
 /// テスト用の同梱プラグイン（`BUNDLED`）の ID。
 const BUNDLED_SAMPLE: &str = "net.chanfoo.nyaw.bundled-sample";
-/// 再生中の画面の例（`apps/nyaw/plugins/examples/now-playing`）の ID。
-const NOW_PLAYING_EXAMPLE: &str = "net.chanfoo.nyaw.example.now-playing";
+/// 同梱の再生中の画面（`apps/nyaw/plugins/extras/now-playing`）の ID。
+const NOW_PLAYING: &str = "net.chanfoo.nyaw.extras.now-playing";
 
 /// テスト用プラグインのディレクトリー（`name` ごとに別。前回の内容は消す）。
 fn plugin_dir(name: &str, id: &str, code: &str) -> PathBuf {
@@ -1718,7 +1718,12 @@ fn opening_the_app_goes_to_the_dashboard(cx: &mut TestAppContext) {
     #[derive(Clone, Default)]
     struct Apps(Rc<RefCell<Vec<Option<PanelId>>>>);
     impl MediaApps for Apps {
-        fn window(&self, app: &kernel::subsystems::media::App, _: &mut App) -> Option<AppWindow> {
+        fn window(
+            &self,
+            app: &kernel::subsystems::media::App,
+            _: bool,
+            _: &mut App,
+        ) -> Option<AppWindow> {
             (app.name == "Player").then_some(AppWindow { icon: None })
         }
         fn open(&self, from: Option<PanelId>, _: &mut App) {
@@ -1738,6 +1743,135 @@ fn opening_the_app_goes_to_the_dashboard(cx: &mut TestAppContext) {
     assert_eq!(*apps.0.borrow(), [Some(2)]);
     assert_eq!(requests(cx), []);
     let _ = fs::remove_dir_all(&dir);
+}
+
+/// 再生中のメディアが変わると `nyaw.media.on_change` の関数を呼ぶ（読み込んだ直後にも1回）。再生に伴って位置が進むだけでは
+/// 呼ばず、シークでは呼ぶ。ここから要求した操作は行わない。
+#[gpui::test]
+fn media_changes_are_told(cx: &mut TestAppContext) {
+    let code = r#"
+        local n = 0
+        nyaw.page { title = "0", render = function() return nyaw.ui.text(tostring(n), { id = "n-" .. n }) end }
+        nyaw.media.on_change(function()
+            n += 1
+            nyaw.media.next()
+            nyaw.bar.visible(nyaw.media.current() ~= nil)
+        end)
+    "#;
+    let dir = media_plugin("told", code);
+    let cx = open(cx, &dir, "com.example.told");
+    let set = |change: &dyn Fn(&mut kernel::subsystems::media::NowPlaying),
+               cx: &mut VisualTestContext| {
+        cx.update(|_, cx| {
+            let control = cx.default_global::<ui::PanelControl>();
+            let mut m = (*control.media.clone().unwrap_or_else(|| playing(false))).clone();
+            change(&mut m);
+            control.media = Some(m.into());
+        });
+        cx.run_until_parked();
+    };
+    let shown = |cx: &mut VisualTestContext| cx.update(|_, cx| bar(cx).len());
+    assert!(cx.debug_bounds("n-1").is_some(), "読み込んだ直後");
+    assert_eq!(shown(cx), 0);
+    set(&|_| {}, cx);
+    assert!(cx.debug_bounds("n-2").is_some(), "再生が始まった");
+    assert_eq!(shown(cx), 1);
+    set(&|m| m.position += Duration::from_millis(500), cx);
+    assert!(cx.debug_bounds("n-2").is_some(), "位置が少しずれただけ");
+    set(&|m| m.position += Duration::from_secs(30), cx);
+    assert!(cx.debug_bounds("n-3").is_some(), "シーク");
+    set(&|m| m.title = "Next".into(), cx);
+    assert!(cx.debug_bounds("n-4").is_some(), "次の曲");
+    cx.update(|_, cx| cx.default_global::<ui::PanelControl>().media = None);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("n-5").is_some(), "再生が終わった");
+    assert_eq!(shown(cx), 0);
+    assert_eq!(requests(cx), []);
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 操作は、画面を描いたときの再生元に送る。描いた後に再生元が替わっていれば、見せていない再生元を操作しないよう、送らない。
+#[gpui::test]
+fn media_actions_go_to_the_shown_session(cx: &mut TestAppContext) {
+    use kernel::subsystems::media::Command;
+    let dir = media_plugin("shown", PLAYER);
+    cx.update(|cx| {
+        cx.default_global::<ui::PanelControl>().media = Some(playing(true));
+        load_now(&dir, Source::Dev, cx);
+        let drawn = render("com.example.shown", &dir, cx).unwrap();
+        let origin = Origin {
+            panel: 2,
+            media: drawn.media,
+        };
+        let press = |cx: &mut App| {
+            let calls = vec![
+                media::Call::Command(Command::PlayPause),
+                media::Call::OpenApp,
+            ];
+            media::dispatch(calls, Some(&origin), cx);
+            std::mem::take(&mut cx.default_global::<ui::PanelControl>().requests)
+        };
+        let send = |command| kernel::Request::Media(Default::default(), command);
+        assert_eq!(press(cx), [send(Command::PlayPause), send(Command::Raise)]);
+        let mut other = (*playing(true)).clone();
+        other.session = ("other".into(), 0);
+        cx.default_global::<ui::PanelControl>().media = Some(other.into());
+        assert_eq!(press(cx), []);
+    });
+    let _ = fs::remove_dir_all(&dir);
+}
+
+/// 手首の画面は、並べると決めたものだけが一覧に入り、大きさを決めたボタンと図形を描ける。横へ動かす部品は使えない。
+#[gpui::test]
+fn wrist_screens_are_listed_while_visible(cx: &mut TestAppContext) {
+    const CODE: &str = r##"
+        local ui, watch = nyaw.ui, nyaw.watch
+        watch.screen({ id = "main", visible = false, render = function()
+            return ui.layers({
+                ui.arc({ to = 0.5, color = "#ffffff" }),
+                ui.button({ id = "press", icon = "play", variant = "glass", size = 80, tooltip = "Play", on_press = function()
+                    watch.visible("bad", true)
+                end }),
+            })
+        end })
+        watch.screen({ id = "bad", visible = false, render = function()
+            return ui.progress({ id = "bar", value = 0.5 })
+        end })
+        nyaw.timer.after(1, function() watch.visible("main", true) end)
+    "##;
+    struct Screen(&'static str);
+    impl Render for Screen {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            screen(self.0, 7, FACE_SIZE, cx).unwrap_or_else(|e| e.into_any_element())
+        }
+    }
+    let heard = std::rc::Rc::new(std::cell::Cell::new(0));
+    let count = heard.clone();
+    cx.update(|cx| {
+        on_faces_changed(cx, move |_| count.set(count.get() + 1));
+        load_source("com.example.wrist", CODE, cx);
+        assert_eq!(list(cx)[0].error, None);
+        assert!(screens(cx).is_empty());
+    });
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| screens(cx)), ["com.example.wrist/main"]);
+    assert_eq!(heard.get(), 1, "並ぶものが変わったら知らせる");
+    let (_, cx) = cx.add_window_view(|_, _| Screen("com.example.wrist/main"));
+    cx.run_until_parked();
+    let button = cx.debug_bounds("press").unwrap();
+    assert_eq!(button.size, gpui::size(gpui::px(80.0), gpui::px(80.0)));
+    click(cx, "press");
+    let names = cx.update(|_, cx| screens(cx));
+    assert_eq!(names, ["com.example.wrist/main", "com.example.wrist/bad"]);
+    cx.update(|_, cx| {
+        let error = screen("com.example.wrist/bad", 7, FACE_SIZE, cx).err();
+        assert_eq!(
+            error.as_deref(),
+            Some("progress cannot be used in a watch screen")
+        );
+        assert!(screens(cx).is_empty(), "止まったら並べない");
+    });
 }
 
 /// `media` の権限を宣言していなければ、`nyaw.media` は無い。
@@ -1876,7 +2010,7 @@ fn bundled_plugins_run_and_keep_their_id(cx: &mut TestAppContext) {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// 再生中の画面の例（`examples/now-playing`）は、ページ全体に広げる背景の画像をページ（`card_panel`）の角に合わせて丸める。丸めないと、
+/// 再生中の画面（`extras/now-playing`）は、ページ全体に広げる背景の画像をページ（`card_panel`）の角に合わせて丸める。丸めないと、
 /// 画像の四角い角がパネルの角丸からはみ出す。
 #[gpui::test]
 fn the_now_playing_backdrop_follows_the_page_corners(cx: &mut TestAppContext) {
@@ -1884,10 +2018,10 @@ fn the_now_playing_backdrop_follows_the_page_corners(cx: &mut TestAppContext) {
         cx.default_global::<ui::PanelControl>().media = Some(playing(true));
         let dir = Path::new(concat!(
             env!("CARGO_MANIFEST_DIR"),
-            "/../../plugins/examples/now-playing"
+            "/../../plugins/extras/now-playing"
         ));
-        load_now(dir, Source::Dev, cx);
-        let (node, _, _) = render(NOW_PLAYING_EXAMPLE, dir, cx).unwrap();
+        load_now(dir, Source::Bundled, cx);
+        let node = render(NOW_PLAYING, dir, cx).unwrap().node;
         let Node::Layers { children, .. } = node else {
             panic!("{node:?}")
         };
@@ -2066,7 +2200,8 @@ fn drawings(id: &str, at: &FaceTime, cx: &mut App) -> Vec<tree::Drawing> {
         Node::parse_face,
         call,
     );
-    let (Node::Layers { children, .. }, ..) = node.unwrap_or_else(|e| panic!("{id}: {e}")) else {
+    let node = node.unwrap_or_else(|e| panic!("{id}: {e}")).node;
+    let Node::Layers { children, .. } = node else {
         panic!("{id}: not layers");
     };
     let shapes = children.into_iter().map(|c| match c {

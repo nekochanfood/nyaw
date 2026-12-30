@@ -1,5 +1,5 @@
-title = "正在播放（示例）"
-nothing_playing = "当前没有播放的内容"
+title = "正在播放"
+nothing_playing = "当前没有播放内容"
 open_app = "打开应用"
 app_unavailable = "无法打开应用"
 previous = "上一个"

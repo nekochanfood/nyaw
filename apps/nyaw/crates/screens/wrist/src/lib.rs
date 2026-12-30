@@ -4,7 +4,7 @@
 //! 利き手の設定が変更されれば、自動で反対の手首へ再アタッチする。
 //! 見ていない間（[`kernel::PanelStatus::gazed`] でも、グラブもポインティングもしていない間）は常時表示（AOD）の暗い文字盤にし、
 //! 分が変わるときだけ再描画する。見ると、デザインごとの動きで通常の表示に戻る。
-//! ほかの機能が登録した画面（[`ui::WristScreen`]）があれば、文字盤の隣に並べ、左右のスワイプで切り替える（端はつながって
+//! プラグインが登録した画面（[`plugins::screens`]）があれば、文字盤の隣に並べ、左右のスワイプで切り替える（端はつながって
 //! 回る）。目を離して [`RETURN_AFTER`] たったとき、フォーカスモードに入ったときは、文字盤に戻す。
 
 mod dots;
@@ -18,7 +18,7 @@ use chrono::Timelike;
 use design::animation::{Motion, Transition};
 use design::components;
 use design::{Theme, drive, radius, scale};
-use gpui::{AnyElement, Context, Div, Task, Window, div, prelude::*, px, rgba};
+use gpui::{AnyElement, Context, Div, SharedString, Task, Window, div, prelude::*, px, rgba};
 use kernel::vr::{Device, Hand, Pose, Quat, Vec2, Vec3};
 use kernel::{PanelCommand, PanelId, Settings};
 use preferences::{Preference, Preferences};
@@ -125,8 +125,8 @@ pub struct Wrist {
     drawn: chrono::DateTime<chrono::Local>,
     /// 最後に時刻で再描画した時の、0時からの分。AOD では、これが変わるまで再描画しない。
     minute: u32,
-    /// 出している画面（[`ui::WristScreen::id`]）。文字盤なら `None`。
-    screen: Option<&'static str>,
+    /// 出している画面（[`plugins::screens`] の名前）。文字盤なら `None`。
+    screen: Option<SharedString>,
     /// 文字盤のほかの画面を出したまま目を離してから、AOD へ移すまでのタイマー（見直したら捨てる）。
     leave: Option<Task<()>>,
     /// ページの点。
@@ -182,6 +182,19 @@ impl Wrist {
                 let _ = this.update(cx, |w, cx| ui::notify(w.panel, cx));
             });
         });
+        // 出している画面は、そのプラグインの状態が変わりうるたびに再描画する（文字盤は毎秒描くので、対象にしない）。
+        let this = cx.weak_entity();
+        plugins::on_screen_changed(cx, move |key, cx| {
+            let (this, key) = (this.clone(), key.to_string());
+            cx.defer(move |cx| {
+                let _ = this.update(cx, |w, cx| {
+                    let shown = w.screen.as_ref().and_then(|s| s.rsplit_once('/'));
+                    if shown.is_some_and(|(plugin, _)| plugin == key) {
+                        ui::notify(w.panel, cx);
+                    }
+                });
+            });
+        });
         Self {
             panel,
             hand: off_hand(cx),
@@ -198,14 +211,14 @@ impl Wrist {
     }
 
     /// 操作で選んだ画面に切り替える。フォーカスモードに入って中断した操作では切り替えない。
-    fn pick(&mut self, screen: Option<&'static str>, cx: &mut Context<Self>) {
+    fn pick(&mut self, screen: Option<SharedString>, cx: &mut Context<Self>) {
         if !ui::focus_mode(cx) {
             self.show(screen, cx);
         }
     }
 
     /// 画面 `screen`（`None` は文字盤）に切り替える。
-    fn show(&mut self, screen: Option<&'static str>, cx: &mut Context<Self>) {
+    fn show(&mut self, screen: Option<SharedString>, cx: &mut Context<Self>) {
         if self.screen != screen {
             self.screen = screen;
             ui::notify(self.panel, cx);
@@ -321,10 +334,10 @@ impl Render for Wrist {
         if moving {
             drive::keep_drawing(window, cx);
         }
-        let screens = ui::wrist_screens(cx);
+        let screens = plugins::screens(cx);
         // AOD になったら文字盤に戻す。出していた画面が並ばなくなったときも戻す。
         let asleep = awake == 0.0 && !moving;
-        let place = (self.screen).and_then(|id| screens.iter().position(|s| s.id == id));
+        let place = (self.screen.as_ref()).and_then(|name| screens.iter().position(|s| s == name));
         if asleep || place.is_none() {
             self.screen = None;
         }
@@ -347,20 +360,23 @@ impl Render for Wrist {
             let wrist = cx.weak_entity();
             let slid = wrist.clone();
             let ids: Vec<_> = std::iter::once(None)
-                .chain(screens.iter().map(|s| Some(s.id)))
+                .chain(screens.iter().cloned().map(Some))
                 .collect();
+            let panel = self.panel;
             let dots = self.page_dots(ids.clone(), selected, awake.at, window, cx);
             let pages = components::carousel(
                 "wrist-screens",
                 count,
                 selected,
                 side_by_side(),
-                move |i, side, window, cx| match i.checked_sub(1) {
+                move |i, side, _, cx| match i.checked_sub(1) {
                     None => face::draw(design, &theme, now, side, awake, cx),
-                    Some(i) => (screens[i].draw)(side, window, cx),
+                    // 描けなければ（描くときのエラーでプラグインが止まった）、次の描画で一覧から外れる。
+                    Some(i) => plugins::screen(&screens[i], panel, side, cx)
+                        .unwrap_or_else(|_| gpui::Empty.into_any_element()),
                 },
                 move |i, _, cx| {
-                    let _ = wrist.update(cx, |w, cx| w.pick(ids[i], cx));
+                    let _ = wrist.update(cx, |w, cx| w.pick(ids[i].clone(), cx));
                 },
             )
             .on_slide(move |_, cx| {
@@ -781,18 +797,13 @@ mod tests {
     fn swipes_between_registered_screens_and_returns_to_the_face(cx: &mut TestAppContext) {
         use gpui::{Modifiers, MouseButton, point};
 
-        struct Listed(bool);
-        impl gpui::Global for Listed {}
-        fn draw(d: f32, _: &mut Window, _: &mut gpui::App) -> AnyElement {
-            div().size(px(d)).into_any_element()
-        }
-        cx.update(|cx| {
-            cx.set_global(Listed(true));
-            let shown = |cx: &gpui::App| cx.global::<Listed>().0;
-            for id in ["a", "b"] {
-                ui::register_wrist_screen(ui::WristScreen { id, shown, draw }, cx);
-            }
-        });
+        const PLUGIN: &str = "com.example.screens";
+        const CODE: &str = r#"
+            for _, id in { "a", "b" } do
+                nyaw.watch.screen({ id = id, render = function() return nyaw.ui.layers({}) end })
+            end
+        "#;
+        cx.update(|cx| plugins::load_source(PLUGIN, CODE, cx));
         let (view, cx) = cx.add_window_view(|_, cx| wrist(cx));
         let gaze = |gazed, cx: &mut gpui::VisualTestContext| {
             cx.update(|window, cx| {
@@ -804,7 +815,10 @@ mod tests {
             cx.update(|window, _| window.refresh());
             cx.run_until_parked();
         };
-        let screen = |cx: &mut gpui::VisualTestContext| view.read_with(cx, |w, _| w.screen);
+        let screen = |cx: &mut gpui::VisualTestContext| {
+            let name = view.read_with(cx, |w, _| w.screen.clone());
+            name.map(|name| name.rsplit_once('/').expect("ID/name").1.to_string())
+        };
         let swipe = |dx: f32, cx: &mut gpui::VisualTestContext| {
             let from = cx.debug_bounds("wrist-screens").unwrap().center();
             cx.simulate_mouse_down(from, MouseButton::Left, Modifiers::none());
@@ -825,10 +839,10 @@ mod tests {
         gaze(true, cx);
         for to in [Some("a"), Some("b"), None] {
             swipe(-150.0, cx);
-            assert_eq!(screen(cx), to);
+            assert_eq!(screen(cx).as_deref(), to);
         }
         swipe(150.0, cx);
-        assert_eq!(screen(cx), Some("b"), "逆向きにも端を越えて回る");
+        assert_eq!(screen(cx).as_deref(), Some("b"), "逆向きにも端を越えて回る");
 
         // 点は、スワイプしてからしばらくだけ出る。指しただけでは出ない。
         let visible =
@@ -841,7 +855,11 @@ mod tests {
         cx.simulate_mouse_move(center, None, Modifiers::none());
         assert!(!visible(cx), "指しただけでは出ない");
         swipe(30.0, cx);
-        assert_eq!(screen(cx), Some("b"), "少し動かしただけでは切り替わらない");
+        assert_eq!(
+            screen(cx).as_deref(),
+            Some("b"),
+            "少し動かしただけでは切り替わらない"
+        );
         assert!(visible(cx));
 
         // 点を押すとその画面へ、押したままなぞると指の下の画面へ切り替わる。
@@ -854,23 +872,27 @@ mod tests {
         assert_eq!(screen(cx), None, "左端の点は文字盤");
         cx.run_until_parked();
         cx.simulate_mouse_move(dot(0, 1), MouseButton::Left, none);
-        assert_eq!(screen(cx), Some("a"));
+        assert_eq!(screen(cx).as_deref(), Some("a"));
         cx.run_until_parked();
         cx.simulate_mouse_move(dot(1, 2), MouseButton::Left, none);
         cx.simulate_mouse_up(dot(1, 2), MouseButton::Left, none);
-        assert_eq!(screen(cx), Some("b"));
+        assert_eq!(screen(cx).as_deref(), Some("b"));
         cx.simulate_mouse_move(dot(2, 0), None, none);
-        assert_eq!(screen(cx), Some("b"), "離したら、なぞり終える");
+        assert_eq!(screen(cx).as_deref(), Some("b"), "離したら、なぞり終える");
         assert!(visible(cx));
 
         gaze(false, cx);
-        assert_eq!(screen(cx), Some("b"), "目を離しても、しばらくは残す");
+        assert_eq!(
+            screen(cx).as_deref(),
+            Some("b"),
+            "目を離しても、しばらくは残す"
+        );
         cx.executor().advance_clock(RETURN_AFTER / 2);
         gaze(true, cx);
         gaze(false, cx);
         cx.executor().advance_clock(RETURN_AFTER * 3 / 4);
         gaze(false, cx);
-        assert_eq!(screen(cx), Some("b"), "見直したら数え直す");
+        assert_eq!(screen(cx).as_deref(), Some("b"), "見直したら数え直す");
         cx.executor().advance_clock(RETURN_AFTER / 4);
         gaze(false, cx);
         assert_eq!(screen(cx), None, "猶予が過ぎると文字盤に戻る");
@@ -888,8 +910,10 @@ mod tests {
         assert_eq!(screen(cx), None, "オフにしても文字盤のまま");
 
         swipe(-150.0, cx);
-        assert_eq!(screen(cx), Some("a"));
-        cx.update(|_, cx| cx.set_global(Listed(false)));
+        assert_eq!(screen(cx).as_deref(), Some("a"));
+        // プラグインが画面を隠した（リロードすると、`visible = false` で登録する）。
+        let hidden = CODE.replace("id = id,", "id = id, visible = false,");
+        cx.update(|_, cx| plugins::load_source(PLUGIN, &hidden, cx));
         gaze(true, cx);
         assert_eq!(screen(cx), None, "並ばなくなったら文字盤に戻る");
         assert!(cx.debug_bounds("wrist-screens").is_none());

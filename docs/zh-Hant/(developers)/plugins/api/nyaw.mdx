@@ -12,7 +12,8 @@ icon: Cube
 
 ```luau
 nyaw.page(spec: {
-	title: string,
+	title: string?,
+	title_key: string?,
 	icon: IconName?,
 	render: () -> Element,
 }) -> ()
@@ -20,7 +21,8 @@ nyaw.page(spec: {
 
 | 欄位 | 型別 | 必填 | 說明 |
 | --- | --- | --- | --- |
-| `title` | `string` | 必填 | 顯示在操作列、啟動器圖磚與列工具提示上的標題。 |
+| `title` | `string?` | 未指定 `title_key` 時必填 | 顯示在操作列、啟動器圖磚與列工具提示上的標題。 |
+| `title_key` | `string?` | — | 用作標題的 `locales/<語言>.toml` 鍵。優先於 `title`，並隨顯示語言切換。 |
 | `icon` | `IconName?` | 選填 | 啟動器與工具列使用的圖示名稱。預設為 `"puzzle-piece"`（請參閱 [`nyaw.ui`](/zh-Hant/docs/plugins/api/ui#icons)）。 |
 | `render` | `() -> Element` | 必填 | 每次繪製時呼叫，傳回使用 [`nyaw.ui`](/zh-Hant/docs/plugins/api/ui) 建立的 UI 樹。 |
 

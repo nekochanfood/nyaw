@@ -1,6 +1,6 @@
 ---
 title: nyaw.watch
-description: 手首の時計に文字盤を追加し、常時表示と通常表示で描画内容を切り替えます。
+description: 手首の時計に、文字盤と、スワイプで切り替える画面を追加します。
 icon: Watch
 ---
 
@@ -163,6 +163,53 @@ nyaw.watch.face({
 			table.insert(shapes, ui.dot({ radius = 7, color = "accent_solid", opacity = shown }))
 		end
 		return ui.layers(shapes)
+	end,
+})
+```
+
+## `nyaw.watch.screen(spec)`
+
+手首の時計に、文字盤の隣に並べる画面を登録します。画面は[左右のスワイプ](/ja/docs/features/wrist)で切り替わります。登録できるのは `init.luau` の実行中だけで、1つのプラグインで最大4個です。
+
+```luau
+nyaw.watch.screen(spec: { id: string, visible: boolean?, render: () -> Element }) -> ()
+nyaw.watch.visible(id: string, visible: boolean) -> ()
+```
+
+| フィールド | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `id` | `string` | 必須 | プラグイン内で一意の画面 ID（文字盤 ID と同じ形式）。 |
+| `visible` | `boolean?` | — | 登録した時点で並べるか（既定 `true`）。後から `nyaw.watch.visible` で切り替えます（`render` 中は呼び出せません）。 |
+| `render` | `() -> Element` | 必須 | 画面の UI ツリーを返す関数。 |
+
+- **座標と背景**: 文字盤と同じ400 px 四方で、円形に切り抜きます。背景は常に黒で、テーマはダークを使います。
+- **使える要素**: 文字盤の要素と図形に加え、[`ui.button`](/ja/docs/plugins/api/ui#ui-button) を使えます。左右の動きは画面の切り替えに使うため、`ui.progress`、`ui.slider`、`ui.input` は使えません。
+- **再描画**: 通常表示の間は毎秒描き直します。ボタンの操作やタイマーの実行後にも描き直します。
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local count = 0
+
+nyaw.watch.screen({
+	id = "counter",
+	render = function()
+		return ui.column({
+			fill = true,
+			align = "center",
+			justify = "center",
+			ui.text(tostring(count), { size = 96, weight = "bold", color = "#ffffff" }),
+			ui.button({
+				id = "add",
+				icon = "plus",
+				variant = "glass",
+				size = 84,
+				tooltip = "Add",
+				on_press = function()
+					count += 1
+				end,
+			}),
+		})
 	end,
 })
 ```

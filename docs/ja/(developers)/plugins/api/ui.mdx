@@ -38,7 +38,7 @@ nyaw.ui.row(props: StackProps) -> Element
 | 属性 | 型 | 既定値 | 説明 |
 | --- | --- | --- | --- |
 | `[number]` | `Element` | なし | 子要素。 |
-| `gap` | `Gap?` | `"md"` | 子要素の間隔（`"none"` / `"xs"` / `"sm"` / `"md"` / `"lg"` / `"xl"`）。 |
+| `gap` | `(Gap \| number)?` | `"md"` | 子要素の間隔（`"none"` / `"xs"` / `"sm"` / `"md"` / `"lg"` / `"xl"`）、または px 数値（0〜4096）。 |
 | `align` | `Align?` | `column`: なし、`row`: `"center"` | 交差軸の揃え方（`"start"` / `"center"` / `"end"`）。 |
 | `justify` | `(Align \| "between")?` | なし | 主軸の配置（`"start"` / `"center"` / `"end"` / `"between"`）。 |
 | `fill` | `boolean?` | `false` | 親の幅・高さいっぱいに広げます。 |
@@ -93,7 +93,8 @@ nyaw.ui.text(text: string, props: TextProps?) -> Element
 | `id` | `string?` | なし | デバッグ・テスト用の識別子。 |
 | `size` | `(Size \| number)?` | `"md"` | サイズ名（`"sm"`〜`"xxl"`）または px 数値（0〜4096）。 |
 | `weight` | `("normal" \| "bold")?` | `"normal"` | 文字の太さ。 |
-| `color` | `Color?` | `"neutral_text"` | テーマの色役割。 |
+| `color` | `FaceColor?` | `"neutral_text"` | テーマの色役割。文字盤と手首の画面では、図形と同じ色も使えます。 |
+| `opacity` / `line_height` | `number?` / `number?` | `1` / 既定の高さ | 不透明度（0〜1）と、文字の大きさに対する行の高さ（0.5〜4）。 |
 | `truncate` | `boolean?` | `false` | 1行に収まらない末尾を省略記号で切ります。 |
 | `max_width` | `number?` | なし | 最大幅（0〜4096 px）。`truncate = true` と併用します。 |
 
@@ -213,6 +214,8 @@ nyaw.ui.button(props: ButtonProps) -> Element
 | `variant` | `("default" \| "primary" \| "danger" \| "ghost" \| "glass")?` | `"default"` | 見た目。`"glass"` は背景画像向けの半透明ボタン。 |
 | `tooltip` | `string?` | なし | ポインタを合わせたときの説明（アイコン専用ボタンで推奨）。 |
 | `disabled` | `boolean?` | `false` | 無効化し押下を無視します。 |
+| `selected` | `boolean?` | `false` | 押した後のように、背景を表示したままにします。 |
+| `size` / `icon_size` | `number?` / `number?` | なし / `size` の半分 | 直径を決めた丸いボタンにします（px）。ラベルと画像のない、アイコンだけのボタンで使えます。 |
 | `on_press` | `(() -> ())?` | なし | 押下時のハンドラー。 |
 
 ### `ui.switch(props)`

@@ -8,13 +8,13 @@ icon: MusicNotes
   `plugin.toml` に `permissions = ["media"]` を指定してください。指定しない場合、`nyaw.media` は `nil` です。
 </Callout>
 
-再生中や一時停止中のメディア情報は `nyaw.media.current()` で取得します。再生や一時停止は、ページの操作ハンドラーから実行します。
+再生中や一時停止中のメディア情報は `nyaw.media.current()` で取得します。再生や一時停止は、ページや手首の画面の操作ハンドラーから実行します。
 
-サンプルプラグイン [`examples/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/examples/now-playing/init.luau) は、この API で nyaw の「再生中」画面（下の画像）と同じものを作ります。
+同梱プラグイン [`extras/now-playing`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/extras/now-playing/init.luau) は、この API で「再生中」画面（下の画像）と手首の画面を作っています。
 
 <Shot
   name="dashboard-now-playing"
-  alt="サンプルプラグインが nyaw.media と nyaw.ui で再現する、nyaw の「再生中」画面"
+  alt="同梱プラグインが nyaw.media と nyaw.ui で作る「再生中」画面"
   width={1024}
   height={768}
 />
@@ -29,6 +29,7 @@ icon: MusicNotes
 | `nyaw.media.seek` | `(seconds: number) -> ()` | 再生位置を `seconds` 秒へ移動します。 |
 | `nyaw.media.switch` | `(forward: boolean) -> ()` | 複数セッションがあるとき次（`true`）または前（`false`）へ切り替えます。 |
 | `nyaw.media.open_app` | `() -> ()` | 再生中アプリのウィンドウを開くか前面化を要求します。 |
+| `nyaw.media.on_change` | `(callback: (() -> ())?) -> ()` | メディアが変わったときに呼ぶ関数を登録します（1つだけ。`nil` で解除）。 |
 
 ## `nyaw.media.current()`
 
@@ -65,11 +66,22 @@ type Media = {
   | `controls.*` | `boolean` | プレイヤーが各操作に対応しているか。 |
 </Details>
 
+## `nyaw.media.on_change(callback)`
+
+読み込みの直後と、曲、再生と一時停止、再生元、受け付ける操作が変わったとき、シークしたときに `callback` を呼び出します。再生に伴って位置が進むだけでは呼び出しません。再生位置を表示するときは、再生中だけ `nyaw.timer.every` で描き直してください。
+
+```luau
+nyaw.media.on_change(function()
+	nyaw.bar.visible(nyaw.media.current() ~= nil)
+end)
+```
+
 ## 再生操作の規則
 
 利用者が操作したときだけ再生状態が変わるように、再生操作（`play_pause`、`next`、`previous`、`seek`、`switch`、`open_app`）には次の制約があります。
 
-- **呼び出し元**: `on_press` や `on_seek` など、ページの操作ハンドラーが正常に終了したときだけ要求を実行します。`render`、タイマー、`init.luau` の読み込み中に送った要求は破棄します。
+- **呼び出し元**: `on_press` や `on_seek` など、ページの操作ハンドラーが正常に終了したときだけ要求を実行します。`render`、タイマー、`on_change`、`init.luau` の読み込み中に送った要求は破棄します。
+- **操作の送り先**: 操作は、画面を描いたときの再生元に送られます。描画後に再生元が切り替わっていれば、要求を破棄します。
 - **1回のハンドラーで最大8件**: 9件目を呼ぶと実行時エラーになり、エラーがハンドラーから外へ出ると先行する要求も破棄されます。
 - **シークと対応範囲**: `seek` は0以上の有限数を取り `duration` までにクランプされます。未対応の操作（`controls.* == false`）や単一セッション時の `switch` は無視されます。
 

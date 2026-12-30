@@ -204,7 +204,8 @@ fn reads_a_tree() {
     assert_eq!(children.len(), 4);
     assert!(matches!(
         &children[0],
-        Node::Text { text, size, bold: true, color: Color::AccentText, .. } if text == "Hello" && *size == 32.0
+        Node::Text { text, size, bold: true, color, .. }
+            if text == "Hello" && *size == 32.0 && *color == Ink::one(Base::Role(Color::AccentText))
     ));
     let Node::Stack {
         row: true,

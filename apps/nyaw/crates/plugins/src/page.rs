@@ -14,7 +14,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use ui::PanelSpec;
 
-use crate::{Plugins, tree};
+use crate::{Drawn, Origin, Plugins, tree};
 
 pub struct PluginPage {
     key: Rc<str>,
@@ -53,26 +53,38 @@ pub fn page_spec(
     .titled_text(title)
 }
 
-/// ハンドラーの呼び出し先（プラグインと、UI ツリーを生成した読み込みの番号、ページのパネル、入力欄のフォーカス）。
+/// ハンドラーの呼び出し先（プラグインと、UI ツリーを生成した読み込みの番号、操作する画面、入力欄のフォーカス）。
 #[derive(Clone)]
-struct Invoke(
-    Rc<str>,
-    u64,
-    PanelId,
-    Rc<RefCell<HashMap<String, FocusHandle>>>,
-);
+pub(crate) struct Invoke {
+    key: Rc<str>,
+    generation: u64,
+    origin: Origin,
+    inputs: Rc<RefCell<HashMap<String, FocusHandle>>>,
+}
+
+impl Invoke {
+    pub(crate) fn new(key: Rc<str>, generation: u64, origin: Origin) -> Self {
+        Self {
+            key,
+            generation,
+            origin,
+            inputs: Rc::default(),
+        }
+    }
+}
 
 impl tree::Handler for Invoke {
     fn call(&self, f: &Function, args: Value, _: &mut Window, cx: &mut App) {
-        crate::call(&self.0, self.1, f, args, Some(self.2), cx);
+        crate::call(&self.key, self.generation, f, args, Some(&self.origin), cx);
     }
 
     fn call_text(&self, f: &Function, text: String, _: &mut Window, cx: &mut App) {
-        crate::call_text(&self.0, self.1, f, &text, Some(self.2), cx);
+        let origin = Some(&self.origin);
+        crate::call_text(&self.key, self.generation, f, &text, origin, cx);
     }
 
     fn focus(&self, id: &str) -> Option<FocusHandle> {
-        self.3.borrow().get(id).cloned()
+        self.inputs.borrow().get(id).cloned()
     }
 
     fn edit(&self, focus: &FocusHandle, secret: bool, window: &mut Window, cx: &mut App) {
@@ -80,7 +92,7 @@ impl tree::Handler for Invoke {
             true => ui::keyboard::focus_secret_input,
             false => ui::keyboard::focus_input,
         };
-        open(self.2, focus, window, cx);
+        open(self.origin.panel, focus, window, cx);
     }
 }
 
@@ -89,9 +101,19 @@ impl Render for PluginPage {
         let theme = Theme::current(cx);
         // 一番外が `ui.layers` なら、余白を取らずにページ全体に重ねる（背景の画像など）。
         let mut padded = true;
+        // カードの縁も、`ui.layers` で指定したテーマに合わせる。
+        let mut card = theme;
         let body = match crate::render(&self.key, &self.dir, cx) {
-            Ok((node, generation, images)) => {
-                padded = !matches!(node, tree::Node::Layers { .. });
+            Ok(Drawn {
+                node,
+                generation,
+                images,
+                media,
+            }) => {
+                if let tree::Node::Layers { tone, .. } = &node {
+                    padded = false;
+                    card = tree::toned(&theme, *tone);
+                }
                 // 入力欄のフォーカスを用意し、無くなった入力欄のものは捨てる。
                 let mut ids = Vec::new();
                 node.input_ids(&mut ids);
@@ -101,12 +123,14 @@ impl Render for PluginPage {
                     inputs.entry(id).or_insert_with(|| cx.focus_handle());
                 }
                 drop(inputs);
-                let invoke = Invoke(
-                    self.key.clone(),
-                    generation,
-                    self.panel,
-                    self.inputs.clone(),
-                );
+                let origin = Origin {
+                    panel: self.panel,
+                    media,
+                };
+                let invoke = Invoke {
+                    inputs: self.inputs.clone(),
+                    ..Invoke::new(self.key.clone(), generation, origin)
+                };
                 tree::element(node, &theme, &invoke, &images)
             }
             Err(e) => error(&theme, i18n::t(cx, "plugins.error"), e),
@@ -136,7 +160,7 @@ impl Render for PluginPage {
         } else {
             body
         };
-        components::card_panel(&theme).flex().flex_col().child(body)
+        components::card_panel(&card).flex().flex_col().child(body)
     }
 }
 

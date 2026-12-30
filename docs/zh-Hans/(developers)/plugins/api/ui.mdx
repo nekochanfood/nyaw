@@ -38,7 +38,7 @@ nyaw.ui.row(props: StackProps) -> Element
 | 属性 | 类型 | 默认值 | 说明 |
 | --- | --- | --- | --- |
 | `[number]` | `Element` | 无 | 子元素 |
-| `gap` | `Gap?` | `"md"` | 子元素之间的间距（`"none"`、`"xs"`、`"sm"`、`"md"`、`"lg"`、`"xl"`） |
+| `gap` | `(Gap \| number)?` | `"md"` | 子元素之间的间距（`"none"`、`"xs"`、`"sm"`、`"md"`、`"lg"`、`"xl"`）或像素数值（0–4096） |
 | `align` | `Align?` | `column`：无、`row`：`"center"` | 交叉轴对齐（`"start"`、`"center"`、`"end"`） |
 | `justify` | `(Align \| "between")?` | 无 | 主轴分布（`"start"`、`"center"`、`"end"`、`"between"`） |
 | `fill` | `boolean?` | `false` | 扩展以填满父元素的宽度和高度 |
@@ -93,7 +93,8 @@ nyaw.ui.text(text: string, props: TextProps?) -> Element
 | `id` | `string?` | 无 | 用于调试和测试的可选标识符 |
 | `size` | `(Size \| number)?` | `"md"` | 命名令牌（`"sm"`–`"xxl"`）或像素数值（0–4096） |
 | `weight` | `("normal" \| "bold")?` | `"normal"` | 字体粗细 |
-| `color` | `Color?` | `"neutral_text"` | 语义颜色角色 |
+| `color` | `FaceColor?` | `"neutral_text"` | 语义颜色角色。表盘和手腕画面还可使用图形的颜色 |
+| `opacity`, `line_height` | `number?`, `number?` | `1`, 默认行高 | 不透明度（`0`–`1`）和相对于文本大小的行高（0.5–4） |
 | `truncate` | `boolean?` | `false` | 超出部分裁剪为单行并显示省略号 |
 | `max_width` | `number?` | 无 | 最大宽度（0–4096 px），需与 `truncate = true` 搭配使用 |
 
@@ -213,6 +214,8 @@ nyaw.ui.button(props: ButtonProps) -> Element
 | `variant` | `("default" \| "primary" \| "danger" \| "ghost" \| "glass")?` | `"default"` | 视觉样式。`"glass"` 为半透明样式，适合图像背景 |
 | `tooltip` | `string?` | 无 | 悬停提示文本（建议仅含图标的按钮使用） |
 | `disabled` | `boolean?` | `false` | 使按钮变暗并忽略点击 |
+| `selected` | `boolean?` | `false` | 像按下后那样保持显示背景 |
+| `size`, `icon_size` | `number?`, `number?` | 无, `size` 的一半 | 指定直径（像素）的圆形按钮。仅适用于没有标签和图像的图标按钮 |
 | `on_press` | `(() -> ())?` | 无 | 按下回调 |
 
 ### `ui.switch(props)`

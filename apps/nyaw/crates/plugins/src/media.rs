@@ -10,11 +10,11 @@ use std::time::Duration;
 use gpui::{App, Global, RenderImage};
 use kernel::subsystems::media;
 use kernel::{PanelId, Request};
-use mlua::{Table, Value};
+use mlua::{Function, Table, Value};
 
-use crate::Plugins;
 use crate::tree::Images;
 use crate::vm::{Shared, Vm};
+use crate::{Origin, Plugins};
 
 /// 1回の呼び出しで要求できる `nyaw.media` の操作数。
 const MEDIA_CALLS: usize = 8;
@@ -42,6 +42,8 @@ pub(crate) struct State {
     /// 呼んだ時点の再生中のメディアと、頼まれた操作。
     now: RefCell<Option<Snapshot>>,
     calls: RefCell<Vec<Call>>,
+    /// 再生中のメディアが変わったら呼ぶ関数（`nyaw.media.on_change`）。
+    changed: RefCell<Option<Function>>,
 }
 
 /// `media` の権限を宣言したプラグインにだけ、`nyaw.media` を入れる。
@@ -132,7 +134,20 @@ impl Vm {
             "open_app",
             lua.create_function(move |_, ()| push(&shared, Call::OpenApp))?,
         )?;
+        let shared = self.shared.clone();
+        media.set(
+            "on_change",
+            lua.create_function(move |_, f: Option<Function>| {
+                *shared.media.changed.borrow_mut() = f;
+                Ok(())
+            })?,
+        )?;
         Ok(media)
+    }
+
+    /// 再生中のメディアが変わったら呼ぶ関数。
+    fn media_changed(&self) -> Option<Function> {
+        self.shared.media.changed.borrow().clone()
     }
 
     /// 次の呼び出しで `nyaw.media.current` が返す再生中のメディア。呼び出し前に設定し、前の呼び出し（読み込みを含む）で
@@ -156,8 +171,9 @@ pub struct AppWindow {
 /// 再生中のアプリのウィンドウを探して開く処理。ウィンドウのミラーリングはダッシュボードが持つため、ダッシュボードが登録する
 /// （[`set_apps`]）。未登録ならウィンドウは無いものとし、開くときはプレイヤーに前面化を要求する。
 pub trait MediaApps {
-    /// `app` のウィンドウ。
-    fn window(&self, app: &media::App, cx: &mut App) -> Option<AppWindow>;
+    /// `app` のウィンドウ。`refresh` なら、古くなった一覧の再取得を要求する（画面に出すときだけ。タイマーなどから呼ぶたびに
+    /// 再取得すると、画面を閉じていても一覧を取り続ける）。
+    fn window(&self, app: &media::App, refresh: bool, cx: &mut App) -> Option<AppWindow>;
     /// 再生中のアプリのウィンドウを、パネル `from`（無ければダッシュボード）の隣に開く。
     fn open(&self, from: Option<PanelId>, cx: &mut App);
 }
@@ -179,9 +195,62 @@ fn now(cx: &App) -> Option<Arc<media::NowPlaying>> {
     cx.try_global::<ui::PanelControl>()?.media.clone()
 }
 
-/// プラグイン `key` が `media` の権限を宣言していれば、今の再生中のメディア（呼ぶ前に VM へ渡す）。
-pub(crate) fn snapshot_for(key: &str, cx: &mut App) -> Option<Snapshot> {
-    uses(key, cx).then(|| snapshot(cx)).flatten()
+/// プラグイン `key` が `media` の権限を宣言していれば、今の再生中のメディア（呼ぶ前に VM へ渡す）。`drawing` は、画面を
+/// 描くために呼ぶか。
+pub(crate) fn snapshot_for(key: &str, drawing: bool, cx: &mut App) -> Option<Snapshot> {
+    uses(key, cx).then(|| snapshot(drawing, cx)).flatten()
+}
+
+/// 最後に [`Vm::media_changed`] で伝えた、再生中のメディア。
+#[derive(Default)]
+struct Told(Option<Arc<media::NowPlaying>>);
+
+impl Global for Told {}
+
+/// 再生中のメディアの変化の監視を始める（2回目以降は何もしない）。
+pub(crate) fn follow(cx: &mut App) {
+    if cx.has_global::<Told>() {
+        return;
+    }
+    cx.set_global(Told(now(cx)));
+    cx.observe_global::<ui::PanelControl>(|cx| {
+        let now = now(cx);
+        let told = &cx.global::<Told>().0;
+        let same = match (told, &now) {
+            (Some(a), Some(b)) if Arc::ptr_eq(a, b) => return,
+            (Some(a), Some(b)) => {
+                a.session == b.session && ui::same_media(told, &now) && !jumped(a, b)
+            }
+            (a, b) => a.is_none() && b.is_none(),
+        };
+        cx.global_mut::<Told>().0 = now;
+        if !same {
+            let keys: Vec<String> = (cx.try_global::<Plugins>().into_iter())
+                .flat_map(|plugins| plugins.list.iter().map(|p| p.key()))
+                .collect();
+            for key in keys {
+                changed(&key, cx);
+            }
+        }
+    })
+    .detach();
+}
+
+/// 再生位置が、そのまま再生を続けた位置から離れたか（シークした）。
+fn jumped(before: &media::NowPlaying, after: &media::NowPlaying) -> bool {
+    const LEEWAY: Duration = Duration::from_secs(1);
+    before.position_now().abs_diff(after.position_now()) > LEEWAY
+}
+
+/// プラグイン `key` の `nyaw.media.on_change` の関数を呼ぶ（読み込んだ直後と、再生中のメディアが変わったとき）。
+pub(crate) fn changed(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        Some((plugin.vm.as_ref()?.media_changed()?, plugin.generation))
+    });
+    if let Some((f, generation)) = found {
+        crate::call(key, generation, &f, Value::Nil, None, cx);
+    }
 }
 
 fn uses(key: &str, cx: &App) -> bool {
@@ -204,9 +273,9 @@ pub(crate) fn images_for(key: &str, cx: &mut App) -> Images {
 }
 
 /// 今の再生中のメディア（何も再生していなければ `None`）。
-fn snapshot(cx: &mut App) -> Option<Snapshot> {
+fn snapshot(drawing: bool, cx: &mut App) -> Option<Snapshot> {
     let now = now(cx)?;
-    let window = host(cx).is_some_and(|h| h.window(&now.app, cx).is_some());
+    let window = host(cx).is_some_and(|h| h.window(&now.app, drawing, cx).is_some());
     Some(Snapshot {
         position: now.position_now(),
         can_open: window || now.controls.raise,
@@ -228,10 +297,10 @@ fn allowed(command: media::Command, m: &media::NowPlaying) -> Option<media::Comm
     }
 }
 
-/// メディアの操作を現在の再生中のメディアで確認してから送信する。押下後に曲や受け付ける操作が変わっていれば、
-/// 現在の状態に合わせる（不可能な操作は送らず、シークは現在の曲の再生時間に収める）。`session` は操作を表示したときのセッションで、
-/// 変わっていれば送らない。ダッシュボードの再生中の画面からも使用する。
-pub fn send(session: &media::Session, command: media::Command, cx: &mut App) {
+/// メディアの操作を、今の再生中のメディアで確認してから送る。描いた後に受け付ける操作や曲が替わっていれば、今の状態に
+/// 合わせる（できない操作は送らず、シークは今の曲の長さに収める）。`session` は操作を見せたときの再生元で、替わっていれば
+/// 送らない。
+fn send(session: &media::Session, command: media::Command, cx: &mut App) {
     if let Some(m) = now(cx).filter(|m| m.session == *session)
         && let Some(command) = allowed(command, &m)
     {
@@ -239,17 +308,22 @@ pub fn send(session: &media::Session, command: media::Command, cx: &mut App) {
     }
 }
 
-/// 要求された操作を実行する。`from` は操作したページのパネル（タイマーからなら `None`）。
-pub(crate) fn dispatch(calls: Vec<Call>, from: Option<PanelId>, cx: &mut App) {
+/// 要求された操作を実行する。`from` は操作した画面（タイマーなどからなら `None` で、操作は無い）。操作は、その画面を描いた
+/// ときの再生元に送る。描いた後に替わっていれば、見せていない再生元を操作しないよう、送らない。
+pub(crate) fn dispatch(calls: Vec<Call>, from: Option<&Origin>, cx: &mut App) {
+    let Some(Origin {
+        panel,
+        media: Some(session),
+    }) = from
+    else {
+        return;
+    };
     for call in calls {
         match call {
-            Call::Command(command) => {
-                if let Some(m) = now(cx) {
-                    send(&m.session, command, cx)
-                }
-            }
+            Call::Command(command) => send(session, command, cx),
+            Call::OpenApp if now(cx).is_none_or(|m| m.session != *session) => {}
             Call::OpenApp => match host(cx) {
-                Some(host) => host.open(from, cx),
+                Some(host) => host.open(Some(*panel), cx),
                 None => {
                     if let Some(m) = now(cx).filter(|m| m.controls.raise) {
                         let raise = Request::Media(m.session.clone(), media::Command::Raise);
@@ -301,7 +375,7 @@ fn images(cx: &mut App) -> Images {
     let mut images = cx.global::<Cache>().images.clone();
     if images.app_icon.is_none() {
         images.app_icon = host(cx)
-            .and_then(|h| h.window(&m.app, cx))
+            .and_then(|h| h.window(&m.app, true, cx))
             .and_then(|w| w.icon);
     }
     images

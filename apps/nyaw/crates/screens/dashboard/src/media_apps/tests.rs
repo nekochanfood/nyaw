@@ -12,14 +12,14 @@ impl Render for Host {
     }
 }
 
-/// 再生中の画面の例のプラグイン（`apps/nyaw/plugins/examples/now-playing`）。`nyaw.media` から、ダッシュボードが入れた
+/// 同梱の再生中の画面のプラグイン（`apps/nyaw/plugins/extras/now-playing`）。`nyaw.media` から、ダッシュボードが入れた
 /// [`MediaWindows`] でアプリのウィンドウを探して開く。
-const EXAMPLE: &str = concat!(
+const NOW_PLAYING: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
-    "/../../../plugins/examples/now-playing"
+    "/../../../plugins/extras/now-playing"
 );
 
-/// 再生中の画面の例のプラグインのページを、ウィンドウの一覧 `windows` で開く（パネル2）。
+/// 再生中の画面のページを、ウィンドウの一覧 `windows` で開く（パネル2）。
 fn open(
     cx: &mut TestAppContext,
     media: media::NowPlaying,
@@ -27,15 +27,15 @@ fn open(
 ) -> &mut VisualTestContext {
     let (_, cx) = cx.add_window_view(move |window, cx| {
         cx.default_global::<PanelControl>().media = Some(Arc::new(media));
-        plugins::load_now(Path::new(EXAMPLE), plugins::Source::Dev, cx);
+        plugins::load_now(Path::new(NOW_PLAYING), plugins::Source::Bundled, cx);
         plugins::set_media_apps(
             MediaWindows::new(WeakEntity::new_invalid(), 1).with_sources(windows),
             cx,
         );
         let spec = plugins::page_spec(
             1,
-            "net.chanfoo.nyaw.example.now-playing".into(),
-            EXAMPLE.into(),
+            "net.chanfoo.nyaw.extras.now-playing".into(),
+            NOW_PLAYING.into(),
             "Now playing".into(),
             |_, _| {},
         );
@@ -78,6 +78,42 @@ fn now_playing_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
     );
     // セッションが1つなら、メディアの切り替えは出さない。
     assert!(cx.debug_bounds("now-playing-next-media").is_none());
+}
+
+/// 手首の時計の画面は、メディアがある間だけ並び、ボタンはカーネルへの要求を出す。プレイヤーが受け付けない操作（前へ）は
+/// 送らない。
+#[gpui::test]
+fn the_wrist_screen_is_listed_while_media_exists(cx: &mut TestAppContext) {
+    const SCREEN: &str = "net.chanfoo.nyaw.extras.now-playing/now-playing";
+    struct Dial;
+    impl Render for Dial {
+        fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+            plugins::screen(SCREEN, 3, plugins::FACE_SIZE, cx).unwrap()
+        }
+    }
+    cx.update(|cx| {
+        cx.default_global::<PanelControl>();
+        plugins::load_now(Path::new(NOW_PLAYING), plugins::Source::Bundled, cx);
+        assert!(plugins::screens(cx).is_empty(), "メディアが無い");
+    });
+    cx.run_until_parked();
+    cx.update(|cx| cx.default_global::<PanelControl>().media = Some(playing()));
+    cx.run_until_parked();
+    assert_eq!(cx.update(|cx| plugins::screens(cx)), [SCREEN]);
+    let (_, cx) = cx.add_window_view(|_, _| Dial);
+    cx.run_until_parked();
+    assert!(cx.debug_bounds("wrist-title").is_some());
+    for id in ["wrist-previous", "wrist-play-pause", "wrist-next"] {
+        click(cx, id);
+    }
+    let send = |command| Request::Media(playing().session.clone(), command);
+    assert_eq!(
+        take_requests(cx),
+        [send(media::Command::PlayPause), send(media::Command::Next)]
+    );
+    cx.update(|_, cx| cx.default_global::<PanelControl>().media = None);
+    cx.run_until_parked();
+    assert!(cx.update(|_, cx| plugins::screens(cx)).is_empty());
 }
 
 /// メディアのセッションが複数あれば、右上の前後のボタンで切り替える。

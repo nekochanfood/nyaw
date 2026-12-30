@@ -35,6 +35,8 @@ const MAX_PRINT: usize = 1024;
 const MAX_TIMERS: usize = 256;
 /// 1つのプラグインが登録できる文字盤数と、文字盤 ID の長さ（バイト）。
 const MAX_FACES: usize = 16;
+/// 1つのプラグインが登録できる手首の画面数（文字盤の隣に並べ、スワイプで1枚ずつめくるため、少なくする）。
+const MAX_SCREENS: usize = 4;
 const MAX_FACE_ID: usize = 64;
 /// 文字盤の名前の長さ（バイト。選ぶ画面に出すたびに複製するので、上限を設ける）。
 const MAX_FACE_NAME: usize = 256;
@@ -49,6 +51,8 @@ pub(crate) static NEXT_TIMER: AtomicU64 = AtomicU64::new(1);
 #[derive(Clone)]
 pub struct Page {
     pub title: String,
+    /// 題名にする文言のキー（あれば `title` より優先し、言語を切り替えると題名も替わる）。
+    pub title_key: Option<String>,
     /// ランチャーとバーのボタンのアイコン（[`crate::ICONS`] の名前）。
     pub icon: Option<String>,
     pub render: Function,
@@ -66,6 +70,16 @@ pub struct Face {
     /// 種類（選ぶ画面の絞り込みに使う）。
     pub kind: Option<WristFace>,
     pub render: Function,
+}
+
+/// プラグインが登録した手首の画面（`nyaw.watch.screen`）。
+#[derive(Clone)]
+struct Screen {
+    /// プラグインの中での ID（文字盤と同じ文字）。
+    id: String,
+    /// 文字盤の隣に並べるか（`nyaw.watch.visible`）。
+    visible: bool,
+    render: Function,
 }
 
 /// 文字盤を描く時刻と、AOD から通常の表示へどこまで移ったか（`render` に渡す）。
@@ -103,6 +117,7 @@ pub(crate) struct Shared {
     texts: HashMap<String, HashMap<String, String>>,
     page: RefCell<Option<Page>>,
     faces: RefCell<Vec<Face>>,
+    screens: RefCell<Vec<Screen>>,
     pub(crate) http: http::State,
     pub(crate) ws: ws::State,
     pub(crate) osc: osc::State,
@@ -196,7 +211,15 @@ impl Vm {
         nyaw.set(
             "page",
             lua.create_function(move |_, spec: Table| {
-                let title: String = spec.get("title")?;
+                let title_key: Option<String> = spec.get("title_key")?;
+                let title: Option<String> = spec.get("title")?;
+                let title = match (&title_key, title) {
+                    (Some(key), _) => shared.text(key),
+                    (None, Some(title)) => title,
+                    (None, None) => {
+                        return Err(mlua::Error::runtime("page title or title_key is required"));
+                    }
+                };
                 let icon: Option<String> = spec.get("icon")?;
                 if let Some(name) = &icon {
                     crate::tree::icon(name).map_err(mlua::Error::runtime)?;
@@ -204,6 +227,7 @@ impl Vm {
                 let render: Function = spec.get("render")?;
                 *shared.page.borrow_mut() = Some(Page {
                     title,
+                    title_key,
                     icon,
                     render,
                 });
@@ -302,6 +326,53 @@ impl Vm {
                 Ok(())
             })?,
         )?;
+        let shared = self.shared.clone();
+        watch.set(
+            "screen",
+            lua.create_function(move |_, spec: Table| {
+                let fail = |m: String| Err(mlua::Error::runtime(m));
+                if !shared.loading.get() {
+                    return fail("watch screens can only be registered while init.luau runs".into());
+                }
+                let id: String = spec.get("id")?;
+                if !valid_face_id(&id) {
+                    return fail(format!(
+                        "watch screen id {id:?} must be 1 to {MAX_FACE_ID} lowercase letters, digits or hyphens"
+                    ));
+                }
+                let visible: Option<bool> = spec.get("visible")?;
+                let render: Function = spec.get("render")?;
+                let mut screens = shared.screens.borrow_mut();
+                if screens.iter().any(|s| s.id == id) {
+                    return fail(format!("watch screen {id:?} is already registered"));
+                }
+                if screens.len() >= MAX_SCREENS {
+                    return fail(format!("too many watch screens (at most {MAX_SCREENS})"));
+                }
+                screens.push(Screen {
+                    id,
+                    visible: visible.unwrap_or(true),
+                    render,
+                });
+                Ok(())
+            })?,
+        )?;
+        let shared = self.shared.clone();
+        watch.set(
+            "visible",
+            lua.create_function(move |_, (id, visible): (String, bool)| {
+                if shared.rendering.get() {
+                    return Err(mlua::Error::runtime(
+                        "nyaw.watch.visible cannot be called while rendering",
+                    ));
+                }
+                let mut screens = shared.screens.borrow_mut();
+                let screen = (screens.iter_mut().find(|s| s.id == id))
+                    .ok_or_else(|| mlua::Error::runtime(format!("no watch screen {id:?}")))?;
+                screen.visible = visible;
+                Ok(())
+            })?,
+        )?;
         Ok(watch)
     }
 
@@ -388,6 +459,32 @@ impl Vm {
 
     pub fn page(&self) -> Option<Page> {
         self.shared.page.borrow().clone()
+    }
+
+    /// ページの題名（`title_key` があれば、言語 `lang` のもの）。
+    pub fn page_title(&self, lang: &'static str) -> Option<String> {
+        let page = self.page()?;
+        self.shared.lang.set(lang);
+        Some(match &page.title_key {
+            Some(key) => self.shared.text(key),
+            None => page.title,
+        })
+    }
+
+    /// 今並べる手首の画面の ID（登録した順）。
+    pub fn screens(&self) -> Vec<String> {
+        let screens = self.shared.screens.borrow();
+        (screens.iter().filter(|s| s.visible))
+            .map(|s| s.id.clone())
+            .collect()
+    }
+
+    /// 手首の画面 `id` を描く（`render` の戻り値。その画面が無ければ `None`）。
+    pub fn render_screen(&self, id: &str, lang: &'static str) -> mlua::Result<Option<Value>> {
+        let render = (self.shared.screens.borrow().iter())
+            .find(|s| s.id == id)
+            .map(|s| s.render.clone());
+        render.map(|f| self.call(&f, (), lang)).transpose()
     }
 
     /// 登録した文字盤。`name_key` のある文字盤の名前は、言語 `lang` のものにする。
