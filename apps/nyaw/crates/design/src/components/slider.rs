@@ -208,7 +208,7 @@ impl RenderOnce for Slider {
         });
         let (now, animated) = (drive::now(), drive::animated(cx));
         // つかんでいる間は自分の値が正（呼び出し側が反映するまでの間に戻らない）。
-        let (shown, grabbed, (halo, spreading)) = state.update(cx, |s, _| {
+        let (shown, grabbed, hovered, (halo, spreading)) = state.update(cx, |s, _| {
             if s.grab.is_none() {
                 s.value = value;
             }
@@ -218,8 +218,15 @@ impl RenderOnce for Slider {
                 (0.0, Motion::Exit)
             };
             s.halo.go(to, motion, now, animated);
-            (s.value, s.grab.is_some(), s.halo.at(now))
+            (s.value, s.grab.is_some(), s.hovered, s.halo.at(now))
         });
+        let knob_state = if grabbed {
+            2.0
+        } else if hovered {
+            1.0
+        } else {
+            0.0
+        };
         if spreading {
             drive::keep_drawing(window, cx);
         }
@@ -396,7 +403,7 @@ impl RenderOnce for Slider {
                 spread_radius: px(0.0),
                 inset: false,
             }])
-            .map(|d| knob_style.apply(d, knob, 0.0))
+            .map(|d| knob_style.apply(d, knob, knob_state))
             .children(ring)
             .on_mouse_down(MouseButton::Left, press)
             .on_mouse_move(move |_, window, cx| touch(window, cx))

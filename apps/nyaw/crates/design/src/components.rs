@@ -296,6 +296,8 @@ pub struct Button {
     disabled: bool,
     /// ホバー・押下の色を、ボタンの背景の代わりに付ける丸（[`choice`]）。子要素の最後に置く。
     mark: Option<ChoiceMark>,
+    /// 背景色・波紋に加えてマテリアルの状態も固定する（[`Self::still`]）。
+    still: bool,
 }
 
 impl Button {
@@ -376,6 +378,7 @@ impl Button {
     /// クリック可能であることとホバー効果音はそのまま維持する。
     pub fn still(mut self) -> Self {
         (self.hover, self.active, self.ripple) = (self.rest, self.rest, false);
+        self.still = true;
         self
     }
 
@@ -569,6 +572,7 @@ fn base_button(theme: &Theme, id: SharedString, variant: Variant) -> Button {
         active,
         ink: fg,
         ripple: true,
+        still: false,
         quiet: false,
         ghost: matches!(variant, Variant::Ghost),
         background_opacity: 1.0,
@@ -635,7 +639,7 @@ impl RenderOnce for Button {
             state.update(cx, |s, _| s.fade = next);
         }
         let (color, moving) = next.at(now);
-        let target_mat = if self.disabled {
+        let target_mat = if self.disabled || self.still {
             0.0
         } else if p.pressed {
             2.0
@@ -644,7 +648,7 @@ impl RenderOnce for Button {
         } else {
             0.0
         };
-        let next_mat = m.toward(target_mat, now, animated);
+        let next_mat = m.toward(target_mat, now, animated && !self.still);
         if next_mat != m {
             state.update(cx, |s, _| s.mat = next_mat);
         }
@@ -695,12 +699,10 @@ impl RenderOnce for Button {
         let disabled = self.disabled;
         let (down, up) = (set(None, Some(true)), set(None, Some(false)));
         let up_out = set(None, Some(false));
-        // ボタンごとに異なる角丸（`rounded*` で上書き済みのものを含む）。未指定の角は0。
-        if !self.ghost
-            && let Some(radius) = self.surface_style.radius
-        {
+        if let Some(radius) = self.surface_style.radius {
             self.base = self.base.rounded(px(radius as f32));
         }
+        // ボタンごとに異なる角丸（`rounded*` で上書き済みのものを含む）。未指定の角は0。
         let rem = window.rem_size();
         let corners = {
             let c = &self.base.style().corner_radii;
@@ -784,12 +786,7 @@ impl RenderOnce for Button {
                 self.base.child(mark)
             }
             None if self.ghost && self.surface_style.material.is_some() && background.a > 0.0 => {
-                self.base.bg(gpui::material(
-                    background,
-                    self.surface_style.material.unwrap(),
-                    material_state,
-                    rgba(self.surface_style.accent),
-                ))
+                self.surface_style.apply(self.base, color, material_state)
             }
             None if !self.ghost && background.a == 1.0 => {
                 self.surface_style.apply(self.base, color, material_state)
@@ -1176,25 +1173,36 @@ impl crate::Surfaces {
 }
 
 impl crate::Surface {
-    pub fn apply<T: Styled>(self, mut face: T, color: u32, state: f32) -> T {
-        if let Some(role) = self.material {
-            face = face.bg(gpui::material(rgba(color), role, state, rgba(self.accent)));
+    pub fn apply<T: Styled>(self, face: T, color: u32, state: f32) -> T {
+        let face = if let Some(role) = self.material {
+            face.bg(gpui::material(rgba(color), role, state, rgba(self.accent)))
         } else {
-            face = face.bg(rgba(color));
-        }
+            face.bg(rgba(color))
+        };
+        self.apply_shape(face)
+    }
+
+    /// 角丸と落ち影だけを適用する（面の塗りは変更しない）。
+    pub fn apply_shape<T: Styled>(self, mut face: T) -> T {
         if let Some(radius) = self.radius {
             face = face.rounded(px(radius as f32));
         }
-        if let Some((ink, y, blur)) = self.shadow {
-            face = face.shadow(vec![gpui::BoxShadow {
+        if let Some(shadow) = self.box_shadow() {
+            face = face.shadow(shadow);
+        }
+        face
+    }
+
+    pub fn box_shadow(self) -> Option<Vec<gpui::BoxShadow>> {
+        self.shadow.map(|(ink, y, blur)| {
+            vec![gpui::BoxShadow {
                 color: rgba(ink).into(),
                 offset: point(px(0.), px(y as f32)),
                 blur_radius: px(blur as f32),
                 spread_radius: px(0.),
                 inset: false,
-            }]);
-        }
-        face
+            }]
+        })
     }
 }
 
@@ -1276,6 +1284,17 @@ fn panel_face(theme: &Theme, surface: crate::Surface) -> Div {
 /// カード1枚のみの画面: 背景（[`panel`]）を敷かず、カードがパネル全体を占める。角丸はパネルの `XL`。
 pub fn card_panel(theme: &Theme) -> Div {
     card_panel_fit(theme).absolute().inset(px(PANEL_MARGIN))
+}
+
+/// キーボードの下地のパネル。`deck` の指定だけを適用し、`card` の指定を重ねない。
+pub fn deck_panel(theme: &Theme) -> Div {
+    div()
+        .text_color(rgba(theme.neutral_text))
+        .rounded(px(radius::XL))
+        .shadow(panel_shadow())
+        .map(|d| theme.surfaces.deck.apply(d, theme.key_deck, 0.0))
+        .absolute()
+        .inset(px(PANEL_MARGIN))
 }
 
 pub fn dialog_panel(theme: &Theme) -> Div {

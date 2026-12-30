@@ -166,7 +166,17 @@ impl Compose {
         let (live, scroll) = (list.is_open(), list.scroll.clone());
         let current = Theme::current(cx).for_bar();
         let themed = current.surfaces.card.material.is_some();
-        let theme = if themed { current } else { Theme::DARK };
+        let has_surfaces = current.surfaces != design::Surfaces::default();
+        let theme = if themed {
+            current
+        } else if has_surfaces {
+            Theme {
+                surfaces: current.surfaces,
+                ..Theme::DARK
+            }
+        } else {
+            Theme::DARK
+        };
         let height = content_height(entries.len());
         let room = height - FACE_PX;
         let scrolled = (-f32::from(scroll.offset().y)).clamp(0.0, room);

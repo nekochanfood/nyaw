@@ -219,12 +219,14 @@ impl Render for Tooltip {
                 d.child(
                     tooltip(text, width, scroll)
                         .h(px(height))
-                        .when(theme.surfaces.tooltip.material.is_some(), |d| {
-                            theme
-                                .surfaces
-                                .tooltip
-                                .apply(d, theme.tooltip, 0.0)
-                                .text_color(gpui::rgba(theme.on_tooltip))
+                        .when(theme.surfaces.tooltip != design::Surface::default(), |d| {
+                            let tip = theme.surfaces.tooltip;
+                            if tip.material.is_some() {
+                                tip.apply(d, theme.tooltip, 0.0)
+                                    .text_color(gpui::rgba(theme.on_tooltip))
+                            } else {
+                                tip.apply_shape(d)
+                            }
                         })
                         .absolute()
                         .left(px((w - width) / 2.0))

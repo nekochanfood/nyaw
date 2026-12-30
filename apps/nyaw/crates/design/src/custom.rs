@@ -85,30 +85,7 @@ impl Scheme {
         } else {
             self.colors
         };
-        let s = &mut theme.surfaces;
-        for surface in [
-            &mut s.panel,
-            &mut s.card,
-            &mut s.sidebar,
-            &mut s.sidebar_divider,
-            &mut s.row,
-            &mut s.heading,
-            &mut s.button,
-            &mut s.icon,
-            &mut s.dialog,
-            &mut s.deck,
-            &mut s.key,
-            &mut s.field,
-            &mut s.search,
-            &mut s.secondary,
-            &mut s.tooltip,
-            &mut s.track,
-            &mut s.knob,
-        ] {
-            if surface.material.is_some() {
-                surface.accent = theme.accent_solid;
-            }
-        }
+        theme.surfaces.set_accent(theme.accent_solid);
         theme
     }
 }

@@ -124,8 +124,10 @@ fn plugin_faces(cx: &App) -> Vec<ui::prefs::PluginFace> {
 pub fn theme(theme: &Theme) -> Theme {
     const WHITE: u32 = 0xffffffff;
     let light_on_accent = theme.on_accent >> 24 > 0x7f;
+    let mut surfaces = theme.surfaces;
+    surfaces.card = Default::default();
     Theme {
-        surfaces: theme.surfaces,
+        surfaces,
         card: scale::BLACK,
         neutral_text: WHITE,
         accent_solid: theme.accent_solid,

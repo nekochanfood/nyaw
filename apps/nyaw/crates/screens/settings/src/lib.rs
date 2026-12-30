@@ -707,6 +707,7 @@ impl Settings {
         // `sidebar` の角丸を指定したテーマだけ、内側の角を検索欄の展開に合わせてパネルの角まで広げる。
         // 省略時は従来の角丸と塗りを使い、検索画面が広がりきったときだけ右角を丸める。
         let panel_radius = theme.surfaces.panel_radius();
+        let side = theme.surfaces.sidebar;
         let mut sidebar = div()
             .relative()
             .size_full()
@@ -732,9 +733,12 @@ impl Settings {
                 0.0,
             );
         } else {
-            sidebar = sidebar
-                .when(t == 1.0, |d| d.rounded_r(px(panel_radius)).clip_rounded())
-                .bg(rgba(theme.sidebar));
+            sidebar = sidebar.when(t == 1.0, |d| d.rounded_r(px(panel_radius)).clip_rounded());
+            if side.material.is_some() || side.shadow.is_some() {
+                sidebar = side.apply(sidebar, theme.sidebar, 0.0);
+            } else {
+                sidebar = sidebar.bg(rgba(theme.sidebar));
+            }
         }
         sidebar // 検索結果は見出しの下を通って背景へフェードするので、見出しより先に描く。
             .children(results)
@@ -925,13 +929,15 @@ impl Settings {
                         Some(Page::Update) => update::action(&theme, self.panel, window, cx),
                         _ => None,
                     })
-                    .when(theme.surfaces.heading.material.is_some(), |d| {
-                        theme
-                            .surfaces
-                            .heading
-                            .apply(d, theme.accent_solid, 0.0)
-                            .px(px(spacing::MD))
-                            .text_color(rgba(theme.on_accent))
+                    .when(theme.surfaces.heading != design::Surface::default(), |d| {
+                        let h = theme.surfaces.heading;
+                        if h.material.is_some() {
+                            h.apply(d, theme.accent_solid, 0.0)
+                                .px(px(spacing::MD))
+                                .text_color(rgba(theme.on_accent))
+                        } else {
+                            h.apply_shape(d)
+                        }
                     })
                     .debug_selector(|| "settings-heading".into()),
             );

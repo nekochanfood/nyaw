@@ -69,7 +69,8 @@ vec3 material_rgb(vec3 base, vec2 uv, vec2 extent, float edge, float role, float
     // 光沢のある白いキーキャップ。下端の柔らかなベベルと細い明るい縁を持つ。
     float keycap_bevel = smoothstep(0.68, 0.90, uv.y) * (1.0 - smoothstep(0.93, 1.0, uv.y)), keycap_lip = 1.0 - smoothstep(0.0, 2.0, edge), keycap_lum = 0.985 - (0.145 + 0.03 * hover) * keycap_bevel + 0.015 * (1.0 - smoothstep(0.0, 0.12, uv.y)) + 0.012 * hover;
     float keycap_sheen = (1.0 - smoothstep(0.0, 0.45, uv.y)) * 0.08 * (1.0 - neutral);
-    vec3 keycap = mix(mix(base, vec3(1.0), neutral) * keycap_lum, vec3(1.0), keycap_lip * (0.3 + 0.5 * neutral)) + vec3(keycap_sheen);
+    // 白への置換は明るい無彩色だけに限り、暗いパーソナルカラーの明度を保つ。
+    vec3 keycap = mix(mix(base, vec3(1.0), neutral * smoothstep(0.45, 0.65, (base.r + base.g + base.b) * 0.3333)) * keycap_lum, vec3(1.0), keycap_lip * (0.3 + 0.5 * neutral)) + vec3(keycap_sheen);
     keycap = keycap * (1.0 - 0.05 * pressed);
     surface = mix(surface, keycap, step(abs(role - 2.0), 0.5));
 

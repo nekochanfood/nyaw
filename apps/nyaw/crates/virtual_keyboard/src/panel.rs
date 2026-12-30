@@ -283,8 +283,7 @@ impl Render for KeyboardPanel {
             panels::command(panel, PanelCommand::Close, cx);
         });
         // キーを明るく浮かせるため、背景はカードではなくキーボードの背景色（`key_deck`）。
-        let card = design::components::card_panel(&theme)
-            .map(|d| theme.surfaces.deck.apply(d, theme.key_deck, 0.0))
+        let card = design::components::deck_panel(&theme)
             .flex()
             .flex_col()
             // 背景の上端だけを動かす。キーの並びの、パネルの中の位置は変わらない。
@@ -519,15 +518,25 @@ pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement 
                 (0., 0.),
             )
             .inert();
-            let card = design::components::card(&theme)
+            let card = gpui::div()
                 .map(|d| theme.surfaces.deck.apply(d, theme.key_deck, 0.0))
                 // キーボードの背景は設定の背景に近い色のため、影で浮かせ、細い縁を添えて輪郭を見せる。
-                .shadow(design::components::raised_shadow(
-                    theme.neutral_border_subtle,
-                ))
+                // テーマが `deck` の角丸や影を指定しているときは、その指定を上書きしない。
+                .when(theme.surfaces.deck.shadow.is_none(), |d| {
+                    d.shadow(design::components::raised_shadow(
+                        theme.neutral_border_subtle,
+                    ))
+                })
                 .debug_selector(|| "keyboard-preview-card".into())
                 .flex_none()
-                .rounded(gpui::px(design::radius::XL * k))
+                .rounded(gpui::px(
+                    theme
+                        .surfaces
+                        .deck
+                        .radius
+                        .map_or(design::radius::XL, f32::from)
+                        * k,
+                ))
                 .p(gpui::px(pad * k))
                 .child(
                     gpui::div()

@@ -603,6 +603,7 @@ pub fn start(cx: &mut App) {
             .spawn(async move {
                 let mut changes = bundled(None);
                 storage::attach_disk(&mut changes, dir.as_deref());
+                warm_theme_shaders(&changes);
                 changes
             })
             .await;
@@ -944,7 +945,22 @@ fn scan(roots: &[(PathBuf, Source)], known: Vec<(PathBuf, u64)>, watch: &mut Wat
             disk: None,
         });
     }
+    warm_theme_shaders(&changes);
     changes
+}
+
+/// ファイル走査のバックグラウンドスレッドから、変更のあったテーマのシェーダーを事前にコンパイルする。
+fn warm_theme_shaders(changes: &[Change]) {
+    let files: Vec<&[(String, Vec<u8>)]> = changes
+        .iter()
+        .filter_map(|c| match c {
+            Change::Read {
+                files: Ok(files), ..
+            } => Some(files.as_slice()),
+            _ => None,
+        })
+        .collect();
+    theme::warm_shaders(&files);
 }
 
 /// プラグインの内容（相対パスとファイル内容）の指紋（SHA-256 の16進）。有効化時の内容から変わっていないかを

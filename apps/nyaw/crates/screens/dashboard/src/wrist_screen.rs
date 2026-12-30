@@ -56,9 +56,11 @@ fn draw(d: f32, _: &mut Window, cx: &mut App) -> AnyElement {
     };
     let k = d / BASE;
     let art = art(&m, cx);
-    // 背景が常に暗いため、画面のテーマによらずダークの色を使う。
+    let current = Theme::current(cx).for_bar();
+    // 背景が常に暗いため、操作部品のマテリアル以外の色はダークのものを使う。マテリアルを使う部品には
+    // 材質と合う前景色を与えるため、そのテーマの色をそのまま渡す。
     let theme = Theme {
-        surfaces: Theme::current(cx).for_bar().surfaces,
+        surfaces: current.surfaces,
         ..Theme::DARK
     };
     let contrast = theme.opposite();
@@ -68,7 +70,12 @@ fn draw(d: f32, _: &mut Window, cx: &mut App) -> AnyElement {
         .map(|d| (m.position_now().as_secs_f32() / d.as_secs_f32()).clamp(0.0, 1.0));
     let control = |id: &'static str, glyph, key, enabled: bool, command, size: f32| {
         let session = m.session.clone();
-        let b = components::round_button(&theme, id, i18n::t(cx, key), Variant::Ghost)
+        let button_theme = if current.surfaces.icon.material.is_some() {
+            &current
+        } else {
+            &theme
+        };
+        let b = components::round_button(button_theme, id, i18n::t(cx, key), Variant::Ghost)
             .ghost_background(&contrast)
             .background_opacity(BUTTON_OPACITY)
             .size(px(size * k))

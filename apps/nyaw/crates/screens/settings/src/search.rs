@@ -810,17 +810,22 @@ mod tests {
     #[gpui::test]
     fn the_search_button_stays_in_place_while_the_field_expands(cx: &mut TestAppContext) {
         let (_, cx) = open(cx);
+        drive::hold();
+        cx.update(|_, app| app.set_global(design::drive::Motion::driven()));
         let open_rest = cx.debug_bounds("settings-search").unwrap();
         let at = open_rest.center();
         cx.simulate_click(at, Modifiers::none());
         cx.run_until_parked();
         let mut previous_field_width = None;
+        let mut mid_button_frames = 0;
+        let mut field_widths = Vec::new();
         for _ in 0..30 {
             drive::advance(std::time::Duration::from_millis(5));
             cx.update(|window, _| window.refresh());
             cx.run_until_parked();
             if let Some(open) = cx.debug_bounds("settings-search") {
                 assert_eq!(open.origin, open_rest.origin, "search button jumped");
+                mid_button_frames += 1;
             }
             if let Some(field) = cx.debug_bounds("settings-search-field") {
                 assert!(
@@ -831,11 +836,17 @@ mod tests {
                     assert!(field.size.width >= w, "field shrank mid-transition");
                 }
                 previous_field_width = Some(field.size.width);
+                field_widths.push(field.size.width);
             }
         }
         settle(cx);
         assert!(cx.debug_bounds("settings-search").is_none());
-        assert!(cx.debug_bounds("settings-search-field").is_some());
+        let field = cx.debug_bounds("settings-search-field").expect("field");
+        assert!(mid_button_frames > 0, "expected mid-transition frames");
+        assert!(
+            field_widths.iter().any(|w| *w < field.size.width),
+            "expected to observe the field narrower than its final width: {field_widths:?}"
+        );
     }
 
     /// どの項目も、開いた画面に行がある（詳細画面への行は、その画面が開く）。更新の設定は、更新できるビルドにだけある。

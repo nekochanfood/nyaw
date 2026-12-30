@@ -274,7 +274,7 @@ impl RenderOnce for ShapedButton {
         let color = fade_to(&state, state_index, target, instant, window, cx);
         let surface = self.surface;
         let outline = self.outline.clone();
-        let radius = self.radius;
+        let radius = surface.radius.map_or(self.radius, f32::from);
         // 押せないプレビューへ再描画したボタンは、押していた間の波紋も描かない（次の描画も要求しない）。
         let ripple = current
             .ripple
@@ -403,6 +403,9 @@ impl RenderOnce for ShapedButton {
             .absolute()
             .inset_0(),
         );
+        if surface.shadow.is_some() {
+            base = surface.apply_shape(base.rounded(px(radius)));
+        }
         if let Some(content) = self.content {
             base = base.child(content);
         }

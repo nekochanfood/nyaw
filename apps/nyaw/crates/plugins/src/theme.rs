@@ -10,6 +10,69 @@ use design::{
     animation::{Curve, Ease, Motion},
 };
 
+#[cfg(windows)]
+type CompiledShader = gpui_renderer_d3d11::Material;
+#[cfg(target_os = "linux")]
+type CompiledShader = gpui_renderer_wgpu::Material;
+
+fn shader_cache() -> &'static std::sync::Mutex<std::collections::HashMap<String, CompiledShader>> {
+    static CACHE: std::sync::OnceLock<
+        std::sync::Mutex<std::collections::HashMap<String, CompiledShader>>,
+    > = std::sync::OnceLock::new();
+    CACHE.get_or_init(|| std::sync::Mutex::new(std::collections::HashMap::new()))
+}
+
+fn cached_shader(source: &str) -> Option<CompiledShader> {
+    shader_cache().lock().unwrap().get(source).cloned()
+}
+
+fn cache_shader(source: &str, shader: &CompiledShader) {
+    let mut cache = shader_cache().lock().unwrap();
+    if cache.len() >= 32 {
+        cache.clear();
+    }
+    cache.insert(source.to_owned(), shader.clone());
+}
+
+/// ファイル走査と同じバックグラウンドスレッドで、テーマのシェーダーを事前にコンパイルする。
+/// UI スレッドでの `theme::read` がコンパイル済みの結果を再利用するためのもの。失敗した分は
+/// `read` が改めてコンパイルしてエラーとして報告するので、ここでは無視する。
+pub(crate) fn warm_shaders(plugin_files: &[&[(String, Vec<u8>)]]) {
+    for files in plugin_files {
+        for (_, bytes) in files.iter().filter(|(p, _)| {
+            p.starts_with("themes/") && p.ends_with(".toml") && p.matches('/').count() == 1
+        }) {
+            let Ok(text) = std::str::from_utf8(bytes) else {
+                continue;
+            };
+            let Ok(table) = toml::from_str::<toml::Table>(text) else {
+                continue;
+            };
+            let Some(shader_path) = table.get("shader").and_then(|v| v.as_str()) else {
+                continue;
+            };
+            if !shader_path.starts_with("shaders/") || !shader_path.ends_with(".glsl") {
+                continue;
+            }
+            let Some((_, glsl)) = files.iter().find(|(p, _)| p == shader_path) else {
+                continue;
+            };
+            let Ok(source) = std::str::from_utf8(glsl) else {
+                continue;
+            };
+            if cached_shader(source).is_some() {
+                continue;
+            }
+            let mut effects = Effects::default();
+            if shader::install(source, &mut effects).is_ok()
+                && let Some(shader) = &effects.shader
+            {
+                cache_shader(source, shader);
+            }
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Effects {
     pub tooltip_frames: Vec<[f32; 3]>,
@@ -54,7 +117,14 @@ fn effects(
             .find(|(p, _)| p == path && p.starts_with("shaders/") && p.ends_with(".glsl"))
             .ok_or("shader must name a bundled shaders/*.glsl file")?;
         let source = std::str::from_utf8(bytes).map_err(|_| "shader must be UTF-8")?;
-        shader::install(source, &mut effects).map_err(|e| format!("{path}: {e}"))?;
+        if let Some(cached) = cached_shader(source) {
+            effects.shader = Some(cached);
+        } else {
+            shader::install(source, &mut effects).map_err(|e| format!("{path}: {e}"))?;
+            if let Some(loaded) = &effects.shader {
+                cache_shader(source, loaded);
+            }
+        }
     }
     if let Some(value) = table.get("caption_shadow") {
         let (color, offset): (String, i8) = value

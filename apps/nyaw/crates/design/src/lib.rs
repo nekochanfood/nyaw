@@ -102,6 +102,40 @@ impl Surfaces {
     };
 }
 
+impl Surfaces {
+    /// マテリアルを使う面のアクセント色をまとめて `color` に設定する。
+    pub fn set_accent(&mut self, color: u32) {
+        for surface in self.iter_mut() {
+            if surface.material.is_some() {
+                surface.accent = color;
+            }
+        }
+    }
+
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut Surface> {
+        [
+            &mut self.panel,
+            &mut self.card,
+            &mut self.sidebar,
+            &mut self.sidebar_divider,
+            &mut self.row,
+            &mut self.heading,
+            &mut self.button,
+            &mut self.icon,
+            &mut self.dialog,
+            &mut self.deck,
+            &mut self.key,
+            &mut self.field,
+            &mut self.search,
+            &mut self.secondary,
+            &mut self.tooltip,
+            &mut self.track,
+            &mut self.knob,
+        ]
+        .into_iter()
+    }
+}
+
 impl Default for Surfaces {
     fn default() -> Self {
         Self::DEFAULT

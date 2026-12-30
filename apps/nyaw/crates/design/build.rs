@@ -234,11 +234,11 @@ fn main() {
     }
     out += "            ..self\n        }\n    }\n\n";
     out += "    /// 役割ごとに `self` と `other` の色を `f` で合成したテーマ（2テーマ間の補間など）。\n";
-    out += "    pub fn zip(self, other: Theme, f: impl Fn(u32, u32) -> u32) -> Theme {\n        Theme {\n";
+    out += "    pub fn zip(self, other: Theme, f: impl Fn(u32, u32) -> u32) -> Theme {\n        let mut theme = Theme {\n";
     for f in &fields {
         writeln!(out, "            {0}: f(self.{0}, other.{0}),", field(f)).unwrap();
     }
-    out += "            ..other\n        }\n    }\n\n";
+    out += "            ..other\n        };\n        theme.surfaces.set_accent(theme.accent_solid);\n        theme\n    }\n\n";
     out += "    /// 役割 `name`（tokens.json の名前。`neutral-text` など）の色。知らない名前なら `None`。\n";
     out += "    pub fn role_mut(&mut self, name: &str) -> Option<&mut u32> {\n        Some(match name {\n";
     for f in &fields {
