@@ -1,0 +1,95 @@
+---
+title: nyaw.hud
+description: ダッシュボードのバーのボタンから、視界に付いてくる細いパネルを表示する方法を説明します。
+icon: Layout
+---
+
+`nyaw.hud` は、頭の動きにゆるく付いてくる細いパネル（HUD）を視界の下寄りに表示します。1つのプラグインで表示できるのは1枚です。ページを開かずに短い案内や結果を見せるときに使います。
+
+## 関数一覧
+
+| 関数 | シグネチャ | 説明 |
+| --- | --- | --- |
+| `nyaw.hud.open` | `(render: () -> HudContent) -> ()` | HUD を表示します。表示中なら置き換えます。`render` は描画のたびに呼ばれます。 |
+| `nyaw.hud.close` | `() -> ()` | HUD を閉じます。 |
+| `nyaw.bar.button` | `(spec) -> ()` | ページを開かずに `on_press` を呼ぶボタンを、ダッシュボードのバーに登録します（1つだけ。`init.luau` の実行中のみ）。 |
+| `nyaw.dashboard.hide` | `() -> ()` | ダッシュボードを隠します。コンパクトスタイルではコンポーズモードを終えます。 |
+| `nyaw.dashboard.is_open` | `() -> boolean` | ダッシュボードが開いているかを返します。 |
+| `nyaw.dashboard.on_change` | `(callback: ((open: boolean) -> ())?) -> ()` | 開閉したときに呼ぶ関数を登録します（1つだけ。`nil` で解除）。 |
+
+`nyaw.hud.open` と `nyaw.dashboard.hide` は、利用者がボタンなどを押したときのハンドラーの中でだけ呼び出せます。タイマーや通信のコールバックから呼ぶと実行時エラーになります。
+
+## `HudContent` 型
+
+```luau
+type HudContent = {
+	key: string,
+	width: number?,
+	pointable: boolean?,
+	fade: boolean?,
+	[number]: Element,
+}
+```
+
+| フィールド | 既定値 | 説明 |
+| --- | --- | --- |
+| 配列部分 | 必須 | 上から並べる丸い面の内容（1〜3個）。要素には [`nyaw.ui`](/ja/docs/plugins/api/ui) の部品を使います。`ui.input` は使えません。 |
+| `key` | `""` | 内容の種類。変わると、前の内容をフェードアウトし、面の幅を変えながら新しい内容を表示します。 |
+| `width` | 内容の幅 | 面の幅（px）。広すぎる値はパネルの幅に収めます。面を2つ以上並べるときは必須です。 |
+| `pointable` | `false` | レーザーで操作する部品があるときに `true` にします。頭の小さな動きに付いてこなくなり、押しやすくなります。 |
+| `fade` | `true` | `false` にすると、前の内容のフェードアウトを待たずに表示します。 |
+
+## `nyaw.bar.button(spec)`
+
+| フィールド | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `title` / `title_key` | `string?` | どちらか必須 | ツールチップに表示する題名、または題名に使う `locales/<言語>.toml` のキー。 |
+| `icon` | `IconName?` | — | ボタンのアイコン。 |
+| `last` | `boolean?` | — | `true` にすると、ランチャーの後に置きます。 |
+| `on_press` | `() -> ()` | 必須 | 押したときに呼ぶ関数。 |
+
+ボタンは、[`nyaw.bar.visible(true)`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) を呼ぶか、利用者がバーに固定すると表示されます。
+
+## 使用例
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local copied = false
+
+local function render(): HudContent
+	return {
+		key = if copied then "copied" else "ready",
+		width = 420,
+		pointable = true,
+		ui.row({
+			fill = true,
+			gap = "sm",
+			padding = "sm",
+			ui.row({ grow = true, padding = "sm", ui.text(if copied then "Copied" else "Hello", { truncate = true }) }),
+			ui.button({
+				id = "copy",
+				icon = "copy",
+				tooltip = "Copy",
+				on_press = function()
+					nyaw.clipboard.copy("Hello", function(ok)
+						copied = ok
+					end)
+				end,
+			}),
+			ui.button({ id = "close", icon = "x", tooltip = "Close", on_press = nyaw.hud.close }),
+		}),
+	}
+end
+
+nyaw.bar.button({
+	title = "Hello",
+	icon = "info",
+	on_press = function()
+		copied = false
+		nyaw.dashboard.hide()
+		nyaw.hud.open(render)
+	end,
+})
+nyaw.bar.visible(true)
+```

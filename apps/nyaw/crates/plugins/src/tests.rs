@@ -112,6 +112,7 @@ fn a_page_renders_and_handles_presses(cx: &mut TestAppContext) {
             disabled: false,
             page: Some("Counter".into()),
             icon: Some("plus".into()),
+            button: None,
             pinned: false,
             bar: None,
             error: None,
@@ -2191,7 +2192,7 @@ fn load_watch_faces(cx: &mut App) {
 
 /// 同梱の文字盤 `id` を `at` で描いた図形。
 fn drawings(id: &str, at: &FaceTime, cx: &mut App) -> Vec<tree::Drawing> {
-    let call = |vm: &Vm, lang| vm.render_face(id, at, lang);
+    let call = |vm: &Vm, _, lang| vm.render_face(id, at, lang);
     let node = run(
         preferences::WATCH_FACES,
         None,
@@ -3156,4 +3157,145 @@ fn the_vrchat_chatbox_example_loads(cx: &mut TestAppContext) {
     assert!(summary.permissions.contains(&"oscquery".to_string()));
     assert!(cx.debug_bounds("message").is_some());
     assert!(cx.debug_bounds("send").is_some());
+}
+
+/// ダッシュボードの代わり。隠すよう要求された回数を数える。
+#[derive(Default)]
+struct Hidden(usize);
+
+impl gpui::Global for Hidden {}
+
+struct TestDesk;
+
+impl DashboardHost for TestDesk {
+    fn is_open(&self, cx: &App) -> bool {
+        cx.global::<Hidden>().0 == 0
+    }
+    fn hide(&self, cx: &mut App) {
+        cx.default_global::<Hidden>().0 += 1;
+    }
+    fn panel(&self) -> kernel::PanelId {
+        1
+    }
+}
+
+/// 画面を出したり URL を開いたりするのは、ユーザーの操作で呼んだ関数からだけできる。
+#[gpui::test]
+fn actions_need_a_press(cx: &mut TestAppContext) {
+    const CODE: &str = r#"
+        local function act()
+            nyaw.dashboard.hide()
+            nyaw.hud.open(function()
+                return { key = "a", nyaw.ui.text("hello", { id = "hello" }) }
+            end)
+            nyaw.open_url("https://nyaw.example/")
+        end
+        assert(not pcall(act), "not while loading")
+        assert(nyaw.frame == nil, "needs the permission")
+        nyaw.bar.button({ title = "Act", icon = "plus", on_press = act })
+        nyaw.timer.after(1, function()
+            for _, f in {
+                nyaw.dashboard.hide,
+                function() nyaw.hud.open(function() return {} end) end,
+                function() nyaw.open_url("https://nyaw.example/") end,
+                function() nyaw.clipboard.copy("text") end,
+            } do
+                assert(not pcall(f), "only from a press")
+            end
+            nyaw.hud.close()
+        end)
+    "#;
+    const KEY: &str = "com.example.act";
+    let spawns = |cx: &mut App| cx.default_global::<ui::PanelControl>().spawns.len();
+    cx.update(|cx| {
+        cx.set_global(Hidden::default());
+        set_dashboard(TestDesk, cx);
+        load_source(KEY, CODE, cx);
+        assert_eq!(list(cx)[0].error, None);
+        assert_eq!(press(KEY, 1, cx), ["https://nyaw.example/"]);
+        assert_eq!(cx.global::<Hidden>().0, 1);
+        assert_eq!(spawns(cx), 1);
+        assert!(hud::exists(KEY, cx));
+    });
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!(list(cx)[0].error, None);
+        assert_eq!((cx.global::<Hidden>().0, spawns(cx)), (1, 1));
+        assert!(!hud::exists(KEY, cx), "閉じるのは、いつでもできる");
+        // リロードしたプラグインの HUD は閉じる。
+        press(KEY, 1, cx);
+        assert!(hud::exists(KEY, cx));
+        load_source(KEY, CODE, cx);
+        assert!(!hud::exists(KEY, cx));
+    });
+}
+
+/// 枠は、HUD を出している間だけ使え、放すごとに画像を1枚だけ渡す。後から始めたプラグインに替わる。
+#[gpui::test]
+fn a_frame_gives_one_image_while_the_hud_is_open(cx: &mut TestAppContext) {
+    use kernel::Capture;
+    const CODE: &str = r#"
+        got = 0
+        nyaw.bar.button({ title = "Frame", on_press = function()
+            nyaw.hud.open(function() return { nyaw.ui.text(tostring(got)) } end)
+            nyaw.frame.start({ on_image = function(captured)
+                assert(captured.image.width == 2 and captured.image.height == 1)
+                assert(captured.image.pixels == nil, "only a worker can read it")
+                got += 1
+                nyaw.hud.close()
+            end })
+        end })
+    "#;
+    let dirs = ["frame-a", "frame-b"].map(|name| {
+        let dir = plugin_dir(name, &format!("com.example.{name}"), CODE);
+        let manifest = fs::read_to_string(dir.join("plugin.toml")).unwrap();
+        let manifest = manifest + "permissions = [\"capture\"]\n";
+        fs::write(dir.join("plugin.toml"), manifest).unwrap();
+        dir
+    });
+    let image = || {
+        Capture::Image(kernel::vr::MirrorImage {
+            width: 2,
+            height: 1,
+            rgba: vec![0; 8],
+        })
+    };
+    cx.update(|cx| {
+        cx.default_global::<ui::PanelControl>().capture_available = true;
+        for dir in &dirs {
+            load_now(dir, Source::Dev, cx);
+        }
+    });
+    let on = |cx: &mut App| cx.default_global::<ui::FrameGesture>().on;
+    let user = |cx: &mut App| cx.global::<Plugins>().frame.as_ref().map(|f| f.key.clone());
+    let open = |cx: &mut TestAppContext, panel| {
+        cx.add_empty_window().update(|window, cx| {
+            let spec = cx.default_global::<ui::PanelControl>().spawns.pop();
+            spec.expect("a HUD was asked for").build(panel, window, cx);
+            cx.default_global::<ui::PanelControl>();
+        });
+        cx.run_until_parked();
+    };
+    cx.update(|cx| press("com.example.frame-a", 1, cx));
+    assert!(!cx.update(on), "HUD が開くまでは、枠を出させない");
+    open(cx, 2);
+    assert!(cx.update(on));
+    cx.update(|cx| press("com.example.frame-b", 1, cx));
+    open(cx, 3);
+    assert_eq!(cx.update(user).as_deref(), Some("com.example.frame-b"));
+    cx.update(|cx| {
+        let control = cx.default_global::<ui::PanelControl>();
+        control.captures.extend([image(), image()]);
+    });
+    cx.run_until_parked();
+    cx.update(|cx| {
+        assert_eq!((on(cx), user(cx)), (false, None), "1枚で終わる");
+        assert!(cx.global::<ui::PanelControl>().captures.is_empty());
+        assert!(list(cx).iter().all(|p| p.error.is_none()));
+        assert!(!hud::exists("com.example.frame-b", cx));
+    });
+    for dir in dirs {
+        let _ = fs::remove_dir_all(dir);
+    }
 }

@@ -13,15 +13,15 @@ use super::*;
 pub(crate) const DOCK_SOUND: &[u8] = include_bytes!("../assets/dock/dock.wav");
 pub(crate) const UNDOCK_SOUND: &[u8] = include_bytes!("../assets/dock/undock.wav");
 
-/// パネルを掴んだときの音（QR コードリーダーの枠を出す音にも使う）。
+/// パネルを掴んだときの音（両手の枠を出す音にも使う）。
 pub const HOLD_SOUND: &[u8] = include_bytes!("../assets/grab/hold.wav");
-/// パネルを離したときの音（QR コードリーダーの枠を放す音にも使う）。
+/// パネルを離したときの音（両手の枠を放す音にも使う）。
 pub const RELEASE_SOUND: &[u8] = include_bytes!("../assets/grab/release.wav");
 
 /// 両手のグリップで出す枠（[`gestures::TwoHandFrame`]）と画面の間の状態。
 #[derive(Default)]
 pub struct FrameGesture {
-    /// 枠を出せるようにする（QR コードリーダーが読んでいる間。画面が書く）。
+    /// 枠を出せるようにする（プラグインが `nyaw.frame` を使っている間。`plugins` が書く）。
     pub on: bool,
     /// 今出している枠（出していなければ `None`）と、最後に見せた枠の中心。フレームループが書き、音に使う。
     pub area: Option<Area>,

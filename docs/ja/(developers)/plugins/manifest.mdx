@@ -22,7 +22,7 @@ permissions = ["media"]
 | `name` | `string` | 必須 | 設定画面の一覧と確認ダイアログに表示する名前。 |
 | `version` | `string` | 必須 | 設定画面の一覧に表示するバージョン表記。 |
 | `api` | `integer` | 必須 | 対象のプラグイン API バージョン。現在は `1` のみ対応します。 |
-| `permissions` | `string[]` | 任意 | メディアを使う場合は `["media"]`。省略時は `[]`。 |
+| `permissions` | `string[]` | 任意 | 使用する権限。メディアは `"media"`、画面の画像は `"capture"`。省略時は `[]`。 |
 | `connect` | `string[]` | 任意 | HTTP・WebSocket の接続先のオリジン。 |
 | `[oscquery]` | `table` | 任意 | OSC の受信と送信先の設定。 |
 
@@ -44,13 +44,14 @@ nyaw は `id` でプラグインを識別し、承認された権限を記録し
 
 ## 権限
 
-メディアの権限は `permissions` に、通信先は `connect` または `[oscquery]` に指定します。`permissions` に未定義の権限名を指定すると検証エラーになります。
+メディアと画面の権限は `permissions` に、通信先は `connect` または `[oscquery]` に指定します。`permissions` に未定義の権限名を指定すると検証エラーになります。
 
-### メディアの権限
+### メディアと画面の権限
 
 | 権限名 | 許可される API と機能 |
 | --- | --- |
 | `media` | [`nyaw.media`](/ja/docs/plugins/api/media)、および [`ui.image`](/ja/docs/plugins/api/ui#ui-image)・[`ui.button`](/ja/docs/plugins/api/ui#ui-button) の `media:*` 画像ソース |
+| `capture` | [`nyaw.frame`](/ja/docs/plugins/api/frame)。利用者が両手の枠で囲んだ範囲の画面を、画像として受け取ります。 |
 
 ### 通信の権限 [#network]
 

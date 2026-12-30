@@ -47,6 +47,8 @@ const PAGES = [
   "/plugins/api/watch",
   "/plugins/api/timer",
   "/plugins/api/worker",
+  "/plugins/api/hud",
+  "/plugins/api/frame",
   "/plugins/api/json",
   "/plugins/api/media",
   "/contributing",

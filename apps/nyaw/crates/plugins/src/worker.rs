@@ -17,7 +17,7 @@ use mlua::{Function, Lua, Table, Value};
 
 use crate::limit::Cancel;
 use crate::vm::{self, NEXT_TIMER, Vm};
-use crate::{Plugins, SOCKET_POLL, deliver, lock};
+use crate::{Plugins, SOCKET_POLL, deliver, frame, lock};
 
 /// 1つの計算の時間とメモリー（バイト）の上限。JIT が生成したコードはメモリーの上限に含まない（Luau が別に上限を持つ）。
 pub const JOB_BUDGET: Duration = Duration::from_secs(10);
@@ -42,6 +42,8 @@ pub(crate) enum Data {
     String(Vec<u8>),
     Buffer(Vec<u8>),
     Table(Vec<(Data, Data)>),
+    /// 写し取った画像（`nyaw.frame`）。複製せずに渡し、受け取る側で `{ width, height, pixels }` にする。
+    Image(frame::Image),
 }
 
 /// あとどれだけ渡せるか。
@@ -97,6 +99,9 @@ impl Data {
                 }
                 Self::Table(items)
             }
+            Value::UserData(u) if u.is::<frame::Image>() => {
+                Self::Image(u.borrow::<frame::Image>()?.clone())
+            }
             other => {
                 return fail(format!(
                     "a {} cannot be passed to or from a worker",
@@ -118,6 +123,13 @@ impl Data {
                 for (k, v) in items {
                     t.raw_set(k.write(lua)?, v.write(lua)?)?;
                 }
+                Value::Table(t)
+            }
+            Self::Image(image) => {
+                let t = lua.create_table()?;
+                t.raw_set("width", image.width)?;
+                t.raw_set("height", image.height)?;
+                t.raw_set("pixels", lua.create_buffer(&*image.pixels)?)?;
                 Value::Table(t)
             }
         })

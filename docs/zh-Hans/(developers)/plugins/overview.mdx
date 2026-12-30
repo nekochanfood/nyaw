@@ -47,7 +47,7 @@ icon: BookOpen
 
 | 来源 | 位置 | 启用方式 |
 | --- | --- | --- |
-| **内置** | 内嵌在 nyaw 中（[在构建时选择](/zh-Hans/docs/building#bundled-plugins)） | 默认启用，除非用户在设置中将其关闭（保留命名空间 `net.chanfoo.nyaw`）。公开版本内置 `net.chanfoo.nyaw.extras.now-playing`（正在播放画面）、`net.chanfoo.nyaw.extras.watch`（表盘）和 `net.chanfoo.nyaw.extras.theme`（颜色主题） |
+| **内置** | 内嵌在 nyaw 中（[在构建时选择](/zh-Hans/docs/building#bundled-plugins)） | 默认启用，除非用户在设置中将其关闭（保留命名空间 `net.chanfoo.nyaw`）。公开版本内置 `net.chanfoo.nyaw.extras.now-playing`（正在播放画面）、`net.chanfoo.nyaw.extras.qr-reader`（二维码读取器）、`net.chanfoo.nyaw.extras.watch`（表盘）和 `net.chanfoo.nyaw.extras.theme`（颜色主题） |
 | **开发** | `--plugins=<dir>` | 无需批准即可运行（除非指向安装文件夹） |
 | **已安装** | 操作系统的插件安装文件夹 | 暂停运行，直到用户在设置中启用 |
 
@@ -60,6 +60,8 @@ icon: BookOpen
 | [`nyaw.watch`](/zh-Hans/docs/plugins/api/watch) | 自定义表盘（`face`）和手腕画面（`screen`、`visible`） | 无 |
 | [`nyaw.timer`](/zh-Hans/docs/plugins/api/timer) | 延时（`after`）、重复（`every`）、取消（`cancel`） | 无 |
 | [`nyaw.worker`](/zh-Hans/docs/plugins/api/worker) | 在其他线程中计算（`run`、`cancel`） | 无 |
+| [`nyaw.hud`](/zh-Hans/docs/plugins/api/hud) | 跟随视野的细长面板（`open`、`close`）、工具栏按钮（`nyaw.bar.button`）、仪表板的开关（`nyaw.dashboard`） | 无 |
+| [`nyaw.frame`](/zh-Hans/docs/plugins/api/frame) | 双手框选区域的画面（`start`） | `capture` |
 | [`nyaw.json`](/zh-Hans/docs/plugins/api/json) | JSON 序列化（`encode`、`decode`） | 无 |
 | [`nyaw.media`](/zh-Hans/docs/plugins/api/media) | 播放状态（`current`、`on_change`）与控制 | `media` |
 | [`nyaw.http` 和 `nyaw.ws`](/zh-Hans/docs/plugins/manifest#network) | HTTP 请求与 WebSocket 连接 | `connect` 中指定的源 |

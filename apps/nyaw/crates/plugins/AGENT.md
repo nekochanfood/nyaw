@@ -31,7 +31,7 @@ permissions = []
 - **ID**: 逆ドメインの形にする。ドットで区切った 3 つ以上の部分で書き、各部分は英小文字、数字、ハイフンだけを使う（ハイフンは部分の先頭と末尾に置かない）。全体で 128 バイトまで。ID は保存先のフォルダー名にも使い、Windows はファイル名の大文字と小文字を区別しないので、英小文字に限る。
 - **予約した名前空間**: `net.chanfoo.nyaw` とその下（`net.chanfoo.nyaw.*`）は同梱プラグインのためのもので、利用者のプラグインには使わせない。使わせると、同梱プラグインになりすませるためである。ただし、同梱しない例（`net.chanfoo.nyaw.example.*`、`apps/nyaw/plugins/examples`）とテスト用のプラグイン（`net.chanfoo.nyaw.test.*`。サイトの絵の studio のプラグインなど）は、同梱しなくても使える（`manifest::SAMPLES`。メンテナーの決定）。
 - **API の版**: `api` が `API`（今は 1）と違うプラグインは読み込まない。
-- **権限**: `PERMISSIONS` に書いた名前だけを宣言できる（知らない名前があれば読み込まない）。宣言した権限の API だけを `nyaw` に入れる。今の権限は `media`（`nyaw.media` と、`ui.image` の `media:` の画像）だけである。
+- **権限**: `PERMISSIONS` に書いた名前だけを宣言できる（知らない名前があれば読み込まない）。宣言した権限の API だけを `nyaw` に入れる。今の権限は、`media`（`nyaw.media` と、`ui.image` の `media:` の画像）と、`capture`（`nyaw.frame`。両手の枠で囲んだ画面の画像を受け取る）である。
 - **同じ ID**: 2 つ目のプラグインは読み込まず、理由を出す。先のプラグインが消えたら、次の見張りで読み直す。
 
 ## 実行モデル
@@ -103,6 +103,34 @@ JIT（mlua の `luau-jit`）は、メインスレッドの VM では切る。画
 
 アプリのウィンドウを開く処理（`open_app`）は、ウィンドウの配信を持つダッシュボードが入れる（`set_media_apps`、`MediaApps`）。入っていなければ、ウィンドウは無いものとして、プレイヤーに前面化を頼む（頼めるときだけ）。ウィンドウのアイコンは、メディアにアプリのアイコンが無いとき（デスクトップのアプリ）の `media:app-icon` にも使う。
 
+## 利用者の操作に応えて行うこと（`actions.rs`）
+
+パネルを開く（`nyaw.hud.open`）、枠を出せるようにする（`nyaw.frame.start`）、ダッシュボードを隠す（`nyaw.dashboard.hide`）、コピーする（`nyaw.clipboard.copy`）、URL を開く（`nyaw.open_url`）は、利用者がボタンなどを押したときに呼ばれた関数の中でだけ頼める。ほかで呼ぶとエラーにする。プラグインが、利用者の操作と関係なく画面を出したり、クリップボードを書き換えたりできないようにするためである。閉じる、やめる、音を鳴らす（`nyaw.sound.play`）は、計算の結果を受け取った関数などからも頼める。
+
+- **行う時点**: 頼まれたことは `Action` の列に積み、呼び終えてから `dispatch` が行う。関数がエラーで終わったら行わない。1 回の呼び出しで頼めるのは 16 件まで（`MAX_ACTIONS`）。
+- **バーのボタン**: `nyaw.bar.button` は、ページを開かずに関数を呼ぶボタンを登録する。出すかは `nyaw.bar.visible` と固定で決まる。`last` なら、ランチャーの後に置く。ダッシュボードは `press` を呼ぶ。
+- **URL**: 開く前の確認は、押したウィンドウに出す（`design::link::open`）。`call` は、頼まれた URL を返し、ウィンドウを持つ呼び出し側が開く。
+- **音**: プラグインの `.wav` を、HUD を出していればそのパネルから、無ければダッシュボードのパネルから鳴らす（`Sound::Shared`）。
+- **ダッシュボード**: 開閉の状態と隠す処理は、ダッシュボードが入れる（`set_dashboard`、`DashboardHost`）。開いたか閉じたら、`nyaw.dashboard.on_change` の関数を呼ぶ。
+
+## HUD（`nyaw.hud`）
+
+`nyaw.hud.open(render)` は、頭にゆるく付いてくる、視界の下寄りの細いパネルを出す（`hud.rs`）。1 つのプラグインに 1 枚で、開き直すと替わる。プラグインは内容（`HudContent`）だけを返し、面の形、置く場所（`hud_spot`。フォーカスモードの表示も同じ所に出す）、付いてくる動き、替えるときの動きは nyaw が決める。
+
+- **面**: ナビゲーションバーと同じ高さの丸い面を、最大 3 つ縦に並べる。幅は `width` で決め、省くと内容に合わせる（面が 1 つのときだけ）。広すぎる幅はパネルに収める。
+- **替えるとき**: 内容の `key` が替わったら、一番下の面の前の内容を前半でフェードアウトし、後半で新しい内容をフェードインし、その間に面の幅を伸び縮みさせる（`Motion::Move`）。`fade = false` なら、新しい内容をすぐに出す。面の数が替わると、パネルの高さも変える。
+- **付いてくる動き**: 見るだけのものは、頭の小さな動きにも付いてくる（`LazyFollow::hud`）。`pointable` なら、指して操作できるよう、通常の追従にする。
+- **閉じるとき**: `nyaw.hud.close` のほか、プラグインを止めたときと読み直したときに閉じる（`hud::sync`）。
+
+## 両手の枠（`nyaw.frame`）
+
+`nyaw.frame.start` は、両手のグリップで枠を出せるようにし、利用者が枠を放すと、その中の画面を写し取った画像を 1 枚だけ渡す（`frame.rs`。`capture` の権限）。枠は nyaw の部品で、操作（`gestures::TwoHandFrame`）、見た目、音、振動は nyaw が決める。
+
+- **枠を出せる間**: 利用者の操作で始め、そのプラグインの HUD を出している間だけにする。HUD が開いてから出せるようにし、閉じたら終える。プラグインが両手の操作を待っていることが、いつも見えるようにするためである。使えるのは同時に 1 つのプラグインだけで、後から始めたものに替わる。
+- **音**: 枠を出すとパネルを掴む音、伸び縮みでスライダーの刻み音（対角線 6cm ごと。大きいほど高い）、写し取らずに消えるとパネルを放す音、写し取るとシャッター音（`assets/shutter.wav`）を鳴らし、両手を振動させる。掴む音と放す音は HUD から、ほかは枠の位置から鳴らす。
+- **画像**: 大きいので（2048px 四方の RGBA で 16 MiB）、メインスレッドの VM には複製しない。渡すのは画像への参照（`frame::Image`）で、`nyaw.worker.run` に渡すと、計算の VM に `{ width, height, pixels }` として届く。
+- **写し取れるか**: ランタイムによる（`PanelControl::capture_available`）。変わったら、`nyaw.frame.on_available` の関数を呼ぶ。
+
 ## 型定義
 
 API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義として渡すと、エディターでプラグインのコードを静的に検査できる。CI の `luau` ジョブは、`apps/nyaw/plugins/examples`、`apps/nyaw/plugins/tests`、`apps/nyaw/plugins/extras` の下の `.luau` を `luau-lsp analyze --definitions=@nyaw=plugins/nyaw.d.luau` で検査する。公式の `luau-analyze` は型定義のファイルを読めないので使わない。API の名前とアイコンの名前が型定義に書かれていることは、テスト `the_type_definitions_cover_the_api` が検査する。
@@ -132,6 +160,8 @@ API の型は `apps/nyaw/plugins/nyaw.d.luau` に書く。luau-lsp に型定義�
 - **同梱プラグイン**: ビルドの引数（`cargo nyaw` の `--bundle-plugins`。[`apps/nyaw/AGENT.md`](../../AGENT.md) の「同梱するプラグイン」）で指定したものを、`build.rs` が集めて `include_bytes!` で nyaw に埋め込む（`BUNDLED`）。集め方は `bundle.rs` にあり、`plugin.toml` のあるフォルダーは 1 つのプラグインとし、無ければ、その直下のプラグインをすべて集める。`.` で始まるもの（`.git` など）とシンボリックリンクは含めない。宣言の誤り、ID の重複、プラグインの無いパスは、ビルドのエラーにする。nyaw のものは `apps/nyaw/plugins/extras` に置く。起動したら、利用者のプラグインより先に読み込む（`start`）。ID には予約した名前空間を使い、nyaw に足す文字盤やテーマなら `net.chanfoo.nyaw.extras.<種類>` とする。先に読み込むので、同じ ID の利用者のプラグインは読み込まない。一覧での場所は `<bundled>/<ID>`（`bundled_dir`）で、実際のフォルダーではないので見張らない。読み直しを頼まれたら、埋め込んだファイルから読み直す（`reload_bundled`）。設定の画面の一覧には出し、読み直し（止まったときに、再起動せずに戻せるように）と、止めることと動かすことができる（`set_bundled`。確かめずにすぐ切り替える）。止めたものは `os::config_dir()` の `plugin-bundled.toml` の `disabled` に ID の列として書き、再起動しても止めたままにする（書き方と失敗の知らせ方はバーへの固定と同じ。文言は `plugins.bundled_unsaved`）。このファイルがあるのに読めなければ、どれを止めたか分からないので、同梱のものをすべて止めて始める（許可を読めないときと同じ考え方）。止めたまま読み込むときも、残した値は読んで覚える（動かし直すときはファイルを読まないため）。削除はできない。nyaw の配布物に同梱しているのは、文字盤を足す `net.chanfoo.nyaw.extras.watch`（以前は本体のデザインだったもの。既定の文字盤も含む）と、色のテーマを足す `net.chanfoo.nyaw.extras.theme` である。再生中の画面は nyaw の機能に戻した（ダッシュボードの `Page::NowPlaying`。メンテナーの決定）。テストでは、テスト用の同梱プラグイン（`net.chanfoo.nyaw.bundled-sample`。`#[cfg(test)]` の `BUNDLED`）で確かめる。ほかのプラグインは同梱せず、例（`apps/nyaw/plugins/examples`）かテスト用（`apps/nyaw/plugins/tests`）として置く。
 
 同梱の再生中の画面（`net.chanfoo.nyaw.extras.now-playing`、`plugins/extras/now-playing`）は、`nyaw.media` で再生中のメディアを見せ、操作する。ダッシュボードのページと、手首の時計の画面を持つ。`nyaw.media.on_change` で、メディアがある間だけバーのボタン（`nyaw.bar.visible`）と手首の画面（`nyaw.watch.visible`）を出す。再生している間は、再生位置を進めるため毎秒描き直す。シークバー（`ui.slider` の `variant = "seek"`）は、動かしている間は行き先の時間を見せ、離したときにシークする。シークは、送った時点で再生位置に反映される（`subsystems/media` の楽観的更新）。以前は Rust で書いた nyaw の機能だった。見た目と挙動はそのときのものを引き継いだ（シークバーのドラッグは、移した後に足した）。
+
+同梱の QR コードリーダー（`net.chanfoo.nyaw.extras.qr-reader`、`plugins/extras/qr-reader`）は、バーのボタンでダッシュボードを隠し、両手の枠で囲んだ画面から QR コードを読む。HUD を、ガイド → スピナー（読んでいる間）→ 結果と替える。読むのは `decode.luau` で、`nyaw.worker` で動かす。通常のもののほか、角丸やドットのもの、白黒を反転したもの、斜めのものも読む。読み取り中にダッシュボードを開くとやめ、結果は、閉じるか、ダッシュボードを開いて閉じると消える。成功と失敗の音は、ダッシュボードを開閉する音を音源にして `crates/screens/dashboard/assets/qr_melody.py` で作る。以前は Rust で書いた nyaw の機能だった。見た目と挙動はそのときのものを引き継いだ（デバッグビルドで切り抜いた画像を見せるボタンだけは無くした）。
 
 例の OBS のコントローラー（`net.chanfoo.nyaw.example.obs`、`examples/obs`）は、obs-websocket（v5）に `nyaw.ws` でつなぎ、録画と配信の開始と停止、リプレイの保存、シーンの切り替え、音声の消音を行う。接続先とパスワードはページの入力欄で入れ、「つなぐ」で確定して `nyaw.storage` に残す。つながっている間は `nyaw.bar.visible(true)` でバーに出し、つないでいない間は `nil`（固定に従う。固定していればバーに残り、押して接続先を入れられる）にする。ランチャーからはいつでも開ける。一度つなげたら、起動時と切れた後（10 秒ごと）に自分でつなぎ直す（「切る」でやめる）。`connect` には、この PC の OBS（`ws://localhost:4455` と `ws://127.0.0.1:4455`）だけを書いてある。ほかの PC の OBS や、TLS を終える中継（wss。ページの「暗号化する」）へつなぐときは、その先を `connect` に足す。この PC の外へ暗号化せずにつなぐときは、平文で流れることをページに出す。音声の入力は、1 回の呼び出しで送れる数の上限に当たらないよう、応答を受けてから 1 つずつ問い合わせる。
 
@@ -226,6 +256,9 @@ plugins::starting(cx);                    // 起動して間もなく、同梱�
 plugins::face(name, at, theme, d, cx);    // プラグインの文字盤を一辺 d で描く（描けなければ理由）
 plugins::screens(cx) -> Vec<SharedString>; // 今並べる手首の画面（`<ID>/<画面の ID>`）
 plugins::screen(name, panel, d, cx);      // 手首の画面を直径 d で描く（描けなければ理由）
+plugins::press(key, panel, cx) -> Vec<String>; // バーのボタンを押した（開くと頼まれた URL を返す）
+plugins::set_dashboard(host, cx);         // ダッシュボードの状態と隠す処理（ダッシュボード）
+plugins::hud_spot();                      // HUD を出す位置と追従（フォーカスモードの表示も使う）
 plugins::fonts(cx) -> Vec<FontInfo>;      // 読み込めたプラグインの書体（`<ID>/<書体の ID>`、書体の名前、プラグインの名前）
 plugins::themes(cx) -> Vec<ThemeInfo>;    // 読み込めたプラグインの色のテーマ（`<ID>/<テーマの ID>`、名前、種類、プラグイン、`design::Scheme`）
 plugins::load_now(dir, source, cx);       // テストと検証用: すぐに読み込む
@@ -238,6 +271,9 @@ valid_id(id);                             // 逆ドメインの ID か
 | ファイル | 内容 |
 |---|---|
 | `lib.rs` | 一覧（`Plugins`）、読み込みと見張り、ハンドラとタイマーの呼び出し |
+| `actions.rs` | 利用者の操作に応えて行うこと（バーのボタン、ダッシュボード、コピー、URL、音） |
+| `hud.rs` | 頭に付いてくる細いパネル（`nyaw.hud`） |
+| `frame.rs` | 両手の枠と、写し取った画像（`nyaw.frame`） |
 | `freeze.rs` | キルスイッチ（プロセス全体の凍結） |
 | `limit.rs` | 実行時間の上限と中止（見張りのスレッド） |
 | `manifest.rs` | `plugin.toml` の検査（ビルドスクリプトも使う） |

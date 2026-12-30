@@ -44,6 +44,7 @@ nyaw.ui.row(props: StackProps) -> Element
 | `fill` | `boolean?` | `false` | Expands to fill the parent's width and height. |
 | `padding` | `Gap?` | `"none"` | Inner padding. |
 | `width` | `number?` | None | Explicit width (0–4096 px). |
+| `grow` | `boolean?` | `false` | Fills the remaining width inside a `ui.row`. |
 | `theme` | `Tone?` | Inherited | Overrides theme colours (`"light"` or `"dark"`) for descendants. |
 
 ```luau
@@ -162,6 +163,10 @@ type IconName =
 	| "x"
 ```
 </Details>
+
+### `ui.spinner(props)`
+
+A spinning ring that shows work in progress. Set its `size` in pixels (default 24).
 
 ### `ui.image(src, props?)` [#ui-image]
 

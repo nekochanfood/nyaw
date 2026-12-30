@@ -44,6 +44,7 @@ nyaw.ui.row(props: StackProps) -> Element
 | `fill` | `boolean?` | `false` | 親の幅・高さいっぱいに広げます。 |
 | `padding` | `Gap?` | `"none"` | 内側の余白。 |
 | `width` | `number?` | なし | 幅（0〜4096 px）。 |
+| `grow` | `boolean?` | `false` | `ui.row` の中で、残りの幅いっぱいに広げます。 |
 | `theme` | `Tone?` | 親を継承 | 子孫のテーマ色（`"light"` / `"dark"`）を上書きします。 |
 
 ```luau
@@ -162,6 +163,10 @@ type IconName =
 	| "x"
 ```
 </Details>
+
+### `ui.spinner(props)`
+
+処理中であることを示す、回る輪です。`size`（px、既定24）で大きさを指定します。
 
 ### `ui.image(src, props?)` [#ui-image]
 

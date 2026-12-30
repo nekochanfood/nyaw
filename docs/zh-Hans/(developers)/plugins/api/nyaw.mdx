@@ -99,3 +99,15 @@ print(...any) -> ()
 ```luau
 print("count updated:", count)
 ```
+
+### `nyaw.clipboard.copy(text, callback)`
+
+将 `text`（不超过 64 KiB）复制到剪贴板，并将是否成功传给 `callback`（可省略）。只能在用户按下按钮等操作的处理函数中调用。
+
+### `nyaw.open_url(url)`
+
+显示确认对话框后，在浏览器中打开 `http` 或 `https` 的 URL。只能在用户按下按钮等操作的处理函数中调用。
+
+### `nyaw.sound.play(file)`
+
+播放一次插件文件夹中的 `.wav` 文件（不超过 4 MiB）。显示 [HUD](/zh-Hans/docs/plugins/api/hud) 时，声音从 HUD 处发出。

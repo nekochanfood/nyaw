@@ -40,7 +40,6 @@ lightness = "明度"
 custom = "カスタムカラー"
 
 [dashboard]
-qr = "QR コードを読む"
 plugins = "プラグイン"
 running_on_desktop = "デスクトップで開いています"
 update = "アップデートがあります"
@@ -176,6 +175,7 @@ enable_body = "有効にすると、このプラグインのコードが nyaw �
 permissions = "使う権限: {list}"
 no_permissions = "特別な権限は使いません。"
 permission_media = "再生中のメディアの情報を読み、再生を操作し、再生中のアプリのウィンドウを開く"
+permission_capture = "両手の枠で囲んだ範囲の画面を、枠を放すたびに1枚写し取って受け取る"
 permission_connect = "{origin} に接続"
 permission_oscquery = "OSCQuery のサーバーをネットワークに開き、この PC にアクセスできるほかの機器から OSC を受信する"
 permission_osc_send = "OSC を {service} へ送る"
@@ -194,19 +194,6 @@ refused_body = "終了できなかったアプリがあります。強制終了�
 open = "開く"
 closing = "終了しています…"
 force = "強制終了"
-
-[qr]
-retry = "再試行"
-previous = "前の QR コード"
-next = "次の QR コード"
-guide = "両手でグリップを握って QR コードを囲み、放すと読みます"
-close = "閉じる"
-copy = "コピー"
-copied = "コピーしました"
-open = "ブラウザで開く"
-not_found = "QR コードが見つかりませんでした"
-unreadable = "QR コードを読めませんでした"
-debug = "切り抜いた画像を見る（デバッグ）"
 
 [focus]
 on = "フォーカスモードをオンにしました"

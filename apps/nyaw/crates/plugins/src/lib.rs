@@ -4,11 +4,14 @@
 //! （[`installed_dir`]）と [`set_dev_dirs`] で指定したディレクトリー配下の各ディレクトリーを読み込み、ファイル変更時にリロードする。
 //! インストールしたプラグインは、ユーザーが有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
 
+mod actions;
 #[cfg(test)]
 mod bundle;
 mod font;
+mod frame;
 mod freeze;
 mod http;
+mod hud;
 mod limit;
 mod manifest;
 mod media;
@@ -23,8 +26,10 @@ mod vm;
 mod worker;
 mod ws;
 
+pub use actions::{DashboardHost, press, set_dashboard};
 pub use font::PluginFont;
 pub use freeze::{freeze, frozen};
+pub use hud::hud_spot;
 pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
 pub use media::{AppWindow, MediaApps, set_apps as set_media_apps};
 pub use package::{EXTENSION, install, is_package};
@@ -316,6 +321,7 @@ fn load_bundled(cx: &mut App) {
     }
     follow_theme(cx);
     media::follow(cx);
+    actions::follow(cx);
     apply(bundled(None), cx);
 }
 
@@ -323,7 +329,7 @@ fn load_bundled(cx: &mut App) {
 /// よらない。
 pub fn load_extras(cx: &mut App) {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/extras");
-    for name in ["now-playing", "watch", "theme"] {
+    for name in ["now-playing", "qr-reader", "watch", "theme"] {
         load_now(&Path::new(root).join(name), Source::Bundled, cx);
     }
 }
@@ -448,11 +454,23 @@ pub struct Summary {
     pub page: Option<String>,
     /// ページのアイコンの名前（[`icon`] で引く）。
     pub icon: Option<String>,
+    /// ページを開かずに、押すとプラグインの関数を呼ぶバーのボタン（`nyaw.bar.button`。[`press`]）。
+    pub button: Option<BarButton>,
     /// バーに固定している（[`pin`]）。
     pub pinned: bool,
     /// プラグインが `nyaw.bar.visible` で決めた、バーに出すか（`None` は固定に従う）。
     pub bar: Option<bool>,
     pub error: Option<String>,
+}
+
+/// プラグインのバーのボタン。
+#[derive(Debug, Clone, PartialEq)]
+pub struct BarButton {
+    pub title: String,
+    /// アイコンの名前（[`icon`] で引く）。
+    pub icon: Option<String>,
+    /// ランチャーの後に置く。
+    pub last: bool,
 }
 
 /// 文字盤一覧が変更されたときに呼ぶリスナー（[`on_faces_changed`]）と、最後に通知した一覧の名前。[`Plugins`] とは別に保持する
@@ -513,6 +531,9 @@ pub struct Plugins {
     osc_servers: HashMap<String, (u64, net::oscquery::Server)>,
     /// `nyaw.worker` の計算を行うスレッド（プラグイン → 始めた読み込みと、スレッド）。落とすと計算を打ち切る。
     workers: HashMap<String, (u64, worker::Worker)>,
+    /// 出している HUD（プラグイン → HUD）と、枠を使っているプラグイン。
+    huds: HashMap<String, hud::Hud>,
+    frame: Option<frame::Running>,
     /// 止まったプラグインを自動でリロードした時刻（プラグイン → 古い順）。
     restarts: HashMap<String, Vec<Instant>>,
     /// `nyaw.storage` を書く先（`None` なら書かず、この起動の間だけ残す）と、読んだ値（プラグインの ID → 値）。
@@ -608,6 +629,7 @@ pub fn start(cx: &mut App) {
     }
     follow_theme(cx);
     media::follow(cx);
+    actions::follow(cx);
     let store = approvals_path().map_or(Store::Unknown, Store::File);
     let file = match &store {
         Store::File(path) => Some(path.clone()),
@@ -796,6 +818,11 @@ pub fn list(cx: &App) -> Vec<Summary> {
             ),
             page: p.vm.as_ref().and_then(|vm| vm.page_title(lang)),
             icon: page.and_then(|page| page.icon),
+            button: (p.vm.as_ref().and_then(|vm| vm.button(lang))).map(|b| BarButton {
+                title: b.title,
+                icon: b.icon,
+                last: b.last,
+            }),
             pinned: plugins.pins.contains(&p.key()),
             bar: p.vm.as_ref().and_then(|vm| vm.bar()),
             error: p.error.clone(),
@@ -803,14 +830,15 @@ pub fn list(cx: &App) -> Vec<Summary> {
         .collect()
 }
 
-/// バーに並べるプラグイン（固定していないがプラグインが出すと決めたもの。続けて、固定した順）。動いていて、ページを
-/// 登録しているものだけ。プラグインが隠したものは、固定していても出さない（`nyaw.bar.visible`）。
+/// バーに並べるプラグイン（固定していないがプラグインが出すと決めたもの。続けて、固定した順）。動いていて、ページか
+/// ボタン（`nyaw.bar.button`）を登録しているものだけ。プラグインが隠したものは、固定していても出さない（`nyaw.bar.visible`）。
 pub fn bar(cx: &App) -> Vec<Summary> {
     let Some(plugins) = cx.try_global::<Plugins>() else {
         return Vec::new();
     };
     let list = list(cx);
-    let shown = |p: &&Summary| p.page.is_some() && p.error.is_none() && !p.disabled;
+    let shown =
+        |p: &&Summary| (p.page.is_some() || p.button.is_some()) && p.error.is_none() && !p.disabled;
     // 固定していなくても、プラグインが出すと決めたもの（再生中の間だけ出すものなど）を先に並べる。続けて固定した順に並べ、
     // プラグインが隠したものは除く。
     let pinned = (plugins.pins.ids.iter())
@@ -2045,7 +2073,7 @@ pub fn open_installed_dir() {
     }
 }
 
-/// プラグイン `key` の関数を呼ぶ（ハンドラーとタイマー）。`generation` は関数を生成した読み込み番号で、リロード後に古い関数は呼ばない
+/// プラグイン `key` の関数を呼ぶ（ハンドラーとタイマー）。開くよう要求された URL を返す（ユーザーの操作から呼んだときだけ要求できる）。`generation` は関数を生成した読み込み番号で、リロード後に古い関数は呼ばない
 /// （古い VM の関数を呼ぶと `mlua` がパニックする）。エラーなら停止し、開いているページを再描画する。`from` は操作したページの
 /// パネル（タイマーなら `None`）。`nyaw.media` の操作は、ページの操作から呼んでエラーなく終わったときだけ行う。タイマー
 /// から要求できると、ユーザー操作と無関係にプラグインが再生操作を送り続けられるためである。
@@ -2056,19 +2084,23 @@ pub(crate) fn call(
     args: Value,
     from: Option<&Origin>,
     cx: &mut App,
-) {
+) -> Vec<String> {
     let lang = i18n::current(cx).code();
     let media = media::snapshot_for(key, false, cx);
-    let done = cx.update_global::<Plugins, _>(|plugins, _| {
+    let done = cx.update_global::<Plugins, _>(|plugins, cx| {
         let plugin = plugins.find_mut(key)?;
         let vm = plugin.running(generation)?;
         vm.set_media(media);
+        vm.begin(from.is_some(), cx);
         let result = vm.call::<()>(f, args, lang);
-        let mut calls = vm.take_media_calls();
+        let (mut calls, mut actions) = (vm.take_media_calls(), vm.take_actions());
         if from.is_none() || result.is_err() {
             calls.clear();
         }
-        let done = (vm.take_started(), calls);
+        if result.is_err() {
+            actions.clear();
+        }
+        let done = (vm.take_started(), calls, actions);
         // 呼んだ関数がエラーでも、それまでに変えた値は書く（止めると VM から取り出せなくなるので、先に取り出す）。
         let kept = (vm.take_storage(), vm.take_bar_changed());
         if let Err(e) = result {
@@ -2077,7 +2109,7 @@ pub(crate) fn call(
         plugins.prune(key);
         Some((done, kept))
     });
-    let ((timers, calls), (values, bar)) = done.unwrap_or_default();
+    let ((timers, calls, actions), (values, bar)) = done.unwrap_or_default();
     start_timers(key, timers, cx);
     storage::keep(key, values, bar, cx);
     http::dispatch(key, cx);
@@ -2085,7 +2117,9 @@ pub(crate) fn call(
     osc::dispatch(key, cx);
     worker::dispatch(key, cx);
     media::dispatch(calls, from, cx);
+    let urls = actions::dispatch(key, generation, actions, cx);
     notify(key, cx);
+    urls
 }
 
 /// 文字列 `text` を渡して、プラグイン `key` の関数を呼ぶ（入力欄）。文字列を VM で作れなければ（メモリーの上限など）、
@@ -2097,7 +2131,7 @@ pub(crate) fn call_text(
     text: &str,
     from: Option<&Origin>,
     cx: &mut App,
-) {
+) -> Vec<String> {
     let value = (cx.try_global::<Plugins>())
         .and_then(|plugins| plugins.list.iter().find(|p| p.key() == key))
         .and_then(|plugin| {
@@ -2107,8 +2141,9 @@ pub(crate) fn call_text(
                 .filter(|_| plugin.generation == generation)
         })
         .and_then(|vm| vm.text(text).ok());
-    if let Some(value) = value {
-        call(key, generation, f, value, from, cx);
+    match value {
+        Some(value) => call(key, generation, f, value, from, cx),
+        None => Vec::new(),
     }
 }
 
@@ -2117,7 +2152,7 @@ pub(crate) fn call_text(
 /// には出さない。描画中に要求された `nyaw.media` の操作は破棄する（描画のたびに操作が起きないよう、操作はハンドラーから要求する）。
 pub(crate) fn render(key: &str, dir: &Path, cx: &mut App) -> Result<Drawn, String> {
     // ページが無いのは、リロードしてページを外したときなど。開いたままのページには理由を出すが、プラグインは停止しない。
-    let call = |vm: &Vm, lang| {
+    let call = |vm: &Vm, _, lang| {
         (vm.page())
             .map(|p| vm.call::<Value>(&p.render, (), lang))
             .transpose()
@@ -2186,7 +2221,7 @@ pub fn face(
     use gpui::{IntoElement, ParentElement, Styled};
     let (key, id) = name.rsplit_once('/').unwrap_or_default();
     let missing = format!("no watch face {name:?}");
-    let call = |vm: &Vm, lang| vm.render_face(id, at, lang);
+    let call = |vm: &Vm, _, lang| vm.render_face(id, at, lang);
     let Drawn {
         mut node, images, ..
     } = run(key, None, cx, &missing, Node::parse_face, call)?;
@@ -2231,7 +2266,7 @@ pub fn screen(
     use gpui::{IntoElement, ParentElement, Styled};
     let (key, id) = name.rsplit_once('/').unwrap_or_default();
     let missing = format!("no watch screen {name:?}");
-    let call = |vm: &Vm, lang| vm.render_screen(id, lang);
+    let call = |vm: &Vm, _, lang| vm.render_screen(id, lang);
     let mut drawn = run(key, None, cx, &missing, Node::parse_screen, call)?;
     drawn.node.scale(d / FACE_SIZE);
     let theme = design::Theme {
@@ -2270,8 +2305,8 @@ impl tree::Handler for Inert {
 }
 
 /// 描いた UI ツリーと、それを生成した読み込み番号（ハンドラーに渡す）、`ui.image` に出す画像、描いたときの再生元。
-pub(crate) struct Drawn {
-    node: Node,
+pub(crate) struct Drawn<T = Node> {
+    node: T,
     generation: u64,
     images: tree::Images,
     media: Option<kernel::subsystems::media::Session>,
@@ -2287,14 +2322,14 @@ pub(crate) struct Origin {
 /// プラグイン `key` の VM で `call` を呼び、戻り値を `parse` で UI ツリーにする（[`render`]、[`face`]、[`screen`]）。`dir` があれば、
 /// そのディレクトリーのプラグインに限る。呼ぶものが無ければ（`call` が `None`）、`missing` を返し、プラグインは停止しない。
 /// 呼んだ関数のエラーと UI ツリーの誤りではプラグインを停止する。
-fn run(
+fn run<T>(
     key: &str,
     dir: Option<&Path>,
     cx: &mut App,
     missing: &str,
-    parse: fn(Value) -> Result<Node, String>,
-    call: impl FnOnce(&Vm, &'static str) -> mlua::Result<Option<Value>>,
-) -> Result<Drawn, String> {
+    parse: fn(Value) -> Result<T, String>,
+    call: impl FnOnce(&Vm, u64, &'static str) -> mlua::Result<Option<Value>>,
+) -> Result<Drawn<T>, String> {
     if !cx.has_global::<Plugins>() {
         return Err("the plugin was removed".to_string());
     }
@@ -2315,7 +2350,7 @@ fn run(
         };
         vm.set_media(media);
         vm.set_rendering(true);
-        let called = call(vm, lang).map_err(|e| e.to_string());
+        let called = call(vm, plugin.generation, lang).map_err(|e| e.to_string());
         vm.set_rendering(false);
         let timers = vm.take_started();
         vm.drop_requests();
@@ -2380,7 +2415,8 @@ fn deliver(
         Some(reply)
     });
     match reply {
-        Some(Ok(Some((f, args)))) => call(key, generation, &f, args, None, cx),
+        // ユーザーの操作ではないので、URL を開く要求は返らない。
+        Some(Ok(Some((f, args)))) => drop(call(key, generation, &f, args, None, cx)),
         // 止めたことを、開いているページと文字盤に通知する。
         Some(Err(_)) => notify(key, cx),
         _ => {}
@@ -2454,6 +2490,7 @@ fn notify(key: &str, cx: &mut App) {
     for (panel, view) in views {
         let _ = view.update(cx, |_, cx| ui::notify(panel, cx));
     }
+    hud::sync(key, cx);
     faces_changed(cx);
     let screens = cx.default_global::<FaceListeners>().screens.clone();
     for f in screens {
@@ -2688,6 +2725,7 @@ pub fn load_now(dir: &Path, source: Source, cx: &mut App) {
     }
     follow_theme(cx);
     media::follow(cx);
+    actions::follow(cx);
     if source == Source::Installed {
         let plugins = cx.global_mut::<Plugins>();
         if plugins.installed_root.is_none() {
