@@ -146,17 +146,24 @@ test("スライドの移動は、コンポジターで再生しても Embla の�
   page,
 }) => {
   await openCarousel(page);
-  // Embla が書く位置（インラインの transform）と、上から再生している位置（計算後の transform）を、Embla が書いた直後に比べる。
-  // フレームの処理が終わった後は、WebKit ではアニメーションの時計だけが先へ進む
+  // Embla が書く位置（インラインの transform）と、上から再生している位置を、Embla が書いた直後に比べる。Linux の WebKit は、
+  // 再生中の要素の計算後の transform を、フレームの時刻ではなく読んだ瞬間の時刻で返す。そのため、フレームの時刻で止めた写しから読む
   await page.evaluate(() => {
     const list = document.querySelector<HTMLElement>(".highlights-fade ul")!;
     const x = (transform: string) => new DOMMatrix(transform || "none").m41;
     const sample = { frames: 0, gap: 0 };
     Object.assign(window, { glideSample: sample });
+    const copy = document.body.appendChild(document.createElement("div"));
     new MutationObserver(() => {
-      if (list.getAnimations().length === 0) return;
+      const [playing] = list.getAnimations();
+      if (!playing) return;
       sample.frames++;
-      const gap = Math.abs(x(getComputedStyle(list).transform) - x(list.style.transform));
+      const effect = new KeyframeEffect(playing.effect as KeyframeEffect);
+      effect.target = copy;
+      const still = new Animation(effect);
+      still.currentTime = playing.currentTime;
+      const gap = Math.abs(x(getComputedStyle(copy).transform) - x(list.style.transform));
+      still.cancel();
       sample.gap = Math.max(sample.gap, gap);
     }).observe(list, { attributeFilter: ["style"] });
   });
