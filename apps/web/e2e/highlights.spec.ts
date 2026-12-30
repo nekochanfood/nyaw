@@ -141,3 +141,45 @@ test("移動中に通り過ぎた動画は再生せず、止まったスライ�
   await caret(page, "前の特徴").click();
   await expect(desktop).toHaveAttribute("data-played", "true");
 });
+
+test("スライドの移動は、コンポジターで再生しても Embla の計算と同じ位置を通る", async ({
+  page,
+}) => {
+  await openCarousel(page);
+  // Embla が書く位置（インラインの transform）と、上から再生している位置（計算後の transform）を、フレームの処理が終わってから比べる
+  await page.evaluate(() => {
+    const list = document.querySelector<HTMLElement>(".highlights-fade ul")!;
+    const x = (transform: string) => new DOMMatrix(transform || "none").m41;
+    const sample = { frames: 0, gap: 0 };
+    Object.assign(window, { glideSample: sample });
+    const { port1, port2 } = new MessageChannel();
+    port1.onmessage = () => {
+      if (list.getAnimations().length === 0) return;
+      sample.frames++;
+      const gap = Math.abs(x(getComputedStyle(list).transform) - x(list.style.transform));
+      sample.gap = Math.max(sample.gap, gap);
+    };
+    const tick = () => {
+      port2.postMessage(0);
+      requestAnimationFrame(tick);
+    };
+    requestAnimationFrame(tick);
+  });
+  // 移動の途中で行き先を変えても、位置は飛ばない
+  await caret(page, "次の特徴").evaluate((button: HTMLButtonElement) => {
+    button.click();
+    setTimeout(() => button.click(), 120);
+  });
+  await expect(section(page).locator("[aria-live] > div:not([aria-hidden]) h3")).toHaveText(
+    "手首で時刻を確認",
+  );
+  await settled(page);
+  await expect
+    .poll(() => page.locator(".highlights-fade ul").evaluate((el) => el.getAnimations().length))
+    .toBe(0);
+  const sample = await page.evaluate(
+    () => (window as unknown as { glideSample: { frames: number; gap: number } }).glideSample,
+  );
+  expect(sample.frames).toBeGreaterThan(0);
+  expect(sample.gap).toBeLessThan(1);
+});

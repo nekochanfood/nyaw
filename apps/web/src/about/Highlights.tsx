@@ -21,6 +21,7 @@ import {
 
 import { DesktopFilm } from "@/about/DesktopFilm";
 import { ForwardFilm } from "@/about/ForwardFilm";
+import { glide } from "@/about/glide";
 import { RustLogo } from "@/about/RustLogo";
 import { WristDots } from "@/about/WristDots";
 import { translate, useLocale, useT } from "@/i18n/index";
@@ -211,6 +212,7 @@ export function Highlights() {
   const step = useRef<1 | -1>(1);
   const last = useRef(0);
   const [edges, setEdges] = useState({ prev: false, next: true });
+  useEffect(() => (api ? glide(api) : undefined), [api]);
   useEffect(() => {
     if (!api) return;
     let pending = false;
@@ -302,7 +304,9 @@ export function Highlights() {
     const shift = step.current * SHIFT;
     const outTime = duration("normal");
     const out = nodes.current.get(from);
+    // 動かす間だけ独立したレイヤーにし、フレームごとの再描画を避ける（常に付けると、文字のアンチエイリアスが変わる）
     if (out) {
+      out.style.willChange = "transform, opacity";
       anims.current.get(from)?.cancel();
       anims.current.set(
         from,
@@ -312,6 +316,7 @@ export function Highlights() {
           duration: outTime,
           ease: "in(2)",
           onComplete: () => {
+            out.style.willChange = "";
             anims.current.delete(from);
             setLeaving((l) => l.filter((n) => n !== from));
           },
@@ -324,6 +329,7 @@ export function Highlights() {
     // 抜けている途中で戻ってきた説明は、見えている濃さと位置からそのまま戻す。隠れていた説明は進んだ向きの側から入れる
     const visible = Number(incoming.style.opacity || 0) > 0;
     if (!visible) utils.set(incoming, { opacity: 0, x: shift });
+    incoming.style.willChange = "transform, opacity";
     anims.current.set(
       selected,
       animate(incoming, {
@@ -332,6 +338,9 @@ export function Highlights() {
         delay: visible ? 0 : outTime,
         duration: duration("slow"),
         ease: "out(2)",
+        onComplete: () => {
+          incoming.style.willChange = "";
+        },
       }),
     );
   }, [selected]);
