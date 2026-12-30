@@ -132,14 +132,14 @@
 
 ### 网站
 
-- 网站不为中文加载专用 Web 字体（也不加载 Adobe Fonts 中文字体），使用各操作系统的标准系统字体组合。拉丁字母同样使用系统无衬线字体。
+- 网站不为中文加载专用 Web 字体（也不加载 Adobe Fonts 中文字体），汉字使用各操作系统的标准系统字体组合。拉丁字母与其他语言一致，优先使用 Adobe Fonts 的 `helvetica-lt-pro`（未加载套件时回退到系统无衬线字体）。
 - 在 `apps/web/src/typography.css` 的 `[lang|="zh-Hans"]` 块中定义以下属性，且属性集合与 `en` 块完全一致（`typography.test.ts` 会检查属性种类）：
 
 ```css
 [lang|="zh-Hans"] {
   --font-sans:
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC", "Hiragino Sans GB",
-    "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
+    "helvetica-lt-pro", "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", "Noto Sans CJK SC", sans-serif;
   --font-mono:
     "0xProto", ui-monospace, "PingFang SC", "Microsoft YaHei", "Noto Sans SC",
     "Noto Sans CJK SC", monospace;

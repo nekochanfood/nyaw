@@ -135,14 +135,14 @@
 
 ### 網站
 
-- 網站不為中文載入專用 Web 字型（也不載入 Adobe Fonts 中文字型），使用各作業系統的標準系統字型組合。拉丁字母同樣使用系統無襯線字型。
+- 網站不為中文載入專用 Web 字型（也不載入 Adobe Fonts 中文字型），漢字使用各作業系統的標準系統字型組合。拉丁字母與其他語言一致，優先使用 Adobe Fonts 的 `helvetica-lt-pro`（未載入套件時後備到系統無襯線字型）。
 - 在 `apps/web/src/typography.css` 的 `[lang|="zh-Hant"]` 區塊中定義以下屬性，且屬性集合與 `en` 區塊完全一致（`typography.test.ts` 會檢查屬性種類）：
 
 ```css
 [lang|="zh-Hant"] {
   --font-sans:
-    "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang TC", "Microsoft JhengHei",
-    "Noto Sans TC", "Noto Sans CJK TC", sans-serif;
+    "helvetica-lt-pro", "Segoe UI", Roboto, "Helvetica Neue", Arial, "PingFang TC",
+    "Microsoft JhengHei", "Noto Sans TC", "Noto Sans CJK TC", sans-serif;
   --font-mono:
     "0xProto", ui-monospace, "PingFang TC", "Microsoft JhengHei", "Noto Sans TC",
     "Noto Sans CJK TC", monospace;

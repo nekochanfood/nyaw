@@ -29,15 +29,9 @@
   "about": {
     "heading": "这就是 nyaw。",
     "more": "查看功能",
-    "mission_label": "使命",
-    "mission_heading": "永远免费且开源",
     "mission_body": "nyaw 是开源应用。任何人都能免费使用、阅读其源代码，并依据许可证条款修改或再分发。",
-    "vision_label": "愿景",
-    "vision_heading": "在偏好的环境中使用 nyaw",
     "vision_body": "目标是无需更改操作系统、运行时或窗口管理器，也能使用 VR 叠加层。",
     "platforms": "支持的环境",
-    "support_label": "参与贡献",
-    "support_heading": "帮助改进 nyaw",
     "support_body": "nyaw 由个人独立开发。欢迎报告错误或提出改进建议，也欢迎贡献代码和捐赠。",
     "support_more": "捐赠",
     "highlights_heading": "用 nyaw 能做什么",
@@ -104,7 +98,7 @@
   },
   "donate": {
     "heading": "帮助 nyaw 保持免费",
-    "body": "nyaw 是个人项目，由我个人开发和维护。如果 nyaw 让你的 VR 体验更轻松一些，欢迎考虑捐赠，以支持我继续修复问题并添加功能。",
+    "body": "nyaw 由个人独立开发和维护。如果 nyaw 让 VR 体验更轻松一些，欢迎考虑捐赠，以支持持续修复问题和添加功能。",
     "action": "通过 GitHub Sponsors 捐赠",
     "note": "捐赠完全自愿。所有功能对所有人免费。"
   }

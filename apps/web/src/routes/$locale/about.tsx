@@ -134,8 +134,8 @@ function Details() {
       <Highlights />
       <Statement
         id="mission"
-        label={t("mission_label")}
-        heading={t("mission_heading")}
+        label="Mission"
+        heading="A free & open application, now and always."
         body={t("mission_body")}
         aside={
           <HandshakeIcon
@@ -148,16 +148,16 @@ function Details() {
       />
       <Statement
         id="vision"
-        label={t("vision_label")}
-        heading={t("vision_heading")}
+        label="Vision"
+        heading="Any environment, one application."
         body={t("vision_body")}
         // 動く OS のロゴ
         aside={<Platforms label={t("platforms")} />}
       />
       <Statement
         id="support"
-        label={t("support_label")}
-        heading={t("support_heading")}
+        label="Support"
+        heading="Help us create an application, usable and high-quality."
         body={t("support_body")}
         aside={
           <HeartIcon
@@ -178,9 +178,10 @@ function Details() {
 }
 
 /**
- * 説明セクション（ミッション、ビジョン、サポート）。小見出し、見出し、本文で構成する。幅に余裕があれば本文を右列に置き、
- * 見出し下端から1段下げて始める。`aside` は本文の上枠に見出し下端と揃えて配置する（狭い画面では見出しと本文の間）。
- * `action` は本文の下に配置する（幅に余裕があれば見出しの下・本文の左に、本文の1行目と揃えて配置する）
+ * 説明セクション（ミッション、ビジョン、サポート）。小見出し、見出し、本文で構成する。小見出しと見出しは、
+ * 見た目の理由から全言語で英語に固定し、`lang="en"` を付けて英語の文字組みと読み上げを適用する。幅に余裕があれば
+ * 本文を右列に置き、見出し下端から1段下げて始める。`aside` は本文の上枠に見出し下端と揃えて配置する（狭い画面では
+ * 見出しと本文の間）。`action` は本文の下に配置する（幅に余裕があれば見出しの下・本文の左に、本文の1行目と揃えて配置する）
  */
 function Statement({
   id,
@@ -199,11 +200,11 @@ function Statement({
 }) {
   return (
     <section aria-labelledby={id} className="grid gap-x-16 gap-y-6 lg:grid-cols-2">
-      <div>
+      <div lang="en">
         <p className="text-sm font-bold tracking-widest text-neutral-text-low uppercase">{label}</p>
         <h2 id={id} className={cx("mt-3", sectionHeadingClass)}>
-          {/* 読点の後で必ず改行する（「A free & open application,」と「now and always.」の2行など） */}
-          {heading.split(/(?<=[,、])\s*/).map((phrase, i) => (
+          {/* カンマの後ろで必ず改行する（「A free & open application,」と「now and always.」の2行など） */}
+          {heading.split(/(?<=,)\s*/).map((phrase, i) => (
             <Fragment key={i}>
               {i > 0 && <br />}
               {phrase}

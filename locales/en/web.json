@@ -29,16 +29,10 @@
   "about": {
     "heading": "This is nyaw.",
     "more": "See the features",
-    "mission_label": "Mission",
-    "mission_heading": "Free and open source, now and always",
     "mission_body": "nyaw is an open-source application. Anyone can use it for free, read its source code, and modify or redistribute it under the terms of its licence.",
-    "vision_label": "Vision",
-    "vision_heading": "Use nyaw in the environment you prefer",
     "vision_body": "Our goal is to let you use a VR overlay without changing your operating system, runtime or window manager.",
     "platforms": "Supported environments",
-    "support_label": "Get involved",
-    "support_heading": "Help improve nyaw",
-    "support_body": "I develop nyaw independently. You can help by reporting bugs or suggesting improvements. Code contributions and donations are welcome too.",
+    "support_body": "nyaw is developed independently. You can help by reporting bugs or suggesting improvements. Code contributions and donations are welcome too.",
     "support_more": "Donate",
     "highlights_heading": "What you can do with nyaw",
     "highlights_prev": "Previous feature",
@@ -104,7 +98,7 @@
   },
   "donate": {
     "heading": "Help keep nyaw free",
-    "body": "I build and maintain nyaw as a personal project. If nyaw makes your time in VR a little easier, please consider donating so I can keep fixing bugs and adding features.",
+    "body": "nyaw is developed and maintained as a personal project. If nyaw makes your time in VR a little easier, please consider donating to support ongoing bug fixes and new features.",
     "action": "Donate via GitHub Sponsors",
     "note": "Donations are optional. Every feature is free for everyone."
   }
