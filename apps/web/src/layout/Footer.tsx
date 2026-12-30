@@ -1,4 +1,3 @@
-import { ArrowSquareOut } from "@phosphor-icons/react/dist/csr/ArrowSquareOut";
 import { GithubLogo } from "@phosphor-icons/react/dist/csr/GithubLogo";
 import { Link } from "@tanstack/react-router";
 import { createTimeline } from "animejs";
@@ -7,7 +6,7 @@ import type { ReactNode } from "react";
 import { useLocale, useT } from "@/i18n/index";
 import { ISSUES_URL, RELEASES_URL, REPO_URL } from "@/links";
 import { reducedMotion } from "@/motion/reducedMotion";
-import { ButtonAnchor } from "@/ui/Button";
+import { ExternalLink } from "@/ui/ExternalLink";
 import { buttonClass, containerClass, cx, textClass } from "@/ui/variants";
 import { Logo } from "@/layout/Logo";
 
@@ -31,10 +30,9 @@ function Column({ title, children }: { title: string; children: ReactNode }) {
 
 function External({ href, children }: { href: string; children: ReactNode }) {
   return (
-    <a href={href} target="_blank" rel="noopener" className={linkClass}>
+    <ExternalLink href={href} className={linkClass} iconClass="ml-1">
       {children}
-      <ArrowSquareOut aria-hidden className="ml-1 inline align-[-0.125em]" />
-    </a>
+    </ExternalLink>
   );
 }
 
@@ -124,15 +122,9 @@ export function Footer() {
             <p className={textClass("muted")}>{t("licence")}</p>
             <p className={textClass("muted")}>{t("copyright")}</p>
           </div>
-          <ButtonAnchor
-            href={REPO_URL}
-            target="_blank"
-            rel="noopener"
-            aria-label={nav("github")}
-            variant="onFrame"
-          >
-            <GithubLogo size={20} />
-          </ButtonAnchor>
+          <ExternalLink href={REPO_URL} data-ripple className={buttonClass({ size: "md" })}>
+            <GithubLogo size={20} alt={nav("github")} />
+          </ExternalLink>
         </div>
       </div>
     </footer>

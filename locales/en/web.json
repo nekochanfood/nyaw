@@ -17,11 +17,12 @@
     "donate": "Donate",
     "github": "GitHub",
     "skip": "Skip to content",
-    "language": "Change language",
+    "language": "Languages",
     "open_menu": "Open menu",
     "top": "Back to top",
     "home": "Home",
-    "back": "Back"
+    "back": "Back",
+    "new_tab": "Opens in a new tab"
   },
   "landing": {
     "heading": "Building the \"new standard\".",

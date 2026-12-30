@@ -1,5 +1,4 @@
 import { Menu } from "@base-ui/react/menu";
-import { ArrowUpRightIcon } from "@phosphor-icons/react/dist/csr/ArrowUpRight";
 import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
@@ -10,6 +9,7 @@ import { translate, useLocale, useT } from "@/i18n/index";
 import { RELEASES_URL } from "@/links";
 import { pageTitle, seo } from "@/seo";
 import { ButtonAnchor } from "@/ui/Button";
+import { ExternalLink } from "@/ui/ExternalLink";
 import { OS_LOGOS } from "@/ui/osLogos";
 import { MenuCaret, MenuPopup } from "@/ui/Popup";
 import { buttonClass, type ButtonStyle, cx, menuItemClass, quietTextClass } from "@/ui/variants";
@@ -126,10 +126,9 @@ function Download() {
           <Downloads os={os} release={release} />
         ) : (
           <>
-            <ButtonAnchor href={RELEASES_URL} {...PRIMARY}>
+            <ExternalLink href={RELEASES_URL} data-ripple className={buttonClass(PRIMARY)}>
               {t("github_download")}
-              <ArrowUpRightIcon aria-hidden weight="bold" className="size-5 shrink-0" />
-            </ButtonAnchor>
+            </ExternalLink>
             <p className="text-sm">{releases ? t("no_packages") : t("unavailable")}</p>
           </>
         )}
@@ -143,9 +142,9 @@ function Download() {
           {t("install_guide")}
         </Link>
         {release && (
-          <a href={RELEASES_URL} className={linkClass}>
+          <ExternalLink href={RELEASES_URL} className={linkClass} iconClass="ml-1">
             {t("all_releases")}
-          </a>
+          </ExternalLink>
         )}
       </p>
     </div>

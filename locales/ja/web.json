@@ -17,11 +17,12 @@
     "donate": "寄付",
     "github": "GitHub",
     "skip": "本文へ移動",
-    "language": "言語を変更",
+    "language": "言語",
     "open_menu": "メニューを開く",
     "top": "トップへ戻る",
     "home": "ホーム",
-    "back": "戻る"
+    "back": "戻る",
+    "new_tab": "新しいタブで開く"
   },
   "landing": {
     "heading": "「あたりまえ」を再定義する。",

@@ -18,6 +18,7 @@ import { ShotCarousel } from "@/docs/ShotCarousel";
 import { Spec } from "@/docs/Spec";
 import { Step, Steps } from "@/docs/Steps";
 import { StylePreview } from "@/docs/StylePreview";
+import { ExternalLink } from "@/ui/ExternalLink";
 
 /** 枠線のないカード。左上にアイコン、左下に題名と説明を置く */
 function Card({
@@ -31,6 +32,14 @@ function Card({
       className="flex min-h-36 flex-col border-0 [&>div:first-child]:mb-auto [&>div:first-child]:border-0 [&>div:first-child]:bg-transparent [&>div:first-child]:p-0 [&>div:first-child]:shadow-none [&>div:first-child>svg]:size-6 [&>h3]:mt-4"
     />
   );
+}
+
+/** 外部へのリンクは新しいタブで開き、アイコンを付ける（`ExternalLink`） */
+function A(props: ComponentProps<"a">) {
+  if (/^(https?:)?\/\//.test(props.href ?? "")) {
+    return <ExternalLink {...props} iconClass="mx-0.5 text-[0.85em]" />;
+  }
+  return <defaultMdxComponents.a {...props} />;
 }
 
 function textOf(node: ReactNode): string {
@@ -64,6 +73,7 @@ function Code({ children, ...props }: ComponentProps<"code">) {
 /** MDX の本文で、import せずに使える部品（見出し、リンク、表、コード、Callout、Details、Env、Spec、Steps、Tabs、LicenseDiagram、Shot、Film、Mark、ShotCarousel、Questions、Answer、Check など） */
 export const mdxComponents = {
   ...defaultMdxComponents,
+  a: A,
   Card,
   code: Code,
   td: Td,

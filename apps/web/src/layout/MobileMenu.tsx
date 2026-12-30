@@ -13,6 +13,7 @@ import { CornerMenu } from "@/layout/CornerMenu";
 import { useChangeLocale } from "@/layout/LanguageMenu";
 import { type MenuScreen, MenuStack } from "@/layout/MenuStack";
 import { REPO_URL } from "@/links";
+import { ExternalLink } from "@/ui/ExternalLink";
 import { buttonClass, cx } from "@/ui/variants";
 import { useNavItems } from "@/layout/nav";
 
@@ -59,11 +60,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
                   lang={l}
                   aria-pressed={l === locale}
                   onClick={() => changeLocale(l)}
-                  className={cx(
-                    rowClass,
-                    "w-full cursor-pointer text-left",
-                    l === locale && "bg-neutral-text/8",
-                  )}
+                  className={cx(rowClass, "w-full cursor-pointer text-left")}
                 >
                   {nativeNames[l]}
                   <span className="ml-auto flex w-5 justify-end" aria-hidden>
@@ -100,10 +97,15 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
                   {item.label}
                 </Link>
               ))}
-              <a data-menu-item href={REPO_URL} target="_blank" rel="noopener" className={rowClass}>
+              <ExternalLink
+                data-menu-item
+                href={REPO_URL}
+                className={rowClass}
+                iconClass="ml-auto text-base text-[#eeeeee]/70"
+              >
                 <GithubLogo size={22} />
                 {t("github")}
-              </a>
+              </ExternalLink>
               <button
                 type="button"
                 data-menu-item

@@ -9,7 +9,7 @@ test("メニューで言語を替え、cookie に残し、メニューは開い�
   await gotoStill(page, "/en/about?ref=release%2Fnotes&source=docs#details");
   await page.getByRole("button", { name: "Open menu" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Change language" }).click();
+  await dialog.getByRole("button", { name: "Languages" }).click();
   const japanese = dialog.getByRole("button", { name: "日本語" });
   await japanese.click();
   await expect(page).toHaveURL(/\/ja\/about\?ref=release%2Fnotes&source=docs#details$/);
@@ -32,7 +32,7 @@ test("ネストしたメニューは同じパネルに留まり、一覧の先�
   });
   await expect(dialog.getByRole("link", { name: "Home" })).toHaveCSS("opacity", "1");
 
-  await dialog.getByRole("button", { name: "Change language" }).click();
+  await dialog.getByRole("button", { name: "Languages" }).click();
   const back = dialog.getByRole("button", { name: "Back", exact: true });
   await expect(back).toBeVisible();
   await expect(back.locator("svg")).toHaveCount(1);
@@ -55,7 +55,7 @@ test("ネストしたメニューは同じパネルに留まり、一覧の先�
   await expect(dialog.getByRole("link", { name: "Home" })).toBeVisible();
   await expect(dialog.getByRole("button", { name: "Back", exact: true })).toHaveCount(0);
 
-  await dialog.getByRole("button", { name: "Change language" }).click();
+  await dialog.getByRole("button", { name: "Languages" }).click();
   await dialog.getByRole("button", { name: "日本語" }).click();
   await dialog.getByRole("button", { name: "戻る", exact: true }).click();
   await expect(dialog.getByRole("link", { name: "ホーム" })).toHaveCSS("opacity", "1");
@@ -99,7 +99,7 @@ test("動きがあるとき、ネストしたメニューは面を開いたま�
       attributeFilter: ["style"],
     });
   });
-  await dialog.getByRole("button", { name: "Change language" }).click();
+  await dialog.getByRole("button", { name: "Languages" }).click();
   await expect(dialog.getByRole("button", { name: "Back", exact: true })).toBeVisible();
   await expect
     .poll(() => page.locator('[data-menu-screen="language"]').evaluate((el) => el.style.transform))
@@ -126,7 +126,7 @@ test("ネストした一覧からメニューの外を押して閉じるとき�
   await page.getByRole("button", { name: "Open menu" }).click();
   const dialog = page.getByRole("dialog");
   await expect(page.locator("[data-menu-panel]")).toHaveCSS("overflow-y", "auto");
-  await dialog.getByRole("button", { name: "Change language" }).click();
+  await dialog.getByRole("button", { name: "Languages" }).click();
   await expect(dialog.getByRole("button", { name: "Back", exact: true })).toBeVisible();
   await expect
     .poll(() => page.locator('[data-menu-screen="language"]').evaluate((el) => el.style.transform))
@@ -305,7 +305,7 @@ test("動きがあるときに言語を替えても、メニューのリンク�
   await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
   await page.getByRole("button", { name: "Open menu" }).click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByRole("button", { name: "Change language" }).click();
+  await dialog.getByRole("button", { name: "Languages" }).click();
   await dialog.getByRole("button", { name: "日本語" }).click();
   await expect(page).toHaveURL(/\/ja$/);
   await dialog.getByRole("button", { name: "戻る", exact: true }).click();

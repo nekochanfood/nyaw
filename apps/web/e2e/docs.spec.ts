@@ -196,12 +196,12 @@ test("言語を替えると、同じページの訳を出す", async ({ page, is
   const assertNoErrors = watchErrors(page);
   await gotoStill(page, "/en/docs/installation");
   await page.getByRole("button", { name: "Open menu" }).click();
-  await page.getByRole("dialog").getByRole("button", { name: "Change language" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Languages" }).click();
   await page.getByRole("dialog").getByRole("button", { name: "日本語" }).click();
   await expect(page).toHaveURL(/\/ja\/docs\/installation$/);
   // ネストした一覧では、Esc でいったん親の一覧へ戻り、もう一度押すとメニューが閉じる
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("dialog").getByRole("button", { name: "言語を変更" })).toBeVisible();
+  await expect(page.getByRole("dialog").getByRole("button", { name: "言語" })).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(title(page)).toHaveText("インストール");

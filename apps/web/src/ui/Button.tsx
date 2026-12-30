@@ -5,7 +5,7 @@ import { type ButtonStyle, buttonClass } from "@/ui/variants";
 
 type AnchorProps = Omit<ComponentProps<"a">, "className"> & ButtonStyle;
 
-/** 見た目はボタン、要素は <a>。外部のリンクに使う */
+/** 見た目はボタン、要素は <a>。配布物のダウンロードに使う（外部のページへのリンクは `ExternalLink`） */
 export const ButtonAnchor = forwardRef<HTMLAnchorElement, AnchorProps>(function ButtonAnchor(
   { variant, size, className, ...props },
   ref,

@@ -17,11 +17,12 @@
     "donate": "捐赠",
     "github": "GitHub",
     "skip": "跳至主要内容",
-    "language": "更改语言",
+    "language": "语言",
     "open_menu": "打开菜单",
     "top": "返回顶部",
     "home": "首页",
-    "back": "返回"
+    "back": "返回",
+    "new_tab": "在新标签页中打开"
   },
   "landing": {
     "heading": "打造“新标准”。",

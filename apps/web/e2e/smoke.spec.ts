@@ -178,3 +178,17 @@ for (const locale of ["en", "ja"]) {
     );
   });
 }
+
+test("サイトの外へのリンクは新しいタブで開き、そのことを示すアイコンが付く", async ({ page }) => {
+  for (const path of ["/en", "/en/about", "/en/download", "/en/donate", "/en/docs/installation"]) {
+    await gotoStill(page, path);
+    await page.getByRole("button", { name: "Open menu" }).click();
+    // 配布物のダウンロードはページを離れないので除く
+    const links = page.locator('a[href^="http"]:not([href*="/releases/download/"])');
+    await expect(links).not.toHaveCount(0);
+    for (const link of await links.all()) {
+      await expect(link).toHaveAttribute("target", "_blank");
+      await expect(link.locator("svg title", { hasText: "Opens in a new tab" })).toHaveCount(1);
+    }
+  }
+});
