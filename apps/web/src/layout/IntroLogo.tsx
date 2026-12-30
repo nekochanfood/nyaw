@@ -1,7 +1,6 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 import { enterBubbles } from "@/bubbles/intro";
-import { BUBBLES_FROM, finishBrand, sweepBrand, WIPE_FROM, WIPE_TO } from "@/layout/brandWipe";
 import { bakedIntro } from "./bakedIntro";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -18,6 +17,11 @@ const VIEW_BOX = { w: 352.49, h: 150.19 };
 /** Lottie の合成の四辺にある余白（assets/animations/logo-full/build.mjs の MARGIN） */
 const MARGIN = 24;
 
+/** 右耳がぴくっと動き出すフレーム（introLogo.test.ts が検証する） */
+export const RIGHT_EAR_FRAME = 120;
+/** 丸のイントロを始めるフレーム。移動（bubbles.css の transform。1.6秒）の中間を、右耳より0.3秒早める */
+const BUBBLES_FROM = RIGHT_EAR_FRAME - (1.6 / 2 + 0.3) * 60;
+
 /**
  * イントロロゴのサイズ。読み込み画面とランディングページの配置先で統一し、移行時にサイズが変わらないようにする。
  * ページの主役として見える大きさにしつつ、狭い画面では幅の72%に収める
@@ -30,21 +34,20 @@ export interface IntroLogo {
   node: HTMLDivElement;
   readonly playing: boolean;
   /**
-   * イントロの区間を再生する。再生し終えたら、耳やしっぽを押すと、その部品がぴくっとするようになる
+   * イントロの区間を再生する。丸を動かし始めるフレームで `onBubbles` を呼ぶ。再生し終えたら、耳やしっぽを押すと、その部品がぴくっとするようになる
    * （押せる範囲と反応の区間は、Lottie の中にある。assets/animations/logo-full/README.md を参照）
    */
-  play: (onSweep?: () => void) => Promise<void>;
+  play: (onBubbles: () => void) => Promise<void>;
   /** イントロを再生し終えた状態（完成形）にし、部品を押せるようにする */
   finish: () => void;
   destroy: () => void;
 }
 
 /** イントロを読み込み、最初のフレームで止めた状態で返す */
-export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
-  const [{ default: lottie }, { default: animationData }, mono] = await Promise.all([
+export async function loadIntroLogo(): Promise<IntroLogo> {
+  const [{ default: lottie }, { default: animationData }] = await Promise.all([
     import("lottie-web/build/player/lottie_svg"),
     import("@assets/animations/logo-full/logo-full-light.json"),
-    wipe ? import("@assets/animations/logo-full/logo-full-mono.json") : null,
   ]);
   const node = document.createElement("div");
   node.className = introLogoClass;
@@ -70,31 +73,6 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
   // `lottie-web` は既定で画面更新ごとに小数フレームでも再描画する。Lottie は60fps なので、90Hz・120Hz の画面（Android に多い）では
   // 同じ画像を再描画するだけになり、SVG 更新が無駄に増えてフレームレートが落ちる。整数フレームだけを描画する
   anim.setSubframe(false);
-  const outside = stage.cloneNode(false) as HTMLDivElement;
-  const silhouette =
-    mono &&
-    lottie.loadAnimation({
-      container: outside,
-      renderer: "svg",
-      loop: false,
-      autoplay: false,
-      animationData: mono.default,
-    });
-  if (silhouette) {
-    silhouette.setSubframe(false);
-    outside.querySelector("svg")?.style.setProperty("transform", "none");
-    node.append(outside);
-    stage.className = "brand-mask";
-    outside.className = "brand-mask intro-outside";
-  }
-  const clearMask = () => {
-    if (!outside.parentNode) return;
-
-    outside.remove();
-    stage.className = "";
-    stage.style.visibility = "";
-    stage.style.removeProperty("--wipe");
-  };
   // 押せる範囲（class が "intro-hit <部品>" の path）を押したら、その部品の反応の区間（"twitch-<部品>"）を再生する。
   // イントロの再生中は受け付けない
   node.addEventListener("click", (e) => {
@@ -106,10 +84,10 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
   // 再描画され、コンテナの端に古いピクセルが残る。レイヤーを分けず、外側要素と一緒に描画させる
   const svg = stage.querySelector("svg")!;
   svg.style.transform = "none";
-  const baked = wipe ? bakedIntro(stage, svg) : undefined;
-  if (wipe) stage.style.visibility = "hidden";
-  // 代わりにロゴ外形のコンテナ（node）を独立したレイヤーにする。レイヤーを分けないと、再生中に毎フレーム塗り替わる背景（brandWipe.ts）や丸と
-  // 同じレイヤーにロゴの SVG が描画され、塗り替えのたびに SVG ごと再描画される。Android ではこの再描画が間に合わず、ロゴが点滅して
+  const baked = bakedIntro(stage, svg);
+  let stopped = false;
+  // 代わりにロゴ外形のコンテナ（node）を独立したレイヤーにする。レイヤーを分けないと、再生中に動く丸と
+  // 同じレイヤーにロゴの SVG が描画され、丸が動くたびに SVG ごと再描画される。Android ではこの再描画が間に合わず、ロゴが点滅して
   // フレームレートが落ちる。コンテナごと動かすため、SVG レイヤーだけが端数の位置にずれることはない。配置先へ渡すときに外れる（IntroLogoSlot）
   node.style.willChange = "transform";
   return {
@@ -117,52 +95,41 @@ export async function loadIntroLogo(wipe = false): Promise<IntroLogo> {
     get playing() {
       return !anim.isPaused || !("introReady" in node.dataset);
     },
-    play: (onSweep) =>
+    play: (onBubbles) =>
       new Promise((resolve) => {
-        // 塗り替え中は単色版を時計にする。カラー版の SVG は可視フレームで連番がない場合だけ進める。
-        const clock = silhouette ?? anim;
-        let swept = false;
-        let previous = -1;
-        const watch = () => {
-          const frame = clock.currentFrame;
-          if (previous === frame) return;
-          previous = frame;
-          if (silhouette && frame >= WIPE_FROM) {
-            stage.style.visibility = "";
-            if (!baked?.draw(frame)) anim.goToAndStop(frame, true);
+        const [from, to] = segment(animationData, "intro");
+        let start: number | undefined;
+        let entered = false;
+        // `lottie-web` の再生に任せると、事前に描いた画像を表示している間も SVG を更新する。フレームは時刻から決める
+        const tick = (now: number) => {
+          if (stopped) return;
+          start ??= now;
+          const frame = Math.min(from + Math.floor(((now - start) / 1000) * animationData.fr), to);
+          // 最後のフレームは SVG で描く（この後、押せる部品として使い続ける）
+          if (frame === to || !baked?.draw(frame)) anim.goToAndStop(frame, true);
+          if (!entered && frame >= BUBBLES_FROM) {
+            entered = true;
+            onBubbles();
           }
-          if (frame >= WIPE_TO) clearMask();
-          sweepBrand(frame);
-          if (swept || frame < BUBBLES_FROM) return;
-          swept = true;
-          onSweep?.();
-        };
-        clock.addEventListener("enterFrame", watch);
-        const done = () => {
-          clock.removeEventListener("enterFrame", watch);
-          clock.removeEventListener("complete", done);
-          if (outside.parentNode) finishBrand();
-          if (silhouette) anim.goToAndStop(clock.currentFrame, true);
+          if (frame < to) {
+            requestAnimationFrame(tick);
+            return;
+          }
           baked?.close();
-          clearMask();
-          silhouette?.destroy();
           node.dataset.introReady = "";
           resolve();
         };
-        clock.addEventListener("complete", done);
-        clock.playSegments(segment(animationData, "intro"), true);
+        requestAnimationFrame(tick);
       }),
     finish: () => {
+      stopped = true;
       baked?.close();
-      clearMask();
-      silhouette?.destroy();
       anim.goToAndStop(segment(animationData, "intro")[1], true);
       node.dataset.introReady = "";
     },
     destroy: () => {
+      stopped = true;
       baked?.close();
-      clearMask();
-      silhouette?.destroy();
       anim.destroy();
     },
   };
@@ -234,11 +201,6 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
     placed = logo;
     setAdopted(logo);
   }, []);
-
-  // 別のページから移ってきたときは、塗り替えを見せない。描く前に、はじめからブランドの色にする
-  useLayoutEffect(() => {
-    if (selfPlay) finishBrand();
-  }, [selfPlay]);
 
   useEffect(() => {
     let cancelled = false;

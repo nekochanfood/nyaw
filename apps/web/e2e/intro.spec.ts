@@ -50,24 +50,34 @@ test("ページのハイドレーションが再生より遅れても、イン�
   assertNoErrors();
 });
 
-test("別のページからランディングページへ移ったときは、塗り替えを見せず、はじめからブランドの色にする", async ({
+test("ランディングページは、読み込み画面からイントロの終わりまで、背景がブランドの色のまま変わらない", async ({
   page,
 }) => {
   // イントロの確認は Adobe Fonts の応答を待たない（フォントは `fonts.spec.ts` で確認する）
   await page.route("https://use.typekit.net/*.js", (route) => route.abort());
   await page.emulateMedia({ reducedMotion: "no-preference" });
-  await page.goto("/en/docs", { waitUntil: "domcontentloaded" });
-  await page.locator("html[data-hydrated][data-header-ready]").waitFor({ state: "attached" });
-  const root = page.locator("html");
-  await page.getByRole("button", { name: "Open menu" }).click();
-  await page.getByRole("link", { name: "Home" }).click();
-  await expect(page).toHaveURL(/\/en\/?$/);
-  // 再生の始めから、背景色はブランドカラーで、塗り替えは進めない
-  await expect(root).toHaveAttribute("data-brand-in", "");
-  await expect(root).not.toHaveAttribute("data-brand-wiping", "");
+  // 最初の描画から毎フレームの背景を集める
+  await page.addInitScript(() => {
+    const seen = new Set<string>();
+    const look = () => {
+      const screen = document.querySelector("#loading-screen");
+      if (screen) {
+        const { backgroundColor, backgroundImage } = getComputedStyle(screen);
+        seen.add(`${backgroundColor} ${backgroundImage}`);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+    Object.assign(window, { backgrounds: () => [...seen] });
+  });
+  await page.goto("/en", { waitUntil: "domcontentloaded" });
+  await expect(page.locator("#loading-screen")).toBeHidden({ timeout: 20_000 });
+  expect(
+    await page.evaluate(() => (window as unknown as { backgrounds(): string[] }).backgrounds()),
+  ).toEqual(["rgb(239, 241, 245) none"]);
 });
 
-test("タッチ端末のワイプでロゴの大きさを保ち、再生後も耳としっぽを押せる", async ({
+test("タッチ端末の事前描画でロゴの大きさを保ち、再生後も耳としっぽを押せる", async ({
   page,
   isMobile,
   browserName,
@@ -78,7 +88,7 @@ test("タッチ端末のワイプでロゴの大きさを保ち、再生後も�
       const canvas = document.querySelector<HTMLCanvasElement>("#loading-screen [role=img] canvas");
       if (!canvas) return;
       observer.disconnect();
-      // コンテナだけが正しい大きさで、画像が左上に縮んでいた不具合を検出する。マスクを掛ける前の画像の広がりを計測する。
+      // コンテナだけが正しい大きさで、画像が左上に縮んでいた不具合を検出する。画像の広がりを計測する。
       const sample = document.createElement("canvas");
       sample.width = 100;
       sample.height = 50;

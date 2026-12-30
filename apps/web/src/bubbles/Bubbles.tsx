@@ -17,21 +17,9 @@ export const useBubblesPage = () =>
  * 円を配置・描画するコンポーネント。親要素いっぱいに広がる。レイアウトとアニメーションは `bubbles.css` で定義する。
  * `settled` を指定するとイントロ完了状態の配置にする（ページ全体のイントロ状態に従わない）
  */
-export function BubbleField({
-  ref,
-  masked,
-  settled,
-}: {
-  ref?: Ref<HTMLDivElement>;
-  masked?: boolean;
-  settled?: boolean;
-}) {
+export function BubbleField({ ref, settled }: { ref?: Ref<HTMLDivElement>; settled?: boolean }) {
   return (
-    <div
-      ref={ref}
-      aria-hidden
-      className={cx("bubbles", masked && "brand-mask", settled && "bubbles-settled")}
-    >
+    <div ref={ref} aria-hidden className={cx("bubbles", settled && "bubbles-settled")}>
       <div
         className="bubble-layer absolute inset-0"
         style={{ "--last-order": BUBBLES.length - 1 } as CSSProperties}
@@ -105,8 +93,7 @@ export function Bubbles() {
   const ref = useRef<HTMLDivElement>(null);
   useBubbleInteraction(ref);
   useResetOnLeave(ref);
-  // 背景色のワイプでブランド色へ切り替わった領域にのみ表示する（`layout/brandWipe.ts`）
-  return <BubbleField ref={ref} masked />;
+  return <BubbleField ref={ref} />;
 }
 
 /**
@@ -137,7 +124,7 @@ export function LoadingBubbles() {
       aria-hidden
       data-loading-bubbles
       data-brand
-      className="brand-mask pointer-events-none absolute inset-0 overflow-hidden"
+      className="pointer-events-none absolute inset-0 overflow-hidden"
     >
       <div className="frame-x absolute inset-x-0 top-(--frame-top) h-(--frame-height)">
         <BubbleField />

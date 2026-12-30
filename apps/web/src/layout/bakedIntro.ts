@@ -1,7 +1,10 @@
 import url from "./intro.webp?url";
-import { WIPE_FROM, SWEEP } from "./brandWipe";
 
-// 連番の時計は Lottie に一本化する。WebP は同じ画像を1フレームにまとめるため、添字ではなく時刻で引く。
+/** 連番の最初のフレーム（`scripts/bake-intro.mjs`）。描画が重くなるのはここから後なので、手前は SVG で描く */
+const FIRST_FRAME = 90;
+const FPS = 60;
+
+// 連番は、呼び出し側が決めたフレームに合わせる。WebP は同じ画像を1フレームにまとめるため、添字ではなく時刻で引く。
 // 先読みは4フレームまで。間に合わないときや未対応の環境では、その時刻の SVG をそのまま表示する。
 export function bakedIntro(stage: HTMLElement, svg: SVGSVGElement) {
   // 原寸の3倍で書き出した画像より表示が大きい場合は、ベクターのまま描画する。再生中に画面を回転したときも再判定する。
@@ -78,7 +81,7 @@ export function bakedIntro(stage: HTMLElement, svg: SVGSVGElement) {
   return {
     close,
     draw(frame: number) {
-      const time = ((frame - WIPE_FROM) * 1e6) / SWEEP.fps;
+      const time = ((frame - FIRST_FRAME) * 1e6) / FPS;
       if (time < 0 || abort.signal.aborted) return;
       if (failed) {
         close();

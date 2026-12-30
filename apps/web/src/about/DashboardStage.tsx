@@ -445,7 +445,7 @@ function LandingFace({ handoff }: { handoff: Handoff | null }) {
       data-brand
       className="relative isolate grid h-full w-full place-items-center bg-card"
     >
-      <BubbleField masked={handoff !== null} settled={handoff === null} />
+      <BubbleField settled={handoff === null} />
       <div
         data-panel-logo
         ref={box}

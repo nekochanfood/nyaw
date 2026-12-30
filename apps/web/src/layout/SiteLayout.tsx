@@ -51,7 +51,6 @@ export function SiteLayout({ children }: { children: ReactNode }) {
         data-brand={landing ? "" : undefined}
         className={cx(
           "frame-x relative isolate flex min-h-(--frame-height) flex-col overflow-clip",
-          landing && "brand-wipe",
           "rounded-b-(--frame-radius-base) [corner-shape:round]",
           landing ? "bg-card" : "bg-frame",
         )}
