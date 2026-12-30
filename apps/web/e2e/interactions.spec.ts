@@ -278,13 +278,7 @@ test("メニューの面が広がり始めるまでボタンを隠さない", as
     const observer = new MutationObserver(() => {
       if (button.style.opacity !== "0") {
         const panel = document.querySelector<HTMLElement>("[data-menu-panel]");
-        // コンテナは初めから大きいため、クリッピングの中心にあるアイコンで見えている幅を計測する
-        const icon = panel?.querySelector("[data-menu-icon]");
-        if (panel && icon) {
-          const rect = icon.getBoundingClientRect();
-          const visibleWidth = rect.left + rect.right - 2 * panel.getBoundingClientRect().left;
-          if (visibleWidth > width + 0.5) grown = true;
-        }
+        if (panel && panel.getBoundingClientRect().width > width + 0.5) grown = true;
         return;
       }
       observer.disconnect();

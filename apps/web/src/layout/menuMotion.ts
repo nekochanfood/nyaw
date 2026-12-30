@@ -183,7 +183,6 @@ export function menuMotion(
     scroll: panel.scrollTop,
   });
   let bounds = measure();
-  let opening = false;
   /** 面、ハンバーガーアイコン、コンテンツを配置し、面のオフセット（tx、ty）を返す */
   const drawSurface = () => {
     const { width, height, closedW, closedH, scroll } = bounds;
@@ -200,26 +199,20 @@ export function menuMotion(
     const tx = cx - w / 2 - NOTCH_GAP;
     const ty = cy - h / 2 - NOTCH_GAP;
     const grown = clamp01((state.w + state.h) / 2);
-    // 開く間は outBack の行き過ぎ（約3%）までコンテナを確保し、クリッピングだけを動かす
-    const scale = opening ? 1.05 : 1;
-    const boxW = Math.max(width * scale, w);
-    const boxH = Math.max(height * scale, h);
-    const dx = boxW - w;
-    const dy = boxH - h;
     const round = Math.min(lerp(Math.min(w, h) / 2, radius, grown), w / 2, h / 2);
-    panel.style.width = `${boxW}px`;
-    panel.style.height = `${boxH}px`;
-    panel.style.borderRadius = dx || dy ? "" : `${round}px`;
-    panel.style.clipPath =
-      dx || dy ? `inset(0 ${right ? 0 : dx}px ${dy}px ${right ? dx : 0}px round ${round}px)` : "";
+    // 面は overflow と border-radius で切り抜く。clip-path を毎フレーム変えると、Android Chrome ではマスクの
+    // ラスタライズが描画に間に合わず、面全体が1フレーム消える（背景の円など、常に動くアニメーションがあるページ）
+    panel.style.width = `${w}px`;
+    panel.style.height = `${h}px`;
+    panel.style.borderRadius = `${round}px`;
     panel.style.transform = `translate(${right ? -tx : tx}px, ${ty}px)`;
     // offsetWidth は端数を丸めるため、中の文字が省略されないよう1px 足す
     icon.style.width = `${closedW + 1}px`;
     icon.style.height = `${closedH}px`;
-    // スクロールしていても切り抜きの中心に置く
-    icon.style.transform = `translate(${(right ? dx : -dx) / 2}px, ${scroll - dy / 2}px)`;
+    // スクロールしていても面の中心に置く
+    icon.style.transform = `translateY(${scroll}px)`;
     // コンテンツは開いた状態の位置に置いたまま、面がその上を動く
-    const shift = right ? tx + boxW - width : -tx;
+    const shift = right ? tx + w - width : -tx;
     content.style.transform = shift || ty ? `translate(${shift}px, ${-ty}px)` : "";
     return { tx, ty };
   };
@@ -373,10 +366,8 @@ export function menuMotion(
     veilAnim?.cancel();
     const to = open ? 1 : 0;
     panel.style.overflowY = "hidden";
-    opening = open;
     drawRescrolled();
     const done = () => {
-      opening = false;
       draw();
       if (open) panel.style.overflowY = "auto";
     };

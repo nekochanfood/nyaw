@@ -1125,16 +1125,12 @@ test("ページ一覧をスクロールして閉じても、ボタンの絵は�
   const gap = await panel.evaluate(async (el) => {
     el.scrollTop = 80;
     if (el.scrollTop !== 80) throw new Error("not scrollable");
+    const height = el.getBoundingClientRect().height;
     document.activeElement!.dispatchEvent(
       new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }),
     );
-    // 閉じる動きが始まり、面の下側が切り取られるまで待つ。決まった時間だけ待つと、混んだ CI ではまだ閉じ始めていない
-    const cut = () => {
-      const inset = getComputedStyle(el)
-        .clipPath.split(" round")[0]
-        .match(/[\d.]+px/g);
-      return inset?.[2] ? parseFloat(inset[2]) : 0;
-    };
+    // 閉じる動きが始まり、面が縮むまで待つ。決まった時間だけ待つと、混んだ CI ではまだ閉じ始めていない
+    const cut = () => height - el.getBoundingClientRect().height;
     const deadline = performance.now() + 5000;
     while (el.style.overflowY !== "hidden" || cut() < 20) {
       if (!el.isConnected || performance.now() > deadline) throw new Error("not closing");
@@ -1144,8 +1140,7 @@ test("ページ一覧をスクロールして閉じても、ボタンの絵は�
       const box = target.getBoundingClientRect();
       return box.top + box.height / 2;
     };
-    // コンテナの下側でクリッピングされた分を除き、見えている領域の中心と比較する
-    return middle(el.querySelector("[data-menu-icon]")!) - (middle(el) - cut() / 2);
+    return middle(el.querySelector("[data-menu-icon]")!) - middle(el);
   });
   expect(Math.abs(gap)).toBeLessThan(1);
 });
