@@ -26,6 +26,11 @@ pixels = [[1552, 464], [1264, 464], [1040, 464], [1040, 526]]
 name = "menu"
 pixels = [[320, 152]]
 
+# コンパクトスタイルのコンポーズモード（手首の時計の周りにボタンを並べるパネル）
+[[role]]
+name = "compose"
+pixels = [[496, 496]]
+
 # 設定のサイドバーの項目は、パネルの左端から 0.115、上から 0.146（一般）、0.227、0.308、0.389、0.468
 [sequences]
 open_search_keyboard = [
@@ -528,4 +533,66 @@ steps = [
   ] } },
   { wait = 800 },
   { panel = { role = "screen", out = "features/settings-keyboard-{theme}.webp", size = 1024 } },
+]
+
+# 設定: 一般 → バージョン情報、および新しいバージョンの詳細画面（見本のリリースを差し込んで撮る）
+[[shot]]
+name = "update-settings"
+each_look = true
+config = { setup = { done = true }, design = { reduce_motion = true } }
+update = { version = "2026.5.0", notes = "## What's Changed\n\n- Added Focus mode to hide overlays and block input during games\n- Added Compact dashboard style around the wrist clock\n- Improved update settings inside About" }
+steps = [
+  { run = "open_settings" },
+  { click = { on = "screen", at = [
+    0.55,
+    0.335,
+  ] } },
+  { wait = 1000 },
+  { panel = { role = "screen", out = "features/settings-about-{theme}.webp", size = 1024 } },
+  { click = { on = "screen", at = [
+    0.55,
+    0.47,
+  ] } },
+  { wait = 1000 },
+  { panel = { role = "screen", out = "features/settings-update-{theme}.webp", size = 1024 } },
+]
+
+# コンパクトスタイル: コンポーズモード（手首の時計と周りのボタンを合成して撮る。ライト背景のカード上でボタンが溶け込まないよう、UI はあえてダークテーマで撮る）
+[[shot]]
+name = "compose-mode"
+each_look = true
+config = { setup = { done = true }, dashboard = { style = "compact" }, design = { reduce_motion = true } }
+media = { app = "Music", title = "Morning Light", artist = "Quiet Harbor", position_secs = 84, duration_secs = 225, playing = true, sessions = 2, art = "../../../assets/features/now-playing-art.webp" }
+steps = [
+  { wait = 3500 },
+  { set = { theme = "dark", wrist_design = "net.chanfoo.nyaw.watch/numbers", clock = "10:09:36" } },
+  { hold = "x" },
+  { wait = 40 },
+  { hold = { button = "x", down = false } },
+  { wait = 60 },
+  { hold = "x" },
+  { wait = 40 },
+  { hold = { button = "x", down = false } },
+  { until = "compose" },
+  { wait = 1000 },
+  { still = { out = "features/compose-mode-{theme}.webp", size = [
+    496,
+    496,
+  ], flat = { wrist = [
+    24,
+    24,
+    400,
+    400,
+    98,
+    98,
+    300,
+    300,
+  ], compose = [
+    0,
+    0,
+    496,
+    496,
+    0,
+    0,
+  ] }, background = { dark = "#000000", light = "#f0f0f0" } } },
 ]

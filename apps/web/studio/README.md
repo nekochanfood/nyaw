@@ -51,7 +51,7 @@ each_look = false # 見た目ごとに再起動するか
 steps = [{ run = "open_desktop" }, { panel = { role = "screen", out = "desk-{look}.webp" } }]
 ```
 
-`config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "net.chanfoo.nyaw.extras.watch/zoom" }` で文字盤を決める。また、この PC のアプリ・通知・再生中メディア・プラグインが写らないよう、`[[shot]]` には見本の通知（`notifications`）、見本の再生中メディア（`media`）、見本のアプリ一覧（`apps`）、見本の実行中ウィンドウ（`windows`）、見本のプラグイン（`plugins`）を指定できる。
+`config` には、nyaw の設定ファイル（`apps/nyaw/crates/preferences` の表）と同じ形で何でも書ける。たとえば `design = { reduce_motion = true }` で動きを止め、`wrist = { design = "net.chanfoo.nyaw.extras.watch/zoom" }` で文字盤を決める。また、この PC のアプリ・通知・再生中メディア・プラグイン・更新情報が写らないよう、`[[shot]]` には見本の通知（`notifications`）、見本の再生中メディア（`media`）、見本のアプリ一覧（`apps`）、見本の実行中ウィンドウ（`windows`）、見本のプラグイン（`plugins`）、見本の更新情報（`update`）を指定できる。
 
 ### 手順（`steps`）
 
@@ -126,7 +126,7 @@ skip = false # true なら写さない（決まった役割を写さないこと
 
 ### 正面からの定点撮影
 
-`still` と `record` で、パネルの位置や傾きにかかわらず正面から等倍で写すには、`view`、`panels`、`replace` の代わりに `flat` を使う。役割ごとに、切り出す範囲の左、上、幅、高さと、貼る先の左、上を画素で指定する。例えば `flat = { screen = [36, 36, 952, 54, 44, 24] }` はランチャーの検索欄だけを切り出し、左から 44px、上から 24px の位置に置く。
+`still` と `record` で、パネルの位置や傾きにかかわらず正面から等倍で写すには、`view`、`panels`、`replace` の代わりに `flat` を使う。役割ごとに、切り出す範囲の左、上、幅、高さと、貼る先の左、上を画素で指定する（末尾に貼る先の幅、高さを足すと、指定した大きさへ拡縮して貼る）。例えば `flat = { screen = [36, 36, 952, 54, 44, 24] }` はランチャーの検索欄だけを切り出し、左から 44px、上から 24px の位置に置く。
 
 `features/ime-candidates` の撮影には `studio.exe` と同じフォルダに `panther-mozc.exe` が要る。`config.keyboard.list` を指定した撮影では変換エンジンを使える。学習内容は撮影ごとの一時フォルダに置く。公開前に、動画で候補一覧が開き、無変換キーで「かわいい」が「カワイイ」に変わることと、動画の最後とポスターの両方で「猫はカワイイ」が確定していることを確認する。
 

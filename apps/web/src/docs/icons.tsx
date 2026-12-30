@@ -16,6 +16,7 @@ import { Keyboard } from "@phosphor-icons/react/dist/csr/Keyboard";
 import { Layout } from "@phosphor-icons/react/dist/csr/Layout";
 import { Lifebuoy } from "@phosphor-icons/react/dist/csr/Lifebuoy";
 import { ListChecks } from "@phosphor-icons/react/dist/csr/ListChecks";
+import { Lock } from "@phosphor-icons/react/dist/csr/Lock";
 import { Monitor } from "@phosphor-icons/react/dist/csr/Monitor";
 import { MusicNotes } from "@phosphor-icons/react/dist/csr/MusicNotes";
 import { Newspaper } from "@phosphor-icons/react/dist/csr/Newspaper";
@@ -53,6 +54,7 @@ const ICONS: Record<DocIconName, Icon> = {
   Layout,
   Lifebuoy,
   ListChecks,
+  Lock,
   Monitor,
   MusicNotes,
   Newspaper,

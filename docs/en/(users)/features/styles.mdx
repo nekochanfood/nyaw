@@ -1,0 +1,385 @@
+---
+title: Immersive and Compact styles
+description: Choose between the Immersive dashboard bar in front of you and the Compact compose mode around your wrist clock, and use their screens and controls.
+icon: Layout
+env: [os, wm, device]
+---
+
+Choose between two styles for launching apps, controlling playback, changing settings and [mirroring screens and windows](/en/docs/features/mirroring): Immersive and Compact.
+
+## Open and close
+
+<Env device="touch index vive steam-frame">
+  Press the shortcut button <Mark n={1} /> on the left controller twice to open or close it.
+</Env>
+
+<Env device="hand">
+  Face your left palm towards you and touch your thumb and little finger together twice to open or close it.
+</Env>
+
+<Shot
+  name="controller-left"
+  alt="The left controller with the shortcut button numbered"
+  width={600}
+  height={634}
+  anchor="toggle-"
+  bleed
+  marks={[[1, "right", 275, 345, 213]]}
+/>
+
+### <Mark n={1} /> Shortcut button [!toc] [#toggle-1]
+
+<Env device="touch">
+  Press the left **X** button twice in quick succession.
+</Env>
+
+<Env device="index">
+  Press the left **A** button twice in quick succession.
+</Env>
+
+<Env device="vive">
+  Click the left **trackpad** twice in quick succession.
+</Env>
+
+<Env device="steam-frame">
+  Press **D-pad down** on the left controller twice in quick succession.
+</Env>
+
+<Env device="hand">
+  With hand tracking, face your left palm towards you and touch your thumb and little finger together twice.
+</Env>
+
+Detached [panels](/en/docs/features/panels) hide when you close it, while mirroring continues. [Pin a panel](/en/docs/features/panels#nav-2) to keep it visible.
+
+To hide overlays and prevent accidental input, use [focus mode](/en/docs/features/focus-mode).
+
+## Immersive style [#immersive-style]
+
+<StylePreview style="immersive" alt="Animation of the Immersive style opening a screen above the horizontal bar" />
+
+The default style opens the dashboard in front of you and shows screens above the bar. It dims the background and blocks input to games while open.
+
+You can also close it by pointing at empty space and pulling the trigger. Grab the bar to move it like any other [panel](/en/docs/features/panels).
+
+### Dashboard
+
+Press a button to show its screen above the bar, and press the same button again to close it.
+
+<Shot
+  name="dashboard-bar"
+  alt="The dashboard bar with numbered buttons"
+  width={436}
+  height={118}
+  anchor="bar-"
+  marks={[
+    [1, "top", 59, 59, 34],
+    [2, "top", 146, 146, 34],
+    [3, "top", 233, 233, 34],
+    [4, "top", 297, 297, 34],
+    [5, "top", 377, 377, 34],
+  ]}
+/>
+
+#### <Mark n={1} /> Menu [!toc] [#bar-1]
+
+Opens the [menu](#menu) with shortcuts to Settings and Quit nyaw.
+
+#### <Mark n={2} /> Quick settings [!toc] [#bar-2]
+
+Shows the current time and opens [Quick settings](#quick-settings). When unread notifications are waiting, a bell icon and count appear next to the time.
+
+#### <Mark n={3} /> Now playing [!toc] [#bar-3]
+
+Shown while audio or video is playing or paused on your PC. Press it to open [Now playing](#now-playing).
+
+#### <Mark n={4} /> Launcher [!toc] [#bar-4]
+
+Opens the [app launcher](#launcher). When a new version is available, an **Update available** button also appears next to it.
+
+#### <Mark n={5} /> Monitor and window buttons [!toc] [#bar-5]
+
+Lists up to 10 connected monitors and mirrored windows (overflow items move under `…` at the right end).
+
+Press a button to show that screen above the bar, and press it again to put it away without stopping mirroring.
+
+<Env os="windows">
+  Windows already open before nyaw started are added to the bar once you select them under **Running apps** in the launcher.
+</Env>
+
+## Compact style [#compact-style]
+
+<StylePreview style="compact" alt="Animation of the Compact style opening buttons around the wrist clock" />
+
+Instead of a bar in front of you, this style opens **compose mode** with buttons around your wrist clock. It does not dim the background, and being open alone does not block input to games.
+
+### Compose mode
+
+Press a button to open its screen as a detached [panel](/en/docs/features/panels) in front of you, and press the same button again to close it.
+
+<Shot
+  name="compose-mode"
+  alt="Compose mode around the wrist clock with numbered parts"
+  width={496}
+  height={496}
+  anchor="compose-"
+  marks={[
+    [1, "top", 217, 217, 38],
+    [2, "top", 279, 279, 38],
+    [3, "left", 248, 108, 248],
+    [4, "bottom", 187, 187, 450],
+    [5, "bottom", 248, 248, 460],
+    [6, "bottom", 309, 309, 450],
+  ]}
+/>
+
+#### <Mark n={1} /> Launcher [!toc] [#compose-1]
+
+Opens the [app launcher](#launcher).
+
+#### <Mark n={2} /> Monitor and window buttons [!toc] [#compose-2]
+
+Lists connected monitors and mirrored windows along the top (overflow items move under `…` at the right end). Press a button to show its screen, and press it again to close it.
+
+<Env os="windows">
+  Windows already open before nyaw started are added here once you select them under **Running apps** in the launcher.
+</Env>
+
+#### <Mark n={3} /> Wrist clock [!toc] [#compose-3]
+
+Normally shows the [wrist clock](/en/docs/features/wrist). Pressing [Menu](#menu) or `…` turns the watch face into a scrollable list; select an item or press **Back** at the bottom to return to the clock.
+
+Looking at the clock shows unread [notifications](/en/docs/features/notifications) above the top row of buttons.
+
+#### <Mark n={4} /> Menu [!toc] [#compose-4]
+
+Shows the [menu](#menu) list on the watch face, with shortcuts to Settings and Quit nyaw.
+
+#### <Mark n={5} /> Quick settings [!toc] [#compose-5]
+
+Opens [Quick settings](#quick-settings).
+
+#### <Mark n={6} /> Now playing [!toc] [#compose-6]
+
+Shown while audio or video is playing or paused on your PC. Press it to open [Now playing](#now-playing).
+
+Plugins, the QR code reader and update buttons also appear along the bottom, with overflow items under `…` at the right end.
+
+{/* MEDIA-TODO video compose-list — Press the menu button in compose mode, scroll the list on the watch face and select an item. */}
+
+## Screens
+
+The screens opened from these buttons work the same way in both styles.
+
+### Menu [#menu]
+
+Opens from the left end of the bar in the Immersive style, or as a list on the watch face in the Compact style. Press outside it or press the Menu button again to close it.
+
+<Shot
+  name="dashboard-menu"
+  alt="The dashboard menu with numbered items"
+  width={320}
+  height={152}
+  anchor="menu-"
+  marks={[
+    [1, "right", 52, 282, 52],
+    [2, "right", 100, 282, 100],
+  ]}
+/>
+
+#### <Mark n={1} /> Settings [!toc] [#menu-1]
+
+Opens Settings.
+
+#### <Mark n={2} /> Quit nyaw [!toc] [#menu-2]
+
+Shows a confirmation dialog and quits nyaw along with all mirrored screens and windows.
+
+<Env os="linux">
+  Any apps launched inside nyaw's built-in compositor are closed first.
+</Env>
+
+### Quick settings [#quick-settings]
+
+Press the clock or bell button to view the time and date, open Settings, and manage [notifications](/en/docs/features/notifications) from your PC.
+
+<Shot
+  name="dashboard-quick-settings"
+  alt="The Quick settings screen with numbered parts"
+  width={1024}
+  height={768}
+  anchor="quick-"
+  marks={[
+    [1, "top", 115, 115, 44],
+    [2, "top", 255, 255, 68],
+    [3, "right", 74, 974, 74],
+    [4, "right", 142, 968, 142],
+    [5, "right", 240, 956, 240],
+  ]}
+/>
+
+#### <Mark n={1} /> Time [!toc] [#quick-1]
+
+Shows the current time.
+
+#### <Mark n={2} /> Date [!toc] [#quick-2]
+
+Shows the current date and day of the week.
+
+#### <Mark n={3} /> Settings button [!toc] [#quick-3]
+
+Opens Settings.
+
+#### <Mark n={4} /> Clear all [!toc] [#quick-4]
+
+Dismisses every notification in the list.
+
+<Env os="windows">
+  Notifications are also removed from the Windows notification centre.
+</Env>
+
+<Env os="linux" wm="wlroots x11">
+  Notifications are also removed from the desktop notification centre.
+</Env>
+
+<Env os="linux" wm="kde">
+  Notifications are also removed from the desktop notification centre (portal notifications are cleared from nyaw's list only).
+</Env>
+
+<Env os="linux" wm="gnome">
+  Standard GNOME notifications are cleared from nyaw's list only.
+</Env>
+
+#### <Mark n={5} /> Notifications [!toc] [#quick-5]
+
+Lists PC notifications newest first. Opening Quick settings marks them as read.
+
+- **Read details**: Point at a card to expand the body and reveal its action buttons.
+- **Open**: Press a card to open its app or link.
+- **Dismiss one**: Swipe a card left or right to remove it.
+
+### Now playing [#now-playing]
+
+Press the Now playing button while audio or video is playing or paused on your PC.
+
+<Shot
+  name="dashboard-now-playing"
+  alt="The Now playing screen with numbered parts"
+  width={1024}
+  height={768}
+  anchor="now-playing-"
+  marks={[
+    [1, "top", 104, 104, 52],
+    [2, "top", 926, 926, 52],
+    [3, "left", 280, 368, 280],
+    [4, "right", 545, 796, 545],
+    [5, "bottom", 512, 512, 628],
+  ]}
+/>
+
+#### <Mark n={1} /> Open app [!toc] [#now-playing-1]
+
+Shows the playing app's name and icon. Press it to mirror that app's window.
+
+<Env os="windows">
+  If no matching window exists, the button appears dimmed and cannot be pressed.
+</Env>
+
+<Env os="linux">
+  If no matching window can be mirrored, it brings the player to the front on your PC when supported (otherwise the button appears dimmed).
+</Env>
+
+#### <Mark n={2} /> Switch media [!toc] [#now-playing-2]
+
+Shown when multiple audio or video sessions are active. Press the left or right button to switch between them.
+
+#### <Mark n={3} /> Artwork and track details [!toc] [#now-playing-3]
+
+Shows the cover artwork, track title, and artist name.
+
+#### <Mark n={4} /> Seek bar [!toc] [#now-playing-4]
+
+Shows the current position and total length. Press along the bar to jump to that point when the player supports seeking.
+
+#### <Mark n={5} /> Playback controls [!toc] [#now-playing-5]
+
+From left to right: Previous, Play / Pause, and Next. Unsupported controls appear dimmed.
+
+### Launcher [#launcher]
+
+Press the Launcher button to search, launch, and mirror running windows or installed apps on your PC.
+
+<Shot
+  name="dashboard-launcher"
+  alt="The Launcher screen with numbered parts"
+  width={1024}
+  height={768}
+  anchor="launcher-"
+  marks={[
+    [1, "top", 200, 200, 52],
+    [2, "right", 126, 974, 126],
+    [3, "left", 198, 84, 198],
+    [4, "left", 425, 68, 425],
+  ]}
+/>
+
+#### <Mark n={1} /> Search field [!toc] [#launcher-1]
+
+Select the field to filter Running apps and All apps by name with the [virtual keyboard](/en/docs/features/keyboard). Press the clear button on the right to reset the query.
+
+#### <Mark n={2} /> Refresh list [!toc] [#launcher-2]
+
+Refreshes the list of running app windows.
+
+#### <Mark n={3} /> Running apps [!toc] [#launcher-3]
+
+Lists windows ready to mirror. Select a tile to show its window.
+
+#### <Mark n={4} /> All apps [!toc] [#launcher-4]
+
+Lists installed apps alphabetically, with a dot under apps already running. Select an app that is not running to launch and mirror it automatically.
+
+See [Screen and window mirroring](/en/docs/features/mirroring) for platform behaviour and limits.
+
+## Settings [#settings]
+
+### Switch styles
+
+Switch at any time during first-time setup or under **Settings → Display → Dashboard style**.
+
+<Shot
+  name="settings-display"
+  alt="Dashboard style selection under Settings → Display"
+  width={1024}
+  height={768}
+  rect={[350, 130, 644, 300, 16]}
+/>
+
+### Immersive style settings
+
+While the Immersive style is selected, the items below also appear under **Settings → Display**.
+
+<Shot
+  name="settings-display"
+  alt="Display settings with the Dashboard items numbered"
+  width={1024}
+  height={768}
+  anchor="setting-"
+  rect={[350, 466, 644, 178, 16]}
+  marks={[
+    [1, "right", 498, 982, 498],
+    [2, "right", 553, 982, 553],
+    [3, "right", 608, 982, 608],
+  ]}
+/>
+
+#### <Mark n={1} /> Dashboard distance [!toc] [#setting-1]
+
+Sets how far away the dashboard appears.
+
+#### <Mark n={2} /> Dashboard height [!toc] [#setting-2]
+
+Sets the vertical offset from the standard height.
+
+#### <Mark n={3} /> Background dimming [!toc] [#setting-3]
+
+Sets how dark the background veil becomes while the dashboard is open.

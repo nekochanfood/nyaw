@@ -5,6 +5,7 @@ const MOVED: Record<string, string> = {
   "/support": "/donate",
   "/features": "/about",
   "/docs/plugins": "/docs/plugins/overview",
+  "/docs/features/dashboard": "/docs/features/styles",
   "/docs/faq": "/docs/support",
   "/docs/troubleshooting": "/docs/support",
 };

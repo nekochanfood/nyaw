@@ -3,13 +3,14 @@
   "icon": "Sparkle",
   "pages": [
     "index",
-    "dashboard",
+    "styles",
     "mirroring",
     "panels",
     "wrist",
     "notifications",
     "keyboard",
     "pointer",
+    "focus-mode",
     "plugins"
   ]
 }

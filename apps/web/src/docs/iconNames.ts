@@ -20,6 +20,7 @@ export const DOC_ICON_NAMES = [
   "Layout",
   "Lifebuoy",
   "ListChecks",
+  "Lock",
   "Monitor",
   "MusicNotes",
   "Newspaper",

@@ -1,0 +1,60 @@
+---
+title: Focus mode
+description: Keep only the wrist clock visible, hide overlays and notifications, and block overlay input.
+icon: Lock
+env: [device]
+---
+
+Use focus mode when you do not want overlays or accidental input, such as while playing a VR game. Only the wrist clock stays visible while other panels and notifications hide.
+
+## Turn focus mode on and off
+
+<Env device="touch index vive steam-frame">
+  Hold the shortcut button <Mark n={1} /> on the left controller for 2 seconds to turn focus mode on or off.
+</Env>
+
+<Env device="hand">
+  Face your left palm towards you and hold your thumb and little finger together for 2 seconds to turn focus mode on or off.
+</Env>
+
+<Shot
+  name="controller-left"
+  alt="The left controller with the shortcut button numbered"
+  width={600}
+  height={634}
+  anchor="hold-"
+  bleed
+  marks={[[1, "right", 275, 345, 213]]}
+/>
+
+### <Mark n={1} /> Shortcut button [!toc] [#hold-1]
+
+<Env device="touch">
+  Hold the left **X** button for 2 seconds.
+</Env>
+
+<Env device="index">
+  Hold the left **A** button for 2 seconds.
+</Env>
+
+<Env device="vive">
+  Press and hold the left **trackpad** for 2 seconds.
+</Env>
+
+<Env device="steam-frame">
+  Hold **D-pad down** on the left controller for 2 seconds.
+</Env>
+
+<Env device="hand">
+  With hand tracking, face your left palm towards you and hold your thumb and little finger together for 2 seconds.
+</Env>
+
+{/* MEDIA-TODO video focus-toggle — Compare a double press with a hold. Show the circle filling until only the watch remains. */}
+
+## What is disabled while on
+
+- **Opening the dashboard or compose mode**: Double-pressing the shortcut does not open them.
+- **Showing and interacting with panels**: Open panels, [pinned](/en/docs/features/panels#nav-2) panels and the virtual keyboard hide, and clicking or grabbing stops. Mirroring keeps running in the background.
+- **Interacting with the wrist clock**: Only the watch face stays visible; switching to Now playing or moving and resizing the clock is disabled.
+- **Showing notifications**: Edge-of-view and wrist [notifications](/en/docs/features/notifications) stay hidden until focus mode is turned off.
+- **Lasers and gestures**: Lasers and non-panel gestures such as the QR code reader stop.

@@ -1,0 +1,60 @@
+---
+title: 專注模式
+description: 只保留手腕時鐘，隱藏疊加層與通知並暫停輸入操作。
+icon: Lock
+env: [device]
+---
+
+在遊玩 VR 遊戲等不想顯示疊加層或避免誤觸時使用專注模式。開啟後只會顯示手腕時鐘，其他面板與通知都會隱藏。
+
+## 開啟與關閉專注模式
+
+<Env device="touch index vive steam-frame">
+  長按左控制器上的快速鍵按鈕 <Mark n={1} /> 2 秒，開啟或關閉專注模式。
+</Env>
+
+<Env device="hand">
+  將左手掌心朝向自己，讓拇指與小指相觸維持 2 秒，開啟或關閉專注模式。
+</Env>
+
+<Shot
+  name="controller-left"
+  alt="標示快速鍵按鈕編號的左控制器"
+  width={600}
+  height={634}
+  anchor="hold-"
+  bleed
+  marks={[[1, "right", 275, 345, 213]]}
+/>
+
+### <Mark n={1} /> 快速鍵按鈕 [!toc] [#hold-1]
+
+<Env device="touch">
+  長按左側的 **X** 按鈕 2 秒。
+</Env>
+
+<Env device="index">
+  長按左側的 **A** 按鈕 2 秒。
+</Env>
+
+<Env device="vive">
+  按住左側的**觸控板** 2 秒。
+</Env>
+
+<Env device="steam-frame">
+  長按左控制器上的**十字鍵下鍵** 2 秒。
+</Env>
+
+<Env device="hand">
+  使用手部追蹤時，將左手掌心朝向自己，讓拇指與小指相觸維持 2 秒。
+</Env>
+
+{/* MEDIA-TODO video focus-toggle — 對比連按兩次與長按操作，展示圓圈逐漸填滿直到只剩手錶的過程。 */}
+
+## 開啟後無法進行的操作
+
+- **開啟儀表板或組合模式**：連按兩次快速鍵不會開啟。
+- **顯示與操作面板**：已開啟的面板、[釘選](/zh-Hant/docs/features/panels#nav-2)的面板與虛擬鍵盤都會隱藏，無法點擊或抓握。鏡像本身會在背景繼續。
+- **操作手腕時鐘**：只顯示錶盤，無法切換至「正在播放」，也無法移動或調整大小。
+- **顯示通知**：視野邊緣與手腕上的[通知](/zh-Hant/docs/features/notifications)不會顯示，關閉專注模式前保持暫存。
+- **使用雷射與手勢**：雷射以及 QR 碼掃描等手勢都會暫停。

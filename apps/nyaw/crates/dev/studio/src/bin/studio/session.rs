@@ -65,11 +65,51 @@ impl<'a> Session<'a> {
     }
 
     pub fn play(mut self) {
+        if let Some(sample) = self.script.shots[self.shot].update.clone() {
+            self.setup_update(sample);
+        }
         let shot = &self.script.shots[self.shot];
         for step in &shot.steps {
             self.step(step);
         }
         assert!(self.film.is_none(), "{}: record without stop", shot.name);
+    }
+
+    /// バージョン情報とアップデート詳細に表示するサンプルのリリースを差し込む。
+    fn setup_update(&self, sample: studio::script::SampleUpdate) {
+        let release = updater::Release {
+            build: u32::MAX,
+            version: sample.version.clone(),
+            title: sample.title.unwrap_or(sample.version),
+            notes: sample.notes,
+            prerelease: false,
+            published_at: None,
+            page: "https://github.com/nekochanfood/nyaw/releases".into(),
+            installer: updater::Installer {
+                name: "nyaw-setup.exe".into(),
+                url: "http://127.0.0.1:1/nyaw-setup.exe".into(),
+                sha256: String::new(),
+                size: 100,
+            },
+        };
+        let step = if sample.ready {
+            updater::Step::Ready(PathBuf::new())
+        } else {
+            updater::Step::Idle
+        };
+        let (tx, rx) = channel();
+        let _ = self.remote.send(Box::new(move |cx| {
+            cx.set_global(updater::Updater {
+                feed: Some(update::fake::feed("http://127.0.0.1:1")),
+                found: vec![release],
+                step,
+                checked: true,
+                ..Default::default()
+            });
+            cx.refresh_windows();
+            let _ = tx.send(());
+        }));
+        rx.recv_timeout(TIMEOUT).expect("nyaw is not responding");
     }
 
     fn step(&mut self, step: &'a Step) {

@@ -1720,7 +1720,7 @@ test("対象環境のスイッチャーで選んだ OS・WM・コントローラ
   // コントローラーを Valve Index へ切り替えて別ページへ移動しても、環境設定が保たれる
   await envBar.locator('[data-env-trigger="device"]').click();
   await page.getByRole("menuitemradio", { name: "Valve Index" }).click();
-  await gotoStill(page, "/en/docs/features/dashboard");
+  await gotoStill(page, "/en/docs/features/styles");
   await expect(page.locator("html")).toHaveAttribute("data-os", "linux");
   await expect(page.locator("html")).toHaveAttribute("data-device", "index");
   await expect(article(page).getByText(/Press the left A button twice/)).toBeVisible();

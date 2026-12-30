@@ -31,6 +31,8 @@ app = [
     "dep:setup",
     "dep:testing",
     "dep:ui",
+    "dep:update",
+    "dep:updater",
 ]
 
 [dependencies]
@@ -57,6 +59,9 @@ settings = { workspace = true, optional = true }
 setup = { workspace = true, optional = true }
 testing = { workspace = true, optional = true }
 ui = { workspace = true, optional = true }
+# バージョン情報とアップデート詳細の撮影で、サンプルのリリースを差し込む（update::fake）
+update = { workspace = true, optional = true, features = ["test-support"] }
+updater = { workspace = true, optional = true }
 
 [target.'cfg(windows)'.dependencies]
 # パネルを高い密度で描画する（描画の倍率を変えられるのは Windows の GPUI だけ）

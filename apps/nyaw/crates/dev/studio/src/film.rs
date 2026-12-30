@@ -8,7 +8,7 @@ use std::sync::Arc;
 use glam::Vec3;
 
 use crate::roles::Roles;
-use crate::script::{Picture, Script, View};
+use crate::script::{FlatCrop, Picture, Script, View};
 use crate::{Image, Panel, Panels};
 
 /// 代わりに写す画像の角の半径（m。パネルのピクセル数が分からないときだけ使う）と、影のぼかし（m）。
@@ -207,7 +207,7 @@ fn sample(image: &Image, u: f32, v: f32) -> [f32; 4] {
 pub struct Composer {
     size: (u32, u32),
     camera: Option<Camera>,
-    flat: BTreeMap<String, [u32; 6]>,
+    flat: BTreeMap<String, FlatCrop>,
     roles: Roles,
     panels: Vec<String>,
     replaced: BTreeMap<String, Image>,
@@ -295,9 +295,10 @@ impl Composer {
             let Some(role) = self.roles.of(panel) else {
                 continue;
             };
-            let Some(&[left, top, w, h, dx, dy]) = self.flat.get(role) else {
+            let Some(&crop) = self.flat.get(role) else {
                 continue;
             };
+            let (left, top, w, h, dx, dy, dw, dh) = crop.parts();
             let Some(image) = &panel.texture else {
                 continue;
             };
@@ -305,9 +306,21 @@ impl Composer {
                 w <= image.width.saturating_sub(left) && h <= image.height.saturating_sub(top),
                 "crop outside {role}"
             );
-            for y in 0..h {
-                for x in 0..w {
-                    let src = image.pixel(left + x, top + y);
+            let scaled = (dw != w || dh != h).then(|| {
+                let mut part = Image::new(w, h);
+                for y in 0..h {
+                    for x in 0..w {
+                        part.set_pixel(x, y, image.pixel(left + x, top + y));
+                    }
+                }
+                part.shrink(dw, dh)
+            });
+            for y in 0..dh {
+                for x in 0..dw {
+                    let src = match &scaled {
+                        Some(s) => s.pixel(x, y),
+                        None => image.pixel(left + x, top + y),
+                    };
                     let a = src[3] as f32 / 255.0 * panel.alpha;
                     let mut dst = out.pixel(dx + x, dy + y);
                     for i in 0..3 {
@@ -670,6 +683,24 @@ steps = [{ still = { out = "a.webp", size = [4, 4], flat = { screen = [1, 2, 2, 
         let frame = composer.draw(&Panels::from([(0, p)]));
         assert_eq!(at(&frame, (4, 4), 0, 3), [255, 127, 127, 255]);
         assert_eq!(at(&frame, (4, 4), 1, 3), [255; 4]);
+
+        let scaled = parse(r##"
+out_dir = "."
+looks = [{ theme = "light", lang = "en" }]
+[[shot]]
+name = "scaled"
+steps = [{ still = { out = "a.webp", size = [4, 4], flat = { screen = [0, 0, 4, 4, 1, 1, 2, 2] }, background = { light = "#000000" } } }]
+"##, Path::new(".")).unwrap();
+        let crate::script::Step::Still(picture) = &scaled.shots[0].steps[0] else {
+            panic!()
+        };
+        let composer = Composer::new(&scaled, picture, "light", |_| unreachable!()).unwrap();
+        let frame = composer.draw(&Panels::from([(
+            0,
+            panel(1.0, -1.0, Image::filled(4, 4, [200, 100, 50, 255])),
+        )]));
+        assert_eq!(at(&frame, (4, 4), 1, 1), [200, 100, 50, 255]);
+        assert_eq!(at(&frame, (4, 4), 0, 0), [0, 0, 0, 255]);
     }
 
     #[test]

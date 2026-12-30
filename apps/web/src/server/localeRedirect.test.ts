@@ -57,6 +57,8 @@ describe("localeRedirect", () => {
       ["/ja/features?ref=x", "/ja/about?ref=x"],
       ["/en/docs/plugins", "/en/docs/plugins/overview"],
       ["/ja/docs/plugins/", "/ja/docs/plugins/overview"],
+      ["/ja/docs/features/dashboard", "/ja/docs/features/styles"],
+      ["/en/docs/features/dashboard/", "/en/docs/features/styles"],
     ] as const) {
       expect(get(from)?.headers.get("location"), from).toBe(to);
     }

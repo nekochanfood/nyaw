@@ -17,6 +17,7 @@ import { Shot } from "@/docs/Shot";
 import { ShotCarousel } from "@/docs/ShotCarousel";
 import { Spec } from "@/docs/Spec";
 import { Step, Steps } from "@/docs/Steps";
+import { StylePreview } from "@/docs/StylePreview";
 
 /** 枠線のないカード。左上にアイコン、左下に題名と説明を置く */
 function Card({
@@ -72,6 +73,7 @@ export const mdxComponents = {
   Spec,
   Step,
   Steps,
+  StylePreview,
   Tab,
   Tabs,
   LicenseDiagram,

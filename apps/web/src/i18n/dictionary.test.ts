@@ -70,6 +70,7 @@ const settingsPaths = [
   ["settings.category.appearance", "settings.category.watch", "settings.watch.gaze_angle"],
   ["settings.category.appearance", "settings.category.watch", "settings.watch.hour_format"],
   ["settings.category.appearance", "settings.category.watch", "watch.all"],
+  ["settings.category.input", "settings.input.block_input"],
   ["settings.category.input", "settings.category.pointer"],
   ["settings.category.input", "settings.category.keyboard", "settings.category.keyboards"],
   ["settings.category.input", "settings.category.keyboard", "settings.category.keyboard_looks"],

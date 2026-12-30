@@ -1,0 +1,60 @@
+---
+title: 专注模式
+description: 仅保留手腕时钟，隐藏叠加层和通知并暂停输入操作。
+icon: Lock
+env: [device]
+---
+
+在玩 VR 游戏等不想显示叠加层或避免误操作时使用专注模式。开启后只显示手腕时钟，其他面板和通知都会隐藏。
+
+## 开启和关闭专注模式
+
+<Env device="touch index vive steam-frame">
+  长按左手控制器上的快捷键 <Mark n={1} /> 2 秒，开启或关闭专注模式。
+</Env>
+
+<Env device="hand">
+  将左手手掌朝向自己，拇指与小指保持相触 2 秒，开启或关闭专注模式。
+</Env>
+
+<Shot
+  name="controller-left"
+  alt="标有快捷键位置的左手控制器"
+  width={600}
+  height={634}
+  anchor="hold-"
+  bleed
+  marks={[[1, "right", 275, 345, 213]]}
+/>
+
+### <Mark n={1} /> 快捷键 [!toc] [#hold-1]
+
+<Env device="touch">
+  长按左手 **X** 按钮 2 秒。
+</Env>
+
+<Env device="index">
+  长按左手 **A** 按钮 2 秒。
+</Env>
+
+<Env device="vive">
+  按住左手**触控板** 2 秒。
+</Env>
+
+<Env device="steam-frame">
+  长按左手控制器上的**方向键向下** 2 秒。
+</Env>
+
+<Env device="hand">
+  使用手部追踪时，将左手手掌朝向自己，拇指与小指保持相触 2 秒。
+</Env>
+
+{/* MEDIA-TODO video focus-toggle — 对比连按两次与长按操作，展示圆圈逐渐填满直到只剩手表的过程。 */}
+
+## 开启后将无法进行的操作
+
+- **打开仪表板或组合模式**：连按两次快捷键不会打开。
+- **显示和操作面板**：已打开的面板、[钉住](/zh-Hans/docs/features/panels#nav-2)的面板和虚拟键盘都会隐藏，无法点击或抓取。屏幕镜像本身会在后台继续。
+- **操作手腕时钟**：只显示表盘，无法切换到“正在播放”，也无法移动或调整大小。
+- **显示通知**：视野边缘和手腕上的[通知](/zh-Hans/docs/features/notifications)不会显示，关闭专注模式前保持暂存。
+- **使用激光和手势**：激光以及二维码读取等手势都会停止。

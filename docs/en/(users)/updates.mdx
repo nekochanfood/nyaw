@@ -12,24 +12,38 @@ You can update nyaw from VR. nyaw checks GitHub Releases for a newer version and
 <Steps>
   <Step title="Open update settings">
     Go to **Settings → General → About** and select **Check for updates** in the top right. If an update is available, select the new version above **Current version** to read the release notes.
+
+    <Shot
+      name="settings-general"
+      alt="The About row in Settings → General"
+      width={1024}
+      height={768}
+      rect={[352, 227, 640, 62, 14]}
+    />
+
+    <Shot
+      name="settings-about"
+      alt="The About screen showing Check for updates, an available version, Update channel and automatic update settings"
+      width={1024}
+      height={768}
+    />
   </Step>
   <Step title="Download and apply">
     Downloads start automatically. The edge of the update button on the dashboard and in compose mode shows progress. After verifying the download with SHA-256, nyaw installs the update while you keep working. A short line spins around the button during installation.
 
     To check for updates only, turn off **Automatically download and install updates**. To update manually, select **Download** in the top right of the details screen, then **Install update**.
+
+    <Shot
+      name="settings-update"
+      alt="The release details screen showing the changelog and the Download button in the top right"
+      width={1024}
+      height={768}
+    />
   </Step>
   <Step title="Start the new version">
     Select **Restart now** in the notification. If you dismiss it, select the check mark on the dashboard or in compose mode to open the release notes, then select **Restart to update** in the top right. If you keep working, the next launch uses the new version.
   </Step>
 </Steps>
-
-<Shot
-  name="settings-general"
-  alt="The About row in Settings → General"
-  width={1024}
-  height={768}
-  rect={[352, 227, 640, 62, 14]}
-/>
 
 ### Update channel
 

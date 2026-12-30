@@ -1,0 +1,385 @@
+---
+title: 沉浸式与紧凑样式
+description: 了解在面前显示仪表板的沉浸式样式与在手腕时钟周围排列按钮的紧凑样式的用法、各画面操作及切换方式。
+icon: Layout
+env: [os, wm, device]
+---
+
+启动应用、控制播放、更改设置以及[镜像屏幕和窗口](/zh-Hans/docs/features/mirroring)时，可在沉浸式与紧凑两种样式之间选择。
+
+## 打开和关闭
+
+<Env device="touch index vive steam-frame">
+  按左手控制器上的快捷键 <Mark n={1} /> 两次，打开或关闭。
+</Env>
+
+<Env device="hand">
+  将左手手掌朝向自己，拇指与小指相触两次，打开或关闭。
+</Env>
+
+<Shot
+  name="controller-left"
+  alt="标有快捷键位置的左手控制器"
+  width={600}
+  height={634}
+  anchor="toggle-"
+  bleed
+  marks={[[1, "right", 275, 345, 213]]}
+/>
+
+### <Mark n={1} /> 快捷键 [!toc] [#toggle-1]
+
+<Env device="touch">
+  快速连续按左手 **X** 按钮两次。
+</Env>
+
+<Env device="index">
+  快速连续按左手 **A** 按钮两次。
+</Env>
+
+<Env device="vive">
+  快速连续点击左手**触控板**两次。
+</Env>
+
+<Env device="steam-frame">
+  快速连续按左手控制器上的**方向键向下**两次。
+</Env>
+
+<Env device="hand">
+  使用手部追踪时，将左手手掌朝向自己，拇指与小指相触两次。
+</Env>
+
+关闭时，拆下的[面板](/zh-Hans/docs/features/panels)会隐藏，但屏幕镜像仍会继续。通过[钉住面板](/zh-Hans/docs/features/panels#nav-2)使其保持显示。
+
+需要隐藏叠加层并防止误操作时，使用[专注模式](/zh-Hans/docs/features/focus-mode)。
+
+## 沉浸式样式 [#immersive-style]
+
+<StylePreview style="immersive" alt="沉浸式样式在横向工具栏上方开关画面的动画" />
+
+默认样式会在面前显示仪表板，并将画面显示在工具栏上方。打开期间会调暗背景并屏蔽游戏输入。
+
+将指针指向空白处并扣动扳机也可关闭。抓住工具栏可像移动其他[面板](/zh-Hans/docs/features/panels)一样移动它。
+
+### 仪表板
+
+按按钮可在工具栏上方显示对应画面，再按一次同一按钮将其关闭。
+
+<Shot
+  name="dashboard-bar"
+  alt="带编号按钮的仪表板工具栏"
+  width={436}
+  height={118}
+  anchor="bar-"
+  marks={[
+    [1, "top", 59, 59, 34],
+    [2, "top", 146, 146, 34],
+    [3, "top", 233, 233, 34],
+    [4, "top", 297, 297, 34],
+    [5, "top", 377, 377, 34],
+  ]}
+/>
+
+#### <Mark n={1} /> 菜单 [!toc] [#bar-1]
+
+打开[菜单](#menu)，其中包含设置和退出 nyaw 的快捷入口。
+
+#### <Mark n={2} /> 快速设置 [!toc] [#bar-2]
+
+显示当前时间并打开[快速设置](#quick-settings)。有未读通知等待查看时，时间旁会显示铃铛图标和数量。
+
+#### <Mark n={3} /> 正在播放 [!toc] [#bar-3]
+
+PC 上播放或暂停音频、视频时显示。按此按钮打开[正在播放](#now-playing)。
+
+#### <Mark n={4} /> 启动器 [!toc] [#bar-4]
+
+打开[应用启动器](#launcher)。有新版本可用时，其右侧还会显示**有可用更新**按钮。
+
+#### <Mark n={5} /> 显示器和窗口按钮 [!toc] [#bar-5]
+
+最多列出 10 个已连接的显示器和已镜像的窗口（超出部分归入右端的 `…` 中）。
+
+按按钮在工具栏上方显示对应画面，再按一次即可收起而不停止镜像。
+
+<Env os="windows">
+  在 nyaw 启动前就已打开的窗口，在启动器的**正在运行的应用**中选中后即会加入工具栏。
+</Env>
+
+## 紧凑样式 [#compact-style]
+
+<StylePreview style="compact" alt="紧凑样式在手腕时钟周围开关按钮的动画" />
+
+不在面前显示工具栏，而是在手腕时钟周围排列按钮（**组合模式**）。不会调暗背景，仅打开时也不会屏蔽游戏输入。
+
+### 组合模式
+
+按按钮会在面前作为独立[面板](/zh-Hans/docs/features/panels)打开对应画面，再按一次同一按钮将其关闭。
+
+<Shot
+  name="compose-mode"
+  alt="带编号区域的组合模式"
+  width={496}
+  height={496}
+  anchor="compose-"
+  marks={[
+    [1, "top", 217, 217, 38],
+    [2, "top", 279, 279, 38],
+    [3, "left", 248, 108, 248],
+    [4, "bottom", 187, 187, 450],
+    [5, "bottom", 248, 248, 460],
+    [6, "bottom", 309, 309, 450],
+  ]}
+/>
+
+#### <Mark n={1} /> 启动器 [!toc] [#compose-1]
+
+打开[应用启动器](#launcher)。
+
+#### <Mark n={2} /> 显示器和窗口按钮 [!toc] [#compose-2]
+
+上方列出已连接的显示器和已镜像的窗口，超出部分归入右端的 `…` 中。按按钮显示对应画面，再按一次将其关闭。
+
+<Env os="windows">
+  在 nyaw 启动前就已打开的窗口，在启动器的**正在运行的应用**中选中后即会加入此处。
+</Env>
+
+#### <Mark n={3} /> 手腕时钟 [!toc] [#compose-3]
+
+平时显示[手腕时钟](/zh-Hans/docs/features/wrist)。按下[菜单](#menu)或 `…` 后，表盘会切换为可滚动列表，选择项目或按底部的**返回**即可回到表盘。
+
+看向手表时，上方按钮的上面会显示未读[通知](/zh-Hans/docs/features/notifications)。
+
+#### <Mark n={4} /> 菜单 [!toc] [#compose-4]
+
+在表盘上显示[菜单](#menu)列表，其中包含设置和退出 nyaw 的快捷入口。
+
+#### <Mark n={5} /> 快速设置 [!toc] [#compose-5]
+
+打开[快速设置](#quick-settings)。
+
+#### <Mark n={6} /> 正在播放 [!toc] [#compose-6]
+
+PC 上播放或暂停音频、视频时显示。按此按钮打开[正在播放](#now-playing)。
+
+有插件、二维码读取器或更新时，按钮也会排列在下方，放不下的部分归入右端的 `…` 中。
+
+{/* MEDIA-TODO video compose-list — 在组合模式中按下菜单按钮，滚动表盘上的列表并选择项目。 */}
+
+## 各画面
+
+无论选择哪种样式，从按钮打开的画面操作方式都相同。
+
+### 菜单 [#menu]
+
+在沉浸式样式中从工具栏左端打开，在紧凑样式中则作为列表显示在表盘上。点击外部或再次按下菜单按钮关闭。
+
+<Shot
+  name="dashboard-menu"
+  alt="带编号项目的仪表板菜单"
+  width={320}
+  height={152}
+  anchor="menu-"
+  marks={[
+    [1, "right", 52, 282, 52],
+    [2, "right", 100, 282, 100],
+  ]}
+/>
+
+#### <Mark n={1} /> 设置 [!toc] [#menu-1]
+
+打开设置画面。
+
+#### <Mark n={2} /> 退出 nyaw [!toc] [#menu-2]
+
+显示确认对话框，确认后退出 nyaw 并关闭所有已镜像的屏幕和窗口。
+
+<Env os="linux">
+  在 nyaw 内置合成器中启动的所有应用会先关闭。
+</Env>
+
+### 快速设置 [#quick-settings]
+
+按时钟或铃铛按钮可查看时间和日期、打开设置，以及管理来自 PC 的[通知](/zh-Hans/docs/features/notifications)。
+
+<Shot
+  name="dashboard-quick-settings"
+  alt="带编号区域的快速设置画面"
+  width={1024}
+  height={768}
+  anchor="quick-"
+  marks={[
+    [1, "top", 115, 115, 44],
+    [2, "top", 255, 255, 68],
+    [3, "right", 74, 974, 74],
+    [4, "right", 142, 968, 142],
+    [5, "right", 240, 956, 240],
+  ]}
+/>
+
+#### <Mark n={1} /> 时间 [!toc] [#quick-1]
+
+显示当前时间。
+
+#### <Mark n={2} /> 日期 [!toc] [#quick-2]
+
+显示当前日期和星期。
+
+#### <Mark n={3} /> 设置按钮 [!toc] [#quick-3]
+
+打开设置画面。
+
+#### <Mark n={4} /> 全部清除 [!toc] [#quick-4]
+
+清除列表中的所有通知。
+
+<Env os="windows">
+  通知也会同时从 Windows 通知中心删除。
+</Env>
+
+<Env os="linux" wm="wlroots x11">
+  通知也会同时从桌面通知中心删除。
+</Env>
+
+<Env os="linux" wm="kde">
+  通知也会同时从桌面通知中心删除（门户通知仅从 nyaw 的列表中清除）。
+</Env>
+
+<Env os="linux" wm="gnome">
+  标准 GNOME 通知仅从 nyaw 的列表中清除。
+</Env>
+
+#### <Mark n={5} /> 通知列表 [!toc] [#quick-5]
+
+按最新优先的顺序列出 PC 通知。打开快速设置查看通知会将其标记为已读。
+
+- **查看详情**：将指针指向卡片可展开正文并显示操作按钮。
+- **打开**：按卡片可打开对应的应用或链接。
+- **逐条删除**：向左或向右滑动卡片将其移除。
+
+### 正在播放 [#now-playing]
+
+PC 上播放或暂停音频、视频时，按正在播放按钮打开。
+
+<Shot
+  name="dashboard-now-playing"
+  alt="带编号区域的正在播放画面"
+  width={1024}
+  height={768}
+  anchor="now-playing-"
+  marks={[
+    [1, "top", 104, 104, 52],
+    [2, "top", 926, 926, 52],
+    [3, "left", 280, 368, 280],
+    [4, "right", 545, 796, 545],
+    [5, "bottom", 512, 512, 628],
+  ]}
+/>
+
+#### <Mark n={1} /> 打开应用 [!toc] [#now-playing-1]
+
+显示正在播放的应用名称和图标。按下后镜像该应用的窗口。
+
+<Env os="windows">
+  若没有匹配的窗口，按钮会变暗且无法按下。
+</Env>
+
+<Env os="linux">
+  若没有可镜像的匹配窗口，在支持的情况下会将播放器切换到 PC 前台（不支持时按钮会变暗）。
+</Env>
+
+#### <Mark n={2} /> 切换媒体 [!toc] [#now-playing-2]
+
+存在多个活动音频或视频会话时显示。按左右按钮在其间切换。
+
+#### <Mark n={3} /> 封面与曲目信息 [!toc] [#now-playing-3]
+
+显示封面图片、曲目标题和艺术家名称。
+
+#### <Mark n={4} /> 进度条 [!toc] [#now-playing-4]
+
+显示当前播放位置和总时长。播放器支持跳转时，按进度条上的位置即可跳转。
+
+#### <Mark n={5} /> 播放控制 [!toc] [#now-playing-5]
+
+从左到右依次为上一曲、播放 / 暂停和下一曲。不支持的控制项会变暗显示。
+
+### 启动器 [#launcher]
+
+按启动器按钮搜索、启动并镜像 PC 上正在运行的窗口或已安装的应用。
+
+<Shot
+  name="dashboard-launcher"
+  alt="带编号区域的启动器画面"
+  width={1024}
+  height={768}
+  anchor="launcher-"
+  marks={[
+    [1, "top", 200, 200, 52],
+    [2, "right", 126, 974, 126],
+    [3, "left", 198, 84, 198],
+    [4, "left", 425, 68, 425],
+  ]}
+/>
+
+#### <Mark n={1} /> 搜索框 [!toc] [#launcher-1]
+
+选中搜索框后，使用[虚拟键盘](/zh-Hans/docs/features/keyboard)按名称筛选“正在运行的应用”和“全部应用”。按右侧的清除按钮重置搜索内容。
+
+#### <Mark n={2} /> 刷新列表 [!toc] [#launcher-2]
+
+刷新正在运行的应用窗口列表。
+
+#### <Mark n={3} /> 正在运行的应用 [!toc] [#launcher-3]
+
+列出可镜像的窗口。选择磁贴显示该窗口。
+
+#### <Mark n={4} /> 全部应用 [!toc] [#launcher-4]
+
+按字母顺序列出已安装的应用，已在运行的应用下方带有一个圆点。选择未运行的应用会自动启动并镜像它。
+
+各平台的行为和限制请参阅[屏幕与窗口镜像](/zh-Hans/docs/features/mirroring)。
+
+## 设置 [#settings]
+
+### 切换样式
+
+在初始设置期间，或打开 **设置 → 显示 → 仪表板样式** 随时切换。
+
+<Shot
+  name="settings-display"
+  alt="“设置”>“显示”中的仪表板样式选择"
+  width={1024}
+  height={768}
+  rect={[350, 130, 644, 300, 16]}
+/>
+
+### 沉浸式样式设置
+
+选中沉浸式样式时，**设置 → 显示** 下方还可调整以下项目。
+
+<Shot
+  name="settings-display"
+  alt="显示了带编号仪表板项目的显示设置"
+  width={1024}
+  height={768}
+  anchor="setting-"
+  rect={[350, 466, 644, 178, 16]}
+  marks={[
+    [1, "right", 498, 982, 498],
+    [2, "right", 553, 982, 553],
+    [3, "right", 608, 982, 608],
+  ]}
+/>
+
+#### <Mark n={1} /> 仪表板距离 [!toc] [#setting-1]
+
+设置仪表板显示的距离。
+
+#### <Mark n={2} /> 仪表板高度 [!toc] [#setting-2]
+
+设置相对标准高度的垂直偏移量。
+
+#### <Mark n={3} /> 背景暗度 [!toc] [#setting-3]
+
+设置仪表板打开时背景遮罩的暗度。

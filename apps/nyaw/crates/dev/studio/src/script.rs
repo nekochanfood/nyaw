@@ -100,7 +100,24 @@ pub struct Shot {
     /// 撮影に使うサンプルのプラグイン（シナリオのディレクトリーからの相対パス）
     #[serde(default)]
     pub plugins: Vec<SamplePlugin>,
+    /// バージョン情報とアップデート詳細に表示するサンプルのリリース（省略すると更新非対応）
+    #[serde(default)]
+    pub update: Option<SampleUpdate>,
     pub steps: Vec<Step>,
+}
+
+/// バージョン情報とアップデート詳細に表示するサンプルのリリース。
+#[derive(Deserialize, Clone, Debug, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct SampleUpdate {
+    pub version: String,
+    #[serde(default)]
+    pub title: Option<String>,
+    #[serde(default)]
+    pub notes: String,
+    /// インストール済みで再起動待ちの状態にするか（省略すると未ダウンロード）
+    #[serde(default)]
+    pub ready: bool,
 }
 
 /// 撮影に使うサンプルのプラグイン。
@@ -377,9 +394,9 @@ pub struct Picture {
     pub size: [u32; 2],
     /// 目（原点）から見る範囲。`[views]` の名前か、その場で書いた見え方
     pub view: Option<ViewRef>,
-    /// 正面から等倍で写す範囲。役割ごとに [左, 上, 幅, 高さ, 貼る左, 貼る上]（px）
+    /// 正面から写す範囲。役割ごとに `[左, 上, 幅, 高さ, 貼る左, 貼る上]`（px。末尾に `[貼る幅, 貼る高さ]` を足すと縮小）
     #[serde(default)]
-    pub flat: BTreeMap<String, [u32; 6]>,
+    pub flat: BTreeMap<String, FlatCrop>,
     /// 写すパネルの役割
     #[serde(default)]
     pub panels: Vec<String>,
@@ -393,6 +410,24 @@ pub struct Picture {
 impl Picture {
     pub fn fps(&self) -> u32 {
         self.fps.unwrap_or(30)
+    }
+}
+
+/// `flat` で1枚のパネルを切り抜いて貼る範囲。6要素なら等倍、8要素なら末尾の2つへ縮小して貼る。
+#[derive(Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(untagged)]
+pub enum FlatCrop {
+    Exact([u32; 6]),
+    Scaled([u32; 8]),
+}
+
+impl FlatCrop {
+    /// `(左, 上, 幅, 高さ, 貼る左, 貼る上, 貼る幅, 貼る高さ)` を返す。
+    pub fn parts(self) -> (u32, u32, u32, u32, u32, u32, u32, u32) {
+        match self {
+            Self::Exact([l, t, w, h, dx, dy]) => (l, t, w, h, dx, dy, w, h),
+            Self::Scaled([l, t, w, h, dx, dy, dw, dh]) => (l, t, w, h, dx, dy, dw, dh),
+        }
     }
 }
 
@@ -639,11 +674,14 @@ impl Script {
         {
             e("flat cannot be combined with view, panels or replace".into());
         }
-        for (name, &[_, _, w, h, x, y]) in &picture.flat {
+        for (name, crop) in &picture.flat {
+            let (_, _, w, h, x, y, dw, dh) = crop.parts();
             if w == 0
                 || h == 0
-                || w > picture.size[0].saturating_sub(x)
-                || h > picture.size[1].saturating_sub(y)
+                || dw == 0
+                || dh == 0
+                || dw > picture.size[0].saturating_sub(x)
+                || dh > picture.size[1].saturating_sub(y)
             {
                 e(format!("invalid flat bounds for {name}"));
             }
@@ -1299,6 +1337,28 @@ steps = [{{ open_plugin = "com.example.a" }}]
         assert!(!s.shots[0].plugins[0].dev);
         assert!(s.shots[0].plugins[1].dev);
         assert_eq!(s.shots[0].steps, [Step::OpenPlugin("com.example.a".into())]);
+
+        let updated = parse(
+            &format!(
+                r#"{HEAD}
+[[shot]]
+name = "update"
+update = {{ version = "2026.5.0", notes = "Changes\n- One", ready = true }}
+steps = []
+"#
+            ),
+            &dir,
+        )
+        .unwrap();
+        assert_eq!(
+            updated.shots[0].update,
+            Some(SampleUpdate {
+                version: "2026.5.0".into(),
+                title: None,
+                notes: "Changes\n- One".into(),
+                ready: true,
+            })
+        );
 
         let err = parse(
             &format!(

@@ -118,7 +118,7 @@ function MarkRing({ ring: [cx, cy, r] }: { ring: Ring }) {
 }
 
 /** SVG の角丸矩形: 画像の1か所を囲んで強調する */
-function MarkRect({ rect: [x, y, w, h, rx = 0] }: { rect: Rect }) {
+function MarkRect({ rect: [x, y, w, h, rx = 0], r }: { rect: Rect; r: number }) {
   return (
     <rect
       x={x}
@@ -128,7 +128,7 @@ function MarkRect({ rect: [x, y, w, h, rx = 0] }: { rect: Rect }) {
       rx={rx}
       fill="none"
       stroke={MARK_FILL}
-      strokeWidth={Math.min(w, h) * 0.06}
+      strokeWidth={Math.min(Math.min(w, h) * 0.06, r * 0.22)}
     />
   );
 }
@@ -186,7 +186,7 @@ export function MarkLayer({
       {(ring || rect) && (
         <g aria-hidden>
           {ring && <MarkRing ring={ring} />}
-          {rect && <MarkRect rect={rect} />}
+          {rect && <MarkRect rect={rect} r={radius} />}
         </g>
       )}
       {marks?.map((mark) => {

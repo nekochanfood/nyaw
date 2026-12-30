@@ -6784,6 +6784,8 @@ dependencies = [
  "testing",
  "toml 1.2.0+spec-1.1.0",
  "ui",
+ "update",
+ "updater",
 ]
 
 [[package]]
