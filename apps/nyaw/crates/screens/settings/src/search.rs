@@ -519,8 +519,26 @@ impl Settings {
 
     /// サイドバーの見出し。検索画面の広がり `t` に合わせて、タイトルが戻るボタンに、検索ボタンが検索欄に替わる。
     pub(crate) fn search_heading(&self, theme: &Theme, t: f32, cx: &mut Context<Self>) -> Div {
-        let title = crate::heading(i18n::t(cx, "settings.title"), None);
-        if t == 0.0 {
+        let (old, new) = alphas(t);
+        let smooth = |x: f32| {
+            let x = x.clamp(0.0, 1.0);
+            x * x * (3.0 - 2.0 * x)
+        };
+        let open_alpha = 1.0 - smooth(t / 0.5);
+        let field_alpha = smooth((t - 0.15) / 0.55);
+        let button = components::BUTTON_HEIGHT;
+        let from = SIDEBAR_PX - 2.0 * spacing::MD - button;
+        let left = from + (button + spacing::MD - from) * t;
+        let title = (old > 0.0).then(|| {
+            crate::heading(i18n::t(cx, "settings.title"), None)
+                .absolute()
+                .left_0()
+                .top_0()
+                .w(px(from))
+                .opacity(old)
+        });
+        // 開くボタンは最初の位置から動かさず、検索欄が現れる前に滑らかにフェードさせる。
+        let open = (open_alpha > 0.0).then(|| {
             let open = components::icon_button(
                 theme,
                 "settings-search",
@@ -528,71 +546,79 @@ impl Settings {
                 i18n::t(cx, "settings.search.open"),
                 Variant::Ghost,
             )
+            .surface(theme, theme.surfaces.search)
             .on_click(cx.listener(|this, _, window, cx| this.open_search(window, cx)));
-            return title.child(open);
-        }
-        let back = components::icon_button(
-            theme,
-            "settings-search-back",
-            &icons::CARET_LEFT,
-            i18n::t(cx, "common.back"),
-            Variant::Ghost,
-        )
-        .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx)));
-        // 検索欄はカードの外（サイドバーの上）に置くので、背景と区別できるカードの色で塗る。
-        let on_background = Theme {
-            control: theme.card,
-            ..*theme
-        };
-        let field = keyboards::text_field(
-            "settings-search-field",
-            Some(&icons::MAGNIFYING_GLASS),
-            &self.search.query,
-            i18n::t(cx, "settings.search.hint"),
-            self.search.focus.get_or_init(|| cx.focus_handle()),
-            &on_background,
-            |s| {
-                s.search.scroll = ScrollHandle::new();
-                &mut s.search.query
-            },
-            cx,
-        );
-        let clear = (!self.search.query.is_empty()).then(|| {
-            components::icon_button(
+            div()
+                .absolute()
+                .left(px(from))
+                .top_0()
+                .opacity(open_alpha)
+                .child(open)
+        });
+        let back = (new > 0.0).then(|| {
+            let back = components::icon_button(
                 theme,
-                "settings-search-clear",
-                &icons::X,
-                i18n::t(cx, "dashboard.clear_search"),
+                "settings-search-back",
+                &icons::CARET_LEFT,
+                i18n::t(cx, "common.back"),
                 Variant::Ghost,
             )
-            .absolute()
-            .top_0()
-            .right_0()
-            .on_click(cx.listener(|this, _, _, cx| {
-                this.search.query.clear();
-                cx.notify();
-            }))
+            .secondary(theme)
+            .on_click(cx.listener(|this, _, window, cx| this.close_search(window, cx)));
+            div().absolute().left_0().top_0().opacity(new).child(back)
         });
         // 検索欄の左端は、検索ボタンのあった所から戻るボタンの右まで動く。右端は、広がるサイドバーの右端に付いていく。
-        let (old, new) = alphas(t);
-        let button = components::BUTTON_HEIGHT;
-        let from = SIDEBAR_PX - 2.0 * spacing::MD - button;
-        let left = from + (button + spacing::MD - from) * t;
+        let field = (field_alpha > 0.0).then(|| {
+            // 検索欄はカードの外（サイドバーの上）に置くので、背景と区別できるカードの色で塗る。
+            let on_background = Theme {
+                control: theme.card,
+                ..*theme
+            };
+            let field = keyboards::text_field(
+                "settings-search-field",
+                Some(&icons::MAGNIFYING_GLASS),
+                &self.search.query,
+                i18n::t(cx, "settings.search.hint"),
+                self.search.focus.get_or_init(|| cx.focus_handle()),
+                &on_background,
+                |s| {
+                    s.search.scroll = ScrollHandle::new();
+                    &mut s.search.query
+                },
+                cx,
+            );
+            let clear = (!self.search.query.is_empty()).then(|| {
+                components::field_clear_button(
+                    theme,
+                    "settings-search-clear",
+                    i18n::t(cx, "dashboard.clear_search"),
+                )
+                .absolute()
+                .top_0()
+                .right_0()
+                .on_click(cx.listener(|this, _, _, cx| {
+                    this.search.query.clear();
+                    cx.notify();
+                }))
+            });
+            div()
+                .absolute()
+                .left(px(left))
+                .right_0()
+                .opacity(field_alpha)
+                .when(t < 1.0, |d| d.overflow_hidden())
+                .text_size(px(font_size::MD))
+                .child(field)
+                .children(clear)
+        });
         div()
             .relative()
+            .w_full()
             .h(px(button))
-            .child(title.absolute().w(px(from)).opacity(old))
-            .child(div().absolute().opacity(new).child(back))
-            .child(
-                div()
-                    .absolute()
-                    .left(px(left))
-                    .right_0()
-                    .overflow_hidden()
-                    .text_size(px(font_size::MD))
-                    .child(field)
-                    .children(clear),
-            )
+            .children(title)
+            .children(back)
+            .children(field)
+            .children(open)
     }
 
     /// 検索結果（見出しの下）。
@@ -778,6 +804,38 @@ mod tests {
         click(cx, "settings-search-back");
         assert_eq!(cx.debug_bounds("settings-content").unwrap(), body);
         assert_eq!(cx.debug_bounds("settings-sidebar-area").unwrap(), sidebar);
+    }
+
+    /// 検索ボタンを押した直後の途中フレームで、ボタンが別の場所に跳ばず、検索欄が滑らかに広がる。
+    #[gpui::test]
+    fn the_search_button_stays_in_place_while_the_field_expands(cx: &mut TestAppContext) {
+        let (_, cx) = open(cx);
+        let open_rest = cx.debug_bounds("settings-search").unwrap();
+        let at = open_rest.center();
+        cx.simulate_click(at, Modifiers::none());
+        cx.run_until_parked();
+        let mut previous_field_width = None;
+        for _ in 0..30 {
+            drive::advance(std::time::Duration::from_millis(5));
+            cx.update(|window, _| window.refresh());
+            cx.run_until_parked();
+            if let Some(open) = cx.debug_bounds("settings-search") {
+                assert_eq!(open.origin, open_rest.origin, "search button jumped");
+            }
+            if let Some(field) = cx.debug_bounds("settings-search-field") {
+                assert!(
+                    field.left() <= open_rest.left() + px(0.5),
+                    "field jumped right: {field:?}"
+                );
+                if let Some(w) = previous_field_width {
+                    assert!(field.size.width >= w, "field shrank mid-transition");
+                }
+                previous_field_width = Some(field.size.width);
+            }
+        }
+        settle(cx);
+        assert!(cx.debug_bounds("settings-search").is_none());
+        assert!(cx.debug_bounds("settings-search-field").is_some());
     }
 
     /// どの項目も、開いた画面に行がある（詳細画面への行は、その画面が開く）。更新の設定は、更新できるビルドにだけある。

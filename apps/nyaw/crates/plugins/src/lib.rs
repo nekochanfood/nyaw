@@ -2397,6 +2397,7 @@ pub struct ThemeInfo {
     pub key: String,
     pub plugin: String,
     pub scheme: design::Scheme,
+    effects: theme::Effects,
 }
 
 /// 読み込めたプラグインのテーマ（プラグインの並び順、ID の順）。テーマはファイルだけで決まるので、読み込んだ後に
@@ -2417,6 +2418,7 @@ pub fn themes(cx: &App) -> Vec<ThemeInfo> {
                 key: key.clone(),
                 plugin: plugin.clone(),
                 scheme: t.scheme,
+                effects: t.effects.clone(),
             })
         })
         .collect()
@@ -2441,12 +2443,25 @@ impl Global for FollowingTheme {}
 /// 組み込みのテーマで描く（選んだテーマは設定に残す）。
 fn sync_theme(cx: &mut App) {
     let chosen = preferences::get(cx).theme;
+    let mut effects = theme::Effects::default();
     let scheme = ui::prefs::built_in(chosen)
         .or_else(|| {
             let mut themes = themes(cx).into_iter();
-            themes.find(|t| t.name == chosen.key()).map(|t| t.scheme)
+            themes.find(|t| t.name == chosen.key()).map(|t| {
+                effects = t.effects;
+                t.scheme
+            })
         })
         .unwrap_or_else(|| design::Scheme::of(design::Scheme::current(cx).mode));
+    if cx.try_global::<theme::Effects>() != Some(&effects) {
+        design::animation::set_curves(&effects.curves, &effects.tooltip_frames);
+        #[cfg(windows)]
+        gpui_renderer_d3d11::Material::select(effects.shader.clone());
+        #[cfg(target_os = "linux")]
+        gpui_renderer_wgpu::Material::select(effects.shader.clone());
+        cx.set_global(effects);
+        cx.refresh_windows();
+    }
     scheme.set(cx);
 }
 

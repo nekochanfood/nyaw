@@ -20,7 +20,7 @@ use std::{rc::Rc, time::Instant};
 use gpui::{
     AnyElement, App, Bounds, DispatchPhase, ElementId, IntoElement, MouseButton, MouseDownEvent,
     MouseExitEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point, RenderOnce, ScrollDelta,
-    ScrollEvent, TouchPhase, Window, canvas, div, prelude::*, px, rgba,
+    ScrollEvent, TouchPhase, Window, canvas, div, prelude::*, px,
 };
 
 use super::keep_drawing;
@@ -117,6 +117,7 @@ pub struct Navigation<P: Clone + PartialEq + 'static> {
     render: Render<P>,
     on_back: OnBack,
     /// 画面の地（上の画面が下の画面を隠す）。
+    surface: crate::Surface,
     background: u32,
     /// 表示枠の右の角丸（px）。親の角丸に合わせる。
     right_radius: f32,
@@ -177,6 +178,11 @@ pub fn navigation<P: Clone + PartialEq + 'static>(
         stack: stack.to_vec(),
         render: Rc::new(render),
         on_back: Rc::new(on_back),
+        surface: crate::Surface {
+            material: theme.surfaces.panel.material,
+            accent: theme.surfaces.panel.accent,
+            ..Default::default()
+        },
         background: theme.background,
         right_radius: 0.0,
         fade_shift: None,
@@ -192,6 +198,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
             stack,
             render,
             on_back,
+            surface,
             background,
             right_radius,
             fade_shift,
@@ -507,7 +514,8 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                 .bottom_0()
                 .w_full()
                 .left(px(x))
-                .bg(rgba(background))
+                .rounded_r(px(right_radius))
+                .when(background != 0, |d| surface.apply(d, background, 0.0))
                 .child(content);
             if alpha < 1.0 {
                 d = d.opacity(alpha);

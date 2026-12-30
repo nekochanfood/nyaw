@@ -57,7 +57,10 @@ fn draw(d: f32, _: &mut Window, cx: &mut App) -> AnyElement {
     let k = d / BASE;
     let art = art(&m, cx);
     // 背景が常に暗いため、画面のテーマによらずダークの色を使う。
-    let theme = Theme::DARK;
+    let theme = Theme {
+        surfaces: Theme::current(cx).for_bar().surfaces,
+        ..Theme::DARK
+    };
     let contrast = theme.opposite();
     let white = 0xffffffff;
     let played = (m.duration)

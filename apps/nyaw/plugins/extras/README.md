@@ -6,7 +6,7 @@ nyaw の配布物に同梱するプラグインを置くフォルダー。ビル
 | フォルダー | ID | 内容 |
 |---|---|---|
 | `watch` | `net.chanfoo.nyaw.extras.watch` | 腕時計の文字盤 10 個（既定のクロノメーターを含む）。デザインの規則は `crates/screens/wrist` の `AGENT.md` |
-| `theme` | `net.chanfoo.nyaw.extras.theme` | 色のテーマ 30 個（Catppuccin、Rosé Pine、Kanagawa、Nord、Pink Glaze、Ayu） |
+| `theme` | `net.chanfoo.nyaw.extras.theme` | テーマ 31 個（Prism Glass、Catppuccin、Rosé Pine、Kanagawa、Nord、Pink Glaze、Ayu） |
 
 再生中の画面は nyaw の機能（`crates/screens/dashboard` の `now_playing.rs`）に戻した。`nyaw.media` で同じものを作る例は
 [`../examples/now-playing`](../examples/now-playing) にある。

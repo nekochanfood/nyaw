@@ -15,9 +15,10 @@ gpui.workspace = true
 i18n.workspace = true
 kernel.workspace = true
 logger.workspace = true
+mlua = { version = "0.12", features = ["luau", "serde"] }
+naga = { version = "31.0.1", features = ["glsl-in", "wgsl-out", "hlsl-out"] }
 net.workspace = true
 preferences.workspace = true
-mlua = { version = "0.12", features = ["luau", "serde"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 # nyaw.hash.sha256（obs-websocket の認証などに使う）
@@ -29,7 +30,14 @@ ui.workspace = true
 # プラグインのパッケージ（.nyawplugin。zip）の展開。展開だけなので、圧縮（zopfli）は入れない。
 zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 
+[target.'cfg(windows)'.dependencies]
+gpui_renderer_d3d11 = "=0.3.0"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+gpui_renderer_wgpu.workspace = true
+
 [dev-dependencies]
+naga = { version = "31.0.1", features = ["wgsl-in", "spv-out"] }
 # WebSocket のテストのサーバー（net と同じ版）
 tungstenite = { version = "0.30", default-features = false, features = ["handshake"] }
 gpui = { workspace = true, features = ["test-support"] }

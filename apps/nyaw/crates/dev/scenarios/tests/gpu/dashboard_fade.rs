@@ -100,6 +100,7 @@ pub fn main() {
                     let glyph = ui::render_image(48, 48, rgba).expect("glyph");
                     vec![
                         slide_in(
+                            &theme,
                             MID,
                             h,
                             design::components::round_button(
@@ -112,6 +113,7 @@ pub fn main() {
                         )
                         .into_any_element(),
                         slide_in(
+                            &theme,
                             SHOWN,
                             h,
                             design::components::round_button(
@@ -128,6 +130,7 @@ pub fn main() {
                 1 | 4 => {
                     let clock = |id: &'static str, s: design::animation::Slide| {
                         slide_in(
+                            &theme,
                             s,
                             170.0,
                             content_button(&theme, id, Variant::Primary)
@@ -158,6 +161,7 @@ pub fn main() {
                     }
                     vec![
                         slide_in(
+                            &theme,
                             t_menu,
                             h,
                             icon_button(
@@ -170,6 +174,7 @@ pub fn main() {
                         )
                         .into_any_element(),
                         slide_in(
+                            &theme,
                             t_quick,
                             170.0,
                             content_button(&theme, "anim-quick", Variant::Primary)
@@ -178,6 +183,7 @@ pub fn main() {
                         )
                         .into_any_element(),
                         slide_in(
+                            &theme,
                             t_launcher,
                             h,
                             icon_button(
@@ -190,6 +196,7 @@ pub fn main() {
                         )
                         .into_any_element(),
                         slide_in(
+                            &theme,
                             t_stream,
                             h,
                             icon_button(
@@ -208,7 +215,7 @@ pub fn main() {
                                 glyph: &'static design::Icon,
                                 variant: Variant,
                                 s: design::animation::Slide| {
-                        slide_in(s, h, icon_button(&theme, id, glyph, id, variant))
+                        slide_in(&theme, s, h, icon_button(&theme, id, glyph, id, variant))
                             .into_any_element()
                     };
                     vec![

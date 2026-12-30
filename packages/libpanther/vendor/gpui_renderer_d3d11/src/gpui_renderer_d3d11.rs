@@ -3,6 +3,8 @@
 mod directx_atlas;
 mod directx_devices;
 mod directx_renderer;
+mod material;
+pub use material::Material;
 
 use std::sync::{
     Arc,

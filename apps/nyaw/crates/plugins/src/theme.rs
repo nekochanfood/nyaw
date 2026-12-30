@@ -3,7 +3,153 @@
 //! 組み込みテーマの色になる。色の組み合わせは検査しない（配色はテーマ作者に委ねる）。ファイルの形式の
 //! 誤り（未知の役割、色の書式など）のみを読み込み失敗にする。
 
-use design::{Mode, Scheme};
+mod shader;
+
+use design::{
+    Mode, Scheme,
+    animation::{Curve, Ease, Motion},
+};
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Effects {
+    pub tooltip_frames: Vec<[f32; 3]>,
+    pub curves: Vec<(Motion, Curve)>,
+    #[cfg(windows)]
+    pub shader: Option<gpui_renderer_d3d11::Material>,
+    #[cfg(target_os = "linux")]
+    pub shader: Option<gpui_renderer_wgpu::Material>,
+}
+
+impl gpui::Global for Effects {}
+
+#[derive(serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Surface {
+    radius: Option<u8>,
+    shadow: Option<(String, i8, u8)>,
+    material: Option<u8>,
+}
+
+fn shadow_color(color: &str) -> Result<u32, String> {
+    color
+        .strip_prefix('#')
+        .filter(|v| v.len() == 8 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+        .and_then(|v| u32::from_str_radix(v, 16).ok())
+        .ok_or_else(|| "shadow needs #rrggbbaa".into())
+}
+
+fn effects(
+    table: &toml::Table,
+    scheme: &mut Scheme,
+    files: &[(String, Vec<u8>)],
+) -> Result<Effects, String> {
+    let mut effects = Effects::default();
+    let shader = table
+        .get("shader")
+        .map(|v| v.as_str().ok_or("shader must be a string"))
+        .transpose()?;
+    if let Some(path) = shader {
+        let (_, bytes) = files
+            .iter()
+            .find(|(p, _)| p == path && p.starts_with("shaders/") && p.ends_with(".glsl"))
+            .ok_or("shader must name a bundled shaders/*.glsl file")?;
+        let source = std::str::from_utf8(bytes).map_err(|_| "shader must be UTF-8")?;
+        shader::install(source, &mut effects).map_err(|e| format!("{path}: {e}"))?;
+    }
+    if let Some(value) = table.get("caption_shadow") {
+        let (color, offset): (String, i8) = value
+            .clone()
+            .try_into()
+            .map_err(|e| format!("caption_shadow: {e}"))?;
+        if offset.unsigned_abs() > 4 {
+            return Err("caption_shadow exceeds 4px".into());
+        }
+        scheme.colors.surfaces.caption_shadow = Some((shadow_color(&color)?, offset));
+    }
+    let s = &mut scheme.colors.surfaces;
+    let surfaces = table.get("surfaces");
+    if let Some(items) = surfaces {
+        let s = &mut *s;
+        for (name, value) in items.as_table().ok_or("surfaces must be a table")? {
+            let target = match name.as_str() {
+                "panel" => &mut s.panel,
+                "sidebar" => &mut s.sidebar,
+                "sidebar_divider" => &mut s.sidebar_divider,
+                "row" => &mut s.row,
+                "heading" => &mut s.heading,
+                "tooltip" => &mut s.tooltip,
+                "card" => &mut s.card,
+                "button" => &mut s.button,
+                "icon" => &mut s.icon,
+                "track" => &mut s.track,
+                "knob" => &mut s.knob,
+                "dialog" => &mut s.dialog,
+                "deck" => &mut s.deck,
+                "key" => &mut s.key,
+                "field" => &mut s.field,
+                "search" => &mut s.search,
+                "secondary" => &mut s.secondary,
+                _ => return Err(format!("unknown surface {name}")),
+            };
+            let style: Surface = value
+                .clone()
+                .try_into()
+                .map_err(|e| format!("{name}: {e}"))?;
+            if style.material.is_some() && shader.is_none() {
+                return Err(format!("{name}: material requires shader"));
+            }
+            target.material = style.material;
+            target.radius = style.radius;
+            if let Some((color, offset, blur)) = style.shadow {
+                let code = shadow_color(&color)?;
+                if offset.unsigned_abs() > 32 || blur > 32 {
+                    return Err("shadow exceeds 32px".into());
+                }
+                target.shadow = Some((code, offset, blur));
+            }
+        }
+    }
+    if surfaces.and_then(|v| v.get("dialog")).is_none() {
+        s.dialog = s.card;
+    }
+    if surfaces.and_then(|v| v.get("deck")).is_none() {
+        s.deck = s.card;
+    }
+    if let Some(items) = table.get("motion") {
+        for (name, value) in items.as_table().ok_or("motion must be a table")? {
+            let kind = Motion::named(name).ok_or_else(|| format!("unknown motion {name}"))?;
+            let (ms, x, y, u, v): (u64, f32, f32, f32, f32) = value
+                .clone()
+                .try_into()
+                .map_err(|e| format!("{name}: {e}"))?;
+            if !(1..=5000).contains(&ms)
+                || ![x, u].iter().all(|a| (0.0..=1.0).contains(a))
+                || ![y, v].iter().all(|a| (-0.5..=1.5).contains(a))
+            {
+                return Err(format!("invalid motion {name}"));
+            }
+            effects
+                .curves
+                .push((kind, Curve::new(ms, Ease::Bezier(x, y, u, v))));
+        }
+    }
+    if let Some(frames) = table.get("tooltip_frames") {
+        effects.tooltip_frames = frames
+            .clone()
+            .try_into()
+            .map_err(|e| format!("tooltip_frames: {e}"))?;
+        let frames = &effects.tooltip_frames;
+        if !(2..=120).contains(&frames.len())
+            || frames.last() != Some(&[1., 1., 1.])
+            || frames.iter().any(|[w, h, a]| {
+                !(0.5..=1.1).contains(w) || !(0.5..=1.1).contains(h) || !(0.0..=1.0).contains(a)
+            })
+        {
+            return Err("invalid tooltip_frames".into());
+        }
+    }
+    Ok(effects)
+}
 
 /// 1つのプラグインが持てるテーマファイル数と、テーマ ID・名前（グループ名も含む）の長さ上限（バイト）。
 const MAX_THEMES: usize = 32;
@@ -20,6 +166,7 @@ pub struct PluginTheme {
     /// グループ名。選択画面で同じグループのテーマを1つの見出しにまとめる。
     pub group: Option<String>,
     pub scheme: Scheme,
+    pub(crate) effects: Effects,
 }
 
 /// プラグインのファイル `files` のうち、`themes/` の直下の `.toml` をテーマとして読む（ID の順）。
@@ -49,7 +196,7 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginTheme>, Stri
             return Err(format!("{path}: the theme id {id:?} is used twice"));
         }
         let text = std::str::from_utf8(bytes).map_err(|_| format!("{path}: not UTF-8"))?;
-        themes.extend(parse(id, text).map_err(|e| format!("{path}: {e}"))?);
+        themes.extend(parse(id, text, files).map_err(|e| format!("{path}: {e}"))?);
         ids.push(id);
     }
     themes.sort_by(|a, b| a.id.cmp(&b.id));
@@ -60,7 +207,7 @@ pub(crate) fn read(files: &[(String, Vec<u8>)]) -> Result<Vec<PluginTheme>, Stri
 
 /// ファイル1つを読む。以前の形式（`[dark]` と `[light]` に色を書く）なら、ダーク（`<ID>`）とライト（`<ID>-light`）の
 /// 2つのテーマになる。
-fn parse(id: &str, text: &str) -> Result<Vec<PluginTheme>, String> {
+fn parse(id: &str, text: &str, files: &[(String, Vec<u8>)]) -> Result<Vec<PluginTheme>, String> {
     let table: toml::Table = toml::from_str(text).map_err(|e| e.to_string())?;
     let string = |key: &str| match table.get(key) {
         None => Ok(None),
@@ -71,7 +218,18 @@ fn parse(id: &str, text: &str) -> Result<Vec<PluginTheme>, String> {
     let known: &[&str] = if former {
         &["name", "dark", "light"]
     } else {
-        &["name", "group", "mode", "personal_color", "colors"]
+        &[
+            "name",
+            "group",
+            "mode",
+            "personal_color",
+            "surfaces",
+            "caption_shadow",
+            "motion",
+            "tooltip_frames",
+            "shader",
+            "colors",
+        ]
     };
     if let Some(key) = table.keys().find(|k| !known.contains(&k.as_str())) {
         return Err(format!("unknown key {key:?}"));
@@ -92,12 +250,14 @@ fn parse(id: &str, text: &str) -> Result<Vec<PluginTheme>, String> {
                 id: id.to_string(),
                 name: format!("{name} Dark"),
                 group: None,
+                effects: Effects::default(),
                 scheme: scheme(Mode::Dark, "dark", false)?,
             },
             PluginTheme {
                 id: format!("{id}-light"),
                 name: format!("{name} Light"),
                 group: None,
+                effects: Effects::default(),
                 scheme: scheme(Mode::Light, "light", false)?,
             },
         ]);
@@ -112,11 +272,14 @@ fn parse(id: &str, text: &str) -> Result<Vec<PluginTheme>, String> {
         Some(toml::Value::Boolean(b)) => *b,
         Some(_) => return Err("personal_color must be true or false".into()),
     };
+    let mut scheme = scheme(mode, "colors", personal_color)?;
+    let effects = effects(&table, &mut scheme, files)?;
     Ok(vec![PluginTheme {
         id: id.to_string(),
         name,
         group: string("group")?,
-        scheme: scheme(mode, "colors", personal_color)?,
+        scheme,
+        effects,
     }])
 }
 
@@ -129,6 +292,9 @@ fn roles<'a>(table: &'a toml::Table, key: &str) -> Result<Vec<(&'a str, u32)>, S
     };
     (roles.iter())
         .map(|(role, color)| {
+            if role == "sidebar" && color.as_str() == Some("transparent") {
+                return Ok((role.as_str(), 0));
+            }
             let color = color.as_str().and_then(hex);
             let color =
                 color.ok_or_else(|| format!("{key}.{role}: the color must be \"#rrggbb\""))?;
@@ -221,7 +387,33 @@ mod tests {
     #[test]
     fn the_bundled_themes_define_every_role() {
         let files = theme_pack();
-        assert_eq!(read(&files).unwrap().len(), 30);
+        let themes = read(&files).unwrap();
+        assert_eq!(themes.len(), 31);
+        for theme in themes {
+            if theme.id == "aqua-glass" {
+                assert_eq!(theme.scheme.colors.surfaces.icon.radius, None);
+                assert_eq!(theme.scheme.colors.surfaces.button.radius, None);
+                assert_eq!(
+                    theme.scheme.colors.surfaces.caption_shadow,
+                    Some((0xffffffee, 1))
+                );
+                assert!(theme.effects.curves.is_empty());
+                assert!(theme.scheme.personal_color);
+                let red = theme.scheme.with(design::Accent::PRESETS[3].1);
+                assert_eq!(red.surfaces.sidebar.radius, Some(56));
+                assert_eq!(red.surfaces.sidebar_divider.material, Some(13));
+                assert_eq!(red.surfaces.search.material, Some(10));
+                assert_eq!(red.surfaces.deck.accent, red.accent_solid);
+                assert_eq!(red.surfaces.key.accent, red.accent_solid);
+                assert_ne!(red.surfaces.key.accent, theme.scheme.colors.accent_solid);
+                #[cfg(windows)]
+                assert!(theme.effects.shader.is_some());
+                assert_eq!(theme.scheme.colors.surfaces.row.material, Some(15));
+            } else {
+                assert_eq!(theme.scheme.colors.surfaces.search.material, None);
+                assert_eq!(theme.scheme.colors.surfaces.row.material, None);
+            }
+        }
         for (path, bytes) in files.iter().filter(|(p, _)| p.starts_with("themes/")) {
             let table: toml::Table = toml::from_str(std::str::from_utf8(bytes).unwrap()).unwrap();
             let colors = table["colors"].as_table().unwrap();
@@ -253,6 +445,12 @@ mod tests {
             let table: toml::Table = toml::from_str(std::str::from_utf8(bytes).unwrap()).unwrap();
             let mode = table["mode"].as_str().unwrap();
             let color = |role: &str| {
+                let role =
+                    if role == "sidebar" && table["colors"][role].as_str() == Some("transparent") {
+                        "background"
+                    } else {
+                        role
+                    };
                 let hex = table["colors"][role].as_str().unwrap();
                 u32::from_str_radix(&hex[1..], 16).unwrap() << 8 | 0xff
             };
@@ -302,7 +500,11 @@ mod tests {
             ("themes/a.toml", "name = \"B\"\nmode = \"dark\""),
         ]));
         assert!(twice.unwrap_err().contains("used twice"));
+        assert!(dark("[motion]\nEnter = [0, 0.0, 0.0, 1.0, 1.0]").contains("invalid motion"));
+        assert!(dark("[surfaces.icon]\nmaterial = 1").contains("requires shader"));
+        assert!(dark("shader = 'missing.glsl'").contains("bundled"));
         assert!(dark("mood = 1").contains("unknown key"));
+        assert!(dark("caption_shadow = [\"#ffffffee\", 5]").contains("4px"));
         assert!(dark("personal_color = 1").contains("true or false"));
         assert!(dark("[colors]\nnope = \"#000000\"").contains("unknown color role"));
         assert!(dark("[colors]\ncard = \"black\"").contains("#rrggbb"));

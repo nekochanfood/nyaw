@@ -16,6 +16,98 @@
 include!(concat!(env!("OUT_DIR"), "/tokens.rs"));
 
 pub mod animation;
+
+/// 部品の面の見た目の上書き。すべて `None`（`accent` は0）なら指定なしで、従来の見た目のままになる。
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Surface {
+    /// 角丸の半径（px）。`None` なら部品ごとの既定の角丸を使う。
+    pub radius: Option<u8>,
+    /// 落ち影の（色, y オフセット px, ぼかし半径 px）。
+    pub shadow: Option<(u32, i8, u8)>,
+    /// テーマのシェーダーへ渡すマテリアルの `role` 番号。`None` なら単色で塗る。
+    pub material: Option<u8>,
+    /// マテリアルのシェーダーへ渡すアクセント色。
+    pub accent: u32,
+}
+
+/// 部品の種類ごとの面の指定。テーマ TOML の `surfaces` に対応する。
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Surfaces {
+    /// 設定サイドバー。`radius` は内側の辺にだけ使う。
+    pub sidebar: Surface,
+    /// サイドバーのカテゴリー行の区切り線。`material` があるときだけ描く。
+    pub sidebar_divider: Surface,
+    /// リスト行・メニュー項目・折りたたみ見出し・Ghost ボタンの面。
+    pub row: Surface,
+    /// 小見出しの帯。
+    pub heading: Surface,
+    /// ツールチップ。
+    pub tooltip: Surface,
+    /// 設定パネルなどの外枠。
+    pub panel: Surface,
+    /// カード。`dialog` や `deck` を省略したときの既定にもなる。
+    pub card: Surface,
+    /// ソリッドなアクションボタン。Ghost ボタンは `row` を使う。
+    pub button: Surface,
+    /// アイコンボタンやバー上の操作部品。バーでは `button` もこの面に揃う。
+    pub icon: Surface,
+    /// トラックやスライダーの溝。
+    pub track: Surface,
+    /// ノブやつまみ。
+    pub knob: Surface,
+    /// ダイアログの背景。省略時は `card` を使う。
+    pub dialog: Surface,
+    /// キーボードの下地。省略時は `card` を使う。
+    pub deck: Surface,
+    /// キーキャップ。
+    pub key: Surface,
+    /// テキスト入力欄。
+    pub field: Surface,
+    /// サイドバーの検索を開くボタン。
+    pub search: Surface,
+    /// 戻る・閉じる・キャンセルなどの副操作ボタン。
+    pub secondary: Surface,
+    /// 小見出しと注釈の文字に付ける（色, 縦オフセット px）の影。
+    pub caption_shadow: Option<(u32, i8)>,
+}
+
+impl Surfaces {
+    const DEFAULT: Self = {
+        let plain = Surface {
+            radius: None,
+            shadow: None,
+            material: None,
+            accent: 0,
+        };
+        Self {
+            sidebar: plain,
+            sidebar_divider: plain,
+            row: plain,
+            heading: plain,
+            tooltip: plain,
+            panel: plain,
+            card: plain,
+            button: plain,
+            icon: plain,
+            track: plain,
+            knob: plain,
+            dialog: plain,
+            deck: plain,
+            key: plain,
+            field: plain,
+            search: plain,
+            secondary: plain,
+            caption_shadow: None,
+        }
+    };
+}
+
+impl Default for Surfaces {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
 pub use animation::duration_ms;
 mod accent;
 pub use accent::{Accent, Fill, fill, fill_on};
@@ -120,7 +212,7 @@ impl Theme {
         let to = Scheme::current(cx).with(accent);
         match Theme::fade_progress(cx) {
             Some(t) => cx.global::<ThemeFade>().from.zip(to, |a, b| {
-                components::mix(a, b, animation::Motion::Enter.ease(t))
+                components::mix(a, b, animation::Motion::Theme.ease(t))
             }),
             None => to,
         }
@@ -154,10 +246,8 @@ impl Theme {
     /// 切り替えの進行度（0..1）。完了していれば `None`。
     fn fade_progress(cx: &gpui::App) -> Option<f32> {
         let fade = cx.try_global::<ThemeFade>()?;
-        let t = animation::progress(
-            drive::now().saturating_duration_since(fade.start),
-            duration_ms::SLOW,
-        );
+        let t =
+            animation::Motion::Theme.progress(drive::now().saturating_duration_since(fade.start));
         (t < 1.0).then_some(t)
     }
 }

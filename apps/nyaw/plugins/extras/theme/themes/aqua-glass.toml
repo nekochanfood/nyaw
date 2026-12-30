@@ -1,0 +1,89 @@
+name = "Prism Glass"
+group = "Glass"
+mode = "light"
+personal_color = true
+caption_shadow = ["#ffffffee", 1]
+shader = "shaders/aqua-glass.glsl"
+
+[surfaces]
+row = { material = 15 }
+sidebar = { material = 12, radius = 56, shadow = ["#18181850", 1, 5] }
+sidebar_divider = { material = 13 }
+dialog = { material = 11, radius = 24 }
+deck = { material = 6, radius = 17, shadow = ["#24283436", 2, 7] }
+heading = { material = 7, radius = 11, shadow = ["#18213250", 3, 6] }
+tooltip = { material = 1, radius = 12 }
+panel = { material = 0, radius = 34 }
+card = { material = 1, radius = 17, shadow = ["#24283436", 2, 7] }
+button = { material = 2, shadow = ["#00000030", 2, 5] }
+icon = { material = 3, shadow = ["#1a223038", 2, 2] }
+track = { material = 4 }
+knob = { material = 5, shadow = ["#143d5060", 2, 3] }
+
+key = { material = 8 }
+field = { material = 9, radius = 15 }
+secondary = { material = 10, shadow = ["#16171b54", 2, 4] }
+search = { material = 10, shadow = ["#16171b54", 2, 4] }
+
+[colors]
+background = "#e7e8ea"
+card = "#f4f4f5"
+sidebar = "#efefef"
+groove = "#c6c8ce"
+accent-base = "#f1fcff"
+accent-bg-subtle = "#e4f8ff"
+accent-bg = "#d1f3fc"
+accent-bg-hover = "#b5ebfa"
+accent-bg-active = "#94e1f5"
+accent-border-subtle = "#78d4ee"
+accent-border = "#42bddd"
+accent-border-hover = "#009fce"
+accent-solid = "#0090ff"
+accent-solid-hover = "#0588f0"
+accent-text-low = "#006287"
+accent-text = "#005879"
+danger-base = "#fff6f4"
+danger-bg-subtle = "#ffedec"
+danger-bg = "#ffe0dd"
+danger-bg-hover = "#ffd1cd"
+danger-bg-active = "#ffc0ba"
+danger-border-subtle = "#f7a9a1"
+danger-border = "#f59088"
+danger-border-hover = "#e37670"
+danger-solid = "#cf4053"
+danger-solid-hover = "#bf314b"
+danger-text-low = "#a22b3c"
+danger-text = "#90253a"
+neutral-base = "#e7e8ea"
+neutral-bg-subtle = "#eff4f4"
+neutral-bg = "#f8f9fa"
+neutral-bg-hover = "#e5e7eb"
+neutral-bg-active = "#d4d8dc"
+neutral-border-subtle = "#d5e0e2"
+neutral-border = "#b6c7ca"
+neutral-border-hover = "#90afb5"
+neutral-solid = "#587278"
+neutral-solid-hover = "#435e66"
+neutral-text-low = "#45565a"
+neutral-text = "#293539"
+control = "#dee0e3"
+control-hover = "#cfd5dc"
+control-active = "#c4cbd4"
+control-on-background = "#d6d8dd"
+control-on-background-hover = "#cdd2da"
+control-on-background-active = "#b5bdc6"
+on-accent = "#ffffff"
+on-danger = "#ffffff"
+track = "#354b55"
+focus-ring = "#007994"
+accent-solid-active = "#0d74ce"
+danger-solid-active = "#aa253e"
+tooltip = "#f8f9fa"
+on-tooltip = "#293539"
+key-deck = "#a6a6a6"
+key = "#fafafa"
+key-hover = "#f4f4f4"
+key-active = "#eeeeee"
+key-mod = "#e7e7e7"
+key-mod-hover = "#dedede"
+key-mod-active = "#d6d6d6"

@@ -59,6 +59,7 @@ impl Render for SlideTest {
                     self.enter.progress(&key, i, now)
                 };
                 slide_in(
+                    &theme,
                     t,
                     components::BUTTON_HEIGHT,
                     components::round_button(&theme, key, format!("#{n}"), Variant::Default)

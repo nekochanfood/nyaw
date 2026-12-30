@@ -272,20 +272,22 @@ const OVERSHOOT_PAD: f32 = 8.0;
 /// 幅も `s.grow` に比例して開き（隣との隙間 [`spacing::SM`] も一緒に。隙間はボタンの右に付く余白で、バーの `gap` は使わない）、
 /// バーの幅が滑らかに変わる。
 /// 幅は行き過ぎさせない（行き過ぎると、バー全体が広がって縮み、ガクつく）。
-pub fn slide_in(s: Slide, width: f32, child: impl IntoElement) -> Div {
-    reveal(s, width, true, child)
+pub fn slide_in(theme: &Theme, s: Slide, width: f32, child: impl IntoElement) -> Div {
+    let keep_clip = theme.surfaces.icon.shadow.is_none() && theme.surfaces.button.shadow.is_none();
+    reveal(s, width, true, keep_clip, child)
 }
 
 /// [`slide_in`] の、滑らず透明度と幅だけが変わる版（区切り線など）。
 pub fn fade_in(s: Slide, width: f32, child: impl IntoElement) -> Div {
-    reveal(s, width, false, child)
+    reveal(s, width, false, true, child)
 }
 
-fn reveal(s: Slide, width: f32, rise: bool, child: impl IntoElement) -> Div {
+fn reveal(s: Slide, width: f32, rise: bool, keep_clip: bool, child: impl IntoElement) -> Div {
     let w = s.grow.clamp(0.0, 1.0);
     div()
         .flex_none()
-        .overflow_hidden()
+        // 影の指定があるテーマでは開く途中だけマスクする。それ以外はスロットの枠で影を切らないよう常にマスクする。
+        .when(keep_clip || w < 1.0, |d| d.overflow_hidden())
         .py(px(OVERSHOOT_PAD))
         .my(px(-OVERSHOOT_PAD))
         // 開ききったら自然な幅に任せる（子要素の幅が変わっても追従する）。

@@ -238,6 +238,7 @@ struct DirectXResources {
 
     /// PANTHER: one transparent target per level of nested groups, created when first needed.
     group_targets: Vec<GroupTarget>,
+    backdrop: Option<(ID3D11Texture2D, Option<ID3D11ShaderResourceView>)>,
 
     // Cached viewport
     viewport: D3D11_VIEWPORT,
@@ -261,6 +262,8 @@ struct GroupImage {
 struct DirectXRenderPipelines {
     shadow_pipeline: PipelineState<Shadow>,
     quad_pipeline: PipelineState<Quad>,
+    material: Option<crate::Material>,
+    standard_quad: ID3D11PixelShader,
     opaque_quad_pipeline: OpaqueQuadPipeline,
     path_tile_pipeline: PipelineState<PathTile>,
     path_curves: StructuredBuffer<PathCurve>,
@@ -443,7 +446,7 @@ impl D3D11Renderer {
                 subpixel_enhanced_contrast,
                 is_bgr: is_bgr as u32,
                 depth_scale,
-                _pad: [0; 2],
+                _pad: [self.pipelines.material.as_ref().is_some_and(crate::Material::samples_backdrop) as u32, 0],
             }],
         )
     }
@@ -624,6 +627,22 @@ impl D3D11Renderer {
 
     /// Encode every primitive batch of `scene` into the current target (PANTHER: also of its groups).
     fn draw_scene(&mut self, scene: &Scene) -> Result<()> {
+        // PANTHER: only recreate the shader when the selected program changes.
+        let material = crate::Material::current();
+        if material != self.pipelines.material {
+            let pipeline = &mut self.pipelines;
+            pipeline.quad_pipeline.fragment = match &material {
+                Some(program) => {
+                    let device = &self.devices.as_ref().context("devices missing")?.device;
+                    create_fragment_shader(device, program.bytes()).unwrap_or_else(|err| {
+                        log::error!("material shader: {err}");
+                        pipeline.standard_quad.clone()
+                    })
+                }
+                None => pipeline.standard_quad.clone(),
+            };
+            pipeline.material = material;
+        }
         let depth_scale = quad_depth_scale(scene.quads.len());
         self.update_global_params(depth_scale)?;
         self.upload_scene_buffers(scene)?;
@@ -636,7 +655,8 @@ impl D3D11Renderer {
             .and_then(|devices| devices.annotation.clone())
             .filter(|annotation| unsafe { annotation.GetStatus().as_bool() });
 
-        if !scene.quads.is_empty() {
+        let sample = self.pipelines.material.as_ref().is_some_and(crate::Material::samples_backdrop);
+        if !sample && !scene.quads.is_empty() {
             let _annotation = annotation.as_ref().map(|annotation| {
                 Annotation::new(
                     annotation,
@@ -666,7 +686,17 @@ impl D3D11Renderer {
                 PrimitiveBatch::Shadows(range) => self.draw_shadows(range.start, range.len()),
                 PrimitiveBatch::Quads(range) => {
                     quad_cursor += range.len() as u32;
-                    self.draw_quads(range.start, range.len())
+                    for (layer, snapshot) in scene.quad_layers(range, sample) {
+                        if snapshot {
+                            self.capture_backdrop()?;
+                        }
+                        self.draw_quads(layer.start, layer.len())?;
+                        if snapshot {
+                            let devices = self.devices.as_ref().context("devices missing")?;
+                            unsafe { devices.device_context.PSSetShaderResources(4, Some(&[None])) };
+                        }
+                    }
+                    Ok(())
                 }
                 PrimitiveBatch::Paths(range) => {
                     let tiles_start = path_tile_cursor;
@@ -1170,6 +1200,35 @@ impl D3D11Renderer {
         )
     }
 
+    fn capture_backdrop(&mut self) -> Result<()> {
+        let devices = self.devices.as_ref().context("devices missing")?;
+        let resources = self.resources.as_mut().context("resources missing")?;
+        let view = match self.group_depth {
+            0 => &resources.render_target_view,
+            depth => &resources.group_targets[depth - 1].view,
+        };
+        let ctx = &devices.device_context;
+        unsafe {
+            let source = view.as_ref().context("missing target")?.GetResource()?;
+            if resources.backdrop.is_none() {
+                let mut desc = D3D11_TEXTURE2D_DESC::default();
+                resources.render_target.as_ref().context("missing texture")?.GetDesc(&mut desc);
+                desc.BindFlags = D3D11_BIND_SHADER_RESOURCE.0 as u32;
+                desc.MiscFlags = 0;
+                let (mut texture, mut srv) = (None, None);
+                devices.device.CreateTexture2D(&desc, None, Some(&mut texture))?;
+                let texture = texture.context("creating backdrop texture")?;
+                devices.device.CreateShaderResourceView(&texture, None, Some(&mut srv))?;
+                resources.backdrop = Some((texture, srv));
+            }
+            let (texture, srv) = resources.backdrop.as_ref().context("missing backdrop")?;
+            ctx.CopyResource(texture, &source);
+            ctx.PSSetShaderResources(4, Some(slice::from_ref(srv)));
+            ctx.PSSetSamplers(0, Some(slice::from_ref(&self.globals.sampler)));
+        }
+        Ok(())
+    }
+
     fn draw_quads(&mut self, start: usize, len: usize) -> Result<()> {
         if len == 0 {
             return Ok(());
@@ -1379,6 +1438,7 @@ impl DirectXResources {
             depth_stencil_texture,
             depth_stencil_view,
             group_targets: Vec::new(),
+            backdrop: None,
             viewport,
         })
     }
@@ -1403,6 +1463,7 @@ impl DirectXResources {
         self.depth_stencil_view = depth_stencil_view;
         self.viewport = viewport;
         self.group_targets.clear();
+        self.backdrop = None;
         Ok(())
     }
 }
@@ -1504,6 +1565,8 @@ impl DirectXRenderPipelines {
 
         Ok(Self {
             shadow_pipeline,
+            material: None,
+            standard_quad: quad_pipeline.fragment.clone(),
             quad_pipeline,
             opaque_quad_pipeline,
             path_tile_pipeline,

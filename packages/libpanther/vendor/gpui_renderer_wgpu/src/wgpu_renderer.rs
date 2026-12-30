@@ -125,6 +125,8 @@ pub struct WgpuSurfaceConfig {
 
 #[derive(Clone)]
 struct WgpuPipelines {
+    material: Option<Material>,
+    alpha_mode: wgpu::CompositeAlphaMode,
     quads: wgpu::RenderPipeline,
     opaque_quads: wgpu::RenderPipeline,
     shadows: wgpu::RenderPipeline,
@@ -482,7 +484,8 @@ impl WgpuRenderer {
         }
 
         let surface_config = wgpu::SurfaceConfiguration {
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | (surface_caps.usages & wgpu::TextureUsages::COPY_SRC),
             format: surface_format,
             color_space: wgpu::SurfaceColorSpace::Auto,
             width: clamped_width.max(1),
@@ -745,6 +748,7 @@ impl WgpuRendererCore {
         alpha_mode: wgpu::CompositeAlphaMode,
         dual_source_blending: bool,
         uses_texture_instance_data: bool,
+        material: Option<Material>,
     ) -> WgpuPipelines {
         // Diagnostic guard: verify the device actually has
         // DUAL_SOURCE_BLENDING. We have a crash report (ZED-5G1) where a
@@ -775,7 +779,13 @@ impl WgpuRendererCore {
         };
         let shader_module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("gpui_shaders"),
-            source: wgpu::ShaderSource::Wgsl(shader_source.into()),
+            source: wgpu::ShaderSource::Wgsl(match &material {
+                Some(program) => program.inject(shader_source).unwrap_or_else(|err| {
+                    log::error!("failed to inject material shader: {err}");
+                    shader_source.to_string()
+                }).into(),
+                None => shader_source.into(),
+            }),
         });
 
         let subpixel_shader_module = if dual_source_blending {
@@ -861,7 +871,7 @@ impl WgpuRendererCore {
             "fs_quad",
             &layouts.globals,
             &layouts.instances,
-            None,
+            material.as_ref().filter(|m| m.samples_backdrop()).map(|_| &layouts.texture),
             wgpu::PrimitiveTopology::TriangleStrip,
             &[Some(color_target.clone())],
             false,
@@ -1016,6 +1026,8 @@ impl WgpuRendererCore {
         );
 
         WgpuPipelines {
+            material,
+            alpha_mode,
             quads,
             opaque_quads,
             shadows,
@@ -1209,6 +1221,42 @@ impl WgpuRenderer {
     }
 }
 
+// PANTHER: selected quad program, shared by the panel renderers.
+static MATERIAL: parking_lot::RwLock<Option<Material>> = parking_lot::RwLock::new(None);
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Material(Arc<str>);
+
+impl Material {
+    fn samples_backdrop(&self) -> bool {
+        self.0.contains("backdrop(")
+    }
+
+    fn inject(&self, source: &str) -> Result<String, String> {
+        let (before, rest) = source
+            .split_once("// MATERIAL_BEGIN")
+            .ok_or("missing MATERIAL_BEGIN marker")?;
+        let (_, after) = rest
+            .split_once("// MATERIAL_END")
+            .ok_or("missing MATERIAL_END marker")?;
+        Ok(format!("{before}{}\n// MATERIAL_END{after}", self.0))
+    }
+
+    pub fn new(function: String) -> Result<Self, String> {
+        use wgpu::naga::{front::wgsl, valid::{Validator, ValidationFlags, Capabilities}};
+        let program = Self(function.into());
+        let source = program.inject(STORAGE_BUFFER_SHADERS)?;
+        let module = wgsl::parse_str(&source).map_err(|e| e.emit_to_string(&source))?;
+        Validator::new(ValidationFlags::all(), Capabilities::empty()).validate(&module)
+            .map_err(|e| e.emit_to_string(&source))?;
+        Ok(program)
+    }
+
+    pub fn select(program: Option<Self>) {
+        *MATERIAL.write() = program;
+    }
+}
+
 /// PANTHER: pipelines and bind group layouts already built on a device, by the parameters they were built with.
 /// Creating them parses and compiles the shaders (~18 ms per renderer), and Panther opens a headless renderer per panel.
 type SharedPipelines = Vec<(
@@ -1236,7 +1284,8 @@ impl WgpuRendererCore {
             uses_texture_instance_data,
         );
         let mut shared = SHARED_PIPELINES.lock();
-        shared.retain(|(_, owner, _, _)| owner.strong_count() > 0);
+        let material = MATERIAL.read().clone();
+        shared.retain(|(_, owner, _, pipelines)| owner.strong_count() > 0 && pipelines.material == material);
         if let Some((_, _, layouts, pipelines)) = shared.iter().find(|(k, owner, _, _)| {
             *k == key && owner.upgrade().is_some_and(|d| Arc::ptr_eq(&d, device))
         }) {
@@ -1250,6 +1299,7 @@ impl WgpuRendererCore {
             alpha_mode,
             dual_source_blending,
             uses_texture_instance_data,
+            material,
         );
         shared.push((key, Arc::downgrade(device), layouts.clone(), pipelines.clone()));
         (layouts, pipelines)
@@ -1393,14 +1443,13 @@ impl WgpuRendererCore {
     ) {
         self.target_format = surface_format;
         self.group_images.clear();
-        self.resources.pipelines = Self::create_pipelines(
+        self.resources.pipelines = Self::shared_pipelines(
             &self.resources.device,
-            &self.resources.bind_group_layouts,
             surface_format,
             alpha_mode,
             self.dual_source_blending,
             self.uses_texture_instance_data,
-        );
+        ).1;
     }
 
     fn resources_mut(&mut self) -> &mut WgpuResources {
@@ -1415,6 +1464,9 @@ impl WgpuRendererCore {
         clear_color: wgpu::Color,
         queries: Option<&mut (dyn FrameQueries + 'static)>,
     ) -> Result<()> {
+        if *MATERIAL.read() != self.resources.pipelines.material {
+            self.rebuild_pipelines(self.target_format, self.resources.pipelines.alpha_mode);
+        }
         anyhow::ensure!(
             size.width.0 > 0 && size.height.0 > 0,
             "invalid render target size: {size:?}"
@@ -1476,6 +1528,18 @@ impl WgpuRendererCore {
             group_textures.push(self.create_texture_bind_group("group_image_bind_group", &image));
         }
 
+        // Reuse the next free group texture as scratch storage. Each group is
+        // submitted before its parent, so their snapshots never overlap.
+        let backdrop = if self.resources.pipelines.material.as_ref().is_some_and(Material::samples_backdrop) {
+            let image = self.group_image(*images_used, size);
+            let binding = self.create_texture_bind_group("backdrop", &image);
+            Some((image, binding))
+        } else {
+            None
+        };
+        let sample = backdrop.is_some()
+            && frame_view.texture().usage().contains(wgpu::TextureUsages::COPY_SRC);
+
         // Every scene is submitted by itself, so each one starts to write at the beginning.
         let mut instance_offset = 0;
         let instance_bindings = self
@@ -1518,7 +1582,7 @@ impl WgpuRendererCore {
             depth_scale,
             quad_count: scene.quads.len() as u32,
             premultiplied_alpha: self.resources().pipelines.premultiplied_alpha as u32,
-            pad: 0,
+            pad: sample as u32,
         };
         self.resources().queue.write_buffer(
             &self.resources().globals_buffer,
@@ -1543,41 +1607,50 @@ impl WgpuRendererCore {
                 });
 
         {
-            let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("main_pass"),
-                timestamp_writes: queries
-                    .as_deref_mut()
-                    .and_then(|queries| queries.timestamp_writes()),
-                color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                    view: frame_view,
-                    resolve_target: None,
-                    ops: wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(clear_color),
-                        store: wgpu::StoreOp::Store,
-                    },
-                    depth_slice: None,
-                })],
-                depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                    view: depth_view,
-                    depth_ops: Some(wgpu::Operations {
-                        load: wgpu::LoadOp::Clear(0.0),
-                        store: wgpu::StoreOp::Discard,
-                    }),
-                    stencil_ops: None,
-                }),
-                ..Default::default()
-            });
-            if let Some(queries) = queries.as_deref_mut() {
-                queries.pass_began(&mut pass);
-            }
-            pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
+            // With the opaque prepass disabled, depth can be cleared on restart.
+            macro_rules! begin_pass {
+                ($load:expr) => {{
+                    let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+                        label: Some("main_pass"),
+                        timestamp_writes: queries
+                            .as_deref_mut()
+                            .and_then(|queries| queries.timestamp_writes()),
+                        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                            view: frame_view,
+                            resolve_target: None,
+                            ops: wgpu::Operations {
+                                load: $load,
+                                store: wgpu::StoreOp::Store,
+                            },
+                            depth_slice: None,
+                        })],
+                        depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                            view: depth_view,
+                            depth_ops: Some(wgpu::Operations {
+                                load: wgpu::LoadOp::Clear(0.0),
+                                store: wgpu::StoreOp::Discard,
+                            }),
+                            stencil_ops: None,
+                        }),
+                        ..Default::default()
+                    });
+                    if let Some(queries) = queries.as_deref_mut() {
+                        queries.pass_began(&mut pass);
+                    }
+                    pass.set_bind_group(0, &self.resources().globals_bind_group, &[]);
 
-            self.draw_instances(
-                &instance_bindings.quads,
-                &self.resources().pipelines.opaque_quads,
-                instance_range(0..scene.quads.len()),
-                &mut pass,
-            );
+                    pass
+                }};
+            }
+            let mut pass = begin_pass!(wgpu::LoadOp::Clear(clear_color));
+            if !sample {
+                self.draw_instances(
+                    &instance_bindings.quads,
+                    &self.resources().pipelines.opaque_quads,
+                    instance_range(0..scene.quads.len()),
+                    &mut pass,
+                );
+            }
 
             let viewport_width = size.width.0 as f32;
             let viewport_height = size.height.0 as f32;
@@ -1604,12 +1677,29 @@ impl WgpuRendererCore {
                 match batch {
                     PrimitiveBatch::Quads(range) => {
                         quad_cursor += range.len() as u32;
-                        self.draw_instances(
-                            &instance_bindings.quads,
-                            &self.resources().pipelines.quads,
-                            instance_range(range),
-                            &mut pass,
-                        )
+                        for (layer, snapshot) in scene.quad_layers(range, sample) {
+                            if let Some((image, binding)) = &backdrop {
+                                if snapshot {
+                                    if let Some(q) = queries.as_deref_mut() {
+                                        q.pass_ending(&mut pass);
+                                    }
+                                    drop(pass);
+                                    encoder.copy_texture_to_texture(
+                                        frame_view.texture().as_image_copy(),
+                                        image.texture().as_image_copy(),
+                                        image.texture().size(),
+                                    );
+                                    pass = begin_pass!(wgpu::LoadOp::Load);
+                                }
+                                pass.set_bind_group(2, binding, &[]);
+                            }
+                            self.draw_instances(
+                                &instance_bindings.quads,
+                                &self.resources().pipelines.quads,
+                                instance_range(layer),
+                                &mut pass,
+                            );
+                        }
                     }
                     PrimitiveBatch::Shadows(range) => self.draw_instances(
                         &instance_bindings.shadows,
@@ -1755,6 +1845,8 @@ impl WgpuRendererCore {
                         dimension: wgpu::TextureDimension::D2,
                         format,
                         usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                            | wgpu::TextureUsages::COPY_SRC
+                            | wgpu::TextureUsages::COPY_DST
                             | wgpu::TextureUsages::TEXTURE_BINDING,
                         view_formats: &[],
                         texture_binding_view_dimension: None,

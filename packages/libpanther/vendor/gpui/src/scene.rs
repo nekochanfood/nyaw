@@ -541,6 +541,40 @@ impl Scene {
             .retain(|native_view| first_painted.contains(&(native_view.id, native_view.hitbox_id)));
     }
 
+    /// PANTHER: even quads with the same draw order can overlap. Only
+    /// disjoint material siblings may share a snapshot of the previous layer.
+    pub fn quad_layers(
+        &self,
+        mut range: Range<usize>,
+        sample: bool,
+    ) -> impl Iterator<Item = (Range<usize>, bool)> + '_ {
+        std::iter::from_fn(move || {
+            let start = range.next()?;
+            if !sample {
+                range.start = range.end;
+                return Some((start..range.end, false));
+            }
+            let first = &self.quads[start];
+            let snapshot = first.background.tag == crate::BackgroundTag::Material;
+            let clipped = |q: &Quad| q.transformation.transform_bounds(q.bounds).intersect(&q.content_mask.bounds);
+            let mut bounds = clipped(first);
+            for quad in &self.quads[range.clone()] {
+                if (quad.background.tag == crate::BackgroundTag::Material) != snapshot {
+                    break;
+                }
+                if snapshot {
+                    let next = clipped(quad);
+                    if quad.order != first.order || bounds.intersects(&next) {
+                        break;
+                    }
+                    bounds = bounds.union(&next);
+                }
+                range.start += 1;
+            }
+            Some((start..range.start, snapshot))
+        })
+    }
+
     #[cfg_attr(
         all(
             any(target_os = "linux", target_os = "freebsd"),

@@ -375,7 +375,7 @@ impl Compose {
 
 impl Render for Compose {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = Theme::current(cx);
+        let theme = Theme::current(cx).for_bar();
         let now = design::drive::now();
         let open = ui::compose_mode(cx);
         let hidden =

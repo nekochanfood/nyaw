@@ -5738,7 +5738,8 @@ impl Window {
             quad.border_widths == Edges::default() && quad.corner_radii == Corners::default();
         // PANTHER: a rotated quad cannot be split into strips by axis-aligned content masks.
         let transformed = quad.transformation != TransformationMatrix::unit();
-        if has_background && is_rectangle || transformed {
+        // A material needs the original radii and one backdrop for the entire quad.
+        if has_background && is_rectangle || transformed || quad.background.tag == crate::BackgroundTag::Material {
             self.next_frame.scene.insert_primitive(quad);
             return;
         }

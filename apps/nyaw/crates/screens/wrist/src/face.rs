@@ -14,7 +14,7 @@ use chrono::{DateTime, Local, Timelike};
 use design::dial::Pen;
 pub(crate) use design::dial::{CAP_HEIGHT, Text, fade, lerp, mix};
 use design::{Mode, Theme, radius, scale};
-use gpui::{AnyElement, App, Div, SharedString, canvas, div, prelude::*, px, rgba};
+use gpui::{AnyElement, App, Div, SharedString, canvas, div, prelude::*, px};
 use preferences::{WristChoice, WristDesign};
 
 /// 寸法を決定する基準の直径（実物の文字盤）。デザインはこのサイズを前提に記述し、他のサイズには [`Face`] がスケーリングする。
@@ -125,6 +125,7 @@ pub fn theme(theme: &Theme) -> Theme {
     const WHITE: u32 = 0xffffffff;
     let light_on_accent = theme.on_accent >> 24 > 0x7f;
     Theme {
+        surfaces: theme.surfaces,
         card: scale::BLACK,
         neutral_text: WHITE,
         accent_solid: theme.accent_solid,
@@ -156,7 +157,8 @@ pub fn preview_at(
         .size(px(d))
         .rounded(px(radius::FULL))
         .circular_corners()
-        .bg(rgba(theme.card))
+        .map(|d| theme.surfaces.card.apply(d, theme.card, 0.0))
+        .rounded(px(radius::FULL))
         .child(draw(design, &theme, sample, d, awake.into(), cx))
 }
 

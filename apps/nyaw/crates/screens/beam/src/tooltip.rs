@@ -1,7 +1,7 @@
 //! ツールチップ。カーソル子パネル（[`Pointer::Tooltip`]）にホバー中の要素の説明を描画する。
 //! パネル中心がカーソル位置で、ボックスはオーバーレイ層が決定した方向（[`Anchor`]）に配置される。
 //!
-//! - 出現時はアンカー方向へカーソルから離れるようにスライドしながらフェードインする（[`Motion::Enter`]、ease-out）。退出時は逆。
+//! - 既定では出現時にアンカー方向へカーソルから離れるようにスライドしながらフェードインし、退出時は逆になる（`Motion::Enter`）。テーマが `tooltip_frames` を指定した場合はスライドせず、枠の倍率と不透明度の列で進行する。
 //! - 要素から離れても [`GRACE`] 期間は残存し、その間に別の要素をホバーすればテキストを切り替える（ボックス幅は [`Motion::Move`] で遷移する）。
 //! - アンカー方向が変更された場合、現在側で退出してから新しい側で出現する。
 
@@ -194,19 +194,42 @@ impl Render for Tooltip {
             .or_default()
             .live = busy || scroll.is_some();
         let w = super::TOOLTIP_PX.0 as f32;
-        let hide = (1.0 - s.vis) * SLIDE;
+        let theme = design::Theme::current(cx);
+        let frame = design::animation::tooltip_frame(s.vis);
+        let [sx, sy, alpha] = frame.unwrap_or([1., 1., s.vis.clamp(0., 1.)]);
+        let width = (s.width * sx).min(w);
+        let height = TOOLTIP_HEIGHT * sy;
+        let hide = if frame.is_some() {
+            0.
+        } else {
+            (1.0 - s.vis) * SLIDE
+        };
         let gap = gap(ui::settings(cx).cursor_scale);
-        let top = top(s.shown.as_ref().map(|(_, a)| *a), gap, hide);
+        let anchor = s.shown.as_ref().map(|(_, a)| *a);
+        let top = top(anchor, gap, hide)
+            + if matches!(anchor, Some(Anchor::Above)) {
+                TOOLTIP_HEIGHT - height
+            } else {
+                0.
+            };
         div()
             .size_full()
             .debug_selector(|| "tooltip".into())
             .when_some(s.shown.clone(), |d, (text, _)| {
                 d.child(
-                    tooltip(text, s.width, scroll)
+                    tooltip(text, width, scroll)
+                        .h(px(height))
+                        .when(theme.surfaces.tooltip.material.is_some(), |d| {
+                            theme
+                                .surfaces
+                                .tooltip
+                                .apply(d, theme.tooltip, 0.0)
+                                .text_color(gpui::rgba(theme.on_tooltip))
+                        })
                         .absolute()
-                        .left(px((w - s.width) / 2.0))
+                        .left(px((w - width) / 2.0))
                         .top(px(top))
-                        .opacity(s.vis),
+                        .opacity(alpha),
                 )
             })
     }

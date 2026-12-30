@@ -52,6 +52,7 @@ impl Render for Dialog {
             i18n::t(cx, "common.cancel"),
             Variant::Default,
         )
+        .secondary(&theme)
         .on_click(move |_, _, cx| ui::command(panel, PanelCommand::Close, cx));
         let action = confirm.action.clone();
         let ok = components::button(&theme, "confirm-ok", confirm.ok.clone(), confirm.variant)

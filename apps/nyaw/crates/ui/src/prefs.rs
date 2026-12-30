@@ -224,8 +224,9 @@ impl Render for ColorDialog {
             i18n::t(cx, "common.cancel"),
             Variant::Default,
         )
+        .secondary(&theme)
         .on_click(move |_, _, cx| close(cx));
-        components::card_panel(&theme)
+        components::dialog_panel(&theme)
             .flex()
             .flex_col()
             .items_center()
@@ -622,8 +623,9 @@ impl Render for BrightnessDialog {
             i18n::t(cx, "common.cancel"),
             Variant::Default,
         )
+        .secondary(&theme)
         .on_click(move |_, _, cx| close(cx));
-        components::card_panel(&theme)
+        components::dialog_panel(&theme)
             .flex()
             .flex_col()
             .items_center()

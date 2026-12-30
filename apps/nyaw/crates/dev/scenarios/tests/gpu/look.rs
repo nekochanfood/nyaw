@@ -96,6 +96,247 @@ fn preset(name: &str) -> Accent {
     found.expect("known preset").1
 }
 
+fn screen(
+    category: Category,
+    page: Option<Page>,
+    cx: &mut gpui::App,
+) -> gpui::WindowHandle<ui::PanelRoot> {
+    open_panel_window(cx, settings::PX, move |_, cx| {
+        let view = cx.new(|_| {
+            let mut settings = Settings::new(0);
+            settings.category = category;
+            settings.pages.extend(page);
+            settings
+        });
+        // 本番と同じ配置方法（影の余白の内側にパネルが収まり、コンテンツ幅も本番と同一になる）。
+        cx.new(|_| ui::PanelRoot::new(view.into()))
+    })
+    .expect("cannot open panel window")
+}
+
+/// 同梱テーマの読み込みから実機のピクセルシェーダーまでを通す。
+pub fn material() {
+    if !crate::common::should_run("look_material") {
+        return;
+    }
+    struct Probe;
+    impl Render for Probe {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+                .size_full()
+                .bg(gpui::red())
+                .child(
+                    div()
+                        .absolute()
+                        .left(px(6.))
+                        .top_0()
+                        .right_0()
+                        .h(px(48.))
+                        .bg(gpui::blue()),
+                )
+                .child(div().absolute().inset_0().bg(gpui::material(
+                    gpui::white(),
+                    14,
+                    0.0,
+                    gpui::blue(),
+                )))
+        }
+    }
+    let shots = Rc::new(RefCell::new(None));
+    let out = shots.clone();
+    ui::application().run(move |cx| {
+        ui::install(cx);
+        design::font::install(cx);
+        design::corner::install();
+        cx.set_global(wrist::FACE_PREVIEW);
+        cx.default_global::<preferences::State>().current.theme =
+            preferences::ThemeChoice::plugin("net.chanfoo.nyaw.extras.theme/aqua-glass").unwrap();
+        plugins::load_extras(cx);
+        i18n::set_current(cx, i18n::Lang::JA);
+        let probe = open_panel_window(cx, (128, 96), |_, cx| cx.new(|_| Probe)).unwrap();
+        let window = screen(Category::Appearance, None, cx);
+        let keyboard = screen(Category::Input, Some(Page::KeyboardLooks), cx);
+        let watch = screen(Category::Appearance, Some(Page::Watch), cx);
+        let summon: dashboard::Summon = |from, opened| {
+            ui::PanelSpec::spawn(from, |id, _, cx| {
+                opened(id, cx);
+                Settings::new(id)
+            })
+        };
+        let mut bar = None;
+        let bar_window = open_panel_window(cx, (1024, 118), |window, cx| {
+            let view = dashboard::spec(|_, _| {}, summon, summon, false).build(0, window, cx);
+            bar = view.clone().downcast::<dashboard::Dashboard>().ok();
+            cx.new(|_| ui::PanelRoot::new(view))
+        });
+        let search = screen(Category::Appearance, None, cx);
+        let mut panels = vec![("bar", bar_window.unwrap()), ("search", search)];
+        let quit = cx
+            .update_window(window.into(), |_, w, cx| {
+                ui::quit_dialog(w, cx, |_| {}, |build| ui::PanelSpec::spawn(1, build))
+            })
+            .unwrap();
+        let dialog = open_panel_window(cx, quit.resolution(), move |w, cx| {
+            let view = quit.build(3, w, cx);
+            cx.new(|_| ui::PanelRoot::new(view))
+        })
+        .unwrap();
+        panels.push(("dialog", dialog));
+        let bar = bar.expect("the dashboard view");
+        for (id, (page, name)) in [
+            (dashboard::Page::QuickSettings, "quick"),
+            (dashboard::Page::Launcher, "launcher"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            bar.update(cx, |bar, cx| bar.toggle(page, cx));
+            let spec = cx.global_mut::<PanelControl>().spawns.pop();
+            let spec = spec.expect("the dashboard opens the page");
+            let window = open_panel_window(cx, settings::PX, move |window, cx| {
+                let view = spec.build(id + 1, window, cx);
+                cx.new(|_| ui::PanelRoot::new(view))
+            });
+            panels.push((name, window.unwrap()));
+        }
+
+        cx.spawn(async move |cx| {
+            for _ in 0..8 {
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+                if let Ok(frame) = cx
+                    .update_window(window.into(), |_, w, cx| capture(w, cx))
+                    .unwrap()
+                    && let Ok(pattern) = cx
+                        .update_window(probe.into(), |_, w, cx| capture(w, cx))
+                        .unwrap()
+                {
+                    *out.borrow_mut() = Some((frame, pattern));
+                }
+            }
+            design::drive::hold();
+            cx.update_window(search.into(), |_, w, cx| capture(w, cx))
+                .unwrap()
+                .unwrap();
+            crate::look_settings_search::click(cx, search, crate::look_settings_search::OPEN_X);
+            design::drive::advance(Duration::from_secs(1));
+            cx.update(|cx| {
+                let accent = Accent::PRESETS[3].1;
+                cx.default_global::<preferences::State>()
+                    .current
+                    .personal_color = Some(preferences::PersonalColor {
+                    lightness: accent.lightness,
+                    chroma: accent.chroma,
+                    hue: accent.hue,
+                });
+                design::Theme::set_accent(accent, cx);
+                cx.refresh_windows();
+            });
+            for _ in 0..6 {
+                cx.update(|cx| cx.refresh_windows());
+                cx.background_executor()
+                    .timer(Duration::from_millis(100))
+                    .await;
+            }
+            for (name, handle) in [("red", window), ("keyboard", keyboard), ("watch", watch)]
+                .into_iter()
+                .chain(panels)
+            {
+                let frame = cx
+                    .update_window(handle.into(), |_, w, cx| capture(w, cx))
+                    .unwrap()
+                    .unwrap();
+                save(&frame, &format!("target/tmp/look-material-{name}.bmp"));
+                if name == "quick" || name == "launcher" {
+                    // グラデーションが両端の付近で途切れていないこと。
+                    let row = if name == "quick" { 360 } else { 63 };
+                    let line = &frame.rgba.as_chunks::<4>().0[row * frame.width as usize..];
+                    for (x, inner) in [(43, 47), (980, 976)] {
+                        assert!(
+                            line[x]
+                                .iter()
+                                .zip(line[inner])
+                                .all(|(a, b)| a.abs_diff(b) <= 2),
+                            "{name} at {x}"
+                        );
+                    }
+                }
+                if name == "dialog" {
+                    let w = frame.width as usize;
+                    let h = frame.height as usize;
+                    let pixels = frame.rgba.as_chunks::<4>().0;
+                    let top = pixels[32 * w + w / 2][0];
+                    let bottom = pixels[(h - 32) * w + w / 2][0];
+                    assert!(
+                        top.saturating_sub(bottom) > 20,
+                        "dialog gradient {top} -> {bottom}"
+                    );
+                    // 確認ボタンは赤いキーキャップで、白い文字を持つ。
+                    let face = pixels[246 * w + 330];
+                    let crease = pixels[267 * w + 330][0];
+                    assert!(
+                        face[0] > 160 && face[0].saturating_sub(face[1]) > 80,
+                        "red keycap face {face:?}"
+                    );
+                    assert!(
+                        crease < face[0].saturating_sub(10),
+                        "keycap crease {crease} face {face:?}"
+                    );
+                    let label_g = (246..258)
+                        .flat_map(|y| (375..420).map(move |x| pixels[y * w + x][1]))
+                        .max()
+                        .unwrap_or(0);
+                    assert!(label_g > 220, "white label on red keycap {label_g}");
+                }
+                if name == "search" {
+                    let back = frame.rgba.as_chunks::<4>().0[63 * frame.width as usize + 50];
+                    assert!(back[0] < 120, "secondary back button {back:?}");
+                }
+                if name == "keyboard" {
+                    let deck = frame.rgba.as_chunks::<4>().0[190 * frame.width as usize + 940];
+                    assert!(deck[0] > deck[2], "red keyboard deck {deck:?}");
+                }
+                if name == "red" {
+                    let pixels = frame.rgba.as_chunks::<4>().0;
+                    let open_search = pixels[51 * frame.width as usize + 291][0];
+                    let search_corner = pixels[38 * frame.width as usize + 280][0];
+                    assert!(
+                        open_search < 120 && search_corner > 200,
+                        "rubber search button {open_search} / corner {search_corner}"
+                    );
+                    let row = 470 * frame.width as usize;
+                    assert!(
+                        pixels[row + 345][0] < pixels[row + 354][0],
+                        "sidebar shadow"
+                    );
+                    assert!(
+                        pixels[row + 40][0] > pixels[row + 334][0],
+                        "sidebar shading"
+                    );
+                    let c = frame.rgba.as_chunks::<4>().0[50 * frame.width as usize + 670];
+                    assert!(c[0] > c[2], "{c:?}");
+                }
+            }
+            cx.update(|cx| cx.quit());
+        })
+        .detach();
+    });
+    let (frame, pattern) = shots.take().expect("settings capture");
+    save(&frame, "target/tmp/look-material.bmp");
+    // どちらも赤より上の位置で、x >= 6の青い領域の色を屈折で取り込めるのは上端の縁だけ。
+    let sample = |y: usize| pattern.rgba.as_chunks::<4>().0[y * pattern.width as usize + 2];
+    let (blue, red) = (sample(30), sample(66));
+    assert!(blue[2] > blue[0] && red[0] > red[2], "{blue:?} {red:?}");
+    // 見出しの中央で、反射の境界を挟む上下が単色に戻っていないこと。
+    let pixel = |y: usize| frame.rgba.as_chunks::<4>().0[y * frame.width as usize + 670];
+    let (upper, lower) = (pixel(50), pixel(74));
+    assert!(
+        upper[2] > upper[0] && upper[0] > lower[0] + 5,
+        "{upper:?} {lower:?}"
+    );
+}
+
 pub fn main() {
     if !crate::common::should_run("look") {
         return;
@@ -117,20 +358,6 @@ pub fn main() {
         );
         plugins::load_now(std::path::Path::new(example), plugins::Source::Dev, cx);
         let font_dir = load_serif_plugin(cx);
-        // 設定画面のカテゴリー `category`（`page` があればその上に詳細画面を表示して）を開いたウィンドウ。
-        let screen = |category: Category, page: Option<Page>, cx: &mut gpui::App| {
-            open_panel_window(cx, settings::PX, move |_, cx| {
-                let view = cx.new(|_| {
-                    let mut settings = Settings::new(0);
-                    settings.category = category;
-                    settings.pages.extend(page);
-                    settings
-                });
-                // 本番と同じ配置方法（影の余白の内側にパネルが収まり、コンテンツ幅も本番と同一になる）。
-                cx.new(|_| ui::PanelRoot::new(view.into()))
-            })
-            .expect("cannot open panel window")
-        };
         let (appearance, themes, watch, pointer, keyboard) = (
             screen(Category::Appearance, None, cx),
             screen(Category::Appearance, Some(Page::Theme), cx),

@@ -39,7 +39,9 @@ pub use wizard::{
     wizard_next_muted, wizard_panel, wizard_step, wizard_welcome, wizard_welcome_revealing,
 };
 
-use crate::{Theme, duration_ms, font_size, radius, spacing};
+#[cfg(test)]
+use crate::duration_ms;
+use crate::{Theme, font_size, radius, spacing};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Variant {
@@ -108,13 +110,63 @@ impl Fade {
         let Some(start) = self.start else {
             return (self.to, false);
         };
-        let t =
-            crate::animation::progress(now.saturating_duration_since(start), duration_ms::NORMAL);
+        let t = crate::animation::Motion::Control.progress(now.saturating_duration_since(start));
         if t >= 1.0 {
             return (self.to, false);
         }
         (
-            mix(self.from, self.to, crate::animation::Motion::Enter.ease(t)),
+            mix(
+                self.from,
+                self.to,
+                crate::animation::Motion::Control.ease(t),
+            ),
+            true,
+        )
+    }
+}
+
+/// マテリアルの状態（0: 通常、1: ホバー、2: 押下）を色の遷移と同じ時間・曲線で補間する。
+#[derive(Clone, Copy, PartialEq)]
+struct StateFade {
+    from: f32,
+    to: f32,
+    start: Option<Instant>,
+}
+
+impl StateFade {
+    fn rest(value: f32) -> Self {
+        Self {
+            from: value,
+            to: value,
+            start: None,
+        }
+    }
+
+    fn toward(self, to: f32, now: Instant, animated: bool) -> Self {
+        if !animated {
+            return Self::rest(to);
+        }
+        if self.to == to {
+            return self;
+        }
+        let from = self.at(now).0;
+        Self {
+            from,
+            to,
+            start: Some(now),
+        }
+    }
+
+    fn at(&self, now: Instant) -> (f32, bool) {
+        let Some(start) = self.start else {
+            return (self.to, false);
+        };
+        let t = crate::animation::Motion::Control.progress(now.saturating_duration_since(start));
+        if t >= 1.0 {
+            return (self.to, false);
+        }
+        (
+            self.from + (self.to - self.from) * crate::animation::Motion::Control.ease(t),
             true,
         )
     }
@@ -171,6 +223,7 @@ pub fn mix(a: u32, b: u32, t: f32) -> u32 {
 struct State {
     pointer: Pointer,
     fade: Fade,
+    mat: StateFade,
     /// 今表示している前景色（文字・アイコン）。背景色の遷移中は、切り替え先の色と比べて
     /// 背景色とのコントラストが保てる間は切り替えない（[`Button::render`]）。
     ink: Hsla,
@@ -181,15 +234,13 @@ struct State {
 /// 波紋の `elapsed_ms` 時点の（半径, 不透明度 0..=255）。`reach` は起点から最遠の角までの距離。完了していれば `None`。
 /// 半径は ease-out で拡大し、不透明度は線形に減衰する。
 fn ripple_frame(elapsed_ms: f32, reach: f32) -> Option<(f32, u8)> {
-    let t = crate::animation::progress(
-        std::time::Duration::from_secs_f32(elapsed_ms / 1000.0),
-        duration_ms::SLOW,
-    );
+    let t = crate::animation::Motion::Ripple
+        .progress(std::time::Duration::from_secs_f32(elapsed_ms / 1000.0));
     if !(0.0..1.0).contains(&t) {
         return None;
     }
     Some((
-        reach * crate::animation::Motion::Enter.ease(t),
+        reach * crate::animation::Motion::Ripple.ease(t),
         (RIPPLE_ALPHA * (1.0 - t)) as u8,
     ))
 }
@@ -226,6 +277,7 @@ const BUTTON_PADDING: f32 = 32.0;
 pub struct Button {
     id: SharedString,
     base: Stateful<Div>,
+    surface_style: crate::Surface,
     rest: u32,
     hover: u32,
     active: u32,
@@ -247,6 +299,25 @@ pub struct Button {
 }
 
 impl Button {
+    /// テーマが `secondary` を指定している場合だけ面を切り替える。指定がなければ従来のバリアントを保つ。
+    pub fn secondary(self, theme: &Theme) -> Self {
+        self.surface(theme, theme.surfaces.secondary)
+    }
+
+    /// テーマがマテリアルを指定した場合だけ、その面に切り替える。指定がなければ従来の見た目を保つ。
+    pub fn surface(mut self, theme: &Theme, surface: crate::Surface) -> Self {
+        if surface.material.is_some() {
+            self.surface_style = surface;
+            self.ghost = false;
+            self.rest = theme.neutral_solid;
+            self.hover = theme.neutral_solid_hover;
+            self.active = theme.neutral_solid;
+            self.ink = theme.neutral_base;
+            self.base = self.base.text_color(rgba(self.ink));
+        }
+        self
+    }
+
     /// 波紋エフェクト（押下位置から広がる効果）を無効にする。既定では有効。
     pub fn no_ripple(mut self) -> Self {
         self.ripple = false;
@@ -311,8 +382,9 @@ impl Button {
     /// [`Variant::Ghost`] と同じく、通常時の背景を透明にし、ホバー・押下でだけ `hover`・`active` の色を付ける（カードの上など、
     /// Ghost の既定の色が合わない場所用）。通常時の色は、ホバー色の不透明度を0にしたものにする（別の色の透明にすると、
     /// 背景の出入りの途中で色相がずれる）。
-    fn into_ghost(mut self, hover: u32, active: u32) -> Self {
+    fn into_ghost(mut self, theme: &Theme, hover: u32, active: u32) -> Self {
         (self.rest, self.hover, self.active) = (hover & !0xff, hover, active);
+        self.surface_style = theme.surfaces.row;
         self.ghost = true;
         self
     }
@@ -340,14 +412,19 @@ pub fn button(
 /// 押せないボタン（[`Button::disabled`]）の子要素の不透明度。
 pub const DISABLED_OPACITY: f32 = 0.4;
 
-/// 無効化ボタン: 現在の状態（「設定中」等）をボタンの位置に表示する。塗りのない枠線のみのカプセルに、
-/// チェックマークと文字（`neutral-text-low`）を配置する。ホバー・押下で色は変わらず、波紋も効果音も出ない。地・カードのどちらにも配置可能。
+/// 無効化ボタン: 現在の状態（「設定中」等）をボタンの位置に表示する。既定では塗りのない枠線のみのカプセルに、
+/// チェックマークと文字（`neutral-text-low`）を配置する（テーマが `button` にマテリアルを指定した場合は塗りのある面になる）。ホバー・押下で色は変わらず、波紋も効果音も出ない。地・カードのどちらにも配置可能。
 pub fn disabled_button(
     theme: &Theme,
     id: impl Into<SharedString>,
     label: impl Into<SharedString>,
 ) -> Button {
-    let mut b = inert(base_button(theme, id.into(), Variant::Ghost));
+    let variant = if theme.surfaces.button.material.is_some() {
+        Variant::Default
+    } else {
+        Variant::Ghost
+    };
+    let mut b = inert(base_button(theme, id.into(), variant));
     b.disabled = true;
     let check = crate::icon(&crate::icons::CHECK)
         .weight(crate::Weight::Bold)
@@ -379,6 +456,13 @@ pub fn icon_button(
     )
 }
 
+/// 入力欄の内側に置くクリアボタン。欄の背景と重なっても影を二重にしないよう、アイコンの面指定を外す。
+pub fn field_clear_button(theme: &Theme, id: &'static str, tip: impl Into<SharedString>) -> Button {
+    let mut field = *theme;
+    field.surfaces.icon = Default::default();
+    icon_button(&field, id, &crate::icons::X, tip, Variant::Ghost)
+}
+
 /// コンテンツのない横長ボタン（文字ボタンと同じ高さ・角丸・状態色。左右パディングは控えめ）。子要素（アイコンと文字等）は呼び出し側が追加する。
 pub fn content_button(theme: &Theme, id: impl Into<SharedString>, variant: Variant) -> Button {
     let mut b = base_button(theme, id.into(), variant);
@@ -394,6 +478,11 @@ pub fn round_button(
     variant: Variant,
 ) -> Button {
     let mut b = base_button(theme, id.into(), variant).tooltip(tooltip);
+    b.surface_style = theme.surfaces.icon;
+    if b.ghost && b.surface_style.material.is_some() {
+        b.ghost = false;
+        b.rest = theme.card;
+    }
     b.base = b.base.w(px(BUTTON_HEIGHT));
     b
 }
@@ -470,6 +559,11 @@ fn base_button(theme: &Theme, id: SharedString, variant: Variant) -> Button {
     Button {
         id,
         base,
+        surface_style: if matches!(variant, Variant::Ghost) {
+            theme.surfaces.row
+        } else {
+            theme.surfaces.button
+        },
         rest: bg,
         hover,
         active,
@@ -515,12 +609,14 @@ impl RenderOnce for Button {
         let state = window.use_keyed_state(self.id.clone(), cx, move |_, _| State {
             pointer: Pointer::default(),
             fade: Fade::rest(rest, 0),
+            mat: StateFade::rest(0.0),
             ink: target_ink,
             ripple: None,
         });
         let State {
             pointer: p,
             fade: f,
+            mat: m,
             ripple,
             ink: shown_ink,
         } = *state.read(cx);
@@ -539,7 +635,21 @@ impl RenderOnce for Button {
             state.update(cx, |s, _| s.fade = next);
         }
         let (color, moving) = next.at(now);
-        if moving {
+        let target_mat = if self.disabled {
+            0.0
+        } else if p.pressed {
+            2.0
+        } else if p.hovered {
+            1.0
+        } else {
+            0.0
+        };
+        let next_mat = m.toward(target_mat, now, animated);
+        if next_mat != m {
+            state.update(cx, |s, _| s.mat = next_mat);
+        }
+        let (material_state, mat_moving) = next_mat.at(now);
+        if moving || mat_moving {
             keep_drawing(window, cx);
         }
 
@@ -586,6 +696,11 @@ impl RenderOnce for Button {
         let (down, up) = (set(None, Some(true)), set(None, Some(false)));
         let up_out = set(None, Some(false));
         // ボタンごとに異なる角丸（`rounded*` で上書き済みのものを含む）。未指定の角は0。
+        if !self.ghost
+            && let Some(radius) = self.surface_style.radius
+        {
+            self.base = self.base.rounded(px(radius as f32));
+        }
         let rem = window.rem_size();
         let corners = {
             let c = &self.base.style().corner_radii;
@@ -667,6 +782,17 @@ impl RenderOnce for Button {
             Some(mark) => {
                 let mark = mark.view(format!("{id}-mark"), color, p.pressed, window, cx);
                 self.base.child(mark)
+            }
+            None if self.ghost && self.surface_style.material.is_some() && background.a > 0.0 => {
+                self.base.bg(gpui::material(
+                    background,
+                    self.surface_style.material.unwrap(),
+                    material_state,
+                    rgba(self.surface_style.accent),
+                ))
+            }
+            None if !self.ghost && background.a == 1.0 => {
+                self.surface_style.apply(self.base, color, material_state)
             }
             None => self.base.bg(background),
         };
@@ -961,6 +1087,8 @@ pub fn switch_display(theme: &Theme, id: impl Into<SharedString>, on: bool) -> S
         travel: lane - knob.0,
         pad,
         track: (theme.groove, theme.accent_solid),
+        track_style: theme.surfaces.track,
+        knob_style: theme.surfaces.knob,
         knob_color: (theme.card, theme.on_accent),
     };
     div()
@@ -989,6 +1117,8 @@ struct SwitchKnob {
     track: (u32, u32),
     /// ノブ色（オフ, オン）。
     knob_color: (u32, u32),
+    track_style: crate::Surface,
+    knob_style: crate::Surface,
 }
 
 impl RenderOnce for SwitchKnob {
@@ -1005,7 +1135,7 @@ impl RenderOnce for SwitchKnob {
             keep_drawing(window, cx);
         }
         let at = at.clamp(0.0, 1.0);
-        let c = |(off, on): (u32, u32)| rgba(mix(off, on, at));
+        let c = |(off, on): (u32, u32)| mix(off, on, at);
         // 背景はスイッチ全体に敷き、ノブと同じ進行度で色が遷移する。
         div()
             .flex()
@@ -1014,7 +1144,7 @@ impl RenderOnce for SwitchKnob {
             .inset_0()
             .px(px(self.pad))
             .rounded(px(radius::FULL))
-            .bg(c(self.track))
+            .map(|d| self.track_style.apply(d, c(self.track), 0.0))
             .child(
                 div()
                     .debug_selector(move || selector.to_string())
@@ -1024,9 +1154,47 @@ impl RenderOnce for SwitchKnob {
                     .rounded(px(radius::FULL))
                     // 既定のスーパーエリプスではなく、スライダーのハンドルと同じ半円の端にする。
                     .circular_corners()
-                    .bg(c(self.knob_color))
+                    .map(|d| self.knob_style.apply(d, c(self.knob_color), 0.0))
                     .ml(px(self.travel * at)),
             )
+    }
+}
+
+impl Theme {
+    /// バーと文字盤の操作部品は外側の角丸を外し、ボタンの面を `icon` スロットに揃える。
+    pub fn for_bar(mut self) -> Self {
+        self.surfaces.icon.radius = None;
+        self.surfaces.button = self.surfaces.icon;
+        self
+    }
+}
+
+impl crate::Surfaces {
+    pub fn panel_radius(self) -> f32 {
+        self.panel.radius.map_or(radius::XL, f32::from)
+    }
+}
+
+impl crate::Surface {
+    pub fn apply<T: Styled>(self, mut face: T, color: u32, state: f32) -> T {
+        if let Some(role) = self.material {
+            face = face.bg(gpui::material(rgba(color), role, state, rgba(self.accent)));
+        } else {
+            face = face.bg(rgba(color));
+        }
+        if let Some(radius) = self.radius {
+            face = face.rounded(px(radius as f32));
+        }
+        if let Some((ink, y, blur)) = self.shadow {
+            face = face.shadow(vec![gpui::BoxShadow {
+                color: rgba(ink).into(),
+                offset: point(px(0.), px(y as f32)),
+                blur_radius: px(blur as f32),
+                spread_radius: px(0.),
+                inset: false,
+            }]);
+        }
+        face
     }
 }
 
@@ -1080,7 +1248,7 @@ pub fn panel(theme: &Theme) -> Div {
     panel_base(div())
         .p(px(spacing::MD))
         .rounded(px(radius::XL))
-        .bg(rgba(theme.background))
+        .map(|d| theme.surfaces.panel.apply(d, theme.background, 0.0))
         .text_color(rgba(theme.neutral_text))
 }
 
@@ -1088,18 +1256,32 @@ pub fn panel(theme: &Theme) -> Div {
 pub fn card(theme: &Theme) -> Div {
     div()
         .rounded(px(radius::LG))
-        .bg(rgba(theme.card))
+        .map(|d| theme.surfaces.card.apply(d, theme.card, 0.0))
         .text_color(rgba(theme.neutral_text))
 }
 
 /// 子要素の幅に収まるカードパネル（[`card_panel`] の、ウィンドウ全体に広がらない版）。配置は呼び出し側が決定する。
 pub fn card_panel_fit(theme: &Theme) -> Div {
-    card(theme).rounded(px(radius::XL)).shadow(panel_shadow())
+    panel_face(theme, theme.surfaces.card)
+}
+
+fn panel_face(theme: &Theme, surface: crate::Surface) -> Div {
+    div()
+        .text_color(rgba(theme.neutral_text))
+        .rounded(px(radius::XL))
+        .shadow(panel_shadow())
+        .map(|d| surface.apply(d, theme.card, 0.0))
 }
 
 /// カード1枚のみの画面: 背景（[`panel`]）を敷かず、カードがパネル全体を占める。角丸はパネルの `XL`。
 pub fn card_panel(theme: &Theme) -> Div {
-    panel_base(card(theme)).rounded(px(radius::XL))
+    card_panel_fit(theme).absolute().inset(px(PANEL_MARGIN))
+}
+
+pub fn dialog_panel(theme: &Theme) -> Div {
+    panel_face(theme, theme.surfaces.dialog)
+        .absolute()
+        .inset(px(PANEL_MARGIN))
 }
 
 /// ナビゲーションバーの高さ（ボタン + 上下 `SM`）。カプセル形のため、ボタン（`FULL`）の角丸はバーの角丸と同心。
@@ -1168,6 +1350,11 @@ pub fn nav_bar(
     leading: Vec<Button>,
     trailing: Vec<Button>,
 ) -> Div {
+    let theme = &theme.for_bar();
+    let pill = |mut b: Button| {
+        b.surface_style.radius = None;
+        b.rounded(px(radius::FULL))
+    };
     let (close_id, close_glyph) = if minimize {
         ("nav-minimize", &crate::icons::MINUS)
     } else {
@@ -1199,7 +1386,7 @@ pub fn nav_bar(
                 // 背景のないボタン: 通常は文字だけで、ホバー・押下時に背景が付く。ホバー・押下の色は、カードの上に置くバーの
                 // ほかのボタン（`Default`）と同じにする（`Ghost` の色は、背景の上に置くものでカードの上では1段ずれる）。
                 content_button(theme, "nav-title", Variant::Default)
-                    .into_ghost(theme.control_hover, theme.control_active)
+                    .into_ghost(theme, theme.control_hover, theme.control_active)
                     .min_w_0()
                     .child(div().min_w_0().truncate().child(title.text))
                     .child(crate::icon(&crate::icons::CARET_UP_DOWN).size(px(font_size::MD)))
@@ -1229,7 +1416,12 @@ pub fn nav_bar(
             .child(
                 card(theme)
                     // 縮小時の線はダークテーマでも暗い背景に埋もれないようライトの色で描画し、展開に伴い現テーマの色へ遷移する。
-                    .bg(rgba(mix(Theme::LIGHT.card, theme.card, grown)))
+                    .map(|d| {
+                        theme
+                            .surfaces
+                            .card
+                            .apply(d, mix(Theme::LIGHT.card, theme.card, grown), 0.0)
+                    })
                     .relative()
                     .shadow(panel_shadow())
                     .rounded(px(radius::FULL))
@@ -1246,7 +1438,7 @@ pub fn nav_bar(
                             .pr(px(buttons))
                             .text_color(rgba(theme.neutral_text))
                             .gap(px(spacing::SM))
-                            .children(leading)
+                            .children(leading.into_iter().map(pill))
                             .child(title)
                             .child(
                                 div()
@@ -1255,7 +1447,7 @@ pub fn nav_bar(
                                     .right(px(spacing::SM))
                                     .flex()
                                     .gap(px(spacing::SM))
-                                    .children(trailing)
+                                    .children(trailing.into_iter().map(pill))
                                     .child(
                                         icon_button(
                                             theme,
@@ -1264,6 +1456,7 @@ pub fn nav_bar(
                                             close_tooltip,
                                             Variant::Default,
                                         )
+                                        .secondary(theme)
                                         .on_click(on_close),
                                     ),
                             ),
@@ -1330,8 +1523,11 @@ pub fn menu_item_with(
     glyph: impl IntoElement,
     label: impl IntoElement,
 ) -> Button {
-    let mut b = base_button(theme, id.into(), Variant::Default)
-        .into_ghost(theme.control_hover, theme.control_active);
+    let mut b = base_button(theme, id.into(), Variant::Default).into_ghost(
+        theme,
+        theme.control_hover,
+        theme.control_active,
+    );
     b.base = b
         .base
         .w_full()
@@ -1351,6 +1547,7 @@ pub fn menu_item_with(
 /// コンテンツは縦に中央揃えで積む。サイズと子要素（アイコン・文字）は呼び出し側が追加する。
 pub fn tile(theme: &Theme, id: impl Into<SharedString>) -> Button {
     let mut b = base_button(theme, id.into(), Variant::Default);
+    b.surface_style = theme.surfaces.icon;
     (b.rest, b.hover, b.active) = (theme.card, theme.control_hover, theme.control_active);
     b.base = b
         .base
@@ -1429,7 +1626,7 @@ pub fn choice(
     label: impl Into<SharedString>,
 ) -> Button {
     let mut b = base_button(theme, id.into(), Variant::Default)
-        .into_ghost(theme.control_hover, theme.control_active)
+        .into_ghost(theme, theme.control_hover, theme.control_active)
         .no_ripple();
     b.mark = Some(ChoiceMark {
         theme: *theme,
@@ -1462,6 +1659,7 @@ pub fn choice_grid(theme: &Theme, columns: u16, choices: impl IntoIterator<Item 
 /// 色が付く（通常時は透明）。
 pub fn ghost_tile(theme: &Theme, id: impl Into<SharedString>) -> Button {
     tile(theme, id).into_ghost(
+        theme,
         theme.control_on_background_hover,
         theme.control_on_background_active,
     )
@@ -1624,8 +1822,11 @@ pub fn select(
     let id: SharedString = id.into();
     let mut b = inert(menu_item(theme, id.clone(), glyph, label)).pr(px(spacing::SM));
     let pick_h = BUTTON_HEIGHT - spacing::SM * 2.0;
-    let mut pick = base_button(theme, format!("{id}-pick").into(), Variant::Default)
-        .into_ghost(theme.control_hover, theme.control_active);
+    let mut pick = base_button(theme, format!("{id}-pick").into(), Variant::Default).into_ghost(
+        theme,
+        theme.control_hover,
+        theme.control_active,
+    );
     pick.base = pick
         .base
         .relative()
@@ -1709,8 +1910,11 @@ pub fn select_option(
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Button {
-    let mut b = base_button(theme, id.into(), Variant::Default)
-        .into_ghost(theme.control_hover, theme.control_active);
+    let mut b = base_button(theme, id.into(), Variant::Default).into_ghost(
+        theme,
+        theme.control_hover,
+        theme.control_active,
+    );
     b.base = b
         .base
         .w_full()
@@ -2178,7 +2382,7 @@ impl RenderOnce for Dialog {
             .weight(weight)
             .size(px(HEADING_ICON))
             .color(rgba(theme.accent_solid));
-        card_panel(&theme)
+        dialog_panel(&theme)
             .flex()
             .flex_col()
             .justify_center()
@@ -2241,11 +2445,19 @@ fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
                 (dx, dy, [72.0, 132.0, 108.0]),
             ] {
                 // ウィンドウは影で背景から浮かせる（枠線は使用しない）。
-                let card = StyleRefinement::default()
-                    .rounded(px(radius::LG * k))
-                    .shadow_md()
-                    .bg(rgba(theme.card));
-                paint(x, y, w, h, card);
+                let card_radius = theme.surfaces.card.radius.map_or(radius::LG, f32::from) * k;
+                let card = StyleRefinement::default().shadow_md();
+                paint(
+                    x,
+                    y,
+                    w,
+                    h,
+                    theme
+                        .surfaces
+                        .card
+                        .apply(card, theme.card, 0.0)
+                        .rounded(px(card_radius)),
+                );
                 for (i, width) in lines.into_iter().enumerate() {
                     let color = match i {
                         0 => theme.neutral_text,
@@ -2258,7 +2470,13 @@ fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
             // 手前のウィンドウの右下のボタン。上に載る色（`on-accent`）も短い線で表現する。
             let (bw, bh, lw, lh) = (n(52.0), n(22.0), n(24.0), n(4.0));
             let (x, y) = (dx + w - pad - bw, dy + h - pad - bh);
-            let button = pill(theme.accent_solid).circular_corners();
+            let button_radius = theme.surfaces.button.radius.map_or(radius::FULL, f32::from) * k;
+            let button = theme
+                .surfaces
+                .button
+                .apply(pill(theme.accent_solid), theme.accent_solid, 0.0)
+                .rounded(px(button_radius))
+                .circular_corners();
             paint(x, y, bw, bh, button);
             let (lx, ly) = (((bw - lw) / 2.0).floor(), ((bh - lh) / 2.0).floor());
             paint(x + lx, y + ly, lw, lh, pill(theme.on_accent));
@@ -2267,8 +2485,13 @@ fn theme_windows(theme: &Theme, k: f32) -> impl IntoElement + use<> {
     .flex_none()
     .w(px(w + dx + 2.0 * margin))
     .h(px(h + dy + 2.0 * margin))
-    .rounded(px(radius::LG * k))
-    .bg(rgba(theme.background))
+    .map(|d| theme.surfaces.panel.apply(d, theme.background, 0.0))
+    .rounded(px(theme
+        .surfaces
+        .panel
+        .radius
+        .map_or(radius::LG, f32::from)
+        * k))
 }
 
 /// テーマプレビュー（`theme-preview`）: テーマやパーソナルカラーの選択画面で、`theme` の適用結果を表示する。サイズは固定で、
@@ -2318,11 +2541,23 @@ pub fn noted(theme: &Theme, body: impl IntoElement, note: impl Into<SharedString
 
 /// カードの外に置く小さな文字（[`group`] の小見出しと [`noted`] の注釈）。左端をカードの中の文字に揃える。
 fn caption(theme: &Theme, text: impl Into<SharedString>) -> Div {
+    let text = text.into();
+    let shadow = theme.surfaces.caption_shadow.map(|(color, dy)| {
+        div()
+            .absolute()
+            .left(px(spacing::LG))
+            .right(px(spacing::LG))
+            .top(px(dy as f32))
+            .text_color(rgba(color))
+            .child(text.clone())
+    });
     div()
+        .relative()
         .px(px(spacing::LG))
         .text_size(px(font_size::SM))
         .text_color(rgba(theme.neutral_text_low))
-        .child(text.into())
+        .children(shadow)
+        .child(text)
 }
 
 /// 折りたためる区分の見出し（背景上に置く）。左のキャレットで、コンテンツを展開しているか（`open`）を示す。`large` は大きな区分の
@@ -2369,8 +2604,8 @@ pub fn disclosure(
 pub fn surface(theme: &Theme) -> Div {
     div()
         .font(crate::font::font())
-        .bg(rgba(theme.background))
         .rounded(px(radius::XL))
+        .map(|d| theme.surfaces.panel.apply(d, theme.background, 0.0))
         .text_color(rgba(theme.neutral_text))
         .text_size(px(font_size::MD))
         .line_height(px(font_size::MD * 1.4))
@@ -2486,6 +2721,22 @@ mod tests {
         let full = spinner_turns(t0 + Duration::from_millis(500));
         assert!(((quarter - a).rem_euclid(1.0) - 0.25).abs() < 1e-3);
         assert!((full - a).abs() < 1e-3);
+    }
+
+    #[test]
+    fn state_fade_interpolates_material_state_smoothly() {
+        let t0 = Instant::now();
+        let rest = StateFade::rest(0.0);
+        let mid_target = rest.toward(1.0, t0, true);
+        let (_, moving) = mid_target.at(t0);
+        assert!(moving);
+        let (mid, _) = mid_target.at(t0 + Duration::from_millis(duration_ms::NORMAL / 2));
+        assert!(mid > 0.0 && mid < 1.0, "mid {mid}");
+        assert_eq!(
+            mid_target.at(t0 + Duration::from_millis(duration_ms::NORMAL)),
+            (1.0, false)
+        );
+        assert_eq!(rest.toward(1.0, t0, false).at(t0), (1.0, false));
     }
 
     #[test]

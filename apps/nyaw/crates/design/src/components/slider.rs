@@ -72,6 +72,8 @@ pub struct Slider {
     /// 軸に沿った長さ（px）。`None` は親いっぱい（[`Slider::fill`]）。
     length: Option<f32>,
     /// 空いた側（まだ埋まっていない溝）。
+    track_style: crate::Surface,
+    knob_style: crate::Surface,
     groove: u32,
     fill: u32,
     knob: u32,
@@ -92,6 +94,8 @@ pub fn slider(
         value: value.clamp(0.0, 1.0),
         vertical: false,
         length: Some(200.0),
+        track_style: theme.surfaces.track,
+        knob_style: theme.surfaces.knob,
         groove: theme.groove,
         fill: theme.accent_solid,
         // つまみはどのテーマでも白（カードの色に紛れないよう、影で縁取る）。ホバー時もグラブ時も色は変えず、周囲のリングで示す。
@@ -178,6 +182,8 @@ impl RenderOnce for Slider {
             value,
             vertical,
             length,
+            track_style,
+            knob_style,
             groove: groove_color,
             fill,
             knob,
@@ -366,7 +372,7 @@ impl RenderOnce for Slider {
         let mut track = div()
             .absolute()
             .rounded(px(radius::FULL))
-            .bg(rgba(groove_color));
+            .map(|d| track_style.apply(d, groove_color, 0.0));
         let mut travel = div().absolute();
         let mut done = div().absolute();
         let mut filled = div().absolute().rounded(px(radius::FULL)).bg(rgba(fill));
@@ -390,7 +396,7 @@ impl RenderOnce for Slider {
                 spread_radius: px(0.0),
                 inset: false,
             }])
-            .bg(rgba(knob))
+            .map(|d| knob_style.apply(d, knob, 0.0))
             .children(ring)
             .on_mouse_down(MouseButton::Left, press)
             .on_mouse_move(move |_, window, cx| touch(window, cx))

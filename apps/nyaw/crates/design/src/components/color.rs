@@ -26,8 +26,10 @@ pub fn swatch(
     selected: bool,
 ) -> Button {
     let ring = if selected { theme.neutral_text } else { 0 };
-    // スウォッチは正円（全域のスーパーエリプスからは外す）。
-    round_button(theme, id, name, Variant::Ghost)
+    // スウォッチは正円（全域のスーパーエリプスからは外す）。塗りと選択のリングを持つのでアイコンの面指定も外す。
+    let mut palette = *theme;
+    palette.surfaces.icon = Default::default();
+    round_button(&palette, id, name, Variant::Ghost)
         .circular_corners()
         .child(
             div()
@@ -70,7 +72,7 @@ pub fn accent_row(
             .on_click(move |_, window, cx| on_pick(color, window, cx))
     });
     let custom = icon_button(
-        theme,
+        &theme.for_bar(),
         "accent-custom",
         &crate::icons::PLUS,
         label("custom"),

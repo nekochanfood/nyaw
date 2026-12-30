@@ -1,5 +1,5 @@
 //! nyaw のアニメーション。用途ごとの再生時間とイージング（[`Motion`]）を定める。値を補間する仕組みは Panther の `animation` が持つ。
-//! 再生時間は `duration_ms`（`durations.json` 由来）、イージングは用途ごとに固定。
+//! 再生時間は `duration_ms`（`durations.json` 由来）、イージングは用途ごとに定め、選択中のテーマで上書きできる。
 
 use std::time::Duration;
 
@@ -150,16 +150,84 @@ pub enum Motion {
     Settle,
     /// イントロの間に隠していた要素が、下から浮かび上がる。
     Rise,
+    Caret,
+    Control,
+    Ripple,
+    Theme,
+}
+
+thread_local! {
+    static TOOLTIP_FRAMES: std::cell::RefCell<Vec<[f32;3]>> = const { std::cell::RefCell::new(Vec::new()) };
+    static OVERRIDES: std::cell::RefCell<Vec<(Motion, Curve)>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// 軽減設定と同じく UI スレッドに適用。テーマを外すときは空にする。
+pub fn set_curves(curves: &[(Motion, Curve)], frames: &[[f32; 3]]) {
+    TOOLTIP_FRAMES.with_borrow_mut(|active| {
+        active.clear();
+        active.extend_from_slice(frames);
+    });
+    OVERRIDES.with_borrow_mut(|active| {
+        active.clear();
+        active.extend_from_slice(curves);
+    });
+}
+
+/// 等間隔のサンプルを描画時の進行度で補間する（幅、高さ、不透明度）。
+pub fn tooltip_frame(progress: f32) -> Option<[f32; 3]> {
+    TOOLTIP_FRAMES.with_borrow(|frames| {
+        let last = frames.len().checked_sub(1)?;
+        let at = progress.clamp(0., 1.) * last as f32;
+        let i = at as usize;
+        let (a, b) = (frames[i], frames[(i + 1).min(last)]);
+        Some(std::array::from_fn(|j| a[j] + (b[j] - a[j]) * at.fract()))
+    })
 }
 
 impl Motion {
+    pub fn named(name: &str) -> Option<Self> {
+        Some(match name {
+            "Enter" => Self::Enter,
+            "Exit" => Self::Exit,
+            "Return" => Self::Return,
+            "Move" => Self::Move,
+            "Morph" => Self::Morph,
+            "SlideIn" => Self::SlideIn,
+            "SlideOut" => Self::SlideOut,
+            "Grow" => Self::Grow,
+            "Shrink" => Self::Shrink,
+            "Hop" => Self::Hop,
+            "HopIn" => Self::HopIn,
+            "Toggle" => Self::Toggle,
+            "Page" => Self::Page,
+            "Fade" => Self::Fade,
+            "PortalOut" => Self::PortalOut,
+            "PortalIn" => Self::PortalIn,
+            "Pop" => Self::Pop,
+            "Gather" => Self::Gather,
+            "Orbit" => Self::Orbit,
+            "Settle" => Self::Settle,
+            "Rise" => Self::Rise,
+            "Caret" => Self::Caret,
+            "Control" => Self::Control,
+            "Ripple" => Self::Ripple,
+            "Theme" => Self::Theme,
+            _ => return None,
+        })
+    }
+
     /// 再生時間とイージング。
-    pub const fn curve(self) -> Curve {
+    pub fn curve(self) -> Curve {
+        if let Some(curve) =
+            OVERRIDES.with_borrow(|list| list.iter().find(|(m, _)| *m == self).map(|(_, c)| *c))
+        {
+            return curve;
+        }
         let ms = match self {
-            Motion::Return => duration_ms::QUICK,
-            Motion::Enter | Motion::Exit | Motion::Move => duration_ms::NORMAL,
+            Motion::Caret | Motion::Return => duration_ms::QUICK,
+            Motion::Control | Motion::Enter | Motion::Exit | Motion::Move => duration_ms::NORMAL,
             Motion::SlideIn | Motion::SlideOut | Motion::Grow | Motion::Shrink => SLIDE_MS,
-            Motion::Morph => duration_ms::SLOW,
+            Motion::Theme | Motion::Ripple | Motion::Morph => duration_ms::SLOW,
             Motion::Page => PAGE_MS,
             Motion::Fade => FADE_MS,
             Motion::Hop | Motion::HopIn | Motion::Toggle => HOP_MS,
@@ -171,13 +239,21 @@ impl Motion {
             Motion::Rise => 400,
         };
         let ease = match self {
-            Motion::Enter | Motion::Return | Motion::Grow | Motion::Hop | Motion::Toggle => {
-                Ease::OutCubic
-            }
+            Motion::Control
+            | Motion::Ripple
+            | Motion::Theme
+            | Motion::Enter
+            | Motion::Return
+            | Motion::Grow
+            | Motion::Hop
+            | Motion::Toggle => Ease::OutCubic,
             Motion::Exit | Motion::Shrink => Ease::InCubic,
-            Motion::Move | Motion::Morph | Motion::HopIn | Motion::Fade | Motion::Settle => {
-                Ease::InOutCubic
-            }
+            Motion::Caret
+            | Motion::Move
+            | Motion::Morph
+            | Motion::HopIn
+            | Motion::Fade
+            | Motion::Settle => Ease::InOutCubic,
             // 始点・終点ともに緩やかで、中間が速い強いイージング。
             Motion::Page => Ease::InOutQuint,
             Motion::SlideIn | Motion::Pop | Motion::PortalIn => Ease::OutBack,
@@ -215,6 +291,23 @@ impl From<Motion> for Curve {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn theme_motion_respects_reduced_motion_and_resets() {
+        let old = Motion::Enter.curve();
+        set_curves(
+            &[(Motion::Enter, Curve::new(333, Ease::OutQuad))],
+            &[[0.9, 0.9, 0.0], [1., 1., 1.]],
+        );
+        assert_eq!(Motion::Enter.duration_ms(), 333);
+        assert_eq!(tooltip_frame(0.5), Some([0.95, 0.95, 0.5]));
+        set_reduced(true);
+        assert_eq!(Motion::Enter.duration_ms(), 0);
+        set_reduced(false);
+        set_curves(&[], &[]);
+        assert_eq!(Motion::Enter.curve(), old);
+        assert_eq!(tooltip_frame(0.5), None);
+    }
 
     #[test]
     fn slide_overshoots_both_ways_and_settles() {

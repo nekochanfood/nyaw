@@ -70,6 +70,7 @@ impl Render for LinkDialog {
                     i18n::t(cx, "common.cancel"),
                     Variant::Default,
                 )
+                .secondary(&theme)
                 .on_click(move |_, _, cx| crate::command(panel, PanelCommand::Close, cx)),
                 components::button(
                     &theme,

@@ -80,11 +80,36 @@ impl Scheme {
 
     /// 塗りを `accent` にした色。パーソナルカラーを使わないテーマなら、そのままの色。
     pub fn with(&self, accent: Accent) -> Theme {
-        if self.personal_color {
+        let mut theme = if self.personal_color {
             self.colors.accented(self.mode, accent)
         } else {
             self.colors
+        };
+        let s = &mut theme.surfaces;
+        for surface in [
+            &mut s.panel,
+            &mut s.card,
+            &mut s.sidebar,
+            &mut s.sidebar_divider,
+            &mut s.row,
+            &mut s.heading,
+            &mut s.button,
+            &mut s.icon,
+            &mut s.dialog,
+            &mut s.deck,
+            &mut s.key,
+            &mut s.field,
+            &mut s.search,
+            &mut s.secondary,
+            &mut s.tooltip,
+            &mut s.track,
+            &mut s.knob,
+        ] {
+            if surface.material.is_some() {
+                surface.accent = theme.accent_solid;
+            }
         }
+        theme
     }
 }
 

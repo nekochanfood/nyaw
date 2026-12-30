@@ -164,7 +164,9 @@ impl Compose {
             return (None, false);
         }
         let (live, scroll) = (list.is_open(), list.scroll.clone());
-        let theme = Theme::DARK;
+        let current = Theme::current(cx).for_bar();
+        let themed = current.surfaces.card.material.is_some();
+        let theme = if themed { current } else { Theme::DARK };
         let height = content_height(entries.len());
         let room = height - FACE_PX;
         let scrolled = (-f32::from(scroll.offset().y)).clamp(0.0, room);
@@ -330,17 +332,27 @@ impl Compose {
                 ))
         };
         let start = px(RES as f32 / 2.0 - RADIUS);
-        let black = div()
+        let disc_background = div()
+            .map(|d| {
+                theme.surfaces.card.apply(
+                    d,
+                    if themed {
+                        theme.card
+                    } else {
+                        design::scale::BLACK
+                    },
+                    0.0,
+                )
+            })
             .rounded(px(RADIUS))
             .circular_corners()
-            .bg(rgba(design::scale::BLACK))
             .child(bar);
         let view = div()
             .absolute()
             .left(start)
             .top(start)
             .size(px(FACE_PX))
-            .child(disc(RADIUS, 0.0, drop, black))
+            .child(disc(RADIUS, 0.0, drop, disc_background))
             .children((split > 0.0).then(|| part("compose-list-upper", 0.0, split, drop)))
             .child(part("compose-list", split, FACE_PX, 0.0));
         (Some(view), moving)

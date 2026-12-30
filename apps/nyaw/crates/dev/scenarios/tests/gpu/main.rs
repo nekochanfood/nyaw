@@ -78,6 +78,7 @@ const EXACT: &[&str] = &[
     "redraw_idle",
     // SteamVR を起動する
     "shared_steamvr",
+    "look_material",
 ];
 
 const CASES: &[Case] = &[
@@ -97,6 +98,7 @@ const CASES: &[Case] = &[
     ("keyboard", || report(keyboard::main)),
     ("keyboard_hands", || report(keyboard_hands::main)),
     ("keyboard_shots", || report(keyboard_shots::main)),
+    ("look_material", || report(look::material)),
     ("look", || report(look::main)),
     ("look_aod", || report(look_aod::main)),
     ("look_compose", || report(look_compose::main)),

@@ -12,6 +12,31 @@ use ui::{capture, open_panel_window};
 
 const MARGIN: f32 = components::PANEL_MARGIN + spacing::MD + components::BUTTON_HEIGHT / 2.0;
 
+pub(super) fn click(cx: &mut gpui::AsyncApp, window: gpui::WindowHandle<ui::PanelRoot>, x: f32) {
+    let position = point(px(x), px(MARGIN));
+    let button = MouseButton::Left;
+    cx.update_window(window.into(), |_, window, cx| {
+        let down = MouseDownEvent {
+            position,
+            button,
+            click_count: 1,
+            ..Default::default()
+        };
+        let up = MouseUpEvent {
+            position,
+            button,
+            click_count: 1,
+            ..Default::default()
+        };
+        window.dispatch_event(PlatformInput::MouseDown(down), cx);
+        window.dispatch_event(PlatformInput::MouseUp(up), cx);
+    })
+    .unwrap();
+}
+
+pub(super) const OPEN_X: f32 =
+    components::PANEL_MARGIN + 320.0 - spacing::MD - components::BUTTON_HEIGHT / 2.0;
+
 pub fn main() {
     if !crate::common::should_run("look_settings_search") {
         return;
@@ -40,27 +65,6 @@ pub fn main() {
                     i18n::set_current(cx, language.expect("a language"));
                     cx.refresh_windows();
                 });
-                let click = |cx: &mut gpui::AsyncApp, x: f32| {
-                    let position = point(px(x), px(MARGIN));
-                    let button = MouseButton::Left;
-                    cx.update_window(window.into(), |_, window, cx| {
-                        let down = MouseDownEvent {
-                            position,
-                            button,
-                            click_count: 1,
-                            ..Default::default()
-                        };
-                        let up = MouseUpEvent {
-                            position,
-                            button,
-                            click_count: 1,
-                            ..Default::default()
-                        };
-                        window.dispatch_event(PlatformInput::MouseDown(down), cx);
-                        window.dispatch_event(PlatformInput::MouseUp(up), cx);
-                    })
-                    .unwrap();
-                };
                 let types = |cx: &mut gpui::AsyncApp, text: &str| {
                     for c in text.chars() {
                         let mut key = Keystroke::parse("a").unwrap();
@@ -79,15 +83,10 @@ pub fn main() {
                 for step in steps {
                     match step {
                         // 検索ボタンは、サイドバー（320px）の右端。
-                        "open1" => click(
-                            cx,
-                            components::PANEL_MARGIN + 320.0
-                                - spacing::MD
-                                - components::BUTTON_HEIGHT / 2.0,
-                        ),
+                        "open1" => click(cx, window, OPEN_X),
                         "found" => types(cx, query),
                         "empty" => types(cx, "zzz"),
-                        "close1" => click(cx, MARGIN),
+                        "close1" => click(cx, window, MARGIN),
                         _ => {}
                     }
                     // Motion::Page は 300ms。

@@ -617,7 +617,9 @@ impl Render for Settings {
         components::panel(&theme)
             .p(px(0.0))
             // 押し出した本体を、パネルの角丸で切り抜く。
-            .when(moving, |panel| panel.overflow_hidden().clip_rounded())
+            .when(moving || theme.surfaces.sidebar.shadow.is_some(), |panel| {
+                panel.overflow_hidden().clip_rounded()
+            })
             .children(body)
             .child(sidebar)
             // 動いている間は、消えていく側のボタンを押せないようにする。
@@ -665,6 +667,7 @@ impl Settings {
         }
         let (old, new) = search::alphas(t);
         let list = (t < 1.0).then(|| {
+            let count = categories.len();
             components::sidebar(
                 &theme,
                 window,
@@ -675,6 +678,21 @@ impl Settings {
             )
             // 検索画面へ広がる間も、幅を変えない。
             .w(px(SIDEBAR_PX - 2.0 * spacing::MD))
+            .when(theme.surfaces.sidebar_divider.material.is_some(), |list| {
+                list.children((0..=count).map(|i| {
+                    let y = i as f32 * (components::BUTTON_HEIGHT + spacing::XS);
+                    let line = div()
+                        .absolute()
+                        .left(px(-spacing::MD))
+                        .w(px(SIDEBAR_PX))
+                        .top(px(y - spacing::XS / 2.0 - 1.0))
+                        .h(px(2.0));
+                    theme
+                        .surfaces
+                        .sidebar_divider
+                        .apply(line, theme.neutral_border_subtle, 0.0)
+                }))
+            })
             .opacity(old)
         });
         let results = (t > 0.0).then(|| {
@@ -686,8 +704,10 @@ impl Settings {
                 .opacity(new)
                 .child(self.search_results(&theme, cx))
         });
-        // サイドバーのみ `sidebar` で塗り、左角をパネルの角丸に合わせる。検索画面が広がりきったら、右角も合わせる。
-        div()
+        // `sidebar` の角丸を指定したテーマだけ、内側の角を検索欄の展開に合わせてパネルの角まで広げる。
+        // 省略時は従来の角丸と塗りを使い、検索画面が広がりきったときだけ右角を丸める。
+        let panel_radius = theme.surfaces.panel_radius();
+        let mut sidebar = div()
             .relative()
             .size_full()
             .overflow_hidden()
@@ -695,10 +715,28 @@ impl Settings {
             .flex_col()
             .gap(px(spacing::MD))
             .p(px(spacing::MD))
-            .rounded_l(px(radius::XL))
-            .when(t == 1.0, |d| d.rounded_r(px(radius::XL)).clip_rounded())
-            .bg(rgba(theme.sidebar))
-            // 検索結果は見出しの下を通って背景へフェードするので、見出しより先に描く。
+            .rounded_l(px(panel_radius));
+        if let Some(inner) = theme.surfaces.sidebar.radius {
+            let mut face = theme.surfaces.sidebar;
+            face.radius = None;
+            if t == 1.0 {
+                face.shadow = None;
+            }
+            let inner = f32::from(inner);
+            let right = inner + (panel_radius - inner) * t;
+            sidebar = face.apply(
+                sidebar
+                    .rounded_r(px(right))
+                    .when(right > 0.0, |d| d.clip_rounded()),
+                theme.sidebar,
+                0.0,
+            );
+        } else {
+            sidebar = sidebar
+                .when(t == 1.0, |d| d.rounded_r(px(panel_radius)).clip_rounded())
+                .bg(rgba(theme.sidebar));
+        }
+        sidebar // 検索結果は見出しの下を通って背景へフェードするので、見出しより先に描く。
             .children(results)
             .child(self.search_heading(&theme, t, cx))
             .children(list)
@@ -732,12 +770,18 @@ impl Settings {
             })
         };
         // 検索画面に押し出されている間は、右角がパネルの外にあるので丸めない（パネルの角丸で切り抜く）。
-        let corner = if self.search.at().1 { 0.0 } else { radius::XL };
+        let corner = if self.search.at().1 {
+            0.0
+        } else {
+            theme.surfaces.panel_radius()
+        };
         div()
             .relative()
             .size_full()
             .child(
                 components::navigation(&theme, "settings-nav", &stack, page, swipe_back)
+                    // パネルにマテリアルを指定したテーマだけ、左右2列の背景を親パネルにまとめて描かせる。
+                    .when(theme.surfaces.panel.material.is_some(), |n| n.background(0))
                     // ページ背景がパネル右側の角丸を覆わないようにする。
                     .rounded_right(corner)
                     .fading(PAGE_SHIFT),
@@ -815,6 +859,12 @@ impl Settings {
                     i18n::t(cx, "common.back"),
                     Variant::Ghost,
                 )
+                .secondary(&theme)
+                .when(
+                    theme.surfaces.secondary.material.is_some()
+                        && theme.surfaces.heading.material.is_some(),
+                    |b| b.size(px(components::BUTTON_HEIGHT + spacing::MD)),
+                )
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.pages.pop();
                     cx.notify();
@@ -874,6 +924,14 @@ impl Settings {
                         }
                         Some(Page::Update) => update::action(&theme, self.panel, window, cx),
                         _ => None,
+                    })
+                    .when(theme.surfaces.heading.material.is_some(), |d| {
+                        theme
+                            .surfaces
+                            .heading
+                            .apply(d, theme.accent_solid, 0.0)
+                            .px(px(spacing::MD))
+                            .text_color(rgba(theme.on_accent))
                     })
                     .debug_selector(|| "settings-heading".into()),
             );

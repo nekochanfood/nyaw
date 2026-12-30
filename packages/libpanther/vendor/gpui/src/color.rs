@@ -747,6 +747,7 @@ pub(crate) enum BackgroundTag {
     LinearGradient = 1,
     PatternSlash = 2,
     Checkerboard = 3,
+    Material = 4,
 }
 
 /// A color space for color interpolation.
@@ -789,6 +790,7 @@ pub struct Background {
 impl std::fmt::Debug for Background {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         match self.tag {
+            BackgroundTag::Material => write!(f, "Material({:?})", self.solid),
             BackgroundTag::Solid => write!(f, "Solid({:?})", self.solid),
             BackgroundTag::LinearGradient => write!(
                 f,
@@ -820,6 +822,17 @@ impl Default for Background {
             colors: [LinearColorStop::default(), LinearColorStop::default()],
             pad: 0,
         }
+    }
+}
+
+/// PANTHER: a programmable quad fill. Backends without a program use the solid color.
+pub fn material(color: impl Into<Hsla>, role: u8, state: f32, accent: impl Into<Hsla>) -> Background {
+    Background {
+        tag: BackgroundTag::Material,
+        solid: color.into(),
+        gradient_angle_or_pattern_height: f32::from(role),
+        colors: [linear_color_stop(accent.into(), state), LinearColorStop::default()],
+        ..Default::default()
     }
 }
 
@@ -939,7 +952,7 @@ impl Background {
     /// Returns whether the background color is transparent.
     pub fn is_transparent(&self) -> bool {
         match self.tag {
-            BackgroundTag::Solid => self.solid.is_transparent(),
+            BackgroundTag::Solid | BackgroundTag::Material => self.solid.is_transparent(),
             BackgroundTag::LinearGradient => self.colors.iter().all(|c| c.color.is_transparent()),
             BackgroundTag::PatternSlash => self.solid.is_transparent(),
             BackgroundTag::Checkerboard => self.solid.is_transparent(),

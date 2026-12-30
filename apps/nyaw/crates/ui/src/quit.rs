@@ -412,6 +412,7 @@ impl Render for QuitDialog {
             i18n::t(cx, "common.cancel"),
             Variant::Default,
         )
+        .secondary(&theme)
         .on_click(move |_, _, cx| crate::command(panel, PanelCommand::Close, cx));
         let confirm = match self.phase {
             Phase::Ask => components::button(

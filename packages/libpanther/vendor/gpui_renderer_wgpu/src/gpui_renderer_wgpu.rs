@@ -22,4 +22,4 @@ pub use wgpu_context::*;
     any(test, feature = "bench-support", feature = "test-support")
 ))]
 pub use wgpu_renderer::{ReadbackPending, WgpuHeadlessRenderer};
-pub use wgpu_renderer::{GpuContext, WgpuRenderer, WgpuSurfaceConfig};
+pub use wgpu_renderer::{Material, GpuContext, WgpuRenderer, WgpuSurfaceConfig};

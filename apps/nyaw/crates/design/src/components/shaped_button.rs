@@ -121,6 +121,7 @@ pub struct ShapedButton {
     outline: Vec<Position>,
     radius: f32,
     /// 背景の色（ふだん・ホバー・押下）。
+    surface: crate::Surface,
     colors: [u32; 3],
     /// 字とアイコンの色、波紋の色（ふだん・ホバー・押下）。
     inks: [u32; 3],
@@ -160,6 +161,7 @@ pub fn shaped_button(
             .font_weight(gpui::FontWeight::BOLD),
         outline,
         radius,
+        surface: theme.surfaces.key,
         colors: [theme.key, theme.key_hover, theme.key_active],
         inks: [theme.neutral_text; 3],
         selected: false,
@@ -270,6 +272,7 @@ impl RenderOnce for ShapedButton {
         // 押せないプレビューはアニメーションしない（押下中にプレビューへ再描画しても、戻りの遷移で描画し続けない）。
         let instant = state_index == 2 || !animated || !live || self.instant;
         let color = fade_to(&state, state_index, target, instant, window, cx);
+        let surface = self.surface;
         let outline = self.outline.clone();
         let radius = self.radius;
         // 押せないプレビューへ再描画したボタンは、押していた間の波紋も描かない（次の描画も要求しない）。
@@ -312,19 +315,59 @@ impl RenderOnce for ShapedButton {
             canvas(
                 move |bounds, _, cx| paint_state.update(cx, |s, _| s.bounds = bounds),
                 move |bounds, _, window, _| {
-                    let mut path = PathBuilder::fill();
-                    let at = |(x, y): Position| bounds.origin + point(px(x), px(y));
-                    let corners = rounded_corners(&outline, radius);
-                    if let Some((start, _, _)) = corners.first() {
-                        path.move_to(at(*start));
-                    }
-                    for (start, control, end) in corners {
-                        path.line_to(at(start));
-                        path.curve_to(at(end), at(control));
-                    }
-                    path.close();
-                    if let Ok(path) = path.build() {
-                        window.paint_path(path, rgba(color));
+                    let paint_clipped = |window: &mut Window,
+                                         quad: gpui::PaintQuad,
+                                         polygon: &[Position],
+                                         top: u32,
+                                         bottom: u32| {
+                        for y in top..bottom {
+                            for (left, right) in row_spans(polygon, y as f32 + 0.5) {
+                                let mask = Bounds::new(
+                                    bounds.origin + point(px(left), px(y as f32)),
+                                    size(px(right - left), px(1.)),
+                                );
+                                window.with_content_mask(
+                                    Some(ContentMask::from_bounds(mask)),
+                                    |window| window.paint_quad(quad.clone()),
+                                );
+                            }
+                        }
+                    };
+                    if let Some(role) = surface.material {
+                        let paint = gpui::material(
+                            rgba(color),
+                            role,
+                            state_index as f32,
+                            rgba(surface.accent),
+                        );
+                        let quad = fill(bounds, paint).corner_radii(px(radius));
+                        if matches!(outline.as_slice(), [(0., 0.), (_, 0.), _, (0., _)]) {
+                            window.paint_quad(quad);
+                        } else {
+                            let polygon = rounded_polygon(&outline, radius);
+                            paint_clipped(
+                                window,
+                                quad,
+                                &polygon,
+                                0,
+                                f32::from(bounds.size.height).ceil() as u32,
+                            );
+                        }
+                    } else {
+                        let mut path = PathBuilder::fill();
+                        let at = |(x, y): Position| bounds.origin + point(px(x), px(y));
+                        let corners = rounded_corners(&outline, radius);
+                        if let Some((start, _, _)) = corners.first() {
+                            path.move_to(at(*start));
+                        }
+                        for (start, control, end) in corners {
+                            path.line_to(at(start));
+                            path.curve_to(at(end), at(control));
+                        }
+                        path.close();
+                        if let Ok(path) = path.build() {
+                            window.paint_path(path, rgba(color));
+                        }
                     }
                     if let Some((origin, start)) = ripple {
                         let local = origin - bounds.origin;
@@ -352,18 +395,7 @@ impl RenderOnce for ShapedButton {
                                 .ceil()
                                 .min(bounds.size.height.into())
                                 as u32;
-                            for y in top..bottom {
-                                for (left, right) in row_spans(&polygon, y as f32 + 0.5) {
-                                    let mask = Bounds::new(
-                                        bounds.origin + point(px(left), px(y as f32)),
-                                        size(px(right - left), px(1.)),
-                                    );
-                                    window.with_content_mask(
-                                        Some(ContentMask::from_bounds(mask)),
-                                        |window| window.paint_quad(quad.clone()),
-                                    );
-                                }
-                            }
+                            paint_clipped(window, quad, &polygon, top, bottom);
                         }
                     }
                 },

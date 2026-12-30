@@ -186,14 +186,19 @@ fn main() {
         resolved.insert(theme, map);
     }
 
-    out += "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct Theme {\n";
+    out += "#[derive(Clone, Copy, Debug, PartialEq, Eq)]\npub struct Theme {\n    pub surfaces: Surfaces,\n";
     for f in &fields {
         writeln!(out, "    /// 0xRRGGBBAA\n    pub {}: u32,", field(f)).unwrap();
     }
     out += "}\nimpl Theme {\n";
     let mut failures = Vec::new();
     for theme in THEMES {
-        writeln!(out, "    pub const {}: Theme = Theme {{", konst(theme)).unwrap();
+        writeln!(
+            out,
+            "    pub const {}: Theme = Theme {{\n        surfaces: Surfaces::DEFAULT,",
+            konst(theme)
+        )
+        .unwrap();
         for f in &fields {
             writeln!(out, "        {}: {},", field(f), resolved[theme][f].0).unwrap();
         }
@@ -227,13 +232,13 @@ fn main() {
     for f in &fields {
         writeln!(out, "            {0}: f(self.{0}),", field(f)).unwrap();
     }
-    out += "        }\n    }\n\n";
+    out += "            ..self\n        }\n    }\n\n";
     out += "    /// 役割ごとに `self` と `other` の色を `f` で合成したテーマ（2テーマ間の補間など）。\n";
     out += "    pub fn zip(self, other: Theme, f: impl Fn(u32, u32) -> u32) -> Theme {\n        Theme {\n";
     for f in &fields {
         writeln!(out, "            {0}: f(self.{0}, other.{0}),", field(f)).unwrap();
     }
-    out += "        }\n    }\n\n";
+    out += "            ..other\n        }\n    }\n\n";
     out += "    /// 役割 `name`（tokens.json の名前。`neutral-text` など）の色。知らない名前なら `None`。\n";
     out += "    pub fn role_mut(&mut self, name: &str) -> Option<&mut u32> {\n        Some(match name {\n";
     for f in &fields {

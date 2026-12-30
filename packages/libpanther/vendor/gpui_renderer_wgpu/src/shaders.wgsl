@@ -150,6 +150,7 @@ struct Background {
     // 1u is LinearGradient
     // 2u is PatternSlash
     // 3u is Checkerboard
+    // 4u is Material
     tag: u32,
     // 0u is sRGB color
     // 1u is Oklab color
@@ -619,7 +620,7 @@ fn quad_depth(quad_id: u32) -> f32 {
 
 // Opaque rectangles are drawn by the opaque pass instead of the quad pass.
 fn is_opaque_rectangle(quad: Quad) -> bool {
-    return quad.background.tag == 0u
+    return globals.pad == 0u && quad.background.tag == 0u
         && quad.background.solid.a >= 1.0
         && !has_rounded_corners(quad.corner_radii)
         && !has_border(quad.border_widths)
@@ -690,10 +691,44 @@ fn fs_quad(input: QuadVarying) -> @location(0) vec4<f32> {
         round_clip(input.position.xy, quad.content_mask));
 }
 
+var<private> fragment_pixel: vec2<f32>;
+var<private> fragment_accent: vec3<f32>;
+fn accent_color() -> vec3<f32> { return fragment_accent; }
+fn backdrop(delta: vec2<f32>) -> vec4<f32> {
+    if (globals.pad == 0u) { return vec4<f32>(0.0); }
+    let c = textureSampleLevel(t_sprite, s_sprite, (fragment_pixel + delta) / globals.viewport_size, 0.0);
+    return vec4<f32>(saturate(c.rgb / max(c.a, 0.00001)), c.a);
+}
+
+// MATERIAL_BEGIN
+fn material_rgb(base: vec3<f32>, uv: vec2<f32>, extent: vec2<f32>, edge: f32, role: f32, state: f32) -> vec3<f32> {
+    return base;
+}
+// MATERIAL_END
+
+// Continuous inside the corner as well as at the antialiased contour.
+fn material_edge(quad: Quad, pt: vec2<f32>) -> f32 {
+    let half_size = 0.5 * quad.bounds.size;
+    let local = pt - quad.bounds.origin - half_size;
+    let r = pick_corner_radius(local, quad.corner_radii);
+    let p = abs(local) - half_size + r;
+    if (r <= 0.0 || min(p.x, p.y) <= 0.0) { return r - max(p.x, p.y); }
+    let n = select(2.0, quad.corner_exponent, quad.corner_exponent > 0.0);
+    return r * (1.0 - pow(pow(p.x / r, n) + pow(p.y / r, n), 1.0 / n));
+}
+
 fn quad_color(input: QuadVarying, quad: Quad, position: vec2<f32>) -> vec4<f32> {
     let prepared = PreparedBackground(input.background_color0, input.background_color1,
         input.background_tag);
-    let background = background_color(prepared, quad.background, quad.bounds, position);
+    var background = background_color(prepared, quad.background, quad.bounds, position);
+    if (quad.background.tag == 4u) {
+        let edge = material_edge(quad, position);
+        fragment_pixel = input.position.xy;
+        fragment_accent = hsla_to_rgba(quad.background.colors[0].color).rgb;
+        let rgb = material_rgb(background.rgb, (position - quad.bounds.origin) / quad.bounds.size,
+            quad.bounds.size, edge, quad.background.gradient_angle_or_pattern_height, quad.background.colors[0].percentage);
+        background = vec4<f32>(saturate(rgb), background.a);
+    }
     let unrounded = !has_rounded_corners(quad.corner_radii);
 
     let size = quad.bounds.size;

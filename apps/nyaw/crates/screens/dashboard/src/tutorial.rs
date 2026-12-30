@@ -1379,6 +1379,7 @@ impl Render for QuitTutorial {
                     i18n::t(cx, "common.cancel"),
                     Variant::Default,
                 )
+                .secondary(&theme)
                 .on_click(move |_, _, cx| ui::command(panel, PanelCommand::Close, cx)),
                 components::button(
                     &theme,

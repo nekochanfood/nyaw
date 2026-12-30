@@ -887,10 +887,7 @@ fn preedit_highlights(
 /// カーソルの点滅で点灯を保つ時間。
 const BLINK_HOLD_ON: Duration = Duration::from_millis(450);
 /// カーソルの点滅のフェード（消える・現れるそれぞれ）。
-const BLINK_FADE: design::animation::Curve = design::animation::Curve::new(
-    design::animation::duration_ms::QUICK,
-    design::animation::Ease::InOutCubic,
-);
+const BLINK_FADE: design::animation::Motion = design::animation::Motion::Caret;
 /// カーソルの点滅で消灯を保つ時間。
 const BLINK_HOLD_OFF: Duration = Duration::from_millis(300);
 

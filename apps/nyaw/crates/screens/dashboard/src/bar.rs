@@ -1265,7 +1265,7 @@ impl Render for Dashboard {
         self.prev_pins = pinned.iter().map(|(p, _)| p.clone()).collect();
         let pins = pinned.len();
         let stream_slot = 3 + media + pins + qr + update;
-        let theme = Theme::current(cx);
+        let theme = Theme::current(cx).for_bar();
         let current = self.current(cx);
         // 選択中の表示は隠している間も変えない（[`ui::docked_panel`]）。
         let docked = ui::docked_panel(cx);
@@ -1314,6 +1314,7 @@ impl Render for Dashboard {
                     None
                 };
                 slide_in(
+                    &theme,
                     t,
                     components::BUTTON_HEIGHT,
                     track_bar_button(
@@ -1347,6 +1348,7 @@ impl Render for Dashboard {
             let key = SharedString::from("dashboard-stream-overflow");
             let t = enter.progress(&key, stream_slot + 1 + shown, now_at);
             slide_in(
+                &theme,
                 t,
                 components::BUTTON_HEIGHT,
                 components::icon_button(
@@ -1412,6 +1414,7 @@ impl Render for Dashboard {
                 };
                 let button = page_button(id, glyph, tooltip.into(), page, !leaving);
                 slide_in(
+                    &theme,
                     t,
                     components::BUTTON_HEIGHT,
                     track_bar_button(self.panel, None, button),
@@ -1435,6 +1438,7 @@ impl Render for Dashboard {
             Slide::SHOWN
         };
         let now_playing = slide_in(
+            &theme,
             t,
             components::BUTTON_HEIGHT,
             track_bar_button(self.panel, Some("now-playing"), now_playing),
@@ -1448,6 +1452,7 @@ impl Render for Dashboard {
         );
         let t = enter.progress(&"dashboard-launcher".into(), 2 + media + pins, now_at);
         let mirror = slide_in(
+            &theme,
             t,
             components::BUTTON_HEIGHT,
             track_bar_button(self.panel, Some("launcher"), mirror),
@@ -1464,6 +1469,7 @@ impl Render for Dashboard {
             )
             .on_click(cx.listener(|this, _, _, cx| this.start_qr(cx)));
             slide_in(
+                &theme,
                 t,
                 components::BUTTON_HEIGHT,
                 track_bar_button(self.panel, Some("qr"), button),
@@ -1479,6 +1485,7 @@ impl Render for Dashboard {
             Slide::SHOWN
         };
         let update_button = slide_in(
+            &theme,
             t,
             components::BUTTON_HEIGHT,
             update_button(&theme, window, cx).on_click(
@@ -1515,11 +1522,13 @@ impl Render for Dashboard {
         )
         .on_click(cx.listener(|this, _, _, cx| this.toggle_menu(cx)));
         let menu = slide_in(
+            &theme,
             menu_t,
             components::BUTTON_HEIGHT,
             track_bar_button(self.panel, Some("menu"), menu),
         );
         let quick = slide_in(
+            &theme,
             quick_t,
             quick_w,
             track_bar_button(

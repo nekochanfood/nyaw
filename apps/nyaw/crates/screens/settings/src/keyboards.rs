@@ -465,7 +465,7 @@ pub(crate) fn text_field(
         .gap(px(spacing::SM))
         .px(px(spacing::LG))
         .rounded(px(radius::FULL))
-        .bg(rgba(theme.control))
+        .map(|d| theme.surfaces.field.apply(d, theme.control, 0.0))
         .on_click(cx.listener(move |this, _, window, cx| {
             ui::keyboard::focus_input(this.panel, &focus, window, cx)
         }))

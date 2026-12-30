@@ -539,7 +539,7 @@ impl Screen {
             .pl(px(spacing::LG))
             .pr(px(spacing::XS))
             .rounded(px(design::radius::FULL))
-            .bg(rgba(theme.control))
+            .map(|d| theme.surfaces.field.apply(d, theme.control, 0.0))
             .on_click(cx.listener(move |this, _, window, cx| {
                 ui::keyboard::focus_input(this.panel, &focus, window, cx)
             }))
@@ -567,12 +567,10 @@ impl Screen {
             ))
             .when(!empty, |d| {
                 d.child(
-                    components::icon_button(
+                    components::field_clear_button(
                         theme,
                         "dashboard-search-clear",
-                        &icons::X,
                         i18n::t(cx, "dashboard.clear_search"),
-                        Variant::Ghost,
                     )
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.query.clear();

@@ -284,7 +284,7 @@ impl Render for KeyboardPanel {
         });
         // キーを明るく浮かせるため、背景はカードではなくキーボードの背景色（`key_deck`）。
         let card = design::components::card_panel(&theme)
-            .bg(gpui::rgba(theme.key_deck))
+            .map(|d| theme.surfaces.deck.apply(d, theme.key_deck, 0.0))
             .flex()
             .flex_col()
             // 背景の上端だけを動かす。キーの並びの、パネルの中の位置は変わらない。
@@ -478,7 +478,9 @@ impl KeyboardPanel {
                 let row = CANDIDATES.min(space);
                 row + (full - row) * grow
             }))
-            .when(grid, |d| d.bg(rgba(theme.key_deck)).occlude())
+            .when(grid, |d| {
+                theme.surfaces.deck.apply(d, theme.key_deck, 0.0).occlude()
+            })
             .child(list.children(items))
             .children(filled.then_some(toggle))
     }
@@ -518,7 +520,7 @@ pub fn preview(keys: &gpui::Entity<KeyboardView>, cx: &App) -> impl IntoElement 
             )
             .inert();
             let card = design::components::card(&theme)
-                .bg(gpui::rgba(theme.key_deck))
+                .map(|d| theme.surfaces.deck.apply(d, theme.key_deck, 0.0))
                 // キーボードの背景は設定の背景に近い色のため、影で浮かせ、細い縁を添えて輪郭を見せる。
                 .shadow(design::components::raised_shadow(
                     theme.neutral_border_subtle,

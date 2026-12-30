@@ -590,7 +590,7 @@ struct QuadFragmentInput {
 
 // Opaque rectangles are drawn by the opaque pass instead of the quad pass.
 bool is_opaque_rectangle(Quad quad) {
-    return quad.background.tag == 0u
+    return global_pad.x == 0u && quad.background.tag == 0u
         && quad.background.solid.a >= 1.0
         && !has_rounded_corners(quad.corner_radii)
         && !has_border(quad.border_widths)
@@ -639,8 +639,44 @@ QuadFragmentInput quad_vertex(uint vertex_id: SV_VertexID, uint instance_id: SV_
     return output;
 }
 
+// PANTHER: the installed material can only change the fill, before clipping and borders.
+Texture2D<float4> t_backdrop: register(t4);
+static float2 fragment_pixel;
+static float3 fragment_accent;
+float3 accent_color() { return fragment_accent; }
+float4 backdrop(float2 delta) {
+    float4 c = t_backdrop.SampleLevel(s_sprite, (fragment_pixel + delta) / global_viewport_size, 0);
+    return float4(saturate(c.rgb / max(c.a, 0.00001)), c.a);
+}
+
+// MATERIAL_BEGIN
+float3 material_rgb(float3 base, float2 uv, float2 extent, float edge, float role, float state) {
+    return base;
+}
+// MATERIAL_END
+
+// The AA gradient approximation is accurate only at the contour. Use
+// the normalized superellipse radius for a continuous interior distance.
+float material_edge(Quad quad, float2 pt) {
+    float2 half_size = 0.5 * quad.bounds.size;
+    float2 local = pt - quad.bounds.origin - half_size;
+    float r = pick_corner_radius(local, quad.corner_radii);
+    float2 p = abs(local) - half_size + r;
+    if (r <= 0.0 || min(p.x, p.y) <= 0.0) return r - max(p.x, p.y);
+    float n = quad.corner_exponent > 0.0 ? quad.corner_exponent : 2.0;
+    return r * (1.0 - pow(pow(p.x / r, n) + pow(p.y / r, n), 1.0 / n));
+}
+
 float4 quad_fragment_impl(QuadFragmentInput input, Quad quad, float2 pt) {
     float4 background = background_color(input.background, quad.background, quad.bounds, pt);
+    if (quad.background.tag == 4u) {
+        float edge = material_edge(quad, pt);
+        fragment_pixel = input.position.xy;
+        fragment_accent = hsla_to_rgba(quad.background.colors[0].color).rgb;
+        background.rgb = saturate(material_rgb(background.rgb, (pt - quad.bounds.origin) / quad.bounds.size,
+            quad.bounds.size, edge, quad.background.gradient_angle_or_pattern_height,
+            quad.background.colors[0].percentage));
+    }
     bool unrounded = !has_rounded_corners(quad.corner_radii);
 
     float2 size = quad.bounds.size;
