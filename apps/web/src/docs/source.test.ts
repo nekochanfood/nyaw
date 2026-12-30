@@ -24,6 +24,7 @@ const PAGES = [
   "/support/general/network",
   "/support/general/performance",
   "/support/general/plugin-safety",
+  "/support/general/reset",
   "/support/startup/runtime-not-found",
   "/support/startup/black-background",
   "/support/startup/autostart",
