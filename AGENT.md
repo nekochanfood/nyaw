@@ -69,13 +69,13 @@
 
 | ラベル | 付け方 |
 |---|---|
-| `app: nyaw` / `app: web` | PR は変更したファイルの場所で判定する（`assets/` は両方）。Issue はテンプレートの「対象」のチェックで判定する。 |
-| `repo` | PR がどのアプリのファイルも変えない場合（CI、ルートの文書など）。 |
+| `scope: nyaw` / `scope: panther` / `scope: web` | PR は変更したファイルの場所で判定する（`assets/`・`locales/` は `nyaw` と `web` の両方、`packages/libpanther/` は `panther`）。Issue はテンプレートの「Target / 対象」のチェックで判定する。 |
+| `scope: repo` | PR がどのアプリ・基盤のファイルも変えない場合（CI、ルートの文書など）。 |
 | `size: XS`・`S`・`M`・`L`・`XL` | PR の変更行数が 10 未満・50 未満・250 未満・1000 未満・それ以上。ロックファイル、生成物、`vendor/` は数えない。Issue の規模は機械的に決められないため、手で付ける。 |
-| `skip-changelog` | ウェブサイトのファイルを変え、アプリのファイルを変えない PR。 |
-| `needs-triage` | 「対象」が選ばれていない Issue。対象を選ぶか `app:` のラベルを付ける。 |
+| `skip-changelog` | ウェブサイトのファイルを変え、アプリ・基盤のファイルを変えない PR。 |
+| `needs-triage` | 「Target / 対象」が選ばれていない Issue。対象を選ぶか `scope:` のラベルを付ける。 |
 
-PR の `app:`・`size:`・`repo`・`skip-changelog` は、更新のたびに判定し直す（手で変えても戻る）。パッケージを増やしたら規則とテンプレートに足す。
+PR の `scope:`・`size:`・`skip-changelog` は、更新のたびに判定し直す（手で変えても戻る）。パッケージを増やしたら規則とテンプレートに足す。
 
 ## 規約
 

@@ -12,13 +12,14 @@ case "${1:-}" in
     input=$(cat)
     paths=$(cut -f1 <<< "$input")
     has() { grep -qE "$1" <<< "$paths"; }
-    nyaw=false web=false
-    # packages/ はアプリが使う。assets/ と locales/ は両方が使い、docs/ はウェブサイトが使う
-    if has '^(apps/nyaw|packages|assets|locales)/'; then nyaw=true; echo "app: nyaw"; fi
-    if has '^(apps/web|assets|locales|docs)/'; then web=true; echo "app: web"; fi
-    if ! $nyaw && ! $web; then echo "repo"; fi
+    nyaw=false panther=false web=false
+    # assets/ と locales/ はアプリとウェブサイトの両方が使い、docs/ はウェブサイトが使う
+    if has '^(apps/nyaw|assets|locales)/'; then nyaw=true; echo "scope: nyaw"; fi
+    if has '^packages/libpanther/'; then panther=true; echo "scope: panther"; fi
+    if has '^(apps/web|assets|locales|docs)/'; then web=true; echo "scope: web"; fi
+    if ! $nyaw && ! $panther && ! $web; then echo "scope: repo"; fi
     # アプリのリリースノートから除く（.github/release.yml）
-    if $web && ! $nyaw; then echo "skip-changelog"; fi
+    if $web && ! $nyaw && ! $panther; then echo "skip-changelog"; fi
     # awk の -v はバックスラッシュを解釈するため、正規表現は環境変数で渡す
     lines=$(SKIP=$generated awk -F'\t' '$1 !~ ENVIRON["SKIP"] { sum += $2 } END { print sum + 0 }' <<< "$input")
     if ((lines < 10)); then
@@ -34,11 +35,11 @@ case "${1:-}" in
     fi
     ;;
   issue)
-    # テンプレートの「対象」でチェックした項目
+    # テンプレートの「Target / 対象」でチェックした項目
     body=$(cat)
-    for app in nyaw web; do
-      if grep -qE "^[[:space:]]*[-*] \[[xX]\] $app([^[:alnum:]_-]|$)" <<< "$body"; then
-        echo "app: $app"
+    for scope in nyaw panther web; do
+      if grep -qE "^[[:space:]]*[-*] \[[xX]\] $scope([^[:alnum:]_-]|$)" <<< "$body"; then
+        echo "scope: $scope"
       fi
     done
     ;;

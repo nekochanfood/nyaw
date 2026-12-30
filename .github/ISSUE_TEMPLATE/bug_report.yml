@@ -9,6 +9,7 @@ body:
       description: Check all that apply (used for auto-labeling) / 当てはまるものを選択してください（自動ラベル付けに使用します）
       options:
         - label: nyaw (App / アプリ)
+        - label: panther (VR foundation / VR 基盤)
         - label: web (Website / ウェブサイト)
 
   - type: textarea

@@ -60,7 +60,7 @@ jobs:
             numbers=$(gh api --paginate -X GET "repos/$GITHUB_REPOSITORY/pulls" \
               -f state=open -f "head=$HEAD_OWNER:$HEAD_BRANCH" \
               -q '.[] | select(.head.sha == env.HEAD_SHA) | .number')
-            managed='^(app: |size: |repo$|skip-changelog$)'
+            managed='^(scope: |size: |skip-changelog$)'
             for number in $numbers; do
               issue="repos/$GITHUB_REPOSITORY/issues/$number"
               want=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$number/files" \
@@ -73,11 +73,11 @@ jobs:
             if [ -z "$want" ]; then
               # 対象が選ばれていない。手で対象を付けた Issue はそのままにする
               have=$(gh api "$issue/labels" -q '.[].name')
-              if ! grep -q '^app: ' <<< "$have"; then
+              if ! grep -q '^scope: ' <<< "$have"; then
                 gh api "$issue/labels" -f 'labels[]=needs-triage' > /dev/null
               fi
               exit 0
             fi
-            managed='^(app: |needs-triage$)'
+            managed='^(scope: |needs-triage$)'
             apply
           fi
