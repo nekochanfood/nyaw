@@ -17,7 +17,7 @@
 | `locales/` | アプリとウェブサイトの翻訳。言語の一覧（`languages.json`）と、言語ごとの文言 | [`locales/GUIDELINES.md`](locales/GUIDELINES.md) |
 | `comment-dictionary.json` | コード内コメント向けの用語辞書と表記ルール（常体・長音あり・スペース規則） | — |
 | `docs/` | 利用者と開発者向けの文書（MDX。言語ごとのディレクトリ） | [`docs/GUIDELINES.md`](docs/GUIDELINES.md) |
-| `.github/` | CI、リリース、Issue テンプレート | — |
+| `.github/` | CI、リリース、Issue・PR テンプレート | — |
 
 利用者に届けるものは `apps/` に、ほかのプロジェクトでも使える基盤は `packages/` に置く。固有の話題は、それぞれのディレクトリの中に閉じる。
 

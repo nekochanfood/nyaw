@@ -1,0 +1,55 @@
+name: Bug report / バグ報告
+description: Report a bug or unexpected behavior / 不具合や予期しない挙動を報告する
+labels: ["bug"]
+body:
+  - type: checkboxes
+    id: target
+    attributes:
+      label: Target / 対象
+      description: Check all that apply (used for auto-labeling) / 当てはまるものを選択してください（自動ラベル付けに使用します）
+      options:
+        - label: nyaw (App / アプリ)
+        - label: web (Website / ウェブサイト)
+
+  - type: textarea
+    id: what_happened
+    attributes:
+      label: What happened? / 不具合の内容
+      description: Describe what actually happened and what you expected. / 実際に起きたことと、期待していた挙動を簡潔に書いてください。
+      placeholder: |
+        Actual / 実際に起きたこと:
+
+        Expected / 期待していた挙動:
+    validations:
+      required: true
+
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce / 再現手順
+      description: List the steps to reproduce the issue, if reproducible. / 再現する場合は手順を書いてください。
+      placeholder: |
+        1.
+        2.
+        3.
+
+  - type: textarea
+    id: environment
+    attributes:
+      label: Environment / 実行環境
+      description: For website issues, OS and browser are enough. / ウェブサイトの不具合は OS とブラウザのみで構いません。
+      placeholder: |
+        - Version / バージョン: (e.g. 2026.0.6-beta.7)
+        - OS: (e.g. Windows 11 / Arch Linux, KDE Plasma Wayland)
+        - VR runtime / VR ランタイム: (SteamVR / OpenXR / novr)
+        - Headset & controllers / HMD・コントローラ: (e.g. Meta Quest 3, Valve Index)
+        - GPU / Browser: (e.g. NVIDIA RTX 4080 / Firefox)
+
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs & screenshots / ログ・スクリーンショット
+      description: Paste only relevant log lines with personal info removed ([log guide](https://nyaw.chanfoo.net/docs/support/reports/logs)). / 該当箇所のログのみ個人情報を伏せて貼り付けてください（[ログの場所](https://nyaw.chanfoo.net/docs/support/reports/logs)）。
+      placeholder: |
+        Windows: %LOCALAPPDATA%\nyaw\logs\nyaw.log
+        Linux: ~/.local/state/nyaw/logs/nyaw.log

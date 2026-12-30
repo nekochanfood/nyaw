@@ -1,0 +1,8 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Support & Q&A / サポート・よくある質問
+    url: https://nyaw.chanfoo.net/docs/support
+    about: Check troubleshooting guides and FAQs before opening an issue / Issue を作成する前にトラブルシューティングと Q&A を確認する
+  - name: Contributing Guide / コントリビューション規約
+    url: https://nyaw.chanfoo.net/docs/contributing
+    about: Read project scope, plugin guidelines, and contribution workflow / 開発方針・プラグインの方針・貢献手順を確認する

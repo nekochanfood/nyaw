@@ -1,0 +1,47 @@
+name: Feature request / 機能提案
+description: Propose a new feature or improvement / 新機能や改善を提案する
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before proposing, please review the [scope policy](https://github.com/nekochanfood/nyaw/blob/main/CONTRIBUTING.md) in `CONTRIBUTING.md`. Workflow-specific features or external integrations are better built as [Luau plugins](https://nyaw.chanfoo.net/docs/plugins/overview).
+
+        提案前に [`CONTRIBUTING.md`](https://github.com/nekochanfood/nyaw/blob/main/CONTRIBUTING.md) の「スコープの判断基準」を確認してください。特定用途や外部連携など、本体に必須でない機能は [Luau プラグイン](https://nyaw.chanfoo.net/docs/plugins/overview)での開発を推奨しています。
+
+  - type: checkboxes
+    id: target
+    attributes:
+      label: Target / 対象
+      description: Check all that apply (used for auto-labeling) / 当てはまるものを選択してください（自動ラベル付けに使用します）
+      options:
+        - label: nyaw (App / アプリ)
+        - label: web (Website / ウェブサイト)
+
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / 解決したい課題
+      description: What problem or inconvenience are you trying to solve? / 現在の課題や不便な点を簡潔に書いてください。
+    validations:
+      required: true
+
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposal / 提案内容
+      description: Describe the feature or change you want. / 追加・変更したい機能や挙動を書いてください。
+    validations:
+      required: true
+
+  - type: textarea
+    id: scope
+    attributes:
+      label: Why core & alternatives / 本体に含める理由・代替案
+      description: For app features, why this belongs in nyaw / Panther instead of a plugin, and any alternatives considered. / アプリの場合、プラグインではなく nyaw 本体（または Panther）に必要な理由と検討した代替案があれば書いてください。
+
+  - type: textarea
+    id: context
+    attributes:
+      label: Additional context / 補足情報
+      description: References, mockups, or screenshots if any. / 参考資料、モックアップ、スクリーンショットなどがあれば添付してください。

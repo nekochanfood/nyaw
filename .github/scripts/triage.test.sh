@@ -23,6 +23,8 @@ check pr "app: nyaw,size: XL" 'apps/nyaw/src/main.rs\t1000'
 # 除外指定の「.」は、任意の1文字ではなく「.」だけに一致する
 check pr "app: nyaw,size: M" 'apps/nyaw/CargoXlock	100'
 check issue "app: nyaw" '## 対象\r\n- [x] nyaw（アプリ）\r\n- [ ] web（ウェブサイト）\r\n'
+check issue "app: nyaw" '### Target / 対象\r\n\r\n- [x] nyaw (App / アプリ)\r\n- [ ] web (Website / ウェブサイト)\r\n'
+check issue "app: web" '### Target / 対象\n\n- [ ] nyaw (App / アプリ)\n- [x] web (Website / ウェブサイト)\n'
 check issue "app: nyaw,app: web" '- [X] nyaw\n* [x] web（ウェブサイト）\n'
 check issue "" '- [ ] nyaw（アプリ）\n本文に web と書いただけ\n- [x] webhook の追加\n'
 check issue "" ''
