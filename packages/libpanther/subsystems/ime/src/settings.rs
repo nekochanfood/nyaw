@@ -162,6 +162,8 @@ pub enum Edit {
     Remove(Word),
     /// このエンジンが学習した内容を消す。
     Forget,
+    /// すべてのエンジンの、学習した内容と登録した単語を消す（[`crate::Command::Reset`]。エンジンごとには使えない）。
+    Reset,
 }
 
 /// 保存する設定。エンジンの ID（辞書を共有するエンジンは、その代表の ID）ごとに持つ。
@@ -249,6 +251,16 @@ impl Store {
 
     pub(crate) fn remove(dir: &Path, engine: &str, word: &Word) -> Result<()> {
         Self::change(dir, engine, |saved| saved.words.retain(|w| w != word))
+    }
+
+    /// すべてのエンジンの、登録した単語を消す。変換の好みは残す。
+    pub(crate) fn clear_words(dir: &Path) -> Result<()> {
+        let mut store = Self::load(dir)?;
+        if store.0.values().all(|saved| saved.words.is_empty()) {
+            return Ok(());
+        }
+        store.0.values_mut().for_each(|saved| saved.words.clear());
+        store.save(dir)
     }
 
     #[cfg_attr(not(windows), allow(dead_code))]

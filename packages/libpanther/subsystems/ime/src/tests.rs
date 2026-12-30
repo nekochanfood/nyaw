@@ -425,6 +425,20 @@ fn forgetting_stops_the_engine_first() {
     assert_eq!(failed, Event::Forgot { failed: true });
 }
 
+/// 辞書データのリセットも、エンジンを終了してから、すべてのエンジンについて行う。
+#[test]
+fn a_reset_reaches_every_engine() {
+    let (log, logged) = mpsc::channel();
+    let ime = Ime::spawn(
+        || Err("missing".into()),
+        move |engine, edit, _| Ok(log.send(format!("{engine:?} {edit:?}"))?),
+    );
+    ime.send(Command::Reset);
+    let done = ime.events.recv_timeout(Duration::from_secs(5)).unwrap();
+    assert_eq!(done, Event::Forgot { failed: false });
+    assert_eq!(logged.try_iter().collect::<Vec<_>>(), ["None Reset"]);
+}
+
 fn begin(session: u64) -> Command {
     Command::Begin {
         session,
@@ -868,6 +882,32 @@ fn changes_wait_for_the_other_process() {
     std::fs::remove_dir_all(&dir).unwrap();
     change_alone(&dir, None, &Edit::Forget, None).unwrap();
     assert!(!dir.exists());
+}
+
+/// リセットは、学習した内容と、すべてのエンジンに登録した単語を消し、変換の好みは残す。
+#[test]
+fn a_reset_removes_words_and_learning_but_keeps_options() {
+    let dir = fresh_dir("reset");
+    let learned = platform::learned(&dir, None).unwrap();
+    for path in &learned {
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, "words").unwrap();
+    }
+    let word = Word {
+        text: "猫".into(),
+        reading: "ねこ".into(),
+        kind: String::new(),
+    };
+    Store::set(&dir, "a", "width", "wide").unwrap();
+    for engine in ["a", "b"] {
+        Store::add(&dir, engine, word.clone()).unwrap();
+    }
+    change_alone(&dir, None, &Edit::Reset, None).unwrap();
+    assert!(learned.iter().all(|path| !path.exists()));
+    let store = Store::load(&dir).unwrap();
+    assert!(store.words("a").is_empty() && store.words("b").is_empty());
+    assert_eq!(store.option("a", "width"), Some("wide"));
+    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// 保存した設定が読めなければ、登録した単語が無いようには見せず、読めなかったと通知する。

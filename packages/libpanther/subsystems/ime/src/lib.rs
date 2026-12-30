@@ -116,6 +116,9 @@ pub enum Command {
     /// エンジンを終了し、このアプリに保存した学習の内容を、すべてのエンジンについて消す。変換中の文字列は確定する。以後の
     /// キー入力は、次の [`Command::Begin`] まで変換しない。
     Forget,
+    /// [`Command::Forget`] に加えて、ユーザーの辞書に登録した単語も、すべてのエンジンについて消す。変換の好みは残す。
+    /// 結果は [`Event::Forgot`] で届く。
+    Reset,
     /// エンジン `engine` の設定を調べる（[`Event::Settings`] を返す）。
     Settings {
         engine: String,
@@ -196,7 +199,7 @@ pub enum Event {
     /// 始めている入力のモードが変わった。モードの無いエンジンに替えたか、エンジンが止まれば `None`。入力を始めなおしても、
     /// 前と同じなら届かない。
     Mode(Option<Mode>),
-    /// [`Command::Forget`] を処理した。`failed` なら、学習の内容を消せなかった。消せたときも届くので、前の失敗の表示を消せる。
+    /// [`Command::Forget`] か [`Command::Reset`] を処理した。`failed` なら、消せなかった。消せたときも届くので、前の失敗の表示を消せる。
     Forgot {
         failed: bool,
     },
@@ -302,9 +305,13 @@ fn describe(dir: &Path, engine: &str, options: Vec<Choice>) -> Settings {
 }
 
 /// 設定のファイルと学習した内容を、`dir` の中で変える。エンジンが終了しているときに呼ぶ。`engine` が `None` なら、すべての
-/// エンジンを対象にする（学習の消去だけ）。
+/// エンジンを対象にする（[`Edit::Forget`] と [`Edit::Reset`] だけ）。
 fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
     match (edit, engine) {
+        (Edit::Reset, None) => {
+            Store::clear_words(dir)?;
+            change(dir, None, &Edit::Forget)
+        }
         (Edit::Add(word) | Edit::Remove(word), Some(engine)) => {
             let (key, dictionary) =
                 platform::dictionary(engine).ok_or("the engine has no dictionary")?;
@@ -385,6 +392,11 @@ fn change(dir: &Path, engine: Option<&str>, edit: &Edit) -> Result<()> {
 /// 変換中に [`Backend::poll`] を呼ぶ間隔。
 const POLL_INTERVAL: Duration = Duration::from_millis(50);
 
+/// 学習した内容と設定の保存先。
+pub fn data_dir() -> Option<PathBuf> {
+    os::config_dir().map(|d| d.join("ime"))
+}
+
 /// エンジンが終了するのを待つ時間の上限。
 const STOP_TIMEOUT: Duration = Duration::from_secs(3);
 
@@ -420,7 +432,7 @@ impl Drop for Ime {
 impl Ime {
     /// ワーカーを起動する。エンジンは、必要になるまで起動しない。
     pub fn start() -> Self {
-        Self::start_at(os::config_dir().map(|d| d.join("ime")))
+        Self::start_at(data_dir())
     }
 
     /// [`Ime::start`] と同じだが、学習した内容と設定をユーザーの設定の保存先ではなく `dir` に置く。テストで、ユーザーの学習や
@@ -521,7 +533,7 @@ impl Ime {
         };
         let event = match &command {
             Command::List => Event::Engines(Vec::new()),
-            Command::Forget => Event::Forgot { failed: true },
+            Command::Forget | Command::Reset => Event::Forgot { failed: true },
             Command::Settings { engine } => Event::Settings(unavailable(engine)),
             // ワーカーに届かなかった変更は、反映できなかった。
             Command::Edit { engine, .. } => Event::Settings(Settings {
@@ -630,13 +642,14 @@ fn lock_file(path: &Path) -> Result<File> {
 /// `held` は、終了したエンジンが持っていたロック。外さずに引き継ぐ。外してから再取得すると、その間にほかのプロセスが
 /// エンジンを使い、消すように要求した後に記録した内容まで消すことがあるためである。
 fn change_alone(dir: &Path, engine: Option<&str>, edit: &Edit, held: Option<File>) -> Result<()> {
+    let erases = matches!(edit, Edit::Forget | Edit::Reset);
     // まだ何も無ければ、消すものも無い（ロックのためにフォルダーを作らない）。調べられなかった（親を読めないなど）
     // ときは、消せたことにしない。
-    if held.is_none() && matches!(edit, Edit::Forget) && !dir.try_exists()? {
+    if held.is_none() && erases && !dir.try_exists()? {
         return Ok(());
     }
     // 保存先そのものがほかの場所へのリンクなら、消さない。リンク先には、学習した内容ではないファイルもあり得るためである。
-    if matches!(edit, Edit::Forget) && std::fs::symlink_metadata(dir)?.file_type().is_symlink() {
+    if erases && std::fs::symlink_metadata(dir)?.file_type().is_symlink() {
         return Err(
             "the input method folder is a link to another place, so nothing was removed".into(),
         );
@@ -791,7 +804,10 @@ fn run(
         }
         let typed = matches!(command, Some(Command::Key(_)));
         // 学習の消去と設定の変更も、入力を終える（確定した字を届けてから）。
-        let ends = matches!(command, Some(Command::Forget | Command::Edit { .. }));
+        let ends = matches!(
+            command,
+            Some(Command::Forget | Command::Reset | Command::Edit { .. })
+        );
         let serial = match &command {
             Some(Command::Key(Key { serial, .. }) | Command::Select { serial, .. }) => {
                 Some(*serial)
@@ -892,10 +908,14 @@ fn run(
                 }));
                 continue;
             }
-            (backend, Some(Command::Forget)) => {
+            (backend, Some(command @ (Command::Forget | Command::Reset))) => {
+                let edit = match command {
+                    Command::Reset => Edit::Reset,
+                    _ => Edit::Forget,
+                };
                 // エンジンは終了するときに学習した内容を書き出すので、終了してから消す。ロックは外さずに引き継ぐ。
                 let held = backend.take().and_then(Backend::release).or(kept.take());
-                let forgot = change(None, &Edit::Forget, held)
+                let forgot = change(None, &edit, held)
                     .inspect_err(|e| logger::warn!("cannot delete the learned words", error = e));
                 let _ = events.send(Event::Forgot {
                     failed: forgot.is_err(),
