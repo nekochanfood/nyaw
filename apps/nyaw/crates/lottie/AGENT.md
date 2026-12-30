@@ -10,7 +10,7 @@ Lottie のアニメーションの再生。JSON を読み、指定したフレ�
 - `Animation::from_json_with(&str, load)`: 読み込む。JSON に入っていない画像とフォントのファイルは、`load`（`Resource` を受け取り、中身を返す関数）に求める。
 - `Animation::render(frame, width, height) -> Option<Pixmap>`: 合成の全体を `width` × `height` に合わせて描く。画素は乗算済みの RGBA。
 - `Animation::hit(frame, x, y) -> Option<String>`: 合成の座標で、`cl` の付いた塗りか線のうち、手前にあるものの `cl` を返す。型やマスクによる切り抜きと、カメラの遠近は考えない。
-- `bgra(&Pixmap)`: 画素を GPUI の画像の並び（乗算していない BGRA）にする。`blacken` は色だけを黒にする。
+- `bgra(&Pixmap)`: 画素を GPUI の画像の並び（乗算していない BGRA）にする。`tint_gray` は透明度を保って指定した灰色にする。
 - `Animation::marker(name)`: 名前の付いた区間（Lottie のマーカー）。
 - `Animation` は `Send` + `Sync` なので、描画はバックグラウンドスレッドで行える（画面の部品は `design::lottie` を参照）。
 

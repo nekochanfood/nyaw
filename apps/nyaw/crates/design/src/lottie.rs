@@ -182,6 +182,20 @@ impl Playback {
     }
 }
 
+fn intro_gray(card: u32) -> u8 {
+    // 背景とのコントラスト比を10:1にする。届かない場合は、差が大きい側の白か黒に寄せる。
+    let y = crate::custom::luminance(card) + 0.05;
+    let target = if y * y < 0.05 * 1.05 {
+        y * 10.
+    } else {
+        y / 10.
+    };
+    let gray = (target - 0.05).clamp(0., 1.);
+    palette::Srgb::<f32>::from_linear(palette::LinSrgb::new(gray, gray, gray))
+        .into_format::<u8>()
+        .red
+}
+
 fn silhouette(key: Key) -> Option<lottie::Pixmap> {
     static MONO: std::sync::OnceLock<Option<Animation>> = std::sync::OnceLock::new();
     let anim = MONO
@@ -193,9 +207,7 @@ fn silhouette(key: Key) -> Option<lottie::Pixmap> {
         })
         .as_ref()?;
     let mut mono = anim.render(key.frame as f64, key.width, key.height)?;
-    if key.mode == Mode::Light {
-        lottie::blacken(&mut mono);
-    }
+    lottie::tint_gray(&mut mono, key.gray);
     Some(mono)
 }
 
@@ -223,6 +235,7 @@ fn mask(result: &mut [u8], full: &[u8], w: usize, radius: f32) {
 struct Key {
     frame: i64,
     mode: Mode,
+    gray: u8,
     width: u32,
     height: u32,
 }
@@ -306,6 +319,11 @@ impl Player {
         let mut key = Key {
             frame: self.playback.frame().floor() as i64,
             mode,
+            gray: if self.wiping {
+                intro_gray(crate::Theme::current(cx).card)
+            } else {
+                0
+            },
             width: size.0,
             height: size.1,
         };
@@ -577,7 +595,16 @@ mod tests {
 
     #[test]
     fn wipe_matches_background_on_every_intro_frame() {
-        for mode in [Mode::Light, Mode::Dark] {
+        for scheme in [
+            crate::Scheme::LIGHT,
+            crate::Scheme::DARK,
+            crate::Scheme::MIDNIGHT,
+        ] {
+            let mode = scheme.mode;
+            let card = scheme.colors.card;
+            let gray = intro_gray(card);
+            let color = u32::from_be_bytes([gray, gray, gray, 255]);
+            assert!((crate::contrast(card, color) - 10.).abs() < 0.05);
             let anim = Animation::from_json(source(mode)).unwrap();
             let last = anim.marker("intro").unwrap().end() as i64;
             let half = Duration::from_millis(500);
@@ -585,6 +612,7 @@ mod tests {
                 let key = Key {
                     frame,
                     mode,
+                    gray,
                     width: 401,
                     height: 199,
                 };
@@ -604,7 +632,7 @@ mod tests {
                         full.pixels()[i]
                     } else {
                         let p = mono.pixels()[i];
-                        let c = if mode == Mode::Light { 0 } else { p.alpha() };
+                        let c = (f32::from(p.alpha()) * f32::from(gray) / 255.).round() as u8;
                         assert_eq!([p.red(), p.green(), p.blue()], [c; 3]);
                         p
                     };

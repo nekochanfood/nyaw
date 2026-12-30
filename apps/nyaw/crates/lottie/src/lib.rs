@@ -214,10 +214,11 @@ impl Animation {
     }
 }
 
-/// 描いた画像の色だけを黒にする（透け方はそのまま）。
-pub fn blacken(pixmap: &mut Pixmap) {
+/// 描いた画像の色だけを指定した灰色にする（透け方はそのまま）。
+pub fn tint_gray(pixmap: &mut Pixmap, gray: u8) {
     for pixel in pixmap.data_mut().as_chunks_mut::<4>().0 {
-        pixel[..3].fill(0);
+        let value = (u16::from(gray) * u16::from(pixel[3]) + 127) / 255;
+        pixel[..3].fill(value as u8);
     }
 }
 

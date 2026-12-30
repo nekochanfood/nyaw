@@ -11,7 +11,7 @@ pub fn contrast(a: u32, b: u32) -> f32 {
 }
 
 /// 0xRRGGBBAA の相対輝度。
-fn luminance(c: u32) -> f32 {
+pub(super) fn luminance(c: u32) -> f32 {
     let channel = |shift: u32| {
         let v = ((c >> shift) & 0xff) as f32 / 255.0;
         if v <= 0.04045 {

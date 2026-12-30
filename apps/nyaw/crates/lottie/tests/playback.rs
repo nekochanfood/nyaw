@@ -195,8 +195,8 @@ fn pixels_convert_to_straight_bgra() {
     };
     assert_eq!((b, g, r), (0, 0, 255));
     assert!(a.abs_diff(128) <= 1);
-    lottie::blacken(&mut pixmap);
-    assert_eq!(lottie::bgra(&pixmap)[..4], [0, 0, 0, a]);
+    lottie::tint_gray(&mut pixmap, 128);
+    assert_eq!(lottie::bgra(&pixmap)[..4], [128, 128, 128, a]);
 }
 
 #[test]
