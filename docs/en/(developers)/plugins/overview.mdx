@@ -38,7 +38,7 @@ A plugin is either a single folder or a ZIP archive renamed to `.nyawplugin`. Be
 
 <Details title="Package (.nyawplugin) layout rules">
   - The `.nyawplugin` file extension is matched case-insensitively.
-  - Packages are read directly in memory without extracting to disk (both the `.nyawplugin` file itself and the unpacked total must be 8 MiB or less, with at most 4096 entries).
+  - Packages are read directly in memory without extracting to disk (both the `.nyawplugin` file itself and the unpacked total must be 64 MiB or less, with at most 4096 entries).
   - Place `plugin.toml` at the archive root or inside a single top-level folder. Archives containing `..`, absolute paths, or symbolic links are rejected.
   - Use a folder during development for hot reload, and a `.nyawplugin` package for distribution.
 </Details>
