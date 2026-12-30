@@ -144,7 +144,7 @@ fn confirm_forget(panel: kernel::PanelId, window: &mut Window, cx: &mut gpui::Ap
         body: i18n::t(cx, "settings.keyboards.forget_body"),
         ok: i18n::t(cx, "settings.keyboards.forget_ok"),
         variant: Variant::Danger,
-        action: std::rc::Rc::new(forget_learned),
+        action: std::rc::Rc::new(|_, cx| forget_learned(cx)),
     };
     confirm.open(panel, window, cx);
 }

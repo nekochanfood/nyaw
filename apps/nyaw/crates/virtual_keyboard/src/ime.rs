@@ -189,6 +189,12 @@ pub fn forget_learned(cx: &mut App) {
     restart_with(Command::Forget, cx);
 }
 
+/// 変換エンジンが学習した内容と、ユーザー辞書に登録した単語を消す。成否は [`forget_failed`] で分かる。
+pub fn reset_dictionaries(cx: &mut App) {
+    cx.default_global::<Composer>().forget_failed = false;
+    restart_with(Command::Reset, cx);
+}
+
 /// エンジンを使うのをやめさせる要求 `command` を送る。入力中の入力欄があれば、確定してから変換を始め直す。
 fn restart_with(command: Command, cx: &mut App) {
     let field = cx.default_global::<Composer>().field.clone();
@@ -263,7 +269,7 @@ pub fn awaiting(cx: &App) -> bool {
         .is_some_and(|c| !c.pending.is_empty())
 }
 
-/// 前の [`forget_learned`] で、学習した内容を消せなかった。
+/// 前の [`forget_learned`] か [`reset_dictionaries`] で、消せなかった。
 pub fn forget_failed(cx: &App) -> bool {
     cx.try_global::<Composer>().is_some_and(|c| c.forget_failed)
 }

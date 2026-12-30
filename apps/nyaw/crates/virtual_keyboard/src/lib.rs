@@ -29,7 +29,7 @@ pub use ime::{
     desktop_chosen, desktop_registered, edit_engine, engine_answer, engine_answered,
     engine_settings, engine_settings_settled, event as ime_event, field_text, forget_failed,
     forget_learned, keep_engine_answer, open_engine_settings, recheck_engines, register_desktop,
-    state as conversion,
+    reset_dictionaries, state as conversion,
 };
 pub use panel::preview;
 use panel::{

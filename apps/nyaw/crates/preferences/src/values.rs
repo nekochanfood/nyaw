@@ -97,7 +97,13 @@ pub struct WristOffset {
 }
 
 impl WristOffset {
-    /// 姿勢にする。数でない値・長さ0の向きは壊れているので `None`。向きは長さ1に直す。
+    /// 再配置していないことを表す値（既定に戻したときに書く。[`Self::pose`] は `None` を返す）。
+    pub const UNSET: Self = Self {
+        position: [0.0; 3],
+        orientation: [0.0; 4],
+    };
+
+    /// 姿勢にする。[`Self::UNSET`] と、壊れている値（数でない値・長さ0の向き）は `None`。向きは長さ1に直す。
     pub fn pose(self) -> Option<vr::Pose> {
         let position = vr::Vec3::from_array(self.position);
         let orientation = vr::Quat::from_array(self.orientation);

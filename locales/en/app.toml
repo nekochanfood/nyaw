@@ -399,10 +399,29 @@ update = "Update details"
 about = "About"
 agent = "GNOME extension"
 plugins = "Plugins"
+reset = "Reset"
 
 [settings.general]
 language = "Language"
 auto_launch = "Launch with SteamVR"
+
+# 一般 → リセット。`_failed` はリセットできなかったときの知らせ。
+[settings.reset]
+ok = "Reset"
+dictionary = "Reset dictionary data"
+dictionary_title = "Reset dictionary data?"
+dictionary_body = "This deletes the user dictionary words and learned words stored in nyaw. You can't undo this."
+dictionary_failed = "Couldn't delete the dictionary data. If another copy of nyaw is running, close it and try again."
+wrist = "Reset wrist clock position and size"
+wrist_title = "Reset the wrist clock's position and size?"
+wrist_body = "This returns the clock to its original position, angle and size. Your watch face stays the same."
+all = "Reset all data"
+all_title = "Reset all data?"
+all_body = "This deletes your settings, dictionary data, installed plugins and the data they saved. You can't undo this."
+all_again_title = "Are you sure you want to reset all data?"
+all_again_body = "nyaw will restart and begin with first-time setup. You can't get the deleted data back."
+all_again_ok = "Delete and restart"
+all_failed = "Couldn't restart nyaw. Your data has not been deleted."
 
 [settings.appearance]
 # テーマの一覧で、組み込みのテーマの区分の見出し。

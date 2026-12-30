@@ -367,6 +367,20 @@ fn wrist_offset_round_trips_and_rejects_broken_values() {
     ));
 }
 
+/// 既定に戻した wrist の姿勢は、次の起動でも「再配置していない」と読む。`[wrist]` のほかの値は保つ。
+#[test]
+fn a_reset_wrist_offset_stays_unset() {
+    let mut p = load("wrist.offset = { position = [0, 0, 0], orientation = [0, 0, 0, 1] }");
+    assert!(p.wrist_offset.is_some());
+    let writes = p.apply(Preference::WristOffset(None));
+    assert_eq!(p.wrist_offset, None);
+    let [("wrist", "offset", value)] = &writes[..] else {
+        panic!("{writes:?}")
+    };
+    let read = load(&format!("wrist.hour12 = true\nwrist.offset = {value}"));
+    assert_eq!((read.wrist_offset, read.wrist_hour12), (None, true));
+}
+
 /// 自分で作った色は選ばれ、履歴の先頭に残る（同じ色は1つ、古いものから落ちる）。選ぶだけなら履歴は変わらない。
 #[test]
 fn custom_colors_are_selected_and_remembered_newest_first() {

@@ -1,6 +1,6 @@
 //! Layer 5画面: 設定画面。GNOME 設定風のツートーン構成で、左サイドバー（背景色 `sidebar`）にカテゴリー一覧、
 //! 右側（背景色 `background`）に選択カテゴリーの設定を表示する。内容はカテゴリー・詳細画面ごとにファイル分割する
-//! （[`general`] / [`appearance`] / [`input`] / [`display`] / [`pointer`] / [`keyboard`] / [`keyboards`] / [`update`] / [`plugins`] / [`about`]）。設定の検索は [`search`]。
+//! （[`general`] / [`appearance`] / [`input`] / [`display`] / [`pointer`] / [`keyboard`] / [`keyboards`] / [`update`] / [`plugins`] / [`about`] / [`reset`]）。設定の検索は [`search`]。
 //! 本ファイルは画面の骨格（サイドバー・ナビゲーションスタック・遷移アニメーション）と共通コンポーネント（選択行・詳細画面遷移行）のみを持つ。
 
 use design::components::{self, Variant};
@@ -27,6 +27,7 @@ mod keyboard;
 pub mod keyboards;
 mod plugins;
 mod pointer;
+pub mod reset;
 mod search;
 mod update;
 
@@ -146,11 +147,13 @@ pub enum Page {
     About,
     /// 情報 → ライセンス一覧。
     Licenses,
+    /// 一般 → リセット。
+    Reset,
 }
 
 impl Page {
     /// カテゴリーから順に開ける画面（途中の選択が要る、キーボードの追加と変換エンジンの画面を除く）。
-    const ALL: [Self; 11] = [
+    const ALL: [Self; 12] = [
         Self::Theme,
         Self::Watch,
         Self::Pointer,
@@ -162,6 +165,7 @@ impl Page {
         Self::Plugins,
         Self::About,
         Self::Licenses,
+        Self::Reset,
     ];
 
     /// 遷移行の `debug_selector`・アイコン・見出しの i18n キー。
@@ -233,6 +237,11 @@ impl Page {
                 "setting-licenses",
                 &design::icons::SCROLL,
                 "settings.about.licenses",
+            ),
+            Self::Reset => (
+                "settings-reset",
+                &design::icons::ARROW_COUNTER_CLOCKWISE,
+                "settings.category.reset",
             ),
         }
     }
@@ -462,6 +471,7 @@ impl Settings {
             Page::Plugins => plugins::page(self, theme, cx),
             Page::About => about::page(self, theme, window, cx),
             Page::Licenses => about::licenses(self, theme),
+            Page::Reset => reset::page(theme, cx),
         }
     }
 }

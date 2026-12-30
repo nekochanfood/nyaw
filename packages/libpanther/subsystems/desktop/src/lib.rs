@@ -790,6 +790,11 @@ pub fn os_keyboard() -> os::keyboard::Watcher {
     os::keyboard::Watcher::new()
 }
 
+/// 画面の共有の確認画面（Linux の XDG ポータル）で選んだ内容を復元するトークンの保存先。ほかの OS では、ファイルは作られない。
+pub fn screencast_token_path() -> Option<std::path::PathBuf> {
+    Some(os::data_dir()?.join("screencast-token"))
+}
+
 /// 内容をファイルにして渡すときに書き出すディレクトリー。受け取った側が後で読むので消さず、最近のディレクトリーだけを残す。
 /// ユーザーごとのアプリ用ディレクトリーを使う。Linux ではユーザー専用の実行時ディレクトリーを優先する。
 /// ディレクトリーは排他的に作るため、再起動後に連番が戻っても既存のディレクトリーを再利用しない。

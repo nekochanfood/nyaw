@@ -6,6 +6,7 @@
     "license",
     "network",
     "performance",
-    "plugin-safety"
+    "plugin-safety",
+    "reset"
   ]
 }

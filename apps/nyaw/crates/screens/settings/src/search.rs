@@ -160,6 +160,8 @@ fn items(s: &Settings, cx: &mut App) -> Vec<Item> {
             ("setting-source", &icons::CODE, "settings.about.source_code"),
         ],
     );
+    at(General, &[], &[Page::Reset.row()]);
+    at(General, &[Page::Reset], &crate::reset::ROWS);
 
     at(Appearance, &[], &[Page::Theme.row()]);
     if design::Scheme::current(cx).personal_color {

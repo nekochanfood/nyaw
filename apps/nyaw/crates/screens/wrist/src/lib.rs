@@ -115,6 +115,8 @@ pub struct Wrist {
     hand: Hand,
     /// 前回見たときにグラブされていたか（離した瞬間に配置位置を保持する）。
     grabbed: bool,
+    /// 前回見たときに、設定の姿勢か大きさが既定と違っていたか（既定に戻ったら付け直す）。
+    moved: bool,
     /// 通常の表示へどこまで移ったか（0が AOD、1が通常。[`face::Awake::at`]）。
     awake: Transition,
     /// 今の移り変わりを、通常の表示から始めたか（[`face::Awake::leaving`]）。
@@ -160,6 +162,8 @@ impl Wrist {
             .detach();
         cx.observe_global::<PanelControl>(Self::remember_placement)
             .detach();
+        cx.observe_global::<PanelControl>(Self::follow_reset)
+            .detach();
         cx.observe_global::<PanelControl>(Self::follow_gaze)
             .detach();
         cx.observe_global::<ui::FocusMode>(|w, cx| {
@@ -182,6 +186,7 @@ impl Wrist {
             panel,
             hand: off_hand(cx),
             grabbed: false,
+            moved: moved(cx),
             awake: Transition::rest(0.0),
             leaving: false,
             drawn: i18n::now(),
@@ -262,9 +267,21 @@ impl Wrist {
             return;
         }
         if let Some(offset) = offset {
-            preferences::set(Preference::WristOffset(mirror(offset, self.hand)), cx);
+            let offset = Some(mirror(offset, self.hand));
+            preferences::set(Preference::WristOffset(offset), cx);
         }
         preferences::set(Preference::WristScale(size.x / SIZE_M.x), cx);
+    }
+
+    /// 設定の姿勢と大きさが既定に戻ったら（設定画面のリセット）、既定の位置と大きさで付け直す。
+    fn follow_reset(&mut self, cx: &mut Context<Self>) {
+        let moved = moved(cx);
+        if !std::mem::replace(&mut self.moved, moved) || moved {
+            return;
+        }
+        let attach = PanelCommand::Attach(Device::Controller(self.hand), watch_offset(self.hand));
+        ui::command(self.panel, attach, cx);
+        ui::command(self.panel, PanelCommand::FitHeight(SIZE_M.y), cx);
     }
 
     /// 利き手の設定が変わったら、反対の手首へ付け替える（変わっていなければ何もしない。書き込むと自分がまた呼ばれる）。
@@ -280,6 +297,12 @@ impl Wrist {
         );
         ui::command(self.panel, attach, cx);
     }
+}
+
+/// 設定の姿勢か大きさが、既定と違うか。
+fn moved(cx: &gpui::App) -> bool {
+    let saved = preferences::get(cx);
+    (saved.wrist_offset, saved.wrist_scale) != (None, 1.0)
 }
 
 /// 今の設定で wrist を付ける手（利き手の反対）。
@@ -449,7 +472,7 @@ mod tests {
             _ => panic!("{changes:?}"),
         };
         assert_eq!(grab(true, cx), [], "掴んでいる間は覚えない");
-        assert_eq!(saved(grab(false, cx)), placed);
+        assert_eq!(saved(grab(false, cx)), Some(placed));
         assert_eq!(grab(false, cx), [], "離した瞬間だけ");
         // 利き手を左にすると右手首に付く。
         cx.update(|_, cx| {
@@ -457,7 +480,37 @@ mod tests {
         });
         cx.run_until_parked();
         grab(true, cx);
-        assert_eq!(saved(grab(false, cx)), mirror(placed, Hand::Right));
+        assert_eq!(saved(grab(false, cx)), Some(mirror(placed, Hand::Right)));
+    }
+
+    /// 設定の姿勢と大きさが既定に戻ると、既定の位置と大きさで付け直す。既定のままなら何もしない。
+    #[gpui::test]
+    fn a_reset_puts_the_watch_back(cx: &mut TestAppContext) {
+        let (_, cx) = cx.add_window_view(|_, cx| wrist(cx));
+        cx.run_until_parked();
+        let mut set = |offset, scale| {
+            cx.update(|_, cx| {
+                let now = &mut cx.default_global::<preferences::State>().current;
+                (now.wrist_offset, now.wrist_scale) = (offset, scale);
+                let ctl = cx.default_global::<PanelControl>();
+                ctl.panels.entry(0).or_default();
+            });
+            cx.run_until_parked();
+            cx.update(|_, cx| {
+                let ctl = cx.default_global::<PanelControl>();
+                std::mem::take(&mut ctl.panels.entry(0).or_default().commands)
+            })
+        };
+        let back = [
+            PanelCommand::Attach(Device::Controller(Hand::Left), watch_offset(Hand::Left)),
+            PanelCommand::FitHeight(SIZE_M.y),
+        ];
+        assert_eq!(set(None, 1.0), []);
+        assert_eq!(set(Some(Pose::IDENTITY), 1.0), []);
+        assert_eq!(set(None, 1.0), back);
+        assert_eq!(set(None, 1.0), [], "一度だけ");
+        assert_eq!(set(None, 1.5), []);
+        assert_eq!(set(None, 1.0), back, "大きさだけ変えていたとき");
     }
 
     /// 保持した姿勢が無ければ既定の手首の時計の位置。あれば左手首ではそのまま、右手首では鏡写しでアタッチする。

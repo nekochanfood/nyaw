@@ -141,7 +141,7 @@ pub(super) fn shared(screen: Option<Screen<'_>>) -> Result<Arc<Portal>, Error> {
         screen.map(|s| s.wake),
         Instant::now(),
         None,
-        &token_path(),
+        &crate::screencast_token_path(),
         |token| pollster::block_on(Portal::open(token, screen)),
     )
 }
@@ -175,7 +175,7 @@ fn shared_replacing(
         Some(wake),
         asked,
         Some(replace),
-        &token_path(),
+        &crate::screencast_token_path(),
         |_| pollster::block_on(Portal::open(None, Some(Screen { wake, wanted }))),
     )
 }
@@ -317,11 +317,6 @@ fn open_in(
 /// 共有中のセッション。開いていなければ `None` で、確認画面は表示しない。
 pub(super) fn current() -> Option<Arc<Portal>> {
     SHARED.state().portal.upgrade()
-}
-
-/// 確認画面の選択を復元するトークンの保存先。
-fn token_path() -> Option<PathBuf> {
-    Some(os::data_dir()?.join("screencast-token"))
 }
 
 fn load_token(path: &Option<PathBuf>) -> Option<String> {

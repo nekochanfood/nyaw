@@ -84,6 +84,23 @@ fn approvals_path() -> Option<PathBuf> {
     Some(os::config_dir()?.join(APPROVALS_FILE))
 }
 
+/// 設定の保存先のうち、このクレートが書くもの: 許可、ナビゲーションバーへの固定、停止した同梱プラグイン、プラグインの保存値。
+/// `plugins.toml` は、旧バージョンの nyaw が許可を書いたファイル。インストール先（[`installed_dir`]）は含まない。
+pub fn saved_paths() -> Vec<PathBuf> {
+    let old = os::config_dir().map(|d| d.join("plugins.toml"));
+    let lists = [ListKind::Pins.path(), ListKind::Off.path()];
+    [approvals_path(), old, values_dir()]
+        .into_iter()
+        .chain(lists)
+        .flatten()
+        .collect()
+}
+
+/// プラグインが保存した値の置き場。
+fn values_dir() -> Option<PathBuf> {
+    Some(os::config_dir()?.join("plugin-data"))
+}
+
 /// ユーザーが定めた ID リスト（[`ListKind`]）の保存先。
 #[derive(Debug, Clone, Default)]
 enum ListStore {
@@ -555,7 +572,7 @@ pub fn start(cx: &mut App) {
         pins: SavedList::open(ListKind::Pins),
         off: SavedList::open(ListKind::Off),
         installed_root: installed_dir(),
-        data_dir: os::config_dir().map(|d| d.join("plugin-data")),
+        data_dir: values_dir(),
         ..Plugins::default()
     });
     let installed = installed_dir();

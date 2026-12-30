@@ -31,6 +31,7 @@ mod plugin_theme;
 mod plugins;
 mod pointer_settings;
 mod prefs;
+mod reset;
 mod setup;
 mod setup_lockdown;
 mod skeleton;

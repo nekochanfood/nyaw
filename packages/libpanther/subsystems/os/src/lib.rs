@@ -266,6 +266,18 @@ pub fn remove_file(path: &Path) -> io::Result<()> {
     fs::remove_file(path)
 }
 
+/// ファイルかディレクトリー `path` を、内容ごと消す。無ければ何もしない。シンボリックリンクはたどらず、リンクだけを消す。
+pub fn remove_path(path: &Path) -> io::Result<()> {
+    let removed = match path.is_dir() {
+        true => fs::remove_dir_all(path),
+        false => fs::remove_file(path),
+    };
+    match removed {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
+        removed => removed,
+    }
+}
+
 /// 通常のファイル `path` の更新時刻と大きさから作る値（シンボリックリンクはたどらない）。ファイルを変えると値が変わる。
 pub fn file_stamp(path: &Path) -> io::Result<u64> {
     use std::hash::{DefaultHasher, Hash, Hasher};

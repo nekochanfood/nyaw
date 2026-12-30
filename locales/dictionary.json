@@ -611,6 +611,16 @@
     "ja": { "use": "学習内容", "partOfSpeech": "Noun" }
   },
   {
+    "note": "ユーザー辞書の単語と学習内容の総称。settings.reset でまとめて消去する対象で、変換の設定は含まない",
+    "en": { "use": "Dictionary data", "partOfSpeech": "Noun" },
+    "ja": { "use": "辞書データ", "partOfSpeech": "Noun" }
+  },
+  {
+    "note": "設定やデータを最初の状態に戻す操作（settings.reset）。データが消える場合は、確認画面で「消去する」（Delete）と伝える",
+    "en": { "use": "Reset", "partOfSpeech": "Verb" },
+    "ja": { "use": "リセットする", "avoidInContext": ["初期化する"], "partOfSpeech": "Verb" }
+  },
+  {
     "note": "プラグインが利用できる機能を制限する実行環境。Luau の用語に合わせる",
     "except": ["locales/", "apps/"],
     "en": { "use": "Sandbox", "partOfSpeech": "Noun" },

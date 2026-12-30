@@ -505,6 +505,12 @@ pub fn redirect(build: u32) -> Result<bool, String> {
     windows::redirect(&std::env::current_exe().map_err(err)?, build).map_err(err)
 }
 
+/// [`restart`] で起動されたプロセスなら、呼び出し元の終了を待つ。[`redirect`] を呼ぶなら、その中で待つので要らない。
+#[cfg(windows)]
+pub fn wait_previous() -> Result<(), String> {
+    windows::wait_previous().map(drop).map_err(err)
+}
+
 /// 新版が起動した後に、以前のビルドのうち使用中でないものを削除する。
 #[cfg(windows)]
 pub fn cleanup() {

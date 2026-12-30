@@ -38,6 +38,10 @@ fn main() -> ExitCode {
     let instance = os::data_dir().and_then(|d| os::hold_instance(&d.join("instance.lock")).ok());
     let opens_package = std::env::args().skip(1).any(|a| is_package_arg(&a));
     let copy_only = opens_package && matches!(instance, Some(None));
+    // 設定の「すべてのデータをリセット」で再起動したとき。
+    let reset = (!opens_package)
+        .then(|| settings::reset::erase_if_requested(matches!(instance, Some(Some(_)))))
+        .flatten();
     let config = config::load();
     init_logger(
         config.as_ref().ok().and_then(|c| c.logger.level.clone()),
@@ -47,6 +51,15 @@ fn main() -> ExitCode {
         logger::warn!("failed to read config file, starting with defaults", path = ?config::path(), error = e);
         config::Config::default()
     });
+    match reset {
+        Some(Ok(())) => logger::info!("all data was reset"),
+        Some(Err(e)) => {
+            logger::error!("cannot reset all data", error = e);
+            let message = format!("データをリセットできませんでした\n{e}");
+            os::error_dialog(identity::NYAW.name, &message);
+        }
+        None => {}
+    }
     let args = Args::parse(std::env::args().skip(1));
     // 昇格した権限では、プラグインを動かさない（サンドボックスの外に出る欠陥があったときに、管理者の権限まで渡さない）。
     if !args.force_plugins && os::elevated() {
@@ -246,8 +259,9 @@ impl Args {
     fn parse(args: impl IntoIterator<Item = String>) -> Self {
         let mut out = Self::default();
         for a in args {
-            if a == "--console" {
-                continue; // main の先頭で処理済み
+            // main の先頭で処理済み
+            if a == "--console" || a.starts_with("--wait-update=") {
+                continue;
             }
             if let Some(mode) = match a.as_str() {
                 "--openxr-standalone" => Some(kernel::vr::OpenXrMode::Standalone),
@@ -447,6 +461,8 @@ mod tests {
         // 指定がなければ自動（`None`）。
         assert_eq!(parse(&["--openxr"]).openxr_mode, None);
         assert_eq!(parse(&["--console"]), Args::default());
+        // 再起動したときに付く、終了を待つ相手の指定（`update::restart`）は、ランタイムの指定と取り違えない。
+        assert_eq!(parse(&["--wait-update=12"]), Args::default());
         assert_eq!(
             parse(&["--steamvr-autostart=off", "--openvr"]),
             Args {

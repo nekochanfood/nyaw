@@ -29,6 +29,17 @@ fn the_newest_build_above_ours_wins_whatever_the_version_says() {
     assert_eq!(stable(640), None);
 }
 
+/// 再起動した nyaw に、1回だけの処理の指定を引き継がない。
+#[test]
+fn one_time_options_are_not_inherited() {
+    for arg in ["--openvr", "--plugins=a", "--profile", "novr"] {
+        assert!(inherited(arg), "{arg}");
+    }
+    for arg in ["--update", "--wait-update=12", "C:\\a\\Clock.NyawPlugin"] {
+        assert!(!inherited(arg), "{arg}");
+    }
+}
+
 fn temp(name: &str) -> PathBuf {
     std::env::temp_dir().join(format!("nyaw-updater-{name}-{}", std::process::id()))
 }

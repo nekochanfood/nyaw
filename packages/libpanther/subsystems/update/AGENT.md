@@ -57,7 +57,7 @@
 1. Inno Setup で `#define PantherApp "Viewer"` のように実行ファイル名から拡張子を除いた名前を定義し、[`side-by-side.iss`](side-by-side.iss) を `#include` する。`{app}` に実行ファイルと依存ファイルをまとめる。ショートカット、レジストリ、起動などの処理には `Check: not Staging` を付ける。固定の実行ファイルは各ビルドで同名にする。
 2. 起動直後にアプリの識別情報を `os::set_app` に渡し、ログや設定を開く前に `update::redirect(build)` を呼ぶ。`Ok(true)` なら直ちに終了し、`Ok(false)` なら通常の初期化を行う。初期化に成功したら `update::cleanup()` で以前のビルドを削除する。自動起動には `os::launch_path()` を使う。
 3. アプリが選んだリリースを `download` で保存する。利用者の操作で `install(&path, &release, &dir, apply)` を別スレッドで呼ぶ。標準の `apply` はインストーラーの終了まで待ち、起動先を返す。失敗時は `InstallError::Download` なら再取得し、`InstallError::Apply` なら適用を再試行する。
-4. 再起動を選択したときに `restart(&exe, args)` を呼び、成功したら設定を保存して終了する。再起動しなくても次の起動から新版を使う。旧方式を使うクライアントからの初回更新では、従来どおり終了後にインストールする。
+4. 再起動を選択したときに `restart(&exe, args)` を呼び、成功したら設定を保存して終了する。再起動しなくても次の起動から新版を使う。`redirect` を呼ばないビルドでも `restart` を使うなら、代わりに `update::wait_previous()` を呼び、起動元の終了を待つ。旧方式を使うクライアントからの初回更新では、従来どおり終了後にインストールする。
 
 コマンドラインではインストーラーをサイレント引数（`/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP- /WAITPID=<pid> /RELAUNCH=1 /ARGS=<再起動時の引数> /LOG=<インストーラーと同じディレクトリの installer.log>`）で起動し、完了を待たずに戻る。インストーラーはアプリのプロセスの終了を待ってからファイルを置き換え、再起動する。終了を確認できずに中止した場合の理由は `/LOG` のログに残る（手動で起動した場合も `[Setup] SetupLogging` で記録する）。再起動時の引数は空白で結合されるため、空白・引用符を含むものは渡さない（`installer_args`）。
 

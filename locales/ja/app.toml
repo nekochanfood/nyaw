@@ -399,10 +399,29 @@ update = "アップデートの詳細"
 about = "バージョン情報"
 agent = "GNOME 拡張"
 plugins = "プラグイン"
+reset = "リセット"
 
 [settings.general]
 language = "言語"
 auto_launch = "SteamVR と連動して起動"
+
+# 一般 → リセット。`_failed` はリセットできなかったときの知らせ。
+[settings.reset]
+ok = "リセット"
+dictionary = "辞書データをリセット"
+dictionary_title = "辞書データをリセットしますか？"
+dictionary_body = "nyaw に保存したユーザー辞書の単語と、変換の学習内容を消去します。元に戻せません。"
+dictionary_failed = "辞書データを消去できませんでした。別の nyaw を起動している場合は、そちらを終了してからもう一度お試しください。"
+wrist = "手首の時計の位置と大きさをリセット"
+wrist_title = "手首の時計の位置と大きさをリセットしますか？"
+wrist_body = "つかんで変えた位置、向き、大きさを最初の状態に戻します。文字盤は変わりません。"
+all = "すべてのデータをリセット"
+all_title = "すべてのデータをリセットしますか？"
+all_body = "設定、辞書データ、インストールしたプラグインとその保存データをすべて消去します。元に戻せません。"
+all_again_title = "本当にすべてのデータをリセットしますか？"
+all_again_body = "nyaw を再起動し、初回セットアップから始めます。消去したデータは元に戻せません。"
+all_again_ok = "消去して再起動"
+all_failed = "nyaw を再起動できませんでした。データは消去していません。"
 
 [settings.appearance]
 # テーマの一覧で、組み込みのテーマの区分の見出し。

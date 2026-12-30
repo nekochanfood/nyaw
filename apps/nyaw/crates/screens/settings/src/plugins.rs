@@ -240,7 +240,7 @@ fn confirm_enable(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
         body: body.into(),
         ok: i18n::t(cx, "plugins.enable"),
         variant: Variant::Primary,
-        action: Rc::new(move |cx| {
+        action: Rc::new(move |_, cx| {
             plugins::enable(
                 Target {
                     key: &key,
@@ -265,7 +265,7 @@ fn confirm_remove(panel: PanelId, p: &Summary, window: &mut Window, cx: &mut App
         body: i18n::t(cx, "plugins.remove_body"),
         ok: i18n::t(cx, "plugins.remove"),
         variant: Variant::Danger,
-        action: Rc::new(move |cx| {
+        action: Rc::new(move |_, cx| {
             plugins::remove(
                 Target {
                     key: &key,

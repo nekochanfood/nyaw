@@ -160,7 +160,7 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> V
                     body: i18n::t(cx, body),
                     ok: i18n::t(cx, "settings.keyboards.forget_ok"),
                     variant: Variant::Danger,
-                    action: std::rc::Rc::new(move |cx| {
+                    action: std::rc::Rc::new(move |_, cx| {
                         edit_engine(engine.clone(), Edit::Forget, cx);
                     }),
                 };

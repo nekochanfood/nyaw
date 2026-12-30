@@ -8,6 +8,9 @@ use gpui::{App, Context, Render, SharedString, Window, prelude::*};
 use kernel::{PanelCommand, PanelId, Vec2};
 use ui::{PanelControl, PanelSpec};
 
+/// 主操作のボタンで実行する処理。
+type Action = Rc<dyn Fn(&mut Window, &mut App)>;
+
 /// 確認してから実行するダイアログ。主操作で `action` を実行し、どちらのボタンでも閉じる。
 pub(crate) struct Confirm {
     pub(crate) icon: &'static design::Icon,
@@ -16,7 +19,7 @@ pub(crate) struct Confirm {
     /// 主操作のボタンの文言と色。
     pub(crate) ok: SharedString,
     pub(crate) variant: Variant,
-    pub(crate) action: Rc<dyn Fn(&mut App)>,
+    pub(crate) action: Action,
 }
 
 impl Confirm {
@@ -52,8 +55,8 @@ impl Render for Dialog {
         .on_click(move |_, _, cx| ui::command(panel, PanelCommand::Close, cx));
         let action = confirm.action.clone();
         let ok = components::button(&theme, "confirm-ok", confirm.ok.clone(), confirm.variant)
-            .on_click(move |_, _, cx| {
-                action(cx);
+            .on_click(move |_, window, cx| {
+                action(window, cx);
                 ui::command(panel, PanelCommand::Close, cx);
             });
         components::dialog(

@@ -93,24 +93,23 @@ unsafe extern "system" {
     fn CloseHandle(handle: isize) -> i32;
 }
 
+/// 起動するプロセスに、終了を待つ相手（呼び出し元）の PID を渡す引数。
+const WAIT: &str = "--wait-update=";
+
 pub(super) fn restart(root: &Path, args: impl IntoIterator<Item = String>) -> io::Result<()> {
     Command::new(root)
-        .arg(format!("--wait-update={}", std::process::id()))
+        .arg(format!("{WAIT}{}", std::process::id()))
         .args(args)
         .spawn()
         .map(drop)
 }
 
-// 固定の起動先から、設定やログを開く前に新版へ引き渡す。
-pub(super) fn redirect(exe: &Path, build: u32) -> io::Result<bool> {
-    let mut args = std::env::args_os().skip(1).peekable();
-    if let Some(pid) = args
-        .peek()
-        .and_then(|a| a.to_str())
-        .and_then(|a| a.strip_prefix("--wait-update="))
-        .and_then(|s| s.parse::<u32>().ok())
-    {
-        args.next();
+// 最初の引数が `WAIT` なら、その PID のプロセスの終了を待ち、`true` を返す。
+pub(super) fn wait_previous() -> io::Result<bool> {
+    let pid = std::env::args_os()
+        .nth(1)
+        .and_then(|a| a.to_str()?.strip_prefix(WAIT)?.parse::<u32>().ok());
+    if let Some(pid) = pid {
         // SAFETY: 終了を待つ権限だけで開き、取得したハンドルを一度だけ閉じる。
         unsafe {
             let handle = OpenProcess(0x100000, 0, pid);
@@ -128,6 +127,13 @@ pub(super) fn redirect(exe: &Path, build: u32) -> io::Result<bool> {
             }
         }
     }
+    Ok(pid.is_some())
+}
+
+// 固定の起動先から、設定やログを開く前に新版へ引き渡す。
+pub(super) fn redirect(exe: &Path, build: u32) -> io::Result<bool> {
+    let waited = wait_previous()?;
+    let args = std::env::args_os().skip(1 + usize::from(waited));
     let dir = versions(exe);
     let Ok(n) = current(&dir) else {
         return Ok(false);

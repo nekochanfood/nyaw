@@ -3,7 +3,7 @@
 //! 推奨リリースは設定のチャンネル（`update_channel`。安定版はプレリリースを除外）で決定する。
 //! 通信・ダウンロード・インストーラーの起動は `update` サブシステムが行い、このクレートは更新の状態と画面からの操作だけを持つ。
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::Duration;
@@ -43,7 +43,8 @@ fn installed() -> Option<Feed> {
 #[cfg(windows)]
 pub fn redirect(build: u32) -> Result<bool, String> {
     if !cfg!(feature = "enabled") {
-        return Ok(false);
+        // 更新しないビルドも、設定のリセットで再起動する（[`relaunch`]）。
+        return update::wait_previous().map(|()| false);
     }
     update::redirect(build)
 }
@@ -340,28 +341,52 @@ pub fn request_restart(panel: kernel::PanelId, window: &gpui::Window, cx: &mut A
     }
     if simulating(cx) {
         simulation::stop(cx);
-    } else if ui::apps::running(cx).is_empty() {
-        restart(cx);
     } else {
-        let spec = ui::quit_dialog(window, cx, restart, |build| {
-            ui::PanelSpec::child(panel, true, build)
-        });
-        cx.default_global::<PanelControl>().spawns.push(spec);
+        after_apps_quit(panel, restart, window, cx);
     }
 }
 
-fn restart(cx: &mut App) {
-    let u = cx.default_global::<Updater>();
-    let Step::Ready(exe) = &u.step else { return };
-    let args = std::env::args().skip(1).filter(|a| {
-        a != "--update" && (a.starts_with('-') || !a.to_ascii_lowercase().ends_with(".nyawplugin"))
+/// `then` を呼ぶ。nyaw の中でアプリが動いていれば、先に `panel` の子のダイアログで確認し、アプリがすべて終了した後に呼ぶ。
+pub fn after_apps_quit(
+    panel: kernel::PanelId,
+    then: fn(&mut App),
+    window: &gpui::Window,
+    cx: &mut App,
+) {
+    if ui::apps::running(cx).is_empty() {
+        return then(cx);
+    }
+    let spec = ui::quit_dialog(window, cx, then, |build| {
+        ui::PanelSpec::child(panel, true, build)
     });
-    match update::restart(exe, args) {
-        Ok(()) => {
-            u.step = Step::Restarting;
-            cx.default_global::<PanelControl>().quit = true;
-        }
+    cx.default_global::<PanelControl>().spawns.push(spec);
+}
+
+fn restart(cx: &mut App) {
+    let Step::Ready(exe) = &cx.default_global::<Updater>().step else {
+        return;
+    };
+    let relaunched = relaunch(&exe.clone(), cx);
+    let u = cx.default_global::<Updater>();
+    match relaunched {
+        Ok(()) => u.step = Step::Restarting,
         Err(e) => u.error = Some(e),
+    }
+}
+
+/// `exe` を現在の起動オプションで起動し、nyaw を終了する。起動したプロセスは、この nyaw の終了を待ってから始まる。
+pub fn relaunch(exe: &Path, cx: &mut App) -> Result<(), String> {
+    update::restart(exe, std::env::args().skip(1).filter(|a| inherited(a)))?;
+    cx.default_global::<PanelControl>().quit = true;
+    Ok(())
+}
+
+/// 起動オプション `arg` を、再起動した nyaw に引き継ぐか。1回だけの処理の指定（更新、パッケージのインストール、前の再起動で
+/// 終了を待った相手）は引き継がない。
+fn inherited(arg: &str) -> bool {
+    match arg.starts_with('-') {
+        true => arg != "--update" && !arg.starts_with("--wait-update="),
+        false => !arg.to_ascii_lowercase().ends_with(".nyawplugin"),
     }
 }
 

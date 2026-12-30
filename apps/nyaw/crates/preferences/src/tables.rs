@@ -282,9 +282,9 @@ preferences! {
             writes.push(("design", "color_history", config::value(history)));
             writes
         };
-        /// wrist を掴んで再配置した姿勢（`wrist.offset`。左手首での値）。取り付けは wrist が行う。
-        WristOffset(Pose) => |p, pose| {
-            let o = WristOffset::from(pose);
+        /// wrist を掴んで再配置した姿勢（`wrist.offset`。左手首での値）。`None` で手首の既定の位置に戻す。取り付けは wrist が行う。
+        WristOffset(Option<Pose>) => |p, pose| {
+            let o = pose.map_or(WristOffset::UNSET, WristOffset::from);
             p.wrist_offset = o.pose();
             vec![("wrist", "offset", config::value(o))]
         };
