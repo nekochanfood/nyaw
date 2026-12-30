@@ -5,7 +5,7 @@
 pub const SUPERELLIPSE: f32 = 1.2;
 
 /// 全域の切り替えフラグ。`false` にすると従来の円の角丸（k = 1）に戻る。
-pub const ENABLED: bool = true;
+pub(crate) const ENABLED: bool = true;
 
 /// 角丸の既定形状を GPUI に登録する。ウィンドウ生成前に一度呼び出す。
 pub fn install() {

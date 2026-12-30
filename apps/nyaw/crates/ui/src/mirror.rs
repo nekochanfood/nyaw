@@ -9,7 +9,7 @@ use gpui::{AnyElement, App, Div, IntoElement, SharedString};
 use kernel::desktop::{Error, Reason, Status};
 
 /// アイコン表示領域の一辺（px）。スピナーおよびアイコンはこの枠内に収まる。
-pub const ICON_PX: f32 = 48.0;
+const ICON_PX: f32 = 48.0;
 
 /// 状態画面に表示するボタン。押下時の処理（再ミラーリング等）は呼び出し側が設定する。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

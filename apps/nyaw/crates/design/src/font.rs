@@ -19,15 +19,15 @@ use gpui::{
 pub const FAMILY: &str = "Gen Interface JP Variable";
 pub const SC_FAMILY: &str = "Noto Sans SC";
 pub const TC_FAMILY: &str = "Noto Sans TC";
-pub const MONO_FAMILY: &str = "0xProto";
-pub const SERIF_FAMILY: &str = "Geist Serif";
-pub const SEGMENT_FAMILY: &str = "DSEG7 Classic";
-pub const ENGRAVED_FAMILY: &str = "Michroma";
+pub(crate) const MONO_FAMILY: &str = "0xProto";
+const SERIF_FAMILY: &str = "Geist Serif";
+const SEGMENT_FAMILY: &str = "DSEG7 Classic";
+const ENGRAVED_FAMILY: &str = "Michroma";
 
 /// 字幅と高さがほぼ等しいフォント Rubik Mono One（OFL、`fonts/LICENSE-rubik-mono-one`）から、数字だけを
 /// 抜き出したデータ（fontTools の `pyftsubset --text=0123456789 --layout-features=`）。文字盤「ズーム」の数字の輪郭に使う。
 /// 輪郭を直接読むので、GPUI には登録しない。
-pub const RUBIK_MONO_DIGITS: &[u8] = include_bytes!("../fonts/RubikMonoOne-Digits.ttf");
+pub(crate) const RUBIK_MONO_DIGITS: &[u8] = include_bytes!("../fonts/RubikMonoOne-Digits.ttf");
 
 /// フォントを GPUI に登録する。ウィンドウ作成前に一度呼び出す。
 pub fn install(cx: &mut App) {
@@ -131,47 +131,37 @@ pub fn font() -> Font {
     )
 }
 
-fn font_for(chosen: Option<SharedString>, locale_font: Option<&'static str>) -> Font {
-    let (family, fallbacks) = match (chosen, locale_font) {
-        (Some(family), Some(locale_font)) => (
-            family,
-            Some(FontFallbacks::from_fonts(vec![
-                locale_font.into(),
-                FAMILY.into(),
-            ])),
-        ),
-        (Some(family), None) => (family, Some(FontFallbacks::from_fonts(vec![FAMILY.into()]))),
-        (None, Some(locale_font)) => (
-            locale_font.into(),
-            Some(FontFallbacks::from_fonts(vec![FAMILY.into()])),
-        ),
-        (None, None) => (FAMILY.into(), None),
-    };
+fn fallback_list(locale_font: Option<&'static str>) -> Vec<String> {
+    match locale_font {
+        Some(locale_font) => vec![locale_font.into(), FAMILY.into()],
+        None => vec![FAMILY.into()],
+    }
+}
+
+fn make_font(family: SharedString, fallbacks: Option<Vec<String>>, weight: FontWeight) -> Font {
     Font {
         family,
         features: FontFeatures::default(),
         variations: FontVariations::default(),
-        fallbacks,
-        weight: FontWeight::NORMAL,
+        fallbacks: fallbacks.map(FontFallbacks::from_fonts),
+        weight,
         style: FontStyle::Normal,
     }
 }
 
+fn font_for(chosen: Option<SharedString>, locale_font: Option<&'static str>) -> Font {
+    let (family, fallbacks) = match (chosen, locale_font) {
+        (Some(family), locale_font) => (family, Some(fallback_list(locale_font))),
+        (None, Some(locale_font)) => (locale_font.into(), Some(fallback_list(None))),
+        (None, None) => (FAMILY.into(), None),
+    };
+    make_font(family, fallbacks, FontWeight::NORMAL)
+}
+
 /// 既定フォントへフォールバックするフォント（未収録のグリフは言語の優先フォント・既定フォントの順で描画する）。
 fn with_fallback(family: &'static str, weight: FontWeight) -> Font {
-    let locale_font = LOCALE_FONT_FAMILY.with_borrow(|f| *f);
-    let list = match locale_font {
-        Some(locale_font) => vec![locale_font.into(), FAMILY.into()],
-        None => vec![FAMILY.into()],
-    };
-    Font {
-        family: family.into(),
-        fallbacks: Some(FontFallbacks::from_fonts(list)),
-        features: FontFeatures::default(),
-        variations: FontVariations::default(),
-        weight,
-        style: FontStyle::Normal,
-    }
+    let list = fallback_list(LOCALE_FONT_FAMILY.with_borrow(|f| *f));
+    make_font(family.into(), Some(list), weight)
 }
 
 /// 等幅フォント（計測表示等）。和文グリフは未収録。

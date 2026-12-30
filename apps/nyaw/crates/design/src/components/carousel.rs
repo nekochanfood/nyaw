@@ -464,13 +464,7 @@ impl RenderOnce for Carousel {
             .h(px(shape.height))
             .child(watch)
             // 左右中央の上端を原点に、項目を置く（幅が分からなくても中央に並ぶ）。
-            .child(
-                div()
-                    .absolute()
-                    .left(relative(0.5))
-                    .top_0()
-                    .children(items.collect::<Vec<_>>()),
-            )
+            .child(div().absolute().left(relative(0.5)).top_0().children(items))
             // ドラッグ中は子要素を覆う（離したときに項目の上でもクリック扱いにせずホバーを消す）。
             .children(
                 dragging.then(|| div().id("carousel-shield").absolute().size_full().occlude()),

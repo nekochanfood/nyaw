@@ -27,8 +27,8 @@ pub fn tooltip_width(text: &SharedString, window: &mut Window) -> f32 {
 }
 
 /// コンテナに収まらないテキストを流す速さ（px/秒。1秒に3文字ほど）と、1周ごとに止まる時間（秒）。
-pub const SCROLL_SPEED: f32 = font_size::MD * 3.0;
-pub const SCROLL_PAUSE: f32 = 1.5;
+const SCROLL_SPEED: f32 = font_size::MD * 3.0;
+const SCROLL_PAUSE: f32 = 1.5;
 /// 流すときに並べる2つのテキストの間隔。
 const SCROLL_GAP: f32 = PAD_X * 2.0;
 

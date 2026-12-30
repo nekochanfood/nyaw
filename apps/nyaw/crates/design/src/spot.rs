@@ -16,7 +16,7 @@ pub struct Spot {
 
 /// 強調する ID と、ウィンドウごとに見つかった要素（GPUI のグローバル）。
 #[derive(Default)]
-pub struct Spots {
+struct Spots {
     wanted: Vec<SharedString>,
     found: HashMap<WindowId, Vec<Spot>>,
 }

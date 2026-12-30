@@ -1,12 +1,15 @@
 //! 選択肢や操作のメニューを、開いた画面とは別のパネル（子パネル）で表示するポップオーバー（[`popover_button`]）。
 
 use super::*;
+use crate::attach::MENU_LIFT;
 use design::{Theme, components, spacing};
-use gpui::{Bounds, ClickEvent, MouseButton, Pixels, SharedString, Size, canvas};
+use gpui::{
+    App, Bounds, ClickEvent, Context, Div, MouseButton, Pixels, SharedString, Size, Window, canvas,
+    div, prelude::*, px,
+};
+use kernel::vr::Quat;
+use kernel::{PanelCommand, PanelId, Pose, Vec2};
 use std::{cell::Cell, rc::Rc};
-
-/// ポップオーバーを開いた画面よりどれだけ手前に浮かせるか（m）。
-const LIFT: f32 = 0.03;
 
 type OnClick = Rc<dyn Fn(&ClickEvent, &mut Window, &mut App)>;
 
@@ -85,7 +88,7 @@ pub fn popover_button(
         )
         .on_click(move |_, window, cx| {
             let spec = spec(panel, bounds.get(), align, items.clone(), window, cx);
-            cx.default_global::<PanelControl>().spawns.push(spec);
+            crate::dialog::spawn(spec, cx);
         })
 }
 
@@ -145,9 +148,14 @@ fn spec(
     );
     PanelSpec::child(panel, true, move |panel, _, _| Popover { panel, items })
         .sized(Vec2::new(w, h) * m, (w as u32, h as u32))
-        .offset(Pose::new(offset.extend(LIFT), Quat::IDENTITY))
+        .offset(Pose::new(offset.extend(MENU_LIFT), Quat::IDENTITY))
         .without_nav_bar()
         .without_resize()
+}
+
+/// メニューの外枠となるカード（角丸を `MENU_RADIUS` に合わせたパネル）。
+pub(crate) fn menu_card_panel(theme: &Theme) -> Div {
+    components::card_panel(theme).rounded(px(components::MENU_RADIUS))
 }
 
 struct Popover {
@@ -171,15 +179,12 @@ impl Render for Popover {
                 (item.on_click)(e, window, cx);
             })
         });
-        let card = components::card_panel(&theme)
-            .rounded(px(components::MENU_RADIUS))
-            .occlude()
-            .child(
-                components::menu(&theme, rows)
-                    .id("popover")
-                    .max_h_full()
-                    .overflow_y_scroll(),
-            );
+        let card = menu_card_panel(&theme).occlude().child(
+            components::menu(&theme, rows)
+                .id("popover")
+                .max_h_full()
+                .overflow_y_scroll(),
+        );
         // カードの周りの影の余白もこのパネルの一部なので、押しても外側として扱われない。ここで閉じる。
         div()
             .relative()

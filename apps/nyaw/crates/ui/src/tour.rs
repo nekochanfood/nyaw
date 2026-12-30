@@ -2,7 +2,13 @@
 //! （[`Focus`]）を置くと、焦点の外のパネルは暗くなって入力を受けなくなる。焦点のパネルでは、強調する要素
 //! （`design::spot`）をリングで囲み、その要素だけが押せる。手順と文言は案内する画面が持つ。
 
-use gpui::{AnyElement, Bounds, HitboxBehavior, Pixels, SharedString, canvas, point, quad, size};
+use std::{collections::HashMap, rc::Rc, time::Instant};
+
+use gpui::{
+    AnyElement, App, Bounds, HitboxBehavior, Pixels, SharedString, Window, canvas, point,
+    prelude::*, px, quad, size,
+};
+use kernel::PanelId;
 
 use super::*;
 
@@ -19,6 +25,7 @@ pub struct Tour {
     /// 案内を頼まれた回数（[`start`]）。案内する画面は、増えたら始める。
     pub asked: u32,
     focus: Option<Focus>,
+    lookup: Rc<HashMap<SharedString, bool>>,
 }
 
 impl gpui::Global for Tour {}
@@ -68,6 +75,12 @@ pub fn set(focus: Option<Focus>, cx: &mut App) {
         .iter()
         .flat_map(|f| f.spots.iter().chain(&f.marks).cloned())
         .collect();
+    let mut lookup = HashMap::new();
+    if let Some(f) = &focus {
+        lookup.extend(f.marks.iter().cloned().map(|id| (id, false)));
+        lookup.extend(f.spots.iter().cloned().map(|id| (id, true)));
+    }
+    tour.lookup = Rc::new(lookup);
     tour.focus = focus;
     design::spot::want(ids, cx);
     let panels: Vec<PanelId> = cx
@@ -107,7 +120,7 @@ pub(crate) fn mask(panel: PanelId, window: &mut Window, cx: &mut App) -> Option<
         return None;
     }
     let lit = f.lit.contains(&panel);
-    let (spots, marks) = (f.spots.clone(), f.marks.clone());
+    let lookup = Rc::clone(&cx.try_global::<Tour>()?.lookup);
     let accent = gpui::Hsla::from(gpui::rgba(design::Theme::current(cx).accent_solid));
     if lit {
         design::drive::keep_drawing_decor(window, cx);
@@ -126,10 +139,7 @@ pub(crate) fn mask(panel: PanelId, window: &mut Window, cx: &mut App) -> Option<
                 let found: Vec<_> = design::spot::take(window, cx)
                     .into_iter()
                     .filter(|_| lit)
-                    .filter_map(|s| {
-                        let press = spots.contains(&s.id);
-                        (press || marks.contains(&s.id)).then_some((s, press))
-                    })
+                    .filter_map(|s| lookup.get(&s.id).map(|&press| (s, press)))
                     .collect();
                 let open: Vec<_> = found
                     .iter()

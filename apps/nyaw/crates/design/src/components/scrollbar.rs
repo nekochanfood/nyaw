@@ -751,12 +751,10 @@ impl RenderOnce for Scrollbars {
                     cx.stop_propagation();
                 }
             };
+            let thumb_name = format!("{name}-thumb");
             let strip = div()
                 .id(SharedString::from(name.clone()))
-                .debug_selector({
-                    let n = name.clone();
-                    move || n.clone()
-                })
+                .debug_selector(move || name)
                 .absolute()
                 .block_mouse_except_scroll()
                 .on_hover(move |on, w, cx| {
@@ -774,11 +772,8 @@ impl RenderOnce for Scrollbars {
                 strip.left_0().bottom_0().right(px(reserve)).h(px(band))
             };
             let knob = div()
-                .id(SharedString::from(format!("{name}-thumb")))
-                .debug_selector({
-                    let n = format!("{name}-thumb");
-                    move || n.clone()
-                })
+                .id(SharedString::from(thumb_name.clone()))
+                .debug_selector(move || thumb_name)
                 .absolute()
                 .rounded(px(radius::FULL))
                 .bg(rgba(color))

@@ -36,10 +36,11 @@ pub fn install(service: impl Applications, cx: &mut App) {
     cx.set_global(Service(Rc::new(service)));
 }
 
-fn service(cx: &App) -> Rc<dyn Applications> {
+fn service(cx: &App) -> &dyn Applications {
+    static SYSTEM: SystemApplications = SystemApplications;
     cx.try_global::<Service>()
-        .map(|s| s.0.clone())
-        .unwrap_or_else(|| Rc::new(SystemApplications))
+        .map(|s| s.0.as_ref())
+        .unwrap_or(&SYSTEM)
 }
 
 pub fn launch(id: &str, cx: &App) -> Result<(), Error> {

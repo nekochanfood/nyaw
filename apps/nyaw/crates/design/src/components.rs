@@ -31,9 +31,13 @@ pub use markdown::markdown;
 pub use navigation::{Navigation, navigation};
 pub use reorder::{HOLD as REORDER_HOLD, reorder_list};
 pub use scrollbar::{Elastic, Scroll, Scrollbars, claim_scroll, elastic, free_scroll, scrollbars};
-pub use shaped_button::{ShapedButton, rounded_contains, rounded_corners, shaped_button};
+pub use shaped_button::{ShapedButton, shaped_button};
 pub use slider::{Slider, slider};
-pub use tooltip::*;
+pub(crate) use tooltip::hover_tooltip;
+pub use tooltip::{
+    InputSource, TOOLTIP_ALPHA, TOOLTIP_HEIGHT, TOOLTIP_HEIGHT_M, Tooltips, tooltip,
+    tooltip_scroll, tooltip_width,
+};
 pub use wizard::{
     WIZARD_CONTENT, WIZARD_MARGIN, Wizard, wizard_back, wizard_icon, wizard_next,
     wizard_next_muted, wizard_panel, wizard_step, wizard_welcome, wizard_welcome_revealing,
@@ -107,13 +111,9 @@ impl Fade {
 
     /// 現在の色と、遷移が継続中かどうか。
     pub(crate) fn at(&self, now: Instant) -> (u32, bool) {
-        let Some(start) = self.start else {
+        let Some(t) = control_progress(self.start, now) else {
             return (self.to, false);
         };
-        let t = crate::animation::Motion::Control.progress(now.saturating_duration_since(start));
-        if t >= 1.0 {
-            return (self.to, false);
-        }
         (
             mix(
                 self.from,
@@ -123,6 +123,31 @@ impl Fade {
             true,
         )
     }
+}
+
+fn control_progress(start: Option<Instant>, now: Instant) -> Option<f32> {
+    let start = start?;
+    let t = crate::animation::Motion::Control.progress(now.saturating_duration_since(start));
+    (t < 1.0).then_some(t)
+}
+
+fn keyed_transition(
+    key: impl Into<gpui::ElementId>,
+    to: f32,
+    kind: crate::animation::Motion,
+    window: &mut Window,
+    cx: &mut App,
+) -> (f32, bool) {
+    use crate::animation::Transition;
+    let now = crate::drive::now();
+    let animated = crate::drive::animated(cx);
+    let state = window.use_keyed_state(key, cx, move |_, _| Transition::rest(to));
+    state.update(cx, |t, _| t.go(to, kind, now, animated));
+    let (at, moving) = state.read(cx).at(now);
+    if moving {
+        keep_drawing(window, cx);
+    }
+    (at, moving)
 }
 
 /// マテリアルの状態（0: 通常、1: ホバー、2: 押下）を色の遷移と同じ時間・曲線で補間する。
@@ -158,13 +183,9 @@ impl StateFade {
     }
 
     fn at(&self, now: Instant) -> (f32, bool) {
-        let Some(start) = self.start else {
+        let Some(t) = control_progress(self.start, now) else {
             return (self.to, false);
         };
-        let t = crate::animation::Motion::Control.progress(now.saturating_duration_since(start));
-        if t >= 1.0 {
-            return (self.to, false);
-        }
         (
             self.from + (self.to - self.from) * crate::animation::Motion::Control.ease(t),
             true,
@@ -392,6 +413,10 @@ impl Button {
         self
     }
 
+    fn control_ghost(self, theme: &Theme) -> Self {
+        self.into_ghost(theme, theme.control_hover, theme.control_active)
+    }
+
     /// トグルボタンが有効状態のときの外観（通常時の色を押下色に変更する）。
     pub fn selected(mut self, selected: bool) -> Self {
         if selected {
@@ -413,7 +438,7 @@ pub fn button(
 }
 
 /// 押せないボタン（[`Button::disabled`]）の子要素の不透明度。
-pub const DISABLED_OPACITY: f32 = 0.4;
+const DISABLED_OPACITY: f32 = 0.4;
 
 /// 無効化ボタン: 現在の状態（「設定中」等）をボタンの位置に表示する。既定では塗りのない枠線のみのカプセルに、
 /// チェックマークと文字（`neutral-text-low`）を配置する（テーマが `button` にマテリアルを指定した場合は塗りのある面になる）。ホバー・押下で色は変わらず、波紋も効果音も出ない。地・カードのどちらにも配置可能。
@@ -461,9 +486,19 @@ pub fn icon_button(
 
 /// 入力欄の内側に置くクリアボタン。欄の背景と重なっても影を二重にしないよう、アイコンの面指定を外す。
 pub fn field_clear_button(theme: &Theme, id: &'static str, tip: impl Into<SharedString>) -> Button {
-    let mut field = *theme;
-    field.surfaces.icon = Default::default();
+    let field = without_icon_surface(theme);
     icon_button(&field, id, &crate::icons::X, tip, Variant::Ghost)
+}
+
+pub(crate) fn without_icon_surface(theme: &Theme) -> Theme {
+    let mut theme = *theme;
+    theme.surfaces.icon = Default::default();
+    theme
+}
+
+/// 配送中の入力を送った VR の手。ウィンドウの入力は `None`。
+pub(crate) fn source(cx: &App) -> Option<u8> {
+    cx.try_global::<InputSource>().and_then(|s| s.0)
 }
 
 /// コンテンツのない横長ボタン（文字ボタンと同じ高さ・角丸・状態色。左右パディングは控えめ）。子要素（アイコンと文字等）は呼び出し側が追加する。
@@ -785,10 +820,9 @@ impl RenderOnce for Button {
                 let mark = mark.view(format!("{id}-mark"), color, p.pressed, window, cx);
                 self.base.child(mark)
             }
-            None if self.ghost && self.surface_style.material.is_some() && background.a > 0.0 => {
-                self.surface_style.apply(self.base, color, material_state)
-            }
-            None if !self.ghost && background.a == 1.0 => {
+            None if (self.ghost && self.surface_style.material.is_some() && background.a > 0.0)
+                || (!self.ghost && background.a == 1.0) =>
+            {
                 self.surface_style.apply(self.base, color, material_state)
             }
             None => self.base.bg(background),
@@ -872,6 +906,31 @@ fn outline_point(angle: f32, n: f32) -> (f32, f32) {
     (x * scale, y * scale)
 }
 
+// 円弧を折れ線で近似する（180° 超の弧での方向誤りを回避）。`phase` は始角のオフセット（ラジアン）。
+fn arc_path(
+    stroke: Pixels,
+    center: Point<Pixels>,
+    r: Pixels,
+    from: f32,
+    to: f32,
+    phase: f32,
+    n: f32,
+) -> Option<gpui::Path> {
+    let mut path = gpui::PathBuilder::stroke(stroke);
+    let steps = (to * 96.0).ceil().max(1.0) as usize;
+    for i in 0..=steps {
+        let a = (from + to * i as f32 / steps as f32) * std::f32::consts::TAU + phase;
+        let (x, y) = outline_point(a, n);
+        let p = point(center.x + r * x, center.y + r * y);
+        if i == 0 {
+            path.move_to(p)
+        } else {
+            path.line_to(p)
+        }
+    }
+    path.build().ok()
+}
+
 fn progress_outline(
     theme: &Theme,
     size: f32,
@@ -890,22 +949,16 @@ fn progress_outline(
             };
             let center = bounds.center();
             let r = (bounds.size.width.min(bounds.size.height) - px(stroke)) / 2.0;
-            // 円弧を折れ線で近似する（180° 超の弧での方向誤りを回避）。
-            let arc = |start: f32, to: f32| {
-                let mut path = gpui::PathBuilder::stroke(px(stroke));
-                let steps = (to * 96.0).ceil().max(1.0) as usize;
-                for i in 0..=steps {
-                    let a = (start + to * i as f32 / steps as f32) * std::f32::consts::TAU
-                        - std::f32::consts::FRAC_PI_2;
-                    let (x, y) = outline_point(a, n);
-                    let p = point(center.x + r * x, center.y + r * y);
-                    if i == 0 {
-                        path.move_to(p)
-                    } else {
-                        path.line_to(p)
-                    }
-                }
-                path.build().ok()
+            let arc = |start, to| {
+                arc_path(
+                    px(stroke),
+                    center,
+                    r,
+                    start,
+                    to,
+                    -std::f32::consts::FRAC_PI_2,
+                    n,
+                )
             };
             if let Some(path) = arc(0.0, 1.0) {
                 window.paint_path(path, rgba(track));
@@ -936,21 +989,8 @@ pub fn spinner(theme: &Theme, size: f32) -> impl IntoElement {
             let r = px(SPINNER_RADIUS * scale);
             let center = bounds.center();
             let turns = spinner_turns(crate::drive::now());
-            // 円弧を折れ線で近似する（progress_ring と同様）。`from` は始点、`len` は長さ（いずれも周の割合）。
-            let arc = |from: f32, len: f32| {
-                let mut path = gpui::PathBuilder::stroke(stroke);
-                let steps = (len * 96.0).ceil().max(1.0) as usize;
-                for i in 0..=steps {
-                    let a = (from + len * i as f32 / steps as f32) * std::f32::consts::TAU;
-                    let p = point(center.x + r * a.cos(), center.y + r * a.sin());
-                    if i == 0 {
-                        path.move_to(p)
-                    } else {
-                        path.line_to(p)
-                    }
-                }
-                path.build().ok()
-            };
+            // `from` は始点、`len` は長さ（いずれも周の割合）。
+            let arc = |from: f32, len: f32| arc_path(stroke, center, r, from, len, 0.0, 2.0);
             if let Some(path) = arc(0.0, 1.0) {
                 window.paint_path(path, rgba(track));
             }
@@ -1120,17 +1160,9 @@ struct SwitchKnob {
 
 impl RenderOnce for SwitchKnob {
     fn render(self, window: &mut Window, cx: &mut App) -> impl IntoElement {
-        use crate::animation::{Motion as Kind, Transition};
-        let now = crate::drive::now();
-        let animated = crate::drive::animated(cx);
         let to = if self.on { 1.0 } else { 0.0 };
         let selector = self.id.clone();
-        let state = window.use_keyed_state(self.id, cx, move |_, _| Transition::rest(to));
-        state.update(cx, |t, _| t.go(to, Kind::Toggle, now, animated));
-        let (at, moving) = state.read(cx).at(now);
-        if moving {
-            keep_drawing(window, cx);
-        }
+        let (at, _) = keyed_transition(self.id, to, crate::animation::Motion::Toggle, window, cx);
         let at = at.clamp(0.0, 1.0);
         let c = |(off, on): (u32, u32)| mix(off, on, at);
         // 背景はスイッチ全体に敷き、ノブと同じ進行度で色が遷移する。
@@ -1154,55 +1186,6 @@ impl RenderOnce for SwitchKnob {
                     .map(|d| self.knob_style.apply(d, c(self.knob_color), 0.0))
                     .ml(px(self.travel * at)),
             )
-    }
-}
-
-impl Theme {
-    /// バーと文字盤の操作部品は外側の角丸を外し、ボタンの面を `icon` スロットに揃える。
-    pub fn for_bar(mut self) -> Self {
-        self.surfaces.icon.radius = None;
-        self.surfaces.button = self.surfaces.icon;
-        self
-    }
-}
-
-impl crate::Surfaces {
-    pub fn panel_radius(self) -> f32 {
-        self.panel.radius.map_or(radius::XL, f32::from)
-    }
-}
-
-impl crate::Surface {
-    pub fn apply<T: Styled>(self, face: T, color: u32, state: f32) -> T {
-        let face = if let Some(role) = self.material {
-            face.bg(gpui::material(rgba(color), role, state, rgba(self.accent)))
-        } else {
-            face.bg(rgba(color))
-        };
-        self.apply_shape(face)
-    }
-
-    /// 角丸と落ち影だけを適用する（面の塗りは変更しない）。
-    pub fn apply_shape<T: Styled>(self, mut face: T) -> T {
-        if let Some(radius) = self.radius {
-            face = face.rounded(px(radius as f32));
-        }
-        if let Some(shadow) = self.box_shadow() {
-            face = face.shadow(shadow);
-        }
-        face
-    }
-
-    pub fn box_shadow(self) -> Option<Vec<gpui::BoxShadow>> {
-        self.shadow.map(|(ink, y, blur)| {
-            vec![gpui::BoxShadow {
-                color: rgba(ink).into(),
-                offset: point(px(0.), px(y as f32)),
-                blur_radius: px(blur as f32),
-                spread_radius: px(0.),
-                inset: false,
-            }]
-        })
     }
 }
 
@@ -1270,37 +1253,35 @@ pub fn card(theme: &Theme) -> Div {
 
 /// 子要素の幅に収まるカードパネル（[`card_panel`] の、ウィンドウ全体に広がらない版）。配置は呼び出し側が決定する。
 pub fn card_panel_fit(theme: &Theme) -> Div {
-    panel_face(theme, theme.surfaces.card)
+    panel_face(theme, theme.surfaces.card, theme.card)
 }
 
-fn panel_face(theme: &Theme, surface: crate::Surface) -> Div {
+fn panel_face(theme: &Theme, surface: crate::Surface, color: u32) -> Div {
     div()
         .text_color(rgba(theme.neutral_text))
         .rounded(px(radius::XL))
         .shadow(panel_shadow())
-        .map(|d| surface.apply(d, theme.card, 0.0))
+        .map(|d| surface.apply(d, color, 0.0))
+}
+
+fn panel_frame(theme: &Theme, surface: crate::Surface, color: u32) -> Div {
+    panel_face(theme, surface, color)
+        .absolute()
+        .inset(px(PANEL_MARGIN))
 }
 
 /// カード1枚のみの画面: 背景（[`panel`]）を敷かず、カードがパネル全体を占める。角丸はパネルの `XL`。
 pub fn card_panel(theme: &Theme) -> Div {
-    card_panel_fit(theme).absolute().inset(px(PANEL_MARGIN))
+    panel_frame(theme, theme.surfaces.card, theme.card)
 }
 
 /// キーボードの下地のパネル。`deck` の指定だけを適用し、`card` の指定を重ねない。
 pub fn deck_panel(theme: &Theme) -> Div {
-    div()
-        .text_color(rgba(theme.neutral_text))
-        .rounded(px(radius::XL))
-        .shadow(panel_shadow())
-        .map(|d| theme.surfaces.deck.apply(d, theme.key_deck, 0.0))
-        .absolute()
-        .inset(px(PANEL_MARGIN))
+    panel_frame(theme, theme.surfaces.deck, theme.key_deck)
 }
 
 pub fn dialog_panel(theme: &Theme) -> Div {
-    panel_face(theme, theme.surfaces.dialog)
-        .absolute()
-        .inset(px(PANEL_MARGIN))
+    panel_frame(theme, theme.surfaces.dialog, theme.card)
 }
 
 /// ナビゲーションバーの高さ（ボタン + 上下 `SM`）。カプセル形のため、ボタン（`FULL`）の角丸はバーの角丸と同心。
@@ -1405,7 +1386,7 @@ pub fn nav_bar(
                 // 背景のないボタン: 通常は文字だけで、ホバー・押下時に背景が付く。ホバー・押下の色は、カードの上に置くバーの
                 // ほかのボタン（`Default`）と同じにする（`Ghost` の色は、背景の上に置くものでカードの上では1段ずれる）。
                 content_button(theme, "nav-title", Variant::Default)
-                    .into_ghost(theme, theme.control_hover, theme.control_active)
+                    .control_ghost(theme)
                     .min_w_0()
                     .child(div().min_w_0().truncate().child(title.text))
                     .child(crate::icon(&crate::icons::CARET_UP_DOWN).size(px(font_size::MD)))
@@ -1542,11 +1523,7 @@ pub fn menu_item_with(
     glyph: impl IntoElement,
     label: impl IntoElement,
 ) -> Button {
-    let mut b = base_button(theme, id.into(), Variant::Default).into_ghost(
-        theme,
-        theme.control_hover,
-        theme.control_active,
-    );
+    let mut b = base_button(theme, id.into(), Variant::Default).control_ghost(theme);
     b.base = b
         .base
         .w_full()
@@ -1590,18 +1567,11 @@ struct ChoiceMark {
 impl ChoiceMark {
     /// `hover` はボタンのホバー・押下の色（不透明度がホバーの進み具合）。
     fn view(self, id: String, hover: u32, pressed: bool, window: &mut Window, cx: &mut App) -> Div {
-        use crate::animation::{Motion as Kind, Transition};
+        use crate::animation::Motion as Kind;
         let Self { theme, selected } = self;
-        let now = crate::drive::now();
-        let animated = crate::drive::animated(cx);
         let to = f32::from(u8::from(selected));
-        let state = window.use_keyed_state(SharedString::from(id), cx, |_, _| Transition::rest(to));
         let kind = if selected { Kind::Pop } else { Kind::Exit };
-        state.update(cx, |t, _| t.go(to, kind, now, animated));
-        let (at, moving) = state.read(cx).at(now);
-        if moving {
-            keep_drawing(window, cx);
-        }
+        let (at, _) = keyed_transition(SharedString::from(id), to, kind, window, cx);
         let circle = |size: f32| {
             div()
                 .flex_none()
@@ -1645,7 +1615,7 @@ pub fn choice(
     label: impl Into<SharedString>,
 ) -> Button {
     let mut b = base_button(theme, id.into(), Variant::Default)
-        .into_ghost(theme, theme.control_hover, theme.control_active)
+        .control_ghost(theme)
         .no_ripple();
     b.mark = Some(ChoiceMark {
         theme: *theme,
@@ -1841,11 +1811,8 @@ pub fn select(
     let id: SharedString = id.into();
     let mut b = inert(menu_item(theme, id.clone(), glyph, label)).pr(px(spacing::SM));
     let pick_h = BUTTON_HEIGHT - spacing::SM * 2.0;
-    let mut pick = base_button(theme, format!("{id}-pick").into(), Variant::Default).into_ghost(
-        theme,
-        theme.control_hover,
-        theme.control_active,
-    );
+    let mut pick =
+        base_button(theme, format!("{id}-pick").into(), Variant::Default).control_ghost(theme);
     pick.base = pick
         .base
         .relative()
@@ -1907,7 +1874,7 @@ pub fn slider_item(
         .base
         .child(
             div()
-                .debug_selector(move || value_id.clone())
+                .debug_selector(move || value_id)
                 .flex_none()
                 .text_color(rgba(theme.neutral_text_low))
                 .child(value.into()),
@@ -1917,10 +1884,10 @@ pub fn slider_item(
 }
 
 /// 選択肢ポップオーバーが開く際の降下距離（px）。
-pub const SELECT_POPOVER_RISE: f32 = spacing::SM;
+const SELECT_POPOVER_RISE: f32 = spacing::SM;
 
 /// 選択肢ポップオーバーの最小幅（px）。幅はコンテンツ（最長の選択肢）に合わせ、短い場合のみこの値まで拡張する。
-pub const SELECT_POPOVER_MIN_WIDTH: f32 = 200.0;
+const SELECT_POPOVER_MIN_WIDTH: f32 = 200.0;
 
 /// 選択肢の行（ポップオーバー内に配置）: 文字のみで、選択中の行は右端にチェックマークを表示する。
 pub fn select_option(
@@ -1929,11 +1896,7 @@ pub fn select_option(
     label: impl Into<SharedString>,
     selected: bool,
 ) -> Button {
-    let mut b = base_button(theme, id.into(), Variant::Default).into_ghost(
-        theme,
-        theme.control_hover,
-        theme.control_active,
-    );
+    let mut b = base_button(theme, id.into(), Variant::Default).control_ghost(theme);
     b.base = b
         .base
         .w_full()
@@ -2135,7 +2098,7 @@ pub fn menu_height(rows: usize) -> f32 {
     rows as f32 * MENU_ITEM_HEIGHT + 2.0 * MENU_PADDING
 }
 
-/// 文言が `labels` の行を並べた [`menu`] が、どの文言も省略せずに収まる幅（px。[`SELECT_POPOVER_MIN_WIDTH`] 以上）。行に付く
+/// 文言が `labels` の行を並べた [`menu`] が、どの文言も省略せずに収まる幅（px。`SELECT_POPOVER_MIN_WIDTH` 以上）。行に付く
 /// アイコン（[`menu_item`] の左か、[`select_option`] の右のチェックマーク）1つ分を含む。
 pub fn menu_width(window: &Window, labels: impl IntoIterator<Item = SharedString>) -> f32 {
     let width = |label| crate::font::width(label, font_size::MD, FontWeight::NORMAL, window);
@@ -2380,7 +2343,7 @@ impl RenderOnce for Dialog {
         // 右の `SM` はスクロールバーがテキストに重ならないための余白（左は付けず、テキスト左端をタイトルに揃える）。
         let body = div()
             .id(SharedString::from(body_id.clone()))
-            .debug_selector(move || body_id.clone())
+            .debug_selector(move || body_id)
             .min_h_0()
             .max_h(crate::font::scaled(
                 DIALOG_LINES as f32 * font_size::MD * HEADING_LEADING,

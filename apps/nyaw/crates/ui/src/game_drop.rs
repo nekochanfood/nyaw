@@ -3,10 +3,9 @@
 
 use design::{Theme, components, components::Variant, icons};
 use gpui::{App, Context, Render, Window, prelude::*};
-use kernel::{PanelCommand, PanelId, Vec2};
+use kernel::{PanelCommand, PanelId};
 
 use crate::agent::{self, Missing};
-use crate::{PanelControl, PanelSpec};
 
 fn body_key(missing: Missing) -> &'static str {
     match missing {
@@ -54,18 +53,10 @@ fn open(source: PanelId, window: &Window, cx: &mut App) {
         components::DIALOG_WIDTH,
         components::dialog_height(window, &title, &body),
     );
-    let spec = PanelSpec::child(source, true, move |panel, _, _| GameDropDialog {
-        panel,
-        title,
-        body,
-    })
-    .sized(
-        Vec2::new(width as f32 / 1000.0, height as f32 / 1000.0),
-        (width, height),
-    )
-    // 応答後に閉じるダイアログ。ナビゲーションバーは不要。
-    .without_nav_bar();
-    cx.default_global::<PanelControl>().spawns.push(spec);
+    let spec = crate::dialog::child_spec(source, (width, height), move |panel, _, _| {
+        GameDropDialog { panel, title, body }
+    });
+    crate::dialog::spawn(spec, cx);
 }
 
 /// ゲームへ送れなかった理由（拡張が足りないこと）と、直し方を伝える。`forward-hint-close` で閉じる。
@@ -99,6 +90,7 @@ impl Render for GameDropDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PanelControl;
     use gpui::TestAppContext;
     use kernel::wm::agent::State;
 

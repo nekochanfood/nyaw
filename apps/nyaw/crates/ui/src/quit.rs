@@ -227,10 +227,12 @@ impl QuitDialog {
 
     fn show(&mut self, apps: Vec<EmbeddedApp>) {
         for app in &apps {
-            self.icons.entry(app.id.clone()).or_insert_with(|| {
-                let icon = app.icon.as_ref()?;
-                crate::render_image(icon.width, icon.height, icon.rgba.to_vec())
-            });
+            if !self.icons.contains_key(&app.id) {
+                let icon = app.icon.as_ref().and_then(|icon| {
+                    crate::render_image(icon.width, icon.height, icon.rgba.to_vec())
+                });
+                self.icons.insert(app.id.clone(), icon);
+            }
         }
         self.apps = apps;
     }

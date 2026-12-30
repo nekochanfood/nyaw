@@ -27,7 +27,7 @@ struct State {
 }
 
 /// 各頂点の手前・頂点・直後。短い辺では角丸が隣と交差しない半径に収める。
-pub fn rounded_corners(outline: &[Position], radius: f32) -> Vec<(Position, Position, Position)> {
+fn rounded_corners(outline: &[Position], radius: f32) -> Vec<(Position, Position, Position)> {
     let mut corners = Vec::new();
     for (index, &vertex) in outline.iter().enumerate() {
         let before = outline[(index + outline.len() - 1) % outline.len()];
@@ -82,7 +82,7 @@ fn row_spans(polygon: &[Position], y: f32) -> Vec<(f32, f32)> {
         .collect()
 }
 
-pub fn rounded_contains(outline: &[Position], radius: f32, at: Position) -> bool {
+fn rounded_contains(outline: &[Position], radius: f32, at: Position) -> bool {
     row_spans(&rounded_polygon(outline, radius), at.1)
         .into_iter()
         .any(|(left, right)| at.0 >= left && at.0 < right)
@@ -118,7 +118,7 @@ fn fade_to(
 pub struct ShapedButton {
     id: SharedString,
     base: Stateful<Div>,
-    outline: Vec<Position>,
+    outline: Rc<Vec<Position>>,
     radius: f32,
     /// 背景の色（ふだん・ホバー・押下）。
     surface: crate::Surface,
@@ -159,7 +159,7 @@ pub fn shaped_button(
             .text_color(rgba(theme.neutral_text))
             .text_size(px(font_size::MD))
             .font_weight(gpui::FontWeight::BOLD),
-        outline,
+        outline: Rc::new(outline),
         radius,
         surface: theme.surfaces.key,
         colors: [theme.key, theme.key_hover, theme.key_active],
@@ -273,7 +273,7 @@ impl RenderOnce for ShapedButton {
         let instant = state_index == 2 || !animated || !live || self.instant;
         let color = fade_to(&state, state_index, target, instant, window, cx);
         let surface = self.surface;
-        let outline = self.outline.clone();
+        let outline = Rc::clone(&self.outline);
         let radius = surface.radius.map_or(self.radius, f32::from);
         // 押せないプレビューへ再描画したボタンは、押していた間の波紋も描かない（次の描画も要求しない）。
         let ripple = current
@@ -431,7 +431,7 @@ impl RenderOnce for ShapedButton {
             }
             return base;
         }
-        let outline = self.outline.clone();
+        let outline = Rc::clone(&self.outline);
         let hover_state = state.clone();
         let id = self.id.clone();
         let tip = self.tooltip.clone();
@@ -471,7 +471,7 @@ impl RenderOnce for ShapedButton {
             }
         });
         let press = state.clone();
-        let outline = self.outline.clone();
+        let outline = Rc::clone(&self.outline);
         let on_press = self.press;
         base = base.on_mouse_down(MouseButton::Left, move |event, window, cx| {
             let at = event.position - press.read(cx).bounds.origin;

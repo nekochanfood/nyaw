@@ -119,10 +119,10 @@ pub fn show_center(focus: Option<u32>, cx: &mut App) {
 }
 
 /// 本文の表示行数（通常時・展開時）。
-pub const BODY_LINES: usize = 2;
-pub const BODY_LINES_EXPANDED: usize = 6;
+const BODY_LINES: usize = 2;
+const BODY_LINES_EXPANDED: usize = 6;
 /// カードアイコンの一辺（px）。
-pub const ICON_PX: f32 = 36.0;
+const ICON_PX: f32 = 36.0;
 
 /// アプリごとのアイコン画像キャッシュ（生成済みの画像を再利用する）。
 #[derive(Default)]
@@ -131,13 +131,16 @@ pub struct Icons(HashMap<String, Option<Arc<RenderImage>>>);
 impl Icons {
     /// 通知 `n` のアプリアイコンを取得する（アイコンがなければ `None`）。
     pub fn of(&mut self, n: &Notification) -> Option<Arc<RenderImage>> {
-        self.0
-            .entry(n.app.id.clone())
-            .or_insert_with(|| {
-                let icon = n.app.icon.as_ref()?;
-                crate::render_image(icon.width, icon.height, icon.rgba.to_vec())
-            })
-            .clone()
+        if let Some(icon) = self.0.get(&n.app.id) {
+            return icon.clone();
+        }
+        let icon = n
+            .app
+            .icon
+            .as_ref()
+            .and_then(|icon| crate::render_image(icon.width, icon.height, icon.rgba.to_vec()));
+        self.0.insert(n.app.id.clone(), icon.clone());
+        icon
     }
 }
 

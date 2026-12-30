@@ -367,7 +367,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                         && s.bounds.contains(&e.position)
                         && s.can_swipe(now)
                     {
-                        let hand = super::reorder::source(cx);
+                        let hand = super::source(cx);
                         st.update(cx, |s, _| {
                             s.gesture = Gesture::Pressed(e.position);
                             s.pressed_by = hand;
@@ -392,7 +392,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                         }
                         return;
                     }
-                    if super::reorder::Claimed::holds(window_id, super::reorder::source(cx), cx) {
+                    if super::reorder::Claimed::holds(window_id, super::source(cx), cx) {
                         return;
                     }
                     let x = f32::from(e.position.x);
@@ -467,10 +467,8 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                 // 始めた手の離し（外れ）だけ（ほかの手で行を掴んだまま、別の手でスワイプしている）。
                 window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                     if phase == DispatchPhase::Capture && e.button == MouseButton::Left {
-                        let (window_id, hand) = (
-                            window.window_handle().window_id(),
-                            super::reorder::source(cx),
-                        );
+                        let (window_id, hand) =
+                            (window.window_handle().window_id(), super::source(cx));
                         super::reorder::Claimed::release(window_id, hand, cx);
                         if st_up.read(cx).pressed_by == hand {
                             up(window, cx);
@@ -481,7 +479,7 @@ impl<P: Clone + PartialEq + 'static> RenderOnce for Navigation<P> {
                     if phase == DispatchPhase::Capture
                         && e.pressed_button == Some(MouseButton::Left)
                     {
-                        let hand = super::reorder::source(cx);
+                        let hand = super::source(cx);
                         // マウスはウィンドウの外でも一覧が追い続けるので、外れたのが VR の手のときだけ解く。
                         if hand.is_some() {
                             let window_id = window.window_handle().window_id();

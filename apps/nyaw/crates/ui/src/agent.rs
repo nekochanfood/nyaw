@@ -105,7 +105,7 @@ pub(crate) fn set_state_for_test(state: Option<State>, cx: &mut App) {
 }
 
 /// 状態を確認し直す（別スレッド）。確認の実行中は何もしない。
-pub fn refresh(cx: &mut App) {
+fn refresh(cx: &mut App) {
     if cx.default_global::<Agent>().checking {
         return;
     }

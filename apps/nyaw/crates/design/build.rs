@@ -246,7 +246,22 @@ fn main() {
     }
     out += "            _ => return None,\n        })\n    }\n\n";
     out += "    /// すべての役割の名前（tokens.json の名前）。\n";
-    writeln!(out, "    pub const ROLES: &[&str] = &{fields:?};\n}}").unwrap();
+    writeln!(out, "    pub const ROLES: &[&str] = &{fields:?};").unwrap();
+    out += "    /// すべての役割の名前（tokens.json の名前）と色。\n";
+    writeln!(
+        out,
+        "    pub fn roles(&self) -> [(&'static str, u32); {}] {{",
+        fields.len()
+    )
+    .unwrap();
+    out += "        [";
+    for (i, f) in fields.iter().enumerate() {
+        if i % 8 == 0 {
+            out += "\n            ";
+        }
+        write!(out, "({f:?}, self.{}), ", field(f)).unwrap();
+    }
+    out += "\n        ]\n    }\n}\n";
     assert!(failures.is_empty(), "\n{}", failures.join("\n"));
 
     fs::write(

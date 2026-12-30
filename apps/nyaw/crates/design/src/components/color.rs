@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use gpui::{App, ClickEvent, Div, SharedString, Window, div, prelude::*, px, rgba};
 
-use super::{Button, Variant, icon_button, round_button, slider};
+use super::{Button, Variant, icon_button, round_button, slider, without_icon_surface};
 use crate::{Accent, Theme, font_size, radius, spacing};
 
 /// カラースウォッチ（[`swatch`]）の円の直径と、選択中のスウォッチを囲むリングの太さ（円との隙間も同幅）。
@@ -27,8 +27,7 @@ pub fn swatch(
 ) -> Button {
     let ring = if selected { theme.neutral_text } else { 0 };
     // スウォッチは正円（全域のスーパーエリプスからは外す）。塗りと選択のリングを持つのでアイコンの面指定も外す。
-    let mut palette = *theme;
-    palette.surfaces.icon = Default::default();
+    let palette = without_icon_surface(theme);
     round_button(&palette, id, name, Variant::Ghost)
         .circular_corners()
         .child(

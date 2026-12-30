@@ -28,9 +28,9 @@ const PORTAL_MS: u64 = 250;
 const FADE_MS: u64 = 1000;
 
 /// 幅と子要素のアニメーションの時間差（表示時は幅が先行、非表示時は子要素が先行）。アニメーション無効時は [`lag`] が0を返す。
-pub const LAG: Duration = Duration::from_millis(80);
+pub(crate) const LAG: Duration = Duration::from_millis(80);
 
-/// [`LAG`]。アニメーション無効時は0。
+/// `LAG`。アニメーション無効時は0。
 pub fn lag() -> Duration {
     scaled_duration(LAG)
 }
@@ -54,7 +54,8 @@ impl Slide {
 }
 
 /// 縦方向（オーバーシュートあり）と幅方向（オーバーシュートなし）のアニメーションのペア。ボタンのスライドイン・スライドアウトに使用する。
-pub struct Pair {
+#[cfg(any(feature = "gpui", test))]
+pub(crate) struct Pair {
     rise: Animation,
     grow: Animation,
     /// 遅延側（表示時は `rise`、非表示時は `grow`）の残り待機時間（秒）。
@@ -63,9 +64,11 @@ pub struct Pair {
     rise_waits: bool,
 }
 
+#[cfg(any(feature = "gpui", test))]
 impl Pair {
     /// `entering` が `true` の場合は幅が先に広がり、遅れて子要素が表示される。`false` の場合は子要素が先に消え、遅れて幅が閉じる。
-    pub fn new(from: f32, to: f32, rise: Motion, entering: bool) -> Self {
+    #[cfg(test)]
+    fn new(from: f32, to: f32, rise: Motion, entering: bool) -> Self {
         let grow = if entering {
             Motion::Grow
         } else {
@@ -74,8 +77,14 @@ impl Pair {
         Self::with_grow(from, to, rise, grow, entering)
     }
 
-    /// [`Self::new`] の幅方向の Motion を明示的に指定する変種。
-    pub fn with_grow(from: f32, to: f32, rise: Motion, grow: Motion, entering: bool) -> Self {
+    /// `Self::new` の幅方向の Motion を明示的に指定する変種。
+    pub(crate) fn with_grow(
+        from: f32,
+        to: f32,
+        rise: Motion,
+        grow: Motion,
+        entering: bool,
+    ) -> Self {
         Self {
             rise: Animation::new(from, to, rise),
             grow: Animation::new(from, to, grow),

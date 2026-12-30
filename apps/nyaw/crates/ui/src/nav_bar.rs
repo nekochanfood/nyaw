@@ -1,6 +1,8 @@
 //! パネル下部のナビゲーションバー（[`NavBar`]）。
 
 use super::*;
+use gpui::{App, Context, Window, div, prelude::*};
+use kernel::{PanelCommand, PanelId, Pose, Vec2};
 
 /// ナビゲーションバーのウィンドウサイズ（px）。帯（[`design::components::NAV_BAR_HEIGHT`]）の周囲に影の余白を含む。
 pub(crate) const NAV_BAR_PX: (u32, u32) = (
@@ -110,13 +112,12 @@ impl Render for NavBar {
         // 案内がこのバーのボタンを説明している間は、指していなくても広げておく（畳んだ線の上にリングを描かない）。
         let shown = crate::tour::lights(self.id, cx);
         // ポイント状態は `sync_panel` が状態に書き込み、変更時にこのバーを再描画する。
-        let state = cx
-            .default_global::<PanelControl>()
-            .panels
-            .entry(self.id)
-            .or_default();
+        let pointed = cx
+            .try_global::<PanelControl>()
+            .and_then(|c| c.panels.get(&self.id))
+            .is_some_and(|s| s.status.pointed);
         // 操作できない間は、持ち主を指しても広げない（ボタンを押せるように見せない）。
-        let to = if (state.status.pointed && !self.held.bar_blocked) || shown {
+        let to = if (pointed && !self.held.bar_blocked) || shown {
             1.0
         } else {
             0.0
@@ -165,9 +166,10 @@ impl Render for NavBar {
         )
         .on_click(move |_, _, cx| {
             let spec = attach::menu_spec(owner, dockable, attach::attached_to_dock(owner, cx));
-            cx.default_global::<PanelControl>().spawns.push(spec);
+            crate::dialog::spawn(spec, cx);
         });
         let minimize = self.minimize.clone();
+        let minimized = minimize.is_some();
         let close = if self.close_source {
             PanelCommand::CloseSource
         } else {
@@ -193,10 +195,10 @@ impl Render for NavBar {
             &theme,
             open,
             title,
-            minimize.is_some(),
+            minimized,
             i18n::t(
                 cx,
-                if minimize.is_some() {
+                if minimized {
                     "common.minimize"
                 } else {
                     "common.close"

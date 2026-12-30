@@ -22,9 +22,9 @@ use gpui::{
     SharedString, TouchPhase, Window, anchored, canvas, deferred, div, prelude::*, px, relative,
     rgba,
 };
-use requests::InputSource;
 use std::rc::Rc;
 
+use super::source;
 use crate::{
     Theme,
     animation::{Motion, Transition},
@@ -163,11 +163,6 @@ fn center(length: f32, vertical: bool, value: f32) -> f32 {
 /// ハンドルの中心が `along` にあるときの値。
 fn value_at(length: f32, vertical: bool, along: f32) -> f32 {
     ((along - extent(vertical) / 2.0) / (length - extent(vertical))).clamp(0.0, 1.0)
-}
-
-/// 配送中の入力を送った VR の手。ウィンドウの入力は `None`。
-fn source(cx: &App) -> Option<u8> {
-    cx.try_global::<InputSource>().and_then(|s| s.0)
 }
 
 /// 値がいる目盛り（0..=[`TICKS`]）。

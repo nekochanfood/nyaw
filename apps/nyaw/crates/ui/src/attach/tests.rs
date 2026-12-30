@@ -1,6 +1,8 @@
 use super::*;
 use crate::test_util::*;
-use kernel::vr::Vec3;
+use gpui::{App, Context, Window};
+use kernel::vr::{Hand, Quat, Vec3};
+use kernel::{Device, Kernel, PanelCommand, PanelId, Pose, Vec2};
 
 /// `panel` にキューイングされた操作を取り出す。呼び出しに従わせる指定（[`PanelCommand::FollowSummon`]）は
 /// [`an_unpinned_panel_follows_the_summon`] で確認するので除く。

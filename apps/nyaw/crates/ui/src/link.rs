@@ -3,9 +3,7 @@
 
 use design::{Theme, components, components::Variant, icons};
 use gpui::{App, Context, Render, Window, prelude::*};
-use kernel::{PanelCommand, PanelId, Vec2};
-
-use crate::{PanelControl, PanelSpec};
+use kernel::{PanelCommand, PanelId};
 
 /// ブラウザーで開くべき URL か判定する。`http` / `https` のみ許可。他のスキーム（`file:` 等）は OS がファイルやアプリを起動するため除外する。
 fn browsable(url: &str) -> bool {
@@ -29,14 +27,10 @@ pub(crate) fn flush(panel: PanelId, window: &Window, cx: &mut App) {
             components::DIALOG_WIDTH,
             components::dialog_height(window, &title, &url),
         );
-        let spec = PanelSpec::child(panel, true, move |panel, _, _| LinkDialog { panel, url })
-            .sized(
-                Vec2::new(width as f32 / 1000.0, height as f32 / 1000.0),
-                (width, height),
-            )
-            // 応答後に閉じるダイアログ。ナビゲーションバーは不要。
-            .without_nav_bar();
-        cx.default_global::<PanelControl>().spawns.push(spec);
+        let spec = crate::dialog::child_spec(panel, (width, height), move |panel, _, _| {
+            LinkDialog { panel, url }
+        });
+        crate::dialog::spawn(spec, cx);
     }
 }
 
@@ -90,6 +84,7 @@ impl Render for LinkDialog {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::PanelControl;
     use gpui::{Modifiers, TestAppContext, VisualTestContext};
 
     #[test]

@@ -1,8 +1,11 @@
 //! nyaw の [`Shell`]: フレームループに、nyaw のフォント、テーマと言語、ナビゲーションバー、効果音、仮想キーボード、案内を差し込む。
 
 use design::cue::Cue;
-use kernel::StreamGestures;
+use gpui::{AnyElement, AnyView, App, PlatformInput, Window, div, prelude::*};
 use kernel::overlay::{Area, Gestures, Style};
+use kernel::vr::Hand;
+use kernel::{Device, Kernel, PanelCommand, PanelId, PanelStatus, StreamGestures};
+use profiler::Profiler;
 
 use super::*;
 
@@ -10,9 +13,9 @@ use super::*;
 pub(crate) const DOCK_SOUND: &[u8] = include_bytes!("../assets/dock/dock.wav");
 pub(crate) const UNDOCK_SOUND: &[u8] = include_bytes!("../assets/dock/undock.wav");
 
-/// パネルを掴んだときと離したときの音。
-/// パネルを掴む・放す音（QR コードリーダーの枠を出す・放す音にも使う）。
+/// パネルを掴んだときの音（QR コードリーダーの枠を出す音にも使う）。
 pub const HOLD_SOUND: &[u8] = include_bytes!("../assets/grab/hold.wav");
+/// パネルを離したときの音（QR コードリーダーの枠を放す音にも使う）。
 pub const RELEASE_SOUND: &[u8] = include_bytes!("../assets/grab/release.wav");
 
 /// 両手のグリップで出す枠（[`gestures::TwoHandFrame`]）と画面の間の状態。
@@ -317,13 +320,9 @@ pub fn run_with(kernel: Kernel, panels: Vec<PanelSpec>, profiler: Option<Profile
     kernel::desktop::shutdown_embedded_apps();
 }
 
-/// ドッキング / ドッキング解除した `panel` から、装着音（`docked` が `true`）か取り外し音を再生し、グラブしている手（ボタンや
-/// メニューなら、押した手）を振動させる。
-/// 装着音は、オーバーレイが通知したとき（[`Shell::dock_snapped`]）に鳴らす。手でグラブしたパネルがスロットに吸着したとき
-/// （離したときではない）と、見えている独立したパネルや手に持ったパネルを、バーのボタンやメニューで呼び戻したとき。
-/// どこから呼び戻しても鳴るよう、[`dock`] を呼ぶ側では鳴らさない。隠れているパネル（ドッキング解除して隠したミラーリング）や開いたばかりのパネルを
-/// ドッキングするとき（バーのボタンによる画面の切り替え）は、オーバーレイが通知しないので無音になる。
-/// 取り外し音は、掴んで抜いたときと、メニューで取り外したときに鳴らす（[`undock`] 自体は鳴らさない）。
+/// ドッキング / ドッキング解除した `panel` から装着音・取り外し音を再生し、手を振動させる。装着音はオーバーレイの通知
+/// （[`Shell::dock_snapped`]）でのみ鳴らし、[`dock`] を呼ぶ側では鳴らさない（隠れたパネルや開いたばかりのパネルでは通知されず無音）。
+/// 取り外し音は掴んで抜いたときとメニューで取り外したときに鳴らす（[`undock`] 自体は鳴らさない）。
 pub(crate) fn dock_sound(panel: PanelId, docked: bool, cx: &mut App) {
     let wav = if docked { DOCK_SOUND } else { UNDOCK_SOUND };
     let sound = kernel::audio::Sound::Wav(wav);

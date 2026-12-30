@@ -18,10 +18,9 @@ use gpui::{
     MouseUpEvent, Pixels, Point, SharedString, Window, WindowId, canvas, deferred, div, prelude::*,
     px, rgba,
 };
-use requests::InputSource;
 use std::time::{Duration, Instant};
 
-use super::{BUTTON_HEIGHT, panel_shadow};
+use super::{BUTTON_HEIGHT, panel_shadow, source};
 use crate::{
     Theme,
     animation::{Motion, Transition},
@@ -98,11 +97,6 @@ struct Grab {
     y: f32,
     /// 掴んだときの行の並び（[`reorder_list`] の `order`）。
     order: u64,
-}
-
-/// 配送中の入力を送った VR の手。
-pub(crate) fn source(cx: &App) -> Option<u8> {
-    cx.try_global::<InputSource>().and_then(|s| s.0)
 }
 
 impl State {

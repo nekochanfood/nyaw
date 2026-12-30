@@ -43,12 +43,6 @@ impl Wizard {
     pub fn step(&self) -> usize {
         self.step
     }
-    pub fn len(&self) -> usize {
-        self.len
-    }
-    pub fn is_empty(&self) -> bool {
-        false
-    }
     pub fn is_first(&self) -> bool {
         self.step == 0
     }
@@ -302,6 +296,6 @@ mod tests {
         assert!(w.is_last() && !w.next());
         assert_eq!(w.step(), 2);
         assert!(w.back() && w.step() == 1);
-        assert_eq!(Wizard::new(0).len(), 1);
+        assert!(Wizard::new(0).is_last());
     }
 }

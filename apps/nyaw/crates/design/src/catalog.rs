@@ -133,68 +133,6 @@ macro_rules! scales {
     }};
 }
 
-/// `Theme` の全役割を名前付きで列挙する。
-macro_rules! roles {
-    ($t:expr, $($f:ident),+ $(,)?) => { [$((stringify!($f), $t.$f)),+] };
-}
-
-fn theme_roles(t: &Theme) -> [(&'static str, u32); 51] {
-    roles!(
-        t,
-        accent_base,
-        accent_bg_subtle,
-        accent_bg,
-        accent_bg_hover,
-        accent_bg_active,
-        accent_border_subtle,
-        accent_border,
-        accent_border_hover,
-        accent_solid,
-        accent_solid_hover,
-        accent_text_low,
-        accent_text,
-        danger_base,
-        danger_bg_subtle,
-        danger_bg,
-        danger_bg_hover,
-        danger_bg_active,
-        danger_border_subtle,
-        danger_border,
-        danger_border_hover,
-        danger_solid,
-        danger_solid_hover,
-        danger_text_low,
-        danger_text,
-        neutral_base,
-        neutral_bg_subtle,
-        neutral_bg,
-        neutral_bg_hover,
-        neutral_bg_active,
-        neutral_border_subtle,
-        neutral_border,
-        neutral_border_hover,
-        neutral_solid,
-        neutral_solid_hover,
-        neutral_text_low,
-        neutral_text,
-        accent_solid_active,
-        danger_solid_active,
-        focus_ring,
-        on_accent,
-        on_danger,
-        background,
-        card,
-        control,
-        control_hover,
-        control_active,
-        control_on_background,
-        control_on_background_hover,
-        control_on_background_active,
-        groove,
-        track,
-    )
-}
-
 fn scale_section(t: &Theme) -> Div {
     let mut body = div().flex().flex_col().gap(px(spacing::MD));
     for (mode, rows) in [("light", scales!(light)), ("dark", scales!(dark))] {
@@ -581,9 +519,7 @@ impl Catalog {
         }
         section(t, "Animation", body)
     }
-}
 
-impl Catalog {
     /// ページの `i` 番目の節。
     fn page_item(&mut self, i: usize, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let t = Theme::of(self.mode);
@@ -621,7 +557,7 @@ impl Catalog {
             1 => section(
                 &t,
                 "Utilities / Theme の役割",
-                wrap().children(theme_roles(&t).iter().map(|(n, c)| swatch(&t, n, *c))),
+                wrap().children(t.roles().into_iter().map(|(n, c)| swatch(&t, n, c))),
             ),
             2 => scale_section(&t),
             3 => constants_section(&t),
@@ -643,19 +579,18 @@ impl Catalog {
 impl Render for Catalog {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let t = Theme::of(self.mode);
-        let page = self.page.clone();
         // 節を仮想リストに配置し、可視範囲のみ描画する（アイコンや部品の節は重いため毎フレーム全生成は避ける）。
         components::surface(&t).size_full().child(
             div()
                 .relative()
                 .size_full()
                 .child(
-                    components::elastic("cat-pull-page", &page)
+                    components::elastic("cat-pull-page", &self.page)
                         .size_full()
-                        .child(list(page.clone(), cx.processor(Self::page_item)).size_full()),
+                        .child(list(self.page.clone(), cx.processor(Self::page_item)).size_full()),
                 )
                 .child(
-                    components::scrollbars(&t, "cat-page-bars", &page)
+                    components::scrollbars(&t, "cat-page-bars", &self.page)
                         .pulled_by("cat-pull-page")
                         .corner_radius(radius::XL),
                 ),

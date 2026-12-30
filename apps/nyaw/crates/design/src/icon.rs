@@ -91,7 +91,7 @@ pub struct IconView {
     color: Option<Background>,
     opacity: f32,
     rotate: f32,
-    flip: (bool, bool),
+    flip: bool,
 }
 
 pub fn icon(icon: &'static Icon) -> IconView {
@@ -102,7 +102,7 @@ pub fn icon(icon: &'static Icon) -> IconView {
         color: None,
         opacity: 1.0,
         rotate: 0.0,
-        flip: (false, false),
+        flip: false,
     }
 }
 
@@ -136,12 +136,7 @@ impl IconView {
     }
 
     pub fn flip_x(mut self) -> Self {
-        self.flip.0 = !self.flip.0;
-        self
-    }
-
-    pub fn flip_y(mut self) -> Self {
-        self.flip.1 = !self.flip.1;
+        self.flip = !self.flip;
         self
     }
 
@@ -151,10 +146,7 @@ impl IconView {
         let size = f32::from(self.size);
         let s = size / VIEW_BOX;
         let (sin, cos) = self.rotate.to_radians().sin_cos();
-        let (fx, fy) = (
-            if self.flip.0 { -1.0 } else { 1.0 },
-            if self.flip.1 { -1.0 } else { 1.0 },
-        );
+        let (fx, fy) = (if self.flip { -1.0 } else { 1.0 }, 1.0);
         let at = |x: f32, y: f32| {
             let (u, v) = ((x - VIEW_BOX / 2.0) * fx, (y - VIEW_BOX / 2.0) * fy);
             point(

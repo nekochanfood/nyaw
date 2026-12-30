@@ -1,6 +1,8 @@
 use super::*;
 use crate::test_util::*;
-use kernel::vr::{Quat, RawController, Vec3, mock::MockBackend};
+use gpui::px;
+use kernel::vr::{Hand, Quat, RawController, Vec3, mock::MockBackend};
+use kernel::{Device, Kernel, PanelCommand, Pose, Vec2};
 use preferences::{Preference, ThemeChoice};
 
 /// 右手で頭（原点）から `to` 方向を照準し、グラブ・解放を60 tick 継続する。

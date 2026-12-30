@@ -1,5 +1,7 @@
 use super::*;
 use crate::test_util::*;
+use gpui::{Context, Window, px};
+use kernel::PanelCommand;
 
 #[gpui::test]
 fn source_nav_bar_has_minimize_beside_close(cx: &mut TestAppContext) {

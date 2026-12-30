@@ -3,13 +3,16 @@
 
 use super::*;
 use design::{Theme, components, font_size, icons, spacing};
+use gpui::{App, Context, Window, prelude::*, px};
+use kernel::vr::{Hand, Quat};
+use kernel::{Device, PanelCommand, PanelId, Pose, Vec2};
 use std::{cell::Cell, rc::Rc};
 
 /// ポップオーバーのウィンドウ幅（px、バーと同一密度）。「ダッシュボードから外す」が省略なく収まる幅。
 const MENU_WIDTH: f32 = 380.0;
 /// ポップオーバーを持ち主のパネル（とバー）よりどれだけ手前に浮かせるか（m、1m 先での値で距離に応じて拡大）。
 /// 持ち主と重なる位置に表示するため、同一平面ではめり込みが生じる。
-const MENU_LIFT: f32 = 0.03;
+pub(crate) const MENU_LIFT: f32 = 0.03;
 
 /// `panel` を保持している手を返す（手に装着されていなければ `None`）。
 pub(crate) fn in_hand(panel: PanelId, cx: &App) -> Option<Hand> {
@@ -290,7 +293,7 @@ impl NavMenu {
             opened.clone(),
             cx,
         );
-        cx.default_global::<PanelControl>().spawns.push(spec);
+        crate::dialog::spawn(spec, cx);
         self.place = Some(opened);
         true
     }
@@ -300,24 +303,24 @@ impl NavMenu {
     fn follow_pointer(&mut self, cx: &mut Context<Self>) {
         // 行数に合わせた大きさで開いているので、アタッチ状態が変わったら閉じる（開き直せば合う）。ピン留め中か
         // 入力をブロック中に呼び出しを終えたら、バーと同じく操作させないので閉じる。
-        let held = cx
-            .global::<PanelControl>()
-            .panels
-            .get(&self.owner)
-            .is_some_and(|p| p.pinned || p.blocked);
-        if attached_to_dock(self.owner, cx) != self.docked
-            || (held && !cx.global::<PanelControl>().summoned)
-        {
+        let (held, summoned, pointed) = {
+            let ctl = cx.global::<PanelControl>();
+            (
+                ctl.panels
+                    .get(&self.owner)
+                    .is_some_and(|p| p.pinned || p.blocked),
+                ctl.summoned,
+                ctl.panels
+                    .get(&self.panel)
+                    .is_some_and(|p| p.status.pointed),
+            )
+        };
+        if attached_to_dock(self.owner, cx) != self.docked || (held && !summoned) {
             if !std::mem::replace(&mut self.closing, true) {
                 command(self.panel, PanelCommand::Close, cx);
             }
             return;
         }
-        let pointed = cx
-            .global::<PanelControl>()
-            .panels
-            .get(&self.panel)
-            .is_some_and(|p| p.status.pointed);
         // 開き終えるまでは待つ（指していないことを確認する前に閉じない）。
         let opened = self.place.as_ref().is_some_and(|p| p.get().is_some());
         if opened && !pointed && self.close_place(cx) {
@@ -341,12 +344,10 @@ impl Render for NavMenu {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = Theme::current(cx);
         let (panel, owner) = (self.panel, self.owner);
-        let state = cx
-            .default_global::<PanelControl>()
-            .panels
-            .entry(owner)
-            .or_default();
-        let (pinned, blocked) = (state.pinned, state.blocked);
+        let (pinned, blocked) = cx
+            .try_global::<PanelControl>()
+            .and_then(|c| c.panels.get(&owner))
+            .map_or((false, false), |s| (s.pinned, s.blocked));
         // 開いた時点でダッシュボードにアタッチされていれば、ピン留めも入力のブロックも使えない（行は「配置…」だけ）。
         let docked = self.docked;
         let toggle = |id, glyph, key, on: bool, flag: fn(&mut PanelState) -> &mut bool| {
@@ -395,16 +396,14 @@ impl Render for NavMenu {
                 cx.notify();
             }
         }));
-        components::card_panel(&theme)
-            .rounded(px(components::MENU_RADIUS))
-            .child(components::menu(
-                &theme,
-                (!docked)
-                    .then_some([pin, block])
-                    .into_iter()
-                    .flatten()
-                    .chain([place]),
-            ))
+        crate::popover::menu_card_panel(&theme).child(components::menu(
+            &theme,
+            (!docked)
+                .then_some([pin, block])
+                .into_iter()
+                .flatten()
+                .chain([place]),
+        ))
     }
 }
 
@@ -466,12 +465,10 @@ impl Render for PlaceMenu {
                 command(panel, PanelCommand::Close, cx);
             })
         });
-        components::card_panel(&theme)
-            .rounded(px(components::MENU_RADIUS))
-            .child(components::menu(
-                &theme,
-                [left, right].into_iter().chain(detach).chain(docking),
-            ))
+        crate::popover::menu_card_panel(&theme).child(components::menu(
+            &theme,
+            [left, right].into_iter().chain(detach).chain(docking),
+        ))
     }
 }
 
