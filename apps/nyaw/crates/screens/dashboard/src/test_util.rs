@@ -136,3 +136,15 @@ impl Render for Waiter {
         self.0.clone()
     }
 }
+
+/// スタイルを `style` にする。
+pub(crate) fn set_style(cx: &mut VisualTestContext, style: preferences::DashboardStyle) {
+    cx.update(|_, cx| {
+        cx.default_global::<preferences::State>()
+            .current
+            .dashboard_style = style;
+        // 設定を変えたときと同じく、状態の書き戻しで見直させる。
+        cx.default_global::<PanelControl>();
+    });
+    cx.run_until_parked();
+}

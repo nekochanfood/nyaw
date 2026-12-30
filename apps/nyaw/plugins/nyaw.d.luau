@@ -12,6 +12,7 @@ type ImageSource = "media:art" | "media:backdrop" | "media:app-icon"
 type IconName =
 	"app-window"
 	| "arrow-clockwise"
+	| "arrow-square-out"
 	| "bell"
 	| "broadcast"
 	| "camera"
@@ -19,6 +20,7 @@ type IconName =
 	| "caret-right"
 	| "check"
 	| "clock"
+	| "copy"
 	| "gear"
 	| "heart"
 	| "house"
@@ -58,6 +60,8 @@ type StackProps = {
 	fill: boolean?,
 	padding: Gap?,
 	width: number?,
+	-- `ui.row` の中で、残りの幅いっぱいに広げる。
+	grow: boolean?,
 	theme: Tone?,
 	[number]: Element,
 }
@@ -67,7 +71,7 @@ type TextProps = {
 	id: string?,
 	-- 名前か px（文字盤の大きな数字などに使う）。
 	size: (Size | number)?,
-	weight: ("normal" | "bold")?,
+	weight: ("normal" | "medium" | "bold")?,
 	-- 文字盤と手首の画面では、図形と同じ色（`FaceColor`）も使える。
 	color: FaceColor?,
 	opacity: number?,
@@ -76,7 +80,8 @@ type TextProps = {
 	truncate: boolean?,
 	max_width: number?,
 }
-type IconProps = { size: Size?, color: Color? }
+type IconProps = { size: (Size | number)?, color: Color? }
+type SpinnerProps = { size: number? }
 -- size を省くと、親の大きさいっぱいに広げて切り抜く。dim は文字が読めるよう背景の色を重ねる。
 type ImageProps = { size: number?, rounded: boolean?, dim: boolean?, fallback: IconName? }
 -- label か icon（image）のどちらかが要る。glass は画像の上に置くゴーストのボタン。
@@ -221,6 +226,13 @@ type SocketHandlers = {
 }
 -- OSC 引数: 数値は32ビット浮動小数点数、`{ int = n }` は32ビット整数、真偽値は `T` / `F`、文字列は `s` で送信する。
 type OscArg = number | boolean | string | { int: number }
+-- HUD の内容。配列の部分は、上から並べる丸い面（3つまで）。`key` が替わると、前の内容をフェードで消し、面を伸び縮みさせて
+-- 新しい内容につなぐ（`fade = false` なら、すぐに出す）。`width` は面の幅（px。広すぎればパネルに収める）で、省くと内容に合わせる（面が1つのとき
+-- だけ）。`pointable` は、指して操作するものがあるとき（頭の小さな動きに付いてこないようにする）。
+export type HudContent = { key: string, width: number?, pointable: boolean?, fade: boolean?, [number]: Element }
+-- 枠の中を写し取った画像。`nyaw.worker.run` にそのまま渡すと、`{ width, height, pixels }`（`pixels` は RGBA8 の `buffer`）として
+-- 届く。ピクセルは、ここからは読めない。
+export type FrameImage = { width: number, height: number }
 -- 計算の結果（`value`）か、失敗したときは `error` だけ。
 type WorkerResult = { value: any?, error: string? }
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
@@ -291,6 +303,47 @@ declare nyaw: {
 	-- visible(nil) で固定に従う（既定）。ページを登録したプラグインだけがバーに出る。
 	bar: {
 		visible: (visible: boolean?) -> (),
+		-- ページを開かずに `on_press` を呼ぶボタンを登録する（1つだけ。`init.luau` 実行中のみ）。題名はツールチップに出す。`last` なら
+		-- ランチャーの後に置く。
+		button: (spec: { title: string?, title_key: string?, icon: IconName?, last: boolean?, on_press: () -> () }) -> (),
+	},
+	-- ダッシュボード（コンパクトでは、コンポーズモードのボタン）。`hide` は、ユーザーが押した操作のハンドラーからだけ呼べる。
+	dashboard: {
+		is_open: () -> boolean,
+		hide: () -> (),
+		-- 開いたか閉じたら呼ぶ関数を登録する（1つだけ。nil で外す）。
+		on_change: (callback: ((open: boolean) -> ())?) -> (),
+	},
+	-- 頭にゆるく付いてくる、視界の下寄りの細いパネル（1つのプラグインに1枚）。`open` は、ユーザーが押した操作のハンドラーから
+	-- だけ呼べる。`render` は描くたびに呼ぶ。
+	hud: {
+		open: (render: () -> HudContent) -> (),
+		close: () -> (),
+	},
+	-- 両手のグリップで出す枠（`capture` 権限が必要）。ユーザーが枠を放すと、その中の画面を1枚だけ写し取って渡す。枠の見た目、音、
+	-- 振動は nyaw が決める。
+	frame: {
+		-- 枠の中を写し取れるランタイムか。
+		available: () -> boolean,
+		-- 写し取れるかが変わったら呼ぶ関数を登録する（1つだけ。nil で外す）。
+		on_available: (callback: ((available: boolean) -> ())?) -> (),
+		-- 枠を出せるようにする。ユーザーが押した操作のハンドラーからだけ呼べ、`nyaw.hud` を出している間だけ働く。放すと `on_release`、
+		-- 画像が届くと `on_image`（`image` か、写し取れなかった理由の `error`）を1回呼んで終わる。
+		start: (handlers: {
+			on_release: (() -> ())?,
+			on_image: (captured: { image: FrameImage?, error: string? }) -> (),
+		}) -> (),
+		stop: () -> (),
+	},
+	-- 文字をクリップボードへ写す（64 KiB まで。ユーザーが押した操作のハンドラーからだけ呼べる）。`callback` に、写せたかを渡す。
+	clipboard: {
+		copy: (text: string, callback: ((ok: boolean) -> ())?) -> (),
+	},
+	-- http か https の URL を、確認のダイアログを出してからブラウザーで開く（ユーザーが押した操作のハンドラーからだけ呼べる）。
+	open_url: (url: string) -> (),
+	-- プラグインの `.wav` ファイル（4 MiB まで）を1回鳴らす。HUD を出していれば、そこから聞こえる。
+	sound: {
+		play: (file: string) -> (),
 	},
 	timer: {
 		-- `seconds` 秒後に1回呼ぶ。戻り値は `cancel` に渡す ID。
@@ -364,6 +417,7 @@ declare nyaw: {
 		progress: (props: ProgressProps) -> Element,
 		text: (text: string, props: TextProps?) -> Element,
 		icon: (name: IconName, props: IconProps?) -> Element,
+		spinner: (props: SpinnerProps?) -> Element,
 		button: (props: ButtonProps) -> Element,
 		switch: (props: SwitchProps) -> Element,
 		slider: (props: SliderProps) -> Element,

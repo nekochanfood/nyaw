@@ -1,6 +1,6 @@
 //! フォーカスモード: ショートカットを2秒間長押しすると切り替わり、オンの間は手首の時計だけを表示して、どのパネルも
 //! 操作できなくする（ゲームの最中にオーバーレイの機能を受けないため）。保存せず、起動するとオフで始まる。
-//! 長押しの途中と切り替えた後は、QR コードのガイドと同じ所（頭にゆるく付いてくる HUD）に鍵と進み具合の円を出す。
+//! 長押しの途中と切り替えた後は、プラグインの HUD と同じ所（頭にゆるく付いてくる HUD）に鍵と進み具合の円を出す。
 
 use std::time::{Duration, Instant};
 
@@ -19,7 +19,7 @@ const MESSAGE: Duration = Duration::from_secs(3);
 /// 最後にダッシュボードを開こうとしてから、案内を最初のメッセージに戻すまでの時間。
 const ATTEMPT_RESET: Duration = Duration::from_secs(10);
 
-/// パネルの大きさ（px。影の余白を含む）と密度（px/m）。密度は QR コードのガイドと同じにする。
+/// パネルの大きさ（px。影の余白を含む）と密度（px/m）。密度はプラグインの HUD と同じにする。
 const PANEL_PX: (u32, u32) = (
     900,
     (components::NAV_BAR_HEIGHT + 2.0 * components::PANEL_MARGIN) as u32,
@@ -173,7 +173,7 @@ impl Focus {
 pub(crate) fn hud_spec(
     opened: impl FnOnce(PanelId, gpui::WeakEntity<FocusHud>, &mut App) + 'static,
 ) -> PanelSpec {
-    let (at, follow) = dashboard::hud_spot();
+    let (at, follow) = plugins::hud_spot();
     PanelSpec::root(at, move |panel, _, cx: &mut Context<FocusHud>| {
         // 出し入れは不透明度だけで行い、コンテンツのアニメーションはパネル自身が描画する。表示専用なので、レーザーを素通りさせる。
         ui::commands(

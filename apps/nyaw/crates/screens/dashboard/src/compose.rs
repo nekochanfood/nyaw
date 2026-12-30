@@ -40,7 +40,8 @@ pub(crate) enum Act {
     /// ミラーリングのボタン（[`Stream::key`]）。
     Stream(SharedString),
     Menu,
-    Qr,
+    /// プラグインのボタン（`nyaw.bar.button`）。プラグインの ID。
+    Plugin(String),
     Update,
     /// アプリの終了を確認する。
     Quit,
@@ -152,32 +153,26 @@ impl Dashboard {
             Page::QuickSettings,
             false,
         ));
-        for p in plugins::bar(cx) {
+        let (first, last): (Vec<_>, Vec<_>) = (plugins::bar(cx).into_iter())
+            .partition(|p| !p.button.as_ref().is_some_and(|b| b.last));
+        for p in first.into_iter().chain(last) {
+            let (icon, label) = plugin_label(&p);
             let target = Page::Plugin {
                 key: p.key.clone().into(),
-                dir: p.dir.clone(),
+                dir: p.dir,
             };
+            let button = p.button.is_some();
             out.push(Entry {
                 key: plugin_button_id(&p.key),
-                glyph: Glyph::Icon(
-                    (p.icon.as_deref())
-                        .and_then(plugins::icon)
-                        .unwrap_or(&icons::PUZZLE_PIECE),
-                ),
-                label: p.page.clone().unwrap_or(p.name.clone()).into(),
-                primary: page_open(target.clone()),
+                glyph: Glyph::Icon(icon),
+                label,
+                primary: !button && page_open(target.clone()),
                 top: false,
-                act: Act::Page(target),
-            });
-        }
-        if ctl.capture_available {
-            out.push(Entry {
-                key: "dashboard-qr".into(),
-                glyph: Glyph::Icon(&icons::QR_CODE),
-                label: i18n::t(cx, "dashboard.qr"),
-                primary: false,
-                top: false,
-                act: Act::Qr,
+                act: if button {
+                    Act::Plugin(p.key)
+                } else {
+                    Act::Page(target)
+                },
             });
         }
         if updater::available(cx) {
@@ -199,7 +194,7 @@ impl Dashboard {
         match act {
             Act::Page(page) => self.toggle(page, cx),
             Act::Stream(key) => self.activate(&key, cx),
-            Act::Qr => self.start_qr(cx),
+            Act::Plugin(key) => press_plugin(&key, from, window, cx),
             Act::Update => self.open_update(cx),
             Act::Quit => confirm_quit(from, window, cx),
             // 一覧はコンポーズモードのパネルが開く（[`Compose::toggle_list`]）。

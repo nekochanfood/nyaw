@@ -1,0 +1,89 @@
+---
+title: nyaw.frame
+description: 両手の枠で囲んだ範囲の画面を写し取り、プラグインで処理する方法を説明します。
+icon: SquaresFour
+---
+
+<Callout type="info" title="必要な権限: capture">
+  `plugin.toml` に `permissions = ["capture"]` を指定してください。指定しない場合、`nyaw.frame` は `nil` です。
+</Callout>
+
+`nyaw.frame` を使うと、利用者が両手のグリップを握って出した枠の中の画面を、画像として受け取れます。枠の見た目、音、振動は nyaw が担当します。
+
+## 関数一覧
+
+| 関数 | シグネチャ | 説明 |
+| --- | --- | --- |
+| `nyaw.frame.start` | `(handlers) -> ()` | 枠を出せるようにします。利用者が枠を放すと、画像を1枚渡して終わります。 |
+| `nyaw.frame.stop` | `() -> ()` | 枠を出せないようにします。 |
+| `nyaw.frame.available` | `() -> boolean` | 使用中の VR ランタイムで画面を写し取れるかを返します。 |
+| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | 写し取れるかが変わったときに呼ぶ関数を登録します（1つだけ。`nil` で解除）。 |
+
+`nyaw.frame.start` に渡すハンドラーは次のとおりです。
+
+| フィールド | 型 | 必須 | 説明 |
+| --- | --- | --- | --- |
+| `on_release` | `(() -> ())?` | — | 利用者が枠を放し、写し取りが始まったときに呼ばれます。 |
+| `on_image` | `(captured: { image: FrameImage?, error: string? }) -> ()` | 必須 | 写し取りが終わると呼ばれます。成功すると `image`、失敗すると `error` に理由が入ります。 |
+
+## 動作と制限
+
+- **始められる場面**: `start` は、利用者がボタンなどを押したときのハンドラーの中でだけ呼び出せます。[HUD](/ja/docs/plugins/api/hud) を表示している間だけ枠を出せ、HUD を閉じると終わります。
+- **同時に使えるプラグイン**: 1つだけです。ほかのプラグインが始めると、先のプラグインの枠は終わります。
+- **画像の読み方**: `FrameImage` から直接読めるのは `width` と `height` だけです。[`nyaw.worker.run`](/ja/docs/plugins/api/worker) の `input` に渡すと、別スレッドでは `{ width, height, pixels }` になります。`pixels` は1画素4バイト（RGBA）の `buffer` です。
+- **画像の範囲**: 枠の外は白く塗られます。長い辺が2048 px を超える画像は縮小されます。
+
+## 使用例
+
+```toml title="plugin.toml"
+id = "io.github.example.brightness"
+name = "Brightness"
+version = "1.0.0"
+api = 1
+permissions = ["capture"]
+```
+
+```luau title="average.luau"
+--!strict
+return function(image: { width: number, height: number, pixels: buffer }): number
+	local sum, count = 0, image.width * image.height
+	for i = 0, count - 1 do
+		sum += buffer.readu8(image.pixels, i * 4 + 1)
+	end
+	return sum / count
+end
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local message = "Frame an area with both grips"
+
+nyaw.bar.button({
+	title = "Brightness",
+	icon = "camera",
+	on_press = function()
+		message = "Frame an area with both grips"
+		nyaw.dashboard.hide()
+		nyaw.hud.open(function(): HudContent
+			return { key = message, ui.row({ fill = true, padding = "lg", ui.text(message) }) }
+		end)
+		nyaw.frame.start({
+			on_image = function(captured)
+				if not captured.image then
+					message = captured.error or "Failed"
+					return
+				end
+				nyaw.worker.run("average.luau", captured.image, function(result)
+					message = `Average: {result.value or result.error}`
+				end)
+			end,
+		})
+	end,
+})
+
+nyaw.bar.visible(false)
+nyaw.frame.on_available(function(available)
+	nyaw.bar.visible(available)
+end)
+```

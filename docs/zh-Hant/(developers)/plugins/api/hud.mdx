@@ -1,0 +1,95 @@
+---
+title: nyaw.hud
+description: 說明如何從儀表板工具列的按鈕顯示跟隨視野的細長面板。
+icon: Layout
+---
+
+`nyaw.hud` 會在視野下方顯示緩慢跟隨頭部的細長面板（HUD）。每個外掛程式同時只能顯示一個。適合在不開啟頁面的情況下顯示簡短的提示或結果。
+
+## 函式列表
+
+| 函式 | 簽章 | 說明 |
+| --- | --- | --- |
+| `nyaw.hud.open` | `(render: () -> HudContent) -> ()` | 顯示 HUD；若已顯示則取代。每次繪製時都會呼叫 `render`。 |
+| `nyaw.hud.close` | `() -> ()` | 關閉 HUD。 |
+| `nyaw.bar.button` | `(spec) -> ()` | 在儀表板工具列註冊一個不開啟頁面、直接呼叫 `on_press` 的按鈕（僅一個，且只能在 `init.luau` 執行期間）。 |
+| `nyaw.dashboard.hide` | `() -> ()` | 隱藏儀表板。在精簡樣式中會結束組合模式。 |
+| `nyaw.dashboard.is_open` | `() -> boolean` | 傳回儀表板是否開啟。 |
+| `nyaw.dashboard.on_change` | `(callback: ((open: boolean) -> ())?) -> ()` | 註冊儀表板開啟或關閉時呼叫的函式（僅一個，傳入 `nil` 可取消）。 |
+
+`nyaw.hud.open` 與 `nyaw.dashboard.hide` 只能在使用者按下按鈕等操作的處理常式中呼叫。在計時器或通訊的回呼中呼叫會發生執行階段錯誤。
+
+## `HudContent` 型別
+
+```luau
+type HudContent = {
+	key: string,
+	width: number?,
+	pointable: boolean?,
+	fade: boolean?,
+	[number]: Element,
+}
+```
+
+| 欄位 | 預設值 | 說明 |
+| --- | --- | --- |
+| 陣列部分 | 必填 | 由上到下排列的圓角面的內容（1–3 個）。可使用 [`nyaw.ui`](/zh-Hant/docs/plugins/api/ui) 的元件，`ui.input` 除外。 |
+| `key` | `""` | 內容的種類。變更時，舊內容淡出，面的寬度隨新內容變化。 |
+| `width` | 內容寬度 | 面的寬度（像素），不超過面板。排列兩個以上的面時必填。 |
+| `pointable` | `false` | 包含需以雷射操作的元件時設為 `true`。面板不再跟隨頭部的細微動作，更容易指向。 |
+| `fade` | `true` | 設為 `false` 時，不等舊內容淡出即顯示新內容。 |
+
+## `nyaw.bar.button(spec)`
+
+| 欄位 | 類型 | 必填 | 說明 |
+| --- | --- | --- | --- |
+| `title`／`title_key` | `string?` | 二者之一必填 | 工具提示中顯示的標題，或 `locales/<語言>.toml` 中的鍵。 |
+| `icon` | `IconName?` | — | 按鈕的圖示。 |
+| `last` | `boolean?` | — | 設為 `true` 時放在啟動器之後。 |
+| `on_press` | `() -> ()` | 必填 | 按下時呼叫的函式。 |
+
+外掛程式呼叫 [`nyaw.bar.visible(true)`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) 或使用者將外掛程式固定至工具列後，按鈕就會顯示。
+
+## 範例
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local copied = false
+
+local function render(): HudContent
+	return {
+		key = if copied then "copied" else "ready",
+		width = 420,
+		pointable = true,
+		ui.row({
+			fill = true,
+			gap = "sm",
+			padding = "sm",
+			ui.row({ grow = true, padding = "sm", ui.text(if copied then "Copied" else "Hello", { truncate = true }) }),
+			ui.button({
+				id = "copy",
+				icon = "copy",
+				tooltip = "Copy",
+				on_press = function()
+					nyaw.clipboard.copy("Hello", function(ok)
+						copied = ok
+					end)
+				end,
+			}),
+			ui.button({ id = "close", icon = "x", tooltip = "Close", on_press = nyaw.hud.close }),
+		}),
+	}
+end
+
+nyaw.bar.button({
+	title = "Hello",
+	icon = "info",
+	on_press = function()
+		copied = false
+		nyaw.dashboard.hide()
+		nyaw.hud.open(render)
+	end,
+})
+nyaw.bar.visible(true)
+```

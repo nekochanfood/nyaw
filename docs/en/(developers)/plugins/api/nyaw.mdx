@@ -99,3 +99,15 @@ print(...any) -> ()
 ```luau
 print("count updated:", count)
 ```
+
+### `nyaw.clipboard.copy(text, callback)`
+
+Copies `text` (up to 64 KiB) to the clipboard and optionally passes whether it succeeded to `callback`. Call it only in a handler for something the user pressed.
+
+### `nyaw.open_url(url)`
+
+Opens an `http` or `https` URL in the browser after a confirmation dialog. Call it only in a handler for something the user pressed.
+
+### `nyaw.sound.play(file)`
+
+Plays a `.wav` file (up to 4 MiB) in the plugin folder once. While the [HUD](/en/docs/plugins/api/hud) is shown, the sound comes from it.

@@ -1,0 +1,89 @@
+---
+title: nyaw.frame
+description: Capture the area the user frames with both hands and process it in your plugin.
+icon: SquaresFour
+---
+
+<Callout type="info" title="Required permission: capture">
+  Set `permissions = ["capture"]` in `plugin.toml`. Without it, `nyaw.frame` is `nil`.
+</Callout>
+
+`nyaw.frame` gives your plugin a picture of the area that the user frames by holding both grips. nyaw handles the look, sounds, and vibration of the frame.
+
+## Functions
+
+| Function | Signature | Description |
+| --- | --- | --- |
+| `nyaw.frame.start` | `(handlers) -> ()` | Lets the user make a frame. Ends after delivering one picture when the user lets go. |
+| `nyaw.frame.stop` | `() -> ()` | Stops the user from making a frame. |
+| `nyaw.frame.available` | `() -> boolean` | Returns whether the current VR runtime can capture the view. |
+| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | Registers one function to call when that changes. Pass `nil` to remove it. |
+
+Pass these handlers to `nyaw.frame.start`.
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `on_release` | `(() -> ())?` | — | Called when the user lets go and the capture starts. |
+| `on_image` | `(captured: { image: FrameImage?, error: string? }) -> ()` | Required | Called when the capture ends, with the picture in `image` or the reason for a failure in `error`. |
+
+## Behavior and limits
+
+- **When you can start**: Call `start` only in a handler for something the user pressed. Frames work only while your [HUD](/en/docs/plugins/api/hud) is shown, and end when it closes.
+- **One plugin at a time**: If another plugin starts a frame, yours ends.
+- **Reading the picture**: You can read only `width` and `height` from a `FrameImage`. Pass it as the `input` of [`nyaw.worker.run`](/en/docs/plugins/api/worker) to receive `{ width, height, pixels }` on the other thread. `pixels` is a `buffer` with 4 bytes (RGBA) per pixel.
+- **Area**: The outside of the frame is filled with white. Pictures longer than 2048 px on a side are scaled down.
+
+## Example
+
+```toml title="plugin.toml"
+id = "io.github.example.brightness"
+name = "Brightness"
+version = "1.0.0"
+api = 1
+permissions = ["capture"]
+```
+
+```luau title="average.luau"
+--!strict
+return function(image: { width: number, height: number, pixels: buffer }): number
+	local sum, count = 0, image.width * image.height
+	for i = 0, count - 1 do
+		sum += buffer.readu8(image.pixels, i * 4 + 1)
+	end
+	return sum / count
+end
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local message = "Frame an area with both grips"
+
+nyaw.bar.button({
+	title = "Brightness",
+	icon = "camera",
+	on_press = function()
+		message = "Frame an area with both grips"
+		nyaw.dashboard.hide()
+		nyaw.hud.open(function(): HudContent
+			return { key = message, ui.row({ fill = true, padding = "lg", ui.text(message) }) }
+		end)
+		nyaw.frame.start({
+			on_image = function(captured)
+				if not captured.image then
+					message = captured.error or "Failed"
+					return
+				end
+				nyaw.worker.run("average.luau", captured.image, function(result)
+					message = `Average: {result.value or result.error}`
+				end)
+			end,
+		})
+	end,
+})
+
+nyaw.bar.visible(false)
+nyaw.frame.on_available(function(available)
+	nyaw.bar.visible(available)
+end)
+```

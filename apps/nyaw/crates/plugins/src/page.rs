@@ -74,13 +74,18 @@ impl Invoke {
 }
 
 impl tree::Handler for Invoke {
-    fn call(&self, f: &Function, args: Value, _: &mut Window, cx: &mut App) {
-        crate::call(&self.key, self.generation, f, args, Some(&self.origin), cx);
+    fn call(&self, f: &Function, args: Value, window: &mut Window, cx: &mut App) {
+        let origin = Some(&self.origin);
+        for url in crate::call(&self.key, self.generation, f, args, origin, cx) {
+            design::link::open(url, window, cx);
+        }
     }
 
-    fn call_text(&self, f: &Function, text: String, _: &mut Window, cx: &mut App) {
+    fn call_text(&self, f: &Function, text: String, window: &mut Window, cx: &mut App) {
         let origin = Some(&self.origin);
-        crate::call_text(&self.key, self.generation, f, &text, origin, cx);
+        for url in crate::call_text(&self.key, self.generation, f, &text, origin, cx) {
+            design::link::open(url, window, cx);
+        }
     }
 
     fn focus(&self, id: &str) -> Option<FocusHandle> {

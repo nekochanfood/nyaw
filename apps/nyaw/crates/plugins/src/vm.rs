@@ -13,7 +13,7 @@ use mlua::{FromLuaMulti, Function, IntoLuaMulti, Lua, LuaSerdeExt, Table, Value}
 use preferences::WristFace;
 
 use crate::limit::Limit;
-use crate::{http, media, osc, storage, worker, ws};
+use crate::{actions, frame, http, media, osc, storage, worker, ws};
 
 /// 呼び出し1回（描画、ハンドラー、タイマー）の時間上限。超過したら打ち切ってエラーにする。
 /// 時間は実時間で計測するため、OS がメインスレッドを止めた分も含む。停止分で正常なプラグインを止めないよう、
@@ -124,6 +124,8 @@ pub(crate) struct Shared {
     pub(crate) storage: storage::State,
     pub(crate) media: media::State,
     pub(crate) worker: worker::State,
+    pub(crate) actions: actions::State,
+    pub(crate) frame: frame::State,
     /// `nyaw.bar.visible` の値（`None` は固定に従う）と、前回から変えたか。
     bar: Cell<Option<bool>>,
     bar_changed: Cell<bool>,
@@ -170,6 +172,7 @@ impl Vm {
             texts,
             storage: storage::State::new(storage),
             worker: worker::State::new(files),
+            actions: actions::State::new(files),
             ..Default::default()
         });
         let lua = Lua::new();
@@ -211,15 +214,7 @@ impl Vm {
         nyaw.set(
             "page",
             lua.create_function(move |_, spec: Table| {
-                let title_key: Option<String> = spec.get("title_key")?;
-                let title: Option<String> = spec.get("title")?;
-                let title = match (&title_key, title) {
-                    (Some(key), _) => shared.text(key),
-                    (None, Some(title)) => title,
-                    (None, None) => {
-                        return Err(mlua::Error::runtime("page title or title_key is required"));
-                    }
-                };
+                let (title, title_key) = shared.title(&spec, "page")?;
                 let icon: Option<String> = spec.get("icon")?;
                 if let Some(name) = &icon {
                     crate::tree::icon(name).map_err(mlua::Error::runtime)?;
@@ -260,6 +255,7 @@ impl Vm {
                 Ok(())
             })?,
         )?;
+        actions::install(self, &nyaw, &bar)?;
         nyaw.set("bar", bar)?;
         nyaw.set("ui", lua.load(UI).set_name("@ui.luau").eval::<Table>()?)?;
         // 権限の要る機能は、宣言したプラグインにだけ入れる。
@@ -269,6 +265,7 @@ impl Vm {
         ws::install(self, &nyaw, permissions)?;
         osc::install(self, &nyaw, permissions)?;
         worker::install(self, &nyaw)?;
+        frame::install(self, &nyaw, permissions)?;
         close(&nyaw)?;
         Ok(nyaw)
     }
@@ -464,9 +461,8 @@ impl Vm {
     /// ページの題名（`title_key` があれば、言語 `lang` のもの）。
     pub fn page_title(&self, lang: &'static str) -> Option<String> {
         let page = self.page()?;
-        self.shared.lang.set(lang);
         Some(match &page.title_key {
-            Some(key) => self.shared.text(key),
+            Some(key) => self.shared.text_in(lang, key),
             None => page.title,
         })
     }
@@ -652,6 +648,22 @@ pub(crate) fn close(nyaw: &Table) -> mlua::Result<()> {
 }
 
 impl Shared {
+    /// 登録の `spec` の題名（`title` か、文言のキー `title_key`）と、そのキー。`what` は登録するもの（エラーに書く）。
+    pub(crate) fn title(&self, spec: &Table, what: &str) -> mlua::Result<(String, Option<String>)> {
+        let key: Option<String> = spec.get("title_key")?;
+        let title: Option<String> = spec.get("title")?;
+        let title = (key.as_ref().map(|key| self.text(key)).or(title)).ok_or_else(|| {
+            mlua::Error::runtime(format!("{what} title or title_key is required"))
+        })?;
+        Ok((title, key))
+    }
+
+    /// 言語 `lang` の文言。
+    pub(crate) fn text_in(&self, lang: &'static str, key: &str) -> String {
+        self.lang.set(lang);
+        self.text(key)
+    }
+
     /// 今の言語の文言。無ければ英語、それも無ければキーそのもの。
     fn text(&self, key: &str) -> String {
         [self.lang.get(), "en"]

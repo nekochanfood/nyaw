@@ -20,8 +20,10 @@ pub const OSCQUERY: &str = "oscquery";
 pub const OSC_SEND: &str = "oscquery:";
 /// 再生中のメディアの読み取りと操作の権限（`nyaw.media`）。
 pub const MEDIA: &str = "media";
+/// 両手の枠で囲んだ画面の画像を受け取る権限（`nyaw.frame`）。
+pub const CAPTURE: &str = "capture";
 /// 宣言できる権限（AGENT.md の「権限」）。
-pub const PERMISSIONS: &[&str] = &[MEDIA];
+pub const PERMISSIONS: &[&str] = &[MEDIA, CAPTURE];
 /// ID の長さの上限（バイト）。
 const MAX_ID: usize = 128;
 /// プラグイン名の長さ上限（バイト。一覧やテーマの選択肢に添えるたびに複製するため上限を設ける）。

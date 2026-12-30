@@ -18,6 +18,7 @@ ui.button = kind("button")
 ui.switch = kind("switch")
 ui.slider = kind("slider")
 ui.input = kind("input")
+ui.spinner = kind("spinner")
 -- 文字盤の図形（文字盤でだけ使える）。
 ui.hand = kind("hand")
 ui.dot = kind("dot")

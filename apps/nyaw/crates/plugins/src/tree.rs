@@ -92,7 +92,7 @@ impl Images {
     }
 }
 
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub enum Node {
     Stack {
         row: bool,
@@ -105,6 +105,8 @@ pub enum Node {
         fill: bool,
         padding: f32,
         width: Option<f32>,
+        /// 横に並べる親の、残りの幅いっぱいに広げる。
+        grow: bool,
         tone: Option<Tone>,
     },
     /// 子を重ねる（後の子ほど手前）。子はどれも重ねる範囲いっぱいに広がる。
@@ -117,7 +119,7 @@ pub enum Node {
         id: Option<String>,
         text: String,
         size: f32,
-        bold: bool,
+        weight: FontWeight,
         color: Ink,
         /// 不透明度（0〜1）。
         opacity: f32,
@@ -147,6 +149,8 @@ pub enum Node {
         value: f32,
         on_seek: Option<Function>,
     },
+    /// 読み込み中などに回るリング。
+    Spinner { size: f32 },
     Icon {
         icon: &'static design::Icon,
         size: f32,
@@ -374,6 +378,7 @@ impl Color {
 pub const ICONS: &[(&str, &design::Icon)] = &[
     ("app-window", &icons::APP_WINDOW),
     ("arrow-clockwise", &icons::ARROW_CLOCKWISE),
+    ("arrow-square-out", &icons::ARROW_SQUARE_OUT),
     ("bell", &icons::BELL),
     ("broadcast", &icons::BROADCAST),
     ("camera", &icons::CAMERA),
@@ -381,6 +386,7 @@ pub const ICONS: &[(&str, &design::Icon)] = &[
     ("caret-right", &icons::CARET_RIGHT),
     ("check", &icons::CHECK),
     ("clock", &icons::CLOCK),
+    ("copy", &icons::COPY),
     ("gear", &icons::GEAR),
     ("heart", &icons::HEART),
     ("house", &icons::HOUSE),
@@ -459,6 +465,8 @@ enum Surface {
     Face,
     /// 手首の画面。左右の動きは画面の切り替えに使うので、横へ動かす部品と、フォーカスの要る入力欄を拒む。
     Screen,
+    /// HUD（`nyaw.hud`）。1行の細い面なので、入力欄を拒む。
+    Hud,
 }
 
 impl Surface {
@@ -468,10 +476,29 @@ impl Surface {
             Self::Page => (&[], ""),
             Self::Face => (&["progress", "button", "switch", "slider"], "watch face"),
             Self::Screen => (&["progress", "slider", "input"], "watch screen"),
+            Self::Hud => (&["input"], "HUD"),
         };
         refused.contains(&kind).then_some(name)
     }
 }
+
+/// HUD の内容（`nyaw.hud.open` に渡した関数の戻り値）。
+#[derive(Debug, Clone)]
+pub struct HudContent {
+    /// 内容の種類。替わると、フェードと伸び縮みでつなぐ。
+    pub key: String,
+    /// 面の幅（px）。省くと内容に合わせる。
+    pub width: Option<f32>,
+    /// 指して操作するものがある（頭の小さな動きに付いてこないようにする）。
+    pub pointable: bool,
+    /// 前の内容をフェードで消してから出す。
+    pub fade: bool,
+    /// 上から並べる面の内容。最後のものが、前の内容から替わる。
+    pub rows: Vec<Node>,
+}
+
+/// HUD に並べられる面の数。
+const MAX_HUD_ROWS: usize = 3;
 
 impl Node {
     /// 大きさ（間隔、余白、幅、文字、画像、アイコン）を `k` 倍にする。文字盤を描く大きさに合わせるのに使う。
@@ -506,7 +533,7 @@ impl Node {
                 }
                 *scale *= k;
             }
-            Node::Icon { size, .. } => *size *= k,
+            Node::Icon { size, .. } | Node::Spinner { size } => *size *= k,
             Node::Shape(drawing) => drawing.scale *= k,
             Node::Button {
                 size, icon_size, ..
@@ -540,14 +567,33 @@ impl Node {
     }
 
     fn parse_on(surface: Surface, value: Value) -> Result<Node, String> {
-        Parser {
-            nodes: 0,
-            bytes: 0,
-            points: 0,
-            surface,
-            shapes_here: surface != Surface::Page,
+        Parser::on(surface).node(value, 0)
+    }
+
+    /// HUD の内容を検査する。
+    pub fn parse_hud(value: Value) -> Result<HudContent, String> {
+        const K: &str = "hud";
+        let Value::Table(t) = value else {
+            return Err(format!(
+                "expected the HUD content, got {}",
+                value.type_name()
+            ));
+        };
+        let mut parser = Parser::on(Surface::Hud);
+        let content = HudContent {
+            key: parser.string(&t, "key", K)?.unwrap_or_default(),
+            width: length(&t, "width", K)?,
+            pointable: flag(&t, "pointable", K)?,
+            fade: !matches!(raw(&t, "fade", K)?, Value::Boolean(false)),
+            rows: parser.children(&t, K, 0)?,
+        };
+        let rows = content.rows.len();
+        if rows == 0 || rows > MAX_HUD_ROWS || rows > 1 && content.width.is_none() {
+            return Err(format!(
+                "a HUD has 1 to {MAX_HUD_ROWS} rows, and needs a width for more than one"
+            ));
         }
-        .node(value, 0)
+        Ok(content)
     }
 
     /// 文字盤の `render` の戻り値を検査する（[`Self::parse`] と同じ。ただし操作を受け付ける部品と進み具合のバーは使えない）。
@@ -563,6 +609,16 @@ impl Node {
 
 // 属性はメタメソッドを呼ばずに読む（`raw_get`）。`__index` を呼ぶと、時間の上限の外でプラグインのコードが動くため。
 impl Parser {
+    fn on(surface: Surface) -> Self {
+        Self {
+            nodes: 0,
+            bytes: 0,
+            points: 0,
+            surface,
+            shapes_here: matches!(surface, Surface::Face | Surface::Screen),
+        }
+    }
+
     fn node(&mut self, value: Value, depth: usize) -> Result<Node, String> {
         self.nodes += 1;
         if self.nodes > MAX_NODES {
@@ -582,7 +638,7 @@ impl Parser {
         }
         let shapes_here = std::mem::replace(&mut self.shapes_here, false);
         if SHAPES.contains(&kind.as_str()) {
-            if self.surface == Surface::Page {
+            if matches!(self.surface, Surface::Page | Surface::Hud) {
                 return Err(format!("{kind} can only be used in a watch face"));
             }
             if !shapes_here {
@@ -605,6 +661,7 @@ impl Parser {
                 fill: flag(&t, "fill", k)?,
                 padding: self.choice(&t, k, "padding", gap)?.unwrap_or(0.0),
                 width: length(&t, "width", k)?,
+                grow: flag(&t, "grow", k)?,
                 tone: self.choice(&t, k, "theme", tone)?,
             },
             "layers" => Node::Layers {
@@ -642,16 +699,17 @@ impl Parser {
                         .choice(&t, k, "size", text_size)?
                         .unwrap_or(font_size::MD),
                 },
-                bold: self
+                weight: self
                     .choice(&t, k, "weight", |w| match w {
-                        "normal" => Some(false),
-                        "bold" => Some(true),
+                        "normal" => Some(FontWeight::NORMAL),
+                        "medium" => Some(FontWeight::MEDIUM),
+                        "bold" => Some(FontWeight::BOLD),
                         _ => None,
                     })?
-                    .unwrap_or(false),
+                    .unwrap_or(FontWeight::NORMAL),
                 // ページではテーマの役割だけを使い、背景の黒い文字盤と手首の画面では、図形と同じ色も使える。
                 color: match self.surface {
-                    Surface::Page => {
+                    Surface::Page | Surface::Hud => {
                         let role = self.choice(&t, k, "color", Color::parse)?;
                         role.map(|c| Ink::one(Base::Role(c)))
                     }
@@ -662,11 +720,17 @@ impl Parser {
                 line_height: number(&t, "line_height", k)?.map(|n| n.clamp(0.5, 4.0) as f32),
             },
             _ if SHAPES.contains(&k) => Node::Shape(self.shape(&t, k)?),
+            "spinner" => Node::Spinner {
+                size: length(&t, "size", k)?.unwrap_or(font_size::LG),
+            },
             "icon" => Node::Icon {
                 icon: icon(&self.string(&t, "name", k)?.unwrap_or_default())?,
-                size: self
-                    .choice(&t, k, "size", text_size)?
-                    .unwrap_or(font_size::LG),
+                size: match raw(&t, "size", k)? {
+                    Value::Integer(_) | Value::Number(_) => length(&t, "size", k)?.unwrap_or(0.0),
+                    _ => self
+                        .choice(&t, k, "size", text_size)?
+                        .unwrap_or(font_size::LG),
+                },
                 color: self
                     .choice(&t, k, "color", Color::parse)?
                     .unwrap_or(Color::NeutralText),
@@ -1134,6 +1198,7 @@ fn build(
             fill,
             padding,
             width,
+            grow,
             tone,
         } => {
             let theme = &toned(theme, tone);
@@ -1146,6 +1211,7 @@ fn build(
                 .p(px(padding))
                 .when(fill, |d| d.size_full())
                 .when_some(width, |d, w| d.w(px(w)))
+                .when(grow, |d| d.flex_1().min_w_0())
                 .when_some(align, |d, a| match a {
                     Align::Start | Align::Between => d.items_start(),
                     Align::Center => d.items_center(),
@@ -1193,30 +1259,24 @@ fn build(
             id,
             text,
             size,
-            bold,
+            weight,
             color,
             opacity,
             line_height,
             truncate,
             max_width,
-        } => {
-            let weight = if bold {
-                FontWeight::BOLD
-            } else {
-                FontWeight::NORMAL
-            };
-            div()
-                .text_size(px(size))
-                .font_weight(weight)
-                .text_color(rgba(fade(color.of(theme), opacity)))
-                .when_some(line_height, |d, h| d.line_height(px(size * h)))
-                .when(truncate, |d| d.min_w_0().truncate())
-                .when_some(max_width, |d, w| d.max_w(px(w)))
-                .when_some(id, |d, id| d.debug_selector(move || id))
-                .child(text)
-                .into_any_element()
-        }
+        } => div()
+            .text_size(px(size))
+            .font_weight(weight)
+            .text_color(rgba(fade(color.of(theme), opacity)))
+            .when_some(line_height, |d, h| d.line_height(px(size * h)))
+            .when(truncate, |d| d.min_w_0().truncate())
+            .when_some(max_width, |d, w| d.max_w(px(w)))
+            .when_some(id, |d, id| d.debug_selector(move || id))
+            .child(text)
+            .into_any_element(),
         Node::Shape(drawing) => canvas(vec![drawing], theme),
+        Node::Spinner { size } => components::spinner(theme, size).into_any_element(),
         Node::Icon { icon, size, color } => design::icon(icon)
             .size(px(size))
             .color(rgba(color.of(theme)))

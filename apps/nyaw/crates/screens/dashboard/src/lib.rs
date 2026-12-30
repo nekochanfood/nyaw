@@ -38,7 +38,6 @@ mod media_apps;
 mod menu;
 mod mirror;
 mod parts;
-mod qr;
 mod quick_settings;
 mod screen;
 mod tutorial;
@@ -53,11 +52,12 @@ use media_apps::*;
 pub use menu::*;
 use mirror::*;
 use parts::*;
-pub use qr::hud_spot;
 use screen::*;
 use tutorial::*;
 pub use tutorial::{COACH_M, COACH_PX, Spot as CoachSpot, coach_pose};
 
+#[cfg(test)]
+mod qr_reader_tests;
 #[cfg(test)]
 mod test_util;
 
@@ -192,6 +192,37 @@ pub fn hide(dashboard: PanelId, cx: &mut App) {
     );
 }
 
+/// ダッシュボード `panel` を閉じているか（隠しているか）。コンパクトでは、コンポーズモードを終えているか。
+fn closed(panel: PanelId, cx: &App) -> bool {
+    if compact(cx) {
+        return !ui::compose_mode(cx);
+    }
+    (cx.try_global::<PanelControl>())
+        .and_then(|c| c.panels.get(&panel))
+        .is_some_and(|p| p.status.hidden)
+}
+
+/// プラグインが使う、ダッシュボードの状態と操作（`nyaw.dashboard`）。
+struct Desk(PanelId);
+
+impl plugins::DashboardHost for Desk {
+    fn is_open(&self, cx: &App) -> bool {
+        !closed(self.0, cx)
+    }
+
+    /// コンパクトでは、バーを隠す代わりにコンポーズモードを終える（両手を空けるため）。
+    fn hide(&self, cx: &mut App) {
+        hide(self.0, cx);
+        if compact(cx) {
+            compose::end_compose(cx);
+        }
+    }
+
+    fn panel(&self) -> PanelId {
+        self.0
+    }
+}
+
 /// 非表示のダッシュボードを現在の正面に同じ状態で再表示する。ドッキング中のミラーリングがあれば、そのウィンドウを OS 上で前面化する。
 pub fn show(dashboard: PanelId, cx: &mut App) {
     if let Some(docked) = ui::docked(cx) {
@@ -270,8 +301,6 @@ pub struct Dashboard {
     /// 応えた、案内の要求の回数（[`ui::tour::Tour::asked`]）と、要求されたとき隠れていたか（表示してから始める）。
     tour_asked: u32,
     tour_waiting: bool,
-    /// QR コードリーダー（`qr.rs`）。
-    qr: qr::Reader,
 }
 
 /// ダッシュボードから開く画面のうち、ダッシュボード自身のもの（クイック設定・ランチャー）。

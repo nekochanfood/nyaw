@@ -44,6 +44,7 @@ nyaw.ui.row(props: StackProps) -> Element
 | `fill` | `boolean?` | `false` | 展開以填滿父元件的寬度與高度。 |
 | `padding` | `Gap?` | `"none"` | 內部留白。 |
 | `width` | `number?` | 無 | 明確指定寬度（0–4096 px）。 |
+| `grow` | `boolean?` | `false` | 在 `ui.row` 中填滿剩餘寬度。 |
 | `theme` | `Tone?` | 繼承 | 覆寫後代元件的主題色彩（`"light"` 或 `"dark"`）。 |
 
 ```luau
@@ -162,6 +163,10 @@ type IconName =
 	| "x"
 ```
 </Details>
+
+### `ui.spinner(props)`
+
+表示正在處理的旋轉圓環。以 `size`（像素，預設 24）指定大小。
 
 ### `ui.image(src, props?)` [#ui-image]
 

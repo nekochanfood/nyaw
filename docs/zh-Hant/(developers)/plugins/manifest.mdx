@@ -22,7 +22,7 @@ permissions = ["media"]
 | `name` | `string` | 必填 | 在設定與確認對話框中顯示的名稱。 |
 | `version` | `string` | 必填 | 在設定中顯示的版本字串。 |
 | `api` | `integer` | 必填 | 目標外掛程式 API 版本。目前僅支援 `1`。 |
-| `permissions` | `string[]` | 選填 | 媒體存取請使用 `["media"]`。預設值為 `[]`。 |
+| `permissions` | `string[]` | 選填 | 使用的權限。媒體為 `"media"`，畫面影像為 `"capture"`。預設值為 `[]`。 |
 | `connect` | `string[]` | 選填 | 允許的 HTTP 與 WebSocket 來源（`origin`）。 |
 | `[oscquery]` | `table` | 選填 | OSC 接收與允許的目的地。 |
 
@@ -44,13 +44,14 @@ nyaw 使用 `id` 識別外掛程式，並記錄使用者核准了哪些權限。
 
 ## 權限
 
-在 `permissions` 中宣告媒體存取權限，並透過 `connect` 或 `[oscquery]` 宣告網路存取權限。`permissions` 中未知的權限名稱會導致驗證失敗。
+在 `permissions` 中宣告媒體與畫面的存取權限，並透過 `connect` 或 `[oscquery]` 宣告網路存取權限。`permissions` 中未知的權限名稱會導致驗證失敗。
 
-### 媒體權限
+### 媒體與畫面權限
 
 | 權限 | 可使用的 API |
 | --- | --- |
 | `media` | [`nyaw.media`](/zh-Hant/docs/plugins/api/media)，以及 [`ui.image`](/zh-Hant/docs/plugins/api/ui#ui-image) 和 [`ui.button`](/zh-Hant/docs/plugins/api/ui#ui-button) 中的 `media:*` 影像來源 |
+| `capture` | [`nyaw.frame`](/zh-Hant/docs/plugins/api/frame)，接收使用者以雙手框選區域的畫面 |
 
 ### 網路權限 [#network]
 

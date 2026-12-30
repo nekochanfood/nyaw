@@ -199,6 +199,7 @@ impl Clip {
                 Self::from_wav(std::io::BufReader::new(file))
             }
             Sound::Wav(bytes) => Self::from_wav(std::io::Cursor::new(bytes)),
+            Sound::Shared(bytes) => Self::from_wav(std::io::Cursor::new(bytes)),
         }
     }
 
@@ -249,6 +250,8 @@ pub enum Sound {
     File(PathBuf),
     /// 実行ファイルに埋め込まれた WAV データ。
     Wav(&'static [u8]),
+    /// 実行中に読み込んだ WAV データ。
+    Shared(Arc<[u8]>),
 }
 
 /// 音源。トラッキング空間（メートル単位・前方 -Z）に配置する。

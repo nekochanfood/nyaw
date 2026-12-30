@@ -99,3 +99,15 @@ print(...any) -> ()
 ```luau
 print("count updated:", count)
 ```
+
+### `nyaw.clipboard.copy(text, callback)`
+
+`text`（64 KiB 以内）をクリップボードにコピーし、終わると、成功したかを `callback` に渡します（省略可）。利用者がボタンなどを押したときのハンドラーの中でだけ呼び出せます。
+
+### `nyaw.open_url(url)`
+
+`http` または `https` の URL を、確認ダイアログを表示してからブラウザで開きます。利用者がボタンなどを押したときのハンドラーの中でだけ呼び出せます。
+
+### `nyaw.sound.play(file)`
+
+プラグインのフォルダーにある `.wav` ファイル（4 MiB 以内）を1回再生します。[HUD](/ja/docs/plugins/api/hud) を表示していれば、その位置から聞こえます。

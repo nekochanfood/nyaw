@@ -1,0 +1,95 @@
+---
+title: nyaw.hud
+description: Show a slim panel that follows your view from a button on the dashboard bar.
+icon: Layout
+---
+
+`nyaw.hud` shows a slim panel (HUD) low in your view that loosely follows your head. Each plugin can show one HUD at a time. Use it for a short hint or result without opening a page.
+
+## Functions
+
+| Function | Signature | Description |
+| --- | --- | --- |
+| `nyaw.hud.open` | `(render: () -> HudContent) -> ()` | Shows the HUD, replacing one that is already shown. `render` is called for every draw. |
+| `nyaw.hud.close` | `() -> ()` | Closes the HUD. |
+| `nyaw.bar.button` | `(spec) -> ()` | Registers one dashboard bar button that calls `on_press` instead of opening a page. Only while `init.luau` runs. |
+| `nyaw.dashboard.hide` | `() -> ()` | Hides the dashboard. In the compact style, leaves compose mode. |
+| `nyaw.dashboard.is_open` | `() -> boolean` | Returns whether the dashboard is open. |
+| `nyaw.dashboard.on_change` | `(callback: ((open: boolean) -> ())?) -> ()` | Registers one function to call when the dashboard opens or closes. Pass `nil` to remove it. |
+
+You can call `nyaw.hud.open` and `nyaw.dashboard.hide` only in a handler for something the user pressed. Calling them from a timer or network callback raises a runtime error.
+
+## `HudContent`
+
+```luau
+type HudContent = {
+	key: string,
+	width: number?,
+	pointable: boolean?,
+	fade: boolean?,
+	[number]: Element,
+}
+```
+
+| Field | Default | Description |
+| --- | --- | --- |
+| Array part | Required | Contents of 1 to 3 rounded surfaces, from top to bottom. Use [`nyaw.ui`](/en/docs/plugins/api/ui) elements except `ui.input`. |
+| `key` | `""` | Kind of content. When it changes, the old content fades out and the surface resizes to the new content. |
+| `width` | Content width | Width of the surfaces in pixels, limited to the panel. Required for two or more surfaces. |
+| `pointable` | `false` | Set to `true` when the HUD has controls. It then ignores small head movements, which makes it easier to point at. |
+| `fade` | `true` | Set to `false` to show the new content without waiting for the old content to fade out. |
+
+## `nyaw.bar.button(spec)`
+
+| Field | Type | Required | Description |
+| --- | --- | --- | --- |
+| `title`, `title_key` | `string?` | One of them | Title shown in the tooltip, or its key in `locales/<language>.toml`. |
+| `icon` | `IconName?` | — | Icon of the button. |
+| `last` | `boolean?` | — | Places the button after the launcher. |
+| `on_press` | `() -> ()` | Required | Function to call on a press. |
+
+The button appears when the plugin calls [`nyaw.bar.visible(true)`](https://github.com/nekochanfood/nyaw/blob/main/apps/nyaw/plugins/nyaw.d.luau) or the user pins the plugin to the bar.
+
+## Example
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local copied = false
+
+local function render(): HudContent
+	return {
+		key = if copied then "copied" else "ready",
+		width = 420,
+		pointable = true,
+		ui.row({
+			fill = true,
+			gap = "sm",
+			padding = "sm",
+			ui.row({ grow = true, padding = "sm", ui.text(if copied then "Copied" else "Hello", { truncate = true }) }),
+			ui.button({
+				id = "copy",
+				icon = "copy",
+				tooltip = "Copy",
+				on_press = function()
+					nyaw.clipboard.copy("Hello", function(ok)
+						copied = ok
+					end)
+				end,
+			}),
+			ui.button({ id = "close", icon = "x", tooltip = "Close", on_press = nyaw.hud.close }),
+		}),
+	}
+end
+
+nyaw.bar.button({
+	title = "Hello",
+	icon = "info",
+	on_press = function()
+		copied = false
+		nyaw.dashboard.hide()
+		nyaw.hud.open(render)
+	end,
+})
+nyaw.bar.visible(true)
+```

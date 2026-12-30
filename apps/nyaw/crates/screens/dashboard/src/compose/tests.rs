@@ -1,18 +1,6 @@
 use super::*;
 use crate::test_util::{self, *};
 
-/// スタイルを `style` にする。
-fn set_style(cx: &mut VisualTestContext, style: preferences::DashboardStyle) {
-    cx.update(|_, cx| {
-        cx.default_global::<preferences::State>()
-            .current
-            .dashboard_style = style;
-        // 設定を変えたときと同じく、状態の書き戻しで見直させる。
-        cx.default_global::<PanelControl>();
-    });
-    cx.run_until_parked();
-}
-
 /// コンパクトでは、画面をドッキングせずに独立して開き、もう一度押すと閉じる。
 #[gpui::test]
 fn compact_opens_screens_on_their_own_and_closes_them_again(cx: &mut TestAppContext) {
@@ -91,17 +79,4 @@ fn compact_reveal_reopens_a_hidden_screen(cx: &mut TestAppContext) {
     open_spawned(cx, 3);
     let open = cx.update(|_, cx| bar.read(cx).page_panel(Page::QuickSettings, cx));
     assert_eq!(open, Some(3));
-}
-
-/// コンパクトで QR コードを読み始めると、コンポーズモードを終えるよう要求する（イマーシブでバーを隠す操作に当たる）。
-#[gpui::test]
-fn compact_qr_asks_to_end_compose_mode(cx: &mut TestAppContext) {
-    let (bar, cx) = cx.add_window_view(|_, cx| Dashboard::new(1, summon, summon, cx));
-    set_style(cx, preferences::DashboardStyle::Compact);
-    let ends = |cx: &mut VisualTestContext| {
-        cx.update(|_, cx| cx.try_global::<ComposeEnds>().map_or(0, |e| e.0))
-    };
-    let before = ends(cx);
-    bar.update(cx, |d, cx| d.start_qr(cx));
-    assert_eq!(ends(cx), before + 1);
 }

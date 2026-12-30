@@ -1,0 +1,89 @@
+---
+title: nyaw.frame
+description: 说明如何截取用户双手框选的区域并在插件中处理。
+icon: SquaresFour
+---
+
+<Callout type="info" title="所需权限：capture">
+  请在 `plugin.toml` 中指定 `permissions = ["capture"]`。未指定时，`nyaw.frame` 为 `nil`。
+</Callout>
+
+使用 `nyaw.frame` 可以获取用户同时按住双手握持键框选的区域的画面。边框的外观、声音和振动由 nyaw 处理。
+
+## 函数列表
+
+| 函数 | 签名 | 说明 |
+| --- | --- | --- |
+| `nyaw.frame.start` | `(handlers) -> ()` | 允许用户框选。用户松开后，传递一张图像并结束。 |
+| `nyaw.frame.stop` | `() -> ()` | 停止框选。 |
+| `nyaw.frame.available` | `() -> boolean` | 返回当前 VR 运行时是否支持截取画面。 |
+| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | 注册支持情况变化时调用的函数（仅一个，传入 `nil` 可取消）。 |
+
+传递给 `nyaw.frame.start` 的处理函数如下。
+
+| 字段 | 类型 | 必需 | 说明 |
+| --- | --- | --- | --- |
+| `on_release` | `(() -> ())?` | — | 用户松开边框、开始截取时调用。 |
+| `on_image` | `(captured: { image: FrameImage?, error: string? }) -> ()` | 必需 | 截取结束时调用。成功时 `image` 为图像，失败时 `error` 为原因。 |
+
+## 行为与限制
+
+- **开始时机**：只能在用户按下按钮等操作的处理函数中调用 `start`。仅在显示 [HUD](/zh-Hans/docs/plugins/api/hud) 期间可以框选，关闭 HUD 后即结束。
+- **同时使用**：同一时间只有一个插件可以使用。其他插件开始框选后，先前的框选会结束。
+- **读取图像**：只能从 `FrameImage` 直接读取 `width` 和 `height`。将其作为 [`nyaw.worker.run`](/zh-Hans/docs/plugins/api/worker) 的 `input` 传递后，其他线程会收到 `{ width, height, pixels }`。`pixels` 是每像素 4 字节（RGBA）的 `buffer`。
+- **图像范围**：边框外会填充为白色。长边超过 2048 px 的图像会被缩小。
+
+## 示例
+
+```toml title="plugin.toml"
+id = "io.github.example.brightness"
+name = "Brightness"
+version = "1.0.0"
+api = 1
+permissions = ["capture"]
+```
+
+```luau title="average.luau"
+--!strict
+return function(image: { width: number, height: number, pixels: buffer }): number
+	local sum, count = 0, image.width * image.height
+	for i = 0, count - 1 do
+		sum += buffer.readu8(image.pixels, i * 4 + 1)
+	end
+	return sum / count
+end
+```
+
+```luau title="init.luau"
+--!strict
+local ui = nyaw.ui
+local message = "Frame an area with both grips"
+
+nyaw.bar.button({
+	title = "Brightness",
+	icon = "camera",
+	on_press = function()
+		message = "Frame an area with both grips"
+		nyaw.dashboard.hide()
+		nyaw.hud.open(function(): HudContent
+			return { key = message, ui.row({ fill = true, padding = "lg", ui.text(message) }) }
+		end)
+		nyaw.frame.start({
+			on_image = function(captured)
+				if not captured.image then
+					message = captured.error or "Failed"
+					return
+				end
+				nyaw.worker.run("average.luau", captured.image, function(result)
+					message = `Average: {result.value or result.error}`
+				end)
+			end,
+		})
+	end,
+})
+
+nyaw.bar.visible(false)
+nyaw.frame.on_available(function(available)
+	nyaw.bar.visible(available)
+end)
+```

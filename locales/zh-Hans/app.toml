@@ -40,7 +40,6 @@ lightness = "明度"
 custom = "自定义颜色"
 
 [dashboard]
-qr = "扫描二维码"
 plugins = "插件"
 running_on_desktop = "已在桌面打开"
 update = "有可用更新"
@@ -176,6 +175,7 @@ enable_body = "启用后，插件代码将在 nyaw 内运行。仅启用作者�
 permissions = "权限：{list}"
 no_permissions = "不使用特殊权限。"
 permission_media = "读取正在播放的内容、控制播放，并打开正在播放的应用窗口"
+permission_capture = "每次松开双手框选的区域时，接收该区域画面的一张截图"
 permission_connect = "连接到 {origin}"
 permission_oscquery = "在网络上开放 OSCQuery 服务器，并接收可访问此电脑的其他设备发来的 OSC"
 permission_osc_send = "向 {service} 发送 OSC"
@@ -194,19 +194,6 @@ refused_body = "部分应用仍处于打开状态。强制退出后，这些应�
 open = "打开"
 closing = "正在关闭…"
 force = "强制退出"
-
-[qr]
-retry = "重试"
-previous = "上一个二维码"
-next = "下一个二维码"
-guide = "同时按住两侧握持键框住二维码，松开后读取"
-close = "关闭"
-copy = "复制"
-copied = "已复制"
-open = "在浏览器中打开"
-not_found = "未找到二维码"
-unreadable = "无法读取二维码"
-debug = "显示裁剪后的图像（调试）"
 
 [focus]
 on = "已开启专注模式"

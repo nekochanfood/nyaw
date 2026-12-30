@@ -44,6 +44,7 @@ nyaw.ui.row(props: StackProps) -> Element
 | `fill` | `boolean?` | `false` | 扩展以填满父元素的宽度和高度 |
 | `padding` | `Gap?` | `"none"` | 内边距 |
 | `width` | `number?` | 无 | 显式宽度（0–4096 px） |
+| `grow` | `boolean?` | `false` | 在 `ui.row` 中填满剩余宽度 |
 | `theme` | `Tone?` | 继承 | 覆盖后代元素的界面主题颜色（`"light"` 或 `"dark"`） |
 
 ```luau
@@ -162,6 +163,10 @@ type IconName =
 	| "x"
 ```
 </Details>
+
+### `ui.spinner(props)`
+
+表示正在处理的旋转圆环。用 `size`（像素，默认 24）指定大小。
 
 ### `ui.image(src, props?)` [#ui-image]
 

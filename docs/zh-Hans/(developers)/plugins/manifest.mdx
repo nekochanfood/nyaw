@@ -22,7 +22,7 @@ permissions = ["media"]
 | `name` | `string` | 必填 | 在设置和确认对话框中显示的名称。 |
 | `version` | `string` | 必填 | 在设置中显示的版本字符串。 |
 | `api` | `integer` | 必填 | 目标插件 API 版本。目前仅支持 `1`。 |
-| `permissions` | `string[]` | 可选 | 访问媒体时使用 `["media"]`。默认为 `[]`。 |
+| `permissions` | `string[]` | 可选 | 使用的权限。媒体为 `"media"`，画面图像为 `"capture"`。默认为 `[]`。 |
 | `connect` | `string[]` | 可选 | 允许的 HTTP 和 WebSocket 来源（origin）。 |
 | `[oscquery]` | `table` | 可选 | OSC 接收和允许的目的地。 |
 
@@ -44,13 +44,14 @@ nyaw 使用 `id` 标识插件并记录用户批准的权限。ID 必须满足以
 
 ## 权限
 
-在 `permissions` 中声明媒体访问权限，通过 `connect` 或 `[oscquery]` 声明网络访问权限。`permissions` 中未知的名称会导致验证失败。
+在 `permissions` 中声明媒体和画面的访问权限，通过 `connect` 或 `[oscquery]` 声明网络访问权限。`permissions` 中未知的名称会导致验证失败。
 
-### 媒体权限
+### 媒体和画面权限
 
 | 权限 | 解锁的 API |
 | --- | --- |
 | `media` | [`nyaw.media`](/zh-Hans/docs/plugins/api/media)，以及 [`ui.image`](/zh-Hans/docs/plugins/api/ui#ui-image) 和 [`ui.button`](/zh-Hans/docs/plugins/api/ui#ui-button) 中的 `media:*` 图像源 |
+| `capture` | [`nyaw.frame`](/zh-Hans/docs/plugins/api/frame)，接收用户双手框选区域的画面 |
 
 ### 网络权限 [#network]
 
