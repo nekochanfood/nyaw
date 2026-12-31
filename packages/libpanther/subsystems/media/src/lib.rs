@@ -179,9 +179,70 @@ trait Backend {
     fn command(&mut self, command: Command);
 }
 
+/// シークが再生位置の報告に反映されるのを待つ時間の上限。Windows では、プレイヤーが位置を報告する間隔は約5秒が目安とされる。
+const SEEK_WAIT: Duration = Duration::from_secs(6);
+/// 報告された位置が、シークの前の再生を続けた位置と同じとみなすずれ。
+const SEEK_LEEWAY: Duration = Duration::from_secs(1);
+
+/// 最新の再生中のメディア。シークは、プレイヤーの報告を待たずに反映する。
+#[derive(Default)]
+struct Latest {
+    now: Option<Arc<NowPlaying>>,
+    seek: Option<Seek>,
+}
+
+/// 送ったが、まだ報告に反映されていないシーク。
+struct Seek {
+    sent: Instant,
+    /// 送る前に見せていたもの（続けて送ったら、前の行き先も含む）。報告がこれらの続きなら、まだ反映されていない。
+    before: Vec<Arc<NowPlaying>>,
+    after: Arc<NowPlaying>,
+}
+
+impl Latest {
+    /// 位置 `to` へのシークを送った。反映されたものとして見せる。
+    fn seek(&mut self, session: &Session, to: Duration) {
+        let Some(now) = self.now.clone().filter(|m| m.session == *session) else {
+            return;
+        };
+        let mut moved = (*now).clone();
+        moved.position = moved.duration.map_or(to, |d| to.min(d));
+        moved.at = Instant::now();
+        let after = Arc::new(moved);
+        let mut before = self.seek.take().map_or_else(Vec::new, |s| s.before);
+        before.push(now);
+        self.seek = Some(Seek {
+            sent: Instant::now(),
+            before,
+            after: after.clone(),
+        });
+        self.now = Some(after);
+    }
+
+    /// 報告された状態にする。シークがまだ反映されていなければ、位置だけは送ったものの続きにする。
+    fn report(&mut self, mut now: Option<NowPlaying>) {
+        if let (Some(seek), Some(m)) = (&self.seek, &mut now) {
+            let same_song = m.session == seek.after.session
+                && (&m.title, &m.artist, &m.album)
+                    == (&seek.after.title, &seek.after.artist, &seek.after.album);
+            let pending = same_song
+                && seek.sent.elapsed() < SEEK_WAIT
+                && (seek.before.iter())
+                    .any(|b| m.position_now().abs_diff(b.position_now()) <= SEEK_LEEWAY);
+            if pending {
+                m.position = seek.after.position_now();
+                m.at = Instant::now();
+            } else {
+                self.seek = None;
+            }
+        }
+        self.now = now.map(Arc::new);
+    }
+}
+
 /// 再生中のメディアを監視するワーカー。ドロップすると停止する。
 pub struct Media {
-    latest: Arc<Mutex<Option<Arc<NowPlaying>>>>,
+    latest: Arc<Mutex<Latest>>,
     commands: Sender<(Session, Command)>,
     stop: Arc<AtomicBool>,
 }
@@ -194,7 +255,7 @@ impl Media {
 
     /// `backend` が返す問い合わせ先を監視するワーカーを起こす（問い合わせ先はワーカーのスレッドで作る）。
     fn spawn(backend: impl FnOnce() -> Option<Box<dyn Backend>> + Send + 'static) -> Self {
-        let latest = Arc::new(Mutex::new(None));
+        let latest = Arc::new(Mutex::new(Latest::default()));
         let stop = Arc::new(AtomicBool::new(false));
         let (commands, rx) = mpsc::channel::<(Session, Command)>();
         let (out, stopping) = (latest.clone(), stop.clone());
@@ -235,8 +296,8 @@ impl Media {
                 }
                 let now = last
                     .clone()
-                    .map(|raw| Arc::new(cache.resolve(raw, backend.as_mut())));
-                *out.lock().unwrap() = now;
+                    .map(|raw| cache.resolve(raw, backend.as_mut()));
+                out.lock().unwrap().report(now);
                 // 操作が来たらすぐ再読み込みして、押した結果をすぐ見せる。
                 match rx.recv_timeout(POLL) {
                     Ok(command) => pending.push(command),
@@ -259,7 +320,10 @@ impl Media {
     pub fn fixed(now: Option<NowPlaying>) -> (Self, mpsc::Receiver<(Session, Command)>) {
         let (commands, received) = mpsc::channel();
         let media = Self {
-            latest: Arc::new(Mutex::new(now.map(Arc::new))),
+            latest: Arc::new(Mutex::new(Latest {
+                now: now.map(Arc::new),
+                seek: None,
+            })),
             commands,
             stop: Arc::new(AtomicBool::new(false)),
         };
@@ -268,12 +332,15 @@ impl Media {
 
     /// 最後に読んだ再生中のメディア。何も再生していなければ `None`。
     pub fn now(&self) -> Option<Arc<NowPlaying>> {
-        self.latest.try_lock().ok()?.clone()
+        self.latest.try_lock().ok()?.now.clone()
     }
 
     /// 操作をワーカーへ送る（待たない）。`session` は操作を決めたときの [`NowPlaying::session`] で、ワーカーが今選んで
     /// いるセッションと違えば、操作は捨てる。
     pub fn send(&self, session: Session, command: Command) {
+        if let Command::Seek(to) = command {
+            self.latest.lock().unwrap().seek(&session, to);
+        }
         let _ = self.commands.send((session, command));
     }
 }
@@ -601,6 +668,53 @@ mod tests {
         feed.send(other.clone()).unwrap();
         feed.send(other).unwrap();
         assert_eq!(received.recv_timeout(wait), Ok(Command::Previous));
+    }
+
+    /// シークは、送った時点で反映されたものとして見せ、そこから進める。プレイヤーの報告に反映されたら、報告に従う。
+    #[test]
+    fn seeks_show_before_the_player_reports_them() {
+        let song = |title: &str, position: u64| {
+            let mut fake = Fake {
+                raw: raw(title),
+                art_reads: 0,
+                app_reads: 0,
+            };
+            let mut raw = raw(title);
+            raw.position = Duration::from_secs(position);
+            Some(Cache::default().resolve(raw, &mut fake))
+        };
+        let at = |latest: &Latest| latest.now.as_ref().unwrap().position_now().as_secs();
+        let session = ("Spotify.exe".to_owned(), 0);
+        let seek = |latest: &mut Latest, to| latest.seek(&session, Duration::from_secs(to));
+        let mut latest = Latest::default();
+        seek(&mut latest, 90);
+        assert!(latest.now.is_none(), "再生中のものが無い");
+        latest.report(song("A", 30));
+        latest.seek(&("Chrome".to_owned(), 0), Duration::from_secs(90));
+        assert_eq!(at(&latest), 30, "ほかのセッションへのシーク");
+        seek(&mut latest, 90);
+        assert_eq!(at(&latest), 90);
+        latest.report(song("A", 30));
+        assert_eq!(at(&latest), 90, "まだ反映されていない");
+        // 続けて送ったら、前のシークの反映では戻さない。
+        seek(&mut latest, 150);
+        latest.report(song("A", 90));
+        assert_eq!(at(&latest), 150);
+        latest.report(song("A", 152));
+        assert_eq!(at(&latest), 152, "反映された");
+        latest.report(song("A", 30));
+        assert_eq!(at(&latest), 30, "反映された後は、報告に従う");
+        // 曲が替わったときと、プレイヤーが応じないまま時間が過ぎたときは、報告に従う。
+        seek(&mut latest, 90);
+        latest.report(song("B", 30));
+        assert_eq!(at(&latest), 30);
+        seek(&mut latest, 90);
+        latest.seek.as_mut().unwrap().sent -= SEEK_WAIT;
+        latest.report(song("B", 30));
+        assert_eq!(at(&latest), 30);
+        // 曲の長さを超えない。
+        seek(&mut latest, 999);
+        assert_eq!(at(&latest), 200);
     }
 
     #[test]
