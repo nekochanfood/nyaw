@@ -32,9 +32,19 @@ Constants（生の値） → Utilities（セマンティック定義） → Comp
 
 ### 言語ごとの優先フォント
 
-`locales/languages.json` の各要素に任意の `"font": "<ファミリー名>"` を書くと、その言語の表示中は `Language::font_family()` を通じて `ui::sync_panel` から `font::set_locale_font` に渡され、本文や等幅・セリフのフォールバックで Gen Interface JP（`FAMILY`）より先に使われる。言語コードによる条件分岐はコードに書かず、このメタデータで切り替える（指定がない言語では従来どおり `FAMILY`）。書体ファイルは `install` でテキストシステムへ登録する必要がある。
+`locales/languages.json` の各要素に任意の `"fonts": ["<ファミリー名>", …]`（優先する順）を書くと、その言語の表示中は `Language::font_families()` を通じて `ui::sync_panel` から `font::set_locale_fonts` に渡され、本文や等幅・セリフのフォールバックで Gen Interface JP（`FAMILY`）より先に使われる。言語コードによる条件分岐はコードに書かず、このメタデータで切り替える（指定がない言語では従来どおり `FAMILY`）。書体ファイルは `install` でテキストシステムへ登録する必要がある。
 
-現在 `zh-Hans` に `Noto Sans SC`（`SC_FAMILY`）、`zh-Hant` に `Noto Sans TC`（`TC_FAMILY`）を指定している（可変フォント、`fonts/` に OFL ライセンスとともに配置）。Gen Interface JP には簡体字専用のグリフがなく共通漢字も日本語字形になるため、単にフォールバック末尾へ足すのではなく言語の本文フォントとして優先する。欧文と数字も指定時はそのフォントの字形で表示される。
+現在の指定は次のとおりで、日本語以外の言語の欧文と数字は Inter で表示する（いずれも可変フォント。`fonts/` に OFL ライセンスとともに配置）。
+
+| 言語 | `fonts` |
+| --- | --- |
+| `en` | `Inter`（`INTER_FAMILY`） |
+| `zh-Hans` | `Inter Latin`（`INTER_LATIN_FAMILY`）、`Noto Sans SC`（`SC_FAMILY`） |
+| `zh-Hant` | `Inter Latin`、`Noto Sans TC`（`TC_FAMILY`） |
+
+`Inter Latin` は、Noto Sans SC / TC が全角で描く文字（`“”`、`…`、`→` など）と `—` を Inter から除いたフォントである。Inter をそのまま中国語のフォントより先に置くと、全角で表示するはずの約物まで Inter の幅の狭い字形になる。Inter か Noto Sans SC / TC を更新したら、`fonts/inter_latin.py` で作り直す。
+
+Gen Interface JP には簡体字専用のグリフがなく共通漢字も日本語字形になるため、Noto Sans SC / TC は `FAMILY` より先に置く。
 
 ### プラグインの書体
 

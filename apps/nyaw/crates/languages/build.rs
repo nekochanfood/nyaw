@@ -4,6 +4,14 @@
 
 use std::{env, fmt::Write, fs, path::Path};
 
+/// 任意の項目の、文字列の一覧（項目がなければ空）。
+fn strings(value: &serde_json::Value) -> Vec<&str> {
+    let items = value.as_array().into_iter().flatten();
+    items
+        .map(|item| item.as_str().expect("一覧の要素は文字列"))
+        .collect()
+}
+
 fn main() {
     // env! ではビルドスクリプトのコンパイル時のパスが焼き込まれ、target を共有する別の worktree の残存パスを参照してしまう
     let source = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap())
@@ -23,18 +31,8 @@ fn main() {
         let code = language["code"].as_str().expect("code がない");
         let name = language["name"].as_str().expect("name がない");
         writeln!(entries, "    ({code:?}, {name:?}),").unwrap();
-        let mut row = String::from("    &[");
-        if let Some(items) = language["aliases"].as_array() {
-            for alias in items {
-                write!(row, "{:?}, ", alias.as_str().expect("alias は文字列")).unwrap();
-            }
-        }
-        row.push_str("],\n");
-        aliases.push_str(&row);
-        match language["font"].as_str() {
-            Some(font) => writeln!(fonts, "    Some({font:?}),").unwrap(),
-            None => writeln!(fonts, "    None,").unwrap(),
-        }
+        writeln!(aliases, "    &{:?},", strings(&language["aliases"])).unwrap();
+        writeln!(fonts, "    &{:?},", strings(&language["fonts"])).unwrap();
         let ident = code.replace('-', "_").to_uppercase();
         writeln!(consts, "    pub const {ident}: Language = Language({i});").unwrap();
         if code == origin {
@@ -45,7 +43,7 @@ fn main() {
     let out = format!(
         "const ENTRIES: [(&str, &str); {len}] = [\n{entries}];\n\
          const ALIASES: [&[&str]; {len}] = [\n{aliases}];\n\
-         const FONTS: [Option<&str>; {len}] = [\n{fonts}];\n\
+         const FONTS: [&[&str]; {len}] = [\n{fonts}];\n\
          impl Language {{\n{consts}    /// 翻訳の元になる言語。\n    pub const SOURCE: Language = Language({source_index});\n}}\n"
     );
     fs::write(

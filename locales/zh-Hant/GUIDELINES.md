@@ -129,8 +129,8 @@
 
 ### nyaw 應用程式
 
-- 繁體中文介面使用隨應用程式打包的 **Noto Sans TC**（可變 TTF，OFL）。字型檔放在 `apps/nyaw/crates/design/fonts/`，並保留對應的 SIL OFL 授權檔（`LICENSE-noto-sans-tc`）。檔案使用 TrueType `glyf` 輪廓格式（不用僅含 CFF 輪廓的 `.otf`，授權圖工具依賴 `glyf`）。
-- `locales/languages.json` 中本語言的 `"font": "Noto Sans TC"`（`TC_FAMILY`）讓 `zh-Hant` 的漢字優先使用 Noto Sans TC，程式碼不為具體語言寫條件分支。Gen Interface JP 的共有漢字採日文字形，若只把 Noto Sans TC 放在普通後備末尾，同一個詞會混用日文字形與繁體字形。新增其他需要專用字型的語言時，同樣透過 `languages.json` 的 `font` 欄位宣告並打包對應字型。
+- 繁體中文介面的漢字使用隨應用程式打包的 **Noto Sans TC**，拉丁字母和數字使用 **Inter**（皆為可變 TTF，OFL）。字型檔放在 `apps/nyaw/crates/design/fonts/`，並保留對應的 SIL OFL 授權檔（`LICENSE-noto-sans-tc`、`LICENSE-inter`）。檔案使用 TrueType `glyf` 輪廓格式（不用僅含 CFF 輪廓的 `.otf`，授權圖工具依賴 `glyf`）。
+- `locales/languages.json` 中本語言的 `"fonts": ["Inter Latin", "Noto Sans TC"]` 依優先順序列出字型，程式碼不為具體語言寫條件分支。`Inter Latin` 是從 Inter 去掉省略號 `…` 等全形標點和符號後的字型，這些字元由 Noto Sans TC 顯示。預設字型 Gen Interface JP 的共有漢字採用日文字形，若只把 Noto Sans TC 放在普通後備末尾，同一個詞會混用日文字形與繁體字形。新增其他需要專用字型的語言時，同樣透過 `languages.json` 的 `fonts` 欄位宣告並打包對應字型。
 - 等寬字型的後備順序中，Noto Sans TC 也排在 Gen Interface JP 之前，讓程式碼或數值區塊內的繁體漢字同樣使用正確字形。實作後在實機檢查中英文混排與字重。
 
 ### 網站

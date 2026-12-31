@@ -35,9 +35,16 @@ fn locale_tags_resolve_by_longest_code_or_alias_prefix() {
     assert_eq!(Language::from_locale("en-GB"), Some(Language::EN));
     assert_eq!(Language::from_locale("C.UTF-8"), None);
     assert_eq!(Language::from_locale("fr-FR"), None);
-    assert_eq!(Language::ZH_HANS.font_family(), Some("Noto Sans SC"));
-    assert_eq!(Language::ZH_HANT.font_family(), Some("Noto Sans TC"));
-    assert_eq!(Language::JA.font_family(), None);
+    assert_eq!(Language::EN.font_families(), ["Inter"]);
+    assert_eq!(
+        Language::ZH_HANS.font_families(),
+        ["Inter Latin", "Noto Sans SC"]
+    );
+    assert_eq!(
+        Language::ZH_HANT.font_families(),
+        ["Inter Latin", "Noto Sans TC"]
+    );
+    assert!(Language::JA.font_families().is_empty());
 }
 
 #[test]

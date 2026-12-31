@@ -126,9 +126,9 @@
 
 ### nyaw 应用
 
-- 简体中文界面使用随应用打包的 **Noto Sans SC**（可变 TTF，OFL）。字体文件放在 `apps/nyaw/crates/design/fonts/`，同时保留对应的 SIL OFL 许可证文件（`LICENSE-noto-sans-sc`）。文件使用 TrueType `glyf` 轮廓格式（不用仅含 CFF 轮廓的 `.otf`，许可证图工具依赖 `glyf`）。
-- `locales/languages.json` 中本语言的 `"font": "Noto Sans SC"`（`SC_FAMILY`）使 `zh-Hans` 的汉字优先使用该字体，代码不为具体语言写条件分支。原因是 Gen Interface JP 缺少部分简体专用字，且共有汉字采用日文字形；若只把 Noto Sans SC 放在普通后备末尾，同一句话里会混用日文字形和简体字形。新增其他需要专用字体的语言时，同样通过 `languages.json` 的 `font` 字段声明并打包对应字体。
-- 界面正文在中文字体优先的基础上保持原有拉丁与等宽字体的后备顺序，等宽字体中的汉字也回退到 Noto Sans SC 而不是日文字体。实际改完界面后检查中英文混排与字重。
+- 简体中文界面的汉字使用随应用打包的 **Noto Sans SC**，拉丁字母和数字使用 **Inter**（均为可变 TTF，OFL）。字体文件放在 `apps/nyaw/crates/design/fonts/`，同时保留对应的 SIL OFL 许可证文件（`LICENSE-noto-sans-sc`、`LICENSE-inter`）。文件使用 TrueType `glyf` 轮廓格式（不用仅含 CFF 轮廓的 `.otf`，许可证图工具依赖 `glyf`）。
+- `locales/languages.json` 中本语言的 `"fonts": ["Inter Latin", "Noto Sans SC"]` 按优先顺序列出字体，代码不为具体语言写条件分支。`Inter Latin` 是从 Inter 中去掉引号 `“”`、省略号 `…` 等全角标点和符号后的字体，这些字符由 Noto Sans SC 显示。汉字不使用默认字体 Gen Interface JP，是因为它缺少部分简体专用字，且共有汉字采用日文字形；若只把 Noto Sans SC 放在普通后备末尾，同一句话里会混用日文字形和简体字形。新增其他需要专用字体的语言时，同样通过 `languages.json` 的 `fonts` 字段声明并打包对应字体。
+- 等宽字体中的汉字也回退到 Noto Sans SC 而不是日文字体。实际改完界面后检查中英文混排与字重。
 
 ### 网站
 
