@@ -12,17 +12,19 @@ pub mod side_by_side;
 mod windows;
 #[cfg(windows)]
 pub use windows::{
-    attach_console, config_dir, data_dir, elevated, error_dialog, high_gpu_priority, launch_path,
-    log_dir, openvr_paths_file, openxr_runtime_manifest, precise_timers, ui_language, ui_locale,
+    attach_console, config_dir, data_dir, elevated, error_dialog, error_dialog_with_action,
+    high_gpu_priority, launch_path, log_dir, openvr_paths_file, openxr_runtime_manifest,
+    precise_timers, ui_language, ui_locale,
 };
 
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 pub use linux::{
-    attach_console, config_dir, data_dir, data_search_dirs, elevated, error_dialog, file_uri_path,
-    high_gpu_priority, launch_path, log_dir, openvr_paths_file, openxr_runtime_manifest,
-    precise_timers, running_appimage, ui_language, ui_locale,
+    attach_console, config_dir, data_dir, data_search_dirs, elevated, error_dialog,
+    error_dialog_with_action, file_uri_path, high_gpu_priority, launch_path, log_dir,
+    openvr_paths_file, openxr_runtime_manifest, precise_timers, running_appimage, ui_language,
+    ui_locale,
 };
 
 #[cfg(not(any(windows, target_os = "linux")))]

@@ -310,14 +310,14 @@ mod tests {
         });
     }
 
-    /// 画面のソースで使っているキー（`i18n::t(cx, "…")` / `i18n::tf(cx, "…", …)`）が、どの言語の表にもある。
+    /// ソースで使っているキー（`i18n::t(cx, "…")` / `i18n::tf(cx, "…", …)` / `i18n::translate(lang, "…")`）が、どの言語の表にもある。
     #[test]
     // ソースファイルを読むため、ファイル操作の制限（clippy.toml）を外す。
     #[allow(clippy::disallowed_methods)]
     fn keys_used_in_the_sources_exist() {
         let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         let mut used = Vec::new();
-        let mut stack = vec![crates];
+        let mut stack = vec![crates.join("../src"), crates];
         while let Some(dir) = stack.pop() {
             for entry in std::fs::read_dir(&dir).unwrap().flatten() {
                 let path = entry.path();
@@ -347,10 +347,10 @@ mod tests {
         }
     }
 
-    /// `i18n::t(` / `i18n::tf(` の直後の最初の文字列リテラル（第2引数のキー）。
+    /// `i18n::t(` / `i18n::tf(` / `i18n::translate(` の直後の最初の文字列リテラル（第2引数のキー）。
     fn used_keys(src: &str) -> Vec<String> {
         let mut keys = Vec::new();
-        for call in ["i18n::t(", "i18n::tf("] {
+        for call in ["i18n::t(", "i18n::tf(", "i18n::translate("] {
             for (at, _) in src.match_indices(call) {
                 let rest = &src[at + call.len()..];
                 let Some((_, key)) = rest.split_once(',') else {

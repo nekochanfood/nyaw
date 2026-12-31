@@ -4423,6 +4423,7 @@ dependencies = [
  "app_shell",
  "beam",
  "diagnostics",
+ "i18n",
  "identity",
  "kernel",
  "logger",

@@ -114,6 +114,10 @@ fn values_parse_and_reject_unknown_names() {
     assert_eq!((old.theme, old.bold_text), (ThemeChoice::Dark, true));
     assert_eq!(parse("").i18n.language, None);
     assert_eq!(load("i18n.language = \"ja\"").language, Language::JA);
+    assert_eq!(
+        startup_language(&toml::from_str("i18n.language = \"ja\"").unwrap()),
+        Language::JA
+    );
     assert_eq!(Language::from_code("ja"), Some(Language::JA));
     assert_eq!(Language::from_code("no-such-language"), None);
     assert!(rejects("i18n.language = \"xx\""));

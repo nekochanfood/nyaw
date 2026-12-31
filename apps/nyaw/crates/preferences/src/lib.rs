@@ -37,6 +37,21 @@ pub fn get(cx: &App) -> Preferences {
         .unwrap_or_default()
 }
 
+/// 画面を起動する前に出すダイアログの言語。設定で決めていなければ、[`sync`] と同じく OS の表示言語にする。
+pub fn startup_language(app: &toml::Table) -> Language {
+    Tables::read(app)
+        .i18n
+        .language
+        .unwrap_or_else(system_language)
+}
+
+/// OS の表示言語（対応していなければ翻訳の元の言語）。
+fn system_language() -> Language {
+    os::ui_locale()
+        .and_then(|locale| Language::from_locale(&locale))
+        .unwrap_or_default()
+}
+
 /// 変更をキューイングする（フレームループが次の [`sync`] で反映する）。
 pub fn set(change: Preference, cx: &mut App) {
     cx.default_global::<State>().changes.push(change);
@@ -59,9 +74,7 @@ pub fn sync(app: &toml::Table, store: Option<&config::Store>, cx: &mut App) -> b
         // 言語を決めていなければ、OS の表示言語で始める（決めるまで設定ファイルには書かない）。設定ファイルを使う起動に限り、
         // テストは実行環境の言語に左右されないようにする。
         if store.is_some() && undecided {
-            current.language = os::ui_locale()
-                .and_then(|locale| Language::from_locale(&locale))
-                .unwrap_or_default();
+            current.language = system_language();
         }
         state.current = current;
     }

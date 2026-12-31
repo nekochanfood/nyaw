@@ -89,11 +89,17 @@ fn main() -> ExitCode {
     // ランタイムはコマンドラインでのみ指定する（novr は明示的な指定を必要とするため、設定ファイルには置かない）。
     let requested = args.runtime;
     kernel::vr::set_openxr_mode(args.openxr_mode.unwrap_or_default());
-    // novr はテスト用。リリースビルドでは VR ランタイムが見つからなくても自動的に novr へフォールバックせず、明示的な指定を必要とする。
-    let Ok(mut kernel) = Kernel::boot(requested.as_deref(), config, cfg!(debug_assertions)) else {
-        // コンソール非接続時にもユーザーへ通知するためダイアログを使用する。回避策は表示しない（novr を一般ユーザーに案内しない）。
+    let language = preferences::startup_language(&config.app);
+    // リリースビルドでは VR ランタイムが見つからなくても自動的に novr へフォールバックせず、ダイアログで選ばれたときだけ novr で起動する。
+    let fallback = cfg!(debug_assertions);
+    let mut booted = Kernel::boot(requested.as_deref(), config.clone(), fallback);
+    // SteamVR の自動起動の切り替えには SteamVR が必要なので、novr での起動は勧めない。
+    if booted.is_err() && no_runtime_dialog(language, args.steamvr_autostart.is_none()) {
+        logger::info!("starting novr, chosen in the dialog");
+        booted = Kernel::boot(Some("novr"), config, false);
+    }
+    let Ok(mut kernel) = booted else {
         log_diagnostics(None, &kernel::vr::DeviceNames::default(), None);
-        os::error_dialog(identity::NYAW.name, "ランタイムが見つかりませんでした");
         return ExitCode::FAILURE;
     };
     let devices = kernel.subsystems.backend.device_names();
@@ -135,6 +141,23 @@ fn main() -> ExitCode {
     let profiler = args.profile.map(start_profiler);
     ui::run(kernel, panels, profiler);
     ExitCode::SUCCESS
+}
+
+/// VR ランタイムに接続できなかったことをダイアログで伝える（コンソールが無くても見えるように）。`offer_novr` なら、
+/// novr（画面では「VR なしモード」）で起動するボタンも出し、押されたら `true` を返す。
+fn no_runtime_dialog(language: i18n::Lang, offer_novr: bool) -> bool {
+    let heading = i18n::translate(language, "startup.no_runtime");
+    if !offer_novr {
+        os::error_dialog(identity::NYAW.name, &heading);
+        return false;
+    }
+    os::error_dialog_with_action(
+        identity::NYAW.name,
+        &heading,
+        &i18n::translate(language, "startup.no_runtime_help"),
+        &i18n::translate(language, "startup.start_without_vr"),
+        &i18n::translate(language, "common.close"),
+    )
 }
 
 /// 引数 `a` がプラグインのパッケージのパスか（ファイルの関連付けで渡される）。

@@ -213,6 +213,11 @@ required_title = "Confirm action"
 # Long on purpose: what does not fit scrolls, and the buttons stay.
 required_body = "This dialog stays open until you press OK or Cancel. Pressing outside doesn't close it, and the screen behind it stops accepting input. Use it when confirmation is needed before going on, such as discarding unsaved changes or overwriting a file. If the text doesn't fit in the box, only the body scrolls, and the buttons stay fixed at the bottom."
 
+[startup]
+no_runtime = "Runtime not found"
+no_runtime_help = "Start your VR runtime, then restart nyaw. In no-VR mode, you use nyaw in a desktop window without a headset."
+start_without_vr = "Start in no-VR mode"
+
 [setup]
 title = "Setup"
 welcome_title = "Welcome"

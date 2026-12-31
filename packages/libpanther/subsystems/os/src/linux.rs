@@ -55,6 +55,61 @@ pub fn error_dialog(title: &str, text: &str) {
     }
 }
 
+/// エラーと、続け方を選ぶボタンのダイアログを zenity または kdialog で表示し、閉じられるまで待機する。`action` のボタンが
+/// 押されたら `true`、`close` のボタンか Esc などで閉じられたら `false`。どちらも利用できなければログに記録する。
+pub fn error_dialog_with_action(
+    title: &str,
+    heading: &str,
+    text: &str,
+    action: &str,
+    close: &str,
+) -> bool {
+    let message = format!("{heading}\n\n{text}");
+    let answer = [
+        (
+            "zenity",
+            vec![
+                "--question",
+                "--title",
+                title,
+                "--text",
+                &message,
+                "--ok-label",
+                action,
+                "--cancel-label",
+                close,
+            ],
+        ),
+        (
+            "kdialog",
+            vec![
+                "--title",
+                title,
+                "--yes-label",
+                action,
+                "--no-label",
+                close,
+                "--yesno",
+                &message,
+            ],
+        ),
+    ]
+    .into_iter()
+    .find_map(|(program, args)| {
+        let status = std::process::Command::new(program).args(args).status();
+        // 0は `action`、1は `close`。それ以外は表示できていない。
+        match status.ok()?.code()? {
+            0 => Some(true),
+            1 => Some(false),
+            _ => None,
+        }
+    });
+    answer.unwrap_or_else(|| {
+        logger::error!("cannot show an error dialog", title = title, text = message);
+        false
+    })
+}
+
 /// このアプリを次回起動するときに指定するパス。AppImage の実行ファイルは一時的なマウント先にあり、終了すると
 /// 参照できなくなるため、AppImage ファイル（`APPIMAGE`）を返す。それ以外は実行ファイルを返す。
 pub fn launch_path() -> io::Result<PathBuf> {
