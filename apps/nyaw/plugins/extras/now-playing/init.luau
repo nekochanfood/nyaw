@@ -47,13 +47,13 @@ local function control(id: string, icon: Icon, key: string, enabled: boolean, pr
 	})
 end
 
--- シークバーで選んだ位置（0〜1）。動かしている間と、離してから再生位置に反映されるまで、再生位置の代わりに出す。
+-- シークバーで選んだ位置（0〜1）。動かしている間と、離してから再生位置に反映されるまでの一瞬、再生位置の代わりに出す。
 local seeking: number? = nil
 -- つかんで動かしている間（つかんだだけで動かさなければ、離してもシークしない）。
 local dragging = false
 local release: number? = nil
 
--- 選んだ位置を `seconds` 秒だけ保つ。過ぎたら（プレイヤーが応じない、動かしている間に画面が閉じたなど）、再生位置に戻す。
+-- 選んだ位置を `seconds` 秒だけ保つ。過ぎたら（動かしている間に画面が閉じたなど）、再生位置に戻す。
 local function hold(at: number?, seconds: number?)
 	if release then
 		nyaw.timer.cancel(release)
@@ -84,8 +84,9 @@ local function seek_bar(m: any, value: number): Element
 		on_release = function(at)
 			if dragging then
 				dragging = false
+				-- シークは送った時点で再生位置に反映され、`media.on_change` で伝わる。近くへのシークは伝わらないので、すぐに戻す。
 				media.seek(at * duration)
-				hold(at, 2)
+				hold(at, 0.3)
 			end
 		end,
 	})

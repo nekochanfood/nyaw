@@ -116,7 +116,7 @@ fn the_seek_bar_can_be_dragged(cx: &mut TestAppContext) {
         matches!(sent[..], [Request::Media(_, media::Command::Seek(to))] if to.abs_diff(half) < Duration::from_secs(1)),
         "{sent:?}"
     );
-    // 反映されるまでは、離した位置に留まる。プレイヤーが応じなければ、今の再生位置に戻る。
+    // 再生位置に反映されるまでは、離した位置に留まる。反映されなければ、今の再生位置に戻る。
     let shown = |cx: &mut VisualTestContext| {
         redraw_bar(cx);
         cx.debug_bounds("now-playing-seek-handle")
@@ -125,7 +125,7 @@ fn the_seek_bar_can_be_dragged(cx: &mut TestAppContext) {
             .x
     };
     assert!((shown(cx) - at(0.5).x).abs() < px(2.0));
-    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     assert!((shown(cx) - started).abs() < px(2.0));
 }
