@@ -244,7 +244,9 @@ nyaw.ui.slider(props: SliderProps) -> Element
 | --- | --- | --- | --- |
 | `id` | `string` | Required | Identifier of 1 to 64 bytes. |
 | `value` | `number?` | `0` | Current value (clamped to 0–1). |
-| `on_change` | `((value: number) -> ())?` | None | Receives the new 0–1 value. |
+| `variant` | `("default" \| "seek")?` | `"default"` | `"seek"` is the look for a seek bar. It fills the same width as `ui.progress` and shows the handle and accent color only while pointed at or dragged. |
+| `on_change` | `((value: number) -> ())?` | None | Receives the new 0–1 value on every move. |
+| `on_release` | `((value: number) -> ())?` | None | Receives the value once when the user lets go. |
 
 ### `ui.progress(props)`
 

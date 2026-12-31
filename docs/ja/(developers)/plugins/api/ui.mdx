@@ -244,7 +244,9 @@ nyaw.ui.slider(props: SliderProps) -> Element
 | --- | --- | --- | --- |
 | `id` | `string` | 必須 | 1〜64バイトの識別子。 |
 | `value` | `number?` | `0` | 現在の値（0〜1にクランプ）。 |
-| `on_change` | `((value: number) -> ())?` | なし | 新しい値（0〜1）を受け取るハンドラー。 |
+| `variant` | `("default" \| "seek")?` | `"default"` | `"seek"` は再生位置などを選ぶシークバー用の見た目です。`ui.progress` と同じ幅に広がり、指すかつかんでいる間だけハンドルとアクセント色を表示します。 |
+| `on_change` | `((value: number) -> ())?` | なし | 動かすたびに新しい値（0〜1）を受け取るハンドラー。 |
+| `on_release` | `((value: number) -> ())?` | なし | 離したときに、そのときの値を1回だけ受け取るハンドラー。 |
 
 ### `ui.progress(props)`
 

@@ -177,7 +177,7 @@ impl StepRow {
         }
         let value = pending.map_or(now, |(to, _)| to);
         let (moving, done) = (draft.clone(), draft);
-        let release = move |_: &mut Window, cx: &mut App| {
+        let release = move |_: f32, _: &mut Window, cx: &mut App| {
             let to = done.update(cx, |d, cx| {
                 cx.notify();
                 d.as_mut().map(|(to, released)| {

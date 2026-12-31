@@ -47,6 +47,50 @@ local function control(id: string, icon: Icon, key: string, enabled: boolean, pr
 	})
 end
 
+-- シークバーで選んだ位置（0〜1）。動かしている間と、離してから再生位置に反映されるまで、再生位置の代わりに出す。
+local seeking: number? = nil
+-- つかんで動かしている間（つかんだだけで動かさなければ、離してもシークしない）。
+local dragging = false
+local release: number? = nil
+
+-- 選んだ位置を `seconds` 秒だけ保つ。過ぎたら（プレイヤーが応じない、動かしている間に画面が閉じたなど）、再生位置に戻す。
+local function hold(at: number?, seconds: number?)
+	if release then
+		nyaw.timer.cancel(release)
+		release = nil
+	end
+	seeking = at
+	if seconds then
+		release = nyaw.timer.after(seconds, function()
+			release, seeking = nil, nil
+		end)
+	end
+end
+
+-- 曲 `m` のシークバー。動かしている間は位置を見せるだけにし、離したときにシークする。シークできなければ、進み具合だけを見せる。
+local function seek_bar(m: any, value: number): Element
+	local duration = m.duration
+	if not duration or not m.controls.seek then
+		return ui.progress({ id = "now-playing-seek", value = value })
+	end
+	return ui.slider({
+		id = "now-playing-seek",
+		variant = "seek",
+		value = value,
+		on_change = function(at)
+			dragging = true
+			hold(at, 10)
+		end,
+		on_release = function(at)
+			if dragging then
+				dragging = false
+				media.seek(at * duration)
+				hold(at, 2)
+			end
+		end,
+	})
+end
+
 -- ページ: ジャケットをぼかした背景に、アプリのボタン、ジャケット、曲名、アーティスト、シークバー、再生の操作を置く。
 local function page(): Element
 	local m = media.current()
@@ -86,11 +130,8 @@ local function page(): Element
 			else ui.row({}),
 	})
 	local duration = m.duration
-	local seek = if duration and m.controls.seek
-		then function(at: number)
-			media.seek(at * duration)
-		end
-		else nil
+	local played = if duration then m.position / math.max(duration, 0.001) else 0
+	local position = if seeking and duration then seeking * duration else m.position
 	return ui.layers({
 		theme = theme,
 		ui.image("media:backdrop", { rounded = true, dim = true }),
@@ -124,12 +165,8 @@ local function page(): Element
 				ui.row({
 					gap = "sm",
 					width = WIDTH,
-					ui.text(clock(m.position), { id = "now-playing-position", size = "sm", color = "neutral_text_low" }),
-					ui.progress({
-						id = "now-playing-seek",
-						value = if duration then m.position / math.max(duration, 0.001) else 0,
-						on_seek = seek,
-					}),
+					ui.text(clock(position), { id = "now-playing-position", size = "sm", color = "neutral_text_low" }),
+					seek_bar(m, seeking or played),
 					ui.text(if duration then clock(duration) else "--:--", {
 						id = "now-playing-duration",
 						size = "sm",
@@ -235,6 +272,10 @@ nyaw.watch.screen({ id = "now-playing", visible = false, render = watch })
 local ticking: number? = nil
 media.on_change(function()
 	local m = media.current()
+	-- シークが反映されたか、曲が替わった。
+	if not dragging then
+		hold(nil)
+	end
 	nyaw.bar.visible(m ~= nil)
 	nyaw.watch.visible("now-playing", m ~= nil)
 	if m and m.playing then

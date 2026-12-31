@@ -80,6 +80,56 @@ fn now_playing_shows_the_song_and_sends_commands(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("now-playing-next-media").is_none());
 }
 
+/// シークバーは、動かしている間は位置を見せるだけで、離したときに1回だけシークする。つかんだだけならシークしない。
+#[gpui::test]
+fn the_seek_bar_can_be_dragged(cx: &mut TestAppContext) {
+    use gpui::MouseButton::Left;
+    let cx = open(cx, (*playing()).clone(), Vec::new());
+    let bar = cx.debug_bounds("now-playing-seek").unwrap();
+    let at = |t: f32| gpui::point(bar.left() + bar.size.width * t, bar.center().y);
+    assert!(cx.debug_bounds("now-playing-seek-handle").is_none());
+    cx.simulate_mouse_move(at(0.9), None, Modifiers::none());
+    cx.run_until_parked();
+    redraw_bar(cx);
+    let handle = cx.debug_bounds("now-playing-seek-handle").unwrap().center();
+    cx.simulate_mouse_down(handle, Left, Modifiers::none());
+    cx.simulate_mouse_up(handle, Left, Modifiers::none());
+    assert_eq!(take_requests(cx), []);
+    cx.simulate_mouse_down(handle, Left, Modifiers::none());
+    for t in [0.6, 0.7, 0.5] {
+        cx.simulate_mouse_move(at(t), Left, Modifiers::none());
+        cx.run_until_parked();
+    }
+    assert_eq!(take_requests(cx), [], "離すまで送らない");
+    // 動かしている間に再生位置の報告が飛んでも、選んでいる位置に留まる。
+    let mut jumped = (*playing()).clone();
+    jumped.position += Duration::from_secs(5);
+    let started = handle.x + bar.size.width * (5.0 / 200.0);
+    cx.update(|_, cx| cx.default_global::<PanelControl>().media = Some(jumped.into()));
+    cx.run_until_parked();
+    cx.simulate_mouse_up(at(0.5), Left, Modifiers::none());
+    cx.run_until_parked();
+    redraw_bar(cx);
+    let half = playing().duration.unwrap() / 2;
+    let sent = take_requests(cx);
+    assert!(
+        matches!(sent[..], [Request::Media(_, media::Command::Seek(to))] if to.abs_diff(half) < Duration::from_secs(1)),
+        "{sent:?}"
+    );
+    // 反映されるまでは、離した位置に留まる。プレイヤーが応じなければ、今の再生位置に戻る。
+    let shown = |cx: &mut VisualTestContext| {
+        redraw_bar(cx);
+        cx.debug_bounds("now-playing-seek-handle")
+            .unwrap()
+            .center()
+            .x
+    };
+    assert!((shown(cx) - at(0.5).x).abs() < px(2.0));
+    cx.executor().advance_clock(Duration::from_secs(3));
+    cx.run_until_parked();
+    assert!((shown(cx) - started).abs() < px(2.0));
+}
+
 /// 手首の時計の画面は、メディアがある間だけ並び、ボタンはカーネルへの要求を出す。プレイヤーが受け付けない操作（前へ）は
 /// 送らない。
 #[gpui::test]

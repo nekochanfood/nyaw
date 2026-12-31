@@ -178,7 +178,10 @@ pub enum Node {
     Slider {
         id: String,
         value: f32,
+        /// シークバー用の見た目（[`components::Slider::seek`]）。
+        seek: bool,
         on_change: Option<Function>,
+        on_release: Option<Function>,
     },
     /// 文字の入力欄。値はプラグインが持ち、入力のたびに新しい値を `on_change` に渡す（再描画すると渡した値が出る）。
     Input {
@@ -714,7 +717,15 @@ impl Parser {
             "slider" => Node::Slider {
                 id: self.id(&t, k)?,
                 value: fraction(&t, k)?,
+                seek: self
+                    .choice(&t, k, "variant", |v| match v {
+                        "default" => Some(false),
+                        "seek" => Some(true),
+                        _ => None,
+                    })?
+                    .unwrap_or(false),
                 on_change: function(&t, "on_change", k)?,
+                on_release: function(&t, "on_release", k)?,
             },
             "input" => {
                 let value = self.string(&t, "value", k)?.unwrap_or_default();
@@ -1411,15 +1422,30 @@ fn build(
         Node::Slider {
             id,
             value,
+            seek,
             on_change,
+            on_release,
         } => {
-            let h = handler.clone();
-            components::slider(theme, id, value, move |v, window, cx| {
-                if let Some(f) = &on_change {
-                    h.call(f, Value::Number(v as f64), window, cx);
+            let notify = |f: Option<Function>| {
+                let h = handler.clone();
+                move |v: f32, window: &mut Window, cx: &mut App| {
+                    if let Some(f) = &f {
+                        h.call(f, Value::Number(v as f64), window, cx);
+                    }
                 }
-            })
-            .into_any_element()
+            };
+            let slider = components::slider(theme, id, value, notify(on_change))
+                .on_release(notify(on_release));
+            if !seek {
+                return slider.into_any_element();
+            }
+            // `ui.progress` と同じく、横に並べると残りの幅、縦に並べると親の幅いっぱいに広がる。
+            div()
+                .when(in_row, |d| d.flex_1())
+                .when(!in_row, |d| d.w_full())
+                .min_w_0()
+                .child(slider.seek(theme))
+                .into_any_element()
         }
         Node::Input {
             id,

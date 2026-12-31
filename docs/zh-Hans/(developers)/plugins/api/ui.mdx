@@ -244,7 +244,9 @@ nyaw.ui.slider(props: SliderProps) -> Element
 | --- | --- | --- | --- |
 | `id` | `string` | 必填 | 1 至 64 字节的标识符 |
 | `value` | `number?` | `0` | 当前值（限制在 0–1 范围内） |
-| `on_change` | `((value: number) -> ())?` | 无 | 接收新的 0–1 数值 |
+| `variant` | `("default" \| "seek")?` | `"default"` | `"seek"` 是进度跳转条的外观。宽度与 `ui.progress` 相同，仅在指向或拖动时显示手柄和强调色 |
+| `on_change` | `((value: number) -> ())?` | 无 | 每次移动时接收新的 0–1 数值 |
+| `on_release` | `((value: number) -> ())?` | 无 | 松开时接收一次当时的数值 |
 
 ### `ui.progress(props)`
 
