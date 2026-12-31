@@ -371,7 +371,7 @@ fn page(
             let welcome = components::wizard_welcome_revealing(
                 &theme,
                 "setup",
-                hero(logo.clone(), logo_drop.clone(), stage.settle, stage.brand),
+                hero(logo.clone(), logo_drop.clone(), stage.settle),
                 i18n::t(cx, "setup.welcome_title"),
                 i18n::t(cx, "setup.welcome_description"),
                 Some(others),
@@ -628,7 +628,7 @@ fn page(
 /// 中央に出し、1で配置位置に収める。配置位置は変えずに描画位置だけをずらすので、中央までの距離は配置位置を計測して
 /// `drop` に保持する（次の描画で使う。イントロの間は背景の円が再描画し続け、最初のフレームのロゴは空なので、1回目の
 /// ずれがなくても見えない）。
-fn hero(logo: design::IntroWatch, drop: Rc<Cell<f32>>, settle: f32, brand: f32) -> Div {
+fn hero(logo: design::IntroWatch, drop: Rc<Cell<f32>>, settle: f32) -> Div {
     let offset = drop.get() * (1.0 - settle);
     let measure = canvas(
         move |bounds, window, _| {
@@ -645,7 +645,6 @@ fn hero(logo: design::IntroWatch, drop: Rc<Cell<f32>>, settle: f32, brand: f32) 
         div().relative().top(px(offset)).child(
             design::intro_logo("setup-logo")
                 .height(px(LOGO_HEIGHT))
-                .wipe(brand)
                 .watch(logo),
         ),
     )

@@ -88,7 +88,7 @@ export function LoadingProvider({ children }: { children: ReactNode }) {
       if (reducedMotion() || !document.querySelector("[data-intro-static]")) return plain();
       let logo: IntroLogo;
       try {
-        logo = await loadIntroLogo(true);
+        logo = await loadIntroLogo();
       } catch {
         return plain();
       }

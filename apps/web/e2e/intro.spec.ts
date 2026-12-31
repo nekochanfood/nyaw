@@ -78,7 +78,7 @@ test("タッチ端末のワイプでロゴの大きさを保ち、再生後も�
       const canvas = document.querySelector<HTMLCanvasElement>("#loading-screen [role=img] canvas");
       if (!canvas) return;
       observer.disconnect();
-      // コンテナだけが正しい大きさで、画像が左上に縮んでいた不具合を検出する。マスクを掛ける前の画像の広がりを計測する。
+      // コンテナだけが正しい大きさで、画像が左上に縮んでいた不具合を検出する。画像の広がりを計測する。
       const sample = document.createElement("canvas");
       sample.width = 100;
       sample.height = 50;

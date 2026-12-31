@@ -182,60 +182,11 @@ impl Playback {
     }
 }
 
-fn intro_gray(card: u32) -> u8 {
-    // 背景とのコントラスト比を10:1にする。届かない場合は、差が大きい側の白か黒に寄せる。
-    let y = crate::custom::luminance(card) + 0.05;
-    let target = if y * y < 0.05 * 1.05 {
-        y * 10.
-    } else {
-        y / 10.
-    };
-    let gray = (target - 0.05).clamp(0., 1.);
-    palette::Srgb::<f32>::from_linear(palette::LinSrgb::new(gray, gray, gray))
-        .into_format::<u8>()
-        .red
-}
-
-fn silhouette(key: Key) -> Option<lottie::Pixmap> {
-    static MONO: std::sync::OnceLock<Option<Animation>> = std::sync::OnceLock::new();
-    let anim = MONO
-        .get_or_init(|| {
-            Animation::from_json(include_str!(
-                "../../../../../assets/animations/logo-full/logo-full-mono.json"
-            ))
-            .ok()
-        })
-        .as_ref()?;
-    let mut mono = anim.render(key.frame as f64, key.width, key.height)?;
-    lottie::tint_gray(&mut mono, key.gray);
-    Some(mono)
-}
-
-// 描画待ちでロゴが同じフレームのままでも、円は背景と同じ位置まで進める。
-fn mask(result: &mut [u8], full: &[u8], w: usize, radius: f32) {
-    let cx = w as f32 / 2.;
-    let cy = (full.len() / (4 * w)) as f32 / 2.;
-    for (y, row) in result.chunks_exact_mut(4 * w).enumerate() {
-        let dy = y as f32 + 0.5 - cy;
-        if dy.abs() >= radius {
-            continue;
-        }
-        let dx = (radius * radius - dy * dy).sqrt();
-        let left = (cx - dx).round() as usize;
-        let right = w - left;
-        if left < right {
-            row[4 * left..4 * right]
-                .copy_from_slice(&full[4 * (y * w + left)..4 * (y * w + right)]);
-        }
-    }
-}
-
 /// 描画済みの画像の内容（同じなら再描画しない）。
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Key {
     frame: i64,
     mode: Mode,
-    gray: u8,
     width: u32,
     height: u32,
 }
@@ -247,8 +198,6 @@ struct Player {
     dark: Load,
     playback: Playback,
     image: Option<(Arc<RenderImage>, Key)>,
-    wiping: bool,
-    mono: Option<Arc<RenderImage>>,
     rendering: Option<Key>,
     /// 直近の `tick` の引数。画像が出来たとき、再描画を待たずに次フレームを生成するのに使う。
     last: Option<(Mode, (u32, u32), bool)>,
@@ -319,11 +268,6 @@ impl Player {
         let mut key = Key {
             frame: self.playback.frame().floor() as i64,
             mode,
-            gray: if self.wiping {
-                intro_gray(crate::Theme::current(cx).card)
-            } else {
-                0
-            },
             width: size.0,
             height: size.1,
         };
@@ -337,11 +281,8 @@ impl Player {
             return;
         }
         self.rendering = Some(key);
-        let wiping = self.wiping;
         let render = drive::not_before(wait, move || {
-            let full = anim.render(key.frame as f64, key.width, key.height)?;
-            let mono = wiping.then(|| silhouette(key)).flatten();
-            Some((to_image(&full)?, mono.as_ref().and_then(to_image)))
+            to_image(&anim.render(key.frame as f64, key.width, key.height)?)
         });
         cx.spawn(async move |this, cx| {
             let image = cx
@@ -350,8 +291,7 @@ impl Player {
                 .await;
             let _ = this.update(cx, |p, cx| {
                 p.rendering = None;
-                if let Some((image, mono)) = image {
-                    p.mono = mono;
+                if let Some(image) = image {
                     p.image = Some((image, key));
                 }
                 cx.notify();
@@ -408,11 +348,7 @@ impl Player {
 
 /// 描いた画像を、GPUI の画像にする。
 pub fn to_image(pixmap: &lottie::Pixmap) -> Option<Arc<RenderImage>> {
-    render_image(pixmap.width(), pixmap.height(), lottie::bgra(pixmap))
-}
-
-fn render_image(w: u32, h: u32, bgra: Vec<u8>) -> Option<Arc<RenderImage>> {
-    let buffer = image::RgbaImage::from_raw(w, h, bgra)?;
+    let buffer = image::RgbaImage::from_raw(pixmap.width(), pixmap.height(), lottie::bgra(pixmap))?;
     Some(crate::images::track(Arc::new(RenderImage::new(vec![
         image::Frame::new(buffer),
     ]))))
@@ -425,7 +361,6 @@ pub struct IntroLogo {
     id: ElementId,
     height: Pixels,
     watch: Option<IntroWatch>,
-    wipe: f32,
 }
 
 pub fn intro_logo(id: impl Into<ElementId>) -> IntroLogo {
@@ -433,19 +368,12 @@ pub fn intro_logo(id: impl Into<ElementId>) -> IntroLogo {
         id: id.into(),
         height: px(crate::font_size::LG),
         watch: None,
-        wipe: 1.0,
     }
 }
 
 impl IntroLogo {
     pub fn height(mut self, height: Pixels) -> Self {
         self.height = height;
-        self
-    }
-
-    /// 中央から広がる背景の円の内側だけに完成色を出す。
-    pub fn wipe(mut self, progress: f32) -> Self {
-        self.wipe = progress;
         self
     }
 
@@ -473,14 +401,7 @@ impl RenderOnce for IntroLogo {
 
         let state = window.use_keyed_state(self.id.clone(), cx, |_, _| Player::default());
         let id = window.window_handle().window_id();
-        let viewport = window.viewport_size();
-        let radius =
-            self.wipe * f32::from(viewport.width).hypot(f32::from(viewport.height)) * scale / 2.;
-        let wiping = radius < (size.0 as f32).hypot(size.1 as f32) / 2. && self.wipe < 1.;
-        state.update(cx, |p, cx| {
-            p.wiping = wiping;
-            p.tick(mode, size, animated, id, cx);
-        });
+        state.update(cx, |p, cx| p.tick(mode, size, animated, id, cx));
         let (failed, started, image) = state.read_with(cx, |p, _| {
             let load = match mode {
                 Mode::Light => &p.light,
@@ -490,17 +411,7 @@ impl RenderOnce for IntroLogo {
             (
                 matches!(load, Load::Failed),
                 p.playback.started(),
-                p.image.as_ref().and_then(|(full, key)| {
-                    let Some(mono) = p.mono.as_ref().filter(|_| wiping) else {
-                        return Some(full.clone());
-                    };
-                    if radius == 0. {
-                        return Some(mono.clone());
-                    }
-                    let mut pixels = mono.as_bytes(0)?.to_vec();
-                    mask(&mut pixels, full.as_bytes(0)?, key.width as usize, radius);
-                    render_image(key.width, key.height, pixels)
-                }),
+                p.image.as_ref().map(|(i, _)| i.clone()),
             )
         });
         if let Some(watch) = &self.watch {
@@ -591,55 +502,6 @@ mod tests {
         assert!(!row.is_empty());
         assert!(row.iter().all(|cue| *cue == crate::cue::Cue::Touch));
         assert_eq!(press(600., 400.), []);
-    }
-
-    #[test]
-    fn wipe_matches_background_on_every_intro_frame() {
-        for scheme in [
-            crate::Scheme::LIGHT,
-            crate::Scheme::DARK,
-            crate::Scheme::MIDNIGHT,
-        ] {
-            let mode = scheme.mode;
-            let card = scheme.colors.card;
-            let gray = intro_gray(card);
-            let color = u32::from_be_bytes([gray, gray, gray, 255]);
-            assert!((crate::contrast(card, color) - 10.).abs() < 0.05);
-            let anim = Animation::from_json(source(mode)).unwrap();
-            let last = anim.marker("intro").unwrap().end() as i64;
-            let half = Duration::from_millis(500);
-            for frame in 0..=last {
-                let key = Key {
-                    frame,
-                    mode,
-                    gray,
-                    width: 401,
-                    height: 199,
-                };
-                let mono = silhouette(key).unwrap();
-                let full = anim.render(frame as f64, key.width, key.height).unwrap();
-                let elapsed = Duration::from_secs_f64(frame as f64 / anim.frame_rate)
-                    .saturating_sub(
-                        Duration::from_secs_f64(RIGHT_EAR_FRAME / anim.frame_rate) - half,
-                    );
-                let radius = intro_wipe(elapsed) * 500.;
-                let mut shown = mono.clone();
-                mask(shown.data_mut(), full.data(), 401, radius);
-                for (i, pixel) in shown.pixels().iter().enumerate() {
-                    let x = (i % 401) as f32 - 200.;
-                    let y = (i / 401) as f32 - 99.;
-                    let expected = if x.hypot(y) < radius {
-                        full.pixels()[i]
-                    } else {
-                        let p = mono.pixels()[i];
-                        let c = (f32::from(p.alpha()) * f32::from(gray) / 255.).round() as u8;
-                        assert_eq!([p.red(), p.green(), p.blue()], [c; 3]);
-                        p
-                    };
-                    assert_eq!(*pixel, expected, "frame {frame} at {x},{y}");
-                }
-            }
-        }
     }
 
     fn anim() -> Animation {

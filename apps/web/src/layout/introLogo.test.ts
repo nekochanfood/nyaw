@@ -1,7 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
 import light from "@assets/animations/logo-full/logo-full-light.json";
-import mono from "@assets/animations/logo-full/logo-full-mono.json";
 import { enterBubbles } from "@/bubbles/intro";
 import {
   BUBBLES_FROM,
@@ -19,17 +18,6 @@ interface Layer {
 
 describe("イントロのロゴ", () => {
   const data = light;
-  it("ワイプの外側は同じ動きで文字・耳・しっぽの塗りだけを描く", () => {
-    expect(mono.layers).toEqual(light.layers);
-    expect(mono.markers).toEqual(light.markers);
-    const scene = mono.assets.find((asset) => asset.id === "scene");
-    expect(scene?.layers.map((layer) => layer.nm)).toEqual([
-      "文字 塗り",
-      "耳としっぽ 塗り",
-      "しっぽ 塗り",
-    ]);
-  });
-
   it("帯が動き出すフレームは SWEEP.from と同じ", () => {
     const json = JSON.stringify(data);
     const band = json.slice(json.indexOf('"帯 太"'));
