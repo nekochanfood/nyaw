@@ -33,6 +33,12 @@ fn source(mode: Mode) -> &'static str {
 /// 左耳が2回動いた後、右耳が動き始めるフレーム。
 pub const RIGHT_EAR_FRAME: f64 = 120.0;
 
+/// 背景の円と同じイージングで1秒かけて塗り替える。
+pub fn intro_wipe(elapsed: Duration) -> f32 {
+    use crate::animation::Motion;
+    Motion::Gather.ease(elapsed.as_secs_f32().min(1.0))
+}
+
 /// イントロのロゴの今の状況。画面が、ほかの演出をロゴに合わせるのに読む（[`IntroLogo::watch`]）。
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct IntroStatus {

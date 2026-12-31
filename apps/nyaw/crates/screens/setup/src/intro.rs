@@ -2,7 +2,9 @@
 //! 同じ順で進める。
 //!
 //! 1. ロゴのイントロを画面の中央で再生する。ほかの要素は隠し、操作も受け付けない。
-//! 2. ロゴの右耳が動くころに丸が見えるように、背景の丸のイントロを始める。
+//! 2. ワイプの中間で丸が見えるように、背景の丸のイントロを始める。
+//!    右耳が動く0.5秒前から、背景色が通常のテーマのカードの色から、中央から広がる円でブランド化されたテーマの色へ、円と同じイージングで1秒かけて
+//!    塗り替わる（サイトの `apps/web/src/styles.css` の `.brand-wipe`。`wipe.rs`）。円は、ブランドの色になった側にだけ見える。
 //! 3. 円が全部入ったら（ロゴの再生はそれより先に終わる）、ロゴを配置位置へ移しながら、ほかの要素を浮かび上がらせる。
 //!
 //! 隠すのは最初の1回だけ。ほかの画面から戻ったときは、サイトで別のページから戻ったときと同じく、ロゴと円だけが
@@ -23,6 +25,9 @@ const LOGO_FRAME_RATE: f64 = 60.0;
 pub struct Stage {
     /// 背景の円のイントロを始める時刻。ロゴを読み込む間は `None`。
     pub bubbles: Option<Instant>,
+    /// 背景色の塗り替えで広がった円の大きさ（0は通常のテーマのカードの色のまま、1は四隅まで届いて全部ブランドの色）。
+    /// 円と一緒に0から1へ進む。イントロを始める前は0。最初のイントロを終えたあとは1。
+    pub brand: f32,
     /// ロゴが画面の中央から配置位置へ移った割合（1が配置位置）。
     pub settle: f32,
     /// ほかの要素の現れ具合（1で現れ終えている）。
@@ -62,9 +67,24 @@ impl Intro {
         let bubbles = self
             .fallback
             .or_else(|| status.started.map(|at| at + sweep()));
+        // 塗り替えを見せるのは最初のイントロだけ。ほかの画面から戻ったときは、はじめからブランドの色にする
+        let brand = if animated && !self.shown {
+            self.fallback
+                .or_else(|| {
+                    status.started.map(|at| {
+                        at + Duration::from_secs_f64(RIGHT_EAR_FRAME / LOGO_FRAME_RATE)
+                            - Duration::from_millis(500)
+                    })
+                })
+                .and_then(|at| now.checked_duration_since(at))
+                .map_or(0.0, design::intro_wipe)
+        } else {
+            1.0
+        };
         self.shown |= !animated;
         let done = Stage {
             bubbles,
+            brand,
             settle: 1.0,
             reveal: 1.0,
             hidden: false,
@@ -149,6 +169,40 @@ mod tests {
         let done = intro.stage(end + Duration::from_secs(1), true);
         assert!(!done.hidden && !done.moving);
         assert_eq!((done.settle, done.reveal), (1.0, 1.0));
+    }
+
+    #[test]
+    fn the_brand_wipe_is_halfway_at_the_right_ear_twitch() {
+        let t0 = Instant::now();
+        let mut intro = Intro::default();
+        assert_eq!(intro.stage(t0, true).brand, 0.0);
+        started(&intro, t0);
+        let sweep_at = t0 + Duration::from_millis(900);
+        assert_eq!(intro.stage(t0, true).bubbles, Some(sweep_at));
+        assert_eq!(
+            intro.stage(t0 + Duration::from_millis(1500), true).brand,
+            0.0
+        );
+        let mid = intro.stage(t0 + Duration::from_secs(2), true).brand;
+        assert!((mid - 0.5).abs() < 0.001);
+        let end = t0 + Duration::from_millis(2500);
+        assert!(intro.stage(t0 + Duration::from_millis(2400), true).brand < 1.0);
+        assert_eq!(intro.stage(end, true).brand, 1.0);
+        // 動きのないときは、はじめからブランド化されたテーマ
+        assert_eq!(Intro::default().stage(t0, false).brand, 1.0);
+    }
+
+    /// 塗り替えを見せるのは最初のイントロだけ。戻ったときは、はじめからブランドの色。
+    #[test]
+    fn coming_back_does_not_wipe_again() {
+        let t0 = Instant::now();
+        let mut intro = Intro::default();
+        started(&intro, t0);
+        intro.stage(t0 + Duration::from_secs(10), true);
+        intro.replay();
+        assert_eq!(intro.stage(t0 + Duration::from_secs(20), true).brand, 1.0);
+        started(&intro, t0 + Duration::from_secs(20));
+        assert_eq!(intro.stage(t0 + Duration::from_secs(21), true).brand, 1.0);
     }
 
     #[test]

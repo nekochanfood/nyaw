@@ -91,6 +91,8 @@ pub fn main() {
                 let next = (SIZE.0 as f32 - 110.0, SIZE.1 as f32 - 75.0);
 
                 shoot("1-logo", 800, cx).await;
+                // The background is repainted by a circle that grows from the center (the corners are last).
+                shoot("1b-wiping", 1900, cx).await;
                 shoot("2-bubbles", 2400, cx).await;
                 // Pressing "Next" while it is hidden does nothing.
                 send(click(next.0, next.1), cx);
@@ -173,12 +175,20 @@ pub fn main() {
             let found = shots.iter().find(|(n, m, _)| n == name && *m == mode);
             &found.expect(name).2
         };
-        // The background is branded from the first shot on (the bubbles and the content cover the rest, so a quarter
-        // is enough).
+        // The background is repainted by a circle from the card of the normal theme to the branded one, and stays
+        // branded afterwards (the bubbles and the content cover the rest, so a quarter is enough).
         let (card, branded) = (Theme::of(mode).card, Theme::branded(mode).background);
+        let start = share(get("1-logo"), card);
+        assert!(start > 0.5, "{mode:?}: starts in the normal card ({start})");
+        // The circle starts when the logo has loaded and the readback is a frame or more behind the clock, so at
+        // "2-bubbles" a slow GPU may still be far from the corners. Only the circle having started is required here;
+        // every later shot has to be fully branded (below).
+        let kept = share(get("2-bubbles"), branded);
+        assert!(
+            kept > 0.01,
+            "{mode:?} 2-bubbles: the branded background has started ({kept})"
+        );
         for name in [
-            "1-logo",
-            "2-bubbles",
             "3-hidden",
             "4-revealing",
             "5-done",
@@ -190,12 +200,12 @@ pub fn main() {
             let kept = share(get(name), branded);
             assert!(
                 kept > 0.25,
-                "{mode:?} {name}: the background is branded ({kept})"
+                "{mode:?} {name}: the branded background is kept ({kept})"
             );
             let leaked = share(get(name), card);
             assert!(
                 leaked < 0.02,
-                "{mode:?} {name}: the normal card does not show ({leaked})"
+                "{mode:?} {name}: the normal card is gone ({leaked})"
             );
         }
         // The branded "Next" is filled with the text color of the site.
