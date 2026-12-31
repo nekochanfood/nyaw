@@ -411,6 +411,21 @@ impl ControllerState {
     pub fn select_progress(&self) -> f32 {
         (self.trigger / PRESS).clamp(0.0, 1.0)
     }
+
+    /// 手のひらを `eye` へどの程度向けているか（なす角の cos。1で正面に手のひら、-1で手の甲）。骨格だけの手では、最後に
+    /// 頭の位置から求めた値（[`HandMetrics::palm_toward`]）を返す。コントローラーを握った手では [`Self::aim`] の向きから求める。
+    /// 手のひらは、左手なら +X、右手なら -X の側にある（[`HandSkeleton::grip`]）。
+    pub fn palm_toward(&self, eye: Vec3) -> f32 {
+        if let Some(m) = self.metrics {
+            return m.palm_toward;
+        }
+        let palm = match self.hand {
+            Hand::Left => Vec3::X,
+            Hand::Right => Vec3::NEG_X,
+        };
+        let to_eye = (eye - self.aim.position).normalize_or_zero();
+        (self.aim.orientation * palm).dot(to_eye)
+    }
 }
 
 fn held(v: f32, was: bool) -> bool {
@@ -1180,6 +1195,32 @@ mod tests {
         let right = hand(Hand::Right, RIGHT_WRIST, up, OPEN, Some(4));
         assert!(!state(&right, head(), None).shortcut);
         assert_eq!(map(&raw("valve/index_controller", &[]), None).facing, None);
+    }
+
+    /// 同じ構えの手なら、コントローラーを握っていても骨格だけでも、手のひらと手の甲の判定が一致する。
+    #[test]
+    fn palm_toward_agrees_between_controllers_and_bare_hands() {
+        let eye = head().position;
+        for side in [Hand::Left, Hand::Right] {
+            // 手のひらを下に向けた構えと、180° ひねって上（顔の側）に向けた構え。
+            for (turn, palm) in [(Quat::IDENTITY, false), (Quat::from_rotation_z(PI), true)] {
+                let skeleton = hand(side, Vec3::new(0.0, 1.0, -0.3), turn, OPEN, None);
+                let bare = state(&skeleton, head(), None);
+                let held = map(
+                    &RawController {
+                        hand: side,
+                        aim: skeleton.grip(),
+                        ..raw("valve/index_controller", &[])
+                    },
+                    None,
+                );
+                for s in [bare, held] {
+                    let toward = s.palm_toward(eye);
+                    assert_eq!(toward > 0.0, palm, "{side:?} {toward}");
+                    assert!(toward.abs() > 0.7, "{side:?} {toward}");
+                }
+            }
+        }
     }
 
     fn identify(profile: &str, model: &str) -> Option<Model> {

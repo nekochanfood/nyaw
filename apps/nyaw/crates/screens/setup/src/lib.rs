@@ -35,6 +35,10 @@ const LOGO_HEIGHT: f32 = 544.0 * 150.19 / 352.49;
 const REVEAL_RISE: f32 = 40.0;
 /// 選択肢（[`components::choice`]）の図にするアイコンのサイズ。
 const CHOICE_ICON: f32 = 48.0;
+/// 利き手のアイコンを手のひらの絵にする、手のひらと HMD の方向のなす角の cos（約45°以内）。手の甲の絵へは [`PALM_OUT`]
+/// （60°）を超えてから戻す。コントローラーを自然に構えると手のひらは横を向くので、その構えでは手の甲の絵になり、境目でもちらつかない。
+const PALM_IN: f32 = 0.7;
+const PALM_OUT: f32 = 0.5;
 /// 頭部から水平にこの距離（m）を保って追従する。パネルが大きいため、近すぎると視界が覆われ、UI スケール（面サイズ最大
 /// 1.5倍）を適用すると視野から逸脱する。1.5m なら等倍で横幅が視野の42°、1.5倍で60° 程度。
 const FOLLOW_DISTANCE: f32 = 1.5;
@@ -122,6 +126,8 @@ pub struct SetupWizard {
     /// 完了画面に映すコントローラー（開発ビルドのドロップダウンで選ぶ）。`None` は左手で使用中の機種。
     pub preview: Option<Model>,
     pub preview_open: bool,
+    /// HMD に手のひらを向けている手（左、右）。利き手のアイコンの向きに使う。
+    palms: [bool; 2],
     /// 反映したショートカットの二回押しの回数（[`kernel::PanelStatus::double_press`]）。
     presses: u32,
     /// 完了画面でロックダウンを解いている（ダッシュボードを開けるように）。
@@ -146,6 +152,7 @@ impl SetupWizard {
             watch: Default::default(),
             preview: None,
             preview_open: false,
+            palms: [false; 2],
             presses: 0,
             unlocked: false,
             done_at: None,
@@ -157,7 +164,11 @@ impl SetupWizard {
 
     /// パネルとして開くウィザード: ショートカットの二回押し（[`kernel::PanelStatus::double_press`]）を見る。
     pub fn build(panel: PanelId, cx: &mut Context<Self>) -> Self {
-        cx.observe_global::<PanelControl>(Self::sync).detach();
+        cx.observe_global::<PanelControl>(|v, cx| {
+            v.sync(cx);
+            v.watch_hands(cx);
+        })
+        .detach();
         let mut v = Self::new(panel);
         v.presses = presses(panel, cx);
         v
@@ -177,6 +188,24 @@ impl SetupWizard {
         }
         if done && pressed {
             finish(self.panel, cx);
+        }
+    }
+
+    /// 手のひらと手の甲のどちらを HMD に向けているかを手ごとに見て、変わったら再描画する。
+    fn watch_hands(&mut self, cx: &mut Context<Self>) {
+        let control = cx.global::<PanelControl>();
+        let palms = [Hand::Left, Hand::Right].map(|hand| {
+            let controller = control.controllers.iter().find(|c| c.hand == hand);
+            controller.is_some_and(|c| {
+                palm_shown(
+                    self.palms[hand as usize],
+                    c.palm_toward(control.hmd.position),
+                )
+            })
+        });
+        if palms != self.palms {
+            self.palms = palms;
+            cx.notify();
         }
     }
 
@@ -202,6 +231,16 @@ impl SetupWizard {
             }
         }
     }
+}
+
+/// 手のひらを HMD に向けている度合い `toward` から、手のひらの絵にするか。`was` は直前の結果。
+fn palm_shown(was: bool, toward: f32) -> bool {
+    toward > if was { PALM_OUT } else { PALM_IN }
+}
+
+/// `hand` のアイコンを左右反転するか。元の絵は親指が左にあり、右手の甲か左手のひらを見たときの形にあたる。
+fn flipped(hand: Hand, palm: bool) -> bool {
+    (hand == Hand::Left) != palm
 }
 
 /// パネル `panel` から見たショートカットの二回押しの回数。
@@ -265,7 +304,7 @@ fn page(
 ) -> Div {
     let Look { theme, stage, .. } = look;
     let now = ui::settings(cx);
-    let (panel, language_open, watch, preview, preview_open, done_at) = {
+    let (panel, language_open, watch, preview, preview_open, palms, done_at) = {
         let v = wizard.read(cx);
         (
             v.panel,
@@ -273,6 +312,7 @@ fn page(
             v.watch,
             v.preview,
             v.preview_open,
+            v.palms,
             v.done_at,
         )
     };
@@ -449,11 +489,15 @@ fn page(
             ];
             let choices = hands.map(|(hand, id, label)| {
                 let selected = now.dominant_hand == hand;
+                let side = hand.hand();
+                let flip = flipped(side, palms[side as usize]);
                 components::choice(
                     &theme,
                     id,
                     selected,
-                    design::icon(&icons::HAND).size(px(CHOICE_ICON)),
+                    design::icon(&icons::HAND)
+                        .size(px(CHOICE_ICON))
+                        .when(flip, |i| i.flip_x()),
                     i18n::t(cx, label),
                 )
                 .on_click(move |_, _, cx| ui::set(Setting::DominantHand(hand), cx))
@@ -792,6 +836,17 @@ mod tests {
             assert_eq!(drawn, colors(true), "frame {i}");
             last = drawn;
         }
+    }
+
+    /// 利き手のアイコンは、手の甲を見せていれば親指が内側、手のひらを見せていれば外側に来る。左右はいつも逆を向く。
+    #[test]
+    fn hand_icons_follow_the_side_facing_the_hmd() {
+        assert!(flipped(Hand::Left, false) && !flipped(Hand::Right, false));
+        assert!(!flipped(Hand::Left, true) && flipped(Hand::Right, true));
+        // 境目では直前の絵を保つ。
+        let between = (PALM_IN + PALM_OUT) / 2.0;
+        assert!(palm_shown(true, between) && !palm_shown(false, between));
+        assert!(palm_shown(false, 1.0) && !palm_shown(true, 0.0));
     }
 
     #[test]
