@@ -35,8 +35,8 @@ const LOGO_HEIGHT: f32 = 544.0 * 150.19 / 352.49;
 const REVEAL_RISE: f32 = 40.0;
 /// 選択肢（[`components::choice`]）の図にするアイコンのサイズ。
 const CHOICE_ICON: f32 = 48.0;
-/// 利き手のアイコンを手のひらの絵にする、手のひらと HMD の方向のなす角の cos（約45°以内）。手の甲の絵へは [`PALM_OUT`]
-/// （60°）を超えてから戻す。コントローラーを自然に構えると手のひらは横を向くので、その構えでは手の甲の絵になり、境目でもちらつかない。
+/// 利き手のアイコンを手のひらの画像にする、手のひらと HMD の方向のなす角の cos（約45°以内）。手の甲の画像へは [`PALM_OUT`]
+/// （60°）を超えてから戻す。コントローラーを自然に構えると手のひらは横を向くので、その構えでは手の甲の画像になり、境目でもちらつかない。
 const PALM_IN: f32 = 0.7;
 const PALM_OUT: f32 = 0.5;
 /// 頭部から水平にこの距離（m）を保って追従する。パネルが大きいため、近すぎると視界が覆われ、UI スケール（面サイズ最大
@@ -233,12 +233,12 @@ impl SetupWizard {
     }
 }
 
-/// 手のひらを HMD に向けている度合い `toward` から、手のひらの絵にするか。`was` は直前の結果。
+/// 手のひらを HMD に向けている度合い `toward` から、手のひらの画像にするか。`was` は直前の結果。
 fn palm_shown(was: bool, toward: f32) -> bool {
     toward > if was { PALM_OUT } else { PALM_IN }
 }
 
-/// `hand` のアイコンを左右反転するか。元の絵は親指が左にあり、右手の甲か左手のひらを見たときの形にあたる。
+/// `hand` のアイコンを左右反転するか。元の画像は親指が左にあり、右手の甲か左手のひらを見たときの形にあたる。
 fn flipped(hand: Hand, palm: bool) -> bool {
     (hand == Hand::Left) != palm
 }
@@ -843,7 +843,7 @@ mod tests {
     fn hand_icons_follow_the_side_facing_the_hmd() {
         assert!(flipped(Hand::Left, false) && !flipped(Hand::Right, false));
         assert!(!flipped(Hand::Left, true) && flipped(Hand::Right, true));
-        // 境目では直前の絵を保つ。
+        // 境目では直前の画像を保つ。
         let between = (PALM_IN + PALM_OUT) / 2.0;
         assert!(palm_shown(true, between) && !palm_shown(false, between));
         assert!(palm_shown(false, 1.0) && !palm_shown(true, 0.0));
