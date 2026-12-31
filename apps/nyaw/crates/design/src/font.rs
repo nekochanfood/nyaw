@@ -1,8 +1,9 @@
 //! フォント。既定は Gen Interface JP（Inter + Noto Sans JP 系の欧文・和文を統合したフォント）を使用する。
-//! 言語ごとの優先フォントは `locales/languages.json` の `font` で指定し、[`set_locale_font`] で切り替える
-//! （同梱の Noto Sans SC / TC は `zh-Hans`・`zh-Hant` に割り当てる。OFL、`fonts/LICENSE-noto-sans-sc`・`fonts/LICENSE-noto-sans-tc`）。
+//! 言語ごとの優先フォントは `locales/languages.json` の `fonts` で指定し、[`set_locale_fonts`] で切り替える。日本語以外の言語の欧文は
+//! Inter（OFL、`fonts/LICENSE-inter`）で、中国語の文字は Noto Sans SC / TC（OFL、`fonts/LICENSE-noto-sans-sc`・`fonts/LICENSE-noto-sans-tc`）で
+//! 表示する。中国語と組み合わせるのは、全角の約物と記号を除いた Inter（[`INTER_LATIN_FAMILY`]。`fonts/inter_latin.py` で作る）である。
 //! フォントはバイナリーに埋め込む（可変フォント、OFL。`fonts/LICENSE-gen-interface-jp`）。
-//! ウェイトは100〜800の任意の値を指定できる（Noto Sans SC / TC は100〜900）。オプティカルサイズ（`opsz`）と句読点の幅（`PNWD`）は
+//! ウェイトは100〜800の任意の値を指定できる（Inter と Noto Sans SC / TC は100〜900）。オプティカルサイズ（`opsz`）と句読点の幅（`PNWD`）は
 //! Gen Interface JP のフォントの既定値（14と83）のままにし、配布元が「Normal」と呼ぶ本文向けの字形で表示する。
 //! `fonts/` の静的フォント（`GenInterfaceJP-Regular.ttf` など）は `apps/web` の画像の生成に使うもので、アプリには埋め込まない。
 //! 数字を桁揃えで表示する計測表示には等幅の 0xProto（OFL。`fonts/LICENSE-0xproto`）の Regular のみを使用する。
@@ -17,6 +18,8 @@ use gpui::{
 };
 
 pub const FAMILY: &str = "Gen Interface JP Variable";
+pub const INTER_FAMILY: &str = "Inter";
+pub const INTER_LATIN_FAMILY: &str = "Inter Latin";
 pub const SC_FAMILY: &str = "Noto Sans SC";
 pub const TC_FAMILY: &str = "Noto Sans TC";
 pub(crate) const MONO_FAMILY: &str = "0xProto";
@@ -34,6 +37,8 @@ pub fn install(cx: &mut App) {
     cx.text_system()
         .add_fonts(vec![
             Cow::Borrowed(include_bytes!("../fonts/GenInterfaceJP-Variable.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/Inter-Variable.ttf").as_slice()),
+            Cow::Borrowed(include_bytes!("../fonts/InterLatin-Variable.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/NotoSansSC-Variable.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/NotoSansTC-Variable.ttf").as_slice()),
             Cow::Borrowed(include_bytes!("../fonts/0xProto-Regular.ttf").as_slice()),
@@ -91,18 +96,14 @@ thread_local! {
     /// 画面の本文フォントとして、プラグインが提供したフォントを使うときのファミリー名（[`set_family`]）。`None` なら [`FAMILY`]。
     /// GPUI のアプリはスレッドごとに1つのため、スレッドごとに保持する（並列テストのアプリ同士で混ざらない）。
     static UI_FAMILY: std::cell::RefCell<Option<SharedString>> = const { std::cell::RefCell::new(None) };
-    /// 表示言語に合わせて優先するフォントのファミリー名（[`set_locale_font`]。`languages.json` の `font`）。
-    static LOCALE_FONT_FAMILY: std::cell::RefCell<Option<&'static str>> = const { std::cell::RefCell::new(None) };
+    /// 表示言語に合わせて優先するフォントのファミリー名（[`set_locale_fonts`]。`languages.json` の `fonts`）。
+    static LOCALE_FAMILIES: std::cell::Cell<&'static [&'static str]> = const { std::cell::Cell::new(&[]) };
 }
 
-/// 表示言語の優先フォント（`languages.json` の `font`、無い言語なら `None`）を設定する。`ui::sync_panel` が表示言語とともに呼ぶ。
+/// 表示言語の優先フォント（`languages.json` の `fonts`。優先する順。無い言語なら空）を設定する。`ui::sync_panel` が表示言語とともに呼ぶ。
 /// 優先フォントを指定した言語では本文フォントをそのフォントにし、共通字が既定フォントの別地域字形で描かれるのを防ぐ。
-pub fn set_locale_font(family: Option<&'static str>, cx: &mut App) -> bool {
-    let changed = LOCALE_FONT_FAMILY.with_borrow_mut(|now| {
-        let changed = *now != family;
-        *now = family;
-        changed
-    });
+pub fn set_locale_fonts(families: &'static [&'static str], cx: &mut App) -> bool {
+    let changed = LOCALE_FAMILIES.replace(families) != families;
     if changed {
         cx.refresh_windows();
     }
@@ -125,43 +126,30 @@ pub fn set_family(family: Option<SharedString>, cx: &mut App) -> bool {
 
 /// 既定フォント（言語の優先フォントまたはプラグインのフォントを選択していればそのフォント。無い文字は既定フォントで描画する）。
 pub fn font() -> Font {
-    font_for(
-        UI_FAMILY.with_borrow(Clone::clone),
-        LOCALE_FONT_FAMILY.with_borrow(|f| *f),
-    )
+    font_for(UI_FAMILY.with_borrow(Clone::clone), FontWeight::NORMAL)
 }
 
-fn fallback_list(locale_font: Option<&'static str>) -> Vec<String> {
-    match locale_font {
-        Some(locale_font) => vec![locale_font.into(), FAMILY.into()],
-        None => vec![FAMILY.into()],
-    }
-}
-
-fn make_font(family: SharedString, fallbacks: Option<Vec<String>>, weight: FontWeight) -> Font {
+/// `chosen`（あれば）、言語の優先フォント、既定フォントの順に、文字を収録している最初のフォントで描画するフォント。
+fn font_for(chosen: Option<SharedString>, weight: FontWeight) -> Font {
+    let locale = LOCALE_FAMILIES.get().iter().copied();
+    let mut families = chosen
+        .into_iter()
+        .chain(locale.chain([FAMILY]).map(SharedString::from));
+    let family = families.next().expect("the default font is always listed");
+    let fallbacks: Vec<_> = families.map(|family| family.to_string()).collect();
     Font {
         family,
         features: FontFeatures::default(),
         variations: FontVariations::default(),
-        fallbacks: fallbacks.map(FontFallbacks::from_fonts),
+        fallbacks: (!fallbacks.is_empty()).then(|| FontFallbacks::from_fonts(fallbacks)),
         weight,
         style: FontStyle::Normal,
     }
 }
 
-fn font_for(chosen: Option<SharedString>, locale_font: Option<&'static str>) -> Font {
-    let (family, fallbacks) = match (chosen, locale_font) {
-        (Some(family), locale_font) => (family, Some(fallback_list(locale_font))),
-        (None, Some(locale_font)) => (locale_font.into(), Some(fallback_list(None))),
-        (None, None) => (FAMILY.into(), None),
-    };
-    make_font(family, fallbacks, FontWeight::NORMAL)
-}
-
 /// 既定フォントへフォールバックするフォント（未収録のグリフは言語の優先フォント・既定フォントの順で描画する）。
 fn with_fallback(family: &'static str, weight: FontWeight) -> Font {
-    let list = fallback_list(LOCALE_FONT_FAMILY.with_borrow(|f| *f));
-    make_font(family.into(), Some(list), weight)
+    font_for(Some(family.into()), weight)
 }
 
 /// 等幅フォント（計測表示等）。和文グリフは未収録。
@@ -189,27 +177,50 @@ mod tests {
     use super::*;
 
     #[test]
-    fn locale_font_overrides_body_and_fallback_order() {
-        let plain = font_for(None, None);
-        assert_eq!(plain.family, FAMILY);
-        assert!(plain.fallbacks.is_none());
+    fn locale_fonts_come_before_the_default_font() {
+        let families = |font: Font| {
+            let fallbacks = font.fallbacks.iter().flat_map(|f| f.fallback_list());
+            let mut families = vec![font.family.to_string()];
+            families.extend(fallbacks.cloned());
+            families
+        };
+        assert_eq!(families(font_for(None, FontWeight::NORMAL)), [FAMILY]);
 
-        let sc = font_for(None, Some(SC_FAMILY));
-        assert_eq!(sc.family, SC_FAMILY);
+        LOCALE_FAMILIES.set(&[INTER_LATIN_FAMILY, SC_FAMILY]);
+        let locale = [INTER_LATIN_FAMILY, SC_FAMILY, FAMILY];
+        assert_eq!(families(font_for(None, FontWeight::NORMAL)), locale);
+        for (font, first) in [
+            (
+                font_for(Some("Plugin Font".into()), FontWeight::NORMAL),
+                "Plugin Font",
+            ),
+            (mono(), MONO_FAMILY),
+        ] {
+            assert_eq!(families(font), [&[first], &locale[..]].concat());
+        }
+        LOCALE_FAMILIES.set(&[]);
+    }
 
-        let plugin = font_for(Some("Plugin Font".into()), Some(TC_FAMILY));
-        assert_eq!(plugin.family, "Plugin Font");
-        assert_eq!(
-            plugin.fallbacks.as_ref().unwrap().fallback_list(),
-            &[TC_FAMILY.to_owned(), FAMILY.to_owned()]
-        );
-
-        LOCALE_FONT_FAMILY.with_borrow_mut(|f| *f = Some(SC_FAMILY));
-        assert_eq!(
-            mono().fallbacks.as_ref().unwrap().fallback_list(),
-            &[SC_FAMILY.to_owned(), FAMILY.to_owned()]
-        );
-        LOCALE_FONT_FAMILY.with_borrow_mut(|f| *f = None);
+    /// 欧文は Inter で、中国語のフォントが全角で描く約物は中国語のフォントで描く（`fonts/inter_latin.py`）。
+    #[test]
+    fn inter_latin_leaves_full_width_punctuation_to_the_chinese_fonts() {
+        let face = |bytes| ttf_parser::Face::parse(bytes, 0).expect("embedded font is valid");
+        let inter = face(include_bytes!("../fonts/Inter-Variable.ttf"));
+        let latin = face(include_bytes!("../fonts/InterLatin-Variable.ttf"));
+        for (face, family) in [(&inter, INTER_FAMILY), (&latin, INTER_LATIN_FAMILY)] {
+            let mut names = face.names().into_iter().filter(|name| name.name_id == 1);
+            assert!(names.any(|name| name.to_string().as_deref() == Some(family)));
+        }
+        for ch in (' '..='~').chain("éßøЖΩ".chars()) {
+            assert!(latin.glyph_index(ch).is_some(), "missing {ch}");
+        }
+        for ch in "“”‘’…—·×→①".chars() {
+            assert!(inter.glyph_index(ch).is_some(), "missing {ch}");
+            assert!(
+                latin.glyph_index(ch).is_none(),
+                "{ch} hides the Chinese glyph"
+            );
+        }
     }
 
     #[test]

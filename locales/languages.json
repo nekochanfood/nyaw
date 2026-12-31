@@ -1,9 +1,9 @@
 {
   "source": "en",
   "languages": [
-    { "code": "en", "name": "English" },
+    { "code": "en", "name": "English", "fonts": ["Inter"] },
     { "code": "ja", "name": "日本語" },
-    { "code": "zh-Hans", "name": "简体中文", "aliases": ["zh-CN", "zh-SG"], "font": "Noto Sans SC" },
-    { "code": "zh-Hant", "name": "繁體中文", "aliases": ["zh-TW", "zh-HK", "zh-MO"], "font": "Noto Sans TC" }
+    { "code": "zh-Hans", "name": "简体中文", "aliases": ["zh-CN", "zh-SG"], "fonts": ["Inter Latin", "Noto Sans SC"] },
+    { "code": "zh-Hant", "name": "繁體中文", "aliases": ["zh-TW", "zh-HK", "zh-MO"], "fonts": ["Inter Latin", "Noto Sans TC"] }
   ]
 }

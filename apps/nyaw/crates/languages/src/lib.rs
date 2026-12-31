@@ -54,8 +54,8 @@ impl Language {
         ALIASES[self.0 as usize]
     }
 
-    /// この言語で優先して使うフォントのファミリー名（`languages.json` の `font`。指定がなければ `None`）。
-    pub const fn font_family(self) -> Option<&'static str> {
+    /// この言語で既定のフォントより先に使うフォントのファミリー名（`languages.json` の `fonts`。優先する順。指定がなければ空）。
+    pub const fn font_families(self) -> &'static [&'static str] {
         FONTS[self.0 as usize]
     }
 
