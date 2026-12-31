@@ -120,6 +120,59 @@ pub fn error_dialog(title: &str, text: &str) {
     }
 }
 
+/// エラーと、続け方を選ぶボタンのダイアログを表示し、閉じられるまで待機する。`action` のボタンが押されたら `true`、
+/// `close` のボタンか Esc などで閉じられたら `false`。表示できなければ、選択肢の無い [`error_dialog`] を表示して `false` を返す。
+pub fn error_dialog_with_action(
+    title: &str,
+    heading: &str,
+    text: &str,
+    action: &str,
+    close: &str,
+) -> bool {
+    use windows::Win32::UI::Controls::{
+        TASKDIALOG_BUTTON, TASKDIALOGCONFIG, TASKDIALOGCONFIG_0, TD_ERROR_ICON,
+        TDF_ALLOW_DIALOG_CANCELLATION, TaskDialogIndirect,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{IDCANCEL, IDOK};
+    use windows::core::{HSTRING, PCWSTR};
+    let wide = [title, heading, text, action, close].map(HSTRING::from);
+    let [wide_title, wide_heading, wide_text, wide_action, wide_close] =
+        wide.each_ref().map(|s| PCWSTR(s.as_ptr()));
+    let buttons = [
+        TASKDIALOG_BUTTON {
+            nButtonID: IDOK.0,
+            pszButtonText: wide_action,
+        },
+        TASKDIALOG_BUTTON {
+            nButtonID: IDCANCEL.0,
+            pszButtonText: wide_close,
+        },
+    ];
+    let config = TASKDIALOGCONFIG {
+        cbSize: size_of::<TASKDIALOGCONFIG>() as u32,
+        dwFlags: TDF_ALLOW_DIALOG_CANCELLATION,
+        pszWindowTitle: wide_title,
+        Anonymous1: TASKDIALOGCONFIG_0 {
+            pszMainIcon: TD_ERROR_ICON,
+        },
+        pszMainInstruction: wide_heading,
+        pszContent: wide_text,
+        cButtons: buttons.len() as u32,
+        pButtons: buttons.as_ptr(),
+        ..Default::default()
+    };
+    let mut pressed = 0;
+    // SAFETY: 所有者なしのダイアログに、呼び出しの間だけ生きている文字列とボタンの配列を渡す。
+    match unsafe { TaskDialogIndirect(&config, Some(&mut pressed), None, None) } {
+        Ok(()) => pressed == IDOK.0,
+        Err(e) => {
+            logger::warn!("cannot show a dialog with buttons", error = e);
+            error_dialog(title, &format!("{heading}\n\n{text}"));
+            false
+        }
+    }
+}
+
 fn env_path(key: &str) -> Option<PathBuf> {
     std::env::var_os(key)
         .filter(|v| !v.is_empty())

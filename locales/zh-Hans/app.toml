@@ -213,6 +213,11 @@ required_title = "确认操作"
 # 刻意加长的文案：放不下的内容滚动显示，按钮保持固定。
 required_body = "此对话框保持打开，直到按下“OK”或“取消”。按对话框外部不会关闭，且后方画面停止接收输入。适用于继续前需要确认的场景，例如放弃未保存的更改或覆盖文件。若文字放不下，仅正文区域滚动，按钮固定在底部。"
 
+[startup]
+no_runtime = "未找到运行时"
+no_runtime_help = "请启动 VR 运行时，然后重新启动 nyaw。在无 VR 模式下，无需头显，直接在桌面窗口中操作 nyaw。"
+start_without_vr = "以无 VR 模式启动"
+
 [setup]
 title = "初始设置"
 welcome_title = "欢迎"

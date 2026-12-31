@@ -91,6 +91,7 @@ set(change, cx);  // 変更のキューイング
 keyboards(cx);    // キーボードの一覧の取得
 edit_keyboards(cx, edit); // キーボードの一覧の変更
 sync(app, store, cx); // 読み込み、反映、保存の依頼（ui::sync_settings が呼ぶ）
+startup_language(app); // 画面を起動する前に出すダイアログの言語
 ```
 
 <!-- /coderabbit-ai-generated:v1 -->

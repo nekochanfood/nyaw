@@ -56,6 +56,7 @@ openvr_paths_file();        // OpenVR 設定ファイルのパス取得
 openxr_runtime_manifest();  // OpenXR アクティブランタイムマニフェストのパス取得
 attach_console();           // 親コンソールへのアタッチ（--console 指定時）
 error_dialog(title, msg);   // 致命的エラー時のネイティブダイアログ表示
+error_dialog_with_action(title, heading, msg, action, close); // 続け方を選ぶボタンのあるエラーのダイアログ（action が押されたら true）
 write_file(path, contents);  // ファイルの書き込み（内容が同じなら書かない）
 read_text(path);            // テキストファイルの読み込み
 create_dir(dir);            // ディレクトリを親ごと作る
@@ -81,7 +82,9 @@ subdirs(dir);               // 直下のディレクトリ
 | 表示言語 | `GetUserDefaultUILanguage` | 環境変数 `LC_ALL` > `LC_MESSAGES` > `LANG` |
 | タイマーの精度 | 1ms に引き上げる | 変更しない（`sleep` は hrtimer により高精度） |
 | GPU の優先度 | HIGH に引き上げる | 汎用の API がないため引き上げない（常に `false`） |
-| エラーのダイアログ | `MessageBoxW` | zenity または kdialog。どちらもなければログに記録する |
+| エラーのダイアログ | `MessageBoxW`。ボタンの名前を指定するもの（`error_dialog_with_action`）は `TaskDialogIndirect` | zenity または kdialog。どちらもなければログに記録する |
+
+`TaskDialogIndirect` は comctl32 のバージョン 6 にだけある。`error_dialog_with_action` を呼ぶ実行ファイルには、バージョン 6 を指定するマニフェストを埋め込む（`gpui` の `windows-manifest` フィーチャーが埋め込む）。
 
 キーボード（`keyboard`）の Linux 側は、システムの設定が示すキー配列の検出（`keyboard::detect_layout`）だけを持つ。配列は `XKB_DEFAULT_LAYOUT` > `setxkbmap -query` > `localectl status` の順に探索する。OS への入力送信（Windows の `SendInput` に相当）には表示サーバーとの接続が要るため、Linux では `desktop` が `Host` を実装し、接続、配列の選択、送信を担う（[`../desktop/AGENT.md`](../desktop/AGENT.md)）。OS の API を直接使う監視役（`Watcher::new`）は Windows にだけある。
 

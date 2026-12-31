@@ -312,6 +312,13 @@
     "zh-Hant": { "use": "組合模式", "partOfSpeech": "Noun" }
   },
   {
+    "note": "VR ランタイムに接続せず、デスクトップのウィンドウで nyaw を操作する起動方法。コード内では novr と呼ぶ",
+    "en": { "use": "No-VR mode", "partOfSpeech": "Noun" },
+    "ja": { "use": "VR なしモード", "partOfSpeech": "Noun", "avoidInContext": ["novr", "エミュレーター"] },
+    "zh-Hans": { "use": "无 VR 模式", "partOfSpeech": "Noun" },
+    "zh-Hant": { "use": "無 VR 模式", "partOfSpeech": "Noun" }
+  },
+  {
     "note": "ダッシュボードの開閉などに割り当てる操作",
     "en": { "use": "Shortcut", "partOfSpeech": "Noun" },
     "ja": { "use": "ショートカット", "partOfSpeech": "Noun", "avoid": ["ショート・カット"] },
