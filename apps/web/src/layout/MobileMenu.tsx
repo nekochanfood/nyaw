@@ -1,4 +1,4 @@
-import { ArrowLeft } from "@phosphor-icons/react/dist/csr/ArrowLeft";
+import { CaretLeft } from "@phosphor-icons/react/dist/csr/CaretLeft";
 import { CaretRight } from "@phosphor-icons/react/dist/csr/CaretRight";
 import { Check } from "@phosphor-icons/react/dist/csr/Check";
 import { GithubLogo } from "@phosphor-icons/react/dist/csr/GithubLogo";
@@ -49,7 +49,7 @@ export function MobileMenu({ open, setOpen }: { open: boolean; setOpen: (open: b
                 onClick={back}
                 className={cx(rowClass, "w-full cursor-pointer text-left")}
               >
-                <ArrowLeft size={22} />
+                <CaretLeft size={22} weight="bold" />
                 {t("back")}
               </button>
               {locales.map((l) => (
