@@ -17,7 +17,7 @@ icon: SquaresFour
 | `nyaw.frame.start` | `(handlers) -> ()` | 允許使用者框選。使用者放開後，傳遞一張影像並結束。 |
 | `nyaw.frame.stop` | `() -> ()` | 停止框選。 |
 | `nyaw.frame.available` | `() -> boolean` | 傳回目前的 VR 執行環境是否支援擷取畫面。 |
-| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | 註冊支援情況變更時呼叫的函式（僅一個，傳入 `nil` 可取消）。 |
+| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | 註冊外掛程式載入後以及支援情況變更時呼叫的函式（僅一個，傳入 `nil` 可取消）。 |
 
 傳遞給 `nyaw.frame.start` 的處理常式如下。
 

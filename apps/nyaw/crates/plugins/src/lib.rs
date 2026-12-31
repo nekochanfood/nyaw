@@ -1228,6 +1228,7 @@ fn apply_scan(changes: Vec<Change>, since: u64, cx: &mut App) -> bool {
         osc::dispatch(&key, cx);
         worker::dispatch(&key, cx);
         media::changed(&key, cx);
+        frame::loaded(&key, cx);
     }
     if touched.is_empty() {
         return false;

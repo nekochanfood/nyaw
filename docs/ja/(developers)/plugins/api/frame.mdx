@@ -17,7 +17,7 @@ icon: SquaresFour
 | `nyaw.frame.start` | `(handlers) -> ()` | 枠を出せるようにします。利用者が枠を放すと、画像を1枚渡して終わります。 |
 | `nyaw.frame.stop` | `() -> ()` | 枠を出せないようにします。 |
 | `nyaw.frame.available` | `() -> boolean` | 使用中の VR ランタイムで画面を写し取れるかを返します。 |
-| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | 写し取れるかが変わったときに呼ぶ関数を登録します（1つだけ。`nil` で解除）。 |
+| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | 読み込んだ直後と、写し取れるかが変わったときに呼ぶ関数を登録します（1つだけ。`nil` で解除）。 |
 
 `nyaw.frame.start` に渡すハンドラーは次のとおりです。
 
