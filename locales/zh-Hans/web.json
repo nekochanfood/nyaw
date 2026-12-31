@@ -60,7 +60,6 @@
     "copyright": "© 2026 nekochanfood and other contributors"
   },
   "download": {
-    "title": "跃入自由。",
     "download_for": "下载 {os} 版",
     "archive": "归档",
     "no_packages": "此版本暂无安装包",
@@ -99,9 +98,7 @@
     "home": "返回首页"
   },
   "donate": {
-    "heading": "帮助 nyaw 保持免费",
     "body": "nyaw 由个人独立开发和维护。如果 nyaw 让 VR 体验更轻松一些，欢迎考虑捐赠，以支持持续修复问题和添加功能。",
-    "action": "通过 GitHub Sponsors 捐赠",
-    "note": "捐赠完全自愿。所有功能对所有人免费。"
+    "action": "通过 GitHub Sponsors 捐赠"
   }
 }

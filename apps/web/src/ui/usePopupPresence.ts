@@ -35,6 +35,9 @@ export function slideFrom(side: Side, distance: number, enter: Duration, exit: D
 /** 下に開くドロップダウンのメニュー */
 export const DROPDOWN_PRESENCE = slideFrom("bottom", 12, "normal", "quick");
 
+/** 上に開くドロップダウンのメニュー */
+export const DROPUP_PRESENCE = slideFrom("top", 12, "normal", "quick");
+
 /** 下に出るツールチップ */
 export const TOOLTIP_PRESENCE = slideFrom("bottom", 8, "quick", "fast");
 
