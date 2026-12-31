@@ -31,7 +31,7 @@ const SIZE: Vec2 = Vec2::new(1.152, 0.864);
 const PX: (u32, u32) = (1152, 864);
 /// 一枚目のロゴの高さ。サイトのイントロのロゴ（幅 34rem = 544px、縦横比 352.49:150.19）と同じ大きさ。
 const LOGO_HEIGHT: f32 = 544.0 * 150.19 / 352.49;
-/// イントロの後でほかの要素が現れるときに、下から上がる距離（サイトのページのフェードインと同じ）。
+/// イントロの後でほかの要素が現れるときに動く距離（サイトのページのフェードインと同じ）。メッセージは下から上へ、下の帯は上から下へ動く。
 const REVEAL_RISE: f32 = 40.0;
 /// 選択肢（[`components::choice`]）の図にするアイコンのサイズ。
 const CHOICE_ICON: f32 = 48.0;
@@ -368,6 +368,7 @@ fn page(
                 let v = wizard.read(cx);
                 (v.intro.logo.clone(), v.logo_drop.clone())
             };
+            let shift = REVEAL_RISE * (1.0 - stage.reveal);
             let welcome = components::wizard_welcome_revealing(
                 &theme,
                 "setup",
@@ -378,9 +379,12 @@ fn page(
                 start,
                 Reveal {
                     opacity: stage.reveal,
-                    // ロゴは現れる要素より遅く上がるので、ロゴがまだ下にいる間は、その分だけ下に付いて上がる（重ねない）
-                    rise: (REVEAL_RISE * (1.0 - stage.reveal))
-                        .max(logo_drop.get() * (1.0 - stage.settle)),
+                    // ロゴもまだ下にいるので、その分を足す（ロゴに重ならず、ロゴに近づきながら上がる）
+                    rise: shift + logo_drop.get() * (1.0 - stage.settle),
+                },
+                Reveal {
+                    opacity: stage.reveal,
+                    rise: -shift,
                 },
             );
             // 背景色は、通常のテーマのカードの色から、中央から広がる円でブランドの色へ塗り替わる。円はブランドの色の側にだけ見せる

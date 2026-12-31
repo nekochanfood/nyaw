@@ -194,10 +194,11 @@ pub fn wizard_welcome(
         other,
         next,
         Reveal::SHOWN,
+        Reveal::SHOWN,
     )
 }
 
-/// [`wizard_welcome`] の、`hero` のほか（タイトル・説明・下の帯）を `reveal` の見え方にするもの。`hero` の演出の間は
+/// [`wizard_welcome`] の、タイトルと説明を `message`、下の帯を `nav` の見え方にするもの。`hero` の演出の間は
 /// ほかを隠し、あとから浮かび上がらせる画面に使う。
 #[allow(clippy::too_many_arguments)]
 pub fn wizard_welcome_revealing(
@@ -208,7 +209,8 @@ pub fn wizard_welcome_revealing(
     description: impl Into<SharedString>,
     other: Option<impl IntoElement>,
     next: Button,
-    reveal: Reveal,
+    message: Reveal,
+    nav: Reveal,
 ) -> Div {
     div()
         .size_full()
@@ -225,7 +227,7 @@ pub fn wizard_welcome_revealing(
                 hero,
                 title.into(),
                 text(description.into()),
-                reveal,
+                message,
             )
             .items_center()
             .text_center(),
@@ -237,7 +239,7 @@ pub fn wizard_welcome_revealing(
                 .flex()
                 .flex_col()
                 .justify_end()
-                .child(reveal.apply(footer(id, other, next))),
+                .child(nav.apply(footer(id, other, next))),
         )
 }
 
