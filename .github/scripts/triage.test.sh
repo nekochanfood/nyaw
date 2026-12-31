@@ -48,6 +48,7 @@ check issue "scope: nyaw" '### Target / 対象\r\n\r\n- [x] nyaw (App / アプ�
 check issue "scope: panther" '### Target / 対象\n\n- [ ] nyaw (App / アプリ)\n- [x] panther (VR foundation / VR 基盤)\n- [ ] web (Website / ウェブサイト)\n'
 check issue "scope: web" '### Target / 対象\n\n- [ ] nyaw (App / アプリ)\n- [x] web (Website / ウェブサイト)\n'
 check issue "scope: nyaw,scope: panther,scope: web" '- [X] nyaw\n- [x] panther\n* [x] web（ウェブサイト）\n'
+check issue "scope: nyaw" '### Target / 対象\n\n- [x] nyaw (App / アプリ)\n\n### Do you want to address this bug yourself? / 自分でこの不具合を修正したいですか？\n\n- [x] Yes, I will fix this myself / はい、自分で修正します\n'
 check issue "" '- [ ] nyaw（アプリ）\n本文に web と書いただけ\n- [x] webhook の追加\n'
 check issue "" ''
 [ "$failed" = 0 ] && echo "ok"
