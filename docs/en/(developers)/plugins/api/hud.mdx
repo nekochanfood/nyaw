@@ -36,7 +36,7 @@ type HudContent = {
 | Array part | Required | Contents of 1 to 3 rounded surfaces, from top to bottom. Use [`nyaw.ui`](/en/docs/plugins/api/ui) elements except `ui.input`. |
 | `key` | `""` | Kind of content. When it changes, the old content fades out and the surface resizes to the new content. |
 | `width` | Content width | Width of the surfaces in pixels, limited to the panel. Required for two or more surfaces. |
-| `pointable` | `false` | Set to `true` when the HUD has controls. It then ignores small head movements, which makes it easier to point at. |
+| `pointable` | `false` | Set to `true` when the HUD has controls. It then ignores small head movements, which makes it easier to point at. While `false`, the laser passes through the HUD: controls cannot be used, and game input is not blocked. |
 | `fade` | `true` | Set to `false` to show the new content without waiting for the old content to fade out. |
 
 ## `nyaw.bar.button(spec)`

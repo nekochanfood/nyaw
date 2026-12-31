@@ -489,7 +489,7 @@ pub struct HudContent {
     pub key: String,
     /// 面の幅（px）。省くと内容に合わせる。
     pub width: Option<f32>,
-    /// 指して操作するものがある（頭の小さな動きに付いてこないようにする）。
+    /// 指して操作するものがある（頭の小さな動きに付いてこないようにする）。無ければ、レーザーが素通りする。
     pub pointable: bool,
     /// 前の内容をフェードで消してから出す。
     pub fade: bool,
