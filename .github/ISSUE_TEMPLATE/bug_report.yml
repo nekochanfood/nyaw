@@ -54,3 +54,10 @@ body:
       placeholder: |
         Windows: %LOCALAPPDATA%\nyaw\logs\nyaw.log
         Linux: ~/.local/state/nyaw/logs/nyaw.log
+
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Do you want to address this bug yourself? / 自分でこの不具合を修正したいですか？
+      options:
+        - label: Yes, I will fix this myself / はい、自分で修正します

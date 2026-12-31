@@ -46,3 +46,10 @@ body:
     attributes:
       label: Additional context / 補足情報
       description: References, mockups, or screenshots if any. / 参考資料、モックアップ、スクリーンショットなどがあれば添付してください。
+
+  - type: checkboxes
+    id: contribution
+    attributes:
+      label: Do you want to implement this feature yourself? / 自分でこの機能を実装したいですか？
+      options:
+        - label: Yes, I will implement this myself / はい、自分で実装します
