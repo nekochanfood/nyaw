@@ -424,6 +424,14 @@ fn the_button_needs_a_runtime_that_can_capture(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds(BUTTON).is_none());
     set(true, cx);
     assert!(cx.debug_bounds(BUTTON).is_some());
+    // 写し取れると分かった後に読み込んでも出す（起動したときは、いつもこの順になる）。
+    cx.update(|_, cx| {
+        plugins::load_now(std::path::Path::new(DIR), plugins::Source::Bundled, cx);
+    });
+    cx.run_until_parked();
+    cx.executor().advance_clock(Duration::from_secs(1));
+    redraw_bar(cx);
+    assert!(cx.debug_bounds(BUTTON).is_some());
 }
 
 /// コンパクトで読み始めると、コンポーズモードを終えるよう要求する（イマーシブでバーを隠す操作に当たる）。

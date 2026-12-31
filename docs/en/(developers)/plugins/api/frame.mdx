@@ -17,7 +17,7 @@ icon: SquaresFour
 | `nyaw.frame.start` | `(handlers) -> ()` | Lets the user make a frame. Ends after delivering one picture when the user lets go. |
 | `nyaw.frame.stop` | `() -> ()` | Stops the user from making a frame. |
 | `nyaw.frame.available` | `() -> boolean` | Returns whether the current VR runtime can capture the view. |
-| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | Registers one function to call when that changes. Pass `nil` to remove it. |
+| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | Registers one function to call right after the plugin loads and whenever that changes. Pass `nil` to remove it. |
 
 Pass these handlers to `nyaw.frame.start`.
 

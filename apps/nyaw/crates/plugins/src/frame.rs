@@ -161,6 +161,20 @@ fn end(cx: &mut App) -> Option<Running> {
     Some(running)
 }
 
+/// プラグイン `key` を読み込んだ: 写し取れるかを伝える。ランタイムの状態は起動してすぐに決まり、その後は変わらないことが多い
+/// ので、変わったときに伝えるだけでは、後から読み込んだプラグインに届かない。
+pub(crate) fn loaded(key: &str, cx: &mut App) {
+    let found = cx.try_global::<Plugins>().and_then(|plugins| {
+        let plugin = plugins.list.iter().find(|p| p.key() == key)?;
+        let f = plugin.vm.as_ref()?.shared.frame.changed.borrow().clone()?;
+        Some((f, plugin.generation))
+    });
+    if let Some((f, generation)) = found {
+        let now = Value::Boolean(available(cx));
+        call(key, generation, &f, now, None, cx);
+    }
+}
+
 /// 最後に伝えた、写し取れるか。
 struct Told(bool);
 

@@ -17,7 +17,7 @@ icon: SquaresFour
 | `nyaw.frame.start` | `(handlers) -> ()` | 允许用户框选。用户松开后，传递一张图像并结束。 |
 | `nyaw.frame.stop` | `() -> ()` | 停止框选。 |
 | `nyaw.frame.available` | `() -> boolean` | 返回当前 VR 运行时是否支持截取画面。 |
-| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | 注册支持情况变化时调用的函数（仅一个，传入 `nil` 可取消）。 |
+| `nyaw.frame.on_available` | `(callback: ((available: boolean) -> ())?) -> ()` | 注册插件加载后以及支持情况变化时调用的函数（仅一个，传入 `nil` 可取消）。 |
 
 传递给 `nyaw.frame.start` 的处理函数如下。
 

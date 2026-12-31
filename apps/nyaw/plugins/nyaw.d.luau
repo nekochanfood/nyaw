@@ -325,7 +325,7 @@ declare nyaw: {
 	frame: {
 		-- 枠の中を写し取れるランタイムか。
 		available: () -> boolean,
-		-- 写し取れるかが変わったら呼ぶ関数を登録する（1つだけ。nil で外す）。
+		-- 写し取れるかを、読み込んだ直後と、変わったときに受け取る関数を登録する（1つだけ。nil で外す）。
 		on_available: (callback: ((available: boolean) -> ())?) -> (),
 		-- 枠を出せるようにする。ユーザーが押した操作のハンドラーからだけ呼べ、`nyaw.hud` を出している間だけ働く。放すと `on_release`、
 		-- 画像が届くと `on_image`（`image` か、写し取れなかった理由の `error`）を1回呼んで終わる。
