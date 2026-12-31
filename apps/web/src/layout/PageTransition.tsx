@@ -13,7 +13,7 @@ import { reducedMotion } from "@/motion/reducedMotion";
 import { waitSettled } from "@/motion/stage";
 import { scrollToTop } from "@/motion/useSmoothScroll";
 
-/** ページのフェードアウトとフェードインの時間（ms） */
+/** ページのフェードアウトとフェードインの時間（ms）。カードの色のクロスフェード（styles.css の [data-card]）と合わせる */
 const FADE_MS = 400;
 
 /** ドキュメントの中を移るときに、本文を上下にずらす量（px）。ページの出入りより小さくする */
@@ -151,7 +151,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
           opacity: [0, 1],
           y: [DOCS_SHIFT, 0],
           duration: duration("normal"),
-          ease: "out(2)",
+          ease: "outCirc",
           onComplete: () => {
             for (const part of parts) {
               part.style.removeProperty("opacity");
@@ -194,7 +194,7 @@ export function PageTransition({ children }: { children: ReactNode }) {
     motion.addEventListener("change", finish);
     void waitSettled(router, abort.signal).then(() => {
       finishProgress.current();
-      anim = animate(el, { opacity: [0, 1], y: [40, 0], duration: FADE_MS, ease: "out(2)" });
+      anim = animate(el, { opacity: [0, 1], y: [40, 0], duration: FADE_MS, ease: "outCirc" });
       if (motion.matches) anim.complete();
     });
     return () => {
