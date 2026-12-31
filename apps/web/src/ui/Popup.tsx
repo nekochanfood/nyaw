@@ -8,6 +8,7 @@ import { duration } from "@/motion/duration";
 import { reducedMotion } from "@/motion/reducedMotion";
 import {
   DROPDOWN_PRESENCE,
+  DROPUP_PRESENCE,
   type Presence,
   TOOLTIP_PRESENCE,
   usePopupPresence,
@@ -46,6 +47,8 @@ export function MenuCaret({ open, className }: { open: boolean; className?: stri
 type PopupProps = {
   /** Root に渡している open。出入りのアニメーションに使う */
   open: boolean;
+  /** トリガーのどちら側に開くか（既定は下）。空きが足りなければ反対側に開く */
+  side?: "top" | "bottom";
   /** トリガーに対する横方向の揃え（既定は右端） */
   align?: "start" | "center" | "end";
   presence?: Presence;
@@ -55,12 +58,13 @@ type PopupProps = {
 
 /**
  * Menu.Root の中に置く。Portal から Popup までと、出入りのアニメーションをまとめたもの。
- * トリガーの下に、指定した端（既定は右端）をそろえて開く
+ * トリガーの下（`side` で上にも変えられる）に、指定した端（既定は右端）をそろえて開く
  */
 export function MenuPopup({
   open,
+  side = "bottom",
   align = "end",
-  presence = DROPDOWN_PRESENCE,
+  presence = side === "top" ? DROPUP_PRESENCE : DROPDOWN_PRESENCE,
   className,
   children,
 }: PopupProps) {
@@ -69,7 +73,7 @@ export function MenuPopup({
     <Menu.Portal>
       <Menu.Positioner
         className="z-(--layer-popup)"
-        side="bottom"
+        side={side}
         align={align}
         sideOffset={8}
         // 画面を囲む帯の内側に収める

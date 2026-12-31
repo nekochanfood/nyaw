@@ -35,9 +35,14 @@ test("ダウンロードページは安定版の配布物を表示する", async
   await expect(windows).toHaveAttribute("href", "/stable-setup.exe");
   const linux = page.getByRole("button", { name: "Download for Linux" });
   const top = async (el: typeof windows) => (await el.boundingBox())!.y;
-  // 閲覧者の OS のボタンを上に置く
+  // 閲覧者の OS のボタンを、狭い画面では上に、広い画面では下（リンクのすぐ上）に置く
+  await page.setViewportSize({ width: 390, height: 844 });
   expect(await top(windows)).toBeLessThan(await top(linux));
+  await page.setViewportSize({ width: 1280, height: 720 });
+  expect(await top(windows)).toBeGreaterThan(await top(linux));
+  // ボタンが右下にあるので、メニューは上に開く
   await linux.click();
+  await expect(page.getByRole("menu")).toHaveAttribute("data-side", "top");
   await expect(page.getByRole("menuitem").first()).toHaveAttribute("href", "/stable.AppImage");
 });
 

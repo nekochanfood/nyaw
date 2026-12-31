@@ -60,7 +60,6 @@
     "copyright": "© 2026 nekochanfood and other contributors"
   },
   "download": {
-    "title": "nyaw をダウンロード",
     "download_for": "{os} 版をダウンロード",
     "archive": "アーカイブ",
     "no_packages": "配布ファイルはありません",
@@ -99,9 +98,7 @@
     "home": "ホームに戻る"
   },
   "donate": {
-    "heading": "nyaw の開発を支える",
-    "body": "nyaw は個人で開発している無料の VR オーバーレイです。これからも不具合を直し、新しい機能を届けられるよう、寄付で応援していただけるとうれしいです。",
-    "action": "GitHub Sponsors で寄付する",
-    "note": "寄付は任意です。どなたでも無料ですべての機能を使えます。"
+    "body": "nyaw は個人開発のプロジェクトです。今後の開発を寄付で応援していただけるとうれしいです。",
+    "action": "GitHub Sponsors で寄付する"
   }
 }

@@ -60,7 +60,6 @@
     "copyright": "© 2026 nekochanfood and other contributors"
   },
   "download": {
-    "title": "Dive into freedom.",
     "download_for": "Download for {os}",
     "archive": "Archive",
     "no_packages": "No downloads for this release",
@@ -99,9 +98,7 @@
     "home": "Back to home"
   },
   "donate": {
-    "heading": "Help keep nyaw free",
-    "body": "nyaw is developed and maintained as a personal project. If nyaw makes your time in VR a little easier, please consider donating to support ongoing bug fixes and new features.",
-    "action": "Donate via GitHub Sponsors",
-    "note": "Donations are optional. Every feature is free for everyone."
+    "body": "nyaw is a personal project. If it makes your VR experience easier, please consider donating to support ongoing updates.",
+    "action": "Donate via GitHub Sponsors"
   }
 }
