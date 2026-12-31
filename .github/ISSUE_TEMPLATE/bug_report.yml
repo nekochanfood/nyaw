@@ -1,5 +1,5 @@
 name: Bug report / バグ報告
-description: Report a bug or unexpected behavior / 不具合や予期しない挙動を報告する
+description: Report a bug or unexpected behaviour / 不具合や予期しない挙動を報告する
 labels: ["bug"]
 body:
   - type: checkboxes
@@ -13,14 +13,26 @@ body:
         - label: web (Website / ウェブサイト)
 
   - type: textarea
-    id: what_happened
+    id: summary
     attributes:
-      label: What happened? / 不具合の内容
-      description: Describe what actually happened and what you expected. / 実際に起きたことと、期待していた挙動を簡潔に書いてください。
-      placeholder: |
-        Actual / 実際に起きたこと:
+      label: Summary / 概要
+      description: Briefly describe the bug. / 不具合の概要を簡潔に書いてください。
+    validations:
+      required: true
 
-        Expected / 期待していた挙動:
+  - type: textarea
+    id: expected_behaviour
+    attributes:
+      label: Expected behaviour / 想定していた挙動
+      description: Describe what you expected to happen. / 想定していた挙動を書いてください。
+    validations:
+      required: true
+
+  - type: textarea
+    id: actual_behaviour
+    attributes:
+      label: Actual behaviour / 実際の挙動
+      description: Describe what actually happened. / 実際の挙動を書いてください。
     validations:
       required: true
 
