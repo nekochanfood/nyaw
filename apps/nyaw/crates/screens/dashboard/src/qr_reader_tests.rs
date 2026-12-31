@@ -471,7 +471,10 @@ fn set_framing(cx: &mut VisualTestContext, size: Option<Vec2>) {
 #[gpui::test]
 fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
     let cx = start(cx);
-    take_commands(cx, 2);
+    // ガイドは見るだけなので、レーザーを素通りさせる（ゲームへの入力を止めない）。
+    let opened = take_commands(cx, 2);
+    assert!(opened.contains(&PanelCommand::PassThrough(true)));
+    assert!(!opened.contains(&PanelCommand::PassThrough(false)));
     // 振動を除いた操作と、両手に共通の振動の周波数（振動しなければ `None`）。
     let take = |cx: &mut VisualTestContext| {
         let (felt, rest): (Vec<_>, Vec<_>) = take_commands(cx, 2)
@@ -531,6 +534,7 @@ fn the_frame_and_the_result_make_sounds(cx: &mut TestAppContext) {
     assert!(felt.is_some());
     let near = LazyFollow::new(0.9).at_height(-0.4).facing_head();
     assert!(commands.contains(&PanelCommand::LazyFollow(Some(near))));
+    assert!(commands.contains(&PanelCommand::PassThrough(false)));
     let shutter = commands.iter().any(|c| {
         matches!(c, PanelCommand::PlayAtPoint { position, pitch, .. } if *position == CENTER && *pitch == 1.0)
     });

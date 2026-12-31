@@ -228,7 +228,8 @@ type SocketHandlers = {
 type OscArg = number | boolean | string | { int: number }
 -- HUD の内容。配列の部分は、上から並べる丸い面（3つまで）。`key` が替わると、前の内容をフェードで消し、面を伸び縮みさせて
 -- 新しい内容につなぐ（`fade = false` なら、すぐに出す）。`width` は面の幅（px。広すぎればパネルに収める）で、省くと内容に合わせる（面が1つのとき
--- だけ）。`pointable` は、指して操作するものがあるとき（頭の小さな動きに付いてこないようにする）。
+-- だけ）。`pointable` は、指して操作するものがあるとき（頭の小さな動きに付いてこないようにする）。`true` にしないとレーザーが素通りし、
+-- ボタンなどを押せない。
 export type HudContent = { key: string, width: number?, pointable: boolean?, fade: boolean?, [number]: Element }
 -- 枠の中を写し取った画像。`nyaw.worker.run` にそのまま渡すと、`{ width, height, pixels }`（`pixels` は RGBA8 の `buffer`）として
 -- 届く。ピクセルは、ここからは読めない。

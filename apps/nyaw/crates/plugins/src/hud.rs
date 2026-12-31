@@ -85,6 +85,8 @@ pub(crate) fn open(key: &str, generation: u64, render: Function, cx: &mut App) {
             let hud = plugins.huds.get_mut(&owner).filter(|h| h.serial == serial);
             hud.map(|h| h.panel = Some((panel, view))).is_some()
         });
+        // 見るだけの内容として開く。操作するものがあれば、最初に描くときに指せるようにする（`HudPanel::show`）。
+        commands(panel, [PanelCommand::PassThrough(true)], cx);
         if !current {
             // 開く前にやめていれば、すぐ閉じる。
             cx.defer(move |cx| commands(panel, [PanelCommand::Close], cx));
@@ -176,7 +178,7 @@ impl HudPanel {
         (self.from_width + (to - self.from_width) * t, t, moving)
     }
 
-    /// 描く内容を `hud` にする。`key` が替わっていれば、動きを始め、段の数と付いてくる動きを合わせる。
+    /// 描く内容を `hud` にする。指せるかどうかと付いてくる動きを合わせ、`key` が替わっていれば、動きを始めて段の数も合わせる。
     fn show(&mut self, hud: &HudContent, main: Node, cx: &mut Context<Self>) {
         let next = Shown {
             key: hud.key.clone(),
@@ -188,30 +190,29 @@ impl HudPanel {
         let same = self.shown.as_ref().is_some_and(|s| s.key == next.key);
         let from = self.width().0;
         let before = self.shown.replace(next);
-        if same {
-            return;
-        }
         let next = self.shown.as_ref().expect("set above");
         let (rows, pointable) = match &before {
             Some(before) => (before.rows, before.pointable),
             None => (0, false),
         };
         let mut changes = Vec::new();
-        if rows != next.rows && (before.is_some() || next.rows > 0) {
+        if !same && rows != next.rows && (before.is_some() || next.rows > 0) {
             let more = next.rows as f32 * (components::NAV_BAR_HEIGHT + spacing::SM);
             changes.push(PanelCommand::Resize(PANEL_PX.0, PANEL_PX.1 + more as u32));
         }
         if pointable != next.pointable {
-            // 指して操作するものは、頭の小さな動きに付いてこないようにする。
+            // 指して操作するものは、頭の小さな動きに付いてこないようにする。見るだけのものは、レーザーを素通りさせる
+            // （後ろのパネルを指せ、ゲームへの入力も止めない）。
             let follow = if next.pointable {
                 follow()
             } else {
                 follow().hud()
             };
             changes.push(PanelCommand::LazyFollow(Some(follow)));
+            changes.push(PanelCommand::PassThrough(!next.pointable));
         }
         commands(self.panel, changes, cx);
-        let Some(before) = before else {
+        let Some(before) = before.filter(|_| !same) else {
             return;
         };
         self.from_width = from;
