@@ -33,7 +33,8 @@ const SLOT_LIMIT_MS = 5000;
 
 /**
  * 読み込み画面を進める。ランディングページ（イントロの配置先があるページ）では、HTML を読み終えた時点
- * （DOMContentLoaded）で、スピナーをフルロゴのイントロに替えて再生する。背景は最初からブランドの色で、丸のイントロは再生の途中で始まる。
+ * （DOMContentLoaded）で、スピナーをフルロゴのイントロに替えて再生する。ロゴの右耳が動くときに半分進むように、読み込み画面の背景色を
+ * 外枠と同じ色から、中央から広がる円でブランドの色に塗り替える（layout/brandWipe.ts）。丸のイントロは、塗り替えの後に始まる。
  * 背景は、ロゴの再生と丸のイントロの両方が終わるまで残す。
  * 画像やフォントの読み込みは待たない。
  *
@@ -186,19 +187,17 @@ function waitIntroSlot(cancelled: () => boolean) {
 }
 
 /*
-  CSS を読み込む前から描画できるよう、読み込み画面の見た目はここに直接記述する。読み込み画面は外枠と同じく黒で固定し、
-  ランディングページだけは最初からブランドの色（styles.css の [data-brand] と --brand-card。スピナーのリングは --neutral-border-subtle）にする。
+  CSS を読み込む前から描画できるよう、読み込み画面の見た目はここに直接記述する。読み込み画面は外枠と同じく黒で固定する。
   背景色は外枠の黒（#000000）、スピナーのリングの背景色はそれより一段明るい色（メニューボタンと同じ #282828）にし、アクセントカラーだけは
   styles.css の役割（--accent）があればそれを、まだなら標準の値を直接使う。
+  ランディングページでは、塗り替え（styles.css の .brand-wipe）の塗り替え前の色も黒にする。
   スピナーの指定は直下の SVG に限る（読み込み画面に置くイントロの SVG に当てると回転してしまう）。
 */
 const STYLE = `
 #loading-screen{position:fixed;inset:0;z-index:100;display:flex;align-items:center;justify-content:center;background-color:#000000}
-#loading-screen[data-brand]{background-color:#eff1f5}
+#loading-screen.brand-wipe{--std-card:#000000}
 #loading-screen>svg circle{stroke:#282828}
-#loading-screen[data-brand]>svg circle{stroke:#ccd0da}
 #loading-screen>svg circle+circle{stroke:var(--accent,oklch(0.5558 0.1622 252.19))}
-#loading-screen[data-brand]>svg circle+circle{stroke:#7287fd}
 #loading-screen>svg{animation:loading-spin .8s linear infinite}
 @keyframes loading-spin{to{transform:rotate(360deg)}}
 @media (prefers-reduced-motion:reduce){#loading-screen>svg{animation-duration:2.4s}}
@@ -207,6 +206,8 @@ const STYLE = `
 
 /** アクセスした直後に、ページの上に重ねる読み込み画面。ランディングページでは、読み込みを終えると中央でフルロゴのイントロを再生する */
 export function LoadingScreen() {
+  // ランディングページでは、黒からブランドの色への塗り替えをする（styles.css の .brand-wipe）。
+  // ほかのページは、黒のまま
   const landing = useBubblesPage();
   return (
     <>
@@ -217,7 +218,7 @@ export function LoadingScreen() {
           {"#loading-screen{display:none}[data-intro-static]{visibility:visible!important}"}
         </style>
       </noscript>
-      <output id="loading-screen" aria-busy="true" data-brand={landing ? "" : undefined}>
+      <output id="loading-screen" aria-busy="true" className={landing ? "brand-wipe" : undefined}>
         <svg aria-hidden width="48" height="48" viewBox="0 0 50 50">
           <circle cx="25" cy="25" r="20" fill="none" strokeWidth="6" />
           <circle

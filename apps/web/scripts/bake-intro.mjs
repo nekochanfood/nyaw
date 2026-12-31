@@ -1,5 +1,5 @@
 // `apps/web` で `node scripts/bake-intro.mjs` を実行する。Chrome と `ffmpeg` が必要。
-// 描画が重くなる90フレーム（`src/layout/bakedIntro.ts` の `FIRST_FRAME`）からイントロの最終フレームまでを透過・可逆でまとめる。
+// ワイプ開始（`WIPE_FROM`）からイントロの最終フレームまでを透過・可逆でまとめる。
 import { chromium } from "@playwright/test";
 import { spawn } from "node:child_process";
 import { once } from "node:events";

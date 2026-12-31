@@ -59,6 +59,8 @@
   /* 帯の上の控えめな文字（フッター）、帯の色の面に引く線（狭い画面のメニュー、ドキュメントのページ一覧） */
   --frame-text-low: var(--neutral-text-low);
   --frame-line: var(--neutral-border-subtle);
+  /* ランディングページのイントロ背景の初期色（外枠と同じ黒）とブランド色（塗り替えに使う） */
+  --std-card: var(--outer);
   /* ライトだけをサポートする */
   color-scheme: light;
   /* ブランドのカードの色 */
@@ -166,7 +168,9 @@
 
 /*
   ブランドテーマ。`data-brand` を付けた要素の中だけに適用する（ランディングページの本文カードなど）。
-  帯は Crust
+  帯は Crust。ランディングページでは、ロゴイントロの右耳が動くときに半分進むよう、
+  カードの背景色だけが外枠と同色から中央から広がる円でブランド色へ塗り替わる（下の
+  `.brand-wipe`）。背景の円は塗り替わった円の内側にだけ見えるため、コンテンツの色は初めからこのテーマにしてある
 */
 [data-brand] {
   /* 文字の色は継承するので、body の標準の色のままにならないように、ここで置き直す */
@@ -188,6 +192,40 @@
   --danger: #d20f39;
   --frame-text-low: var(--neutral-text-low);
   --frame-line: var(--neutral-border-subtle);
+}
+
+/*
+  カードの背景色の塗り替え。中央から円が広がり、円の内側がブランド色になる（外側は外枠と同色）。`layout/brandWipe.ts` がロゴの再生
+  フレームごとに `--wipe`（円の大きさ。0のとき全体が外枠と同色、1のとき四隅まで届いて全体がブランド色）を設定する。
+  フレームごとに更新するのは読み込み画面内だけで、下のページのカードは塗り替え完了時にまとめて切り替える。背景の円（`.brand-mask`）はブランド色になった円の内側にだけ見せる
+*/
+@property --wipe {
+  syntax: "<number>";
+  inherits: false;
+  initial-value: 0;
+}
+.brand-wipe {
+  background-image: radial-gradient(
+    circle farthest-corner at 50% 50%,
+    var(--brand-card) calc(var(--wipe) * 100%),
+    var(--std-card) calc(var(--wipe) * 100%)
+  );
+}
+.brand-mask {
+  mask-image: radial-gradient(
+    circle farthest-corner at 50% 50%,
+    #000 calc(var(--wipe) * 100%),
+    transparent calc(var(--wipe) * 100%)
+  );
+}
+/* 塗り替えを終えたら、全部ブランドの色。動きを減らす設定（.motion がない）では、塗り替えずにはじめから */
+:root[data-brand-in] .brand-wipe,
+:root:not(.motion) .brand-wipe {
+  --wipe: 1;
+}
+:root[data-brand-in] .brand-mask,
+:root:not(.motion) .brand-mask {
+  mask-image: none;
 }
 
 /* Tailwind の色は、上の役割とアクセントだけにする */

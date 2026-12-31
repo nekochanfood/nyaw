@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 
 import { enterBubbles } from "@/bubbles/intro";
+import { BUBBLES_FROM, finishBrand, sweepBrand } from "@/layout/brandWipe";
 import { bakedIntro } from "./bakedIntro";
 import { Logo } from "@/layout/Logo";
 import { reducedMotion } from "@/motion/reducedMotion";
@@ -16,11 +17,6 @@ import { cx } from "@/ui/variants";
 const VIEW_BOX = { w: 352.49, h: 150.19 };
 /** Lottie の合成の四辺にある余白（assets/animations/logo-full/build.mjs の MARGIN） */
 const MARGIN = 24;
-
-/** 右耳がぴくっと動き出すフレーム（introLogo.test.ts が検証する） */
-export const RIGHT_EAR_FRAME = 120;
-/** 丸のイントロを始めるフレーム。移動（bubbles.css の transform。1.6秒）の中間を、右耳より0.3秒早める */
-const BUBBLES_FROM = RIGHT_EAR_FRAME - (1.6 / 2 + 0.3) * 60;
 
 /**
  * イントロロゴのサイズ。読み込み画面とランディングページの配置先で統一し、移行時にサイズが変わらないようにする。
@@ -86,8 +82,8 @@ export async function loadIntroLogo(): Promise<IntroLogo> {
   svg.style.transform = "none";
   const baked = bakedIntro(stage, svg);
   let stopped = false;
-  // 代わりにロゴ外形のコンテナ（node）を独立したレイヤーにする。レイヤーを分けないと、再生中に動く丸と
-  // 同じレイヤーにロゴの SVG が描画され、丸が動くたびに SVG ごと再描画される。Android ではこの再描画が間に合わず、ロゴが点滅して
+  // 代わりにロゴ外形のコンテナ（node）を独立したレイヤーにする。レイヤーを分けないと、再生中に毎フレーム塗り替わる背景（brandWipe.ts）や丸と
+  // 同じレイヤーにロゴの SVG が描画され、塗り替えのたびに SVG ごと再描画される。Android ではこの再描画が間に合わず、ロゴが点滅して
   // フレームレートが落ちる。コンテナごと動かすため、SVG レイヤーだけが端数の位置にずれることはない。配置先へ渡すときに外れる（IntroLogoSlot）
   node.style.willChange = "transform";
   return {
@@ -107,6 +103,7 @@ export async function loadIntroLogo(): Promise<IntroLogo> {
           const frame = Math.min(from + Math.floor(((now - start) / 1000) * animationData.fr), to);
           // 最後のフレームは SVG で描く（この後、押せる部品として使い続ける）
           if (frame === to || !baked?.draw(frame)) anim.goToAndStop(frame, true);
+          sweepBrand(frame);
           if (!entered && frame >= BUBBLES_FROM) {
             entered = true;
             onBubbles();
@@ -201,6 +198,11 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
     placed = logo;
     setAdopted(logo);
   }, []);
+
+  // 別のページから移ってきたときは、塗り替えを見せない。描く前に、はじめからブランドの色にする
+  useLayoutEffect(() => {
+    if (selfPlay) finishBrand();
+  }, [selfPlay]);
 
   useEffect(() => {
     let cancelled = false;
