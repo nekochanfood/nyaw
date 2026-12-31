@@ -109,7 +109,7 @@ if ($text -notmatch 'emulator compositing on GPU') { throw 'the emulator did not
 if ($text -notmatch 'audio output state') { throw 'the audio thread did not start' }
 if ($text -match 'steam audio unavailable') { throw 'Steam Audio was not loaded' }
 # 同梱するプラグインはビルドの引数で指定する。指定を忘れてもビルドは成功するので、読み込まれたことを確認する
-foreach ($id in 'net.chanfoo.nyaw.extras.now-playing', 'net.chanfoo.nyaw.extras.qr-reader', 'net.chanfoo.nyaw.extras.watch', 'net.chanfoo.nyaw.extras.theme') {
+foreach ($id in 'net.chanfoo.nyaw.extras.now-playing', 'net.chanfoo.nyaw.extras.qr-reader', 'net.chanfoo.nyaw.extras.watch', 'net.chanfoo.nyaw.extras.theme', 'net.chanfoo.nyaw.extras.key-sound') {
     if ($text -notmatch "plugin loaded.*plugin=$([regex]::Escape($id)) ") { throw "$id was not bundled" }
 }
 

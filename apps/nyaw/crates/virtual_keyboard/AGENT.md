@@ -18,7 +18,7 @@
 | `panel.rs` | 召喚したキーボードのパネル（`KeyboardPanel`）と閉じるボタン、パネルの大きさと置き方、設定の見本（`preview`）。 |
 | `view.rs` | キーを並べて押させるビュー（`KeyboardView`）: 配列の読み込みと OS への追従、押下・リピート、設定の操作。 |
 | `keycap.rs` / `legend.rs` / `swap.rs` | キー 1 つの刻印の描画 / 刻印の置き方（描画から切り離した計算） / 刻印の字の入れ替えの動き。 |
-| `sound.rs` | キーを押したときの音。 |
+| `sound.rs` | キーを押したときの音。標準の音（`assets/`。[ruido](https://ruido.ana.sh/) のテーマ `plastic` の `type` と、その Enter、Backspace、Space の音。MIT）を埋め込み、設定で選んだプラグインの音があれば、`plugins` がグローバル（`KeySounds`）に入れたものを鳴らす。 |
 
 ## 仮想キーボードの空間配置と動作
 

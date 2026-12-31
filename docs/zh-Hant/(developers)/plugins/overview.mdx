@@ -33,8 +33,9 @@ icon: BookOpen
 | 檔案 | 必要 | 用途 |
 | --- | --- | --- |
 | `plugin.toml` | 必要 | ID、名稱、版本、API 版本與宣告的權限 |
-| `init.luau` | 必要 | 註冊頁面、錶盤與計時器的進入點腳本 |
+| `init.luau` | 必要（只新增[按鍵音效](#key-sounds)時可省略） | 註冊頁面、錶盤與計時器的進入點腳本 |
 | `locales/<lang>.toml` | 選用 | [`nyaw.t`](/zh-Hant/docs/plugins/api/nyaw#nyaw-t) 使用的已翻譯字串 |
+| `key_sounds/<ID>/` | 選用 | 鍵盤的[按鍵音效](#key-sounds) |
 
 <Details title="套件（.nyawplugin）結構規則">
   - `.nyawplugin` 副檔名不區分大小寫。
@@ -43,11 +44,34 @@ icon: BookOpen
   - 開發時使用資料夾以便熱重新載入，發布時則使用 `.nyawplugin` 套件。
 </Details>
 
+## 新增按鍵音效 [#key-sounds]
+
+將 WAV 檔案放入 `key_sounds/<ID>/`，即可在 **設定 → 輸入 → 鍵盤 → 外觀** 的 **按鍵音效類型** 中選擇該音效。不需要撰寫程式碼。
+
+| 檔案 | 必要 | 對應按鍵 |
+| --- | --- | --- |
+| `tap.wav` | 必要 | 下列三個按鍵以外的所有按鍵 |
+| `enter.wav` | 選用 | Enter |
+| `backspace.wav` | 選用 | Backspace |
+| `spacebar.wav` | 選用 | Space |
+
+沒有專用檔案的按鍵會使用 `tap.wav`。每次按下按鍵時，nyaw 會將音高最多改變 10%，避免連續按鍵的聲音完全相同。
+
+在 `locales/<lang>.toml` 中填寫設定裡顯示的名稱。如果沒有目前語言的名稱，會顯示英文名稱；連英文名稱也沒有時則顯示 ID。
+
+```toml title="locales/zh-Hant.toml"
+[key_sounds]
+soft = "柔和"
+```
+
+- `<ID>` 可使用小寫字母、數字與連字號，最長 64 位元組。
+- 每個檔案最大 1 MiB，每個外掛程式最多可新增 16 種按鍵音效。
+
 ## 載入來源
 
 | 來源 | 位置 | 啟用方式 |
 | --- | --- | --- |
-| **內建** | 內嵌於 nyaw（[在組建時選擇](/zh-Hant/docs/building#bundled-plugins)） | 除非使用者在設定中關閉，否則保持啟用（保留命名空間 `net.chanfoo.nyaw`）。正式發布版內建 `net.chanfoo.nyaw.extras.now-playing`（正在播放畫面）、`net.chanfoo.nyaw.extras.qr-reader`（QR 碼讀取器）、`net.chanfoo.nyaw.extras.watch`（錶盤）與 `net.chanfoo.nyaw.extras.theme`（色彩佈景主題） |
+| **內建** | 內嵌於 nyaw（[在組建時選擇](/zh-Hant/docs/building#bundled-plugins)） | 除非使用者在設定中關閉，否則保持啟用（保留命名空間 `net.chanfoo.nyaw`）。正式發布版內建 `net.chanfoo.nyaw.extras.now-playing`（正在播放畫面）、`net.chanfoo.nyaw.extras.qr-reader`（QR 碼讀取器）、`net.chanfoo.nyaw.extras.watch`（錶盤）、`net.chanfoo.nyaw.extras.theme`（色彩佈景主題）與 `net.chanfoo.nyaw.extras.key-sound`（按鍵音效） |
 | **開發用** | `--plugins=<dir>` | 不需核准即可執行（除非指向安裝資料夾） |
 | **已安裝** | OS 外掛程式安裝資料夾 | 在使用者於設定中啟用前保持暫停 |
 

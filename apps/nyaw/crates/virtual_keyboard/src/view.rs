@@ -2,7 +2,7 @@ use super::{
     InputRouting, KeyboardInput, catalog, ime,
     keycap::{Swaps, is_toggled, key_legend, toggled_color},
     send_key,
-    sound::{jittered_pitch, key_sound},
+    sound::{KeySounds, jittered_pitch},
     swap, system_keyboard,
 };
 use design::{
@@ -543,12 +543,12 @@ impl KeyboardView {
         }
     }
 
-    /// 押したキー（`code`）を打ち、音（`sound`）を押した位置（`at`）から鳴らす。文字を打つキーなら長押しで繰り返す。
+    /// 押したキー（`code`、名前は `name`）を打ち、その音を押した位置（`at`）から鳴らす。文字を打つキーなら長押しで繰り返す。
     fn press_down(
         &mut self,
         code: u16,
         hand: Option<usize>,
-        sound: &'static [u8],
+        name: &str,
         at: kernel::Vec2,
         window: &Window,
         cx: &mut Context<Self>,
@@ -570,7 +570,7 @@ impl KeyboardView {
         }
         if preferences.key_sound && struck {
             let play = kernel::PanelCommand::PlayAt {
-                sound: kernel::audio::Sound::Wav(sound),
+                sound: cx.default_global::<KeySounds>().of(name).clone(),
                 at,
                 pitch: jittered_pitch(),
                 volume: preferences.key_sound_volume,
@@ -1338,12 +1338,12 @@ fn key_cells(
     cx: &mut Context<KeyboardView>,
 ) -> Vec<gpui::AnyElement> {
     let code = key.code;
-    let sound = key_sound(&key.name);
-    let hover: gpui::SharedString = format!("key-{}", key.name).into();
+    let name: gpui::SharedString = key.name.clone().into();
+    let hover: gpui::SharedString = format!("key-{name}").into();
     key.regions()
         .into_iter()
         .map(|(x, y, w, h)| {
-            let hover = hover.clone();
+            let (name, hover) = (name.clone(), hover.clone());
             div()
                 .absolute()
                 .left(px(x * unit))
@@ -1370,7 +1370,7 @@ fn key_cells(
                         this.press_down(
                             code,
                             hand,
-                            sound,
+                            &name,
                             kernel::Vec2::new(f32::from(at.x), f32::from(at.y)),
                             window,
                             cx,

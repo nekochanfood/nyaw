@@ -35,6 +35,7 @@ nyaw 固有の設定であるため、ライセンスは MPL-2.0 とする。
 | `[keyboard]` | `key_gap` | 浮動小数点数 (`0.0`〜`2.0`)<br>`Preference::KeyGap` | `1.0` | キー間の間隔倍率（0.1 刻み）。 |
 | `[keyboard]` | `enter_stretch` | 浮動小数点数 (`0.0`〜`1.0`)<br>`Preference::EnterStretch` | `0.0` | 6 角形の Enter（ISO / JIS）の右側を伸ばす量（1u。0.25 刻み）。右端に並ぶキー（Backspace・右 Shift・右 Ctrl）も同じだけ伸び、その右のキーはずれる。長方形の Enter（ANSI）では効かない。 |
 | `[keyboard]` | `key_sound` | 真偽値<br>`Preference::KeySound` | `true` | キー押下時の打鍵音の有効化。 |
+| `[keyboard]` | `key_sound_kind` | 文字列（`KeySoundChoice`）<br>`Preference::KeySoundKind` | `"net.chanfoo.nyaw.key-sound/standard"` | 打鍵音の種類。プラグインの音は `<プラグインの ID>/<音の ID>` で書く。この形でない値は標準の音として読む（同じテーブルのほかの値は残す）。 |
 | `[keyboard]` | `key_sound_volume` | 浮動小数点数 (`0.0`〜`1.0`)<br>`Preference::KeySoundVolume` | `1.0` | 打鍵音の音量（0.1 刻み）。 |
 | `[keyboard]` | `os_own_keyboards` | 真偽値<br>`Preference::OsOwnKeyboards` | `false` | OS キーボードでも、OS の設定に合わせずに nyaw のキーボード（`list` の `selected`）を使う。地球儀のキーの一覧で選ぶと変わる。 |
 | `[keyboard]` | `list` | `{ language, form, … }` の配列<br>`edit_keyboards` | 未設定 (空) | nyaw の入力欄に出すキーボードの一覧。1 項目は言語（`ja`、`zh-Hans`）と種類（`form`）の組で、文字を変換するなら変換エンジンの ID（`engine`。OS ごとに異なる）も持つ。`form = "xkb"` は配列（`layout` / `variant`）を持つ。未設定なら、初めて使うときに OS の配列と画面の言語から作る。読み取れない項目（新しい版の種類など）は使わず、書き戻すときに残す。 |

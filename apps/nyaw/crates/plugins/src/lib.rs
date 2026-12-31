@@ -12,6 +12,7 @@ mod frame;
 mod freeze;
 mod http;
 mod hud;
+mod key_sound;
 mod limit;
 mod manifest;
 mod media;
@@ -30,6 +31,7 @@ pub use actions::{DashboardHost, press, set_dashboard};
 pub use font::PluginFont;
 pub use freeze::{freeze, frozen};
 pub use hud::hud_spot;
+pub use key_sound::PluginKeySound;
 pub use manifest::{API, Manifest, PERMISSIONS, RESERVED, valid_id};
 pub use media::{AppWindow, MediaApps, set_apps as set_media_apps};
 pub use package::{EXTENSION, install, is_package};
@@ -329,7 +331,7 @@ fn load_bundled(cx: &mut App) {
 /// よらない。
 pub fn load_extras(cx: &mut App) {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../../plugins/extras");
-    for name in ["now-playing", "qr-reader", "watch", "theme"] {
+    for name in ["now-playing", "qr-reader", "watch", "theme", "key-sound"] {
         load_now(&Path::new(root).join(name), Source::Bundled, cx);
     }
 }
@@ -405,9 +407,10 @@ pub struct Plugin {
     wanted: Option<String>,
     /// ユーザーが有効にしていないため動かしていない。
     disabled: bool,
-    /// プラグインのテーマとフォント（読み込めたときのみ）。
+    /// プラグインのテーマ、フォント、打鍵音（読み込めたときのみ）。
     themes: Vec<PluginTheme>,
     fonts: Vec<PluginFont>,
+    key_sounds: Vec<PluginKeySound>,
     /// リロード要求番号（[`Plugins::requests`]）。要求前に開始した監視の結果では要求を消さない。
     requested: u64,
 }
@@ -1285,6 +1288,7 @@ fn load(
         requested: 0,
         themes: Vec::new(),
         fonts: Vec::new(),
+        key_sounds: Vec::new(),
     };
     let result = files.and_then(|files| {
         let manifest = files
@@ -1314,6 +1318,7 @@ fn load(
         }
         let themes = theme::read(&files)?;
         let fonts = font::read(&files)?;
+        let key_sounds = key_sound::read(&files)?;
         let vm = Vm::start(
             &manifest.id,
             &files,
@@ -1321,7 +1326,7 @@ fn load(
             &manifest.permissions,
             storage(&manifest.id),
         )?;
-        Ok(Some((vm, themes, fonts)))
+        Ok(Some((vm, themes, fonts, key_sounds)))
     });
     match result {
         Ok(None) => {
@@ -1332,7 +1337,7 @@ fn load(
             );
             plugin.disabled = true;
         }
-        Ok(Some((vm, themes, fonts))) => {
+        Ok(Some((vm, themes, fonts, key_sounds))) => {
             logger::info!(
                 "plugin loaded",
                 plugin = plugin.key(),
@@ -1341,6 +1346,7 @@ fn load(
             plugin.vm = Some(vm);
             plugin.themes = themes;
             plugin.fonts = fonts;
+            plugin.key_sounds = key_sounds;
         }
         Err(e) => {
             logger::warn!(
@@ -2500,10 +2506,55 @@ fn notify(key: &str, cx: &mut App) {
     sync_looks(cx);
 }
 
-/// 設定で選んだ色のテーマとフォントを現在のものにする。
+/// 設定で選んだ色のテーマ、フォント、打鍵音を現在のものにする。
 fn sync_looks(cx: &mut App) {
     sync_theme(cx);
     sync_font(cx);
+    sync_key_sound(cx);
+}
+
+/// 選べるプラグインの打鍵音（[`key_sounds`]）。
+#[derive(Debug, Clone, PartialEq)]
+pub struct KeySoundInfo {
+    /// `<プラグイン ID>/<音の ID>`（設定の `keyboard.key_sound_kind` の値）。
+    pub name: String,
+    /// 選ぶ画面に出す、今の言語での名前。
+    pub title: String,
+}
+
+/// 読み込めたプラグインの打鍵音（プラグインの並び順、ID の順）。無効にしたプラグインのものは出さない。
+pub fn key_sounds(cx: &App) -> Vec<KeySoundInfo> {
+    let Some(plugins) = cx.try_global::<Plugins>() else {
+        return Vec::new();
+    };
+    let lang = i18n::current(cx).code();
+    (plugins.list.iter())
+        .filter(|p| !p.disabled)
+        .flat_map(|p| {
+            let key = p.key();
+            p.key_sounds.iter().map(move |s| KeySoundInfo {
+                name: format!("{key}/{}", s.id),
+                title: s.name(lang).to_string(),
+            })
+        })
+        .collect()
+}
+
+/// 設定で選んだ打鍵音（`keyboard.key_sound_kind`）をキーボードに渡す。そのプラグインが無ければ標準の音で鳴らす
+/// （選んだ音は設定に残す）。
+fn sync_key_sound(cx: &mut App) {
+    let chosen = match preferences::get(cx).key_sound_kind {
+        preferences::KeySoundChoice::Standard => None,
+        preferences::KeySoundChoice::Plugin(name) => {
+            cx.try_global::<Plugins>().and_then(|plugins| {
+                let (key, id) = name.rsplit_once('/')?;
+                let plugin = (plugins.list.iter()).find(|p| !p.disabled && p.key() == key)?;
+                let sound = plugin.key_sounds.iter().find(|s| s.id == id)?;
+                Some(sound.sounds.clone())
+            })
+        }
+    };
+    cx.set_global(chosen.unwrap_or_default());
 }
 
 /// 選べるプラグインのフォント（[`fonts`]）。

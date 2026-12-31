@@ -46,11 +46,12 @@ pub fn install(package: &Path, root: &Path) -> Result<PathBuf, String> {
     // 置き換えた後に読み込めないと分かっているバージョンで動作中のバージョンを上書きしないよう、テーマとメッセージも先に検査する。
     let themes = crate::theme::read(&files)?;
     let fonts = crate::font::read(&files)?;
+    let key_sounds = crate::key_sound::read(&files)?;
     crate::vm::locales(&files)?;
     // コードもテーマも無いパッケージは何もしないので、動作中のバージョンを置き換えない（空白のみの `init.luau` もコード無しとみなす）。
     let code = (files.iter()).any(|(p, b)| p == "init.luau" && !b.trim_ascii().is_empty());
-    if themes.is_empty() && fonts.is_empty() && !code {
-        return Err("the package has no init.luau, themes or fonts".into());
+    if themes.is_empty() && fonts.is_empty() && key_sounds.is_empty() && !code {
+        return Err("the package has no init.luau, themes, fonts or key sounds".into());
     }
     // 実行時はソースのみ読み込むため、バイトコード版で動作中のバージョンを置き換えない。
     if (files.iter()).any(|(p, b)| p == "init.luau" && crate::vm::is_bytecode(b)) {

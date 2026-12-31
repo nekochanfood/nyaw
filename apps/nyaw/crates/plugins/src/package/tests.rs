@@ -55,7 +55,10 @@ fn installs_under_the_id() {
     let root = dir.join("plugins");
     // コードもテーマも無いパッケージは何もしないので、インストールしない。
     let empty = install(&from, &root).unwrap_err();
-    assert_eq!(empty, "the package has no init.luau, themes or fonts");
+    assert_eq!(
+        empty,
+        "the package has no init.luau, themes, fonts or key sounds"
+    );
     std::fs::write(
         &from,
         zip(&[("plugin.toml", MANIFEST), ("init.luau", " \n")]),
