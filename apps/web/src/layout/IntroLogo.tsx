@@ -39,12 +39,30 @@ export interface IntroLogo {
   destroy: () => void;
 }
 
-/** イントロを読み込み、最初のフレームで止めた状態で返す */
-export async function loadIntroLogo(): Promise<IntroLogo> {
-  const [{ default: lottie }, { default: animationData }] = await Promise.all([
+const importIntro = () =>
+  Promise.all([
     import("lottie-web/build/player/lottie_svg"),
     import("@assets/animations/logo-full/logo-full-light.json"),
   ]);
+
+/** 先読みを待つ上限（ms）。読み込みが遅いときや失敗したときは、待たずにページを出す */
+const PRELOAD_LIMIT_MS = 2000;
+
+/**
+ * 別ページからランディングページへ遷移する前に、イントロのコードとデータを読み込む（ルートの `loader`）。遷移後に読み込むと、
+ * ページのフェードインの途中でロゴの準備が重なり、描画が止まってからロゴが現れる
+ */
+export async function preloadIntroLogo() {
+  if (import.meta.env.SSR || reducedMotion()) return;
+  await Promise.race([
+    importIntro().catch(() => {}),
+    new Promise((resolve) => setTimeout(resolve, PRELOAD_LIMIT_MS)),
+  ]);
+}
+
+/** イントロを読み込み、最初のフレームで止めた状態で返す */
+export async function loadIntroLogo(): Promise<IntroLogo> {
+  const [{ default: lottie }, { default: animationData }] = await importIntro();
   const node = document.createElement("div");
   node.className = introLogoClass;
   node.setAttribute("role", "img");
@@ -176,8 +194,9 @@ export function adoptIntroLogo(logo: IntroLogo) {
  * - `pending` の間（初回表示時で、読み込み画面のイントロがこれから渡される）は、静止画も出さずに領域だけを確保しておく。
  * - 別ページから遷移してきたとき（マウント時点で `pending` でない）は、自身でイントロを読み込み、ページが見え始めたら再生する。
  *   読み込む間は領域だけを確保しておき、動きを減らす設定のときと読み込めないときは静止画を表示する。
+ *   自身で再生したイントロと円の動きが終わったら `onPlayed` を呼ぶ（読み込めないときも呼ぶ）。
  */
-export function IntroLogoSlot({ pending }: { pending: boolean }) {
+export function IntroLogoSlot({ pending, onPlayed }: { pending: boolean; onPlayed: () => void }) {
   const box = useRef<HTMLDivElement>(null);
   const host = useRef<HTMLDivElement>(null);
   const [adopted, setAdopted] = useState<IntroLogo | null>(null);
@@ -212,13 +231,22 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
         async (logo) => {
           if (cancelled) return logo.destroy();
           adopt(logo);
+          // 再生中は、読み込み画面での再生と同じく独立したレイヤーにして、動く円と一緒に再描画させない
+          logo.node.style.willChange = "transform";
           await pageVisible(box.current);
           // 持ち出されたロゴは、移った先で再生を続ける
-          if (!destroyed) await logo.play(enterBubbles);
+          if (destroyed) return;
+          await logo.play(enterBubbles);
+          // 開始済みの円の、残りの動きを待つ
+          await enterBubbles();
+          if (cancelled) return;
+          logo.node.style.willChange = "";
+          onPlayed();
         },
         () => {
           enterBubbles();
           setFailed(true);
+          onPlayed();
         },
       );
     } else {
@@ -237,7 +265,7 @@ export function IntroLogoSlot({ pending }: { pending: boolean }) {
       }
       current.current = null;
     };
-  }, [selfPlay, adopt]);
+  }, [selfPlay, adopt, onPlayed]);
 
   const showIntro = adopted !== null;
   const waiting = pending || (selfPlay && !failed && !adopted);

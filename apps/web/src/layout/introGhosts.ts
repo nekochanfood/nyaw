@@ -65,12 +65,9 @@ export function createGhosts(screen: HTMLElement, logo: HTMLElement) {
         place(pair, 0);
       }
     },
-    /** 本物を出して（写しと同じ最後の見た目）、ページ側の登場の動き（useRiseIn）はしないようにする */
+    /** 本物を出す（写しと同じ最後の見た目） */
     finish() {
       for (const { real } of [...pairs, ...fadePairs]) real.style.opacity = "1";
-      // アニメーション完了前にランディングページを離れていたら、フラグを付ける対象はない
-      const bottom = document.querySelector<HTMLElement>("[data-landing-bottom]");
-      if (bottom) bottom.dataset.ghosted = "";
       layer.remove();
     },
     destroy: () => layer.remove(),

@@ -223,6 +223,17 @@
 :root:not(.motion) .brand-wipe {
   --wipe: 1;
 }
+/*
+  ランディングページだけカードの色が違うので、ほかのページと行き来するときは、色をクロスフェードする（時間はページのフェードと同じ。
+  layout/PageTransition.tsx の FADE_MS）。塗り替えを終えたカードはグラデーションを外し、背景色だけで見せる。
+  About ページへ引き継ぐときは、カードと同じ見た目のパネルが上に重なるため、すぐに変える
+*/
+.motion [data-card]:not(:has([data-handoff])) {
+  transition: background-color 400ms ease-in-out;
+}
+.motion[data-brand-in] [data-card].brand-wipe {
+  background-image: none;
+}
 :root[data-brand-in] .brand-mask,
 :root:not(.motion) .brand-mask {
   mask-image: none;
@@ -368,10 +379,11 @@
   opacity: 0;
 }
 /*
-  ランディングページのボタンとその背後のグラデーション、および About ページ下部の見出しとボタン。表示のたびに動くため、
-  ヘッダーのような完了済みマーカーは持たない
+  ランディングページの見出しとボタン、その背後のグラデーションは、読み込み画面のイントロが終わるまで隠す（写しを読み込み画面の上に出す。
+  layout/introGhosts.ts）。About ページ下部の見出しとボタンは、表示のたびに動く
 */
-.motion :is([data-landing-item], [data-landing-fade], [data-about-item]) {
+.motion [data-landing-bottom][data-pending] :is([data-landing-item], [data-landing-fade]),
+.motion [data-about-item] {
   opacity: 0;
 }
 

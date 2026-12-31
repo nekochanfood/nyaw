@@ -1,12 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { createTimeline, stagger } from "animejs";
-import { type RefObject, useLayoutEffect, useRef, useSyncExternalStore } from "react";
+import { useCallback, useState, useSyncExternalStore } from "react";
 
 import { usePrepareAbout } from "@/about/prepare";
 import { translate, useLocale, useT } from "@/i18n/index";
-import { IntroLogoSlot, pageVisible } from "@/layout/IntroLogo";
-import { useIntroPending, useLoadingDone } from "@/layout/Loading";
-import { SLIDE_MS } from "@/layout/loadingTransition";
+import { IntroLogoSlot, preloadIntroLogo } from "@/layout/IntroLogo";
+import { useIntroPending } from "@/layout/Loading";
 import { reducedMotion } from "@/motion/reducedMotion";
 import { isSupportedOS } from "@/platform";
 import { pageTitle, seo } from "@/seo";
@@ -23,6 +21,7 @@ export const Route = createFileRoute("/$locale/")({
       description: translate(locale, "meta", "description"),
     });
   },
+  loader: () => preloadIntroLogo(),
   component: Landing,
 });
 
@@ -33,49 +32,6 @@ const useSupportedOS = () =>
     () => isSupportedOS(navigator.userAgent),
     () => true,
   );
-
-/**
- * 見出しとボタン（`[data-landing-item]`）を後ろ（md 以上では右）から順に下から上へ、背後のグラデーション
- * （`[data-landing-fade]`）を滑らかに表示する。アニメーション開始までは `styles.css` の `.motion` で隠す。
- * ページ全体のフェードイン（`PageTransition`）が始まってから、ロゴが配置先へ移動するのと同じ再生時間（`SLIDE_MS`）とイージングで動かす
- * （ページが透明な間に動くと見えないうちに終了する）。
- * イントロから開いたときは、読み込み画面が本文カードの形に縮む間にゴースト（`introGhosts.ts`）が演出を終えるため動かさない
- */
-function useRiseIn(ref: RefObject<HTMLElement | null>, pending: boolean) {
-  const loaded = useLoadingDone();
-  useLayoutEffect(() => {
-    const el = ref.current;
-    // 写し（introGhosts.ts）が読み込み画面の上で出したときは、もう済んでいる
-    if (!loaded || pending || !el || reducedMotion() || "ghosted" in el.dataset) return;
-    let cancelled = false;
-    let timeline: ReturnType<typeof createTimeline> | undefined;
-    void pageVisible(el).then(() => {
-      if (cancelled) return;
-      timeline = createTimeline()
-        .add(
-          el.querySelectorAll("[data-landing-item]"),
-          {
-            opacity: [0, 1],
-            y: [32, 0],
-            duration: SLIDE_MS,
-            ease: "inOut(3)",
-            delay: stagger(50, { from: "last" }),
-          },
-          0,
-        )
-        // ボタンの後ろのグラデーションは、場所を動かさず、ボタンと同じ時間をかけて滑らかに現れる
-        .add(
-          el.querySelectorAll("[data-landing-fade]"),
-          { opacity: [0, 1], duration: SLIDE_MS, ease: "inOut(3)" },
-          0,
-        );
-    });
-    return () => {
-      cancelled = true;
-      timeline?.cancel();
-    };
-  }, [ref, loaded, pending]);
-}
 
 /**
  * ランディングページ。フルロゴをカード中央に配置し、その下部に見出しとボタンを置く。初回表示時は読み込み画面の
@@ -92,9 +48,10 @@ function Landing() {
   const nav = useT("nav");
   const locale = useLocale();
   const supported = useSupportedOS();
-  const bottom = useRef<HTMLDivElement>(null);
-  useRiseIn(bottom, pending);
-  usePrepareAbout(locale, pending);
+  // 別のページから移ってきたときは、ロゴの配置先がイントロを再生する。先読みが重なると再生が止まって見えるため、終わるまで待つ
+  const [played, setPlayed] = useState(() => pending || reducedMotion());
+  const onPlayed = useCallback(() => setPlayed(true), []);
+  usePrepareAbout(locale, pending || !played);
   // 2つのボタンで共通のプロパティー
   const common = {
     "data-landing-item": true,
@@ -112,11 +69,12 @@ function Landing() {
         data-landing-logo
         className="relative z-10 row-start-2 flex items-center justify-center p-(--content-pad-x)"
       >
-        <IntroLogoSlot pending={pending} />
+        <IntroLogoSlot pending={pending} onPlayed={onPlayed} />
       </div>
       <div
-        ref={bottom}
         data-landing-bottom
+        // 読み込み画面のイントロの間だけ隠す（styles.css）。別のページから移ってきたときは、ページと一緒に登場させる
+        data-pending={pending ? "" : undefined}
         className="isolate row-start-3 flex flex-col items-start gap-6 self-end px-(--corner-margin-x) pt-8 pb-(--corner-margin-y) md:flex-row md:items-end md:justify-between md:pt-16"
       >
         {/* 背面は背景の円と色が紛れるため、カードの背景色へフェードさせて円を弱める（アプリのセットアップ画面と同じ）。コンテナ下端からボタンと下余白の高さ分だけ敷く。ロゴは前面（`z-10`）にあるため重なっても隠れない */}
