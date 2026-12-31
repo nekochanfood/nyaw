@@ -81,5 +81,19 @@ export function stepFrames(stepMs: number) {
   Date.now = () => Math.round(epoch + time);
 }
 
+/**
+ * 動きのあるページを開き、ヘッダーを操作できるようになったら時間を止める。以後は `page.clock.runFor(ms)` で進めた分だけ、
+ * 描画のコールバックとタイマーが時刻の順に動く。描画の遅い環境（CI のヘッドレスの WebKit）では、実時間で待つと、途中の
+ * 描画が飛んだり、閉じるアニメーションが描かれる前に、クリーンアップのタイマーが要素を外したりする。
+ * anime.js は読み込んだ時の `Date.now` を使い続けるため、時計はページを開く前に差し替える（`fixFrameTime` では間に合わない）
+ */
+export async function gotoStopped(page: Page, path: string) {
+  await page.clock.install();
+  await page.goto(path, { waitUntil: "domcontentloaded" });
+  await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
+  // 止める時刻には、止めるまでに過ぎる分より先の時刻しか指定できない
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 5000);
+}
+
 /** 開いているページで、以後の描画の時刻を一定の刻みで進める */
 export const fixFrameTime = (page: Page, stepMs = 16) => page.evaluate(stepFrames, stepMs);

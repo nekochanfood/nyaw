@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { fixFrameTime, gotoStill, waitForShown, watchErrors } from "./helpers";
+import { gotoStill, gotoStopped, waitForShown, watchErrors } from "./helpers";
 
 test("メニューで言語を替え、cookie に残し、メニューは開いたままにする", async ({
   page,
@@ -67,15 +67,17 @@ test("ネストしたメニューは同じパネルに留まり、一覧の先�
   await expect(dialog.getByRole("button", { name: "戻る", exact: true })).toHaveCount(0);
 });
 
+/** メニューの開閉と、中の画面の切り替えが、どれも終わる時間（ms） */
+const MENU_MS = 2000;
+
 test("動きがあるとき、ネストしたメニューは面を開いたまま横にスライドする", async ({ page }) => {
-  await page.goto("/en/about", { waitUntil: "domcontentloaded" });
-  await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
+  await gotoStopped(page, "/en/about");
   await page.getByRole("button", { name: "Open menu" }).click();
   const dialog = page.getByRole("dialog");
+  await page.clock.runFor(MENU_MS);
   await expect(dialog.getByRole("link", { name: "About" })).toHaveCSS("opacity", "1");
   await expect(page.locator("[data-menu-panel]")).toHaveCSS("overflow-y", "auto");
 
-  await fixFrameTime(page, 16);
   await page.evaluate(() => {
     const panel = document.querySelector<HTMLElement>("[data-menu-panel]")!;
     const stack = panel.querySelector<HTMLElement>("[data-menu-stack]")!;
@@ -100,10 +102,9 @@ test("動きがあるとき、ネストしたメニューは面を開いたま�
     });
   });
   await dialog.getByRole("button", { name: "Languages" }).click();
+  await page.clock.runFor(MENU_MS);
   await expect(dialog.getByRole("button", { name: "Back", exact: true })).toBeVisible();
-  await expect
-    .poll(() => page.locator('[data-menu-screen="language"]').evaluate((el) => el.style.transform))
-    .toBe("");
+  await expect(page.locator('[data-menu-screen="language"]')).toHaveAttribute("style", "");
   const result = await page.evaluate(() => {
     const log = (window as unknown as { slideLog: { xs: number[]; width: number; panel: Element } })
       .slideLog;
@@ -121,27 +122,32 @@ test("動きがあるとき、ネストしたメニューは面を開いたま�
 test("ネストした一覧からメニューの外を押して閉じるとき、画面を入れ替えず中身も消える", async ({
   page,
 }) => {
-  await page.goto("/en/about", { waitUntil: "domcontentloaded" });
-  await page.locator("html[data-header-ready]").waitFor({ state: "attached" });
+  await gotoStopped(page, "/en/about");
   await page.getByRole("button", { name: "Open menu" }).click();
   const dialog = page.getByRole("dialog");
+  await page.clock.runFor(MENU_MS);
   await expect(page.locator("[data-menu-panel]")).toHaveCSS("overflow-y", "auto");
   await dialog.getByRole("button", { name: "Languages" }).click();
-  await expect(dialog.getByRole("button", { name: "Back", exact: true })).toBeVisible();
-  await expect
-    .poll(() => page.locator('[data-menu-screen="language"]').evaluate((el) => el.style.transform))
-    .toBe("");
+  await page.clock.runFor(MENU_MS);
+  await expect(page.locator('[data-menu-screen="language"]')).toHaveAttribute("style", "");
 
   await page.evaluate(() => {
     const panel = document.querySelector<HTMLElement>("[data-menu-panel]")!;
     const stack = panel.querySelector<HTMLElement>("[data-menu-stack]")!;
-    const log = { screens: new Set<string>(), maxHeightShift: 0, height: stack.offsetHeight };
+    const item = stack.querySelector<HTMLElement>("[data-menu-item][lang=ja]")!;
+    const log = {
+      screens: new Set<string>(),
+      maxHeightShift: 0,
+      height: stack.offsetHeight,
+      opacity: Number(getComputedStyle(item).opacity),
+    };
     Object.assign(window, { closeLog: log });
     const record = () => {
       if (!stack.isConnected) return;
       for (const el of panel.querySelectorAll("[data-menu-screen]")) {
         log.screens.add(el.getAttribute("data-menu-screen")!);
       }
+      log.opacity = Number(getComputedStyle(item).opacity);
       log.maxHeightShift = Math.max(
         log.maxHeightShift,
         Math.abs(stack.getBoundingClientRect().height - log.height),
@@ -155,16 +161,20 @@ test("ネストした一覧からメニューの外を押して閉じるとき�
   });
   const box = (await page.locator("[data-menu-panel]").boundingBox())!;
   await page.mouse.click(box.x + box.width / 2, box.y + box.height + 50);
-  await expect(dialog.getByRole("button", { name: "日本語" })).toHaveCSS("opacity", "0");
+  await page.clock.runFor(MENU_MS);
   await expect(dialog).toHaveCount(0);
   const seen = await page.evaluate(() => {
     const log = (
-      window as unknown as { closeLog: { screens: Set<string>; maxHeightShift: number } }
+      window as unknown as {
+        closeLog: { screens: Set<string>; maxHeightShift: number; opacity: number };
+      }
     ).closeLog;
-    return { screens: [...log.screens], maxHeightShift: log.maxHeightShift };
+    return { ...log, screens: [...log.screens] };
   });
   expect(seen.screens).toEqual(["language"]);
   expect(seen.maxHeightShift).toBeLessThan(1);
+  // 外される前に、内容が消えきっている
+  expect(seen.opacity).toBe(0);
 
   await page.getByRole("button", { name: "Open menu" }).click();
   await expect(dialog.getByRole("link", { name: "Home" })).toBeVisible();
