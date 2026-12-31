@@ -347,7 +347,54 @@ impl<'de> Deserialize<'de> for FontChoice {
     }
 }
 
-/// 名前を `'static` にする（[`WristChoice`]、[`ThemeChoice`]、[`FontChoice`] を `Copy` のまま設定に置くため）。同じ名前は1回だけ
+/// キーを押した音の種類（`keyboard.key_sound_kind`）: 標準の音か、プラグインの音（`<プラグインの ID>/<音の ID>`）。
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
+pub enum KeySoundChoice {
+    #[default]
+    Standard,
+    /// プラグインの音。プラグインが無い間も選んだまま残す（標準の音で代わりに鳴らす）。
+    Plugin(&'static str),
+}
+
+impl KeySoundChoice {
+    /// プラグインの音 `name`（`<プラグインの ID>/<音の ID>`）。名前の形でなければ `None`。
+    pub fn plugin(name: &str) -> Option<Self> {
+        plugin_item(name).map(Self::Plugin)
+    }
+
+    /// 設定ファイルの値。標準の音も、プラグインの音と同じ形で書く。
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Standard => "net.chanfoo.nyaw.key-sound/standard",
+            Self::Plugin(name) => name,
+        }
+    }
+}
+
+impl Serialize for KeySoundChoice {
+    fn serialize<S: serde::Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        s.serialize_str(self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for KeySoundChoice {
+    /// 読めない名前は、標準の音にする。エラーにすると、同じ `[keyboard]` の表にある種類や大きさまで既定に戻ってしまう。
+    fn deserialize<D: serde::Deserializer<'de>>(d: D) -> Result<Self, D::Error> {
+        let name = String::deserialize(d)?;
+        if name == Self::Standard.key() {
+            return Ok(Self::Standard);
+        }
+        Ok(Self::plugin(&name).unwrap_or_else(|| {
+            logger::warn!(
+                "unknown key sound in settings, using the default",
+                sound = name
+            );
+            Self::default()
+        }))
+    }
+}
+
+/// 名前を `'static` にする（[`WristChoice`]、[`ThemeChoice`]、[`FontChoice`]、[`KeySoundChoice`] を `Copy` のまま設定に置くため）。同じ名前は1回だけ
 /// 確保する。確保した名前が [`MAX_INTERNED`] に達したら、新しい名前は確保せずに `None` を返す（選ぶ画面には出さない）。
 // ponytail: 確保した名前は終了まで解放しない。上限までの量（1つ193バイトまで）に抑える。
 fn intern(name: &str) -> Option<&'static str> {

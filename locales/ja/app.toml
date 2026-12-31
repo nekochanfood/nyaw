@@ -458,6 +458,7 @@ size = "キーボードサイズ"
 key_gap = "キーの間隔"
 enter_stretch = "Enter の右側の幅"
 key_sound = "打鍵音"
+key_sound_kind = "打鍵音の種類"
 key_sound_volume = "打鍵音の音量"
 # オンにすると、ほかのアプリの入力欄でも変換できる。注釈は、_note が Windows、_choice_note が Linux のもの。
 desktop_ime = "デスクトップでも nyaw のキーボードを使う"

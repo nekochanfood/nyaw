@@ -2652,6 +2652,43 @@ fn a_chosen_plugin_font_becomes_the_ui_font(cx: &mut TestAppContext) {
     assert_eq!(standard.family.as_ref(), design::font::FAMILY);
 }
 
+/// 同梱の打鍵音（`extras/key-sound`）を設定で選ぶとキーボードの音が替わる。プラグインを止めるか標準に戻すと、標準の音に戻る。
+#[gpui::test]
+fn a_chosen_key_sound_reaches_the_keyboard(cx: &mut TestAppContext) {
+    use preferences::KeySoundChoice;
+    use ui::keyboard::KeySounds;
+    let dir = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../plugins/extras/key-sound"
+    );
+    let id = "net.chanfoo.nyaw.extras.key-sound";
+    let name = format!("{id}/membrane");
+    let choose = |choice, cx: &mut App| {
+        let state = cx.default_global::<preferences::State>();
+        state.current.key_sound_kind = choice;
+        sync_looks(cx);
+        cx.global::<KeySounds>().clone()
+    };
+    cx.update(|cx| {
+        load_now(Path::new(dir), Source::Bundled, cx);
+        assert_eq!(list(cx)[0].error, None);
+        for (lang, title) in [("ja", "メンブレン"), ("en", "Membrane")] {
+            i18n::set_current(cx, i18n::Lang::from_code(lang).unwrap());
+            let title = title.to_string();
+            let name = name.clone();
+            assert_eq!(key_sounds(cx), [KeySoundInfo { name, title }]);
+        }
+        let membrane = KeySoundChoice::plugin(&name).unwrap();
+        let tap = include_bytes!("../../../plugins/extras/key-sound/key_sounds/membrane/tap.wav");
+        let tap = kernel::audio::Sound::Shared(tap.as_slice().into());
+        assert_eq!(choose(membrane, cx).tap, tap);
+        assert_eq!(choose(KeySoundChoice::Standard, cx), KeySounds::default());
+        assert_eq!(choose(membrane, cx).tap, tap);
+        set_bundled(id, false, cx);
+        assert_eq!(*cx.global::<KeySounds>(), KeySounds::default());
+    });
+}
+
 /// 1回だけ `reply` を返すループバックの HTTP サーバー（オリジンと、受け取った要求の先頭）。
 fn http_server(reply: &'static str) -> (String, std::thread::JoinHandle<String>) {
     use std::io::{Read, Write};

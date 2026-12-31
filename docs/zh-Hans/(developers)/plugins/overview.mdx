@@ -33,8 +33,9 @@ icon: BookOpen
 | 文件 | 必需 | 用途 |
 | --- | --- | --- |
 | `plugin.toml` | 必需 | ID、名称、版本、API 版本以及声明的权限 |
-| `init.luau` | 必需 | 注册页面、表盘和定时器的入口脚本 |
+| `init.luau` | 必需（仅添加[按键音](#key-sounds)时可省略） | 注册页面、表盘和定时器的入口脚本 |
 | `locales/<lang>.toml` | 可选 | 用于 [`nyaw.t`](/zh-Hans/docs/plugins/api/nyaw#nyaw-t) 的翻译字符串 |
+| `key_sounds/<ID>/` | 可选 | 键盘的[按键音](#key-sounds) |
 
 <Details title="包（.nyawplugin）结构规则">
   - `.nyawplugin` 文件扩展名不区分大小写。
@@ -43,11 +44,34 @@ icon: BookOpen
   - 开发期间使用文件夹以支持热重载，分发时使用 `.nyawplugin` 包。
 </Details>
 
+## 添加按键音 [#key-sounds]
+
+将 WAV 文件放入 `key_sounds/<ID>/`，即可在 **设置 → 输入 → 键盘 → 键盘外观** 的 **按键音类型** 中选择该声音。无需编写代码。
+
+| 文件 | 必需 | 对应按键 |
+| --- | --- | --- |
+| `tap.wav` | 必需 | 除以下三个按键外的所有按键 |
+| `enter.wav` | 可选 | Enter |
+| `backspace.wav` | 可选 | Backspace |
+| `spacebar.wav` | 可选 | Space |
+
+没有专用文件的按键使用 `tap.wav`。每次按下按键时，nyaw 会将音高最多改变 10%，避免连续按键的声音完全相同。
+
+在 `locales/<lang>.toml` 中填写设置里显示的名称。如果没有当前语言的名称，则显示英语名称；英语名称也没有时显示 ID。
+
+```toml title="locales/zh-Hans.toml"
+[key_sounds]
+soft = "柔和"
+```
+
+- `<ID>` 可使用小写字母、数字和连字符，最长 64 字节。
+- 每个文件最大 1 MiB，每个插件最多可添加 16 种按键音。
+
 ## 加载来源
 
 | 来源 | 位置 | 启用方式 |
 | --- | --- | --- |
-| **内置** | 内嵌在 nyaw 中（[在构建时选择](/zh-Hans/docs/building#bundled-plugins)） | 默认启用，除非用户在设置中将其关闭（保留命名空间 `net.chanfoo.nyaw`）。公开版本内置 `net.chanfoo.nyaw.extras.now-playing`（正在播放画面）、`net.chanfoo.nyaw.extras.qr-reader`（二维码读取器）、`net.chanfoo.nyaw.extras.watch`（表盘）和 `net.chanfoo.nyaw.extras.theme`（颜色主题） |
+| **内置** | 内嵌在 nyaw 中（[在构建时选择](/zh-Hans/docs/building#bundled-plugins)） | 默认启用，除非用户在设置中将其关闭（保留命名空间 `net.chanfoo.nyaw`）。公开版本内置 `net.chanfoo.nyaw.extras.now-playing`（正在播放画面）、`net.chanfoo.nyaw.extras.qr-reader`（二维码读取器）、`net.chanfoo.nyaw.extras.watch`（表盘）、`net.chanfoo.nyaw.extras.theme`（颜色主题）和 `net.chanfoo.nyaw.extras.key-sound`（按键音） |
 | **开发** | `--plugins=<dir>` | 无需批准即可运行（除非指向安装文件夹） |
 | **已安装** | 操作系统的插件安装文件夹 | 暂停运行，直到用户在设置中启用 |
 

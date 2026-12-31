@@ -35,6 +35,7 @@ pub use panel::preview;
 use panel::{
     KeyboardPanel, candidate_space, grab_anchor, home_offset, panel_resolution, panel_size,
 };
+pub use sound::KeySounds;
 pub use view::{KeyAppearance, KeyboardView, LayoutSource};
 
 /// グローバル設定のキーボード種類（設定がなければ既定値）。

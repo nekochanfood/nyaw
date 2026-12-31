@@ -33,8 +33,9 @@ A plugin is either a single folder or a ZIP archive renamed to `.nyawplugin`. Be
 | File | Required | Purpose |
 | --- | --- | --- |
 | `plugin.toml` | Required | ID, name, version, API version, and declared permissions |
-| `init.luau` | Required | Entry script that registers pages, watch faces, and timers |
+| `init.luau` | Required (optional for a plugin that only adds [key sounds](#key-sounds)) | Entry script that registers pages, watch faces, and timers |
 | `locales/<lang>.toml` | Optional | Translated strings for [`nyaw.t`](/en/docs/plugins/api/nyaw#nyaw-t) |
+| `key_sounds/<id>/` | Optional | [Key sounds](#key-sounds) for the keyboard |
 
 <Details title="Package (.nyawplugin) layout rules">
   - The `.nyawplugin` file extension is matched case-insensitively.
@@ -43,11 +44,34 @@ A plugin is either a single folder or a ZIP archive renamed to `.nyawplugin`. Be
   - Use a folder during development for hot reload, and a `.nyawplugin` package for distribution.
 </Details>
 
+## Adding key sounds [#key-sounds]
+
+Put WAV files in `key_sounds/<id>/`, and the sound can be chosen under **Key sound type** in **Settings → Input → Keyboard → Appearance**. No code is needed.
+
+| File | Required | Keys |
+| --- | --- | --- |
+| `tap.wav` | Required | Every key except the three below |
+| `enter.wav` | Optional | Enter |
+| `backspace.wav` | Optional | Backspace |
+| `spacebar.wav` | Optional | Space |
+
+Keys without a file of their own use `tap.wav`. nyaw shifts the pitch by up to 10% on every press, so repeated keys don't sound identical.
+
+Write the name shown in Settings in `locales/<lang>.toml`. If there is no name for the current language, nyaw uses the English one, then the ID.
+
+```toml title="locales/en.toml"
+[key_sounds]
+soft = "Soft"
+```
+
+- `<id>` can use lowercase letters, digits, and hyphens, up to 64 bytes.
+- Each file can be up to 1 MiB, and a plugin can add up to 16 key sounds.
+
 ## Loading sources
 
 | Source | Location | Activation |
 | --- | --- | --- |
-| **Bundled** | Embedded in nyaw ([chosen at build time](/en/docs/building#bundled-plugins)) | Active unless the user turns it off in Settings (reserved namespace `net.chanfoo.nyaw`). Public releases bundle `net.chanfoo.nyaw.extras.now-playing` (the Now playing screen), `net.chanfoo.nyaw.extras.qr-reader` (the QR code reader), `net.chanfoo.nyaw.extras.watch` (watch faces), and `net.chanfoo.nyaw.extras.theme` (colour themes) |
+| **Bundled** | Embedded in nyaw ([chosen at build time](/en/docs/building#bundled-plugins)) | Active unless the user turns it off in Settings (reserved namespace `net.chanfoo.nyaw`). Public releases bundle `net.chanfoo.nyaw.extras.now-playing` (the Now playing screen), `net.chanfoo.nyaw.extras.qr-reader` (the QR code reader), `net.chanfoo.nyaw.extras.watch` (watch faces), `net.chanfoo.nyaw.extras.theme` (colour themes), and `net.chanfoo.nyaw.extras.key-sound` (key sounds) |
 | **Development** | `--plugins=<dir>` | Runs without approval (unless pointing at the install folder) |
 | **Installed** | OS plugin install folder | Paused until enabled by the user in Settings |
 

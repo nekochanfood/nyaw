@@ -482,18 +482,20 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
         at(&mut kit),
         (Category::Input, vec![Page::Keyboard, Page::KeyboardLooks])
     );
-    let [preview, kind, size, spacing, sound, volume] = [
+    let [preview, kind, size, spacing, sound, sound_kind, volume] = [
         "keyboard-preview",
         "setting-keyboard",
         "setting-keyboard-size",
         "setting-key-gap",
         "setting-key-sound",
+        "setting-key-sound-kind",
         "setting-key-volume",
     ]
     .map(|s| kit.bounds(s));
     assert!(preview.bottom() <= kind.top(), "the preview is on top");
     assert!(kind.bottom() <= size.top() && size.bottom() <= spacing.top());
-    assert!(spacing.bottom() <= sound.top() && sound.bottom() <= volume.top());
+    assert!(spacing.bottom() <= sound.top() && sound.bottom() <= sound_kind.top());
+    assert!(sound_kind.bottom() <= volume.top());
     assert_eq!((kind.size, sound.size), (sound.size, volume.size));
     // On by default, at full volume.
     let s = kit.app(|cx| preferences::get(cx));
@@ -615,6 +617,38 @@ fn keyboard_is_a_preview_then_type_size_spacing_key_sound_and_volume(cx: &mut Te
         f32::from(next.left() - key.right()).abs() <= 1.0,
         "{key:?} {next:?}"
     );
+}
+
+/// The kind of the key sound is chosen from a dropdown: the standard one, or one that a plugin adds. The row goes away
+/// with the key sound.
+#[gpui::test]
+fn the_kind_of_key_sound_is_chosen_from_a_dropdown(cx: &mut TestAppContext) {
+    const ROW: &str = "setting-key-sound-kind";
+    let mut kit = scenarios::vr(cx, |_, cx| {
+        plugins::load_extras(cx);
+        with_keyboard("us", cx)
+    });
+    kit.click("settings-input")
+        .click("settings-keyboard")
+        .click("settings-keyboard-looks");
+    let chosen = |kit: &mut VrKit<'_, Settings>| {
+        kit.app(|cx| {
+            let sounds = cx.global::<ui::keyboard::KeySounds>().clone();
+            (preferences::get(cx).key_sound_kind.key(), sounds)
+        })
+    };
+    let standard = chosen(&mut kit);
+    assert_eq!(standard.1, ui::keyboard::KeySounds::default());
+    let membrane = "setting-key-sound-kind-net.chanfoo.nyaw.extras.key-sound/membrane";
+    scenarios::choose(&mut kit, ROW, membrane);
+    let (kind, sounds) = chosen(&mut kit);
+    assert_eq!(kind, "net.chanfoo.nyaw.extras.key-sound/membrane");
+    assert_ne!(sounds, standard.1);
+    assert_eq!(key_sounds(&mut kit, "key-AC01"), 1);
+    scenarios::choose(&mut kit, ROW, "setting-key-sound-kind-standard");
+    assert_eq!(chosen(&mut kit), standard);
+    kit.click("setting-key-sound");
+    assert!(kit.try_bounds(ROW).is_none());
 }
 
 /// With touch (the default on the Settings screen), a tap on a key of the preview presses it, and it sounds.

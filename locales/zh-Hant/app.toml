@@ -458,6 +458,7 @@ size = "鍵盤大小"
 key_gap = "按鍵間距"
 enter_stretch = "Enter 右側的寬度"
 key_sound = "按鍵音效"
+key_sound_kind = "按鍵音效類型"
 key_sound_volume = "按鍵音效音量"
 # 開啟後，在桌面上的文字框中也能轉換輸入的文字。`_note` 用於 Windows，`_choice_note` 用於 Linux。
 desktop_ime = "在桌面使用 nyaw 鍵盤"

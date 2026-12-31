@@ -1,11 +1,12 @@
 //! キーボードの外観（入力 → キーボード（`settings-keyboard`）から開く `settings-keyboard-looks`）: 上部にプレビュー（入力操作可能・打鍵音あり、テキスト出力なし）、
-//! 下部に種類・サイズ・キー間隔・Enter の右側の幅（Enter が6角形の配列のときのみ表示）・打鍵音・音量（打鍵音有効時のみ表示）。
+//! 下部に種類・サイズ・キー間隔・Enter の右側の幅（Enter が6角形の配列のときのみ表示）・打鍵音・その種類と音量（打鍵音有効時のみ表示）。
 
 use design::{Theme, components};
 use gpui::{App, Context, Div, prelude::*};
 use kernel::subsystems::keyboard::KeyboardType;
 use preferences::{
-    ENTER_STRETCH_RANGE, KEY_GAP_RANGE, KEYBOARD_SCALE_RANGE, Preference, VOLUME_RANGE,
+    ENTER_STRETCH_RANGE, KEY_GAP_RANGE, KEYBOARD_SCALE_RANGE, KeySoundChoice, Preference,
+    VOLUME_RANGE,
 };
 use ui::prefs::{StepRow, percent};
 
@@ -110,6 +111,25 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> V
         now.key_sound,
     )
     .on_click(change(Preference::KeySound(!now.key_sound)));
+    let sounds = (plugins::key_sounds(cx).into_iter())
+        .filter_map(|s| Some((s.title.into(), KeySoundChoice::plugin(&s.name)?)))
+        .collect();
+    let sound_kind = s.select(
+        theme,
+        "setting-key-sound-kind",
+        &design::icons::MUSIC_NOTE,
+        i18n::t(cx, "settings.keyboard.key_sound_kind"),
+        now.key_sound_kind,
+        crate::plugin_options(
+            "setting-key-sound-kind",
+            KeySoundChoice::Standard,
+            now.key_sound_kind,
+            sounds,
+            KeySoundChoice::key,
+            cx,
+        ),
+        Preference::KeySoundKind,
+    );
     let volume = StepRow {
         id: "setting-key-volume",
         glyph: &design::icons::SPEAKER_HIGH,
@@ -123,7 +143,12 @@ pub(crate) fn page(s: &Settings, theme: &Theme, cx: &mut Context<Settings>) -> V
         .into_iter()
         .chain(stepped.then_some(stretch))
         .chain([sound])
-        .chain(now.key_sound.then_some(volume));
+        .chain(
+            now.key_sound
+                .then_some([sound_kind, volume])
+                .into_iter()
+                .flatten(),
+        );
     vec![preview, components::list(theme, rows)]
 }
 

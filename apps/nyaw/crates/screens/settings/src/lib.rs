@@ -484,6 +484,36 @@ fn change<C: Change>(c: C) -> impl Fn(&gpui::ClickEvent, &mut Window, &mut App) 
     move |_, _, cx| c.queue(cx)
 }
 
+/// 組み込みのもの（`standard`）と、プラグインのもの（`items`。名前と値）を並べた選択肢（[`Settings::select`]）。`key` は設定に書く値。
+/// 同じ名前が並ぶときは、設定に書く値（どれも違う）を添える。選んだもの（`now`）のプラグインが無ければ、その値を選択肢に残す。
+fn plugin_options<T: Copy + PartialEq>(
+    id: &str,
+    standard: T,
+    now: T,
+    items: Vec<(SharedString, T)>,
+    key: fn(T) -> &'static str,
+    cx: &App,
+) -> Vec<(String, SharedString, T)> {
+    let label = i18n::t(cx, "settings.appearance.plugin_standard");
+    let labels: Vec<_> = (std::iter::once(&label))
+        .chain(items.iter().map(|(l, _)| l))
+        .cloned()
+        .collect();
+    let mut options = vec![(format!("{id}-standard"), label, standard)];
+    for (label, value) in items {
+        let shown = if labels.iter().filter(|l| **l == label).count() > 1 {
+            format!("{label} ({})", key(value)).into()
+        } else {
+            label
+        };
+        options.push((format!("{id}-{}", key(value)), shown, value));
+    }
+    if !options.iter().any(|(_, _, v)| *v == now) {
+        options.push((format!("{id}-{}", key(now)), key(now).into(), now));
+    }
+    options
+}
+
 /// 見出し行。サイドバーと本体で高さを揃え、リスト上端を整列させる。タイトルは左寄せで、`left` のボタン（戻る）があればその右に置く（閉じるはナビゲーションバーが担当）。
 /// 高さはアイコンボタンと同一のため、ボタンには上下左右の追加余白を設けない（パネル内側の余白のみで四方が揃う）。
 /// ナビゲーションスタックのテスト画面（`testing::NavTest`）も同一の見出しを使用する。

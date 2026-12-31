@@ -145,6 +145,20 @@ fn values_parse_and_reject_unknown_names() {
         FontChoice::plugin("io.github.someone.fonts/round").unwrap()
     );
     assert_eq!(load("").plugin_font, FontChoice::Standard);
+    // 打鍵音は、標準の音もプラグインの音と同じ形で書く。読めない値は標準の音にし、同じ表のほかの値は残す。
+    for (value, sound) in [
+        (KeySoundChoice::Standard.key(), KeySoundChoice::Standard),
+        (
+            "io.github.someone.keys/soft",
+            KeySoundChoice::plugin("io.github.someone.keys/soft").unwrap(),
+        ),
+        ("soft", KeySoundChoice::Standard),
+    ] {
+        let table = load(&format!(
+            "[keyboard]\nkey_sound_kind = \"{value}\"\nscale = 1.5"
+        ));
+        assert_eq!((table.key_sound_kind, table.keyboard_scale), (sound, 1.5));
+    }
     // プラグインの文字盤は `<プラグインの ID>/<文字盤の ID>` で選ぶ（プラグインが無くても選んだまま残す）。
     let face = load("wrist.design = \"io.github.someone.faces/big\"").wrist_design;
     assert_eq!(

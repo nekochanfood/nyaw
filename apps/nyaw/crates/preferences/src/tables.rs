@@ -149,6 +149,9 @@ preferences! {
             enter_stretch => enter_stretch, EnterStretch(f32) = 0.0, in ENTER_STRETCH_RANGE;
             /// 仮想キーボードのキーを押した音を鳴らすか。省略で `true`。
             key_sound => key_sound, KeySound(bool) = true;
+            /// キーを押した音の種類（[`KeySoundChoice::key`]。`<プラグインの ID>/<音の ID>`。組み込みの音の ID は
+            /// `net.chanfoo.nyaw.key-sound`）。省略で標準の音。
+            key_sound_kind => key_sound_kind, KeySoundKind(KeySoundChoice) = KeySoundChoice::Standard;
             /// キーを押した音の音量（0〜1）。省略で1。
             key_sound_volume => key_sound_volume, KeySoundVolume(f32) = 1.0, in VOLUME_RANGE;
             /// OS キーボードでも、OS の設定に合わせずに nyaw のキーボード（`list` の `selected`）を使うか。地球儀のキーでの選択は

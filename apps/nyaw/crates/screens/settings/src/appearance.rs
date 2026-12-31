@@ -138,8 +138,7 @@ fn section_header(
 }
 
 /// 本文のフォントの選択行（`setting-plugin-font`）: 標準と、プラグインのフォントから選ぶ。選択肢は「名前 — プラグインの名前」と
-/// 出し、同じ名前が並ぶときは設定に書く名前（どれも違う）を添える。出すものが無く、標準を使っていれば出さない。選んだものの
-/// プラグインが無ければ、その名前を選択肢に残す（組み込みのもので描いている）。
+/// 出す（[`crate::plugin_options`]）。標準のほかに選ぶものが無ければ出さない。
 fn plugin_font(
     s: &Settings,
     theme: &Theme,
@@ -147,31 +146,15 @@ fn plugin_font(
 ) -> Option<components::Button> {
     let id = "setting-plugin-font";
     let now = preferences::get(cx).plugin_font;
-    let mut options = vec![(
-        format!("{id}-standard"),
-        i18n::t(cx, "settings.appearance.plugin_standard"),
-        FontChoice::Standard,
-    )];
-    for f in plugins::fonts(cx) {
-        if let Some(c) = FontChoice::plugin(&f.name) {
+    let fonts = (plugins::fonts(cx).into_iter())
+        .filter_map(|f| {
             let title = format!("{} — {}", f.family, f.plugin);
-            options.push((format!("{id}-{}", f.name), title.into(), c));
-        }
-    }
-    let labels: Vec<SharedString> = options.iter().map(|(_, l, _)| l.clone()).collect();
-    for (_, shown, c) in &mut options {
-        if let FontChoice::Plugin(name) = c
-            && labels.iter().filter(|l| *l == shown).count() > 1
-        {
-            *shown = format!("{shown} ({name})").into();
-        }
-    }
-    if options.len() == 1 && now == FontChoice::Standard {
+            Some((title.into(), FontChoice::plugin(&f.name)?))
+        })
+        .collect();
+    let options = crate::plugin_options(id, FontChoice::Standard, now, fonts, FontChoice::key, cx);
+    if options.len() == 1 {
         return None;
-    }
-    if !options.iter().any(|(_, _, c)| *c == now) {
-        let shown = SharedString::from(now.key());
-        options.push((format!("{id}-{}", now.key()), shown, now));
     }
     Some(s.select(
         theme,

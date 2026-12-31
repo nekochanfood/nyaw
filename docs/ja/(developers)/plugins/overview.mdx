@@ -35,8 +35,9 @@ icon: BookOpen
 | ファイル | 必須 | 役割 |
 | --- | --- | --- |
 | `plugin.toml` | 必須 | ID、名前、版、API 版、権限の宣言 |
-| `init.luau` | 必須 | 読み込み時に実行する Luau コード（ページ・文字盤・タイマーの登録） |
+| `init.luau` | 必須（[打鍵音](#key-sounds)だけを追加するなら不要） | 読み込み時に実行する Luau コード（ページ・文字盤・タイマーの登録） |
 | `locales/<言語>.toml` | 任意 | [`nyaw.t`](/ja/docs/plugins/api/nyaw#nyaw-t) で引く多言語テキスト |
+| `key_sounds/<ID>/` | 任意 | キーボードの[打鍵音](#key-sounds) |
 
 <Details title="パッケージ（.nyawplugin）の配置ルール">
   - 拡張子 `.nyawplugin` は大文字と小文字を区別しません。
@@ -45,11 +46,34 @@ icon: BookOpen
   - 開発中はフォルダー、配布時は `.nyawplugin` が扱いやすく、どちらでもそのまま読み込めます。
 </Details>
 
+## 打鍵音を追加する [#key-sounds]
+
+`key_sounds/<ID>/` に WAV ファイルを置くと、「設定」→「入力」→「キーボード」→「外観」の「打鍵音の種類」で、その音を選べるようになります。コードは不要です。
+
+| ファイル | 必須 | 鳴らすキー |
+| --- | --- | --- |
+| `tap.wav` | 必須 | 下の3つを除くすべてのキー |
+| `enter.wav` | 任意 | Enter |
+| `backspace.wav` | 任意 | Backspace |
+| `spacebar.wav` | 任意 | Space |
+
+専用のファイルがないキーでは `tap.wav` を鳴らします。同じキーを続けて押しても同じ音に聞こえないよう、nyaw は押すたびに音の高さを最大10%変えます。
+
+設定に表示する名前は `locales/<言語>.toml` に書きます。表示中の言語の名前がなければ英語の名前を、それもなければ ID を表示します。
+
+```toml title="locales/ja.toml"
+[key_sounds]
+soft = "ソフト"
+```
+
+- `<ID>` には英小文字、数字、ハイフンを使い、64バイト以内に収めます。
+- 1つのファイルは1 MiB まで、1つのプラグインで追加できる打鍵音は16個までです。
+
 ## 読み込み元
 
 | 読み込み元 | 配置先 | 動作条件 |
 | --- | --- | --- |
-| **同梱** | バイナリ内（[ビルド時に指定](/ja/docs/building#bundled-plugins)） | 利用者が設定で止めない限り動作（予約名前空間 `net.chanfoo.nyaw`）。再生中の画面の `net.chanfoo.nyaw.extras.now-playing`、QR コードリーダーの `net.chanfoo.nyaw.extras.qr-reader`、文字盤の `net.chanfoo.nyaw.extras.watch`、色のテーマの `net.chanfoo.nyaw.extras.theme` を配布版に同梱しています |
+| **同梱** | バイナリ内（[ビルド時に指定](/ja/docs/building#bundled-plugins)） | 利用者が設定で止めない限り動作（予約名前空間 `net.chanfoo.nyaw`）。再生中の画面の `net.chanfoo.nyaw.extras.now-playing`、QR コードリーダーの `net.chanfoo.nyaw.extras.qr-reader`、文字盤の `net.chanfoo.nyaw.extras.watch`、色のテーマの `net.chanfoo.nyaw.extras.theme`、打鍵音の `net.chanfoo.nyaw.extras.key-sound` を配布版に同梱しています |
 | **開発中** | `--plugins=<フォルダー>` 指定先 | 承認なしで動作（インストール先と同パスはインストール済み扱い） |
 | **インストール済み** | OS ごとのインストール先 | 設定で利用者が有効化するまで停止 |
 

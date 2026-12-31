@@ -335,12 +335,19 @@ fn items(s: &Settings, cx: &mut App) -> Vec<Item> {
         )],
     );
     if saved.key_sound {
-        let row = (
-            "setting-key-volume",
-            &icons::SPEAKER_HIGH,
-            "settings.keyboard.key_sound_volume",
-        );
-        at(Input, &looks, &[row]);
+        let rows = [
+            (
+                "setting-key-sound-kind",
+                &icons::MUSIC_NOTE,
+                "settings.keyboard.key_sound_kind",
+            ),
+            (
+                "setting-key-volume",
+                &icons::SPEAKER_HIGH,
+                "settings.keyboard.key_sound_volume",
+            ),
+        ];
+        at(Input, &looks, &rows);
     }
     at(Input, &keyboard, &[Page::Keyboards.row()]);
     let languages = [Page::Keyboard, Page::Keyboards];
