@@ -18,7 +18,7 @@ impl Render for View {
                 cx.notify()
             })
         })
-        .on_release(move |_, cx| released.update(cx, |s, _| s.1 += 1));
+        .on_release(move |_, _, cx| released.update(cx, |s, _| s.1 += 1));
         div().p(px(40.0)).child(slider)
     }
 }
@@ -346,4 +346,59 @@ fn a_filling_slider_keeps_its_travel_in_a_narrow_parent(cx: &mut TestAppContext)
     cx.simulate_mouse_move(right, MouseButton::Left, Modifiers::none());
     let v = view.read_with(cx, |v, _| v.0);
     assert!(v > 0.5 && v < 0.6, "{v}");
+}
+
+/// シークバーは、バーのどこかを指すかつかんでいる間だけ、ハンドルを出す。
+struct Seek {
+    value: f32,
+    released: Vec<f32>,
+}
+
+impl Render for Seek {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let (this, released) = (cx.entity(), cx.entity());
+        let slider = slider(&Theme::DARK, "s", self.value, move |v, _, cx| {
+            this.update(cx, |s, cx| {
+                s.value = v;
+                cx.notify()
+            })
+        })
+        .seek(&Theme::DARK)
+        .on_release(move |v, _, cx| released.update(cx, |s, _| s.released.push(v)));
+        div().p(px(40.0)).child(div().w(px(200.0)).child(slider))
+    }
+}
+
+#[gpui::test]
+fn a_seek_bar_shows_its_handle_only_while_in_use(cx: &mut TestAppContext) {
+    let (view, cx) = cx.add_window_view(|_, _| Seek {
+        value: 0.5,
+        released: Vec::new(),
+    });
+    cx.run_until_parked();
+    let shown = |cx: &mut gpui::VisualTestContext| {
+        cx.run_until_parked();
+        cx.update(|w, _| w.refresh());
+        cx.run_until_parked();
+        cx.debug_bounds("s-handle").is_some()
+    };
+    let bar = cx.debug_bounds("s").unwrap();
+    let at = |x: f32| point(bar.left() + px(x), bar.center().y);
+    let away = point(px(0.0), px(0.0));
+    assert!(!shown(cx), "指していない");
+    cx.simulate_mouse_move(at(5.0), None, Modifiers::none());
+    assert!(shown(cx), "ハンドルから離れた所を指しても出す");
+    cx.simulate_mouse_move(away, None, Modifiers::none());
+    assert!(!shown(cx));
+    // 指さずに押しても（指で触れたなど）、そこへ移ってつかむ。バーの外へ動かしても、離すまで出したままにする。
+    cx.simulate_mouse_down(at(150.0), MouseButton::Left, Modifiers::none());
+    let value = view.read_with(cx, |v, _| v.value);
+    assert!(value > 0.75 && value < 0.85, "{value}");
+    cx.simulate_mouse_move(at(-50.0), MouseButton::Left, Modifiers::none());
+    assert!(shown(cx));
+    assert!(view.read_with(cx, |v, _| v.released.is_empty()));
+    cx.simulate_mouse_up(at(-50.0), MouseButton::Left, Modifiers::none());
+    assert_eq!(view.read_with(cx, |v, _| v.released.clone()), [0.0]);
+    cx.simulate_mouse_move(away, None, Modifiers::none());
+    assert!(!shown(cx));
 }

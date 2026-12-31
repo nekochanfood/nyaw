@@ -15,6 +15,8 @@
 //!   縁へ引っ込む。
 //! - 効果音（`design::cue`）: ハンドルに触れるとホバー音、つかむ・離すでそれぞれの音、動かして目盛りを越えるたびに刻み音。
 //! - 埋まった側（始点からハンドルまで）は `accent_solid`、残りは色を付けない。
+//! - シークバー用の見た目（[`Slider::seek`]）では、指していない間はハンドルの無い無彩色のバーにする。バーのどこかを指すか
+//!   つかむと、ハンドルが現れ、埋まった側にアクセント色が付いて、ふつうのスライダーになる。
 
 use gpui::{
     App, Bounds, BoxShadow, IntoElement, MouseButton, MouseDownEvent, MouseExitEvent,
@@ -42,6 +44,10 @@ pub(super) const MIN_LENGTH: f32 = HANDLE_WIDTH * 2.0;
 const GROOVE: f32 = 6.0;
 /// ホバー中・グラブ中のハンドルの周囲のリングの太さ。
 const HALO: f32 = 5.0;
+/// シークバーの、押せる範囲の高さ。
+const SEEK_HEIGHT: f32 = 32.0;
+/// シークバーのハンドルが現れ始めるときの大きさ（割合）。
+const SEEK_HANDLE_FROM: f32 = 0.5;
 
 #[derive(Clone, Copy)]
 struct State {
@@ -59,10 +65,13 @@ struct State {
     hovered: bool,
     /// リングの出具合 0..=1。
     halo: Transition,
+    /// シークバーのどこかを指しているかと、スライダーの見た目への変わり具合 0..=1。
+    over: bool,
+    reveal: Transition,
 }
 
 type OnChange = Rc<dyn Fn(f32, &mut Window, &mut App)>;
-type OnRelease = Rc<dyn Fn(&mut Window, &mut App)>;
+type OnRelease = Rc<dyn Fn(f32, &mut Window, &mut App)>;
 
 #[derive(IntoElement)]
 pub struct Slider {
@@ -77,6 +86,8 @@ pub struct Slider {
     groove: u32,
     fill: u32,
     knob: u32,
+    /// シークバー用の見た目のとき、指していない間の埋まった側の色。
+    seek: Option<u32>,
     on_change: OnChange,
     on_release: Option<OnRelease>,
 }
@@ -100,6 +111,7 @@ pub fn slider(
         fill: theme.accent_solid,
         // つまみはどのテーマでも白（カードの色に紛れないよう、影で縁取る）。ホバー時もグラブ時も色は変えず、周囲のリングで示す。
         knob: crate::scale::WHITE,
+        seek: None,
         on_change: Rc::new(on_change),
         on_release: None,
     }
@@ -124,9 +136,18 @@ impl Slider {
         self
     }
 
-    /// ハンドルを離したときに呼ぶ（グラブ操作・指スライドのどちらでも、1回の操作に1回）。ドラッグ中は
+    /// シークバー用の見た目にする（横だけ。親いっぱいに広がる）。画像の上にも置けるよう、溝は文字の色を薄めて描く。
+    pub fn seek(mut self, theme: &Theme) -> Self {
+        self.track_style = crate::Surface::default();
+        self.groove = theme.neutral_text_low & !0xff | 0x55;
+        self.seek = Some(theme.neutral_text);
+        self.vertical = false;
+        self.fill()
+    }
+
+    /// ハンドルを離したときに、そのときの値で呼ぶ（グラブ操作・指スライドのどちらでも、1回の操作に1回）。ドラッグ中は
     /// 表示のみ更新し、確定した値を離したときに反映したい場合に使う（確定すると配置が変わる要素など）。
-    pub fn on_release(mut self, on_release: impl Fn(&mut Window, &mut App) + 'static) -> Self {
+    pub fn on_release(mut self, on_release: impl Fn(f32, &mut Window, &mut App) + 'static) -> Self {
         self.on_release = Some(Rc::new(on_release));
         self
     }
@@ -182,16 +203,10 @@ impl RenderOnce for Slider {
             groove: groove_color,
             fill,
             knob,
+            seek,
             on_change,
             on_release,
         } = self;
-        // 離した（グラブ・スライドが終了した）ことを通知する。
-        let released = move |window: &mut Window, cx: &mut App| {
-            cue::emit(Cue::Release, window, cx);
-            if let Some(on_release) = &on_release {
-                on_release(window, cx)
-            }
-        };
         let state = window.use_keyed_state(id.clone(), cx, |_, _| State {
             bounds: Bounds::default(),
             grab: None,
@@ -200,21 +215,48 @@ impl RenderOnce for Slider {
             value: 0.0,
             hovered: false,
             halo: Transition::rest(0.0),
+            over: false,
+            reveal: Transition::rest(0.0),
         });
+        // 離した（グラブ・スライドが終了した）ことを通知する。
+        let released = {
+            let state = state.clone();
+            move |window: &mut Window, cx: &mut App| {
+                cue::emit(Cue::Release, window, cx);
+                if let Some(on_release) = &on_release {
+                    let value = state.read(cx).value;
+                    on_release(value, window, cx)
+                }
+            }
+        };
         let (now, animated) = (drive::now(), drive::animated(cx));
         // つかんでいる間は自分の値が正（呼び出し側が反映するまでの間に戻らない）。
-        let (shown, grabbed, hovered, (halo, spreading)) = state.update(cx, |s, _| {
-            if s.grab.is_none() {
-                s.value = value;
-            }
-            let (to, motion) = if s.hovered || s.grab.is_some() {
-                (1.0, Motion::Enter)
-            } else {
-                (0.0, Motion::Exit)
-            };
-            s.halo.go(to, motion, now, animated);
-            (s.value, s.grab.is_some(), s.hovered, s.halo.at(now))
-        });
+        let (shown, grabbed, hovered, (halo, spreading), (reveal, revealing)) =
+            state.update(cx, |s, _| {
+                if s.grab.is_none() {
+                    s.value = value;
+                }
+                let (to, motion) = if s.hovered || s.grab.is_some() {
+                    (1.0, Motion::Enter)
+                } else {
+                    (0.0, Motion::Exit)
+                };
+                s.halo.go(to, motion, now, animated);
+                let (to, motion) = if s.over || s.grab.is_some() || s.slide.is_some() {
+                    (1.0, Motion::Enter)
+                } else {
+                    (0.0, Motion::Exit)
+                };
+                s.reveal.go(to, motion, now, animated);
+                let reveal = if seek.is_some() {
+                    s.reveal.at(now)
+                } else {
+                    (1.0, false)
+                };
+                (s.value, s.grab.is_some(), s.hovered, s.halo.at(now), reveal)
+            });
+        // シークバーは、指していない間は文字の色で埋める。
+        let filled_color = seek.map_or(fill, |rest| super::mix(rest, fill, reveal));
         let knob_state = if grabbed {
             2.0
         } else if hovered {
@@ -222,7 +264,7 @@ impl RenderOnce for Slider {
         } else {
             0.0
         };
-        if spreading {
+        if spreading || revealing {
             drive::keep_drawing(window, cx);
         }
 
@@ -347,10 +389,17 @@ impl RenderOnce for Slider {
 
         // 長さが決まっていなくても描けるよう、位置は割合で置く。ハンドルの中心が動く範囲（両端からハンドルの半分だけ内側）を
         // `travel` とし、その中で始点から値の割合までを `done`（埋まった側。始点の端まで伸ばす）にして、ハンドルは
-        // `done` の終わり（= ハンドルの中心）に置く。
-        let half = px(extent(vertical) / 2.0);
+        // `done` の終わり（= ハンドルの中心）に置く。シークバーは、指していない間は内側に寄せず、値の割合の所まで埋める。
+        let half = px(extent(vertical) / 2.0 * reveal);
         let rest = relative(1.0 - shown);
-        let cross = if vertical { HANDLE_WIDTH } else { HANDLE };
+        let cross = match (vertical, seek) {
+            (true, _) => HANDLE_WIDTH,
+            (false, None) => HANDLE,
+            (false, Some(_)) => SEEK_HEIGHT,
+        };
+        // シークバーのハンドルは、大きくなりながら現れる。
+        let scale = SEEK_HANDLE_FROM + (1.0 - SEEK_HANDLE_FROM) * reveal;
+        let (width, height) = (HANDLE_WIDTH * scale, HANDLE * scale);
         let groove = (cross - GROOVE) / 2.0;
         // ハンドル外側のリング。影の広がりは角丸が追従せず、全体の角丸もスーパーエリプスなので、円の枠で描画する。
         // 内側の縁はハンドルの縁に付けたまま、太さだけを変える。
@@ -364,8 +413,8 @@ impl RenderOnce for Slider {
                 .absolute()
                 .top(px(-spread - 1.0))
                 .left(px(-spread - 1.0))
-                .w(px(HANDLE_WIDTH + spread * 2.0))
-                .h(px(HANDLE + spread * 2.0))
+                .w(px(width + spread * 2.0))
+                .h(px(height + spread * 2.0))
                 .rounded(px(radius::FULL))
                 .circular_corners()
                 .border(px(spread))
@@ -377,7 +426,10 @@ impl RenderOnce for Slider {
             .map(|d| track_style.apply(d, groove_color, 0.0));
         let mut travel = div().absolute();
         let mut done = div().absolute();
-        let mut filled = div().absolute().rounded(px(radius::FULL)).bg(rgba(fill));
+        let mut filled = div()
+            .absolute()
+            .rounded(px(radius::FULL))
+            .bg(rgba(filled_color));
         let mut handle = div()
             .id(handle_id.clone())
             .debug_selector({
@@ -385,8 +437,9 @@ impl RenderOnce for Slider {
                 move || n.to_string()
             })
             .absolute()
-            .w(px(HANDLE_WIDTH))
-            .h(px(HANDLE))
+            .w(px(width))
+            .h(px(height))
+            .when(reveal < 1.0, |d| d.opacity(reveal))
             .rounded(px(radius::FULL))
             .circular_corners()
             .border_1()
@@ -408,13 +461,15 @@ impl RenderOnce for Slider {
             travel = travel.left_0().right_0().top(half).bottom(half);
             done = done.left_0().right_0().bottom(-half).top(rest);
             filled = filled.left(px(groove)).w(px(GROOVE)).top_0().bottom_0();
-            handle = handle.left_0().top(-half);
+            handle = handle.left_0().top(px(-height / 2.0));
         } else {
             track = track.top(px(groove)).h(px(GROOVE)).left_0().right_0();
             travel = travel.top_0().bottom_0().left(half).right(half);
             done = done.top_0().bottom_0().left(-half).right(rest);
             filled = filled.top(px(groove)).h(px(GROOVE)).left_0().right_0();
-            handle = handle.top_0().right(-half);
+            handle = handle
+                .top(px((cross - height) / 2.0))
+                .right(px(-width / 2.0));
         }
 
         // 範囲を保持し、グラブ中はウィンドウのどこでもポインターに追従する（パネルの外でも維持）。
@@ -477,7 +532,7 @@ impl RenderOnce for Slider {
             .flex_none();
         let root = match (vertical, length) {
             (false, Some(l)) => root.w(px(l)).h(px(HANDLE)),
-            (false, None) => root.w_full().min_w(px(MIN_LENGTH)).h(px(HANDLE)),
+            (false, None) => root.w_full().min_w(px(MIN_LENGTH)).h(px(cross)),
             (true, Some(l)) => root.w(px(HANDLE_WIDTH)).h(px(l)),
             (true, None) => root.w(px(HANDLE_WIDTH)).h_full().min_h(px(MIN_LENGTH)),
         };
@@ -489,12 +544,21 @@ impl RenderOnce for Slider {
             deferred(anchored().position(Point::default()).child(cover)).with_priority(usize::MAX)
         });
 
+        // シークバーのどこかを指したら、スライダーの見た目にする。
+        let root = root.when(seek.is_some(), |d| {
+            let state = state.clone();
+            d.on_hover(move |over: &bool, window, cx| {
+                state.update(cx, |s, _| s.over = *over);
+                window.refresh();
+            })
+        });
+
         root.children(shield)
             .on_mouse_down(MouseButton::Left, jump)
             .on_mouse_move(|_, _, cx| press::immediate(cx))
             .on_scroll(slide)
             .child(track)
-            .child(travel.child(done.child(filled).child(handle)))
+            .child(travel.child(done.child(filled).when(reveal > 0.0, |d| d.child(handle))))
             .child(watch)
     }
 }

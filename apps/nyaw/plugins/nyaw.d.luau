@@ -224,7 +224,15 @@ type OscArg = number | boolean | string | { int: number }
 -- 計算の結果（`value`）か、失敗したときは `error` だけ。
 type WorkerResult = { value: any?, error: string? }
 type SwitchProps = { id: string, on: boolean?, on_change: ((on: boolean) -> ())? }
-type SliderProps = { id: string, value: number?, on_change: ((value: number) -> ())? }
+-- `on_change` は動かすたび、`on_release` は離したときに1回、そのときの値で呼ぶ。`variant = "seek"` はシークバー用の見た目で、
+-- `ui.progress` と同じ幅に広がり、指すかつかんでいる間だけハンドルとアクセント色を出す。
+type SliderProps = {
+	id: string,
+	value: number?,
+	variant: ("default" | "seek")?,
+	on_change: ((value: number) -> ())?,
+	on_release: ((value: number) -> ())?,
+}
 -- テキスト入力欄。値はプラグイン側で保持する（入力ごとに `on_change` に新しい値を渡すため、`value` に反映して再描画する）。
 -- 押すと仮想キーボードが開く。`secret` なら入力文字を伏字にする。Enter で `on_submit` に現在値を渡す。値は1024バイトまで。
 type InputProps = {

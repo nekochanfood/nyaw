@@ -244,7 +244,9 @@ nyaw.ui.slider(props: SliderProps) -> Element
 | --- | --- | --- | --- |
 | `id` | `string` | 必填 | 1 到 64 位元組的識別碼。 |
 | `value` | `number?` | `0` | 目前數值（限制在 0–1 範圍內）。 |
-| `on_change` | `((value: number) -> ())?` | 無 | 接收新的 0–1 數值。 |
+| `variant` | `("default" \| "seek")?` | `"default"` | `"seek"` 是進度跳轉列的外觀。寬度與 `ui.progress` 相同，僅在指向或拖動時顯示控點與強調色。 |
+| `on_change` | `((value: number) -> ())?` | 無 | 每次移動時接收新的 0–1 數值。 |
+| `on_release` | `((value: number) -> ())?` | 無 | 放開時接收一次當時的數值。 |
 
 ### `ui.progress(props)`
 
