@@ -79,7 +79,7 @@ type FaceTime = {
 - **配置と表示**: `ui.column`、`ui.row`、`ui.layers`、`ui.text`、`ui.icon`、`ui.image` を使えます。`ui.button` などの操作部品を返すと、プラグインが停止します。
 - **[文字盤専用の図形](/ja/docs/plugins/api/ui#watch-shapes)**: `ui.hand` や `ui.label` などの図形は、`render` から直接返すか、`ui.layers` の直下に置きます。
 - **常時表示（AOD）**: `awake == 0` の間は分が変わったときのみ `render` が呼ばれます。AOD では時・分だけをアクセントカラー（`accent_solid`）を使わずに表示し、`awake` が1に近づくにつれて日付や秒も表示してください。
-- **再生中メディアの表示**: `media` 権限を宣言したプラグインは、文字盤の `render` 内でも [`nyaw.media.current()`](/ja/docs/plugins/api/media) や `media:*` 画像を利用できます。
+- **再生中メディアの表示**: `media` 権限を宣言したプラグインは、文字盤の `render` 内でも [`nyaw.media.current()`](/ja/docs/plugins/api/media) や `media:*` 画像を使用できます。
 
 <Details title="座標系・スケーリング・フォールバックの詳細">
   - `render` は400×400 px の中央揃えキャンバスを基準にレイアウトし、nyaw が時計のサイズへ比例縮小します。大きな数字には `ui.text` の `size` に px 数値（例: `size = 120`）を指定してください。

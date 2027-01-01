@@ -9,7 +9,7 @@ import { cx } from "@/ui/variants";
 
 /*
   フルロゴのイントロ（assets/animations/logo-full）。初回表示時は読み込み画面の中央で再生し、ランディングページでは
-  再生した DOM をそのままページのロゴ配置先（IntroLogoSlot）へ移して継続利用する。この流れは Loading.tsx が制御する。
+  再生した DOM をそのままページのロゴ配置先（IntroLogoSlot）へ移して継続使用する。この流れは Loading.tsx が制御する。
   別ページからランディングページへ遷移した場合は、配置先自身がイントロを再生する。
 */
 

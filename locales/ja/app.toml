@@ -100,7 +100,7 @@ restore = "ウィンドウを再表示"
 
 [mirroring.reason]
 window_unavailable = "対象のウィンドウが閉じられたか、非表示になったか、最小化されました"
-unsupported = "お使いの環境では画面ミラーリングを利用できません"
+unsupported = "お使いの環境では画面ミラーリングを使用できません"
 no_pixels = "対象の画面から映像データを受信できません"
 invalid_bounds = "対象ウィンドウの表示サイズを取得できませんでした"
 graphics = "描画処理でエラーが発生しました"
@@ -612,7 +612,7 @@ nightly = "ナイトリー（プレリリースを含む）"
 auto_download = "自動アップデート"
 download = "ダウンロード"
 complete = "アップデートが完了しました"
-restart_hint = "nyaw を再起動すると最新版を利用できます。"
+restart_hint = "nyaw を再起動すると最新版を使用できます。"
 restart = "今すぐ再起動"
 
 [agent]

@@ -1660,7 +1660,7 @@ test("上のページから入れ子のカテゴリの中のページへ移る�
   expect(lengths.filter((length) => Math.abs(length - stop) <= 6).length).toBeLessThanOrEqual(3);
 });
 
-test("注釈の番号は見出しへのリンクとして利用できる", async ({ page }) => {
+test("注釈の番号は見出しへのリンクとして使用できる", async ({ page }) => {
   await gotoStill(page, "/en/docs/features/keyboard");
   const badge = article(page)
     .getByRole("link", { name: "1", exact: true })
