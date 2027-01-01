@@ -358,20 +358,23 @@ jobs:
           gh workflow run prepare-release.yml --ref main -f version="$next-dev.0"
         env:
           GH_TOKEN: ${{ github.token }}
-      # ソースからビルドする利用者が同じ版を取得できるよう、`stable` を最新の正式版へ、`nightly` をプレリリースも含む最新の版へ
-      # 進める。初回は作成する。早送りに限る（force を指定しない）ため、古い版の再実行では失敗し、ブランチは戻らない。
-      # main にないコミットへ進めると次の版へ早送りできなくなるため、main のコミットから発行した版に限る
+      # ソースからビルドするユーザーが同じ版を取得できるよう、`stable` を最新の正式版へ、`nightly` をプレリリースも含む最新の版へ
+      # 進める。早送りに限る（force を指定しない）ため、古い版の再実行では失敗し、ブランチは戻らない。
+      # main にないコミットへ進めると次の版へ早送りできなくなるため、main のコミットから発行した版に限る。
+      # GITHUB_TOKEN は、個人のリポジトリではルールセットの例外にできないため、デプロイキーで書き込む
       - run: |
           if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
             echo "::notice::$TAG is not on main; stable and nightly were not moved"
             exit 0
           fi
-          branches=(nightly)
-          [[ $TAG == *-* ]] || branches=(stable nightly)
-          refs=repos/$GITHUB_REPOSITORY/git/refs
-          for branch in "${branches[@]}"; do
-            gh api -X PATCH "$refs/heads/$branch" -f sha="$GITHUB_SHA" ||
-              gh api "$refs" -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA"
-          done
+          refs=("$GITHUB_SHA:refs/heads/nightly")
+          [[ $TAG == *-* ]] || refs+=("$GITHUB_SHA:refs/heads/stable")
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          (umask 077 && printf '%s\n' "$KEY" > "$dir/key")
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$dir/known_hosts"
+          export GIT_SSH_COMMAND="ssh -i $dir/key -o IdentitiesOnly=yes -o UserKnownHostsFile=$dir/known_hosts"
+          git push "git@github.com:$GITHUB_REPOSITORY.git" "${refs[@]}"
         env:
           GH_TOKEN: ${{ github.token }}
+          KEY: ${{ secrets.RELEASE_BRANCHES_KEY }}
