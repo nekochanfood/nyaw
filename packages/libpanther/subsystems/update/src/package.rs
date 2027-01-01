@@ -69,6 +69,11 @@ impl Package {
         Self::Pacman,
     ];
 
+    /// アプリが自分でダウンロードして置き換える形式か。他の形式では新しいリリースの通知だけを行う（`AGENT.md`）。
+    pub const fn self_updating(self) -> bool {
+        matches!(self, Self::WindowsSetup | Self::AppImage)
+    }
+
     /// アセット名のうち、バージョンより後の部分。
     const fn suffix(self) -> &'static str {
         match self {
@@ -96,13 +101,14 @@ impl Package {
     }
 
     /// 実行中のビルドの配布形式。Windows は常にインストーラーとする。Linux では、配布物から起動していないビルド
-    /// （`cargo build` の成果物など）は `None` であり、更新できない。
+    /// （`cargo build` の成果物など）は `None` であり、新しいリリースを確認しない。
     #[cfg(windows)]
     pub fn current() -> Option<Self> {
         Some(Self::WindowsSetup)
     }
 
-    /// 実行中のビルドの配布形式。配布物から起動していないビルド（`cargo build` の成果物など）は `None` であり、更新できない。
+    /// 実行中のビルドの配布形式。配布物から起動していないビルド（`cargo build` の成果物など）は `None` であり、
+    /// 新しいリリースを確認しない。
     #[cfg(target_os = "linux")]
     pub fn current() -> Option<Self> {
         if os::running_appimage().is_some() {

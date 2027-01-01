@@ -4,7 +4,6 @@
 set -euo pipefail
 format=$1
 dist=$(cd "$2" && pwd)
-scripts=$(cd "$(dirname "$0")/../../../packages/libpanther/subsystems/update/src/linux" && pwd)
 sudo=$(command -v sudo || true)
 work=$(mktemp -d)
 
@@ -79,21 +78,26 @@ case $format in
     ;;
   deb | rpm | pacman)
     case $format in
-      deb) suffix=amd64.deb ;;
-      rpm) suffix=x86_64.rpm ;;
-      pacman) suffix=x86_64.pkg.tar.zst ;;
+      deb)
+        suffix=amd64.deb
+        install=(apt-get install -y)
+        reinstall=(apt-get install -y --reinstall)
+        ;;
+      rpm)
+        suffix=x86_64.rpm
+        install=(dnf install -y)
+        reinstall=(dnf reinstall -y)
+        ;;
+      pacman)
+        suffix=x86_64.pkg.tar.zst
+        install=(pacman -U --noconfirm)
+        reinstall=("${install[@]}")
+        ;;
     esac
     package=$(one "nyaw-*-$suffix")
-    # アプリの更新が root で実行するスクリプトで導入し、依存関係の解決とあわせて確認する
     name=$(basename "$package")
-    sha=$(sha256sum "$package" | cut -d' ' -f1)
-    # 内容が SHA-256 と一致しないパッケージは導入しない
-    if $sudo sh "$scripts/install-package.sh" "$package" "$name" "${sha//[0-9a-f]/0}" "$format"; then
-      echo "a package with a wrong checksum was installed" >&2
-      exit 1
-    fi
-    [ ! -e /usr/bin/nyaw ]
-    $sudo sh "$scripts/install-package.sh" "$package" "$name" "$sha" "$format"
+    # ユーザーと同じくパッケージマネージャーで導入し、依存関係の解決とあわせて確認する
+    $sudo "${install[@]}" "$package"
     # パッケージマネージャーが認識するバージョン。プレリリースは同じ番号の正式版より古いバージョンになる表記とする
     version=${name#nyaw-}
     version=${version%"-$suffix"}
@@ -136,13 +140,16 @@ cat "$work/no-runtime.log"
 grep -q 'cannot show an error dialog' "$work/no-runtime.log"
 
 # 更新の機能（`updater`）はビルドの引数で指定する。指定を忘れてもビルドは成功し、その版のユーザーは以後アプリから更新できなくなるので、
-# 更新できるビルドであることを確認する。接続できない取得元を指定し、リリースの一覧を取得しようとして失敗することを見る
+# 機能が入っていることを確認する。AppImage では、接続できない取得元を指定し、リリースの一覧を取得しようとして失敗することを見る。
+# 他の形式は通知だけを行うので、機能のないビルドとは違うエラーで断ることを見る
 echo "== updater"
+expected='cannot reach http://127\.0\.0\.1:1/releases'
+[ "$format" = appimage ] || expected='this package format does not update itself'
 status=0
 NYAW_UPDATE_URL=http://127.0.0.1:1/releases timeout 60 "$nyaw" "${args[@]}" --update > "$work/update.log" 2>&1 || status=$?
 cat "$work/update.log"
-if [ "$status" != 1 ] || ! grep -q 'cannot reach http://127\.0\.0\.1:1/releases' "$work/update.log"; then
-  echo 'the release build cannot update itself (is --features-include="updater" missing?)' >&2
+if [ "$status" != 1 ] || ! grep -q "$expected" "$work/update.log"; then
+  echo 'the release build does not have the updater (is --features-include="updater" missing?)' >&2
   exit 1
 fi
 
@@ -177,7 +184,7 @@ if [[ $format == deb || $format == rpm || $format == pacman ]]; then
     kill "$pid"
     wait "$pid" || test "$?" -eq 143
     trap - EXIT
-  ' "$work" "$nyaw" ${sudo:+"$sudo"} sh "$scripts/install-package.sh" "$package" "$name" "$sha" "$format"
+  ' "$work" "$nyaw" ${sudo:+"$sudo"} "${reinstall[@]}" "$package"
   check_info /usr/lib/nyaw/update-info "${suffix//./\.}"
 fi
 

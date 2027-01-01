@@ -359,6 +359,38 @@ fn a_build_that_cannot_update_shows_no_update_controls(cx: &mut TestAppContext) 
     }
 }
 
+/// A package that only reports new releases (deb and the other Linux formats but AppImage): the release and its notes
+/// are shown, with a button to the release page in place of the download, and there is no automatic update to turn off.
+#[gpui::test]
+fn a_notify_only_package_leads_to_the_release_page(cx: &mut TestAppContext) {
+    let mut kit = scenarios::novr(cx, |_, cx| {
+        cx.set_global(updater::Updater {
+            build: 0,
+            feed: Some(update::fake::notify_only_feed()),
+            found: update::fake::releases("http://127.0.0.1:1"),
+            launch: |_, _| panic!("a notify-only package applies nothing"),
+            incomplete_attempt: None,
+            ..Default::default()
+        });
+        Settings::new(0)
+    });
+    kit.click("settings-about");
+    kit.bounds("update-check");
+    kit.bounds("setting-update-channel");
+    assert!(kit.try_bounds("setting-auto-download").is_none());
+    kit.click("settings-update");
+    let (heading, open) = (
+        kit.bounds("settings-heading"),
+        kit.bounds("update-open-page"),
+    );
+    assert_eq!(open.right(), heading.right());
+    assert!(open.left() > kit.bounds("settings-back").right());
+    assert!(kit.bounds("update-manual").bottom() <= kit.bounds("update-notes").top());
+    for id in ["update-download", "update-install", "update-restart"] {
+        assert!(kit.try_bounds(id).is_none(), "{id}");
+    }
+}
+
 #[gpui::test]
 fn opting_out_keeps_checks_and_manual_downloads(cx: &mut TestAppContext) {
     let dir = std::env::temp_dir().join(format!("nyaw-opt-out-{}", std::process::id()));

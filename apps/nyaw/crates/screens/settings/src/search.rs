@@ -138,19 +138,20 @@ fn items(s: &Settings, cx: &mut App) -> Vec<Item> {
         &[("setting-version", &icons::INFO, "update.current")],
     );
     if updater::supported(cx) {
-        let rows = [
-            (
-                "setting-update-channel",
-                &icons::GIT_BRANCH,
-                "update.channel",
-            ),
-            (
+        let channel = (
+            "setting-update-channel",
+            &icons::GIT_BRANCH,
+            "update.channel",
+        );
+        at(General, &[Page::About], &[channel]);
+        if !updater::notify_only(cx) {
+            let auto = (
                 "setting-auto-download",
                 &icons::ARROW_CIRCLE_UP,
                 "update.auto_download",
-            ),
-        ];
-        at(General, &[Page::About], &rows);
+            );
+            at(General, &[Page::About], &[auto]);
+        }
     }
     at(
         General,

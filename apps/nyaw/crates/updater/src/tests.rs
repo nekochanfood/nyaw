@@ -293,6 +293,29 @@ fn without_a_feed_checking_reports_that_updates_are_unavailable(cx: &mut gpui::T
     });
 }
 
+/// 通知だけを行う配布形式では、新しいリリースを示すが、自動でも手動でもダウンロードしない。
+#[gpui::test]
+fn a_notify_only_build_offers_the_release_without_downloading(cx: &mut gpui::TestAppContext) {
+    cx.update(|cx| {
+        cx.set_global(Updater {
+            build: 0,
+            feed: Some(fake::notify_only_feed()),
+            found: fake::releases("http://127.0.0.1:1"),
+            launch: |_, _| unreachable!("a notify-only build applies nothing"),
+            incomplete_attempt: None,
+            ..Default::default()
+        });
+        assert!(supported(cx) && notify_only(cx) && available(cx));
+        assert!(preferences::get(cx).auto_download);
+        auto_update(cx);
+        assert!(matches!(state(cx).step, Step::Idle));
+        download(cx);
+        install(cx);
+        assert!(matches!(state(cx).step, Step::Idle));
+        assert!(!downloaded(cx) && state(cx).error.is_none());
+    });
+}
+
 /// 一覧を読めないか、インストーラーを取得できなければ、理由を残して再試行できる状態に戻し、アプリを終了しない。
 #[gpui::test]
 fn a_failed_check_or_download_can_be_retried(cx: &mut gpui::TestAppContext) {

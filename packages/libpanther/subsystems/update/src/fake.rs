@@ -121,6 +121,14 @@ pub fn feed(base: &str) -> Feed {
     }
 }
 
+/// 通知だけを行う配布形式（deb）の取得元。通信はしない。
+pub fn notify_only_feed() -> Feed {
+    Feed {
+        url: "http://127.0.0.1:1/releases".into(),
+        package: Package::Deb,
+    }
+}
+
 /// [`varied`] の一覧を [`feed`] と同じ配布形式で読み取ったリリース。
 pub fn releases(base: &str) -> Vec<Release> {
     parse_releases(&varied(base), Package::WindowsSetup).unwrap()
