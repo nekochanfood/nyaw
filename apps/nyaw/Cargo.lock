@@ -215,7 +215,7 @@ checksum = "2cb931c189b85683d69a5cfad41d4d418671e1ac413dd209f3f2fc31e3cfd902"
 
 [[package]]
 name = "app_shell"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "dashboard",
  "design",
@@ -626,7 +626,7 @@ checksum = "ac07cdecf99051d9a5238b80f35af32cdeba5b336e55d957b318b50137e18da5"
 
 [[package]]
 name = "beam"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "design",
  "gestures",
@@ -1463,7 +1463,7 @@ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
 
 [[package]]
 name = "dashboard"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "chrono",
  "design",
@@ -1532,7 +1532,7 @@ dependencies = [
 
 [[package]]
 name = "design"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "animation",
  "gpui",
@@ -1917,7 +1917,7 @@ checksum = "6a7107516a8be9a4ffe92495f3dbfe04348be0ad18f17c67a1d846511f99e599"
 
 [[package]]
 name = "features"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "serde_json",
 ]
@@ -2250,7 +2250,7 @@ dependencies = [
 
 [[package]]
 name = "gestures"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "design",
  "kernel",
@@ -2811,7 +2811,7 @@ dependencies = [
 
 [[package]]
 name = "guide"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "design",
  "gpui",
@@ -3011,7 +3011,7 @@ dependencies = [
 
 [[package]]
 name = "i18n"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "chrono",
  "gpui",
@@ -3217,7 +3217,7 @@ checksum = "913a7d294ad056474749152107309fdee3ec17d2482d1ab70fdc61a81c64b9a3"
 
 [[package]]
 name = "identity"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "appinfo",
 ]
@@ -3637,7 +3637,7 @@ dependencies = [
 
 [[package]]
 name = "languages"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "serde",
  "serde_json",
@@ -3831,7 +3831,7 @@ dependencies = [
 
 [[package]]
 name = "lottie"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "animato",
  "base64",
@@ -4418,7 +4418,7 @@ dependencies = [
 
 [[package]]
 name = "nyaw"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "app_shell",
  "beam",
@@ -5268,7 +5268,7 @@ dependencies = [
 
 [[package]]
 name = "plugins"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "base64",
  "chrono",
@@ -5414,7 +5414,7 @@ dependencies = [
 
 [[package]]
 name = "preferences"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "gpui",
  "kernel",
@@ -6148,7 +6148,7 @@ dependencies = [
 
 [[package]]
 name = "scenarios"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "app_shell",
  "beam",
@@ -6387,7 +6387,7 @@ dependencies = [
 
 [[package]]
 name = "settings"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "design",
  "gpui",
@@ -6404,7 +6404,7 @@ dependencies = [
 
 [[package]]
 name = "setup"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "design",
  "gpui",
@@ -6728,7 +6728,7 @@ dependencies = [
 
 [[package]]
 name = "studio"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "app_shell",
  "beam",
@@ -6942,7 +6942,7 @@ dependencies = [
 
 [[package]]
 name = "testing"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "design",
  "gpui",
@@ -7098,7 +7098,7 @@ checksum = "fd3ca314f692efd6c868f8408f53fe444634a845f96c028b97d35f6a1f79f0ee"
 
 [[package]]
 name = "toast"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "design",
  "gpui",
@@ -7320,7 +7320,7 @@ dependencies = [
 
 [[package]]
 name = "ui"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "design",
  "gestures",
@@ -7422,7 +7422,7 @@ dependencies = [
 
 [[package]]
 name = "updater"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "gpui",
  "kernel",
@@ -7585,7 +7585,7 @@ checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "virtual_keyboard"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "design",
  "gpui",
@@ -8760,7 +8760,7 @@ dependencies = [
 
 [[package]]
 name = "wrist"
-version = "2027.1.1-dev.0"
+version = "2027.1.1-beta.2"
 dependencies = [
  "chrono",
  "design",
@@ -9293,7 +9293,7 @@ dependencies = [
  "libc",
  "tracing",
  "windows-sys 0.101.0",
- "zocket 0.3.0",
+ "zocket",
 ]
 
 [[package]]
