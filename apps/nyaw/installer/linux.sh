@@ -148,10 +148,11 @@ build_appimage() {
   echo "update information (appimage): $update_info"
 }
 
-# 展開した `nyaw` ディレクトリーから起動する。`update-info` はアプリの更新が参照する
+# 展開した `nyaw` ディレクトリーから起動する。`update-info` は、アプリが新しいリリースを確認するときに参照する
 build_tar() {
   mkdir -p "$work/tar/nyaw"
-  # 更新処理は直下のファイル単位で置き換える。空でないディレクトリーは置き換えられない。
+  # tar.gz も自分で更新していた以前の nyaw は、直下のファイルを1つずつ置き換える。空でないディレクトリーは
+  # 置き換えられないため、すべてのファイルを直下に置く
   cp -p "$layer"/* "$work/tar/nyaw/"
   cp -p "$files"/* "$work/tar/nyaw/"
   package_info 'nyaw-*-x86_64.tar.gz' > "$work/tar/nyaw/update-info"

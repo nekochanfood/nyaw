@@ -1,4 +1,5 @@
 //! アプリの更新。GitHub のリリースから現在より新しいビルドを検出して通知し、既定では自動でダウンロードして適用する。再起動はユーザーの操作を待つ。
+//! Linux で適用まで行うのは AppImage だけで、他の配布形式では通知だけを行う（[`notify_only`]）。
 //! 新旧はバージョン文字列（CalVer。書式は不定）ではなく、ビルド番号で比較する（`AGENT.md`）。
 //! 推奨リリースは設定のチャンネル（`update_channel`。安定版はプレリリースを除外）で決定する。
 //! 通信・ダウンロード・インストーラーの起動は `update` サブシステムが行い、このクレートは更新の状態と画面からの操作だけを持つ。
@@ -33,7 +34,14 @@ pub fn newest(releases: &[Release], build: u32, channel: UpdateChannel) -> Optio
 /// 更新できないビルドで、確認の代わりに表示するエラー。
 const UNSUPPORTED: &str = "this build does not support updates (built without the updater feature, or not installed from a release package)";
 
-/// 実行中のビルドの更新の取得元。`enabled` フィーチャーの無いビルドと、配布物から起動していないビルドは `None` であり、更新できない。
+/// 通知だけを行うビルドで、`--update` の結果として表示するエラー。
+const NOTIFY_ONLY: &str = concat!(
+    "this package format does not update itself; install the new version from ",
+    env!("CARGO_PKG_REPOSITORY"),
+    "/releases"
+);
+
+/// 実行中のビルドの更新の取得元。`enabled` フィーチャーの無いビルドと、配布物から起動していないビルドは `None` であり、更新を確認しない。
 fn installed() -> Option<Feed> {
     cfg!(feature = "enabled").then(Feed::installed).flatten()
 }
@@ -61,7 +69,7 @@ pub fn cleanup() {
 pub struct Updater {
     /// 比較元（現在実行中のビルド）・取得元・ダウンロード先・インストーラーの実行方法。テストが差し替える。
     pub build: u32,
-    /// `None` であれば更新できない（[`supported`]）。
+    /// `None` であれば更新を確認しない（[`supported`]）。
     pub feed: Option<Feed>,
     pub dir: PathBuf,
     pub launch: update::Apply,
@@ -117,7 +125,7 @@ pub enum Step {
     Checking,
     /// ダウンロード中（ダウンロード済みバイト数。合計は `Installer::size`）。
     Downloading(Arc<AtomicU64>),
-    /// ダウンロードしたファイルの適用中。Linux のパッケージは、認証とインストールの完了を待つ。
+    /// ダウンロードしたファイルの適用中。
     Applying,
     Ready(PathBuf),
     Restarting,
@@ -132,9 +140,18 @@ pub fn state(cx: &mut App) -> &Updater {
     cx.global::<Updater>()
 }
 
-/// このビルドを更新できるか。できなければ、画面は更新の設定と操作を出さない。
+/// このビルドが新しいリリースを確認できるか。できなければ、画面は更新の設定と操作を出さない。
 pub fn supported(cx: &mut App) -> bool {
     state(cx).feed.is_some()
+}
+
+/// 新しいリリースの通知だけを行うビルドか（AppImage 以外の Linux の配布物）。画面は適用の代わりにリリースページを案内する。
+pub fn notify_only(cx: &App) -> bool {
+    !simulating(cx)
+        && cx
+            .try_global::<Updater>()
+            .and_then(|u| u.feed.as_ref())
+            .is_some_and(|feed| !feed.self_updating())
 }
 
 /// 現在のチャンネル（設定の `update_channel`）で推奨する新しいリリース（最新版であれば `None`）。
@@ -242,7 +259,11 @@ pub fn downloaded(cx: &App) -> bool {
     })
 }
 
+/// 推奨リリースをダウンロードする。自動と手動の更新はどちらもここを通るため、通知だけを行うビルドはここで止める。
 pub fn download(cx: &mut App) {
+    if notify_only(cx) {
+        return;
+    }
     let Some(release) = latest(cx) else { return };
     let u = cx.default_global::<Updater>();
     if !matches!(u.step, Step::Idle) {
@@ -397,6 +418,9 @@ pub fn update_headless(
     relaunch: Vec<String>,
 ) -> Result<Option<Release>, String> {
     let feed = installed().ok_or(UNSUPPORTED)?;
+    if !feed.self_updating() {
+        return Err(NOTIFY_ONLY.into());
+    }
     let found = update::check(&feed)?;
     let Some(release) = newest(&found, BUILD, channel) else {
         return Ok(None);

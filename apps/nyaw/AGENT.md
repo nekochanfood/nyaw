@@ -326,7 +326,7 @@ panels::run_shell
 
 ### Linux の配布
 
-- **OpenXR の QR コード読み取り**: [明示 API Layer](installer/openxr-qr/README.md) は主アプリのプロセスで動かす。システムには登録せず `libnyaw_qr.so` と `nyaw.json` を同梱する。tar.gz は更新時にファイルごとに置き換えるため直下に、それ以外は `usr/lib/nyaw/openxr-qr` に置く。
+- **OpenXR の QR コード読み取り**: [明示 API Layer](installer/openxr-qr/README.md) は主アプリのプロセスで動かす。システムには登録せず `libnyaw_qr.so` と `nyaw.json` を同梱する。tar.gz では直下に、それ以外では `usr/lib/nyaw/openxr-qr` に置く。tar.gz も自分で更新していた以前の nyaw が、この形式へ更新するときに直下のファイルを1つずつ置き換えるためである。
 
 `installer/linux.sh` がリリースビルドから AppImage、tar.gz、deb、rpm、pkg.tar.zst を作成し、`.github/workflows/linux.yml` が CI で実行する。deb、rpm、pkg.tar.zst の定義は `installer/nfpm.yaml` にまとめる。
 
@@ -336,9 +336,10 @@ panels::run_shell
 - **AppImage**: AppRun は実行ファイルへのシンボリックリンクとする。`LD_LIBRARY_PATH` などを設定すると、nyaw が起動する子プロセスにも引き継がれる。ランタイムは静的リンクの type2-runtime であり、実行する環境に libfuse2 は不要だが、マウントには FUSE が必要である。
 - **起動用のパス**: AppImage の実行ファイルはマウント先にあるため、アプリのパスを外部に登録する処理は `os::launch_path` を使う（[`../../packages/libpanther/subsystems/os/AGENT.md`](../../packages/libpanther/subsystems/os/AGENT.md)）。
 - **更新情報**: AppImage は、ランタイムの `.upd_info` セクションに AppImage の仕様の更新情報（`gh-releases-zsync`）を書き込み、差分更新の索引（`.zsync`）をリリースに添付する。他の形式は、同じ書式の `update-info` ファイルを実行ファイルの隣に置く。対象のリリースの範囲は、正式版では `latest`、プレリリース版では `latest-all` とする。更新の仕組みは [`../../packages/libpanther/subsystems/update/AGENT.md`](../../packages/libpanther/subsystems/update/AGENT.md) を参照する。
+- **アプリの更新**: Linux で自分を更新するのは AppImage だけで、他の形式は新しいリリースの通知だけを行う。他の形式をリポジトリ用に再梱包する場合は、`update-info` を除くと通知も出なくなる。AppImage をそのまま梱包すると更新の機能が残るため、再梱包には他の形式を使う。
 - **ファイル名**: アセット名はアプリの更新が配布形式の判別に使う。名前を変える場合は、`update` クレートの `Package` も合わせて変える。
 - **外部の道具**: type2-runtime と nfpm は、版と SHA-256 を `installer/linux.sh` で固定する。
-- **確認**: 配布物の構成、依存、音声、更新の処理を変更する PR では `linux.yml` が実行される。`installer/smoke.sh` が各形式を Ubuntu、Debian、Fedora、Arch Linux に導入し、VR ランタイムがない場合の終了、仮想ディスプレイ上でのエミュレーターの動作（panic とエラーのログがないこと、GPU での合成の開始）、Steam Audio の読み込みを確認する。パッケージは、更新で使うインストールのスクリプトで導入する。
+- **確認**: 配布物の構成、依存、音声、更新の処理を変更する PR では `linux.yml` が実行される。`installer/smoke.sh` が各形式を Ubuntu、Debian、Fedora、Arch Linux に導入し、VR ランタイムがない場合の終了、仮想ディスプレイ上でのエミュレーターの動作（panic とエラーのログがないこと、GPU での合成の開始）、Steam Audio の読み込みを確認する。パッケージは、各ディストリビューションのパッケージマネージャーで導入する。
 
 ### コード規約と UI 規則
 

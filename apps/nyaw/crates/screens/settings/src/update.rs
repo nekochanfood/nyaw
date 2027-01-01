@@ -34,18 +34,20 @@ pub(crate) fn preferences(s: &Settings, theme: &Theme, cx: &mut Context<Settings
         Preference::UpdateChannel,
     );
     let on = preferences::get(cx).auto_download;
-    let auto = components::switch_item(
-        theme,
-        "setting-auto-download",
-        &design::icons::ARROW_CIRCLE_UP,
-        i18n::t(cx, "update.auto_download"),
-        on,
-    )
-    .on_click(crate::change(Preference::AutoDownload(!on)));
+    let auto = (!updater::notify_only(cx)).then(|| {
+        components::switch_item(
+            theme,
+            "setting-auto-download",
+            &design::icons::ARROW_CIRCLE_UP,
+            i18n::t(cx, "update.auto_download"),
+            on,
+        )
+        .on_click(crate::change(Preference::AutoDownload(!on)))
+    });
     components::group(
         theme,
         i18n::t(cx, "update.settings"),
-        components::list(theme, [channel, auto]),
+        components::list(theme, std::iter::once(channel).chain(auto)),
     )
 }
 
@@ -163,14 +165,11 @@ pub(crate) fn action(
             )
         }
         Step::Applying => Some(
-            restart()
-                .disabled()
-                .tooltip(i18n::t(cx, "update.authorise"))
-                .child(
-                    div()
-                        .debug_selector(|| "update-applying".into())
-                        .child(i18n::t(cx, "update.installing")),
-                ),
+            restart().disabled().child(
+                div()
+                    .debug_selector(|| "update-applying".into())
+                    .child(i18n::t(cx, "update.installing")),
+            ),
         ),
         Step::Restarting => Some(restart().disabled().child(i18n::t(cx, "update.restarting"))),
         Step::Checking => Some(restart().disabled().child(i18n::t(cx, "update.checking"))),
@@ -178,6 +177,15 @@ pub(crate) fn action(
             restart()
                 .child(i18n::t(cx, "update.restart_apply"))
                 .on_click(move |_, window, cx| updater::request_restart(panel, window, cx)),
+        ),
+        Step::Idle if updater::notify_only(cx) => Some(
+            components::button(
+                theme,
+                "update-open-page",
+                i18n::t(cx, "update.release_page"),
+                Variant::Primary,
+            )
+            .on_click(move |_, window, cx| design::link::open(release.page.clone(), window, cx)),
         ),
         Step::Idle if !updater::downloaded(cx) => Some(
             components::button(
@@ -216,6 +224,13 @@ pub(crate) fn page(theme: &Theme, window: &mut Window, cx: &mut Context<Settings
                 .text_color(rgba(theme.danger_text))
                 .debug_selector(|| "update-error".into())
                 .child(i18n::tf(cx, "update.install_failed", &[("error", &e)])),
+        );
+    }
+    if updater::notify_only(cx) {
+        rows.push(
+            div()
+                .debug_selector(|| "update-manual".into())
+                .child(i18n::t(cx, "update.manual")),
         );
     }
     rows.push(

@@ -128,6 +128,33 @@ fn a_release_offers_the_asset_of_the_running_package() {
     assert_eq!(offered(Package::WindowsSetup).len(), 2);
 }
 
+/// アプリが自分で更新するのは Windows のインストーラーと AppImage だけで、他の形式はダウンロードもしない。
+#[test]
+fn only_the_windows_installer_and_the_appimage_update_themselves() {
+    for package in Package::ALL {
+        let expected = matches!(package, Package::WindowsSetup | Package::AppImage);
+        assert_eq!(package.self_updating(), expected, "{package:?}");
+    }
+    let release = |name: &str| Release {
+        installer: Installer {
+            name: name.into(),
+            url: "http://127.0.0.1:1/".into(),
+            size: 1,
+            sha256: "abc".into(),
+        },
+        ..fake::releases("http://127.0.0.1:1").remove(0)
+    };
+    for name in [
+        "app-2026.0.4-x86_64.tar.gz",
+        "app-2026.0.4-amd64.deb",
+        "app-2026.0.4-x86_64.rpm",
+        "app-2026.0.4-x86_64.pkg.tar.zst",
+    ] {
+        let error = download(&release(name), &temp("refused"), &AtomicU64::new(0)).unwrap_err();
+        assert!(error.contains("refusing"), "{name}: {error}");
+    }
+}
+
 #[test]
 fn incomplete_and_draft_releases_are_dropped() {
     let releases =

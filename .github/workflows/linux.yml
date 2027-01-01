@@ -1,7 +1,7 @@
 name: nyaw Linux packages
 
 # Linux の配布物（AppImage、tar.gz、deb、rpm、pkg.tar.zst）をビルドし、各ディストリビューションで起動を確認する。
-# release.yml が呼び出す。配布物の構成（このファイルと apps/nyaw/installer/）、依存、音声、更新時のインストール処理を
+# release.yml が呼び出す。配布物の構成（このファイルと apps/nyaw/installer/）、依存、音声、更新の処理を
 # 変更する PR でも実行する。
 on:
   workflow_call:
@@ -170,9 +170,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-          sparse-checkout: |
-            apps/nyaw/installer
-            packages/libpanther/subsystems/update/src/linux
+          sparse-checkout: apps/nyaw/installer
       - uses: actions/download-artifact@v8
         with:
           name: linux-packages-${{ matrix.distro }}${{ inputs.version && format('-{0}', inputs.version) }}

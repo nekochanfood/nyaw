@@ -142,13 +142,18 @@ pub struct Feed {
 
 impl Feed {
     /// 実行中のビルドの取得元。配布物から起動していないビルド（`cargo build` の成果物など）と、取得元のリポジトリが
-    /// ないビルドは `None` であり、更新できない。
+    /// ないビルドは `None` であり、新しいリリースを確認しない。
     pub fn installed() -> Option<Self> {
         let package = Package::current()?;
         Some(Self {
             url: releases_url()?,
             package,
         })
+    }
+
+    /// 見つけたリリースをダウンロードして適用できるか（[`Package::self_updating`]）。できなければ通知だけに使う。
+    pub fn self_updating(&self) -> bool {
+        self.package.self_updating()
     }
 }
 
@@ -353,7 +358,9 @@ fn check_pages(feed: &Feed, cooldown: &Mutex<Option<SystemTime>>) -> Result<Vec<
 /// 不一致の場合はファイルを削除してエラーを返す。ネットワークとファイルアクセスを伴うため別スレッドで呼び出す。
 pub fn download(release: &Release, dir: &Path, progress: &AtomicU64) -> Result<PathBuf, String> {
     let installer = &release.installer;
-    if Package::of(&installer.name).is_none() || installer.size > MAX_INSTALLER {
+    if !Package::of(&installer.name).is_some_and(Package::self_updating)
+        || installer.size > MAX_INSTALLER
+    {
         return Err(format!("refusing to download {}", installer.name));
     }
     let cached = dir.join(&installer.name);
@@ -464,7 +471,7 @@ fn setup_args(path: &Path, pid: u32, relaunch: impl IntoIterator<Item = String>)
 }
 
 /// ダウンロード済みの `installer`（`path`）を適用し、現在と同じ引数で再起動させる。呼び出し側は、成功後にアプリを終了する。
-/// Linux のパッケージは認証とインストールの完了まで戻らないため、別スレッドで呼び出す。
+/// Linux では AppImage の置き換えが終わるまで戻らないため、別スレッドで呼び出す。
 pub fn run_installer(path: &Path, installer: &Installer) -> Result<(), String> {
     start_installer(path, installer, std::env::args().skip(1))
 }
@@ -487,7 +494,7 @@ pub fn start_installer(
     }
     #[cfg(target_os = "linux")]
     {
-        let exe = linux::apply(package, path, installer)?;
+        let exe = linux::apply(package, path)?;
         linux::relaunch(&exe, relaunch)
     }
     #[cfg(not(target_os = "linux"))]
@@ -549,9 +556,8 @@ pub fn apply(path: &Path, release: &Release) -> Result<PathBuf, String> {
     return windows::stage(&os::launch_path().map_err(err)?, path, release.build).map_err(err);
     #[cfg(target_os = "linux")]
     {
-        let installer = &release.installer;
-        let package = Package::of(&installer.name).ok_or("unknown package")?;
-        linux::apply(package, path, installer)
+        let package = Package::of(&release.installer.name).ok_or("unknown package")?;
+        linux::apply(package, path)
     }
 }
 
