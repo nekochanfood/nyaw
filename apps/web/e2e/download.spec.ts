@@ -40,9 +40,7 @@ test("ダウンロードページは安定版の配布物を表示する", async
   expect(await top(windows)).toBeLessThan(await top(linux));
   await page.setViewportSize({ width: 1280, height: 720 });
   expect(await top(windows)).toBeGreaterThan(await top(linux));
-  // ボタンが右下にあるので、メニューは上に開く
   await linux.click();
-  await expect(page.getByRole("menu")).toHaveAttribute("data-side", "top");
   await expect(page.getByRole("menuitem").first()).toHaveAttribute("href", "/stable.AppImage");
 });
 
@@ -102,6 +100,64 @@ test("安定版の Linux でディストリビューション別に配布物を�
   await expect(formats.last()).toBeInViewport({ ratio: 0.99 });
   await page.keyboard.press("Escape");
   await expect(linux).toBeFocused();
+});
+
+test("Linux のメニューは、PC では右下を、モバイルでは中央を軸に広がり、Windows のボタンを押し出す", async ({
+  page,
+}) => {
+  await openDownload(page, "linux");
+  const linux = page.getByRole("button", { name: "Download for Linux" });
+  const windows = page.getByRole("link", { name: "Download for Windows" });
+  const menu = page.getByRole("menu");
+  const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+  for (const { width, height, axis } of [
+    { width: 1280, height: 720, axis: 1 },
+    { width: 390, height: 844, axis: 0.5 },
+  ]) {
+    await page.setViewportSize({ width, height });
+    const button = (await linux.boundingBox())!;
+    const before = (await windows.boundingBox())!;
+    await linux.press("Enter");
+    await expect(menu).toBeVisible();
+    const surface = (await menu.boundingBox())!;
+    near(surface.x + axis * surface.width, button.x + axis * button.width);
+    near(surface.y + axis * surface.height, button.y + axis * button.height);
+    // 押し出された Windows のボタンは、面に重ならない
+    const after = (await windows.boundingBox())!;
+    if (axis === 1) expect(after.y + after.height).toBeLessThan(surface.y);
+    else expect(after.y).toBeGreaterThan(surface.y + surface.height);
+    await expect(windows).toHaveCSS("opacity", "1");
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    near((await windows.boundingBox())!.y, before.y);
+  }
+});
+
+test("Linux のボタンを押したまま離しても、重なった配布物を選ばない", async ({ page }) => {
+  await openDownload(page, "linux");
+  const menu = page.getByRole("menu");
+  await page.getByRole("button", { name: "Download for Linux" }).hover();
+  await page.mouse.down();
+  await expect(menu).toBeVisible();
+  // Base UI が、項目の上で離したときに選ぶようになるまでの時間と、項目を押せるようになるまでの時間（OPEN_MS）より長く待つ
+  await page.waitForTimeout(600);
+  await page.mouse.up();
+  await expect(menu).toBeVisible();
+});
+
+test("メニューを開いたまま Windows のボタンを押しても、ダウンロードできる", async ({ page }) => {
+  await openDownload(page, "linux");
+  await page.route("**/stable-setup.exe", (route) => route.fulfill({ status: 204 }));
+  const windows = page.getByRole("link", { name: "Download for Windows" });
+  await page.getByRole("button", { name: "Download for Linux" }).press("Enter");
+  await expect(page.getByRole("menu")).toBeVisible();
+  await windows.hover();
+  await page.mouse.down();
+  // 押した時点でメニューが閉じ、ボタンはポインターの下から元の位置へ戻る
+  await expect(page.getByRole("menu")).toHaveCount(0);
+  const download = page.waitForRequest("**/stable-setup.exe");
+  await page.mouse.up();
+  await download;
 });
 
 test("横向きの狭い画面でも、ヘッダーとダウンロードボタンが収まる", async ({ page }) => {
