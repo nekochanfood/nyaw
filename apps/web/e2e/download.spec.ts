@@ -2,7 +2,7 @@ import { expect, type Page, test } from "@playwright/test";
 
 import type { Os, Releases } from "@/download/releases";
 import { RELEASES_URL } from "@/links";
-import { waitForShown } from "./helpers";
+import { waitForFonts, waitForShown } from "./helpers";
 
 const stable = {
   tag: "v1.0.0",
@@ -23,6 +23,7 @@ async function openDownload(page: Page, os: Os, releases: Releases | null = { st
   await page.getByRole("contentinfo").getByRole("link", { name: "Download" }).press("Enter");
   await waitForShown(page, "/download");
   await expect(page.locator("[data-page]")).toHaveCSS("opacity", "1");
+  await waitForFonts(page);
 }
 
 test.use({ reducedMotion: "reduce" });
@@ -110,6 +111,8 @@ test("Linux のメニューは、PC では右下を、モバイルでは中央�
   const windows = page.getByRole("link", { name: "Download for Windows" });
   const menu = page.getByRole("menu");
   const near = (a: number, b: number) => expect(Math.abs(a - b)).toBeLessThanOrEqual(1);
+  // 開いてから等幅フォントが届くと、面の幅が変わって一瞬ずれる。ページが先に読み込むので、それを待つ
+  await page.waitForFunction(() => document.fonts.check('1em "0xProto"'));
   for (const { width, height, axis } of [
     { width: 1280, height: 720, axis: 1 },
     { width: 390, height: 844, axis: 0.5 },
@@ -119,13 +122,15 @@ test("Linux のメニューは、PC では右下を、モバイルでは中央�
     const before = (await windows.boundingBox())!;
     await linux.press("Enter");
     await expect(menu).toBeVisible();
-    const surface = (await menu.boundingBox())!;
-    near(surface.x + axis * surface.width, button.x + axis * button.width);
-    near(surface.y + axis * surface.height, button.y + axis * button.height);
-    // 押し出された Windows のボタンは、面に重ならない
-    const after = (await windows.boundingBox())!;
-    if (axis === 1) expect(after.y + after.height).toBeLessThan(surface.y);
-    else expect(after.y).toBeGreaterThan(surface.y + surface.height);
+    await expect(async () => {
+      const surface = (await menu.boundingBox())!;
+      near(surface.x + axis * surface.width, button.x + axis * button.width);
+      near(surface.y + axis * surface.height, button.y + axis * button.height);
+      // 押し出された Windows のボタンは、面に重ならない
+      const after = (await windows.boundingBox())!;
+      if (axis === 1) expect(after.y + after.height).toBeLessThan(surface.y);
+      else expect(after.y).toBeGreaterThan(surface.y + surface.height);
+    }).toPass({ timeout: 10_000 });
     await expect(windows).toHaveCSS("opacity", "1");
     await page.keyboard.press("Escape");
     await expect(menu).toHaveCount(0);
