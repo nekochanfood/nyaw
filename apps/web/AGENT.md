@@ -43,7 +43,7 @@ nyaw のウェブサイト。リポジトリ全体の構成と共有の規約は
 - ページは言語ごとのパス（`/en/…`、`/ja/…`）に置く。名前を変えたページの古いパス（`/en/features`）は、同じ `localeRedirect.ts` が新しいパスへ転送する。言語のないパス（`/`、`/download` など）は、`src/server/localeRedirect.ts` が cookie（言語メニューで選んだ言語）か Accept-Language で選んだ言語へ 308 で転送する。
 - 対応する言語は、ルートの `locales/languages.json` が一覧を持つ。コードに言語の一覧や言語ごとの条件分岐を書かず、言語を足すときは `locales/<言語>/web.json` を置く（文字組みは `src/typography.css` に言語のブロックを足す）。`Accept-Language` からの言語選択は `languages.json` の `code`・`aliases` の最長プレフィックス一致で行い、言語別の分岐は `config.ts` に書かない。言語ごとのドキュメントや `locales/<言語>/GUIDELINES.md` はその言語の現地語で書く。
 - 文言は `locales/<言語>/web.json` に置き、`useT(名前空間)` で引く。すべての言語でキーと変数が元の言語と揃っていること、国旗の絵文字がないこと、日本語の和欧文の間隔はテストが確かめる。文言は翻訳の方針（ルートの `locales/GUIDELINES.md`）と、言語ごとのガイドライン（`locales/<言語>/GUIDELINES.md`）に従う。
-- ページのタイトルは「（ページ名） / nyaw」。`head` は `src/seo.ts` の `seo` で、canonical、言語ごとの hreflang、OGP（画像を除く）を出す。robots.txt と sitemap.xml は `src/server/seoFiles.ts` が返す。
+- ページのタイトルは「（ページ名） / nyaw」。`head` は `src/seo.ts` の `seo` で、canonical、言語ごとの hreflang、OGPを出す。robots.txt と sitemap.xml は `src/server/seoFiles.ts` が返す。
 
 ## 背景の丸（Bubbles）
 
@@ -171,7 +171,7 @@ UI の新しい絵や動画が要るときも、画像を手で作らず、台�
 - 撮影に使うものに個人の情報が写らないよう、ランチャーや通知センターを撮るときは台本に見本の一覧（`apps`、`windows`、`notifications`）を差し込み、この PC のアプリや通知は写さない。
 - 通知とコントローラーの操作は、撮れる UI がまだない（トーストは Windows の通知を受けて表示する）ので、絵がない。
 
-OGP の画像はまだない。用意したら、`src/seo.ts` の `seo` に og:image と twitter:image を足す。
+共有画像はビルド時に `pnpm run og` で生成する。Playwright の Chromium で描画し、`public/og/` の PNG を `src/seo.ts` から参照する。
 
 ## コマンド
 

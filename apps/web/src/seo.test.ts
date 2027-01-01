@@ -9,6 +9,21 @@ const description = "nyaw をダウンロードする";
 
 describe("seo", () => {
   it.each([
+    ["/", "index"],
+    ["/about", "ja/about"],
+    ["/download", "download"],
+    ["/donate", "donate"],
+    ["/docs", "ja/docs"],
+    ["/docs/plugins/api", "ja/docs/plugins/api"],
+  ])("%s の共有画像に絶対 URL を使う", (path, file) => {
+    const { meta } = seo({ origin, locale: "ja", path, title, description });
+    const content = `${origin}/og/${file}.png`;
+    expect(meta).toContainEqual({ property: "og:image", content });
+    expect(meta).toContainEqual({ name: "twitter:image", content });
+    expect(meta).toContainEqual({ name: "twitter:card", content: "summary_large_image" });
+  });
+
+  it.each([
     { locale: "ja", path: "/", canonicalPath: "/ja", localizedSuffix: "" },
     {
       locale: "en",

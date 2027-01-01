@@ -6,7 +6,8 @@
   "scripts": {
     "tokens": "node scripts/tokens.mjs",
     "dev": "pnpm run tokens && vite dev",
-    "build": "pnpm run tokens && vite build",
+    "og": "playwright install --only-shell chromium && node scripts/og.mjs",
+    "build": "pnpm run tokens && pnpm run og && vite build",
     "preview": "vite preview",
     "typecheck": "pnpm run tokens && tsc --noEmit",
     "test": "vitest run --coverage",
@@ -52,6 +53,7 @@
     "typescript": "^7.0.2",
     "vite": "^8.3.8",
     "vitest": "^5.1.1",
-    "wrangler": "^4.168.0"
+    "wrangler": "^4.168.0",
+    "yaml": "^2.9.1"
   }
 }
