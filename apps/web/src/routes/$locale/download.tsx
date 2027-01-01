@@ -1,7 +1,7 @@
 import { CaretUpDown } from "@phosphor-icons/react/dist/csr/CaretUpDown";
 import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import { getDownloads } from "@/download/getDownloads";
 import { linuxPackages, type Os, type Release, windowsInstaller } from "@/download/releases";
@@ -55,6 +55,10 @@ function LinuxDownload({
   style: typeof PRIMARY | typeof SECONDARY;
 }) {
   const t = useT("download");
+  // 拡張子の等幅フォントは、ここで初めて使う。メニューを開いてから届くと、項目の幅が変わって面が1フレームだけずれるため、先に読み込む
+  useEffect(() => {
+    document.fonts.load('1em "0xProto"').catch(() => {});
+  }, []);
   return (
     <MorphMenu
       style={style}
