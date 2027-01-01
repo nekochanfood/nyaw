@@ -358,3 +358,12 @@ jobs:
           gh workflow run prepare-release.yml --ref main -f version="$next-dev.0"
         env:
           GH_TOKEN: ${{ github.token }}
+      # ソースからビルドする利用者が正式版だけを取得できるよう、`stable` ブランチを最新の正式版へ進める。初回は作成する。
+      # 早送りに限る（force を指定しない）ため、古い版の再実行では失敗し、ブランチは戻らない
+      - if: ${{ !contains(env.TAG, '-') }}
+        run: |
+          refs=repos/$GITHUB_REPOSITORY/git/refs
+          gh api -X PATCH "$refs/heads/stable" -f sha="$GITHUB_SHA" ||
+            gh api "$refs" -f ref=refs/heads/stable -f sha="$GITHUB_SHA"
+        env:
+          GH_TOKEN: ${{ github.token }}
