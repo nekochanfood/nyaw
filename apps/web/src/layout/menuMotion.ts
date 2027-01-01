@@ -53,6 +53,41 @@ const VEIL_OUT_MS = 280;
 const lerp = (from: number, to: number, t: number) => from + (to - from) * t;
 const clamp01 = (t: number) => Math.min(Math.max(t, 0), 1);
 
+/** タッチ端末では項目ごとのぼかしの合成を省き、順にフェードする */
+export const canBlur = () => !window.matchMedia("(pointer: coarse)").matches;
+
+/** 開く前の項目の姿（見えない） */
+export function hideItems(items: HTMLElement[], blur: boolean) {
+  for (const item of items) {
+    item.style.opacity = "0";
+    item.style.filter = blur ? `blur(${ITEM_BLUR}px)` : "";
+  }
+}
+
+/** ボタンの子要素（アイコンや文字）は、開くとすぐ消え、閉じるときは面が小さくなってから現れる */
+export const fadeFace = (face: HTMLElement, open: boolean) =>
+  open
+    ? animate(face, { opacity: 0, duration: 120, ease: "out(2)" })
+    : animate(face, { opacity: [0, 1], duration: 160, delay: ICON_DELAY, ease: "out(2)" });
+
+/** 項目は、開くと `from` の側から順に鮮明に現れ、閉じると素早く消える */
+export const fadeItems = (
+  items: HTMLElement[],
+  open: boolean,
+  blur: boolean,
+  from: "first" | "last" = "first",
+) =>
+  animate(items, {
+    opacity: open ? 1 : 0,
+    ...(open && blur && { filter: "blur(0px)" }),
+    duration: open ? 360 : ITEM_FADE_MS,
+    ease: "out(2)",
+    delay: open ? stagger(ITEM_STAGGER, { start: ITEM_DELAY, from }) : 0,
+    onComplete: () => {
+      if (open) for (const item of items) item.style.filter = "";
+    },
+  });
+
 export type MenuCorner = Exclude<NotchCorner, "bottom-right">;
 
 type MenuOptions = {
@@ -91,8 +126,7 @@ export function menuMotion(
   popup: HTMLElement,
   { corner: at, trigger, index, blur: allowBlur }: MenuOptions,
 ) {
-  // タッチ端末では項目ごとのぼかしの合成を省き、順にフェードする
-  const blur = allowBlur && !window.matchMedia("(pointer: coarse)").matches;
+  const blur = allowBlur && canBlur();
   const right = at === "top-right";
   const panel = popup.querySelector<HTMLElement>("[data-menu-panel]")!;
   const content = panel.querySelector<HTMLElement>("[data-menu-content]")!;
@@ -122,7 +156,6 @@ export function menuMotion(
   const buttonRadius = () => trigger.offsetHeight / 2;
   // 凹みの長さ。開いている間に並びやボタンの幅が変わっても合うよう、そのつど読む
   const extend = () => (notches[0] ? notchExtend(notches[0].notch) : 0);
-  const hidden = blur ? `blur(${ITEM_BLUR}px)` : "";
   // w、h: サイズの広がり具合（0でボタンの円、1で開いた状態）、travel: 中心の移動（0でボタンの中心、1で開いた状態の中心）、
   // push: 本文カードへの押し込み（ノッチ）の大きさ（1でボタンのノッチ、0で押し込まない）、
   // others: 並びのほかのボタンが出ている度合い（0でノッチの外、1で定位置）、
@@ -287,7 +320,7 @@ export function menuMotion(
     state.heal = to;
     for (const item of currentItems()) {
       item.style.opacity = String(to);
-      item.style.filter = to ? "" : hidden;
+      item.style.filter = "";
     }
     icon.style.opacity = String(1 - to);
     state.others = 1 - to;
@@ -341,20 +374,8 @@ export function menuMotion(
       duration: open ? VEIL_IN_MS : VEIL_OUT_MS,
       ease: "out(2)",
     });
-    iconAnim = open
-      ? animate(icon, { opacity: 0, duration: 120, ease: "out(2)" })
-      : animate(icon, { opacity: [0, 1], duration: 160, delay: ICON_DELAY, ease: "out(2)" });
-    const items = currentItems();
-    itemAnim = animate(items, {
-      opacity: to,
-      ...(open && blur && { filter: "blur(0px)" }),
-      duration: open ? 360 : ITEM_FADE_MS,
-      ease: "out(2)",
-      delay: open ? stagger(ITEM_STAGGER, { start: ITEM_DELAY }) : 0,
-      onComplete: () => {
-        if (open) for (const item of items) item.style.filter = "";
-      },
-    });
+    iconAnim = fadeFace(icon, open);
+    itemAnim = fadeItems(currentItems(), open, blur);
   };
 
   const set = (open: boolean) => {
@@ -381,10 +402,7 @@ export function menuMotion(
   };
 
   // 開く前の状態（ボタンと同じ円。コンテンツは見えない）
-  for (const item of currentItems()) {
-    item.style.opacity = "0";
-    item.style.filter = hidden;
-  }
+  hideItems(currentItems(), blur);
   draw();
   // 画面サイズ（向き）が変わったら、面の高さを現在のビューポートに収め直す。コンテンツの高さ（折りたたみ）が変わったときも同じ
   const resize = new ResizeObserver(() => {

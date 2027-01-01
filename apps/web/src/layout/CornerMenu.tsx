@@ -1,9 +1,9 @@
 import { Dialog } from "@base-ui/react/dialog";
-import { type ComponentProps, type ReactNode, useCallback, useLayoutEffect, useRef } from "react";
+import { type ComponentProps, type ReactNode, useCallback, useRef } from "react";
 
 import { CORNER_POSITION } from "@/layout/CornerSlot";
-import { CLOSE_MS, type MenuCorner, menuMotion } from "@/layout/menuMotion";
-import { usePopupPresence } from "@/ui/usePopupPresence";
+import { type MenuCorner, menuMotion } from "@/layout/menuMotion";
+import { useMenuMotion } from "@/layout/useMenuMotion";
 import { cx } from "@/ui/variants";
 
 /**
@@ -39,37 +39,13 @@ export function CornerMenu({
   children: ReactNode;
 }) {
   const button = useRef<HTMLButtonElement>(null);
-  // 面は、閉じる動きが終わってから外す
-  const presence = usePopupPresence<HTMLDivElement>(open, {
-    axis: "y",
-    offset: 0,
-    enter: 0,
-    exit: 0,
-    exitDelay: CLOSE_MS,
-  });
-  const motion = useRef<ReturnType<typeof menuMotion> | null>(null);
-  const openNow = useRef(open);
-  useLayoutEffect(() => {
-    openNow.current = open;
-  });
-  // 面は開くたびに挿入される。挿入されたら、ボタンの姿から広げ始める
-  const ref = useCallback(
-    (el: HTMLDivElement | null) => {
-      presence(el);
-      motion.current?.cancel();
-      motion.current =
-        el && button.current
-          ? menuMotion(el, { corner, index, blur, trigger: button.current })
-          : null;
-      if (openNow.current) motion.current?.open();
-    },
-    [presence, corner, index, blur],
+  const ref = useMenuMotion(
+    open,
+    useCallback(
+      (el) => button.current && menuMotion(el, { corner, index, blur, trigger: button.current }),
+      [corner, index, blur],
+    ),
   );
-  // 閉じると縮む。閉じている途中で開き直したときは、その姿から広がる
-  useLayoutEffect(() => {
-    if (open) motion.current?.open();
-    else motion.current?.close();
-  }, [open]);
   return (
     <Dialog.Root open={open} onOpenChange={setOpen} modal={modal}>
       <Dialog.Trigger ref={button} {...trigger}>
