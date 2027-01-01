@@ -1,19 +1,19 @@
-import { Menu } from "@base-ui/react/menu";
+import { CaretUpDown } from "@phosphor-icons/react/dist/csr/CaretUpDown";
 import { DownloadSimpleIcon } from "@phosphor-icons/react/dist/csr/DownloadSimple";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useRef, useState } from "react";
+import { useState } from "react";
 
 import { getDownloads } from "@/download/getDownloads";
 import { linuxPackages, type Os, type Release, windowsInstaller } from "@/download/releases";
 import { translate, useLocale, useT } from "@/i18n/index";
 import { ActionPage } from "@/layout/ActionPage";
+import { MorphGroup, MorphMenu, MorphMenuLink } from "@/layout/MorphMenu";
 import { RELEASES_URL } from "@/links";
 import { pageTitle, seo } from "@/seo";
 import { ButtonAnchor } from "@/ui/Button";
 import { ExternalLink } from "@/ui/ExternalLink";
 import { OS_LOGOS } from "@/ui/osLogos";
-import { MenuCaret, MenuPopup } from "@/ui/Popup";
-import { buttonClass, type ButtonStyle, cx, menuItemClass, quietTextClass } from "@/ui/variants";
+import { buttonClass, cx, quietTextClass } from "@/ui/variants";
 
 export const Route = createFileRoute("/$locale/download")({
   head: ({ match }) => {
@@ -52,46 +52,28 @@ function LinuxDownload({
   style,
 }: {
   packages: ReturnType<typeof linuxPackages>;
-  style: ButtonStyle;
+  style: typeof PRIMARY | typeof SECONDARY;
 }) {
   const t = useT("download");
-  const [open, setOpen] = useState(false);
-  const [side, setSide] = useState<"top" | "bottom">("bottom");
-  const trigger = useRef<HTMLButtonElement>(null);
-  const toggle = (next: boolean) => {
-    // ボタンをカードの下端から積むレイアウト（ActionPage）では、下に空きがないので上に開く
-    const list = trigger.current?.parentElement;
-    if (next && list) {
-      setSide(getComputedStyle(list).flexDirection === "column-reverse" ? "top" : "bottom");
-    }
-    setOpen(next);
-  };
   return (
-    <Menu.Root open={open} onOpenChange={toggle} modal={false}>
-      <Menu.Trigger ref={trigger} className={buttonClass(style)}>
-        <OsLabel os="linux" />
-        {/* 上に開くレイアウトでは、矢印も上下を反転する */}
-        <MenuCaret open={open} className="@4xl:-scale-y-100" />
-      </Menu.Trigger>
-      <MenuPopup
-        open={open}
-        side={side}
-        align="center"
-        className="max-h-(--available-height) min-w-56 overflow-y-auto overscroll-contain"
-      >
-        {packages.map(({ name, asset, distro }) => (
-          <Menu.LinkItem
-            key={name}
-            href={asset.url}
-            closeOnClick
-            className={cx(menuItemClass, "justify-between")}
-          >
-            {distro ?? (name === "AppImage" ? name : t("archive"))}
-            {name !== "AppImage" && <span className="font-mono text-xs">{name}</span>}
-          </Menu.LinkItem>
-        ))}
-      </MenuPopup>
-    </Menu.Root>
+    <MorphMenu
+      style={style}
+      face={
+        <>
+          <OsLabel os="linux" />
+          <CaretUpDown aria-hidden weight="bold" className="shrink-0" />
+        </>
+      }
+    >
+      {packages.map(({ name, asset, distro }) => (
+        <MorphMenuLink key={name} href={asset.url}>
+          {distro ?? (name === "AppImage" ? name : t("archive"))}
+          {name !== "AppImage" && (
+            <span className="font-mono text-sm font-normal opacity-70">{name}</span>
+          )}
+        </MorphMenuLink>
+      ))}
+    </MorphMenu>
   );
 }
 
@@ -114,7 +96,7 @@ function DevOsSwitch({ os, onChange }: { os: Os; onChange: (os: Os) => void }) {
   );
 }
 
-/** 閲覧者の OS の配布物を主ボタンにし、もう一方の OS をその次に置く。一方の配布物しかなければ、それを主ボタンにする */
+/** 閲覧者の OS の配布物を主ボタンにし、もう一方の OS をその子に置く。一方の配布物しかなければ、それを主ボタンにする */
 function Downloads({ release, os: visitorOs }: { release: Release; os: Os }) {
   const t = useT("download");
   const [os, setOs] = useState(visitorOs);
@@ -122,20 +104,23 @@ function Downloads({ release, os: visitorOs }: { release: Release; os: Os }) {
   const packages = linuxPackages(release);
   const linuxFirst = packages.length > 0 && (os === "linux" || !installer);
   const windows = installer && (
-    <ButtonAnchor key="windows" href={installer.url} {...(linuxFirst ? SECONDARY : PRIMARY)}>
+    <ButtonAnchor href={installer.url} {...(linuxFirst ? SECONDARY : PRIMARY)}>
       <OsLabel os="windows" />
     </ButtonAnchor>
   );
   const linux = packages.length > 0 && (
-    <LinuxDownload key="linux" packages={packages} style={linuxFirst ? PRIMARY : SECONDARY} />
+    <LinuxDownload packages={packages} style={linuxFirst ? PRIMARY : SECONDARY} />
   );
   if (!windows && !linux) return <p>{t("no_packages")}</p>;
+  const [primary, secondary] = linuxFirst ? [linux, windows] : [windows, linux];
   return (
     <>
       {import.meta.env.DEV && <DevOsSwitch os={os} onChange={setOs} />}
-      {linuxFirst ? [linux, windows] : [windows, linux]}
+      <MorphGroup button={primary}>{secondary}</MorphGroup>
       {!(windows && linux) && (
-        <p className="text-sm">{t("no_packages_for", { os: windows ? "Linux" : "Windows" })}</p>
+        <p data-morph-push className="text-sm">
+          {t("no_packages_for", { os: windows ? "Linux" : "Windows" })}
+        </p>
       )}
     </>
   );

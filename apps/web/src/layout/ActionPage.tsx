@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
 
+/** 操作のボタンの並び。狭いときは中央寄せで上から、広いときは右寄せで下から積む */
+export const actionStackClass =
+  "flex max-w-full flex-col items-center gap-3 @4xl:flex-col-reverse @4xl:items-end";
+
 /**
  * アイコン、見出し、概要と、操作（ダウンロードや寄付のボタン）を置くページ。
  * - 本文のカードの幅が狭いときは、すべてを中央寄せで縦に並べる。
@@ -26,7 +30,10 @@ export function ActionPage({
   return (
     <div className="@container flex grow flex-col">
       <div className="flex grow flex-col items-center justify-center px-5 py-24 text-center @4xl:flex-row @4xl:items-end @4xl:justify-between @4xl:gap-12 @4xl:px-(--corner-margin-x) @4xl:pb-(--corner-margin-y) @4xl:text-left">
-        <div className="flex max-w-2xl min-w-0 flex-col items-center @4xl:items-start">
+        <div
+          data-morph-push
+          className="flex max-w-2xl min-w-0 flex-col items-center @4xl:items-start"
+        >
           {icon}
           <h1 lang="en" className="mt-6 text-3xl font-bold text-balance md:text-5xl">
             {title}
@@ -43,10 +50,12 @@ export function ActionPage({
           )}
         </div>
         <div className="mt-8 flex max-w-full flex-col items-center @4xl:shrink-0 @4xl:items-end">
-          <div className="flex max-w-full flex-col items-center gap-3 @4xl:flex-col-reverse @4xl:items-end">
-            {actions}
-          </div>
-          {note && <div className="mt-4 text-sm text-neutral-text-low">{note}</div>}
+          <div className={actionStackClass}>{actions}</div>
+          {note && (
+            <div data-morph-push className="mt-4 text-sm text-neutral-text-low">
+              {note}
+            </div>
+          )}
         </div>
       </div>
     </div>
