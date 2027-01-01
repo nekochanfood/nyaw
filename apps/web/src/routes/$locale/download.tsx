@@ -95,9 +95,29 @@ function LinuxDownload({
   );
 }
 
+/** 開発サーバーだけで表示する OS の切り替え。Linux での配布ボタンの見た目を Windows でも確認できるようにする（逆も同じ） */
+function DevOsSwitch({ os, onChange }: { os: Os; onChange: (os: Os) => void }) {
+  return (
+    <select
+      aria-label="OS (dev)"
+      value={os}
+      onChange={(event) => onChange(event.target.value as Os)}
+      // メニューのボタンの右に置く
+      className="absolute top-2 left-[calc(var(--notch-depth)+1rem)] h-10 rounded-full bg-card px-4 text-sm"
+    >
+      {OS_LOGOS.map(({ id, name }) => (
+        <option key={id} value={id}>
+          {name}
+        </option>
+      ))}
+    </select>
+  );
+}
+
 /** 閲覧者の OS の配布物を主ボタンにし、もう一方の OS をその次に置く。一方の配布物しかなければ、それを主ボタンにする */
-function Downloads({ release, os }: { release: Release; os: Os }) {
+function Downloads({ release, os: visitorOs }: { release: Release; os: Os }) {
   const t = useT("download");
+  const [os, setOs] = useState(visitorOs);
   const installer = windowsInstaller(release);
   const packages = linuxPackages(release);
   const linuxFirst = packages.length > 0 && (os === "linux" || !installer);
@@ -112,6 +132,7 @@ function Downloads({ release, os }: { release: Release; os: Os }) {
   if (!windows && !linux) return <p>{t("no_packages")}</p>;
   return (
     <>
+      {import.meta.env.DEV && <DevOsSwitch os={os} onChange={setOs} />}
       {linuxFirst ? [linux, windows] : [windows, linux]}
       {!(windows && linux) && (
         <p className="text-sm">{t("no_packages_for", { os: windows ? "Linux" : "Windows" })}</p>
