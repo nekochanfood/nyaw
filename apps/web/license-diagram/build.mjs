@@ -182,7 +182,7 @@ const measure = (part, section, width) =>
 
 // ---- 構図 ----
 
-// 層に積み、アプリが基盤を利用する向きと、ブランド資産が対象外であることを示す。
+// 層に積み、アプリが基盤を使用する向きと、ブランド資産が対象外であることを示す。
 // 背景領域を描画し、図の高さを返す
 function draw(view, { sections, msg }) {
   const outer = WIDTH - 2 * spacing.md;
