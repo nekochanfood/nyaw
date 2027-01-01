@@ -122,7 +122,8 @@ export function Footer() {
             <p className={textClass("muted")}>{t("licence")}</p>
             <p className={textClass("muted")}>{t("copyright")}</p>
           </div>
-          <ExternalLink href={REPO_URL} data-ripple className={buttonClass({ size: "md" })}>
+          {/* アイコンだけのボタンなので、新しいタブで開くことは読み上げだけで伝える */}
+          <ExternalLink href={REPO_URL} data-ripple className={buttonClass()} iconClass="sr-only">
             <GithubLogo size={20} alt={nav("github")} />
           </ExternalLink>
         </div>
