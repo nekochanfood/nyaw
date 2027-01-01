@@ -1,5 +1,5 @@
 //! Linux の保存先・ランタイム検出・タイマー・GPU 設定。保存先は XDG Base Directory に従う。
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::io;
 use std::os::unix::ffi::OsStringExt;
 use std::path::{Path, PathBuf};
@@ -111,10 +111,29 @@ pub fn error_dialog_with_action(
 }
 
 /// このアプリを次回起動するときに指定するパス。AppImage の実行ファイルは一時的なマウント先にあり、終了すると
-/// 参照できなくなるため、AppImage ファイル（`APPIMAGE`）を返す。それ以外は実行ファイルを返す。
+/// 参照できなくなるため、AppImage ファイル（`APPIMAGE`）を返す。それ以外は、`PATH` にある起動用のコマンド
+/// （[`command_of`]）を返し、無ければ実行ファイルを返す。
 pub fn launch_path() -> io::Result<PathBuf> {
     let exe = std::env::current_exe()?;
-    Ok(appimage_of(&exe).unwrap_or(exe))
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    Ok(appimage_of(&exe)
+        .or_else(|| command_of(&exe, &path))
+        .unwrap_or(exe))
+}
+
+/// `path`（`PATH` の値）にある、`exe` を起動するコマンド。別のビルドの同名のコマンドを返さないよう、リンク先が `exe` か、
+/// 同じ導入先のラッパー（`<導入先>/lib/<名前>/<名前>` を起動する `<導入先>/bin/<名前>`）であるものに限る。
+fn command_of(exe: &Path, path: &OsStr) -> Option<PathBuf> {
+    let name = exe.file_name()?;
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute())
+        .map(|dir| dir.join(name))
+        .find(|command| {
+            command.canonicalize().is_ok_and(|real| {
+                let prefix = real.parent().and_then(Path::parent);
+                real == exe || prefix.is_some_and(|p| p.join("lib").join(name).join(name) == exe)
+            })
+        })
 }
 
 /// 実行中のアプリを収める AppImage ファイル。AppImage から起動していなければ `None`。
@@ -303,6 +322,38 @@ mod tests {
         );
         assert_eq!(containing_appimage(inside, appimage, None), None);
         assert_eq!(containing_appimage(inside, None, appdir), None);
+    }
+
+    #[test]
+    fn an_installed_app_is_launched_by_its_command() {
+        use std::os::unix::fs::symlink;
+        let root = std::env::temp_dir().join(format!("os-command-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let file = |path: &str| {
+            let path = root.join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(&path, "").unwrap();
+            // `current_exe` と同じく、シンボリックリンクを解決したパスにする
+            path.canonicalize().unwrap()
+        };
+        let exe = file("v1/lib/test/test");
+        let wrapper = file("v1/bin/test");
+        let other = file("v2/lib/test/test");
+        let (bin, command) = (root.join("bin"), root.join("bin/test"));
+        std::fs::create_dir(&bin).unwrap();
+        let path = std::env::join_paths([Path::new("relative"), &root.join("none"), &bin]).unwrap();
+
+        assert_eq!(command_of(&exe, &path), None, "コマンドが無い");
+        for (target, expected) in [
+            (&exe, Some(&command)),
+            (&wrapper, Some(&command)),
+            (&other, None),
+        ] {
+            symlink(target, &command).unwrap();
+            assert_eq!(command_of(&exe, &path).as_ref(), expected, "{target:?}");
+            std::fs::remove_file(&command).unwrap();
+        }
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]
