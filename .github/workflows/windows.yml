@@ -68,7 +68,7 @@ jobs:
       - run: |
           cargo fetch --locked
           # 更新の機能を足し、Windows のリリースに含めない機能を外し、文字盤とテーマのプラグインを同梱する。
-          # release.yml と windows.yml で揃える（apps/nyaw/AGENT.md）
+          # release.yml と windows.yml で同じビルド構成に揃える
           cargo nyaw build --release --features-include="updater" --features-exclude="desktop-ime" --bundle-plugins="plugins/extras"
       - uses: actions/download-artifact@v8
         with:

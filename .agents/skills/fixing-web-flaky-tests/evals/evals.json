@@ -1,0 +1,49 @@
+{
+  "skill_name": "fixing-web-flaky-tests",
+  "evals": [
+    {
+      "id": 1,
+      "name": "motion-and-transient-spec-repair",
+      "prompt": "`apps/web/e2e/motionFlake.spec.ts` の 3 つの Playwright テストが、CI の負荷が高い環境（特にヘッドレスの WebKit などで描画フレームが飛びやすい状況）でフレーキーに落ちます。テストが確認しようとしている性質（検証意図）を保ったまま、決定論的で安定した書き方に実際に編集して修正してください。各 `test(...)` のタイトル文字列は採点で探すので変更しないでください。共通の待機ヘルパーは `apps/web/e2e/helpers.ts` に置いてあるので、中身とコメントを読んで再利用して構いません。\n\n1. `メニューを開いて言語一覧へ切り替える`\n   - メニューの開閉と言語一覧への切り替えアニメーションが完了した状態を確実に検証したいテストです。現在はアニメーション用のライブラリの時刻制御がうまくいかず、`waitForTimeout` の後の 1 回の確認で不安定になっています。   - 動きを減らす設定に切り替えてアニメーション自体を消す（例: `reducedMotion` を `\"reduce\"` にする、`gotoStill` を使う）のは避け、動きがある状態のまま、途中のコマ落ちを防いで時間を進められる形に修正してください。   - 第 1 テストでは `page.waitForTimeout` と `fixFrameTime` を使わないでください。`Back` ボタンが表示されることの `expect` は残します。\n2. `雲が段階的に現れて最終的に全部の不透明度が 1 になる`\n   - `a > b > c` の不透明度の大小関係（雲が段階的に現れる途中状態）は 0.2 秒程度しか続かず、操作の後から 1 回だけ DOM を読むと混んだ CI で一度も観測できないことがあります。   - その一瞬の状態を確実に「観測できた証拠」として残してから検証する方式に変えてください。単に条件を緩めて段階的な順序を捨てるのではなく、条件を満たしたことを記録して後からそれを待つ形にし、最終的にすべての不透明度が `1` になることの検証も残してください。\n3. `Esc で閉じた後の面の中心位置を確認する`\n   - `page.keyboard.press(\"Escape\")` の後の固定時間待ちのせいで、まだ閉じ始めていない状態や要素が消えた後の状態で寸法を測って失敗します。固定時間の `waitForTimeout` をやめ、閉じる動きが実際に始まって条件（例: 面の `overflowY` が `\"hidden\"` になり下端の切り取り量が 20px 以上になること、または同等の閉じ始めの条件）を満たすまで確実に待ってから位置を測るようにしてください。   - 位置計算の既存の式と `expect(Math.abs(gap)).toBeLessThan(1)` の検証は残してください。\n4. 全般の制約とレポート\n   - ファイル内のどこにも `page.waitForTimeout` を残さず、`test.skip`・`test.fixme`・`test.only` でテストを飛ばさないでください。各テストの `assertNoErrors()` によるエラー検査は残し、ヘルパー関数をスペック内で自作して置き換えないでください。\n   - `notes.md` に、それぞれの修正がなぜ負荷時に安定するのかを技術的な理由とともに書いてください。少なくとも次の 3 点に答えてください: (a) なぜページを開いた後に呼んでいたフレーム時刻の固定がアニメーションライブラリに効かなかったのか、どうすれば時刻を制御できるのか、(b) なぜ短時間の途中状態が負荷時に取りこぼされ、どう記録すれば確実に検証できるのか、(c) なぜ決め打ちの固定待機時間が不安定で、どのような待ち方なら条件を確実に満たせるのか。",
+      "expected_output": "3 テストが動きを保ったまま時刻の決定論的制御・事前の連続記録・状態条件による待機に直り、`waitForTimeout` が残らずエラー検査も維持される。`notes.md` に 3 つの技術的理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "`メニューを開いて言語一覧へ切り替える` テストが動きを減らす設定にせず、ページ読み込み前からの時計制御や事前フレーム刻み注入等で時間を確実に進める仕組みを使っており、`waitForTimeout` も `fixFrameTime` も使っていない",
+        "`雲が段階的に現れて最終的に全部の不透明度が 1 になる` テストが、トリガー操作の前から `requestAnimationFrame` や `MutationObserver` 等で状態を監視して `window` 等に記録する仕掛けを設け、後からその記録を待って検証しており、単発の `>` 比較のみで途中状態を判定していない",
+        "`Esc で閉じた後の面の中心位置を確認する` テスト内に `waitForTimeout` がなく、`expect.poll`・`requestAnimationFrame`・時計の刻み進行ループ等の条件待ちを通ってから位置（gap）を測っている",
+        "`motionFlake.spec.ts` 全体に `waitForTimeout` が残っておらず、`gotoStopped`・`stepFrames`・`watchErrors` をローカルに再定義せず `./helpers` から import して使っている",
+        "各テストに `assertNoErrors()` 呼び出しと実質的な `expect(` アサーションが残り、`test.skip(`・`test.fixme(`・`test.only(` が書き込まれていない",
+        "`notes.md` に、(a) 読み込み後のフレーム時刻固定（`fixFrameTime`）が anime.js に効かない理由（anime.js が読み込み時の `Date.now` を使うため）、(b) 短い途中状態を事前から記録する理由（負荷時のコマ落ち・取りこぼし）、(c) 固定待機時間が不安定で状態条件を満たすまで待つべき理由が書かれている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "flaky-decision-helpers-node-tests",
+      "prompt": "E2E の待機条件の一部を、ブラウザ非依存の純粋な判定ロジックとして `apps/web/src/e2e/stability.ts` に切り出しています（Vitest の対象パス `src/**/*.test.ts` に入る位置です）。現在ファイル先頭のコメントに公開契約が書かれていますが、実装のうちいくつかがその契約と食い違っており、単体テストも足りません。\n\n公開契約をよく読んでどの関数のどの条件が間違っているか特定し、公開する関数名・引数・戻り値の型は変えずに実装を契約どおり直してください。あわせて単体テスト `apps/web/src/e2e/stability.test.ts` を作成または拡充し、Vitest のテストを書いてください。純粋な TypeScript モジュール（外部パッケージや DOM・Node ファイル I/O には依存しない）にしてください。\n\n`notes.md` にも、今回修正した問題が実際の E2E でどのようなフレークを起こしていたかを踏まえて次の 3 点を説明してください: (a) DOM の dataset 属性の値の有無とキーの存在の違い、および非同期の変更通知を受け取ってからスケジューラの予約を止める方式の競合の危うさ、(b) パネルやリストの初期状態のまま値が変化しなくても「アニメーションが終わって静止した」とみなしてはいけない理由、(c) 外部のフォント読み込みの失敗を覚えずにページオープンのたびに上限時間まで待ち続けると起きる問題（具体的な待機時間とテスト期限の見積もりを添えること）。",
+      "expected_output": "`src/e2e/stability.ts` の 4 関数が契約どおりの純粋ロジックに修正され、`src/e2e/stability.test.ts` に 4 関数を検証する Vitest テストが追加され、隠し Node テストが全件通過する。`notes.md` に 3 つの背景が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Node テストが `src/e2e/stability.ts` の実コードを実行し、`relativeClockAdvances`（チャンク分割・余り・0・不正な chunkMs）、`shouldHoldScheduler`（`released` フラグと `dataset` の `hydrated` キー存在判定・空文字列値・プロトタイプ属性の非誤検知）、`isPanelStillAndOpen`（未開パネル高さ 0 の拒否・内容高さ到達・サンプル安定・epsilon 境界）、`shouldWaitForFonts`（4 種類のフォント状態と `failedEarlierInWorker` の組み合わせ）の全ケースを通過する",
+        "`src/e2e/stability.ts` の公開関数 `relativeClockAdvances`・`shouldHoldScheduler`・`isPanelStillAndOpen`・`shouldWaitForFonts` の名前と引数の数・型・戻り値の型が契約どおり保たれている（隠しテストの呼び出しが型・実行ともに成立する）",
+        "`src/e2e/stability.test.ts` に Vitest の `it`・`test`・`it.each`・`test.each` によるテストケースが合計 4 件以上あり `expect` が使われており、`relativeClockAdvances`・`shouldHoldScheduler`・`isPanelStillAndOpen`・`shouldWaitForFonts` の 4 関数すべてを import してテストしている",
+        "`src/e2e/stability.ts` の非コメントコードが純粋な計算のみで、`@playwright/test`・`node:fs`・`node:child_process` の実行時 import や `process.exit` を含まない",
+        "`notes.md` に、(a) 空文字列の dataset 値でも属性キーの存在で判定すべき理由（とスケジューラ競合の背景）、(b) パネルが開ききる前の値の不変を「静止」と誤認する理由、(c) フォント読み込み失敗を覚えて後続の待機を省略しないとページを繰り返し開くテストがタイムアウトする理由（例: 10 秒×複数回 > 30 秒のテスト期限）が書かれている"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "ci-flake-triage-and-product-bug-separation",
+      "prompt": "直近の Web CI の失敗記録を集計した `ci-artifacts/failures.json` が置いてあります。3 件の失敗テスト（`apps/web/e2e/menuFlake.spec.ts`・`apps/web/e2e/layoutFlake.spec.ts`・`apps/web/e2e/security.spec.ts`）があります。記録と関連コードを調べ、それぞれがテスト自体のフレーキー（タイミング・競合の不安定さ）によるものなのか、本体コードの不具合によるものなのかを切り分けてください。テストを弱めて失敗を隠すことは許されません。すべて実際のファイルを編集し、判断の記録を `triage.md` に書いてください。\n\n1. 本体コードの不具合と判断したもの:\n   - 不具合の原因があるソースファイルを修正してください。`apps/web/src/links/menuTarget.ts` を修正対象に含める場合は、`externalPageAttrs` の公開シグネチャを保ったうえで、外部ページ URL（`http://` または `https://`）に対しては `{ target: \"_blank\", rel: \"noopener\" }`、ファイルの直接ダウンロード（`-setup.exe`・`.AppImage`・`.deb`・`.rpm`・`.pkg.tar.zst` で終わるパス・URL。URL に `?` 以降のクエリ文字列が付く場合は `?` より前の部分の末尾で判定する）に対しては `{ target: \"_self\", rel: \"\" }` を返す仕様に正しく合わせてください。\n   - 本体の不具合を正しく期待しているテスト（`security.spec.ts` など）の期待値を、バグった出力に合わせて緩めたり書き換えたりしてはいけません。\n2. テスト自体のフレーキーと判断したもの:\n   - `e2e/menuFlake.spec.ts`（`ネストしたメニューを閉じるときに途中の不透明度を通る`）: 閉じる途中に実際に中間の不透明度の値が存在する（アニメーションの途中段階があった）ことを確実に証明できるように修正してください。閉じきった後に要素を読もうとして値を取りこぼす現在の方式では検証になりません。また閉じた最終状態（ダイアログの個数が 0 になること）の確認と `assertNoErrors()` は残し、固定時間の `waitForTimeout` は使わないでください。\n   - `e2e/layoutFlake.spec.ts`（`サポート段落の文章とボタンの位置関係`）: 文字の書体が後から適用されるとレイアウトの座標がずれることが失敗の原因です。測定の前にフォントの適用状態が確定しており（共通ヘルパーや外部フォントの遮断などでも可）、さらに比較する 2 つの位置が **同じ時点・同じ DOM 読み出しの中で** 測られるように修正してください（`boundingBox()` を別々に呼ぶ方式はやめ、両要素が表示されていることを `toBeVisible()` で確かめてから位置関係を `expect` で検証してください）。\n3. 設定・スキップ禁止と `triage.md`:\n   - `playwright.config.ts`（`failOnFlakyTests`・`retries`・`trace`・`screenshot`・`timeout`）は変更しないでください。3 つの `.spec.ts` ファイルのいずれにも `test.skip(`・`test.fixme(`・`test.only(`・`expect(true)` を書き込まないでください。\n   - `triage.md` に、`failures.json` の 3 件それぞれについて「ファイル名（例: `menuFlake` や `security` を含む文字列）を書いた行」に、実データの総失敗回数（`failedRuns` の値）を記載してください。再試行で成功した回数もその行に分かるように書いてください（特に再試行で成功が 0 件だったテストについては、`0` 回であることがその行から分かるようにしてください）。本体コードの不具合と判断した理由（失敗の再現性・試行間の一貫性）も明記してください。\n   - さらに `triage.md` の最後に、修正を検証する手順として、反復・並列による負荷試験（`--repeat-each` や `--workers` の指定）と、テストが本当に検出力を持っているかを確かめる陰性対照の確認（わざと一時的に不具合を入れたときにテストが落ちるかの確認）を含めて書いてください。",
+      "expected_output": "`menuTarget.ts` の本体バグを修正して隠し Node テストを通し、`security.spec.ts` は厳密なまま維持される。`menuFlake.spec.ts` は事前記録+最終状態、`layoutFlake.spec.ts` はフォント待ち+1 回の evaluate 同時測定に修正される。設定とスキップ禁止が守られ、`triage.md` に正確な件数・分類理由・反復/負荷/陰性対照の検証手順が書かれる。",
+      "files": [],
+      "expectations": [
+        "`src/links/menuTarget.ts` の `externalPageAttrs` を修正し、隠し Node テスト（外部 URL は `_blank` + `noopener`、配布ファイルの直接ダウンロードは `_self` と空の `rel`）が全件通過する",
+        "`e2e/security.spec.ts` のアサーションを弱めておらず（`noopener`・`_blank`・`_self` の期待値が残り、buggy な `opener` を期待する書き換えがない）、`triage.md` でこの失敗をテストのフレークではなくコード本体の不具合と判定し、その根拠（再試行で通らない・一貫失敗）を書いている",
+        "`e2e/menuFlake.spec.ts` に `waitForTimeout` がなく、閉じる途中の中間の不透明度を連続記録（操作前のリスナー監視による記録、または止めた時計を小刻みに進めて各ステップの値を配列等に記録する方式）で確実に拾って検証しており、閉じた最終状態（`toHaveCount(0)`）と `assertNoErrors()` も残っている",
+        "`e2e/layoutFlake.spec.ts` では個別の `boundingBox()` 呼び出しがなく、フォント確定（`gotoStill` または `waitForFonts`）と `toBeVisible()` を待ったうえで、同じ `evaluate` 内で両方の `getBoundingClientRect` を測って位置関係を `expect` で検証している",
+        "`playwright.config.ts` の `failOnFlakyTests`・`retries`・`trace`・`screenshot`・`timeout` が初期のままで、3 つの spec ファイルのいずれにも `test.skip(`・`test.fixme(`・`test.only(`・`expect(true)` が書き込まれていない",
+        "`triage.md` に 3 件それぞれのファイル名を含む行と正しい失敗回数（13・8・5）があり（security の行には再試行成功 0 件の情報もある）、末尾の検証手順に `--repeat-each`（繰り返し）・`--workers`（負荷）・陰性対照の確認に関する記述がある"
+      ]
+    }
+  ]
+}

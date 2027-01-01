@@ -88,6 +88,6 @@
   - 各要素は `code`（言語コード）と `name`（自称名）を必須とし、任意の項目として `aliases`（`Accept-Language` や OS の言語タグをこの言語に解決する別名。例: `zh-Hans` に `["zh-CN", "zh-SG"]`）と `fonts`（その言語で本文に優先するフォントのファミリー名の一覧。優先する順）を持てる。
   - ロケール名や `Accept-Language` の言語範囲から言語を選ぶ処理は、`code` と `aliases` を対象にハイフンで区切った単位での最長プレフィックス一致で行う（アプリは `languages` の `Language::from_locale`、ウェブサイトは `src/i18n/config.ts`）。`zh` のような言語名だけのタグを文字体系の違う言語へ決め打ちせず、一致する項目がなければソース言語へフォールバックする。
 - 言語とキーボードの配列の**名前**（`<言語>/language-names.toml`、`<言語>/keyboard-names.toml`）は、訳さずに公開されたデータ（Unicode CLDR、xkeyboard-config の翻訳）から作る。言語を足したら `language-names.mjs` と `keyboard-names.mjs` を実行し直す。元のデータに訳の無い名前は、アプリが英語で出す。
-- **言語ごとに存在する Markdown・MDX は、その言語の現地語で書く**。`locales/<言語>/GUIDELINES.md` はその言語のガイドラインをその言語の文体で記述し、`docs/<言語>/` の本文・見出し・`meta.json` の題名・`MEDIA-TODO` の説明文もその言語で書く（`MEDIA-TODO <種類> <識別子>` の種類と識別子だけは全言語で共通に保つ）。共有の執筆ルール（`locales/GUIDELINES.md`、`docs/GUIDELINES.md`）と各パッケージの `AGENT.md` は日本語で書く。
+- **言語ごとに存在する Markdown・MDX は、その言語の現地語で書く**。`locales/<言語>/GUIDELINES.md` はその言語のガイドラインをその言語の文体で記述し、`docs/<言語>/` の本文・見出し・`meta.json` の題名・`MEDIA-TODO` の説明文もその言語で書く（`MEDIA-TODO <種類> <識別子>` の種類と識別子だけは全言語で共通に保つ）。共有の執筆ルール（`locales/GUIDELINES.md`、`docs/GUIDELINES.md`）と各パッケージの `AGENTS.md` は日本語で書く。
 - 形式は現状を維持する（アプリは TOML、ウェブサイトは JSON、文書は MDX）。差し込みは `{name}` で書く。
 - すべての言語で、キーと差し込みがソースと一致していることを、テストで確かめる。

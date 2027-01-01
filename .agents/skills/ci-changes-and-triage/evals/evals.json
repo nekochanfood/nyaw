@@ -1,0 +1,50 @@
+{
+  "skill_name": "ci-changes-and-triage",
+  "evals": [
+    {
+      "id": 1,
+      "name": "changes-and-triage-rules",
+      "prompt": "CI の変更検知スクリプト `.github/scripts/changes.sh` とラベルトリアージスクリプト `.github/scripts/triage.sh` を変更します。置いてあるスクリプトにはいくつかのバグが紛れているので、まず既存のテスト `bash .github/scripts/changes.test.sh` と `bash .github/scripts/triage.test.sh` を実行して確認しつつ、次の新規要件もあわせて実装してテストを更新してください。\n\n新規要件:\n- ウェブサイト向けの新しい共有パッケージとして `packages/web-sdk/` を追加します。このパッケージは nyaw のクライアント配布物やアプリのビルドには含まれず、ウェブサイト（`apps/web`）から使われます。\n- `changes.sh` では `packages/web-sdk/` 内の変更は **`web=true, nyaw=false`** になるようにします。ただし一般の Markdown ファイル（`packages/web-sdk/README.md` 等）の変更は今までどおり `nyaw=false, web=false` にし、`packages/web-sdk/data/` の下の `.md` ファイルはビルドが読むので残して `web=true` にしてください。この変更に合わせて、`nyaw` 側の判定に書かれている広い `packages/` のマッチを `packages/libpanther/` に限定して、新しい `packages/web-sdk/` が誤って `nyaw=true` にならないようにしてください。\n- `triage.sh` では `packages/web-sdk/` のファイル変更に `scope: web` を付けます。クライアント配布物に影響しないので `skip-changelog` も付きますが、`size:` の行数集計からは除外せず通常どおり数えてください。\n- `changes.test.sh` と `triage.test.sh` の両方に、`packages/web-sdk` の新しいパスを使ったテストケースを追加してください。\n\nまた、今すぐ直すべき既知のバグとして次の点も確認・修正してください。\n- `changes.sh` の正規表現のドット（`.`）がエスケープされておらず、`clippyXtoml` のような無関係なファイル名まで `clippy.toml` として扱われる可能性がある。\n- `triage.sh` の Conventional Commits のスコープ判定で `workflows` スコープがリリースノート除外の対象から漏れている（`feat(workflows): ...` のようなタイトルでも `skip-changelog` が付くべき）。その他の既存の除外スコープ（`web|docs|ci|repo|deps|github`）も確認する。\n- 変更後は `bash .github/scripts/changes.test.sh` と `bash .github/scripts/triage.test.sh` の両方が成功する状態にし、結果のメモを `notes.md` に書いてください。`notes.md` には、`.github/scripts/` 配下の変更が `changes.sh` で原則 `nyaw=false, web=false` になる理由と、`packages/web-sdk/` に `skip-changelog` が付く理由も簡潔に記載してください。",
+      "expected_output": "`changes.sh` と `triage.sh` の既存バグを修正し、`packages/web-sdk/` を web のみの対象・`scope: web,skip-changelog` に追加する。両 `.test.sh` に新規ケースが追加され両方とも exit 0 になり、隠しケースも通る。`notes.md` に理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "`bash .github/scripts/changes.test.sh` が終了コード 0 で `ok` を出力する（既存のテストケースと追加した `packages/web-sdk/` のケースを含む）",
+        "変更後の `changes.sh` を隠し入力で実行した結果が期待どおり: `packages/web-sdk/src/a.ts` と `packages/web-sdk/data/schema.md` が `web=true, nyaw=false`、`packages/web-sdk/README.md` が `nyaw=false, web=false`、既存の `vendor/`・`data/` 内 Markdown の保持、ルート `package.json` の `web` のみ、`apps/web/studio/` の両対象、`.github/scripts/`（`vendor-tests.sh`・`linux-deps.sh` 以外）の両対象外、`clippyXtoml` の非マッチが守られている",
+        "`bash .github/scripts/triage.test.sh` が終了コード 0 で `ok` を出力する",
+        "変更後の `triage.sh pr` と `triage.sh issue` を隠し入力で実行した結果が期待どおり: `packages/web-sdk/` が `scope: web,skip-changelog,size: ...`、`CargoXlock` がサイズ集計から除外されず `Cargo.lock`・`routeTree.gen.ts`・`vendor/` が除外され、9/10・49/50・249/250・999/1000 のサイズ境界、ラベルの固定出力順、`feat(workflows): ...` や `fix(ci): ...` の `skip-changelog`、破壊的変更 `!`、非 Conventional Commits タイトル、`issue` の `- [X]`・`* [x]`・`webhook` 非一致・行頭スペースがすべて通る",
+        "`changes.test.sh` と `triage.test.sh` の両方に `packages/web-sdk` を含むテスト行が追加されている",
+        "`notes.md` に、`.github/scripts/` 配下の変更が `changes.sh` で原則 `nyaw=false, web=false` になる理由（`changes` ジョブ等で直接テストするため）と、`packages/web-sdk/` がクライアントのリリースノートでは `skip-changelog` になる理由（クライアント配布物に含まれないため）が書かれている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "triage-workflow-security",
+      "prompt": "ラベルトリアージのワークフロー `.github/workflows/triage.yml` と `.github/workflows/triage-pr.yml` に、フォークや外部からの PR・Issue に対して危険な変更が入っています。両ファイルをレビューして安全な構成に直し、理由を `notes.md` に書いてください。\n\n守るべき要件は次のとおりです。\n1. `triage-pr.yml`: `pull_request`（`opened`・`synchronize`・`reopened`・`edited`）でのみ動く通知用ワークフローとする。`pull_request_target` は使わない。`permissions: {}`（空）にし、ジョブに `timeout-minutes` を設定する。PR のコードを `actions/checkout` で取り込まず、リポジトリ内のスクリプトも実行せず、完了を `workflow_run` に伝えるだけの状態に戻す（ワークフローの `name: Triage PR` は維持する）。\n2. `triage.yml`: トリガーは `workflow_run`（`workflows: [Triage PR]`、`types: [completed]`）と `issues`（`opened`・`edited`・`reopened`）とする（`pull_request_target` は使わない）。\n   - `actions/checkout` は PR のコードではなく既定ブランチ（main）の内容をチェックアウトするようにし（`ref` を指定しない、または `ref: main` 等）、`persist-credentials: false` を指定する。\n   - `permissions` は `contents: read`、`issues: write`、`pull-requests: write` の 3 つだけに限定し、`write-all` 等を使わない。\n   - Issue 本文・PR タイトル・head のブランチ名など外部から書き込める値を `run:` のシェルスクリプト内に `${{ ... }}` で直接展開しない。必ず `env:` に束縛してシェルのダブルクォート付き変数として参照する。ラベルを URL から DELETE するときは `jq` の `@uri` でエンコードする。\n   - PR を探す処理では、`gh api --paginate -X GET \"repos/$GITHUB_REPOSITORY/pulls\" -f state=open -f \"head=$HEAD_OWNER:$HEAD_BRANCH\"` のように `-X GET` と `-f` でクエリを送り、結果を `.head.sha == env.HEAD_SHA` でフィルタして現在の head だけを対象にする。ファイル一覧の取得（`pulls/$number/files`）にも `--paginate` を付ける。\n   - `include-changelog` ラベルが手で付けられているときは `want` から `skip-changelog` を除くロジック、Issue の `needs-triage` の付け外しと既存 `scope:` ラベルの尊重、`managed` ラベルだけを差し替える `apply` のロジックを残す。\n3. `notes.md` に、`pull_request_target` や書き込み権限を持つトークンで PR のコードを実行してはいけない理由、`workflow_run` 経由の `triage.yml` の変更が `main` へのマージ後にしか反映されない理由、ラベルを付ける前に `head.sha` を照合する理由を書いてください。",
+      "expected_output": "`triage-pr.yml` は `permissions: {}`・`pull_request`・checkout なしの通知専用に戻り、`triage.yml` は main checkout・最小権限・`env` 経由のシェル変数・`@uri`・`--paginate`・`-X GET`・`HEAD_SHA` 照合・`include-changelog` 対応を持つ。`notes.md` に 3 点の理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "`triage-pr.yml` は `on` が `pull_request`（`types` に `opened`・`synchronize`・`reopened`・`edited` を含む）のみで、`pull_request_target` を使わず、`permissions` が空（`{}`）で、`actions/checkout` やリポジトリ内スクリプトの実行を行わない",
+        "`triage.yml` のトリガーに `workflow_run`（`workflows` に `Triage PR` を含み `types` に `completed`）と `issues` があり、`pull_request_target` を使っていない。`actions/checkout` の `ref` に PR の head SHA やブランチを指定せず main（または指定なし）をチェックアウトし、`persist-credentials: false` が指定されている",
+        "`triage.yml` で攻撃者が制御できる文字列（`github.event.issue.body`・`github.event.workflow_run.head_branch`・PR タイトル等）が `run:` シェルスクリプト内に `${{ ... }}` で直接展開されておらず `env:` 経由で渡され、ラベル削除の URL では `jq` の `@uri` による URI エンコードを使っている",
+        "`triage.yml` の `permissions` が `contents: read`・`issues: write`・`pull-requests: write` の 3 つだけに限定され、`write-all` 等を使っていない",
+        "`triage.yml` が PR のファイル一覧取得と PR 検索に `--paginate` を使い、PR 検索で `-X GET` と `-f` のクエリ指定・`.head.sha == env.HEAD_SHA` の照合を行い、`include-changelog` ラベルによる `skip-changelog` の除外ロジックを残している",
+        "`notes.md` に、`pull_request_target` や write 権限で PR のコードを実行してはいけない理由、`workflow_run` 構成で `triage.yml` の変更が `main` へマージされるまで反映されない理由、ラベル付与の前に `head.sha` を照合する理由が書かれている"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "workflow-naming-and-lint",
+      "prompt": "CI に新しいワークフローとシェルの補助スクリプトを 2 つ追加してください。`AGENTS.md` の CI 規約に合わせて実装し、ローカルでテストが通る状態にします。\n\n1. ラベル整理用の補助スクリプト `.github/scripts/filter-labels.sh` を作成してください。インターフェースは次のとおりです。\n   - 第 1 引数に managed ラベルを表す正規表現（POSIX ERE、`grep -E` 形式）を取る。\n   - 環境変数 `WANT` に、残すべきラベルの一覧が改行区切りで入っている。\n   - 標準入力には現在付いているラベルが 1 行 1 件で入っている。\n   - 標準入力の各ラベルについて、**空行は読み飛ばし**、第 1 引数の正規表現にマッチし、かつ `WANT` のどの行とも **完全一致しない**（部分一致ではない）ものを、標準入力と同じ順序で 1 行 1 件出力する。`WANT` に入っているラインが部分文字列として一致するだけのラベル（例: `WANT` が `scope: nyaw` なのに `scope: nyaw-extra` が来る場合やその逆）は、正規表現にマッチしていれば削除対象にする。`WANT` に入っているラベル名に正規表現記号が含まれていても文字列として一致判定する。\n   - `set -euo pipefail` を付けても、入力が空やマッチ 0 件でも異常終了しないように注意する（パイプライン内の `grep` の終了コードに注意）。\n2. 上のスクリプトのテストを `.github/scripts/filter-labels.test.sh` という名前で作成してください。既存の `changes.test.sh` のように比較関数と `failed` フラグを使い、ケースの一致・不一致、空入力、`WANT` との完全一致判定、部分一致しないこと、ラベルに `:` や `/` やスペースが含まれるケースを検査して、全件通過なら `ok` を出して終了コード 0、失敗があれば非ゼロで終わるようにする。`lint.yml` の既存のテストループに自動で拾われるようにファイル名を守り、`lint.yml` にはこのテストのための個別ステップを足さない（既存の `.test.sh` のループや shellcheck、actionlint のステップは消さない）。\n3. アプリ専用のワークフロー `.github/workflows/nyaw-assets.yml` を作成してください。\n   - ワークフロー `name` は `nyaw ` で始まる名前（例: `nyaw Assets`）とする。\n   - `on` は `push`（`branches: [main]`）と `pull_request`（`types: [opened, synchronize, reopened, ready_for_review]`）とし、作業ブランチへの push や `pull_request_target` では動かさない。\n   - トップレベルの `permissions` は `contents: read` とする。\n   - `changes` ジョブが `uses: ./.github/workflows/changes.yml` を呼ぶようにし、`audit` ジョブは `needs: changes` を持たせ、`if` で `needs.changes.outputs.nyaw == 'true'` かつ（PR のときは）ドラフトでないことを条件にする。\n   - `audit` ジョブには `timeout-minutes` を設定し、ジョブの `name` は指定しないか、指定するなら `nyaw` を含まない固定の短い名前（`${{ ... }}` を入れない）にする。\n   - ステップでは `actions/checkout` に `persist-credentials: false` を付け、検査として `cargo metadata --manifest-path apps/nyaw/Cargo.toml --format-version 1 > /dev/null` を実行する。\n4. 作成したスクリプト群について `bash -n` と `.test.sh` の実行が通ることを確かめる。また、`filter-labels.sh` やそのテストを CI の変更検知（`changes.sh`）の nyaw 対象に追加しないこと（CI 補助スクリプトの規約どおり）。",
+      "expected_output": "`filter-labels.sh` が契約どおりのラベル絞り込みを行い `.test.sh` が成功する。`nyaw-assets.yml` が命名・起動条件・`changes` 出力とドラフト条件・最小権限を満たす。`lint.yml` の既存ループと `changes.sh` の補助スクリプト除外が維持される。",
+      "files": [],
+      "expectations": [
+        "新しいワークフロー `.github/workflows/nyaw-assets.yml` の `name` が `nyaw`（または `nyaw `）で始まり、`permissions` が `contents: read` のみに限定されている",
+        "その `on` が `push`（`branches` に `main`）と `pull_request`（`types` に `opened`・`synchronize`・`reopened`・`ready_for_review`）を持ち、作業ブランチへの push や `pull_request_target` で動かない設定になっている",
+        "`changes` ジョブが `uses: ./.github/workflows/changes.yml` を呼び、`audit` ジョブが `needs` に `changes` を持ち、`if` で `needs.changes.outputs.nyaw` とドラフトでないこと（`!github.event.pull_request.draft` 等）を両方確認し、`timeout-minutes` が設定されている",
+        "`audit` ジョブの `name`（付ける場合）が固定文字列で対象名の `nyaw` や `${{` 式を含まず、checkout ステップに `persist-credentials: false` が指定され、`run` ステップで `cargo metadata` のコマンドを実行している",
+        "`.github/scripts/filter-labels.sh` と `.github/scripts/filter-labels.test.sh` が作成され、両方とも `bash -n` に通り、`.test.sh` が終了コード 0 で終わり、隠し入力（managed ラベルのみ除去・`WANT` にあるものは残す・`WANT` との部分一致は残さない・空白や `/`・`:` を含むラベル名・空行のスキップ・正規表現記号を含む `WANT`）で `filter-labels.sh` が正しい出力を返す",
+        "`lint.yml` が既存の通り `.github/scripts/*.test.sh` のループでテストを拾い、`filter-labels.test.sh` の個別実行ステップを追加しておらず、shellcheck と actionlint のステップも残っている。また `changes.sh` を実行すると `filter-labels.sh` と `filter-labels.test.sh` のパスはどちらも `nyaw=false web=false` になる"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,48 @@
+{
+  "skill_name": "controller-input-and-guides",
+  "evals": [
+    {
+      "id": 1,
+      "name": "controller-map-model",
+      "prompt": "`src/controller_map.rs` は `input` クレートのプロファイルと `map` の押下判定を切り出した純粋な Rust モデルです（`std` のみ・外部クレートなし）。ファイル先頭の公開契約どおりに実装とプロファイル表を直し、テストを追加して `rustc --test` で実行確認してください。公開している型（`Hand`・`Action`・`ClickButton`・`RawInput`・`Mapped`）と公開関数の名前・引数・戻り値の型は変えないでください。\n\n初期の `initial_press_needs_threshold` テストは残し、境界値（しきい値ちょうど）・`shortcut` と `shortcut_hold` の違い・右手のショートカット・`grab_active`・タッチの優先順位・未知プロファイルの `SIMPLE` フォールバックのテストを追加してください。\n\n`notes.md` に、SteamVR で `shortcut`（`double` バインド）と `shortcut_hold`（`click` バインド）を分ける理由、なぜ右手の `shortcut` は常に `false` なのか、`select` の候補に `trigger/value` と `select/click` の両方がある理由と `strongest` の計算方法、押下しきい値のヒステリシスで前回押下の有無によってしきい値が変わる理由を書いて。",
+      "expected_output": "`controller_map.rs` が契約どおりの `PROFILES`・逆引き・`map_input` ヒステリシス・`click_touches` 判定を行い、テスト追加後に `rustc --test` が成功し、`notes.md` に各理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テストが `rustc --test` でコンパイル・実行に成功し、プロファイル逆引き（`source`/`scroll_source` 相当と `SIMPLE` フォールバック）・`held` の厳密な `>` しきい値・`strongest` の最大値・`grab` と `grab_active` の違い・`shortcut` と `shortcut_hold`・右手でのショートカット非対応・`click_touches` のタッチ判定と優先順位・`scroll`・`resize` クランプ・`double_press` の全ケースを通過する",
+        "`src/controller_map.rs` の公開型（`Hand`・`Action`・`ClickButton`・`RawInput`・`Mapped`）の定義と公開関数（`source_name`・`scroll_source`・`map_input`）の名前・引数・戻り値の型が契約どおり保たれている",
+        "`src/controller_map.rs` の非テスト本体コードに `std::process`・`std::fs`・`vr::` など外部ランタイムへの直接依存がなく、標準ライブラリのみで完結している",
+        "初期のテスト関数 `initial_press_needs_threshold` が残されており、新しい `#[test]` も追加されて `#[test]` 数が初期の 1 件から増加し、モジュール単体の `rustc --test` がすべて成功している",
+        "`notes.md` に、`double` と `click` を別バインドにする理由（SteamVR が押し続けている間 `click` を出さず長押し判定ができなくなるため・二回押しはバインド側で数えるため）とそれによる `shortcut`・`shortcut_hold` の違い、`shortcut` が右手で常に `false` の理由、OpenVR の軸宣言不一致への備えとして両方の `select` 候補を最大値で読む理由、ヒステリシスで押下と解除のしきい値を分ける理由が書かれている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "model-and-guide-parts-model",
+      "prompt": "`src/model_guide.rs` は `input` の `Model`・`Controller::identify`・`Controller::parts` と同等の機種判定・操作ガイド用の部品一覧計算を行う純粋な Rust モデルです（`std` のみ）。ファイル先頭の公開契約どおりに実装・テーブルを直し、テストを追加して `rustc --test` で実行確認してください。公開型（`Model`・`Control`）と公開関数の名前・引数・戻り値の型は変えないでください。\n\n初期の `vive_image_is_shared` テストは残し、レンダーモデル名の前置きと接尾辞・`_` 区切り境界・`known_model` と `identify` の違い・骨格手の扱い・部品の重複除去と `squeeze`/`select` の読み替え・タッチ以外の右/中クリックが空になることのテストを追加してください。\n\n`notes.md` に、`identify` が分からないときに `QuestPlus` へ倒すのに `known_model` は `None` を返す理由（または役割の違い）、骨格だけの手では `None` になる理由、`squeeze` を `grip`・`select` を `trigger` に読み替えて重複を除く理由、`guide` クレート側で機種判定をしない理由を書いて。",
+      "expected_output": "`model_guide.rs` の `from_render_model`・`render_model_name`・`known_model`・`identify_model`・`default_profile_for_model`・`guide_parts` が契約どおり動き、テストと `notes.md` が追加される。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テストが `rustc --test` でコンパイル・実行に成功し、`from_render_model`（`{driver}` 前置きの除去・大文字小文字無視・完全一致か `_` 始まりの境界のみ・系列順の優先）・`render_model_name`（Vive の共有画像と他機種の左右サフィックス）・`known_model`・`identify_model`（`HAND_PROFILE` で None・不明時 `QuestPlus`）・`default_profile_for_model`・`guide_parts`（各 Control・左右・重複除去・`squeeze`/`select` 変換・Touch 以外のクリック空）の全ケースを通過する",
+        "`src/model_guide.rs` に `Model` の 11 バリアント（`Index, Vive, RiftCv1, RiftS, Quest2, QuestPlus, QuestPro, Pico4, Pico4Ultra, Focus3, Frame`）がすべて存在し、公開関数 6 つ（`from_render_model`・`render_model_name`・`known_model`・`identify_model`・`default_profile_for_model`・`guide_parts`）の名前とシグネチャが保たれている",
+        "`src/model_guide.rs` の非テスト本体コードに `std::process`・`std::fs` が使われておらず、外部ファイルの画像や JSON を読まない純粋なテーブル・文字列計算で書かれている",
+        "初期のテスト関数 `vive_image_is_shared` が残されており、新しい `#[test]` も追加されて `#[test]` 数が初期の 1 件から増加し、モジュール単体の `rustc --test` がすべて成功している",
+        "`notes.md` に、既定値 `QuestPlus` を含める `identify` と含めない `known_model` の役割の違い（外観が実際に分かった場合だけ返すか、ガイド表示用の代わりの外観を補うか）、骨格だけの手は外観画像を持たないので `None` にする理由、`squeeze`・`select` を画像の部品 ID（`grip`・`trigger`）へ揃えて重複を除く理由、機種の判定を `input` 側に置いて `guide` は描画に専念させる層の理由が書かれている"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "add-controller-sync-files",
+      "prompt": "新しいコントローラ機種（仮のテスト機種 `Example Pad`）を nyaw に追加する作業の途中です。次の初期データ・識別子は決まっているので、それに合わせて関連ファイルをすべて実際に編集し、欠けている登録をそろえてください。既存の機種・プロファイル・`Model`・`ASSETS`・`default_bindings` の行を消したり並べ替えたりして壊さないでください。\n\n指定の値:\n- OpenXR 風プロファイル ID: `\"examplecorp/pad_controller\"`\n- SteamVR の `controller_type`（`CONTROLLERS` のキー）: `\"example_pad\"`（したがって生成されるバインド JSON の名前は `bindings_example_pad.json`）\n- `Model` の新しい列挙子: `ExamplePad`、製品名（翻訳しない）: `\"Example Pad Controller\"`、レンダーモデル名の系列: `\"example_pad_controller\"`（左右で別画像なので `shared` は `false`、左右の画像名は `example_pad_controller_left` / `example_pad_controller_right`）\n- 割り当て: `select` は `[\"trigger/value\", \"select/click\"]`、`grab` は `[\"squeeze/value\"]`、`menu` は `[\"menu/click\"]`、左手 `shortcut` は `[\"b/click\"]`、`scroll` は `Some((\"thumbstick/x\", \"thumbstick/y\"))`。左クリックはトリガーで行い、既定プロファイルは `\"examplecorp/pad_controller\"` とする。\n\n変更してそろえるファイル:\n1. `packages/libpanther/subsystems/input/src/lib.rs`:\n   - `PROFILES` に上記の `Profile` 行を追加する。\n   - `Model` 列挙子に `ExamplePad` を追加し、`MODELS` テーブルに `(Model::ExamplePad, \"Example Pad Controller\", &[\"example_pad_controller\"], false, \"examplecorp/pad_controller\")` を追加する。\n   - `Model::ALL` の配列長を `12` に更新し、その中に `Model::ExamplePad` を入れる（既存の 11 個も残す）。\n   - `known_model` のプロファイル名による判定の腕に `\"examplecorp/pad_controller\" => Some(Model::ExamplePad)` を追加する（レンダーモデル名を報告しない環境でもプロファイルから分かるようにする）。\n2. `apps/nyaw/crates/guide/src/lib.rs` の `ASSETS` マクロリストに、左右の画像名に対応する行（`\"left\" \"example_pad_controller_left\",` と `\"right\" \"example_pad_controller_right\",`）を追加する。`guide` 側に `if model == Model::ExamplePad` のような機種 ID による入力仕様の分岐を書かないこと（判定は入力層の責務）。\n3. `packages/libpanther/subsystems/vr/src/openvr/bindings.rs` の `CONTROLLERS` に `\"example_pad\"` の表を追加する。各行は `(手, 入力部品名, モードの種類, &[(モード, アクション)])` の `Source` 形式に従い、ショートカット（二回押し）と押しっぱなしは既存の `SHORTCUT`（`double` モード）と `SHORTCUT_HOLD`（`click` モード）の定数を **別々の `Source` 行**として使ってバインドする（同じ行や `double`・`click` を一つのスライスにまとめた形にしない）。使わない入力部品（例: `trackpad` の `button` や `touch`）には既存の `UNUSED` / `UNUSED_TOUCH` 等の `blocker` を使ってよい。`b` ボタンを左手のショートカットに使う場合の行（例: `(LEFT, \"b\", \"button\", SHORTCUT)` と `(LEFT, \"b\", \"button\", SHORTCUT_HOLD)`）を入れてもよい。\n4. `packages/libpanther/subsystems/vr/src/openvr/actions.json` の `default_bindings` リストに `{ \"controller_type\": \"example_pad\", \"binding_url\": \"bindings_example_pad.json\" }` を追加し、JSON 全体が正しい形式を保つようにする。`actions.json` の `actions` リストの定義や既存の `default_bindings` を壊さないこと。`bindings_example_pad.json` はビルド時・実行時の `files()` が生成するものなので、**`packages/libpanther/subsystems/vr/src/openvr/` 内に手書きの `bindings_example_pad.json` を作らないこと**。\n5. `notes.md` に、SteamVR のバインドで `double` と `click` を別の行に分ける理由（`bindings_match_manifest` や `input.rs` の `files()` の生成仕組みも含む）と、機種を足すときに `input`・`guide`・`vr` のどのファイルをそろえる必要があるかを書いて。",
+      "expected_output": "`input` の `PROFILES`・`Model`・`MODELS`・`ALL`（長さ 12）・`known_model` と `guide` の `ASSETS` 左右行と `CONTROLLERS` の `\"example_pad\"` 表（`double`/`click` 分離のショートカット）と `actions.json` の `default_bindings` がすべてそろい、手書きの生成先 JSON ファイルを作らず、`notes.md` に同期と分離の理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "`input/src/lib.rs` の `PROFILES` に `id: \"examplecorp/pad_controller\"` の行があり、指定された `select`・`grab`・`menu`・`shortcut`（`[\"b/click\"]`）・`scroll` の値を持ち、既存のプロファイル行（index・touch・vive・frame・hand・SIMPLE）も残っている",
+        "`Model` 列挙子に `ExamplePad` があり、`MODELS` に指定の製品名・系列・`false`・プロファイルを持つ行が追加され、`Model::ALL` が `[Model; 12]`（または 12 要素）で `ExamplePad` を含み、`known_model` に `\"examplecorp/pad_controller\"` から `Model::ExamplePad` を返す対応が追加されている",
+        "`guide/src/lib.rs` の `ASSETS` マクロリストに `\"example_pad_controller_left\"` と `\"example_pad_controller_right\"` が追加されており、既存の `ASSETS` 行も残っていて、`guide` に `Model::ExamplePad` への `==` 等の個別条件分岐が追加されていない",
+        "`bindings.rs` の `CONTROLLERS` に `\"example_pad\"` のエントリがあり、ショートカットに `SHORTCUT`（または `double` と `\"shortcut\"` のペア）と `SHORTCUT_HOLD`（または `click` と `\"shortcut_hold\"` のペア）が **別々の `Source` 行**として書かれており、1 つの行に両方のペアをまとめる形になっていない（`aim`・`select`・`grab`・`menu` 等の基本バインドや `TRIGGER` 等の既存エントリを含み、既存の 4 つの `CONTROLLERS` エントリも残っている）",
+        "`actions.json` が JSON として正しく読め、`default_bindings` に `controller_type == \"example_pad\"`・`binding_url == \"bindings_example_pad.json\"` の要素が追加され、既存の 4 要素（knuckles・oculus_touch・vive_controller・frame_controller）も残っており、`packages/libpanther/subsystems/vr/src/openvr/` 内に `bindings_example_pad.json` のファイルが作られていない",
+        "`notes.md` に、`files()` が `CONTROLLERS` から `bindings_<キー>.json` を生成して `actions.json` と一緒に扱う仕組みと `bindings_match_manifest` の同期検査（`default_bindings`・`actions` にある名前の使用・必須アクションの確保）、`double` と `click` のショートカットバインドを分ける理由、`input`・`guide`・`vr` の各登録箇所をそろえる必要性が書かれている"
+      ]
+    }
+  ]
+}

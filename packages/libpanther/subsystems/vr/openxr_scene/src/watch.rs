@@ -123,7 +123,7 @@ fn should_stop(block: &BlockControl, handle_block: bool, since: &mut Option<Inst
     }
 }
 
-/// 起動時に主アプリへ入力の遮断が残っていれば解除する（前回の異常終了への備え。詳細は `monado` の `AGENT.md`）。
+/// 起動時に主アプリへ入力の遮断が残っていれば解除する（前回の異常終了への備え）。
 /// 確認に失敗した場合も含め、解除の判断は探手段に委ねる（失敗したら次回以降に再試行させるため）。
 fn clear_leftover(probe: &mut Option<Box<dyn PrimaryProbe>>) {
     let Some(probe) = probe.as_mut() else {

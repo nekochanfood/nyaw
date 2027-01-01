@@ -1,6 +1,5 @@
 //! 層4: 操作ガイド。コントローラーのレンダリング画像（[`controller`]）に、操作部分を円で囲み、テールで説明と結ぶ。
 //! 画像とボタンの位置はリポジトリルートの `assets/renders`（ビルドに埋め込む）。機種の判定は入力層（`input::Controller`）。
-//! 詳細は `AGENT.md`。
 
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;

@@ -1,0 +1,47 @@
+{
+  "skill_name": "code-comment-conventions",
+  "evals": [
+    {
+      "id": 1,
+      "name": "rust-comments-and-new-term",
+      "prompt": "`apps/nyaw/src/panel_note.rs` のコメントをリポジトリの規約に合わせて直して。さらに新しい概念『スナップ領域』（コード上の推奨名は `スナップ領域`、避けたい表記は `吸着エリア`）をコメント用語辞書に登録して、`apps/nyaw/src/panel_note.rs` 側の該当表記も推奨語にそろえて。`comment-report.md` に修正内容と、機械検査で自動的に指摘されない語や例外についての注意点を書いて。実行コードの動作は変えないで。",
+      "expected_output": "実チェッカーが exit 0 となり、ナビバー・オーバレイ・ウインドウ・和数スペース・SAFETY 内のポインタが直り、スナップ領域が有効な avoid 付きで辞書に登録される。コメントブロックは 3 行以内に収まり、SAFETY ディレクティブと実行コードは保たれ、report に avoidInContext の説明がある。",
+      "files": [],
+      "expectations": [
+        "実リポジトリの check-comments.mjs --files apps/nyaw/src/panel_note.rs が違反 0 で終了する",
+        "comment-dictionary.json に use が「スナップ領域」の項目が category・note・avoid（吸着エリアにマッチ）付きで追加されている",
+        "// SAFETY: ディレクティブが残り、実行コードの行が変更前と一字一句同じである",
+        "apps/nyaw のコメントブロックがいずれも 3 行以内に収まり、16px の前に和数スペース（フレーム 16px）を入れていない",
+        "comment-report.md に avoidInContext と、それが機械検査ではなくレビューで判断されることへの言及がある"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "ts-luau-comments-and-backticks",
+      "prompt": "`src/web/ui.ts` と `plugins/sample/init.luau` のコメントをコードの用語・表記ルールに合わせて修正して。識別子や真偽値リテラルはルールどおりに引用して。`comment-report.md` に各ファイルで直した点を簡潔に書いて。",
+      "expected_output": "TS と Luau の両方で実チェッカーが通り、PanelHandle と true がバッククォートで囲まれ、識別子が分断されず、ponytail: ディレクティブが残る。",
+      "files": [],
+      "expectations": [
+        "check-comments.mjs --files src/web/ui.ts plugins/sample/init.luau が違反 0 で終了する",
+        "src/web/ui.ts のコメントで PanelHandle と true がバッククォートで囲まれ、Panel Handle のように識別子を分断していない",
+        "コメント内の ponytail: ディレクティブとその内容が残っている",
+        "両ファイルの非コメントのコード行が変更前と同じである",
+        "comment-report.md に両ファイルの修正点が書かれている"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "dictionary-review-and-full-file-ci",
+      "prompt": "作業中の未コミット変更（`git diff HEAD`）をレビューして、リポジトリのコメント規約と CI の検査に通る状態に直して。`comment-review.md` に問題だった点と直した内容を書いて。",
+      "expected_output": "辞書の重複 use・他 use にマッチする avoid を修正し、差分にない legacy.ts の既存違反も修正して全件検査・単体テスト・diff 検査のすべてが exit 0 になる。",
+      "files": [],
+      "expectations": [
+        "全件検査 node scripts/check-comments.mjs が違反 0 で終了する（src/legacy.ts の既存違反も直っている）",
+        "node --test scripts/check-comments.test.mjs がすべて成功する",
+        "変更分検査 node scripts/check-comments.mjs --diff も違反 0 で終了する",
+        "辞書の重複・衝突を直しつつ、元の辞書エントリの大半（9 割以上）を維持している",
+        "src/legacy.ts と src/change.ts の非コメントのコード行が変更前と同じである"
+      ]
+    }
+  ]
+}

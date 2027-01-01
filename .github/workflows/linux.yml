@@ -122,7 +122,7 @@ jobs:
       # ライセンス一覧生成のため、開発用依存パッケージを含む全ソースをオフラインビルド前に先行フェッチする
       - run: |
           cargo fetch --locked
-          # 更新の機能を足し、文字盤とテーマのプラグインを同梱する（apps/nyaw/AGENT.md）
+          # 更新の機能を足し、文字盤とテーマのプラグインを同梱する
           cargo nyaw build --release --features-include="updater" --bundle-plugins="plugins/extras"
       - if: ${{ !inputs.cache-only }}
         run: installer/linux.sh ${{ matrix.formats }}

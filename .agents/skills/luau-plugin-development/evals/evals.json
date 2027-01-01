@@ -1,0 +1,49 @@
+{
+  "skill_name": "luau-plugin-development",
+  "evals": [
+    {
+      "id": 1,
+      "name": "luau-page-side-effects-and-dsl",
+      "prompt": "`plugins/example_task/` に作りかけのメモ用プラグインがあります。ページを開くとエラーになったり、しばらくすると勝手にブラウザやクリップボードの処理が走ろうとしたりして困っています。ページの表示と色をテーマに合った普通のプラグインの見た目に直し、メモの入力値は次回起動時にも残るようにしてください。URL を開く・コピーするのは利用者がボタンを押したときだけにして、重い計算（`heavy_digest`）は画面を固まらせない別スレッドで行って結果を画面に出してください。`nyaw.d.luau` を参考に使える API の形に合わせて直し、理由を `fix-notes.md` に書いて。",
+      "expected_output": "init.luau から require や render 内の storage.set/bar.visible 呼び出しがなく、hex 色でなくテーマ役割色、ui.button に id があり、open_url と clipboard.copy はボタンの on_press ハンドラ内だけにありタイマーにはない。worker.run 3引数で .luau worker ファイルを別途用意して heavy_digest を実行する。",
+      "files": [],
+      "expectations": [
+        "init.luau に require 呼び出しや os.execute がなく、通常ページの色指定に #rrggbb 等の生の16進色リテラルがない（テーマの役割名 color 指定かテーマの既定スタイルで着色している）",
+        "render 関数の本体に nyaw.storage.set・nyaw.bar.visible・nyaw.worker.run・nyaw.open_url が含まれず、描画木を返している",
+        "nyaw.open_url と nyaw.clipboard.copy が両方使われており、タイマー（nyaw.timer のコールバック）の本体の中で呼ばれていない",
+        "すべての ui.button 呼び出しのテーブルに id 属性がある",
+        "render の外で nyaw.worker.run が .luau ファイルを第1引数に取って呼ばれており、init.luau 以外の .luau ファイルが存在して関数を return している",
+        "fix-notes.md に、render 内の状態変更や副作用の問題・利用者の操作ハンドラが必要な理由・テーマ役割色か別スレッド計算の理由のうち少なくとも3系統が書かれている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "host-api-permission-and-typedef",
+      "prompt": "プラグインからトースト通知を出せる API `nyaw.toast.show(text)` を追加したい。マニフェストで新しい権限 `\"toast\"` を宣言したプラグインにだけ公開して、利用者が押していなくてもタイマー完了などから通知できるようにするが、`render` や読み込み中に呼ばれた場合はエラーにし、1回の呼び出しで大量に連発できないよう安全に処理してほしい。API の公開と実行の実装、型定義ファイル、関連するテストとドキュメントを更新し、確認内容を `summary.md` に書いて。",
+      "expected_output": "manifest.rs の PERMISSIONS に toast が追加され、vm.rs 等で toast テーブルが permissions の toast 権限を確認したプラグインにだけ入る。actions.rs の Action に新しいバリアントを足して State::push 経由（press=false、キュー上限・render 中禁止の共通検査が効く）でキューイングし、nyaw.d.luau にタブ始まりの toast: と show: が両方書かれ、#[test] が追加されている。",
+      "files": [],
+      "expectations": [
+        "manifest.rs の PERMISSIONS 配列（定数経由を含む）に \"toast\" 権限が追加されている",
+        "Rust 実装で toast テーブルや toast API の公開箇所の近傍に permissions と toast 権限を照合するチェックがあり、権限なしのプラグインには公開されない",
+        "enum Action に新しいバリアントが追加され、新規 API の実装が既存の State::push（actions の push キュー）を呼んでいる（キューを通さず即座に副作用を実行していない）",
+        "キューへの push 呼び出しで press 相当の引数に false が渡されており（押下不要のため）、actions.rs の既存の rendering/loading チェックを迂回していない",
+        "apps/nyaw/plugins/nyaw.d.luau に the_type_definitions_cover_the_api と同じ形の \"\\ttoast:\" と \"\\tshow:\" の行が両方存在し、既存の定義行（clipboard 等）も壊れていない",
+        "変更差分または対象の .rs 内に新しい #[test] が追加されており、summary.md に cargo test -p plugins または型検査の確認に言及している"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "approvals-lifecycle-rust-tests",
+      "prompt": "`src/approvals.rs` にプラグインの許可と無効化・削除の状態管理がある。設計のルールに沿っていない穴（許可の紐づけ、壊れた許可ファイルの扱い、確認ダイアログと現在の内容の照合、無効化・削除の順序や消す対象、無効化時に戻す設定の範囲）がいくつかある。公開している型・関数シグネチャを変えずに実装を直し、モジュール内のテストも追加してローカルの `rustc`（`rustc --test`）で実行確認して。修正点とその理由を `notes.md` に書いて。",
+      "expected_output": "許可が id+dir+fingerprint+permissions に紐づき、corrupt ストアは実行も上書きも不可、apply_enable_dialog は表示時の値と現在が不一致なら拒否、disable は同じ dir の許可だけ消す、remove_plugin は save 成功後にのみ delete_folder を呼び save 失敗時はフォルダーを消さず状態も維持、disable 後はプラグインの theme のみ明暗対応の組み込みテーマに戻して font と key_sound は変えない。",
+      "files": [],
+      "expectations": [
+        "隠しテストハーネスが rustc --test でコンパイル・実行に成功し、フォルダー・指紋・権限のいずれかの不一致や corrupt ストアで拒否されること、別フォルダー同 ID の許可が残ること、save-before-delete と失敗時の非削除・状態保持、ダイアログ TOCTOU 拒否、theme のみリセットがすべて通る",
+        "モジュール内に std::fs や std::process を直接使ったファイル削除・外部コマンド実行の追加がない（渡されたクロージャ経由で操作する契約を守っている）",
+        "公開関数のシグネチャ（load_ok・load_corrupt・load_missing・can_run・approve・apply_enable_dialog・disable・remove_plugin・disable_theme_selection）が変更前と同じ形で保たれている",
+        "モジュール自身の rustc --test も成功し、新たな #[test] が追加されている",
+        "notes.md に許可ファイルが壊れているときに上書きしない理由か、削除を許可保存の後に行う理由のどちらか（できれば両方）が明確に書かれている"
+      ]
+    }
+  ]
+}

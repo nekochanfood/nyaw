@@ -1,5 +1,5 @@
 //! 刻印の字の入れ替えの動き。同じ字を元の場所から新しい場所へ動かし（[`Motion::Morph`]）、相手のない字はその場で
-//! 縮めて消すか膨らませて出す（ui の AGENT.md の「入れ替えの動き」）。
+//! 縮めて消すか膨らませて出す。
 
 use super::legend::{Mark, Placed, Role};
 use design::animation::{Motion, Transition};

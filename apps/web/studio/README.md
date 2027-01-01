@@ -175,4 +175,4 @@ node studio/forward/export.mjs --variant about  # About ページ用のみ書き
 
 ## 手順や書き出し方を足す
 
-台本で書けない操作や書き出しが要るときは、studio に足す（`apps/nyaw/crates/dev/studio/AGENT.md` の「広げる」）。
+台本で書けない操作や書き出しが要るときは、studio に足す（`apps/nyaw/crates/dev/studio/AGENTS.md` の「広げる」）。

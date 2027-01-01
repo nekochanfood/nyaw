@@ -1,4 +1,4 @@
-//! AppImage の更新の適用と、適用後の再起動（`AGENT.md` の「Linux での適用」）。
+//! AppImage の更新の適用と、適用後の再起動。
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;

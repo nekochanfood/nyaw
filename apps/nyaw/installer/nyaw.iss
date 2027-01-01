@@ -75,11 +75,11 @@ Type: filesandordirs; Name: "{app}\panther-tsf"
 Type: files; Name: "{app}\LICENSE-GPL"
 Type: files; Name: "{app}\LICENSE-EXCEPTION"
 
-; SteamVR に登録した vrmanifest（packages/libpanther/subsystems/vr/AGENT.md の「SteamVR のアプリ登録」）。削除された nyaw を SteamVR が自動起動しないように
+; SteamVR に登録した vrmanifest をアンインストール時に消す。削除された nyaw を SteamVR が自動起動しないように
 [UninstallDelete]
 Type: files; Name: "{localappdata}\nyaw\openvr\nekochanfood.nyaw.vrmanifest"
 
-; プラグインのパッケージ（.nyawplugin）を開くと、nyaw がインストール先に写す（crates/plugins/AGENT.md の「インストールと許可」）。
+; プラグインのパッケージ（.nyawplugin）を開くと、nyaw がインストール先に写す。
 ; 利用者ごとのインストールなので HKCU（HKA）に書く
 [Registry]
 ; 拡張子の既定値は、アンインストールのときに、まだ nyaw の値なら消す（CurUninstallStepChanged。ほかのアプリが後から登録した値は残す）

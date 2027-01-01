@@ -1,5 +1,5 @@
 //! Luau の VM（1つのプラグインに1つ）と、プラグインに渡す API（`nyaw`）。API の型は `apps/nyaw/plugins/nyaw.d.luau`。
-//! 呼び出しはメインスレッドで行い、1回の時間とメモリーに上限を設ける（AGENT.md の「実行モデル」）。
+//! 呼び出しはメインスレッドで行い、1回の時間とメモリーに上限を設ける。
 
 use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, HashMap};

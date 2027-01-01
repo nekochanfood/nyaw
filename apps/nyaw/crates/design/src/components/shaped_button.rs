@@ -89,7 +89,7 @@ fn rounded_contains(outline: &[Position], radius: f32, at: Position) -> bool {
 }
 
 /// 塗りの色を、状態 `index` の色 `target` へ遷移させ、今描く色を返す。押下・選択（`instant`）は押した手応えが遅れないよう即座に変え、
-/// ホバーと戻りは [`super::Fade`] で補間する（ui の AGENT.md の「色」）。
+/// ホバーと戻りは [`super::Fade`] で補間する。
 fn fade_to(
     state: &gpui::Entity<State>,
     index: usize,

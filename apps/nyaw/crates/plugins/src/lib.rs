@@ -2,7 +2,7 @@
 //!
 //! プラグインは1つのディレクトリー（`plugin.toml`、任意で `init.luau`、`locales/<言語>.toml`、`themes/<ID>.toml`）。インストール先
 //! （[`installed_dir`]）と [`set_dev_dirs`] で指定したディレクトリー配下の各ディレクトリーを読み込み、ファイル変更時にリロードする。
-//! インストールしたプラグインは、ユーザーが有効にする（[`enable`]）まで動かさない。設計は AGENT.md。
+//! インストールしたプラグインは、ユーザーが有効にする（[`enable`]）まで動かさない。
 
 mod actions;
 #[cfg(test)]

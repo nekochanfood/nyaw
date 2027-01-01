@@ -19,7 +19,7 @@ pub(super) struct Swaps<'a> {
 }
 
 /// キーの刻印（`width`×`height` のキー、縮尺 `k`、入力モードなど `sign`）。[`legend::decorate`] の計画のとおりに置き、字の入れ替えは
-/// [`swap`] で動かす（置き方は ui の AGENT.md の「キートップの刻印」）。
+/// [`swap`] で動かす。
 #[allow(clippy::too_many_arguments)]
 pub(super) fn key_legend(
     keyboard: &Keyboard,

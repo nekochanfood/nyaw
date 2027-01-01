@@ -2,7 +2,7 @@
 # Linux の配布物を作成する。`cargo nyaw build --release --features-include="updater" --bundle-plugins="plugins/extras"` の後に実行する（CI は .github/workflows/linux.yml）。
 # 引数は作成する形式（appimage、tar、deb、rpm、pacman）。省略した場合はすべて作成する。
 # C++17と Vulkan の開発パッケージが必要。必要なコマンドは `curl`、`tar`、`objdump`（`binutils`）と、AppImage の場合は `mksquashfs`（`squashfs-tools`）、
-# zsyncmake（zsync）、readelf。同梱の方針と更新情報は AGENT.md の「Linux の配布」。
+# zsyncmake（zsync）、readelf。
 # 出力は target/installer/ の次のファイル:
 #   nyaw-<バージョン>-x86_64.AppImage、同 .AppImage.zsync、同 .tar.gz、同 .rpm、同 .pkg.tar.zst、nyaw-<バージョン>-amd64.deb
 # ファイル名は、アプリの更新が配布形式の判別に使う（libpanther/subsystems/update の Package）

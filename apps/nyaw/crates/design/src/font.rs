@@ -51,7 +51,7 @@ pub fn install(cx: &mut App) {
 
 /// 文字サイズの倍率と太字化をグローバルに適用する（`ui` が全体設定から呼び出す）。適用先は GPUI のテキストシステム（組版・
 /// フォント選択）のため、画面のコードは等倍の大きさ・太さを記述するだけでよく、適用漏れは発生しない。除外対象は
-/// `.text_exact()` を付与した部分木のみ（画像内の文字）。変更があれば全ウィンドウを再描画し、`true` を返す。AGENT.md の「文字の大きさと太字化」。
+/// `.text_exact()` を付与した部分木のみ（画像内の文字）。変更があれば全ウィンドウを再描画し、`true` を返す。
 pub fn set_text(scale: f32, bold: bool, cx: &mut App) -> bool {
     let before = gpui::text_settings();
     gpui::set_text_scale(scale);

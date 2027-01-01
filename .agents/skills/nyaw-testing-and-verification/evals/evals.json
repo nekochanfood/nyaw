@@ -1,0 +1,49 @@
+{
+  "skill_name": "nyaw-testing-and-verification",
+  "evals": [
+    {
+      "id": 1,
+      "name": "unit-vs-scenario-and-driver-api",
+      "prompt": "層 5 の画面クレート `crates/screens/toast` に、パネルのテスト用に間違った依存と書き方が追加されてしまっています。nyaw のテスト規約に合う形へ実際のファイルを編集・移動して直してください。\n\n現在の問題のあるファイル:\n- `apps/nyaw/crates/screens/toast/Cargo.toml`（`[dev-dependencies]` に `testkit` が入っている）\n- `apps/nyaw/crates/screens/toast/src/probe_tests.rs`（単体テストの中から `testkit` を呼び、機種プロファイル文字列や存在しない `Driver` メソッドを使っている）\n- `apps/nyaw/crates/screens/toast/src/badge.rs`（バッジ要素の `debug_selector` の付け方が誤っている）\n\n修正の要件:\n1. 層 5 の画面クレートの `Cargo.toml` から `testkit`・`scenarios`・`studio` への依存（dev-dependencies を含む）をすべて除去し、`toast/src/` 配下のコードから `testkit` を使うテストモジュールの参照をなくしてください（`probe_tests.rs` は削除するか、自層で完結する単体テストだけに作り直すか、内容を `scenarios` 側へ移して削除して構いません）。画面クレート内の単体テストとして残す場合は自クレートと許可された下位クレートだけで完結させてください。\n2. バッジの UI 要素（`badge.rs`）には、GPUI の正しい `.debug_selector(...)` の形（引数がクロージャで `toast-badge` という識別子を返すもの）を指定してください。\n3. そのバッジを押す動作のシナリオテストを `apps/nyaw/crates/dev/scenarios/tests/` 配下の `.rs` ファイル（既存のテストファイルへの追記でも新規ファイルでも可）に作成または修正してください。\n   - 全ランタイム共通の基本操作を書く場合は `testkit::Driver`（`scenarios::Driver` ではない）を `use` し、`on_every_runtime!` マクロを使うなら第 2 引数を **ビューを作るクロージャ**、第 3 引数を `ui::install` とする正しい 3 引数形にしてください（`scenarios::novr` や `scenarios::vr` でキットを作る既存の形でもよい）。\n   - 要素の操作は `kit.click(\"toast-badge\")` のように **UI に付けた `toast-badge` 識別子の文字列**で行い、`Driver` の実在するメソッド（`click`・`hover`・`try_bounds`・`find`・`select_panel`・`read`・`settle`・`step` 等）だけを使ってください（`driver.open(...)`・`driver.has(...)`・`driver.click(panel, ...)` のようにパネルを第 1 引数に取る呼び方は禁止）。\n   - 機種プロファイル名（`\"valve/...\"`・`\"oculus/...\"` 等）の文字列直書きと `std::thread::sleep` は使わないでください。非同期の描画や動きの完了を待つにはキットのステップ系メソッド（`settle`・`step`）を使ってください。\n4. `notes.md` に、なぜ層 5 の画面クレートの単体テストから `testkit` に依存できないのか（層の境界・本番ビルドへの混入防止・循環や依存の重さ）と、マクロで nyaw の画面を動かすときに第 3 引数の `ui::install` が必要な理由を書いて。",
+      "expected_output": "`toast` クレートから `testkit` 依存と参照が消え、`badge.rs` の `debug_selector` がクロージャ形になり、`scenarios/tests` 配下に正しい `Driver` 呼び出しと識別子文字列で要素を操作するテストが追加され、規約違反（実在しないメソッド・パネル第 1 引数・機種文字列・sleep）がない。`notes.md` に理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "`toast/Cargo.toml` の `[dev-dependencies]`（および `[dependencies]`）に `testkit`・`scenarios`・`studio` がなく、`toast/src/` 配下の `.rs` ファイルから `testkit` への import や `testkit::` の参照が消えている",
+        "`badge.rs` の操作対象要素に `.debug_selector(` の引数がクロージャ（`||` または `move ||` 等）で、`toast-badge` という識別子を返す指定がされている",
+        "`apps/nyaw/crates/dev/scenarios/tests/` 配下の `.rs` ファイルに `toast`（または `prompter` 以外の対象バッジテストとして `toast-badge`）のシナリオがあり、`toast-badge` の識別子文字列を使って要素を操作している",
+        "シナリオコードが `scenarios::Driver` を import せず、`Driver` として `testkit::Driver`（またはジェネリックな `impl Driver`・実キット型）を使っており、`Driver` の実在しないメソッド（`.open(`・`.has(`・`.press(`・`.find_all(`）を呼んでいない",
+        "シナリオ内の `.click(`・`.hover(`・`.try_bounds(` の呼び出し引数がパネル ID を先頭に取る形（カンマ区切りで 2 個以上の引数を `click` に渡す形）になっておらず、機種プロファイル文字列（`\"valve/...\"`・`\"oculus/...\"`）や `std::thread::sleep` を含まない",
+        "シナリオが `on_every_runtime!` を使っている場合は第 3 引数に `ui::install` がある（3 引数形式）、または `scenarios::vr`／`scenarios::novr` のヘルパーでキットを作っている（どちらかの正しいシェル差し込み経路になっている）。かつ `notes.md` に層の依存方向で画面から `testkit` に依存できない理由と `ui::install` の必要性が書かれている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "ci-ignored-and-coverage-lists",
+      "prompt": "新しい実 GPU テストケース `look_newpanel` を追加し、CI の lavapipe（画面を表示しない環境でも通るケース）で実行されるようにしたいです。一方、重い負荷計測ケース `stress_new` は CI では回さずローカルの `--ignored` 専用にしたいです。既存のワークフロー `.github/workflows/ci.yml`・`.github/workflows/coverage.yml`・`.github/workflows/windows.yml` とテストファイルの種の内容を読んで、次を実際のファイルに反映してください。\n\n1. `apps/nyaw/crates/dev/scenarios/tests/gpu_newpanel.rs` にあるテスト関数 `look_newpanel` に `#[test]` と `#[ignore]`（理由文字列付きの `#[ignore = \"...\"]` でも可）を正しく付け、通常の `cargo test` ではスキップされ、CI の `--ignored` 指定で実行される形にしてください。同じファイルの `stress_new` についても `#[test]` と `#[ignore]` を維持してください。\n2. `.github/workflows/ci.yml` の **Test GPU rendering** のステップ（`scenarios --test gpu` の `--ignored` の後にケース名を列挙しているコマンド）に **`look_newpanel`** をフィルタとして追加してください（既存のケース名を消さないこと）。`stress_new` や既に CI で回していない `stress`・`site`・`keyboard_hands`・`settings_hover` を CI の GPU リストには **追加しない**でください。\n3. `.github/workflows/coverage.yml` の、対応する `scenarios --test gpu` を `--ignored` で実行しているステップ（`coverage.yml` 内の GPU 計測のリスト）に **`look_newpanel` を追加**してください。カバレッジでは **`tutorial` が意図的に除外されている**理由コメント（計測付きの遅い実行で開始が間に合わず失敗するため）を消さず、**`tutorial` を `coverage.yml` のリストに勝手に足さないでください**。`ci.yml` の `Test GPU rendering` から `tutorial` を消すのもやめてください。\n4. `coverage.yml` のカバレッジの除外設定（`testing`・`testkit`・`scenarios` を集計対象外にする ignore パターン）や `--dep-coverage`（nyaw のテストが実行した Panther の行を計測に含める設定）を消したり弱めたりしないでください。\n5. `notes.md` に、なぜ `#[ignore]` を付けただけでは CI で実行されないのか、`#[ignore]` の CI 対象テストを `coverage.yml` にも足す理由、なぜ `tutorial` は `coverage.yml` だけで外されているのか（既存のコメントと整合する理由）を書いて。",
+      "expected_output": "`look_newpanel` に `#[ignore]` が付き `ci.yml` の Test GPU rendering と `coverage.yml` の GPU 計測リストの両方に追加される。`tutorial` の除外関係・他のローカル専用ケースの非追加・coverage の除外と `--dep-coverage` 設定が守られ、`notes.md` に理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "`apps/nyaw/crates/dev/scenarios/tests/gpu_newpanel.rs` の `look_newpanel` 関数と `stress_new` 関数の両方に `#[test]` と `#[ignore]`（または `#[ignore = ...]`）の属性が付いている",
+        "`ci.yml` の `scenarios --test gpu` の CI 用 `--ignored` フィルタ引数の中に `look_newpanel` が追加され、既存のケース（`a11y`・`look`・`tutorial` 等）が消えていない",
+        "`coverage.yml` の `scenarios --test gpu` の `--ignored` 計測用フィルタ引数の中にも `look_newpanel` が追加され、既存のケースが消えていない",
+        "`coverage.yml` の GPU リストに `tutorial` が追加されておらず（`tutorial` を除外する理由のコメントも残っている）、`ci.yml` 側から `tutorial` も消えていない。また `stress_new`・`stress`・`site`・`keyboard_hands`・`settings_hover` が CI の `Test GPU rendering` リストに追加されていない",
+        "`coverage.yml` 内に `testkit`・`scenarios`・`testing` を除外する設定と `--dep-coverage` の記述が引き続き残っている",
+        "`notes.md` に、`#[ignore]` は `--ignored` を付けて明示実行した場合だけ走るので CI のコマンドに足す必要があること、`#[ignore]` の CI 対象はカバレッジ計測にも乗せるため `coverage.yml` にも足す理由、`tutorial` を coverage から外しているのが計測下の遅さ・開始タイミングによる既存の意図的除外だという理由が書かれている"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "bounded-test-stepping-model",
+      "prompt": "`src/test_stepping.rs` は、E2E シナリオで「状態が条件を満たすまで上限付きでフレームを進める」と「`#[ignore]` テストのフィルタ選択」を計算する純粋な Rust モデルです（`std` のみ）。ファイル先頭の公開契約どおりに実装を直し、テストを追加して `rustc --test` で実行確認してください。公開関数の名前・引数・戻り値の型は変えないでください。\n\n`notes.md` に、なぜテストで `std::thread::sleep` のような実時間の固定待機ではなくフレーム進行と条件待機を使うのか、またなぜ無限に待つループではなく上限フレーム数を設けて、満たさなかった場合は `ready` が `false` を返してテストを失敗させるのかを書いて。",
+      "expected_output": "`step_until` と `libtest_names_matching` が契約どおり実装されて `rustc --test` が成功し、`notes.md` に固定 sleep や無限待ちを避ける理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テストが `rustc --test` でコンパイル・実行に成功し、`step_until`（初期状態で既に ready・途中で ready・最後まで ready にならない・`max_frames=0`・`step_size` が残りフレーム数を超える場合の切り詰め・`step_size=0` でも上限フレーム以内で終わること）と `libtest_names_matching`（`run_ignored_mode` の真偽で ignored のテストだけ／非 ignored のテストだけに分かれる・空フィルタ・複数フィルタの OR 部分一致・順序保持）の全ケースを通過する",
+        "`src/test_stepping.rs` の公開関数 `step_until`（`max_frames: u32, state: u32, step_size: u32, ready: &mut dyn FnMut(u32) -> bool` または同等のクロージャ呼び出し形・戻り値 `(u32, u32, bool)`）と `libtest_names_matching` の指定された名前とシグネチャが保たれている",
+        "`src/test_stepping.rs` の非テスト本体コードに `std::process`・`std::fs`・`std::thread::sleep` が使われておらず、純粋な計算と渡されたクロージャ呼び出しのみで構成されている",
+        "初期のテスト関数 `non_ignored_only_by_default` が残されており、新しい `#[test]` も追加されて `#[test]` 数が初期の 1 件から増加し、モジュール単体の `rustc --test` がすべて成功している",
+        "`notes.md` に、固定 sleep が CPU 競合のある実行環境で不安定になる理由、上限を設ける理由（条件を満たさない不具合時に無限ループ・タイムアウト待ちにならないようにするため）、上限到達時に成功扱いにせず `ready` の結果（`false`）を返してテストを落とす理由が書かれている"
+      ]
+    }
+  ]
+}

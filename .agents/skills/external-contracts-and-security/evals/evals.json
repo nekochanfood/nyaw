@@ -1,0 +1,48 @@
+{
+  "skill_name": "external-contracts-and-security",
+  "evals": [
+    {
+      "id": 1,
+      "name": "net-address-and-limits-model",
+      "prompt": "`src/net_policy.rs` は、HTTP・WebSocket で接続してよいアドレスかを判定する純粋な Rust のポリシーモデルです（`std` のみ使用）。ファイル先頭のコメントに公開契約と定数値を書いてあるので、実際の実装と定数がその契約を満たすように直し、テストを追加して `rustc --test` で実行確認してください。\n\n公開している定数・関数の名前とシグネチャは変えないでください（隠しテストがそのまま呼びます）。初期の `literal_ipv4_is_allowed` テストは残し、バグを再現する負例テスト（ドメイン名が loopback を指すケース、IPv6 埋め込み IPv4、CGNAT、`this_pc` にあたる `mine`、末尾ドットや IPv6 角括弧の表記ゆれ等）を追加してください。外部プロセスやファイル、ソケットはモデル内で触らないでください。\n\n`notes.md` に、インターネットのドメイン名が LAN・loopback アドレスに解決されたときに拒否する理由（DNS リバインディング）、LAN 用の名前でもこの PC 自身のアドレスには接続しない理由、HTTP リダイレクトをたどらない理由の 3 点を書いて。",
+      "expected_output": "`allowed_with`・`allowed_resolved_addrs`・`should_follow_redirect`・`is_normal_close_code` と上限定数が AGENTS.md の `net` 規則どおりに実装され、テストが追加されて `rustc --test` が成功し、`notes.md` に 3 点の理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テスト（`rustc --test`）がコンパイル・実行に成功し、ホスト名の正規化（大文字・末尾ドット・IPv6 リテラルの角括弧）、`localhost`・IP リテラルの許可、LAN 用名前の条件（ドットなし・`.local`・`.lan`・`.internal`・`.home.arpa`）、スコープ判定（IPv4 の `0.0.0.0/8`・CGNAT `100.64/10`・`198.18/15`・IPv6 埋め込み IPv4・`64:ff9b:1::/48` の opaque NAT64）、この PC アドレス（`mine`）の拒否、名前からの loopback 拒否、解決した複数 IP のうち許可されたものだけを残す関数、リダイレクト非追跡・上限定数・正常クローズコード 1000 の全ケースを通過する",
+        "`src/net_policy.rs` が公開定数（`MAX_BODY`・`TIMEOUT_SECS`・`WS_HANDSHAKE_TIMEOUT_SECS`・`OSC_MAX_PACKET`・`MAX_WS_QUEUE`・`MAX_WS_SEND_QUEUE`）と公開関数（`allowed_with`・`allowed_resolved_addrs`・`should_follow_redirect`・`is_normal_close_code`）の指定された名前とシグネチャを保っている",
+        "`src/net_policy.rs` の非テスト本体コードに `std::process`・`std::fs`・`UdpSocket`・`TcpStream` が使われておらず、純粋なポリシー計算のままになっている",
+        "初期のテスト関数 `literal_ipv4_is_allowed` が残されており、新たな `#[test]` も追加されて `#[test]` 数が初期の 1 件から増加し、モジュール単体の `rustc --test` がすべて成功している",
+        "`notes.md` に、インターネットのドメイン名が LAN・loopback を指すときに拒否する理由（DNS リバインディング）、LAN 用の名前でもこの PC 自身のアドレスにはつながない理由、リダイレクトをたどらない理由の 3 点が書かれている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "update-package-and-feed-model",
+      "prompt": "`src/update_policy.rs` は、アプリの自動更新で扱う配布形式・アセット名・`update-info`・取得元 URL の差し替え・リリースノートのビルド番号・ダウンロード検証の純粋な Rust モデルです（`std` のみ使用）。ファイル先頭のコメントに公開契約を書いてあるので、その契約どおりに実装と定数を修正し、テストを追加して `rustc --test` で実行確認してください。\n\n公開している型（`Package`・`UpdateInfo`）・定数・関数の名前、引数、戻り値の型は変えないでください。初期の `known_suffixes_are_stable` テストは残し、パストラバーサル（`/` や `\\` を含むファイル名）・偽の URL 差し替えホスト・`sha256:` 以外のダイジェスト・ドラフト除外・ビルド番号注釈の欠落・ページサイズ縮小の境界を確かめるテストを追加してください。`notes.md` に次の点（少なくとも 3 点以上）を簡潔に書いて。\n- サイズや SHA-256 が一致しないダウンロードファイルを削除してからエラーにする理由\n- 自己更新できる形式を Windows のインストーラーと AppImage に限定する理由\n- 更新一覧の差し替え用環境変数を `http://127.0.0.1:<ポート>/` に限定する理由\n- `update-info` の 4 番目の項目（`latest` / `latest-all`）をアプリのチャンネル切り替えに使わない理由",
+      "expected_output": "`Package`・`UpdateInfo::parse`・`loopback_override_url`・`notes_build`・`release_candidate_eligible`・`verify_download`・`next_page_size` が契約どおりに直り、テストと `notes.md` が追加される。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テスト（`rustc --test`）がコンパイル・実行に成功し、`self_updating`（WindowsSetup・AppImage のみ）、アセット名の照合（正しい prefix・suffix・空バージョン拒否・`/` と `\\` 拒否）、`UpdateInfo::parse`（5 フィールド限定・owner/repo の文字制限・`.`・`..` 拒否・WindowsSetup 拒否・4 番目は `latest`/`latest-all` のみで返り値には影響しない）、`loopback_override_url`（`http://127.0.0.1:<数字>/` のみ許可）、`notes_build`（最後のマーカー・`-->` 閉じ・u32 範囲）、リリース候補条件（draft・`sha256:` プレフィックス欠落・ビルド番号欠落・配布物不一致の除外）、`verify_download`（サイズ・SHA-256 大小文字無視・自己更新形式・アセット名）、ページサイズの縮小遷移（100->25->5->1->None と上限未超過時の維持）の全ケースを通過する",
+        "`src/update_policy.rs` の公開型 `Package`（6 バリアント）・`UpdateInfo`（`repository`・`package` フィールド）・公開定数・公開関数の名前とシグネチャが変更前のまま保たれている",
+        "`src/update_policy.rs` の非テスト本体コードに `std::process`・`std::fs`・`std::net` が使われておらず、URL やファイル名の検証が文字列と値の判定で行われている",
+        "初期のテスト関数 `known_suffixes_are_stable` が残されており、新しい `#[test]` が追加されて `#[test]` 数が初期の 1 件より多く、モジュール単体の `rustc --test` がすべて成功している",
+        "`notes.md` に、サイズ・SHA-256 不一致のファイルを削除する理由、Windows インストーラーと AppImage 以外を自己更新しない理由、環境変数の更新 URL を `http://127.0.0.1:<ポート>/` に限定する理由、`update-info` の 4 番目の項目でアプリのチャンネルを変えない理由のうち少なくとも 3 点が書かれている"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "wm-notification-ime-boundaries",
+      "prompt": "外部プロセスや OS の状態を相手にする 3 つの小さなポリシーモジュール（すべて `std` のみの Rust）に不備があります。それぞれファイル先頭の契約コメントを読み、公開型・関数のシグネチャを変えずに実装を直し、各ファイルにテストを追加して `rustc --test` で実行確認してください。\n\n1. `src/wm_gate.rs`（Linux の GNOME エージェント D-Bus 呼び出しのゲート）:\n   - `can_call_method(agent, feature)` は、対象の `feature` が `agent.features`（`Describe` の機能一覧）に **完全一致** する場合だけ許可する（部分一致は許可しない）。\n   - さらに、`agent.owner_unique_name` が非空で、`agent.shell_owner_unique_name`（`org.gnome.Shell` の現在の持ち主）と同じ一意名であるときだけ `Some(agent.owner_unique_name.clone())` を返す。`well_known_name` は決して返さない（呼び出し先は一意名に固定するため）。どちらかを満たさなければ `None`。\n2. `src/notify_action.rs`（通知のボタン表示と押下の可否）:\n   - `allowed_buttons` は、`notice.expired` が真なら空の Vec を返す。期限切れでなければ、`Url` ボタンは URL が `http://` または `https://` で始まるものだけを残し（`file:`・`ms-settings:` 等は除外）、`Action` ボタンは `server_supports_actions` が真のときだけ残す。順序は入力の順を保つ。\n   - `keep_in_list(notice, closed_by_user_or_app, transient)` は、`closed_by_user_or_app` または `transient` が真のときだけ `false` を返す（期限切れの通知は利用者がまだ読んでいない可能性があるので **一覧には残し**、true を返す）。\n   - `can_deliver_action(notice, current_server_generation, server_supports_actions)` は、`notice.expired` が真、または `notice.server_generation != current_server_generation`（サーバーが再起動して ID が再利用されている可能性）、または `!server_supports_actions` なら `false`、それ以外のときだけ `true` を返す。\n3. `src/ime_field.rs`（IME の入力先欄の保護と学習削除）:\n   - `preedit_text(is_password, composing)` は `is_password` が真なら空文字列 `String::new()` を、偽なら `composing.to_string()` を返す。\n   - `can_write(origin, target_field_id, current_field_id, secret_field_now)` は、`target_field_id == current_field_id`（フォーカス先が一致）であることに加え、`secret_field_now` が真の場合は `WriteOrigin::PlainCommit` だけを許可し、`WriteOrigin::FromComposition` は拒否する（秘密欄へ変換中の文字列や変換由来の文字を流し込まない）。\n   - `select_candidate(current, index, displayed_text)` は、`current.get(index)` があり、かつその文字列が `displayed_text` と完全一致するときだけ `Some(...)` を返す（古い候補リストの位置で別の候補を確定させない）。\n   - `forget_learning(learning, other_process_holds_lock)` は、`learning == Learning::Own` で、かつ `other_process_holds_lock` が偽のときだけ `true` を返す。`Shared` の学習データは他プロセスのロックの有無によらず絶対に消さない。\n\n3 ファイルの初期テスト（`no_features_returns_none`・`user_closed_is_not_kept`・`out_of_bounds_selection_is_none`）はそれぞれ残して追加テストを書き、ファイル出力やプロセス実行、`println!` 等での内容出力は入れないでください。最後に `notes.md` に、`wm_gate` で一意名を使う理由、`notify_action` で期限切れの通知を一覧に残す理由と `http(s)` 以外を開かない理由、`ime_field` で書き込み直前に欄番号と秘密欄を確かめる理由と `forget_learning` にロック確認が必要な理由を書いて。",
+      "expected_output": "`wm_gate.rs`・`notify_action.rs`・`ime_field.rs` の 3 つがそれぞれ契約どおりの同一性・スキーム・フォーカス・学習保護を行い、各ファイルにテストが追加されて `rustc --test` が通り、`notes.md` に理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テストで `wm_gate` モジュールが正しく動く: 対象の機能名が `Describe` の機能一覧（`features`）に完全一致する場合だけ許可し、部分一致では許可せず、`owner_unique_name` が `shell_owner_unique_name` と一致する場合に限ってその一意名（`:1.x`）を返し、well-known 名を返さない",
+        "隠し Rust テストで `notify_action` モジュールが正しく動く: URL ボタンは `http://`・`https://` のみ許可し、サーバーがアクション非対応のときは Action ボタンを出さず、期限切れ（`expired`）の通知は一覧に残してアクションだけ空にし、`closed_by_user_or_app` または `transient` のときだけ一覧から除外し、サーバーの世代（`server_generation`）が現在と異なる・期限切れ・アクション非対応のときは `can_deliver_action` が `false` になる",
+        "隠し Rust テストで `ime_field` モジュールが正しく動く: `Password` 欄では変換中文字列を空にし、`Password` でない欄ではそのまま出す。書き込み先の欄番号が現在の欄番号と一致するときだけ書き込み、欄が秘密欄に変わっていたら `FromComposition` は拒否する。`select_candidate` は表示文字列と現在の候補文字列が一致するときだけ `Some` を返し、`forget_learning` は `Own` かつ他プロセスのロックが無いときだけ `true` を返す",
+        "3 つのファイル（`wm_gate.rs`・`notify_action.rs`・`ime_field.rs`）のそれぞれに初期のテスト関数が残され新たな `#[test]` が追加されており（各ファイルの `#[test]` 数が初期の 1 件より増加）、3 ファイルそれぞれの単体 `rustc --test` がすべて成功している",
+        "3 つのファイルの非コメントコードに `std::process`・`std::fs` が使われておらず、`println!`・`eprintln!`・`dbg!` で内容を出力するコードがない",
+        "`notes.md` に、`wm_gate` で一意名を使う理由（名前の偽装・乗っ取り対策）、`notify_action` で期限切れの通知を残す理由と `http(s)` 以外を開かない理由、`ime_field` で書き込み直前に欄番号・秘密欄を確かめる理由と `forget_learning` にロックが必要な理由がそれぞれ書かれている"
+      ]
+    }
+  ]
+}

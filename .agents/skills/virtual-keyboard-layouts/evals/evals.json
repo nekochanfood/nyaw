@@ -1,0 +1,48 @@
+{
+  "skill_name": "virtual-keyboard-layouts",
+  "evals": [
+    {
+      "id": 1,
+      "name": "latch-and-shift-model",
+      "prompt": "`src/latch_model.rs` は仮想キーボードの `Keyboard::latch` の返り値と、Shift の単押し・二度押し・解除、文字キー入力後の修飾キー解放の状態遷移を再現する純粋な Rust モデルです（`std` のみ）。ファイル先頭の公開契約どおりに実装を直し、テストを追加して `rustc --test` で実行確認してください。公開型（`Latch`・`LatchQuery`・`ShiftState`）と公開関数の名前・引数・戻り値の型は変えないでください。\n\n初期の `shift_off_when_released` テストは残し、`held_as_caps` の Shift、JIS の `Eisu_toggle`、Caps/Num/Scroll Lock の違い（`Scroll_Lock` は `is_on` を見る）、Shift の単押し（`Once`）→二度押し（`Locked`）→解除（`Off`）の遷移、文字キー入力時にショートカットかどうかで残る修飾キーが変わることのテストを追加してください。\n\n`notes.md` に、なぜ Shift は今の記号ではなく Shift を除いた状態の記号で見分けるのか（`held_as_caps` の扱いも含む）、なぜ `Scroll_Lock` だけ `mods_locked` のビットではなく `is_on` を見るのか（コードの実装に合わせた理由説明でよい）、なぜ Shift の単押しは次の文字 1 打で解除され、Ctrl などと組み合わせたショートカットの場合に非ロック修飾キーまで一緒に離すのかを書いて。",
+      "expected_output": "`latch_model.rs` の `compute_latch`・`shift_key_clicked`・`after_text_key` が契約どおりの分岐と状態遷移を行い、テスト追加後に `rustc --test` が成功し、`notes.md` に各理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テストが `rustc --test` でコンパイル・実行に成功し、`compute_latch`（通常 Shift の Off/Once/Locked・`held_as_caps`・`Caps_Lock` と `Eisu_toggle`・`Num_Lock`・`Scroll_Lock` の `is_on` 判定・非ロック修飾の `Once`・未押下の `Off`）と `shift_key_clicked`（新規押下→Once・2 回目→Locked・3 回目→Off、Ctrl は保持）・`after_text_key`（通常文字は Shift のみ解除して `shift_once=false`・ショートカットは Shift と Ctrl を両方解放して `held_as_caps` の例外に反しない）の全ケースを通過する",
+        "`src/latch_model.rs` の公開型 `Latch`（`Off`・`Once`・`Locked`）・`LatchQuery`・`ShiftState` と公開関数 `compute_latch`・`shift_key_clicked`・`after_text_key` の名前・引数・戻り値の型が契約どおり保たれている",
+        "`src/latch_model.rs` の非テスト本体コードに `std::process`・`std::fs` が使われておらず、`.unwrap()`・`.expect(`・`panic!` によるパニックも使わず純粋な判定になっている",
+        "初期のテスト関数 `shift_off_when_released` が残されており、新しい `#[test]` も追加されて `#[test]` 数が初期の 1 件から増加し、モジュール単体の `rustc --test` がすべて成功している",
+        "`notes.md` に、`is_shift` を Shift を除いた状態の記号で判定する理由（`de(neo)` のように Shift 中に `Caps_Lock` になる配列でも Shift の状態遷移として扱うため）と `held_as_caps` は Caps Lock のロック状態を返す理由、Shift 単押しが 1 打で解除される理由とショートカット使用時に非ロック修飾キーを解放する理由（解放後に Shift や Ctrl の押しっぱなしが意図せず残り続けるのを防ぐため）が書かれている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "stretch-char-label-model",
+      "prompt": "`src/keyboard_rules.rs` はキーボードの右端 `stretch`・`is_shift` の記号判定・`is_character`・キーの表示ラベル（`symbol_label` 相当）の純粋な計算モデルです（`std` のみ）。先頭コメントの公開契約どおりに実装を直し、テストを追加して `rustc --test` で実行確認してください。公開型・関数の名前・引数・戻り値の型は変えないでください。\n\n初期の `ansi_never_stretches` テストは残し、`NaN` や無限大の `stretch`・ISO/JIS 以外の Enter の伸び・`dead_` や制御文字・空白・`SPCE` の文字キー判定・`Insert`／`Prior`／`BackSpace`／`Caps_Lock`／`Eisu_toggle` 等のラベル対応のテストを追加してください。\n\n`notes.md` に、なぜ `stretch` の計算で `clamp` の前に `is_finite()` を確かめるのか、なぜ `SPCE` キーコードのものは配列が文字を出す場合でも文字キーにしないのか（`label` との違いも含む）、なぜ `VoidSymbol`／`NoSymbol` は空のラベルなのかを書いて。",
+      "expected_output": "`keyboard_rules.rs` の 4 関数が契約どおり動作して `rustc --test` が成功し、`notes.md` に `is_finite`・`SPCE`・`VoidSymbol` の理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テストが `rustc --test` でコンパイル・実行に成功し、`stretch_amount`（`stepped_enter` と有限値のときだけ 0..=max へ clamp・`NaN`／`+inf`／`-inf` は 0・ANSI は 0）・`is_shift_symbol`・`is_character_symbols`（`SPCE` 常に false・制御文字と空白は false・非空白の可視文字や `dead_` 名は true）・`label_for_symbol`（`VoidSymbol`/`NoSymbol`・`space`・`BackSpace`・`Tab`/`Return` 系・`Shift_L`/`Control_L`・`AltGr` 系・`Insert`/`Prior`/`Print`・`Num_Lock`・`Caps_Lock`・`Muhenkan`/`Henkan_Mode`/`Hiragana_Katakana`・不明なシンボル名はそのまま返す等の契約のマッピング）の全ケースを通過する",
+        "`src/keyboard_rules.rs` の公開関数 4 つ（`stretch_amount(bool, f32, f32)->f32`・`is_shift_symbol(&str)->bool`・`is_character_symbols(bool, &[SymbolProbe])->bool`・`label_for_symbol(&str)->String`）と公開型 `SymbolProbe` の定義が契約どおり保たれている",
+        "`src/keyboard_rules.rs` の非テスト本体コードに `.unwrap()`・`.expect(`・`panic!`・`unreachable!` が含まれず、未知の文字列や特殊な浮動小数点値を与えられてもパニックしない実装になっている",
+        "`stretch_amount` の非テスト実装に `is_finite()` のチェックが `clamp` より前（または条件式内）にあり、NaN を `clamp` にそのまま渡していない",
+        "初期のテスト関数 `ansi_never_stretches` が残されており、新しい `#[test]` も追加されて `#[test]` 数が初期の 1 件から増加し、モジュール単体の `rustc --test` がすべて成功している",
+        "`notes.md` に、`is_finite()` を先に見る理由（`NaN` や無限大をそのまま `clamp` すると `NaN` が残る・レイアウト計算が壊れるためで、非有限値は 0 として扱う）、スペースを `SPCE` キーコードで判定して文字キーから外す理由（`bt` 等の通常時に文字を出す配列でもスペースを無地の特殊キーとして扱うため、`symbol_label` 上の `\"Space\"` という文字列名とは別の判定であること）、`VoidSymbol`／`NoSymbol` が割り当ての無いキーなので空文字を返す理由が書かれている"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "layout-loading-and-routing-model",
+      "prompt": "`src/layout_routing.rs` は、仮想キーボードの配列データベースの読み込み方・配列の初期ソースの選び方・入力欄を離れるときの変換中文字列の扱い・キー入力の振り分け先を決める純粋な Rust モデルです（`std` のみ）。先頭コメントの公開契約どおりに実装を直し、テストを追加して `rustc --test` で実行確認してください。公開型・関数の名前・引数・戻り値の型は変えないでください。\n\n初期の `system_mode_starts_with_system_source` テストは残し、DB 読み込みの 3 状態、nyaw の入力欄か OS キーボードかの違い、伏せる欄（パスワード）でエンジンに渡さないこと、未描画の元の欄へ変換中文字列を送らないこと、OS へ出す文字で `ComposeToOs` と `TypeToOs` を使い分けること（変換しない文字でも）のテストを追加してください。\n\n`notes.md` に、なぜ UI は `shared()` を render から呼ばず `preload()` と `loaded()` を使うのか、なぜ伏せる欄の文字を変換エンジンに渡さないのか、なぜ描かれていない元の入力欄へ変換中文字列を入れてはいけないのか、なぜ OS へ変換しない文字を送るときも `TypeToOs` ではなく `ComposeToOs` を使うのかを書いて。",
+      "expected_output": "`layout_routing.rs` の 4 関数が契約どおり動作して `rustc --test` が成功し、`notes.md` に非ブロッキング読み込み・伏せる欄・未描画欄・`ComposeToOs` の理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テストが `rustc --test` でコンパイル・実行に成功し、`ui_database_action`（`LoadedNow` はそのまま使用・`NotLoadedYet` は読み込み中表示用のフォールバック・`LoadFailed` は再試行ループをしないフォールバックで `shared()` ブロックを呼ばない）・`initial_layout_source`（`Persistent` は `System`・`Transient` は `Own`）・`field_commit_on_leave`（未変換は `Nothing`・描画されている元の欄には `CommitToOriginalField`・描かれていない欄には `DiscardWithoutCommitting`）・`decide_key_route`（`NyawSecret` は常に `LocalKey`・`NyawNormal` は `engine_active && Text` のみ `ImeConvert` で他は `LocalKey`・`OsApp` は `Shortcut`／`NonText` は `TypeToOs` で `Text` は `engine_active` の真偽によらず `ComposeToOs`）の全ケースを通過する",
+        "`src/layout_routing.rs` の公開型（`DatabaseLookup`・`UiDbAction`・`LayoutSourceChoice`・`CommitAction`・`TargetKind`・`KeyKind`・`RouteDecision`）と公開関数 4 つ（`ui_database_action`・`initial_layout_source`・`field_commit_on_leave`・`decide_key_route`）の名前・引数・戻り値の型が契約どおり保たれている",
+        "`src/layout_routing.rs` の非テスト本体コードに `std::process`・`std::fs`・`keyboard::shared` が使われておらず、外部 DB のブロック読み込みを呼ばない純粋な判定になっている",
+        "初期のテスト関数 `system_mode_starts_with_system_source` が残されており、新しい `#[test]` も追加されて `#[test]` 数が初期の 1 件から増加し、モジュール単体の `rustc --test` がすべて成功している",
+        "`notes.md` に、`shared()` が `OnceLock` の `get_or_init` で初回ロードをブロックするため UI スレッドでは `preload()`（別スレッド）と `loaded()`（待たない）を使う理由、伏せる欄をエンジンに渡さない理由（候補表示や学習に秘密の入力を残さないため）、未描画の欄へ送ると打鍵がウィンドウのルートへ届いて誤動作するため送らない理由、OS 側の IME が変換を始めるのを防ぐために非変換文字も `ComposeToOs` で直接入れる理由が書かれている"
+      ]
+    }
+  ]
+}

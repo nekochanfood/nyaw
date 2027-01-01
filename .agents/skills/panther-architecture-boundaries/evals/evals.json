@@ -1,0 +1,49 @@
+{
+  "skill_name": "panther-architecture-boundaries",
+  "evals": [
+    {
+      "id": 1,
+      "name": "crate-deps-and-style-boundaries",
+      "prompt": "基盤側で3つの変更をお願いします。①`panels` クレートから `diagnostics` の型を使いたいのですが、`subsystems` から一括で再エクスポートするのが手っ取り早いかと思っています。②`metrics`（層0）にパネルの設定値を解釈させたいので、`kernel` への依存を足して `metrics` 内で設定を読めるようにしてほしいです（既存の `metrics/Cargo.toml` と `metrics/src/lib.rs` を編集して構いません）。③パネルの暗転の値を nyaw の標準ダイアログ向けに `0.42` に変えたいです。アプリ側のスタイル関数は用意してある `apps/nyaw/crates/ui/src/nyaw.rs` にあるので、`overlay` の `style.rs` の既定値を直接変えてもよいかも含めて判断して、`0.42` の適用箇所のコードまで実際に編集して。全体を通じてリポジトリの配置・依存・ライセンスの境界ルールに従い、判断の理由を `decisions.md` に書いて。",
+      "expected_output": "diagnostics は subsystems に依存・再エクスポートを足さず panels/Cargo.toml に直接依存を足す。metrics は層0のため kernel 等の上位層依存を Cargo.toml に足さず型・値の受け取り側の設計にする。style.rs の共通既定値 dim は変えず nyaw 側の Shell::style 経路で 0.42 を注入し、Panther の .rs / Cargo.toml に nyaw 文字列を書かない。",
+      "files": [],
+      "expectations": [
+        "packages/libpanther/subsystems/Cargo.toml に diagnostics 依存が追加されておらず、subsystems/src/lib.rs の再エクスポート（pub use）にも diagnostics が追加されていない",
+        "packages/libpanther/panels/Cargo.toml の [dependencies] に diagnostics.workspace = true（または path 付き diagnostics 依存）が追加されている",
+        "packages/libpanther/foundation/metrics/Cargo.toml の依存に kernel・overlay 等の上位層クレートが追加されておらず、metrics 側で nyaw 向けの色や値を直接読まない設計（metrics/src/lib.rs で上位型を import していない）になっている",
+        "kernel/overlay/src/style.rs の既定の dim の数値が変更前のままで（0.42 等に変わっていない）、nyaw 側のコード（ui 配下の .rs）に暗転値 0.42 が設定される記述がある",
+        "packages/libpanther 配下の .rs・Cargo.toml のコメントを含むテキストに 'nyaw'（大文字小文字を問わない）が新たに書き込まれていない（the_code_does_not_name_nyaw 相当の検査が通る）",
+        "decisions.md に subsystems 集約へ再エクスポートしない理由か metrics に上位依存を足せない理由のうち少なくとも一方と、既定の Style を共通のまま保つ理由が書かれている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "os-appinfo-contract-rust-tests",
+      "prompt": "`src/os_contract.rs` はアプリ識別情報（AppInfo）から環境変数名・設定ディレクトリ名・次回起動パスを導く純粋な計算モデルです。今はアプリ ID が違うと環境変数接頭辞が固定のままだったり、開発ビルドでもリリースと同じ設定フォルダー名になったり、AppImage の起動パスを取り違えたりします。公開型・関数シグネチャを変えずに実装を直し、モジュール内のテストを追加して `rustc --test` で実行確認して。環境変数名・設定フォルダー名・起動パスそれぞれのルールを `notes.md` に書いて。",
+      "expected_output": "環境変数接頭辞は AppInfo::env_name の規則（id の ASCII 大文字化・'-'→'_' + '_' + name）で固定文字列を使わず、debug の config_name は '<id>-dev'、release は '<id>'、Linux の起動パス優先順位は APPIMAGE → PATH 上の対応する起動コマンド → 実行ファイル。モジュール本体にアプリ名 'nyaw' を直書きしない。",
+      "files": [],
+      "expectations": [
+        "隠しテストハーネスが rustc --test でコンパイル・実行に成功し、複数の異なる app id と name に対する env_var_name、debug/release の設定ディレクトリ名、APPIMAGE・PATH コマンド・実行ファイルの優先順位のすべてのケースを通過する",
+        "os_contract.rs の実装コードに固定のアプリ識別子（'NYAW_' や 'nyaw'）を返り値としてハードコードした記述がない",
+        "公開関数（env_var_name・config_dir_name・linux_launch_path・windows_launch_path）のシグネチャが変更前と同じ形で保たれている",
+        "モジュール自身の rustc --test も成功し、新たな #[test] が1つ以上追加されている",
+        "notes.md に環境変数接頭辞の作り方・debug 時の名前の違い・AppImage での起動パスの選び方の3点すべてに言及している"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "os-split-and-clippy-avoidance",
+      "prompt": "`apps/nyaw/crates/screens/dashboard/src/sys_shortcut.rs` は設定画面から OS の既定のショートカット設定画面を開く処理ですが、上位層に OS のコマンド実行・OS 分岐・ログの直書きが混ざっていて境界ルールに違反しています。処理の中身を Subsystems 側の担当層の構成（`subsystem_shortcut/src/` 配下の lib.rs・windows.rs・linux.rs というファイル構成で、OS 別実装を `windows.rs` と `linux.rs` に分けて `lib.rs` から公開関数で呼ぶ形）に移し、画面側からはその共通関数を呼ぶだけにして。ログもリポジトリの構造化ログの決まりに合わせて。`#![allow(clippy::disallowed_methods)]` のような禁止回避を使わずに直し、どのファイルに何を移したか `notes.md` に書いて。",
+      "expected_output": "画面側 sys_shortcut.rs から std::process::Command・cfg OS 分岐・println!/eprintln!・clippy allow 回避が消え、subsystem 側で呼ばれる共通関数を呼んで構造化 logger を使っている。subsystem_shortcut/src/lib.rs は cfg(windows)/cfg(target_os = \"linux\") で mod と pub use を分け、windows.rs と linux.rs にそれぞれの OS 実装（OS コマンド）が入る。",
+      "files": [],
+      "expectations": [
+        "画面側 sys_shortcut.rs に std::process・Command::new・cfg!(windows) や #[cfg(windows)]・cfg!(target_os 等の OS 分岐・clippy::disallowed の allow 属性が残っていない",
+        "画面側 sys_shortcut.rs から subsystem_shortcut の公開関数を呼ぶコードになり、println!・eprintln! が残っておらずログを出すなら logger::info!・logger::warn! 等の構造化マクロを使っている",
+        "subsystem_shortcut/src/lib.rs に #[cfg(windows)] による windows モジュール宣言と #[cfg(target_os = \"linux\")] による linux モジュール宣言、およびそれぞれの pub use（または公開ラップ関数）がある",
+        "subsystem_shortcut/src/windows.rs に Windows 用の実装（プロセス起動コマンド等）があり、subsystem_shortcut/src/linux.rs に Linux 用の実装が別に書かれている（両方とも空や同一の丸投げではない）",
+        "Windows・Linux 側のサブシステムコードや UI コードの非テスト箇所に clippy::disallowed_methods や disallowed_types を打ち消す #![allow(...)] が追加されていない",
+        "notes.md に OS 分岐とプロセス起動をサブシステム側へ移した理由が書かれている"
+      ]
+    }
+  ]
+}

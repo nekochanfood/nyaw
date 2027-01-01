@@ -1,0 +1,49 @@
+{
+  "skill_name": "adding-nyaw-setting",
+  "evals": [
+    {
+      "id": 1,
+      "name": "ui-table-switch-full-sync",
+      "prompt": "ツールチップの表示（`[ui]` テーブルの `tooltips`）の隣に置く新しいスイッチ設定『ツールチップをピン留めできるようにする』（`[ui]` テーブルに追加する bool 値、省略時は `false`）を追加したい。設定画面の該当箇所に行を出し、項目の下に『押しっぱなしにせず、操作バーのボタンで固定できます』の補足説明を付けて。設定として保存・読み込みされ、検索やリポジトリの一覧・CI の設定関連の検査から抜け落ちず、4言語すべてのラベルも用意されている状態にして。変更内容と実行できた確認を `summary.md` に書いて。",
+      "expected_output": "preferences! の ui テーブルに bool・既定 false の設定が追加され、preferences/AGENTS.md の設定項目一覧表にも同じキーが載る。pointer.rs の行セレクタと i18n キーが search.rs の新規エントリと一致し、全言語 app.toml にキーがある。注釈には components::noted を使う。",
+      "files": [],
+      "expectations": [
+        "preferences! の ui テーブル（ui: UiTable ブロック）に既定値 false の bool 設定が追加され、preferences/AGENTS.md の設定項目一覧表にも [ui] と同じキーを含む行が追加されている",
+        "pointer.rs に新しい setting- 始まりの debug_selector を持つスイッチ行が既存の switch ヘルパー等で追加され、直接ファイル書き込みをしていない",
+        "search.rs に同じ debug_selector が追加され、search.rs 側の i18n キーが pointer.rs 側のラベルキーと一致し、全言語の app.toml に実在する",
+        "pointer.rs の補足説明に共通部品の noted 呼び出しが使われており、従来の noted 呼び出し回数より増えている",
+        "4言語の app.toml がすべてパースでき、settings. 配下の新規キー集合が全言語で一致して en に日本語仮名が混ざっていない",
+        "summary.md に設定関連テスト（settings や preferences クレートのテスト、または検索と画面行の一致検査）への言及がある"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "preview-and-store-rust-model",
+      "prompt": "`src/setting_store.rs` は明るさの設定の適用と保存をモデル化したモジュールです。今はドラッグ中の明るさプレビューが保存値や設定ファイルの書き込みを汚してしまいます。公開している型・フィールド・関数シグネチャは変えずに実装を直して、プレビュー中は見た目だけが変わって保存が走らず、確定した設定だけが保存され、保存先（`store`）が無いテスト用の状態でも落ちないようにして。モジュール内にテストを追加し、ローカルの `rustc`（`rustc --test`）でテストを実行して確認したうえで、プレビューと確定・保存の仕組みを `notes.md` に説明して。",
+      "expected_output": "BrightnessPreview は overlay_brightness のみ変えて store.write を呼ばず brightness 保存値も変えず、store が None でも動く。Brightness は brightness と overlay_brightness を変えて Store::write を1回呼ぶ。直接 std::fs を書かず、追加したテストと隠しテストが rustc --test で通る。",
+      "files": [],
+      "expectations": [
+        "隠しテストハーネスが rustc --test でコンパイル・実行され、プレビューの非永続化・確定値の1回保存・store None での非パニックをすべて通過する",
+        "モジュール内に std::fs や std::process を使った直接ファイル書き込み・コマンド実行が含まれない",
+        "実装コードの BrightnessPreview の処理経路から Store の write 呼び出しが外れている（プレビューで保存しない）",
+        "モジュール自身の rustc --test もコンパイル・実行に成功し、エージェントが追加した #[test] が1つ以上ある",
+        "notes.md がプレビューを保存しない理由と store が None の状況（テスト用カーネル）への配慮を説明している"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "user-data-reset-and-conditional-search",
+      "prompt": "キャプチャー用のカスタムプロファイルを `os::data_dir()` 配下の `capture-profiles.json` に保存する機能（モジュールは用意済み）を設定画面に公開したい。`apps/nyaw/crates/screens/settings/src/capture_fx.rs` に設定画面の行コンポーネントの実装も作って、この機能は `capture_fx::fx_supported(cx)` が真のときだけ行が画面に出るようにしてほしい。ユーザーのデータがリセットで残ったり、隠れている項目が検索に出たりしないようにし、4言語の表示と既存のテストが正しく働く状態にして。`summary.md` に各ファイルの変更点を書いて。",
+      "expected_output": "reset.rs の user_data() に capture-profiles.json（または profiles_path 等の関数経由）が追加され、既存の設定・プラグイン保存先と debug 分けが保たれログは消さない。search.rs の items() に新しい行セレクタが同じ fx_supported 条件付きで登録され、i18n キーが全言語 app.toml にある。",
+      "files": [],
+      "expectations": [
+        "reset.rs の user_data() の本体に capture-profiles.json のパスが（リテラルまたはパス関数呼び出しで）追加され、kernel::config::path() と plugins::saved_paths() も残っている",
+        "user_data() にログファイルが追加されておらず、開発版がリリース版と共有するデータを消さない既存の cfg!(debug_assertions) 分けが保たれている",
+        "設定画面のコードに新しい setting- セレクタの行が fx_supported 条件のもとで表示される形で追加されている",
+        "search.rs の items() に同じセレクタ id が追加され、その近傍にも fx_supported による条件がある",
+        "新しい検索エントリの i18n キーが全言語の app.toml に存在し、settings. 配下の新規キー集合が4言語で一致している",
+        "summary.md にリセット対象の追加と検索・表示条件の一致の両方に触れている"
+      ]
+    }
+  ]
+}

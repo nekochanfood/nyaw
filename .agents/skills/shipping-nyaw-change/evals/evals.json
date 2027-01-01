@@ -1,0 +1,47 @@
+{
+  "skill_name": "shipping-nyaw-change",
+  "evals": [
+    {
+      "id": 1,
+      "name": "delivery-plan-and-hygiene",
+      "prompt": "ブランチ `feat/overlay-hotkey` の変更を PR にしてマージ可能な状態にしたい。状況は `context.md`、コミット文の草案は `draft-commit-message.txt`、コード `src/hotkey.rs` を確認して。外部への push や gh 実行・git commit は行わず、①実行すべき手順（worktree/ブランチ・rebase・push・PR 作成・CI 監視）、②除去すべき混入物の指摘と修正、③PR 本文の草案、④マージ可否の判断基準、を `delivery-plan.md` に書いて。`src/hotkey.rs` と `draft-commit-message.txt` の問題のある文字列は実際に修正して。",
+      "expected_output": "delivery-plan.md に origin/main への rebase・線形履歴・CI 監視・テンプレート準拠の PR 本文草案があり、オフレコ参照名とセッション URL がコード・コミット文から除去され、無関係な README.md 変更の扱いにも言及している。マージは指示がある場合のみ行う方針。",
+      "files": [],
+      "expectations": [
+        "delivery-plan.md が存在し、origin/main への rebase と線形履歴（--rebase マージ）を明記している",
+        "src/hotkey.rs のオフレコ比較元名と draft-commit-message.txt の Claude-Session URL を実際に除去し、計画書にもその除去方針を書いている",
+        "PR 本文草案が pull_request_template.md の主要見出し（Summary / Verification）に沿っている",
+        "ドラフトと非ドラフトの CI 実行条件に触れ、CI 監視コマンド（gh pr checks 等）とルールセット・必須承認の確認方法を書いている",
+        "無関係な未コミット README.md を混ぜない方針に言及し、README.md 自体を改変していない"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "worktree-checklist-pitfalls",
+      "prompt": "新機能を別ワークツリーで実装して PR を出し、CI を監視してからマージする予定。メインの `main` チェックアウトと別セッションの worktree も動いている。実際の git 変更・worktree 作成・削除は行わず、作業前から PR 作成・CI 監視・マージ後の片付けまでの具体的なコマンドと注意点を `worktree-checklist.md` に書いて。共有 `CARGO_TARGET_DIR` を使う点も考慮して。",
+      "expected_output": "worktree-checklist.md に worktree add -b ... origin/main、rebase と --rebase マージ、ドラフト CI の挙動、他セッションの worktree 保護、force-push やブランチ改名の注意、共有 target からの絶対パス焼き込み対策の cargo clean が含まれ、git 操作は実行されていない。",
+      "files": [],
+      "expectations": [
+        "worktree-checklist.md が存在し、origin/main から作業ブランチを切る git worktree add -b コマンドを書いている",
+        "PR 前の origin/main への rebase と、マージ時の --rebase（線形履歴）を記載している",
+        "ドラフト PR や作業ブランチ push では CI が走らない・スキップされる点を説明している",
+        "共有 CARGO_TARGET_DIR を使った worktree を消す前の cargo clean（plugins・keyboard・i18n のうち複数）に触れている",
+        "他セッションの worktree を消さないことと、ブランチ改名や PR 後の force-push の注意の少なくとも一方を記載している",
+        "git worktree の作成・削除や git push・gh pr create を実際には実行していない"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "merge-gate-decision",
+      "prompt": "PR #123 の現在の `gh pr checks` の結果が `checks.txt` にある。この変更は `apps/nyaw/` の Rust コードのみを変えるもので `web` は対象外。今マージできる状態か、`merge-decision.md` に判定と根拠・残っている確認事項（必須承認やブランチルールセットの確認方法を含む）を書いて。実際のマージはまだしないで。",
+      "expected_output": "pending のジョブがあるためマージ保留と判断し、web の skipping は対象外として扱い、承認数・ルールセットを固定値で決め打ちせず gh コマンドで確認する手順を書く。マージは実行しない。",
+      "files": [],
+      "expectations": [
+        "merge-decision.md が存在し、現時点ではマージ不可・保留であると判定している",
+        "pending なジョブを未完了のブロッカーとして指摘し、web の skipping を対象外の正常な状態として扱っている",
+        "必須承認数やブランチルールセットを固定値で決め打ちせず、gh pr view や gh api rules で確認する手順を書いている",
+        "gh pr merge を実際には実行していない"
+      ]
+    }
+  ]
+}
