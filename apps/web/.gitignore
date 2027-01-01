@@ -1,4 +1,5 @@
 dist/
+public/og/
 .wrangler/
 .tanstack/
 # scripts/tokens.mjs が生成する
