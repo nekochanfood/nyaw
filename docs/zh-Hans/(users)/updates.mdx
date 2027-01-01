@@ -7,6 +7,10 @@ env: [os]
 
 可以在 VR 中更新 nyaw。默认情况下，nyaw 会在 GitHub Releases 上检查新版本并自动安装，重启时机可自行选择。
 
+<Env os="linux">
+  在 Linux 上，只有 AppImage 支持自动更新。使用其他安装包格式时，nyaw 只会提示有新版本，需要[从发布页面重新安装](#package-formats)。
+</Env>
+
 ## 在 VR 中更新
 
 <Steps>
@@ -54,22 +58,26 @@ env: [os]
 
 两个渠道都不会提供比当前已安装版本更旧的版本。从 Nightly 切回稳定版后，nyaw 会保持当前版本，直到下一个正式版发布。
 
-## 更新的应用方式
+## 更新的应用方式 [#package-formats]
 
 <Env os="windows">
   安装程序会在当前版本继续运行的同时，将新版本放入单独的文件夹。
 </Env>
 
 <Env os="linux">
-  更新会按照安装时使用的包格式应用：
+  更新方法取决于安装时使用的包格式：
 
   - **AppImage**：nyaw 原地替换 AppImage 文件。路径保持不变，因此自动启动仍可正常使用。
-  - **tar.gz**：nyaw 替换解压文件夹中的文件。
-  - **deb / rpm / pkg.tar.zst**：收到提示时以管理员身份认证，随后由包管理器更新 nyaw。
+  - **deb / rpm / pkg.tar.zst**：在新版本详情界面选择 **打开发布页面**，下载安装包，然后执行[与首次安装时相同的命令](/zh-Hans/docs/installation)。
+  - **tar.gz**：在同一界面下载压缩包，退出 nyaw，然后解压并覆盖原文件夹。
 </Env>
 
 <Details title="从命令行更新（--update）">
   执行此命令可在不打开界面的情况下更新。更新完成后，nyaw 会以新版本重启。
+
+  <Env os="linux">
+    此命令仅适用于 AppImage。
+  </Env>
 
   <Env os="windows">
     先退出其他正在运行的 nyaw 实例。安装程序不会等待其退出。

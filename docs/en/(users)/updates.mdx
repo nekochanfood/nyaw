@@ -7,6 +7,10 @@ env: [os]
 
 You can update nyaw from VR. nyaw checks GitHub Releases for a newer version and installs it automatically by default. You choose when to restart.
 
+<Env os="linux">
+  On Linux, only the AppImage updates automatically. With the other package formats, nyaw tells you about a new version and you [install it again from the release page](#package-formats).
+</Env>
+
 ## Update inside VR
 
 <Steps>
@@ -54,22 +58,26 @@ Choose which releases nyaw offers under **Settings → General → About → Upd
 
 Neither channel offers a version older than the one installed. After switching from Nightly back to Stable, nyaw stays on its current version until the next full release.
 
-## How updates are applied
+## How updates are applied [#package-formats]
 
 <Env os="windows">
   The installer puts the new version in a separate folder while the current version keeps running.
 </Env>
 
 <Env os="linux">
-  Updates follow the package format you installed:
+  How you update depends on the package format you installed:
 
   - **AppImage**: nyaw replaces the AppImage in place. The path stays the same, so automatic launch continues to work.
-  - **tar.gz**: nyaw replaces the files in the extracted folder.
-  - **deb / rpm / pkg.tar.zst**: When prompted, authenticate as an administrator. The package manager updates nyaw.
+  - **deb / rpm / pkg.tar.zst**: Select **Open the release page** on the release details screen, download the package, then run [the same command you used to install nyaw](/en/docs/installation).
+  - **tar.gz**: Download the archive from the same screen, quit nyaw, then extract it over the existing folder.
 </Env>
 
 <Details title="Updating from the command line (--update)">
   Run this command to update without opening the UI. After the update, nyaw restarts with the new version.
+
+  <Env os="linux">
+    This command works only with the AppImage.
+  </Env>
 
   <Env os="windows">
     Quit any other running instance of nyaw first. The installer does not wait for it to exit.
