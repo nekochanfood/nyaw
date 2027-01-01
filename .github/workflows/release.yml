@@ -358,12 +358,20 @@ jobs:
           gh workflow run prepare-release.yml --ref main -f version="$next-dev.0"
         env:
           GH_TOKEN: ${{ github.token }}
-      # ソースからビルドする利用者が正式版だけを取得できるよう、`stable` ブランチを最新の正式版へ進める。初回は作成する。
-      # 早送りに限る（force を指定しない）ため、古い版の再実行では失敗し、ブランチは戻らない
-      - if: ${{ !contains(env.TAG, '-') }}
-        run: |
+      # ソースからビルドする利用者が同じ版を取得できるよう、`stable` を最新の正式版へ、`nightly` をプレリリースも含む最新の版へ
+      # 進める。初回は作成する。早送りに限る（force を指定しない）ため、古い版の再実行では失敗し、ブランチは戻らない。
+      # main にないコミットへ進めると次の版へ早送りできなくなるため、main のコミットから発行した版に限る
+      - run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
+            echo "::notice::$TAG is not on main; stable and nightly were not moved"
+            exit 0
+          fi
+          branches=(nightly)
+          [[ $TAG == *-* ]] || branches=(stable nightly)
           refs=repos/$GITHUB_REPOSITORY/git/refs
-          gh api -X PATCH "$refs/heads/stable" -f sha="$GITHUB_SHA" ||
-            gh api "$refs" -f ref=refs/heads/stable -f sha="$GITHUB_SHA"
+          for branch in "${branches[@]}"; do
+            gh api -X PATCH "$refs/heads/$branch" -f sha="$GITHUB_SHA" ||
+              gh api "$refs" -f ref="refs/heads/$branch" -f sha="$GITHUB_SHA"
+          done
         env:
           GH_TOKEN: ${{ github.token }}
