@@ -1,5 +1,5 @@
 //! Linux: MPRIS（D-Bus のセッションバスに現れる `org.mpris.MediaPlayer2.*`）。ユーザーが切り替えで選択したプレイヤー、
-//! または再生中のプレイヤーを返す（選び方は AGENT.md を参照）。
+//! または再生中のプレイヤーを返す。
 
 use std::{
     collections::HashMap,

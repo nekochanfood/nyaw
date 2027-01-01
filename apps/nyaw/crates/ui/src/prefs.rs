@@ -1,6 +1,6 @@
 //! 設定の部品: 設定画面とセットアップウィザードが共有する、全体設定（[`Setting`]）選択用の UI 部品（[`themes`] / [`personal_colors`] /
 //! [`dashboard_styles`] / [`watch_faces`] / [`accessibility`]（明るさの調整ダイアログ [`BrightnessDialog`] を含む） / [`keyboard_preview`]）。現在の設定を表示し、選択時に即座に反映する。背景（`background`）上に配置する。開閉等の小状態は呼び出し側が
-//! 保持し、変更時は `set` で受け取る（ビューの型を問わない）。詳細は `crates/ui/AGENT.md` の「設定の部品」を参照。
+//! 保持し、変更時は `set` で受け取る（ビューの型を問わない）。
 
 mod dialog;
 mod style;

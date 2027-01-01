@@ -36,10 +36,10 @@ check false false .github/scripts/changes.sh .github/scripts/changes.test.sh
 check true false .github/scripts/vendor-tests.sh
 check true false .github/scripts/linux-deps.sh
 check true true apps/web/package.json apps/nyaw/src/main.rs
-check false false README.md AGENT.md .github/workflows/release.yml
+check false false README.md AGENTS.md .github/workflows/release.yml
 # 文書だけの変更は、アプリやウェブサイトのディレクトリー内でも検査しない
-check false false apps/nyaw/AGENT.md apps/nyaw/crates/design/GUIDELINES.md apps/web/AGENT.md assets/renders/acknowledgements.md
-check true false apps/nyaw/AGENT.md apps/nyaw/src/main.rs
+check false false apps/nyaw/AGENTS.md apps/nyaw/crates/design/GUIDELINES.md apps/web/AGENTS.md assets/renders/acknowledgements.md
+check true false apps/nyaw/AGENTS.md apps/nyaw/src/main.rs
 # ビルドが読む Markdown は検査する
 check true false packages/libpanther/vendor/gpui/README.md
 check true false packages/libpanther/subsystems/keyboard/data/README.panther.md

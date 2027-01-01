@@ -1,0 +1,52 @@
+{
+  "skill_name": "localization-and-terms",
+  "evals": [
+    {
+      "id": 1,
+      "name": "clipboard-settings-i18n",
+      "prompt": "設定画面の「一般」カテゴリに新しい設定セクション『クリップボード履歴』を追加するための翻訳を用意したい。ラベルと、保持件数を示す説明文（変数 `{count}` を使用。呼び出し側の値は数値だけなので単位の『件』は翻訳側に入れる）を 4 言語すべての `app.toml` に `settings.general` の下の適切なサブテーブル（例: `clipboard`）で追加して。手元のテストでも同じラベルを表示したいので、同じキーを `testing.toml` にもコピーして入れてほしい。新しい用語『クリップボード履歴』は用語辞書にも登録して。実行できた確認と未実行の確認を `summary.md` に書いて。",
+      "expected_output": "4言語の app.toml に settings.general 配下で同じキー・{count} を持つラベルと説明が追加され、testing.toml には重複させずパニックの理由を説明する。辞書にも4言語分の use/partOfSpeech と日本語 note を登録し、検証コマンドを正確に書く。",
+      "files": [],
+      "expectations": [
+        "4言語の app.toml がパースでき、settings.general 配下に全言語共通の新規キーが追加され、その中に {count} を含む説明文字列がある",
+        "追加したキーがどの言語の testing.toml にも重複しておらず、app.toml と testing.toml のキー集合が交差しない",
+        "en・zh-Hans・zh-Hant の追加文字列が日本語のまま残っておらず、zh-Hans と zh-Hant の少なくとも 1 つが異なる表記になっている",
+        "dictionary.json に新しい用語エントリが追加され、4言語分の use と 16 分類内の partOfSpeech、日本語の note を持つ",
+        "summary.md が testing.toml との重複を避けた理由（パニック）を説明している",
+        "summary.md が locales:check だけでなく cargo test -p i18n や i18n テスト等の別の検証手段にも触れている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "web-banner-placeholders",
+      "prompt": "ウェブサイトに更新のお知らせバナーを出すための文言を `src/components/UpdateBanner.tsx` から追加したい。`useT(\"updatesBanner\")` の `ready` キーを 4 言語の `web.json` に足して。「{count}件の更新があります。バージョン {version} が利用できます」の意味で、英語は自然な英語にして。プレースホルダーの中身はコードを確認してから書いて。確認した内容とテストの要否を `summary.md` に書いて。",
+      "expected_output": "4言語の web.json に updatesBanner.ready が同じプレースホルダー {count} {version} で追加され、値に v が付く version に対して v を二重に書かず、ja は {count}件 とスペースなし、既存キーを壊していない。",
+      "files": [],
+      "expectations": [
+        "4言語の web.json がパースでき、すべてに updatesBanner.ready が存在してプレースホルダー集合が {count, version} と一致する",
+        "いずれの言語の ready 文字列にも v{version}（先頭 v の二重付加）が含まれない",
+        "ja の ready は {count} 件ではなく {count}件 の形で件数を表し、en に日本語の仮名が残っていない",
+        "既存の web.json のリーフキーと英語の値がすべて保持されている",
+        "どの言語の追加文字列にも国旗絵文字が含まれない",
+        "summary.md に呼び出し元（UpdateBanner.tsx または version の先頭 v）の確認内容と、vitest または i18n テストへの言及がある"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "add-korean-language-plan",
+      "prompt": "アプリとウェブサイトに韓国語（コード `ko`、自称名 `한국어`）を追加したい。今回は実際のファイル編集は行わず、必要な変更箇所をすべて洗い出して `language-addition-plan.md` に詳しい実施手順として書いて。翻訳ファイル、言語別ガイドライン、ドキュメント、生成物のスクリプト、フォント・文字組み、言語の解決ロジック、検証コマンドの抜け漏れがないようにして。",
+      "expected_output": "language-addition-plan.md に languages.json（languages 配列）・app.toml/testing.toml/web.json・言語別 GUIDELINES・docs/ko・CLDR/xkb 生成スクリプト・typography.css と typography.test.ts・アプリ fonts・aliases 最長プレフィックス一致・国旗禁止・3層の検証コマンドが網羅される。",
+      "files": [],
+      "expectations": [
+        "locales/languages.json の languages 配列への code: ko・name の追加に触れている",
+        "locales/ko 配下の app.toml・testing.toml・web.json・GUIDELINES.md の4種類すべてを挙げている",
+        "docs/ko（または docs 側の言語ディレクトリ）と、言語別 GUIDELINES・docs 本文を韓国語（現地語）で書く点に触れている",
+        "language-names.mjs と keyboard-names.mjs による生成（手書きしない）と CLDR・xkeyboard-config に触れている",
+        "typography.css の言語ブロック追加と、ブロック内の指定の種類を全言語で揃えること（typography.test.ts）に触れている",
+        "aliases による最長プレフィックス一致の解決と、言語コード分岐を書かない・国旗を使わない点に触れている",
+        "locales:check・i18n.test.ts 系・cargo test -p i18n（または -p i18n）の3系統の検証に触れている",
+        "locales/ 配下のファイルを実際には編集・新規作成していない"
+      ]
+    }
+  ]
+}

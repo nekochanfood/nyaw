@@ -33,7 +33,7 @@ impl Overlay {
     /// UI スケール: 全パネルの VR 上のサイズに掛ける倍率（等倍 = 1。非数・0以下は等倍）。解像度は不変のため
     /// レイアウトは変わらない。[`Self::add_panel`]・[`Self::fit_height`]・[`Self::set_grab_anchor`] に渡す長さは等倍設計で
     /// 記述し、この倍率が適用される（[`Panel::size`] は適用後の実寸）。変更時は既存パネルも中心を維持したまま
-    /// 同率でサイズ変更され、親から見た子の位置も同率で離れる（グループは相似を維持）。詳細は `AGENT.md` の「UI スケール」。
+    /// 同率でサイズ変更され、親から見た子の位置も同率で離れる（グループは相似を維持）。
     pub fn set_scale(&mut self, vr: &mut dyn VrBackend, scale: f32) {
         let scale = if scale.is_finite() && scale > 0.0 {
             scale

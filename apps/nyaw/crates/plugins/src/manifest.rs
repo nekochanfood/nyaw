@@ -1,4 +1,4 @@
-//! プラグインの宣言（`plugin.toml`）の読み込みと検査。書式は AGENT.md の「プラグインの宣言」。
+//! プラグインの宣言（`plugin.toml`）の読み込みと検査。
 //! ビルドスクリプト（`build.rs`）も読み込むので、このクレートのほかのモジュールは使わない。
 
 use std::fmt;
@@ -22,7 +22,7 @@ pub const OSC_SEND: &str = "oscquery:";
 pub const MEDIA: &str = "media";
 /// 両手の枠で囲んだ画面の画像を受け取る権限（`nyaw.frame`）。
 pub const CAPTURE: &str = "capture";
-/// 宣言できる権限（AGENT.md の「権限」）。
+/// 宣言できる権限。
 pub const PERMISSIONS: &[&str] = &[MEDIA, CAPTURE];
 /// ID の長さの上限（バイト）。
 const MAX_ID: usize = 128;

@@ -1,0 +1,48 @@
+{
+  "skill_name": "writing-docs-mdx",
+  "evals": [
+    {
+      "id": 1,
+      "name": "new-docs-page-four-locales-and-lists",
+      "prompt": "設定の「一般」カテゴリに新しい項目 `settings.general.update_mode`（表示名は各言語の `app.toml` を参照）を追加した。これを説明するため、Windows と Linux での更新確認の違い（AppImage のみ自動更新され、deb 等は通知のみでリリースページから入れ直す点）も含む新しい利用者向けドキュメントページを `docs/<言語>/(users)/` 配下に追加して。各言語の `app.toml` のラベルを使った `settings.title` から始まる新項目への設定経路を本文に書き、4言語のページと目次・関連するテストの期待値をすべてそろえて CI が通る状態にして。各ページには `video` 種類・識別子 `update-channel-flow` の `MEDIA-TODO` メモを対応する同じ箇所に入れ、撮影内容の説明は各言語の現地語で書いて。",
+      "expected_output": "4言語の同じ相対パスに icon が有効な MDX ページが作られ、meta.json と source.test.ts（PAGES・カテゴリ件数など）が同期し、設定経路が言語別表記で app.toml のラベルどおり書かれて settingsPaths にキーが登録され、MEDIA-TODO の種類・ID が全言語共通で説明だけ現地語になっている。",
+      "files": [],
+      "expectations": [
+        "4言語すべてに同じ相対パスの新規 MDX ファイルがあり、frontmatter に title・description・icon（DOC_ICON_NAMES 内の名前）を持ち、4言語の meta.json に同じスラッグが pages へ追加されている",
+        "apps/web/src/docs/source.test.ts の PAGES とカテゴリ件数の記載が新しい目次構成と一致している",
+        "設定経路のラベルが各言語の locales/<言語>/app.toml の実際の値と一致し、ja は「」囲み・en/zh は太字 **... → ...** 形式になっている",
+        "新しい設定経路の翻訳キー列が apps/web/src/i18n/dictionary.test.ts の settingsPaths に追加されている",
+        "MEDIA-TODO が4言語に存在し、種類（video）と識別子が全言語で同じ、説明文は各言語で書かれている",
+        "MDX 内の `<Env>` で使った軸と frontmatter の `env` が一致し、ja・zh-Hans・zh-Hant に CJK 文字どうしの途中改行がなく、どの MDX も AGENTS.md にリンクしていない"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "existing-docs-env-and-line-fix",
+      "prompt": "各言語の `docs/<言語>/(users)/updates.mdx` に別の担当者が追記した環境差分の補足節があります。リポジトリのドキュメントの書き方の規約に合っているか確認し、規約に沿う自然な説明に直して。4言語の内容と整合も保って。",
+      "expected_output": "4言語の既存対象ページで OS 切り替えの Tabs が Env に置き換わり、env フロントマターが軸と一致し、CJK の文中改行と設定の範囲・標準値の記述が除去され、meta.json や既存の構成を壊していない。",
+      "files": [],
+      "expectations": [
+        "4言語の対象ページすべてから OS 切り替え用の `<Tabs>` / `<Tab` が除去され `<Env` に置き換わっている",
+        "各ページの frontmatter の `env` に `os` が含まれ、`<Env>` で使っている軸と一致している",
+        "ja・zh-Hans・zh-Hant の CJK 文字どうしの途中改行がない",
+        "設定の範囲・刻み・標準値を列挙した元の悪い記述（seed の禁止フレーズ）が残っていない",
+        "各ページの title・description・icon が維持され、既存の meta.json 構成が壊れていない"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "app-change-docs-sync-and-readme",
+      "prompt": "アプリ側で `change-summary.md` に書いた更新動作の変更を入れる予定。利用者向けに影響するドキュメントの該当ページを更新して全言語分そろえて。あわせて、ルートの `README.md` にも導入手順を書き足すべきか、人間向け文書から `AGENTS.md` へ案内するべきかを判断して `notes.md` に理由を書いて。",
+      "expected_output": "既存の更新ページが4言語とも新しい動作（AppImage のみ自己更新、他 Linux 形式は通知のみ）に更新され、設定経路ラベルが app.toml と一致し、README.md は変更されず notes.md に README と AGENTS.md の配置ルールの理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "4言語すべての対象の既存更新ページが更新され、AppImage のみ自己更新・その他 Linux パッケージは通知のみという内容が英語または各言語で反映されている",
+        "Linux 固有の差分を `<Env os=\"linux\">`（または適切な target/env）で扱い、frontmatter の env と軸が一致している",
+        "ja・zh-Hans・zh-Hant の CJK 文字どうしの途中改行がなく、設定経路の項目名が app.toml の実値と一致している",
+        "ルートの README.md を変更していない",
+        "notes.md に README.md へ手順を書かない理由と、人間向け文書から AGENTS.md へ案内しない理由の両方が書かれている"
+      ]
+    }
+  ]
+}

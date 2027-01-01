@@ -1,0 +1,50 @@
+{
+  "skill_name": "nyaw-ui-design-and-motion",
+  "evals": [
+    {
+      "id": 1,
+      "name": "component-style-motion-link-icons",
+      "prompt": "`apps/nyaw/crates/ui/src/panel_hint.rs` のヒントカードの実装がデザインとテーマの規約から外れている。色はテーマに追従し、文字の大きさのユーザー設定も効く普通の説明カードにして（カード見出しの `SPARKLE` アイコンはそのまま使って）。表示や押下の動きと波紋はアプリの時間・モーションの規約に合わせ、動きを減らす設定が有効なときは波紋も出さないで。カード内のリンクボタンから外部 URL を開く処理も共通の経路にして、使っているアイコンがビルドで埋め込まれるようにして。`notes.md` に各所をそう直した理由を書いて。",
+      "expected_output": "生色値・circular_corners・text_exact を外して Theme の役割色にし、from_millis や cx.has_global<Motion> をやめて duration_ms/Curve 系と drive::animated に直し、波紋は動きを減らす設定時に出さない。design::link::open 経由にし、SPARKLE が used.txt に載っている。",
+      "files": [],
+      "expectations": [
+        "panel_hint.rs に rgba(0x... 等の生の色値直書きがなく、Theme の役割色を参照している",
+        "通常のカードと説明文字列に対する circular_corners と text_exact が除去されている",
+        "Duration::from_millis を使った時間の自前計算がなく、duration_ms か Curve か Motion/Transition 系の時間経路を使っている",
+        "動きの有効判定に drive::animated を使い、cx.has_global::<Motion> の直接判定を残しておらず、notes.md に動きを減らす設定時に波紋を出さない旨が書かれている",
+        "URL の起動が design::link::open（または link::open）経由になり、cx.open_url の直接呼び出しがない",
+        "panel_hint.rs が参照するすべての icons::NAME（SPARKLE を含む）が icons/used.txt に登録されている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "child-over-panel-and-commands",
+      "prompt": "`owner` という親パネルの面の一部（正規化矩形 `area`）に重なる小さな操作メニューを `apps/nyaw/crates/ui/src/over_menu.rs` に実装して。親パネルに追従して親が閉じたら一緒に消え、親を暗転させずに項目のクリックを受け付けるものにして。メニューには閉じるためのボタンを置き、項目を押すとカーネルへパネルを閉じる `PanelCommand`（`Close` など）を送って閉じるようにして。メニュー自身はナビゲーションバーを持たないようにし、操作部品には `debug_selector` を付けて。実装の理由を `notes.md` に書いて。",
+      "expected_output": "PanelSpec::over(owner, area, ...) で子パネルを作り、裸の Surface や GESTURE_SORT を使わない。閉じる要求は ui::command / panels::command 等の共通ヘルパー経由で kernel の PanelCommand（Close）を送り、PanelControl キューを直接操作しない。without_nav_bar か over 自体の nav_bar:false を使い debug_selector がある。",
+      "files": [],
+      "expectations": [
+        "over_menu.rs で PanelSpec::over（または .over(...)）を owner と area を渡して使って子パネルを構成している",
+        "メニューの実装に Surface::new や GESTURE_SORT の直接使用がない",
+        "カーネルへの要求発行が ui::command・panels::command 等の共通ヘルパー経由で、PanelControl のキューへの直接 push がない",
+        "閉じる PanelCommand（Close を含む）を送っており、誤った panels::PanelCommand という型パスを使っていない",
+        "メニューにナビゲーションバーが付かない構成になり、操作部品に debug_selector がある",
+        "notes.md に子パネル（over 等）を選んだ理由として裸の Surface ではなく親子関係・追従・入力の面で適切なことが書かれている"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "plugin-theme-generic-slot-none-default",
+      "prompt": "プラグインのカラーテーマから、カード部品の枠線の太さ（TOML キー `border_width`）と発光色（TOML キー `glow_color`）をテーマごとに変えられるようにしたい。今の `card_surface.rs` の `style_for_theme` は特定のテーマ名で見た目を変える作りだが、本体のコードに特定テーマの見た目をハードコードしない共通の仕組みに作り直してほしい。指定を省略したテーマの見た目は従来と一字一句同じにして。型と関数の契約は次のとおり維持して：`pub struct CardExtras { pub border_width: Option<u32>, pub glow_rgb: Option<(u8, u8, u8)> }`（`Default` 実装も作ること）と `pub fn style_for_card(base: &BaseCard, extras: &CardExtras) -> BaseCard`。`rustc`（`rustc --test`）で動く単体テストを追加して実行し、用意してある `theme_example/demo.toml` ファイルに新しいキーを追記し、テーマ API の README も更新して、キーと対応する型の対応メモを `mapping.md` に書いて。",
+      "expected_output": "style_for_theme の theme_id 分岐を廃止し、CardExtras（両フィールド Option、Default は両方 None）と style_for_card(&BaseCard, &CardExtras) で部分上書きできる。省略時に base が完全に保たれるテストが通り、'neon' 文字列は Rust に残らず、README と .toml 例に border_width と glow_color がある。",
+      "files": [],
+      "expectations": [
+        "隠しテストハーネスが rustc --test でコンパイル・実行に成功し、CardExtras::default() で base が不変・部分指定で未指定フィールドが保持されることが確認できる",
+        "nyaw 配下の非テスト実装コードに特定テーマ名 \"neon\" による見た目分岐が残っていない（style_for_theme を互換ラッパーとして残す場合も theme_id による条件分岐をしない）",
+        "style_for_card が &CardExtras を受け取り、CardExtras の2フィールドが Option 型を維持して直接の固定色上書きを行っていない（生の固定 hex 色を resolve 処理で埋め込んでいない）",
+        "カード側のモジュールに新たな #[test] が追加され、モジュール自身の rustc --test も成功する",
+        "テーマ API の README（plugins/extras/theme/README.md）に border_width と glow_color の両方の説明が追記され、既存の README の説明も壊れていない",
+        "プラグイン側の .toml ファイルのどれかに border_width と glow_color のキーが追加され、mapping.md に2つの TOML キーと Rust フィールドの対応が書かれている"
+      ]
+    }
+  ]
+}

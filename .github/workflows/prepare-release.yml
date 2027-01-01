@@ -34,7 +34,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.100.1
-      # バージョン番号の更新（Cargo.toml、AGENT.md、および Cargo.lock）
+      # リリースのバージョン表記を各ファイルに反映してロックファイルを更新する
       - name: Bump the version
         env:
           NEW: ${{ inputs.version }}
@@ -58,7 +58,7 @@ jobs:
             exit 1
           fi
           sed -i "s/^version = \"$old\"/version = \"$NEW\"/" Cargo.toml
-          sed -i "s/CalVer（現在 \`$old\`/CalVer（現在 \`$NEW\`/" AGENT.md
+          sed -i "s/CalVer（現在 \`$old\`/CalVer（現在 \`$NEW\`/" AGENTS.md
           cargo update --workspace
       - name: Open the release PR
         env:

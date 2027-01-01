@@ -150,7 +150,7 @@ impl DominantHand {
 /// アプリの設定はアプリのクレートが定義する。
 /// テーブルごとに構造体を1つ定義し、このフィールドにする。値をトップレベルに直接置くと、どのクレートの設定かをキーから
 /// 判別できなくなるためである。この決まりはテスト（`every_top_level_key_is_a_crate_table`）で検査する。
-/// フィールドは `AGENT.md` のクレート一覧と同じ層の順に並べる。すべてのキーは省略可能で、未知のキーは無視する。
+/// フィールドは層の順に並べる。すべてのキーは省略可能で、未知のキーは無視する。
 #[derive(Debug, Default, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {

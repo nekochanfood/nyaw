@@ -69,7 +69,7 @@ impl Package {
         Self::Pacman,
     ];
 
-    /// アプリが自分でダウンロードして置き換える形式か。他の形式では新しいリリースの通知だけを行う（`AGENT.md`）。
+    /// アプリが自分でダウンロードして置き換える形式か。他の形式では新しいリリースの通知だけを行う。
     pub const fn self_updating(self) -> bool {
         matches!(self, Self::WindowsSetup | Self::AppImage)
     }

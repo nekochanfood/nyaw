@@ -1,7 +1,6 @@
 //! Lottie の再生。[`Animation::from_json`] で読み、[`Animation::render`] で指定フレームを描き、
 //! [`Animation::hit`] で押した位置にある部品の `cl` を返す。区間の名前（マーカー）は [`Animation::marker`]。
 //! [`bgra`] は、描いた画像を GPUI のピクセルの並びにする。
-//! 対応する機能と、対応しないものの扱いは AGENT.md を参照。
 
 mod blend;
 mod doc;

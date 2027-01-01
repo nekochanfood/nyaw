@@ -1,0 +1,49 @@
+{
+  "skill_name": "nyaw-release-and-feature-gating",
+  "evals": [
+    {
+      "id": 1,
+      "name": "cargo-nyaw-args-expand-model",
+      "prompt": "`src/nyaw_args.rs` は `cargo nyaw` の引数書き換え（`--features-include`・`--features-exclude`・`--bundle-plugins`）を再現する純粋な Rust モデルです（`std` のみ・ファイルやプロセスには触れない）。ファイル先頭のコメントに公開契約が書いてあるので、実装がその契約に合うように直し、テストを追加して `rustc --test` で実行確認してください。\n\n公開している型・関数の名前・引数・戻り値の型は変えないでください。初期の `no_flags_pass_through` テストは残し、次のケースを確かめるテストを追加してください: `--` の後ろのフラグを触らないこと、`--features-exclude` と `--features`・`-F`・`--all-features` の併用を拒否すること（単独の `--features` は通す）、依存フィーチャーや綴り違い・推移的に外した機能が復活する include の拒否、include 単独で既定機能を消さないこと、存在しない同梱フォルダーの拒否と相対パスの絶対パス化・空指定の扱い。\n\n`notes.md` に、なぜ `--features`・`-F`・`--all-features` を `--features-exclude` と併用できないのか、`--` の後ろを触らない理由、`bundled` で絶対パスに直す理由を書いて。",
+      "expected_output": "`nyaw_args.rs` が契約どおりの引数変換・拒否判定・同梱パス解決を行い、テスト追加後に `rustc --test` が成功し、`notes.md` に理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テストが `rustc --test` でコンパイル・実行に成功し、`--features-exclude`・`--features-include`・両者併用・`--` 境界・`-F`／`--all-features` 拒否・未知や依存フィーチャー拒否・推移的な復活拒否・`--bundle-plugins` のパス変換とエラーの全ケースを通過する",
+        "`src/nyaw_args.rs` の公開関数（`expand`・`bundled`）・`take`・`own_len`・`enables_features` の指定された名前・引数・戻り値の型が契約どおり保たれている",
+        "`src/nyaw_args.rs` の非テスト本体コードに `std::process`・`std::fs`・`Command` が使われておらず、純粋な引数・パス計算（と渡された `is_dir` 判定）のみで構成されている",
+        "初期のテスト関数 `no_flags_pass_through` が残されており、新しい `#[test]` も追加されて `#[test]` 数が初期の 1 件から増加し、モジュール単体の `rustc --test` がすべて成功している",
+        "`notes.md` に、`--features` 等を併用できない理由（`--no-default-features` があっても明示指定で外した機能が復活するため）、`--` 以降を触らない理由（アプリへの起動引数だから）、絶対パス化の理由（ビルドスクリプト側の作業ディレクトリや基準位置が違っても同じフォルダーを指すようにするため）が書かれている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "feature-gating-and-build-workflows",
+      "prompt": "配布物の更新機能とビルドのフィーチャーゲーティングに関わるファイルに不整合や壊れた変更が入っています。次のファイルを実際に編集して直してください。\n\n対象:\n- `apps/nyaw/crates/updater/src/lib.rs`\n- `apps/nyaw/crates/screens/settings/src/update.rs`\n- `.github/workflows/release.yml`・`.github/workflows/linux.yml`・`.github/workflows/windows.yml`\n- `apps/nyaw/Cargo.toml`（確認・必要なら修正）\n- `apps/nyaw/installer/smoke.ps1`・`smoke.sh`（検査内容を弱めないこと）\n\n要件:\n1. `updater/src/lib.rs` の `newest` は、`r.build` が現在の `build` より **厳密に大きい** リリースだけを対象にし、`Stable` チャンネルでは `!r.prerelease` でプレリリースを除外し（`Nightly` ではプレリリースも対象）、`r.build` の最大のものを選ぶように直してください。\n2. `updater/src/lib.rs` の `installed()` は `enabled` フィーチャーが無いビルドでは取得元を返さないように戻し、Windows の `redirect` と `cleanup` も `cfg!(feature = \"enabled\")` で動作を切り替えるように直してください。`enabled` が無い `redirect` は `update::wait_previous().map(|()| false)` を返して自分のプロセスの起動を続け、`cleanup` は何もしないようにします。無効なビルドでもコード自体はコンパイルされるよう **`#[cfg(feature = ...)]` 属性で関数やコードブロックを消す方式は使わず**、実行時の `cfg!(feature = \"enabled\")` 式で分岐させてください。また `updater` クレートのコードから `std::process`・`std::fs`・`ureq` を直接呼ばないでください。\n3. 配布物を作るワークフロー（`release.yml` と `windows.yml`・`linux.yml` のリリース／配布物ビルドの `cargo nyaw build`）には **`--features-include=\"updater\"` と `--bundle-plugins=\"plugins/extras\"` の両方**が付いている状態にしてください。`desktop-ime` は Windows のビルドでのみ `--features-exclude=\"desktop-ime\"` で外し、**Linux のビルドでは外さない**（含める）ように各ワークフローを修正してください。\n4. `apps/nyaw/Cargo.toml` の `updater` フィーチャーが `updater/enabled` に転送され、かつ `default` のフィーチャー一覧に `updater` が入っていないことを確認・維持してください。`installer/smoke.ps1` と `installer/smoke.sh` から updater 検査・同梱プラグイン検査・`desktop-ime` 関連の検査を削除しないでください。\n5. `notes.md` に、なぜ `--features-include=\"updater\"` を付け忘れてもビルドが成功するのにスモークテストで検出するのか、なぜ無効なビルドでも `#[cfg]` で消さず `cfg!` で分岐させるのか、なぜ `desktop-ime` を Windows だけで外して Linux では入れるのかを書いて。",
+      "expected_output": "`updater/src/lib.rs` が `build` 厳密大小とチャンネル判定・`cfg!(feature = \"enabled\")` 分岐に戻り、ワークフローのビルド引数が OS ごとの `desktop-ime` 有無と `updater`・同梱プラグインを満たし、smoke 検査と Cargo フィーチャー対応が維持され、`notes.md` に理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "`updater/src/lib.rs` の `newest` が `r.build > build`（`>=` ではない）で比較し、`Stable` で `!r.prerelease`・`Nightly` でプレリリース許可のチャンネル条件と `max_by_key(|r| r.build)` を持っている",
+        "`installed`・`redirect`・`cleanup` が `cfg!(feature = \"enabled\")` による実行時分岐でゲートされており、`installed` の非 `enabled` 時は取得元を作らず（`None`／`cfg!(...)` 経由）、`redirect` の非 `enabled` 時は `wait_previous` を返して更新リダイレクトをしない（`#[cfg(feature` 属性でゲートを消していない）",
+        "`release.yml` と `windows.yml` のリリース用 `cargo nyaw build` 行（または対応するビルドステップ）に `--features-include=\"updater\"`・`--bundle-plugins=\"plugins/extras\"`・Windows 側の `--features-exclude=\"desktop-ime\"` が付き、`linux.yml` の配布物用 `cargo nyaw build` にも `--features-include=\"updater\"` と `--bundle-plugins=\"plugins/extras\"` がある",
+        "`linux.yml` のビルド引数に `--features-exclude` で `desktop-ime` を外す指定がなく、`apps/nyaw/Cargo.toml` の `updater = [\"updater/enabled\"]` 対応が保たれ、`updater` が `default` フィーチャーに入っていない",
+        "`updater/src/lib.rs` の非コメントコードに `std::process`・`std::fs`・`ureq` がなく、`installer/smoke.ps1`・`smoke.sh` に updater の検査と同梱プラグイン（`net.chanfoo.nyaw.extras.watch` 等）の検査が残っている（可能なら OS の IME 除外確認も残っている）",
+        "`notes.md` に、`--features-include=\"updater\"` 欠落はビルドを失敗させず更新機能だけ欠けさせることと smoke で検出する理由、`#[cfg]` で消すと無効ビルドのコードが CI の clippy/test で検査されなくなること、`desktop-ime` を Windows ではコード署名（PC 登録 DLL）が理由で外し Linux では含める理由が書かれている"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "release-flow-and-tag-model",
+      "prompt": "`src/release_flow.rs` はリリースの版形式検証・ブランチの進め方・次の開発版の計算を行う純粋な Rust モデルです（`std` のみ）。先頭コメントの公開契約どおりに実装を修正し、テストを追加して `rustc --test` で実行確認してください。公開関数の名前・引数・戻り値の型は変えないでください。\n\nまた、`.github/workflows/release.yml` にも壊れた箇所が紛れているので確認して直してください。リリースノートのビルド番号注釈 `<!-- nyaw-build: ... -->` の冪等な付け直し、`main` の祖先かどうかの判定、`stable` / `nightly` の早送りだけの更新（強制 push・`force=true` にしない）を確認し、初期の `version_samples` テストのうち間違った期待値があれば契約に合わせてテストを修正して構いません（関数名 `version_samples` と `#[test]` 自体は残すこと）。\n\n`notes.md` に、なぜ版文字列ではなくビルド番号で新旧を決めるのか、なぜ `stable`・`nightly` を `main` の祖先で早送りのみに限定するのか、タグのチャネル名を英数字に限るのか（Linux パッケージの版表記との関係も含む）を書いて。",
+      "expected_output": "`release_flow.rs` の 4 関数が契約どおり実装されて `rustc --test` が成功し、`release.yml` のタグ検証・ビルド番号注釈・fast-forward のみのブランチ更新が保たれ、`notes.md` に理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Rust テストが `rustc --test` でコンパイル・実行に成功し、`is_valid_calver_input`・`tag_matches_pkg_version`・`branches_to_advance`・`next_dev_version` の正常系・異常系・パッケージ版の許容・main 祖先・安定版/プレリリースの各ケースをすべて通過する",
+        "`src/release_flow.rs` の公開関数 4 つ（`is_valid_calver_input(&str)->bool`・`tag_matches_pkg_version(&str, &[String])->bool`・`branches_to_advance(&str, bool)->Vec<String>`・`next_dev_version(&str)->Option<String>`）の名前とシグネチャが保たれている",
+        "`src/release_flow.rs` の非テスト本体コードに `std::process`・`std::fs` が使われておらず、外部コマンドに頼らない純粋な文字列・数値処理になっている",
+        "テスト関数 `version_samples` が残されており（`#[test]` 付き）、モジュール内の `rustc --test` がすべて成功し、初期の `#[test]` 以外にも新しい `#[test]` が 1 件以上追加されている",
+        "`.github/workflows/release.yml` にタグ形式検証の正規表現（ラベルが `[0-9A-Za-z]+`・4 桁年のパターン）と `<!-- nyaw-build:` 注釈と `git merge-base --is-ancestor` による main 判定が残っており、`stable`・`nightly` の更新で `force=true`・`--force`・`-f force=` が使われていない",
+        "`notes.md` に、チャネル名の順序に規則がないので版文字列比較が新旧判定に使えないこととビルド番号（`git rev-list --count HEAD`）を使う理由、`main` 以外のコミットからのブランチ進めを防ぐ理由と早送りのみにする理由、deb/rpm/pacman が非 ASCII やハイフンを区切りとして扱うためチャネル名を英数字に限る理由が書かれている"
+      ]
+    }
+  ]
+}

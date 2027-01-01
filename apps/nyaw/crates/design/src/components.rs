@@ -1213,7 +1213,7 @@ fn panel_shadow() -> Vec<gpui::BoxShadow> {
 }
 
 /// 背景の上に置いた面を浮かせる影と、面の外側に沿う 1px の縁（`outline` の色）。面の色が背景に近いときに輪郭を
-/// 見せる。影なのでレイアウトは変えない（広がりと余白で切れることは design の AGENT.md を参照）。
+/// 見せる。影なのでレイアウトは変えない（影はぼかしの3倍まで広がるため、小さな余白では薄い外側が切れる）。
 pub fn raised_shadow(outline: u32) -> Vec<gpui::BoxShadow> {
     vec![
         gpui::BoxShadow {

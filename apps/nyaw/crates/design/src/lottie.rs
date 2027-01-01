@@ -1,6 +1,6 @@
 //! Lottie のアニメーションを再生する部品。`intro_logo("id").height(px(144.))` は、フルロゴのイントロ
 //! （リポジトリルートの `assets/animations/logo-full`）を再生し、再生し終えたら、文字や耳やしっぽを押すとその部品が反応する。
-//! 読み込みと描画はバックグラウンドスレッドで行う。進め方（[`Playback`]）は GPUI に依存しない。詳しくは AGENT.md。
+//! 読み込みと描画はバックグラウンドスレッドで行う。進め方（[`Playback`]）は GPUI に依存しない。
 
 use std::{
     cell::Cell,

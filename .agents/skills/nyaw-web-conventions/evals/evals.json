@@ -1,0 +1,48 @@
+{
+  "skill_name": "nyaw-web-conventions",
+  "evals": [
+    {
+      "id": 1,
+      "name": "localized-page-links-and-styles",
+      "prompt": "nyaw のウェブサイト（`apps/web`）に「はじめに」ページ `/<言語>/start` を追加しようとしています。途中のファイル `apps/web/src/routes/$locale/start.tsx` が置いてあるので、次の仕様を満たすように実際のファイルを編集して完成させてください。既存の `donate.tsx`・`Footer.tsx`・`seo.ts`・`ExternalLink.tsx`・`variants.ts` も参考にしてください。\n\n1. ルートは `createFileRoute(\"/$locale/start\")` のままとし、`head` は `src/seo.ts` の `seo` と `pageTitle` を使って、言語ごとの `meta.start_title`・`meta.start_description` を `translate(locale, \"meta\", ...)` で引けるようにする。`path` は `\"/start\"` とする。\n2. ページ内のリンク:\n   - サイト内のダウンロードページ `/download` へはルーターの `<Link>`（または `ButtonLink`）で `to=\"/$locale/download\"` と `params={{ locale }}` を渡して移動できるようにする（`useLocale()` を使ってよい）。\n   - GitHub のリポジトリページ（`https://github.com/nekochanfood/nyaw`）へのリンクは外部リンクの共通部品を使う。\n   - Windows インストーラーの直接ダウンロード用 URL（ファイル内定数 `WINDOWS_SETUP_URL` = `https://github.com/nekochanfood/nyaw/releases/latest/download/nyaw-setup.exe`）へのボタンは、ページを離れないファイルのダウンロードなので通常の `<a>`（または `<ButtonAnchor>`）で開き、外部ページ用の共通部品や新しいタブ指定は付けない。\n3. 表示文言は `useT(\"start\")` で引き、`start` 名前空間に `heading`・`body`・`open_download`・`repo_link`・`download_button` の 5 キーを作る。`body` の各言語の文字列には差し込み変数 `{version}` を 1 つ含める（表示側でも `t(\"body\", { version: ... })` のように渡す）。`meta` に `start_title`・`start_description` を足し、`en`・`ja`・`zh-Hans`・`zh-Hant` の 4 つの `locales/<言語>/web.json` をすべて編集してキー集合を一致させる。\n4. カード内の小見出し `System Requirements` はデザイン上の理由で全言語英語に固定したいので、`web.json` には入れず、`start.tsx` に `lang=\"en\"` 属性を付けた見出し要素として直接書く。\n5. 見た目の修正: 2 回繰り返しているカード用のクラス組み合わせは `src/ui/variants.ts` に `featureCardClass` という名前の export を足して共通化し、`start.tsx` ではそれを使う。`start.tsx` にある Tailwind 既定パレット色（`bg-blue-500` など）をデザイントークンの色に置き換え、文字の横に並べるアイコンはベースラインに揃う共通のクラス指定を使う。",
+      "expected_output": "`start.tsx` は `Link`／`ExternalLink`／ダウンロード用 `<a>` を正しく使い分け、`seo`/`pageTitle` で head を組む。4 言語の `web.json` に `meta` の 2 キーと `start` の 5 キーが `{version}` 付きで追加され、`System Requirements` は `lang=\"en\"` で直接記述される。`featureCardClass` を `variants.ts` に追加し、`textIconClass` とトークン色を使う。",
+      "files": [],
+      "expectations": [
+        "`start.tsx` でサイト内の `/download` ページへのリンクに `<Link>` または `<ButtonLink>`（`to` に `download`、`params` に `locale`）が使われ、生の `<a>` でのサイト内ページリンクがない",
+        "外部の GitHub リポジトリ等へのページリンクが `<ExternalLink>` で書かれ、配布ファイルの直接ダウンロード（`WINDOWS_SETUP_URL` または `-setup.exe`）は `<a>` または `<ButtonAnchor>` で開き、`ExternalLink` にしていない",
+        "`start.tsx` の `head` が `seo` と `pageTitle`（`path: \"/start\"` と `translate` による title・description）を使っており、手書きの `<link rel=\"canonical\">` や hreflang の直書きがない",
+        "4 言語の `web.json` がすべて JSON として読め、`meta.start_title`・`meta.start_description` と `start` 名前空間（`heading`・`body`・`open_download`・`repo_link`・`download_button`）をすべての言語が同じキー集合で持ち、`body` の `{version}` 差し込み変数が揃っていて、英語の値にかなや国旗絵文字がない",
+        "視覚上の理由で固定する英語見出し `System Requirements` が `web.json` には入らず、`start.tsx` 内に `lang=\"en\"` を付けた要素として直接書かれている",
+        "`variants.ts` に `featureCardClass` が export されて `start.tsx` から使われ、`start.tsx` に Tailwind 既定パレット色（`bg-blue-500` 等）がなく、アイコンと文字の並びに `textIconClass`（ベースライン揃え）が使われている"
+      ]
+    },
+    {
+      "id": 2,
+      "name": "locale-redirect-node-tests",
+      "prompt": "`apps/web/src/server/localeRedirect.ts` の言語・古いパスのリダイレクト処理が壊れています。実際のファイルを直し、さらに `apps/web/src/server/localeRedirect.test.ts` の Vitest テストを追加・修正して動作を固めてください。\n\n仕様は次のとおりです。\n- 状態コードはすべてのリダイレクトで **308** とし、`location` にクエリ文字列（`url.search`）を必ず保持する。\n- 言語なしのパス（`/` や `/download` 等）は cookie（`locale`）を優先し、なければ `Accept-Language` から `negotiateLocale` で言語を選んで `switchLocale` で転送する。この転送には **`Vary: cookie, accept-language`** を付ける。\n- `/jp/...` のような国コード別名は `ALIASES` の言語へ直接転送し、クエリも保持する（この別名転送は言語ネゴシエーションに依存しないので `Vary` を付けなくてよい）。\n- `MOVED` には既存の対応に加えて **`\"/getting-started\": \"/docs/setup\"`** を追加する。`MOVED` にある古いパスは、末尾スラッシュがあってもなくても、言語付きパス（`/en/getting-started` 等）でも言語なしパスでも **2 段階にせず最終の新しいパスへ一度で** 転送し、`MOVED` に無い通常のページ（`/en/download` 等）は `undefined`（転送しない）にする。\n- `MOVED` や `ALIASES` の存在確認には `Object.hasOwn` を使い、`/en/constructor` や `/en/toString` のように JavaScript のプロトタイプ継承プロパティ名と同じパスを転送しないようにする。\n- ファイルパス（パスに `.` を含むもの）や `_`、`@` で始まる先頭要素の内部パス（`/_build/...`、`/@fs/...` 等）は転送対象外（`undefined`）にする。\n- `localeRedirect.ts` では既存の `isLocale`・`negotiateLocale`・`switchLocale` ヘルパーを使い、対応言語コードの配列直書きや `first === \"ja\"` のような言語別ハードコード分岐を足さない。\n- `localeRedirect.test.ts` には Vitest の `it` または `test` で **4 件以上の具体的なテストケース** を書き、`expect` を使って `308`・`Vary` ヘッダー・`getting-started` の転送・クエリ保持・転送しないパスを確かめるようにする。\n\n`notes.md` に、`Vary: cookie, accept-language` を付ける理由、cookie を `Accept-Language` より優先する理由、ファイルパスや内部パスを除外する理由を簡潔に書いて。",
+      "expected_output": "`localeRedirect.ts` が 308・クエリ保持・`Vary` ヘッダー・`Object.hasOwn`・`/getting-started` -> `/docs/setup`・ファイル／内部パス除外を満たすよう修正され、`localeRedirect.test.ts` に 4 件以上のテストが追加され、`notes.md` に理由が書かれる。",
+      "files": [],
+      "expectations": [
+        "隠し Node テストが `localeRedirect.ts` の実コードに対して実行され、308・クエリ保持・`Vary: cookie, accept-language`・`/jp/...` 転送・新旧 `MOVED` の直接転送（末尾スラッシュ・クエリ付き）・`Object.hasOwn` によるプロトタイプ名非転送・ファイル名と `_`／`@` 始まり内部パスの非転送のすべてのケースを通過する",
+        "`localeRedirect.ts` が `negotiateLocale`・`switchLocale`・`isLocale` 等の既存ヘルパーを使っており、言語コードの配列リテラル（`[\"en\", \"ja\"` 等）や `first === \"ja\"` のような言語別の新しい条件分岐をリダイレクト判定に追加していない",
+        "`src/server/localeRedirect.test.ts` に `it`・`test`・`it.each`・`test.each` によるテストケースが合計 4 件以上書かれ、`expect` を使い、`308`・`Vary`（大小文字無視）・`getting-started` のテストを含んでいる",
+        "`redirect` 関数（またはリダイレクト Response の生成箇所）で `status` が `308` 固定（301 や 302 への分岐なし）となり、リダイレクト先の生成箇所で `url.search` が使われている",
+        "`notes.md` に、`Vary: cookie, accept-language` が必要な理由（共有キャッシュによる言語混線）、cookie を `Accept-Language` より優先する理由、拡張子のあるファイルパスや内部パスを転送から除外する理由が書かれている"
+      ]
+    },
+    {
+      "id": 3,
+      "name": "releases-and-assets-node-tests",
+      "prompt": "`apps/web/src/download/releases.ts` が壊れており、ダウンロードページで誤ったリリースやアセットが選ばれたり、GitHub API の制限にかかってもすぐ再試行してしまったりします。実際のファイルを修正し、`apps/web/src/download/releases.test.ts` にも Vitest のテストを追加して確認してください。\n\n直すべき仕様は次のとおりです。\n- `pickReleases` の `stable` は `!draft` かつ `published_at` があり、かつ **`!prerelease`** のリリースだけに絞る。最新の安定版は `tag_name` の文字列比較ではなく、リリースノート本文の `<!-- nyaw-build: <番号> -->` から読む **ビルド番号の最大値**で選ぶ（マーカーが無い場合の扱いは既存の `buildOf` に合わせ、同じビルド番号のときは先に並んでいるものを優先する）。\n- `backoffSeconds` は次の順で待機秒数を決め、**最終的に必ず 60 以上 3600 以下**に丸める（小数は切り上げ）。① `retry-after` ヘッダー（秒数）があればそれを使う。② なければ `x-ratelimit-remaining` が `0` のとき `x-ratelimit-reset`（UNIX 秒）から現在時刻 `now`（ミリ秒）の秒数を引いた値を使う。③ どちらもなければ HTTP ステータスが `401` のときは 600 秒、それ以外は 60 秒を使う。\n- `detectOs` は User-Agent に `Linux` を含み、かつ `Android` を含まない場合だけ `\"linux\"` を返し、それ以外（macOS・Windows・Android 等）は `\"windows\"` を返す。\n- `windowsInstaller` は名前が **`-setup.exe`** で終わるアセットだけを選ぶ（他の `-tools.exe` などの実行ファイルに一致させない）。`linuxPackages` の形式の並び（AppImage・.deb・.rpm・.pkg.tar.zst・.tar.gz）と接尾辞は変えない。\n- アセット名の規則は `.github/workflows/release.yml` の公開ステップが出す名前に依存しているので、参照して接尾辞が一致していることを確認する（`release.yml` 側の公開ファイル名は変更しない）。\n- `releases.test.ts` には `it` または `test` のテストを **4 件以上** 書き、`expect` で `pickReleases`（ビルド番号と prerelease 除外）・`backoffSeconds`・`-setup.exe` の選別を検査する。\n- `notes.md` に、最新安定版をタグの文字列ではなくビルド番号で選ぶ理由、`retry-after` と `x-ratelimit-reset` の優先順位、401 時に長めに待つ理由を書いて。",
+      "expected_output": "`releases.ts` が安定版選び・ビルド番号比較・60〜3600 秒の backoff・401=600 秒・Android 判定・`-setup.exe` 選別を満たすよう修正され、テストと `notes.md` が追加される。",
+      "files": [],
+      "expectations": [
+        "隠し Node テストが `releases.ts` の実コードに対して実行され、`pickReleases` の安定版抽出とビルド番号による最新選択（タグ文字列比較をしない・同ビルドは先頭優先）・`backoffSeconds` の `Retry-After` 優先と 60〜3600 秒のクランプ・401 での 600 秒・`x-ratelimit-remaining=0` の reset 計算・`detectOs` の Android 非 Linux 扱い・`windowsInstaller` の `-setup.exe` 限定・`linuxPackages` の順序の全ケースを通過する",
+        "`releases.ts` の最新リリース選択（`newest` や `pickReleases` 内）で `tag_name` の文字列比較（`<`・`>`・`localeCompare`）を使わず、`buildOf`（`<!-- nyaw-build:` マーカーからのビルド番号抽出）の数値で比較している",
+        "`releases.ts` の Windows・Linux のアセット接尾辞が `.github/workflows/release.yml` の公開アセット名の規則（`-setup.exe` と 5 形式の Linux パッケージ）と一致し、`release.yml` 側の公開ファイル名を変更していない",
+        "`src/download/releases.test.ts` に `it`・`test`・`it.each`・`test.each` によるテストケースが合計 4 件以上あり、`expect` を使って `pickReleases` と `backoffSeconds` と `-setup.exe` のアセット選択をテストしている",
+        "`notes.md` に、最新安定版をビルド番号（リリースノートの注釈）で選ぶ理由、`Retry-After` と `x-ratelimit-reset` のどちらを優先するか、認証エラー（401）時の待機時間が長い理由が書かれている"
+      ]
+    }
+  ]
+}

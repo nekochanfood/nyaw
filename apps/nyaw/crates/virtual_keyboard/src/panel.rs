@@ -18,8 +18,7 @@ use kernel::{
 const CLOSE_U: f32 = super::view::GLOBE_U + 1.;
 
 /// 閉じるボタン。地球儀のキーの右、右端の列（1u と右端を伸ばした分 `stretch`）に、キーと同じ形で置く。キー 1u は `unit`（px）、
-/// `(left, top)` はキーの並びの左上の、親の中での位置（px）。押す・ホバーの振る舞いと `id` は呼び出し側が付ける
-/// （ui の AGENT.md の「閉じるボタン」「色」）。
+/// `(left, top)` はキーの並びの左上の、親の中での位置（px）。押す・ホバーの振る舞いと `id` は呼び出し側が付ける。
 fn close_key(
     theme: &design::Theme,
     id: &'static str,

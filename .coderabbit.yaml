@@ -58,6 +58,6 @@ knowledge_base:
     enabled: true
     # 各パッケージの設計と規約。レビューの基準として読ませる
     filePatterns:
-      - "AGENT.md"
-      - "**/AGENT.md"
+      - "AGENTS.md"
+      - "**/AGENTS.md"
       - "locales/GUIDELINES.md"

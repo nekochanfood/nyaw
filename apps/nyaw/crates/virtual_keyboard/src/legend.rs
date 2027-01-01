@@ -1,5 +1,4 @@
 //! キーの刻印の配置。描画から切り離した純粋な計算で、はみ出し・重なりを全配列で検証できるようにする。
-//! 置き方は ui の AGENT.md の「キートップの刻印」を参照。
 use kernel::subsystems::{
     ime::Mode,
     keyboard::{KeyIcon, Keyboard, Keycap, Latch, Legend},
@@ -460,7 +459,7 @@ impl Placed {
 
 /// キー `key`（見た目の大きさ `width`×`height`、縮尺 `k`）に置く刻印のすべて。描画（`keycap::key_legend`）はこのとおりに
 /// 置き、配置の検証もこれを確認する。アイコン・角の名前・下の中央の名前・字（[`arrange`]）・固定の点を返す。全角/半角の
-/// キーには、`sign` があれば入力モードの字か南京錠を返す（置き方は ui の AGENT.md の「キートップの刻印」）。
+/// キーには、`sign` があれば入力モードの字か南京錠を返す。
 pub fn decorate(
     keyboard: &Keyboard,
     key: &Keycap,
